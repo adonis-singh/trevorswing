@@ -84,6 +84,7 @@ private:
     // Seconds left of the entry blend (the first task after MSM2 mode starts blends in over GTA's pose): a task started
     // inside it blends over what is left of it, so a new task in the entry does not cut GTA's pose away.
     float entryLeft_ = 0.0f;
+    bool entryHeld_ = false;  // MSM2 mode's first graph frame was left to GTA's pose (update)
     float taskBlend_ = 0.0f;
     int plays_ = 0;
 };

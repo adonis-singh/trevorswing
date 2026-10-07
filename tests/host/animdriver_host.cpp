@@ -5,8 +5,8 @@
 //              advance; the outgoing Fall_Cycle's priority follows its still clocked phase; Fall_Land's share is
 //              k dt / 0.25 on the k-th frame, and the task is never restarted until Fall_Cycle is gone.
 //   cut:       Land, then Stand_Jump (word 14 0, no Land transition entry): the next frame holds Stand_Jump alone at 1.
-//   entry:     the first task blends in over GTA's pose for 0.25 s; Stand_Jump requested on its third frame (a cut
-//              after the entry, as `cut` holds Land past it) starts its task over the 0.25 s - 2 dt left of it.
+//   entry:     MSM2 mode's first frame starts no task; the second blends in over GTA's pose for Idle's blend time;
+//              Stand_Jump requested on the next frame starts its task over at least what is left of that.
 // Usage: animdriver_host <data/anim/graph>
 #include <cmath>
 #include <cstdio>
@@ -117,24 +117,28 @@ void cut(const char* graph) {
 }
 
 void entry(const char* graph) {
-    constexpr uint32_t kLand = 0x98901568, kStandJump = 0x40a66ef2;
+    constexpr uint32_t kIdle = 0xecb475a5, kStandJump = 0x40a66ef2;
     GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
     Sink sink;
     AnimDriver driver(sink);
-    const AnimState jump{Move::Jump, 0.0f, false, false};
-    anim.heroGraph().Request(kLand, -1.0f);
+    const AnimState ground{Move::Ground, 0.0f, false, false};
+    anim.heroGraph().Request(kIdle, -1.0f);
     anim.frameStart(kDt);
-    driver.update(jump, anim, kDt);
-    check(sink.starts == 1 && std::fabs(sink.lastBlend - 0.25f) < 1e-6f, "the first task blends in over 0.25 s");
+    driver.update(ground, anim, kDt);
+    check(sink.starts == 0, "MSM2 mode's first frame keeps GTA's pose");
     anim.frameStart(kDt);
-    driver.update(jump, anim, kDt);
+    driver.update(ground, anim, kDt);
+    const float idle = anim.hero().Current(0)->blendSecs;
+    char m[128];
+    std::snprintf(m, sizeof m, "the first task blends in over Idle's %.4f s: %.4f", idle, sink.lastBlend);
+    check(sink.starts == 1 && idle > 0.0f && std::fabs(sink.lastBlend - idle) < 1e-6f, m);
     anim.heroGraph().Request(kStandJump, -1.0f);
     anim.frameStart(kDt);
-    driver.update(jump, anim, kDt);
-    char m[96];
-    std::snprintf(m, sizeof m, "Stand_Jump in the entry blends over what is left of it: %.4f", sink.lastBlend);
-    check(sink.starts == 2 && std::fabs(sink.lastBlend - (0.25f - 2 * kDt)) < 1e-5f, m);
-    std::printf("entry: 0.25 s, a new task inside it %.4f s\n", 0.25f - 2 * kDt);
+    driver.update(ground, anim, kDt);
+    std::snprintf(m, sizeof m, "Stand_Jump in the entry blends over at least what is left of it (%.4f): %.4f",
+                  idle - kDt, sink.lastBlend);
+    check(sink.starts == 2 && sink.lastBlend >= idle - kDt - 1e-5f, m);
+    std::printf("entry: first frame GTA's pose, then Idle's %.2f s, a new task inside it %.4f s\n", idle, sink.lastBlend);
 }
 
 }  // namespace

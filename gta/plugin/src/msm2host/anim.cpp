@@ -10,10 +10,6 @@ namespace {
 
 constexpr float kBlend = 0.25f;   // one-shots
 constexpr float kRegrid = 0.1f;   // crossfade when the graph's variables move into another grid triangle
-// The first task after MSM2 mode starts (nothing of ours playing) blends in over GTA's pose: MSM2 has no hand-over, and
-// cut in it turned the root 26-90 deg in one frame at the entries after the wheel, the phone, a car and a respawn
-// (claude-ground modeswitch-20261006). Tasks started inside it keep what is left of it (AnimDriver::entryLeft_).
-constexpr float kEntryBlend = kBlend;
 
 // The moves whose ported states request their classes on the hero graph's layer 0: the swing, the Jump and Fall
 // states of the air driver (HostFallProc), the point launch (HostLaunch), the wall run (HostWallRun) and
@@ -51,7 +47,7 @@ void AnimDriver::play(const char* dict, const char* clip, float blend, int flags
 void AnimDriver::playBlend(const std::string (&dicts)[3], const std::string (&clips)[3], const float (&weights)[3],
                            const float (&phases)[3], float blend) {
     for (int i = 0; i < 3; i++) blendDicts_[i] = dicts[i], blendClips_[i] = clips[i];
-    if (!clip_) entryLeft_ = kEntryBlend;
+    if (!clip_) entryLeft_ = blend;
     blend = std::max(blend, entryLeft_);
     taskBlend_ = blend;
     sink_.playBlend(blendDicts_, blendClips_, weights, phases, blend, kBlend, kAnimHoldLast | kAnimSecondary);
@@ -93,6 +89,13 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing, float d
     };
     const std::vector<ClipPlay> layer = swing.layer();
     if (layer.empty()) return;  // the graph composed no new pose this frame: the playing clips stay
+    // MSM2 mode's first frame: the graph composed it before the entered state set its variables (Idle's grid at X 0,
+    // Lean 0, then X 0.5, Lean 0.7 from the next frame). A task for it was replaced by the next frame's, and each task
+    // GTA starts jumps on its first blend frame (claude-swap: 0.15 m twice on the right hand). GTA's pose stays.
+    if (!clip_ && !entryHeld_) {
+        entryHeld_ = true;
+        return;
+    }
     std::vector<Slot> slots;
     float rest = 1.0f;
     for (size_t k = layer.size(); k-- > 0;) {
@@ -133,8 +136,12 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing, float d
         dicts[c] = slots[k].dict, clips[c] = slots[k].clip, weights[c] = slots[k].weight, phases[c] = slots[k].phase;
         rates[c] = slots[k].rate;
     }
-    // A new task cuts (the weights are the graph's from its first frame), except in the entry blend (playBlend).
-    if (!same) playBlend(dicts, clips, weights, phases, 0.0f);
+    // A new task cuts (the weights are the graph's from its first frame), except the first after MSM2 mode starts: it
+    // blends in over GTA's pose in the seconds the graph blends the newest instance in (MSM2's Idle 0.35 s), MSM2 having
+    // no hand-over; cut, the whole pose went to MSM2's Idle in one frame (claude-swap: the right hand 0.4 m from a rifle
+    // hold), and the root turned 26-90 deg at the entries after the wheel, the phone, a car and a respawn
+    // (claude-ground modeswitch-20261006). Tasks started inside it blend over what is left of it (playBlend).
+    if (!same) playBlend(dicts, clips, weights, phases, clip_ ? 0.0f : layer.back().blendIn);
     layered_ = true;
     handle_ = layer.back().handle;
     variant_ = layer.back().variant;
@@ -160,12 +167,14 @@ void AnimDriver::release() {
     if (clip_) sink_.stop(releaseSecs_);
     dict_ = clip_ = nullptr;
     entryLeft_ = 0.0f;
+    entryHeld_ = false;
 }
 
 void AnimDriver::stop() {
     if (clip_) sink_.stop(kBlend);
     dict_ = clip_ = nullptr;
     entryLeft_ = 0.0f;
+    entryHeld_ = false;
     handle_ = 0;
 }
 
