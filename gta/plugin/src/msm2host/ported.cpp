@@ -1319,7 +1319,8 @@ private:
         std::memcpy(&in.GlideF5f0, glide + 0x5f0, 4);
         in.HasRumble = true;
         shaker_.Dive = h.fallDive;
-        msm2::camerashake::Update(shaker_, in, shakerWorld_);
+        // 0xf815f0: "Swing_Rumble" on the hero's SoundSource (0x2d38870) when the shaker sends it.
+        if (msm2::camerashake::Update(shaker_, in, shakerWorld_).RumbleSet) setSoundParameter(0x2491284f, shaker_.RumbleSent);
     }
 
     // MSM2 removes the camera effects at the start of the frame (roll, then pitch), so the hero update reads the
@@ -7149,6 +7150,7 @@ private:
             const uint32_t webSwing = 0x1d974ef7;
             std::memcpy(sendActorEvent(0x7507304a) + 0x13c, &webSwing, 4);
         }
+        void SwingTimeParameter(float v) override { setSoundParameter(0xee08d2af, v); }  // Player_Swing_Time
     };
     SwingEngine swingEngine_;
     // The zip's, the slingshot's, the ledge crest's and the jumps' web lines on webs_.

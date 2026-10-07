@@ -68,6 +68,7 @@ public:
     void WebTwoHand(uint32_t) override { webs(); }
     void WebGrip(uint32_t, float) override { webs(); }
     void WebFired() override { webs(); }
+    void SwingTimeParameter(float) override { webs(); }
 
 private:
     [[noreturn]] static void webs() {

@@ -249,9 +249,12 @@ struct SwingAnimEngine {
   // 0x132ef5e: 0x2a3eea0 HeroWebSwingFireEvent 0x21bbe6e8, then HeroWebFireEvent 0x7507304a (fire type +0x13c
   // kWebSwing 0x1d974ef7), from the hero, when the swing line's timer fires (whether or not the line attached).
   virtual void WebFired() = 0;
+  // 0x132dd80: with +0x2eb set after SwingWeb, the hero's SoundSource parameter "Player_Swing_Time" (0x2d38870) to
+  // SwingSpeedRatio.
+  virtual void SwingTimeParameter(float v) = 0;
 };
 
-// 0x132daf0 per-frame animation update (sound and stats calls omitted).
+// 0x132daf0 per-frame animation update (stats calls omitted).
 void SwingAnimUpdate(SwingAnimProc& p, float dt, const SwingAnimIn& in, AnimGraph& g, SwingAnimEngine& e);
 // Parts, in call order.
 void SwingHand(SwingAnimProc& p, const SwingAnimIn& in, SwingAnimEngine& e);                  // 0x132ea40
