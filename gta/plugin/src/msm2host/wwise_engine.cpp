@@ -402,14 +402,18 @@ void WwiseEngine::loadBank(const std::string& name) {
     loadBankBytes(io_->extract(path), name);
 }
 
-void WwiseEngine::loadBankOf(uint32_t event) {
+bool WwiseEngine::loadBankOf(uint32_t event) {
     const msm2::audio::SourceEventMetadata* m = lookup_->Find(event);
-    if (!m) throw std::runtime_error("Events.wwiselookup has no event " + std::to_string(event));
-    if (loadedBanks_[m->asset]) return;
+    if (!m) {
+        std::fprintf(log_, "event %u: not in Events.wwiselookup\n", event);
+        return false;
+    }
+    if (loadedBanks_[m->asset]) return true;
     loadedBanks_[m->asset] = true;
     char name[40];
     std::snprintf(name, sizeof name, "asset %016llx", static_cast<unsigned long long>(m->asset));
     loadBankBytes(io_->extract(m->asset), name);
+    return true;
 }
 
 void WwiseEngine::registerObject(uint64_t obj, const char* name) {
@@ -452,7 +456,7 @@ void WwiseEngine::auxSends(uint64_t obj, const std::vector<std::pair<uint32_t, f
 }
 
 uint32_t WwiseEngine::post(uint32_t event, uint64_t obj) {
-    loadBankOf(event);
+    if (!loadBankOf(event)) return 0;
     return ak_->postEvent(event, obj, 0, nullptr, nullptr, 0, nullptr, 0);
 }
 
