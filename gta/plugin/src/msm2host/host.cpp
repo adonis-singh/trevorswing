@@ -544,6 +544,10 @@ void Host::tick() {
         if (active_) PLAYER::SET_PLAYER_CONTROL(PLAYER::PLAYER_ID(), false, kHostedControlFlags);
         wheelOpen_ = false;
     }
+    // GTA's pause menu (Options/Start): MSM2 mode keeps player control off, and GTA does not open its pause menu
+    // without it, so the host opens it on the press.
+    if (active_ && (pressed & Pad::Start) && !HUD::IS_PAUSE_MENU_ACTIVE())
+        HUD::ACTIVATE_FRONTEND_MENU(MISC::GET_HASH_KEY("FE_MENU_VERSION_SP_PAUSE"), false, -1);
     cameraIdle_ = cameraIdleAfter(cameraIdle_, pad, frameTime);
     last_.pad = pad;
     last_.dt = dt;
