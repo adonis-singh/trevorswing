@@ -290,6 +290,10 @@ void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, 
     // has taken the high-fall branch (drops of 8-15 m, 0.2 s in; voice3 legion_short), and on the ground the on-foot
     // task's horizontal velocity (demo13 street: the jump rose, x/y stayed). The clips blend over the pose.
     TASK::CLEAR_PED_TASKS(p);
+    // MSM2 hosts him with fists. GTA's holster after a pick of fists is one of the tasks just cleared: the weapon object
+    // stayed in his hand while hosted (swap-20261007 p2_sniper: selected and current weapon unarmed, the sniper rifle's
+    // object attached for all 240 hosted rows). GTA's instant switch removes it now.
+    WEAPON::SET_CURRENT_PED_WEAPON(p, kUnarmed, true);
     voice_.entered(p);
     world_.beginFrame(s.pos, 150.0f, p);
     swingAnim_->reset();
@@ -467,7 +471,7 @@ void Host::tick() {
     } else if (enabled && PED::GET_PED_DRAWABLE_VARIATION(p, kPackComponent) != pack_[0]) {
         PED::SET_PED_COMPONENT_VARIATION(p, kPackComponent, pack_[0], pack_[1], pack_[2]);
     }
-    const GtaPlayer gta = gtaPlayer(p);
+    GtaPlayer gta = gtaPlayer(p);
     if (water_ && !gta.water) water_ = false;
     if (fatalPause_ > 0) fatalPause_ -= frameTime;
     if (gtaHold_ > 0) gtaHold_ -= frameTime;
@@ -479,7 +483,7 @@ void Host::tick() {
     cameraIdle_ = cameraIdleAfter(cameraIdle_, pad, frameTime);
     last_.pad = pad;
     last_.dt = dt;
-    const uint32_t pressed = pad.buttons & ~intentPrev_;
+    const uint32_t pressed = pad.buttons & ~intentPrev_, released = intentPrev_ & ~pad.buttons;
     intentPrev_ = pad.buttons;
 
     // The held clip blends out once GTA plays it: TASK_PLAY_ANIM had not started on the hand-back row, so the
@@ -530,11 +534,20 @@ void Host::tick() {
             // camera at the ped (kCameraReach), inside the map collision the host has and not swimming (the host does
             // not run HeroStateSwim; shallow water such as Legion Square's fountain is MSM2's). On the ground he
             // enters MSM2's Idle, in the air its Fall.
-            const bool ready = ownEntry && !teleporting_ && !immediateTakeBack(gta, inside) && !gta.armed &&
-                               !gta.phone && !gta.wheel && gta.control && !gta.scripted && !gta.ragdoll && !gta.swimming && !water_ &&
-                               !belowAll_ && fatalPause_ <= 0 && gtaHold_ <= 0 && gta.cameraNear &&
+            // The weapon wheel's pick of fists counts on LB's release: GTA applies a pick 3 frames later, once the
+            // wheel has closed, and then holsters (swap-20261007 p2_sniper: released 6739, selected 6742); enter's
+            // instant switch makes it now.
+            const bool fistsPick = (released & Pad::LB) && gta.wheel &&
+                                   HUD::HUD_GET_WEAPON_WHEEL_CURRENTLY_HIGHLIGHTED() == kUnarmed;
+            const bool ready = ownEntry && !teleporting_ && !immediateTakeBack(gta, inside) &&
+                               (fistsPick || (!gta.armed && !gta.wheel)) && !gta.phone && gta.control &&
+                               !gta.scripted && !gta.ragdoll && !gta.swimming && !water_ && !belowAll_ &&
+                               fatalPause_ <= 0 && gtaHold_ <= 0 && gta.cameraNear &&
                                !(pad.buttons & (Pad::LB | Pad::Down));
-            if (ready) enter(nullptr, nullptr, nullptr, nullptr, nullptr, !airborne);
+            if (ready) {
+                enter(nullptr, nullptr, nullptr, nullptr, nullptr, !airborne);
+                gta.armed = false;  // enter switched him to fists
+            }
         }
         if (!active_) {
             handedBackWebs(p, dt);
