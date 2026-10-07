@@ -98,3 +98,61 @@ MSM2's Idle over several frames at both swaps.
 Left as is (out of scope): in hosted runs bones 6 and 16 (the bones after the toes) jump about 0.3 m for one frame once
 per log (run_*, b2_sniper_run, clip.csv); same before this change. The wheel in mid-air (tp 40 m up with the rifle)
 picked nothing (GTA stayed armed); not looked into.
+
+## 2026-10-07 (3): the foot IK helper jump, the wheel in the air
+
+### Helper bones (anim/retarget.py, anim/ycdxml.py; class bake installed 13:15)
+
+The bones past the toes are IK_L_Foot (6) and IK_R_Foot (16) (GET_PED_BONE_INDEX of tags 65245 / 35502): GTA's leg IK
+targets, children of SKEL_L/R_Foot with rest local (0.102, -0.064, 0), 0.120 m from the foot. The baked clips had no
+track for them (retarget writes the mapped SKEL_ bones and the root), so under our clip they took GTA's own motion task:
+0.413 m off the foot while GTA's run under the frozen ped lasted, 0.120 m once it settled to idle. The switch was the
+one-frame 0.3 m jump (b2_sniper_run 24972, run_* logs); the visible feet did not move. The same held for the other
+helpers whose distance to their parent varied while hosted: PH_R_Hand 0.054-0.380 m (the weapon grip point), IK_L_Hand /
+PH_L_Hand 0.054-0.116 m.
+
+Fix: retarget.HELPERS (IK_ and PH_ of both hands and feet) get constant tracks at their rest local in every clip;
+ycdxml writes a constant track as Rockstar's StaticQuaternion / StaticVector3 (raw, 8 more bones would have pushed
+trevorswing@class3 past 128 MiB; it is 113.6 MB, was 113.3), with w kept positive (CodeWalker rebuilt IK_R_Foot's rest
+w -0.404 as +0.404). test_retarget's roundtrip checks the positions and the helpers' rest values (6 pass). Class bake from
+46c8aa310 (data/scratch/claude-swap/bake.sh, 9115 clips, init errors 0): class0 95.3 MB, class1 81.3, class2 53.8,
+class3 113.6, class4 37.9.
+
+GTA (gta5 rebooted on the new pack): IK_L/R_Foot stay 0.120 m from the foot on every hosted row (b3_sniper_run,
+b3_sniper_holster, ik_run: 800 rows of runs, stops, turns, a vault); the left hand helpers are at rest except in the
+entry's first frames (GTA's pose before our task). Not fixed, seen on the way: at a stop (move_outro) and a vault start
+the visible feet move 0.28-0.36 m in one frame, on the frame the new GTA task first shows (anim_playing 0 for two
+frames before it): a new task cuts (AnimDriver) and GTA shows it two frames late.
+
+### The wheel in the air (host.cpp)
+
+What happened: MSM2 mode turns GTA's player control off and disables its controls, so GTA's wheel never opened over
+MSM2 mode. On the ground LB handed Trevor to GTA at once (intent weapon_wheel), so the wheel was GTA's; in the air
+the intent waited for the landing and was dropped on LB's release, so a pick in the air did nothing. My earlier mid-air
+test (the sniper rifle, teleported 40 m up) was GTA's own skydive: there GTA's wheel does not move even with the mod off
+(HUD_FORCE_WEAPON_WHEEL shows it, the stick does nothing, the selection stays).
+Tried: HUD_FORCE_WEAPON_WHEEL over MSM2 mode shows the wheel but its stick does nothing and its highlighted value stays
+stale; enabling the wheel's controls alone opens nothing. GTA's wheel opens and works over MSM2 mode with player control
+on.
+
+Now: while LB is held in MSM2 mode the host gives GTA player control and enables INPUT_SELECT_WEAPON 37 and the wheel's
+12-15 (after DISABLE_ALL_CONTROL_ACTIONS; the ped stays frozen and every other control disabled), and MSM2 gets no right
+stick; on release control goes off again. GTA applies the pick itself 3 frames after the release: a weapon makes him
+armed and groundTakeBack hands him to GTA (on the ground at once, in the air on landing, as for a weapon a script
+gives); fists change nothing, so MSM2 mode stays (also on the ground: no hand-back for the wheel any more; Intent
+WeaponWheel and the weapon_wheel exit are deleted). In GTA's skydive an LB press enters MSM2's fall (enter puts the
+hidden weapon away) and the wheel opens over it.
+
+GTA checks (gta5, wheeltest.py, logs w6_*), all as wanted:
+
+| case | result |
+|---|---|
+| MSM2 fall, rifle / sniper rifle picked | stays MSM2 in the air, selected +3, no object; at landing GTA (+78 rows), drawn +10 |
+| MSM2 fall, fists | MSM2 fall, MSM2 landing, Idle |
+| MSM2 Idle, sniper rifle / rifle | GTA at +3 (GTA's pick), object +17 (GTA from its own wheel: +18) |
+| MSM2 Idle, fists | stays Idle, never handed back |
+| GTA skydive with the sniper rifle, LB, fists | MSM2 fall on the press, MSM2 landing, Idle |
+| GTA skydive with the sniper rifle, LB, rifle | MSM2 fall, GTA with the rifle at landing |
+| GTA Idle with the sniper rifle, fists | MSM2 Idle on the release frame (unchanged) |
+
+Video: ~/Desktop/trevorswing-videos/swap/wheel_in_air.{mp4,txt} and _sheet.jpg (Mac).

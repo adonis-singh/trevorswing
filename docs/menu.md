@@ -12,7 +12,7 @@ GTA ignores the pad while the menu is open. Each change applies at once and is s
 
 | Row | Values | What it does |
 |---|---|---|
-| Control | MSM2 on foot with fists (default) | Trevor with fists is always in MSM2 mode on foot: MSM2 walking, running, jumping, swinging, wall crawling, gliding. Picking a weapon hands him to GTA at once (you can aim on the next frame); picking fists again puts him back in MSM2 at once. Vehicles, the phone, the character wheel, cutscenes, death and arrest also hand him to GTA. |
+| Control | MSM2 on foot with fists (default) | Trevor with fists is always in MSM2 mode on foot: MSM2 walking, running, jumping, swinging, wall crawling, gliding. The weapon wheel (LB) opens on the ground and in the air: picking a weapon hands him to GTA with it (in the air when he lands); picking fists keeps him in MSM2, or puts him back in MSM2 at once when he had a weapon. In GTA's skydive (GTA's own wheel does not work there) LB puts him in MSM2's fall with the wheel open. Vehicles, the phone, the character wheel, cutscenes, death and arrest also hand him to GTA. |
 | | MSM2 for traversal only | The old way: Trevor walks and runs in GTA. On the ground A (jump) starts MSM2 traversal; in the air RT starts a swing; a fall that would hurt him is caught in MSM2. When he lands and settles into idle or a run, GTA takes him back. Back cancels traversal. |
 | | Off (GTA only) | The mod does nothing; plain GTA. |
 | Traversal perks | recorded save (default) / all | Which MSM2 suit upgrades the traversal uses: the ones from the recorded Peter save plus fully upgraded web wings, or every perk. |
