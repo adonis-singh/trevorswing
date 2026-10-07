@@ -43,8 +43,9 @@ public:
 
     // sound\banks\<name>.soundbank (its Wwise bank from BKHD on), loaded and kept until the engine ends.
     void loadBank(const std::string& name);
-    // The bank MSM2's event lookup (sound/banks/Events.wwiselookup) names for the event, unless loaded already.
-    void loadBankOf(uint32_t event);
+    // The bank MSM2's event lookup (sound/banks/Events.wwiselookup) names for the event, unless loaded already. False
+    // for an event the lookup lacks (MSM2's SourcePost does not post one: its bank metadata is missing).
+    bool loadBankOf(uint32_t event);
     void registerObject(uint64_t obj, const char* name);
     void defaultListeners(const std::vector<uint64_t>& listeners);
     void addListener(uint64_t emitter, uint64_t listener);
@@ -53,7 +54,8 @@ public:
     void addMotionOutput(uint64_t listener);
     void setPosition(uint64_t obj, const AkVec3& pos, const AkVec3& front, const AkVec3& up);
     void auxSends(uint64_t obj, const std::vector<std::pair<uint32_t, float>>& sends);  // listener: any
-    // The playing id; 0 when Wwise refused it. A Wwise event whose bank is not loaded loads it first (loadBankOf).
+    // The playing id; 0 when Wwise refused it or the lookup lacks the event. A Wwise event whose bank is not loaded
+    // loads it first (loadBankOf).
     uint32_t post(uint32_t event, uint64_t obj);
     void trigger(uint32_t trigger, uint64_t obj);
     void rtpc(uint32_t param, float value, uint64_t obj);  // obj ~0: the global value
