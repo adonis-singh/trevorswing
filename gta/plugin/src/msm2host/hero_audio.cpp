@@ -270,6 +270,7 @@ uint64_t HeroAudio::enemyObject(int ped, const Vec3& pos) {
         }
         for (const auto& [g, v] : enemySwitches_) engine_.setSwitch(g, v, obj);
         e.ped = ped;
+        enemyRespond({msm2::assets::NameHash("ActivatedEvent"), {}}, obj);  // the actor's activation
     }
     e.pos = pos;
     e.used = now_;
@@ -311,6 +312,11 @@ void HeroAudio::impactSound(const ImpactSound& s) {
     e.fields["IsDead"] = ConduitValue::Num(s.dead);
     e.fields["EnemyImpactLocation"] = ConduitValue::Str(kImpactLocations[location]);
     e.fields["HeroAttackTypeName"] = ConduitValue::Num(0);
+    enemyRespond(e, obj);
+}
+
+// The enemy's Conduit responses to an event on its object.
+void HeroAudio::enemyRespond(const ConduitEvent& e, uint64_t obj) {
     std::vector<ConduitResponse> rs;
     enemyConduits_->respond(e, now_, rs);
     for (const ConduitResponse& r : rs) {

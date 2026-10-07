@@ -1,5 +1,7 @@
 #include "conduit.h"
 
+#include <random>
+
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
@@ -145,8 +147,16 @@ Conduits::Conduits(const msm2::assets::Archives& archives, const std::vector<std
                     const std::string type = field(rn, "Type").text;
                     Response r{type == "kSound" || type == "kWWise", ConduitResponse::Type::Sound, {}};
                     for (const Node& m : field(rn, "FieldMap").items) {
-                        if (field(m, "Op").text != "kMapOpAssign") {
-                            if (r.audible) fail("field op " + field(m, "Op").text + " in a sound response, " + path);
+                        const std::string op = field(m, "Op").text;
+                        const std::string dest = field(field(m, "Dest"), "Value").text;
+                        // kMapOpRandRange into Value: a uniform value between the Value so far and the source
+                        // (enm_aud_shared's ActivatedEvent CHR_STATICRANDVALUE: the stack's 0 to 1).
+                        if (op == "kMapOpRandRange" && dest == "Value") {
+                            r.fields.emplace_back("Value:RandRange", operand(field(m, "Source")));
+                            continue;
+                        }
+                        if (op != "kMapOpAssign") {
+                            if (r.audible) fail("field op " + op + " in a sound response, " + path);
                             continue;
                         }
                         r.fields.emplace_back(field(field(m, "Dest"), "Value").text, operand(field(m, "Source")));
@@ -227,12 +237,13 @@ ConduitResponse Conduits::build(const Response& r, const ConduitEvent& e) const 
         else if (dest == "WwiseActionId") out.id = id(src);
         else if (dest == "GroupId") out.group = id(src);
         else if (dest == "SwitchValue") out.id = WwiseId(text(src).c_str());  // the event's enum value name
-        else if (dest == "Value") {
+        else if (dest == "Value" || dest == "Value:RandRange") {
             const ConduitValue v = resolve(src, e);
             double x = 0;
             if (v.kind == ConduitValue::Kind::Number) x = v.number;
             else if (!number(v.text, x)) fail("parameter value " + v.text);
-            out.value = float(x);
+            if (dest == "Value") out.value = float(x);
+            else out.value = float(out.value + std::uniform_real_distribution<double>(0.0, 1.0)(rng_) * (x - out.value));
         }
     }
     if (r.type == ConduitResponse::Type::Sound && !out.locator) {
