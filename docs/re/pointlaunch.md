@@ -637,6 +637,46 @@ Both reorders retry the same index after a move.
   (NegElev) within that (i pitch < j pitch) or `fov/90 * 5 deg` (fov = view `+0xf0`), angle differences
   wrapped with floor.
 
+## 6c. Button prompt manager 0x104eaa0: the slots TM_TransitionPointLaunch reads (ported: `port/launch/prompt.cpp`)
+
+The input object (`[cache+0x128]`, `+0xba80`) holds 25 prompt slots of 0x34 bytes from `+0xba88` (`+0x00` id, `+0x04`,
+`+0x08` position, `+0x14` priority, `+0x18` score, `+0x1c` code, `+0x20` icon, `+0x24`..`+0x2c`, `+0x30` flags: bit 0
+requested, 1 shown, 2 suppressed, 3 set by 0x1049e50, 4 / 5 request bytes `+0x28` / `+0x29`). Its update 0x104eaa0
+runs once a frame after the hero states: it copies the staged slots `+0xc320` over `+0xba88`, inserts the frame's
+prompts and marks the shown ones. TM_TransitionPointLaunch of the next frame reads slots 0xe / 4 and `+0xba86`.
+
+- frame = 0xc10e708. Top crest: frame == TM `+0xa44` (TransitionWallRunJump's stamp when the top crest is open) and
+  0xf508b0([cache+0x290]) (the wall probe's contour 1 result) `+0x30`: 0x1049fb0 puts slot 5 (priority 6, position
+  = the result's `+0x0c`, `+0x2c` 5, code -1, id 0).
+- on = frame == TM `+0xa28` (TM_TransitionPointLaunch stores it after its moving / once-per-frame tests; 0x1139bb0
+  stamps it from the fall and swing updates) and `[cache+0xa0] +0x134`. `+0xba86` = on and top crest; the perch
+  prompt is allowed when on and not top crest. HeroMacroState `[cache+0xa8]` vf+0x60(0x180000) is called on the way
+  and its answer dropped.
+- Competing prompts, each clearing the perch prompt: the drag target 0x1148790 (with frame == TM `+0xa48`),
+  `[cache+0x138]`'s type 9 target (TM `+0xa50`), the ZipToGround target 0x1149040 (TM `+0xa3c` or a 0.15 s hold), the
+  tunnel target 0x1148a40 and VentOffer 0x1149120 (+0x13540, filled from the VentOffer components 0xae940c0 by
+  0x1147650) when their score 0x10c0740 beats the perch's, the ZipToWallMarkup target 0x11490d0. Los Santos has none
+  of them.
+- Perch prompt (0x1050bcc): record = 0x11490c0 (the perch targeting's 0x10c0f10: Resolve, then the target when
+  Selected), when (TM `+0x7c4` bit 0 clear, or `+0x1c0` and 0x10c9730) or (kind `+0xb8` 2 and `+0x7c4` bit 1 clear).
+  Entity 0x28a8970(`+0x9c`); with a CustomPointLaunch component whose 0xf98190 is set: slot 4, icon 0x2d, position
+  from 0xf98430; else slot 0xe, icon 0x20 with LedgePath flag 16, else 0x24. Path flags `+0xb0` bit 30: code 0x25,
+  priority 4, icon 0x41; bit 31: code 0x6d; else code 6, priority 6. Position `+0xd0`, `+0x04` -1, score bias -0.1,
+  byte `+0x29` = 0xf9b220(LedgePath, 0x20). 0x1049e50 takes a request when the slot's position is zero or the
+  request's priority is higher (lower value), or equal with a higher score; score 0x1049640 = (1 - Sat(acosf(dir .
+  camera forward) 1.3021768 - 0.022727273)) 0.8 + (1 - Sat(dist 0.01)) 0.2 from HeroCameraManager vf+0x80's matrix.
+- Shown: unless the UI is hidden (`[cache+0x1f0] +0x16c` bit 3, ...), every slot with bits 0 and not 2 and a non-zero
+  position gets bit 1; the interaction focus (`+0xc9b4`) suppresses the other positioned slots.
+
+Check (data/scratch/claude-pointlaunch/fit2.py): slot 14 at the first tm_pointlaunch call of each frame equals (TM
+`+0xa28` == the frame before's counter, the frame before's gather target Selected, the `+0x7c4` test, `+0xba86` 0) ?
+id : 0 on every frame of 16 references (920 slingshot_ref_1005, 823 air_tricks_ref_1005c, 1178 swing_jump_chain_ref_1005d,
+506 air_dodge_ref, 501 wallcrawl_ref_1005, 605 jump_zips_ref_1005b, 533 swing_launch_ref_1005d, 1047 charge_jump_ref_1005,
+903 fall_answer_ref_1005d, 340 wall_dodge_ref, 894 corners_turns_ref_1005c, 810 high_swings_ref_1005, 958 web_wings_ref_1005c,
+720 zip_wings_ref_1005c, 1307 ground_flat_ref, 362 air_combo_ref); every shown slot 14 has flags 0x0b, code 6, priority 6,
+icon 0x24, `+0x04` -1. The TM `+0xa28` test is what empties the slot on SwingJump frames with a selected target
+(TM_TransitionPointLaunch returned before storing it the frame before).
+
 ## 6b. HeroStateZipToWall: point launch onto a wall spot (core ported; request/placement partial)
 
 Classes: processor HeroStateZipToWall (vtable 0x5464f68, 0x5f0 bytes, derives from HeroStateZipToPointLaunch),

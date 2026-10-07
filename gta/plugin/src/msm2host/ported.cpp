@@ -39,6 +39,7 @@
 #include "msm2/input.h"
 #include "msm2/launch_gate.h"
 #include "msm2/launch_gather.h"
+#include "msm2/launch_prompt.h"
 #include "msm2/launch_tracker.h"
 #include "msm2/mover_history.h"
 #include "msm2/state.h"
@@ -458,7 +459,6 @@ public:
         attitude_.phaseA(dt_, attitudeInputs());
         mount_.frame(mountFrameIn(), inputDt_);
         wallHunterFrame();
-        promptFrame();
         deliverEvents();
         groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundChargeReq_ = false;
         groundWall_ = GroundWall::None;
@@ -488,6 +488,7 @@ public:
         dropoff_.issue({xf_, (macro() & 0x14004) != 0, (macro() & 0x10001000) != 0, vel_}, *world_);
         const PerchFrame pf = perchFrameIn(xf_);
         perch_.update(pf, *world_);
+        promptUpdate();
         freeRun_.frame(freeRunFrameIn(xf_), freeRunPaths_, *world_);
         zipTarget(xf_);
         perch_.issue(pf, *world_);
@@ -672,6 +673,7 @@ public:
         health_.reactedTime = hitTun_->reactedTime;
         health_.staggerThreshold = hitTun_->staggerThreshold;
         hits_.clear();
+        prompt_ = {};
         seedJump_.reset();
         seedSwing_.reset();
         seedSwingTracker_.reset();
@@ -760,7 +762,7 @@ public:
         world_ = &world;
         cq_.world = &world;
         wallRun_->probeWorld().world = &world;
-        // After a ground() that requested this state, the frame's clock, input, mover, tracker and prompt ran there.
+        // After a ground() that requested this state, the frame's clock, input, mover and tracker ran there.
         const bool entry = groundEntry_;
         groundEntry_ = false;
         onGround_ = move_ == Move::Ground;
@@ -844,7 +846,6 @@ public:
             attitude_.phaseA(dt_, attitudeInputs());
             mount_.frame(mountFrameIn(), inputDt_);
             wallHunterFrame();
-            promptFrame();
             deliverEvents();
             aimManagerFrame();
             aimFrame();
@@ -903,6 +904,7 @@ public:
         if (move_ == Move::Glide) wings_.issue(moved, *world_);
         const PerchFrame pf = perchFrameIn(moved);
         perch_.update(pf, *world_);
+        promptUpdate();
         freeRun_.frame(freeRunFrameIn(moved), freeRunPaths_, *world_);
         zipTarget(moved);
         perch_.issue(pf, *world_);
@@ -2539,21 +2541,21 @@ private:
     // ---- point launch (HostPerch: HeroPerchTargeting every frame; HostLaunch: TM_TransitionPointLaunch and
     // HeroStateZipToPointLaunch; then HeroStateJump with jump type 0x2c)
 
-    // STAND-IN for the button prompt manager (not ported): slot 0xe of the input object prompts for HostPerch's
-    // target while the targeting holds it selected (Target +0x123 = targeting +0x18b; the record keeps its id after
-    // that), from the targeting of the frame before (flags 0x0b, code 6, id = the target's +0x9c; slot 4 and +0xba86
-    // empty). The 1005 references (docs/log/claude-lint.md): slot 14 == the frame before's gather target
-    // (selected ? +0x9c : 0) on every tm_pointlaunch frame except while +0xba86 is set (wall run; the host never
-    // sets it) and 33 SwingJump frames (air_tricks 474-483, swing_jump_chain, air_dodge) where MSM2 empties it.
-    void promptFrame() {
-        std::memset(prompt_, 0, sizeof prompt_);
-        const msm2::launch::PerchRecord& r = perch_.targeting().Target;
-        if (!r.Selected) return;
-        uint8_t* slot = prompt_ + 8 + 0xe * 0x34;
-        const uint32_t code = 6;
-        std::memcpy(slot, &r.Id, 4);
-        std::memcpy(slot + 0x1c, &code, 4);
-        slot[0x30] = 0x0b;
+    // The button prompt manager's update 0x104eaa0 (msm2::launch::PromptUpdate: the top crest and perch prompts, slots
+    // 5 and 0xe, +0xba86) after the states and the perch targeting's resolve, before its issue (IssueSweeps clears
+    // Target.Selected); the next frame's TM_TransitionPointLaunch reads the slots.
+    struct PromptQ final : msm2::launch::PromptQueries {
+        Ported* o = nullptr;
+        const msm2::launch::PerchRecord* PerchTarget() override { return o->perch_.resolvedTarget(o->frame_); }
+        const msm2::launch::LedgePathComponent* Component(uint32_t id) override { return o->perch_.component(id); }
+        bool TopCrest(Vec3* pos) override { return o->wallRun_->topCrest(pos); }
+    };
+    void promptUpdate() {
+        const msm2::launch::PromptFrame f{frame_, st::TmGet<uint32_t>(tm(), 0xa28), st::TmGet<uint32_t>(tm(), 0xa44),
+                                          st::TmGet<uint32_t>(tm(), 0x7c4), cam_};
+        PromptQ q;
+        q.o = this;
+        msm2::launch::PromptUpdate(prompt_, f, q);
     }
 
     LaunchFrame launchFrameIn() {
@@ -2577,7 +2579,7 @@ private:
         f.trackerMomentum = msm2::fmax_sse(trkF(0x338), trkF(0x334));
         std::memcpy(&f.trackerWallNormal, tun_->trk + 0x104, 12);
         f.trackerLedge = tracker().standLedge;
-        f.input = prompt_;
+        f.input = reinterpret_cast<const uint8_t*>(&prompt_);
         f.webs = &webs_;
         return f;
     }
@@ -6964,7 +6966,7 @@ private:
     LaunchHostImpl launchHost_;
     LaunchCameraImpl launchCam_;
     LaunchFrame launchIn_{};                   // this frame's launch inputs (start, check, motion, then batch B)
-    alignas(8) uint8_t prompt_[0x320] = {};    // input object +0xba80: the button prompt slots
+    msm2::launch::PromptInput prompt_{};  // input object +0xba80: the button prompt slots
     bool launchReq_ = false;                   // the swing's CheckTransitions requested the launch
     enum class LaunchNext { None, Jump, Fall, Perch, Dodge };  // the exit the launch's CheckTransitions took
     LaunchNext launchNext_ = LaunchNext::None;

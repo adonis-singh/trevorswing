@@ -1256,6 +1256,15 @@ bool HostWallRun::Impl::WallRunFrom(uint32_t flags) {
     return transitionWallRun(flags, nullptr, 0, 0.0f, *f, *this) && requested;
 }
 
+bool HostWallRun::topCrest(Vec3* pos) {
+    Impl& m = *m_;
+    m.probe.collect(m.pw);
+    m.syncProbe();
+    const msm2::wallprobe::ContourResult& r = m.probe.state().contour[1].result;
+    *pos = r.pos;
+    return r.ok != 0;
+}
+
 bool HostWallRun::request(uint32_t flags, const Vec3* dir, uint32_t anim, float minSpeed, const WallRunFrame& f,
                           WallRunHost& h) {
     Impl& m = *m_;
