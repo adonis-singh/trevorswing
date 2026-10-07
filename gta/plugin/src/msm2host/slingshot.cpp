@@ -1,3 +1,4 @@
+#include "actor_events.h"
 #include "slingshot.h"
 
 #include <cmath>
@@ -88,7 +89,7 @@ struct HostSlingshot::Impl {
         void CameraBlendIn(const ab::SlingshotConfig& c) override {
             m.f->camera->blockIn(cameraFloat(c, 0x1e0), cameraFloat(c, 0x1e4), inverseTime(cameraFloat(c, 0x1e8)));
         }
-        void EnterSound() override {}
+        void EnterSound() override { sendActorEvent(0xc05fd6bc); }
     } enterEnv{*this};
 
     static float cameraFloat(const ab::SlingshotConfig& c, size_t off) {
@@ -131,7 +132,7 @@ struct HostSlingshot::Impl {
         bool RequestSwingJump(const Vec3& vel, const msm2::state::SwingJumpData& jd) override {
             return m.h->swingJump(vel, jd);
         }
-        void LaunchSound() override {}
+        void LaunchSound() override { sendActorEvent(0xb2d0c359); }  // HeroSlingshotPlantLaunchEvent
         void ReleaseBlend(float a, float b) override {
             msm2::tracker::SetReleaseBlend(*m.f->tracker, *m.f->trackerHost, a, b);
         }
@@ -162,7 +163,7 @@ struct HostSlingshot::Impl {
                                   0.01f);
         }
         void CameraShake() override { m.f->camera->shake(); }
-        void CancelSound() override {}
+        void CancelSound() override { sendActorEvent(0x6cf989ce); }  // HeroSlingshotPlantCancelEvent
     } exitEnv{*this};
 
     struct Proc final : ab::SlingshotProcEnv {

@@ -1,3 +1,4 @@
+#include "actor_events.h"
 #include "run.h"
 
 #include <algorithm>
@@ -308,7 +309,7 @@ struct HostRun::Impl::ProcEnv final : st::RunProcEnv {
     void FootFxBegin() override { throw std::logic_error("HostRun: foot effects"); }
     void FootFxEnd() override { throw std::logic_error("HostRun: foot effects"); }
     bool FootFxKeep() override { throw std::logic_error("HostRun: foot effects"); }
-    void Sound(uint32_t, float, float) override {}  // STAND-IN: sounds not hosted
+    void Sound(uint32_t event, float, float) override { sendActorEvent(event); }  // a, b: the send's own arguments
     void InitProcessor() override {}
     void SetProcFlags(uint32_t) override {}
     const st::RunSpeedTable& BaseSpeedTable() override { return m.tun->table; }

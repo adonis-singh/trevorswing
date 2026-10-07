@@ -1,3 +1,4 @@
+#include "actor_events.h"
 #include "charge.h"
 
 #include <cstring>
@@ -32,7 +33,7 @@ struct UpdateEnv final : ab::ChargeJumpEnv {
     bool HasState() override { return true; }
     bool StateIs(ab::ChargeJumpState s) override { return (states >> int(s)) & 1; }
     const ab::PerkModifier* FastChargePerk() override { return Perks().chargeJumpFastCharge(); }
-    void Event(uint32_t) override {}
+    void Event(uint32_t hash) override { sendActorEvent(hash); }
     bool GroundProbe() override { throw std::logic_error("0xf34cb0 probes the ground only with the charge input off"); }
     void HudShow(bool) override {}
     void HudHide() override {}

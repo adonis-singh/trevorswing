@@ -1,3 +1,4 @@
+#include "actor_events.h"
 // HeroStateWallRunLeap on the host: its entry, processor and driver calls over the wall run host and the hero graph.
 #include "wallrun_leap.h"
 
@@ -111,7 +112,7 @@ struct HostWallRunLeap::Impl final : wr::WallRunLeapTransitionCalls, wr::WallRun
         return e ? e->time : -1.0f;
     }
     Vec3 MoverVelocity() override { return f().moverVel; }
-    void EnterSound() override {}  // STAND-IN: no sounds or rumble on the host
+    void EnterSound() override { sendActorEvent(0x60517c29); }
     void BaseExit() override {}
     void LaunchRumble() override {}
     void Move(const Vec3& disp, const Vec3& facing) override { h->MoverMove(disp, facing); }

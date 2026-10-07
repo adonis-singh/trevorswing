@@ -1,3 +1,4 @@
+#include "actor_events.h"
 #include "air.h"
 
 #include <cfloat>
@@ -1306,7 +1307,7 @@ public:
     void Ignore(uint32_t) override { dodgeUnreached("a collision ignore"); }
     bool HasGraph() override { return true; }
     void PinTag(uint32_t v) override { c_.pinTag(v); }
-    void Sound(uint32_t) override {}
+    void Sound(uint32_t hash) override { sendActorEvent(hash); }
     void JumpOnExit() override { c_.exit(); }
     void Release(uint32_t) override {}
     bool HasDodgeManager() override { return true; }
@@ -1363,7 +1364,7 @@ public:
     uint32_t GraphTag(uint32_t) override { dodgeUnreached("the camera group of a dodge target"); }
     void GroupSet(uint64_t, uint32_t) override { dodgeUnreached("the camera group of a dodge target"); }
     void GroupTransition(uint64_t, uint32_t) override { dodgeUnreached("the camera group of a dodge target"); }
-    void Sound(uint32_t) override {}
+    void Sound(uint32_t hash) override { sendActorEvent(hash); }
     // AirDodgeProcExitCalls
     void JumpOnExit() override { c_.exit(); }
     void FxStop() override {}

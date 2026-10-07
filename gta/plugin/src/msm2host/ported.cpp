@@ -1,3 +1,4 @@
+#include "actor_events.h"
 #include "coll_answer.h"
 #include "ported.h"
 
@@ -2494,7 +2495,7 @@ private:
         float BonusSum(uint32_t off) override { return o->trackerHost_.BonusSum(off); }
         bool Feature5a() override { return o->tun_->feature5a; }
         bool UpdraftVolume(uint32_t*) override { return false; }  // no WingsuitUpdraftVolume in LS
-        void Event(uint32_t) override {}                           // updraft events: nothing in the host listens
+        void Event(uint32_t hash) override { sendActorEvent(hash); }
     };
 
     struct TimersHostImpl final : msm2::tracker::TimersHost {
@@ -5437,7 +5438,7 @@ private:
     void Cache2d8Mode() override {}
     uint32_t ComponentF1c() override { return 0; }
     uint32_t ActorHandle() override { return 1; }
-    void EnterEvent(uint32_t) override {}
+    void EnterEvent(uint32_t) override { sendActorEvent(0x4bda4014); }  // PlayerSwingStartEvent
     void Subscribe(int) override {}
 
     // ---- SwingExitEnv (CheckTransitions 0x1330070)
@@ -5506,7 +5507,7 @@ private:
     const st::SwingReleaseParameters& ReleaseParams() override {
         return *reinterpret_cast<const st::SwingReleaseParameters*>(tun_->trk + st::kTrackerReleaseParams);
     }
-    void ReleaseEvent(uint32_t, uint8_t, uint32_t) override {}  // MSM2 event system (0x14bb51c20): not in GTA
+    void ReleaseEvent(uint32_t hash, uint8_t, uint32_t) override { sendActorEvent(hash); }
     void DefaultReleaseEvent() override {}
     float ProcessorF2dc() override {
         float v;
@@ -6570,7 +6571,7 @@ private:
         bool ChargeLaunch(st::SwingJumpData& d, float force) override {
             return o->charge_.launch(d, o->tun_->trk, o->tm(), force);
         }
-        void Event(uint32_t) override {}  // audio and effect events: nothing in the host listens
+        void Event(uint32_t hash) override { sendActorEvent(hash); }
         bool RequestJump(const st::FallData& d) override {
             if (o->move_ == Move::Perch) {
                 o->beamJump_ = d;
@@ -6661,7 +6662,7 @@ private:
     bool SsmE38() override { return false; }
     uint32_t FrameValue() override { return frame_; }
     double Now() override { return now_; }
-    void ExitEvent() override {}
+    void ExitEvent() override { sendActorEvent(0xcdd16db5); }  // PlayerSwingCompleteEvent
 
     // ---- SwingProcExitEnv (processor OnExit 0x1328fd0)
 

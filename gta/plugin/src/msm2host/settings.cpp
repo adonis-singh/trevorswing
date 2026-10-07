@@ -30,6 +30,16 @@ void Settings::set(const std::string& k, const std::string& v) {
         else throw std::runtime_error("TrevorSwing.ini: control must be fists, traversal or off, not " + v);
     } else if (k == "all_perks") allPerks = flag(k, v);
     else if (k == "wings_mesh") wingsMesh = flag(k, v);
+    else if (k == "rumble") {
+        if (v == "msm2") rumble = true;
+        else if (v == "off") rumble = false;
+        else throw std::runtime_error("TrevorSwing.ini: rumble must be msm2 or off, not " + v);
+    }
+    else if (k == "audio_volume") {
+        const int n = std::stoi(v);
+        if (n < 0 || n > 100 || n % 10) throw std::runtime_error("TrevorSwing.ini: audio_volume must be 0, 10, .. 100, not " + v);
+        audioVolume = n;
+    }
     else if (k == "notices") notices = flag(k, v);
     else throw std::runtime_error("TrevorSwing.ini: unknown key " + k);
 }
@@ -53,6 +63,8 @@ void Settings::save(const std::string& path) const {
         << "control=" << name(control) << "\n"
         << "all_perks=" << allPerks << "\n"
         << "wings_mesh=" << wingsMesh << "\n"
+        << "rumble=" << (rumble ? "msm2" : "off") << "\n"
+        << "audio_volume=" << audioVolume << "\n"
         << "notices=" << notices << "\n";
 }
 

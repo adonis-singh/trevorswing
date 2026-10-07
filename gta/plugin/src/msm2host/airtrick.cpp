@@ -1,3 +1,4 @@
+#include "actor_events.h"
 #include "airtrick.h"
 
 #include <cstdio>
@@ -78,7 +79,7 @@ struct ClipEnv final : TrickClipEnv {
     uint32_t OverrideClip(int32_t trick) override { return anim.overrideClip(trick); }
     void SetClipVar(uint32_t value) override { anim.setClipVar(value); }
     void Reward(uint64_t, int32_t, int32_t) override {}  // trick rewards 0x1163d30 not hosted
-    void Event(uint32_t) override {}                     // sound / effects not hosted
+    void Event(uint32_t hash) override { sendActorEvent(hash); }
     float StateClockNow() override { return stateClock(p, f); }
 };
 

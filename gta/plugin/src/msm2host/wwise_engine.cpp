@@ -1,6 +1,9 @@
 #include "wwise_engine.h"
 
 #include <algorithm>
+#include <atomic>
+#include <type_traits>
+#include <windows.h>
 #include <cstdio>
 #include <functional>
 #include <future>
@@ -202,9 +205,9 @@ struct WwiseEngine::LowLevelIO {
         });
         return kAkSuccess;
     }
-    std::vector<uint8_t> extract(const std::string& path) {
+    template <class Key> std::vector<uint8_t> extract(const Key& key) {
         std::promise<std::vector<uint8_t>> extracted;
-        archiveWork.submit([&] { extracted.set_value(archives.Extract(path)); });
+        archiveWork.submit([&] { extracted.set_value(archives.Extract(key)); });
         return extracted.get_future().get();
     }
     [[noreturn]] void fatal(const std::string& what) {
@@ -228,6 +231,70 @@ struct WwiseEngine::LowLevelIO {
     Worker archiveWork, readWork;  // last: they stop before the members above go
 };
 
+// The exported Wwise functions the host calls, looked up once (exported names: Spider-Man2.exe's export table).
+struct WwiseEngine::Api {
+    explicit Api(const ExeImage& exe) {
+        auto f = [&](auto& p, const char* name) { p = reinterpret_cast<std::remove_reference_t<decltype(p)>>(exe.exported(name)); };
+        f(loadBankMemoryView, "?LoadBankMemoryView@SoundEngine@AK@@YA?AW4AKRESULT@@PEBXIAEAI@Z");
+        f(registerGameObj, "?RegisterGameObj@SoundEngine@AK@@YA?AW4AKRESULT@@_KPEBD@Z");
+        f(setDefaultListeners, "?SetDefaultListeners@SoundEngine@AK@@YA?AW4AKRESULT@@PEB_KI@Z");
+        f(addListener, "?AddListener@SoundEngine@AK@@YA?AW4AKRESULT@@_K0@Z");
+        f(addOutput, "?AddOutput@SoundEngine@AK@@YA?AW4AKRESULT@@AEBUAkOutputSettings@@PEA_KPEB_KI@Z");
+        f(setPosition, "?SetPosition@SoundEngine@AK@@YA?AW4AKRESULT@@_KAEBVAkWorldTransform@@W4AkSetPositionFlags@@@Z");
+        f(setAux, "?SetGameObjectAuxSendValues@SoundEngine@AK@@YA?AW4AKRESULT@@_KPEAUAkAuxSendValue@@I@Z");
+        f(postEvent, "?PostEvent@SoundEngine@AK@@YAII_KIP6AXW4AkCallbackType@@PEAUAkCallbackInfo@@@ZPEAXIPEAUAkExternalSourceInfo@@I@Z");
+        f(postTrigger, "?PostTrigger@SoundEngine@AK@@YA?AW4AKRESULT@@I_K@Z");
+        f(setRtpc, "?SetRTPCValue@SoundEngine@AK@@YA?AW4AKRESULT@@IM_KHW4AkCurveInterpolation@@_N@Z");
+        f(setSwitch, "?SetSwitch@SoundEngine@AK@@YA?AW4AKRESULT@@II_K@Z");
+        f(resetRtpc, "?ResetRTPCValue@SoundEngine@AK@@YA?AW4AKRESULT@@I_KHW4AkCurveInterpolation@@_N@Z");
+        f(setState, "?SetState@SoundEngine@AK@@YA?AW4AKRESULT@@II@Z");
+        f(stopAll, "?StopAll@SoundEngine@AK@@YAX_K@Z");
+        f(getOutputId, "?GetOutputID@SoundEngine@AK@@YA_KII@Z");
+        f(setOutputVolume, "?SetOutputVolume@SoundEngine@AK@@YA?AW4AKRESULT@@_KM@Z");
+        f(renderAudio, "?RenderAudio@SoundEngine@AK@@YA?AW4AKRESULT@@_N@Z");
+        f(unregisterAll, "?UnregisterAllGameObj@SoundEngine@AK@@YA?AW4AKRESULT@@XZ");
+        f(clearBanks, "?ClearBanks@SoundEngine@AK@@YA?AW4AKRESULT@@XZ");
+        f(termMusic, "?Term@MusicEngine@AK@@YAXXZ");
+        f(termSound, "?Term@SoundEngine@AK@@YAXXZ");
+        f(destroyDevice, "?DestroyDevice@StreamMgr@AK@@YA?AW4AKRESULT@@I@Z");
+        f(termMemory, "?Term@MemoryMgr@AK@@YAXXZ");
+        f(streamMgr, "?m_pStreamMgr@IAkStreamMgr@AK@@1PEAV12@EA");
+    }
+    int (*loadBankMemoryView)(const void*, uint32_t, uint32_t&);
+    int (*registerGameObj)(uint64_t, const char*);
+    int (*setDefaultListeners)(const uint64_t*, uint32_t);
+    int (*addListener)(uint64_t, uint64_t);
+    int (*addOutput)(const void*, uint64_t*, const uint64_t*, uint32_t);
+    int (*setPosition)(uint64_t, const void*, int);
+    int (*setAux)(uint64_t, const void*, uint32_t);
+    uint32_t (*postEvent)(uint32_t, uint64_t, uint32_t, void*, void*, uint32_t, void*, uint32_t);
+    int (*postTrigger)(uint32_t, uint64_t);
+    int (*setRtpc)(uint32_t, float, uint64_t, int, int, bool);
+    int (*setSwitch)(uint32_t, uint32_t, uint64_t);
+    int (*resetRtpc)(uint32_t, uint64_t, int, int, bool);
+    int (*setState)(uint32_t, uint32_t);
+    void (*stopAll)(uint64_t);
+    uint64_t (*getOutputId)(uint32_t, uint32_t);
+    int (*setOutputVolume)(uint64_t, float);
+    int (*renderAudio)(bool);
+    int (*unregisterAll)();
+    int (*clearBanks)();
+    void (*termMusic)();
+    void (*termSound)();
+    int (*destroyDevice)(uint32_t);
+    void (*termMemory)();
+    void** streamMgr;
+};
+
+namespace {
+// MSM2's motion sink state (NixxesAkMotionSink, docs/re/rumble.md): the lock its Init 0x2d2b010 takes (initialised by
+// Sound::Initialize 0x2d2c276: InitializeCriticalSectionAndSpinCount(9f6ac38, 0x50)), the pad-type answers it reads
+// (0x9f6ac20 = 0, 0x9f6ac30 = 0: no Sony pad, the NxInputRumbleSink path; 0x9f6ac34 = -1, as 0x2d2c28d sets them), the
+// published peaks (left, right at 0x9f6ac18) and their flag word 0x9f6ac28 (bit 63: published, 62: sink initialised).
+constexpr uint32_t kMotionLock = 0x9f6ac38, kMotionFlag20 = 0x9f6ac20, kMotionPad = 0x9f6ac30, kMotionPad2 = 0x9f6ac34;
+constexpr uint32_t kMotionPeaks = 0x9f6ac18, kMotionFlags = 0x9f6ac28;
+}  // namespace
+
 WwiseEngine::WwiseEngine(const std::string& msm2Dir, const std::string& tlsDllPath, const std::string& logPath)
     : log_(std::fopen(logPath.c_str(), "w")),
       exe_(std::make_unique<ExeImage>(msm2Dir + "\\Spider-Man2.exe", tlsDllPath)),
@@ -236,19 +303,25 @@ WwiseEngine::WwiseEngine(const std::string& msm2Dir, const std::string& tlsDllPa
     std::setvbuf(log_, nullptr, _IOLBF, 4096);
     g_monitorLog = log_;
     exe_->runInitializers(wwiseInitializers());
+    ak_ = std::make_unique<Api>(*exe_);
     io_ = std::make_unique<LowLevelIO>(archives_, log_);
+    auto api = [&](const char* name) { return exe_->exported(name); };
+    auto call = [&](const char* name, auto... args) {
+        return reinterpret_cast<int (*)(decltype(args)...)>(api(name))(args...);
+    };
 
     alignas(16) uint8_t mem[0x400] = {}, stm[0x400] = {}, dev[0x400] = {}, init[0x400] = {}, plat[0x400] = {},
                         music[0x400] = {};
     // Sound::Initialize's order: memory (0x2d422c0; MSM2 passes its own allocator hooks, the host Wwise's defaults),
-    // stream manager and IO device (0x2d3fd70), sound engine, music engine (0x2d42530), bank IO settings.
-    api<void (*)(uint8_t*)>("?GetDefaultSettings@MemoryMgr@AK@@YAXAEAUAkMemSettings@@@Z")(mem);
-    if (api<int (*)(uint8_t*)>("?Init@MemoryMgr@AK@@YA?AW4AKRESULT@@PEAUAkMemSettings@@@Z")(mem) != kAkSuccess)
+    // stream manager and IO device (0x2d3fd70), the motion sink's state, sound engine, music engine (0x2d42530), bank
+    // IO settings.
+    call("?GetDefaultSettings@MemoryMgr@AK@@YAXAEAUAkMemSettings@@@Z", mem);
+    if (call("?Init@MemoryMgr@AK@@YA?AW4AKRESULT@@PEAUAkMemSettings@@@Z", mem) != kAkSuccess)
         throw std::runtime_error("AK::MemoryMgr::Init failed");
-    api<void (*)(uint8_t*)>("?GetDefaultSettings@StreamMgr@AK@@YAXAEAUAkStreamMgrSettings@@@Z")(stm);
-    if (!api<void* (*)(uint8_t*)>("?Create@StreamMgr@AK@@YAPEAVIAkStreamMgr@2@AEBUAkStreamMgrSettings@@@Z")(stm))
+    call("?GetDefaultSettings@StreamMgr@AK@@YAXAEAUAkStreamMgrSettings@@@Z", stm);
+    if (!reinterpret_cast<void* (*)(uint8_t*)>(api("?Create@StreamMgr@AK@@YAPEAVIAkStreamMgr@2@AEBUAkStreamMgrSettings@@@Z"))(stm))
         throw std::runtime_error("AK::StreamMgr::Create failed");
-    api<void (*)(uint8_t*)>("?GetDefaultDeviceSettings@StreamMgr@AK@@YAXAEAUAkDeviceSettings@@@Z")(dev);
+    call("?GetDefaultDeviceSettings@StreamMgr@AK@@YAXAEAUAkDeviceSettings@@@Z", dev);
     at<uint32_t>(dev, 0x08) = kIoMemory;       // 0x2d2c21b
     at<uint32_t>(dev, 0x0c) = 0x1000;
     at<uint32_t>(dev, 0x14) = kGranularity;
@@ -257,51 +330,57 @@ WwiseEngine::WwiseEngine(const std::string& msm2Dir, const std::string& tlsDllPa
     at<uint32_t>(dev, 0x20) = 0;
     at<float>(dev, 0x28) = kStmBufferMs;
     at<uint32_t>(dev, 0x2c) = kMaxConcurrentIo;
-    io_->device = api<uint32_t (*)(uint8_t*, void*)>(
-        "?CreateDevice@StreamMgr@AK@@YAIAEBUAkDeviceSettings@@PEAVIAkLowLevelIOHook@12@@Z")(dev, &io_->hook);
+    io_->device = reinterpret_cast<uint32_t (*)(uint8_t*, void*)>(
+        api("?CreateDevice@StreamMgr@AK@@YAIAEBUAkDeviceSettings@@PEAVIAkLowLevelIOHook@12@@Z"))(dev, &io_->hook);
     if (io_->device == 0xffffffff) throw std::runtime_error("AK::StreamMgr::CreateDevice failed");
-    api<void (*)(void*)>("?SetFileLocationResolver@StreamMgr@AK@@YAXPEAVIAkFileLocationResolver@12@@Z")(&io_->resolver);
+    call("?SetFileLocationResolver@StreamMgr@AK@@YAXPEAVIAkFileLocationResolver@12@@Z", static_cast<void*>(&io_->resolver));
 
-    api<void (*)(uint8_t*)>("?GetDefaultInitSettings@SoundEngine@AK@@YAXAEAUAkInitSettings@@@Z")(init);
+    if (!InitializeCriticalSectionAndSpinCount(exe_->at<CRITICAL_SECTION>(kMotionLock), 0x50))
+        throw std::runtime_error("the motion sink's lock");
+    *exe_->at<uint8_t>(kMotionFlag20) = 0;
+    *exe_->at<uint32_t>(kMotionPad) = 0;
+    *exe_->at<int32_t>(kMotionPad2) = -1;
+
+    call("?GetDefaultInitSettings@SoundEngine@AK@@YAXAEAUAkInitSettings@@@Z", init);
     at<uint32_t>(init, 0x0c) = kInitC;  // 0x2d2c3cc; init +0x90 stays the default (c144f00 = 0)
-    api<void (*)(uint8_t*)>("?GetDefaultPlatformInitSettings@SoundEngine@AK@@YAXAEAUAkPlatformInitSettings@@@Z")(plat);
+    call("?GetDefaultPlatformInitSettings@SoundEngine@AK@@YAXAEAUAkPlatformInitSettings@@@Z", plat);
     at<uint64_t>(plat, 0x08) = 0xf;  // 0x2d2c3db
     at<uint32_t>(plat, 0x14) = 2;
     at<uint32_t>(plat, 0x24) = 0;
     at<uint32_t>(init, 0x50) = 0x1000;
     at<uint32_t>(init, 0x4c) = 0x10;
-    api<int (*)(uint32_t, void (*)(int, const wchar_t*, int, uint32_t, uint64_t))>(
-        "?SetLocalOutput@Monitor@AK@@YA?AW4AKRESULT@@IP6AXW4ErrorCode@12@PEB_WW4ErrorLevel@12@I_K@Z@Z")(3, monitorOutput);
-    if (api<int (*)(uint8_t*, uint8_t*)>(
-            "?Init@SoundEngine@AK@@YA?AW4AKRESULT@@PEAUAkInitSettings@@PEAUAkPlatformInitSettings@@@Z")(init, plat) != kAkSuccess)
+    call("?SetLocalOutput@Monitor@AK@@YA?AW4AKRESULT@@IP6AXW4ErrorCode@12@PEB_WW4ErrorLevel@12@I_K@Z@Z", 3u,
+         &monitorOutput);
+    if (call("?Init@SoundEngine@AK@@YA?AW4AKRESULT@@PEAUAkInitSettings@@PEAUAkPlatformInitSettings@@@Z", init, plat) != kAkSuccess)
         throw std::runtime_error("AK::SoundEngine::Init failed");
-    api<void (*)(uint8_t*)>("?GetDefaultInitSettings@MusicEngine@AK@@YAXAEAUAkMusicSettings@@@Z")(music);
-    if (api<int (*)(uint8_t*)>("?Init@MusicEngine@AK@@YA?AW4AKRESULT@@PEAUAkMusicSettings@@@Z")(music) != kAkSuccess)
+    call("?GetDefaultInitSettings@MusicEngine@AK@@YAXAEAUAkMusicSettings@@@Z", music);
+    if (call("?Init@MusicEngine@AK@@YA?AW4AKRESULT@@PEAUAkMusicSettings@@@Z", music) != kAkSuccess)
         throw std::runtime_error("AK::MusicEngine::Init failed");
-    if (api<int (*)(float, char)>("?SetBankLoadIOSettings@SoundEngine@AK@@YA?AW4AKRESULT@@MC@Z")(
+    if (reinterpret_cast<int (*)(float, char)>(api("?SetBankLoadIOSettings@SoundEngine@AK@@YA?AW4AKRESULT@@MC@Z"))(
             *exe_->at<float>(kBankLoadIoFloat), 0x32) != kAkSuccess)
         throw std::runtime_error("AK::SoundEngine::SetBankLoadIOSettings failed");
     loadBank("init");
+    lookup_ = std::make_unique<msm2::audio::EventLookup>(io_->extract(std::string("sound/banks/Events.wwiselookup")));
 }
 
 WwiseEngine::~WwiseEngine() {
-    api<void (*)(uint64_t)>("?StopAll@SoundEngine@AK@@YAX_K@Z")(~0ull);
-    api<int (*)()>("?UnregisterAllGameObj@SoundEngine@AK@@YA?AW4AKRESULT@@XZ")();
-    api<int (*)()>("?ClearBanks@SoundEngine@AK@@YA?AW4AKRESULT@@XZ")();
-    api<void (*)()>("?Term@MusicEngine@AK@@YAXXZ")();
-    api<void (*)()>("?Term@SoundEngine@AK@@YAXXZ")();
-    api<int (*)(uint32_t)>("?DestroyDevice@StreamMgr@AK@@YA?AW4AKRESULT@@I@Z")(io_->device);
+    ak_->stopAll(~0ull);
+    ak_->unregisterAll();
+    ak_->clearBanks();
+    ak_->termMusic();
+    ak_->termSound();
+    ak_->destroyDevice(io_->device);
     // IAkStreamMgr::Destroy, the first slot after the destructor of AK::IAkStreamMgr::m_pStreamMgr's vtable.
-    void* stm = *api<void**>("?m_pStreamMgr@IAkStreamMgr@AK@@1PEAV12@EA");
+    void* stm = *ak_->streamMgr;
     (*reinterpret_cast<void (***)(void*)>(stm))[1](stm);
-    api<void (*)()>("?Term@MemoryMgr@AK@@YAXXZ")();
+    ak_->termMemory();
+    DeleteCriticalSection(exe_->at<CRITICAL_SECTION>(kMotionLock));
     io_.reset();
     banks_.clear();
     std::fclose(log_);
 }
 
-void WwiseEngine::loadBank(const std::string& name) {
-    const std::vector<uint8_t> asset = io_->extract("sound\\banks\\" + name + ".soundbank");
+void WwiseEngine::loadBankBytes(const std::vector<uint8_t>& asset, const std::string& name) {
     const auto bkhd = std::search(asset.begin(), asset.end(), std::begin("BKHD"), std::end("BKHD") - 1);
     if (bkhd == asset.end()) throw std::runtime_error("soundbank without BKHD: " + name);
     const size_t size = size_t(asset.end() - bkhd);
@@ -310,19 +389,44 @@ void WwiseEngine::loadBank(const std::string& name) {
     std::copy(bkhd, asset.end(), p);
     banks_.emplace_back(p, freeBank);
     uint32_t id = 0;
-    const int r = api<int (*)(const void*, uint32_t, uint32_t&)>(
-        "?LoadBankMemoryView@SoundEngine@AK@@YA?AW4AKRESULT@@PEBXIAEAI@Z")(p, uint32_t(size), id);
+    const int r = ak_->loadBankMemoryView(p, uint32_t(size), id);
     if (r != kAkSuccess) throw std::runtime_error("LoadBankMemoryView " + name + ": AKRESULT " + std::to_string(r));
     std::fprintf(log_, "bank %s: %zu bytes, id %u\n", name.c_str(), size, id);
 }
 
-void WwiseEngine::registerObject(uint64_t obj, const char* name) {
-    if (api<int (*)(uint64_t, const char*)>("?RegisterGameObj@SoundEngine@AK@@YA?AW4AKRESULT@@_KPEBD@Z")(obj, name) != kAkSuccess)
-        throw std::runtime_error(std::string("RegisterGameObj failed: ") + name);
+void WwiseEngine::loadBank(const std::string& name) {
+    const std::string path = "sound\\banks\\" + name + ".soundbank";
+    loadedBanks_[msm2::assets::AssetId(path)] = true;
+    loadBankBytes(io_->extract(path), name);
 }
 
-void WwiseEngine::setListener(uint64_t obj) {
-    api<int (*)(const uint64_t*, uint32_t)>("?SetDefaultListeners@SoundEngine@AK@@YA?AW4AKRESULT@@PEB_KI@Z")(&obj, 1);
+void WwiseEngine::loadBankOf(uint32_t event) {
+    const msm2::audio::SourceEventMetadata* m = lookup_->Find(event);
+    if (!m) throw std::runtime_error("Events.wwiselookup has no event " + std::to_string(event));
+    if (loadedBanks_[m->asset]) return;
+    loadedBanks_[m->asset] = true;
+    char name[40];
+    std::snprintf(name, sizeof name, "asset %016llx", static_cast<unsigned long long>(m->asset));
+    loadBankBytes(io_->extract(m->asset), name);
+}
+
+void WwiseEngine::registerObject(uint64_t obj, const char* name) {
+    if (ak_->registerGameObj(obj, name) != kAkSuccess) throw std::runtime_error(std::string("RegisterGameObj failed: ") + name);
+}
+
+void WwiseEngine::defaultListeners(const std::vector<uint64_t>& listeners) {
+    ak_->setDefaultListeners(listeners.data(), uint32_t(listeners.size()));
+}
+
+void WwiseEngine::addListener(uint64_t emitter, uint64_t listener) { ak_->addListener(emitter, listener); }
+
+void WwiseEngine::addMotionOutput(uint64_t listener) {
+    // AkOutputSettings (0x4d58730's layout): shareset id +0, device id +4, channel config +8, panning rule +0xc.
+    struct {
+        uint32_t shareset, device, channelConfig, panning;
+    } settings{WwiseId("Wwise_Motion"), 0, 0, 0};
+    uint64_t outputId = 0;
+    if (ak_->addOutput(&settings, &outputId, &listener, 1) != kAkSuccess) throw std::runtime_error("AddOutput Wwise_Motion failed");
 }
 
 void WwiseEngine::setPosition(uint64_t obj, const AkVec3& pos, const AkVec3& front, const AkVec3& up) {
@@ -331,38 +435,54 @@ void WwiseEngine::setPosition(uint64_t obj, const AkVec3& pos, const AkVec3& fro
         double pos[3];
     } t{front, up, {pos.x, pos.y, pos.z}};
     static_assert(sizeof t == 0x30);
-    api<int (*)(uint64_t, const void*, int)>(
-        "?SetPosition@SoundEngine@AK@@YA?AW4AKRESULT@@_KAEBVAkWorldTransform@@W4AkSetPositionFlags@@@Z")(obj, &t, 3);
+    ak_->setPosition(obj, &t, 3);
+}
+
+void WwiseEngine::auxSends(uint64_t obj, const std::vector<std::pair<uint32_t, float>>& sends) {
+    struct Send {  // AkAuxSendValue
+        uint64_t listener;
+        uint32_t aux;
+        float value;
+    };
+    std::vector<Send> v;
+    for (const auto& [aux, value] : sends) v.push_back({~0ull, aux, value});  // AK_INVALID_GAME_OBJECT: any listener
+    ak_->setAux(obj, v.data(), uint32_t(v.size()));
 }
 
 uint32_t WwiseEngine::post(uint32_t event, uint64_t obj) {
-    return api<uint32_t (*)(uint32_t, uint64_t, uint32_t, void*, void*, uint32_t, void*, uint32_t)>(
-        "?PostEvent@SoundEngine@AK@@YAII_KIP6AXW4AkCallbackType@@PEAUAkCallbackInfo@@@ZPEAXIPEAUAkExternalSourceInfo@@I@Z")(
-        event, obj, 0, nullptr, nullptr, 0, nullptr, 0);
+    loadBankOf(event);
+    return ak_->postEvent(event, obj, 0, nullptr, nullptr, 0, nullptr, 0);
 }
 
-void WwiseEngine::rtpc(uint32_t param, float value, uint64_t obj) {
-    api<int (*)(uint32_t, float, uint64_t, int, int, bool)>(
-        "?SetRTPCValue@SoundEngine@AK@@YA?AW4AKRESULT@@IM_KHW4AkCurveInterpolation@@_N@Z")(param, value, obj, 0, 4, false);
-}
+void WwiseEngine::trigger(uint32_t trigger, uint64_t obj) { ak_->postTrigger(trigger, obj); }
 
-void WwiseEngine::setSwitch(uint32_t group, uint32_t value, uint64_t obj) {
-    api<int (*)(uint32_t, uint32_t, uint64_t)>("?SetSwitch@SoundEngine@AK@@YA?AW4AKRESULT@@II_K@Z")(group, value, obj);
-}
+void WwiseEngine::rtpc(uint32_t param, float value, uint64_t obj) { ak_->setRtpc(param, value, obj, 0, 4, false); }
 
-void WwiseEngine::setState(uint32_t group, uint32_t value) {
-    api<int (*)(uint32_t, uint32_t)>("?SetState@SoundEngine@AK@@YA?AW4AKRESULT@@II@Z")(group, value);
-}
+void WwiseEngine::setSwitch(uint32_t group, uint32_t value, uint64_t obj) { ak_->setSwitch(group, value, obj); }
+
+void WwiseEngine::resetRtpc(uint32_t param, uint64_t obj) { ak_->resetRtpc(param, obj, 0, 4, false); }
+
+void WwiseEngine::setState(uint32_t group, uint32_t value) { ak_->setState(group, value); }
+
+void WwiseEngine::stopAll(uint64_t obj) { ak_->stopAll(obj); }
 
 void WwiseEngine::outputVolume(float volume) {
-    // The main output: GetOutputID(shareset 0 = the init settings' main output, device 0).
-    const uint64_t main = api<uint64_t (*)(uint32_t, uint32_t)>("?GetOutputID@SoundEngine@AK@@YA_KII@Z")(0, 0);
-    api<int (*)(uint64_t, float)>("?SetOutputVolume@SoundEngine@AK@@YA?AW4AKRESULT@@_KM@Z")(main, volume);
+    ak_->setOutputVolume(ak_->getOutputId(0, 0), volume);  // the main output (shareset 0, device 0)
 }
 
 void WwiseEngine::render() {
-    if (api<int (*)(bool)>("?RenderAudio@SoundEngine@AK@@YA?AW4AKRESULT@@_N@Z")(true) != kAkSuccess)
-        throw std::runtime_error("AK::SoundEngine::RenderAudio failed");
+    if (ak_->renderAudio(true) != kAkSuccess) throw std::runtime_error("AK::SoundEngine::RenderAudio failed");
+}
+
+bool WwiseEngine::rumble(float& left, float& right) {
+    auto* flags = reinterpret_cast<std::atomic<uint64_t>*>(exe_->at<uint64_t>(kMotionFlags));
+    const uint64_t was = flags->fetch_and(~(uint64_t(1) << 63));
+    if (!(was >> 63)) return false;
+    const float* peaks = exe_->at<float>(kMotionPeaks);
+    auto pad = [](float v) { return std::min(v > 0 ? v : 0.0f, 1.0f); };  // 0x31c12f0: vmaxss with 0 first (NaN: 0), then 1
+    left = pad(peaks[0]);
+    right = pad(peaks[1]);
+    return true;
 }
 
 }  // namespace msm2host

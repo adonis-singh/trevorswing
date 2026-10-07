@@ -1,3 +1,4 @@
+#include "actor_events.h"
 #include "coll_answer.h"
 #include "aimmanager.h"
 
@@ -83,7 +84,7 @@ struct Env final : aim::AimManagerEnv {
         f.input->consume(action, 0.0f, action, false);
     }
     const float* AnalogThresholds() override { unhosted("[cache+0x328] analog thresholds (aim control 1)"); }
-    void Event(uint32_t, uint32_t) override {}  // MSM2 audio events: no receiver in GTA
+    void Event(uint32_t hash, uint32_t) override { sendActorEvent(hash); }
     void SyncDirty() override {}                // network replication
     bool LookMoverGyro(uint8_t v) override {
         h.lookMoverGyro(v);

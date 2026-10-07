@@ -1,0 +1,99 @@
+// MSM2's Conduits on the host: the authored rules that turn an actor's events into its sounds (and visual effects,
+// which the host does not run). A Conduit maps an event class to filters; a filter's selectors all hold for the event
+// (the event's reflected fields, the sender's and the game's globals, constants), so its responses run: kSound posts
+// a Wwise event on the actor's sound source, kWWise sets a switch, parameter or state or posts a trigger. A filter
+// with ContinueType "Unresponded" ends the Conduit's filters for the event once it responded; "Continue" goes on.
+// Semantics from the authored data and MSM2's Conduit Sound response 0x29cc9a0 / WWise response 0x29cc5b0
+// (docs/re/hero-audio.md); the filter walk 0x29cd590 is not ported: the host's walk is checked against MSM2's
+// posts for the same moves (docs/log/claude-audio.md).
+#pragma once
+#include <cstdint>
+#include <functional>
+#include <span>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "msm2/assets.h"
+
+namespace msm2host {
+
+// A value a selector compares or a response copies. Enum values carry their name; strings known only by their
+// Insomniac CRC (msm2::assets::NameHash: clip event fields) carry the CRC.
+struct ConduitValue {
+    enum class Kind : uint8_t { Number, Text, Crc } kind = Kind::Number;
+    double number = 0;
+    std::string text;
+    uint32_t crc = 0;
+    static ConduitValue Num(double v) { return {Kind::Number, v, {}, 0}; }
+    static ConduitValue Str(std::string s) { return {Kind::Text, 0, std::move(s), 0}; }
+};
+
+// An event as the Conduits see it: its class hash (crc32 of the class name) and its fields by reflected name.
+struct ConduitEvent {
+    uint32_t cls = 0;
+    std::unordered_map<std::string, ConduitValue> fields;
+};
+// The event object a ported state filled (actor_events.h), by its class's reflected layout.
+ConduitEvent DecodeActorEvent(uint32_t cls, const uint8_t* payload);
+// A hero graph clip event's fields ({name CRC, value}: f32 bits, integer, string CRC; anim/graph_data.py).
+ConduitEvent DecodeClipEvent(uint32_t cls, std::span<const std::pair<uint32_t, uint32_t>> fields);
+// The name of an enum value of a reflected field of an event class the Conduits read.
+std::string ConduitEnumName(uint32_t cls, const char* field, int32_t value);
+
+struct ConduitResponse {
+    enum class Type : uint8_t { Sound, Switch, Parameter, State, Trigger } type;
+    uint32_t id = 0;      // Sound: Wwise event; Switch / State: value; Parameter: game parameter; Trigger: trigger
+    uint32_t group = 0;   // Switch / State: group
+    float value = 0;      // Parameter
+    std::string material; // Sound: the Material switch's value name (empty: none)
+    uint32_t locator = 0; // Sound: the sound source locator (NameHash of its name; 0: the source's default)
+};
+
+// kFieldSender / kFieldActor / kFieldGlobal values the host answers (the local hero is the sender and the actor).
+using ConduitGlobals = std::function<ConduitValue(const std::string& source, const std::string& name)>;
+
+class Conduits {
+public:
+    Conduits(const msm2::assets::Archives& archives, const std::vector<std::string>& paths, ConduitGlobals globals);
+    // The responses MSM2's Conduits give the hero's event, in Conduit, filter and response order. now: seconds, for
+    // the filters' cooldowns.
+    void respond(const ConduitEvent& e, double now, std::vector<ConduitResponse>& out);
+    std::vector<uint32_t> soundEvents() const;
+    bool handles(uint32_t cls) const;  // a Conduit has filters for the event class  // every Wwise event a kSound response posts (bank preloading)
+
+private:
+    struct Operand {
+        enum class Source : uint8_t { Event, Const, Other } source;
+        std::string name;  // Event: field; Other: "kFieldSender:<name>" style source and name
+        std::string sourceType;
+    };
+    struct Selector {
+        Operand a, b;
+        enum class Op : uint8_t { Eq, Neq, Gt, Gte, Lt, Lte, Mabf } op;
+    };
+    struct Response {
+        bool audible;  // kSound / kWWise; the others only count as responding
+        ConduitResponse::Type type;
+        std::vector<std::pair<std::string, Operand>> fields;  // destination field, source
+    };
+    struct Filter {
+        std::vector<Selector> selectors;
+        std::vector<Response> responses;
+        bool stopWhenResponded;
+        float cooldown;
+        double lastFired = -1e30;
+    };
+    struct Conduit {
+        std::unordered_map<uint32_t, std::vector<Filter>> events;
+    };
+    ConduitValue resolve(const Operand& o, const ConduitEvent& e) const;
+    bool holds(const Selector& s, const ConduitEvent& e) const;
+    ConduitResponse build(const Response& r, const ConduitEvent& e) const;
+
+    std::vector<Conduit> conduits_;
+    ConduitGlobals globals_;
+};
+
+}  // namespace msm2host

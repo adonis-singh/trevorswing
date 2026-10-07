@@ -1,3 +1,4 @@
+#include "actor_events.h"
 #include "webropes.h"
 
 #include <cstdio>
@@ -320,7 +321,8 @@ struct WebRopes::Impl final : wl::RopeCalls, wl::ConeCalls {
     void FreeInstances(wl::Rope& r, wl::HeroRope&) override {
         if (r.splat) inst(r.splat).live = false;
     }
-    void Arrived(const wl::Rope&) override {}
+    // HeroRopeImpactEvent at the far end (0x2a3eea0; the impact's material and actor are not hosted: 0).
+    void Arrived(const wl::Rope& r) override { sendActorEventAt(0xae47a594, r.far_world.x, r.far_world.y, r.far_world.z)[0x144] = 1; }
     void Effects(wl::Rope&) override {}
 };
 
