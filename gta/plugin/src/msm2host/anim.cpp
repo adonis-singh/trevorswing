@@ -9,7 +9,6 @@ namespace msm2host {
 namespace {
 
 constexpr float kBlend = 0.25f;   // one-shots
-constexpr float kRegrid = 0.1f;   // crossfade when the graph's variables move into another grid triangle
 
 // The moves whose ported states request their classes on the hero graph's layer 0: the swing, the Jump and Fall
 // states of the air driver (HostFallProc), the point launch (HostLaunch), the wall run (HostWallRun) and
@@ -45,7 +44,8 @@ void AnimDriver::play(const char* dict, const char* clip, float blend, int flags
 }
 
 void AnimDriver::playBlend(const std::string (&dicts)[3], const std::string (&clips)[3], const float (&weights)[3],
-                           const float (&phases)[3], float blend) {
+                           const float (&phases)[3], float blend, char why) {
+    start_ = why;
     for (int i = 0; i < 3; i++) blendDicts_[i] = dicts[i], blendClips_[i] = clips[i];
     if (!clip_) entryLeft_ = blend;
     blend = std::max(blend, entryLeft_);
@@ -56,27 +56,9 @@ void AnimDriver::playBlend(const std::string (&dicts)[3], const std::string (&cl
     ++plays_;
 }
 
-void AnimDriver::stack(const GraphSwingAnim& swing) {
-    const ClipPlay top = swing.current();
-    const float phases[3] = {top.phase, top.phase, top.phase};
-    const std::string dicts[3] = {top.dict, top.dict, top.dict};
-    const bool sameClips = !layered_ && clip_ == blendClips_[0].c_str() && top.dict == blendDicts_[0] &&
-                           top.clips[0] == blendClips_[0] && top.clips[1] == blendClips_[1] &&
-                           top.clips[2] == blendClips_[2];
-    if (layered_ || top.handle != handle_ || top.variant != variant_)
-        playBlend(dicts, top.clips, top.weights, phases, top.blendIn);
-    else if (!sameClips) playBlend(dicts, top.clips, top.weights, phases, kRegrid);
-    layered_ = false;
-    handle_ = top.handle;
-    variant_ = top.variant;
-    sink_.setWeights(top.weights);
-    for (int i = 0; i < 3; i++) blendWeights_[i] = top.weights[i], blendPhases_[i] = phases[i], blendRates_[i] = top.rate;
-    sink_.setRate(0.0f);
-    sink_.setTimes(phases);
-}
-
 void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing, float dt) {
     entryLeft_ = std::max(0.0f, entryLeft_ - dt);
+    start_ = '-';
     if (!onGraph(a.move)) {
         handle_ = 0;
         return;
@@ -111,11 +93,22 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing, float d
         }
         rest *= 1.0f - f;
     }
-    if (slots.size() > 3) return stack(swing);
-    // The playing task is kept while each of the layer's clips is at a priority of it (each priority once); a new one
-    // holds slot k at priority k, its free priorities repeating slot 0 at weight 0.
+    // GTA's task has three priorities. More clips (a crossfade between two grid blends): the three with the largest
+    // shares, scaled to the whole, so the graph's crossfade stays in the weights (the newest instance's clips alone over
+    // GTA's task blend showed MSM2's outgoing Run as Move_Outro's grid at a quarter on GTA's first blend frame: the feet
+    // 0.20-0.35 m in a frame at stops where MSM2's moved 0.01-0.05 m, claude-swap).
+    const ClipPlay top = swing.current();
+    if (slots.size() > 3) {
+        std::partial_sort(slots.begin(), slots.begin() + 3, slots.end(),
+                          [](const Slot& x, const Slot& y) { return x.weight > y.weight; });
+        slots.resize(3);
+        const float sum = slots[0].weight + slots[1].weight + slots[2].weight;
+        for (Slot& sl : slots) sl.weight /= sum;
+    }
+    // The playing task is kept while each slot's clip is at a priority of it (each priority once); a new one holds slot
+    // k at priority k, its free priorities repeating slot 0 at weight 0.
     int at[3] = {-1, -1, -1};
-    bool same = layered_ && clip_ == blendClips_[0].c_str();
+    bool same = clip_ && clip_ == blendClips_[0].c_str();
     bool used[3] = {};
     for (size_t k = 0; same && k < slots.size(); k++) {
         for (int c = 0; c < 3 && at[k] < 0; c++)
@@ -136,15 +129,19 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing, float d
         dicts[c] = slots[k].dict, clips[c] = slots[k].clip, weights[c] = slots[k].weight, phases[c] = slots[k].phase;
         rates[c] = slots[k].rate;
     }
-    // A new task cuts (the weights are the graph's from its first frame), except the first after MSM2 mode starts: it
-    // blends in over GTA's pose in the seconds the graph blends the newest instance in (MSM2's Idle 0.35 s), MSM2 having
-    // no hand-over; cut, the whole pose went to MSM2's Idle in one frame (claude-swap: the right hand 0.4 m from a rifle
-    // hold), and the root turned 26-90 deg at the entries after the wheel, the phone, a car and a respawn
-    // (claude-ground modeswitch-20261006). Tasks started inside it blend over what is left of it (playBlend).
-    if (!same) playBlend(dicts, clips, weights, phases, clip_ ? 0.0f : layer.back().blendIn);
-    layered_ = true;
-    handle_ = layer.back().handle;
-    variant_ = layer.back().variant;
+    // A new task (GTA's clips cannot change in a playing one) holds the layer's clips at the graph's shares from its
+    // first frame, so the graph's blends are in its weights and it cuts in. GTA shows it two frames late and keeps the
+    // playing one until then; a blend-in on top only blended from that held pose (the feet 0.02-0.05 m further off
+    // MSM2's per frame after a task start over 3 or 5 frames, claude-swap). The first after MSM2 mode starts blends in
+    // over the class's blend-in from another class (its word 14: Idle 0.35 s, Fall_Cycle 0.25 s; the instance's own is
+    // 0 for a state that requests its class with a cut, as the Fall entry), GTA's pose being another class MSM2 never
+    // has; cut, the whole pose went to MSM2's Idle in one frame (claude-swap: the right hand 0.4 m from a rifle hold),
+    // and the root turned 26-90 deg at the entries after the wheel, the phone, a car and a respawn (claude-ground
+    // modeswitch-20261006). Tasks started inside it blend over what is left of it (playBlend).
+    // A class the graph cuts to (its authored blend-in 0 s: Fastfall_Land_Roll, Crawl_ToWallJump) is logged as 'C'.
+    const bool cut = top.handle != handle_ && top.blendIn == 0.0f;
+    if (!same) playBlend(dicts, clips, weights, phases, clip_ ? 0.0f : top.classBlend, !clip_ ? 'E' : cut ? 'C' : 'N');
+    handle_ = top.handle;
     sink_.setWeights(weights);
     for (int i = 0; i < 3; i++) blendWeights_[i] = weights[i], blendPhases_[i] = phases[i], blendRates_[i] = rates[i];
     sink_.setRate(0.0f);

@@ -63,13 +63,15 @@ public:
     const std::string* blendDicts() const { return blendClips() ? blendDicts_ : nullptr; }
     const float* blendWeights() const { return blendWeights_; }
     float taskBlend() const { return taskBlend_; }  // the blend time the last task started with
+    // The task this update started: '-' none, 'E' MSM2 mode's first, 'C' a class the graph cuts to, 'N' the layer's
+    // clips changed.
+    char start() const { return start_; }
 
 private:
     void play(const char* dict, const char* clip, float blend, int flags, float phase = 0.0f);
+    // why: AnimDriver::start()'s letter for this task.
     void playBlend(const std::string (&dicts)[3], const std::string (&clips)[3], const float (&weights)[3],
-                   const float (&phases)[3], float blend);
-    // swing.current() as a task over the playing one (GTA's task blend), more than three clips weighted.
-    void stack(const GraphSwingAnim& swing);
+                   const float (&phases)[3], float blend, char why);
 
     ClipSink& sink_;
     const char* dict_ = nullptr;
@@ -78,14 +80,13 @@ private:
     float blendWeights_[3] = {}, blendPhases_[3] = {};
     float blendRates_[3] = {};  // each priority's instance clock rate (ClipPlay::rate)
     float releaseSecs_ = 0.0f;  // handBack(): release()'s blend-out
-    uint32_t handle_ = 0;  // graph instance playing (swing)
-    uint32_t variant_ = 0;  // its clips' variant (ClipPlay::variant)
-    bool layered_ = false;  // the playing task holds the layer's clips at their shares (else stack())
+    uint32_t handle_ = 0;  // the graph's shown layer-0 instance last update (GraphSwingAnim::current)
     // Seconds left of the entry blend (the first task after MSM2 mode starts blends in over GTA's pose): a task started
     // inside it blends over what is left of it, so a new task in the entry does not cut GTA's pose away.
     float entryLeft_ = 0.0f;
     bool entryHeld_ = false;  // MSM2 mode's first graph frame was left to GTA's pose (update)
     float taskBlend_ = 0.0f;
+    char start_ = '-';
     int plays_ = 0;
 };
 
