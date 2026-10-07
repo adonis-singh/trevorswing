@@ -16,6 +16,15 @@ using namespace msm2::launch;
 
 namespace {
 
+template <class T>
+void load(T* out, std::span<const uint8_t> d, uint64_t frame, const char* what) {
+  if (d.size() < sizeof(T)) {
+    std::fprintf(stderr, "frame %llu: %s dump of %zu bytes, need %zu\n", (unsigned long long)frame, what, d.size(), sizeof(T));
+    std::abort();
+  }
+  std::memcpy(out, d.data(), sizeof(T));
+}
+
 struct Replay : PromptQueries {
   const PerchRecord* rec = nullptr;
   bool top = false;
@@ -49,19 +58,20 @@ int main(int argc, char** argv) {
     std::map<uint64_t, PerchRecord> gather;
     for (auto& c : rec.calls("gt_gather")) {
       PerchRecord r;
-      std::memcpy(&r, c.post_dump("tgt").data(), sizeof r);
+      load(&r, c.post_dump("tgt"), c.frame, "gt_gather post tgt");
       gather[c.frame] = r;
     }
     std::map<uint64_t, const ts::Call*> first;
-    for (auto& c : rec.calls("tm_pointlaunch")) first.emplace(c.frame, &c);
+    const auto launches = rec.calls("tm_pointlaunch");
+    for (auto& c : launches) first.emplace(c.frame, &c);
     int shown = 0, n = 0;
     for (auto& [f, c] : first) {
       auto g = gather.find(f - 1);
       if (g == gather.end()) continue;
       TmFields tm;
-      std::memcpy(&tm, c->pre_dump("tm").data(), sizeof tm);
+      load(&tm, c->pre_dump("tm"), f, "tm_pointlaunch tm");
       PromptInput want;
-      std::memcpy(&want, c->pre_dump("inp").data(), sizeof want);
+      load(&want, c->pre_dump("inp"), f, "tm_pointlaunch inp");
       const uint32_t frame = ts::at<uint32_t>(c->pre_dump("frame"), 0) - 1;
       Replay q;
       q.rec = g->second.Selected ? &g->second : nullptr;
