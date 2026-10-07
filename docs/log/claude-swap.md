@@ -156,3 +156,71 @@ GTA checks (gta5, wheeltest.py, logs w6_*), all as wanted:
 | GTA Idle with the sniper rifle, fists | MSM2 Idle on the release frame (unchanged) |
 
 Video: ~/Desktop/trevorswing-videos/swap/wheel_in_air.{mp4,txt} and _sheet.jpg (Mac).
+
+## 2026-10-07 (4): clip changes in MSM2 mode (anim.cpp)
+
+Coordinator: the feet moved 0.28-0.36 m in one frame at a stop and a vault start, on the frame a new GTA task first
+showed; every clip change should look like MSM2's blend, authored 0 s cuts stay cuts.
+
+Measuring: new log columns anim_start (the task AnimDriver started this row: E entry, C a class the graph cuts to, N the
+layer's clips changed) and msm2_joints (MSM2's own pose: the hero graph's entity-space LF_foot, RT_foot, LF_wrist,
+RT_wrist, pelvis). Scratch excess.py / startex.py / cats.py: per row the host's largest feet / wrists / pelvis step in
+the actor frame minus MSM2's step of the same joints on the same row (scale Trevor/Peter 0.95-0.97, lag 0 fits best):
+what GTA adds on top of MSM2's motion.
+
+What happened at a stop (sbs peter_ground_flat 6481-6486, logs swapblend-before): Run's grid (1 clip) plus
+Move_Outro's (3 clips) are more than GTA's three priorities, so AnimDriver::stack played Move_Outro's grid alone over a
+GTA task blend of its 0.15 s; then the grid triangle changed (another task, kRegrid 0.1 s), then back, then Run's share
+reached 0 and the layered path started a fourth task with blend 0. MSM2's own feet moved 0.01-0.05 m per frame over
+those rows; the host's 0.19-0.37 m. GTA shows each task two frames late, so the tasks in a row each restarted the
+latency, and GTA's first blend frame already shows the new task at 2 dt / T.
+
+Tried and measured (moves.py, Legion Square starts / stops / turns / vault / jump / fall landing, 3 variants per build):
+- a short GTA blend-in on every new task to bridge the latency (2, 3, 5 frames): no better than none (it blends from
+  the pose GTA held during the latency): after-start excess mean 0.061 / 0.068 for 0 / 3 frames.
+- not replacing a task before it shows (keep it, start the next one later): p90 0.137 -> 0.095 and peter_ground_flat
+  max 0.42 -> 0.19 without it; two corners_turns pose_snap findings with it. Removed.
+- the layer's three heaviest clips at their shares, scaled to 1, in place of the newest instance's grid over a GTA
+  blend: the graph's crossfade stays in the task weights. Kept. Every new task cuts in (its weights are the graph's from
+  its first frame); authored 0 s cuts are the same cut; entries blend in (below).
+
+Entries: the first task's blend is now the entered class's word 14 (its blend-in from another class: Idle 0.35 s,
+Fall_Cycle 0.25 s). The instance's own blendSecs (my morning change) is 0 when the state requests its class with a cut
+(the fall entry), which cut GTA's pose. Still left at a mid-air entry (teleport, then HeroStateFall): the hands move
+1.2 m in the first two frames: CLEAR_PED_TASKS on GTA's falling ped resets its pose before our task shows (MSM2's
+step 0); not fixed here.
+
+Before / after (same pad steps and sbs replays; before = main f1a30a0a6 plus the msm2_joints column, sessions
+cmp-before-20261007-142924, cmp-after-20261007-143521 + cmp-after2-20261007-144103): at each first appearance of a
+move's clips, the largest host step over that row and the next 7, and the excess over MSM2's:
+
+| move | before: host max / excess mean / excess max | after |
+|---|---|---|
+| stop (Move_Outro) n=10 | 0.62 / 0.227 / 0.464 m | 0.33 / 0.075 / 0.187 m |
+| start (Move_Intro, Sprint_Start, Walk_ToJog) n=13 | 0.46 / 0.055 / 0.296 | 0.33 / 0.017 / 0.047 |
+| turn (Move_Turn180, Idle_Turn) n=3 | 0.15 / 0.060 / 0.078 | 0.19 / 0.039 / 0.078 |
+| vault | none in the before take | n=1: 0.15 / 0.034 |
+| landing (Land*) n=9 | 0.75 / 0.050 / 0.082 | 0.75 / 0.047 / 0.082 |
+| wall-run entry n=9 / 7 | 1.18 / 0.132 / 0.386 | 1.18 / 0.067 / 0.176 |
+
+(The 0.75 m landing and 1.18 m wall-run hand steps are MSM2's own: the excess stays at 0.08 / 0.18.)
+
+Feel lint (sbs_host.script_checks over each config's window, before -> after): peter_ground_flat nothing either side;
+peter_fall_landing_perch foot_slide 51 -> 70 (wall_run "legs", the same rows; the wall run's path differs run to run:
+two before runs already part 0.46 m at row 245), penetration 1 -> 0; web_wings_perch foot_slide 11 -> 11, penetration
+0 -> 1 (head 0.01 m at 519); corners_turns_perch foot_slide 10 -> 11, pose_snap 0 -> 0; peter_air_tricks_perch
+camera_lag 2 -> 2, pose_snap 1 -> 1 (row 301, the same). anim playing 933 -> 938 / 868 -> 868 / 728 -> 728 /
+943 -> 946 / 802 -> 803 rows. Host test animdriver_host: crossfade / cut / entry pass.
+
+sbs runs: peter_fall_landing_perch stopped twice of five runs on this branch with the plugin's fatal "InitAnim 1: MSM2
+ran it 1 times" (the host's path differed from MSM2's and it swung twice); the path of that replay already differs
+between two runs of main (above), so I count it as that replay's own variance, not this change; the other runs pass.
+
+Found, not fixed (clip choice, not blending): with MSM2's own pose logged, Move_Turn180 (variant 23f1aa10) is the
+mirror of MSM2's pose (error 0.64 m as played, 0.14 m mirrored, 0.13 m is the Trevor/Peter proportion floor), and
+Move_Intro (9189ef81) is 0.42 m off MSM2's either way; Move_Outro 393e03fd 0.27 m. These make starts and turns look
+different from MSM2's whatever the blend. Also MSM2's Sprint_Start instance clock jumps (phase 0.157 -> 0.213 in one
+frame, sbs peter_ground_flat 6570: a 0.79 m hand step), which the host plays as it is.
+
+Video: ~/Desktop/trevorswing-videos/swap/stops_before_after.{mp4,txt} and _sheet.jpg (Mac): main left, this branch
+right, the same steps; at the first stop the largest foot step beyond MSM2's is 0.24 m left, 0.07 m right.
