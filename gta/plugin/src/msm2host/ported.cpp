@@ -5440,7 +5440,9 @@ private:
     void Cache2d8Mode() override {}
     uint32_t ComponentF1c() override { return 0; }
     uint32_t ActorHandle() override { return 1; }
-    void EnterEvent(uint32_t) override { sendActorEvent(0x4bda4014); }  // PlayerSwingStartEvent
+    // Two interfaces share this override: SwingEnter's EnterEvent(ActorHandle() = 1) sends PlayerSwingStartEvent, the
+    // swing proc's EnterEvent(hash) its event (HeroWebSwingStartEvent 0xe2aee49e, 0x4385de3d).
+    void EnterEvent(uint32_t v) override { sendActorEvent(v == ActorHandle() ? 0x4bda4014 : v); }
     void Subscribe(int) override {}
 
     // ---- SwingExitEnv (CheckTransitions 0x1330070)
@@ -7135,6 +7137,11 @@ private:
         void WebHandChanged(uint32_t line) override { o->webs_.singleHand(line); }
         void WebTwoHand(uint32_t line) override { o->webs_.twoHands(line); }
         void WebGrip(uint32_t line, float t) override { o->webs_.grabTime(line, t); }
+        void WebFired() override {
+            sendActorEvent(0x21bbe6e8);
+            const uint32_t webSwing = 0x1d974ef7;
+            std::memcpy(sendActorEvent(0x7507304a) + 0x13c, &webSwing, 4);
+        }
     };
     SwingEngine swingEngine_;
     // The zip's, the slingshot's, the ledge crest's and the jumps' web lines on webs_.

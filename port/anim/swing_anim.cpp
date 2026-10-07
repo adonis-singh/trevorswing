@@ -526,6 +526,7 @@ void SwingWeb(SwingAnimProc& p, float dt, const SwingAnimIn& in, SwingAnimEngine
     if (!(t > sf(dt)) && sf(dt) >= sf(0.0f)) {
       p.webTimer = 0.0f;
       if (in.webObj && e.WebAttach(p.webLine, p.hand)) e.WebSetEnd(p.webLine, p.attach, XfB(p.attachXf, p.pointB));
+      e.WebFired();
       p.webTimer = -1.0f;
       return;
     }

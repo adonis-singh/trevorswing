@@ -246,6 +246,9 @@ struct SwingAnimEngine {
   virtual void WebHandChanged(uint32_t line) = 0;                             // 0x10ebd00
   virtual void WebTwoHand(uint32_t line) = 0;                                 // 0x10ebae0
   virtual void WebGrip(uint32_t line, float t) = 0;                           // 0x10ebb40
+  // 0x132ef5e: 0x2a3eea0 HeroWebSwingFireEvent 0x21bbe6e8, then HeroWebFireEvent 0x7507304a (fire type +0x13c
+  // kWebSwing 0x1d974ef7), from the hero, when the swing line's timer fires (whether or not the line attached).
+  virtual void WebFired() = 0;
 };
 
 // 0x132daf0 per-frame animation update (sound and stats calls omitted).
