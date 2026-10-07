@@ -13,7 +13,7 @@
 
 namespace msm2host {
 
-constexpr size_t kActorEventSize = 0x200;
+constexpr size_t kActorEventSize = 0x2b0;  // DamageEvent's TargetActorFilterTypes is at +0x2a8
 struct ActorEvent {
     uint32_t hash;
     std::array<uint8_t, kActorEventSize> payload;
