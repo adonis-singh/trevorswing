@@ -1,3 +1,4 @@
+#include "actor_events.h"
 #include "fallproc.h"
 
 #include <algorithm>
@@ -140,18 +141,16 @@ public:
     }
     float Faa920(uint64_t) override { unreached("component 0xb215ce0"); }
     bool AbilityLocked(uint32_t id) override { return msm2::abilitylock::Locked(*f_.lock, id, f_.now); }
-    // The host's events have no listener.
-    uint8_t* Event(const st::FallEvent&, uint32_t) override {
-        std::memset(event_, 0, sizeof event_);
-        return event_;
-    }
+    // The sent event's object, which the state fills (HeroOnJumpEvent.LaunchState +0x138, ...).
+    uint8_t* Event(const st::FallEvent& e, uint32_t) override { return sendActorEvent(e.hash); }
     void PredictLanding(st::FallProc& p, const Vec3& pos, const Vec3& vel, float negF3b8, float remaining) override {
         o_.predict_.predict(*f_.world, f_.mover, {pos, vel, negF3b8, remaining, 0.3f, nullptr, 0.0f, 1});
         std::memcpy(reinterpret_cast<uint8_t*>(&p) + 0x108, &o_.predict_.result(), sizeof(msm2::predict::TrajectoryResult));
     }
-    // STAND-IN: no sound component, landing-type sink (cache +0x320), moving platform or web line on the host.
-    uint64_t SoundSource() override { return 0; }
-    void SoundParam(uint64_t, uint32_t, float) override { unreached("the sound component"); }
+    // No landing-type sink (cache +0x320), moving platform or web line on the host. The sound component is the hero's
+    // audio (actor_events.h: kSoundComponent stands for it).
+    uint64_t SoundSource() override { return kSoundComponent; }
+    void SoundParam(uint64_t, uint32_t hash, float v) override { setSoundParameter(hash, v); }
     const float* Cfg478() override { unreached("the fall-distance event config"); }
     uint64_t Cache320() override { return 0; }
     void LandType(uint64_t, uint32_t, uint32_t) override { unreached("the landing-type sink"); }
@@ -171,7 +170,7 @@ public:
         return kTrackerHandle;
     }
     // The components these look for are not on the host hero.
-    uint64_t FindComponent(uint32_t) override { return 0; }
+    uint64_t FindComponent(uint32_t cls) override { return cls == 0xc0db720 ? kSoundComponent : 0; }  // SoundSource
     uint32_t ComponentHandle(uint64_t) override { unreached("a component handle"); }
     float ComponentF60(uint64_t) override { unreached("a component"); }
     void CreateStatsComponent(uint8_t) override {}
@@ -246,7 +245,7 @@ public:
         return in ? view(*in) : nullptr;
     }
     void AnimRemove(uint32_t hash) override { g().Remove(hash); }
-    void SoundDeinit(uint64_t, uint32_t) override { unreached("the sound component"); }
+    void SoundDeinit(uint64_t, uint32_t hash) override { resetSoundParameter(hash); }
     void Component29ba570(uint64_t) override { unreached("components 0xb1f3dd0 / 0xb1f3ec0"); }
     uint64_t Cache2e8() override { return 1; }  // the hero's rope manager: JumpOnExit's ReleaseDelayed
     uint64_t Cache108() override { return 0; }  // STAND-IN: 0x105c6b0's camera target lead is not hosted (was not run)
@@ -310,7 +309,6 @@ private:
     std::optional<ag::Graph::Event> cfgEvent_;
     float record_[3] = {};
     uint32_t graphFlags_ = 0;
-    alignas(8) uint8_t event_[0x180];
 };
 
 void HostFallProc::enter(st::FallProc& p, const st::FallData& d, const AirFrame& f, const st::TransitionManager& tm) {

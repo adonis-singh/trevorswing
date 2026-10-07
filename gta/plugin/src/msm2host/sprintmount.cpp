@@ -1,3 +1,4 @@
+#include "actor_events.h"
 #include "coll_answer.h"
 #include "sprintmount.h"
 
@@ -173,7 +174,7 @@ struct HostSprintMount::Impl {
         void TraversalEnter() override {}  // STAND-IN: the HeroTraversal component [cache+0x1f0] is not hosted
         void TraversalExit() override {}
         uint32_t SelfId() override { return 0; }
-        void Event(uint32_t, uint32_t, bool, bool) override {}  // STAND-IN: game events 0x2a3eea0 have no listeners
+        void Event(uint32_t hash, uint32_t, bool, bool) override { sendActorEvent(hash); }
         void VaultVariant(int32_t i) override {
             const uint32_t k = uint32_t(i) - kAnimVarsFirst;
             if (k >= 64) throw std::logic_error("HostSprintMount: vault variant outside TSTUNE animVars");

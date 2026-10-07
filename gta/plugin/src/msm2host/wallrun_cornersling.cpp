@@ -1,5 +1,6 @@
 // HeroStateWallRunCornerSling on the host: its transition, processor and driver calls over the wall run host and the
 // hero graph.
+#include "actor_events.h"
 #include "wallrun_cornersling.h"
 
 #include <cstring>
@@ -75,7 +76,7 @@ struct HostWallRunCornerSling::Impl final : wr::WallRunCornerSlingTransitionCall
     uint32_t ResolveHandle(uint64_t ref) override { return static_cast<uint32_t>(ref); }
     bool WallTransform(uint32_t, Mat4*, Vec3*) override { return false; }
     Vec3 MoverVelocity() override { return f().moverVel; }
-    void SoundEvent(uint32_t) override {}  // STAND-IN: no event system on the host
+    void SoundEvent(uint32_t hash) override { sendActorEvent(hash); }
     float TimeInState() override { return h->TimeInState(); }
 
     // WallRunCornerSlingCalls

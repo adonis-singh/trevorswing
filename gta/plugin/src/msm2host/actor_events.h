@@ -1,0 +1,46 @@
+// The MSM2 actor events (and sound parameters, below) the hosted states send (0x2a3eea0(0xbb51c20, event class hash, actor, ...): MSM2's event
+// system, which GTA lacks). The ported states' event calls queue them here with their payload (the event object the
+// sender fills from +0x138; reflected fields in data/re/reflect.tsv); the GTA host hands them to MSM2's audio after
+// the step (hero_audio.h: the Conduits), the offline game discards them (takeActorEvents). Header-only: every target that links
+// a ported state links this.
+// From claude-polish's rumble work (data/worktrees/claude-polish, docs/log/claude-audio.md).
+#pragma once
+#include <array>
+#include <cstdint>
+#include <deque>
+#include <utility>
+
+namespace msm2host {
+
+constexpr size_t kActorEventSize = 0x200;
+struct ActorEvent {
+    uint32_t hash;
+    std::array<uint8_t, kActorEventSize> payload;
+    bool positioned = false;  // sent to a place (a web line's far end), not to the hero
+    float pos[3] = {};        // MSM2 space
+};
+
+inline std::deque<ActorEvent> g_actorEvents;  // a deque keeps each payload in place while later events are queued
+
+// Queues the event; returns its zeroed payload for the sender to fill (valid until takeActorEvents).
+inline uint8_t* sendActorEvent(uint32_t hash) { return g_actorEvents.emplace_back(ActorEvent{hash, {}}).payload.data(); }
+inline uint8_t* sendActorEventAt(uint32_t hash, float x, float y, float z) {
+    ActorEvent& e = g_actorEvents.emplace_back(ActorEvent{hash, {}, true, {x, y, z}});
+    return e.payload.data();
+}
+inline std::deque<ActorEvent> takeActorEvents() { return std::exchange(g_actorEvents, {}); }  // in send order
+
+// The parameters the hosted states set on the hero's sound component (SoundSource 0x2d38870 SetParameter,
+// 0x2d38590 ResetParameter): id is the parameter's Wwise id (0x307b760 of its name).
+struct SoundParameter {
+    uint32_t id;
+    float value;
+    bool reset;
+};
+constexpr uint64_t kSoundComponent = 1;  // what the states' "the actor's SoundSource component" calls return
+inline std::deque<SoundParameter> g_soundParameters;
+inline void setSoundParameter(uint32_t id, float value) { g_soundParameters.push_back({id, value, false}); }
+inline void resetSoundParameter(uint32_t id) { g_soundParameters.push_back({id, 0.0f, true}); }
+inline std::deque<SoundParameter> takeSoundParameters() { return std::exchange(g_soundParameters, {}); }
+
+}  // namespace msm2host

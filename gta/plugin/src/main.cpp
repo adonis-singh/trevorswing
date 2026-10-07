@@ -26,7 +26,6 @@
 #include "msm2host/perks.h"
 #include "msm2host/selftest.h"
 #include "msm2host/settings.h"
-#include "msm2host/wwise_engine.h"
 #include "native_table.h"
 #include "natives.h"
 
@@ -190,11 +189,13 @@ struct Menu {
     uint32_t prev = 0;  // pad buttons last frame
     bool keyPrev = false;  // F8 last frame
 } g_menu;
-constexpr int kMenuRows = 5;
+constexpr int kMenuRows = 7;
 
 void applySettings() {
     g_host.setControl(g_settings.control);
     g_host.wingsMesh = g_settings.wingsMesh;
+    g_host.rumble = g_settings.rumble;
+    g_host.audioVolume(g_settings.audioVolume / 100.0f);
     msm2host::SelectPerks(msm2host::PerkSet::parse(g_settings.allPerks ? "all" : "save,WingsuitDrag"));
 }
 
@@ -219,6 +220,10 @@ void menuChange(int row, int dir) {
     } else if (row == 2) {
         g_settings.wingsMesh = !g_settings.wingsMesh;
     } else if (row == 3) {
+        g_settings.audioVolume = std::min(std::max(g_settings.audioVolume + 10 * dir, 0), 100);
+    } else if (row == 4) {
+        g_settings.rumble = !g_settings.rumble;
+    } else if (row == 5) {
         g_settings.notices = !g_settings.notices;
     }
     applySettings();
@@ -256,6 +261,8 @@ void menuTick() {
         std::string("Control: ") + kControl[static_cast<int>(g_settings.control)],
         std::string("Traversal perks: ") + (g_settings.allPerks ? "all" : "recorded save"),
         std::string("Web wings mesh: ") + (g_settings.wingsMesh ? "on" : "off"),
+        "MSM2 audio volume: " + std::to_string(g_settings.audioVolume) + " %",
+        std::string("Controller rumble: ") + (g_settings.rumble ? "MSM2" : "off"),
         std::string("Error messages: ") + (g_settings.notices ? "on" : "off"),
         "Close",
     };
@@ -384,7 +391,7 @@ void logTick() {
     int frame = MISC::GET_FRAME_COUNT();
     fprintf(g_csv, "%d,%d,%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%.3f,%s,%.3f,%.3f,%.3f,%u,%d,"
                    "%.4f,%s,%d,%.4f,%d,%d,%d,%d,%d,%lld,%s,%d,%s,%s,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,0x%08X,"
-                   "0x%08X,%.4f,%.4f,%.4f,%.4f,%d,%.4f,%.4f,%.4f,%.3f,%d,%d,%d,%u,0x%08X,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%s,%d,0x%08X,%d,0x%08X,%.3f,%.3f,%.3f,%.6f,%.6f,%.6f,%d,%s,%.3f,%d,%d,%lld,%d,%d,%d,%d,0x%08X,%d,%d,%s,%d,%d,%u,%u,%d,%u,%d,0x%08X,%u,%d,%d,%u,0x%08X,%u,0x%08X,%d,%d,%d,0x%08X,%.4f,%.4f\n",
+                   "0x%08X,%.4f,%.4f,%.4f,%.4f,%d,%.4f,%.4f,%.4f,%.3f,%d,%d,%d,%u,0x%08X,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%s,%d,0x%08X,%d,0x%08X,%.3f,%.3f,%.3f,%.6f,%.6f,%.6f,%d,%s,%.3f,%d,%d,%lld,%d,%d,%d,%d,0x%08X,%d,%d,%s,%d,%d,%u,%u,%d,%u,%d,0x%08X,%u,%d,%d,%u,0x%08X,%u,0x%08X,%d,%d,%d,0x%08X,%.4f,%.4f,%s,%.3f,%.3f\n",
             frame, MISC::GET_GAME_TIMER(), MISC::GET_FRAME_TIME(), pos.x, pos.y, pos.z, vel.x,
             vel.y, vel.z, ENTITY::GET_ENTITY_HEADING(p), rot.x, rot.y, rot.z, ENTITY::IS_ENTITY_IN_AIR(p),
             PED::IS_PED_RAGDOLL(p), PED::CAN_PED_RAGDOLL(p), ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p),
@@ -412,7 +419,7 @@ void logTick() {
             hf.out.meleeMove, hf.out.meleeTargets, hf.out.meleeState, hf.out.pickCalls, hf.out.pickType, hf.out.pickKind,
             hf.out.pickHalo, hf.out.pickHandle, hf.out.wamPeds, current, WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(p, true),
             PED::IS_PED_SWITCHING_WEAPON(p), HUD::IS_HUD_COMPONENT_ACTIVE(19), HUD::HUD_GET_WEAPON_WHEEL_CURRENTLY_HIGHLIGHTED(),
-            an.taskBlend(), layer0 ? layer0->blendSecs : -1.0f);
+            an.taskBlend(), layer0 ? layer0->blendSecs : -1.0f, hf.audioPosts.c_str(), hf.rumbleLeft, hf.rumbleRight);
 
     int bones = ENTITY::GET_ENTITY_BONE_COUNT(p);
     if (bones != g_boneCount) throw std::runtime_error(fmt("ped has %d bones, the log has %d", bones, g_boneCount));
@@ -618,42 +625,10 @@ std::string callNative(const std::vector<std::string>& a) {
     return s;
 }
 
-std::unique_ptr<msm2host::WwiseEngine> g_wwise;  // WIP: wwise_test
-
 void handle(long id, const std::vector<std::string>& a) {
     const std::string& c = a.at(0);
     Ped p = player();
-    if (c == "wwise_test") {  // wwise_test init | bank <name> | post <event hex> | volume <v> | term
-        const auto t0 = qpcMicros();
-        if (a.at(1) == "init") {
-            std::string core = getenv("TREVORSWING_CORE");
-            std::string tls = "Z:" + core.substr(0, core.find_last_of('/')) + "/TrevorSwingExeTls.dll";
-            std::replace(tls.begin(), tls.end(), '/', '\\');
-            std::string msm2 = std::string("Z:") + getenv("TREVORSWING_MSM2");
-            std::replace(msm2.begin(), msm2.end(), '/', '\\');
-            g_wwise = std::make_unique<msm2host::WwiseEngine>(msm2, tls, g_dir + "\\wwise.log");
-            g_wwise->registerObject(1, "listener");
-            g_wwise->registerObject(2, "hero");
-            g_wwise->setListener(1);
-            g_wwise->setPosition(1, {0, 0, 0}, {0, 0, 1}, {0, 1, 0});
-            g_wwise->setPosition(2, {0, 0, 1}, {0, 0, 1}, {0, 1, 0});
-        } else if (a[1] == "bank") {
-            g_wwise->loadBank(a.at(2));
-        } else if (a[1] == "post") {
-            const uint32_t pid = g_wwise->post(uint32_t(std::stoul(a.at(2), nullptr, 16)), 2);
-            reply(id, "ok", fmt("playing=%u us=%lld", pid, qpcMicros() - t0));
-            return;
-        } else if (a[1] == "rtpc") {  // rtpc <id hex> <value>
-            g_wwise->rtpc(uint32_t(std::stoul(a.at(2), nullptr, 16)), std::stof(a.at(3)), 2);
-        } else if (a[1] == "switch") {  // switch <group hex> <value hex>
-            g_wwise->setSwitch(uint32_t(std::stoul(a.at(2), nullptr, 16)), uint32_t(std::stoul(a.at(3), nullptr, 16)), 2);
-        } else if (a[1] == "volume") {
-            g_wwise->outputVolume(std::stof(a.at(2)));
-        } else if (a[1] == "term") {
-            g_wwise.reset();
-        }
-        reply(id, "ok", fmt("us=%lld", qpcMicros() - t0));
-    } else if (c == "ping") {
+    if (c == "ping") {
         reply(id, "ok", fmt("pong frame=%d version=%d qpc_us=%lld", MISC::GET_FRAME_COUNT(), shv::getGameVersion(), qpcMicros()));
     } else if (c == "state") {
         reply(id, "ok", stateString());
@@ -816,7 +791,7 @@ void handle(long id, const std::vector<std::string>& a) {
             g_webs = open("_webs");
             msm2host::answers::open(g_dir + "\\" + a[1] + "_answers.bin");
             // Host::tick retains the actual pad read and its dt even while GTA owns locomotion.
-            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov,clock_h,clock_m,clock_s,weather_from,weather_to,weather_mix,drift_x,drift_y,drift_z,host_fall,anchor_x,anchor_y,anchor_z,lt,perch_lock,perch_lock_ready,perch_found,perch_count,graph_class,graph_swing_angle,graph_lean,graph_twist,graph_flop,graph_swing_time,graph_direction_pitch,hcam_x,hcam_y,hcam_z,hcam_rx,hcam_rz,host_dt,interior,room,collided,hit_material,hit_nx,hit_ny,hit_nz,input_dt,pad_rx,pad_ry,camera_written,host_cam_x,host_cam_y,host_cam_z,host_cam_rx,host_cam_ry,host_cam_rz,host_cam_fov,anim_release,sq_build,sq_free,sq_us,sq_swaps,wings,wings_drawable,health,weapon,phone,settled,last_exit,aiming,control,tm801,tm802,combat,melee_move,melee_targets,melee_state,pick_calls,pick_type,pick_kind,pick_halo,pick_handle,wam_peds,weapon_current,weapon_object,weapon_switching,wheel,wheel_pick,anim_task_blend,graph_blend\n");
+            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov,clock_h,clock_m,clock_s,weather_from,weather_to,weather_mix,drift_x,drift_y,drift_z,host_fall,anchor_x,anchor_y,anchor_z,lt,perch_lock,perch_lock_ready,perch_found,perch_count,graph_class,graph_swing_angle,graph_lean,graph_twist,graph_flop,graph_swing_time,graph_direction_pitch,hcam_x,hcam_y,hcam_z,hcam_rx,hcam_rz,host_dt,interior,room,collided,hit_material,hit_nx,hit_ny,hit_nz,input_dt,pad_rx,pad_ry,camera_written,host_cam_x,host_cam_y,host_cam_z,host_cam_rx,host_cam_ry,host_cam_rz,host_cam_fov,anim_release,sq_build,sq_free,sq_us,sq_swaps,wings,wings_drawable,health,weapon,phone,settled,last_exit,aiming,control,tm801,tm802,combat,melee_move,melee_targets,melee_state,pick_calls,pick_type,pick_kind,pick_halo,pick_handle,wam_peds,weapon_current,weapon_object,weapon_switching,wheel,wheel_pick,anim_task_blend,graph_blend,audio_posts,rumble_left,rumble_right\n");
             g_boneCount = ENTITY::GET_ENTITY_BONE_COUNT(p);
             fprintf(g_bones, "frame");
             for (int i = 0; i < g_boneCount; ++i) fprintf(g_bones, ",b%d_x,b%d_y,b%d_z,b%d_rx,b%d_ry,b%d_rz", i, i, i, i, i, i);
@@ -1177,7 +1152,8 @@ void handle(long id, const std::vector<std::string>& a) {
         g_host.forceEnter(has ? v : nullptr);
         reply(id, "ok", g_host.status());
     } else if (c == "settings") {
-        // settings [key=value ...] (TrevorSwing.ini's keys: control, all_perks, wings_mesh, notices): applied as the
+        // settings [key=value ...] (TrevorSwing.ini's keys: control, all_perks, wings_mesh, audio_volume, rumble,
+        // notices): applied as the
         // menu does (saved in play builds); replies the settings. `settings menu` opens or closes the menu.
         for (size_t i = 1; i < a.size(); ++i) {
             if (a[i] == "menu") {
@@ -1190,8 +1166,9 @@ void handle(long id, const std::vector<std::string>& a) {
         }
         applySettings();
         if (g_play && a.size() > 1) g_settings.save(g_iniPath);
-        reply(id, "ok", fmt("control=%s all_perks=%d wings_mesh=%d notices=%d menu=%d", msm2host::name(g_settings.control),
-                            g_settings.allPerks, g_settings.wingsMesh, g_settings.notices, g_menu.open));
+        reply(id, "ok", fmt("control=%s all_perks=%d wings_mesh=%d audio_volume=%d rumble=%s notices=%d menu=%d",
+                            msm2host::name(g_settings.control), g_settings.allPerks, g_settings.wingsMesh,
+                            g_settings.audioVolume, g_settings.rumble ? "msm2" : "off", g_settings.notices, g_menu.open));
     } else if (c == "swing_hold") {
         // swing_hold: end MSM2 mode now and keep the host's own entries off until a scripted entry (sbs_host's setup
         // runs in GTA mode: placement, camera calibration)
@@ -1655,9 +1632,12 @@ extern "C" __declspec(dllexport) void core_init() {
             std::replace(p.begin(), p.end(), '/', '\\');
             return p;
         };
+        // TrevorSwingExeTls.dll is built next to the core (gta/plugin/CMakeLists.txt) and never reloaded with it.
+        const std::string core = winPath("TREVORSWING_CORE");
         g_host.init(winPath("TREVORSWING_VOLUMES"), winPath("TREVORSWING_LEDGEPATHS"), winPath("TREVORSWING_TUNING"),
                     winPath("TREVORSWING_ANIMGRAPH"),
-                    winPath("TREVORSWING_ENGINE_CACHE"), winPath("TREVORSWING_IPL"), winPath("TREVORSWING_MSM2"));
+                    winPath("TREVORSWING_ENGINE_CACHE"), winPath("TREVORSWING_IPL"), winPath("TREVORSWING_MSM2"),
+                    core.substr(0, core.find_last_of('\\') + 1) + "TrevorSwingExeTls.dll", g_dir + "\\wwise.log");
     } catch (const std::exception& e) {
         reply(0, "evt", std::string("init_error ") + e.what());
         std::abort();
@@ -1694,7 +1674,6 @@ extern "C" __declspec(dllexport) int core_tick() {
         msm2host::answers::frame(static_cast<uint32_t>(MISC::GET_FRAME_COUNT()));
         menuTick();
         g_host.tick();
-        if (g_wwise) g_wwise->render();
         squareTick();
         hitTick();
         if (!g_host.notice.empty()) {
@@ -1737,7 +1716,6 @@ extern "C" __declspec(dllexport) int core_tick() {
 extern "C" __declspec(dllexport) void core_shutdown() {
     hangwatch::stop();
     RemoveVectoredExceptionHandler(g_faultHandler);
-    g_wwise.reset();
     g_host.shutdown();
     if (g_cam) {
         CAMERA::RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0);

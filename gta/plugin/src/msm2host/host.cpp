@@ -110,10 +110,41 @@ WebRopes::Hand handLocators(Ped p, int i, const GraphSwingAnim& anim, const Mat4
 
 }  // namespace
 
+namespace {
+// GTA's own sounds of the player ped that MSM2's replace while MSM2 has him (its footsteps, clothing and pain:
+// screams, grunts), and any line he is saying.
+void gtaPlayerAudio(Ped p, bool on) {
+    if (!on) AUDIO::STOP_CURRENT_PLAYING_SPEECH(p);
+    AUDIO::SET_PED_FOOTSTEPS_EVENTS_ENABLED(p, on);
+    AUDIO::SET_PED_CLOTH_EVENTS_ENABLED(p, on);
+    AUDIO::DISABLE_PED_PAIN_AUDIO(p, !on);
+}
+
+// GTA's pad (docs/re/rumble.md "GTA's pad shake"). SET_CONTROL_SHAKE starts the player control's one rumble effect
+// (0x4e9370: CControl .data 0x3d7ec30 +0x28398, duration +0x283a0) with GTA's own motor pair for its one frequency
+// (0x1ed1c60: heavy +0x283a8, light +0x283ac); the effect's apply 0x1ed1c00 gives the pad device actuator 0 the light
+// value and actuator 1 the heavy one each frame. The host starts it and then writes MSM2's motor values over GTA's
+// pair (from claude-polish's rumble work).
+constexpr uintptr_t kPlayerControl = 0x3d7ec30, kShakeHeavy = 0x283a8, kShakeLight = 0x283ac;
+constexpr int kShakeMs = 100;  // longer than a frame: restarted every hosted frame
+
+void padMotors(float left, float right) {
+    if (left <= 0 && right <= 0) {
+        PAD::STOP_CONTROL_SHAKE(0);
+        return;
+    }
+    PAD::SET_CONTROL_SHAKE(0, kShakeMs, 128);
+    const uintptr_t control = reinterpret_cast<uintptr_t>(GetModuleHandleA(nullptr)) + kPlayerControl;
+    std::memcpy(reinterpret_cast<void*>(control + kShakeHeavy), &left, 4);
+    std::memcpy(reinterpret_cast<void*>(control + kShakeLight), &right, 4);
+}
+}  // namespace
+
 void Host::init(const std::string& volumesPath, const std::string& ledgePathsPath, const std::string& tuningPath,
                 const std::string& animGraphDir, const std::string& engineCacheDir, const std::string& iplActive,
-                const std::string& msm2Dir) {
+                const std::string& msm2Dir, const std::string& exeTlsDll, const std::string& audioLog) {
     g_hostMxcsr = simd::getcsr();
+    audio_ = std::make_unique<HeroAudio>(msm2Dir, exeTlsDll, audioLog);
     world_.load(volumesPath);
     world_.loadCollision(engineCacheDir, iplActive);
     tuningPath_ = tuningPath;
@@ -297,6 +328,7 @@ void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, 
     // object attached for all 240 hosted rows). GTA's instant switch removes it now.
     WEAPON::SET_CURRENT_PED_WEAPON(p, kUnarmed, true);
     voice_.entered(p);
+    gtaPlayerAudio(p, false);
     world_.beginFrame(s.pos, 150.0f, p);
     swingAnim_->reset();
     {
@@ -318,6 +350,18 @@ void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, 
     ++enters_;
 }
 
+
+// MSM2's audio for this hosted frame (hero_audio.h), and its rumble on the pad.
+void Host::heroAudio(const Output& prev, const Output& o, float dt) {
+    audio_->frame({dt, o, prev, swingAnim_->events(), swingAnim_->nativePose(), swingAnim_->nativeRig(),
+                   [this](Vec3 a, Vec3 b, RayHit& h) { return world_.ray(a, b, h); }});
+    last_.audioPosts = audio_->takePosts();
+    float left, right;
+    if (audio_->rumble(left, right)) last_.rumbleLeft = left, last_.rumbleRight = right;
+    if (rumble) padMotors(last_.rumbleLeft, last_.rumbleRight);
+    else PAD::STOP_CONTROL_SHAKE(0);
+}
+
 void Host::exit(const char* why, bool holdPose) {
     Ped p = player();
     wings_.frame(p, false);
@@ -325,6 +369,9 @@ void Host::exit(const char* why, bool holdPose) {
     PLAYER::SET_PLAYER_CONTROL(PLAYER::PLAYER_ID(), true, kHostedControlFlags);
     setRagdoll(p, true);
     voice_.exited(p);
+    gtaPlayerAudio(p, true);
+    audio_->handBack();
+    PAD::STOP_CONTROL_SHAKE(0);
     GVec v = toGta(last_.out.vel);
     ENTITY::SET_ENTITY_VELOCITY(p, v.x, v.y, v.z);
     // GTA's camera starts at the traversal camera's last pose and eases to its own (MSM2 has no hand-back), aimed
@@ -454,6 +501,7 @@ const char* Host::groundTakeBack(const GtaPlayer& gta) const {
 }
 
 void Host::tick() {
+    if (!active_) audio_->idle(), last_.audioPosts.clear();
     last_.cameraWritten = false;
     websDrawn_ = false;
     applyInjection();
@@ -586,9 +634,6 @@ void Host::tick() {
     // GTA's weapon wheel's controls while LB holds it open (above).
     if (wheelOpen_)
         for (int a : kWheelInputs) PAD::ENABLE_CONTROL_ACTION(0, a, true);
-    // GTA keeps shaking the pad for its own idea of the ped (falls, landings, impacts) while MSM2 moves him; MSM2's
-    // rumble is not ported (STAND-IN), so the pad stays still during traversal.
-    PAD::STOP_CONTROL_SHAKE(0);
     Observed obs = state_;
     obs.hostGround = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p) - kPedOrigin;
     {
@@ -616,18 +661,12 @@ void Host::tick() {
         belowAll();
         return;
     }
+    const Output prev = last_.out;
     last_.out = o;
+    heroAudio(prev, o, dt);
     cross_.tick(cmdPrev_, toGta(o.pos), world_.pushes());
     clips_.ped = p;
     if (anim_.load(*swingAnim_)) anim_.update(o.anim, *swingAnim_, frameTime);
-    {
-        GVec pos = toGta(obs.pos), vel = toGta(o.vel);
-        float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p);
-        // The fall ends in a hosted ground (landing) state.
-        const bool landed = o.anim.move == Move::Ground;
-        voice_.frame(p, {pos.z, vel.z, height, o.freeFall, o.line, landed, true, false});
-        voice_.nearMiss(p, &pos.x, &vel.x, world_.vehicles(), cross_.touching());
-    }
 
     // GTA draws the ped where this set puts it; its physics step moves it by v times the next frame's GET_FRAME_TIME
     // only after the frame is drawn (renderprobe-20261002-035023: held at P with v = ±30 m/s, drawn at P).

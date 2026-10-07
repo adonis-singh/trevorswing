@@ -1,3 +1,4 @@
+#include "actor_events.h"
 #include "webstrike.h"
 
 #include <algorithm>
@@ -317,7 +318,12 @@ struct HostWebStrike::Impl final : wl::LineEngine {
     bool HasLocator(uint64_t, uint32_t) override { return false; }
     Mat4 JointMatrix(uint64_t, uint32_t) override { unhosted("entity joints"); }
     Mat4 LocatorMatrix(uint64_t, uint32_t) override { unhosted("entity locators"); }
-    void FireEvent(uint32_t, uint32_t, bool, bool, const char*) override {}  // HeroWebFireEvent: sound / effects
+    // HeroWebFireEvent to the target: right hand +0x138, fire type +0x13c (its locator: the host has no event strings).
+    void FireEvent(uint32_t, uint32_t fireType, bool right, bool, const char*) override {
+        uint8_t* e = sendActorEvent(0x7507304a);
+        e[0x138] = right;
+        std::memcpy(e + 0x13c, &fireType, 4);
+    }
     uint32_t IronArmsEntity(uint64_t) override { unhosted("HeroIronArmsManager"); }
     const char* IronArmLocator(uint64_t, int32_t) override { unhosted("HeroIronArmsManager"); }
     bool RageActive(uint64_t) override { unhosted("HeroRageModeManager"); }

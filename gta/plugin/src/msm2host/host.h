@@ -25,6 +25,7 @@
 #include "anim_gta.h"
 #include "crossgame.h"
 #include "frameclock.h"
+#include "hero_audio.h"
 #include "herohit.h"
 #include "ported.h"
 #include "settings.h"
@@ -38,6 +39,8 @@
 namespace msm2host {
 
 struct Frame {  // last frame, for status and CSV logging
+    std::string audioPosts;  // the Wwise events MSM2's audio posted this frame (hex ids, ';')
+    float rumbleLeft = 0, rumbleRight = 0;  // the pad's motor levels MSM2's rumble gave this frame (0..1)
     Pad pad;
     Output out;
     float dt = 0;
@@ -69,7 +72,7 @@ class Host {
 public:
     void init(const std::string& volumesPath, const std::string& ledgePathsPath, const std::string& tuningPath,
               const std::string& animGraphDir, const std::string& engineCacheDir, const std::string& iplActive,
-              const std::string& msm2Dir);
+              const std::string& msm2Dir, const std::string& exeTlsDll, const std::string& audioLog);
     void tick();
     void shutdown();
     // Enter MSM2 mode now (scripted start, as MSM2's 0x113f010; an active traversal ends first), optionally seeding
@@ -105,6 +108,8 @@ public:
     void setControl(ControlMode mode);
     ControlMode control() const { return control_; }
     bool wingsMesh = true;  // Settings::wingsMesh
+    bool rumble = true;     // Settings::rumble: MSM2's rumble on the pad while hosted (else the pad stays still)
+    void audioVolume(float v) { audio_->volume(v); }  // Settings::audioVolume
     bool menuOpen = false;  // the settings menu has the pad (MSM2 sees a released pad)
     // The host's own entries into MSM2 mode; off while a scripted entry waits for its frame (holdOff).
     bool ownEntry = true;
@@ -194,6 +199,8 @@ private:
     GtaClipSink clips_;
     AnimDriver anim_{clips_};
     Voice voice_;
+    std::unique_ptr<HeroAudio> audio_;
+    void heroAudio(const Output& prev, const Output& o, float dt);
     FrameClock clock_;
     GVec cmdPrev_{};  // velocity set on the ped last traversal frame (the hero's going into this step)
     // The traversal's own position and velocity, never read back from the ped: GTA's physics step after the host's

@@ -138,6 +138,10 @@ EVENT_TYPES = {
     0x52CC806A,  # AirTrickTransitionOffEvent
     0xF5731F11,  # AirTrickSetToFallDriverEvent
     0xD7B720C7,  # HeroSetFallModeEvent (tracker::OnSetFallModeEvent)
+    # Conduit triggers of the hero's audio (msm2host/hero_audio.h); SoundEvent / FootstepEvent / DialogEvent come with
+    # their authored payloads from the installed clips (Clips::Events), not from here.
+    0xE944BDD7,  # HandplantEvent
+    0x0D89B467,  # AirTrickRevolutionEvent
     0xC9305508,  # EnableSwingEvent (tracker::OnEnableSwingEvent; HostFall's entity range)
     # Wall crawl (HostWallCrawl).
     0x02AE5C33,

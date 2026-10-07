@@ -1,3 +1,4 @@
+#include "actor_events.h"
 #include "coll_answer.h"
 #include "zip.h"
 
@@ -490,7 +491,7 @@ struct HostZip::Impl final : z::FanWorld,
     void ExitShake() override { cam->shake(0x8b5c2011e9ed6036); }  // CameraConfig.ShakeWebZipTrigger
     bool Component88Off() override { throw std::logic_error("web zip +0x311 component on the host"); }
     bool Component1b0Off() override { throw std::logic_error("web zip +0x30c component on the host"); }
-    void ExitEvent() override {}
+    void ExitEvent() override { sendActorEvent(0x568f249b); }
     void StickClamp(const Vec3& dir) override {
         float mag, angle;
         host->StickLockPolar(&mag, &angle);

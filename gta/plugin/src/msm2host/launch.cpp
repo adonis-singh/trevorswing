@@ -1,3 +1,4 @@
+#include "actor_events.h"
 #include "coll_answer.h"
 #include "launch.h"
 
@@ -342,7 +343,7 @@ struct HostLaunch::Impl {
         void ClearTarget() override { L::LockTarget(m.perch.targeting()); }
         void SetTarget(uint32_t id) override { L::SetForcedId(m.perch.targeting(), id); }
         void SetTargetOwner() override { unreachable("ScaledAnimToLedge"); }
-        void Sound(uint32_t) override {}  // STAND-IN: no sounds
+        void Sound(uint32_t hash) override { sendActorEvent(hash); }
     };
 
     // ---- driver OnEnter -----------------------------------------------------------------------------------
@@ -370,7 +371,7 @@ struct HostLaunch::Impl {
         const L::CustomPointLaunchComponent* CustomLaunch(uint64_t) override { return nullptr; }
         bool CustomLaunchSet(const L::CustomPointLaunchComponent&) override { unreachable("CustomPointLaunch"); }
         void TrackerHint() override { m.host->TrackerHint(); }
-        void Sound(uint32_t) override {}  // STAND-IN: no sounds
+        void Sound(uint32_t hash) override { sendActorEvent(hash); }
         void HeroSignal() override {}     // STAND-IN: no listener
         bool MoverSample(float* v) override {
             *v = m.f->moverSpeed;
@@ -460,11 +461,16 @@ struct HostLaunch::Impl {
         void Obj60() override {}         // STAND-IN: no listener
         void ObjA0() override {}
         void ResetTracker() override { m.host->TrackerReset(); }
-        void Sound(uint32_t) override {}  // STAND-IN: no sounds
+        void Sound(uint32_t hash) override { sendActorEvent(hash); }
         void TrackerLaunch(float stick, float power) override { m.host->TrackerLaunch(stick, power); }
         void PerchLockDelay(float v) override { L::SetLockDelay(m.perch.targeting(), v); }
         void ConsumeJump() override { m.host->Consume(kJump); }
-        bool LaunchSound(uint32_t) override { return false; }  // STAND-IN: no sounds
+        // HeroPointLaunchEvent, LaunchPower +0x138; the target entity's fields and its LedgePath query are not hosted
+        // (false: no LedgePath component).
+        bool LaunchSound(uint32_t boostFx) override {
+            std::memcpy(sendActorEvent(0x66e6ec03) + 0x138, &boostFx, 4);
+            return false;
+        }
         void Focus(float) override {}
         const uint8_t* TraversalConfig() override { return nullptr; }  // no [cache+0x188] rumble on the host
         void RumbleA(float) override {}
@@ -558,8 +564,8 @@ struct HostLaunch::Impl {
         }
         uint32_t Sweep(const Vec3& a, const Vec3& b, float r) override { return m.sweep(a, b, r, coll::presetMask(3)); }
         bool ProcFlying() override { return L::IntroGroup(m.p); }
-        void Sound(uint32_t) override {}  // STAND-IN: no sounds
-        void SoundParam(uint32_t, uint32_t) override {}
+        void Sound(uint32_t hash) override { sendActorEvent(hash); }
+        void SoundParam(uint32_t hash, uint32_t value) override { std::memcpy(sendActorEvent(hash) + 0x138, &value, 4); }
         // The fade object is the flight shake: amplitude +0x270 and time rate +0x274.
         void Fade(uint32_t handle, float v) override {
             if (msm2::camerashake::Instance* s = m.shakes.resolve(handle)) s->Amplitude = s->TimeRate = v;
