@@ -106,67 +106,106 @@ struct WwiseEngine::LowLevelIO {
         virtual void cancel(AkFileDesc&, AkAsyncIOTransferInfo&, bool&) {}
     };
 
-    LowLevelIO(const msm2::assets::Archives& a, FILE* log) : archives(a), log(log), worker([this] { run(); }) {
+    LowLevelIO(const msm2::assets::Archives& a, FILE* log) : archives(a), log(log), archiveWork(*this), readWork(*this) {
         resolver.io = this;
         hook.io = this;
     }
-    ~LowLevelIO() {
-        {
-            std::lock_guard l(m);
-            stop = true;
-        }
-        cv.notify_all();
-        worker.join();
-    }
 
-    // Wwise calls these on its own threads: the work runs on the host's IO thread (archive reads and decodes need
-    // more stack than Wwise's threads have), and a failure stops the game with its message (nothing may unwind
-    // through the exe's frames).
+    // Wwise calls open, close and read on its own threads, open while it holds the stream manager's locks, so the work
+    // runs on two host threads: archive reads (opens, banks; they need more stack than Wwise's threads have, and the
+    // archives are not thread-safe) and transfers, whose completion callbacks take those locks. A failure stops the
+    // game with its message (nothing may unwind through the exe's frames).
+    struct Worker {
+        explicit Worker(LowLevelIO& io) : io(io), thread([this] { run(); }) {}
+        ~Worker() {
+            {
+                std::lock_guard l(m);
+                stop = true;
+            }
+            cv.notify_all();
+            thread.join();
+        }
+        void submit(std::function<void()> job) {
+            {
+                std::lock_guard l(m);
+                jobs.push_back(std::move(job));
+            }
+            cv.notify_one();
+        }
+        void run() {
+            for (;;) {
+                std::function<void()> job;
+                {
+                    std::unique_lock l(m);
+                    cv.wait(l, [this] { return stop || !jobs.empty(); });
+                    if (stop) return;
+                    job = std::move(jobs.front());
+                    jobs.pop_front();
+                }
+                try {
+                    job();
+                } catch (const std::exception& e) {
+                    io.fatal(e.what());
+                }
+            }
+        }
+        LowLevelIO& io;
+        std::mutex m;
+        std::condition_variable cv;
+        std::deque<std::function<void()>> jobs;
+        bool stop = false;
+        std::thread thread;
+    };
+
     int open(uint32_t fileId, bool& syncOpen, AkFileDesc& desc) {
-        std::promise<uint64_t> opened;
-        submit([&] {
+        std::promise<std::vector<uint8_t>> extracted;
+        archiveWork.submit([&] {
             const std::vector<uint8_t> asset = archives.Extract(0xE000000000000000ull | fileId);
             const auto riff = std::search(asset.begin(), asset.end(), std::begin("RIFF"), std::end("RIFF") - 1);
             if (riff == asset.end()) fatal("streamed medium " + std::to_string(fileId) + " has no RIFF");
-            const uint64_t h = ++lastHandle;
-            files[h].assign(riff, asset.end());
-            std::fprintf(log, "open %u: %zu bytes\n", fileId, files[h].size());
-            opened.set_value(h);
+            extracted.set_value(std::vector<uint8_t>(riff, asset.end()));
         });
-        const uint64_t h = opened.get_future().get();
-        std::lock_guard l(m);
-        desc.iFileSize = int64_t(files.at(h).size());
+        std::vector<uint8_t> data = extracted.get_future().get();
+        std::lock_guard l(filesMutex);
+        const uint64_t h = ++lastHandle;
+        desc.iFileSize = int64_t(data.size());
         desc.uSector = 0;
         desc.uCustomParamSize = 0;
         desc.pCustomParam = nullptr;
         desc.hFile = desc.hFile2 = h;
         desc.deviceID = device;
+        std::fprintf(log, "open %u: %zu bytes\n", fileId, data.size());
+        files[h] = std::move(data);
         syncOpen = true;
         return kAkSuccess;
     }
     int close(AkFileDesc& desc) {
         const uint64_t h = desc.hFile;
-        submit([this, h] { files.erase(h); });
+        readWork.submit([this, h] {
+            std::lock_guard l(filesMutex);
+            files.erase(h);
+        });
         return kAkSuccess;
     }
     int queue(uint64_t h, AkAsyncIOTransferInfo& info) {
-        submit([this, h, &info] {
-            const auto f = files.find(h);
-            if (f == files.end()) fatal("Wwise read a closed streamed medium");
-            const std::vector<uint8_t>& data = f->second;
-            if (info.uFilePosition > data.size()) fatal("Wwise read past a streamed medium");
-            const size_t n = std::min<size_t>(info.uRequestedSize, data.size() - info.uFilePosition);
-            std::memcpy(info.pBuffer, data.data() + info.uFilePosition, n);
+        readWork.submit([this, h, &info] {
+            {
+                std::lock_guard l(filesMutex);
+                const auto f = files.find(h);
+                if (f == files.end()) fatal("Wwise read a closed streamed medium");
+                const std::vector<uint8_t>& data = f->second;
+                if (info.uFilePosition > data.size()) fatal("Wwise read past a streamed medium");
+                const size_t n = std::min<size_t>(info.uRequestedSize, data.size() - info.uFilePosition);
+                std::memcpy(info.pBuffer, data.data() + info.uFilePosition, n);
+            }
             info.pCallback(&info, kAkSuccess);
         });
         return kAkSuccess;
     }
-    void submit(std::function<void()> job) {
-        {
-            std::lock_guard l(m);
-            jobs.push_back(std::move(job));
-        }
-        cv.notify_one();
+    std::vector<uint8_t> extract(const std::string& path) {
+        std::promise<std::vector<uint8_t>> extracted;
+        archiveWork.submit([&] { extracted.set_value(archives.Extract(path)); });
+        return extracted.get_future().get();
     }
     [[noreturn]] void fatal(const std::string& what) {
         std::fprintf(log, "fatal: %s\n", what.c_str());
@@ -177,36 +216,16 @@ struct WwiseEngine::LowLevelIO {
         }
         std::abort();
     }
-    void run() {
-        for (;;) {
-            std::function<void()> job;
-            {
-                std::unique_lock l(m);
-                cv.wait(l, [this] { return stop || !jobs.empty(); });
-                if (stop) return;
-                job = std::move(jobs.front());
-                jobs.pop_front();
-            }
-            try {
-                job();
-            } catch (const std::exception& e) {
-                fatal(e.what());
-            }
-        }
-    }
 
     Resolver resolver;
     Hook hook;
     uint32_t device = 0;
-    const msm2::assets::Archives& archives;  // only the IO thread reads it once the engine runs
+    const msm2::assets::Archives& archives;  // the archive thread's
     FILE* log;
-    std::mutex m;
-    std::condition_variable cv;
-    std::deque<std::function<void()>> jobs;
-    std::unordered_map<uint64_t, std::vector<uint8_t>> files;  // IO thread only
+    std::mutex filesMutex;
+    std::unordered_map<uint64_t, std::vector<uint8_t>> files;
     uint64_t lastHandle = 0;
-    bool stop = false;
-    std::thread worker;
+    Worker archiveWork, readWork;  // last: they stop before the members above go
 };
 
 WwiseEngine::WwiseEngine(const std::string& msm2Dir, const std::string& tlsDllPath, const std::string& logPath)
@@ -282,9 +301,7 @@ WwiseEngine::~WwiseEngine() {
 }
 
 void WwiseEngine::loadBank(const std::string& name) {
-    std::promise<std::vector<uint8_t>> extracted;
-    io_->submit([&] { extracted.set_value(archives_.Extract("sound\\banks\\" + name + ".soundbank")); });
-    const std::vector<uint8_t> asset = extracted.get_future().get();
+    const std::vector<uint8_t> asset = io_->extract("sound\\banks\\" + name + ".soundbank");
     const auto bkhd = std::search(asset.begin(), asset.end(), std::begin("BKHD"), std::end("BKHD") - 1);
     if (bkhd == asset.end()) throw std::runtime_error("soundbank without BKHD: " + name);
     const size_t size = size_t(asset.end() - bkhd);
