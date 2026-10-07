@@ -668,6 +668,7 @@ ClipPlay GraphSwingAnim::play(const ag::Instance& in) const {
     c.phase = it->second.phaseVar ? graph_.Var(it->second.phaseVar) : clipPhase(graph_, in);
     c.rate = it->second.phaseVar ? 0.0f : in.rate;
     c.blendIn = in.blendSecs, c.handle = in.handle, c.weight = 1.0f;
+    c.classBlend = in.cls->word(14);
     return c;
 }
 

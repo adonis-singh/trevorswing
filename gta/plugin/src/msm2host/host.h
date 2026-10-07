@@ -127,6 +127,7 @@ public:
     GtaWorld& world() { return world_; }
     const AnimDriver& anim() const { return anim_; }
     const msm2::animgraph::Graph& heroGraph() const { return swingAnim_->heroGraph(); }
+    const GraphSwingAnim& swingAnim() const { return *swingAnim_; }
     CrossGame& cross() { return cross_; }
     // GTA's hits on the hosted ped since the last call (HeroHits: what GTA dealt, the packet the traversal got).
     struct HitLog {

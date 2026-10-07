@@ -30,6 +30,7 @@ struct ClipPlay {
     float phase;           // 0..1: Swing_Time for classes whose clips follow it, else the instance phase
     float rate;            // the instance's clock rate (+0x404); 0 for clips that follow Swing_Time
     float blendIn;         // seconds the instance blends in over (0 = cut)
+    float classBlend;      // the class's own blend-in from another class (word 14), the request's blend aside
     uint32_t handle;       // graph instance handle; a new handle on top is a new request
     // The baked variant of the clips the instance's groups resolved (its tags: kFallMode, kSpeed, ...; 0: its class
     // has no clip group). It changes under one handle when 0x28d2b60 crossfades the instance into its new clips: the
