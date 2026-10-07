@@ -1,6 +1,9 @@
 #include "wwise_engine.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <future>
 #include <cstddef>
 #include <cstring>
 #include <new>
@@ -61,6 +64,13 @@ template <class T> T& at(uint8_t* p, size_t off) { return *reinterpret_cast<T*>(
 
 void freeBank(uint8_t* p) { ::operator delete[](p, std::align_val_t(16)); }
 
+FILE* g_monitorLog = nullptr;
+// AK::Monitor::LocalOutputFunc(ErrorCode, const AkOSChar* message, ErrorLevel, AkPlayingID, AkGameObjectID).
+void monitorOutput(int code, const wchar_t* message, int level, uint32_t playing, uint64_t obj) {
+    std::fprintf(g_monitorLog, "wwise %s %d: %ls (playing %u, object %llu)\n", level == 2 ? "error" : "message", code,
+                 message, playing, static_cast<unsigned long long>(obj));
+}
+
 }  // namespace
 
 // IAkFileLocationResolver and IAkIOHookDeferred with MSVC's vtable slot order (overloads in reverse declaration order;
@@ -96,7 +106,7 @@ struct WwiseEngine::LowLevelIO {
         virtual void cancel(AkFileDesc&, AkAsyncIOTransferInfo&, bool&) {}
     };
 
-    explicit LowLevelIO(const msm2::assets::Archives& a) : archives(a), worker([this] { run(); }) {
+    LowLevelIO(const msm2::assets::Archives& a, FILE* log) : archives(a), log(log), worker([this] { run(); }) {
         resolver.io = this;
         hook.io = this;
     }
@@ -109,19 +119,23 @@ struct WwiseEngine::LowLevelIO {
         worker.join();
     }
 
+    // Wwise calls these on its own threads: the work runs on the host's IO thread (archive reads and decodes need
+    // more stack than Wwise's threads have), and a failure stops the game with its message (nothing may unwind
+    // through the exe's frames).
     int open(uint32_t fileId, bool& syncOpen, AkFileDesc& desc) {
-        std::vector<uint8_t> asset;
-        {
-            std::lock_guard l(archivesMutex);
-            asset = archives.Extract(0xE000000000000000ull | fileId);
-        }
-        const auto riff = std::search(asset.begin(), asset.end(), std::begin("RIFF"), std::end("RIFF") - 1);
-        if (riff == asset.end()) throw std::runtime_error("streamed medium without RIFF: " + std::to_string(fileId));
+        std::promise<uint64_t> opened;
+        submit([&] {
+            const std::vector<uint8_t> asset = archives.Extract(0xE000000000000000ull | fileId);
+            const auto riff = std::search(asset.begin(), asset.end(), std::begin("RIFF"), std::end("RIFF") - 1);
+            if (riff == asset.end()) fatal("streamed medium " + std::to_string(fileId) + " has no RIFF");
+            const uint64_t h = ++lastHandle;
+            files[h].assign(riff, asset.end());
+            std::fprintf(log, "open %u: %zu bytes\n", fileId, files[h].size());
+            opened.set_value(h);
+        });
+        const uint64_t h = opened.get_future().get();
         std::lock_guard l(m);
-        const uint64_t h = ++lastHandle;
-        std::vector<uint8_t>& data = files[h];
-        data.assign(riff, asset.end());
-        desc.iFileSize = int64_t(data.size());
+        desc.iFileSize = int64_t(files.at(h).size());
         desc.uSector = 0;
         desc.uCustomParamSize = 0;
         desc.pCustomParam = nullptr;
@@ -131,51 +145,79 @@ struct WwiseEngine::LowLevelIO {
         return kAkSuccess;
     }
     int close(AkFileDesc& desc) {
-        std::lock_guard l(m);
-        files.erase(desc.hFile);
+        const uint64_t h = desc.hFile;
+        submit([this, h] { files.erase(h); });
         return kAkSuccess;
     }
     int queue(uint64_t h, AkAsyncIOTransferInfo& info) {
+        submit([this, h, &info] {
+            const auto f = files.find(h);
+            if (f == files.end()) fatal("Wwise read a closed streamed medium");
+            const std::vector<uint8_t>& data = f->second;
+            if (info.uFilePosition > data.size()) fatal("Wwise read past a streamed medium");
+            const size_t n = std::min<size_t>(info.uRequestedSize, data.size() - info.uFilePosition);
+            std::memcpy(info.pBuffer, data.data() + info.uFilePosition, n);
+            info.pCallback(&info, kAkSuccess);
+        });
+        return kAkSuccess;
+    }
+    void submit(std::function<void()> job) {
         {
             std::lock_guard l(m);
-            pending.push_back({h, &info});
+            jobs.push_back(std::move(job));
         }
         cv.notify_one();
-        return kAkSuccess;
+    }
+    [[noreturn]] void fatal(const std::string& what) {
+        std::fprintf(log, "fatal: %s\n", what.c_str());
+        std::fflush(log);
+        if (FILE* e = std::fopen("TrevorSwing.error.txt", "wb")) {
+            std::fprintf(e, "MSM2 audio IO: %s\n", what.c_str());
+            std::fclose(e);
+        }
+        std::abort();
     }
     void run() {
         for (;;) {
-            std::unique_lock l(m);
-            cv.wait(l, [this] { return stop || !pending.empty(); });
-            if (stop) return;
-            const auto [h, info] = pending.front();
-            pending.pop_front();
-            const std::vector<uint8_t>& data = files.at(h);
-            if (info->uFilePosition > data.size()) throw std::runtime_error("Wwise read past a streamed medium");
-            const size_t n = std::min<size_t>(info->uRequestedSize, data.size() - info->uFilePosition);
-            std::memcpy(info->pBuffer, data.data() + info->uFilePosition, n);
-            l.unlock();
-            info->pCallback(info, kAkSuccess);
+            std::function<void()> job;
+            {
+                std::unique_lock l(m);
+                cv.wait(l, [this] { return stop || !jobs.empty(); });
+                if (stop) return;
+                job = std::move(jobs.front());
+                jobs.pop_front();
+            }
+            try {
+                job();
+            } catch (const std::exception& e) {
+                fatal(e.what());
+            }
         }
     }
 
     Resolver resolver;
     Hook hook;
     uint32_t device = 0;
-    const msm2::assets::Archives& archives;
-    std::mutex archivesMutex, m;
+    const msm2::assets::Archives& archives;  // only the IO thread reads it once the engine runs
+    FILE* log;
+    std::mutex m;
     std::condition_variable cv;
-    std::unordered_map<uint64_t, std::vector<uint8_t>> files;
-    std::deque<std::pair<uint64_t, AkAsyncIOTransferInfo*>> pending;
+    std::deque<std::function<void()>> jobs;
+    std::unordered_map<uint64_t, std::vector<uint8_t>> files;  // IO thread only
     uint64_t lastHandle = 0;
     bool stop = false;
     std::thread worker;
 };
 
-WwiseEngine::WwiseEngine(const std::string& msm2Dir, const std::string& tlsDllPath)
-    : exe_(std::make_unique<ExeImage>(msm2Dir + "\\Spider-Man2.exe", tlsDllPath)), archives_(msm2Dir) {
+WwiseEngine::WwiseEngine(const std::string& msm2Dir, const std::string& tlsDllPath, const std::string& logPath)
+    : log_(std::fopen(logPath.c_str(), "w")),
+      exe_(std::make_unique<ExeImage>(msm2Dir + "\\Spider-Man2.exe", tlsDllPath)),
+      archives_(msm2Dir) {
+    if (!log_) throw std::runtime_error("cannot write " + logPath);
+    std::setvbuf(log_, nullptr, _IOLBF, 4096);
+    g_monitorLog = log_;
     exe_->runInitializers(wwiseInitializers());
-    io_ = std::make_unique<LowLevelIO>(archives_);
+    io_ = std::make_unique<LowLevelIO>(archives_, log_);
 
     alignas(16) uint8_t mem[0x400] = {}, stm[0x400] = {}, dev[0x400] = {}, init[0x400] = {}, plat[0x400] = {},
                         music[0x400] = {};
@@ -209,6 +251,8 @@ WwiseEngine::WwiseEngine(const std::string& msm2Dir, const std::string& tlsDllPa
     at<uint32_t>(plat, 0x24) = 0;
     at<uint32_t>(init, 0x50) = 0x1000;
     at<uint32_t>(init, 0x4c) = 0x10;
+    api<int (*)(uint32_t, void (*)(int, const wchar_t*, int, uint32_t, uint64_t))>(
+        "?SetLocalOutput@Monitor@AK@@YA?AW4AKRESULT@@IP6AXW4ErrorCode@12@PEB_WW4ErrorLevel@12@I_K@Z@Z")(3, monitorOutput);
     if (api<int (*)(uint8_t*, uint8_t*)>(
             "?Init@SoundEngine@AK@@YA?AW4AKRESULT@@PEAUAkInitSettings@@PEAUAkPlatformInitSettings@@@Z")(init, plat) != kAkSuccess)
         throw std::runtime_error("AK::SoundEngine::Init failed");
@@ -234,10 +278,13 @@ WwiseEngine::~WwiseEngine() {
     api<void (*)()>("?Term@MemoryMgr@AK@@YAXXZ")();
     io_.reset();
     banks_.clear();
+    std::fclose(log_);
 }
 
 void WwiseEngine::loadBank(const std::string& name) {
-    const std::vector<uint8_t> asset = archives_.Extract("sound\\banks\\" + name + ".soundbank");
+    std::promise<std::vector<uint8_t>> extracted;
+    io_->submit([&] { extracted.set_value(archives_.Extract("sound\\banks\\" + name + ".soundbank")); });
+    const std::vector<uint8_t> asset = extracted.get_future().get();
     const auto bkhd = std::search(asset.begin(), asset.end(), std::begin("BKHD"), std::end("BKHD") - 1);
     if (bkhd == asset.end()) throw std::runtime_error("soundbank without BKHD: " + name);
     const size_t size = size_t(asset.end() - bkhd);
@@ -249,6 +296,7 @@ void WwiseEngine::loadBank(const std::string& name) {
     const int r = api<int (*)(const void*, uint32_t, uint32_t&)>(
         "?LoadBankMemoryView@SoundEngine@AK@@YA?AW4AKRESULT@@PEBXIAEAI@Z")(p, uint32_t(size), id);
     if (r != kAkSuccess) throw std::runtime_error("LoadBankMemoryView " + name + ": AKRESULT " + std::to_string(r));
+    std::fprintf(log_, "bank %s: %zu bytes, id %u\n", name.c_str(), size, id);
 }
 
 void WwiseEngine::registerObject(uint64_t obj, const char* name) {

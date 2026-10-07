@@ -5,6 +5,7 @@
 // archives by a low-level IO hook of the host's (the role of MSM2's 0x9f73e08). docs/re/wwise-host.md.
 #pragma once
 #include <condition_variable>
+#include <cstdio>
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -25,7 +26,8 @@ struct AkVec3 {
 
 class WwiseEngine {
 public:
-    WwiseEngine(const std::string& msm2Dir, const std::string& tlsDllPath);
+    // logPath: Wwise's own monitor messages (AK::Monitor::SetLocalOutput) and the IO hook's opens.
+    WwiseEngine(const std::string& msm2Dir, const std::string& tlsDllPath, const std::string& logPath);
     ~WwiseEngine();
 
     // sound\banks\<name>.soundbank (its Wwise bank from BKHD on), loaded and kept until the engine ends.
@@ -44,6 +46,7 @@ public:
 
 private:
     template <class F> F api(const char* name) const { return reinterpret_cast<F>(exe_->exported(name)); }
+    FILE* log_;
     std::unique_ptr<ExeImage> exe_;
     msm2::assets::Archives archives_;
     std::unique_ptr<LowLevelIO> io_;

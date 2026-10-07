@@ -631,7 +631,7 @@ void handle(long id, const std::vector<std::string>& a) {
             std::replace(tls.begin(), tls.end(), '/', '\\');
             std::string msm2 = std::string("Z:") + getenv("TREVORSWING_MSM2");
             std::replace(msm2.begin(), msm2.end(), '/', '\\');
-            g_wwise = std::make_unique<msm2host::WwiseEngine>(msm2, tls);
+            g_wwise = std::make_unique<msm2host::WwiseEngine>(msm2, tls, g_dir + "\\wwise.log");
             g_wwise->registerObject(1, "listener");
             g_wwise->registerObject(2, "hero");
             g_wwise->setListener(1);
