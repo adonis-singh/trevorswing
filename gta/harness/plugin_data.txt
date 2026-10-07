@@ -1,6 +1,6 @@
 TREVORSWING_VOLUMES=data/gta/volumes/gta_swing_volumes_world.tsvol
 TREVORSWING_LEDGEPATHS=data/gta/ledgepaths/gta_ledgepaths_world.tslp
 TREVORSWING_TUNING=data/gta/tuning/high_swings.tst
-TREVORSWING_ANIMGRAPH=data/scratch/claude-audio/graph
+TREVORSWING_ANIMGRAPH=data/anim/graph
 TREVORSWING_ENGINE_CACHE=data/engine/cache_host_world
 TREVORSWING_IPL=data/engine/ipl_active.txt

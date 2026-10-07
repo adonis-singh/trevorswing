@@ -2,7 +2,7 @@
 // GTA's process from the player's install (exe_image.h). It is set up the way MSM2's Sound::Initialize (0x2d2c090)
 // sets it up, with MSM2's settings, plays MSM2's soundbanks from the install and renders on its own audio thread to a
 // WASAPI stream of GTA's process (Wine's), next to GTA's own audio. Streamed media are read from the install's
-// archives by a low-level IO hook of the host's (the role of MSM2's 0x9f73e08). docs/re/wwise-host.md.
+// archives by a low-level IO hook of the host's (the role of MSM2's 0x9f73e08). docs/re/hero-audio.md.
 #pragma once
 #include <condition_variable>
 #include <cstdio>

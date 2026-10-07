@@ -4,11 +4,17 @@ Worktree data/worktrees/claude-audio, scratch data/scratch/claude-audio.
 
 ## Handoff
 
-- Approach A (MSM2's own Wwise in GTA's process) decided and running: msm2host/exe_image.{h,cpp} maps
-  Spider-Man2.exe from the install, msm2host/wwise_engine.{h,cpp} sets the sound engine up as Sound::Initialize does,
-  src/exetls/exetls.c is the exe's implicit-TLS slot. `wwise_test` (main.cpp) is the prototype command.
-- Next: the hero audio module on the host (game objects, listener, banks, clip SoundEvents, Conduit responses, code
-  posts and RTPCs, footsteps), GTA's player sounds off in MSM2 mode, settings row, reference comparisons.
+- Approach A (MSM2's own Wwise in GTA's process) runs in the host: msm2host/exe_image maps Spider-Man2.exe from the
+  install, msm2host/wwise_engine sets the sound engine up as Sound::Initialize does, msm2host/hero_audio is the
+  hero's audio (game objects, listener, banks, clip SoundEvents, Conduit responses, code posts and RTPCs, footsteps,
+  Wwise Motion rumble), msm2host/conduit evaluates MSM2's Conduits. Details: docs/re/hero-audio.md "MSM2's hero
+  audio in the GTA host". The `wwise_test` prototype command is gone.
+- Traversal sounds verified against MSM2's posts (gta/harness/audio_posts.py) and with side-by-side videos with sound
+  (gta/harness/audio_sbs.py); see the dated entries below. Next: combat (melee hits/swings) and Trevor-side / GTA
+  ped reactions.
+- Known gaps: MSM2's ENM_NV_LAND_SMALL_MASTER on landings (not from a Conduit or clip SoundEvent the host has; source
+  unknown), Breath_Intensity (global, 0x3c79a0, after landings), the early-reflection ray RTPCs (ER_*), the down
+  ray's water check, Player_Swing_Time and Swing_Rumble sources.
 
 ## 2026-10-07 Approach: A (MSM2's Wwise inside GTA), with evidence
 
@@ -77,3 +83,33 @@ msm2_wwise_in_gta_streamed_traversal.m4a.
   parameters set by code (fall 0x12ddac5.., swing time 0x132dd6f, CameraHeight 0x105a8f5, HorizontalSpeed 0x10bbb48,
   Swing_Rumble 0xf81748, Exert_Swinging in the tracker's UpdateAudio 0xf33910), footsteps (graph Footstep events,
   ground material).
+
+## 2026-10-07 Hero audio on the host (traversal)
+
+Credit: claude-polish's branch (paused, data/worktrees/claude-polish) had the actor-event plumbing (actor_events.h:
+the ported states' Event / Sound / SoundParam calls to the host), the pad-shake path (SET_CONTROL_SHAKE and CControl
++0x283a8 / +0x283ac) and the rumble settings row; taken from there. Its pre-recorded rumble is dropped: rumble is
+Wwise's own Motion output (NixxesAkMotionSink -> NxInputRumbleSink peaks, MSM2's path) on GTA's pad.
+
+- Game objects as MSM2's: 0 "Primary Listener" (default), 1 "Controller Listener" (Wwise Motion output; hero objects
+  listen to both), 0x10 the room reverb object at the camera carrying the hero's aux sends {0xc4aa6cc5: 0.5,
+  0xbefa02c9: 0.5}; one object per locator the hero's sounds use, placed through MSM2's boom remap (0x2d4e1d0).
+- Sources: Conduits (hero actor's ConduitComponent list + the default suit's vanity Conduit; "Unresponded" ends the
+  walk across later Conduits, as MSM2: Wind_Swinging_LP is never posted there), clip SoundEvents of the installed
+  hero clips, Footstep / Handplant events with ground rays (Material, hand_material, GROUND_MATERIAL), the ported
+  states' events (swing enter / release / complete, web fire from SwingWeb and the rope update, wall run, wall crawl,
+  wings, zip, slingshot, launch, charge, dodge, air tricks, fall), the tracker's UpdateAudio (flow, momentum, flow
+  switch, Exert_Swinging, flow break / traversing events), fall RTPCs, wings RTPCs, CameraHeight, HorizontalSpeed /
+  Speed3D, Height_Above_Ground (HeroRaycastSoundSource's down ray 0xf233f0: igLoc_chest down 30 m, smoothing 0.9,
+  global; 1.131 casts no side rays, the config's wall emitters are unused).
+- GTA side in MSM2 mode: Trevor's footsteps, cloth events, pain audio and speech off (restored on exit); GTA's world
+  audio stays. Settings rows "MSM2 audio volume" (Wwise output volume) and "Controller rumble: MSM2 / off".
+- swing_launch_perch (gta5b session claude-audio-swinglaunch-134224 vs dev/claude_audio_peter_swing_launch): the
+  host posts the same events per action as MSM2 (perch kick, jump efforts and whooshes, swing begin with web tension /
+  midswing whoosh / haptics loops, Play_Hero_Webshot_Swingline + WPN_gdgt_webShooter_traversal_shoot, swing jump and
+  release, web zip whoosh, landings with roll, cloth, hand plants, footsteps). Differences are the trajectories'
+  (the host's swing lasts 139 frames, MSM2's 36 before a point launch; the host's manual release picks
+  HeroWebSwingLetGoMediumEvent through swing_release_anim, MSM2's frame took the swing-complete path; MSM2 dives,
+  the host lands earlier), not audio. Loudness: whole clip MSM2 -38.2 dB, GTA -39.4 dB RMS.
+  Video: Mac ~/Desktop/trevorswing-videos/audio/swing_launch_perch_msm2_then_gta_audio.mp4 (the side-by-side twice:
+  MSM2's sound, then the host's).
