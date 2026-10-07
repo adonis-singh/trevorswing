@@ -26,16 +26,16 @@ struct AkFileDesc {
     uint32_t deviceID;  // +0x28 (0x2d3f507)
 };
 static_assert(offsetof(AkFileDesc, deviceID) == 0x28);
-struct AkAsyncIOTransferInfo {
-    void* pBuffer;
+struct AkAsyncIOTransferInfo {  // MSM2's Read 0x2d3f6f0 reads position +0, requested size +0xc, buffer +0x10
     uint64_t uFilePosition;
     uint32_t uBufferSize;
     uint32_t uRequestedSize;
+    void* pBuffer;
     void (*pCallback)(AkAsyncIOTransferInfo*, int);
     void* pCookie;
     void* pUserData;  // MSM2 keeps its file index here (0x2d3f721)
 };
-static_assert(offsetof(AkAsyncIOTransferInfo, pCallback) == 0x18);
+static_assert(offsetof(AkAsyncIOTransferInfo, pBuffer) == 0x10 && offsetof(AkAsyncIOTransferInfo, pCallback) == 0x18);
 struct BatchIoTransferItem {
     AkFileDesc* pFileDesc;
     uint64_t ioHeuristics;  // AkIoHeuristics {float fDeadline; AkPriority priority;}
