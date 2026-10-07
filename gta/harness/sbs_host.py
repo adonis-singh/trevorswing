@@ -96,6 +96,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "anim"))
 import graph_trace  # noqa: E402
+import audio  # noqa: E402
 import feelcheck  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -439,6 +440,7 @@ def run(cfg_path: Path) -> None:
                             str(sdir / f"sbs_{name}_frames.csv")], stdout=subprocess.PIPE, text=True)
     assert cap.stdout.readline().strip() == "capturing"
     atexit.register(lambda: cap.poll() is None and (cap.send_signal(signal.SIGINT), cap.wait(30)))  # a placement that raises
+    sound = audio.Recorder(sdir / f"sbs_{name}.wav").start()  # GTA's audio and MSM2's hero audio (audio_sbs.py)
     clocks = [(time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW))]
     send(f"log sbs_{name}")
     place(0)
@@ -540,6 +542,7 @@ def run(cfg_path: Path) -> None:
         crash = e
     clocks.append((time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)))
     cap.send_signal(signal.SIGINT)
+    sound.stop()
     cap.wait(300)  # the encoder flushes ~150 MB captures; 30 s cut later configs in the same session
     start = parse(gtactl.wait_event("padscript_start", pos, 5))
     for f in (log, gtactl.CTL / f"sbs_{name}_bones.csv", gtactl.CTL / f"sbs_{name}_world.csv"):

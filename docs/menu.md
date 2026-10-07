@@ -17,6 +17,8 @@ GTA ignores the pad while the menu is open. Each change applies at once and is s
 | | Off (GTA only) | The mod does nothing; plain GTA. |
 | Traversal perks | recorded save (default) / all | Which MSM2 suit upgrades the traversal uses: the ones from the recorded Peter save plus fully upgraded web wings, or every perk. |
 | Web wings mesh | on (default) / off | Draws MSM2's web wings on Trevor while he glides. Off keeps the gliding, without the mesh. |
+| MSM2 audio volume | 100 % (default) .. 0 %, in steps of 10 | The volume of MSM2's own sounds for Trevor (web shots and zips, swing whooshes and wind, web wings, suit cloth, landings, footsteps, efforts), which MSM2's sound engine plays from your MSM2 install. GTA's own sounds (world, traffic, his footsteps outside MSM2 mode) keep GTA's volume. While MSM2 has him, GTA's own footsteps, clothing sounds and pain lines for Trevor are off: MSM2's replace them. |
+| Controller rumble | MSM2 (default) / off | While MSM2 has Trevor, the pad rumbles as MSM2's does: MSM2's sound engine plays its haptic effects to its controller output, and the pad gets that output's motor levels (MSM2's own path). GTA's own pad shake stays off while MSM2 has him. Off: the pad stays still while MSM2 has him. |
 | Error messages | on (default) / off | When the mod hits an error it hands Trevor back to GTA and swings again 3 s later; this shows or hides the message about it. |
 | Close | | Closes the menu. |
 
@@ -27,10 +29,12 @@ GTA ignores the pad while the menu is open. Each change applies at once and is s
 You can edit it by hand while GTA is closed:
 
 ```
-# control: fists | traversal | off; the others: 0 | 1
+# control: fists | traversal | off; rumble: msm2 | off; audio_volume: 0 .. 100 (steps of 10); the others: 0 | 1
 control=fists
 all_perks=0
 wings_mesh=1
+rumble=msm2
+audio_volume=100
 notices=1
 ```
 

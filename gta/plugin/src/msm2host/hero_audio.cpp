@@ -95,12 +95,16 @@ HeroAudio::HeroAudio(const std::string& msm2Dir, const std::string& tlsDllPath, 
     targetUpOffset_ = up ? up->f32() : 0.0f;
     boomTarget_ = msm2::assets::NameHash(boom.at("TargetLocator").text);
 
-    conduits_ = std::make_unique<Conduits>(archives_, kConduits, [](const std::string& source, const std::string& name) {
+    // The globals the hero's Conduits read: Peter (the actor "Spider-Man", Hero_SpiderMan.actor) in free roam, no
+    // mission or objective, default suit, no symbiote or Anti-Venom abilities, his mover's ground material.
+    conduits_ = std::make_unique<Conduits>(archives_, kConduits, [this](const std::string& source, const std::string& name) {
         if (name == "kIsLocalHero" || name == "kIsHeroPeter") return ConduitValue::Num(1);
         if (name == "kWetHeight") return ConduitValue::Num(0);
         if (name.rfind("kIs", 0) == 0 || name.rfind("kDoes", 0) == 0) return ConduitValue::Num(0);  // Miles, MJ, black webs, ...
-        if (name == "kMissionName" || name == "kObjectiveName") return ConduitValue::Str("");  // free roam
-        if (name == "kHeroCharacterName") return ConduitValue::Str("Peter");
+        if (name == "kMissionName" || name == "kObjectiveName" || name == "kAppearanceName") return ConduitValue::Str("");
+        if (name == "kName" || name == "kHeroCharacterName") return ConduitValue::Str("Spider-Man");
+        if (name == "kAssetName") return ConduitValue::Str("actors/hrm_bdy_firsthero/hero_spiderman.actor");
+        if (name == "MoversGroundMaterial") return ConduitValue::Str(groundMaterial_);
         throw std::runtime_error("Conduit: " + source + " " + name + " is not hosted");
     });
 
