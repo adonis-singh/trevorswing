@@ -444,14 +444,14 @@ void WwiseEngine::setPosition(uint64_t obj, const AkVec3& pos, const AkVec3& fro
     ak_->setPosition(obj, &t, 3);
 }
 
-void WwiseEngine::auxSends(uint64_t obj, const std::vector<std::pair<uint32_t, float>>& sends) {
+void WwiseEngine::auxSends(uint64_t obj, const std::vector<std::pair<uint32_t, float>>& sends, uint64_t on) {
     struct Send {  // AkAuxSendValue
         uint64_t listener;
         uint32_t aux;
         float value;
     };
     std::vector<Send> v;
-    for (const auto& [aux, value] : sends) v.push_back({~0ull, aux, value});  // AK_INVALID_GAME_OBJECT: any listener
+    for (const auto& [aux, value] : sends) v.push_back({on, aux, value});
     ak_->setAux(obj, v.data(), uint32_t(v.size()));
 }
 
