@@ -21,6 +21,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "actor_events.h"
 #include "conduit.h"
 #include "msm2/animgraph.h"
 #include "msm2/pose.h"
@@ -88,13 +89,25 @@ private:
     uint32_t groundLocator_, groundParameter_;
     float groundRay_, groundSmoothing_, groundHit_, groundDistance_ = 0;  // last ray's distance, smoothed value
     void groundDistance(const HeroAudioFrame& f);
+    // The GTA peds as MSM2's enemy (the unarmed Kraven hunter, enm_kraven_melee.actor): its Conduits and sound
+    // source, one object per struck ped (a pool of kEnemies, the oldest reused).
+    std::unique_ptr<Conduits> enemyConduits_;
+    std::unordered_map<uint32_t, uint32_t> enemySwitches_;  // its SoundSourceComponent SwitchGroupList
+    struct Enemy {
+        int ped = 0;
+        Vec3 pos{};
+        double used = -1;
+    };
+    void impactSound(const ImpactSound& s);
+    uint64_t enemyObject(int ped, const Vec3& pos);
 public:
-    static constexpr uint32_t kProxies = 16;  // Conduit Sound Proxy objects (sounds sent to a place)
+    static constexpr uint32_t kProxies = 16, kEnemies = 8;  // Conduit Sound Proxy objects (sounds sent to a place)
 
 private:
     bool proxyActive_[kProxies] = {};
     Vec3 proxyPos_[kProxies] = {};
     uint32_t nextProxy_ = 0;
+    Enemy enemies_[kEnemies];
     std::string posts_;
     bool active_ = false;
 };

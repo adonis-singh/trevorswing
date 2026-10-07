@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <deque>
 #include <utility>
+#include <vector>
 
 namespace msm2host {
 
@@ -52,5 +53,20 @@ struct TraversalAudio {
 inline TraversalAudio g_traversalAudio;
 inline void setTraversalAudio(float flow, float momentum, uint32_t exertion) { g_traversalAudio = {flow, momentum, exertion, true}; }
 inline TraversalAudio takeTraversalAudio() { return std::exchange(g_traversalAudio, {}); }
+
+// AnimImpactEventManager::ApplySounds 0xaf6ac0's inputs at a synced impact (HostWam::impactSound, from the synced hit
+// 0xaf67c0): the victim (a GTA ped), the clip's SyncedAnimImpactEvent payload (SyncedAnimImpactDataHero fields,
+// {name CRC, value}: enums as the CRC of their name) and Hero_Combo_Depth on the component's first sound.
+struct ImpactSound {
+    int victim;                   // World::peds entity
+    float pos[3];                 // its feet, MSM2 space
+    bool dead;                    // 0x34711b0 false: the event's IsDead
+    std::vector<std::pair<uint32_t, uint32_t>> data;
+    bool comboDepthSet;           // the component's +0x1189 bit 3 was clear
+    float comboDepth;             // [move +0x90] +0x1dc, 0 with +0x1d8 set
+};
+inline std::deque<ImpactSound> g_impactSounds;
+inline void sendImpactSound(ImpactSound s) { g_impactSounds.push_back(std::move(s)); }
+inline std::deque<ImpactSound> takeImpactSounds() { return std::exchange(g_impactSounds, {}); }
 
 }  // namespace msm2host

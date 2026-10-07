@@ -1,6 +1,8 @@
 // MSM2's WAM combat components on the host (wam.h).
 #include "wam.h"
 
+#include "actor_events.h"
+
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -211,9 +213,37 @@ struct HostWam::Impact final : msm2::animimpact::Env {
     // STAND-IN for the synced branch of 0xaf61f0: the hero has no SyncedAnimManagerGame (0xc24eb60), so its sync
     // target, joint and gate 0xaf9be0 are not asked; the impact lands (the caller's +0x1164 = 2). The ped's hit is the
     // melee manager's (0x10b7ff0 on the move's damage event: HostWam::deliverDamage, World::hitPed).
-    void SyncedImpact(uint32_t) override {}
+    // The synced hit's 0xaf67c0 runs ApplySounds 0xaf6ac0 (HostWam::impactSound); its hit pause and effects do not
+    // run (anim_impact.cpp).
+    void SyncedImpact(uint32_t i) override { o.impactSound(i); }
     [[noreturn]] void Unhosted(const char* what) override { notHosted(what); }
 };
+
+// AnimImpactEventManager::ApplySounds 0xaf6ac0(c, i, victim): the impact data (the clip's i-th SyncedAnimImpactEvent)
+// with NoSound plays nothing; else on the victim's sound source the switch Enemy_Impact_Intensity and the impact event,
+// and the first sound of the component (+0x1189 bit 3, cleared by Init) sets Hero_Combo_Depth (hero_audio.cpp). The
+// victim is the move's first target (+0x1154): MSM2's synced manager names the guest (the event's Participant), which
+// the host's peds do not have.
+void HostWam::impactSound(uint32_t i) {
+    uint8_t* c = impact_->data();
+    const uint32_t clip = Get<uint32_t>(c, 0x1170);
+    const uint32_t h = hero_.probeAnim(clip);
+    const auto events = hero_.animEventData(h, ai::kImpactEvent);
+    hero_.releaseAnim(h);
+    if (i >= events.size()) throw std::logic_error("HostWam: an impact without its SyncedAnimImpactEvent");
+    const auto& data = events[i];
+    for (const auto& [name, value] : data)
+        if (name == 0x41c02dec && value != 0) return;  // NoSound
+    const WorldPed* ped = pedInfo(actorOf(Get<uint32_t>(c, 0x1154)));
+    if (!ped) throw std::logic_error("HostWam: a synced impact on the hero");
+    ImpactSound s{ped->entity, {ped->m.r[3].x, ped->m.r[3].y, ped->m.r[3].z}, ped->dead, data, !(c[0x1189] & 8), 0};
+    if (s.comboDepthSet) {
+        const wam::WamMove* m = move(Get<uint32_t>(c, 0x1160));
+        s.comboDepth = m && m->def[0x1d8] == 0 ? float(Get<int32_t>(m->def, 0x1dc)) : 0.0f;
+        c[0x1189] |= 8;
+    }
+    sendImpactSound(std::move(s));
+}
 
 void HostWam::impactWindow() {
     if (impact_) impact_->Kind(true, *impactEnv_);

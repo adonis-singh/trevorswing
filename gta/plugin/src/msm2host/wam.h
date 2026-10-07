@@ -64,6 +64,8 @@ public:
     virtual float animParam(uint32_t hash) = 0;             // 0x28d2a10(graph+0x70, &v = 0, hash, 1)
     // EntityConfig_Begin(hero, an instance's clip asset, 0, 0x7149f2ca): the times of its events of a type, in order.
     virtual std::vector<float> animEvents(uint32_t h, uint32_t hash) = 0;
+    // The same events' payloads ({name CRC, value}), in the same order.
+    virtual std::vector<std::vector<std::pair<uint32_t, uint32_t>>> animEventData(uint32_t h, uint32_t hash) = 0;
     // 0x28cc1a0(graph, cls): the current instance of the first layer whose current has class cls, null without.
     virtual const msm2::animgraph::Instance* currentOf(uint32_t cls) = 0;
     // 0xfb9650's reads (the combat location) and the swing tracker [cache+0x250] calls of the attack tags 0xfbb590.
@@ -155,6 +157,8 @@ public:
     // The hero's AnimImpactEventManager (0xae905c0, msm2/anim_impact.h): 0xaf7d50(c, 1); its words as MeleeImpact
     // (false without); its image (null without).
     void impactWindow();
+    // AnimImpactEventManager::ApplySounds 0xaf6ac0 for the impact component's impact i (Impact::SyncedImpact).
+    void impactSound(uint32_t i);
     bool impact(msm2::state::MeleeImpact* out);
     const uint8_t* impactComponent() const { return impact_ ? impact_->data() : nullptr; }
 

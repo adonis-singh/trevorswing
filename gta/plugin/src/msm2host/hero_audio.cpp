@@ -28,6 +28,38 @@ const std::vector<std::string> kConduits = {
     "conduit/characters/hero/hero_aud_vanity_spim_default/hero_aud_vanity_spip_default.conduit",
 };
 constexpr const char* kHeroActor = "actors/HRM_BDY_firstHero/Hero_SpiderMan.actor";
+// The GTA peds' MSM2 enemy (anim/graph_data.py "hunter") and its ConduitComponent Mappings, in order.
+constexpr const char* kEnemyActor = "characters/enemy/enm_kraven_unarmed/actors/enm_kraven_melee.actor";
+const std::vector<std::string> kEnemyConduits = {
+    "conduit/characters/enemy/enm_aud_vanity_hunter_default/enm_aud_vanity_hunter_default.conduit",
+    "conduit/characters/enemy/enm_aud_thug_melee/enm_aud_shared.conduit",
+    "conduit/characters/enemy/enm_I20_Thug_Combat/enm_I20_Thug_Combat.conduit",
+};
+constexpr uint64_t kEnemyBase = 0x300;
+// SyncedAnimImpactDataHero's enums (data/re/enums.tsv 3c019e99, ae8ae56, 80ca62e9, 3b1e2e8d), by value; a field the
+// payload leaves out has value 0.
+const char* const kImpactJoints[] = {"kNone", "igLoc_handCenter_R", "igLoc_handCenter_L", "igLoc_toe_r", "igLoc_toe_l",
+                                     "igLoc_RT_upknee", "igLoc_LF_upknee", "igLoc_RT_loarm", "igLoc_LF_loarm",
+                                     "igLoc_LF_foot_rear_helper", "igLoc_RT_foot_rear_helper"};
+const char* const kImpactTools[] = {"kPunch", "kKick", "kMeleeEquipable"};
+const char* const kImpactLocations[] = {"kImpact_Head", "kImpact_Torso", "kImpact_Leg"};
+const char* const kImpactLevels[] = {"kImpact_None", "kImpact_Light", "kImpact_Medium", "kImpact_Heavy", "kImpact_Extreme"};
+constexpr uint32_t kImpactJoint = 0xb5c2190b, kImpactTool = 0x1a44dccf, kImpactLocation = 0x08f29378,
+                   kImpactLevel = 0xb2dda91f;
+constexpr uint32_t kImpactPunchEvent = 0x7b71909e, kImpactKickEvent = 0x9387aab9, kImpactEquipableEvent = 0xe21849db;
+constexpr uint32_t kAttackerHero = 3;  // ActorFilterTypes (3b1d202a) kHero | kLocalHero: the local hero's
+
+// The enum value of a payload field: the index of the name whose CRC it holds; -1 for a name outside the enum.
+template <size_t N>
+int impactEnum(const std::vector<std::pair<uint32_t, uint32_t>>& data, uint32_t field, const char* const (&names)[N]) {
+    for (const auto& [h, v] : data) {
+        if (h != field) continue;
+        for (size_t i = 0; i < N; ++i)
+            if (msm2::assets::NameHash(names[i]) == v) return int(i);
+        return -1;
+    }
+    return 0;
+}
 
 // Game objects: MSM2's listeners 0 "Primary Listener" (the default listeners, 0x2d41381) and 1 "Controller Listener"
 // (the Wwise Motion output's; the hero's objects add it, ak_listeners on dev/claude_audio_peter_swing_launch); the
@@ -124,6 +156,18 @@ HeroAudio::HeroAudio(const std::string& msm2Dir, const std::string& tlsDllPath, 
         throw std::runtime_error("Conduit: " + source + " " + name + " is not hosted");
     });
 
+    // The enemy's Conduits read the actor's (the enemy's) and the game's globals: its asset, the hero's name and
+    // modes (Peter in free roam: none of them).
+    enemyConduits_ = std::make_unique<Conduits>(archives_, kEnemyConduits, [](const std::string& source, const std::string& name) {
+        if (name == "kAssetName") return ConduitValue::Str(kEnemyActor);
+        if (name == "kHeroCharacterName") return ConduitValue::Str("Spider-Man");
+        if (name.rfind("kIs", 0) == 0 || name.rfind("kDoes", 0) == 0 || name.rfind("kHas", 0) == 0) return ConduitValue::Num(0);
+        throw std::runtime_error("enemy Conduit: " + source + " " + name + " is not hosted");
+    });
+    for (const auto& sw : msm2::assets::ActorComponent(archives_, kEnemyActor, "SoundSourceComponent").at("SwitchGroupList").items)
+        enemySwitches_[uint32_t(sw.at("SwitchGroupId").number)] = uint32_t(sw.at("SwitchId").number);
+    for (uint32_t e : enemyConduits_->soundEvents()) engine_.loadBankOf(e);
+
     engine_.registerObject(kListener, "Listener");
     engine_.registerObject(kMotionListener, "Controller Listener");
     engine_.registerObject(kRoom, "<unnamed room> (Room Reverb)");
@@ -200,6 +244,90 @@ void HeroAudio::respond(const ConduitEvent& e) {
             case ConduitResponse::Type::Parameter: sourceParameter(r.id, r.value); break;
             case ConduitResponse::Type::State: engine_.setState(r.group, r.id); break;
             case ConduitResponse::Type::Trigger: engine_.trigger(r.id, object(0)); break;
+        }
+    }
+}
+
+// A struck ped's object (an MSM2 pooled emitter: registered with the controller listener added, 0x2d4ea40), with the
+// enemy source's switches; the ped's oldest object is reused once all are taken.
+uint64_t HeroAudio::enemyObject(int ped, const Vec3& pos) {
+    uint32_t slot = 0;
+    for (uint32_t i = 0; i < kEnemies; ++i) {
+        if (enemies_[i].ped == ped) {
+            slot = i;
+            break;
+        }
+        if (enemies_[i].used < enemies_[slot].used) slot = i;
+    }
+    Enemy& e = enemies_[slot];
+    const uint64_t obj = kEnemyBase + slot;
+    if (e.ped != ped) {
+        if (e.used >= 0) engine_.stopAll(obj);
+        else {
+            engine_.registerObject(obj, "Enemy");
+            engine_.addListener(obj, kMotionListener);
+            engine_.auxSends(obj, kOutdoorAux, kRoom);
+        }
+        for (const auto& [g, v] : enemySwitches_) engine_.setSwitch(g, v, obj);
+        e.ped = ped;
+    }
+    e.pos = pos;
+    e.used = now_;
+    return obj;
+}
+
+// AnimImpactEventManager::ApplySounds 0xaf6ac0 (HostWam::impactSound): Hero_Combo_Depth globally on the component's
+// first sound, the victim's Enemy_Impact_Intensity switch (the ImpactLevel's name), then by ImpactTool the victim's
+// ImpactPunchEvent (UsesLeftHand for igLoc_handCenter_L, UsesRightHand for _R), ImpactKickEvent (UsesLeftFoot for
+// igLoc_toe_l / LF_foot_rear_helper, UsesRightFoot for igLoc_toe_r / RT_foot_rear_helper) or
+// ImpactMeleeEquipableItemEvent (its ItemName: none for Peter's moves); a tool outside the enum returns. The event:
+// AttackerActorFilterTypes the hero's, EnemyImpactLocation, HeroAttackTypeName (the clip's AudioAttackType; no Peter
+// clip sets one: 0), IsDead. The victim's Conduits answer it on its sound source.
+void HeroAudio::impactSound(const ImpactSound& s) {
+    if (s.comboDepthSet) engine_.rtpc(WwiseId("Hero_Combo_Depth"), s.comboDepth, ~0ull);
+    const uint64_t obj = enemyObject(s.victim, {s.pos[0], s.pos[1], s.pos[2]});
+    const int level = impactEnum(s.data, kImpactLevel, kImpactLevels);
+    const int tool = impactEnum(s.data, kImpactTool, kImpactTools);
+    const int joint = impactEnum(s.data, kImpactJoint, kImpactJoints);
+    const int location = impactEnum(s.data, kImpactLocation, kImpactLocations);
+    if (level < 0 || joint < 0 || location < 0) throw std::runtime_error("impact sound: an enum name outside SyncedAnimImpactDataHero's");
+    engine_.setSwitch(WwiseId("Enemy_Impact_Intensity"), WwiseId(kImpactLevels[level]), obj);
+    ConduitEvent e;
+    if (tool == 0) {
+        e.cls = kImpactPunchEvent;
+        e.fields["UsesLeftHand"] = ConduitValue::Num(joint == 2);
+        e.fields["UsesRightHand"] = ConduitValue::Num(joint == 1);
+    } else if (tool == 1) {
+        e.cls = kImpactKickEvent;
+        e.fields["UsesLeftFoot"] = ConduitValue::Num(joint == 4 || joint == 9);
+        e.fields["UsesRightFoot"] = ConduitValue::Num(joint == 3 || joint == 10);
+    } else if (tool == 2) {
+        e.cls = kImpactEquipableEvent;
+        e.fields["ItemName"] = ConduitValue::Str("");
+    } else {
+        return;
+    }
+    e.fields["AttackerActorFilterTypes"] = ConduitValue::Num(kAttackerHero);
+    e.fields["IsDead"] = ConduitValue::Num(s.dead);
+    e.fields["EnemyImpactLocation"] = ConduitValue::Str(kImpactLocations[location]);
+    e.fields["HeroAttackTypeName"] = ConduitValue::Num(0);
+    std::vector<ConduitResponse> rs;
+    enemyConduits_->respond(e, now_, rs);
+    for (const ConduitResponse& r : rs) {
+        switch (r.type) {
+            case ConduitResponse::Type::Sound:
+                if (!r.material.empty()) engine_.setSwitch(kMaterialGroup, WwiseId(r.material.c_str()), obj);
+                if (r.id) {
+                    engine_.post(r.id, obj);
+                    char id[16];
+                    std::snprintf(id, sizeof id, "%s%08x", posts_.empty() ? "" : ";", r.id);
+                    posts_ += id;
+                }
+                break;
+            case ConduitResponse::Type::Switch: engine_.setSwitch(r.group, r.id, obj); break;
+            case ConduitResponse::Type::Parameter: engine_.rtpc(r.id, r.value, obj); break;
+            case ConduitResponse::Type::State: engine_.setState(r.group, r.id); break;
+            case ConduitResponse::Type::Trigger: engine_.trigger(r.id, obj); break;
         }
     }
 }
@@ -341,6 +469,8 @@ void HeroAudio::place(const HeroAudioFrame& f) {
         const Mat4 m = l.hash && f.pose ? msm2::Mul(f.pose->Locator(f.rig, l.hash), f.out.actor) : f.out.actor;
         engine_.setPosition(l.obj, ak(remap(row(m, 3))), ak(row(m, 2)), ak(row(m, 1)));
     }
+    for (uint32_t i = 0; i < kEnemies; ++i)
+        if (enemies_[i].used >= 0) engine_.setPosition(kEnemyBase + i, ak(remap(enemies_[i].pos)), {0, 0, 1}, {0, 1, 0});
     for (uint32_t i = 0; i < kProxies; ++i)
         if (proxyActive_[i]) engine_.setPosition(kProxyBase + i, ak(remap(proxyPos_[i])), {0, 0, 1}, {0, 1, 0});
 }
@@ -373,6 +503,7 @@ void HeroAudio::frame(const HeroAudioFrame& f) {
         }
     }
     for (const auto& e : f.clipEvents) clipEvent(*e.ev, f);
+    for (const ImpactSound& i : takeImpactSounds()) impactSound(i);
     for (const SoundParameter& p : takeSoundParameters()) {
         if (!p.reset) {
             sourceParameter(p.id, p.value);
@@ -399,6 +530,7 @@ void HeroAudio::frame(const HeroAudioFrame& f) {
 
 void HeroAudio::idle() {
     takeActorEvents();
+    takeImpactSounds();
     takeSoundParameters();
     takeTraversalAudio();
     engine_.render();
