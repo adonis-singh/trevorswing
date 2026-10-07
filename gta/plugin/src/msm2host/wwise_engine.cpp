@@ -197,7 +197,9 @@ struct WwiseEngine::LowLevelIO {
                 const auto f = files.find(h);
                 if (f == files.end()) fatal("Wwise read a closed streamed medium");
                 const std::vector<uint8_t>& data = f->second;
-                if (info.uFilePosition > data.size()) fatal("Wwise read past a streamed medium");
+                if (info.uFilePosition > data.size())
+                fatal("Wwise read at " + std::to_string(info.uFilePosition) + " (" + std::to_string(info.uRequestedSize) +
+                      " bytes) of a streamed medium of " + std::to_string(data.size()));
                 const size_t n = std::min<size_t>(info.uRequestedSize, data.size() - info.uFilePosition);
                 std::memcpy(info.pBuffer, data.data() + info.uFilePosition, n);
             }

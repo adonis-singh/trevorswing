@@ -140,6 +140,10 @@ EVENT_TYPES = {
     0xD7B720C7,  # HeroSetFallModeEvent (tracker::OnSetFallModeEvent)
     # Conduit triggers of the hero's audio (msm2host/hero_audio.h); SoundEvent / FootstepEvent / DialogEvent come with
     # their authored payloads from the installed clips (Clips::Events), not from here.
+    0xD0D37C85,  # ConduitAnimEvent (Label: the Conduits' cloth and whoosh responses)
+    0x41A52281,  # BodyContactEvent
+    0x7507304A,  # HeroWebFireEvent
+    0xEF6E3C2A,  # HeroRopeFiredEvent
     0xE944BDD7,  # HandplantEvent
     0x0D89B467,  # AirTrickRevolutionEvent
     0xC9305508,  # EnableSwingEvent (tracker::OnEnableSwingEvent; HostFall's entity range)
