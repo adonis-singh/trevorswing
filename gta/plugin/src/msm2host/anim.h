@@ -43,8 +43,8 @@ public:
     // Requests the dictionaries (the one-shots' and swing's baked class dictionaries); true once all are resident.
     bool load(const GraphSwingAnim& swing);
     // In the states on the graph, plays swing.layer(); other states keep GTA-side one-shots and never read the graph
-    // clips.
-    void update(const AnimState& a, const GraphSwingAnim& swing);
+    // clips. dt: GTA's frame time (its task blends run on it).
+    void update(const AnimState& a, const GraphSwingAnim& swing, float dt);
     // A hand-back from a settled Idle / Run (Output::settled): the heaviest clip of the graph blend from its phase as a single
     // clip, cut in over the cleared tasks and running on at its instance's rate (MSM2's outgoing instance keeps its
     // clock through a crossfade); release() on the next frame blends it out over GTA's locomotion in the
@@ -62,6 +62,7 @@ public:
     const std::string* blendClips() const { return clip_ && clip_ == blendClips_[0].c_str() ? blendClips_ : nullptr; }
     const std::string* blendDicts() const { return blendClips() ? blendDicts_ : nullptr; }
     const float* blendWeights() const { return blendWeights_; }
+    float taskBlend() const { return taskBlend_; }  // the blend time the last task started with
 
 private:
     void play(const char* dict, const char* clip, float blend, int flags, float phase = 0.0f);
@@ -80,6 +81,10 @@ private:
     uint32_t handle_ = 0;  // graph instance playing (swing)
     uint32_t variant_ = 0;  // its clips' variant (ClipPlay::variant)
     bool layered_ = false;  // the playing task holds the layer's clips at their shares (else stack())
+    // Seconds left of the entry blend (the first task after MSM2 mode starts blends in over GTA's pose): a task started
+    // inside it blends over what is left of it, so a new task in the entry does not cut GTA's pose away.
+    float entryLeft_ = 0.0f;
+    float taskBlend_ = 0.0f;
     int plays_ = 0;
 };
 

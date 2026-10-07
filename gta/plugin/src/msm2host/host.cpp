@@ -599,7 +599,7 @@ void Host::tick() {
     last_.out = o;
     cross_.tick(cmdPrev_, toGta(o.pos), world_.pushes());
     clips_.ped = p;
-    if (anim_.load(*swingAnim_)) anim_.update(o.anim, *swingAnim_);
+    if (anim_.load(*swingAnim_)) anim_.update(o.anim, *swingAnim_, frameTime);
     {
         GVec pos = toGta(obs.pos), vel = toGta(o.vel);
         float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p);
