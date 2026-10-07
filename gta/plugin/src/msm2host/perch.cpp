@@ -376,6 +376,10 @@ const L::PerchRecord* HostPerch::resolvedTarget(uint32_t frame) {
     return L::ResolvedTarget(m_->t, frame, false, m_->sweepQ);
 }
 
+const L::LedgePathComponent* HostPerch::component(uint32_t id) const {
+    return m_->valid(id) ? &m_->comps[id - 1] : nullptr;
+}
+
 L::PerchTargeting& HostPerch::targeting() { return m_->t; }
 
 }  // namespace msm2host

@@ -293,6 +293,9 @@ public:
     Motion motion(const WallRunFrame& f, WallRunHost& h);
     // Wall run: batch 0x1423230. Jump: the processor's prediction and vf20, the driver's vf19, vf20.
     void batch(const WallRunFrame& f, WallRunHost& h);
+    // 0xf508b0([cache+0x290]) as the button prompt manager reads it: the probe's collect, then contour 1's result;
+    // true with its +0x30, *pos = its point.
+    bool topCrest(Vec3* pos);
     // HostWallProbe frame with the current state's basis (wall run: vel_dir, normal, disp; jump: 0x141a4a0 up,
     // -grav_dir; inactive outside both), then its contour searches (phase 5) over f.ledgeHunter, every frame after
     // the states.

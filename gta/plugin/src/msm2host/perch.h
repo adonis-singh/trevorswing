@@ -58,6 +58,8 @@ public:
     const msm2::ledge::Hunter& hunter() const;
     // LedgePath components by entity handle - 1.
     const msm2::launch::LedgePathComponent* components() const;
+    // The LedgePath component of entity id (0x28a8970 + ClassInfo 0xb1f8b70); null when the id is no path.
+    const msm2::launch::LedgePathComponent* component(uint32_t id) const;
 
     // ResolvedTarget 0x10c0f10, as the launch TM asks for the target: resolves the sweeps of the last issue
     // when they were issued before `frame` (the next frame's update then finds nothing to resolve). Null: none.
