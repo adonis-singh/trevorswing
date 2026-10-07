@@ -11,6 +11,7 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <random>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -95,6 +96,7 @@ private:
     ConduitResponse build(const Response& r, const ConduitEvent& e) const;
 
     std::vector<Conduit> conduits_;
+    mutable std::minstd_rand rng_;  // kMapOpRandRange
     ConduitGlobals globals_;
 };
 
