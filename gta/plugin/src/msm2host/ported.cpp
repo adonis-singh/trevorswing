@@ -4883,16 +4883,18 @@ private:
         return f;
     }
 
-    // The old state's OnExit has run; OnEnter and the first update this frame.
+    // The old state's OnExit has run; the state change (HTM 0x11396f0, before the new state's OnEnter: the tracker
+    // callbacks of an earlier glide's exit into a web zip hide the wings there), OnEnter (its 0.3 s show request) and
+    // the first update this frame.
     void glideEnter() {
         glideStart_ = false;
         air_.stateChanged(now_);
         const WingsFrame f = wingsFrame();
         camTarget_.stateChange();
-        wings_.enter(f, *this);
-        msm2::abilities::WingsStateEnter(wingsState_);
         move_ = Move::Glide;
         stateChange(ZipState::Glide);
+        wings_.enter(f, *this);
+        msm2::abilities::WingsStateEnter(wingsState_);
         glideMotion(f);
     }
 
