@@ -323,7 +323,11 @@ struct WebRopes::Impl final : wl::RopeCalls, wl::ConeCalls {
     }
     // HeroRopeImpactEvent at the far end (0x2a3eea0; the impact's material and actor are not hosted: 0).
     void Arrived(const wl::Rope& r) override { sendActorEventAt(0xae47a594, r.far_world.x, r.far_world.y, r.far_world.z)[0x144] = 1; }
-    void Effects(wl::Rope&) override {}
+    // The rope update's effects (0xab1abd): a rope just shot (flags 0x40, not flags2 bit 1) sends the rope manager's
+    // actor (the hero) HeroRopeFiredEvent 0xef6e3c2a; the splat and transforms are the drawer's.
+    void Effects(wl::Rope& r) override {
+        if ((r.flags & 0x40) && !(r.flags2 & 2)) sendActorEvent(0xef6e3c2a);
+    }
 };
 
 WebRopes::WebRopes(const uint8_t* swingConfig, const std::string& tuningPath, msm2::ledge::RefLookup& ledges,

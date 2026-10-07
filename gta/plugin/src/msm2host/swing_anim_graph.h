@@ -206,6 +206,7 @@ private:
         void WebHandChanged(uint32_t) override { webs(); }
         void WebTwoHand(uint32_t) override { webs(); }
         void WebGrip(uint32_t, float) override { webs(); }
+        void WebFired() override { webs(); }
 
     private:
         [[noreturn]] static void webs() {

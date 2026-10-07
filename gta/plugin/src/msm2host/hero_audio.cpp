@@ -38,7 +38,7 @@ constexpr uint64_t kListener = 0, kMotionListener = 1, kRoom = 0x10, kLocatorBas
 // Switch group "Material" (the Conduit Sound response's 0xe6640542), GROUND_MATERIAL, hand_material.
 constexpr uint32_t kMaterialGroup = 0xe6640542, kGroundMaterialGroup = 0xd2fa5af8, kHandMaterialGroup = 0xad252446;
 constexpr uint32_t kFootstepEvent = 0xf786c9b6, kHandplantEvent = 0xe944bdd7, kClipSoundEvent = 0x3609711f;
-constexpr uint32_t kDialogEvent = 0xb3badb74, kRopeAttachEvent = 0xe6c77d1f, kRopeFiredEvent = 0xef6e3c2a;
+constexpr uint32_t kDialogEvent = 0xb3badb74;
 constexpr uint32_t kOnLandEvent = 0x0b47a06a, kWingsuitStart = 0xe2d240ca, kWingsuitStop = 0x09e4ff0a;
 
 // MSM2's global audio state as its boot sets it (dev/claude_audio_global, from the main menu on): states that are
@@ -187,7 +187,7 @@ void HeroAudio::respond(const ConduitEvent& e) {
         switch (r.type) {
             case ConduitResponse::Type::Sound:
                 if (!r.material.empty()) sourceSwitch(kMaterialGroup, WwiseId(r.material.c_str()));
-                post(r.id, r.locator);
+                if (r.id) post(r.id, r.locator);  // SoundEventId 0: SourcePost posts nothing
                 break;
             case ConduitResponse::Type::Switch: sourceSwitch(r.group, r.id); break;
             case ConduitResponse::Type::Parameter: sourceParameter(r.id, r.value); break;
@@ -234,8 +234,8 @@ void HeroAudio::clipEvent(const msm2::animgraph::ClipEvent& ev, const HeroAudioF
         respond(e);
         return;
     }
-    if (!conduits_->handles(ev.type == kRopeAttachEvent ? kRopeFiredEvent : ev.type)) return;
-    ConduitEvent e = DecodeClipEvent(ev.type == kRopeAttachEvent ? kRopeFiredEvent : ev.type, ev.fields);
+    if (!conduits_->handles(ev.type)) return;
+    ConduitEvent e = DecodeClipEvent(ev.type, ev.fields);
     if (ev.type == kHandplantEvent) {
         // The plant's collision (0x3439cb0; post-material callback 0xc40ab0 sets hand_material): the hand's surface.
         const bool left = e.fields.count("Hand") && e.fields["Hand"].text == "Left";

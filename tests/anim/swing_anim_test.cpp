@@ -276,6 +276,7 @@ struct Replay final : AnimGraph, SwingAnimEngine {
   void WebHandChanged(uint32_t) override {}
   void WebTwoHand(uint32_t) override {}
   void WebGrip(uint32_t, float) override {}
+  void WebFired() override {}  // sound only
 };
 
 // Inputs read by the drivers: from the call's own dumps, else the enclosing update call and the driver calls
