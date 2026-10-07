@@ -38,6 +38,7 @@ struct HeroAudioFrame {
     const msm2::pose::Pose* pose;  // the hero graph's pose this frame
     const msm2::pose::Rig& rig;
     std::function<bool(Vec3, Vec3, RayHit&)> ray;  // the host's world (MSM2 space)
+    std::function<bool(Vec3, float&)> water;       // the water surface's height at a place, false without water
 };
 
 class HeroAudio {
