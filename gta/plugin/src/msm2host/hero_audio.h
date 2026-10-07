@@ -84,6 +84,10 @@ private:
     float speedWindow_ = 0;  // HeroMoverManager +0xe84
     std::vector<std::pair<float, Vec3>> moverTrail_;  // (time, mover position) over the last half second
     float speed3d_ = -1;
+    // HeroRaycastSoundSourceConfig RaycastSoundSource (the down ray; 1.131 casts no side rays).
+    uint32_t groundLocator_, groundParameter_;
+    float groundRay_, groundSmoothing_, groundHit_, groundDistance_ = 0;  // last ray's distance, smoothed value
+    void groundDistance(const HeroAudioFrame& f);
 public:
     static constexpr uint32_t kProxies = 16;  // Conduit Sound Proxy objects (sounds sent to a place)
 

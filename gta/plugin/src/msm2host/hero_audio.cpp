@@ -104,6 +104,13 @@ HeroAudio::HeroAudio(const std::string& msm2Dir, const std::string& tlsDllPath, 
     for (const auto& item : flow.at("SwitchGroupItemList").items)
         flowValues_.push_back({item.at("MomentumValue").f32(), WwiseId(item.at("SwitchGroupValue").text.c_str())});
 
+    const auto ray = msm2::assets::LoadConfig(archives_, "configs/hero/hero_raycastsoundsource.config").content.at("RaycastSoundSource");
+    groundLocator_ = msm2::assets::NameHash(ray.at("DistanceToGroundLocatorName").text);
+    groundParameter_ = WwiseId(ray.at("DistanceToGroundRtpcName").text.c_str());
+    groundRay_ = ray.at("DownRaycastDistance").f32();
+    groundSmoothing_ = ray.at("DistanceToGroundSmoothing").f32();
+    groundHit_ = groundRay_;
+
     // The globals the hero's Conduits read: Peter (the actor "Spider-Man", Hero_SpiderMan.actor) in free roam, no
     // mission or objective, default suit, no symbiote or Anti-Venom abilities, his mover's ground material.
     conduits_ = std::make_unique<Conduits>(archives_, kConduits, [this](const std::string& source, const std::string& name) {
@@ -298,6 +305,19 @@ void HeroAudio::movementParameters(const HeroAudioFrame& f) {
     sourceParameter(WwiseId("HorizontalSpeed"), h);
 }
 
+// HeroRaycastSoundSource::UpdateAsync 0xf233f0 ("Hero down raycast sound"): a ray from the locator
+// (igLoc_chest) straight down DownRaycastDistance; the distance to its hit (the ray's length without one) is smoothed
+// d' = (1 - s) d + s d' (DistanceToGroundSmoothing) and set globally as Height_Above_Ground. MSM2's ray is
+// asynchronous: the value set in a frame is the last frame's ray. The down sound (DownRaycastSound, no event) and the
+// water volume check (AboveWaterConfig) are not hosted.
+void HeroAudio::groundDistance(const HeroAudioFrame& f) {
+    groundDistance_ = (1.0f - groundSmoothing_) * groundHit_ + groundSmoothing_ * groundDistance_;
+    engine_.rtpc(groundParameter_, groundDistance_, ~0ull);
+    const Vec3 at = locatorPos(groundLocator_, f);
+    RayHit hit{};
+    groundHit_ = f.ray(at, {at.x, at.y - groundRay_, at.z}, hit) ? at.y - hit.pos.y : groundRay_;
+}
+
 void HeroAudio::place(const HeroAudioFrame& f) {
     // Listener record (0x2d40cae): the Wwise listener at the camera P (record +0x30), facing the camera's forward, up
     // its up; the boom point A (+0xc) on the line from the target T (TargetLocator, raised by TargetUpOffset along the
@@ -362,6 +382,7 @@ void HeroAudio::frame(const HeroAudioFrame& f) {
         for (const Locator& l : locators_) engine_.resetRtpc(p.id, l.obj);
     }
     movementParameters(f);
+    groundDistance(f);
     traversalAudio();
     // GROUND_MATERIAL: the surface under the hero's root while on the ground (the mover's ground material).
     if (f.out.anim.move == Move::Ground) {
