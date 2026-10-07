@@ -157,7 +157,7 @@ private:
         bool cameraNear = false;  // GET_FINAL_RENDERED_CAM_COORD within kCameraReach of the ped
     };
     // A pad press GTA's control would have taken while MSM2 mode keeps it off.
-    enum class Intent { None, WeaponWheel, CharacterWheel, Phone, Enter };
+    enum class Intent { None, CharacterWheel, Phone, Enter };
     GtaPlayer gtaPlayer(int ped) const;
     bool vehicleNear(int ped) const;  // a vehicle model box within kEnterReach (host.cpp)
     // Why GTA takes the ped now, or null.
@@ -219,6 +219,8 @@ private:
     bool fallHold_ = false;  // traversal-only mode: ragdoll held off during GTA's fall (host.cpp gtaImpactHeight)
     bool groundPrev_ = false;  // traversal-only mode: last frame was a Traversal::ground frame
     Intent intent_ = Intent::None;
+    bool wheelOpen_ = false;   // the weapon wheel shown for LB (Host::tick)
+    uint32_t weaponPick_ = 0;  // a weapon picked on the wheel in MSM2 mode, GTA's from the next ground frame
     uint32_t intentPrev_ = 0;  // the pad's buttons last frame (presses)
     float gtaHold_ = 0;  // seconds left of kIntentHold
     Intent replay_ = Intent::None;  // the press passed on to GTA after the hand-back

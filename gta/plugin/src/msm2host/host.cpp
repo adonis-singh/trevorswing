@@ -57,6 +57,8 @@ constexpr float kHoldLead = 0.1f;
 constexpr Hash kTrevor = 0x9B810FA2, kUnarmed = 0xA2719263;
 // HUD_WEAPON_WHEEL (IS_HUD_COMPONENT_ACTIVE).
 constexpr int kHudWeaponWheel = 19;
+// INPUT_WEAPON_WHEEL_UD, _LR, _NEXT, _PREV: the wheel's stick and its in-slot steps.
+constexpr int kWheelInputs[] = {12, 13, 14, 15, 37};
 constexpr Hash kScriptTaskAny = 0x55966344;  // joaat("SCRIPT_TASK_ANY")
 // GTA's controls the pad intents hand to GTA: INPUT_PHONE 27 and INPUT_CELLPHONE_UP 172 (D-pad up), INPUT_ENTER 23 (Y),
 // pressed on the player and frontend controls after the hand-back: released for its first frame (the pad's own press
@@ -440,10 +442,9 @@ const char* Host::immediateTakeBack(const GtaPlayer& gta, bool inside) const {
 // or a pad intent the host took with GTA's control off: the weapon wheel (LB held), the character
 // wheel (D-pad down held), the phone (D-pad up), entering a vehicle (Y near one).
 const char* Host::groundTakeBack(const GtaPlayer& gta) const {
-    if (gta.armed) return "weapon";
+    if (gta.armed || weaponPick_) return "weapon";
     if (gta.phone) return "phone";
     switch (intent_) {
-        case Intent::WeaponWheel: return "weapon_wheel";
         case Intent::CharacterWheel: return "character_wheel";
         case Intent::Phone: return "phone";
         case Intent::Enter: return "enter_vehicle";
@@ -480,11 +481,27 @@ void Host::tick() {
     const bool inside = covered(p);
     // The settings menu has the pad while it is open (main.cpp): MSM2 sees a released pad.
     Pad pad = menuOpen ? Pad{} : readPad();
+    const uint32_t pressed = pad.buttons & ~intentPrev_;
+    intentPrev_ = pad.buttons;
+    // The weapon wheel, the same on the ground and in the air (claude-swap): LB held shows GTA's wheel, also where GTA
+    // does not open it (MSM2 mode keeps its control off; its skydive), and the right stick is the wheel's, not the
+    // camera's. The pick, read on LB's release: fists put him in MSM2 mode (entered from GTA mode, kept in it), a weapon
+    // hands him to GTA with it (weaponPick_; from GTA mode GTA's wheel applies it).
+    Hash wheelPick = 0;
+    if (control_ != ControlMode::Traversal) {
+        if (pad.buttons & Pad::LB) {
+            if (active_ && !wheelOpen_) PLAYER::SET_PLAYER_CONTROL(PLAYER::PLAYER_ID(), true, kHostedControlFlags);  // EXP
+            wheelOpen_ = true;
+            pad.rx = pad.ry = 0;
+        } else if (wheelOpen_) {
+            wheelPick = HUD::HUD_GET_WEAPON_WHEEL_CURRENTLY_HIGHLIGHTED();
+            if (active_) PLAYER::SET_PLAYER_CONTROL(PLAYER::PLAYER_ID(), false, kHostedControlFlags);  // EXP
+            wheelOpen_ = false;
+        }
+    }
     cameraIdle_ = cameraIdleAfter(cameraIdle_, pad, frameTime);
     last_.pad = pad;
     last_.dt = dt;
-    const uint32_t pressed = pad.buttons & ~intentPrev_, released = intentPrev_ & ~pad.buttons;
-    intentPrev_ = pad.buttons;
 
     // The held clip blends out once GTA plays it: TASK_PLAY_ANIM had not started on the hand-back row, so the
     // next tick's stop had nothing to blend from (airmelee4-20261005-193513 slingshot 730 -> 731: the pelvis moved
@@ -537,8 +554,7 @@ void Host::tick() {
             // The weapon wheel's pick of fists counts on LB's release: GTA applies a pick 3 frames later, once the
             // wheel has closed, and then holsters (swap-20261007 p2_sniper: released 6739, selected 6742); enter's
             // instant switch makes it now.
-            const bool fistsPick = (released & Pad::LB) && gta.wheel &&
-                                   HUD::HUD_GET_WEAPON_WHEEL_CURRENTLY_HIGHLIGHTED() == kUnarmed;
+            const bool fistsPick = wheelPick == kUnarmed;
             const bool ready = ownEntry && !teleporting_ && !immediateTakeBack(gta, inside) &&
                                (fistsPick || (!gta.armed && !gta.wheel)) && !gta.phone && gta.control &&
                                !gta.scripted && !gta.ragdoll && !gta.swimming && !water_ && !belowAll_ &&
@@ -554,18 +570,22 @@ void Host::tick() {
             return;
         }
     }
-    // The pad intents GTA's control would have acted on (MSM2 mode keeps GTA's player control off): a held wheel
-    // button while it is held, a press until MSM2 is on the ground; a press made off the ground is dropped when MSM2
-    // leaves its ground states. Traversal-only mode has none: its traversal ends on the ground by itself.
+    // The pad intents GTA's control would have acted on (MSM2 mode keeps GTA's player control off): the character
+    // wheel's button while it is held, a press until MSM2 is on the ground; a press made off the ground is dropped when
+    // MSM2 leaves its ground states. Traversal-only mode has none: its traversal ends on the ground by itself.
     if (control_ == ControlMode::Traversal) intent_ = Intent::None;
-    else if (pad.buttons & Pad::LB) intent_ = Intent::WeaponWheel;
     else if (pad.buttons & Pad::Down) intent_ = Intent::CharacterWheel;
-    else if (intent_ == Intent::WeaponWheel || intent_ == Intent::CharacterWheel) intent_ = Intent::None;
+    else if (intent_ == Intent::CharacterWheel) intent_ = Intent::None;
+    // A pick on the wheel in MSM2 mode: a weapon is GTA's (groundTakeBack), fists stay; the last pick counts.
+    if (wheelPick) weaponPick_ = wheelPick == kUnarmed ? 0 : wheelPick;
     if (pressed & Pad::Up) intent_ = Intent::Phone;
     if ((pressed & Pad::Y) && vehicleNear(p)) intent_ = Intent::Enter;
     if ((intent_ == Intent::Phone || intent_ == Intent::Enter) && last_.out.anim.move != Move::Ground) intent_ = Intent::None;
 
     PAD::DISABLE_ALL_CONTROL_ACTIONS(0);
+    // The wheel's stick and its in-slot steps (weapon wheel UD 12, LR 13, next 14, prev 15) while it is open.
+    if (wheelOpen_)
+        for (int a : kWheelInputs) PAD::ENABLE_CONTROL_ACTION(0, a, true);
     // GTA keeps shaking the pad for its own idea of the ped (falls, landings, impacts) while MSM2 moves him; MSM2's
     // rumble is not ported (STAND-IN), so the pad stays still during traversal.
     PAD::STOP_CONTROL_SHAKE(0);
@@ -640,6 +660,9 @@ void Host::tick() {
     // host took goes on to GTA. In the air they wait for the landing.
     if (const char* why = groundTakeBack(gta); why && o.anim.move == Move::Ground) {
         exit(why, true);
+        // The wheel's weapon pick, given now so that GTA draws it as its own pick does.
+        if (weaponPick_) WEAPON::SET_CURRENT_PED_WEAPON(p, weaponPick_, false);
+        weaponPick_ = 0;
         if (intent_ == Intent::Phone || intent_ == Intent::Enter) {
             replay_ = intent_;
             replayFrames_ = kReplayFrames;
