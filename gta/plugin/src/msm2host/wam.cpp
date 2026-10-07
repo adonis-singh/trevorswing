@@ -228,7 +228,7 @@ void HostWam::impactSound(uint32_t i) {
     uint8_t* c = impact_->data();
     const uint32_t clip = Get<uint32_t>(c, 0x1170);
     const uint32_t h = hero_.probeAnim(clip);
-    const auto events = hero_.animEventData(h, ai::kImpactEvent);
+    const auto events = hero_.animEventData(h, msm2::animimpact::kImpactEvent);
     hero_.releaseAnim(h);
     if (i >= events.size()) throw std::logic_error("HostWam: an impact without its SyncedAnimImpactEvent");
     const auto& data = events[i];
