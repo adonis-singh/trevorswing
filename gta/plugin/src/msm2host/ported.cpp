@@ -6956,6 +6956,11 @@ private:
             for (const auto& ev : g().EventsOf(inst(h), hash)) t.push_back(ev.time);
             return t;
         }
+        std::vector<std::vector<std::pair<uint32_t, uint32_t>>> animEventData(uint32_t h, uint32_t hash) override {
+            std::vector<std::vector<std::pair<uint32_t, uint32_t>>> d;
+            for (const auto& ev : g().EventsOf(inst(h), hash)) d.push_back(ev.ev->fields);
+            return d;
+        }
         const msm2::animgraph::Instance* currentOf(uint32_t cls) override { return g().CurrentOf(cls); }
         bool macro(uint32_t mask) override { return (o->macro() & mask) != 0; }
         const uint8_t* beamIdle() override {
