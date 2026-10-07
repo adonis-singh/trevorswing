@@ -29,9 +29,11 @@ const std::vector<std::string> kConduits = {
 };
 constexpr const char* kHeroActor = "actors/HRM_BDY_firstHero/Hero_SpiderMan.actor";
 
-// Game objects: MSM2's listener 0 (the main output's default listener) and 1 (the Wwise Motion output's; the hero's
-// objects add it, ak_listeners on dev/claude_audio_peter_swing_launch); the hero's locators; impact proxies.
-constexpr uint64_t kListener = 0, kMotionListener = 1, kLocatorBase = 0x100, kProxyBase = 0x200;
+// Game objects: MSM2's listeners 0 "Primary Listener" (the default listeners, 0x2d41381) and 1 "Controller Listener"
+// (the Wwise Motion output's; the hero's objects add it, ak_listeners on dev/claude_audio_peter_swing_launch); the
+// room reverb object MSM2's emitters send their aux to (0x10 "<unnamed room> (Room Reverb)", at the listener with a
+// fixed orientation, dev/claude_audio_global); the hero's locators; impact proxies.
+constexpr uint64_t kListener = 0, kMotionListener = 1, kRoom = 0x10, kLocatorBase = 0x100, kProxyBase = 0x200;
 
 // Switch group "Material" (the Conduit Sound response's 0xe6640542), GROUND_MATERIAL, hand_material.
 constexpr uint32_t kMaterialGroup = 0xe6640542, kGroundMaterialGroup = 0xd2fa5af8, kHandMaterialGroup = 0xad252446;
@@ -66,8 +68,8 @@ const GlobalParameter kParameters[] = {
     {"HapticsIntensity", 10}, {"ControllerSpeakerVolume", 10}, {"VoiceBoost", 0}, {"ScreenReaderVolume", 0},
     {"Descriptive_Audio_Volume_Value", 0}, {"TimeScaleGame", 1}, {"TimeScale", 1},
 };
-// The aux sends MSM2 gives emitters outdoors (the city's two reverbs, 0.5 each: the most frequent set on
-// dev/claude_audio_global).
+// The aux sends MSM2 gives the hero's objects outdoors, on the room object (the city's two reverbs, 0.5 each, on
+// every frame of dev/claude_audio_peter_zip_wings).
 const std::vector<std::pair<uint32_t, float>> kOutdoorAux = {{0xc4aa6cc5, 0.5f}, {0xbefa02c9, 0.5f}};
 
 AkVec3 ak(const Vec3& v) { return {-v.x, v.y, v.z}; }  // MSM2 to Wwise: x negated (0x2d40e2d, 0x2d4d02f)
@@ -116,14 +118,15 @@ HeroAudio::HeroAudio(const std::string& msm2Dir, const std::string& tlsDllPath, 
     });
 
     engine_.registerObject(kListener, "Listener");
-    engine_.registerObject(kMotionListener, "Motion Listener");
+    engine_.registerObject(kMotionListener, "Controller Listener");
+    engine_.registerObject(kRoom, "<unnamed room> (Room Reverb)");
     engine_.defaultListeners({kListener});
     engine_.addMotionOutput(kMotionListener);
     for (const GlobalState& s : kStates) engine_.setState(s.group, s.value);
     for (const GlobalParameter& p : kParameters) engine_.rtpc(WwiseId(p.name), p.value, ~0ull);
     for (uint32_t i = 0; i < HeroAudio::kProxies; ++i) {
         engine_.registerObject(kProxyBase + i, "Conduit Sound Proxy");
-        engine_.auxSends(kProxyBase + i, kOutdoorAux);
+        engine_.auxSends(kProxyBase + i, kOutdoorAux, kRoom);
     }
 
     // The source's own switches (SoundSourceComponent SwitchGroupList) and the default suit's (vanity: DEFAULT; the
@@ -147,7 +150,7 @@ uint64_t HeroAudio::object(uint32_t locator) {
     const uint64_t obj = kLocatorBase + locators_.size();
     engine_.registerObject(obj, "Spider-Man");
     engine_.addListener(obj, kMotionListener);
-    engine_.auxSends(obj, kOutdoorAux);
+    engine_.auxSends(obj, kOutdoorAux, kRoom);
     for (const auto& [g, v] : switches_) engine_.setSwitch(g, v, obj);
     for (const auto& [p, v] : parameters_) engine_.rtpc(p, v, obj);
     locators_.push_back({locator, obj});
@@ -306,6 +309,7 @@ void HeroAudio::place(const HeroAudioFrame& f) {
     const Vec3 A = d > 0 ? add(T, scale(sub(P, T), r / d)) : T;
     engine_.setPosition(kListener, ak(P), ak(fw), ak(upv));
     engine_.setPosition(kMotionListener, ak(P), ak(fw), ak(upv));
+    engine_.setPosition(kRoom, ak(P), {0, 0, -1}, {0, 1, 0});
     // An emitter e at P + (e - P) |e - A| / |e - P| (0x2d4e1d0; at e itself within 1e-15 of P).
     auto remap = [&](Vec3 e) {
         const Vec3 pe = sub(e, P);

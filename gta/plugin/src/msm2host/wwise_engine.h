@@ -53,7 +53,8 @@ public:
     // its device is MSM2's own NixxesAkMotionSink plugin, which publishes the pad's motor levels (rumble()).
     void addMotionOutput(uint64_t listener);
     void setPosition(uint64_t obj, const AkVec3& pos, const AkVec3& front, const AkVec3& up);
-    void auxSends(uint64_t obj, const std::vector<std::pair<uint32_t, float>>& sends);  // listener: any
+    // The object's aux sends (bus, level), each instantiated on the game object `on` (AkAuxSendValue::listenerID).
+    void auxSends(uint64_t obj, const std::vector<std::pair<uint32_t, float>>& sends, uint64_t on);
     // The playing id; 0 when Wwise refused it or the lookup lacks the event. A Wwise event whose bank is not loaded
     // loads it first (loadBankOf).
     uint32_t post(uint32_t event, uint64_t obj);
