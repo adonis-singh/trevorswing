@@ -1655,7 +1655,9 @@ extern "C" __declspec(dllexport) void core_init() {
         }
         applySettings();
     }
-    hangwatch::start(g_dir + "\\hang.txt");
+    // The hang dump suspends and walks every thread. With GTA paused (pause menu, map) scripts stop ticking, it fires,
+    // and unwinding a running thread can fault the game. Harness sessions only, never live play.
+    if (!g_play) hangwatch::start(g_dir + "\\hang.txt");
     reply(0, "evt", fmt("started frame=%d version=%d play=%d", MISC::GET_FRAME_COUNT(), shv::getGameVersion(), g_play));
 }
 
