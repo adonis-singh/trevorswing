@@ -127,6 +127,19 @@ def _quat_channels(q):
     return "".join(_raw(q[:, i]) for i in range(4)) + '<Item><Type value="CachedQuaternion2" /><QuatIndex value="0" /></Item>'
 
 
+def _channels(track, v):
+    # A track that holds one value over the sequence is stored as Rockstar's static channel (the helper bones'
+    # rest tracks, retarget.HELPERS): raw, their 7 channels a bone would grow trevorswing@class3 past 128 MiB.
+    if np.all(v == v[0]):
+        k = "xyzw" if track == 1 else "xyz"
+        # CodeWalker keeps a static quaternion's w positive (IK_R_Foot's rest w -0.404 came back +0.404): -q, the same
+        # rotation, when w < 0.
+        x = -v[0] if track == 1 and v[0][3] < 0 else v[0]
+        vals = " ".join(f'{c}="{e:.7g}"' for c, e in zip(k, x))
+        return f'<Item><Type value="{"StaticQuaternion" if track == 1 else "StaticVector3"}" /><Value {vals} /></Item>'
+    return _quat_channels(v) if track == 1 else "".join(_raw(v[:, i]) for i in range(3))
+
+
 def write(path, clips):
     clip_items, anim_items = [], []
     for name, data in clips:
@@ -146,8 +159,7 @@ def write(path, clips):
         for s0 in range(0, max(n - 1, 1), SEQ_LIMIT):
             s1 = min(s0 + SEQ_LIMIT, n - 1) + 1
             items = "".join(
-                "<Item><Channels>" + (_quat_channels(v[s0:s1]) if t == 1 else "".join(_raw(v[s0:s1, i]) for i in range(3)))
-                + "</Channels></Item>" for b, t, v in tracks)
+                "<Item><Channels>" + _channels(t, v[s0:s1]) + "</Channels></Item>" for b, t, v in tracks)
             seqs.append(f'<Item><Hash>hash_00000000</Hash><FrameCount value="{s1 - s0}" /><SequenceData>{items}</SequenceData></Item>')
         anim_items.append(
             f'<Item><Hash>{name}_anim</Hash><Unknown10 value="0" /><FrameCount value="{n}" />'

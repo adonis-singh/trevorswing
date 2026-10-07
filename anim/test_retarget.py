@@ -38,6 +38,14 @@ def test_ycd_roundtrip(rt):
     assert a["frames"] == len(data["pos"][0])
     for bone, q in data["rot"].items():
         assert np.abs(np.abs((a["tracks"][(bone, 1)] * q).sum(1)) - 1).max() < 1e-6
+    for bone, p in data["pos"].items():
+        assert np.abs(a["tracks"][(bone, 0)] - p).max() < 1e-5
+    # the helper bones (retarget.HELPERS) hold their rest locals
+    tg = rt.tgt
+    for name in retarget.HELPERS:
+        j = tg.idx[name]
+        assert np.abs(a["tracks"][(tg.tags[j], 0)] - tg.t0[j]).max() < 1e-6
+        assert np.abs(np.abs((a["tracks"][(tg.tags[j], 1)] * tg.q0[j]).sum(1)) - 1).max() < 1e-6
     assert np.abs(a["tracks"][(0, 0)] - data["pos"][0]).max() < 1e-5
 
 

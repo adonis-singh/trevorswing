@@ -35,6 +35,8 @@ import ycdxml
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 GTA_SKEL = os.path.join(REPO, "data/anim/gta_skeleton_player_two.json")
+# GTA's helper bones the clips hold at rest (clip_arrays): leg / arm IK targets and prop points.
+HELPERS = ("IK_L_Foot", "PH_L_Foot", "IK_R_Foot", "PH_R_Foot", "IK_L_Hand", "PH_L_Hand", "IK_R_Hand", "PH_R_Hand")
 CLIPS = os.path.join(REPO, "data/msm2/anim/peter")
 # Source actor -> (MSM2 skeleton, exported clips, bone map): Peter, and the GTA peds' enemy (anim/graph_data.py hunter).
 SOURCES = {
@@ -236,6 +238,14 @@ class Retargeter:
             p = tg.parent[j]
             local = wr[:, j] if p < 0 else np.swapaxes(wr[:, p], 1, 2) @ wr[:, j]
             rot[tg.tags[j]] = quats(local)
+        # GTA's IK targets and prop points of the hands and feet have no MSM2 joint. Without tracks they took GTA's own
+        # motion task under the clip: IK_L_Foot / IK_R_Foot 0.413 m off the foot while GTA's run lasted, then 0.120 m
+        # (rest) when it settled, a 0.3 m jump in hosted runs (claude-swap). They hold their rest locals.
+        pos = {0: root_t}
+        for name in HELPERS:
+            j = tg.idx[name]
+            rot[tg.tags[j]] = np.repeat(np.asarray(tg.q0[j], dtype=np.float64)[None], f, 0)
+            pos[tg.tags[j]] = np.repeat(np.asarray(tg.t0[j], dtype=np.float64)[None], f, 0)
         rr = npz["root_rot"].astype(np.float64)
         rt = npz["root_trans"].astype(np.float64)
         rm = mats(rr)
@@ -244,7 +254,7 @@ class Retargeter:
             rt = rt @ S
         motion = {"fps": float(npz["fps"]), "frames": f, "scale": self.scale,
                   "trans": (rt @ M.T).round(5).tolist(), "rot_xyzw": quats(M @ rm @ M.T).round(6).tolist()}
-        return {"fps": float(npz["fps"]), "rot": rot, "pos": {0: root_t}}, sp, motion
+        return {"fps": float(npz["fps"]), "rot": rot, "pos": pos}, sp, motion
 
     def positions(self, wr, root_t):
         """World positions from world rotations; translations are the rest locals except SKEL_ROOT's."""
