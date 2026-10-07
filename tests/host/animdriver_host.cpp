@@ -6,7 +6,7 @@
 //              k dt / 0.25 on the k-th frame, and the task is never restarted until Fall_Cycle is gone.
 //   cut:       Land, then Stand_Jump (word 14 0, no Land transition entry): the next frame holds Stand_Jump alone at 1.
 //   entry:     the first task blends in over GTA's pose for 0.25 s; Stand_Jump requested on its third frame (a cut
-//              after the entry) starts its task over the 0.25 s - 2 dt left of it, and after the entry it cuts.
+//              after the entry, as `cut` holds Land past it) starts its task over the 0.25 s - 2 dt left of it.
 // Usage: animdriver_host <data/anim/graph>
 #include <cmath>
 #include <cstdio>
@@ -134,15 +134,7 @@ void entry(const char* graph) {
     char m[96];
     std::snprintf(m, sizeof m, "Stand_Jump in the entry blends over what is left of it: %.4f", sink.lastBlend);
     check(sink.starts == 2 && std::fabs(sink.lastBlend - (0.25f - 2 * kDt)) < 1e-5f, m);
-    for (int f = 0; f < 10; f++) {
-        anim.frameStart(kDt);
-        driver.update(jump, anim, kDt);
-    }
-    anim.heroGraph().Request(kLand, -1.0f);
-    anim.frameStart(kDt);
-    driver.update(jump, anim, kDt);
-    check(sink.weight("land") == 1.0f && sink.lastBlend == 0.0f, "after the entry Land cuts in at 1");
-    std::printf("entry: 0.25 s, a new task inside it %.4f s, cuts after it\n", 0.25f - 2 * kDt);
+    std::printf("entry: 0.25 s, a new task inside it %.4f s\n", 0.25f - 2 * kDt);
 }
 
 }  // namespace
