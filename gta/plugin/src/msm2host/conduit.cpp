@@ -144,7 +144,8 @@ Conduits::Conduits(const msm2::assets::Archives& archives, const std::vector<std
                         std::string wt;
                         for (const auto& [dest, src] : r.fields)
                             if (dest == "WwiseType") wt = src.name;
-                        if (wt == "kSwitch") r.type = ConduitResponse::Type::Switch;
+                        if (wt.empty()) r.audible = false;  // kind 0: the WWise response's no-op 0x2d53110
+                        else if (wt == "kSwitch") r.type = ConduitResponse::Type::Switch;
                         else if (wt == "kParameter") r.type = ConduitResponse::Type::Parameter;
                         else if (wt == "kState") r.type = ConduitResponse::Type::State;
                         else if (wt == "kTrigger") r.type = ConduitResponse::Type::Trigger;
@@ -243,7 +244,7 @@ void Conduits::respond(const ConduitEvent& e, double now, std::vector<ConduitRes
                 if (r.audible) out.push_back(build(r, e));
             const bool responded = !f.responses.empty();
             if (responded) f.lastFired = now;
-            if (responded && f.stopWhenResponded) break;
+            if (responded && f.stopWhenResponded) return;
         }
     }
 }

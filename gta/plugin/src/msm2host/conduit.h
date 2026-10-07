@@ -2,7 +2,9 @@
 // which the host does not run). A Conduit maps an event class to filters; a filter's selectors all hold for the event
 // (the event's reflected fields, the sender's and the game's globals, constants), so its responses run: kSound posts
 // a Wwise event on the actor's sound source, kWWise sets a switch, parameter or state or posts a trigger. A filter
-// with ContinueType "Unresponded" ends the Conduit's filters for the event once it responded; "Continue" goes on.
+// with ContinueType "Unresponded" ends the event's walk once it responded, in every later Conduit too; "Continue"
+// goes on. (dev/claude_audio_peter_swing_launch: PlayerSwingStartEvent posts hero_aud_shared_spiderhero's responses,
+// not hero_i30_shared_traversal's later Continue filter's Play_Hero_Traversal_Wind_Swinging_LP.)
 // Semantics from the authored data and MSM2's Conduit Sound response 0x29cc9a0 / WWise response 0x29cc5b0
 // (docs/re/hero-audio.md); the filter walk 0x29cd590 is not ported: the host's walk is checked against MSM2's
 // posts for the same moves (docs/log/claude-audio.md).
