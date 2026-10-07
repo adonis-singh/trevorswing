@@ -48,3 +48,10 @@ endforeach()
 add_custom_target(natives_h DEPENDS ${GEN}/natives.h)
 add_dependencies(TrevorSwing natives_h)
 add_dependencies(TrevorSwingCore natives_h)
+
+# The implicit-TLS slot of the mapped Spider-Man2.exe (src/exetls/exetls.c): no CRT, its own TLS directory.
+add_library(TrevorSwingExeTls SHARED src/exetls/exetls.c)
+set_target_properties(TrevorSwingExeTls PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+                                                   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+target_link_options(TrevorSwingExeTls PRIVATE -nostdlib -nostartfiles -Wl,-e,DllEntry -Wl,--kill-at)
+target_link_libraries(TrevorSwingExeTls PRIVATE kernel32)

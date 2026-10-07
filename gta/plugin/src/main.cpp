@@ -26,6 +26,7 @@
 #include "msm2host/perks.h"
 #include "msm2host/selftest.h"
 #include "msm2host/settings.h"
+#include "msm2host/wwise_engine.h"
 #include "native_table.h"
 #include "natives.h"
 
@@ -617,10 +618,38 @@ std::string callNative(const std::vector<std::string>& a) {
     return s;
 }
 
+std::unique_ptr<msm2host::WwiseEngine> g_wwise;  // WIP: wwise_test
+
 void handle(long id, const std::vector<std::string>& a) {
     const std::string& c = a.at(0);
     Ped p = player();
-    if (c == "ping") {
+    if (c == "wwise_test") {  // wwise_test init | bank <name> | post <event hex> | volume <v> | term
+        const auto t0 = qpcMicros();
+        if (a.at(1) == "init") {
+            std::string core = getenv("TREVORSWING_CORE");
+            std::string tls = "Z:" + core.substr(0, core.find_last_of('/')) + "/TrevorSwingExeTls.dll";
+            std::replace(tls.begin(), tls.end(), '/', '\\');
+            std::string msm2 = std::string("Z:") + getenv("TREVORSWING_MSM2");
+            std::replace(msm2.begin(), msm2.end(), '/', '\\');
+            g_wwise = std::make_unique<msm2host::WwiseEngine>(msm2, tls);
+            g_wwise->registerObject(1, "listener");
+            g_wwise->registerObject(2, "hero");
+            g_wwise->setListener(1);
+            g_wwise->setPosition(1, {0, 0, 0}, {0, 0, 1}, {0, 1, 0});
+            g_wwise->setPosition(2, {0, 0, 1}, {0, 0, 1}, {0, 1, 0});
+        } else if (a[1] == "bank") {
+            g_wwise->loadBank(a.at(2));
+        } else if (a[1] == "post") {
+            const uint32_t pid = g_wwise->post(uint32_t(std::stoul(a.at(2), nullptr, 16)), 2);
+            reply(id, "ok", fmt("playing=%u us=%lld", pid, qpcMicros() - t0));
+            return;
+        } else if (a[1] == "volume") {
+            g_wwise->outputVolume(std::stof(a.at(2)));
+        } else if (a[1] == "term") {
+            g_wwise.reset();
+        }
+        reply(id, "ok", fmt("us=%lld", qpcMicros() - t0));
+    } else if (c == "ping") {
         reply(id, "ok", fmt("pong frame=%d version=%d qpc_us=%lld", MISC::GET_FRAME_COUNT(), shv::getGameVersion(), qpcMicros()));
     } else if (c == "state") {
         reply(id, "ok", stateString());
@@ -1661,6 +1690,7 @@ extern "C" __declspec(dllexport) int core_tick() {
         msm2host::answers::frame(static_cast<uint32_t>(MISC::GET_FRAME_COUNT()));
         menuTick();
         g_host.tick();
+        if (g_wwise) g_wwise->render();
         squareTick();
         hitTick();
         if (!g_host.notice.empty()) {
@@ -1703,6 +1733,7 @@ extern "C" __declspec(dllexport) int core_tick() {
 extern "C" __declspec(dllexport) void core_shutdown() {
     hangwatch::stop();
     RemoveVectoredExceptionHandler(g_faultHandler);
+    g_wwise.reset();
     g_host.shutdown();
     if (g_cam) {
         CAMERA::RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0);

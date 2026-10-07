@@ -17,8 +17,8 @@ REV="$(git -C "$ROOT" rev-parse --short HEAD)"
 git -C "$ROOT" archive "$REV" $(git -C "$ROOT" show "$REV:gta/plugin/tools/snapshot.txt" | grep -v "^#") | tar -x -C "$TMP"
 rsync -rlpc --delete "$TMP/" "$SNAP/"  # no -t: changed files get a new mtime, so ninja rebuilds them
 cmake -S "$SNAP" -B "$OUT" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$SNAP/cmake/mingw.cmake" >/dev/null
-cmake --build "$OUT" --target TrevorSwing TrevorSwingCore -- -j 8
-for f in TrevorSwing.asi TrevorSwingCore.dll; do
+cmake --build "$OUT" --target TrevorSwing TrevorSwingCore TrevorSwingExeTls -- -j 8
+for f in TrevorSwing.asi TrevorSwingCore.dll TrevorSwingExeTls.dll; do
   cp "$OUT/$f" "$ROOT/gta/plugin/build/$f.tmp"
   mv "$ROOT/gta/plugin/build/$f.tmp" "$ROOT/gta/plugin/build/$f"
 done
