@@ -984,3 +984,42 @@ helper port, coordinate concrete playable/host integration contract with lead.
 Game inspection shows GTA ambient event CSV only, no MSM2 hero audio sink; actual
 Actor/source identity/time/banks/registry/thread/full execution/positioned PCM
 remain required. No live/audible/Feel claim or Phase1 helper expansion.
+
+## MSM2's hero audio in the GTA host (msm2host/wwise_engine.h, hero_audio.h, conduit.h)
+
+The host runs MSM2's own Wwise 2022.1 from the install inside GTA's process (Spider-Man2.exe mapped by
+msm2host/exe_image.h; its export table names the whole AK API) and drives it the way MSM2's game code does. What the
+host reads from MSM2 (dev/claude_audio_peter_swing_launch, dev/claude_audio_global; hook spec
+data/scratch/claude-audio/audio_dev.spec):
+
+- Engine setup: Sound::Initialize 0x2d2c090's order and values (device IO memory, granularity, buffering, concurrent
+  IOs from its live settings c144d48..), the motion sink's state 0x9f6ac20..38, MSM2's initializer-registered audio
+  plugins (initializer table indices 30155, 30157-30159, 43890-44207). Low-level IO: MSM2's AkAsyncIOTransferInfo is
+  {u64 position, u32 buffer size, u32 requested, buffer +0x10, callback +0x18}; streamed media are assets
+  0xE000000000000000 | id. Banks: Events.wwiselookup's bank asset per event, loaded on first use (and for every
+  Conduit sound event at start); an event it lacks posts nothing (MSM2's SourcePost has no metadata for it).
+- Game objects: listener 0 (main output's default listener), 1 (Wwise Motion output: AddOutput("Wwise_Motion",
+  listeners {1}), 0x2d2baf0; the hero's objects add it); the hero's sound source has one object per locator (default:
+  the actor's root, objpos within 0.15 m of hero_update's translation; "Spider-Man" objects for named locators).
+  Positions go to Wwise with x negated (0x2d40e2d, 0x2d4d02f).
+- Listener boom: listener record c0dbe30 + 0x48 i: +0xc boom point A, +0x18 front, +0x24 up, +0x30 camera P; with
+  .data c0dbe30 bit 1 the Wwise listener is at P and an emitter e at P + (e - P) |e - A| / |e - P| (0x2d4e1d0), so
+  the hero's own sounds sit 0.6-1.6 m in front of the camera (measured). A lies on igLoc_chest -> camera,
+  min(max(|P - T| - BoomLength, RangeMin), RangeMax) from the chest (SoundListenerConfig BoomProperties 9, 0.15, 1.2;
+  the formula is read from the fields' descriptions, not traced).
+- Conduits: Hero_SpiderMan.actor's ConduitComponent Mappings plus the default suit's hero_aud_vanity_spip_default;
+  "Unresponded" ends the event's walk in every later Conduit (PlayerSwingStartEvent does not post
+  hero_i30_shared_traversal's Wind_Swinging_LP in MSM2). Sound responses' Material sets switch "Material"
+  (0xe6640542) on the source before the post (0x29cc9a0); kWWise without a WwiseType is the no-op 0x2d53110.
+- Clip events: SoundEvent posts on its TriggerLocator's object (SoundSource 0x2d37b10); FootstepEvent goes through a
+  0.2 m ground query at the foot and the Conduits (the suit's FootstepEvent sets FOOTFELL_STRENGTH / FOOTFELL_SPEED
+  and posts CHR_SPIP_fs_default_foot_master with the ground's Material); ConduitAnimEvent's Label selects cloth
+  (AUD_Fol*) and whoosh responses.
+- Parameters: the states' SoundSource parameters (fall: HeroStateJump vf33 0x12dda00; wings: 0x652cd104 /
+  0xd28c9b42), CameraHeight (HeroCameraManager_BatchC 0x105a760: source and global), HorizontalSpeed and global
+  Speed3D (hero mover manager update 0x10bb960: the mover's horizontal / 3D displacement over min(elapsed, 0.5) s per
+  second, reset above 105 m/s; within 0.07 m/s of the recorded values in the air).
+- Global state at boot: the non-None states and the settings' parameters of dev/claude_audio_global (hero_audio.cpp
+  kStates, kParameters). Emitters get the outdoor aux sends {0xc4aa6cc5, 0xbefa02c9} at 0.5 (the most frequent set).
+- Rumble: MSM2's motion sink (NixxesAkMotionSink -> NxInputRumbleSink) publishes peaks to 0x9f6ac18 with bit 63 of
+  0x9f6ac28; the host takes them as the sound update 0x2d50e74 does and clamps them as 0x31c12f0.
