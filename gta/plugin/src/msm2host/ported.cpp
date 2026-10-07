@@ -5979,6 +5979,12 @@ private:
             health_.packet = health_.applied = p;
             health_.appliedTime = now_;
             st::HeroHealthStagger(health_, p, previous, now_, hitTun_->consecutiveHitTime);
+            // The applied packet's DamageEvent 0xa37b9229 to the hero (its payload is the packet from +0x138), the
+            // target's ActorFilterTypes kHero | kLocalHero at +0x2a8: the hero's damage Conduits.
+            uint8_t* ev = sendActorEvent(0xa37b9229);
+            std::memcpy(ev + st::kPktDamager, p + st::kPktDamager, st::kPktSize - st::kPktDamager);
+            const uint32_t target = 3;
+            std::memcpy(ev + 0x2a8, &target, 4);
         }
         hits_.clear();
     }
