@@ -90,7 +90,7 @@ private:
     float groundRay_, groundSmoothing_, groundHit_, groundDistance_ = 0;  // last ray's distance, smoothed value
     void groundDistance(const HeroAudioFrame& f);
     // The GTA peds as MSM2's enemy (the unarmed Kraven hunter, enm_kraven_melee.actor): its Conduits and sound
-    // source, one object per struck ped (a pool of kEnemies, the oldest reused).
+    // source, one object per struck ped (activated with its ActivatedEvent; a pool of kEnemies, the oldest reused).
     std::unique_ptr<Conduits> enemyConduits_;
     std::unordered_map<uint32_t, uint32_t> enemySwitches_;  // its SoundSourceComponent SwitchGroupList
     struct Enemy {
@@ -99,6 +99,7 @@ private:
         double used = -1;
     };
     void impactSound(const ImpactSound& s);
+    void enemyRespond(const ConduitEvent& e, uint64_t obj);
     uint64_t enemyObject(int ped, const Vec3& pos);
 public:
     static constexpr uint32_t kProxies = 16, kEnemies = 8;  // Conduit Sound Proxy objects (sounds sent to a place)
