@@ -219,8 +219,7 @@ private:
     bool fallHold_ = false;  // traversal-only mode: ragdoll held off during GTA's fall (host.cpp gtaImpactHeight)
     bool groundPrev_ = false;  // traversal-only mode: last frame was a Traversal::ground frame
     Intent intent_ = Intent::None;
-    bool wheelOpen_ = false;   // the weapon wheel shown for LB (Host::tick)
-    uint32_t weaponPick_ = 0;  // a weapon picked on the wheel in MSM2 mode, GTA's from the next ground frame
+    bool wheelOpen_ = false;  // GTA's weapon wheel held open over MSM2 mode (Host::tick)
     uint32_t intentPrev_ = 0;  // the pad's buttons last frame (presses)
     float gtaHold_ = 0;  // seconds left of kIntentHold
     Intent replay_ = Intent::None;  // the press passed on to GTA after the hand-back
