@@ -5,7 +5,7 @@
 //              advance; the outgoing Fall_Cycle's priority follows its still clocked phase; Fall_Land's share is
 //              k dt / 0.25 on the k-th frame, and the task is never restarted until Fall_Cycle is gone.
 //   cut:       Land, then Stand_Jump (word 14 0, no Land transition entry): the next frame holds Stand_Jump alone at 1.
-//   entry:     MSM2 mode's first frame starts no task; the second blends in over GTA's pose for Idle's class blend-in;
+//   entry:     MSM2 mode's first frame starts no task; the second blends in over GTA's pose for Idle's blend time;
 //              Stand_Jump requested on the next frame starts its task over at least what is left of that.
 // Usage: animdriver_host <data/anim/graph>
 #include <cmath>
@@ -128,18 +128,16 @@ void entry(const char* graph) {
     check(sink.starts == 0, "MSM2 mode's first frame keeps GTA's pose");
     anim.frameStart(kDt);
     driver.update(ground, anim, kDt);
-    const float idle = anim.hero().Current(0)->cls->word(14);
+    const float idle = anim.hero().Current(0)->blendSecs;
     char m[128];
     std::snprintf(m, sizeof m, "the first task blends in over Idle's %.4f s: %.4f", idle, sink.lastBlend);
     check(sink.starts == 1 && idle > 0.0f && std::fabs(sink.lastBlend - idle) < 1e-6f, m);
-    anim.frameStart(kDt);  // GTA shows the task from its second frame on: no new task before
-    driver.update(ground, anim, kDt);
     anim.heroGraph().Request(kStandJump, -1.0f);
     anim.frameStart(kDt);
     driver.update(ground, anim, kDt);
     std::snprintf(m, sizeof m, "Stand_Jump in the entry blends over at least what is left of it (%.4f): %.4f",
-                  idle - 2 * kDt, sink.lastBlend);
-    check(sink.starts == 2 && sink.lastBlend >= idle - 2 * kDt - 1e-5f, m);
+                  idle - kDt, sink.lastBlend);
+    check(sink.starts == 2 && sink.lastBlend >= idle - kDt - 1e-5f, m);
     std::printf("entry: first frame GTA's pose, then Idle's %.2f s, a new task inside it %.4f s\n", idle, sink.lastBlend);
 }
 
