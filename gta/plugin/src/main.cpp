@@ -643,6 +643,10 @@ void handle(long id, const std::vector<std::string>& a) {
             const uint32_t pid = g_wwise->post(uint32_t(std::stoul(a.at(2), nullptr, 16)), 2);
             reply(id, "ok", fmt("playing=%u us=%lld", pid, qpcMicros() - t0));
             return;
+        } else if (a[1] == "rtpc") {  // rtpc <id hex> <value>
+            g_wwise->rtpc(uint32_t(std::stoul(a.at(2), nullptr, 16)), std::stof(a.at(3)), 2);
+        } else if (a[1] == "switch") {  // switch <group hex> <value hex>
+            g_wwise->setSwitch(uint32_t(std::stoul(a.at(2), nullptr, 16)), uint32_t(std::stoul(a.at(3), nullptr, 16)), 2);
         } else if (a[1] == "volume") {
             g_wwise->outputVolume(std::stof(a.at(2)));
         } else if (a[1] == "term") {
