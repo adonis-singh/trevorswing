@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace tse {
 class Msm2IoSystem {
@@ -33,6 +34,16 @@ public:
     struct Box {uint32_t left,top,front,right,bottom,back;};
     uint64_t readObject(void* queue,void* resource,uint32_t subresource,const Box* box,uint32_t file,uint64_t offset,
                         uint32_t bytes,uint32_t* status);
+    // One subresource's footprint in an upload (D3D12_PLACED_SUBRESOURCE_FOOTPRINT, its row count and row size) and
+    // GetCopyableFootprints(desc, first, count, 0) of a texture; the upload an object read makes (its buffer and the
+    // footprint of each subresource it copies, from the read's subresource on).
+    struct Footprint {uint64_t offset;uint32_t format,width,height,depth,rowPitch,rows;uint64_t rowBytes;};
+    struct Footprints {uint64_t total;std::vector<Footprint> subresources;};
+    using FootprintQuery=std::function<Footprints(uint32_t first,uint32_t count)>;
+    struct ObjectUpload {std::vector<uint8_t> buffer;std::vector<Footprint> copies;};
+    // readObject's upload for an open file without a device (msm2_readback_check: against the shipped game's textures).
+    ObjectUpload planObject(uint32_t file,uint64_t offset,uint32_t bytes,uint32_t subresource,bool region,
+                            uint32_t subresources,const FootprintQuery& footprints);
     uint64_t signal(void* queue,void* event,void* destination,uint64_t value);  // resets `event` now (3228360)
     // The program's Win32 events (Msm2Win32 objects) instead of this layer's own: signal's `event` is a Win32
     // handle, reset (false) when enqueued and set (true) when the signal completes. Msm2FileSystem uses this

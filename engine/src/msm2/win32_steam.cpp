@@ -68,14 +68,12 @@ void RegisterWin32Steam(std::map<std::string,Win32Handler>& h) {
     S("SteamAPI_RegisterCallback",[](Win32Call& c){std::lock_guard<std::mutex> l(TheSteam().mutex);TheSteam().callbacks[c.arg(0)]=int32_t(c.arg(1));});
     S("SteamAPI_UnregisterCallback",[](Win32Call& c){std::lock_guard<std::mutex> l(TheSteam().mutex);TheSteam().callbacks.erase(c.arg(0));});
     // SteamInternal_ContextInit(data): data = {void (*init)(void* context); uintptr counter; context...}: the
-    // context is (re)filled by init whenever the generation changed; returns the context. The generation stays 0:
-    // SteamAPI_Init is only called by WinMain's Steam backend startup (the platform object's vf20 32001f0), which the
-    // Game leaves out, so every context stays empty (null interfaces). Natively (RUNE) the contexts are filled; with
-    // them the analytics frame step reaches ISteamApps::GetAppOwner (372690 from 30ce7a6), an ownership query this
-    // boundary never answers, so the empty contexts stay until that is decided (the save folder then has no Steam id:
-    // 2ce21d2 -> 372700 finds no ISteamUser and the saves live in Documents\Marvel's Spider-Man 2 itself).
+    // context is (re)filled by init whenever the generation changed; returns the context. The generation is 1 as after
+    // SteamAPI_Init in the user's launch ([Steam] Initialized=1; coordinator decision 2026-10-06): SteamAPI_Init itself
+    // is only called by WinMain's Steam backend startup (the platform object's vf20 32001f0), which the Game leaves
+    // out, and the game's code finds Steam initialized (e.g. the save folder's id: 2ce21d2 -> 372700, context 991c028).
     S("SteamInternal_ContextInit",[](Win32Call& c){
-        const uint64_t data=c.arg(0);const uint64_t generation=0;
+        const uint64_t data=c.arg(0);const uint64_t generation=Settings(c).steamInitialized()?1:0;
         if(Rd<uint64_t>(data+8)!=generation) {
             c.win.callback(c.entryRsp,Rd<uint64_t>(data),{data+16});
             Wr<uint64_t>(data+8,generation);

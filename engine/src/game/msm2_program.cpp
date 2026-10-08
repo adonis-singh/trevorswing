@@ -106,6 +106,11 @@ struct Msm2Program::Impl {
                 char b[96];std::snprintf(b,sizeof b,"MSM2 program: %x is reached; it is never run (scope decision)",rva);
                 throw std::runtime_error(b+(", call chain "+c.win.callChain(c.entryRsp)));
             });
+        // The analytics event builder 30ce650(client, event, ...) (callers 2a2c277, 2a2e398, 2a2e4ac, 2a2e561, 2a344b3;
+        // "event_type", "steam:%s" through ISteamApps::GetAppOwner 372690, POST "events") is left out (coordinator
+        // decision 2026-10-06: offline telemetry, no gameplay effect; GetAppOwner is an ownership query, never
+        // answered): it returns 0, its own answer for an event it does not record. Known difference.
+        win->setHook(0x30ce650,[](Win32Call& c){c.ret(0);});
         // WinMain 372ef0(hInstance, hPrevInstance, lpCmdLine, nShowCmd), run by the Game in WinMain's order without its
         // Steam startup (decision 2026-10-05): the platform object's vf20 at 3731ee (the Steam backend's Init 32001f0,
         // given the Steam AppID and the steam_api64 function table built at 373054..373118, which only it takes) is left

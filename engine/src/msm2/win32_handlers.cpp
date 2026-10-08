@@ -121,6 +121,12 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
         char b[128];std::snprintf(b,sizeof b,"longjmp(%#llx, %lld) from %llx",(unsigned long long)c.arg(0),(long long)c.arg(1),
                                   (unsigned long long)Rd<uint64_t>(c.entryRsp));
         Stop(b);};
+    // RtlTimeToSecondsSince1970(time, seconds) as ntdll's: the unsigned seconds after 1970, FALSE past 32 bits (or before
+    // 1970, which wraps)
+    h["ntdll.dll!RtlTimeToSecondsSince1970"]=[](Call& c){
+        const uint64_t t=Rd<uint64_t>(c.arg(0))/10000000ull-11644473600ull;
+        if(t>0xffffffffull) {c.ret(0);return;}
+        Wr<uint32_t>(c.arg(1),uint32_t(t));c.ret(1);};
     h["ntdll.dll!NtQuerySystemTime"]=[](Call& c){Wr<uint64_t>(c.arg(0),c.win.systemFileTime());c.ret(0);};
     K("GetSystemTimeAsFileTime",[](Call& c){Wr<uint64_t>(c.arg(0),c.win.systemFileTime());});
     K("GetSystemTimePreciseAsFileTime",[](Call& c){Wr<uint64_t>(c.arg(0),c.win.systemFileTime());});
@@ -450,8 +456,12 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
         c.win.sync().lock(reinterpret_cast<void*>(cs));
         Wr<uint64_t>(cs+16,self);Wr<int32_t>(cs+12,1);c.ret(1);});
     K("InitializeConditionVariable",[](Call& c){Wr<uint64_t>(c.arg(0),0);});
-    K("WakeConditionVariable",[](Call& c){c.win.sync().wake(reinterpret_cast<void*>(c.arg(0)));});
-    K("WakeAllConditionVariable",[](Call& c){c.win.sync().wakeAll(reinterpret_cast<void*>(c.arg(0)));});
+    // A condition variable's sleepers wait with a critical section (the platform sync) or an SRW lock
+    // (SleepConditionVariableSRW): a wake reaches both kinds.
+    K("WakeConditionVariable",[](Call& c){
+        c.win.sync().wake(reinterpret_cast<void*>(c.arg(0)));Win32WakeSrwCondition(c.arg(0),false);});
+    K("WakeAllConditionVariable",[](Call& c){
+        c.win.sync().wakeAll(reinterpret_cast<void*>(c.arg(0)));Win32WakeSrwCondition(c.arg(0),true);});
     // Wine's RtlSleepConditionVariableCS: leave the section (one level), wait, enter it again (its memory with it)
     K("SleepConditionVariableCS",[](Call& c){
         const uint64_t cs=c.arg(1);const uint64_t self=c.win.threadId();

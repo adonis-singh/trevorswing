@@ -255,6 +255,7 @@ void on_frame_tick(const uint8_t* dt, uint32_t dt_len) {
     pad_on_frame(f, dt, dt_len);
     scan_on_frame();
     stall_on_frame(f);
+    readback_on_frame(f);
 }
 
 // Claims one of the hook's recording slots for the current frame (max_calls_per_frame).
@@ -365,6 +366,7 @@ extern "C" void* ts_on_pre(Hook* first, Ctx* c) {
         if (!from_callers(h, caller)) continue;
         if (h->watch_expr) watch_on_call(h, *c);
         uint64_t seq = (uint64_t)InterlockedIncrement64(&h->calls);
+        if (h->readback) readback_on_call(h, seq, *c);
         if (!rec_active() || !recorded_within(h) || !take_slot(h) || !owned_call(h, *c)) continue;
         rec_call(*h, 0, seq, *c, *c);
         if (!has_post(h)) continue;
@@ -510,6 +512,15 @@ int load_spec(const std::string& path) {
             if (!(ls >> expr >> len)) fatal("%s:%d: expected watch <expr> <len>", path.c_str(), lineno);
             fresh.back()->watch_expr = parse_expr(expr);
             watch_set(fresh.back(), (uint32_t)strtoul(len.c_str(), nullptr, 0));
+        } else if (w == "readback") {
+            if (fresh.empty()) fatal("%s:%d: readback before any hook", path.c_str(), lineno);
+            std::string resource, sub, count, extra;
+            uint32_t delay = 0, limit = 0;
+            if (!(ls >> resource >> sub >> count >> delay >> limit) || (ls >> extra) || !delay || delay > 600 || !limit ||
+                limit > 65535 || (count != "rest" && !strtoul(count.c_str(), nullptr, 0)) || fresh.back()->readback)
+                fatal("%s:%d: expected readback <resource> <subresource> <count|rest> <delay 1..600> <limit 1..65535>",
+                      path.c_str(), lineno);
+            fresh.back()->readback = readback_make(parse_expr(resource), parse_expr(sub), count, delay, limit);
         } else if (w == "pre" || w == "post" || w == "dt") {
             if (fresh.empty()) fatal("%s:%d: dump before any hook", path.c_str(), lineno);
             Hook* h = fresh.back();

@@ -7,7 +7,7 @@ LDFLAGS = -shared -static -static-libgcc -static-libstdc++ -s
 OUT = ../../build/hook
 HOSTCC = cc
 
-SRCS = src/main.cpp src/hooks.cpp src/recorder.cpp src/pad.cpp src/ctl.cpp src/scan.cpp src/watch.cpp
+SRCS = src/main.cpp src/hooks.cpp src/recorder.cpp src/pad.cpp src/ctl.cpp src/scan.cpp src/watch.cpp src/readback.cpp
 MHSRCS = $(MH)/src/buffer.c $(MH)/src/hook.c $(MH)/src/trampoline.c $(MH)/src/hde/hde64.c
 OBJS = $(SRCS:src/%.cpp=$(OUT)/%.o) $(MHSRCS:$(MH)/src/%.c=$(OUT)/mh/%.o) $(OUT)/stubs.o
 
@@ -19,7 +19,7 @@ $(OUT)/capture_clock.so: ../capture_clock.c
 	@mkdir -p $(dir $@)
 	$(HOSTCC) -shared -fPIC -O2 -Wall -Wextra -Werror $$(pkg-config --cflags libpipewire-0.3) $< -ldl -pthread -lpipewire-0.3 -o $@
 
-$(OUT)/post_address.exe: tests/post_address.cpp $(OUT)/hooks.o $(OUT)/recorder.o $(OUT)/stubs.o $(MHSRCS:$(MH)/src/%.c=$(OUT)/mh/%.o)
+$(OUT)/post_address.exe: tests/post_address.cpp $(OUT)/hooks.o $(OUT)/recorder.o $(OUT)/readback.o $(OUT)/stubs.o $(MHSRCS:$(MH)/src/%.c=$(OUT)/mh/%.o)
 	$(CXX) $(CXXFLAGS) -static -static-libgcc -static-libstdc++ -o $@ $^
 
 $(OUT)/%.o: src/%.cpp src/common.h

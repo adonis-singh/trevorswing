@@ -225,6 +225,9 @@ void RegisterWin32Audio(std::map<std::string,Win32Handler>&);
 void RegisterWin32Network(std::map<std::string,Win32Handler>&);
 void RegisterWin32Timezone(std::map<std::string,Win32Handler>&);
 // CoInitializeEx on the calling thread: S_OK the first time, S_FALSE after (RoInitialize is one).
+// Wake(All)ConditionVariable for sleepers of SleepConditionVariableSRW (win32_system.cpp; SleepConditionVariableCS
+// sleepers are the platform sync's).
+void Win32WakeSrwCondition(uint64_t condition,bool all);
 uint32_t Win32CoInitializeEx();
 void RegisterWin32Locale(std::map<std::string,Win32Handler>&);
 void RegisterWin32Registry(std::map<std::string,Win32Handler>&);

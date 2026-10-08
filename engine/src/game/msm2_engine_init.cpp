@@ -336,6 +336,11 @@ bool Msm2Continue(Msm2Program& program) {
     int32_t state;uint16_t queued;
     std::memcpy(&state,reinterpret_cast<const void*>(save+0x98),4);std::memcpy(&queued,reinterpret_cast<const void*>(save+0x5c),2);
     if(state!=1||queued)return false;  // the save system's slot scan (requests from the lobby) still running
+    // the handler's first steps (d1a990..d1a9b3): the frontend's 4371c70 (the title UI, not run: Coherent UI is left
+    // out), c337e0 on 9bd4b0, and the request time b69b7a8 = the game time c10e6f8 (GameLoadSystem's Gameplay state
+    // 0x16 starts the unload when it sees it)
+    c.call(0xc337e0,{c.a(0x9bd4b0)});
+    c.write<uint64_t>(0xb69b7a8,c.read<uint64_t>(0xc10e6f8));
     const uint32_t slots=uint32_t(c.call(0x1614d70,{save}));
     if(slots==0)throw std::runtime_error("MSM2 Continue: no save slot in the program's save folder");
     if(slots!=1)throw std::runtime_error("MSM2 Continue: "+std::to_string(slots)+" save slots (the menu's choice of the latest, d1ae60, is not ported)");

@@ -3,12 +3,14 @@
 #include "tse/d3d12.h"
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
 #include <deque>
 #include <fcntl.h>
 #include <list>
+#include <map>
 #include <mutex>
 #include <stdexcept>
 #include <sys/stat.h>
@@ -124,7 +126,7 @@ struct Msm2IoSystem::Impl {
     // A DSAR archive (header magic 'DSAR', block table end +c) is read in its uncompressed address space through its
     // 32-byte blocks {real offset, stored offset, real size, stored size, type}, as Nixxes' IO layer does (3229150).
     struct Block {uint64_t realOffset,storedOffset;uint32_t realBytes,storedBytes;uint8_t type,pad[7];};
-    struct File {std::string path;int fd;uint64_t bytes;std::vector<Block> blocks;};
+    struct File {std::string path;int fd;uint64_t bytes;std::vector<Block> blocks;uint32_t references;};
     static void ReadAt(const File& f,uint8_t* out,uint64_t offset,uint64_t bytes) {
         uint64_t done=0;
         while(done<bytes) {
@@ -160,6 +162,7 @@ struct Msm2IoSystem::Impl {
     std::mutex mutex;  // files, queues, events
     std::condition_variable work,events;
     std::deque<File> files;  // references stay valid while readers hold them
+    std::map<std::string,uint32_t> opened;  // upper-cased path -> file id
     std::list<Queue> queues;
     std::list<Event> eventStorage;
     std::function<void(uint64_t,bool)> win32Events;
@@ -203,10 +206,7 @@ struct Msm2IoSystem::Impl {
     Queue& queue(void* handle) {return *static_cast<Queue*>(handle);}
 
     Uploader uploader;
-    // 32284d0's texture branch. A DSAR read takes the direct request (322cb40's first branch -> one DirectStorage
-    // request) only when it is exactly one whole block and the subresource's footprint total (GetCopyableFootprints of
-    // that one subresource) is at most the bytes; otherwise its blocks are staged and 322d440 uploads them. A raw
-    // file's read is always direct (322d040).
+    // 32284d0's texture branch: the plan (planObject) uploaded and copied on the program's device.
     void object(const File& f,const Request& r) {
         auto* resource=static_cast<ID3D12Resource*>(r.destination);
         D3D12_RESOURCE_DESC desc;
@@ -214,66 +214,85 @@ struct Msm2IoSystem::Impl {
         if(desc.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE1D&&desc.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE2D&&
            desc.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE3D)
             Required("a texture destination (dimension "+std::to_string(int(desc.Dimension))+")");
-        std::vector<uint8_t> data(r.bytes);
-        Read(f,data.data(),r.offset,r.bytes);
-        std::lock_guard lock(uploader.mutex);
-        uploader.attach(resource);
-        bool direct=true;
-        if(!f.blocks.empty()) {
-            D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout;UINT rows;UINT64 rowBytes,total;
-            uploader.device->GetCopyableFootprints(&desc,r.subresource,1,0,&layout,&rows,&rowBytes,&total);
-            auto it=std::upper_bound(f.blocks.begin(),f.blocks.end(),r.offset,[](uint64_t o,const Block& b) {return o<b.realOffset;});
-            const Block& b=*(it-1);
-            direct=total<=r.bytes&&r.offset==b.realOffset&&r.bytes==b.realBytes;
-        }
-        if(direct)directUpload(resource,desc,r,data);
-        else stagedUpload(resource,desc,r.subresource,data);
-    }
-    // DSTORAGE_REQUEST_DESTINATION_TEXTURE_REGION (kind 2) / MULTIPLE_SUBRESOURCES (kind 3): the data is the
-    // GetCopyableFootprints layout of the region's subresource, or of the first subresource and every later one;
-    // DirectStorage copies it with CopyTextureRegion per subresource.
-    void directUpload(ID3D12Resource* resource,const D3D12_RESOURCE_DESC& desc,const Request& r,const std::vector<uint8_t>& data) {
         const uint32_t subresources=desc.MipLevels*(desc.Dimension==D3D12_RESOURCE_DIMENSION_TEXTURE3D?1u:desc.DepthOrArraySize);
         if(r.subresource>=subresources)Required("a texture read's subresource inside its texture");
-        const uint32_t count=r.hasBox?1:subresources-r.subresource;
-        std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layouts(count);
-        std::vector<UINT> rows(count);std::vector<UINT64> rowBytes(count);UINT64 total;
-        uploader.device->GetCopyableFootprints(&desc,r.subresource,count,0,layouts.data(),rows.data(),rowBytes.data(),&total);
-        if(total>r.bytes)Required("a direct texture read holding its subresources' footprints ("+std::to_string(total)+
-                                  " bytes, the read "+std::to_string(r.bytes)+")");
+        std::lock_guard lock(uploader.mutex);
+        uploader.attach(resource);
+        auto footprints=[&](uint32_t first,uint32_t count) {
+            std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> l(count);std::vector<UINT> rows(count);std::vector<UINT64> rowBytes(count);
+            UINT64 total;
+            uploader.device->GetCopyableFootprints(&desc,first,count,0,l.data(),rows.data(),rowBytes.data(),&total);
+            Msm2IoSystem::Footprints out{total,{}};
+            for(uint32_t i=0;i<count;++i) {
+                const D3D12_SUBRESOURCE_FOOTPRINT& fp=l[i].Footprint;
+                out.subresources.push_back({l[i].Offset,uint32_t(fp.Format),fp.Width,fp.Height,fp.Depth,fp.RowPitch,rows[i],rowBytes[i]});
+            }
+            return out;
+        };
         if(r.hasBox) {
-            const D3D12_SUBRESOURCE_FOOTPRINT& fp=layouts[0].Footprint;
+            const Msm2IoSystem::Footprint fp=footprints(r.subresource,1).subresources[0];
             const Msm2IoSystem::Box& b=r.box;
             const uint32_t mip=r.subresource%desc.MipLevels;
             const uint32_t w=std::max<uint32_t>(1,uint32_t(desc.Width>>mip)),h=std::max<uint32_t>(1,desc.Height>>mip),
                            d=desc.Dimension==D3D12_RESOURCE_DIMENSION_TEXTURE3D?std::max<uint32_t>(1,desc.DepthOrArraySize>>mip):1;
-            if(b.left||b.top||b.front||(b.right!=w&&b.right!=fp.Width)||(b.bottom!=h&&b.bottom!=fp.Height)||b.back!=d)
+            if(b.left||b.top||b.front||(b.right!=w&&b.right!=fp.width)||(b.bottom!=h&&b.bottom!=fp.height)||b.back!=d)
                 Required("a texture region read of a whole subresource (box "+std::to_string(b.left)+","+std::to_string(b.top)+
                          ","+std::to_string(b.front)+" - "+std::to_string(b.right)+","+std::to_string(b.bottom)+","+
                          std::to_string(b.back)+", subresource "+std::to_string(w)+"x"+std::to_string(h)+"x"+std::to_string(d)+")");
         }
-        std::memcpy(uploader.staging(total),data.data(),total);
-        for(uint32_t i=0;i<count;++i)uploader.copy(resource,r.subresource+i,layouts[i],0,0,0);
+        const Msm2IoSystem::ObjectUpload plan=Plan(f,r.offset,r.bytes,r.subresource,r.hasBox,subresources,footprints);
+        std::memcpy(uploader.staging(plan.buffer.size()),plan.buffer.data(),plan.buffer.size());
+        for(size_t i=0;i<plan.copies.size();++i) {
+            const Msm2IoSystem::Footprint& c=plan.copies[i];
+            D3D12_PLACED_SUBRESOURCE_FOOTPRINT l{};
+            l.Offset=c.offset;l.Footprint={DXGI_FORMAT(c.format),c.width,c.height,c.depth,c.rowPitch};
+            uploader.copy(resource,r.subresource+uint32_t(i),l,0,0,0);
+        }
         uploader.execute();
     }
-    // 322d440(resource, subresource, box, data, bytes): the subresource's footprint filled from tightly packed rows (row
-    // pitch: width in elements or 4x4 blocks times the element bytes, slice pitch: rows times that), copied whole.
-    void stagedUpload(ID3D12Resource* resource,const D3D12_RESOURCE_DESC& desc,uint32_t subresource,const std::vector<uint8_t>& data) {
-        D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout;UINT rows;UINT64 rowBytes,total;
-        uploader.device->GetCopyableFootprints(&desc,subresource,1,0,&layout,&rows,&rowBytes,&total);
-        const D3D12_SUBRESOURCE_FOOTPRINT& fp=layout.Footprint;
-        const bool bc=BlockCompressed(fp.Format);
-        const uint64_t pitch=uint64_t(bc?(fp.Width+3)/4:fp.Width)*PackedElementBytes(fp.Format);
-        const uint64_t slice=uint64_t(bc?(fp.Height+3)/4:fp.Height)*pitch;
-        if(rows&&fp.Depth&&(fp.Depth-1)*slice+(rows-1)*pitch+rowBytes>data.size())
+    // The bytes Nixxes' worker 32284d0 leaves in the texture. A DSAR read takes the direct request (322cb40's first branch
+    // -> one DirectStorage request) only when it is exactly one whole block and the subresource's footprint total
+    // (GetCopyableFootprints of that one subresource) is at most the bytes; otherwise its blocks are staged and 322d440
+    // uploads them. A raw file's read is always direct (322d040).
+    // Direct: DSTORAGE_REQUEST_DESTINATION_TEXTURE_REGION (kind 2) / MULTIPLE_SUBRESOURCES (kind 3): the data is the
+    // GetCopyableFootprints layout of the region's subresource, or of the first subresource and every later one;
+    // DirectStorage copies it with CopyTextureRegion per subresource.
+    // Staged: 322d440(resource, subresource, box, data, bytes): the subresource's footprint filled from tightly packed
+    // rows (row pitch: width in elements or 4x4 blocks times the element bytes, slice pitch: rows times that), copied
+    // whole.
+    static Msm2IoSystem::ObjectUpload Plan(const File& f,uint64_t offset,uint32_t bytes,uint32_t subresource,bool region,
+                                           uint32_t subresources,const Msm2IoSystem::FootprintQuery& footprints) {
+        std::vector<uint8_t> data(bytes);
+        Read(f,data.data(),offset,bytes);
+        bool direct=true;
+        if(!f.blocks.empty()) {
+            auto it=std::upper_bound(f.blocks.begin(),f.blocks.end(),offset,[](uint64_t o,const Block& b) {return o<b.realOffset;});
+            const Block& b=*(it-1);
+            direct=footprints(subresource,1).total<=bytes&&offset==b.realOffset&&bytes==b.realBytes;
+        }
+        Msm2IoSystem::ObjectUpload plan;
+        if(direct) {
+            const Msm2IoSystem::Footprints all=footprints(subresource,region?1:subresources-subresource);
+            if(all.total>bytes)Required("a direct texture read holding its subresources' footprints ("+std::to_string(all.total)+
+                                        " bytes, the read "+std::to_string(bytes)+")");
+            plan.buffer.assign(data.begin(),data.begin()+long(all.total));
+            plan.copies=all.subresources;
+            return plan;
+        }
+        const Msm2IoSystem::Footprints one=footprints(subresource,1);
+        const Msm2IoSystem::Footprint& fp=one.subresources[0];
+        const bool bc=BlockCompressed(DXGI_FORMAT(fp.format));
+        const uint64_t pitch=uint64_t(bc?(fp.width+3)/4:fp.width)*PackedElementBytes(DXGI_FORMAT(fp.format));
+        const uint64_t slice=uint64_t(bc?(fp.height+3)/4:fp.height)*pitch;
+        if(fp.rows&&fp.depth&&(fp.depth-1)*slice+(fp.rows-1)*pitch+fp.rowBytes>data.size())
             Required("a staged texture read holding its packed rows");
-        uint8_t* upload=uploader.staging(total);
-        for(uint32_t z=0;z<fp.Depth;++z)
-            for(uint32_t y=0;y<rows;++y)
-                std::memcpy(upload+layout.Offset+uint64_t(z)*fp.RowPitch*rows+uint64_t(y)*fp.RowPitch,
-                            data.data()+z*slice+y*pitch,rowBytes);
-        uploader.copy(resource,subresource,layout,0,0,0);
-        uploader.execute();
+        plan.buffer.assign(one.total,0);
+        for(uint32_t z=0;z<fp.depth;++z)
+            for(uint32_t y=0;y<fp.rows;++y)
+                std::memcpy(plan.buffer.data()+fp.offset+uint64_t(z)*fp.rowPitch*fp.rows+uint64_t(y)*fp.rowPitch,
+                            data.data()+z*slice+y*pitch,fp.rowBytes);
+        plan.copies={fp};
+        return plan;
     }
 };
 
@@ -289,6 +308,13 @@ void* Msm2IoSystem::createQueue(uint32_t capacity,uint32_t,const char* name) {
 uint32_t Msm2IoSystem::openFile(const char* path) {
     std::string host(path);
     for(char& c:host)if(c=='\\')c='/';
+    // 3229910: the open files by upper-cased path with a reference count; a path already open gets its id again
+    std::string key(host);
+    for(char& c:key)c=char(std::toupper(uint8_t(c)));
+    {
+        std::lock_guard lock(impl_->mutex);
+        if(const auto it=impl_->opened.find(key);it!=impl_->opened.end()) {++impl_->files[it->second-1].references;return it->second;}
+    }
     const int fd=::open(host.c_str(),O_RDONLY|O_CLOEXEC);
     if(fd<0)return 0;
     struct stat status;
@@ -304,7 +330,8 @@ uint32_t Msm2IoSystem::openFile(const char* path) {
             if(::pread(fd,blocks.data(),end-32,32)!=ssize_t(end-32))Required("the DSAR block table of "+host);
         }
     }
-    impl_->files.push_back({host,fd,uint64_t(status.st_size),std::move(blocks)});
+    impl_->files.push_back({host,fd,uint64_t(status.st_size),std::move(blocks),1});
+    impl_->opened[key]=uint32_t(impl_->files.size());
     return uint32_t(impl_->files.size());
 }
 uint64_t Msm2IoSystem::fileBytes(uint32_t file) {
@@ -320,6 +347,12 @@ uint64_t Msm2IoSystem::readMemory(void* handle,void* destination,uint32_t file,u
     if(status)*status=0;
     impl_->queue(handle).enqueued.push_back({Request::Read,destination,file,offset,bytes,status,nullptr,0});
     return 0;
+}
+Msm2IoSystem::ObjectUpload Msm2IoSystem::planObject(uint32_t file,uint64_t offset,uint32_t bytes,uint32_t subresource,
+                                                    bool region,uint32_t subresources,const FootprintQuery& footprints) {
+    const Impl::File* f;
+    {std::lock_guard lock(impl_->mutex);if(!file||file>impl_->files.size())Required("a valid file id");f=&impl_->files[file-1];}
+    return Impl::Plan(*f,offset,bytes,subresource,region,subresources,footprints);
 }
 uint64_t Msm2IoSystem::readObject(void* handle,void* resource,uint32_t subresource,const Box* box,uint32_t file,
                                   uint64_t offset,uint32_t bytes,uint32_t* status) {

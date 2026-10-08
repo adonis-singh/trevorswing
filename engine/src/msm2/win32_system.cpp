@@ -55,6 +55,10 @@ uint32_t flsNext=0;
 thread_local std::map<uint32_t,uint64_t> flsValues;
 }  // namespace
 
+void Win32WakeSrwCondition(uint64_t condition,bool all) {
+    auto& cond=SrwConds().at(condition);
+    if(all)cond.notify_all();else cond.notify_one();
+}
 uint32_t Win32CoInitializeEx() {thread_local int count=0;return count++?1:0;}
 
 void RegisterWin32System(std::map<std::string,Win32Handler>& h) {

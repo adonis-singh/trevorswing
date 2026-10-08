@@ -57,6 +57,7 @@ struct Hook {
     struct Owner* owner;
     std::vector<Term>* owner_expr;
     Hook* next;  // next hook installed at the same address (all share the first one's detour)
+    struct Readback* readback;  // spec 'readback', nullptr = none
 };
 
 void hooks_reset_owners();
@@ -117,6 +118,12 @@ void stall_on_frame(uint64_t frame);
 void watch_set(const Hook* h, uint32_t len);          // at spec load; one watch per game
 void watch_on_call(const Hook* h, const Ctx& c);      // arms the watch at the watch hook's first call
 std::string watch_report();
+
+// ---- readback.cpp
+struct Readback* readback_make(std::vector<Term>* resource, std::vector<Term>* subresource, const std::string& count,
+                               uint32_t delay, uint32_t limit);
+void readback_on_call(const Hook* h, uint64_t seq, const Ctx& c);  // at a call that passed the hook's callers
+void readback_on_frame(uint64_t frame);                             // at each frame tick
 
 // ---- ctl.cpp
 void ctl_start(int port);

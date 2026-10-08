@@ -77,6 +77,10 @@ add_library(tse_msm2_file_system STATIC src/game/msm2_file_system.cpp src/game/m
 target_link_libraries(tse_msm2_file_system PUBLIC tse_msm2_actor_heaps tse_msm2_io)
 # The IO system's DSAR reads against Spider-Man2.exe's own LZ4/GDeflate decoders over the install's archives
 # (ctest samples every 97th block; `msm2_dsar_sweep` with no arguments checks every block).
+# The IO system's texture uploads against the shipped game's textures read back by the hook DLL (spec 'readback').
+add_executable(msm2_readback_check tests/msm2_readback_check.cpp)
+target_include_directories(msm2_readback_check PRIVATE src/game)
+target_link_libraries(msm2_readback_check PRIVATE tse_msm2_io)
 add_executable(msm2_dsar_sweep tests/msm2_dsar_sweep.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
 target_include_directories(msm2_dsar_sweep PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing src/game)
 target_link_libraries(msm2_dsar_sweep PRIVATE tse_msm2_file_system)

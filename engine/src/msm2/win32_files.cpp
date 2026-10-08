@@ -177,39 +177,49 @@ std::u16string FixupMask(std::u16string m) {
     return m;
 }
 uint64_t Ticks(const timespec& t) {return uint64_t(t.tv_sec+11644473600ll)*10000000ull+uint64_t(t.tv_nsec)/100;}
+// ntdll's get_file_info + fill_file_info for a path: WIN32_FILE_ATTRIBUTE_DATA's attributes, creation / access / write
+// times and size at `data` (the first 36 bytes of WIN32_FIND_DATAW too); false when the path does not exist (errno).
+// Creation is the modification time (no birth time in struct stat). Reparse points (directory symlinks, mount points,
+// WINEREPARSE) and devices stop.
+bool FileInfo(const std::string& path,uint64_t data) {
+    struct stat st;
+    if(lstat(path.c_str(),&st))return false;
+    uint32_t attr=0;
+    if(S_ISLNK(st.st_mode)) {
+        if(stat(path.c_str(),&st))return false;
+        if(S_ISDIR(st.st_mode))Stop("a symbolic link to a directory (a reparse point): "+path);
+    } else if(S_ISDIR(st.st_mode)) {
+        struct stat parent;
+        if(!stat((path+"/..").c_str(),&parent)&&(st.st_dev!=parent.st_dev||st.st_ino==parent.st_ino))
+            Stop("a mount point (a reparse point): "+path);
+    }
+    if(!S_ISREG(st.st_mode)&&!S_ISDIR(st.st_mode))Stop("a device or pipe: "+path);
+    attr|=S_ISDIR(st.st_mode)?0x10:0x20;
+    if(!(st.st_mode&(S_IWUSR|S_IWGRP|S_IWOTH)))attr|=0x1;
+    if(getxattr(path.c_str(),"user.WINEREPARSE",nullptr,0)>=0)Stop("a reparse point: "+path);
+    char dos[65];
+    const ssize_t n=getxattr(path.c_str(),"user.DOSATTRIB",dos,sizeof dos-1);
+    const size_t slash=path.find_last_of('/');
+    const std::string leaf=path.substr(slash==std::string::npos?0:slash+1);
+    if(n>=0) {
+        if(n>2&&dos[0]=='0'&&dos[1]=='x') {dos[n]=0;char* end;const long v=strtol(dos,&end,16);if(!*end)attr|=uint32_t(v)&0x6;}
+    } else if(leaf.size()>1&&leaf[0]=='.'&&leaf!="..")attr|=0x2;  // is_hidden_file
+    const uint64_t write=Ticks(st.st_mtim),access=Ticks(st.st_atim);
+    const uint64_t size=S_ISDIR(st.st_mode)?0:uint64_t(st.st_size);
+    Wr<uint32_t>(data,attr);
+    Wr<uint64_t>(data+4,write);
+    Wr<uint64_t>(data+12,access);
+    Wr<uint64_t>(data+20,write);
+    Wr<uint32_t>(data+28,uint32_t(size>>32));Wr<uint32_t>(data+32,uint32_t(size));
+    return true;
+}
 // FindNextFileW's copy of the next entry (get_dir_data_entry + fill_file_info: get_file_info's attributes, times,
 // size); an entry that no longer exists is skipped. false when none is left.
 bool NextEntry(FindSearch& f,uint64_t data) {
     for(;f.next<f.entries.size();) {
         const FindEntry& e=f.entries[f.next++];
         if(f.isRoot&&(e.longName==u"."||e.longName==u".."))continue;
-        struct stat st;
-        if(lstat(e.unixPath.c_str(),&st))continue;
-        uint32_t attr=0;
-        if(S_ISLNK(st.st_mode)) {
-            if(stat(e.unixPath.c_str(),&st))continue;
-            if(S_ISDIR(st.st_mode))Stop("a symbolic link to a directory in a directory search (a reparse point)");
-        } else if(S_ISDIR(st.st_mode)) {
-            struct stat parent;
-            if(!stat((e.unixPath+"/..").c_str(),&parent)&&(st.st_dev!=parent.st_dev||st.st_ino==parent.st_ino))
-                Stop("a mount point in a directory search (a reparse point)");
-        }
-        if(!S_ISREG(st.st_mode)&&!S_ISDIR(st.st_mode))Stop("a device or pipe in a directory search");
-        attr|=S_ISDIR(st.st_mode)?0x10:0x20;
-        if(!(st.st_mode&(S_IWUSR|S_IWGRP|S_IWOTH)))attr|=0x1;
-        if(getxattr(e.unixPath.c_str(),"user.WINEREPARSE",nullptr,0)>=0)Stop("a reparse point in a directory search");
-        char dos[65];
-        const ssize_t n=getxattr(e.unixPath.c_str(),"user.DOSATTRIB",dos,sizeof dos-1);
-        if(n>=0) {
-            if(n>2&&dos[0]=='0'&&dos[1]=='x') {dos[n]=0;char* end;const long v=strtol(dos,&end,16);if(!*end)attr|=uint32_t(v)&0x6;}
-        } else if(e.longName.size()>1&&e.longName[0]==u'.'&&e.longName!=u"..")attr|=0x2;  // is_hidden_file
-        const uint64_t write=Ticks(st.st_mtim),access=Ticks(st.st_atim);
-        const uint64_t size=S_ISDIR(st.st_mode)?0:uint64_t(st.st_size);
-        Wr<uint32_t>(data,attr);
-        Wr<uint64_t>(data+4,write);  // creation: the modification time (no birth time in struct stat)
-        Wr<uint64_t>(data+12,access);
-        Wr<uint64_t>(data+20,write);
-        Wr<uint32_t>(data+28,uint32_t(size>>32));Wr<uint32_t>(data+32,uint32_t(size));
+        if(!FileInfo(e.unixPath,data))continue;
         Wr<uint32_t>(data+36,0);Wr<uint32_t>(data+40,0);
         if(e.longName.size()>259)Stop("a directory entry name longer than MAX_PATH");
         for(size_t i=0;i<=e.longName.size();++i)Wr<char16_t>(data+44+2*i,i<e.longName.size()?e.longName[i]:0);
@@ -392,10 +402,16 @@ void RegisterWin32Files(std::map<std::string,Win32Handler>& h) {
         l.unlock();
         Win32HeapFree(c.arg(0));
         c.ret(1);});
+    // GetFileAttributesW / GetFileAttributesExW(name, GetFileExInfoStandard, data) as kernelbase over
+    // NtQueryAttributesFile / NtQueryFullAttributesFile (ntdll's get_file_info attributes: ARCHIVE for a file).
     K("GetFileAttributesW",[](Win32Call& c){
-        struct stat st;
-        if(stat(c.win.hostPath(WideAt(c.arg(0))).c_str(),&st)) {c.win.setLastError(Win32Error(errno));c.ret(0xffffffff);return;}
-        c.ret(S_ISDIR(st.st_mode)?0x10:0x80);});
+        uint8_t info[36];
+        if(!FileInfo(c.win.hostPath(WideAt(c.arg(0))),uint64_t(uintptr_t(info)))) {c.win.setLastError(Win32Error(errno));c.ret(0xffffffff);return;}
+        uint32_t attr;std::memcpy(&attr,info,4);c.ret(attr);});
+    K("GetFileAttributesExW",[](Win32Call& c){
+        if(c.arg(1)!=0) {c.win.setLastError(87);c.ret(0);return;}
+        if(!FileInfo(c.win.hostPath(WideAt(c.arg(0))),c.arg(2))) {c.win.setLastError(Win32Error(errno));c.ret(0);return;}
+        c.ret(1);});
     K("CreateDirectoryW",[](Win32Call& c){
         const std::string path=c.win.hostPath(WideAt(c.arg(0)));
         if(c.win.isInstallPath(path))Stop("a directory created in the install: "+path);
