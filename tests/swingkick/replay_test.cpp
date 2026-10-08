@@ -11,6 +11,7 @@
 // set is applied from the clock dump and checked through the state).
 #include <cstring>
 #include <map>
+#include <stdexcept>
 
 #include "../zip/zip_common.h"
 #include "msm2/abilities_swing_kick.h"
@@ -175,7 +176,18 @@ struct RecEngine : Engine {
     *p = zt::vec(mv, 0x1b4);
     return true;
   }
+  // The melee base begin's 0x28a8970 (0x1247e4c) is not hooked (sk_hastarget's caller filter): it gets the answer of
+  // the next hooked 0x28a8970 of the same call (the same handle +0x13c in the same frame).
+  bool baseActor = false;
   bool HasTargetObject() override {
+    if (baseActor) {
+      baseActor = false;
+      if (cur->object == 0) return false;
+      auto& v = q.at("sk_hastarget");
+      if (at["sk_hastarget"] >= v.size())
+        throw std::logic_error("swingkick_replay: melee base begin target without a later recorded 0x28a8970");
+      return v[at["sk_hastarget"]]->post_regs().rax != 0;
+    }
     auto* c = pop("sk_hastarget");
     return c && c->post_regs().rax;
   }
@@ -285,7 +297,18 @@ struct RecEngine : Engine {
     std::memcpy(sv + 4, &t, 4);
     sv[0] = v;
   }
-  void BaseBegin() override { apply(pop("sk_basebegin")); }
+  // HeroStateMeleeBase vf27 0x1247e20 is hooked as a whole (sk_basebegin): its state writes are applied at the melee
+  // start; its callees are not recorded (the dodge start throws, the WAM user's target distance is not compared).
+  bool MeleeStart(uint32_t, uint32_t) override {
+    apply(pop("sk_basebegin"));
+    return true;
+  }
+  void DodgeStart(uint32_t, const Vec3&) override {
+    throw std::logic_error("swingkick_replay: dodge start (+0x454 bit 2) not recorded");
+  }
+  Vec3 LocationPos(const TargetLocation&) override { return {}; }
+  void SetTargetDistance(float) override {}
+  void CombatTarget() override {}
   uint32_t AnimTag(uint32_t) override {
     auto* c = pop("sk_tag");
     return c ? uint32_t(c->post_regs().rax) : 0;
@@ -381,6 +404,7 @@ int main(int argc, char** argv) {
       RecEngine e(rec, chk, c, all);
       TweakSync s = zt::load<TweakSync>(c.pre_dump("this"));
       e.cur = &s;
+      e.baseActor = true;
       Begin(s, e);
       e.finish();
       eq_state(chk, s, c.post_dump("this"), c.frame);

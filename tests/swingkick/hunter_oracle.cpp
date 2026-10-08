@@ -284,7 +284,11 @@ struct PortSkEngine final : sk::Engine {
   void ReleaseRateWindow() override { std::abort(); }
   void DeliverDamage() override { std::abort(); }
   void SetPhase(sk::TweakSync&, uint8_t) override { std::abort(); }
-  void BaseBegin() override { std::abort(); }
+  bool MeleeStart(uint32_t, uint32_t) override { std::abort(); }
+  void DodgeStart(uint32_t, const Vec3&) override { std::abort(); }
+  Vec3 LocationPos(const sk::TargetLocation&) override { std::abort(); }
+  void SetTargetDistance(float) override { std::abort(); }
+  void CombatTarget() override { std::abort(); }
   uint32_t AnimTag(uint32_t) override { std::abort(); }
   float WindupDamp() override { std::abort(); }
   void HuntTarget(uint32_t) override { std::abort(); }

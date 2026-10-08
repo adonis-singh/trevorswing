@@ -1,5 +1,7 @@
 #include "msm2/abilities_swing_kick.h"
 
+#include <cstring>
+
 namespace msm2::swingkick {
 
 namespace {
@@ -391,8 +393,29 @@ void WindupSetup(TweakSync& s, Engine& e) {
   e.SetPhase(s, 0);
 }
 
+void MeleeBaseBegin(TweakSync& s, Engine& e) {
+  const bool actor = e.HasTargetObject();
+  if (e.MeleeStart(s.move, uint32_t(s.f456 & 2) * 2) && (s.f454 & 4)) e.DodgeStart(s.object, s.heading);
+  if (s.f454 & 8) {
+    sf d = 0.0f;
+    if (actor) {
+      const sf zero = 0.0f, one = 1.0f;
+      const Vec3 p = e.LocationPos(s.location);
+      const Vec3 h = e.HeroPos();
+      const sf dx = sf(p.x) - sf(h.x), dy = sf(p.y) - sf(h.y), dz = sf(p.z) - sf(h.z);
+      const sf m = fmax_sse(fmax_sse(fabs_bits(dz), fabs_bits(dy)), fabs_bits(dx));
+      const sf i = one / m;
+      const sf x1 = i * dx, y1 = i * dy, z1 = i * dz;
+      const sf sq = (y1 * y1 + x1 * x1) + z1 * z1;
+      d = zero < m ? sqrt_ss(sq) * m : zero;
+    }
+    e.SetTargetDistance(float(d));
+  }
+  if (actor) e.CombatTarget();
+}
+
 void Begin(TweakSync& s, Engine& e) {
-  e.BaseBegin();
+  MeleeBaseBegin(s, e);
   if (s.mode == 0) {
     const Vec4 t = e.RootLocator().r[3];
     s.target = {t.x, t.y, t.z};
@@ -419,7 +442,9 @@ void Begin(TweakSync& s, Engine& e) {
 void Phase2(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e) {
   const sf zero = 0.0f, one = 1.0f;
   *flag = true;
-  if (!e.RateWindowHeld()) {
+  // One lookup: the f56c 2 ground branch below reuses the component pointer of this one.
+  const bool held = e.RateWindowHeld();
+  if (!held) {
     const float cur = e.AnimRate();
     e.SetAnimRate((s.flags & 0x10) ? 1.0f : MoveTowards(cur, 1.0f, 8.0f, dt));
   }
@@ -450,7 +475,7 @@ void Phase2(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e
     }
   }
   if (s.f56c == 2 && !(zero > sf(e.Mover().f6dc))) {
-    if (!e.RateWindowHeld()) e.SetAnimRate(1.0f);
+    if (!held) e.SetAnimRate(1.0f);
   } else if (s.object == 0) {
     float dy = 0.0f;
     if (e.VerticalOffset(&dy)) disp->y = float(sf(dy) + sf(disp->y));
@@ -661,6 +686,479 @@ void WebPoint(TweakSync& s, Engine& e) {
     s.webPoint = {s.start.x, float(sf(s.start.y) + sf(50.0f)), s.start.z};
   }
   e.WebLineSetPoint(s.webPoint, -1);
+}
+
+
+// ---- the kick's start from its move -------------------------------------------------------------------------
+
+namespace {
+
+template <class T>
+void Put(TweakSync& s, size_t off, T v) {
+  std::memcpy(reinterpret_cast<uint8_t*>(&s) + off, &v, sizeof v);
+}
+
+// HeroStateMeleeBase vf10 0x1247060.
+void BaseReset(TweakSync& s, EnterEngine& e) {
+  e.InitProcessor();
+  state::TransitionWindowInit(s.window, FloatFromBits(0x7149f2ca));
+  Vec3 row2;
+  float scale;
+  if (e.HeroEntity(&row2, &scale)) {
+    sf k = 0.0f;
+    if (sf(scale) > sf(0.0f)) k = sf(1.0f) / sf(scale);
+    s.heading = {float(k * sf(row2.x)), float(k * sf(row2.y)), float(k * sf(row2.z))};
+  } else {
+    s.heading = {0.0f, 0.0f, 1.0f};
+  }
+  s.f456 &= 0xf8;
+  s.window438 = -1.0f;
+  s.animClass = 0;
+  s.f154 = 0;
+  s.subLocation = 0;
+  s.stance = 0;
+  s.window43c = s.window434 = s.window440 = s.window444 = s.window448 = s.window430 = s.rateCap = s.f450 = -1.0f;
+  s.f454 = 0x08;
+  s.f455 = 0x0a;
+  ProbeReset(s);
+}
+
+// HeroStateMeleeBase vf21 0x1247760.
+void BaseVf21(TweakSync& s, EnterEngine& e) {
+  const state::WamMove& m = e.Move();
+  s.animClass = e.Anim().animClass;
+  s.f454 = uint8_t((s.f454 & 0xfb) | (m.kind == 5 ? 4 : 0));
+  if (const MeleeStateType* t = e.StateType()) {
+    s.f454 = uint8_t((s.f454 & ~2) | (t->f29 & 1) << 1);
+    s.f454 = uint8_t((s.f454 & ~0x10) | (t->f2a & 1) << 4);
+    s.rateCap = t->rateCap;
+    if (t->f28) s.f454 |= 0x20;
+    if (t->f2d) s.f454 |= 1;
+    if (t->f2e) s.f455 |= 0x20;
+  }
+  if (e.PrevStateIs())
+    s.f454 &= 0xf7;
+  else
+    s.f454 = uint8_t((s.f454 & 0xf7) | 8);
+}
+
+// HeroStateMeleeTweakSync vf21 0x12565b0.
+void Vf21(TweakSync& s, EnterEngine& e) {
+  BaseVf21(s, e);
+  const bool actor = e.HasTargetObject();
+  if (actor) {
+    const sf zero = 0.0f, one = 1.0f;
+    const Vec3 h = e.HeroPos();
+    const Vec3 t = e.TargetObjectPos();
+    const sf dz = sf(t.z) - sf(h.z), dx = sf(t.x) - sf(h.x);
+    const sf m = fmax_sse(fmax_sse(fabs_bits(dz), zero), fabs_bits(dx));
+    if (m > zero) {
+      const sf i = one / m;
+      const sf x1 = i * dx, z1 = i * dz;
+      const sf k = one / sqrt_ss(z1 * z1 + x1 * x1);
+      s.dir = {float(k * x1), 0.0f, float(k * z1)};
+    } else {
+      s.dir = s.heading;
+    }
+  }
+  const uint32_t f = e.Move().fd0;
+  const int32_t aimMode = actor ? 0 : 2;
+  if (f >> 11 & 1) {
+    s.hunter = 1;
+    s.exitId = 0x20;
+    s.f56c = 3;
+    s.flags |= 0x68;
+    s.mode = aimMode;
+    if (actor) {
+      const uint32_t key = e.TargetKey();
+      e.TargetNotify(key, 0x35, e.ClockId());
+      e.TargetMeleeStart(s.self, s.move);
+    }
+    e.ArmDodgeToWall();
+    e.VerticalAcquire(s.move, s.self);
+  } else if (f >> 6 & 1) {
+    s.flags |= 0x80;
+    s.mode = aimMode;
+  } else if (f >> 8 & 1) {
+    s.f454 |= 1;
+    s.flags |= 0x88;
+    s.mode = aimMode;
+  } else if (f >> 7 & 1) {
+    s.flags |= 8;
+    s.f454 |= 1;
+    s.flags2 |= 1;
+    s.mode = aimMode;
+  } else if (f >> 1 & 1) {
+    s.f454 |= 1;
+    s.mode = !actor;
+    s.flags |= 0x28;
+    if (actor) e.TargetNotify(s.object, 0x36, e.ClockId());
+  } else {
+    s.mode = !actor;
+  }
+  if (s.f56c == 2) {
+    const TweakSyncType* t = e.TweakType();
+    if (t && t->airEnd) s.f56c = 4;
+  }
+  e.EnterNotify(s.exitId);
+}
+
+// HeroStateMeleeBase vf11 0x1247170.
+void BaseEnter(TweakSync& s, const state::MeleeData& d, const EnterGlobals& g, EnterEngine& e) {
+  s.stateFlags |= 4;
+  s.enterKind = d.base[0x21];
+  s.move = d.move;
+  s.f154 = d.f33;
+  s.subLocation = d.subLocation;
+  s.stance = d.stance;
+  const state::WamMove& m = e.Move();
+  s.targetCount = m.count < 2 ? m.count : 2;
+  for (int32_t i = 0; i < s.targetCount; ++i) s.targets[i] = int32_t(m.targets[i]);
+  s.object = s.targetCount >= 1 ? uint32_t(s.targets[0]) : 0u;
+  const sf small = FloatFromBits(0x3c23d70a);
+  if (fabs_bits(sf(d.dir.x)) > small || fabs_bits(sf(d.dir.y)) > small || fabs_bits(sf(d.dir.z)) > small) {
+    s.heading = d.dir;
+  } else {
+    Vec3 row2;
+    float scale;
+    if (e.HeroEntity(&row2, &scale)) {
+      sf k = 0.0f;
+      if (sf(scale) > sf(0.0f)) k = sf(1.0f) / sf(scale);
+      s.heading = {float(k * sf(row2.x)), float(k * sf(row2.y)), float(k * sf(row2.z))};
+    } else {
+      s.heading = {0.0f, 0.0f, 1.0f};
+    }
+  }
+  if (s.object == 0) {
+    s.subLocation = 0;
+  } else if (e.HasTargetObject()) {
+    uint32_t id = 0;
+    const bool entity = e.TargetEntity(&id);
+    if (s.subLocation != 0)
+      e.LocationJoint(s.location, s.subLocation);
+    else
+      LocationInit(s.location, entity, id, g.localFrame);
+  }
+  Vf21(s, e);
+  e.AddEventHandler(0x1248d78, 0xc26b838, 0x10101);
+  e.AddEventHandler(0x1248d84, 0xba86f28, 0);
+  e.AddEventHandler(0x1248f10, 0xba79ee8, 0x10101);
+  e.AddEventHandler(0x1248d90, 0xba79d98, 0x10101);
+  e.AddEventHandler(0x1248d9c, 0xba79db0, 0x10101);
+}
+
+// vf22 0x1256940 with HeroStateMeleeBase vf22 0x12478b0.
+void Vf22(TweakSync& s, const EnterGlobals& g, EnterEngine& e) {
+  s.f454 |= 0x20;
+  e.MoverSetF5c8(g.moverF5c8[0], g.moverF5c8[1], float(sf(g.moverF5c8[2]) * sf(FloatFromBits(0x3c8efa35))));
+  if (s.f454 & 2) {
+    const Vec3 v = e.MoverVelocity();
+    if (!(sf(v.y) >= sf(0.0f))) {
+      e.SetMoverFlags(0x20000);
+      e.SetMoverVyLimit(v.y);
+    }
+  }
+  e.SetMoverFlags((s.f454 & 0x20) ? 0x200a0u : 0x80000u);
+  e.SetMoverFlags(0x80000);
+  if (e.Move().fd0 >> 11 & 1) {
+    e.MeleeConfig();
+    s.flags |= 1;
+  }
+  e.MeleeActive();
+}
+
+// vf23 0x12569d0 with HeroStateMeleeBase vf23 0x1247960.
+void Vf23(TweakSync& s, EnterEngine& e) {
+  if (s.f454 & 0x80) return;
+  const state::WamMove& mv = e.Move();
+  const MeleeStateType* t = e.StateType();
+  int32_t mode = t ? t->lockMode : 0;
+  const sf r = (s.f454 & 1) ? sf(100.0f) : sf(FloatFromBits(0x3f8147ae));
+  if (s.targetCount > 0 && s.targets[0] != 0) {
+    sf v = r;
+    const bool synced = e.Action().synced != 0;
+    bool lock = true, flags = true;
+    if (mode == 0) {
+      if (synced) mode = 1;
+      if (mv.fd0 & 1) v = fmax_sse(r, sf(1.5f));
+      if (mode == 0) lock = false;
+    }
+    if (lock) {
+      if (mode == 2) {
+        v = 100.0f;
+      } else if (mode == 3) {
+        lock = flags = false;
+      } else if (mode != 1) {
+        lock = false;
+      }
+    }
+    if (lock)
+      for (int32_t i = 0; i < s.targetCount; ++i) {
+        e.TargetLock(uint32_t(s.targets[i]), synced);
+        if (synced) s.f455 |= 1;
+      }
+    if (flags) {
+      e.ActorFlags(0x80);
+      e.ActorRange(float(v));
+    }
+  }
+  s.f454 |= 0x80;
+  e.ActorFlags(0x80);
+  e.ActorRange(100.0f);
+}
+
+// vf24 0x1256a20 with HeroStateMeleeBase vf24 0x1247b30.
+void Vf24(TweakSync& s, const EnterGlobals& g, EnterEngine& e) {
+  const sf zero = 0.0f, one = 1.0f;
+  e.AnimEnter();
+  if (s.stance != 0) e.UserRequest(s.stance);
+  e.UserTarget(s.heading, s.move, s.stance == 0);
+  if (e.Move().fd0 >> 11 & 1) {
+    uint32_t tag = 0x3b482ae0;
+    const sf th = e.Action().approachTime;
+    if (th > zero && e.HasTargetObject()) {
+      const Vec3 h = e.HeroPos();
+      const Vec3 t = e.TargetObjectPos();
+      sf dz = sf(t.z) - sf(h.z), dx = sf(t.x) - sf(h.x);
+      const sf m = fmax_sse(fmax_sse(fabs_bits(dz), zero), fabs_bits(dx));
+      bool far = false;
+      if (m > zero) {
+        const sf i = one / m;
+        const sf z1 = i * dz, x1 = i * dx;
+        const sf l = sqrt_ss(z1 * z1 + x1 * x1);
+        const sf k = one / l;
+        far = l * m > th;
+        dx = x1 * k;
+        dz = z1 * k;
+      }
+      if (!far) {
+        Vec3 p;
+        const sf time = e.MeleePredict(g.predictTime, &p);
+        const sf px = p.x, pz = p.z;
+        const sf mp = fmax_sse(fabs_bits(px), fabs_bits(pz));
+        const sf ip = one / mp;
+        const sf z2 = pz * ip, x2 = px * ip;
+        const sf l2 = sqrt_ss(z2 * z2 + x2 * x2);
+        const sf len = zero < mp ? l2 * mp : zero;
+        if (!(len * time > sf(g.predictReach))) {
+          const sf along = (zero * sf(p.y) + px * dx) + pz * dz;
+          if (sf(g.predictClose) >= along * time) tag = 0xbe49abbe;
+        }
+      }
+    }
+    e.SetAnimTag(0x7e41973b, tag);
+  }
+  e.SetAnimFloat(0xf8d44865, 0.5f);
+  e.SetAnimFloat(0x3ecc7218, 0.5f);
+  if ((s.flags & 0x80) && e.HasTargetObject()) {
+    const Vec3 h = e.HeroPos();
+    const Vec3 t = e.TargetObjectPos();
+    const sf dy = sf(t.y) - sf(h.y), dx = sf(t.x) - sf(h.x), dz = sf(t.z) - sf(h.z);
+    const sf m = fmax_sse(fabs_bits(dz), fabs_bits(dx));
+    const sf i = one / m;
+    const sf x1 = i * dx, z1 = i * dz;
+    const sf l = sqrt_ss(z1 * z1 + x1 * x1);
+    const sf len = zero < m ? l * m : zero;
+    const sf a = Atan2(float(dy), float(len));
+    e.SetAnimFloat(0x3ecc7218, Ramp(float(a * sf(FloatFromBits(0xc2652ee0))), -45.0f, 45.0f));
+  }
+  if (s.f56c == 4) e.UserRequest(0x28320e0e);
+}
+
+// vf25 0x1256dc0 with HeroStateMeleeBase vf25 0x1247bd0 and its tail 0x1259530.
+void Vf25(TweakSync& s, EnterEngine& e) {
+  const sf zero = 0.0f, one = 1.0f;
+  if (s.f154 & 1) e.SetAnimRate(0.0f);
+  e.Move();
+  const int32_t res = e.AnimRequest(s.animClass, s.f450);
+  if (res == 0 || res < 0) e.AnimRequestFailed(res);
+  if (sf(s.rateCap) > zero) e.AnimRateCap(s.rateCap);
+  if (s.mode == 2) {
+    const Vec3 total = e.ClipRootTotal();
+    const TweakSyncType* t = e.TweakType();
+    if (t && !e.HasTargetObject() && sf(t->distance) > zero) {
+      const sf x = total.x, z = total.z;
+      const sf m = fmax_sse(fabs_bits(x), fabs_bits(z));
+      const sf i = one / m;
+      const sf z1 = i * z, x1 = i * x;
+      const sf l = sqrt_ss(z1 * z1 + x1 * x1);
+      const sf len = zero < m ? l * m : zero;
+      s.scale = len > sf(FloatFromBits(0x38d1b717)) ? float(sf(t->distance) / len) : 1.0f;
+    }
+  }
+  e.RootCompRemove();
+  e.Move();
+  const bool actor = e.HasTargetObject();
+  RootCompDesc d{};
+  d.animClass = e.Anim().animClass;
+  d.f2c = 1;
+  d.hasTarget = actor;
+  d.target = s.object;
+  d.anim = e.Anim().f24;
+  d.subLocation = s.subLocation;
+  d.f20 = 3;
+  d.f24 = 5;
+  d.f48 = e.Action().synced ? 1 : 3;
+  s.rootComp = e.RootCompAdd(d);
+  e.RootCompAction(e.Action().f34);
+  e.UserRootComp();
+  Mat4 f = KickFrame(s, e);
+  const Vec3 p = actor ? e.TargetObjectPos() : e.HeroPos();
+  f.r[3] = {p.x, p.y, p.z, 1.0f};
+  e.SetRootFrame(f);
+  e.RootCompClock(e.ClockId());
+}
+
+// vf26 0x1256f30 with HeroStateMeleeBase vf26 0x1247cd0.
+void Vf26(TweakSync& s, EnterEngine& e) {
+  const sf zero = 0.0f;
+  e.FillWindow(s.window);
+  float a = e.ConfigFloat(0x5c8c0ec0);
+  s.window430 = a;
+  if (!(sf(a) >= zero)) a = e.ConfigFloat(0x949cd751);
+  s.window430 = a;
+  s.window434 = s.window.start[2];
+  float b = e.ConfigFloat(0x581166e2);
+  if (!(sf(b) >= zero)) b = s.window430;
+  s.window438 = b;
+  s.window440 = s.window.start[3];
+  const float c = e.ConfigFloat(0x85074850);
+  s.window43c = s.window.start[1];
+  s.window444 = c;
+  if (s.f455 & 0x10) {
+    float v = s.window430;
+    if (!(sf(v) >= zero)) v = s.window.start[3];
+    s.window448 = v;
+  }
+  const float d = e.ConfigFloat(0x6552220d);
+  s.f456 = uint8_t((s.f456 & 0xfe) | (sf(d) >= zero ? 1 : 0));
+  e.RootCompWindow(&s.startTime, &s.endTime);
+  s.window440 = -1.0f;
+  s.window444 = -1.0f;
+  Vec3 o;
+  if (e.ClipOffset(s.startTime, &o)) s.offset = o;
+}
+
+}  // namespace
+
+void ProbeReset(TweakSync& s) {
+  constexpr size_t b = 0x188;
+  std::memset(s.probe, 0, sizeof s.probe);
+  Put<float>(s, b + 0x24c, 0.0f);
+  Put<uint32_t>(s, b + 0x250, 0xc47a0000u);
+  Put<float>(s, b + 0x254, 0.0f);
+  Put<uint64_t>(s, b + 0x258, uint64_t(0xc47a0000u) << 32);
+  Put<uint64_t>(s, b + 0x260, 0);
+  Put<float>(s, b + 0x268, 1.0f);
+  Put<uint64_t>(s, b + 0x26c, 0);
+  Put<float>(s, b + 0x274, 0.0f);
+  Put<uint32_t>(s, b + 0x278, 0x3e400000u);
+  Put<uint32_t>(s, b + 0x27c, 0xf149f2cau);
+  for (size_t o : {0x280, 0x288, 0x290, 0x298, 0x29c, 0x2a0}) Put<uint32_t>(s, b + o, 0x447a0000u);
+  for (size_t o : {0x284, 0x28c, 0x294}) Put<uint32_t>(s, b + o, 0x7149f2cau);
+  s.probeHit = 0;
+}
+
+void Reset(TweakSync& s, EnterEngine& e) {
+  BaseReset(s, e);
+  const uint32_t clock = e.ClockId();
+  s.timeFlags = uint8_t((s.timeFlags & 0xf9) | 8);
+  s.timeSource = clock;
+  ProbeReset(s);
+  s.dir = {0.0f, 0.0f, 0.0f};
+  s.webPoint = {0.0f, 0.0f, 0.0f};
+  s.offset = {0.0f, 0.0f, 0.0f};
+  s.start = e.ActorPosition();
+  s.target = s.start;
+  s.rate1 = 1.0f;
+  s.rateTime = 0.0f;
+  s.rate0 = 1.0f;
+  s.flags2 = uint8_t((s.flags2 & 0xf2) | 2);
+  s.dist = 0.0f;
+  s.scale = 1.0f;
+  std::memset(s.pad5bc, 0, sizeof s.pad5bc);
+  s.flags = 0;
+  s.f594 = 0;
+  s.f598 = s.f59c = s.f5a0 = s.targetSpeed = 0.0f;
+  s.locator = {0.0f, 0.0f, 0.5f};
+  s.exitId = 0;
+  s.hunter = 0;
+  s.mode = 0;
+  s.f56c = 2;
+  s.f454 = uint8_t((s.f454 & 0x5e) | 0x20);
+}
+
+void LocationInit(TargetLocation& l, bool entity, uint32_t id, const Mat4& m) {
+  if (!entity) {
+    l.flags = 0;
+    l.handle = 0;
+    l.jointIdx = 0xffff;
+    l.joint = 0;
+    return;
+  }
+  l.flags |= 1;
+  l.handle = id;
+  l.jointIdx = 0xffff;
+  l.joint = 0;
+  l.rot = MatToQuat({m.r[0].x, m.r[0].y, m.r[0].z}, {m.r[1].x, m.r[1].y, m.r[1].z}, {m.r[2].x, m.r[2].y, m.r[2].z});
+  l.flags |= 4;
+  l.pos = {m.r[3].x, m.r[3].y, m.r[3].z};
+}
+
+void Enter(TweakSync& s, const state::MeleeData& d, const EnterGlobals& g, EnterEngine& e) {
+  BaseEnter(s, d, g, e);
+  e.CushionerEnsure();
+  e.AddEventHandler(0x1258280, 0xc26b838, 0x10101);
+  e.AddEventHandler(0x12581d0, 0xc26b850, 0x10101);
+  // vf29 0x1248060.
+  Vf22(s, g, e);
+  Vf23(s, e);
+  Vf24(s, g, e);
+  Vf25(s, e);
+  e.ConfigBegin();
+  Vf26(s, e);
+  Begin(s, e);
+  // vf28 0x1247ff0.
+  if ((s.f454 & 0x10) && sf(s.window438) > sf(0.0f)) e.TargetHold(s.window438);
+}
+
+const TargetSpaceSlot* TargetSpaceFind(const TargetSpaceSlot (&slots)[16], uint32_t handle) {
+  for (const TargetSpaceSlot& t : slots)
+    if ((t.flags & 1) && t.handle == handle) return t.valid ? &t : nullptr;
+  return nullptr;
+}
+
+bool TargetSpaceQuery(const TargetSpaceSlot& slot, bool resolved, const Vec3& hero, const Vec3& tpos, float reach,
+                      float minDot, Vec3* dir) {
+  if (!resolved) return false;
+  const sf zero = 0.0f, one = 1.0f;
+  sf dz = sf(hero.z) - sf(tpos.z), dx = sf(hero.x) - sf(tpos.x);
+  const sf m = fmax_sse(fmax_sse(fabs_bits(dz), zero), fabs_bits(dx));
+  if (m > zero) {
+    const sf i = one / m;
+    const sf z1 = i * dz, x1 = i * dx;
+    const sf k = one / sqrt_ss(z1 * z1 + x1 * x1);
+    dx = k * x1;
+    dz = k * z1;
+  }
+  const sf none = FloatFromBits(0xf149f2ca);
+  sf best = none;
+  Vec3 out{};
+  for (uint32_t i = 0; i < 21; ++i) {
+    float sn, cs;
+    SinCos(&sn, &cs, float(sf(float(i)) * sf(slot.step)));
+    const sf c = cs, sv = sn, bx = slot.base.x, bz = slot.base.z;
+    const Vec3 r{float(bx * c + bz * sv), slot.base.y, float(bz * c - bx * sv)};
+    const sf d = sf(r.z) * dz + dx * sf(r.x);
+    // comiss: jb skips below minDot or unordered, jae skips a free distance reach covers (ordered).
+    if (d >= sf(minDot) && !(sf(reach) >= sf(slot.free[i])) && d > best) {
+      best = d;
+      out = r;
+    }
+  }
+  if (!(best > none)) return false;
+  *dir = out;
+  return true;
 }
 
 }  // namespace msm2::swingkick
