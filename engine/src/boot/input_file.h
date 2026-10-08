@@ -47,4 +47,18 @@ struct InputFileInodeServices {
     std::function<uint64_t(uint64_t)> grabObject;
 };
 uint64_t inputFileInode(uint64_t device,uint64_t inode,int32_t fd,InputFileInodeServices&);
+struct InputFileDeviceState {std::array<std::array<uint64_t,2>,7>& hashes;};
+class InputFileDeviceStorage {
+public:
+    InputFileDeviceState state(){return {hashes_};}
+private:
+    alignas(16)std::array<std::array<uint64_t,2>,7> hashes_{}; // native device_hash b8280 BSS
+};
+struct InputFileDeviceServices {
+    uint64_t deviceOps=0; // actual canonical file device metadata
+    std::function<uint64_t(uint64_t)> allocateObject,grabObject;
+    // Complete physical fstatfs contract: return-1 skips the unwritten type.
+    std::function<int32_t(int32_t fd,int64_t& type)> fileSystemType;
+};
+uint64_t inputFileDevice(uint64_t device,int32_t fd,InputFileDeviceState&,InputFileDeviceServices&);
 }

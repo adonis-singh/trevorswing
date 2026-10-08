@@ -100,6 +100,30 @@ uint64_t inputFileInode(uint64_t dev,uint64_t key,int32_t fd,InputFileInodeServi
     const auto next=read<uint64_t>(head);write(inode,0x48,std::array<uint64_t,2>{next,head});write(next,8,inode+0x48);write(head,0,inode+0x48);
     return inode;
 }
+uint64_t inputFileDevice(uint64_t dev,int32_t fd,InputFileDeviceState& s,InputFileDeviceServices& v){
+    // Complete native2a780: device modulo7, lazy linker heads and17 inode buckets.
+    auto& list=s.hashes[dev%7u];const auto head=reinterpret_cast<uint64_t>(list.data());
+    if(!list[0])list={head,head};
+    for(auto link=list[0];link!=head;link=read<uint64_t>(link)){
+        const auto object=link-0x48;
+        if(read<uint64_t>(object,0x58)==dev)return call(v.grabObject,"input file device reference acquisition required",object);
+    }
+    if(fd==-1)return 0;
+    if(!v.deviceOps)throw std::logic_error("input file canonical device metadata required");
+    const auto object=call(v.allocateObject,"input file canonical device allocator required",v.deviceOps);if(!object)return 0;
+    write(object,0x58,dev);
+    const auto major=uint32_t((dev>>8)&0xfffu)|(uint32_t(dev>>32)&0xfffff000u);
+    uint32_t removable=1;
+    if(major!=2){
+        int64_t type;
+        removable=call(v.fileSystemType,"input file actual filesystem type provider required",fd,type)!=-1&&
+            (type==0x9660||type==0x9fa1||type==0x15013346);
+    }
+    write(object,0x60,removable);
+    for(unsigned off=0x68;off<0x178;off+=16)write(object,off,std::array<uint64_t,2>{object+off,object+off});
+    const auto next=list[0];write(object,0x48,std::array<uint64_t,2>{next,head});write(next,8,object+0x48);list[0]=object+0x48;
+    return object;
+}
 uint64_t openInputFile(const InputIntlOpenRequest& r,InputFileState& s,InputFileServices& v){
     const auto optionDelete=r.options&0x1000u,optionDirectory=r.options&1u;
     if((optionDelete&&!(r.access&0x10000u))||(optionDirectory&&(r.flags&0x200u))){error(s,0xc000000d);return 0;}

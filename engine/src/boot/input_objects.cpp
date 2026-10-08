@@ -178,7 +178,10 @@ InputObjectTypes::InputObjectTypes(){
         // Installed directory_ops b37e0/directory_type b7600, separate live counters.
         {0x50,0,0x27ad0,0x3cf70,0,0,0,0x3cfb0,0x3cfe0,0x3d2e0,0x3d010,0x3d050,0x3e1b0,0x3d0e0,0x279b0,0x27ee0,0x3d060,0x3d080,0x25370,0x3d0b0,0x27f40},
         // Native object_type_ops b38a0 shares the live Type descriptor.
-        {0x48,0,0x27af0,0x3cf70,0,0,0,0x3cfb0,0x3cfe0,0x3d2e0,0x3d010,0x3d050,0x3e1b0,0x3d0e0,0x3d1f0,0x27ee0,0x3d060,0x3d080,0x25370,0x3d0b0,0x3d0c0}}};
+        {0x48,0,0x27af0,0x3cf70,0,0,0,0x3cfb0,0x3cfe0,0x3d2e0,0x3d010,0x3d050,0x3e1b0,0x3d0e0,0x3d1f0,0x27ee0,0x3d060,0x3d080,0x25370,0x3d0b0,0x3d0c0},
+        // Native inode_ops b3c60/file device_ops b3d20 share live no_type counters.
+        {0x98,0,0x29f40,0x3cf70,0,0,0,0x3cfb0,0x3cfe0,0x3d2e0,0x3d010,0x3d050,0x3e1b0,0x3e580,0x3d1f0,0x3e590,0,0x3d080,0x25370,0x3d0b0,0x2a090},
+        {0x178,0,0x29fa0,0x3cf70,0,0,0,0x3cfb0,0x3cfe0,0x3d2e0,0x3d010,0x3d050,0x3e1b0,0x3e580,0x3d1f0,0x3e590,0,0x3d080,0x25370,0x3d0b0,0x2ab90}}};
     types_={{
         {0,0,14,0,2097151,132112,134122,1183745,2097151,0,0,0,0,0},
         {0,0,12,0,2097151,131144,132151,1185792,2097151,0,0,0,0,0},
@@ -207,7 +210,7 @@ InputObjectTypes::InputObjectTypes(){
     for(unsigned i=0;i<types_.size();++i){
         const auto name=reinterpret_cast<uint64_t>(names[i]);std::memcpy(types_[i].data(),&name,8);
     }
-    constexpr unsigned typeIndex[]={0,1,2,3,4,2,2,2,2,2,5,6,7,8};
+    constexpr unsigned typeIndex[]={0,1,2,3,4,2,2,2,2,2,5,6,7,8,2,2};
     for(unsigned i=0;i<ops_.size();++i)ops_[i][1]=reinterpret_cast<uint64_t>(types_[typeIndex[i]].data());
 }
 uint64_t InputObjectTypes::ops(InputObjectKind kind){return reinterpret_cast<uint64_t>(ops_.at(unsigned(kind)).data());}
