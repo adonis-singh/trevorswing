@@ -23,3 +23,4 @@ target_sources(msm2port PRIVATE melee_air_enter.cpp melee_synced.cpp combat_trac
 target_sources(msm2port PRIVATE weapon_fire_tm.cpp)
 target_sources(msm2port PRIVATE air_fire.cpp)
 target_sources(msm2port PRIVATE stationary_fire.cpp)
+target_sources(msm2port PRIVATE web_shooter_input.cpp)
