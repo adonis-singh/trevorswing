@@ -137,8 +137,23 @@ def switch_to_trevor() -> None:
 def wear_save_outfit() -> None:
     """The save's underwear outfit (GOAL "Outfit"; read in para2-20261001-175728), which the engine imports too. The
     character switch sometimes dresses Trevor in cargo trousers instead (legs 18/10 in outfit-20261001-204317)."""
-    outfit = json.loads((ROOT / "data/engine/outfit_save.json").read_text())
+    path = ROOT / "data/engine/outfit_save.json"
     p = gtactl.send("native PLAYER_PED_ID i")
+    if not path.exists():
+        # A new machine: the outfit GTA dressed him in after the switch is the save's, unless it is the switch's cargo
+        # trousers (legs 18). Kept for every later boot.
+        get = lambda name, *a: int(gtactl.send(" ".join(["native", name, "i", f"i:{p}", *a])))  # noqa: E731
+        outfit = {"model": gtactl.send(f"native GET_ENTITY_MODEL x i:{p}"),
+                  "components": [{"component": c, "drawable": get("GET_PED_DRAWABLE_VARIATION", f"i:{c}"),
+                                  "texture": get("GET_PED_TEXTURE_VARIATION", f"i:{c}"),
+                                  "palette": get("GET_PED_PALETTE_VARIATION", f"i:{c}")} for c in range(12)],
+                  "props": [{"anchor": a, "index": get("GET_PED_PROP_INDEX", f"i:{a}"),
+                             "texture": get("GET_PED_PROP_TEXTURE_INDEX", f"i:{a}")} for a in range(13)]}
+        if outfit["components"][4]["drawable"] == 18:
+            raise RuntimeError("the switch dressed Trevor in cargo trousers: boot again to record the save's outfit")
+        path.write_text(json.dumps(outfit, indent=1) + "\n")
+        print(f"recorded the save's outfit in {path}", flush=True)
+    outfit = json.loads(path.read_text())
     for c in outfit["components"]:
         gtactl.send(f"native SET_PED_COMPONENT_VARIATION v i:{p} i:{c['component']} i:{c['drawable']} "
                     f"i:{c['texture']} i:{c['palette']}")

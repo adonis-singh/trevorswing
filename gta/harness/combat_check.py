@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Melee on GTA peds, as a session script: spawns peds in front of Trevor, presses X at each in turn and reports what
+the hero and each ped did (session.py [--attach] --owner X combat_check.py [--peds N] [--model M] [--presses N]).
+
+Writes to $TS_SESSION_DIR: combat.csv (the plugin's per-frame log), combat_sheet.jpg (a frame every 0.3 s) and prints,
+per ped, when it was hit and when it died, the hero states seen, and every fatal or hand-back event. Exit 1 on a fatal
+or when a ped the hero hit is still alive at the end (every hit of the hero's is a final blow, AGENTS.md).
+"""
+import argparse
+import csv
+import math
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import gtactl as g
+
+HARNESS = Path(__file__).resolve().parent
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--peds", type=int, default=2)
+    ap.add_argument("--model", default="a_m_y_skater_01")
+    ap.add_argument("--presses", type=int, default=6)
+    ap.add_argument("--gap", type=float, default=0.9, help="seconds between X presses")
+    a = ap.parse_args()
+    out = Path(os.environ["TS_SESSION_DIR"])
+    g.send("play 1")  # a fatal hands Trevor back (evt fatal_handback) instead of ending the game
+    g.send("god 1")
+    st = g.parse(g.send("state"))
+    x, y, z = map(float, st["pos"].split(","))
+    h = math.radians(float(st["heading"]))
+    fx, fy = -math.sin(h), math.cos(h)
+    peds = []
+    for i in range(a.peds):
+        side = (i - (a.peds - 1) / 2) * 1.2
+        px, py = x + fx * 1.6 - fy * side, y + fy * 1.6 + fx * side
+        ped = g.send(f"spawn_ped {a.model} {px:.2f} {py:.2f} {z:.2f} {(float(st['heading']) + 180) % 360:.1f}", 60)
+        peds.append(g.parse(ped)["ped"])
+    time.sleep(1.5)
+    since = g.out_size()
+    g.send("log combat")
+    shots = []
+    t0 = time.time()
+    hit_at, dead_at = {}, {}
+
+    def poll() -> None:
+        for p in peds:
+            if p in dead_at:
+                continue
+            if g.send(f"native IS_PED_DEAD_OR_DYING b i:{p} b:1") == "1":
+                dead_at[p] = time.time() - t0
+        if time.time() - t0 >= 0.3 * len(shots):
+            f = out / f"combat_{len(shots):03d}.png"
+            subprocess.run([str(HARNESS / "gta.sh"), "shot", str(f)], check=False, capture_output=True)
+            shots.append(f)
+
+    for n in range(a.presses):
+        g.send("pad buttons=X")
+        time.sleep(0.08)
+        g.send("pad off")
+        end = time.time() + a.gap
+        while time.time() < end:
+            poll()
+            time.sleep(0.05)
+    end = time.time() + 4.0
+    while time.time() < end:
+        poll()
+        time.sleep(0.05)
+    g.send("log off")
+    swing = g.send("swing")
+    rows = list(csv.DictReader(open(g.CTL / "combat.csv")))
+    states = []
+    for r in rows:
+        if not states or states[-1][0] != r["host"]:
+            states.append([r["host"], 0])
+        states[-1][1] += 1
+    print("hero states:", " ".join(f"{s}:{n}" for s, n in states))
+    enemy = [r.get("enemy", "") for r in rows if r.get("enemy")]
+    print("enemy rows:", len(enemy), "last:", enemy[-1][:200] if enemy else "-")
+    for p in peds:
+        print(f"ped {p}: dead at {dead_at[p]:.2f} s" if p in dead_at else f"ped {p}: ALIVE")
+    events = [l for l in g.out_lines(since)[0] if l.startswith("0 evt") and ("fatal" in l or "notice" in l)]
+    for e in events[-8:]:
+        print("event:", e[:300])
+    print("status:", " ".join(w for w in swing.split() if w.startswith(("state=", "enters=", "exits=", "last_exit=", "enemy_"))))
+    if shots:
+        subprocess.run(["magick", "montage", *map(str, shots[:36]), "-resize", "480x", "-tile", "6x", "-geometry", "+2+2",
+                        str(out / "combat_sheet.jpg")], check=True)
+        for f in shots:
+            f.unlink()
+        print("sheet:", out / "combat_sheet.jpg")
+    fatal = any("fatal" in e for e in events)
+    sys.exit(1 if fatal or len(dead_at) < min(len(peds), a.presses) else 0)
+
+
+if __name__ == "__main__":
+    main()
