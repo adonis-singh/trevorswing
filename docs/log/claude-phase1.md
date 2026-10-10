@@ -13,6 +13,13 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
 - Dev loop: one kept GTA (`session.py --owner claude --keep ...`), then per change `gta/harness/gta.sh reload
   data/worktrees/claude-phase1` (66 s: build + hot swap) and `session.py --owner claude --attach --name X
   gta/harness/combat_check.py` (20 s). Oracles: run with `ulimit -c 0`.
+- In the kept game today: melee kills in one hit each; the attack warnings and bullet dodges run without a fatal
+  (entries below); Trevor's pool is 1100 (host.cpp kHeroMaxHealth).
+- Open on this branch: the halo texture is not built (gta/plugin/tools/spidersense_fx.py ->
+  data/gta/spidersense/trevorswing_fx.ytd, then a cold boot: pack.py installs it); the dodge rolls toward the
+  shooters (the roll's direction with a neutral stick); the Conduit Knockback enum names are a STAND-IN
+  (conduit_reflect.py); data/engine/outfit_save.json is recorded at the next cold boot (boot.py) - check that it is
+  the save's underwear outfit (GOAL "Outfit") on the boot screenshot.
 - Next: (1) what MSM2 picks for a killing blow and whether the bodies should fly (the react graph's FlyBack on the
   final blow; enemy_picks status), against an MSM2 take of a kill; (2) spider sense in the kept game with armed peds;
   (3) hits on vehicles and objects (ours); (4) more health; (5) RB web shooter, web yank / throw, ranged targeting,
@@ -34,3 +41,17 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
   claude-phase1 7f1751a32 (combat-p1-20261010-225452): ped 1 dead at 0.68 s, ped 2 dead at 1.81 s, one press each;
   enemy_starts 2, joins 2, ragdolls 2; no fatal. The bodies drop next to Trevor. Sheets: combat_sheet.jpg in each
   session directory.
+
+## 2026-10-10 (2) Health, attackers, dodges (kept game, plugin e6563c4cb and later)
+
+- Health: 1100 on the first hosted tick (state: health 1100 -> 928 after 12 pistol hits, 14-19 per hit).
+- gta/harness/threat_check.py, two ballas with pistols 10 m ahead, 18 s, no input (threat-a-20261010-225706): every
+  bullet's DamageEvent threw "Conduit: enum 0x7866b774 has no value 1" (5 fatal hand-backs): the packet's Knockback
+  field names an enum whose static descriptor holds kNone alone. conduit_reflect.py now gives it KnockbackLevel's
+  names (STAND-IN, e6563c4cb). After it (threat-b-20261010-230121): 12 attacks, each register -> ranged_warning (lead
+  0.85 s, perfect 0.14 s) -> halo -> imminent -> shot -> hit -> end; hit_react 281 frames; no fatal.
+- With B: pressed at imminent_start (9 frames before the shot) the roll starts after the shot: 9 shots, none
+  dodged. Pressed 0.45 s / 0.25 s after the ranged warning (threat-dodge-0.45-20261010-230645, -0.25-230710): 6 / 6
+  attacks dodged (result 2 accurate x3 / x4, result 3 perfect x3 / x2), the shots fired beside him (dodged=1), 1 / 2
+  hits filtered, health lost 42 / 34 against 223 without dodging; no fatal. Sheet: Trevor flips and rolls between the
+  two shooters under the white warning beams (threat_sheet.jpg).

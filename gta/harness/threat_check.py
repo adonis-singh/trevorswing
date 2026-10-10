@@ -3,7 +3,7 @@
 him and reports MSM2's attack warnings and what GTA did (session.py [--attach] --owner X threat_check.py
 [--peds N] [--weapon WEAPON_PISTOL] [--melee] [--dodge] [--seconds S] [--dist M]).
 
---dodge presses B at every imminent warning (MSM2's dodge). Writes threat.csv (the plugin's per-frame log) and
+--dodge presses B (MSM2's dodge) --dodge-delay seconds after every --dodge-at event. Writes threat.csv (the plugin's per-frame log) and
 threat_sheet.jpg (a frame every 0.5 s) to $TS_SESSION_DIR and prints the counts of the plugin's `evt threat` lines
 (register, hit, end, halo, imminent, ranged_warning, shot dodged=0/1, dodged, filtered), Trevor's health lost, the hero
 states seen and every fatal. Exit 1 on a fatal.
@@ -42,6 +42,8 @@ def main() -> None:
     ap.add_argument("--melee", action="store_true")
     ap.add_argument("--dodge", action="store_true")
     ap.add_argument("--seconds", type=float, default=20.0)
+    ap.add_argument("--dodge-at", default="imminent_start", help="the threat event B answers (ranged_warning, ...)")
+    ap.add_argument("--dodge-delay", type=float, default=0.0, help="seconds from the event to the press")
     ap.add_argument("--dist", type=float, default=10.0)
     a = ap.parse_args()
     out = Path(os.environ["TS_SESSION_DIR"])
@@ -68,10 +70,12 @@ def main() -> None:
     since = g.out_size()
     g.send("log threat")
     shots, t0 = [], time.time()
+    cursor = since
     presses = 0
     while time.time() - t0 < a.seconds:
-        lines, since2 = g.out_lines(since)
-        if a.dodge and any("evt threat imminent_start" in l for l in lines[-50:]) and since2 != since:
+        lines, cursor = g.out_lines(cursor)
+        if a.dodge and any(l.startswith("0 evt threat ") and f" {a.dodge_at}" in l for l in lines):
+            time.sleep(a.dodge_delay)
             g.send("pad buttons=B")
             time.sleep(0.08)
             g.send("pad off")
