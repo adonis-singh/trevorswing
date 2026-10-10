@@ -91,7 +91,7 @@ def main() -> None:
     for l in all_lines:
         if l.startswith("0 evt threat "):
             w = l.split()
-            key = w[3]
+            key = w[5]  # 0 evt threat frame=N ms=N <what> ...
             if key == "shot":
                 key += " " + next((t for t in w if t.startswith("dodged=")), "")
             if key == "dodged":

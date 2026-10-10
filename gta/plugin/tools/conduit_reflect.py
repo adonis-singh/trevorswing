@@ -56,6 +56,11 @@ def main():
             continue
         kind, th, _, name, value = line.rstrip("\n").split("\t")
         enums[int(th, 16)].append((name, int(value)))
+    # STAND-IN: the packet's Knockback fields (DamageEvent +0x150, 60 members in reflect.tsv) name enum 0x7866b774, whose
+    # static descriptor holds kNone alone; the packet's values are KnockbackLevel's (0x6a957450: kTwitch ..
+    # kSuperFlyBack, msm2/state_hit_react.h kPktKnockback), so its names are taken for both. Not checked against an MSM2
+    # take of a Conduit that reads Knockback.
+    enums[0x7866b774] = enums[0x6a957450]
     fields, wanted = [], set()
     for ev in sorted(used):
         for name in sorted(used[ev]):
