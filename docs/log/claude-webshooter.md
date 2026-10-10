@@ -6,32 +6,34 @@ Recon: docs/re/web-shooter.md. Offline only (no game, no harness).
 
 ## Handoff
 
-Ported (oracle = the original from Spider-Man2.exe next to the port, callees stubbed and logged, 0 mismatches each):
+Ported (oracle = the original from Spider-Man2.exe next to the port, callees stubbed and logged, 0 mismatches each; branch claude-webshooter, commits
+6d37199e3..0f9dbabaf):
 
 | function | RVA | oracle | cases | checks | mutants |
 |---|---|---|---|---|---|
-| TransitionWeapon (TM +0x688) | 0x112d0b0 | state_weapon_fire_tm_oracle | 1,000,000 (of 3,000,000 total) | 3,000,000 | 14/14 (with the two below) |
+| TransitionWeapon (TM +0x688) | 0x112d0b0 | state_weapon_fire_tm_oracle | 1,000,000 | 3,000,000 | 14/14 (with the next two) |
 | TransitionStationaryFire (TM +0x690) | 0x112d2d0 | same | 1,000,000 | 2,000,000 | |
 | TransitionAirFire (TM +0x698) | 0x112d360 | same | 1,000,000 | 2,000,000 | |
-| HeroStateAirFire OnEnter / OnExit | 0x1221130 / 0x12211e0 | state_air_fire_oracle | 1,000,000 each | 37,000,201 checks over all 14 functions | 23/23 (with the rest) |
-| AirFireLocal vf10 / OnEnter / OnExit / vf12 / vf25 / vf26 / vf27 / vf29 | 0x1221660 / 0x1221690 / 0x1221800 / 0x1221990 / 0x1221c70 / 0x1221d10 / 0x1221cc0 / 0x1221d50 | same | 1,000,000 each | | |
-| AirFireLocal vf60, step row 0x1222630, batch A, listener | 0x1221a60, 0x1222630, 0x1221dc0, 0x1222150 | same | 1,000,000 each | | |
-| AirFire step rows from the install | HeroGadgetConfig.AirFireData | state_air_fire_config (prints the rows; no recording to compare with) | | | |
+| HeroStateAirFire OnEnter / OnExit | 0x1221130 / 0x12211e0 | state_air_fire_oracle (14 functions per case) | 1,000,000 | 37,000,000 | 23/23 (all functions below too) |
+| AirFireLocal vf10 / OnEnter / OnExit / vf12 / vf25 / vf26 / vf27 / vf29 | 0x1221660 / 0x1221690 / 0x1221800 / 0x1221990 / 0x1221c70 / 0x1221d10 / 0x1221cc0 / 0x1221d50 | same | 1,000,000 | | |
+| AirFireLocal vf60, step row, batch A, listener | 0x1221a60, 0x1222630, 0x1221dc0, 0x1222150 | same | 1,000,000 | | |
+| AirFire step rows from the install | HeroGadgetConfig.AirFireData | state_air_fire_config (prints the 11 rows) | | | |
+| HeroStateStationaryFire OnEnter / OnExit / vf15 / clip test / batch | 0x13710e0 / 0x13715a0 / 0x1371660 / 0x1371980 / 0x13717b0 | state_stationary_fire_oracle (9 functions per case) | 1,000,000 | 56,000,000 | 22 + 18 caught (S1..S23 without S2, E1..E18) |
+| StationaryFireLocal vf10 / OnEnter / OnExit / vf12 | 0x1371ed0 / 0x1371fb0 / 0x1371f30 / 0x13720e0 | same | 1,000,000 | | |
 
-Not ported / not proven: HeroStateStationaryFire (processor 0x13710e0 OnEnter, 0x13715a0 OnExit, vf15 0x1371660, batch 0x13717b0; Local
-0x1371ed0 vf10, 0x1371fb0 OnEnter, 0x1371f30 OnExit, 0x13720e0 CheckTransitions, batches 0x1372400 / 0x13726d0: all read, none ported), the weapon
-manager's fire path and WeaponWebShooter charges, the shot (ShotWebShooter, ShotMotionWebShooter): recon only (docs/re/web-shooter.md). The
-AirFire processor's inherited Jump code and the Local's JumpLocal callees (0x12e82d0, 0x12e8050, 0x12e8950, 0x12e9dc0, 0x12ea620, 0x12eea60) are the
-already ported Jump family; the oracle stubs them, so AirFire is proven only for its own overrides.
+Not ported: StationaryFireLocal batches 0x1372400 (707 bytes: the aim vector message to the graph) and 0x13726d0 (463 bytes); the weapon manager's fire path,
+WeaponWebShooter's charges and the shot (ShotWebShooter, ShotMotionWebShooter and the stacks below them): recon only (docs/re/web-shooter.md). The
+Jump-family callees of AirFire (0x12e82d0, 0x12e8050, 0x12e8950, 0x12e9dc0, 0x12ea620, 0x12eea60, 0x12db620, 0x12dc930) are the already ported Jump code;
+the oracle stubs them, so AirFire is proven for its own overrides only.
 
-Rerun (from the worktree, `ulimit -c 0` first): `cmake --build build --target state_weapon_fire_tm_oracle state_air_fire_oracle -- -j 8`, then
-`build/tests/state/state_weapon_fire_tm_oracle data/recordings tests/testset.txt 3000000` and
-`build/tests/state/state_air_fire_oracle data/recordings tests/testset.txt 1000000` (the recordings argument is unused: they are exe oracles);
-`build/tests/state/state_air_fire_config` prints the install's AirFire rows.
+Rerun (worktree, `ulimit -c 0` first): `cmake --build build --target state_weapon_fire_tm_oracle state_air_fire_oracle state_stationary_fire_oracle
+state_air_fire_config -- -j 8`, then `build/tests/state/state_weapon_fire_tm_oracle data/recordings tests/testset.txt 3000000`,
+`build/tests/state/state_air_fire_oracle data/recordings tests/testset.txt 1000000`,
+`build/tests/state/state_stationary_fire_oracle data/recordings tests/testset.txt 1000000` (the recordings arguments are unused: exe oracles) and
+`build/tests/state/state_air_fire_config`.
 
-Next steps: HeroStateStationaryFire (Local first: OnEnter 0x1371fb0 and OnExit 0x1371f30 are short; CheckTransitions 0x13720e0 has ~25 calls), then the
-weapon manager's fire path (who calls WeaponWebShooter vf32 / vf95 / vf42 / vf43 at the shot: start from HeroWeaponStateFiring's batch 0x146eff0 ->
-0x1470ff0 / 0x14702a0 / 0x1470990 and the manager vf +0x120 0x1896740), then the shot.
+Next steps: the Local batches of StationaryFire; then the weapon manager's fire path (what calls WeaponWebShooter vf32 / vf95 / vf42 / vf43 at the shot:
+start from HeroWeaponStateFiring's batch 0x146eff0 -> 0x1470ff0 / 0x14702a0 / 0x1470990 and the manager's vf +0x120 0x1896740), then the shot.
 
 ## 10-10 TM +0x688 / +0x690 / +0x698
 
@@ -71,3 +73,52 @@ weapon manager's fire path (who calls WeaponWebShooter vf32 / vf95 / vf42 / vf43
   batch fireTime not reset; batch normalisation operand order (1 mismatch in 30,000: a NaN case); event flag test; OnEnter zero test without NaN;
   OnExit next-class test; OnExit flag clear dropped; processor f474 mask; vf29 writes +0x24c; Check inverted; batch dt scale dropped; step index clamp
   dropped; vf60 q `>=`; vf60 boosted inverted.
+
+## 10-10 HeroStateStationaryFire
+
+- Port: port/state/stationary_fire.cpp, msm2/state_stationary_fire.h: processor OnEnter 0x13710e0, OnExit 0x13715a0, vf15 0x1371660 (message: the aim
+  pitch / yaw to the graph's blend vars), the clip test 0x1371980 and batch 0x13717b0; Local vf10 0x1371ed0, OnEnter 0x1371fb0, OnExit 0x1371f30 and
+  CheckTransitions 0x13720e0. Not ported: the Local's batches 0x1372400 (the aim vector message to the graph, 707 bytes) and 0x13726d0 (463 bytes).
+- Oracle: tests/state/stationary_fire_oracle.cpp, 9 functions per case, 1,000,000 cases, 56,000,000 checks, 0 mismatches. The clip test 0x1371980, the owner state
+  0x115bf00 and the request constructors 0x14563b0 / 0x1134ec0 run for real; the rest are logging stubs; the objects the originals write (the graph, the IK
+  chain target component [cache+0x318], [cache+0x98]) are snapshotted and compared after both runs.
+- Mutants (30,000 cases each, data/scratch/claude-webshooter/mut_sf.txt, mut_se.txt, all caught): clip test `>`; second IK target; IK2 on flag; yaw constant;
+  graph var order; clamp order (NaN); restore condition `&&`; restore clip kept; time `>=`; owner state `!=`; batch dt scale; enter normalisation operand order
+  (needs an infinity beside a NaN: both oracles sample it deliberately now); exit class; mode `state == 2`; timer 0.25; busy `== 0`; restore gate; query flag; idle
+  test; init names; anim compare; over mode. OnEnter: anim source +0x27; restore not cleared; owner mode 2; aim choice swapped; fourth pin dropped; slot lookup
+  `||`; owner mode 2 gate inverted; graph var compare; character test; restore flag; range unordered; range default; IK gate `||`; IK tail; IK gain; IK enable
+  dropped; IK disable order; stance.
+- Ghidra's decompile of 0x13710e0 / 0x1371660 matched the disassembly here (they are not tail-jumping); 0x1371980's ownership: the processor's clip test is
+  also used by the Local's CheckTransitions through 0x1371980(processor).
+
+## Host interface (what the host has to answer to run the ported hero side)
+
+Nothing is wired into gta/plugin/src/msm2host/. Every virtual below is one MSM2 call; the oracles show the exact arguments.
+
+TM +0x688 / +0x690 / +0x698 (msm2/state_weapon_fire.h):
+- [[cache+0x250]+0x770] & 2 (traversal tracker flag), the hero's weapon owner object [cache+0xd0] (+0x878 / +0x87c mode, 3 = ready; +0x880; the calls
+  0x115ca20 / 0x115cbb0 / 0x115cb90 / 0x115c720 / 0x115b440 / 0x115c140), the weapon manager [cache+0xd8] (HeroWeaponManagerLocal: +0x910 slot, +0x914 kind 1 or 9,
+  +0x918 weapon handle, +0x888 state byte, +0x920; ready 0x115dd50, vf +0x108 (0x115ab10), 0x115db00 slot select, 0x115dfb0, 0x115e000, 0x115bf00, 0x115d990,
+  0x115e0e0), the stance component [cache+0x1f0] (0xfb9650 / 0xfbb0a0 / 0xfb9780 / 0xfbb0e0; +0x11c is the row index of the AirFire step: its writer is not
+  located), the weapon lookup 0x3747290(owner, handle) giving a WeaponWebShooter and 0x185a9b0(weapon, slot) giving the slot (+0x74 clip class, +0x60 kind).
+- The aim query weapon vf +0x418 (WeaponGame vf131 0x1858a20): the direction from the hero toward the weapon's target for the slot. In the host this is the ranged
+  target pick (HeroRangedTargetProcessor result) turned into a world direction; MSM2 normalises its x and z.
+- The mover [cache+0xf8] (+0x2d4 position, +0x304 platform displacement, +0x3c4 last position, +0x44c dt, +0x6dc, +0x6e0), the jump gravity 0xf2fcf0, the assist
+  mode 0x1138d30, TM virtuals +0x70 / +0x6a0, and the state machine's request (sm vf +0x50) with the data blocks the port builds.
+
+HeroStateAirFire / Local (msm2/state_air_fire.h): the anim graph ([cache+0x50]: tags 0x6db5aa73, speed 0x28ce590), the Jump family it inherits, the step rows
+(LoadAirFireSteps or the actor's HeroAirFireDataOverrideArray component), the driver's entity handle resolution (0x34d2e50, 0x28a8970), the target's transform
+(+0x30), the actor position (0x29ba760), [cache+0x108]'s two camera entities and their focus component (0xc1fe940: 0x33336a0, 0x3333fe0, 0x33341a0), [cache+0x178]
+(0x10b9400, 0x10b6c30), [cache+0x110] (0x103b840, 0x10390a0), [cache+0x208] (0xfc6630, 0xfc5da0), the weapon-firing test 0x115e000, and the message listener
+0x1222150 registered for the event type in global 0xc277718 (its type 0x31 handling needs the weapon's fire event delivered to the Local: the sender is not
+located). The weapon's own timers (HeroAirFireData thrust / gravity) run in vf60 / batch A from MSM2's numbers.
+
+HeroStateStationaryFire / Local (msm2/state_stationary_fire.h): the graph (tags 0xe2e03384 / 0x4548da6 / 0x3b8958d4 / 0x5398d53b pinned on the layer entity,
+vars 0x6341694 / 0x557e5c21, AnimGraph_Request 0x28c7080, flags +0x48 / +0xa0 / +0xa8), the clip entity (0x28b6720(0xba9da60, handle) +0x3f4 / +0x400, its config
+range 0x3257000(actor, entity, 0x3bff28c9)), the IK chain target components [cache+0x310] / [cache+0x318] (0x325e780, 0x325e720, 0x3260310, 0x3260820, 0x3260850,
+0x32607f0), [cache+0x98] +0x6c, [cache+0x2c8] (0x1098170), the direction tag 0x119ed90 (ported), the shared ground checks 0x11a0420, the TM virtuals +0x68 (idle with
+fire flags), +0x6f0, +0x6f8, +0x700, the tracker timer object (0x14563e0, 0x1456b20).
+
+The shot (not ported): the host will need the weapon's fire path to create a shot (WeaponWebShooter vf32 / vf95 / vf42 / vf43), the shot's flight (60 m/s, range
+200: a swept test against the world and peds), the hit on a ped (a damage packet with the web status: kWebImpact, StatusAmount 10; the charged shot kSuperFlyBack with
+WallStickDistance 2.5 probing for a wall to stick the target to) and the events the hit raises.

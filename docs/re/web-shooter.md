@@ -92,7 +92,7 @@ request +0x2b), anim-graph tags 0xe2e03384 / 0x4548da6 / 0x3b8958d4 / 0x5398d53b
 0x1622dd14 / 0x1902089f by the weapon slot's +0x74 and the graph tag 0x6341694, the aim IK (target slots 0x6c8e2082 / 0x96811de1),
 vf15 0x1371660 (265: aim pitch / yaw to the graph's blend vars 0xb9381d66 / 0x9de5bef1), OnExit vf13 0x13715a0 (177), batch 0x13717b0 (407).
 Local: OnEnter vf11 0x1371fb0 (294), OnExit vf13 0x1371f30 (117), CheckTransitions vf12 0x13720e0 (730), batches 0x1372400 (707) and
-0x13726d0 (463). Not read in detail.
+0x13726d0 (463). Ported and oracle-checked except the two Local batches (docs/log/claude-webshooter.md); all from the disassembly.
 
 ## Weapon state machine (listed, partly read)
 
