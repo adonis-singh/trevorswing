@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE occlusion.cpp pick.cpp score.cpp types.cpp stick.cpp)
+target_sources(msm2port PRIVATE occlusion.cpp pick.cpp score.cpp types.cpp stick.cpp regions.cpp)

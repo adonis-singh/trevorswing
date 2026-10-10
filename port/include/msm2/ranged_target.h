@@ -125,6 +125,15 @@ void ScoreAimMode(uint8_t* processor, ScoreOut* out, const uint8_t* query, const
 // on `actor`) supplies the component handles +4 (InvestigateStimulus) and +0x14 (RangedTargetModifier). 0 when none.
 uint32_t CandidateTypes(const uint8_t* processor, const uint8_t* candidate, uint32_t flags, uint64_t actor, Engine& engine);
 
+// 0x10dd170: the angle confidence of a stick direction against a reference direction (both flattened to XZ): the angle between them
+// in degrees picks the neighbouring AngleConfidenceRegions (selection +0xf0, count +0xf8, 0x10 bytes: angle +8, confidence +0xc),
+// whose confidences are interpolated (1 without regions), and the result is blended toward 1 by the stick magnitude
+// (processor +0x9f14 * 1.1111112, clamped).
+float AngleConfidence(const uint8_t* processor, const Vec3& stick, const Vec3& reference);
+// 0x10dd840: the inner and outer angles for that angle, interpolated from the AngleRegions (selection +0xe0, count +0xe8, 0x18
+// bytes: inner +8, outer +0xc, relative angle +0x10); (0, 45) without regions.
+void AngleRegionAt(const uint8_t* processor, const Vec3& stick, const Vec3& reference, float* inner, float* outer);
+
 // 0x10d9780: the move stick turn: with the processor class flag `enabled` (the byte at 0xb222651, 0 in the image) and a nonzero
 // MaxCameraPitchOnMoveStick (selection +0xc8), the stick direction `in` turns about the camera-relative axis by up to that many
 // degrees, scaled by how far (45..90 deg) the stick is from the hero's facing; otherwise `in` unchanged.
