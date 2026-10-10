@@ -90,3 +90,23 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
 - gta/harness/play.sh: no Xwayland auth file on Hyprland; PULSE_SINK is the default sink (main 9bf37f2e3). Not run:
   it opens the game on the user's desktop. It needs the gta5 lock, which a kept harness game holds: stop that first
   (`GTA_OWNER=claude gta/harness/gta.sh stop; gta/harness/gtalock.py unlock`).
+
+## 2026-10-10 (5) The reactions lasted one frame; the combo across enemies
+
+- User: do not force enders ("If we only do enders then the user never sees normal first-ers?"; "Sure that does work"
+  to keeping MSM2's own picks). The move choice stays MSM2's.
+- Bug in (1)'s one-hit rule: GtaWorld::hitPed asked botPeds_ (filled by pedBotState) whether the ped is MSM2's, so the
+  ped died at the hit and its bot lasted one frame (chain-0.4-20261010-234237: each bot in phase 1 for a single row;
+  the bodies dropped limp). Now takePed registers the ped (taken_), its death waits for the reaction's hand-back, and a
+  doomed ped is dead to MSM2 from the hit on (GtaWorld::peds dead, left out of enemies), so the next press takes the
+  next ped. chain-fix2-20261010-234818 (5 peds, 8 presses 0.4 s apart): 5 starts, 5 joins, each ped plays its synced
+  reaction for about 2 s (react_combo_ground_1 / _2) and dies at its end (2.4 .. 5.7 s); no fatal. Sheet: the peds reel
+  back while Trevor moves to the next.
+- OPEN, the combo's steps across enemies: with every earlier target still reacting the hero's moves go 1, 2, 1, 2, 1
+  (graph classes 0x017BC414 / 0x987295AE alternate); when the targets died at once (the bug) they went 1, 2, 3, ender;
+  on one ped that survives (b8c2ff4d8, chain-fix-20261010-234647) 1, 2, 2, 2, 3, ender. The pick reads the combo depth
+  (HeroWAMUser +0x138), the hero's and the target's combo tags (docs/re/wam-picker.md) and the reacting bots' WAMTarget
+  bits; which input differs is not found yet. No MSM2 reference of switching to a fresh enemy on every hit exists:
+  record one (peter_motorpool, 3+ hunters, one X per hunter at combo pace) when the test set recording frees MSM2, and
+  compare the picks (cb_query / cb_tm168 hooks). Until then the ender, and so MSM2's fling on it, is not reached when
+  every hit goes to a fresh enemy.
