@@ -307,6 +307,11 @@ void randomWorld(Rng& r) {
   put<uint8_t>(c.mover + 0x150, r.chance(50) ? 0 : uint8_t(r.next()));
   c.xf = {};
   c.xf.r[2] = {pick(r, -1, 1), pick(r, -1, 1), pick(r, -1, 1), 0.0f};
+  if (r.chance(6)) {  // an infinity beside a NaN: two different NaN payloads meet in the normalisation
+    const float inf = r.chance(50) ? INFINITY : -INFINITY, nan = std::bit_cast<float>(r.chance(50) ? 0x7fc00001u : 0xffc00002u);
+    if (r.chance(50)) c.xf.r[2].x = inf, c.xf.r[2].z = nan;
+    else c.xf.r[2].z = inf, c.xf.r[2].x = nan;
+  }
   put64(c.actor, r.chance(15) ? nullptr : &c.xf);
   put64(c.cache + 0x50, r.chance(90) ? c.graph : nullptr);
   put64(c.cache + 0x208, r.chance(85) ? c.c208 : nullptr);

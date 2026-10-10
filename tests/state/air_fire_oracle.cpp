@@ -354,6 +354,11 @@ void randomWorld(Rng& r) {
   c.gravity = pick(r, -50, 0);
   c.baseGravityDy = pick(r, -1, 1);
   for (float& v : c.posv) v = pick(r, -100, 100);
+  if (r.chance(6)) {  // an infinity beside a NaN: two different NaN payloads meet in batch A's normalisation
+    const float inf = r.chance(50) ? INFINITY : -INFINITY, nan = std::bit_cast<float>(r.chance(50) ? 0x7fc00001u : 0xffc00002u);
+    c.posv[r.chance(50) ? 0 : 2] = inf;
+    c.posv[r.chance(50) ? 0 : 2] = nan;
+  }
   for (int& e : c.entByHandle) e = r.chance(25) ? -1 : int(1 + r.next() % (kObjs - 1));
   for (auto& o : c.hasComp)
     for (bool& b : o) b = r.chance(50);
