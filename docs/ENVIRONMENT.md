@@ -46,7 +46,8 @@ Machine: `adi-pc-oma` (Omarchy, was `adi-pc-cachy` on CachyOS). RTX 5090 32 GB +
 Packages come from Arch through Omarchy. Install with `sudo pacman -S --needed <pkg>`, never `pacman -Syu` (system
 updates are `omarchy update`, the user's call). Installed for this project on 2026-10-10: wine, winetricks, umu-launcher,
 gamescope, ghidra, cmake, ninja, clang, mingw-w64-gcc (for building Windows DLLs), ccache, shaderc, renderdoc, xdotool,
-innoextract, clamav, xorg-server-xvfb (`xvfb-run`), uv, 7zip, aria2, sdl3, vulkan-headers, cuda (for GStreamer's
+innoextract, clamav, xorg-server-xvfb (`xvfb-run`), uv, 7zip, aria2, sdl3, vulkan-headers, ffmpeg, imagemagick,
+g++, blender, cuda (for GStreamer's
 `cudaconvertscale` in `harness/capture.py`), and python: evdev, unicorn (x86 emulator, `engine/tools/boot/guards.py`),
 capstone, pillow, pefile, matplotlib, scipy, pytest, numpy, lz4. GE-Proton 11-3 (`~/.local/share/Steam/compatibilitytools.d`)
 runs the games. `dotnet` on PATH is Omarchy's runtime; the project SDK is `data/tools/dotnet10`. More via `sudo pacman -S --needed`
