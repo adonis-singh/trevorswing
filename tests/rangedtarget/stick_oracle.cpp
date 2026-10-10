@@ -24,10 +24,10 @@ int main(int argc, char** argv) {
     put<float>(proc + 0x9f54, r.f(-1, 1));
     put<float>(proc + 0x9f58, 0.0f);
     put<float>(proc + 0x9f5c, r.f(-1, 1));
-    put<float>(proc + 0x9f50, r.chance(10) ? 0.0f : r.f(-1.5f, 1.5f));
+    put<float>(proc + 0x9f50, r.chance(10) ? (r.chance(50) ? 0.0f : -0.0f) : r.f(-1.5f, 1.5f));
     Vec3 in = {r.f(-1, 1), r.f(-1, 1), r.f(-1, 1)};
     if (r.chance(10)) in = {0, 0, 0};
-    if (r.chance(10)) in.y = 0;
+    if (r.chance(10)) in.y = r.chance(50) ? 0.0f : -0.0f;
     Vec3 want = {-7, -7, -7};
     original(proc, &want, &in);
     const Vec3 got = rt::StickTurn(proc, in, flag);
