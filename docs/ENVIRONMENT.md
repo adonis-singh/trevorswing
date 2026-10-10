@@ -1,14 +1,16 @@
-# Environment (set up and tested on 2026-09-30 before handoff)
+# Environment (set up and tested on 2026-09-30 before handoff; reinstalled 2026-10-10, see `.agent/OMARCHY-MIGRATION.md`)
 
-Machine: `adi-pc-cachy` (CachyOS). RTX 5090 32 GB + RTX 3060 12 GB, 32 threads, 62 GB RAM, ~2.2 TB free on
-`/home`. Nobody is logged in to a desktop (the machine sits at the SDDM greeter), so every game runs headless.
+The machine was reinstalled on 2026-10-10 as Omarchy/Hyprland (hostname `adi-pc-oma`); a desktop session is logged in, and games still run headless.
+
+Machine: `adi-pc-oma` (Omarchy, was `adi-pc-cachy` on CachyOS). RTX 5090 32 GB + RTX 3060 12 GB, 32 threads, 62 GB RAM, ~2.2 TB free on
+`/home`. A desktop session is logged in (Hyprland), so games run under headless gamescope and never open windows on the user's desktop.
 
 ## Games
 
 | | Path | Version | Notes |
 |---|---|---|---|
-| Marvel's Spider-Man 2 | `~/Games/MSM2`, exe `Spider-Man2.exe` | v1.131.0.0 (FitGirl repack of RUNE; crack included) | All 240 files verified by MD5 after install |
-| GTA V Enhanced | `~/Games/GTAV`, launch `PlayGTAV.exe` (starts `GTA5_Enhanced.exe`) | 1.0.1158.13 (RUNE + RUNE crackfix) | Story mode only, offline |
+| Marvel's Spider-Man 2 | `~/Games/MSM2`, exe `Spider-Man2.exe` | v1.131.0.0 (FitGirl repack of RUNE; crack included) | All 240 files verified by MD5 after install. The repack installs v1.130.1; v1.131.0.0 comes from copying `~/Games/MSM2/_Update to v1.131.0/Spider-Man2.exe` and `.rne` over the install (`~/Games/install-msm2.sh` does it) |
+| GTA V Enhanced | `~/Games/GTAV`, launch `PlayGTAV.exe` (starts `GTA5_Enhanced.exe`) | 1.0.1158.13 (RUNE + RUNE crackfix) | Story mode only, offline. Installed with `~/Games/install-gta5.sh` from the ISO's files extracted with 7z (no mount), then the Crackfix's `RUNE/` files and ScriptHookV's `bin/` files copied in |
 | ScriptHookV | in `~/Games/GTAV` (`ScriptHookV.dll`, `dinput8.dll`, `xinput1_4.dll`, `args.txt`, `NativeTrainer.asi`) | 3889.0 / 1158.13 | Loads: `~/Games/GTAV/ScriptHookV.log` shows scripts registering |
 | ScriptHookV SDK | `~/Games/tools/scripthookv/sdk` (`inc/`, `lib/ScriptHookV.lib`) | 1.0.617.1a | For the C++ plugin |
 
@@ -16,8 +18,9 @@ Machine: `adi-pc-cachy` (CachyOS). RTX 5090 32 GB + RTX 3060 12 GB, 32 threads, 
 
 ## Running a game headless (both tested)
 
-- `~/Games/run-msm2.sh` and `~/Games/run-gta5.sh` start the game under `gamescope --backend headless`
-  (1920x1080, 60 Hz) with GE-Proton 11-3 through `umu-run`. Prefixes: `~/Games/prefixes/msm2`,
+- The harness launchers are `harness/run-msm2.sh` and `gta/harness/run-gta5.sh`; both play into the silent audio sink
+  `trevorswing_games`. They start the game under `gamescope --backend headless` (1920x1080, 60 Hz) with GE-Proton 11-3
+  through `umu-run`. Prefixes: `~/Games/prefixes/msm2`,
   `~/Games/prefixes/gta5`. Proton logs: `~/Games/logs/steam-<appid>.log`.
 - GTA needs `WINEDLLOVERRIDES="dinput8=n,b;xinput1_4=n,b;version=n,b"` (in the script) so ScriptHookV's
   loaders and the crack's `version.dll` load. The same mechanism works for your own hook DLL in MSM2
@@ -40,13 +43,18 @@ Machine: `adi-pc-cachy` (CachyOS). RTX 5090 32 GB + RTX 3060 12 GB, 32 threads, 
 
 ## Tools installed
 
-wine, winetricks, umu-launcher, gamescope, GE-Proton 11-3 (`~/.local/share/Steam/compatibilitytools.d`),
-Ghidra (`ghidra`, headless analyzer included), dotnet, cmake, clang, g++, `x86_64-w64-mingw32-g++`
-(for building Windows DLLs), ffmpeg, xdotool, imagemagick, python3 with evdev and unicorn (x86 emulator,
-`engine/tools/boot/guards.py`), innoextract, clamav, xvfb-run. More via `sudo pacman -S` is allowed.
+Packages come from Arch through Omarchy. Install with `sudo pacman -S --needed <pkg>`, never `pacman -Syu` (system
+updates are `omarchy update`, the user's call). Installed for this project on 2026-10-10: wine, winetricks, umu-launcher,
+gamescope, ghidra, cmake, ninja, clang, mingw-w64-gcc (for building Windows DLLs), ccache, shaderc, renderdoc, xdotool,
+innoextract, clamav, xorg-server-xvfb (`xvfb-run`), uv, 7zip, aria2, sdl3, vulkan-headers, cuda (for GStreamer's
+`cudaconvertscale` in `harness/capture.py`), and python: evdev, unicorn (x86 emulator, `engine/tools/boot/guards.py`),
+capstone, pillow, pefile, matplotlib, scipy, pytest, numpy, lz4. GE-Proton 11-3 (`~/.local/share/Steam/compatibilitytools.d`)
+runs the games. `dotnet` on PATH is Omarchy's runtime; the project SDK is `data/tools/dotnet10`. More via `sudo pacman -S --needed`
+is allowed.
 
-Deleting: in zsh, `rm` is the user's function that moves files to `~/.local/share/Trash` (`~/.local/bin/rm-to-trash`),
-so it frees no space. Delete repo data with `command rm` (or from bash/python). The trash is the user's; do not empty it.
+Deleting: the user's interactive bash aliases `rm` to `~/.local/bin/rm-to-trash`, which moves files to
+`~/.local/share/Trash` and frees no space; `command rm` or `\rm` deletes for real. Scripts and agent tool shells get the
+real `rm`, so a delete there is permanent. The trash is the user's; do not empty it.
 
 dxil-spirv (github.com/HansKristian-Work/dxil-spirv, built in `~/Games/tools/dxil-spirv/build`) translates D3D12
 shaders to SPIR-V: engine/tools/shaders/decompile.py uses its CLI for GTA's shaders, and msm2programs (port/programs)
@@ -82,10 +90,9 @@ node graphs), WebWorks (github.com/okangel12345/InsomniacToolbox).
 
 ## Network
 
-NordVPN is connected (Netherlands P2P server) and must stay connected. The user reaches this machine over
-Tailscale; NordVPN's allowlist already has Tailscale's subnet and port. qBittorrent-nox runs in tmux
-session `qbt` (WebUI `127.0.0.1:8089`, no auth from localhost) bound to the `nordlynx` interface, so
-nothing it downloads can leak outside the VPN.
+NordVPN is installed and logged in, but it was disconnected on 2026-10-10 with default settings; the old Tailscale
+allowlist entries are gone (`tailscale-nord-fix.service` runs instead). Connecting it and its settings are the user's.
+The user reaches this machine over Tailscale. qBittorrent is not installed on the reinstalled machine.
 
 ## Codex agents (migrated at user request 2026-10-03)
 
@@ -95,7 +102,8 @@ starting unrelated MCP services or routing through paid API credentials. `tools/
 to `swarm/run.sh lead` (tmux `lead`); workers use `swarm/spawn.sh <name>` (tmux `swarm-<name>`).
 Each uses its existing worktree, an initial `.agent/.../handoff.md`, and a persistent `codex_session_id`.
 Old Cursor `chat_id` and logs are kept as provenance; they are not Codex thread IDs. No Cursor agents
-should be restarted. `agent` on this machine is the unrelated Grok CLI.
+should be restarted. `agent` on this machine is the unrelated Grok CLI. The Codex swarm has been stopped since
+2026-10-05, and the saved session ids do not resume after the 2026-10-10 reinstall.
 
 The user expanded the swarm to ten total owners including lead. `swarm/roster.json` is the enforced
 roster and lists current scopes. The existing five retain their sessions; vehicle-runtime,
@@ -103,5 +111,4 @@ world-population, physics-runtime, character-audio and host-integration receive 
 preserved source worktrees. Spawn/run reject unlisted names and count lead toward the ten-agent cap.
 No paid API route or auth/billing changes; existing ChatGPT login only.
 
-The agents' tool shells are zsh with the user's rc, where `rm` is a function that moves files to
-`~/.local/share/Trash` (freeing no space). Delete with `command rm`; scripts run by bash or sh get the real `rm`.
+Agent tool shells and scripts get the real `rm` (the user's bash alias to Trash does not apply; see Tools installed).

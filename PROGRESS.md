@@ -4,6 +4,21 @@ Start time: **2026-09-30 15:33:47 +02:00**. No deadline: the work is done when G
 
 Entries are dated and list evidence: test names and pass counts, recording sessions, files changed, screenshots.
 
+## 2026-10-10 (evening) — games reinstalled; enemy reactions, spider sense and combat audio merged; one hit per enemy; strikes; faster in-game loop
+
+- Games reinstalled. MSM2's repack installs v1.130.1; the port is built against v1.131.0, so `_Update to v1.131.0/` is copied over the install (`~/Games/install-msm2.sh`): seven oracles crashed before that copy, all pass after it (spider sense 3.5 M, threat queue 2 M, threat windows 4.1 M, air hit react 6.5 M, wall flop 2.4 M checks, 0 mismatches). GTA: the RUNE ISO extracted with 7z (no mount), installed by `~/Games/install-gta5.sh`, then Crackfix and ScriptHookV copied in.
+- The plugin asks GTA for its active IPL groups itself (84b44f3ea; no `ipl_active.txt` input). `outfit_save.json` is recorded at boot when missing (dc1d02cd8).
+- Faster loop: one kept GTA game (`session.py --keep` / `--attach`, f85ae7727); `gta.sh reload <tree>` hot-swaps the plugin in 66 s (build + swap), then `combat_check.py` runs in 20 s.
+- main 65f13d527 contains claude-enemyreact (26 of 27 commits by patch-id; the 27th is on main as 2dfdcf2b1, same subject, rebased), claude-audio-combat (5 of 5) and claude-spidersense (15 of 16; a367003eb is fdf8a175b on main).
+- One hit per enemy (main 59a52cab5): combat-p1-20261010-225452 (kept game): ped 1 dead at 0.68 s, ped 2 dead at 1.81 s, one press each; enemy starts 2, joins 2, ragdolls 2; no fatal.
+- Health pool 1100 (246d91d02, ten times a ped's): 12 pistol hits took it to 928 (14-19 each).
+- Bullets dodged (threat-dodge-0.45-20261010-230645 and -0.25-230710): pressed 0.45 s / 0.25 s after the ranged warning, 6 of 6 attacks dodged in each run; health lost 42 / 34 against 223 without dodging; no fatal.
+- Conduit fix (01db01282): a GTA bullet's DamageEvent threw "enum 0x7866b774 has no value 1" (threat-a-20261010-225706, 5 fatal hand-backs). The Knockback enum now takes KnockbackLevel's names; this is a STAND-IN (conduit_reflect.py).
+- Strike on vehicles and objects, ours and not MSM2's (20e8cfc85): strike-car-20261010-231042, a parked blista flew 47.9 m with engine health 0, no fatal; the numbers are a first guess. threat_check --melee (threat-melee-20261010-231111): 8 melee registers, no fatal.
+- Traversal smoke at the Maze Bank plaza (run, wall crawl, wall run, fall, jump land): no fatal.
+- Not done: the halo texture (build data/gta/spidersense/trevorswing_fx.ytd, then a cold boot); the dodge roll does not yet turn toward the shooters; the outfit check on the boot screenshot; what MSM2 picks for a killing blow and whether bodies fly; swing kick and air melee do not strike; helicopters and tanks untried; web yank/throw, RB web shooter, ranged targeting, finishers and takedowns still open.
+- No new test set yet (`testset.1005-0709` was lost in the reinstall): nothing here is verified.
+
 ## 2026-10-10 — machine reinstall; Codex swarm stopped since 10-05 (docs catch-up)
 
 - Machine reinstalled 2026-10-10 (CachyOS/KDE to Omarchy/Hyprland; `.agent/OMARCHY-MIGRATION.md`). Kept: the repo (124
