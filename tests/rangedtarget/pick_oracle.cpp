@@ -15,7 +15,8 @@ alignas(16) uint8_t g_rec[2][0x100];
 alignas(16) uint8_t g_cam[0x140];
 alignas(16) uint8_t g_cfg[0x8c8];
 alignas(16) uint8_t g_entries[16][0x20];
-alignas(16) static uint8_t g_collider[0x2bbf0];
+alignas(16) static uint8_t g_colliderBuf[0x4000 + 0x2bbf0];
+uint8_t* const g_collider = g_colliderBuf + 0x4000;  // room below it for negative slot indices
 Log g_log[2];
 struct ScoreAnswer {
   float score;
@@ -61,6 +62,11 @@ void Fail(Tally& t, long i, const char* what) {
   if (t.shown++ < 5) std::fprintf(stderr, "%s case %ld: %s\n", t.name, i, what);
 }
 
+int16_t SubLocation(Rng& r) {
+  static const int16_t k[] = {-1, -2, 0, 1, 2, -32768, 32767, -3};
+  return r.chance(85) ? k[r.u(8)] : int16_t(r.next());
+}
+
 float Special(Rng& r, float a, float b) { return r.f(a, b, 6); }
 
 void RunProject(Rng& r, long n) {
@@ -82,11 +88,11 @@ void RunSlot(Rng& r, long n) {
   Tally& t = g_t[1];
   PortEngine engine;
   for (long i = 0; i < n; ++i) {
-    for (int k = 0; k < 0x80; ++k) put<uint32_t>(g_collider + 0x64 + size_t(k) * 0x568, r.u(6));
+    for (int k = -4; k < 0x80; ++k) put<uint32_t>(g_collider + 0x64 + ptrdiff_t(k) * 0x568, r.u(6));
     for (int k = 0; k < 8; ++k) g_mapValue[k] = uint8_t(r.chance(90) ? r.u(0x80) : 0x80 + r.u(0x80));
     for (int k = 0; k < 0x40; ++k) g_mapHas[k] = r.chance(70);
     const uint32_t handle = r.u(6);
-    const int32_t index = r.chance(50) ? -1 : int32_t(r.u(0x80));
+    const int32_t index = r.chance(50) ? -1 : r.chance(10) ? -2 - int32_t(r.u(3)) : int32_t(r.u(0x80));
     g_log[0].clear(), g_log[1].clear();
     const uint8_t* want = original(g_collider, handle, index);
     const uint8_t* got = rt::ColliderSlot(g_collider, handle, index, engine);
@@ -153,7 +159,7 @@ void RunBestPick(Rng& r, long n) {
     for (int j = 0; j < 0xc0; ++j) {
       uint8_t* q = g_proc[0] + rt::off::kQueries + size_t(j) * rt::kQueryStride;
       q[1] = uint8_t(r.u(8));
-      put<int16_t>(q + 2, int16_t(r.chance(70) ? r.u(3) : r.next()));
+      put<int16_t>(q + 2, SubLocation(r));
       put<uint16_t>(q + 4, uint16_t(r.chance(30) ? r.next() : 1u << r.u(13)));
       put<uint16_t>(q + 6, uint16_t(r.next()));
       static const float sc[] = {0.0f, -0.0f, 1.0f, 5.0f, 1e30f, -1.0f, 1e29f, 3.0f};
@@ -165,7 +171,7 @@ void RunBestPick(Rng& r, long n) {
     uint8_t* rec0 = g_rec[0];
     put64(rec0 + rt::rec::kCallback, reinterpret_cast<const void*>(&s_score));
     put<uint32_t>(rec0 + rt::rec::kOwnHandle, r.u(5));
-    put<int32_t>(rec0 + rt::rec::kOwnSub, r.chance(30) ? -1 : int32_t(r.u(3)));
+    put<int32_t>(rec0 + rt::rec::kOwnSub, r.chance(30) ? -1 : int32_t(SubLocation(r)));
     rec0[rt::rec::kType] = uint8_t(r.chance(95) ? r.u(13) : r.u(256));
     std::memcpy(g_rec[1], g_rec[0], 0x100);
     alignas(16) uint8_t out0[12], out1[12];
