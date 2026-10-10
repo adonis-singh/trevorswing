@@ -81,3 +81,7 @@ participant with the more settled facing (mode 1) or of the first (mode 0), and 
 points (0.25 m minimum, else mode 0). Translation: kind 0 the first participant's, kind 1 the host's, with project 3 / 2 sliding
 along +y. Then every anchor modifier component of the owner (ClassInfo 0xc24ea60) turns the anchor in place (0x369be80).
 Recorded modes in dev/enemyreact-2 / -5 / -6: 0, 1, 2, 4, 5 (never 3 or 7: the oracle covers them).
+
+Corrections to the recon above (2026-10-11, found while porting): 0x369e370 looks a record up by id (it is not a time), 0x36a0970 returns a
+record float (+0x338 / +0x33c), 0x36a0c00 / 0x36a0c80 return the locator / transform Mats at record +0xd0 / +0x110 / +0x1e8, 0x369cad0 is a
+closure of 0x36a42f0 (one locator at one clip time); the sync joint matrix is 0x36a0180 over the engine's 0x28da300. Details: docs/log/claude-syncanim.md.

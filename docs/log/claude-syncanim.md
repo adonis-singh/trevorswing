@@ -14,7 +14,7 @@ logging stub, the manager and every fake object compared byte for byte plus the 
 
 | function | RVA | oracle | cases | checks | mutants |
 |---|---|---|---|---|---|
-| anchor solve SolveAnchor | 0x36a25d0 | syncanim_anchor_solve_oracle | 1,000,000 (699,729 of them this function) | 3,200,208 (all four functions) | 38 caught of 45; the 7 left are equivalents (below) |
+| anchor solve SolveAnchor | 0x36a25d0 | syncanim_anchor_solve_oracle | 1,000,000 (699,729 of them this function) | 3,200,208 (all four functions) | 33 caught of 44; the 11 left are equivalents (see Findings) |
 | sync joint matrix cache SyncMatrix | 0x36a0180 | same | 100,105 | | |
 | tags on a graph ApplyTags | 0x369d460 | same | 100,063 | | |
 | anchor modifier step ModifierStep | 0x369be80 | same | 100,103 | | |
