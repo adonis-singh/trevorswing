@@ -13,6 +13,7 @@
 #include "engine_world.h"
 #include "mxcsr.h"
 #include "ported.h"
+#include "wam.h"
 #include "swing_anim_graph.h"
 #include "webropes.h"
 #include "msm2/suit_pose.h"

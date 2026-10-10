@@ -110,3 +110,18 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
   record one (peter_motorpool, 3+ hunters, one X per hunter at combo pace) when the test set recording frees MSM2, and
   compare the picks (cb_query / cb_tm168 hooks). Until then the ender, and so MSM2's fling on it, is not reached when
   every hit goes to a fresh enemy.
+
+## 2026-10-11 The combo's steps: it is the press timing (evt wam_start)
+
+- New plugin event `evt wam_start frame= move= path=`: the graph nodes the hero's WAM ran before each move start
+  (HostWam, at the melee manager's PickerStart). Every ground X pick ends ... 315, 179, 1, 170, 20, <action>: node 20 is
+  the graph's ComboDepth, and the action it reaches is 69 (ComboGround1), 50 (2), 41 (3), 60 (the ender).
+- path-20261011 (5 peds, X every 0.4 s): actions 69, 50, 69, 50, 41, 60 with move starts 48, 50, 42, 42, 48 frames
+  apart: the depth fell back to 0 once, after the 50-frame gap. mash runs: X every 0.15 s gives 1 2 1 2 3 ender on six
+  peds and 1 2 3 ender on every whiff cycle after; every 0.25 s gives 1 2 1 2 1 2. So the step is the WAM's combo
+  depth and it follows when the press lands, not which enemy is hit. Whether MSM2 gives the same steps for the same
+  press times is not shown: the host's attack timing and transition windows with a guest are partly stand-ins
+  (HostMeleeSynced). To compare: an MSM2 take of X at fixed cadences on several hunters with the picker hooks
+  (tests/wam picker_replay prints MSM2's node traces), once the test set recording frees MSM2.
+- The ender does hit with knockback 6 (kFlyBack, amount 20) when it comes (melee_hit events), so its fly-back
+  reaction can be checked on the next mash run's enemy picks.
