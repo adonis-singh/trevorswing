@@ -55,3 +55,17 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
   attacks dodged (result 2 accurate x3 / x4, result 3 perfect x3 / x2), the shots fired beside him (dodged=1), 1 / 2
   hits filtered, health lost 42 / 34 against 223 without dodging; no fatal. Sheet: Trevor flips and rolls between the
   two shooters under the white warning beams (threat_sheet.jpg).
+
+## 2026-10-10 (3) Strikes on vehicles and objects (ours), melee attackers, traversal smoke
+
+- Output::strike: the frame the hero's synced melee clip reaches its impact (HostMeleeSynced::struck, +0x430).
+  CrossGame::strike (ours, no MSM2 original): vehicles whose model box is within 1.5 m of the point 1 m ahead and loose
+  objects within 2 m are thrown at 22 m/s along his facing + 9 m/s up with a tumble, whatever their mass; a vehicle is
+  wrecked (engine and body health 0, crushed at the contact).
+- GTA (strike-car-20261010-231042, combat_check.py --peds 0 --vehicle blista --presses 3): the blista parked across his
+  path flies over the plaza, 47.9 m, engine health 0; no fatal. Sheet in the session directory.
+- threat_check.py --melee (threat-melee-20261010-231111): 8 melee registers, halo 6, imminent 7, hit reactions, no
+  fatal. Traversal smoke at the Maze Bank plaza (pad: run, A, RT x4, LT+RT, B): run, wall_crawl, wall_run, fall,
+  jump_land; no fatal.
+- Not done here: swing kick / air melee impacts do not strike yet (only HeroStateMeleeSynced); helicopters and tanks
+  not tried; the strike's numbers are a first guess to be tuned by the user's play.
