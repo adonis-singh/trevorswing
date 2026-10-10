@@ -134,6 +134,19 @@ float AngleConfidence(const uint8_t* processor, const Vec3& stick, const Vec3& r
 // bytes: inner +8, outer +0xc, relative angle +0x10); (0, 45) without regions.
 void AngleRegionAt(const uint8_t* processor, const Vec3& stick, const Vec3& reference, float* inner, float* outer);
 
+// The pick setups: each fills a pick record (the object 0x10e1020 / the score callbacks read: ScoreGeneral as callback id, the pick
+// type, the aim direction and its facing, the hero point, the range limits of the type from processor +0xa0f8 / +0xa160, the
+// PerActionData entry and the instance type, the yaw / pitch, the confidence and region angles) and returns whether the type has a
+// direction to pick along. Direction sources and the flag bits differ: 0x10e2110 (kind 3: the stick, processor +0xa034),
+// 0x10e24e0 (kind 6: a given direction, flag bit 0x10), 0x10e28a0 (kind 0: the latched stick +0xa1e4, none when zero) and 0x10e2c10
+// (kind 0x100: a given direction, none when zero). `callback` is the id the record carries for ScoreGeneral (the host's address of
+// the port's 0x10e0190).
+bool SetupStick(uint8_t* processor, uint8_t* record, uint16_t type, bool flag, uint64_t callback);
+bool SetupDirected(uint8_t* processor, uint8_t* record, uint16_t type, const Vec3& direction, bool flag, uint64_t callback);
+bool SetupLatchedStick(uint8_t* processor, uint8_t* record, uint16_t type, bool flag, uint64_t callback);
+bool SetupDirectedNarrow(uint8_t* processor, uint8_t* record, uint16_t type, const Vec3& direction, bool extraAngle,
+                         uint64_t callback);
+
 // 0x10d9780: the move stick turn: with the processor class flag `enabled` (the byte at 0xb222651, 0 in the image) and a nonzero
 // MaxCameraPitchOnMoveStick (selection +0xc8), the stick direction `in` turns about the camera-relative axis by up to that many
 // degrees, scaled by how far (45..90 deg) the stick is from the hero's facing; otherwise `in` unchanged.
