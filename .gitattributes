@@ -1,1 +1,3 @@
 PENDING.md merge=pending
+# Machine-translated code (engine/tools/lift.py output) lives in .inc files; GitHub would otherwise count it as NASL.
+*.inc linguist-language=C++ linguist-generated
