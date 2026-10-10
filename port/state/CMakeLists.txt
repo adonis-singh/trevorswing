@@ -22,3 +22,4 @@ target_sources(msm2port PRIVATE hit_react_transition.cpp hit_react_state.cpp rea
 target_sources(msm2port PRIVATE melee_air_enter.cpp melee_synced.cpp combat_tracker.cpp rate_scale.cpp)
 target_sources(msm2port PRIVATE weapon_fire_tm.cpp)
 target_sources(msm2port PRIVATE air_fire.cpp)
+target_sources(msm2port PRIVATE stationary_fire.cpp)
