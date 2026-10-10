@@ -2,6 +2,7 @@
 # A system is verified only when its test passes on every session listed here.
 # Written by harness/record_testset.py; sessions are defined in harness/testset/*.json.
 testset/abilities_ground
+testset/air_combo
 testset/air_dodge
 testset/air_tricks
 testset/beam_launch
