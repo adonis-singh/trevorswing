@@ -824,7 +824,10 @@ struct HostWam::Melee final : ml::MeleeEnv {
     bool HasTrackingSense() override { return false; }
     wu::HeroWAMUser& User() override { return o.user_; }
     float MoverContactTime() override { return Get<float>(o.hero_.mover(), 0x6dc); }
-    void PickerStart(uint32_t move) override { wam::PickerStart(*o.picker_, move, *o.engine_); }
+    void PickerStart(uint32_t move) override {
+        noteStart(move, o.trace_);
+        wam::PickerStart(*o.picker_, move, *o.engine_);
+    }
     bool SlottedAbility(uint32_t, uint32_t*) override { return false; }
     void SlottedAbilityStart(uint32_t) override { throw std::logic_error("HostWam: a slotted ability start"); }
     bool HasIronArms() override { return false; }
@@ -848,7 +851,6 @@ struct HostWam::Melee final : ml::MeleeEnv {
     void UserMoveStarted(uint32_t move) override {
         const wam::WamMove* m = wam::MoveOf(*o.sys_, move);
         if (!m) throw std::logic_error("HostWam: 0xfba4f0 of a stale move");
-        noteStart(move, o.trace_);
         wu::MoveStart s{};
         s.targetCount = m->targetCount;
         for (int i = 0; i < 2 && i < m->targetCount; ++i) s.targets[i] = m->targets[i];
