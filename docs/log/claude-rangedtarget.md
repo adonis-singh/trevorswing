@@ -28,6 +28,8 @@ fake objects) and compares the byte image / outputs / call logs. Every oracle: 1
 | angle confidence | 0x10dd170 | regions.cpp | rangedtarget_regions_oracle | 1,000,000 | 0 | 5 / 5 real (+2 equivalent) |
 | angle regions | 0x10dd840 | regions.cpp | rangedtarget_regions_oracle | 2,000,000 | 0 | (same run) |
 | pick setups (stick / directed / latched stick / narrow) | 0x10e2110 / 0x10e24e0 / 0x10e28a0 / 0x10e2c10 | setup.cpp | rangedtarget_setup_oracle | ~2,000,000 each per 4M cases (record bytes + return) | 0 | 12 / 12 |
+| aim view line | 0x10e34c0 | aim_view.cpp | rangedtarget_aim_view_oracle | 2.2M per 2.2M cases (record + return + image) | 0 | 5 / 6 real (+1 equivalent) |
+| aim-view pick setup | 0x10e1f90 | aim_view.cpp | rangedtarget_aim_view_oracle | 2.2M | 0 | (same run) |
 | collider slot open | 0x10d2330 | requests.cpp | rangedtarget_requests_oracle | ~4.7M per 2.6M cases (images, return, log, map) | 0 | 6 / 8 (+1 equivalent) |
 | stage 6 collider requests | 0x10e38c0 | requests.cpp | rangedtarget_requests_oracle | ~3.1M per 2.6M cases | 0 | (same run) |
 
@@ -127,3 +129,35 @@ envs from the aim manager's slots and the processor's record, and give `HostWam`
 - Config values are NOT read through `assets::ConfigNode` yet (task step 3): the ports read the native layout from a caller-provided buffer. The oracles fill it
   with random values; the loader that builds that layout from `configs/hero/hero_rangedtargetuserconfig.config` is the next step (5) above.
 - Not checked: any run against a recording (no game was started, as instructed); the ported functions are exact against the exe's own code on random inputs only.
+
+
+## 10-11 (second round) Config loader, aim view
+
+Round goal (lead): a pipeline the host can call for actions 1-5. Done this round: step 1 (config), and from step 2 the aim-view pieces 0x10e34c0 / 0x10e1f90.
+NOT done: the rest of step 2 (stages 1-5, 7-9, 0x10e5a40, 0x10d8de0, 0x10e1730 / 0x10e1bd0 / 0x10e2f40, callbacks 0x10dfbc0 / 0x10de430 / 0x10def60 /
+0x10df5a0, drivers), step 3 (collider), step 4 (0x1049290) and step 5 (the whole-pipeline oracle): not started beyond the reading below. Nothing in steps 3-5
+can be checked before step 2 exists.
+
+- Config (step 1): `port/assets/ranged_target_config.cpp`, `msm2/ranged_target_config.h`: `rt::LoadSelection(archives)` reads
+  configs/hero/hero_rangedtargetuserconfig.config through assets::ConfigNode into the native 0x8c8-byte HeroRangedTargetSelection image (arrays as absolute-pointer
+  dynamic arrays owned by the SelectionConfig). The layout (191 fields of 25 structs, flags enum values of HeroRangedTargetAction / the bias type flags) is generated from the
+  engine's reflection by port/rangedtarget/gen_selection_layout.py into selection_layout.inc (run from the main checkout: it reads data/re/*.tsv). Fields the asset
+  does not author keep the engine's constructor defaults: selection_defaults.inc (695 leaf words) is dumped from the exe's own defaults functions (vf10 of each struct,
+  string records stubbed, nested vtables set as the constructors do) by `rangedtarget_defaults_dump`, and `rangedtarget_config_test` re-runs the exe and compares every
+  leaf word to the table (695 words, 0 mismatches), then loads the install and prints the per-action entries (3: actions 0x118a = WebStrike|Gadget|TentaclePunch|VenomDash|
+  ThunderClap, 0x400 AntiVenomBomb, 0x800 ChainLightning; instance types 0..5), ranges, ring / occlusion values and BiasForWebStrike (8 entries). Findings: the asset has fields the
+  1.131 reflection does not (e.g. MoveStickScoring.AngleDistanceBiasXZ, StickScoring): ignored; fields the ports read but the asset omits (MaxCameraPitchOnMoveStick +0xc8 = 80,
+  +0xcc 0.1, +0xd0 0.4) come from the defaults. Not oracle-able: the ConfigNode -> layout mapping itself (the exe deserializes through its own reflection reader); it is checked
+  only by the printed values against data/msm2/configs/configs/hero/hero_rangedtargetuserconfig.config.json and by the invariants in the test (array counts, flag decoding).
+  The array-element defaults use each struct's own defaults function without its constructor (a HeroRangedActionBiasEntry's multipliers default to 0 in the exe's function).
+- 0x10e34c0 / 0x10e1f90 (aim_view.cpp): the aim-view setup of the "kind 1" pick and the view line its callback 0x10dfbc0 needs. 0x10dfbc0 itself was read (asm: the 4th argument of its
+  call to 0x10e34c0 is its own `bit7 && !bit3` flag; the tail reads the globals byte 0x1499e7970 and the selection +0x4e8..+0x4f4) but not ported.
+- The per-type pick driver 0x10da470 was read completely: call arguments are (processor, type, a, b, 1) from stage 9 (a = !(+0x1000c bit 1), b = bit 1, the fifth is always 1, so the
+  `param_5 == 1` branch runs 0x10e1f90 + 0x10dfbc0 for the "B" record when b = 1). The state it keeps: persistent 0xe0-byte pick record at +0xd898 + 0xe0 type, 12-byte result at +0xe3f8 + 0xc type;
+  globals 0x1499e7974 (u16 type override) / 0xb223088 / 0xb22308c (mode overrides). Control flow (gotos) is in the log of the read; porting it needs 0x10d8bf0 (switch) and 0x10e2f40
+  (setup toward a target) first.
+
+Reruns: build/tests/rangedtarget/rangedtarget_config_test (needs ~/Games/MSM2) and rangedtarget_aim_view_oracle 2200000 <seed>.
+
+Host interface additions: the host builds the selection with `rt::LoadSelection(archives)` once (keep the SelectionConfig alive; the processor's +0x9eb0 points at `selection()`), and for
+the aim-view picks supplies the four view-cone floats (0x99e78f0 ..) from MSM2's settings; `rt::ViewLine` needs only the processor image.
