@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE occlusion.cpp)
+target_sources(msm2port PRIVATE occlusion.cpp pick.cpp)

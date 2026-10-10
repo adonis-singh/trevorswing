@@ -7,3 +7,4 @@ function(rt_oracle name)
 endfunction()
 
 rt_oracle(rangedtarget_occlusion_oracle occlusion_oracle.cpp)
+rt_oracle(rangedtarget_pick_oracle pick_oracle.cpp)

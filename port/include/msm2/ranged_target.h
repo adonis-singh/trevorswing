@@ -6,6 +6,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 
 #include "msm2/math.h"
@@ -34,6 +35,7 @@ constexpr size_t kQueryCount = 0xa1f0;         // u8
 constexpr size_t kQueries = 0xa1f4;            // records of 0x38 bytes (struct Query)
 constexpr size_t kOccluders = 0xe5bc;          // 0x80 records of 0x34 bytes (struct Occluder)
 constexpr size_t kOccluderCount = 0xffbc;      // u8
+constexpr size_t kTargetMask = 0xa198;         // u32: the TargetData bits the current pick accepts
 }  // namespace off
 
 constexpr size_t kCandidateStride = 0x38;
@@ -46,16 +48,61 @@ namespace cand {
 constexpr size_t kHandle18 = 0x18, kHandle1c = 0x1c, kActorHandle = 0x24, kTypeMask = 0x2a, kFlags30 = 0x30;
 }
 
+struct ScoreOut;
+
 // Every MSM2 call the ported functions make. Handles are the 4-byte values in the image (generation << 20 | index);
 // actors and components are opaque nonzero ids, 0 for none.
 struct Engine {
   virtual ~Engine() = default;
-  virtual uint64_t ActorFromHandle(uint32_t handle) = 0;                  // 0x28a8970
-  virtual uint64_t ComponentFromHandle(uint32_t handle) = 0;              // 0x29bd7b0
-  virtual bool ComponentFlags(uint64_t component, uint32_t mask) = 0;     // 0xf6cb90: [component + 0x98] & mask
-  virtual Vec3 ActorPosition(uint64_t actor) = 0;                         // 0x378800: [[actor] + 0x30]
-  virtual float ComponentRadius(uint64_t component) = 0;                  // [component + 0x78]
+  // A call the user of the port did not answer (an oracle stubs only the calls its function makes).
+  [[noreturn]] static void Unanswered() { std::abort(); }
+  virtual uint64_t ActorFromHandle(uint32_t /*handle*/) { Unanswered(); }                  // 0x28a8970
+  virtual uint64_t ComponentFromHandle(uint32_t /*handle*/) { Unanswered(); }              // 0x29bd7b0
+  virtual bool ComponentFlags(uint64_t /*component*/, uint32_t /*mask*/) { Unanswered(); }     // 0xf6cb90: [component + 0x98] & mask
+  virtual Vec3 ActorPosition(uint64_t /*actor*/) { Unanswered(); }                         // 0x378800: [[actor] + 0x30]
+  virtual float ComponentRadius(uint64_t /*component*/) { Unanswered(); }                  // [component + 0x78]
+  // The handle map (0x3093b20): the value slot of `key` in the map at `map`, null when absent. Values are bytes (indices).
+  virtual const uint8_t* HandleMapFind(const uint8_t* /*map*/, uint32_t /*key*/) { Unanswered(); }
+  // A pick's score callback, the function pointer in the pick record's first word (0x10e0190, 0x10e0c40, ...): sets out.score
+  // and may set out.flags bit 0. The processor ports of the callbacks answer here by pointer value.
+  virtual void Score(uint64_t /*callback*/, uint8_t* /*processor*/, ScoreOut* /*out*/, const uint8_t* /*query*/, const uint8_t* /*record*/) { Unanswered(); }
 };
+
+// What a score callback writes through its float* argument: the score and (in the byte after it) a flag, bit 0.
+struct ScoreOut {
+  float score;
+  uint8_t flags;
+};
+
+// Dynamic array of the native config layout (0x3098730): the u64 at the array is a pointer, or, when negative, a 32-bit offset
+// from the array object itself.
+inline const uint8_t* DynArrayData(const uint8_t* array) {
+  const int64_t v = rd<int64_t>(array, 0);
+  return v >= 0 ? reinterpret_cast<const uint8_t*>(v) : array + int32_t(v);
+}
+
+// Pick record fields (the record 0x10e1020 / 0x10e11a0 take: a stack object of 0x10da470 and the setups): +0x00 score
+// callback, +0x1c actor handle of the hero's own target, +0x20 its sub-location (-1 any), +0x28 the PerActionData entry
+// (0x10e11a0), +0x78 pick type, +0x7b stick instance-type index.
+namespace rec {
+constexpr size_t kCallback = 0x00, kOwnHandle = 0x1c, kOwnSub = 0x20, kPerAction = 0x28, kType = 0x78, kInstanceType = 0x7b;
+}
+
+// 0x10e3380: the camera's projection (4x4 at +0x100) of a point: x, y, z divided by w, and w.
+Vec4 Project(const uint8_t* camera, const Vec3& point);
+
+// 0x10d2f20: the collider slot (0x568 bytes at +0x58) of target `handle`: from `index`, or from the handle map at +0x2b590 when
+// it is -1; null when the slot's handle (+0x64) is another one or the map has none.
+const uint8_t* ColliderSlot(const uint8_t* collider, uint32_t handle, int32_t index, Engine& engine);
+
+// 0x10e11a0: finds the PerActionData entry (selection +0x4c8, 0x20 bytes each, Actions at +8) whose Actions has the record's pick
+// type, stores it in record +0x28 (0 without) and, with `adoptStickType`, takes its null-stick (+0x10, enabled +0xd) or stick
+// (+0x14 / +0x18) instance-type index for record +0x7b when it is below the instance-type count (+0x4c0).
+void FindPerAction(const uint8_t* processor, uint8_t* record, bool adoptStickType);
+
+// 0x10e1020: runs the record's score callback over the query list (+0xa1f4, +0xa1f0 entries) and writes the best entry's
+// {handle, candidate index, sub-location} into out[3] (handle 0 when the winning score set the callback's flag bit).
+void BestPick(uint8_t* processor, const uint8_t* record, uint8_t* out, Engine& engine);
 
 // 0x10e5eb0: the occlusion pass (batch A through 0x10d83b0, after the update's 0x10e72b0 / 0x10e3bd0 / ... stages).
 void Occlusion(uint8_t* processor, Engine& engine);
