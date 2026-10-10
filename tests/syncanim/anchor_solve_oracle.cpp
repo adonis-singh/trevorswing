@@ -47,6 +47,7 @@ void setup(Rng& r, int which) {
   Script& s = S();
   s.w = &w;
   s.seed = r.next();
+  gSpecialPct = r.chance(12) ? 12 : 2;
   for (size_t o = 0; o < sizeof w; o += 4) put<uint32_t>(reinterpret_cast<uint8_t*>(&w) + o, uint32_t(r.next()));
   init_modifier_vtable(w);
   SyncedAnimManager& m = *reinterpret_cast<SyncedAnimManager*>(w.mgr);
@@ -85,6 +86,32 @@ void setup(Rng& r, int which) {
     put<uint32_t>(go + 4, r.chance(25) ? 0x2000000u | uint32_t(r.next()) : uint32_t(r.next()) & ~0x2000000u);
     go[0x36c] = r.chance(70) ? 0 : uint8_t(r.next());
     put<uint64_t>(go + 0x50, uint64_t(w.graphs[r.below(kOwners)]));
+  }
+  // boundary sampling: a short way to steer by (0.05), a heading and a turn axis near their limits
+  const Participant& rh = m.part[m.hostIndex];
+  if (m.hostIndex != 0 && (m.mode == 2 || m.mode == 3) && r.chance(15)) {
+    const Mat4& X = rh.xform;
+    const sf px = rh.localPoint.x, py = rh.localPoint.y, pz = rh.localPoint.z;
+    const Vec3 p{float((py * X.r[1].x + px * X.r[0].x) + (pz * X.r[2].x + X.r[3].x)),
+                 float((px * X.r[0].y + py * X.r[1].y) + (pz * X.r[2].y + X.r[3].y)),
+                 float((py * X.r[1].z + px * X.r[0].z) + (pz * X.r[2].z + X.r[3].z))};
+    static const float L[] = {0.03f, 0.0499f, 0.05f, 0.0501f, 0.07f, 1e-4f};
+    const float l = L[r.below(6)];
+    const Vec3 B = {p.x - l, p.y - (m.mode == 3 ? l * 0.3f : 0.0f), p.z};
+    Participant& r0 = m.part[0];
+    if (m.kind == 0) r0.xform.r[3] = {B.x, B.y, B.z, 1.0f};
+    else r0.locator2.r[3] = {B.x, B.y, B.z, 1.0f};
+  }
+  if (r.chance(10)) {  // the heading's length near 1e-4 .. 1e-3
+    Participant& r0 = m.part[0];
+    const float e = r.chance(50) ? 1.5e-4f : 8e-4f;
+    r0.locator0.r[3].x = e * r.uni(0.7f, 1.4f), r0.locator0.r[3].z = e * r.uni(0.7f, 1.4f);
+  }
+  if (r.chance(10)) {  // the pose's offset from the second frame's point near 0.05
+    Participant& r0 = m.part[0];
+    const float e = r.chance(50) ? 0.05f : 0.049f;
+    r0.posePos = {r0.posB.x + e, r0.posB.y, r0.posB.z};
+    r0.poseQuat = {0, 0, 0, 1}, r0.quatB = {0, 0, 0, 1};
   }
   (void)which;
 }

@@ -33,10 +33,14 @@ struct Rng {
   uint32_t below(uint32_t n) { return uint32_t(next() % n); }
 };
 inline float ext(Rng& r) {
-  static const float k[] = {0.0f, -0.0f, 1.0f, -1.0f, 1e-4f, 0.1f, 1e30f, -1e30f, INFINITY, -INFINITY, NAN};
-  return k[r.next() % 11];
+  static const float k[] = {0.0f, -0.0f, 1.0f, -1.0f, 1e-4f, 0.1f, 1e30f, -1e30f, INFINITY, -INFINITY, NAN,
+                            __builtin_bit_cast(float, 0x7fc00001u), __builtin_bit_cast(float, 0xffc00002u),
+                            __builtin_bit_cast(float, 0x7fc12345u), __builtin_bit_cast(float, 0xffffffffu)};
+  return k[r.next() % 15];
 }
-inline float pick(Rng& r, float lo, float hi) { return r.chance(2) ? ext(r) : r.uni(lo, hi); }
+// The share (percent) of floats drawn from ext(); a case may raise it.
+inline int gSpecialPct = 2;
+inline float pick(Rng& r, float lo, float hi) { return r.chance(gSpecialPct) ? ext(r) : r.uni(lo, hi); }
 inline Vec3 vec(Rng& r, float m) { return {pick(r, -m, m), pick(r, -m, m), pick(r, -m, m)}; }
 inline Quat quat(Rng& r) {
   if (r.chance(4)) return {pick(r, -1, 1), pick(r, -1, 1), pick(r, -1, 1), pick(r, -1, 1)};
