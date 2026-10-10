@@ -42,13 +42,17 @@ enum Call : uint32_t {
   kStateExit = 1, kIkTarget, kIkReset, kIk2Target, kOwnerClear, kBaseMsg, kLookup, kRead, kGraphVar, kDriverUpdate, kRequestClip, kMoverUpdate,
   kTime, kOwnerFlag, kOwnerMode, kInit, kMsgClass, kTimerSet, kDriverEnter, kWeapon, kPicker, kBaseExit, kC208Exit, kMgrExit, kProcLookup,
   kTimerStart, kTm6f8, kTm700, kMgrA, kMgrOver, kGround, kCfg, kAnimDone, kTm6f0, kComp, kTmIdle, kRegistry,
+  kStateEnter, kOwner3, kOwner1, kAim, kHandleGet, kPin, kTag, kDirTag, kStance, kStanceGet, kStanceSet2, kSlotObj, kGraphVarGet, kRange, kC2c8,
+  kIkBlend, kIkEnable, kIkDisable,
 };
 
 struct Ctx {
   std::vector<uint8_t> log[2];
   alignas(16) uint8_t proc[0x110] = {}, procP[0x110] = {}, cache[0x300] = {}, graph[0x100] = {}, c208[0x20] = {}, mgr[0x900] = {},
                       owner[0x900] = {}, c310[0x20] = {}, c318[0xa0] = {}, c128[0x80] = {}, mover[0x200] = {}, holder[0x20] = {},
-                      tm[0x20] = {}, entity[0x500] = {}, actor[0x100] = {}, comp[0x80] = {}, msgObj[0x20] = {};
+                      tm[0x20] = {}, entity[0x500] = {}, entity2[0x500] = {}, actor[0x100] = {}, comp[0x80] = {}, msgObj[0x20] = {}, weaponObj[0x20] = {},
+                      slotObj[0x80] = {}, c98[0x80] = {}, c2c8[0x20] = {}, comp1f0[0x20] = {};
+  const void* weaponVt[0x100] = {};
   alignas(16) Mat4 xf;
   const void* tmVt[0x100] = {};
   const uint8_t* base = nullptr;
@@ -56,7 +60,8 @@ struct Ctx {
   bool a[16];
   float f[4];
   uint32_t u[4];
-  bool hasEntity, hasComp, msgOk1, msgOk2;
+  bool hasEntity, hasEntity2, hasComp, msgOk1, msgOk2, weaponOk, slotOk, c2c8Ok;
+  uint32_t graphVar1, graphVar2;
 } c;
 
 void put_bytes(int who, const void* p, size_t n) {
@@ -127,7 +132,10 @@ MSABI uint64_t s_msgClass(const char* name) {
 }
 MSABI void s_timerSet(void* t, float v) { call(1, kTimerSet), val(1, bits(v)); }
 MSABI void s_driverEnter(void*, const void*) { call(1, kDriverEnter); }
-MSABI void* s_weapon(void* m, uint32_t h) { need(m == c.mgr), call(1, kWeapon), val(1, h); return nullptr; }
+MSABI void* s_weapon(void* m, uint32_t h) {
+  call(1, kWeapon), val(1, h);
+  return c.weaponOk ? c.weaponObj : nullptr;
+}
 MSABI void s_picker(void* p, uint8_t a, uint32_t b, uint32_t d) { need(p == c.c208), call(1, kPicker), val(1, a), val(1, b), val(1, d); }
 MSABI void s_baseExit(void*, const void*) { call(1, kBaseExit); }
 MSABI void s_c208Exit(void* p) { need(p == c.c208), call(1, kC208Exit); }
@@ -177,11 +185,60 @@ MSABI bool s_tmIdle(void* tm, uint32_t a, uint32_t b, uint32_t d, uint8_t e5, ui
 MSABI void* s_registry(void* reg, uint32_t h) {
   need(uint64_t(reg) - uint64_t(c.base) == 0xba9da60);
   call(1, kRegistry), val(1, h);
+  if (h == c.u[1]) return c.hasEntity2 ? c.entity2 : nullptr;
   return c.hasEntity ? c.entity : nullptr;
 }
+MSABI void s_stateEnter(void*, const void*) { call(1, kStateEnter); }
+MSABI void s_owner3(void* o, uint8_t m) { need(o == c.owner), call(1, kOwner3), val(1, m); }
+MSABI void s_owner1(void* o, uint32_t m) { need(o == c.owner), call(1, kOwner1), val(1, m); }
+MSABI float* s_aim(void* w, float* out, uint32_t slot, const float* from) {
+  need(w == c.weaponObj);
+  call(1, kAim), val(1, slot), val(1, bits(from[0])), val(1, bits(from[1])), val(1, bits(from[2]));
+  out[0] = c.f[0], out[1] = c.f[1], out[2] = c.f[3];
+  return out;
+}
+MSABI uint32_t* s_handleGet(void* g, uint32_t* out, uint32_t z) {
+  need(g == c.graph + 0x70);
+  call(1, kHandleGet), val(1, z);
+  *out = c.u[1];
+  return out;
+}
+MSABI void s_pin(void* e, uint32_t var, uint8_t on) {
+  need(e == c.entity2);
+  call(1, kPin), val(1, var), val(1, on);
+}
+MSABI void s_tag(void* g, uint32_t var, uint32_t tag) { need(g == c.graph), call(1, kTag), val(1, var), val(1, tag); }
+MSABI void s_dirTag(void*, const float* d, uint32_t a, uint8_t b, float cosv, uint64_t z) {
+  call(1, kDirTag), val(1, bits(d[0])), val(1, bits(d[1])), val(1, bits(d[2])), val(1, a), val(1, b), val(1, bits(cosv)), val(1, z);
+}
+MSABI void s_stance(void* comp, uint32_t v) { need(comp == c.comp1f0), call(1, kStance), val(1, v); }
+MSABI uint32_t s_stanceGet(void* comp) { return need(comp == c.comp1f0), call(1, kStanceGet), c.u[2]; }
+MSABI void s_stanceSet2(void* comp, uint32_t v) { need(comp == c.comp1f0), call(1, kStanceSet2), val(1, v); }
+MSABI void* s_slotObj(void* w, uint32_t slot) {
+  need(w == c.weaponObj);
+  call(1, kSlotObj), val(1, slot);
+  return c.slotOk ? c.slotObj : nullptr;
+}
+MSABI uint32_t s_graphVarGet(void* g, uint32_t var) {
+  need(g == c.graph);
+  call(1, kGraphVarGet), val(1, var);
+  return var == 0x6341694 ? c.graphVar1 : c.graphVar2;
+}
+MSABI float s_range(void*, void* e, uint32_t hash) {
+  need(e == c.entity);
+  call(1, kRange), val(1, hash);
+  return c.f[3];
+}
+MSABI bool s_c2c8(void* p) { return need(p == c.c2c8), call(1, kC2c8), c.c2c8Ok; }
+MSABI void s_ikBlend(void* p, uint32_t target, uint8_t on, uint8_t flag, uint8_t z, float a, float b, uint32_t tail) {
+  need(p == c.c318);
+  call(1, kIkBlend), val(1, target), val(1, on), val(1, flag), val(1, z), val(1, bits(a)), val(1, bits(b)), val(1, tail);
+}
+MSABI void s_ikEnable(void* p) { need(p == c.c318), call(1, kIkEnable); }
+MSABI void s_ikDisable(void* p) { need(p == c.c318), call(1, kIkDisable); }
 
 // ---- the port's side
-struct Port final : StationaryProcExitEnv, StationaryProcMsgEnv, StationaryBatchEnv, StationaryLocalEnv {
+struct Port final : StationaryProcEnterEnv, StationaryProcExitEnv, StationaryProcMsgEnv, StationaryBatchEnv, StationaryLocalEnv {
   // clip
   bool HasGraph() override { return ld<uint64_t>(c.cache + 0x50) != 0; }  // proc +0xf0 and driver +0x128 are the same cache
   bool ClipEntity(uint32_t h, float* f400, float* f3f4) override {
@@ -191,11 +248,76 @@ struct Port final : StationaryProcExitEnv, StationaryProcMsgEnv, StationaryBatch
     *f3f4 = ld<float>(c.entity + 0x3f4);
     return true;
   }
-  // proc exit
+  // proc enter
+  void StateOnEnter() override { call(0, kStateEnter); }
+  void OwnerMode(uint32_t m) override { call(0, kOwner3), val(0, uint8_t(m)); }
+  void OwnerMode1() override { call(0, kOwner1), val(0, 1u); }
+  uint64_t WeaponOf(uint32_t h) override {
+    call(0, kWeapon), val(0, h);
+    return c.weaponOk ? uint64_t(c.weaponObj) : 0;
+  }
+  void ActorFrame(Vec3* fwd, Vec3* pos) override {
+    const uint8_t* m = ld<const uint8_t*>(c.actor);
+    if (!m) m = c.base + 0xa019980;
+    *fwd = ld<Vec3>(m + 0x20);
+    *pos = ld<Vec3>(m + 0x30);
+  }
+  Vec3 WeaponAim(uint64_t, uint32_t slot, const Vec3& from) override {
+    call(0, kAim), val(0, slot), val(0, bits(from.x)), val(0, bits(from.y)), val(0, bits(from.z));
+    return {c.f[0], c.f[1], c.f[3]};
+  }
+  uint64_t GraphEntity() override {
+    call(0, kHandleGet), val(0, 0u);
+    call(0, kRegistry), val(0, c.u[1]);
+    return c.hasEntity2 ? uint64_t(c.entity2) : 0;
+  }
+  void EntityPin(uint64_t, uint32_t var) override { call(0, kPin), val(0, var), val(0, uint8_t(1)); }
+  void SetTag(uint32_t var, uint32_t tag) override { call(0, kTag), val(0, var), val(0, tag); }
+  void DirectionTag(const Vec3& d) override {
+    call(0, kDirTag), val(0, bits(d.x)), val(0, bits(d.y)), val(0, bits(d.z)), val(0, 0u), val(0, uint8_t(1)), val(0, bits(0.707f)),
+        val(0, uint64_t(0));
+  }
+  void SetStance(uint32_t v) override { call(0, kStance), val(0, v); }
+  uint32_t StanceValue() override { return call(0, kStanceGet), c.u[2]; }
+  void StanceSet2(uint32_t v) override { call(0, kStanceSet2), val(0, v); }
+  bool WeaponSlotF74(uint64_t, uint32_t slot, uint32_t* f74) override {
+    call(0, kSlotObj), val(0, slot);
+    if (!c.slotOk) return false;
+    *f74 = ld<uint32_t>(c.slotObj + 0x74);
+    return true;
+  }
+  uint32_t GraphVar(uint32_t var) override { return call(0, kGraphVarGet), val(0, var), var == 0x6341694 ? c.graphVar1 : c.graphVar2; }
+  bool ClipRange(uint32_t h, float* range) override {
+    call(0, kRegistry), val(0, h);
+    if (h == c.u[1] ? !c.hasEntity2 : !c.hasEntity) return false;
+    call(0, kRange), val(0, 0x3bff28c9u);
+    *range = c.f[3];
+    return true;
+  }
+  bool HasCache98() override { return ld<uint64_t>(c.cache + 0x98) != 0; }
+  void Cache98Set() override { put<uint32_t>(c.c98 + 0x6c, 0x63e3d5e8u); }
+  bool Cache2c8Test() override {
+    if (!ld<uint64_t>(c.cache + 0x2c8)) return false;
+    call(0, kC2c8);
+    return c.c2c8Ok;
+  }
+  void IkBlend(uint32_t target, uint8_t on, uint8_t flag, float a, float b, uint32_t tail) override {
+    call(0, kIkBlend), val(0, target), val(0, on), val(0, flag), val(0, uint8_t(0)), val(0, bits(a)), val(0, bits(b)), val(0, tail);
+  }
+  void IkEnable() override {
+    call(0, kIkEnable);
+    put<uint32_t>(c.c318 + 0x68, 1u);
+    c.c318[0x9d] = 1;
+  }
+  void IkDisable() override { call(0, kIkDisable); }
   void StateOnExit() override { call(0, kStateExit); }
   bool HasIk() override { return ld<uint64_t>(c.cache + 0x318) != 0; }
   void IkTarget(uint32_t t, uint32_t on) override { call(0, kIkTarget), val(0, t), val(0, on); }
-  void IkReset() override { call(0, kIkReset); }
+  void IkReset() override {
+    call(0, kIkReset);
+    put<uint32_t>(c.c318 + 0x68, 0u);
+    c.c318[0x9d] = 0;
+  }
   bool HasIk2() override { return ld<uint64_t>(c.cache + 0x310) != 0; }
   void Ik2Target(uint32_t t, uint32_t on) override { call(0, kIk2Target), val(0, t), val(0, on); }
   bool HasOwner() override { return ld<uint64_t>(c.cache + 0xd0) != 0; }
@@ -294,7 +416,14 @@ void randomWorld(Rng& r) {
   for (float& v : c.f) v = pick(r, -4, 4);
   c.f[2] = r.chance(20) ? 0.0f : pick(r, -1, 1);
   for (uint32_t& v : c.u) v = uint32_t(r.next());
-  c.hasEntity = r.chance(75), c.msgOk1 = r.chance(80), c.msgOk2 = r.chance(80);
+  c.hasEntity = r.chance(75), c.hasEntity2 = r.chance(70), c.msgOk1 = r.chance(80), c.msgOk2 = r.chance(80);
+  c.weaponOk = r.chance(75), c.slotOk = r.chance(75), c.c2c8Ok = r.chance(60);
+  c.graphVar1 = r.chance(30) ? 0xdbbbceafu : uint32_t(r.next()), c.graphVar2 = r.chance(50) ? 0x4655a8c0u : uint32_t(r.next());
+  put<uint32_t>(c.slotObj + 0x74, r.chance(50) ? 0 : uint32_t(r.next()));
+  put<uint32_t>(c.c318 + 0x68, uint32_t(r.next()));
+  c.c318[0x9d] = uint8_t(r.next());
+  put<uint32_t>(c.c98 + 0x6c, uint32_t(r.next()));
+  c.f[3] = r.chance(15) ? ext(r) : r.uni(-1, 2);
   put<float>(c.entity + 0x400, pick(r, 0, 2));
   put<float>(c.entity + 0x3f4, pick(r, 0, 2));
   put<uint32_t>(c.comp + 0x50, r.chance(50) ? 0 : uint32_t(r.next()));
@@ -307,6 +436,7 @@ void randomWorld(Rng& r) {
   put<uint8_t>(c.mover + 0x150, r.chance(50) ? 0 : uint8_t(r.next()));
   c.xf = {};
   c.xf.r[2] = {pick(r, -1, 1), pick(r, -1, 1), pick(r, -1, 1), 0.0f};
+  c.xf.r[3] = {pick(r, -100, 100), pick(r, -100, 100), pick(r, -100, 100), 1.0f};
   if (r.chance(6)) {  // an infinity beside a NaN: two different NaN payloads meet in the normalisation
     const float inf = r.chance(50) ? INFINITY : -INFINITY, nan = std::bit_cast<float>(r.chance(50) ? 0x7fc00001u : 0xffc00002u);
     if (r.chance(50)) c.xf.r[2].x = inf, c.xf.r[2].z = nan;
@@ -319,6 +449,8 @@ void randomWorld(Rng& r) {
   put64(c.cache + 0xd0, r.chance(90) ? c.owner : nullptr);
   put64(c.cache + 0x310, r.chance(70) ? c.c310 : nullptr);
   put64(c.cache + 0x318, r.chance(70) ? c.c318 : nullptr);
+  put64(c.cache + 0x98, r.chance(70) ? c.c98 : nullptr);
+  put64(c.cache + 0x2c8, r.chance(70) ? c.c2c8 : nullptr);
   put64(c.cache + 0x128, r.chance(70) ? c.c128 : nullptr);
   put64(c.cache + 0xf8, r.chance(70) ? c.mover : nullptr);
 }
@@ -345,7 +477,12 @@ int main(int argc, char** argv) {
       {0x119f3f0, (const void*)&s_procLookup}, {0x14563e0, (const void*)&s_timerStart}, {0x115dfb0, (const void*)&s_mgrA},
       {0x115e000, (const void*)&s_mgrOver},   {0x11a0420, (const void*)&s_ground},    {0x107db70, (const void*)&s_cfg},
       {0x3673dc0, (const void*)&s_animDone},  {0x29bd860, (const void*)&s_comp},       {0x29bea20, (const void*)&s_comp},
-      {0x28b6720, (const void*)&s_registry},
+      {0x28b6720, (const void*)&s_registry},    {0x3673ab0, (const void*)&s_stateEnter}, {0x115ca20, (const void*)&s_owner3},
+      {0x115cbb0, (const void*)&s_owner1},      {0x28d2480, (const void*)&s_handleGet},   {0x28daca0, (const void*)&s_pin},
+      {0x28ce990, (const void*)&s_tag},         {0x119ed90, (const void*)&s_dirTag},      {0xfbb0a0, (const void*)&s_stance},
+      {0xfb9780, (const void*)&s_stanceGet},    {0xfbb0e0, (const void*)&s_stanceSet2},   {0x185a9b0, (const void*)&s_slotObj},
+      {0x28cc260, (const void*)&s_graphVarGet}, {0x3257000, (const void*)&s_range},       {0x1098170, (const void*)&s_c2c8},
+      {0x325e780, (const void*)&s_ikBlend},     {0x3260820, (const void*)&s_ikEnable},    {0x3260850, (const void*)&s_ikDisable},
   };
   for (auto [a, fn] : patches) o.exe.patch_jump(a, fn);
   c.tmVt[0x68 / 8] = (const void*)&s_tmIdle;
@@ -354,9 +491,15 @@ int main(int argc, char** argv) {
   c.tmVt[0x700 / 8] = (const void*)&s_tm700;
   put64(c.tm, c.tmVt);
   put64(c.cache + 0x80, c.holder);
+  c.weaponVt[0x418 / 8] = (const void*)&s_aim;
+  put64(c.weaponObj, c.weaponVt);
+  put64(c.cache + 0x1f0, c.comp1f0);
+  put64(c.cache + 0x98, c.c98);
+  put64(c.cache + 0x2c8, c.c2c8);
   put64(c.proc + 0xf0, c.cache);
   put64(c.actor + 0x88, nullptr);  // the component lookup variant is chosen by [actor+0x88]: both are stubs
 
+  auto o_pEnter = o.fn<MSABI void (*)(void*, const void*)>(0x13710e0);
   auto o_exit = o.fn<MSABI void (*)(void*)>(0x13715a0);
   auto o_msg = o.fn<MSABI void (*)(void*, void*)>(0x1371660);
   auto o_batch = o.fn<MSABI void (*)(void**, uint32_t, float)>(0x13717b0);
@@ -366,8 +509,8 @@ int main(int argc, char** argv) {
   auto o_lexit = o.fn<MSABI void (*)(void*, const void*)>(0x1371f30);
   auto o_check = o.fn<MSABI bool (*)(void*)>(0x13720e0);
 
-  enum Fn { kPExit, kMsg, kBatch, kClip, kInit, kEnter, kLExit, kCheck, kFns };
-  static const char* names[kFns] = {"proc OnExit 0x13715a0", "vf15 0x1371660", "batch 0x13717b0", "clip 0x1371980",
+  enum Fn { kPEnter, kPExit, kMsg, kBatch, kClip, kInit, kEnter, kLExit, kCheck, kFns };
+  static const char* names[kFns] = {"proc OnEnter 0x13710e0", "proc OnExit 0x13715a0", "vf15 0x1371660", "batch 0x13717b0", "clip 0x1371980",
                                     "vf10 0x1371ed0",        "OnEnter 0x1371fb0", "Local OnExit 0x1371f30", "vf12 0x13720e0"};
   alignas(16) static uint8_t lo[sizeof(StationaryFireLocal)], lp[sizeof(StationaryFireLocal)];
   static Port port;
@@ -404,15 +547,31 @@ int main(int argc, char** argv) {
       if (f == kClip) put64(c.cache + 0x50, r.chance(90) ? c.graph : nullptr);
       if (f == kMsg) put64(c.cache + 0x50, c.graph);  // vf15 does not check [cache+0x50]
       if (f == kBatch) put64(c.cache + 0xd0, c.owner), put64(c.cache + 0x50, c.graph);
+      if (f == kPEnter) {
+        put64(c.cache + 0xd0, c.owner), put64(c.cache + 0x50, c.graph), put64(c.proc + 0x10, c.actor), put64(c.procP + 0x10, c.actor);
+      }
       if (f == kEnter) put64(c.cache + 0xd8, c.mgr), put64(c.cache + 0x50, c.graph), put64(c.cache + 0x208, c.c208);
       uint64_t got = 0, want = 0;
-      uint8_t graph0[sizeof c.graph], graphWant[sizeof c.graph];
+      uint8_t graph0[sizeof c.graph], graphWant[sizeof c.graph], c3180[sizeof c.c318], c318Want[sizeof c.c318], c980[sizeof c.c98],
+          c98Want[sizeof c.c98];
       std::memcpy(graph0, c.graph, sizeof graph0);
+      std::memcpy(c3180, c.c318, sizeof c3180);
+      std::memcpy(c980, c.c98, sizeof c980);
       auto rewindGraph = [&] {
         std::memcpy(graphWant, c.graph, sizeof graphWant);
         std::memcpy(c.graph, graph0, sizeof graph0);
+        std::memcpy(c318Want, c.c318, sizeof c318Want);
+        std::memcpy(c.c318, c3180, sizeof c3180);
+        std::memcpy(c98Want, c.c98, sizeof c98Want);
+        std::memcpy(c.c98, c980, sizeof c980);
       };
       switch (f) {
+        case kPEnter:
+          c.thisL = c.proc;
+          o_pEnter(c.proc, req);
+          rewindGraph();
+          StationaryProcOnEnter(*reinterpret_cast<StationaryFireProc*>(c.procP), req, port);
+          break;
         case kPExit:
           o_exit(c.proc);
           rewindGraph();
@@ -466,6 +625,8 @@ int main(int argc, char** argv) {
       k.eq_bytes({lp, sizeof lp}, {lo, sizeof lo}, names[f], i);
       k.eq_bytes({c.procP, sizeof c.procP}, {c.proc, sizeof c.proc}, names[f], i);
       k.eq_bytes({c.graph, sizeof c.graph}, {graphWant, sizeof graphWant}, names[f], i);
+      k.eq_bytes({c.c318, sizeof c.c318}, {c318Want, sizeof c318Want}, names[f], i);
+      k.eq_bytes({c.c98, sizeof c.c98}, {c98Want, sizeof c98Want}, names[f], i);
       hits[f] += c.log[1].size();
     }
   }

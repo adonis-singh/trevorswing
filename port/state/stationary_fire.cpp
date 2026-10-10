@@ -1,4 +1,5 @@
 // HeroStateStationaryFire / HeroStateStationaryFireLocal (msm2/state_stationary_fire.h), from the disassembly.
+#include <bit>
 #include <cstring>
 
 #include "msm2/math.h"
@@ -19,6 +20,74 @@ bool StationaryClipReached(const StationaryFireProc& p, StationaryClipEnv& env) 
   float f400, f3f4;
   if (!env.ClipEntity(p.graphHandle, &f400, &f3f4)) return false;
   return float(sf(f400) * sf(f3f4)) >= p.clipLimit;  // vcomiss; setae: unordered is false
+}
+
+void StationaryProcOnEnter(StationaryFireProc& p, const uint8_t* request, StationaryProcEnterEnv& env) {
+  env.StateOnEnter();
+  std::memcpy(&p.anim, request + 0x23, 4);
+  p.restore = 0;
+  env.OwnerMode(3);
+  env.OwnerMode1();
+  uint32_t weaponHandle, slot;
+  std::memcpy(&weaponHandle, request + 0x27, 4);
+  std::memcpy(&slot, request + 0x2b, 4);
+  const uint64_t weapon = env.WeaponOf(weaponHandle);
+  Vec3 forward, position;
+  env.ActorFrame(&forward, &position);
+  const Vec3 aim = weapon ? env.WeaponAim(weapon, slot, position) : forward;
+  if (const uint64_t entity = env.GraphEntity()) {
+    env.EntityPin(entity, 0xe2e03384);
+    env.EntityPin(entity, 0x4548da6);
+    env.EntityPin(entity, 0x3b8958d4);
+    env.EntityPin(entity, 0x5398d53b);
+  }
+  env.SetTag(0xe2e03384, 0x93ecf2a);
+  env.DirectionTag(aim);
+  env.SetStance(0x28320e0e);
+  env.StanceSet2(env.StanceValue());
+  if (p.anim == 0 && weapon) {
+    uint32_t f74;
+    if (env.WeaponSlotF74(weapon, slot, &f74)) {
+      p.anim = f74;
+      if (f74 != 0) env.OwnerMode(2);
+    }
+  }
+  if (p.anim == 0) {
+    const uint32_t character = env.CharacterF50();
+    if (env.GraphVar(0x6341694) == 0xdbbbceaf) {
+      p.anim = 0x1902089f;
+      p.restore = 1;
+    } else if (character == 0) {
+      p.anim = 0x1622dd14;
+      p.restore = 1;
+    } else {
+      p.anim = kDefaultClip;
+    }
+  }
+  p.graphHandle = env.RequestClip(p.anim);
+  float range;
+  if (env.ClipRange(p.graphHandle, &range)) {
+    p.clipLimit = range;
+    if (!(range >= 0.0f)) p.clipLimit = std::bit_cast<float>(0x7149f2cau);  // vcomiss; jae: unordered is below
+  }
+  if (env.HasCache98()) env.Cache98Set();
+  const uint32_t mode = env.GraphVar(0x557e5c21);
+  const bool c2c8 = env.Cache2c8Test();
+  if (c2c8 && mode == 0x4655a8c0) {
+    if (env.HasIk()) {
+      env.IkBlend(kIkTargetA, 1, 0, 1.0f, 1.0f, kIkTargetA);
+      env.IkBlend(kIkTargetB, 1, 0, 1.0f, 1.0f, 0xacad8f10);
+      env.IkEnable();
+      if (env.HasIk2()) {
+        env.Ik2Target(kIkTargetA, 0);
+        env.Ik2Target(kIkTargetB, 0);
+      }
+    }
+  } else if (env.HasIk()) {
+    env.IkDisable();
+    env.IkBlend(kIkTargetA, 1, 1, 0.45f, 0.45f, 0);
+    env.IkBlend(kIkTargetB, 1, 1, 0.45f, 0.45f, 0);
+  }
 }
 
 void StationaryProcOnExit(StationaryProcExitEnv& env) {

@@ -1,7 +1,7 @@
 // HeroStateStationaryFire (processor ClassInfo 0xb2523b0, vtable 0x5460d10) and HeroStateStationaryFireLocal (0xb2524a0, vtable
 // 0x5460e10): the hero's pose while the RB web shooter / a gadget fires on the ground. Recon: docs/re/web-shooter.md. Ported here: the
-// processor's OnExit 0x13715a0, vf15 0x1371660, the clip test 0x1371980 and batch 0x13717b0, and the Local's vf10 0x1371ed0, OnEnter 0x1371fb0, OnExit
-// 0x1371f30 and CheckTransitions 0x13720e0. Not ported: the processor's OnEnter 0x13710e0 and the Local's batches 0x1372400 / 0x13726d0.
+// processor's OnEnter 0x13710e0, OnExit 0x13715a0, vf15 0x1371660, the clip test 0x1371980 and batch 0x13717b0, and the Local's vf10 0x1371ed0, OnEnter 0x1371fb0, OnExit
+// 0x1371f30 and CheckTransitions 0x13720e0. The processor's OnEnter 0x13710e0 is ported too. Not ported: the Local's batches 0x1372400 / 0x13726d0.
 // Every MSM2 call is a virtual on the *Env interfaces, the MSM2 function in the comment.
 #pragma once
 #include <cstddef>
@@ -36,6 +36,42 @@ struct StationaryClipEnv {
   virtual bool ClipEntity(uint32_t handle, float* f400, float* f3f4) = 0;
 };
 bool StationaryClipReached(const StationaryFireProc& p, StationaryClipEnv& env);
+
+struct StationaryProcEnterEnv {
+  virtual ~StationaryProcEnterEnv() = default;
+  virtual void StateOnEnter() = 0;                         // State::OnEnter 0x3673ab0(this, request)
+  virtual void OwnerMode(uint32_t m) = 0;                  // 0x115ca20([cache+0xd0], m)
+  virtual void OwnerMode1() = 0;                           // 0x115cbb0([cache+0xd0], 1)
+  virtual uint64_t WeaponOf(uint32_t handle) = 0;          // 0x3747290(owner, handle): the weapon object or 0
+  virtual void ActorFrame(Vec3* forward, Vec3* position) = 0;  // rows 2 and 3 of [[this+0x10]] (0xa019980 without a transform)
+  // weapon vf+0x418(weapon, &out, slot, &position): the aim from the hero's position to the weapon's target.
+  virtual Vec3 WeaponAim(uint64_t weapon, uint32_t slot, const Vec3& position) = 0;
+  // 0x28d2480([cache+0x50]+0x70, &h, 0), 0x28b6720(0xba9da60, h): the graph layer's entity or 0.
+  virtual uint64_t GraphEntity() = 0;
+  virtual void EntityPin(uint64_t entity, uint32_t var) = 0;  // 0x28daca0(entity, var, 1)
+  virtual void SetTag(uint32_t var, uint32_t tag) = 0;     // 0x28ce990([cache+0x50], var, tag)
+  virtual void DirectionTag(const Vec3& dir) = 0;          // 0x119ed90(this, &dir, 0, 1, 0.707, 0)
+  virtual void SetStance(uint32_t stance) = 0;             // 0xfbb0a0([cache+0x1f0], stance)
+  virtual uint32_t StanceValue() = 0;                      // 0xfb9780([cache+0x1f0])
+  virtual void StanceSet2(uint32_t v) = 0;                 // 0xfbb0e0([cache+0x1f0], v)
+  virtual bool WeaponSlotF74(uint64_t weapon, uint32_t slot, uint32_t* f74) = 0;  // 0x185a9b0(weapon, slot)+0x74, false without
+  virtual uint32_t CharacterF50() = 0;                     // the actor's component 0xb1f0610 +0x50
+  virtual uint32_t GraphVar(uint32_t var) = 0;             // 0x28cc260([cache+0x50], var)
+  virtual uint32_t RequestClip(uint32_t clip) = 0;         // AnimGraph_Request 0x28c7080(graph, &out, clip, 0, -1.0, 0): the handle
+  virtual bool ClipRange(uint32_t handle, float* range) = 0;  // 0x28b6720 then 0x3257000(actor, entity, 0x3bff28c9): false without an entity
+  virtual bool HasCache98() = 0;                           // [cache+0x98] != null
+  virtual void Cache98Set() = 0;                           // [[cache+0x98]+0x6c] = 0x63e3d5e8
+  virtual bool Cache2c8Test() = 0;                         // [cache+0x2c8] != null ? 0x1098170(it) : false
+  virtual bool HasIk() = 0;                                // [cache+0x318] != null
+  // 0x325e780([cache+0x318], target, on, flag, 0, a, b, tail)
+  virtual void IkBlend(uint32_t target, uint8_t on, uint8_t flag, float a, float b, uint32_t tail) = 0;
+  virtual void IkEnable() = 0;                             // 0x3260820(c318), +0x68 = 1, +0x9d = 1
+  virtual void IkDisable() = 0;                            // 0x3260850(c318)
+  virtual bool HasIk2() = 0;                               // [cache+0x310] != null
+  virtual void Ik2Target(uint32_t target, uint32_t on) = 0;  // 0x3260310(c310, target, on)
+};
+// vf11 0x13710e0. request: +0x23 anim, +0x27 weapon handle, +0x2b slot.
+void StationaryProcOnEnter(StationaryFireProc& p, const uint8_t* request, StationaryProcEnterEnv& env);
 
 struct StationaryProcExitEnv {
   virtual ~StationaryProcExitEnv() = default;
