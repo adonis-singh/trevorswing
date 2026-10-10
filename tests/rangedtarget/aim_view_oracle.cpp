@@ -27,7 +27,7 @@ int main(int argc, char** argv) {
     put<Quat>(p0 + 0x9f40, {qa, qb, qc, qd});
     for (size_t off : {0xa074, 0xa078, 0xa07c, 0xa08c, 0xa090, 0xa094}) put<float>(p0 + off, r.f(-3, 3));
     put<float>(p0 + 0xa098, r.f(0, 30));
-    put<float>(p0 + 0xa070, r.f(0, 0.5f));
+    put<float>(p0 + 0xa070, r.chance(10) ? __builtin_bit_cast(float, 0x3e4ccccdu) : r.f(0, 0.5f));
     for (size_t off : {0x9f70, 0x9f74, 0x9f78}) put<float>(p0 + off, r.f(-s, s));
     for (int t2 = 0; t2 < 13; ++t2) {
       put<float>(p0 + 0xa0f8 + 8 * t2, r.chance(25) ? 0.0f : r.f(-1, 20, 6));
