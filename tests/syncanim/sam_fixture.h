@@ -127,7 +127,7 @@ inline Script& S() {
 
 enum Id : int {
   kResolve = 1, kGraphHandle, kLookupOwner, kInstance, kSetTag, kJoint, kSyncFlag, kIterBegin, kIterNext, kModInit,
-  kModSolve, kThread, kCurInst, kSetRate, kReleaseGraph, kEntity, kLayerTime, kClipRanges, kCompTag, kFromList, kFromTable, kQuery, kHostPick, kUpdPart, kPlace, kFinish, kOnPart,
+  kModSolve, kThread, kCurInst, kSetRate, kReleaseGraph, kEntity, kLayerTime, kClipRanges, kCompTag, kFromList, kFromTable, kQuery, kHostPick, kUpdPart, kPlace, kFinish, kOnPart, kLayerDur, kLayerRate, kSetLayerTime,
 };
 
 inline uint32_t bits(float f) { return __builtin_bit_cast(uint32_t, f); }
@@ -280,6 +280,28 @@ MSABI inline void s_onPart(void* m, void* rec) {
   s.call(kOnPart);
   s.put<uint64_t>(uint64_t(m));
   s.put<uint64_t>(uint64_t(rec));
+}
+MSABI inline float s_layerDur(void* comp, int layer) {
+  Script& s = S();
+  s.call(kLayerDur);
+  s.put<uint64_t>(uint64_t(comp));
+  s.put(layer);
+  return TimeAnswer() + 0.5f;
+}
+MSABI inline float s_layerRate(void* comp, int layer) {
+  Script& s = S();
+  s.call(kLayerRate);
+  s.put<uint64_t>(uint64_t(comp));
+  s.put(layer);
+  const uint64_t a = s.ans(kLayerRate);
+  return (a & 15) == 0 ? __builtin_bit_cast(float, uint32_t(a >> 8)) : 0.25f + float((a >> 40) * 0x1p-24) * 2.0f;
+}
+MSABI inline void s_setLayerTime(void* comp, float t, int zero) {
+  Script& s = S();
+  s.call(kSetLayerTime);
+  s.put<uint64_t>(uint64_t(comp));
+  s.put(bits(t));
+  s.put(zero);
 }
 MSABI inline void s_compTag(void* comp, uint32_t hash, uint32_t value) {
   Script& s = S();
@@ -517,6 +539,28 @@ struct PortEnv : SyncedEnv {
     s.put<uint64_t>(uint64_t(&m));
     s.put<uint64_t>(uint64_t(&rec));
   }
+  float LayerDuration(void* comp, int layer) override {
+    Script& s = S();
+    s.call(kLayerDur);
+    s.put<uint64_t>(uint64_t(comp));
+    s.put(layer);
+    return TimeAnswer() + 0.5f;
+  }
+  float LayerRate(void* comp, int layer) override {
+    Script& s = S();
+    s.call(kLayerRate);
+    s.put<uint64_t>(uint64_t(comp));
+    s.put(layer);
+    const uint64_t a = s.ans(kLayerRate);
+    return (a & 15) == 0 ? __builtin_bit_cast(float, uint32_t(a >> 8)) : 0.25f + float((a >> 40) * 0x1p-24) * 2.0f;
+  }
+  void SetLayerTime(void* comp, float t) override {
+    Script& s = S();
+    s.call(kSetLayerTime);
+    s.put<uint64_t>(uint64_t(comp));
+    s.put(bits(t));
+    s.put<int>(0);
+  }
   void SetComponentTag(void* comp, uint32_t hash, uint32_t value) override {
     Script& s = S();
     s.call(kCompTag);
@@ -602,6 +646,9 @@ inline void patch_engine() {
   e.patch_jump(0x29be8a0, (void*)&s_iterBegin);
   e.patch_jump(0x29be600, (void*)&s_iterNext);
   e.patch_jump(0x28cc1a0, (void*)&s_curInst);
+  e.patch_jump(0x28cc330, (void*)&s_layerDur);
+  e.patch_jump(0x28cc700, (void*)&s_layerRate);
+  e.patch_jump(0x28ce660, (void*)&s_setLayerTime);
   e.patch_jump(0x29bea20, (void*)&s_fromList);
   e.patch_jump(0x29bd860, (void*)&s_fromTable);
   e.patch_jump(0x28cb870, (void*)&s_query);

@@ -14,10 +14,10 @@ using namespace sam;
 namespace {
 
 enum Which { kFind, kDone, kJoin, kIdAt, kRate, kLocator, kXformCopy, kPlaying, kAllows, kWindow, kRelease, kQueue,
-             kRetime, kSelect, kPending, kLocators, kAddTag, kUpdate, kCount };
+             kRetime, kSelect, kPending, kLocators, kAddTag, kUpdate, kGuestTime, kRates, kCount };
 const char* kNames[kCount] = {"FindParticipant", "MarkGuestDone", "MarkPendingJoin", "IdAt", "Rate", "Locator",
                               "XformCopyOf", "IsPlaying", "Allows", "WindowOpen", "Release", "QueueAnchor", "Retime",
-                              "SelectAnchor", "ApplyPending", "UpdateLocators", "AddTag", "Update"};
+                              "SelectAnchor", "ApplyPending", "UpdateLocators", "AddTag", "Update", "ClampGuestTime", "CopyRates"};
 
 }  // namespace
 
@@ -43,6 +43,8 @@ int main(int argc, char** argv) {
   const auto o_select = o.fn<MSABI void (*)(void*)>(0x36a3a10);
   const auto o_pending = o.fn<MSABI uint8_t (*)(void*, uint8_t)>(0x36a2290);
   const auto o_addtag = o.fn<MSABI void (*)(void*, uint32_t, uint32_t, uint8_t)>(0x369ce70);
+  const auto o_gtime = o.fn<MSABI void (*)(void*, void*, void*)>(0x36a2140);
+  const auto o_rates = o.fn<MSABI void (*)(void*)>(0x36a3be0);
   const auto o_update = o.fn<MSABI void (*)(void*, float)>(0x36a3d60);
   const auto o_locators = o.fn<MSABI void (*)(void*, void*, const void*, uint8_t)>(0x36a42f0);
   ts::Checker k{"syncanim_participants_oracle"};
@@ -89,7 +91,9 @@ int main(int argc, char** argv) {
       if (q >= 0x2c) put<float>(change + q, pick(r, -0.5f, 1.5f));
     const float t = pick(r, -1, 2), a = r.chance(15) ? 1e30f : pick(r, -1, 2), b = r.chance(15) ? 1e30f : pick(r, -1, 2);
     const bool restart = r.chance(60);
-    const int pi = int(r.below(3));
+    const int pi = int(r.below(3)), pj = int(r.below(3));
+    if (r.chance(30)) m.part[pj].kind = m.part[pi].kind;
+    if (r.chance(40)) m.part[r.below(3)].id = m.part[r.below(3)].id;
     const float dtArg = r.chance(5) ? ext(r) : r.uni(0, 0.05f);
     m.vtable = w.mgrVt;
     put<uint16_t>(w.owner + 0x88, r.chance(50) ? 0 : uint16_t(1 + r.below(4)));
@@ -127,6 +131,8 @@ int main(int argc, char** argv) {
       case kLocators: o_locators(w.mgr, &m.part[pi], ent, force); break;
       case kAddTag: o_addtag(w.mgr, hashArg, valArg, modeArg); break;
       case kUpdate: o_update(w.mgr, dtArg); break;
+      case kGuestTime: o_gtime(w.mgr, &m.part[pi], &m.part[pj]); break;
+      case kRates: o_rates(w.mgr); break;
     }
     std::memcpy(&gpost, &w, sizeof w);
     const std::vector<uint8_t> wantLog = s.log;
@@ -155,6 +161,8 @@ int main(int argc, char** argv) {
       case kLocators: UpdateLocators(m, m.part[pi], ent, force, env); break;
       case kAddTag: AddTag(m, hashArg, valArg, modeArg, env); break;
       case kUpdate: Update(m, dtArg, env); break;
+      case kGuestTime: ClampGuestTime(m, m.part[pi], m.part[pj], env); break;
+      case kRates: CopyRates(m, env); break;
     }
     if (which == kPending || which == kPlaying || which == kAllows || which == kWindow) got &= 0xff, want &= 0xff;
     k.eq_bytes({w.mgr, sizeof w.mgr}, {gpost.mgr, sizeof gpost.mgr}, "manager", i);

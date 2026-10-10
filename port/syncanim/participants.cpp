@@ -166,6 +166,59 @@ float Retime(float t, float a, float b) {
   return float(fmax_sse((sf(t) - sf(a)) + sf(b), zero));
 }
 
+// 0x36a2140 (m, a, b): a's graph is moved to b's clip time (offsets taken into account), no later than a's clip ends.
+void ClampGuestTime(SyncedAnimManager&, Participant& a, Participant& b, SyncedEnv& env) {
+  if (a.kind == b.kind) return;
+  void* const ca = env.Resolve(&a.handle);
+  void* const cb = env.Resolve(&b.handle);
+  if (ca == nullptr || cb == nullptr) return;
+  const sf t = Retime(env.LayerTime(cb, 0), b.startOffset, a.startOffset);
+  const sf v = fmin_sse(sf(env.LayerDuration(ca, 0)), t);
+  const sf cur = env.LayerTime(ca, 0);
+  if (!(cur < v || cur > v)) return;  // vucomiss + je: equal or unordered
+  env.SetLayerTime(ca, float(v));
+}
+
+// 0x36a3be0: the guests' clip rate follows the first participant's while the first participant's window time is
+// outside its window (and the component's +0x48 bit 2 follows too).
+void CopyRates(SyncedAnimManager& m, SyncedEnv& env) {
+  if ((m.part[0].flags & 2) == 0) return;
+  void* const c0 = env.Resolve(&m.part[0].handle);
+  if (c0 == nullptr) return;
+  const float rate = env.LayerRate(c0, 0);
+  uint32_t c0flags;
+  __builtin_memcpy(&c0flags, static_cast<const uint8_t*>(c0) + 0x48, 4);
+  const bool copyFlag = (c0flags >> 2 & 1) != 0;
+  for (int i = 1; i < m.count; ++i) {
+    if ((m.part[i].flags & 2) == 0) continue;
+    const Participant* q = nullptr;
+    for (const Participant* p = m.part; p != m.part + m.count; ++p)
+      if (p->id == m.part[i].id) {
+        q = p;
+        break;
+      }
+    if (q == nullptr) continue;
+    void* const c = env.Resolve(&m.part[0].handle);
+    if (c == nullptr) continue;
+    const uint8_t* const inst = env.CurrentInstance(c, m.part[0].layer);
+    if (inst == nullptr) continue;
+    float a, b;
+    __builtin_memcpy(&a, inst + 0x400, 4);
+    __builtin_memcpy(&b, inst + 0x3f4, 4);
+    const sf f = sf(a) * sf(b);
+    if (f >= sf(q->times[2]) && f >= sf(q->times[5])) continue;
+    void* const gc = env.Resolve(&m.part[i].handle);
+    if (gc == nullptr) continue;
+    env.SetClipRate(gc, rate);
+    if (copyFlag) {
+      uint32_t gf;
+      __builtin_memcpy(&gf, static_cast<const uint8_t*>(gc) + 0x48, 4);
+      gf |= 4;
+      __builtin_memcpy(static_cast<uint8_t*>(gc) + 0x48, &gf, 4);
+    }
+  }
+}
+
 void SelectAnchor(SyncedAnimManager& m, SyncedEnv& env) {
   int kind = m.kindOverride == -1 ? m.reqKind : m.kindOverride;
   m.kind = kind;

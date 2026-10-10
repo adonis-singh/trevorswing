@@ -38,6 +38,9 @@ struct ReplayEnv : SyncedEnv {
     return joint;
   }
   void SetSyncFlag(void*, uint32_t) override {}
+  float LayerDuration(void*, int) override { return 0.0f; }
+  float LayerRate(void*, int) override { return 1.0f; }
+  void SetLayerTime(void*, float) override {}
   void SetComponentTag(void*, uint32_t, uint32_t) override {}
   void* ComponentFromList(const void*, uint32_t) override { return nullptr; }
   void* ComponentFromTable(const void*, uint32_t) override { return nullptr; }

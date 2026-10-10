@@ -267,6 +267,11 @@ struct SyncedEnv {
   virtual void ReleaseGraph(void* component) = 0;
   // 0x28a8970(&id): the entity an id (generation << 20 | slot) resolves to, null when it does not.
   virtual const uint8_t* Entity(const uint32_t* id) = 0;
+  // 0x28cc330 / 0x28cc700(component, layer): the layer's clip duration and rate; 0x28ce660(component, t, 0): jumps the
+  // layer to clip time t.
+  virtual float LayerDuration(void* component, int layer) = 0;
+  virtual float LayerRate(void* component, int layer) = 0;
+  virtual void SetLayerTime(void* component, float t) = 0;
   // 0x28cc750(component, layer): the layer's clip time.
   virtual float LayerTime(void* component, int layer) = 0;
   // 0x369e430(m, participant, layer, restart): the participant's clip ranges (not ported yet: the host answers it).
@@ -309,7 +314,9 @@ bool WindowOpen(SyncedAnimManager& m, int id, SyncedEnv& env);               // 
 void Release(SyncedAnimManager& m, int id, SyncedEnv& env);                  // 0x369e170
 void QueueAnchor(SyncedAnimManager& m, int kind, int mode, const uint8_t* change);  // 0x369d610
 void AddTag(SyncedAnimManager& m, uint32_t hash, uint32_t value, uint8_t mode, SyncedEnv& env);  // 0x369ce70
-float Retime(float t, float a, float b);                                     // 0x369e130
+float Retime(float t, float a, float b);
+void ClampGuestTime(SyncedAnimManager& m, Participant& guest, Participant& host, SyncedEnv& env);  // 0x36a2140
+void CopyRates(SyncedAnimManager& m, SyncedEnv& env);                         // 0x36a3be0                                     // 0x369e130
 void SelectAnchor(SyncedAnimManager& m, SyncedEnv& env);                     // 0x36a3a10
 bool ApplyPending(SyncedAnimManager& m, bool restart, SyncedEnv& env);       // 0x36a2290
 // 0x36a3d60 (m, dt): the update. Its steps in the original's order; 0x369ee00, 0x369d6b0, 0x36a4db0, 0x36a4530 and the
