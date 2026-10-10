@@ -33,7 +33,7 @@ struct ReplayEnv : SyncedEnv {
   const uint8_t* LookupOwner(uint32_t) override { return lookupOk ? graphOwner : nullptr; }
   uint32_t InstanceHandle(void*, uint32_t) override { return 0; }
   void SetGraphTag(void*, uint32_t, uint32_t) override {}
-  Mat4 JointMatrix(const uint8_t*, const void*, uint32_t) override {
+  Mat4 JointMatrix(const uint8_t*, const void*, float, uint32_t) override {
     ++engineCalls;
     return joint;
   }

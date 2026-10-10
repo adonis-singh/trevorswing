@@ -10,9 +10,6 @@ namespace {
 
 constexpr Mat4 kIdentity = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
 
-// .data 0xa34db58: the sync joint hash by participant index (0xbc899af4 'sync' for the host and the first guest).
-constexpr uint32_t kSyncJoint[3] = {0xbc899af4, 0xbc899af4, 0x95fef271};
-
 // 0x8a2460: the rows of a times b, in its operand order (row 1 sums its x and z terms the other way round).
 Mat3 MulRows(const Mat3& a, const Mat3& b) {
   const Vec3 &b0 = b.r[0], &b1 = b.r[1], &b2 = b.r[2];
@@ -120,7 +117,7 @@ const Mat4& SyncMatrix(SyncedAnimManager& m, int index, SyncedEnv& env) {
   }
   const uint8_t* const actorObject = EntityView{m.owner}.Object();
   const uint32_t joint = index == 0 ? kSyncJoint[m.hostIndex] : kSyncJoint[index];
-  m.syncCache = env.JointMatrix(ent, actorObject, joint);
+  m.syncCache = env.JointMatrix(ent, actorObject, 0.0f, joint);
   m.cacheIndex = index;
   if (instanced) {
     uint32_t flag;

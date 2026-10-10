@@ -231,6 +231,10 @@ struct EntityView {
   const void* ComponentList() const { return p + 0x58; }
 };
 
+// .data 0xa34db58, 8 entries: the sync joint hash by participant index or kind (the first three are the joints: 0xbc899af4
+// is 'sync'; the rest is what follows the table in the image).
+inline constexpr uint32_t kSyncJoint[8] = {0xbc899af4, 0xbc899af4, 0x95fef271, 0, 0, 0, 0x4ba9e3a0, 1};
+
 // Everything the manager asks of the engine. Each call is one engine function; the host answers them (docs/log/
 // claude-syncanim.md "Host interface").
 struct SyncedEnv {
@@ -245,8 +249,8 @@ struct SyncedEnv {
   virtual uint32_t InstanceHandle(void* component, uint32_t layer) = 0;
   // 0x28f3b50(graph, hash, value): sets a tag of the graph object.
   virtual void SetGraphTag(void* graph, uint32_t hash, uint32_t value) = 0;
-  // 0x28da300(owner, &out, actorObject, 0, joint, 0x2af4760()): the joint's matrix at clip time 0.
-  virtual Mat4 JointMatrix(const uint8_t* owner, const void* actorObject, uint32_t joint) = 0;
+  // 0x28da300(owner, &out, actorObject, t, joint, 0x2af4760()): the joint's matrix at clip time t.
+  virtual Mat4 JointMatrix(const uint8_t* owner, const void* actorObject, float t, uint32_t joint) = 0;
   // 0x28cc150(component, v): the component's synced-anim flag (owner +0x42c).
   virtual void SetSyncFlag(void* component, uint32_t v) = 0;
   // 0x29be8a0(list, &it, cls) / 0x29be600(&it): the component iterator.
@@ -294,6 +298,8 @@ void QueueAnchor(SyncedAnimManager& m, int kind, int mode, const uint8_t* change
 float Retime(float t, float a, float b);                                     // 0x369e130
 void SelectAnchor(SyncedAnimManager& m, SyncedEnv& env);                     // 0x36a3a10
 bool ApplyPending(SyncedAnimManager& m, bool restart, SyncedEnv& env);       // 0x36a2290
+// 0x36a42f0 (m, participant, graph owner or null, force): the participant's two locators at its clip times.
+void UpdateLocators(SyncedAnimManager& m, Participant& rec, const uint8_t* ent, bool force, SyncedEnv& env);
 
 // 0x369be80: the anchor modifier's step (the anchor unchanged while it is disabled).
 Mat4 ModifierStep(SyncedAnimManager& m, void* mod, float dt, const Mat4& anchor, void* owner, SyncedEnv& env);

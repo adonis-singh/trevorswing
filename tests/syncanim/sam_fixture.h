@@ -367,13 +367,13 @@ struct PortEnv : SyncedEnv {
     s.put(hash);
     s.put(value);
   }
-  Mat4 JointMatrix(const uint8_t* owner, const void* actor, uint32_t joint) override {
+  Mat4 JointMatrix(const uint8_t* owner, const void* actor, float t, uint32_t joint) override {
     Script& s = S();
     s.call(kThread);
     s.call(kJoint);
     s.put<uint64_t>(uint64_t(owner));
     s.put<uint64_t>(uint64_t(actor));
-    s.put(bits(0.0f));
+    s.put(bits(t));
     s.put(joint);
     s.put<uint64_t>(uint64_t(s.w->thread));
     return JointAnswer();

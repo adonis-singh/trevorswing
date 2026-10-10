@@ -14,10 +14,10 @@ using namespace sam;
 namespace {
 
 enum Which { kFind, kDone, kJoin, kIdAt, kRate, kLocator, kXformCopy, kPlaying, kAllows, kWindow, kRelease, kQueue,
-             kRetime, kSelect, kPending, kCount };
+             kRetime, kSelect, kPending, kLocators, kCount };
 const char* kNames[kCount] = {"FindParticipant", "MarkGuestDone", "MarkPendingJoin", "IdAt", "Rate", "Locator",
                               "XformCopyOf", "IsPlaying", "Allows", "WindowOpen", "Release", "QueueAnchor", "Retime",
-                              "SelectAnchor", "ApplyPending"};
+                              "SelectAnchor", "ApplyPending", "UpdateLocators"};
 
 }  // namespace
 
@@ -42,6 +42,7 @@ int main(int argc, char** argv) {
   const auto o_retime = o.fn<MSABI float (*)(void*, float, float, float)>(0x369e130);
   const auto o_select = o.fn<MSABI void (*)(void*)>(0x36a3a10);
   const auto o_pending = o.fn<MSABI uint8_t (*)(void*, uint8_t)>(0x36a2290);
+  const auto o_locators = o.fn<MSABI void (*)(void*, void*, const void*, uint8_t)>(0x36a42f0);
   ts::Checker k{"syncanim_participants_oracle"};
   int counts[kCount] = {};
   for (int i = 0; i < n; i++) {
@@ -86,6 +87,10 @@ int main(int argc, char** argv) {
       if (q >= 0x2c) put<float>(change + q, pick(r, -0.5f, 1.5f));
     const float t = pick(r, -1, 2), a = r.chance(15) ? 1e30f : pick(r, -1, 2), b = r.chance(15) ? 1e30f : pick(r, -1, 2);
     const bool restart = r.chance(60);
+    const int pi = int(r.below(3));
+    const uint8_t force = r.chance(40) ? 1 : 0;
+    const uint8_t* ent = r.chance(65) ? nullptr : w.gowners[r.below(kOwners)];
+    for (auto& p : m.part) p.kind = r.chance(88) ? p.kind % 3 : uint32_t(r.below(8));  // the joint table has 8 entries
     std::memcpy(&gpre, &w, sizeof w);
     alignas(16) Mat4 outM{};
     uint64_t want = 0, got = 0;
@@ -108,6 +113,7 @@ int main(int argc, char** argv) {
       case kRetime: want = bits(o_retime(nullptr, t, a, b)); break;
       case kSelect: o_select(w.mgr); break;
       case kPending: want = o_pending(w.mgr, restart); break;
+      case kLocators: o_locators(w.mgr, &m.part[pi], ent, force); break;
     }
     std::memcpy(&gpost, &w, sizeof w);
     const std::vector<uint8_t> wantLog = s.log;
@@ -133,6 +139,7 @@ int main(int argc, char** argv) {
       case kRetime: got = bits(Retime(t, a, b)); break;
       case kSelect: SelectAnchor(m, env); break;
       case kPending: got = ApplyPending(m, restart, env); break;
+      case kLocators: UpdateLocators(m, m.part[pi], ent, force, env); break;
     }
     if (which == kPending || which == kPlaying || which == kAllows || which == kWindow) got &= 0xff, want &= 0xff;
     k.eq_bytes({w.mgr, sizeof w.mgr}, {gpost.mgr, sizeof gpost.mgr}, "manager", i);
@@ -142,7 +149,19 @@ int main(int argc, char** argv) {
     k.eq_bytes({reinterpret_cast<const uint8_t*>(&got), 8}, {reinterpret_cast<const uint8_t*>(&want), 8}, "result", i);
     if (which == kLocator || which == kXformCopy)
       k.eq_bytes({reinterpret_cast<const uint8_t*>(&outM), 64}, {reinterpret_cast<const uint8_t*>(&wantM), 64}, "matrix", i);
-    if (gDump && k.failed && k.failed < 4) std::fprintf(stderr, "case %d %s (id %d, mask %x)\n", i, kNames[which], id, mask);
+    if (gDump && s.log != wantLog) {
+      std::fprintf(stderr, "case %d %s: port log %zu bytes, original %zu\n", i, kNames[which], s.log.size(), wantLog.size());
+      if (which == kLocators) {
+        const SyncedAnimManager& pm = *reinterpret_cast<const SyncedAnimManager*>(gpre.mgr);
+        std::fprintf(stderr, "  rec %d kind %u host %d force %d ent %p flags %02x/%02x rec0.flags %02x t1 %g t4 %g rec0 t1 %g t4 %g\n", pi,
+                     pm.part[pi].kind, pm.hostIndex, force, (const void*)ent, pm.part[pi].flags, pm.part[pi].flags2,
+                     pm.part[0].flags, pm.part[pi].times[1], pm.part[pi].times[4], pm.part[0].times[1], pm.part[0].times[4]);
+      }
+      for (const std::vector<uint8_t>* l : std::initializer_list<const std::vector<uint8_t>*>{&s.log, &wantLog}) {
+        for (size_t q = 0; q < l->size(); q++) std::fprintf(stderr, "%02x%s", (*l)[q], q % 4 == 3 ? " " : "");
+        std::fprintf(stderr, "\n");
+      }
+    }
   }
   for (int q = 0; q < kCount; q++) std::fprintf(stderr, "%s: %d cases\n", kNames[q], counts[q]);
   return k.report();
