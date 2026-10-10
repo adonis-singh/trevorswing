@@ -167,8 +167,19 @@ bool MeleeAirVf46(const AirMotionDriver& d, const MeleeAirTail& t, float timeInP
   return sf(airTime) >= sf(controlTime) && sf(0.0f) >= sf(d.f284);
 }
 
+namespace {
+sf Len2(sf x, sf z) {  // the hypot of (x, z) as MSM2 takes it: scaled by the larger magnitude, 0 at 0
+  const sf m = fmax_sse(fabs_bits(z), fabs_bits(x));
+  if (!(sf(0.0f) < m)) return sf(0.0f);
+  const sf k = sf(1.0f) / m;
+  const sf a = k * z, b = k * x;
+  return sqrt_ss(a * a + b * b) * m;
+}
+}  // namespace
+
 Vec3 MeleeAirVf56(AirMotionDriver& d, MeleeAirTail& t, float mag, float dt, MeleeAirVf56Calls& c) {
   if (c.Paused()) return {0.0f, 0.0f, 0.0f};
+  const bool mgr = c.Manager();
   if (sf(t.vyOffset) < F(0x7149f2ca) || sf(t.vyOffset) > F(0x7149f2ca)) d.vy = float(sf(d.vy) - t.vyOffset);
   const sf x = sf(t.vert.disp.x) + t.horiz.disp.x;
   const sf y = sf(t.vert.disp.y) + t.horiz.disp.y;
@@ -180,18 +191,112 @@ Vec3 MeleeAirVf56(AirMotionDriver& d, MeleeAirTail& t, float mag, float dt, Mele
     d.gravity = 0.0f;
     d.vy = 0.0f;
   }
-  float dy = 0.0f;
-  if (c.VerticalOffset(&dy)) {
-    b.y = float(sf(dy) + b.y);
-    const sf rate = sf(dt) > sf(0.0f) ? sf(dy) / dt : sf(0.0f);
-    t.vyOffset = float(rate + t.vyOffset);
+  Vec3 out{};
+  const sf zero = sf(0.0f), one = sf(1.0f);
+  auto vyFrom = [&](float oy) { d.vy = sf(dt) > zero ? float(sf(oy) / dt) : 0.0f; };
+  if (!(t.flags & 4) || !mgr) {
+    if (!(t.flags & 9) && mgr && !c.ManagerStarted()) {
+      // The approach: the manager's motion, its travel toward the target kept within the HeroStateType's
+      // MaxAirSnapDistanceXZ / Y (-1 without a type) counting the travel so far (+0x464).
+      Vec3 m{}, face{};
+      c.ManagerMotion(&m, &face);
+      const MeleeAirStateType* st = c.StateType();
+      const sf xzLim = st ? sf(st->maxSnapXZ) : sf(-1.0f), yLim = st ? sf(st->maxSnapY) : sf(-1.0f);
+      sf mx = m.x, my = m.y, mz = m.z;
+      const sf hm = Len2(mx, mz);
+      const sf tot = Len2(mx + t.targetTravel.x, mz + t.targetTravel.z);
+      if (zero <= xzLim && zero < hm && xzLim < tot) {
+        t.flags = uint8_t(t.flags & 0xf7);
+        const sf k = fmin_sse(fmax_sse(one - (tot - xzLim) / hm, zero), one);
+        mx = mx * k;
+        mz = mz * k;
+      }
+      const sf ay = fabs_bits(my);
+      if (zero <= yLim && zero < ay) {
+        const sf ty = fabs_bits(my + t.targetTravel.y);
+        if (yLim < ty) {
+          t.flags = uint8_t(t.flags & 0xf7);
+          my = my * fmin_sse(fmax_sse(one - (ty - yLim) / ay, zero), one);
+        }
+      }
+      out = c.Clamp({float(mx + x), float(my + y), float(mz + z)}, dt);
+      vyFrom(out.y);
+      t.targetTravel = {float(mx + t.targetTravel.x), float(my + t.targetTravel.y), float(mz + t.targetTravel.z)};
+    } else if (!(t.flags & 1) || (t.flags & 8) || !mgr) {
+      float dy = 0.0f;
+      if (c.VerticalOffset(&dy)) {
+        b.y = float(sf(dy) + b.y);
+        const sf rate = sf(dt) > zero ? sf(dy) / dt : zero;
+        t.vyOffset = float(rate + t.vyOffset);
+      }
+      c.Cushion(dt, &b);
+      d.vy = float(sf(d.vy) + t.vyOffset);
+      out = {float(x + b.x), float(y + b.y), float(z + b.z)};
+    } else {
+      Vec3 m{}, face{};
+      c.ManagerMotion(&m, &face);
+      out = {float(x + m.x), float(y + m.y), float(z + m.z)};
+      vyFrom(out.y);
+    }
+  } else {
+    // The manager drives the hero (a synced attack into a target, +0x480 bit 2), its motion sped up toward its rate
+    // over the last 0.4 s before the participant's time (+0x341 bit 4).
+    Vec3 m{}, face{};
+    c.ManagerMotion(&m, &face);
+    const sf rate = c.ManagerRate();
+    sf mx = m.x, my = m.y, mz = m.z;
+    float pt;
+    if (c.ParticipantTime(&pt)) {
+      const sf tt = c.TimeTo(pt);
+      if (zero < tt) {
+        const sf k = fmin_sse(fmax_sse((tt - sf(0.266f)) * sf(7.4626865f), zero), one);
+        const sf f = (fmax_sse(rate, zero) - one) * k + one;
+        mx = f * mx;
+        my = f * my;
+        mz = f * mz;
+      }
+    }
+    out = c.Clamp({float(mx + x), float(my + y), float(mz + z)}, dt);
+    vyFrom(out.y);
   }
-  c.Cushion(dt, &b);
-  d.vy = float(sf(d.vy) + t.vyOffset);
-  return {float(x + b.x), float(y + b.y), float(z + b.z)};
+  // Not driven by the manager, one target: no closer to it than min(distance, 0.25) along the way to it.
+  Vec3 tp, hp;
+  if (!(t.flags & 4) && t.targetCount == 1 && c.TargetPositions(&tp, &hp)) {
+    sf dz = sf(tp.z) - hp.z, dx = sf(tp.x) - hp.x;
+    const sf m = fmax_sse(fmax_sse(fabs_bits(dz), zero), fabs_bits(dx));
+    sf dist = zero;
+    if (zero < m) {
+      const sf k = one / m;
+      dz = dz * k;
+      dx = dx * k;
+      const sf l = sqrt_ss(dz * dz + dx * dx);
+      const sf il = one / l;
+      dx = il * dx;
+      dz = il * dz;
+      dist = l * m;
+    } else {
+      dx = zero;
+      dz = zero;
+    }
+    const sf lim = dist - fmin_sse(dist, sf(0.25f));
+    const sf along = dx * out.x + zero * out.y + dz * out.z;
+    if (lim < along) {
+      const sf e = along - lim;
+      out.x = float(sf(out.x) - dx * e);
+      out.z = float(sf(out.z) - dz * e);
+      out.y = float(sf(out.y) - zero * e);
+    }
+  }
+  return out;
 }
 
-Vec3 MeleeAirVf57(const MeleeAirTail& t, bool paused, const Vec3& row2) { return paused ? row2 : t.heading; }
+Vec3 MeleeAirVf57(const MeleeAirTail& t, bool paused, const Vec3& row2, MeleeAirManagerCalls& c) {
+  if (paused) return row2;
+  if (!c.Manager()) return t.heading;
+  Vec3 disp{}, face = row2;
+  c.ManagerMotion(&disp, &face);
+  return face;
+}
 
 namespace {
 bool Zero(float x) { return !(x < 0.0f || x > 0.0f); }  // ucomiss / jne: unordered counts as zero
