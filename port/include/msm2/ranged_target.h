@@ -61,6 +61,11 @@ struct Engine {
   virtual bool ComponentFlags(uint64_t /*component*/, uint32_t /*mask*/) { Unanswered(); }     // 0xf6cb90: [component + 0x98] & mask
   virtual Vec3 ActorPosition(uint64_t /*actor*/) { Unanswered(); }                         // 0x378800: [[actor] + 0x30]
   virtual float ComponentRadius(uint64_t /*component*/) { Unanswered(); }                  // [component + 0x78]
+  // The actor's component of a class (0x29bea20 / 0x29bd860, by the ClassInfo RVA): 0 without.
+  virtual uint64_t FindComponent(uint64_t /*actor*/, uint32_t /*classInfo*/) { Unanswered(); }
+  virtual bool InvestigateGate(uint64_t /*component*/) { Unanswered(); }            // 0x6e82d0(component, 0)
+  virtual bool RangedModifierEnabled(uint64_t /*component*/) { Unanswered(); }      // [[[component+8] & ~1] +0x10] +0x18
+  virtual bool HitReactAccepts(uint64_t /*component*/) { Unanswered(); }            // 0x69a2d0
   // The handle map (0x3093b20): the value slot of `key` in the map at `map`, null when absent. Values are bytes (indices).
   virtual const uint8_t* HandleMapFind(const uint8_t* /*map*/, uint32_t /*key*/) { Unanswered(); }
   // A pick's score callback, the function pointer in the pick record's first word (0x10e0190, 0x10e0c40, ...): sets out.score
@@ -114,6 +119,11 @@ void BestPick(uint8_t* processor, const uint8_t* record, uint8_t* out, Engine& e
 void ScoreGeneral(uint8_t* processor, ScoreOut* out, const uint8_t* query, const uint8_t* record);
 // 0x10e0c40: the aim-mode callback: the view-cone and pitch limits (+0xe578 / +0xe588), then ScoreGeneral.
 void ScoreAimMode(uint8_t* processor, ScoreOut* out, const uint8_t* query, const uint8_t* record);
+
+// 0x10dd420: the pick types (one bit per HeroRangedTargetAction, 0x1fdf for most) a target qualifies for from its TargetData bits
+// (+0x4c, `flags`); `candidate` (the candidate record, or null for a target not yet a candidate: then its components are looked up
+// on `actor`) supplies the component handles +4 (InvestigateStimulus) and +0x14 (RangedTargetModifier). 0 when none.
+uint32_t CandidateTypes(const uint8_t* processor, const uint8_t* candidate, uint32_t flags, uint64_t actor, Engine& engine);
 
 // 0x10e5eb0: the occlusion pass (batch A through 0x10d83b0, after the update's 0x10e72b0 / 0x10e3bd0 / ... stages).
 void Occlusion(uint8_t* processor, Engine& engine);
