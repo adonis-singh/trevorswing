@@ -84,12 +84,21 @@ uint16_t RandomMask(Rng& r) {
   }
 }
 
+bool g_axis;  // actors and queries on the hero's x axis: exact directions, so a lateral offset of exactly zero
+
 void RandomWorld(Rng& r) {
+  g_axis = r.chance(8);
   for (int i = 0; i < kN; ++i) {
     std::memset(g.xf[i], 0, sizeof g.xf[i]);
     put<float>(g.xf[i] + 0x30, r.f(-8, 8));
     put<float>(g.xf[i] + 0x34, r.f(-3, 3));
     put<float>(g.xf[i] + 0x38, r.f(-8, 8));
+    if (g_axis) {
+      static const float k[] = {2, 4, 8, -2, -4, -8, 1, 16};
+      put<float>(g.xf[i] + 0x30, k[r.u(8)]);
+      put<float>(g.xf[i] + 0x34, r.chance(70) ? 0.0f : r.chance(50) ? 2.0f : -4.0f);
+      put<float>(g.xf[i] + 0x38, r.chance(85) ? 0.0f : 2.0f);
+    }
     put64(g.actor[i], g.xf[i]);
     put<uint32_t>(g.comp[i] + 0x98, r.chance(50) ? 0 : uint32_t(r.next()));
     if (r.chance(40)) put<uint32_t>(g.comp[i] + 0x98, r.chance(50) ? 0x1000 : 0x8000);
@@ -134,12 +143,22 @@ void RandomImage(Rng& r, uint8_t* p) {
   put<float>(p + rt::off::kHeroPosition, r.f(-2, 2));
   put<float>(p + rt::off::kHeroPosition + 4, r.f(-1, 1));
   put<float>(p + rt::off::kHeroPosition + 8, r.f(-2, 2));
+  if (g_axis) {
+    put<float>(p + rt::off::kHeroPosition, 0.0f);
+    put<float>(p + rt::off::kHeroPosition + 4, 0.0f);
+    put<float>(p + rt::off::kHeroPosition + 8, 0.0f);
+  }
   const uint8_t nq = r.chance(70) ? uint8_t(r.u(8)) : uint8_t(r.u(40));
   p[rt::off::kQueryCount] = nq;
   for (int j = 0; j < 0x100 && j < nq; ++j) {
     uint8_t* q = p + rt::off::kQueries + size_t(j) * rt::kQueryStride;
     q[1] = uint8_t(count && r.chance(90) ? r.u(count > 0x80 ? 0x80 : count) : r.u(0x80));
-    if (r.chance(70)) {  // a point on the far side of some actor, where its cone is
+    if (g_axis) {
+      static const float k[] = {1, 2, 4, 8, 16, 32, -2, -8};
+      put<float>(q + 8, k[r.u(8)]);
+      put<float>(q + 0xc, 0.0f);
+      put<float>(q + 0x10, 0.0f);
+    } else if (r.chance(70)) {  // a point on the far side of some actor, where its cone is
       const uint8_t* ap = g.xf[r.u(kN)] + 0x30;
       const float k = r.uni(0.5f, 3.0f);
       for (int c = 0; c < 3; ++c) {
