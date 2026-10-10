@@ -1,8 +1,12 @@
 # Hero ranged targeting: processor, collider, resolver (claude-rangedtarget, 10-10)
 
 Binary `Spider-Man2.exe` v1.131.0.0, RVAs. Port: `port/rangedtarget/`, `port/include/msm2/ranged_target.h`, oracles
-`tests/rangedtarget/`. Log with evidence and status: `docs/log/claude-rangedtarget.md`. Everything below is from the disassembly /
-decompilation unless marked "recording"; nothing marked "not checked" has been run.
+`tests/rangedtarget/`. Log with evidence and status: `docs/log/claude-rangedtarget.md`.
+
+Evidence grades: (P) the function was ported and its oracle shows the original and the port agree (the layout facts the port reads are
+therefore right); (D) read from the disassembly / decompilation only; (S) a structural guess from the call tree or a reflection table that no
+port has confirmed. The pipeline table, the collider paragraph and the image layout table are mostly (D) / (S); the sections on the
+ported functions are (P). No recording was replayed (no game was run): nothing here comes from a live session.
 
 ## Corrections to the earlier recon (docs/re/wam-targets.md, docs/log/claude-gadgets.md)
 
@@ -181,3 +185,33 @@ lookups, 0x28a8970 / 0x29bd7b0 handle resolvers, 0x2b15fe0 Anim_JointMatrix, 0x2
 map), 0x30d4650 (line cast), 0x2bcde70 .. 0x2bd7490 (the collision-filter object), 0x2c006d0 Coll_IssueRay, 0x2c00900 Coll_IssueSweep, 0x2bf1720,
 0x3126910 EngineAtan2, 0x3129560, 0x312b720, 0x34d2d20 EntityHandle_Resolve, 0x36a8730, 0x5b4cf0 (joint position), 0x11486a0, 0x2a6d800 (job
 completion).
+
+
+## Port status and what the ported functions established (P)
+
+Ported with oracles (details, counts and mutants in the log): 0x10e5eb0 occlusion, 0x10e3380 projection, 0x10d2f20 collider slot, 0x10e11a0
+per-action entry, 0x10e1020 best entry, 0x10e0190 / 0x10e0c40 score callbacks, 0x10dd420 pick-type mask, 0x10d9780 stick turn, 0x10dd170 /
+0x10dd840 angle regions, 0x10e2110 / 0x10e24e0 / 0x10e28a0 / 0x10e2c10 pick setups.
+
+Facts the ports fixed:
+- The score callback signature: `(processor, float* out, query record, pick record)`; the 3 words `{handle, candidate index, sub-location}` of a
+  pick result are written by 0x10e1020 (handle 0 when the winning callback set the flag byte, `out[1] bit 0`, which means "valid but beyond the
+  soft limits"). A callback that rejects a candidate returns one of the processor's constants (+0x10010 hard limit, +0x10014 aim cone, +0x10018 not
+  the forced target, +0x10024 other forced target, +0x1002c yaw outside, +0x10030 pitch gate, +0x1003c occluded), all >= 1e30-ish in the
+  image, so 0x10e1020 never picks them.
+- Pick record (the `+0xdc18` / stack record): +0x00 callback, +0x08 / +0x0c forced target handle / sub-location, +0x1c / +0x20 the previous target and its
+  sub-location, +0x28 PerActionData entry, +0x30 occlusion threshold block (selection +0x588 movement-like types / +0x598 projectile-like;
+  {+8 relax, +0xc reject}), +0x38 hero point, +0x44 aim point, +0x50 direction, +0x5c unit XZ of it (x, 0, z), +0x78 type (u16), +0x7a kind (3 stick
+  / 6 directed / 0 latched stick / 0x100 narrow / 5 toward a target), +0x7b instance-type index, +0x7c yaw, +0x80 pitch, +0x84 / +0x88 inner / outer
+  angle, +0x8c, +0x90 / +0x94 range limits, +0x98 / +0x9c / +0xa0 / +0xa4 their squares (-1 for a negative limit; +0xa0 / +0xa4 with the type's
+  margin processor +0xa160), +0xb0 0.123, +0xb8 the stick confidence, +0xbd 0 movement / 1 projectile occlusion, +0xd8 / +0xd9 flag bytes (bit 1 caller
+  flag, bit 4 directed, bit 6 the entry's BiasForHeight, bit 7 the instance type's horizontal-screen bias).
+- The per-type pick driver 0x10da470 (not ported) keeps one 0xe0-byte pick record per type at +0xd898 + 0xe0 type and its 3-word result at
+  +0xe3f8 + 0xc type; it is gated by `1 << type & u16 [+0xa194]`, reads the pick mode ints +0xd7f8 / +0xd82c (+4 type), the stick directions
+  +0xa028 / +0xa040 / +0xa04c / +0xa058, the latch +0xa064 and calls 0x10e2c10 (stick), 0x10d8bf0 (the setup + 0x10e1020 switch, cases 1..7), 0x10e1bd0 /
+  0x10e1f90 (aim modes, param 2 / 1) and 0x10e28a0 (latched stick), then keeps the better of the new and the previous record (hysteresis).
+- The occlusion pass needs no engine state beyond actor positions, mover radii and a component flag; the 0xe5bc cone records and the +0x9ab0 amounts
+  are the only things it writes.
+- Dynamic arrays in the native config layout are `{u64 pointer-or-negative-offset; u32 count at +8}` (0x3098730); the processor reads InstanceTypeData
+  (+0x4b8, 0x50), PerActionData (+0x4c8, 0x20), AngleRegions (+0xe0, 0x18) and AngleConfidenceRegions (+0xf0, 0x10) of the selection config this way.
+- The stick turn 0x10d9780 is dormant in the shipped image: its class flag (byte 0xb222651) is 0.
