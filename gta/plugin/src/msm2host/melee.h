@@ -81,6 +81,9 @@ public:
     void drop();
     // The synced attack the guests follow (Output::enemy); attack false while the state is not active or has no guest.
     EnemyHero enemy(const MeleeFrame& f) const;
+    // True on the frame the move's clip reaches its impact (+0x430), once per move: the host's own strike on what is
+    // no MSM2 target (vehicles, objects: Output::strike).
+    bool struck(const MeleeFrame& f);
     // vf40 / vf41 on a HeroDisableGravityEvent / HeroEnableGravityEvent of the hero graph.
     void gravityEvent(const MeleeFrame& f, const msm2::animgraph::Graph::Event& e);
     bool active() const;

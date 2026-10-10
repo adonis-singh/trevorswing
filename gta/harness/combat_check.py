@@ -26,6 +26,7 @@ def main() -> None:
     ap.add_argument("--model", default="a_m_y_skater_01")
     ap.add_argument("--presses", type=int, default=6)
     ap.add_argument("--gap", type=float, default=0.9, help="seconds between X presses")
+    ap.add_argument("--vehicle", help="a vehicle model spawned across his path 3 m ahead (the hero's strike throws it)")
     a = ap.parse_args()
     out = Path(os.environ["TS_SESSION_DIR"])
     g.send("play 1")  # a fatal hands Trevor back (evt fatal_handback) instead of ending the game
@@ -40,6 +41,12 @@ def main() -> None:
         px, py = x + fx * 1.6 - fy * side, y + fy * 1.6 + fx * side
         ped = g.send(f"spawn_ped {a.model} {px:.2f} {py:.2f} {z:.2f} {(float(st['heading']) + 180) % 360:.1f}", 60)
         peds.append(g.parse(ped)["ped"])
+    veh = None
+    if a.vehicle:
+        veh = g.parse(g.send(f"spawn_vehicle {a.vehicle} {x + fx * 3.0:.2f} {y + fy * 3.0:.2f} {z:.2f} "
+                             f"{(float(st['heading']) + 90) % 360:.1f}", 60))["vehicle"]
+        time.sleep(1.0)
+        v0 = g.vec(g.parse(g.send(f"entity {veh}"))["pos"])
     time.sleep(1.5)
     since = g.out_size()
     g.send("log combat")
@@ -83,6 +90,10 @@ def main() -> None:
     print("enemy rows:", len(enemy), "last:", enemy[-1][:200] if enemy else "-")
     for p in peds:
         print(f"ped {p}: dead at {dead_at[p]:.2f} s" if p in dead_at else f"ped {p}: ALIVE")
+    if veh:
+        v1 = g.vec(g.parse(g.send(f"entity {veh}"))["pos"])
+        print(f"vehicle {veh}: moved {math.dist(v0, v1):.1f} m, engine health",
+              g.send(f"native GET_VEHICLE_ENGINE_HEALTH f i:{veh}"))
     events = [l for l in g.out_lines(since)[0] if l.startswith("0 evt") and ("fatal" in l or "notice" in l)]
     for e in events[-8:]:
         print("event:", e[:300])
@@ -94,6 +105,8 @@ def main() -> None:
             f.unlink()
         print("sheet:", out / "combat_sheet.jpg")
     fatal = any("fatal" in e for e in events)
+    for e in peds + ([veh] if veh else []):
+        g.send(f"delete {e}")
     sys.exit(1 if fatal or len(dead_at) < min(len(peds), a.presses) else 0)
 
 

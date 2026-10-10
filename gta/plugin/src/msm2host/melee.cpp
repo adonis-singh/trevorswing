@@ -64,6 +64,7 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     alignas(16) st::MeleeSynced s{};
     st::MeleeDriver d{};
     bool live = false;
+    bool struck = false;  // the move's clip passed its impact (HostMeleeSynced::struck)
     const MeleeFrame* f = nullptr;
     const st::MeleeData* data = nullptr;
     // The host manager (STAND-IN): its handle and the hits it holds for the impact.
@@ -538,6 +539,7 @@ void HostMeleeSynced::begin(const MeleeFrame& f, const st::MeleeData& data) {
     const void* hst = get<const void*>(mv->def, 0x258);
     if (f.wam->isA(hst, 0x86a46881) && static_cast<const uint8_t*>(hst)[0x2c]) m.d.flags |= 4;
     m.live = true;
+    m.struck = false;
 }
 
 bool HostMeleeSynced::check(const MeleeFrame& f, const KickCheckFrame& k, KickHost& h) {
@@ -607,6 +609,14 @@ EnemyHero HostMeleeSynced::enemy(const MeleeFrame& f) const {
     e.guests = m.guestPeds;
     e.wamFlags = f.wam->user().flags;
     return e;
+}
+
+bool HostMeleeSynced::struck(const MeleeFrame& f) {
+    Impl& m = *m_;
+    if (!m.live || m.struck) return false;
+    const msm2::animgraph::Instance* c = f.anim->heroGraph().Current(0);
+    if (!c || c->cls->hash() != m.s.animClass || c->Time() < std::fmax(m.s.window430, 0.0f)) return false;
+    return m.struck = true;
 }
 
 bool HostMeleeSynced::active() const { return m_->live; }

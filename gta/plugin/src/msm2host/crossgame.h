@@ -34,6 +34,12 @@ public:
         episode_ = 0;
         touching_.clear();
     }
+    // The hero's melee impact (Output::strike), ours, not MSM2's (AGENTS.md "Phase 1 finishing scope": his attacks
+    // "ruin and throw cars, objects ... in one hit"): every vehicle and loose object within reach of the point in front
+    // of him is thrown along his facing and up, whatever its mass, and a vehicle is wrecked (engine and body health 0,
+    // its body crushed at the contact). `pos` the hero's origin, `forward` his facing, GTA space.
+    void strike(int hero, GVec pos, GVec forward);
+    int strikes = 0;  // vehicles and objects thrown
     // The vehicles the hero's body touched in the last step.
     const std::vector<int>& touching() const { return touching_; }
 

@@ -715,6 +715,7 @@ void Host::tick() {
     last_.out = o;
     heroAudio(prev, o, dt);
     cross_.tick(cmdPrev_, toGta(o.pos), world_.pushes());
+    if (o.strike) cross_.strike(p, toGta(o.pos), toGta(o.forward));
     clips_.ped = p;
     if (anim_.load(*swingAnim_)) anim_.update(o.anim, *swingAnim_, frameTime);
 

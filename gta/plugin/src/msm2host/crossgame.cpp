@@ -1,8 +1,10 @@
 #include "crossgame.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "natives.h"
+#include "shv.h"
 
 namespace msm2host {
 
@@ -63,6 +65,53 @@ void CrossGame::frame() {
     for (Kick& k : kicks_)
         if (k.in-- <= 0) apply(k);
     kicks_.erase(std::remove_if(kicks_.begin(), kicks_.end(), [](const Kick& k) { return k.in < 0; }), kicks_.end());
+}
+
+namespace {
+// The strike's reach in front of the hero: a vehicle's body within kStrikeVehicle of the point kStrikeAhead in front of
+// him (its model box's nearest point), an object's origin within kStrikeObject. The throw: kThrowSpeed along his facing
+// plus kThrowUp, and a tumble. Ours (no MSM2 original).
+constexpr float kStrikeAhead = 1.0f, kStrikeVehicle = 1.5f, kStrikeObject = 2.0f;
+constexpr float kThrowSpeed = 22.0f, kThrowUp = 9.0f, kThrowSpin = 4.0f;
+}  // namespace
+
+void CrossGame::strike(int hero, GVec pos, GVec forward) {
+    const GVec at{pos.x + forward.x * kStrikeAhead, pos.y + forward.y * kStrikeAhead, pos.z};
+    auto throwIt = [&](int e) {
+        ENTITY::SET_ENTITY_DYNAMIC(e, true);
+        ENTITY::FREEZE_ENTITY_POSITION(e, false);
+        ENTITY::SET_ENTITY_VELOCITY(e, forward.x * kThrowSpeed, forward.y * kThrowSpeed, kThrowUp);
+        ENTITY::SET_ENTITY_ANGULAR_VELOCITY(e, forward.y * kThrowSpin, -forward.x * kThrowSpin, 0.0f);
+        ++strikes;
+    };
+    int arr[1024];
+    int n = shv::worldGetAllVehicles(arr, 1024);
+    for (int i = 0; i < n; ++i) {
+        const int v = arr[i];
+        // The strike point in the vehicle's frame against its model box.
+        const Vector3 l = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(v, at.x, at.y, at.z);
+        Vector3 mn, mx;
+        MISC::GET_MODEL_DIMENSIONS(ENTITY::GET_ENTITY_MODEL(v), &mn, &mx);
+        const float dx = std::fmax(std::fmax(mn.x - l.x, 0.0f), l.x - mx.x);
+        const float dy = std::fmax(std::fmax(mn.y - l.y, 0.0f), l.y - mx.y);
+        const float dz = std::fmax(std::fmax(mn.z - l.z, 0.0f), l.z - mx.z);
+        if (std::sqrt(dx * dx + dy * dy + dz * dz) > kStrikeVehicle) continue;
+        ENTITY::SET_ENTITY_AS_MISSION_ENTITY(v, true, true);  // a parked dummy gets its physics
+        VEHICLE::SET_VEHICLE_DAMAGE(v, l.x, l.y, l.z, 1500.0f, 2.0f, true);
+        VEHICLE::SET_VEHICLE_ENGINE_HEALTH(v, 0.0f);
+        VEHICLE::SET_VEHICLE_BODY_HEALTH(v, 0.0f);
+        throwIt(v);
+    }
+    n = shv::worldGetAllObjects(arr, 1024);
+    for (int i = 0; i < n; ++i) {
+        const int o = arr[i];
+        if (ENTITY::IS_ENTITY_ATTACHED(o)) continue;  // a held or worn prop
+        const Vector3 p = ENTITY::GET_ENTITY_COORDS(o, true);
+        const float dx = p.x - at.x, dy = p.y - at.y, dz = p.z - at.z;
+        if (std::sqrt(dx * dx + dy * dy + dz * dz) > kStrikeObject) continue;
+        throwIt(o);
+    }
+    (void)hero;
 }
 
 }  // namespace msm2host

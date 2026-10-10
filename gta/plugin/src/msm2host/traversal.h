@@ -211,6 +211,8 @@ struct Output {
     int8_t combatState;          // CombatTracker +0x48
     uint32_t meleeMove;          // TM +0x168's last WAM move handle (0 none)
     EnemyHero enemy;             // the hero's synced attack for the peds' reactions
+    bool strike;                 // the hero's melee clip reached its impact this frame: the host's own physics on the
+                                 // vehicles and objects in front of him (not MSM2's: it has no such targets)
     int32_t meleeTargets;        // its target count (-1: the handle is stale)
     uint32_t meleeState;         // its HeroStateType hash
     uint32_t pickCalls, pickHalo, pickHandle;  // HostWam::PickLog

@@ -956,6 +956,7 @@ public:
         o.combatState = combat_.state;
         o.meleeMove = meleeReq_.move;
         o.enemy = synced_.active() ? synced_.enemy(meleeFrameIn()) : EnemyHero{xf_};
+        o.strike = synced_.active() && synced_.struck(meleeFrameIn());
         o.pickCalls = wam_->pickLog().calls;
         o.pickHalo = wam_->pickLog().halo;
         o.pickHandle = wam_->pickLog().handle;
