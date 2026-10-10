@@ -4,6 +4,70 @@ Start time: **2026-09-30 15:33:47 +02:00**. No deadline: the work is done when G
 
 Entries are dated and list evidence: test names and pass counts, recording sessions, files changed, screenshots.
 
+## 2026-10-10 — machine reinstall; Codex swarm stopped since 10-05 (docs catch-up)
+
+- Machine reinstalled 2026-10-10 (CachyOS/KDE to Omarchy/Hyprland; `.agent/OMARCHY-MIGRATION.md`). Kept: the repo (124
+  branches, 5 stashes), `.agent/`, `volumes/`, most of `data/` (recordings, anim, engine cache, gta tuning, msm2/re/gta-re,
+  tools, audio, saves), `~/Games/{msm2-dl,gta5-dl,prefixes,tools}`, and five worktrees (claude, claude-audio,
+  claude-enemyreact, claude-polish, claude-spidersense).
+- Lost: the game installs (`~/Games/MSM2`, `GTAV`, `GTAVb`; to be reinstalled with `install-msm2.sh` / `install-gta5.sh`),
+  test set `testset.1005-0709`, `data/gta/{gta5b,sessions,ctl,buildsnap}`, scratch, screenshots, the merge queue `data/merge`
+  (queued work has to be queued again), agent logins.
+- `tools/headcheck.sh` PASSES at a8c06268b on the new toolchain (clang 23.1.1, cmake 4.4.4, mingw GCC 16.2.0);
+  `data/build-head/latest` published. The merge loop restarted 21:22 as user unit `trevorswing-merge`.
+- No replay test runs until a new test set is recorded: every ctest that replays it aborts on the missing
+  `data/recordings/testset`. So no new "verified" claim is possible yet.
+- The Codex swarm was stopped on 2026-10-05 01:01 (root `STOP`: gpt-6.1-sol rejected for ChatGPT-account Codex since
+  10-05 00:16). Work since then is Claude workstreams on `claude-*` branches (logs in `docs/log/claude-*.md`).
+
+## 2026-10-07 — MSM2 sounds on the host; weapon wheel and swap; strike camera; live-play fixes
+
+- Audio, approach A: MSM2's own Wwise 2022.1 runs in GTA's process from the install (863bde9ca: mapping, TLS, static init
+  limited to the Wwise libraries); hero audio posted from the hosted states (3e4a48563, 85c8e61e2, 3b25c361d). Checked
+  against MSM2's posts (`gta/harness/audio_posts.py`) and side-by-sides (`audio_sbs.py`); `docs/log/claude-audio.md`.
+  User asked for wind, suit and web sounds and MSM2 sounds in general (625dafcdc, AGENTS.md).
+- Weapon wheel: GTA's wheel works over MSM2 mode on the ground and in the air (6131997da); a fists pick enters MSM2 on
+  LB release (81360e5cf; `docs/log/claude-swap.md`). Clip changes in MSM2 mode (d6bf7f771) were reverted by 9ab982feb:
+  InitAnim 1 fatal in 2 of 3 peter_fall_landing_perch runs; to be redone.
+- Web strike: ground strike hosted (be025f528); MSM2's strike camera mode 0xb drives the camera in GTA
+  (`docs/log/claude-gadgets.md`, "10-07 00:40" section).
+- Point launch: the button prompt manager's slot 14 ported in place of the stand-in (e5b76846f,
+  `docs/log/claude-pointlaunch.md`).
+- Live play: no hang dump (227b26487: pausing GTA for 3 s fired it and its thread unwind crashed the game); Options/Start
+  opens GTA's pause menu (d06e0ff32).
+
+## 2026-10-06 — Phase 2 dropped; Phase 1 on foot with fists (ground, combat, hit reactions, webs, wings, menu)
+
+- User decisions (AGENTS.md): Phase 2 redirected (b1a40c3dc, 12:56), then dropped (df73f95dc, 15:33). Phase 1 becomes
+  MSM2 always on with fists (34caf5c3d); death/damage split (56d6000ab); every GTA ped an MSM2 enemy (2fd1d3a1e); combat
+  state only once a fight begins (c46f43856, a9ba2911d).
+- Ground: d88f15571 (14:14) deletes the grounded hand-back; GTA takes the ped back for death, arrest, vehicles, weapons,
+  phone (`docs/log/claude-ground.md`). Settings menu with control modes: 621e695dd (16:31), docs/menu.md (5ff4f9844).
+- Combat: HeroStateMeleeSynced ported (b5ff9f67e) and hosted on GTA peds (7f4657457); combat words per fight (a9ba2911d);
+  `docs/log/claude-combat.md`.
+- Hit reactions: GTA's hits become MSM2 DamagePackets (aec800c3c, 19:34); reactions leave from every hosted state
+  (3d40f24be, 22:16); `docs/log/claude-hitreact.md`.
+- Webs and wings: air web strike hosted (ad0d7440c); MSM2's web wings mesh on Trevor (82984f60c); the glide climb
+  (103d5d59a). Fuzzer with hang detection (427987d5a); `docs/log/claude-wholemap.md` GTA checks (3ee972556).
+- User verdicts (`docs/feedback/2026-10-05-batch-perch.md`, parts 9-14): accepted handback-2, dodges, wings climb,
+  handback-3 except peter_fall_landing_perch, ropes, ground (open items). Not accepted: air_tricks standing in a hosted
+  fall (F1: a drunk-switch script's TASK_PLAY_ANIM ended the host's clip; fix in host.cpp, `docs/log/claude-freeplay.md` "2026-10-06 (3)"), web lines during dodges (D1), glide hand pose (P1),
+  peter_fall_landing_perch wall run and crawl (C1, C2).
+
+## 2026-10-05 — whole-map volumes and ledge paths; play-build fatal hand-back; fuzzer; user verdicts
+
+- Whole map: the GTA plugin reads the whole map's swing volumes (93,776) and ledge paths (156,191) from
+  `TREVORSWING_VOLUMES` / `TREVORSWING_LEDGEPATHS` (acf985a64, 23:36; tiles c0a9d86cf, 23:30; sea-bed volumes dropped
+  e7ef91de4, 23:43); `docs/log/claude-wholemap.md`.
+- Play build: an exception in the tick is a fatal hand-back to GTA, not a crash (`docs/log/claude-freeplay.md`). The
+  free-play fuzzer found live-input fatals (ff95ca760, 22:26). Hand back on Idle/Run only on the ground (d7b9b2d29, 20:12).
+- Variants and states: the air_sling baked variant is played (8c71fb6fc, 22:09); slingshot web flicker fixed (69061c892,
+  22:37); pivot clip no longer holds at time 0 (2004d5896, 23:48); a first ground wall-crawl entry segfault at the
+  hand-over fixed (73ff9a040, 23:25).
+- User verdicts on the board, 10-05: ACCEPTED peter_fall_landing 04 (landfix-fall-landing-20261005-092422, main 91b399b0f;
+  05 accepted with a note); perch hands; F charge-jump fall; web rendering look; peter_zip_wings_perch; peter_wallcrawl_perch.
+- The Codex swarm's root `STOP` was written at 01:01 on 10-05 (see the 10-10 entry).
+
 ## 2026-10-04 23:32 — vehicle-runtime actual AssetHeap backing
 
 Lead's reached pending→loaded Actor load needs real AssetHeap allocation/free.
