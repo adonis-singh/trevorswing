@@ -116,25 +116,8 @@ bool MeleeAirVf40(AirMotionDriver& d, MeleeAirTail& t, float dt);
 bool MeleeAirVf46(const AirMotionDriver& d, const MeleeAirTail& t, float timeInPhase, float airTime,
                   float controlTime);
 
-// The HeroStateMeleeAir processor's SyncedAnimManagerGame (+0x498, a move with a target) as vf48 / vf56 / vf57 ask it.
-struct MeleeAirManagerCalls {
-  virtual bool Manager() = 0;                     // 0x29bd7b0(processor +0x498) non-null
-  virtual bool ManagerStarted() = 0;              // 0x36a1040(manager, hero): the hero's participant has started
-  // 0x369f210(manager, hero, &disp, &face, 0): the hero's displacement this frame and its facing (face in: the actor's
-  // row 2).
-  virtual void ManagerMotion(Vec3* disp, Vec3* face) = 0;
-  virtual float ManagerRate() = 0;                // 0x36a0970(manager, hero, 0)
-  // 0x369e370(manager, hero): its participant +0x341 bit 4 with its time +0x4c; false without.
-  virtual bool ParticipantTime(float* t) = 0;
-  virtual float TimeTo(float t) = 0;              // 0x3b68e0(actor, layer-0 time, t)
-  virtual const MeleeAirStateType* StateType() = 0;  // 0xfbe2c0(+0x3dc) then 0x1246220: null without an Air type
-  virtual Vec3 Clamp(const Vec3& disp, float dt) = 0;  // 0x12462d0 (the approach against the target's collision)
-  // The first target (+0x3ac, 0x28a8970) and the hero (Driver_ActorPosition): false without the actor.
-  virtual bool TargetPositions(Vec3* target, Vec3* hero) = 0;
-};
-
-// What vf56 0x1245250 obtains.
-struct MeleeAirVf56Calls : MeleeAirManagerCalls {
+// What vf56 0x1245250 obtains (no target: processor +0x498 null).
+struct MeleeAirVf56Calls {
   virtual bool Paused() = 0;                     // 0x342a180(actor): component 0xc219b00 +0x60 > 0
   // HeroStateJumpLocal_AirDisplacement 0x12ed990(drv, &out, &dir, mag, disp, spd, cp, dt).
   virtual Vec3 Base(const Vec3& dir, float mag) = 0;
@@ -145,12 +128,12 @@ struct MeleeAirVf56Calls : MeleeAirManagerCalls {
 };
 Vec3 MeleeAirVf56(AirMotionDriver& d, MeleeAirTail& t, float mag, float dt, MeleeAirVf56Calls& c);
 
-// vf57 0x1245be0: the actor's row 2 while paused, the heading +0x458 without a manager, else the manager's facing.
-Vec3 MeleeAirVf57(const MeleeAirTail& t, bool paused, const Vec3& row2, MeleeAirManagerCalls& c);
+// vf57 0x1245be0 without a target: the heading +0x458 (the actor's row 2 while paused).
+Vec3 MeleeAirVf57(const MeleeAirTail& t, bool paused, const Vec3& row2);
 
 // vf41 0x12eb300 of a HeroStateMeleeAirLocal: `d` is the start of a 0x488-byte driver, its MeleeAirTail at +0x3a0.
 // Overrides: vf40, vf46, vf48 0x1245d30 (no target: nothing), vf56, vf57, vf58 0x1245f20 (false).
-struct MeleeAirMotionCalls : MeleeAirManagerCalls {
+struct MeleeAirMotionCalls {
   virtual float TimeInPhase() = 0;               // State_TimeInPhase 0x3673d20(drv, 0)
   virtual bool Paused() = 0;                     // as MeleeAirVf56Calls
   virtual bool ProcessorStop() = 0;

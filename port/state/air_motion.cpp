@@ -561,15 +561,6 @@ Vec3 Vf56MeleeAir(Ctx& c, float mag, const Vec3& disp, float spd, float cp, floa
     bool ProcessorStop() override { return c.mac->ProcessorStop(); }
     bool VerticalOffset(float* dy) override { return c.mac->VerticalOffset(dy); }
     bool Cushion(float t, Vec3* d) override { return c.mac->Cushion(t, d); }
-    bool Manager() override { return c.mac->Manager(); }
-    bool ManagerStarted() override { return c.mac->ManagerStarted(); }
-    void ManagerMotion(Vec3* d, Vec3* f) override { c.mac->ManagerMotion(d, f); }
-    float ManagerRate() override { return c.mac->ManagerRate(); }
-    bool ParticipantTime(float* t) override { return c.mac->ParticipantTime(t); }
-    float TimeTo(float t) override { return c.mac->TimeTo(t); }
-    const MeleeAirStateType* StateType() override { return c.mac->StateType(); }
-    Vec3 Clamp(const Vec3& d, float t) override { return c.mac->Clamp(d, t); }
-    bool TargetPositions(Vec3* t, Vec3* h) override { return c.mac->TargetPositions(t, h); }
   } calls(c, disp, spd, cp, dt);
   return Traced<Vec3>(c, 0x1245250, [&] { return MeleeAirVf56(c.d, *c.ma, mag, dt, calls); });
 }
@@ -672,8 +663,8 @@ Vec3 Vf57OverLedge(Ctx& c, const Vec3& dir, float mag, const Vec3& v) {
 
 // vf48 0x12ed250: facing from the anim root rotation.
 FacingFlag Vf48(Ctx& c, const Vec3& facing) {
-  // HeroStateMeleeAirLocal vf48 0x1245d30: the turn flag with a target's manager; nothing without one.
-  if (c.ma) return Traced<FacingFlag>(c, 0x1245d30, [&] { return FacingFlag{facing, c.mac->Manager()}; });
+  // HeroStateMeleeAirLocal vf48 0x1245d30: the turn flag with a target's motion; nothing without one.
+  if (c.ma) return Traced<FacingFlag>(c, 0x1245d30, [&] { return FacingFlag{facing, false}; });
   return Traced<FacingFlag>(c, 0x12ed250, [&] {
     AirMotionDriver& d = c.d;
     FacingFlag r{facing, false};
@@ -825,7 +816,7 @@ void Motion(Ctx& c, float dt) {
       facing = Traced<Vec3>(c, 0x12e2ee0, [&] { return JumpDodgeFacing(d, c.env.Mover(), v); });
     } else {
       facing = c.ahr ? Traced<Vec3>(c, 0x12c14a0, [&] { return AirHitReactVf57(*c.ahr, *c.ahrc); })
-           : c.ma ? Traced<Vec3>(c, 0x1245be0, [&] { return MeleeAirVf57(*c.ma, c.mac->Paused(), Row(xf, 2), *c.mac); })
+           : c.ma ? Traced<Vec3>(c, 0x1245be0, [&] { return MeleeAirVf57(*c.ma, c.mac->Paused(), Row(xf, 2)); })
            : c.ol ? Vf57OverLedge(c, dir, mag, v) : Vf57(c, dir, mag, v);
     }
   } else {

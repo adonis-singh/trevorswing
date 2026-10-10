@@ -269,7 +269,6 @@ void HostEnemies::context(msm2::bot::ReactContext& c, const Bot& b, const EnemyH
 }
 
 void HostEnemies::startReaction(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero) {
-    ++picks_[node.cls];
     const ag::Data& d = *anim_.data;
     const uint8_t* def = node.def;
     b.reactName = NodeName(node);
@@ -442,16 +441,10 @@ bool HostEnemies::anchor(int ped, uint32_t guestClass, float t, Mat4* out) {
 
 std::string HostEnemies::status() const {
     char head[200];
-    std::snprintf(head, sizeof head, "enemy_starts=%d enemy_joins=%d enemy_misses=%d enemy_unreacted=%d enemy_ragdolls=%d enemy_hero=%d/%.3f/%.3f/%.3f/0x%08X/%zu",
+    std::snprintf(head, sizeof head, "enemy_starts=%d enemy_joins=%d enemy_misses=%d enemy_unreacted=%d enemy_ragdolls=%d enemy_hero=%d/%.3f/%.3f/%.3f/0x%08X/%zu enemy_bots=",
                   starts_, joins_, misses_, unreacted_, ragdolls_, int(hero_.attack), hero_.time, hero_.impact, hero_.release, hero_.guestClass,
                   hero_.guests.size());
-    std::string s = " enemy_picks=";
-    for (const auto& [cls, n] : picks_) {
-        char buf[32];
-        std::snprintf(buf, sizeof buf, "%08x:%d,", cls, n);
-        s += buf;
-    }
-    s += " enemy_bots=";
+    std::string s;
     for (const auto& [p, b] : bots_) {
         char buf[64];
         std::snprintf(buf, sizeof buf, "%s%d:%d", s.empty() ? "" : ",", p, int(b->phase));
@@ -525,7 +518,6 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 b.joined = true;
                 b.reactName = NodeName(*r.synced);
                 b.synced = r.synced;
-                ++picks_[r.synced->cls];
                 b.phase = Bot::Phase::Synced;
             } else if (r.attack) {
                 startReaction(b, *r.attack, hero);
