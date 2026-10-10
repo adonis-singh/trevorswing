@@ -467,7 +467,7 @@ void randomWorld(Rng& r) {
   for (uint32_t& v : c.u) v = uint32_t(r.next());
   c.hasEntity = r.chance(75), c.hasEntity2 = r.chance(70), c.msgOk1 = r.chance(80), c.msgOk2 = r.chance(80), c.msgOk3 = r.chance(80), c.msgOk4 = r.chance(80);
   put<float>(c.graph + 0x54c, pick(r, -3, 3)), put<float>(c.graph + 0x550, pick(r, -3, 3)), put<float>(c.graph + 0x554, pick(r, -3, 3));
-  put<double>(c.base_ptr() + 0xc10e6e0, r.chance(10) ? double(ext(r)) : double(pick(r, -0.1f, 0.1f)));
+  put<double>(c.base_ptr() + 0xc10e6e0, r.chance(10) ? double(ext(r)) : double(pick(r, -0.1f, 0.1f)) * 1.23456789012345);
   c.weaponOk = r.chance(75), c.slotOk = r.chance(75), c.c2c8Ok = r.chance(60);
   c.graphVar1 = r.chance(30) ? 0xdbbbceafu : uint32_t(r.next()), c.graphVar2 = r.chance(50) ? 0x4655a8c0u : uint32_t(r.next());
   put<uint32_t>(c.slotObj + 0x74, r.chance(50) ? 0 : uint32_t(r.next()));
@@ -491,6 +491,10 @@ void randomWorld(Rng& r) {
   c.xf.r[0] = {pick(r, -1, 1), pick(r, -1, 1), pick(r, -1, 1), 0.0f};
   c.xf.r[1] = {pick(r, -1, 1), pick(r, -1, 1), pick(r, -1, 1), 0.0f};
   put<float>(reinterpret_cast<uint8_t*>(&c.xf) + 0x78, r.chance(25) ? ext(r) : r.uni(0.2f, 2.0f));
+  if (r.chance(5)) {  // a NaN scale (1 / NaN) beside a NaN forward element
+    put<float>(reinterpret_cast<uint8_t*>(&c.xf) + 0x78, std::bit_cast<float>(0x7fc00003u));
+    c.xf.r[2].x = std::bit_cast<float>(0xffc00004u), c.xf.r[2].y = std::bit_cast<float>(0x7fc00005u), c.xf.r[2].z = std::bit_cast<float>(0xffc00006u);
+  }
   if (r.chance(8)) {  // two different NaN payloads in one product: a matrix element and the aim component it multiplies
     const int k = int(r.next() % 3), j = int(r.next() % 3);
     float* row = &c.xf.r[j].x;

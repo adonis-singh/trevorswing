@@ -136,3 +136,19 @@ values of the earlier recon come from the weapon item configs and were not re-de
 - WeaponWebShooter vf22 / vf92 run every frame (3028..7123) regardless of firing (the weapon's update); vf32 / vf95 / vf42 / vf43 only at the three
   shots; ShotWebShooter vf0 / vf10 / vf26 at the spawn, vf27 / vf48 / vf29 ten frames later (hit), vf3 and vf5 two frames after that.
 - Y chain (earlier recon, docs/log/claude-gadgets.md): TM +0x260 0x110c8a0 is not this path.
+
+## The two open items, located (10-11, xrefs + exe)
+
+- Stance component = HeroWAMUser. [cache+0x1f0] is the hero's HeroWAMUser (docs/re/wam.md), not a separate stance object: 0xfb9650 / 0xfbb0a0 / 0xfb9780 / 0xfbb0e0
+  are its state accessors (stance +0x124, set with graph var 0x3b8958d4 / 0xcc14c241).
+- The AirFire step row index (HeroWAMUser +0x11c, "charges" in the port) = the number of weapon firing starts in the current window. Writer: the listener 0xfba320
+  (registered in HeroWAMUser's init 0xfb8380 for the event class whose id is the global 0xba79e90, HeroWeaponFiringStateStartedEvent): `+0x11c += 1; +0x120 = 2.0f`.
+  The window: HeroWAMUser's update 0xfbc870 subtracts dt from +0x120 and, when it runs out, clears +0x120 and +0x11c (also 0xfb9600 sets +0x11c = 0; its caller is
+  not found: no direct call and no table entry). Sender: HeroWeaponStateFiring OnEnter 0x146ec80 posts hash 0xc38cf030 (= HeroWeaponFiringStateStartedEvent, data/re/hashnames.tsv)
+  with 0x2a3eea0(0xbb51c20, hash, handle, ...). So the first tap enters AirFire with row 0, taps within 2 s of the last start use rows 1, 2, ... up to 10 (11 rows).
+  The earlier "MaxCharge 3" is a different thing (WeaponWebShooter's ammo).
+- The AirFire listener 0x1222150 handles WeaponFiredEvent: its type id is the global 0xc277718 (the constructor 0x3a93820 stores it at event +0x130; vtable 0x8555878). The
+  sender is WeaponBase vf95 0x37351d0 (WeaponWebShooter vf95 0x18872a0 calls it first) which tail-jumps into 0x37362e0: it builds the event with 0x3a93820 and posts it (0x2a3f080 /
+  0x2a3f450, the event's vf10 0x3aa1530). In gadgets-1 vf95 ran at frames 3831 / 3845 / 3859, the three shots: the listener runs on those frames. HeroWeaponStateFiring registers
+  three listeners of the same kind in its OnInit 0x146e870 (event ids 0xc277730 / 0xc277718 / 0xc277728, handlers 0x146f8a0 / 0x146f7e0 / 0x146f800: they set the Firing state's +0x128
+  "fired" flag when the event's slot (+0x13c) equals the state's slot (+0x120)).
