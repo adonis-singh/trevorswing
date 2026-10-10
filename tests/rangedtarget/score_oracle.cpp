@@ -79,6 +79,17 @@ void RandomState(Rng& r, bool near) {
     put<float>(g_thresholds + 8, r.f(0, 1));
     put<float>(g_thresholds + 0xc, r.chance(80) ? r.f(0.8f, 1.6f) : r.f(0, 1));
     put64(g_rec + 0x30, g_thresholds);
+    if (r.chance(15)) {  // an amount exactly at a threshold
+      const float occ = get<float>(g_proc + 0x9ab0 + (size_t(g_rec[0xbd]) + size_t(g_q[1]) * 2) * 4);
+      put<float>(g_thresholds + (r.chance(50) ? 8 : 0xc), occ);
+    }
+  }
+  if (r.chance(4)) {  // the aim point at the 0.01 m gate, on an axis
+    float v = 0.01f;
+    for (uint32_t k = r.u(5); k; --k) v = std::nextafter(v, r.chance(50) ? 0.0f : 1.0f);
+    for (size_t o : {0x44, 0x48, 0x4c}) put<float>(g_rec + o, 0.0f);
+    for (size_t o : {8, 0xc, 0x10}) put<float>(g_q + o, 0.0f);
+    put<float>(g_q + 8 + 4 * r.u(3), r.chance(50) ? v : -v);
   }
 
   for (auto& e : g_types) {
