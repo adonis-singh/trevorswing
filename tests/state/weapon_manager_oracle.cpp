@@ -170,7 +170,7 @@ int main(int argc, char** argv) {
       put<uint32_t>(mo + 0x914, r.chance(50) ? (r.chance(50) ? 1u : 9u) : uint32_t(r.next() % 12));
       put<uint32_t>(mo + 0x910, uint32_t(r.next() % 5));
       for (uint32_t off : {0x858u, 0x85cu}) put<float>(mo + off, r.chance(55) ? 0.0f : r.chance(10) ? ext(r) : r.uni(0, 3));
-      put<int32_t>(mo + 0x87c, r.chance(50) ? 0 : int32_t(r.next() % 5));
+      put<int32_t>(mo + 0x87c, r.chance(50) ? 0 : r.chance(30) ? int32_t(r.next()) : int32_t(r.next() % 5));
       std::memcpy(mp, mo, sizeof mo);
       for (auto& l : c.log) l.clear();
       WeaponManager& pm = *reinterpret_cast<WeaponManager*>(mp);
