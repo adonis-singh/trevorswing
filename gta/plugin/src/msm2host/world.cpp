@@ -613,12 +613,14 @@ void GtaWorld::enemies(Vec3 center, float radius, std::vector<WorldEnemy>& out) 
               [&](const WorldEnemy& x, const WorldEnemy& y) { return length(x.pos - center) < length(y.pos - center); });
 }
 
-// The hit (MSM2's DamagePacket): GTA's damage of the packet's amount, no GTA reaction (the ped's reaction is MSM2's,
-// HostEnemies).
+// The hit (MSM2's DamagePacket). Every hit of the hero's is a final blow (AGENTS.md "Phase 1 finishing scope": one hit
+// per enemy): a ped MSM2 drives (HostEnemies) plays MSM2's reaction first and dies when the reaction hands it back
+// (releasePed); any other ped dies now. No GTA reaction (the ped's reaction is MSM2's).
 void GtaWorld::hitPed(const PedHit& h) {
     pedHits_.push_back(h);
     struck_.insert(h.entity);
-    PED::APPLY_DAMAGE_TO_PED(h.entity, int(std::lround(h.amount)), false, 0, 0);
+    if (botPeds_.count(h.entity)) doomed_.insert(h.entity);
+    else PED::APPLY_DAMAGE_TO_PED(h.entity, kLethalDamage, false, 0, 0);
 }
 
 // MSM2 drives the ped: GTA's tasks cleared, its events blocked, no ragdoll, its position frozen and its collision off
@@ -661,16 +663,18 @@ void GtaWorld::pedFight(int ped) { TASK::TASK_COMBAT_PED(ped, PLAYER::PLAYER_PED
 
 void GtaWorld::releasePed(int ped, bool ragdoll, const Vec3& velocity) {
     botPeds_.erase(ped);
+    const bool doomed = doomed_.erase(ped) > 0;  // the hero hit it (hitPed): the hand-back is its death
     ENTITY::FREEZE_ENTITY_POSITION(ped, false);
     ENTITY::SET_ENTITY_COLLISION(ped, true, true);
     PED::SET_PED_CAN_RAGDOLL(ped, true);
     PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, false);
     TASK::CLEAR_PED_TASKS(ped);
-    if (!ragdoll) return;
+    if (!ragdoll && !doomed) return;
     // Euphoria's balance task (type 0 relaxes, 1 holds the pose stiff); 1-4 s on the ground before GTA's get-up.
     PED::SET_PED_TO_RAGDOLL(ped, 1000, 4000, 0, false, false, false);
     const GVec v = toGta(velocity);
     ENTITY::SET_ENTITY_VELOCITY(ped, v.x, v.y, v.z);
+    if (doomed) PED::APPLY_DAMAGE_TO_PED(ped, kLethalDamage, false, 0, 0);
 }
 
 }  // namespace msm2host

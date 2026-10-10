@@ -161,6 +161,7 @@ private:
     };
     std::unordered_map<int, BotPed> botPeds_;  // the taken peds' MSM2 state (pedBotState)  // a ped's seconds on the ground (> 0) or in the air (< 0)
     std::vector<PedHit> pedHits_;                // hitPed since the last takeHits
+    std::unordered_set<int> doomed_;             // taken peds the hero hit: they die at releasePed
     std::unordered_set<int> struck_;             // peds the hero hit, in the fight until they flee, die or leave enemies' radius
 };
 
