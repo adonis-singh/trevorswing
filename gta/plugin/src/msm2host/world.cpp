@@ -643,13 +643,14 @@ void GtaWorld::enemies(Vec3 center, float radius, std::vector<WorldEnemy>& out) 
 void GtaWorld::hitPed(const PedHit& h) {
     pedHits_.push_back(h);
     struck_.insert(h.entity);
-    if (botPeds_.count(h.entity)) doomed_.insert(h.entity);
+    if (taken_.count(h.entity)) doomed_.insert(h.entity);
     else PED::APPLY_DAMAGE_TO_PED(h.entity, kLethalDamage, false, 0, 0);
 }
 
 // MSM2 drives the ped: GTA's tasks cleared, its events blocked, no ragdoll, its position frozen and its collision off
 // (the bot's motion is MSM2's, placePed sets it every frame).
 void GtaWorld::takePed(int ped) {
+    taken_.insert(ped);
     TASK::CLEAR_PED_TASKS_IMMEDIATELY(ped);
     PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true);
     PED::SET_PED_CAN_RAGDOLL(ped, false);
@@ -687,6 +688,7 @@ void GtaWorld::pedFight(int ped) { TASK::TASK_COMBAT_PED(ped, PLAYER::PLAYER_PED
 
 void GtaWorld::releasePed(int ped, bool ragdoll, const Vec3& velocity) {
     botPeds_.erase(ped);
+    taken_.erase(ped);
     const bool doomed = doomed_.erase(ped) > 0;  // the hero hit it (hitPed): the hand-back is its death
     ENTITY::FREEZE_ENTITY_POSITION(ped, false);
     ENTITY::SET_ENTITY_COLLISION(ped, true, true);
