@@ -193,7 +193,7 @@ int main(int argc, char** argv) {
   long opened = 0, allocated = 0;
   for (long i = 0; i < n; ++i) {
     RandomWorld(r);
-    for (int k = 0; k < 0x80; ++k) {
+    for (int k = 0; k <= 0x80; ++k) {  // slot 0x80 is still inside the image: a parameter of 0x80 must be refused, not looked up
       Both<uint32_t>(0x64 + size_t(k) * 0x568, r.u(16));
       Both<uint32_t>(0x5c + size_t(k) * 0x568, uint32_t(r.next()));
     }
