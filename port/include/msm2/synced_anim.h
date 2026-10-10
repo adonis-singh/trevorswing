@@ -1,0 +1,268 @@
+// SyncedAnimManagerGame (ClassInfo 0xb87e080, base SyncedAnimManager 0xc24eb60): the object that keeps a hero attack
+// animation and its target's reaction animation locked together (docs/re/synced-anim-manager.md). MSM2 1.131.0.0.
+// The layout is the image the recordings hold (0xcb0 bytes; dev/enemyreact-2 'mgr' dumps); every field named here is
+// read or written by a ported function, and its offset is asserted. Pointers inside the manager point into the game
+// process: the port keeps them as opaque values and reaches the engine only through SyncedEnv.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+#include "msm2/math.h"
+
+namespace msm2::syncanim {
+
+// SAM_AT(offset, type, name): a field at an exact byte offset (an anonymous struct padded to it inside the record's
+// anonymous union), so the layout needs no pad arithmetic and static_asserts check what was written.
+#define SAM_AT(off, type, name) \
+  struct {                      \
+    uint8_t pad_##name[off];    \
+    type name;                  \
+  }
+
+// SAM_ARR: the same for an array field.
+#define SAM_ARR(off, type, name, n) \
+  struct {                          \
+    uint8_t pad_##name[off];        \
+    type name[n];                   \
+  }
+
+#pragma pack(push, 4)  // the participant records start at +0x4c: 64-bit fields inside them are 4-aligned
+
+// One participant (the hero and its guests), 0x344 bytes at manager +0x4c + 0x344 * i. Offsets are record-relative;
+// the manager's own offsets of record 0 are +0x4c higher (given in the notes).
+struct Participant {
+  union {
+    uint8_t raw[0x344];
+    SAM_AT(0x000, uint32_t, id);          // entity record id: (record +0xc & 0xfffff) | (record's ushort +8 & 0x7ff) << 20
+    SAM_AT(0x004, uint32_t, handle);      // the participant's anim component handle (0x29bd7b0 resolves it)
+    SAM_AT(0x010, uint32_t, kind);        // 0 host, 1 and 2 guests: graph tag 0x93c5124a = 0x7ad14d6d / 0x6988cdee /
+                                          // 0xf0819c54 (0x369d460, 0x369ee00)
+    SAM_AT(0x03c, uint32_t, layer);       // (m+0x88) the clip class 0x28cc1a0 looks up in the anim graph
+    SAM_AT(0x040, float, startOffset);    // (m+0x8c)
+    SAM_ARR(0x048, float, times, 5);       // (m+0x94 .. 0xa4) the sync windows' times; 0x36a2290 writes 0, 1, 3, 4
+    SAM_AT(0x07c, Vec3, posB);            // (m+0xc8) the point of the second frame the anchor solve builds
+    SAM_AT(0x088, Quat, quatB);           // (m+0xd4)
+    SAM_AT(0x0c0, Quat, anchorQuat);      // (m+0x10c)
+    SAM_AT(0x0d0, Mat4, locator0);        // (m+0x11c) the participant's sync locator; translation at +0x100 (m+0x14c)
+    SAM_AT(0x110, Mat4, locator1);        // (m+0x15c)
+    SAM_AT(0x150, Mat4, locator2);        // (m+0x19c) translation at +0x180 (m+0x1cc)
+    SAM_AT(0x190, Vec3, localPoint);      // (m+0x1dc)
+    SAM_AT(0x19c, Vec3, shift);           // (m+0x1e8) added to xform's translation (0x369d6b0)
+    SAM_AT(0x1a8, Mat4, xform);           // (m+0x1f4) the participant's world transform (translation at +0x1d8)
+    SAM_AT(0x1e8, Mat4, xformCopy);       // (m+0x234)
+    SAM_AT(0x22c, Quat, quatC);           // (m+0x278)
+    SAM_AT(0x23c, Vec3, posC);            // (m+0x288)
+    SAM_AT(0x2a4, Quat, poseQuat);        // (m+0x2f0) the pose rotation
+    SAM_AT(0x2b4, Vec3, posePos);         // (m+0x300)
+    SAM_AT(0x330, float, clipTime);       // (m+0x37c)
+    SAM_AT(0x334, float, clipLimit);      // (m+0x380)
+    SAM_AT(0x340, uint8_t, flags);        // bit 1 playing, bit 5 (0x20) pending join, bit 6 (0x40) settled, ...
+    SAM_AT(0x341, uint8_t, flags2);       // bit 0 ended, bit 1 requests a restart, bit 3, bit 4 ...
+  };
+};
+static_assert(sizeof(Participant) == 0x344);
+#define SAM_CHECK(T, name, off) static_assert(offsetof(T, name) == off, #T "::" #name)
+SAM_CHECK(Participant, id, 0x000);
+SAM_CHECK(Participant, handle, 0x004);
+SAM_CHECK(Participant, kind, 0x010);
+SAM_CHECK(Participant, layer, 0x03c);
+SAM_CHECK(Participant, startOffset, 0x040);
+SAM_CHECK(Participant, times, 0x048);
+SAM_CHECK(Participant, posB, 0x07c);
+SAM_CHECK(Participant, quatB, 0x088);
+SAM_CHECK(Participant, anchorQuat, 0x0c0);
+SAM_CHECK(Participant, locator0, 0x0d0);
+SAM_CHECK(Participant, locator1, 0x110);
+SAM_CHECK(Participant, locator2, 0x150);
+SAM_CHECK(Participant, localPoint, 0x190);
+SAM_CHECK(Participant, shift, 0x19c);
+SAM_CHECK(Participant, xform, 0x1a8);
+SAM_CHECK(Participant, xformCopy, 0x1e8);
+SAM_CHECK(Participant, quatC, 0x22c);
+SAM_CHECK(Participant, posC, 0x23c);
+SAM_CHECK(Participant, poseQuat, 0x2a4);
+SAM_CHECK(Participant, posePos, 0x2b4);
+SAM_CHECK(Participant, clipTime, 0x330);
+SAM_CHECK(Participant, clipLimit, 0x334);
+SAM_CHECK(Participant, flags, 0x340);
+SAM_CHECK(Participant, flags2, 0x341);
+
+// An entry of the manager's list of anim clip event times (0x369ee00: SyncedAnimImpactEvent 0x5c8c0ec0), 12 bytes.
+struct ClipEventTime {
+  float time;      // +0
+  uint32_t value;  // +4
+  uint8_t flags;   // +8 bit 0 cleared when read
+  uint8_t pad[3];
+};
+static_assert(sizeof(ClipEventTime) == 12);
+
+// The graph tags the manager sets on every participant graph (0x369d460), 12 bytes each.
+struct GraphTag {
+  uint32_t hash;   // +0
+  uint32_t value;  // +4
+  uint8_t mode;    // +8 0 every graph, 1 the manager owner's graph only, 2 the guests' graphs only
+  uint8_t pad[3];
+};
+static_assert(sizeof(GraphTag) == 12);
+
+constexpr int kMaxParticipants = 3;
+constexpr int kMaxEvents = 16;
+constexpr int kMaxTags = 16;
+
+struct SyncedAnimManager {
+  union {
+    uint8_t raw[0xcb0];
+    SAM_AT(0x000, const void*, vtable);
+    SAM_AT(0x010, const uint8_t*, owner); // the owner entity record (EntityView)
+    SAM_ARR(0x04c, Participant, part, kMaxParticipants);
+    SAM_AT(0xa18, int32_t, count);        // participants in use
+    SAM_ARR(0xa1c, ClipEventTime, events, kMaxEvents);
+    SAM_AT(0xadc, uint32_t, eventCount);
+    SAM_ARR(0xae0, GraphTag, tags, kMaxTags);
+    SAM_AT(0xba0, int32_t, tagCount);
+    SAM_AT(0xba4, int32_t, reqKind);      // the kind / mode the last request asked for (0x36a2290 copies them)
+    SAM_AT(0xba8, int32_t, reqMode);
+    SAM_AT(0xbac, int32_t, kindOverride); // -1 none (0x36a3a10)
+    SAM_AT(0xbb0, int32_t, modeOverride); // -1 none
+    SAM_AT(0xbb4, int32_t, kind);         // the anchor kind: which participant the translation comes from
+    SAM_AT(0xbb8, int32_t, mode);         // the anchor mode: how its rotation is solved (0 .. 3, 7)
+    SAM_AT(0xbbc, int32_t, project);      // 2 / 3: the translation is projected on the facing line
+    SAM_AT(0xbc4, int32_t, cacheIndex);   // the participant whose sync joint matrix is cached below, -1 none
+    SAM_AT(0xbc8, Mat4, syncCache);       // 0x36a0180's cache of that matrix
+    SAM_AT(0xc08, Mat4, anchor);          // the solved anchor (0x36a25d0): rotation rows, translation row
+    SAM_AT(0xc48, int32_t, hostIndex);    // the participant the anchor follows
+    SAM_AT(0xc4c, uint32_t, c4c);
+    SAM_AT(0xc50, float, c50);
+    SAM_AT(0xc58, uint8_t, pending);      // a queued anchor change (0x369d610)
+    SAM_AT(0xc59, uint8_t, c59);
+    SAM_AT(0xc5c, int32_t, pendingKind);
+    SAM_AT(0xc60, int32_t, pendingMode);
+    SAM_AT(0xc64, uint32_t, pendingHost);
+    SAM_ARR(0xc68, float, pendingTimes, 4);
+    SAM_AT(0xc78, float, c78);
+    SAM_AT(0xc80, uint64_t, pendingFlags);
+    SAM_AT(0xc88, float, c88);
+    SAM_AT(0xc8c, uint8_t, flags);        // bit 1 reselect the host, bit 3 (8) the anchor has been solved once
+  };
+};
+#pragma pack(pop)
+static_assert(sizeof(SyncedAnimManager) == 0xcb0);
+SAM_CHECK(SyncedAnimManager, vtable, 0x000);
+SAM_CHECK(SyncedAnimManager, owner, 0x010);
+SAM_CHECK(SyncedAnimManager, part, 0x04c);
+SAM_CHECK(SyncedAnimManager, count, 0xa18);
+SAM_CHECK(SyncedAnimManager, events, 0xa1c);
+SAM_CHECK(SyncedAnimManager, eventCount, 0xadc);
+SAM_CHECK(SyncedAnimManager, tags, 0xae0);
+SAM_CHECK(SyncedAnimManager, tagCount, 0xba0);
+SAM_CHECK(SyncedAnimManager, reqKind, 0xba4);
+SAM_CHECK(SyncedAnimManager, reqMode, 0xba8);
+SAM_CHECK(SyncedAnimManager, kindOverride, 0xbac);
+SAM_CHECK(SyncedAnimManager, modeOverride, 0xbb0);
+SAM_CHECK(SyncedAnimManager, kind, 0xbb4);
+SAM_CHECK(SyncedAnimManager, mode, 0xbb8);
+SAM_CHECK(SyncedAnimManager, project, 0xbbc);
+SAM_CHECK(SyncedAnimManager, cacheIndex, 0xbc4);
+SAM_CHECK(SyncedAnimManager, syncCache, 0xbc8);
+SAM_CHECK(SyncedAnimManager, anchor, 0xc08);
+SAM_CHECK(SyncedAnimManager, hostIndex, 0xc48);
+SAM_CHECK(SyncedAnimManager, c4c, 0xc4c);
+SAM_CHECK(SyncedAnimManager, c50, 0xc50);
+SAM_CHECK(SyncedAnimManager, pending, 0xc58);
+SAM_CHECK(SyncedAnimManager, c59, 0xc59);
+SAM_CHECK(SyncedAnimManager, pendingKind, 0xc5c);
+SAM_CHECK(SyncedAnimManager, pendingMode, 0xc60);
+SAM_CHECK(SyncedAnimManager, pendingHost, 0xc64);
+SAM_CHECK(SyncedAnimManager, pendingTimes, 0xc68);
+SAM_CHECK(SyncedAnimManager, c78, 0xc78);
+SAM_CHECK(SyncedAnimManager, pendingFlags, 0xc80);
+SAM_CHECK(SyncedAnimManager, c88, 0xc88);
+SAM_CHECK(SyncedAnimManager, flags, 0xc8c);
+
+// ---- engine objects the manager reads in place ---------------------------------------------------------------------
+
+// The component iterator 0x29be8a0 / 0x29be600 fill (the anchor modifiers: components of ClassInfo 0xc24ea60 on the owner).
+struct ComponentIter {
+  const uint8_t* block;  // +0x00 the list block (its ushort +0x18 counts the slots), null when the owner has none
+  const void* cls;       // +0x08 the ClassInfo asked for
+  void* current;         // +0x10 the component the iterator stands on
+  uint16_t index;        // +0x18 the slot
+  uint16_t flag;         // +0x1a
+};
+static_assert(sizeof(ComponentIter) == 0x20);
+
+// What the manager reads of an anchor modifier component (ClassInfo 0xc24ea60): flags at +0x98 (bit 1 enabled, bit 0
+// initialised) and the cached result at +0x50; its vf +0x58 initialises it, vf +0x60 solves.
+constexpr uint32_t kAnchorModifierClass = 0xc24ea60;
+constexpr size_t kModifierFlags = 0x98;
+
+// The entity record the anim registry (0xba9da60) maps a handle to (0x28b6720): the manager reads its flags (+4,
+// bit 25 = 0x2000000), byte +0x36c, the graph pointer +0x50 and the embedded graph at +0x58.
+struct GraphOwnerView {
+  const uint8_t* p;
+  uint32_t flags() const { uint32_t v; __builtin_memcpy(&v, p + 4, 4); return v; }
+  uint8_t b36c() const { return p[0x36c]; }
+  void* ptr50() const { void* v; __builtin_memcpy(&v, p + 0x50, 8); return v; }
+  void* inline58() const { return const_cast<uint8_t*>(p) + 0x58; }
+  // 0x369d460 / 0x369ee00: the graph object tags are set on.
+  void* TagTarget() const { return (flags() & 0x2000000u) == 0 && b36c() == 0 ? ptr50() : inline58(); }
+};
+
+// The entity record (an Actor) the manager reads in place: [+0] its object (null, or flagged dead at +0x5f), a ushort at
+// +8 and the id at +0xc (the participant id), the component list at +0x58, the component table at +0x80 (+0x88 its
+// ushort selector).
+struct EntityView {
+  const uint8_t* p;
+  uint32_t ParticipantId() const {
+    uint16_t w;
+    uint32_t id;
+    __builtin_memcpy(&w, p + 8, 2);
+    __builtin_memcpy(&id, p + 0xc, 4);
+    return (id & 0xfffffu) | (uint32_t(w) & 0x7ffu) << 20;
+  }
+  // [[p]] unless it is null or its byte +0x5f is set.
+  const uint8_t* Object() const {
+    const uint8_t* o;
+    __builtin_memcpy(&o, p, 8);
+    return o == nullptr || o[0x5f] != 0 ? nullptr : o;
+  }
+  const void* ComponentList() const { return p + 0x58; }
+};
+
+// Everything the manager asks of the engine. Each call is one engine function; the host answers them (docs/log/
+// claude-syncanim.md "Host interface").
+struct SyncedEnv {
+  virtual ~SyncedEnv() = default;
+  // 0x29bd7b0(handle): the component the handle resolves to, null when it does not.
+  virtual void* Resolve(const uint32_t* handle) = 0;
+  // 0x28d2480(entity + 0x70, &out, 0): the graph handle at slot 0 ([[obj+0xe0]] if > 0, else 0x80000007).
+  virtual uint32_t GraphHandle(void* component) = 0;
+  // 0x28b6720(registry 0xba9da60, handle): the graph owner record, null when the handle is stale.
+  virtual const uint8_t* LookupOwner(uint32_t handle) = 0;
+  // 0x28ce180(component, &out, layer, 1): the handle of the graph instance of class `layer`.
+  virtual uint32_t InstanceHandle(void* component, uint32_t layer) = 0;
+  // 0x28f3b50(graph, hash, value): sets a tag of the graph object.
+  virtual void SetGraphTag(void* graph, uint32_t hash, uint32_t value) = 0;
+  // 0x28da300(owner, &out, actorObject, 0, joint, 0x2af4760()): the joint's matrix at clip time 0.
+  virtual Mat4 JointMatrix(const uint8_t* owner, const void* actorObject, uint32_t joint) = 0;
+  // 0x28cc150(component, v): the component's synced-anim flag (owner +0x42c).
+  virtual void SetSyncFlag(void* component, uint32_t v) = 0;
+  // 0x29be8a0(list, &it, cls) / 0x29be600(&it): the component iterator.
+  virtual void IterBegin(const void* list, ComponentIter* it, uint32_t cls) = 0;
+  virtual void IterNext(ComponentIter* it) = 0;
+  // The component's vf +0x58 (init) and vf +0x60 (solve) of the anchor modifiers; flags bit 0 is set after the init.
+  virtual void ModifierInit(void* mod, const SyncedAnimManager* m, const Mat4* anchor, void* owner) = 0;
+  virtual const Mat4* ModifierSolve(void* mod, float dt, const SyncedAnimManager* m, const Mat4* anchor,
+                                    void* owner) = 0;
+};
+
+// 0x36a25d0 (m, dt): the anchor solve; changes the anchor +0xc08.., +0xbb8 and +0xc8c, and the sync cache.
+void SolveAnchor(SyncedAnimManager& m, float dt, SyncedEnv& env);
+// 0x36a0180 (m, index): the participant's sync joint matrix, cached in the manager (+0xbc4 / +0xbc8).
+const Mat4& SyncMatrix(SyncedAnimManager& m, int index, SyncedEnv& env);
+// 0x369d460 (m, owner entity, graph owner): the manager's tags on a participant graph.
+void ApplyTags(SyncedAnimManager& m, const uint8_t* actor, const GraphOwnerView& graph, SyncedEnv& env);
+// 0x369be80: the anchor modifier's step (the anchor unchanged while it is disabled).
+Mat4 ModifierStep(SyncedAnimManager& m, void* mod, float dt, const Mat4& anchor, void* owner, SyncedEnv& env);
+
+}  // namespace msm2::syncanim
