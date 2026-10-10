@@ -27,20 +27,24 @@ fake objects) and compares the byte image / outputs / call logs. Every oracle: 1
 | stick turn | 0x10d9780 | stick.cpp | rangedtarget_stick_oracle | 3,000,000 | 0 | 5 / 6 real (see log) |
 | angle confidence | 0x10dd170 | regions.cpp | rangedtarget_regions_oracle | 1,000,000 | 0 | 5 / 5 real (+2 equivalent) |
 | angle regions | 0x10dd840 | regions.cpp | rangedtarget_regions_oracle | 2,000,000 | 0 | (same run) |
+| pick setups (stick / directed / latched stick / narrow) | 0x10e2110 / 0x10e24e0 / 0x10e28a0 / 0x10e2c10 | setup.cpp | rangedtarget_setup_oracle | ~2,000,000 each per 4M cases (record bytes + return) | 0 | 12 / 12 |
+| collider slot open | 0x10d2330 | requests.cpp | rangedtarget_requests_oracle | ~4.7M per 2.6M cases (images, return, log, map) | 0 | 6 / 8 (+1 equivalent) |
+| stage 6 collider requests | 0x10e38c0 | requests.cpp | rangedtarget_requests_oracle | ~3.1M per 2.6M cases | 0 | (same run) |
 
-NOT ported (no code, nothing checked): the rest of docs/re/ranged-target.md's inventory: the nine stages 0x10d99a0 .. 0x10e4e90 and the pipeline
-0x10e5a40, the candidate add 0x10d8de0, the pick drivers 0x10da470 / 0x10daec0 / 0x10dba30 / 0x10dc620 / 0x10dc6d0 / 0x10dce10, the pick setups
-0x10e1730 .. 0x10e2f40 (0x10e2110 was read, see below), the callbacks 0x10de430 / 0x10def60 / 0x10df5a0 / 0x10dfbc0, and the whole collider /
-resolver (17 functions). The host cannot use any of it yet: a stand-alone `rt::Pipeline` needs those stages.
+NOT ported (no code, nothing checked): the rest of docs/re/ranged-target.md's inventory: stages 1..5, 7, 8, 9 (0x10d99a0, 0x10e72b0, 0x10e3bd0, 0x10e5140,
+0x10e6730, 0x10e7760, 0x10e43e0, 0x10e4e90) and the pipeline 0x10e5a40 (stage 6 is ported), the candidate add 0x10d8de0, the pick drivers 0x10da470 (read:
+see ranged-target.md) / 0x10daec0 / 0x10dba30 / 0x10dc620 / 0x10dc6d0 / 0x10dce10 and the switch 0x10d8bf0, the setups 0x10e1730 / 0x10e1bd0 /
+0x10e1f90 / 0x10e2f40, the callbacks 0x10de430 / 0x10def60 / 0x10df5a0 / 0x10dfbc0, the helpers 0x10e0d90 / 0x10e1450 / 0x10e1550 / 0x10e3a70 / 0x10e34c0, and the
+whole collider / resolver (16 functions other than the slot lookup 0x10d2f20 and the open 0x10d2330). The host cannot use any of it yet.
 
-Next steps, in order of dependency: (1) the pick setups: 0x10e2110 (read; it fills the pick record: +0 callback, +0x50 stick direction, +0x5c
-facing, +0x38 / +0x44 hero point, +0x30 occlusion thresholds (selection +0x588 / +0x598), +0xa0..+0xa4 range limits from +0xa0f8 / +0xa160,
-+0x7c yaw, +0x84 / +0x88 from 0x10dd840, +0xbc from 0x10dd170) and the three siblings 0x10e24e0 / 0x10e28a0 / 0x10e2c10 / 0x10e2f40 (same shape);
-(2) 0x10d8bf0 (the type switch over them) and 0x10da470 (the per-type pick: setup, 0x10e11a0, 0x10e1020, result slots); (3) the callbacks
-0x10de430 etc.; (4) the candidate add 0x10d8de0 and stage 2 0x10e72b0; (5) stages 5 / 6 / 7 / 8 and 1 / 3 / 4; (6) the collider: ray issue
-0x10d3d60 / 0x10d46a0 as engine calls, result harvest 0x10d2f80, resolver 0x10d26e0; (7) the config loader (`port/assets`) once the structs it fills are
-fixed by (1)-(3): `configs/hero/hero_rangedtargetuserconfig.config`, type HeroRangedTargetUserConfig (the oracles use the native layout in raw
-buffers and `rt::DynArrayData`; the loader will produce the same layout from the ConfigNode tree).
+Next steps, in order of dependency: (1) 0x10e2f40 (the setup toward a target handle: needs ActorFromHandle + ActorPosition) and the switch 0x10d8bf0 over the
+five setups + 0x10e1020 (its code is read: cases 1 / 2 -> 0x10e2110 with flag 0 / 1, 4 -> 0x10e2f40, 5 / 7 -> 0x10e24e0 flag 1 / 0, 6 -> 0x10e24e0 then a second
+try with the stick direction +0xa040 when the first found nothing, 3 none; each hit sets record +0xd8 bit 0 to the caller's byte and runs 0x10e1020);
+(2) the per-type pick driver 0x10da470 (hysteresis between the stored 0xe0-byte record and the new pick) with 0x10e1bd0 / 0x10e1f90 and the callbacks
+0x10de430 / 0x10def60 / 0x10df5a0 / 0x10dfbc0 they install; (3) the candidate add 0x10d8de0 and stage 2 0x10e72b0, stages 5 / 7 / 8 and 1 / 3 / 4; (4) the collider: ray
+issue 0x10d3d60 / 0x10d46a0 as engine calls, result harvest 0x10d2f80, resolver 0x10d26e0; (5) the config loader (`port/assets`): `configs/hero/
+hero_rangedtargetuserconfig.config`, type HeroRangedTargetUserConfig -> the native layout the ports read through `rt::DynArrayData` (the oracles fill that
+layout by hand; nothing checks a loader yet, so config loading is NOT done: every `cfg` value the ports read comes from the caller's buffer).
 
 ## 10-11 Occlusion, projection, slot lookup, per-action entry, best pick
 
@@ -61,3 +65,65 @@ buffers and `rt::DynArrayData`; the loader will produce the same layout from the
   Mutants (all caught): `jb` -> `<`, `>=` -> `>` on ties, flag latch, 16-bit shift mask, operand order in the projection's w, `== -1` -> `< 0` (needed
   negative indices below the array), `<` -> `<=` on the instance type count, wrong byte (0x15 for 0x14), `int16` -> `uint16` sub-location (needed negative
   sub-location values).
+
+## 10-11 Score callbacks, type mask, stick turn, regions, setups, collider requests
+
+- 0x10e0190 / 0x10e0c40 (score.cpp, score_oracle.cpp): 1,000,000 cases per seed (70 % general, 30 % aim-mode wrapper), ~47 % end in a finite score,
+  the rest in each of the processor's rejection constants (the oracle prints how many returned each). Written from the decompilation plus the
+  disassembly; the first run found three places where the decompiler's `if (a < b)` hid `jb` taking the unordered case (the occlusion thresholds
+  +8 / +0xc and the dot product gate): fixed, then 0 mismatches. Real mutants all caught (flag bit, ordering of NaN branches, operand order of
+  sums, the 0.01 gate and the exact-threshold cases needed boundary generators added after the first mutant round), equivalent ones: `excess + max`
+  vs `max + excess` (neither operand can be NaN there), `rad * (rad * rad)` vs `(rad * rad) * rad`, `-1.0` lower clamp of a dot that only feeds a
+  saturating ramp. The constants (0.01, 57.29578, 0.0174533, 0.25, -0.001 ...) were read from the image bits (rdata 0x52f5ab0 ...).
+- 0x10dd420 (types.cpp): the TargetData bits -> pick types; two mutants are equivalent (bit 0 is OR-ed in again at the end).
+- 0x10d9780 (stick.cpp): dormant in the shipped image (class flag 0xb222651 is 0); the oracle sets the flag both ways. One mutant (`0 <= elevation` -> `0 <
+  elevation` in the first sign choice) survives: it only changes the sign of an exact zero angle; the second choice is caught.
+- 0x10dd170 / 0x10dd840 (regions.cpp): the stick-relative confidence / region interpolation; the equal-angle cases use axis-aligned vectors.
+- Setups 0x10e2110 / 0x10e24e0 / 0x10e28a0 / 0x10e2c10 (setup.cpp): one shared fill with a small variant table; every record byte is compared.
+- Collider requests 0x10d2330 / 0x10e38c0 (requests.cpp): the collider image (0x2bbf0 bytes) is kept as a persistent pair; map tables are per side (the
+  original and the port each write their own), the slot allocator is a scripted sequence. Oracle lesson: an index >= 0x80 coming back from the handle map
+  reads past the collider (never in the game): the oracle keeps the map values below 0x80.
+- Oracle infrastructure: the splitmix seeds of the first oracles produced shifted copies of the same stream (seed 1 and 2 differ by one draw): fixed in
+  rt_oracle.h (seeds now independent); all the numbers above are from the fixed version.
+
+## Host interface (what the host must answer once the whole pipeline is ported; and what changes in gta/plugin/src/msm2host)
+
+Today's stand-ins (read, not changed): `webstrike.cpp` `rangedTarget()` picks the nearest enemy ped within 16 m and a 60 degree cone of the camera forward
+among the WAM's peds and answers `CollTarget(2)`; `record()` gives the camera forward, the stick amount and the yaw for `0x10ddbd0` (`ProcessorRecord1`);
+`wam.cpp` answers `CollTarget` 0, `RangedValue` 0 and `Ranged` false; `ported.cpp` / `aim.cpp` have no aim target (0x10481a0 types 8 / 1).
+
+With the processor and the aim manager ported, the host stops computing a target itself and instead (a) keeps one 0x10040-byte processor image and one
+0x2bbf0-byte collider image, (b) runs the pipeline once per frame at the point MSM2 does (the aim manager's update 0x1049290: processor 0x10e5a40, then the
+slot fill), and (c) answers the engine calls of the `rt::Engine` interface. The strike's `CollTarget(type)` becomes the aim manager slot of that pick type
+(0x10481a0), `ProcessorRecord1` the processor's record (0x10ddbd0), `Ranged` the collider slot's state, `RangedValue` the processor's value for the handle.
+
+Engine calls, by group (all MSM2 addresses; `rt::Engine` names where one exists today):
+1. Targets (the 8 halo queries 0x436ac620 and the aim target): for every candidate actor: the actor id / handle (`ActorFromHandle`, `ActorHandle`), its
+   position (`ActorPosition`, 0x378800 = the position of its transform), its components (`FindComponent` by ClassInfo, `ComponentFromHandle`): TargetData
+   (flags +0x4c: for every GTA ped the host synthesizes kBot | kHeroRangedTarget | kMeleeTarget ... since "every GTA ped is an enemy"), WAMTarget,
+   Health (alive), AwarenessTargetability, MoverStandard (`ComponentRadius`: the ped's capsule radius), MeleeInteractable / EnviroInteractBase /
+   RangedTargetModifier (`RangedModifierEnabled`) / HeroRangedTargetBiasComponent / SkinManager / TurretBot / MultiTurretBot (absent for a ped),
+   HitReactGame (`HitReactAccepts`: true for a ped), InvestigateStimulus (`InvestigateGate`), `ActorAttached` (0x2dbbde0: the ped's vehicle).
+2. Sub-locations (stage 5, not ported yet): the joint matrices of a target (Anim_JointMatrix 0x2b15fe0) and its bounds (Entity_WorldBounds 0x39c130).
+3. Hero and camera (stage 1, not ported yet): the hero's transform and bounds, the camera's matrix and projection (the 4x4 at camera +0x100 that
+   `rt::Project` reads: the host's CameraHero view-projection), mover contact / height (+0x6dc / +0x6e0), the state class (HeroStateRun / WallGrasp /
+   WallCrawlEnter via ClassInfo_IsA and State_TimeInState), button holds (kWebStrike 0x775e96e1, kUseGadget 0x9d43c80f and the 8 targeting buttons), the stick
+   (StickWorldDirection 0x144e060), the hero's aim mode (+0xa0f4) and aim target (aim manager 0x1047d40 / 0x1047e00).
+4. Collision (collider, not ported yet): `Coll_IssueRay` 0x2c006d0 and `Coll_IssueSweep` 0x2c00900 (from the camera / hero to the target's body, joint and head),
+   the filter object (0x2bcde70 ... 0x2bd7490), the 100 m world line cast of stage 4 (0x30d4650); results one frame later. The host's `world->sweep` /
+   RayHit (GTA's collision) answers them; the collider needs the issue / harvest split MSM2 has (a request now, the answer on the next collider update).
+5. Handle map and allocator (`HandleMapFind`, `HandleMapInsert`, `SlotAllocate`: 0x3093b20 / 0x3093350 / 0x312af80): pure data structures; the host can
+   run the originals' ports (not ported yet, they are engine containers) or keep them in C++.
+6. Config: the loader of `configs/hero/hero_rangedtargetuserconfig.config` (not done).
+What changes in the host: delete `HostWebStrike::rangedTarget()` / `record()` and the `kRangedTarget*` constants (webstrike.h), answer the TM / WLF / WLFLocal
+envs from the aim manager's slots and the processor's record, and give `HostWam` the real `RangedValue` / `Ranged` / `RangedTargets` (the vault pick's candidates are
+`0x10dd760`, the first 32 handles of the processor's candidate list).
+
+## STAND-INs and assumptions in the ports
+
+- None of the ports contains a stand-in: every MSM2 call is an `rt::Engine` virtual answered by the oracle with logging stubs of the same calls; engine objects
+  (components, actors) are opaque ids. Assumed (not checked against a recording): the layouts in docs/re/ranged-target.md marked (D) / (S); the processor class flag
+  byte 0xb222651 being 0 (it is in the image; a live session could set it); the TargetData bit meanings (from the `kHeroRangedTarget` etc. flags enum).
+- Config values are NOT read through `assets::ConfigNode` yet (task step 3): the ports read the native layout from a caller-provided buffer. The oracles fill it
+  with random values; the loader that builds that layout from `configs/hero/hero_rangedtargetuserconfig.config` is the next step (5) above.
+- Not checked: any run against a recording (no game was started, as instructed); the ported functions are exact against the exe's own code on random inputs only.
