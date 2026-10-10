@@ -104,6 +104,17 @@ void FindPerAction(const uint8_t* processor, uint8_t* record, bool adoptStickTyp
 // {handle, candidate index, sub-location} into out[3] (handle 0 when the winning score set the callback's flag bit).
 void BestPick(uint8_t* processor, const uint8_t* record, uint8_t* out, Engine& engine);
 
+// Pick record fields the score callbacks read, beyond those above (all in the record 0x10da470 builds on its stack): +0x08 / +0x0c
+// the forced target handle and sub-location, +0x30 pointer to the occlusion thresholds ({+8 relax, +0xc reject}), +0x38 hero point,
+// +0x44 aim point, +0x50 / +0x5c line directions, +0x64, +0x7c / +0x80 aim yaw / pitch, +0x84 / +0x88 angle limits, +0x8c .. +0xb0
+// distance limits, +0xb8 the stick confidence, +0xbd occlusion kind, +0xd8 / +0xd9 flag bytes.
+
+// The candidate score 0x10e0190 (the general scorer of the move-stick picks): the score (or one of the processor's constants
+// +0x10010 .. +0x1003c for a rejected candidate) into out->score, out->flags bit 0 set for a candidate beyond the soft limits.
+void ScoreGeneral(uint8_t* processor, ScoreOut* out, const uint8_t* query, const uint8_t* record);
+// 0x10e0c40: the aim-mode callback: the view-cone and pitch limits (+0xe578 / +0xe588), then ScoreGeneral.
+void ScoreAimMode(uint8_t* processor, ScoreOut* out, const uint8_t* query, const uint8_t* record);
+
 // 0x10e5eb0: the occlusion pass (batch A through 0x10d83b0, after the update's 0x10e72b0 / 0x10e3bd0 / ... stages).
 void Occlusion(uint8_t* processor, Engine& engine);
 

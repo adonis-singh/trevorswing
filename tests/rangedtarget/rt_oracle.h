@@ -18,7 +18,7 @@ namespace rtest {
 
 struct Rng {
   uint64_t s;
-  explicit Rng(uint64_t seed) : s(seed * 0x9e3779b97f4a7c15ull + 0x632be59bd9b4e019ull) {}
+  explicit Rng(uint64_t seed) : s(seed) { s = next() ^ (seed * 0xd1b54a32d192ed03ull); }  // streams of different seeds are unrelated
   uint64_t next() {
     uint64_t z = (s += 0x9e3779b97f4a7c15ull);
     z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
