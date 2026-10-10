@@ -162,3 +162,23 @@ Start every long job as `systemd-run --user --slice=swarm.slice --unit=<agent>-<
 A plain `systemd-run --user` lands in app.slice, and tools/strays.sh then moves its processes into swarm-strays.service,
 so `systemctl --user stop <unit>` no longer stops them and they outlive the agent. Keep machine load < 15: check
 `uptime` before starting parallel runs; load reached 34 on 2026-10-06 with several agents running sweeps at once.
+
+## Phase 1 finishing scope (user, 2026-10-10)
+What Phase 1 still has to deliver, and nothing else. Peter's moveset only (no Miles for now). No gadget kit ("we do not
+care about gadgets for phase 1"). User: "phase 1 is only peter for now, fixing the known defects, finishers and takedowns."
+- Known defects: the open items of PENDING's "Phase 1 scope" table and docs/feedback (NOT YET notes).
+- Finishers and takedowns.
+- Web abilities (the only abilities in scope): "web people to walls, like peters basic rb web attack"; "take weapons from
+  their hands like peters weapon grab web thing that spins it, and able to the same spin on people and vehicles including
+  tanks helicopters etc."; "range targeting also needs to work indeed."
+- "trevor must be able to dodge bullets and give him way more than normal health, he is spider man afterall." This replaces
+  2026-10-06's plain GTA health for the hosted ped: damage is still GTA's (bullets, explosions, cars), his health pool is much
+  larger, and MSM2's dodge (spider sense, dodge windows) avoids bullets.
+- His attacks are Spider-Man's: "they should ruin and throw cars, objects, people in one hit. every hit should be a finisher,
+  there's only really combos if there's 2 enemies near me, part 1 of the combo kills 1, the second combo kills the second guy."
+  One hit per enemy; the next press goes to the next enemy.
+- "satisfying msm feel when u knock em out also needs to be there, exact": the knock-out's animation, timing, camera, sound
+  and rumble are MSM2's own, ported and checked like the traversal.
+- Where MSM2 has no original (throwing cars, spinning a tank or helicopter on the web, wrecking vehicles with a punch) it is
+  not bit exact and need not be: "its for the fun of the mod and can use wackier, our physics." Say in the log which parts
+  are ours. Everything MSM2 does have stays exact.
