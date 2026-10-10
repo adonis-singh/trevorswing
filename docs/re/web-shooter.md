@@ -64,24 +64,27 @@ HeroStateAirFire is a HeroStateJump (the same family as AirDodge, JumpMelee, Mel
 already ported Jump code (JumpOnEnter 0x12db620, JumpLocal OnEnter 0x12e82d0, OnExit 0x12e8050, CheckTransitions 0x12e8950, vf26 0x12e9dc0,
 vf29 0x12ea620, Gravity 0x12eea60, air motion ...).
 
-HeroStateAirFire overrides of the Jump vtable (read):
-- processor: OnEnter vf11 0x1221130 (164): weapon owner [cache+0xd0] 0x115ca20(3), 0x115cbb0(1), anim var 0x6db5aa73 = 0x434dc07 on the
-  graph, stance 0xfbb0a0([cache+0x1f0], 0x17ea5606), HeroStateJump_OnEnter, +0x474 &= 0xbe, the entity's +0x404 = clamp(1.0, -20, 20)
-  (a NaN/inf check on the bits), then vf +0x78 on every component of the owner's mask [+0xcd0]. OnExit vf13 0x12211e0 (49): Jump OnExit, then
-  [cache+0xd0] +0x87c = 0, +0x880 = frame. vf10 0x1221120, vf1/2/9 empty.
-- Local: vf10 0x1221660 (46): base 0x12e7c20, +0x3d0 = 1.0f, +0x3d4 = 0, +0x3d8 &= 0xfc, +0x3cc = 0. OnEnter vf11 0x1221690 (363):
-  +0x3a0 = handle of the request +0x9c (0x34d2e50), +0x3a4 = the request's +0xa4 direction (the actor's forward when it is zero), +0x3b0 =
-  [[cache+0x1f0]+0x11c] (1 when 0), JumpLocal OnEnter, 0xfc6630([cache+0x208], 1, 0, 0), 0x1222630(this, 0, 1), 0x103b840([cache+0x110], -20,
-  -20, 1), the message listener 0x1222150 (type 0x31 event: line-of-fire / camera focus, reads components 0x14c1fe940 and 0x14bae3190, not
-  read in detail). OnExit vf13 0x1221800 (396): JumpLocal OnExit, 0x115d990(weapon mgr), 0xfc5da0 unless the next is AirFireLocal,
-  0x10b6c30, 0x10390a0, +0x3d8 bit 1: restores two components' state (+0x1a8/+0x1ac of [cache+0x108]).
-  CheckTransitions vf12 0x1221990 (89): vf25; vf66 0x210 and TM +0x688(2, 0, 0) -> true; else the Jump CheckTransitions 0x12e8950.
-  vf25 0x1221c70 (65): 0x115e000(weapon mgr) ? TimeInState < 0.3 : true (0x115e000: the manager's HeroWeaponStateFiring component, +0x194
-  and 0x146f8c0). vf26 0x1221d10: vf25 ? false : JumpLocal vf26. vf27 0x1221cc0: mover +0x6dc < 0, +0x3cc > 0 and !vf25. vf29 0x1221d50:
-  +0x250 = jump gravity (0xf2fcf0), then JumpLocal vf29. vf60 0x1221a60 (466): the web-shooter recoil on vertical speed (+0x3b4..+0x3d4, the
-  vf25 clip +0x3b0 chooses the table row by 0x1222630 from the HeroTraversalConfig list), then JumpLocal Gravity 0x12eea60. Batch A
-  0x1221dc0 (663): aim direction toward the weapon's target (+0x3a4, [owner+0x3a0] handle) and the recoil timers, then
-  DriverUpdate. vf56 0x1221a10 / vf57 0x1221c40 are thin wrappers of the Jump air displacement / facing.
+HeroStateAirFire overrides of the Jump vtable (read from the disassembly; Ghidra's decompile of the tail-jumping ones is wrong; ported
+in port/state/air_fire.cpp, oracle state_air_fire_oracle):
+- processor: OnEnter vf11 0x1221130: 0x115ca20([cache+0xd0], 3), 0x115cbb0(owner, 1), graph tag 0x6db5aa73 = 0x434dc07 (0x28ce990), stance
+  0xfbb0a0([cache+0x1f0], 0x17ea5606), HeroStateJump_OnEnter 0x12db620, +0x474 &= 0xbe, tail 0x28ce590(graph, 1.0, 0). OnExit vf13 0x12211e0: Jump OnExit
+  0x12dc930, then with an owner [cache+0xd0] tail 0x115b440 (+0x87c = 0, +0x880 = frame). vf1/2/9/10 empty.
+- Local: vf10 0x1221660: base 0x12e7c20, +0x3d0 = 1.0f, +0x3d4 = 0, +0x3d8 &= 0xfc, +0x3cc = 0. OnEnter vf11 0x1221690: +0x3a0 = 0x34d2e50(request
+  +0x9c), +0x3a4 = request +0xa4 (the actor's forward when all three are 0 or NaN), +0x3b0 = max(1, [[cache+0x1f0]+0x11c]), JumpLocal OnEnter 0x12e82d0,
+  0xfc6630([cache+0x208], 1, 0, 0), the step row 0x1222630(this, 0, force), 0x103b840([cache+0x110], -20, -20, 1), the message listener 0x1222150 (global
+  0xc277718). OnExit vf13 0x1221800: JumpLocal OnExit, 0x115d990([cache+0xd8]), 0xfc5da0([cache+0x208]) unless the next state is AirFireLocal, 0x10b6c30
+  ([cache+0x178]), 0x10390a0([cache+0x110]); with +0x3d8 bit 1 the two entities of [cache+0x108] (+0x1a8, +0x1ac) lose their focus component
+  (0xc1fe940: 0x33336a0, 0x3333fe0(comp, 0.1, 1.0)). CheckTransitions vf12 0x1221990: unless vf25 (and vf66 0x1221d40 = true) TM +0x688(2, 0, 0);
+  else the Jump CheckTransitions 0x12e8950. vf25 0x1221c70: 0x115e000([cache+0xd8]) ? TimeInState < 0.3 : true. vf26 0x1221d10: vf25 ? false : JumpLocal vf26.
+  vf27 0x1221cc0: mover +0x6dc < 0, +0x3cc > 0, !vf25. vf29 0x1221d50: +0x250 = 0xf2fcf0(actor), then JumpLocal vf29 0x12ea620. vf60 0x1221a60(this, fin, dt):
+  the web-shooter thrust (HeroAirFireData: vy raised toward maxSpeed while thrustTime runs, the gravity held at |startGravity| for gravityTime), then
+  JumpLocal Gravity 0x12eea60 and +0x3d4 = fin.y / ([0xc10e6e8] / [0xc10e6a0]). Step row 0x1222630(this, dt, force): charges changed or forced:
+  the row index clamp(charges-1, 0, count-1) of the actor's HeroAirFireDataOverrideArray component (0xb1f6700, list +0x48, count +0x58) else of
+  HeroGadgetConfig.AirFireData (0x107db70([cache+0x80]) = [[holder+0x48]+0x1380], list +0x48, count +0x50) -> +0x3b4..+0x3d0. Batch A 0x1221dc0: per running
+  instance (+0x25 bit 0 set, bit 1 clear): dt x +0x18, the horizontal direction to the target entity (+0x3a0 handle, [entity] transform +0x30, else the static
+  (-1048576)^3) into +0x3a4, +0x3cc reset by 0x115c720(owner) else += dt, the step row, DriverUpdate 0x29ba030. Listener 0x1222150 (type 0x31 only):
+  0x10b9400([cache+0x178], 1, -1.0), +0x3d8 |= 1, and once (bit 1) the focus components of the two camera entities get 0x33341a0(comp, 0.3).
+  vf56 0x1221a10 / vf57 0x1221c40 are tail wrappers of the Jump air displacement / facing.
 
 HeroStateStationaryFire (read): processor OnEnter vf11 0x13710e0 (1214): State::OnEnter, +0x100 = the request's +0x23 anim, owner mode
 3 / 1, weapon 0x3747290(owner, request +0x27), the aim point (actor transform or 0xa019980 defaults, weapon vf +0x418 with the slot
