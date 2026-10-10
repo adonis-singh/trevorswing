@@ -125,6 +125,11 @@ void ScoreAimMode(uint8_t* processor, ScoreOut* out, const uint8_t* query, const
 // on `actor`) supplies the component handles +4 (InvestigateStimulus) and +0x14 (RangedTargetModifier). 0 when none.
 uint32_t CandidateTypes(const uint8_t* processor, const uint8_t* candidate, uint32_t flags, uint64_t actor, Engine& engine);
 
+// 0x10d9780: the move stick turn: with the processor class flag `enabled` (the byte at 0xb222651, 0 in the image) and a nonzero
+// MaxCameraPitchOnMoveStick (selection +0xc8), the stick direction `in` turns about the camera-relative axis by up to that many
+// degrees, scaled by how far (45..90 deg) the stick is from the hero's facing; otherwise `in` unchanged.
+Vec3 StickTurn(const uint8_t* processor, const Vec3& in, bool enabled);
+
 // 0x10e5eb0: the occlusion pass (batch A through 0x10d83b0, after the update's 0x10e72b0 / 0x10e3bd0 / ... stages).
 void Occlusion(uint8_t* processor, Engine& engine);
 
