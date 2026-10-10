@@ -66,6 +66,11 @@ struct Engine {
   virtual bool InvestigateGate(uint64_t /*component*/) { Unanswered(); }            // 0x6e82d0(component, 0)
   virtual bool RangedModifierEnabled(uint64_t /*component*/) { Unanswered(); }      // [[[component+8] & ~1] +0x10] +0x18
   virtual bool HitReactAccepts(uint64_t /*component*/) { Unanswered(); }            // 0x69a2d0
+  virtual uint64_t ActorAttached(uint64_t /*actor*/) { Unanswered(); }              // 0x2dbbde0: the actor it is attached to
+  virtual uint32_t ActorHandle(uint64_t /*actor*/) { Unanswered(); }                // (u16 [+8] & 0x7ff) << 20 | [+0xc] & 0xfffff
+  virtual uint32_t ComponentWord1c(uint64_t /*component*/) { Unanswered(); }        // [component + 0x1c]
+  virtual int32_t SlotAllocate(uint8_t* /*allocator*/) { Unanswered(); }            // 0x312af80(collider + 0x2bac0): a free slot or < 0
+  virtual uint8_t* HandleMapInsert(uint8_t* /*map*/, uint32_t /*key*/) { Unanswered(); }  // 0x3093350: the new value slot or null
   // The handle map (0x3093b20): the value slot of `key` in the map at `map`, null when absent. Values are bytes (indices).
   virtual const uint8_t* HandleMapFind(const uint8_t* /*map*/, uint32_t /*key*/) { Unanswered(); }
   // A pick's score callback, the function pointer in the pick record's first word (0x10e0190, 0x10e0c40, ...): sets out.score
@@ -119,6 +124,15 @@ void BestPick(uint8_t* processor, const uint8_t* record, uint8_t* out, Engine& e
 void ScoreGeneral(uint8_t* processor, ScoreOut* out, const uint8_t* query, const uint8_t* record);
 // 0x10e0c40: the aim-mode callback: the view-cone and pitch limits (+0xe578 / +0xe588), then ScoreGeneral.
 void ScoreAimMode(uint8_t* processor, ScoreOut* out, const uint8_t* query, const uint8_t* record);
+
+// 0x10d2330: the collider slot of a target (0x568 bytes at collider +0x58): the one at `slot` when its handle (+0x64 of the slot offset) matches,
+// else the one the handle map (+0x2b590) knows, else a newly allocated one (zeroed, handle, TargetData's +0x1c, 1.0 at +0xac, the attached
+// actor's handle at +0x5b8, bit 0 / 1 of +0x5bc: TurretBot / the attached actor's MultiTurretBot, entered in the map). Stamps the slot with the
+// collider's frame (+0x2b54c) and ORs `flags` into +0x5c. Returns the index or 0xffffffff.
+uint64_t OpenColliderSlot(uint8_t* collider, uint32_t handle, uint32_t flags, int32_t slot, Engine& engine);
+// 0x10e38c0: stage 6: for every candidate the collider request flags from its valid pick types (+0x21b0) and TargetData bits, opened through
+// OpenColliderSlot; the slot index (low 16 bits) goes to the candidate's +0x28.
+void RequestColliderSlots(uint8_t* processor, uint8_t* collider, Engine& engine);
 
 // 0x10dd420: the pick types (one bit per HeroRangedTargetAction, 0x1fdf for most) a target qualifies for from its TargetData bits
 // (+0x4c, `flags`); `candidate` (the candidate record, or null for a target not yet a candidate: then its components are looked up
