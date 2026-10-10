@@ -25,6 +25,9 @@ import gtactl
 import gtalock
 
 ROOT = Path(__file__).resolve().parents[2]
+# The main checkout: gta.sh always runs from it, and a kept game loads the plugin in its gta/plugin/build.
+MAIN = Path(subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           check=True, capture_output=True, text=True).stdout.strip()).parent
 GTA = gtalock.GAME
 HARNESS = ROOT / "gta" / "harness" / "gta.sh"
 PROFILE = gtalock.PREFIX / "pfx/drive_c/users/Public/Documents/Socialclub/RUNE/GTAV Enhanced/101001101010"
@@ -148,6 +151,39 @@ def wear_save_outfit() -> None:
     assert int(legs) == outfit["components"][4]["drawable"], legs
 
 
+def place(location: str, shot_path: str) -> None:
+    """Trevor in the save's outfit at `location` in third person with the gameplay camera behind him, as a boot leaves
+    him (a kept game's next session starts from here too)."""
+    wear_save_outfit()
+    # GTA mode for the placement and the camera checks: on foot with fists Trevor would be in MSM2 mode (its camera).
+    gtactl.send("swing_hold")
+    x, y, z, h = LOCATIONS[location]
+    print(gtactl.send(f"tp {x} {y} {z} {h}", 60), flush=True)
+    # The save uses first-person on foot; SET_FOLLOW_PED_CAM_VIEW_MODE(1) = third person, medium distance.
+    gtactl.send("native SET_FOLLOW_PED_CAM_VIEW_MODE v i:1")
+    # After the teleport the gameplay camera keeps a stale orbit; snap it behind Trevor.
+    gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
+    gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_PITCH v f:0 f:1")
+    gtactl.send("weather EXTRASUNNY")
+    # Some switch scenes (131,-1296; 434,-1463; 488,-1342; 292,191) keep a script camera after the switch completes,
+    # and some create it a few seconds late. Holding W or RENDER_SCRIPT_CAMS off does not end it; these two do
+    # (switchprobe-20261001-030840), repeated until the gameplay camera has rendered for 3 s in a row.
+    deadline = time.time() + 30
+    steady = 0
+    while steady < 3:
+        if time.time() > deadline:
+            sh("shot", shot_path)
+            raise RuntimeError(f"gameplay camera not rendering after boot; screenshot {shot_path}")
+        if gtactl.send("native IS_GAMEPLAY_CAM_RENDERING b") == "1":
+            steady += 1
+        else:
+            steady = 0
+            gtactl.send("native DESTROY_ALL_CAMS v b:1")
+            gtactl.send("native STOP_CUTSCENE_IMMEDIATELY v")
+        time.sleep(1)
+    gtactl.send("swing_own")
+
+
 def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots/gta/boot_freeroam.png")) -> float:
     """Start GTA and bring Trevor to `location` in free roam; returns the boot time in seconds."""
     gtalock.require()
@@ -204,35 +240,8 @@ def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots
                         "switch to Trevor")
         print(f"{time.time() - t0:6.1f}s switched to Trevor at {st['pos']}", flush=True)
 
-    wear_save_outfit()
-    # GTA mode for the placement and the camera checks: on foot with fists Trevor would be in MSM2 mode (its camera).
-    gtactl.send("swing_hold")
-    x, y, z, h = LOCATIONS[location]
-    print(gtactl.send(f"tp {x} {y} {z} {h}", 60), flush=True)
-    # The save uses first-person on foot; SET_FOLLOW_PED_CAM_VIEW_MODE(1) = third person, medium distance.
-    gtactl.send("native SET_FOLLOW_PED_CAM_VIEW_MODE v i:1")
-    # After the teleport the gameplay camera keeps a stale orbit; snap it behind Trevor.
-    gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
-    gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_PITCH v f:0 f:1")
-    gtactl.send("weather EXTRASUNNY")
-    # Some switch scenes (131,-1296; 434,-1463; 488,-1342; 292,191) keep a script camera after the switch completes,
-    # and some create it a few seconds late. Holding W or RENDER_SCRIPT_CAMS off does not end it; these two do
-    # (switchprobe-20261001-030840), repeated until the gameplay camera has rendered for 3 s in a row.
-    deadline = time.time() + 30
-    steady = 0
-    while steady < 3:
-        if time.time() > deadline:
-            sh("shot", shot_path)
-            raise RuntimeError(f"gameplay camera not rendering after boot; screenshot {shot_path}")
-        if gtactl.send("native IS_GAMEPLAY_CAM_RENDERING b") == "1":
-            steady += 1
-        else:
-            steady = 0
-            gtactl.send("native DESTROY_ALL_CAMS v b:1")
-            gtactl.send("native STOP_CUTSCENE_IMMEDIATELY v")
-        time.sleep(1)
+    place(location, shot_path)
     print(f"{time.time() - t0:6.1f}s gameplay camera rendering", flush=True)
-    gtactl.send("swing_own")
     boot = time.time() - t0
     (gtalock.RUN / "boot_time").write_text(f"{boot:.1f}\n")
     time.sleep(2)

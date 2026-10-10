@@ -80,8 +80,15 @@ case "${1:-}" in
     pid=$(gs_pid); kill -0 "$pid" && echo "running pid=$pid display=$(cat "$STATE/display") socket=$(cat "$STATE/socket")"
     ;;
   reload)
-    # Rebuild the plugin (committed port + working gta/plugin) and hot-swap TrevorSwingCore.dll in the running game.
-    "$ROOT/gta/plugin/tools/build.sh"
+    # reload [TREE]: build the plugin from TREE's HEAD (default: the main checkout's) and hot-swap TrevorSwingCore.dll
+    # in the running game, which loads the core from the main checkout's gta/plugin/build.
+    TREE="$(realpath "${2:-$ROOT}")"
+    "$TREE/gta/plugin/tools/build.sh"
+    if [ "$TREE" != "$ROOT" ]; then
+      for f in TrevorSwing.asi TrevorSwingCore.dll TrevorSwingExeTls.dll commit; do
+        cp "$TREE/gta/plugin/build/$f" "$ROOT/gta/plugin/build/$f.tmp" && mv "$ROOT/gta/plugin/build/$f.tmp" "$ROOT/gta/plugin/build/$f"
+      done
+    fi
     python3 "$ROOT/gta/harness/gtactl.py" reload
     ;;
   pid) gs_pid ;;
