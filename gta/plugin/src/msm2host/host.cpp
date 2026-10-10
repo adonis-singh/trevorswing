@@ -189,6 +189,9 @@ constexpr float kFatalPause = 3.0f;
 // SET_PLAYER_CONTROL flags (eSetPlayerControlFlag): SPC_LEAVE_CAMERA_CONTROL_ON, SPC_ALLOW_PLAYER_DAMAGE,
 // SPC_DONT_STOP_OTHER_CARS_AROUND_PLAYER, SPC_PREVENT_EVERYBODY_BACKOFF, SPC_ALLOW_PAD_SHAKE.
 constexpr int kHostedControlFlags = 1 << 8 | 1 << 9 | 1 << 10 | 1 << 11 | 1 << 12;
+// He is Spider-Man (user, AGENTS.md "Phase 1 finishing scope": "way more than normal health"): GTA's health with ten
+// times a ped's pool (a ped has 100 above the 100 it dies at). Damage stays GTA's.
+constexpr int kPedMaxHealth = 200, kHeroMaxHealth = 100 + 10 * 100;
 }  // namespace
 
 bool Host::covered(int p) const {
@@ -525,6 +528,19 @@ void Host::tick() {
     applyInjection();
     cross_.frame();
     Ped p = player();
+    // GTA resets the pool at a respawn and a character switch: set again, full, while the mod has Trevor.
+    if (!ENTITY::IS_ENTITY_DEAD(p, false)) {
+        const bool hero = enabled && control_ != ControlMode::Off &&
+                          uint32_t(ENTITY::GET_ENTITY_MODEL(p)) == uint32_t(MISC::GET_HASH_KEY("player_two"));
+        const int max = PED::GET_PED_MAX_HEALTH(p);
+        if (hero && max != kHeroMaxHealth) {
+            PED::SET_PED_MAX_HEALTH(p, kHeroMaxHealth);
+            ENTITY::SET_ENTITY_HEALTH(p, kHeroMaxHealth, 0, 0);
+        } else if (!hero && max == kHeroMaxHealth) {
+            PED::SET_PED_MAX_HEALTH(p, kPedMaxHealth);
+            ENTITY::SET_ENTITY_HEALTH(p, kPedMaxHealth, 0, 0);
+        }
+    }
     const float frameTime = MISC::GET_FRAME_TIME();
     const int frameCount = MISC::GET_FRAME_COUNT();
     const float dt = padScriptDt(frameCount, clock_.step(frameTime));
