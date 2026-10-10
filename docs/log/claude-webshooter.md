@@ -140,7 +140,7 @@ WallStickDistance 2.5 probing for a wall to stick the target to) and the events 
   RechargeDelay 2 (min / max ammo 1), RechargeRate 1, ChargeUpDelay 0.5 (initial / repeated 0.6), ChargeUpRate 2; TargetingRange 40; ShotList of 3; TriggerList of 6; AmmoList -> configs/weapondragonpistol_ammoitem/
   wpn_web_shooter_ammoitem.config MaxAmmo 8, recharge delay 1, rate 1). Loader: port/assets/web_shooter_config.cpp (msm2/web_shooter_config.h); test state_weapon_config prints every value.
 - WeaponWebShooter vf92 0x1886a60 ported (state_web_shooter_input_oracle): while the tap hold (+0x6d8) is set and not 0.25 s old (+0x6d0 vs the game time global 0xc10e6e0) and the HeroWeaponManager component's
-  vf +0x108 holds, the fire input word is 0x1000001 for trigger values 0 / 1 / 8-free mask 0xfffffff6, else WeaponGame vf92.
+  vf +0x108 holds, the fire input word is 0x1000001 for the trigger values 0, 1 and 9 (bits other than 0 and 3 clear, and not 8) and 0 otherwise; without a held tap WeaponGame vf92 answers.
 
 ## Host interface, round two (adds to the section above)
 
