@@ -558,7 +558,8 @@ void GtaWorld::peds(Vec3 center, float radius, std::vector<WorldPed>& out) {
         p.m.r[2] = {fwd.x, fwd.y, fwd.z, 0};
         p.m.r[3] = {pos.x, pos.y, pos.z, 1};
         p.velocity = m(ENTITY::GET_ENTITY_VELOCITY(e));
-        p.dead = PED::IS_PED_DEAD_OR_DYING(e, true);
+        // A ped the hero's hit killed is dead to MSM2 from the hit on (its health is gone), while its reaction plays.
+        p.dead = PED::IS_PED_DEAD_OR_DYING(e, true) || doomed_.count(e) > 0;
         p.health = float(ENTITY::GET_ENTITY_HEALTH(e));
         p.ragdoll = PED::IS_PED_RAGDOLL(e);
         p.inAir = ENTITY::IS_ENTITY_IN_AIR(e);
@@ -617,7 +618,7 @@ void GtaWorld::enemies(Vec3 center, float radius, std::vector<WorldEnemy>& out) 
     std::unordered_set<int> struck;
     for (int i = 0; i < cnt; ++i) {
         const Ped e = arr[i];
-        if (e == player || !PED::IS_PED_HUMAN(e) || PED::IS_PED_DEAD_OR_DYING(e, true)) continue;
+        if (e == player || !PED::IS_PED_HUMAN(e) || PED::IS_PED_DEAD_OR_DYING(e, true) || doomed_.count(e)) continue;
         Vec3 pos = toMsm2(g(ENTITY::GET_ENTITY_COORDS(e, true)));
         pos.y -= kPedOrigin;
         if (length(pos - center) > radius) continue;
