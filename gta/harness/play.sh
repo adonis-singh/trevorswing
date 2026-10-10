@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Play Phase 1 on adipc's own screen with a controller: build the plugin from main's HEAD and install it as boot.py
 # does (the 100% story save, TrevorSwing.asi, the trevorswing clip pack), then start GTA V Enhanced on the desktop
-# session (KDE Wayland). The in-game settings menu (L3 + R3 or F8, docs/menu.md) keeps its choices in
+# session (Hyprland or KDE Wayland). The in-game settings menu (L3 + R3 or F8, docs/menu.md) keeps its choices in
 # TrevorSwing.ini in the game folder, read at start. Holds the gta5 lock while GTA runs, so no harness session starts the game meanwhile.
 # Every launch resets the story save to the 100% save; switch to Trevor with the character wheel (hold D-pad down).
 set -euo pipefail
@@ -18,9 +18,15 @@ mkdir -p "$GTA_CTL"
 : > "$GTA_CTL/in.txt"
 : > "$GTA_CTL/out.txt"
 export XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 DISPLAY=:0
-# Wine draws through KWin's Xwayland; its auth file is the one kwin_wayland was started with.
-XAUTHORITY="$(ps -C kwin_wayland -o args= | grep -oP -- '--xwayland-xauthority \K\S+')"
-export XAUTHORITY
+# Wine draws through the desktop's Xwayland. KWin starts it with an auth file of its own; Hyprland's needs none.
+if pgrep -x kwin_wayland >/dev/null; then
+  XAUTHORITY="$(ps -C kwin_wayland -o args= | grep -oP -- '--xwayland-xauthority \K\S+')"
+  export XAUTHORITY
+fi
+# The player hears the game: the speakers, not the harness sessions' silent sink (which the sound server may have
+# remembered for the game's stream).
+PULSE_SINK="$(pactl get-default-sink)"
+export PULSE_SINK
 export GAMEID=umu-3240220 PROTONPATH="$HOME/.local/share/Steam/compatibilitytools.d/GE-Proton11-3"
 export WINEPREFIX="$GTA_PREFIX" WINEDLLOVERRIDES="dinput8=n,b;xinput1_4=n,b;version=n,b"
 export DXVK_FILTER_DEVICE_NAME="RTX 5090" VKD3D_FILTER_DEVICE_NAME="RTX 5090"
