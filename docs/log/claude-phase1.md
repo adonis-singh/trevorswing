@@ -69,3 +69,24 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
   jump_land; no fatal.
 - Not done here: swing kick / air melee impacts do not strike yet (only HeroStateMeleeSynced); helicopters and tanks
   not tried; the strike's numbers are a first guess to be tuned by the user's play.
+
+## 2026-10-10 (4) What MSM2 does at a kill; cold boot on main; test set recording
+
+- MSM2 takes dev/enemyreact-3 and -7 (hook re_ragdollgame on BotStateRagdollGame's OnEnter 0x868d50, 4 kills): the
+  state's params carry no launch (+0x24 velocity 0,0,0; +0x34 -1; +0x3c FLT_MAX), and it is entered 59-88 frames after
+  the move's start, after the reaction chain (SyncedHitReact; Flung x3 at -65..-52; SyncedHitReact, Flung, WallFlop at
+  -70 / -32 / -31). So a killed enemy plays the move's own reaction and then goes limp where the reaction left it; a
+  body flies only when the move's reaction is Flung / FlyBack (enders, swing kick). The host does the same (death at
+  the reaction's hand-back). GTA picks-20261010-232231: 3 peds, 3 kills, enemy_picks 8d7d41b9 x3 (the synced
+  reaction's node, no follow-up), the bodies drop beside him, as MSM2's ground combo hits 1-3 do.
+  Open: whether the user wants every hit to use MSM2's ender / finisher moves (which fling) - his words "every hit
+  should be a finisher" - instead of the combo's opening hits; that is the WAM pick, not the reaction.
+- Cold boot on main 65f13d527 (boot-main-20261010-231848): the save's outfit recorded (legs 26: briefs, the t-shirt,
+  boots); halo-20261010-232148: the halo's rings on his head, red at the imminent danger, the warning beams, 7 of 8
+  attacks dodged with B, no fatal. Sheet: threat_sheet.jpg.
+- Test set: record_testset.py needed GStreamer's cudaconvertscale (pacman: cuda), matroskamux and h264parse
+  (gst-plugins-good, gst-plugins-bad); restarted 23:29 as user unit claude-testset-record, log
+  data/scratch/msm2-harness/testset.log.
+- gta/harness/play.sh: no Xwayland auth file on Hyprland; PULSE_SINK is the default sink (main 9bf37f2e3). Not run:
+  it opens the game on the user's desktop. It needs the gta5 lock, which a kept harness game holds: stop that first
+  (`GTA_OWNER=claude gta/harness/gta.sh stop; gta/harness/gtalock.py unlock`).
