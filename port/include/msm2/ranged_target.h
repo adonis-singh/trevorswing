@@ -206,6 +206,14 @@ bool SetupTowardTarget(uint8_t* processor, uint8_t* record, uint16_t type, uint8
 uint8_t PickBySetup(uint8_t* processor, uint16_t type, uint32_t kind, const Vec3* direction, uint8_t* record, uint8_t flagByte,
                     uint8_t* out, Engine& engine);
 
+// 0x10da470: the pick of one type (the stage 9 call): gated by 1 << type & u16 +0xa194; the pick modes +0xd7f8 / +0xd82c (+4 type; globals may override),
+// the stick-held state (+0x9fe0 / +0xa064 / +0x9fec), the narrow stick picks (+0xa028 / +0xa04c) and PickBySetup over the pick directions +0xa040 /
+// +0xa058, then, for `mode` 1, the aim-view pick (SetupAimView + BestPick) into a second record; the latched stick pick (+0xd860); and the better of
+// the records and results is stored at +0xd898 + 0xe0 type and +0xe3f8 + 0xc type. `a` is the flag byte that goes into record bit 0, `b` the stage's
+// gadget-vs-melee byte (both are 0 / 1 in the one caller). `mode` 2 (the aim-mode setup 0x10e1bd0) is not ported: NotPorted aborts.
+void PickType(uint8_t* processor, uint16_t type, uint8_t a, uint8_t b, uint8_t mode, Engine& engine);
+[[noreturn]] void NotPorted(const char* what);
+
 // 0x10d9780: the move stick turn: with the processor class flag `enabled` (the byte at 0xb222651, 0 in the image) and a nonzero
 // MaxCameraPitchOnMoveStick (selection +0xc8), the stick direction `in` turns about the camera-relative axis by up to that many
 // degrees, scaled by how far (45..90 deg) the stick is from the hero's facing; otherwise `in` unchanged.
