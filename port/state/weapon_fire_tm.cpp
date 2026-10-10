@@ -75,33 +75,34 @@ bool TransitionAirFire(uint8_t f801, const Vec3& pos, uint32_t typeId, AirFireRe
   const uint64_t weapon = env.WeaponOf(handle);
   if (!weapon) return false;
 
-  // The hero's velocity this frame: (position - last position - platform displacement) / dt, per axis (1 / dt, 0 for a
-  // non-positive dt), then its horizontal length with the scale-by-maximum norm.
+  // The hero's velocity this frame: (position - last position - platform displacement) / dt per axis (1 / dt, 0 for a
+  // non-positive dt), then its horizontal length with the scale-by-max norm. All arithmetic in the asm's operand order
+  // (sf: NaN payloads follow the first source).
   const AirFireMover m = env.Mover();
-  const float inv = 0.0f < m.dt ? 1.0f / m.dt : 0.0f;
-  const float vx = inv * ((m.pos.x - m.prevPos.x) - m.platDisp.x);
-  const float vy = inv * ((m.pos.y - m.prevPos.y) - m.platDisp.y);
-  const float vz = inv * ((m.pos.z - m.prevPos.z) - m.platDisp.z);
-  const float big = fmax_sse(fmax_sse(std::fabs(vz), 0.0f), std::fabs(vx));
-  const float s = 1.0f / big;
-  const float sx = s * vx, sz = s * vz;
-  const float len = std::sqrt(sz * sz + sx * sx);
-  const float hspeed = 0.0f < big ? len * big : 0.0f;
+  const sf inv = sf(0.0f) < sf(m.dt) ? sf(1.0f) / sf(m.dt) : sf(0.0f);
+  const sf vx = inv * ((sf(m.pos.x) - sf(m.prevPos.x)) - sf(m.platDisp.x));
+  const sf vy = inv * ((sf(m.pos.y) - sf(m.prevPos.y)) - sf(m.platDisp.y));
+  const sf vz = inv * ((sf(m.pos.z) - sf(m.prevPos.z)) - sf(m.platDisp.z));
+  const sf big = fmax_sse(fmax_sse(fabs_bits(vz), sf(0.0f)), fabs_bits(vx));
+  const sf sc = sf(1.0f) / big;
+  const sf sx = sc * vx, sz = sc * vz;
+  const sf len = sqrt_ss(sz * sz + sx * sx);
+  const sf hspeed = sf(0.0f) < big ? len * big : sf(0.0f);
   // vcomiss vy, 0 / ja: taken for an ordered vy > 0; else the mover's +0x6e0 must not be below 0.5 (an unordered
   // compare also continues).
-  if (!(vy > 0.0f) && 0.5f > m.f6e0) return false;
+  if (!(vy > sf(0.0f)) && 0.5f > m.f6e0) return false;
 
   FallData d = JumpDataBase(typeId);
   d.size = 0xb0;
   d.anim = 0x21fdeac3;
   const Vec3 aim = env.WeaponAim(weapon, uint32_t(q), pos);
-  d.dir = abilities::JumpDataDirection({vx, 0.0f, vz}, {0.0f, 1.0f, 0.0f});
+  d.dir = abilities::JumpDataDirection({float(vx), 0.0f, float(vz)}, {0.0f, 1.0f, 0.0f});
   const Vec3 n = Norm({aim.x, 0.0f, aim.z});
   const float g = env.JumpGravity();
   d.gravity = g;
   d.jumpGravity = g;
-  d.hspeed = hspeed;
-  d.vy = vy;
+  d.hspeed = float(hspeed);
+  d.vy = float(vy);
   SetJumpType(d, 0x31);
   d.f30 = 0x93ecf2a;
   if (env.AssistMode()) d.flags |= 0x40;
