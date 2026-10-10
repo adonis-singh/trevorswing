@@ -41,3 +41,43 @@ need an exe oracle with stubbed callees, as the other ports use.
 3. The anchor solve 0x36a25d0 (replay on the recorded pairs: only +0xbc4 .. +0xc8c changes) and the update 0x36a3d60.
 4. The motion 0x369f210 and the small getters (rate, participant time, started).
 5. Host: HostMeleeSynced's stand-in replaced; then HeroStateSyncedThrow, the finishers, MeleeAir with a target.
+
+## Layout (port/include/msm2/synced_anim.h; 2026-10-11, from the functions below and the 'mgr' images of dev/enemyreact-2)
+
+The manager is 0xcb0 bytes. Offsets are asserted in the header; the fields named there are the ones a ported function reads or
+writes. Names are what the code does with them, not MSM2's.
+
+- +0x10 owner entity record (an Actor: +8 ushort and +0xc id make the participant id `(+0xc & 0xfffff) | (+8 & 0x7ff) << 20`,
+  +0x58 the component list, +0x70 the object scale (through [owner] +0x70), [owner] the actor object whose byte +0x5f marks it
+  dead); +0x4c .. +0xa18 three participant records of 0x344 bytes, +0xa18 the count (int).
+- +0xa1c 16 clip event times (12 bytes: time, value, flags), +0xadc their count; +0xae0 16 graph tags (hash, value, mode byte:
+  0 every graph, 1 the owner's, 2 the guests'), +0xba0 their count.
+- +0xba4 / +0xba8 the anchor kind and mode asked for, +0xbac / +0xbb0 an override (-1 none), +0xbb4 kind (0 follows the first
+  participant, 1 the host), +0xbb8 mode (0 and 1 the participant's rotation, 2 and 3 steer along the direction from the anchor
+  point to the host's local point, 7 the line between the two guests; 4, 5, 6 keep the rotation), +0xbbc project (2 / 3: slide
+  the translation to the other participant's height), +0xbc4 / +0xbc8 the cache of 0x36a0180 (the participant index and the
+  'sync' joint matrix; identity when the graph owner does not resolve), +0xc08 the anchor (Mat4: rotation rows, translation row),
+  +0xc48 the host index, +0xc58 .. +0xc88 the pending change 0x369d610 queues (0x36a2290 applies it), +0xc8c flags (bit 1 reselect
+  the host, bit 3 the anchor has been solved once).
+- A record (offsets relative): +0 id, +4 anim component handle (0x29bd7b0), +0x10 kind (0 host, 1 / 2 guests), +0x3c the clip class
+  of 0x28cc1a0 (m+0x88 for record 0), +0x40 start offset, +0x48 .. +0x5c six sync window times (the clip's SyncedAnimStartEvent /
+  Impact / ... ranges: 0x369e430 fills them; the solve reads times[1] and times[4]), +0x7c / +0x88 a point and quaternion of the
+  second frame, +0xc0 a quaternion, +0xd0 / +0x110 the two locators (Mat4, translation at +0x100 / +0x140; 0x36a42f0 solves them
+  at the first and the second clip time), +0x150 a third frame, +0x190 a local point, +0x19c a shift, +0x1a8 the world transform
+  (Mat4), +0x1e8 its copy, +0x22c / +0x23c a quaternion and a point, +0x2a4 the pose quaternion and +0x2b4 pose position,
+  +0x330 clip time, +0x334 clip limit, +0x338 / +0x33c rates, +0x340 flags (bit 1 playing, bit 5 pending join, bit 6 settled),
+  +0x341 flags2 (bit 0 ended, bit 1 locator update wanted, bit 2 times changed, bit 3, bit 4 done).
+
+## The anchor solve 0x36a25d0 (ported, docs/log/claude-syncanim.md)
+
+The anchor is rebuilt every update from the participants. Rotation by mode: 0 / 1 the first participant's / the host's rotation
+rows, with the pose turned back out (QuatMul of the inverse pose quaternion and +0xc0, as a matrix, times the rows) while the
+window time +0x58 is still ahead of the clip time; 2 / 3 the direction from the anchor point (the first participant's translation
+for kind 0, +0x180 otherwise) to the host's local point carried by the host's transform, normalised: BasisFromDirection when it
+is at least 0.05 long; mode 2 first limits the heading against the locator's by an asin / acos turn about +y while the
+participant window time +0x4c is ahead, and once the anchor has been solved never turns faster than the clip's own heading
+change or dt * pi / 2, nor against the previous facing (dot < -0.707); a direction under 0.05 falls back to the rows of the
+participant with the more settled facing (mode 1) or of the first (mode 0), and rewrites the mode; 7 the line between the guests'
+points (0.25 m minimum, else mode 0). Translation: kind 0 the first participant's, kind 1 the host's, with project 3 / 2 sliding
+along +y. Then every anchor modifier component of the owner (ClassInfo 0xc24ea60) turns the anchor in place (0x369be80).
+Recorded modes in dev/enemyreact-2 / -5 / -6: 0, 1, 2, 4, 5 (never 3 or 7: the oracle covers them).

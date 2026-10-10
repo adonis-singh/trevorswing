@@ -126,7 +126,7 @@ inline Script& S() {
 
 enum Id : int {
   kResolve = 1, kGraphHandle, kLookupOwner, kInstance, kSetTag, kJoint, kSyncFlag, kIterBegin, kIterNext, kModInit,
-  kModSolve, kThread, kCurInst, kSetRate, kReleaseGraph, kEntity, kLayerTime, kClipRanges,
+  kModSolve, kThread, kCurInst, kSetRate, kReleaseGraph, kEntity, kLayerTime, kClipRanges, kCompTag,
 };
 
 inline uint32_t bits(float f) { return __builtin_bit_cast(uint32_t, f); }
@@ -226,6 +226,13 @@ MSABI inline void s_syncFlag(void* comp, uint32_t v) {
   s.put(v);
 }
 
+MSABI inline void s_compTag(void* comp, uint32_t hash, uint32_t value) {
+  Script& s = S();
+  s.call(kCompTag);
+  s.put<uint64_t>(uint64_t(comp));
+  s.put(hash);
+  s.put(value);
+}
 MSABI inline const uint8_t* s_curInst(void* comp, uint32_t layer) {
   Script& s = S();
   s.call(kCurInst);
@@ -401,6 +408,13 @@ struct PortEnv : SyncedEnv {
     s.call(kIterNext);
     if (it->block != nullptr && it->index < ld<uint16_t>(it->block + 0x18)) IterScan(it, it->index + 1);
   }
+  void SetComponentTag(void* comp, uint32_t hash, uint32_t value) override {
+    Script& s = S();
+    s.call(kCompTag);
+    s.put<uint64_t>(uint64_t(comp));
+    s.put(hash);
+    s.put(value);
+  }
   const uint8_t* CurrentInstance(void* comp, uint32_t layer) override {
     Script& s = S();
     s.call(kCurInst);
@@ -479,6 +493,7 @@ inline void patch_engine() {
   e.patch_jump(0x29be8a0, (void*)&s_iterBegin);
   e.patch_jump(0x29be600, (void*)&s_iterNext);
   e.patch_jump(0x28cc1a0, (void*)&s_curInst);
+  e.patch_jump(0x28ce990, (void*)&s_compTag);
   e.patch_jump(0x28ce590, (void*)&s_setRate);
   e.patch_jump(0x28d3e60, (void*)&s_release);
   e.patch_jump(0x28a8970, (void*)&s_entity);

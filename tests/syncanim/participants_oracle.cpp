@@ -14,10 +14,10 @@ using namespace sam;
 namespace {
 
 enum Which { kFind, kDone, kJoin, kIdAt, kRate, kLocator, kXformCopy, kPlaying, kAllows, kWindow, kRelease, kQueue,
-             kRetime, kSelect, kPending, kLocators, kCount };
+             kRetime, kSelect, kPending, kLocators, kAddTag, kCount };
 const char* kNames[kCount] = {"FindParticipant", "MarkGuestDone", "MarkPendingJoin", "IdAt", "Rate", "Locator",
                               "XformCopyOf", "IsPlaying", "Allows", "WindowOpen", "Release", "QueueAnchor", "Retime",
-                              "SelectAnchor", "ApplyPending", "UpdateLocators"};
+                              "SelectAnchor", "ApplyPending", "UpdateLocators", "AddTag"};
 
 }  // namespace
 
@@ -42,6 +42,7 @@ int main(int argc, char** argv) {
   const auto o_retime = o.fn<MSABI float (*)(void*, float, float, float)>(0x369e130);
   const auto o_select = o.fn<MSABI void (*)(void*)>(0x36a3a10);
   const auto o_pending = o.fn<MSABI uint8_t (*)(void*, uint8_t)>(0x36a2290);
+  const auto o_addtag = o.fn<MSABI void (*)(void*, uint32_t, uint32_t, uint8_t)>(0x369ce70);
   const auto o_locators = o.fn<MSABI void (*)(void*, void*, const void*, uint8_t)>(0x36a42f0);
   ts::Checker k{"syncanim_participants_oracle"};
   int counts[kCount] = {};
@@ -88,6 +89,10 @@ int main(int argc, char** argv) {
     const float t = pick(r, -1, 2), a = r.chance(15) ? 1e30f : pick(r, -1, 2), b = r.chance(15) ? 1e30f : pick(r, -1, 2);
     const bool restart = r.chance(60);
     const int pi = int(r.below(3));
+    m.tagCount = r.chance(25) ? int(14 + r.below(3)) : m.tagCount;  // near the 16 entries
+    for (auto& tg : m.tags) tg.hash = uint32_t(r.below(6));
+    const uint32_t hashArg = uint32_t(r.below(6)), valArg = uint32_t(r.next());
+    const uint8_t modeArg = uint8_t(r.below(4));
     const uint8_t force = r.chance(40) ? 1 : 0;
     const uint8_t* ent = r.chance(65) ? nullptr : w.gowners[r.below(kOwners)];
     for (auto& p : m.part) p.kind = r.chance(88) ? p.kind % 3 : uint32_t(r.below(8));  // the joint table has 8 entries
@@ -114,6 +119,7 @@ int main(int argc, char** argv) {
       case kSelect: o_select(w.mgr); break;
       case kPending: want = o_pending(w.mgr, restart); break;
       case kLocators: o_locators(w.mgr, &m.part[pi], ent, force); break;
+      case kAddTag: o_addtag(w.mgr, hashArg, valArg, modeArg); break;
     }
     std::memcpy(&gpost, &w, sizeof w);
     const std::vector<uint8_t> wantLog = s.log;
@@ -140,6 +146,7 @@ int main(int argc, char** argv) {
       case kSelect: SelectAnchor(m, env); break;
       case kPending: got = ApplyPending(m, restart, env); break;
       case kLocators: UpdateLocators(m, m.part[pi], ent, force, env); break;
+      case kAddTag: AddTag(m, hashArg, valArg, modeArg, env); break;
     }
     if (which == kPending || which == kPlaying || which == kAllows || which == kWindow) got &= 0xff, want &= 0xff;
     k.eq_bytes({w.mgr, sizeof w.mgr}, {gpost.mgr, sizeof gpost.mgr}, "manager", i);

@@ -132,6 +132,29 @@ void QueueAnchor(SyncedAnimManager& m, int kind, int mode, const uint8_t* change
   if (change[0x2a] != 0) m.pendingFlags |= 4;
 }
 
+void AddTag(SyncedAnimManager& m, uint32_t hash, uint32_t value, uint8_t mode, SyncedEnv& env) {
+  GraphTag* e = nullptr;
+  for (int i = 0; i < m.tagCount; ++i)
+    if (m.tags[i].hash == hash && m.tags[i].mode == mode) {
+      e = &m.tags[i];
+      break;
+    }
+  if (e == nullptr) {
+    if (m.tagCount == kMaxTags || m.tagCount >= kMaxTags) return;  // (0xba0 == 0x10 or below the limit)
+    e = &m.tags[m.tagCount++];
+  }
+  e->hash = hash;
+  e->value = value;
+  e->mode = mode;
+  for (Participant* p = m.part; p != m.part + m.count; ++p) {
+    if ((p->flags & 2) == 0) continue;
+    if (void* const c = env.Resolve(&p->handle)) {
+      if (mode == 0 || (p->kind == 0 ? mode == 1 : mode == 2)) env.SetComponentTag(c, e->hash, e->value);
+    }
+    m.flags |= 2;
+  }
+}
+
 float Retime(float t, float a, float b) {
   const sf zero = 0.0f;
   // each test is a vcomiss + jb / vucomiss + je: an unordered compare takes the early return

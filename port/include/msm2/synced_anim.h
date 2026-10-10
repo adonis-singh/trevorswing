@@ -256,6 +256,8 @@ struct SyncedEnv {
   // 0x29be8a0(list, &it, cls) / 0x29be600(&it): the component iterator.
   virtual void IterBegin(const void* list, ComponentIter* it, uint32_t cls) = 0;
   virtual void IterNext(ComponentIter* it) = 0;
+  // 0x28ce990(component, hash, value): sets a tag of the component's graph.
+  virtual void SetComponentTag(void* component, uint32_t hash, uint32_t value) = 0;
   // 0x28cc1a0(component, layer): the current anim instance of the first layer whose class is `layer` (read in place:
   // floats at +0x3f4 and +0x400), null without.
   virtual const uint8_t* CurrentInstance(void* component, uint32_t layer) = 0;
@@ -295,6 +297,7 @@ bool Allows(SyncedAnimManager& m, int id, uint32_t mask, SyncedEnv& env);    // 
 bool WindowOpen(SyncedAnimManager& m, int id, SyncedEnv& env);               // 0x36a1040
 void Release(SyncedAnimManager& m, int id, SyncedEnv& env);                  // 0x369e170
 void QueueAnchor(SyncedAnimManager& m, int kind, int mode, const uint8_t* change);  // 0x369d610
+void AddTag(SyncedAnimManager& m, uint32_t hash, uint32_t value, uint8_t mode, SyncedEnv& env);  // 0x369ce70
 float Retime(float t, float a, float b);                                     // 0x369e130
 void SelectAnchor(SyncedAnimManager& m, SyncedEnv& env);                     // 0x36a3a10
 bool ApplyPending(SyncedAnimManager& m, bool restart, SyncedEnv& env);       // 0x36a2290

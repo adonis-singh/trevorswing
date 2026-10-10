@@ -38,6 +38,7 @@ struct ReplayEnv : SyncedEnv {
     return joint;
   }
   void SetSyncFlag(void*, uint32_t) override {}
+  void SetComponentTag(void*, uint32_t, uint32_t) override {}
   const uint8_t* CurrentInstance(void*, uint32_t) override { return nullptr; }
   void SetClipRate(void*, float) override {}
   void ReleaseGraph(void*) override {}
