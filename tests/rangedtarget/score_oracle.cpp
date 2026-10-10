@@ -148,6 +148,30 @@ void AimViewState(Rng& r) {
   for (size_t off : {0x4e8, 0x4ec, 0x4f0, 0x4f4}) put<float>(g_cfg + off, r.f(0, 120));
   g_rec[0xd8] = uint8_t(r.next());
   for (size_t o : {0x38, 0x3c, 0x40, 0x44, 0x48, 0x4c}) put<float>(g_rec + o, r.f(-s / 3, s / 3));  // overwritten by ViewLine when it passes
+  if (r.chance(6)) {  // the query point exactly on an axis from the aim point, at a distance the record's limits equal (ties of the limit tests)
+    const float d = std::ldexp(1.0f, int(r.u(5)) - 1);
+    for (size_t off : {0x9f70, 0x9f74, 0x9f78}) put<float>(g_proc + off, 0.0f);
+    for (size_t off : {0x14, 0x18, 0x1c}) put<float>(g_q + off, 0.0f);
+    const int axis = int(r.u(3));
+    put<float>(g_q + 0x14 + 4 * axis, d);
+    const bool y = axis == 1;
+    put<float>(g_rec + (r.chance(50) ? 0x98 : 0xa0), y ? 0.0f : d * d);
+    put<float>(g_rec + (r.chance(50) ? 0x9c : 0xa4), y ? d * d : 0.0f);
+    if (r.chance(50)) put<float>(g_rec + 0x8c, d);
+    if (r.chance(30)) put<float>(g_rec + 0x98, d * d), put<float>(g_rec + 0x9c, d * d);
+  }
+  if (r.chance(6)) {  // two NaNs of different sign (and payload) among the view point, or beside an infinity: the operand order of the NaN results
+    const int a = int(r.u(3)), b = int((a + 1 + r.u(2)) % 3);
+    const size_t base = r.chance(50) ? 0x14 : 0;
+    if (base) {
+      put<uint32_t>(g_q + base + 4 * a, 0x7fc00000u);
+      put<uint32_t>(g_q + base + 4 * b, r.chance(70) ? 0xffc00000u : 0x7fc01234u);
+    } else {
+      put<uint32_t>(g_proc + 0x9f30 + 4 * a, 0x7fc00000u);
+      put<uint32_t>(g_proc + 0x9f30 + 4 * b, r.chance(70) ? 0xffc00000u : 0x7fc01234u);
+    }
+    if (r.chance(30)) put<float>(g_q + 0x14 + 4 * (3 - a - b), r.chance(50) ? INFINITY : -INFINITY);
+  }
 }
 
 }  // namespace
