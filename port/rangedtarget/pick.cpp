@@ -80,4 +80,34 @@ void BestPick(uint8_t* p, uint8_t* record, uint8_t* out, Engine& e) {
   if (callbackFlag) wr<uint32_t>(out, 0, 0);
 }
 
+uint8_t PickBySetup(uint8_t* p, uint16_t type, uint32_t kind, const Vec3* direction, uint8_t* r, uint8_t flagByte, uint8_t* out,
+                    Engine& e) {
+  auto pick = [&] {
+    r[0xd8] = uint8_t((r[0xd8] & 0xfe) | flagByte);
+    BestPick(p, r, out, e);
+  };
+  switch (kind) {
+    case 1:
+    case 2:
+      if (!SetupStick(p, r, type, kind == 2)) return 0;
+      pick();
+      return 1;
+    case 4:
+      if (!SetupTowardTarget(p, r, type, 1, e)) return 0;
+      pick();
+      return 0;
+    case 5:
+    case 7:
+      if (!SetupDirected(p, r, type, *direction, kind == 5)) return 0;
+      pick();
+      return 1;
+    case 6:
+      if (!SetupDirected(p, r, type, *direction, true)) return 0;
+      pick();
+      if (rd<uint32_t>(out, 0) == 0 && SetupDirected(p, r, type, rd<Vec3>(p, 0xa040), false)) pick();
+      return 1;
+    default: return 0;
+  }
+}
+
 }  // namespace msm2::rt

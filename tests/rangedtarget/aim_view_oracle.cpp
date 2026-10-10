@@ -60,7 +60,7 @@ int main(int argc, char** argv) {
       }
       const uint16_t type = uint16_t(r.u(13));
       const uint8_t want = setup(p0, r0, type);
-      const bool got = rt::SetupAimView(p1, r1, type, g, o.exe.base + 0x10dfbc0);
+      const bool got = rt::SetupAimView(p1, r1, type, g);
       ++t[1].cases, t[1].checks += 2;
       if ((want & 1) != got || std::memcmp(r0, r1, 0x100)) {
         ++t[1].bad;

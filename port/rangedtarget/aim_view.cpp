@@ -62,9 +62,9 @@ bool ViewLine(uint8_t* p, const uint8_t* q, uint8_t* r, bool force) {
   return true;
 }
 
-bool SetupAimView(uint8_t* p, uint8_t* r, uint16_t type, const ViewConeGlobals& g, uint64_t callback) {
+bool SetupAimView(uint8_t* p, uint8_t* r, uint16_t type, const ViewConeGlobals& g) {
   const sf zero(0.0f);
-  wr<uint64_t>(r, 0, callback);
+  wr<uint64_t>(r, 0, callback::kAimView);
   wr<uint16_t>(r, 0x7a, 1);
   wr<uint16_t>(r, 0x78, type);
   wr<uint32_t>(r, 0x8c, 0);

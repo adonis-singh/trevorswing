@@ -355,4 +355,17 @@ void ScoreAimMode(uint8_t* p, ScoreOut* out, const uint8_t* q, const uint8_t* re
   }
   ScoreGeneral(p, out, q, record);
 }
+
+bool RunScoreCallback(uint64_t id, uint8_t* p, ScoreOut* out, const uint8_t* q, uint8_t* r, const PickGlobals& g) {
+  switch (id) {
+    case callback::kGeneral: ScoreGeneral(p, out, q, r); return true;
+    case callback::kAimMode: ScoreAimMode(p, out, q, r); return true;
+    case callback::kAimView: ScoreAimView(p, out, q, r, g.aimViewBlend != 0); return true;
+    default: return false;
+  }
+}
+
+void Engine::Score(uint64_t id, uint8_t* p, ScoreOut* out, const uint8_t* q, uint8_t* r) {
+  if (!RunScoreCallback(id, p, out, q, r, Globals())) Unanswered();
+}
 }  // namespace msm2::rt

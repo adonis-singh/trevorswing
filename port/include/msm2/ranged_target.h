@@ -50,6 +50,27 @@ constexpr size_t kHandle18 = 0x18, kHandle1c = 0x1c, kActorHandle = 0x24, kTypeM
 
 struct ScoreOut;
 
+// The four floats at 0x99e78f0..0x99e78fc (the view cone limits 0x10e1f90 copies into the record).
+struct ViewConeGlobals {
+  float f[4];
+};
+
+// The executable's mutable globals the pick code reads (the host owns them: they are debug / tuning switches, no game state). Initial values
+// are the image's.
+struct PickGlobals {
+  ViewConeGlobals viewCone{};      // 0x99e78f0
+  uint8_t aimViewBlend = 1;        // 0x99e7970: the blended aim-view score (ScoreAimView)
+  uint32_t overrideType = 1;       // 0x99e7974: the pick type the two mode overrides apply to
+  int32_t overrideModeA = 0;       // 0xb223088: replaces the pick mode +0xd7f8 + 4 type of that type when nonzero
+  int32_t overrideModeB = 0;       // 0xb22308c: replaces +0xd82c + 4 type
+};
+
+// The score callbacks as the pick records hold them: their addresses in the executable image (the first word of a pick record). The
+// port stores these same values so that records compare byte for byte with the original's.
+namespace callback {
+constexpr uint64_t kGeneral = 0x1410e0190, kAimMode = 0x1410e0c40, kAimView = 0x1410dfbc0;
+}
+
 // Every MSM2 call the ported functions make. Handles are the 4-byte values in the image (generation << 20 | index);
 // actors and components are opaque nonzero ids, 0 for none.
 struct Engine {
@@ -74,8 +95,10 @@ struct Engine {
   // The handle map (0x3093b20): the value slot of `key` in the map at `map`, null when absent. Values are bytes (indices).
   virtual const uint8_t* HandleMapFind(const uint8_t* /*map*/, uint32_t /*key*/) { Unanswered(); }
   // A pick's score callback, the function pointer in the pick record's first word (0x10e0190, 0x10e0c40, ...): sets out.score
-  // and may set out.flags bit 0. The processor ports of the callbacks answer here by pointer value.
-  virtual void Score(uint64_t /*callback*/, uint8_t* /*processor*/, ScoreOut* /*out*/, const uint8_t* /*query*/, uint8_t* /*record*/) { Unanswered(); }
+  // and may set out.flags bit 0. The default runs the ported callback of that address (RunScoreCallback); a test may override it.
+  virtual void Score(uint64_t callback, uint8_t* processor, ScoreOut* out, const uint8_t* query, uint8_t* record);
+  virtual const PickGlobals& Globals() { Unanswered(); }
+  virtual uint32_t ComponentFlagWords(uint64_t /*component*/) { Unanswered(); }  // [component + 0x10c] | [component + 0x108]
 };
 
 // What a score callback writes through its float* argument: the score and (in the byte after it) a flag, bit 0.
@@ -127,6 +150,8 @@ void ScoreAimMode(uint8_t* processor, ScoreOut* out, const uint8_t* query, const
 // 0x10dfbc0: the aim-view callback (installed by SetupAimView): the candidate's view-cone test, then ViewLine (which rewrites the record's
 // view line +0x38 .. +0x64), the angle and distance against the view line and the blended score. `blendMode` is the byte at 0x99e7970.
 void ScoreAimView(uint8_t* processor, ScoreOut* out, const uint8_t* query, uint8_t* record, bool blendMode);
+// Runs the ported callback `callback` (rt::callback::k*) of a pick record: false (nothing run) for an address that is not ported yet.
+bool RunScoreCallback(uint64_t callback, uint8_t* processor, ScoreOut* out, const uint8_t* query, uint8_t* record, const PickGlobals& globals);
 
 // 0x10d2330: the collider slot of a target (0x568 bytes at collider +0x58): the one at `slot` when its handle (+0x64 of the slot offset) matches,
 // else the one the handle map (+0x2b590) knows, else a newly allocated one (zeroed, handle, TargetData's +0x1c, 1.0 at +0xac, the attached
@@ -156,25 +181,30 @@ void AngleRegionAt(const uint8_t* processor, const Vec3& stick, const Vec3& refe
 // PerActionData entry and the instance type, the yaw / pitch, the confidence and region angles) and returns whether the type has a
 // direction to pick along. Direction sources and the flag bits differ: 0x10e2110 (kind 3: the stick, processor +0xa034),
 // 0x10e24e0 (kind 6: a given direction, flag bit 0x10), 0x10e28a0 (kind 0: the latched stick +0xa1e4, none when zero) and 0x10e2c10
-// (kind 0x100: a given direction, none when zero). `callback` is the id the record carries for ScoreGeneral (the host's address of
-// the port's 0x10e0190).
-bool SetupStick(uint8_t* processor, uint8_t* record, uint16_t type, bool flag, uint64_t callback);
-bool SetupDirected(uint8_t* processor, uint8_t* record, uint16_t type, const Vec3& direction, bool flag, uint64_t callback);
-bool SetupLatchedStick(uint8_t* processor, uint8_t* record, uint16_t type, bool flag, uint64_t callback);
-bool SetupDirectedNarrow(uint8_t* processor, uint8_t* record, uint16_t type, const Vec3& direction, bool extraAngle,
-                         uint64_t callback);
+// (kind 0x100: a given direction, none when zero). The record carries callback::kGeneral.
+bool SetupStick(uint8_t* processor, uint8_t* record, uint16_t type, bool flag);
+bool SetupDirected(uint8_t* processor, uint8_t* record, uint16_t type, const Vec3& direction, bool flag);
+bool SetupLatchedStick(uint8_t* processor, uint8_t* record, uint16_t type, bool flag);
+bool SetupDirectedNarrow(uint8_t* processor, uint8_t* record, uint16_t type, const Vec3& direction, bool extraAngle);
 
 // 0x10e34c0: the aim view line of a query point for the aim-mode callback 0x10dfbc0: the point rotated into the hero's frame
 // (quaternion +0x9f40) and projected on the view plane (+0xa074 .. +0xa098) gives the record's view origin / direction (+0x38 .. +0x64).
 // `force` keeps a point behind the view. False when the point is not in front of the view.
 bool ViewLine(uint8_t* processor, const uint8_t* query, uint8_t* record, bool force);
 
-// The four floats at 0x99e78f0..0x99e78fc (the view cone limits 0x10e1f90 copies into the record).
-struct ViewConeGlobals {
-  float f[4];
-};
 // 0x10e1f90: the pick setup of the aim-view callback (kind 1): limits of the type, view cone, hero point, stick-dependent weight.
-bool SetupAimView(uint8_t* processor, uint8_t* record, uint16_t type, const ViewConeGlobals& globals, uint64_t callback);
+bool SetupAimView(uint8_t* processor, uint8_t* record, uint16_t type, const ViewConeGlobals& globals);
+
+// 0x10e2f40: the setup toward a target (kind 5): the record's direction is the unit vector from the hero position (+0x9ef0) to the position of the
+// actor of the handle at processor +0x9fa0 + 4 * handleSlot (0x28a8970 / 0x378800), its forced target (+8) that actor's handle, both
+// angle limits 180 degrees and confidence 1. False (record untouched) when the handle has no actor.
+bool SetupTowardTarget(uint8_t* processor, uint8_t* record, uint16_t type, uint8_t handleSlot, Engine& engine);
+
+// 0x10d8bf0: the pick of one type by the setup of `kind` (the pick mode: 1 / 2 stick, 3 none, 4 toward the target handle +0x9fa4, 5 / 7 the
+// given `direction`, 6 the direction then the stick direction +0xa040 when the first found nothing), then BestPick into out[3]. The
+// record's flag bit 0 becomes `flagByte`'s. Returns 1 when the setup of kind 1, 2, 5, 6 or 7 said yes, else 0 (kind 4 picks too but returns 0).
+uint8_t PickBySetup(uint8_t* processor, uint16_t type, uint32_t kind, const Vec3* direction, uint8_t* record, uint8_t flagByte,
+                    uint8_t* out, Engine& engine);
 
 // 0x10d9780: the move stick turn: with the processor class flag `enabled` (the byte at 0xb222651, 0 in the image) and a nonzero
 // MaxCameraPitchOnMoveStick (selection +0xc8), the stick direction `in` turns about the camera-relative axis by up to that many

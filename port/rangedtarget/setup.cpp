@@ -7,13 +7,13 @@ namespace {
 sf Abs(sf x) { return __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, x.v) & 0x7fffffffu); }
 bool IsZero(sf x) { return !(x < sf(0.0f) || x > sf(0.0f)); }  // vucomiss / jne: equal or unordered
 
-enum class Flags { Stick, Directed, Narrow };
+enum class Flags { Stick, Directed, Narrow, Target };
 
 // Fills the record from the direction's three floats (already stored at +0x50) and the processor; `flags` selects the +0xd8 bits.
-void Fill(uint8_t* p, uint8_t* r, uint16_t type, uint16_t kind, uint64_t callback, Flags flags, bool flag, bool setBit0InD9) {
+void Fill(uint8_t* p, uint8_t* r, uint16_t type, uint16_t kind, Flags flags, bool flag, bool setBit0InD9) {
   const sf zero(0.0f), one(1.0f);
   const uint8_t* cfg = rd<const uint8_t*>(p, off::kSelection);
-  wr<uint64_t>(r, 0, callback);
+  wr<uint64_t>(r, 0, callback::kGeneral);
   wr<uint16_t>(r, 0x7a, kind);
   wr<uint16_t>(r, 0x78, type);
   {  // the direction's XZ, normalized; the record's +0x5c holds (x, 0, z)
@@ -34,7 +34,7 @@ void Fill(uint8_t* p, uint8_t* r, uint16_t type, uint16_t kind, uint64_t callbac
   std::memcpy(r + 0x4c, p + off::kHeroPosition + 8, 4);
   std::memcpy(r + 0x38, p + off::kHeroPosition, 8);
   std::memcpy(r + 0x40, p + off::kHeroPosition + 8, 4);
-  FindPerAction(p, r, true);  // the 0x10e11a0 loop (inline in 0x10e2110 / 0x10e24e0)
+  FindPerAction(p, r, flags != Flags::Target);  // the 0x10e11a0 loop (inline in 0x10e2110 / 0x10e24e0 / 0x10e2f40, which does not adopt a stick type)
   const uint32_t bit = 1u << (type & 31);
   wr<uint64_t>(r, 0x30, 0);
   r[0xbd] = 0;
@@ -68,6 +68,7 @@ void Fill(uint8_t* p, uint8_t* r, uint16_t type, uint16_t kind, uint64_t callbac
       r[0xd8] = uint8_t((v & 0xb7) | 0x10 | bit6);
       break;
     case Flags::Narrow: r[0xd8] = uint8_t((d8 & 0xb5) | bit6); break;
+    case Flags::Target: r[0xd8] = uint8_t((d8 & 0xbd) | 8 | bit6); break;
   }
   const uint8_t* instance = DynArrayData(cfg + 0xd8 + 0x3e0) + size_t(r[0x7b]) * 0x50;
   if (setBit0InD9) r[0xd9] |= 1;
@@ -80,6 +81,12 @@ void Fill(uint8_t* p, uint8_t* r, uint16_t type, uint16_t kind, uint64_t callbac
     pitch = sf(NegElev(rd<Vec3>(r, 0x50)));
   }
   wrf(r, 0x80, pitch);
+  if (flags == Flags::Target) {
+    wr<uint32_t>(r, 0x84, 0x43340000);
+    wr<uint32_t>(r, 0x88, 0x43340000);
+    wr<uint32_t>(r, 0xb8, 0x3f800000);
+    return;
+  }
   const Vec3 stick = rd<Vec3>(r, 0x50), facing = rd<Vec3>(p, 0x9f54);
   wr<float>(r, 0xb8, AngleConfidence(p, stick, facing));
   float inner, outer;
@@ -94,34 +101,59 @@ void CopyDirection(uint8_t* r, const uint8_t* from) {
 }
 }  // namespace
 
-bool SetupStick(uint8_t* p, uint8_t* r, uint16_t type, bool flag, uint64_t callback) {
+bool SetupStick(uint8_t* p, uint8_t* r, uint16_t type, bool flag) {
   // Fill needs the direction at +0x50 first and writes the kind before reading it: the original stores the kind, the type and the
   // direction in that order, then normalizes; none of the three depends on the others.
   CopyDirection(r, p + 0xa034);
-  Fill(p, r, type, 3, callback, Flags::Stick, flag, true);
+  Fill(p, r, type, 3, Flags::Stick, flag, true);
   return true;
 }
 
-bool SetupDirected(uint8_t* p, uint8_t* r, uint16_t type, const Vec3& direction, bool flag, uint64_t callback) {
+bool SetupDirected(uint8_t* p, uint8_t* r, uint16_t type, const Vec3& direction, bool flag) {
   CopyDirection(r, reinterpret_cast<const uint8_t*>(&direction));
-  Fill(p, r, type, 6, callback, Flags::Directed, flag, true);
+  Fill(p, r, type, 6, Flags::Directed, flag, true);
   return true;
 }
 
-bool SetupLatchedStick(uint8_t* p, uint8_t* r, uint16_t type, bool flag, uint64_t callback) {
+bool SetupLatchedStick(uint8_t* p, uint8_t* r, uint16_t type, bool flag) {
   if (IsZero(rdf(p, 0xa1e4)) && IsZero(rdf(p, 0xa1e8)) && IsZero(rdf(p, 0xa1ec))) return false;
   CopyDirection(r, p + 0xa1e4);
-  Fill(p, r, type, 0, callback, Flags::Stick, flag, true);
+  Fill(p, r, type, 0, Flags::Stick, flag, true);
   if ((p[0x9fe0] == 0 && ((rd<uint32_t>(p, 0xa064) >> (type & 31)) & 1)) || IsZero(rdf(p, 0x9fec)))
     wrf(r, 0x88, fmax_sse(rdf(r, 0x88), sf(90.0f)));
   return true;
 }
 
-bool SetupDirectedNarrow(uint8_t* p, uint8_t* r, uint16_t type, const Vec3& direction, bool extraAngle, uint64_t callback) {
+bool SetupDirectedNarrow(uint8_t* p, uint8_t* r, uint16_t type, const Vec3& direction, bool extraAngle) {
   if (IsZero(direction.x) && IsZero(direction.y) && IsZero(direction.z)) return false;
   CopyDirection(r, reinterpret_cast<const uint8_t*>(&direction));
-  Fill(p, r, type, 0x100, callback, Flags::Narrow, false, false);
+  Fill(p, r, type, 0x100, Flags::Narrow, false, false);
   if (extraAngle) wrf(r, 0x88, fmax_sse(rdf(r, 0x88), sf(90.0f)));
+  return true;
+}
+
+bool SetupTowardTarget(uint8_t* p, uint8_t* r, uint16_t type, uint8_t handleSlot, Engine& e) {
+  const uint64_t actor = e.ActorFromHandle(rd<uint32_t>(p, 0x9fa0 + size_t(handleSlot) * 4));
+  if (!actor) return false;
+  const Vec3 position = e.ActorPosition(actor);
+  const sf zero(0.0f), one(1.0f);
+  sf dx = sf(position.x) - rdf(p, off::kHeroPosition), dz = sf(position.z) - rdf(p, off::kHeroPosition + 8),
+     dy = sf(position.y) - rdf(p, off::kHeroPosition + 4);
+  const sf m = fmax_sse(fmax_sse(Abs(dz), Abs(dy)), Abs(dx));
+  if (m > zero) {
+    const sf s = one / m;
+    const sf ny = s * dy, nz = s * dz, nx = s * dx;
+    const sf k = one / sqrt_ss((ny * ny + nx * nx) + nz * nz);
+    dx = k * nx;
+    dy = k * ny;
+    dz = k * nz;
+  }
+  wrf(r, 0x50, dx);
+  wrf(r, 0x54, dy);
+  wrf(r, 0x58, dz);
+  Fill(p, r, type, 5, Flags::Target, false, false);
+  wr<uint32_t>(r, 0xc, 0xffffffffu);
+  wr<uint32_t>(r, 8, e.ActorHandle(actor));
   return true;
 }
 }  // namespace msm2::rt
