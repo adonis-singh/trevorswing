@@ -49,6 +49,28 @@ takedown reference exists yet.
 
 Own code of the two classes: 2164 bytes plus the batches.
 
+## What the state does (decompile, not ported)
+
+- Data (0x12769a0, defaults): +0x04 0x50, +0x24 the target handle, +0x2c..+0x34 the throw direction (zero: the actor's
+  facing), +0x38 the hero's anim class (default 0x1b63de2e), +0x3c 0x26, +0x40 1, +0x44 2, +0x48, +0x4c bit 0.
+- OnEnter 0x12763c0: copies the data, registers the target with the hero (0x351f9a0), a camera target list of one
+  (0x1032080 / 0x28a42c0 class 0xb21e980), 0x1276ab0: creates the hero's SyncedAnimManagerGame for the move (0x1c6c910
+  / 0x1c6c9e0, its handle at +0x100), requests the hero's class (AnimGraph_Request), starts the manager with the
+  target (0x369cc80), and reads the clip's entity config floats 0x737a70ab (else 0x5c8c0ec0) -> +0x12c, 0x7452c742
+  (>= 0) -> +0x130, 0xf7b9026f -> +0x134, 0x57180d87 (else the clip length 0x28cc330) -> +0x138; HeroAbilityLock
+  0x10baf60(…, 1); the combat camera when vf6 answers.
+- Batch A 0x1276710: per instance 0x1276d30(dt x rate) and 0x1277180. Batch B 0x12767b0 (while +0x110 is 0): the
+  throw direction +0x114 from the actor's position / facing, handed to the held object's component (0x369bbf0 for
+  class 0xc24e950, else 0x369a930 with the point 10 m along it for class 0xc24e750).
+- OnExit 0x12765a0: unregisters the target (0x3520050), ends the web line's kind 7 (0xab2650), releases the three
+  handles (+0x100, +0x104, +0x108), clears the mover's +0x77c bits when +0x122 was set.
+
+So the throw is a synced animation between the hero and the target: it runs on MSM2's SyncedAnimManagerGame
+(0x369c… / 0x36a0…: start 0x369cc80, add 0x369cf80, join 0x369d2e0, motion 0x369f210, rate 0x36a0970, participant time
+0x369e370, started 0x36a1040), which the host only stands in for today (HostMeleeSynced's guest-anchored alignment).
+The same manager carries the finishers, the takedowns and MeleeAir with a target (claude-enemyreact's WIP b52464b9f).
+It is the next port: everything in this file waits on it.
+
 ## The enemy's side (not looked at yet)
 
 ClassInfos by name: BotStateWebYank 0xad6fa10, BotStateWebYankAndThrow 0xad859f0, BehaviorWebYankAttached 0xad892b0,
