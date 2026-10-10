@@ -73,7 +73,7 @@ inline uint32_t rva(const void* p) { return uint32_t(uint64_t(p) - img()); }
 
 // ---- the fake game objects --------------------------------------------------------------------------------------
 
-constexpr int kComps = 8, kOwners = 4, kEnts = 3, kMods = 4;
+constexpr int kComps = 8, kOwners = 4, kEnts = 3, kMods = 4, kInsts = 3;
 
 struct World {
   alignas(16) uint8_t mgr[0xcb0];
@@ -85,6 +85,7 @@ struct World {
   alignas(16) uint8_t graphs[kOwners][0x10];   // the graphs their +0x50 points at
   alignas(16) uint8_t mods[kMods][0x100];      // anchor modifiers: [0] vtable, +0x50 cache, +0x98 flags
   alignas(16) uint8_t slots[4][0x20];          // the component list's slot array
+  alignas(16) uint8_t insts[kInsts][0x440];    // anim instances 0x28cc1a0 returns (floats +0x3f4, +0x400)
   alignas(16) uint8_t thread[0x10];            // what 0x2af4760 returns
   const void* modVt[16];
   Mat4 modResult[kMods];
@@ -116,6 +117,8 @@ struct Script {
   }
   void call(int id) { put<uint32_t>(0xca110000u + uint32_t(id)); }
 };
+inline World gw, gpre, gpost;
+inline bool gDump = false;
 inline Script& S() {
   static Script s;
   return s;
@@ -123,7 +126,7 @@ inline Script& S() {
 
 enum Id : int {
   kResolve = 1, kGraphHandle, kLookupOwner, kInstance, kSetTag, kJoint, kSyncFlag, kIterBegin, kIterNext, kModInit,
-  kModSolve, kThread,
+  kModSolve, kThread, kCurInst, kSetRate, kReleaseGraph, kEntity, kLayerTime, kClipRanges,
 };
 
 inline uint32_t bits(float f) { return __builtin_bit_cast(uint32_t, f); }
@@ -136,6 +139,22 @@ inline void* ResolveAnswer(uint32_t h) {
 inline const uint8_t* OwnerAnswer(uint32_t h) {
   World& w = *S().w;
   return (h & 3) == 3 ? nullptr : w.gowners[h & 3];
+}
+inline const uint8_t* InstAnswer() {
+  Script& s = S();
+  const uint64_t a = s.ans(kCurInst);
+  return (a & 3) == 0 ? nullptr : s.w->insts[(a >> 8) % kInsts];
+}
+inline const uint8_t* EntityAnswer() {
+  Script& s = S();
+  const uint64_t a = s.ans(kEntity);
+  return (a & 3) == 0 ? nullptr : s.w->ents[(a >> 8) % kEnts];
+}
+inline float TimeAnswer() {
+  Script& s = S();
+  const uint64_t a = s.ans(kLayerTime);
+  if ((a & 31) == 0) return __builtin_bit_cast(float, uint32_t(a >> 8));
+  return -0.5f + 2.5f * float((a >> 40) * 0x1p-24);
 }
 inline Mat4 JointAnswer() {
   Script& s = S();
@@ -205,6 +224,48 @@ MSABI inline void s_syncFlag(void* comp, uint32_t v) {
   s.call(kSyncFlag);
   s.put<uint64_t>(uint64_t(comp));
   s.put(v);
+}
+
+MSABI inline const uint8_t* s_curInst(void* comp, uint32_t layer) {
+  Script& s = S();
+  s.call(kCurInst);
+  s.put<uint64_t>(uint64_t(comp));
+  s.put(layer);
+  return InstAnswer();
+}
+MSABI inline void s_setRate(void* comp, float rate, int zero) {
+  Script& s = S();
+  s.call(kSetRate);
+  s.put<uint64_t>(uint64_t(comp));
+  s.put(bits(rate));
+  s.put(zero);
+}
+MSABI inline void s_release(uint8_t* comp70, int zero) {
+  Script& s = S();
+  s.call(kReleaseGraph);
+  s.put<uint64_t>(uint64_t(comp70 - 0x70));
+  s.put(zero);
+}
+MSABI inline const uint8_t* s_entity(const uint32_t* id) {
+  Script& s = S();
+  s.call(kEntity);
+  s.put(*id);
+  return EntityAnswer();
+}
+MSABI inline float s_layerTime(void* comp, int layer) {
+  Script& s = S();
+  s.call(kLayerTime);
+  s.put<uint64_t>(uint64_t(comp));
+  s.put(layer);
+  return TimeAnswer();
+}
+MSABI inline void s_clipRanges(void* m, void* rec, uint32_t layer, uint8_t restart) {
+  Script& s = S();
+  s.call(kClipRanges);
+  s.put<uint64_t>(uint64_t(m));
+  s.put<uint64_t>(uint64_t(rec));
+  s.put(layer);
+  s.put(restart);
 }
 
 // The component list walk: slots 0 .. slotCount - 1 hold the modifiers flagged in `match`.
@@ -340,6 +401,47 @@ struct PortEnv : SyncedEnv {
     s.call(kIterNext);
     if (it->block != nullptr && it->index < ld<uint16_t>(it->block + 0x18)) IterScan(it, it->index + 1);
   }
+  const uint8_t* CurrentInstance(void* comp, uint32_t layer) override {
+    Script& s = S();
+    s.call(kCurInst);
+    s.put<uint64_t>(uint64_t(comp));
+    s.put(layer);
+    return InstAnswer();
+  }
+  void SetClipRate(void* comp, float rate) override {
+    Script& s = S();
+    s.call(kSetRate);
+    s.put<uint64_t>(uint64_t(comp));
+    s.put(bits(rate));
+    s.put<int>(0);
+  }
+  void ReleaseGraph(void* comp) override {
+    Script& s = S();
+    s.call(kReleaseGraph);
+    s.put<uint64_t>(uint64_t(comp));
+    s.put<int>(0);
+  }
+  const uint8_t* Entity(const uint32_t* id) override {
+    Script& s = S();
+    s.call(kEntity);
+    s.put(*id);
+    return EntityAnswer();
+  }
+  float LayerTime(void* comp, int layer) override {
+    Script& s = S();
+    s.call(kLayerTime);
+    s.put<uint64_t>(uint64_t(comp));
+    s.put(layer);
+    return TimeAnswer();
+  }
+  void ClipRanges(SyncedAnimManager& m, Participant& rec, uint32_t layer, bool restart) override {
+    Script& s = S();
+    s.call(kClipRanges);
+    s.put<uint64_t>(uint64_t(&m));
+    s.put<uint64_t>(uint64_t(&rec));
+    s.put(layer);
+    s.put<uint8_t>(restart);
+  }
   void ModifierInit(void* mod, const SyncedAnimManager* m, const Mat4* anchor, void* owner) override {
     Script& s = S();
     s.call(kModInit);
@@ -376,6 +478,15 @@ inline void patch_engine() {
   e.patch_jump(0x28cc150, (void*)&s_syncFlag);
   e.patch_jump(0x29be8a0, (void*)&s_iterBegin);
   e.patch_jump(0x29be600, (void*)&s_iterNext);
+  e.patch_jump(0x28cc1a0, (void*)&s_curInst);
+  e.patch_jump(0x28ce590, (void*)&s_setRate);
+  e.patch_jump(0x28d3e60, (void*)&s_release);
+  e.patch_jump(0x28a8970, (void*)&s_entity);
+  e.patch_jump(0x28cc750, (void*)&s_layerTime);
+  e.patch_jump(0x369e430, (void*)&s_clipRanges);
+  // .data 0xa019980 holds the identity at run time (the stand-in for a missing Locator)
+  float* id = &ts::Oracle::get().exe.ref<float>(0xa019980);
+  for (int q = 0; q < 16; q++) id[q] = (q % 5 == 0) ? 1.0f : 0.0f;
 }
 
 // The vtable of the fake modifiers (+0x58 init, +0x60 solve).

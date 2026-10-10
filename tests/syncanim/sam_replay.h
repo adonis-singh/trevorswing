@@ -38,6 +38,12 @@ struct ReplayEnv : SyncedEnv {
     return joint;
   }
   void SetSyncFlag(void*, uint32_t) override {}
+  const uint8_t* CurrentInstance(void*, uint32_t) override { return nullptr; }
+  void SetClipRate(void*, float) override {}
+  void ReleaseGraph(void*) override {}
+  const uint8_t* Entity(const uint32_t*) override { return nullptr; }
+  float LayerTime(void*, int) override { return 0.0f; }
+  void ClipRanges(SyncedAnimManager&, Participant&, uint32_t, bool) override {}
   void IterBegin(const void*, ComponentIter* it, uint32_t) override { *it = {}; }
   void IterNext(ComponentIter*) override {}
   void ModifierInit(void*, const SyncedAnimManager*, const Mat4*, void*) override {}

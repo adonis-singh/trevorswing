@@ -39,7 +39,7 @@ struct Participant {
                                           // 0xf0819c54 (0x369d460, 0x369ee00)
     SAM_AT(0x03c, uint32_t, layer);       // (m+0x88) the clip class 0x28cc1a0 looks up in the anim graph
     SAM_AT(0x040, float, startOffset);    // (m+0x8c)
-    SAM_ARR(0x048, float, times, 5);       // (m+0x94 .. 0xa4) the sync windows' times; 0x36a2290 writes 0, 1, 3, 4
+    SAM_ARR(0x048, float, times, 6);       // (m+0x94 .. 0xa8) the sync windows times; 0x36a2290 writes 0, 1, 3, 4
     SAM_AT(0x07c, Vec3, posB);            // (m+0xc8) the point of the second frame the anchor solve builds
     SAM_AT(0x088, Quat, quatB);           // (m+0xd4)
     SAM_AT(0x0c0, Quat, anchorQuat);      // (m+0x10c)
@@ -56,6 +56,7 @@ struct Participant {
     SAM_AT(0x2b4, Vec3, posePos);         // (m+0x300)
     SAM_AT(0x330, float, clipTime);       // (m+0x37c)
     SAM_AT(0x334, float, clipLimit);      // (m+0x380)
+    SAM_ARR(0x338, float, rates, 2);      // (m+0x384) 0x36a0970's answers
     SAM_AT(0x340, uint8_t, flags);        // bit 1 playing, bit 5 (0x20) pending join, bit 6 (0x40) settled, ...
     SAM_AT(0x341, uint8_t, flags2);       // bit 0 ended, bit 1 requests a restart, bit 3, bit 4 ...
   };
@@ -84,6 +85,7 @@ SAM_CHECK(Participant, poseQuat, 0x2a4);
 SAM_CHECK(Participant, posePos, 0x2b4);
 SAM_CHECK(Participant, clipTime, 0x330);
 SAM_CHECK(Participant, clipLimit, 0x334);
+SAM_CHECK(Participant, rates, 0x338);
 SAM_CHECK(Participant, flags, 0x340);
 SAM_CHECK(Participant, flags2, 0x341);
 
@@ -250,6 +252,19 @@ struct SyncedEnv {
   // 0x29be8a0(list, &it, cls) / 0x29be600(&it): the component iterator.
   virtual void IterBegin(const void* list, ComponentIter* it, uint32_t cls) = 0;
   virtual void IterNext(ComponentIter* it) = 0;
+  // 0x28cc1a0(component, layer): the current anim instance of the first layer whose class is `layer` (read in place:
+  // floats at +0x3f4 and +0x400), null without.
+  virtual const uint8_t* CurrentInstance(void* component, uint32_t layer) = 0;
+  // 0x28ce590(component, rate, 0): the component's clip rate.
+  virtual void SetClipRate(void* component, float rate) = 0;
+  // 0x28d3e60(component + 0x70, 0): drops the graph's synced state.
+  virtual void ReleaseGraph(void* component) = 0;
+  // 0x28a8970(&id): the entity an id (generation << 20 | slot) resolves to, null when it does not.
+  virtual const uint8_t* Entity(const uint32_t* id) = 0;
+  // 0x28cc750(component, layer): the layer's clip time.
+  virtual float LayerTime(void* component, int layer) = 0;
+  // 0x369e430(m, participant, layer, restart): the participant's clip ranges (not ported yet: the host answers it).
+  virtual void ClipRanges(SyncedAnimManager& m, Participant& rec, uint32_t layer, bool restart) = 0;
   // The component's vf +0x58 (init) and vf +0x60 (solve) of the anchor modifiers; flags bit 0 is set after the init.
   virtual void ModifierInit(void* mod, const SyncedAnimManager* m, const Mat4* anchor, void* owner) = 0;
   virtual const Mat4* ModifierSolve(void* mod, float dt, const SyncedAnimManager* m, const Mat4* anchor,
@@ -262,6 +277,24 @@ void SolveAnchor(SyncedAnimManager& m, float dt, SyncedEnv& env);
 const Mat4& SyncMatrix(SyncedAnimManager& m, int index, SyncedEnv& env);
 // 0x369d460 (m, owner entity, graph owner): the manager's tags on a participant graph.
 void ApplyTags(SyncedAnimManager& m, const uint8_t* actor, const GraphOwnerView& graph, SyncedEnv& env);
+// ---- the small participant functions (port/syncanim/participants.cpp) ----------------------------------------------
+
+Participant* FindParticipant(SyncedAnimManager& m, int id);                  // 0x369e370, null when absent
+void MarkGuestDone(SyncedAnimManager& m, int id);                            // 0x369e3f0: flags2 |= 0x10
+void MarkPendingJoin(SyncedAnimManager& m, int id);                          // 0x36a10e0: flags |= 0x20
+uint32_t IdAt(const SyncedAnimManager& m, int index);                        // 0x36a0940: the id of participant `index`, 0 outside
+float Rate(const SyncedAnimManager& m, int id, uint8_t which);               // 0x36a0970: rates[which], 0 when absent
+Mat4 Locator(const SyncedAnimManager& m, int id, uint8_t which);             // 0x36a0c00: locator0 / locator1, identity when absent
+Mat4 XformCopyOf(const SyncedAnimManager& m, int id);                        // 0x36a0c80: xformCopy, identity when absent
+bool IsPlaying(const SyncedAnimManager& m, int id);                          // 0x36a0d30: flags bit 1
+bool Allows(SyncedAnimManager& m, int id, uint32_t mask, SyncedEnv& env);    // 0x36a0db0
+bool WindowOpen(SyncedAnimManager& m, int id, SyncedEnv& env);               // 0x36a1040
+void Release(SyncedAnimManager& m, int id, SyncedEnv& env);                  // 0x369e170
+void QueueAnchor(SyncedAnimManager& m, int kind, int mode, const uint8_t* change);  // 0x369d610
+float Retime(float t, float a, float b);                                     // 0x369e130
+void SelectAnchor(SyncedAnimManager& m, SyncedEnv& env);                     // 0x36a3a10
+bool ApplyPending(SyncedAnimManager& m, bool restart, SyncedEnv& env);       // 0x36a2290
+
 // 0x369be80: the anchor modifier's step (the anchor unchanged while it is disabled).
 Mat4 ModifierStep(SyncedAnimManager& m, void* mod, float dt, const Mat4& anchor, void* owner, SyncedEnv& env);
 
