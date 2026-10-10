@@ -1,7 +1,7 @@
 // HeroStateStationaryFire (processor ClassInfo 0xb2523b0, vtable 0x5460d10) and HeroStateStationaryFireLocal (0xb2524a0, vtable
 // 0x5460e10): the hero's pose while the RB web shooter / a gadget fires on the ground. Recon: docs/re/web-shooter.md. Ported here: the
 // processor's OnEnter 0x13710e0, OnExit 0x13715a0, vf15 0x1371660, the clip test 0x1371980 and batch 0x13717b0, and the Local's vf10 0x1371ed0, OnEnter 0x1371fb0, OnExit
-// 0x1371f30 and CheckTransitions 0x13720e0. The processor's OnEnter 0x13710e0 is ported too. Not ported: the Local's batches 0x1372400 / 0x13726d0.
+// 0x1371f30 and CheckTransitions 0x13720e0. The processor's OnEnter 0x13710e0 is ported too. The Local's batches 0x1372400 / 0x13726d0 are ported too.
 // Every MSM2 call is a virtual on the *Env interfaces, the MSM2 function in the comment.
 #pragma once
 #include <cstddef>
@@ -172,7 +172,28 @@ struct StationaryLocalEnv {
   virtual uint32_t CharacterF50() = 0;                    // the actor's component 0xb1f0610 +0x50
   // TM +0x68(0, 0, 0, a, b, 0, 1.0f, 0, 1, 0, 0, 0.0f): the idle transition with fire flags.
   virtual bool TmIdle(bool a, uint32_t b) = 0;
+  // batches 0x1372400 / 0x13726d0 (the Action message to the graph)
+  // [[this+0x10]]: the actor's transform rows (the rows at 0xa019980 without one: false) and its +0x78 scale.
+  virtual bool ActorTransform(Mat4* rows, float* scaleZ) = 0;
+  virtual Vec3 GraphAim() = 0;                            // [[cache+0x50]+0x54c]
+  virtual void MessageBegin() = 0;                        // 0x3133b60(buffer, 0, 0x20) and the Action message class [this+0xf8]
+  virtual uint32_t MessageIndex(uint32_t hash) = 0;       // 0x3093b20(class+0x10, hash): the field index, 0xffffffff without
+  virtual void MessageSet(uint32_t index, const void* data, uint32_t size) = 0;  // 0x3505730(&msg, index, data, size)
+  virtual void MessageSend() = 0;                         // StateDriver_SendMessageA 0x3678bf0(this, &msg)
+  virtual double ManagerTime() = 0;                       // the f64 global 0xc10e6e0
+  virtual void TrackerPrep() = 0;                         // 0xf68eb0([cache+0x118], 0)
+  virtual float TrackerVf58() = 0;                        // [cache+0x118] vf +0x58
+  virtual float TrackerVf50() = 0;                        // [cache+0x118] vf +0x50
+  virtual void GraphCall28ce350() = 0;                    // 0x28ce350([cache+0x50], 1)
+  virtual void DriverTail() = 0;                          // 0x119fae0(this)
 };
+// Batch A 0x1372400 for one running instance: the actor's forward (row 2 / scale) and the graph's aim in the actor frame as message fields
+// 0xb37847ee and 0xcb86ef8f. Batch B 0x13726d0: +0x188, then the tracker's pitch / yaw (fields 0x3ecc7218 / 0x3cb31d7d), the graph's +0x48 bit 1 around the send.
+void StationaryLocalBatchAStep(StationaryFireLocal& l, StationaryLocalEnv& env);
+void StationaryLocalBatchBStep(StationaryFireLocal& l, StationaryLocalEnv& env);
+// The batches' loops: the running instances (+0x25 bit 0 set, bit 1 clear).
+void StationaryLocalBatchA(StationaryFireLocal* const* list, int n, StationaryLocalEnv& env);
+void StationaryLocalBatchB(StationaryFireLocal* const* list, int n, StationaryLocalEnv& env);
 
 // vf10 0x1371ed0.
 void StationaryLocalInit(StationaryFireLocal& l, StationaryLocalEnv& env);

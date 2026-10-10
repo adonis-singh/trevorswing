@@ -222,4 +222,58 @@ bool StationaryLocalCheck(StationaryFireLocal& l, StationaryLocalEnv& env) {
   return env.TmIdle(idle, idle ? 0x3d7c2134 : 0);
 }
 
+void StationaryLocalBatchAStep(StationaryFireLocal&, StationaryLocalEnv& env) {
+  Mat4 m;
+  float scaleZ = 0.0f;
+  sf fx, fy, fz;  // the forward row over the scale
+  if (env.ActorTransform(&m, &scaleZ)) {
+    if (sf(scaleZ) > sf(0.0f)) {  // vcomiss scale, 0; jbe
+      const sf inv = sf(1.0f) / sf(scaleZ);
+      fz = inv * sf(m.r[2].z), fy = inv * sf(m.r[2].y), fx = inv * sf(m.r[2].x);
+    } else {
+      fz = sf(0.0f) * sf(m.r[2].z), fy = sf(0.0f) * sf(m.r[2].y), fx = sf(0.0f) * sf(m.r[2].x);
+    }
+  } else {
+    fx = 0.0f, fy = 0.0f, fz = 1.0f;
+  }
+  const Vec3 a = env.GraphAim();
+  // aim in the actor frame: column k of the rows, (r0.k * a.x + r1.k * a.y) + r2.k * a.z, the matrix first in every product
+  const auto col = [&](sf r0, sf r1, sf r2) { return float((r0 * sf(a.x) + r1 * sf(a.y)) + r2 * sf(a.z)); };
+  const float local[3] = {col(m.r[0].x, m.r[1].x, m.r[2].x), col(m.r[0].y, m.r[1].y, m.r[2].y), col(m.r[0].z, m.r[1].z, m.r[2].z)};
+  const float forward[3] = {float(fx), float(fy), float(fz)};
+  env.MessageBegin();
+  env.MessageSet(env.MessageIndex(0xb37847ee), forward, 0xc);
+  env.MessageSet(env.MessageIndex(0xcb86ef8f), local, 0xc);
+  env.MessageSend();
+}
+
+void StationaryLocalBatchBStep(StationaryFireLocal& l, StationaryLocalEnv& env) {
+  if (env.ManagerA()) l.f188 = double(float(env.ManagerTime()));
+  env.TrackerPrep();
+  const float yaw = env.TrackerVf58();
+  const float pitch = env.TrackerVf50();
+  env.GraphFlagsSet();
+  env.MessageBegin();
+  env.MessageSet(env.MessageIndex(0x3cb31d7d), &yaw, 4);
+  env.MessageSet(env.MessageIndex(0x3ecc7218), &pitch, 4);
+  env.MessageSend();
+  env.GraphCall28ce350();
+  env.GraphFlagsClear();
+  env.DriverTail();
+}
+
+void StationaryLocalBatchA(StationaryFireLocal* const* list, int n, StationaryLocalEnv& env) {
+  for (int i = 0; i < n; i++) {
+    const uint8_t f = reinterpret_cast<const uint8_t*>(list[i])[0x25];
+    if ((f & 2) == 0 && (f & 1) != 0) StationaryLocalBatchAStep(*list[i], env);
+  }
+}
+
+void StationaryLocalBatchB(StationaryFireLocal* const* list, int n, StationaryLocalEnv& env) {
+  for (int i = 0; i < n; i++) {
+    const uint8_t f = reinterpret_cast<const uint8_t*>(list[i])[0x25];
+    if ((f & 2) == 0 && (f & 1) != 0) StationaryLocalBatchBStep(*list[i], env);
+  }
+}
+
 }  // namespace msm2::state
