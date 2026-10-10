@@ -152,3 +152,12 @@ values of the earlier recon come from the weapon item configs and were not re-de
   0x2a3f450, the event's vf10 0x3aa1530). In gadgets-1 vf95 ran at frames 3831 / 3845 / 3859, the three shots: the listener runs on those frames. HeroWeaponStateFiring registers
   three listeners of the same kind in its OnInit 0x146e870 (event ids 0xc277730 / 0xc277718 / 0xc277728, handlers 0x146f8a0 / 0x146f7e0 / 0x146f800: they set the Firing state's +0x128
   "fired" flag when the event's slot (+0x13c) equals the state's slot (+0x120)).
+
+## Round two additions
+
+- [cache+0xd0] and [cache+0xd8] are the same HeroWeaponManagerLocal (the accessors 0x115c140 / 0x115ca20 / 0x115cb90 / 0x115cbb0 / 0x115b440 / 0x115c720 / 0x115dfb0 / 0x115e000 / 0x115d990 / 0x115db00 / 0x115dd50 /
+  0x115ab10 / 0x115e0e0 take one object): +0x878 / +0x87c mode, +0x880 / +0x884 frames, +0x888 state byte, +0x910 / +0x914 / +0x918 slot, kind (1 or 9 usable), weapon handle, +0x920 last fire time, +0x928.
+- WeaponWebShooter vf22 0x1886870 is "try fire": it asks vf +0x1f0 for the weapon type (0xc = web shooter), the input vf92 0x1886a60 / WeaponGame vf92 0x1859a30 and then
+  returns the trigger state (param_5[1]: 1 start, 9 charged, 8 ...) through WeaponBase vf22 0x3732fd0.
+- Config: see docs/log/claude-webshooter.md (round two) and `build/tests/state/state_weapon_config`.
+- WeaponBase vf95 0x37351d0 is the WeaponFiredEvent post (docs above); the shot is created by the weapon's fire (vf32 / vf43), not found in detail.

@@ -6,34 +6,38 @@ Recon: docs/re/web-shooter.md. Offline only (no game, no harness).
 
 ## Handoff
 
-Ported (oracle = the original from Spider-Man2.exe next to the port, callees stubbed and logged, 0 mismatches each; branch claude-webshooter, commits
-6d37199e3..0f9dbabaf):
+Branch claude-webshooter. First review (accepted by the lead): 6d37199e3..bee63a993 (rebased onto main as ea5dbff04..d94a5e149). Second round (this one): after d94a5e149.
+All oracles are the original from Spider-Man2.exe next to the port, callees stubbed and logged; every run 0 mismatches.
 
 | function | RVA | oracle | cases | checks | mutants |
 |---|---|---|---|---|---|
-| TransitionWeapon (TM +0x688) | 0x112d0b0 | state_weapon_fire_tm_oracle | 1,000,000 | 3,000,000 | 14/14 (with the next two) |
-| TransitionStationaryFire (TM +0x690) | 0x112d2d0 | same | 1,000,000 | 2,000,000 | |
-| TransitionAirFire (TM +0x698) | 0x112d360 | same | 1,000,000 | 2,000,000 | |
-| HeroStateAirFire OnEnter / OnExit | 0x1221130 / 0x12211e0 | state_air_fire_oracle (14 functions per case) | 1,000,000 | 37,000,000 | 23/23 (all functions below too) |
-| AirFireLocal vf10 / OnEnter / OnExit / vf12 / vf25 / vf26 / vf27 / vf29 | 0x1221660 / 0x1221690 / 0x1221800 / 0x1221990 / 0x1221c70 / 0x1221d10 / 0x1221cc0 / 0x1221d50 | same | 1,000,000 | | |
-| AirFireLocal vf60, step row, batch A, listener | 0x1221a60, 0x1222630, 0x1221dc0, 0x1222150 | same | 1,000,000 | | |
-| AirFire step rows from the install | HeroGadgetConfig.AirFireData | state_air_fire_config (prints the 11 rows) | | | |
-| HeroStateStationaryFire OnEnter / OnExit / vf15 / clip test / batch | 0x13710e0 / 0x13715a0 / 0x1371660 / 0x1371980 / 0x13717b0 | state_stationary_fire_oracle (9 functions per case) | 1,000,000 | 56,000,000 | 22 + 18 caught (S1..S23 without S2, E1..E18) |
-| StationaryFireLocal vf10 / OnEnter / OnExit / vf12 | 0x1371ed0 / 0x1371fb0 / 0x1371f30 / 0x13720e0 | same | 1,000,000 | | |
+| TransitionWeapon / TransitionStationaryFire / TransitionAirFire (TM +0x688 / +0x690 / +0x698) | 0x112d0b0 / 0x112d2d0 / 0x112d360 | state_weapon_fire_tm_oracle | 1M each | 7M | 14/14 |
+| HeroStateAirFire processor + Local (14 functions) | 0x1221130 .. 0x1222150 | state_air_fire_oracle | 1M | 37M | 23/23 |
+| HeroStateStationaryFire processor (OnEnter, OnExit, vf15, clip test, batch) and Local (vf10, OnEnter, OnExit, vf12, batch A 0x1372400, batch B 0x13726d0) | 0x13710e0 .. 0x13726d0 | state_stationary_fire_oracle (11 functions per case) | 1M | 68M | 22 + 18 + 15 (B1 and B16 equivalent, see below) |
+| WeaponWebShooter vf92 (fire input word, tap hold) | 0x1886a60 | state_web_shooter_input_oracle | 1M | 3M | 7/7 |
+| HeroWeaponManagerLocal accessors: mode 0x115c140, set mode 0x115cb90, override 0x115cbb0 / 0x115b440, state 0x115ca20, 0x115d990, fire done 0x115e0e0, ready 0x115dd50, can-fire vf+0x108 0x115ab10, slot select 0x115db00, firing component tests 0x115c720 / 0x115dfb0 / 0x115e000 (+0x146f8c0) | as listed | state_weapon_manager_oracle (13 functions per case) | 1M | 35M | 15/15 |
+| RB web shooter weapon / trigger / shot / ammo configs from the install | configs/equipment/wpn_web_shooter_weapon.config, ...wpn_web_shooter_ammoitem.config | state_weapon_config (prints them; no oracle: nothing recorded to compare) | | | |
+| AirFire step rows from the install | HeroGadgetConfig.AirFireData | state_air_fire_config (prints the rows) | | | |
 
-Not ported: StationaryFireLocal batches 0x1372400 (707 bytes: the aim vector message to the graph) and 0x13726d0 (463 bytes); the weapon manager's fire path,
-WeaponWebShooter's charges and the shot (ShotWebShooter, ShotMotionWebShooter and the stacks below them): recon only (docs/re/web-shooter.md). The
-Jump-family callees of AirFire (0x12e82d0, 0x12e8050, 0x12e8950, 0x12e9dc0, 0x12ea620, 0x12eea60, 0x12db620, 0x12dc930) are the already ported Jump code;
-the oracle stubs them, so AirFire is proven for its own overrides only.
+Equivalent mutants: B1 (the forward's `inv * z` operand order cannot differ: inv is NaN only when scale is NaN, which fails the `scale > 0` gate, and then no second NaN is in the product);
+B16 (a no-op edit).
 
-Rerun (worktree, `ulimit -c 0` first): `cmake --build build --target state_weapon_fire_tm_oracle state_air_fire_oracle state_stationary_fire_oracle
-state_air_fire_config -- -j 8`, then `build/tests/state/state_weapon_fire_tm_oracle data/recordings tests/testset.txt 3000000`,
-`build/tests/state/state_air_fire_oracle data/recordings tests/testset.txt 1000000`,
-`build/tests/state/state_stationary_fire_oracle data/recordings tests/testset.txt 1000000` (the recordings arguments are unused: exe oracles) and
-`build/tests/state/state_air_fire_config`.
+Rerun (worktree, `ulimit -c 0` first; targets state_weapon_fire_tm_oracle state_air_fire_oracle state_stationary_fire_oracle state_web_shooter_input_oracle
+state_weapon_manager_oracle state_weapon_config state_air_fire_config): `build/tests/state/<target> data/recordings tests/testset.txt <cases>` with 3000000 for
+state_weapon_fire_tm_oracle (= 1M of each function) and 1000000 for the others (the two path arguments are unused: exe oracles); state_weapon_config and
+state_air_fire_config take no arguments (state_weapon_config <path> dumps any config).
 
-Next steps: the Local batches of StationaryFire; then the weapon manager's fire path (what calls WeaponWebShooter vf32 / vf95 / vf42 / vf43 at the shot:
-start from HeroWeaponStateFiring's batch 0x146eff0 -> 0x1470ff0 / 0x14702a0 / 0x1470990 and the manager's vf +0x120 0x1896740), then the shot.
+NOT PORTED (what remains, exactly):
+- Weapon decision path: WeaponWebShooter vf22 0x1886870 (486 B; the "try fire" decision, tail-jumps into WeaponBase vf22 0x3732fd0, 1196 B, which switches on the
+  weapon type (vf +0x1f0) and the trigger inputs read by vf92, and calls vf +0x2b8 0x1857a80 (can fire / ammo), +0x190 0x1857c40 (charge test with 1.0), +0x2a8 0x1859ed0,
+  +0x2c8 0x1859800, +0x260 / +0x268 / +0x278 / +0x280 / +0x288), WeaponGame vf92 0x1859a30 (589 B, the base input read), vf32 0x1886b80 (362 B), vf42 0x1886cf0, vf43 0x1886dd0
+  (811 B: the fire), vf95 0x18872a0 -> WeaponBase vf95 0x37351d0 -> 0x37362e0 (builds and posts WeaponFiredEvent).
+- HeroWeaponStateIdleReady / Firing (processor and Local; OnEnter 0x146ec80 814 B, OnExit 0x146ea70 527 B, batch 0x146eff0 with 0x1470ff0 / 0x14702a0 1774 B / 0x1470990 1173 B, Local 0x14713b0 /
+  0x1471710 / 0x14712b0, IdleReady 0x1471cd0 / 0x1471e30): read for the recon only.
+- The ammo / charge bookkeeping (GadgetItemComponentAmmoPrius: MaxAmmo 8, recharge): the component and its recharge update were not located; the config values are in state_weapon_config.
+- The whole shot stack (ShotWebShooter vf0 / vf10 / vf26 / vf27 / vf29 / vf30 / vf48, ShotMotionWebShooter vf18 / vf27 / vf31 / vf51 / vf60, HomingShotMotion vf18 / vf20 / vf53 / vf60 / vf61,
+  VariableSpeedShotMotion vf51 / vf58, BasicBullet vf10): nothing ported. Its static call lists are almost all virtual (no direct world-query callees), so the sweep's kind was not
+  determined offline.
 
 ## 10-10 TM +0x688 / +0x690 / +0x698
 
@@ -122,3 +126,38 @@ fire flags), +0x6f0, +0x6f8, +0x700, the tracker timer object (0x14563e0, 0x1456
 The shot (not ported): the host will need the weapon's fire path to create a shot (WeaponWebShooter vf32 / vf95 / vf42 / vf43), the shot's flight (60 m/s, range
 200: a swept test against the world and peds), the hit on a ped (a damage packet with the web status: kWebImpact, StatusAmount 10; the charged shot kSuperFlyBack with
 WallStickDistance 2.5 probing for a wall to stick the target to) and the events the hit raises.
+
+## 10-11 Round two: Stationary Local batches, the two open items, weapon config, web shooter input, weapon manager accessors
+
+- Stationary Local batch A 0x1372400 (the actor's forward = row 2 / [+0x78], and the graph's aim [[cache+0x50]+0x54c] in the actor frame, as the Action message's fields
+  0xb37847ee / 0xcb86ef8f) and batch B 0x13726d0 (+0x188 = (double)(float)[0xc10e6e0] when 0x115dfb0, the tracker's yaw / pitch as fields 0x3cb31d7d / 0x3ecc7218, the graph's +0x48 bit 1
+  around the send) ported into port/state/stationary_fire.cpp; oracle cases added (the NaN scale and NaN-payload pairs are sampled deliberately). Mutants B1..B15.
+- The two open items are located (docs/re/web-shooter.md, "The two open items"): the AirFire row index is HeroWAMUser +0x11c, a count of HeroWeaponFiringStateStartedEvents inside a 2 s window; the type
+  0x31-listener is registered for WeaponFiredEvent, sent by WeaponBase vf95.
+- [cache+0xd0] and [cache+0xd8] are the same object (the HeroWeaponManagerLocal): the accessors 0x115c140 / 0x115ca20 / 0x115cb90 / 0x115cbb0 / 0x115b440 / 0x115c720 / 0x115d990 work on the +0x87x / +0x88x /
+  +0x92x fields of the manager that +0x914 / +0x918 / +0x910 (0x115db00) also belong to. Ported with state_weapon_manager_oracle.
+- configs/equipment/wpn_web_shooter_item.config -> WeaponConfig configs/equipment/wpn_Web_Shooter_Weapon.config (type WeaponConfigGame; Prius.Obj WeaponWebShooterPrius: MaxCharge 3, MaxChargeUpLevel 3,
+  RechargeDelay 2 (min / max ammo 1), RechargeRate 1, ChargeUpDelay 0.5 (initial / repeated 0.6), ChargeUpRate 2; TargetingRange 40; ShotList of 3; TriggerList of 6; AmmoList -> configs/weapondragonpistol_ammoitem/
+  wpn_web_shooter_ammoitem.config MaxAmmo 8, recharge delay 1, rate 1). Loader: port/assets/web_shooter_config.cpp (msm2/web_shooter_config.h); test state_weapon_config prints every value.
+- WeaponWebShooter vf92 0x1886a60 ported (state_web_shooter_input_oracle): while the tap hold (+0x6d8) is set and not 0.25 s old (+0x6d0 vs the game time global 0xc10e6e0) and the HeroWeaponManager component's
+  vf +0x108 holds, the fire input word is 0x1000001 for trigger values 0 / 1 / 8-free mask 0xfffffff6, else WeaponGame vf92.
+
+## Host interface, round two (adds to the section above)
+
+Weapon config values the host must use (all read from the install by LoadWebShooterConfig):
+- Weapon: MaxCharge 3, MaxChargeUpLevel 3, charged shot after ChargeUpDelay 0.5 s (first 0.6 s, repeated 0.6 s), ChargeUpRate 2, recharge 1 per second after RechargeDelay 2 s (ammo item: MaxAmmo 8, delay 1,
+  rate 1 in and out of combat), targeting range 40, alternate hands (emitters igLoc_webShooter_R / L, triggers 0 / 1 default, 2 / 3 charged, 4 / 5 perfect dodge), RoundsPerSecond 15, trigger button kInputFire, tap type kSingleShotTap,
+  charged left trigger ChargeTime 1.
+- Normal shot (ShotWebShooterPrius, motion ShotMotionWebShooterPrius): flight speed 60 m/s fixed (ForceFixedSpeed, Min 60 / Max 240), flight time 0.5 s, range 200 m, MustHitTarget, BreakoffIfUntargetable,
+  StopOnGroundHit 0, FaceVelocityOrientation, OffsetReductionDistance. Hit packet: DamageType kWebImpact, DamageHashString "WebShooter", StatusAmount 10 (web build-up per hit), knockback tier 0 amount 0 level kTwitch.
+- Charged web blast (ShotWebBlastPrius): speed 60, range 40, StopOnGroundHit 1, shot-level StatusAmount 100 and DamageData StatusAmount 80, DamageHashString "WebBlast", kWebImpact, knockback tier amount 1 level
+  kSuperFlyBack, ReactType WebBlast, KineticMultiplier 1, PercentImpactFX 0.35, WallStickDistance 2.5 (the probe distance for sticking the target to a wall; its direction was not determined offline).
+- Perfect dodge shot (kShot02): StatusAmount 30, speed 60, range 200, HitWaterCollision 1, ammo consumption 0.
+- The sweep (ray or sphere, radius, surface mask): CollRadius / CollRadiusImpact are not authored in these configs (class defaults not read), HitMoveCollision / HitWaterCollision / HitThrowables are VariableSpeedShotMotion
+  flags (reflect.tsv); the world query itself is behind virtual calls in the shot stack and was not located: NOT FOUND offline.
+- Webbed to a wall: the enemy side must accumulate StatusAmount per hit (10 normal, 80 / 100 charged) into its web status; the charged blast's kSuperFlyBack knockback plus WallStickDistance 2.5 sticks it to a wall within that
+  distance of the hit. The status build-up threshold, the status effect (StatusEffectWebbed / TrackerWebbed hooks in gadgets-1 were never called) and the wall probe direction are NOT FOUND.
+- HeroWeaponManagerLocal fields the host owns (msm2/weapon_manager.h): +0x744 / +0x82c fire blockers, +0x858 / +0x85c slot cooldowns, +0x878 / +0x87c / +0x880 / +0x884 / +0x888, +0x910 / +0x914 / +0x918 selected slot, kind, weapon
+  handle, +0x920 last fire time, +0x928, +0x8d8 context with +0x60 (vf +0x70(0x13) blocks firing) and +0x120 (+0x68); calls 0x3747290 (weapon of handle), 0x185a9b0 (slot, +0x60 kind), 0x3737980 (slot count), weapon vf +0x440
+  (are two slots interchangeable).
+- The tap hold of vf92: the weapon's +0x6d0 / +0x6d8 and the manager component 0xb2240a0 (vf +0x108).
