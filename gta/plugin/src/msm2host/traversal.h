@@ -271,6 +271,8 @@ struct WorldPed {
 };
 // GTA's ped health at which a ped is dead (peds run 100..200).
 constexpr float kPedDeadHealth = 100.0f;
+// GTA damage no ped survives (health 100..200 plus armour): the hero's hits are final blows.
+constexpr int kLethalDamage = 10000;
 
 // A ped near the hero (MSM2 space) as MSM2's avoid list [cache+0x2c0] reads it (fn_1095540): Run steers around and
 // slows for the ones within 2 m ahead (RunAvoid).

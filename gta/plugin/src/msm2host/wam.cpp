@@ -761,14 +761,13 @@ struct HostWam::Melee final : ml::MeleeEnv {
     // The kill check (WouldKill, the picker's killing-blow test): 0x36a5f00(hero) the hero's damage context word
     // (component +0x48; Trevor has none of those components: 0); 0x3424ce0 the hero's outgoing damage processors (perks,
     // none on Trevor); 0x3424a70 the target's incoming ones, whose health processor answers the speculative packet.
-    // STAND-IN: GTA's health decides (the user's rule): kCdSpeculative 1 (a kill) when the packet's amount takes the
-    // ped to kPedDeadHealth, else 0; ResponseFlags bit 1 (the packet accepted).
+    // The user's rule (AGENTS.md "Phase 1 finishing scope"): every hit of the hero's kills a GTA ped, so the answer is
+    // MSM2's for a target the packet kills: kCdSpeculative 1; ResponseFlags bit 1 (the packet accepted).
     uint8_t Hero36a5f00() override { return 0; }
     void DamageOutgoing(ml::DamagePacket&, uint8_t, uint64_t) override {}
     void DamageIncoming(ml::DamagePacket& p, uint64_t target) override {
-        const WorldPed* ped = o.pedInfo(target);
-        if (!ped) throw std::logic_error("HostWam: the kill check on an actor that is no ped");
-        const uint32_t kill = ped->health - p.amount <= kPedDeadHealth ? 1u : 0u;
+        if (!o.pedInfo(target)) throw std::logic_error("HostWam: the kill check on an actor that is no ped");
+        const uint32_t kill = 1;
         p.SetCustom(ml::kCdSpeculative, &kill, 4);
         p.responseFlags |= 2;
     }
