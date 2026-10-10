@@ -39,6 +39,14 @@ struct ReplayEnv : SyncedEnv {
   }
   void SetSyncFlag(void*, uint32_t) override {}
   void SetComponentTag(void*, uint32_t, uint32_t) override {}
+  void* ComponentFromList(const void*, uint32_t) override { return nullptr; }
+  void* ComponentFromTable(const void*, uint32_t) override { return nullptr; }
+  bool QueryTag(void*, uint32_t) override { return false; }
+  void HostPick(SyncedAnimManager&, bool) override {}
+  void UpdateParticipant(SyncedAnimManager&, Participant&) override {}
+  void PlaceGuest(SyncedAnimManager&, Participant&) override {}
+  void FinishParticipant(SyncedAnimManager&, Participant&) override {}
+  void OnParticipant(SyncedAnimManager&, Participant&) override {}
   const uint8_t* CurrentInstance(void*, uint32_t) override { return nullptr; }
   void SetClipRate(void*, float) override {}
   void ReleaseGraph(void*) override {}

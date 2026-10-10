@@ -271,6 +271,17 @@ struct SyncedEnv {
   virtual float LayerTime(void* component, int layer) = 0;
   // 0x369e430(m, participant, layer, restart): the participant's clip ranges (not ported yet: the host answers it).
   virtual void ClipRanges(SyncedAnimManager& m, Participant& rec, uint32_t layer, bool restart) = 0;
+  // 0x29bea20(list, cls) / 0x29bd860(table, cls): the component of a class on an entity (by its list or its table).
+  virtual void* ComponentFromList(const void* list, uint32_t cls) = 0;
+  virtual void* ComponentFromTable(const void* table, uint32_t cls) = 0;
+  // 0x28cb870(component, tag, 0): a graph state query.
+  virtual bool QueryTag(void* component, uint32_t tag) = 0;
+  // The update's callees that are not ported yet (each one function of the exe; the host answers them):
+  virtual void HostPick(SyncedAnimManager& m, bool restart) = 0;            // 0x369ee00 (m, byte)
+  virtual void UpdateParticipant(SyncedAnimManager& m, Participant& rec) = 0;  // 0x369d6b0
+  virtual void PlaceGuest(SyncedAnimManager& m, Participant& rec) = 0;         // 0x36a4db0
+  virtual void FinishParticipant(SyncedAnimManager& m, Participant& rec) = 0;  // 0x36a4530
+  virtual void OnParticipant(SyncedAnimManager& m, Participant& rec) = 0;      // the manager's vf +0x50
   // The component's vf +0x58 (init) and vf +0x60 (solve) of the anchor modifiers; flags bit 0 is set after the init.
   virtual void ModifierInit(void* mod, const SyncedAnimManager* m, const Mat4* anchor, void* owner) = 0;
   virtual const Mat4* ModifierSolve(void* mod, float dt, const SyncedAnimManager* m, const Mat4* anchor,
@@ -301,6 +312,10 @@ void AddTag(SyncedAnimManager& m, uint32_t hash, uint32_t value, uint8_t mode, S
 float Retime(float t, float a, float b);                                     // 0x369e130
 void SelectAnchor(SyncedAnimManager& m, SyncedEnv& env);                     // 0x36a3a10
 bool ApplyPending(SyncedAnimManager& m, bool restart, SyncedEnv& env);       // 0x36a2290
+// 0x36a3d60 (m, dt): the update. Its steps in the original's order; 0x369ee00, 0x369d6b0, 0x36a4db0, 0x36a4530 and the
+// manager's vf +0x50 are SyncedEnv calls until they are ported.
+constexpr uint32_t kSyncedAnimComponent = 0xba9e3a0;  // the owner's component the tag query asks (0x14ba9e3a0)
+void Update(SyncedAnimManager& m, float dt, SyncedEnv& env);
 // 0x36a42f0 (m, participant, graph owner or null, force): the participant's two locators at its clip times.
 void UpdateLocators(SyncedAnimManager& m, Participant& rec, const uint8_t* ent, bool force, SyncedEnv& env);
 

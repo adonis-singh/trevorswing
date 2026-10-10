@@ -14,10 +14,10 @@ using namespace sam;
 namespace {
 
 enum Which { kFind, kDone, kJoin, kIdAt, kRate, kLocator, kXformCopy, kPlaying, kAllows, kWindow, kRelease, kQueue,
-             kRetime, kSelect, kPending, kLocators, kAddTag, kCount };
+             kRetime, kSelect, kPending, kLocators, kAddTag, kUpdate, kCount };
 const char* kNames[kCount] = {"FindParticipant", "MarkGuestDone", "MarkPendingJoin", "IdAt", "Rate", "Locator",
                               "XformCopyOf", "IsPlaying", "Allows", "WindowOpen", "Release", "QueueAnchor", "Retime",
-                              "SelectAnchor", "ApplyPending", "UpdateLocators", "AddTag"};
+                              "SelectAnchor", "ApplyPending", "UpdateLocators", "AddTag", "Update"};
 
 }  // namespace
 
@@ -43,6 +43,7 @@ int main(int argc, char** argv) {
   const auto o_select = o.fn<MSABI void (*)(void*)>(0x36a3a10);
   const auto o_pending = o.fn<MSABI uint8_t (*)(void*, uint8_t)>(0x36a2290);
   const auto o_addtag = o.fn<MSABI void (*)(void*, uint32_t, uint32_t, uint8_t)>(0x369ce70);
+  const auto o_update = o.fn<MSABI void (*)(void*, float)>(0x36a3d60);
   const auto o_locators = o.fn<MSABI void (*)(void*, void*, const void*, uint8_t)>(0x36a42f0);
   ts::Checker k{"syncanim_participants_oracle"};
   int counts[kCount] = {};
@@ -89,6 +90,11 @@ int main(int argc, char** argv) {
     const float t = pick(r, -1, 2), a = r.chance(15) ? 1e30f : pick(r, -1, 2), b = r.chance(15) ? 1e30f : pick(r, -1, 2);
     const bool restart = r.chance(60);
     const int pi = int(r.below(3));
+    const float dtArg = r.chance(5) ? ext(r) : r.uni(0, 0.05f);
+    m.vtable = w.mgrVt;
+    put<uint16_t>(w.owner + 0x88, r.chance(50) ? 0 : uint16_t(1 + r.below(4)));
+    m.c4c = uint32_t(r.next());
+    for (auto& p : m.part) if (r.chance(30)) p.flags |= 4;
     m.tagCount = r.chance(25) ? int(14 + r.below(3)) : m.tagCount;  // near the 16 entries
     for (auto& tg : m.tags) tg.hash = uint32_t(r.below(6));
     const uint32_t hashArg = uint32_t(r.below(6)), valArg = uint32_t(r.next());
@@ -120,6 +126,7 @@ int main(int argc, char** argv) {
       case kPending: want = o_pending(w.mgr, restart); break;
       case kLocators: o_locators(w.mgr, &m.part[pi], ent, force); break;
       case kAddTag: o_addtag(w.mgr, hashArg, valArg, modeArg); break;
+      case kUpdate: o_update(w.mgr, dtArg); break;
     }
     std::memcpy(&gpost, &w, sizeof w);
     const std::vector<uint8_t> wantLog = s.log;
@@ -147,6 +154,7 @@ int main(int argc, char** argv) {
       case kPending: got = ApplyPending(m, restart, env); break;
       case kLocators: UpdateLocators(m, m.part[pi], ent, force, env); break;
       case kAddTag: AddTag(m, hashArg, valArg, modeArg, env); break;
+      case kUpdate: Update(m, dtArg, env); break;
     }
     if (which == kPending || which == kPlaying || which == kAllows || which == kWindow) got &= 0xff, want &= 0xff;
     k.eq_bytes({w.mgr, sizeof w.mgr}, {gpost.mgr, sizeof gpost.mgr}, "manager", i);

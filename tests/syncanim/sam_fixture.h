@@ -88,6 +88,7 @@ struct World {
   alignas(16) uint8_t insts[kInsts][0x440];    // anim instances 0x28cc1a0 returns (floats +0x3f4, +0x400)
   alignas(16) uint8_t thread[0x10];            // what 0x2af4760 returns
   const void* modVt[16];
+  const void* mgrVt[16];          // the manager's vtable (+0x50 the participant callback)
   Mat4 modResult[kMods];
 };
 
@@ -126,7 +127,7 @@ inline Script& S() {
 
 enum Id : int {
   kResolve = 1, kGraphHandle, kLookupOwner, kInstance, kSetTag, kJoint, kSyncFlag, kIterBegin, kIterNext, kModInit,
-  kModSolve, kThread, kCurInst, kSetRate, kReleaseGraph, kEntity, kLayerTime, kClipRanges, kCompTag,
+  kModSolve, kThread, kCurInst, kSetRate, kReleaseGraph, kEntity, kLayerTime, kClipRanges, kCompTag, kFromList, kFromTable, kQuery, kHostPick, kUpdPart, kPlace, kFinish, kOnPart,
 };
 
 inline uint32_t bits(float f) { return __builtin_bit_cast(uint32_t, f); }
@@ -226,6 +227,60 @@ MSABI inline void s_syncFlag(void* comp, uint32_t v) {
   s.put(v);
 }
 
+MSABI inline void* s_fromList(const void* list, const void* cls) {
+  Script& s = S();
+  s.call(kFromList);
+  s.put<uint64_t>(uint64_t(list));
+  s.put<uint32_t>(rva(cls));
+  const uint64_t a = s.ans(kFromList);
+  return (a & 3) == 0 ? nullptr : s.w->comps[(a >> 8) % kComps];
+}
+MSABI inline void* s_fromTable(const void* table, const void* cls) {
+  Script& s = S();
+  s.call(kFromTable);
+  s.put<uint64_t>(uint64_t(table));
+  s.put<uint32_t>(rva(cls));
+  const uint64_t a = s.ans(kFromTable);
+  return (a & 3) == 0 ? nullptr : s.w->comps[(a >> 8) % kComps];
+}
+MSABI inline bool s_query(void* comp, uint32_t tag, uint8_t zero) {
+  Script& s = S();
+  s.call(kQuery);
+  s.put<uint64_t>(uint64_t(comp));
+  s.put(tag);
+  s.put(zero);
+  return (s.ans(kQuery) & 1) != 0;
+}
+MSABI inline void s_hostPick(void* m, uint8_t restart) {
+  Script& s = S();
+  s.call(kHostPick);
+  s.put<uint64_t>(uint64_t(m));
+  s.put(restart);
+}
+MSABI inline void s_updPart(void* m, void* rec) {
+  Script& s = S();
+  s.call(kUpdPart);
+  s.put<uint64_t>(uint64_t(m));
+  s.put<uint64_t>(uint64_t(rec));
+}
+MSABI inline void s_place(void* m, void* rec) {
+  Script& s = S();
+  s.call(kPlace);
+  s.put<uint64_t>(uint64_t(m));
+  s.put<uint64_t>(uint64_t(rec));
+}
+MSABI inline void s_finish(void* m, void* rec) {
+  Script& s = S();
+  s.call(kFinish);
+  s.put<uint64_t>(uint64_t(m));
+  s.put<uint64_t>(uint64_t(rec));
+}
+MSABI inline void s_onPart(void* m, void* rec) {
+  Script& s = S();
+  s.call(kOnPart);
+  s.put<uint64_t>(uint64_t(m));
+  s.put<uint64_t>(uint64_t(rec));
+}
 MSABI inline void s_compTag(void* comp, uint32_t hash, uint32_t value) {
   Script& s = S();
   s.call(kCompTag);
@@ -408,6 +463,60 @@ struct PortEnv : SyncedEnv {
     s.call(kIterNext);
     if (it->block != nullptr && it->index < ld<uint16_t>(it->block + 0x18)) IterScan(it, it->index + 1);
   }
+  void* ComponentFromList(const void* list, uint32_t cls) override {
+    Script& s = S();
+    s.call(kFromList);
+    s.put<uint64_t>(uint64_t(list));
+    s.put<uint32_t>(cls);
+    const uint64_t a = s.ans(kFromList);
+    return (a & 3) == 0 ? nullptr : s.w->comps[(a >> 8) % kComps];
+  }
+  void* ComponentFromTable(const void* table, uint32_t cls) override {
+    Script& s = S();
+    s.call(kFromTable);
+    s.put<uint64_t>(uint64_t(table));
+    s.put<uint32_t>(cls);
+    const uint64_t a = s.ans(kFromTable);
+    return (a & 3) == 0 ? nullptr : s.w->comps[(a >> 8) % kComps];
+  }
+  bool QueryTag(void* comp, uint32_t tag) override {
+    Script& s = S();
+    s.call(kQuery);
+    s.put<uint64_t>(uint64_t(comp));
+    s.put(tag);
+    s.put<uint8_t>(0);
+    return (s.ans(kQuery) & 1) != 0;
+  }
+  void HostPick(SyncedAnimManager& m, bool restart) override {
+    Script& s = S();
+    s.call(kHostPick);
+    s.put<uint64_t>(uint64_t(&m));
+    s.put<uint8_t>(restart);
+  }
+  void UpdateParticipant(SyncedAnimManager& m, Participant& rec) override {
+    Script& s = S();
+    s.call(kUpdPart);
+    s.put<uint64_t>(uint64_t(&m));
+    s.put<uint64_t>(uint64_t(&rec));
+  }
+  void PlaceGuest(SyncedAnimManager& m, Participant& rec) override {
+    Script& s = S();
+    s.call(kPlace);
+    s.put<uint64_t>(uint64_t(&m));
+    s.put<uint64_t>(uint64_t(&rec));
+  }
+  void FinishParticipant(SyncedAnimManager& m, Participant& rec) override {
+    Script& s = S();
+    s.call(kFinish);
+    s.put<uint64_t>(uint64_t(&m));
+    s.put<uint64_t>(uint64_t(&rec));
+  }
+  void OnParticipant(SyncedAnimManager& m, Participant& rec) override {
+    Script& s = S();
+    s.call(kOnPart);
+    s.put<uint64_t>(uint64_t(&m));
+    s.put<uint64_t>(uint64_t(&rec));
+  }
   void SetComponentTag(void* comp, uint32_t hash, uint32_t value) override {
     Script& s = S();
     s.call(kCompTag);
@@ -493,6 +602,13 @@ inline void patch_engine() {
   e.patch_jump(0x29be8a0, (void*)&s_iterBegin);
   e.patch_jump(0x29be600, (void*)&s_iterNext);
   e.patch_jump(0x28cc1a0, (void*)&s_curInst);
+  e.patch_jump(0x29bea20, (void*)&s_fromList);
+  e.patch_jump(0x29bd860, (void*)&s_fromTable);
+  e.patch_jump(0x28cb870, (void*)&s_query);
+  e.patch_jump(0x369ee00, (void*)&s_hostPick);
+  e.patch_jump(0x369d6b0, (void*)&s_updPart);
+  e.patch_jump(0x36a4db0, (void*)&s_place);
+  e.patch_jump(0x36a4530, (void*)&s_finish);
   e.patch_jump(0x28ce990, (void*)&s_compTag);
   e.patch_jump(0x28ce590, (void*)&s_setRate);
   e.patch_jump(0x28d3e60, (void*)&s_release);
@@ -509,6 +625,8 @@ inline void init_modifier_vtable(World& w) {
   std::memset(w.modVt, 0, sizeof w.modVt);
   w.modVt[0x58 / 8] = (const void*)&s_modInit;
   w.modVt[0x60 / 8] = (const void*)&s_modSolve;
+  std::memset(w.mgrVt, 0, sizeof w.mgrVt);
+  w.mgrVt[0x50 / 8] = (const void*)&s_onPart;
 }
 
 }  // namespace sam

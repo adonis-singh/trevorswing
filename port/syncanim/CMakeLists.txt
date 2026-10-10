@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE anchor_solve.cpp participants.cpp locator.cpp)
+target_sources(msm2port PRIVATE anchor_solve.cpp participants.cpp locator.cpp update.cpp)
