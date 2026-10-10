@@ -161,6 +161,18 @@ bool SetupLatchedStick(uint8_t* processor, uint8_t* record, uint16_t type, bool 
 bool SetupDirectedNarrow(uint8_t* processor, uint8_t* record, uint16_t type, const Vec3& direction, bool extraAngle,
                          uint64_t callback);
 
+// 0x10e34c0: the aim view line of a query point for the aim-mode callback 0x10dfbc0: the point rotated into the hero's frame
+// (quaternion +0x9f40) and projected on the view plane (+0xa074 .. +0xa098) gives the record's view origin / direction (+0x38 .. +0x64).
+// `force` keeps a point behind the view. False when the point is not in front of the view.
+bool ViewLine(uint8_t* processor, const uint8_t* query, uint8_t* record, bool force);
+
+// The four floats at 0x99e78f0..0x99e78fc (the view cone limits 0x10e1f90 copies into the record).
+struct ViewConeGlobals {
+  float f[4];
+};
+// 0x10e1f90: the pick setup of the aim-view callback (kind 1): limits of the type, view cone, hero point, stick-dependent weight.
+bool SetupAimView(uint8_t* processor, uint8_t* record, uint16_t type, const ViewConeGlobals& globals, uint64_t callback);
+
 // 0x10d9780: the move stick turn: with the processor class flag `enabled` (the byte at 0xb222651, 0 in the image) and a nonzero
 // MaxCameraPitchOnMoveStick (selection +0xc8), the stick direction `in` turns about the camera-relative axis by up to that many
 // degrees, scaled by how far (45..90 deg) the stick is from the hero's facing; otherwise `in` unchanged.
