@@ -160,6 +160,16 @@ void AimViewState(Rng& r) {
     if (r.chance(50)) put<float>(g_rec + 0x8c, d);
     if (r.chance(30)) put<float>(g_rec + 0x98, d * d), put<float>(g_rec + 0x9c, d * d);
   }
+  if (r.chance(4)) {  // the query point on the aim point (zero distance) or on the hero point (zero direction)
+    const size_t from = r.chance(50) ? 0x9f70 : 0x9f30;
+    for (int k = 0; k < 3; ++k) put<float>(g_q + 0x14 + 4 * k, get<float>(g_proc + from + 4 * k));
+  }
+  if (r.chance(25)) {  // the forced target is the candidate itself, at a (possibly negative) sub-location
+    put<uint32_t>(g_rec + 8, get<uint32_t>(g_proc + rt::off::kCandidates + size_t(g_q[1]) * rt::kCandidateStride + 0x24));
+    if (r.chance(60)) put<int32_t>(g_rec + 0xc, int32_t(get<int16_t>(g_q + 2)));
+    if (r.chance(50)) put<int16_t>(g_q + 2, int16_t(-1 - int(r.u(3))));
+    if (r.chance(50)) put<int32_t>(g_rec + 0xc, int32_t(get<int16_t>(g_q + 2)));
+  }
   if (r.chance(6)) {  // two NaNs of different sign (and payload) among the view point, or beside an infinity: the operand order of the NaN results
     const int a = int(r.u(3)), b = int((a + 1 + r.u(2)) % 3);
     const size_t base = r.chance(50) ? 0x14 : 0;
