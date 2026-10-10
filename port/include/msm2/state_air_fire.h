@@ -6,6 +6,9 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <vector>
+
+#include "msm2/assets.h"
 #include "msm2/math.h"
 #include "msm2/state_air.h"
 
@@ -22,6 +25,10 @@ struct AirFireStep {
   float gravityTime;     // +0x1c
   float timeScaleUndo;   // +0x20
 };
+
+// HeroGadgetConfig.AirFireData (+0x48) from the install, the rows AirFireSelectStep indexes by charges. A row's missing fields keep
+// HeroAirFireData's constructor defaults (vf10 0x1f2a2b0: zeros, timeScaleUndo 1.0).
+std::vector<AirFireStep> LoadAirFireSteps(const assets::Archives& archives);
 
 // The processor adds nothing to HeroStateJump's 0x498 bytes; +0x474 bits 0 and 6 are cleared on enter.
 struct AirFireProcEnterEnv {
