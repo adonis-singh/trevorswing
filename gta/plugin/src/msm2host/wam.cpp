@@ -8,10 +8,29 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "msm2/state.h"
 
 namespace msm2host {
+
+namespace {
+std::vector<std::string> g_wamStarts;
+void noteStart(uint32_t move, std::vector<msm2::wam::Instance::Step>& trace) {
+    std::string line = "move=" + std::to_string(move) + " path=";
+    int32_t last = -2;
+    std::vector<int32_t> nodes;
+    for (const auto& s : trace)
+        if (s.node != last) nodes.push_back(last = s.node);
+    for (size_t k = nodes.size() > 32 ? nodes.size() - 32 : 0; k < nodes.size(); ++k)
+        line += (line.back() == '=' ? "" : ",") + std::to_string(nodes[k]);
+    trace.clear();
+    if (g_wamStarts.size() < 256) g_wamStarts.push_back(std::move(line));
+}
+}  // namespace
+
+std::vector<std::string> takeWamStarts() { return std::exchange(g_wamStarts, {}); }
+
 
 namespace st = msm2::state;
 namespace wam = msm2::wam;
@@ -829,6 +848,7 @@ struct HostWam::Melee final : ml::MeleeEnv {
     void UserMoveStarted(uint32_t move) override {
         const wam::WamMove* m = wam::MoveOf(*o.sys_, move);
         if (!m) throw std::logic_error("HostWam: 0xfba4f0 of a stale move");
+        noteStart(move, o.trace_);
         wu::MoveStart s{};
         s.targetCount = m->targetCount;
         for (int i = 0; i < 2 && i < m->targetCount; ++i) s.targets[i] = m->targets[i];
@@ -1022,6 +1042,7 @@ void HostWam::reset(double now) {
     sys_->Init(r0, r1);
     // The graph instance (0xfcd320's, made at the activation).
     inst_ = std::make_unique<wam::Instance>(graph_, *engine_);
+    inst_->trace = &trace_;
 
     // WAMGraphAttackPicker as dev/wampick-1 recorded it idle (frame 2913): the slots' input action hashes, slot 3
     // linked to slot 1 and a hold slot, slots 7 / 8 on the debug inputs 9 / 10, every slot's taken time the

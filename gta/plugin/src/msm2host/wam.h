@@ -86,6 +86,10 @@ struct WamHit {
     msm2::melee::DamagePacket packet;
 };
 
+// The moves the hero's WAM started since the last call, one line each ("move=<handle> path=<node>,<node>,..": the
+// graph handlers' nodes run before the start, newest last, at most 32), for the plugin's log (evt wam_start).
+std::vector<std::string> takeWamStarts();
+
 class HostWam {
 public:
     // twam: Peter's WAM graph snapshot; meleeCfg: his HeroMeleeConfig image (0xf88, gta/plugin/tools/wam_config.py).
@@ -186,6 +190,7 @@ private:
     std::unique_ptr<UserHost> userHost_;
     std::unique_ptr<Melee> melee_;
     std::unique_ptr<msm2::wam::Instance> inst_;
+    std::vector<msm2::wam::Instance::Step> trace_;  // inst_'s handler trace (takeWamStarts)
     std::unique_ptr<msm2::wam::WamSystem> sys_;
     std::unique_ptr<msm2::state::WamPicker> picker_;
     msm2::wamuser::HeroWAMUser user_{};

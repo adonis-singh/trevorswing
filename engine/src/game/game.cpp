@@ -341,7 +341,7 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, double inputDt, co
             try {
                 i.o = i.trav->step(dt, inputDt, pad, i.state, i.world);
                 msm2host::takeActorEvents(), msm2host::takeSoundParameters(), msm2host::takeTraversalAudio(),
-                    msm2host::takeImpactSounds();  // no MSM2 audio offline
+                    msm2host::takeImpactSounds(), msm2host::takeWamStarts();  // no MSM2 audio or log offline
                 // TSE_HITS_LOG=FILE: one line per injected hit, the state it found and the state after the step.
                 if (hitsEvery > 0 && frame % uint32_t(hitsEvery) == 0 && std::getenv("TSE_HITS_LOG")) {
                     if (FILE* lf = std::fopen(std::getenv("TSE_HITS_LOG"), "a")) {

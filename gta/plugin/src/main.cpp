@@ -20,6 +20,7 @@
 #include "msm2host/attach_world.h"
 #include "msm2host/coords.h"
 #include "msm2host/host.h"
+#include "msm2host/wam.h"
 #include "msm2host/input.h"
 #include "msm2host/mxcsr.h"
 #include "msm2host/padscript.h"
@@ -1689,6 +1690,7 @@ extern "C" __declspec(dllexport) int core_tick() {
         squareTick();
         hitTick();
         for (const std::string& e : g_host.takeThreatEvents()) reply(0, "evt", "threat " + e);
+        for (const std::string& e : msm2host::takeWamStarts()) reply(0, "evt", fmt("wam_start frame=%d %s", MISC::GET_FRAME_COUNT(), e.c_str()));
         if (!g_host.notice.empty()) {
             reply(0, "evt", fmt("notice frame=%d %s", MISC::GET_FRAME_COUNT(), g_host.notice.c_str()));
             if (g_play && g_settings.notices) showNotice(g_host.notice);
