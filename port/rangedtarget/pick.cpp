@@ -50,7 +50,7 @@ void FindPerAction(const uint8_t* p, uint8_t* record, bool adoptStickType) {
   }
 }
 
-void BestPick(uint8_t* p, const uint8_t* record, uint8_t* out, Engine& e) {
+void BestPick(uint8_t* p, uint8_t* record, uint8_t* out, Engine& e) {
   const uint16_t bit = uint16_t(uint32_t(1) << (record[rec::kType] & 31));
   sf best(1e+30f);
   bool callbackFlag = false;

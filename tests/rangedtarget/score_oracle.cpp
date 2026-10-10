@@ -1,5 +1,5 @@
-// Oracle test of port/rangedtarget/score.cpp: the original score callbacks 0x10e0190 (general scorer) and 0x10e0c40 (aim-mode
-// wrapper) from Spider-Man2.exe next to the port on random processor images, query records, pick records and native-layout
+// Oracle test of port/rangedtarget/score.cpp: the original score callbacks 0x10e0190 (general scorer), 0x10e0c40 (aim-mode
+// wrapper) and 0x10dfbc0 (aim-view callback, which also rewrites the record's view line; both records are compared) from Spider-Man2.exe next to the port on random processor images, query records, pick records and native-layout
 // configs (instance-type array in both pointer forms). No MSM2 call is stubbed: the engine's LinearStep, Atan2, AngleXZ and the
 // Wine CRT powf run for real. Compared: the score bits and the flag byte. Usage: rangedtarget_score_oracle [cases] [seed]
 #include "rt_oracle.h"
@@ -122,6 +122,34 @@ void RandomState(Rng& r, bool near) {
   for (size_t o = 0x5b0; o <= 0x5d4; o += 4) put<float>(g_cfg + o, r.f(0, 3));
 }
 
+// Inputs of the aim-view callback 0x10dfbc0: the view frame its ViewLine call reads, the query's view point and screen position, the record's cone.
+void AimViewState(Rng& r) {
+  const float s = r.chance(70) ? 5.0f : 50.0f;
+  for (size_t off : {0x9f30, 0x9f34, 0x9f38}) put<float>(g_proc + off, r.f(-s, s));
+  for (size_t off : {0x9f00, 0x9f04, 0x9f08, 0x9f10, 0x9f14, 0x9f18, 0x9f20, 0x9f24, 0x9f28}) put<float>(g_proc + off, r.f(-1, 1));
+  put<Quat>(g_proc + 0x9f40, {r.f(-1, 1), r.f(-1, 1), r.f(-1, 1), r.f(-1, 1)});
+  for (size_t off : {0xa074, 0xa078, 0xa07c, 0xa08c, 0xa090, 0xa094}) put<float>(g_proc + off, r.f(-3, 3));
+  put<float>(g_proc + 0xa098, r.f(0, 30));
+  for (size_t off : {0x9f70, 0x9f74, 0x9f78}) put<float>(g_proc + off, r.f(-s, s));
+  for (size_t off : {0x14, 0x18, 0x1c}) put<float>(g_q + off, r.f(-s, s));
+  put<float>(g_q + 0x20, r.f(-1.5f, 1.5f));
+  put<float>(g_q + 0x24, r.f(-1.5f, 1.5f));
+  put<float>(g_rec + 0x68, r.f(-1, 0));
+  put<float>(g_rec + 0x6c, r.f(-1, 0));
+  put<float>(g_rec + 0x70, r.f(0, 1));
+  put<float>(g_rec + 0x74, r.f(0, 1));
+  if (r.chance(10)) put<float>(g_q + 0x20, get<float>(g_rec + (r.chance(50) ? 0x68 : 0x70)));  // exactly on the cone edge
+  if (r.chance(10)) put<float>(g_q + 0x24, get<float>(g_rec + (r.chance(50) ? 0x6c : 0x74)));
+  put<uint32_t>(g_rec + 0x10, r.chance(40) ? get<uint32_t>(g_proc + rt::off::kCandidates + size_t(g_q[1]) * rt::kCandidateStride + 0x24) : r.u(6));
+  put<float>(g_rec + 0xb4, r.f(0, 2));
+  put<float>(g_rec + 0x84, r.f(0, 60));
+  put<float>(g_rec + 0x88, r.chance(70) ? r.f(90, 200) : r.f(0, 90));
+  if (r.chance(8)) put<uint32_t>(g_q + 0x28, 0);
+  for (size_t off : {0x4e8, 0x4ec, 0x4f0, 0x4f4}) put<float>(g_cfg + off, r.f(0, 120));
+  g_rec[0xd8] = uint8_t(r.next());
+  for (size_t o : {0x38, 0x3c, 0x40, 0x44, 0x48, 0x4c}) put<float>(g_rec + o, r.f(-s / 3, s / 3));  // overwritten by ViewLine when it passes
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -132,20 +160,40 @@ int main(int argc, char** argv) {
   o.exe.set_import("vcruntime140.dll!memset", reinterpret_cast<void*>(o.ucrt.export_va("memset")));
   const auto general = o.fn<MSABI void (*)(uint8_t*, float*, const uint8_t*, const uint8_t*)>(0x10e0190);
   const auto aim = o.fn<MSABI void (*)(uint8_t*, float*, const uint8_t*, const uint8_t*)>(0x10e0c40);
-  Tally t[2] = {{"score general 0x10e0190"}, {"score aim mode 0x10e0c40"}};
-  long rejected = 0, scored = 0, flagged = 0, nonfinite = 0, byConstant[16] = {};
+  const auto aimView = o.fn<MSABI void (*)(uint8_t*, float*, const uint8_t*, uint8_t*)>(0x10dfbc0);
+  uint8_t* const blendByte = reinterpret_cast<uint8_t*>(o.exe.base) + 0x99e7970;
+  alignas(16) static uint8_t rec1[0x100];
+  Tally t[3] = {{"score general 0x10e0190"}, {"score aim mode 0x10e0c40"}, {"score aim view 0x10dfbc0"}};
+  long viewByConstant[16] = {}, viewScored = 0, rejected = 0, scored = 0, flagged = 0, nonfinite = 0, byConstant[16] = {};
   for (long i = 0; i < n; ++i) {
     RandomState(r, r.chance(70));
-    const int which = r.chance(30) ? 1 : 0;
+    const int which = r.chance(30) ? 1 : r.chance(40) ? 2 : 0;
+    if (which == 2) {
+      AimViewState(r);
+      *blendByte = uint8_t(r.u(3) ? r.u(2) : r.next());
+    }
+    std::memcpy(rec1, g_rec, sizeof rec1);
     alignas(16) uint8_t want[8] = {}, got_[8] = {};
     put<uint32_t>(want, 0x7fc12345u);
     put<uint32_t>(got_, 0x7fc12345u);
-    (which ? aim : general)(g_proc, reinterpret_cast<float*>(want), g_q, g_rec);
     rt::ScoreOut s{get<float>(got_), got_[4]};
-    (which ? rt::ScoreAimMode : rt::ScoreGeneral)(g_proc, &s, g_q, g_rec);
+    if (which == 2) {
+      aimView(g_proc, reinterpret_cast<float*>(want), g_q, g_rec);
+      rt::ScoreAimView(g_proc, &s, g_q, rec1, *blendByte != 0);
+    } else {
+      (which ? aim : general)(g_proc, reinterpret_cast<float*>(want), g_q, g_rec);
+      (which ? rt::ScoreAimMode : rt::ScoreGeneral)(g_proc, &s, g_q, g_rec);
+    }
     ++t[which].cases, t[which].checks += 2;
     const uint32_t wb = get<uint32_t>(want), gb = __builtin_bit_cast(uint32_t, s.score);
-    const bool bad = wb != gb || (want[4] & 1) != (s.flags & 1);
+    const bool bad = wb != gb || (want[4] & 1) != (s.flags & 1) || (which == 2 && std::memcmp(g_rec, rec1, sizeof rec1) != 0);
+    if (which == 2)
+      for (size_t o = 0x10010; o <= 0x1003c; o += 4)
+        if (get<float>(want) == get<float>(g_proc + o)) {
+          ++viewByConstant[(o - 0x10010) / 4];
+          break;
+        }
+    if (which == 2) viewScored += !std::isnan(get<float>(want)) && get<float>(want) < 1e29f && get<float>(want) >= 0.0f;
     const float sc = get<float>(want);
     flagged += want[4] & 1;
     for (size_t o = 0x10010; o <= 0x1003c; o += 4)
@@ -180,10 +228,14 @@ int main(int argc, char** argv) {
   }
   t[0].report();
   t[1].report();
+  t[2].report();
+  std::printf("  aim view: %ld finite scores; returns by processor constant +0x10010..:", viewScored);
+  for (int k = 0; k < 12; ++k) std::printf(" %ld", viewByConstant[k]);
+  std::printf("\n");
   std::printf("  %ld rejected (a processor constant), %ld finite scores, %ld flagged, %ld non-finite\n", rejected, scored,
               flagged, nonfinite);
   std::printf("  returns by processor constant +0x10010..+0x1003c:");
   for (int k = 0; k < 12; ++k) std::printf(" %ld", byConstant[k]);
   std::printf("\n");
-  return t[0].bad + t[1].bad ? 1 : 0;
+  return t[0].bad + t[1].bad + t[2].bad ? 1 : 0;
 }

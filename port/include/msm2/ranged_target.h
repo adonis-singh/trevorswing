@@ -75,7 +75,7 @@ struct Engine {
   virtual const uint8_t* HandleMapFind(const uint8_t* /*map*/, uint32_t /*key*/) { Unanswered(); }
   // A pick's score callback, the function pointer in the pick record's first word (0x10e0190, 0x10e0c40, ...): sets out.score
   // and may set out.flags bit 0. The processor ports of the callbacks answer here by pointer value.
-  virtual void Score(uint64_t /*callback*/, uint8_t* /*processor*/, ScoreOut* /*out*/, const uint8_t* /*query*/, const uint8_t* /*record*/) { Unanswered(); }
+  virtual void Score(uint64_t /*callback*/, uint8_t* /*processor*/, ScoreOut* /*out*/, const uint8_t* /*query*/, uint8_t* /*record*/) { Unanswered(); }
 };
 
 // What a score callback writes through its float* argument: the score and (in the byte after it) a flag, bit 0.
@@ -112,7 +112,7 @@ void FindPerAction(const uint8_t* processor, uint8_t* record, bool adoptStickTyp
 
 // 0x10e1020: runs the record's score callback over the query list (+0xa1f4, +0xa1f0 entries) and writes the best entry's
 // {handle, candidate index, sub-location} into out[3] (handle 0 when the winning score set the callback's flag bit).
-void BestPick(uint8_t* processor, const uint8_t* record, uint8_t* out, Engine& engine);
+void BestPick(uint8_t* processor, uint8_t* record, uint8_t* out, Engine& engine);
 
 // Pick record fields the score callbacks read, beyond those above (all in the record 0x10da470 builds on its stack): +0x08 / +0x0c
 // the forced target handle and sub-location, +0x30 pointer to the occlusion thresholds ({+8 relax, +0xc reject}), +0x38 hero point,
@@ -124,6 +124,9 @@ void BestPick(uint8_t* processor, const uint8_t* record, uint8_t* out, Engine& e
 void ScoreGeneral(uint8_t* processor, ScoreOut* out, const uint8_t* query, const uint8_t* record);
 // 0x10e0c40: the aim-mode callback: the view-cone and pitch limits (+0xe578 / +0xe588), then ScoreGeneral.
 void ScoreAimMode(uint8_t* processor, ScoreOut* out, const uint8_t* query, const uint8_t* record);
+// 0x10dfbc0: the aim-view callback (installed by SetupAimView): the candidate's view-cone test, then ViewLine (which rewrites the record's
+// view line +0x38 .. +0x64), the angle and distance against the view line and the blended score. `blendMode` is the byte at 0x99e7970.
+void ScoreAimView(uint8_t* processor, ScoreOut* out, const uint8_t* query, uint8_t* record, bool blendMode);
 
 // 0x10d2330: the collider slot of a target (0x568 bytes at collider +0x58): the one at `slot` when its handle (+0x64 of the slot offset) matches,
 // else the one the handle map (+0x2b590) knows, else a newly allocated one (zeroed, handle, TargetData's +0x1c, 1.0 at +0xac, the attached

@@ -230,6 +230,107 @@ void ScoreGeneral(uint8_t* p, ScoreOut* out, const uint8_t* q, const uint8_t* re
   out->score = (v + angleScore).v;
 }
 
+void ScoreAimView(uint8_t* p, ScoreOut* out, const uint8_t* q, uint8_t* r, bool blendMode) {
+  const sf zero(0.0f), one(1.0f);
+  const uint8_t index = q[1];
+  const size_t cand = off::kCandidates + size_t(index) * kCandidateStride;
+  const uint16_t candFlags = rd<uint16_t>(p, cand + 0x2e);
+  const bool forceView = ((candFlags >> 7) & 1) && !((candFlags >> 3) & 1);  // r9b: also the 4th argument of ViewLine
+  if (zero >= rdf(q, 0x28) && !forceView) {
+    out->score = rd<float>(p, 0x1001c);
+    return;
+  }
+  const sf qu = rdf(q, 0x20), qv = rdf(q, 0x24);
+  const bool inU = qu >= rdf(r, 0x68) && !(qu > rdf(r, 0x70));
+  const bool inV = qv >= rdf(r, 0x6c) && !(qv > rdf(r, 0x74));
+  bool inView = inU && inV;  // bl
+  const uint8_t flags = r[0xd8];
+  if ((flags & 4) && ((candFlags >> 2) & 1)) {
+    inView = true;
+  } else if (!inView && !forceView) {
+    out->score = rd<float>(p, 0x10018);
+    return;
+  }
+  if (!ViewLine(p, q, r, forceView)) {
+    out->score = rd<float>(p, 0x1001c);
+    return;
+  }
+  const uint32_t forced = rd<uint32_t>(r, 8);
+  const int32_t forcedSub = rd<int32_t>(r, 0xc);
+  const bool onTarget = rd<uint32_t>(p, cand + 0x24) == forced && (forcedSub == -1 || forcedSub == int32_t(rd<int16_t>(q, 2)));
+  if (forced != 0 && !onTarget) {
+    out->score = rd<float>(p, 0x10024);
+    return;
+  }
+  // everything below reads the record after ViewLine rewrote its view line (+0x38 .. +0x64)
+  const sf qx = rdf(q, 0x14), qy = rdf(q, 0x18), qz = rdf(q, 0x1c);
+  const sf dx1 = qx - rdf(r, 0x44), dy1 = qy - rdf(r, 0x48), dz1 = qz - rdf(r, 0x4c);  // from the aim point
+  const sf xz2 = dz1 * dz1 + dx1 * dx1;
+  const sf m3 = fmax_sse(fmax_sse(Abs(dz1), Abs(dy1)), Abs(dx1));
+  const sf dy1sq = dy1 * dy1;
+  sf ux = dx1, uy = dy1, uz = dz1, dist3 = zero;  // the unit direction from the aim point and the distance
+  if (m3 > zero) {
+    const sf s = one / m3;
+    const sf ny = s * dy1, nz = s * dz1, nx = s * dx1;
+    const sf l = sqrt_ss((ny * ny + nx * nx) + nz * nz);
+    const sf k = one / l;
+    uy = ny * k;
+    uz = nz * k;
+    dist3 = l * m3;
+    ux = nx * k;
+  }
+  if ((rdf(r, 0xa0) > zero && xz2 > rdf(r, 0xa0)) || (rdf(r, 0xa4) > zero && dy1sq > rdf(r, 0xa4)) ||
+      (rdf(r, 0x8c) > zero && !(dist3 >= rdf(r, 0x8c)))) {
+    out->score = rd<float>(p, 0x10010);
+    return;
+  }
+  if ((rdf(r, 0x98) > zero && xz2 > rdf(r, 0x98)) || (rdf(r, 0x9c) > zero && dy1sq > rdf(r, 0x9c))) out->flags |= 1;
+  const bool rated = flags & 1;
+  const uint8_t* rating = p + 0x22b0 + size_t(index) * 0xd0 + size_t(rd<uint16_t>(r, 0x78)) * 0x10;
+  if (rated) {
+    const sf c = rdf(rating, 8);
+    dist3 = fmax_sse((zero < c ? c : one) * dist3 + rdf(rating, 0), zero);
+  }
+  // the hero point to the query point
+  const sf dx0 = qx - rdf(r, 0x38), dy0 = qy - rdf(r, 0x3c), dz0 = qz - rdf(r, 0x40);
+  const sf m = fmax_sse(fmax_sse(Abs(dz0), Abs(dy0)), Abs(dx0));
+  sf vx = dx0, vy = dy0, vz = dz0;
+  if (m > zero) {
+    const sf s = one / m;
+    const sf ny = s * dy0, nz = s * dz0, nx = s * dx0;
+    const sf k = one / sqrt_ss((ny * ny + nx * nx) + nz * nz);
+    vx = k * nx;
+    vy = k * ny;
+    vz = k * nz;
+  }
+  const sf dot = (vy * rdf(r, 0x54) + vx * rdf(r, 0x50)) + rdf(r, 0x58) * vz;
+  const sf deg = sf(crt_acosf(fmin_sse(fmax_sse(dot, C(0xbf800000)), one).v)) * C(0x42652ee0);
+  const sf dotAim = (uy * vy + ux * vx) + uz * vz;
+  sf angle = dotAim < zero ? deg + C(0x42340000) : deg;
+  if (rated) {
+    const sf d = rdf(rating, 0xc);
+    angle = fmax_sse(angle * (zero < d ? d : one) + rdf(rating, 4), zero);
+  }
+  const sf outer = rdf(r, 0x88);
+  const bool within = !(fmin_sse(angle, deg) > outer) || (inView && (flags & 0x10));
+  if (!onTarget && !within) {
+    out->score = rd<float>(p, 0x10014);
+    return;
+  }
+  sf score;
+  if (blendMode) {
+    const uint8_t* cfg = rd<const uint8_t*>(p, off::kSelection);
+    const sf lo = rdf(cfg, 0x4f0);
+    const sf mix = sf(Ramp(dist3.v, rd<float>(cfg, 0x4e8), rd<float>(cfg, 0x4ec))) * (rdf(cfg, 0x4f4) - lo) + lo;
+    score = mix * angle + dist3;
+  } else {
+    const sf a = sf(Ramp(angle.v, rd<float>(r, 0x84), rd<float>(r, 0x88))) * C(0x3f666666);
+    score = a + sf(Ramp(dist3.v, 0.0f, 100.0f)) * C(0x3dcccccd);
+  }
+  if (rd<uint32_t>(r, 0x10) == rd<uint32_t>(p, cand + 0x24)) score = score * rdf(r, 0xb4);
+  out->score = score.v;
+}
+
 void ScoreAimMode(uint8_t* p, ScoreOut* out, const uint8_t* q, const uint8_t* record) {
   const uint8_t* r = record;
   const sf zero(0.0f), one(1.0f);

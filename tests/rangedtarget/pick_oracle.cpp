@@ -46,7 +46,7 @@ struct PortEngine : rt::Engine {
     g_log[1].put(uint32_t(kMap)), g_log[1].put(key);
     return g_mapHas[key & 0x3f] ? &g_mapValue[key & 7] : nullptr;
   }
-  void Score(uint64_t, uint8_t* proc, rt::ScoreOut* out, const uint8_t* q, const uint8_t* rec) override {
+  void Score(uint64_t, uint8_t* proc, rt::ScoreOut* out, const uint8_t* q, uint8_t* rec) override {
     if (proc != g_proc[1] || rec != g_rec[1]) std::abort();
     const uint32_t j = uint32_t((q - (proc + rt::off::kQueries)) / rt::kQueryStride);
     g_log[1].put(uint32_t(kScore)), g_log[1].put(j);
