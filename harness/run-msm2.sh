@@ -11,6 +11,11 @@ msm2b) port=27151 hookdir='data\hook\msm2b' cache="$HOME/Games/prefixes/msm2b" l
 *) echo "unknown MSM2_INSTANCE $MSM2_INSTANCE" >&2; exit 2 ;;
 esac
 export XDG_RUNTIME_DIR=/run/user/1000
+# Games play into a silent sink: nothing reaches the speakers; harness recordings tap the game's stream itself
+# (parecord --monitor-stream, harness/game_audio.py and gta/harness/audio.py).
+pactl list short sinks | grep -q trevorswing_games ||
+    pactl load-module module-null-sink sink_name=trevorswing_games sink_properties=device.description=trevorswing-games-silent >/dev/null
+export PULSE_SINK=trevorswing_games
 export GAMEID=umu-2651280 PROTONPATH="$HOME/.local/share/Steam/compatibilitytools.d/GE-Proton11-3"
 export WINEPREFIX="$HOME/Games/prefixes/${MSM2_INSTANCE:-msm2}" PROTON_LOG=1 PROTON_LOG_DIR="$logs"
 export WINEDLLOVERRIDES="version=n,b" VKD3D_SHADER_CACHE_PATH="$cache"

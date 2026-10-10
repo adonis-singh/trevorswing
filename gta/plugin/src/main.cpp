@@ -1000,6 +1000,15 @@ void handle(long id, const std::vector<std::string>& a) {
         // play [0|1]: live play's fatal hand-back (g_play) off/on; replies the setting
         if (a.size() > 1) g_play = n(a, 1);
         reply(id, "ok", fmt("play=%d", g_play));
+    } else if (c == "ipl_active") {
+        // ipl_active: writes the IPL groups the host's map collision took from the running game, one per line, to
+        // <ctl>/ipl_active.txt (the offline tools' data/engine/ipl_active.txt); replies the count
+        const std::vector<std::string> groups = g_host.world().iplActive();
+        FILE* f = fopen((g_dir + "\\ipl_active.txt").c_str(), "wb");
+        if (!f) throw std::runtime_error("ipl_active: cannot write " + g_dir + "\\ipl_active.txt");
+        for (const std::string& g : groups) fprintf(f, "%s\n", g.c_str());
+        fclose(f);
+        reply(id, "ok", fmt("groups=%d", int(groups.size())));
     } else if (c == "swing") {
         // swing [0|1]: the mod on (MSM2 mode whenever Trevor is on foot with fists) or off (GTA's); replies the host status
         if (a.size() > 1) g_host.enabled = n(a, 1);
@@ -1636,7 +1645,7 @@ extern "C" __declspec(dllexport) void core_init() {
         const std::string core = winPath("TREVORSWING_CORE");
         g_host.init(winPath("TREVORSWING_VOLUMES"), winPath("TREVORSWING_LEDGEPATHS"), winPath("TREVORSWING_TUNING"),
                     winPath("TREVORSWING_ANIMGRAPH"),
-                    winPath("TREVORSWING_ENGINE_CACHE"), winPath("TREVORSWING_IPL"), winPath("TREVORSWING_MSM2"),
+                    winPath("TREVORSWING_ENGINE_CACHE"), winPath("TREVORSWING_MSM2"),
                     core.substr(0, core.find_last_of('\\') + 1) + "TrevorSwingExeTls.dll", g_dir + "\\wwise.log");
     } catch (const std::exception& e) {
         reply(0, "evt", std::string("init_error ") + e.what());

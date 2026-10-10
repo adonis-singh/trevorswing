@@ -75,6 +75,9 @@ def mean(a: np.ndarray, x0: int, y0: int, x1: int, y1: int) -> float:
 def classify(a: np.ndarray) -> str:
     # The X cursor sits in the top-left corner; skip it.
     top = a[0:40, 60:]
+    # ScriptHookV's "CHECK FOR SCRIPT HOOK V UPDATES ?" box on a new install: a light band across a black screen.
+    if top.max() < 8 and a[300:800].mean() > 200 and a[900:].max() < 8:
+        return "shv_update"
     if abs(top.mean() - 69) < 3 and top.std() < 2 and a[200:400, 0:300].std() < 2:
         return "calibration"
     if top.max() < 8:
@@ -171,6 +174,10 @@ def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots
             print(f"{time.time() - t0:6.1f}s calibration -> Enter", flush=True)
             sh("key", "Return")
             time.sleep(3)
+        elif kind == "shv_update":
+            print(f"{time.time() - t0:6.1f}s ScriptHookV update prompt -> No", flush=True)
+            sh("key", "n")
+            deadline += 120
         elif kind == "landing_other":
             print(f"{time.time() - t0:6.1f}s landing page -> next tab", flush=True)
             sh("key", "e")

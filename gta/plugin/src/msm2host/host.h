@@ -71,7 +71,7 @@ struct WallRunSeed {
 class Host {
 public:
     void init(const std::string& volumesPath, const std::string& ledgePathsPath, const std::string& tuningPath,
-              const std::string& animGraphDir, const std::string& engineCacheDir, const std::string& iplActive,
+              const std::string& animGraphDir, const std::string& engineCacheDir,
               const std::string& msm2Dir, const std::string& exeTlsDll, const std::string& audioLog);
     void tick();
     void shutdown();
@@ -208,6 +208,7 @@ private:
     // and taking that back compounds it (velprobe3-20261002-000942, sbs-20261002-001526).
     Observed state_{};
     std::string tuningPath_, ledgePathsPath_;
+    std::string engineCacheDir_;  // mapped on the first tick with GTA's world up (GtaWorld::loadCollision)
     std::unique_ptr<GraphSwingAnim> swingAnim_;
     std::unique_ptr<Traversal> trav_;
     std::unique_ptr<WebDrawer> web_;

@@ -141,12 +141,12 @@ void padMotors(float left, float right) {
 }  // namespace
 
 void Host::init(const std::string& volumesPath, const std::string& ledgePathsPath, const std::string& tuningPath,
-                const std::string& animGraphDir, const std::string& engineCacheDir, const std::string& iplActive,
+                const std::string& animGraphDir, const std::string& engineCacheDir,
                 const std::string& msm2Dir, const std::string& exeTlsDll, const std::string& audioLog) {
     g_hostMxcsr = simd::getcsr();
     audio_ = std::make_unique<HeroAudio>(msm2Dir, exeTlsDll, audioLog);
     world_.load(volumesPath);
-    world_.loadCollision(engineCacheDir, iplActive);
+    engineCacheDir_ = engineCacheDir;
     tuningPath_ = tuningPath;
     ledgePathsPath_ = ledgePathsPath;
     swingAnim_ = std::make_unique<GraphSwingAnim>(animGraphDir, msm2Dir, "peter");
@@ -501,6 +501,14 @@ const char* Host::groundTakeBack(const GtaPlayer& gta) const {
 }
 
 void Host::tick() {
+    // The map collision takes the IPL groups GTA has active, which the save's load and GTA's scripts set: mapped on
+    // the first tick with the world up (the loading screen gone, faded in, the player playing).
+    if (!world_.collisionLoaded()) {
+        if (DLC::GET_IS_LOADING_SCREEN_ACTIVE() || !CAMERA::IS_SCREEN_FADED_IN() ||
+            STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || !PLAYER::IS_PLAYER_PLAYING(PLAYER::PLAYER_ID()))
+            return;
+        world_.loadCollision(engineCacheDir_);
+    }
     if (!active_) audio_->idle(), last_.audioPosts.clear();
     last_.cameraWritten = false;
     websDrawn_ = false;

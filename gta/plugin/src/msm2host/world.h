@@ -29,9 +29,13 @@ public:
     // Loads a .tsvol file (Windows path). Aborts through std::runtime_error on a malformed file or a
     // gta_to_msm2 transform that differs from coords.h.
     void load(const std::string& path);
-    // Maps the engine cache (collision.tsc and world.tsc, the IPL groups in `iplActive`; data/engine/cache_host_world
-    // holds the whole map) that the map collision ray, sweep, capsuleCast and overlap answer from, as in tse_game.
-    void loadCollision(const std::string& cacheDir, const std::string& iplActive);
+    // Maps the engine cache (collision.tsc and world.tsc; data/engine/cache_host_world holds the whole map) that the
+    // map collision ray, sweep, capsuleCast and overlap answer from, as in tse_game, with the IPL groups the running
+    // game has active (IS_IPL_ACTIVE of every group the cache gates): call it once GTA's world is up.
+    void loadCollision(const std::string& cacheDir);
+    bool collisionLoaded() const { return view_ != nullptr; }
+    // The active IPL groups loadCollision found, sorted (the offline tools' ipl_active.txt).
+    std::vector<std::string> iplActive() const;
     // Keeps the map collision (a tse::CollisionWorld) of the kTile square around the GTA-space point (the ped): once
     // the point is kRestream from the square's centre, the square around it is built on a worker thread and replaces
     // the old one when done. The whole map's collision is 60 M primitives, 6 GB built.

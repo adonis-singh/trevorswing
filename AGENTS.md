@@ -182,3 +182,18 @@ care about gadgets for phase 1"). User: "phase 1 is only peter for now, fixing t
 - Where MSM2 has no original (throwing cars, spinning a tank or helicopter on the web, wrecking vehicles with a punch) it is
   not bit exact and need not be: "its for the fun of the mod and can use wackier, our physics." Say in the log which parts
   are ours. Everything MSM2 does have stays exact.
+
+## Release-friendly work (user, 2026-10-10)
+The mod will later ship as a compiled plugin plus scripts that read the user's own installs. New work keeps to this:
+1. New MSM2 config values are read from the install at run time through assets::ConfigNode, as dodge_config.cpp,
+   hero_moves.cpp and hero_tricks.cpp do. Snapshot from recordings only what the install does not contain (runtime state).
+2. No new plugin inputs that need a running game or the harness to produce (the plugin asks GTA for its active IPL groups
+   itself; data/engine/ipl_active.txt is for the offline tools only, from the ctl command `ipl_active`).
+3. No new hard-coded ~/Games or /home paths in pipeline scripts, and the wall-clock time of every new bake or import step
+   goes in docs/log.
+
+## Quiet machine (user, 2026-10-10)
+Every game and installer runs without sound on the user's speakers: the launchers play into the silent sink
+`trevorswing_games` (harness/run-msm2.sh, gta/harness/run-gta5.sh); installers run in a prefix with no audio driver. Run
+tests with `ulimit -c 0`: an aborting test otherwise raises a desktop crash notification (hundreds on a full ctest while the
+test set is missing).

@@ -1,6 +1,7 @@
 #include "world.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cfloat>
 #include <cmath>
@@ -297,9 +298,26 @@ constexpr float kRestream = 300.0f;
 constexpr float kCoverMargin = 60.0f;
 }  // namespace
 
-void GtaWorld::loadCollision(const std::string& cacheDir, const std::string& iplActive) {
-    groups_ = tse::readIplGroups(iplActive);
+void GtaWorld::loadCollision(const std::string& cacheDir) {
     cache_ = std::make_unique<tse::Cache>(cacheDir);
+    // The names the engine's views ask for (tse::WorldView, tse::CollisionWorld): the map-data group of a ymap or a
+    // static bound, the name of a scripted root ymap; lower case.
+    auto lower = [](std::string s) {
+        for (char& ch : s) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+        return s;
+    };
+    std::unordered_set<std::string> gated;
+    const auto ymaps = cache_->world.get<tse::fmt::Ymap>("ymaps");
+    for (const tse::fmt::Ymap& m : ymaps) {
+        const bool parentScripted = m.parent != tse::fmt::kNone && (ymaps[m.parent].flags & tse::fmt::YmapScripted);
+        if (m.flags & tse::fmt::YmapMapGroup) gated.insert(lower(cache_->world.str(m.group)));
+        else if ((m.flags & tse::fmt::YmapScripted) && !parentScripted) gated.insert(lower(cache_->world.str(m.name)));
+    }
+    for (const tse::fmt::Bound& b : cache_->collision.get<tse::fmt::Bound>("bounds"))
+        if (b.flags & tse::fmt::BoundMapGroup) gated.insert(lower(cache_->collision.str(b.group)));
+    groups_.clear();
+    for (const std::string& name : gated)
+        if (STREAMING::IS_IPL_ACTIVE(name.c_str())) groups_.insert(name);
     view_ = std::make_unique<tse::WorldView>(*cache_, groups_);
     // The import region is the xy box of the loaded entities imported for their position (fmt::EntInRegion; the others
     // are LOD ancestors from outside it; a whole-map import also holds the IPL-gated islands, which are not loaded
@@ -313,6 +331,12 @@ void GtaWorld::loadCollision(const std::string& cacheDir, const std::string& ipl
     map_[2] = mx[0] - kCoverMargin, map_[3] = mx[1] - kCoverMargin;
     if (!(map_[0] < map_[2] && map_[1] < map_[3]))
         throw std::runtime_error("engine cache " + cacheDir + ": no in-region entities to take the covered area from");
+}
+
+std::vector<std::string> GtaWorld::iplActive() const {
+    std::vector<std::string> v(groups_.begin(), groups_.end());
+    std::sort(v.begin(), v.end());
+    return v;
 }
 
 void GtaWorld::stream(float x, float y) {
