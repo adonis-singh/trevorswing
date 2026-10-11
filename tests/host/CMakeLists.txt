@@ -216,3 +216,9 @@ add_executable(finisher_camera_host finisher_camera_host.cpp)
 target_include_directories(finisher_camera_host PRIVATE ${MSM2HOST})
 target_link_libraries(finisher_camera_host PRIVATE msm2port tsrec)
 add_test(NAME finisher_camera_host COMMAND finisher_camera_host ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2)
+
+# The Web Whip's state pair over a fake World (webwhip_host.cpp): no game, no animation data.
+add_executable(webwhip_host webwhip_host.cpp ${MSM2HOST}/webwhip.cpp)
+target_include_directories(webwhip_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
+target_link_libraries(webwhip_host PRIVATE msm2port tsrec)
+add_test(NAME webwhip_host COMMAND webwhip_host ${TS_RECORDINGS_DIR} ${TS_TESTSET})
