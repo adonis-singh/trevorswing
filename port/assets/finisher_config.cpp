@@ -53,4 +53,14 @@ LoadedFocusConfig LoadFocusConfig(const assets::Archives& archives) {
   return out;
 }
 
+Energies LoadEnergies(const assets::Archives& archives) {
+  const auto shared = assets::LoadConfig(archives, "configs/heroconfigshared/heroconfigshared.config");
+  const assets::ConfigNode* path = shared.content.find("SpiderAssaultConfig");
+  if (!path) throw std::runtime_error("finisher config: HeroConfigShared names no SpiderAssaultConfig");
+  const auto config = assets::LoadConfig(archives, path->text);
+  if (config.type != "HeroSpiderAssaultConfig") throw std::runtime_error("finisher config: unexpected type " + config.type);
+  const assets::ConfigNode* energies = config.content.find("Energies");
+  return {Number(energies, "MeleeDefault", 0.0f), Number(energies, "DefaultKill", 0.0f)};
+}
+
 }  // namespace msm2::finisher

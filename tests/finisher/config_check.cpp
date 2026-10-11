@@ -23,6 +23,15 @@ int main() {
   k.eq_u32(ActiveFinisherBarsRequired(archives, "configs/baseodhitreactconfig/lizardhitreact.config"), 5, "lizard bars", 0);
   k.eq_u32(ActiveFinisherBarsRequired(archives, "configs/kraven/kraven_hitreact.config"), 2, "kraven bars", 0);
   k.eq_u32(ActiveFinisherBarsRequired(archives, "configs/baseodhitreactconfig/standardenemyhitreactconfig.config"), 1, "default bars", 0);
+  // dev/finisher-4 and -3: a melee hit added 3.0 and a kill 2.0 (HeroEnergyRewards MeleeDefault, DefaultKill).
+  const Energies en = LoadEnergies(archives);
+  k.eq_f32(en.meleeDefault, 3.0f, "Energies.MeleeDefault", 0);
+  k.eq_f32(en.defaultKill, 2.0f, "Energies.DefaultKill", 0);
+  const LoadedFocusConfig fc = LoadFocusConfig(archives);
+  for (size_t i = 0; i < fc.segments.size(); i++)
+    std::fprintf(stderr, "segment %zu: max %g focus x%g full x%g cooldown x%g rage x%g\n", i, fc.segments[i].maxEnergy,
+                 fc.segments[i].focusMultiplier, fc.segments[i].damageMultiplierWhenFull, fc.segments[i].abilityCooldownRate,
+                 fc.segments[i].rageMeterMultiplier);
   const TrackerSetup d = LoadTrackerSetup(nullptr);
   k.eq_f32(d.threshold, -1.0f, "default threshold", 0);
   k.eq_f32(d.damage, -1.0f, "default damage", 0);

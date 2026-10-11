@@ -33,4 +33,11 @@ struct LoadedFocusConfig {
 };
 LoadedFocusConfig LoadFocusConfig(const assets::Archives& archives);
 
+// HeroSpiderAssaultConfig.Energies (HeroEnergyRewards, the same config): the focus a melee hit (MeleeDefault) and a kill (DefaultKill) award.
+// 0 when the config does not author them.
+struct Energies {
+  float meleeDefault = 0, defaultKill = 0;
+};
+Energies LoadEnergies(const assets::Archives& archives);
+
 }  // namespace msm2::finisher
