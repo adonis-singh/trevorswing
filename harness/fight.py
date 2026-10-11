@@ -7,7 +7,7 @@ the pad set from the recording as it is written (closed loop, so the take does n
 Steps (each first walks to within its reach of the nearest target, facing it):
   x@G*N        N taps of X, G seconds apart (reach 1.6 m)       mash*N     N taps of X 0.1 s apart
   xalt@G*N     as x@G, the stick held toward the nearest and the second nearest target in turn (a new target per hit)
-  xhold        X held 0.5 s (the launcher)                      y / yhold  Y tap (web strike) / held 0.6 s (yank), 8 m
+  xhold        X held 0.5 s (the launcher)                      y / yhold  Y tap (web strike) / held 1.5 s (yank), 8 m
   rb*N         N taps of RB 0.3 s apart (8 m)                   rbhold     RB held 0.9 s (the charged shot), 8 m
   fight:S      S seconds of combos: walk to the nearest target (4 s at most), four X 0.4 s apart, again (fills the
                focus bar for a finisher)
@@ -44,7 +44,9 @@ class Tail:
         self.f.seek(32)
         self.names, self.labels = {}, {}
         self.hero = self.cam = None
-        self.targets = {}  # WAMTarget component address -> (frame, xyz, the actor's up y)
+        # WAMTarget component address -> (frame, xyz, the actor's up y; 0 for a target that is neither kOnGround nor
+        # kNearGround (+0x108 | +0x10c & 0x3000): the yard's mounted guns, which no attack takes)
+        self.targets = {}
         self.frame = 0
 
     def poll(self) -> None:
@@ -97,7 +99,9 @@ class Tail:
                     self.cam = struct.unpack_from("<16f", got["cam"][1])
                 elif name == "wt_upd" and "xf" in got and "c" in got:
                     m = struct.unpack_from("<16f", got["xf"][1])
-                    self.targets[got["c"][0]] = (self.frame, m[12:15], m[5])
+                    c = got["c"][1]
+                    ground = (struct.unpack_from("<I", c, 0x108)[0] | struct.unpack_from("<I", c, 0x10c)[0]) & 0x3000
+                    self.targets[got["c"][0]] = (self.frame, m[12:15], m[5] if ground else 0.0)
 
 
 def main() -> None:
@@ -148,9 +152,9 @@ def main() -> None:
             say("shot failed", e)
 
     def nearest():
-        """(distance, dx, dz) of the nearest standing target: the horizontal distance, plus 3 m when it is not on the
-        hero's level (2.5 m), so no reach is met from a roof above it. A target whose actor is not upright is down
-        (defeated enemies keep their WAMTarget and its flags) and is skipped."""
+        """(distance, dx, dz) of the nearest standing target: the horizontal distance, plus 1000 m when it is not on
+        the hero's level (2.5 m), so no reach is met from a roof above it or through the floor. A target whose actor is not upright is down
+        (defeated enemies keep their WAMTarget and its flags) and is skipped, as are the mounted guns (Tail)."""
         tail.poll()
         if not tail.hero:
             return None
@@ -164,7 +168,7 @@ def main() -> None:
                 continue  # the hero's own target component, too far
             score = d + 2 * abs(y - hy)
             if best is None or score < best[0]:
-                best = (score, d if abs(y - hy) <= 2.5 else d + 3, x - hx, z - hz)
+                best = (score, d if abs(y - hy) <= 2.5 else d + 1000, x - hx, z - hz)
         return best and best[1:]
 
     def toward(rank: int):
@@ -202,10 +206,19 @@ def main() -> None:
                 time.sleep(0.12)
                 live()
                 return True
+            if tail.hero[5] < 0.5:
+                # on a wall (the actor's up is not the world's): run up it, the yard is behind it
+                live(ly=32000, rt=255)
+                time.sleep(0.03)
+                best, since = d, time.time()
+                continue
             if d < best - 0.3:
                 best, since = d, time.time()
             elif time.time() - since > 1.5:
-                # not getting closer (a perch, a ledge, a kerb): jump toward it
+                # not getting closer (a fence, a wall, a perch, a kerb): a second of parkour at it (RT vaults and runs
+                # up walls), then a jump toward it
+                live(rt=255, lx=lx * k, ly=ly * k)
+                time.sleep(1.0)
                 live(buttons=B["A"], lx=lx * k, ly=ly * k)
                 time.sleep(0.1)
                 best, since = d, time.time()
@@ -267,7 +280,7 @@ def main() -> None:
                 elif name == "y":
                     tap(B["Y"])
                 elif name == "yhold":
-                    tap(B["Y"], 0.6)
+                    tap(B["Y"], 1.5)
                 elif name == "rb":
                     tap(B["RB"]); time.sleep(0.24)
                 elif name == "rbhold":

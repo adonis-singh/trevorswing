@@ -37,3 +37,28 @@ Worktree data/worktrees/claude-yank (branch claude-yank), scratch data/scratch/c
   So the active finisher has a gate besides the bars and the combo count; not found yet. dev/finisher-1 and -2
   (same result, walking to a downed enemy) are deleted.
 - fight.log's step frames are about 40 frames behind the recording's (the tail's last parsed frame).
+
+## 2026-10-11 (2) The first finisher reference: dev/finisher-4
+
+Why the earlier takes had none (claude-finisher's recon, docs/re/finisher.md, and what the takes then showed):
+- The driver's nearest targets were the yard's mounted guns (WAMTargets that are never kOnGround / kNearGround,
+  flags 0x40800), on roofs and walls. fight.py now skips them, sprints (RT) at what blocks it and runs up walls, and
+  takes no reach across more than 2.5 m of height. Peter reaches the hunters in the yard at the first step.
+- enemyreact/picks.spec's graph hooks ran for every enemy's graphs once a fight started (1800 calls a frame, 5 to 13
+  fps): they record `within wam_pick` now. fight.spec's react graph hooks (rg_node_*) do the same and are left out
+  of these takes.
+- The hunters shot Peter dead within three seconds: re/specs/enemyreact/health.spec puts his health (Health +0xd0)
+  back to 200 at HeroHealth's own handlers.
+- The combo count (HeroSpiderAssaultManager +0x118, the finishers available) only rises in AddFocus on a hit:
+  focus.spec copies the bar count over it.
+
+dev/finisher-4 (plan finisher, x, finisher, finisher, x*2, finisher, finisher; specs finisher_gates (claude-finisher),
+health, focus, picks, testset/state; 3977 frames at 60 fps): two finishers, wam_start at frames 4380 and 5686, each
+with SpendFocus -200 (level 2), hero state HeroStateMeleeSynced; sheet looked at: an air kick into a hunter in the
+yard, and the close-up ground finisher (the suit glowing, the ability wheel locked). The other three presses started
+nothing (their gates are in the take's fin_* hooks).
+
+Yank takes, not kept: Y held on an unaware hunter is the web strike (WebLineFire, TraversalStrikeFlight,
+MeleeSynced); in a fight it went WebLineFire -> HeroStateWebYankGeneric (HTM +0x268 ran), not SyncedThrow, before
+Peter died. re/specs/enemyreact/synced_throw.spec (HTM +0x268 / +0x480, HeroStateSyncedThrow and Local) is ready for
+the next one; re/specs/gadgets/shot_target.spec for what a web shot does to its target.
