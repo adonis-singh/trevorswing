@@ -446,6 +446,7 @@ int main(int argc, char** argv) {
     c.log[2].clear();
     c.run = 2, c.evCount = 0;
     uint32_t got = 0;
+    poison(0x33);  // the port's uninitialised locals are not the previous case's leftovers
     switch (fn) {
       case 0: WgVf20(p, c.hasMarker ? w.msgEnt : nullptr, port); break;
       case 1: WgVf21(p, port); break;
