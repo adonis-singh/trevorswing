@@ -156,6 +156,48 @@ on a target that holds a weapon in an AlertedIdle / shooting state, and the bot-
 What the take cannot show: the state_enter hook (0x3673ab0) records only the hero's states (all 108 calls are the hero's actor), so the
 enemies' and the weapon objects' states at the five yanks are not in dev/yank-1 at all. The bot states do not enter through it.
 
+## The weapon disarm: the Web Whip (WebWhipPitchPerk), verdict 2026-10-11
+
+Hypothesis of the coordinator (the unlockable skill "Web Whip" gates it; this save does not own it): **confirmed in part, with a second
+gate**. Evidence from the disassembly (docs from data/re/skilltree.txt, classinfo.tsv, hashnames.tsv, xref.py):
+
+- skilltree.txt: WebWhip (r2c4, prerequisite SlingshotLaunch) = configs/equipment/skill_web_whip_pitch.config, WebWhipPitchPerkPrius, fields
+  DriverOverride "WebSling_Spin_Throw_Fast", EarlyThrowOverride "WebSling_Spin_Throw_Whip", LateThrowOverride, YankOverride
+  "WebSling_Spin_Yank_Whip", YankAttachScale 0.55, RateScale 1.55 (the spin). Next skills: WebThrow (WebThrowEnemiesPerk), DirectionalYank
+  (DirectionalWebYankPerk), DirectionalYankSlam (LiftAndSlamWebYankPerk). hashnames: "Applies web status with web whip pitch weapon throw"
+  (WebWhipPitchWebStatusPerk 0xb6b9cf0). The perks are components on the hero actor (WebWhipPitchPerk ClassInfo 0xb6b9bf0, registration 0x19a7f0,
+  vtable 0x5499a68); the skill is owned <=> the component exists, so the gate is a component lookup (0x29bd860 / 0x29bea20 on the hero with the
+  class), not a function reading an upgrade id (WAMHeroHasUpgrade / GameEquipInventory are not on the path).
+- The resolver 0x69b000 / 0x1460ac0 is not where the disarm is chosen: its answers in dev/yank-2 were 8 (default, 94+ calls), 0x26 (22) and 0xa. The
+  kind HTM +0x268 gets comes from HeroStateWebLineFireLocal's YankKind 0x128cde0 (+0x168 = 0x1460ac0's type, +0x16c = the kind it passes): kind 0x5c when the
+  target is within the hero config's reach (0x10b7370 +0x6d0 / +0x6d4 / +0x6d8), else 8, unless the **directional picker 0x1460790** answers (global byte
+  0x99e8081 = 1 in the image: only readers, a config default).
+- **The gate.** 0x1460790(out, target desc, window, ...) reads kUseGadget (0x9d43c80f = RB) with HeroButtonCache_Pressed(since the yank state began) and
+  kWebYankLeft / Right (LT / RT) and calls the allowed-directions mask **0x1460360** (returns bits): bits 1 and 2 (6) when the hero has
+  DirectionalWebYankPerk 0xb6b0fe0, bit 3 (8) with LiftAndSlamWebYankPerk 0xb6b35c0, bit 4 (0x10) when ALL of: byte 0xb23f385 == 0 (0 in the image) and the
+  caller's flag bit 4 clear (RB was pressed: r9d = (!pressed) << 4), the combat-location component present, the hero has **WebWhipPitchPerk**, bit 0 of
+  [[heroPointerCache +0x220] +0x90] clear (the whip not already in use) and **0x69a910(target's HitReactGame, ...) != 0** (the target holds a droppable
+  weapon: its WeaponDropHelper 0xae6b390 exists with +0x53 clear, its weapon manager slot has a BotWeapon 0xae07bf0). The picker then answers direction 4 when RB
+  was pressed and the mask has bit 4. Direction -> kind: 1 / 2 -> 0x5d, 3 -> 0x8d, **4 -> 0x13**. (The older non-directional resolver reaches the same
+  test through 0x14601f0, only when 0x99e8081 == 0, and 0x1460560 with 0xb23f385 != 0.) In yank-2 and yank-1 RB was never pressed (fight.py's yhold is Y only) and the
+  perk's presence is not recorded: the take cannot say which of the gates failed.
+- So the verdict: the weapon yank needs (1) WebWhipPitchPerk on the hero (skill owned), (2) **RB pressed during the yank** (a pad plan `y+rb`), (3) a target that
+  holds a weapon (0x69a910), (4) the install's defaults 0x99e8081 = 1, 0xb23f385 = 0 (as in the image). The coordinator's hypothesis is right that the skill
+  gates it; RB is the second input Y-hold alone never gives. To check which gate failed in the next take: ww_mask's post rax (bit 4 = weapon yank allowed, 6 / 8 =
+  the directional perks) and ww_press (re/specs/enemyreact/web_whip.spec). Forcing it: the perk is a component, so a `copy` cannot create it; grant the skill
+  (WebWhip needs SlingshotLaunch) in the save, or see whether the take's mask has bits 6 / 8 (then the perk system works for the directional skills and only WebWhip
+  is missing).
+- **The states.** Kind 0x13 -> HTM +0x268 -> HeroStateWebYankAndThrow (ClassInfo 0xb240010, 0x3a0 bytes, vtable 0x544f5a0; data 0xb4 bytes built by 0x1299ea0) and
+  its Local (0xb240360, 0x438 bytes, vtable 0x544faf8). Slots: processor vf10 0x1298260, vf11 OnEnter 0x1298330, vf13 OnExit 0x12987a0, vf15 0x12989c0,
+  vf20 0x1295a00, **vf21 0x1298c00 (reads the WebWhipPitchPerk: sets the anim overrides 0x20f58fe3 / 0x74e2cb33 / 0x39908058 / 0x5f20b9f2 ... for the whip)**, vf22
+  0x1298e20, ClassInfo +0x00 batch 0x1299db0; Local vf10 0x12a27e0, vf11 0x12a28c0, vf12 CheckTransitions 0x12a2a90, vf13 0x12a2c60, vf20 0x12a3040, vf22 0x12a3070,
+  batches 0x12a3920 / 0x12a3ae0. Enemy side: BotStateWebYankAndThrow (0xad859f0, 0x210 bytes, vtable 0x531a4a8, ClassInfo batch 0x493eb0), BehaviorWebYankAttached,
+  the target's WeaponDropHelper (vtable 0x537b428, 0x528 bytes) and BotWeapon (vtable 0x534e698, 0x4b0 bytes), the dropped weapon actor DroppedWeapon 0xc25c4e0 /
+  DroppedWeaponGame 0xae6b290. The same state serves kind 0x1d (WebThrowEnemiesPerk 0xb6b9af0: the enemy thrown, record AR_WebThrow) and kind 0x13 only
+  differs by the data (+0x80 = kind); whether the thrown object is the weapon or the enemy is decided by the bot side, not read here.
+- The weapon "spin" is the perk's YankOverride / ThrowOverride clips (WebSling_Spin_*), played by HeroStateWebYankAndThrow; "to take weapons and spin them on
+  people and vehicles" for the host means: this state's clips with a GTA weapon object instead of the BotWeapon.
+
 ## The enemy's side
 
 ClassInfos by name: BotStateWebYank 0xad6fa10 (0x398 bytes; the vtable's slots 10 / 12 / 13 / 14 are 0x8a6580 / 0x8a6830 / 0x3bd110 /
