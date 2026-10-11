@@ -161,6 +161,50 @@ void StStep(SyncedThrowProc& p, const StRunGlobals& g, SyncedThrowRunEnv& env) {
   env.MoverMove(disp, heading);
 }
 
+void StSetupManager(SyncedThrowProc& p, const StRunGlobals& g, SyncedThrowRunEnv& env) {
+  if (const uint64_t sam = env.Sam()) env.Call29ba570(sam);
+  const uint32_t anim = ld<uint32_t>(p.b, kStAnim);
+  uint32_t handle = 0;
+  const uint64_t manager =
+      env.CreateManager(anim, ld<uint32_t>(p.b, 0x13c), ld<uint32_t>(p.b, 0x140), ld<uint32_t>(p.b, kStTarget), &handle);
+  st<uint32_t>(p.b, kStManager, handle);
+  FaceThrow(p, g, env);
+  const uint64_t comp = env.AnimController();
+  env.GraphRequest(comp, anim);
+  env.StartManager(manager, env.HeroId());
+  env.ConfigBegin(env.OwnerRecord(comp));
+  float f = env.ConfigFloat(0x737a70ab);
+  st<float>(p.b, kStEventTime, f);
+  if (!(f >= 0.0f)) f = env.ConfigFloat(0x5c8c0ec0);
+  st<float>(p.b, kStEventTime, f);
+  st<float>(p.b, kStJumpStart, float(fmax_sse(sf(env.ConfigFloat(0x7452c742)), sf(0.0f))));
+  st<float>(p.b, kStJumpStop, env.ConfigFloat(0xf7b9026f));
+  f = env.ConfigFloat(0x57180d87);
+  st<float>(p.b, kStJumpEnd, f);
+  if (!(f >= 0.0f)) f = env.ClipLengthOf(comp);
+  st<float>(p.b, kStJumpEnd, f);
+  env.DestroyDescriptor();
+}
+
+void StBatchA(SyncedThrowProc** list, int count, const StRunGlobals& g, SyncedThrowRunEnv& env) {
+  for (int i = 0; i < count; i++) {
+    SyncedThrowProc& p = *list[i];
+    const uint8_t f = p.b[0x25];
+    if ((f & 2) || !(f & 1)) continue;
+    StStepEvent(p, env);
+    StStep(p, g, env);
+  }
+}
+
+void StlBatch(SyncedThrowLocal** list, int count, float dt, const StRunGlobals& g, SyncedThrowRunEnv& env) {
+  for (int i = 0; i < count; i++) {
+    SyncedThrowLocal& l = *list[i];
+    const uint8_t f = l.b[0x25];
+    if ((f & 2) || !(f & 1)) continue;
+    StlStep(l, float(sf(dt) * sf(ld<float>(l.b, 0x18))), g, env);
+  }
+}
+
 void StlStep(SyncedThrowLocal& l, float dt, const StRunGlobals& g, SyncedThrowRunEnv& env) {
   env.Blend(float(fmin_sse(sf(g.blendMax), sf(env.TimeInState()))));
   if (!l.b[0x178]) {

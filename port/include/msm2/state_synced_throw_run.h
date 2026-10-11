@@ -69,6 +69,19 @@ struct SyncedThrowRunEnv {
   virtual void Call0f0cb50(const Vec3& disp) = 0;                    // 0xf0cb50(actor, &disp)
   virtual bool Check1458ce0() = 0;                                   // 0x1458ce0(actor, -1.0, -1.0)
   virtual void MoverMove(const Vec3& disp, const Vec3& heading) = 0; // MoverStandard_Move 0x35145b0(mover, &disp, &heading, 1, 0)
+  // ---- manager setup 0x1276ab0
+  virtual void Call29ba570(uint64_t sam) = 0;                        // 0x29ba570(sam, 0)
+  // SyncedAnimManagerGamePrius descriptor: ctor 0x1c6c910, vf10 0x1c6c9e0, fields +0x08 anim, +0x20 f13c, +0x28 f140, +0x2c 1,
+  // AddGuest 0x369cf80(desc, target, anim, 0), then 0x28a42c0(actor, 0xb87e080, desc): the manager; its handle (+0x1c) in *handle.
+  virtual uint64_t CreateManager(uint32_t anim, uint32_t f13c, uint32_t f140, uint32_t target, uint32_t* handle) = 0;
+  virtual void DestroyDescriptor() = 0;                              // desc vf12 0x1c6c9d0 and 0x1c6c950 (after the config reads)
+  virtual uint64_t AnimController() = 0;                             // the actor's component 0xba9e3a0
+  virtual void GraphRequest(uint64_t comp, uint32_t anim) = 0;       // AnimGraph_Request 0x28c7080(comp, &h, anim, 0, -1.0, 0)
+  virtual void StartManager(uint64_t manager, uint32_t hero) = 0;    // 0x369cc80 (port/syncanim Start)
+  virtual uint64_t OwnerRecord(uint64_t comp) = 0;                   // Handle_Get 0x28d2480(comp + 0x70) then EntityRegistry_Lookup 0x28b6720
+  virtual void ConfigBegin(uint64_t owner) = 0;                      // EntityConfig_Begin 0x3256630(&cfg, actor, owner, 0, 1e30)
+  virtual float ConfigFloat(uint32_t hash) = 0;                      // EntityConfig_Float 0x3256e90(&cfg, hash)
+  virtual float ClipLengthOf(uint64_t comp) = 0;                     // 0x28cc330(comp, 0)
 };
 
 void StStepEvent(SyncedThrowProc& p, SyncedThrowRunEnv& env);                           // 0x1276d30
@@ -78,6 +91,11 @@ void StBatchB(SyncedThrowProc** list, int count, const StRunGlobals& g, SyncedTh
 void StSetThrow(SyncedThrowProc& p, const uint8_t* entity, const float dir[3], const StRunGlobals& g, SyncedThrowRunEnv& env);  // 0x1276a60
 // The processor's per-frame step 0x1277180 (batch A calls it after StStepEvent).
 void StStep(SyncedThrowProc& p, const StRunGlobals& g, SyncedThrowRunEnv& env);
+void StSetupManager(SyncedThrowProc& p, const StRunGlobals& g, SyncedThrowRunEnv& env);  // 0x1276ab0 (with 0x1276f10)
+// Batch A 0x1276710: StStepEvent and StStep of the instances whose byte +0x25 has bit 0 and not bit 1.
+void StBatchA(SyncedThrowProc** list, int count, const StRunGlobals& g, SyncedThrowRunEnv& env);
+// The Local's batch 0x1277b90: StlStep with dt times the instance's +0x18.
+void StlBatch(SyncedThrowLocal** list, int count, float dt, const StRunGlobals& g, SyncedThrowRunEnv& env);
 void StlStep(SyncedThrowLocal& l, float dt, const StRunGlobals& g, SyncedThrowRunEnv& env);  // 0x1277da0
 
 }  // namespace msm2::state
