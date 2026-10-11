@@ -404,6 +404,34 @@ time scale lags: steps of 2.0 m. Fixed: `HostAnimCamera::pickBest`, wall-clock b
 over the take's four specs: valid, 3224 hooks). **Not checked in a game after the fix**; the reference direction of the pick (hero's facing), Start, the anchor (hero's matrix vs the synced anchor) and the single shot
 stay guesses until a take with those hooks exists.
 
+## Round seven (2026-10-11): the finisher camera as ports of MSM2's own functions (in progress, checkpoint 1)
+
+Take `dev/finisher-feel-3` (7128 frames). Its camera hooks all dump what the spec intended: cc_anchor `m` ([@rsp+0x40], 64 bytes) equals cc_syncanchor `m` (rax) on all 1139 calls, so
+`0x99e1e0` always took the synced-anim-manager path (the fallback path of 0x99e1e0 never ran); cc_pickclip has the def and the orientation struct (pre) and the return (post regs), but not the
+candidate list it builds (see NOT DONE); cc_ray / cc_rayfrac have from / to and the returns (22481 / 310469 calls: filter by seq between the vf14 pre / post); cc_vf13 / cc_vf14 / cc_mupd have the
+whole 0x600 mover image and the camera actor's matrix. Five anim cameras (cc_mover returns 1): frame 5111 Kill_Heavy_v1 (key 0x9f92d28e, 398 mover updates), 6789 Kill_v25 (0x57a919eb, 268), 7718
+Kill_v13 (0x95e7ef1d, 212), 8483 key 0x44df56fe (no name found, 124), 9410 key 0xbecabcde (not a Kill_ name I tried, 226); 1228 updates in all. The finisher at 4396 (key 0x60e0258e) has no camera.
+
+What the data say about the chain (all five moves): mover flags +0x2f0 (aim at target), +0x300 (clamp), +0x3a0 (lens tweak), +0xc3 / +0xb8 / +0xc4 (root-motion / smoothing in the base vf13), +0x50 (hero handle of
+0x3348e90) and +0x114 (explicit clip id) are all 0 on every recorded update. So the pose is `base vf13 0x3347ed0` section B only: the camera actor's anim component state (0x28cba80: two quat+pos
+transforms, the camera clip sampled at the anim component's own clock) composed as `(M1 * M2) * anchor` (0x3348d90, anchor = mover +0x54 matrix + the offset +0x94), rows 0 and 2 negated (the
+mirror constant 0x532da00), orthonormalised (0x3119160), written to the actor's node. vf14 then moves the node toward the driver by the free fraction of the driver-to-camera ray (weight +0xac,
+a spring, wall pull) and, while the weight is below 1, turns the aim toward the hero. The follow-camera-like distance blend and the wall pull are therefore part of the finisher camera.
+
+Ported with exe oracles this round (port/camera/anim_mover.cpp, port/include/msm2/anim_mover.h, tests/camera/anim_mover_*_oracle.cpp, all random images + random engine answers, whole 0x600-byte
+mover image compared, engine calls compared in order; inputs finite):
+
+| Function | RVA | Oracle cases / mismatches | Mutants caught / total |
+|---|---|---|---|
+| LookDirection | 0x9a02f0 | 1,000,000 / 0 | 28 / 30 (1 equivalent: B without its clamp; 1 NaN payload operand order only) |
+| vf15 DriverPosition | 0x99bad0 | 250,000 / 0 (within the 1M pose run) | in the pose list |
+| vf16 RayDistance | 0x99bc00 | 250,000 / 0 | in the pose list |
+| base vf14 | 0x33486e0 | 250,000 / 0 | in the pose list |
+| vf14 | 0x99d0a0 (+ 0x99e7c0, 0x99e150) | 250,000 / 0 (180k node writes) | pose list: 37 / 38 caught (1 equivalent: the lower clamp of an angle that is never negative) |
+
+Domain notes: the oracle feeds finite values (ucrtbase's math error path calls a kernel32 function the loader lacks) and the scale >= 0.01 (SpringStep's expf); the exe's `.data 0xa019980` identity
+matrix is filled in by the oracle (the file image has only its first element); the no-node path of the base vf14 reads a thread-safe static (fake TEB in the oracle).
+
 ## Handoff
 
 Done in round one: the decision code (tracker, CanFinish / CanKill / level / damage scale / locked, configure, activate, the state and batch update,
