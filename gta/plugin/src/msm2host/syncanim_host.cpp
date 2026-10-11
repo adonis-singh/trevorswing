@@ -292,6 +292,10 @@ void HostSyncedAnim::update(float dt) {
     sa::Update(*m_, dt, *this);
 }
 
+Mat4 HostSyncedAnim::syncAnchor(uint32_t id, bool flagA, bool flagB) {
+    refresh();
+    return sa::SyncAnchor(*m_, id, flagA, flagB, *this);
+}
 bool HostSyncedAnim::isPlaying(uint32_t id) { return sa::IsPlaying(*m_, int(id)); }
 float HostSyncedAnim::rate(uint32_t id, uint8_t which) { return sa::Rate(*m_, int(id), which); }
 Mat4 HostSyncedAnim::locator(uint32_t id, uint8_t which) { return sa::Locator(*m_, int(id), which); }

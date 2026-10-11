@@ -100,6 +100,12 @@ void MeleeManager::frame(const Frame& f) {
         if (slots_[i].joined && slots_[i].proxy.real) f.guests->syncPlace(slots_[i].ped, sync_.xformCopyOf(uint32_t(slots_[i].ped)));
 }
 
+Mat4 MeleeManager::syncAnchor(const Mat4& hero) {
+    hero_->setActorMatrix(hero);
+    hero_->setObject(hero, {1.0f, 1.0f, 1.0f});
+    return sync_.syncAnchor(kHeroId, false, false);
+}
+
 // 0x369f210(m, clock, &disp, &face, 0): the hero's motion this frame from the manager's anchor solve and its participants' clips.
 void MeleeManager::motion(const Frame& f, Vec3* disp, Vec3* face) {
     heroFrame(f);

@@ -1356,11 +1356,11 @@ private:
     // The finisher's anim camera (anim_camera.h; MSM2's order: the melee manager's CombatCameraStart at the move start records the driver, this frame's camera
     // blends from the follow camera to the clip's camera and back at the clip's CameraStartBlendOutEvent). Scaled time is the world's: dt is the real frame
     // time here (step() divided GTA's scaled one by the knock-out's scale).
-    // The mover's anchor X (0x99ffa0 / 0x99e1e0): the move's synced-anim manager anchor, as MSM2's cc_anchor equals cc_syncanchor on every recorded
-    // update (dev/finisher-feel-3); without a live manager (STAND-IN for 0x99e1e0's unread fallback) the hero's yaw-only matrix.
+    // The mover's anchor X (0x99ffa0 / 0x99e1e0): the move's synced-anim manager's sync anchor of the hero (0x36a0340, ported: SyncAnchor), as MSM2's cc_anchor
+    // equals cc_syncanchor on every recorded update (dev/finisher-feel-3); without a live manager (STAND-IN for 0x99e1e0's unread fallback) the hero's yaw-only matrix.
     Mat4 animCameraAnchor(const Mat4& hero) const {
         Mat4 a;
-        if (synced_.managerAnchor(&a)) return a;
+        if (synced_.managerAnchor(&a, hero)) return a;
         const float yaw = std::atan2(hero.r[2].x, hero.r[2].z);
         const float c = std::cos(yaw), sn = std::sin(yaw);
         return Mat4{{{c, 0, -sn, 0}, {0, 1, 0, 0}, {sn, 0, c, 0}, {hero.r[3].x, hero.r[3].y, hero.r[3].z, 1}}};

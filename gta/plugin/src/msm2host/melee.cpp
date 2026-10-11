@@ -621,9 +621,9 @@ bool HostMeleeSynced::struck(const MeleeFrame& f) {
 
 bool HostMeleeSynced::active() const { return m_->live; }
 
-bool HostMeleeSynced::managerAnchor(Mat4* out) const {
+bool HostMeleeSynced::managerAnchor(Mat4* out, const Mat4& hero) const {
     if (!m_->live || !m_->mgr.live()) return false;
-    *out = m_->mgr.sync().anchor();
+    *out = m_->mgr.syncAnchor(hero);
     return true;
 }
 // For the log line of the finisher camera's start: what the manager's anchor solve was given and the anchor modifier the move names (0xdfd5e633 SAAMFixedDistance,
@@ -631,7 +631,7 @@ bool HostMeleeSynced::managerAnchor(Mat4* out) const {
 std::string HostMeleeSynced::anchorNote() const {
     if (!m_->live || !m_->mgr.live()) return "no manager";
     const msm2::syncanim::SyncedAnimManager& man = m_->mgr.sync().manager();
-    const msm2::Mat4& a = m_->mgr.sync().anchor();
+    const msm2::Mat4& a = m_->mgr.sync().anchor();  // the solved anchor +0xc08 (the camera's is SyncAnchor, managerAnchor)
     char b[256];
     std::snprintf(b, sizeof b, "manager kind %d mode %d project %d host %d, anchor modifier type 0x%08x (%u live), anchor (%.2f %.2f %.2f) yaw %.0f", int(man.kind), int(man.mode), int(man.project),
                   int(man.hostIndex), m_->modifierType, unsigned(m_->mgr.sync().modifierCount()), a.r[3].x, a.r[3].y, a.r[3].z, std::atan2(a.r[2].x, a.r[2].z) * 57.29578f);

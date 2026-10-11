@@ -161,6 +161,8 @@ int main(int argc, char** argv) {
         enemies.moveStart(ped, packet, move);
 
         int motionChecks = 0, motionBad = 0, placed = 0, placedBad = 0, jumps = 0;
+        Mat4 syncFirst{};
+        float syncDrift = 0.0f, syncFromSolved = 0.0f, syncStart = 99.0f;
         float maxStep = 0.0f;
         int joinFrame = -1, goneFrame = -1;
         for (int fr = 0; fr < 150; ++fr) {
@@ -186,6 +188,12 @@ int main(int argc, char** argv) {
             if (step > 0.5f) ++jumps;
             // the state moves the hero by the manager's motion
             hero.r[3].x += disp.x, hero.r[3].y += disp.y, hero.r[3].z += disp.z;
+            {  // the finisher camera's anchor (0x36a0340) with the hero where the state just moved him
+                const Mat4 sa = mgr.syncAnchor(hero);
+                if (fr == 0) syncFirst = sa, syncStart = std::sqrt(std::pow(sa.r[3].x - hero.r[3].x, 2.0f) + std::pow(sa.r[3].z - hero.r[3].z, 2.0f));
+                syncDrift = std::max(syncDrift, std::sqrt(std::pow(sa.r[3].x - syncFirst.r[3].x, 2.0f) + std::pow(sa.r[3].z - syncFirst.r[3].z, 2.0f)));
+                syncFromSolved = std::max(syncFromSolved, std::sqrt(std::pow(sa.r[3].x - m.anchor.r[3].x, 2.0f) + std::pow(sa.r[3].z - m.anchor.r[3].z, 2.0f)));
+            }
             enemyFrame();  // the bot host's frame: places the ped it drives
             if (joinFrame < 0 && mgr.joined(0)) joinFrame = fr;
             if (mgr.joined(0)) {
@@ -205,6 +213,9 @@ int main(int argc, char** argv) {
         Check(joinFrame >= 0, "the ped joined the manager when its synced reaction started (frame " + std::to_string(joinFrame) + ")");
         Check((m.part[1].flags & 2) != 0 && (m.part[1].flags & 0x20) == 0, "the guest started at its join (Join + Start: flags bit 1, no pending join)");
         Check(placed > 20 && placedBad == 0, "the ped the world holds is the manager's placed transform (xformCopy), " + std::to_string(placed) + " frames");
+        std::printf("sync anchor: drift from its first value %.4f m over the move, farthest from the solved anchor %.3f m\n", syncDrift, syncFromSolved);
+        Check(syncStart < 0.1f, "the sync anchor (0x36a0340) at the move's first frame is the hero's own position (the clip has not moved him: " + std::to_string(syncStart) + " m)");
+        Check(syncFromSolved > 0.5f, "and it is not the solved anchor +0xc08 (the guest's): the camera must be given this one, " + std::to_string(syncFromSolved) + " m apart at most");
         mgr.end(&mf);
         Check(!mgr.live(), "the manager ends with the move");
 

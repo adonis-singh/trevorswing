@@ -50,3 +50,6 @@ target_link_libraries(syncanim_modifier_survey PRIVATE msm2port)
 add_test(NAME syncanim_modifier_survey COMMAND syncanim_modifier_survey ${PROJECT_SOURCE_DIR}/data/gta/tuning/wam_peter.twam)
 difftest(syncanim_sync_anchor_oracle sync_anchor_oracle.cpp)
 target_link_libraries(syncanim_sync_anchor_oracle PRIVATE swingoracle tsrec)
+# Replay of the sync anchor on the finisher camera's calls of 0x36a0340 (dev/finisher-feel-4: cc_solve images and cc_syncanchor results).
+add_executable(syncanim_sync_anchor_replay sync_anchor_replay.cpp)
+target_link_libraries(syncanim_sync_anchor_replay PRIVATE msm2port tsrec)

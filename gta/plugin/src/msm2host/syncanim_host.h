@@ -287,6 +287,9 @@ public:
     const std::deque<std::array<uint8_t, 0x18>>& guestList() const { return guestList_; }
     // The solved anchor (+0xc08).
     const msm2::Mat4& anchor() const { return m_->anchor; }
+    // 0x36a0340 (the sync anchor of participant `id`, what the finisher camera's mover asks the manager for): see msm2/synced_anim.h SyncAnchor. The participants'
+    // actor matrices and object positions are the SyncedActors' (set them before the call).
+    msm2::Mat4 syncAnchor(uint32_t id, bool flagA, bool flagB);
     // The anchor modifier component the engine's factory makes for a state (HeroStateMeleeSynced vf25: 0x28a42c0(entity, SAAMFixedDistance, prius {window
     // start, window end, horizontal, vertical})): SAAMFixedDistance on the owner entity (port/syncanim/modifier.cpp). The manager must have its component
     // handle (create()). The solve (SolveAnchor's last step) iterates the live modifiers through IterBegin / IterNext; update() runs the components'

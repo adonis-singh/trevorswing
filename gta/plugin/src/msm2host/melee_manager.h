@@ -45,6 +45,9 @@ public:
     void guestFlags(bool b0, bool b1, bool b2) { sync_.guestFlags(b0, b1, b2); }                  // 0x16ed4f0
     void detach() { sync_.detach(); }                                                             // 0x16ed1b0
     void finisher() { sync_.release(kHeroId); }                                                   // 0x369e170
+    // 0x36a0340 for the hero participant with the hero's matrix as it is now (the camera asks after the state moved the hero): the anchor the finisher camera's
+    // mover takes (0x99e1e0 passes flagA = 0 and its byte +0x2a0 as flagB; in the take both values give the same anchor).
+    Mat4 syncAnchor(const Mat4& hero);
     HostSyncedAnim& sync() { return sync_; }
     // True once guest slot i (participant i + 1) joined the manager.
     bool joined(size_t i) const { return i < slotCount_ && slots_[i].joined; }
