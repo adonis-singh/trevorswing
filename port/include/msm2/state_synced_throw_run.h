@@ -1,0 +1,66 @@
+// HeroStateSyncedThrow, third part (msm2/state_synced_throw.h, state_synced_throw_move.h): the processor's event step 0x1276d30,
+// the throw-direction step of batch B 0x12767b0 (with its loop), SetThrow 0x1276a60 (+ the facing request 0x1276f10) and the Local's
+// per-instance step 0x1277da0. Every engine call is one virtual of SyncedThrowRunEnv; the SyncedAnimManager questions (0x36a1040
+// WindowOpen) go to the ported port/syncanim functions through it.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+#include "msm2/math.h"
+#include "msm2/state_synced_throw.h"
+
+namespace msm2::state {
+
+// .data / .rdata floats the functions read from the install: 0x99e7ab4 (the blend ceiling, 0.4), 0x5311d7c (the facing blend, 0.707)
+// and 10.0 (0x52f9bec: the point along the throw direction).
+struct StRunGlobals {
+  float blendMax, faceBlend, pointDistance;
+};
+
+struct SyncedThrowRunEnv {
+  virtual ~SyncedThrowRunEnv() = default;
+  // ---- processor
+  virtual float TimeInPhase() = 0;                                   // State_TimeInPhase 0x3673d20(self, 0)
+  virtual const uint8_t* Entity(uint32_t id) = 0;                    // 0x28a8970(&id): the entity record
+  virtual uint32_t HeroId() = 0;                                     // 0x29ba730(self): the hero's id
+  virtual void AddHit(uint32_t target, uint32_t kind, uint32_t hero) = 0;  // 0xbe0df0(target, kind, hero)
+  virtual void Call145a610(const uint8_t* entity) = 0;               // 0x145a610(actor, 0xe, entity)
+  virtual uint8_t* PostMessage(uint32_t key, uint32_t hero) = 0;     // 0x2a3eea0(.data 0xbb51c20, key, hero, 0, ...): the message
+  virtual bool Vf6() = 0;                                            // self vf +0x30
+  virtual uint64_t CombatComp() = 0;                                 // 0x10395b0([[cache]+0x110])
+  virtual void Call995b20(uint64_t comp, uint32_t target) = 0;       // 0x995b20(comp, target, 1.0)
+  virtual Vec3 ActorPosition() = 0;                                  // Driver_ActorPosition 0x29ba760(self)
+  virtual Vec3 PlatformDir(const Vec3& from, const Vec3& dir) = 0;   // 0x3533ae0([[cache]+0x100], .., from, dir)
+  virtual uint64_t Modifier() = 0;                                   // 0x29bd7b0(&self+0x108): the SyncedAnim modifier component
+  virtual bool ModifierIsA(uint64_t comp, uint32_t cls) = 0;         // comp vf +0x48 then ClassInfo_IsA 0x29ba530(.., cls)
+  virtual void SetTravelDir(uint64_t comp, const Vec3& dir) = 0;     // 0x369bbf0
+  virtual void SetAlignPos(uint64_t comp, const Vec3& point) = 0;    // 0x369a930
+  virtual void FaceEntity(const uint8_t* entity, float blend) = 0;   // 0x119eb30(self, entity, 0, 0, blend, 0)
+  virtual void FaceDir(const uint8_t* dir, float blend) = 0;      // 0x119ed90(self, &self+0x114, 0, 0, blend, 0): dir is the 12 bytes at +0x114
+  virtual uint64_t Manager() = 0;                                    // 0x29bd7b0(&self+0x100): the SyncedAnimManagerGame
+  virtual void FaceManager(uint64_t manager) = 0;                    // 0xfb9900([[cache]+0x1f0], manager, 0, 0)
+  virtual void ManagerOr2(uint64_t manager) = 0;                     // [manager+0xc8c] |= 2
+  // ---- Local
+  virtual float TimeInState() = 0;                                   // 0x3673d70(self)
+  virtual void Blend(float v) = 0;                                   // 0x113a470([self+0x110], v): +0x9c = max(0.2, v)
+  virtual void Call14563e0() = 0;                                    // 0x14563e0(actor, &self+0x148, 0)
+  virtual float EventTime(uint32_t hash) = 0;                        // 0x3256ed0(actor, hash, 0)
+  virtual void Call10def50() = 0;                                    // 0x10def50([[cache]+0x138])
+  virtual const uint8_t* TargetOf() = 0;                             // 0x10481a0([[cache]+0x128], 4, 1): the target's entity record
+  virtual Vec3 TargetDir() = 0;                                      // 0x1048170([[cache]+0x128], &out, 4)
+  virtual Vec3 EntityPosition(const uint8_t* entity) = 0;            // 0x378800(entity)
+  virtual Vec3 ActorFacing() = 0;                                    // [[actor]+0x20 ..] (the static default 0xa019980 without an object)
+  virtual SyncedThrowProc* ThrowState() = 0;                         // the actor's component 0xb23e310 (the processor)
+  virtual uint64_t Sam() = 0;                                        // the actor's component 0xb87e080 (SyncedAnimManagerGame)
+  virtual bool WindowOpen(uint64_t sam, uint32_t hero) = 0;          // 0x36a1040 (port/syncanim WindowOpen)
+  virtual void Call10478d0() = 0;                                    // 0x10478d0([[cache]+0x128])
+};
+
+void StStepEvent(SyncedThrowProc& p, SyncedThrowRunEnv& env);                           // 0x1276d30
+void StThrowDirection(SyncedThrowProc& p, const StRunGlobals& g, SyncedThrowRunEnv& env);  // one instance of batch B 0x12767b0
+// Batch B's loop: instances whose byte +0x25 has bit 0 and not bit 1 and whose +0x110 is zero.
+void StBatchB(SyncedThrowProc** list, int count, const StRunGlobals& g, SyncedThrowRunEnv& env);
+void StSetThrow(SyncedThrowProc& p, const uint8_t* entity, const float dir[3], const StRunGlobals& g, SyncedThrowRunEnv& env);  // 0x1276a60
+void StlStep(SyncedThrowLocal& l, float dt, const StRunGlobals& g, SyncedThrowRunEnv& env);  // 0x1277da0
+
+}  // namespace msm2::state
