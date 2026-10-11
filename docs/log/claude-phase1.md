@@ -491,3 +491,19 @@ camera round five had committed nothing), and my own turn in progress both times
 Done: `tools/capped.sh` (a transient scope in swarm.slice, MemoryMax 8 G by default, no swap): the same binary under
 it at 2 G exits 137 in a second with the machine's memory flat. AGENTS.md has the rule; worker briefs carry it. The
 built runaway binary is deleted; its source is the worker's uncommitted work, to be fixed there.
+
+## 2026-10-11 (20) the finisher's camera: the fitted model is wrong live, the port is under way
+
+claude-finisher round six hosted the finisher camera as a model fitted to one recorded move (Kill_v11 of
+dev/finisher-feel-2); it stays on its branch, not on main. Live (the plugin built from the branch):
+- fin-cam-20261011-133427, kill_v11: the camera behind the ped for 2 s with Trevor hidden, frames without a
+  character, steps of 2.02 m / 45.8 deg in a frame. Diagnosed by the worker from the session's csv: the host picked
+  camera clip 1 of 4 at random (MSM2 picks the one whose end facing matches the hero's: clip 4), and the blend ran
+  3.5 times too fast on a step time divided by a time scale GTA had not reached yet. Both fixed on the branch.
+- fin-cam2-20261011-134543 (after the fixes), kill_v20: the camera below the ground looking at the sky for most
+  of the move; kill_v17: 48 deg in a frame. The model's start pose and one-shot reading do not hold for other moves.
+So: no merge; data/gta/tuning/finisher_cameras.tsv deleted (the model cannot switch on); the finisher stays out of the
+feedback folder. Take dev/finisher-feel-3 recorded with the hooks for a port (six finishers, five anim cameras,
+cc_mupd 1228 calls, cc_anchor / cc_syncanchor 1139, cc_vf13 / cc_vf14 1111, cc_pickclip 56); round seven ports the
+pick, the start pose and the mover's update from it and replaces the model. GTA and MSM2 were stopped after each
+check and take.
