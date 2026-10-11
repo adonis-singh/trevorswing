@@ -2,7 +2,7 @@
 """Melee on GTA peds, as a session script: spawns peds in front of Trevor, presses X at each in turn and reports what
 the hero and each ped did (session.py [--attach] --owner X combat_check.py [--peds N] [--model M] [--presses N]).
 
-Writes to $TS_SESSION_DIR: combat.csv (the plugin's per-frame log), combat_sheet.jpg (a frame every 0.3 s) and prints,
+Writes to $TS_SESSION_DIR: combat.csv (the plugin's per-frame log), combat_sheet.jpg (a frame every --shot-gap s) and prints,
 per ped, when it was hit and when it died, the hero states seen, and every fatal or hand-back event. Exit 1 on a fatal
 or when a ped the hero hit is still alive at the end (every hit of the hero's is a final blow, AGENTS.md).
 """
@@ -34,6 +34,7 @@ def main() -> None:
     ap.add_argument("--hold", type=float, default=0.08, help="seconds each press is held")
     ap.add_argument("--heading", type=float, help="turn Trevor to this heading first (degrees)")
     ap.add_argument("--walk", type=float, default=0.0, help="seconds of stick forward after the presses")
+    ap.add_argument("--shot-gap", type=float, default=0.3, help="seconds between the contact sheet's frames")
     a = ap.parse_args()
     out = Path(os.environ["TS_SESSION_DIR"])
     g.send("play 1")  # a fatal hands Trevor back (evt fatal_handback) instead of ending the game
@@ -73,7 +74,7 @@ def main() -> None:
                 continue
             if g.send(f"native IS_PED_DEAD_OR_DYING b i:{p} b:1") == "1":
                 dead_at[p] = time.time() - t0
-        if time.time() - t0 >= 0.3 * len(shots):
+        if time.time() - t0 >= a.shot_gap * len(shots):
             f = out / f"combat_{len(shots):03d}.png"
             subprocess.run([str(HARNESS / "gta.sh"), "shot", str(f)], check=False, capture_output=True)
             shots.append(f)

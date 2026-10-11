@@ -27,6 +27,7 @@ namespace wl = msm2::webline;
 namespace ag = msm2::animgraph;
 
 namespace {
+constexpr uint32_t kHostedNext = 1;  // a next state for the line fire's OnExit that is no class it asks about
 
 [[noreturn]] void unhosted(const char* what) {
     throw std::logic_error(std::string("HostWebStrike: ") + what + " is not hosted");
@@ -1177,8 +1178,10 @@ void HostWebStrike::exit(const WebStrikeFrame& f) {
     if (m.phase == Impl::Phase::LineFire) {
         Impl::LocalEngine le(m);
         Impl::ProcEngine pe(m);
-        st::WlflOnExit(m.wlfl, 0, le);
-        st::WlfOnExit(m.wlf, 0, pe);
+        // The next state is one of the host's (a melee, the yank's throw, a fall, a ground state): none of the classes
+        // the exits ask about (NextIs), so the manager goes and its lines stop.
+        st::WlflOnExit(m.wlfl, kHostedNext, le);
+        st::WlfOnExit(m.wlf, kHostedNext, pe);
     } else if (m.phase == Impl::Phase::Flight) {
         Impl::FlightEngine fe(m);
         if (m.rush) {
