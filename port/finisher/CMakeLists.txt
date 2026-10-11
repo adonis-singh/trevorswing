@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE tracker.cpp)
+target_sources(msm2port PRIVATE tracker.cpp focus.cpp)

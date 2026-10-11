@@ -38,4 +38,19 @@ FinisherDamagePercents LoadFinisherDamagePercents(const assets::Archives& archiv
   return {Number(percents, "HeavyBot", 0.0f), Number(percents, "MeleeWeaponBot", 0.0f), Number(percents, "ShieldBot", 0.0f)};
 }
 
+LoadedFocusConfig LoadFocusConfig(const assets::Archives& archives) {
+  const auto shared = assets::LoadConfig(archives, "configs/heroconfigshared/heroconfigshared.config");
+  const assets::ConfigNode* path = shared.content.find("SpiderAssaultConfig");
+  if (!path) throw std::runtime_error("finisher config: HeroConfigShared names no SpiderAssaultConfig");
+  const auto config = assets::LoadConfig(archives, path->text);
+  if (config.type != "HeroSpiderAssaultConfig") throw std::runtime_error("finisher config: unexpected type " + config.type);
+  LoadedFocusConfig out;
+  out.rageModeMultiplier = Number(config.content.find("Energies"), "RageModeMultiplier", Number(&config.content, "RageModeMultiplier", 0.0f));
+  if (const assets::ConfigNode* segments = config.content.find("Segments"))
+    for (const assets::ConfigNode& s : segments->items)
+      out.segments.push_back({Number(&s, "MaxEnergy", 0.0f), Number(&s, "FocusMultiplier", 0.0f), Number(&s, "DamageMultiplierWhenFull", 0.0f),
+                              Number(&s, "AbilityCooldownRateMultiplier", 0.0f), Number(&s, "RageMeterMultiplier", 0.0f)});
+  return out;
+}
+
 }  // namespace msm2::finisher

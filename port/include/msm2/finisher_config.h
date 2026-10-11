@@ -3,6 +3,7 @@
 // BotConfigHitReactGame's 1 bar, which every tracker held after configure.
 #pragma once
 #include <string_view>
+#include <vector>
 
 #include "msm2/assets.h"
 #include "msm2/finisher.h"
@@ -21,5 +22,15 @@ uint32_t ActiveFinisherBarsRequired(const assets::Archives& archives, std::strin
 // HeroMeleeConfig.DefaultFinisherDamagePercents (HeavyBot, MeleeWeaponBot, ShieldBot), the percent 0xfc3c10 gives a bot kind whose finisher
 // damage percent is not authored. The hero's melee config is the one HeroConfigShared names.
 FinisherDamagePercents LoadFinisherDamagePercents(const assets::Archives& archives);
+
+// HeroSpiderAssaultConfig (configs/hero/hero_Spider_Assault.config, the one HeroConfigShared.SpiderAssaultConfig names): the segments AddFocus
+// reads and RageModeMultiplier (Energies; the shipped config does not author it, the class default is not in the data). A segment authors only the values that differ from the class default, which is not in the install: unauthored
+// numbers are 0 here (the 4th segment of the shipped config authors only AbilityCooldownRateMultiplier, and the take's 4th bar is 0 / 0).
+struct LoadedFocusConfig {
+  std::vector<FocusSegment> segments;
+  float rageModeMultiplier = 0;
+  FocusConfig view() const { return {uint32_t(segments.size()), segments.data(), rageModeMultiplier}; }
+};
+LoadedFocusConfig LoadFocusConfig(const assets::Archives& archives);
 
 }  // namespace msm2::finisher

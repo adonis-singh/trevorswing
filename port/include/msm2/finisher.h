@@ -140,6 +140,89 @@ void UpdateState(Tracker& t, const wamuser::HeroWAMUser* user, float dt, Tracker
 void Update(Tracker* const* list, int count, float dt, const wamuser::HeroWAMUser* user, const FinisherDamagePercents* melee,
             TrackerEnv& e);
 
+// ---- Hero::HeroSpiderAssaultManager (the focus bars) ---------------------------------------------------------------------
+// [hero cache +0x188], component of the hero. Layout (the full image is wamuser::SpiderAssault's, see msm2/wam_user.h):
+//   +0x10 actor  +0x48 cache (the hero's)  +0x54 handle of the DamageModMultOutgoing component  +0x68 (zeroed when no bar is full)
+//   +0xc0 f32 scale on every gain (1)  +0xc8 f64 stamp of the last add (the clock 0xc10e6e0)  +0x120 / +0x128 f64 (the bonus loop's
+//   stamps)  +0xd9 flags: 0x02 no loss, 0x08 gain allowed, 0x10 bars active, 0x20 count from +0x10c  +0xe8 four (fill, max) f32 pairs
+//   +0x108 / +0x10c bar count  +0x110 index of the open bar  +0x114 used  +0x118 full bars  +0x134 f32 saved amount (the reset)
+struct Focus {
+  alignas(16) uint8_t b[0x140];
+  template <class T> T& at(size_t off) { return *reinterpret_cast<T*>(b + off); }
+  template <class T> const T& at(size_t off) const { return *reinterpret_cast<const T*>(b + off); }
+  enum : size_t {
+    kActor = 0x10, kCache = 0x48, kDamageMod = 0x54, kClear = 0x68, kScale = 0xc0, kStamp = 0xc8, kFlags = 0xd9, kBars = 0xe8,
+    kCount = 0x108, kCountAlt = 0x10c, kOpen = 0x110, kUsed = 0x114, kFull = 0x118, kBonusStamp = 0x120, kBonusSince = 0x128,
+    kSaved = 0x134,
+  };
+  float& fill(uint32_t i) { return at<float>(kBars + 8 * size_t(i)); }
+  float& max(uint32_t i) { return at<float>(kBars + 8 * size_t(i) + 4); }
+  float fill(uint32_t i) const { return at<float>(kBars + 8 * size_t(i)); }
+  float max(uint32_t i) const { return at<float>(kBars + 8 * size_t(i) + 4); }
+};
+
+// HeroSpiderAssaultConfig as AddFocus reads it (0x107dc50 of the hero's config manager): Segments (+0x60, count +0x68; 0x20 bytes
+// each: +0xc FocusMultiplier, +0x10 DamageMultiplierWhenFull, +0x14 AbilityCooldownRateMultiplier, +0x18 RageMeterMultiplier) and
+// +0x1e4 RageModeMultiplier. Read from the install (docs/log/claude-finisher.md): configs/hero/hero_spider_assault.config.
+struct FocusSegment {
+  float maxEnergy, focusMultiplier, damageMultiplierWhenFull, abilityCooldownRate, rageMeterMultiplier;
+};
+struct FocusConfig {
+  uint32_t segmentCount;
+  const FocusSegment* segments;  // the original indexes past the count too (0xfb... never does with its own counts)
+  float rageModeMultiplier;
+};
+
+// A message AddFocus posts to the bus 0xbb51c20 and then fills in (the engine fills the sender and the options by hash, see
+// docs/log/claude-finisher.md "AddFocus events"): +0x8 and +0x18 flag words, +0x138 / +0x139 / +0x148 payload.
+struct FocusEvent {
+  uint64_t flags8, flags18;
+  union {
+    float f138;           // the gain
+    uint32_t u138;        // the full bars
+    uint8_t bytes138[4];  // +0x139 is bytes138[1]
+  };
+  float f148;
+};
+enum : uint32_t {
+  kEventGain = 0xaa419fdb,        // +0x138 the gain, flags |= 0x200
+  kEventBarStep = 0xea3937ca,     // +0x139 = 1, flags |= 0x400 (a gain with flag 0x20)
+  kEventEmpty = 0x89510a93,       // all bars empty (no payload)
+  kEventFullChanged = 0x2285f3b0, // +0x138 the full bars, flags |= 0x200 (gain)
+  kEventFullGain = 0xddb02caa,    // no payload (gain)
+  kEventFullLoss = 0x9190f51f,    // +0x138 the full bars, flags |= 0x200 (loss)
+  kEventBonus = 0xbeee89b7,       // +0x148 seconds, flags |= 0x400 (one per bar filled during an engaged fight)
+};
+
+class FocusEnv {
+ public:
+  virtual ~FocusEnv() = default;
+  virtual double Clock() = 0;                                // f64 0xc10e6e0
+  virtual double Clock2() = 0;                               // f64 0xa17ede0
+  virtual const FocusConfig& Config() = 0;                   // 0x107dc50([[cache +0x80]]); never null here
+  virtual bool RageActive() = 0;                             // [[cache +0x220]] +0x90 bit 0
+  virtual bool PerkBonus(float* v) = 0;                      // the hero's component 0xb6b39c0: 0x1581d90(it)
+  virtual bool PerkScale(float* v) = 0;                      // the hero's component 0xb6afdf0: 0x156fc70(it)
+  virtual float FocusScale() = 0;                            // 0xbeac40(0x99bd190, 1.0, 0xf, hero actor) result +8
+  virtual Obj ResolveDamageMod(uint32_t handle) = 0;         // 0x29bd7b0(&mgr +0x54)
+  virtual Obj CreateDamageMod(uint32_t* handle) = 0;         // 0x28a42c0(hero, class 0xc2188e0, DamageModMultOutgoingPrius) its +0x1c
+  virtual void SetDamageMod(Obj c, float v) = 0;             // 0x3420d10: +0x78
+  virtual void SetRageMeterMultiplier(float v) = 0;          // [[cache +0x220]] +0x84
+  virtual void SetCooldownRate(float v) = 0;                 // [[cache +0x180]] +0x7cc
+  virtual bool Engaged() = 0;                                // [[cache +0x148]] +0x48 == 3
+  virtual FocusEvent& Post(uint32_t hash) = 0;
+  virtual void ActorEvent(uint32_t id) = 0;                  // 0x338b410(hero, id, 0)
+};
+// 0x10f28f0: the bar count (+0x10c with flag 0x20, else +0x108). 0x10f2910: bars not used yet.
+uint32_t BarCount(const Focus& m);
+uint32_t BarsAvailable(const Focus& m);
+// 0x10f1ed0 (AddFocus; SpendFocus is the same function with a negative amount: -100 x level, flags 10, "Used Finisher").
+void AddFocus(Focus& m, float amount, uint32_t flags, FocusEnv& e);
+// 0x10f2d50: with flag 0x08 the bars empty and the saved amount (+0x134) is added again (flags 2); without it only +0x134 = 0.
+void ResetFocusSaved(Focus& m, FocusEnv& e);
+// 0x10f3130: the bars empty and `amount` is added (flags 2).
+void ResetFocus(Focus& m, float amount, FocusEnv& e);
+
 // ---- the WAM graph nodes ------------------------------------------------------------------------------------------------
 // WAMCanDoFinisherOnTarget 0xfd7700: the True output (+0x28) when the context's target (ctx +0x80) has a tracker (the handle
 // at WAMTarget +0x6c) and CanFinish(tracker, ctx +0x50), else False (+0x2c). WAMCanFinisherKillTarget 0xfd7770: True when

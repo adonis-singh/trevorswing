@@ -1,6 +1,7 @@
 # Active finisher (Triangle+Circle, Y+B): the path from the press to the start, and its gates
 
-MSM2 1.131.0.0. Static recon of Spider-Man2.exe plus the take `dev/finisher-3` (2026-10-11). Nothing is ported.
+MSM2 1.131.0.0. Static recon of Spider-Man2.exe plus the takes `dev/finisher-3` and `dev/finisher-4` (2026-10-11). The decision code (the tracker, the
+focus bars) is ported since round one: the section "Round one: the decision code" at the end; the rest is not ported.
 Each claim is tagged **[disasm]** (read from the disassembly, RVAs below), **[take]** (read from dev/finisher-3) or
 **[guess]**. Hook spec for the next take: `re/specs/enemyreact/finisher_gates.spec`. Parents: docs/re/wam.md,
 docs/re/wam-user.md, docs/re/wam-targets.md, docs/re/web-yank.md.
@@ -171,3 +172,36 @@ flags lack kOnGround or kNearGround (0x3000): the guns have 0x40800. After the b
   Takedown" in the shots is the POI manager's.
 - BotStateRequestTakedownYank (the enemy side of the web-line takedown) was not read.
 - Vehicle takedown: slot 237 +0x768 0x1130fa0 HeroStateVehicleTakedown.
+
+## Round one: the decision code (port/finisher, msm2/finisher.h; oracles and replays in tests/finisher)
+
+What a finisher asks, as the code answers it (all of it ported and oracle-checked, docs/log/claude-finisher.md "Round one"):
+
+- **WAMTarget::vf7 0xfdc800 builds the tracker's setup record** (the unknown config source of configure 0xfc3a10): WAMTargetPrius
+  `OverrideFinisherHealthThreshold` (+0xc4) -> tracker +0x64, `OverrideActiveFinisherDamage` (+0xcc) -> +0x68, `OverrideActiveFinisherDamagePercent`
+  (+0xd0) -> +0x70 and +0x6c, `IgnoreStateForFinishers` (+0xc0) -> +0x75, `OverrideIsPercentOfCurrentPhase` (+0xd4) -> +0x76 bit 5. The tracker is
+  created there (class 0xb216a40 on the actor); the unauthored values of dev/finisher-4's nine trackers are -1, -1, -1, false, false.
+  OnActivate 0xfc3a80 takes the handles of the actor's WAMTarget (0xb2173d0, +0x4c), health (0xc21e6b0, +0x50), Bot (0xad6ec60, +0x58) and the
+  level (+0x5c) from the Bot's hit react config (BotConfigHitReactGame.ActiveFinisherBarsRequired; class default 1).
+- **Level 0xfc4500**: 0 when the health component (base class 0xad82720) has its +0x1a1 byte set or the tracker's state bit 3 is, else +0x5c.
+  **CanFinish 0xfc4580(tracker, bars)**: state bit 0 ("possible"), bars >= level, the WAMTarget flags (kActiveFinisherImmune 0x20000 clear, Vulnerable
+  0x40000 set), no blocking behavior (0xfc41b0: the BehaviorHost's active behavior of the target, matched by type id), WAMTargetExclude
+  `AllowActiveFinishers` (true when the component is absent).
+- **State bit 0 (0xfc4a40, every frame, every tracker)**: needs the hero's HeroWAMUser, the target's WAMTarget, hostility to the hero (0x36a60a0, cached by
+  clearing +0x76 bit 0), a living, not dying health. Then **the global byte 0xb216a20, 0 in the image, sets bit 0 at once**: in the shipped game every
+  living hostile target is "possible" and only the level, the WAMTarget flags, the blocker and the exclude decide. (When that byte is not 0 the
+  state rules run: IgnoreStateForFinishers, the WAMTarget flags 0x40000001 / 0x400 / 0x8000000 / 0x10000000 with globals 0x99c9b76..7b, the hero in the
+  air with 0xfb5500 / 0x5ea5b0 / 0x4b1010, the target's part 0xfc35d0 kinds 5 / 8, and the health threshold: the timer +0x60 runs while health <= the
+  threshold; FinisherLocked 0xfc4cd0 holds the prompt back until it passes 0.15 s.)
+- **CanKill 0xfc4320** (the graph node's FinisherGround vs NonKill): true when the global byte 0x99c9b74 is 0, or the flat damage (+0x68 >= 0) is
+  at least the health now (+0xd0), or the percent (+0x6c in [0, 1)) is not below the health fraction (0x3470de0), or the WAMTarget's kForceLethal
+  (0x100000) is set. **Damage scale 0xfc4440**: the flat damage, else percent x health max (+0xa0), else the phase health (0x447080) x percent when
+  +0x76 bit 5. The percent in use (+0x6c) is computed once by the batch update 0xfc3c10: the weapon's override (BotWeaponPrius +0x400), else
+  the setup's, else HeroMeleeConfig `DefaultFinisherDamagePercents` by bot kind (vf +0x328 = 3: HeavyBot 0.5; 0x3f1c40 kind 8: MeleeWeaponBot 1; kind 10:
+  ShieldBot 1); 1 when still negative. The 2-bar tracker of dev/finisher-4 has 0.5.
+- **AddFocus / SpendFocus 0x10f1ed0** (one function): bars are (fill, max) pairs at +0xe8; a gain is the amount x the open segment's FocusMultiplier x
+  (rage mode / perk bonus) x the perk factor x +0xc0 x the hero's focus factor (0xbeac40), unless flag 2 / 8 skip parts; it fills the open bar
+  (+0x110) and moves on; a loss empties from the open bar down. The full bars (+0x118) follow; when they change the segment's
+  DamageMultiplierWhenFull goes to a DamageModMultOutgoing component (created on first use), RageMeterMultiplier to the rage meter, AbilityCooldownRate
+  to the cooldown, and messages 0xaa419fdb / 0xea3937ca / 0x89510a93 / 0x2285f3b0 / 0xddb02caa / 0x9190f51f / 0xbeee89b7 fire (docs/log/claude-finisher.md).
+  A finisher is SpendFocus(-100 x level, 10, "Used Finisher"). The resets 0x10f2d50 / 0x10f3130 empty the bars and add the saved amount / an amount.
