@@ -466,3 +466,23 @@ Kept game (`combat_check.py --peds 0 --presses 1 --vehicle blista [--weaken]`, -
 Delivered to the feedback folder as 02_weakened_car_explodes_on_landing__gta_only.mp4. User's verdict: "great, it looks
 good." The session ended while this
 was being written up (about an hour's gap); the two workers were resumed.
+
+## 2026-10-11 (19) the Claude app was killed twice: a runaway test, and the cap that stops it
+
+The user: "claude just closed itself again, see why". Evidence (journal, systemd-oomd, the user manager):
+- 11:31:35 and 12:28:49: `systemd-oomd killed 333 / 254 process(es)` in `app-com.anthropic.Claude-<pid>.scope`,
+  "memory used 66993283072 / total 66993283072 and swap used 120691113984 / total 133987753984 being more than 90 %".
+  The scope's peaks: 41.6 G memory + 79.3 G swap (first), 42.1 G + 79.1 G (second, reached 2 min 24 s after the app
+  started: 12:26:28 to 12:28:52, with 2 min 46 s of CPU). No kernel OOM kill, no core dump of the app.
+- Everything an agent starts from its shell is in that scope (only systemd-run / heavy.sh jobs leave it).
+- The whip worker's newest binary was `state_web_yank_generic_replay` (built 11:30:09, 85 s before the first kill);
+  the second kill came two minutes after I resumed that worker, which reruns its work in progress.
+- Reproduced under a cap: `systemd-run --user --slice=swarm.slice -p MemoryMax=3G -p MemorySwapMax=0` of that binary:
+  "Consumed 855ms CPU time over 904ms wall clock time, 3G memory peak", result oom-kill. So it allocates about 3 GB a
+  second without end; 62 G of RAM and 79 G of swap take it a minute or two.
+Inferred, not proven: that no other process contributed (the journal does not list the scope's processes by size).
+Lost: the two workers' in-flight turns (whip round seven's uncommitted files are in its worktree; the finisher
+camera round five had committed nothing), and my own turn in progress both times. Nothing on main.
+Done: `tools/capped.sh` (a transient scope in swarm.slice, MemoryMax 8 G by default, no swap): the same binary under
+it at 2 G exits 137 in a second with the machine's memory flat. AGENTS.md has the rule; worker briefs carry it. The
+built runaway binary is deleted; its source is the worker's uncommitted work, to be fixed there.

@@ -163,6 +163,13 @@ A plain `systemd-run --user` lands in app.slice, and tools/strays.sh then moves 
 so `systemctl --user stop <unit>` no longer stops them and they outlive the agent. Keep machine load < 15: check
 `uptime` before starting parallel runs; load reached 34 on 2026-10-06 with several agents running sweeps at once.
 
+## Memory cap on everything an agent runs (2026-10-11)
+Run every test, oracle, replay, mutant run and analysis script as `tools/capped.sh <command>` (its own scope in
+swarm.slice, 8 GB, no swap; `CAPPED_GB=N` for more; big jobs on recordings: `tools/heavy.sh`). A command started
+plainly from an agent's shell lives in the Claude app's cgroup: on 2026-10-11 a replay under development allocated
+3 GB a second there, RAM and swap filled, and systemd-oomd killed the app with every agent in it, twice (11:31, 12:28;
+docs/log/claude-phase1.md "(19)"). Builds are exempt (ccache and ninja bound them). A brief for a worker says this.
+
 ## Phase 1 finishing scope (user, 2026-10-10)
 What Phase 1 still has to deliver, and nothing else. Peter's moveset only (no Miles for now). No gadget kit ("we do not
 care about gadgets for phase 1"). User: "phase 1 is only peter for now, fixing the known defects, finishers and takedowns."
