@@ -1014,6 +1014,10 @@ void handle(long id, const std::vector<std::string>& a) {
         // one_hit [0|1]: the one-hit rule (msm2host::g_oneHit) off / on; replies the setting
         if (a.size() > 1) msm2host::g_oneHit = n(a, 1) != 0;
         reply(id, "ok", fmt("one_hit=%d", int(msm2host::g_oneHit)));
+    } else if (c == "finishers") {
+        // finishers [0|1]: the active finisher's gate (msm2host::g_finishers); replies the setting
+        if (a.size() > 1) msm2host::g_finishers = n(a, 1) != 0;
+        reply(id, "ok", fmt("finishers=%d", int(msm2host::g_finishers)));
     } else if (c == "focus") {
         // focus <amount>: adds focus to the hero's bars (100 a bar) at the next hosted combat frame
         if (a.size() > 1) msm2host::g_focusGain = float(n(a, 1));

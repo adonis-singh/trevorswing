@@ -231,3 +231,19 @@ lock delay `>` for `>=` (2,742), the percent test `>` for `>=` (3,909), `lo & hi
 (9,235), BarsAvailable off by one (341,788): caught. Two survive and are equivalent: MoveBars' `*open >= avail - 1`
 as `>= avail` (the loop's own bound and the clamp after it give the same open bar) and the bonus events' `full2 <=
 before` as `<` (line 144 has already returned when the full count is unchanged).
+
+### Lead review of round two (2026-10-11)
+Reran finisher_tracker_oracle (1M cases, 22,880,760 checks, 0 mismatches), finisher_tracker_replay (24,968, 0),
+wamuser_combo_oracle (1M, 12,599,492, 0), wam_picker_oracle update (200k, 600,000, 0), finisher_press_host (PASS).
+Three mutants of my own at 300k cases, all caught: FinisherHit's flag test bit 8 for 4 (126,501 mismatches),
+FinisherEnd's first-attack test without the flag guard (74,726), NodeCanKill negated (300,000).
+
+First live press (session finisher-gta-20261011-08*, `combat_check.py --peds 1 --presses 1 --button Y,B --hold 0.15
+--focus 300 --dist 1.8`; the new ctl commands `focus <amount>` and `finishers 1`): `idle:45 melee_synced:15 gta:180`,
+then a fatal hand-back: "AnimImpactEventManager no-target hit 0xaf9be0 / 0xaf55e0 is not hosted". So the press is
+buffered, the target picked, the graph reaches FinisherGround and HostMeleeSynced starts the move; it stops at
+port/melee/anim_impact.cpp Component::Fire, where the finisher clip's NoTargetTime is reached with kind 2 / 5 and a
+move. That hit is the next port. Until it is hosted the finisher is gated off in play (traversal.h g_finishers,
+HostWam's FinisherAllowed; finisher_press_host checks the gate): full bars and Y+B would otherwise hand back to GTA.
+Take dev/finisher-5 is recorded for it with re/specs/enemyreact/finisher_impact.spec (the impact manager's Init, kind,
+fire, 0xaf9be0, 0xaf55e0, 0xaf61f0) and finisher_tracker.spec.
