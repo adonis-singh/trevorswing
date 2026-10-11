@@ -462,6 +462,13 @@ int main(int argc, char** argv) {
     for (uint8_t& b : c.idxBytes) b = uint8_t(r.next());
     c.outCls = r.next();
     put<uint64_t>(w.outMsg, c.outCls);
+    if (r.chance(4)) c.tsm = g.sinceMessage;  // the boundary of the keep-alive window
+    if (r.chance(4)) {  // phase 4 with the spin ending exactly minRemain after the graph time
+      w.local[0][kAtlPhase] = 4;
+      put<float>(w.local[0] + 0x37c, g.minRemain), c.gt = 0.0f;
+      put<float>(w.local[0] + 0x388, 1.0f);
+      w.proc[0x39c] &= 0xfe;
+    }
     // components
     put<uint32_t>(w.entity + 0x10, uint32_t(r.next()));
     if (r.chance(30)) put<float>(w.wam + 0xd0, c.hero[0] + rpos(r) * 0.01f), put<float>(w.wam + 0xd4, c.hero[1] + rpos(r) * 0.01f), put<float>(w.wam + 0xd8, c.hero[2] + rpos(r) * 0.01f);
