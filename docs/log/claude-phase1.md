@@ -4,6 +4,19 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
 
 ## Handoff
 
+PAUSED by the user on 2026-10-11 evening ("you can pause trevorswing work for now"). Nothing of this project runs: games
+stopped, locks free, both workers stopped, no claude-* units. This note is committed on branch claude-phase1 only (not
+merged: no headcheck build during the pause). To resume:
+- claude-yankport round eight (the Web Whip: the generic pull's per-frame virtuals with oracles, HostWebWhip,
+  tests/host/webwhip_host.cpp) was stopped mid-work while wiring the host into Ported. Its commits are on branch
+  claude-yankport (head a1e508764), one file uncommitted in data/worktrees/claude-yankport; nothing reviewed or merged.
+  Resume that worker from its transcript or brief a fresh one from its log's "Round eight".
+- claude-finisher round eleven (who posts the finisher's slow-motion event and each move's numbers; the brief's table
+  of the takes' windows is in section (24) item 3) was stopped right after its start: nothing done.
+- User's verdicts in ~/Desktop/trevorswing-feedback/README.txt: 01 v2, 02 and 03 v4 accepted ("yes now looks good").
+- Open on the finisher: per-move slow motion, hit pause, rumble, sound, web lines; the take's pair 0.3 m lower after
+  frame 70 of Kill_v23 (unexplained). The synced throw's guest still lacks the root-block / Motion fix of section (23).
+
 State on 2026-10-11 07:45 (lead, Claude). Read AGENTS.md "Phase 1 finishing scope" first.
 - On main and working in the kept game: one-hit melee with MSM2's reactions, spider sense and bullet dodges, the strike
   on vehicles and objects (ours), the RB web shooter on the ground (sections (4), (5): MSM2's hero state, homing
