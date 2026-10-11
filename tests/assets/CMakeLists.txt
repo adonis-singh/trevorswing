@@ -15,6 +15,10 @@ add_executable(animclip_oracle animclip_oracle.cpp)
 target_link_libraries(animclip_oracle PRIVATE swingoracle)
 add_test(NAME animclip_oracle COMMAND animclip_oracle)
 
+add_executable(clip_variable_oracle clip_variable_oracle.cpp)
+target_link_libraries(clip_variable_oracle PRIVATE swingoracle)
+add_test(NAME clip_variable_oracle COMMAND clip_variable_oracle)
+
 add_executable(clip_events_test clip_events_test.cpp)
 target_include_directories(clip_events_test PRIVATE ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host
                                                   ${PROJECT_SOURCE_DIR}/volumes/runtime)

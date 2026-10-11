@@ -21,6 +21,22 @@ struct JointPose {
   uint32_t exponent;
 };
 
+// A named curve of a clip (the "variables" the clip's graph publishes: the camera clips carry the lens 0x3ea1c1a6 and four depth-of-field values). Section
+// 0x14014cb6 holds 40-byte records over the key data of section 0x116eb684; 0x28b6a50 rewrites each record in place. File record: u32 hash at +0, u8 components at
+// +0x14, u8 flags at +0x15, u16 key count at +0x20, u32 data offset at +0x10 into the key section. Flags bit 0: uniformly spaced keys (the clip's frame rate),
+// Catmull-Rom (0x28bc1a0); bit 1: timed keys (0x28bbcd0, not ported: Fail). All 1367 camera clips of the install have bit 0 and one component per key.
+struct ClipVariable {
+  uint32_t hash;
+  uint8_t flags, components;
+  uint16_t keys;
+  const float* data;  // keys * components floats
+};
+
+// 0x28bbc80 / 0x28bc1a0: the curve at t seconds (out gets 4 floats, the components not written 0). clipFlags are the clip header's +8 (bit 5: loops), fps and duration its
+// +0xc / +0x10: t is clamped to 0 .. duration (vmaxss, vminss), times fps, floor and fraction; Catmull-Rom over the keys around the floor (clamped at both ends, or wrapped in a
+// looping clip). Components above 4 are not ported (the original writes past its 16-byte result).
+void SampleClipVariable(float out[4], uint32_t clipFlags, float fps, float duration, const ClipVariable& v, float t);
+
 class AnimClip {
  public:
   // Which frames 0x28b8c60 samples: the bulk part's (DAT1 section 0x02EA708A after the clip's DAT1, at the header's
@@ -45,6 +61,10 @@ class AnimClip {
   const uint8_t* BaseRecords() const { return base_.data(); }
   // The root motion track (section 0xE08AA35F: u8 packing, u8 flags, u16 records, ...), empty when absent.
   std::span<const uint8_t> Motion() const { return motion_; }
+  // The clip's variable curves in record order (section 0x14014cb6; 0x28b6a50 keeps at most 0x40 for the output table).
+  std::span<const ClipVariable> Variables() const { return variables_; }
+  // The first of the first 0x40 records named hash sampled at t (0x28cbff0 over the table 0x293c220 builds); false when the clip has none.
+  bool Variable(uint32_t hash, float t, float out[4]) const;
 
   // Pose at t seconds: out gets the joints rounded up to 4 (identity padding), mask one byte per out joint (0xff,
   // the clip's mask value, 0 for padding). A clip without joints gives none (0x28c5b40 writes only the index end).
@@ -64,6 +84,7 @@ class AnimClip {
   std::span<const uint32_t> hashes_;
   std::span<const uint8_t> base_;      // joints x 16 B, overrides x 32 B, masks x 4 B
   std::span<const uint8_t> motion_;
+  std::vector<ClipVariable> variables_;
   std::span<const uint32_t> offsets_;  // byte offset into the integer pose per channel
   std::span<const uint8_t> widths_;    // bits - 1 (low nibble), shift (high nibble)
   std::span<const uint8_t> stream_;

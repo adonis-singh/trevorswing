@@ -79,6 +79,15 @@ AnimClip::AnimClip(std::vector<uint8_t> asset, Frames part) : asset_(std::move(a
   motion_ = d.Find(0xE08AA35F);
   const uint8_t* end = d.base + d.size;
   hasBulk_ = end < asset_.data() + asset_.size();
+  {  // 0x28b6a50's variable records: 40 bytes each, the key data pointer is the key section's base plus the record's offset
+    const auto records = d.Find(0x14014cb6), keys = d.Find(0x116eb684);
+    for (size_t o = 0; o + 40 <= records.size(); o += 40) {
+      const uint8_t* r = records.data() + o;
+      const uint32_t at = Get<uint32_t>(r + 0x10);
+      if (at > keys.size()) Fail("variable keys outside their section");
+      variables_.push_back({Get<uint32_t>(r), r[0x15], r[0x14], Get<uint16_t>(r + 0x20), reinterpret_cast<const float*>(keys.data() + at)});
+    }
+  }
   if (joints == 0) return;
 
   hashes_ = As<uint32_t>(d.Section(0xA3B26640), joints);
@@ -110,6 +119,73 @@ AnimClip::AnimClip(std::vector<uint8_t> asset, Frames part) : asset_(std::move(a
   stream_ = bulk ? Dat1(std::span<const uint8_t>(end, asset_.data() + asset_.size())).Section(0x02EA708A)
                  : d.Section(0x8A9598E1);
   if (stream_.size() % frameBytes_ != 0) Fail("stream not a whole number of frames");
+}
+
+void SampleClipVariable(float out[4], uint32_t clipFlags, float fps, float duration, const ClipVariable& v, float t) {
+  out[0] = out[1] = out[2] = out[3] = 0.0f;
+  if (v.flags & 1) {
+    if (v.components > 4) Fail("variable with more than 4 components");
+  } else if (v.flags & 2) {
+    Fail("timed-key variable 0x28bbcd0 not ported");
+  } else {
+    return;
+  }
+  // 0x28bc1a0: t = min(max(t, 0), duration) * fps, i = floor(t), f = t - i
+  const sf x = fmin_sse(fmax_sse(sf(t), sf(0.0f)), sf(duration)) * sf(fps);
+  const sf fl = simd::cvtss_f32(simd::round_ss<simd::kRoundFloor>(simd::setzero_ps(), simd::set_ss(x.v)));
+  const sf f = x - fl;
+  const int32_t i = simd::cvttss_si32(simd::set_ss(fl.v));
+  const int32_t n = v.keys, c = v.components;
+  if (n < 2) {
+    if (n == 1)
+      for (int k = 0; k < c; ++k) out[k] = v.data[k];
+    return;
+  }
+  int32_t i1, i0, i2, i3;
+  if (!(clipFlags & 0x20)) {
+    i1 = std::min(std::max(i, 0), n - 1);
+    i0 = std::max(i1 - 1, 0);
+    i2 = std::min(i1 + 1, n - 1);
+    i3 = std::min(i1 + 2, n - 1);
+  } else {
+    i1 = i % n;
+    i2 = n - 1 <= i1 ? 0 : i1 + 1;
+    i0 = (i1 < 1 ? n : i1) - 1;
+    i3 = n - 1 <= i2 ? 0 : i2 + 1;
+  }
+  const sf f2 = f * f, f3 = f2 * f;
+  const sf w0 = (((f2 + f2) - f3) - f) * sf(0.5f);
+  const sf w1 = (f3 * sf(3.0f) - f2 * sf(5.0f)) * sf(0.5f) + sf(1.0f);
+  const sf w2 = ((f2 + f2) - f3 * sf(3.0f) * sf(0.5f)) + f * sf(0.5f);
+  const sf w3 = (f3 - f2) * sf(0.5f);
+  if (c == 4) {  // the original sums four-component keys in vector registers (operand order matters only for NaN payloads)
+    const auto row = [&](int index) { return simd::loadu_ps(v.data + index * 4); };
+    simd::f32x4 s = simd::setzero_ps();
+    s = simd::add_ps(simd::mul_ps(simd::set1_ps(w0.v), row(i0)), s);
+    s = simd::add_ps(s, simd::mul_ps(simd::set1_ps(w1.v), row(i1)));
+    s = simd::add_ps(s, simd::mul_ps(simd::set1_ps(w2.v), row(i2)));
+    s = simd::add_ps(s, simd::mul_ps(simd::set1_ps(w3.v), row(i3)));
+    simd::storeu_ps(out, s);
+    return;
+  }
+  for (int k = 0; k < c; ++k) {
+    sf s = sf(0.0f);
+    s = w0 * sf(v.data[i0 * c + k]) + s;
+    s = w1 * sf(v.data[i1 * c + k]) + s;
+    s = w2 * sf(v.data[i2 * c + k]) + s;
+    s = w3 * sf(v.data[i3 * c + k]) + s;
+    out[k] = float(s);
+  }
+}
+
+bool AnimClip::Variable(uint32_t hash, float t, float out[4]) const {
+  const size_t n = std::min<size_t>(variables_.size(), 0x40);
+  for (size_t k = 0; k < n; ++k)
+    if (variables_[k].hash == hash) {
+      SampleClipVariable(out, flags, fps, duration, variables_[k], t);
+      return true;
+    }
+  return false;
 }
 
 sf AnimClip::IntegerPose(float t, bool vector, std::vector<int32_t>& a, std::vector<int32_t>& b, std::vector<uint8_t>& mask) const {
