@@ -55,3 +55,7 @@ add_test(NAME anim_mover_pose_oracle COMMAND anim_mover_pose_oracle)
 add_executable(anim_mover_vf13_oracle anim_mover_vf13_oracle.cpp)
 target_link_libraries(anim_mover_vf13_oracle PRIVATE msm2port swingoracle)
 add_test(NAME anim_mover_vf13_oracle COMMAND anim_mover_vf13_oracle)
+
+# Replay of the ported mover functions on dev/finisher-feel-3 (the camera hooks of re/specs/enemyreact/finisher_feel.spec).
+add_executable(anim_mover_replay anim_mover_replay.cpp)
+target_link_libraries(anim_mover_replay PRIVATE msm2port tsrec)

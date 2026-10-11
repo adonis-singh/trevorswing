@@ -133,6 +133,7 @@ hook ts_comp 28a42c0
 hook cc_mupd 99b7a0
   pre  regs
   pre  self   rcx 0x600
+  pre  def128 [[rcx+0x128]] 0x80
   post self   @rcx 0x600
   post xf     [[@rcx+0x10]] 0x40
 
@@ -172,3 +173,13 @@ hook cc_vf14 99d0a0
   pre  self   rcx 0x600
   pre  xf     [[rcx+0x10]] 0x40
   post xf     [[@rcx+0x10]] 0x40
+
+# ---- round seven: what dev/finisher-feel-3 did not dump -----------------------------------------------------------------------------------
+# cc_mupd's def128: the object at mover +0x128 (NOT the pick's def): LookDirection 0x9a02f0 reads +0x38 .. +0x50 of it (distance range, speed range, rates, slerp weight).
+# The camera clip's pose state each frame: 0x28cba80(anim component, out): the two transforms (quat at +4, vec3 at +0x14, quat at +0x24, vec3 at +0x34) base vf13 composes
+# into the camera's pose; the host's clip sample must reproduce them. Called from base vf13 (0x3347ed0) and 0x3348d90's neighbours.
+hook cc_animstate 28cba80
+  pre  regs
+  pre  ret    rsp 8
+  post st     @rdx 0x80
+# The hero's up vector LookDirection reads (component 0xc22b320 at +0x60c) is not dumped: it is the world up on a level hero (the replay assumes it).
