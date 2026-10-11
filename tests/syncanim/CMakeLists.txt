@@ -8,11 +8,11 @@ difftest(syncanim_game_oracle game_oracle.cpp)
 target_link_libraries(syncanim_game_oracle PRIVATE swingoracle)
 difftest(syncanim_init_oracle init_oracle.cpp)
 target_link_libraries(syncanim_init_oracle PRIVATE swingoracle)
-# Replay of the anchor solve on the recorded calls of 0x36a25d0 (dev/enemyreact-2, -5, -6).
+# Replay of the anchor solve on the recorded calls of 0x36a25d0 (dev/enemyreact-2, -5, -6; hook sam_solve, and dev/finisher-feel-4: hook cc_solve).
 add_executable(syncanim_sam_solve_replay sam_solve_replay.cpp)
 target_link_libraries(syncanim_sam_solve_replay PRIVATE msm2port tsrec)
 add_test(NAME syncanim_sam_solve_replay COMMAND syncanim_sam_solve_replay ${TS_RECORDINGS_DIR} dev/enemyreact-2
-         dev/enemyreact-5 dev/enemyreact-6)
+         dev/enemyreact-5 dev/enemyreact-6 dev/finisher-feel-4)
 # Replay of the manager's creation on the hero Starts of dev/syncanim-host-1 / -2 (the Prius from the recorded AddGuest dump and the state).
 add_executable(syncanim_init_replay init_replay.cpp)
 target_link_libraries(syncanim_init_replay PRIVATE msm2port tsrec)
@@ -42,3 +42,7 @@ if(NOT CMAKE_CROSSCOMPILING)
   add_test(NAME syncanim_host_take_test_2 COMMAND syncanim_host_take_test ${TS_RECORDINGS_DIR} ${PROJECT_SOURCE_DIR}/data/anim/graph
                    $ENV{HOME}/Games/MSM2 dev/syncanim-host-2)
 endif()
+# Which moves of Peter's WAM graph name an anchor modifier (the HeroStateType's +0xaf / +0xb8).
+add_executable(syncanim_modifier_survey modifier_survey.cpp)
+target_link_libraries(syncanim_modifier_survey PRIVATE msm2port)
+add_test(NAME syncanim_modifier_survey COMMAND syncanim_modifier_survey ${PROJECT_SOURCE_DIR}/data/gta/tuning/wam_peter.twam)
