@@ -17,6 +17,43 @@ uint32_t OwnerId(const uint8_t* mod) { return EntityView{Ld<const uint8_t*>(mod 
 
 }  // namespace
 
+void FixedDistanceCreate(uint8_t* mod, const float* prius, SyncedEnv& env) {
+  St<uint32_t>(mod + kModifierStart, Ld<uint32_t>(reinterpret_cast<const uint8_t*>(prius)));
+  St<uint32_t>(mod + kFixedDistanceEnd, Ld<uint32_t>(reinterpret_cast<const uint8_t*>(prius) + 4));
+  // The entity's component of a class: its table (+0x80) when the selector ushort at +0x88 is nonzero, else its list (+0x58).
+  const uint8_t* const ent = Ld<const uint8_t*>(mod + kFixedDistanceEntity);
+  const bool table = Ld<uint16_t>(ent + 0x88) != 0;
+  const auto handleOf = [&](uint32_t cls) -> uint32_t {
+    const uint8_t* const c = static_cast<const uint8_t*>(table ? env.ComponentFromTable(ent + 0x80, cls) : env.ComponentFromList(ent + 0x58, cls));
+    return c != nullptr ? Ld<uint32_t>(c + 0x1c) : 0u;
+  };
+  St<uint32_t>(mod + kModifierManager, handleOf(kSyncedManagerBase));
+  St<uint32_t>(mod + kModifierAnim, handleOf(kSyncedAnimComponent));
+  mod[kModifierFlags] &= 0xfc;
+  St<uint32_t>(mod + kFixedDistanceVertical, Ld<uint32_t>(reinterpret_cast<const uint8_t*>(prius) + 0xc));
+  mod[kModifierFlags] &= 0xfd;
+  St<uint32_t>(mod + kFixedDistanceHorizontal, Ld<uint32_t>(reinterpret_cast<const uint8_t*>(prius) + 8));
+  St<float>(mod + kFixedDistanceHorizontalScale, -1.0f);
+  St<float>(mod + kFixedDistanceVerticalScale, -1.0f);
+}
+
+bool FixedDistanceUpdate(uint8_t* mod, float, SyncedEnv& env) {
+  mod[kModifierFlags] &= 0xfd;
+  void* const manager = env.Resolve(reinterpret_cast<const uint32_t*>(mod + kModifierManager));
+  void* const anim = env.Resolve(reinterpret_cast<const uint32_t*>(mod + kModifierAnim));
+  if (manager == nullptr || anim == nullptr) return false;
+  const float t = env.LayerTime(anim, 0);
+  if (!(t >= Ld<float>(mod + kModifierStart))) return true;  // before the window (or a NaN time)
+  const uint8_t flags = mod[kModifierFlags];
+  if ((flags & 1) != 0) {
+    const float end = Ld<float>(mod + kFixedDistanceEnd);
+    if (end >= 0.0f && t >= end) return false;  // an initialised component past its end
+  }
+  mod[kModifierFlags] = flags | 2;
+  FixedDistanceEnable(mod, *static_cast<SyncedAnimManager*>(manager));
+  return true;
+}
+
 bool FixedDistanceInit(uint8_t* mod, SyncedAnimManager& m, SyncedEnv& env) {
   Participant* const rec = FindParticipant(m, int(OwnerId(mod)));
   void* const comp = rec != nullptr ? env.Resolve(&rec->handle) : nullptr;

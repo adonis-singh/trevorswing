@@ -237,6 +237,9 @@ constexpr size_t kModifierFlags = 0x98;
 constexpr size_t kFixedDistanceSize = 0xb0, kFixedDistanceEntity = 0x10, kFixedDistanceEnd = 0x94, kFixedDistanceHorizontal = 0xa0,
                  kFixedDistanceVertical = 0xa4, kFixedDistanceHorizontalScale = 0xa8, kFixedDistanceVerticalScale = 0xac;
 constexpr uint32_t kFixedDistanceType = 0xdfd5e633;  // the HeroStateType modifier object's type hash (+8)
+// The base class (SyncedAnimAnchorModifierBase) fields: +0x48 / +0x4c the handles of the owner's manager and anim components, +0x90 the window start (+0x94 its end).
+constexpr size_t kModifierManager = 0x48, kModifierAnim = 0x4c, kModifierStart = 0x90;
+constexpr uint32_t kSyncedManagerBase = 0xc24eb60;  // ClassInfo SyncedAnimManager (the entity's manager component)
 
 // The entity record the anim registry (0xba9da60) maps a handle to (0x28b6720): the manager reads its flags (+4,
 // bit 25 = 0x2000000), byte +0x36c, the graph pointer +0x50 and the embedded graph at +0x58.
@@ -414,6 +417,15 @@ void FixedDistanceEnable(uint8_t* mod, SyncedAnimManager& m);
 // accumulated root travel (+0x54c .. +0x554) scaled by the factors and turned by the owner object's frame. owner: the anim component the participant's
 // handle resolves to. The frame of an owner without an object is .data 0xa019980 / 0xa0199a0, the identity matrix at run time (the static image holds zeros).
 Mat4 FixedDistanceSolve(const uint8_t* mod, const SyncedAnimManager& m, const Mat4& anchor, const uint8_t* owner);
+
+// vf +0x00 0x16eb3b0 with the base's 0x369bc40: the component filled in from its Prius {start, end, horizontal, vertical}: the window times (+0x90 / +0x94),
+// the handles of the owner entity's SyncedAnimManager component (+0x48, class 0xc24eb60) and anim component (+0x4c, class 0xba9e3a0; 0 when the entity has
+// none), the distances (+0xa0 / +0xa4), the factors -1 and the enabled and initialised flags cleared. mod +0x10 (the entity record) is set by the caller.
+void FixedDistanceCreate(uint8_t* mod, const float* prius, SyncedEnv& env);
+// The base's per-frame update 0x369bf80 (the batch update 0x16eb900 calls it for each live component of the class): clears the enabled flag, destroys the
+// component (false) when the manager or anim component is gone or its end time has passed (once initialised), and inside its window [start, end) sets the
+// flag and runs vf +0x50 (FixedDistanceEnable) with the manager.
+bool FixedDistanceUpdate(uint8_t* mod, float dt, SyncedEnv& env);
 
 // ---- the clip events (port/syncanim/clip_ranges.cpp) ---------------------------------------------------------------
 float EventTime(const EventList& list, uint32_t hash, float from, float to);                  // 0x3257200, -1 without

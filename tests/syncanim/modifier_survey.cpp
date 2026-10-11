@@ -48,7 +48,11 @@ int main(int argc, char** argv) {
     std::snprintf(key, sizeof key, "state %08x flag %u modifier %08x", type, flag, modType);
     count[key]++;
     if (modType != 0 && modType != 0xdfd5e633) unported++;
-    if (flag || mod) std::printf("%-48s state %08x +0xaf %u +0xb8 %p modifier type %08x\n", std::string(name).c_str(), type, flag, (const void*)mod, modType);
+    if (flag || mod) {
+      const uint8_t* cfg = synced ? Get<const uint8_t*>(hst, 0xb0) : nullptr;  // the config object AddAnchorModifier copies its distances from
+      std::printf("%-48s state %08x +0xaf %u +0xb8 %p modifier type %08x, config %p: +0x28 %g +0x2c %g\n", std::string(name).c_str(), type, flag, (const void*)mod, modType,
+                  (const void*)cfg, cfg ? Get<float>(cfg, 0x28) : 0.0f, cfg ? Get<float>(cfg, 0x2c) : 0.0f);
+    }
   }
   for (const auto& [k, v] : count) std::printf("%4d  %s\n", v, k.c_str());
   std::printf("%d moves name a modifier the port does not cover\n", unported);
