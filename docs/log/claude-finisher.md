@@ -107,8 +107,9 @@ Guesses and things I could not explain:
   this oracle recomputes it with the original's formula.
 - `Gain()` reads the segment arrays past their count the way the original does (`FocusConfig::segments` must have at least `bars` entries).
 
-Wall clock: recon and reading about 1.5 h, tracker port + oracle + 70 mutants 1 h, focus port + oracle + mutants 1.5 h (the mutant runs, 25 s a mutant,
-ran detached).
+Wall clock: the round took about 50 minutes (07:17 to 08:05 on 2026-10-11): reading and the tracker port with its oracle about 20 minutes, the
+detached mutant runs 12 minutes (tracker, 70 mutants) and about 30 minutes (focus, 57 + 15 + 1, many of them waiting on the oracle's 60 s timeout), the
+focus port and oracle about 15 minutes. One oracle run of 1,000,000 cases: 8 s (tracker), 1.3 s (focus).
 
 ## Handoff
 
