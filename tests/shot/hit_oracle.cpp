@@ -51,8 +51,8 @@ enum Call : uint32_t {
   kNotify, kAddComponent, kImpulse, kPostEvent, kHit48, kLanded, kDestroy, kSimple
 };
 // Class RVAs by index (the test's component table) and the objects of one case.
-constexpr uint32_t kClasses[] = {kClsHitCheck, kClsBotMarker, kClsHeadshotMap, kClsShooterWeapons, kClsWebbedTracker, kClsBlackboard, kClsPassive, kClsTargetHit, kClsShooterHits,
-                              kClsFlagShot, kClsImpulseTarget};
+constexpr uint32_t kClasses[] = {kClsInvestigateStimulus, kClsVenomBossBot, kClsTargetData, kClsHeroLocal, kClsWebbedTracker, kClsCooldown, kClsAwareness, kClsBot, kClsWebShooterSplashZonePerk,
+                              kClsBreakable, kClsKickable};
 constexpr int kNumClasses = sizeof kClasses / sizeof *kClasses;
 constexpr uint32_t kHashes[] = {kFieldDistance, kFieldTarget, kFieldJointIndex, kFieldHitNormal, kFieldHitVelocity, kFieldHitPosition};
 constexpr int kNumHashes = sizeof kHashes / sizeof *kHashes;
@@ -434,7 +434,7 @@ int main(int argc, char** argv) {
     put<void*>(c.target, r.chance(88) ? c.targetObj : nullptr);
     c.targetObj[0x5f] = r.chance(85) ? 0 : uint8_t(r.next());
     put<void*>(c.targetObj + 0x80, c.hasSkeleton ? c.skeleton : nullptr);
-    put<void*>(c.comps[classIndex(kClsShooterWeapons)] + 0x108, r.chance(85) ? c.hand : nullptr);
+    put<void*>(c.comps[classIndex(kClsHeroLocal)] + 0x108, r.chance(85) ? c.hand : nullptr);
     put<void*>(c.hand + 0x78, r.chance(85) ? c.state : nullptr);
     // the webbed tracker comp: a ratio around 0.65 now and then
     for (uint32_t off : {0x54u, 0x58u}) put<float>(c.comps[classIndex(kClsWebbedTracker)] + off, r.chance(30) ? pick(r) : r.uni(0.0f, 10.0f));

@@ -73,23 +73,23 @@ constexpr uint32_t kFieldHitPosition = 0x568973e3;  // vec3 "HitPosition"
 constexpr uint32_t kMsgCollision = 0xd930bcb2, kMsgLand = 0x98901568, kMsgBounce = 0xbc44ba3e, kMsgSurface = 0x147079e0;
 constexpr uint32_t kEventAlertEnemies = 0x90420494;  // GadgetAlertEnemiesEvent
 
-// Component classes by .data RVA (the ClassInfo the lookup compares).
+// Component classes by .data RVA (the ClassInfo the lookup compares; names from data/re/classinfo.tsv).
 enum ClassId : uint32_t {
-  kClsHitCheck = 0xadf8f90,      // a component whose +0x68 bit 0 (ComponentFlag) makes the hit ignore the tier
-  kClsBotMarker = 0xae64540,     // present on a bot: the shot is flagged +0x20
-  kClsHeadshotMap = 0xc24ffc0,   // joint -> hit-zone slots (the headshot test)
-  kClsShooterWeapons = 0xb1eff90,
-  kClsWebbedTracker = 0xb87d740,  // StatusEffectTrackerWebbed (ClassInfo): +0x54 web amount, +0x58 its limit; the hit sets +0x439 above a ratio of 0.65
-  kClsBlackboard = 0xc205e40,
-  kClsPassive = 0xc1e5a70,
-  kClsTargetHit = 0xad6ec60,
-  kClsShooterHits = 0xb6b9900,
-  kClsFlagShot = 0xc1fdb30,      // a target that ends the shot (flag +1)
-  kClsImpulseTarget = 0xc225640, // a target that takes the kick
-  kClsKickState = 0xadf92a0      // the component the kick creates on the target (0x28a42c0)
+  kClsInvestigateStimulus = 0xadf8f90,  // +0x68 bit 0 (ComponentFlag) set: the hit only raises the stimulus and the action is skipped while its amounts are ~0
+  kClsVenomBossBot = 0xae64540,         // present: the shot is flagged +0x20 (it hit a Venom boss)
+  kClsTargetData = 0xc24ffc0,           // the target's hit zones (the headshot test) / "is a target"
+  kClsHeroLocal = 0xb1eff90,            // the shooter's hero component: [+0x108] -> [+0x78] -> its state kind (4 = web shooter out)
+  kClsWebbedTracker = 0xb87d740,        // StatusEffectTrackerWebbed: +0x54 web amount, +0x58 its limit; the hit sets +0x439 above a ratio of 0.65
+  kClsCooldown = 0xc205e40,             // CooldownComponent: the "Attack Delay" personal cooldown
+  kClsAwareness = 0xc1e5a70,            // AwarenessBase: 0x329f0b0 == 0 is "passive" (HitPassiveIsQuiet)
+  kClsBot = 0xad6ec60,                  // "Bot": the target is an enemy bot
+  kClsWebShooterSplashZonePerk = 0xb6b9900,  // the shooter's perk: RegisterHit 0x159f8a0 counts hits and raises WebShooterSplashZoneEvent
+  kClsBreakable = 0xc1fdb30,            // BreakableComponent: hitting one ends the shot (flag +1)
+  kClsKickable = 0xc225640,             // KickableComponent: the target is kicked along the reversed HitNormal
+  kClsValidKickableAlert = 0xadf92a0    // the component the kick adds to the target (0x28a42c0)
 };
 
-// The "Attack Delay" blackboard entry the hit writes (0x3383690): the name, its hash and the value (0xc bytes after the name pointer).
+// The "Attack Delay" entry the hit writes into the target's CooldownComponent (0x3383690): the name, its hash and the value.
 struct BlackboardFloat {
   const char* name;
   uint32_t hash;
@@ -116,7 +116,7 @@ struct HitEnv : ActorEnv {
   virtual void SetTemplateField(HitShot& shot, uint32_t hash, const void* data, uint32_t size) = 0;  // 0x3607a30 -> 0x426030(action + 0xa8, ...)
   virtual const uint8_t* ShotLookup(const uint32_t* handle) = 0;          // 0x29bd7b0: the weapon object
   virtual uint32_t ShooterWeaponKind(const uint8_t* weaponState) = 0;     // 0x1069280([[comp + 0x108] + 0x78]) (4 = the web shooter is out)
-  virtual float BlackboardGet(void* comp, uint32_t hash) = 0;             // 0x33832e0
+  virtual float BlackboardGet(void* comp, uint32_t hash) = 0;             // 0x33832e0 (CooldownComponent: the current value)
   virtual void BlackboardSet(void* comp, const BlackboardFloat* entry) = 0;  // 0x3383690
   virtual uint32_t PassiveQuery(void* comp) = 0;                          // 0x329f0b0 (0 = passive)
   virtual uint32_t WeaponType(const uint8_t* weapon) = 0;                 // weapon vf +0x210 (0xd3d7fd29 = web shooter)
@@ -138,7 +138,7 @@ struct MessageEnv : ActorEnv {
 void ShotWebShooterMessage(HitShot& shot, uint32_t hash, void* msg, MessageEnv& env);
 
 // BasicBullet::vf27 0x36076c0: "Collision" / "Land" run the hit (vf48) and the landing (vf29) and destroy the shot unless it only dies on a target that has no
-// kClsHeadshotMap component; "Bounce" and 0x147079e0 run both and stay; anything else goes to SimpleShot::vf27 0x36152c0.
+// kClsTargetData component; "Bounce" and 0x147079e0 run both and stay; anything else goes to SimpleShot::vf27 0x36152c0.
 struct BulletEnv : ActorEnv {
   virtual void Hit(HitShot& shot, void* msg) = 0;                                    // shot vf48 (+0x180)
   virtual void Landed(HitShot& shot, void* msg) = 0;                                 // shot vf29 (+0xe8)

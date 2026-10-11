@@ -30,16 +30,16 @@ uint32_t PackHandle(const uint8_t* actor) {
   return ((uint32_t(Load<uint16_t>(actor, 8)) & 0x7ff) << 20) | (Load<uint32_t>(actor, 0xc) & 0xfffff);
 }
 
-// The three compares in front of both action calls: with the target flagged by kClsHitCheck the action runs only when a field is above 1e-4 (or unordered).
+// The three compares in front of both action calls: with the target flagged by kClsInvestigateStimulus the action runs only when a field is above 1e-4 (or unordered).
 bool ActionSkipped(bool flagged, const DamageAction& a) { return flagged && kEps >= a.f10 && kEps >= a.f24 && kEps >= a.f20; }
 
 // The shooter's hit register (0x159f8a0): for a web shooter shot that hit an actor which is not a bot, the shot's reversed travel direction (or the message's
-// HitNormal) and its position go to the shooter's kClsShooterHits component.
+// HitNormal) and its position go to the shooter's kClsWebShooterSplashZonePerk component.
 void RegisterRangedHit(HitShot& s, const uint8_t* actor, const uint8_t* owner, HitEnv& env) {
   const uint8_t* weapon = env.ShotLookup(&s.weapon);
   if (actor && !(s.flags & 0x20) && weapon && env.WeaponType(weapon) == kWebShooterWeapon) {
-    void* hitComp = Find(env, actor, kClsTargetHit);
-    void* shooterHits = hitComp ? Find(env, owner, kClsShooterHits) : nullptr;
+    void* hitComp = Find(env, actor, kClsBot);
+    void* shooterHits = hitComp ? Find(env, owner, kClsWebShooterSplashZonePerk) : nullptr;
     if (shooterHits) {
       // The hit direction defaults to the shot's reversed travel direction, the message's HitNormal replaces it.
       const uint8_t* body = Load<const uint8_t*>(s.actor, 0);
@@ -91,7 +91,7 @@ void ShotWebShooterHit(HitShot& s, void* msg, HitEnv& env) {
 
   bool flagged = false;
   if (actor) {
-    if (void* c = Find(env, actor, kClsHitCheck)) {
+    if (void* c = Find(env, actor, kClsInvestigateStimulus)) {
       if (env.ComponentFlag(c, 0)) {
         flagged = true;
         s.action->f40 = 0;
@@ -110,7 +110,7 @@ void ShotWebShooterHit(HitShot& s, void* msg, HitEnv& env) {
       if (obj && obj[0x5f] == 0) {
         if (const uint8_t* skeleton = Load<const uint8_t*>(obj, 0x80)) {
           if (const uint8_t* record = env.JointRecord(skeleton, joint)) {
-            if (void* comp = Find(env, actor, kClsHeadshotMap)) {
+            if (void* comp = Find(env, actor, kClsTargetData)) {
               const uint8_t index = env.HitZoneIndex(comp, Load<uint32_t>(record, 8));
               const uint8_t* zone = env.HitZone(comp, index, true);
               if (zone && zone[0xae] == 1) {
@@ -126,11 +126,11 @@ void ShotWebShooterHit(HitShot& s, void* msg, HitEnv& env) {
       }
     }
     if (!headshot) {
-      // No headshot: when the shooter holds the web shooter, a hurt target may be stunned and gets the shot's AttackDelay as a personal cooldown.
+      // No headshot: when the shooter holds the web shooter, a target whose web amount is above 0.65 of its limit gets the +0x439 flag, and the shot's AttackDelay becomes its personal cooldown (CooldownComponent).
       uint32_t ownerCopy = s.owner;
       const uint8_t* owner = env.ResolveActor32(&ownerCopy);
       if (owner) {
-        void* comp = Find(env, owner, kClsShooterWeapons);
+        void* comp = Find(env, owner, kClsHeroLocal);
         const uint8_t* hand = comp ? Load<const uint8_t*>(static_cast<const uint8_t*>(comp), 0x108) : nullptr;
         if (hand) {
           const uint8_t* state = Load<const uint8_t*>(hand, 0x78);
@@ -141,7 +141,7 @@ void ShotWebShooterHit(HitShot& s, void* msg, HitEnv& env) {
               if (v > sf(kRatio)) static_cast<uint8_t*>(ratio)[0x439] = 1;
             }
             if (!(0.0f >= s.attackDelay)) {
-              if (void* board = Find(env, actor, kClsBlackboard)) {
+              if (void* board = Find(env, actor, kClsCooldown)) {
                 const float current = env.BlackboardGet(board, kBlackboardAttackDelay);
                 const BlackboardFloat entry{"Attack Delay", kBlackboardAttackDelay, current > s.attackDelay ? current : s.attackDelay};
                 env.BlackboardSet(board, &entry);
@@ -156,14 +156,14 @@ void ShotWebShooterHit(HitShot& s, void* msg, HitEnv& env) {
   if (actor) {
     if (s.flags & 8) {
       // HitPassiveIsQuiet: a passive target is hit with kDamageDataQuietAttack.
-      if (void* passive = Find(env, actor, kClsPassive)) {
+      if (void* passive = Find(env, actor, kClsAwareness)) {
         if (env.PassiveQuery(passive) == 0) {
           const uint8_t one = 1;
           env.SetTemplateField(s, kTemplateQuietAttack, &one, 1);
         }
       }
     }
-    if (Find(env, actor, kClsBotMarker)) s.flags |= 0x20;
+    if (Find(env, actor, kClsVenomBossBot)) s.flags |= 0x20;
   }
 
   // A skip jumps to the second action's test (0x1692d45), past the hit register too.
@@ -187,7 +187,7 @@ void BasicBulletMessage(HitShot& s, uint32_t hash, void* msg, BulletEnv& env) {
     uint64_t handle = 0;
     if (const uint8_t* d = env.FindField(kFieldTarget)) env.ReadField(*d, &handle, 8);
     bool onTarget = false;
-    if (const uint8_t* actor = env.ResolveEntity(&handle)) onTarget = Find(env, actor, kClsHeadshotMap) != nullptr;
+    if (const uint8_t* actor = env.ResolveEntity(&handle)) onTarget = Find(env, actor, kClsTargetData) != nullptr;
     if (!(s.onlyDestroyOnTarget & 1) || onTarget) env.DestroyShot(s);
     return;
   }
@@ -202,7 +202,7 @@ void ShotWebShooterMessage(HitShot& s, uint32_t hash, void* msg, MessageEnv& env
     bool targetIsBot = false;  // [rbp+0x7f]
     if (read) {
       const uint8_t* actor = env.ResolveEntity(&handle);
-      if (actor && Find(env, actor, kClsTargetHit)) {
+      if (actor && Find(env, actor, kClsBot)) {
         targetIsBot = true;
         if ((s.flags & 0x10) && hash != kMsgSurface) {
           const uint8_t* shooter = env.ResolveActor32(&s.owner);
@@ -215,12 +215,12 @@ void ShotWebShooterMessage(HitShot& s, uint32_t hash, void* msg, MessageEnv& env
       if (const uint8_t* d = env.FindField(kFieldHitNormal)) env.ReadField(*d, &normal, 12);
       bool flagged = false;
       if (actor) {
-        if (void* c = Find(env, actor, kClsHitCheck)) flagged = env.ComponentFlag(c, 0);
-        if (Find(env, actor, kClsFlagShot)) s.flags |= 1;
-        if (Find(env, actor, kClsImpulseTarget)) {
-          // The target is kicked along the reversed HitNormal (20 m/s), unless the hit check flags it.
+        if (void* c = Find(env, actor, kClsInvestigateStimulus)) flagged = env.ComponentFlag(c, 0);
+        if (Find(env, actor, kClsBreakable)) s.flags |= 1;
+        if (Find(env, actor, kClsKickable)) {
+          // The target is kicked along the reversed HitNormal (20 m/s), unless the target's investigate stimulus is flagged.
           const Vec3 impulse = {float(sf(kKick) * sf(normal.x)), float(sf(kKick) * sf(normal.y)), float(sf(kKick) * sf(normal.z))};
-          uint8_t* kick = env.AddComponent(actor, kClsKickState);
+          uint8_t* kick = env.AddComponent(actor, kClsValidKickableAlert);
           std::memcpy(kick + 0x48, &s.owner, 4);
           if (!flagged) {
             const uint8_t* obj = Load<const uint8_t*>(actor, 0);
