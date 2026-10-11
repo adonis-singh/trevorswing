@@ -141,6 +141,7 @@ public:
     const msm2::weapon::WebShooterConfig& webShooterConfig() const override { return webShooter_; }
     const FinisherInstall& finisherInstall() const override { return finisher_; }  // FinisherAnim
     const msm2::status::WebbedConfig& webbedConfig() const override { return webbed_; }
+    const std::vector<msm2::state::AirFireStep>& airFireSteps() const override { return airFireSteps_; }
 
     const msm2::animgraph::Graph& hero() const { return graph_; }
     // The newest layer-0 instance the last advance clocked with weight above 0 (the oldest of them while none has):
@@ -257,6 +258,7 @@ private:
     msm2::state::DodgeConfig dodge_;          // msm2::state::LoadDodgeConfig
     msm2::weapon::WebShooterConfig webShooter_;  // msm2::weapon::LoadWebShooterConfig
     msm2::status::WebbedConfig webbed_;       // msm2::status::LoadWebbedConfig of the Kraven melee hunter
+    std::vector<msm2::state::AirFireStep> airFireSteps_;  // msm2::state::LoadAirFireSteps
     FinisherInstall finisher_;                // loadFinisherInstall: the active finisher's install values
     msm2::pose::Rig rig_;
     msm2::animgraph::Clips clips_;

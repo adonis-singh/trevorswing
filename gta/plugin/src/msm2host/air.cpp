@@ -233,6 +233,13 @@ public:
     float stickMin = 0;
     bool trickRequested = false;
     bool meleeRequested = false;
+    // HeroStateAirFire: TM +0x688 may request it (airFireOk: the plain Jump and Fall states and AirFire itself; the dodges, the
+    // air reaction, the over-ledge and dismount jumps do not ask yet). In the AirFire state its overrides answer vf25, vf26, vf27
+    // and vf29 (airFire, over the Local airLocal).
+    bool airFireOk = false;
+    bool airFireRequested = false;
+    msm2::state::AirFireLocalEnv* airFire = nullptr;
+    msm2::state::AirFireLocal* airLocal = nullptr;
     bool inTrick = false;
     bool fall = false;
     bool dismount = false;  // HeroStateJumpDismountLocal's vf38 and vf64
@@ -275,6 +282,7 @@ public:
     void FallDistanceStat(float) override {}
     // HeroStateAirDodgeLocal vf25 0x12bfa90, HeroStateJumpDodgeLocal vf25 0x12e3410; JumpLocal's is false.
     bool Vf25() override {
+        if (airFire) return AirFireVf25(*airLocal, *airFire);  // 0x1221c70
         if (hitReact) return AirHitReactVf25(*hitReact, TimeInState());
         if (dodge == AirDriver::Dodge::Air) {
             struct Calls final : AirDodgeEarlyCalls {
@@ -293,6 +301,7 @@ public:
         return false;
     }
     bool Vf26() override {
+        if (airFire) return AirFireVf26(*airLocal, *airFire);  // 0x1221d10
         switch (dodge) {
             case AirDriver::Dodge::Traversal: {
                 DodgeExitHost calls(*this);
@@ -330,6 +339,7 @@ public:
                         mover.surfaceNormal.y, mover.contactTime);
     }
     bool Vf27() override {
+        if (airFire) return AirFireVf27(*airLocal, *airFire);  // 0x1221cc0
         if (hitReact) {
             struct Calls final : AirHitReactVf27Calls {
                 CheckEnv& o;
@@ -361,6 +371,7 @@ public:
         return true;
     }
     bool Vf29() override {
+        if (airFire) return AirFireVf29(*airLocal, *airFire);  // 0x1221d50
         if (dodge == AirDriver::Dodge::Traversal) {
             DodgeExitHost calls(*this);
             return DodgeVf29(d_, calls);
@@ -531,7 +542,12 @@ public:
     }
     bool WebYank() override { return false; }
     bool Tm130() override { return false; }
-    bool Tm688() override { return false; }
+    // TM +0x688 TransitionWeapon(2, 0, 0): the RB web shooter's air shot (HeroStateAirFire).
+    bool Tm688() override {
+        if (!airFireOk || !h_.weaponFire(2)) return false;
+        airFireRequested = true;
+        return true;
+    }
     bool Tm140() override { return false; }
     bool Tm490() override { return false; }
     bool Tm128() override { return false; }
@@ -824,7 +840,7 @@ constexpr uint32_t kClassFallLocal = 0xb244fa0, kClassAirTrick2Local = 0xb243000
                    kClassAirDodgeLocal = 0xb242af0, kClassJumpDodgeLocal = 0xb2467b0,
                    kClassJumpDodgeLandLocal = 0xb2466b0, kClassDodgeToWallLocal = 0xb244d70,
                    kClassAirHitReactLocal = 0xb242d10, kClassReactRecoverLocal = 0xb231d00,
-                   kClassWallFlopLocal = 0xb24bd40;
+                   kClassWallFlopLocal = 0xb24bd40, kClassAirFireLocal = 0xb2393e0;
 
 // IsA HeroStateJumpLocal 0xb247140 among those states: its C++ children in data/re/rtti.tsv (AirDive, LedgeCrest,
 // JumpLand and the rest are not). The testset's recorded 0x29ba530 calls agree for Fall and JumpLand.
@@ -840,7 +856,8 @@ bool JumpChild(uint32_t cls) {
         case kClassTraversalDodgeLocal:
         case kClassAirDodgeLocal:
         case kClassJumpDodgeLocal:
-        case kClassAirHitReactLocal: return true;
+        case kClassAirHitReactLocal:
+        case kClassAirFireLocal: return true;
         default: return false;
     }
 }
@@ -987,6 +1004,9 @@ public:
     msm2::state::MeleeAirVf39Calls* meleeVf39 = nullptr;
     // Set in HeroStateAirHitReactLocal: its vf56 / vf57 / vf58 overrides.
     AirHitReactVf57Calls* hitReact = nullptr;
+    // Set in HeroStateAirFireLocal: its vf60 override 0x1221a60 (globals: 0xc10e6a0 the world's time scale, 0xc10e6e8 the sim dt).
+    msm2::state::AirFireVf60Env* airFire = nullptr;
+    msm2::state::AirFireGlobals airFireGlobals{1.0, 0.0};
 
     float timeInState() const { return static_cast<float>(f_.now - d_.enterTime); }
     msm2::state::AirDriver& driver() { return d_; }
@@ -1070,7 +1090,8 @@ public:
     }
     void Vf41(float dt) override {
         auto& d = *reinterpret_cast<AirMotionDriver*>(&d_);
-        if (melee) AirMotionMeleeAir(d, dt, f_.xf, ag_, air_, *melee);
+        if (airFire) AirMotionAirFire(d, dt, f_.xf, ag_, air_, *airFire, airFireGlobals);
+        else if (melee) AirMotionMeleeAir(d, dt, f_.xf, ag_, air_, *melee);
         else if (dodge) AirMotionDodge(d, dt, f_.xf, ag_, air_, *dodge);
         else if (airDodge) AirMotionAirDodge(d, dt, f_.xf, ag_, air_, *airDodge);
         else if (jumpDodge) AirMotionJumpDodge(d, dt, f_.xf, ag_, air_, *jumpDodge);
@@ -1475,6 +1496,7 @@ const AirTuning::Kind& AirTuning::kind(uint32_t type) const {
         case kJumpOverLedge: return overLedge;
         case kJumpWallAttach: return wallAttach;
         case kJumpMeleeAir: return meleeAir;
+        case kJumpAirFire: return airFire;
         case kJumpSprint: return sprintJump;
         case kJumpStand: return standJump;
         case kJumpPerch: return perchJump;
@@ -1502,6 +1524,28 @@ void AirTuning::setDodgeConfig(const msm2::state::DodgeConfig& c) {
 }
 
 namespace {
+// HeroStateAirFire's Kind: the plain jump's driver and processor images with the configs of JumpConfigs.AirFireConfig (HeroTraversalConfig
+// +0x1608, vf20 0xf3c0d0 case 0x31) and AirFireSpeed (+0x1b30, vf21 0xf3c610 case 0x31). Neither is authored in the install
+// (configs/core/traversal: only HeroGadgetConfig.AirFireData is), so both are the class defaults of HeroJumpMotionData and
+// HeroJumpSpeedData, the values of dev/ground_jump's dump of the whole HeroTraversalConfig (the same 0x70 and 0x28 bytes as a kind
+// dumped from vf20 / vf21 would have: checked for the melee air kind, 0x17d0). STAND-IN: the drag profile config 0xf3c540 is the
+// jump's (the AirFireConfig's DragProfileName, +0x58, was not read).
+AirTuning::Kind airFireKind(const AirTuning::Kind& jump) {
+    AirTuning::Kind k = jump;
+    std::memset(&k.cfg, 0, sizeof k.cfg);
+    // JumpHeight, TimeToPeak, TimeToFall, ButtonThrustAccel, ButtonThrustAccelGrav, ButtonThrustTimeMax, VelocityAccelAccelMin / Max,
+    // VelocityAccelTimeMin / Max, BrakingAcceleration, FacingToInputTimeMin / Max (+0x20 .. +0x50); NoInputTime (+0x68) is 0.
+    const float motion[] = {0.0f, 0.35f, -1.0f, 0.0f, 0.0f, 0.0f, 5.0f, 10.0f, 0.0f, 1.0f, 8.0f, 0.0f, 0.05f};
+    std::memcpy(reinterpret_cast<uint8_t*>(&k.cfg) + 0x20, motion, sizeof motion);
+    std::memset(&k.cfg2, 0, sizeof k.cfg2);
+    // WalkSpeedMax, RunSpeedMaxMin / Max, WalkRunThreshold, RunSpeedAltMin, MaxAccelSpeed, MaxAccelDelay, MaxAccelAccel (+0x08 .. +0x24)
+    const float speed[] = {0.5f, 1.0f, 1.0f, 0.7f, 1.0f, 6.0f, 0.25f, 20.0f};
+    std::memcpy(reinterpret_cast<uint8_t*>(&k.cfg2) + 0x08, speed, sizeof speed);
+    k.combatCfg = nullptr;
+    k.combatCfg2 = nullptr;
+    return k;
+}
+
 void loadAirDive(const std::string& path, AirTuning::Dive& d) {
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) throw std::runtime_error("cannot open " + path);
@@ -1664,6 +1708,7 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     take(&t->handspringSpeed, sizeof t->handspringSpeed);
     take(t->mover, sizeof t->mover);
     if (o != b.size()) throw std::runtime_error("trailing bytes in air tuning file " + path);
+    t->airFire = airFireKind(t->jump);
     loadAirDive(path.substr(0, path.rfind('.')) + ".tad", t->airDive);
     loadHitReactKind(path.substr(0, path.find_last_of("/\\") + 1) + "airhitreact.tsahr", t->hitReact);
     return t;
@@ -1806,6 +1851,7 @@ void AirDriver::reset() {
     diving_ = false;
     overLedge_ = false;
     windup_ = false;
+    airFire_ = false;
     inFall_ = false;
     inJump_ = false;
     driverLive_ = false;
@@ -1818,6 +1864,7 @@ void AirDriver::leaveFor(uint32_t driverClass, const AirFrame& f) {
     leaveFall(kStateOther, nullptr, f);
     diving_ = false;  // HeroStateAirDive runs outside the driver; nothing of it to exit (as its fall entry)
     windup_ = false;
+    airFire_ = false;
 }
 
 void AirDriver::stateChanged(double now) {
@@ -1845,6 +1892,7 @@ uint32_t jumpClass(uint32_t type) {
         case kJumpLedgeHandPlant: return kStateJumpDismount;
         case kJumpAirTrick: return kStateAirTrick2;
         case kJumpMeleeAir: return kStateMeleeAir;
+        case kJumpAirFire: return kStateAirFire;
         default: return kStateJump;
     }
 }
@@ -1857,6 +1905,7 @@ uint32_t jumpLocalClass(uint32_t type) {
         case kStateJumpDismount: return kClassJumpDismountLocal;
         case kStateAirTrick2: return kClassAirTrick2Local;
         case kStateMeleeAir: return kClassMeleeAirLocal;
+        case kStateAirFire: return kClassAirFireLocal;
         default: return kClassJumpLocal;
     }
 }
@@ -1869,6 +1918,127 @@ const msm2::state::JumpClass& jumpProcClass(uint32_t type) {
     }
 }
 }  // namespace
+
+// HeroStateAirFire's and its Local's engine calls on the host (msm2/state_air_fire.h): the weapon manager's are AirFireWeapon's, the
+// Jump base's the driver's own; what the host has no object for is named at its method.
+class AirDriver::AirFireCalls final : public msm2::state::AirFireLocalEnv,
+                                      public msm2::state::AirFireProcEnterEnv,
+                                      public msm2::state::AirFireProcExitEnv {
+public:
+    AirFireCalls(AirDriver& d, const AirFrame& f, AirFireWeapon& w) : d_(d), f_(f), w_(w) {}
+    const FallData* data = nullptr;           // OnEnter: the request's jump data
+    CheckEnv* check = nullptr;                // CheckTransitions: the Jump check's environment
+    std::function<bool()> jumpChecks;         // HeroStateJumpLocal's CheckTransitions 0x12e8950
+    std::function<void()> jumpExit;           // HeroStateJumpLocal's OnExit
+    std::function<void()> jumpProcExit;       // HeroStateJump_OnExit
+    std::function<void(float)> driverUpdate;  // batch A: the driver's own update (the Jump motion)
+
+    // ---- AirFireProcEnterEnv
+    void OwnerSetMode3() override { w_.ownerState(3); }
+    void OwnerSetMode1() override { w_.ownerOverride(1); }
+    void SetTag(uint32_t var, uint32_t tag) override { d_.anim_.heroGraph().SetTag(var, tag); }  // 0x28ce990([cache+0x50], ..)
+    // 0xfbb0a0([cache+0x1f0], s): the graph tag kCombatLocation and the WAM user's +0x124.
+    void SetStance(uint32_t s) override {
+        d_.anim_.heroGraph().SetTag(0x3b8958d4, s);
+        std::memcpy(reinterpret_cast<uint8_t*>(&f_.hooks->wam().user()) + 0x124, &s, 4);
+    }
+    void JumpProcOnEnter() override { d_.jumpProcEnter(*data, f_); }
+    void SetGraphSpeed(float s) override { d_.anim_.heroGraph().SetRate(s, 0); }  // 0x28ce590([cache+0x50], s, 0)
+    // ---- AirFireProcExitEnv
+    void JumpProcOnExit() override { jumpProcExit(); }
+    bool HasOwner() override { return true; }
+    void OwnerClear() override { w_.ownerClear(); }
+    // ---- AirFireLocalEnv
+    uint32_t Charges() override { return w_.charges(); }
+    uint32_t StepCount() override { return uint32_t(d_.anim_.airFireSteps().size()); }  // HeroGadgetConfig; no HeroAirFireDataOverrideArray on the host
+    msm2::state::AirFireStep Step(uint32_t i) override { return d_.anim_.airFireSteps()[i]; }
+    void JumpInit() override {}  // the kind's image is the state after its base init
+    uint32_t HandleId(const uint8_t* h) override {
+        uint32_t id;
+        std::memcpy(&id, h, 4);
+        return id;
+    }
+    Vec3 ActorForward() override { return row(f_.xf, 2); }
+    void JumpOnEnter() override { d_.driverEnter(*data, f_); }
+    void PickerSet() override {}      // [cache+0x208] 0xfc6630: the lock-on picker (not hosted)
+    void Cache110Range() override {}  // no camera group [cache+0x110] on the host's hero
+    void Listen() override {}         // the WeaponFiredEvent listener: the weapon's fire calls AirDriver::airFireEvent
+    void JumpOnExit() override { jumpExit(); }
+    bool HasManager() override { return true; }
+    void ManagerExit() override { w_.managerExit(); }
+    bool HasCache208() override { return false; }
+    void Cache208Exit() override {}
+    bool HasCache178() override { return false; }  // [cache+0x178] (the combat hit-window component): none on the host
+    void Cache178Exit() override {}
+    void Cache110Exit() override {}
+    bool HasCamera() override { return false; }  // the camera's focus entities (+0x1a8 / +0x1ac): none on the host
+    uint32_t CameraHandle(int) override { return 0; }
+    uint64_t Entity(uint32_t) override { return 0; }  // TM +0x698 requests a null entity handle: the state never has a target
+    uint64_t FocusComponent(uint64_t) override { return 0; }
+    void FocusRelease(uint64_t) override {}
+    void FocusSet(uint64_t) override {}
+    void Cache178Set() override {}
+    bool ManagerFiringOver() override { return w_.firingOver(); }
+    float TimeInState() override { return static_cast<float>(f_.now - d_.drv().enterTime); }
+    bool Tm688() override { return check->Tm688(); }
+    bool JumpChecks() override { return jumpChecks(); }
+    bool JumpVf26() override { return check->jumpLanding(); }
+    bool JumpVf29() override { return check->jumpFall(); }
+    float MoverF6dc() override {
+        float v;
+        std::memcpy(&v, f_.mover + 0x6dc, 4);
+        return v;
+    }
+    float JumpGravity() override { return d_.heroGravity_; }
+    // STAND-IN: the shot's slow motion (the time-scale channel 4 of [cache+0xb0] and the hero's own scale [actor+0x90]) is not hosted:
+    // the channel is off and the scale 1, so vf60's first call after the shot's event gives the vertical speed back (vy = vyRate).
+    bool Cache0xb0(uint32_t) override { return false; }
+    float ActorTimeScale() override { return 1.0f; }
+    void BaseGravity(Vec3*, float) override { throw std::logic_error("air fire: the base gravity is the air motion's vf60 slot"); }
+    bool EntityPosition(uint64_t, Vec3*) override { return false; }
+    Vec3 ActorPosition() override { return row(f_.xf, 3); }
+    bool OwnerFlag() override { return w_.firingActive(); }
+    void DriverUpdate(float dt) override { driverUpdate(dt); }
+
+private:
+    AirDriver& d_;
+    const AirFrame& f_;
+    AirFireWeapon& w_;
+};
+
+void AirDriver::enterAirFire(const AirFrame& f, AirHooks& hooks) {
+    const msm2::state::AirFireData& req = hooks.airFireRequest();
+    FallData d{};
+    static_assert(sizeof d == sizeof req.raw);
+    std::memcpy(&d, req.raw, sizeof d);
+    AirFireWeapon& w = hooks.airFireWeapon();
+    // The requesting state's OnExits (the driver's, then the processor's), then the new state.
+    begin(kJumpAirFire, false, f, 0, 0, &d);
+    std::memset(drv_ + 0x3a0, 0, sizeof drv_ - 0x3a0);  // the tail past the HeroStateJumpLocal record is AirFire's
+    std::memset(proc_ + 0x498, 0, sizeof proc_ - 0x498);
+    airFire_ = true;
+    weapon_ = &w;
+    AirFireCalls calls(*this, f, w);
+    calls.data = &d;
+    auto& l = as<msm2::state::AirFireLocal>();
+    msm2::state::AirFireLocalInit(l, calls);                          // vf10 0x1221660
+    msm2::state::AirFireLocalOnEnter(l, req.raw, calls);              // vf11 0x1221690 (around HeroStateJumpLocal_OnEnter)
+    msm2::state::AirFireProcOnEnter(reinterpret_cast<FallProc*>(proc_)->flags474, calls);  // processor vf11 0x1221130
+    w.entered();
+}
+
+void AirDriver::airFireEvent() {
+    if (!airFire_) return;
+    // The listener's cache [cache+0x178] and the camera's focus entities have no objects on the host: only the Local's flags change.
+    struct Calls final : msm2::state::AirFireEventEnv {
+        uint32_t CameraHandle(int) override { return 0; }
+        uint64_t Entity(uint32_t) override { return 0; }
+        uint64_t FocusComponent(uint64_t) override { return 0; }
+        void Cache178Set() override {}
+        void FocusSet(uint64_t) override {}
+    } calls;
+    msm2::state::AirFireLocalEvent(as<msm2::state::AirFireLocal>(), calls);
+}
 
 void AirDriver::leaveFall(uint32_t next, const FallData* nextData, const AirFrame& f) {
     if (inJump_) {
@@ -1937,6 +2107,12 @@ void AirDriver::leaveFall(uint32_t next, const FallData* nextData, const AirFram
                 break;
             }
             case Dodge::None:
+                if (airFire_) {  // HeroStateAirFire's processor OnExit 0x12211e0 around HeroStateJump_OnExit
+                    AirFireCalls calls(*this, f, *weapon_);
+                    calls.jumpProcExit = baseExit;
+                    msm2::state::AirFireProcOnExit(calls);
+                    break;
+                }
                 baseExit();
                 // HeroStateMeleeAir's processor OnExit 0x12439e0 after HeroStateJump_OnExit: the melee manager's
                 // move end 0x10b81f0 (the rest of it, the +0x498 handle, 0x1244230 and its messages, is not hosted).
@@ -2012,6 +2188,10 @@ void AirDriver::exitDriver(uint32_t next, const AirFrame& f) {
             void JumpOnExit() override { exit(); }
         } calls(jumpExit);
         JumpDodgeOnExit(*reinterpret_cast<const JumpDodgeTail*>(drv_ + 0x3a0), next == kClassJumpDodgeLandLocal, calls);
+    } else if (airFire_) {  // HeroStateAirFireLocal OnExit 0x1221800 around the Jump driver's
+        AirFireCalls calls(*this, f, *weapon_);
+        calls.jumpExit = jumpExit;
+        msm2::state::AirFireLocalOnExit(as<msm2::state::AirFireLocal>(), next, calls);
     } else {
         jumpExit();
     }
@@ -2067,6 +2247,7 @@ void AirDriver::begin(uint32_t type, bool fall, const AirFrame& f, uint32_t next
     tricking_ = false;
     overLedge_ = false;
     windup_ = false;
+    airFire_ = false;
     dodge_ = Dodge::None;
     hitReact_ = false;
     driverLive_ = true;
@@ -2769,6 +2950,16 @@ private:
 }  // namespace
 
 AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
+    const Result r = checkState(f, hooks);
+    // A state left through the driver's exits is gone: HeroStateAirFire's flag goes with its Local's and processor's OnExit.
+    if (airFire_ && !driverLive_ && !inJump_) {
+        airFire_ = false;
+        weapon_ = nullptr;
+    }
+    return r;
+}
+
+AirDriver::Result AirDriver::checkState(const AirFrame& f, AirHooks& hooks) {
     if (diving_) {
         DiveCheckEnv env(f, diveEnter_, dive_.anim, heroGravity_);
         if (!msm2::abilities::AirDiveCheckTransitions(dive_, env)) return Result::None;
@@ -2794,6 +2985,15 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
     env.overLedge = overLedge_;
     env.dodge = dodge_;
     env.stickMin = t_.stickMin;
+    env.airFireOk = dodge_ == Dodge::None && !hitReact_ && !overLedge_ && !dismountLock_;
+    // HeroStateAirFireLocal vf12 0x1221990: its vf25 / vf26 / vf27 / vf29 answer the Jump check's calls (CheckEnv::airFire).
+    std::unique_ptr<AirFireCalls> airFireCalls;
+    if (airFire_) {
+        airFireCalls = std::make_unique<AirFireCalls>(*this, f, *weapon_);
+        airFireCalls->check = &env;
+        env.airFire = airFireCalls.get();
+        env.airLocal = &as<msm2::state::AirFireLocal>();
+    }
     if (hitReact_) {
         Result hr = Result::None;
         if (checkHitReact(f, hooks, hr)) return hr;
@@ -2818,9 +3018,16 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
         taken = HostOverLedge::check(as<FallDriver>().vy, overLedgeTail(), [&] {
             return AirCheckTransitions(as<JumpLocal>(), tm_, clk, kCheckGlobals, env);
         });
-    else
+    else if (airFire_) {
+        airFireCalls->jumpChecks = [&] { return AirCheckTransitions(as<JumpLocal>(), tm_, clk, kCheckGlobals, env); };
+        taken = msm2::state::AirFireLocalCheck(as<msm2::state::AirFireLocal>(), *airFireCalls);
+    } else
         taken = fall_ ? FallCheckTransitions(as<JumpLocal>(), tm_, clk, kCheckGlobals, env)
                       : AirCheckTransitions(as<JumpLocal>(), tm_, clk, kCheckGlobals, env);
+    if (env.airFireRequested) {  // TM +0x688 took HeroStateAirFire (from the Jump / Fall check, or again from the state's own)
+        enterAirFire(f, hooks);
+        return Result::None;
+    }
     if (env.dodgeRequest) {
         enterDodge(*env.dodgeRequest, f);
         return Result::None;
@@ -3381,6 +3588,14 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f, AirHooks& hooks) {
         uint8_t* b = drv_;
         JumpDodgeBatchA(as<AirMotionDriver>(), b[0x360], b[0x36a], as<JumpLocal>().f268,
                         *reinterpret_cast<JumpDodgeTail*>(drv_ + 0x3a0), calls);
+    } else if (airFire_) {  // batch A 0x1221dc0 for this instance: the target aim, the fire timer, the step row, DriverUpdate
+        AirFireCalls calls(*this, f, *weapon_);
+        calls.driverUpdate = [&](float step) { env.Motion(step); };
+        env.airFire = &calls;
+        // STAND-IN: no world time scale is hosted (MSM2 ramps it to 0.5 for the shot): 0xc10e6a0 is 1 and 0xc10e6e8 the frame's dt.
+        env.airFireGlobals = {1.0, double(f.dt)};
+        msm2::state::AirFireLocalBatchStep(as<msm2::state::AirFireLocal>(), dt, calls);
+        env.airFire = nullptr;
     } else {
         env.Motion(dt);
     }

@@ -1,0 +1,185 @@
+// HeroStateAirFire on the GTA host (msm2host::makePorted): the RB web shot in the air, through the whole traversal on a flat floor,
+// against data/recordings/dev/airfire-1 (re/specs/gadgets/air_fire.spec; its first AirFire entry is a jump with three taps).
+//
+// A ground jump (A at 60 Hz), RB tapped in the air as the take does (a tap of 4 frames, the next one 18 frames later; the later
+// taps enter HeroWeaponStateFiring only): the hero must go jump -> air_fire -> fall (-> jump_land_idle -> idle) without an exception,
+// stay in HeroStateAirFire while the Firing component lives, and shoot.
+// Compared with the take:
+//   - the state sequence jump -> air_fire -> fall (the take: HeroStateJump, AirFire, Fall, JumpLandIdle);
+//   - the frame the first shot leaves after the state's entry (4 of the take's 5 entries: 2; the later taps: 3 after the Firing re-entry);
+//   - the vertical speed of the thrust: with the vertical speed at the request above 0.0167 m/s the thrust clamps it to the step row's
+//     MaxSpeed 1 in the entry frame, so the entry frame's mean vertical speed does not depend on the entry (the take's first entry:
+//     vy 0.0169; frames E..E+2 before the shot's slow motion: 0.77473, 0.77311, 0.77199 at its dt of 16.7 ms): the host's, at 60 Hz,
+//     must be within 0.01 of them. The numbers are read from the take (vf60's vyRate), not typed here.
+// Not compared (the host has no slow motion, no Firing component of MSM2's, no target): the state's length, the later frames' vertical
+// speed. Printed: the host's frames of each state and of the shots.
+// Usage: airfire_host <high_swings.tst> <data/anim/graph> <dev/airfire-1 recording directory>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "planes_world.h"
+#include "ported.h"
+#include "recording.h"
+#include "swing_anim_graph.h"
+#include "traversal.h"
+#include "webshooter.h"
+
+using namespace msm2host;
+
+namespace {
+
+using planes::Planes;
+
+const Mat4 kCamera = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 2, -4, 1}}};
+constexpr float kDt = 1.0f / 60.0f;
+
+[[noreturn]] void fail(int frame, const std::string& msg) {
+  std::fprintf(stderr, "airfire_host frame %d: %s\n", frame, msg.c_str());
+  std::abort();
+}
+
+// What the take says (dev/airfire-1): per AirFire entry the frame, the recorded vyRate (vf60's +0x3d4) of its first three frames and the
+// first shot's offset.
+struct Take {
+  std::vector<uint64_t> entries;
+  std::vector<float> firstVyRate[8];  // per entry, frames E .. E+2
+  std::vector<int> firstShot;         // fire frame - entry frame, per entry
+  std::vector<int> reFire;            // fire frame - Firing entry frame of a later tap (not an AirFire entry)
+  float entryVy[8] = {};              // the request's vy (data +0x58)
+};
+
+Take readTake(const std::string& dir) {
+  const ts::Recording rec = ts::Recording::load(dir, {"afl_enter", "afl_vf60", "weapon_vf43", "firing_enter"});
+  Take t;
+  for (const auto& c : rec.calls("afl_enter")) {
+    t.entries.push_back(c.frame);
+    t.entryVy[t.entries.size() - 1] = ts::at<float>(c.pre_dump("request"), 0x58);
+  }
+  const auto fires = rec.calls("weapon_vf43");
+  for (size_t i = 0; i < t.entries.size(); ++i) {
+    for (const auto& c : rec.calls("afl_vf60"))
+      if (c.frame >= t.entries[i] && c.frame <= t.entries[i] + 2) t.firstVyRate[i].push_back(ts::at<float>(c.post_dump("self"), 0x3d4));
+    for (const auto& f : fires)
+      if (f.frame >= t.entries[i]) {
+        t.firstShot.push_back(int(f.frame - t.entries[i]));
+        break;
+      }
+  }
+  for (const auto& f : fires)
+    for (const auto& e : rec.calls("firing_enter")) {
+      bool airEntry = false;
+      for (uint64_t a : t.entries) airEntry |= a == e.frame;
+      if (!airEntry && e.frame < f.frame && f.frame - e.frame <= 4) t.reFire.push_back(int(f.frame - e.frame));
+    }
+  return t;
+}
+
+// One run: a ground jump (A), or a fall from `height`, and RB tapped twice in the air as the take does (4 frames, the next 18 frames
+// later). Fails on an exception or a missing state; returns the printed line.
+void scenario(const char* name, bool jump, const Take& take, const char* tuning, const char* graph) {
+  Planes world;
+  GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
+  auto traversal = makePorted(tuning, anim);
+  Seed seed{{0, kPedOrigin + (jump ? 0.0f : 40.0f), 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
+  seed.ground = jump;
+  traversal->enter(seed, world);
+  Observed observed{seed.pos, seed.vel};
+
+  constexpr int kJumpFrame = 30;   // A
+  // The first tap: 21 frames after the jump's first frame (0.35 s: still rising, so the thrust clamps the vertical speed to the step row's
+  // MaxSpeed as in the take's first entry); a fall: frame 20.
+  constexpr int kPressAfter = 21;
+  std::vector<std::pair<std::string, int>> states;
+  std::string last;
+  int pressAt = -1, entry = -1, firstShot = -1, secondShot = -1, left = -1, shots = 0, end = -1;
+  std::vector<float> vyRate;  // the mean vertical speed of each frame from the entry
+  size_t wasFlying = 0;
+  int jumpedAt = -1;
+  for (int f = 0; f < 900 && end < 0; ++f) {
+    Pad pad;
+    if (jump && f == kJumpFrame) pad.buttons = Pad::A;
+    if (jump && jumpedAt >= 0 && pressAt < 0 && f - jumpedAt >= kPressAfter) pressAt = f;
+    if (!jump && pressAt < 0 && f >= 20) pressAt = f;
+    if (pressAt >= 0 && ((f - pressAt >= 0 && f - pressAt < 4) || (f - pressAt >= 18 && f - pressAt < 22))) pad.buttons |= Pad::RB;
+    Output out{};
+    try {
+      out = traversal->step(kDt, kDt, pad, observed, world);
+    } catch (const std::exception& e) {
+      fail(f, std::string(name) + " threw: " + e.what());
+    }
+    observed = {out.pos, out.vel};
+    if (last != out.state) {
+      last = out.state;
+      states.emplace_back(last, f);
+      if (last == "jump" && jumpedAt < 0) jumpedAt = f;
+      if (last == "air_fire") entry = f;
+      if (entry >= 0 && last != "air_fire" && left < 0) left = f;
+    }
+    // A new shot: the list of segments grew.
+    const size_t flying = out.shots ? out.shots->size() : 0;
+    if (flying > wasFlying) {
+      ++shots;
+      if (entry >= 0 && firstShot < 0) firstShot = f - entry;
+      else if (entry >= 0 && secondShot < 0) secondShot = f - (pressAt + 18);
+    }
+    wasFlying = flying;
+    if (entry >= 0 && f >= entry && f <= entry + 2) vyRate.push_back(out.vel.y);
+    if (left >= 0 && out.settled) end = f;
+  }
+
+  std::string seq;
+  for (const auto& [n, frame] : states) seq += (seq.empty() ? "" : " ") + n + "@" + std::to_string(frame);
+  std::printf("airfire_host %s: %s; first shot at entry+%d, second shot %d frames after its tap, %d shots\n", name, seq.c_str(),
+              firstShot, secondShot, shots);
+  std::fflush(stdout);
+  if (entry < 0) fail(0, std::string(name) + ": no air_fire state: " + seq);
+  size_t i = 0;
+  for (; i < states.size() && states[i].first != "air_fire"; ++i) {}
+  if (i == 0 || states[i - 1].first != (jump ? "jump" : "fall")) fail(entry, std::string(name) + ": air_fire was not entered from the air state: " + seq);
+  if (i + 1 >= states.size() || states[i + 1].first != "fall") fail(entry, std::string(name) + ": air_fire did not leave to a fall: " + seq);
+  if (end < 0) fail(entry, std::string(name) + ": the hero never landed and settled: " + seq);
+  if (firstShot != 2) fail(entry, std::string(name) + ": the first shot left " + std::to_string(firstShot) + " frames after the entry, not 2 (the take: 4 of 5 entries)");
+  if (shots != 2) fail(entry, std::string(name) + ": " + std::to_string(shots) + " shots from two taps");
+  bool reOk = false;
+  for (int r : take.reFire) reOk |= r == secondShot;
+  if (!reOk) fail(entry, std::string(name) + ": the later tap's shot left " + std::to_string(secondShot) + " frames after the Firing re-entry; the take's differ");
+
+  if (jump) {
+    // The take's first entry, its first three frames (before the shot's slow motion).
+    const std::vector<float>& want = take.firstVyRate[0];
+    if (!(take.entryVy[0] >= 0.0167f) || want.size() != 3 || vyRate.size() != 3) fail(entry, "the take's first entry cannot be compared");
+    for (size_t k = 0; k < 3; ++k) {
+      std::printf("  frame E+%zu: host %.5f, take %.5f\n", k, vyRate[k], want[k]);
+      std::fflush(stdout);
+      if (!(std::fabs(vyRate[k] - want[k]) < 0.01f)) fail(entry + int(k), "the thrust's vertical speed differs from the take's by more than 0.01");
+    }
+  } else {
+    std::printf("  frame E..E+2 mean vertical speed %.3f %.3f %.3f (the fall's entry vy differs from the take's: not compared)\n",
+                vyRate[0], vyRate[1], vyRate[2]);
+  }
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc != 4) {
+    std::fprintf(stderr, "usage: airfire_host <high_swings.tst> <data/anim/graph> <dev/airfire-1 directory>\n");
+    return 2;
+  }
+  ts::set_game_mxcsr();
+  const Take take = readTake(argv[3]);
+  if (take.entries.empty()) fail(0, "the take has no AirFire entry");
+  scenario("jump", true, take, argv[1], argv[2]);
+  scenario("fall", false, take, argv[1], argv[2]);
+  std::printf("the take's first-shot offsets per entry:");
+  for (int s : take.firstShot) std::printf(" %d", s);
+  std::printf("; later taps:");
+  for (int s : take.reFire) std::printf(" %d", s);
+  std::printf("\n");
+  return 0;
+}

@@ -7,12 +7,14 @@
 #include <stdexcept>
 #include <string>
 
+#include "air.h"
 #include "coords.h"
 #include "msm2/animgraph.h"
 #include "msm2/assets.h"
 #include "msm2/pose.h"
 #include "msm2/shot_motion.h"
 #include "msm2/state_direction.h"
+#include "msm2/state_air_fire.h"
 #include "msm2/state_stationary_fire.h"
 #include "msm2/state_weapon_fire.h"
 #include "msm2/status_tracker.h"
@@ -40,6 +42,16 @@ constexpr uint64_t kFiring = 1;                     // the HeroWeaponStateFiring
 // STAND-IN (webshooter.h): frames from the hero state's entry to the shot (dev/webshot-2: the fire two frames after
 // HeroWeaponStateFiring's entry).
 constexpr int kFireFrames = 2;
+// STAND-IN: in the air the shot leaves three frames after a Firing re-entry by a later tap (dev/airfire-1: 5 of 5), two after the entry
+// the state's request made (4 of 5).
+constexpr int kAirReFireFrames = 3;
+constexpr uint32_t kAirFireTypeId = 0x2d98316e;  // u32 global 0xb23935c, as dev/airfire-1's requests have it
+// STAND-IN: HeroWeaponStateFiring's lifetime in the air from its last entry (dev/airfire-1: 44 frames; 0.48 s of the take's sim dt in
+// the four chained entries, 0.53 s in the single one) and the firing-over test 0x115e000's delay from the state's entry (the first
+// CheckTransitions that stops answering vf25 true: 0.263 s after a chain's first entry, 0.214 s in the single shot).
+constexpr double kAirFiringSeconds = 0.48, kAirOverSeconds = 0.263;
+// HeroWAMUser +0x120: the window of the Firing-start counter +0x11c (listener 0xfba320).
+constexpr double kChargeWindow = 2.0;
 // HomingShotMotion's values on the first web shot of dev/webshot-2 (the motion's +0x358 and +0x37c at vf51): the
 // class's own, not authored in the install's config.
 constexpr float kBreakoffAngle = 45.0f, kTurnRate = 30.0f;
@@ -127,6 +139,14 @@ struct HostWebShooter::Impl {
     bool rightHand = true;
     std::vector<Shot> shots;
     std::vector<WebShot> flying;
+    // HeroStateAirFire's weapon side: the request, whether the state runs, whether the Firing component was entered by it (it ends by
+    // time, not with the state), its first entry, HeroWAMUser's counter and its window's end, and the last frame given (the state
+    // calls reach the weapon between the frames' own calls).
+    st::AirFireData airData{};
+    bool airRequested = false, airAllowed = false, airActive = false, airFiring = false;
+    double airEntered = 0, chargeUntil = -1;
+    uint32_t chargeCount = 0;
+    WebShooterFrame cur{};
     // The peds' web status and the hero as the trackers see him.
     const ws::WebbedConfig& webbedCfg;
     std::map<int, std::unique_ptr<WebTarget>> targets;
@@ -216,7 +236,7 @@ struct HostWebShooter::Impl {
     };
 
     // ---- HTM +0x688 / +0x690
-    struct TransitionEnv final : st::WeaponTransitionEnv, st::StationaryRequestEnv {
+    struct TransitionEnv final : st::WeaponTransitionEnv, st::StationaryRequestEnv, st::AirFireRequestEnv {
         Impl& o;
         ManagerEnv me;
         explicit TransitionEnv(Impl& i) : o(i), me(i) {}
@@ -239,8 +259,22 @@ struct HostWebShooter::Impl {
         bool WeaponSlotF74(uint64_t, uint32_t, uint32_t*) override { return false; }
         bool TmVf70() override { unhosted("HTM +0x70 from the weapon transition"); }
         bool RequestStationaryFire() override { return st::TransitionStationaryFire(kStationaryTypeId, *this); }
-        bool RequestAirFire() override { return false; }  // HeroStateAirFire is not hosted (webshooter.h)
+        // Only the air callers ask (transitionAir): a ground state's own request stays HeroStateStationaryFire.
+        bool RequestAirFire() override {
+            return o.airAllowed && st::TransitionAirFire(o.f->tm801, row(o.f->hero, 3), kAirFireTypeId, *this);
+        }
         bool TmVf6a0() override { return false; }
+        // AirFireRequestEnv (HasManager, SelectedSlot and WeaponOf are the ones above)
+        st::AirFireMover Mover() override { return o.f->airMover; }
+        // Weapon vf +0x418 (WeaponGame 0x1858a20, not ported): STAND-IN as ProcEnv::WeaponAim, the direction from the hero to the aim point.
+        Vec3 WeaponAim(uint64_t, uint32_t, const Vec3& from) override { return normalized(o.aimPoint(o.rangedTarget()) - from); }
+        float JumpGravity() override { return o.f->heroGravity; }
+        bool AssistMode() override { return false; }  // 0x1138d30: HTM +0xaf8 / +0xb00 (the air trick's), no hosted state sets it here
+        bool Request(const st::AirFireData& d) override {
+            o.airData = d;
+            o.airRequested = true;
+            return true;
+        }
         void ManagerDone() override { wp::FireDone(o.mgr, me); }
         bool Request(const st::StationaryFireData& d) override {
             o.request = d;
@@ -441,11 +475,14 @@ struct HostWebShooter::Impl {
         void DriverTail() override {}
     };
 
-    // STAND-IN (webshooter.h): HeroWeaponStateFiring's entry, its shot kFireFrames later.
-    void startFiring() {
+    // STAND-IN (webshooter.h): HeroWeaponStateFiring's entry, its shot `frames` later. HeroWAMUser's listener 0xfba320 counts the entry.
+    void startFiring(int frames = kFireFrames) {
         firing = firingPending = true;
         firingEntered = f->now;
-        fireIn = kFireFrames;
+        fireIn = frames;
+        if (f->now >= chargeUntil) chargeCount = 0;
+        ++chargeCount;
+        chargeUntil = f->now + kChargeWindow;
     }
 
     // STAND-IN (webshooter.h): the shot's creation, at the firing hand toward the aim point.
@@ -473,7 +510,38 @@ struct HostWebShooter::Impl {
         ammo -= 1.0f;
         lastShot = f->now;
         firingPending = false;
+        f->hooks->weaponFired();  // WeaponBase vf95 posts the WeaponFiredEvent
     }
+
+    // ---- HeroStateAirFire's weapon side
+    struct AirWeapon final : AirFireWeapon {
+        Impl& o;
+        ManagerEnv me;
+        explicit AirWeapon(Impl& i) : o(i), me(i) {}
+        uint32_t charges() override { return o.cur.now >= o.chargeUntil ? 0u : o.chargeCount; }
+        void ownerState(uint32_t v) override {
+            const Use use(o, o.cur);
+            wp::SetState(o.mgr, uint8_t(v));
+        }
+        void ownerOverride(int32_t v) override {
+            const Use use(o, o.cur);
+            wp::SetOverride(o.mgr, v, me);
+        }
+        void ownerClear() override {
+            const Use use(o, o.cur);
+            wp::ClearOverride(o.mgr, me);
+            o.airActive = false;
+        }
+        void managerExit() override { wp::ClearF928(o.mgr); }
+        bool firingOver() override { return !o.firing || o.cur.now - o.airEntered >= kAirOverSeconds; }
+        bool firingActive() override { return o.firing; }
+        void entered() override {
+            const Use use(o, o.cur);
+            o.airActive = o.airFiring = true;
+            o.airEntered = o.cur.now;
+            o.startFiring(kFireFrames);
+        }
+    } airWeapon_{*this};
 
     // ---- the web status (StatusEffectTrackerWebbed)
     // A ped's tracker as Bot::vf105 0x3e88d0 leaves it (not ported): the Prius values from the install's config and
@@ -731,6 +799,9 @@ void HostWebShooter::reset() {
     m.proc = {};
     m.local = {};
     m.active = m.requested = m.wasDown = m.firing = m.firingPending = false;
+    m.airRequested = m.airAllowed = m.airActive = m.airFiring = false;
+    m.chargeCount = 0;
+    m.chargeUntil = -1;
     m.fireIn = -1;
     m.ammo = m.cfg.maxAmmo;
     m.lastShot = -1e9;
@@ -742,7 +813,10 @@ void HostWebShooter::reset() {
 
 void HostWebShooter::weapon(const WebShooterFrame& f) {
     Impl& m = *m_;
+    m.cur = f;
     const Impl::Use use(m, f);
+    // STAND-IN (webshooter.h): the Firing component entered by HeroStateAirFire ends by time.
+    if (m.airFiring && m.firing && f.now - m.firingEntered >= kAirFiringSeconds) m.firing = m.airFiring = false;
     // STAND-IN (webshooter.h): the recharge (one charge per 1 / RechargeRate seconds after RechargeDelay) and the
     // try-fire decision (a press with a charge left asks for the shot: the manager's slot, kind and mode).
     if (m.ammo < m.cfg.maxAmmo && f.now - m.lastShot >= m.cfg.rechargeDelay)
@@ -754,13 +828,17 @@ void HostWebShooter::weapon(const WebShooterFrame& f) {
             // HeroWeaponStateFiring again inside the hero's fire state (dev/webshot-3: three Firing entries under
             // one HeroStateStationaryFire).
             m.startFiring();
+        } else if (m.airActive) {
+            // The same in HeroStateAirFire (dev/airfire-1: the later taps enter Firing only).
+            m.airFiring = true;
+            m.startFiring(kAirReFireFrames);
         } else {
             m.mgr.slot = 0;
             m.mgr.kind = 1;
             m.mgr.handle = kWeaponHandle;
             m.mgr.mode = 3;
         }
-    } else if (!m.active) {
+    } else if (!m.active && !m.airActive) {
         m.mgr.kind = 0;  // a press no state took this frame is dropped
     }
 }
@@ -775,6 +853,24 @@ bool HostWebShooter::transition(const WebShooterFrame& f, uint32_t flags) {
     m.mgr.kind = 0;  // STAND-IN: the weapon's request is taken
     return m.requested;
 }
+
+bool HostWebShooter::transitionAir(const WebShooterFrame& f, uint32_t flags) {
+    Impl& m = *m_;
+    m.cur = f;
+    const Impl::Use use(m, f);
+    if (m.mgr.kind == 0) return false;
+    Impl::TransitionEnv env(m);
+    m.airRequested = false;
+    m.airAllowed = true;
+    const bool taken = st::TransitionWeapon(m.tmWords, f.frame, flags, 0, nullptr, env);
+    m.airAllowed = false;
+    if (!taken) return false;
+    m.mgr.kind = 0;  // STAND-IN: the weapon's request is taken
+    return m.airRequested;
+}
+
+const st::AirFireData& HostWebShooter::airRequest() const { return m_->airData; }
+AirFireWeapon& HostWebShooter::airWeapon() { return m_->airWeapon_; }
 
 void HostWebShooter::enter(const WebShooterFrame& f) {
     Impl& m = *m_;
@@ -827,6 +923,7 @@ void HostWebShooter::exit(const WebShooterFrame& f) {
 void HostWebShooter::drop() {
     Impl& m = *m_;
     m.active = m.requested = m.firing = m.firingPending = false;
+    m.airRequested = m.airAllowed = m.airActive = m.airFiring = false;
     m.fireIn = -1;
     m.mgr = {};
 }

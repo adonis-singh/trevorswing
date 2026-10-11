@@ -1671,9 +1671,13 @@ private:
     }
 
     void airFrame(float dt) {
-        const bool diving = air_.diving(), tricking = air_.tricking(), fall = air_.fall();
+        const bool diving = air_.diving(), tricking = air_.tricking(), fall = air_.fall(), airFire = air_.airFire();
         const AirDriver::Dodge dodge = air_.dodge();
         AirDriver::Result r = air_.check(airFrame(), *this);
+        if (!airFire && air_.airFire()) {  // HeroStateAirFire is a HeroStateJump (jump type 0x31), requested from a Jump or Fall
+            move_ = Move::Jump;
+            stateChange(ZipState::Jump);
+        }
         if (air_.dodge() != AirDriver::Dodge::None && air_.dodge() != dodge) {
             move_ = Move::Jump;
             stateChange(dodgeZipState());
@@ -4142,6 +4146,9 @@ private:
         return f;
     }
     bool webLineFire() override { return webStrike_.transition(webStrikeFrameIn()); }
+    bool weaponFire(uint32_t flags) override { return webShooter_->transitionAir(webShooterFrameIn(), flags); }
+    const st::AirFireData& airFireRequest() override { return webShooter_->airRequest(); }
+    AirFireWeapon& airFireWeapon() override { return webShooter_->airWeapon(); }
 
     // ---- the web yank's kick throw (HostSyncedThrow: HeroStateSyncedThrow, requested by the web line fire's yank)
 
@@ -4198,6 +4205,13 @@ private:
         f.anim = &anim_;
         f.hooks = &webShooterHooks_;
         f.guests = guests_;
+        // TM +0x698's words: the mover's position, last position, platform displacement, dt and height (the air check's AirMover view).
+        const st::AirMover& m = *reinterpret_cast<const st::AirMover*>(mover_);
+        float height;
+        std::memcpy(&height, mover_ + 0x6e0, 4);
+        f.airMover = {m.pos, m.platDisp, m.prevPos, m.dt, height};
+        f.heroGravity = tun_->heroGravity;
+        f.tm801 = reinterpret_cast<const uint8_t*>(&tm())[0x801];
         return f;
     }
     void webFireEnter() {
@@ -5313,6 +5327,7 @@ private:
         if (air_.diving()) return "airdive";
         if (air_.tricking()) return "air_trick";
         if (air_.windup()) return "melee_air";
+        if (air_.airFire()) return "air_fire";
         if (air_.overLedge()) return "over_ledge";
         switch (move_) {
             case Move::Jump: return "jump";
@@ -7291,6 +7306,7 @@ private:
         bool idle(const st::TransitionIdleArgs& a) override { return o->kickHost_.idle(a); }
         bool moverActive() override { return o->moverFull().active; }
         void moverHold() override { msm2::mover::Hold(o->moverFull(), o->hostMover_); }
+        void weaponFired() override { o->air_.airFireEvent(); }
     } webShooterHooks_;
     std::unique_ptr<HostWebShooter> webShooter_;  // the RB web shooter: the weapon, HeroStateStationaryFire, the shots
     struct SyncedThrowHooksImpl final : SyncedThrowHooks {
