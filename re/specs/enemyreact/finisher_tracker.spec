@@ -71,3 +71,13 @@ hook fin_focus_cfg 107dc50
 hook fin_focus_clock 10f1ed0
   pre clocks img+0xc10e6e0 8
   pre clock2 img+0xa17ede0 8
+# The finisher's hit window 0xfba930 (MeleeManager 0x10b85f0) and end 0xfba8e0 (0x10b81f0), HeroWAMUser at rcx: the user image
+# before and after (+0x16c flags bits 2, 3, 5; +0x138 depth; +0x158 targets, +0x160 count), for the replay of
+# wamuser::FinisherHit / FinisherEnd. The messages they post (0xfbcbf4a2, 0xe1f35ae4) need the bus 0x2a3eea0 / 0x2a3f080 hooks of
+# the combo oracle's stubs (compare the order against the port's PostFinisherHit* calls).
+hook fin_hit fba930
+  pre  user rcx 0x190
+  post user @rcx 0x190
+hook fin_end fba8e0
+  pre  user rcx 0x190
+  post user @rcx 0x190
