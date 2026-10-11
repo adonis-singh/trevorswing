@@ -99,12 +99,23 @@ struct Stats {
     double pm = 0, p9 = 0, pw = 0, rm = 0, r9 = 0, rw = 0;
     double hostMax = 0, takeMax = 0, takeMed = 0, hostAngMax = 0, takeAngMax = 0, takeAngMed = 0;
     double anchorPos = 0, anchorYaw = 0;
+    std::string view, takeView;  // per update: '#' the hero is in the camera's view, '.' not (host's, take's)
 };
 
 void Report(const Move& mv, const Stats& st, const std::string& what) {
     std::printf("      %s [%s]: %zu updates: position error median %.3f 90%% %.3f worst %.3f m; rotation median %.2f 90%% %.2f worst %.2f deg; hero in view take %zu host %zu; largest step host %.3f m %.2f deg (take %.3f m %.2f deg)%s\n",
                 mv.name, what.c_str(), st.n, st.pm, st.p9, st.pw, st.rm, st.r9, st.rw, st.takeInView, st.hostInView, st.hostMax, st.hostAngMax, st.takeMax, st.takeAngMax,
                 st.tail ? (", " + std::to_string(st.tail) + " updates after the clip's end not compared").c_str() : "");
+}
+
+// One character per 6 updates: '#' all in view, '+' most, '-' some, '.' none.
+std::string Compress(const std::string& v) {
+    std::string out;
+    for (size_t i = 0; i < v.size(); i += 6) {
+        const size_t n = std::min<size_t>(6, v.size() - i), k = size_t(std::count(v.begin() + long(i), v.begin() + long(i + n), '#'));
+        out += k == n ? '#' : k * 2 >= n ? '+' : k ? '-' : '.';
+    }
+    return out;
 }
 
 using CallMap = std::map<uint64_t, const ts::Call*>;
@@ -176,6 +187,8 @@ Stats Run(const Move& mv, const CameraClipTrack& track, const HostAnimCameraSett
         ++st.n;
         st.takeInView += HeroInView(want, hero);
         st.hostInView += HeroInView(got, hero);
+        st.view += HeroInView(got, hero) ? '#' : '.';
+        st.takeView += HeroInView(want, hero) ? '#' : '.';
         st.below += got.r[3].y < hero.r[3].y - 0.05f;
         st.takeBelow += want.r[3].y < hero.r[3].y - 0.05f;
         if (havePrev) {
@@ -267,6 +280,8 @@ int main(int argc, char** argv) {
         }
         Supply none{false, false, false, false, false};
         const Stats host = Run(mv, tracks[mv.playedClip], LoadAnimCameraSettings(archives, mv.key), none, f0, f1, rays, fracs, mupdAt, v13At, v14At, heroAt, dtOf, qpcOf, rec.qpc_freq);
+        std::printf("      %s hero in view per update, one character per 6 updates (0.1 s): host %s\n", mv.name, Compress(host.view).c_str());
+        std::printf("      %s                                                                        take %s\n", mv.name, Compress(host.takeView).c_str());
         Report(mv, host, "every stand-in: the hero's yaw anchor, offset 1.35 m, no ray, no aim joint");
         // The check that catches an empty view (kill_v13 live: the camera showed the empty plaza): with the hero's yaw-only anchor the hero must stay in view in nearly every frame
         // the take's camera shows him. MSM2's anchor is far from the hero's matrix and faces back at him in Kill_v13 and Kill_v23 (7.1 m / 180 deg, 4.9 m / 180 deg), and 2.8 m /
