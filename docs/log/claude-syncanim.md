@@ -17,7 +17,7 @@ mutants in data/scratch/claude-syncanim/mut_*.txt run by mut.py.
 |---|---|---|---|
 | anchor solve SolveAnchor, SyncMatrix, ApplyTags, ModifierStep | 0x36a25d0, 0x36a0180, 0x369d460, 0x369be80 | syncanim_anchor_solve_oracle (1,000,000 cases, 3,200,208 checks) | 33 of 44, 11 equivalent (first session) |
 | lookups and flags, Allows, WindowOpen, Release, QueueAnchor, Retime, SelectAnchor, ApplyPending, UpdateLocators, AddTag, ClampGuestTime, CopyRates | 0x369e370 .. 0x36a3be0 | syncanim_participants_oracle | first session |
-| Update (orchestration: now with the real HostPick, ClipRanges, UpdateParticipant, PlaceGuest; FinishParticipant, vf +0x50 still logging stubs) | 0x36a3d60 | same | first session |
+| Update (orchestration: every callee is real now (HostPick, ClipRanges, UpdateParticipant, PlaceGuest, FinishParticipant, vf10 / vf11 / vf12); the orientation hints are the one Env stand-in left) | 0x36a3d60 | same | first session |
 | event list: EventTime, FindLastEvent, FindEvent, FirstEventTime | 0x3257200, 0x32577b0, 0x3256da0, 0x3257960 | same (own cases, NaN / boundary sampled) | with the clip ranges |
 | QueueAnchorEvent (an event's anchor change) | 0x36a1ef0 | same | with the clip ranges |
 | ClipRanges | 0x369e430 | same | 61 of 62 caught; c29 (operand order of one product whose NaN payload never reaches an output) is equivalent |
