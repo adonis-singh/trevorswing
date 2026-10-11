@@ -384,3 +384,26 @@ wall), zoomed from combat.mkv and looked at: the third shot knocks the ped back 
 for a moment, then it is held upright against the wall, slumped, arms across its chest, feet on the ground.
 Still the host's own: the request (which ped sticks, the wall point; the kind is always 5), the height, no warp,
 no web shell on the body. Still open from (11): hosting the ported state (c).
+
+## 2026-10-11 (14) the verification run at e44d189: the 23 FAILs triaged
+
+Run: `tools/verify_run.sh e44d189 4` as unit claude-verify, 35 sessions of testset.1011-0151, 17847 s: DIFFPASS 235,
+PARTIAL 79, FAIL 23, ONCE 294, ZERO 375 of 1006 tests (data/scratch/testset-verify/e44d189/table.txt). The table's
+"N/35" counts the sessions that ran checks, not the passes. Triage (a Haiku agent read each run's log; nothing rerun but
+wam_picker_oracle_next once):
+- An input file is missing (13; the standalone engine's and the offline tools' data, not regenerated since the
+  reinstall): data/engine/ipl_active.txt (collision_query, map_probe_host, msm2_renderer_test, world_queries_host,
+  world_queries_oracle), data/engine/audio/rel/manifest.json (ambient_audio_oracle, ambient_entity_oracle,
+  audio_metadata_oracle), data/recordings/gta/weather_peek.json (ambient_live),
+  data/recordings/gta/compose_job_scripted_{single,xfade,blend}/pre.bin (compose_bridge_*),
+  data/engine/vehicles/cache/vehicles.tsc (model_handling_oracle). None is read by the Phase 1 plugin.
+- Mismatches (5): aim_mode_replay (peter_wallcrawl, 294: "frame 4166 0x104c100 unused inner calls"; 0 of 35
+  sessions pass), anim_swing (abilities_ground, 2: request +0x34; 28 pass), animgraph (peter_swing_launch, 4: variant
+  pick history bytes; 6 pass), bot_react_replay (1: the CheckWantsSyncedReact run that needs 0x36a0db0, known since
+  4979c989b), cloth_take (3589 of 9438: cloth transforms after the step).
+- Crashes (4): launch_proc on beam_launch (abort: "0x28ccbe0 clip root motion not recorded"; the 8 sessions that ran
+  pass), wam_picker_oracle_next / _query / _start (SIGSEGV after "82 action nodes, 132 variety ids").
+- Registered wrongly (1): state_weapon_config was a difftest, so ctest handed the recordings directory to a tool that
+  takes an asset path. Now a plain test of the typed config load.
+Not looked into further: aim_mode_replay, anim_swing, animgraph, cloth_take, launch_proc, wam_picker_oracle (whether
+they are the new test set's or older; the run before, 2026-10-04, had 9 FAILs on 499 tests).
