@@ -99,3 +99,57 @@ port/include/msm2/state_web_yank.h and state_synced_throw.h; the comment on each
 5. Order inside the throw as MSM2 runs it: line fire -> TM +0x268 -> SyncedThrow OnEnter (registers the target, starts the manager) -> per frame the manager's
    update before the hero's graph advance -> at the clip's AnimScaleRotationOn time the direction goes to the SyncedAnimAnchorModifier (SAAMSyncJointTravelDir when
    the data's +0x48 is 1, SAAMAlignSyncJointPos when 2) -> release -> OnExit.
+
+## Round two (2026-10-11, after the review of round one)
+
+Commits: SyncedThrowLocal OnEnter (state_synced_throw_move), the event step / batch B / SetThrow / Local step (state_synced_throw_run), the processor step 0x1277180
+(same file), the web whip recon (docs/re/web-yank.md, re/specs/enemyreact/web_whip.spec) and the dev/yank-2 analysis. Item 2 (WebYankGeneric) is NOT ported: located
+and described only (docs/re/web-yank.md), its take (dev/yank-2) is analysed for the enemy side but no wyg_* / wygl_* replay exists.
+
+| function | RVA | oracle target | cases | checks | mutants |
+|---|---|---|---|---|---|
+| SyncedThrowLocal OnEnter + its four message handlers (lambdas) | 0x12776b0; 0x1277c80, 0x1277c60, 0x1277cc0, 0x1277d00 | state_synced_throw_move_oracle | 1M each (5M iterations) | 20M | 17 / 22 (U02 invalid no-op; U04, U05, U17, U20 equivalent: the NaN payload orders cannot differ on the reachable inputs) |
+| processor event step | 0x1276d30 | state_synced_throw_run_oracle | 1M | 45M over all five functions | 38 / 43 (V16, V30, V41, V42 equivalent by the same argument; V23 order of FaceManager and the manager's bit write is not observable in the oracle: the stub does not read the byte) |
+| batch B direction step with its loop (3 instances per call) | 0x12767b0 | same | 1M | | |
+| SetThrow with the facing request (real in the exe) | 0x1276a60, 0x1276f10 | same (called from the Local step) | 1M | | |
+| Local per-instance step | 0x1277da0 | same | 2M | | |
+| processor per-frame step (the spin / jump window, the SAAM modifiers, the motion) | 0x1277180 | same | 1M | | 29 / 30 (W30 needs two NaNs of different payload at once) |
+
+The run oracle's fake world: a processor, a Local, one cache with a mover (0x800 bytes), the pose object, a SyncedAnimManagerGame component (0xc00 bytes, compared
+after each call), a message buffer and a manager (compared), floats from the install (0x99e7ab4, 0x5311d7c, 0x52f9bec, 0x52f7df0). The SyncedAnimManager questions the
+steps ask (IsPlaying 0x36a0d30, WindowOpen 0x36a1040, Motion 0x369f210) are env calls: the host answers them with port/syncanim IsPlaying / WindowOpen / Motion (the
+signatures match: port/include/msm2/synced_anim.h), they are logging stubs in the oracle, not new stand-ins of the manager.
+
+NOT PORTED of HeroStateSyncedThrow (exactly):
+- the manager setup 0x1276ab0, decoded here for the next worker: it looks up the actor's SyncedAnimManagerGame (0xb87e080) and calls 0x29ba570(comp, 0); builds a
+  SyncedAnimManagerGamePrius descriptor (ctor 0x1c6c910, vf10 0x1c6c9e0; +0x08 = the processor's +0x124 anim, +0x20 = +0x13c, +0x28 = +0x140, +0x2c = 1), AddGuest
+  0x369cf80(desc, +0x10c target id, +0x124, 0); 0x28a42c0(actor, 0xb87e080, desc) -> the manager, its handle (+0x1c) to +0x100; the facing request (ported: FaceThrow);
+  AnimGraph_Request 0x28c7080 on the actor's AnimControllerComponent (0xba9e3a0) with the clip class and blend -1.0; Start 0x369cc80(manager, hero id); the entity
+  config of the graph owner (Handle_Get 0x28d2480 + EntityRegistry_Lookup, EntityConfig_Begin 0x3256630): floats 0x737a70ab (else 0x5c8c0ec0) -> +0x12c, 0x7452c742
+  (max 0) -> +0x130, 0xf7b9026f -> +0x134, 0x57180d87 (else the clip length 0x28cc330) -> +0x138. It is an env sequence in the exe; the port would be 40 lines plus
+  its oracle (poisoned stack for the descriptor), not done for lack of time;
+- the two batch loops 0x1276710 (calls StStepEvent, StStep with dt scaled by the instance's +0x18) and 0x1277b90 (StlStep): trivial loops over instances whose
+  byte +0x25 has bit 0 and not bit 1, as StBatchB; the vf5 destructors 0x12766d0 / 0x1277b50;
+- the 120-frame replay: not possible without the setup and the loops; the recorded instance bytes before / after each call (st_step, st_1277180, stl_batch of
+  dev/yank-1) are intact for the next worker.
+
+NOT done at all: item 2 (WebYankGeneric ports and the wyg_* replay). Item 3 is recon only (below).
+
+### Host interface, in MSM2's order
+
+The pull (WebYankGeneric, nothing of it ported; what MSM2 does, from dev/yank-2 and the decompile):
+1. Y held on an enemy after the line fire: HTM +0x268 (ported) requests HeroStateWebYankGeneric with the data of 0x12b2110 (kind 0x5c, stance, the location).
+2. The state's OnEnter creates a BotStateWebYankMarker on the target (0x28a42c0(target, 0xae3dbd0, descriptor with the hero id)); the hero then stays in the state
+   (56 to 88 frames in the take) and leaves it to Fall / AlertedIdle.
+3. About 14 frames later the target's bot FSM enters BotStateWebYank and moves toward the hero (5.1 m -> 1.8 m in ~35 frames, ending ~1.7 m ahead along his
+   forward, flying); the marker and the bot state outlive the hero's state by 0 to 40 frames. The host's version: the ped gets a marker (our own "being yanked"
+   state on the HostEnemies side), 14 frames after, a motion toward the hero's front with MSM2's pace curve (read from the bot state's +0x304 .. +0x374 fields).
+The throw (HeroStateSyncedThrow), when the machine enters it:
+1. StInit once, StOnEnter(proc, data, env) (env: Entity / HandleId of the target, RegisterTarget, AddWebLineManager, TrackingSenseOn, SturdyOn, SetupManager, ...),
+   StlInit, StlOnEnter(local, data, keys, moveEnv) (registers the four handlers: dodge start for kind 0x37, dodge continue, camera on / off).
+2. Per frame, in MSM2's order: batch A for the processor = StStepEvent (the clip's impact time: hit registration AddHit, the message 0x6dd404f7 and the kind's
+   HeroWebYank*Event) then StStep (the jump window: mover bits 28 / 5 / 7, the SAAM modifier created at the release time with the throw direction or point, the manager's
+   motion, MoverMove); batch B = StBatchB (the platform-corrected direction handed to the modifier: SetTravelDir / SetAlignPos); the Local's batch = StlStep (the blend,
+   the first-frame event time, at the release time the direction to the target and StSetThrow, the countdown of +0x184 when the manager's window is open).
+3. StlCheckTransitions every frame; StOnExit / StlOnExit on leaving.
+The env answers for these are the SyncedThrowEnv, SyncedThrowMoveEnv and SyncedThrowRunEnv methods; the three SyncedAnimManager questions go to port/syncanim.

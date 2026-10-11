@@ -80,6 +80,87 @@ void StSetThrow(SyncedThrowProc& p, const uint8_t* entity, const float dir[3], c
   FaceThrow(p, g, env);
 }
 
+void StStep(SyncedThrowProc& p, const StRunGlobals& g, SyncedThrowRunEnv& env) {
+  Vec3 disp{0.0f, 0.0f, 0.0f};
+  Vec3 heading = env.ActorFacing();
+  const sf t(env.GraphTime());
+  const sf f134(ld<float>(p.b, kStJumpStop));
+  if (!(sf(0.0f) > f134)) {
+    env.MoverOr(1u << 28);
+    if (!p.b[kStAttached]) {
+      if (t >= f134) {
+        p.b[kStAttached] = 1;
+        env.MoverOr(0xa0);
+        env.PoseAttach();
+      }
+    } else {
+      const sf end(ld<float>(p.b, kStJumpEnd));
+      if (t >= (f134 + end) * sf(g.releaseFraction)) env.MoverAnd(~0x80u);
+      if (t >= end) {
+        p.b[kStAttached] = 0;
+        st<uint32_t>(p.b, kStJumpEnd, 0xbf800000);
+        st<uint32_t>(p.b, kStJumpStop, 0xbf800000);
+        env.MoverAnd(0xffffff5f);
+        env.PoseRelease();
+      }
+    }
+  }
+  const uint64_t sam = env.Sam();
+  if (sam) {
+    if (!p.b[0x121] && p.b[kStStarted] && env.IsPlaying(sam, ld<uint32_t>(p.b, kStTarget))) {
+      const uint32_t mode = ld<uint32_t>(p.b, 0x144);
+      const sf f130(ld<float>(p.b, kStJumpStart));
+      if (mode == 1) {
+        if (sf(env.GraphTime()) >= f130) {
+          p.b[0x121] = 1;
+          uint8_t desc[0x18] = {};
+          st<float>(desc, 0, float(f130));
+          float ev = env.EventTime(0x654cd1bc);
+          if (!(ev >= 0.0f)) {
+            ev = env.EventTime(0xf31c709e);
+            if (!(ev >= 0.0f)) ev = env.ClipLength();
+          }
+          st<float>(desc, 4, ev);
+          st<uint32_t>(desc, 8, ld<uint32_t>(p.b, 0x110));
+          std::memcpy(desc + 0xc, p.b + kStThrowDir, 12);
+          st<uint32_t>(p.b, 0x108, env.CreateModifier(0xc24e950, desc, sizeof desc));
+          env.SamClearBa8(sam);
+        }
+      } else if (mode == 2) {
+        if (sf(env.GraphTime()) >= f130) {
+          p.b[0x121] = 1;
+          uint8_t desc[0x1e] = {};
+          const float ev1 = env.EventTime(0xf31c709e);
+          st<float>(desc, 0, ld<float>(p.b, kStJumpStart));
+          const float ev2 = env.EventTime(0x654cd1bc);
+          float x = ev2 < 0.0f ? ev1 : ev2;
+          if (!(x >= 0.0f)) x = env.ClipLength();
+          st<float>(desc, 4, x);
+          st<uint32_t>(desc, 8, ld<uint32_t>(p.b, 0x110));
+          st<float>(desc, 0x18, ev1);
+          if (!env.Entity(ld<uint32_t>(p.b, 0x110))) {
+            const Vec3 d = ld<Vec3>(p.b, kStThrowDir);
+            const Vec3 pos = env.ActorPosition();
+            desc[0x1c] = 1;
+            const sf ten(g.pointDistance);
+            st<float>(desc, 0xc, float(ten * sf(d.x) + sf(pos.x)));
+            st<float>(desc, 0x10, float(ten * sf(d.y) + sf(pos.y)));
+            st<float>(desc, 0x14, float(ten * sf(d.z) + sf(pos.z)));
+          }
+          st<uint32_t>(p.b, 0x108, env.CreateModifier(0xc24e750, desc, sizeof desc));
+        }
+      }
+    }
+    env.Motion(sam, env.HeroId(), &disp, &heading);
+  }
+  env.Call0f0cb50(disp);
+  if (env.Check1458ce0()) {
+    disp.x = 0.0f, disp.z = 0.0f;
+    if (!p.b[kStAttached]) disp.y = 0.0f;
+  }
+  env.MoverMove(disp, heading);
+}
+
 void StlStep(SyncedThrowLocal& l, float dt, const StRunGlobals& g, SyncedThrowRunEnv& env) {
   env.Blend(float(fmin_sse(sf(g.blendMax), sf(env.TimeInState()))));
   if (!l.b[0x178]) {

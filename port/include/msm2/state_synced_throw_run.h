@@ -15,6 +15,7 @@ namespace msm2::state {
 // and 10.0 (0x52f9bec: the point along the throw direction).
 struct StRunGlobals {
   float blendMax, faceBlend, pointDistance;
+  float releaseFraction;  // 0x52f7df0 (0.5): the share of the jump window after which the mover's bit 7 drops
 };
 
 struct SyncedThrowRunEnv {
@@ -54,6 +55,20 @@ struct SyncedThrowRunEnv {
   virtual uint64_t Sam() = 0;                                        // the actor's component 0xb87e080 (SyncedAnimManagerGame)
   virtual bool WindowOpen(uint64_t sam, uint32_t hero) = 0;          // 0x36a1040 (port/syncanim WindowOpen)
   virtual void Call10478d0() = 0;                                    // 0x10478d0([[cache]+0x128])
+  // ---- processor step 0x1277180
+  virtual float GraphTime() = 0;                                     // 0x28cc750([[cache]+0x50], 0)
+  virtual float ClipLength() = 0;                                    // 0x28cc330([[cache]+0x50], 0)
+  virtual void MoverOr(uint32_t bits) = 0;                           // [[cache]+0xf8]+0x77c |= bits
+  virtual void MoverAnd(uint32_t keep) = 0;                          // [[cache]+0xf8]+0x77c &= keep
+  virtual void PoseAttach() = 0;                                     // [[cache]+0xa8] vf +0x50(0x20)
+  virtual void PoseRelease() = 0;                                    // [[cache]+0xa8] vf +0x58(0x20)
+  virtual bool IsPlaying(uint64_t sam, uint32_t id) = 0;             // 0x36a0d30 (port/syncanim IsPlaying)
+  virtual uint32_t CreateModifier(uint32_t cls, const uint8_t* desc, uint32_t size) = 0;  // 0x28a42c0(actor, cls, desc) -> +0x1c
+  virtual void SamClearBa8(uint64_t sam) = 0;                        // [sam+0xba8] = 0
+  virtual void Motion(uint64_t sam, uint32_t id, Vec3* disp, Vec3* heading) = 0;  // 0x369f210(sam, id, disp, heading, 0) (port/syncanim Motion)
+  virtual void Call0f0cb50(const Vec3& disp) = 0;                    // 0xf0cb50(actor, &disp)
+  virtual bool Check1458ce0() = 0;                                   // 0x1458ce0(actor, -1.0, -1.0)
+  virtual void MoverMove(const Vec3& disp, const Vec3& heading) = 0; // MoverStandard_Move 0x35145b0(mover, &disp, &heading, 1, 0)
 };
 
 void StStepEvent(SyncedThrowProc& p, SyncedThrowRunEnv& env);                           // 0x1276d30
@@ -61,6 +76,8 @@ void StThrowDirection(SyncedThrowProc& p, const StRunGlobals& g, SyncedThrowRunE
 // Batch B's loop: instances whose byte +0x25 has bit 0 and not bit 1 and whose +0x110 is zero.
 void StBatchB(SyncedThrowProc** list, int count, const StRunGlobals& g, SyncedThrowRunEnv& env);
 void StSetThrow(SyncedThrowProc& p, const uint8_t* entity, const float dir[3], const StRunGlobals& g, SyncedThrowRunEnv& env);  // 0x1276a60
+// The processor's per-frame step 0x1277180 (batch A calls it after StStepEvent).
+void StStep(SyncedThrowProc& p, const StRunGlobals& g, SyncedThrowRunEnv& env);
 void StlStep(SyncedThrowLocal& l, float dt, const StRunGlobals& g, SyncedThrowRunEnv& env);  // 0x1277da0
 
 }  // namespace msm2::state

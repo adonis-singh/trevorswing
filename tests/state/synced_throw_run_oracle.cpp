@@ -35,18 +35,21 @@ struct Rng {
 
 enum Call : uint32_t {
   kTip = 1, kTis, kEntity, kHit, k145, kPost, kVf6, kCombat, k995, kPos, kPlat, kResolve, kVf48, kIsA, kTravel, kAlign, kFaceE, kFaceD, kFaceM,
-  kBlend, k14563, kEvent, k10def, kTarget, kTargetDir, kEntityPos, kFind, kWindow, k10478,
+  kBlend, k14563, kEvent, k10def, kTarget, kTargetDir, kEntityPos, kFind, kWindow, k10478, kGt, kClip, kPlaying, kCreate, kMotion, k0f0cb, k1458, kMove,
+  kPoseAttach, kPoseRelease,
 };
 
 struct Ctx {
   std::vector<uint8_t> log[2];
   alignas(16) uint8_t proc[0x148] = {}, local[0x188] = {}, cache[0x300] = {}, actor[0x100] = {}, object[0x40] = {}, plat[0x20] = {}, camObj[0x20] = {},
-                      entity[0x40] = {}, mod[0x20] = {}, mgr[0xd00] = {}, msg[0x200] = {}, sam[0x20] = {}, blendObj[0x20] = {}, c128[0x20] = {},
+                      entity[0x40] = {}, mod[0x20] = {}, mgr[0xd00] = {}, msg[0x200] = {}, sam[0xc00] = {}, blendObj[0x20] = {}, mover[0x800] = {}, poseObj[0x20] = {}, newObj[0x40] = {}, graph[0x20] = {}, c128[0x20] = {},
                       c1f0[0x20] = {}, tgtEnt[0x40] = {};
   const void* procVt[0x40] = {};
   const void* modVt[0x40] = {};
+  const void* poseVt[0x20] = {};
   float pos[3], epos[3], tdir[3];
-  float tip, tis, ev;
+  float tip, tis, ev, ev2, gt, clip, mdisp[3], mhead[3];
+  bool playing, check1458;
   bool vf6, hasEntity, hasMod, hasMgr, hasTarget, hasState, hasSam, window, combat;
   uint32_t modKind;  // 0 neither, 1 0xc24e950, 2 0xc24e750
 } c;
@@ -126,7 +129,8 @@ MSABI void s_faceD(void* self, const uint8_t* d, uint32_t, uint32_t, float blend
 MSABI void s_faceM(void* c1f0, void* m, uint32_t a, uint32_t b) { need(c1f0 == c.c1f0 && m == c.mgr), val(kFaceM), val(a), val(b); }
 MSABI void s_blend(void* o, float v) { need(o == c.blendObj), val(kBlend), val(v); }
 MSABI void s_14563(void* actor, void* p, uint32_t z) { need(actor == c.actor), val(k14563), val(uint32_t(reinterpret_cast<uint8_t*>(p) - c.local)), val(z); }
-MSABI float s_event(void* actor, uint32_t hash, uint32_t z) { return need(actor == c.actor), val(kEvent), val(hash), val(z), c.ev; }
+float evFor(uint32_t hash) { return hash == 0xf31c709e ? c.ev2 : c.ev; }  // the two release events answer differently
+MSABI float s_event(void* actor, uint32_t hash, uint32_t z) { return need(actor == c.actor), val(kEvent), val(hash), val(z), evFor(hash); }
 MSABI void s_10def(void* o) { need(o == c.camObj), val(k10def); }
 MSABI void* s_target(void* o, uint32_t four, uint8_t one) { return need(o == c.c128), val(kTarget), val(four), val(one), c.hasTarget ? static_cast<void*>(c.tgtEnt) : nullptr; }
 MSABI void s_targetDir(void* o, float* out, uint32_t four) {
@@ -143,6 +147,28 @@ MSABI void* s_find1(void* a, const void* cls) { return need(a == c.actor + 0x80)
 MSABI void* s_find2(void* a, const void* cls) { return need(a == c.actor + 0x58), find(2, cls); }
 MSABI bool s_window(void* m, uint32_t id) { return need(m == c.sam), val(kWindow), val(id), c.window; }
 MSABI void s_10478(void* o) { need(o == c.c128), val(k10478); }
+
+MSABI float s_gt(void* g, uint32_t z) { return need(g == c.graph), val(kGt), val(z), c.gt; }
+MSABI float s_clip(void* g, uint32_t z) { return need(g == c.graph), val(kClip), val(z), c.clip; }
+MSABI bool s_playing(void* m, uint32_t id) { return need(m == c.sam), val(kPlaying), val(id), c.playing; }
+MSABI void* s_create(void* actor, const void* cls, const uint8_t* desc) {
+  need(actor == c.actor);
+  val(kCreate), val(rva(cls)), put_bytes(desc, rva(cls) == 0xc24e950 ? 0x18 : 0x1e);
+  return c.newObj;
+}
+MSABI void s_motion(void* m, uint32_t id, float* disp, float* heading, void* five) {
+  need(m == c.sam && five == nullptr);
+  val(kMotion), val(id), put_bytes(disp, 12), put_bytes(heading, 12);
+  std::memcpy(disp, c.mdisp, 12), std::memcpy(heading, c.mhead, 12);
+}
+MSABI void s_0f0cb(void* actor, const float* d) { need(actor == c.actor), val(k0f0cb), put_bytes(d, 12); }
+MSABI bool s_1458(void* actor, float a, float b) { return need(actor == c.actor), val(k1458), val(a), val(b), c.check1458; }
+MSABI void s_move(void* mover, const float* d, const float* h, uint8_t one, uint8_t z) {
+  need(mover == c.mover);
+  val(kMove), put_bytes(d, 12), put_bytes(h, 12), val(one), val(z);
+}
+MSABI void s_poseAttach(void* o, uint32_t a) { need(o == c.poseObj), val(kPoseAttach), val(a); }
+MSABI void s_poseRelease(void* o, uint32_t a) { need(o == c.poseObj), val(kPoseRelease), val(a); }
 
 struct Port final : SyncedThrowRunEnv {
   float TimeInPhase() override { return val(kTip), c.tip; }
@@ -175,7 +201,7 @@ struct Port final : SyncedThrowRunEnv {
   float TimeInState() override { return val(kTis), c.tis; }
   void Blend(float v) override { val(kBlend), val(v); }
   void Call14563e0() override { val(k14563), val(uint32_t(0x148)), val(uint32_t(0)); }
-  float EventTime(uint32_t hash) override { return val(kEvent), val(hash), val(uint32_t(0)), c.ev; }
+  float EventTime(uint32_t hash) override { return val(kEvent), val(hash), val(uint32_t(0)), evFor(hash); }
   void Call10def50() override { val(k10def); }
   const uint8_t* TargetOf() override { return val(kTarget), val(uint32_t(4)), val(uint8_t(1)), c.hasTarget ? c.tgtEnt : nullptr; }
   Vec3 TargetDir() override { return val(kTargetDir), val(uint32_t(4)), ld<Vec3>(reinterpret_cast<uint8_t*>(c.tdir)); }
@@ -194,6 +220,25 @@ struct Port final : SyncedThrowRunEnv {
   }
   bool WindowOpen(uint64_t, uint32_t id) override { return val(kWindow), val(id), c.window; }
   void Call10478d0() override { val(k10478); }
+  float GraphTime() override { return val(kGt), val(uint32_t(0)), c.gt; }
+  float ClipLength() override { return val(kClip), val(uint32_t(0)), c.clip; }
+  void MoverOr(uint32_t bits) override { put<uint32_t>(c.mover + 0x77c, ld<uint32_t>(c.mover + 0x77c) | bits); }
+  void MoverAnd(uint32_t keep) override { put<uint32_t>(c.mover + 0x77c, ld<uint32_t>(c.mover + 0x77c) & keep); }
+  void PoseAttach() override { val(kPoseAttach), val(uint32_t(0x20)); }
+  void PoseRelease() override { val(kPoseRelease), val(uint32_t(0x20)); }
+  bool IsPlaying(uint64_t, uint32_t id) override { return val(kPlaying), val(id), c.playing; }
+  uint32_t CreateModifier(uint32_t cls, const uint8_t* desc, uint32_t size) override {
+    val(kCreate), val(cls), put_bytes(desc, size);
+    return ld<uint32_t>(c.newObj + 0x1c);
+  }
+  void SamClearBa8(uint64_t) override { put<uint32_t>(c.sam + 0xba8, 0); }
+  void Motion(uint64_t, uint32_t id, Vec3* disp, Vec3* heading) override {
+    val(kMotion), val(id), put_bytes(disp, 12), put_bytes(heading, 12);
+    std::memcpy(disp, c.mdisp, 12), std::memcpy(heading, c.mhead, 12);
+  }
+  void Call0f0cb50(const Vec3& d) override { val(k0f0cb), put_bytes(&d, 12); }
+  bool Check1458ce0() override { return val(k1458), val(-1.0f), val(-1.0f), c.check1458; }
+  void MoverMove(const Vec3& d, const Vec3& h) override { val(kMove), put_bytes(&d, 12), put_bytes(&h, 12), val(uint8_t(1)), val(uint8_t(0)); }
 };
 
 }  // namespace
@@ -212,25 +257,32 @@ int main(int argc, char** argv) {
       {0x119ed90, (const void*)&s_faceD},  {0xfb9900, (const void*)&s_faceM},     {0x113a470, (const void*)&s_blend},  {0x14563e0, (const void*)&s_14563},
       {0x3256ed0, (const void*)&s_event},  {0x10def50, (const void*)&s_10def},   {0x10481a0, (const void*)&s_target}, {0x1048170, (const void*)&s_targetDir},
       {0x378800, (const void*)&s_epos},    {0x29bd860, (const void*)&s_find1},    {0x29bea20, (const void*)&s_find2},  {0x36a1040, (const void*)&s_window},
-      {0x10478d0, (const void*)&s_10478},
+      {0x10478d0, (const void*)&s_10478},   {0x28cc750, (const void*)&s_gt},     {0x28cc330, (const void*)&s_clip},   {0x36a0d30, (const void*)&s_playing},
+      {0x28a42c0, (const void*)&s_create},  {0x369f210, (const void*)&s_motion}, {0xf0cb50, (const void*)&s_0f0cb},   {0x1458ce0, (const void*)&s_1458},
+      {0x35145b0, (const void*)&s_move},
   };
   for (auto [a, fn] : patches) o.exe.patch_jump(a, fn);
   c.procVt[0x30 / 8] = (const void*)&s_vf6;
   c.modVt[0x48 / 8] = (const void*)&s_vf48;
   put64(c.proc, c.procVt);
   put64(c.mod, c.modVt);
+  c.poseVt[0x50 / 8] = (const void*)&s_poseAttach;
+  c.poseVt[0x58 / 8] = (const void*)&s_poseRelease;
+  put64(c.poseObj, c.poseVt);
   StRunGlobals g{};
   g.blendMax = o.exe.ref<float>(0x99e7ab4) = 0.4f;
   g.faceBlend = o.exe.ref<float>(0x5311d7c);
   g.pointDistance = o.exe.ref<float>(0x52f9bec);
+  g.releaseFraction = o.exe.ref<float>(0x52f7df0);
+  auto o_stepA = o.fn<MSABI void (*)(void*, float)>(0x1277180);
   auto o_step = o.fn<MSABI void (*)(void*)>(0x1276d30);
   auto o_batchB = o.fn<MSABI void (*)(void*, int, float)>(0x12767b0);
   auto o_lstep = o.fn<MSABI void (*)(void*, float)>(0x1277da0);
   uint8_t* fallback = &o.exe.ref<uint8_t>(0xa019980);
   Port port;
-  static const uint32_t specials[] = {0, 0x80000000, 0x7fc00000, 0x7f800000, 0xff800000, 0x3f800000, 0xbf800000, 0x00000001, 0x7f7fffff};
+  static const uint32_t specials[] = {0, 0x80000000, 0x7fc00000, 0x7f800000, 0xff800000, 0x3f800000, 0xbf800000, 0x00000001, 0x7f7fffff, 0xffc00000, 0x7fc12345};
   auto rf = [&](bool sp) {
-    uint32_t u = sp ? specials[r.next() % 9] : uint32_t(r.next());
+    uint32_t u = sp ? specials[r.next() % 11] : uint32_t(r.next());
     if (!sp && r.chance(60)) u = __builtin_bit_cast(uint32_t, float(int(r.next() % 200) - 100) * 0.25f);
     return __builtin_bit_cast(float, u);
   };
@@ -240,13 +292,23 @@ int main(int argc, char** argv) {
     put64(c.proc, c.procVt), put64(c.proc + 0x10, c.actor), put64(c.proc + 0xf0, c.cache);
     put64(c.local + 0x10, c.actor), put64(c.local + 0x128, c.cache), put64(c.local + 0x110, c.blendObj);
     put64(c.cache + 0x100, c.plat), put64(c.cache + 0x110, c.camObj), put64(c.cache + 0x128, c.c128), put64(c.cache + 0x138, c.camObj);
-    put64(c.cache + 0x1f0, c.c1f0);
+    put64(c.cache + 0x1f0, c.c1f0), put64(c.cache + 0x50, c.graph), put64(c.cache + 0xf8, c.mover), put64(c.cache + 0xa8, c.poseObj);
+    for (int w = 0; w < 0x800; w += 8) put<uint64_t>(c.mover + w, r.next());
+    for (int w = 0; w < 0xc00; w += 8) put<uint64_t>(c.sam + w, r.next());
+    for (int w = 0; w < 0x40; w += 8) put<uint64_t>(c.newObj + w, r.next());
     for (int w = 0; w < 0x100; w += 8) put<uint64_t>(c.actor + w, r.next());
     put64(c.actor, r.chance(70) ? c.object : nullptr);
     put<uint16_t>(c.actor + 0x88, r.chance(50) ? 0 : 1);
     for (int w = 0; w < 0x40; w += 8) put<uint64_t>(c.object + w, r.next()), put<uint64_t>(fallback + w, r.next()), put<uint64_t>(c.entity + w, r.next()), put<uint64_t>(c.tgtEnt + w, r.next());
     for (int w = 0; w < 0x200; w += 8) put<uint64_t>(c.msg + w, r.next());
     for (int w = 0; w < 0xd00; w += 8) put<uint64_t>(c.mgr + w, r.next());
+    c.gt = rf(r.chance(15)), c.clip = rf(r.chance(10)), c.playing = r.chance(70), c.check1458 = r.chance(40);
+    for (int w = 0; w < 3; w++) c.mdisp[w] = rf(r.chance(20)), c.mhead[w] = rf(r.chance(20));
+    put<float>(c.proc + 0x130, rf(r.chance(25))), put<float>(c.proc + 0x134, rf(r.chance(35))), put<float>(c.proc + 0x138, rf(r.chance(35)));
+    c.proc[0x120] = r.chance(70), c.proc[0x121] = r.chance(25), c.proc[0x122] = r.chance(50);
+    static const uint32_t modes[] = {1, 2, 0, 3};
+    put<uint32_t>(c.proc + 0x144, modes[r.next() % 4]);
+    if (r.chance(30)) put<float>(c.proc + 0x134, c.gt + float(int(r.next() % 8) - 4) * 0.25f);
     for (int w = 0; w < 3; w++) {
       c.pos[w] = rf(r.chance(25)), c.epos[w] = rf(r.chance(25)), c.tdir[w] = rf(r.chance(40));
       put<float>(c.object + 0x20 + 4 * w, rf(r.chance(10))), put<float>(fallback + 0x20 + 4 * w, rf(r.chance(10)));
@@ -254,7 +316,7 @@ int main(int argc, char** argv) {
     }
     if (r.chance(15)) std::memcpy(c.epos, c.pos, 12);
     if (r.chance(20)) std::memset(c.tdir, 0, 12);
-    c.tip = rf(r.chance(15)), c.tis = rf(r.chance(10)), c.ev = rf(r.chance(10));
+    c.tip = rf(r.chance(15)), c.tis = rf(r.chance(10)), c.ev = rf(r.chance(10)), c.ev2 = rf(r.chance(30));
     put<float>(c.proc + 0x12c, rf(r.chance(30))), put<float>(c.local + 0x17c, rf(r.chance(30))), put<float>(c.local + 0x184, rf(r.chance(30)));
     if (r.chance(30)) put<uint32_t>(c.local + 0x184, __builtin_bit_cast(uint32_t, float(r.next() % 8) * 0.25f));
     static const uint32_t kinds[] = {0x37, 0x5b, 0x26, 0x1};
@@ -265,8 +327,9 @@ int main(int argc, char** argv) {
     c.hasState = true /* the exe calls SetThrow on the lookup unchecked */, c.hasSam = r.chance(80), c.window = r.chance(70), c.combat = r.chance(60), c.modKind = uint32_t(r.next() % 3);
     for (auto& l2 : c.log) l2.clear();
 
-    const int fn = i % 4;
-    uint8_t startP[0x148], startL[0x188], startM[0xd00], startMsg[0x200];
+    const int fn = i % 5;
+    uint8_t startP[0x148], startL[0x188], startM[0xd00], startMsg[0x200], startMover[0x800], startSam[0xc00];
+    std::memcpy(startMover, c.mover, sizeof startMover), std::memcpy(startSam, c.sam, sizeof startSam);
     std::memcpy(startP, c.proc, sizeof startP), std::memcpy(startL, c.local, sizeof startL), std::memcpy(startM, c.mgr, sizeof startM), std::memcpy(startMsg, c.msg, sizeof startMsg);
     const float dt = rf(r.chance(15));
     who = 0;
@@ -284,10 +347,13 @@ int main(int argc, char** argv) {
     if (fn == 1) o_batchB(ptrs, 3, 0.0f);
     if (fn == 2) o_lstep(c.local, dt);  // fn 2 and 3 differ in the answers drawn above
     if (fn == 3) o_lstep(c.local, dt);
-    uint8_t wantP[0x148], wantL[0x188], wantM[0xd00], wantMsg[0x200], wantE[2][0x148];
+    if (fn == 4) o_stepA(c.proc, dt);
+    uint8_t wantP[0x148], wantL[0x188], wantM[0xd00], wantMsg[0x200], wantE[2][0x148], wantMover[0x800], wantSam[0xc00];
+    std::memcpy(wantMover, c.mover, sizeof wantMover), std::memcpy(wantSam, c.sam, sizeof wantSam);
     std::memcpy(wantP, c.proc, sizeof wantP), std::memcpy(wantL, c.local, sizeof wantL), std::memcpy(wantM, c.mgr, sizeof wantM), std::memcpy(wantMsg, c.msg, sizeof wantMsg);
     std::memcpy(wantE, extra, sizeof extra);
     std::memcpy(c.proc, startP, sizeof startP), std::memcpy(c.local, startL, sizeof startL), std::memcpy(c.mgr, startM, sizeof startM), std::memcpy(c.msg, startMsg, sizeof startMsg);
+    std::memcpy(c.mover, startMover, sizeof startMover), std::memcpy(c.sam, startSam, sizeof startSam);
     std::memcpy(extra, extra0, sizeof extra);
     who = 1;
     SyncedThrowProc p0, p1, p2;
@@ -297,10 +363,11 @@ int main(int argc, char** argv) {
     SyncedThrowProc* plist[3] = {&p0, &p1, &p2};
     if (fn == 0) StStepEvent(p0, port);
     if (fn == 1) StBatchB(plist, 3, g, port);
-    if (fn >= 2) StlStep(l, dt, g, port);  // SetThrow reaches the processor through the env: c.proc itself
-    if (fn < 2) std::memcpy(c.proc, p0.b, 0x148);
+    if (fn == 4) StStep(p0, g, port);
+    if (fn == 2 || fn == 3) StlStep(l, dt, g, port);  // SetThrow reaches the processor through the env: c.proc itself
+    if (fn < 2 || fn == 4) std::memcpy(c.proc, p0.b, 0x148);
     std::memcpy(c.local, l.b, 0x188), std::memcpy(extra[0], p1.b, 0x148), std::memcpy(extra[1], p2.b, 0x148);
-    static const char* names[] = {"event step 0x1276d30", "batch B 0x12767b0", "Local step 0x1277da0", "Local step 0x1277da0"};
+    static const char* names[] = {"event step 0x1276d30", "batch B 0x12767b0", "Local step 0x1277da0", "Local step 0x1277da0", "step 0x1277180"};
     // the Local's step runs SetThrow on the processor object: it must have become the port's p0 too
     k.eq_bytes({c.proc, sizeof wantP}, wantP, names[fn], i);
     k.eq_bytes({c.local, sizeof wantL}, wantL, "Local bytes", i);
@@ -308,6 +375,8 @@ int main(int argc, char** argv) {
     k.eq_bytes({extra[1], 0x148}, wantE[1], "batch instance 2", i);
     k.eq_bytes({c.mgr, sizeof wantM}, wantM, "manager bytes", i);
     k.eq_bytes({c.msg, sizeof wantMsg}, wantMsg, "message bytes", i);
+    k.eq_bytes({c.mover, sizeof wantMover}, wantMover, "mover bytes", i);
+    k.eq_bytes({c.sam, sizeof wantSam}, wantSam, "manager component bytes", i);
     k.eq_bytes(c.log[1], c.log[0], "engine calls", i);
   }
   return k.report();

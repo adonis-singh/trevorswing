@@ -168,7 +168,7 @@ the enemy position the BotStateWebYank instance keeps at +0x304 (its copy of the
 | 4502 (target 0.4 m away) | WebYankGeneric 4502 .. 4590 (88 frames), then AlertedIdle | 4502 .. 4630 (129 frames: it outlives Peter's state by 40) | batch at 4516, vf10 / vf12 4517 .. 4630 (114 frames) | the enemy stays 0.77 .. 0.91 m in front of Peter the whole time (already at the end of the pull); at 4626 Peter is in HitReact (the enemy hit him) |
 | 6455 | WebYankGeneric 6455 .. 6464 (9 frames), then AirHitReact (Peter was hit and the state was left) | 6455 .. 6514 (60 frames) | none (the marker never put the bot in BotStateWebYank: no bwy_* record) | nothing: the pull did not happen |
 
-So: **the pull is Peter's state creating a BotStateWebYankMarker on the target at OnEnter (descriptor: the hero's id twice, 1.0 values, 0x28b2...)**; the marker lives on the
+So: **the pull is Peter's state creating a BotStateWebYankMarker on the target at OnEnter (descriptor: the hero's id twice and two 1.0 values)**; the marker lives on the
 bot; **the bot's FSM enters BotStateWebYank ~14 frames later** (the clip's start of the yank, it did not enter at all when Peter was interrupted) and its per-frame vf10 / vf12
 move the enemy toward the hero (distance 5.1 -> 1.8 m, ending ~1.6 m ahead along Peter's forward and slightly above his origin: the enemy is dragged to a spot in front
 of him, flying, not run). The bot state is left on its own clock (marker and bot state end 0 to 40 frames after Peter's state). What follows is not a throw: the hero's
