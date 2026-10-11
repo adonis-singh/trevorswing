@@ -223,9 +223,8 @@ Ported (exe oracles, docs/log/claude-yankport.md rounds four and five): port/sta
 0x12987a0 and the Local's vf10 0x12a27e0 and CheckTransitions 0x12a2a90; port/state/web_yank_and_throw_local.cpp: the Local's OnEnter 0x12a28c0, OnExit 0x12a2c60 (the launch), update
 0x12a3070 and batches 0x12a3920 / 0x12a3ae0 with 0x12a9050 / 0x12a91e0; port/state/web_yank_and_throw_proc.cpp: the processor's OnEnter 0x1298330, message handler 0x12989c0,
 batch 0x1299db0 with 0x129b110 / 0x12a7930, and the yank base's 0x12a4ef0, 0x12a5990, 0x12a57c0, 0x12a76f0, 0x12a6fe0, 0x12a7530, 0x12a7180, 0x12a5930 (+ HeroStateBase::vf15
-0x119dfd0); the data constructor 0x1299ea0 is in TransitionWebYank. Read, not ported: the base's OnEnter 0x12a4f70 (475 lines: the data's reaction-record walk, the marker
-descriptors, the camera / mover setup, two message handlers), the Local base's 0x12a7a40 / 0x12a7f10, and the four phase virtuals 0x12a7930 calls (+0xd0 0x12991d0, +0xd8
-0x12a5e70, +0xf0 0x12a6070, +0x108 0x12a6310).
+0x119dfd0); the data constructor 0x1299ea0 is in TransitionWebYank. Round six ported (docs/log/claude-yankport.md): the base's OnEnter 0x12a4f70 with its handlers 0x12a73d0 / 0x12a7420, the Local base's 0x12a79b0 / 0x12a7a40 / 0x12a7f10, the four phase
+virtuals 0x12a7930 calls (+0xd0 0x12991d0 and the phase functions it reaches, +0xd8 0x12a5e70, +0xf0 0x12a6070, +0x108 0x12a6310). Still read only: the instance's vf +0xb8 / +0xc0 / +0xc8 / +0xf8 / +0x140 / +0x150.
 
 **What the state does, by call (the weapon is not among them):**
 

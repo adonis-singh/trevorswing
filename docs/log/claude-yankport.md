@@ -428,7 +428,7 @@ wat_launch .. wat_loc_b were also checked: they merge, the syntax is the hooks.c
 
 1. Line fire; Generic pull (kind 0x5c, marker on the target); one frame later TransitionWebYank with kind 0x13 / flags 0x42 requests HeroStateWebYankAndThrow (data 0xb4).
 2. Entry (the order measured in round five): the data (0x1299ea0, in TransitionWebYank); Local AtlInit (calls `WylInit` for the base's vf10), AtlOnEnter (`WylOnEnter` is the
-   LocalBaseEnter answer); processor AtInit, AtOnEnter (BaseEnter 0x12a4f70: the only NOT PORTED function the entry needs), vf21 AtPerkClips, vf22 AtEntryTail, whose tail is
+   LocalBaseEnter answer, its message driver and cache objects are engine calls of WylEnv); processor AtInit, AtOnEnter (BaseEnter = `WebYankBaseOnEnter` 0x12a4f70, whose two registered handlers are `WebYankBaseOnReact` / `WebYankBaseOnLineEvent`), vf21 AtPerkClips, vf22 AtEntryTail, whose tail is
    `AtBeginYank` (round five's TailVf118; the `+0x2ec` bit-1 tail TailVf110 is `AtResetPhase`, Tail129aa50 is `AtStartIntro`). In the takes the entry frame's phase is 2 from the first batch.
 3. Per frame (batch AtBatch, after the Local's update): AtProcStep, then AtBaseStep with the bindings AtProcEnv::SelfVfD0(p, dt) = `AtPhaseStep(p, dt, g, phaseEnv)`, SelfVfD8 =
    `WebYankBaseVfD8`, SelfVfF0 = `WebYankBaseVfF0`, SelfVf108 = `WebYankBaseVf108`.
