@@ -614,7 +614,6 @@ int main(int argc, char** argv) {
     }
     // one function on the same state and the same answers, original then port: compares the logs, the state, the event buffer
     const auto run = [&](const char* what, bool moverMustExist, bool postMustExist, auto&& original, auto&& portCall) {
-      if (std::getenv("WALL_TRACE")) std::fprintf(stderr, "case %d %s\n", i, what);
       c.moverMustExist = moverMustExist, c.postMustExist = postMustExist;
       uint8_t want[sizeof c.s], wantEvent[sizeof c.event], wantEvent2[sizeof c.event2], wantBody[sizeof c.body];
       uint64_t wantResult = 0, gotResult = 0;
