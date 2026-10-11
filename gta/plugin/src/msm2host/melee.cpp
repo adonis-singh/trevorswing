@@ -604,6 +604,12 @@ bool HostMeleeSynced::struck(const MeleeFrame& f) {
 }
 
 bool HostMeleeSynced::active() const { return m_->live; }
+
+bool HostMeleeSynced::managerAnchor(Mat4* out) const {
+    if (!m_->live || !m_->mgr.live()) return false;
+    *out = m_->mgr.sync().anchor();
+    return true;
+}
 const st::MeleeSynced& HostMeleeSynced::state() const { return m_->s; }
 
 }  // namespace msm2host

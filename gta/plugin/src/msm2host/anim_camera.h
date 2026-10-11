@@ -13,8 +13,8 @@
 //  - the clip choice follows MSM2's 0x99db60 as read from the exe and checked on five moves (the best dot of each candidate's mirrored start facing and the
 //    follow camera's forward; not an oracle: its plumbing through the camera graph is not ported).
 // STAND-INS (none is MSM2's code):
-//  - 0x99ffa0 / 0x99e1e0 (the anchor X): the hero's yaw-only matrix with his position; MSM2 takes the synced anim manager's anchor of the pair (equal to it
-//    within the take's tolerance);
+//  - 0x99ffa0 / 0x99e1e0 (the anchor X): the caller passes the move's synced anim manager anchor (HostMeleeSynced::managerAnchor: MSM2's own choice on every
+//    recorded update); only without a live manager it is the hero's yaw-only matrix with his position (0x99e1e0's fallback is not read);
 //  - 0x99f7c0 (the driver offset +0x2a8 and its ray): the offset is the hero's head height 1.35 m (the take: 1.35 .. 2.1 m); no ray is cast on the host, so the
 //    distance weight stays 1 (no wall pull of the camera into the scene) unless the caller supplies a ray function;
 //  - the vf14 aim pull toward the hero's joint 0x37519912 (flag +0x2b8 bit 2, set by 0x99f6f0) is off: the host has no such joint matrix; it acts only while

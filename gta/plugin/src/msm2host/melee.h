@@ -86,6 +86,8 @@ public:
     bool struck(const MeleeFrame& f);
     // vf40 / vf41 on a HeroDisableGravityEvent / HeroEnableGravityEvent of the hero graph.
     void gravityEvent(const MeleeFrame& f, const msm2::animgraph::Graph::Event& e);
+    // The move's SyncedAnimManager anchor (+0xc08: what 0x36a0340 hands the finisher camera's mover), while the manager lives.
+    bool managerAnchor(Mat4* out) const;
     bool active() const;
     const msm2::state::MeleeSynced& state() const;
 
