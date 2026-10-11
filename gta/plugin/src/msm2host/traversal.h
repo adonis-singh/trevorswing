@@ -178,6 +178,8 @@ struct MeleeGuests {
     // the join, the one a join with the guest class at guest instance time t would set from the bot's matrix now. False
     // when the ped is no bot.
     virtual bool anchor(int ped, uint32_t guestClass, float t, Mat4* out) = 0;
+    // A webbed ped is stuck to the wall behind it (BotStateWallStuck): the wall's point and normal, MSM2 space.
+    virtual void webWall(int ped, const Vec3& point, const Vec3& normal) = 0;
 };
 
 struct Output {

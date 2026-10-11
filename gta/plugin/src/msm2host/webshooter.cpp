@@ -59,6 +59,9 @@ Vec3 point(const Mat4& m, Vec3 p) {
 constexpr uint32_t kHeroSource = 1;      // the hero's HeroCharacter +0x1c: the source id of his hits
 constexpr uint32_t kFirstEffect = 0x1000;  // the web effects' handles count from here
 constexpr float kNeverWebbed = -100.0f;    // the tracker's +0x428 before its first effect (dev/webshot-3)
+// The wall stick's probe behind the target along the shot: dev/webshot-4's request had the wall 1.3 to 1.5 m behind
+// the hit and a length of 1.5 (the plain shot's WallStickDistance 1.0 times 1.5, as read from the take).
+constexpr float kWallProbe = 1.5f;
 
 // The actor record the ported code reads in place: +0 its object (the world matrix: the facing at +0x20, the position
 // at +0x30), +8 / +0xc the handle's parts (PackHandle), +0x58 the component list, +0x88 the selector (0: the list).
@@ -572,7 +575,19 @@ struct HostWebShooter::Impl {
             const uint32_t handle = o.nextEffect++;
             std::memcpy(w.effect + 0x1c, &handle, 4);
             std::memcpy(w.effect + 0x48, &source, 4);
-            setDuration(w, DurationFactor(t) * t.at<float>(ws::Tracker::kDuration));
+            const float seconds = DurationFactor(t) * t.at<float>(ws::Tracker::kDuration);
+            const Vec3 chest = row(w.object, 3) + Vec3{0.0f, 1.0f, 0.0f};
+            RayHit hit;
+            if (o.f->guests && o.f->world->ray(chest, chest + w.dir * kWallProbe, hit) && hit.entity == 0 &&
+                std::fabs(hit.normal.y) < 0.5f) {
+                // stuck to the wall: the effect is the tracker's, the ped the wall state's from here
+                std::memcpy(w.effect + 0x50, &seconds, 4);
+                std::memcpy(w.effect + 0x54, &seconds, 4);
+                w.effectEnd = o.f->now + seconds;
+                o.f->guests->webWall(w.ped, hit.pos, hit.normal);
+            } else {
+                setDuration(w, seconds);
+            }
             return w.effect;
         }
         void setDuration(WebTarget& w, float seconds) {

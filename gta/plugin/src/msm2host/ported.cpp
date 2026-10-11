@@ -4154,6 +4154,7 @@ private:
         f.wam = wam_.get();
         f.anim = &anim_;
         f.hooks = &webShooterHooks_;
+        f.guests = guests_;
         return f;
     }
     void webFireEnter() {

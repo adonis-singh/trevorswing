@@ -140,6 +140,7 @@ struct HostEnemies::Bot {
     size_t clipIdx = 0;
     float clipT = 0.0f;
     bool endRagdoll = false;
+    bool pinned = false;  // stuck to a wall: the clips play in place and the reaction does not end
     bool fight = false;  // an attack response: GTA's AI takes the ped back fighting the hero
 
     Bot(int p, EnemyAnim& a) : ped(p), graph(a) {}
@@ -440,6 +441,42 @@ bool HostEnemies::anchor(int ped, uint32_t guestClass, float t, Mat4* out) {
     return true;
 }
 
+// STAND-IN for BotStateWallStuck (OnEnter 0x896610 and the chain that requests it, 0x4a84d0 -> 0x4b2810 -> 0x4bd5f0:
+// read, not ported; docs/re/web-shooter.md "Round six"). MSM2's for the take's kinds 5 / 6: the clips
+// React_Webbed_ToWall then React_Webbed_Wall, the body 0.165 m off the wall point, the state never ending, and the
+// kill its OnEnter queues (World::hitPed's final blow: the ped stays the bot's until it leaves the world). The
+// host's own: the body's height (the ped's feet), its back to the wall, the clips played in place.
+void HostEnemies::webWall(int ped, const Vec3& point, const Vec3& normal) {
+    if (!world_) throw std::logic_error("enemy: a wall stick before the first enemy frame");
+    auto& b = bots_[ped];
+    if (!b) b = std::make_unique<Bot>(ped, anim_);
+    if (!b->taken) {
+        world_->takePed(ped);
+        b->sink = world_->pedClips(ped);
+        b->world = world_->pedMatrix(ped);
+        b->taken = true;
+    }
+    b->pending = b->joined = false;
+    b->move = nullptr;
+    const float l = std::sqrt(normal.x * normal.x + normal.z * normal.z);
+    const Vec3 out = l > 1e-3f ? Vec3{normal.x / l, 0.0f, normal.z / l} : Vec3{0.0f, 0.0f, 1.0f};
+    const float y = b->world.r[3].y;
+    b->world.r[0] = {out.z, 0.0f, -out.x, 0.0f};  // right = up x forward
+    b->world.r[1] = {0.0f, 1.0f, 0.0f, 0.0f};
+    b->world.r[2] = {out.x, 0.0f, out.z, 0.0f};
+    SetPos(b->world, {point.x + out.x * 0.165f, y, point.z + out.z * 0.165f});
+    const ag::Data& d = *anim_.data;
+    b->clips = {{ClassHash(d, "React_Webbed_ToWall"), -1.0f}, {ClassHash(d, "React_Webbed_Wall"), 1e30f}};
+    b->clipIdx = 0;
+    b->clipT = 0.0f;
+    b->endRagdoll = false;
+    b->pinned = true;
+    b->vel = {};
+    b->graph.request(b->clips[0].cls, -1.0f);
+    b->phase = Bot::Phase::HitReact;
+    world_->hitPed({ped, 100.0f, 0, 0.0f});
+}
+
 std::string HostEnemies::status() const {
     char head[200];
     std::snprintf(head, sizeof head, "enemy_starts=%d enemy_joins=%d enemy_misses=%d enemy_unreacted=%d enemy_ragdolls=%d enemy_hero=%d/%.3f/%.3f/%.3f/0x%08X/%zu",
@@ -589,12 +626,14 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             }
             case Bot::Phase::HitReact: {
                 // The reaction's driver clips with their root motion in the bot's basis.
-                const msm2::pose::Root r = b.graph.frameRoot();
-                Vec3 p = Pos(b.world);
-                p = p + Vec3{b.world.r[0].x, b.world.r[0].y, b.world.r[0].z} * r.t.x +
-                    Vec3{b.world.r[1].x, b.world.r[1].y, b.world.r[1].z} * r.t.y +
-                    Vec3{b.world.r[2].x, b.world.r[2].y, b.world.r[2].z} * r.t.z;
-                SetPos(b.world, p);
+                if (!b.pinned) {
+                    const msm2::pose::Root r = b.graph.frameRoot();
+                    Vec3 p = Pos(b.world);
+                    p = p + Vec3{b.world.r[0].x, b.world.r[0].y, b.world.r[0].z} * r.t.x +
+                        Vec3{b.world.r[1].x, b.world.r[1].y, b.world.r[1].z} * r.t.y +
+                        Vec3{b.world.r[2].x, b.world.r[2].y, b.world.r[2].z} * r.t.z;
+                    SetPos(b.world, p);
+                }
                 b.clipT += dt;
                 const float hold = b.clips[b.clipIdx].hold;
                 if (hold >= 0.0f ? b.clipT < hold : in->phase < 1.0f) break;

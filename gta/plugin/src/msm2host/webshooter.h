@@ -20,7 +20,9 @@
 //   react, the wrapped state, the wall stick). The web status itself is MSM2's: each hit's DamageEvent goes, a frame
 //   later, to the ped's StatusEffectTrackerWebbed (port/status: the amount, its decay, the limit, the resistance, the
 //   refresh of a webbed ped), whose values are the install's for the Kraven melee hunter; the tracker's effect start
-//   is handed to World::webbed, a hit to World::webImpact (the stand-ins in world.cpp).
+//   with a wall within kWallProbe behind the ped along the shot sticks it there (MeleeGuests::webWall: MSM2's wall
+//   clips; the probe is the host's ray, MSM2's 0x4c1640 is not ported), else it is handed to World::webbed, a hit to
+//   World::webImpact (the stand-ins in world.cpp).
 // The air shot (HTM +0x698, HeroStateAirFire) is not hosted: in the air the transition declines.
 // MSM2 space; call inside GameMxcsr.
 #pragma once
@@ -70,6 +72,7 @@ struct WebShooterFrame {
     HostWam* wam = nullptr;
     SwingAnim* anim = nullptr;
     WebShooterHooks* hooks = nullptr;
+    MeleeGuests* guests = nullptr;  // the GTA peds' MSM2 reactions (HostEnemies)
 };
 
 // A web shot in flight, for the renderer.
