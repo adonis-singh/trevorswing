@@ -388,7 +388,7 @@ int main(int argc, char** argv) {
       put<double>(t + Tracker::kDisabledUntil, r.chance(50) ? 0.0 : pickd(r));
       put<double>(t + Tracker::kLastWebbed, pickd(r));
       put<uint8_t>(t + Tracker::kShellFullOnly, r.chance(50) ? 0 : uint8_t(r.next()));
-      for (uint32_t off : {0x37cu, 0x380u, 0x394u, 0x398u}) put<uint32_t>(t + off, r.chance(50) ? uint32_t(r.next()) | 0x80000000u : uint32_t(r.next()) & 0x7fffffffu);
+      for (uint32_t off : {0x37cu, 0x380u, 0x394u, 0x398u}) put<uint32_t>(t + off, r.chance(50) ? uint32_t(r.next()) | 0x80000000u : r.chance(25) ? 0u : uint32_t(r.next()) & 0x7fffffffu);
     };
     wire(c.t);
     for (auto& tr : c.trackerList) wire(tr);
@@ -407,6 +407,7 @@ int main(int argc, char** argv) {
     for (auto& row : c.chainComp)
       for (auto& comp : row) put<uint32_t>(comp + 0x1c, uint32_t(r.next()));
     put<uint32_t>(c.looseComp + 0x1c, uint32_t(r.next()));
+    for (uint32_t off : {0x18u, 0x30u}) put<uint32_t>(c.botCfg + off, r.chance(50) ? uint32_t(r.next()) | 0x80000000u : r.chance(25) ? 0u : uint32_t(r.next()) & 0x7fffffffu);
     c.hasEffect = r.chance(70), c.hasCreated = r.chance(85), c.hasBot = r.chance(70), c.hasCfg = r.chance(70);
     put<void*>(c.botComp, nullptr);
     c.remapXor = r.chance(50) ? 0 : uint32_t(r.next() % 8);
