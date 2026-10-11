@@ -324,6 +324,44 @@ finisher-4 (2-bar). The nav hooks of fight.spec conflict with state.spec's `vt` 
 
 Wall clock: 10:50 to about 11:25 on 2026-10-11 (reading takes and video 12 min, clip / config scans 10, exe reading 25, the stand-in and its test 15, docs 15).
 
+## Round five (2026-10-11): the slow motion from the take, ported and hosted; the camera not
+
+Take dev/finisher-feel-1 (three finishers; frames in docs/re/finisher-feel.md section 7). Findings (A, details in the doc):
+1. Every slow motion is one `TimeScaleRamped` component on channel 0x15 = kHeroMeleeKill (all 138 ts_req from 0x2dade10, the removal's release from 0x2dada40; ts_start never called).
+   Numbers: Kill_v6 (0.15, Duration 0.15, blend 0.1 / 0.1) once at +53 frames after the state enter; Kill_Heavy_v1 (0.2, 0.4 / 0.5, blend 0.4 / 0.1) at +106 and +213; the 1.8 s clip
+   0x60e0258e none. Exponents 0.65 / 0.5, units 1 (real seconds). feedback-1's two-frame ramps = a component with blends 0 under the system's 30 / s (guess, 70 %).
+2. The creator of the component and its numbers: **not found** (no config object, no clip event with them). The channel's name and `ts_comp` (new hook) are the next step.
+3. Camera: the camera driver key is the CRC of the move's driver name (Kill_v6 = 0xc6c10a58, Kill_Heavy_v1 = 0x9f92d28e); the settings entry gives blend in / out (0.35 / 1.0; 0.25 / 1.5);
+   the follow camera is off for 19 + 106 frames (E+19 .. E+125) / (E+13 .. E+304); the move 0x60e0258e starts no anim camera (0x99ef80 returns 0). **cam_cm is not the
+   anim camera's pose**, and the take has no dump of it: the clips' choice, the cut times, the placement from the root track and anchor could NOT be derived from this take.
+   `cc_mupd` (0x99b7a0 with the camera actor's transform) is added to the spec for the take that records it.
+
+| Function | RVA | File | Oracle cases / mismatches | Mutants | Replay |
+|---|---|---|---|---|---|
+| TimeScaleSystem::Request | 0x2db0130 | port/timescale/timescale.cpp | 1,000,000 / 0 (7,125,326 checks, whole system image, events, call log) | 31 of 33 caught; the 2 survivors are equivalent (NaN cases that cannot reach the code) | timescale_replay: 138 component frames |
+| TimeScaleSystem::Set | 0x2db0190 (+0x2dafa60 bitmask) | same | same | (in the 33) | same |
+| TimeScaleSystem::Resolve | 0x2dafaf0 (+ MoveTowards 0x3113c10) | same | same | (in the 33) | 4356 resolves of dev/finisher-feel-1, global scale equal to the bit |
+| TimeScaleRamped::vf10 + clock step | 0x2dade10, 0x2dae6a0 | same | same | (in the 33) | 138 calls: image, request and handle equal |
+| TimeScaleBase::vf3 (release) | 0x2dada40 | same | same | (in the 33) | 3 releases |
+| the finisher camera (MeleeRelAnimCamera / mover, clip choice, blends) | 0x99b7a0 ... | not ported | - | - | no data in the take |
+
+Equivalent survivors: the equal-priority tie `cur < best` for `!(cur >= best)` (cur is never NaN there) and `oldGlobal == 1` for `EqOrUnordered` (a NaN old scale stays NaN). Oracle notes: the
+owner is always present (the exe dereferences a missing one), powf exponents are non-negative (a pole error calls a kernel32 function the loader lacks), the CRT's memcpy behind
+the name copy is stubbed. The system object is 0x988 bytes (the two callback pointers at +0x978 / +0x980), not the 0x980 the hook dumped.
+
+**Host** (finisher_feel.h): `FinisherFeel` now runs a System image and TimeScaleRamped components through the ported functions; the window / MoveTowards stand-in is deleted in the same commit.
+Still stand-ins (named in the header): who starts a component and with which numbers (feedback-1's window at every finisher impact: wrong for Kill_v6 / Kill_Heavy_v1 numbers and for the clip without
+any), one channel and the dodge's by min, no system events, the hero's clock (real speed: round four's live check). **No camera** was hosted: the finisher keeps the follow camera.
+
+Offline: `finisher_feel_host` (ctest): the model checks and the dev/feedback-1 replay as before (plateau 29 frames = the take's, first slowed frame 4872 = the take's) plus the three components of
+dev/finisher-feel-1 through the hosted class: 282 frames, 212 equal to the bit, 2 transition frames off by more than 0.03 (worst 0.127: a window end one sub-frame early, the take's clock is
+the six-interval mean, not the QPC step). 9 host mutants: 7 caught, 2 equivalent (the initial zero-dt update, the unrequested channels' initial rate). Whole tree
+`cmake --build build -- -j 6 -k 0`: 858 steps, exit 0. ctest -R "timescale|finisher|threat|dodge": 29 of 29 pass (timescale_oracle 3.8 s for 1M cases).
+
+Rerun: `tools/capped.sh build/tests/timescale/timescale_oracle data/recordings data/testset.txt 1000000`; `tools/capped.sh build/tests/timescale/timescale_replay data/recordings data/testset.txt dev/finisher-feel-1`;
+`tools/capped.sh build/tests/host/finisher_feel_host data/recordings data/anim/graph/peter.tsag $HOME/Games/MSM2`. Mutants: data/scratch/claude-finisher/mut_ts.txt, mut_fh.txt (mut.py).
+Wall clock: about 2 h of the round (take reading 40 min, exe reading 35, port 25, oracle 25, host 20, docs).
+
 ## Handoff
 
 Done in round one: the decision code (tracker, CanFinish / CanKill / level / damage scale / locked, configure, activate, the state and batch update,
@@ -335,6 +373,7 @@ their host Env (HostWam) and the offline test of the whole impact path. `g_finis
 Done in round four: the knock-out's recon (docs/re/finisher-feel.md), the hook spec finisher_feel.spec, `FinisherFeel` (the world's slow motion around a finisher's impact, a labelled stand-in checked against dev/feedback-1's dt).
 
 **NOT DONE**
+- ROUND FIVE NOT DONE: (a) the finisher camera: nothing ported or hosted (the take records no anim camera pose; cc_mupd in the spec records it: the mover image and the camera actor's transform per frame; then port 0x99b7a0's chain 0x99ffa0 / 0x99f7c0 / 0x143347b60 / 0x9a02f0, the clip choice through the camera graph, the cut times, the blends 0x105e980). (b) who creates the TimeScaleRamped and from what numbers (ts_comp hook: 0x28a42c0 filtered by ClassInfo 0xc10e840, then the caller; per-move numbers for Kill_v6 / Kill_Heavy_v1 / kill_v26 / 0x60e0258e). (c) hit pause, rumble, shake (unchanged). (d) the live run of the new FinisherFeel; the mingw plugin build.
 - ROUND FOUR NOT DONE: (a) the anim camera of a finisher (the camera clips sampled relative to an anchor, the four shots' cut times, the 0.35 s / 1 s blends, the lens, the
   return to the follow camera): nothing is ported or hosted; the finisher keeps the follow camera. (b) who requests the slow motion and its real values (the exe's
   requester is not found; dev/finisher-4's slower ramps and two windows and dev/finisher-5's none are not modelled; the host gives every finisher impact feedback-1's window).
