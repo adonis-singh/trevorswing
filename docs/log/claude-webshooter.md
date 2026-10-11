@@ -452,3 +452,9 @@ For a ped MSM2 drives that the third tap webbed (point 1 to 3 of the previous se
 4. **Leave**: `OnLeave` (slot 4); OnExit is nothing.
 The host's `MoveBody` is the GTA ped's pose: position = the ped's root + the delta the state gives, forward F, up G (BasisFromDirection(F, G)); the delta is `T - Q` (see the formula), so in GTA terms the ped's pivot (root + s * its up axis, s = 1.0 kind 5, 1.25 kind 6 and others, 0 kind 7 / 8) ends at wall point + offset * normal, facing along the wall normal (F = N, G = U) in the takes.
 Still the host's stand-in: the request builder (which ped sticks, kind, wall point and normal: 0x4b2810 / 0x4bd5f0 / 0x4c1640), the graph's warp itself (`WarpQuery` is the animation graph's root warp: the host moves the ped along its intro clip to the target and answers the delta; `WarpTime` is the clip time), the collision casts (the host answers `CollResult` / `CollHitPosition` from GTA's collision), the web patch entity (cosmetic), the kill's consequences beyond health 0.
+
+### Lead review of round seven (2026-10-11)
+Reran botstate_wall_oracle (1M cases, 86,000,015 checks, 0 mismatches), botstate_wall_replay (10,322 checks, 0) and
+botstate_wall_enter_replay (22 checks, 0). Five mutants of my own at 300k cases, all caught: offset 0.165 one bit off
+(91,519 mismatches), the 0.1 offset of kinds 7 / 8 replaced (53,247), the warp hold test > for >= (8), probe B on the
+normal instead of the up axis (7,330), the web patch condition && for || (69,094).
