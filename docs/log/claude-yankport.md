@@ -464,3 +464,12 @@ engine-side facts of the original code only (oracle-checked as arguments and cal
 - The base entry's static default position -1048576 (kNoPosition in web_yank_local_base.cpp) is read from the code (the init branch), not exercised by the oracle.
 - The ClipEvents entry layout (class, count at +4, entries of 0x20 bytes from +8: +0, +8, +0xc the clip length, +0x10 the base's +0x2ac) is read from the stores; the constructor 0xfc5430
   is assumed to leave count 0 (the oracle stubs it to zero 0x108 bytes).
+
+### Lead review of round six (2026-10-11)
+Reran state_web_yank_and_throw_phase_oracle (20M cases, 40,000,000 checks, 0 mismatches), _local_base_oracle (6M,
+12,000,000, 0), _base_enter_oracle (6M, 12,000,000, 0), _phase_replay (907 checks, 0: phase 2 -> 2 51 frames, 2 -> 4
+5, 4 -> 4 416), and round five's local oracle (14,000,000, 0), proc oracle (26,000,000, 0) and run replay (7,757, 0).
+Four mutants of my own in web_yank_and_throw_phase.cpp at 1.5M cases, all caught by the oracle: the press count's
+`n > limit` for `>=` (6,132 mismatches), the near / far graph tag swapped (78,965), the rate test `>=` for `>` (80),
+the WebAttachedMotion flag bit 2 for 1 (9,564). None is caught by the phase replay: the takes never reach those
+paths (no spin, no intro), as the round's report says.
