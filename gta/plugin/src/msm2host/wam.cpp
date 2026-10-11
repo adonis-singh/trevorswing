@@ -16,7 +16,7 @@ namespace msm2host {
 
 namespace {
 std::vector<std::string> g_wamStarts;
-void noteStart(uint32_t move, std::vector<msm2::wam::Instance::Step>& trace) {
+void noteStart(uint32_t move, std::vector<msm2::wam::Instance::Step>& trace, const std::string& pick) {
     std::string line = "move=" + std::to_string(move) + " path=";
     int32_t last = -2;
     std::vector<int32_t> nodes;
@@ -25,6 +25,7 @@ void noteStart(uint32_t move, std::vector<msm2::wam::Instance::Step>& trace) {
     for (size_t k = nodes.size() > 32 ? nodes.size() - 32 : 0; k < nodes.size(); ++k)
         line += (line.back() == '=' ? "" : ",") + std::to_string(nodes[k]);
     trace.clear();
+    line += pick;
     if (g_wamStarts.size() < 256) g_wamStarts.push_back(std::move(line));
 }
 }  // namespace
@@ -826,7 +827,17 @@ struct HostWam::Melee final : ml::MeleeEnv {
     wu::HeroWAMUser& User() override { return o.user_; }
     float MoverContactTime() override { return Get<float>(o.hero_.mover(), 0x6dc); }
     void PickerStart(uint32_t move) override {
-        noteStart(move, o.trace_);
+        // The picker's move handles before the start (+0x68 current, +0x6c last started, +0x74 previous, +0x78 the
+        // combo-tag move) and each one's combo depth (-1: no such move), then the new move's.
+        std::string pick = " picker=";
+        const uint8_t* pb = reinterpret_cast<const uint8_t*>(o.picker_.get());
+        for (size_t off : {0x68, 0x6c, 0x74, 0x78}) {
+            const uint32_t h = Get<uint32_t>(pb, off);
+            const wam::WamMove* m = wam::MoveOf(*o.sys_, h);
+            pick += std::to_string(h) + ":" + std::to_string(m ? m->comboDepth : -1) + ",";
+        }
+        if (const wam::WamMove* m = wam::MoveOf(*o.sys_, move)) pick += " depth=" + std::to_string(m->comboDepth);
+        noteStart(move, o.trace_, pick);
         wam::PickerStart(*o.picker_, move, *o.engine_);
     }
     bool SlottedAbility(uint32_t, uint32_t*) override { return false; }
