@@ -27,6 +27,11 @@ State on 2026-10-11 07:45 (lead, Claude). Read AGENTS.md "Phase 1 finishing scop
   CrossGame::spinStart; BotStateWallStuck hosted in place of HostEnemies::webWall (section (11) (c)), a webbed ped
   away from a wall (today GTA's ragdoll), the web shell on the body; the weapon's side of the web shooter and the air
   shot; finishers; ranged targeting in place of the stand-in pick; the melee on HostSyncedAnim.
+- Owed to the user (2026-10-11: "put the finisher in the feedback folder when the camera's done"): once the
+  finisher's anim camera is hosted (claude-finisher round six, take dev/finisher-feel-2) and checked live, make the
+  side by side (MSM2 left from a take with `fight.py --video`, GTA right from combat_check's combat.mkv), look at it,
+  and put it in `~/Desktop/trevorswing-feedback/` with a README entry. Every test run goes through tools/capped.sh
+  (section (19)); stop the games after each live check.
 - Dev loop: bot-side changes first in `build/tests/host/enemy_host <anim graph dir> <MSM2 install>
   <react_hunter.twam> [-v]` (a second; add a scenario there). Then one kept GTA (`session.py --owner claude --keep
   ...`), per change `gta/harness/gta.sh reload data/worktrees/claude-phase1` (builds the tree's HEAD: commit first)
