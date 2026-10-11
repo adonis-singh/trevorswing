@@ -37,8 +37,9 @@ public:
     // The hero's melee impact (Output::strike), ours, not MSM2's (AGENTS.md "Phase 1 finishing scope": his attacks
     // "ruin and throw cars, objects ... in one hit"): every vehicle and loose object within reach of the point in front
     // of him is thrown along his facing and up, whatever its mass, and a vehicle is wrecked (engine and body health 0,
-    // its body crushed at the contact). `pos` the hero's origin, `forward` his facing, GTA space.
-    void strike(int hero, GVec pos, GVec forward);
+    // its body caved in at the contact, the glass of the struck face broken, the nearest door, hood or boot torn
+    // off). `pos` the hero's origin, `forward` his facing, GTA space. Returns the vehicles struck.
+    int strike(int hero, GVec pos, GVec forward);
     int strikes = 0;  // vehicles and objects thrown
     // The web spin, ours, not MSM2's (AGENTS.md "Phase 1 finishing scope": "the same spin on people and vehicles
     // including tanks helicopters"): the entity on the hero's web rises and circles him at its grab distance, the

@@ -128,6 +128,7 @@ void gtaPlayerAudio(Ped p, bool on) {
 // pair (from claude-polish's rumble work).
 constexpr uintptr_t kPlayerControl = 0x3d7ec30, kShakeHeavy = 0x283a8, kShakeLight = 0x283ac;
 constexpr int kShakeMs = 100;  // longer than a frame: restarted every hosted frame
+constexpr float kStrikeShake = 0.35f;  // the camera shake's amplitude when the hero's strike hits a vehicle (ours)
 
 void padMotors(float left, float right) {
     if (left <= 0 && right <= 0) {
@@ -746,7 +747,9 @@ void Host::tick() {
     last_.out = o;
     heroAudio(prev, o, dt);
     cross_.tick(cmdPrev_, toGta(o.pos), world_.pushes());
-    if (o.strike) cross_.strike(p, toGta(o.pos), toGta(o.forward));
+    // A struck vehicle shakes the camera (ours, as the strike is).
+    if (o.strike && cross_.strike(p, toGta(o.pos), toGta(o.forward)) > 0 && cam_)
+        CAMERA::SHAKE_CAM(cam_, "SMALL_EXPLOSION_SHAKE", kStrikeShake);
     clips_.ped = p;
     if (anim_.load(*swingAnim_)) anim_.update(o.anim, *swingAnim_, frameTime);
 

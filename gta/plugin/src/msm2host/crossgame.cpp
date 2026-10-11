@@ -146,9 +146,12 @@ namespace {
 // plus kThrowUp, and a tumble. Ours (no MSM2 original).
 constexpr float kStrikeAhead = 1.0f, kStrikeVehicle = 1.5f, kStrikeObject = 2.0f;
 constexpr float kThrowSpeed = 22.0f, kThrowUp = 9.0f, kThrowSpin = 4.0f;
+// A struck vehicle's dents: SET_VEHICLE_DAMAGE's damage and radius, and the spacing of the three along the struck face.
+constexpr float kDentDamage = 3500.0f, kDentRadius = 1.4f, kDentStep = 0.6f;
 }  // namespace
 
-void CrossGame::strike(int hero, GVec pos, GVec forward) {
+int CrossGame::strike(int hero, GVec pos, GVec forward) {
+    int vehicles = 0;
     const GVec at{pos.x + forward.x * kStrikeAhead, pos.y + forward.y * kStrikeAhead, pos.z};
     auto throwIt = [&](int e) {
         ENTITY::SET_ENTITY_DYNAMIC(e, true);
@@ -170,10 +173,30 @@ void CrossGame::strike(int hero, GVec pos, GVec forward) {
         const float dz = std::fmax(std::fmax(mn.z - l.z, 0.0f), l.z - mx.z);
         if (std::sqrt(dx * dx + dy * dy + dz * dz) > kStrikeVehicle) continue;
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(v, true, true);  // a parked dummy gets its physics
-        VEHICLE::SET_VEHICLE_DAMAGE(v, l.x, l.y, l.z, 1500.0f, 2.0f, true);
+        // The contact: the strike point brought onto the body's box, and the face it is on (the larger way out of
+        // the box: a side, the front or the rear).
+        const float cx = std::fmin(std::fmax(l.x, mn.x), mx.x), cy = std::fmin(std::fmax(l.y, mn.y), mx.y),
+                    cz = std::fmin(std::fmax(l.z, mn.z), mx.z);
+        const float outX = std::fmax(mn.x - l.x, l.x - mx.x), outY = std::fmax(mn.y - l.y, l.y - mx.y);
+        const bool side = outX >= outY, left = l.x < 0.0f, front = l.y > 0.0f;
+        // The body caves in along that face (three dents kDentStep apart), its glass breaks and the nearest door,
+        // the hood or the boot comes off. Windows: 0 / 1 front left / right, 2 / 3 rear, 6 windscreen, 7 rear screen;
+        // doors: 0 / 1 front, 2 / 3 rear, 4 hood, 5 boot.
+        for (int k = -1; k <= 1; ++k)
+            VEHICLE::SET_VEHICLE_DAMAGE(v, cx + (side ? 0.0f : k * kDentStep), cy + (side ? k * kDentStep : 0.0f), cz,
+                                        kDentDamage, kDentRadius, true);
+        if (side) {
+            VEHICLE::SMASH_VEHICLE_WINDOW(v, left ? 0 : 1);
+            VEHICLE::SMASH_VEHICLE_WINDOW(v, left ? 2 : 3);
+            VEHICLE::SET_VEHICLE_DOOR_BROKEN(v, (front ? 0 : 2) + (left ? 0 : 1), false);
+        } else {
+            VEHICLE::SMASH_VEHICLE_WINDOW(v, front ? 6 : 7);
+            VEHICLE::SET_VEHICLE_DOOR_BROKEN(v, front ? 4 : 5, false);
+        }
         VEHICLE::SET_VEHICLE_ENGINE_HEALTH(v, 0.0f);
         VEHICLE::SET_VEHICLE_BODY_HEALTH(v, 0.0f);
         throwIt(v);
+        ++vehicles;
     }
     n = shv::worldGetAllObjects(arr, 1024);
     for (int i = 0; i < n; ++i) {
@@ -185,6 +208,7 @@ void CrossGame::strike(int hero, GVec pos, GVec forward) {
         throwIt(o);
     }
     (void)hero;
+    return vehicles;
 }
 
 }  // namespace msm2host
