@@ -11,6 +11,7 @@ Steps (each first walks to within its reach of the nearest target, facing it):
   rb*N         N taps of RB 0.3 s apart (8 m)                   rbhold@S   RB held S (0.9) s (the charged shot), 8 m
   fight:S      S seconds of combos: walk to the nearest target (4 s at most), four X 0.4 s apart, again (fills the
                focus bar for a finisher)
+  whip         Y held 1.6 s with RB pressed 0.9 s in (the Web Whip's weapon yank, on an armed enemy), 8 m
   finisher     Y+B (reach 3 m)                                   b          B tap           wait:S   S seconds, pad idle
 The spec must hold the nav hooks of re/specs/enemyreact/fight.spec (nav_hero, nav_cam2, wt_upd); they are added when
 missing. Writes data/recordings/<session>/{rec.bin, union.spec, session.json, fight.log, shots/}.
@@ -283,6 +284,13 @@ def main() -> None:
                     tap(B["Y"], 1.5)
                 elif name == "rb":
                     tap(B["RB"]); time.sleep(0.24)
+                elif name == "whip":
+                    # the Web Whip: Y held through the line fire, RB pressed while the line is out (the yank's
+                    # directional pick 0x1460790 reads RB since the line fire began)
+                    live(buttons=B["Y"]); time.sleep(0.9)
+                    live(buttons=B["Y"] | B["RB"]); time.sleep(0.4)
+                    live(buttons=B["Y"]); time.sleep(0.3)
+                    live()
                 elif name == "rbhold":
                     tap(B["RB"], float(arg or 0.9))
                 elif name == "finisher":
