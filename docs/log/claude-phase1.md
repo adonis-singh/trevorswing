@@ -4,34 +4,44 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
 
 ## Handoff
 
-State on 2026-10-11 06:35 (lead, Claude). Read AGENTS.md "Phase 1 finishing scope" first.
+State on 2026-10-11 07:45 (lead, Claude). Read AGENTS.md "Phase 1 finishing scope" first.
 - On main and working in the kept game: one-hit melee with MSM2's reactions, spider sense and bullet dodges, the strike
-  on vehicles and objects (ours), the RB web shooter on the ground (sections (4), (5), (7) below: MSM2's hero state,
-  homing step and web status tracker; three hits web a ped, a wall behind it pins it with MSM2's wall clips), the web
-  spin of a vehicle by ctl command (ours, section (6)).
-- Workers (Sonnet, two at a time, resumed by SendMessage so they keep their context; the lead reruns their oracles,
-  runs mutants of his own and merges): claude-webshooter (round seven: BotStateWallStuck, its request and probe, the
-  react context from a DamageEvent; take dev/webshot-5), claude-syncanim (round five: HostSyncedAnim::begin proven on
-  dev/syncanim-host-1), claude-yankport (round four to send: HeroStateWebYankAndThrow = the Web Whip, then
-  WebYankGeneric; takes dev/whip-1 .. 3; HeroStateSyncedThrow is fully ported). Not started: the finisher port
-  (docs/re/finisher.md, take dev/finisher-4), ranged targeting round four, HeroStateAirFire in the air driver.
-- Host wiring still to do, in this order: (1) the yank from HostWebStrike's line fire (HTM +0x268, ported) into
-  HeroStateSyncedThrow on HostSyncedAnim once its begin() is proven, the Web Whip state when ported, and ours: the
-  same on a vehicle through CrossGame::spinStart; (2) the ported react context and BotStateWallStuck in place of
-  HostEnemies::webWall's stand-ins, a webbed ped away from a wall (today GTA's ragdoll), the web shell on the body;
-  (3) the weapon's side of the web shooter and the air shot; (4) finishers; (5) ranged targeting in place of the
-  stand-in pick; (6) the melee's stand-in manager replaced by HostSyncedAnim.
-- Dev loop: one kept GTA (`session.py --owner claude --keep ...`), per change `gta/harness/gta.sh reload
-  data/worktrees/claude-phase1` (builds the tree's HEAD: commit first) and `session.py --owner claude --attach --name X
-  data/worktrees/claude-phase1/gta/harness/combat_check.py [--button RB --dist 7 --side S --heading H --walk T]` or
-  spin_check.py. MSM2 takes: `harness/fight.py` with enemyreact/health.spec (docs/log/claude-yank.md; steps whip,
-  rbhold@S, finisher with focus.spec). Oracles: `ulimit -c 0`.
+  on vehicles and objects (ours), the RB web shooter on the ground (sections (4), (5): MSM2's hero state, homing
+  step and web status tracker; three hits web a ped), the wall stick with MSM2's kind 5 clips and tag ((7), (13)),
+  the web spin of a vehicle from the pad (ours, (6), (8)), the yank's kick throw on a ped (Y held: HeroStateSyncedThrow
+  on HostSyncedAnim, the ped launched by the react graph's fly back; (10), (12)).
+- Workers (Sonnet, two at a time; the lead reruns their oracles, runs mutants of his own and merges). Running:
+  claude-finisher round one (the finisher's decision code: WAMFinisherStateTracker, the focus bars, the graph nodes;
+  take dev/finisher-4), claude-yankport round five (the rest of HeroStateWebYankAndThrow, the Web Whip; takes
+  dev/whip-1 .. 4, whip-4 has web_whip3.spec's target-side hooks). Merged today: claude-syncanim round six (the start
+  path exact, join()), claude-webshooter round seven (BotStateWallStuck ported, port/botstate).
+- Next worker rounds, in this order: (1) claude-syncanim seven: how SyncedAnimManagerGame gets its settings from the
+  melee state's Prius descriptor and when the anchor kind / mode change in a move (the takes show (1, 2) at the hero's
+  Start, (1, 4) after the guest's, (3, 5) with f46c bit 1), plus 0x16ed4f0 and 0x16ed1b0: what the melee host needs
+  to stand on HostSyncedAnim (melee.cpp's ManagerMotion is still the guest-anchor stand-in); (2) claude-webshooter
+  eight: the wall request's builder 0x4bd5f0 / 0x4b2810 / 0x4c1640 and the react context packer; (3) ranged
+  targeting round four; (4) HeroStateAirFire.
+- Host wiring still to do: the yank's request from the target's reaction (the react graph says the kick throw is the
+  close-range yank, node "YankGroundCloseRange"; the host asks for it at any distance) and the manager settings from
+  that node's AnchorPosType / AnchorModType; the Web Whip state when ported, and ours: the same on a vehicle through
+  CrossGame::spinStart; BotStateWallStuck hosted in place of HostEnemies::webWall (section (11) (c)), a webbed ped
+  away from a wall (today GTA's ragdoll), the web shell on the body; the weapon's side of the web shooter and the air
+  shot; finishers; ranged targeting in place of the stand-in pick; the melee on HostSyncedAnim.
+- Dev loop: bot-side changes first in `build/tests/host/enemy_host <anim graph dir> <MSM2 install>
+  <react_hunter.twam> [-v]` (a second; add a scenario there). Then one kept GTA (`session.py --owner claude --keep
+  ...`), per change `gta/harness/gta.sh reload data/worktrees/claude-phase1` (builds the tree's HEAD: commit first)
+  and `session.py --owner claude --attach --name X data/worktrees/claude-phase1/gta/harness/combat_check.py [--button
+  RB|Y --hold S --dist 7 --side S --heading H --walk T --shot-gap 0.1 --shot-from T]` (it records combat.mkv and cuts
+  the sheet from it; zoom on a ped with ffmpeg crop) or spin_check.py. MSM2 takes: `msm2.py lock claude`, then
+  `harness/fight.py` as a games.slice unit with enemyreact/health.spec (docs/log/claude-yank.md; steps whip,
+  rbhold@S, finisher with focus.spec); fight.py stops the game itself, unlock after.
 - headcheck builds the test hosts too (tests/host/*_host.cpp implement GroundHost / RunHost): a new pure virtual
   needs them. A host class the hooks can re-enter keeps its running call's frame (HostWebShooter::Impl::Use).
 - Open: the Conduit Knockback enum alias (conduit_reflect.py STAND-IN), the dodge roll's direction toward shooters,
   the 0.7 s combo cadence against MSM2's, the strike for the swing kick and air melee, the charged web shot (no hold
-  fired one in MSM2's takes: its input or precondition is unknown), the full verification run's result
-  (data/scratch/testset-verify/e44d189, 33 of 35 sessions at 06:23).
+  fired one in MSM2's takes), HostSyncedAnim::ReleaseGraph ungated (docs/log/claude-syncanim.md, lead review). The
+  full verification run at e44d189 ended: DIFFPASS 235, PARTIAL 79, FAIL 23, ONCE 294, ZERO 375 of 1006 tests, 35
+  sessions, 17847 s (data/scratch/testset-verify/e44d189/table.txt); the 23 FAILs are being triaged.
 
 ## 2026-10-10 Reinstall recovery, the one-hit rule, first in-game run
 
