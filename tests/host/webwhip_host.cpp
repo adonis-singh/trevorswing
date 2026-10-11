@@ -8,7 +8,7 @@
 //   - the yank phase's frames: the yank duration the state computed (+0x344) over the frame length, within one frame; and in the takes' 9 .. 12 frames +- 1;
 //   - the throw phase's frames: the takes' 116 .. 119 frames +- 3 (the throw clip's length is a STAND-IN fitted to them: 3.9 s);
 //   - the clip classes asked of the graph: two, the yank clip then the throw clip (the unperked pair: the host has no perk component);
-//   - the weapon leaves the ped's hand once, in the entry frame (the takes' MeleeInteractable batch starts the frame after), flying toward the hero.
+//   - the weapon leaves the ped's hand once, in the entry frame (the takes' MeleeInteractable batch, hook mi_a, starts the frame after), flying toward the hero.
 // Not compared (nothing records it): where the weapon flies, the ped's reaction, the hero's pose (the host's graph is a clock).
 // Also run: the unarmed ped (no request) and a ped that is killed under it (the state runs to its end without a fatal).
 // Usage: webwhip_host <recordings dir> <test set file> [session ...]
@@ -112,13 +112,19 @@ Run whip(FakeWorld& world, FakeHooks& hooks, bool expectRequest) {
 
 struct Take {
     int frames = 0, yank = 0, thrown = 0;
+    uint64_t entry = 0;
+    uint32_t yankClip = 0, throwClip = 0;  // the instance's +0x2d4 / +0x354 (the perked pair in the takes)
+    bool miNext = false;                   // the target's MeleeInteractable batch (hook mi_a) runs in the frame after the entry: the weapon hit was in the entry frame
 };
 
 // The takes' uninterrupted whips: runs of consecutive wat_batch frames of 100 or more.
 std::vector<Take> takes(const std::string& dir, const std::string& session) {
     std::vector<Take> out;
-    const ts::Recording rec = ts::Recording::load(dir + "/" + session, {"wat_batch"});
+    const ts::Recording rec = ts::Recording::load(dir + "/" + session, {"wat_batch", "mi_a"});
     if (!rec.hook_by_name("wat_batch")) return out;
+    std::vector<uint64_t> miFrames;
+    if (rec.hook_by_name("mi_a"))
+        for (const auto& c : rec.calls("mi_a")) miFrames.push_back(c.frame);
     uint64_t last = 0;
     Take cur;
     auto flush = [&]() {
@@ -130,6 +136,11 @@ std::vector<Take> takes(const std::string& dir, const std::string& session) {
         if (post.size() < 0x300) continue;
         if (cur.frames && c.frame != last + 1) flush();
         last = c.frame;
+        if (cur.frames == 0) {
+            cur.entry = c.frame;
+            cur.yankClip = ts::at<uint32_t>(post, 0x2d4), cur.throwClip = ts::at<uint32_t>(post, 0x354);
+            for (uint64_t m : miFrames) cur.miNext |= m == c.frame + 1;
+        }
         const uint8_t phase = post[0x2fc];
         cur.frames++;
         if (phase == 2) cur.yank++;
@@ -156,10 +167,14 @@ int main(int argc, char** argv) {
     }
     check(!ts_.empty(), "at least one uninterrupted whip in the takes");
     int minYank = 99, maxYank = 0, minThrown = 999, maxThrown = 0;
+    bool allMiNext = true;
     for (const Take& t : ts_) {
         minYank = std::min(minYank, t.yank), maxYank = std::max(maxYank, t.yank);
         minThrown = std::min(minThrown, t.thrown), maxThrown = std::max(maxThrown, t.thrown);
-        std::printf("take: %d frames, %d in the yank phase, %d in the throw phase\n", t.frames, t.yank, t.thrown);
+        std::printf("take: entry %llu, %d frames, %d in the yank phase, %d in the throw phase, clips %08x / %08x, MeleeInteractable batch in the next frame: %d\n", (unsigned long long)t.entry,
+                    t.frames, t.yank, t.thrown, t.yankClip, t.throwClip, int(t.miNext));
+        check(t.yankClip == 0x58ca5330 && t.throwClip == 0x1987511d, "the takes' clip pair is the perked pair (the host's unperked default pair below is AtPerkClips' own)");
+        allMiNext = allMiNext && t.miNext;
     }
 
     FakeWorld world;
@@ -185,6 +200,7 @@ int main(int argc, char** argv) {
     check(thrown >= minThrown - 3 && thrown <= maxThrown + 3, "the throw phase's frames in the takes' range +- 3 (" + std::to_string(thrown) + ")");
     check(r.classes.size() == 2 && r.classes[0] == 0x39908058 && r.classes[1] == 0x5f20b9f2, "the clips asked of the graph: the unperked yank then throw clips");
     check(r.disarms == 1 && r.weaponFrame == 0, "the weapon leaves the hand once, in the entry frame");
+    check(allMiNext, "the takes' target batch starts the frame after the entry, as the weapon hit in the entry frame implies");
     check(world.velocity.z < 0.0f, "the weapon flies toward the hero");
 
     // An unarmed ped is not whipped.
