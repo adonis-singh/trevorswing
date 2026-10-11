@@ -82,7 +82,7 @@ public:
     void webWall(int ped, const Vec3& point, const Vec3& normal) override;
     SyncedActor* syncBegin(int ped, uint32_t guestClass) override;
     void syncPlace(int ped, const Mat4& world) override;
-    void syncEnd(int ped, const Vec3& velocity) override;
+    void syncEnd(int ped, bool thrown) override;
     bool syncActive(int ped) const override;
     // The frame: every reacting bot's state machine, motion and pose, the GTA ped placed and posed; bots back on
     // their feet or dead go back to GTA.

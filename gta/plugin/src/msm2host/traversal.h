@@ -185,11 +185,12 @@ struct MeleeGuests {
     virtual void webWall(int ped, const Vec3& point, const Vec3& normal) = 0;
     // A synced move of the hero's SyncedAnimManager takes the ped as its guest: the bot's graph plays guestClass and
     // the bot is the manager's from here; the actor (for HostSyncedAnim) is valid until syncEnd. syncPlace every
-    // frame: the manager's placed transform of the guest. syncEnd: the move let it go, thrown with this velocity
-    // (GTA's ragdoll), the hero's final blow.
+    // frame: the manager's placed transform of the guest. syncEnd: the move let it go, the hero's final blow; thrown: at
+    // the move's release, the bot's clip goes on with its own root motion and GTA's ragdoll takes it at the clip's
+    // end; else GTA's ragdoll takes it now.
     virtual SyncedActor* syncBegin(int ped, uint32_t guestClass) = 0;
     virtual void syncPlace(int ped, const Mat4& world) = 0;
-    virtual void syncEnd(int ped, const Vec3& velocity) = 0;
+    virtual void syncEnd(int ped, bool thrown) = 0;
     // The ped is still the manager's guest (false once it died or left the world: its actor is gone).
     virtual bool syncActive(int ped) const = 0;
 };

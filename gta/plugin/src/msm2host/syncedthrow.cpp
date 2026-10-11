@@ -117,12 +117,12 @@ struct HostSyncedThrow::Impl {
         hero->setActorMatrix(f->hero);
         hero->setObject(f->hero, {1.0f, 1.0f, 1.0f});
     }
-    // The guest leaves the manager: GTA's ragdoll with the velocity its clip gave it.
-    void letGo() {
+    // The guest leaves the manager (thrown: at the hero clip's release).
+    void letGo(bool thrown) {
         if (!managed) return;
         managed = false;
         guest.real = nullptr;
-        f->guests->syncEnd(ped, Vec3{});
+        f->guests->syncEnd(ped, thrown);
     }
 
     // ---- the processor's and the Local's own virtuals and engine calls
@@ -391,7 +391,7 @@ void HostSyncedThrow::step(const SyncedThrowFrame& f) {
             m.guestPos = row(placed, 3);
             // The guest's release (the hero clip's SyncedAnimReleaseEvent): from here the ped is thrown.
             const float release = m.eventTime(kReleaseEvent);
-            if (release >= 0.0f && m.g().LayerTime(0) >= release) m.letGo();
+            if (release >= 0.0f && m.g().LayerTime(0) >= release) m.letGo(true);
         }
     }
     Impl::RunEnv run(m);
@@ -408,7 +408,7 @@ void HostSyncedThrow::exit(const SyncedThrowFrame& f) {
     Impl::Env env(m);
     st::StlOnExit(m.l, env);
     st::StOnExit(m.p, 0, env);
-    m.letGo();
+    m.letGo(false);
     m.active = m.begun = false;
     m.hero.reset();
 }
@@ -416,7 +416,7 @@ void HostSyncedThrow::exit(const SyncedThrowFrame& f) {
 void HostSyncedThrow::drop(const SyncedThrowFrame& f) {
     Impl& m = *m_;
     m.f = &f;
-    m.letGo();
+    m.letGo(false);
     m.active = m.requested = m.begun = false;
     m.hero.reset();
 }

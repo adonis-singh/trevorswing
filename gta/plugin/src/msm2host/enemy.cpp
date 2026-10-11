@@ -494,6 +494,7 @@ SyncedActor* HostEnemies::syncBegin(int ped, uint32_t guestClass) {
     b->pending = b->joined = b->pinned = false;
     b->move = nullptr;
     b->vel = {};
+    b->guestClass = guestClass;
     b->graph.request(guestClass, 0.0f);
     b->graph.advance(0.0f);
     b->actor = std::make_unique<GraphActor>(uint32_t(ped), b->graph.graph(), anim_.clips, anim_.rig);
@@ -512,13 +513,25 @@ void HostEnemies::syncPlace(int ped, const Mat4& world) {
     b.actor->setObject(world, {1.0f, 1.0f, 1.0f});
 }
 
-void HostEnemies::syncEnd(int ped, const Vec3& velocity) {
+// STAND-IN for the bot after the manager let it go: MSM2's react state goes on with the guest clip (dev/yank-3: the
+// kicked enemy flies 2.8 m on its React_KickThrow and lands); the host plays the clip to its end with its root motion
+// in the bot's basis, then GTA's ragdoll takes the ped with the velocity it has.
+void HostEnemies::syncEnd(int ped, bool thrown) {
     const auto it = bots_.find(ped);
     if (it == bots_.end() || it->second->phase != Bot::Phase::Managed) return;
     Bot& b = *it->second;
     b.actor.reset();
-    b.vel = velocity;
-    b.phase = Bot::Phase::Ragdoll;
+    const ag::Instance* in = b.graph.current();
+    if (thrown && in && in->phase < 1.0f) {
+        b.clips = {{b.guestClass, -1.0f}};
+        b.clipIdx = 0;
+        b.clipT = 0.0f;
+        b.endRagdoll = true;
+        b.phase = Bot::Phase::HitReact;
+    } else {
+        b.vel = {};
+        b.phase = Bot::Phase::Ragdoll;
+    }
     world_->hitPed({ped, 100.0f, 0, 0.0f});
 }
 
