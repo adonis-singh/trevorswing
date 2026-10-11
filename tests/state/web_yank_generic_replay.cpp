@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "at_null_env.h"
 #include "msm2/state_web_yank_generic.h"
 #include "recording.h"
 
@@ -93,7 +94,17 @@ struct Null : WygEnv {
   bool Vf68(GenericLocal&) override { return false; }
 };
 
+// The virtuals OnEnter ends with (+0xa8, +0xb0 of the object: WgVf21 / WgVf22) run on the instance; the hero config's +0xbf0 is the recorded +0x2ac (circular, not compared).
+struct VirtEnv final : NullGenericVirtualsEnv {
+  uint8_t cfg[0x1000] = {};
+  const uint8_t* HeroConfig(const uint8_t*) override { return cfg; }
+};
+
 struct EnterEnv final : Null {
+  VirtEnv virt;
+  WgvGlobals vg{};
+  void SelfVfA8(uint8_t* p) override { WgVf21(p, virt); }
+  void SelfVfB0(uint8_t* p) override { WgVf22(p, vg, virt); }
   uint32_t hero = 0, count = 0;  // the line count +0x290 is written by the base's OnEnter (stubbed): the recorded one
   uint8_t entity[0x100] = {}, cfg[0x1000] = {}, marker[0x200] = {}, mover[0x800] = {}, cache[0x330] = {};
   std::vector<std::vector<uint8_t>> descs;
@@ -187,8 +198,17 @@ int main(int argc, char** argv) {
         std::memcpy(env.cfg + 0xf14, recDescs[markerIndex].data() + 0x38, 8);
         std::memcpy(env.cfg + 0xf2c, recDescs[markerIndex].data() + 0x38, 8);
       }
+      env.vg.noPerkDebug = g.noPerkDebug;
+      std::memcpy(env.virt.cfg + 0xbf0, post.data() + 0x2ac, 4);
+      uint8_t graph[0x100] = {};
+      uint8_t* cacheBytes = env.cache;
+      const uint8_t* gp = graph;
+      std::memcpy(cacheBytes + 0x50, &gp, 8);
       WygOnEnter(p.data(), data.data(), g, env);
       ++enters;
+      for (size_t off : {size_t(0x2d0), size_t(0x2d4), size_t(0x2ac)})
+        k.eq_u32(ld<uint32_t>(p.data(), off), ld<uint32_t>(post.data(), off), "Generic OnEnter (vf21): instance word", c.frame * 0x1000 + off);
+      k.eq_u32(p.data()[0x2ed] & 0xc0, post.data()[0x2ed] & 0xc0, "Generic OnEnter (vf22): flags +0x2ed", c.frame);
       for (size_t off : {size_t(0x2f0), size_t(0x300), size_t(0x304), size_t(0x31c), size_t(0x31d), size_t(0x328)})
         k.eq_u32(ld<uint32_t>(p.data(), off), ld<uint32_t>(post.data(), off), "Generic OnEnter: instance word", c.frame * 0x1000 + off);
       for (size_t i = 0; i < env.descs.size() && markerIndex + i < recDescs.size(); i++) {

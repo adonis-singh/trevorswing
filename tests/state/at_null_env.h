@@ -5,6 +5,7 @@
 #include "msm2/state_web_yank_base_enter.h"
 #include "msm2/state_web_yank_and_throw_proc.h"
 #include "msm2/state_web_yank_virtuals.h"
+#include "msm2/state_web_yank_generic_virtuals.h"
 
 namespace msm2::state {
 
@@ -375,6 +376,69 @@ struct NullVirtualsEnv : WyvEnv {
   void Call_ab3060(const uint8_t*, uint32_t, float) override {}
   void Call_ab3010(const uint8_t*, uint32_t, float) override {}
   void Call_ab30b0(const uint8_t*, uint32_t, uint8_t) override {}
+};
+
+struct NullGenericVirtualsEnv : WgvEnv {
+  uint32_t HeroId(const uint8_t*) override { return 0; }
+  const uint8_t* Entity(uint32_t) override { return nullptr; }
+  const uint8_t* FindComp(const uint8_t*, uint32_t) override { return nullptr; }
+  uint32_t LocEntityAt(const uint8_t*, size_t) override { return 0; }
+  const uint8_t* HeroConfig(const uint8_t*) override { return nullptr; }
+  Vec3 ActorPosition(const uint8_t*) override { return {}; }
+  Vec3 EntityPosition(const uint8_t*) override { return {}; }
+  const uint8_t* ActorMatrix(const uint8_t*) override { return nullptr; }
+  const uint8_t* ActorBasis(const uint8_t*) override { return nullptr; }
+  void* HandleObject(const uint8_t*) override { return nullptr; }
+  bool SelfVf30(uint8_t*) override { return false; }
+  uint32_t SelfVfB8(uint8_t*, uint8_t) override { return 0; }
+  void SelfVfC8(uint8_t*, const uint8_t*) override {}
+  void SelfVf110(uint8_t*) override {}
+  void SelfVf118(uint8_t*) override {}
+  void SelfVf120(uint8_t*) override {}
+  void SelfVf128(uint8_t*, const uint8_t*) override {}
+  void BaseLook(uint8_t*) override {}
+  uint32_t BaseVfB8(uint8_t*, uint8_t) override { return 0; }
+  void BaseVf34(uint8_t*) override {}
+  void BaseVf35(uint8_t*) override {}
+  void BaseVf150(uint8_t*, uint32_t, uint8_t, uint8_t) override {}
+  void BaseLines(uint8_t*) override {}
+  void EntryMessage(uint8_t*) override {}
+  void EntryLines(uint8_t*) override {}
+  void GraphTag(const uint8_t*, uint32_t, uint32_t) override {}
+  uint32_t GraphRequest(const uint8_t*, uint32_t, float) override { return 0; }
+  uint32_t GraphHandle(const uint8_t*) override { return 0; }
+  const uint8_t* ClipLookup(uint32_t) override { return nullptr; }
+  float ClipRange(const uint8_t*, const uint8_t*, uint32_t) override { return 0.0f; }
+  bool AnimNearEnd(uint8_t*, float, uint32_t) override { return false; }
+  void StateSet(uint8_t*, uint8_t) override {}
+  void EventBus(const uint8_t*) override {}
+  void LookUpdate(const uint8_t*, uint8_t*, float) override {}
+  void HitPauseInit(uint8_t*) override {}
+  void HitPausePost(void*, const uint8_t*) override {}
+  void* Sink(const uint8_t*) override { return nullptr; }
+  void PostTransition(void*, uint32_t, uint32_t, const char*) override {}
+  void GroupSet(void*, uint32_t) override {}
+  void Call1053990(const uint8_t*) override {}
+  uint8_t* AttackBegin(uint32_t, uint32_t, uint32_t, const Vec3&, const Vec3&, const Vec3&) override { return nullptr; }
+  uint8_t* AttackBegin2(uint32_t, uint32_t, uint32_t) override { return nullptr; }
+  void AttackSetMove(uint8_t*, uint32_t) override {}
+  void AttackCustom(uint8_t*, uint64_t, uint64_t, uint64_t, uint64_t, uint32_t) override {}
+  uint8_t* PostEventEea0(const AtPost&) override { return nullptr; }
+  uint8_t* PostEventF080(const AtPost&) override { return nullptr; }
+  void Call145a610(const uint8_t*, uint32_t, const uint8_t*) override {}
+  uint8_t* AddComponent(const uint8_t*, uint32_t) override { return nullptr; }
+  void Call_f18880(uint8_t*, uint32_t) override {}
+  void ListSend(const uint8_t*, const WgList&) override {}
+  const uint8_t* SwingConfig(const uint8_t*) override { return nullptr; }
+  void Call_ab3060(const uint8_t*, uint32_t, float) override {}
+  void Call_ab3010(const uint8_t*, uint32_t, float) override {}
+  void Call_ab30b0(const uint8_t*, uint32_t, uint8_t) override {}
+  void LineSetDir(const uint8_t*, const Vec3&) override {}
+  void ScopeBegin() override {}
+  uint64_t ScopeToken() override { return 0; }
+  void ScopeEnd() override {}
+  void ClipEventCall(const uint8_t*, const uint8_t*, const uint8_t*, float, uint32_t, uint64_t) override {}
+  void MarkerSetVec(const uint8_t*, const Vec3&) override {}
 };
 
 }  // namespace msm2::state
