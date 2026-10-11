@@ -310,6 +310,9 @@ struct SyncedEnv {
   // 0x28d79e0(owner record, &out, 0.0f, t, 0): the root pose of the graph at clip time t; out is 0x40 bytes: a quaternion at +4
   // and a point at +0x14, a quaternion at +0x24 and a point at +0x34 (the rest is not read).
   virtual void SamplePose(const uint8_t* owner, float t, uint8_t* out) = 0;
+  // 0x38d0920(prius) + 0x38d0c60(prius, index): appends an entry to the guest list of a SyncedAnimManagerGamePrius (a dynamic
+  // array of 0x18-byte entries, the object's +0x10 array) and returns it.
+  virtual uint8_t* AppendEntry(void* prius) = 0;
   // 0x36a1160(m): the three-participant orientation hints (not ported yet: the host answers it).
   virtual void OrientationHints(SyncedAnimManager& m) = 0;
   // 0x29bea20(list, cls) / 0x29bd860(table, cls): the component of a class on an entity (by its list or its table).
@@ -336,6 +339,15 @@ const uint8_t* FindEvent(const EventList& list, uint32_t hash);                 
 float FirstEventTime(const uint8_t* entity, const uint8_t* owner, uint32_t hash, float from, SyncedEnv& env);
 // 0x36a1ef0 (m, SetAnchorType event object, restart): queues the anchor change the event asks for.
 void QueueAnchorEvent(SyncedAnimManager& m, const uint8_t* event, bool restart, SyncedEnv& env);
+// ---- start, add, join (port/syncanim/start.cpp) ----------------------------------------------------------------------
+// 0x369cc80 (m, participant id): starts a participant: the host picks its clip ranges and the update runs once; a guest gets its
+// clip ranges and its clip time clamped to the host's.
+void Start(SyncedAnimManager& m, uint32_t id, SyncedEnv& env);
+// 0x369cf80 (prius, a, b, c): appends the guest entry (+8, +0xc, +0x10 = the arguments; their meaning is not decoded).
+void AddGuest(void* prius, uint32_t a, uint32_t b, uint32_t c, SyncedEnv& env);
+// 0x369d2e0 (m, entity, component or null): the manager's tags on the entity's synced component and its participant kind tag.
+void Join(SyncedAnimManager& m, const uint8_t* entity, void* component, SyncedEnv& env);
+
 // 0x369ee00 (m, restart): tags the first participant's component, lists the host's impact events, fills the first participant's clip
 // ranges and, on a restart, applies a pending change and the orientation hints.
 void HostPick(SyncedAnimManager& m, bool restart, SyncedEnv& env);

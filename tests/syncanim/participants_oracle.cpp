@@ -15,11 +15,11 @@ namespace {
 
 enum Which { kFind, kDone, kJoin, kIdAt, kRate, kLocator, kXformCopy, kPlaying, kAllows, kWindow, kRelease, kQueue,
              kRetime, kSelect, kPending, kLocators, kAddTag, kUpdate, kGuestTime, kRates, kEventTime, kFindLast, kFindEvent, kFirstEvent, kQueueEvent,
-             kClipRanges, kHostPick, kCount };
+             kClipRanges, kHostPick, kStart, kAddGuest, kJoinTags, kCount };
 const char* kNames[kCount] = {"FindParticipant", "MarkGuestDone", "MarkPendingJoin", "IdAt", "Rate", "Locator",
                               "XformCopyOf", "IsPlaying", "Allows", "WindowOpen", "Release", "QueueAnchor", "Retime",
                               "SelectAnchor", "ApplyPending", "UpdateLocators", "AddTag", "Update", "ClampGuestTime", "CopyRates", "EventTime", "FindLastEvent",
-                              "FindEvent", "FirstEventTime", "QueueAnchorEvent", "ClipRanges", "HostPick"};
+                              "FindEvent", "FirstEventTime", "QueueAnchorEvent", "ClipRanges", "HostPick", "Start", "AddGuest", "Join"};
 
 }  // namespace
 
@@ -57,6 +57,9 @@ int main(int argc, char** argv) {
   const auto o_queueev = o.fn<MSABI void (*)(void*, const uint8_t*, uint8_t)>(0x36a1ef0);
   const auto o_clip = o.fn<MSABI void (*)(void*, void*, uint32_t, uint8_t)>(0x369e430);
   const auto o_host = o.fn<MSABI void (*)(void*, uint8_t)>(0x369ee00);
+  const auto o_start = o.fn<MSABI void (*)(void*, uint32_t)>(0x369cc80);
+  const auto o_add = o.fn<MSABI void (*)(void*, uint32_t, uint32_t, uint32_t)>(0x369cf80);
+  const auto o_jointags = o.fn<MSABI void (*)(void*, const uint8_t*, void*)>(0x369d2e0);
   ts::Checker k{"syncanim_participants_oracle"};
   int counts[kCount] = {};
   for (int i = 0; i < n; i++) {
@@ -125,10 +128,22 @@ int main(int argc, char** argv) {
                                                  : uint64_t(r.below(kEvents - first + 1))};
     const float from = pick(r, -0.5f, 1.5f), to = r.chance(30) ? 1e30f : pick(r, -0.5f, 1.8f);
     const uint32_t ownerPick = r.below(kOwners);
+    const uint32_t startPick = r.below(3), addA = uint32_t(r.next()), addB = uint32_t(r.next()), addC = uint32_t(r.next());
     const uint8_t layer = r.chance(50) ? 0 : uint8_t(1 + r.below(3));
     // the host pick, the first-event search and the update read the owner's actor object: it must exist
     if (which == kHostPick || which == kFirstEvent || which == kUpdate || which == kQueueEvent || which == kClipRanges ||
         which == kPending || r.chance(80)) {
+      put<uint64_t>(w.owner, uint64_t(w.actorObj));
+      w.actorObj[0x5f] = 0;
+    }
+    const uint8_t* const joinEnt = r.chance(15) ? nullptr : r.chance(40) ? w.owner : w.ents[r.below(kEnts)];
+    void* const joinComp = r.chance(50) ? nullptr : w.comps[r.below(kComps)];
+    if (which == kJoinTags && joinEnt != nullptr && r.chance(60)) {
+      // the entity's own participant id is in the list, with the kinds the tag values are made for
+      const uint32_t pid = EntityView{joinEnt}.ParticipantId();
+      m.part[r.below(3)].id = pid;
+    }
+    if (which == kStart || which == kHostPick) {
       put<uint64_t>(w.owner, uint64_t(w.actorObj));
       w.actorObj[0x5f] = 0;
     }
@@ -176,6 +191,9 @@ int main(int argc, char** argv) {
       case kQueueEvent: o_queueev(w.mgr, w.evobj, uint8_t(restart)); break;
       case kClipRanges: o_clip(w.mgr, &m.part[pi], layer, uint8_t(restart)); break;
       case kHostPick: o_host(w.mgr, uint8_t(restart)); break;
+      case kStart: o_start(w.mgr, m.part[startPick].id); break;
+      case kAddGuest: o_add(w.prius, addA, addB, addC); break;
+      case kJoinTags: o_jointags(w.mgr, joinEnt, joinComp); break;
     }
     std::memcpy(&gpost, &w, sizeof w);
     const std::vector<uint8_t> wantLog = s.log;
@@ -213,6 +231,9 @@ int main(int argc, char** argv) {
       case kQueueEvent: QueueAnchorEvent(m, w.evobj, restart, env); break;
       case kClipRanges: ClipRanges(m, m.part[pi], layer, restart, env); break;
       case kHostPick: HostPick(m, restart, env); break;
+      case kStart: Start(m, m.part[startPick].id, env); break;
+      case kAddGuest: AddGuest(w.prius, addA, addB, addC, env); break;
+      case kJoinTags: Join(m, joinEnt, joinComp, env); break;
     }
     if (which == kPending || which == kPlaying || which == kAllows || which == kWindow) got &= 0xff, want &= 0xff;
     if (which == kEventTime || which == kFirstEvent) got &= 0xffffffff, want &= 0xffffffff;

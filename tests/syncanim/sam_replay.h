@@ -59,6 +59,7 @@ struct ReplayEnv : SyncedEnv {
   const uint8_t* EventBegin(EventClass, const uint8_t*) override { return nullptr; }
   void EventEnd(EventClass, const uint8_t*) override {}
   void SamplePose(const uint8_t*, float, uint8_t*) override {}
+  uint8_t* AppendEntry(void*) override { return nullptr; }
   void OrientationHints(SyncedAnimManager&) override {}
   void IterBegin(const void*, ComponentIter* it, uint32_t) override { *it = {}; }
   void IterNext(ComponentIter*) override {}

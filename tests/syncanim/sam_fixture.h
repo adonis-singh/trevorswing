@@ -91,6 +91,8 @@ struct World {
   alignas(16) uint8_t evdefs[kEvents][0x10];   // the event definitions their tagged words point to (+4 the type hash)
   alignas(16) uint8_t evdata[4][0x40];         // what a deserialized SetAnchorType event's +0x148 points to
   alignas(16) uint8_t evtype[4][0x10];         // and its +0x150 (+8 the type tag 0xc5cfc249 when it is the right one)
+  alignas(16) uint8_t prius[0x80];             // a guest Prius for 0x369cf80
+  alignas(16) uint8_t entries[8][0x18];        // its entries
   alignas(16) uint8_t evobj[0x200];            // a SetAnchorType event object for 0x36a1ef0 itself
   const void* modVt[16];
   const void* mgrVt[16];          // the manager's vtable (+0x50 the participant callback)
@@ -133,7 +135,7 @@ inline Script& S() {
 enum Id : int {
   kResolve = 1, kGraphHandle, kLookupOwner, kInstance, kSetTag, kJoint, kSyncFlag, kIterBegin, kIterNext, kModInit,
   kModSolve, kThread, kCurInst, kSetRate, kReleaseGraph, kEntity, kLayerTime, kCompTag, kFromList, kFromTable, kQuery, kUpdPart, kPlace, kFinish, kOnPart, kLayerDur, kLayerRate, kSetLayerTime,
-  kBegin, kEvents_, kPose, kCtor, kEvVf50, kEvVf48, kEvVf38, kDeser, kDtorA, kDtorB, kHints, kEvFill,
+  kBegin, kEvents_, kPose, kCtor, kEvVf50, kEvVf48, kEvVf38, kDeser, kDtorA, kDtorB, kHints, kEvFill, kAppend, kEntryAt,
 };
 
 inline uint32_t bits(float f) { return __builtin_bit_cast(uint32_t, f); }
@@ -445,6 +447,19 @@ template <int Cls> MSABI inline void s_dtorB(void*) {
   S().call(kDtorB);
   S().put<uint32_t>(Cls);
 }
+MSABI inline uint32_t s_append(void* prius) {
+  Script& s = S();
+  s.call(kAppend);
+  s.put<uint64_t>(uint64_t(prius));
+  return uint32_t(s.ans(kAppend) % 8);
+}
+MSABI inline uint8_t* s_entryAt(void* prius, uint32_t index) {
+  Script& s = S();
+  s.call(kEntryAt);
+  s.put<uint64_t>(uint64_t(prius));
+  s.put(index);
+  return s.w->entries[index % 8];
+}
 MSABI inline void s_hints(void* m) {
   S().call(kHints);
   S().put<uint64_t>(uint64_t(m));
@@ -753,6 +768,16 @@ struct PortEnv : SyncedEnv {
     s.put<uint64_t>(0);
     PoseAnswer(out);
   }
+  uint8_t* AppendEntry(void* prius) override {
+    Script& s = S();
+    s.call(kAppend);
+    s.put<uint64_t>(uint64_t(prius));
+    const uint32_t index = uint32_t(s.ans(kAppend) % 8);
+    s.call(kEntryAt);
+    s.put<uint64_t>(uint64_t(prius));
+    s.put(index);
+    return s.w->entries[index % 8];
+  }
   void OrientationHints(SyncedAnimManager& m) override {
     S().call(kHints);
     S().put<uint64_t>(uint64_t(&m));
@@ -819,6 +844,8 @@ inline void patch_engine() {
   e.patch_jump(0x3a7b0a0, (void*)&s_dtorA<1>);
   e.patch_jump(0x3a79970, (void*)&s_dtorB<1>);
   e.patch_jump(0x36a1160, (void*)&s_hints);
+  e.patch_jump(0x38d0920, (void*)&s_append);
+  e.patch_jump(0x38d0c60, (void*)&s_entryAt);
   for (auto& vt : gEvVt) {
     vt[0x38 / 8] = (const void*)&s_evVf38;
     vt[0x48 / 8] = (const void*)&s_evVf48;
