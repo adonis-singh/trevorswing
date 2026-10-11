@@ -210,6 +210,27 @@ int main(int argc, char** argv) {
     whip(bare, hooks2, false);
     check(bare.disarms == 0, "an unarmed ped is not disarmed");
 
+    // A hand-back to GTA in the middle of the state (a phone call, a vehicle): the state is gone, a new whip can be requested.
+    {
+        FakeWorld w3;
+        FakeHooks hooks3;
+        HostWebWhip host;
+        WebWhipFrame f;
+        f.world = &w3, f.hooks = &hooks3, f.hero = kHero, f.dt = kDt;
+        check(host.request(f, 7), "the request before the hand-back");
+        host.enter(f);
+        host.step(f);
+        for (int i = 1; i < 20; i++) {
+            f.now = i * kDt;
+            check(!host.check(f), "no transition in the middle of the yank");
+            host.step(f);
+        }
+        host.drop(f);
+        check(!host.active(), "dropped");
+        w3.weapon = 0x1b06d571;
+        check(host.request(f, 7), "a new whip after the hand-back");
+    }
+
     if (g_fail) {
         std::fprintf(stderr, "webwhip_host: %d checks failed\n", g_fail);
         return 1;
