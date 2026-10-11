@@ -140,7 +140,7 @@ hit pause, neither of which the takes record.
   camera shake**.
 - dev/feedback-1 kill_v26's single impact: `ImpactLevel kImpact_Heavy`, `ImpactLocation kImpact_Head`, `ImpactTool kKick`, hit pause -1 **[install]**.
 
-## 5. What is on the host after this round (gta/plugin/src/msm2host/finisher_feel.h, test `finisher_feel_host`)
+## 5. What was on the host after round four (replaced in round five by the ported time scale pieces, section 8)
 
 One piece, the world's slow motion, as a stand-in (nothing here is an exe oracle's):
 
@@ -183,7 +183,8 @@ The step at 5791 produced no finisher (hero AlertedIdle at 5790; it was hit inst
 
 ### 7.1 Who asks for the slow motion **[take, disasm]**
 
-All 138 `ts_req` calls (0x2db0130) have the **same return address 0x2dae058 = TimeScaleRamped::vf10 (0x2dade10)**, all for **channel 0x15 (21)**, and nothing else
+All 138 `ts_req` calls (0x2db0130) are for **channel 0x15 (21)**: 135 have the **return address 0x2dae058 = TimeScaleRamped::vf10 (0x2dade10)**, the last of each window (3) the
+**0x2dada74 = TimeScaleBase::vf3 (0x2dada40), the component's release (scale 1.0, handle of the component, no name), run by the component's removal 0x29ba570** (state 3). Nothing else
 calls the time scale system in the three finishers: ts_set / ts_enable / ts_clear are the per-frame resolve's and the melee manager's (channels 0 and 0x15 reset at
 every move start and end, as port/melee/manager.cpp does), `ts_start` (0x2daf1b0) was **never called**. So each slow motion is one `TimeScaleRamped` component
 (0x90 bytes, ClassInfo 0xc10e840) updated each frame, asking `0x2db0130(system 0x9f97420, 21, scale, handle, name, 0)` with
@@ -205,7 +206,8 @@ powf(t / BlendOutDuration, BlendOutExponent)` (state 2); state 3 removes the com
   7 out, two windows 109 and 216 frames after the state enter): finisher-4's move was Kill_Heavy_v1 too.
 - The system's resolve is then trivial: channel 21's request wins (the smallest scale, tie broken by priority), the global scale is MoveTowards(scale, target, rate of the
   channel (30.0), real dt) and the target is the request (ts_update image: channel 21 scale 0.2, rate 30.0, active channel 0x2b8 = 21). With the components'
-  per-frame requests the global scale per frame is exactly the recorded one (checked for A, B, C in the replay of B(1)).
+  per-frame requests the global scale per frame is exactly the recorded one: `timescale_replay` (port/timescale) reproduces all 138 component frames (image, request, handle) and all
+  4356 resolves of the take with the global scale equal to the bit.
 - **feedback-1's two-frame ramps** (1.0 -> 0.5 -> 0.236 -> 0.2, 0.5 s hold, 0.63 -> 1.03 out) are what a TimeScaleRamped with BlendIn 0 gives under MoveTowards 30/s
   (0.5 per frame) **[guess, 70 %: that take has no ts_* dump]**; so the finisher's window is one TimeScaleRamped per move, parameters per move: A (0.15, 0.15, 0.1, 0.1),
   B / C (0.2, 0.4 or 0.5, 0.4, 0.1), feedback-1's kill_v26 (0.2, ~0.5, 0, 0).
@@ -248,3 +250,14 @@ powf(t / BlendOutDuration, BlendOutExponent)` (state 2); state 3 removes the com
 
 `ts_comp` (0x28a42c0: the component factory, filtered offline by ClassInfo 0xc10e840: caller and prius = the numbers' origin) and `cc_mupd` (0x99b7a0, the mover's update,
 every frame while an anim camera runs: the mover image before and after = clip time / shot state, and the **camera actor's transform [[rcx+0x10]] 0x40** = the final pose).
+
+## 8. Round five on the host and in the port (what is exact, what is a stand-in)
+
+- **Ported with an exe oracle** (port/timescale/timescale.cpp, tests/timescale/timescale_oracle.cpp, 1,000,000 cases / 7.1 M checks / 0 mismatches): TimeScaleSystem request 0x2db0130,
+  set 0x2db0190, per-frame resolve 0x2dafaf0 (with the slowing bitmask 0x2dafa60 and MoveTowards 0x3113c10), TimeScaleRamped::vf10 0x2dade10 with the clock step 0x2dae6a0, and the
+  release 0x2dada40. `timescale_replay` on dev/finisher-feel-1: 138 component calls, 4356 resolves, 0 mismatches.
+- **Host** (gta/plugin/src/msm2host/finisher_feel.h): `FinisherFeel` runs a `TimeScaleSystem` image and `TimeScaleRamped` components through those functions; the stand-in (a window and a
+  MoveTowards) is gone. What stays a stand-in: **who starts a component and with which numbers** (feedback-1's: every finisher impact, scale and window from
+  `camera_standard_combat.config`, Duration lead + tail, blends 0), one channel, no system events. The test replays the take's three components through the same class
+  (`FinisherFeel::start` with the recorded prius): 282 frames, 212 equal to the bit, all but two transition frames within 0.03 of the take's frame or a neighbour.
+- **Not done: the finisher camera.** The take does not record the anim camera's pose (section 7.2), so no camera port can be checked against it; the host keeps the follow camera.

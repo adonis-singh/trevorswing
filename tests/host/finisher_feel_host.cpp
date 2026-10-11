@@ -3,6 +3,9 @@
 //   finisher_feel_host [<recordings dir> <peter.tsag> [<MSM2 install>]]
 // Always: the model's own checks (idle without a finisher; the window of one impact on a 60 fps clock with the real values, 1 -> 0.5 -> 0.2 ... 0.2
 // -> 0.7 -> 1; two impacts; a missed window; the system's default rate 30 / s at other frame rates).
+// With the arguments also: the three slow-motion windows of dev/finisher-feel-1 (Kill_v6 once, Kill_Heavy_v1 twice) through the hosted pieces: each
+// recorded TimeScaleRamped component (its prius from the first recorded image) is started in its creation frame and the frame's scale compared with the
+// take's global scale (ts_update) in every frame around the windows.
 // With the arguments: a replay of dev/feedback-1's finisher (frame 4751 of the take, clip aggro_finisher_26 / class Kill_v26). The model gets the take's
 // QPC frame times and the clip's time (taken as the real time since the move's state enter: the hero runs at real speed in the take, which is
 // the one reading under which the impact lies inside the window) and the impact event of the install's clip; the take's game dt over the mean of its
@@ -143,6 +146,61 @@ void Replay(const std::string& recordings, const std::string& tsag, const std::s
     Check(worst < 0.12f, "every frame's scale within 0.12 of the take (quantization of the transitions, the clock's noise)");
 }
 
+// dev/finisher-feel-1: the recorded components through FinisherFeel (the ported component and system), one frame at a time.
+void TakeWindows(const std::string& recordings) {
+    const ts::Recording rec = ts::Recording::load(recordings + "/dev/finisher-feel-1", {"ts_ramped", "ts_update"});
+    const double freq = double(rec.qpc_freq);
+    struct Start {
+        uint64_t frame;
+        FinisherFeel::Params p;
+    };
+    std::vector<Start> starts;
+    uint32_t lastHandle = 0;
+    for (const auto& c : rec.calls("ts_ramped")) {
+        const auto self = c.pre_dump("self");
+        const uint32_t handle = ts::at<uint32_t>(self, 0x1c);
+        if (handle == lastHandle) continue;
+        lastHandle = handle;
+        starts.push_back({c.frame, {ts::at<float>(self, 0x50), ts::at<float>(self, 0x4c), ts::at<float>(self, 0x78), ts::at<float>(self, 0x7c),
+                                    ts::at<float>(self, 0x80), ts::at<float>(self, 0x84)}});
+    }
+    Check(starts.size() == 3, "the take has three slow-motion components (" + std::to_string(starts.size()) + ")");
+    std::vector<std::pair<uint64_t, float>> recorded;
+    for (const auto& u : rec.calls("ts_update")) recorded.push_back({u.frame, ts::at<float>(u.post_dump("sys"), 0x10)});
+    // The component's clock advances by the take's sim dt over the global scale, which is the frame clock's six-interval mean, not this frame's QPC
+    // step: a transition lands one frame early or late now and then (the take's own clock noise is +-0.5 ms a frame). Each frame is therefore checked
+    // against the take's frame and its two neighbours.
+    FinisherFeel feel;
+    size_t frames = 0, exact = 0, slowed = 0, late = 0;
+    float worst = 0;
+    uint64_t worstFrame = 0;
+    const auto take = [&](uint64_t f) {
+        for (const auto& r : recorded)
+            if (r.first == f) return r.second;
+        return 1.0f;
+    };
+    for (const auto& st : starts) {
+        for (uint64_t f = st.frame - 4; f < st.frame + 90; ++f) {
+            if (f == st.frame) feel.start(st.p);
+            const double real = double(rec.frame(f).qpc - rec.frame(f - 1).qpc) / freq;
+            const float got = feel.frame(false, 0.0f, std::vector<float>{}, float(real));
+            float err = 9;
+            for (int d = -1; d <= 1; ++d) err = std::min(err, std::fabs(got - take(uint64_t(int64_t(f) + d))));
+            if (std::getenv("DBGWIN") && std::fabs(got - take(f)) > 1e-6f) std::fprintf(stderr, "f %llu model %.4f take %.4f\n", (unsigned long long)f, got, take(f));
+            if (err > worst) worst = err, worstFrame = f;
+            exact += got == take(f);
+            late += err > 0.03f;
+            slowed += take(f) < 1.0f;
+            ++frames;
+        }
+        for (uint64_t f = st.frame + 90; f < st.frame + 94; ++f) feel.frame(false, 0.0f, std::vector<float>{}, 1.0f / 60);
+    }
+    std::printf("take windows: %zu frames, %zu with the take's scale below 1, %zu equal to the bit, %zu off by more than 0.03 even against the neighbours (the transition frames), worst %.5f at frame %llu\n", frames,
+                slowed, exact, late, worst, (unsigned long long)worstFrame);
+    Check(slowed >= 100, "the windows cover the take's slow frames (" + std::to_string(slowed) + ")");
+    Check(late <= 8 && worst < 0.13f, "all but the transition frames within 0.03 of the take's frame or a neighbour, none off by 0.13 (a window's end is a sub-frame of clock noise early or late)");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -150,6 +208,7 @@ int main(int argc, char** argv) {
     if (argc >= 3) {
         const char* game = std::getenv("MSM2_DIR");
         Replay(argv[1], argv[2], argc > 3 ? argv[3] : game ? game : std::string(std::getenv("HOME")) + "/Games/MSM2");
+        TakeWindows(argv[1]);
     }
     std::printf(fails ? "FAIL (%d)\n" : "PASS\n", fails);
     return fails ? 1 : 0;
