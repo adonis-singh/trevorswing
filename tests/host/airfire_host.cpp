@@ -11,6 +11,8 @@
 //     MaxSpeed 1 in the entry frame, so the entry frame's mean vertical speed does not depend on the entry (the take's first entry:
 //     vy 0.0169; frames E..E+2 before the shot's slow motion: 0.77473, 0.77311, 0.77199 at its dt of 16.7 ms): the host's, at 60 Hz,
 //     must be within 0.01 of them. The numbers are read from the take (vf60's vyRate), not typed here.
+// Three runs: the ground jump above; a fall from 40 m with the taps from its frame 20 (air_fire -> fall -> land); a fall from 1.6 m (the
+// landing comes during the state: air_fire -> jump_land_idle).
 // Not compared (the host has no slow motion, no Firing component of MSM2's, no target): the state's length, the later frames' vertical
 // speed. Printed: the host's frames of each state and of the shots.
 // Usage: airfire_host <high_swings.tst> <data/anim/graph> <dev/airfire-1 recording directory>
@@ -81,11 +83,11 @@ Take readTake(const std::string& dir) {
 
 // One run: a ground jump (A), or a fall from `height`, and RB tapped twice in the air as the take does (4 frames, the next 18 frames
 // later). Fails on an exception or a missing state; returns the printed line.
-void scenario(const char* name, bool jump, const Take& take, const char* tuning, const char* graph) {
+void scenario(const char* name, bool jump, float height, int pressFrame, const char* leavesTo, const Take& take, const char* tuning, const char* graph) {
   Planes world;
   GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
   auto traversal = makePorted(tuning, anim);
-  Seed seed{{0, kPedOrigin + (jump ? 0.0f : 40.0f), 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
+  Seed seed{{0, kPedOrigin + (jump ? 0.0f : height), 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
   seed.ground = jump;
   traversal->enter(seed, world);
   Observed observed{seed.pos, seed.vel};
@@ -104,7 +106,7 @@ void scenario(const char* name, bool jump, const Take& take, const char* tuning,
     Pad pad;
     if (jump && f == kJumpFrame) pad.buttons = Pad::A;
     if (jump && jumpedAt >= 0 && pressAt < 0 && f - jumpedAt >= kPressAfter) pressAt = f;
-    if (!jump && pressAt < 0 && f >= 20) pressAt = f;
+    if (!jump && pressAt < 0 && f >= pressFrame) pressAt = f;
     if (pressAt >= 0 && ((f - pressAt >= 0 && f - pressAt < 4) || (f - pressAt >= 18 && f - pressAt < 22))) pad.buttons |= Pad::RB;
     Output out{};
     try {
@@ -141,7 +143,7 @@ void scenario(const char* name, bool jump, const Take& take, const char* tuning,
   size_t i = 0;
   for (; i < states.size() && states[i].first != "air_fire"; ++i) {}
   if (i == 0 || states[i - 1].first != (jump ? "jump" : "fall")) fail(entry, std::string(name) + ": air_fire was not entered from the air state: " + seq);
-  if (i + 1 >= states.size() || states[i + 1].first != "fall") fail(entry, std::string(name) + ": air_fire did not leave to a fall: " + seq);
+  if (i + 1 >= states.size() || states[i + 1].first != leavesTo) fail(entry, std::string(name) + ": air_fire did not leave to " + leavesTo + ": " + seq);
   if (end < 0) fail(entry, std::string(name) + ": the hero never landed and settled: " + seq);
   if (firstShot != 2) fail(entry, std::string(name) + ": the first shot left " + std::to_string(firstShot) + " frames after the entry, not 2 (the take: 4 of 5 entries)");
   if (shots != 2) fail(entry, std::string(name) + ": " + std::to_string(shots) + " shots from two taps");
@@ -174,8 +176,9 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   const Take take = readTake(argv[3]);
   if (take.entries.empty()) fail(0, "the take has no AirFire entry");
-  scenario("jump", true, take, argv[1], argv[2]);
-  scenario("fall", false, take, argv[1], argv[2]);
+  scenario("jump", true, 0.0f, 0, "fall", take, argv[1], argv[2]);
+  scenario("fall", false, 40.0f, 20, "fall", take, argv[1], argv[2]);
+  scenario("low", false, 1.6f, 13, "jump_land_idle", take, argv[1], argv[2]);
   std::printf("the take's first-shot offsets per entry:");
   for (int s : take.firstShot) std::printf(" %d", s);
   std::printf("; later taps:");

@@ -9,6 +9,15 @@
 // configs (tools/airtuning.py). What MSM2's engine answered inside these functions on the test set is answered the
 // same way here (tests/host/air_survey.cpp, air_host.cpp); the anim graph is not ported, so its answers are
 // stand-ins (marked STAND-IN).
+//
+// HeroStateAirFire (the RB web shot in the air, jump type 0x31, port/state/air_fire.cpp) is a HeroStateJump run by this driver:
+// requested by TM +0x688 from the plain Jump / Fall / SwingJump checks (CheckEnv::Tm688 -> AirHooks::weaponFire), entered after
+// their OnExits (enterAirFire), its CheckTransitions / vf25 / vf26 / vf27 / vf29 answered over the Jump check, its batch A (the
+// target aim, the fire timer, the step row) around the Jump motion, whose vf60 slot is AirFire's. The weapon manager's side is
+// AirFireWeapon (webshooter.cpp). Not MSM2's, named STAND-IN where they are: the jump kind (the plain jump's images with the
+// AirFireConfig / AirFireSpeed class defaults, airFireKind), no lock-on picker, camera focus entities or combat component, no
+// shot slow motion (the world time scale and the hero's own: vf60's channel test and actor scale), the Firing component's
+// lifetime and firing-over test, and no HeroAirFireDataOverrideArray component.
 #pragma once
 #include <cstdint>
 #include <functional>
