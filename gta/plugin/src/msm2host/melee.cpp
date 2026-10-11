@@ -71,6 +71,7 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     uint32_t manager = 0;
     std::vector<WamHit> pending;
     float hitTime = 0.0f;
+    float joinTime = 0.0f;  // the move's first hit: the guest joins then (begin)
     // The guests the move started with (the peds of its start packets) and the move's guest class (anim +0x24).
     std::vector<int> guestPeds;
     uint32_t guestClass = 0;
@@ -292,7 +293,7 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
         const msm2::animgraph::Instance& c = clip();
         const auto root = Layer0FrameRoot(*f->anim, g());
         const Vec3 hero = row(f->hero, 3);
-        const float t1 = c.Time(), t0 = c.prevPhase * c.duration, ti = std::fmax(s.window430, 0.0f);
+        const float t1 = c.Time(), t0 = c.prevPhase * c.duration, ti = joinTime;
         Mat4 anchor;
         const bool guest = !guestPeds.empty() && f->guests->anchor(guestPeds.front(), guestClass, std::fmax(t1, ti), &anchor);
         Mat4 target{};
@@ -526,6 +527,15 @@ void HostMeleeSynced::begin(const MeleeFrame& f, const st::MeleeData& data) {
     st::MeleeSyncedEnter(m.s, data, kGlobals, m);
     m.data = nullptr;
     m.hitTime = std::fmax(m.s.window430, 0.0f);
+    // The move's first hit on its target, when the target's synced reaction starts: the clip's NoTargetTime when the
+    // impact manager keeps one (+0x1178: its code 1 request; dev/finisher-5's finisher sends it at 0.25 s, the impact
+    // is at 1.38 s), else the first impact.
+    m.joinTime = m.hitTime;
+    if (const uint8_t* ic = f.wam->impactComponent()) {
+        float nt;
+        std::memcpy(&nt, ic + 0x1178, 4);
+        if (nt >= 0.0f) m.joinTime = nt;
+    }
     // HeroStateMeleeSyncedLocal: vf10 0x1249a60 (+0x170 the actor's +0x34), vf11 0x1254120 (base 0x1249bb0: the move,
     // +0x16c, its first min(count, 2) targets, the heading; vf19 0x124a6f0: HeroStateType +0x2c sets +0x180 bit 2 (the
     // move lands); the web handle +0x184 needs the 0xb6b36c0 component the host hero has not).
@@ -602,7 +612,7 @@ EnemyHero HostMeleeSynced::enemy(const MeleeFrame& f) const {
     if (!c || c->cls->hash() != m.s.animClass) return e;
     e.attack = true;
     e.time = c->Time();
-    e.impact = std::fmax(m.s.window430, 0.0f);
+    e.impact = m.joinTime;
     const auto rel = f.anim->heroGraph().FirstEvent(*c, kReleaseEvent);
     e.release = rel ? rel->time : -1.0f;
     e.guestClass = m.guestClass;
