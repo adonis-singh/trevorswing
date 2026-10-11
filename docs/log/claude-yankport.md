@@ -523,3 +523,12 @@ known only from the code, never from a take). "Port" means a function of msm2por
     or a vehicle is ours (AGENTS.md: wackier physics, not exact). Recorded: the hero's side (4 completions, the WAM carry hand-over bytes), not recorded: where the ped flies, what it hits **(c)**.
 11. **Exit**: `AtlOnExit` (its base `WylOnExit`), `AtOnExit` (round four); the Generic's `WygOnExit` / `WyglOnExit` (round seven): the lines' handles (0x1033770), the markers' flag clear, the lock, the mover's +0x77c bits,
     and for kind 0x5d the tracking objects: **(b)**.
+
+### Lead review of round seven (2026-10-11)
+Everything below ran through tools/capped.sh. Reran state_web_yank_virtuals_oracle (11M cases, 26,000,000 checks, 0
+mismatches), state_web_yank_generic_oracle (8M, 17,000,000, 0), state_web_yank_generic_replay under CAPPED_GB=2 (313
+checks, 0: the runaway is gone; it was the replay's stub leaving a garbage line count, not the port) and
+state_web_yank_and_throw_phase_replay (927, 0, the five entry frames included). Five mutants of my own at 1.5M cases,
+all caught: the yank duration's `dist > a` for `>=` (8,937 mismatches), the direction tag of the -45 degree branch
+(16,396), the whip request's flags 0x42 / 2 swapped (3,611), the Local's `t > +0x348` for `>=` (2,476), the whip
+request without its +0x3f1 bit 8 guard (593).
