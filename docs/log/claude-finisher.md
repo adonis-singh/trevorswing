@@ -671,3 +671,23 @@ Live in GTA, the plugin built from this branch (sessions fin-ts-20261011-*, Y+B 
 slowed frames, lowest 0.18, dead at 4.12 s; no fatal. The game was booted for this and stopped after it.
 Take dev/finisher-feel-2 (the spec with cc_mupd and ts_comp): a first recording had one finisher of the kind without
 anim camera or slow motion and no call of cc_mupd; recorded again with eight finisher attempts.
+
+### Lead review of rounds seven to nine, and the camera live (2026-10-11)
+Through tools/capped.sh after a rebase: anim_mover_{lookdir,pose,vf13,update}_oracle (1M cases each, 0 mismatches),
+anim_mover_replay (PASS), syncanim_modifier_oracle (5M cases, 20,999,927 checks, 0), syncanim_sync_anchor_oracle (4M,
+10,000,412, 0), syncanim_sync_anchor_replay on dev/finisher-feel-4, melee_manager_host and finisher_camera_host: PASS.
+No mutants of my own in these rounds (the workers' lists stand; my check was the game).
+Live, the plugin built from this branch:
+- fin-cam3-20261011-1440* (round seven + the manager's solved anchor): kill_v11 right, kill_v13 an empty plaza for the
+  whole move, kill_v23 the fighters out of frame for 1.5 s.
+- fin-cam4-20261011-1548* (round nine: the anchor is 0x36a0340's sync anchor of the hero): five finishers, no fatal;
+  the hero within 35 degrees of the camera's axis in 100 % of the move's frames for kill_v23 (twice), kill_v11 and
+  kill_v13, 74 % for kill_v24; largest steps 0.18 to 0.41 m and 1.1 to 7.0 deg. Sheets looked at (kill_v13: low
+  camera, both fighters in view through the launch and the slam).
+- Side by side of Kill_v23 against dev/finisher-feel-3 (video from 109.2 s) with session fin-fb-20261011-155003,
+  looked at: the same move and the same kind of camera on both sides. Seen on the GTA side: about half a second of
+  empty view during the blend out (the host's follow camera keeps updating behind the turned hero; MSM2's hook is
+  off during the move), a wider lens (80 against MSM2's 50). Delivered to the user's feedback folder as
+  03_finisher_kill_v23_sbs.mp4 with those points listed.
+Open, in order: the follow camera parked during the move (the blend out), the lens variable, 0x99f7c0 (offset and
+ray) and 0x99f6f0 (aim joint), the clip-end rule, who posts the slow-motion event per move.
