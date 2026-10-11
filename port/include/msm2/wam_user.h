@@ -227,6 +227,12 @@ class WamUserHost {
   // The move's end 0xfbabf0: the attack picker's 0xfca0b0([cache+0x208]); the move's damage source (0xfbe2c0, 0xfbda90:
   // [cache+0x1d8] +0x48 when the damage type +0x38 is 1, else the move's hero +0x04) and its AnimDamageHandlerGame
   // (0xad684b0): 0x324b490(c, [0x5301270]).
+  // The finisher's hit window 0xfba930 and end 0xfba8e0: message 0xfbcbf4a2 to the hero with the target's handle at +0x138 (flags
+  // 0x200), message 0xe1f35ae4 to the target (no payload); 0xf10b70([cache+0x150], 0.0, 0) when the cache has that component
+  // (the first-attack hook's end; true when it ran).
+  virtual void PostFinisherHitSelf(uint32_t target) = 0;
+  virtual void PostFinisherHitTarget(uint32_t target) = 0;
+  virtual bool FirstAttackHookEnd() = 0;
   virtual void PickerMoveEnd() = 0;
   virtual void MoveDamageSourceEnd(uint32_t move) = 0;
 };
@@ -296,6 +302,14 @@ bool FreeToFight(const HeroWAMUser& u, WamUserHost& h);
 // (+0x138 kept and decremented while the same fight goes on, else reset; 1 with ChainFinisherPerk) and the finisher
 // storage spend, +0x134 = the first target.
 void MoveStarted(HeroWAMUser& u, const MoveStart& m, WamUserHost& h);
+// 0xfba930 (MeleeManager 0x10b85f0, the hit window of a finisher move): with +0x16c bit 2 (a move started), for each of the
+// move's targets (+0x158, count +0x160) the two hit messages; then +0x16c bit 3 off, the combo depth reset unless the hero has
+// the ChainFinisherPerk. A depth left over with the perk (the combo timer from the perk and the screen effect 0xa95f00) is not
+// ported and throws.
+void FinisherHit(HeroWAMUser& u, WamUserHost& h);
+// 0xfba8e0 (MeleeManager 0x10b81f0, a finisher move's end): bit 5 of +0x16c (the first-attack hook ran) ends the hook, then
+// +0x16c bits 5, 3 and 2 are cleared.
+void FinisherEnd(HeroWAMUser& u, WamUserHost& h);
 // 0xfbabf0 (MeleeManager 0x10b81f0 at a move's end): the picker's move end, the damage source's end, +0xdc = +0xd8,
 // +0xd8 = 0, +0x68 = 0.
 void MoveEnded(HeroWAMUser& u, WamUserHost& h);
