@@ -67,6 +67,10 @@ int main(int argc, char** argv) {
         const msm2::assets::AnimClip clip(archives.Extract(p), msm2::assets::AnimClip::Frames::kBulk);
         tracks.push_back(CameraClipTrack::Decode(clip.Motion(), clip.fps));
     }
+    // The settings entry: Kill_v11 has none (DefaultAnimated: 0.35 s in, 1.0 s out, the take's numbers), Kill_Heavy_v1's entry 0.25 / 1.5 (round five's cc_pick dump).
+    const HostAnimCameraSettings s11 = LoadAnimCameraSettings(archives, 0x7be98e31), sHeavy = LoadAnimCameraSettings(archives, 0x9f92d28e);
+    Check(s11.blendIn == 0.35f && s11.blendOut == 1.0f, "Kill_v11: blend in 0.35 s, blend out 1.0 s from the install's config");
+    Check(sHeavy.blendIn == 0.25f && sHeavy.blendOut == 1.5f, "Kill_Heavy_v1: blend in 0.25 s, blend out 1.5 s");
     const CameraClipTrack& cam4 = tracks[3];
     Check(cam4.rot.size() == 75 && std::fabs(cam4.duration() - 74.0f / 30.0f) < 1e-4f, "camera4: 75 frames at 30 fps (" + std::to_string(cam4.rot.size()) + ")");
     // The Python decoder's last frame of aggro_kill_popup_spinkick_camera4 (assets/msm2lib/animclip.py root_motion()).
@@ -99,7 +103,7 @@ int main(int argc, char** argv) {
 
     // The model on the take. Camera4 played; the blend out starts at the hero clip's CameraStartBlendOutEvent (4614: the follow hook's return 4674 less 60 frames).
     HostAnimCamera cam;
-    cam.begin(tracks[3], {});
+    cam.begin(tracks[3], s11);
     std::vector<float> posErr, rotErr, posLate, rotLate;
     float worstPos = 0, worstRot = 0;
     uint64_t worstPosFrame = 0, worstRotFrame = 0;

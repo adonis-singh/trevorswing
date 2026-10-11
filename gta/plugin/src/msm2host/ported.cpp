@@ -33,6 +33,7 @@
 #include "mover.h"
 #include "predict.h"
 #include "finisher_feel.h"
+#include "anim_camera.h"
 #include "threat_host.h"
 #include "msm2/abilities_swing_corner.h"
 #include "msm2/abilities_web_wings.h"
@@ -366,6 +367,7 @@ public:
             const auto& k = dynamic_cast<FinisherAnim&>(anim).finisherInstall().killScale;
             feel_ = std::make_unique<FinisherFeel>(FinisherFeel::Window{k.scale, k.inStart, k.inEnd});
         }
+        camTable_ = FinisherCameraTable(tuningDir + "finisher_cameras.tsv");  // absent: no finisher camera (the follow camera stays)
         hitTun_ = loadHitReactTuning(tuningDir + "hitreact.tshr");
         bodyTun_ = loadHeroBodyTuning(tuningDir + "herobody.tshb");
         loadThreatTuning(tuningDir + "threat.tsth", threatTun_);
@@ -741,6 +743,7 @@ public:
         dodge_.reset();
         threats_->reset();
         feel_->reset();
+        animCam_.end();
         dodgeReq_.reset();
         if (!run_) run_ = std::make_unique<HostRun>(runPath_, anim_, hostMover_, rng_);
         if (!ground_) ground_ = std::make_unique<HostGround>(anim_, hostMover_, *run_, rng_);
@@ -1106,6 +1109,9 @@ private:
             // 0x1248d90 / 0x1248d9c, registered by the melee base OnEnter).
             else if (move_ == Move::MeleeSynced && (e.ev->type == 0x022988d2 || e.ev->type == 0x8795799c))
                 synced_.gravityEvent(meleeFrameIn(), e);
+            // CameraStartBlendOutEvent: the combat camera hands back to the follow camera (the anim camera's blend out, anim_camera.h).
+            else if (move_ == Move::MeleeSynced && e.ev->type == 0xf65b1f45)
+                animCam_.startBlendOut();
             // HeroRopeAttachEvent / HeroRopeReleaseEvent go to the hero's rope manager (handlers 0xaae010 / 0xaae380,
             // registered by its init 0xaaa5a0 for every hero clip, whatever the state).
             else if (e.ev->type == kRopeAttachEvent || e.ev->type == kRopeReleaseEvent)
@@ -1342,6 +1348,35 @@ private:
         shakes_.update(dt, frame_, cam_, camera_.viewFov());
         camRendered_ = cam_;
         viewFov_ = camera_.viewFov();
+        animCameraFrame(dt, moved);
+    }
+
+    // The finisher's anim camera (anim_camera.h; MSM2's order: the melee manager's CombatCameraStart at the move start records the driver, this frame's camera
+    // blends from the follow camera to the clip's camera and back at the clip's CameraStartBlendOutEvent). Scaled time is the world's: dt is the real frame
+    // time here (step() divided GTA's scaled one by the knock-out's scale).
+    void animCameraFrame(float dt, const Mat4& moved) {
+        HostWam::CameraStart cs;
+        if (wam_->takeCameraStart(&cs)) startAnimCamera(cs);
+        if (!animCam_.active()) return;
+        if (move_ != Move::MeleeSynced) animCam_.startBlendOut();
+        const float yaw = std::atan2(moved.r[2].x, moved.r[2].z);
+        const float c = std::cos(yaw), sn = std::sin(yaw);
+        Mat4 anchor{{{c, 0, -sn, 0}, {0, 1, 0, 0}, {sn, 0, c, 0}, {moved.r[3].x, moved.r[3].y, moved.r[3].z, 1}}};
+        animCam_.frame(dt, dt * feel_->scale(), anchor, cam_, viewFov_);
+        cam_ = camRendered_ = animCam_.view();
+        viewFov_ = animCam_.fov();
+    }
+    void startAnimCamera(const HostWam::CameraStart& cs) {
+        const std::vector<std::string>& clips = camTable_.clips(cs.driver);
+        if (!cs.force || clips.empty()) return;
+        animCamPick_ = animCamPick_ * 1664525u + 1013904223u;
+        try {
+            const msm2::assets::Archives& archives = dynamic_cast<FinisherAnim&>(anim_).installArchives();
+            const msm2::assets::AnimClip clip(archives.Extract(clips[(animCamPick_ >> 16) % clips.size()]), msm2::assets::AnimClip::Frames::kBulk);
+            animCam_.begin(CameraClipTrack::Decode(clip.Motion(), clip.fps), LoadAnimCameraSettings(archives, cs.driver));
+        } catch (const std::exception&) {
+            animCam_.end();  // a clip the install lacks: the follow camera stays
+        }
     }
 
     // HeroTraversalCameraShaker batch 0xf80ee0 (port/camerashake/traversal_shaker.cpp). The dive flag +0x7c is set
@@ -7154,6 +7189,9 @@ private:
         void trackerF146() override { o->tun_->trk[0x146] = 1; }
     } wamHero_;
     std::unique_ptr<FinisherFeel> feel_;  // the knock-out's time scale (finisher_feel.h)
+    FinisherCameraTable camTable_;        // the kill moves' camera clips by driver key (finisher_cameras.tsv)
+    HostAnimCamera animCam_;              // the finisher's anim camera (anim_camera.h)
+    uint32_t animCamPick_ = 1;            // the clip pick's own generator (MSM2 draws from its Xorshift128; the host does not touch the game's)
     std::unique_ptr<HostWam> wam_;  // the hero's WAM components (picker, user, target picker, melee manager)
     MeleeRequest meleeReq_;         // HTM +0x168's last request (HeroStateMeleeAir or the swing kick)
     bool kickStart_ = false;

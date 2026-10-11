@@ -52,6 +52,8 @@ class FinisherAnim {
 public:
     virtual ~FinisherAnim() = default;
     virtual const FinisherInstall& finisherInstall() const = 0;
+    // The install's archives (the finisher camera's clips are read from them at run time).
+    virtual const msm2::assets::Archives& installArchives() const = 0;
 };
 
 class HostFinisher final : public msm2::finisher::TrackerEnv,

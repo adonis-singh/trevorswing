@@ -39,6 +39,7 @@
 #include "msm2/assets.h"
 #include "msm2/camera_blend.h"
 #include "msm2/math.h"
+#include "msm2/wam_graph.h"
 
 namespace msm2host {
 
@@ -149,14 +150,42 @@ private:
     std::map<uint32_t, std::vector<std::string>> clips_;
 };
 
+struct HostAnimCameraSettings {
+    float blendIn = 0.35f;                 // CombatCameraAnimatedSettingsConfig.DefaultAnimated.BlendInTime
+    float blendOut = 1.0f;                 // .BlendToGameplayTime
+    float fov = 75.0f * 0.017453292f;      // the mover's +0x294 (radians): the take's camera lens (its source, 0x9c9d70 on the CombatCameraHitEffects' neighbour, is not read)
+};
+
+// The settings entry of a camera driver: configs/camera/camera_combat_animatedsettings.config (CombatCameraAnimatedSettingsConfig), AnimatedCameras by the
+// CRC32 of CameraDriver, else DefaultAnimated. The class defaults of a field an entry leaves out are BlendInTime 0.25 (Kill_Heavy_v1's entry in the take's
+// cc_pick dump: 0.25 / 1.5) and BlendToGameplayTime 1.0 (a GUESS: no entry of the take leaves it out).
+inline HostAnimCameraSettings LoadAnimCameraSettings(const msm2::assets::Archives& archives, uint32_t driverKey) {
+    const auto config = msm2::assets::LoadConfig(archives, "configs/camera/camera_combat_animatedsettings.config");
+    HostAnimCameraSettings s;
+    const auto number = [](const msm2::assets::ConfigNode& n, const char* name, float fallback) {
+        const msm2::assets::ConfigNode* f = n.find(name);
+        return f ? f->f32() : fallback;
+    };
+    if (const msm2::assets::ConfigNode* list = config.content.find("AnimatedCameras"))
+        for (const msm2::assets::ConfigNode& e : list->items) {
+            const msm2::assets::ConfigNode* d = e.find("CameraDriver");
+            if (d && msm2::wam::Crc32Name(d->text) == driverKey) {
+                s.blendIn = number(e, "BlendInTime", 0.25f);
+                s.blendOut = number(e, "BlendToGameplayTime", 1.0f);
+                return s;
+            }
+        }
+    if (const msm2::assets::ConfigNode* d = config.content.find("DefaultAnimated")) {
+        s.blendIn = number(*d, "BlendInTime", s.blendIn);
+        s.blendOut = number(*d, "BlendToGameplayTime", s.blendOut);
+    }
+    return s;
+}
+
 // One anim camera: its clip, the blend with the follow camera and the pose, a frame at a time.
 class HostAnimCamera {
 public:
-    struct Settings {
-        float blendIn = 0.35f;                 // CombatCameraAnimatedSettingsConfig.DefaultAnimated.BlendInTime
-        float blendOut = 1.0f;                 // .BlendToGameplayTime
-        float fov = 75.0f * 0.017453292f;      // the mover's +0x294 (radians): the camera def's lens
-    };
+    using Settings = HostAnimCameraSettings;
     // The start pose in the anchor's frame (the take's, see the header).
     static msm2::Mat4 startPose() {
         const float yaw = -170.45239f * 0.017453292f, pitch = 14.89798f * 0.017453292f;

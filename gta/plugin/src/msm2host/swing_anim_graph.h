@@ -140,6 +140,7 @@ public:
     const msm2::state::DodgeConfig& heroDodgeConfig() const override { return dodge_; }
     const msm2::weapon::WebShooterConfig& webShooterConfig() const override { return webShooter_; }
     const FinisherInstall& finisherInstall() const override { return finisher_; }  // FinisherAnim
+    const msm2::assets::Archives& installArchives() const override { return archives_; }
     const msm2::status::WebbedConfig& webbedConfig() const override { return webbed_; }
     const std::vector<msm2::state::AirFireStep>& airFireSteps() const override { return airFireSteps_; }
 

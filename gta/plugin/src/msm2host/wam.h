@@ -19,6 +19,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -188,6 +189,19 @@ public:
     // knock-out's time scale (finisher_feel.h). False without an impact component, with a move that is no finisher (selector bit 0)
     // or while the component's clip is not playing.
     bool impactClock(float* clipTime, std::vector<float>* impacts);
+    // The melee manager's CombatCameraStart (0x103a570) of the move that started: its camera driver key (the move def's +0x394, else the variety's +0x14: the
+    // CRC32 of the graph class name, e.g. Kill_v11) and whether the combat camera is forced (the request 0x103bb90 runs). Taken once; the host's finisher
+    // camera (anim_camera.h) starts from it.
+    struct CameraStart {
+        uint32_t driver;
+        bool force;
+    };
+    bool takeCameraStart(CameraStart* out) {
+        if (!cameraStart_) return false;
+        *out = *cameraStart_;
+        cameraStart_.reset();
+        return true;
+    }
 
     struct Engine;
     struct TargetWorld;
@@ -209,6 +223,7 @@ private:
     msm2::wamtarget::MeleeConfig meleeConfig_{};     // its ranges and input accuracy for the target picker
     std::unordered_map<const void*, const uint8_t*> typeInfo_;  // def objects -> their type info (base chain)
     std::vector<std::unique_ptr<uint8_t[]>> finisherStateTypes_;  // the finisher actions' stand-in HeroStateType objects
+    std::optional<CameraStart> cameraStart_;  // the last CombatCameraStart not yet taken
     std::unique_ptr<Engine> engine_;
     std::unique_ptr<TargetWorld> targets_;
     std::unique_ptr<UserHost> userHost_;

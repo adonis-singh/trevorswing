@@ -1056,7 +1056,15 @@ struct HostWam::Melee final : ml::MeleeEnv {
     // 0x8b5090(hero): the BehaviorHost (0xc1e3820) +0x14c of the attack picker's target (the player hero's) or of the
     // hero; the host's hero and peds have no BehaviorHost.
     bool Hero8b5090() override { return false; }
-    void CombatCameraStart(uint32_t, bool) override {}  // 0x103a570: MSM2's combat camera (the host camera is its own)
+    // 0x103a570: MSM2's combat camera. The host records the move's camera driver key for its finisher camera (anim_camera.h); the key is the move def's
+    // +0x394, else the variety's +0x14 (0x103bb90's arguments; the variety fallback is read from the decompile, not seen in a take).
+    void CombatCameraStart(uint32_t move, bool force) override {
+        const wam::WamMove* m = o.move(move);
+        if (!m || !m->def) return;
+        uint32_t key = Get<uint32_t>(m->def, 0x394);
+        if (!key && m->variety) key = Get<uint32_t>(m->variety, 0x14);
+        o.cameraStart_ = CameraStart{key, force};
+    }
     bool ManagerVf30() override { return false; }
     void HudAttack(uint32_t, uint32_t) override {}      // the HUD's attack notice (no HUD on the host)
     bool HasHitReact(uint64_t a) override { return reinterpret_cast<const HostWam::Actor*>(a)->ped != 0; }
