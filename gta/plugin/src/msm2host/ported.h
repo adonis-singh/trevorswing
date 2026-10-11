@@ -79,6 +79,9 @@ public:
     // root motion interpreter 0x2936380 on the instance's commands).
     virtual msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0,
                                                         float t1) const = 0;
+    // The whole root motion record of an instance between two instance times (Graph::RootMotionBlock: 0x28d79e0's
+    // output; rootMotion is its first pair).
+    virtual msm2::pose::RootBlock rootBlock(const msm2::animgraph::Instance& in, float t0, float t1) const = 0;
     // Graph +0x538 record (rotation +0x53c, translation +0x54c) from the latest native advance: marked layer-0
     // subtree through 0x2938e10, then 0x28cb50e's starting-root-frame conversion. The record stays unchanged
     // across subsequent requests in the same frame; `in` identifies the caller's layer-0 instance, not a query.

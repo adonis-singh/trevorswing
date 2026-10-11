@@ -76,7 +76,7 @@ struct HostWebStrike::Impl final : wl::LineEngine {
     std::optional<st::WebLineFireData> lineReq;
     std::optional<st::WebRushData> flightReq;
     bool flightRush = false;  // the request is HeroStateWebRushToMelee's
-    bool meleeReq = false, fallReq = false, windowReq = false;
+    bool meleeReq = false, fallReq = false, windowReq = false, yankReq = false;
     bool rush = false;  // Phase::Flight is HeroStateWebRushToMelee (the ground strike), else the TSF
     alignas(16) st::WebLineFireProc wlf{};
     alignas(16) st::WebLineFireLocal wlfl{};
@@ -757,7 +757,12 @@ struct HostWebStrike::Impl final : wl::LineEngine {
             const st::TraversalStrikeIds ids{0, 0};
             return st::TransitionTraversalStrike(t, ids, e);
         }
-        bool TmVf268(uint64_t, uint32_t, uint8_t, bool, uint32_t) override { return false; }
+        bool TmVf268(uint64_t t, uint32_t, uint8_t, bool, uint32_t) override {
+            const WorldPed* p = t ? o.wam().pedInfo(t) : nullptr;
+            if (!p || !o.f->hooks->yank(p->entity, p->m)) return false;
+            o.yankReq = true;
+            return true;
+        }
         bool TmVf168(const uint8_t q[0x90]) override { return o.melee(q); }
         bool TmVf1a0() override { return false; }
         bool TmVf4e8(uint64_t) override { return false; }  // HeroStateWebRushToMelee (the ground strike): not hosted
@@ -1096,7 +1101,7 @@ void HostWebStrike::enter(const WebStrikeFrame& f) {
 HostWebStrike::Next HostWebStrike::check(const WebStrikeFrame& f) {
     Impl& m = *m_;
     m.f = &f;
-    m.meleeReq = m.fallReq = m.windowReq = false;
+    m.meleeReq = m.fallReq = m.windowReq = m.yankReq = false;
     if (m.phase == Impl::Phase::LineFire) {
         Impl::LocalEngine le(m);
         const st::WebLineFireLocalGlobals g{kDirYank, kStrikeCamera, kPullTime, kYankHold, f.frame, kRetargetOn};
@@ -1104,6 +1109,7 @@ HostWebStrike::Next HostWebStrike::check(const WebStrikeFrame& f) {
         if (!st::WlflCheckTransitions(m.wlfl, g, le)) return Next::None;
         if (m.meleeReq) return Next::Melee;
         if (m.windowReq) return Next::Window;
+        if (m.yankReq) return Next::Yank;
         if (!m.flightReq) unhosted("a HeroStateWebLineFireLocal exit other than the flight, the melee move and its window");
         // The line fire's OnExit (to the flight or the rush), then its OnEnter.
         Impl::ProcEngine pe(m);

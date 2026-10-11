@@ -49,6 +49,9 @@ struct WebStrikeHooks {
     // 0x11a0de0(drv, &w, -1, 0): the clip's anim transition window (0x119fb80 in the air, 0x11a0420 on the ground) with
     // the melee states' requests (Ported's KickHost); true when it took one.
     virtual bool animTransition(const msm2::state::TransitionWindow& w) = 0;
+    // HTM +0x268 TransitionWebYank from the line fire's CheckTransitions on a ped (its matrix): true when a yank
+    // state was requested (Ported's HostSyncedThrow).
+    virtual bool yank(int ped, const Mat4& world) = 0;
     // The hero camera ([cache+0x108] HeroCameraManager) the strike states drive: FollowController forced mode slot 1
     // (0xf7df50; mode < 0: the current mode) and its clear 0xf7bfc0, the target mode / release (+0x80 / +0x84), the
     // web strike camera module (mode 0xb: target 0xf79810, timer 0xf797b0, release 0xf79850), override slot 0's
@@ -102,6 +105,7 @@ public:
         Melee,  // TM +0x4f8 -> +0x168: Ported's melee request (HeroStateMeleeSynced)
         Fall,   // TM +0xb0 / +0x68: the fall
         Window, // the line fire clip's transition window took a request (Ported's KickHost: kickNext_)
+        Yank,   // TM +0x268: the yank's state (Ported's HostSyncedThrow)
     };
     Next check(const WebStrikeFrame& f);
     void step(const WebStrikeFrame& f);

@@ -170,6 +170,7 @@ public:
     std::set<uint32_t> dataClasses() const;
     // The dictionaries the baked classes are in (<hero>_clips.tsv's last column), sorted.
     std::vector<std::string> bakedDicts() const;
+    msm2::pose::RootBlock rootBlock(const msm2::animgraph::Instance& in, float t0, float t1) const override;
     msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0,
                                                 float t1) const override;
     msm2::animgraph::Graph::RootPose frameRoot(const msm2::animgraph::Instance&) const override { return frameRoot_; }

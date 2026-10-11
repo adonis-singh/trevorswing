@@ -110,6 +110,9 @@ public:
     void seedPredecessor(uint32_t, float) override {
         throw std::logic_error("swing anim stand-in has no predecessor pose");
     }
+    msm2::pose::RootBlock rootBlock(const msm2::animgraph::Instance&, float, float) const override {
+        throw std::logic_error("swing anim stand-in has no hero graph");
+    }
     msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance&, float, float) const override {
         throw std::logic_error("swing anim stand-in has no root tracks");
     }

@@ -286,6 +286,10 @@ ag::Graph::RootPose GraphSwingAnim::rootMotion(const ag::Instance& in, float t0,
     return graph_.RootMotion(in, t0, t1, clips_);
 }
 
+msm2::pose::RootBlock GraphSwingAnim::rootBlock(const ag::Instance& in, float t0, float t1) const {
+    return graph_.RootMotionBlock(in, t0, t1, clips_);
+}
+
 msm2::Vec3 GraphSwingAnim::jointPosition(const ag::Instance& in, uint32_t hash) const {
     // 0x28da300 samples a clip the entity may not be playing: its bulk part is in only once the host has played it
     // (MSM2 streams it in when the clip plays; testset fall_rt100 4442, hitches 6495: the scaled ledge's OnEnter

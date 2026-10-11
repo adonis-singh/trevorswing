@@ -143,6 +143,7 @@ enum class Move {
     WallFlop,      // HeroStateWallFlop: the air hit reaction's impact on a wall, then its fall
     WebStrike,     // HeroStateWebLineFire / HeroStateTraversalStrikeFlight: the air web strike (HostWebStrike)
     WebFire,       // HeroStateStationaryFire: the RB web shooter on the ground (HostWebShooter)
+    SyncedThrow,   // HeroStateSyncedThrow: the web yank's kick throw of a ped (HostSyncedThrow)
 };
 
 struct AnimState {

@@ -31,6 +31,7 @@ def main() -> None:
     ap.add_argument("--button", default="X", help="the button pressed (X the melee, RB the web shooter)")
     ap.add_argument("--dist", type=float, default=1.6, help="metres from Trevor to the peds")
     ap.add_argument("--side", type=float, default=0.0, help="metres the peds stand to Trevor's right of straight ahead")
+    ap.add_argument("--hold", type=float, default=0.08, help="seconds each press is held")
     ap.add_argument("--heading", type=float, help="turn Trevor to this heading first (degrees)")
     ap.add_argument("--walk", type=float, default=0.0, help="seconds of stick forward after the presses")
     a = ap.parse_args()
@@ -79,7 +80,7 @@ def main() -> None:
 
     for n in range(a.presses):
         g.send(f"pad buttons={a.button}")
-        time.sleep(0.08)
+        time.sleep(a.hold)
         g.send("pad off")
         end = time.time() + a.gap
         while time.time() < end:

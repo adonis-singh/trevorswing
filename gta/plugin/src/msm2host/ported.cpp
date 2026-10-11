@@ -72,6 +72,7 @@
 #include "melee.h"
 #include "swingkick.h"
 #include "kickweb.h"
+#include "syncedthrow.h"
 #include "webshooter.h"
 #include "webstrike.h"
 #include "swing/arc.h"
@@ -376,6 +377,7 @@ public:
         ropeEntities_.o = this;
         webStrikeHooks_.o = this;
         webShooterHooks_.o = this;
+        syncedThrowHooks_.o = this;
         stateLines_.o = this;
         mountHost_.o = this;
         rollHost_.o = this;
@@ -685,6 +687,7 @@ public:
         // HeroHealth as a fresh hero has it: no hit, no reaction, an empty stagger meter and no immunities.
         synced_.drop();  // a melee move the hand-back cut off (MSM2's hero states start fresh at the entry)
         webShooter_->drop();
+        if (syncedThrow_.active()) syncedThrow_.drop(syncedThrowFrameIn());
         health_ = {};
         heroLifts_ = {};
         bodyOverrideLast_ = false;
@@ -714,6 +717,7 @@ public:
         kickWeb_.reset();
         webStrike_.reset();
         webShooter_->reset();
+        syncedThrow_.reset();
         wam_->reset(now_);
         // CombatTracker vf0 0xa585a0 with the prius defaults: state 0 until its first update.
         combat_ = {};
@@ -911,6 +915,7 @@ public:
         else if (move_ == Move::WallFlop) wallFlopFrame();
         else if (move_ == Move::WebStrike) webStrikeFrame();
         else if (move_ == Move::WebFire) webFireFrame();
+        else if (move_ == Move::SyncedThrow) syncedThrowFrame();
         else airFrame(dt);
         animAdvance();
         webShooter_->shots(webShooterFrameIn());
@@ -2227,6 +2232,7 @@ private:
             case Move::MeleeSynced: return 0x4000000;  // batch A's MacroSet(0x4000000)
             case Move::WallFlop: return 0x20000000;  // the processor's MacroSet(0x20000000) (OnEnter 0x133ea40)
             case Move::WebFire: return 0;  // HeroStateStationaryFire sets no macro bit: a ground state's 0
+            case Move::SyncedThrow: return 0;  // the ported state sets none either
             default: return afterZip_ ? 0x2020 : 0x20;
         }
     }
@@ -4136,6 +4142,42 @@ private:
     }
     bool webLineFire() override { return webStrike_.transition(webStrikeFrameIn()); }
 
+    // ---- the web yank's kick throw (HostSyncedThrow: HeroStateSyncedThrow, requested by the web line fire's yank)
+
+    SyncedThrowFrame syncedThrowFrameIn() {
+        SyncedThrowFrame f;
+        f.now = now_;
+        f.dt = dt_;
+        f.hero = xf_;
+        f.anim = &anim_;
+        f.guests = guests_;
+        f.hooks = &syncedThrowHooks_;
+        return f;
+    }
+    void syncedThrowEnter() {
+        move_ = Move::SyncedThrow;
+        afterZip_ = false;
+        air_.stateChanged(now_);
+        camTarget_.stateChange();
+        hostMover_.actor = xf_;
+        syncedThrow_.enter(syncedThrowFrameIn());
+        animAdvance();
+        syncedThrow_.step(syncedThrowFrameIn());
+    }
+    // CheckTransitions, then the batches after the graph advance; a request is entered after the state's OnExits.
+    void syncedThrowFrame() {
+        hostMover_.actor = xf_;
+        kickNext_ = KickNext::None;
+        if (!syncedThrow_.check(syncedThrowFrameIn())) {
+            animAdvance();
+            syncedThrow_.step(syncedThrowFrameIn());
+            return;
+        }
+        syncedThrow_.exit(syncedThrowFrameIn());
+        air_.stateChanged(now_);
+        meleeNext();
+    }
+
     // ---- the RB web shooter (HostWebShooter: HeroStateStationaryFire, requested through TM +0x688)
 
     WebShooterFrame webShooterFrameIn() {
@@ -4200,6 +4242,10 @@ private:
         air_.stateChanged(now_);
         if (n == HostWebStrike::Next::Window) {
             meleeNext();
+            return;
+        }
+        if (n == HostWebStrike::Next::Yank) {
+            syncedThrowEnter();
             return;
         }
         if (n == HostWebStrike::Next::Melee) {
@@ -5301,6 +5347,7 @@ private:
             case Move::WallFlop: return "wall_flop";
             case Move::WebStrike: return webStrike_.stateName();
             case Move::WebFire: return "stationary_fire";
+            case Move::SyncedThrow: return "synced_throw";
             default: return "?";
         }
     }
@@ -6267,6 +6314,7 @@ private:
             case Move::MeleeSynced: synced_.exit(meleeFrameIn()); break;
             case Move::WallFlop: wallFlopExit(); break;
             case Move::WebFire: webShooter_->exit(webShooterFrameIn()); break;
+            case Move::SyncedThrow: syncedThrow_.exit(syncedThrowFrameIn()); break;
         }
         air_.stateChanged(now_);
     }
@@ -7213,6 +7261,12 @@ private:
         void camStrikeRelease() override { msm2::camera::ModeB_Release(o->camera_.controller(), o->camera_.swingCalls()); }
         void camClearSlot0() override { o->camera_.clearSlot(0, false); }
         void camFollower(bool on, bool reset) override { o->camera_.followerEnable(on, reset, 0, o->now_); }
+        // STAND-IN for the yank's choice (HTM +0x268 with the target's reaction record, syncedthrow.h): the kick throw
+        // while the web strike button is still down when the line fire asks, on the ground.
+        bool yank(int ped, const Mat4& world) override {
+            if (!o->input_->down(kActDash, true) || o->moverFull().contactTime < 0.0f) return false;
+            return o->syncedThrow_.request(o->syncedThrowFrameIn(), ped, world);
+        }
         bool animTransition(const st::TransitionWindow& w) override {
             o->kickNext_ = KickNext::None;
             const bool ground = !(o->moverFull().contactTime < 0.0f);  // 0x11a0de0: mover +0x6dc < 0 is the air's
@@ -7233,6 +7287,20 @@ private:
         void moverHold() override { msm2::mover::Hold(o->moverFull(), o->hostMover_); }
     } webShooterHooks_;
     std::unique_ptr<HostWebShooter> webShooter_;  // the RB web shooter: the weapon, HeroStateStationaryFire, the shots
+    struct SyncedThrowHooksImpl final : SyncedThrowHooks {
+        Ported* o = nullptr;
+        bool groundWindow(const st::TransitionWindow& w, uint32_t mask) override {
+            o->kickNext_ = KickNext::None;
+            return DriverGroundWindow(o->syncedCheckFrameIn(), o->kickHost_, w, mask, nullptr);
+        }
+        void move(const Vec3& disp, const Vec3& heading) override {
+            o->disp_ = disp;
+            o->moverFacing(heading, true);
+        }
+        void moverOr(uint32_t bits) override { o->moverFull().flags2 |= bits; }
+        void moverAnd(uint32_t keep) override { o->moverFull().flags2 &= keep; }
+    } syncedThrowHooks_;
+    HostSyncedThrow syncedThrow_;  // the web yank's kick throw (HeroStateSyncedThrow on a SyncedAnimManager)
     // The swing processor's engine: the graph's joints (SwingAnim::engine) and the swing line on webs_.
     struct SwingEngine final : an::SwingAnimEngine {
         Ported* o = nullptr;
