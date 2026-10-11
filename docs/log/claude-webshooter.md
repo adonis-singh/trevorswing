@@ -6,7 +6,7 @@ Recon: docs/re/web-shooter.md. Offline only (no game, no harness).
 
 ## Handoff
 
-Branch claude-webshooter. First review (accepted by the lead): 6d37199e3..bee63a993 (rebased onto main as ea5dbff04..d94a5e149). Second and third rounds: after d94a5e149 up to 975634c77. Round four (the hit): 06eb35974 .. HEAD.
+Branch claude-webshooter. First review (accepted by the lead): 6d37199e3..bee63a993 (rebased onto main as ea5dbff04..d94a5e149). Second and third rounds: after d94a5e149 up to 975634c77. Round four (the hit): 06eb35974 .. HEAD of that round. Round five (what the hit does to the enemy: the damage packet, the web status tracker): the commits after the take notes (git log on branch claude-webshooter, `shot damage packet` .. `status config`).
 All oracles are the original from Spider-Man2.exe next to the port, callees stubbed and logged; every run 0 mismatches.
 
 | function | RVA | oracle | cases | checks | mutants |
@@ -23,6 +23,11 @@ All oracles are the original from Spider-Man2.exe next to the port, callees stub
 | ShotWebShooter vf27 0x1691d40 (message dispatcher: kick, alert) with BasicBullet vf27 0x36076c0 (real in the original; the port composes ShotWebShooterMessage + BasicBulletMessage) | 0x1691d40, 0x36076c0 | shot_hit_oracle (second half of each case) | 1M | 7M | 33/34 (M9 `-20 * n` operand order, equivalent; M32 and M35 crash the oracle: counted caught) |
 | ShotWebShooter vf48 replay on dev/webshot-2 | | shot_hit_replay | 8 hits, 72 recorded lookups | 40 | |
 | IssueCollision replay on dev/webshot-1 | | shot_collision_replay | 33 flight frames, 66 queries | 297 | |
+| ShotActionDamage vf2 0x364a600 (the message decode) + vf1 0x364aa20 (queue and fill, refresh, tuner, weak spot) + the event fill 0x364b440 + the status entry 0x3426110 (+ the refresh 0x364b750 / 0x364b230 and the shot-field leaves 0x3610520 .. 0x3610560 real in the original) | 0x364a600, 0x364aa20, 0x364b440, 0x3426110, 0x364b750, 0x364b230 | shot_damage_oracle (4 entry points per case: 0x3426110, 0x364b440, vf2, vf1) | 1M | 20M | 57 of 64 caught; 7 equivalent (see Round five) |
+| ShotActionDamage vf2 -> vf1 replay on dev/webshot-3 | | shot_damage_replay | 21 hits (18 with an event), 408 recorded lookups | 693 | |
+| StatusEffectTrackerBase vf10 (damage event handler) + vf19, base vf11, vf18, batch update; StatusEffectTrackerWebbed vf11 and vf18 | 0x16ae070, 0x16ae560, 0x16ae270, 0x16ae4e0, 0x16ae690, 0x16e5d60, 0x16e6a80 | status_tracker_oracle (7 entry points per case) | 1M | 42M | 40 of 49 caught (T7 crashed the oracle: counted); 9 equivalent (see Round five) |
+| Webbed / base tracker adds replay on dev/webshot-3 | | status_tracker_replay | 13 Webbed + 3 base adds (5 re-webbed) | 180 | |
+| The Webbed tracker's config from the install (BotConfigStatusEffects of the Kraven melee hunter) | configs/statuseffectsconfig/kraven_base_enemy_statuseffectsconfig.config | status_webbed_config_replay (needs the game files; no oracle: nothing computed) | 2 of 3 trackers of the take match | 20 | |
 | RB web shooter weapon / trigger / shot / ammo configs from the install | configs/equipment/wpn_web_shooter_weapon.config, ...wpn_web_shooter_ammoitem.config | state_weapon_config (prints them; no oracle: nothing recorded to compare) | | | |
 | AirFire step rows from the install | HeroGadgetConfig.AirFireData | state_air_fire_config (prints the rows) | | | |
 
@@ -33,6 +38,11 @@ Rerun (worktree, `ulimit -c 0` first; targets state_weapon_fire_tm_oracle state_
 state_weapon_manager_oracle state_weapon_config state_air_fire_config): `build/tests/state/<target> data/recordings tests/testset.txt <cases>` with 3000000 for
 state_weapon_fire_tm_oracle (= 1M of each function) and 1000000 for the others (the two path arguments are unused: exe oracles); state_weapon_config and
 state_air_fire_config take no arguments (state_weapon_config <path> dumps any config).
+
+Round five rerun (worktree, `ulimit -c 0` first): `build/tests/shot/shot_damage_oracle data/recordings tests/testset.txt 1000000` (4 s), `build/tests/shot/shot_damage_replay data/recordings tests/testset.txt`,
+`build/tests/status/status_tracker_oracle data/recordings tests/testset.txt 1000000` (13 s), `build/tests/status/status_tracker_replay data/recordings tests/testset.txt`, `build/tests/status/status_webbed_config_replay data/recordings tests/testset.txt`
+(game files; `MSM2_DIR` overrides ~/Games/MSM2); targets `shot_damage_oracle shot_damage_replay status_tracker_oracle status_tracker_replay status_webbed_config_replay`. All the take replays default to dev/webshot-3 (session as optional third argument).
+The tool `status_actor_config <actor> [component | --deps]` lists, dumps or shows the dependencies of an actor of the install.
 
 Round four rerun (worktree, `ulimit -c 0` first; targets shot_hit_oracle shot_hit_replay): `build/tests/shot/shot_hit_oracle data/recordings tests/testset.txt 1000000` (3.3 s: 1M cases, 14M checks,
 both functions) and `build/tests/shot/shot_hit_replay data/recordings tests/testset.txt` (data/recordings/dev/webshot-2; session as optional third argument).
@@ -45,8 +55,9 @@ NOT PORTED (what remains, exactly):
 - HeroWeaponStateIdleReady / Firing (processor and Local; OnEnter 0x146ec80 814 B, OnExit 0x146ea70 527 B, batch 0x146eff0 with 0x1470ff0 / 0x14702a0 1774 B / 0x1470990 1173 B, Local 0x14713b0 /
   0x1471710 / 0x14712b0, IdleReady 0x1471cd0 / 0x1471e30): read for the recon only.
 - The ammo / charge bookkeeping (GadgetItemComponentAmmoPrius: MaxAmmo 8, recharge): the component and its recharge update were not located; the config values are in state_weapon_config.
-- The shot stack except the flight step and the hit (rounds three and four; the hit's dispatch and vf48 are ported): not ported are ShotWebShooter vf0 / vf10 / vf26 / vf29 0x16921c0 (post-hit events and splat) / vf30, the damage action's vf2 0x364a600 / vf1 0x364aa20 / vf3 0x364ae00 and 0x364b440 / 0x3426110 (the DamageEvent builder: read, docs/re/web-shooter.md, no oracle), RegisterHit 0x159f8a0 (the WebShooterSplashZonePerk), SimpleShot vf27 0x36152c0, ShotMotionWebShooter vf18 / vf27 0x16671e0 (read: a collision filter) / vf31 0x1666ea0 (read: rewrites the message's HitVelocity) / vf51,
+- The shot stack except the flight step, the hit and the damage packet (rounds three to five): not ported are ShotWebShooter vf0 / vf10 / vf26 / vf29 0x16921c0 (post-hit events and splat) / vf30, the damage action's vf3 0x364ae00 (a no-op for the web shot: gated by action +0x3c > 1e-4; an env call in the port), the damage tuner's vf +0x50, the weak-spot test 0x342b650 / its vf +0x88, RegisterHit 0x159f8a0 (the WebShooterSplashZonePerk: counts consecutive hits on one target, window 4 s, builds a status 0x15 amount 20 duration 4 event on the third; read in the take, not in the exe), SimpleShot vf27 0x36152c0, ShotMotionWebShooter vf18 / vf27 0x16671e0 (read: a collision filter) / vf31 0x1666ea0 (read: rewrites the message's HitVelocity) / vf51,
   HomingShotMotion vf18 / vf20 / vf59 / vf60 / vf61 and its update fn_3625d60, VariableSpeedShotMotion vf51 / vf58, BasicBullet vf10, the batch 0x361c210 (a loop: vf46 per motion), fn_362aa10, fn_362a770.
+- The enemy side of a web hit (round five): not ported are the tracker's vf16 0x16e6510 (CreateEffect, ~300 instructions: adds the StatusEffectWebbed, builds the StatusWebbedImpact event), vf15 0x16e5790 (the duration factor, perk components 0xb6afef0 / 0xb6b07f0), vf23 0x16e63a0, vf0 / vf1 / vf2 / vf7 / vf3 (init, config load), the shell functions 0x16e7120 / 0x16e8160 / 0x16e8010 / 0x16e7830 / 0x16e79e0 / 0x16e7b70, the threshold query 0xbeac40 (the identity in the take), the effect calls 0x16c6f90 / 0x16e6f30, StatusEffectWebbed (class 0xb87a500: vf0 0x16c62c0 ...), the dispatcher that hands the queued DamageEvents to the components (not located), HitReactGame 0x69b780 / 0x6995d0 and what it calls (0xbe08d0, 0x69c4d0, 0xb645a0, 0x342a450), BotReactionGraphManager vf20 0x695ec0, BotReactGraphComponent 0x4c8330 / 0x4c8df0, BehaviorBotReactGraph vf4 0x4a84d0 / vf15 0x4a9080, the wall stick (0x4b2810, 0x4bd5f0, 0x4c1640, BotStateWallStuck OnEnter 0x896610 and its Update / exit), the web graph nodes' BotState motions.
 
 ## 10-10 TM +0x688 / +0x690 / +0x698
 
@@ -300,3 +311,64 @@ rb*6,wait:3,rbhold,wait:4", 3976 frames at 60 fps, the hunters 0.9 to 9 m away i
 and 21 hits (shot_vf48); ShotActionDamage vf2 / vf1 46 calls each, the event 0x364b440 39, the status entry 0x3426110
 328, StatusEffectTrackerWebbed vf11 13 and the base 0x16ae270 3, HitReactGame 0x69b780 6, BotStateWallStuck OnEnter
 1, the splash perk 0x159f8a0 16, the shot's bus posts 47, the queue allocators 31 / 31 / 1.
+
+## 2026-10-11 Round five: what the web shot does to the enemy (claude-webshooter, take dev/webshot-3)
+
+Commits f58231f41 (damage packet), 7cb0dcba4 (its replay), 1c9aa95a7 (status tracker), 03821cd97 (its replay), 01b09f450 (status config, spec), and the docs commit. Files: port/include/msm2/shot_hit.h (DamageAction / HitShot grown to their
+real fields), shot_damage.h, port/shot/shot_damage.cpp, status_tracker.h, port/status/status_tracker.cpp, status_config.h, port/assets/status_config.cpp, tests/shot/{damage_oracle,damage_replay}.cpp,
+tests/status/{tracker_oracle,tracker_replay,webbed_config_replay,actor_config}.cpp, re/specs/gadgets/shot_target2.spec, docs/re/web-shooter.md ("Round five"). Outside the allowed list: none. No bake or import step ran (nothing to time).
+
+Results per item (details and tables in docs/re/web-shooter.md, "Round five"):
+1. **Timeline**: written (21 hits, the three tracker histories, hunter A's full sequence hit -> wall stuck -> killed, the splash perk, the DamageEvent fields). Gaps, plainly: no charged shot exists in the take (the three `rbhold`
+   steps fired nothing); the hunters' bot-state enters were not recorded (the hook was the hero's machine); the event's custom data values were not recorded. shot_target2.spec asks for them.
+2. **ShotActionDamage vf2 / vf1 / 0x364b440 / 0x3426110 (+ the refresh)**: ported, shot_damage_oracle 1,000,000 cases, 20,000,000 checks, 0 mismatches (call logs by bits, the action, the event, the status entries compared after both
+   runs); replay 21 hits / 693 checks / 0 mismatches. Mutants: 64, caught 57. Equivalent (7): S4 (`type == 0` retest: the type is the event's own, already the same), B2 (`>= 0` vs `> 0` on the status amount: the entry's own 1e-4 gate decides), B3
+   (`f18 == 0` vs `== -1`: both map to the event's type, which 0x364b440 just set to the action's), B12 / R9 / A14 / A15 (operand order of a multiply whose NaN result cannot reach an output: every consumer is a `>` gate, an fmax / fmin that
+   returns its second operand on NaN, or an unordered return). V5 (`joint >= 0` for `!= -1`) was missed until the sampling got negative joints other than -1; caught since.
+   Found by the oracle's design, not by luck: the compares of the event builder are `vucomiss; je` (equal AND unordered skip the write) and `vcomiss; jb` (unordered takes the branch), the port's `Differs` / `>=` forms follow that.
+3. **StatusEffectTrackerWebbed** (vf11, vf18), the base's vf10 / vf11 / vf18 / vf19 / batch update: ported, status_tracker_oracle 1,000,000 cases, 42,000,000 checks, 0 mismatches; replay 13 Webbed + 3 base adds, 180 checks, 0 mismatches.
+   Mutants: 50, 49 valid (T43 matched no text), caught 40 (T7 crashes the oracle: counted), equivalent 9 (T12 / T22 / T23 / T35 / T38 / T39 / T42 / T46 / T49: operand orders and a `+ 0` whose NaN / -0 cannot reach a stored value). The oracle caught one
+   wrong constant while I wrote it: the blockout jitter's scale is 0x34000001 (2^-23 plus an ulp), not 2^-23. The **decay is located and ported** (the base batch 0x16ae690, per-tracker form 0x16aebe0; vf16 was a wrong guess: it is
+   CreateEffect). The **config** is read through assets::ConfigNode (status_config.cpp): an actor's ThugBot > BotConfigData.StatusEffectsConfig names a BotConfigStatusEffects whose Webbed* fields Bot::vf105 0x3e88d0 copies into the
+   tracker's Prius. It reads the Kraven melee hunter's values (30 / 10 / 2) and trackers A and C of the take match it; tracker B (20 / 0 / -1) matches no config of the install and the class defaults are not in the install's data
+   (said exactly in docs/re/web-shooter.md). StatusEffectWebbed (the effect) and vf16 are **read only**: what the effect does to the bot is its StatusWebbedImpact event (frame +2) and the state requests below.
+4. **From the event to the reaction**: recon only (docs/re/web-shooter.md, last section). Located exactly: HitReactGame 0x69b780 forwards the event to BotReactionGraphManager vf20 -> BotReactGraphComponent 0x4c8330 -> 0x4c8df0 (the
+   existing react graph machinery; `ReactContext::kPacket` is a DamageEvent), the web graph nodes by class and what feeds them, the wall stick's request chain (BehaviorBotReactGraph vf4 -> 0x4b2810 -> 0x4bd5f0 -> BotStateWallStuck)
+   and its one recorded sequence (3 taps -> full web -> StatusWebbedImpact event -> BotStateWallStuck -> a kill event with Amount 100 four frames after the hit). Not found: the dispatcher from the queue to the components, the reader of
+   WallStickDistance, the wall probe's inputs. What the existing bot react port covers: the graph run itself and the hosted full-body reaction classes including all the web ones (enemy.cpp, by driver clips: a stand-in); not the
+   context for an event without a melee move, the special-react / custom-data tables for the web values, or the states' own motions.
+
+What contradicts round four: the tracker's vtable (0x535beb8), vf16 (CreateEffect, not the update), the buildup event's +0x138 (the status type), the claim that HitReactGame is the first stop (the tracker also takes the event and most
+targets had no HitReactGame call), and "the status entry reaches vf11 through the event's dispatcher": it does, through vf10 0x16ae070, whose own caller is still unlocated.
+
+Replay honesty (what each replay does not prove): the damage replay supplies the motion's velocity (the message's HitVelocity: the speed differs from the recorded +0x54 by up to 3e-4 relative, checked within 1e-3), the weapon
+component's id / hash / macro (taken from the recorded action), the shot's actor handle (taken from the bus post of the same frame), the weak-spot lookup (none), the player test (true); the tracker replay supplies the game time, the
+threshold query (the identity, which the recorded limits then confirm), the positions (placed to give the recorded share), the effect objects, and only compares the fields the port owns plus the bus posts' hashes and senders.
+
+Host interface: the target side (what the GTA host does, in MSM2's order, from a shot's hit to the ped's reaction)
+
+Per hit, with the functions above (all in MSM2 space, inside GameMxcsr):
+1. **The hit** (round four's `ShotWebShooterHit` / `ShotWebShooterMessage`): the host builds the "Collision" message and calls it. `ShotWebShooterHit` calls `HitEnv::Apply` = **`ShotActionApply(action, shot, ApplyEnv)`**.
+   The host answers: `FindField` / `ReadField` (the nine message fields above), `ResolveEntity` (the 8-byte handle: a GTA ped is found through the 32-bit form in the take, so `ResolveEntity` may answer null and
+   `ResolveActor32` the ped's actor), and implements `ApplyEnv::Build` by calling **`ShotActionBuild(action, shot, target, position, normal, direction, joint, falloff, scaled, BuildEnv)`**.
+2. **`BuildEnv`** answers, in this order: `ResolveActor32` x2 + `FindComponentTable` (the weapon actor's WeaponBase: hash, id, `WeaponMacroType`), the shot's own component by its actor, `LookupComponent` (the shot's motion: its velocity),
+   `ResolveActor32` (the shooter: `DamagerIsPlayer` must answer true for Peter), the weapon actor's DamageTunerBase (**stand-in: none**, the take had none), `QueueWithJoint` / `QueueWithPosition` / `QueueBare` (the host's event queue:
+   it returns a zeroed **DamageEvent** of 0x4d0 bytes, the host decides its delivery), `NewStatus` / `StatusEntry` (a 0x38-byte entry array on the event), `TemplateAt` / `TemplateData` / `SetTemplate` (custom data by hash:
+   WallStickDistance 0xe4844dab, the ReactType; **stand-in: the host stores them as a small hash map**), `FindWeakspot` / `JointRecord` / `WeakspotHit` (**stand-in: the ped's head joint = the weak spot; GTA's bone ids to MSM2's**), `Post`
+   (vf3: nothing for the web shot). The result is the DamageEvent of the table above: type 22, amount 0, kTwitch, one status entry {0x15, 10, 0}, impulse 22, ImpactVelocity = the shot's speed, the WebShooter hashes.
+3. **Delivery, next frame** (MSM2 consumes the queue in the following frame: do the same, one frame later): to each component of the target that handles damage events. For the web the host calls
+   **`HandleDamageEvent(tracker, event, TrackerEnv)`** on the target's `Tracker`. The host answers: the damager's actor chain (`ResolveActor32`, `ParentActor`, `FindComponent*` for the source id: Peter's HeroCharacter +0x1c),
+   `StatusEntryAt`, `RemapType` (identity), `IsBlocked`, `GameTime`, and the effect machinery. It ends in `AddStatusWebbed(tracker, amount, source)`: posts the **StatusEffectBuildupEvent** (the host may feed its own UI /
+   audio from it), keeps the front / behind shares by the source's position (`ActorPosition`), and at the limit asks the host for `CreateEffect` (**stand-in: a webbed state the host owns: the ped is wrapped (a shell mesh: `CreateShell`) and
+   stays so for the effect's duration (config Duration 4 s x the duration factor; the take's B: 4 s)**), `RefreshEffect` / `SetEffectDuration` + `PostReWebbed` for further hits on a webbed ped.
+   `ResolveThreshold(threshold)` = identity (the take). Per frame the host calls **`UpdateBatch`** on the trackers (decay, idle clock, the effect's end -> `EffectEnded` = `WebbedEffectEnded`).
+   The tracker's Prius values come from **`LoadWebbedConfig(archives, StatusEffectsConfigOf(archives, actor))`** (the Kraven melee hunter: threshold 30, decay 10 / s after 2 s); a GTA ped that is not one of MSM2's actors takes the
+   hunter's. Unknown values (tracker B's) stay stand-ins.
+4. **The reaction** (nothing ported): a ped that the effect webbed plays a web struggle (the graph's BotReactWebStruggle / FaceWeb / WebBlanket nodes by their driver clips: already hosted in enemy.cpp by class), a ped that is webbed
+   next to a wall (the probe: **stand-in: a raycast along the web's travel direction and the hunter's facing within about 2 .. 2.5 m**, the take's request carries the wall point and normal) is stuck to it (BotStateWallStuck's pose:
+   not ported; **stand-in: GTA's own web-stuck pose is absent, the host freezes the ped in its baked struggle pose against the wall**) and, as MSM2 does four frames later, **killed** (a Type-22 amount-100 kKill event: in the host
+   GTA's health to 0, the ragdoll and death by GTA). A plain hit (not full) plays no reaction in the take for hunter B (it had no HitReactGame call): only the buildup shows (the shell grows). The hunter A's per-hit HitReactGame
+   events (frames 3858, 3876) did not start a visible state change in the recorded sequence (no state enter was recorded: unknown).
+5. **Still stand-ins in total**: the damage tuner (none), the weak spot, the template storage, the effect / shell, the wall probe, BotStateWallStuck and the kill, the splash perk (nobody builds its event: the splash's
+   second webbing of a neighbour is missing), the charged shot's path (kSuperFlyBack, WallStickDistance; no recording), and every reaction beyond what enemy.cpp hosts.
+

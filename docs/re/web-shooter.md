@@ -315,3 +315,186 @@ normal, joint, falloff; post: the event the queue returned, which is `rbx` after
 StatusEffectTrackerWebbed vf11 0x16e5d60 (this 0x500 pre / post, xmm1, r8d) and the base 0x16ae270, HitReactGame handler 0x69b780 (rcx 0x500, rdx the event 0x400), BotStateWallStuck OnEnter 0x896610 (rdx
 the request), the queue allocators 0x3409830 / 0x34098f0 / 0x34097e0, 0x159f8a0 (rcx the perk 0x200, r9 / stack arguments) and the bus post 0x2a3eea0 (rdx hash, r8d sender). Aim a charged shot
 (rbhold) at a hunter standing 2 m from a wall for the wall stick.
+
+
+## Round five: what the web shot does to the enemy (claude-webshooter, take dev/webshot-3)
+
+Take: `harness/fight.py dev/webshot-3`, specs `re/specs/gadgets/shot_target.spec` + `shot.spec` + `enemyreact/health.spec` + the state spec; 3976 frames at 60 fps (16.7 ms), the hunters 0.9 to 9 m away in the yard. Every number below is read
+from the recording (`python3` over `harness/recording.py`; the extractors are in `data/scratch/claude-webshooter/`, not committed). Class names and enum values: `data/re/reflect.tsv`, `data/re/enums.tsv`
+(DamageType 8d7e44cf, KnockbackLevel 6a957450).
+
+### What the take contains (and what it does not)
+
+- 21 web shots (`weapon_vf43`) and 21 hits (`shot_vf48`), all plain taps. The three `rbhold` steps of the plan produced **no shot at all** (no `weapon_vf43` after the taps; the hold never reached a fire): there is
+  no charged shot (kSuperFlyBack, WallStickDistance 2.5) in this take. The 46 `ShotActionDamage` calls are 21 web hits and 25 bullets of the hunters' own guns (class BasicBullet) that hit or missed Peter.
+- The hero's state enters are recorded (`state_enter` 0x3673ab0 is the hero's state machine: 138 calls, one actor 0xb4de1600). The hunters' bot-state enters are **not** in the take (the brief assumed they were):
+  the bot states go through StaticStateMachine::SetState 0x3675f10 and their own OnEnter functions, which only BotStateWallStuck OnEnter was hooked on. What the bots did after a hit is therefore known only
+  through HitReactGame's handler (6 calls), the wall stick (1 call) and the events the bus carried. `re/specs/gadgets/shot_target2.spec` lists the hooks to record them.
+- The damage event's custom data (template fields, `0x3425e70`) is not recorded: the event holds a count (+0x188 = 1) and heap pointers. Neither is the react graph's run on the event or the web effect's creation (shot_target2.spec).
+
+### Timeline of the 21 hits
+
+One shot per row: `fire` = the frame of `weapon_vf43` (the shot is created), `hit` = the frame of `shot_vf48`; the damage event is queued in the hit frame and consumed in the **next** frame (the tracker's add and
+the hit react at `hit + 1`). `dist` = the travelled distance of the message (0x866571f), `joint` = the bone hit (-1: none). Tracker amounts: `before -> after of limit`; "behind / front" = which share (+0x410 / +0x40c) the
+hit went into (the source behind or in front of the actor's facing).
+
+| # | fire | hit | target handle | dist (m) | joint | web tracker | notes |
+|---|---|---|---|---|---|---|---|
+| 1 | 3405 | 3407 | 0x0 | 0.21 | -1 | no tracker | missed the world: no actor |
+| 2 | 3412 | 3414 | 0x0 | 0.40 | -1 | no tracker | missed the world: no actor |
+| 3 | 3431 | 3433 | 0x0 | 0.41 | -1 | no tracker | missed the world: no actor |
+| 4 | 3849 | 3857 | 0x11a284 | 6.90 | 3 | 0 -> 10 of 30 (behind; frame 3858) | hit react at 3858 |
+| 5 | 3867 | 3875 | 0x11a284 | 6.83 | 126 | 10 -> 20 of 30 (behind; frame 3876) | hit react at 3876 |
+| 6 | 3884 | 3892 | 0x11a284 | 6.79 | 130 | 20 -> 30 of 30 (front; frame 3893), **webbed** (effect created) | splash perk fired; hit react at 3893, 3894, 3896; wall stuck at 3895 |
+| 7 | 4205 | 4215 | 0x110fff | 8.54 | 23 | no tracker |  |
+| 8 | 4222 | 4233 | 0x11a1ca | 9.15 | 4 | 0 -> 10 of 20 (behind; frame 4234) |  |
+| 9 | 4241 | 4251 | 0x11a1ca | 8.90 | 4 | 10 -> 20 of 20 (behind; frame 4252), **webbed** (effect created) |  |
+| 10 | 4259 | 4270 | 0x11a1ca | 9.18 | 4 | 20 -> 20 of 20 (behind; frame 4271), re-webbed (overflow 10) | splash perk fired |
+| 11 | 5056 | 5066 | 0x11a1ca | 8.82 | 4 | 0 -> 10 of 20 (behind; frame 5067) |  |
+| 12 | 5072 | 5083 | 0x11a1ca | 9.15 | 4 | 10 -> 20 of 20 (behind; frame 5084), **webbed** (effect created) |  |
+| 13 | 5091 | 5101 | 0x11a1ca | 8.91 | 4 | 20 -> 20 of 20 (behind; frame 5102), re-webbed (overflow 20) | splash perk fired |
+| 14 | 5110 | 5121 | 0x11a1ca | 9.17 | 4 | 20 -> 20 of 20 (behind; frame 5122), re-webbed (overflow 20) |  |
+| 15 | 5128 | 5138 | 0x11a1ca | 8.90 | 4 | 20 -> 20 of 20 (behind; frame 5139), re-webbed (overflow 20) |  |
+| 16 | 5146 | 5157 | 0x11a1ca | 9.16 | 4 | 20 -> 20 of 20 (behind; frame 5158), re-webbed (overflow 20) | splash perk fired |
+| 17 | 5941 | 5945 | 0x11a280 | 2.74 | 0 | no tracker |  |
+| 18 | 5958 | 5962 | 0x11a280 | 2.39 | 0 | no tracker |  |
+| 19 | 5977 | 5981 | 0x11a27f | 2.53 | 3 | no tracker |  |
+| 20 | 5995 | 5998 | 0x11a27f | 2.04 | 1 | no tracker |  |
+| 21 | 6012 | 6015 | 0x11a27f | 1.17 | 1 | target: no tracker; the splash webbed a neighbour (0x11a27c, tracker 0x2273a510): 0 -> 20 of 30 (front; frame 6016) | splash perk fired; the neighbour's hit react at 6016 |
+
+Reading it:
+- Hits 1-3 hit the world 0.2 - 0.4 m away (the take's first volley): `sad_vf1` got no target actor, no event, only the post call; posts `GadgetAlertEnemiesEvent` + `WebProjectileHitEvent`.
+- A hunter takes three taps (limit 30, 10 per tap): tracker 0 -> 10 -> 20 -> 30. At the third add (hit 6, frame 3893) the tracker is full and creates the effect (below). Hunter 0x11a1ca (limit 20) is webbed by
+  two taps; the third and later taps while the effect runs are "re-webbed" (the overflow +0x440 grows 10 -> 20 = limit, `TargetReWebbedEvent` posted each time; the port calls `0x16c6f90` to set the effect's duration there).
+- Hits 7, 17-20: a target with no StatusEffectTrackerWebbed (0x110fff, 0x11a27f: bots; 0x11a280: not a bot, the hit posts `GadgetAlertEnemiesEvent`): the status entry is queued but nothing takes it.
+- The splash perk (WebShooterSplashZonePerk, `RegisterHit` 0x159f8a0, 16 calls) counts consecutive hits on one target (its +0x50 target handle, +0x54 count 0, 1, 2, +0x58 = 4.0 the window in seconds). On the third hit (count 2:
+  hits 6, 10, 13, 16, 21) it builds a second event through 0x3426110 with status 0x15 amount **20** duration **4.0**; only at hit 21 did an enemy stand near enough: 0x11a27c got `webbed_add(20)` at frame 6016
+  (first tracker add of that enemy, limit 30, from the front) and a HitReactGame event (type 0x15 = 21, DamageHash 0x4f6e95f7, status entry 1).
+
+### DamageEvent of a web hit (the 18 hits that reached an actor: identical but the RequestId)
+
+Fields after `0x364b440` (the dump `sad_event` post; masks `0x3f6a9602` at +8 for hit 4: bits 1, 9, 10, 12, 15, 17, 19, 21, 22, 24..29):
+
+| field | value | from |
+|---|---|---|
+| Sender +0x2c | the shot's actor handle (e.g. 0x11acb5) | `0x29ba730(shot)` |
+| Damager +0x138 | 0x11a142 (Peter) | action +0x50 (refreshed from the shot's +0x60) |
+| Type +0x13c | 22 kWebImpact | action +0x14 |
+| Amount +0x144 | 0.0 | damage (the config's `Damage` is not authored: 0) x action +0x34 |
+| Knockback +0x150 / KnockbackAmount +0x154 | 1 kTwitch / 0.0 | the tier pick (`0x364b010`, distance below every tier's threshold) |
+| KineticMultiplier +0x158 | 0.0 | action +0x48 (>= 0) |
+| RequestFlags +0x160 | 0 | action +0x08 |
+| IgnoreDuration +0x164 | not set (0) | action +0x44 not above 1e-4 |
+| RequestId +0x168 | 0x1000600, +0x200 per hit (0x1000800, 0x1000a00, ...) | action +0x0c (changes by 0x200 per shot; its writer was not located) |
+| StatusData +0x170 | count 1: type 0x15, amount 10.0, duration 0.0, action count not set | `0x3426110` from action +0x18 / +0x24 x +0x38 / +0x28 |
+| ImpactImpulse +0x1c0 / ImpactVelocity +0x1c4 | 22.0 / 59.99 .. 60.02 (the shot's speed) | action +0x40, +0x54 |
+| Weapon +0x1c8 / DamageHash +0x1cc / WeaponNameHash +0x1d0 / WeaponMacroType +0x1d4 | 0x9ca9 / 0xd3d7fd29 / 0xd3d7fd29 / 0 (WebShooter) | action +0x6c, +0x58 else +0x64, +0x68, +0x6e |
+| CustomDataArray +0x180 | 1 entry in the event's own count; the action lists 2 template fields (WallStickDistance 0xe4844dab and the ReactType) | values not recorded |
+
+The status amount is 10 for every tap (config StatusAmount 10 x falloff 1.0 x action +0x38 = 1.0); the damage tuner of the weapon's actor does not exist in this take (the recorded lookup of class 0xc25d1e0 found none).
+
+### The web tracker over the take
+
+Tracker objects (one per enemy; config in the dump): hunter A 0x11a284 / 0x2273adb0, B 0x11a1ca / 0x22737e40, C 0x11a27c / 0x2273a510.
+
+| enemy | Threshhold | DecayRate / DecayDelay | adds in the take | what happened |
+|---|---|---|---|---|
+| A | 30 | 10 / s after 2 s | 3 (frames 3858, 3876, 3893), 10 each | 0 -> 30: **webbed** at 3893 (effect handle 0x2296de, source 0x2250b4 = Peter's HeroCharacter +0x1c) |
+| B | 20 | 0 / never (DecayDelay -1) | 9 (4234 .. 4271, 5067 .. 5158) | webbed at 4252; re-webbed at 4271; the effect ended by 5067 (the tracker holds amount 0, blockout start 76.33 game s, +0x84 = 0) then webbed again at 5084 and re-webbed at 5102, 5122, 5139, 5158 |
+| C | 30 | 10 / s after 2 s | 1 (6016), 20 from the splash | 0 -> 20 |
+
+Per add the tracker changes (diff of the 0x500-byte images): `+0x40` 1 -> 0x29 at the first add (wake flags 8 and 0x20), `+0x54` the amount, `+0x5c` = 0 (it was 0.28 .. 0.30 s: the idle clock, ticking
+per frame between hits), `+0x40c` (hit from in front) or `+0x410` (from behind) the same amount, `+0x41c` = Peter's actor handle (0x11a142), at the limit `+0x48` / `+0x4c` = the effect handle and the source id, and
+past the limit `+0x440` (the overflow) grows. Three more calls are the base class's vf11 on another status: `tracker_add` at frames 6516, 6695, 6875 (amount 100 of limit 100, `+0xa8` = 0x2b = 43, sender 0x11a142 = Peter's own actor): not web.
+
+### The reaction of hunter A to its third tap (the only fully recorded one)
+
+| frame | what | source |
+|---|---|---|
+| 3892 | the third shot hits (joint 130); splash perk fires (count 2) | shot_vf48 |
+| 3893 | tracker add 20 -> 30 (full): `StatusEffectBuildupEvent` (type 0x15, 100 %), effect created; HitReactGame handler runs with the shot's event (RequestId 0x1000a00, status 0x15 amount 10) | webbed_add, hitreact_event |
+| 3894 | HitReactGame handler runs again with a **second** event: Type 0, RequestFlags 0x4000 (kFriendlyKnockback), DamageHash 0xda8cf860 = `StatusWebbedImpact`, no status, custom data 1 (the web effect's own damage event, queued by `0x16e6510`, `dq_3409830`) | hitreact_event |
+| 3895 | `BotStateWallStuck` OnEnter 0x896610 with a request: damager 0x11a142, hash 0xda8cf860, a position (-693.5, 2.21, -2369) and a unit vector (-0.983, 0.059, -0.172) (the wall hit and its normal), +0x6c = 1.5 | wallstuck_enter |
+| 3896 | HitReactGame handler with a **third** event: Type 22 kWebImpact, **Amount 100**, RequestFlags 0x160 (kNoIgnore, kReliable, kKill), KineticMultiplier 1.0, ResponseFlags 2 (kKilled), AmountInflicted 100, HealthPercent 0: the wall-stuck hunter is **killed** (the take's health hooks fired for Peter only, so the bot's own health component was not recorded) | hitreact_event |
+
+There is no wall stick for B or C: B was in the open (9 m away), C was webbed by the splash only (amount 20 of 30). The one wall stick followed a **plain** third tap, not a charged shot (no charged shot was fired):
+what decided it (the hunter stood in reach of a wall) is not proven; the WallStickDistance of the charged blast was not exercised.
+
+### Corrections to round four
+
+- The tracker's vtable is **0x535beb8** (data/re/vtables.tsv; 0x54bd2b0 is the class-name string). Its slot 11 is 0x16e5d60, slot 10 (the damage event handler) is the base's 0x16ae070.
+- vf16 0x16e6510 is **not** the per-frame update. Slot 16 (+0x80) is `CreateEffect(this, source)`: it adds a StatusEffectWebbed component to the actor (0x28a42c0 with the class 0xb87a500) and builds the
+  "StatusWebbedImpact" event. The decay is the base's batch update 0x16ae690 (single-tracker form 0x16aebe0), see below.
+- The buildup event (0xf8b77e6a): +0x138 is the tracker's **status type** (+0xa8: 0x15), not an actor handle; the sender (the bus post's r8d) is the tracker's actor handle. +0x13c = amount / limit x 100; the base class also writes
+  +0x140 = the amount added.
+- `+0x439` (set by ShotWebShooter vf48 above ratio 0.65) was not seen read by anything in the Webbed vf11 / vf10 / update (the take: it stayed 0 on all three trackers: no hit reached 65 % with the web shooter out).
+- HitReactGame's handler 0x69b780 is one receiver of the queued DamageEvent, not the only one: vf10 of the tracker has the shape of an event handler (event in, +0x288 response flags, the status entries) and took the web amount; its caller (the dispatcher that hands the queue's events to the components) was **not located**. In the take only hunters A and C had a HitReactGame call; B and the other targets none.
+
+### The damage packet (ported with oracles)
+
+Ported: `ShotActionDamage` vf2 0x364a600, vf1 0x364aa20, the event fill 0x364b440, the status entry 0x3426110 and the action refresh 0x364b750 / 0x364b230 (`port/shot/shot_damage.cpp`, `msm2/shot_damage.h`).
+
+vf2 reads the nine "Collision" fields in the order 0x866571f (distance, then the tier pick 0x364b010), 0x9a97b7f1 (falloff, default 1), 0xcaf3eed (flag byte), 0x568973e3 (position), 0xc3272bc7 (normal), 0x21eb297b (target
+handle, 8 bytes), 0x51261116 (target actor id, 4 bytes), 0x7ead9064 (joint, default -1), 0xae7d41bf (velocity -> direction). Defaults come from the shot's physics object (+0x20 velocity, +0x30 position; the static identity
+matrix 0xa019980 without one): position, normal = -velocity, direction = velocity. The direction is normalised with the robust idiom unless every component is below 0.01, then it is the object's velocity over its
+speed (+0x78) or (0, 0, 1). The target is the 8-byte handle's entity, else the 32-bit id's actor (in the take every target came through the 32-bit form). vf2 skips the build when the damage, status and third amounts
+are all below 1e-4 and the action has no template fields.
+
+vf1 (order of MSM2's calls): the refresh 0x364b750 (action +0x5c from the shot's +0x10c; the weapon actor's WeaponBase component gives +0x64 hash, +0x6e macro type, +0x6c id; 0x364b230 re-derives the shot from its actor:
++0x50 the shooter, +0x54 the speed of the motion's velocity, +0x4c, +0x60), the shooter must resolve and be the player's (or the action's flag 0x80), the weapon actor's DamageTunerBase (0xc25d1e0, vf +0x50 three times:
+damage, status, third amount; if the amounts were above 1e-4 and the tuner took them all away the hit does nothing), the queue allocator by data (0x34098f0 with a joint, 0x3409830 with position data, 0x34097e0 bare), the sender,
+`0x364b440`, the weak-spot test (0x342b650 with the crc of "head" 0x37519912: if the zone says head the amount x action +0x30), the third amount restored, and the post call vf3 0x364ae00 (gated by action +0x3c > 1e-4:
+the explosion's second event; a no-op for the web shot).
+
+### The status tracker (ported with oracles)
+
+Ported (`port/status/status_tracker.cpp`, `msm2/status_tracker.h`): the damage event handler (vf10 0x16ae070) with vf19 0x16ae560, the base AddStatus (vf11 0x16ae270), the Webbed AddStatus (vf11 0x16e5d60), the
+update (batch 0x16ae690), the blockout (0x16ae4e0) and the Webbed effect end (vf18 0x16e6a80). Config: `msm2/status_config.h`.
+
+- vf10: ignores an event whose ResponseFlags (+0x288) have a bit of 0xf0, or while the tracker is blocked (vf +0xb0: now < +0xa0); sums the status entries whose type is the tracker's (+0xa8, or its remap 0x34267d0): amount,
+  the largest duration and action count; x the incoming modifier (vf +0xa0 = +0x68); above 1e-4: the damager's actor resolves; the tracker stores duration / action count / amount (+0x88 / +0x90 / +0x8c), copies the event's
+  identity (vf19) and calls vf11 (this, amount, source id) where the source id is `+0x1c` of the Bot, HeroCharacter or Component of the **topmost** actor the damager is attached to.
+- Webbed vf11: the resistance (+0x444 > 0: after +0x3b8 seconds without an effect it is reset; the amount x (1 - resistance)); the limit +0x58 is recomputed by the config query 0xbeac40 from Threshhold +0x350 (the identity in the
+  take); a positive amount on an empty tracker wakes it (flags 8, 0x20) and starts the web shell (`_webImpact_initial`); the source's position against the actor's facing (+0x20.. of its physics object) sends the amount to
+  +0x40c (front) or +0x410 (behind); +0x54 = clamp(amount + +0x54, 0, limit), +0x5c = 0; the buildup event; below the limit vf23 and done; at the limit the overflow +0x440 = clamp(over + overflow, 0, limit) and either the
+  running effect (same source: RefreshMode 1 takes the overflow once it reaches the limit, else the duration = clamp(amount / limit x 0.5 x full + the effect's remaining, RefreshMinTime, full) with full = vf +0x78 x +0x6c;
+  `0x16c6f90` sets it and `TargetReWebbedEvent` posts) or a new effect (vf16, shell `_webImpact_full`).
+- The update (per running tracker, dt x +0x18): without an effect the idle clock +0x5c = max(dt' + idle, 0) and, with DecayDelay (+0x60) >= 0 reached, amount = max(amount - dt' x DecayRate (+0x64), 0), the wake flag 8 clears at
+  0; with an effect whose component is gone (or of another source) the effect-ended virtual runs (Webbed: +0x428 = now, +0x40c / +0x410 = 0, shell reset, flag 0x20 clears, then the blockout: +0x80 = now, +0x84 =
+  +0x78 x +0x74 + a jitter of +-|+0x7c|), amount and effect clear.
+
+Config (from the install): the tracker's Prius is built by Bot::vf105 0x3e88d0 from the bot's BotConfigStatusEffects (ThugBot > BotConfigData.StatusEffectsConfig): Threshhold <- WebbedThreshold (+0x57c), DecayRate <- WebbedDecayRate (+0x58c),
+DecayDelay <- WebbedDecayDelay (+0x590), RefreshMinTime <- +0x594, StatusDurationModifier <- WebbedDurationMod (+0x598), BlockoutDuration <- WebbedBlockoutTime (+0x59c), resistance gain / max / reset <- +0x580 / +0x584 / +0x588,
+RefreshMode <- +0x5a8. The Kraven melee hunter's actor (`characters/enemy/enm_kraven_unarmed/actors/enm_kraven_melee.actor`) names `configs/statuseffectsconfig/kraven_base_enemy_statuseffectsconfig.config`: WebbedThreshold 30,
+WebbedDecayDelay 2 (the rest unauthored: DecayRate 10, ResetTime 20, the others 0 / default were read back from the trackers). Trackers A and C of the take match it field for field
+(`status_webbed_config_replay`). Tracker B (threshold 20, DecayRate 0, DecayDelay -1, StatusDurationModifier 1) matches **no config in the install**: no BotConfigStatusEffects authors WebbedThreshold 20 with
+DecayDelay -1 (all 51 status configs were scanned); its source is unknown (another enemy type of the yard; the Prius class defaults are 100 / 0 / -1, so not those either). The class defaults of BotConfigStatusEffects
+are not in the install's data (as for the other config loaders here); the loader keeps the values the tracker held.
+
+StatusEffectWebbed (what the tracker creates at the limit): `0x16e6510` adds the component (class 0xb87a500, vtable 0x54b8ff8: vf0 0x16c62c0 ... vf11 0x16aed20), reads the global config (Duration 4 s, EffectBlendSpeed 0.2,
+EffectBlendTime 0.5), the source's perk components (0xb6b07f0, 0xb6b5690) and posts the StatusWebbedImpact damage event (hash 0xda8cf860, type 0, flags kFriendlyKnockback) of frame + 2 in the timeline. Read only, not
+ported (about 300 instructions).
+
+### From the event to the reaction (recon; nothing here is ported or oracle-checked)
+
+1. The DamageEvent is queued (the global queue 0xa053210) and delivered next frame to every component of the target that handles damage events: the status tracker (vf10 above) and the target's HitReactGame (ClassInfo
+   0xadf08f0, slot 12 0x6995d0 -> 0x69b780). HitReactGame's handler: wakes itself (flag 0x10), stores the damager (+0x3c8), classifies the event with `0xbe08d0` (the event's "special react" kind; 3, 4 and 0x38 stamp +0x3a8 with the
+   game time, 0x27 stamps +0x3b0), hands the event to the sub-target manager (+0x350: which hit zone), counts hits (+0x3dc, gate `0x69c4d0`), posts event 0x2847fe63 with the kind (kind 0x79 reads custom data 0xa0fb18ac
+   and calls `0x342a450`), marks the headshot / quiet react (template 0x216ac58e or 0x5e8211fa: +0x3c5) and calls **vf +0xa0 of the component at +0x330** with the event.
+2. That component is the BotReactionGraphManager (vf20 0x695ec0): it finds the BotReactGraphComponent at +0x98 and calls `0x4c8330(component, event)`: the **same react graph machinery as the melee packet**: it picks the
+   result slot (+0x16b7c), runs the graph on the event through `0x4c8df0` (the DamageIncoming starts, then the synced / full-body / attack-response / partial picks, kept in the result at +0x9188 + 0x42a0 x slot) and
+   hands the result to the behavior (BehaviorBotReactGraph vf15 0x4a9080 executes it). The react context's packet image (`ReactContext::kPacket`, `msm2/bot_react.h`) is a DamageEvent: +0x138 damager, +0x150 knockback,
+   +0x1cc damage hash, so the existing `ReactGraph::Incoming` / `Output` run on a web event unchanged once the host fills the context from it. What the existing port does **not** cover for a web hit: the context
+   builder for an event without a melee move (kCdMove absent; `ReactWorld::PacketMove` null), the special react and custom data lookups for the web values (`SpecialReact` WebBlast = 56 in enum e1b3ed6c; the hunter's graph
+   has 5 CheckSpecialReactSwitch nodes (ids 248 .. 252; 252 leads to BotReactWebBlanket / Generic / LimitKnockback), one CheckSpecialReact (8), and 5 CheckCustomDamageDataExists nodes whose names are hashes; their
+   tables were not decoded), and the bot states of the web nodes.
+3. The graph's web nodes (hunter graph, `data/gta/tuning/react_hunter.twam`): BotReactFaceWeb (2, fed by CheckSkillEquipped), BotReactWebBlanket (2: one fed by a CheckSpecialReactSwitch), BotReactAttachedToWeb (1),
+   BotReactWebStruggle (1, fed by a CheckSpecialReactSwitch), BotReactWebFaceStruggle (2, fed by CheckWAMTargetFlags), BotReactStuckToAttacker (2: one fed by a CheckSpecialReactSwitch), BotReactKnockdownWebbed (1, fed by
+   CheckSkillEquipped). `gta/plugin/src/msm2host/enemy.cpp` already hosts every one of these node classes by their driver clips (a stand-in: MSM2's BotState motions of them are not ported), so a pick of the graph for a
+   web event would play the node's clips and end in GTA's AI standing (struggles) or GTA's ragdoll (the knockdown ones).
+4. The wall stick is **not** a graph node. BehaviorBotReactGraph vf4 0x4a84d0 (per frame) calls `0x4b2810` (a "try a webbed reaction" check: the behavior's +0x3b0 / +0x3b1 / +0x3b2 flags, the effect component 0xb87a000's
+   state, then the pending hit-react request record from `0x62c030` whose kind +0x34 in 5 .. 7 goes to `0x4bd5f0`) which builds BotStateWallStuck's request from the Webbed tracker (class 0xb87d740, `0x16e7b70`) and the
+   event (an arm / wall probe `0x4c1640` with the hero's position and the actor's matrix, the tracker's ids) and requests the state (class info getter 0x3f65f0; through the ring at 0xc1e3d80 or `0x327c590`). The take's
+   request had the damage hash 0xda8cf860 (the StatusWebbedImpact event, not the shot's own) and the probe result (position + normal). BotStateWallStuck OnEnter 0x896610 (2728 bytes) then finds the PhysicsComponent
+   and queues the kill event of frame + 4 (Type 22, Amount 100, kKill). Who reads WallStickDistance (0xe4844dab): not found; the take's plain tap stuck a hunter without it, so for plain taps the probe's own range is used.
+   Not read to the end: 0x4b2810's gates, 0x4bd5f0's probe (`0x4c1640`, `0x9fa520`), BotStateWallStuck's Update (vf4 0x897640, vf10 0x897b80, vf11 0x898090, vf12 0x897d60).
