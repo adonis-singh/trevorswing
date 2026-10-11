@@ -729,3 +729,17 @@ Live, the plugin built from this branch:
   03_finisher_kill_v23_sbs.mp4 with those points listed.
 Open, in order: the follow camera parked during the move (the blend out), the lens variable, 0x99f7c0 (offset and
 ray) and 0x99f6f0 (aim joint), the clip-end rule, who posts the slow-motion event per move.
+
+## Lead review of round ten (2026-10-11)
+Rebased on main 1fd5ce893 (the hero / guest clock fixes). clip_variable_oracle through tools/capped.sh: 1,323,296
+cases, 1,339,654 checks, 0 mismatches. Five lead mutants of SampleClipVariable, all caught: w3's sign (472,220
+mismatches), i3's clamp (114,831), the looped i0 (38,406), the duration clamp removed (152,064), the loop flag's bit
+(188,902). finisher_camera_host: no failing check.
+Live (plugin from this branch, clean plaza, nine finishers fin-cam10-20261011-1912..1914: Kill_v26, v16, v24 x3, v11,
+v23, v17, v14; all peds dead, no fatal). Kill_v23 (fin-cam10-20261011-191314), a 25-frame sheet of the video looked
+at: the hero is in view on every frame, the blend back comes in behind him from the anim camera's side, no empty view.
+GTA's field of view through it: 39.4 (follow) -> 28.4 at frame 144 -> 38.7 at 170; the moves with a 75 deg clip lens
+(v11, v24, v26) read 39 .. 47. Not checked: the lens' timing against the take's final camera (the mover's +0x294
+is replayed, the blended camera's lens is not), Kill_v25's curve live (the move did not come up), the wall pull (no
+wall near the plaza spot), when MSM2's blend back starts (the worker's open item).
+The side by side 03 v3 in the feedback folder is cut from that session.
