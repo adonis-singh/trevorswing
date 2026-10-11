@@ -6,7 +6,7 @@ Recon: docs/re/web-shooter.md. Offline only (no game, no harness).
 
 ## Handoff
 
-Branch claude-webshooter. First review (accepted by the lead): 6d37199e3..bee63a993 (rebased onto main as ea5dbff04..d94a5e149). Second round (this one): after d94a5e149.
+Branch claude-webshooter. First review (accepted by the lead): 6d37199e3..bee63a993 (rebased onto main as ea5dbff04..d94a5e149). Second and third rounds: after d94a5e149 up to 975634c77. Round four (the hit): 06eb35974 .. HEAD.
 All oracles are the original from Spider-Man2.exe next to the port, callees stubbed and logged; every run 0 mismatches.
 
 | function | RVA | oracle | cases | checks | mutants |
@@ -19,6 +19,9 @@ All oracles are the original from Spider-Man2.exe next to the port, callees stub
 | BasicShotMotion::IssueCollision (the flight's ray + sweeps; vtable slot 46) | 0x361a0a0 | shot_collision_oracle | 1M | 2M | 26/30 (C15, C17, C20, C30 equivalent: the value is only compared against 1e-4, NaN payloads and operand orders cannot reach it) |
 | HomingShotMotion vf53 (ShotMotionWebShooter's per-frame step: homing aim point, speed, steering, breakoff) | 0x3624b50 | shot_homing_oracle (Normalize, AngleBetween, SlerpDir, LinearStep real) | 1M | 2M | 33/50 (17 not caught, see Round three: 15 equivalent by reachability, H21 / H43 need an exact float boundary not reachable by sampling) |
 | ShotMotionWebShooter vf60 (aim offset in the target's frame, 3x3 inverse real) | 0x1666be0 | shot_aim_offset_oracle | 1M | 2M | 18/20 (A18 equivalent: the unused matrix w; A19 invalid) |
+| ShotWebShooter vf48 0x1692700 (the hit's bookkeeping around the damage action) + ShotActionDamage tier pick 0x364b010 | 0x1692700, 0x364b010 | shot_hit_oracle (first half of each case) | 1M | 7M | 47/49 (H30 / H31: `inv * v` operand order, inv is never NaN, equivalent) |
+| ShotWebShooter vf27 0x1691d40 (message dispatcher: kick, alert) with BasicBullet vf27 0x36076c0 (real in the original; the port composes ShotWebShooterMessage + BasicBulletMessage) | 0x1691d40, 0x36076c0 | shot_hit_oracle (second half of each case) | 1M | 7M | 33/34 (M9 `-20 * n` operand order, equivalent; M32 and M35 crash the oracle: counted caught) |
+| ShotWebShooter vf48 replay on dev/webshot-2 | | shot_hit_replay | 8 hits, 72 recorded lookups | 40 | |
 | IssueCollision replay on dev/webshot-1 | | shot_collision_replay | 33 flight frames, 66 queries | 297 | |
 | RB web shooter weapon / trigger / shot / ammo configs from the install | configs/equipment/wpn_web_shooter_weapon.config, ...wpn_web_shooter_ammoitem.config | state_weapon_config (prints them; no oracle: nothing recorded to compare) | | | |
 | AirFire step rows from the install | HeroGadgetConfig.AirFireData | state_air_fire_config (prints the rows) | | | |
@@ -31,6 +34,9 @@ state_weapon_manager_oracle state_weapon_config state_air_fire_config): `build/t
 state_weapon_fire_tm_oracle (= 1M of each function) and 1000000 for the others (the two path arguments are unused: exe oracles); state_weapon_config and
 state_air_fire_config take no arguments (state_weapon_config <path> dumps any config).
 
+Round four rerun (worktree, `ulimit -c 0` first; targets shot_hit_oracle shot_hit_replay): `build/tests/shot/shot_hit_oracle data/recordings tests/testset.txt 1000000` (3.3 s: 1M cases, 14M checks,
+both functions) and `build/tests/shot/shot_hit_replay data/recordings tests/testset.txt` (data/recordings/dev/webshot-2; session as optional third argument).
+
 NOT PORTED (what remains, exactly):
 - Weapon decision path: WeaponWebShooter vf22 0x1886870 (486 B; the "try fire" decision, tail-jumps into WeaponBase vf22 0x3732fd0, 1196 B, which switches on the
   weapon type (vf +0x1f0) and the trigger inputs read by vf92, and calls vf +0x2b8 0x1857a80 (can fire / ammo), +0x190 0x1857c40 (charge test with 1.0), +0x2a8 0x1859ed0,
@@ -39,7 +45,7 @@ NOT PORTED (what remains, exactly):
 - HeroWeaponStateIdleReady / Firing (processor and Local; OnEnter 0x146ec80 814 B, OnExit 0x146ea70 527 B, batch 0x146eff0 with 0x1470ff0 / 0x14702a0 1774 B / 0x1470990 1173 B, Local 0x14713b0 /
   0x1471710 / 0x14712b0, IdleReady 0x1471cd0 / 0x1471e30): read for the recon only.
 - The ammo / charge bookkeeping (GadgetItemComponentAmmoPrius: MaxAmmo 8, recharge): the component and its recharge update were not located; the config values are in state_weapon_config.
-- The shot stack except the flight step (round three): not ported are ShotWebShooter vf0 / vf10 / vf26 / vf27 (a message dispatcher) / vf30 / vf48 (the hit), ShotMotionWebShooter vf18 / vf27 / vf31 / vf51,
+- The shot stack except the flight step and the hit (rounds three and four; the hit's dispatch and vf48 are ported): not ported are ShotWebShooter vf0 / vf10 / vf26 / vf29 0x16921c0 (post-hit events and splat) / vf30, the damage action's vf2 0x364a600 / vf1 0x364aa20 / vf3 0x364ae00 and 0x364b440 / 0x3426110 (the DamageEvent builder: read, docs/re/web-shooter.md, no oracle), RegisterHit 0x159f8a0 (the WebShooterSplashZonePerk), SimpleShot vf27 0x36152c0, ShotMotionWebShooter vf18 / vf27 0x16671e0 (read: a collision filter) / vf31 0x1666ea0 (read: rewrites the message's HitVelocity) / vf51,
   HomingShotMotion vf18 / vf20 / vf59 / vf60 / vf61 and its update fn_3625d60, VariableSpeedShotMotion vf51 / vf58, BasicBullet vf10, the batch 0x361c210 (a loop: vf46 per motion), fn_362aa10, fn_362a770.
 
 ## 10-10 TM +0x688 / +0x690 / +0x698
@@ -245,3 +251,43 @@ exit 8 calls each; eight hits (shot_vf27, shot_vf48, motion_vf27, motion_vf31), 
 16 component lookups and 76 entity lookups; 68 flight frames (motion_vf60), 79 homing updates and IssueCollision
 calls with 89 rays and 89 sweeps; weapon_vf22 runs every frame (68316 calls). shot_vf30, SimpleShot vf27 (0x36152c0)
 and the batch 0x361c210 did not run under their hooks.
+
+## 2026-10-11 Round four: the hit (claude-webshooter, take dev/webshot-2)
+
+Commits 06eb35974 (vf48), 892316b86 (replay), 5bde09d41 (vf27 + BasicBullet vf27), 43e31cf26 (class names), 114ae1434 / 5380ecee3 / (HEAD) (docs). Files: port/include/msm2/shot_hit.h, port/shot/shot_hit.cpp,
+tests/shot/hit_oracle.cpp, tests/shot/hit_replay.cpp, their CMakeLists, docs/re/web-shooter.md ("Round four" sections). No bake or import step ran (the wall-clock rule: none to record).
+
+What was found (details and tables: docs/re/web-shooter.md, "Round four"):
+- vf48 is the shot's bookkeeping around the damage action, not the packet builder. The packet (a DamageEvent, DamageEventBase fields mapped from reflect.tsv) is built by ShotActionDamage vf2 0x364a600 -> vf1 0x364aa20 ->
+  0x364b440 / 0x3426110 and queued in the global damage queue (.data 0xa053210); the hit_packet 0x69bdc0 is not on the path (confirmed by the take: it never ran).
+- The component class .data 0xb87d740 is StatusEffectTrackerWebbed, the web status accumulator (+0x54 amount, +0x58 limit). The other class ids the hit uses were named (data/re/classinfo.tsv):
+  InvestigateStimulusComponent, VenomBossBot, TargetData, HeroLocal, CooldownComponent ("Attack Delay"), AwarenessBase, Bot, WebShooterSplashZonePerk, BreakableComponent, KickableComponent.
+- The shot flags are config: bit 1 DoHeadshotReacts, bit 2 AlertEnemies, bit 3 HitPassiveIsQuiet (bits 0 / 5 are set by the hit; bit 4 elsewhere).
+- Ported with oracles: vf48 (49 mutants), vf27 + BasicBullet vf27 (34 mutants), the tier pick. Oracle notes: Oracle::get stubs 0x29ba730 (the actor handle, zeroed) for the swing tests; hit_oracle puts the first
+  12 bytes of the original back; the exe's global 0x9f57530 is set to a fake world value; the sampling puts the 1e-4, 0.65 and 0 gates, NaN payloads, a ratio of exactly 0.65 +- 1 ulp, headshots (6 % of cases) and
+  every presence / absence of a component or field on the paths (counts printed: 92 % applied, 7.7 % hit registered, 22 % template writes, 15 % blackboard sets, 6 % headshots; vf27: 7 % alert events, 25 % kicks,
+  62 % destroys, 14 % shooter notices). Mutant lists: data/scratch/claude-webshooter/mut_hit.txt, mut_hit2.txt, mut_msg.txt, mut_msg2.txt (not committed).
+- Replay: for each of the eight hits the port, given the recorded shot bytes and message fields and the recorded depth-1 lookups of vf48, makes exactly the recorded lookups in order (field hashes with their slots,
+  component classes found / not found, owner, weapon), reads the recorded slots, applies the action once, registers the hit with the message's HitNormal, and leaves the shot's bytes as recorded. 40 checks, 0 mismatches.
+  What it cannot prove (not in the take): the action's own bytes (shot +0x170), the actor / component objects behind the handles, the values the component calls return; the oracle covers those on the exe's code.
+
+Host interface, round four (what the GTA host answers / receives; adds to the sections above). The port functions: ShotWebShooterMessage(shot, hash, msg, MessageEnv) for a message to the shot (it composes
+BasicBulletMessage) and ShotWebShooterHit(shot, msg, HitEnv) (called by BasicBulletMessage through BulletEnv::Hit). A host that does not run MSM2's own shot objects can skip them and do directly what they do:
+1. On the shot's contact with a ped: build the "Collision" message with HitPosition, HitNormal, HitVelocity (= the shot's velocity), JointIndex (the bone hit), the target handle, FalloffFactor 1, the travelled
+   distance (0x866571f), and send it to the shot.
+2. The ped receives one damage packet with: attacker = the shooter, DamageType kWebImpact, Amount 0 (Damage in the config is the web shot's; read ShotDamageData from the install), knockback tier level / amount by
+   distance (normal shot: tier 0, amount 0, kTwitch), StatusData one entry {type 0x15 (the shot's vf0; a headshot 0x2d with amount 100), amount = StatusAmount * 0.. (10; blast 80 / 100)}, KineticMultiplier,
+   the template fields WallStickDistance (0xe4844dab, 2.5 for the blast), ReactType (WebBlast for the blast), HitPauseDuration, and for a headshot field 0x216ac58e, for a passive target 0x5e8211fa; plus
+   HitPosition / HitNormal / HitDirection and the joint.
+3. Around it (vf48): the target's StatusEffectTrackerWebbed +0x439 = 1 when amount / limit > 0.65 and the shooter has the web shooter out; "Attack Delay" = max(current, AttackDelay) in its CooldownComponent;
+   the shot is flagged 0x20 on a Venom boss; the hit register (WebShooterSplashZonePerk) with the target, the shot, its position and HitNormal.
+4. Around it (vf27): a Kickable target is pushed with the impulse -20 * HitNormal (unless its investigate stimulus is flagged), a Breakable ends the shot; with AlertEnemies, nothing absorbed and not a Bot:
+   GadgetAlertEnemiesEvent. After the hit: WebProjectileHitEvent (or ...InvestigateStimulusEvent) and the splat. The shot is destroyed (vf15) after the hit unless OnlyDestroyOnTarget is set and the
+   target has no TargetData; the config's shot lifetime / DelayDestroyBullet apply otherwise.
+5. What the receiver does with the status (not ported, docs/re/web-shooter.md "The receiving side"): StatusEffectTrackerWebbed vf11 AddStatus(amount) clamps +0x54 to the limit +0x58, posts
+   StatusEffectBuildupEvent (percent = +0x54 / +0x58 * 100) and applies the StatusEffectWebbed at the limit (global Duration 4 s, per-enemy Threshhold / DecayRate / DecayDelay / BlockoutDuration /
+   RefreshMode); the wall stick is the BotStateWallStuck state the react graph enters (probe and WallStickDistance consumer not located).
+
+Not done this round (be plain): item 2 (the receiving side) is located and read in part, nothing of it is ported or oracle-checked; item 3 (creation and fire) is read only for vf0 / vf10 and the take facts
+(no port); item 4 (try-fire decision, charge / ammo) was not started. The dispatcher that hands the event's status entry to the tracker's vf11, the decay (tracker vf16), the wall probe and what reads
+WallStickDistance are open. Hooks wanted for them are listed at the end of docs/re/web-shooter.md.
