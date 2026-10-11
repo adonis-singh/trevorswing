@@ -28,6 +28,11 @@ Entries are dated and list evidence: test names and pass counts, recording sessi
   - Ours (no MSM2 original): a strike on a car dents the struck face, breaks its window and nearest door and shakes the camera; a weakened car (engine < 400, tank < 700 or burning) explodes at its landing.
   - User verdicts from `~/Desktop/trevorswing-feedback/`: car strike v2 "way better", weakened car explosion "great, it looks good."; finisher side by side: "the ped ... just still" (fixed, v2 delivered, no verdict yet).
   - `tools/capped.sh` (8 GB cap, no swap) for every test, oracle, replay and script an agent runs, after a runaway replay had systemd-oomd kill the desktop app twice (AGENTS.md "Memory cap").
+- Evening of 2026-10-11 (evidence: `docs/log/claude-phase1.md` section "(24)", `docs/log/claude-finisher.md` "Round ten" and its lead review):
+  - A finisher's hero and ped run on one clock: the synced guest advances by the hero's frame time, and the host's frame clock averages real intervals with the time scale applied after (before, a knock-out's slow motion left the ped 0.36 s behind the hero and the hero 0.15 s ahead of real time). Kill_v23 live against the take (dev/finisher-feel-3 at 9410): the pair lands on the take's frame, 0.27 m apart (take 0.26 .. 0.35 m). melee_manager_host has a slowed-world scenario.
+  - Kill_v13 and Kill_v23 get no slow motion (the take's global scale is 1 for both); the other moves keep the stand-in window.
+  - Finisher camera round ten merged: the camera clip's lens curve ported (clip_variable_oracle 1,323,296 cases, 0 mismatches; 29 of 30 worker mutants and 5 of 5 lead mutants caught) and hosted; the blend back is the follow camera's activation from the anim camera's view (no empty view live on Kill_v23).
+  - User on the side by side 03 v2 / v3: the ped "placed wrong" at the landing (fixed, the clock), then "the moment the kick lands looks different. spider mans lands on their chest": open. Measured: the hero is 0.65 m low at the kick (0.47 / 0.78 / 1.10 m at frames 54 / 60 / 66 where the take has 1.12 / 1.42 / 1.74); claude-syncanim round eight is on it, with the manager's mid-move anchor events.
 - Nothing here is verified. No row is promoted.
 
 ## 2026-10-11 — web shooter in the host; yank, finisher and synced-animation references; ports merged
