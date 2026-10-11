@@ -7248,7 +7248,12 @@ private:
             o->moverFacing(face, turn);
         }
         bool meleeTransition(const st::WamAttack& q) override { return o->meleeTransition(q); }
-        void hit(const PedHit& h) override { o->world_->hitPed(h); }
+        // The line's hit. With the one-hit rule (AGENTS.md) a hit is a final blow: while the button is still held
+        // on the ground the yank follows and its throw is the blow (HostSyncedThrow), so the line's hit is not sent.
+        void hit(const PedHit& h) override {
+            if (o->input_->down(kActDash, true) && !(o->moverFull().contactTime < 0.0f)) return;
+            o->world_->hitPed(h);
+        }
         void camForceMode(int32_t mode) override {
             o->camera_.forceMode(mode < 0 ? o->camera_.controller().mode : mode, 1);
         }

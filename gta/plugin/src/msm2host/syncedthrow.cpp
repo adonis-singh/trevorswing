@@ -369,6 +369,11 @@ bool HostSyncedThrow::check(const SyncedThrowFrame& f) {
 void HostSyncedThrow::step(const SyncedThrowFrame& f) {
     Impl& m = *m_;
     m.f = &f;
+    if (m.managed && !f.guests->syncActive(m.ped)) {
+        // the ped died or left under the manager: its actor is gone
+        m.managed = false;
+        m.guest.real = nullptr;
+    }
     if (m.begun) {
         m.heroFrame();
         m.sync.update(f.dt);

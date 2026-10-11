@@ -522,6 +522,11 @@ void HostEnemies::syncEnd(int ped, const Vec3& velocity) {
     world_->hitPed({ped, 100.0f, 0, 0.0f});
 }
 
+bool HostEnemies::syncActive(int ped) const {
+    const auto it = bots_.find(ped);
+    return it != bots_.end() && it->second->phase == Bot::Phase::Managed;
+}
+
 std::string HostEnemies::status() const {
     char head[200];
     std::snprintf(head, sizeof head, "enemy_starts=%d enemy_joins=%d enemy_misses=%d enemy_unreacted=%d enemy_ragdolls=%d enemy_hero=%d/%.3f/%.3f/%.3f/0x%08X/%zu",

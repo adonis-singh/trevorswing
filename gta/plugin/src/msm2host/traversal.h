@@ -190,6 +190,8 @@ struct MeleeGuests {
     virtual SyncedActor* syncBegin(int ped, uint32_t guestClass) = 0;
     virtual void syncPlace(int ped, const Mat4& world) = 0;
     virtual void syncEnd(int ped, const Vec3& velocity) = 0;
+    // The ped is still the manager's guest (false once it died or left the world: its actor is gone).
+    virtual bool syncActive(int ped) const = 0;
 };
 
 struct Output {
