@@ -461,3 +461,15 @@ round's guess that GET_FRAME_TIME is scaled holds and the hero runs at real spee
 Merged as the stand-in its header names (the window's shape is one take's; who asks for it in MSM2 is not found).
 Take dev/finisher-feel-1 is recorded with re/specs/enemyreact/finisher_feel.spec and video for round five: the
 requester of the slow motion, the anim camera's clip choice and cut times.
+
+### Lead review of round five (2026-10-11)
+Through tools/capped.sh, after a rebase on main: timescale_oracle (1M cases, 7,125,215 checks, 0 mismatches),
+timescale_replay on dev/finisher-feel-1 (2,618,508 checks, 0), finisher_feel_host (PASS). Three mutants of my own at
+300k cases, all caught by the oracle: the default channel rate 28 for 30 (109,018 mismatches; the replay 135), the
+plateau's end `t > dur` for `>=` (381; the replay 0: no recorded frame lands on the boundary), the units test inverted
+(27,938; the replay 200).
+Live in GTA, the plugin built from this branch (sessions fin-ts-20261011-*, Y+B with full bars, twice): kill_v26:
+`melee_synced:250`, 23 slowed frames, lowest scale 0.19, the ped dead at 4.89 s; kill_v16: `melee_synced:202`, 22
+slowed frames, lowest 0.18, dead at 4.12 s; no fatal. The game was booted for this and stopped after it.
+Take dev/finisher-feel-2 (the spec with cc_mupd and ts_comp): a first recording had one finisher of the kind without
+anim camera or slow motion and no call of cc_mupd; recorded again with eight finisher attempts.
