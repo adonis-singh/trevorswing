@@ -55,7 +55,7 @@ enum Id : uint32_t {
   kComponent, kCollResult, kCollValid, kCollHitPos, kCollHitId, kCollHitCount, kCollHitActor, kCompTable, kCompList, kFilterInit, kFilterGroupOf, kFilterAddGroup, kFilterIgnoreActor, kFilterSetMode,
   kFilterIgnoreHandle, kFilterRelease, kCastRay, kCastSweep,
   kBaseOnEnter, kJointRecord, kCompVf48, kIsA, kHrQuery, kHrSet, kHrDir, kGraphSetTag, kGraphTag, kClipKey, kRegistry, kConfigFind, kOfCtor, kOfVf50, kOf309, kOfVf48, kOfVf38, kOf30a, kOfDtor1, kOfDtor2,
-  kMoverPos, kAllocEvent, kSetField, kCustomCause, kCauseCtor, kCauseAdd, kCauseDtor, kAnchor, kNotifySlot, kSlotQuery, kNotifyA, kNotifyB, kNotifyC, kVf3387, kConfigFloat, kHandleGet, kJointMatrixAnim, kCreatePatch, kAttach, kVf29bd730, kLeave
+  kMoverPos, kAllocEvent, kSetField, kCustomCause, kCauseCtor, kCauseAdd, kCauseDtor, kAnchor, kNotifySlot, kSlotQuery, kNotifyA, kNotifyB, kNotifyC, kVf3387, kConfigFloat, kHandleGet, kJointMatrixAnim, kCreatePatch, kAttach, kVf29bd730, kLeave, kBaseLeave, kPosSource, kPosOf
 };
 
 // One case: the fake game objects, the logs of the two sides and the answer stream.
@@ -264,6 +264,14 @@ void b_attach(int w, const uint8_t* obj, uint8_t second, uint32_t z) { call(w, k
 void b_vf29bd730(int w, const uint32_t* v) { call(w, kVf29bd730), val(w, *v); }
 void b_leave(int w, const void* a, const void* b2) { call(w, kLeave), ptrInState(w, a), ptrInState(w, b2); }
 
+void b_baseLeave(int w, uint64_t a, uint64_t b2) { call(w, kBaseLeave), val(w, a), val(w, b2); }
+const void* b_posSource(int w, const uint8_t* body) { return call(w, kPosSource), val(w, body), chance(70) ? c.graphBlob : nullptr; }
+const Vec3* b_posOf(int w, const void* src, const Vec3* anchor, const Vec3* position) {
+  call(w, kPosOf), val(w, src), val(w, anchor), bytes(w, position, 12);
+  Vec3& h = c.hits[c.slot[w]++ & 3];
+  return h = {bits(uint32_t(answer())), float(answer() % 100) - 50.0f, float(answer() % 100)}, &h;
+}
+
 // The original's stubs (ms_abi; the second argument of the ones with a vtable slot is `this`).
 MSABI void* s_entity(void* h, uint64_t) { return const_cast<uint8_t*>(b_entity(1, h)); }
 MSABI void* s_actor32(void* h) { return const_cast<uint8_t*>(b_actor32(1, h)); }
@@ -355,6 +363,10 @@ MSABI void s_attach(const uint8_t* obj, uint8_t second, uint32_t z) { b_attach(1
 MSABI void s_vf29bd730(const uint32_t* v) { b_vf29bd730(1, v); }
 MSABI void s_leave(const void* a, const void* b2) { b_leave(1, a, b2); }
 
+MSABI void s_baseLeave(void*, uint64_t a, uint64_t b2) { b_baseLeave(1, a, b2); }
+MSABI const void* s_posSource(const uint8_t* body) { return b_posSource(1, body); }
+MSABI const void* s_posOf(const void* src, void*, const Vec3* anchor, const Vec3* position) { return b_posOf(1, src, anchor, position); }
+
 struct Port final : WallEnterEnv {
   const uint8_t* ResolveEntity(const uint64_t* h) override { return b_entity(0, h); }
   const uint8_t* ResolveActor32(const uint32_t* h) override { return b_actor32(0, h); }
@@ -431,6 +443,9 @@ struct Port final : WallEnterEnv {
   void Vf3387bd0(uint64_t holder, uint32_t v) override { b_vf3387(0, holder, v); }
   float ConfigFloat(const uint8_t* actor, uint32_t hash, uint32_t z) override { return b_configFloat(0, actor, hash, z); }
   void HandleGet(void* holder, uint32_t* out) override { b_handleGet(0, holder, out); }
+  void BaseOnLeave(uint64_t a, uint64_t b2) override { b_baseLeave(0, a, b2); }
+  const void* PositionSource(const uint8_t* body) override { return b_posSource(0, body); }
+  const Vec3* PositionOf(const void* src, Vec3*, const Vec3* anchor, Vec3* position) override { return b_posOf(0, src, anchor, position); }
   const Mat4* AnimJointMatrix(const uint8_t* obj, uint8_t*, uint32_t hash) override { return b_animJoint(0, obj, hash); }
   uint8_t* CreateWebPatch(uint32_t self, uint32_t damager, const float* sphere, const Vec3* normal, uint32_t target, uint32_t jr, uint32_t second, uint8_t zero) override {
     return b_createPatch(0, self, damager, sphere, normal, target, jr, second, zero);
@@ -554,6 +569,7 @@ int main(int argc, char** argv) {
                  {0x3425ec0, (const void*)&s_causeAdd},       {0x18ecbf0, (const void*)&s_causeDtor},        {0x404400, (const void*)&s_anchor},          {0x36a9270, (const void*)&s_notifySlot},
                  {0x3747230, (const void*)&s_slotQuery},      {0x367ac10, (const void*)&s_notifyA},          {0x367ab10, (const void*)&s_notifyB},        {0x367af10, (const void*)&s_notifyC},
                  {0x2b15fe0, (const void*)&s_animJoint}, {0x16cd010, (const void*)&s_createPatch}, {0xa980d0, (const void*)&s_attach}, {0x29bd730, (const void*)&s_vf29bd730}, {0x3675020, (const void*)&s_leave},
+                 {0x32e8190, (const void*)&s_baseLeave}, {0x35139d0, (const void*)&s_posSource}, {0x3533ae0, (const void*)&s_posOf},
                  {0x3387bd0, (const void*)&s_vf3387},         {0x3256ed0, (const void*)&s_configFloat},      {0x28d2480, (const void*)&s_handleGet}};
   for (const auto& p : patches) o.exe.patch_jump(p.rva, p.stub);
   // the fake vtable: slot 7 is the real vf7, 20 and 26 are the callee stubs
@@ -565,6 +581,8 @@ int main(int argc, char** argv) {
   put<const void*>(c.compVt + 9 * 8, (const void*)&s_compVf48);
   put<const void*>(c.objVt + 7 * 8, (const void*)&s_ofVf38), put<const void*>(c.objVt + 9 * 8, (const void*)&s_ofVf48), put<const void*>(c.objVt + 10 * 8, (const void*)&s_ofVf50);
   auto o_onEnter = o.fn<MSABI void (*)(void*, const void*)>(0x896610);
+  auto o_leave = o.fn<MSABI void (*)(void*, uint64_t, uint64_t)>(0x897640);
+  auto o_refresh = o.fn<MSABI void (*)(void*)>(0x898090);
   auto o_arm = o.fn<MSABI void (*)(void*)>(0x8962d0);
   auto o_late = o.fn<MSABI void (*)(void*)>(0x897d60);
   auto o_startWarp = o.fn<MSABI void (*)(void*)>(0x897740);
@@ -638,6 +656,8 @@ int main(int argc, char** argv) {
       }
     }
     c.selfObject[0x5f] = 0;
+    run("0x897640 (leave)", false, false, [&] { return o_leave(c.s, c.seed, ~c.seed), 0; }, [&] { return OnLeave(*ws, port, c.seed, ~c.seed), 0; });
+    run("0x898090 (refresh position)", false, false, [&] { return o_refresh(c.s), 0; }, [&] { return RefreshPosition(*ws, port), 0; });
     run("0x8962d0 (arm checks)", false, false, [&] { return o_arm(c.s), 0; }, [&] { return IssueArmChecks(*ws, port), 0; });
     run("0x897d60 (late update)", false, false, [&] { return o_late(c.s), 0; }, [&] { return LateUpdate(*ws, port), 0; });
     run("0x897740 (warp start)", false, false, [&] { return o_startWarp(c.s), 0; }, [&] { return StartWarp(*ws, port), 0; });

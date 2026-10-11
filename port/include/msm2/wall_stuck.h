@@ -211,10 +211,17 @@ struct WallEnterEnv : WallPatchEnv {
   virtual void Vf3387bd0(uint64_t holder, uint32_t value) = 0;                               // 0x3387bd0
   virtual float ConfigFloat(const uint8_t* actor, uint32_t hash, uint32_t zero) = 0;         // 0x3256ed0
   virtual void HandleGet(void* holder, uint32_t* out) = 0;                                   // 0x28d2480
+  virtual void BaseOnLeave(uint64_t a, uint64_t b) = 0;                                      // BotStateBase::vf4 0x32e8190 (this, a, b)
+  virtual const void* PositionSource(const uint8_t* body) = 0;                               // 0x35139d0
+  virtual const Vec3* PositionOf(const void* source, Vec3* buffer, const Vec3* anchor, Vec3* position) = 0;  // 0x3533ae0
 };
 
 // 0x897740 (OnEnter with request flag bit 0 set): the warp's start: plays the intro clip, takes the warp time and the speed (the distance to the target over a speed of 5 or 17, or the mover's speed), blends the graph and sets the phase to 0.
 void StartWarp(WallStuck& s, WallEnterEnv& env);
+// vtable slot 4 (0x897640): the base's leave, then the owner's slot is told (flag 1; OnEnter told it with 0). The state's OnExit (slot 5) is the shared 0x3bc780, which does nothing.
+void OnLeave(WallStuck& s, WallEnterEnv& env, uint64_t a, uint64_t b);
+// vtable slot 11 (0x898090): refreshes the stored mover position (+0x148) from the body's position source.
+void RefreshPosition(WallStuck& s, WallEnterEnv& env);
 // vtable slot 2 (0x896610): `request` is the 0x7c-byte request (0x4bd5f0's argument).
 void OnEnter(WallStuck& s, WallEnterEnv& env, const uint8_t* request);
 

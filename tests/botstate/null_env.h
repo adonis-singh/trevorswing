@@ -50,6 +50,9 @@ struct NullEnv : msm2::botstate::WallEnterEnv {
   void AttachObject(const uint8_t*, bool, uint32_t) override { ++unanswered; }
   void Vf29bd730(uint32_t*) override { ++unanswered; }
   void LeaveState(msm2::botstate::WallStuck*) override { ++unanswered; }
+  void BaseOnLeave(uint64_t, uint64_t) override {}
+  const void* PositionSource(const uint8_t*) override { return nullptr; }
+  const Vec3* PositionOf(const void*, Vec3* buffer, const Vec3*, Vec3*) override { *buffer = {}; return buffer; }
   void BaseOnEnter(const uint8_t*) override {}
   const uint8_t* JointRecord(const uint8_t*, int32_t) override { return nullptr; }
   const void* ComponentVf48(const uint8_t*) override { return nullptr; }

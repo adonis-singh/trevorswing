@@ -632,4 +632,19 @@ void LateUpdate(WallStuck& s, WallPatchEnv& env) {
   if (s.at<uint8_t>(S::kPatched) != 0 && (s.at<uint8_t>(S::kPeelRequested) != 0 || phase == 1)) env.LeaveState(&s);
 }
 
+
+void OnLeave(WallStuck& s, WallEnterEnv& env, uint64_t a, uint64_t b) {
+  env.BaseOnLeave(a, b);
+  if (const uint8_t* slot = Load<const uint8_t*>(Load<const uint8_t*>(s.b, S::kOwner), 0x180)) env.NotifyOwnerSlot(slot, 1);
+}
+
+void RefreshPosition(WallStuck& s, WallEnterEnv& env) {
+  const uint8_t* body = Load<const uint8_t*>(Load<const uint8_t*>(s.b, S::kOwner), 0xf8);
+  if (const void* source = env.PositionSource(body)) {
+    Vec3 buffer;
+    const Vec3* anchor = env.BodyAnchor();
+    s.at<Vec3>(S::kMoverPosition) = *env.PositionOf(source, &buffer, anchor, &s.at<Vec3>(S::kMoverPosition));
+  }
+}
+
 }  // namespace msm2::botstate
