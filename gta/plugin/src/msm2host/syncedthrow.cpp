@@ -54,6 +54,33 @@ struct ActorView {
     }
 };
 
+// The guest as the manager's participant: the bot's actor while the bot is the manager's, gone (the entity lookup
+// answers null, as MSM2's does once the bot left) after its release: the bot host frees the bot then.
+struct GuestProxy final : SyncedActor {
+    SyncedActor* real = nullptr;
+    uint32_t pedId = 0;
+    uint32_t id() const override { return pedId; }
+    bool present() const override { return real != nullptr; }
+    SyncedActor& r() const {
+        if (!real) throw std::logic_error("HeroStateSyncedThrow: the manager asked a released guest");
+        return *real;
+    }
+    uint32_t componentFlags() const override { return r().componentFlags(); }
+    ag::Graph& graph() override { return r().graph(); }
+    Mat4 actorMatrix() const override { return r().actorMatrix(); }
+    Mat4 objectTransform() const override { return r().objectTransform(); }
+    Vec3 objectScale() const override { return r().objectScale(); }
+    ag::Graph::RootPose frameRoot() const override { return r().frameRoot(); }
+    ag::Graph::RootPose rootFromStart() const override { return r().rootFromStart(); }
+    msm2::pose::Pose instancePose(const ag::Instance& in, float t) const override { return r().instancePose(in, t); }
+    ag::Graph::RootPose rootMotion(const ag::Instance& in, float t0, float t1) const override {
+        return r().rootMotion(in, t0, t1);
+    }
+    msm2::pose::RootBlock rootBlock(const ag::Instance& in, float t0, float t1) const override {
+        return r().rootBlock(in, t0, t1);
+    }
+};
+
 }  // namespace
 
 struct HostSyncedThrow::Impl {
@@ -66,7 +93,8 @@ struct HostSyncedThrow::Impl {
     double entered = 0;
     HostSyncedAnim sync;
     std::unique_ptr<HeroActor> hero;
-    SyncedActor* guest = nullptr;
+    GuestProxy guest;
+    Vec3 guestPos{};  // the guest's position while it was the manager's
     alignas(8) uint8_t posted[0x200]{};
 
     ag::Graph& g() { return f->anim->heroGraph(); }
@@ -85,6 +113,7 @@ struct HostSyncedThrow::Impl {
     void letGo() {
         if (!managed) return;
         managed = false;
+        guest.real = nullptr;
         f->guests->syncEnd(ped, Vec3{});
     }
 
@@ -151,7 +180,7 @@ struct HostSyncedThrow::Impl {
         Vec3 ActorFacing() override { return row(o.f->hero, 2); }
         uint64_t Entity(uint32_t id) override { return id == uint32_t(o.ped) ? uint64_t(id) : 0; }
         Vec3 ActorPosition() override { return row(o.f->hero, 3); }
-        Vec3 EntityPosition(uint64_t) override { return row(o.guest->actorMatrix(), 3); }
+        Vec3 EntityPosition(uint64_t) override { return o.guestPos; }
         bool CameraBusy() override { return true; }  // the throw's camera request is not hosted
         void CameraThrow(const Vec3&, uint32_t, uint32_t) override {}
         void Call104a980() override {}
@@ -221,7 +250,7 @@ struct HostSyncedThrow::Impl {
         void Call10def50() override {}
         const uint8_t* TargetOf() override { return nullptr; }  // the ranged target's entity: not hosted
         Vec3 TargetDir() override { return row(o.f->hero, 2); }
-        Vec3 EntityPosition(const uint8_t*) override { return row(o.guest->actorMatrix(), 3); }
+        Vec3 EntityPosition(const uint8_t*) override { return o.guestPos; }
         Vec3 ActorFacing() override { return row(o.f->hero, 2); }
         st::SyncedThrowProc* ThrowState() override { return &o.p; }
         uint64_t Sam() override { return o.begun ? 1 : 0; }
@@ -250,7 +279,9 @@ struct HostSyncedThrow::Impl {
                 kHeroId, *o.f->anim,
                 [a = o.f->anim](const ag::Instance& in, float t0, float t1) { return a->rootBlock(in, t0, t1); });
             o.heroFrame();
-            o.guest = o.f->guests->syncBegin(o.ped, kGuestClass);
+            o.guest.pedId = uint32_t(o.ped);
+            o.guest.real = o.f->guests->syncBegin(o.ped, kGuestClass);
+            o.guestPos = row(o.guest.actorMatrix(), 3);
             o.managed = true;
             *handle = 1;
             return 1;
@@ -259,7 +290,7 @@ struct HostSyncedThrow::Impl {
         uint64_t AnimController() override { return 1; }
         void GraphRequest(uint64_t, uint32_t a) override { o.g().Request(a, -1.0f); }
         void StartManager(uint64_t, uint32_t) override {
-            const HostSyncedAnim::Member members[2] = {{o.hero.get(), anim}, {o.guest, kGuestClass}};
+            const HostSyncedAnim::Member members[2] = {{o.hero.get(), anim}, {&o.guest, kGuestClass}};
             // The manager's settings in dev/yank-3's kick throws (frames 5335, 10103; +0xbb4 / +0xbb8 / +0xbbc / +0xc48 /
             // +0xc4c): anchor kind 1 (the state's mode), mode 2, 2, the guest as the anchor's participant, tag 1.
             SyncedSetup setup;
@@ -281,7 +312,7 @@ void HostSyncedThrow::reset() {
     Impl& m = *m_;
     m.active = m.requested = m.managed = m.begun = false;
     m.ped = 0;
-    m.guest = nullptr;
+    m.guest.real = nullptr;
     m.hero.reset();
 }
 
@@ -342,7 +373,9 @@ void HostSyncedThrow::step(const SyncedThrowFrame& f) {
         m.heroFrame();
         m.sync.update(f.dt);
         if (m.managed) {
-            f.guests->syncPlace(m.ped, m.sync.xformCopyOf(uint32_t(m.ped)));
+            const Mat4 placed = m.sync.xformCopyOf(uint32_t(m.ped));
+            f.guests->syncPlace(m.ped, placed);
+            m.guestPos = row(placed, 3);
             // The guest's release (the hero clip's SyncedAnimReleaseEvent): from here the ped is thrown.
             const float release = m.eventTime(kReleaseEvent);
             if (release >= 0.0f && m.g().LayerTime(0) >= release) m.letGo();
@@ -365,7 +398,6 @@ void HostSyncedThrow::exit(const SyncedThrowFrame& f) {
     m.letGo();
     m.active = m.begun = false;
     m.hero.reset();
-    m.guest = nullptr;
 }
 
 void HostSyncedThrow::drop(const SyncedThrowFrame& f) {
@@ -374,7 +406,6 @@ void HostSyncedThrow::drop(const SyncedThrowFrame& f) {
     m.letGo();
     m.active = m.requested = m.begun = false;
     m.hero.reset();
-    m.guest = nullptr;
 }
 
 bool HostSyncedThrow::active() const { return m_->active; }
