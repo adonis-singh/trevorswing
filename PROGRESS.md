@@ -33,6 +33,7 @@ Entries are dated and list evidence: test names and pass counts, recording sessi
   - Kill_v13 and Kill_v23 get no slow motion (the take's global scale is 1 for both); the other moves keep the stand-in window.
   - Finisher camera round ten merged: the camera clip's lens curve ported (clip_variable_oracle 1,323,296 cases, 0 mismatches; 29 of 30 worker mutants and 5 of 5 lead mutants caught) and hosted; the blend back is the follow camera's activation from the anim camera's view (no empty view live on Kill_v23).
   - User on the side by side 03 v2 / v3: the ped "placed wrong" at the landing (fixed, the clock), then "the moment the kick lands looks different. spider mans lands on their chest": open. Measured: the hero is 0.65 m low at the kick (0.47 / 0.78 / 1.10 m at frames 54 / 60 / 66 where the take has 1.12 / 1.42 / 1.74); claude-syncanim round eight is on it, with the manager's mid-move anchor events.
+  - The kick height is fixed (claude-syncanim round eight, lead review in its log): the finisher actions' HeroStateType stand-in carries the class's default image (anchor kind 1, mode 2) instead of zeros; live the hero is 1.11 / 1.41 / 1.72 m up at frames 54 / 60 / 66 of Kill_v23 (take 1.12 / 1.42 / 1.74). User on the side by side 03 v4: "yes now looks good".
 - Nothing here is verified. No row is promoted.
 
 ## 2026-10-11 — web shooter in the host; yank, finisher and synced-animation references; ports merged
