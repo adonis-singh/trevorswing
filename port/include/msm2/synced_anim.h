@@ -230,6 +230,14 @@ static_assert(sizeof(ComponentIter) == 0x20);
 constexpr uint32_t kAnchorModifierClass = 0xc24ea60;
 constexpr size_t kModifierFlags = 0x98;
 
+// SAAMFixedDistance (ClassInfo 0xb87de70, vtable 0x54bd9d0, 0xb0 bytes; port/syncanim/modifier.cpp). The component's fields as the exe reads them:
+// +0x10 the owner's entity record, +0x94 the end time of the clip range the travel is measured over (negative: the clip's end), +0x98 flags (bit 1
+// enabled, bit 0 initialised), +0xa0 / +0xa4 the configured horizontal / vertical distance (negative: that axis is left alone; the create call copies
+// them from the HeroStateType's modifier config +0x28 / +0x2c), +0xa8 / +0xac the factors Init derives from them.
+constexpr size_t kFixedDistanceSize = 0xb0, kFixedDistanceEntity = 0x10, kFixedDistanceEnd = 0x94, kFixedDistanceHorizontal = 0xa0,
+                 kFixedDistanceVertical = 0xa4, kFixedDistanceHorizontalScale = 0xa8, kFixedDistanceVerticalScale = 0xac;
+constexpr uint32_t kFixedDistanceType = 0xdfd5e633;  // the HeroStateType modifier object's type hash (+8)
+
 // The entity record the anim registry (0xba9da60) maps a handle to (0x28b6720): the manager reads its flags (+4,
 // bit 25 = 0x2000000), byte +0x36c, the graph pointer +0x50 and the embedded graph at +0x58.
 struct GraphOwnerView {
@@ -394,6 +402,18 @@ struct SyncedEnv {
   virtual const Mat4* ModifierSolve(void* mod, float dt, const SyncedAnimManager* m, const Mat4* anchor,
                                     void* owner) = 0;
 };
+
+// ---- SAAMFixedDistance (port/syncanim/modifier.cpp) ----------------------------------------------------------------------
+// vf +0x58 0x16eb460: the two factors from the owner's clip root travel over [clip time, end]. False: the owner's component is gone and the exe
+// destroys the modifier (0x29ba570(mod, 0)); the caller drops it.
+bool FixedDistanceInit(uint8_t* mod, SyncedAnimManager& m, SyncedEnv& env);
+// vf +0x50 0x16eb400 (called with the manager in r8): the modifier is enabled (flags bit 1) while its participant's flags bit 3 is set, and then forces
+// the manager's kind override to 0.
+void FixedDistanceEnable(uint8_t* mod, SyncedAnimManager& m);
+// vf +0x60 0x16eb600: the anchor with its translation replaced (when enabled) by the owner participant's locator2 translation plus the owner component's
+// accumulated root travel (+0x54c .. +0x554) scaled by the factors and turned by the owner object's frame. owner: the anim component the participant's
+// handle resolves to. The frame of an owner without an object is .data 0xa019980 / 0xa0199a0, the identity matrix at run time (the static image holds zeros).
+Mat4 FixedDistanceSolve(const uint8_t* mod, const SyncedAnimManager& m, const Mat4& anchor, const uint8_t* owner);
 
 // ---- the clip events (port/syncanim/clip_ranges.cpp) ---------------------------------------------------------------
 float EventTime(const EventList& list, uint32_t hash, float from, float to);                  // 0x3257200, -1 without

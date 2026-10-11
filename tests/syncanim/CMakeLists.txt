@@ -6,6 +6,8 @@ difftest(syncanim_participants_oracle participants_oracle.cpp)
 target_link_libraries(syncanim_participants_oracle PRIVATE swingoracle)
 difftest(syncanim_game_oracle game_oracle.cpp)
 target_link_libraries(syncanim_game_oracle PRIVATE swingoracle)
+difftest(syncanim_modifier_oracle modifier_oracle.cpp)
+target_link_libraries(syncanim_modifier_oracle PRIVATE swingoracle tsrec)
 difftest(syncanim_init_oracle init_oracle.cpp)
 target_link_libraries(syncanim_init_oracle PRIVATE swingoracle)
 # Replay of the anchor solve on the recorded calls of 0x36a25d0 (dev/enemyreact-2, -5, -6; hook sam_solve, and dev/finisher-feel-4: hook cc_solve).
