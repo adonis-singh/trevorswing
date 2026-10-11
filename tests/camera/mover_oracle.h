@@ -17,6 +17,7 @@ namespace moveroracle {
 
 struct Rng {
   uint64_t s;
+  bool nonFinite = true;  // false: f() never returns an infinity or a NaN (inputs of CRT math calls: a domain error in ucrtbase calls a kernel32 function the loader lacks)
   explicit Rng(uint64_t seed) : s(seed * 0x9e3779b97f4a7c15ull + 0x632be59bd9b4e019ull) {}
   uint64_t next() {
     uint64_t z = (s += 0x9e3779b97f4a7c15ull);
@@ -33,10 +34,10 @@ struct Rng {
       switch (next() % 6) {
         case 0: return 0.0f;
         case 1: return -0.0f;
-        case 2: return __builtin_bit_cast(float, 0x7fc00000u);
-        case 3: return __builtin_bit_cast(float, 0xffc00000u | uint32_t(next() & 0x3fffff));
-        case 4: return chance(50) ? INFINITY : -INFINITY;
-        default: return __builtin_bit_cast(float, uint32_t(next()));
+        case 2: return nonFinite ? __builtin_bit_cast(float, 0x7fc00000u) : 0.0f;
+        case 3: return nonFinite ? __builtin_bit_cast(float, 0xffc00000u | uint32_t(next() & 0x3fffff)) : -0.0f;
+        case 4: return nonFinite ? (chance(50) ? INFINITY : -INFINITY) : 1e-30f;
+        default: return nonFinite ? __builtin_bit_cast(float, uint32_t(next())) : uni(-1e-3f, 1e-3f);
       }
     }
     if (k < 30 && edges.size()) {

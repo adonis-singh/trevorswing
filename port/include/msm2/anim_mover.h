@@ -39,4 +39,31 @@ struct LookDirEnv {
 };
 void LookDirection(Mover& m, const uint8_t* def, LookDirEnv& e);
 
+// ---- the pose functions: vf15 0x99bad0, vf16 0x99bc00, the base vf14 0x33486e0 and vf14 0x99d0a0 (+ 0x99e7c0, 0x99e150) -------------------------------------------
+// The camera actor's node is the object at **(mover + 0x10): a 4x4 matrix at +0x0 and the axis lengths at +0x70 / +0x74 / +0x78 (0x3967b0 reads them
+// back as unit axes); nothing in these functions reads it without the Env.
+struct PoseEnv {
+  virtual ~PoseEnv() = default;
+  virtual const float* Node() = 0;                        // **(mover + 0x10), or null: 32 floats (matrix, axis lengths at floats 0x1c .. 0x1e)
+  virtual void SetNodeMatrix(const Mat4& m) = 0;          // 0x2cf6980(node, m) (only when Node() is non-null)
+  virtual void SetNodePosition(const Vec3& p) = 0;        // 0x2cf6a30(node, p) (only when Node() is non-null)
+  virtual void SetLens(float rad) = 0;                    // 0x2983b20(the actor's component 0xbae3190, lens)
+  virtual const float* CameraNodeMatrix() = 0;            // vf15: the component 0xbae3190 -> 0x2983930 -> its vf[0x58](buf): 16 floats, or null (none)
+  virtual Vec3 BaseDriverPosition() = 0;                  // vf15 without that node: 0x3348970
+  virtual bool HeroExists() = 0;                          // 0x28a8970(mover + 0x148) != 0
+  virtual const float* HeroMatrix() = 0;                  // **hero: the hero's transform (16 floats), or null (the identity at .data 0xa019980)
+  virtual bool Ray(const Vec3& from, const Vec3& to, float radius, float* frac, Vec3* normal) = 0;  // 0x2c00950(world, prof, from, to, mover + 0xbc), 0x2bf1a80, 0x2bf1960
+  virtual bool Cfg(int which) = 0;                        // .data bytes 0x9937338 (0), 0x9937339 (1)
+  virtual float GlobalScale() = 0;                        // .data 0x9f97430
+  virtual double SimDt() = 0;                             // .data 0xc10e6e8
+};
+// 0x99bad0 (vf15): the point the camera orbits: the offset at +0x2a8 in the camera node's frame.
+Vec3 DriverPosition(Mover& m, PoseEnv& e);
+// 0x99bc00 (vf16): casts from -> to; +0x268 / +0x274 get the end (or the hit) and the hit normal; returns the distance from `from` to the end (100 without a hit).
+float RayDistance(Mover& m, const Vec3& from, const Vec3& to, PoseEnv& e);
+// 0x33486e0 (base vf14): the distance weight at +0xac (a spring toward the free fraction of the driver-to-camera segment) and the camera node pulled to it.
+void BaseVf14(Mover& m, PoseEnv& e);
+// 0x99d0a0 (vf14) with 0x99e7c0: base vf14, the node matrix copied to +0x1a8, the lens, and the pull of the camera's aim toward the hero while +0xac < 1.
+void Vf14(Mover& m, PoseEnv& e);
+
 }  // namespace msm2::animcam

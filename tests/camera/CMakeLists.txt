@@ -47,3 +47,7 @@ add_test(NAME camera_modeb_oracle COMMAND camera_modeb_oracle)
 add_executable(anim_mover_lookdir_oracle anim_mover_lookdir_oracle.cpp)
 target_link_libraries(anim_mover_lookdir_oracle PRIVATE msm2port swingoracle)
 add_test(NAME anim_mover_lookdir_oracle COMMAND anim_mover_lookdir_oracle)
+
+add_executable(anim_mover_pose_oracle anim_mover_pose_oracle.cpp)
+target_link_libraries(anim_mover_pose_oracle PRIVATE msm2port swingoracle)
+add_test(NAME anim_mover_pose_oracle COMMAND anim_mover_pose_oracle)
