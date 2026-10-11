@@ -261,7 +261,7 @@ every frame while an anim camera runs: the mover image before and after = clip t
   MoveTowards) is gone. What stays a stand-in: **who starts a component and with which numbers** (feedback-1's: every finisher impact, scale and window from
   `camera_standard_combat.config`, Duration lead + tail, blends 0), one channel, no system events. The test replays the take's three components through the same class
   (`FinisherFeel::start` with the recorded prius): 282 frames, 212 equal to the bit, all but two transition frames within 0.03 of the take's frame or a neighbour.
-- **Not done: the finisher camera.** The take does not record the anim camera's pose (section 7.2), so no camera port can be checked against it; the host keeps the follow camera.
+- **The finisher camera** was not done in round five (the take did not record the anim camera's pose); round six's take did: sections 9 and 10.
 
 ## 9. Round six: the anim camera's per-frame pose (dev/finisher-feel-2, recon of 2026-10-11, A)
 

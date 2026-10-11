@@ -13,8 +13,10 @@
 // MoveTowards (timescale_oracle 1M cases; timescale_replay on the take: 138 component frames and 4356 resolves). The test replays the take's three
 // windows through the pieces below.
 // STAND-INS, each one a guess the next take (re/specs/enemyreact/finisher_feel.spec: ts_comp, cc_mupd) settles:
-//  - WHO STARTS THE COMPONENT, AND WHEN. MSM2's creator of the component and its per-move numbers were not found (ts_start 0x2daf1b0 was never
-//    called; no clip event carries them). The host starts one at every impact of a finisher move (selector bit 0) when the clip's time reaches
+//  - WHO STARTS THE COMPONENT, AND WHEN. MSM2 creates it from an EVENT (handler 0x2daf370 on the time scale system, return address 0x2daf406 of the factory
+//    0x28a42c0, dev/finisher-feel-2 ts_comp: the event carries a TimeScaleRampedPrius), but who posts the event and the per-move numbers' source were not found
+//    (ts_start 0x2daf1b0 was never called; no clip event of the moves carries them; docs/re/finisher-feel.md section 9.2). Kill_v11's numbers (0.05 / 0.3 / 0.5 / 0.5,
+//    exponents 0.5 / 0.15, two windows) are known too. The host starts one at every impact of a finisher move (selector bit 0) when the clip's time reaches
 //    impact - lead, with Duration lead + tail and blends of 0 (feedback-1's shape) and the scale of the install's kill camera config
 //    (CombatCameraConfig.LastEnemyKillCameras.DefaultMeleeAttack ProceduralTimeScale.TimeScale; lead / tail are TimeScale.In.Start / .End, a
 //    coincidence of values the take supports). Kill_v6's and Kill_Heavy_v1's numbers (above) are known but not selected per move: the host
