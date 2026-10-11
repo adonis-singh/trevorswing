@@ -6,10 +6,11 @@ the pad set from the recording as it is written (closed loop, so the take does n
 
 Steps (each first walks to within its reach of the nearest target, facing it):
   x@G*N        N taps of X, G seconds apart (reach 1.6 m)       mash*N     N taps of X 0.1 s apart
+  xalt@G*N     as x@G, the stick held toward the nearest and the second nearest target in turn (a new target per hit)
   xhold        X held 0.5 s (the launcher)                      y / yhold  Y tap (web strike) / held 0.6 s (yank), 8 m
   rb*N         N taps of RB 0.3 s apart (8 m)                   rbhold     RB held 0.9 s (the charged shot), 8 m
   finisher     Y+B (reach 3 m)                                   b          B tap           wait:S   S seconds, pad idle
-The spec must hold the nav hooks of re/specs/enemyreact/fight.spec (nav_hero, nav_cam, wt_upd); they are added when
+The spec must hold the nav hooks of re/specs/enemyreact/fight.spec (nav_hero, nav_cam2, wt_upd); they are added when
 missing. Writes data/recordings/<session>/{rec.bin, union.spec, session.json, fight.log, shots/}.
 """
 import argparse
@@ -25,15 +26,19 @@ from ctl import Ctl, winpath
 
 B = msm2.BUTTONS
 NAV = msm2.REPO / "re/specs/enemyreact/fight.spec"
-NAV_HOOKS = ("nav_hero", "nav_cam", "wt_upd")
+NAV_HOOKS = ("nav_hero", "nav_cam2", "wt_upd")
 
 
 class Tail:
     """The newest dumps of chosen hooks from a rec.bin that is still being written (harness/RECORDING_FORMAT.md)."""
 
     def __init__(self, path: Path):
+        for _ in range(200):  # the hook writes the header with the first flush
+            if path.exists() and path.stat().st_size >= 32:
+                break
+            time.sleep(0.05)
         self.f = open(path, "rb")
-        assert self.f.read(8) == b"TSREC001"
+        assert self.f.read(8) == b"TSREC001", f"{path}: no recording header"
         self.f.seek(32)
         self.names, self.labels = {}, {}
         self.hero = self.cam = None
@@ -72,7 +77,7 @@ class Tail:
             elif kind == 3:
                 hid, phase = struct.unpack_from("<IB", body, 0)
                 name = self.names.get(hid)
-                if name not in NAV_HOOKS or phase != 0:
+                if name not in NAV_HOOKS or phase != (1 if name == "nav_cam2" else 0):
                     continue
                 self.frame, = struct.unpack_from("<Q", body, 20)
                 nd, = struct.unpack_from("<H", body, 36)
@@ -85,7 +90,8 @@ class Tail:
                     o += ln
                 if name == "nav_hero" and "xf" in got:
                     self.hero = struct.unpack_from("<16f", got["xf"][1])
-                elif name == "nav_cam" and "cam" in got:
+                elif name == "nav_cam2" and "cam" in got:
+                    # The follow camera after its update 0x999a50: rows X, Y, Z (forward), position.
                     self.cam = struct.unpack_from("<16f", got["cam"][1])
                 elif name == "wt_upd" and "xf" in got and "c" in got:
                     m = struct.unpack_from("<16f", got["xf"][1])
@@ -125,8 +131,8 @@ def main() -> None:
     c = Ctl(timeout=60)
     say("load", c.cmd(f"load {winpath(out / 'union.spec')}"))
     c.cmd("rec_start " + a.session.replace("/", "\\"))
-    tail = Tail(out / "rec.bin")
     shots = 0
+    tail = None
 
     def live(buttons=0, lt=0, rt=0, lx=0, ly=0) -> None:
         c.cmd(f"live {buttons:#x} {lt} {rt} {int(lx)} {int(ly)} 0 0")
@@ -140,38 +146,68 @@ def main() -> None:
             say("shot failed", e)
 
     def nearest():
+        """(horizontal distance, dx, dz) of the nearest target on the hero's level (within 4 m of his height), else of
+        the nearest one anywhere (the save starts him on a perch above the yard)."""
         tail.poll()
         if not tail.hero:
             return None
         hx, hy, hz = tail.hero[12:15]
-        best = None
+        level = other = None
         for frame, (x, y, z) in tail.targets.values():
             if tail.frame - frame > 30:
                 continue  # not updated lately: gone
             d = math.hypot(x - hx, z - hz)
-            if d < 0.3 or abs(y - hy) > 4 or d > 60:
-                continue  # the hero's own target component, another floor, too far
-            if best is None or d < best[0]:
-                best = (d, x - hx, z - hz)
-        return best
+            if d < 0.3 and abs(y - hy) < 1 or d > 150:
+                continue  # the hero's own target component, too far
+            cand = (d, x - hx, z - hz)
+            if abs(y - hy) <= 4:
+                level = cand if level is None or d < level[0] else level
+            else:
+                other = cand if other is None or d < other[0] else other
+        return level or other
 
-    def approach(reach: float, timeout: float = 12.0) -> bool:
+    def toward(rank: int):
+        """The stick (lx, ly) that points at the rank-th nearest target on the hero's level, or None."""
+        tail.poll()
+        if not tail.hero or not tail.cam:
+            return None
+        hx, hy, hz = tail.hero[12:15]
+        near = sorted((math.hypot(x - hx, z - hz), x - hx, z - hz) for frame, (x, y, z) in tail.targets.values()
+                      if tail.frame - frame <= 30 and abs(y - hy) <= 4 and math.hypot(x - hx, z - hz) >= 0.3)
+        if len(near) <= rank:
+            return None
+        _, dx, dz = near[rank]
+        lx = -(dx * tail.cam[0] + dz * tail.cam[2])
+        ly = dx * tail.cam[8] + dz * tail.cam[10]
+        k = 32000 / max(math.hypot(lx, ly), 1e-6)
+        return lx * k, ly * k
+
+    def approach(reach: float, timeout: float = 60.0) -> bool:
         end = time.time() + timeout
+        best, since = 1e9, time.time()
         while time.time() < end:
             n = nearest()
             if not n or not tail.cam:
                 time.sleep(0.05)
                 continue
             d, dx, dz = n
-            rx_, rz_ = tail.cam[0], tail.cam[2]     # camera right (row 0), xz
-            fx_, fz_ = tail.cam[8], tail.cam[10]    # camera forward (row 2), xz
-            lx, ly = dx * rx_ + dz * rz_, dx * fx_ + dz * fz_
+            # Stick to world, measured on dev/combo-cadence-1 (mean cosine 0.85 between the hero's motion and
+            # -lx * row 0 + ly * row 2 of the follow camera).
+            lx = -(dx * tail.cam[0] + dz * tail.cam[2])
+            ly = dx * tail.cam[8] + dz * tail.cam[10]
             k = 32000 / max(math.hypot(lx, ly), 1e-6) * (1.0 if d > reach + 1 else 0.45)
             if d <= reach:
                 live(lx=lx * k * 0.3, ly=ly * k * 0.3)  # a touch of stick: face it
                 time.sleep(0.12)
                 live()
                 return True
+            if d < best - 0.3:
+                best, since = d, time.time()
+            elif time.time() - since > 1.5:
+                # not getting closer (a perch, a ledge, a kerb): jump toward it
+                live(buttons=B["A"], lx=lx * k, ly=ly * k)
+                time.sleep(0.1)
+                best, since = d, time.time()
             live(lx=lx * k, ly=ly * k)
             time.sleep(0.03)
         live()
@@ -183,7 +219,13 @@ def main() -> None:
         live()
 
     try:
+        tail = Tail(out / "rec.bin")
+        f0 = int(c.cmd("frame"))
         time.sleep(2.0)
+        fps = (int(c.cmd("frame")) - f0) / 2.0
+        say(f"game at {fps:.0f} fps with the hooks")
+        if fps < 30:
+            raise SystemExit("the hooks stall the game: a hook on a hot function without its `callers` filter")
         for step in a.plan.split(","):
             name, _, count = step.partition("*")
             name, _, arg = name.partition("@")
@@ -191,13 +233,19 @@ def main() -> None:
             if name.startswith("wait:"):
                 time.sleep(float(name[5:]))
                 continue
-            reach = {"x": 1.6, "mash": 1.6, "xhold": 1.6, "finisher": 3.0, "b": 3.0}.get(name, 8.0)
+            reach = {"x": 1.6, "xalt": 1.6, "mash": 1.6, "xhold": 1.6, "finisher": 3.0, "b": 3.0}.get(name, 8.0)
             ok = approach(reach)
             tail.poll()
             say(f"step {step} frame {tail.frame} reached={ok} nearest={nearest()}")
             shot(step.replace("@", "_").replace("*", "x") + "_a")
-            for _ in range(n):
-                if name == "x":
+            for i in range(n):
+                if name == "xalt":
+                    st = toward(i % 2) or (0, 0)
+                    live(buttons=B["X"], lx=st[0], ly=st[1])
+                    time.sleep(0.06)
+                    live(lx=st[0], ly=st[1])
+                    time.sleep(max(float(arg) - 0.06, 0.0))
+                elif name == "x":
                     tap(B["X"]); time.sleep(max(float(arg) - 0.06, 0.0))
                 elif name == "mash":
                     tap(B["X"]); time.sleep(0.04)
