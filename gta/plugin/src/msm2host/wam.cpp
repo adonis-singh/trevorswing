@@ -331,6 +331,7 @@ struct HostWam::Engine final : wam::WamPickerEngine {
         if (!reinterpret_cast<const Actor*>(a)->ped) throw std::logic_error("HostWam: the hero's anim graph drivers (0x3258070)");
         return false;
     }
+    msm2::finisher::TrackerEnv* FinisherEnv() override { return o.fin_.get(); }
     wam::WamSystem& System() override { return *o.sys_; }
     msm2::input::ButtonCache& Buttons() override { return o.hero_.buttons(); }
     float StickAmount() override { return o.hero_.stickAmount(); }
@@ -378,7 +379,13 @@ struct HostWam::Engine final : wam::WamPickerEngine {
     void targetList(uint8_t* list, uint32_t id, bool (*f)(const wt::Picker&, uint32_t, wt::TargetList&, wt::World&));
     uint64_t TargetGraph(const uint8_t*) override { return 0; }  // 0xfddd50: a hunter's prius +0x14 is 0
     bool HasTargetRecords() override { return true; }            // [cache+0x210]: present at every query
-    const float* TargetRecord190(uint32_t) override { notHosted("0xfbe9c0 ([cache+0x210] records)"); }
+    // STAND-IN for the target record's two floats (+0x190: the anim variety's time since this target last saw its variety
+    // class; dev/wamtgt takes show (5.377, 5.825) and (1e30, 5.374)): the host keeps no variety history per target, so
+    // every target answers "never", 1e30, which no variety's limit excludes (0xfdb4d0's cooldown test).
+    const float* TargetRecord190(uint32_t) override {
+        static const float kNever[2] = {1e30f, 1e30f};
+        return kNever;
+    }
     // 0xfb8d00's packet to the target's HitReactGame 0x69a3d0: the hunters accepted it in every call of
     // dev/enemyreact-12 (accept1.spec: 7 of 7, their reaction behavior's vf26).
     bool TargetReachable(uint32_t, uint64_t) override { return true; }
@@ -431,14 +438,18 @@ struct HostWam::Engine final : wam::WamPickerEngine {
         return reinterpret_cast<const uint8_t*>(reinterpret_cast<const Actor*>(a)->xf);
     }
     bool DriverCheck(uint64_t, uint32_t) override { notHosted("0x3258070 (an actor's anim driver)"); }
-    bool Setting6c2978() override { notHosted("0x1613060"); }
-    int32_t Web1069210() override { notHosted("0x1069210"); }
-    bool Web10699a0() override { notHosted("0x10699a0"); }
-    bool HasWeb78() override { notHosted("[cache+0x78]"); }
-    bool Web10ede10(uint32_t) override { notHosted("0x10ede10"); }
-    bool HasEf70() override { notHosted("[cache+0x70]"); }
-    bool Ef6830() override { notHosted("0xef6830"); }
-    bool Ef6860() override { notHosted("0xef6860"); }
+    // The anim variety filters (WamPickerEngine's hero checks; moves.cpp 0xfdb4d0): STAND-INS, no take reached them (the X
+    // combos' varieties name none): the option byte of 0x1613060 off, Peter's HeroCharacterManager present and its
+    // character type 1 (UserHost::CharacterType), no web-character flag (0x10699a0), no equipped gadget (0x10ede10: Phase 1
+    // has no gadget kit) and none of the [cache+0x70] component's abilities.
+    bool Setting6c2978() override { return false; }
+    int32_t Web1069210() override { return 1; }
+    bool Web10699a0() override { return false; }
+    bool HasWeb78() override { return true; }
+    bool Web10ede10(uint32_t) override { return false; }
+    bool HasEf70() override { return false; }
+    bool Ef6830() override { return false; }
+    bool Ef6860() override { return false; }
 
     uint32_t CurrentAnim() override { return o.hero_.currentAnim(); }
     uint32_t AcquireAnim(uint32_t cls) override { return o.hero_.probeAnim(cls); }
@@ -506,8 +517,9 @@ struct HostWam::TargetWorld final : wt::World, wt::ContextWorld {
         t->moverGround = Get<float>(x.mover, 0x6dc);
         t->moverHeight = Get<float>(x.mover, 0x6e0);
         t->hasMoverManager = true;
-        // No BotStateKnockUpCommunicator, WAMFinisherStateTracker or hover on a ped (MSM2's bot states); the
-        // WAMTarget image's bias blocks are zero.
+        // The ped's WAMFinisherStateTracker is HostFinisher's. No BotStateKnockUpCommunicator or hover on a ped (MSM2's
+        // bot states); the WAMTarget image's bias blocks are zero.
+        t->hasFinisherTracker = true;
     }
     bool Visible(wt::Actor) override { throw std::logic_error("HostWam: the awareness test without the hero's awareness"); }
     bool HeroAwareness() override { return false; }  // picker +0x58's AwarenessTargetability never resolved (289/289)
@@ -535,7 +547,7 @@ struct HostWam::TargetWorld final : wt::World, wt::ContextWorld {
         const uint8_t* u = reinterpret_cast<const uint8_t*>(&o.user_);
         return (u[0x16d] & 1) && u[0xb8];
     }
-    bool FinisherAllowed(wt::Actor, uint32_t) override { throw std::logic_error("HostWam: a ped's finisher tracker"); }
+    bool FinisherAllowed(wt::Actor a, uint32_t level) override { return o.fin_->canFinish(a, level); }
     // HeroRangedTargetProcessor 0x10ddb10: the host has no ranged target processor; its answer for a handle it does not
     // track is 0. It is read only with a filter key and a WAMTarget, where it gates the bias blocks (zero on a ped).
     float RangedValue(uint32_t) override { return 0.0f; }
@@ -673,7 +685,7 @@ struct HostWam::UserHost final : wu::WamUserHost {
     uint32_t ComboMode() override { return 1; }  // global 0x99c9b50
     int FinisherStorageBase() override { throw std::logic_error("HostWam: 0x106d3f0 (combo mode 0 only)"); }
     bool HasExtraFinisherStoragePerk() override { return false; }  // no config grants it
-    wu::SpiderAssault& Assault() override { return o.assault_; }
+    wu::SpiderAssault& Assault() override { return reinterpret_cast<wu::SpiderAssault&>(o.fin_->focus()); }  // the manager's image
     bool HasItem(uint64_t id) override {
         for (uint64_t s : wu::kPeterTowerSkills)
             if (s == id) return true;
@@ -685,18 +697,25 @@ struct HostWam::UserHost final : wu::WamUserHost {
     bool SuitPowerBit() override { return false; }
     bool CharacterCheck10688b0() override { return false; }
     bool AbilityLocked(uint32_t index) override { return o.hero_.abilityLocked(index); }
-    // The finisher side of a move start (0xfba4f0 runs only for kActiveFinisher moves: none in the fights).
+    // The finisher side of a move start (0xfba4f0 runs for kActiveFinisher moves) and the lock-on update.
     bool TargetExists(uint32_t t) override { return o.actorOf(t) != 0; }
-    bool TargetFinisherLevel(uint32_t, uint32_t*) override { notHosted("WAMFinisherStateTracker (finishers)"); }
-    bool TargetFinisherLocked(uint32_t) override { notHosted("0xfc4cc0 (finishers)"); }
-    float TargetMarkerHeight(uint32_t) override { notHosted("lock markers"); }
-    void PostTargetFinisher(uint32_t, uint8_t) override { notHosted("message 0xa8b23d43 (finishers)"); }
-    void PostSelfTarget(uint32_t) override { notHosted("message 0x259ccc86 (finishers)"); }
-    void PostSelf(uint32_t) override { notHosted("hero messages (finishers)"); }
+    bool TargetFinisherLevel(uint32_t t, uint32_t* level) override { return o.fin_->level(o.actorOf(t), level); }
+    bool TargetFinisherLocked(uint32_t t) override { return o.fin_->locked(o.actorOf(t)); }
+    // STAND-IN: the WAMTarget's marker height (0xfdd7f0, the prompt's effect): the value MSM2 gives an actor without one.
+    float TargetMarkerHeight(uint32_t) override { return 2.0f; }
+    // STAND-IN: the messages a finisher posts (0xa8b23d43 to the target, 0x259ccc86 / 0xfbcbf4a2 / 0xe1f35ae4, the lock-on
+    // 0xf1d2f487 / 0x2f70cc77): their listeners are MSM2's bots (the target's finisher reaction: the ped's is GTA's), HUD,
+    // audio and stats, none on the host.
+    void PostTargetFinisher(uint32_t, uint8_t) override {}
+    void PostSelfTarget(uint32_t) override {}
+    void PostSelf(uint32_t) override {}
+    void PostFinisherHitSelf(uint32_t) override {}
+    void PostFinisherHitTarget(uint32_t) override {}
+    // STAND-IN: the actor event 0x338b410(hero, 0xab, 0) (a combat stat / audio event): no consumer on the host.
+    void ActorEvent(uint32_t) override {}
     bool FirstAttackHook() override { return true; }  // [cache+0x150] present: 0xf10c30 runs and answers true
-    void ActorEvent(uint32_t) override { notHosted("0x338b410 (finishers)"); }
     void ComboEffect(int) override {}  // 0xa96b90: the combo's screen effect (no consumer on the host)
-    void SpendFocus(float) override { notHosted("0x10f1ed0 (finishers)"); }
+    void SpendFocus(float amount) override { o.fin_->spend(amount); }  // 0x10f1ed0(manager, amount, 10, "Used Finisher")
     void HudLock(bool) override {}     // the lock-on HUD (no HUD on the host)
     bool HasChainFinisherPerk() override { return false; }
     bool CombatCameraHold() override { notHosted("CombatCameraManager 0x103a550"); }
@@ -716,10 +735,28 @@ struct HostWam::UserHost final : wu::WamUserHost {
         if (reinterpret_cast<const uint8_t*>(m)[0x1b8] & 4) notHosted("a move with its own defs (+0x1b8 bit 2)");
         if (Get<int32_t>(m->def, 0x268 + 0x38) == 1) notHosted("an IronArms damage source (0xfbda90)");
     }
-    bool LockQuery(LockResult*) override { notHosted("the lock-on query (not in combo)"); }
+    bool FirstAttackHookEnd() override { return true; }  // 0xf10b70([cache+0x150], 0.0, 0): the hook's consumer is not hosted
+    // 0xfc5590(&q) and 0xfc7740([cache+0x208], &q, 0, 0, 0, 0x2c4, 0): the finisher prompt's target list.
+    bool LockQuery(LockResult* r) override {
+        st::WamAttack q;
+        std::memset(&q, 0, sizeof q);
+        q.start = -1.0f;
+        q.f08 = 0xe819c15e;
+        auto& wq = reinterpret_cast<wam::WamQuery&>(q);
+        const bool ok = wam::PickerQuery(*o.picker_, wq, 0, 0, 0, 0x2c4, nullptr, *o.engine_);
+        r->targets[0] = wq.targets[0];
+        r->targets[1] = wq.targets[1];
+        r->count = wq.targetCount;
+        r->handle = wq.aim;
+        const wam::WamMove* m = wam::MoveOf(*o.sys_, wq.move);
+        const uint8_t* mb = reinterpret_cast<const uint8_t*>(m);
+        r->special = m && ((mb[0x1b8] & 4) ? mb[0x194] != 0 : m->def[0x2c4] != 0);
+        return ok;
+    }
     bool MarkerRule() override { return true; }  // byte 0x99c9b74
-    uint32_t SpawnMarker(uint32_t, float) override { notHosted("lock markers"); }
-    void StopEffect(uint32_t) override { notHosted("lock markers"); }
+    // STAND-IN: the lock markers (0xdf59d0 / 0xdf7820: a prompt effect on the target); no effect on the host.
+    uint32_t SpawnMarker(uint32_t, float) override { return ++o.markerSerial_; }
+    void StopEffect(uint32_t) override {}
 };
 
 uint32_t HostWam::TargetWorld::FinisherLevel() { return wu::ComboCount(o.user_, *o.userHost_); }
@@ -798,8 +835,8 @@ struct HostWam::Melee final : ml::MeleeEnv {
     // The packet: no boss, finisher tracker, combat camera, web character, perks, storm bringer or damage modifier
     // on Peter in these saves (the hit's packet answers of dev/wamtgt-3: none of them asked).
     bool TargetIsBoss(uint64_t) override { return false; }
-    bool FinisherDamage(uint64_t, float*) override { return false; }
-    bool FinisherReady(uint64_t) override { return false; }
+    bool FinisherDamage(uint64_t a, float* amount) override { return o.fin_->damageScale(a, amount); }  // 0xfc4440
+    bool FinisherReady(uint64_t a) override { return o.fin_->flatDamage(a); }                             // 0xfc4570
     bool CombatCameraOn(uint32_t) override { return false; }
     bool HasWeb78() override { return true; }  // [cache+0x78] HeroCharacterManager
     bool Web1069900() override { notHosted("0x1069900"); }
@@ -944,7 +981,7 @@ struct HostWam::Melee final : ml::MeleeEnv {
     bool HasUser() override { return true; }
     void PickerHitStamp() override {}  // 0xfca1d0: the picker's lock-on component (+0x5c) does not resolve
     void Comp54End() override {}
-    void UserFinisherHit() override { notHosted("0xfba930 (finishers)"); }
+    void UserFinisherHit() override { wu::FinisherHit(o.user_, *o.userHost_); }
     bool RageHit() override { return false; }  // [cache+0x220]: no rage component
     void HudHitWindow() override {}            // the HUD (no HUD on the host)
     // The hero's hit react settings (HeroHitReact [cache+0x90], ability lock [cache+0x60]): their start is a no-op
@@ -964,7 +1001,7 @@ struct HostWam::Melee final : ml::MeleeEnv {
     // 0x10f8770([cache+0x1a0]): the traversal strike's tracker the flight starts (0x10f8ca0, HostWebStrike) and the move's
     // end resets; the host has no such component (neither side sets it).
     void TraversalStrikeEnd() override {}
-    void UserFinisherEnd() override { notHosted("0xfba8e0 (finishers)"); }
+    void UserFinisherEnd() override { wu::FinisherEnd(o.user_, *o.userHost_); }
     void IronArmsEnd() override { throw std::logic_error("HostWam: IronArms"); }
     void MegaVenomBlastEnd() override { throw std::logic_error("HostWam: MegaVenomBlast"); }
     bool TimeScaleActive(uint32_t) override { return true; }  // the time scale channels (no slow motion on the host)
@@ -986,8 +1023,8 @@ void HostWam::hitWindowEnd() { ml::HitWindowEnd(mgr_, *melee_); }
 
 // ---- HostWam ------------------------------------------------------------------------------------------------------
 
-HostWam::HostWam(const std::string& twam, const std::string& meleeCfg, WamHero& hero)
-    : hero_(hero), graph_(readFile(twam), kPeterGraph), meleeCfg_(readFile(meleeCfg)) {
+HostWam::HostWam(const std::string& twam, const std::string& meleeCfg, WamHero& hero, const FinisherInstall& finisher)
+    : hero_(hero), graph_(readFile(twam), kPeterGraph), meleeCfg_(readFile(meleeCfg)), fin_(std::make_unique<HostFinisher>(finisher)) {
     if (meleeCfg_.size() != 0xf88) throw std::runtime_error("HostWam: " + meleeCfg + " is not a 0xf88-byte HeroMeleeConfig");
     meleeConfig_.defaultMelee = rangeAt(meleeCfg_, 0x30);
     meleeConfig_.groundToAir = rangeAt(meleeCfg_, 0xa8);
@@ -1093,12 +1130,8 @@ void HostWam::reset(double now) {
     std::memcpy(cfg.f3c, &kPeterGraph, 8);  // the WAMNodeGraph reference: Peter's graph (user +0xc0 / +0xc8)
     cfg.parkourPersist = kParkourPersist;
     wu::ApplyConfig(user_, &tags_, &cfg);
-    assault_ = {};
-    assault_.bars[0] = {kFocusBar0, 100.0f};
-    assault_.bars[1] = {0.0f, 100.0f};
-    assault_.bars[2] = {0.0f, 100.0f};
-    assault_.barCount = 3;
-    assault_.fd9 = 0x18;
+    fin_->reset(kFocusBar0);  // HeroSpiderAssaultManager and the peds' trackers
+    markerSerial_ = 0;
 
     std::memset(tpick_.get(), 0, sizeof *tpick_);
     wt::PickerActivate(*tpick_);  // its component's activation vf0 0xfacb00
@@ -1157,6 +1190,14 @@ void HostWam::frame(double inputNow, double now, float dt, std::vector<WorldPed>
     e.noAttackTiming = 0;
     e.gameMode = kGameMode;
     e.recordsOff = 0;
+    // The peds' WAMFinisherStateTrackers: the batch update 0xfc3c10 (the hero's HeroWAMUser: user +0x10 its actor).
+    Put<uint64_t>(reinterpret_cast<uint8_t*>(&user_), 0x10, reinterpret_cast<uint64_t>(actors_[0].get()));
+    std::vector<HostFinisher::Ped> fp;
+    for (size_t i = 1; i < actors_.size(); ++i) {
+        Actor& a = *actors_[i];
+        fp.push_back({a.ped, reinterpret_cast<uint64_t>(&a), a.wamTarget, a.info.health, a.info.dead});
+    }
+    fin_->frame(fp, now, dt, user_, hero_.combatState() == 3);
 }
 
 void HostWam::update() {
@@ -1205,9 +1246,20 @@ bool HostWam::start(uint32_t move, uint32_t flags) {
 }
 
 void HostWam::deliverDamage() {
+    const size_t before = hits_.size();
     delivering_ = true;
     ml::DeliverDamage(mgr_, *melee_);
     delivering_ = false;
+    // STAND-IN for the focus reward of a connected hit (MSM2's 0x1093480): Energies.MeleeDefault per hit and DefaultKill
+    // for the kill (the one-hit rule or GTA's health, as the kill check); a finisher move rewards nothing (finisher_host.h).
+    const wam::WamMove* m = wam::MoveOf(*sys_, mgr_.move);
+    const bool finisher = m && (m->selector & 1);
+    for (size_t i = before; !finisher && i < hits_.size(); ++i) {
+        const WamHit& h = hits_[i];
+        const Actor* a = actor(pedHandle(h.ped));
+        const bool kill = g_oneHit || (a && a->info.health - h.packet.amount <= kPedDeadHealth);
+        fin_->reward(kill);
+    }
 }
 
 void HostWam::endMove() { ml::EndMove(mgr_, *melee_); }

@@ -21,6 +21,7 @@
 #include "msm2/melee_manager.h"
 #include "msm2/melee_swing_hunter.h"
 #include "msm2/melee_transition.h"
+#include "finisher_host.h"
 #include "msm2/animgraph.h"
 #include "msm2/state_melee_air.h"
 #include "msm2/state_melee_land.h"
@@ -93,7 +94,7 @@ std::vector<std::string> takeWamStarts();
 class HostWam {
 public:
     // twam: Peter's WAM graph snapshot; meleeCfg: his HeroMeleeConfig image (0xf88, gta/plugin/tools/wam_config.py).
-    HostWam(const std::string& twam, const std::string& meleeCfg, WamHero& hero);
+    HostWam(const std::string& twam, const std::string& meleeCfg, WamHero& hero, const FinisherInstall& finisher);
     ~HostWam();
     // A new traversal (the hero components' activation): picker, user, tags, target picker, pool and melee manager as
     // constructed.
@@ -144,6 +145,7 @@ public:
     msm2::state::WamPicker& picker() { return *picker_; }
     msm2::wamuser::HeroWAMUser& user() { return user_; }
     msm2::melee::MeleeManager& meleeManager() { return mgr_; }
+    HostFinisher& finisher() { return *fin_; }
     msm2::melee::MeleeEnv& meleeEnv();
     // Actors: 0 none; the hero's handle; a ped's handle and transform (MSM2's [actor] object).
     uint32_t heroHandle() const;
@@ -195,7 +197,7 @@ private:
     std::unique_ptr<msm2::state::WamPicker> picker_;
     msm2::wamuser::HeroWAMUser user_{};
     msm2::wamuser::ComboTagTracker tags_{};
-    msm2::wamuser::SpiderAssault assault_{};
+    std::unique_ptr<HostFinisher> fin_;              // the peds' finisher trackers and the hero's focus bars
     std::unique_ptr<msm2::wamtarget::Picker> tpick_;
     std::vector<uint8_t> finder_;                    // WAMCollisionFinder [picker +0x50] (records +0x50, 8 x 0x1b0)
     msm2::melee::MeleeManager mgr_{};
@@ -212,6 +214,7 @@ private:
     std::unordered_map<int, uint32_t> pedHandles_;   // a ped keeps its handle while it is listed
     std::unordered_map<int, msm2::wamuser::ComboTagTracker> pedTags_;  // the peds' WAMComboTagTrackers
     uint32_t nextHandle_ = 2;
+    uint32_t markerSerial_ = 0;                      // the lock markers' effect ids (SpawnMarker)
 };
 
 }  // namespace msm2host

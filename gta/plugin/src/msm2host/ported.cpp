@@ -358,7 +358,8 @@ public:
         msm2::abilitylock::ApplyMoves(lock_, moveMask);
         jumpEnv_.o = this;
         wamHero_.o = this;
-        wam_ = std::make_unique<HostWam>(tuningDir + "wam_peter.twam", tuningDir + "hero_meleeconfig.bin", wamHero_);
+        wam_ = std::make_unique<HostWam>(tuningDir + "wam_peter.twam", tuningDir + "hero_meleeconfig.bin", wamHero_,
+                                          dynamic_cast<FinisherAnim&>(anim).finisherInstall());
         hitTun_ = loadHitReactTuning(tuningDir + "hitreact.tshr");
         bodyTun_ = loadHeroBodyTuning(tuningDir + "herobody.tshb");
         loadThreatTuning(tuningDir + "threat.tsth", threatTun_);

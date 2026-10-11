@@ -22,12 +22,12 @@ if(NOT CMAKE_CROSSCOMPILING)
   add_test(NAME camera_seed_oracle COMMAND camera_seed_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe
                                            ${CMAKE_SOURCE_DIR}/data/gta/tuning/camera.tct5)
 endif()
-add_executable(air_host air_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/aimmanager.cpp ${MSM2HOST}/air.cpp ${MSM2HOST}/dodge.cpp ${MSM2HOST}/threat_host.cpp ${MSM2HOST}/swing_anim_graph.cpp ${MSM2HOST}/answers.cpp ${MSM2HOST}/surface.cpp ${MSM2HOST}/fallproc.cpp ${MSM2HOST}/predict.cpp ${MSM2HOST}/perks.cpp ${MSM2HOST}/airtrick.cpp ${MSM2HOST}/tminput.cpp ${MSM2HOST}/overledge.cpp ${MSM2HOST}/camera.cpp ${MSM2HOST}/swing_anim_standin.cpp ${MSM2HOST}/wam.cpp)
+add_executable(air_host air_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/aimmanager.cpp ${MSM2HOST}/air.cpp ${MSM2HOST}/dodge.cpp ${MSM2HOST}/threat_host.cpp ${MSM2HOST}/swing_anim_graph.cpp ${MSM2HOST}/answers.cpp ${MSM2HOST}/surface.cpp ${MSM2HOST}/fallproc.cpp ${MSM2HOST}/predict.cpp ${MSM2HOST}/perks.cpp ${MSM2HOST}/airtrick.cpp ${MSM2HOST}/tminput.cpp ${MSM2HOST}/overledge.cpp ${MSM2HOST}/camera.cpp ${MSM2HOST}/swing_anim_standin.cpp ${MSM2HOST}/wam.cpp ${MSM2HOST}/finisher_host.cpp)
 target_include_directories(air_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(air_host PRIVATE msm2port tsrec)
 add_test(NAME air_host COMMAND air_host ${TS_RECORDINGS_DIR} ${TS_TESTSET} ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tsair20)
 
-add_executable(airdive_host airdive_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/aimmanager.cpp ${MSM2HOST}/air.cpp ${MSM2HOST}/dodge.cpp ${MSM2HOST}/threat_host.cpp ${MSM2HOST}/swing_anim_graph.cpp ${MSM2HOST}/answers.cpp ${MSM2HOST}/surface.cpp ${MSM2HOST}/fallproc.cpp ${MSM2HOST}/predict.cpp ${MSM2HOST}/perks.cpp ${MSM2HOST}/airtrick.cpp ${MSM2HOST}/tminput.cpp ${MSM2HOST}/overledge.cpp ${MSM2HOST}/camera.cpp ${MSM2HOST}/wam.cpp)
+add_executable(airdive_host airdive_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/aimmanager.cpp ${MSM2HOST}/air.cpp ${MSM2HOST}/dodge.cpp ${MSM2HOST}/threat_host.cpp ${MSM2HOST}/swing_anim_graph.cpp ${MSM2HOST}/answers.cpp ${MSM2HOST}/surface.cpp ${MSM2HOST}/fallproc.cpp ${MSM2HOST}/predict.cpp ${MSM2HOST}/perks.cpp ${MSM2HOST}/airtrick.cpp ${MSM2HOST}/tminput.cpp ${MSM2HOST}/overledge.cpp ${MSM2HOST}/camera.cpp ${MSM2HOST}/wam.cpp ${MSM2HOST}/finisher_host.cpp)
 target_include_directories(airdive_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(airdive_host PRIVATE msm2port tsrec)
 add_test(NAME airdive_host COMMAND airdive_host ${TS_RECORDINGS_DIR} ${TS_TESTSET} ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tsair20)
@@ -183,3 +183,11 @@ target_include_directories(answer_diff PRIVATE ${MSM2HOST})
 target_link_libraries(answer_diff PRIVATE msm2port tsrec)
 add_executable(answer_words_test answer_words_test.cpp)
 add_test(NAME answer_words COMMAND answer_words_test)
+
+# The active finisher (Y+B) on the host without a game: the button cache's chord, the graph's CanDoFinisherOnTarget, the ped's tracker,
+# the focus bars (gta/plugin/src/msm2host/finisher_host.cpp, wam.cpp). Needs the MSM2 install for the config values.
+add_executable(finisher_press_host finisher_press_host.cpp ${MSM2HOST}/wam.cpp ${MSM2HOST}/finisher_host.cpp ${MSM2HOST}/tminput.cpp)
+target_include_directories(finisher_press_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
+target_link_libraries(finisher_press_host PRIVATE msm2port tsrec)
+add_test(NAME finisher_press_host COMMAND finisher_press_host $ENV{HOME}/Games/MSM2 ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam
+                          ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_meleeconfig.bin ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc)

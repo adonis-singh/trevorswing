@@ -12,6 +12,7 @@
 
 #include "msm2/anim_initanim.h"
 #include "airtrick.h"
+#include "finisher_host.h"
 #include "msm2/animgraph.h"
 #include "msm2/assets.h"
 #include "msm2/pose.h"
@@ -99,7 +100,7 @@ uint64_t WebLineRopeOf(const msm2::animgraph::ClipEvent& e);
 // for WebRopes::asset; 0 without one.
 uint64_t HeroRopeConfigOf(const msm2::animgraph::ClipEvent& e);
 
-class GraphSwingAnim final : public SwingAnim, public TrickAnim {
+class GraphSwingAnim final : public SwingAnim, public TrickAnim, public FinisherAnim {
 public:
     // dir: data/anim/graph (<hero>.tsag from anim/graph_data.py, swinganims.tsal from anim/swing_anim_list.py);
     // msm2Dir: the MSM2 install, whose hero model and animsets supply native poses and root motion; hero:
@@ -138,6 +139,7 @@ public:
     const msm2::abilitylock::MoveAbilities& heroMoveAbilities() const override { return moves_; }
     const msm2::state::DodgeConfig& heroDodgeConfig() const override { return dodge_; }
     const msm2::weapon::WebShooterConfig& webShooterConfig() const override { return webShooter_; }
+    const FinisherInstall& finisherInstall() const override { return finisher_; }  // FinisherAnim
     const msm2::status::WebbedConfig& webbedConfig() const override { return webbed_; }
 
     const msm2::animgraph::Graph& hero() const { return graph_; }
@@ -255,6 +257,7 @@ private:
     msm2::state::DodgeConfig dodge_;          // msm2::state::LoadDodgeConfig
     msm2::weapon::WebShooterConfig webShooter_;  // msm2::weapon::LoadWebShooterConfig
     msm2::status::WebbedConfig webbed_;       // msm2::status::LoadWebbedConfig of the Kraven melee hunter
+    FinisherInstall finisher_;                // loadFinisherInstall: the active finisher's install values
     msm2::pose::Rig rig_;
     msm2::animgraph::Clips clips_;
     // The clips the entity has played (frameStart's emissions): their bulk part is in from then on (MSM2's streamer
