@@ -15,3 +15,7 @@ add_test(NAME syncanim_sam_solve_replay COMMAND syncanim_sam_solve_replay ${TS_R
 add_executable(syncanim_sam_update_replay sam_update_replay.cpp)
 target_link_libraries(syncanim_sam_update_replay PRIVATE msm2port tsrec)
 add_test(NAME syncanim_sam_update_replay COMMAND syncanim_sam_update_replay ${TS_RECORDINGS_DIR} dev/syncanim-env-1)
+# Replay of the participant motion on dev/syncanim-env-1 (the calls whose actor object had a scale of exactly 1).
+add_executable(syncanim_sam_motion_replay sam_motion_replay.cpp)
+target_link_libraries(syncanim_sam_motion_replay PRIVATE msm2port tsrec)
+add_test(NAME syncanim_sam_motion_replay COMMAND syncanim_sam_motion_replay ${TS_RECORDINGS_DIR} dev/syncanim-env-1)

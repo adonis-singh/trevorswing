@@ -147,7 +147,40 @@ int main(int argc, char** argv) {
         p.xformCopy = xform(r, 3);
         if (r.chance(15)) p.xformCopy.r[3] = r.chance(50) ? m.part[0].xformCopy.r[3] : Vec4{0, 0, 0, 1};
       }
-      const Mat4 om = xform(r, 3);
+      Mat4 om = xform(r, 3);
+      // the boundaries: a total of exactly 0.001 (|posC| alone, the rest zero), a squared distance of exactly 1e-15 in the second window
+      // (a pair whose squares add to it, the object and the shift at zero), and the clip limit inside the second window for it
+      if (r.chance(5)) {
+        for (auto& p : m.part) {
+          p.posC = r.chance(50) ? Vec3{0.001f, 0, 0} : Vec3{0, 0, 0.001f};
+          p.posePos = p.posB;
+        }
+      }
+      if (r.chance(5)) {
+        om.r[3] = {0, 0, 0, 1};
+        for (auto& p : m.part) {
+          p.shift = {0, 0, 0};
+          p.xformCopy.r[3] = {__builtin_bit_cast(float, 0x3307c5e4u), 0.0f, __builtin_bit_cast(float, 0x3061ac1bu), 1.0f};
+          p.times[0] = 0.1f, p.times[1] = 0.5f, p.clipLimit = 0.3f;
+          p.flags |= 2;
+          p.flags &= ~0x80;
+        }
+      }
+      // a NaN storm (operand orders only show with NaNs of different payloads meeting)
+      if (r.chance(8)) {
+        const auto st = [&](float& f) {
+          if (r.chance(30)) f = ext(r);
+        };
+        for (auto& p : m.part) {
+          for (float* f : {&p.posC.x, &p.posC.y, &p.posC.z, &p.posB.x, &p.posB.y, &p.posB.z, &p.posePos.x, &p.posePos.y, &p.posePos.z,
+                           &p.shift.x, &p.shift.y, &p.shift.z, &p.poseQuat.x, &p.poseQuat.w, &p.quatC.x, &p.quatC.y, &p.anchorQuat.x})
+            st(*f);
+          for (auto& row : p.xformCopy.r)
+            for (float* f : {&row.x, &row.y, &row.z}) st(*f);
+        }
+        for (auto& row : om.r)
+          for (float* f : {&row.x, &row.y, &row.z}) st(*f);
+      }
       std::memcpy(w.actorObj, &om, sizeof om);
       if (r.chance(10)) { put<float>(w.actorObj + 0x30, 0.0f), put<float>(w.actorObj + 0x34, 0.0f), put<float>(w.actorObj + 0x38, 0.0f); }
       put<float>(w.actorObj + 0x74, r.chance(75) ? r.uni(0.1f, 3.0f) : pick(r, -1, 2));

@@ -9,11 +9,6 @@ using namespace samreplay;
 
 namespace {
 
-// The engine functions the update's ported functions call (hooks eu_<rva> of re/specs/enemyreact/syncanim_env.spec).
-const uint32_t kEngineRvas[] = {0x28a8970, 0x29bd7b0, 0x29bea20, 0x29bd860, 0x28d2480, 0x28ce180, 0x28b6720, 0x28cc1a0, 0x28cc750,
-                                0x28cc330, 0x28cc700, 0x28ce660, 0x28ce590, 0x28cc150, 0x28d3e60, 0x28f3b50, 0x28ce990, 0x28cb870,
-                                0x28da300, 0x3256630, 0x28d7820, 0x28d79e0, 0x3967b0, 0x2afa210, 0x3533c10, 0x3533ae0, 0x3257000,
-                                0x28cbd60, 0x29be8a0, 0x29be600, 0x3257200, 0x32577b0, 0x3256da0, 0x3257960};
 // The functions the port has: their hooks only bracket the engine calls the port makes.
 const std::set<uint32_t> kPorted = {0x16ec510, 0x16ec580, 0x16ec2b0, 0x36a4530, 0x369dcf0};
 // The unported functions with a hook (still Env calls or not reached).
@@ -30,7 +25,7 @@ int main(int argc, char** argv) {
   ts::Checker k{"syncanim_sam_update_replay"};
   std::set<std::string> keep = {"sam_update"};
   char name[32];
-  for (uint32_t r : kEngineRvas) std::snprintf(name, sizeof name, "eu_%x", r), keep.insert(name);
+  for (uint32_t r : kRecordedEngineRvas) std::snprintf(name, sizeof name, "eu_%x", r), keep.insert(name);
   std::set<uint32_t> transparent = kPorted;
   for (uint32_t r : kPorted) std::snprintf(name, sizeof name, "eu_%x", r), keep.insert(name);
   for (uint32_t r : kBracketOnly) std::snprintf(name, sizeof name, "eu_%x", r), keep.insert(name);
@@ -41,7 +36,7 @@ int main(int argc, char** argv) {
     ts::Recording rec = ts::Recording::load(dir, keep);
     const std::vector<Parent> parents = CollectParents(rec, "sam_update", "eu_", transparent);
     GlobalMemory global;
-    for (size_t i = 0; i < parents.size(); i++) global.Add(parents[i], i);
+    for (size_t i = 0; i < parents.size(); i++) global.Add(parents[i], parents[i].pre->frame);
     uint64_t sessionFailed = k.failed;
     for (size_t i = 0; i < parents.size(); i++) {
       const Parent& p = parents[i];
@@ -50,7 +45,7 @@ int main(int argc, char** argv) {
       const auto postMgr = pc.dump(1, "mgr");
       Image img(preMgr);
       const std::vector<uint8_t> want(postMgr.begin(), postMgr.end());
-      RecordedEnv env(p, rec.image_base, global, k, i);
+      RecordedEnv env(p, rec.image_base, global, k, i, p.pre->frame);
       env.mgrRec = pc.preRegs().rcx;
       env.arena.AddView(env.mgrRec, img.bytes, sizeof img.bytes);
       env.post = &want;
@@ -103,7 +98,7 @@ int main(int argc, char** argv) {
   }
   std::fprintf(stderr,
                "%llu updates, %llu engine calls replayed, %llu argument checks, %llu bytes compared, %llu bytes excluded (component root blocks "
-               "from the post image), %llu run errors, actor objects: %llu not in any dump, %llu taken from another update's dump (up to %llu updates away)\n",
+               "from the post image), %llu run errors, actor objects: %llu not in any dump, %llu taken from another update's dump (up to %llu frames away)\n",
                (unsigned long long)updates, (unsigned long long)calls, (unsigned long long)checks, (unsigned long long)bytesCompared,
                (unsigned long long)bytesExcluded, (unsigned long long)errors, (unsigned long long)notInDumps, (unsigned long long)fromOther, (unsigned long long)maxDistance);
   return k.report();

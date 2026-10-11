@@ -7,6 +7,7 @@
 // own business and are skipped; calls inside the ported functions' own hooks (eu_36a4530, eu_16ec580, ...) are the port's.
 #pragma once
 #include <cstdlib>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -51,6 +52,12 @@ struct Parent {
   const ts::CallRecord* post = nullptr;
   std::vector<EnvCall> calls;
 };
+
+// The engine functions whose calls the spec records inside the update, motion and start (the hooks eu_ / em_ / es_<rva>).
+inline const uint32_t kRecordedEngineRvas[] = {
+    0x28a8970, 0x29bd7b0, 0x29bea20, 0x29bd860, 0x28d2480, 0x28ce180, 0x28b6720, 0x28cc1a0, 0x28cc750, 0x28cc330, 0x28cc700, 0x28ce660,
+    0x28ce590, 0x28cc150, 0x28d3e60, 0x28f3b50, 0x28ce990, 0x28cb870, 0x28da300, 0x3256630, 0x28d7820, 0x28d79e0, 0x3967b0, 0x2afa210,
+    0x3533c10, 0x3533ae0, 0x3257000, 0x28cbd60, 0x29be8a0, 0x29be600, 0x3257200, 0x32577b0, 0x3256da0, 0x3257960};
 
 // The parents (calls of the hook `parent`) with their top-level engine calls: hooks named <prefix><rva>. `transparent` are the
 // RVAs of the ported (or soon ported) functions whose own hooks only bracket engine calls the port makes itself.
@@ -159,42 +166,61 @@ struct GlobalMemory {
   struct Item {
     uint64_t addr;
     std::span<const uint8_t> bytes;
-    size_t parent;
+    uint64_t time;  // the frame of the parent that holds the dump
   };
   std::vector<Item> items;
-  void Add(const Parent& p, size_t index) {
+  void Add(const Parent& p, uint64_t time) {
     for (const EnvCall& c : p.calls)
       for (const ts::CallRecord* cr : {c.pre, c.post})
         if (cr != nullptr)
           for (const ts::Dump& d : cr->dumps)
-            if (d.kind == 0 && d.ok && d.addr > 0x10000 && d.addr < 0x100000000ull) items.push_back({d.addr, d.data, index});
+            if (d.kind == 0 && d.ok && d.addr > 0x10000 && d.addr < 0x100000000ull) items.push_back({d.addr, d.data, time});
   }
-  // n bytes at addr from the dump covering them that is nearest to the parent (earlier first); the distance in parents, or -1.
-  int64_t Bytes(uint64_t addr, size_t n, size_t parent, uint8_t* out) const {
+  void AddRecord(const ts::CallRecord& cr, uint64_t time) {
+    for (const ts::Dump& d : cr.dumps)
+      if (d.kind == 0 && d.ok && d.addr > 0x10000 && d.addr < 0x100000000ull) items.push_back({d.addr, d.data, time});
+  }
+  // n bytes at addr from the dump covering them that is nearest in time (earlier first); the distance in frames, or -1.
+  int64_t Bytes(uint64_t addr, size_t n, uint64_t time, uint8_t* out) const {
     int64_t best = -1;
     const Item* pick = nullptr;
     for (const Item& it : items) {
       if (addr < it.addr || addr + n > it.addr + it.bytes.size()) continue;
-      const int64_t dist = it.parent > parent ? int64_t(it.parent - parent) * 2 - 1 : int64_t(parent - it.parent) * 2;  // ties: the earlier
+      const int64_t dist = it.time > time ? int64_t(it.time - time) * 2 - 1 : int64_t(time - it.time) * 2;  // ties: the earlier
       if (best < 0 || dist < best) best = dist, pick = &it;
     }
     if (pick == nullptr) return -1;
     std::memcpy(out, pick->bytes.data() + (addr - pick->addr), n);
-    return pick->parent > parent ? int64_t(pick->parent - parent) : int64_t(parent - pick->parent);
+    return pick->time > time ? int64_t(pick->time - time) : int64_t(time - pick->time);
+  }
+  // The covering dumps just before and just after `time` (a dump in the same frame counts as both): false for a side without one.
+  bool Around(uint64_t addr, size_t n, uint64_t time, uint8_t* before, uint8_t* after) const {
+    const Item *lo = nullptr, *hi = nullptr;
+    for (const Item& it : items) {
+      if (addr < it.addr || addr + n > it.addr + it.bytes.size()) continue;
+      if (it.time <= time && (lo == nullptr || it.time >= lo->time)) lo = &it;
+      if (it.time >= time && (hi == nullptr || it.time <= hi->time)) hi = &it;
+    }
+    if (lo == nullptr || hi == nullptr) return false;
+    std::memcpy(before, lo->bytes.data() + (addr - lo->addr), n);
+    std::memcpy(after, hi->bytes.data() + (addr - hi->addr), n);
+    return true;
   }
 };
 
 // The engine as the recording shows it for one parent.
 class RecordedEnv : public SyncedEnv {
  public:
-  RecordedEnv(const Parent& parent, uint64_t imageBase, const GlobalMemory& global, ts::Checker& k, uint64_t index)
-      : parent_(parent), base_(imageBase), global_(global), k_(k), index_(index) {}
+  RecordedEnv(const Parent& parent, uint64_t imageBase, const GlobalMemory& global, ts::Checker& k, uint64_t index, uint64_t time)
+      : parent_(parent), base_(imageBase), global_(global), k_(k), index_(index), time_(time) {}
 
   Arena arena;
   uint64_t mgrRec = 0;                // the manager's recorded address
   const uint8_t* mgrLocal = nullptr;  // and its local copy
   std::set<int> blocksFromPost;      // participants whose component's root blocks (+0x538 / +0x5b0) were filled from the post image
   const std::vector<uint8_t>* post = nullptr;  // the recorded post image of the manager
+  uint64_t objectAddr = 0;                       // the last actor object looked up (recorded address)
+  std::function<void(uint8_t*)> patchObject;     // applied to each new actor object region (a replay that knows better)
   uint64_t calls = 0, checks = 0, objectsNotInDumps = 0, objectsFromOtherParent = 0, maxObjectDistance = 0;
   size_t cursor() const { return cursor_; }
   size_t total() const { return parent_.calls.size(); }
@@ -223,7 +249,9 @@ class RecordedEnv : public SyncedEnv {
     if (rec == 0) return nullptr;
     if (Arena::Region* r = arena.ByRec(rec)) return r->data + (rec - r->rec);
     Arena::Region* r = arena.AddOwned(rec, 0x100);
-    const int64_t dist = global_.Bytes(rec, 0x80, index_, r->data);
+    const int64_t dist = global_.Bytes(rec, 0x80, time_, r->data);
+    objectAddr = rec;
+    if (patchObject) patchObject(r->data);
     if (dist < 0) ++objectsNotInDumps;
     else if (dist > 0) ++objectsFromOtherParent, maxObjectDistance = std::max<uint64_t>(maxObjectDistance, uint64_t(dist));
     return r->data;
@@ -250,7 +278,7 @@ class RecordedEnv : public SyncedEnv {
   // ---- SyncedEnv ------------------------------------------------------------------------------------------------------
   const uint8_t* Entity(const uint32_t* id) override {
     const EnvCall& c = Next(0x28a8970, "Entity");
-    CheckPtr(id, c.preRegs().rcx, "Entity: id pointer", c);
+    if (arena.Rec(id) != ~uint64_t(0)) CheckPtr(id, c.preRegs().rcx, "Entity: id pointer", c);  // not a stack copy of the id (the motion's)
     const uint64_t rax = c.postRegs().rax;
     return rax == 0 ? nullptr : EntityRegion(rax, c.dump(1, "o_rax"));
   }
@@ -341,6 +369,10 @@ class RecordedEnv : public SyncedEnv {
     SetIter(it, c);
   }
 
+  // The frame dt a replay computed from the recording (State_Dt's global is not hooked).
+  float stateDt = 0.0f;
+  float StateDt(const SyncedAnimManager&) override { return stateDt; }
+
   // ---- the calls the recordings of this parent do not hold: a failure when the port makes one --------------------------
 #define SAM_UNRECORDED(sig) \
   sig override {            \
@@ -366,7 +398,6 @@ class RecordedEnv : public SyncedEnv {
   SAM_UNRECORDED(Vec3 PlatformDir(void*, const Vec3&, const Vec3&))
   SAM_UNRECORDED(float ConfigRange(const uint8_t*, const uint8_t*, uint32_t))
   SAM_UNRECORDED(void RootDelta(void*, uint8_t*, float, float))
-  SAM_UNRECORDED(float StateDt(const SyncedAnimManager&))
   SAM_UNRECORDED(Vec3 ActorPosition(const SyncedAnimManager&))
   SAM_UNRECORDED(void* ComponentFromListB(const void*, uint32_t))
   SAM_UNRECORDED(bool Faa950(void*, float*))
@@ -442,6 +473,7 @@ class RecordedEnv : public SyncedEnv {
   const GlobalMemory& global_;
   ts::Checker& k_;
   uint64_t index_;
+  uint64_t time_;
   size_t cursor_ = 0;
   uint32_t lastHandle_ = 0;
   std::map<uint64_t, int> selectors_;
