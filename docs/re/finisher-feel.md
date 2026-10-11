@@ -262,3 +262,73 @@ every frame while an anim camera runs: the mover image before and after = clip t
   `camera_standard_combat.config`, Duration lead + tail, blends 0), one channel, no system events. The test replays the take's three components through the same class
   (`FinisherFeel::start` with the recorded prius): 282 frames, 212 equal to the bit, all but two transition frames within 0.03 of the take's frame or a neighbour.
 - **Not done: the finisher camera.** The take does not record the anim camera's pose (section 7.2), so no camera port can be checked against it; the host keeps the follow camera.
+
+## 9. Round six: the anim camera's per-frame pose (dev/finisher-feel-2, recon of 2026-10-11, A)
+
+Take `data/recordings/dev/finisher-feel-2` (finisher_feel.spec with `cc_mupd` and `ts_comp`; 60 fps video). Frame numbers are the recording's; the video second of a frame is
+28.99 + (frame - 4433) / 60. **Only one finisher of the take has an anim camera** (frame 4463, the 1-bar Y+B finisher); the other attempts are plain hits (`cc_req` answered 0 by
+0x99ef80: no camera list) and the 2-bar finisher at 8762 is the clip 0x60e0258e again (0x99ef80 returns 0, follow camera throughout). So everything below is **one move, one take**.
+
+### 9.1 What the take shows **[take]**
+
+- **The move**: camera driver key `0x7be98e31` = CRC of **Kill_v11** (no entry in `AnimatedCameras`, so `DefaultAnimated`: blend in 0.35 s, blend out 1.0 s). Hero clip
+  `characters/hero/hero_spiderman/animations/combat/aggro_kill_popup_spinkick_spiderman` (3.5 s; events: CameraStartBlendOutEvent at 2.103 s, SyncedAnimImpactEvents at 0.333 and
+  1.767 s; **no TimeScale event**). Camera clips of the same folder `aggro_kill_popup_spinkick_camera1` .. `camera4` (30 fps, 75 frames = 2.467 s, no joints, root track only
+  (16-byte records), no events, no FOV channel). The naming rule: the hero clip with `_spiderman` replaced by `_camera[1-4]` (26's: `aggro_finisher_26_camera`, `_camera1..3`).
+- **Timeline** (E = 4463 = the state enter = `cc_start` = `cc_req` = `cc_pick` = `cc_mover` (rax 1) = the first `cc_mupd`; 4463 has two `cc_mupd` calls, then one per frame to 4734):
+
+| frame | E+ | what |
+|---|---|---|
+| 4463 | 0 | HeroStateMeleeSynced; mover started; first camera pose |
+| 4475, 4590 | 12, 127 | the two TimeScaleRamped components are created (9.4) |
+| 4484 | 21 | the follow camera's hook (0x999a50) stops: the blend in (0.35 s = 21 frames) is over, the anim camera is the shown one |
+| 4614 | 151 | `CameraStartBlendOutEvent` (reading: the follow hook is back 60 frames = BlendToGameplayTime 1.0 s later) |
+| 4674 | 211 | the follow camera's hook runs again |
+| ~4689.5 | ~226 | the camera clip's end: scaled clip time = 2.467 s (9.2); the pose is held after it (no change 4691..4734, dpos 0) |
+| 4735 | 272 | `cc_mrel` = the mover's stop (60 frames after the follow camera's return, as in round five) |
+| 4754 | 291 | the melee move ends (cc_end, HeroStateAlertedIdle) |
+
+- **Shots: one.** The video (contact sheet of 16 frames over 29.2 .. 34.4 s, looked at) is a continuous orbit from the front of the hero (close, behind a shield thug) around the crate,
+  swinging past the victim in the middle and whipping round to face the vehicle at about 4643 .. 4655, then the follow camera pulls out. **No hard cut**: the largest per-frame step of the camera
+  actor's transform is 0.74 m (frame 4649) / 6.9 deg (4646); the whip is the clip's own fast segment (camera4 turns 95 -> 153 deg in 6 clip frames). The "four shots with hard cuts" of
+  feedback-1's kill_v26 are therefore **not** how Kill_v11 works: there the mover plays one of four clips here (the pick, below), so kill_v26's cuts need another explanation
+  (several clips used in sequence by a variety flag) which this take cannot show.
+- **Which clip**: the start 0x99db60 builds a candidate list from the move's camera clips (the mover +0x2c8 list; per candidate: facing against the target by the move def's angles
+  `+0x20` / `+0x30`) and, when the def's `+0x2c` flag is set, keeps the best one else all of them, then picks **at random** (Xorshift128 0x3b..., the pick `FUN_14099db60`'s return).
+  Here it played **camera4**: its rotation angle against the first frame follows the actor's (table: frame / camera4's rotation angle at the scaled clip time / the actor's angle
+  from frame 4463): 4653 168 / 169, 4663 177 / 177, 4673 178 / 173, 4693 178 / 173; the other three clips end at 11, 84 and 121 deg.
+- **The camera's clock is the scaled game time.** Σ(global time scale / 60) from E is 2.481 s at 4690 and the camera stops moving there (the clip is 2.467 s); during the two slow-motion
+  windows (scale 0.05: 4505 .. 4520 and 4620 .. 4637) the camera creeps (0.003 m a frame against 0.03 outside). Clip time at frame f = Σ_{E..f} scale_f / 60 (scale = TimeScaleSystem +0x10).
+- **Pose model** (what the 273 frames support; the recorded transform is the camera actor's matrix `[[mover+0x10]]` after the update): `pose(f) = (Ry C(tau) Ry^-1) * A`, row-vector
+  convention, `C(tau)` the clip's root pose at clip time tau (rotation from the quaternion, translation) and `Ry` = diag(-1, 1, -1): the clip's translation enters mirrored in x and z
+  with the rotation angle unchanged (the 180 deg about Y between the clip's frame and the camera's; the take also has ProceduralSettings mirroring, not told apart). `A`, the clip's start
+  pose, is a world matrix: in the hero's anchor frame (mover +0x54, the hero's yaw and position, yaw 122.4 deg, (-691.68, 1.21, -2363.95) at E) it is **(0.72, 1.54, 3.16) with the
+  camera looking back at the hero** (yaw 190 deg from the anchor's, pitch 14.8 deg down): the camera starts 3.2 m in front of the hero and 1.5 m up. Solving `A = M(tau)^-1 pose`
+  per frame gives a constant to 0.1 m / 1 deg over 4576 .. 4636 ((-689.0, 2.78, -2367.1), yaw -39.5, pitch 14.9) and 0.8 m / 8 deg elsewhere, where the camera's own collision,
+  wall-avoidance and the (+0xac) distance blend act; how A comes about is **not derived** (the start's FUN_14099e1e0 composes it from the synced anim manager's anchor of the pair).
+- **The mover image** (0x600 bytes; reading from the decompile of 0x99b7a0 / 0x99ffa0 / 0x99f7c0 / 0x9a02f0 / 0x99b650 / 0x99bad0 / 0x99d0a0 and the 273 images): +0x10 the actor
+  (its transform is the pose), +0x54 the **anchor matrix** (a 4x4: the hero's yaw-only basis and position; 0x99ffa0 re-takes it with 0x3349570 when the +0x2b8 flags allow, it
+  follows the hero by 1.6 m over the move), +0xa4 the camera graph class (= the driver key 0x7be98e31), +0xac a 0..1 weight, +0x128 / +0x130 the camera def, +0x148 / +0x150 the
+  hero / target handles, +0x168 .. +0x1a8 .. +0x1e8 .. +0x228 four 4x4 matrices (+0x1a8 = the actor transform before the last step vf14 0x99d0a0, which then clamps the rotation
+  and writes it: the final pose differs from it by 0.8 .. 9 deg), +0x268 the camera's collided position (= the pose's translation), +0x274 / +0x280 look direction and its smoothed
+  velocity (0x9a02f0), +0x28c its rate, +0x294 / +0x298 the lens (1.3090 rad = **75 deg** and 1.3963 = 80), +0x2a8 the camera's offset (0, 1.35, 0) .. (0, 2.1, 0) (0x99f7c0: the
+  hero's head above the anchor, widened to 2.1 m in the middle of the move), +0x2b8 flags. `[[mover+0x10]]` order inside 0x99b7a0: 0x99ffa0 (anchor), 0x99f7c0 (offset, with a world
+  ray 0xc00950 when flag 8), 0x143347b60 (vf13 0x99be40: the clip's pose, 26 KB; vf14 0x99d0a0: the final write), 0x9a02f0 (the look direction smoothing).
+- **The lens** (`cam_lens`, the camera system's top node, degrees): 79.9 until 4471, rises to 85.8 at 4491 (the blend in toward the anim camera's 75 plus the hit effects' FOV kick),
+  falls to **75.0 from 4564 to 4676**, 75.9 at 4692, 78.1 at 4708, 79.8 at 4724 and 80.0 at 4740 (the blend out toward the follow camera's 80 deg).
+- **`cam_cm`** (+0x1c0) is the follow camera's last matrix (it sits at the hero, -691.68 1.21 -2363.95, yaw 131.4 deg from 4495): as in round five it says nothing about the anim camera.
+
+### 9.2 `ts_comp` and who creates the slow motion **[take, disasm]**
+
+- `ts_comp` (0x28a42c0) is called 13,763 times in the take; **only two for ClassInfo 0xc10e840 (TimeScaleRamped)**, at 4475 and 4590 (E+12, E+127), both with the return address
+  **0x2daf406 inside `fn_2daf370`**. That function is an **event handler** (registered by 0x2daed10; `ts_start` 0x2daf1b0 is therefore a different, never used entry): it takes the event (rdx):
+  `+0x138` flag, `+0x140` a **prius pointer carried by the event**, `+0x148` the prius' type descriptor (its hash picks the ClassInfo from the table 0xbae4948: TimeScaleRamped for a
+  TimeScaleRampedPrius), `+0x2c` a handle stored in the new component's +0x48; it makes the component on the system's owner actor if the prius' channel (+0x28) is < 28 and enabled
+  (+0x950 + c). So the creators are **events posted to the time scale system carrying a TimeScaleRampedPrius**: the clip events `TimeScaleStartEvent` family (round five) or code posting the same
+  event; the hero clip of Kill_v11 and its four camera clips carry none, so the post is code (a conduit action, a hit effect or a sync-anim impact), **who posts it is still not found**.
+- The two components of Kill_v11 (prius image: +0x28 channel 21, +0x40 TimeScale 0.05, +0x44 Duration 0.3, +0x48 units 1, +0x58 / +0x5c blend in / out 0.5 / 0.5, +0x60 / +0x64 exponents
+  **0.5 / 0.15**): TimeScale **0.05**, Duration 0.3 s of real time, BlendIn 0.5, BlendOut 0.5, exponents 0.5 / 0.15; state 0 4475 .. 4503, hold 4504 .. 4521, blend out 4522 .. 4551 (30 frames), done 4552;
+  the second the same from 4590 (4638 .. 4667 blend out). So **per-move numbers differ again** (Kill_v6 0.15 / 0.15 / 0.1 / 0.1, Kill_Heavy_v1 0.2 / 0.4 or 0.5 / 0.4 / 0.1,
+  Kill_v11 0.05 / 0.3 / 0.5 / 0.5 with exponents 0.5 / 0.15) and the host's one window per impact stays a stand-in. Creation times 12 and 127 frames after the state enter (0.2 s and
+  2.12 s of real time) do not match a hero-clip event time at hero speed 1; the hero's own clock in the windows is unknown (the CameraStartBlendOutEvent at clip 2.103 s is E+151 frames
+  = 2.52 s real = 1.64 s of scaled time: a mixed clock).
