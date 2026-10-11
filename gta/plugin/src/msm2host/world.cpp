@@ -753,7 +753,7 @@ bool GtaWorld::disarmPed(int ped, const Vec3& velocity, const Vec3& spin) {
     const Entity inHand = WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(ped, true);
     // The hand's position: the weapon object's when GTA has one, else the ped's right hand height.
     GVec at = inHand ? g(ENTITY::GET_ENTITY_COORDS(inHand, true)) : g(ENTITY::GET_ENTITY_COORDS(ped, true));
-    WEAPON::REMOVE_WEAPON_FROM_PED(ped, w);
+    WEAPON::REMOVE_ALL_PED_WEAPONS(ped, true);  // the ped has nothing else to draw
     if (!model || !STREAMING::HAS_MODEL_LOADED(model)) return true;  // the prop's model is not in memory: the weapon is gone from the hand
     Object prop = OBJECT::CREATE_OBJECT_NO_OFFSET(model, at.x, at.y, at.z, false, false, true, false);
     if (!prop) return true;
