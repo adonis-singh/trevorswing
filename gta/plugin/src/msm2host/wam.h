@@ -187,6 +187,7 @@ private:
     std::vector<uint8_t> meleeCfg_;                  // the HeroMeleeConfig image the context's +0x18 points at
     msm2::wamtarget::MeleeConfig meleeConfig_{};     // its ranges and input accuracy for the target picker
     std::unordered_map<const void*, const uint8_t*> typeInfo_;  // def objects -> their type info (base chain)
+    std::vector<std::unique_ptr<uint8_t[]>> finisherStateTypes_;  // the finisher actions' stand-in HeroStateType objects
     std::unique_ptr<Engine> engine_;
     std::unique_ptr<TargetWorld> targets_;
     std::unique_ptr<UserHost> userHost_;

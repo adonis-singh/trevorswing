@@ -30,19 +30,18 @@ constexpr float kGtaDeadHealth = 100.0f, kHealthSpan = 100.0f;
 HostFinisher::HostFinisher(const FinisherInstall& install) : install_(install), switches_(kSwitches) {
     focusView_ = install_.focus.view();
     if (install_.focus.segments.size() < 4) throw std::runtime_error("HostFinisher: HeroSpiderAssaultConfig has fewer than 4 segments");
-    reset(0.0f);
+    resetFocus(0.0f);
 }
 
-void HostFinisher::reset(float firstFill) {
+void HostFinisher::reset() {
     boxes_.clear();
     byIndex_.clear();
     nextIndex_ = 1;
-    events_.clear();
-    scratchHash_ = 0;
-    resetFocus(firstFill);
 }
 
 void HostFinisher::resetFocus(float firstFill) {
+    events_.clear();
+    scratchHash_ = 0;
     focus_ = {};
     // HeroSpiderAssaultManager as the save leaves it (docs/re/wam-user.md, dev/wamuser-4: three bars, +0xd9 = 0x18, scale 1).
     focus_.at<float>(mf::Focus::kScale) = 1.0f;

@@ -8,6 +8,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "msm2/state.h"
@@ -95,6 +96,7 @@ constexpr float kFocusBar0 = 10.38f;
 // stealth takedowns StealthKill / StealthKillFront. Those actions have no HeroStateType (def +0x258 null in the asset),
 // which TM +0x168 0x1108c30 dereferences (1108e52), so MSM2 starts them outside it; that route is not hosted.
 constexpr uint32_t kPedTargetTypes = 0x840002;
+constexpr size_t kStateTypeSize = 0x100;  // a WAMHeroStateType_Synced object is 0xd8 bytes
 constexpr float kPedBoundsStanding = 0.88f, kPedBoundsDown = 0.22f;  // bounds centre above the feet
 
 // HeroMeleeRangeData at an image offset: the fields 0x1f47470 copies (+0x08..+0x20).
@@ -1056,11 +1058,41 @@ HostWam::HostWam(const std::string& twam, const std::string& meleeCfg, WamHero& 
             if (obj) typeInfo_[obj] = info;
         }
     }
+    // STAND-IN: the finisher actions (FinisherGround, FinisherAir, ...) author no HeroStateType: their def +0x258 is null in the
+    // asset, but MSM2's TM vf45 0x1108c30 reads [def+0x258] vf+8 (the dispatch of docs/re/melee-air.md) and dev/finisher-4's
+    // finisher started HeroStateMeleeSynced, so the loaded def holds an object whose type is none of the special states. The
+    // host gives them a zeroed WAMHeroStateType_Synced (the class every other hash falls to), a copy of the first Synced
+    // object's header; its fields (AnimStartTime, RateScale, anchor modifiers, ...) are the zero defaults, not read from MSM2.
+    const uint8_t* syncedObj = nullptr;
+    const uint8_t* syncedInfo = nullptr;
+    for (const wam::GraphNode& n : graph_.nodes) {
+        if (n.cls != wam::Crc32Name("WAMActionNodeDef")) continue;
+        const uint8_t* obj = Get<const uint8_t*>(n.def, 0x258);
+        const uint8_t* info = Get<const uint8_t*>(n.def, 0x260);
+        if (obj && info && Get<uint32_t>(info, 8) == st::kWamStateSynced) {
+            syncedObj = obj;
+            syncedInfo = info;
+            break;
+        }
+    }
+    for (const wam::GraphNode& n : graph_.nodes) {
+        if (n.cls != wam::Crc32Name("WAMActionNodeDef") || Get<const void*>(n.def, 0x258)) continue;
+        const std::string_view name(Get<const char*>(n.def, 0x28), Get<uint32_t>(n.def, 0x30));
+        if (!syncedObj || name.rfind("Finisher", 0) != 0) continue;
+        auto obj = std::make_unique<uint8_t[]>(kStateTypeSize);
+        std::memset(obj.get(), 0, kStateTypeSize);
+        std::memcpy(obj.get(), syncedObj, 0x10);
+        Put<const uint8_t*>(n.def, 0x258, obj.get());
+        Put<const uint8_t*>(n.def, 0x260, syncedInfo);
+        typeInfo_[obj.get()] = syncedInfo;
+        finisherStateTypes_.push_back(std::move(obj));
+    }
     engine_ = std::make_unique<Engine>(*this);
     targets_ = std::make_unique<TargetWorld>(*this);
     userHost_ = std::make_unique<UserHost>(*this);
     melee_ = std::make_unique<Melee>(*this);
     impactEnv_ = std::make_unique<Impact>(*this);
+    fin_->resetFocus(kFocusBar0);  // the bars as the save leaves them (dev/wamuser-4: the first at 10.38)
     sys_ = std::make_unique<wam::WamSystem>();
     picker_ = std::make_unique<st::WamPicker>();
     tpick_ = std::make_unique<wt::Picker>();
@@ -1130,7 +1162,7 @@ void HostWam::reset(double now) {
     std::memcpy(cfg.f3c, &kPeterGraph, 8);  // the WAMNodeGraph reference: Peter's graph (user +0xc0 / +0xc8)
     cfg.parkourPersist = kParkourPersist;
     wu::ApplyConfig(user_, &tags_, &cfg);
-    fin_->reset(kFocusBar0);  // HeroSpiderAssaultManager and the peds' trackers
+    fin_->reset();  // the peds' trackers; the focus bars persist across traversals
     markerSerial_ = 0;
 
     std::memset(tpick_.get(), 0, sizeof *tpick_);

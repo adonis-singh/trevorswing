@@ -67,9 +67,8 @@ public:
         float health;
         bool dead;
     };
-    // A new traversal: no trackers, the hero's bars as the save leaves them (three bars of the config's size, the first
-    // `firstFill` full).
-    void reset(float firstFill);
+    // A new traversal: the peds' trackers forgotten (the hero's focus bars stay, as the manager's component does).
+    void reset();
     // Only the focus bars (a fight's start): three bars of the config's size, the first `firstFill` full.
     void resetFocus(float firstFill);
     // The frame: trackers for new peds (configure + activate), the others dropped, then the batch update 0xfc3c10.

@@ -16,6 +16,8 @@
 #include <vector>
 
 #include "msm2/finisher.h"
+#include "msm2/melee_manager.h"
+#include "msm2/melee_transition.h"
 #include "msm2/wam_picker.h"
 #include "mxcsr.h"
 #include "tminput.h"
@@ -185,8 +187,17 @@ void Scenario(const char* const* argv) {
         Check(p.found && p.targetCount == 1 && p.targets == r.wam.pedHandle(7), "its target is the ped");
         if (p.found && IsFinisher(p.name)) {
             Check(p.name == "FinisherGround", "a healthy ped on the ground: FinisherGround (the kill variant: CanKill 0xfc4320)");
-            const bool started = r.wam.start(p.move, 6);  // flags 6: no start hit packets, no anim damage (no hero graph here)
+            std::printf("      state type %08x\n", r.wam.stateType(p.move));
+            Check(r.wam.stateType(p.move) == msm2::state::kWamStateSynced, "the move's HeroStateType is Synced (HostMeleeSynced runs it)");
+            const bool started = r.wam.start(p.move, 2);  // flags 2: no anim damage (the fake hero has no graph)
             Check(started, "the melee manager starts the move");
+            const auto sent = r.wam.takeStartHits();
+            Check(sent.size() == 1 && sent[0].ped == 7, "the start packet goes to the ped");
+            if (!sent.empty()) {
+                std::printf("      packet: amount %g, request flags %08x\n", sent[0].packet.amount, sent[0].packet.requestFlags);
+                Check((sent[0].packet.requestFlags & msm2::melee::kKill) != 0, "a FinisherGround kills (kKill set)");
+                Check((sent[0].packet.requestFlags & msm2::melee::kForceReact) != 0, "and forces the reaction (kForceReact)");
+            }
             Check(r.fullBars() == 2, "MoveStarted spent one bar: 2 of 3 full");
             const auto& fill = r.wam.finisher().focus();
             Check(fill.fill(0) == 100.0f && fill.fill(1) == 100.0f && fill.fill(2) == 0.0f, "the third bar emptied (-100 x level 1)");
