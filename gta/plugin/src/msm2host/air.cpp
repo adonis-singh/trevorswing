@@ -1527,9 +1527,9 @@ namespace {
 // HeroStateAirFire's Kind: the plain jump's driver and processor images with the configs of JumpConfigs.AirFireConfig (HeroTraversalConfig
 // +0x1608, vf20 0xf3c0d0 case 0x31) and AirFireSpeed (+0x1b30, vf21 0xf3c610 case 0x31). Neither is authored in the install
 // (configs/core/traversal: only HeroGadgetConfig.AirFireData is), so both are the class defaults of HeroJumpMotionData and
-// HeroJumpSpeedData, the values of dev/ground_jump's dump of the whole HeroTraversalConfig (the same 0x70 and 0x28 bytes as a kind
-// dumped from vf20 / vf21 would have: checked for the melee air kind, 0x17d0). STAND-IN: the drag profile config 0xf3c540 is the
-// jump's (the AirFireConfig's DragProfileName, +0x58, was not read).
+// HeroJumpSpeedData, the values of dev/ground_jump's dump of the whole HeroTraversalConfig (the 0x70 bytes a kind dumped from vf20
+// would have: checked against the melee air kind, 0x17d0, and the plain jump's, 0x7c8; the speed config by the same offset rule,
+// not checked). STAND-IN: the drag profile config 0xf3c540 is the jump's (the AirFireConfig's DragProfileName, +0x58, was not read).
 AirTuning::Kind airFireKind(const AirTuning::Kind& jump) {
     AirTuning::Kind k = jump;
     std::memset(&k.cfg, 0, sizeof k.cfg);
