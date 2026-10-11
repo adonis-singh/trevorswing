@@ -42,3 +42,8 @@ add_test(NAME launch_camera_oracle COMMAND launch_camera_oracle)
 add_executable(camera_modeb_oracle camera_modeb_oracle.cpp)
 target_link_libraries(camera_modeb_oracle PRIVATE msm2port swingoracle)
 add_test(NAME camera_modeb_oracle COMMAND camera_modeb_oracle)
+
+# Oracles of the anim camera mover's functions (port/camera/anim_mover.cpp): the original code beside the port on random mover images.
+add_executable(anim_mover_lookdir_oracle anim_mover_lookdir_oracle.cpp)
+target_link_libraries(anim_mover_lookdir_oracle PRIVATE msm2port swingoracle)
+add_test(NAME anim_mover_lookdir_oracle COMMAND anim_mover_lookdir_oracle)
