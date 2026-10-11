@@ -660,3 +660,17 @@ Wall-clock: reading and take extraction about 1 h, probe programs and the cause 
 2. The hero's facing in the test is instant (the state turns him through the mover at a rate; MSM2: 62 degrees in 12 frames for Kill_v13); the host's moverFacing is not in this test.
 3. Not run in a game; the live check is Y+B on Kill_v23 and Kill_v13 (feet on the chest at frames 54 .. 66, target at his feet at frames 20 .. 45).
 4. Not done: the guest's own mover; the two ground handlers; the live order/time of the anchor events; `HostWam`'s other HeroStateType-less actions (Stealth*, BackAttack, ... are not given a stand-in at all).
+
+## Lead review of round eight (2026-10-11)
+Taken into claude-phase1 by cherry-pick (de76e9b9a, bd07393f2, c91a0104a) on main 1d5620ca6. Through tools/capped.sh:
+melee_manager_host PASS (Kill_v23 on the mover: 1.116820 / 1.423704 / 1.732298 m at frames 54 / 60 / 66, within
+0.0077 m of the take over frames 51 .. 69), finisher_press_host PASS, enemy_host PASS.
+Live (plugin from that tree, clean plaza, session fin-kick-20261011-193934, Kill_v23): the hero's height from
+combat.csv 1.11 / 1.41 / 1.72 m at frames 54 / 60 / 66 (take 1.12 / 1.42 / 1.74; before the fix 0.47 / 0.78 / 1.10);
+hero / ped 1.72 / 1.74 at frame 96 and 1.40 / 1.40 at 108, 0.08 m apart at 114 (take 0.12), on the ground 0.26 m apart
+at 126. Sheets of the side by side looked at (18 frames at 10 a second from 0.9 s, 11 frames of the rest): Trevor
+flips up over the ped's head height, his feet meet the ped's chest, they go down together, the camera keeps him in
+view to the end of the blend back. The ped died, no fatal. Three other moves of the run (Kill_v13, v11, v17) ended
+with the ped dead and no fatal; their placement was not measured.
+Delivered as 03_finisher_kill_v23_sbs_v4.mp4. Open as the worker lists: the take's pair 0.3 .. 0.4 m lower after
+frame 70 (unexplained), the hero's turn rate, the ground-on / ground-off handlers.
