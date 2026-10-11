@@ -229,5 +229,10 @@ void ResetFocus(Focus& m, float amount, FocusEnv& e);
 // CanKill. Both decide on `tracker` (null: no tracker or no target) and report the output slot.
 bool CanDoFinisherOnTarget(const Tracker* tracker, uint32_t bars, TrackerEnv& e);
 bool CanFinisherKillTarget(const Tracker* tracker, TrackerEnv& e);
+// The nodes as the graph runs them: `wamTarget` is the context's +0x80 (the target's WAMTarget component image, null without
+// a target), its +0x6c handle goes through TrackerEnv::Resolve (0x29bd7b0) to the tracker, `bars` the context's +0x50. true
+// fires the node's output +0x28, false +0x2c (the oracle logs the same).
+bool NodeCanDo(const uint8_t* wamTarget, uint32_t bars, TrackerEnv& e);
+bool NodeCanKill(const uint8_t* wamTarget, TrackerEnv& e);
 
 }  // namespace msm2::finisher

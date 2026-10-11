@@ -222,4 +222,20 @@ bool CanDoFinisherOnTarget(const Tracker* tracker, uint32_t bars, TrackerEnv& e)
 
 bool CanFinisherKillTarget(const Tracker* tracker, TrackerEnv& e) { return tracker && CanKill(*tracker, e); }
 
+namespace {
+// [WAMTarget +0x6c]: the handle of the target's tracker (0xfd7700 / 0xfd7770).
+const Tracker* TrackerOfTarget(const uint8_t* wamTarget, TrackerEnv& e) {
+  if (!wamTarget) return nullptr;
+  uint32_t handle;
+  std::memcpy(&handle, wamTarget + 0x6c, sizeof handle);
+  return static_cast<const Tracker*>(e.Resolve(handle));
+}
+}  // namespace
+
+bool NodeCanDo(const uint8_t* wamTarget, uint32_t bars, TrackerEnv& e) {
+  return CanDoFinisherOnTarget(TrackerOfTarget(wamTarget, e), bars, e);
+}
+
+bool NodeCanKill(const uint8_t* wamTarget, TrackerEnv& e) { return CanFinisherKillTarget(TrackerOfTarget(wamTarget, e), e); }
+
 }  // namespace msm2::finisher

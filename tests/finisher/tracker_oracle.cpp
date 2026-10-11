@@ -639,12 +639,8 @@ int main(int argc, char** argv) {
       for (int which = 0; which < 2; which++) {
         run([&] { (which == 0 ? oCanDo : oCanKill)(g_node); },
             [&] {
-              const Tracker* tracker = nullptr;
-              if (hasTarget) {
-                const Obj obj = penv.Resolve(get<uint32_t>(g_wt, 0x6c));
-                tracker = reinterpret_cast<const Tracker*>(obj);
-              }
-              const bool yes = which == 0 ? CanDoFinisherOnTarget(tracker, nodeBars, penv) : CanFinisherKillTarget(tracker, penv);
+              const uint8_t* wt = get<const uint8_t*>(g_ctx, 0x80);
+              const bool yes = which == 0 ? NodeCanDo(wt, nodeBars, penv) : NodeCanKill(wt, penv);
               nodeTrue += yes;
               L(kLSlot, yes ? 0x28 : 0x2c);
             });

@@ -10,6 +10,10 @@
 #include <string_view>
 #include <vector>
 
+namespace msm2::finisher {
+class TrackerEnv;
+}
+
 namespace msm2::wam {
 
 // Insomniac's crc32 of a type or field name (msm2lib.core.crc32_name).
@@ -110,6 +114,10 @@ class World {
   // 0x3258070(actor, hash, 1): the actor's anim component (0xba9e3a0, +0x70) has the graph driver hash (0x28f8cb0 on
   // +0x88); false without the component.
   virtual bool DriverExists(uint64_t actor, uint32_t hash) = 0;
+  // WAMCanDoFinisherOnTarget 0xfd7700 / WAMCanFinisherKillTarget 0xfd7770 (msm2/finisher.h NodeCanDo / NodeCanKill): the
+  // environment that resolves the tracker handle of the target's WAMTarget (ctx +0x80, +0x6c) and answers the tracker's
+  // reads. Null for a world without finishers: a graph that reaches those nodes then throws.
+  virtual finisher::TrackerEnv* FinisherEnv() { return nullptr; }
 };
 
 class Instance;
