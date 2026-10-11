@@ -19,3 +19,12 @@ add_test(NAME syncanim_sam_update_replay COMMAND syncanim_sam_update_replay ${TS
 add_executable(syncanim_sam_motion_replay sam_motion_replay.cpp)
 target_link_libraries(syncanim_sam_motion_replay PRIVATE msm2port tsrec)
 add_test(NAME syncanim_sam_motion_replay COMMAND syncanim_sam_motion_replay ${TS_RECORDINGS_DIR} dev/syncanim-env-1)
+# The host layer (gta/plugin/src/msm2host/syncanim_host.cpp) against the recorded manager images: needs the MSM2 install and
+# data/anim/graph (peter.tsag, hunter.tsag).
+if(NOT CMAKE_CROSSCOMPILING)
+  add_executable(syncanim_host_sync_test host_sync_test.cpp)
+  target_include_directories(syncanim_host_sync_test PRIVATE ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host ${PROJECT_SOURCE_DIR}/volumes/runtime)
+  target_link_libraries(syncanim_host_sync_test PRIVATE msm2port tse_traversal tsrec)
+  add_test(NAME syncanim_host_sync_test COMMAND syncanim_host_sync_test ${TS_RECORDINGS_DIR} ${PROJECT_SOURCE_DIR}/data/anim/graph
+                   $ENV{HOME}/Games/MSM2 dev/syncanim-env-1 dev/enemyreact-2 dev/enemyreact-5 dev/enemyreact-6)
+endif()

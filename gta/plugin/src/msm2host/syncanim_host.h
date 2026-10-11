@@ -29,6 +29,9 @@ struct SyncedActor {
     virtual uint32_t id() const = 0;
     // False once the engine entity is gone (Entity(&id) answers null).
     virtual bool present() const { return true; }
+    // The anim component's flags (component +0x48; the participant update returns early for a settled participant when bit 2 or 12 is set,
+    // which the takes show while the clip is held, e.g. in a hit pause). A Graph does not carry them: the caller supplies them.
+    virtual uint32_t componentFlags() const { return 0; }
     virtual msm2::animgraph::Graph& graph() = 0;
     // 0x3967b0: the actor's world matrix with the basis rows divided by the scale.
     virtual msm2::Mat4 actorMatrix() const = 0;
@@ -52,6 +55,7 @@ public:
         : id_(id), g_(g), clips_(clips), rig_(rig) {}
     uint32_t id() const override { return id_; }
     bool present() const override { return present_; }
+    uint32_t componentFlags() const override { return componentFlags_; }
     msm2::animgraph::Graph& graph() override { return g_; }
     msm2::Mat4 actorMatrix() const override { return actor_; }
     msm2::Mat4 objectTransform() const override { return object_; }
@@ -64,6 +68,8 @@ public:
     msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0, float t1) const override {
         return g_.RootMotion(in, t0, t1, clips_);
     }
+    void setId(uint32_t id) { id_ = id; }
+    void setComponentFlags(uint32_t f) { componentFlags_ = f; }
     void setPresent(bool v) { present_ = v; }
     void setActorMatrix(const msm2::Mat4& m) { actor_ = m; }
     void setObject(const msm2::Mat4& transform, const msm2::Vec3& scale) { object_ = transform, scale_ = scale; }
@@ -77,6 +83,7 @@ private:
     const msm2::animgraph::Clips& clips_;
     const msm2::pose::Rig& rig_;
     bool present_ = true;
+    uint32_t componentFlags_ = 0;
     msm2::Mat4 actor_ = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
     msm2::Mat4 object_ = actor_;
     msm2::Vec3 scale_ = {1, 1, 1};

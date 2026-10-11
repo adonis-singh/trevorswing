@@ -36,6 +36,8 @@ manager's own owner entity as an Entity answer now and then (the `ent == owner` 
 0x36a1ef0 and to the manager's times. Cases force the owner's actor object alive where the exe dereferences it unchecked (HostPick,
 0x3257960, ClipRanges through its anchor event, UpdateParticipant): the exe faults there when the object is dead.
 
+Round four (host layer over the project's anim graphs, `HostSyncedAnim`, compared with MSM2's recorded manager images): see "Round four" at the end of this file; gaps listed there.
+
 Replay: `syncanim_sam_solve_replay` (first session): 1421 + 1626 + 1241 = 4288 calls of dev/enemyreact-2 / -5 / -6, 13,927,424 bytes
 compared, 0 mismatches (anchor modes seen 0, 1, 2, 4, 5).
 `syncanim_sam_update_replay` (third session, tests/syncanim/sam_update_replay.cpp over sam_recorded.h): the whole Update 0x36a3d60 on every
@@ -197,7 +199,7 @@ Raw-memory views the ports read in place (offsets as the exe reads them):
 - Event objects after deserialization: Impact: +0x138 uint kind. SetAnchorType: +0x138 kind, +0x13c mode, +0x140 host, +0x148 a pointer to
   {+0x28 / +0x29 / +0x2a flag bytes, +0x2c / +0x30 / +0x34 / +0x38 times}, +0x150 a pointer whose int at +8 is 0xc5cfc249 when the times are present.
 
-Replacing today's stand-in (nothing is wired; gta/plugin is untouched). HostMeleeSynced (gta/plugin/src/msm2host/melee.cpp) keeps a host manager
+Replacing today's stand-in (nothing is wired yet; the layer is gta/plugin/src/msm2host/syncanim_host.{h,cpp}, see "Round four"). HostMeleeSynced (gta/plugin/src/msm2host/melee.cpp) keeps a host manager
 handle and the hits of the impact; HostEnemies::anchor (enemy.cpp) takes the bot's sync joint in the world at the join. With a SyncedAnimManager
 image per synced attack the hero state's vf25 builds it and the host calls, in MSM2's order:
 1. When the move's synced start packet arrives (the hero state's start): zero a 0xcb0-byte manager, set the owner record (+0x10) to the hero's
@@ -219,3 +221,83 @@ image per synced attack the hero state's vf25 builds it and the host calls, in M
    event records, see the Handoff). The update itself (Update, PlaceGuest, FinishParticipant, the vf10 / vf11 / vf12) is ported and replayed on 677 recorded
    updates of one take whose guest entity was gone (participant 1 returned a null entity in all of them): the guest-specific branches of the update
    (PlaceGuest on a live guest, FinishParticipant for kind 1 / 2 and the push-apart) are proven by the exe oracles only.
+
+## Round four: the host layer (gta/plugin/src/msm2host/syncanim_host.{h,cpp})
+
+`HostSyncedAnim` owns one manager image and implements `SyncedEnv` over participants given as `SyncedActor`s (the hero's graph through `HeroActor` over the host's
+SwingAnim, a guest's / any graph through `GraphActor` over a Graph + Clips + Rig). Entry points: `begin(members, tags, setup)` (zero image, owner, records, AddTag,
+Start, Join + Start per guest), `update(dt)`, `adopt(image, members)` (tests), and the queries isPlaying / rate / locator / xformCopyOf / allows / windowOpen / release /
+queueAnchor / markGuestDone / markPendingJoin / motion, `anchor()`. The byte images the ported code reads in place are kept per participant and refilled from the
+actors before every manager call: the entity record (+0 object, +8/+0xc id parts, +0x88 selector 1: the component table), the actor object (+0 transform, +0x5f 0,
++0x70 scale), the synced component (+0x48 SyncedActor::componentFlags, +0x74 bit 9 set, +0x538 / +0x5b0 the two root blocks: first pair from the actor's roots),
+and one instance record per Graph instance looked up (+4 flags, +0x50 a token SetGraphTag gets back, +0x3f4 phase, +0x400 duration, +0x404 rate, +0x42c the sync
+value). Handles: the records' handle is participant index + 1; an instance handle is (index + 1) << 24 | the Graph's handle; 0x80000007 is no instance. Clip events:
+ConfigBegin / EventsOfType build the 0x20-byte records (tagged pointer to a 16-byte definition with the type at +4, the time at +8) from `Graph::EventsOf` of the
+types the manager reads, time-sorted; EventBegin fills an Impact object's +0x138 from the event's `Participant` field. Answers as the takes gave them: component
+classes other than the synced one (0xc22cdf0, 0xb215ce0, 0xae90720, 0xb1e7120, 0xae76ea0, 0xc22b320, 0xc247f40, 0xb87e170) are null, QueryTag is false, PlatformQuery
+is false, no anchor modifier components.
+
+Gaps (each throws `std::logic_error("HostSyncedAnim: ... is not hosted")`): SamplePose (0x28d79e0 returns two root pairs; the second is not derived: the recorded
+output's first pair is RootMotion(0, t), the second looks like a local velocity step, 0.028 m at t = 0.302 on a 0.483 m pair-one); so begin() throws at the first
+ClipRanges. SyncedAnimSetAnchorTypeEvent payloads (anchor type and times) and orientation-hint events; OrientationHints (three-participant syncs); AppendEntry (the
+Prius guest list, so begin does no AddGuest); ReleaseGraph (0x28d3e60); PlatformPoint / PlatformDir (moving platforms); a component of any other class; the game
+virtuals' ground-component calls (0xfaa950 ... 0x3f8490: only behind components the host has none of); an owner record that is no instance image of the host; a
+LayerTime / LayerDuration / LayerRate of a layer without an instance. Not modelled and silent by construction: root block pairs 2 to 4 (identity), the sync value
+(+0x42c) is kept by the host, LayerRate is the instance's rate (not exercised by the takes), RootDelta writes only the first pair, ConfigRange is FirstEvent's time.
+
+### The comparison (tests/syncanim/host_sync_test.cpp, target syncanim_host_sync_test)
+Every recorded update of dev/syncanim-env-1 (677), dev/enemyreact-2 / -5 / -6 (1421 + 1626 + 1241): the host adopts the pre image, runs `update(dt)` and the result is compared
+with the recorded post image per field. The graphs come from the project's loaders (Data::Load of peter.tsag / hunter.tsag, the install's rig, Animsets and Clips, as
+tests/assets/clip_events_test.cpp). Inputs taken from the recording (the host cannot know them): each participant's clip class (+0x3c), its clip time (the post image's
++0x330, set with SetLayerTime), its actor matrix (the post image's locator2), the root blocks (post +0x228 / +0x2a0), the hero's actor object scale (the nearest recorded
+0x28da300 object dump, dev/syncanim-env-1 only; 1 elsewhere), the graph tags (the manager's own tag list +0xae0 and the participant kind tag: AddTag / Join set exactly
+these), whether a guest's entity is present (it played, took a new actor matrix or changed its clip time) and the component flag 4 (the clip held: the recorded clip time
+did not move). What the graphs alone decide: the locators (the sync joint at the window times), the clip times, the sync joint cache.
+
+Result over all four sessions (4965 updates; every one ran through the host, nothing skipped):
+
+```
+4965 recorded updates, 4965 run through the host, 3514 with the whole image equal (but the pointers and root blocks)
+field                               frames   exact  <=1e-4 | changed c.exact  c.1e-4 |   max diff
+anchor +0xc08                         4965    4105    4105 |    4239    3553    3553 |       3.49
+p0 clipTime/limit +0x330              4965    4965    4965 |    4617    4617    4617 |          0
+p0 flags +0x340/1                     4965    4965    4965 |       0       0       0 |          0
+p0 locator0 +0xd0                     4965    4714    4965 |    2546    2323    2546 |   9.54e-07
+p0 locator1 +0x110                    4965    4714    4965 |    2546    2323    2546 |   9.54e-07
+p0 motion/push vectors +0x318         4965    4965    4965 |    4315    4315    4315 |          0
+p0 rates +0x338                       4965    4965    4965 |       0       0       0 |          0
+p0 window times +0x48                 4965    4965    4965 |       0       0       0 |          0
+p0 xform +0x1a8                       4965    4758    4758 |    4653    4446    4446 |       0.16
+p0 xformCopy +0x1e8                   4965    4108    4119 |    4550    3837    3840 |       3.48
+p1 clipTime/limit +0x330              4965    4942    4965 |     783     760     783 |   1.19e-07
+p1 flags +0x340/1                     4965    4965    4965 |       0       0       0 |          0
+p1 locator0 +0xd0                     4965    4883    4965 |     569     501     569 |   1.19e-07
+p1 locator1 +0x110                    4965    4883    4965 |     569     501     569 |   1.19e-07
+p1 motion/push vectors +0x318         4965    4965    4965 |     563     563     563 |          0
+p1 rates +0x338                       4965    4965    4965 |       0       0       0 |          0
+p1 window times +0x48                 4965    4965    4965 |       0       0       0 |          0
+p1 xform +0x1a8                       4965    4031    4062 |    3342    2411    2439 |      0.319
+p1 xformCopy +0x1e8                   4965    3872    3884 |    3807    2888    2892 |       3.48
+sync cache +0xbc8                     4965    4965    4965 |      15      15      15 |          0
+xform differences by the pre record's flags (bit 1 playing, 5 pending join, 6 settled): who flags: frames, differing
+```
+dev/syncanim-env-1 alone: all 677 updates give the whole image equal (but the owner pointer, the record handles and the root blocks), every field exact (table in the
+test's output). Over the three live-guest takes the graph-decided fields are within 1e-6 in every frame (locators 9.5e-7 at most, guest clip times 1.2e-7, sync cache
+exact in every frame); the exact counts are lower only by ulp rounding of the instance time (SetLayerTime's phase = t / duration, then phase * duration).
+Classes of difference in the transforms and the anchor (xform, xformCopy, anchor: not decided by the graphs; they fail the exactness count and are not gated):
+1. The held clip: while MSM2 holds a clip (a hit pause) the participant update returns early (settled participant, component flag 0x1004), so xform stays the actor
+   matrix; the test guesses the flag from an unmoved recorded clip time, which accounted for 238 of the 443 differing hero xforms in the first run (443 -> 205). The rest
+   is that guess being wrong or incomplete: the component flag is engine state no Graph carries (SyncedActor::componentFlags is the caller's).
+2. The root blocks: for a participant that is not settled MSM2 runs RootDelta after copying the block; the test seeds the block from the post image (already
+   modified), so the host applies the delta twice (the p1 flags 00 / 02 and 40 groups). Needs the comp dump of syncanim_host.spec.
+3. Guests whose entity presence the test infers (319 p1 xform differences at flags 00).
+4. The hero's actor object scale in the live-guest takes (no 0x28da300 dumps there: scale 1 assumed).
+The anchor and xformCopy differences (up to 3.5) follow from those transforms (the anchor of a following kind is a transform of the participants').
+begin() is not compared: it throws at SamplePose (147 recorded starts of the four sessions all stop there; ReleaseGraph, the first gap it hit, was passed by setting
+the component's +0x74 bit 9 as the takes' components had it).
+
+To close the classes above the take needs the hooks of re/specs/enemyreact/syncanim_host.spec (component bytes per Resolve, the entity's actor object, the event
+records behind 28d7820 / 3256630, 0x28d79e0's output); record a fight with a live guest (dev/enemyreact-2's kind) with fight.spec + syncanim_env.spec + this spec.
+
+Rerun: `cmake --build build --target syncanim_host_sync_test -- -j 6; ulimit -c 0; build/tests/syncanim/syncanim_host_sync_test data/recordings data/anim/graph $HOME/Games/MSM2 dev/syncanim-env-1 dev/enemyreact-2 dev/enemyreact-5 dev/enemyreact-6`
+(registered as ctest syncanim_host_sync_test). It fails when an update does not run through the host or a graph-decided field is farther than 1e-4 in any frame.

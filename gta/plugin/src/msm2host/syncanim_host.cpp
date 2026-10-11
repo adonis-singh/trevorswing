@@ -134,10 +134,13 @@ void HostSyncedAnim::refresh() {
         std::memset(p.obj, 0, sizeof p.obj);
         Put<Mat4>(p.obj, a.objectTransform());
         Put<Vec3>(p.obj + 0x70, a.objectScale());
-        // anim component: +0x48 the component flags (bits 2 and 12 are never set in the takes' components), +0x538 / +0x5b0 the root
+        // anim component: +0x48 the component flags (SyncedActor::componentFlags), +0x538 / +0x5b0 the root
         // blocks (0x78 bytes: byte 0, then pairs of a quaternion and a point at +4 / +0x14, +0x24 / +0x34, +0x40 / +0x50, +0x5c / +0x6c;
         // only the first pair is hosted, the others hold the identity ResetBlock leaves)
         std::memset(p.comp, 0, sizeof p.comp);
+        Put<uint32_t>(p.comp + 0x48, a.componentFlags());
+        // +0x74 bit 9: set in the takes' components (0x369e430 never reached ReleaseGraph in any of the 18 recorded starts)
+        Put<uint32_t>(p.comp + 0x74, 0x200);
         const auto block = [&](size_t off, const ag::Graph::RootPose& r) {
             uint8_t* blk = p.comp + off;
             Put<msm2::Quat>(blk + 4, r.q);
