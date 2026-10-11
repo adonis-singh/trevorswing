@@ -15,12 +15,15 @@ Steps (each first walks to within its reach of the nearest target, facing it):
   whip         Y held 1.6 s with RB pressed 0.9 s in (the Web Whip's weapon yank, on an armed enemy), 8 m
   finisher     Y+B (reach 3 m)                                   b          B tap           wait:S   S seconds, pad idle
 The spec must hold the nav hooks of re/specs/enemyreact/fight.spec (nav_hero, nav_cam2, wt_upd); they are added when
-missing. Writes data/recordings/<session>/{rec.bin, union.spec, session.json, fight.log, shots/}.
+missing. Writes data/recordings/<session>/{rec.bin, union.spec, session.json, fight.log, shots/}; --video adds video.mkv
+(harness/capture.py) and the seconds into it of each step in fight.log.
 """
 import argparse
 import json
 import math
+import signal
 import struct
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -112,6 +115,7 @@ def main() -> None:
     ap.add_argument("--plan", required=True)
     ap.add_argument("--save", default="peter_motorpool")
     ap.add_argument("--spec", action="append", default=[])
+    ap.add_argument("--video", action="store_true", help="capture the game's video to video.mkv; each step line gets its video time")
     a = ap.parse_args()
     out = msm2.RECORDINGS / a.session
     assert not out.exists(), f"{out} exists"
@@ -138,6 +142,12 @@ def main() -> None:
     boot_s = time.time() - t0
     c = Ctl(timeout=60)
     say("load", c.cmd(f"load {winpath(out / 'union.spec')}"))
+    cap, cap_t0 = None, 0.0
+    if a.video:
+        cap = subprocess.Popen([sys.executable, str(msm2.REPO / "harness/capture.py"), str(msm2.gamescope_pid()),
+                                str(out / "video.mkv"), str(out / "video_frames.csv")], stdout=subprocess.PIPE, text=True)
+        assert cap.stdout.readline().strip() == "capturing", "video capture did not start"
+        cap_t0 = time.time()
     c.cmd("rec_start " + a.session.replace("/", "\\"))
     shots = 0
     tail = None
@@ -258,13 +268,13 @@ def main() -> None:
                         time.sleep(0.34)
                     rounds += 1
                 tail.poll()
-                say(f"step {step} frame {tail.frame} rounds={rounds}")
+                say(f"step {step} frame {tail.frame} video={time.time() - cap_t0:.2f} rounds={rounds}")
                 shot(f"fight{rounds}")
                 continue
             reach = {"x": 1.6, "xalt": 1.6, "mash": 1.6, "xhold": 1.6, "finisher": 3.0, "b": 3.0}.get(name, 8.0)
             ok = approach(reach)
             tail.poll()
-            say(f"step {step} frame {tail.frame} reached={ok} nearest={nearest()}")
+            say(f"step {step} frame {tail.frame} video={time.time() - cap_t0:.2f} reached={ok} nearest={nearest()}")
             shot(step.replace("@", "_").replace("*", "x") + "_a")
             for i in range(n):
                 if name == "xalt":
@@ -311,6 +321,9 @@ def main() -> None:
         time.sleep(2.0)
     finally:
         live()
+        if cap and cap.poll() is None:
+            cap.send_signal(signal.SIGINT)
+            cap.wait(60)
         frames = int(c.cmd("rec_stop").split()[1])
         msm2.stop()
         head = open(out / "rec.bin", "rb").read(32)
