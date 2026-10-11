@@ -449,3 +449,19 @@ Held back after looking at each side by side (data/scratch/claude/fb, not delive
 - The explosion's timing, user: "at landing is good." Decided: a car that was already weakened before the kick is
   thrown as now and explodes where it comes down. Not built: the user's "dont acc make em explode yet" stands until
   they say to build it (asked).
+
+## 2026-10-11 (18) a weakened car explodes where it lands (ours)
+
+The user (after "at landing is good"): "for 1., kicks/punches can also weaken cars this way right? 2. good 3. yep":
+only weakened cars, no chance, the hero not exempt, an ordinary GTA explosion. CrossGame::strike reads the vehicle's
+health before it zeroes it: engine under 400, tank under 700 or on fire is weakened (a first kick zeroes the engine,
+so the second kick of the same car explodes it); the vehicle gets a fuse (fuseTick, each hosted frame): once it has
+been 1.5 m above the ground, its first contact or its return to 0.6 m after 0.3 s explodes it (EXPLODE_VEHICLE), or
+8 s after the strike whatever happened.
+Kept game (`combat_check.py --peds 0 --presses 1 --vehicle blista [--weaken]`, --weaken sets the engine to 300):
+- fb-carx-20261011-*: weakened: moved 71.5 m, engine health -1177 at the end; sheet looked at: the car flies off,
+  a fireball and smoke where it lands at the plaza's far end.
+- fb-carh-20261011-* (second run; in the first a bystander walked into the kick and the car was not struck): healthy:
+  moved 52.7 m, engine health 0, no explosion.
+Delivered to the feedback folder as 02_weakened_car_explodes_on_landing__gta_only.mp4. The session ended while this
+was being written up (about an hour's gap); the two workers were resumed.
