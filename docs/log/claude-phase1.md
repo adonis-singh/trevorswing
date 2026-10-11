@@ -27,11 +27,11 @@ State on 2026-10-11 07:45 (lead, Claude). Read AGENTS.md "Phase 1 finishing scop
   CrossGame::spinStart; BotStateWallStuck hosted in place of HostEnemies::webWall (section (11) (c)), a webbed ped
   away from a wall (today GTA's ragdoll), the web shell on the body; the weapon's side of the web shooter and the air
   shot; finishers; ranged targeting in place of the stand-in pick; the melee on HostSyncedAnim.
-- Owed to the user (2026-10-11: "put the finisher in the feedback folder when the camera's done"): once the
-  finisher's anim camera is hosted (claude-finisher round six, take dev/finisher-feel-2) and checked live, make the
-  side by side (MSM2 left from a take with `fight.py --video`, GTA right from combat_check's combat.mkv), look at it,
-  and put it in `~/Desktop/trevorswing-feedback/` with a README entry. Every test run goes through tools/capped.sh
-  (section (19)); stop the games after each live check.
+- Feedback folder (`~/Desktop/trevorswing-feedback/`, README.txt is its index): 01 / 01 v2 car strike and 02 the
+  weakened car's explosion accepted; 03 finisher Kill_v23 side by side, v2 after the ped fix of section (23), no
+  verdict yet. Held back until done: melee knock-outs and the kick throw (need an MSM2 reference in an open spot),
+  the wall stick (no web on the body), the vehicle web spin (no hero animation), the air shot. Every test run goes
+  through tools/capped.sh (section (19)); stop the games after each live check.
 - Dev loop: bot-side changes first in `build/tests/host/enemy_host <anim graph dir> <MSM2 install>
   <react_hunter.twam> [-v]` (a second; add a scenario there). Then one kept GTA (`session.py --owner claude --keep
   ...`), per change `gta/harness/gta.sh reload data/worktrees/claude-phase1` (builds the tree's HEAD: commit first)
@@ -536,3 +536,34 @@ advance the clip; the enemy dictionaries are loaded before any bot exists (HostE
 hunter_clips.tsv's bake (trevorswing@enemy0, 101 frames). Not yet known: whether GTA's ped shows the clip the host
 sends (its time, its variant), whether the baked clip itself holds the takedown, whether the guest's variant is the
 one MSM2 pairs with the hero's.
+
+## 2026-10-11 (23) the finished ped: two causes, both on main; every bot reaction clip had been frozen
+
+Worker claude-enemyfin, lead review and the live numbers in docs/log/claude-enemyfin.md; main cad32f240.
+- (a) The guest never moved with its clip: the driven bot's GraphActor was not given the graph's root blocks
+  (`setRoots`) and the manager's Motion was not asked for the guest (participant flags bit 7). melee_manager_host's
+  Kill_v23 scenario checks it (the pelvis 0.88 m to 0.07 m, carried 2.5 m).
+- (b) GTA never showed the clip time the host sent: GtaClipSink::setTimes set the phase on the secondary task slot,
+  right for the player, but a taken AI ped runs TASK_SCRIPTED_ANIMATION as its primary task. Since the bot host
+  exists every ped reaction (combo reacts, the kick throw's guest, the wall stick, the finisher) showed its clip's
+  first frame and nothing else. Found with the worker's `sent/gta` pair in the enemy column (the phase sent and
+  GET_ENTITY_ANIM_CURRENT_TIME): 0.22 .. 0.80 sent, 0.22 read. Now both slots; GTA reads one frame behind the sent
+  phase (0.868 / 0.861).
+Delivered 03_finisher_kill_v23_sbs_v2.mp4 (MSM2 dev/finisher-feel-3 from 109.2 s, session fin-ok-20261011-172703;
+sheet of the delivered file looked at: the ped raises its arms, is flipped legs up, lands on its back and lies flat
+with Trevor standing over it, at about the time MSM2's enemy is down; one empty view of about 0.4 s at the camera's
+blend out, the known gap).
+
+The other reactions looked at again with the clips running (plugin from cad32f240's content, kept game, sheets and
+an enlarged strip looked at; the game stopped after):
+- re-melee-20261011-173559 (2 peds, 6 X): react_combo_ground_1 runs 0.19 .. 0.96 on each ped, sent / GTA one frame
+  apart; both die.
+- re-surv-20261011-173618 (--survive, 5 X 0.4 s apart): ground_1, ground_2, ground_3, ender_ground_v3 in turn, each
+  from its join phase (0.17 .. 0.18); the ped staggers at each hit and is thrown up and back by the ender.
+- re-kick-20261011-173711 (Y held 1.6 s at 5 m): react_kickthrow 0.01 .. 0.43 on the ped; it bends over Trevor as he
+  slides under, is turned over and leaves to the left (before: it stood with its arms up until the release).
+- re-wall-20261011-173653 (RB x5 at the plaza wall): the intro 14 frames, then react_webbed_wall_low held with its
+  clip running (0.003 .. 0.87 in 5 s); the ped slumps against the wall and its head moves. Hero states and the ped
+  alive at the end as in webwall-20261011-073827 (the script's rc 1 is its "ped dead" count, the same before).
+No fatal in any. Not done: the synced throw's guest has gap (a) still (its own proxy, HostSyncedThrow); the held wall
+clip's end (what follows phase 1.0) was not watched; no MSM2 side by side of these four yet.
