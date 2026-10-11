@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include <bit>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -499,7 +500,7 @@ int main(int argc, char** argv) {
           break;
         case 5: put<uint64_t>(f, r.next()); break;
         case 6: put<uint32_t>(f, kHandleTarget32); break;
-        case 7: put<int32_t>(f, r.chance(20) ? -1 : int32_t(r.next() % 70)); break;
+        case 7: put<int32_t>(f, r.chance(20) ? -1 : r.chance(8) ? -2 : int32_t(r.next() % 70)); break;
       }
     }
     c.hasTarget = r.chance(80), c.hasTarget32 = r.chance(70), c.hasOwner = r.chance(85), c.hasWeaponActor = r.chance(85), c.hasOther = r.chance(60);
@@ -510,7 +511,7 @@ int main(int argc, char** argv) {
     uint8_t* normal = r.chance(90) ? reinterpret_cast<uint8_t*>(c.normalBuf) : nullptr;
     uint8_t* dir = r.chance(90) ? reinterpret_cast<uint8_t*>(c.dirBuf) : nullptr;
     const uint8_t* target = r.chance(85) ? c.target : nullptr;
-    const int32_t joint = r.chance(20) ? -1 : int32_t(r.next() % 70);
+    const int32_t joint = r.chance(20) ? -1 : r.chance(8) ? -2 - int32_t(r.next() % 3) : r.chance(3) ? INT32_MIN : int32_t(r.next() % 70);
     const float falloff = r.chance(30) ? pick(r) : r.uni(0.0f, 1.5f);
     const bool scaled = r.chance(50);
     const float damage = r.chance(30) ? pick(r) : r.uni(0.0f, 50.0f), status = r.chance(30) ? pick(r) : r.uni(0.0f, 50.0f);
