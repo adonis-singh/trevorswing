@@ -174,3 +174,19 @@ Found on the way: the window's TM +0x688 re-enters HostWebShooter inside its che
 
 Not checked yet: a target off to the side (the yaw's sign), the wall hold, the charged shot (not implemented), the
 shot's emitter point against MSM2's.
+
+## 2026-10-11 (5) the web status on GTA peds is MSM2's tracker
+
+HostWebShooter keeps a StatusEffectTrackerWebbed (port/status, claude-webshooter round five) per ped it hit. A shot's
+hit builds the DamageEvent with the ported 0x364b440 (type 22 kWebImpact, no damage, kTwitch, status {0x15,
+StatusAmount 10}) and queues it; the next frame the tracker's vf10 takes it (HandleDamageEvent, AddStatusWebbed) and
+every frame the batch 0x16ae690 runs (the idle clock, the decay, the effect's end). The tracker's values are the
+install's for the Kraven melee hunter (threshold 30, decay 10 / s after 2 s; SwingAnim::webbedConfig), its other
+fields as a fresh tracker held them in dev/webshot-3. The effect (StatusEffectWebbed) and its duration factor, the
+action's fields, the falloff, tuner and weak spot, the web shell and every reaction are still stand-ins (named in
+webshooter.cpp / world.cpp); the world shows a webbed ped as a 4 s ragdoll or a hold against a near wall.
+
+Kept game (combat_check.py --button RB --dist 7 --presses 5 --gap 0.4; sheets looked at): webstatus-1: the per-hit
+stagger of the first cut knocked the ped down after one hit, the next shots passed over it and it stood up again
+(no webbing): removed, a hit below the limit shows nothing. webstatus-2: the ped stands through two hits and goes
+down on the third (the tracker's limit) and stays down to the end of the 3.6 s sheet. No fatal.
