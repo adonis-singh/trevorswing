@@ -55,7 +55,7 @@ enum Id : uint32_t {
   kComponent, kCollResult, kCollValid, kCollHitPos, kCollHitId, kCollHitCount, kCollHitActor, kCompTable, kCompList, kFilterInit, kFilterGroupOf, kFilterAddGroup, kFilterIgnoreActor, kFilterSetMode,
   kFilterIgnoreHandle, kFilterRelease, kCastRay, kCastSweep,
   kBaseOnEnter, kJointRecord, kCompVf48, kIsA, kHrQuery, kHrSet, kHrDir, kGraphSetTag, kGraphTag, kClipKey, kRegistry, kConfigFind, kOfCtor, kOfVf50, kOf309, kOfVf48, kOfVf38, kOf30a, kOfDtor1, kOfDtor2,
-  kMoverPos, kAllocEvent, kSetField, kCustomCause, kCauseCtor, kCauseAdd, kCauseDtor, kAnchor, kNotifySlot, kSlotQuery, kNotifyA, kNotifyB, kNotifyC, kVf3387, kConfigFloat, kHandleGet
+  kMoverPos, kAllocEvent, kSetField, kCustomCause, kCauseCtor, kCauseAdd, kCauseDtor, kAnchor, kNotifySlot, kSlotQuery, kNotifyA, kNotifyB, kNotifyC, kVf3387, kConfigFloat, kHandleGet, kJointMatrixAnim, kCreatePatch, kAttach, kVf29bd730, kLeave
 };
 
 // One case: the fake game objects, the logs of the two sides and the answer stream.
@@ -70,6 +70,7 @@ struct Ctx {
   uint32_t ids[8] = {}, handles[4] = {};
   Vec3 hits[4] = {};
   float offsetValue = 0;
+  alignas(16) uint8_t jointMat[64] = {}, patch[0x100] = {}, patchActor[0x100] = {}, patchObject[0x100] = {};
   bool hasEntity = true, hasActor32 = true, moverMustExist = false, postMustExist = false;
 } c;
 template <class T> void val(int who, T v) {
@@ -254,6 +255,15 @@ void b_vf3387(int w, uint64_t holder, uint32_t v) { call(w, kVf3387), val(w, hol
 float b_configFloat(int w, const uint8_t* actor, uint32_t hash, uint32_t z) { return call(w, kConfigFloat), val(w, actor), val(w, hash), val(w, z), chance(20) ? bits(uint32_t(answer())) : float(answer() % 100) * 0.001f; }
 void b_handleGet(int w, void* holder, uint32_t* out) { call(w, kHandleGet), val(w, holder), *out = uint32_t(answer()); }
 
+const Mat4* b_animJoint(int w, const uint8_t* obj, uint32_t hash) { return call(w, kJointMatrixAnim), val(w, obj), val(w, hash), reinterpret_cast<const Mat4*>(c.jointMat); }
+uint8_t* b_createPatch(int w, uint32_t self, uint32_t damager, const float* sphere, const void* normal, uint32_t target, uint32_t jr, uint32_t second, uint8_t zero) {
+  call(w, kCreatePatch), val(w, self), val(w, damager), bytes(w, sphere, 16), ptrInState(w, normal), val(w, target), val(w, jr), val(w, second), val(w, zero);
+  return chance(75) ? c.patch : nullptr;
+}
+void b_attach(int w, const uint8_t* obj, uint8_t second, uint32_t z) { call(w, kAttach), val(w, obj), val(w, second), val(w, z); }
+void b_vf29bd730(int w, const uint32_t* v) { call(w, kVf29bd730), val(w, *v); }
+void b_leave(int w, const void* a, const void* b2) { call(w, kLeave), ptrInState(w, a), ptrInState(w, b2); }
+
 // The original's stubs (ms_abi; the second argument of the ones with a vtable slot is `this`).
 MSABI void* s_entity(void* h, uint64_t) { return const_cast<uint8_t*>(b_entity(1, h)); }
 MSABI void* s_actor32(void* h) { return const_cast<uint8_t*>(b_actor32(1, h)); }
@@ -339,6 +349,12 @@ MSABI void s_vf3387(uint64_t holder, uint32_t v) { b_vf3387(1, holder, v); }
 MSABI float s_configFloat(const uint8_t* actor, uint32_t hash, uint32_t z) { return b_configFloat(1, actor, hash, z); }
 MSABI void s_handleGet(void* holder, uint32_t* out) { b_handleGet(1, holder, out); }
 
+MSABI const void* s_animJoint(const uint8_t* obj, void*, uint32_t hash) { return b_animJoint(1, obj, hash); }
+MSABI void* s_createPatch(uint32_t self, uint32_t damager, const float* sphere, const void* normal, uint32_t target, uint32_t jr, uint32_t second, uint8_t zero) { return b_createPatch(1, self, damager, sphere, normal, target, jr, second, zero); }
+MSABI void s_attach(const uint8_t* obj, uint8_t second, uint32_t z) { b_attach(1, obj, second, z); }
+MSABI void s_vf29bd730(const uint32_t* v) { b_vf29bd730(1, v); }
+MSABI void s_leave(const void* a, const void* b2) { b_leave(1, a, b2); }
+
 struct Port final : WallEnterEnv {
   const uint8_t* ResolveEntity(const uint64_t* h) override { return b_entity(0, h); }
   const uint8_t* ResolveActor32(const uint32_t* h) override { return b_actor32(0, h); }
@@ -415,6 +431,13 @@ struct Port final : WallEnterEnv {
   void Vf3387bd0(uint64_t holder, uint32_t v) override { b_vf3387(0, holder, v); }
   float ConfigFloat(const uint8_t* actor, uint32_t hash, uint32_t z) override { return b_configFloat(0, actor, hash, z); }
   void HandleGet(void* holder, uint32_t* out) override { b_handleGet(0, holder, out); }
+  const Mat4* AnimJointMatrix(const uint8_t* obj, uint8_t*, uint32_t hash) override { return b_animJoint(0, obj, hash); }
+  uint8_t* CreateWebPatch(uint32_t self, uint32_t damager, const float* sphere, const Vec3* normal, uint32_t target, uint32_t jr, uint32_t second, uint8_t zero) override {
+    return b_createPatch(0, self, damager, sphere, normal, target, jr, second, zero);
+  }
+  void AttachObject(const uint8_t* obj, bool second, uint32_t z) override { b_attach(0, obj, second, z); }
+  void Vf29bd730(uint32_t* v) override { b_vf29bd730(0, v); }
+  void LeaveState(WallStuck* st) override { b_leave(0, st, st); }
   const uint8_t* CastSweep(uint8_t* out, const uint8_t* f, const Vec3* from, const Vec3* to, float radius, uint8_t mode, const char* src) override {
     return b_cast(0, kCastSweep, out, f, reinterpret_cast<const uint8_t*>(from), reinterpret_cast<const uint8_t*>(to), radius, mode, src);
   }
@@ -457,6 +480,11 @@ void randomCase(Rng& r) {
   for (auto& comp : c.comp) put<const void*>(comp, c.compVt);
   for (int q = 0; q < 4; ++q) put<float>(c.anchorVec + 4 * q, r.chance(15) ? pick(r) : r.uni(-3.0f, 3.0f));
   for (uint64_t g : {0xba4d840ull, 0xba4d850ull, 0xc1405e0ull, 0xc206ff0ull}) ts::Oracle::get().exe.ref<uint64_t>(g) = r.chance(70) ? r.next() : 0;
+  fillRandom(r, c.patch, sizeof c.patch), fillRandom(r, c.patchActor, sizeof c.patchActor), fillRandom(r, c.patchObject, sizeof c.patchObject);
+  for (int q = 0; q < 16; ++q) put<float>(c.jointMat + 4 * q, r.chance(15) ? pick(r) : r.uni(-3.0f, 3.0f));
+  put<const void*>(c.patch + 0x10, c.patchActor), put<const void*>(c.patchActor, r.chance(85) ? c.patchObject : nullptr);
+  put<uint16_t>(c.patchActor + 0x88, uint16_t(r.chance(50) ? 0 : r.next() % 4));
+  c.patchObject[0x5f] = r.chance(60) ? 0 : uint8_t(r.next());
   put<const void*>(c.s, c.vt);
   put<const void*>(c.s + 0x40, c.owner);
   if (r.chance(35)) {  // the mover's position at OnEnter: zero in the takes, or odd
@@ -490,6 +518,9 @@ void randomCase(Rng& r) {
     std::memcpy(c.s + 0x194, c.selfObject + 0x30, 12);
     for (uint32_t off : {0x1a0u, 0x1a4u, 0x1a8u}) put<float>(c.s + off, r.uni(-1.0f, 1.0f));
   }
+  c.s[0x115] = r.chance(60) ? 0 : uint8_t(r.next());
+  put<uint32_t>(c.s + 0xec, r.chance(70) ? uint32_t(r.next() % 3) : uint32_t(r.next()));
+  if (r.chance(15)) std::memcpy(c.s + 0x1d0, c.s + 0xe4, 4);  // the probe length equal to the distance
   if (r.chance(40)) put<uint32_t>(c.s + 0x1c8, 0);
   if (r.chance(40)) put<uint32_t>(c.s + 0x1c4, 0);
 }
@@ -522,6 +553,7 @@ int main(int argc, char** argv) {
                  {0x34097e0, (const void*)&s_allocEvent},     {0x3425e70, (const void*)&s_setField},         {0xbe0b30, (const void*)&s_customCause},     {0x18ecba0, (const void*)&s_causeCtor},
                  {0x3425ec0, (const void*)&s_causeAdd},       {0x18ecbf0, (const void*)&s_causeDtor},        {0x404400, (const void*)&s_anchor},          {0x36a9270, (const void*)&s_notifySlot},
                  {0x3747230, (const void*)&s_slotQuery},      {0x367ac10, (const void*)&s_notifyA},          {0x367ab10, (const void*)&s_notifyB},        {0x367af10, (const void*)&s_notifyC},
+                 {0x2b15fe0, (const void*)&s_animJoint}, {0x16cd010, (const void*)&s_createPatch}, {0xa980d0, (const void*)&s_attach}, {0x29bd730, (const void*)&s_vf29bd730}, {0x3675020, (const void*)&s_leave},
                  {0x3387bd0, (const void*)&s_vf3387},         {0x3256ed0, (const void*)&s_configFloat},      {0x28d2480, (const void*)&s_handleGet}};
   for (const auto& p : patches) o.exe.patch_jump(p.rva, p.stub);
   // the fake vtable: slot 7 is the real vf7, 20 and 26 are the callee stubs
@@ -533,6 +565,8 @@ int main(int argc, char** argv) {
   put<const void*>(c.compVt + 9 * 8, (const void*)&s_compVf48);
   put<const void*>(c.objVt + 7 * 8, (const void*)&s_ofVf38), put<const void*>(c.objVt + 9 * 8, (const void*)&s_ofVf48), put<const void*>(c.objVt + 10 * 8, (const void*)&s_ofVf50);
   auto o_onEnter = o.fn<MSABI void (*)(void*, const void*)>(0x896610);
+  auto o_arm = o.fn<MSABI void (*)(void*)>(0x8962d0);
+  auto o_late = o.fn<MSABI void (*)(void*)>(0x897d60);
   auto o_startWarp = o.fn<MSABI void (*)(void*)>(0x897740);
   auto o_matrix = o.fn<MSABI void (*)(void*)>(0x8970c0);
   auto o_plane = o.fn<MSABI void (*)(void*)>(0x8971c0);
@@ -562,6 +596,7 @@ int main(int argc, char** argv) {
     }
     // one function on the same state and the same answers, original then port: compares the logs, the state, the event buffer
     const auto run = [&](const char* what, bool moverMustExist, bool postMustExist, auto&& original, auto&& portCall) {
+      if (std::getenv("WALL_TRACE")) std::fprintf(stderr, "case %d %s\n", i, what);
       c.moverMustExist = moverMustExist, c.postMustExist = postMustExist;
       uint8_t want[sizeof c.s], wantEvent[sizeof c.event], wantEvent2[sizeof c.event2], wantBody[sizeof c.body];
       uint64_t wantResult = 0, gotResult = 0;
@@ -592,6 +627,19 @@ int main(int argc, char** argv) {
     run("0x898100 (push-off cast)", false, false, [&] { return o_pushOff(c.s, &from, &to), 0; }, [&] { return UpdatePushOffTest(*ws, port, from, to), 0; });
     run("0x898430 (peeled)", false, false, [&] { return o_peeled(c.s, dt), 0; }, [&] { return Peeled(*ws, port, dt), 0; });
     run("0x897b80 (update)", true, true, [&] { return o_update(c.s, dt), 0; }, [&] { return Update(*ws, port, dt), 0; });
+    put<const void*>(c.selfActor, c.selfObject);  // the arm checks need the body's rigid object
+    for (int q = 0; q < 16; ++q) put<float>(c.selfObject + 0x40 + 4 * q, r.chance(10) ? pick(r) : r.uni(-3.0f, 3.0f));
+    if (r.chance(7)) {  // NaNs of different payloads in the object matrix, the joint matrix and the object's local point
+      static const uint32_t nan[] = {0x7fc00000, 0x7fc00001, 0xffc00002, 0x7fc12345, 0xffffffff};
+      for (int q = 0; q < 16; ++q) {
+        if (r.chance(60)) put<uint32_t>(c.selfObject + 4 * q, nan[r.next() % 5]);
+        if (r.chance(60)) put<uint32_t>(c.jointMat + 4 * q, nan[r.next() % 5]);
+        if (r.chance(60)) put<uint32_t>(c.selfObject + 0x40 + 4 * q, nan[r.next() % 5]);
+      }
+    }
+    c.selfObject[0x5f] = 0;
+    run("0x8962d0 (arm checks)", false, false, [&] { return o_arm(c.s), 0; }, [&] { return IssueArmChecks(*ws, port), 0; });
+    run("0x897d60 (late update)", false, false, [&] { return o_late(c.s), 0; }, [&] { return LateUpdate(*ws, port), 0; });
     run("0x897740 (warp start)", false, false, [&] { return o_startWarp(c.s), 0; }, [&] { return StartWarp(*ws, port), 0; });
     {  // OnEnter: a random request (the flags, the kind and the joint vary), the target resolves
       alignas(16) uint8_t request[0x80];

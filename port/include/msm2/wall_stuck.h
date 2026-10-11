@@ -10,10 +10,10 @@ namespace msm2::botstate {
 
 // The float constants the state's code reads from the image (RVA in the table; the oracle compares each with the image).
 inline constexpr uint32_t kBitsQuarter = 0x3e800000, kBitsFarLimit = 0x7149f2ca, kBitsRateLimit = 0x47c35000, kBitsWarpDoneThreshold = 0x3d4ccccd, kBitsEpsilon = 0x38d1b717, kBitsCastRadius = 0x3eb33333,
-                         kBitsHoldFloor = 0x3d072b02, kBitsDotGate = 0x3f34fdf4, kBitsSpeedFar = 0x41880000, kBitsSpeedNear = 0x40a00000, kBitsPivotScale = 0x3fa00000;
+                         kBitsHoldFloor = 0x3d072b02, kBitsDotGate = 0x3f34fdf4, kBitsSpeedFar = 0x41880000, kBitsSpeedNear = 0x40a00000, kBitsPivotScale = 0x3fa00000, kBitsArmScale = 0x3e99999a, kBitsArmReach = 0xc0a00000, kBitsArmUp = 0x3f000000, kBitsArmRadius = 0x3dcccccd;
 inline constexpr uint32_t kImageConstants[][2] = {{0x52f8510, kBitsQuarter},   {0x52f96c0, kBitsFarLimit},  {0x534d6a0, kBitsRateLimit}, {0x52f9954, kBitsWarpDoneThreshold}, {0x52f7dd4, kBitsEpsilon},
                                                   {0x531efac, kBitsCastRadius}, {0x535ccb4, kBitsHoldFloor}, {0x5311d7c, kBitsDotGate},   {0x536796c, kBitsSpeedFar},          {0x52f9be8, kBitsSpeedNear},
-                                                  {0x5326b10, kBitsPivotScale}};
+                                                  {0x5326b10, kBitsPivotScale}, {0x52f7dec, kBitsArmScale}, {0x52f9bf4, kBitsArmReach}, {0x52f7df0, kBitsArmUp}, {0x52f7de8, kBitsArmRadius}};
 
 struct WallStuck {
   alignas(16) uint8_t b[0x1e0];
@@ -54,6 +54,7 @@ struct WallStuck {
     kComponent108 = 0x108,
     kWarpTime = 0x10c,       // f32 the placement's warp parameters (request-independent: set in OnEnter)
     kWarpHold = 0x110,       // f32 the warp time after which the body is placed exactly (and the peel-off may post)
+    kPatched = 0x115,        // u8 the web patch was created (set by the late update)
     kFirstContact = 0x114,   // u8 the contact event has been posted
     kPushHandle = 0x116,     // u32 collision query handle of UpdatePushOffTest
     kProbeA = 0x11a,         // u32 collision query handle of the probe against the wall normal
@@ -143,6 +144,7 @@ struct WallEnv : WallTargetEnv {
   virtual void FilterIgnoreHandle(uint8_t* filter, uint32_t handle) = 0;                                       // 0x2bd6dd0
   virtual void FilterRelease(uint8_t* filter) = 0;                                                             // 0x2bd6b90
   virtual const uint8_t* CastRay(uint8_t* out, const uint8_t* filter, const Vec3* from, float radius, uint8_t mode, const char* source) = 0;   // 0x2c00680 (world 0x9f57530)
+  virtual const Mat4* AnimJointMatrix(const uint8_t* object, uint8_t* buffer, uint32_t jointHash) = 0;         // Anim_JointMatrix 0x2b15fe0
   virtual const uint8_t* CastSweep(uint8_t* out, const uint8_t* filter, const Vec3* from, const Vec3* to, float radius, uint8_t mode, const char* source) = 0;  // 0x2c00900
 };
 
@@ -166,8 +168,21 @@ void Peeled(WallStuck& s, WallEnv& env, float dt);
 // vtable slot 10 (0x897b80): one frame.
 void Update(WallStuck& s, WallEnv& env, float dt);
 
+// What the late update (vf12 0x897d60) asks besides WallEnv: the web patch it creates once the body is near the target.
+struct WallPatchEnv : WallEnv {
+  virtual uint8_t* CreateWebPatch(uint32_t ownHandle, uint32_t damager, const float* sphere, const Vec3* normal, uint32_t targetHandle, uint32_t jointRecord, uint32_t secondJoint, uint8_t zero) = 0;  // 0x16cd010
+  virtual void AttachObject(const uint8_t* object, bool second, uint32_t zero) = 0;                          // 0xa980d0
+  virtual void Vf29bd730(uint32_t* value) = 0;                                                                // 0x29bd730
+  virtual void LeaveState(WallStuck* state) = 0;                                                              // 0x3675020 (this, this)
+};
+
+// 0x8962d0 (IssueArmChecks): two sweeps from the body's side joint into the wall (the probes the update reads back as +0x11a / +0x11e); nothing once the end clip was requested.
+void IssueArmChecks(WallStuck& s, WallEnv& env);
+// vtable slot 12 (0x897d60): the plane, the arm probes, the web patch when the body is within the probe length of its target (second joint set), and the state's exit.
+void LateUpdate(WallStuck& s, WallPatchEnv& env);
+
 // What OnEnter (0x896610) and the start of the warp (0x897740) ask besides WallEnv.
-struct WallEnterEnv : WallEnv {
+struct WallEnterEnv : WallPatchEnv {
   virtual void BaseOnEnter(const uint8_t* request) = 0;                                      // BotStateBase::OnEnter 0x32e8060 (this)
   virtual const uint8_t* JointRecord(const uint8_t* skeleton, int32_t joint) = 0;            // 0x2afca60
   virtual const void* ComponentVf48(const uint8_t* component) = 0;                           // the component's vtable slot 9 (+0x48)

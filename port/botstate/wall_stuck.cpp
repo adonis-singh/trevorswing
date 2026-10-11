@@ -10,6 +10,7 @@ constexpr float kOne = FloatFromBits(0x3f800000);
 constexpr uint32_t kDirectionNorth = 0x3444af63, kDirectionUp = 0xfc9d388b;
 constexpr uint32_t kPartialEventHash = 0x33b7c4b7, kContactEventHash = 0x8197b7f2, kPushOffEventHash = 0x72636819;
 constexpr char kPushOffSource[] = "void __cdecl BotStateWallStuck::UpdatePushOffTest(class Vec3,class Vec3)";  // the cast's source-location string at 0x5367920
+constexpr char kArmSource[] = "void __cdecl BotStateWallStuck::IssueArmChecks(void)";  // the sweeps' source-location string at 0x53678e8
 constexpr float kBlend = FloatFromBits(kBitsQuarter);
 
 template <class T>
@@ -554,6 +555,81 @@ void OnEnter(WallStuck& s, WallEnterEnv& env, const uint8_t* request) {
     }
   }
   if (const uint8_t* c = ComponentOf(env, self, 0xae83230)) env.Vf3387bd0(env.ReadGlobal(0xc206ff0) + 0x60, Load<uint32_t>(c, 0x1c));
+}
+
+
+void IssueArmChecks(WallStuck& s, WallEnv& env) {
+  if (s.at<uint8_t>(S::kPeelRequested) != 0) return;
+  alignas(8) uint8_t filter[0x20];
+  env.FilterInit(filter, 1);
+  const uint8_t* actor = s.at<const uint8_t*>(S::kActor);
+  env.FilterAddGroup(filter, env.FilterGroupOf(actor));
+  env.FilterIgnoreActor(filter, actor);
+  filter[0x14] &= 0xfe;
+  const uint8_t* object = Load<const uint8_t*>(actor, 0);
+  const Mat4 objectMatrix = object ? Load<Mat4>(object, 0) : Load<Mat4>(reinterpret_cast<const uint8_t*>(kIdentity), 0);
+  if (!object || object[0x5f] != 0) object = nullptr;
+  alignas(16) uint8_t jointBuffer[0x40];
+  const Mat4 world = Mul(*env.AnimJointMatrix(object, jointBuffer, 0x33e832a0), Load<Mat4>(object, 0));
+  const sf scale = sf(FloatFromBits(kBitsArmScale));
+  const sf ax = sf(objectMatrix.r[0].x) * scale, ay = sf(objectMatrix.r[0].y) * scale, az = sf(objectMatrix.r[0].z) * scale;  // 0.3 along the object's first axis
+  const sf reach = sf(FloatFromBits(kBitsArmReach)), half = sf(FloatFromBits(kBitsArmUp));
+  const Vec3 n = s.at<Vec3>(S::kWorldNormal), u = s.at<Vec3>(S::kWorldUp);
+  const sf wz = reach * sf(n.z), wy = reach * sf(n.y), wx = reach * sf(n.x);  // 5 m into the wall
+  const sf uz = half * sf(u.z), uy = half * sf(u.y), ux = half * sf(u.x);      // 0.5 m along the wall's up axis
+  const sf tx = world.r[3].x, ty = world.r[3].y, tz = world.r[3].z;
+  const float radius = FloatFromBits(kBitsArmRadius);
+  alignas(8) uint8_t out[16];
+  {  // the joint's position plus the offset
+    const sf px = ax + tx, py = ay + ty, pz = az + tz;
+    const Vec3 from = {float(px + ux), float(uy + py), float(uz + pz)};
+    const Vec3 to = {float((px + wx) + ux), float(uy + (wy + py)), float(uz + (wz + pz))};
+    s.at<uint32_t>(S::kProbeA) = Load<uint32_t>(env.CastSweep(out, filter, &from, &to, radius, 2, kArmSource), 0);
+  }
+  {  // the joint's position minus the offset
+    const sf qx = tx - ax, qy = ty - ay, qz = tz - az;
+    const Vec3 from = {float(qx + ux), float(uy + qy), float(uz + qz)};
+    const Vec3 to = {float((qx + wx) + ux), float(uy + (wy + qy)), float(uz + (qz + wz))};
+    s.at<uint32_t>(S::kProbeB) = Load<uint32_t>(env.CastSweep(out, filter, &from, &to, radius, 2, kArmSource), 0);
+  }
+  env.FilterRelease(filter);
+}
+
+void LateUpdate(WallStuck& s, WallPatchEnv& env) {
+  UpdateJointMatrix(s, env);
+  TransformPlane(s);
+  IssueArmChecks(s, env);
+  const int phase = int8_t(s.at<uint8_t>(S::kPhase));
+  if (s.at<int32_t>(S::kSecondJoint) != -1 && s.at<uint8_t>(S::kPatched) == 0 && (phase == 1 || sf(s.at<float>(S::kProbe)) >= sf(s.at<float>(S::kDistance)))) {
+    const uint8_t* target = TargetActor(s, env);
+    const uint32_t targetHandle = target ? HandleOf(target) : 0;
+    const uint8_t* self = s.at<const uint8_t*>(S::kActor);
+    const uint8_t* object = Load<const uint8_t*>(self, 0);
+    float sphere[4];
+    if (object) {  // the object's local point (+0x40) in world space and the extent (+0x70 .. +0x78) times its scale (+0x4c)
+      const sf x = Load<float>(object, 0x40), y = Load<float>(object, 0x44), z = Load<float>(object, 0x48);
+      const auto m = [&](size_t off) { return sf(Load<float>(object, off)); };
+      sphere[0] = float(((y * m(0x10) + x * m(0x00)) + z * m(0x20)) + m(0x30));
+      sphere[1] = float(((x * m(0x04) + y * m(0x14)) + z * m(0x24)) + m(0x34));
+      sphere[2] = float(((y * m(0x18) + x * m(0x08)) + z * m(0x28)) + m(0x38));
+      const sf extent = fmax_sse(fmax_sse(fabs_bits(m(0x78)), fabs_bits(m(0x74))), fabs_bits(m(0x70)));
+      sphere[3] = float(extent * m(0x4c));
+    } else {
+      sphere[0] = 0.0f, sphere[1] = FloatFromBits(0xc9800000), sphere[2] = 0.0f, sphere[3] = 0.0f;
+    }
+    uint8_t* patch = env.CreateWebPatch(HandleOf(self), s.at<uint32_t>(S::kDamager), sphere, &s.at<Vec3>(S::kWorldNormal), targetHandle, s.at<uint32_t>(S::kJointRecord), s.at<uint32_t>(S::kSecondJoint), 0);
+    if (patch && s.at<uint32_t>(0xec) != 0) {
+      const uint8_t* patchActor = Load<const uint8_t*>(patch, 0x10);
+      const uint8_t* patchObject = Load<const uint8_t*>(patchActor, 0);
+      if (patchObject && patchObject[0x5f] != 0) patchObject = nullptr;
+      env.AttachObject(patchObject, s.at<uint32_t>(0xec) == 2, 0);
+      const uint8_t* component = ComponentOf(env, Load<const uint8_t*>(patch, 0x10), 0xae89340);
+      uint32_t value = component ? Load<uint32_t>(component, 0x1c) : 0;
+      env.Vf29bd730(&value);
+    }
+    s.at<uint8_t>(S::kPatched) = 1;
+  }
+  if (s.at<uint8_t>(S::kPatched) != 0 && (s.at<uint8_t>(S::kPeelRequested) != 0 || phase == 1)) env.LeaveState(&s);
 }
 
 }  // namespace msm2::botstate
