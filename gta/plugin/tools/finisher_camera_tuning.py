@@ -5,7 +5,7 @@
 
 Needs the install (assets/msm2lib via anim/graph_data.py) and data/msm2/asset_list.txt (the install's path list, tools/msm2). One line per
 Kill_* graph class of Peter's animsets that has camera clips: <driver CRC32 hex> TAB <class name> TAB <camera clip path> ... The camera clips of a
-move are the hero clip's neighbours in its folder: <hero clip stem without _spiderman>_cam*.animclip (docs/re/finisher-feel.md section 9).
+move are the hero clip's neighbours in its folder: <hero clip stem with or without _spiderman>_cam*.animclip (docs/re/finisher-feel.md sections 9 and 12).
 """
 import re
 import struct
@@ -57,8 +57,9 @@ def main(out):
                         keys += variants
                 for ck in keys:
                     m = re.match(r"(.*/[^/]*?)(_spiderman)?\.animclip$", ids.get(lookup(ck)[1][3], ""))
-                    if m:
-                        cams += sorted(p for p in paths if p.startswith(m.group(1) + "_cam") and p.endswith(".animclip"))
+                    if m:  # the stem with and without `_spiderman` (kill_v23_spiderman_cam1 keeps it)
+                        stems = (m.group(1) + "_cam", m.group(1) + (m.group(2) or "") + "_cam")
+                        cams += sorted(p for p in paths if p.startswith(stems) and p.endswith(".animclip") and p not in cams)
             if cams:
                 rows[name] = cams
     with open(out, "w") as f:

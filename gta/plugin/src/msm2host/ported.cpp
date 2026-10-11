@@ -1370,7 +1370,7 @@ private:
         float real = animCamLast_ ? std::chrono::duration<float>(now - *animCamLast_).count() : 1.0f / 60.0f;
         real = std::clamp(real, 1.0f / 240.0f, 0.1f);
         animCamLast_ = now;
-        animCam_.frame(real, rawStepDt_, anchor, cam_, viewFov_);
+        animCam_.frame(real, rawStepDt_, anchor, moved, cam_, viewFov_);
         cam_ = camRendered_ = animCam_.view();
         viewFov_ = animCam_.fov();
     }
@@ -1387,7 +1387,9 @@ private:
             const float yaw = std::atan2(xf_.r[2].x, xf_.r[2].z);
             const Mat4 anchor{{{std::cos(yaw), 0, -std::sin(yaw), 0}, {0, 1, 0, 0}, {std::sin(yaw), 0, std::cos(yaw), 0}, {xf_.r[3].x, xf_.r[3].y, xf_.r[3].z, 1}}};
             animCamLast_.reset();
-            animCam_.begin(std::move(tracks[HostAnimCamera::pickBest(tracks, anchor)]), LoadAnimCameraSettings(archives, cs.driver));
+            // MSM2's 0x99db60 compares each clip's start facing with the follow camera's forward (the orientation struct of the pick is the follow camera's matrix).
+            const Vec3 followForward{camFollow_.r[2].x, camFollow_.r[2].y, camFollow_.r[2].z};
+            animCam_.begin(std::move(tracks[HostAnimCamera::pick(tracks, anchor, followForward)]), LoadAnimCameraSettings(archives, cs.driver));
         } catch (const std::exception&) {
             animCam_.end();  // a clip the install lacks: the follow camera stays
         }

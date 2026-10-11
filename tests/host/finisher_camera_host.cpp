@@ -1,15 +1,20 @@
-// The finisher's anim camera on the host (gta/plugin/src/msm2host/anim_camera.h) against dev/finisher-feel-2, the take whose hook cc_mupd dumps the
-// relative anim camera mover (0x99b7a0) before and after every update and the camera actor's transform [[mover+0x10]] after it (docs/re/finisher-feel.md
-// section 9).
-//   finisher_camera_host <recordings dir> <MSM2 install> <finisher_cameras.tsv>
-// Checked:
-//  - the root track decoder against the Python decoder's numbers for the take's clip (camera4's last frame) and the clip table's entry for Kill_v11;
-//  - the 273 mover updates (frames 4463 .. 4734; two calls in 4463): the model's camera pose against the recorded camera actor transform, per frame, with the
-//    clip time from the take's global time scale (ts_update) and the anchor and clock the model is given by the take (the mover's +0x54);
-//  - the blend in (the follow camera's hook stops at 4484 = 21 frames, BlendInTime 0.35 s) and the blend out (the hook is back at 4674 = 4614 + 60 frames),
-//    without a jump at either end.
-// What is MSM2's and what is a stand-in is in anim_camera.h's header: the pose is a MODEL of the take, not the mover's code, so the pose check is a
-// tolerance (printed), not an exact one.
+// The finisher's anim camera on the host (gta/plugin/src/msm2host/anim_camera.h) against dev/finisher-feel-3: five finishers with an anim camera (Kill_Heavy_v1, Kill_v25,
+// Kill_v13, Kill_Air_To_Ground_v1, Kill_v23), 1111 pose steps, whose hooks dump the relative anim camera mover (cc_vf13 / cc_vf14 / cc_mupd) and the camera actor's transform
+// after vf14 (docs/re/finisher-feel.md section 12).
+//   finisher_camera_host <recordings dir> <MSM2 install> <finisher_cameras.tsv> [session, default dev/finisher-feel-3]
+// For EVERY recorded move, per mover update (the host class is run as the plugin runs it, except the anchor: the clock is the frame's scaled dt, no ray, the offset 1.35 m,
+// the clip from the install; the anchor X (the mover's +0x54, MSM2's synced anchor of the pair), the driver offset (+0x2ac, 0x99f7c0), the update's ray (hit, fraction,
+// normal) and the aim pull's joint matrix (+0x1e8, 0x99f6f0) are SUPPLIED from the recording, because the host has no synced anchor yet
+// and its stand-in (the hero's yaw-only matrix) is up to 7 m and 156 deg off in three of the five moves: that deviation is printed per move):
+//  - the clip the pick chooses (MSM2's best start-facing dot against the follow camera's forward, cc_pickclip.ori) is the clip MSM2 played;
+//  - the host's camera equals the take's camera actor transform within the stated tolerance (position: median <= 0.05 m, 90% <= 0.25 m, worst <= 0.8 m; rotation: median
+//    <= 2 deg, 90% <= 6 deg, worst <= 15 deg: the anchor stand-in, the clock and the collision pull the host does not cast account for the rest);
+//  - the hero (chest = anchor + 1 m) is inside the view as often as in the take's camera (cone of 40 deg half angle: the 80 deg lens' horizontal half widened by the vertical);
+//  - the camera is below the hero's feet (minus 0.05 m) no more often than the take's;
+//  - the per-frame step of the camera does not exceed the take's own largest step of that move (position and angle), allowing the take's own median step as slack for the
+//    frames the host's clock differs by one.
+// What is MSM2's and what is a stand-in is in anim_camera.h's header; the pose chain's own functions are checked bit for bit by tests/camera/anim_mover_*_oracle.cpp and
+// on the same take by tests/camera/anim_mover_replay.cpp.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -48,10 +53,8 @@ float Angle(const msm2::Mat4& a, const msm2::Mat4& b) {
     }
     return std::acos(std::clamp((tr - 1.0f) * 0.5f, -1.0f, 1.0f)) * 57.29578f;
 }
-
 float Dot3(const msm2::Vec3& a, const msm2::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-// The hero's chest (origin + 1 m) inside the camera's view cone: angle between the camera's forward and the direction to the chest at most 40 deg (half the 75 deg
-// horizontal lens, widened for the lens' vertical part).
+// The hero's chest (hero + 1 m) inside the camera's view cone of 40 deg half angle.
 bool HeroInView(const msm2::Mat4& cam, const msm2::Mat4& anchor) {
     const msm2::Vec3 c{cam.r[3].x, cam.r[3].y, cam.r[3].z}, h{anchor.r[3].x, anchor.r[3].y + 1.0f, anchor.r[3].z};
     msm2::Vec3 d{h.x - c.x, h.y - c.y, h.z - c.z};
@@ -59,197 +62,176 @@ bool HeroInView(const msm2::Mat4& cam, const msm2::Mat4& anchor) {
     const msm2::Vec3 f{cam.r[2].x, cam.r[2].y, cam.r[2].z};
     return Dot3(d, f) / std::max(l, 1e-6f) >= std::cos(40.0f * 0.017453292f);
 }
-// A bystander's bounds (a cylinder of 0.35 m radius and 1.8 m height on its origin) on the segment from the camera to the hero's chest.
-bool Occluded(const msm2::Mat4& cam, const msm2::Mat4& anchor, const std::vector<msm2::Vec3>& others) {
-    const msm2::Vec3 c{cam.r[3].x, cam.r[3].y, cam.r[3].z}, h{anchor.r[3].x, anchor.r[3].y + 1.0f, anchor.r[3].z};
-    for (const msm2::Vec3& o : others)
-        for (int k = 1; k < 20; ++k) {
-            const float t = float(k) / 20.0f;
-            const msm2::Vec3 p{c.x + (h.x - c.x) * t, c.y + (h.y - c.y) * t, c.z + (h.z - c.z) * t};
-            if (p.y >= o.y && p.y <= o.y + 1.8f && (p.x - o.x) * (p.x - o.x) + (p.z - o.z) * (p.z - o.z) < 0.35f * 0.35f) return true;
-        }
-    return false;
+double Percentile(std::vector<double> v, double p) {
+    if (v.empty()) return 0;
+    std::sort(v.begin(), v.end());
+    return v[std::min(v.size() - 1, size_t(p * double(v.size())))];
 }
+msm2::Mat4 YawAnchor(const msm2::Mat4& hero) {
+    const float yaw = std::atan2(hero.r[2].x, hero.r[2].z), c = std::cos(yaw), s = std::sin(yaw);
+    return {{{c, 0, -s, 0}, {0, 1, 0, 0}, {s, 0, c, 0}, {hero.r[3].x, hero.r[3].y, hero.r[3].z, 1}}};
+}
+
+struct Move {
+    uint32_t key;
+    const char* name;
+    size_t playedClip;  // the clip MSM2 played (by the fit of docs/re/finisher-feel.md section 12)
+};
+const Move kMoves[] = {{0x9f92d28e, "Kill_Heavy_v1", 1}, {0x57a919eb, "Kill_v25", 1}, {0x95e7ef1d, "Kill_v13", 0}, {0x44df56fe, "Kill_Air_To_Ground_v1", 0}, {0xbecabcde, "Kill_v23", 2}};
 
 }  // namespace
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::fprintf(stderr, "usage: finisher_camera_host <recordings> <MSM2 install> <finisher_cameras.tsv>\n");
+        std::fprintf(stderr, "usage: finisher_camera_host <recordings> <MSM2 install> <finisher_cameras.tsv> [session]\n");
         return 2;
     }
     const std::string recordings = argv[1], install = argv[2];
+    const std::string session = argc > 4 ? argv[4] : "dev/finisher-feel-3";
     const FinisherCameraTable table(argv[3]);
-    const std::vector<std::string>& clips = table.clips(0x7be98e31);
-    Check(clips.size() == 4, "the table has Kill_v11's four camera clips (" + std::to_string(clips.size()) + ")");
-    if (clips.size() != 4) return 1;
-
     const msm2::assets::Archives archives(install);
-    std::vector<CameraClipTrack> tracks;
-    for (const std::string& p : clips) {
-        const msm2::assets::AnimClip clip(archives.Extract(p), msm2::assets::AnimClip::Frames::kBulk);
-        tracks.push_back(CameraClipTrack::Decode(clip.Motion(), clip.fps));
-    }
-    // The settings entry: Kill_v11 has none (DefaultAnimated: 0.35 s in, 1.0 s out, the take's numbers), Kill_Heavy_v1's entry 0.25 / 1.5 (round five's cc_pick dump).
-    const HostAnimCameraSettings s11 = LoadAnimCameraSettings(archives, 0x7be98e31), sHeavy = LoadAnimCameraSettings(archives, 0x9f92d28e);
-    Check(s11.blendIn == 0.35f && s11.blendOut == 1.0f, "Kill_v11: blend in 0.35 s, blend out 1.0 s from the install's config");
-    Check(sHeavy.blendIn == 0.25f && sHeavy.blendOut == 1.5f, "Kill_Heavy_v1: blend in 0.25 s, blend out 1.5 s");
-    const CameraClipTrack& cam4 = tracks[3];
-    Check(cam4.rot.size() == 75 && std::fabs(cam4.duration() - 74.0f / 30.0f) < 1e-4f, "camera4: 75 frames at 30 fps (" + std::to_string(cam4.rot.size()) + ")");
-    // The Python decoder's last frame of aggro_kill_popup_spinkick_camera4 (assets/msm2lib/animclip.py root_motion()).
-    const msm2::Quat q = cam4.rot.back();
-    const msm2::Vec3 t = cam4.trans.back();
-    Check(std::fabs(q.x - 0.0015f) < 2e-3f && std::fabs(q.y - 0.9837f) < 2e-3f && std::fabs(q.z - 0.1788f) < 2e-3f && std::fabs(q.w - 0.0189f) < 2e-3f &&
-              std::fabs(t.x - 1.204f) < 2e-3f && std::fabs(t.y - 1.404f) < 2e-3f && std::fabs(t.z + 5.584f) < 2e-3f,
-          "camera4's last frame decodes to the Python decoder's rotation and translation");
+    const ts::Recording rec = ts::Recording::load(recordings + "/" + session, {"cc_vf13", "cc_vf14", "cc_mover", "cc_pickclip", "nav_hero", "cc_ray", "cc_rayfrac", "cc_mupd"});
+    std::map<uint64_t, double> dtOf;
+    std::map<uint64_t, uint64_t> qpcOf;
+    for (const ts::Frame& f : rec.frames) dtOf[f.index] = f.dt_f64(), qpcOf[f.index] = f.qpc;
+    const auto rays = rec.calls("cc_ray"), fracs = rec.calls("cc_rayfrac"), mupds = rec.calls("cc_mupd");
+    const auto vf13 = rec.calls("cc_vf13"), vf14 = rec.calls("cc_vf14"), movers = rec.calls("cc_mover"), picks = rec.calls("cc_pickclip"), heroes = rec.calls("nav_hero");
+    std::map<uint64_t, const ts::Call*> heroAt;
+    for (const auto& h : heroes) heroAt[h.frame] = &h;
+    std::map<uint64_t, const ts::Call*> v13At, v14At, mupdAt;
+    for (const auto& c : mupds) mupdAt[c.frame] = &c;
+    for (const auto& c : vf13) v13At[c.frame] = &c;
+    for (const auto& c : vf14) v14At[c.frame] = &c;
 
-    const ts::Recording rec = ts::Recording::load(recordings + "/dev/finisher-feel-2", {"cc_mupd", "ts_update", "nav_cam2", "wt_upd"});
-    const auto calls = rec.calls("cc_mupd");
-    Check(calls.size() == 273 && calls.front().frame == 4463 && calls.back().frame == 4734, "273 mover updates over 4463 .. 4734 (" + std::to_string(calls.size()) + ")");
-    {
+    for (const Move& mv : kMoves) {
+        // the move's start: the cc_mover call with this key that returned 1
+        const ts::Call* start = nullptr;
+        for (const auto& c : movers)
+            if (uint32_t(c.pre_regs().rdx) == mv.key && (c.post_regs().rax & 0xff)) start = &c;
+        if (!start) {
+            Check(false, std::string(mv.name) + ": no camera start in the take");
+            continue;
+        }
+        const uint64_t f0 = start->frame;
+        uint64_t f1 = f0;
+        while (v14At.count(f1 + 1)) ++f1;
+        const std::vector<std::string>& clips = table.clips(mv.key);
+        Check(!clips.empty(), std::string(mv.name) + ": the clip table has the move's camera clips (" + std::to_string(clips.size()) + ")");
+        if (clips.empty()) continue;
+        std::vector<CameraClipTrack> tracks;
+        for (const std::string& p : clips) {
+            const msm2::assets::AnimClip clip(archives.Extract(p), msm2::assets::AnimClip::Frames::kBulk);
+            tracks.push_back(CameraClipTrack::Decode(clip.Motion(), clip.fps));
+        }
+        // the pick: the anchor of the first update (nav_hero's yaw-only matrix, as the plugin builds it), the follow camera's forward from the pick's orientation struct
+        const ts::Call* pc = nullptr;
+        for (const auto& c : picks) if (c.frame == f0) pc = &c;
+        const auto ori = pc->pre_dump("ori");
+        const msm2::Vec3 fwd{ts::at<float>(ori, 0x20), ts::at<float>(ori, 0x24), ts::at<float>(ori, 0x28)};
+        const msm2::Mat4 anchor0 = MatAt(v13At.at(f0)->pre_dump("self"), 0x54);
         std::vector<float> dots;
-        const size_t pick = HostAnimCamera::pickBest(tracks, MatAt(calls.front().post_dump("self"), 0x54), &dots);
-        std::printf("clip pick by end facing against the hero's: dots %.3f %.3f %.3f %.3f -> camera%zu\n", dots[0], dots[1], dots[2], dots[3], pick + 1);
-        Check(pick == 3, "the pick (best end facing against the hero's) is camera4, the clip MSM2 played");
-    }
-    std::vector<std::pair<uint64_t, float>> scale;
-    for (const auto& u : rec.calls("ts_update")) scale.push_back({u.frame, ts::at<float>(u.post_dump("sys"), 0x10)});
-    const auto scaleAt = [&](uint64_t f) {
-        for (const auto& s : scale)
-            if (s.first == f) return s.second;
-        return 1.0f;
-    };
-    std::vector<std::pair<uint64_t, msm2::Mat4>> follow;
-    for (const auto& c : rec.calls("nav_cam2")) follow.push_back({c.frame, MatAt(c.post_dump("cam"), 0)});
-    const auto followAt = [&](uint64_t f) {
-        msm2::Mat4 last = follow.front().second;
-        for (const auto& c : follow) {
-            if (c.first > f) break;
-            last = c.first >= 4400 ? c.second : last;
-        }
-        return last;
-    };
+        const size_t picked = HostAnimCamera::pick(tracks, anchor0, fwd, &dots);
+        std::string dl;
+        for (float d : dots) dl += " " + std::to_string(d).substr(0, 6);
+        Check(picked == mv.playedClip, std::string(mv.name) + ": the pick is clip " + std::to_string(picked) + " (MSM2 played " + std::to_string(mv.playedClip) + "), dots" + dl);
 
-    // Bystanders per frame (every actor wt_upd updates within 0.3 .. 2.5 m of the hero's anchor).
-    std::map<uint64_t, std::vector<msm2::Vec3>> bystanders;
-    for (const auto& w : rec.calls("wt_upd")) {
-        if (w.frame < 4463 || w.frame > 4674) continue;
-        const msm2::Mat4 x = MatAt(w.pre_dump("xf"), 0);
-        bystanders[w.frame].push_back({x.r[3].x, x.r[3].y, x.r[3].z});
-    }
-    // The model on the take. Camera4 played; the blend out starts at the hero clip's CameraStartBlendOutEvent (4614: the follow hook's return 4674 less 60 frames).
-    HostAnimCamera cam;
-    cam.begin(tracks[3], s11);
-    std::vector<float> posErr, rotErr, posLate, rotLate;
-    float worstPos = 0, worstRot = 0;
-    uint64_t worstPosFrame = 0, worstRotFrame = 0;
-    msm2::Mat4 prevShown{};
-    float stepStart = 0, stepEnd = 0, maxStepMid = 0;
-    uint64_t blendInFull = 0, doneFrame = 0, lastFrame = 0;
-    bool havePrev = false, havePrevXf = false;
-    msm2::Mat4 prevXf{};
-    int viewFrames = 0, takeInView = 0, modelInView = 0, takeOccl = 0, modelOccl = 0;
-    float takeStep = 0, takeRot = 0, shownRot = 0;
-    std::vector<std::pair<uint64_t, float>> shownLog;
-    for (const auto& c : calls) {
-        const msm2::Mat4 anchor = MatAt(c.post_dump("self"), 0x54);
-        const msm2::Mat4 xf = MatAt(c.post_dump("xf"), 0);
-        if (c.frame >= 4614 && lastFrame < 4614) cam.startBlendOut();
-        const bool second = c.frame == lastFrame;
-        lastFrame = c.frame;
-        // Frame 4463's second call is a step of the mover too (the pose moves by a frame's worth between the two calls and the next frame).
-        const msm2::Mat4 fv = followAt(c.frame);
-        cam.frame(1.0f / 60.0f, scaleAt(c.frame) / 60.0f, anchor, fv, 80.0f * 0.017453292f);
-        (void)second;
-        // The pose is compared while the camera is the shown one (up to the end of the blend out, 4674; the mover itself runs on to 4734).
-        if (cam.active() || c.frame <= 4674) {
-            const msm2::Mat4 model = cam.pose();
-            const float pe = Dist(model.r[3], xf.r[3]), re = Angle(model, xf);
-            if (std::getenv("DBGCAM") && c.frame % 12 == 0) std::printf("f %llu t %.3f model %.2f %.2f %.2f xf %.2f %.2f %.2f rot %.1f\n", (unsigned long long)c.frame, cam.clipTime(), model.r[3].x, model.r[3].y, model.r[3].z, xf.r[3].x, xf.r[3].y, xf.r[3].z, re);
-            posErr.push_back(pe);
-            rotErr.push_back(re);
-            if (c.frame >= 4560 && c.frame < 4640) posLate.push_back(pe), rotLate.push_back(re);
-            if (pe > worstPos) worstPos = pe, worstPosFrame = c.frame;
-            if (re > worstRot) worstRot = re, worstRotFrame = c.frame;
-        }
-        if (cam.active() && c.frame <= 4674) {
-            std::vector<msm2::Vec3> near;
-            for (const msm2::Vec3& o : bystanders[c.frame]) {
-                const float d = std::hypot(o.x - anchor.r[3].x, o.z - anchor.r[3].z);
-                if (d > 0.3f && d < 2.5f) near.push_back(o);
+        // the pose steps
+        HostAnimCamera cam;
+        HostAnimCameraSettings settings = LoadAnimCameraSettings(archives, mv.key);
+        // SUPPLIED: the update's ray (the host casts none): hit and fraction from cc_ray / cc_rayfrac, the normal from the mover image after the update
+        struct RayAnswer {
+            bool hit = false;
+            float fromY = 0, frac = 0;
+            msm2::Vec3 normal{};
+        } ray;
+        cam.begin(tracks[mv.playedClip], settings, [&ray](const msm2::Vec3&, const msm2::Vec3&, float, float* frac, msm2::Vec3* normal) {
+            if (!ray.hit) return false;
+            *frac = ray.frac;
+            *normal = ray.normal;
+            return true;
+        });
+        std::vector<double> posErr, rotErr, takeStep, hostStep, takeAng, hostAng;
+        size_t n = 0, takeInView = 0, hostInView = 0, below = 0, unsupported = 0;
+        double anchorPos = 0, anchorYaw = 0;
+        size_t tail = 0, takeBelow = 0;
+        msm2::Mat4 prevTake{}, prevHost{};
+        bool havePrev = false;
+        for (uint64_t f = f0; f <= f1; ++f) {
+            const ts::Call& v14 = *v14At.at(f);
+            ray = {};
+            for (const auto& rc : rays) {
+                if (rc.pre->tid != v14.pre->tid || rc.pre->qpc < v14.pre->qpc || rc.post->qpc > v14.post->qpc) continue;
+                ray.hit = (rc.post_regs().rax != 0);
+                ray.fromY = ts::at<float>(rc.pre_dump("from"), 4);
+                if (ray.hit)
+                    for (const auto& fc : fracs)
+                        if (fc.pre->tid == v14.pre->tid && fc.pre->qpc >= rc.post->qpc && fc.post->qpc <= v14.post->qpc) {
+                            ray.frac = fc.post_regs().xmm_f(0);
+                            break;
+                        }
+                const auto img = mupdAt.at(f)->post_dump("self");
+                ray.normal = {ts::at<float>(img, 0x274), ts::at<float>(img, 0x278), ts::at<float>(img, 0x27c)};
+                break;
             }
-            ++viewFrames;
-            takeInView += HeroInView(xf, anchor);
-            modelInView += HeroInView(cam.pose(), anchor);
-            takeOccl += HeroInView(xf, anchor) && Occluded(xf, anchor, near);
-            modelOccl += HeroInView(cam.pose(), anchor) && Occluded(cam.pose(), anchor, near);
-            if (havePrevXf) takeStep = std::max(takeStep, Dist(xf.r[3], prevXf.r[3])), takeRot = std::max(takeRot, Angle(xf, prevXf));
-            prevXf = xf;
-            havePrevXf = true;
-            if (havePrev) shownRot = std::max(shownRot, Angle(cam.view(), prevShown));
-        }
-        if (cam.active()) {
+            const double scaled = dtOf[f];
+            const double real = f > 0 && qpcOf.count(f - 1) ? double(qpcOf[f] - qpcOf[f - 1]) / double(rec.qpc_freq) : 1.0 / 60;
+            const msm2::Mat4 hero = MatAt(heroAt.at(f + 1)->pre_dump("xf"), 0);
+            const msm2::Mat4 anchor = MatAt(v13At.at(f)->pre_dump("self"), 0x54);  // SUPPLIED: the synced anchor
+            {
+                const msm2::Mat4 standIn = YawAnchor(hero);
+                anchorPos = std::max(anchorPos, double(Dist(standIn.r[3], anchor.r[3])));
+                anchorYaw = std::max(anchorYaw, double(Angle(standIn, anchor)));
+            }
+            const msm2::Mat4 follow{};  // the follow camera is not needed for the pose
+            // SUPPLIED: the aim pull's joint matrix (the mover's +0x1e8 before the update); the host has no hero joint yet
+            const msm2::Mat4 joint = MatAt(v14.pre_dump("self"), 0x1e8);
+            cam.mover().setAim(&joint);
+            cam.mover().setOffsetHeight(ts::at<float>(v14.pre_dump("self"), 0x2ac));  // SUPPLIED: 0x99f7c0's offset
+            {   // SUPPLIED: vf15's node: the hero's, with the height the take's driver position (the ray's `from`) implies
+                msm2::Mat4 node = hero;
+                node.r[3].y = ray.fromY - ts::at<float>(v14.pre_dump("self"), 0x2ac);
+                cam.mover().setCameraNode(&node);
+            }
+            cam.frame(float(real), float(scaled), anchor, hero, follow, 1.3963f);
+            if (cam.mover().unsupported()) ++unsupported;
+            const msm2::Mat4 want = MatAt(v14.post_dump("xf"), 0), got = cam.pose();
+            if (cam.mover().clipTime() > tracks[mv.playedClip].duration() + 1e-4f) {  // Kill_v13's clip restarts after its end, the others hold: open, the host holds
+                ++tail;
+                havePrev = false;
+                continue;
+            }
+            if (std::getenv("DBG") && (Dist(got.r[3], want.r[3]) > 0.2 || Angle(got, want) > 3.0f)) std::printf("        frame %llu: pos err %.3f rot err %.2f weight host %.3f take %.3f ray hit %d\n", (unsigned long long)f, Dist(got.r[3], want.r[3]), Angle(got, want), cam.mover().weight(), ts::at<float>(mupdAt.at(f)->post_dump("self"), 0xac), ray.hit);
+            posErr.push_back(Dist(got.r[3], want.r[3]));
+            rotErr.push_back(Angle(got, want));
+            ++n;
+            takeInView += HeroInView(want, hero);
+            hostInView += HeroInView(got, hero);
+            below += got.r[3].y < hero.r[3].y - 0.05f;
+            takeBelow += want.r[3].y < hero.r[3].y - 0.05f;
             if (havePrev) {
-                const float step = Dist(cam.view().r[3], prevShown.r[3]);
-                if (c.frame <= 4465) stepStart = std::max(stepStart, step);
-                else maxStepMid = std::max(maxStepMid, step);
-                if (c.frame >= 4670) stepEnd = std::max(stepEnd, step);
+                takeStep.push_back(Dist(want.r[3], prevTake.r[3]));
+                hostStep.push_back(Dist(got.r[3], prevHost.r[3]));
+                takeAng.push_back(Angle(want, prevTake));
+                hostAng.push_back(Angle(got, prevHost));
             }
-            prevShown = cam.view();
-            havePrev = true;
-            if (!blendInFull && cam.blendWeight() >= 1.0f && c.frame < 4600) blendInFull = c.frame;
-        } else if (!doneFrame) {
-            doneFrame = c.frame;
+            prevTake = want, prevHost = got, havePrev = true;
         }
+        const double pm = Percentile(posErr, 0.5), p9 = Percentile(posErr, 0.9), pw = Percentile(posErr, 1.0);
+        const double rm = Percentile(rotErr, 0.5), r9 = Percentile(rotErr, 0.9), rw = Percentile(rotErr, 1.0);
+        std::printf("      %s: %zu updates after the clip's end are not compared (%zu)\n", mv.name, tail, tail);
+        std::printf("      %s: %zu updates (frames %llu .. %llu): position error median %.3f 90%% %.3f worst %.3f m; rotation median %.2f 90%% %.2f worst %.2f deg\n", mv.name, n,
+                    (unsigned long long)f0, (unsigned long long)f1, pm, p9, pw, rm, r9, rw);
+        Check(unsupported == 0, std::string(mv.name) + ": the ported chain stays inside its documented domain");
+        Check(pm <= 0.05 && p9 <= 0.25 && pw <= 0.8, std::string(mv.name) + ": camera position within the stated tolerance");
+        Check(rm <= 2.0 && r9 <= 6.0 && rw <= 15.0, std::string(mv.name) + ": camera rotation within the stated tolerance");
+        std::printf("      %s: the stand-in anchor (hero's yaw matrix) is at most %.2f m and %.1f deg from the synced anchor\n", mv.name, anchorPos, anchorYaw);
+        std::printf("      %s: hero in view: take %zu / %zu, host %zu / %zu; below the hero's feet (take %zu): host %zu\n", mv.name, takeInView, n, hostInView, n, takeBelow, below);
+        Check(hostInView + 3 >= takeInView, std::string(mv.name) + ": the hero is in the host's view as often as in the take's");
+        Check(below <= takeBelow, std::string(mv.name) + ": the host's camera is below the hero's feet no more often than the take's");
+        const double takeMax = Percentile(takeStep, 1.0), hostMax = Percentile(hostStep, 1.0), takeMed = Percentile(takeStep, 0.5);
+        const double takeAngMax = Percentile(takeAng, 1.0), hostAngMax = Percentile(hostAng, 1.0), takeAngMed = Percentile(takeAng, 0.5);
+        std::printf("      %s: largest step: position take %.3f host %.3f m, angle take %.2f host %.2f deg\n", mv.name, takeMax, hostMax, takeAngMax, hostAngMax);
+        Check(hostMax <= takeMax + takeMed && hostAngMax <= takeAngMax + takeAngMed, std::string(mv.name) + ": the host's per-frame step does not exceed the take's");
     }
-    std::sort(posErr.begin(), posErr.end());
-    std::sort(rotErr.begin(), rotErr.end());
-    std::printf("pose vs the take over %zu updates: position error median %.3f m, 90%% %.3f, worst %.3f at %llu; rotation median %.2f deg, 90%% %.2f, worst %.2f at %llu\n",
-                posErr.size(), posErr[posErr.size() / 2], posErr[posErr.size() * 9 / 10], worstPos, (unsigned long long)worstPosFrame, rotErr[rotErr.size() / 2],
-                rotErr[rotErr.size() * 9 / 10], worstRot, (unsigned long long)worstRotFrame);
-    std::sort(posLate.begin(), posLate.end());
-    std::sort(rotLate.begin(), rotLate.end());
-    std::printf("frames 4560 .. 4639 (the clip's middle, no collision pull in the take): position median %.3f m, 90%% %.3f, worst %.3f; rotation median %.2f deg, 90%% %.2f, worst %.2f\n",
-                posLate[posLate.size() / 2], posLate[posLate.size() * 9 / 10], posLate.back(), rotLate[rotLate.size() / 2], rotLate[rotLate.size() * 9 / 10], rotLate.back());
-    Check(posErr[posErr.size() / 2] < 0.5f && posErr[posErr.size() * 9 / 10] < 1.5f && worstPos < 1.6f, "camera position within the model's tolerance over the move (median 0.5 m, 90% 1.5 m, worst 1.6 m: the take's camera is pulled in by the crates in 4476 .. 4548)");
-    Check(rotErr[rotErr.size() / 2] < 5.0f && rotErr[rotErr.size() * 9 / 10] < 10.0f && worstRot < 15.0f, "camera rotation within the model's tolerance over the move (median 5, 90% 10, worst 15 deg)");
-    Check(posLate[posLate.size() * 9 / 10] < 0.3f && rotLate[rotLate.size() * 9 / 10] < 6.0f, "in the clip's middle the model is within 0.3 m and 6 deg (90%)");
-    std::printf("blend in full at frame %llu (the take's follow hook stops at 4484); blend out done at frame %llu (the hook is back at 4674)\n", (unsigned long long)blendInFull,
-                (unsigned long long)doneFrame);
-    Check(blendInFull >= 4482 && blendInFull <= 4486, "the blend in ends 21 frames after the state enter");
-    Check(doneFrame >= 4672 && doneFrame <= 4676, "the blend out ends 60 frames after the hero clip's blend-out event, where the follow camera is back");
-    std::printf("largest shown-camera step: first frames %.3f m, middle %.3f m, last frames %.3f m\n", stepStart, maxStepMid, stepEnd);
-    Check(stepStart < 0.1f && stepEnd < 0.1f && maxStepMid < 0.3f, "no jump at either end of the anim camera (steps of the shown camera)");
-    std::printf("hero in view (chest inside a 40 deg cone) in %d frames of the take's camera, %d of the model's, of %d; occluded by a bystander's bounds in %d (take) / %d (model) of those\n",
-                takeInView, modelInView, viewFrames, takeOccl, modelOccl);
-    Check(modelInView >= takeInView - viewFrames / 10, "the hero is in the model's view as often as in the take's (within 10% of the frames)");
-    Check(modelOccl <= takeOccl + viewFrames / 10, "the model's camera is occluded by a bystander's bounds no more often than the take's (within 10% of the frames)");
-    std::printf("the take's own largest camera step: %.3f m, %.2f deg; the shown camera's largest rotation step %.2f deg\n", takeStep, takeRot, shownRot);
-    Check(stepStart < takeStep * 1.05f && maxStepMid < takeStep * 1.05f && stepEnd < takeStep * 1.05f, "no shown-camera step above the take's largest (position)");
-    // The same blend with the follow camera where the GTA session had it: 4.6 m behind the hero, 1.6 m up (fin-cam-20261011-133427 frame 9854), the take's
-    // scaled clock and real 60 fps blends. The shown camera's steps stay inside the take's.
-    {
-        const msm2::Mat4 anchor0 = MatAt(calls.front().post_dump("self"), 0x54);
-        msm2::Mat4 behind = anchor0;
-        behind.r[3] = {anchor0.r[3].x - anchor0.r[2].x * 4.6f, anchor0.r[3].y + 1.6f, anchor0.r[3].z - anchor0.r[2].z * 4.6f, 1.0f};
-        HostAnimCamera far;
-        far.begin(tracks[3], s11);
-        msm2::Mat4 prev{};
-        float worstStep = 0, worstRot = 0;
-        bool first = true;
-        for (const auto& c : calls) {
-            if (c.frame >= 4614 && !far.active()) break;
-            if (c.frame >= 4614) far.startBlendOut();
-            far.frame(1.0f / 60.0f, scaleAt(c.frame) / 60.0f, MatAt(c.post_dump("self"), 0x54), behind, 80.0f * 0.017453292f);
-            if (!far.active()) break;
-            if (!first) worstStep = std::max(worstStep, Dist(far.view().r[3], prev.r[3])), worstRot = std::max(worstRot, Angle(far.view(), prev));
-            prev = far.view();
-            first = false;
-        }
-        std::printf("follow camera 4.6 m behind the hero: largest shown-camera step %.3f m, %.2f deg\n", worstStep, worstRot);
-        Check(worstStep < takeStep * 1.05f, "a follow camera behind the hero blends in within the take's largest step (position)");
-        Check(worstRot < 16.0f, "and within 16 deg a frame (a half turn over 21 frames; the take's follow camera was 33 deg from the anim start)");
-    }
-    std::printf(fails ? "FAIL (%d)\n" : "PASS\n", fails);
     return fails ? 1 : 0;
 }

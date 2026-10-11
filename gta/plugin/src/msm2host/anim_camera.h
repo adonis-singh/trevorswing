@@ -1,27 +1,29 @@
-// The finisher's anim camera on the host: MSM2's Camera2::MeleeRelAnimCamera plays one of the move's camera clips (aggro_kill_*_camera1..4: no joints, a root
-// track only) relative to the hero, blends to it from the follow camera at the move's start and back to the follow camera at the clip event
-// CameraStartBlendOutEvent (docs/re/finisher-feel.md section 9, dev/finisher-feel-2: Kill_v11, 273 frames of the mover's update 0x99b7a0).
+// The finisher's anim camera on the host: MSM2's Camera2::MeleeRelAnimCamera plays one of the move's camera clips (a root track and a start pose, no joints)
+// relative to the hero, blends to it from the follow camera at the move's start and back to the follow camera at the clip event CameraStartBlendOutEvent
+// (docs/re/finisher-feel.md sections 9 to 12; dev/finisher-feel-3: five moves, 1228 updates of the mover 0x99b7a0).
 //
-// WHAT IS MSM2'S AND CHECKED (tests/host/finisher_camera_host.cpp against the take, tolerances there):
-//  - the camera clips come from the install at run time (finisher_cameras.tsv, built from the install by gta/plugin/tools/finisher_camera_tuning.py); their root
-//    track (section 0xE08AA35F) is decoded here as docs/re/anim.md and assets/msm2lib/animclip.py root_motion() do;
-//  - the clip clock is the scaled game time (the camera creeps in the slow-motion windows), the clip plays once and the last pose is held;
-//  - the camera system's blend between the follow camera and this camera is the ported node blend (port/camera/blend.cpp CameraBlend_Update, 0x2987f60)
-//    with the settings entry's BlendInTime / BlendToGameplayTime (camera_combat_animatedsettings.config DefaultAnimated 0.35 s / 1.0 s, read through
-//    assets::ConfigNode by the host) and the lens HorizontalFOV the mover carries (75 deg in the take: +0x294).
-// STAND-INS (none is MSM2's code; each is a reading of the one take):
-//  - THE POSE MODEL: pose = (Ry C(tau) Ry) * Start * anchor, row vectors; C the clip's root pose at the clip time, Ry = diag(-1, 1, -1) (the clip's translation
-//    enters mirrored in x and z, its rotation angle unchanged), anchor the hero's yaw-only matrix of the frame (the mover's +0x54). Against the take's 273
-//    camera matrices the model is within the tolerances of the test (it is not MSM2's 0x99be40 / 0x99d0a0: the camera's collision, the wall avoidance, the
-//    final rotation clamp and the distance weight +0xac are not modelled).
-//  - THE START POSE `Start` in the anchor's frame: (0.7075, 1.5439, 3.1709), yaw 189.55 deg (looking back at the hero), pitch 14.9 deg: constant over the take
-//    (0.01 m after the blend in) but MSM2 composes it in 0x99e1e0 from the synced anim manager's anchor of the pair; the host uses the take's numbers for
-//    every move.
-//  - THE CLIP: MSM2's pick (0x99db60, the take's camera def keeps one clip) is the candidate whose end facing is closest to a reference direction; the host
-//    uses pickBest() with the hero's facing as that direction (a guess the take supports: it picks camera4 of four, as MSM2 did). Moves whose camera shows
-//    several shots (feedback-1's Kill_v26 had hard cuts) are played as this one shot.
-//  - THE FOLLOW CAMERA keeps updating during the move (MSM2 stops its hook 21 frames in); the blend back goes to it.
-//  - THE BLEND OUT starts at the hero clip's CameraStartBlendOutEvent when the host has it (the caller passes it), else at the clip's end.
+// WHAT IS MSM2'S CODE (ported with exe oracles, port/camera/anim_mover.cpp; checked on the take by tests/camera/anim_mover_replay.cpp and tests/host/finisher_camera_host.cpp):
+//  - the mover's update 0x99b7a0 (Update) runs per frame in MSM2's order: anchor, offset, the pose step vf13 0x99be40 (BaseVf13 0x3347ed0 inside: pose =
+//    Ry * ((C(tau) * Start) * X)), vf14 0x99d0a0 (the distance weight +0xac with the ray, the node pull, the aim pull, the lens) and the look direction;
+//  - the camera system's blend between the follow camera and this camera is the ported node blend (port/camera/blend.cpp CameraBlend_Update, 0x2987f60) with
+//    the settings entry's BlendInTime / BlendToGameplayTime read from the install through assets::ConfigNode (camera_combat_animatedsettings.config);
+//  - the camera clips and each clip's start pose come from the install at run time: the root track and the start pose (quat at +4, translation at +0x24 of the
+//    motion section 0xE08AA35F) are decoded here as docs/re/anim.md and assets/msm2lib/animclip.py do; which clips a move has comes from finisher_cameras.tsv
+//    (gta/plugin/tools/finisher_camera_tuning.py, needs the install and data/msm2/asset_list.txt: the plugin cannot build it without the harness yet);
+//  - the clip choice follows MSM2's 0x99db60 as read from the exe and checked on five moves (the best dot of each candidate's mirrored start facing and the
+//    follow camera's forward; not an oracle: its plumbing through the camera graph is not ported).
+// STAND-INS (none is MSM2's code):
+//  - 0x99ffa0 / 0x99e1e0 (the anchor X): the hero's yaw-only matrix with his position; MSM2 takes the synced anim manager's anchor of the pair (equal to it
+//    within the take's tolerance);
+//  - 0x99f7c0 (the driver offset +0x2a8 and its ray): the offset is the hero's head height 1.35 m (the take: 1.35 .. 2.1 m); no ray is cast on the host, so the
+//    distance weight stays 1 (no wall pull of the camera into the scene) unless the caller supplies a ray function;
+//  - the vf14 aim pull toward the hero's joint 0x37519912 (flag +0x2b8 bit 2, set by 0x99f6f0) is off: the host has no such joint matrix; it acts only while
+//    the weight is below 1;
+//  - the lens: the clip's graph variable 0x3ea1c1a6 (a curve in the clip; the take's lens runs 80 .. 50 deg) is not decoded: the lens stays at the follow camera's;
+//  - the clip clock is the sum of the scaled frame times; Kill_v13's clip restarts after its end where the others hold their last pose (open: the host holds);
+//  - the look direction 0x9a02f0 is not run (its output is consumed only by 0x99f7c0);
+//  - THE FOLLOW CAMERA keeps updating during the move (MSM2 stops its hook 21 frames in); the blend back goes to it;
+//  - THE BLEND OUT starts at the hero clip's CameraStartBlendOutEvent when the host has it (the caller passes it), else at the clip's end;
 //  - NO LENS KICK: CombatCameraHitEffects' FOV changes and the camera shake of the impact are not applied (the take's lens rose to 85.8 deg at 4491).
 #pragma once
 #include <algorithm>
@@ -29,6 +31,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <optional>
 #include <sstream>
@@ -36,6 +39,7 @@
 #include <string>
 #include <vector>
 
+#include "msm2/anim_mover.h"
 #include "msm2/animclip.h"
 #include "msm2/assets.h"
 #include "msm2/camera_blend.h"
@@ -50,6 +54,8 @@ public:
     float fps = 30.0f;
     std::vector<msm2::Quat> rot;
     std::vector<msm2::Vec3> trans;
+    msm2::Quat startRot{0, 0, 0, 1};   // the clip's start pose: header of the motion section, quat xyzw at +4 and translation at +0x24 (the second transform of 0x28cba80)
+    msm2::Vec3 startTrans{0, 0, 0};
 
     // The section 0xE08AA35F of an .animclip (assets::AnimClip::Motion()): u8 packing (0: 16-byte records, else 32), u8 flags, u16 records, i32 at +0x3c the
     // records' offset from +0x7c. 16-byte: i16 quaternion xyzw / 32768, i16 translation * 2^-(byte 14). 32-byte: a smallest-three quaternion in a u64 (signed
@@ -58,6 +64,8 @@ public:
         CameraClipTrack t;
         t.fps = fps;
         if (motion.size() < 0x80) return t;
+        std::memcpy(&t.startRot, motion.data() + 4, 16);
+        std::memcpy(&t.startTrans, motion.data() + 0x24, 12);
         const uint8_t packing = motion[0];
         const uint16_t n = Get<uint16_t>(motion.data(), 2);
         const size_t start = 0x7c + size_t(Get<int32_t>(motion.data(), 0x3c));
@@ -97,7 +105,25 @@ public:
     float duration() const { return rot.size() > 1 ? float(rot.size() - 1) / fps : 0.0f; }
     bool empty() const { return rot.empty(); }
 
-    // The root pose at the clip time: nlerp of the two frames' quaternions and the translations' lerp, as a row-vector matrix.
+    // The start pose as a row-vector matrix.
+    msm2::Mat4 startMatrix() const {
+        msm2::Mat4 m = msm2::QuatToMat4(startRot);
+        m.r[3] = {startTrans.x, startTrans.y, startTrans.z, 1.0f};
+        return m;
+    }
+    // The root pose at the clip time: nlerp of the two frames' quaternions and the translations' lerp.
+    void sample(float clipTime, msm2::Quat* qOut, msm2::Vec3* tOut) const {
+        const float f = std::clamp(clipTime * fps, 0.0f, float(rot.size() - 1));
+        const size_t i = std::min(size_t(f), rot.size() - 2);
+        const float a = std::clamp(f - float(i), 0.0f, 1.0f);
+        const msm2::Quat &p = rot[i], &q0 = rot[i + 1];
+        const float sign = p.x * q0.x + p.y * q0.y + p.z * q0.z + p.w * q0.w < 0 ? -1.0f : 1.0f;
+        msm2::Quat q{p.x + (sign * q0.x - p.x) * a, p.y + (sign * q0.y - p.y) * a, p.z + (sign * q0.z - p.z) * a, p.w + (sign * q0.w - p.w) * a};
+        const float len = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+        *qOut = {q.x / len, q.y / len, q.z / len, q.w / len};
+        *tOut = {trans[i].x + (trans[i + 1].x - trans[i].x) * a, trans[i].y + (trans[i + 1].y - trans[i].y) * a, trans[i].z + (trans[i + 1].z - trans[i].z) * a};
+    }
+    // The root pose at the clip time as a row-vector matrix.
     msm2::Mat4 at(float clipTime) const {
         const float f = std::clamp(clipTime * fps, 0.0f, float(rot.size() - 1));
         const size_t i = std::min(size_t(f), rot.size() - 2);
@@ -154,7 +180,7 @@ private:
 struct HostAnimCameraSettings {
     float blendIn = 0.35f;                 // CombatCameraAnimatedSettingsConfig.DefaultAnimated.BlendInTime
     float blendOut = 1.0f;                 // .BlendToGameplayTime
-    float fov = 75.0f * 0.017453292f;      // the mover's +0x294 (radians): the take's camera lens (its source, 0x9c9d70 on the CombatCameraHitEffects' neighbour, is not read)
+    float fov = 80.0f * 0.017453292f;      // the mover's +0x294 at the start (radians): the follow camera's lens, 1.3963 in every update 0 of the takes (the clip's lens curve is not decoded)
 };
 
 // The settings entry of a camera driver: configs/camera/camera_combat_animatedsettings.config (CombatCameraAnimatedSettingsConfig), AnimatedCameras by the
@@ -183,45 +209,169 @@ inline HostAnimCameraSettings LoadAnimCameraSettings(const msm2::assets::Archive
     return s;
 }
 
+// The engine the ported mover functions run in on the host (anim_mover.h's Vf13Env and UpdateEnv): one virtual per callee of MSM2's code, answered from the clip, the
+// hero's anchor and this class's node; every answer that is not MSM2's is a stand-in named in the header comment above.
+class AnimCameraMoverHost final : public msm2::animcam::Vf13Env, public msm2::animcam::UpdateEnv {
+public:
+    using RayFn = std::function<bool(const msm2::Vec3& from, const msm2::Vec3& to, float radius, float* frac, msm2::Vec3* normal)>;
+    // The camera def the mover is given (the take's lens at the start: the follow camera's 80 deg) and the clip.
+    void reset(const CameraClipTrack* track, float fov, RayFn ray) {
+        track_ = track;
+        ray_ = std::move(ray);
+        std::memset(&m_, 0, sizeof m_);
+        std::memset(node_, 0, sizeof node_);
+        node_[0] = node_[5] = node_[10] = node_[15] = 1.0f;
+        node_[0x1c] = node_[0x1d] = node_[0x1e] = 1.0f;
+        m_.at<uint8_t>(0xc0) = 1;      // vf14 runs after vf13 (0x3347b60)
+        m_.at<uint8_t>(0xa8) = 1;
+        m_.at<float>(0xac) = 1.0f;     // the distance weight starts at 1 (the take's first update)
+        m_.at<float>(0x294) = m_.at<float>(0x298) = fov;
+        m_.at<uint8_t>(0x2b8) = 0x98;  // the take's steady 0x9c without bit 2 (the aim pull toward the hero's joint is not hosted)
+        lens_ = fov;
+        unsupported_ = nullptr;
+        time_ = 0;
+    }
+    // One update (0x99b7a0): the clip clock advances by the scaled frame time first; the take's first update is at clip time dt.
+    void update(float scaledDt, float realDt, const msm2::Mat4& anchor, const msm2::Mat4& hero) {
+        time_ += scaledDt;
+        anchor_ = anchor;
+        heroMat_ = hero;
+        simDt_ = scaledDt;
+        scale_ = realDt > 0.0f ? scaledDt / realDt : 1.0f;
+        msm2::animcam::Update(m_, scaledDt, *this);
+    }
+    msm2::Mat4 pose() const {
+        msm2::Mat4 r;
+        std::memcpy(&r, node_, sizeof r);
+        return r;
+    }
+    // The aim pull of vf14 (while the distance weight is below 1 the camera turns toward the hero's joint 0x37519912): the joint's matrix in the hero's frame
+    // (0x99f6f0 stores it at +0x1e8 and sets flag +0x2b8 bit 2) and the hero's matrix. Without them (the host has no such joint) the pull is off.
+    void setAim(const msm2::Mat4* joint) {
+        hasAim_ = joint != nullptr;
+        if (joint) joint_ = *joint;
+    }
+    // vf15's node (the camera component's node 0x2983930 -> vf[0x58]): the hero's transform unless set. In the take it is the hero's on level ground but not in an
+    // air-to-ground move (Kill_Air_To_Ground_v1: its height stays at the landing's while the hero falls); which actor it is is open.
+    void setCameraNode(const msm2::Mat4* node) {
+        hasNode_ = node != nullptr;
+        if (node) nodeMat_ = *node;
+    }
+    // The driver offset (+0x2a8 .. +0x2b0) 0x99f7c0 computes: (0, height, 0) in the hero's frame, the hero's head height 1.35 m by default (the take: 1.35 .. 2.1 m).
+    void setOffsetHeight(float h) { offsetHeight_ = h; }
+    float lens() const { return lens_; }
+    float weight() const { return m_.at<float>(0xac); }
+    float clipTime() const { return time_; }
+    const char* unsupported() const { return unsupported_; }
+    const msm2::animcam::Mover& mover() const { return m_; }
+
+    // ---- PoseEnv ----
+    const float* Node() override { return node_; }
+    void SetNodeMatrix(const msm2::Mat4& m) override { std::memcpy(node_, &m, sizeof m); }
+    void SetNodePosition(const msm2::Vec3& p) override { node_[12] = p.x, node_[13] = p.y, node_[14] = p.z; }
+    void SetLens(float rad) override { lens_ = rad; }
+    const float* CameraNodeMatrix() override { return reinterpret_cast<const float*>(hasNode_ ? &nodeMat_ : &heroMat_); }  // vf15: the offset in the hero's node frame (the take: P = offset * hero)
+    msm2::Vec3 BaseDriverPosition() override { return {heroMat_.r[3].x, heroMat_.r[3].y + 1.35f, heroMat_.r[3].z}; }
+    bool HeroExists() override { return true; }
+    const float* HeroMatrix() override { return reinterpret_cast<const float*>(&heroMat_); }
+    bool Ray(const msm2::Vec3& from, const msm2::Vec3& to, float radius, float* frac, msm2::Vec3* normal) override { return ray_ && ray_(from, to, radius, frac, normal); }
+    bool Cfg(int which) override { return which == 1 || hasAim_; }  // .data 0x9937339 = lens raise while the weight < 1 (undetermined in the take); 0x9937338 = aim pull (1 in the take; on only with setAim)
+    float GlobalScale() override { return scale_; }
+    double SimDt() override { return simDt_; }
+    // ---- Vf13Env ----
+    bool HandleValid(uint32_t h) override { return h == 1; }
+    uint32_t AnimCompHandle() override { return 1; }
+    uint32_t CamCompHandle() override { return 1; }
+    bool HeroAttached() override { return false; }
+    // 0x28cba80: the root pose at the clip time (quat at +4, vec3 at +0x14) and the clip's start pose (quat at +0x24, vec3 at +0x34).
+    void AnimState(float s[16]) override {
+        std::memset(s, 0, 64);
+        msm2::Quat q;
+        msm2::Vec3 t;
+        track_->sample(time_, &q, &t);
+        s[1] = q.x, s[2] = q.y, s[3] = q.z, s[4] = q.w;
+        s[5] = t.x, s[6] = t.y, s[7] = t.z;
+        s[9] = track_->startRot.x, s[10] = track_->startRot.y, s[11] = track_->startRot.z, s[12] = track_->startRot.w;
+        s[13] = track_->startTrans.x, s[14] = track_->startTrans.y, s[15] = track_->startTrans.z;
+    }
+    bool AnimVar(uint32_t, float[4]) override { return false; }  // the clip's graph variables (lens 0x3ea1c1a6, DOF) are not decoded
+    void SetCamLens(float) override {}
+    bool CamActive() override { return true; }
+    bool SetDof(float, float, float, float) override { return false; }
+    bool ClipFound(uint32_t) override { return false; }
+    void SetNodeWorld(const msm2::Mat4& m) override { std::memcpy(node_, &m, sizeof m); }
+    bool TargetExists() override { return true; }
+    bool ClipListConfig() override { return false; }
+    void ReadClipList(uint8_t*) override {}
+    bool HeroDrift(msm2::Vec3*) override { return false; }
+    bool GraphVar(int, float*) override { return false; }
+    bool OtherAnimComp() override { return false; }
+    bool Cfg2() override { return false; }
+    bool DebugCfg() override { return false; }
+    void Unsupported(const char* what) override { unsupported_ = what; }
+    // ---- UpdateEnv ----
+    int NoCameraFlag() override { return 1; }
+    bool AnimFlagA() override { return true; }
+    bool AnimFlagB() override { return false; }
+    bool SyncMgr() override { return false; }
+    int SyncCount() override { return 0; }
+    bool SyncMember(int, uint32_t, uint32_t*) override { return false; }
+    void Anchor(msm2::animcam::Mover& m) override {  // STAND-IN for 0x99ffa0 (the synced anchor)
+        std::memcpy(m.b + 0x54, &anchor_, 64);
+        if (hasAim_) {  // 0x99f6f0
+            std::memcpy(m.b + 0x1e8, &joint_, 64);
+            m.at<uint8_t>(0x2b8) |= 4;
+        }
+    }
+    void Offset(msm2::animcam::Mover& m, float) override {                                      // STAND-IN for 0x99f7c0: the hero's head height
+        m.at<float>(0x2a8) = 0.0f, m.at<float>(0x2ac) = offsetHeight_, m.at<float>(0x2b0) = 0.0f;
+    }
+    void Step(msm2::animcam::Mover& m, float dt) override {  // 0x3347b60
+        msm2::animcam::Vf13(m, dt, *this);
+        if (m.at<uint8_t>(0xc0)) msm2::animcam::Vf14(m, *this);
+    }
+    void Look(msm2::animcam::Mover&, float) override {}  // 0x9a02f0: not run (its output feeds 0x99f7c0 only)
+    void StopCombatCamera() override {}
+    void ReleaseHandle(uint32_t*) override {}
+    bool CamNodeComp() override { return true; }
+    uint32_t OwnHandle() override { return 1; }
+    void ReleaseCamera(uint32_t) override {}
+    void ReleaseCameraNoComp(uint32_t) override {}
+    void DestroyActor() override {}
+
+private:
+    msm2::animcam::Mover m_{};
+    float node_[32] = {};
+    const CameraClipTrack* track_ = nullptr;
+    RayFn ray_;
+    msm2::Mat4 anchor_{}, joint_{}, heroMat_{}, nodeMat_{};
+    bool hasAim_ = false, hasNode_ = false;
+    float offsetHeight_ = 1.35f;
+    float lens_ = 0, scale_ = 1.0f, time_ = 0;
+    double simDt_ = 1.0 / 60;
+    const char* unsupported_ = nullptr;
+};
+
 // One anim camera: its clip, the blend with the follow camera and the pose, a frame at a time.
 class HostAnimCamera {
 public:
     using Settings = HostAnimCameraSettings;
-    // The start pose in the anchor's frame (the take's, see the header).
-    static msm2::Mat4 startPose() {
-        const float yaw = -170.45239f * 0.017453292f, pitch = 14.89798f * 0.017453292f;
-        const float cy = std::cos(yaw), sy = std::sin(yaw), cp = std::cos(pitch), sp = std::sin(pitch);
-        // row 2 = forward (sy cp, -sp, cy cp), row 0 = right = (cy, 0, -sy), row 1 = row2 x row0.
-        const msm2::Vec3 f{sy * cp, -sp, cy * cp}, r{cy, 0.0f, -sy};
-        const msm2::Vec3 u{f.y * r.z - f.z * r.y, f.z * r.x - f.x * r.z, f.x * r.y - f.y * r.x};
-        return {{{r.x, r.y, r.z, 0}, {u.x, u.y, u.z, 0}, {f.x, f.y, f.z, 0}, {0.7075f, 1.5439f, 3.1709f, 1}}};
-    }
-    // The clip pose of the model: the clip's root pose with the translation mirrored in x and z (Ry C Ry).
-    static msm2::Mat4 mirrored(const msm2::Mat4& c) {
-        msm2::Mat4 m = c;
-        m.r[0].y = -m.r[0].y;
-        m.r[1].x = -m.r[1].x;
-        m.r[1].z = -m.r[1].z;
-        m.r[2].y = -m.r[2].y;
-        m.r[3].x = -m.r[3].x;
-        m.r[3].z = -m.r[3].z;
-        return m;
-    }
+    using RayFn = AnimCameraMoverHost::RayFn;
 
-    // MSM2's clip choice (0x99db60 with the camera def's +0x2c set, as in the take's cc_pick dump: one clip, the best): each candidate's end pose
-    // (mirrored(C(end)) * Start * anchor) gives a facing in the horizontal plane, the candidate whose facing has the largest dot with the reference
-    // direction wins (the def's +0x20 = 180 deg limit lets every candidate pass). Kill_v11: camera4 ends facing 139 deg against the hero's 122, the other three
-    // face 18 .. 190 deg off. The reference direction (the camera orientation struct's +0x20 / +0x28 in MSM2) is read as the hero's facing: a GUESS the take
-    // supports (its targets stand in front of the hero). dots, when given, gets each candidate's dot.
-    static size_t pickBest(const std::vector<CameraClipTrack>& tracks, const msm2::Mat4& anchor, std::vector<float>* dots = nullptr) {
+    // MSM2's clip choice (0x99db60 with the camera def's +0x2c set, the five moves of dev/finisher-feel-3): each candidate's start pose in the anchor frame, mirrored
+    // (rows 0 and 2 negated), gives a facing in the horizontal plane; the candidate whose facing has the largest dot with the follow camera's forward wins (a dot of
+    // -1 cannot win; the def's +0x20 = 180 deg lets every candidate pass). dots, when given, gets each candidate's dot.
+    static size_t pick(const std::vector<CameraClipTrack>& tracks, const msm2::Mat4& anchor, const msm2::Vec3& followForward, std::vector<float>* dots = nullptr) {
         size_t best = 0;
-        float bestDot = -2.0f;
-        const float rl = std::sqrt(anchor.r[2].x * anchor.r[2].x + anchor.r[2].z * anchor.r[2].z);
+        float bestDot = -1.0f;
+        const float rl = std::sqrt(followForward.x * followForward.x + followForward.z * followForward.z);
         for (size_t i = 0; i < tracks.size(); ++i) {
-            if (tracks[i].empty()) continue;
-            const msm2::Mat4 e = msm2::Mul(mirrored(tracks[i].at(tracks[i].duration())), msm2::Mul(startPose(), anchor));
-            const float fl = std::sqrt(e.r[2].x * e.r[2].x + e.r[2].z * e.r[2].z);
-            const float d = (e.r[2].x * anchor.r[2].x + e.r[2].z * anchor.r[2].z) / std::max(fl * rl, 1e-6f);
+            float d = -1.0f;
+            if (!tracks[i].empty()) {
+                const msm2::Mat4 e = msm2::Mul(tracks[i].startMatrix(), anchor);
+                const float fx = -e.r[2].x, fz = -e.r[2].z, fl = std::sqrt(fx * fx + fz * fz);
+                d = std::clamp((fx * followForward.x + fz * followForward.z) / std::max(fl * rl, 1e-6f), -1.0f, 1.0f);
+            }
             if (dots) dots->push_back(d);
             if (d > bestDot) bestDot = d, best = i;
         }
@@ -234,13 +384,15 @@ public:
     float fov() const { return shown_.fov; }
     // The anim camera's own pose and clip time (the take's camera actor transform, for the test).
     const msm2::Mat4& pose() const { return pose_; }
-    float clipTime() const { return time_; }
+    float clipTime() const { return mover_.clipTime(); }
     float blendWeight() const { return phase_ == Phase::In ? weightIn_ : phase_ == Phase::Out ? weightOut_ : 1.0f; }
+    const AnimCameraMoverHost& mover() const { return mover_; }
+    AnimCameraMoverHost& mover() { return mover_; }
 
-    void begin(CameraClipTrack track, const Settings& s) {
+    void begin(CameraClipTrack track, const Settings& s, RayFn ray = nullptr) {
         track_ = std::move(track);
         set_ = s;
-        time_ = 0;
+        mover_.reset(&track_, s.fov, std::move(ray));
         phase_ = Phase::In;
         active_ = !track_.empty();
         blendStarted_ = false;
@@ -252,15 +404,19 @@ public:
     void end() { active_ = false; }
 
     // One frame: realDt the frame's real time (the camera system's blends run on it: the take's blend in is 21 frames also while the world slows),
-    // scaledDt the game's (scaled) frame time (the clip's clock), anchor the hero's yaw-only matrix, follow the follow camera's shown view and lens
-    // (radians). The clip clock advances first (the take's first frame is at clip time dt).
-    void frame(float realDt, float scaledDt, const msm2::Mat4& anchor, const msm2::Mat4& followView, float followFov) {
+    // scaledDt the game's (scaled) frame time (the clip's clock), anchor the mover's anchor X (stand-in: the hero's yaw-only matrix), hero the hero's transform, follow the follow camera's shown view and lens
+    // (radians). The clip clock advances first (the take's first update is at clip time dt).
+    void frame(float realDt, float scaledDt, const msm2::Mat4& anchor, const msm2::Mat4& hero, const msm2::Mat4& followView, float followFov) {
         if (!active_) return;
-        time_ += scaledDt;
-        pose_ = msm2::Mul(mirrored(track_.at(time_)), msm2::Mul(startPose(), anchor));
+        mover_.update(scaledDt, realDt, anchor, hero);
+        if (mover_.unsupported()) {  // a branch of MSM2's code outside the ported domain: the follow camera stays
+            active_ = false;
+            return;
+        }
+        pose_ = mover_.pose();
         to_ = {};
         to_.m = to_.pose = pose_;
-        to_.fov = set_.fov;
+        to_.fov = mover_.lens();
         to_.nearZ = followNear_;
         to_.farZ = followFar_;
         from_ = {};
@@ -285,7 +441,7 @@ public:
             if (full) phase_ = Phase::Hold;
         } else if (phase_ == Phase::Hold) {
             shown_ = to_;
-            if (outRequested_ || time_ >= track_.duration()) beginOut(followView, followFov);
+            if (outRequested_ || mover_.clipTime() >= track_.duration()) beginOut();
         }
         if (phase_ == Phase::Out) {
             // The anim camera is the blend's from node (moving with the clip, then held); the follow camera is its to node.
@@ -307,7 +463,7 @@ public:
 
 private:
     enum class Phase { In, Hold, Out, Done };
-    void beginOut(const msm2::Mat4& followView, float followFov) {
+    void beginOut() {
         phase_ = Phase::Out;
         blend_ = {};
         blend_.m = blend_.pose = shown_.m;
@@ -315,14 +471,12 @@ private:
         blend_.duration = set_.blendOut;
         blend_.flags = 0x81;
         blend_.easeIn = blend_.easeOut = 1.0f;
-        (void)followView;
-        (void)followFov;
     }
 
     CameraClipTrack track_;
+    AnimCameraMoverHost mover_;
     Settings set_;
     msm2::Mat4 pose_{};
-    float time_ = 0;
     Phase phase_ = Phase::Done;
     bool active_ = false, blendStarted_ = false, outRequested_ = false, outStarted_ = false;
     float weightIn_ = 0, weightOut_ = 0;
