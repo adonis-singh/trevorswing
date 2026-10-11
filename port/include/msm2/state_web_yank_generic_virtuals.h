@@ -29,7 +29,7 @@ struct WgvGlobals {
   float pointThree;      // 0x52f7dec (0.3)
   float half;            // 0x52f7df0 (0.5)
   uint8_t axes[64];      // 0x52f7e20 / 0x52f7e40: 1,0,0,0, 0,1,0,0 and 0,0,1,0, 0,0,0,1 (the identity the clip event call is given)
-  uint8_t noPerkDebug;   // .data 0x99e8081 (a debug byte, 0 in the game)
+  uint8_t noPerkDebug;   // .data 0x99e8081 (a debug byte, 1 in the exe image and in the takes: the Generic asks for the whip)
 };
 
 // A list of up to eight entries of 0x20 bytes after an 8-byte header (id at +0, count at +4): the buffer of 0xfc5430 / 0x3b5da0. The record n starts at +8 + 0x20 n.

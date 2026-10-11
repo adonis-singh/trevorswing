@@ -34,8 +34,8 @@ struct WygGlobals {
   float defaultSpan;     // 0x53678d0 (0.0334)
   float half;            // 0x52f7df0 (0.5)
   float timeCap;         // 0x5308774 (0.4)
-  uint8_t noPerkDebug;   // .data 0x99e8081 (a debug byte, 0 in the game)
-  uint8_t pullDebug;     // .data 0xb23f384 (a debug byte, 0 in the game)
+  uint8_t noPerkDebug;   // .data 0x99e8081 (a debug byte, 1 in the exe image and in the takes: the Generic asks for the whip)
+  uint8_t pullDebug;     // .data 0xb23f384 (a debug byte, 0 in the exe image)
   uint8_t zeroVec[16];   // 0x53281b0 (0, 1, 0, 0)
 };
 

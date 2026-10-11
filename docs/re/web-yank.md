@@ -142,7 +142,7 @@ OnEnter sets the mover mode (+0x3e8), copies kind / +0x89, and for kind 0x5d pla
 
 Ported (round seven, docs/log/claude-yankport.md; port/state/web_yank_generic.cpp, exe oracle + takes dev/yank-2, dev/whip-1 .. 4): vf10, OnEnter (with the 0xd0-byte marker descriptor), OnExit,
 the Local's vf10, OnEnter, OnExit and CheckTransitions (0xb71 bytes: the ask for the whip, kind 0x13 / flags 0x42, happens only when .data 0x99e8081 is nonzero) and its batch 0x12b2d70; the Local's
-second batch 0x12b2e30 is AtlBatchB. Not ported: the Generic's own per-frame slots (+0xc0 .. +0x160 of vtable 0x5451248, listed in the log's handoff). The whip's instance virtuals
+second batch 0x12b2e30 is AtlBatchB. Round eight ported the Generic's own slots (port/state/web_yank_generic_virtuals.cpp: vf20 .. vf22, vf23, vf28, vf29, vf31 the hit test that sends the target its reaction, vf32, vf34, vf35, vf37 the clip event list, vf42, vf43, vf44, and the base's vf22, vf26, vf35 and 0x12a6f60; vf24 / vf25 / vf36 jump to ported base functions, vf38 is `ret 0`). The whip's instance virtuals
 (AndThrow +0xb8 .. +0x158, the hit test 0x1299360 with 0x1299f50 and the yank duration 0x129a2d0 that writes +0x344) are ported in port/state/web_yank_virtuals.cpp.
 
 So **Generic yanks the enemy: Peter's line pulls the target to him** (inferred from the class names, not observed: the marker puts the
@@ -305,3 +305,12 @@ reads (AR_WebThrow, AR_WebThrowDown, AR_SyncedThrow, ...) are what the host's re
    guest clips baked (anim/bake_classes.py).
 3. Ours, not MSM2's (user 2026-10-10): the same throw on a vehicle (cars, tanks, helicopters) with GTA physics on the vehicle; the weapon
    yank (find the MSM2 original with the take of re/specs/enemyreact/web_yank_generic.spec).
+
+## The Web Whip on the host (round eight)
+
+gta/plugin/src/msm2host/webwhip.{h,cpp} runs HeroStateWebYankAndThrow (kind 0x13) and its Local from the ports, requested by the web line fire's yank on an armed ped
+(`Ported`'s WebStrikeHooksImpl::yank, Move::WebWhip), with the Env stand-ins listed in webwhip.h. The takes' whips go LineFire -> AndThrow directly (dev/whip-4: frames
+5732) or LineFire -> Generic (one frame) -> AndThrow (3904): the host takes the direct path, so the Generic's pull (WygEnv / WgvEnv) is ported and oracle-checked but not
+hosted. The weapon leaves the ped at the state's hit test in the entry frame (AtVfF8 -> AtWeaponHit -> MiStart), which the takes agree with: their target batch (hook mi_a)
+starts the frame after. Where it flies, the ped's reaction and the hero's pose are not recorded (no target-side take reaches the weapon: wdh_* never fired); tests/host/webwhip_host.cpp
+compares the phase sequence (yank 2, throw 4), the frames in each, the clip pair's slots and the weapon frame with dev/whip-2 .. whip-4.
