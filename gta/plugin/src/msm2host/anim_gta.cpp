@@ -112,6 +112,10 @@ bool GtaClipSink::load(const char* dict) {
     return false;
 }
 
+float GtaClipSink::playTime() const {
+    return playing() ? ENTITY::GET_ENTITY_ANIM_CURRENT_TIME(ped, dict_, clip_) : -1.0f;
+}
+
 bool GtaClipSink::playing() const { return clip_ && ENTITY::IS_ENTITY_PLAYING_ANIM(ped, dict_, clip_, 3); }
 
 std::string GtaClipSink::status() const {

@@ -69,7 +69,9 @@ void BotGraph::advance(float dt) {
     advanced_.clear();
     for (const ag::Instance* in : g_.Layer(0)) advanced_.push_back(in->handle);
     cmds.Finish();
-    frameRoot_ = msm2::pose::FrameRoots(cmds).frame;
+    const auto roots = msm2::pose::FrameRoots(cmds);
+    frameRoot_ = roots.frame;
+    fromStart_ = roots.fromStart;
 }
 
 Mat4 BotGraph::sync(const ag::Instance& in, float t) const {
@@ -134,6 +136,7 @@ struct HostEnemies::Bot {
     bool airborne = false;
     // The clip shown on the ped.
     uint32_t shownHandle = 0, shownVariant = 0;
+    float sentPhase = -1.0f;  // the phase the last frame sent the ped's clip (the log's column next to GTA's own time of it)
     bool taken = false;
     bool pending = false;  // a move hit it and has not joined it yet
     // HitReact: the reaction's clips (class, seconds held: < 0 until the clip ends), the playing one and its time;
@@ -654,8 +657,10 @@ std::string HostEnemies::row() const {
         char buf[200];
         const ClipPlay c = b->phase == Bot::Phase::Waiting ? ClipPlay{} : b->graph.shown();
         const Mat4 g = world_->pedMatrix(p);  // where GTA has the ped
-        std::snprintf(buf, sizeof buf, "%s%d:%d:%s:%.2f/%.2f/%.2f:%.2f/%.2f/%.2f", s.empty() ? "" : ";", p, int(b->phase),
-                      c.clips[0].c_str(), b->world.r[3].x, b->world.r[3].y, b->world.r[3].z, g.r[3].x, g.r[3].y, g.r[3].z);
+        // the last two: the phase the host sent the clip last frame and the time GTA reports for it now (-1: none playing); they differ by a frame's step
+        std::snprintf(buf, sizeof buf, "%s%d:%d:%s:%.2f/%.2f/%.2f:%.2f/%.2f/%.2f:%.3f/%.3f", s.empty() ? "" : ";", p, int(b->phase),
+                      c.clips[0].c_str(), b->world.r[3].x, b->world.r[3].y, b->world.r[3].z, g.r[3].x, g.r[3].y, g.r[3].z, b->sentPhase,
+                      b->sink ? b->sink->playTime() : -1.0f);
         s += buf;
     }
     return s.empty() ? "-" : s;
@@ -746,6 +751,9 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         const ag::Instance* in = b.graph.current();
         // The manager samples a guest's clip on its bulk frames once the clip has played (GraphActor::markPlayed).
         if ((b.phase == Bot::Phase::Managed || b.driven) && b.actor && in) b.actor->markPlayed(*in);
+        // The guest's anim component keeps this advance's root blocks (+0x538 the frame's, +0x5b0 from the instance's start) for the manager's next
+        // update: its pose root, where a flip or a throw's travel in the clip is placed (without them the guest stays where its sync joint puts it).
+        if (b.driven && b.actor) b.actor->setRoots({b.graph.frameRoot().q, b.graph.frameRoot().t}, {b.graph.rootFromStart().q, b.graph.rootFromStart().t});
         switch (b.phase) {
             case Bot::Phase::Synced: {
                 // The guest anchored: its root follows the anchor through its clip's sync joint.
@@ -864,6 +872,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             const float phases[3]{c.phase, c.phase, c.phase};
             b.sink->setTimes(phases);
         }
+        b.sentPhase = c.phase;
         w.placePed(b.ped, b.world);
         w.pedBotState(b.ped, b.airborne, BotTargetFlags(b));
         ++it;

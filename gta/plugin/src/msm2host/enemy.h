@@ -51,6 +51,8 @@ public:
     // The frame's advance (GraphSwingAnim::frameStart's): the clocks, the frame's root motion (graph +0x538), events.
     void advance(float dt);
     msm2::pose::Root frameRoot() const { return frameRoot_; }
+    // The advance's root from the instance's start (the graph's second root block, +0x5b0): what the manager's participant keeps as its pose root.
+    msm2::pose::Root rootFromStart() const { return fromStart_; }
     // The current layer-0 instance (null before the first request).
     const msm2::animgraph::Instance* current() const { return g_.Current(0); }
     // The instance's "sync" joint (crc32_name 0xbc899af4, 0x369cad0's joint for participants 0 and 1) at instance time
@@ -68,7 +70,7 @@ private:
     EnemyAnim& a_;
     msm2::animgraph::Graph g_;
     double clock_ = 0.0;
-    msm2::pose::Root frameRoot_{{0, 0, 0, 1}, {0, 0, 0}};
+    msm2::pose::Root frameRoot_{{0, 0, 0, 1}, {0, 0, 0}}, fromStart_{{0, 0, 0, 1}, {0, 0, 0}};
     std::vector<uint32_t> advanced_;
     std::vector<uint8_t> scratch_ = std::vector<uint8_t>(1u << 18);
 };
@@ -95,7 +97,7 @@ public:
     // The peds MSM2 drives now and their bot states (the plugin's log).
     std::string status() const;
     // The plugin log's per-frame column: each bot as ped:phase:clip:x/y/z (its MSM2 world):x/y/z (GTA's ped,
-    // MSM2 axes), ';'-separated.
+    // MSM2 axes):phase the host sent the clip:GTA's time of the clip (-1 none playing), ';'-separated.
     std::string row() const;
 
     struct Bot;

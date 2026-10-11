@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "enemy.h"
+#include "msm2/wam_graph.h"
 #include "melee_manager.h"
 #include "mxcsr.h"
 #include "swing_anim_graph.h"
@@ -104,6 +105,68 @@ constexpr uint32_t kHeroClass = 0x017bc414, kGuestClass = 0xce19693f;
 constexpr float kDt = 1.0f / 60.0f;
 
 bool SameBits(const void* a, const void* b, size_t n) { return std::memcmp(a, b, n) == 0; }
+
+
+// The guest over a whole move: the hero class and the guest class run through the manager and the bot host as the first test does, returning per frame the
+// hero's and the ped's world transforms and the guest clip's time next to the hero's.
+struct MoveFrame {
+    float heroTime, guestTime;
+    Mat4 hero, ped;
+    bool joined;
+    int kind, mode, project;
+    uint8_t heroFlags, guestFlags;
+    Vec3 posC, posePos, xformPos, locator2Pos;
+};
+std::vector<MoveFrame> RunMove(FakeWorld& w, HostEnemies& enemies, GraphSwingAnim& swing, int ped, uint32_t heroClass, uint32_t guestClass, float impact) {
+    MeleeManager mgr;
+    Mat4 hero = At(0.0f, -0.65f);
+    w.ped[ped].m = At(0.0f, 0.0f, 3.14159265f);
+    EnemyHero eh;
+    eh.world = hero;
+    double now = 0.0;
+    swing.heroGraph().Request(heroClass, -1.0f);
+    swing.frameStart(0.0f);
+    MeleeManager::Frame mf{hero, kDt, &swing, &enemies};
+    msm2::state::MeleeSyncedEngine::ManagerDesc d{};
+    d.animClass = heroClass;
+    d.f20 = 1, d.f24 = 2, d.f28 = 0, d.mode = 1, d.f30 = 0, d.f48 = 3;
+    d.guests[0] = 0x1234;
+    d.guestCount = 1;
+    d.guestAnim = guestClass;
+    mgr.create(mf, d, [&](uint32_t h) { return h == 0x1234 ? uint32_t(ped) : 0u; }, 0);
+    msm2::melee::DamagePacket packet;
+    packet.damager = 1;
+    packet.knockback = 1;
+    alignas(16) static uint8_t def[0x400] = {};
+    alignas(16) static uint8_t move[0x200] = {};
+    const uint8_t* defp = def;
+    std::memcpy(move + 0x90, &defp, 8);
+    enemies.moveStart(ped, packet, move);
+    std::vector<MoveFrame> out;
+    for (int fr = 0; fr < 260; ++fr) {
+        swing.frameStart(kDt);
+        const msm2::animgraph::Instance* c = swing.heroGraph().Current(0);
+        if (c == nullptr || c->cls->hash() != heroClass) break;
+        eh.attack = true;
+        eh.time = c->Time();
+        eh.impact = impact;
+        eh.release = -1.0f;
+        eh.guestClass = guestClass;
+        eh.guests = {ped};
+        eh.world = hero;
+        mf.hero = hero;
+        mgr.frame(mf);
+        Vec3 disp{}, face{};
+        mgr.motion(mf, &disp, &face);
+        hero.r[3].x += disp.x, hero.r[3].y += disp.y, hero.r[3].z += disp.z;
+        now += double(kDt);
+        enemies.frame(w, now, kDt, eh);
+        const msm2::syncanim::SyncedAnimManager& sm = mgr.sync().manager();
+        out.push_back({c->Time(), sm.part[1].clipTime, hero, w.ped[ped].m, mgr.joined(0), sm.kind, sm.mode, sm.project, sm.part[0].flags, sm.part[1].flags, sm.part[1].posC, sm.part[1].posePos, {sm.part[1].xform.r[3].x, sm.part[1].xform.r[3].y, sm.part[1].xform.r[3].z}, {sm.part[1].locator2.r[3].x, sm.part[1].locator2.r[3].y, sm.part[1].locator2.r[3].z}});
+    }
+    mgr.end(&mf);
+    return out;
+}
 
 }  // namespace
 
@@ -232,6 +295,63 @@ int main(int argc, char** argv) {
             std::printf("ped clip phases: %zu sent, %zu steps forward, first %.4f last %.4f\n", ph.size(), moved, ph.empty() ? -1.0f : ph.front(),
                         ph.empty() ? -1.0f : ph.back());
             Check(ph.size() > 100 && moved > ph.size() * 8 / 10, "the guest's reaction clip advances on the ped while the manager drives it");
+        }
+
+
+        // ---- Kill_v23 (the finisher the user's side by side showed: the finished ped "just still"): the hero's class and the guest React_Kill_v23 on the
+        // hunter over a whole move. MSM2's take (dev/finisher-feel-3, the move at frame 9410: wt_upd's enemy actor against nav_hero) lifts the enemy 1.43 m with
+        // the hero (who rises 1.79 m), carries it 2.5 m and ends it lying within 0.3 m of the hero; before the guest's anim component kept its root blocks and the
+        // guest asked for its Motion (flags bit 7), the guest stayed on the spot at ground level for the whole move.
+        {
+            constexpr uint32_t kKillHero = 0xbecabcde, kKillGuest = 0x6b29514c;
+            const std::vector<MoveFrame> mv = RunMove(w, enemies, swing, 21, kKillHero, kKillGuest, 0.25f);
+            float heroUp = 0.0f, pedUp = 0.0f, pedTravel = 0.0f, worstTime = 0.0f, lowestUpY = 1.0f;
+            int firstJoined = -1, timed = 0, bit7 = 0;
+            const Mat4 start = mv.front().ped;
+            for (size_t i = 0; i < mv.size(); ++i) {
+                const MoveFrame& f = mv[i];
+                if (f.joined && firstJoined < 0) firstJoined = int(i);
+                heroUp = std::max(heroUp, f.hero.r[3].y);
+                pedUp = std::max(pedUp, f.ped.r[3].y);
+                pedTravel = std::max(pedTravel, std::hypot(f.ped.r[3].x - start.r[3].x, f.ped.r[3].z - start.r[3].z));
+                lowestUpY = std::min(lowestUpY, f.ped.r[1].y);
+                if (f.joined && f.guestTime > 0.0f && f.heroTime < 3.3f) worstTime = std::max(worstTime, std::fabs(f.guestTime - f.heroTime)), ++timed;
+                bit7 += f.joined && (f.guestFlags & 0x80) != 0;
+                if (verbose && i % 6 == 0)
+                    std::printf("  kill %3zu hero t %.2f (%.2f %.2f %.2f) ped t %.2f (%.2f %.2f %.2f) up.y %.2f kind %d mode %d flags %02x/%02x\n", i, f.heroTime, f.hero.r[3].x, f.hero.r[3].y,
+                                f.hero.r[3].z, f.guestTime, f.ped.r[3].x, f.ped.r[3].y, f.ped.r[3].z, f.ped.r[1].y, f.kind, f.mode, f.heroFlags, f.guestFlags);
+            }
+            const MoveFrame& last = mv.back();
+            const float apart = std::hypot(last.ped.r[3].x - last.hero.r[3].x, last.ped.r[3].z - last.hero.r[3].z);
+            std::printf("kill_v23: hero up %.2f m, ped up %.2f m, ped travel %.2f m, ped ends %.2f m from the hero, lowest body up.y %.2f, guest clip time vs hero's %.5f s over %d frames\n", heroUp, pedUp,
+                        pedTravel, apart, lowestUpY, worstTime, timed);
+            // The clip itself (candidate "the baked clip is an upright stand-in"): the install's React_Kill_v23 on the hunter, the pelvis and head joints in the
+            // actor's frame (the heights above the actor's ground). The bake's retargeted clip holds the same heights (anim/retarget.py: SKEL_ROOT's translation is the
+            // scaled a_body offset; the baked react_kill_v23 reads pelvis 0.84 m standing and 0.15 .. 0.30 m lying, head 0.14 m).
+            {
+                EnemyAnim ea(argv[1], argv[2]);
+                BotGraph bg(ea);
+                bg.request(kKillGuest, 0.0f);
+                bg.advance(0.0f);
+                const msm2::animgraph::Instance* in = bg.current();
+                float pelvisFirst = 0.0f, pelvisLow = 9.0f, headLow = 9.0f;
+                const uint32_t pelvis = msm2::wam::Crc32Name("pelvis"), head = msm2::wam::Crc32Name("head");
+                for (float t = 0.0f; in != nullptr && t < in->duration; t += 1.0f / 30.0f) {
+                    const msm2::pose::Pose pose = bg.graph().InstancePose(*in, t, ea.clips, ea.rig, nullptr);
+                    const float py = pose.Joint(pelvis).r[3].y, hy = pose.Joint(head).r[3].y;
+                    if (t == 0.0f) pelvisFirst = py;
+                    pelvisLow = std::min(pelvisLow, py), headLow = std::min(headLow, hy);
+                }
+                std::printf("React_Kill_v23 on the hunter: pelvis %.2f m at the start, lowest %.2f m, lowest head %.2f m\n", pelvisFirst, pelvisLow, headLow);
+                Check(pelvisFirst > 0.7f && pelvisLow < 0.35f && headLow < 0.3f, "the guest's own clip stands, then takes the body to the ground (pelvis below 0.35 m, head below 0.3 m)");
+            }
+            Check(firstJoined >= 12 && firstJoined <= 24, "the guest joins at the hero clip's 0.25 s (frame " + std::to_string(firstJoined) + ")");
+            Check(timed > 150 && worstTime < 1e-4f, "the guest's clip time is the hero's on all " + std::to_string(timed) + " joined frames (the manager runs both from the join)");
+            Check(bit7 > 150, "the guest asks the manager for its Motion every frame (participant flags bit 7, as every guest of finisher-feel-4)");
+            Check(heroUp > 1.6f && heroUp < 2.0f, "the hero rises 1.6 .. 2 m (the take's 1.79)");
+            Check(pedUp > 1.0f, "the ped is lifted over a metre (the take's enemy: 1.43 m)");
+            Check(pedTravel > 2.5f, "the ped is carried 2.5 m or more (the take's 2.5 m)");
+            Check(apart < 1.0f, "the ped ends within a metre of the hero (the take's 0.2 m)");
         }
 
         // ---- the anchor modifier: SAAMFixedDistance (CarryUp's component) on the same move. The engine's factory makes it with the Prius {window start, window end,
