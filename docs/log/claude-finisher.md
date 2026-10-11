@@ -149,3 +149,12 @@ fixed) and the +0x54 field of the tracker; the class of the health component.
 
 Worktree data/worktrees/claude-finisher, branch claude-finisher; scratch data/scratch/claude-finisher (mutant lists and outputs, scan scripts; delete
 with the row).
+
+### Lead review of round one (2026-10-11)
+Reran finisher_tracker_oracle (1M cases, 22,880,760 checks, 0 mismatches), finisher_focus_oracle (1M, 9,732,560, 0),
+finisher_tracker_replay (20,198 checks, 0) and finisher_focus_replay (60, 0) on dev/finisher-4, finisher_config_check
+(16, 0). Seven mutants of my own at 300k cases: the immune / vulnerable flag bits swapped (124,061 mismatches), the
+lock delay `>` for `>=` (2,742), the percent test `>` for `>=` (3,909), `lo & hi` for `lo | hi` in the state update
+(9,235), BarsAvailable off by one (341,788): caught. Two survive and are equivalent: MoveBars' `*open >= avail - 1`
+as `>= avail` (the loop's own bound and the clamp after it give the same open bar) and the bonus events' `full2 <=
+before` as `<` (line 144 has already returned when the full count is unchanged).
