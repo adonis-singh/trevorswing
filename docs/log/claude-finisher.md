@@ -362,6 +362,39 @@ Rerun: `tools/capped.sh build/tests/timescale/timescale_oracle data/recordings d
 `tools/capped.sh build/tests/host/finisher_feel_host data/recordings data/anim/graph/peter.tsag $HOME/Games/MSM2`. Mutants: data/scratch/claude-finisher/mut_ts.txt, mut_fh.txt (mut.py).
 Wall clock: about 2 h of the round (take reading 40 min, exe reading 35, port 25, oracle 25, host 20, docs).
 
+## Round six (2026-10-11): the finisher's camera, from dev/finisher-feel-2
+
+Task: the anim camera of a finisher (take with `cc_mupd`, the mover's update, and `ts_comp`). Full account: docs/re/finisher-feel.md sections 9 and 10. In ten lines:
+
+1. The take has **one** finisher with an anim camera (frame 4463, **Kill_v11** = CRC 0x7be98e31, hero clip aggro_kill_popup_spinkick_spiderman 3.5 s); the 2-bar one at 8762 is the 0x60e0258e clip again (no camera).
+2. **One shot, no cut.** The camera clips are `aggro_kill_popup_spinkick_camera1..4` (75 frames, 30 fps, root track only, no events); the mover picked camera4 (its rotation angle follows the actor's: 168 / 169 deg at 4653).
+   The pose is smooth (largest step 0.74 m / 7 deg: the clip's own whip at 4643 .. 4655); the "cuts" of feedback-1 are not how this move works.
+3. **The clip's clock is the scaled game time**: sum(scale / 60) from the state enter is 2.48 s at frame 4690 where the camera stops (clip 2.467 s); in the slow-motion windows the camera creeps.
+4. **Pose model** (fits the 273 images, not MSM2's code): `(Ry C(tau) Ry) * Start * anchor`, Ry = diag(-1, 1, -1), anchor the hero's yaw-only matrix (mover +0x54, follows the hero), Start constant in the
+   anchor's frame: (0.7075, 1.5439, 3.1709), yaw 189.55 deg (looking back at the hero), pitch 14.9. Median error 0.42 m / 4.2 deg over the shown camera, 0.08 m in the clip's middle; the crates pull the real camera in
+   (+0xac < 1) in 4476 .. 4548 (up to 1.5 m).
+5. Timeline: state enter 4463 = mover start; follow hook off 4484 (blend in 0.35 s = 21 frames); CameraStartBlendOutEvent 4614 (hero clip 2.103 s); follow hook back 4674 (= 4614 + 60: BlendToGameplayTime 1.0 s);
+   mover stop (cc_mrel) 4735; lens 79.9 -> 85.8 (4491) -> 75.0 (4564 .. 4676) -> 80.0 (4740).
+6. **`ts_comp`**: TimeScaleRamped is created twice (4475, 4590) by **fn_2daf370 = an event handler** (return address 0x2daf406): the event carries a TimeScaleRampedPrius (+0x140), its type descriptor (+0x148) picks the
+   ClassInfo, channel < 28 and enabled. The prius of Kill_v11: TimeScale **0.05**, Duration 0.3, units 1, blend in / out 0.5 / 0.5, exponents **0.5 / 0.15**, channel 21 (components at E+12 and E+127). No clip event of the hero clip
+   or the camera clips carries it, so **who posts the event is still not found** (candidates: a conduit action of a ConduitAnimEvent, the sync-anim impact, the hit effect 0x3409b40). The host's per-impact stand-in therefore stays.
+7. **Host**: HostWam records `CombatCameraStart` (driver key, force); `HostAnimCamera` (anim_camera.h) reads the clip from the install, plays it on the scaled clock, blends in from the follow camera (BlendInTime) and
+   out at the hero clip's CameraStartBlendOutEvent (BlendToGameplayTime) through the ported node blend; the clip table is built from the install by `gta/plugin/tools/finisher_camera_tuning.py` (38 kill moves).
+8. **Offline test** `finisher_camera_host` (13 checks, PASS) replays the 273 updates; 9 mutants of the model (clock on real time, mirror, mirror z, blend on scaled dt, start yaw, start height, composition order,
+   decoder scale, blend out never requested) all caught.
+9. **Not ported with an oracle**: the mover's update 0x99b7a0 and 0x99ffa0 / 0x99f7c0 / 0x9a02f0 / 0x99be40 / 0x99d0a0 / 0x99e1e0 / 0x99db60 (engine components, the synced anchor, a world ray and the global RNG feed
+   them; the take dumps none of those outputs). No oracle, no mutant list of the exe's code was produced; the model is labelled as such.
+10. Wall clock about 3 h: take reading and the pose fit 1.5 h, the doc 25 min, the host class and test 50 min, the hosting 25 min, the mutants 1 min (9 builds of one header).
+
+| Function | RVA | File | Oracle cases / mismatches | Mutants | Replay |
+|---|---|---|---|---|---|
+| MeleeRelAnimCameraMover::Update | 0x99b7a0 (+ 0x99ffa0, 0x99f7c0, 0x9a02f0, 0x143347b60 -> 0x99be40, 0x99d0a0) | not ported | - | - | - |
+| the camera's clip start / pick | 0x99ef80 -> 0x99db60 | not ported | - | - | the answers of 78 starts are in the take (cc_mover rax) |
+| the pose, as a model | - | gta/plugin/src/msm2host/anim_camera.h (host, not port/) | none (a model, not a port) | 9 of 9 caught in the host test | finisher_camera_host: 273 updates, median 0.42 m / 4.2 deg |
+| the blend with the follow camera | 0x2987f60 | port/camera/blend.cpp (existing, exact) | existing oracle | existing | used by the host class; ends at 4482 / 4674 as the take |
+
+Rerun: `tools/capped.sh build/tests/host/finisher_camera_host data/recordings $HOME/Games/MSM2 data/gta/tuning/finisher_cameras.tsv` (the table: `tools/capped.sh python3 gta/plugin/tools/finisher_camera_tuning.py data/gta/tuning/finisher_cameras.tsv`).
+
 ## Handoff
 
 Done in round one: the decision code (tracker, CanFinish / CanKill / level / damage scale / locked, configure, activate, the state and batch update,
@@ -373,6 +406,7 @@ their host Env (HostWam) and the offline test of the whole impact path. `g_finis
 Done in round four: the knock-out's recon (docs/re/finisher-feel.md), the hook spec finisher_feel.spec, `FinisherFeel` (the world's slow motion around a finisher's impact, a labelled stand-in checked against dev/feedback-1's dt).
 
 **NOT DONE**
+- ROUND SIX NOT DONE: (a) the mover's update and its callees with oracles (above): the start pose A (0x99e1e0 from the synced anim manager's anchor), the candidate filter and random pick (0x99db60), the clip sample, wall avoidance (0x9d9980) and the camera ray, the final clamp (0x99d0a0); each needs the engine services stubbed and dumps of their outputs (the synced anchor 0x1436a0340, the ray's result, the clip sample) that no take has: add them to finisher_feel.spec (hooks at 0x99e1e0 pre / post, 0xc00950, 0x1403967b0). (b) a second and third take of the camera: only Kill_v11 is recorded; Kill_v6 / Kill_Heavy_v1 / Kill_v26 have no cc_mupd (finisher-feel-1 has the chain but not the mover), so the start pose and the one-shot reading are checked on one move; kill_v26's four shots with hard cuts (feedback-1's video) are unexplained (the mover plays one clip here). (c) who posts the TimeScaleRamped event (fn_2daf370's sender) and the per-move numbers (Kill_v6 0.15 / 0.15 / 0.1 / 0.1, Kill_Heavy_v1 0.2 / 0.4 or 0.5 / 0.4 / 0.1, Kill_v11 0.05 / 0.3 / 0.5 / 0.5, exponents 0.65 / 0.5 and 0.5 / 0.15): the host's per-impact stand-in in finisher_feel.h stays; a per-move table keyed by the camera driver (3 moves known, creation 53 / 106 + 213 / 12 + 127 frames after the state enter) is possible but unverified in a game. (d) the host camera was not run in GTA: the pose on a GTA ped's finisher, the shown camera and lens in GTA's camera, the blend with the follow camera there. (e) hit effects' lens kick (+10 deg), camera shake and rumble of the impact, the hero's clock in the slow-motion windows (the camera event at clip 2.103 s is E+151 frames: neither real nor scaled time).
 - ROUND FIVE NOT DONE: (a) the finisher camera: nothing ported or hosted (the take records no anim camera pose; cc_mupd in the spec records it: the mover image and the camera actor's transform per frame; then port 0x99b7a0's chain 0x99ffa0 / 0x99f7c0 / 0x143347b60 / 0x9a02f0, the clip choice through the camera graph, the cut times, the blends 0x105e980). (b) who creates the TimeScaleRamped and from what numbers (ts_comp hook: 0x28a42c0 filtered by ClassInfo 0xc10e840, then the caller; per-move numbers for Kill_v6 / Kill_Heavy_v1 / kill_v26 / 0x60e0258e). (c) hit pause, rumble, shake (unchanged). (d) the live run of the new FinisherFeel; the mingw plugin build.
 - ROUND FOUR NOT DONE: (a) the anim camera of a finisher (the camera clips sampled relative to an anchor, the four shots' cut times, the 0.35 s / 1 s blends, the lens, the
   return to the follow camera): nothing is ported or hosted; the finisher keeps the follow camera. (b) who requests the slow motion and its real values (the exe's

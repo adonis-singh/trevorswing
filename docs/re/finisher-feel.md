@@ -294,9 +294,9 @@ Take `data/recordings/dev/finisher-feel-2` (finisher_feel.spec with `cc_mupd` an
   feedback-1's kill_v26 are therefore **not** how Kill_v11 works: there the mover plays one of four clips here (the pick, below), so kill_v26's cuts need another explanation
   (several clips used in sequence by a variety flag) which this take cannot show.
 - **Which clip**: the start 0x99db60 builds a candidate list from the move's camera clips (the mover +0x2c8 list; per candidate: facing against the target by the move def's angles
-  `+0x20` / `+0x30`) and, when the def's `+0x2c` flag is set, keeps the best one else all of them, then picks **at random** (Xorshift128 0x3b..., the pick `FUN_14099db60`'s return).
-  Here it played **camera4**: its rotation angle against the first frame follows the actor's (table: frame / camera4's rotation angle at the scaled clip time / the actor's angle
-  from frame 4463): 4653 168 / 169, 4663 177 / 177, 4673 178 / 173, 4693 178 / 173; the other three clips end at 11, 84 and 121 deg.
+  `+0x20` / `+0x30`) and, when the def's `+0x2c` flag is set, keeps the best one else all of them, then picks **at random** (the global Xorshift128, 0x307ec20: the pick is `FUN_14099db60`'s return).
+  Here it played **camera4**: the actor's rotation angle against its first frame follows camera4's at the scaled clip time (frame: camera4 / actor, degrees: 4533 46 / 51, 4593 86 / 92, 4643 126 / 129, 4653
+  168 / 169, 4663 177 / 177, 4693 178 / 173); the other three clips end at 11, 84 and 121 deg.
 - **The camera's clock is the scaled game time.** Σ(global time scale / 60) from E is 2.481 s at 4690 and the camera stops moving there (the clip is 2.467 s); during the two slow-motion
   windows (scale 0.05: 4505 .. 4520 and 4620 .. 4637) the camera creeps (0.003 m a frame against 0.03 outside). Clip time at frame f = Σ_{E..f} scale_f / 60 (scale = TimeScaleSystem +0x10).
 - **Pose model** (what the 273 frames support; the recorded transform is the camera actor's matrix `[[mover+0x10]]` after the update): `pose(f) = (Ry C(tau) Ry^-1) * A`, row-vector
@@ -332,3 +332,34 @@ Take `data/recordings/dev/finisher-feel-2` (finisher_feel.spec with `cc_mupd` an
   Kill_v11 0.05 / 0.3 / 0.5 / 0.5 with exponents 0.5 / 0.15) and the host's one window per impact stays a stand-in. Creation times 12 and 127 frames after the state enter (0.2 s and
   2.12 s of real time) do not match a hero-clip event time at hero speed 1; the hero's own clock in the windows is unknown (the CameraStartBlendOutEvent at clip 2.103 s is E+151 frames
   = 2.52 s real = 1.64 s of scaled time: a mixed clock).
+
+### 9.3 What is derived and what is not (the pose, B)
+
+- **Not ported**: the mover's update 0x99b7a0 and its callees. They are not a pose function: they read the camera actor's components (0x14bae3190 / 0x14ba9e3a0 / 0x14b21fd70 / 0x14c22b320 ...), the
+  hero and target actors by handle, the synced anim manager's anchor of the pair (0x1436a0340 inside 0x99e1e0), the camera graph's clip sample (the actor's transform is written by the
+  anim controller before the mover's vf13 0x99be40, 26 KB, runs), a world ray (0xc00950 in 0x99f7c0 / 0x99bc00) and the global Xorshift128. An exe oracle for any of them needs those engine
+  services stubbed one by one, and the take dumps none of their outputs (the clip sample, the synced anchor, the ray). **No function of the chain has an oracle or a replay.**
+- **The model** (anim_camera.h, section 9.1's pose model) reproduces the recorded camera actor transform of the 213 updates of the shown camera (4463 .. 4674) to a median of 0.42 m / 4.2 deg
+  and 90% 1.37 m / 9.2 deg, worst 1.5 m (frame 4487) / 14.2 deg (4644); in the clip's middle (4560 .. 4639) median 0.08 m, 90% 0.19 m, worst 0.33 m, rotation median 3.8 deg (a constant bias
+  of the model: vf14's final clamp). The large errors are 4476 .. 4548, where the take's camera is pulled toward the hero by the crates (the +0xac weight < 1: the camera ray of
+  0x99f7c0, which the model does not run) and 4644 (the whip, where the real camera lags the clip by a frame).
+- **Not derived**: the start pose `A` (0x99e1e0 + 0x99db60), the candidate filter and the random pick (Kill_v11 played camera4 of four), the cut times of multi-clip moves (kill_v26), the
+  wall avoidance (0x9d9980 `MeleeRelAnimCamWallAvoider`), the distance weight (+0xac), the lens' source (+0x294 = 75 deg = the camera def's HorizontalFOV?), the follow camera's behaviour
+  during the move (its hook is off from E+21), hit-effect FOV kicks (the lens rose to 85.8 deg).
+
+## 10. Round six on the host (what the finisher camera does now)
+
+`gta/plugin/src/msm2host/anim_camera.h`, hooked in ported.cpp (`animCameraFrame`), wam.cpp (`CombatCameraStart`): MSM2's order is kept:
+1. the melee manager's move start calls CombatCameraStart(move, force) (port/melee/manager.cpp): HostWam records the move's driver key (def +0x394, else variety +0x14);
+2. at the end of that frame's camera update the host looks the key up in `finisher_cameras.tsv` (built from the install by `gta/plugin/tools/finisher_camera_tuning.py`: 38 kill moves
+   with camera clips) and, when the move forces the camera, picks one of its clips (its own generator), reads it from the install and decodes its root track;
+3. each frame the anim camera advances its clip on the world's scaled time, sits at `(Ry C Ry) * Start * anchor` (anchor = the hero's yaw-only matrix), and the shown camera is the ported
+   node blend (CameraBlend_Update) from the follow camera's view to it over BlendInTime, then the anim camera, then back to the follow camera over BlendToGameplayTime from the hero
+   clip's CameraStartBlendOutEvent (or the clip's end, or the move's end), the lens following the same blend (75 deg for the anim camera); blend times from the install's
+   camera_combat_animatedsettings.config by driver (DefaultAnimated when no entry).
+Stand-ins (also in the header): the pose model, `Start`, the clip pick, one shot for every move, the follow camera updating during the move, no collision / wall avoidance, no lens kick
+or camera shake, 75 deg lens. The offline test `tests/host/finisher_camera_host.cpp` replays the take's 273 mover updates through the class: the numbers above, the blend in ending at
+frame 4482 (the take's follow hook stops at 4484) and the blend out ending at 4674 (the hook's return), and the largest per-frame step of the shown camera 0.06 m at the start and 0.01 m at
+the end (no jump at either end), 0.14 m in the middle.
+**Not checked in a game**: the pose on a GTA ped's finisher (the start pose and the anchor are the take's), the camera shown through GTA's camera (viewFov_ and cam_ take the blended
+values), what a move without a camera clip does (the follow camera stays: Kill_v23, Kill_Heavy_v2 ... have none; MSM2 answers 0x99ef80 = 0 for them too).
