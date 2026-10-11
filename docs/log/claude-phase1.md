@@ -301,3 +301,18 @@ Found on the way:
 Still not MSM2 in the throw: the request's source, the anchor modifiers, facing requests, camera, target lock (list
 in syncedthrow.h). combat_check now records the game's video and cuts the sheet from it (--shot-gap, --shot-from): a
 gamescope screenshot takes 0.2 s or more, too slow for a 0.5 s move.
+
+## 2026-10-11 (11) the wall-stuck pose: what was tried, what is open
+
+BotStateWallStuck is ported now (port/botstate, claude-webshooter round seven) but not hosted: HostEnemies::webWall is
+still the stand-in. Session webwall-20261011-07* (RB x5 at a ped 1 m off the plaza wall), zoomed from combat.mkv: the
+ped hangs head down, back to the wall, feet 2 m up, steady. The bot log shows `react_webbed_towall_vbc5c138d` for two
+frames, then `react_webbed_wall_v82cee5da`: the first variant of each class's list (6 ToWall variants, many Wall ones,
+hunter_clips.tsv), and the intro ends after two frames instead of its 14-frame clip.
+- Tried and removed: setting the graph's direction tag 0x4548da6 (dev/webshot-5's value 0xa97bead5) before the
+  request. The variant did not change, so the tag is not what picks it (or not alone).
+- Open, in this order: (a) which variant MSM2 picks for ToWall and how Wall follows it (the pick is ResolveClip
+  0x28f70b0 / 0x28f7d90: generator and VariantHistory; a take with a tall wall is needed, webshot-4 / 5 are kind 5 at
+  a low obstacle with the Low clips); (b) why the intro ends early here (Bot::Phase::HitReact reads
+  graph.current()->phase right after the request); (c) hosting the ported state: its Env is the graph's warp
+  (WarpQuery / WarpTime), MoveBody and two arm sweeps, about 70 virtuals, most of them lookups.
