@@ -36,7 +36,6 @@ int main(int argc, char** argv) {
     uint8_t initialOut[12];
     std::memcpy(initialOut, out[0], 12);
     uint8_t* proc0 = scene.proc[0];
-    if (getenv("RT_DEBUG")) std::fprintf(stderr, "case %ld kind %u type %u nq %u\n", i, kind, type, proc0[rt::off::kQueryCount]);
     calls[0].clear(), calls[1].clear();
     const uint64_t want = original(&proc0, type, kind, &direction, rec[0], flagByte, out[0]) & 0xff;
     const uint64_t got = rt::PickBySetup(scene.proc[1], type, kind, &direction, rec[1], flagByte, out[1], engine);

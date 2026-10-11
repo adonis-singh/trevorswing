@@ -205,7 +205,7 @@ Findings (ports vs the earlier recon):
   to 180 degrees and the confidence to 1.
 - 0x10d8bf0 (the switch): the first argument is a pointer to the processor pointer; kinds 1 / 2 are the stick setup with flag 0 / 1, kind 4 is the toward-target setup (handle
   slot +0x9fa4, return value 0 even when it picked), kinds 5 / 7 the directed setup with flag 1 / 0, kind 6 the directed setup (flag 1) then, when it found nothing, the stick
-  direction +0xa040 (flag 0); the six callers' flag byte goes into record bit 0.
+  direction +0xa040 (flag 0); the caller's flag byte goes into record bit 0.
 - 0x10da470's fifth argument is 1 in the only caller (stage 9); mode 2 (0x10e1bd0) belongs to the aim-mode picks. Its second record is the aim-view pick; the better of the two
   (a pick with a handle beats none; with the stick held the first record wins) is stored. One instruction-level detail the decompilation hides: 0x10da470's local flag `b ^ 1` is a
   byte (the callers pass 0 / 1, the port keeps the byte).

@@ -230,5 +230,5 @@ Facts the ports fixed:
 - 0x10dc6d0 (P) reads the held thrown-object state at +0xe530 .. +0xe5a8 (handle +0xe568 / joint +0xe56c, held direction +0xe558, view direction +0xe54c, cone angle +0xe578 /
   +0xe57c, limits +0xe580 / +0xe584, weights +0xe58c / +0xe590, timers +0xe538 / +0xa000 as doubles, flag bytes +0xe564 / +0xe594 / +0xe595 / +0xe5a0). Engine calls: the actor of the
   held handle (0x28a8970), its bone position (0x36b0b70) and the stick direction off a base angle (0x14144e4f0).
-- The per-candidate bias records the score callbacks add (selection +0xcc00 + 0x18 q[0]) belong to stage 8's output for up to 0x80 candidates (+0xcbf8 .. +0xd7f8); q[0] of a
-  query is a candidate-side index below 0x80.
+- The bias records the score callbacks read (processor +0xcc00 + 0x18 q[0], three floats) are stage 8's output: it accumulates them per query j (q[0] = j, the query's own index) and
+  clears 0xc00 bytes (0x80 records) at its start, so at most 0x80 queries carry biases.

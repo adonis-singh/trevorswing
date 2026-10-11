@@ -17,7 +17,7 @@ int main(int argc, char** argv) {
   const auto original = o.fn<MSABI void (*)(uint8_t*)>(0x10dc6d0);
   PortEngine engine;
   Tally t{"thrown object pick 0x10dc6d0"};
-  long ran = 0, picked = 0, toward = 0, stickAt = 0;
+  long ran = 0, picked = 0, withCalls = 0;
   alignas(16) static uint8_t before[rt::kProcessorSize];
   for (long i = 0; i < n; ++i) {
     scene.Randomize(r, r.chance(10) ? 0 : int(r.chance(80) ? 1 + r.u(8) : r.u(0xc1)));
@@ -31,8 +31,7 @@ int main(int argc, char** argv) {
     ++t.cases, t.checks += 2;
     ran += (before[0xa194] & 0x10) != 0;
     picked += std::memcmp(before + 0xe568, scene.proc[0] + 0xe568, 8) != 0;
-    toward += calls[0].v.size() > 0;
-    for (size_t k = 0; k + 4 <= calls[0].v.size(); k += 4) stickAt += get<uint32_t>(calls[0].v.data() + k) == kStickAt && false;
+    withCalls += calls[0].v.size() > 0;
     if (std::memcmp(scene.proc[0], scene.proc[1], rt::kProcessorSize) || calls[0].v != calls[1].v) {
       ++t.bad;
       if (t.shown++ < 4) {
@@ -44,7 +43,6 @@ int main(int argc, char** argv) {
     }
   }
   t.report();
-  std::printf("  %ld cases passed the gate, %ld changed the held target / joint, %ld made engine calls\n", ran, picked, toward);
-  (void)stickAt;
+  std::printf("  %ld cases passed the gate, %ld changed the held target / joint, %ld made engine calls\n", ran, picked, withCalls);
   return t.bad ? 1 : 0;
 }
