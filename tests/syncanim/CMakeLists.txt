@@ -53,3 +53,4 @@ target_link_libraries(syncanim_sync_anchor_oracle PRIVATE swingoracle tsrec)
 # Replay of the sync anchor on the finisher camera's calls of 0x36a0340 (dev/finisher-feel-4: cc_solve images and cc_syncanchor results).
 add_executable(syncanim_sync_anchor_replay sync_anchor_replay.cpp)
 target_link_libraries(syncanim_sync_anchor_replay PRIVATE msm2port tsrec)
+add_test(NAME syncanim_sync_anchor_replay COMMAND syncanim_sync_anchor_replay ${TS_RECORDINGS_DIR} dev/finisher-feel-4)

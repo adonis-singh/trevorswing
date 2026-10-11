@@ -149,6 +149,8 @@ hook cc_anchor 99e1e0
   post m      [@rsp+0x40] 0x40
 hook cc_syncanchor 36a0340
   pre  regs
+  pre  mgr    rcx 0xcb0
+  pre  arg5   rsp+0x28 8
   post regs
   post m      rax 0x40
 hook cc_pickclip 99db60
@@ -191,3 +193,11 @@ hook cc_solve 36a25d0
   pre  regs
   pre  mgr    rcx 0xcb0
   post mgr    @rcx 0xcb0
+
+# ---- round nine: the camera's anchor is 0x36a0340 (SyncAnchor, ported), not the solved anchor. Its two engine inputs the replay lacks: the manager image at the call (cc_syncanchor
+# pre mgr) and the actor matrix 0x3967b0 returns for the participant's entity (only the calls made from inside 0x36a0340); the fifth argument is the mover's byte +0x2a0 (arg5).
+hook cc_actormat 3967b0
+  callers 36a0340-36a08ed
+  pre  regs
+  pre  ent    rcx 0x100
+  post mat    @rdx 0x40
