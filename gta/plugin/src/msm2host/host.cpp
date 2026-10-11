@@ -689,7 +689,9 @@ void Host::tick() {
     else if (pad.buttons & Pad::Down) intent_ = Intent::CharacterWheel;
     else if (intent_ == Intent::CharacterWheel) intent_ = Intent::None;
     if (pressed & Pad::Up) intent_ = Intent::Phone;
-    if ((pressed & Pad::Y) && vehicleNear(p)) intent_ = Intent::Enter;
+    // Y with B held is MSM2's finisher chord (kActiveFinisher 0x80012eae), not GTA's enter-vehicle; a chord that presses Y a frame
+    // before B still enters (the press is taken at once, as the phone's).
+    if ((pressed & Pad::Y) && !(pad.buttons & Pad::B) && vehicleNear(p)) intent_ = Intent::Enter;
     if ((intent_ == Intent::Phone || intent_ == Intent::Enter) && last_.out.anim.move != Move::Ground) intent_ = Intent::None;
 
     PAD::DISABLE_ALL_CONTROL_ACTIONS(0);
