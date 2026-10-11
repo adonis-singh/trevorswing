@@ -532,3 +532,15 @@ Regression: air_host, airdive_host, ground_host, dodge_binding, kick_host, dodge
 
 ### Guesses
 The actor time scale in vf60 equals the Local's +0x18 (confirmed by the thrustTime arithmetic on all 310 calls); the world scale classification on the ramps; the drag profile of AirFireConfig; kAirOverSeconds is the chain value; the Firing lifetime is time, not a clip (the host's fire clip is the graph's); whether the hero graph of the host plays an AirFire clip for the tags set (0x6db5aa73 = 0x434dc07 and the stance 0x17ea5606) is not verified (no game).
+
+### Lead review of round eight, and the air shot live (2026-10-11)
+Rebased on main. Reran state_air_fire_replay on dev/airfire-1 (every row 0 mismatches), airfire_host (rc 0, three
+runs), state_air_fire_oracle (1M cases, 36,999,479 checks, 0 mismatches). No mutants of my own this round: the port's
+logic is unchanged (the Env was split), and the host's new code is checked by the offline test and the live run.
+Live in GTA (session airshot-20261011-*, `combat_check.py --peds 1 --presses 2 --gap 0.3 --button RB --dist 6 --jump
+0.3`, new option --jump): `idle:29 jump:24 air_fire:58 fall:7 jump_land_idle:116 idle:115`, the clip
+dual_aim_full, no fatal. Sheet and a zoom looked at: he jumps, tucks his knees with one leg out and both arms
+forward, hangs for the state's length, then falls and lands. Not MSM2 here (the round's list stands): no slow
+motion (MSM2 ramps the world's time scale to 0.5 during the shot), the firing lifetime and firing-over times are the
+take's measured constants, the jump kind's configs are class defaults. Not checked live: that the two shots hit (the
+ped was under him and out of the frame; two hits do not web a ped).
