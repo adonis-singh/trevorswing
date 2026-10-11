@@ -1,7 +1,8 @@
 # Web yank and the synced throw (hold Y on an enemy)
 
-MSM2 1.131.0.0. Source: take dev/enemyreact-3 (fight.py's `yank` at frames 5733, 7148, 8753), data/re/htm_slots.tsv,
-data/re/vtables.tsv, re/classinfo.py. Recon only so far (2026-10-10); nothing here is ported unless a port is named.
+MSM2 1.131.0.0. Sources: takes dev/enemyreact-3 (fight.py's `yank` at frames 5733, 7148, 8753) and dev/yank-1 (WebYankGeneric at 4521,
+5189, 6557, 7222 and SyncedThrow at 5857; the hero's states only), data/re/htm_slots.tsv, data/re/vtables.tsv, re/classinfo.py. Recon
+of 2026-10-10 / 11; nothing here is ported unless a port is named (docs/log/claude-yankport.md lists the ports).
 
 ## What ran in MSM2 (dev/enemyreact-3, state_enter 0x3673ab0)
 
@@ -20,10 +21,50 @@ takedown reference exists yet.
   YankKind 0x128cde0, the yank location 0x1289db0).
 - TM +0x268 = HTM slot 77, 0x110d4b0, 2193 bytes: requests one of HeroStateWebYankStruggle, HeroStateWebYankAndThrow,
   HeroStateWebYankAndThrowDown, HeroStateSyncedThrow, HeroStateWebYankAirSlam, HeroStateWebYankLiftAndSlam,
-  HeroStateWebYankGeneric (the target's kind and state pick it). Not ported.
+  HeroStateWebYankGeneric. PORTED (port/state/web_yank_tm.cpp, exe oracle): the choice table is the next section.
 - TM +0x480 = HTM slot 144, 0x1120e60, 263 bytes: requests HeroStateSyncedThrow (ClassInfo 0xb23e310) with data built
-  by 0x12769a0: the target handle packed from the argument's +8 / +0xc (0x34d2ae0), the target's velocity over its
-  +0x78 (1 / +0x78 times +0x20..+0x28; (0, 0, 1) without an object), constants 0x6eaee50 and 0x55, two 1s. Not ported.
+  by 0x12769a0: the target handle from the argument's id (+8 / +0xc through 0x34d2ae0), the target's velocity over its
+  +0x78 (1 / +0x78 times +0x20..+0x28 of its physics object; (0, 0, 1) without an object; a scale that is not > 0
+  gives 0), +0x38 = 0x6eaee50, +0x3c = 0x55, +0x44 = +0x48 = 1, +0x4c bit 0. No take called it. PORTED
+  (port/state/synced_throw_tm.cpp, exe oracle).
+
+## What picks the state (TM +0x268, ported 2026-10-11)
+
+Arguments: `(tm, target actor, kind r8d, flags r9d, location, byte)` as HeroStateWebLineFireLocal's CheckTransitions 0x128a460
+calls it: kind is the target's yank type (0x1460ac0, -1 for "ask the target"), flags bit 1 = side attached, bit 2 = air, bit 3 /
+bit 6 = data flag bits, bit 4 = refuse on "no kind", bit 5 = generic kind byte 0, bit 7 = the other button (0x381260(7)); the
+location is the WebLineFireLocal's line location (null: a fresh one on the target); the byte is the Local's +0x170.
+"The target's kind and state" are, in this order:
+
+1. Refused: no target, TM +0x7c4 bit 17 (a yank is not allowed).
+2. The kind. A given kind stays only if the target's HitReactGame (class 0xadf08f0) accepts a DamagePacket of that kind
+   (0x69a3d0 on its reaction manager at +0x330) and its 0x69bec0 agrees; else 0xa (none). Kind -1: 0x69b000 asks the reaction
+   manager for it. The target's Health (class 0xc21e6b0): dead / down (vf +0x50) or +0x100 bit 1 turns the kind into 0xa. The
+   argument kinds 0x5d and 0x8d are then restored and forced whatever the reaction said. Kind 0xa with flags bit 4: refused.
+3. The reaction record (0x69ae40(hitReact, record, kind, hero id), unless forced): the reaction manager's answer for that kind
+   as two descriptors, tagged by hash: AR_WebThrow 0xec2adfff, AR_WebThrowDown 0x38ef69e, BotReactAttachedToWebNodeDef
+   0x1111a067 = "throw" (0x696fa0); AR_SyncedThrow 0x9656fe42, BotReactSyncedThrowNodeDef 0xd684e308 = "synced throw" (0x697120).
+   The yank configuration of the enemy type is therefore data in the reaction sets, not in the hero.
+4. Only when the record was found (or forced, or the kind is the struggle 0x12) and the hero holds nothing ([cache+0x1c0] == 0)
+   are the specific states tried, in this order, each falling through to the next when the state machine refuses it:
+
+| test | state (ClassInfo) | data (size) |
+|---|---|---|
+| kind 0x12 (0x99e80b8 != 0 and flags bit 2 clear; else it becomes 0xd): TM +0x7c4 bit 18 refuses everything | HeroStateWebYankStruggle 0xb241cf0 | 0x7a |
+| kind 0x13, bit 18 clear | HeroStateWebYankAndThrow 0xb240010 | 0xb4 |
+| the record is a throw: kind 0x1d | HeroStateWebYankAndThrow | 0xb4 |
+| the record is a throw: any other kind | HeroStateWebYankAndThrowDown 0xb240150 | 0x94 |
+| the record is a synced throw | HeroStateSyncedThrow 0xb23e310 | 0x50 |
+| kind 9 | HeroStateWebYankAirSlam 0xb23fc50 | 0x80 |
+| kind 0x8d | HeroStateWebYankLiftAndSlam 0xb241ab0 | 0x80 |
+| anything else, or every request refused | HeroStateWebYankGeneric 0xb2418a0 | 0x90 |
+
+The synced throw's data takes its anim class (+0x38), mode (+0x40) and +0x48 from the descriptor that matched (+0x2c8 with the
+0xd684e308 tag: fields +0xdc / +0xac, +0xe0, +0xe4; else +0x2b8: +0x54 / +0x34, +0x40 = 0 and +0x48 = 1 for kind 0x5b, else
++0x48 = 2) and its direction from TM +0x784. On success the press is consumed (HeroButtonCache_Consume, unless the state
+machine's +0xe38 byte is set). In yank-1: kind 0x5c (four times: nothing in the reaction set for it) -> Generic; kind 0x26 (once, on
+the same actor that got 0x5c 670 frames earlier) -> SyncedThrow with +0x38 = 0xe57b1f84, +0x40 = 1, +0x44 = 2, +0x48 = 1.
+Ours to decide for GTA peds: which kind each ped state gets (the host's yankType), and the reaction record per type.
 
 ## HeroStateSyncedThrow (ClassInfo 0xb23e310, 0x148 bytes, vtable 0x544d648)
 
@@ -49,7 +90,7 @@ takedown reference exists yet.
 
 Own code of the two classes: 2164 bytes plus the batches.
 
-## What the state does (decompile, not ported)
+## What the state does (decompile; the processor's vf10 / OnEnter / OnExit and the Local's vf10 / CheckTransitions / OnExit are ported)
 
 - Data (0x12769a0, defaults): +0x04 0x50, +0x24 the target handle, +0x2c..+0x34 the throw direction (zero: the actor's
   facing), +0x38 the hero's anim class (default 0x1b63de2e), +0x3c 0x26, +0x40 1, +0x44 2, +0x48, +0x4c bit 0.
@@ -65,24 +106,72 @@ Own code of the two classes: 2164 bytes plus the batches.
 - OnExit 0x12765a0: unregisters the target (0x3520050), ends the web line's kind 7 (0xab2650), releases the three
   handles (+0x100, +0x104, +0x108), clears the mover's +0x77c bits when +0x122 was set.
 
+The anim events the clip carries name the move: 0x737a70ab AnimMeleeDamageEvent (else 0x5c8c0ec0 SyncedAnimImpactEvent) -> +0x12c, 0x7452c742 AnimScaleRotationOnEvent -> +0x130 (and 0x654cd1bc ...Off), 0xf7b9026f StartJumpEvent -> +0x134, 0x57180d87 StopJumpEvent -> +0x138, 0xf31c709e SyncedAnimReleaseEvent, HeroWebYankKickOutEvent 0x429a6e23 (kind 0x5b) and HeroWebYankGroundSlamEvent 0xfdaccd56 (kind 0x37) sent from batch A. The Local's batch 0x1277180 creates at the clip times the synced anim modifiers on the manager: SAAMSyncJointTravelDir (0xc24e950, mode 1, direction +0x114) or SAAMAlignSyncJointPos (0xc24e750, mode 2); batch B hands the direction on. The enemy is the thing thrown (nothing in the state touches a weapon).
+
 So the throw is a synced animation between the hero and the target: it runs on MSM2's SyncedAnimManagerGame
 (0x369c… / 0x36a0…: start 0x369cc80, add 0x369cf80, join 0x369d2e0, motion 0x369f210, rate 0x36a0970, participant time
 0x369e370, started 0x36a1040), which the host only stands in for today (HostMeleeSynced's guest-anchored alignment).
 The same manager carries the finishers, the takedowns and MeleeAir with a target (claude-enemyreact's WIP b52464b9f).
 It is the next port: everything in this file waits on it.
 
-## The enemy's side (not looked at yet)
+## HeroStateWebYankGeneric (ClassInfo 0xb2418a0, 0x330 bytes, vtable 0x5451248) and its Local (0xb2419a0, 0x3f8, vtable 0x5451410)
 
-ClassInfos by name: BotStateWebYank 0xad6fa10, BotStateWebYankAndThrow 0xad859f0, BehaviorWebYankAttached 0xad892b0,
-BotStateWebYankMarker 0xae3dbd0, WebYankToHeroMotion 0xae91470, SyncedPickupWebYank 0xaeae5e0 (objects),
-SyncedPickupWebYankBomb 0xaeae6f0. The hunter's react graph has BotReactYankFly, BotReactGrabbedAndHeld,
-BotReactYankedByGadget and BotReactAttachedToWeb nodes (gta/plugin/src/msm2host/enemy.cpp names them).
+Located 2026-10-11 from classinfo.tsv / vtables.tsv, decompile level only (the take has no hook inside them; nothing ported). Both
+derive from HeroStateWebYankBase (ClassInfo 0xb2404b0, OnEnter 0x12a4f70) and HeroStateWebYankBaseLocal (OnEnter 0x12a7a40), the base
+of the whole yank family (AndThrow, AirSlam, Struggle ... share its 0x50-byte target-location records at +0x100, count at +0x290).
+
+| slot | RVA | |
+|---|---|---|
+| vf10 | 0x12b0940 | processor init |
+| vf11 | 0x12b09b0 | OnEnter (1008 bytes) |
+| vf13 | 0x12b0ea0 | OnExit |
+| vf15 | 0x12a5930 | message (shared with the base) |
+| ClassInfo +0x00 | 0x12b2090 | 18 bytes, an empty batch: the processor has no per-frame work of its own |
+| Local vf10 / vf11 / vf12 / vf13 | 0x12b22e0 / 0x12b2300 / 0x12b2490 / 0x12b23c0 | init / OnEnter / CheckTransitions (the largest, 0xb71 bytes) / OnExit |
+| Local ClassInfo +0x00 / +0x18 | 0x12b2d70, 0x12b2e30 | the Local batches (the per-frame work lives here) |
+
+Data (the 0x90 bytes TM +0x268 builds, 0x12b2110): +0x64 stance -> processor +0x2f0 (through 0x12886f0, 1 = the ground mode), +0x80 /
++0x84 a clip class pair (0x56f1c641, 0x885c162d when the hero holds something) -> +0x300 / +0x304, +0x88 the yank kind (0x5c in the take) ->
++0x31c, +0x89 -> +0x31d, +0x8d (the Local's +0x170) -> +0x328. OnEnter: for kind 0x5d a threshold test on the target's WAMTarget
+(0xb2173d0) and the hero's config sets +0x32c bit 0; the base's OnEnter; then **for every target location the state creates a
+BotStateWebYankMarker (ClassInfo 0xae3dbd0, 0x160 bytes) on the target actor** (0x28a42c0(target, class, descriptor) with the hero's id
+and the speed row of the hero's config at +0xf14 / +0xf2c; flag +0x158 bit 6 in mode 1) and keeps its handle at +0x308 + 4 i; then
+(mode not 1) the mover's +0x77c |= 0xa0, a camera / aim call (0x1053810 on cache +0x228) and the base's two virtual calls. The Local's
+OnEnter sets the mover mode (+0x3e8), copies kind / +0x89, and for kind 0x5d plays the web-yank grip request (0x26 / 0x20 / 0x22 via
+0xf26e90 on cache +0x1a8, the alternate directional control 0x99e8081).
+
+So **Generic yanks the enemy: Peter's line pulls the target to him** (inferred from the class names, not observed: the marker puts the
+target's bot FSM into BotStateWebYank, whose motion is WebYankToHeroMotion 0xae91470); nothing in the state is about a weapon. In yank-1 the hero stays in it ~88 frames (4521 ->
+4609 AlertedIdle, 5189 -> 5277, 6557 -> 6590 HitReact, 7222 -> 7310) and the target comes to him.
+
+**Which state is the weapon disarm with the spin: not identified.** Neither of the two taken states is: SyncedThrow is the enemy
+thrown by a synced anim (events above, modifiers on the manager), Generic is the pull. The enemy weapon side has class names: SyncedPickupWebYank
+0xaeae5e0 and SyncedPickupWebYankBomb 0xaeae6f0 (an object yanked by the web: collectible), HeroStateWebYankCollectible 0xb2407a0
+(+Local), HeroStateSyncedWebYankToMe 0xb23e510 (+Local / Remote), BotStateWebYankAndThrow 0xad859f0 and the reaction descriptors named
+AR_* in the reaction sets (hashnames.tsv). The disarm is most likely a reaction-set entry for a yank kind of an armed enemy that the
+reaction record of step 3 maps to one of these; the hunter's yank-1 kinds (0x5c, 0x26) are not it. A next take must record the kind
+and the reaction record (HTM +0x268's arguments already are; the record is at the 0x69ae40 hook of re/specs/enemyreact/web_yank_generic.spec)
+on a target that holds a weapon in an AlertedIdle / shooting state, and the bot-side state enters.
+
+What the take cannot show: the state_enter hook (0x3673ab0) records only the hero's states (all 108 calls are the hero's actor), so the
+enemies' and the weapon objects' states at the five yanks are not in dev/yank-1 at all. The bot states do not enter through it.
+
+## The enemy's side
+
+ClassInfos by name: BotStateWebYank 0xad6fa10 (0x398 bytes; the vtable's slots 10 / 12 / 13 / 14 are 0x8a6580 / 0x8a6830 / 0x3bd110 /
+0x3eff80, batch 0x3eb6f0), BotStateWebYankAndThrow 0xad859f0, BehaviorWebYankAttached 0xad892b0, BotStateWebYankMarker 0xae3dbd0
+(0x160 bytes, batches 0x8a20a0 / 0x8a2960), WebYankToHeroMotion 0xae91470, SyncedPickupWebYank 0xaeae5e0 (objects),
+SyncedPickupWebYankBomb 0xaeae6f0. The hunter's react graph has BotReactYankFly, BotReactGrabbedAndHeld, BotReactYankedByGadget,
+BotReactAttachedToWeb and BotReactSyncedThrowNode nodes (gta/plugin/src/msm2host/enemy.cpp names them). The reaction descriptors the TM
+reads (AR_WebThrow, AR_WebThrowDown, AR_SyncedThrow, ...) are what the host's react graph must answer per ped (step 3 above).
 
 ## Plan
 
-1. TM +0x268 and TM +0x480 with an oracle (as state_web_line_fire_tm_oracle).
-2. HeroStateSyncedThrow processor and Local with an oracle.
-3. Host: HostWebStrike's line fire into the throw; the ped's side through HostEnemies (the react graph's yank nodes);
-   the hero and guest clips baked (anim/bake_classes.py).
-4. Ours, not MSM2's (user 2026-10-10): the same throw on a vehicle (cars, tanks, helicopters) with GTA physics on the
-   vehicle; the weapon yank (MSM2's disarm path, to be located: WebYankGeneric or the SyncedPickup classes).
+1. Done 2026-10-11: TM +0x268 and +0x480 (exe oracles), the processor's vf10 / OnEnter / OnExit and the Local's vf10 /
+   CheckTransitions / OnExit. Left of HeroStateSyncedThrow: the manager setup 0x1276ab0 (+ 0x1276f10), batch A's per-instance 0x1276d30 and
+   0x1277180, batch B 0x12767b0, the Local's OnEnter 0x12776b0, batch 0x1277b90 with 0x1277da0 and the four message handlers it registers
+   (0x1277c5f .. 0x1277da0). See docs/log/claude-yankport.md.
+2. Host: HostWebStrike's line fire into the throw; the ped's side through HostEnemies (the react graph's yank nodes); the hero and
+   guest clips baked (anim/bake_classes.py).
+3. Ours, not MSM2's (user 2026-10-10): the same throw on a vehicle (cars, tanks, helicopters) with GTA physics on the vehicle; the weapon
+   yank (find the MSM2 original with the take of re/specs/enemyreact/web_yank_generic.spec).

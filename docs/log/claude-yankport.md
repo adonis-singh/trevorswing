@@ -1,0 +1,101 @@
+# claude-yankport (branch claude-yankport, 2026-10-11)
+
+Ports for the web yank and the synced throw (docs/re/web-yank.md, take dev/yank-1 of docs/log/claude-yank.md). Offline work only: no
+game, harness session or GUI was started. Build wall-clock: a first `cmake --build` of the worktree about 1 min (ccache), each
+oracle rebuild 3 to 10 s, a 1M-case oracle run 3 s.
+
+## Handoff
+
+Commits (branch claude-yankport on main 70d9e8a12): d21b88b6b (HTM +0x268 / +0x480), 29a5e042e (HeroStateSyncedThrow), and the one
+with this log, docs/re/web-yank.md and re/specs/enemyreact/web_yank_generic.spec. The oracles are the original function(s) from
+Spider-Man2.exe mapped next to the port, callees stubbed with logging stubs (or run for real where named), results and the call logs
+(with the requests' data bytes) compared.
+
+| function | RVA | oracle target | cases | checks | mutants |
+|---|---|---|---|---|---|
+| HTM +0x268 (the web yank request; 7 data constructors and the reaction-record tests 0x696fa0 / 0x697120 run for real or are in the port) | 0x110d4b0 | state_web_yank_tm_oracle | 1M | 3M | 57 / 58 (M28: the AndThrowDown builder's +0x80 qword is overwritten by the fill: equivalent) |
+| HTM +0x480 (synced throw request with the target's velocity), same oracle run | 0x1120e60 | state_web_yank_tm_oracle | 1M | 2M | 13 / 13 (14th pattern S02 did not match, S08 covers it) |
+| HeroStateSyncedThrow vf10, OnEnter, OnExit | 0x1276370, 0x12763c0, 0x12765a0 | state_synced_throw_oracle | 6M iterations = 1M each of the 6 | 31M | 30 / 30 over all six |
+| HeroStateSyncedThrowLocal vf10, CheckTransitions, OnExit | 0x1277670, 0x1277a40, 0x1277a70 | state_synced_throw_oracle | as above | as above | as above |
+| replay: HTM +0x268 on dev/yank-1 | | state_web_yank_replay | 5 recorded calls | 33 | |
+| replay: SyncedThrow vf10 + OnEnter on dev/yank-1 | | state_synced_throw_replay | 2 recorded calls | 17 | |
+
+Mutants were run with data/scratch/claude-yankport/mutate.py (a source edit, rebuild, 300,000 cases per mutant; lists in mut_tm.json,
+mut_480.json, mut_st.json, deleted with the scratch). The oracle checks that the original is deterministic: it runs twice with the stack
+poisoned 0x55 / 0xaa and compares only the bits both runs agree on, plus an explicit mask for the bytes the data constructors leave
+as padding or partial flag bytes (stale data of the same frame; tests/state/web_yank_tm_oracle.cpp `logRequest`): the +0x1d..+0x20 / +0x23 of
+the base, the AndThrow's +0xb0 (bit 0 only) and +0xb1..+0xb3, the Down's +0x90 (low nibble) and +0x91..+0x93, the +0x7e / +0x7f and
++0x78..+0x7b of the 0x80-byte base, the generic's +0x8e / +0x8f, the location copy's last two bytes, the synced throw's +0x4c bit 0 and
++0x4d..+0x4f. Those bytes are not proven equal (they are unwritten in the original).
+
+What the replays prove and do not: the take has no hook on the reaction record or the stack arguments, so the replay supplies the
+target's reaction answers that lead where the take went (kind 0x5c: no descriptor; 0x26: the synced-throw descriptor whose fields are read
+back from the recorded request data, so those fields are circular). Independent checks: the requested state at each of the five frames equals
+the hero state entered there (WebYankGeneric x4, SyncedThrow x1), the TM bytes are unchanged by the call in the recording (the port takes the
+TM const), and the synced throw's data (id, size, direction +0x2c from the TM, kind +0x3c, +0x44, +0x4c) equals the recorded OnEnter data.
+The SyncedThrow replay checks vf10's defaults and OnEnter's copies against the recorded instance bytes after the call; it cannot check
+what the engine calls write (+0x100, +0x104, +0x10c, the event times: answered from the recorded bytes).
+
+Equivalences found: the exe's AndThrow / AndThrowDown fills call 0x10c8e80 on [cache+0x1c0] but are only reached with [cache+0x1c0] == 0, so
+that call never runs (not ported, noted in web_yank_tm.cpp). The swing oracle (tests/swing/oracle.cpp) patches 0x29ba730 (the actor id); the
+web yank oracle replaces that patch with the same code (the hero id of TM +0x10's actor).
+
+Rerun (worktree, `ulimit -c 0` first; targets state_web_yank_tm_oracle state_web_yank_replay state_synced_throw_oracle state_synced_throw_replay,
+`cmake --build build --target <t> -j6`):
+- `build/tests/state/state_web_yank_tm_oracle data/recordings tests/testset.txt 1000000` (3 s; both TM slots per case)
+- `build/tests/state/state_synced_throw_oracle data/recordings tests/testset.txt 6000000` (3 s; 1M of each of the six functions)
+- `build/tests/state/state_web_yank_replay data/recordings tests/testset.txt` and `state_synced_throw_replay ...` (session dev/yank-1, third argument to change it;
+  the take is not in the test set: data/recordings/dev/yank-1)
+No state test needs the test set; the two path arguments of the oracles are unused.
+
+NOT PORTED (what remains of HeroStateSyncedThrow, exactly):
+- the manager setup 0x1276ab0 (+ 0x1276f10): the hero's SyncedAnimManagerGame for the move (0x1c6c910 / 0x1c6c9e0, handle at +0x100), the
+  AnimGraph request, the start with the target (0x369cc80), the clip's entity config floats 0x737a70ab / 0x5c8c0ec0 -> +0x12c, 0x7452c742 ->
+  +0x130, 0xf7b9026f -> +0x134, 0x57180d87 / the clip length -> +0x138 (an env call in the port: SetupManager);
+- processor batch A 0x1276710 (a loop, 45 bytes) with the per-instance 0x1276d30 (the event time, the 0x429a6e23 / 0xfdaccd56 messages for kinds
+  0x5b / 0x37, 0x995b20) and 0x1277180 (the spin / jump window on the mover's +0x77c bits 0x1c / 7 / 5, the SAAMSyncJointTravelDir / AlignSyncJointPos
+  modifier at the clip times, 0x369f210 motion, MoverStandard_Move); batch B 0x12767b0 (the throw direction handed to the modifier through
+  0x369bbf0 / 0x369a930, `Driver_ActorPosition` 0x29ba760);
+- the Local's OnEnter 0x12776b0 (903 bytes: the throw direction from the actor and target positions with a scale-by-max norm and a
+  second normalisation, 0x10dacc0, four message handlers registered with 0x29b9ef0), its batch 0x1277b90 and 0x1277da0, the four handlers
+  (the lambdas at 0x1277c5f .. 0x1277da0), the vf5 destructors 0x12766d0 / 0x1277b50;
+- HeroStateWebYankGeneric and its Local (located and described in docs/re/web-yank.md; no function ported), the other six yank states, the
+  data constructors of AndThrow etc. are inside TransitionWebYank (ported) but the states themselves are not;
+- the reaction manager's side of the choice (0x69ae40, 0x69b000, 0x69bec0, 0x69a3d0, the HitReactGame +0x330 object): env calls.
+So of item 2 the processor's three virtuals and the Local's three virtuals are done; the manager and the two batches (the part that makes the
+throw run) are not. The 120 recorded frames cannot be replayed: they are the unported batches.
+
+## Host interface
+
+What the GTA host must answer and call, in MSM2's order, to run the yank and the throw (everything is an env virtual in
+port/include/msm2/state_web_yank.h and state_synced_throw.h; the comment on each names the RVA):
+
+1. Hero side, each frame: TM +0x260 (port/state/web_line_fire_tm.cpp) on a held Y with a target requests HeroStateWebLineFire; the
+   Local's CheckTransitions 0x128a460 (port/state/web_line_fire_local.cpp) then calls `TransitionWebYank(tm, hero actor, target actor, args,
+   globals, env)` with the target's yank type (0x1460ac0) as kind, -1 to let the reaction record choose, flags as documented in the header, the
+   line's location (hasLocation) and the Local's +0x170 byte.
+2. The ped's side, per target (WebYankEnv): `FindComponent(actor, HitReactGame 0xadf08f0 / Health 0xc21e6b0)` (the host's reaction set and
+   health of the ped; null for none); `ResolveKind(hitReact, air, &slot)` (the ped's yank kind for a hero hit: 0xa for none; also stored
+   in `slot`); `PacketAccepts(hitReact, kind, heroId)` and `KindOk(hitReact, heroId, kind)` (the ped's reaction set takes that kind from that hero);
+   `HealthDown` / `HealthFlags` (dead or down; Health +0x100 bit 1); `InfoNew / InfoFill(hitReact, kind, heroId, &info) / InfoDone` (the reaction
+   record: the two descriptors, each an object that answers `DescHas(desc, hash)` for the AR_* tags 0xec2adfff AR_WebThrow, 0x38ef69e AR_WebThrowDown,
+   0x1111a067, 0x9656fe42 AR_SyncedThrow, 0xd684e308 and carries the fields +0x34 / +0x54, +0xac / +0xdc, +0xe0, +0xe4 the synced throw reads).
+   Which ped state gets which kind and descriptors is our design (docs/re/web-yank.md: the unarmed hunters of yank-1 took kind 0x5c ->
+   Generic, one went kind 0x26 -> SyncedThrow). Peds without a reaction set: HitReact null -> kind stays the argument, record unfilled ->
+   Generic unless the kind is 0x12 / forced 0x5d / 0x8d.
+3. The hero side of the request: `Stance` (0xfb9650), `ButtonHash(7)` (the 0x381260 table; the image's table is zero until the game fills it at
+   startup, only used with flags bit 7), `LocNew / LocSetAttached / LocCopy` (a WebLineLocation on the target: port/webline), `MoverVec` (the
+   hero mover's vf +0x80(buf, 1): a vector the struggle's data carries), `EntityHandle`, `Request(classInfoRva, data)` (the hero state machine,
+   data sizes 0x7a / 0xb4 / 0x94 / 0x50 / 0x80 / 0x80 / 0x90), `MachineLocked` ([sm+0xe38]), `Consume(key)` (HeroButtonCache_Consume), plus the
+   `WebYankGlobals` (the seven state type ids from the host's state registry, f80b8 = 1 in the image).
+4. HeroStateSyncedThrow, when the machine enters it (data above, 0x50 bytes): `StInit` (vf10) once, `StOnEnter(proc, data, env)` then
+   `StOnExit(proc, next, env)` on leaving; the Local `StlInit`, `StlCheckTransitions` every frame, `StlOnExit`. The env answers: the target entity from the
+   data's handle (`HandleId` 0x34d2e50, `Entity` 0x28a8970), `RegisterTarget` / `UnregisterTarget` (the hero's target list), `AddWebLineManager` (a
+   WebLineEventManager 0xb21e980 on the hero with the target: the line stays attached during the throw), `TrackingSenseOn`, `SturdyOn / Off` (the hero's
+   TrackingSenseComponent 0xb21c650 and SturdyPerk 0xb6b7610 if present), `SetupManager` (the SyncedAnimManagerGame for the move: docs/log/claude-syncanim.md
+   Host interface steps 1 to 4, hero clip data +0x38 = the data's anim class, the clip events AnimMeleeDamage / AnimScaleRotationOn / StartJump / StopJump),
+   `AbilityLock`, `CombatCamera`, `SetAnim`. Until the batches are ported (NOT PORTED) the host must stand in for the move itself: the synced anim
+   between the hero and the ped (docs/log/claude-syncanim.md), then release the ped along the throw direction (+0x114: the data's direction, the TM's +0x784 vec).
+5. Order inside the throw as MSM2 runs it: line fire -> TM +0x268 -> SyncedThrow OnEnter (registers the target, starts the manager) -> per frame the manager's
+   update before the hero's graph advance -> at the clip's AnimScaleRotationOn time the direction goes to the SyncedAnimAnchorModifier (SAAMSyncJointTravelDir when
+   the data's +0x48 is 1, SAAMAlignSyncJointPos when 2) -> release -> OnExit.
