@@ -38,9 +38,11 @@ public:
     // "ruin and throw cars, objects ... in one hit"): every vehicle and loose object within reach of the point in front
     // of him is thrown along his facing and up, whatever its mass, and a vehicle is wrecked (engine and body health 0,
     // its body caved in at the contact, the glass of the struck face broken, the nearest door, hood or boot torn
-    // off). `pos` the hero's origin, `forward` his facing, GTA space. Returns the vehicles struck.
+    // off). A vehicle that was weakened before the strike (the user, 2026-10-11: an earlier kick counts) is thrown the
+    // same way and explodes where it lands: an ordinary GTA explosion, the hero not exempt, no chance involved. `pos` the hero's origin, `forward` his facing, GTA space. Returns the vehicles struck.
     int strike(int hero, GVec pos, GVec forward);
     int strikes = 0;  // vehicles and objects thrown
+    int explosions = 0;  // weakened vehicles that exploded at their landing
     // The web spin, ours, not MSM2's (AGENTS.md "Phase 1 finishing scope": "the same spin on people and vehicles
     // including tanks helicopters"): the entity on the hero's web rises and circles him at its grab distance, the
     // turn rate ramping up, and after kSpinTurns turns it is let go along `aim` when its path points there. A
@@ -80,6 +82,14 @@ private:
         float radius = 0, angle = 0, turned = 0, time = 0, height = 0;
     } spin_;
     static void apply(const Kick& k);
+    // Struck vehicles that were already weakened (strike): each explodes where it comes down.
+    struct Fuse {
+        int vehicle;
+        int struckMs;       // GET_GAME_TIMER at the strike
+        bool flew = false;  // it has left the ground since
+    };
+    std::vector<Fuse> fuses_;
+    void fuseTick();
     std::vector<int> touching_;
     int episode_ = 0, episodeGap_ = 0;  // vehicle of the current contact episode (already got its impulse)
 };

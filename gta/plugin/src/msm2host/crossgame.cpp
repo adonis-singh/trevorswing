@@ -22,7 +22,40 @@ constexpr int kImpulseFrames = 2;
 // The impact is the first push of a vehicle with the hero going kMinDv or more into it. J is his momentum along the
 // contact normal before the step: the mover's slide takes that component away, as GTA's collision took the velocity
 // the calibration measured (the loss on the first frame of GTA's stop, sessions cal5-cal11).
+namespace {
+// The fuse of a weakened struck vehicle: metres above the ground that count as flying and as back down, the time
+// before a contact counts, and the time after which it goes off anyway.
+constexpr float kFuseAir = 1.5f, kFuseGround = 0.6f;
+constexpr int kFuseArmMs = 300, kFuseMs = 8000;
+}  // namespace
+
+// A fused vehicle (strike) explodes at its landing: once it has been kFuseAir above the ground, the first contact, or
+// its return to the ground, after kFuseArmMs; kFuseMs after the strike whatever happened (a throw that never left
+// the ground, a landing in water). A vehicle that left the world is dropped.
+void CrossGame::fuseTick() {
+    const int now = MISC::GET_GAME_TIMER();
+    for (size_t i = 0; i < fuses_.size();) {
+        Fuse& f = fuses_[i];
+        bool done = !ENTITY::DOES_ENTITY_EXIST(f.vehicle);
+        if (!done) {
+            const float up = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(f.vehicle);
+            f.flew = f.flew || up > kFuseAir;
+            const int age = now - f.struckMs;
+            const bool landed = f.flew && age > kFuseArmMs &&
+                                (ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING(f.vehicle) || up < kFuseGround);
+            if (landed || age > kFuseMs) {
+                VEHICLE::EXPLODE_VEHICLE(f.vehicle, true, false);
+                ++explosions;
+                done = true;
+            }
+        }
+        if (done) fuses_.erase(fuses_.begin() + long(i));
+        else ++i;
+    }
+}
+
 void CrossGame::tick(GVec cmdPrev, GVec pos, const std::vector<GtaWorld::Push>& pushes) {
+    fuseTick();
     touching_.clear();
     for (const GtaWorld::Push& p : pushes)
         if (std::find(touching_.begin(), touching_.end(), p.vehicle) == touching_.end()) touching_.push_back(p.vehicle);
@@ -148,6 +181,9 @@ constexpr float kStrikeAhead = 1.0f, kStrikeVehicle = 1.5f, kStrikeObject = 2.0f
 constexpr float kThrowSpeed = 22.0f, kThrowUp = 9.0f, kThrowSpin = 4.0f;
 // A struck vehicle's dents: SET_VEHICLE_DAMAGE's damage and radius, and the spacing of the three along the struck face.
 constexpr float kDentDamage = 3500.0f, kDentRadius = 1.4f, kDentStep = 0.6f;
+// A weakened vehicle (GTA's full engine and tank health are 1000; an engine below 400 smokes): it explodes at its
+// landing (fuseTick).
+constexpr float kWeakEngine = 400.0f, kWeakTank = 700.0f;
 }  // namespace
 
 int CrossGame::strike(int hero, GVec pos, GVec forward) {
@@ -173,6 +209,11 @@ int CrossGame::strike(int hero, GVec pos, GVec forward) {
         const float dz = std::fmax(std::fmax(mn.z - l.z, 0.0f), l.z - mx.z);
         if (std::sqrt(dx * dx + dy * dy + dz * dz) > kStrikeVehicle) continue;
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(v, true, true);  // a parked dummy gets its physics
+        // Weakened before this strike (its health is zeroed below): a failing engine or tank, or on fire.
+        const bool weak = VEHICLE::GET_VEHICLE_ENGINE_HEALTH(v) < kWeakEngine ||
+                          VEHICLE::GET_VEHICLE_PETROL_TANK_HEALTH(v) < kWeakTank || FIRE::IS_ENTITY_ON_FIRE(v);
+        if (weak && std::none_of(fuses_.begin(), fuses_.end(), [&](const Fuse& f) { return f.vehicle == v; }))
+            fuses_.push_back({v, MISC::GET_GAME_TIMER()});
         // The contact: the strike point brought onto the body's box, and the face it is on (the larger way out of
         // the box: a side, the front or the rear).
         const float cx = std::fmin(std::fmax(l.x, mn.x), mx.x), cy = std::fmin(std::fmax(l.y, mn.y), mx.y),

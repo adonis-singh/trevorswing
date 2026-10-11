@@ -36,6 +36,7 @@ def main() -> None:
     ap.add_argument("--heading", type=float, help="turn Trevor to this heading first (degrees)")
     ap.add_argument("--walk", type=float, default=0.0, help="seconds of stick forward after the presses")
     ap.add_argument("--focus", type=float, default=0.0, help="focus added to the hero's bars before the presses (100 a bar; ctl focus)")
+    ap.add_argument("--weaken", action="store_true", help="the spawned vehicle's engine health is set to 300 first (it explodes at its landing)")
     ap.add_argument("--jump", type=float, default=0.0, help="jump (A) this many seconds before each press (the air shot)")
     ap.add_argument("--shot-gap", type=float, default=0.3, help="seconds between the contact sheet's frames")
     ap.add_argument("--shot-from", type=float, default=0.0, help="seconds after the first press the sheet starts")
@@ -64,6 +65,8 @@ def main() -> None:
         veh = g.parse(g.send(f"spawn_vehicle {a.vehicle} {x + fx * 3.0:.2f} {y + fy * 3.0:.2f} {z:.2f} "
                              f"{(float(st['heading']) + 90) % 360:.1f}", 60))["vehicle"]
         time.sleep(1.0)
+        if a.weaken:
+            g.send(f"native SET_VEHICLE_ENGINE_HEALTH v i:{veh} f:300")
         v0 = g.vec(g.parse(g.send(f"entity {veh}"))["pos"])
     time.sleep(1.5)
     since = g.out_size()
