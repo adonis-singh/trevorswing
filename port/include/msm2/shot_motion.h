@@ -145,4 +145,40 @@ struct HomingEnv {
 // HomingShotMotion::vf53 0x3624b50(motion, dt).
 void HomingStep(HomingMotion& m, float dt, HomingEnv& env);
 
+// ShotMotionWebShooter vf60 0x1666be0: refreshes the aim point's offset in the homing target's frame each flight frame.
+#pragma pack(push, 1)
+struct AimOffsetMotion {
+  uint8_t pad0[0x328];
+  uint64_t targetHandle[2];  // +0x328 the homing target's handle
+  Vec3 offset;               // +0x338 the aim point in the target's frame (written)
+  uint8_t pad1[0x350 - 0x344];
+  uint32_t joint;            // +0x350 the target's joint index (0: none)
+  uint8_t pad2[0x3d4 - 0x354];
+  uint32_t pointHash;        // +0x3d4 the target's named aim point
+  uint8_t pad3[0x3dc - 0x3d8];
+  float pointYOffset;        // +0x3dc
+  uint8_t flags;             // +0x3e0 bit 1: lift the point by +0x3dc when the actor's component 0xc24ffc0 has the same id
+};
+#pragma pack(pop)
+static_assert(offsetof(AimOffsetMotion, offset) == 0x338 && offsetof(AimOffsetMotion, joint) == 0x350 && offsetof(AimOffsetMotion, pointHash) == 0x3d4 &&
+              offsetof(AimOffsetMotion, flags) == 0x3e0 && sizeof(AimOffsetMotion) == 0x3e1);
+
+struct AimOffsetEnv {
+  virtual ~AimOffsetEnv() = default;
+  virtual uint64_t LookupTarget() = 0;                   // 0x28a8970(motion + 0x328)
+  virtual uint64_t ActorObject(uint64_t actor) = 0;      // [actor]: the animated object / world matrix, 0 when none
+  virtual uint8_t ObjectFlag5f(uint64_t obj) = 0;        // [obj + 0x5f]
+  virtual bool IsSkinned(uint64_t obj) = 0;              // 0x2b16f20
+  virtual Vec3 JointSkinned(uint64_t obj, uint32_t joint) = 0;  // 0x2b15dc0(obj, &matrix, joint): the matrix's translation row
+  virtual bool IsRigid(uint64_t obj) = 0;                // 0x2b16f60
+  virtual Vec3 JointRigid(uint64_t obj, uint32_t joint) = 0;    // Anim_JointMatrix 0x2b15fe0(obj, &matrix, joint): its translation row
+  virtual Vec3 ActorPoint(uint64_t actor, uint32_t hash) = 0;   // 0x36b0b70(&out, actor, hash)
+  virtual uint64_t PointComponent(uint64_t actor) = 0;   // the actor's component of class 0xc24ffc0 (0x29bd860 / 0x29bea20)
+  virtual uint32_t ComponentId(uint64_t comp, uint32_t arg) = 0;  // 0x36a8830(comp, arg)
+  virtual const Mat4* ActorMatrix(uint64_t actor) = 0;   // [actor] as a matrix: null selects the identity 0xa019980
+};
+
+// ShotMotionWebShooter::vf60 0x1666be0(motion).
+void UpdateAimOffset(AimOffsetMotion& m, AimOffsetEnv& env);
+
 }  // namespace msm2::shot
