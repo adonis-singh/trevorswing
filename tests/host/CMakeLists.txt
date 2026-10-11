@@ -209,3 +209,10 @@ add_executable(finisher_feel_host finisher_feel_host.cpp)
 target_include_directories(finisher_feel_host PRIVATE ${MSM2HOST})
 target_link_libraries(finisher_feel_host PRIVATE msm2port tsrec)
 add_test(NAME finisher_feel_host COMMAND finisher_feel_host ${TS_RECORDINGS_DIR} ${CMAKE_SOURCE_DIR}/data/anim/graph/peter.tsag $ENV{HOME}/Games/MSM2)
+
+# The finisher's anim camera (gta/plugin/src/msm2host/anim_camera.h) against dev/finisher-feel-2's per-frame camera actor transform (docs/re/finisher-feel.md section 9).
+# The clip table comes from gta/plugin/tools/finisher_camera_tuning.py (FINISHER_CAMERAS_TSV).
+add_executable(finisher_camera_host finisher_camera_host.cpp)
+target_include_directories(finisher_camera_host PRIVATE ${MSM2HOST})
+target_link_libraries(finisher_camera_host PRIVATE msm2port tsrec)
+add_test(NAME finisher_camera_host COMMAND finisher_camera_host ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2 ${CMAKE_SOURCE_DIR}/data/gta/tuning/finisher_cameras.tsv)
