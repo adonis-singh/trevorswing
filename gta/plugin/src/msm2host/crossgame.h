@@ -40,6 +40,15 @@ public:
     // its body crushed at the contact). `pos` the hero's origin, `forward` his facing, GTA space.
     void strike(int hero, GVec pos, GVec forward);
     int strikes = 0;  // vehicles and objects thrown
+    // The web spin, ours, not MSM2's (AGENTS.md "Phase 1 finishing scope": "the same spin on people and vehicles
+    // including tanks helicopters"): the entity on the hero's web rises and circles him at its grab distance, the
+    // turn rate ramping up, and after kSpinTurns turns it is let go along `aim` when its path points there. A
+    // vehicle is wrecked as it leaves. spinFrame runs every host frame; `hero` his position, `aim` a horizontal unit
+    // vector, GTA space.
+    void spinStart(int entity, GVec hero);
+    void spinFrame(GVec hero, GVec aim, float dt);
+    bool spinning() const { return spin_.entity != 0; }
+    int spins = 0;  // entities thrown from a spin
     // The vehicles the hero's body touched in the last step.
     const std::vector<int>& touching() const { return touching_; }
 
@@ -61,6 +70,10 @@ private:
         int in;  // frame() calls to skip; frame() runs at the start of the host frame after the impact
     };
     std::vector<Kick> kicks_;
+    struct Spin {
+        int entity = 0;
+        float radius = 0, angle = 0, turned = 0, time = 0, height = 0;
+    } spin_;
     static void apply(const Kick& k);
     std::vector<int> touching_;
     int episode_ = 0, episodeGap_ = 0;  // vehicle of the current contact episode (already got its impulse)

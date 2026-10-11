@@ -534,6 +534,12 @@ void Host::tick() {
     websDrawn_ = false;
     applyInjection();
     cross_.frame();
+    if (cross_.spinning()) {
+        const Ped hero = PLAYER::PLAYER_PED_ID();
+        const Vector3 at = ENTITY::GET_ENTITY_COORDS(hero, true), rot = CAM::GET_GAMEPLAY_CAM_ROT(2);
+        const float yaw = rot.z * 0.017453292f;
+        cross_.spinFrame({at.x, at.y, at.z}, {-std::sin(yaw), std::cos(yaw), 0.0f}, MISC::GET_FRAME_TIME());
+    }
     Ped p = player();
     // GTA resets the pool at a respawn and a character switch: set again, full, while the mod has Trevor.
     if (!ENTITY::IS_ENTITY_DEAD(p, false)) {

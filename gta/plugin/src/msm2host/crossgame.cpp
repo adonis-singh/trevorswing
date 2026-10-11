@@ -68,6 +68,60 @@ void CrossGame::frame() {
 }
 
 namespace {
+// The web spin (ours): the turn rate (rad/s) it ramps to over kSpinRamp seconds, the turns before the release, the
+// height the entity is carried at above the hero's origin, the clearance kept between him and its near side, and the
+// throw's speed along the aim and up.
+constexpr float kSpinRate = 6.5f, kSpinRamp = 0.7f, kSpinTurns = 1.5f, kSpinHeight = 2.2f, kSpinClear = 2.5f;
+constexpr float kSpinThrow = 42.0f, kSpinThrowUp = 7.0f;
+constexpr float kTwoPi = 6.2831853f;
+}  // namespace
+
+void CrossGame::spinStart(int entity, GVec hero) {
+    if (!ENTITY::DOES_ENTITY_EXIST(entity)) return;
+    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(entity, true, true);
+    ENTITY::SET_ENTITY_DYNAMIC(entity, true);
+    ENTITY::FREEZE_ENTITY_POSITION(entity, false);
+    const Vector3 p = ENTITY::GET_ENTITY_COORDS(entity, true);
+    Vector3 mn, mx;
+    MISC::GET_MODEL_DIMENSIONS(ENTITY::GET_ENTITY_MODEL(entity), &mn, &mx);
+    const float half = 0.5f * std::fmax(mx.x - mn.x, mx.y - mn.y);
+    const float dx = p.x - hero.x, dy = p.y - hero.y;
+    spin_ = {entity, std::fmax(std::sqrt(dx * dx + dy * dy), half + kSpinClear), std::atan2(dy, dx), 0.0f, 0.0f,
+             p.z - hero.z};
+}
+
+void CrossGame::spinFrame(GVec hero, GVec aim, float dt) {
+    if (!spin_.entity) return;
+    const int e = spin_.entity;
+    if (!ENTITY::DOES_ENTITY_EXIST(e) || !(dt > 0.0f)) {
+        spin_ = {};
+        return;
+    }
+    spin_.time += dt;
+    const float rate = kSpinRate * std::fmin(1.0f, spin_.time / kSpinRamp);
+    spin_.angle += rate * dt;
+    spin_.turned += rate * dt;
+    spin_.height += (kSpinHeight - spin_.height) * std::fmin(1.0f, 4.0f * dt);
+    const float c = std::cos(spin_.angle), s = std::sin(spin_.angle);
+    const GVec tangent{-s, c, 0.0f};
+    if (spin_.turned >= kSpinTurns * kTwoPi && tangent.x * aim.x + tangent.y * aim.y > 0.97f) {
+        if (ENTITY::IS_ENTITY_A_VEHICLE(e)) {
+            VEHICLE::SET_VEHICLE_ENGINE_HEALTH(e, 0.0f);
+            VEHICLE::SET_VEHICLE_BODY_HEALTH(e, 0.0f);
+        }
+        ENTITY::SET_ENTITY_VELOCITY(e, aim.x * kSpinThrow, aim.y * kSpinThrow, kSpinThrowUp);
+        ++spins;
+        spin_ = {};
+        return;
+    }
+    // The entity follows its point on the circle by velocity, so what it meets on the way is hit by GTA's physics.
+    const Vector3 p = ENTITY::GET_ENTITY_COORDS(e, true);
+    const GVec to{hero.x + c * spin_.radius, hero.y + s * spin_.radius, hero.z + spin_.height};
+    ENTITY::SET_ENTITY_VELOCITY(e, (to.x - p.x) / dt, (to.y - p.y) / dt, (to.z - p.z) / dt);
+    ENTITY::SET_ENTITY_ANGULAR_VELOCITY(e, 0.0f, 0.0f, rate);
+}
+
+namespace {
 // The strike's reach in front of the hero: a vehicle's body within kStrikeVehicle of the point kStrikeAhead in front of
 // him (its model box's nearest point), an object's origin within kStrikeObject. The throw: kThrowSpeed along his facing
 // plus kThrowUp, and a tumble. Ours (no MSM2 original).
