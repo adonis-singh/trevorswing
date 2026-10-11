@@ -40,7 +40,7 @@ struct AtPhaseGlobals {
   float halfPi;          // 0x52f8518 (1.5708)
   float noEvent;         // 0x52f96c0 (1e30 = the bits 0x7149f2ca)
   float lineEps;         // 0x52fcc00 (0.001)
-  uint8_t noPerkDebug;   // .data 0x99e8081 (a debug byte, 0 in the game)
+  uint8_t noPerkDebug;   // .data 0x99e8081 (a debug byte, 1 in the exe image and in the takes: the Generic asks for the whip)
 };
 
 // The arguments of 0x2a3eea0 / 0x2a3eba0 (the message poster; .data 0xbb51c20 is the first argument): the stack words in the order of the calls.
