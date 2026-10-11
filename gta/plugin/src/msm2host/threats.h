@@ -41,6 +41,8 @@ public:
     void end(int ped);
     // Before the hosted step: the attackers' state from GTA, their posts for MSM2 (Traversal::threat).
     ThreatInput frame(int ped, float dt, const Mat4& camera);
+    // The scale GTA's clock runs at (the last SET_TIME_SCALE): the next GET_FRAME_TIME carries it.
+    float timeScale() const { return timeScale_; }
     // After the step: MSM2's answer (the shots' aim, the halo, the ranged warnings, the time scale).
     void apply(int ped, const ThreatOutput& out, const Mat4& camera, float dt);
     // GTA's hit on the ped this frame: true when its attacker is in MSM2's damage filter (the damage is undone).

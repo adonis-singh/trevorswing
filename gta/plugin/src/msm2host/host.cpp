@@ -561,7 +561,11 @@ void Host::tick() {
     }
     const float frameTime = MISC::GET_FRAME_TIME();
     const int frameCount = MISC::GET_FRAME_COUNT();
-    const float dt = padScriptDt(frameCount, clock_.step(frameTime));
+    // GET_FRAME_TIME carries the scale the last tick set (the dodge's or a knock-out's slow motion). MSM2's frame clock averages real intervals and the
+    // scale applies to its result: averaged scaled intervals took six frames to follow a slow motion, and the hero's real-time clock (Ported::step)
+    // ran up to five times fast meanwhile (session fin-ok-20261011-172703: 0.15 s gained at the ramp in).
+    const float worldScale = std::max(threats_.timeScale(), 0.05f);
+    const float dt = padScriptDt(frameCount, clock_.step(frameTime / worldScale) * worldScale);
     const double inputDt = padScriptInputDt(frameCount, frameTime);
     if (easeCam_ && (easeLeft_ -= frameTime) <= 0) endEase();
     if (!active_) wings_.frame(p, false);

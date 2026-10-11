@@ -747,7 +747,10 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             continue;
         }
         const Vec3 prevPos = Pos(b.world);
-        b.graph.advance(dt);
+        // The manager runs a synced move's participants on one clock: the guest's clip advances by the hero's frame time, not the world's (the two differ
+        // while a knock-out slows the world: session fin-ok-20261011-172703, the ped 0.36 s behind the hero from the slow motion on).
+        const bool heroClock = guest && hero.dt > 0.0f && (b.phase == Bot::Phase::Synced || b.phase == Bot::Phase::Managed);
+        b.graph.advance(heroClock ? hero.dt : dt);
         const ag::Instance* in = b.graph.current();
         // The manager samples a guest's clip on its bulk frames once the clip has played (GraphActor::markPlayed).
         if ((b.phase == Bot::Phase::Managed || b.driven) && b.actor && in) b.actor->markPlayed(*in);

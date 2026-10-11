@@ -110,14 +110,16 @@ bool SameBits(const void* a, const void* b, size_t n) { return std::memcmp(a, b,
 // The guest over a whole move: the hero class and the guest class run through the manager and the bot host as the first test does, returning per frame the
 // hero's and the ped's world transforms and the guest clip's time next to the hero's.
 struct MoveFrame {
-    float heroTime, guestTime;
+    float heroTime, guestTime, sent;  // sent: the phase the bot host sent the ped's clip this frame
     Mat4 hero, ped;
     bool joined;
     int kind, mode, project;
     uint8_t heroFlags, guestFlags;
     Vec3 posC, posePos, xformPos, locator2Pos;
 };
-std::vector<MoveFrame> RunMove(FakeWorld& w, HostEnemies& enemies, GraphSwingAnim& swing, int ped, uint32_t heroClass, uint32_t guestClass, float impact) {
+// slowFrom .. slowTo: the frames the world runs at a fifth of the hero's frame time (a knock-out's slow motion; the hero and his guest keep real time).
+std::vector<MoveFrame> RunMove(FakeWorld& w, HostEnemies& enemies, GraphSwingAnim& swing, int ped, uint32_t heroClass, uint32_t guestClass, float impact,
+                               int slowFrom = -1, int slowTo = -1) {
     MeleeManager mgr;
     Mat4 hero = At(0.0f, -0.65f);
     w.ped[ped].m = At(0.0f, 0.0f, 3.14159265f);
@@ -159,10 +161,12 @@ std::vector<MoveFrame> RunMove(FakeWorld& w, HostEnemies& enemies, GraphSwingAni
         Vec3 disp{}, face{};
         mgr.motion(mf, &disp, &face);
         hero.r[3].x += disp.x, hero.r[3].y += disp.y, hero.r[3].z += disp.z;
-        now += double(kDt);
-        enemies.frame(w, now, kDt, eh);
+        const float worldDt = fr >= slowFrom && fr < slowTo ? kDt * 0.2f : kDt;
+        now += double(worldDt);
+        eh.dt = kDt;
+        enemies.frame(w, now, worldDt, eh);
         const msm2::syncanim::SyncedAnimManager& sm = mgr.sync().manager();
-        out.push_back({c->Time(), sm.part[1].clipTime, hero, w.ped[ped].m, mgr.joined(0), sm.kind, sm.mode, sm.project, sm.part[0].flags, sm.part[1].flags, sm.part[1].posC, sm.part[1].posePos, {sm.part[1].xform.r[3].x, sm.part[1].xform.r[3].y, sm.part[1].xform.r[3].z}, {sm.part[1].locator2.r[3].x, sm.part[1].locator2.r[3].y, sm.part[1].locator2.r[3].z}});
+        out.push_back({c->Time(), sm.part[1].clipTime, w.phases.empty() ? -1.0f : w.phases.back(), hero, w.ped[ped].m, mgr.joined(0), sm.kind, sm.mode, sm.project, sm.part[0].flags, sm.part[1].flags, sm.part[1].posC, sm.part[1].posePos, {sm.part[1].xform.r[3].x, sm.part[1].xform.r[3].y, sm.part[1].xform.r[3].z}, {sm.part[1].locator2.r[3].x, sm.part[1].locator2.r[3].y, sm.part[1].locator2.r[3].z}});
     }
     mgr.end(&mf);
     return out;
@@ -344,6 +348,14 @@ int main(int argc, char** argv) {
                 }
                 std::printf("React_Kill_v23 on the hunter: pelvis %.2f m at the start, lowest %.2f m, lowest head %.2f m\n", pelvisFirst, pelvisLow, headLow);
                 Check(pelvisFirst > 0.7f && pelvisLow < 0.35f && headLow < 0.3f, "the guest's own clip stands, then takes the body to the ground (pelvis below 0.35 m, head below 0.3 m)");
+            }
+            {  // the same move with the world slowed over the take-down: the ped's clip must not fall behind the hero's
+                const std::vector<MoveFrame> slow = RunMove(w, enemies, swing, 22, kKillHero, kKillGuest, 0.25f, 88, 114);
+                float worst = 0.0f;
+                for (size_t i = 0; i < std::min(mv.size(), slow.size()); ++i)
+                    if (mv[i].joined) worst = std::max(worst, std::fabs(slow[i].sent - mv[i].sent));
+                std::printf("kill_v23 with the world at 0.2 on frames 88 .. 113: the ped's sent phase differs from the plain run's by at most %.5f\n", worst);
+                Check(slow.size() == mv.size() && worst < 1e-5f, "a knock-out's slow motion leaves the guest's clip on the hero's clock");
             }
             Check(firstJoined >= 12 && firstJoined <= 24, "the guest joins at the hero clip's 0.25 s (frame " + std::to_string(firstJoined) + ")");
             Check(timed > 150 && worstTime < 1e-4f, "the guest's clip time is the hero's on all " + std::to_string(timed) + " joined frames (the manager runs both from the join)");

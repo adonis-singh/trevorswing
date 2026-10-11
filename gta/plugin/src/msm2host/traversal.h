@@ -167,6 +167,7 @@ struct EnemyHero {
     uint32_t guestClass = 0;
     std::vector<int> guests;
     uint32_t wamFlags = 0;  // the hero's HeroWAMUser +0xec WAMUserStateFlags (the react context's damager state)
+    float dt = 0.0f;        // the hero's own frame time, the clock of his synced guests too (0: the world's; they differ in a knock-out's slow motion)
 };
 
 // The guests' side of the hero's synced attacks (HostEnemies, enemy.h).

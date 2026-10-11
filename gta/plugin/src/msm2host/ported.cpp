@@ -796,7 +796,8 @@ public:
 
     Output step(float dt, double inputDt, const Pad& pad, const Observed& obs, World& world) override {
         // The knock-out slows GTA's world (SET_TIME_SCALE, which scales GET_FRAME_TIME), not the hero and his synced victim: their clocks run
-        // at real time (finisher_feel.h, STAND-IN: MSM2's own hero time scale is unknown).
+        // at real time (finisher_feel.h, STAND-IN: MSM2's own hero time scale is unknown). This frame's time carries the last step's scale
+        // (the threats' frame below takes it after the feel's update, the host sets it on GTA after the step).
         rawStepDt_ = dt;  // the world's (scaled) frame time, the anim camera's clip clock
         dt /= std::max(feel_->scale(), 0.05f);
         const Mat4 previousActor = xf_;
@@ -992,6 +993,7 @@ public:
         o.combatState = combat_.state;
         o.meleeMove = meleeReq_.move;
         o.enemy = synced_.active() ? synced_.enemy(meleeFrameIn()) : EnemyHero{xf_};
+        o.enemy.dt = dt;
         o.strike = synced_.active() && synced_.struck(meleeFrameIn());
         o.pickCalls = wam_->pickLog().calls;
         o.pickHalo = wam_->pickLog().halo;
