@@ -498,3 +498,108 @@ ported (about 300 instructions).
    request had the damage hash 0xda8cf860 (the StatusWebbedImpact event, not the shot's own) and the probe result (position + normal). BotStateWallStuck OnEnter 0x896610 (2728 bytes) then finds the PhysicsComponent
    and queues the kill event of frame + 4 (Type 22, Amount 100, kKill). Who reads WallStickDistance (0xe4844dab): not found; the take's plain tap stuck a hunter without it, so for plain taps the probe's own range is used.
    Not read to the end: 0x4b2810's gates, 0x4bd5f0's probe (`0x4c1640`, `0x9fa520`), BotStateWallStuck's Update (vf4 0x897640, vf10 0x897b80, vf11 0x898090, vf12 0x897d60).
+
+
+## Round six: the reaction of a webbed enemy (claude-webshooter, take dev/webshot-4)
+
+Take: `harness/fight.py dev/webshot-4`, specs shot_target2 + shot_target + shot + health + the state spec; 3822 frames at 60 fps; frame numbers below are the recording's. Extractors: `data/scratch/claude-webshooter/b*.py` (not committed).
+Bot names: `data/re/classinfo.tsv` (the SetState class info is `rdx - image base`, +0x60 or not), anim classes of the hunter: `data/anim/graph/hunter_classes.tsv`, hashes: `data/re/hashnames.tsv`.
+
+### Which presses fired
+
+RB (pad button 0x200) pressed 16 times. A tap fires 8 frames later (press -> `firing_enter` 5 frames -> `weapon_vf43` 3 frames; `weapon_fired` the same frame):
+
+| press (frames) | what | shot (fire frame -> hit frame) | target |
+|---|---|---|---|
+| taps 3400, 3418, 3436 | 3 taps | 3411 -> 3413, 3425 -> 3427, 3442 -> 3444 | world (0.2 - 0.5 m, no actor) |
+| taps 3945, 3963, 3981 | 3 taps | 3953 -> 3961, 3968 -> 3976, 3986 -> 3995 | hunter A 0x11a2a3 (6.9 - 7.1 m, joints 3, 126, 3) |
+| hold 4379 .. 4468 (1.5 s) | **no shot** | | |
+| hold 4849 .. 4998 (2.5 s) | **no shot** | | |
+| taps 5381, 5399, 5417 | **one** shot | 5389 -> 5393 | 0x11a29d (2.4 m, joint 3): a bot with no web tracker |
+| hold 5757 .. 5816 (1.0 s) | **no shot** | | |
+| taps 6197, 6215, 6233, 6251 | **three** shots | 6205 -> 6207 (0x11a29d, 1.1 m), 6220 -> 6225, 6238 -> 6243 (0x11a238, 3.6 / 3.4 m) | |
+
+What the weapon decided. `weapon_vf22` (WeaponWebShooter's try-fire, 0x1886870) runs every frame once per trigger (r9 = trigger index 0..5: right / left default, right / left charged, right / left perfect dodge) and returns al = 0 or 1.
+- During each of the **three holds all six triggers returned 0 on every frame**, the charged ones (2, 3) included, and the weapon object (`this`, 0x300 bytes) does not change at all (no charge counter, no timer lives there). The charge never started.
+  The cause is not in this take: the input word (WeaponGame vf92 0x1859a30), the can-fire test (vf +0x2b8 0x1857a80) and the charge test (vf +0x190 0x1857c40) are not hooked. shot_target3.spec asks for them (weapon_input, weapon_canfire, weapon_chargetest).
+- For a tap the right trigger (0) returns 1 about 4 frames after the press (3404, 3422, 3440, 3949, 3966, 3984, 5385, 6201, 6218, 6236) and the left one (1) in the frames where it alternates; a fire follows (`firing_enter` 3408, 3422, 3440, 3950, 3966, 3984, 5386, 6202, 6218, 6236).
+- Taps that did **not** fire: the 2nd and 3rd of 5399 / 5417 and the 4th (6251): trigger 0 / 1 returned 1 for 10 - 12 frames each (5403 .. 5414, 5421 .. 5432, 6254 .. 6265 ...) but the hero's firing state never entered (firing_enter = 10 = the shots). So try-fire said yes and the hero side
+  (HeroTransitionManager +0x688 / HeroWeaponStateFiring, ammo 8 with a recharge of 1 / s after 2 s: nine shots were fired before 5399 within 30 s) refused. Unresolved here.
+
+### Every hit and every tracker
+
+| # | hit | target | joint | tracker history |
+|---|---|---|---|---|
+| 1 - 3 | 3413, 3427, 3444 | world | -1 | no actor |
+| 4 | 3961 | hunter A 0x11a2a3 (tracker 0x22739860, limit 30, decay 10 / s after 2 s) | 3 | add at 3962: 0 -> 10 (behind) |
+| 5 | 3976 | A | 126 | 3977: 10 -> 20 (behind) |
+| 6 | 3995 | A | 3 | 3996: 20 -> 30 (front 10, behind 20): **webbed**, effect 0x2297ab (source 0x2250f4 = Peter's HeroCharacter +0x1c); splash perk (3rd consecutive hit) |
+| (splash) | 3995 | neighbour 0x11a1e1 (tracker 0x227368f0, limit 20, no decay) | | 3996: **0 -> 20 of 20 at once** (the splash's status 0x15 amount 20): webbed, effect 0x2297ac; `SplashZoneWebbedUpEvent` (0x945790ed) posted |
+| 7 | 5393 | 0x11a29d | 3 | no tracker (a bot without StatusEffectTrackerWebbed) |
+| 8 | 6207 | 0x11a29d | 42 | no tracker |
+| 9, 10 | 6225, 6243 | hunter 0x11a238 (tracker 0x227375e0, 30 / 10 / 2) | 3, 3 | 6226: 0 -> 10, 6244: 10 -> 20 (behind); nothing further in the take |
+
+The bot-side hooks fire only for A, its neighbour and 0x11a238; the second tracker type (limit 20, DecayRate 0, DecayDelay -1) belongs to the neighbour 0x11a1e1 (the "B" of round five: a different enemy type that was webbed here by the splash, so the take now also shows B's full webbing).
+
+### Hunter A, frame by frame (state machine 0x22997370, HitReactGame 0x2282b230, react component 0x22b080c0, behavior 0xd26bd10, state object 0xd26ab08)
+
+| frame | what | hook |
+|---|---|---|
+| 3961 | shot hits A | shot_vf48 |
+| 3962 | tracker add 0 -> 10; buildup event; `_webImpact_initial` shell created; HitReactGame handler with the shot's event (RequestId 0x1000600, status 0x15 amount 10); **BotReactGraphComponent::OnDamage 0x4c8330** (`react_event`) runs the graph twice on it (`react_run`, context slots 0x22b0c3c8 and 0x22b14908: the DamageIncoming run and the DamageImpact run, the context flag +0x2c0 = 0); the machine gets **BotStatePlayAnim, class 0xcf81507a = `StandToTense`** (params 144 bytes: speed 1.0, blend -1; the same call for a second hunter at 3966 plays `Idle_Fidget`) | webbed_add, hitreact_event, react_event, react_run, bot_setstate |
+| 3977 | second add 10 -> 20: same events, **no state change** | |
+| 3996 | third add 20 -> 30 (full): `tracker_effect` creates the effect (0x2297ab; own handle +0x1c, source +0x48, damager +0x4c = Peter, **+0x50 / +0x54 = 4.0 / 4.0: remaining and duration 4 s**, +0x58 = 1, +0x5c = 2, +0x78 the damage hash), `effect_enter` (StatusEffectWebbed vf0 0x16c62c0), shells `_webImpact_full` + `_webImpact_initial`; the neighbour's splash webbing (above); react graph run on the shot's event (ctx +0x2c0 = 0); `react_exec` (BehaviorBotReactGraph vf15) -> **BotStateHitReactGame** requested: params (148 bytes) hit zone `chest`, direction `kAny`, range `kRangeMedium`, weak spot `kHitWeakspotFalse`, floats (0.7, 0.61 and -1 / 1) -> OnEnter (`bot_hitreact_enter`) | |
+| 3997 | HitReactGame handler with the **second event**: Type 0, RequestFlags 0x4000, DamageHash 0xda8cf860 `StatusWebbedImpact`, queued by `tracker_effect` (`dq_3409830`); graph runs (ctx +0x2c0 = 0x10 = reacting, +0x2cc react name = 0xd3d7fd29 the shot's hash, knockback level 0); `react_exec` -> **BotStateHitReactGame again** (same keys, +0x58 = 1.5) | hitreact_event, react_event, react_exec |
+| 3998 | `react_exec` a third time; `webbed_try` (BehaviorBotReactGraph 0x4b2810, returns 1) and `wallstuck_request` (0x4bd5f0, returns 1) build the request; **BotStateWallStuck requested and entered** (`bot_setstate`, `wallstuck_enter` 0x896610) | |
+| 3999 | the **kill event** arrives: HitReactGame handler + graph run: Type 22, Amount 100, RequestFlags 0x160 (kNoIgnore, kReliable, kKill), KineticMultiplier 1, damage hash 0, ResponseFlags 2 (kKilled), HealthPercent 0, ctx +0x2cc = 0xda8cf860; BotStateWallStuck's update (vf10) runs this frame **and every frame to 6735** | |
+| 3999 .. 6735 | 2737 consecutive update calls of one state object: the pinned hunter is never released within the take (the take ends at 6735); no other state is requested for A | wallstuck_update |
+
+The wall stick's request (`wallstuck_request` `req`, 0x7c bytes built on the stack by 0x4bd5f0 and handed to SetState): the wall point (-693.46, 2.2145, -2368.8), the wall normal (-0.9283, 0.1243, -0.3503), 17.43 and 13.38 (floats at +0x18 / +0x20), kind 5 (+0x34), the same
+values that webshot-3 saw (the same wall). The three shots hit A at (-694.51, 2.51, -2369.54), (-694.72, 2.48, -2369.69), (-694.56, 2.40, -2369.43): the wall point is 1.28 - 1.56 m from the hit point and 1.26 - 1.51 m behind it along the
+wall normal, in the shot's travel direction (the shot flew along +x +z). BotStateWallStuck's state copy of the request (state +0x78..): +0xa8 damager 0x11a158, +0xac damage hash 0xda8cf860, +0xb0 wall point, +0xbc normal, +0xc8 a second vector (0.116, 0.992, 0.0439:
+the wall's up), +0xd4 joint, +0xdc **kind 5** (selects the clips, below), +0xe4 **1.5** (a distance, the probe length; the template field WallStickDistance 0xe4844dab recorded on the plain shot's event is **1.0** (15 `cd_set` calls), the charged blast's config value is 2.5: 1.5 = 1.0 x 1.5 is a guess).
+
+### What BotStateWallStuck does (read from the disassembly, not ported)
+
+- OnEnter 0x896610: the state base (0x32e8060), the request into the state, handles; the hit joint's id (0x2afca60); the hit react component (0xadf08f0) of the bot is told the stuck pose is taken (0x69cb80); by kind (state +0xdc, from 0x4bd5f0):
+  kind 5 -> intro **React_Webbed_ToWall_Low** (0xfb278de1), loop **React_Webbed_Wall_Low** (0x84f6e164), end clip **React_Webbed_Partial** (0x5ebf400e); kind 6 and every kind but 8, 9 -> intro **React_Webbed_ToWall** (0xcbdf4a0c), loop **React_Webbed_Wall**
+  (0xa8b8dd7f), end clip Partial; kind 8 -> no intro, loop Wall, Partial; kind 9 -> no intro, loop Wall, no end clip. Kinds 7 and 8 also set the anim graph tag 0x4548da6 (kDirection) to kDirectionUp / Down (0xfc9d388b / 0xc5de725a) after a hit-direction test.
+  The intro / loop classes go to the anim graph as one request (AnimGraph_Request 0x28c7080 on the bot; blend), with the event `AnimWallStuckOffsetEvent` read from the entity config (EntityConfig_FindWingsuit-style lookup 0x3256dd0 with the hash 0x5a0dcf25) giving the
+  offset of the body to the wall (state +0x1d8 = 0.165 default, 0.1 for kinds 7 / 8, else the event's value).
+- Then the bot's mover is switched (flags +0x154 / +0x77c |= 0x222f0, bits 10 .. 13 cleared and 5 set) and the body is placed (its position, `vf +0x80` of the mover, stored at +0x148).
+- **OnEnter queues the kill itself**: a DamageEvent through `0x34097e0` (bare): Type 0x16 (22), Damager = the request's damager (else the bot's own handle), RequestFlags **0x160**, template fields 0x6dfb1922 (byte 1) and, if state +0xf0 bit 3, 0x6ed5551d; with the request's damage hash a `CustomDamageOriginalDamageCause`.
+  This is the frame +1 event above (the amount 100 is the damage system's, the hunter's health 50 goes to 0).
+- It posts a bus event (hash 0x5534a09, "BotWallStuckEvent") with the hit data (wall point, normal, the up vector, the joint, the probe length): the event the UI / mission code hears. Kind 7 and +0xd8 <= 2 are flags in it (+0x1d8 / +0x1d9).
+- The update (vf10 0x897b80, every frame): while the hero is not in a state that ends it (vf +0x38 false), the two probe helpers 0x8970c0 / 0x8971c0 (rays or sweeps issued to the collision system; the results are read back with Coll_GetResult at state +0x11a / +0x11e) and, by +0xf4, 0x898750 (0) or 0x898430
+  (1); if the end clip is set (+0x1c8) both probe hits must lie within 0.25 m of the wall plane (point +0x194, normals +0x1a0 / +0x1ac); if either lies farther the wall is gone and the **React_Webbed_Partial** clip is requested once (the pinned bot peels off / drops). In the take the plane held for 2737 frames.
+- OnExit is the shared base (vf5 0x3bc780). Nothing in the state ends it by itself.
+
+Not ported, only read: the request builder 0x4b2810 / 0x4bd5f0 (how kind 5 is chosen and the wall probe 0x4c1640 with the shot's direction and the 1.5 m length), the probe helpers, 0x898430 / 0x898750.
+
+### The ReactContext of a web hit (what 0x4c58c0 fills; compared with the host's `HostEnemies::context`)
+
+The context is `0xbe0` bytes. From the 18 `react_run` contexts (the first 0x300 bytes are in the take; the candidate list at +0x8d8 and the flags at +0x8d4 are beyond them):
+- +0x00 a vtable, +0x08 = 1, +0x0c the bot's handle, +0x18 a run counter (0x1ab, 0x1ad, ... : the two slots of one event get consecutive ids), **+0x20 the bot's handle**, then **+0x28 .. +0x2c0 a copy of the DamageEvent** (0x298 bytes; the array headers at +0x8, +0xc, +0x18, +0x48 .. +0x1c8
+  differ from the original because the copy re-allocates its arrays; the scalars are identical). So `kDamager` = packet +0x138, `kKnockback` = +0x150, `kDamageHash` = +0x1cc are not separate fields: they are the copy's. The host's context (enemy.cpp) fills only those three scalars and leaves the packet image zero: every graph check that reads the packet beyond them
+  (the status list, the custom data, the template fields, the weapon id) sees an empty event.
+- +0x2b0 .. +0x2bf: four values from the component at the behavior's +0x16b0c (dwords +0x58, +0x68, +0x78, +0x88 of it), +0x54c a byte (+0x94). +0x2c0: **flags**: 0x4 aware (hunters that watch the hero), 0x10 reacting; in the take 0 for A until the second event, 0x10 from the 3997 run on. +0x2c4 the movement state (1 for the aware ones: from the mover component's +0xec),
+  +0x2c8 8 bytes from 0xfc33d0, **+0x2cc the react name** (the damage hash of the reaction in progress: 0xd3d7fd29 during A's hit react, 0xda8cf860 after the second event), +0x2d8 / +0x2dc the combo names (0x52009fb9 / 0xf51a61c2 for the hunters that were in a combo), **+0x2e0 a float** (7.0e-5 and 1.4e-4 in the take, 0 in the others; its meaning was not determined), **+0x2e4 = 2** (the damager's WAM state bits: Peter's state when the shot hit).
+- What the packer reads from the bot (the 0x4c58c0 head, read): the damager's actor (the event's +0x138), the bot's HitReactGame (+0x16b10: its mover +0x6e0 height), +0x16b14 (flags), the hit history, +0x16b18, +0x16b1c (HitReactGame +0x3dc the hit count into +0x320 / +0x52c), +0x15024 / +0x15028 (two dwords of the behavior), many more up to +0xbd8.
+  A web event differs from a melee packet only in the copied image: Type 22, no move custom data (`kCdMove` absent: `ReactWorld::PacketMove` null), a status entry, template fields (WallStickDistance, ReactType), knockback tier 1 (kTwitch) and 0 for the StatusWebbedImpact event.
+
+### What the existing ReactGraph needs for a web hit (located, not yet exercised)
+
+The hunter's graph (react_hunter.twam, 374 nodes) has for web events: 5 BotReactCheckSpecialReactSwitch nodes (ids 248 .. 252; 252's four outputs are BotReactWebBlanket, BotReactGeneric, an OrSignal and BotReactLimitKnockback), one CheckSpecialReact (value 8), 5 CheckCustomDamageDataExists
+nodes (hash names), BotReactCheckKnockbackLevels (14), BotReactCheckHitReacting (the ctx +0x2c0 bit 4), CheckAlreadyReacting (+0x2cc). All these node types are already handled by `msm2::bot::ReactGraph`'s handlers (bot_react.cpp covers the check set of the melee hits, and CheckSpecialReact / CheckCustomDamageDataExists are among them: `ReactWorld::SpecialReact`, `CustomData`).
+What the take shows the graph did for A: the react runs produce no synced reaction and the attack reaction the behavior executes is **BotStateHitReactGame** with keys (chest, kAny, kRangeMedium, weak spot false) both for the shot's event (only on the full webbing) and for the StatusWebbedImpact event; the first tap produced the PlayAnim `StandToTense` (a state request in the same frame as the graph's runs; which code requested it was not recorded). The graph's node picks themselves (the candidates at +0x8d8) are beyond the dumps: shot_target3.spec dumps the whole context after the run.
+
+The **special react** the graph's CheckSpecialReact / Switch nodes key on is `0xbe08d0(event)`: the value of the event's custom data entry `CustomDamageSpecialReact` (hash 0xb99a12e5, 2 bytes {1, value}; enum e1b3ed6c) or 0. `hr_kind` (243 calls): the web shot's event (Type 22, hash 0xd3d7fd29) -> **3 = WebShooter** (137 calls; the shot's vf0 sets the entry: 14 `cd_set`
+{0x0103}), the StatusWebbedImpact event (Type 0, hash 0xda8cf860) -> **5 = StatusWebbedImpact** (16), every other event -> 0 (the kill event Type 22 / hash 0, the splash event Type 21, bullets, melee). The host's `ReactWorld::SpecialReact` (enemy.cpp) throws on any such entry; a web hit needs it answer 3 and 5. The other template fields of the web events in the take
+(`cd_set`, 409 calls): HitPauseTime 0xa0fb18ac = 0.1, SourceLocatorName 0x58c28db, WallStickDistance 0xe4844dab = 1.0, 0x7e9933b2 {1, 1}, 0x3b53413e (2 or 5), 0xd91c3262 / 0xa207283 (the action's +0x5c / +0x60 ids), and the kill event's `IsWebBlanket` 0x6dfb1922 = 1 (BotStateWallStuck OnEnter sets it: every wall stick of this kind is a "web blanket" kill).
+
+### StatusEffectWebbed (the effect the tracker creates): recon
+
+Recorded: created at the full webbing (`tracker_effect` 0x16e6510, `effect_enter` = vf0 0x16c62c0) with remaining and duration **4.0 s** (+0x50 / +0x54), scale 1.0, a source id, the damager (+0x4c) and the damage hash (+0x78: the shot's 0xd3d7fd29, or 0x4f6e95f7 for the splash's), and its own handle at +0x1c (= the tracker's +0x48).
+Read: vf0 resolves the bot (0xad6ec60), the HitReactGame (0xadf08f0), PhysicsComponent-like 0xae7ecb0 / 0xba9e3a0 and registers five message listeners (0x29b9ef0 on the globals 0xba90728, 0xba4a6e0, 0xc275af0, 0xc275b00, 0xc26b818), posts a bus event (0x2a3eea0) and queues nothing else; vf3 (OnStop 0x16c6660) removes them and calls HitReactGame's helpers
+`0x69c8e0` and `0x7072e0`, a component 0xadfaa00 and 0xa49560. It does not request a bot state itself: the take shows the states come from the behavior (BotStateHitReactGame) and, near a wall, the wall stick. For a webbed hunter away from a wall the take has **no example** (the neighbour 0x11a1e1, webbed by the splash, shows no non-Stand state request in the recorded hooks: its state machine is not identified, so a state
+change on it would be in the 11 892 `bot_setstate` records only if it was one of BotStatePlayAnim / HitReactGame / WallStuck: it was not). The effect's end (the tracker's `UpdateTracker` sees the effect component gone) is `WebbedEffectEnded` (ported). Not ported.
