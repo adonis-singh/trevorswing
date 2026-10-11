@@ -53,6 +53,8 @@ struct Hook {
     std::string within_name;  // spec 'within': record only inside a selected parent call on this thread
     Hook* within;
     std::vector<Term>* watch_expr;  // spec 'watch': address evaluated at the first call, nullptr = none
+    struct Copy { std::vector<Term>* dst; std::vector<Term>* src; uint32_t size; };
+    std::vector<Copy> copies;  // spec 'copy': game memory written at each call's entry
     std::vector<std::pair<struct Owner*, std::vector<Term>*>> keep;
     struct Owner* owner;
     std::vector<Term>* owner_expr;

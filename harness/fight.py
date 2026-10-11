@@ -44,7 +44,7 @@ class Tail:
         self.f.seek(32)
         self.names, self.labels = {}, {}
         self.hero = self.cam = None
-        self.targets = {}  # WAMTarget component address -> (frame, xyz)
+        self.targets = {}  # WAMTarget component address -> (frame, xyz, the actor's up y)
         self.frame = 0
 
     def poll(self) -> None:
@@ -97,7 +97,7 @@ class Tail:
                     self.cam = struct.unpack_from("<16f", got["cam"][1])
                 elif name == "wt_upd" and "xf" in got and "c" in got:
                     m = struct.unpack_from("<16f", got["xf"][1])
-                    self.targets[got["c"][0]] = (self.frame, m[12:15])
+                    self.targets[got["c"][0]] = (self.frame, m[12:15], m[5])
 
 
 def main() -> None:
@@ -148,25 +148,24 @@ def main() -> None:
             say("shot failed", e)
 
     def nearest():
-        """(horizontal distance, dx, dz) of the nearest target on the hero's level (within 4 m of his height), else of
-        the nearest one anywhere (the save starts him on a perch above the yard)."""
+        """(distance, dx, dz) of the nearest standing target: the horizontal distance, plus 3 m when it is not on the
+        hero's level (2.5 m), so no reach is met from a roof above it. A target whose actor is not upright is down
+        (defeated enemies keep their WAMTarget and its flags) and is skipped."""
         tail.poll()
         if not tail.hero:
             return None
         hx, hy, hz = tail.hero[12:15]
-        level = other = None
-        for frame, (x, y, z) in tail.targets.values():
-            if tail.frame - frame > 30:
-                continue  # not updated lately: gone
+        best = None
+        for frame, (x, y, z), up in tail.targets.values():
+            if tail.frame - frame > 30 or up < 0.8:
+                continue  # not updated lately: gone; lying down
             d = math.hypot(x - hx, z - hz)
             if d < 0.3 and abs(y - hy) < 1 or d > 150:
                 continue  # the hero's own target component, too far
-            cand = (d, x - hx, z - hz)
-            if abs(y - hy) <= 4:
-                level = cand if level is None or d < level[0] else level
-            else:
-                other = cand if other is None or d < other[0] else other
-        return level or other
+            score = d + 2 * abs(y - hy)
+            if best is None or score < best[0]:
+                best = (score, d if abs(y - hy) <= 2.5 else d + 3, x - hx, z - hz)
+        return best and best[1:]
 
     def toward(rank: int):
         """The stick (lx, ly) that points at the rank-th nearest target on the hero's level, or None."""
@@ -174,8 +173,8 @@ def main() -> None:
         if not tail.hero or not tail.cam:
             return None
         hx, hy, hz = tail.hero[12:15]
-        near = sorted((math.hypot(x - hx, z - hz), x - hx, z - hz) for frame, (x, y, z) in tail.targets.values()
-                      if tail.frame - frame <= 30 and abs(y - hy) <= 4 and math.hypot(x - hx, z - hz) >= 0.3)
+        near = sorted((math.hypot(x - hx, z - hz), x - hx, z - hz) for frame, (x, y, z), up in tail.targets.values()
+                      if tail.frame - frame <= 30 and up >= 0.8 and abs(y - hy) <= 4 and math.hypot(x - hx, z - hz) >= 0.3)
         if len(near) <= rank:
             return None
         _, dx, dz = near[rank]

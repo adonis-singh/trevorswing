@@ -79,6 +79,11 @@ must treat the hooks of one address as one group.
                                      the writing sites (msm2.py record stores them as session.json
                                      "watch") and logs each value change with its frame to hook.log.
 
+      copy <dst expr> <src expr> <size>  at every call's entry (that passes `callers`), recording or not, copy
+                                     <size> bytes (1..64) inside the game from src to dst. The one way a
+                                     spec changes the game: for a state a take cannot reach by playing
+                                     (a full focus bar). Name it in the take's notes.
+
 Address expressions: `atom (('+'|'-') number)*` where an atom is a register (`rcx`, `r8`, ...), `@reg`
 (the register's value at function entry, for post dumps), `img` (runtime image base), or `[expr]`
 (read a u64 at expr). `b[expr]`, `w[expr]`, `d[expr]` read 1, 2, 4 bytes; `eax` through `r15d`

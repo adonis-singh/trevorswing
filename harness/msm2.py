@@ -425,7 +425,7 @@ def merge_specs(paths):
             elif w == "hook":
                 name, rva, flag = line[1], int(line[2], 16), line[3:] == ["frame"]
                 assert len(line) == 3 or flag, f"{where}: bad hook line"
-                cur = hooks.setdefault(name, {"name": name, "rva": rva, "frame": flag, "max": None, "watch": None, "within": None, "keep": {}, "when": None, "dumps": {},
+                cur = hooks.setdefault(name, {"name": name, "rva": rva, "frame": flag, "max": None, "watch": None, "within": None, "keep": {}, "when": None, "copies": [], "dumps": {},
                                               "callers": set(), "all_callers": False, "where": where})
                 assert (cur["rva"], cur["frame"]) == (rva, flag), \
                     f"{where}: hook {name} {rva:x} conflicts with hook {name} {cur['rva']:x} at {cur['where']}"
@@ -454,6 +454,11 @@ def merge_specs(paths):
                 assert cur is not None and len(line) == 2, f"{where}: expected within <parent> after a hook"
                 assert cur["within"] in (None, line[1]), f"{where}: conflicting within parents"
                 cur["within"] = line[1]
+            elif w == "copy":
+                assert cur is not None and len(line) == 4, f"{where}: expected copy <dst expr> <src expr> <size>"
+                text = " ".join(line)
+                if text not in cur["copies"]:
+                    cur["copies"].append(text)
             elif w in ("pre", "post", "dt"):
                 if len(line) == 4 and line[2].startswith("reg:"):
                     # hooks.cpp parse_reg_list stores 8 bytes per GPR, 16 per XMM register.
@@ -507,6 +512,7 @@ def merge_specs(paths):
             out.append(f"  within {h['within']}")
         if not h["all_callers"]:
             out.append("  callers " + " ".join(f"{lo:x}-{hi:x}" for lo, hi in sorted(h["callers"])))
+        out += [f"  {c}" for c in h["copies"]]
         out += [f"  {d}" for d in h["dumps"].values()]
     return "\n".join(out) + "\n"
 

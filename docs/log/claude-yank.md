@@ -19,3 +19,21 @@ Worktree data/worktrees/claude-yank (branch claude-yank), scratch data/scratch/c
 - Parallel: claude-webshooter (RB web shooter, hero side) and claude-rangedtarget (ranged targeting), two Sonnet 5.5
   workers, offline ports with oracles; the lead reviews and wires them.
 - Ours, later: the same throw on vehicles (cars, tanks, helicopters) and the weapon yank.
+
+## 2026-10-11 Finisher takes: the focus bars held full, no finisher yet
+
+- Hook: new spec action `copy <dst> <src> <size>` (harness/hook README): game memory copied at a hook's entry.
+  re/specs/enemyreact/focus.spec uses it on FocusAvailable 0x10f2b60 to copy each bar's max over its fill (four
+  (fill, max) pairs at HeroSpiderAssaultManager +0xe8) and records the manager and AddFocus 0x10f1ed0.
+- fight.py: a target whose actor is not upright (up y < 0.8) is down and skipped (defeated, webbed enemies keep their
+  WAMTarget with flags 0x43000); the nearest target is the one with the least horizontal distance + 2 x height
+  difference, and no reach is met across more than 2.5 m of height (the hero stood on a roof beside a downed enemy
+  with the live ones 19 m away on the ground).
+- dev/finisher-3 (plan x, finisher, x*2, finisher, x*3, finisher, finisher, x, finisher; focus.spec + picks.spec +
+  state.spec; 10714 frames): bars 100/100 x 3 throughout; after the first hit's AddFocus (frame 12092, amounts 3
+  and 2) the manager's +0x110 = 2 and the combo count +0x118 = 3. Y+B (pad 0xa000, 9 frames) at record frames
+  ~12573 (AlertedIdle, a standing enemy 2.9 m away), ~12891, ~12972 and ~13094 started no state and no WAM move
+  (wam_start only on the X presses: 11955, 12819, 13020). Peter died at 13078. The hook's HUD shows three full bars.
+  So the active finisher has a gate besides the bars and the combo count; not found yet. dev/finisher-1 and -2
+  (same result, walking to a downed enemy) are deleted.
+- fight.log's step frames are about 40 frames behind the recording's (the tail's last parsed frame).
