@@ -417,3 +417,22 @@ Local's OnEnter / OnExit, CheckTransitions, vf25, vf60, batch A, the step row 0x
 +0x698), gadgets/shot.spec, enemyreact/health.spec and testset/state.spec. The first air shot enters
 HeroStateAirFire at frame 3803, 19 frames into the jump. Next: the state in the air driver (HostAir has the pattern:
 Processor::MeleeAir for the windup), checked by a replay of this take.
+
+## 2026-10-11 (16) the user's feedback folder, batch 1, and what the side by sides showed
+
+The user asked for videos of finished work in `~/Desktop/trevorswing-feedback/` (side by sides where MSM2 has an
+original; only what is truly done). Tools: `harness/fight.py --video` (new: video.mkv of an MSM2 take and each step's
+time in it), `combat_check.py`'s combat.mkv, ffmpeg hstack (MSM2 left, GTA right). MSM2 take dev/feedback-1 (combo,
+finisher at frame 4751, generic yank at 5312, kick throw at 6491, with video).
+Delivered: 01_car_strike_one_hit__gta_only.mp4 (session fb-car-20261011-10*: one X press, the car thrown 53.0 m,
+engine health 0; sheet looked at).
+Held back after looking at each side by side (data/scratch/claude/fb, not delivered):
+- The finisher: MSM2's has a cinematic camera (close-ups, cuts), slow motion and flashes; the host stays on the
+  follow camera at full speed. Next: the finisher's camera and time scale.
+- The kick throw at 1.8 m: the GTA camera jumps to a close-up of Trevor for a moment at the throw's start (not seen
+  at 3 m and 5 m). The state's camera calls are not hosted (syncedthrow.h).
+- The melee: no usable MSM2 reference: in peter_motorpool the fight ends up between crates with the camera inside
+  Peter. A reference needs an open spot (another save, or steering fight.py away from clutter).
+- The vehicle spin (session fb-spin-*, a blista and a rhino): both lift and are thrown, Trevor stands idle
+  throughout. Next: the hero's throw animation on it.
+- The wall stick: no web on the body or the wall.
