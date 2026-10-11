@@ -45,7 +45,14 @@ struct ReplayEnv : SyncedEnv {
   void* ComponentFromList(const void*, uint32_t) override { return nullptr; }
   void* ComponentFromTable(const void*, uint32_t) override { return nullptr; }
   bool QueryTag(void*, uint32_t) override { return false; }
-  void UpdateParticipant(SyncedAnimManager&, Participant&) override {}
+  bool ParticipantReady(SyncedAnimManager&, const uint8_t*) override { return false; }
+  void AdjustParticipant(SyncedAnimManager&, const uint8_t*, Participant&) override {}
+  Mat4 ActorMatrix(const uint8_t*) override { return kIdentity; }
+  bool PlatformQuery(Vec3*) override { return false; }
+  Vec3 PlatformPoint(void*, const Vec3& p) override { return p; }
+  Vec3 PlatformDir(void*, const Vec3&, const Vec3& d) override { return d; }
+  float ConfigRange(const uint8_t*, const uint8_t*, uint32_t) override { return -1.0f; }
+  void RootDelta(void*, uint8_t*, float, float) override {}
   void PlaceGuest(SyncedAnimManager&, Participant&) override {}
   void FinishParticipant(SyncedAnimManager&, Participant&) override {}
   void OnParticipant(SyncedAnimManager&, Participant&) override {}

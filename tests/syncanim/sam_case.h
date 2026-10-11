@@ -60,6 +60,7 @@ inline void setup(Rng& r) {
     put<uint32_t>(w.owner + o, uint32_t(r.next()));
     for (auto& e : w.ents) put<uint32_t>(e + o, uint32_t(r.next()));
   }
+  for (auto& e : w.ents) put<uint64_t>(e, r.chance(80) ? uint64_t(w.actorObj) : 0);  // the update reads the object's scale
   w.actorObj[0x5f] = r.chance(85) ? 0 : uint8_t(1 + r.below(255));
   put<uint64_t>(w.owner, r.chance(90) ? uint64_t(w.actorObj) : 0);
   s.slotCount = int(r.below(5));

@@ -321,7 +321,22 @@ struct SyncedEnv {
   // 0x28cb870(component, tag, 0): a graph state query.
   virtual bool QueryTag(void* component, uint32_t tag) = 0;
   // The update's callees that are not ported yet (each one function of the exe; the host answers them):
-  virtual void UpdateParticipant(SyncedAnimManager& m, Participant& rec) = 0;  // 0x369d6b0
+  // The manager's game-specific virtuals the participant update calls (SyncedAnimManagerGame vf11 / vf12, not ported):
+  virtual bool ParticipantReady(SyncedAnimManager& m, const uint8_t* entity) = 0;                       // 0x16ec510 (+0x58)
+  virtual void AdjustParticipant(SyncedAnimManager& m, const uint8_t* entity, Participant& rec) = 0;   // 0x16ec580 (+0x60)
+  // 0x3967b0(entity, &out): the actor's world matrix, basis rows divided by the scale.
+  virtual Mat4 ActorMatrix(const uint8_t* entity) = 0;
+  // 0x2afa210(participant + 0x14, out): a platform query; writes *out and returns true on success (the first argument is unused).
+  virtual bool PlatformQuery(Vec3* out) = 0;
+  // 0x3533c10(platform component, &out, &p) / 0x3533ae0(platform component, &out, &p, &d): a point and a direction through the
+  // moving platform's transform.
+  virtual Vec3 PlatformPoint(void* platform, const Vec3& p) = 0;
+  virtual Vec3 PlatformDir(void* platform, const Vec3& p, const Vec3& d) = 0;
+  // 0x3257000(entity, graph owner record, hash): a clip range's start from the config (-1 without).
+  virtual float ConfigRange(const uint8_t* entity, const uint8_t* owner, uint32_t hash) = 0;
+  // 0x28cbd60(component, &block, t0, t1): the root motion of the layer between two clip times; fills the participant's 0x78-byte
+  // block at +0x228 (a quaternion at +4, a point at +0x14).
+  virtual void RootDelta(void* component, uint8_t* block, float t0, float t1) = 0;
   virtual void PlaceGuest(SyncedAnimManager& m, Participant& rec) = 0;         // 0x36a4db0
   virtual void FinishParticipant(SyncedAnimManager& m, Participant& rec) = 0;  // 0x36a4530
   virtual void OnParticipant(SyncedAnimManager& m, Participant& rec) = 0;      // the manager's vf +0x50
@@ -384,6 +399,9 @@ bool ApplyPending(SyncedAnimManager& m, bool restart, SyncedEnv& env);       // 
 // manager's vf +0x50 are SyncedEnv calls until they are ported.
 constexpr uint32_t kSyncedAnimComponent = 0xba9e3a0;  // the owner's component the tag query asks (0x14ba9e3a0)
 void Update(SyncedAnimManager& m, float dt, SyncedEnv& env);
+// 0x369d6b0 (m, participant): the participant's transform: clip time and limit, the world transform from the actor matrix (or
+// the platform-carried locator for a pending join), the root motion block and the game's adjustment.
+void UpdateParticipant(SyncedAnimManager& m, Participant& rec, SyncedEnv& env);
 // 0x36a42f0 (m, participant, graph owner or null, force): the participant's two locators at its clip times.
 void UpdateLocators(SyncedAnimManager& m, Participant& rec, const uint8_t* ent, bool force, SyncedEnv& env);
 

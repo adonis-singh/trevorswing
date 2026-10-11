@@ -134,8 +134,8 @@ inline Script& S() {
 
 enum Id : int {
   kResolve = 1, kGraphHandle, kLookupOwner, kInstance, kSetTag, kJoint, kSyncFlag, kIterBegin, kIterNext, kModInit,
-  kModSolve, kThread, kCurInst, kSetRate, kReleaseGraph, kEntity, kLayerTime, kCompTag, kFromList, kFromTable, kQuery, kUpdPart, kPlace, kFinish, kOnPart, kLayerDur, kLayerRate, kSetLayerTime,
-  kBegin, kEvents_, kPose, kCtor, kEvVf50, kEvVf48, kEvVf38, kDeser, kDtorA, kDtorB, kHints, kEvFill, kAppend, kEntryAt,
+  kModSolve, kThread, kCurInst, kSetRate, kReleaseGraph, kEntity, kLayerTime, kCompTag, kFromList, kFromTable, kQuery, kPlace, kFinish, kOnPart, kLayerDur, kLayerRate, kSetLayerTime,
+  kBegin, kEvents_, kPose, kCtor, kEvVf50, kEvVf48, kEvVf38, kDeser, kDtorA, kDtorB, kHints, kEvFill, kAppend, kEntryAt, kReady, kAdjust, kActorM, kPlatQ, kPlatP, kPlatD, kRange, kRoot,
 };
 
 inline uint32_t bits(float f) { return __builtin_bit_cast(uint32_t, f); }
@@ -261,12 +261,6 @@ MSABI inline bool s_query(void* comp, uint32_t tag, uint8_t zero) {
   s.put(tag);
   s.put(zero);
   return (s.ans(kQuery) & 1) != 0;
-}
-MSABI inline void s_updPart(void* m, void* rec) {
-  Script& s = S();
-  s.call(kUpdPart);
-  s.put<uint64_t>(uint64_t(m));
-  s.put<uint64_t>(uint64_t(rec));
 }
 MSABI inline void s_place(void* m, void* rec) {
   Script& s = S();
@@ -460,6 +454,95 @@ MSABI inline uint8_t* s_entryAt(void* prius, uint32_t index) {
   s.put(index);
   return s.w->entries[index % 8];
 }
+// ---- the participant update's engine calls ---------------------------------------------------------------------------
+inline Mat4 ActorMatrixAnswer() {
+  Script& s = S();
+  uint32_t v[16];
+  for (auto& x : v) x = uint32_t(s.ans(kActorM));
+  Mat4 m;
+  std::memcpy(&m, v, sizeof m);
+  return m;
+}
+inline Vec3 Vec3Answer(int id) {
+  Script& s = S();
+  const uint32_t a = uint32_t(s.ans(id)), b = uint32_t(s.ans(id)), c = uint32_t(s.ans(id));
+  return {__builtin_bit_cast(float, a), __builtin_bit_cast(float, b), __builtin_bit_cast(float, c)};
+}
+inline float RangeAnswer() {
+  Script& s = S();
+  const uint64_t a = s.ans(kRange);
+  if ((a & 7) == 0) return -1.0f;
+  if ((a & 15) == 1) return __builtin_bit_cast(float, uint32_t(a >> 8));
+  if ((a & 15) == 2) return ld<float>(s.w->mgr + 0x4c + 0x344 * ((a >> 8) % 3) + 0x330);  // a participant's clip time: the equality
+  return -0.2f + 1.7f * float((a >> 40) * 0x1p-24);
+}
+inline void RootAnswer(uint8_t* block) {
+  Script& s = S();
+  for (int o = 0; o < 0x78; o += 4) put<uint32_t>(block + o, uint32_t(s.ans(kRoot)));
+}
+MSABI inline uint64_t s_ready(void* m, const uint8_t* ent) {
+  Script& s = S();
+  s.call(kReady);
+  s.put<uint64_t>(uint64_t(m));
+  s.put<uint64_t>(uint64_t(ent));
+  return s.ans(kReady) & 1;
+}
+MSABI inline void s_adjust(void* m, const uint8_t* ent, uint8_t* rec) {
+  Script& s = S();
+  s.call(kAdjust);
+  s.put<uint64_t>(uint64_t(m));
+  s.put<uint64_t>(uint64_t(ent));
+  s.put<uint64_t>(uint64_t(rec));
+  // the game's adjustment moves the shift (+0x19c) by an answer: both sides do the same
+  for (int o = 0x19c; o < 0x1a8; o += 4) put<uint32_t>(rec + o, uint32_t(s.ans(kAdjust)));
+}
+MSABI inline Mat4* s_actorMatrix(const uint8_t* ent, Mat4* out) {
+  Script& s = S();
+  s.call(kActorM);
+  s.put<uint64_t>(uint64_t(ent));
+  *out = ActorMatrixAnswer();
+  return out;
+}
+MSABI inline bool s_platQuery(const void*, Vec3* out) {
+  Script& s = S();
+  s.call(kPlatQ);
+  const bool ok = (s.ans(kPlatQ) & 1) != 0;
+  if (ok) *out = Vec3Answer(kPlatQ);
+  return ok;
+}
+MSABI inline Vec3* s_platPoint(void* comp, Vec3* out, const Vec3* p) {
+  Script& s = S();
+  s.call(kPlatP);
+  s.put<uint64_t>(uint64_t(comp));
+  s.put(*p);
+  *out = Vec3Answer(kPlatP);
+  return out;
+}
+MSABI inline Vec3* s_platDir(void* comp, Vec3* out, const Vec3* p, const Vec3* d) {
+  Script& s = S();
+  s.call(kPlatD);
+  s.put<uint64_t>(uint64_t(comp));
+  s.put(*p);
+  s.put(*d);
+  *out = Vec3Answer(kPlatD);
+  return out;
+}
+MSABI inline float s_range(const uint8_t* ent, const uint8_t* owner, uint32_t hash) {
+  Script& s = S();
+  s.call(kRange);
+  s.put<uint64_t>(uint64_t(ent));
+  s.put<uint64_t>(uint64_t(owner));
+  s.put(hash);
+  return RangeAnswer();
+}
+MSABI inline void s_rootDelta(void* comp, uint8_t* block, float t0, float t1) {
+  Script& s = S();
+  s.call(kRoot);
+  s.put<uint64_t>(uint64_t(comp));
+  s.put(bits(t0));
+  s.put(bits(t1));
+  RootAnswer(block);
+}
 MSABI inline void s_hints(void* m) {
   S().call(kHints);
   S().put<uint64_t>(uint64_t(m));
@@ -622,12 +705,6 @@ struct PortEnv : SyncedEnv {
     s.put<uint8_t>(0);
     return (s.ans(kQuery) & 1) != 0;
   }
-  void UpdateParticipant(SyncedAnimManager& m, Participant& rec) override {
-    Script& s = S();
-    s.call(kUpdPart);
-    s.put<uint64_t>(uint64_t(&m));
-    s.put<uint64_t>(uint64_t(&rec));
-  }
   void PlaceGuest(SyncedAnimManager& m, Participant& rec) override {
     Script& s = S();
     s.call(kPlace);
@@ -768,6 +845,65 @@ struct PortEnv : SyncedEnv {
     s.put<uint64_t>(0);
     PoseAnswer(out);
   }
+  bool ParticipantReady(SyncedAnimManager& m, const uint8_t* ent) override {
+    Script& s = S();
+    s.call(kReady);
+    s.put<uint64_t>(uint64_t(&m));
+    s.put<uint64_t>(uint64_t(ent));
+    return (s.ans(kReady) & 1) != 0;
+  }
+  void AdjustParticipant(SyncedAnimManager& m, const uint8_t* ent, Participant& rec) override {
+    Script& s = S();
+    s.call(kAdjust);
+    s.put<uint64_t>(uint64_t(&m));
+    s.put<uint64_t>(uint64_t(ent));
+    s.put<uint64_t>(uint64_t(&rec));
+    for (int o = 0x19c; o < 0x1a8; o += 4) put<uint32_t>(rec.raw + o, uint32_t(s.ans(kAdjust)));
+  }
+  Mat4 ActorMatrix(const uint8_t* ent) override {
+    Script& s = S();
+    s.call(kActorM);
+    s.put<uint64_t>(uint64_t(ent));
+    return ActorMatrixAnswer();
+  }
+  bool PlatformQuery(Vec3* out) override {
+    Script& s = S();
+    s.call(kPlatQ);
+    const bool ok = (s.ans(kPlatQ) & 1) != 0;
+    if (ok) *out = Vec3Answer(kPlatQ);
+    return ok;
+  }
+  Vec3 PlatformPoint(void* comp, const Vec3& p) override {
+    Script& s = S();
+    s.call(kPlatP);
+    s.put<uint64_t>(uint64_t(comp));
+    s.put(p);
+    return Vec3Answer(kPlatP);
+  }
+  Vec3 PlatformDir(void* comp, const Vec3& p, const Vec3& d) override {
+    Script& s = S();
+    s.call(kPlatD);
+    s.put<uint64_t>(uint64_t(comp));
+    s.put(p);
+    s.put(d);
+    return Vec3Answer(kPlatD);
+  }
+  float ConfigRange(const uint8_t* ent, const uint8_t* owner, uint32_t hash) override {
+    Script& s = S();
+    s.call(kRange);
+    s.put<uint64_t>(uint64_t(ent));
+    s.put<uint64_t>(uint64_t(owner));
+    s.put(hash);
+    return RangeAnswer();
+  }
+  void RootDelta(void* comp, uint8_t* block, float t0, float t1) override {
+    Script& s = S();
+    s.call(kRoot);
+    s.put<uint64_t>(uint64_t(comp));
+    s.put(bits(t0));
+    s.put(bits(t1));
+    RootAnswer(block);
+  }
   uint8_t* AppendEntry(void* prius) override {
     Script& s = S();
     s.call(kAppend);
@@ -825,7 +961,12 @@ inline void patch_engine() {
   e.patch_jump(0x29bea20, (void*)&s_fromList);
   e.patch_jump(0x29bd860, (void*)&s_fromTable);
   e.patch_jump(0x28cb870, (void*)&s_query);
-  e.patch_jump(0x369d6b0, (void*)&s_updPart);
+  e.patch_jump(0x3967b0, (void*)&s_actorMatrix);
+  e.patch_jump(0x2afa210, (void*)&s_platQuery);
+  e.patch_jump(0x3533c10, (void*)&s_platPoint);
+  e.patch_jump(0x3533ae0, (void*)&s_platDir);
+  e.patch_jump(0x3257000, (void*)&s_range);
+  e.patch_jump(0x28cbd60, (void*)&s_rootDelta);
   e.patch_jump(0x36a4db0, (void*)&s_place);
   e.patch_jump(0x36a4530, (void*)&s_finish);
   e.patch_jump(0x28ce990, (void*)&s_compTag);
@@ -863,6 +1004,8 @@ inline void init_modifier_vtable(World& w) {
   w.modVt[0x60 / 8] = (const void*)&s_modSolve;
   std::memset(w.mgrVt, 0, sizeof w.mgrVt);
   w.mgrVt[0x50 / 8] = (const void*)&s_onPart;
+  w.mgrVt[0x58 / 8] = (const void*)&s_ready;
+  w.mgrVt[0x60 / 8] = (const void*)&s_adjust;
 }
 
 }  // namespace sam

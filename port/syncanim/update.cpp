@@ -28,7 +28,7 @@ void Update(SyncedAnimManager& m, float dt, SyncedEnv& env) {
     m.flags &= 0xfd;
   }
   for (Participant* p = m.part; p != m.part + m.count; ++p) {
-    env.UpdateParticipant(m, *p);
+    UpdateParticipant(m, *p, env);
     UpdateLocators(m, *p, nullptr, false, env);
   }
   SelectAnchor(m, env);
