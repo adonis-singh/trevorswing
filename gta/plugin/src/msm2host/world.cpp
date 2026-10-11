@@ -664,8 +664,8 @@ void GtaWorld::hitPed(const PedHit& h) {
 }
 
 // STAND-IN for what a web hit shows on a ped (the web shell, the react graph's web nodes and BotStateWallStuck are
-// not hosted: claude-webshooter). The web status itself is MSM2's tracker (HostWebShooter). A hit staggers the ped;
-// a webbed ped with a wall within kWallStick metres along the shot is put against the wall and held there, else it
+// not hosted: claude-webshooter). The web status itself is MSM2's tracker (HostWebShooter). A hit below the limit
+// shows nothing (it puts the ped in the fight); a webbed ped with a wall within kWallStick metres along the shot is put against the wall and held there, else it
 // lies wrapped (GTA's ragdoll), for the effect's time.
 namespace {
 constexpr float kWallStick = 2.5f;
@@ -674,7 +674,6 @@ constexpr float kWallStick = 2.5f;
 void GtaWorld::webImpact(int ped, const Vec3&) {
     if (!ENTITY::DOES_ENTITY_EXIST(ped) || PED::IS_PED_DEAD_OR_DYING(ped, true) || taken_.count(ped)) return;
     struck_.insert(ped);
-    if (!webbedUntil_.count(ped)) PED::SET_PED_TO_RAGDOLL(ped, 300, 600, 0, false, false, false);
 }
 
 void GtaWorld::webbed(int ped, const Vec3& dir, float seconds) {
