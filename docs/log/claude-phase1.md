@@ -190,3 +190,17 @@ Kept game (combat_check.py --button RB --dist 7 --presses 5 --gap 0.4; sheets lo
 stagger of the first cut knocked the ped down after one hit, the next shots passed over it and it stood up again
 (no webbing): removed, a hit below the limit shows nothing. webstatus-2: the ped stands through two hits and goes
 down on the third (the tracker's limit) and stays down to the end of the 3.6 s sheet. No fatal.
+
+## 2026-10-11 (6) the web spin of a vehicle (ours)
+
+CrossGame::spinStart / spinFrame (gta/plugin/src/msm2host/crossgame.cpp), ours, no MSM2 original (AGENTS.md "the same
+spin on people and vehicles including tanks helicopters"): the entity rises to 2.2 m above Trevor's origin and circles
+him at its grab distance (at least half its length + 2.5 m), the turn rate ramping to 6.5 rad/s over 0.7 s; after 1.5
+turns it is let go along the camera's forward (42 m/s and 7 up) when its path points there, a vehicle wrecked as it
+leaves. It follows its point on the circle by velocity, so GTA's physics hits what is in the way. For now it is
+started by the ctl command `web_spin ENTITY`; the hero's side (MSM2's yank and throw states) is not wired to it.
+
+Kept game, gta/harness/spin_check.py (sessions spin-1, spin-rhino, spin-maverick; sheets looked at): a Blista, a Rhino
+and a Maverick each circle him for about 1.2 s and are thrown once (engine health 0 or below). In the walled plaza the
+Blista ends 17.7 m away, the Rhino 10.0 m after going through the yellow wall's corner and a lamp post, the Maverick
+11.2 m: the throws are stopped by the plaza, not measured in the open yet. Trevor stands in idle throughout.
