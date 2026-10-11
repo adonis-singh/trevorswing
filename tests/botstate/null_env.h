@@ -45,6 +45,11 @@ struct NullEnv : msm2::botstate::WallEnterEnv {
   void FilterRelease(uint8_t*) override { ++unanswered; }
   const uint8_t* CastRay(uint8_t*, const uint8_t*, const Vec3*, float, uint8_t, const char*) override { return ++unanswered, nullptr; }
   const uint8_t* CastSweep(uint8_t*, const uint8_t*, const Vec3*, const Vec3*, float, uint8_t, const char*) override { return ++unanswered, nullptr; }
+  const msm2::Mat4* AnimJointMatrix(const uint8_t*, uint8_t*, uint32_t) override { return ++unanswered, nullptr; }
+  uint8_t* CreateWebPatch(uint32_t, uint32_t, const float*, const Vec3*, uint32_t, uint32_t, uint32_t, uint8_t) override { return ++unanswered, nullptr; }
+  void AttachObject(const uint8_t*, bool, uint32_t) override { ++unanswered; }
+  void Vf29bd730(uint32_t*) override { ++unanswered; }
+  void LeaveState(msm2::botstate::WallStuck*) override { ++unanswered; }
   void BaseOnEnter(const uint8_t*) override {}
   const uint8_t* JointRecord(const uint8_t*, int32_t) override { return nullptr; }
   const void* ComponentVf48(const uint8_t*) override { return nullptr; }
