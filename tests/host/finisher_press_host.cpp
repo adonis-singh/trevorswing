@@ -175,12 +175,17 @@ void Scenario(const char* const* argv) {
     // 1. Y+B with full bars and a living ped in front.
     {
         Rig r(argv);
+        Check(std::fabs(r.wam.finisher().focus().fill(0) - 10.38f) < 1e-4f && r.fullBars() == 0, "the hero starts with the save's bars (10.38 of the first)");
         r.fillBars(3);
         Check(r.fullBars() == 3, "the bars are full (3 of 3)");
         const msm2::finisher::Tracker* t = r.wam.finisher().trackerOf(r.wam.actorOf(r.wam.pedHandle(7)));
         Check(t != nullptr, "the ped has a WAMFinisherStateTracker");
         Check(t && (t->at<uint8_t>(msm2::finisher::Tracker::kState) & 1), "the tracker says possible (0xfc4a40 with the image's switches)");
         Check(t && t->at<uint32_t>(msm2::finisher::Tracker::kLevel) == 1, "level 1 (the standard enemy's one bar)");
+        float scale = 0;
+        const uint64_t actor = r.wam.actorOf(r.wam.pedHandle(7));
+        Check(r.wam.finisher().damageScale(actor, &scale) && scale == 100.0f, "the damage scale of a healthy ped: percent 1 x the health span 100 (0xfc4440)");
+        Check(r.wam.finisher().canFinish(actor, 1) && !r.wam.finisher().canFinish(actor, 0), "CanFinish: one bar yes, none no (level 1)");
         const Pick p = Press(r, kY | kB, 12);
         std::printf("      Y+B picked %s (frame %d)\n", p.name.c_str(), p.frame);
         Check(p.found && IsFinisher(p.name), "Y+B with full bars picks a Finisher action");
@@ -253,6 +258,15 @@ void Scenario(const char* const* argv) {
         r.frame(0);
         const Pick p = Press(r, kY | kB, 12);
         Check(!p.found || !IsFinisher(p.name), "a dead ped: no finisher");
+        Check(!r.wam.finisher().canFinish(r.wam.actorOf(r.wam.pedHandle(7)), 3), "the dead ped's tracker is not possible (0xfc4a40: dead health)");
+    }
+    {
+        Rig r(argv);
+        r.peds[0].botFlags = 0x20000;  // kActiveFinisherImmune
+        r.fillBars(3);
+        r.frame(0);
+        const Pick p = Press(r, kY | kB, 12);
+        Check(!p.found || !IsFinisher(p.name), "a ped immune to active finishers (WAMTarget flag 0x20000): no finisher");
     }
     // 5. Y alone, B alone.
     for (const uint16_t b : {kY, kB}) {

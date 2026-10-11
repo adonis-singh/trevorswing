@@ -205,3 +205,40 @@ What a finisher asks, as the code answers it (all of it ported and oracle-checke
   DamageMultiplierWhenFull goes to a DamageModMultOutgoing component (created on first use), RageMeterMultiplier to the rage meter, AbilityCooldownRate
   to the cooldown, and messages 0xaa419fdb / 0xea3937ca / 0x89510a93 / 0x2285f3b0 / 0xddb02caa / 0x9190f51f / 0xbeee89b7 fire (docs/log/claude-finisher.md).
   A finisher is SpendFocus(-100 x level, 10, "Used Finisher"). The resets 0x10f2d50 / 0x10f3130 empty the bars and add the saved amount / an amount.
+
+## Round two: from the decisions to a move the host can start
+
+What a Y+B press does on the host now (gta/plugin/src/msm2host/finisher_host.cpp, wam.cpp; test `finisher_press_host`):
+
+1. **The chord** is the real button cache's: data/gta/tuning/buttons.tbc holds MSM2's HeroButtonCache with slot 9 = kActiveFinisher
+   0x80012eae bound to B+Y (ids 6 and 8; the slot record's action hash is at +0x20). The picker's slot 6 (action 0x80012eae, ported
+   in port/wam/picker.cpp) buffers kind 6 when it fires. Nothing was added to the host's input. One conflict outside it: host.cpp took Y
+   near a vehicle as GTA's enter-vehicle intent; with B held it no longer does (a Y a frame before B still enters).
+2. **The keep check** (0xfcba1e: no ability lock 0x38 / 3 and InCombo) is the ported picker's; InCombo is the hero's full bars +0x118 (the
+   focus manager's), so a press with less than one full bar is dropped. The target pick (SelectFinisher 0xfaded0 in port/wamtarget,
+   TP_Valid's tracker test through `World::FinisherAllowed` = CanFinish 0xfc4580) and the lock-on update's query (0xfbbe70 with query flags
+   0x2c4, now hosted: `UserHost::LockQuery` runs `PickerQuery`) were already ported; the host supplies the tracker.
+3. **The graph** runs ButtonType (kActiveFinisher) -> CanDoFinisherOnTarget 0xfd7700 -> HeroLocationType -> TargetLocationType ->
+   HasComboTag -> CanFinisherKillTarget 0xfd7770 -> the Finisher action. Both finisher nodes were NotPorted; they are the handlers
+   `CanDoFinisherOnTarget` / `CanFinisherKillTarget` in port/wam/nodes.cpp over `finisher::NodeCanDo` / `NodeCanKill` (the WAMTarget
+   +0x6c handle through `TrackerEnv::Resolve`), reaching the tracker through the new `wam::World::FinisherEnv()` (null by default: a graph
+   that reaches the nodes in a world without finishers throws).
+4. **The start**: the melee manager's 0x10b87a0 calls MoveStarted 0xfba4f0 (ported), whose spend is `SpendFocus(-100 x level)` =
+   `AddFocus(manager, amount, 10)` through `HostFinisher::spend`; the target's level is the tracker's 0xfc4500. The hit window's
+   0xfba930 and the end's 0xfba8e0 were `notHosted`; they are ported now (`wamuser::FinisherHit` / `FinisherEnd`, oracle 1M; the part
+   of FinisherHit that continues with the ChainFinisherPerk's depth is not ported and throws).
+5. **Not found, stand-ins**: see the header of finisher_host.h. The one that matters for the next take: the finisher actions' HeroStateType
+   (`[def+0x258]`, read unguarded by TM vf45 0x1108c30 at 0x1108e52) is null in the twam although MSM2 started HeroStateMeleeSynced for
+   FinisherGround in dev/finisher-4 (the focus spend and the state enter are in the same frame); so the loaded def holds an object whose
+   type hash is none of the special states. The host gives these actions a zeroed WAMHeroStateType_Synced (wam.cpp). The stealth takedown
+   actions are the same case (docs/re above), left alone.
+
+**Callers of AddFocus 0x10f1ed0** (the labels are the reason strings each passes in r9): 'Used Finisher' (0xfba8ac, MoveStarted), 'Invis
+Motion' (0x10b2362, 0x10b2c27: invisibility upkeep), 'Rage Mode Start' (0x10d10b4), 'Used Ability' (0x10ed98e), 'Focus Heal' (0x10f3653),
+'Ammo Crafting' (0x115e552), 'Script' (0x11911ad, the SpiderAssaultAdjustMeterAction), 'HeroStateDashBaseLocal' (0x12caa9e), 'Dive'
+(0x12d5326), 'Swing Jump Exit' (0x1330f1c), 'Swing Corner' (0x1385391), 'Zip Launch Exit' (0x13a7142), 'Wingsuit Glide' (0x1440b92),
+'AdrenalinePerk' (0x1569f4c), 'BonusFocusOnSpecificAttackPerk' (0x156f0fa); the resets 0x10f2d50 / 0x10f3130 and 0x10f2f50 (sets the used
+bars) are in the manager. The hit / kill reward is **0x1093480(hero cache, reward kind, ...)** -> 0x1093820 (the amount from
+HeroSpiderAssaultConfig.Energies and the kind), then AddFocus at 0x1093535 with flags 2 or 0 (| 0x20); dev/finisher-4's hit (frame 4124)
+was `AddFocus(3.0, flags 0)`. 0x1093480 is not ported; the host uses Energies.MeleeDefault / DefaultKill straight (finisher_host.h).
+The decay 0x10f41f0 (a negative AddFocus over time, by the hero's config +0x1d8 / +0x1dc) is not hosted either.
