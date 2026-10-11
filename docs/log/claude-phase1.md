@@ -227,3 +227,15 @@ plaza's yellow wall; the wall's distance from the ctl `ray`), session webwall-*:
 status enemy_bots=<ped>:3 (HitReact, held), no fatal. Sheet looked at, one frame enlarged: the ped hangs on the wall
 head down, feet up, about a metre above the ground, and stays there. Whether MSM2's tall-wall pose is head down is not
 checked (the take's hunter is stuck low against a generator).
+
+## 2026-10-11 (8) the web spin from the pad
+
+Ours: Y held 0.5 s while the hero is settled in Idle / Run with a vehicle within 45 m and 20 degrees of the camera's
+forward starts the web spin on it (Host, after the traversal step; CrossGame::aimedVehicle), a line drawn from his
+right hand to it while it spins (a stand-in for the web). A ped in front takes Y first (MSM2's web strike / yank), and
+Y within 3 m of a vehicle is still GTA's "enter" (the host's existing rule), so the spin is for vehicles he does not
+stand next to. No hero animation yet (MSM2's yank / throw states are not hosted).
+
+Kept game restarted clean (the plaza was full of earlier runs' wrecks: every Y there was "enter vehicle"; the check
+scripts now delete what they spawn). spin_check.py --pad --dist 9 (session spin-pad-*): Y held 0.8 s -> spinning=1,
+the Blista circles him and is thrown once, engine health 0, ends 18.3 m away (the plaza's structures stop it).
