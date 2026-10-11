@@ -184,15 +184,6 @@ Pick Press(Rig& r, uint16_t buttons, int frames) {
 bool IsFinisher(const std::string& n) { return n.rfind("Finisher", 0) == 0; }
 
 void Scenario(const char* const* argv) {
-    // 0. The play gate (traversal.h g_finishers): off, full bars and a ped in front pick nothing.
-    {
-        Rig r(argv);
-        r.fillBars(3);
-        msm2host::g_finishers = false;
-        const Pick p = Press(r, kY | kB, 12);
-        Check(!(p.found && IsFinisher(p.name)), "with the gate off Y+B picks no Finisher action");
-        msm2host::g_finishers = true;
-    }
     // 1. Y+B with full bars and a living ped in front.
     {
         Rig r(argv);

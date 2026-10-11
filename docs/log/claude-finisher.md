@@ -338,3 +338,25 @@ move. That hit is the next port. Until it is hosted the finisher is gated off in
 HostWam's FinisherAllowed; finisher_press_host checks the gate): full bars and Y+B would otherwise hand back to GTA.
 Take dev/finisher-5 is recorded for it with re/specs/enemyreact/finisher_impact.spec (the impact manager's Init, kind,
 fire, 0xaf9be0, 0xaf55e0, 0xaf61f0) and finisher_tracker.spec.
+
+### Lead review of round three, and the finisher live (2026-10-11)
+Reran anim_impact_oracle (1M cases, 4,485,863 checks, 0 mismatches), finisher_impact_replay on dev/finisher-5 (2,232,
+0), anim_impact_replay (12,193, 0), finisher_press_host (PASS). Four mutants of my own at 300k cases, all caught: the
+no-target hit's code 1 / 2 swapped (26,765 mismatches), `nt < t` for `nt <= t` (10), `count > 0` for `count > 1` in
+the hit (11,814), kind 6 dropped from the impact hit (51,262).
+
+Live in GTA (`combat_check.py --peds 1 --presses 1 --button Y,B --hold 0.15 --focus 300 --dist 1.8 --shot-gap 0.12
+--shot-from 0.3`):
+- finisher-gta-20261011-091952, round three as delivered: `melee_synced:245`, no fatal, the ped dead at 4.50 s, but the
+  ped stood idle (bot phase Waiting) until the clip's impact at 1.38 s: the host joined the guest at the impact.
+- MSM2 sends the first hit (code 1) at the clip's NoTargetTime, 0.25 s (dev/finisher-5 frame 4344, 12 frames after the
+  start). HostMeleeSynced now joins the guest at the move's first hit (joinTime: the impact manager's +0x1178 when
+  it has one, else the first impact) and aligns the hero for that time.
+- finisher-gta-20261011-09* after it: `idle:44 melee_synced:256 idle:52`, the ped joined 54 frames in
+  (react_kill_v26 against the hero's kill_v26) and dead at 4.63 s, no fatal. Sheet looked at (36 frames, 0.12 s
+  apart): Trevor closes in and takes hold, vaults over the ped's shoulders, kicks it from behind, the ped is knocked
+  forward and reels away while he lands and recovers.
+The play gate (g_finishers) is removed with this: the path runs. Bars still fill at the stand-in rate (3 a hit, 2 more
+a kill). Not checked live: air finishers, a non-kill finisher, the finisher's camera against MSM2's, its sound and
+rumble; whether MSM2 starts the target's reaction exactly at the code 1 request has no recorded bot-side evidence (the
+take hooks hero states only).

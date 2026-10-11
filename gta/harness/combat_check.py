@@ -83,7 +83,6 @@ def main() -> None:
                 dead_at[p] = time.time() - t0
 
     if a.focus:
-        g.send("finishers 1")
         g.send(f"focus {a.focus}")
         time.sleep(0.3)
     for n in range(a.presses):

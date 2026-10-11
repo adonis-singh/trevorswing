@@ -668,7 +668,7 @@ struct HostWam::TargetWorld final : wt::World, wt::ContextWorld {
         const uint8_t* u = reinterpret_cast<const uint8_t*>(&o.user_);
         return (u[0x16d] & 1) && u[0xb8];
     }
-    bool FinisherAllowed(wt::Actor a, uint32_t level) override { return g_finishers && o.fin_->canFinish(a, level); }
+    bool FinisherAllowed(wt::Actor a, uint32_t level) override { return o.fin_->canFinish(a, level); }
     // HeroRangedTargetProcessor 0x10ddb10: the host has no ranged target processor; its answer for a handle it does not
     // track is 0. It is read only with a filter key and a WAMTarget, where it gates the bias blocks (zero on a ped).
     float RangedValue(uint32_t) override { return 0.0f; }

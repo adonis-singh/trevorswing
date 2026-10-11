@@ -298,10 +298,6 @@ constexpr int kLethalDamage = 10000;
 // The one-hit rule; the ctl command `one_hit 0` turns it off for comparisons with MSM2 references, whose enemies
 // survive a hit (then a hit does the packet's damage and the kill check asks GTA's health).
 inline bool g_oneHit = true;
-// The active finisher (Y+B) is off in play until its impact path is hosted: the first live press stopped at the impact
-// manager's no-target hit (0xaf9be0 / 0xaf55e0, not ported; docs/log/claude-finisher.md "Lead review of round two"). The
-// ctl command `finishers 1` turns it on for checks; the gate goes when the path is hosted.
-inline bool g_finishers = false;
 // A focus amount the ctl command `focus` asks for: added to the hero's bars at the next WAM frame (a check's way to full bars).
 inline float g_focusGain = 0.0f;
 
