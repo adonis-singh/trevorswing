@@ -436,3 +436,13 @@ Held back after looking at each side by side (data/scratch/claude/fb, not delive
 - The vehicle spin (session fb-spin-*, a blista and a rhino): both lift and are thrown, Trevor stands idle
   throughout. Next: the hero's throw animation on it.
 - The wall stick: no web on the body or the wall.
+
+## 2026-10-11 (17) user verdicts on the car strike (feedback folder, batch 1)
+
+- v1 (01_car_strike_one_hit__gta_only.mp4), user: "The video looks good. Can the window not break or something though,
+  the side we kicked it on? The impact itself looks a bit weak".
+- v2 (commit 440805e60: the struck face's glass, three dents, the nearest door, a camera shake; session
+  fb-car-20261011-*, 51.6 m), user: "Yes new vid is way better."
+- Asked, not to be built yet (user: "I am just asking, dont acc make em explode yet"): whether a weakened car could
+  sometimes explode when struck. Answered that it can (the strike reads the vehicle's health before it zeroes it);
+  nothing implemented.
