@@ -1387,7 +1387,10 @@ private:
             const FinisherAnim& finisher = dynamic_cast<FinisherAnim&>(anim_);
             const msm2::assets::Archives& archives = finisher.installArchives();
             const std::vector<std::string> clips = camClips_.forHeroClips(finisher.currentHeroClipAssets());
-            if (clips.empty()) return;  // a move without camera clips: the follow camera stays (MSM2's 0x99ef80 answers 0 too)
+            if (clips.empty()) {  // a move without camera clips
+                std::fprintf(stderr, "animcam: driver %08x: no camera clips beside the %zu hero clip(s) of the current instance\n", cs.driver, finisher.currentHeroClipAssets().size());
+                return;
+            }  // the follow camera stays (MSM2's 0x99ef80 answers 0 too)
             std::vector<CameraClipTrack> tracks;
             for (const std::string& path : clips) {
                 const msm2::assets::AnimClip clip(archives.Extract(path), msm2::assets::AnimClip::Frames::kBulk);
