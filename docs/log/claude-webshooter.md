@@ -275,10 +275,11 @@ Host interface, round four (what the GTA host answers / receives; adds to the se
 BasicBulletMessage) and ShotWebShooterHit(shot, msg, HitEnv) (called by BasicBulletMessage through BulletEnv::Hit). A host that does not run MSM2's own shot objects can skip them and do directly what they do:
 1. On the shot's contact with a ped: build the "Collision" message with HitPosition, HitNormal, HitVelocity (= the shot's velocity), JointIndex (the bone hit), the target handle, FalloffFactor 1, the travelled
    distance (0x866571f), and send it to the shot.
-2. The ped receives one damage packet with: attacker = the shooter, DamageType kWebImpact, Amount 0 (Damage in the config is the web shot's; read ShotDamageData from the install), knockback tier level / amount by
-   distance (normal shot: tier 0, amount 0, kTwitch), StatusData one entry {type 0x15 (the shot's vf0; a headshot 0x2d with amount 100), amount = StatusAmount * 0.. (10; blast 80 / 100)}, KineticMultiplier,
-   the template fields WallStickDistance (0xe4844dab, 2.5 for the blast), ReactType (WebBlast for the blast), HitPauseDuration, and for a headshot field 0x216ac58e, for a passive target 0x5e8211fa; plus
-   HitPosition / HitNormal / HitDirection and the joint.
+2. The ped receives one damage packet with: attacker = the shooter, Type kWebImpact (the DamageData's DamageType), Amount = Damage * the falloff (Damage is not authored in the install's config for the
+   web shot or the blast: the class default, not read), knockback tier by travelled distance (normal shot: kTwitch, amount 0; blast: kSuperFlyBack, amount 1), StatusData one entry {type 0x15 (set by the
+   shot's vf0; 0x2d with amount 100 for a headshot), amount = StatusAmount (10; blast 80 / 100; perfect dodge 30) * the falloff (the config's Falloff.ApplyToStatus = 1) * action +0x38}, KineticMultiplier
+   (blast 1), the template fields WallStickDistance (0xe4844dab, 2.5 for the blast), ReactType (WebBlast for the blast), HitPauseDuration when above 1e-4, for a headshot field 0x216ac58e, for a passive
+   target 0x5e8211fa; plus HitPosition / HitNormal / HitDirection and the joint.
 3. Around it (vf48): the target's StatusEffectTrackerWebbed +0x439 = 1 when amount / limit > 0.65 and the shooter has the web shooter out; "Attack Delay" = max(current, AttackDelay) in its CooldownComponent;
    the shot is flagged 0x20 on a Venom boss; the hit register (WebShooterSplashZonePerk) with the target, the shot, its position and HitNormal.
 4. Around it (vf27): a Kickable target is pushed with the impulse -20 * HitNormal (unless its investigate stimulus is flagged), a Breakable ends the shot; with AlertEnemies, nothing absorbed and not a Bot:
