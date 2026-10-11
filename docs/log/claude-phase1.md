@@ -347,3 +347,30 @@ Noted for the request side (not done): the node's name says MSM2 picks the kick 
 kicks start 0.7 to 1.3 m from the enemy; the host asks for it at any distance), and the synced throw node carries
 AnchorPosType (+0xe0) / AnchorModType (+0xe4), which should replace the take's manager settings in syncedthrow.cpp.
 Take dev/whip-4 recorded for the whip port (web_whip3.spec's target-side hooks; three whips at 3905, 5732, 6345).
+
+## 2026-10-11 (13) the wall-stuck pose resolved: kind 5, the Low classes, the direction tag
+
+Section (11)'s (a) and (b), answered with a probe in enemy_host (a fresh bot graph per request, the tag 0x4548da6 set
+to each known value, the variant and its duration read back; the probe is not kept):
+
+| class | no tag | 0xa97bead5 (the takes' front hit) | North 0x3444af63 | Up 0xfc9d388b | Down 0xc5de725a |
+|---|---|---|---|---|---|
+| React_Webbed_ToWall | c11140cd 0.27 s | bc5c138d 0.03 s | bc5c138d 0.03 s | b96dcc8c 0.43 s | c11140cd 0.27 s |
+| React_Webbed_Wall | 9df2ba17 5.43 s | 82cee5da 0.03 s | 82cee5da 0.03 s | db8e806e 5.87 s | e49c8ae1 6.00 s |
+| React_Webbed_ToWall_Low | 0800f3cd 0.23 s | 0800f3cd 0.23 s | d15c6e91 0.27 s | 0.03 s | 0.03 s |
+| React_Webbed_Wall_Low | 43ea1178 5.97 s | 43ea1178 5.97 s | 39cb863e 6.20 s | 0.03 s | 0.03 s |
+
+The tag picks the variant, the same one every time (no random draw). The tall classes are the Up / Down variants of
+kinds 7 / 8 (BotStateWallStuck's OnEnter sets those tags) and are an empty one-frame clip under a front or back hit;
+the Low classes are the ones with front / North variants, and they are what both takes play (kind 5). So the
+"head down" pose was the tall class's default (= Down) variant, and the two-frame intro was the empty variant under
+the front tag. "Low" is the body's place on the wall (feet on the ground), not the obstacle's height.
+
+Host: HostEnemies::webWall plays kind 5: React_Webbed_ToWall_Low then React_Webbed_Wall_Low, the tag 0xa97bead5
+when the ped faces off the wall, North (and the body turned to the wall, Directions 0x8960f0) when it faces it.
+enemy_host checks both facings: variants 0800f3cd / 43ea1178 and d15c6e91 / 39cb863e, the intro 14 and 16 frames,
+the body 0.165 m off the wall point, PASS. In GTA (session webwall-20261011-07*, RB x5 at a ped 1 m off the plaza
+wall), zoomed from combat.mkv and looked at: the third shot knocks the ped back onto the wall, feet off the ground
+for a moment, then it is held upright against the wall, slumped, arms across its chest, feet on the ground.
+Still the host's own: the request (which ped sticks, the wall point; the kind is always 5), the height, no warp,
+no web shell on the body. Still open from (11): hosting the ported state (c).
