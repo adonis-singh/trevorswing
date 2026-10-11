@@ -9,6 +9,7 @@ Steps (each first walks to within its reach of the nearest target, facing it):
   xalt@G*N     as x@G, the stick held toward the nearest and the second nearest target in turn (a new target per hit)
   xhold        X held 0.5 s (the launcher)                      y / yhold  Y tap (web strike) / held 1.5 s (yank), 8 m
   rb*N         N taps of RB 0.3 s apart (8 m)                   rbhold@S   RB held S (0.9) s (the charged shot), 8 m
+  jumprb@K*N   N times: a jump (A), then K (2) taps of RB 0.3 s apart in the air (the air shot), 8 m
   fight:S      S seconds of combos: walk to the nearest target (4 s at most), four X 0.4 s apart, again (fills the
                focus bar for a finisher)
   whip         Y held 1.6 s with RB pressed 0.9 s in (the Web Whip's weapon yank, on an armed enemy), 8 m
@@ -284,6 +285,12 @@ def main() -> None:
                     tap(B["Y"], 1.5)
                 elif name == "rb":
                     tap(B["RB"]); time.sleep(0.24)
+                elif name == "jumprb":
+                    # the air shot: a jump, then RB taps while Peter is off the ground (HeroStateAirFire)
+                    tap(B["A"], 0.12); time.sleep(0.3)
+                    for _ in range(int(arg or 2)):
+                        tap(B["RB"]); time.sleep(0.24)
+                    time.sleep(1.2)
                 elif name == "whip":
                     # the Web Whip: Y held through the line fire, RB pressed while the line is out (the yank's
                     # directional pick 0x1460790 reads RB since the line fire began)
