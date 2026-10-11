@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -64,6 +65,7 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     // The real SyncedAnimManagerGame (melee_manager.h) and its component handle on the state (any nonzero while it lives).
     uint32_t manager = 0;
     MeleeManager mgr;
+    uint32_t modifierType = 0;  // the anchor modifier type the move's HeroStateType names (AddAnchorModifier is not hosted: no component is added)
     // The start packets' hits, held for the impact (the host's damage of a start packet).
     std::vector<WamHit> pending;
     float hitTime = 0.0f;
@@ -209,9 +211,10 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     }
     uint32_t AnchorModifierType() override {
         const uint8_t* b = static_cast<const uint8_t*>(heroStateType());
+        modifierType = 0;
         if (!b[0xaf]) return 0;
         const uint8_t* mod = get<const uint8_t*>(b, 0xb8);
-        return mod ? get<uint32_t>(mod, 8) : 0;
+        return modifierType = mod ? get<uint32_t>(mod, 8) : 0;
     }
     // The anchor modifiers act on the manager's anchor solve, which the host manager does not run: no component.
     uint32_t AddAnchorModifier(uint32_t) override { return 0; }
@@ -609,6 +612,17 @@ bool HostMeleeSynced::managerAnchor(Mat4* out) const {
     if (!m_->live || !m_->mgr.live()) return false;
     *out = m_->mgr.sync().anchor();
     return true;
+}
+// For the log line of the finisher camera's start: what the manager's anchor solve was given and the anchor modifier the move names (0xdfd5e633 SAAMFixedDistance,
+// 0x7c955b43 SAAMAlignToTargetLocation; none is hosted).
+std::string HostMeleeSynced::anchorNote() const {
+    if (!m_->live || !m_->mgr.live()) return "no manager";
+    const msm2::syncanim::SyncedAnimManager& man = m_->mgr.sync().manager();
+    const msm2::Mat4& a = m_->mgr.sync().anchor();
+    char b[256];
+    std::snprintf(b, sizeof b, "manager kind %d mode %d project %d host %d, anchor modifier type 0x%08x (not hosted), anchor (%.2f %.2f %.2f) yaw %.0f", int(man.kind), int(man.mode), int(man.project),
+                  int(man.hostIndex), m_->modifierType, a.r[3].x, a.r[3].y, a.r[3].z, std::atan2(a.r[2].x, a.r[2].z) * 57.29578f);
+    return b;
 }
 const st::MeleeSynced& HostMeleeSynced::state() const { return m_->s; }
 

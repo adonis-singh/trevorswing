@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "msm2/animgraph.h"
@@ -88,6 +89,7 @@ public:
     void gravityEvent(const MeleeFrame& f, const msm2::animgraph::Graph::Event& e);
     // The move's SyncedAnimManager anchor (+0xc08: what 0x36a0340 hands the finisher camera's mover), while the manager lives.
     bool managerAnchor(Mat4* out) const;
+    std::string anchorNote() const;  // the manager's anchor settings and the move's anchor modifier, for the finisher camera's log line
     bool active() const;
     const msm2::state::MeleeSynced& state() const;
 

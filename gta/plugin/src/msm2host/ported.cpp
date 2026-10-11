@@ -1397,7 +1397,11 @@ private:
             animCamLast_.reset();
             // MSM2's 0x99db60 compares each clip's start facing with the follow camera's forward (the orientation struct of the pick is the follow camera's matrix).
             const Vec3 followForward{camFollow_.r[2].x, camFollow_.r[2].y, camFollow_.r[2].z};
-            animCam_.begin(std::move(tracks[HostAnimCamera::pick(tracks, anchor, followForward)]), LoadAnimCameraSettings(archives, cs.driver));
+            const size_t picked = HostAnimCamera::pick(tracks, anchor, followForward);
+            // One line per camera start for the session log: with MSM2's anchor 7 m from the hero (Kill_v13) the host's anchor is what tells which of its inputs differs.
+            std::fprintf(stderr, "animcam: driver %08x clips %zu picked %s hero (%.2f %.2f %.2f) anchor (%.2f %.2f %.2f) yaw %.0f; %s\n", cs.driver, tracks.size(), clips[picked].c_str(), xf_.r[3].x, xf_.r[3].y,
+                         xf_.r[3].z, anchor.r[3].x, anchor.r[3].y, anchor.r[3].z, std::atan2(anchor.r[2].x, anchor.r[2].z) * 57.29578f, synced_.anchorNote().c_str());
+            animCam_.begin(std::move(tracks[picked]), LoadAnimCameraSettings(archives, cs.driver));
         } catch (const std::exception&) {
             animCam_.end();  // a clip the install lacks: the follow camera stays
         }
