@@ -1014,6 +1014,10 @@ void handle(long id, const std::vector<std::string>& a) {
         // one_hit [0|1]: the one-hit rule (msm2host::g_oneHit) off / on; replies the setting
         if (a.size() > 1) msm2host::g_oneHit = n(a, 1) != 0;
         reply(id, "ok", fmt("one_hit=%d", int(msm2host::g_oneHit)));
+    } else if (c == "focus") {
+        // focus <amount>: adds focus to the hero's bars (100 a bar) at the next hosted combat frame
+        if (a.size() > 1) msm2host::g_focusGain = float(n(a, 1));
+        reply(id, "ok", fmt("focus_gain=%g", double(msm2host::g_focusGain)));
     } else if (c == "ipl_active") {
         // ipl_active: writes the IPL groups the host's map collision took from the running game, one per line, to
         // <ctl>/ipl_active.txt (the offline tools' data/engine/ipl_active.txt); replies the count

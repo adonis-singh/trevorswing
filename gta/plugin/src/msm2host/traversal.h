@@ -298,6 +298,8 @@ constexpr int kLethalDamage = 10000;
 // The one-hit rule; the ctl command `one_hit 0` turns it off for comparisons with MSM2 references, whose enemies
 // survive a hit (then a hit does the packet's damage and the kill check asks GTA's health).
 inline bool g_oneHit = true;
+// A focus amount the ctl command `focus` asks for: added to the hero's bars at the next WAM frame (a check's way to full bars).
+inline float g_focusGain = 0.0f;
 
 // A ped near the hero (MSM2 space) as MSM2's avoid list [cache+0x2c0] reads it (fn_1095540): Run steers around and
 // slows for the ones within 2 m ahead (RunAvoid).

@@ -1230,6 +1230,7 @@ void HostWam::frame(double inputNow, double now, float dt, std::vector<WorldPed>
         fp.push_back({a.ped, reinterpret_cast<uint64_t>(&a), a.wamTarget, a.info.health, a.info.dead});
     }
     fin_->frame(fp, now, dt, user_, hero_.combatState() == 3);
+    if (g_focusGain != 0.0f) fin_->spend(std::exchange(g_focusGain, 0.0f));  // the ctl command `focus`: AddFocus with flags 10
 }
 
 void HostWam::update() {
