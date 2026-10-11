@@ -227,3 +227,21 @@ Per flight frame, in MSM2's order, for one web shot (shot object + motion object
    Coll_IssueSweep(from, end, radius 0.1, kind 2) handle (-> +0x160); the host answers the two handles with the world's result next frame (Coll_GetResult 0x2beea10 -> hit list: position, normal, fraction, body, entity).
 The hit (not ported): motion_vf27 / vf31 and ShotWebShooter vf27 (message 0xd930bcb2) / vf48 on the hit frame; vf48 (1723 bytes) looks up 14 components of the hit actor (classes at .data 0xadf8f90, 0xc24ffc0, 0xb1eff90, 0xb87d740, 0xc205e40, 0xc1e5a70, 0xae64540, 0xad6ec60, 0xb6b9900),
 reads the config's 'Attack Delay' and builds messages with the hashes 0x21eb297b, 0x7ead9064, 0x216ac58e, 0x94edad0f, 0x5e8211fa, 0xc3272bc7 through 0x3093b20; the status build-up is in there, unread.
+
+## 2026-10-11 Second reference take (lead): dev/webshot-2
+
+re/specs/gadgets/shot.spec rewritten for what round three found missing: the shot 0x300 and the motion 0x400 bytes
+before and after every hooked vfunc (the motion's fields run to +0x3e0), shot_vf29 (0x16921c0) and shot_vf30
+(0x1692540) named as they are, the homing update 0x3625d60 with 0x362af10 / 0x362aa10 / 0x362a770 and IssueCollision
+0x361a0a0, the weapon's fire path (vf22 0x1886870, WeaponBase vf22 0x3732fd0, vf32, vf42, vf43 0x1886dd0, vf95, the
+fired event), HeroWeaponStateFiring (0x146ec80 / 0x146ea70 / 0x146eff0), the shot library's own rays and sweeps with
+their request and endpoints (callers 0x361a0a0-0x361a400 and 0x3622600-0x3622800), and, recorded only inside
+shot_vf48 (hooks h48_<rva>), the message builder 0x3093b20 and the lookups 0x29bd7b0 / 0x29bd860 / 0x29bea20 /
+0x28a8970 with their arguments and results.
+
+Take: harness/fight.py dev/webshot-2 --plan "rb*4,wait:2,rbhold,wait:3" x3 at 7.6 m from a hunter, 11698 frames at 60
+fps. Eight shots: shot_vf0 / vf10 / vf26 / vf29, motion_vf18 / vf51, weapon_vf32 / vf42 / vf43 / vf95, firing_enter /
+exit 8 calls each; eight hits (shot_vf27, shot_vf48, motion_vf27, motion_vf31), inside them 102 message builds, 58 +
+16 component lookups and 76 entity lookups; 68 flight frames (motion_vf60), 79 homing updates and IssueCollision
+calls with 89 rays and 89 sweeps; weapon_vf22 runs every frame (68316 calls). shot_vf30, SimpleShot vf27 (0x36152c0)
+and the batch 0x361c210 did not run under their hooks.
