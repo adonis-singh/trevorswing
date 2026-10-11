@@ -219,10 +219,13 @@ gate**. Evidence from the disassembly (docs from data/re/skilltree.txt, classinf
 
 ## The Web Whip, call list (round four: from the ported and the read code of HeroStateWebYankAndThrow)
 
-Ported (port/state/web_yank_and_throw.cpp, exe oracle, 48/48 mutants): the processor's vf10 0x1298260 (init), vf21 0x1298c00 (the perk's clips), vf22 0x1298e20 (the
-entry's tail), vf13 0x12987a0 (OnExit) and the Local's vf10 0x12a27e0 and CheckTransitions 0x12a2a90; the data constructor 0x1299ea0 is in TransitionWebYank. Read, not ported:
-the OnEnter 0x1298330, the message handler vf15 0x12989c0, the processor batch 0x1299db0 (-> 0x129b110, 0x12a7930), the base functions, the Local's OnEnter 0x12a28c0, update
-0x12a3070, OnExit 0x12a2c60 and batches 0x12a3920 / 0x12a3ae0 (-> 0x12a9050, 0x12a91e0).
+Ported (exe oracles, docs/log/claude-yankport.md rounds four and five): port/state/web_yank_and_throw.cpp: the processor's vf10 0x1298260, vf21 0x1298c00, vf22 0x1298e20, vf13
+0x12987a0 and the Local's vf10 0x12a27e0 and CheckTransitions 0x12a2a90; port/state/web_yank_and_throw_local.cpp: the Local's OnEnter 0x12a28c0, OnExit 0x12a2c60 (the launch), update
+0x12a3070 and batches 0x12a3920 / 0x12a3ae0 with 0x12a9050 / 0x12a91e0; port/state/web_yank_and_throw_proc.cpp: the processor's OnEnter 0x1298330, message handler 0x12989c0,
+batch 0x1299db0 with 0x129b110 / 0x12a7930, and the yank base's 0x12a4ef0, 0x12a5990, 0x12a57c0, 0x12a76f0, 0x12a6fe0, 0x12a7530, 0x12a7180, 0x12a5930 (+ HeroStateBase::vf15
+0x119dfd0); the data constructor 0x1299ea0 is in TransitionWebYank. Read, not ported: the base's OnEnter 0x12a4f70 (475 lines: the data's reaction-record walk, the marker
+descriptors, the camera / mover setup, two message handlers), the Local base's 0x12a7a40 / 0x12a7f10, and the four phase virtuals 0x12a7930 calls (+0xd0 0x12991d0, +0xd8
+0x12a5e70, +0xf0 0x12a6070, +0x108 0x12a6310).
 
 **What the state does, by call (the weapon is not among them):**
 

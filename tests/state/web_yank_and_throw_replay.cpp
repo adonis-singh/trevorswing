@@ -74,7 +74,7 @@ int main(int argc, char** argv) {
   ts::Checker k{"state_web_yank_and_throw_replay"};
   std::vector<std::string> sessions;
   for (int i = 3; i < argc; i++) sessions.push_back(argv[i]);
-  if (sessions.empty()) sessions = {"dev/whip-1", "dev/whip-2", "dev/whip-3"};
+  if (sessions.empty()) sessions = {"dev/whip-1", "dev/whip-2", "dev/whip-3", "dev/whip-4"};
   size_t n = 0;
   for (const auto& s : sessions) {
     const ts::Recording rec = ts::Recording::load(std::string(argc > 1 ? argv[1] : "data/recordings") + "/" + s, {"wat_perk", "wat_exit"});

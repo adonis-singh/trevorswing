@@ -12,6 +12,7 @@
 // Usage: state_web_yank_and_throw_run_replay <recordings dir> <test set file> [session ...]
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 #include <cstring>
 #include <map>
 #include <string>
@@ -48,6 +49,10 @@ struct LocalBatch final : NullRunEnv {
 };
 struct LocalUpdate final : NullRunEnv {
   uint8_t proc[0x3a0] = {};
+  float time = 0, fv = 1;
+  float GraphTime() override { return time; }
+  float GraphRate() override { return 1.0f; }
+  float ProcCall129a670(const uint8_t*) override { return fv; }
   float mat[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
   const uint8_t* FindComp(const uint8_t*, uint32_t) override { return proc; }
   const float* ActorMatrix() override { return mat; }
@@ -88,7 +93,8 @@ int main(int argc, char** argv) {
   size_t otherDiff = 0;
   for (const auto& s : sessions) {
     const ts::Recording rec = ts::Recording::load(std::string(argc > 1 ? argv[1] : "data/recordings") + "/" + s,
-                                                 {"watl_enter", "watl_first_a", "watl_batch_a", "watl_update", "wat_enter", "wat_batch"});
+                                                 {"watl_enter", "watl_first_a", "watl_batch_a", "watl_update", "wat_enter", "wat_batch", "wat_data", "wat_perk", "watl_check",
+                                                  "watl_batch_b", "wat_exit", "watl_exit"});
     std::map<uint64_t, ts::Regs> batchRegs, procRegs;
     std::map<uint64_t, std::vector<uint8_t>> procFirst;
     for (const auto& c : hookCalls(rec, "watl_batch_a")) batchRegs[c.frame] = c.pre_regs();
@@ -96,6 +102,30 @@ int main(int argc, char** argv) {
       procRegs[c.frame] = c.pre_regs();
       const auto d = c.pre_dump("first");
       procFirst[c.frame] = std::vector<uint8_t>(d.begin(), d.end());
+    }
+    if (std::getenv("ORDER")) {  // the hook order of one frame range: seq order of the whip's calls
+      struct Ev {
+        uint64_t seq, frame;
+        const char* name;
+      };
+      std::vector<Ev> ev;
+      for (const char* n : {"wat_data", "wat_enter", "wat_perk", "watl_enter", "watl_check", "wat_batch", "watl_batch_a", "watl_batch_b", "watl_update", "wat_exit", "watl_exit"})
+        for (const auto& c : hookCalls(rec, n)) ev.push_back({c.pre->qpc, c.frame, n});
+      std::sort(ev.begin(), ev.end(), [](const Ev& a, const Ev& b) { return a.seq < b.seq; });
+      uint64_t first = 0;
+      for (const auto& e : ev)
+        if (!std::strcmp(e.name, "wat_enter")) {
+          first = e.frame;
+          break;
+        }
+      uint64_t firstExit = 0;
+      for (const auto& e : ev)
+        if (!std::strcmp(e.name, "wat_exit")) {
+          firstExit = e.frame;
+          break;
+        }
+      for (const auto& e : ev)
+        if ((e.frame >= first && e.frame <= first + 1) || (e.frame >= firstExit - 1 && e.frame <= firstExit)) std::fprintf(stderr, "%s frame %llu seq %llu %s\n", s.c_str(), (unsigned long long)e.frame, (unsigned long long)e.seq, e.name);
     }
     for (const auto& c : hookCalls(rec, "watl_enter")) {
       AndThrowLocal l;
@@ -142,7 +172,9 @@ int main(int argc, char** argv) {
       static uint8_t outMsgStorage[16];
       (void)msg;
       (void)outMsgStorage;
+      env.time = ld<float>(l.b, 0x37c) * 0.5f;  // inside the spin (answers the recording does not hold)
       AtlUpdate(l, c.pre_regs().xmm_f(1), nullptr, rg, env);
+      if (before[kAtlPhase] == 4) k.eq_u32(l.b[kAtlFlags] & 0x10, post[kAtlFlags] & 0x10, "Local update: the target messages sent (flag +0x430 bit 4)", c.frame);
       // the port writes only +0x430 (bit 4): wherever it changed a byte, the recording agrees unless it is that flag
       for (size_t q = 0; q < sizeof l.b; q++) {
         if (l.b[q] != before[q] && q != kAtlFlags) k.eq_u32(l.b[q], post[q], "Local update: a byte the port wrote", c.frame);
