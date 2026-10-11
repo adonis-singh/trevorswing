@@ -411,3 +411,14 @@ The play gate (g_finishers) is removed with this: the path runs. Bars still fill
 a kill). Not checked live: air finishers, a non-kill finisher, the finisher's camera against MSM2's, its sound and
 rumble; whether MSM2 starts the target's reaction exactly at the code 1 request has no recorded bot-side evidence (the
 take hooks hero states only).
+
+### Lead review of round four (2026-10-11)
+Reran finisher_feel_host (PASS: first slowed frame 4872 in the take and in the model, largest scale difference
+0.115) after a rebase on main. Nothing was ported with an oracle this round, so no mutants of mine.
+Live in GTA (session finisher-feel-20261011-*, Y+B with full bars): `idle:49 melee_synced:238 idle:69`, the ped dead
+at 4.76 s, no fatal. From combat.csv: 21 frames with GTA's frame time at 0.0033 s against 0.0167 s (the world at
+0.2), and the hero clip's step per frame the same inside the window as outside it (0.00410 of the clip), so the
+round's guess that GET_FRAME_TIME is scaled holds and the hero runs at real speed while the world slows.
+Merged as the stand-in its header names (the window's shape is one take's; who asks for it in MSM2 is not found).
+Take dev/finisher-feel-1 is recorded with re/specs/enemyreact/finisher_feel.spec and video for round five: the
+requester of the slow motion, the anim camera's clip choice and cut times.
