@@ -221,7 +221,7 @@ FinishersDuringComboDisabler / ActivityCluePreventFinishersHelper (the blocking 
 (level 0), +0x76 bit 2 and the +0x54 field of the tracker, the class of the health component.
 
 Worktree data/worktrees/claude-finisher, branch claude-finisher; scratch data/scratch/claude-finisher (mutant lists and outputs, scan scripts, the
-mingw snapshot build in plugin/; delete with the row).
+mingw build was deleted; delete the rest with the row).
 
 ### Lead review of round one (2026-10-11)
 Reran finisher_tracker_oracle (1M cases, 22,880,760 checks, 0 mismatches), finisher_focus_oracle (1M, 9,732,560, 0),
