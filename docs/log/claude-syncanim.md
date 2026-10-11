@@ -528,3 +528,9 @@ Rerun: `cmake --build build --target syncanim_host_take_test syncanim_host_sync_
 `build/tests/syncanim/syncanim_host_take_test data/recordings data/anim/graph $HOME/Games/MSM2 dev/syncanim-host-2` (and `dev/syncanim-host-1`; both PASS: the gate is every start row the port decides
 exact, the 13 joint matrices exact, the chain's guest-Start rows exact, the updates within 1e-4, 0 variant picks inside host operations; ctest `syncanim_host_take_test` runs host-1),
 `build/tests/syncanim/syncanim_host_sync_test data/recordings data/anim/graph $HOME/Games/MSM2 dev/syncanim-env-1 dev/enemyreact-2 dev/enemyreact-5 dev/enemyreact-6`.
+
+### Lead review of round six (2026-10-11)
+Reran `syncanim_host_take_test` on dev/syncanim-host-2 and host-1: PASS both. Mutants: GraphActor::instancePose always
+on bulk frames -> FAIL; join() without the guest's Start -> FAIL; HostSyncedAnim::ReleaseGraph doing nothing -> PASS:
+its write of component +0x74 and setGraphSynced are not gated (the test sets the flag from the take and the manager's
+own record flag is written by the ported code). Open: a check that reads the flag back across two starts.
