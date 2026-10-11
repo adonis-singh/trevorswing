@@ -211,6 +211,7 @@ powf(t / BlendOutDuration, BlendOutExponent)` (state 2); state 3 removes the com
 - **feedback-1's two-frame ramps** (1.0 -> 0.5 -> 0.236 -> 0.2, 0.5 s hold, 0.63 -> 1.03 out) are what a TimeScaleRamped with BlendIn 0 gives under MoveTowards 30/s
   (0.5 per frame) **[guess, 70 %: that take has no ts_* dump]**; so the finisher's window is one TimeScaleRamped per move, parameters per move: A (0.15, 0.15, 0.1, 0.1),
   B / C (0.2, 0.4 or 0.5, 0.4, 0.1), feedback-1's kill_v26 (0.2, ~0.5, 0, 0).
+- **Channel 0x15 is `kHeroMeleeKill`** (the TimeScale channel enum, hash 0xd4d128f9: 0 kHeroMelee, 1 kQuickSelect, 2 kBoss, 3 kIncomingAttack, 10 kDodge, 17 kCombatKillingBlow, 19 kAirAssist, 20 kHeroTimeScale, 21 kHeroMeleeKill, 22 kGeneric ...): the melee kill's own channel, which the melee manager resets at every move start and end (port/melee/manager.cpp). The install's configs (22 TimeScale prius objects: dodge, bot attacks, bosses, air assist, traversal strike) have **no** object with the take's numbers or the channel kHeroMeleeKill, so the numbers are not in a JSON config.
 - **Who creates the component, and where its numbers come from, is still not found.** The creation is not by 0x2daf1b0 (never called). The exe's other creators
   (0x7c4650, 0x8057c0) go through 0x2daf1b0 too. Generic creation by `0x28a42c0(actor, ClassInfo, prius)` (the call the host stubs for the focus damage mod) is
   the remaining path; the `TimeScaleStartEvent` / `AnimCameraTimeScaleStartEvent` clip events carry a TimeScaleRampedPrius (hash 0x783bab7f: fields TimeScale
