@@ -126,7 +126,7 @@ public:
     // (a SwingAnim::rootBlock would replace it).
     using BlockFn = std::function<msm2::pose::RootBlock(const msm2::animgraph::Instance&, float, float)>;
     // joints: the 0x28da300 sample of an instance at a time (SyncedActor::instancePose: the caller's graph knows which clips it has played, as
-    // GraphSwingAnim::playedClips); without it the SwingAnim's instancePose answers (every clip's bulk frames).
+    // GraphSwingAnim::playedClips); without it the SwingAnim's playedPose answers.
     using PoseFn = std::function<msm2::pose::Pose(const msm2::animgraph::Instance&, float)>;
     HeroActor(uint32_t id, SwingAnim& anim, BlockFn blocks = {}, PoseFn joints = {})
         : id_(id), anim_(anim), blocks_(std::move(blocks)), joints_(std::move(joints)) {}

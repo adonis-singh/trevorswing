@@ -46,7 +46,7 @@ ag::Graph::RootPose HeroActor::frameRoot() const {
     return in != nullptr ? anim_.frameRoot(*in) : ag::Graph::RootPose{{0, 0, 0, 1}, {0, 0, 0}};
 }
 ag::Graph::RootPose HeroActor::rootFromStart() const { return fromStart_ ? *fromStart_ : anim_.rootFromStart(); }
-msm2::pose::Pose HeroActor::instancePose(const ag::Instance& in, float t) const { return joints_ ? joints_(in, t) : anim_.instancePose(in, t); }
+msm2::pose::Pose HeroActor::instancePose(const ag::Instance& in, float t) const { return joints_ ? joints_(in, t) : anim_.playedPose(in, t); }
 ag::Graph::RootPose HeroActor::rootMotion(const ag::Instance& in, float t0, float t1) const { return anim_.rootMotion(in, t0, t1); }
 msm2::pose::RootBlock HeroActor::rootBlock(const ag::Instance& in, float t0, float t1) const {
     if (!blocks_) NotHosted("the hero's root motion record beyond its first pair (SwingAnim has no rootBlock)");

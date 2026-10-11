@@ -103,6 +103,9 @@ public:
     // A heroGraph() instance alone at instance time t (Graph::InstancePose), whose locators and joints 0x28da620 /
     // 0x28da300 read.
     virtual msm2::pose::Pose instancePose(const msm2::animgraph::Instance& in, float t) const = 0;
+    // 0x28da300's sample for the synced-anim manager: as instancePose, but a clip's bulk frames only once the graph has
+    // played the clip (a move's first sample reads the resident frames: docs/log/claude-syncanim.md, round six).
+    virtual msm2::pose::Pose playedPose(const msm2::animgraph::Instance& in, float t) const { return instancePose(in, t); }
 };
 
 std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& anim);

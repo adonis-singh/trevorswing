@@ -182,6 +182,9 @@ public:
     msm2::pose::Pose instancePose(const msm2::animgraph::Instance& in, float t) const override {
         return graph_.InstancePose(in, t, clips_, rig_, nullptr);
     }
+    msm2::pose::Pose playedPose(const msm2::animgraph::Instance& in, float t) const override {
+        return graph_.InstancePose(in, t, clips_, rig_, &played_);
+    }
     // Entity-space matrices in MSM2 axes, row-vector convention, indexed by Pose::hashes (helpers included).
     // Null until the entity's first pose is ready. The renderer applies the model's inverse binds by hash.
     const msm2::pose::Pose* nativePose() const { return pose_ ? &*pose_ : nullptr; }

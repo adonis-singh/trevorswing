@@ -656,6 +656,8 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         const Vec3 prevPos = Pos(b.world);
         b.graph.advance(dt);
         const ag::Instance* in = b.graph.current();
+        // The manager samples a guest's clip on its bulk frames once the clip has played (GraphActor::markPlayed).
+        if (b.phase == Bot::Phase::Managed && b.actor && in) b.actor->markPlayed(*in);
         switch (b.phase) {
             case Bot::Phase::Synced: {
                 // The guest anchored: its root follows the anchor through its clip's sync joint.
