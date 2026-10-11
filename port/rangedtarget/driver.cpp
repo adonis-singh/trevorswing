@@ -84,26 +84,21 @@ void PickType(uint8_t* p, uint16_t type, uint8_t a, uint8_t b, uint8_t mode, Eng
   }
 
   const uint32_t handleB = rd<uint32_t>(resB, 0);  // r12d
-  auto decide = [&] {                             // L9a9: store the first record (true) or the second
-    const bool emptyA = rd<uint32_t>(resA, 0) == 0, emptyB = handleB == 0;
-    if (emptyA) return emptyB ? notB != 0 : false;
-    return emptyB ? true : notB != 0;
-  };
-  bool storeA;
-  bool latched = false;
   if (notB == 0) {
-    if (handleB == 0 && rd<int32_t>(p, 0xd860 + size_t(type) * 4) == 1 && SetupLatchedStick(p, recA, type, false)) {
-      recA[0xd8] = uint8_t((recA[0xd8] & 0xfe) | a);
-      notB = 1;
-      BestPick(p, recA, resA, e);
-      latched = true;
+    // the latched stick pick: tried when the second pick found nothing; with it `notB` becomes 1. Without it (and `keep` is 1 here: it is notB ^ 1)
+    // the second record is stored (the original's branch to 0x10daa7f).
+    if (!(handleB == 0 && rd<int32_t>(p, 0xd860 + size_t(type) * 4) == 1 && SetupLatchedStick(p, recA, type, false))) {
+      std::memcpy(persistent, recB, kRecord);
+      std::memcpy(slot, resB, kResult);
+      return;
     }
+    recA[0xd8] = uint8_t((recA[0xd8] & 0xfe) | a);
+    notB = 1;
+    BestPick(p, recA, resA, e);
   }
-  if (notB == 0 && !latched) {  // daa67
-    storeA = keep ? false : decide();
-  } else {  // L9a4
-    storeA = keep ? decide() : true;
-  }
+  // 0x10da9a4: with `notB` set the first record is kept (stored) unless `keep` is set and it found nothing while the second did (the original's
+  // 0x10da9a9 table collapses to that when sil is nonzero).
+  const bool storeA = !(keep && rd<uint32_t>(resA, 0) == 0 && handleB != 0);
   std::memcpy(persistent, storeA ? recA : recB, kRecord);
   std::memcpy(slot, storeA ? resA : resB, kResult);
 }

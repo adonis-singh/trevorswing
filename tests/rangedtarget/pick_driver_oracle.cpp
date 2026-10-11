@@ -78,11 +78,12 @@ int main(int argc, char** argv) {
     Both<uint16_t>(0xa194, uint16_t(r.chance(85) ? r.next() | (1u << type) : r.next() & ~(1u << type)));
     Both<uint8_t>(0x9fd8, uint8_t(r.chance(75) ? r.next() & ~0xcu : r.next()));
     Both<uint8_t>(0xa068, uint8_t(r.next()));
+    if (r.chance(5)) Both<float>(0x9fec, 0.0001f);  // exactly the stick threshold of the narrow picks (0x38d1b717)
     const bool mostlyThree = r.chance(30);
     for (int k = 0; k < 13; ++k) {
       Both<int32_t>(0xd7f8 + 4 * k, int32_t(mostlyThree && r.chance(50) ? 3 : r.chance(95) ? r.u(9) : r.next()));
       Both<int32_t>(0xd82c + 4 * k, int32_t(mostlyThree && r.chance(50) ? 3 : r.chance(95) ? r.u(9) : r.next()));
-      Both<int32_t>(0xd860 + 4 * k, int32_t(r.chance(50)));
+      Both<int32_t>(0xd860 + 4 * k, int32_t(r.chance(80) ? r.u(2) : r.u(4)));
       uint8_t rec[0xe0];
       for (auto& b : rec) b = uint8_t(r.next());
       rec[0x7b] = uint8_t(r.chance(80) ? r.u(2) : r.u(5));  // an index past the instance-type array reads garbage exponents
