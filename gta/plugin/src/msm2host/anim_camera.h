@@ -8,8 +8,8 @@
 //  - the camera system's blend between the follow camera and this camera is the ported node blend (port/camera/blend.cpp CameraBlend_Update, 0x2987f60) with
 //    the settings entry's BlendInTime / BlendToGameplayTime read from the install through assets::ConfigNode (camera_combat_animatedsettings.config);
 //  - the camera clips and each clip's start pose come from the install at run time: the root track and the start pose (quat at +4, translation at +0x24 of the
-//    motion section 0xE08AA35F) are decoded here as docs/re/anim.md and assets/msm2lib/animclip.py do; which clips a move has comes from finisher_cameras.tsv
-//    (gta/plugin/tools/finisher_camera_tuning.py, needs the install and data/msm2/asset_list.txt: the plugin cannot build it without the harness yet);
+//    motion section 0xE08AA35F) are decoded here as docs/re/anim.md and assets/msm2lib/animclip.py do; which clips a move has comes from the install's own path
+//    list (the dag) at run time, from the hero clip's name (FinisherCameraClips);
 //  - the clip choice follows MSM2's 0x99db60 as read from the exe and checked on five moves (the best dot of each candidate's mirrored start facing and the
 //    follow camera's forward; not an oracle: its plumbing through the camera graph is not ported).
 // STAND-INS (none is MSM2's code):
@@ -29,12 +29,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cctype>
 #include <cstring>
-#include <fstream>
 #include <functional>
 #include <map>
 #include <optional>
-#include <sstream>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -148,33 +148,63 @@ private:
     }
 };
 
-// The camera clips of each kill move by driver key (finisher_cameras.tsv).
-class FinisherCameraTable {
+// The camera clips of a kill move, found in the install's own path list (its dag) from the move's hero clip: the camera clips sit beside the hero clip and are named
+// after it, `<stem>_cam*.animclip` and `<stem>_camera*.animclip`, the stem with and without a trailing `_spiderman` (`aggro_kill_v25_camera2`, `kill_v23_spiderman_cam3`,
+// `aggro_kill_launch_slam_cam01`; the naming rule of docs/re/finisher-feel.md sections 9 and 12, checked on all 43 moves of the install that have such clips). The
+// result is sorted by path; the clip the camera plays is MSM2's pick among them (HostAnimCamera::pick).
+inline std::vector<std::string> FinisherCameraClipsOf(const msm2::assets::Dag& dag, std::string_view heroClipPath) {
+    std::string path(heroClipPath);
+    std::replace(path.begin(), path.end(), '\\', '/');
+    const size_t slash = path.rfind('/');
+    const std::string dir = slash == std::string::npos ? "" : path.substr(0, slash + 1);
+    std::string stem = path.substr(slash == std::string::npos ? 0 : slash + 1);
+    if (stem.size() > 9 && stem.compare(stem.size() - 9, 9, ".animclip") == 0) stem.resize(stem.size() - 9);
+    std::vector<std::string> stems{stem};
+    constexpr std::string_view kSuit = "_spiderman";
+    if (stem.size() > kSuit.size() && stem.compare(stem.size() - kSuit.size(), kSuit.size(), kSuit) == 0) stems.push_back(stem.substr(0, stem.size() - kSuit.size()));
+    std::vector<std::pair<std::string, std::string>> found;  // normalized, stored
+    for (const std::string& st : stems)
+        for (const char* tail : {"_cam", "_camera"})
+            for (const std::string& p : dag.WithPrefix(dir + st + tail)) {
+                std::string n = p;
+                std::replace(n.begin(), n.end(), '\\', '/');
+                std::transform(n.begin(), n.end(), n.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+                if (n.size() > 9 && n.compare(n.size() - 9, 9, ".animclip") == 0) found.emplace_back(n, p);
+            }
+    std::sort(found.begin(), found.end());
+    found.erase(std::unique(found.begin(), found.end()), found.end());
+    std::vector<std::string> out;
+    for (auto& f : found) {
+        std::replace(f.second.begin(), f.second.end(), '\\', '/');
+        out.push_back(f.second);
+    }
+    return out;
+}
+
+// The camera clips of the hero clips a move starts, by their asset ids, with the install's dag built on first use (the plugin has no generated table).
+class FinisherCameraClips {
 public:
-    FinisherCameraTable() = default;
-    explicit FinisherCameraTable(const std::string& path) {
-        std::ifstream f(path);
-        std::string line;
-        while (std::getline(f, line)) {
-            std::stringstream ss(line);
-            std::string key, name, clip;
-            std::getline(ss, key, '\t');
-            std::getline(ss, name, '\t');
-            std::vector<std::string>& v = clips_[uint32_t(std::stoul(key, nullptr, 16))];
-            while (std::getline(ss, clip, '\t'))
-                if (!clip.empty()) v.push_back(clip);
+    explicit FinisherCameraClips(std::string gameDir = {}) : dir_(std::move(gameDir)) {}
+    // The camera clip paths of the hero clips with these asset ids (sorted, without repeats); none if the move has none.
+    std::vector<std::string> forHeroClips(const std::vector<uint64_t>& heroAssets) {
+        if (!dag_) dag_ = std::make_unique<msm2::assets::Dag>(dir_);
+        std::vector<std::string> out;
+        for (const uint64_t id : heroAssets) {
+            auto it = cache_.find(id);
+            if (it == cache_.end()) {
+                const std::string hero = dag_->PathOfId(id, "characters/hero/");
+                it = cache_.emplace(id, hero.empty() ? std::vector<std::string>{} : FinisherCameraClipsOf(*dag_, hero)).first;
+            }
+            for (const std::string& c : it->second)
+                if (std::find(out.begin(), out.end(), c) == out.end()) out.push_back(c);
         }
+        return out;
     }
-    // The camera clip paths of the move whose camera driver is key (the move def +0x394: the CRC32 of the graph class name), none if the move has none.
-    const std::vector<std::string>& clips(uint32_t driverKey) const {
-        static const std::vector<std::string> none;
-        const auto it = clips_.find(driverKey);
-        return it == clips_.end() ? none : it->second;
-    }
-    size_t size() const { return clips_.size(); }
 
 private:
-    std::map<uint32_t, std::vector<std::string>> clips_;
+    std::string dir_;
+    std::unique_ptr<msm2::assets::Dag> dag_;
+    std::map<uint64_t, std::vector<std::string>> cache_;
 };
 
 struct HostAnimCameraSettings {

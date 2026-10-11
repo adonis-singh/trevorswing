@@ -215,4 +215,4 @@ add_test(NAME finisher_feel_host COMMAND finisher_feel_host ${TS_RECORDINGS_DIR}
 add_executable(finisher_camera_host finisher_camera_host.cpp)
 target_include_directories(finisher_camera_host PRIVATE ${MSM2HOST})
 target_link_libraries(finisher_camera_host PRIVATE msm2port tsrec)
-add_test(NAME finisher_camera_host COMMAND finisher_camera_host ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2 ${CMAKE_SOURCE_DIR}/data/gta/tuning/finisher_cameras.tsv)
+add_test(NAME finisher_camera_host COMMAND finisher_camera_host ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2)

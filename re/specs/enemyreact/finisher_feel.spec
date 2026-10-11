@@ -183,3 +183,11 @@ hook cc_animstate 28cba80
   pre  ret    rsp 8
   post st     @rdx 0x80
 # The hero's up vector LookDirection reads (component 0xc22b320 at +0x60c) is not dumped: it is the world up on a level hero (the replay assumes it).
+
+# ---- round eight: why the live host's anchor differs (Kill_v13: MSM2's anchor is 7.1 m from the hero and faces back at him; the host's is the hero's) ----------------------------
+# The anchor solve 0x36a25d0(manager, dt) every frame of a synced move: the manager image 0xcb0 before and after = kind +0xbb4, mode +0xbb8, project +0xbbc, host index +0xc48, the
+# participant records (xform = the world transform the anchor follows, locators, clip times, flags) and the anchor +0xc08. The hosted manager's inputs can then be compared with MSM2's.
+hook cc_solve 36a25d0
+  pre  regs
+  pre  mgr    rcx 0xcb0
+  post mgr    @rcx 0xcb0

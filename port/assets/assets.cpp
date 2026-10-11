@@ -288,6 +288,21 @@ std::vector<std::string> Dag::Dependencies(std::string_view path) const {
   return out;
 }
 
+std::vector<std::string> Dag::WithPrefix(std::string_view prefix) const {
+  const std::string key = Normalize(prefix);
+  std::vector<std::string> out;
+  auto it = std::lower_bound(byName_.begin(), byName_.end(), key,
+                             [](const std::pair<std::string, uint32_t>& e, const std::string& k) { return e.first < k; });
+  for (; it != byName_.end() && it->first.compare(0, key.size(), key) == 0; ++it) out.push_back(names_[it->second]);
+  return out;
+}
+
+std::string Dag::PathOfId(uint64_t id, std::string_view prefix) const {
+  for (const std::string& p : WithPrefix(prefix))
+    if (AssetId(p) == id) return p;
+  return {};
+}
+
 // DAT1: u32 magic, u32 type, u32 size, u16 section count, u16 n; then {u32 tag, u32 offset, u32 size} per section,
 // n 8-byte entries, and the strings.
 Dat1::Dat1(std::span<const uint8_t> a) : asset(a) {

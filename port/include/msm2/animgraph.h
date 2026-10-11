@@ -87,6 +87,11 @@ class Clips {
   // animset has.
   const pose::Clip& Get(uint32_t key, bool bulk) const;
   const pose::Modifier* Modifier(uint32_t key) const;
+  // The asset id of the clip a lookup key resolves to in the animset stack (0 if no animset has it).
+  uint64_t AssetOf(uint32_t key) const {
+    const auto a = assets_.find(key);
+    return a == assets_.end() ? 0 : a->second;
+  }
   // Adds native audio payloads to traversal metadata in the install's original table order.
   // Verifies every existing event against that table; never sorts equal-time events by type.
   std::span<const ClipEvent> Events(const ClipDef& clip) const;

@@ -36,6 +36,7 @@ class Archives {
     uint64_t blocksDecoded,cacheHits,evictedBlocks,decodedBytes;
   };
   Stats stats() const; // decoded payload capacity only; excludes extracted copies and transient reads
+  const std::string& dir() const { return dir_; }  // the install directory the archives were opened from
 
  private:
   struct Archive;
@@ -64,6 +65,10 @@ class Dag {
   explicit Dag(const std::string& gameDir);
   // The paths the asset depends on, as stored; fails on a path not in the dag.
   std::vector<std::string> Dependencies(std::string_view path) const;
+  // The paths, as stored, whose normalized form starts with the normalized prefix, in normalized order.
+  std::vector<std::string> WithPrefix(std::string_view prefix) const;
+  // The stored path under the prefix whose asset id (AssetId of the path) is `id`, empty if none.
+  std::string PathOfId(uint64_t id, std::string_view prefix) const;
 
  private:
   std::vector<uint8_t> dag_, str_;

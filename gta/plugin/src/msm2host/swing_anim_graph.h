@@ -1,6 +1,7 @@
 // The swing animation side over the ported MSM2 hero graph, native rig poses and root motion. current() adapts
 // layer-0 instances to baked clips (anim/bake_classes.py) for the GTA oracle's ped.
 #pragma once
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <optional>
@@ -141,6 +142,18 @@ public:
     const msm2::weapon::WebShooterConfig& webShooterConfig() const override { return webShooter_; }
     const FinisherInstall& finisherInstall() const override { return finisher_; }  // FinisherAnim
     const msm2::assets::Archives& installArchives() const override { return archives_; }
+    std::vector<uint64_t> currentHeroClipAssets() const override {
+        std::vector<uint64_t> out;
+        const msm2::animgraph::Instance* in = graph_.Current(0);
+        if (!in) return out;
+        for (size_t w = 0; w < in->clipOf.size(); ++w) {
+            const msm2::animgraph::ClipDef* c = in->clipOf[w];
+            if (!c || !in->Reached(w) || c->kind != msm2::animgraph::ClipDef::Clip) continue;
+            const uint64_t id = clips_.AssetOf(c->key);
+            if (id != 0 && std::find(out.begin(), out.end(), id) == out.end()) out.push_back(id);
+        }
+        return out;
+    }
     const msm2::status::WebbedConfig& webbedConfig() const override { return webbed_; }
     const std::vector<msm2::state::AirFireStep>& airFireSteps() const override { return airFireSteps_; }
 

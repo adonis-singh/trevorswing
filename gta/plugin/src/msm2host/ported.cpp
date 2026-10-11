@@ -368,7 +368,7 @@ public:
             const auto& k = dynamic_cast<FinisherAnim&>(anim).finisherInstall().killScale;
             feel_ = std::make_unique<FinisherFeel>(FinisherFeel::Window{k.scale, k.inStart, k.inEnd});
         }
-        camTable_ = FinisherCameraTable(tuningDir + "finisher_cameras.tsv");  // absent: no finisher camera (the follow camera stays)
+        camClips_ = FinisherCameraClips(dynamic_cast<FinisherAnim&>(anim).installArchives().dir());
         hitTun_ = loadHitReactTuning(tuningDir + "hitreact.tshr");
         bodyTun_ = loadHeroBodyTuning(tuningDir + "herobody.tshb");
         loadThreatTuning(tuningDir + "threat.tsth", threatTun_);
@@ -1382,10 +1382,12 @@ private:
         viewFov_ = animCam_.fov();
     }
     void startAnimCamera(const HostWam::CameraStart& cs) {
-        const std::vector<std::string>& clips = camTable_.clips(cs.driver);
-        if (!cs.force || clips.empty()) return;
+        if (!cs.force) return;
         try {
-            const msm2::assets::Archives& archives = dynamic_cast<FinisherAnim&>(anim_).installArchives();
+            const FinisherAnim& finisher = dynamic_cast<FinisherAnim&>(anim_);
+            const msm2::assets::Archives& archives = finisher.installArchives();
+            const std::vector<std::string> clips = camClips_.forHeroClips(finisher.currentHeroClipAssets());
+            if (clips.empty()) return;  // a move without camera clips: the follow camera stays (MSM2's 0x99ef80 answers 0 too)
             std::vector<CameraClipTrack> tracks;
             for (const std::string& path : clips) {
                 const msm2::assets::AnimClip clip(archives.Extract(path), msm2::assets::AnimClip::Frames::kBulk);
@@ -7211,7 +7213,7 @@ private:
         void trackerF146() override { o->tun_->trk[0x146] = 1; }
     } wamHero_;
     std::unique_ptr<FinisherFeel> feel_;  // the knock-out's time scale (finisher_feel.h)
-    FinisherCameraTable camTable_;        // the kill moves' camera clips by driver key (finisher_cameras.tsv)
+    FinisherCameraClips camClips_;        // the camera clips of the hero clip a kill move plays (found in the install's path list)
     HostAnimCamera animCam_;              // the finisher's anim camera (anim_camera.h)
     float rawStepDt_ = 1.0f / 60.0f;      // step()'s dt before the knock-out's division: the world's frame time
     std::optional<std::chrono::steady_clock::time_point> animCamLast_;  // the anim camera's wall clock
