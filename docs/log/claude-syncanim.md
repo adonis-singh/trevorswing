@@ -619,3 +619,20 @@ against it: 7 of 7 caught (no placement, no join Start, no motion, no update, no
 `build/tests/syncanim/syncanim_init_replay data/recordings dev/syncanim-host-2 dev/syncanim-host-1`
 `build/tests/host/melee_manager_host data/anim/graph $HOME/Games/MSM2 data/gta/tuning/react_hunter.twam [-v]`
 Regression runs this round: participants oracle 1M, game oracle 7M, anchor solve oracle 1M, syncanim_host_take_test (host-1 and host-2), enemy_host, finisher_press_host, swingkick_host_testset: all PASS.
+
+### Lead review of round seven, and the melee live on the manager (2026-10-11)
+Rebased on main after the finisher's merge (one conflict in melee.cpp: the stand-in's alignment, which this round
+deletes, had taken the finisher's join time; the manager code stays, HostMeleeSynced::joinTime still feeds
+EnemyHero::impact). Reran syncanim_init_oracle (1M cases, 3,000,000 checks, 0 mismatches), syncanim_init_replay on
+dev/syncanim-host-2 and -1 (671 checks, 0), melee_manager_host, syncanim_host_take_test on both takes, enemy_host,
+finisher_press_host: PASS. Three mutants of my own, each caught by the oracle and by the replay: the host index 0 for
+1 (66,835 / 22 mismatches), the mode taken from the requested kind (62,425 / 20), the participant's kind off by one
+(100,128 / 44).
+Live in GTA, the plugin built from this branch:
+- melee-mgr-20261011-*: `combat_check.py --peds 2 --presses 4`: `idle:29 melee_synced:315 idle:173`, both peds dead
+  (2.31 s, 3.34 s), no fatal. Sheet looked at: Trevor kicks the first ped, which reels back in its reaction, turns,
+  strikes the second and leaps at it; the strikes meet the peds.
+- finisher-mgr-20261011-*: Y+B with full bars: `idle:42 melee_synced:209 idle:97`, the ped dead at 3.84 s, no fatal.
+  Sheet looked at: he walks in, takes hold, somersaults over the ped's head and comes down on its back.
+Not checked live: a target that is no ped, a third participant, air melee into a target, a long move with a second
+anchor change (the handler is ported, not wired: NOT DONE 2).
