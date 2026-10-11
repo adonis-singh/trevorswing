@@ -8,6 +8,13 @@
 
 namespace msm2::botstate {
 
+// The float constants the state's code reads from the image (RVA in the table; the oracle compares each with the image).
+inline constexpr uint32_t kBitsQuarter = 0x3e800000, kBitsFarLimit = 0x7149f2ca, kBitsRateLimit = 0x47c35000, kBitsWarpDoneThreshold = 0x3d4ccccd, kBitsEpsilon = 0x38d1b717, kBitsCastRadius = 0x3eb33333,
+                         kBitsHoldFloor = 0x3d072b02, kBitsDotGate = 0x3f34fdf4, kBitsSpeedFar = 0x41880000, kBitsSpeedNear = 0x40a00000, kBitsPivotScale = 0x3fa00000;
+inline constexpr uint32_t kImageConstants[][2] = {{0x52f8510, kBitsQuarter},   {0x52f96c0, kBitsFarLimit},  {0x534d6a0, kBitsRateLimit}, {0x52f9954, kBitsWarpDoneThreshold}, {0x52f7dd4, kBitsEpsilon},
+                                                  {0x531efac, kBitsCastRadius}, {0x535ccb4, kBitsHoldFloor}, {0x5311d7c, kBitsDotGate},   {0x536796c, kBitsSpeedFar},          {0x52f9be8, kBitsSpeedNear},
+                                                  {0x5326b10, kBitsPivotScale}};
+
 struct WallStuck {
   alignas(16) uint8_t b[0x1e0];
   template <class T> T& at(size_t off) { return *reinterpret_cast<T*>(b + off); }
@@ -34,6 +41,13 @@ struct WallStuck {
     kWorldPoint = 0x194,     // vec3 the wall point in world space
     kWorldNormal = 0x1a0,    // vec3 the normal in world space, unit
     kWorldUp = 0x1ac,        // vec3 the second axis in world space, unit
+    kOwnerId = 0x10,         // u32 passed to the mover notifications
+    kOwner = 0x40,           // ptr the state machine's owner (its +0xe8 / +0x180 / +0x1e0 members are read)
+    kHandle60 = 0x60,        // u32 the graph's handle (0x28d2480), set when there is no intro clip
+    kStateBits = 0xf6,       // u8: bits 1 and 2 cleared and bit 3 set in OnEnter
+    kOwnHandle = 0xfc,       // u32 the bot's own handle
+    kMoverPosition = 0x148,  // vec3 the mover's position at OnEnter
+    kJointRecord = 0x1cc,    // u32 the target joint's record value (0x2afca60 +8)
     kSecondJoint = 0xd8,     // i32 request +0x60 (-1: none)
     kComponent100 = 0x100,   // u32 handles of the bot's components read by the held update
     kComponent104 = 0x104,
@@ -72,6 +86,7 @@ static_assert(sizeof(WarpArgs) == 0x4c);
 // The arguments of the bus post 0x2a3eea0 (rcx 0xbb51c20, edx hash, r8d handle, r9 -> payload, then the stack block) as the three posting sites pass them.
 struct BusPost {
   uint32_t hash, handle, payload;
+  bool hasPayload = true;  // r9 points at `payload`, or is null
   uint32_t one = 1;
   uint8_t b28 = 0;
   uint64_t q30 = 0;
@@ -88,6 +103,13 @@ struct WallTargetEnv {
   virtual const uint8_t* ResolveActor32(const uint32_t* handle) = 0;  // 0x28a8970
 };
 
+// The 24-byte callback record OnEnter hands to the mover's notification calls (0x367ac10 / 0x367ab10 / 0x367af10): a callback address (image RVA), zero, zero.
+struct NotifyBlock {
+  uint64_t callbackRva;
+  uint64_t zero = 0;
+  uint32_t zero2 = 0;
+};
+
 // Everything else the wall-stuck state asks of the rest of the game, one virtual per callee (RVA in the comment). The test answers them for the original and for the port alike.
 struct WallEnv : WallTargetEnv {
   virtual void* AnimGraph() = 0;                                      // 0x32e9030 (this): the bot's animation graph
@@ -97,7 +119,7 @@ struct WallEnv : WallTargetEnv {
   virtual float WarpTime(void* graph, uint32_t zero) = 0;                                                     // 0x28cc750
   virtual bool WarpDone(void* graph, float threshold, uint32_t zero) = 0;                                     // 0x28cb900
   virtual void MoveBody(const Vec3* position, const Vec3* direction, const Vec3* up, float dt) = 0;           // vtable slot 20 = 0x32e8710 (this)
-  virtual void ReleaseClip(uint32_t clip, uint32_t zero, float time) = 0;                                      // vtable slot 26 = 0x32e8b20 (this)
+  virtual bool ReleaseClip(uint32_t clip, uint32_t zero, float time) = 0;                                      // vtable slot 26 = 0x32e8b20 (this)
   virtual void* Mover() = 0;                                                                                   // 0x36751d0 (this)
   virtual const uint32_t* HandleOf(const void* holder, void* buffer) = 0;                                      // 0x29ba730
   virtual uint8_t* PostBus(const BusPost& post) = 0;                                                           // 0x2a3eea0
@@ -143,5 +165,42 @@ void UpdatePushOffTest(WallStuck& s, WallEnv& env, const Vec3& from, const Vec3&
 void Peeled(WallStuck& s, WallEnv& env, float dt);
 // vtable slot 10 (0x897b80): one frame.
 void Update(WallStuck& s, WallEnv& env, float dt);
+
+// What OnEnter (0x896610) and the start of the warp (0x897740) ask besides WallEnv.
+struct WallEnterEnv : WallEnv {
+  virtual void BaseOnEnter(const uint8_t* request) = 0;                                      // BotStateBase::OnEnter 0x32e8060 (this)
+  virtual const uint8_t* JointRecord(const uint8_t* skeleton, int32_t joint) = 0;            // 0x2afca60
+  virtual const void* ComponentVf48(const uint8_t* component) = 0;                           // the component's vtable slot 9 (+0x48)
+  virtual bool IsA(const void* classInfo, uint64_t classRva) = 0;                            // ClassInfo_IsA 0x29ba530
+  virtual uint32_t HitReactQuery(const uint8_t* component) = 0;                              // 0x69acb0
+  virtual void HitReactSet(const uint8_t* component, uint32_t value, uint8_t flag) = 0;      // 0x69cb80
+  virtual void HitReactDirection(const uint8_t* component, const Vec3* direction, uint32_t zero) = 0;  // 0x69cfd0
+  virtual void GraphSetTag(void* graph, uint32_t tag, uint32_t value) = 0;                   // 0x28ce990
+  virtual uint32_t GraphTag(const uint8_t* graphTags, uint32_t tag) = 0;                     // 0x28f3ac0 (graph + 0x158)
+  virtual const uint32_t* GraphClipKey(void* graph, void* buffer, uint32_t clip, uint8_t one) = 0;  // 0x28ce180
+  virtual const uint8_t* RegistryLookup(uint64_t registryRva, uint32_t hash) = 0;           // EntityRegistry_Lookup 0x28b6720
+  virtual const uint8_t* ConfigFind(const uint8_t* actor, const uint8_t* entry, uint32_t hash) = 0;  // EntityConfig_FindWingsuit 0x3256dd0
+  virtual float OffsetEvent(const uint8_t* data) = 0;  // the AnimWallStuckOffsetEvent: built (0x20de720), filled from the config data (0x309fe10, 0x30a38f0) when present, its offset field read, destroyed (0x20ed360, 0x20df990)
+  virtual const Vec3* MoverPosition(uint8_t* mover, Vec3* buffer, uint8_t one) = 0;          // the mover's vtable slot 16 (+0x80)
+  virtual uint8_t* AllocEvent(uint64_t queueRva, const uint32_t* handle) = 0;                // 0x34097e0 (queue 0xa053210)
+  virtual void EventSetField(uint8_t* event, uint32_t hash, const uint8_t* data, uint32_t size) = 0;  // 0x3425e70
+  virtual void EventCustomCause(uint8_t* event) = 0;                                         // 0xbe0b30
+  virtual void EventAddOriginalCause(uint8_t* event, uint32_t damageHash) = 0;               // the CustomDamageOriginalDamageCause entry: built (0x18ecba0), added (0x3425ec0), destroyed (0x18ecbf0)
+  virtual const Vec3* BodyAnchor() = 0;                                                      // 0x404400 (this)
+  virtual void NotifyOwnerSlot(const uint8_t* slot, uint32_t zero) = 0;                      // 0x36a9270
+  virtual const uint8_t* OwnerSlotQuery(const uint8_t* slot, uint32_t zero) = 0;             // 0x3747230
+  virtual uint64_t ReadGlobal(uint64_t rva) = 0;                                             // a pointer-sized global of the image (not a call)
+  virtual void NotifyMoverA(void* mover, uint64_t global, const NotifyBlock& block, uint32_t ownerId) = 0;  // 0x367ac10
+  virtual void NotifyMoverB(void* mover, uint64_t global, const NotifyBlock& block, uint32_t ownerId) = 0;  // 0x367ab10
+  virtual void NotifyMoverC(void* mover, uint64_t global, const NotifyBlock& block, const uint32_t* handle, uint32_t ownerId) = 0;  // 0x367af10
+  virtual void Vf3387bd0(uint64_t holder, uint32_t value) = 0;                               // 0x3387bd0
+  virtual float ConfigFloat(const uint8_t* actor, uint32_t hash, uint32_t zero) = 0;         // 0x3256ed0
+  virtual void HandleGet(void* holder, uint32_t* out) = 0;                                   // 0x28d2480
+};
+
+// 0x897740 (OnEnter with request flag bit 0 set): the warp's start: plays the intro clip, takes the warp time and the speed (the distance to the target over a speed of 5 or 17, or the mover's speed), blends the graph and sets the phase to 0.
+void StartWarp(WallStuck& s, WallEnterEnv& env);
+// vtable slot 2 (0x896610): `request` is the 0x7c-byte request (0x4bd5f0's argument).
+void OnEnter(WallStuck& s, WallEnterEnv& env, const uint8_t* request);
 
 }  // namespace msm2::botstate

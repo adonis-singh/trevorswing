@@ -10,7 +10,7 @@ constexpr float kOne = FloatFromBits(0x3f800000);
 constexpr uint32_t kDirectionNorth = 0x3444af63, kDirectionUp = 0xfc9d388b;
 constexpr uint32_t kPartialEventHash = 0x33b7c4b7, kContactEventHash = 0x8197b7f2, kPushOffEventHash = 0x72636819;
 constexpr char kPushOffSource[] = "void __cdecl BotStateWallStuck::UpdatePushOffTest(class Vec3,class Vec3)";  // the cast's source-location string at 0x5367920
-constexpr float kBlend = FloatFromBits(0x3e800000);  // 0.25
+constexpr float kBlend = FloatFromBits(kBitsQuarter);
 
 template <class T>
 T Load(const uint8_t* p, size_t off) {
@@ -103,7 +103,7 @@ const uint8_t* ObjectMatrix(const WallStuck& s) {
 sf PivotScale(const WallStuck& s) {
   const uint32_t kind = s.at<uint32_t>(S::kKind);
   if (s.at<uint32_t>(S::kDirectionTag) == kDirectionUp || kind == 8) return sf(0.0f);
-  return kind == 5 ? sf(kOne) : sf(FloatFromBits(0x3fa00000));
+  return kind == 5 ? sf(kOne) : sf(FloatFromBits(kBitsPivotScale));
 }
 Vec3 Pivot(const WallStuck& s) {
   const uint8_t* m = ObjectMatrix(s);
@@ -124,6 +124,14 @@ bool OnPlane(const Vec3& hit, const WallStuck& s, size_t axisOffset) {
   const Vec3 point = s.at<Vec3>(S::kWorldPoint), axis = s.at<Vec3>(axisOffset);
   const sf d = ((sf(hit.x) - sf(point.x)) * sf(axis.x) + (sf(hit.y) - sf(point.y)) * sf(axis.y)) + (sf(hit.z) - sf(point.z)) * sf(axis.z);
   return !(fabs_bits(d) >= sf(kBlend));
+}
+// The length of a vector as 0x898750 and 0x897740 compute it: m = max(max(|z|, |y|), |x|), sqrt((y/m)^2 + (x/m)^2 + (z/m)^2) * m, 0 when m is not above 0.
+float GapLength(const Vec3& gap) {
+  const sf m = fmax_sse(fmax_sse(fabs_bits(sf(gap.z)), fabs_bits(sf(gap.y))), fabs_bits(sf(gap.x)));
+  const sf inv = sf(kOne) / m;
+  const sf y = inv * sf(gap.y), z = inv * sf(gap.z), x = inv * sf(gap.x);
+  const sf length = SqrtSS((y * y + x * x) + z * z) * m;
+  return float(sf(0.0f) < m ? length : sf(0.0f));
 }
 const uint8_t* ComponentOf(WallEnv& env, const uint8_t* actor, uint64_t classRva) {
   return Load<uint16_t>(actor, 0x88) > 0 ? env.ComponentByTable(actor + 0x80, classRva) : env.ComponentByList(actor + 0x58, classRva);
@@ -159,12 +167,12 @@ void Placement(WallStuck& s, WallEnv& env, float dt) {
   Vec3 direction, up;
   Directions(s, direction, up);
   const Vec3 pivot = Pivot(s), target = Target(s);
-  WarpArgs args = {target, direction, pivot, {FloatFromBits(0x7149f2ca), FloatFromBits(0x7149f2ca), FloatFromBits(0x7149f2ca)}, {s.at<float>(S::kWarpRate), s.at<float>(S::kWarpRate)},
-                   {FloatFromBits(0x47c35000), FloatFromBits(0x47c35000)}, s.at<float>(S::kWarpTime), s.at<float>(S::kWarpHold), 0x01010000};
+  WarpArgs args = {target, direction, pivot, {FloatFromBits(kBitsFarLimit), FloatFromBits(kBitsFarLimit), FloatFromBits(kBitsFarLimit)}, {s.at<float>(S::kWarpRate), s.at<float>(S::kWarpRate)},
+                   {FloatFromBits(kBitsRateLimit), FloatFromBits(kBitsRateLimit)}, s.at<float>(S::kWarpTime), s.at<float>(S::kWarpHold), 0x01010000};
   Vec3 outPosition, outDirection;
   env.WarpQuery(graph, &outPosition, &outDirection, 0, args);
   const bool placed = sf(env.WarpTime(graph, 0)) >= sf(s.at<float>(S::kWarpHold));
-  const bool done = env.WarpDone(graph, FloatFromBits(0x3d4ccccd), 0);
+  const bool done = env.WarpDone(graph, FloatFromBits(kBitsWarpDoneThreshold), 0);
   if (placed) {
     outPosition = Delta(target, pivot);
     outDirection = direction;
@@ -186,12 +194,7 @@ void Placement(WallStuck& s, WallEnv& env, float dt) {
     std::memcpy(&f, event + 0x18, 8), f |= 0x1400, std::memcpy(event + 0x18, &f, 8);
     s.at<uint8_t>(S::kFirstContact) = 1;
   }
-  const Vec3 gap = Delta(pivot, target);
-  const sf m = fmax_sse(fmax_sse(fabs_bits(sf(gap.z)), fabs_bits(sf(gap.y))), fabs_bits(sf(gap.x)));
-  const sf inv = sf(kOne) / m;
-  const sf y = inv * sf(gap.y), z = inv * sf(gap.z), x = inv * sf(gap.x);
-  const sf length = SqrtSS((y * y + x * x) + z * z) * m;
-  s.at<float>(S::kDistance) = float(sf(0.0f) < m ? length : sf(0.0f));
+  s.at<float>(S::kDistance) = GapLength(Delta(pivot, target));
   if (done || (placed && (s.at<uint8_t>(S::kFlags) & 2))) PeelOff(s, env);
 }
 
@@ -252,10 +255,10 @@ void UpdatePushOffTest(WallStuck& s, WallEnv& env, const Vec3& from, const Vec3&
   if (const uint8_t* target = TargetActor(s, env)) {
     env.FilterIgnoreHandle(filter, ((uint32_t(Load<uint16_t>(target, 8)) & 0x7ff) << 20) | (Load<uint32_t>(target, 0xc) & 0xfffff));
   }
-  const float eps = FloatFromBits(0x38d1b717);  // 0.0001
+  const float eps = FloatFromBits(kBitsEpsilon);
   alignas(8) uint8_t out[16];
   const bool far = sf(fabs_bits(sf(from.x) - sf(to.x))) > sf(eps) || sf(fabs_bits(sf(from.y) - sf(to.y))) > sf(eps) || sf(fabs_bits(sf(from.z) - sf(to.z))) > sf(eps);
-  const float radius = FloatFromBits(0x3eb33333);  // 0.35
+  const float radius = FloatFromBits(kBitsCastRadius);
   const uint8_t* handle = far ? env.CastSweep(out, filter, &from, &to, radius, 2, kPushOffSource) : env.CastRay(out, filter, &from, radius, 2, kPushOffSource);
   s.at<uint32_t>(S::kPushHandle) = Load<uint32_t>(handle, 0);
   env.FilterRelease(filter);
@@ -310,6 +313,247 @@ void Update(WallStuck& s, WallEnv& env, float dt) {
     env.AnimGraphRequest(env.AnimGraph(), s.at<uint32_t>(S::kPartialClip), 0, kBlend, 0);
     s.at<uint8_t>(S::kPeelRequested) = 1;
   }
+}
+
+
+namespace {
+// The handle an actor has in the event system: (u16 [a+8] & 0x7ff) << 20 | (u32 [a+0xc] & 0xfffff).
+uint32_t HandleOf(const uint8_t* actor) { return ((uint32_t(Load<uint16_t>(actor, 8)) & 0x7ff) << 20) | (Load<uint32_t>(actor, 0xc) & 0xfffff); }
+template <class T>
+void Store(uint8_t* p, size_t off, T v) {
+  std::memcpy(p + off, &v, sizeof v);
+}
+// 0x2ffddb0: a vec3 field of an event: the three floats at +0x20 and the dirty bits 1, 2, 4 in the two masks at +0 and +0x10.
+void SetVec3Field(uint8_t* field, const uint8_t* source) {
+  std::memcpy(field + 0x20, source, 12);
+  for (size_t off : {size_t(0), size_t(0x10)}) {
+    uint64_t f;
+    std::memcpy(&f, field + off, 8), f |= 7, std::memcpy(field + off, &f, 8);
+  }
+}
+void OrFlags(uint8_t* event, uint64_t mask) {  // `or [event+8], mask` and `or [event+0x18], mask`
+  for (size_t off : {size_t(8), size_t(0x18)}) {
+    uint64_t f;
+    std::memcpy(&f, event + off, 8), f |= mask, std::memcpy(event + off, &f, 8);
+  }
+}
+// The unit direction and the length of a vector by the 0x8971c0 scheme: m = max(max(|z|, |y|), |x|); 0 < m: v / sqrt(...) from the scaled copy; the length sqrt(...) * m, else 0.
+struct Unit {
+  sf x, y, z, length;
+};
+Unit UnitAndLength(sf x, sf y, sf z, sf scale1) {
+  const sf m = fmax_sse(fmax_sse(fabs_bits(z), fabs_bits(y)), fabs_bits(x));
+  if (!(m > sf(0.0f))) return {x, y, z, sf(0.0f)};
+  const sf inv = scale1 / m;
+  const sf sx = inv * x, sy = inv * y, sz = inv * z;
+  const sf root = SqrtSS((sy * sy + sx * sx) + sz * sz);
+  const sf unit = scale1 / root;
+  return {unit * sx, unit * sy, unit * sz, root * m};
+}
+}  // namespace
+
+void StartWarp(WallStuck& s, WallEnterEnv& env) {
+  void* graph = env.AnimGraph();
+  if (s.at<uint32_t>(S::kIntroClip) == 0) {
+    uint32_t handle;
+    env.HandleGet(static_cast<uint8_t*>(graph) + 0x70, &handle);
+    s.at<uint32_t>(S::kHandle60) = handle;
+    s.at<float>(S::kWarpTime) = env.WarpTime(graph, 0);
+  } else if (!env.ReleaseClip(s.at<uint32_t>(S::kIntroClip), 0, -kOne)) {  // vtable slot 26, as 0x897670 calls it for the loop clip
+    return;
+  }
+  s.at<uint8_t>(S::kFirstContact) = 0;
+  const sf hold = fmax_sse(sf(env.ConfigFloat(s.at<const uint8_t*>(S::kActor), 0xfaac5e2, 0)), sf(FloatFromBits(kBitsHoldFloor)));
+  s.at<float>(S::kWarpHold) = float(hold);
+  const Vec3 pivot = Pivot(s), target = Target(s);
+  // the unit direction from the pivot to the target
+  const Vec3 d = Delta(target, pivot);
+  const Unit dir = UnitAndLength(sf(d.x), sf(d.y), sf(d.z), sf(kOne));
+  const float distance = GapLength(Delta(pivot, target));
+  // the mover's position at OnEnter (+0x148): its unit vector and length; scaling is v * (1 / m) here, unlike the lines above
+  const Vec3 v = s.at<Vec3>(S::kMoverPosition);
+  const sf m = fmax_sse(fmax_sse(fabs_bits(sf(v.z)), fabs_bits(sf(v.y))), fabs_bits(sf(v.x)));
+  sf ux = sf(v.x), uy = sf(v.y), uz = sf(v.z), length = sf(0.0f);
+  if (m > sf(0.0f)) {
+    const sf inv = sf(kOne) / m;
+    const sf sy = sf(v.y) * inv, sx = sf(v.x) * inv, sz = sf(v.z) * inv;
+    const sf root = SqrtSS((sy * sy + sx * sx) + sz * sz);
+    const sf unit = sf(kOne) / root;
+    ux = unit * sx, uy = unit * sy, uz = unit * sz;
+    length = root * m;
+  }
+  const sf dot = (ux * dir.x + uy * dir.y) + uz * dir.z;
+  if (!(dot > sf(FloatFromBits(kBitsDotGate)))) length = dot * length;
+  const sf base = (s.at<uint8_t>(S::kFlags) & 0x10) == 0 ? sf(FloatFromBits(kBitsSpeedFar)) : sf(FloatFromBits(kBitsSpeedNear));
+  const sf speed = fmax_sse(base, length);
+  s.at<float>(S::kWarpRate) = float(speed);
+  const sf q = sf(distance) / speed;
+  const sf t = q > sf(0.0f) ? sf(hold) / q : sf(kOne);
+  env.AnimGraphBlend(graph, float(fmin_sse(fmax_sse(t, sf(0.0f)), sf(kOne))), 0);
+  env.SetTracked(&s.b[S::kPhase], 0);
+}
+
+
+void OnEnter(WallStuck& s, WallEnterEnv& env, const uint8_t* request) {
+  env.BaseOnEnter(request);
+  std::memcpy(s.b + 0x78, request, 0x7c);  // the request: +0x78 .. +0xf4 of the state
+  s.at<uint8_t>(0x115) = 0;
+  s.at<uint8_t>(S::kEnded) = 0;
+  s.at<uint64_t>(S::kPartialClip) = 0;  // also +0x1cc
+  s.at<uint8_t>(S::kPeelRequested) = 0;
+  s.at<uint16_t>(S::kHitCount) = 0;
+  s.at<uint32_t>(S::kWarpTime) = 0;
+  s.at<uint32_t>(S::kWarpRate) = 0;
+  s.at<float>(S::kOffset) = FloatFromBits(0x3e28f5c3);  // 0.165
+  std::memcpy(s.b + S::kMatrix, kIdentity, 64);
+  const uint8_t* self = s.at<const uint8_t*>(S::kActor);
+  const uint32_t ownHandle = HandleOf(self);
+  s.at<uint8_t>(S::kStateBits) = uint8_t((s.at<uint8_t>(S::kStateBits) & 0xf9) | 8);
+  s.at<uint32_t>(S::kOwnHandle) = ownHandle;
+  UpdateJointMatrix(s, env);
+  TransformPlane(s);
+  const uint8_t* target = TargetActor(s, env);
+  const int32_t joint = s.at<int16_t>(S::kJoint);
+  if (joint >= 0) {
+    const uint8_t* object = Load<const uint8_t*>(target, 0);
+    if (object && object[0x5f] == 0) {
+      if (const uint8_t* skeleton = Load<const uint8_t*>(object, 0x80)) {
+        if (const uint8_t* record = env.JointRecord(skeleton, joint)) s.at<uint32_t>(S::kJointRecord) = Load<uint32_t>(record, 8);
+      }
+    }
+  }
+  uint8_t* graph = static_cast<uint8_t*>(env.AnimGraph());
+  // the bot's hit react component (class 0xadf08f0): told its stuck pose, with the wall normal
+  const uint8_t* owner = s.at<const uint8_t*>(S::kOwner);
+  const uint8_t* react = nullptr;
+  if (const uint8_t* holder = Load<const uint8_t*>(owner, 0xe8)) {
+    react = env.Component(reinterpret_cast<const uint32_t*>(holder + 0x1c));
+    if (react && !env.IsA(env.ComponentVf48(react), 0xadf08f0)) react = nullptr;
+  }
+  env.HitReactSet(react, env.HitReactQuery(react), 1);
+  const Vec3 normal = s.at<Vec3>(S::kWorldNormal);
+  env.HitReactDirection(react, &normal, 0);
+  const uint32_t kind = s.at<uint32_t>(S::kKind);
+  constexpr uint32_t kTag = 0x4548da6, kDirectionDown = 0xc5de725a;
+  if (kind == 7 || kind == 8) {
+    uint32_t value = kDirectionUp;
+    if (kind == 8) {
+      if (env.GraphTag(graph + 0x158, kTag) == kDirectionNorth) env.GraphSetTag(graph, 0xd2af81f0, 0x85e3862c);
+      value = kDirectionDown;
+    }
+    env.GraphSetTag(graph, kTag, value);
+    s.at<float>(S::kOffset) = FloatFromBits(0x3dcccccd);  // 0.1
+  }
+  // the clips by kind: 5 low wall, 6 / 7 / others wall, 8 wall without intro, 9 wall without intro and end clip
+  uint32_t loop;
+  if (kind == 5) {
+    s.at<uint32_t>(S::kIntroClip) = 0xfb278de1, loop = 0x84f6e164, s.at<uint32_t>(S::kPartialClip) = 0x5ebf400e;
+  } else if (kind == 8) {
+    s.at<uint32_t>(S::kIntroClip) = 0, loop = 0xa8b8dd7f, s.at<uint32_t>(S::kPartialClip) = 0x5ebf400e;
+  } else if (kind == 9) {
+    s.at<uint32_t>(S::kIntroClip) = 0, loop = 0xa8b8dd7f, s.at<uint32_t>(S::kPartialClip) = 0;
+  } else {
+    s.at<uint32_t>(S::kIntroClip) = 0xcbdf4a0c, loop = 0xa8b8dd7f, s.at<uint32_t>(S::kPartialClip) = 0x5ebf400e;
+  }
+  s.at<uint32_t>(S::kLoopClip) = loop;
+  alignas(8) uint8_t scratch[16];
+  // the offset the entity's config gives the body for this clip (AnimWallStuckOffsetEvent 0x5a0dcf25)
+  if (const uint8_t* entry = env.RegistryLookup(0xba9da60, *env.GraphClipKey(graph, scratch, loop, 1))) {
+    if (const uint8_t* config = env.ConfigFind(self, entry, 0x5a0dcf25)) {
+      const uint64_t word = Load<uint64_t>(config, 0);
+      s.at<float>(S::kOffset) = env.OffsetEvent((word & 1) ? reinterpret_cast<const uint8_t*>((word & ~1ull) + 8) : nullptr);
+    }
+  }
+  s.at<uint32_t>(S::kDirectionTag) = env.GraphTag(graph + 0x158, kTag);
+  uint8_t* mover = Load<uint8_t*>(Load<const uint8_t*>(s.b, S::kOwner), 0xf8);  // 0x32e90c0
+  Store<uint32_t>(mover, 0x154, (Load<uint32_t>(mover, 0x154) & 0xffffc3ff) | 5);
+  Store<uint32_t>(mover, 0x77c, Load<uint32_t>(mover, 0x77c) | 0x222f0);
+  Vec3 positionBuffer;
+  s.at<Vec3>(S::kMoverPosition) = *env.MoverPosition(mover, &positionBuffer, 1);
+
+  // the kill: a Type 22 event (flags 0x160) from the damager to the bot itself, marked a web blanket
+  uint32_t damager = s.at<uint32_t>(S::kDamager);
+  if (damager == 0) damager = HandleOf(self);
+  const uint32_t queueHandle = HandleOf(self);
+  uint8_t* kill = env.AllocEvent(0xa053210, &queueHandle);
+  Store<uint32_t>(kill, 0x13c, 0x16);
+  Store<uint32_t>(kill, 0x138, damager);
+  Store<uint32_t>(kill, 0x160, 0x160);
+  OrFlags(kill, 0x80600);
+  const uint8_t one = 1;
+  env.EventSetField(kill, 0x6dfb1922, &one, 1);
+  if (s.at<uint8_t>(S::kFlags) & 8) env.EventSetField(kill, 0x6ed5551d, &one, 1);
+  if (s.at<uint8_t>(S::kFlags) & 4) env.EventCustomCause(kill);
+  if (s.at<uint32_t>(S::kDamageHash) != 0) env.EventAddOriginalCause(kill, s.at<uint32_t>(S::kDamageHash));
+  if (s.at<uint8_t>(S::kFlags) & 1) StartWarp(s, env);
+  else PeelOff(s, env);
+  if (const uint8_t* slot = Load<const uint8_t*>(Load<const uint8_t*>(s.b, S::kOwner), 0x1e0)) {
+    if (const uint8_t* q = env.OwnerSlotQuery(slot, 0)) {
+      const uint8_t* inner = Load<const uint8_t*>(q, 0);
+      s.at<uint32_t>(S::kHitActors + 4u * s.at<uint8_t>(S::kHitCount)) = inner ? Load<uint32_t>(inner, 0x64) : 0;
+      s.at<uint8_t>(S::kHitCount) = uint8_t(s.at<uint8_t>(S::kHitCount) + 1);
+    }
+  }
+  // the bus event BotWallStuckEvent 0x5534a09 with the hit data
+  uint8_t* post = nullptr;
+  if (void* m = env.Mover()) {
+    alignas(8) uint8_t buffer[16];
+    BusPost p{0x5534a09, *env.HandleOf(m, buffer), 0};
+    p.hasPayload = false, p.one = 0, p.b40 = 1;
+    post = env.PostBus(p);
+  }
+  Store<uint32_t>(post, 0x138, damager);
+  OrFlags(post, 1u << 9);
+  Store<uint32_t>(post, 0x13c, target ? HandleOf(target) : 0);
+  OrFlags(post, 1u << 10);
+  Store<uint8_t>(post, 0x1d8, kind == 7);
+  OrFlags(post, 1u << 16);
+  SetVec3Field(post + 0x140, &s.b[S::kWorldPoint]);
+  SetVec3Field(post + 0x170, &s.b[S::kWorldNormal]);
+  SetVec3Field(post + 0x1a0, &s.b[S::kWorldUp]);
+  Store<uint32_t>(post, 0x1d0, uint32_t(int32_t(s.at<int16_t>(S::kJoint))));
+  OrFlags(post, 0x4000);
+  Store<uint32_t>(post, 0x1e0, s.at<uint32_t>(0xe8));
+  OrFlags(post, 1u << 19);
+  Store<uint32_t>(post, 0x1d4, s.at<uint32_t>(S::kJointRecord));
+  OrFlags(post, 1u << 15);
+  Store<uint8_t>(post, 0x1d9, s.at<uint32_t>(S::kSecondJoint) <= 2);
+  OrFlags(post, 1u << 17);
+  const Vec3* anchor = env.BodyAnchor();
+  Store<float>(post, 0x1dc, float((sf(s.at<float>(0x198)) - sf(anchor->y)) + sf(Load<float>(mover, 0x6e0))));
+  OrFlags(post, 0x40000);
+  if (const uint8_t* slot = Load<const uint8_t*>(Load<const uint8_t*>(s.b, S::kOwner), 0x180)) env.NotifyOwnerSlot(slot, 0);
+  // the mover is told (four notifications: two with the OnEnter callback 0x896260, two with 0x896250 / 0x896260 and the target's handle)
+  const NotifyBlock cbA{0x896260}, cbB{0x896250};
+  const uint32_t ownerId = s.at<uint32_t>(S::kOwnerId);
+  if (void* m = env.Mover()) {
+    if (const uint64_t g = env.ReadGlobal(0xba4d840)) env.NotifyMoverA(m, g, cbA, ownerId);
+  }
+  if (void* m = env.Mover()) {
+    if (const uint64_t g = env.ReadGlobal(0xba4d850)) env.NotifyMoverB(m, g, cbA, ownerId);
+  }
+  if (target) {
+    s.at<uint32_t>(S::kComponent100) = [&] {
+      const uint8_t* c = ComponentOf(env, target, 0xbe27550);
+      return c ? Load<uint32_t>(c, 0x1c) : 0;
+    }();
+    s.at<uint32_t>(S::kComponent104) = [&] {
+      const uint8_t* c = ComponentOf(env, target, 0xbae9a10);
+      return c ? Load<uint32_t>(c, 0x1c) : 0;
+    }();
+    s.at<uint32_t>(S::kComponent108) = [&] {
+      const uint8_t* c = ComponentOf(env, target, 0xad98650);
+      return c ? Load<uint32_t>(c, 0x1c) : 0;
+    }();
+    const uint32_t targetHandle = HandleOf(target);
+    if (void* m = env.Mover()) {
+      if (const uint64_t g = env.ReadGlobal(0xc1405e0)) env.NotifyMoverC(m, g, cbB, &targetHandle, ownerId);
+    }
+    if (void* m = env.Mover()) {
+      if (const uint64_t g = env.ReadGlobal(0xba4d840)) env.NotifyMoverC(m, g, cbA, &targetHandle, ownerId);
+    }
+  }
+  if (const uint8_t* c = ComponentOf(env, self, 0xae83230)) env.Vf3387bd0(env.ReadGlobal(0xc206ff0) + 0x60, Load<uint32_t>(c, 0x1c));
 }
 
 }  // namespace msm2::botstate
