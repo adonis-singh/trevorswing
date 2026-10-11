@@ -2,8 +2,8 @@
 // change is checked in seconds instead of a plugin reload.
 //   enemy_host <anim graph dir> <MSM2 install> <react_hunter.twam> [-v]
 // Scenarios (each prints its bot row when it changes; -v every frame):
-//   wall   webWall on a ped 1 m off a wall: the intro class plays before the held class (its length is its variant's),
-//          the ped stays the bot's, on the wall, with the final blow sent once.
+//   wall   webWall on a ped 1 m off a wall, facing off it and facing it: the Low classes' variants of that facing, the
+//          intro before the held class, the ped the bot's, on the wall, turned as MSM2 does, one final blow.
 //   throw  syncBegin .. syncEnd(thrown) with React_KickThrow: the ragdoll takes the ped at the release, launched with
 //          the speed and pitch of the react graph's fly back of the throw, away from the hero.
 #include <cmath>
@@ -124,24 +124,30 @@ int Shown(const FakeWorld::Ped& p, const char* prefix, int end) {
     return 0;
 }
 
-void Wall(char** argv, bool verbose) {
-    std::printf("wall\n");
+// facing: the ped's forward z (-1 toward the hero, off the wall; +1 at the wall).
+void Wall(char** argv, bool verbose, float facing, const char* intro, const char* held) {
+    std::printf("wall, the ped facing %s\n", facing < 0.0f ? "the hero" : "the wall");
     Run r(argv, verbose);
     const int ped = 7;
-    r.w.ped[ped].m = At(0.0f, 0.0f);
+    Mat4 m = At(0.0f, 0.0f);
+    m.r[0].x = facing;
+    m.r[2].z = facing;
+    r.w.ped[ped].m = m;
     r.frame();
     // a wall 1 m behind the ped (the hero stands at -z), its normal toward the hero
     r.e.webWall(ped, {0.0f, 1.0f, 1.0f}, {0.0f, 0.0f, -1.0f});
     for (int i = 0; i < 120; ++i) r.frame();
     const FakeWorld::Ped& p = r.w.ped[ped];
     for (const Play& c : p.plays) std::printf("  play %4d %s\n", c.frame, c.clip.c_str());
-    const int intro = Shown(p, "react_webbed_towall", r.w.frame);
-    std::printf("  intro shown %d frames\n", intro);
     Check(p.taken && !p.released, "the ped stays the bot's");
     Check(p.hits == 1, "one final blow");
-    Check(intro >= 2, "the intro class plays before the held class");
-    Check(Shown(p, "react_webbed_wall", r.w.frame) > 60, "the held class stays");
+    // dev/webshot-5's variants of the Low classes by the direction tag (front 0800f3cd / 43ea1178, North d15c6e91 /
+    // 39cb863e): 0.23 s and 0.27 s intros
+    Check(p.plays.size() == 2 && p.plays[0].clip == intro && p.plays[1].clip == held, "the Low classes' variants of the facing");
+    Check(Shown(p, "react_webbed_towall_low", r.w.frame) >= 13, "the intro plays its clip before the held class");
+    Check(Shown(p, "react_webbed_wall_low", r.w.frame) > 60, "the held class stays");
     Check(std::fabs(p.m.r[3].z - (1.0f - 0.165f)) < 1e-3f && std::fabs(p.m.r[3].x) < 1e-3f, "the body 0.165 m off the wall point");
+    Check(std::fabs(p.m.r[2].z - facing) < 1e-3f, facing < 0.0f ? "its back to the wall" : "its face to the wall");
 }
 
 void Throw(char** argv, bool verbose) {
@@ -181,7 +187,8 @@ int main(int argc, char** argv) {
     const bool verbose = argc > 4 && std::strcmp(argv[4], "-v") == 0;
     GameMxcsr game;
     try {
-        Wall(argv, verbose);
+        Wall(argv, verbose, -1.0f, "react_webbed_towall_low_v0800f3cd", "react_webbed_wall_low_v43ea1178");
+        Wall(argv, verbose, 1.0f, "react_webbed_towall_low_vd15c6e91", "react_webbed_wall_low_v39cb863e");
         Throw(argv, verbose);
     } catch (const std::exception& e) {
         std::printf("FAIL  %s\n", e.what());

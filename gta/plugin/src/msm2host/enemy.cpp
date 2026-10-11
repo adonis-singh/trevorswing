@@ -445,11 +445,16 @@ bool HostEnemies::anchor(int ped, uint32_t guestClass, float t, Mat4* out) {
     return true;
 }
 
-// STAND-IN for BotStateWallStuck (OnEnter 0x896610 and the chain that requests it, 0x4a84d0 -> 0x4b2810 -> 0x4bd5f0:
-// read, not ported; docs/re/web-shooter.md "Round six"). MSM2's for the take's kinds 5 / 6: the clips
-// React_Webbed_ToWall then React_Webbed_Wall, the body 0.165 m off the wall point, the state never ending, and the
-// kill its OnEnter queues (World::hitPed's final blow: the ped stays the bot's until it leaves the world). The
-// host's own: the body's height (the ped's feet), its back to the wall, the clips played in place.
+// STAND-IN for BotStateWallStuck (ported in port/botstate/wall_stuck.cpp, not hosted yet: its Env is the bot's
+// components, the graph's warp and the collision queries) and for the request's builder (0x4bd5f0, not ported).
+// MSM2's, by the port and dev/webshot-4 / 5 (docs/re/web-shooter.md "Round seven"): kind 5, the clips
+// React_Webbed_ToWall_Low then React_Webbed_Wall_Low held, their variant by the graph's direction tag 0x4548da6 (the
+// takes' hunter, hit from the front: 0xa97bead5; kDirectionNorth 0x3444af63 is the variant facing the wall, and
+// Directions 0x8960f0 then turns the body's forward to the wall), the body 0.165 m off the wall point, the state
+// never ending, and the kill its OnEnter queues (World::hitPed's final blow: the ped stays the bot's until it
+// leaves the world). The tall classes (React_Webbed_ToWall / Wall) resolve to an empty clip under either tag: their
+// variants are the Up / Down tags of kinds 7 / 8. The host's own: the kind (always 5), the tag from the ped's facing
+// (MSM2's hit react sets it), the body's height (the ped's feet), the clips played in place without the warp.
 void HostEnemies::webWall(int ped, const Vec3& point, const Vec3& normal) {
     if (!world_) throw std::logic_error("enemy: a wall stick before the first enemy frame");
     auto& b = bots_[ped];
@@ -465,12 +470,15 @@ void HostEnemies::webWall(int ped, const Vec3& point, const Vec3& normal) {
     const float l = std::sqrt(normal.x * normal.x + normal.z * normal.z);
     const Vec3 out = l > 1e-3f ? Vec3{normal.x / l, 0.0f, normal.z / l} : Vec3{0.0f, 0.0f, 1.0f};
     const float y = b->world.r[3].y;
-    b->world.r[0] = {out.z, 0.0f, -out.x, 0.0f};  // right = up x forward
+    const bool toWall = b->world.r[2].x * out.x + b->world.r[2].z * out.z < 0.0f;
+    b->graph.graph().SetTag(0x4548da6, toWall ? 0x3444af63 : 0xa97bead5);
+    const Vec3 fwd = toWall ? Vec3{-out.x, 0.0f, -out.z} : out;
+    b->world.r[0] = {fwd.z, 0.0f, -fwd.x, 0.0f};  // right = up x forward
     b->world.r[1] = {0.0f, 1.0f, 0.0f, 0.0f};
-    b->world.r[2] = {out.x, 0.0f, out.z, 0.0f};
+    b->world.r[2] = {fwd.x, 0.0f, fwd.z, 0.0f};
     SetPos(b->world, {point.x + out.x * 0.165f, y, point.z + out.z * 0.165f});
     const ag::Data& d = *anim_.data;
-    b->clips = {{ClassHash(d, "React_Webbed_ToWall"), -1.0f}, {ClassHash(d, "React_Webbed_Wall"), 1e30f}};
+    b->clips = {{ClassHash(d, "React_Webbed_ToWall_Low"), -1.0f}, {ClassHash(d, "React_Webbed_Wall_Low"), 1e30f}};
     b->clipIdx = 0;
     b->clipT = 0.0f;
     b->endRagdoll = false;
