@@ -18,8 +18,10 @@
 //  - 0x99ffa0 / 0x99e1e0 (the anchor X): the caller passes the move's synced anim manager's sync anchor of the hero (HostMeleeSynced::managerAnchor = 0x36a0340,
 //    ported: msm2::syncanim::SyncAnchor; NOT the solved anchor +0xc08 as rounds seven and eight assumed); only without a live manager it is the hero's yaw-only
 //    matrix with his position (0x99e1e0's fallback is not read);
-//  - 0x99f7c0 (the driver offset +0x2a8 and its ray): the offset is the hero's head height 1.35 m (the take: 1.35 .. 2.1 m); no ray is cast on the host, so the
-//    distance weight stays 1 (no wall pull of the camera into the scene) unless the caller supplies a ray function;
+//  - 0x99f7c0 (the driver offset +0x2a8 and its own ray, flag +0x2b8 bit 3): the offset is the hero's head height 1.35 m (the take: 1.35 .. 2.3 m);
+//  - the ray of vf16 0x99bc00 (0x2c00950: a sphere sweep of radius +0xbc from the driver point to the camera node) is the caller's RayFn; the plugin answers it with the GTA world's
+//    sphere sweep on the camera preset (coll::sweep, mask 0x20: the follow camera's own collision preset; the request MSM2's call passes, .rdata 0x53807d0, was not read, so that
+//    mask is a GUESS), NOT checked on the take (the test supplies the take's rays) and NOT run live;
 //  - the vf14 aim pull toward the hero's joint 0x37519912 (flag +0x2b8 bit 2, set by 0x99f6f0) is off: the host has no such joint matrix; it acts only while
 //    the weight is below 1;
 //  - the clip clock is the sum of the scaled frame times; Kill_v13's clip restarts after its end where the others hold their last pose (open: the host holds);
@@ -276,6 +278,7 @@ public:
         m_.at<uint8_t>(0xa8) = 1;
         m_.at<float>(0xac) = 1.0f;     // the distance weight starts at 1 (the take's first update)
         m_.at<float>(0x294) = m_.at<float>(0x298) = fov;
+        m_.at<float>(0xbc) = 0.15f;    // the ray's sphere radius: 0.15 in the mover image of all five moves of dev/finisher-feel-3 (its source, the camera def, is not read)
         m_.at<uint8_t>(0x2b8) = 0x98;  // the take's steady 0x9c without bit 2 (the aim pull toward the hero's joint is not hosted)
         lens_ = fov;
         unsupported_ = nullptr;

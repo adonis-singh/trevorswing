@@ -1412,7 +1412,15 @@ private:
             // One line per camera start for the session log: with MSM2's anchor 7 m from the hero (Kill_v13) the host's anchor is what tells which of its inputs differs.
             std::fprintf(stderr, "animcam: driver %08x clips %zu picked %s hero (%.2f %.2f %.2f) anchor (%.2f %.2f %.2f) yaw %.0f; %s\n", cs.driver, tracks.size(), clips[picked].c_str(), xf_.r[3].x, xf_.r[3].y,
                          xf_.r[3].z, anchor.r[3].x, anchor.r[3].y, anchor.r[3].z, std::atan2(anchor.r[2].x, anchor.r[2].z) * 57.29578f, synced_.anchorNote().c_str());
-            animCam_.begin(std::move(tracks[picked]), LoadAnimCameraSettings(archives, cs.driver));
+            // vf16's ray (0x2c00950, a sphere sweep from the driver point to the camera node) on the GTA world, the camera preset (see anim_camera.h)
+            animCam_.begin(std::move(tracks[picked]), LoadAnimCameraSettings(archives, cs.driver),
+                           [this](const msm2::Vec3& from, const msm2::Vec3& to, float radius, float* frac, msm2::Vec3* normal) {
+                               coll::Hit h;
+                               if (!coll::sweep(*world_, from, to, radius, coll::presetMask(11), h)) return false;
+                               *frac = h.fraction;
+                               *normal = h.normal;
+                               return true;
+                           });
         } catch (const std::exception&) {
             animCam_.end();  // a clip the install lacks: the follow camera stays
         }
