@@ -120,7 +120,7 @@ after each call), a message buffer and a manager (compared), floats from the ins
 steps ask (IsPlaying 0x36a0d30, WindowOpen 0x36a1040, Motion 0x369f210) are env calls: the host answers them with port/syncanim IsPlaying / WindowOpen / Motion (the
 signatures match: port/include/msm2/synced_anim.h), they are logging stubs in the oracle, not new stand-ins of the manager.
 
-NOT PORTED of HeroStateSyncedThrow (exactly):
+NOT PORTED of HeroStateSyncedThrow (round two's list; round three ported the setup and the loops, see below):
 - the manager setup 0x1276ab0, decoded here for the next worker: it looks up the actor's SyncedAnimManagerGame (0xb87e080) and calls 0x29ba570(comp, 0); builds a
   SyncedAnimManagerGamePrius descriptor (ctor 0x1c6c910, vf10 0x1c6c9e0; +0x08 = the processor's +0x124 anim, +0x20 = +0x13c, +0x28 = +0x140, +0x2c = 1), AddGuest
   0x369cf80(desc, +0x10c target id, +0x124, 0); 0x28a42c0(actor, 0xb87e080, desc) -> the manager, its handle (+0x1c) to +0x100; the facing request (ported: FaceThrow);
@@ -153,3 +153,42 @@ The throw (HeroStateSyncedThrow), when the machine enters it:
    the first-frame event time, at the release time the direction to the target and StSetThrow, the countdown of +0x184 when the manager's window is open).
 3. StlCheckTransitions every frame; StOnExit / StlOnExit on leaving.
 The env answers for these are the SyncedThrowEnv, SyncedThrowMoveEnv and SyncedThrowRunEnv methods; the three SyncedAnimManager questions go to port/syncanim.
+
+## Round three (2026-10-11)
+
+Commits: SyncedThrow manager setup + batch loops (oracle), the 120-frame replay, the whip timeline and web_whip2.spec. **HeroStateSyncedThrow is complete except the
+vf5 destructors (0x12766d0, 0x1277b50).** Items 2 and 3 (HeroStateWebYankAndThrow, HeroStateWebYankGeneric / Base) are NOT ported: only the take analysis and the specs.
+
+| function | RVA | oracle target | cases | mutants |
+|---|---|---|---|---|
+| manager setup (with the facing request 0x1276f10) | 0x1276ab0 | state_synced_throw_run_oracle | 1M | 16 / 17 (X17: the OwnerRecord argument is not logged by the env: unobservable) |
+| processor batch A loop | 0x1276710 | same | 1M | caught (X11, X12) |
+| Local batch loop | 0x1277b90 | same | 1M | caught (X13, X14, X15) |
+| replay: batch A (event step + 0x1277180) and the Local batch on the recorded instances | | state_synced_throw_replay | 120 + 120 (dev/yank-1), 16 + 16 (dev/whip-1) calls | 257 / 49 checks |
+
+The oracle target now runs eight functions per iteration (use 8M iterations for 1M each): `build/tests/state/state_synced_throw_run_oracle data/recordings tests/testset.txt 8000000`
+(88M checks, 0 mismatches). The replay: `build/tests/state/state_synced_throw_replay data/recordings tests/testset.txt [dev/yank-1 | dev/whip-1]`. What the replay proves:
+the instances' bookkeeping across all recorded frames (the flags +0x120 .. +0x122, the event time +0x12c, the jump window +0x134 / +0x138, the modifier handle +0x108, the
+Local's +0x178 / +0x17c / +0x184 and every other byte of the instance) with engine answers (phase time, graph time, event times, the manager's window) DERIVED from the
+recorded transitions, so it does not prove those answers; batch B (the platform-corrected direction) is not replayed (its only non-trivial value is the engine's PlatformDir:
+circular); the Local's OnEnter and the handlers have the oracle only (the take's single stl_enter call was not replayed).
+
+### The whip (HeroStateWebYankAndThrow), what is known; nothing ported
+
+See docs/re/web-yank.md "The Web Whip, one run". Summary for the host: the whip = HTM +0x268 with kind 0x13 (flags 0x42), reached one frame after the Generic pull started (the
+Generic Local's CheckTransitions asks again when the directional picker says 4: RB pressed, the perk, a target that holds a weapon). The hero anim classes to bake for the whip:
+WebSling_Spin_Yank_Whip 0x58ca5330, WebSling_Spin_Throw_Whip 0x1987511d (the unperked defaults WebSling_Spin_Yank 0x39908058, WebSling_Spin_Throw 0x5f20b9f2, the fast variant
+WebSling_Spin_Throw_Fast 0x49b364aa), the airborne variants 0x8e5b4c22 / 0xeae8b14a, and the processor's 0x47a89bf8 / 0xc4e9885e (the ground / other intro) and 0x20f58fe3 /
+0x74e2cb33 (none in data/msm2/anim/peter/animset_classes.json). The weapon / enemy side of the whip is not in the take: web_whip2.spec lists the hooks for the next one.
+
+### Host interface, in MSM2's order
+
+The pull (WebYankGeneric): as in round two (marker on the target at OnEnter, the bot state ~14 frames later, the enemy brought 1.7 m in front of Peter), clips: none of the
+traversal classes were needed; the Generic state requests no clip of its own that the take shows (unverified: its OnEnter / Local are not read in full).
+The whip: line fire; Generic OnEnter (marker on the target); the next frame the Generic Local's CheckTransitions calls HTM +0x268 (TransitionWebYank, ported) with kind 0x13 when the
+host's picker answers 4 (RB pressed since the state began, the perk owned, the target holds a weapon: the host's version of 0x1460790 / 0x1460360 / 0x69a910); HeroStateWebYankAndThrow
+is entered (data 0xb4 bytes, ported builder in TransitionWebYank); its vf21 reads the perk and sets the yank / throw clip classes above; the hero stays 76 to 131 frames, stationary.
+The throw (HeroStateSyncedThrow): the order of round two, now complete: StInit, StOnEnter (env: the target, RegisterTarget, AddWebLineManager, SetupManager = StSetupManager with the
+SyncedAnimManager of port/syncanim: CreateManager = the Prius descriptor + AddGuest + the component, StartManager = Start, the entity config floats of the clip), StlInit, StlOnEnter
+(registers the four handlers), then per frame StBatchA (StStepEvent, StStep), StBatchB, StlBatch (StlStep), StlCheckTransitions, StOnExit / StlOnExit. The three manager questions
+(IsPlaying 0x36a0d30, WindowOpen 0x36a1040, Motion 0x369f210) go to port/syncanim.

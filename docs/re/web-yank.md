@@ -237,7 +237,7 @@ What the take shows (the enemy / weapon side did not record: see the end):
   0xc4e9885e) with their sync joints.
 - **Timeline** (whip 2, 5232; the other two agree in shape): 5232 Generic enter, marker on the target; 5233 AndThrow enter (kind 0x13, perk classes set, 127 frames);
   the marker (bwm_batch_a) lives 75 frames (5232 .. 5306 / 3916 .. 3990 / 5926 .. 6000) and ends well before the hero's state (5360); the Local's instance changes once at
-  +11 frames (5244: a block of floats +0x344 .. +0x36c set to 0.74 / 0.87 and +0x370 = 1: the throw's window / rates) and once at +99 frames (5332: +0x34), the exit at
+  +11 frames (5244: a block of floats +0x344 .. +0x36c set to 0.74 / 0.87 and +0x370 = 1, not identified) and once at +99 frames (5332: +0x34), the exit at
   +127. Whip 1 ran 131 frames, whip 3 76 (ended by a HitReact at 6003). The hero hardly moves (y 3.08 .. 2.98 over the run): the whip is a stationary spin. The BotStateWebYank
   (the plain pull's bot state) never ran for the whips (bwy_* fired only in the pulls at 4592); the take has no record of the target's states, of the weapon object, of
   where the weapon is during the spin or of what it hits. Not in the take: **when the weapon leaves the hands, which object carries it, where it is thrown**.
