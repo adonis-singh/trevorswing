@@ -86,7 +86,7 @@ struct RampedEnv {
   virtual bool ActorScale(uint32_t actorHandle, float* scale) = 0;  // units 2: 0x28a8970 -> the actor's component 0xba9e3a0 -> 0x28cc700(comp, 0); false = none
   virtual float ChannelTable(int channel) = 0;                // [[.data 0x9fc4500] + 0x20] + 4 channel
   virtual void PostBlendOut(float tableValue, float blendOut) = 0;  // TimeScaleChannelBlendOutEvent {+0x80 = table value, +0x7c = BlendOutDuration} to the component's handle
-  virtual void Disable() = 0;                                 // 0x29ba570(component, 0): the component stops; its vf3 asks for 1.0 (RampedRelease)
+  virtual void Disable() = 0;                                 // 0x29ba570(component, 0): enabled flag (+0x25 bit 0) off and bit 1 on (the take: 0x01 -> 0x02), runs vf3 = RampedRelease, removes the component
 };
 
 // 0x2dae6a0: the component's clock step for a frame of `dt` (units 1: the sim dt over the global scale, so real time).
