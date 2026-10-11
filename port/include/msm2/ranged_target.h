@@ -58,7 +58,7 @@ struct ViewConeGlobals {
 // The executable's mutable globals the pick code reads (the host owns them: they are debug / tuning switches, no game state). Initial values
 // are the image's.
 struct PickGlobals {
-  ViewConeGlobals viewCone{};      // 0x99e78f0
+  ViewConeGlobals viewCone{{-0.95f, 0.95f, -0.95f, 0.95f}};  // 0x99e78f0 (low / high of the view cone's two axes)
   uint8_t aimViewBlend = 1;        // 0x99e7970: the blended aim-view score (ScoreAimView)
   uint32_t overrideType = 1;       // 0x99e7974: the pick type the two mode overrides apply to
   int32_t overrideModeA = 0;       // 0xb223088: replaces the pick mode +0xd7f8 + 4 type of that type when nonzero

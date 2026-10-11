@@ -33,24 +33,26 @@ fake objects) and compares the byte image / outputs / call logs. Every oracle: 1
 | aim-view score callback | 0x10dfbc0 | score.cpp | rangedtarget_score_oracle | 2.0M per 1.0M aim-view cases (score, flag, the rewritten record) | 0 | 31 / 31 real (+8 comparison-only operand orders, equivalent) |
 | setup toward a target | 0x10e2f40 | setup.cpp | rangedtarget_setup_oracle | 2.0M per 1.0M cases (record, return, processor, call log) | 0 | 16 / 16 real (+1 equivalent) |
 | pick by setup (switch) | 0x10d8bf0 | pick.cpp | rangedtarget_pick_setup_oracle | 4.0M per 1.0M cases (record, out words, return, processor, call log); setups, best entry and callbacks run for real | 0 | 14 / 14 |
-| per-type pick driver | 0x10da470 | driver.cpp | rangedtarget_pick_driver_oracle | 2.0M per 1.0M cases (processor + call log), 2 seeds | 0 | see 10-11 third round |
+| per-type pick driver | 0x10da470 | driver.cpp | rangedtarget_pick_driver_oracle | 2.0M per 1.0M cases (processor + call log), 2 seeds; mode 2 (0x10e1bd0) not ported | 0 | 40 / 40 real (+5 equivalent, see below) |
+| traversal strike pick | 0x10dce10 | stage9.cpp | rangedtarget_pick_tail_oracle | 2.0M per 1.0M cases (processor + call log), 2 seeds | 0 | 12 / 12 |
+| takedown pick | 0x10dc620 | stage9.cpp | rangedtarget_pick_tail_oracle | 2.0M per 1.0M cases, 2 seeds; aim mode 1 (0x10e1bd0) not ported | 0 | 5 / 5 |
+| thrown-object pick | 0x10dc6d0 | thrown.cpp | rangedtarget_pick_thrown_oracle | 2.0M per 1.0M cases (processor + call log), 2 seeds | 0 | 63 / 63 real (+1 equivalent) |
+| stage 9 (all picks, slide and clear) | 0x10e4e90 | stage9.cpp | rangedtarget_pick_all_oracle | 2.0M per 1.0M cases (processor + call log), 2 seeds; aim modes 1 / 2 not ported | 0 | 13 / 13 real (+2 equivalent: order of independent picks) |
 | collider slot open | 0x10d2330 | requests.cpp | rangedtarget_requests_oracle | ~4.7M per 2.6M cases (images, return, log, map) | 0 | 6 / 8 (+1 equivalent) |
 | stage 6 collider requests | 0x10e38c0 | requests.cpp | rangedtarget_requests_oracle | ~3.1M per 2.6M cases | 0 | (same run) |
 
-NOT ported (no code, nothing checked): the rest of docs/re/ranged-target.md's inventory: stages 1..5, 7, 8, 9 (0x10d99a0, 0x10e72b0, 0x10e3bd0, 0x10e5140,
-0x10e6730, 0x10e7760, 0x10e43e0, 0x10e4e90) and the pipeline 0x10e5a40 (stage 6 is ported), the candidate add 0x10d8de0, the pick drivers 0x10da470 (read:
-see ranged-target.md) / 0x10daec0 / 0x10dba30 / 0x10dc620 / 0x10dc6d0 / 0x10dce10 and the switch 0x10d8bf0, the setups 0x10e1730 / 0x10e1bd0 /
-0x10e1f90 / 0x10e2f40, the callbacks 0x10de430 / 0x10def60 / 0x10df5a0 / 0x10dfbc0, the helpers 0x10e0d90 / 0x10e1450 / 0x10e1550 / 0x10e3a70 / 0x10e34c0, and the
-whole collider / resolver (16 functions other than the slot lookup 0x10d2f20 and the open 0x10d2330). The host cannot use any of it yet.
-
-Next steps, in order of dependency: (1) 0x10e2f40 (the setup toward a target handle: needs ActorFromHandle + ActorPosition) and the switch 0x10d8bf0 over the
-five setups + 0x10e1020 (its code is read: cases 1 / 2 -> 0x10e2110 with flag 0 / 1, 4 -> 0x10e2f40, 5 / 7 -> 0x10e24e0 flag 1 / 0, 6 -> 0x10e24e0 then a second
-try with the stick direction +0xa040 when the first found nothing, 3 none; each hit sets record +0xd8 bit 0 to the caller's byte and runs 0x10e1020);
-(2) the per-type pick driver 0x10da470 (hysteresis between the stored 0xe0-byte record and the new pick) with 0x10e1bd0 / 0x10e1f90 and the callbacks
-0x10de430 / 0x10def60 / 0x10df5a0 / 0x10dfbc0 they install; (3) the candidate add 0x10d8de0 and stage 2 0x10e72b0, stages 5 / 7 / 8 and 1 / 3 / 4; (4) the collider: ray
-issue 0x10d3d60 / 0x10d46a0 as engine calls, result harvest 0x10d2f80, resolver 0x10d26e0; (5) the config loader (`port/assets`): `configs/hero/
-hero_rangedtargetuserconfig.config`, type HeroRangedTargetUserConfig -> the native layout the ports read through `rt::DynArrayData` (the oracles fill that
-layout by hand; nothing checks a loader yet, so config loading is NOT done: every `cfg` value the ports read comes from the caller's buffer).
+NOT ported (no code, nothing checked), in the order the next worker should take them (the first lines are what the host's pipeline needs for actions 1 .. 5):
+1. The setup 0x10e1bd0 (aim mode 2 pick setup, installs the callback 0x10df5a0 (0x612 bytes) and reads the aim manager through 0x1045390 / 0x1049170 / 0x1049150 /
+   0x1047d70); the driver, the takedown pick and stage 9 abort (`rt::NotPorted`) where the original would reach it (aim modes 1 / 2 only: the 0x10da470 caller passes mode 1).
+2. The candidate add 0x10d8de0 (0x922: halo-result filter, component lookups by ClassInfo, cone rejection, collider-bias fields) and stage 2 0x10e72b0 (halo query results ->
+   candidates, aim target, removal of candidates not seen: read, the decompilation is in data/re/decomp/10e72b0.c and 10d8de0.c); stages 5 0x10e6730 (+0x10e8cf0), 7 0x10e7760,
+   8 0x10e43e0 (read: height-band blends over selection +0x178 / 0x1f8-byte entries, per-query bias records +0xcc00 + 0x18 j, 3 x 0x20-byte local tables built by the vector
+   constructor 0x10d9710), 1 0x10d99a0, 3 0x10e3bd0, 4 0x10e5140; the pipeline 0x10e5a40; the leaf helpers 0x10e0d90 / 0x10e1450 / 0x10e1550 / 0x10e3a70.
+3. The other callbacks / setups: 0x10de430, 0x10def60 (installed by 0x10e1730), 0x10df5a0; the aim-mode picks 0x10daec0 and 0x10dba30 (with the wrappers 0x10db8f0 .. 0x10dc690).
+4. The collider / resolver (16 functions other than 0x10d2f20 / 0x10d2330 / 0x10e38c0) and the aim manager's update 0x1049290 / slot fill (0x10481a0): nothing started.
+5. The whole-pipeline oracle (needs 0x10e5a40): not started. What exists instead is the stage 9 oracle (rangedtarget_pick_all_oracle), which runs the original and the port
+   on random scenes end to end for the pick half of the pipeline.
+The host cannot use the pipeline yet: stages 1 .. 5, 7, 8 and the candidate collection are missing.
 
 ## 10-11 Occlusion, projection, slot lookup, per-action entry, best pick
 
@@ -121,6 +123,14 @@ Engine calls, by group (all MSM2 addresses; `rt::Engine` names where one exists 
 5. Handle map and allocator (`HandleMapFind`, `HandleMapInsert`, `SlotAllocate`: 0x3093b20 / 0x3093350 / 0x312af80): pure data structures; the host can
    run the originals' ports (not ported yet, they are engine containers) or keep them in C++.
 6. Config: the loader of `configs/hero/hero_rangedtargetuserconfig.config` (not done).
+Third-round additions (the pick half is ported; the candidate half is not): `rt::PickAll(processor, engine)` is stage 9 (0x10e4e90): the host calls it once per frame after
+stages 1 .. 8 (not ported) have filled the candidates, queries, bias records and per-frame state, and reads the pick results from the processor image afterwards: result slot of
+type t = +0xe3f8 + 0xc t ({handle, candidate index, sub-location}; +0xe494 + 0xc t the previous frame's), the pick record = +0xd898 + 0xe0 t, the thrown-object pick's result
++0xe428, the held target +0xe568 / +0xe56c. New `rt::Engine` calls: `ComponentFromHandle` / `ComponentFlagWords` ([comp + 0x10c] | [comp + 0x108], 0x10dce10),
+`ActorBonePosition(actor, joint)` (0x36b0b70), `StickAtAngle(object, base, angle)` (0x14144e4f0, `object` = [processor + 0x10]), `Globals()` (a `rt::PickGlobals`: the exe's debug
+globals 0x99e78f0 view cone, 0x99e7970, 0x99e7974, 0xb223088, 0xb22308c, 0xb222651 with the image's values as the struct's defaults: view cone {-0.95, 0.95, -0.95, 0.95}, blend byte 1, override type 1, overrides 0, stick turn flag 0) and, optionally, `Score` (the default runs the ported callbacks by the exe address stored in the pick record's first word).
+The pick records and results are the exe's own bytes, so the strike code can read them through the same offsets as MSM2 does.
+
 What changes in the host: delete `HostWebStrike::rangedTarget()` / `record()` and the `kRangedTarget*` constants (webstrike.h), answer the TM / WLF / WLFLocal
 envs from the aim manager's slots and the processor's record, and give `HostWam` the real `RangedValue` / `Ranged` / `RangedTargets` (the vault pick's candidates are
 `0x10dd760`, the first 32 handles of the processor's candidate list).
@@ -203,3 +213,19 @@ Findings (ports vs the earlier recon):
   the oracle sets it both ways).
 
 Reruns (all from the worktree, `ulimit -c 0` first): build/tests/rangedtarget/<oracle> 1000000 <seed>; counts below are per 1,000,000 cases unless stated.
+
+Mutants (applied one at a time by the uncommitted data/scratch/claude-rangedtarget/mutate.sh, 300,000 cases, seed 7, a mutant counts as caught when the oracle exits nonzero):
+- 0x10dfbc0: 31 caught: gate / cone tests and their edges (the tie cases at the limits exist since the oracle sets query distances on an axis, equal to the limits), the 0.9 / 0.1
+  weights, the blend branch, the rating terms, the sign of the sub-location, the zero-distance guards `m >= 0` (needs the query point on the aim / hero point), the forced-target
+  test. Survivors (8) are operand orders whose NaN payload never reaches an output: `xz2`, `dist3 = l * m3` (m3 is never NaN where taken), `u* / v*` unit-vector products and the
+  dot product (they only feed comparisons or a clamp against a constant).
+- 0x10e2f40: 16 caught (every branch, the 180 / 1.0 constants, the handle slot, the absent actor (it crashed instead of mismatching), the stick-type adoption); 1 survivor:
+  `dy = ny * k` (k and ny carry the same NaN payload by construction).
+- 0x10d8bf0: 14 / 14.
+- 0x10da470: 40 caught; survivors (5, equivalent): `|| any` (the second narrow setup cannot fail once its direction is non-zero), the `notB != 0 &&` in the keep rule (keep is
+  already 1 when notB is 0), the two rows of the original's 0x10da9a9 table and the dead `notB = 1` after the latched pick (notB is not read afterwards): the port encodes the
+  table's reachable part (`storeA = !(keep && A empty && B not empty)`), checked by 5 mutants of it.
+- 0x10dc6d0: 63 caught (the boundary mutants for the 0.7 stick threshold and the band edges needed generators for stick = 0.7 and a band equal to the angle: added); 1 survivor:
+  swapping the two arguments of AngleRegionAt (the angle between two vectors is symmetric to the bit).
+- 0x10dce10 / 0x10dc620 (rangedtarget_pick_tail_oracle): 17 caught (12 + 5). Stage 9 (rangedtarget_pick_all_oracle): 13 caught; 2 survivors: the order of the type 3 pick against
+  the traversal strike pick, and of types 12 and 8: the picks write their own records / results and only OR the same query bits.

@@ -1,5 +1,5 @@
-// Stage 9 (0x10e4e90) and the small drivers around the per-type pick: the traversal strike pick 0x10dce10 (type 2 reuses the web strike's pick) and the takedown pick
-// 0x10dc620 (type 6), docs/re/ranged-target.md stage 9.
+// Stage 9 (0x10e4e90) and the small drivers around the per-type pick: the traversal strike pick 0x10dce10 (type 2 reuses the web strike's pick) and the takedown
+// pick 0x10dc620 (type 6); docs/re/ranged-target.md stage 9.
 #include "msm2/ranged_target.h"
 
 namespace msm2::rt {
