@@ -25,9 +25,10 @@ mutants in data/scratch/claude-syncanim/mut_*.txt run by mut.py.
 | Start, AddGuest, Join | 0x369cc80, 0x369cf80, 0x369d2e0 | same | 20 of 20 |
 | PlaceGuest (the guest's placed transform +0x1e8 by anchor mode) | 0x36a4db0 | same (own cases and through Update / Start, locators and anchor facing at the 1e-4 boundary) | 33 of 36 (g02 does not build); g17, g21, g22 are equivalent: they change a term multiplied by the constant up vector (0, 1, 0) |
 | UpdateParticipant | 0x369d6b0 | same (own cases and through Update) | 35 of 38; p38 is a no-op, p28 swaps the operands of one product (NaN payload only), p25 (the `>` boundary) was caught after the oracle's range answer was made to equal a clip time |
-| PushApart, FinishParticipant | 0x369dcf0, 0x36a4530 | syncanim_game_oracle (6,000,000 cases over 6 functions, 27.0M checks) and through Update (participants oracle); the three .data tunables 0xa34dbcc / dd0 / dd4 are random per case in the exe image and the port's `SyncedEnv::push` | 31 of 38; f04, f05, f08, f09, f10, f15, f16 are equivalent (a NaN payload that a `vmaxss` / `vminss` clamp or the `flen > T0` test discards, or `T0 < 0` vs `T0 >= 0` for a NaN T0, which the next compare absorbs) |
+| PushApart, FinishParticipant | 0x369dcf0, 0x36a4530 | syncanim_game_oracle (7,000,000 cases over 7 functions: 1,000,000 each) and through Update (participants oracle); the three .data tunables 0xa34dbcc / dd0 / dd4 are random per case in the exe image and the port's `SyncedEnv::push` | 31 of 38; f04, f05, f08, f09, f10, f15, f16 are equivalent (a NaN payload that a `vmaxss` / `vminss` clamp or the `flen > T0` test discards, or `T0 < 0` vs `T0 >= 0` for a NaN T0, which the next compare absorbs) |
 | ParticipantOffset | 0x36a09c0 | same (own cases: `alt` and `point` arguments, the zero returns) | with vf10 |
 | SyncedAnimManagerGame vf10, vf11, vf12 | 0x16ec2b0, 0x16ec510, 0x16ec580 | same; every engine call is a logging stub (new Env calls: StateDt 0x29ba820, ActorPosition 0x29ba760, ComponentFromListB 0x29becd0 and the RVA-named 0xfaa950, 0x28a5370, 0xafa230, 0x9d9a60, 0x3f6410, 0x3675360, 0x3675a90, 0x3f68c0, 0x3f5ba0, 0x3674f80, 0x8a2e70, 0x354cbb0, 0x3f8490) | 45 of 46; g32 is equivalent (`mx >= 0` under `|g| > 1e-4`) |
+| Motion (with MulAffine 0xb08f70, the Mat4 times a rotation) | 0x369f210 | same oracle, case `Motion` (StateDt, Entity and ActorMatrix are the stubs; the CRT / math calls run for real in the exe and as the port's functions); boundaries: a total of exactly 0.001, a squared distance of exactly 1e-15, a NaN storm | MOTIONMUT |
 
 The oracle's world gives the event list (20 events of 0x20 bytes with their definitions, sorted and unsorted, NaN times), the
 reflection event objects (three classes; kind / mode / host and the two pointers a SetAnchorType event holds), the root pose, the
@@ -55,21 +56,31 @@ reverse). What the replay takes from outside the dumps (all listed in the summar
   never called, vf12's component lookups all return null except the final host test: those parts are the oracle's. A mutant run on finish.cpp and
   game.cpp (84 mutants) shows the replay catches 3 of the game's and none of finish's (it only reaches the anchor-translation branch of kind 0): it
   proves the composition on the recorded path, the exactness is the oracle's. It does catch dropped / reordered steps in update.cpp (3 of 3 tried).
+`syncanim_sam_motion_replay` (tests/syncanim/sam_motion_replay.cpp): the motion 0x369f210 on the `sam_motion2` calls of dev/syncanim-env-1: 659 calls
+parsed with their `em_*` engine calls (the entity lookup and the actor matrix: 1318 calls, argument checks as above) and State_Dt computed from the recorded
+frame's f64 dt times the manager's +0x18 (the sim dt equals the dt every recorded update received, 659 of 659). The recording does NOT hold the actor
+object's own transform (+0x00 .. 0x40) or its scale (+0x70): the replay builds the object from the recorded actor matrix (the same matrix with its basis rows
+divided by the scale) with a scale of 1 and replays only the calls where the nearest dumps of the object's scale before and after the call are exactly
+(1, 1, 1): 290 of 659 calls (349 have another scale: it drifts by a few ulps later in the take; 20 have no dump on one side), all with the first participant
+playing. Compared: the two recorded outputs (a, b; the third, c, is a stack argument no dump holds, and the manager's after-image is not recorded by
+sam_motion2): 290 x 24 = 6,960 bytes, 0 mismatches. MOTIONREPLAYMUT
 The start replay is NOT done and cannot be from this take: HostPick and ClipRanges read the 0x20-byte event records behind the pointers 28d7820 and 3256630
 return, and no dump holds them (the dumps are 0x80 bytes behind registers; the records are behind a pointer stored in those dumps). A re-record
 with dereferencing dumps (`post ev [@rdx] 0x400` for 28d7820, `[@rcx]` for 3256630 and the same for the event definitions and payload objects they
 point to: `[[@rdx]]`-style) would make it possible. All 18 recorded starts have the same 64 top-level engine calls.
 
-Not done: the orientation hints 0x36a1160 with 0x36a18a0 and the motion 0x369f210 (572 decompiled lines, ymm copies of the actor matrix, ~685
-instructions): see the end of this section. The takes reach 0x36a1160 only as its early exit (two participants).
+Not done: the orientation hints 0x36a1160 with 0x36a18a0 (412 + 327 instructions, the three-participant syncs; they call the joint matrices, a config
+lookup, reflection event objects and score the orderings of the guests): the takes reach 0x36a1160 only as its early exit (two participants), so it could
+be ported with an oracle only. The start replay (see above). The manager's after-image of a motion call and its third output.
 
 Rerun (worktree, `ulimit -c 0` first):
-`tools/configure.sh "$PWD"; cmake --build build --target syncanim_anchor_solve_oracle syncanim_participants_oracle syncanim_game_oracle syncanim_sam_solve_replay syncanim_sam_update_replay -- -j 6`
+`tools/configure.sh "$PWD"; cmake --build build --target syncanim_anchor_solve_oracle syncanim_participants_oracle syncanim_game_oracle syncanim_sam_solve_replay syncanim_sam_update_replay syncanim_sam_motion_replay -- -j 6`
 `build/tests/syncanim/syncanim_anchor_solve_oracle data/recordings tests/testset.txt 1000000`
 `build/tests/syncanim/syncanim_participants_oracle data/recordings tests/testset.txt 1000000`
-`build/tests/syncanim/syncanim_game_oracle data/recordings tests/testset.txt 6000000`
+`build/tests/syncanim/syncanim_game_oracle data/recordings tests/testset.txt 7000000`
 `build/tests/syncanim/syncanim_sam_solve_replay data/recordings dev/enemyreact-2 dev/enemyreact-5 dev/enemyreact-6`
 `build/tests/syncanim/syncanim_sam_update_replay data/recordings dev/syncanim-env-1`
+`build/tests/syncanim/syncanim_sam_motion_replay data/recordings dev/syncanim-env-1`
 (the oracles ignore the recordings argument; `DBG=1` prints the failing cases, `TRACE=1` each case before it runs.) About 5 s per 1,000,000 cases.
 
 ## Notes
@@ -117,6 +128,22 @@ Rerun (worktree, `ulimit -c 0` first):
 - No recorded manager has more than 2 participants, a pending change or flags bit 1: the recorded updates never reach HostPick, ClipRanges
   or the orientation hints.
 - The solve's recorded changes are +0xbc4 .. +0xc8c as said, plus +0xbb8 (a mode fallback) and +0xc8c bit 3.
+- (third session) Layout and callee findings. Record +0x318 (12 bytes) is the Motion's `a` output (UpdateParticipant clears it); +0x324 (12 bytes) is the vector
+  the push-apart reads (no ported function writes it; the push-apart is not reached in the take). 0x369dcf0 has a third argument the decompile hides: r8, the
+  participant being finished (the first one for anchor kinds 0 and 4, the host for 1 and 3). 0x36a09c0 has other callers (0x649b73, 0xaf9d89, 0x1458bb0,
+  0x1458e25) and two more arguments than vf10 uses (r9: another point; a stack pointer that gets the carried local point): the port has both. vf10's tail
+  runs only when the manager's byte +0xc9c is set: it is 0 in all 677 recorded images. The update's callees 0x29ba820 (State_Dt: the f64 at .data
+  0xc10e6e8 as a float times the manager's +0x18; the sim dt every recorded update received, so the harness's per-frame f64 dt gives it) and 0x29ba760 (the
+  owner's actor object +0x30, a static default without one) are not hooked in the spec.
+- (third session) What dev/syncanim-env-1 holds: engine calls nested in other engine calls are recorded too (0x28cc750 LayerTime and 0x28cb870 QueryTag call
+  0x28d2480 and 0x28b6720 inside), so the replay keeps only the top-level ones of a parent (sam_recorded.h CollectParents). Every update has one of three call
+  sequences (24 / 22 / 23 top-level calls: with or without 0x28da300, with four or five 0x29bd860); in every one the manager's second participant has no entity
+  (0x28a8970 answers null three times per update, the hero's entity once), the guests' branches of the update are therefore not exercised. All 18 starts have the
+  same 64 top-level calls, 9 SetComponentTag among them, then 0x36a1160 as its two-participant early exit. The hero's actor object (0xc8c0e40) scale drifts from
+  (1, 1, 1) to (1, 0.99999988, 1) at update 339 and to (0.9999974, 0.9999987, 0.9999974) at 596.
+- (third session) Equivalent mutants of the new ports are listed in the table (NaN payload operand orders, `vmaxss` / `vminss` absorbing a NaN, an `<` vs `<=`
+  at a boundary the oracle cannot reach); each was reasoned by hand.
+
 
 ## Host interface
 
@@ -157,7 +184,8 @@ Calls (SyncedEnv):
   RVA: `Faa950(comp, &float)`, `E28a5370(owner entity)`, `Afa230(comp, f, in)`, `E9d9a60(comp)`, `E3f6410()`, `E3675360()`, `E3675a90(comp, key)`,
   `E3f68c0()`, `E3f5ba0()` (records whose dword +0xc is read), `E3674f80(comp, v)`, `E8a2e70(comp)`, `E354cbb0(comp)`, `E3f8490(a, b, x, y)`. The component lookups
   they make are classes 0xb215ce0, 0xae90720, 0xb1e7120, 0xae76ea0, 0xc22b320 and 0xc247f40 (vf12, vf11), 0xb87e170 (vf10, written at +0x74).
-- Still Env stand-ins (not ported): `OrientationHints` 0x36a1160 (with 0x36a18a0); the motion 0x369f210 has no port at all.
+- Still Env stand-ins (not ported): `OrientationHints` 0x36a1160 (with 0x36a18a0). The motion 0x369f210 is ported (`Motion`): it needs `StateDt`, `Entity` and `ActorMatrix` and
+  reads the actor object (+0x00 .. 0x40 the world transform, +0x10 / +0x20 its rows, +0x74 / +0x78 its scale components) in place; it writes the record's rates, flags and `motion` (+0x318).
 
 Raw-memory views the ports read in place (offsets as the exe reads them):
 - Entity record (an Actor): +0 its object (null or dead when byte +0x5f is set), +8 ushort and +0xc id (participant id = (+0xc & 0xfffff) | (+8 &
@@ -187,8 +215,7 @@ image per synced attack the hero state's vf25 builds it and the host calls, in M
    Graph::FirstEvent over the clip's event list, SamplePose / RootDelta are the clip's root motion between two times. The host must also answer the
    game virtuals' engine calls above (the ones named by RVA are other components' reads: the host can answer them with the no-component answers (null
    component, false) as long as it has none of those components, which is the take's case: every lookup of those classes returned null). Before the
-   stand-in (HostMeleeSynced, HostEnemies::anchor) can go the motion 0x369f210 must be ported (the per-frame delta the hero state reads: not
-   started), the orientation hints 0x36a1160 / 0x36a18a0 (three-participant syncs only), and the start path needs its replay (the take lacks the
+   stand-in (HostMeleeSynced, HostEnemies::anchor) can go the orientation hints 0x36a1160 / 0x36a18a0 (three-participant syncs only), and the start path needs its replay (the take lacks the
    event records, see the Handoff). The update itself (Update, PlaceGuest, FinishParticipant, the vf10 / vf11 / vf12) is ported and replayed on 677 recorded
    updates of one take whose guest entity was gone (participant 1 returned a null entity in all of them): the guest-specific branches of the update
    (PlaceGuest on a live guest, FinishParticipant for kind 1 / 2 and the push-apart) are proven by the exe oracles only.
