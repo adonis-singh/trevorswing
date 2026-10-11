@@ -64,6 +64,10 @@ hook wygl_enter 12b2300
 hook wygl_check 12b2490
   pre  regs
   pre  self rcx 0x3f8
+  # the two debug bytes CheckTransitions tests (the whip request is only made when the first is nonzero); and the wam / camera objects of its fc7740 query
+  pre  dbg81 img+0x99e8081 0x1
+  pre  dbgpull img+0xb23f384 0x1
+  pre  cache_objs [rcx+0x128] 0x230
   post regs
   post self @rcx 0x3f8
 hook wygl_exit 12b23c0
@@ -124,3 +128,32 @@ hook wytm_batch 1278660
 hook spw_batch c3f330
   pre  regs
   pre  list rcx 0x20
+
+# Round seven: the engine answers of HeroStateWebYankGeneric's Local check (0x12b2490), which no take records. Add to the next whip take.
+hook wygl_req_init 145fcc0
+  callers 12b2490-12b2c61
+  post req rcx 0x10
+hook wygl_req_fill 1460790
+  callers 12b2490-12b2c61
+  pre  regs
+  pre  req rcx 0x10
+  post req @rcx 0x10
+hook wygl_whip_kind 1460560
+  callers 12b2490-12b2c61
+  pre  regs
+  post regs
+hook wygl_wam_query fc7740
+  callers 12b2490-12b2c61
+  pre  regs
+  pre  q rdx 0x40
+  post regs
+  post q @rdx 0x40
+hook wygl_wam_timing fc9250
+  callers 12b2490-12b2c61
+  pre  regs
+  post regs
+  post timing @rdx 0x40
+hook wygl_trans 119fb80
+  callers 12b2490-12b2c61
+  pre  regs
+  post regs

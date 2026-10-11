@@ -4,6 +4,7 @@
 #include "msm2/state_web_yank_and_throw_phase.h"
 #include "msm2/state_web_yank_base_enter.h"
 #include "msm2/state_web_yank_and_throw_proc.h"
+#include "msm2/state_web_yank_virtuals.h"
 
 namespace msm2::state {
 
@@ -332,6 +333,48 @@ struct NullBaseEnterEnv : WybEnv {
   void RegisterHandler(uint32_t, uint64_t) override {}
   bool MsgIsReact(const uint8_t*) override { return false; }
   void LineEventSet(const void*, uint8_t) override {}
+};
+
+struct NullVirtualsEnv : WyvEnv {
+  uint32_t HeroId(AndThrowProc&) override { return 0; }
+  const uint8_t* Entity(uint32_t) override { return nullptr; }
+  const uint8_t* FindComp(const uint8_t*, uint32_t) override { return nullptr; }
+  uint32_t LocEntityAt(size_t) override { return 0; }
+  Vec3 ActorPosition(AndThrowProc&) override { return {}; }
+  Vec3 EntityPosition(const uint8_t*) override { return {}; }
+  const uint8_t* ActorTransform(AndThrowProc&) override { return nullptr; }
+  const uint8_t* HeroConfig(AndThrowProc&) override { return nullptr; }
+  uint8_t LocQuery(size_t, uint8_t) override { return 0; }
+  uint32_t LocHandle(size_t, uint8_t) override { return 0; }
+  Vec3 LocPosition(AndThrowProc&, size_t, const Vec3&) override { return {}; }
+  void ClipTimes(AndThrowProc&, const uint8_t*, float*, float*) override {}
+  void Call11609d0(AndThrowProc&, const uint8_t*, float*, float*) override {}
+  float ConfigRange(AndThrowProc&, const uint8_t*, uint32_t) override { return 0.0f; }
+  float ConfigValue(AndThrowProc&, uint32_t) override { return 0.0f; }
+  uint32_t GraphClipHandle(AndThrowProc&, uint32_t) override { return 0; }
+  uint8_t* ClipLookup(uint32_t) override { return nullptr; }
+  void GraphCall28cc150(AndThrowProc&, uint32_t) override {}
+  float Angle(const Vec3&, const Vec3&) override { return 0.0f; }
+  bool MiReady(const uint8_t*) override { return false; }
+  void MiSetF(const uint8_t*, float) override {}
+  void MiStart(const uint8_t*, uint32_t, float, uint32_t) override {}
+  void Call323de00(const uint8_t*) override {}
+  uint8_t* AddComponent(const uint8_t*, uint32_t, const uint32_t*, int) override { return nullptr; }
+  void Call29ba570(const uint8_t*) override {}
+  void Call_be0e90(uint32_t, uint32_t, uint32_t, const Vec3&, const Vec3&, const Vec3&) override {}
+  void Call_be0df0(uint32_t, uint32_t, uint32_t) override {}
+  uint8_t* EventBegin() override { return nullptr; }
+  void EventPost(uint8_t*, uint32_t) override {}
+  void EventEnd(uint8_t*) override {}
+  uint8_t* PostMsg(const AtPost&) override { return nullptr; }
+  void* HandleObject(uint32_t) override { return nullptr; }
+  void Call1034720(void*) override {}
+  void BaseVf148(AndThrowProc&, uint32_t, uint8_t) override {}
+  void Call1032fc0(void*) override {}
+  const uint8_t* SwingConfig(const uint8_t*) override { return nullptr; }
+  void Call_ab3060(const uint8_t*, uint32_t, float) override {}
+  void Call_ab3010(const uint8_t*, uint32_t, float) override {}
+  void Call_ab30b0(const uint8_t*, uint32_t, uint8_t) override {}
 };
 
 }  // namespace msm2::state

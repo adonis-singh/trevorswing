@@ -140,6 +140,11 @@ and the speed row of the hero's config at +0xf14 / +0xf2c; flag +0x158 bit 6 in 
 OnEnter sets the mover mode (+0x3e8), copies kind / +0x89, and for kind 0x5d plays the web-yank grip request (0x26 / 0x20 / 0x22 via
 0xf26e90 on cache +0x1a8, the alternate directional control 0x99e8081).
 
+Ported (round seven, docs/log/claude-yankport.md; port/state/web_yank_generic.cpp, exe oracle + takes dev/yank-2, dev/whip-1 .. 4): vf10, OnEnter (with the 0xd0-byte marker descriptor), OnExit,
+the Local's vf10, OnEnter, OnExit and CheckTransitions (0xb71 bytes: the ask for the whip, kind 0x13 / flags 0x42, happens only when .data 0x99e8081 is nonzero) and its batch 0x12b2d70; the Local's
+second batch 0x12b2e30 is AtlBatchB. Not ported: the Generic's own per-frame slots (+0xc0 .. +0x160 of vtable 0x5451248, listed in the log's handoff). The whip's instance virtuals
+(AndThrow +0xb8 .. +0x158, the hit test 0x1299360 with 0x1299f50 and the yank duration 0x129a2d0 that writes +0x344) are ported in port/state/web_yank_virtuals.cpp.
+
 So **Generic yanks the enemy: Peter's line pulls the target to him** (inferred from the class names, not observed: the marker puts the
 target's bot FSM into BotStateWebYank, whose motion is WebYankToHeroMotion 0xae91470); nothing in the state is about a weapon. In yank-1 the hero stays in it ~88 frames (4521 ->
 4609 AlertedIdle, 5189 -> 5277, 6557 -> 6590 HitReact, 7222 -> 7310) and the target comes to him.

@@ -29,12 +29,33 @@ template <class T> T ld(const uint8_t* b, size_t off) {
   return v;
 }
 
+// The world of the target's hit test (AtVfF8, msm2/state_web_yank_virtuals.h) in the entry frame: the target is armed (a MeleeInteractable that is ready); the positions are
+// not recorded, so the hero is put `dist` along x from the target.
+struct ReplayWyv final : NullVirtualsEnv {
+  uint8_t entity[0x100] = {}, mi[0x40] = {}, cfg[0xe00] = {};
+  float dist = 0;
+  bool* wamPresent = nullptr;  // MiStart (0xb00530) attaches the WebAttachedMotion to the target: later than the phase step of the entry frame
+  uint32_t HeroId(AndThrowProc&) override { return 1; }
+  const uint8_t* Entity(uint32_t) override { return entity; }
+  const uint8_t* FindComp(const uint8_t*, uint32_t cls) override { return cls == 0xae90a30 ? mi : nullptr; }
+  const uint8_t* HeroConfig(AndThrowProc&) override { return cfg; }
+  bool MiReady(const uint8_t*) override { return true; }
+  void MiStart(const uint8_t*, uint32_t, float, uint32_t) override {
+    if (wamPresent) *wamPresent = true;
+  }
+  Vec3 ActorPosition(AndThrowProc&) override { return {dist, 0, 0}; }
+};
+
 struct ReplayEnv final : NullPhaseEnv {
+  ReplayWyv* wyv = nullptr;
+  WyvGlobals wg{};
+  bool SelfVfF8(AndThrowProc& p, uint32_t i) override { return wyv && AtVfF8(p, i, wg, *wyv); }
   uint8_t entity[0x100] = {}, wam[0x208] = {}, mi[0x318] = {}, cfg[0xe00] = {}, graph[0x100] = {}, clip[0x500] = {}, msg[0x200] = {};
   float time = 0, clock = 0;
   bool hasEntity = true;
   const uint8_t* Entity(uint32_t) override { return hasEntity ? entity : nullptr; }
-  const uint8_t* FindComp(const uint8_t*, uint32_t cls) override { return cls == 0xb21e790 ? wam : cls == 0xae90a30 ? mi : nullptr; }
+  bool wamPresent = true;
+  const uint8_t* FindComp(const uint8_t*, uint32_t cls) override { return cls == 0xb21e790 ? (wamPresent ? wam : nullptr) : cls == 0xae90a30 ? mi : nullptr; }
   const uint8_t* HeroConfig() override { return cfg; }
   uint8_t* Graph() override { return graph; }
   float setClock = 0;
@@ -66,6 +87,12 @@ struct BaseEnterEnv final : NullBaseEnterEnv {
 
 std::vector<ts::Call> hookCalls(const ts::Recording& rec, const char* name) { return rec.hook_by_name(name) ? rec.calls(name) : std::vector<ts::Call>{}; }
 
+WyvGlobals virtualsGlobals() {
+  WyvGlobals g{};
+  g.one = 1.0f, g.epsilon = 0.0001f, g.half = 0.5f;
+  return g;
+}
+
 AtPhaseGlobals phaseGlobals() {
   AtPhaseGlobals g{};
   g.one = 1.0f, g.minusOne = -1.0f, g.hundred = 100.0f, g.nearSq = 4.0f, g.rateMin = -20.0f, g.rateMax = 20.0f, g.introCap = 1.5f, g.spinRate = 5.0f;
@@ -84,6 +111,8 @@ int main(int argc, char** argv) {
   const AtPhaseGlobals g = phaseGlobals();
   std::map<std::pair<int, int>, size_t> pairs;
   std::map<size_t, size_t> answered;  // offset -> frames where the port wrote a different byte than the recording (engine answers)
+  size_t entryFrames = 0, entryDurations = 0, entryPhase = 0;
+  float entryDist = 0;
   size_t frames = 0, yankPredicted = 0, yankMissed = 0, phase4 = 0, throwFlags = 0;
   for (const auto& s : sessions) {
     const ts::Recording rec = ts::Recording::load(std::string(argc > 1 ? argv[1] : "data/recordings") + "/" + s, {"wat_batch"});
@@ -112,7 +141,49 @@ int main(int argc, char** argv) {
       env.clock = clockBefore;
       env.setClock = phaseChanged ? ld<float>(post.data(), 0x300) : clockBefore;
       env.ageNext = ph0 == 2;
-      const bool entryFrame = !(pre[0x2ec] & 1);  // +0x344 is written inside the entry frame's batch by a function that is not ported; skip its phase check
+      // The entry frame (the line events not started): the batch's hit test 0x1299360 -> 0x1299f50 -> 0x129a2d0 writes the yank duration +0x344. The positions are not
+      // recorded: the distance is searched for the value that makes the port's formula give the recorded bits (a real check of the formula and the config block
+      // +0x320 .. +0x33c, +0x340, +0x370, +0x378, which are instance bytes; circular for the distance itself).
+      const bool entryFrame = !(pre[0x2ec] & 1);
+      ReplayWyv wyv;
+      env.wyv = &wyv;
+      wyv.wamPresent = &env.wamPresent;
+      env.wg = virtualsGlobals();
+      bool durationFound = !entryFrame;
+      if (entryFrame) {
+        ++entryFrames;
+        const uint32_t want = ld<uint32_t>(post.data(), 0x344);
+        AndThrowProc probe;
+        auto tryDist = [&](float d) {
+          std::memcpy(probe.b, pre.data(), sizeof probe.b);
+          wyv.dist = d;
+          AtYankDuration(probe, env.wg, wyv);
+          if (ld<uint32_t>(probe.b, 0x344) == want) durationFound = true, entryDist = d;
+          return durationFound;
+        };
+        const size_t blk = (pre[0x39c] & 8) ? 0x330 : 0x320;  // the airborne block
+        const double fa = ld<float>(pre.data(), blk), fb = ld<float>(pre.data(), blk + 4), fc = ld<float>(pre.data(), blk + 8), fd = ld<float>(pre.data(), blk + 0xc);
+        const double rate = ld<float>(pre.data(), 0x378) > 0 ? ld<float>(pre.data(), 0x378) : 1.0;
+        if (std::getenv("ENTRY"))
+          std::fprintf(stderr, "entry frame %llu: a %g b %g c %g d %g +0x340 %g +0x370 %g +0x378 %g -> +0x344 %g\n", (unsigned long long)c.frame, fa, fb, fc, fd, ld<float>(pre.data(), 0x340),
+                       ld<float>(pre.data(), 0x370), ld<float>(pre.data(), 0x378), ld<float>(post.data(), 0x344));
+        tryDist(0.0f);
+        // the result is max((1 - +0x340) * t + +0x370, t): invert both branches, then scan the floats around each distance
+        const double tt[2] = {(double(ld<float>(post.data(), 0x344)) - ld<float>(pre.data(), 0x370)) / (1.0 - ld<float>(pre.data(), 0x340)), double(ld<float>(post.data(), 0x344))};
+        for (int which = 0; which < 2 && !durationFound; which++) {
+          const double rr = (tt[which] / rate - fc) / (fd - fc);
+          if (!(rr >= 0 && rr <= 1 && fb != fa)) continue;
+          float lo = float(fa + rr * (fb - fa)), hi = lo;
+          for (int q = 0; q < 4000 && !durationFound; q++) {
+            if (tryDist(lo) || tryDist(hi)) break;
+            lo = std::nextafter(lo, 0.0f), hi = std::nextafter(hi, 1e9f);
+          }
+        }
+        if (durationFound) ++entryDurations;
+        wyv.dist = entryDist;
+      }
+      env.wamPresent = !entryFrame;
+      if (entryFrame) env.graph[0xa0] = 1, env.graph[0xa8] = 0;
       env.cfgThrow = ld<float>(post.data(), 0x348), env.cfgF374 = ld<float>(post.data(), 0x374);
       // the graph time (not recorded): past the thresholds only in the frame where the recording shows the step completing (the spin ends, the throw completes
       // = flag +0x39c bit 0), else before them
@@ -133,7 +204,13 @@ int main(int argc, char** argv) {
       WebYankBaseVfF0(p, g, env);
       WebYankBaseVf108(p, g, env);
       if (ph0 == 2 && !entryFrame) ++(p.b[0x2fc] == post[0x2fc] ? yankPredicted : yankMissed);
-      if (!entryFrame) k.eq_u32(uint8_t(p.b[0x2fc]), uint8_t(post[0x2fc]), "phase after the frame", c.frame);
+      k.eq_u32(uint8_t(p.b[0x2fc]), uint8_t(post[0x2fc]), "phase after the frame", c.frame);
+      if (entryFrame) {
+        ++entryPhase;
+        k.eq_u32(ld<uint32_t>(p.b, 0x344), ld<uint32_t>(post.data(), 0x344), "entry frame: yank duration +0x344", c.frame);
+        k.eq_u32(durationFound, 1, "entry frame: a distance reproduces +0x344", c.frame);
+        k.eq_u32(p.b[0x2ec], post[0x2ec], "entry frame: flags +0x2ec (the line events started)", c.frame);
+      }
       if (ph0 == 4) {
         ++phase4;
         throwFlags += throwCompletes;
@@ -163,6 +240,7 @@ int main(int argc, char** argv) {
     }
   }
   std::fprintf(stderr, "base OnEnter replayed on %zu entries\n", baseEnters);
+  std::fprintf(stderr, "entry frames %zu: yank duration +0x344 reproduced for %zu, phase checked %zu\n", entryFrames, entryDurations, entryPhase);
   std::fprintf(stderr, "phase 4 frames %zu, throw-complete frames %zu\n", phase4, throwFlags);
   std::fprintf(stderr, "replayed %zu frames; phase 2 frames predicted %zu, missed %zu; (phase before -> after): frames\n", frames, yankPredicted, yankMissed);
   for (auto& [pr, n] : pairs) std::fprintf(stderr, "  %d -> %d: %zu\n", pr.first, pr.second, n);
