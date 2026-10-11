@@ -101,6 +101,9 @@ public:
     const msm2::weapon::WebShooterConfig& webShooterConfig() const override {
         throw std::logic_error("swing anim stand-in has no web shooter config");
     }
+    const msm2::status::WebbedConfig& webbedConfig() const override {
+        throw std::logic_error("swing anim stand-in has no web status config");
+    }
     const msm2::abilitylock::MoveAbilities& heroMoveAbilities() const override {
         throw std::logic_error("swing anim stand-in has no hero character");
     }

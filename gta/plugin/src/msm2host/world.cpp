@@ -611,7 +611,7 @@ void GtaWorld::crowd(Vec3 center, float radius, std::vector<CrowdPed>& out) {
 // with no attacker).
 void GtaWorld::enemies(Vec3 center, float radius, std::vector<WorldEnemy>& out) {
     out.clear();
-    // STAND-IN (webPed): a webbed ped's hold ends.
+    // STAND-IN (webbed): a webbed ped's hold ends.
     for (auto it = webbedUntil_.begin(); it != webbedUntil_.end();) {
         const int ped = it->first;
         if (ENTITY::DOES_ENTITY_EXIST(ped) && MISC::GET_GAME_TIMER() < it->second) {
@@ -663,33 +663,27 @@ void GtaWorld::hitPed(const PedHit& h) {
     else PED::APPLY_DAMAGE_TO_PED(h.entity, kLethalDamage, false, 0, 0);
 }
 
-// STAND-IN for the target's side of a web shot's hit (StatusEffectTrackerWebbed, StatusEffectWebbed and
-// BotStateWallStuck are not ported: claude-webshooter round five). The hits' StatusAmount adds up per ped; a hit below
-// kWebbedStatus staggers the ped, at kWebbedStatus it is webbed for kWebbedMs (WebbedConfig Duration 4 s): with a wall
-// within kWallStick metres along the shot it is put against the wall and held there, else it lies wrapped (GTA's
-// ragdoll). Ours until the port: the threshold (the hunters' per-actor Threshhold is not read), the stagger, the
-// placement on the wall.
+// STAND-IN for what a web hit shows on a ped (the web shell, the react graph's web nodes and BotStateWallStuck are
+// not hosted: claude-webshooter). The web status itself is MSM2's tracker (HostWebShooter). A hit staggers the ped;
+// a webbed ped with a wall within kWallStick metres along the shot is put against the wall and held there, else it
+// lies wrapped (GTA's ragdoll), for the effect's time.
 namespace {
-constexpr float kWebbedStatus = 30.0f, kWallStick = 2.5f;
-constexpr int kWebbedMs = 4000;
+constexpr float kWallStick = 2.5f;
 }  // namespace
 
-void GtaWorld::webPed(int ped, float status, const Vec3& dir) {
+void GtaWorld::webImpact(int ped, const Vec3&) {
     if (!ENTITY::DOES_ENTITY_EXIST(ped) || PED::IS_PED_DEAD_OR_DYING(ped, true) || taken_.count(ped)) return;
     struck_.insert(ped);
-    const int now = MISC::GET_GAME_TIMER();
-    if (webbedUntil_.count(ped)) {
-        webbedUntil_[ped] = now + kWebbedMs;
-        return;
-    }
-    float& s = webStatus_[ped];
-    s += status;
-    if (s < kWebbedStatus) {
-        PED::SET_PED_TO_RAGDOLL(ped, 300, 600, 0, false, false, false);
-        return;
-    }
-    webStatus_.erase(ped);
-    webbedUntil_[ped] = now + kWebbedMs;
+    if (!webbedUntil_.count(ped)) PED::SET_PED_TO_RAGDOLL(ped, 300, 600, 0, false, false, false);
+}
+
+void GtaWorld::webbed(int ped, const Vec3& dir, float seconds) {
+    if (!ENTITY::DOES_ENTITY_EXIST(ped) || PED::IS_PED_DEAD_OR_DYING(ped, true) || taken_.count(ped)) return;
+    struck_.insert(ped);
+    const int ms = int(std::lround(seconds * 1000.0f));
+    const bool again = webbedUntil_.count(ped) != 0;
+    webbedUntil_[ped] = MISC::GET_GAME_TIMER() + ms;
+    if (again) return;
     const Vec3 chest = m(ENTITY::GET_ENTITY_COORDS(ped, true));
     RayHit hit;
     if (ray(chest, chest + dir * kWallStick, hit) && hit.entity == 0 && std::fabs(hit.normal.y) < 0.5f) {
@@ -700,7 +694,7 @@ void GtaWorld::webPed(int ped, float status, const Vec3& dir) {
         ENTITY::SET_ENTITY_HEADING(ped, MISC::GET_HEADING_FROM_VECTOR_2D(n.x, n.y));
         ENTITY::FREEZE_ENTITY_POSITION(ped, true);
     } else {
-        PED::SET_PED_TO_RAGDOLL(ped, kWebbedMs, kWebbedMs, 0, false, false, false);
+        PED::SET_PED_TO_RAGDOLL(ped, ms, ms, 0, false, false, false);
         const GVec v = toGta(dir * 4.0f);
         ENTITY::SET_ENTITY_VELOCITY(ped, v.x, v.y, v.z);
     }

@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <stdexcept>
 #include <string>
 
@@ -14,6 +15,7 @@
 #include "msm2/state_direction.h"
 #include "msm2/state_stationary_fire.h"
 #include "msm2/state_weapon_fire.h"
+#include "msm2/status_tracker.h"
 #include "msm2/weapon_manager.h"
 #include "msm2/web_shooter_config.h"
 #include "ported.h"
@@ -26,6 +28,7 @@ namespace ag = msm2::animgraph;
 namespace sh = msm2::shot;
 namespace st = msm2::state;
 namespace wp = msm2::weapon;
+namespace ws = msm2::status;
 
 namespace {
 
@@ -52,6 +55,42 @@ Vec3 point(const Mat4& m, Vec3 p) {
             m.r[0].y * p.x + m.r[1].y * p.y + m.r[2].y * p.z + m.r[3].y,
             m.r[0].z * p.x + m.r[1].z * p.y + m.r[2].z * p.z + m.r[3].z};
 }
+
+constexpr uint32_t kHeroSource = 1;      // the hero's HeroCharacter +0x1c: the source id of his hits
+constexpr uint32_t kFirstEffect = 0x1000;  // the web effects' handles count from here
+constexpr float kNeverWebbed = -100.0f;    // the tracker's +0x428 before its first effect (dev/webshot-3)
+
+// The actor record the ported code reads in place: +0 its object (the world matrix: the facing at +0x20, the position
+// at +0x30), +8 / +0xc the handle's parts (PackHandle), +0x58 the component list, +0x88 the selector (0: the list).
+void actorRecord(uint8_t* rec, const Mat4* object, uint32_t handle) {
+    std::memset(rec, 0, 0x90);
+    std::memcpy(rec, &object, 8);
+    const uint16_t hi = uint16_t(handle >> 20 & 0x7ff);
+    const uint32_t lo = handle & 0xfffff;
+    std::memcpy(rec + 8, &hi, 2);
+    std::memcpy(rec + 0xc, &lo, 4);
+}
+
+// A ped's web status: MSM2's StatusEffectTrackerWebbed (port/status) and the objects it reads.
+struct WebTarget {
+    ws::Tracker t{};                  // first: the env finds the target from its tracker
+    alignas(8) uint8_t actor[0x90]{}; // its actor record
+    Mat4 object{};
+    alignas(8) uint8_t bot[0x20]{};   // its Bot component
+    // The StatusEffectWebbed it has (+0x1c its handle, +0x48 the source, +0x50 the time left, +0x54 its length).
+    // STAND-IN: the effect's own code (vf16 0x16e6510 and the effect) is not ported; the host keeps its end.
+    alignas(8) uint8_t effect[0x60]{};
+    double effectEnd = -1.0;
+    int ped = 0;
+    Vec3 dir{};                       // the last shot's direction
+};
+
+// A queued DamageEvent (delivered on the next frame, as MSM2's queue does) with its status entries.
+struct WebEvent {
+    sh::DamageEvent e{};              // first: the env finds the entries from the event
+    alignas(8) uint8_t entries[2][0x38]{};
+    int ped = 0;
+};
 
 // A shot in flight: HomingShotMotion's words (the ported step reads them in place) and the shot's position.
 struct Shot {
@@ -85,6 +124,15 @@ struct HostWebShooter::Impl {
     bool rightHand = true;
     std::vector<Shot> shots;
     std::vector<WebShot> flying;
+    // The peds' web status and the hero as the trackers see him.
+    const ws::WebbedConfig& webbedCfg;
+    std::map<int, std::unique_ptr<WebTarget>> targets;
+    std::vector<std::unique_ptr<WebEvent>> queued;
+    alignas(8) uint8_t heroActor[0x90]{};
+    Mat4 heroObject{};
+    alignas(8) uint8_t heroComp[0x20]{};  // his HeroCharacter: +0x10 the actor, +0x1c the source id
+    uint32_t nextEffect = kFirstEffect;
+    uint32_t rng = 0x2545f491u;
 
     // The frame of the running call: the hooks re-enter (the window's TM +0x688 asks transition() inside check()).
     struct Use {
@@ -94,7 +142,7 @@ struct HostWebShooter::Impl {
         ~Use() { m.f = prev; }
     };
 
-    explicit Impl(const wp::WebShooterConfig& c) : cfg(c) {
+    Impl(const wp::WebShooterConfig& c, const ws::WebbedConfig& w) : cfg(c), webbedCfg(w) {
         if (cfg.shots.empty() || !(cfg.shots[0].flightSpeed > 0.0f) || !(cfg.maxAmmo > 0.0f))
             throw std::runtime_error("web shooter: the install's config has no default shot, FlightSpeed or MaxAmmo");
         ammo = cfg.maxAmmo;
@@ -424,6 +472,206 @@ struct HostWebShooter::Impl {
         firingPending = false;
     }
 
+    // ---- the web status (StatusEffectTrackerWebbed)
+    // A ped's tracker as Bot::vf105 0x3e88d0 leaves it (not ported): the Prius values from the install's config and
+    // the base fields a fresh tracker held in dev/webshot-3 (scale 1, running, incoming 1, duration 4 s and its
+    // factor 1, type 0x15, last webbed -100).
+    WebTarget& target(int ped) {
+        auto& w = targets[ped];
+        if (w) return *w;
+        w = std::make_unique<WebTarget>();
+        w->ped = ped;
+        actorRecord(w->actor, &w->object, uint32_t(ped));
+        ws::Tracker& t = w->t;
+        t.at<const uint8_t*>(ws::Tracker::kActor) = w->actor;
+        t.at<float>(ws::Tracker::kTimeScale) = 1.0f;
+        t.at<uint8_t>(ws::Tracker::kFlags) = 1;
+        t.at<float>(ws::Tracker::kLimit) = webbedCfg.threshold;
+        t.at<float>(ws::Tracker::kDecayDelay) = webbedCfg.decayDelay;
+        t.at<float>(ws::Tracker::kDecayRate) = webbedCfg.decayRate;
+        t.at<float>(ws::Tracker::kIncomingModifier) = 1.0f;
+        t.at<float>(ws::Tracker::kDuration) = 4.0f;
+        t.at<float>(0x70) = 1.0f;
+        t.at<uint32_t>(ws::Tracker::kType) = 0x15;
+        t.at<float>(ws::Tracker::kThreshold) = webbedCfg.threshold;
+        t.at<float>(ws::Tracker::kPriusDecayRate) = webbedCfg.decayRate;
+        t.at<float>(ws::Tracker::kPriusDecayDelay) = webbedCfg.decayDelay;
+        t.at<float>(ws::Tracker::kPriusIncoming) = 1.0f;
+        t.at<float>(ws::Tracker::kPriusDurationMod) = webbedCfg.durationMod;
+        t.at<float>(ws::Tracker::kBlockoutDuration) = webbedCfg.blockoutTime;
+        t.at<float>(ws::Tracker::kResistanceGain) = webbedCfg.resistanceGain;
+        t.at<float>(ws::Tracker::kResistanceMax) = webbedCfg.resistanceMax;
+        t.at<float>(ws::Tracker::kResistanceResetTime) = webbedCfg.resistanceResetTime;
+        t.at<float>(ws::Tracker::kRefreshMinTime) = webbedCfg.refreshMinTime;
+        t.at<uint32_t>(ws::Tracker::kRefreshMode) = webbedCfg.refreshMode == "kGradual" ? 1 : 0;
+        t.at<double>(ws::Tracker::kLastWebbed) = kNeverWebbed;
+        return *w;
+    }
+
+    struct StatusEnv final : ws::TrackerEnv, sh::EventEnv {
+        Impl& o;
+        alignas(8) uint8_t posted[0x200]{};
+        Vec3 pos[2]{};
+        explicit StatusEnv(Impl& i) : o(i) {}
+        static WebTarget& of(ws::Tracker& t) { return *reinterpret_cast<WebTarget*>(&t); }
+        WebTarget* byEffect(uint32_t handle) {
+            for (auto& [ped, w] : o.targets)
+                if (w->effectEnd > o.f->now && Get(w->effect + 0x1c) == handle) return w.get();
+            return nullptr;
+        }
+        static uint32_t Get(const uint8_t* p) {
+            uint32_t v;
+            std::memcpy(&v, p, 4);
+            return v;
+        }
+        double GameTime() override { return o.f->now; }
+        // 0x29ba9f0 / 0x29ba130 wake and rest the component for its batch: the host updates every tracker.
+        void SetFlag(ws::Tracker&, uint32_t) override {}
+        void ClearFlag(ws::Tracker&, uint32_t) override {}
+        // StatusEffectBuildupEvent and TargetReWebbedEvent have no listener on the host.
+        uint8_t* PostEvent(uint32_t, uint32_t) override {
+            std::memset(posted, 0, sizeof posted);
+            return posted;
+        }
+        const uint8_t* LookupComponent(const uint32_t* handle) override {
+            if (*handle == kHeroSource) return o.heroComp;
+            if (WebTarget* w = byEffect(*handle)) return w->effect;
+            return nullptr;
+        }
+        const uint8_t* ResolveActor32(const uint32_t* handle) override {
+            if (*handle == kHeroSource) return o.heroActor;
+            const auto it = o.targets.find(int(*handle));
+            return it == o.targets.end() ? nullptr : it->second->actor;
+        }
+        void* FindComponentTable(const uint8_t*, uint32_t) override { return nullptr; }
+        void* FindComponentList(const uint8_t* actorPlus58, uint32_t cls) override {
+            const uint8_t* actor = actorPlus58 - 0x58;
+            if (actor == o.heroActor) return cls == ws::kClsHeroCharacter ? o.heroComp : nullptr;
+            if (cls != ws::kClsBot) return nullptr;
+            for (auto& [ped, w] : o.targets)
+                if (w->actor == actor) return w->bot;
+            return nullptr;
+        }
+        void* FindComponentLoose(const uint8_t*, uint32_t) override { return nullptr; }
+        const uint8_t* ParentActor(const uint8_t*) override { return nullptr; }  // nothing is attached on the host
+        const uint8_t* RootOfActor(const uint8_t* actor) override { return actor; }
+        const Vec3* ActorPosition(const void* object) override {
+            if (object == o.heroComp) return &(pos[0] = row(o.heroObject, 3));
+            return &(pos[1] = row(reinterpret_cast<const WebTarget*>(object)->object, 3));
+        }
+        bool IsBlocked(ws::Tracker& t) override { return o.f->now < t.at<double>(ws::Tracker::kDisabledUntil); }
+        uint32_t RemapType(uint32_t type) override { return type; }
+        const uint8_t* StatusEntryAt(const sh::DamageEvent& e, uint32_t index) override {
+            return reinterpret_cast<const WebEvent*>(&e)->entries[index];
+        }
+        void CopyEvent(ws::Tracker&, const sh::DamageEvent&) override {}  // the tracker's record of the event: unread
+        void AddStatus(ws::Tracker& t, float amount, uint32_t source) override { ws::AddStatusWebbed(t, amount, source, *this); }
+        const uint8_t* CreateEffect(ws::Tracker& t, uint32_t source) override {
+            WebTarget& w = of(t);
+            std::memset(w.effect, 0, sizeof w.effect);
+            const uint32_t handle = o.nextEffect++;
+            std::memcpy(w.effect + 0x1c, &handle, 4);
+            std::memcpy(w.effect + 0x48, &source, 4);
+            setDuration(w, DurationFactor(t) * t.at<float>(ws::Tracker::kDuration));
+            return w.effect;
+        }
+        void setDuration(WebTarget& w, float seconds) {
+            std::memcpy(w.effect + 0x50, &seconds, 4);
+            std::memcpy(w.effect + 0x54, &seconds, 4);
+            w.effectEnd = o.f->now + seconds;
+            o.f->world->webbed(w.ped, w.dir, seconds);
+        }
+        void RefreshEffect(ws::Tracker&) override {}
+        void EffectEnded(ws::Tracker& t) override { ws::WebbedEffectEnded(t, *this); }
+        // vf +0x78 0x16e5790 (not ported): STAND-IN, the Prius's duration factor.
+        float DurationFactor(ws::Tracker& t) override { return t.at<float>(ws::Tracker::kPriusDurationMod); }
+        void NotFull(ws::Tracker&) override {}
+        float ResolveThreshold(float threshold, const uint8_t*) override { return threshold; }  // identity in the take
+        // The web shell on the body (the tracker's CreateShell and its updates): not hosted.
+        const void* ShellName(const void*) override { return nullptr; }
+        const uint8_t* BotShellConfig(void*) override { return nullptr; }
+        void CreateShell(ws::Tracker&, const char*, uint64_t, const void*) override {}
+        void ShellDone(ws::Tracker&) override {}
+        void ShellUpdate(ws::Tracker&) override {}
+        void ShellFull(ws::Tracker&) override {}
+        void ShellReset(ws::Tracker&) override {}
+        void SetEffectDuration(const uint8_t* effect, float duration) override {
+            for (auto& [ped, w] : o.targets)
+                if (w->effect == effect) setDuration(*w, duration);
+        }
+        uint8_t* PostReWebbed(ws::Tracker&) override {
+            std::memset(posted, 0, sizeof posted);
+            return posted;
+        }
+        uint32_t Random24() override {  // MSM2 draws from its global Xorshift128; the blockout's jitter is 0 here
+            o.rng ^= o.rng << 13, o.rng ^= o.rng >> 17, o.rng ^= o.rng << 5;
+            return o.rng >> 8;
+        }
+        // EventEnv (0x364b440's status entry)
+        uint32_t NewStatus(sh::DamageEvent& e) override { return e.at<uint32_t>(sh::DamageEvent::kStatusData + 8)++; }
+        uint8_t* StatusEntry(sh::DamageEvent& e, uint32_t index) override {
+            return reinterpret_cast<WebEvent*>(&e)->entries[index];
+        }
+        const uint8_t* TemplateAt(const sh::DamageAction&, uint32_t) override { return nullptr; }
+        const void* TemplateData(const uint8_t*) override { return nullptr; }
+        void SetTemplate(sh::DamageEvent&, uint32_t, const void*, uint32_t) override {}
+    };
+
+    // A shot hit a ped: the DamageEvent of ShotActionDamage (0x364b440 on the web shot's action: type 22 kWebImpact, no
+    // damage, kTwitch, the status entry {0x15, StatusAmount}), queued for the next frame. STAND-IN: the action's
+    // fields are the take's (ShotWebShooter vf0 fills them from the config; not ported), and vf2 / vf1's falloff,
+    // tuner and weak spot are left out (falloff 1, no tuner, no headshot).
+    void hitPed(int ped, float status, const Vec3& dir) {
+        WebTarget& w = target(ped);
+        w.dir = dir;
+        sh::DamageAction a{};
+        a.type = 22;
+        a.f18 = 0x15;
+        a.f1c = 1;
+        a.damageScale = a.statusScale = 1.0f;
+        a.kinetic = -1.0f;
+        a.damager = kHeroSource;
+        auto ev = std::make_unique<WebEvent>();
+        ev->ped = ped;
+        StatusEnv env(*this);
+        sh::BuildEvent(a, ev->e, 0.0f, status, env);
+        queued.push_back(std::move(ev));
+        f->world->webImpact(ped, dir);
+    }
+
+    // The frame's web status: the objects' transforms, last frame's events to the trackers (StatusEffectTrackerBase
+    // vf10), then the trackers' batch 0x16ae690.
+    void statusFrame() {
+        heroObject = f->hero;
+        actorRecord(heroActor, &heroObject, kHeroSource);
+        const uint8_t* actor = heroActor;
+        std::memcpy(heroComp + 0x10, &actor, 8);
+        const uint32_t source = kHeroSource;
+        std::memcpy(heroComp + 0x1c, &source, 4);
+        StatusEnv env(*this);
+        std::vector<ws::Tracker*> list;
+        for (auto it = targets.begin(); it != targets.end();) {
+            WebTarget& w = *it->second;
+            const WorldPed* p = ped(w.ped);
+            if (!p || p->dead) {
+                it = targets.erase(it);
+                continue;
+            }
+            w.object = p->m;
+            const float left = float(w.effectEnd - f->now);
+            std::memcpy(w.effect + 0x50, &left, 4);
+            list.push_back(&w.t);
+            ++it;
+        }
+        std::vector<std::unique_ptr<WebEvent>> events;
+        events.swap(queued);
+        for (auto& ev : events) {
+            const auto it = targets.find(ev->ped);
+            if (it != targets.end()) ws::HandleDamageEvent(it->second->t, ev->e, env);
+        }
+        if (!list.empty()) ws::UpdateBatch(list.data(), uint32_t(list.size()), f->dt, env);
+    }
+
     // ---- HomingShotMotion vf53's engine calls for one shot
     struct HomingEnvImpl final : sh::HomingEnv {
         Impl& o;
@@ -457,7 +705,8 @@ struct HostWebShooter::Impl {
     };
 };
 
-HostWebShooter::HostWebShooter(const wp::WebShooterConfig& config) : m_(std::make_unique<Impl>(config)) {}
+HostWebShooter::HostWebShooter(const wp::WebShooterConfig& config, const ws::WebbedConfig& webbed)
+    : m_(std::make_unique<Impl>(config, webbed)) {}
 HostWebShooter::~HostWebShooter() = default;
 
 void HostWebShooter::reset() {
@@ -472,6 +721,8 @@ void HostWebShooter::reset() {
     m.lastShot = -1e9;
     m.shots.clear();
     m.flying.clear();
+    m.targets.clear();
+    m.queued.clear();
 }
 
 void HostWebShooter::weapon(const WebShooterFrame& f) {
@@ -569,6 +820,7 @@ void HostWebShooter::shots(const WebShooterFrame& f) {
     Impl& m = *m_;
     const Impl::Use use(m, f);
     if (m.fireIn >= 0 && m.fireIn-- == 0) m.fire();
+    m.statusFrame();
     m.flying.clear();
     const wp::WebShooterShot& c = m.cfg.shots[0];
     for (size_t i = 0; i < m.shots.size();) {
@@ -606,7 +858,7 @@ void HostWebShooter::shots(const WebShooterFrame& f) {
         s.travelled += length(at - s.from);
         s.pos = at;
         m.flying.push_back({s.from, s.pos});
-        if (struck) f.world->webPed(struck, s.status, normalized(v));
+        if (struck) m.hitPed(struck, s.status, normalized(v));
         if (done || s.travelled > c.range || s.m().flightTime > c.flightTime) {
             m.shots.erase(m.shots.begin() + long(i));
         } else {

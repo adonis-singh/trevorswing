@@ -96,7 +96,8 @@ public:
     // A hero melee hit: GTA's damage of the packet's amount (GTA's health decides death); the reaction is MSM2's
     // (enemy.h).
     void hitPed(const PedHit& h) override;
-    void webPed(int ped, float status, const Vec3& dir) override;
+    void webImpact(int ped, const Vec3& dir) override;
+    void webbed(int ped, const Vec3& dir, float seconds) override;
     void takePed(int ped) override;
     Mat4 pedMatrix(int ped) override;
     void placePed(int ped, const Mat4& m) override;
@@ -168,8 +169,7 @@ private:
     std::vector<PedHit> pedHits_;                // hitPed since the last takeHits
     std::unordered_set<int> taken_;              // the peds MSM2 drives (takePed .. releasePed)
     std::unordered_set<int> doomed_;             // taken peds the hero hit: they die at releasePed
-    // STAND-IN (world.cpp webPed): a ped's web status, and the game time (ms) a webbed ped is held until.
-    std::unordered_map<int, float> webStatus_;
+    // STAND-IN (world.cpp webbed): the game time (ms) a webbed ped is held until.
     std::unordered_map<int, int> webbedUntil_;
     std::unordered_set<int> struck_;             // peds the hero hit, in the fight until they flee, die or leave enemies' radius
 };

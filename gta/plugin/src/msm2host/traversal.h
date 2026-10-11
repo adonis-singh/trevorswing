@@ -339,8 +339,10 @@ public:
     virtual void enemies(Vec3, float, std::vector<WorldEnemy>& out) { out.clear(); }
     // GTA's reaction to a melee hit on a ped (GtaWorld). Worlds without peds get no hits.
     virtual void hitPed(const PedHit&) { throw std::logic_error("this World has no peds"); }
-    // A web shot hit a ped: `status` is the hit's StatusAmount (the web status it builds), dir the shot's direction.
-    virtual void webPed(int, float, const Vec3&) { throw std::logic_error("this World has no peds"); }
+    // A web shot hit a ped (dir: the shot's direction), and a ped's web status reached its limit: it is webbed for
+    // `seconds` from now (again with a new time when the effect is refreshed).
+    virtual void webImpact(int, const Vec3&) { throw std::logic_error("this World has no peds"); }
+    virtual void webbed(int, const Vec3&, float) { throw std::logic_error("this World has no peds"); }
     // MSM2 drives the ped (enemy.h): GTA's AI, tasks, physics and collision stop until releasePed. A world without peds
     // has none to drive.
     virtual void takePed(int) { throw std::logic_error("this World has no peds"); }

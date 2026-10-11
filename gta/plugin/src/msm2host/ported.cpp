@@ -348,7 +348,7 @@ public:
           sling_(zip_.slingshotConfig(), anim) {
         loadHeroMover(heroMoverPath, heroMover_);
         airTun_->setDodgeConfig(anim.heroDodgeConfig());
-        webShooter_ = std::make_unique<HostWebShooter>(anim.webShooterConfig());
+        webShooter_ = std::make_unique<HostWebShooter>(anim.webShooterConfig(), anim.webbedConfig());
         airTun_->setCombatOverrides();
         // HeroCharacterManager's character apply 0x106a110 at hero spawn: the character's move abilities as set-0
         // HeroAbilityLock locks (0x1068b10, 0x106b710; dev/claude_locks_load).

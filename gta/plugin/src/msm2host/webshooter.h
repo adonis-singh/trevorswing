@@ -17,7 +17,10 @@
 //   FlightSpeed; HomingShotMotion vf53 steers it (ported); its move and the test of this frame's segment are the
 //   host's own ray (BasicShotMotion::IssueCollision is ported but its query results' handler is not).
 // - The ranged target (HeroRangedTargetCollider, as webstrike.h) and the target's side of a hit (the web status, the
-//   wrapped state, the wall stick: round five of claude-webshooter): a hit ped is handed to World::webPed.
+//   react, the wrapped state, the wall stick). The web status itself is MSM2's: each hit's DamageEvent goes, a frame
+//   later, to the ped's StatusEffectTrackerWebbed (port/status: the amount, its decay, the limit, the resistance, the
+//   refresh of a webbed ped), whose values are the install's for the Kraven melee hunter; the tracker's effect start
+//   is handed to World::webbed, a hit to World::webImpact (the stand-ins in world.cpp).
 // The air shot (HTM +0x698, HeroStateAirFire) is not hosted: in the air the transition declines.
 // MSM2 space; call inside GameMxcsr.
 #pragma once
@@ -31,6 +34,9 @@
 
 namespace msm2::weapon {
 struct WebShooterConfig;
+}
+namespace msm2::status {
+struct WebbedConfig;
 }
 
 namespace msm2host {
@@ -73,7 +79,7 @@ struct WebShot {
 
 class HostWebShooter {
 public:
-    explicit HostWebShooter(const msm2::weapon::WebShooterConfig& config);
+    HostWebShooter(const msm2::weapon::WebShooterConfig& config, const msm2::status::WebbedConfig& webbed);
     ~HostWebShooter();
     // A new traversal: no state, no shots, full charges.
     void reset();
