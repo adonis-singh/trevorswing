@@ -99,5 +99,4 @@ game virtuals vf10 / vf11 / vf12, 0x36a09c0 (a participant's offset), and the mo
 offset the participant's root travels this frame (stored at record +0x318), b the facing, c the up, from the clip's windows (times[0] .. [5]) by the clip limit: before
 window 0 and after window 2 (flag 0x80) the pose point through the actor object's rotation, between windows 0 and 1 a move toward the anchor by a rate blended from the
 two pose distances, after window 1 the xformCopy minus the object's translation (flag bit 3); the facing / up follow the actor matrix and, between the third and
-fourth windows, a slerp of the pose rotation toward the target (flag bit 4 when past the fifth). 0x369f210's tail 0x36a1160 / 0x36a18a0 (the orientation hints for three
-participants) is not ported. Details and the oracle / replay evidence: docs/log/claude-syncanim.md.
+fourth windows, a slerp of the pose rotation toward the target (flag bit 4 when past the fifth). The orientation hints 0x36a1160 / 0x36a18a0 (three participants) are not ported. Details and the oracle / replay evidence: docs/log/claude-syncanim.md.
