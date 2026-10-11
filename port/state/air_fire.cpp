@@ -124,7 +124,7 @@ void AirFireSelectStep(AirFireLocal& l, bool force, AirFireStepEnv& env) {
   l.charges = charges;
 }
 
-void AirFireVf60(AirFireLocal& l, Vec3* fin, float dt, const AirFireGlobals& g, AirFireLocalEnv& env) {
+void AirFireVf60(AirFireLocal& l, Vec3* fin, float dt, const AirFireGlobals& g, AirFireVf60Env& env) {
   if (l.flags & 1) {
     if (!env.Cache0xb0(4)) {
       l.flags &= 0xfe;
@@ -202,7 +202,7 @@ void AirFireLocalBatchA(AirFireLocal* const* list, int n, float dt, AirFireLocal
   }
 }
 
-void AirFireLocalEvent(AirFireLocal& l, AirFireLocalEnv& env) {
+void AirFireLocalEvent(AirFireLocal& l, AirFireEventEnv& env) {
   if (l.jump.type != 0x31) return;
   env.Cache178Set();
   const uint8_t old = l.flags;

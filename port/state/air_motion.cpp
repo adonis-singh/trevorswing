@@ -1,6 +1,7 @@
 // HeroStateJumpLocal vf41 0x12eb300: air motion (docs/re/swing-state-machine.md, "Air motion vf41 0x12eb300").
 #include "msm2/state_air_motion.h"
 #include "msm2/state_air_dodge.h"
+#include "msm2/state_air_fire.h"
 #include "msm2/state_air_hit_react.h"
 #include "msm2/state_jump_dodge.h"
 #include "msm2/state_melee_air.h"
@@ -32,6 +33,9 @@ struct Ctx {
   MeleeAirMotionCalls* mac = nullptr;
   AirHitReactTail* ahr = nullptr;  // HeroStateAirHitReactLocal: vf56/vf57/vf58 overrides
   AirHitReactVf57Calls* ahrc = nullptr;
+  AirFireLocal* af = nullptr;  // HeroStateAirFireLocal: the vf60 override 0x1221a60
+  AirFireVf60Env* afc = nullptr;
+  const AirFireGlobals* afg = nullptr;
 };
 
 template <class R, class Fn>
@@ -386,6 +390,21 @@ Vec3 Vf60Base(Ctx& c, Vec3 fin, float dt) {
 // HeroStateFallLocal vf60 0x12d34a0: vertical override. The traversal and air dodges' vf60 (0x13888e0, 0x12bf730)
 // clamp the base result to the floor.
 Vec3 Vf60(Ctx& c, Vec3 fin, float dt) {
+  if (c.af) {
+    // vf60 0x1221a60: its step row around the Jump gravity 0x12eea60, which it calls as the vf60 slot's base.
+    struct Env final : AirFireVf60Env {
+      Ctx& c;
+      explicit Env(Ctx& x) : c(x) {}
+      bool Cache0xb0(uint32_t a) override { return c.afc->Cache0xb0(a); }
+      float ActorTimeScale() override { return c.afc->ActorTimeScale(); }
+      float JumpGravity() override { return c.afc->JumpGravity(); }
+      void BaseGravity(Vec3* f, float step) override { *f = Vf60Base(c, *f, step); }
+    } env(c);
+    return Traced<Vec3>(c, 0x1221a60, [&] {
+      AirFireVf60(*c.af, &fin, dt, *c.afg, env);
+      return fin;
+    });
+  }
   if (c.dodge || c.ad) {
     return Traced<Vec3>(c, c.dodge ? 0x13888e0 : 0x12bf730, [&] {
       Vec3 r = Vf60Base(c, fin, dt);
@@ -1003,6 +1022,15 @@ void AirMotionHitReact(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGl
   Ctx c{d, false, xf, g, env, nullptr, nullptr, nullptr, nullptr};
   c.ahr = reinterpret_cast<AirHitReactTail*>(reinterpret_cast<uint8_t*>(&d) + 0x3a0);
   c.ahrc = &calls;
+  Motion(c, dt);
+}
+
+void AirMotionAirFire(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env, AirFireVf60Env& calls,
+                      const AirFireGlobals& globals) {
+  Ctx c{d, false, xf, g, env, nullptr, nullptr, nullptr, nullptr};
+  c.af = reinterpret_cast<AirFireLocal*>(&d);
+  c.afc = &calls;
+  c.afg = &globals;
   Motion(c, dt);
 }
 
