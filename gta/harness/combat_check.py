@@ -2,7 +2,7 @@
 """Melee on GTA peds, as a session script: spawns peds in front of Trevor, presses X at each in turn and reports what
 the hero and each ped did (session.py [--attach] --owner X combat_check.py [--peds N] [--model M] [--presses N]).
 
-Writes to $TS_SESSION_DIR: combat.csv (the plugin's per-frame log), combat_sheet.jpg (a frame every --shot-gap s) and prints,
+Writes to $TS_SESSION_DIR: combat.csv (the plugin's per-frame log), combat.mkv (the game's video), combat_sheet.jpg (its frames every --shot-gap s from --shot-from) and prints,
 per ped, when it was hit and when it died, the hero states seen, and every fatal or hand-back event. Exit 1 on a fatal
 or when a ped the hero hit is still alive at the end (every hit of the hero's is a final blow, AGENTS.md).
 """
@@ -10,6 +10,7 @@ import argparse
 import csv
 import math
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -35,6 +36,7 @@ def main() -> None:
     ap.add_argument("--heading", type=float, help="turn Trevor to this heading first (degrees)")
     ap.add_argument("--walk", type=float, default=0.0, help="seconds of stick forward after the presses")
     ap.add_argument("--shot-gap", type=float, default=0.3, help="seconds between the contact sheet's frames")
+    ap.add_argument("--shot-from", type=float, default=0.0, help="seconds after the first press the sheet starts")
     a = ap.parse_args()
     out = Path(os.environ["TS_SESSION_DIR"])
     g.send("play 1")  # a fatal hands Trevor back (evt fatal_handback) instead of ending the game
@@ -64,7 +66,11 @@ def main() -> None:
     time.sleep(1.5)
     since = g.out_size()
     g.send("log combat")
-    shots = []
+    gs = subprocess.run([str(HARNESS / "gta.sh"), "pid"], check=True, capture_output=True, text=True).stdout.strip()
+    cap = subprocess.Popen([sys.executable, str(HARNESS.parent.parent / "harness/capture.py"), gs, str(out / "combat.mkv"),
+                            str(out / "combat_frames.csv")], stdout=subprocess.PIPE, text=True)
+    if cap.stdout.readline().strip() != "capturing":
+        raise RuntimeError("combat_check: the video capture did not start")
     t0 = time.time()
     hit_at, dead_at = {}, {}
 
@@ -74,10 +80,6 @@ def main() -> None:
                 continue
             if g.send(f"native IS_PED_DEAD_OR_DYING b i:{p} b:1") == "1":
                 dead_at[p] = time.time() - t0
-        if time.time() - t0 >= a.shot_gap * len(shots):
-            f = out / f"combat_{len(shots):03d}.png"
-            subprocess.run([str(HARNESS / "gta.sh"), "shot", str(f)], check=False, capture_output=True)
-            shots.append(f)
 
     for n in range(a.presses):
         g.send(f"pad buttons={a.button}")
@@ -99,6 +101,8 @@ def main() -> None:
         poll()
         time.sleep(0.05)
     g.send("log off")
+    cap.send_signal(signal.SIGINT)
+    cap.wait(timeout=30)
     swing = g.send("swing")
     rows = list(csv.DictReader(open(g.CTL / "combat.csv")))
     states = []
@@ -119,12 +123,14 @@ def main() -> None:
     for e in events[-8:]:
         print("event:", e[:300])
     print("status:", " ".join(w for w in swing.split() if w.startswith(("state=", "enters=", "exits=", "last_exit=", "enemy_"))))
-    if shots:
-        subprocess.run(["magick", "montage", *map(str, shots[:36]), "-resize", "480x", "-tile", "6x", "-geometry", "+2+2",
-                        str(out / "combat_sheet.jpg")], check=True)
-        for f in shots:
-            f.unlink()
-        print("sheet:", out / "combat_sheet.jpg")
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", str(a.shot_from), "-i", str(out / "combat.mkv"), "-vf",
+                    f"fps=1/{a.shot_gap},scale=480:-1", "-frames:v", "36", str(out / "combat_%03d.png")], check=True)
+    shots = sorted(out.glob("combat_[0-9]*.png"))
+    subprocess.run(["magick", "montage", *map(str, shots), "-tile", "6x", "-geometry", "+2+2",
+                    str(out / "combat_sheet.jpg")], check=True)
+    for f in shots:
+        f.unlink()
+    print("sheet:", out / "combat_sheet.jpg")
     if veh:
         g.send(f"delete {veh}")  # a kept game's next session starts without the wreck
     fatal = any("fatal" in e for e in events)

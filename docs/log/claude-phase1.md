@@ -267,3 +267,37 @@ Host work, in order:
    through HTM +0x480's direct request (TransitionSyncedThrow), then HTM +0x268 with the hunter's reaction answers.
 3. The throw's end on the ped: the velocity along the processor's throw direction (+0x114); what MSM2's bot does
    after the kick (the react graph's follow-up) is not read.
+
+## 2026-10-11 (10) the yank's kick throw plays on a GTA ped
+
+Y held 1.6 s at a ped 5 m ahead (`combat_check.py --peds 1 --presses 1 --hold 1.6 --button Y --dist 5 --shot-gap 0.1
+--shot-from 0.3`, session yank-gta-20261011-071430): `idle:34 web_line_fire:26 synced_throw:109 idle:253`, the ped dead
+at 1.94 s, no fatal, no hand-back. Sheet (looked at): Trevor fires the line, slides to the ped feet first, the ped stands
+with its arms up, Trevor's flip kick, the ped leaves to the left; he lands in the kick's end pose and idles. Camera: no
+step above 0.6 m or 6 deg in any frame of the log (the state's own camera calls are not hosted, see below).
+
+What is MSM2's: HeroStateSyncedThrow's ported words (request data through TransitionSyncedThrow, vf10 / OnEnter with the
+manager setup, CheckTransitions, the batches), the SyncedAnimManager placing both participants (HostSyncedAnim), the
+clips KickThrow / React_KickThrow, the release at the hero clip's SyncedAnimReleaseEvent, the line fire's OnExit
+releasing its WebLineEventManager (the line dissolves from the throw's first frame: rope flags 0x01 -> 0x03).
+
+Checked against dev/yank-3 (throw at frame 5335): the manager puts the hero on the guest there too (participant
+transforms 0.14 m apart from the first frame; Peter's actor reaches it in 8 frames from 1.1 m), so Trevor's 5 m slide
+is the same code with a farther ped. Whether MSM2 picks the kick throw (kind 0x26) or the generic yank (0x5c) at 5 m
+is the target's reaction record, not ported: the host always asks for the kick throw. STAND-IN.
+
+Found on the way:
+- A released guest must stay answerable: the layer refreshes every participant's transforms before a manager call.
+  GuestProxy keeps the bot's last transforms and throws only if the manager asks a released guest's graph.
+- The line's lethal hit (one-hit rule) killed the ped before the throw: no hit is sent while Y is held on the ground.
+- HostWebStrike::exit passed next = 0 to the line fire's OnExit, which is MSM2's "no next state" (the manager and
+  its lines stay, the graph rate is zeroed). Every hosted exit has a next state; none is a yank base, struggle,
+  pull react or strike flight class (HeroStateSyncedThrow derives from HeroStateBase, data/re/rtti.tsv), so the
+  manager goes. This also changes the exits to a melee and to the clip's window.
+- After the release MSM2's react state goes on with the bot. STAND-IN: the bot's React_KickThrow plays on with its
+  own root motion, then GTA's ragdoll takes the ped. It travels 12 m here; in dev/yank-3 the kicked enemy came down
+  2.8 m away in a crowded room, so the flight is unverified.
+
+Still not MSM2 in the throw: the request's source, the anchor modifiers, facing requests, camera, target lock (list
+in syncedthrow.h). combat_check now records the game's video and cuts the sheet from it (--shot-gap, --shot-from): a
+gamescope screenshot takes 0.2 s or more, too slow for a 0.5 s move.
