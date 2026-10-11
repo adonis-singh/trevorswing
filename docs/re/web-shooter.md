@@ -238,18 +238,20 @@ DamageTunerBase (0xc25d1e0) adjusts the three through its vf +0x50 (incoming mod
 (0x3409830 without a joint, 0x34098f0 with one, 0x34097e0 without position data: a pool entry {u32 kind = 1, u32 target handle, normal, position, ...}, the DamageEvent at entry + 0x68),
 event +0x2c = the shot's handle, flags +8 / +0x18 |= 2, then 0x364b440 fills it:
 
-| DamageEvent field | from |
-|---|---|
-| +0x138 attacker handle | action +0x50 (the shooter) |
-| +0x13c damage type | action +0x14 |
-| +0x144 damage | amount * action +0x34 |
-| status entry (0x3426110(event, list, type, ..)) | type = action +0x18 (the shot sets 0x15; headshot 0x2d) unless -1 then +0x14; entry +0x28 type, +0x2c amount (status * action +0x38), +0x30 = action +0x28, +0x34 = action +0x2c when >= 0 |
-| +0x150 / +0x154 | the tier's a / b (action +0x1c / +0x20) |
-| +0x158 | action +0x48: KineticMultiplier (config +0xd8) when >= 0 |
-| +0x160 | action +0x08; +0x164 action +0x44 when above 1e-4; +0x168 action +0x0c |
-| +0x1c0 / +0x1c4 | action +0x40 / +0x54 |
-| +0x1c8 u16, +0x1cc, +0x1d0, +0x1d4 u8 | action +0x6c, +0x58 (else +0x64), +0x68, +0x6e |
-| template fields (hash, bytes) | action +0xa8: the list copied with 0x3425e70(event, hash, ptr, size): 0xe4844dab = WallStickDistance (config +0xd4, 2.5 for the blast), 0x216ac58e headshot, 0x5e8211fa quiet, 0xd91c3262 (action +0x5c), 0xa207283 (action +0x60), and the CustomDamageSpecialReact (config ReactType +0xd0, e.g. WebBlast) the shot's vf0 adds |
+| DamageEvent field (DamageEventBase, reflect.tsv; the queue's event is a DamageEvent) | from the action (ShotActionDamage) | from the config (ShotDamageData, +8 Damage, +0xc DamageType, +0x10 KnockbackTiers, +0x20 DamageFlags, +0x24 HeadshotMod, +0x28 AOE, +0x2c Impulse, +0x30 StatusAmount, +0x34 IgnoreDuration, +0x38 HitPauseDuration, +0x40 DamageHashString, +0x50 CustomDamageEntries) |
+|---|---|---|
+| +0x138 Damager | +0x50 (the shooter's handle) | |
+| +0x13c Type | +0x14 | DamageType (kWebImpact for the shots; the headshot / quiet fields change nothing here) |
+| +0x144 Amount | damage * action +0x34 | Damage * the target tuner's modifiers |
+| +0x170 StatusData: one entry (0x3426110) | type = action +0x18 (the shot's vf0 sets 0x15; a headshot 0x2d), -1 = use +0x14; entry +0x28 type, +0x2c amount = the status amount * action +0x38, +0x30 = action +0x28, +0x34 = action +0x2c when >= 0 | StatusAmount (+0x30 -> action +0x24): 10 for the normal shot, 80 / 100 for the blast |
+| +0x150 Knockback, +0x154 KnockbackAmount | the chosen tier: action +0x1c (KnockbackTierData.KnockbackLevel +8), +0x20 (KnockbackAmount +0xc); the tier is the last whose StartAtRange (+0x10) the travelled distance reaches | KnockbackTiers (up to 4) |
+| +0x158 KineticMultiplier | action +0x48 when >= 0 | the shot's KineticMultiplier (+0xd8) |
+| +0x160 RequestFlags, +0x168 RequestId | action +0x08, +0x0c | DamageFlags |
+| +0x164 IgnoreDuration | action +0x44 when above 1e-4 | IgnoreDuration |
+| +0x1c0 ImpactImpulse, +0x1c4 ImpactVelocity | action +0x40, +0x54 | Impulse |
+| +0x1c8 Weapon (u16), +0x1cc DamageHash, +0x1d0 WeaponNameHash, +0x1d4 WeaponMacroType | action +0x6c, +0x58 (else +0x64), +0x68, +0x6e | DamageHashString ("WebShooter" / "WebBlast") |
+| +0x180 CustomDataArray (template fields: 0x3425e70(event, hash, ptr, size)) | the list at action +0xa8 (count +0xd8): 0xe4844dab = WallStickDistance (shot +0xd4: 2.5 for the blast), 0x216ac58e headshot, 0x5e8211fa quiet, 0xa0fb18ac HitPauseDuration (when > 1e-4), 0xd91c3262 (action +0x5c), 0xa207283 (action +0x60), and the CustomDamageSpecialReact (ReactType, e.g. WebBlast) added by the shot's vf0 | CustomDamageEntries |
+| the queue entry's HitPosition / HitNormal / Target | 0x3409830 / 0x34098f0 / 0x34097e0(queue, {target handle}, normalised direction, position) | |
 
 Config to action (ShotWebShooter vf0 0x1691aa0 after BasicBullet vf0 copied DamageData with 0x364b0c0): action +0x18 = 0x15; template 0xe4844dab = WallStickDistance; ReactType into a
 CustomDamageSpecialReact; action +0x48 = KineticMultiplier; shot +0x188 = AttackDelay; shot flags bit 1 = DoHeadshotReacts, bit 3 = HitPassiveIsQuiet, bit 2 = AlertEnemies;
@@ -290,6 +292,6 @@ vf29 reads the target (0x21eb297b, else the u32 HitActor 0x51261116) and, when t
 WebProjectileHitInvestigateStimulusEvent (0xe045f055; sender the shot's handle); otherwise WebProjectileHitEvent (0x1690ac31) (event +0x268 = 1 and +8 / +0x18 |= 0x40000000 when shot
 flag 0x20), then builds the splat effect's basis from the shot's velocity (0x311dad0) and spawns it. Motion vf27 0x16671e0 (a collision filter): returns true unless the motion homes
 (+0x3d8) and the touched actor's handle differs from the homing target (+0x328) and the actor has a BotBase (0xc1e40c0), HeroCharacter (0xb1e7120) or Pedestrian (0xb9821b0) component
-(then false: the shot passes through other characters). Motion vf31 0x1666ea0 (modify the outgoing message): with +0x3d9 it rewrites HitVelocity to the direction from the shot's
-transform-space point toward the target scaled by the speed at +0x188, and with +0x3e0 bit 0 and the message's target equal to the homing target replaces it with the target's own velocity
-direction.
+(then false: the shot passes through other characters). Motion vf31 0x1666ea0 (modify the outgoing message): with +0x3d9 it rewrites HitVelocity to the unit vector from a point of the shooter's object (its +0x40 vector through the
+object's matrix) to HitPosition (the message's, else the shot's own position), times the motion's +0x188; with +0x3e0 bit 0 and the message's target equal to the homing target (+0x328) it replaces
+HitVelocity by the target object's velocity direction (+0x20..+0x28 over the speed at +0x78, (0,0,1) without an object).
