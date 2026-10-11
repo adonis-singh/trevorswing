@@ -73,7 +73,7 @@ inline uint32_t rva(const void* p) { return uint32_t(uint64_t(p) - img()); }
 
 // ---- the fake game objects --------------------------------------------------------------------------------------
 
-constexpr int kComps = 8, kOwners = 4, kEnts = 3, kMods = 4, kInsts = 3;
+constexpr int kComps = 8, kOwners = 4, kEnts = 3, kMods = 4, kInsts = 3, kEvents = 20;
 
 struct World {
   alignas(16) uint8_t mgr[0xcb0];
@@ -87,6 +87,11 @@ struct World {
   alignas(16) uint8_t slots[4][0x20];          // the component list's slot array
   alignas(16) uint8_t insts[kInsts][0x440];    // anim instances 0x28cc1a0 returns (floats +0x3f4, +0x400)
   alignas(16) uint8_t thread[0x10];            // what 0x2af4760 returns
+  alignas(16) uint8_t events[kEvents][0x20];   // the clip event list the stubs of 0x3256630 / 0x28d7820 hand out
+  alignas(16) uint8_t evdefs[kEvents][0x10];   // the event definitions their tagged words point to (+4 the type hash)
+  alignas(16) uint8_t evdata[4][0x40];         // what a deserialized SetAnchorType event's +0x148 points to
+  alignas(16) uint8_t evtype[4][0x10];         // and its +0x150 (+8 the type tag 0xc5cfc249 when it is the right one)
+  alignas(16) uint8_t evobj[0x200];            // a SetAnchorType event object for 0x36a1ef0 itself
   const void* modVt[16];
   const void* mgrVt[16];          // the manager's vtable (+0x50 the participant callback)
   Mat4 modResult[kMods];
@@ -127,7 +132,8 @@ inline Script& S() {
 
 enum Id : int {
   kResolve = 1, kGraphHandle, kLookupOwner, kInstance, kSetTag, kJoint, kSyncFlag, kIterBegin, kIterNext, kModInit,
-  kModSolve, kThread, kCurInst, kSetRate, kReleaseGraph, kEntity, kLayerTime, kClipRanges, kCompTag, kFromList, kFromTable, kQuery, kHostPick, kUpdPart, kPlace, kFinish, kOnPart, kLayerDur, kLayerRate, kSetLayerTime,
+  kModSolve, kThread, kCurInst, kSetRate, kReleaseGraph, kEntity, kLayerTime, kCompTag, kFromList, kFromTable, kQuery, kUpdPart, kPlace, kFinish, kOnPart, kLayerDur, kLayerRate, kSetLayerTime,
+  kBegin, kEvents_, kPose, kCtor, kEvVf50, kEvVf48, kEvVf38, kDeser, kDtorA, kDtorB, kHints, kEvFill,
 };
 
 inline uint32_t bits(float f) { return __builtin_bit_cast(uint32_t, f); }
@@ -149,7 +155,9 @@ inline const uint8_t* InstAnswer() {
 inline const uint8_t* EntityAnswer() {
   Script& s = S();
   const uint64_t a = s.ans(kEntity);
-  return (a & 3) == 0 ? nullptr : s.w->ents[(a >> 8) % kEnts];
+  if ((a & 3) == 0) return nullptr;
+  const uint64_t k = (a >> 8) % (kEnts + 1);
+  return k == kEnts ? s.w->owner : s.w->ents[k];  // now and then the manager's own owner entity (the host's)
 }
 inline float TimeAnswer() {
   Script& s = S();
@@ -251,12 +259,6 @@ MSABI inline bool s_query(void* comp, uint32_t tag, uint8_t zero) {
   s.put(zero);
   return (s.ans(kQuery) & 1) != 0;
 }
-MSABI inline void s_hostPick(void* m, uint8_t restart) {
-  Script& s = S();
-  s.call(kHostPick);
-  s.put<uint64_t>(uint64_t(m));
-  s.put(restart);
-}
 MSABI inline void s_updPart(void* m, void* rec) {
   Script& s = S();
   s.call(kUpdPart);
@@ -324,11 +326,11 @@ MSABI inline void s_setRate(void* comp, float rate, int zero) {
   s.put(bits(rate));
   s.put(zero);
 }
-MSABI inline void s_release(uint8_t* comp70, int zero) {
+MSABI inline void s_release(uint8_t* comp70, uint8_t flag) {
   Script& s = S();
   s.call(kReleaseGraph);
   s.put<uint64_t>(uint64_t(comp70 - 0x70));
-  s.put(zero);
+  s.put(flag);
 }
 MSABI inline const uint8_t* s_entity(const uint32_t* id) {
   Script& s = S();
@@ -343,13 +345,108 @@ MSABI inline float s_layerTime(void* comp, int layer) {
   s.put(layer);
   return TimeAnswer();
 }
-MSABI inline void s_clipRanges(void* m, void* rec, uint32_t layer, uint8_t restart) {
+
+// ---- the clip events: the list the engine's config hands out, the reflection objects, the root pose -----------------------
+// (the stubs and the port env make the same answers through these helpers)
+inline EventList EventsAnswer(int id) {
   Script& s = S();
-  s.call(kClipRanges);
-  s.put<uint64_t>(uint64_t(m));
-  s.put<uint64_t>(uint64_t(rec));
-  s.put(layer);
-  s.put(restart);
+  const uint64_t a = s.ans(id);
+  const uint64_t n = (a & 7) == 0 ? 0 : (a >> 8) % (kEvents + 1);
+  return {s.w->events[0], n};
+}
+// An event object as the constructor / deserializer leave it: fields +0x138 .. +0x160 (the manager reads kind, mode, host and
+// the two pointers of a SetAnchorType event). cls: 0 impact, 1 SetAnchorType.
+inline void FillEvent(uint8_t* obj, int cls) {
+  Script& s = S();
+  World& w = *s.w;
+  for (int o = 0x138; o < 0x160; o += 4) put<uint32_t>(obj + o, uint32_t(s.ans(kEvFill)));
+  const uint64_t a = s.ans(kEvFill);
+  put<uint32_t>(obj + 0x138, (a & 15) == 0 ? uint32_t(a >> 8) : uint32_t((a >> 8) & 3));
+  if (cls == 1) {
+    put<uint32_t>(obj + 0x13c, uint32_t((a >> 16) % 9));
+    put<uint32_t>(obj + 0x140, (a & 0x1f0) == 0 ? uint32_t(a >> 24) : uint32_t((a >> 24) & 3));
+    put<uint64_t>(obj + 0x148, uint64_t(w.evdata[(a >> 32) & 3]));  // always valid: the exe reads it unchecked
+    put<uint64_t>(obj + 0x150, (a & 0x70000) == 0 ? 0 : uint64_t(w.evtype[(a >> 40) & 3]));
+  }
+}
+inline void PoseAnswer(uint8_t* out) {
+  Script& s = S();
+  for (int o = 0; o < 0x40; o += 4) put<uint32_t>(out + o, uint32_t(s.ans(kPose)));
+}
+inline const void* gEvVt[3][16];
+
+MSABI inline void* s_begin(EventList* out, const uint8_t* ent, const uint8_t* owner, float a4, float a5) {
+  Script& s = S();
+  s.call(kBegin);
+  s.put<uint64_t>(uint64_t(ent));
+  s.put<uint64_t>(uint64_t(owner));
+  s.put(bits(a4));
+  s.put(bits(a5));
+  *out = EventsAnswer(kBegin);
+  return out;
+}
+MSABI inline uint32_t s_events(const uint8_t* owner, const uint8_t** out, uint64_t r8v, float a4, float limit, uint32_t hash) {
+  Script& s = S();
+  s.call(kEvents_);
+  s.put<uint64_t>(uint64_t(owner));
+  s.put(r8v);
+  s.put(bits(a4));
+  s.put(bits(limit));
+  s.put(hash);
+  const EventList l = EventsAnswer(kEvents_);
+  *out = l.data;
+  return uint32_t(l.count);
+}
+MSABI inline void* s_pose(const uint8_t* owner, uint8_t* out, float a3, float t, uint64_t a5) {
+  Script& s = S();
+  s.call(kPose);
+  s.put<uint64_t>(uint64_t(owner));
+  s.put(bits(a3));
+  s.put(bits(t));
+  s.put(a5);
+  PoseAnswer(out);
+  return out;
+}
+template <int Cls> MSABI inline void* s_ctor(uint8_t* obj) {
+  Script& s = S();
+  s.call(kCtor);
+  s.put<uint32_t>(Cls);
+  put<uint64_t>(obj, uint64_t(gEvVt[Cls]));
+  FillEvent(obj, Cls);
+  return obj;
+}
+MSABI inline void s_evVf50(void*) { S().call(kEvVf50); }
+MSABI inline uint64_t s_evVf48(void*) {
+  S().call(kEvVf48);
+  return S().ans(kEvVf48);
+}
+MSABI inline uint64_t s_evVf38(void*) {
+  S().call(kEvVf38);
+  return S().ans(kEvVf38);
+}
+MSABI inline uint32_t s_deser(uint8_t* obj, const uint8_t* reader, uint64_t r8v, uint64_t r9v) {
+  Script& s = S();
+  s.call(kDeser);
+  s.put(ld<uint64_t>(reader));
+  s.put(ld<uint64_t>(reader + 8));
+  s.put(ld<uint32_t>(reader + 0x10));
+  s.put(r8v);
+  s.put(r9v);
+  const uint64_t vt = ld<uint64_t>(obj);
+  FillEvent(obj, vt == uint64_t(gEvVt[1]) ? 1 : 0);
+  return 0;
+}
+template <int Cls> MSABI inline void s_dtorA(void*) {
+  S().call(kDtorA);
+  S().put<uint32_t>(Cls);
+}
+template <int Cls> MSABI inline void s_dtorB(void*) {
+  S().call(kDtorB);
+  S().put<uint32_t>(Cls);
+}
+MSABI inline void s_hints(void* m) {
+  S().call(kHints);
+  S().put<uint64_t>(uint64_t(m));
 }
 
 // The component list walk: slots 0 .. slotCount - 1 hold the modifiers flagged in `match`.
@@ -422,11 +519,11 @@ struct PortEnv : SyncedEnv {
     s.put(*h);
     return ResolveAnswer(*h);
   }
-  uint32_t GraphHandle(void* comp) override {
+  uint32_t GraphHandle(void* comp, int slot) override {
     Script& s = S();
     s.call(kGraphHandle);
     s.put<uint64_t>(uint64_t(comp));
-    s.put<int>(0);
+    s.put<int>(slot);
     return uint32_t(s.ans(kGraphHandle));
   }
   const uint8_t* LookupOwner(uint32_t h) override {
@@ -509,12 +606,6 @@ struct PortEnv : SyncedEnv {
     s.put<uint8_t>(0);
     return (s.ans(kQuery) & 1) != 0;
   }
-  void HostPick(SyncedAnimManager& m, bool restart) override {
-    Script& s = S();
-    s.call(kHostPick);
-    s.put<uint64_t>(uint64_t(&m));
-    s.put<uint8_t>(restart);
-  }
   void UpdateParticipant(SyncedAnimManager& m, Participant& rec) override {
     Script& s = S();
     s.call(kUpdPart);
@@ -582,11 +673,11 @@ struct PortEnv : SyncedEnv {
     s.put(bits(rate));
     s.put<int>(0);
   }
-  void ReleaseGraph(void* comp) override {
+  void ReleaseGraph(void* comp, uint8_t flag) override {
     Script& s = S();
     s.call(kReleaseGraph);
     s.put<uint64_t>(uint64_t(comp));
-    s.put<int>(0);
+    s.put(flag);
   }
   const uint8_t* Entity(const uint32_t* id) override {
     Script& s = S();
@@ -601,13 +692,69 @@ struct PortEnv : SyncedEnv {
     s.put(layer);
     return TimeAnswer();
   }
-  void ClipRanges(SyncedAnimManager& m, Participant& rec, uint32_t layer, bool restart) override {
+  EventList ConfigBegin(const uint8_t* ent, const uint8_t* owner, float limit) override {
     Script& s = S();
-    s.call(kClipRanges);
-    s.put<uint64_t>(uint64_t(&m));
-    s.put<uint64_t>(uint64_t(&rec));
-    s.put(layer);
-    s.put<uint8_t>(restart);
+    s.call(kBegin);
+    s.put<uint64_t>(uint64_t(ent));
+    s.put<uint64_t>(uint64_t(owner));
+    s.put(bits(0.0f));
+    s.put(bits(limit));
+    return EventsAnswer(kBegin);
+  }
+  uint32_t EventsOfType(const uint8_t* owner, const uint8_t** out, const uint8_t* actorObject, float limit, uint32_t hash) override {
+    Script& s = S();
+    s.call(kEvents_);
+    s.put<uint64_t>(uint64_t(owner));
+    s.put<uint64_t>(actorObject != nullptr ? ld<uint64_t>(actorObject + 0x80) : 0);
+    s.put(bits(0.0f));
+    s.put(bits(limit));
+    s.put(hash);
+    const EventList l = EventsAnswer(kEvents_);
+    *out = l.data;
+    return uint32_t(l.count);
+  }
+  alignas(16) uint8_t evbuf[0x200] = {};
+  const uint8_t* EventBegin(EventClass cls, const uint8_t* payload) override {
+    Script& s = S();
+    const int c = int(cls);
+    s.call(kCtor);
+    s.put<uint32_t>(c);
+    FillEvent(evbuf, c);
+    s.call(kEvVf50);
+    if (payload != nullptr) {
+      s.call(kEvVf48);
+      const uint64_t r9v = s.ans(kEvVf48);
+      s.call(kEvVf38);
+      const uint64_t r8v = s.ans(kEvVf38);
+      s.call(kDeser);
+      s.put<uint64_t>(uint64_t(payload));
+      s.put<uint64_t>(0);
+      s.put<uint32_t>(0);
+      s.put(r8v);
+      s.put(r9v);
+      FillEvent(evbuf, c);
+    }
+    return evbuf;
+  }
+  void EventEnd(EventClass cls, const uint8_t*) override {
+    Script& s = S();
+    s.call(kDtorA);
+    s.put<uint32_t>(uint32_t(cls));
+    s.call(kDtorB);
+    s.put<uint32_t>(uint32_t(cls));
+  }
+  void SamplePose(const uint8_t* owner, float t, uint8_t* out) override {
+    Script& s = S();
+    s.call(kPose);
+    s.put<uint64_t>(uint64_t(owner));
+    s.put(bits(0.0f));
+    s.put(bits(t));
+    s.put<uint64_t>(0);
+    PoseAnswer(out);
+  }
+  void OrientationHints(SyncedAnimManager& m) override {
+    S().call(kHints);
+    S().put<uint64_t>(uint64_t(&m));
   }
   void ModifierInit(void* mod, const SyncedAnimManager* m, const Mat4* anchor, void* owner) override {
     Script& s = S();
@@ -652,7 +799,6 @@ inline void patch_engine() {
   e.patch_jump(0x29bea20, (void*)&s_fromList);
   e.patch_jump(0x29bd860, (void*)&s_fromTable);
   e.patch_jump(0x28cb870, (void*)&s_query);
-  e.patch_jump(0x369ee00, (void*)&s_hostPick);
   e.patch_jump(0x369d6b0, (void*)&s_updPart);
   e.patch_jump(0x36a4db0, (void*)&s_place);
   e.patch_jump(0x36a4530, (void*)&s_finish);
@@ -661,7 +807,22 @@ inline void patch_engine() {
   e.patch_jump(0x28d3e60, (void*)&s_release);
   e.patch_jump(0x28a8970, (void*)&s_entity);
   e.patch_jump(0x28cc750, (void*)&s_layerTime);
-  e.patch_jump(0x369e430, (void*)&s_clipRanges);
+  e.patch_jump(0x3256630, (void*)&s_begin);
+  e.patch_jump(0x28d7820, (void*)&s_events);
+  e.patch_jump(0x28d79e0, (void*)&s_pose);
+  e.patch_jump(0x3a79670, (void*)&s_ctor<0>);
+  e.patch_jump(0x3a797d0, (void*)&s_ctor<1>);
+  e.patch_jump(0x30a38f0, (void*)&s_deser);
+  e.patch_jump(0x3a7afd0, (void*)&s_dtorA<0>);
+  e.patch_jump(0x3a798f0, (void*)&s_dtorB<0>);
+  e.patch_jump(0x3a7b0a0, (void*)&s_dtorA<1>);
+  e.patch_jump(0x3a79970, (void*)&s_dtorB<1>);
+  e.patch_jump(0x36a1160, (void*)&s_hints);
+  for (auto& vt : gEvVt) {
+    vt[0x38 / 8] = (const void*)&s_evVf38;
+    vt[0x48 / 8] = (const void*)&s_evVf48;
+    vt[0x50 / 8] = (const void*)&s_evVf50;
+  }
   // .data 0xa019980 holds the identity at run time (the stand-in for a missing Locator)
   float* id = &ts::Oracle::get().exe.ref<float>(0xa019980);
   for (int q = 0; q < 16; q++) id[q] = (q % 5 == 0) ? 1.0f : 0.0f;

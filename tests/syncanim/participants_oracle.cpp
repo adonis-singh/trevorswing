@@ -14,10 +14,12 @@ using namespace sam;
 namespace {
 
 enum Which { kFind, kDone, kJoin, kIdAt, kRate, kLocator, kXformCopy, kPlaying, kAllows, kWindow, kRelease, kQueue,
-             kRetime, kSelect, kPending, kLocators, kAddTag, kUpdate, kGuestTime, kRates, kCount };
+             kRetime, kSelect, kPending, kLocators, kAddTag, kUpdate, kGuestTime, kRates, kEventTime, kFindLast, kFindEvent, kFirstEvent, kQueueEvent,
+             kClipRanges, kHostPick, kCount };
 const char* kNames[kCount] = {"FindParticipant", "MarkGuestDone", "MarkPendingJoin", "IdAt", "Rate", "Locator",
                               "XformCopyOf", "IsPlaying", "Allows", "WindowOpen", "Release", "QueueAnchor", "Retime",
-                              "SelectAnchor", "ApplyPending", "UpdateLocators", "AddTag", "Update", "ClampGuestTime", "CopyRates"};
+                              "SelectAnchor", "ApplyPending", "UpdateLocators", "AddTag", "Update", "ClampGuestTime", "CopyRates", "EventTime", "FindLastEvent",
+                              "FindEvent", "FirstEventTime", "QueueAnchorEvent", "ClipRanges", "HostPick"};
 
 }  // namespace
 
@@ -25,6 +27,7 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   const int n = argc > 3 ? std::atoi(argv[3]) : 300000;
   gDump = std::getenv("DBG") != nullptr;
+  const bool trace = std::getenv("TRACE") != nullptr;
   auto& o = ts::Oracle::get();
   patch_engine();
   const auto o_find = o.fn<MSABI void* (*)(void*, int)>(0x369e370);
@@ -47,6 +50,13 @@ int main(int argc, char** argv) {
   const auto o_rates = o.fn<MSABI void (*)(void*)>(0x36a3be0);
   const auto o_update = o.fn<MSABI void (*)(void*, float)>(0x36a3d60);
   const auto o_locators = o.fn<MSABI void (*)(void*, void*, const void*, uint8_t)>(0x36a42f0);
+  const auto o_etime = o.fn<MSABI float (*)(const EventList*, uint32_t, float, float)>(0x3257200);
+  const auto o_flast = o.fn<MSABI const uint8_t* (*)(const EventList*, uint32_t, float, float)>(0x32577b0);
+  const auto o_fevent = o.fn<MSABI const uint8_t* (*)(const EventList*, uint32_t)>(0x3256da0);
+  const auto o_first = o.fn<MSABI float (*)(const uint8_t*, const uint8_t*, uint32_t, float)>(0x3257960);
+  const auto o_queueev = o.fn<MSABI void (*)(void*, const uint8_t*, uint8_t)>(0x36a1ef0);
+  const auto o_clip = o.fn<MSABI void (*)(void*, void*, uint32_t, uint8_t)>(0x369e430);
+  const auto o_host = o.fn<MSABI void (*)(void*, uint8_t)>(0x369ee00);
   ts::Checker k{"syncanim_participants_oracle"};
   int counts[kCount] = {};
   for (int i = 0; i < n; i++) {
@@ -106,12 +116,33 @@ int main(int argc, char** argv) {
     const uint8_t force = r.chance(40) ? 1 : 0;
     const uint8_t* ent = r.chance(65) ? nullptr : w.gowners[r.below(kOwners)];
     for (auto& p : m.part) p.kind = r.chance(88) ? p.kind % 3 : uint32_t(r.below(8));  // the joint table has 8 entries
+    // the events: a list (a window of the fake one), a type, a time window; the SetAnchorType object for 0x36a1ef0
+    static const uint32_t kHashes[] = {0x5c8c0ec0, 0x89565fe0, 0x0948fe0d, 0xa469793b, 0x2bb08463,
+                                       0x3f0578ae, 0x6cbf87d9, 0xf31c709e, 0xc5c71e93, 0x737a70ab};
+    const uint32_t hash = r.chance(88) ? kHashes[r.below(10)] : uint32_t(r.next());
+    const uint32_t first = r.below(6);
+    EventList list{w.events[first], which == kFindLast && r.chance(10) ? uint64_t(r.next() & 0xffffffff00000000ull) | r.below(kEvents - first + 1)
+                                                 : uint64_t(r.below(kEvents - first + 1))};
+    const float from = pick(r, -0.5f, 1.5f), to = r.chance(30) ? 1e30f : pick(r, -0.5f, 1.8f);
+    const uint32_t ownerPick = r.below(kOwners);
+    const uint8_t layer = r.chance(50) ? 0 : uint8_t(1 + r.below(3));
+    // the host pick, the first-event search and the update read the owner's actor object: it must exist
+    if (which == kHostPick || which == kFirstEvent || which == kUpdate || which == kQueueEvent || which == kClipRanges ||
+        which == kPending || r.chance(80)) {
+      put<uint64_t>(w.owner, uint64_t(w.actorObj));
+      w.actorObj[0x5f] = 0;
+    }
+    if (which == kQueueEvent) {
+      s.reset();
+      FillEvent(w.evobj, 1);
+    }
     std::memcpy(&gpre, &w, sizeof w);
     alignas(16) Mat4 outM{};
     uint64_t want = 0, got = 0;
     uint32_t idOut = 0;
 
     s.reset();
+    if (trace) std::fprintf(stderr, "case %d %s\n", i, kNames[which]);
     switch (which) {
       case kFind: want = uint64_t(o_find(w.mgr, id)); break;
       case kDone: o_done(w.mgr, id); break;
@@ -133,6 +164,13 @@ int main(int argc, char** argv) {
       case kUpdate: o_update(w.mgr, dtArg); break;
       case kGuestTime: o_gtime(w.mgr, &m.part[pi], &m.part[pj]); break;
       case kRates: o_rates(w.mgr); break;
+      case kEventTime: want = bits(o_etime(&list, hash, from, to)); break;
+      case kFindLast: want = uint64_t(o_flast(&list, hash, from, to)); break;
+      case kFindEvent: want = uint64_t(o_fevent(&list, hash)); break;
+      case kFirstEvent: want = bits(o_first(w.owner, w.gowners[ownerPick], hash, from)); break;
+      case kQueueEvent: o_queueev(w.mgr, w.evobj, uint8_t(restart)); break;
+      case kClipRanges: o_clip(w.mgr, &m.part[pi], layer, uint8_t(restart)); break;
+      case kHostPick: o_host(w.mgr, uint8_t(restart)); break;
     }
     std::memcpy(&gpost, &w, sizeof w);
     const std::vector<uint8_t> wantLog = s.log;
@@ -163,8 +201,17 @@ int main(int argc, char** argv) {
       case kUpdate: Update(m, dtArg, env); break;
       case kGuestTime: ClampGuestTime(m, m.part[pi], m.part[pj], env); break;
       case kRates: CopyRates(m, env); break;
+      case kEventTime: got = bits(EventTime(list, hash, from, to)); break;
+      case kFindLast: got = uint64_t(FindLastEvent(list, hash, from, to)); break;
+      case kFindEvent: got = uint64_t(FindEvent(list, hash)); break;
+      case kFirstEvent: got = bits(FirstEventTime(w.owner, w.gowners[ownerPick], hash, from, env)); break;
+      case kQueueEvent: QueueAnchorEvent(m, w.evobj, restart, env); break;
+      case kClipRanges: ClipRanges(m, m.part[pi], layer, restart, env); break;
+      case kHostPick: HostPick(m, restart, env); break;
     }
     if (which == kPending || which == kPlaying || which == kAllows || which == kWindow) got &= 0xff, want &= 0xff;
+    if (which == kEventTime || which == kFirstEvent) got &= 0xffffffff, want &= 0xffffffff;
+    const auto failedBefore = k.failed;
     k.eq_bytes({w.mgr, sizeof w.mgr}, {gpost.mgr, sizeof gpost.mgr}, "manager", i);
     k.eq_bytes({reinterpret_cast<const uint8_t*>(&w) + sizeof w.mgr, sizeof w - sizeof w.mgr},
                {reinterpret_cast<const uint8_t*>(&gpost) + sizeof w.mgr, sizeof w - sizeof w.mgr}, "objects", i);
@@ -172,6 +219,7 @@ int main(int argc, char** argv) {
     k.eq_bytes({reinterpret_cast<const uint8_t*>(&got), 8}, {reinterpret_cast<const uint8_t*>(&want), 8}, "result", i);
     if (which == kLocator || which == kXformCopy)
       k.eq_bytes({reinterpret_cast<const uint8_t*>(&outM), 64}, {reinterpret_cast<const uint8_t*>(&wantM), 64}, "matrix", i);
+    if (gDump && k.failed != failedBefore) std::fprintf(stderr, "case %d %s failed\n", i, kNames[which]);
     if (gDump && s.log != wantLog) {
       std::fprintf(stderr, "case %d %s: port log %zu bytes, original %zu\n", i, kNames[which], s.log.size(), wantLog.size());
       if (which == kLocators) {

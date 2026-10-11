@@ -74,6 +74,32 @@ inline void setup(Rng& r) {
     go[0x36c] = r.chance(70) ? 0 : uint8_t(r.next());
     put<uint64_t>(go + 0x50, uint64_t(w.graphs[r.below(kOwners)]));
   }
+  for (auto& go : w.gowners) {
+    put<float>(go + 0x3f4, r.chance(85) ? r.uni(0.2f, 3.0f) : ext(r));  // the graph's clip rate and time
+    put<float>(go + 0x400, r.chance(85) ? r.uni(-0.3f, 1.5f) : ext(r));
+  }
+  // the clip event list and its definitions
+  static const uint32_t kHashes[] = {0x5c8c0ec0, 0x89565fe0, 0x0948fe0d, 0xa469793b, 0x2bb08463,
+                                     0x3f0578ae, 0x6cbf87d9, 0xf31c709e, 0xc5c71e93, 0x737a70ab};
+  const bool sorted = r.chance(60);
+  float t = r.uni(-0.3f, 0.2f);
+  for (int i = 0; i < kEvents; i++) {
+    put<uint64_t>(w.events[i], uint64_t(w.evdefs[i]) | (r.chance(70) ? 1u : 0u));
+    put<uint32_t>(w.evdefs[i] + 4, r.chance(85) ? kHashes[r.below(10)] : uint32_t(r.next()));
+    t += r.uni(0, 0.25f);
+    put<float>(w.events[i] + 8, sorted && r.chance(95) ? t : pick(r, -0.5f, 1.8f));
+  }
+  for (auto& et : w.evtype) put<int32_t>(et + 8, r.chance(65) ? int32_t(0xc5cfc249) : int32_t(r.next()));
+  for (auto& ed : w.evdata) {
+    for (int o = 0x28; o < 0x3c; o += 4) put<float>(ed + o, pick(r, -0.5f, 1.5f));
+    for (int o = 0x28; o < 0x2b; o++) ed[o] = r.chance(50) ? 1 : 0;
+  }
+  m.eventCount = r.chance(10) ? uint32_t(r.below(17)) : uint32_t(r.below(5));
+  for (auto& e : m.events) {
+    e.kind = r.chance(85) ? r.below(4) : uint32_t(r.next());
+    e.time = pick(r, -0.5f, 1.8f);
+  }
+  m.c88 = r.chance(25) ? -1.0f : pick(r, -0.5f, 1.8f);
 }
 
 }  // namespace sam

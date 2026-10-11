@@ -109,7 +109,7 @@ const Mat4& SyncMatrix(SyncedAnimManager& m, int index, SyncedEnv& env) {
       ApplyTags(m, m.owner, GraphOwnerView{ent}, env);
     }
   } else {
-    ent = env.LookupOwner(env.GraphHandle(component));
+    ent = env.LookupOwner(env.GraphHandle(component, 0));
   }
   if (ent == nullptr) {
     m.syncCache = kIdentity;

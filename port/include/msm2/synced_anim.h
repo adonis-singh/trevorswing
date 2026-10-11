@@ -28,6 +28,13 @@ namespace msm2::syncanim {
 
 #pragma pack(push, 4)  // the participant records start at +0x4c: 64-bit fields inside them are 4-aligned
 
+// A position and a rotation (the root pose the engine samples from a clip), 28 bytes.
+struct PosQuat {
+  Vec3 p;
+  Quat q;
+};
+static_assert(sizeof(PosQuat) == 28);
+
 // One participant (the hero and its guests), 0x344 bytes at manager +0x4c + 0x344 * i. Offsets are record-relative;
 // the manager's own offsets of record 0 are +0x4c higher (given in the notes).
 struct Participant {
@@ -39,7 +46,10 @@ struct Participant {
                                           // 0xf0819c54 (0x369d460, 0x369ee00)
     SAM_AT(0x03c, uint32_t, layer);       // (m+0x88) the clip class 0x28cc1a0 looks up in the anim graph
     SAM_AT(0x040, float, startOffset);    // (m+0x8c)
+    SAM_AT(0x044, float, impactTime);     // (m+0x90) the SyncedAnimImpactEvent's time in this participant's clip, -1 none (0x369e430)
     SAM_ARR(0x048, float, times, 6);       // (m+0x94 .. 0xa8) the sync windows times; 0x36a2290 writes 0, 1, 3, 4
+    SAM_ARR(0x060, PosQuat, samples, 4);   // (m+0xac) the root pose at times[1]: [0] (the second pair of 0x28d79e0's output) and [1]; at
+                                          // times[4]: [2] and [3] (0x369e430). [1] is posB / quatB below, [3] ends in anchorQuat.
     SAM_AT(0x07c, Vec3, posB);            // (m+0xc8) the point of the second frame the anchor solve builds
     SAM_AT(0x088, Quat, quatB);           // (m+0xd4)
     SAM_AT(0x0c0, Quat, anchorQuat);      // (m+0x10c)
@@ -68,6 +78,8 @@ SAM_CHECK(Participant, handle, 0x004);
 SAM_CHECK(Participant, kind, 0x010);
 SAM_CHECK(Participant, layer, 0x03c);
 SAM_CHECK(Participant, startOffset, 0x040);
+SAM_CHECK(Participant, impactTime, 0x044);
+SAM_CHECK(Participant, samples, 0x060);
 SAM_CHECK(Participant, times, 0x048);
 SAM_CHECK(Participant, posB, 0x07c);
 SAM_CHECK(Participant, quatB, 0x088);
@@ -89,11 +101,11 @@ SAM_CHECK(Participant, rates, 0x338);
 SAM_CHECK(Participant, flags, 0x340);
 SAM_CHECK(Participant, flags2, 0x341);
 
-// An entry of the manager's list of anim clip event times (0x369ee00: SyncedAnimImpactEvent 0x5c8c0ec0), 12 bytes.
+// An entry of the manager's list of the host's SyncedAnimImpactEvents (0x369ee00: event type 0x5c8c0ec0), 12 bytes.
 struct ClipEventTime {
-  float time;      // +0
-  uint32_t value;  // +4
-  uint8_t flags;   // +8 bit 0 cleared when read
+  uint32_t kind;   // +0 the event's participant kind (its field +0x138); 0x369e430 matches it with the host index
+  float time;      // +4 the event's clip time
+  uint8_t flags;   // +8 bit 0 cleared when the list is built
   uint8_t pad[3];
 };
 static_assert(sizeof(ClipEventTime) == 12);
@@ -235,14 +247,23 @@ struct EntityView {
 // is 'sync'; the rest is what follows the table in the image).
 inline constexpr uint32_t kSyncJoint[8] = {0xbc899af4, 0xbc899af4, 0x95fef271, 0, 0, 0, 0x4ba9e3a0, 1};
 
+// One of the engine's clip events as the config lists it: 0x20 bytes, a tagged pointer (bit 0 set: a payload follows the
+// definition at +8) to the definition whose int at +4 is the type hash, and the clip time as a float at +8.
+struct EventList {
+  const uint8_t* data;
+  uint64_t count;
+};
+enum class EventClass { Impact, SetAnchorType, OrientationHint };
+
 // Everything the manager asks of the engine. Each call is one engine function; the host answers them (docs/log/
 // claude-syncanim.md "Host interface").
 struct SyncedEnv {
   virtual ~SyncedEnv() = default;
   // 0x29bd7b0(handle): the component the handle resolves to, null when it does not.
   virtual void* Resolve(const uint32_t* handle) = 0;
-  // 0x28d2480(entity + 0x70, &out, 0): the graph handle at slot 0 ([[obj+0xe0]] if > 0, else 0x80000007).
-  virtual uint32_t GraphHandle(void* component) = 0;
+  // 0x28d2480(component + 0x70, &out, slot): the graph handle at slot 0 ([[obj+0xe0]] if > 0, else 0x80000007); 0x369e430
+  // asks slot 0x17 when slot 0 has no owner record.
+  virtual uint32_t GraphHandle(void* component, int slot) = 0;
   // 0x28b6720(registry 0xba9da60, handle): the graph owner record, null when the handle is stale.
   virtual const uint8_t* LookupOwner(uint32_t handle) = 0;
   // 0x28ce180(component, &out, layer, 1): the handle of the graph instance of class `layer`.
@@ -263,8 +284,8 @@ struct SyncedEnv {
   virtual const uint8_t* CurrentInstance(void* component, uint32_t layer) = 0;
   // 0x28ce590(component, rate, 0): the component's clip rate.
   virtual void SetClipRate(void* component, float rate) = 0;
-  // 0x28d3e60(component + 0x70, 0): drops the graph's synced state.
-  virtual void ReleaseGraph(void* component) = 0;
+  // 0x28d3e60(component + 0x70, flag): drops the graph's synced state (flag 0 from 0x369e170, 1 from 0x369e430).
+  virtual void ReleaseGraph(void* component, uint8_t flag) = 0;
   // 0x28a8970(&id): the entity an id (generation << 20 | slot) resolves to, null when it does not.
   virtual const uint8_t* Entity(const uint32_t* id) = 0;
   // 0x28cc330 / 0x28cc700(component, layer): the layer's clip duration and rate; 0x28ce660(component, t, 0): jumps the
@@ -274,15 +295,29 @@ struct SyncedEnv {
   virtual void SetLayerTime(void* component, float t) = 0;
   // 0x28cc750(component, layer): the layer's clip time.
   virtual float LayerTime(void* component, int layer) = 0;
-  // 0x369e430(m, participant, layer, restart): the participant's clip ranges (not ported yet: the host answers it).
-  virtual void ClipRanges(SyncedAnimManager& m, Participant& rec, uint32_t layer, bool restart) = 0;
+  // 0x3256630(&list, entity, owner record, 0.0f, limit): the clip events of the participant's graph, null list without.
+  virtual EventList ConfigBegin(const uint8_t* entity, const uint8_t* owner, float limit) = 0;
+  // 0x28d7820(owner record, &data, actorObject + 0x80's value, 0.0f, limit, hash, 0, 0, 0): the events of one type hash over
+  // the graph; stores the pointer to their 0x20-byte records (8 bytes: only the pointer) and returns the count. actorObject is
+  // null where the exe would fault.
+  virtual uint32_t EventsOfType(const uint8_t* owner, const uint8_t** data, const uint8_t* actorObject, float limit,
+                                uint32_t hash) = 0;
+  // The reflection object of an event record's payload (the pointer the record's tagged word names, null without one):
+  // constructor, vf +0x50 and, with a payload, the reader (0x309fe10), vf +0x48 / +0x38 and the deserializer 0x30a38f0;
+  // EventEnd runs its two destructor calls. The object layouts are in docs/log/claude-syncanim.md "Host interface".
+  virtual const uint8_t* EventBegin(EventClass cls, const uint8_t* payload) = 0;
+  virtual void EventEnd(EventClass cls, const uint8_t* object) = 0;
+  // 0x28d79e0(owner record, &out, 0.0f, t, 0): the root pose of the graph at clip time t; out is 0x40 bytes: a quaternion at +4
+  // and a point at +0x14, a quaternion at +0x24 and a point at +0x34 (the rest is not read).
+  virtual void SamplePose(const uint8_t* owner, float t, uint8_t* out) = 0;
+  // 0x36a1160(m): the three-participant orientation hints (not ported yet: the host answers it).
+  virtual void OrientationHints(SyncedAnimManager& m) = 0;
   // 0x29bea20(list, cls) / 0x29bd860(table, cls): the component of a class on an entity (by its list or its table).
   virtual void* ComponentFromList(const void* list, uint32_t cls) = 0;
   virtual void* ComponentFromTable(const void* table, uint32_t cls) = 0;
   // 0x28cb870(component, tag, 0): a graph state query.
   virtual bool QueryTag(void* component, uint32_t tag) = 0;
   // The update's callees that are not ported yet (each one function of the exe; the host answers them):
-  virtual void HostPick(SyncedAnimManager& m, bool restart) = 0;            // 0x369ee00 (m, byte)
   virtual void UpdateParticipant(SyncedAnimManager& m, Participant& rec) = 0;  // 0x369d6b0
   virtual void PlaceGuest(SyncedAnimManager& m, Participant& rec) = 0;         // 0x36a4db0
   virtual void FinishParticipant(SyncedAnimManager& m, Participant& rec) = 0;  // 0x36a4530
@@ -292,6 +327,20 @@ struct SyncedEnv {
   virtual const Mat4* ModifierSolve(void* mod, float dt, const SyncedAnimManager* m, const Mat4* anchor,
                                     void* owner) = 0;
 };
+
+// ---- the clip events (port/syncanim/clip_ranges.cpp) ---------------------------------------------------------------
+float EventTime(const EventList& list, uint32_t hash, float from, float to);                  // 0x3257200, -1 without
+const uint8_t* FindLastEvent(const EventList& list, uint32_t hash, float from, float to);     // 0x32577b0
+const uint8_t* FindEvent(const EventList& list, uint32_t hash);                               // 0x3256da0
+// 0x3257960 (owner entity, graph owner record, hash, from): the time of the first event of the type at or after `from`.
+float FirstEventTime(const uint8_t* entity, const uint8_t* owner, uint32_t hash, float from, SyncedEnv& env);
+// 0x36a1ef0 (m, SetAnchorType event object, restart): queues the anchor change the event asks for.
+void QueueAnchorEvent(SyncedAnimManager& m, const uint8_t* event, bool restart, SyncedEnv& env);
+// 0x369ee00 (m, restart): tags the first participant's component, lists the host's impact events, fills the first participant's clip
+// ranges and, on a restart, applies a pending change and the orientation hints.
+void HostPick(SyncedAnimManager& m, bool restart, SyncedEnv& env);
+// 0x369e430 (m, participant, layer, restart): the participant's clip ranges and sync poses.
+void ClipRanges(SyncedAnimManager& m, Participant& rec, uint32_t layer, bool restart, SyncedEnv& env);
 
 // 0x36a25d0 (m, dt): the anchor solve; changes the anchor +0xc08.., +0xbb8 and +0xc8c, and the sync cache.
 void SolveAnchor(SyncedAnimManager& m, float dt, SyncedEnv& env);

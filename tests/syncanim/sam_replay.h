@@ -29,7 +29,7 @@ struct ReplayEnv : SyncedEnv {
   uint64_t engineCalls = 0;
 
   void* Resolve(const uint32_t*) override { return component; }
-  uint32_t GraphHandle(void*) override { return 0; }
+  uint32_t GraphHandle(void*, int) override { return 0; }
   const uint8_t* LookupOwner(uint32_t) override { return lookupOk ? graphOwner : nullptr; }
   uint32_t InstanceHandle(void*, uint32_t) override { return 0; }
   void SetGraphTag(void*, uint32_t, uint32_t) override {}
@@ -45,17 +45,21 @@ struct ReplayEnv : SyncedEnv {
   void* ComponentFromList(const void*, uint32_t) override { return nullptr; }
   void* ComponentFromTable(const void*, uint32_t) override { return nullptr; }
   bool QueryTag(void*, uint32_t) override { return false; }
-  void HostPick(SyncedAnimManager&, bool) override {}
   void UpdateParticipant(SyncedAnimManager&, Participant&) override {}
   void PlaceGuest(SyncedAnimManager&, Participant&) override {}
   void FinishParticipant(SyncedAnimManager&, Participant&) override {}
   void OnParticipant(SyncedAnimManager&, Participant&) override {}
   const uint8_t* CurrentInstance(void*, uint32_t) override { return nullptr; }
   void SetClipRate(void*, float) override {}
-  void ReleaseGraph(void*) override {}
+  void ReleaseGraph(void*, uint8_t) override {}
   const uint8_t* Entity(const uint32_t*) override { return nullptr; }
   float LayerTime(void*, int) override { return 0.0f; }
-  void ClipRanges(SyncedAnimManager&, Participant&, uint32_t, bool) override {}
+  EventList ConfigBegin(const uint8_t*, const uint8_t*, float) override { return {}; }
+  uint32_t EventsOfType(const uint8_t*, const uint8_t**, const uint8_t*, float, uint32_t) override { return 0; }
+  const uint8_t* EventBegin(EventClass, const uint8_t*) override { return nullptr; }
+  void EventEnd(EventClass, const uint8_t*) override {}
+  void SamplePose(const uint8_t*, float, uint8_t*) override {}
+  void OrientationHints(SyncedAnimManager&) override {}
   void IterBegin(const void*, ComponentIter* it, uint32_t) override { *it = {}; }
   void IterNext(ComponentIter*) override {}
   void ModifierInit(void*, const SyncedAnimManager*, const Mat4*, void*) override {}

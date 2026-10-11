@@ -112,7 +112,7 @@ void Release(SyncedAnimManager& m, int id, SyncedEnv& env) {
   env.SetClipRate(c, 1.0f);
   if ((p->flags2 & 8) != 0) {
     p->flags2 &= 0xf7;
-    env.ReleaseGraph(c);
+    env.ReleaseGraph(c, 0);
   }
 }
 
@@ -307,7 +307,7 @@ bool ApplyPending(SyncedAnimManager& m, bool restart, SyncedEnv& env) {
       if (!(sf(p->times[2]) > sf(p->clipLimit))) continue;
       const uint8_t was = p->flags;
       p->flags = was & 0xe7;
-      env.ClipRanges(m, *p, (was & 2) == 0 ? p->layer : 0, false);
+      ClipRanges(m, *p, (was & 2) == 0 ? p->layer : 0, false, env);
     }
   }
   return true;

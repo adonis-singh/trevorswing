@@ -52,7 +52,7 @@ void UpdateLocators(SyncedAnimManager& m, Participant& rec, const uint8_t* ent, 
   if (ent == nullptr) {
     void* const comp = env.Resolve(&rec0.handle);
     if ((rec0.flags & 2) != 0) {
-      ent = env.LookupOwner(env.GraphHandle(comp));
+      ent = env.LookupOwner(env.GraphHandle(comp, 0));
     } else {
       ent = env.LookupOwner(env.InstanceHandle(comp, rec0.layer));
       if (ent != nullptr) {

@@ -22,9 +22,9 @@ void Update(SyncedAnimManager& m, float dt, SyncedEnv& env) {
   if (env.QueryTag(comp, m.c4c)) m.c88 = -1.0f;
   else reselect = (m.flags & 2) != 0;
   if (reselect) {
-    env.HostPick(m, false);
+    HostPick(m, false, env);
     for (int i = 1; i < m.count; ++i)
-      if ((m.part[i].flags & 2) != 0) env.ClipRanges(m, m.part[i], 0, false);
+      if ((m.part[i].flags & 2) != 0) ClipRanges(m, m.part[i], 0, false, env);
     m.flags &= 0xfd;
   }
   for (Participant* p = m.part; p != m.part + m.count; ++p) {
