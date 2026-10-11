@@ -177,10 +177,6 @@ struct MeleeGuests {
     // The hero's move started with this target ped and its packet (0x10b87a0's 0x69bdc0); move: the packet's move
     // (its kCdMove handle's 0xfbe2c0 image, the react graph's selectors read it).
     virtual void moveStart(int ped, const msm2::melee::DamagePacket& packet, const uint8_t* move) = 0;
-    // The anchor of the ped's synced reaction (the bot's "sync" joint in the world): the one its join set, or, before
-    // the join, the one a join with the guest class at guest instance time t would set from the bot's matrix now. False
-    // when the ped is no bot.
-    virtual bool anchor(int ped, uint32_t guestClass, float t, Mat4* out) = 0;
     // A webbed ped is stuck to the wall behind it (BotStateWallStuck): the wall's point and normal, MSM2 space.
     virtual void webWall(int ped, const Vec3& point, const Vec3& normal) = 0;
     // A synced move of the hero's SyncedAnimManager takes the ped as its guest: the bot's graph plays guestClass and
@@ -192,6 +188,16 @@ struct MeleeGuests {
     virtual void syncEnd(int ped, bool thrown) = 0;
     // The ped is still the manager's guest (false once it died or left the world: its actor is gone).
     virtual bool syncActive(int ped) const = 0;
+    // A melee move's manager (HostMeleeSynced on the real SyncedAnimManager): the hero's Start comes before the guests' reactions, so the ped is a
+    // participant first as a preview: a private graph that plays guestClass from time 0 (the engine's guest instance at the hero's Start), the ped itself
+    // untouched. syncRefresh (every frame) puts the ped's matrix on the preview; syncJoin returns the bot's own actor (over the graph its reaction
+    // plays) once its synced reaction started, null before; from then on the bot is driven: syncPlace(ped, the manager's placed transform) every frame.
+    // syncDriven: still the manager's (false once the reaction ended or the ped left). syncPreviewEnd: the move ended, the preview and the drive go.
+    virtual SyncedActor* syncPreview(int ped, uint32_t guestClass) = 0;
+    virtual void syncRefresh(int ped) = 0;
+    virtual SyncedActor* syncJoin(int ped) = 0;
+    virtual bool syncDriven(int ped) const = 0;
+    virtual void syncPreviewEnd(int ped) = 0;
 };
 
 struct Output {

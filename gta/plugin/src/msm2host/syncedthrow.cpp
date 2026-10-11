@@ -54,40 +54,7 @@ struct ActorView {
     }
 };
 
-// The guest as the manager's participant: the bot's actor while the bot is the manager's, gone (the entity lookup
-// answers null, as MSM2's does once the bot left) after its release: the bot host frees the bot then.
-struct GuestProxy final : SyncedActor {
-    SyncedActor* real = nullptr;
-    uint32_t pedId = 0;
-    // The transforms as the bot last had them: the layer refreshes every participant's images before a manager call,
-    // a gone one's too.
-    mutable Mat4 actor{}, object{};
-    mutable Vec3 scale{1.0f, 1.0f, 1.0f};
-    uint32_t id() const override { return pedId; }
-    bool present() const override { return real != nullptr; }
-    SyncedActor& r() const {
-        if (!real) throw std::logic_error("HeroStateSyncedThrow: the manager asked a released guest's graph");
-        return *real;
-    }
-    uint32_t componentFlags() const override { return real ? real->componentFlags() : 0; }
-    ag::Graph& graph() override { return r().graph(); }
-    Mat4 actorMatrix() const override { return real ? actor = real->actorMatrix() : actor; }
-    Mat4 objectTransform() const override { return real ? object = real->objectTransform() : object; }
-    Vec3 objectScale() const override { return real ? scale = real->objectScale() : scale; }
-    ag::Graph::RootPose frameRoot() const override {
-        return real ? real->frameRoot() : ag::Graph::RootPose{{0, 0, 0, 1}, {0, 0, 0}};
-    }
-    ag::Graph::RootPose rootFromStart() const override {
-        return real ? real->rootFromStart() : ag::Graph::RootPose{{0, 0, 0, 1}, {0, 0, 0}};
-    }
-    msm2::pose::Pose instancePose(const ag::Instance& in, float t) const override { return r().instancePose(in, t); }
-    ag::Graph::RootPose rootMotion(const ag::Instance& in, float t0, float t1) const override {
-        return r().rootMotion(in, t0, t1);
-    }
-    msm2::pose::RootBlock rootBlock(const ag::Instance& in, float t0, float t1) const override {
-        return r().rootBlock(in, t0, t1);
-    }
-};
+using GuestProxy = ProxyActor;  // the bot's actor while it is the manager's, gone after its release (syncanim_host.h)
 
 }  // namespace
 

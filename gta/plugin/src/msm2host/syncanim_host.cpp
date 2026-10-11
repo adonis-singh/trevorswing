@@ -24,7 +24,7 @@ constexpr uint32_t kInvalidHandle = 0x80000007u;  // 0x28d2480's answer for a la
 // Component classes the manager looks up on an entity (ClassInfo RVAs). Only the synced component exists in the host; the others
 // answered null in every recorded update (dev/syncanim-env-1: 0xc22cdf0 the platform component, the vf12 ground components
 // 0xb215ce0 0xae90720 0xb1e7120 0xae76ea0 0xc22b320 0xc247f40, vf10's 0xb87e170): the host has none of those components.
-constexpr uint32_t kMissingClasses[] = {0xc22cdf0, 0xb215ce0, 0xae90720, 0xb1e7120, 0xae76ea0, 0xc22b320, 0xc247f40, 0xb87e170};
+constexpr uint32_t kMissingClasses[] = {0xc22cdf0, 0xb215ce0, 0xae90720, 0xb1e7120, 0xae76ea0, 0xc22b320, 0xc247f40, 0xb87e170, 0xc22e2c0};
 // The clip event types the manager reads from a participant's event list (clip_ranges.cpp).
 constexpr uint32_t kEventTypes[] = {0x89565fe0, 0x0948fe0d, 0xa469793b, 0x2bb08463, 0x3f0578ae, 0x6cbf87d9,
                                     0xf31c709e, 0x737a70ab, 0x5c8c0ec0, 0xc5c71e93, 0x5dd4e5a5};
@@ -143,6 +143,7 @@ void HostSyncedAnim::refresh() {
         // blocks (0x78 bytes: byte 0, then pairs of a quaternion and a point at +4 / +0x14, +0x24 / +0x34, +0x40 / +0x50, +0x5c / +0x6c;
         // only the first pair is hosted, the others hold the identity ResetBlock leaves)
         std::memset(p.comp, 0, sizeof p.comp);
+        Put<uint32_t>(p.comp + 0x1c, uint32_t(p.index + 1));  // the component's handle (the participant records' handle, Resolve)
         Put<uint32_t>(p.comp + 0x48, a.componentFlags());
         // +0x74 bit 9: the graph's synced flag (SyncedActor::graphSynced; ReleaseGraph sets / clears it)
         Put<uint32_t>(p.comp + 0x74, a.graphSynced() ? 0x200u : 0u);
@@ -206,6 +207,54 @@ void HostSyncedAnim::begin(std::span<const Member> members, std::span<const Tag>
     if (setup.joinGuests)
         for (size_t i = 1; i < members.size(); ++i) join(i);
 }
+
+void HostSyncedAnim::create(std::span<const Member> members, const SyncedDescriptor& d, std::span<const Tag> tags) {
+    const size_t guests = std::min<size_t>(d.guests.size(), 2);
+    const size_t want = 1 + (guests == 0 ? 1 : guests);
+    if (members.size() != want) NotHosted("a creation with " + std::to_string(members.size()) + " participants for " + std::to_string(want));
+    std::memset(m_->raw, 0, sizeof m_->raw);
+    install(members);
+    sa::SyncedAnimManager& m = *m_;
+    m.owner = parts_[0]->ent;
+    const float one = 1.0f;
+    std::memcpy(m.raw + 0x18, &one, 4);  // the manager's time scale (State_Dt multiplies by it)
+    m.handle = 0x77;
+    alignas(16) uint8_t prius[0x80] = {};
+    sa::PriusDefaults(prius);
+    Put<uint32_t>(prius + 8, d.animClass);
+    Put<int32_t>(prius + 0x20, d.kind);
+    Put<int32_t>(prius + 0x24, d.mode);
+    Put<int32_t>(prius + 0x28, d.project);
+    Put<int32_t>(prius + 0x2c, d.damageMode);
+    Put<uint8_t>(prius + 0x30, d.flag30 ? 1 : 0);
+    Put<uint8_t>(prius + 0x38, d.flag38 ? 1 : 0);
+    Put<int32_t>(prius + 0x48, d.f48);
+    guestList_.clear();
+    for (const auto& g : d.guests) sa::AddGuest(this, g[0], g[1], g[2], *this);
+    Put<uint32_t>(prius + 0x18, uint32_t(guestList_.size()));
+    refresh();
+    sa::GameInit(m, sa::PriusView{prius}, *this);
+    sa::SetActionF34(m, d.actionF34);
+    for (const Tag& t : tags) sa::AddTag(m, t.hash, t.value, t.mode, *this);
+    sa::Start(m, m.part[0].id, *this);
+}
+
+void HostSyncedAnim::guestFlags(bool b0, bool b1, bool b2) {
+    refresh();
+    sa::GuestFlags(*m_, b0, b1, b2, *this);
+}
+void HostSyncedAnim::detach() {
+    refresh();
+    sa::Detach(*m_, *this);
+}
+
+const uint8_t* HostSyncedAnim::GuestEntry(const void*, uint32_t index) {
+    if (index >= guestList_.size()) NotHosted("a guest list entry past the list");
+    return guestList_[index].data();
+}
+void HostSyncedAnim::LocationJoint(uint8_t*, const uint8_t*, uint32_t) { NotHosted("a participant's sub-location (a GTA ped has none)"); }
+void HostSyncedAnim::AddHandler(uint32_t, uint32_t, uint32_t) {}  // the engine's event registrations: the host delivers the events itself
+bool HostSyncedAnim::EventIgnored(const uint8_t*) { return false; }
 
 void HostSyncedAnim::join(size_t index) {
     if (index == 0 || index >= parts_.size()) NotHosted("a join of participant " + std::to_string(index));

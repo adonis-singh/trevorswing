@@ -49,7 +49,10 @@ EnemyAnim::EnemyAnim(const std::string& dir, const std::string& msm2Dir)
       clips(archives, ag::Animsets(archives, "hunter"), rig),
       baked(dir + "/hunter_clips.tsv") {}
 
-BotGraph::BotGraph(EnemyAnim& a) : a_(a), g_(a.data, a.history) { g_.BindEvents(a.clips, a.rig, scratch_); }
+BotGraph::BotGraph(EnemyAnim& a, std::shared_ptr<ag::VariantHistory> history)
+    : a_(a), g_(a.data, history ? history : a.history) {
+    g_.BindEvents(a.clips, a.rig, scratch_);
+}
 
 void BotGraph::request(uint32_t cls, float blend, float startTime) {
     g_.SetTime(clock_);
@@ -144,7 +147,11 @@ struct HostEnemies::Bot {
     float clipT = 0.0f;
     bool endRagdoll = false;
     bool pinned = false;  // stuck to a wall: the clips play in place and the reaction does not end
-    std::unique_ptr<GraphActor> actor;  // Managed: the bot as the manager's participant
+    std::unique_ptr<GraphActor> actor;  // Managed / driven: the bot as the manager's participant
+    // The melee move's preview (syncPreview): a private graph playing the guest class and its actor, until the bot's synced reaction joins the move.
+    std::unique_ptr<BotGraph> preview;
+    std::unique_ptr<GraphActor> previewActor;
+    bool driven = false;  // Synced: the manager's placed transform is the bot's world (syncPlace), not the anchor formula
     bool fight = false;  // an attack response: GTA's AI takes the ped back fighting the hero
 
     Bot(int p, EnemyAnim& a) : ped(p), graph(a) {}
@@ -431,20 +438,6 @@ void HostEnemies::moveStart(int ped, const msm2::melee::DamagePacket& packet, co
     }
 }
 
-bool HostEnemies::anchor(int ped, uint32_t guestClass, float t, Mat4* out) {
-    const auto it = bots_.find(ped);
-    if (it == bots_.end() || !it->second->taken) return false;
-    Bot& b = *it->second;
-    if (b.joined) {
-        *out = b.anchor;
-        return true;
-    }
-    // Before the join: the anchor a join now would set, from the guest class's probe at guest time t.
-    const ag::Instance& probe = b.graph.graph().Probe(guestClass);
-    *out = msm2::Mul(b.graph.sync(probe, t), b.world);
-    return true;
-}
-
 // STAND-IN for BotStateWallStuck (ported in port/botstate/wall_stuck.cpp, not hosted yet: its Env is the bot's
 // components, the graph's warp and the collision queries) and for the request's builder (0x4bd5f0, not ported).
 // MSM2's, by the port and dev/webshot-4 / 5 (docs/re/web-shooter.md "Round seven"): kind 5, the clips
@@ -514,7 +507,7 @@ SyncedActor* HostEnemies::syncBegin(int ped, uint32_t guestClass) {
 
 void HostEnemies::syncPlace(int ped, const Mat4& world) {
     const auto it = bots_.find(ped);
-    if (it == bots_.end() || it->second->phase != Bot::Phase::Managed) return;
+    if (it == bots_.end() || !(it->second->phase == Bot::Phase::Managed || (it->second->driven && it->second->phase == Bot::Phase::Synced))) return;
     Bot& b = *it->second;
     b.world = world;
     b.actor->setActorMatrix(world);
@@ -575,6 +568,64 @@ void HostEnemies::syncEnd(int ped, bool thrown) {
 bool HostEnemies::syncActive(int ped) const {
     const auto it = bots_.find(ped);
     return it != bots_.end() && it->second->phase == Bot::Phase::Managed;
+}
+
+// STAND-IN: the preview graph (the guest instance the engine's manager finds at the hero's Start) is a private graph with its own variant history, the
+// ped's matrix its actor matrix. The bot stays Waiting: nothing of it is shown until its synced reaction joins.
+SyncedActor* HostEnemies::syncPreview(int ped, uint32_t guestClass) {
+    if (!world_) throw std::logic_error("enemy: a synced move before the first enemy frame");
+    auto& b = bots_[ped];
+    if (!b) b = std::make_unique<Bot>(ped, anim_);
+    if (b->phase == Bot::Phase::Managed) throw std::logic_error("enemy: a melee move on the guest of a synced throw");
+    b->preview = std::make_unique<BotGraph>(anim_, std::make_shared<ag::VariantHistory>());
+    b->preview->request(guestClass, 0.0f);
+    b->preview->advance(0.0f);
+    b->previewActor = std::make_unique<GraphActor>(uint32_t(ped), b->preview->graph(), anim_.clips, anim_.rig);
+    b->driven = false;
+    syncRefresh(ped);
+    return b->previewActor.get();
+}
+
+void HostEnemies::syncRefresh(int ped) {
+    const auto it = bots_.find(ped);
+    if (it == bots_.end() || !it->second->previewActor) return;
+    Bot& b = *it->second;
+    const Mat4 m = b.taken ? b.world : world_->pedMatrix(ped);
+    b.previewActor->setActorMatrix(m);
+    b.previewActor->setObject(m, {1.0f, 1.0f, 1.0f});
+}
+
+// The bot's own actor once its synced reaction started (Phase::Synced, joined): from here the manager places it.
+SyncedActor* HostEnemies::syncJoin(int ped) {
+    const auto it = bots_.find(ped);
+    if (it == bots_.end()) return nullptr;
+    Bot& b = *it->second;
+    if (b.phase != Bot::Phase::Synced || !b.joined || !b.previewActor) return nullptr;
+    if (!b.driven) {
+        b.driven = true;
+        b.actor = std::make_unique<GraphActor>(uint32_t(ped), b.graph.graph(), anim_.clips, anim_.rig);
+        b.actor->setActorMatrix(b.world);
+        b.actor->setObject(b.world, {1.0f, 1.0f, 1.0f});
+        if (const ag::Instance* in = b.graph.current()) b.actor->markPlayed(*in);
+    }
+    return b.actor.get();
+}
+
+bool HostEnemies::syncDriven(int ped) const {
+    const auto it = bots_.find(ped);
+    return it != bots_.end() && it->second->driven && it->second->phase == Bot::Phase::Synced;
+}
+
+void HostEnemies::syncPreviewEnd(int ped) {
+    const auto it = bots_.find(ped);
+    if (it == bots_.end()) return;
+    Bot& b = *it->second;
+    b.previewActor.reset();
+    b.preview.reset();
+    if (b.driven) {
+        b.driven = false;
+        b.actor.reset();
+    }
 }
 
 std::string HostEnemies::status() const {
@@ -694,16 +745,18 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         b.graph.advance(dt);
         const ag::Instance* in = b.graph.current();
         // The manager samples a guest's clip on its bulk frames once the clip has played (GraphActor::markPlayed).
-        if (b.phase == Bot::Phase::Managed && b.actor && in) b.actor->markPlayed(*in);
+        if ((b.phase == Bot::Phase::Managed || b.driven) && b.actor && in) b.actor->markPlayed(*in);
         switch (b.phase) {
             case Bot::Phase::Synced: {
                 // The guest anchored: its root follows the anchor through its clip's sync joint.
-                b.world = Upright(msm2::Mul(msm2::InverseRigid(b.graph.sync(*in, in->Time())), b.anchor));
+                // The anchor formula is the host's stand-in for the manager's placement; a driven bot's world is the manager's (syncPlace).
+                if (!b.driven) b.world = Upright(msm2::Mul(msm2::InverseRigid(b.graph.sync(*in, in->Time())), b.anchor));
                 // A pending move (a new hit) holds the reaction until its join.
                 const bool released = !b.pending && ((b.release >= 0.0f && hero.attack && guest && hero.time >= b.release) ||
                                                      in->phase >= 1.0f || !guest);
                 if (!released) break;
                 b.joined = false;
+                b.driven = false;  // the manager lets the guest go with the reaction's follow-up
                 // The synced node's OnRelease (at the release) or OnDone (the clip ended first) run (0x4c88f0) on the
                 // context as it is now picks what follows.
                 const bool atRelease = in->phase < 1.0f;

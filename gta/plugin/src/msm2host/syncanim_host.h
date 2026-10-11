@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <unordered_set>
 #include <unordered_map>
 #include <vector>
@@ -167,6 +168,42 @@ private:
     msm2::Vec3 scale_ = {1, 1, 1};
 };
 
+// A participant whose actor may leave: the real actor while it is the manager's, gone (Entity(&id) answers null, as MSM2's does once the entity left)
+// after. The layer refreshes every participant's byte images before a manager call, a gone one's too, so the proxy keeps the transforms the actor last had.
+// With pedId 0 and no real actor it is the absent guest of a move without a target (the creation adds an empty second participant).
+struct ProxyActor final : SyncedActor {
+    SyncedActor* real = nullptr;
+    uint32_t pedId = 0;
+    mutable msm2::Mat4 actor{}, object{};
+    mutable msm2::Vec3 scale{1.0f, 1.0f, 1.0f};
+    uint32_t id() const override { return pedId; }
+    bool present() const override { return real != nullptr; }
+    SyncedActor& r() const {
+        if (!real) throw std::logic_error("ProxyActor: the manager asked a released participant's graph");
+        return *real;
+    }
+    uint32_t componentFlags() const override { return real ? real->componentFlags() : 0; }
+    bool graphSynced() const override { return real ? real->graphSynced() : true; }
+    void setGraphSynced(bool v) override {
+        if (real) real->setGraphSynced(v);
+    }
+    msm2::animgraph::Graph& graph() override { return r().graph(); }
+    msm2::Mat4 actorMatrix() const override { return real ? actor = real->actorMatrix() : actor; }
+    msm2::Mat4 objectTransform() const override { return real ? object = real->objectTransform() : object; }
+    msm2::Vec3 objectScale() const override { return real ? scale = real->objectScale() : scale; }
+    msm2::animgraph::Graph::RootPose frameRoot() const override {
+        return real ? real->frameRoot() : msm2::animgraph::Graph::RootPose{{0, 0, 0, 1}, {0, 0, 0}};
+    }
+    msm2::animgraph::Graph::RootPose rootFromStart() const override {
+        return real ? real->rootFromStart() : msm2::animgraph::Graph::RootPose{{0, 0, 0, 1}, {0, 0, 0}};
+    }
+    msm2::pose::Pose instancePose(const msm2::animgraph::Instance& in, float t) const override { return r().instancePose(in, t); }
+    msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0, float t1) const override {
+        return r().rootMotion(in, t0, t1);
+    }
+    msm2::pose::RootBlock rootBlock(const msm2::animgraph::Instance& in, float t0, float t1) const override { return r().rootBlock(in, t0, t1); }
+};
+
 // The move's anchor settings (the participant records and manager fields the move's packet sets).
 struct SyncedSetup {
     int anchorKind = 0, anchorMode = 0, project = 0;  // manager +0xbb4 / +0xbb8 / +0xbbc
@@ -177,6 +214,18 @@ struct SyncedSetup {
     // begin() joins and starts every guest at once. False: only the hero starts (the guests' records exist, unstarted) and the caller joins each guest
     // with join() when MSM2's state does (HeroStateMeleeSynced joins a guest when its clip is ready, frames after the hero's Start in the takes).
     bool joinGuests = true;
+};
+
+// The SyncedAnimManagerGamePrius a state fills (HeroStateMeleeSynced vf25, port/state/melee_synced.cpp ManagerDesc): the fields the component's creation
+// reads (port/syncanim/init.cpp), the Prius constructor's defaults for the rest.
+struct SyncedDescriptor {
+    uint32_t animClass = 0;                      // +8 the hero's clip class
+    int32_t kind = 1, mode = 2, project = 1;     // +0x20 / +0x24 / +0x28
+    int32_t damageMode = 0;                      // +0x2c
+    bool flag30 = true, flag38 = true;           // +0x30 / +0x38 (bytes)
+    int32_t f48 = 3;                             // +0x48
+    uint32_t actionF34 = 0;                      // 0x16ed1a0's argument
+    std::vector<std::array<uint32_t, 3>> guests; // the guest list: entity id, clip class, sub-location (at most two are added)
 };
 
 class HostSyncedAnim final : public msm2::syncanim::SyncedEnv {
@@ -199,6 +248,14 @@ public:
     // Start(hero), then (setup.joinGuests) for each guest Join + Start. The caller's graphs hold the participants' requested classes before this
     // call (the host never requests: docs/log/claude-syncanim.md "Host interface").
     void begin(std::span<const Member> members, std::span<const Tag> tags, const SyncedSetup& setup = {});
+    // The engine's creation order for a state's manager (HeroStateMeleeSynced vf25): a zeroed 0xcb0 manager, the component's creation from the Prius
+    // (GameInit 0x16ec130: the settings, the participants from the guest list, the owner's matrix as the anchor), 0x16ed1a0, the tags (AddTag), then the
+    // hero's Start. members: the hero, then one actor per participant the creation adds (the guest list's size, at most two, or one absent guest
+    // for an empty list: a ProxyActor without a real actor). A guest joins later with join(index).
+    void create(std::span<const Member> members, const SyncedDescriptor& d, std::span<const Tag> tags);
+    // 0x16ed4f0 / 0x16ed1b0: the game component's guest flags and detach.
+    void guestFlags(bool b0, bool b1, bool b2);
+    void detach();
     // Join + Start of guest `index` (1 or 2) on a running move: the manager's Join (0x369d2e0) then Start(guest id). begin() does this for every guest
     // unless SyncedSetup::joinGuests is false.
     void join(size_t index);
@@ -282,6 +339,10 @@ public:
     msm2::Vec3 E8a2e70(void* comp) override;
     uint64_t E354cbb0(void* comp) override;
     msm2::Vec3 E3f8490(const msm2::Vec3& a, const msm2::Vec3& b, uint64_t x, uint32_t y) override;
+    const uint8_t* GuestEntry(const void* prius, uint32_t index) override;
+    void LocationJoint(uint8_t* location, const uint8_t* actorObject, uint32_t sub) override;
+    void AddHandler(uint32_t handlerRva, uint32_t id, uint32_t flags) override;
+    bool EventIgnored(const uint8_t* event) override;
     void ModifierInit(void* mod, const msm2::syncanim::SyncedAnimManager* m, const msm2::Mat4* anchor, void* owner) override;
     const msm2::Mat4* ModifierSolve(void* mod, float dt, const msm2::syncanim::SyncedAnimManager* m, const msm2::Mat4* anchor,
                                     void* owner) override;

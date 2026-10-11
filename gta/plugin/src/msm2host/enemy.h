@@ -44,7 +44,8 @@ struct EnemyAnim {
 // alignment reads (the "sync" joint, docs/re/enemy-react.md).
 class BotGraph {
 public:
-    explicit BotGraph(EnemyAnim& a);
+    // history: the clip variant history of this graph (the bots share EnemyAnim's; a preview graph has its own, so its draws leave the bots' alone).
+    explicit BotGraph(EnemyAnim& a, std::shared_ptr<msm2::animgraph::VariantHistory> history = nullptr);
     // 0x28c7080 AnimGraph_Request on layer 0: blend < 0 takes the class's own blend time.
     void request(uint32_t cls, float blend, float startTime = 0.0f);
     // The frame's advance (GraphSwingAnim::frameStart's): the clocks, the frame's root motion (graph +0x538), events.
@@ -78,12 +79,16 @@ public:
     HostEnemies(const std::string& animGraphDir, const std::string& msm2Dir, const std::string& reactGraph);
     ~HostEnemies() override;
     void moveStart(int ped, const msm2::melee::DamagePacket& packet, const uint8_t* move) override;
-    bool anchor(int ped, uint32_t guestClass, float t, Mat4* out) override;
     void webWall(int ped, const Vec3& point, const Vec3& normal) override;
     SyncedActor* syncBegin(int ped, uint32_t guestClass) override;
     void syncPlace(int ped, const Mat4& world) override;
     void syncEnd(int ped, bool thrown) override;
     bool syncActive(int ped) const override;
+    SyncedActor* syncPreview(int ped, uint32_t guestClass) override;
+    void syncRefresh(int ped) override;
+    SyncedActor* syncJoin(int ped) override;
+    bool syncDriven(int ped) const override;
+    void syncPreviewEnd(int ped) override;
     // The frame: every reacting bot's state machine, motion and pose, the GTA ped placed and posed; bots back on
     // their feet or dead go back to GTA.
     void frame(World& w, double now, float dt, const EnemyHero& hero);
