@@ -167,3 +167,84 @@ One piece, the world's slow motion, as a stand-in (nothing here is an exe oracle
 | the last-enemy kill camera's blends and whether the finisher uses it | `cc_kb_update`, `cc_kb_scale`, `cc_kb_blend`, `cc_on` |
 | the camera's lens and final pose in every frame | `cam_cm` (HeroCameraManager::Update, the manager with the matrix at +0x1c0), `cam_lens` (0x29851a0's FOV) |
 | hit pause | not dumped: add the hit effect 0x3409b40 and the damage request's HitPauseDuration use (0x342a450) once `ts_*` shows the channel |
+
+## 7. Round five: what dev/finisher-feel-1 settles (recon of 2026-10-11, A)
+
+Take `data/recordings/dev/finisher-feel-1` (hooks of finisher_feel.spec + health, focus, state; video.mkv 59.94 fps). Frame numbers are the recording's; video second of a
+frame = the fight.log step's video + (frame - step frame) / 60. Hero states (HeroStateMeleeSynced) of the three finishers **[take]**:
+
+| finisher | hero state | frames | camera driver key (cc_mover rdx / def +0x14) | anim camera | slow motion |
+|---|---|---|---|---|---|
+| 1 (1 bar, step 3889 = 17.51 s) | 3930-4160 (3.8 s) | `0xc6c10a58` = **Kill_v6** (CRC of the name) | started (cc_req ret 0x103a656 -> 0x993e70 -> 0x99ef80 returns 1; no new camera actor, the one made at 3746 is reused) | one TimeScaleRamped window, 3983-4002 |
+| 2 (2 bars, 4634 = 30.08 s) | 4676-4873 (3.3 s) | `0x60e0258e` (the 1.8 s clip of dev/finisher-5; name not found) | **not started**: 0x99ef80 and 0x103bb90 return 0, the follow camera runs every frame (no gap) | none |
+| 3 (2 bars, 6584 = 62.73 s) | 6617-6959 (5.7 s) | `0x9f92d28e` = **Kill_Heavy_v1** | started (rax 1) | two windows, 6723-6775 and 6830-6888 |
+
+The step at 5791 produced no finisher (hero AlertedIdle at 5790; it was hit instead).
+
+### 7.1 Who asks for the slow motion **[take, disasm]**
+
+All 138 `ts_req` calls (0x2db0130) have the **same return address 0x2dae058 = TimeScaleRamped::vf10 (0x2dade10)**, all for **channel 0x15 (21)**, and nothing else
+calls the time scale system in the three finishers: ts_set / ts_enable / ts_clear are the per-frame resolve's and the melee manager's (channels 0 and 0x15 reset at
+every move start and end, as port/melee/manager.cpp does), `ts_start` (0x2daf1b0) was **never called**. So each slow motion is one `TimeScaleRamped` component
+(0x90 bytes, ClassInfo 0xc10e840) updated each frame, asking `0x2db0130(system 0x9f97420, 21, scale, handle, name, 0)` with
+`scale = 1 + (TimeScale - 1) * powf(t / BlendInDuration, BlendInExponent)` (state 0), `TimeScale` (state 1, until Duration), `TimeScale + (1 - TimeScale) *
+powf(t / BlendOutDuration, BlendOutExponent)` (state 2); state 3 removes the component. Component fields from the `ts_ramped` dumps (+0x50 TimeScale, +0x4c Duration,
++0x54 channel, +0x58 units = 1, +0x78 BlendIn, +0x7c BlendOut, +0x80 / +0x84 exponents, +0x88 state, +0x8c clock):
+
+| window | frames | after state enter | TimeScale | Duration | BlendIn | BlendOut | exponents in / out | units |
+|---|---|---|---|---|---|---|---|---|
+| A (Kill_v6) | 3983-4003 (state 0: 3983-3988, 1: 3989-3998, 2: 3999-4003) | +53 = 0.88 s | 0.15 | 0.15 | 0.1 | 0.1 | 0.65 / 0.5 | 1 |
+| B (Kill_Heavy_v1) | 6723-6776 (0: -6747, 1: 6748-6771, 2: 6772-6776) | +106 = 1.77 s | 0.2 | 0.4 | 0.4 | 0.1 | 0.65 / 0.5 | 1 |
+| C (Kill_Heavy_v1) | 6830-6889 (0: -6853, 1: 6854-6883, 2: 6884-6889) | +213 = 3.55 s | 0.2 | 0.5 | 0.4 | 0.1 | 0.65 / 0.5 | 1 |
+
+- Units 1: `0x2dae6a0` divides the sim dt by the global scale (real dt while the global scale > 0), so the clock `+0x8c` advances by the **real** frame time (0.0166 per
+  frame throughout, also at scale 0.2) and the three numbers are real seconds. The state changes when the clock reaches Duration / BlendIn; the leftover time is
+  carried into the next state (the first frame of state 1 shows t = 0.0009, of state 2 0.0159).
+- Window A's ramp is the component's blend-in (scale 1 -> 0.15 in 6 frames: 0.734 0.582 0.458 0.341 0.238 0.15), 10 frames hold, 5 frames out (0.489 0.636 0.755 0.857
+  0.946 1.0). B and C ramp in over 24 frames (0.899 0.843 0.794 ... 0.224 0.202 0.2), hold, ramp out over 6. **These are finisher-4's shapes** (19-20 frame ramp in,
+  7 out, two windows 109 and 216 frames after the state enter): finisher-4's move was Kill_Heavy_v1 too.
+- The system's resolve is then trivial: channel 21's request wins (the smallest scale, tie broken by priority), the global scale is MoveTowards(scale, target, rate of the
+  channel (30.0), real dt) and the target is the request (ts_update image: channel 21 scale 0.2, rate 30.0, active channel 0x2b8 = 21). With the components'
+  per-frame requests the global scale per frame is exactly the recorded one (checked for A, B, C in the replay of B(1)).
+- **feedback-1's two-frame ramps** (1.0 -> 0.5 -> 0.236 -> 0.2, 0.5 s hold, 0.63 -> 1.03 out) are what a TimeScaleRamped with BlendIn 0 gives under MoveTowards 30/s
+  (0.5 per frame) **[guess, 70 %: that take has no ts_* dump]**; so the finisher's window is one TimeScaleRamped per move, parameters per move: A (0.15, 0.15, 0.1, 0.1),
+  B / C (0.2, 0.4 or 0.5, 0.4, 0.1), feedback-1's kill_v26 (0.2, ~0.5, 0, 0).
+- **Who creates the component, and where its numbers come from, is still not found.** The creation is not by 0x2daf1b0 (never called). The exe's other creators
+  (0x7c4650, 0x8057c0) go through 0x2daf1b0 too. Generic creation by `0x28a42c0(actor, ClassInfo, prius)` (the call the host stubs for the focus damage mod) is
+  the remaining path; the `TimeScaleStartEvent` / `AnimCameraTimeScaleStartEvent` clip events carry a TimeScaleRampedPrius (hash 0x783bab7f: fields TimeScale
+  0x5fe2ecba, Duration 0x7c5e3db0, BlendInDuration 0x461f415e, ...) but a scan of all 155,240 clips finds **no event with these numbers** and **none in a Peter finisher /
+  kill clip** (only aggro_kill_down_flipslam and kill_v23_cam1, other numbers; the AnimCamera variants only in Miles' megavenom clips). Window times
+  (+0.88, +1.77, +3.55 s after the state enter) are therefore not clip events I can show; the likely home is a per-move table or the hit effect of the damage
+  request (0x3409b40). The new hook `ts_comp` (0x28a42c0, filter ClassInfo = rdx 0xc10e840 offline, return address and prius) in finisher_feel.spec settles it.
+
+### 7.2 The camera chain **[take, disasm]**
+
+- **Camera actor**: one per hero, created lazily by 0x1061f20 (cc_cam_create) from the **first request that is any hit reaction** (cc_req from 0x11c7d22, 0x11cb232,
+  0x12c085d: the hero's hit react / recover / air react states: 3746, 4366, 7058 in this take, 3 creations for 12 requests), not by the finisher. 0x103bb90 then
+  picks the camera definition with 0x993e70 (`cc_pick`) and starts the mover with 0x99ef80 (`cc_mover`). The finisher's request comes from the melee
+  manager's move start (cc_start ret 0x10b8dfe -> cc_req ret 0x103a656).
+- **Which clips**: the key is the **camera driver name** (CRC of Kill_v6 / Kill_Heavy_v1; the move def's +0x394). `0x993e70` returns the `CombatCameraAnimatedSettingsConfig` entry for
+  the driver (`AnimatedCameras` by CameraDriver; no entry -> DefaultAnimated): for Kill_v6 the default **BlendInTime 0.35, BlendToGameplayTime 1.0** (def +0x18, +0x1c),
+  for Kill_Heavy_v1 its own entry **0.25 / 1.5** (key stored at def +0x14); both equal the install's numbers. The clips themselves come from the mover's `CameraAnimList`
+  through the anim graph (the camera actor requests the camera graph class via AnimGraph_Request in the mover's start 0x99b650 and the update 0x99b7a0 calls
+  0x99ffa0 / 0x99f7c0 / 0x143347b60 / 0x9a02f0): the shots are not chosen by code I can show, and the take has **no per-frame dump of the camera actor**.
+- **Timing [take]** (hero state enter = frame E): the follow camera's hook (0x999a50) is not called from E + 19 (Kill_v6, blend in 0.35 s = 21 frames) / E + 13 (Kill_Heavy_v1, 0.25 s
+  = 15) to the end of the blend out: Kill_v6 **3949-4055 (gap), the follow camera returns at 4055 = E + 125 (2.08 s)**; Kill_Heavy_v1 **6630-6921, returns at E + 304
+  (5.07 s)**. Return minus blend-out time = the `CameraStartBlendOutEvent` of the hero clip: 4055 - 60 = 3995 (E + 65 = 1.08 s) and 6921 - 90 = 6831 (E + 214 = 3.57 s: the
+  frame of slow-motion window C, 6830; window A's blend-out state starts 3999 = about 4 frames later than 3995). `cc_mrel` (0x99b5e0 = the mover's stop, vf3) runs 60 frames
+  (1.0 s) after the return (4115, 7012) and the combat camera manager's end (0x103b000) with the move end (4160, 6959).
+- **The finisher without a camera**: key 0x60e0258e: 0x99ef80 returns 0 (0x99db60 fails: the move has no camera list), 0x103bb90 falls back, the follow camera runs
+  throughout; no cut, no time scale (the dev/finisher-5 clip).
+- **`cam_cm` is not the final camera while an anim camera runs**: the manager's matrix at +0x1c0 keeps the position of the last follow frame (-689.45, 1.213, -2363.94) and
+  yaws about 11 deg per frame for 15 frames (3931-3946) then stops; position steps 0.2 m/frame only from 4032 (the blend back). So the recorded cam_cm cannot verify
+  the shots; **the take has no data that reproduces the finisher camera's per-frame pose** (the follow camera dump nav_cam2 stops during the gap). B(2) needs
+  the new hooks below.
+- **Shots [video, +-0.25 s]** of Kill_v6 (contact sheet from video second 18.1 at 4 fps): two close shots at the hero's chest / the victim's belt (18.1-18.35), a low shot at
+  the crouching hero beside the victim (18.6-18.85), the hero hanging on the wall from the top (19.1-19.6), a blue close-up blur (19.85), a hero-in-front-of-crate shot with
+  splinters (20.1-20.85), then a locked wide shot of the crate wall until the follow camera returns (frame 4055 = 17.51 + (4055-3889)/60 = 20.28 s).
+  Cuts are hard (no blend visible), several per move.
+
+### 7.3 Hooks added for what is still missing (finisher_feel.spec)
+
+`ts_comp` (0x28a42c0: the component factory, filtered offline by ClassInfo 0xc10e840: caller and prius = the numbers' origin) and `cc_mupd` (0x99b7a0, the mover's update,
+every frame while an anim camera runs: the mover image before and after = clip time / shot state, and the **camera actor's transform [[rcx+0x10]] 0x40** = the final pose).

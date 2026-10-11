@@ -122,3 +122,16 @@ hook cam_lens 29851a0
   max_calls_per_frame 8
   pre  regs
   post regs
+
+# ---- round five: what dev/finisher-feel-1 did not record ---------------------------------------------------------------------------------
+# The component factory (any component, hot: filter offline by rdx = the ClassInfo, 0xc10e840 = TimeScaleRamped): who creates the slow motion, with which prius.
+hook ts_comp 28a42c0
+  pre  regs
+  pre  ret    rsp 8
+  pre  prius  r8 0x70
+# The relative anim camera mover's update (vf10), every frame while an anim camera runs: the mover image and the camera actor's transform (the final pose).
+hook cc_mupd 99b7a0
+  pre  regs
+  pre  self   rcx 0x600
+  post self   @rcx 0x600
+  post xf     [[@rcx+0x10]] 0x40
