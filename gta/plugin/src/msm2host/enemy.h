@@ -80,6 +80,9 @@ public:
     void moveStart(int ped, const msm2::melee::DamagePacket& packet, const uint8_t* move) override;
     bool anchor(int ped, uint32_t guestClass, float t, Mat4* out) override;
     void webWall(int ped, const Vec3& point, const Vec3& normal) override;
+    SyncedActor* syncBegin(int ped, uint32_t guestClass) override;
+    void syncPlace(int ped, const Mat4& world) override;
+    void syncEnd(int ped, const Vec3& velocity) override;
     // The frame: every reacting bot's state machine, motion and pose, the GTA ped placed and posed; bots back on
     // their feet or dead go back to GTA.
     void frame(World& w, double now, float dt, const EnemyHero& hero);

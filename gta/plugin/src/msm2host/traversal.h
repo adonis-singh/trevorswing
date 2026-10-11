@@ -169,6 +169,8 @@ struct EnemyHero {
 };
 
 // The guests' side of the hero's synced attacks (HostEnemies, enemy.h).
+struct SyncedActor;  // syncanim_host.h
+
 struct MeleeGuests {
     virtual ~MeleeGuests() = default;
     // The hero's move started with this target ped and its packet (0x10b87a0's 0x69bdc0); move: the packet's move
@@ -180,6 +182,13 @@ struct MeleeGuests {
     virtual bool anchor(int ped, uint32_t guestClass, float t, Mat4* out) = 0;
     // A webbed ped is stuck to the wall behind it (BotStateWallStuck): the wall's point and normal, MSM2 space.
     virtual void webWall(int ped, const Vec3& point, const Vec3& normal) = 0;
+    // A synced move of the hero's SyncedAnimManager takes the ped as its guest: the bot's graph plays guestClass and
+    // the bot is the manager's from here; the actor (for HostSyncedAnim) is valid until syncEnd. syncPlace every
+    // frame: the manager's placed transform of the guest. syncEnd: the move let it go, thrown with this velocity
+    // (GTA's ragdoll), the hero's final blow.
+    virtual SyncedActor* syncBegin(int ped, uint32_t guestClass) = 0;
+    virtual void syncPlace(int ped, const Mat4& world) = 0;
+    virtual void syncEnd(int ped, const Vec3& velocity) = 0;
 };
 
 struct Output {

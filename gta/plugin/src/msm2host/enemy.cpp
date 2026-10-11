@@ -1,6 +1,8 @@
 // MSM2's enemy reactions on GTA peds (enemy.h).
 #include "enemy.h"
 
+#include "syncanim_host.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -102,7 +104,8 @@ struct HostEnemies::Bot {
     // staggers, launches, air juggles); GTA's physics (euphoria ragdoll) takes it at the end of one: Ragdoll on a
     // knockdown (a knock up's fall) or a final blow (a fly back), and on death; Done hands a ped back to GTA's AI
     // standing (an exchange that ends without a knockdown).
-    enum class Phase { Waiting, Synced, KnockUp, HitReact, Done, Ragdoll };
+    // Managed: the guest of a synced move of the hero's manager (syncBegin .. syncEnd): its transform is the manager's.
+    enum class Phase { Waiting, Synced, KnockUp, HitReact, Done, Ragdoll, Managed };
     int ped;
     BotGraph graph;
     std::unique_ptr<ClipSink> sink;
@@ -141,6 +144,7 @@ struct HostEnemies::Bot {
     float clipT = 0.0f;
     bool endRagdoll = false;
     bool pinned = false;  // stuck to a wall: the clips play in place and the reaction does not end
+    std::unique_ptr<GraphActor> actor;  // Managed: the bot as the manager's participant
     bool fight = false;  // an attack response: GTA's AI takes the ped back fighting the hero
 
     Bot(int p, EnemyAnim& a) : ped(p), graph(a) {}
@@ -474,6 +478,47 @@ void HostEnemies::webWall(int ped, const Vec3& point, const Vec3& normal) {
     b->vel = {};
     b->graph.request(b->clips[0].cls, -1.0f);
     b->phase = Bot::Phase::HitReact;
+    world_->hitPed({ped, 100.0f, 0, 0.0f});
+}
+
+SyncedActor* HostEnemies::syncBegin(int ped, uint32_t guestClass) {
+    if (!world_) throw std::logic_error("enemy: a synced move before the first enemy frame");
+    auto& b = bots_[ped];
+    if (!b) b = std::make_unique<Bot>(ped, anim_);
+    if (!b->taken) {
+        world_->takePed(ped);
+        b->sink = world_->pedClips(ped);
+        b->world = world_->pedMatrix(ped);
+        b->taken = true;
+    }
+    b->pending = b->joined = b->pinned = false;
+    b->move = nullptr;
+    b->vel = {};
+    b->graph.request(guestClass, 0.0f);
+    b->graph.advance(0.0f);
+    b->actor = std::make_unique<GraphActor>(uint32_t(ped), b->graph.graph(), anim_.clips, anim_.rig);
+    b->actor->setActorMatrix(b->world);
+    b->actor->setObject(b->world, {1.0f, 1.0f, 1.0f});
+    b->phase = Bot::Phase::Managed;
+    return b->actor.get();
+}
+
+void HostEnemies::syncPlace(int ped, const Mat4& world) {
+    const auto it = bots_.find(ped);
+    if (it == bots_.end() || it->second->phase != Bot::Phase::Managed) return;
+    Bot& b = *it->second;
+    b.world = world;
+    b.actor->setActorMatrix(world);
+    b.actor->setObject(world, {1.0f, 1.0f, 1.0f});
+}
+
+void HostEnemies::syncEnd(int ped, const Vec3& velocity) {
+    const auto it = bots_.find(ped);
+    if (it == bots_.end() || it->second->phase != Bot::Phase::Managed) return;
+    Bot& b = *it->second;
+    b.actor.reset();
+    b.vel = velocity;
+    b.phase = Bot::Phase::Ragdoll;
     world_->hitPed({ped, 100.0f, 0, 0.0f});
 }
 
