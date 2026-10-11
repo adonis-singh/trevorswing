@@ -140,7 +140,7 @@ inline void Scene::Randomize(Rng& r, int nq) {
   put<float>(p + 0xe588, r.chance(20) ? 0.0f : r.f(0, 90, 6));
   for (size_t o = 0x10010; o <= 0x1003c; o += 4) put<float>(p + o, r.chance(70) ? 1e30f * float(1 + ((o >> 2) & 15)) : r.f(-5, 5, 10));
   for (int t = 0; t < 13; ++t) put<uint32_t>(p + 0xffc0 + 4 * t, r.chance(50));
-  for (size_t o = 0xcc00; o < 0xcc00 + 0xc0 * 0x18; o += 4) put<float>(p + o, r.f(-1, 3));
+  for (size_t o = 0xcc00; o < 0xcc00 + 0x80 * 0x18; o += 4) put<float>(p + o, r.f(-1, 3));  // stage 8's per-candidate bias records
 
   // ---- candidates and the query list
   put<uint8_t>(p + rt::off::kCandidateCount, kCandidates);
@@ -161,7 +161,7 @@ inline void Scene::Randomize(Rng& r, int nq) {
   p[rt::off::kQueryCount] = uint8_t(nq);
   for (int j = 0; j < 0xc0; ++j) {
     uint8_t* q = p + rt::off::kQueries + size_t(j) * rt::kQueryStride;
-    q[0] = uint8_t(r.chance(80) ? j : r.u(0xc0));  // indexes the bias records filled above
+    q[0] = uint8_t(r.u(0x80));  // indexes the bias records filled above
     q[1] = uint8_t(r.u(kCandidates));
     put<int16_t>(q + 2, int16_t(r.chance(70) ? r.u(3) : r.next()));
     put<uint16_t>(q + 4, uint16_t(r.chance(40) ? r.next() : r.chance(50) ? 0x1fffu : 1u << r.u(13)));

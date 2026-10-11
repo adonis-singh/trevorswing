@@ -63,6 +63,7 @@ struct PickGlobals {
   uint32_t overrideType = 1;       // 0x99e7974: the pick type the two mode overrides apply to
   int32_t overrideModeA = 0;       // 0xb223088: replaces the pick mode +0xd7f8 + 4 type of that type when nonzero
   int32_t overrideModeB = 0;       // 0xb22308c: replaces +0xd82c + 4 type
+  uint8_t stickTurnEnabled = 0;    // 0xb222651: the class flag of the stick turn 0x10d9780 (0 in the image)
 };
 
 // The score callbacks as the pick records hold them: their addresses in the executable image (the first word of a pick record). The
@@ -99,6 +100,9 @@ struct Engine {
   virtual void Score(uint64_t callback, uint8_t* processor, ScoreOut* out, const uint8_t* query, uint8_t* record);
   virtual const PickGlobals& Globals() { Unanswered(); }
   virtual uint32_t ComponentFlagWords(uint64_t /*component*/) { Unanswered(); }  // [component + 0x10c] | [component + 0x108]
+  virtual Vec3 ActorBonePosition(uint64_t /*actor*/, int32_t /*joint*/) { Unanswered(); }  // 0x36b0b70(out, actor, joint): the world position of a bone
+  // 0x14144e4f0(out, object, base, angle, 1, 0, 0): the stick direction `angle` radians off `base` (the hero's stick source, [processor + 0x10] is `object`).
+  virtual Vec3 StickAtAngle(uint64_t /*object*/, float /*base*/, float /*angle*/) { Unanswered(); }
 };
 
 // What a score callback writes through its float* argument: the score and (in the byte after it) a flag, bit 0.
@@ -213,6 +217,17 @@ uint8_t PickBySetup(uint8_t* processor, uint16_t type, uint32_t kind, const Vec3
 // gadget-vs-melee byte (both are 0 / 1 in the one caller). `mode` 2 (the aim-mode setup 0x10e1bd0) is not ported: NotPorted aborts.
 void PickType(uint8_t* processor, uint16_t type, uint8_t a, uint8_t b, uint8_t mode, Engine& engine);
 [[noreturn]] void NotPorted(const char* what);
+// 0x10dce10: the traversal strike pick (type 2): the web strike's record and, when its pick is still alive (an actor and a component without the flag
+// bits +0x108 / +0x10c 0x200000 unless 0x800000), its result.
+void PickTraversalStrike(uint8_t* processor, Engine& engine);
+// 0x10dc620: the takedown pick (type 6): SetupAimView + BestPick into +0xe440. (Aim mode 1 would use 0x10e1bd0: not ported.)
+void PickTakedown(uint8_t* processor, Engine& engine);
+// 0x10dc6d0: the thrown-object pick (type 4): the aim-mode scorer around the held target / previous / stick direction, record +0xdc18, result +0xe428
+// (copied to the held target handle +0xe568 and joint +0xe56c).
+void PickThrownObject(uint8_t* processor, Engine& engine);
+// 0x10e4e90: stage 9: slides the result slots, clears the records and runs the picks of the types in the original's order. Aim modes 1 and 2 (the
+// picks 0x10daec0 / 0x10dba30) are not ported: NotPorted.
+void PickAll(uint8_t* processor, Engine& engine);
 
 // 0x10d9780: the move stick turn: with the processor class flag `enabled` (the byte at 0xb222651, 0 in the image) and a nonzero
 // MaxCameraPitchOnMoveStick (selection +0xc8), the stick direction `in` turns about the camera-relative axis by up to that many

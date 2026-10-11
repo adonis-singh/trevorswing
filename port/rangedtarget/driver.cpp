@@ -2,20 +2,12 @@
 // persistent 0xe0-byte pick record (processor +0xd898 + 0xe0 type) and 12-byte result (+0xe3f8 + 0xc type), keeping the new pick or the previous one.
 #include <cstdio>
 
-#include "msm2/ranged_target.h"
+#include "internal.h"
 
 namespace msm2::rt {
+using namespace detail;
 namespace {
-bool Same(sf x, sf y) { return !(x < y || x > y); }  // vucomiss / jne not taken: equal or unordered
-bool NonZero(const uint8_t* v) {                      // some component is ordered-unequal to zero
-  for (size_t k = 0; k < 12; k += 4) {
-    const sf x = rdf(v, k);
-    if (x < sf(0.0f) || x > sf(0.0f)) return true;
-  }
-  return false;
-}
 constexpr size_t kRecord = 0xe0, kResult = 12;
-sf C(uint32_t bits) { return FloatFromBits(bits); }
 }  // namespace
 
 void NotPorted(const char* what) {
@@ -85,15 +77,14 @@ void PickType(uint8_t* p, uint16_t type, uint8_t a, uint8_t b, uint8_t mode, Eng
 
   const uint32_t handleB = rd<uint32_t>(resB, 0);  // r12d
   if (notB == 0) {
-    // the latched stick pick: tried when the second pick found nothing; with it `notB` becomes 1. Without it (and `keep` is 1 here: it is notB ^ 1)
-    // the second record is stored (the original's branch to 0x10daa7f).
+    // the latched stick pick: tried when the second pick found nothing. Without it (`keep` is 1 here: it is notB ^ 1) the second record is
+    // stored (the original's branch to 0x10daa7f); with it the original sets notB to 1 and carries on as below.
     if (!(handleB == 0 && rd<int32_t>(p, 0xd860 + size_t(type) * 4) == 1 && SetupLatchedStick(p, recA, type, false))) {
       std::memcpy(persistent, recB, kRecord);
       std::memcpy(slot, resB, kResult);
       return;
     }
     recA[0xd8] = uint8_t((recA[0xd8] & 0xfe) | a);
-    notB = 1;
     BestPick(p, recA, resA, e);
   }
   // 0x10da9a4: with `notB` set the first record is kept (stored) unless `keep` is set and it found nothing while the second did (the original's
