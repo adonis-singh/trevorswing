@@ -137,6 +137,7 @@ public:
     int32_t heroDefaultAttitude() const override { return defaultAttitude_; }
     const msm2::abilitylock::MoveAbilities& heroMoveAbilities() const override { return moves_; }
     const msm2::state::DodgeConfig& heroDodgeConfig() const override { return dodge_; }
+    const msm2::weapon::WebShooterConfig& webShooterConfig() const override { return webShooter_; }
 
     const msm2::animgraph::Graph& hero() const { return graph_; }
     // The newest layer-0 instance the last advance clocked with weight above 0 (the oldest of them while none has):
@@ -247,6 +248,7 @@ private:
     int32_t defaultAttitude_;
     msm2::abilitylock::MoveAbilities moves_;  // msm2::abilitylock::LoadCharacterMoves
     msm2::state::DodgeConfig dodge_;          // msm2::state::LoadDodgeConfig
+    msm2::weapon::WebShooterConfig webShooter_;  // msm2::weapon::LoadWebShooterConfig
     msm2::pose::Rig rig_;
     msm2::animgraph::Clips clips_;
     // The clips the entity has played (frameStart's emissions): their bulk part is in from then on (MSM2's streamer

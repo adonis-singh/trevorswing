@@ -13,6 +13,7 @@
 #include "natives.h"
 #include "padscript.h"
 #include "webropes.h"
+#include "webshooter.h"
 
 namespace msm2host {
 
@@ -430,6 +431,12 @@ void Host::webFrame(int p, WebRopes& webs, const Mat4& camera, float fov, float 
     const WebView view = MakeWebView(camera, fov, GRAPHICS::GET_ASPECT_RATIO(false));
     web_->draw(webs, view);
     websDrawn_ = true;
+    // STAND-IN for the web shot's own model and trail (webshooter.h): this frame's segment of each shot as a line.
+    if (last_.out.shots)
+        for (const WebShot& s : *last_.out.shots) {
+            const GVec a = toGta(s.from), b = toGta(s.pos);
+            GRAPHICS::DRAW_LINE(a.x, a.y, a.z, b.x, b.y, b.z, 235, 235, 235, 255);
+        }
 }
 
 void Host::handedBackWebs(int p, float dt) {

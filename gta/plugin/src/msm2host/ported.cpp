@@ -72,6 +72,7 @@
 #include "melee.h"
 #include "swingkick.h"
 #include "kickweb.h"
+#include "webshooter.h"
 #include "webstrike.h"
 #include "swing/arc.h"
 #include "swing/common.h"
@@ -347,6 +348,7 @@ public:
           sling_(zip_.slingshotConfig(), anim) {
         loadHeroMover(heroMoverPath, heroMover_);
         airTun_->setDodgeConfig(anim.heroDodgeConfig());
+        webShooter_ = std::make_unique<HostWebShooter>(anim.webShooterConfig());
         airTun_->setCombatOverrides();
         // HeroCharacterManager's character apply 0x106a110 at hero spawn: the character's move abilities as set-0
         // HeroAbilityLock locks (0x1068b10, 0x106b710; dev/claude_locks_load).
@@ -373,6 +375,7 @@ public:
         kickWebWorld_.o = this;
         ropeEntities_.o = this;
         webStrikeHooks_.o = this;
+        webShooterHooks_.o = this;
         stateLines_.o = this;
         mountHost_.o = this;
         rollHost_.o = this;
@@ -681,6 +684,7 @@ public:
         macroTime_ = 100.0f;  // HeroMacroState's constructor value (0xf1b250)
         // HeroHealth as a fresh hero has it: no hit, no reaction, an empty stagger meter and no immunities.
         synced_.drop();  // a melee move the hand-back cut off (MSM2's hero states start fresh at the entry)
+        webShooter_->drop();
         health_ = {};
         heroLifts_ = {};
         bodyOverrideLast_ = false;
@@ -709,6 +713,7 @@ public:
         hunter_.reset();
         kickWeb_.reset();
         webStrike_.reset();
+        webShooter_->reset();
         wam_->reset(now_);
         // CombatTracker vf0 0xa585a0 with the prius defaults: state 0 until its first update.
         combat_ = {};
@@ -868,6 +873,7 @@ public:
             deliverEvents();
             aimManagerFrame();
             aimFrame();
+            webShooter_->weapon(webShooterFrameIn());
         }
 
         if (seedJump_) {
@@ -904,8 +910,10 @@ public:
         else if (move_ == Move::DodgeToWall) dodgeWallFrame();
         else if (move_ == Move::WallFlop) wallFlopFrame();
         else if (move_ == Move::WebStrike) webStrikeFrame();
+        else if (move_ == Move::WebFire) webFireFrame();
         else airFrame(dt);
         animAdvance();
+        webShooter_->shots(webShooterFrameIn());
         attitude_.phaseB(dt_, attitudeInputs());
         if (move_ != Move::WallCrawl) crawl_->hunterFrame(crawlFrameIn());
         msm2::wallprobe::WallBasis crawlBasis;
@@ -994,6 +1002,7 @@ public:
         }
         webs_.hero(pos_, carry_ + disp_, macro());
         o.webs = &webs_;
+        o.shots = &webShooter_->flying();
         o.camera = cam_;
         o.cameraFollow = camFollow_;
         o.cameraFov = verticalFov(viewFov_);
@@ -2217,6 +2226,7 @@ private:
             case Move::DodgeToWall: return 0x20000;  // the processor's MacroSet(0x20000) (OnEnter 0x12cf4b0)
             case Move::MeleeSynced: return 0x4000000;  // batch A's MacroSet(0x4000000)
             case Move::WallFlop: return 0x20000000;  // the processor's MacroSet(0x20000000) (OnEnter 0x133ea40)
+            case Move::WebFire: return 0;  // HeroStateStationaryFire sets no macro bit: a ground state's 0
             default: return afterZip_ ? 0x2020 : 0x20;
         }
     }
@@ -4125,6 +4135,50 @@ private:
         return f;
     }
     bool webLineFire() override { return webStrike_.transition(webStrikeFrameIn()); }
+
+    // ---- the RB web shooter (HostWebShooter: HeroStateStationaryFire, requested through TM +0x688)
+
+    WebShooterFrame webShooterFrameIn() {
+        WebShooterFrame f;
+        f.now = now_;
+        f.dt = dt_;
+        f.frame = uint32_t(frame_);
+        f.hero = xf_;
+        f.camera = cam_;
+        f.onGround = !(moverFull().contactTime < 0.0f);
+        f.fireDown = (pad_.buttons & Pad::RB) != 0;
+        f.attitude = uint32_t(attitude_.mode());
+        f.aimType = uint8_t(aimMgr_.type());
+        f.enemies = &enemies_;
+        f.world = world_;
+        f.wam = wam_.get();
+        f.anim = &anim_;
+        f.hooks = &webShooterHooks_;
+        return f;
+    }
+    void webFireEnter() {
+        move_ = Move::WebFire;
+        afterZip_ = false;
+        air_.stateChanged(now_);
+        camTarget_.stateChange();
+        hostMover_.actor = xf_;
+        webShooter_->enter(webShooterFrameIn());
+        animAdvance();
+        webShooter_->step(webShooterFrameIn());
+    }
+    // CheckTransitions, then the batches after the graph advance; a request is entered after the state's OnExits.
+    void webFireFrame() {
+        hostMover_.actor = xf_;
+        kickNext_ = KickNext::None;
+        if (!webShooter_->check(webShooterFrameIn())) {
+            animAdvance();
+            webShooter_->step(webShooterFrameIn());
+            return;
+        }
+        webShooter_->exit(webShooterFrameIn());
+        air_.stateChanged(now_);
+        meleeNext();
+    }
     void webStrikeEnter() {
         move_ = Move::WebStrike;
         afterZip_ = false;
@@ -4196,7 +4250,7 @@ private:
     }
 
     enum class KickNext { None, Ground, GroundLeft, Windup, Kick, Dodge, Swing, Zip, PointLaunch, Perch, Grasp, WallRun,
-                          LedgeGrab, DodgeToWall, Synced };
+                          LedgeGrab, DodgeToWall, Synced, WebFire };
     // The melee state TM +0x168's last request names.
     KickNext meleeRequested() const {
         return meleeReq_.air ? KickNext::Windup : meleeReq_.synced ? KickNext::Synced : KickNext::Kick;
@@ -4258,6 +4312,7 @@ private:
                 return;
             case KickNext::Kick: kickEnter(); return;
             case KickNext::Synced: syncedEnter(); return;
+            case KickNext::WebFire: webFireEnter(); return;
             case KickNext::Dodge: dodgeEnter(); return;
             case KickNext::Swing:
                 startSwing(*kickSwing_);
@@ -4353,6 +4408,9 @@ private:
             return o->groundHost_.fall(vel, force, false) && next(KickNext::GroundLeft);
         }
         bool idle(const st::TransitionIdleArgs& a) override { return o->groundRequestIdle(a) && next(KickNext::Ground); }
+        bool weaponFire() override {
+            return o->webShooter_->transition(o->webShooterFrameIn(), 0) && next(KickNext::WebFire);
+        }
         bool run(int32_t mode, bool a4) override {
             return o->groundRequestRun({mode, false, a4, false, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0f, false, 0, 0.0f}) &&
                    next(KickNext::Ground);
@@ -5241,6 +5299,7 @@ private:
             case Move::DodgeToWall: return "dodge_to_wall";
             case Move::WallFlop: return "wall_flop";
             case Move::WebStrike: return webStrike_.stateName();
+            case Move::WebFire: return "stationary_fire";
             default: return "?";
         }
     }
@@ -5965,6 +6024,11 @@ private:
             o->groundWebStrikeReq_ = true;
             return true;
         }
+        bool weaponFire() override {
+            if (!o->webShooter_->transition(o->webShooterFrameIn(), 0)) return false;
+            o->groundWebFireReq_ = true;
+            return true;
+        }
         // HTM 0x11396f0 before the next ground state's OnEnter: the camera target and the DropoffHunter's override.
         void stateChange() override {
             o->camTarget_.stateChange();
@@ -6201,6 +6265,7 @@ private:
             case Move::DodgeToWall: dodgeWall_.exit(dodgeWallFrameIn(), dodgeWallHost_); break;
             case Move::MeleeSynced: synced_.exit(meleeFrameIn()); break;
             case Move::WallFlop: wallFlopExit(); break;
+            case Move::WebFire: webShooter_->exit(webShooterFrameIn()); break;
         }
         air_.stateChanged(now_);
     }
@@ -6381,6 +6446,11 @@ private:
         if (groundWebStrikeReq_) {
             groundWebStrikeReq_ = false;
             webStrikeEnter();
+            return;
+        }
+        if (groundWebFireReq_) {
+            groundWebFireReq_ = false;
+            webFireEnter();
             return;
         }
         if (groundMeleeReq_) {
@@ -6789,6 +6859,7 @@ private:
     bool groundFallReq_ = false;
     bool groundMeleeReq_ = false;  // a ground state's TM +0x170 took a WAM move (meleeReq_)
     bool groundWebStrikeReq_ = false;  // a ground state's TM +0x260 requested HeroStateWebLineFire (HostWebStrike)
+    bool groundWebFireReq_ = false;    // a ground state's TM +0x688 requested HeroStateStationaryFire (HostWebShooter)
     Vec3 groundFallVel_{};
     st::FallRequest groundFall_{};
     bool jumpState_ = false;  // the air driver is the hero state at this frame's batch (batchFrame)
@@ -7150,6 +7221,17 @@ private:
         }
     } webStrikeHooks_;
     HostWebStrike webStrike_;  // the hero's MeleeSwingPointHunter and WebLineEventManager (the kick's line)
+    struct WebShooterHooksImpl final : WebShooterHooks {
+        Ported* o = nullptr;
+        bool groundWindow(const st::TransitionWindow& w, uint32_t mask, const st::AnimTransitionRequest& q) override {
+            o->kickNext_ = KickNext::None;
+            return DriverGroundWindow(o->syncedCheckFrameIn(), o->kickHost_, w, mask, &q);
+        }
+        bool idle(const st::TransitionIdleArgs& a) override { return o->kickHost_.idle(a); }
+        bool moverActive() override { return o->moverFull().active; }
+        void moverHold() override { msm2::mover::Hold(o->moverFull(), o->hostMover_); }
+    } webShooterHooks_;
+    std::unique_ptr<HostWebShooter> webShooter_;  // the RB web shooter: the weapon, HeroStateStationaryFire, the shots
     // The swing processor's engine: the graph's joints (SwingAnim::engine) and the swing line on webs_.
     struct SwingEngine final : an::SwingAnimEngine {
         Ported* o = nullptr;

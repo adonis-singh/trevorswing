@@ -142,6 +142,7 @@ enum class Move {
     Ground,        // HeroStateIdle / HeroStateRun, with their own mover motion
     WallFlop,      // HeroStateWallFlop: the air hit reaction's impact on a wall, then its fall
     WebStrike,     // HeroStateWebLineFire / HeroStateTraversalStrikeFlight: the air web strike (HostWebStrike)
+    WebFire,       // HeroStateStationaryFire: the RB web shooter on the ground (HostWebShooter)
 };
 
 struct AnimState {
@@ -200,6 +201,7 @@ struct Output {
     bool line;       // the hero hangs on a web line (swing, launch pull); lineAnchor is its world end
     Vec3 lineAnchor;
     WebRopes* webs;    // the hero's web lines (the traversal's): the host runs their update and draws them
+    const std::vector<struct WebShot>* shots = nullptr;  // the web shots in flight (webshooter.h)
     const char* state;  // name of the active traversal state (logging)
     bool freeFall;      // a jump/fall-family state, held by no line, wall or wings: GTA's fall task for the voice
     bool wings;         // the web wings mesh is shown (HeroTraversalTracker +0x76e bit 2, 0xf33370)
@@ -337,6 +339,8 @@ public:
     virtual void enemies(Vec3, float, std::vector<WorldEnemy>& out) { out.clear(); }
     // GTA's reaction to a melee hit on a ped (GtaWorld). Worlds without peds get no hits.
     virtual void hitPed(const PedHit&) { throw std::logic_error("this World has no peds"); }
+    // A web shot hit a ped: `status` is the hit's StatusAmount (the web status it builds), dir the shot's direction.
+    virtual void webPed(int, float, const Vec3&) { throw std::logic_error("this World has no peds"); }
     // MSM2 drives the ped (enemy.h): GTA's AI, tasks, physics and collision stop until releasePed. A world without peds
     // has none to drive.
     virtual void takePed(int) { throw std::logic_error("this World has no peds"); }

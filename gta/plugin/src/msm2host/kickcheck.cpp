@@ -56,7 +56,8 @@ struct GroundEnv final : st::AnimTransitionEnv {
     const KickCheckFrame& f;
     KickHost& h;
     Combat c;
-    GroundEnv(const KickCheckFrame& f, KickHost& h) : f(f), h(h), c(h) {}
+    bool melee;
+    GroundEnv(const KickCheckFrame& f, KickHost& h, bool melee) : f(f), h(h), c(h), melee(melee) {}
 
     float TimeInPhase() override { return f.clipTime; }
     bool LayerEnded() override { return ended(f); }
@@ -68,7 +69,7 @@ struct GroundEnv final : st::AnimTransitionEnv {
         if (*hit) *kind = c.kind();
         return true;
     }
-    bool IsMelee() override { return true; }   // 0x124bba0: TweakSyncLocal / MeleeAirLocal
+    bool IsMelee() override { return melee; }  // 0x124bba0: TweakSyncLocal / MeleeAirLocal
     uint8_t JumpType() override { return 0; }  // vf16 0x119f390 without CustomJumpAnim
     uint32_t JumpFlags() override { return 0xa0; }  // vf17 0x119f3a0
     bool Alerted() override { return h.aimType() != 0; }
@@ -80,7 +81,7 @@ struct GroundEnv final : st::AnimTransitionEnv {
     bool Fall(const Vec3& vel, bool force) override { return h.fall(vel, force, nullptr); }
     bool Parry(bool) override { return false; }
     bool Tm1c0() override { return false; }
-    bool Tm688() override { return false; }
+    bool Tm688() override { return h.weaponFire(); }
     bool Roll(float window, uint32_t flags) override { return h.groundRoll(window, flags); }
     bool Melee() override { return h.melee(c.q); }
     bool Tm1f8() override { return false; }
@@ -165,7 +166,13 @@ struct AirEnv final : st::AirTransitionEnv {
 
 bool MeleeGroundWindow(const KickCheckFrame& f, KickHost& h, const st::TransitionWindow& w, uint32_t mask,
                        const st::AnimTransitionRequest* q) {
-    GroundEnv env(f, h);
+    GroundEnv env(f, h, true);
+    return st::AnimTransition(w, mask, q, kDefaultWindow, f.tm7c4, env);
+}
+
+bool DriverGroundWindow(const KickCheckFrame& f, KickHost& h, const st::TransitionWindow& w, uint32_t mask,
+                        const st::AnimTransitionRequest* q) {
+    GroundEnv env(f, h, false);
     return st::AnimTransition(w, mask, q, kDefaultWindow, f.tm7c4, env);
 }
 

@@ -536,6 +536,7 @@ struct HostGround::Impl::DriverEnv final : st::IdleDriverEnv {
             case 0x298: return req.aimIdle(0x1622dd14, false);
             case 0x170: return m.h->melee();
             case 0x260: return m.h->webLineFire();
+            case 0x688: return m.h->weaponFire();
             default: return false;
         }
     }
@@ -1935,6 +1936,7 @@ struct HostGround::Impl::RunExits final : RunHost {
     void animAdvance() override { m.h->animAdvance(); }
     bool melee() override { return m.h->melee(); }
     bool webLineFire() override { return m.h->webLineFire(); }
+    bool weaponFire() override { return m.h->weaponFire(); }
 };
 
 void HostGround::Impl::idleEnter(const st::IdleData& data, uint32_t cls) {

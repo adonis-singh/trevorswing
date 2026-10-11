@@ -98,6 +98,9 @@ public:
     const msm2::state::DodgeConfig& heroDodgeConfig() const override {
         throw std::logic_error("swing anim stand-in has no hero dodge config");
     }
+    const msm2::weapon::WebShooterConfig& webShooterConfig() const override {
+        throw std::logic_error("swing anim stand-in has no web shooter config");
+    }
     const msm2::abilitylock::MoveAbilities& heroMoveAbilities() const override {
         throw std::logic_error("swing anim stand-in has no hero character");
     }

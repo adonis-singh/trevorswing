@@ -113,6 +113,7 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Di
       defaultAttitude_(defaultAttitude(archives_, hero)),
       moves_(msm2::abilitylock::LoadCharacterMoves(archives_, hero)),
       dodge_(msm2::state::LoadDodgeConfig(archives_)),
+      webShooter_(msm2::weapon::LoadWebShooterConfig(archives_)),
       rig_(archives_.Extract(model.empty() ? ag::HeroModel(hero) : model),
            msm2::assets::AssetId(model.empty() ? ag::HeroModel(hero) : model)),
       clips_(archives_, ag::Animsets(archives_, hero), rig_),

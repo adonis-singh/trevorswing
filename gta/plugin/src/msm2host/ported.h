@@ -26,6 +26,7 @@
 #include "msm2/animgraph.h"
 #include "msm2/dodge_config.h"
 #include "msm2/hero_moves.h"
+#include "msm2/web_shooter_config.h"
 #include "traversal.h"
 
 namespace msm2host {
@@ -66,6 +67,9 @@ public:
     virtual const msm2::abilitylock::MoveAbilities& heroMoveAbilities() const = 0;
     // The hero's HeroDodgeConfig (configs/hero/hero_dodgeconfig.config, LoadDodgeConfig): 0x1086c10's config.
     virtual const msm2::state::DodgeConfig& heroDodgeConfig() const = 0;
+    // The RB web shooter's weapon and ammo configs (configs/equipment/wpn_web_shooter_weapon.config,
+    // LoadWebShooterConfig).
+    virtual const msm2::weapon::WebShooterConfig& webShooterConfig() const = 0;
     // Evaluate the scripted entry's recorded predecessor into entity/queued/prior pose after tags/vars are set.
     virtual void seedPredecessor(uint32_t cls, float time) = 0;
     // RootDelta 0x28cbdd0 of a heroGraph() instance between instance times t0 and t1 (Graph::RootMotion: the

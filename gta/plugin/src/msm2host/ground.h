@@ -148,6 +148,9 @@ public:
     // HTM +0x260 TransitionWebLineFire 0x110c8a0(0, 1) (Ported's HostWebStrike): true when HeroStateWebLineFire was
     // requested; it is entered after the ground state's OnExits.
     virtual bool webLineFire() = 0;
+    // HTM +0x688 TransitionWeapon 0x112d0b0(0, 0, 0) (Ported's HostWebShooter): true when HeroStateStationaryFire
+    // was requested; it is entered after the ground state's OnExits.
+    virtual bool weaponFire() = 0;
     // HTM 0x11396f0 at every hero state change, before the new state's OnEnter: HeroCameraManager vf34 0x1058d10's
     // target part (HostCamera::targetStateChange), which releases a traversal state's camera target (the Fall's
     // pinned point, mode 3) back to the hero.

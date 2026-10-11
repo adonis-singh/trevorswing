@@ -60,6 +60,7 @@ public:
     virtual bool run(int32_t mode, bool a4) = 0;                      // TM +0x70 TransitionRun(mode, 0, a4, ...)
     virtual bool groundJump(uint8_t type, uint32_t flags, float window) = 0;  // TM +0x2a8
     virtual bool groundWebZip() = 0;                                   // TM +0x3e0(0x22, 0, 0)
+    virtual bool weaponFire() = 0;                                     // TM +0x688(0, 0, 0) 0x112d0b0
     virtual bool groundPerch() = 0;                                    // TM +0x6d0(0)
     virtual bool aimIdle(uint32_t anim) = 0;                           // TM +0x298(anim, 0)
     virtual bool airMelee() = 0;                                       // TM +0x170(0.2) 0x1108b50
@@ -86,6 +87,9 @@ public:
 // 0xa0, 0x124bba0 a melee driver. f's clip is the driver's layer-0 clip.
 bool MeleeGroundWindow(const KickCheckFrame& f, KickHost& h, const msm2::state::TransitionWindow& w, uint32_t mask,
                        const msm2::state::AnimTransitionRequest* q);
+// 0x11a0420 for a driver that is no melee driver (0x124bba0 false: HeroStateStationaryFireLocal), same vf16 / vf17.
+bool DriverGroundWindow(const KickCheckFrame& f, KickHost& h, const msm2::state::TransitionWindow& w, uint32_t mask,
+                        const msm2::state::AnimTransitionRequest* q);
 bool MeleeAirWindow(const KickCheckFrame& f, KickHost& h, const msm2::state::TransitionWindow& w, uint32_t mask,
                     const msm2::state::AnimTransitionRequest* q);
 

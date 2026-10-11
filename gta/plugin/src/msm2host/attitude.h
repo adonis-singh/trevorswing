@@ -18,6 +18,8 @@ public:
         graphTag();  // f0a370 writes the graph before updating timers/flags.
         msm2::hero::AttitudePhaseB(state_, dt, input);
     }
+    int32_t mode() const { return state_.mode; }  // Attitude +0x50
+
 private:
     void graphTag() {
         constexpr uint32_t key = 0x5398d53b;
