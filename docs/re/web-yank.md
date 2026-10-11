@@ -156,6 +156,25 @@ on a target that holds a weapon in an AlertedIdle / shooting state, and the bot-
 What the take cannot show: the state_enter hook (0x3673ab0) records only the hero's states (all 108 calls are the hero's actor), so the
 enemies' and the weapon objects' states at the five yanks are not in dev/yank-1 at all. The bot states do not enter through it.
 
+## What the pull does (dev/yank-2: WebYankGeneric at record frames 3848, 4502, 6455; hooks of web_yank_generic.spec)
+
+All three requests were kind 0x5c, flags 3, HTM +0x268 returned 1 and HeroStateWebYankGeneric (+ Local) entered the same frame (wyg_data, wyg_enter, wyb_enter, wygl_enter
+once each per yank, wyg_marker once). Timeline per yank (hero states from state_enter, enemy side from the bwy_* / bwm_* hooks, positions: the hero's nav_hero matrix and
+the enemy position the BotStateWebYank instance keeps at +0x304 (its copy of the hero's position is at +0x32c)):
+
+| yank | hero state | marker (BotStateWebYankMarker, bwm_batch_a per frame) | BotStateWebYank (bwy_vf10 / vf12 per frame, vf14 ~7 per frame) | what followed |
+|---|---|---|---|---|
+| 3848 (target 5.1 m away, 1.4 m below) | WebYankGeneric 3848 .. 3904 (56 frames, ends in Fall at 3904: Peter was airborne, mode 1) | created at the hero's OnEnter (3848, once: bwm_batch_b), alive to 3899 | batch 0x3eb6f0 (the bot state's creation) at 3862, vf10 / vf12 from 3863 to 3899 (37 frames; 14 frames after the marker) | the enemy was pulled 5.1 m -> 1.8 m in ~35 frames, rising to 0.5 m ABOVE Peter's origin; Peter landed (JumpLandIdle 3923) |
+| 4502 (target 0.4 m away) | WebYankGeneric 4502 .. 4590 (88 frames), then AlertedIdle | 4502 .. 4630 (129 frames: it outlives Peter's state by 40) | batch at 4516, vf10 / vf12 4517 .. 4630 (114 frames) | the enemy stays 0.77 .. 0.91 m in front of Peter the whole time (already at the end of the pull); at 4626 Peter is in HitReact (the enemy hit him) |
+| 6455 | WebYankGeneric 6455 .. 6464 (9 frames), then AirHitReact (Peter was hit and the state was left) | 6455 .. 6514 (60 frames) | none (the marker never put the bot in BotStateWebYank: no bwy_* record) | nothing: the pull did not happen |
+
+So: **the pull is Peter's state creating a BotStateWebYankMarker on the target at OnEnter (descriptor: the hero's id twice, 1.0 values, 0x28b2...)**; the marker lives on the
+bot; **the bot's FSM enters BotStateWebYank ~14 frames later** (the clip's start of the yank, it did not enter at all when Peter was interrupted) and its per-frame vf10 / vf12
+move the enemy toward the hero (distance 5.1 -> 1.8 m, ending ~1.6 m ahead along Peter's forward and slightly above his origin: the enemy is dragged to a spot in front
+of him, flying, not run). The bot state is left on its own clock (marker and bot state end 0 to 40 frames after Peter's state). What follows is not a throw: the hero's
+own FSM falls back to AlertedIdle / Fall, and the enemy is next to him ready to be hit (the next press is the combo). No weapon object appears in any hook (none of the
+weapon-side candidate hooks ran).
+
 ## The weapon disarm: the Web Whip (WebWhipPitchPerk), verdict 2026-10-11
 
 Hypothesis of the coordinator (the unlockable skill "Web Whip" gates it; this save does not own it): **confirmed in part, with a second
