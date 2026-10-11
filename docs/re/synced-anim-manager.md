@@ -85,3 +85,9 @@ Recorded modes in dev/enemyreact-2 / -5 / -6: 0, 1, 2, 4, 5 (never 3 or 7: the o
 Corrections to the recon above (2026-10-11, found while porting): 0x369e370 looks a record up by id (it is not a time), 0x36a0970 returns a
 record float (+0x338 / +0x33c), 0x36a0c00 / 0x36a0c80 return the locator / transform Mats at record +0xd0 / +0x110 / +0x1e8, 0x369cad0 is a
 closure of 0x36a42f0 (one locator at one clip time); the sync joint matrix is 0x36a0180 over the engine's 0x28da300. Details: docs/log/claude-syncanim.md.
+
+Second session (2026-10-11): the ports now cover the clip-event side (0x369e430, 0x369ee00, 0x36a1ef0 and the event list helpers 0x3257200,
+0x32577b0, 0x3256da0, 0x3257960), start / add / join and the participant transform update 0x369d6b0. Corrections: 0x369ee00 tags the first
+participant's component and lists the host graph's impact events (+0xa1c: kind +0, time +4); the manager's +0x50 / +0x58 / +0x60 are
+SyncedAnimManagerGame vf10 / vf11 / vf12; 0x369cf80 appends to a Prius guest list. Participant record fields added: +0x44 impact time, +0x60 ..
++0xd0 four root pose pairs, +0x150 locator2 (the actor matrix), +0x228 / +0x2a0 two 0x78-byte root blocks. Details: docs/log/claude-syncanim.md.

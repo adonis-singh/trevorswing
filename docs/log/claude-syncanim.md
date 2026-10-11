@@ -82,30 +82,82 @@ Rerun (worktree, `ulimit -c 0` first):
 - 0x369e170 releases a participant, 0x36a0940 gives the id at an index, 0x369e3f0 / 0x36a10e0 set record flag bits, 0x369d610 queues an anchor
   change (0x36a2290 applies it), 0x369ce70 adds a graph tag to every playing participant.
 - The update also calls the graph query 0x28cb870 (a tag on the owner's synced component, class 0xba9e3a0) and the manager's vf +0x50.
+- (second session) 0x369ee00 is not "picks the host": it tags the first participant's component with the manager's tags, lists the host
+  graph's SyncedAnimImpactEvents into +0xa1c (12 bytes: kind +0, time +4, flags +8; the header had time / value swapped), fills the first
+  participant's clip ranges (0x369e430) and, on a restart, applies a pending change and the orientation hints (0x36a1160, 3 participants only).
+  0x369e430 is the participant's clip ranges: its six window times (+0x48 .. +0x5c), the impact time (+0x44; +0x40 when at most 2
+  participants), the root pose at the first and second sync times (four position / rotation pairs +0x60 .. +0xd0) and a SetAnchorType
+  event's queued change. 0x369d6b0 is the participant's transform update; the manager's vf +0x50 / +0x58 / +0x60 are SyncedAnimManagerGame
+  vf10 / vf11 / vf12 (0x16ec2b0, 0x16ec510, 0x16ec580), game-specific code, not manager core. 0x369cf80 is not a manager function: it appends to
+  the guest list of a SyncedAnimManagerGamePrius.
+- (second session) 0x28d7820 stores only the 8-byte data pointer through its out argument (a stub that wrote the 16-byte list clobbered the
+  caller's saved rbx: found when the oracle crashed). 0x3257200 / 0x32577b0 compare `t >= from` with `vcomiss; jb`, so a NaN time is skipped
+  (EventTime) or ends the search (FindLastEvent): the port's first version tested `t < from` and the oracle caught it at once.
+- No recorded manager has more than 2 participants, a pending change or flags bit 1: the recorded updates never reach HostPick, ClipRanges
+  or the orientation hints.
 - The solve's recorded changes are +0xbc4 .. +0xc8c as said, plus +0xbb8 (a mode fallback) and +0xc8c bit 3.
 
 ## Host interface
 
-Per participant the host answers (SyncedEnv; RVAs are the engine functions the exe calls):
-- The participant's anim component for its handle (0x29bd7b0), its graph handle (0x28d2480 on the component +0x70) or the instance handle of its
-  class layer (0x28ce180), the graph owner record for that handle (0x28b6720; the manager reads its flags +4 (bit 25), byte +0x36c, +0x50, +0x58
-  and +0x42c), the current anim instance of a layer (0x28cc1a0; its time at +0x400 and rate at +0x3f4), the layer's clip time, duration and
-  rate (0x28cc750 / 0x28cc330 / 0x28cc700), the jump to a clip time (0x28ce660), the clip rate (0x28ce590), the tag setters on a graph object
-  (0x28f3b50) and on a component (0x28ce990), the graph state query (0x28cb870), the synced flag (0x28cc150) and the graph release (0x28d3e60).
-- The "sync" joint transform at a clip time: 0x28da300(owner, actor object, t, joint hash 0xbc899af4 for the host / the first guest, 0x95fef271
-  for the second) = JointMatrix; the locators are this at the participant's two window times (the manager scales the translation by the
-  owner object's scale at +0x70).
-- Entities: 0x28a8970(id) (a participant's actor, null when gone), the owner's components by list or table (0x29bea20 / 0x29bd860, class 0xba9e3a0)
-  and the owner's component list for the anchor modifier iterator (0x29be8a0 / 0x29be600, class 0xc24ea60); the modifiers' vf +0x58 / +0x60.
-- Still stand-ins (callees of the update the port does not own yet): the host pick 0x369ee00 (uses the clip events of type 0x5c8c0ec0
-  SyncedAnimImpactEvent per participant clip: time and value into the manager's +0xa1c list), the participants' clip ranges 0x369e430 (events
-  0x89565fe0, 0x0948fe0d, 0xa469793b, 0x2bb08463, 0x3f0578ae, 0x6cbf87d9, 0xf31c709e, 0xc5c71e93 per clip over [0, end]), 0x369d6b0 (the actor
-  matrix 0x3967b0(actor) and scale, the config range 0x3257000 hash 0x5dd4e5a5, the manager's vf +0x58 / +0x60), 0x36a4db0, 0x36a4530.
-  Root motion between two times is the motion 0x369f210 (not ported).
+Everything a host must answer for the manager (port/include/msm2/synced_anim.h, struct SyncedEnv; RVAs are the engine functions the
+exe calls; the oracle's PortEnv / the stubs in tests/syncanim/sam_fixture.h show each call's arguments and the order the exe makes
+them in). A participant is a record of the manager (0x344 bytes at +0x4c + 0x344 * i, at most 3, `count` at +0xa18): `id` (+0) names
+its entity, `handle` (+4) its anim component.
 
-How today's stand-ins would be replaced (not done here; nothing is wired): HostMeleeSynced (gta/plugin/src/msm2host/melee.cpp) keeps a host
-manager handle and answers ManagerMotion / the alignment end from the clip. With a SyncedAnimManager image per synced attack the hero state's
-vf25 would build it (start 0x369cc80 and add 0x369cf80, not ported) and the update would run per frame with a SyncedEnv over the host's
-animgraph (Graph::Current / FirstEvent / sync(...) of msm2::animgraph) and the GTA peds' graphs; today only the anchor solve and the
-bookkeeping around it are ported, so HostEnemies::anchor (enemy.cpp: the bot's sync joint in the world at the join, b.anchor = sync * world)
-could be replaced by SolveAnchor once the participants' xform / locators come from 0x369d6b0 and 0x36a42f0 (the latter is ported).
+Calls (SyncedEnv):
+- Entities: `Entity(&id)` 0x28a8970 (the entity record of an id, null when gone; the manager's own owner record is `m.owner`, +0x10);
+  `Resolve(&handle)` 0x29bd7b0 (the anim component of a handle, null when stale); `ComponentFromList(list, cls)` 0x29bea20 /
+  `ComponentFromTable(table, cls)` 0x29bd860 (a component of a class on an entity: the entity's selector ushort at +0x88 chooses table
+  (+0x80) when nonzero, else list (+0x58); classes 0xba9e3a0 the owner's synced component, 0xc22cdf0 the platform component).
+- Graph: `GraphHandle(comp, slot)` 0x28d2480 (comp + 0x70; slot 0, or 0x17 as the fallback of the clip ranges), `InstanceHandle(comp,
+  layer)` 0x28ce180 (the handle of the graph instance of a clip class), `LookupOwner(handle)` 0x28b6720 (the graph owner record), `CurrentInstance(comp,
+  layer)` 0x28cc1a0, `LayerTime / LayerDuration / LayerRate(comp, layer)` 0x28cc750 / 0x28cc330 / 0x28cc700, `SetLayerTime` 0x28ce660,
+  `SetClipRate` 0x28ce590, `SetSyncFlag` 0x28cc150, `ReleaseGraph(comp, flag)` 0x28d3e60, `SetGraphTag(graph, hash, value)` 0x28f3b50 and
+  `SetComponentTag(comp, hash, value)` 0x28ce990 (tags: hash 0x93c5124a = 0x7ad14d6d / 0x6988cdee / 0xf0819c54 for participant kind 0 / 1 /
+  2, and the manager's own list at +0xae0), `QueryTag(comp, tag)` 0x28cb870.
+- The sync joint at a clip time: `JointMatrix(owner record, actor object, t, joint hash)` 0x28da300 (hash by participant:
+  kSyncJoint, 0xbc899af4 for the host and the first guest, 0x95fef271 for the second); the locators are this at a participant's two
+  window times (translation scaled by the owner object's +0x70).
+- Clip events (new): `ConfigBegin(entity, owner record, limit)` 0x3256630 (the 0x20-byte event records of the participant's graph: a
+  tagged pointer to a definition whose int at +4 is the type hash, the clip time as a float at +8); `EventsOfType(owner record, &data,
+  actor object, limit, hash)` 0x28d7820 (the same filtered by hash; stores only the pointer, returns the count);
+  `EventBegin(class, payload)` / `EventEnd` (the reflection object of one record: constructor 0x3a79670 / 0x3a797d0 / 0x3a796c0, vf +0x50, the
+  reader 0x309fe10, vf +0x48 / +0x38 and the deserializer 0x30a38f0, then the two destructor calls); `SamplePose(owner record, t, out)` 0x28d79e0
+  (the root pose of the graph at a clip time: 0x40 bytes, a quaternion at +4 and a point at +0x14, a quaternion at +0x24 and a point at +0x34).
+- Participant update (new): `ActorMatrix(entity)` 0x3967b0, `PlatformQuery(out)` 0x2afa210, `PlatformPoint / PlatformDir` 0x3533c10 / 0x3533ae0,
+  `ConfigRange(entity, owner record, 0x5dd4e5a5)` 0x3257000, `RootDelta(comp, block, t0, t1)` 0x28cbd60 (fills the participant's 0x78-byte block at +0x228),
+  `ParticipantReady` / `AdjustParticipant` = SyncedAnimManagerGame vf11 / vf12 (0x16ec510, 0x16ec580; the manager's +0x58 / +0x60), `AppendEntry(prius)`
+  0x38d0920 + 0x38d0c60 (the guest list of a SyncedAnimManagerGamePrius: 0x18-byte entries).
+- Anchor modifiers: `IterBegin / IterNext` 0x29be8a0 / 0x29be600 over the owner's components of class 0xc24ea60, `ModifierInit / ModifierSolve` (their vf +0x58 / +0x60).
+- Still Env stand-ins (not ported): `PlaceGuest` 0x36a4db0, `FinishParticipant` 0x36a4530 (with the push-apart 0x369dcf0), `OnParticipant` =
+  SyncedAnimManagerGame vf10 0x16ec2b0, `OrientationHints` 0x36a1160 (with 0x36a18a0); the motion 0x369f210 has no port at all.
+
+Raw-memory views the ports read in place (offsets as the exe reads them):
+- Entity record (an Actor): +0 its object (null or dead when byte +0x5f is set), +8 ushort and +0xc id (participant id = (+0xc & 0xfffff) | (+8 &
+  0x7ff) << 20), +0x58 component list, +0x80 component table, +0x88 selector; the object: +0x70 scale (Vec3), +0x80 a pointer-sized value passed to 0x28d7820.
+  The exe dereferences a dead / null object unchecked in 0x369ee00, 0x3257960 and 0x3256630: the port passes null there.
+- Graph owner record (0x28b6720): +4 flags (bit 25 selects the embedded graph at +0x58 for tags, bit 28 stops 0x3257960), +0x36c, +0x50 the graph, +0x3f4 clip rate, +0x400 clip
+  time (the exe multiplies them), +0x42c the sync flag value.
+- Anim component: +0x48 flags (bit 2, 0x1004 mask), +0x74 (bit 9), +0xdfc a rate factor, +0x538 and +0x5b0 two 0x78-byte pose blocks (copied by 0x28b67f0: byte 0 and bytes 4 .. 0x77).
+- Event objects after deserialization: Impact: +0x138 uint kind. SetAnchorType: +0x138 kind, +0x13c mode, +0x140 host, +0x148 a pointer to
+  {+0x28 / +0x29 / +0x2a flag bytes, +0x2c / +0x30 / +0x34 / +0x38 times}, +0x150 a pointer whose int at +8 is 0xc5cfc249 when the times are present.
+
+Replacing today's stand-in (nothing is wired; gta/plugin is untouched). HostMeleeSynced (gta/plugin/src/msm2host/melee.cpp) keeps a host manager
+handle and the hits of the impact; HostEnemies::anchor (enemy.cpp) takes the bot's sync joint in the world at the join. With a SyncedAnimManager
+image per synced attack the hero state's vf25 builds it and the host calls, in MSM2's order:
+1. When the move's synced start packet arrives (the hero state's start): zero a 0xcb0-byte manager, set the owner record (+0x10) to the hero's
+   entity view, the participant records (hero kind 0 with its handle / id, each guest kind 1 / 2) and `count`; AddGuest for the guests' Prius list;
+   the tags the move sets (AddTag, 0x369ce70 `AddTag`); then `Start(m, hero id)` and, for each guest the packet names, `Join(m, guest entity, null)`
+   then `Start(m, guest id)`.
+2. Every frame the hero state runs, before the hero's own graph advance: `Update(m, dt)`. Its steps (ported, in the exe's order) are ApplyPending, the
+   clip-rate resets, HostPick on a reselect, per participant UpdateParticipant + UpdateLocators, SelectAnchor, SolveAnchor, then the guests' PlaceGuest,
+   FinishParticipant and the manager's vf10 (those three are the host's until ported). The solved anchor is `m.anchor` (+0xc08): the guests' world transform
+   is `participant.xformCopy` (+0x1e8, PlaceGuest's output); both replace `HostEnemies::anchor` / `b.anchor = sync * world`.
+3. The queries the states make (IsPlaying, Rate, Locator, XformCopyOf, Allows, WindowOpen, Release, QueueAnchor, FindParticipant, IdAt, MarkGuestDone,
+   MarkPendingJoin) are the ported lookups; the guest's graph is driven from them (clip rate from CopyRates, clip time from ClampGuestTime).
+4. The SyncedEnv over the host: the participants' anim components are the host's `msm2::animgraph::Graph` instances (hero) and the GTA peds' BotGraphs;
+   CurrentInstance / LayerTime / LayerRate are Graph::Current's instance, JointMatrix is Graph::sync(instance, t), ConfigBegin / EventsOfType are
+   Graph::FirstEvent over the clip's event list, SamplePose / RootDelta are the clip's root motion between two times (the motion 0x369f210 for the
+   per-frame delta, not ported). The manager's vf10 / vf11 / vf12 and PlaceGuest / FinishParticipant must be ported before the stand-in can go: until
+   then the host cannot reproduce the guests' placement and the push-apart exactly.
+
