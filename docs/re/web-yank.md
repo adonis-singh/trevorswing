@@ -217,6 +217,35 @@ gate**. Evidence from the disassembly (docs from data/re/skilltree.txt, classinf
 - The weapon "spin" is the perk's YankOverride / ThrowOverride clips (WebSling_Spin_*), played by HeroStateWebYankAndThrow; "to take weapons and spin them on
   people and vehicles" for the host means: this state's clips with a GTA weapon object instead of the BotWeapon.
 
+## The Web Whip, one run (dev/whip-1, record frames 3916 / 5232 / 5926; hooks of web_whip.spec, web_yank_generic.spec, synced_throw.spec)
+
+What the take shows (the enemy / weapon side did not record: see the end):
+- **Gate hit as predicted.** ww_mask returned 0x1e (all four directions) three times, 0xe 384 times (the whip bit missing while RB is up or no weapon) and 0x6 seven
+  times; ww_pick answered direction 4 / kind 0x13 three times, one per whip; ww_weapon (0x69a910, the target holds a droppable weapon) returned 1 three times (first
+  frame of each whip; out[0] = a pointer to the target's BotWeapon: 0x261f1340, 0x26227c40, 0x2571fe80) and 0 for the other 32 calls (unarmed targets: 4578 .. 4591, 8601 ..
+  8617 the plain pulls).
+- **Order.** Line fire, then HeroStateWebYankGeneric at 3916 with kind 0x5c (HTM +0x268 flags 3: the marker is created on the target, wyg_marker, bwm_batch_b), and ONE FRAME
+  LATER the Generic Local's CheckTransitions (0x12b2490, which calls HTM +0x268 through 0x12b2b1d) asks again with kind 0x13, flags 0x42 (bit 1 and bit 6: side attached and
+  the whip's own data flag) and the hero enters HeroStateWebYankAndThrow (3917). So the whip is the pull plus a switch of the hero's state; the marker made by the Generic
+  state stays on the target.
+- **Hero clips.** HeroStateWebYankAndThrow's vf21 0x1298c00 (the perk) fills the clip classes in the processor instance (wat_perk): +0x2d0 = 0x47a89bf8 (ground; 0xc4e9885e
+  otherwise, chosen by +0x2ed bit 1), **+0x2d4 the yank clip = 0x58ca5330 = WebSling_Spin_Yank_Whip** (the perk's YankOverride; the unperked default is 0x39908058
+  WebSling_Spin_Yank), **+0x354 the throw clip = 0x1987511d = WebSling_Spin_Throw_Whip** (default 0x5f20b9f2 WebSling_Spin_Throw; the perk's fast variant 0x49b364aa
+  WebSling_Spin_Throw_Fast), +0x384 = 0x20f58fe3 and +0x388 = 0x74e2cb33, rates +0x378 / +0x37c = 1.0. The first whip (3917) got 0x8e5b4c22 / 0xeae8b14a instead: the
+  variants the perk picks when the data flag bit 3 is set (the hero was airborne, flags 0xa vs 0x2; names not in the animset). None of the WebSling_Spin_* classes is in
+  data/msm2/anim/peter/animset_classes.json: **they must be baked** (0x58ca5330, 0x1987511d, 0x39908058, 0x5f20b9f2, 0x49b364aa, 0x8e5b4c22, 0xeae8b14a, 0x47a89bf8,
+  0xc4e9885e) with their sync joints.
+- **Timeline** (whip 2, 5232; the other two agree in shape): 5232 Generic enter, marker on the target; 5233 AndThrow enter (kind 0x13, perk classes set, 127 frames);
+  the marker (bwm_batch_a) lives 75 frames (5232 .. 5306 / 3916 .. 3990 / 5926 .. 6000) and ends well before the hero's state (5360); the Local's instance changes once at
+  +11 frames (5244: a block of floats +0x344 .. +0x36c set to 0.74 / 0.87 and +0x370 = 1: the throw's window / rates) and once at +99 frames (5332: +0x34), the exit at
+  +127. Whip 1 ran 131 frames, whip 3 76 (ended by a HitReact at 6003). The hero hardly moves (y 3.08 .. 2.98 over the run): the whip is a stationary spin. The BotStateWebYank
+  (the plain pull's bot state) never ran for the whips (bwy_* fired only in the pulls at 4592); the take has no record of the target's states, of the weapon object, of
+  where the weapon is during the spin or of what it hits. Not in the take: **when the weapon leaves the hands, which object carries it, where it is thrown**.
+- Next take: re/specs/enemyreact/web_whip2.spec (the hooks to add, with web_whip.spec etc.): the bot state of the whip BotStateWebYankAndThrow's own slots (vtable 0x531a4a8:
+  vf10 0x8aa3d0, vf12 0x3bd560, vf14 0x4940f0; the earlier bwat hook was on a ClassInfo constructor, not a per-frame function), the target's BotWeapon dumped at ww_weapon, the
+  hero's AndThrow processor and Local instances every frame (batches 0x1299db0 / 0x12a3920 / 0x12a3ae0) and the clip requests / component creations made from inside the whip's states
+  (AnimGraph_Request 0x28c7080 and 0x28a42c0 with `callers` on the state code): the clip class of each phase and the thrown object's creation. Run the same `whip` plan.
+
 ## The enemy's side
 
 ClassInfos by name: BotStateWebYank 0xad6fa10 (0x398 bytes; the vtable's slots 10 / 12 / 13 / 14 are 0x8a6580 / 0x8a6830 / 0x3bd110 /
