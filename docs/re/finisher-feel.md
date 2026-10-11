@@ -347,7 +347,7 @@ Take `data/recordings/dev/finisher-feel-2` (finisher_feel.spec with `cc_mupd` an
   wall avoidance (0x9d9980 `MeleeRelAnimCamWallAvoider`), the distance weight (+0xac), the lens' source (+0x294 = 75 deg = the camera def's HorizontalFOV?), the follow camera's behaviour
   during the move (its hook is off from E+21), hit-effect FOV kicks (the lens rose to 85.8 deg).
 
-## 10. Round six on the host (what the finisher camera does now)
+## 10. Round six on the host (SUPERSEDED by section 12: the model, its Start constants and the hero-facing pick described here are deleted)
 
 `gta/plugin/src/msm2host/anim_camera.h`, hooked in ported.cpp (`animCameraFrame`), wam.cpp (`CombatCameraStart`): MSM2's order is kept:
 1. the melee manager's move start calls CombatCameraStart(move, force) (port/melee/manager.cpp): HostWam records the move's driver key (def +0x394, else variety +0x14);
@@ -364,7 +364,7 @@ the end (no jump at either end), 0.14 m in the middle.
 **Not checked in a game**: the pose on a GTA ped's finisher (the start pose and the anchor are the take's), the camera shown through GTA's camera (viewFov_ and cam_ take the blended
 values), what a move without a camera clip does (the follow camera stays: Kill_v23, Kill_Heavy_v2 ... have none; MSM2 answers 0x99ef80 = 0 for them too).
 
-## 11. Round six, continued: the live session fin-cam-20261011-133427 (Kill_v11 on a GTA ped) and its causes
+## 11. Round six, continued: the live session fin-cam-20261011-133427 (Kill_v11 on a GTA ped) and its causes (the pick's reference direction was wrong: section 12)
 
 Diagnosis (combat.csv / combat_world.csv, hero (195.0, -933.0) heading 150, target ped (194.1, -934.5) 1.8 m ahead; the take's targets stand 0.6 .. 1.3 m ahead of the hero too):
 - **Wrong clip.** The host picked a clip with its own generator: its end state was `camera1` (rotation 11 deg, 0.9 m of travel). The shown camera then sat at (194.1, -935.9) for 2 s: 2.96 m ahead of the hero
