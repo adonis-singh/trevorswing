@@ -125,3 +125,21 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
   (tests/wam picker_replay prints MSM2's node traces), once the test set recording frees MSM2.
 - The ender does hit with knockback 6 (kFlyBack, amount 20) when it comes (melee_hit events), so its fly-back
   reaction can be checked on the next mash run's enemy picks.
+
+## 2026-10-11 (2) The combo across enemies: combat state, and a like-for-like MSM2 reference
+
+- MSM2 reference dev/combo-cadence-1 (harness/fight.py, peter_motorpool; X every 0.70 s on one hunter, which survives):
+  HeroStateMeleeSynced enters with graph classes combo 1, 2, 3, ender, 1, the starts 43, 40, 43, 74 frames apart; a
+  move left alone ends after 42 frames. dev/combo-cadence-2: whiffs chain 1, 2, 3 at 19 and 11 frames.
+- GTA with the peds surviving (ctl `one_hit 0`, combat_check.py --survive, one ped): X every 0.4 s gives 1, 2, 3,
+  ender as MSM2's; every 0.7 s gives 1 x6. The 0.7 s case sits on the move's end (MSM2 chained on the frame after its
+  42-frame end; GTA runs at ~113 fps headless and the press lands one 9 ms frame after the state has left), so it is
+  not a proven difference, and not proven equal either.
+- A real bug on the way: (5)'s change left the hit peds out of World::enemies, so MSM2's combat state stayed 1 (out of
+  combat) through a whole fight (path-20261011: combat 1 on every start). They stay in the fight now until GTA's death
+  (2f82a1f37): combat 2 from the first hit.
+- After it, six peds, X every 0.4 s, one hit each (pk1 / pk2 / pk3-20261011): runs 1 and 2 go 1, 2, 3, ender
+  (knockback 6), 1, 2, 3 across the six peds, the picker's previous move carrying depth 1, 2, 3; run 3 goes 1, 2, 1, 2,
+  1, 2, 3. The ender's ped gets MSM2's fly-back follow-up now (enemy_picks 8a175c3d BotReactFlyBackNodeDef, one per
+  ender). The run-to-run difference follows when the presses land; not traced further.
+- Tools: `evt wam_start` also prints the picker's move handles with their combo depths; ctl `one_hit 0|1`.
