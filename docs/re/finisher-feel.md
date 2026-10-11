@@ -387,3 +387,45 @@ Diagnosis (combat.csv / combat_world.csv, hero (195.0, -933.0) heading 150, targ
 x 1.8 m, wt_upd actors 0.3 .. 2.5 m from the hero) occlude the line to the hero in 6 frames of the take and 5 of the model; the shown camera's step stays within the take's own largest (0.736 m, 6.88 deg
 for the actor); a follow camera 4.6 m behind the hero blends in within 0.74 m and 16 deg a frame. Mutants caught: the replay on camera1 (4 failures: the pose tolerances and the occlusion), a pick
 that always takes the first clip (1), the blend run at 3.5x dt (4), the start pose facing away from the hero (6).
+
+## 12. Round seven: the camera chain read from the exe and checked on dev/finisher-feel-3 (five moves)
+
+Take `data/recordings/dev/finisher-feel-3` (finisher_feel.spec with the pose-chain hooks): five anim cameras, 1228 mover updates, 1111 pose steps: frame 5111 **Kill_Heavy_v1**
+(key 0x9f92d28e, clip `aggro_kill_hit_webface_headslam_cam2`), 6789 **Kill_v25** (0x57a919eb, `aggro_kill_v25_camera2`), 7718 **Kill_v13** (0x95e7ef1d, `aggro_kill_launch_slam_cam01`),
+8483 **Kill_Air_To_Ground_v1** (0x44df56fe, `aggro_melee_killhit_webkick_cam1`), 9410 **Kill_v23** (0xbecabcde, `kill_v23_spiderman_cam3`); the finisher at 4396 (key 0x60e0258e) has no camera.
+Every claim below is [take] unless tagged [disasm]; the ports are in port/camera/anim_mover.cpp (oracle results in docs/log/claude-finisher.md "Round seven").
+
+**The chain** (`0x99b7a0` Update, ported): when the camera component is the active camera (or `.data 0xa1967e4 == 0`) and the camera actor's anim component is playing: `0x99ffa0` (anchor
+from the synced anim manager: on every recorded call `0x99e1e0` took the synced path, `cc_anchor` == `cc_syncanchor`), `0x99f7c0` (the driver offset at +0x2a8 and a ray, not ported), `0x3347b60`
+(vf13 `0x99be40`, then vf14 `0x99d0a0`), `0x9a02f0` (look direction). Flags +0x2f0, +0x300, +0x3a0, +0xc3, +0xb8, +0xc4, the hero-joint attachment +0x50 and the explicit clip id +0x114 are 0 on every
+recorded update: the pose is **base vf13 `0x3347ed0` section B only**.
+
+**The pose** [disasm + take, 1111 updates]: `pose = Ry * ((C(tau) * Start) * X)`, row vectors, `Ry = diag(-1, 1, -1, 1)` (the rows 0 and 2 negated: the constant 0x532da00), where
+- `C(tau)` = the camera clip's root-motion pose at the clip time (the first transform of 0x28cba80's state, quat at +4, vec3 at +0x14),
+- **`Start` = the clip's own start pose**, stored in the header of its motion section 0xE08AA35F: **quat xyzw at +4, translation at +0x24** (the second transform, quat at +0x24, vec3 at +0x34 of the
+  state). It matches `C(tau)^-1 * Ry * pose * X^-1` to 1e-4 in rotation and 0.3 mm in translation for all five moves. Round six's constant `Start` (0.7075, 1.5439, 3.1709) was Kill_v11's camera4.
+- `X` = the mover's anchor (+0x54: the hero's yaw-only matrix with the hero's position, from the synced anchor) with +0x94 added to its translation (0 on every update).
+With the clip chosen as below, the spread of `K = C^-1 * Ry * pose * X^-1` over a move is 0.000 .. 0.016 m median (0.3 m worst, the collision pull of vf14) for Heavy_v1, v25, webkick, v23 and v13.
+The clip clock is the sum of the frames' scaled sim dt from the first update. After the clip's end Heavy_v1, v23 and webkick hold the last pose; **Kill_v13's cam01 restarts** (the loop fits to 0.03 m in 28
+updates, the hold is 6.8 m off): which clips loop is not in the motion header (all five have the same flags) and is open.
+
+**The clip pick** [disasm `0x99db60` + take, 5 of 5]: per candidate variant the camera graph is set to it and the clip's start pose sampled (0x28d79e0 at 0: the second transform); `M = Start_c * X`
+(X from 0x99e1e0), rows 0 and 2 negated, `F` = row 2 horizontal (x, z) normalised; `R` = **the follow camera's forward** (x, z) normalised: the orientation struct (`cc_pickclip.ori`, r9) is the
+**follow camera's matrix** (equal to nav_cam2's at the start frame in all five moves, forward at +0x20 / +0x28); `dot = F . R` (clamped to -1 .. 1); a candidate passes when `dot >= cos(def + 0x20)`
+(180 deg: all pass) or the caller's flag; with the def's byte +0x2c set (all five defs) **the best dot wins**, else all pass and `Xorshift128` picks one. Played clip = best dot in all five moves
+(0.886 of 0.031 / 1.000 of 0.828 .. / 0.916 of 0.905 / 0.818 of 0.598 / 0.945 of 0.932). Round six read R as the hero's facing and the pose with the model's Start: wrong (4 of 5 picks differ with it).
+The pick returns the **variant id** (a hash of the table at .data 0x14a885c28 + 0x20 + 0x88 + 4 i, 32 entries; two moves returned the same id 0x6f92d090), not a clip id.
+
+**vf14 / base vf14 / vf16 / vf15** [ported, oracle; replay on 1111 updates]: the driver P (vf15) is the offset (+0x2a8, the hero's head height, 1.35 .. 2.1 m) in the camera component's node frame; vf16 casts
+P -> camera node position Q and returns the distance to the hit (100 without one); the weight `w = clamp(ray / |Q - P|, 0, 1)` is a spring (-2, -80, 500) toward it when it rises and snaps down
+when it falls (so a wall pulls the camera in at once and it eases back); the node is set to `P + w (Q - P)`. While `w < 1` (config byte .data 0x9937338 = 1 in the take) the camera aim is pulled toward the
+hero by up to 90 deg and its roll corrected within 75 deg (0x99e7c0). Replay: position error 0 on all 1111 updates, matrix element error <= 6e-8 (v13, v25), 1e-5 (v23), 0.004 (Heavy_v1), 0.117 on one
+update (Air_To_Ground at its first frame; the hero matrix is nav_hero of the next frame, an approximation).
+
+**LookDirection `0x9a02f0`**: nonzero only while a wall is hit (the first ~20 updates of Heavy_v1 and Air_To_Ground, 1.6 .. 10 m/s ramps). It reads a def at mover +0x128 that is **not the pick's
+def** (a loaded asset, not dumped): the replay fits it (+0x38 .. +0x50 = 2 1 10 10 100 30 0.5: 1109 of 1111 bit-exact), the spec now dumps it (`cc_mupd.def128`).
+
+**The lens** (+0x294 = 1.3090 rad = 75 deg in the take) is the clip's graph variable 0x3ea1c1a6 (base vf13 -> 0x2983b20 on the camera component); the clip's variable table is read through 0x28cbff0.
+
+**Time scale of the kill_v23 camera** : `kill_v23_spiderman_cam1` carries a `TimeScaleStartEvent` (round five); the take shows Kill_v23 played cam3 (the TimeScaleRampedPrius events of the other clips of the folder
+are the candidates for who posts the slow motion; not checked: the take has `ts_comp` but cc_animstate / clip events were not dumped).
