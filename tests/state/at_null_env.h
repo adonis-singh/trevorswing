@@ -1,6 +1,7 @@
 // Default (do-nothing) environments for the Web Whip replays: every engine call answers zero / null. A replay derives its class from these and
 // overrides the calls whose answers it takes from the recording.
 #pragma once
+#include "msm2/state_web_yank_and_throw_phase.h"
 #include "msm2/state_web_yank_and_throw_proc.h"
 
 namespace msm2::state {
@@ -186,7 +187,7 @@ struct NullProcEnv : AtProcEnv {
   void WamUserEnd() override {}
   void WamUserCarry(const uint8_t*, uint32_t, float) override {}
   uint32_t LocId11606f0(AndThrowProc&) override { return 0; }
-  void SelfVfD0(AndThrowProc&) override {}
+  void SelfVfD0(AndThrowProc&, float) override {}
   void SelfVfD8(AndThrowProc&, float) override {}
   void SelfVfF0(AndThrowProc&) override {}
   void SelfVf108(AndThrowProc&) override {}
@@ -216,6 +217,87 @@ struct NullProcEnv : AtProcEnv {
   bool IsA(const void*, uint32_t) override { return false; }
   void SelfVf158(const void*) override {}
   void Call29ba570(const uint8_t*) override {}
+};
+
+struct NullPhaseEnv : AtPhaseEnv {
+  uint32_t HeroId() override { return 0; }
+  const uint8_t* Entity(uint32_t) override { return nullptr; }
+  const uint8_t* FindComp(const uint8_t*, uint32_t) override { return nullptr; }
+  const uint8_t* HeroConfig() override { return nullptr; }
+  uint8_t* Graph() override { return nullptr; }
+  float StateClock(const uint8_t*) override { return 0.0f; }
+  Vec3 SelfPosition() override { return {}; }
+  Vec3 EntityPosition(const uint8_t*) override { return {}; }
+  uint32_t LocEntityAt(size_t) override { return 0; }
+  float GraphTime(uint32_t) override { return 0.0f; }
+  float GraphRate(uint32_t) override { return 0.0f; }
+  float GraphLength(uint32_t) override { return 0.0f; }
+  const uint8_t* GraphClip(uint32_t) override { return nullptr; }
+  void GraphSetRate(float, uint8_t) override {}
+  void GraphSetTime(float, uint32_t) override {}
+  void GraphReset() override {}
+  void GraphTag(uint32_t, uint32_t) override {}
+  bool GraphReady() override { return false; }
+  uint32_t GraphRequest(uint32_t, float) override { return 0; }
+  uint32_t GraphHandle() override { return 0; }
+  uint8_t* ClipLookup(uint32_t) override { return nullptr; }
+  float ConfigRange(const uint8_t*, uint32_t) override { return 0.0f; }
+  float ConfigValue(uint32_t) override { return 0.0f; }
+  void ClipEvents(const uint8_t*, uint32_t, float) override {}
+  void Call11609d0(const uint8_t*, float*, float*) override {}
+  float TimeInPhase(uint32_t) override { return 0.0f; }
+  float TimeInState() override { return 0.0f; }
+  bool Pressed(uint32_t, float, uint8_t) override { return false; }
+  void Consume(uint32_t, uint8_t) override {}
+  uint32_t ButtonHash(uint32_t) override { return 0; }
+  uint8_t* PostMsg(const AtPost&) override { return nullptr; }
+  void EventBus() override {}
+  void CacheObjF0Vf68() override {}
+  void Call1161800() override {}
+  void Lines12a7180() override {}
+  void Call145a610(uint32_t, const uint8_t*) override {}
+  uint8_t* Cache228() override { return nullptr; }
+  void Call1053810(const uint8_t*, uint32_t, uint32_t, uint32_t, uint8_t) override {}
+  void Call1053990(const uint8_t*) override {}
+  bool HasPose() override { return false; }
+  void Pose50(uint32_t, uint32_t) override {}
+  void Pose58(uint32_t, uint32_t) override {}
+  void ReleaseHandle(size_t) override {}
+  void Call2bd6bc0(const uint8_t*) override {}
+  void Call609b20(const uint8_t*, uint32_t) override {}
+  void Call609a40(const uint8_t*, const uint8_t*) override {}
+  void CallAffda0(const uint8_t*, uint32_t, uint32_t) override {}
+  void CallAffd00(const uint8_t*, const Vec3&) override {}
+  void Call129a0f0() override {}
+  void Call129a670() override {}
+  void WamCarry(const uint8_t*, float, float) override {}
+  float WamValue(const uint8_t*) override { return 0.0f; }
+  uint32_t PerkClip(const uint8_t*, uint8_t) override { return 0; }
+  float PerkRate(const uint8_t*) override { return 0.0f; }
+  const uint8_t* ConfigEntry(const uint8_t*, uint32_t) override { return nullptr; }
+  void Call298d3f0(uint32_t) override {}
+  const uint8_t* Call37030(const uint8_t*) override { return nullptr; }
+  bool ObjHas(uint32_t) override { return false; }
+  uint8_t ObjFlags(uint32_t) override { return 0; }
+  const uint8_t* ObjFind(uint32_t) override { return nullptr; }
+  uint8_t* AddLineMgr(size_t, uint8_t) override { return nullptr; }
+  uint8_t* AddIntroMgr() override { return nullptr; }
+  void* HandleObject(uint32_t) override { return nullptr; }
+  float LineProgress(const void*) override { return 0.0f; }
+  bool SelfVf30(AndThrowProc&) override { return false; }
+  uint32_t SelfVfB8(AndThrowProc&, uint8_t) override { return 0; }
+  void SelfVfC0(AndThrowProc&, const uint8_t*) override {}
+  void SelfVfC8(AndThrowProc&, uint32_t) override {}
+  bool SelfVfE0(AndThrowProc&, const uint8_t*) override { return false; }
+  void SelfVfE8(AndThrowProc&) override {}
+  bool SelfVfF8(AndThrowProc&, uint32_t) override { return false; }
+  void SelfVf100(AndThrowProc&, uint8_t, uint8_t) override {}
+  void SelfVf120(AndThrowProc&) override {}
+  void SelfVf138(AndThrowProc&) override {}
+  void SelfVf140(AndThrowProc&, uint32_t, uint8_t) override {}
+  void SelfVf148(AndThrowProc&, uint32_t, uint8_t) override {}
+  void SelfVf150(AndThrowProc&, uint32_t, uint8_t, uint8_t) override {}
+  void SelfVf158(AndThrowProc&, const uint8_t*) override {}
 };
 
 }  // namespace msm2::state

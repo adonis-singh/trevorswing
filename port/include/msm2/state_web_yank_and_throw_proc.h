@@ -62,7 +62,7 @@ struct AtProcEnv : AndThrowEnv {
   virtual void WamUserEnd() = 0;                                             // 0x1047870([[cache]+0x128])
   virtual void WamUserCarry(const uint8_t* entity, uint32_t loc, float v) = 0;  // 0x1047b30([[cache]+0x128], entity, loc, v)
   virtual uint32_t LocId11606f0(AndThrowProc& p) = 0;                        // 0x11606f0(self+0x100)
-  virtual void SelfVfD0(AndThrowProc& p) = 0;                                // self vf +0xd0 (the phase machine)
+  virtual void SelfVfD0(AndThrowProc& p, float dt) = 0;                      // self vf +0xd0(dt): the phase machine (AtPhaseStep, msm2/state_web_yank_and_throw_phase.h)
   virtual void SelfVfD8(AndThrowProc& p, float dt) = 0;                      // self vf +0xd8(dt)
   virtual void SelfVfF0(AndThrowProc& p) = 0;                                // self vf +0xf0
   virtual void SelfVf108(AndThrowProc& p) = 0;                               // self vf +0x108 (tail call)

@@ -163,5 +163,11 @@ void WebYankBaseVfF0(AndThrowProc& p, const AtPhaseGlobals& g, AtPhaseEnv& env);
 void WebYankBaseVf108(AndThrowProc& p, const AtPhaseGlobals& g, AtPhaseEnv& env);         // vf33 +0x108 0x12a6310
 void WebYankBaseVf34(AndThrowProc& p, const AtPhaseGlobals& g, AtPhaseEnv& env);                                   // vf34 0x12a6780
 void WebYankBaseVf36(AndThrowProc& p, const AtPhaseGlobals& g, AtPhaseEnv& env);          // vf36 0x12a6a30
+// Its small virtuals (the line events' end and the pose hand-back); AndThrow's vtable holds these.
+bool WebYankBaseVfE0(const uint8_t* o);                                                   // vf28 +0xe0 0x12a6040
+void WebYankBaseVfE8(AndThrowProc& p, AtPhaseEnv& env);                                   // vf29 +0xe8 0x12a6060
+void WebYankBaseVf100(AndThrowProc& p, uint8_t a, AtPhaseEnv& env);                       // AndThrow vf32 +0x100 0x1299810
+void WebYankBaseVf138(AndThrowProc& p, AtPhaseEnv& env);                                  // vf39 +0x138 0x12a6bc0
+void WebYankBaseVf148(AndThrowProc& p, uint32_t i, uint8_t v, AtPhaseEnv& env);           // vf41 +0x148 0x12a6cd0
 
 }  // namespace msm2::state

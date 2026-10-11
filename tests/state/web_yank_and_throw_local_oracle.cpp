@@ -471,9 +471,16 @@ int main(int argc, char** argv) {
     }
     // components
     put<uint32_t>(w.entity + 0x10, uint32_t(r.next()));
-    if (r.chance(30)) put<float>(w.wam + 0xd0, c.hero[0] + rpos(r) * 0.01f), put<float>(w.wam + 0xd4, c.hero[1] + rpos(r) * 0.01f), put<float>(w.wam + 0xd8, c.hero[2] + rpos(r) * 0.01f);
+    const bool nearBoundary = r.chance(5);
+    if (nearBoundary) {  // the push-away test with the squared distance exactly nearSq (1.5 along x: (0 + 2.25) + 0 in float)
+      c.hero[0] = 2.0f, c.hero[1] = 1.0f, c.hero[2] = 3.0f;
+      c.hasEntity = c.hasWam = true;
+      put<uint32_t>(w.local[0] + kAtlTargetHandle, ld<uint32_t>(w.local[0] + kAtlTargetHandle) | 1u);
+      put<float>(w.wam + 0xd0, 0.5f), put<float>(w.wam + 0xd4, 1.0f), put<float>(w.wam + 0xd8, 3.0f);
+      need(g.nearSq == 2.25f);
+    } else if (r.chance(30)) put<float>(w.wam + 0xd0, c.hero[0] + rpos(r) * 0.01f), put<float>(w.wam + 0xd4, c.hero[1] + rpos(r) * 0.01f), put<float>(w.wam + 0xd8, c.hero[2] + rpos(r) * 0.01f);
     for (size_t off : {0xd0u, 0xd4u, 0xd8u, 0x178u, 0x17cu, 0x180u}) {
-      if (r.chance(60)) put<float>(w.wam + off, rf(r));
+      if (r.chance(60) && !(nearBoundary && off < 0xe0)) put<float>(w.wam + off, rf(r));
     }
     put<float>(w.air + 0xdc, r.chance(50) ? 0.5f : rf(r));
     if (r.chance(50)) put<uint32_t>(w.melee + 0x208, idOf(w.actor));

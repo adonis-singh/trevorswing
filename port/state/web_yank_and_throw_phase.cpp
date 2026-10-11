@@ -628,4 +628,24 @@ void WebYankBaseVf36(AndThrowProc& p, const AtPhaseGlobals& g, AtPhaseEnv& env) 
   env.Lines12a7180();
 }
 
+// The small base virtuals the line events use (each is a slot of the yank base; AndThrow's vtable holds these).
+bool WebYankBaseVfE0(const uint8_t* o) { return o[0x95] != 0 || o[0xb5] != 0 || o[0xd5] != 0; }  // vf28 +0xe0 0x12a6040
+
+void WebYankBaseVfE8(AndThrowProc& p, AtPhaseEnv& env) { env.SelfVf120(p); }  // vf29 +0xe8 0x12a6060 (a tail call of +0x120)
+
+void WebYankBaseVf100(AndThrowProc& p, uint8_t a, AtPhaseEnv& env) {  // AndThrow vf32 +0x100 0x1299810: the end when the first flag is clear
+  if (!a) env.SelfVf120(p);
+}
+
+void WebYankBaseVf138(AndThrowProc& p, AtPhaseEnv& env) {  // vf39 +0x138 0x12a6bc0: hands the pose object back
+  if (!(p.b[kFlags2] & 0x10) || !env.HasPose()) return;  // without the pose object the flag stays
+  env.Pose58(1, 3);
+  p.b[kFlags2] &= 0xef;
+}
+
+void WebYankBaseVf148(AndThrowProc& p, uint32_t i, uint8_t v, AtPhaseEnv& env) {  // vf41 +0x148 0x12a6cd0: vf150 for both events
+  env.SelfVf150(p, i, 0, v);
+  env.SelfVf150(p, i, 1, v);
+}
+
 }  // namespace msm2::state

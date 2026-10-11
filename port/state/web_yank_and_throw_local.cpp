@@ -2,6 +2,7 @@
 // 0x12a91e0 from the disassembly (msm2/state_web_yank_and_throw_local.h). The float arithmetic is strict (sf), in the operand order of the code.
 #include <cstring>
 
+#include "msm2/state_value.h"
 #include "msm2/state_web_yank_and_throw_local.h"
 
 namespace msm2::state {
@@ -20,20 +21,9 @@ constexpr uint32_t kProcClass = 0xb240010, kBaseClass = 0xb2404b0, kRiderClass =
                    kAirCombatClass = 0xb215ce0, kCushionClass = 0xae90720;
 constexpr uint32_t kFieldDirection = 0xbcb74ebf, kFieldSnapFacing = 0x7a248ff0, kFieldTargetFlag = 0x60b61c3a;
 
-// 0x3676910 StateValue set: the time source first, then the previous value, the "set" bit, the time and the value.
-void SetState(uint8_t* o, uint8_t v, AtRunEnv& env) {
-  const float t = env.StateClock(o);
-  if (o[0] != v) o[1] = o[0];
-  o[2] |= 1;
-  st<float>(o, 4, t);
-  o[0] = v;
-}
-// 0x3676890 StateValue age: max(now - set time, 0), a NaN gives 0.
-float StateAge(const uint8_t* o, AtRunEnv& env) {
-  const float set = ld<float>(o, 4);
-  const sf now = env.StateClock(o);
-  return float(fmax_sse(now - sf(set), sf(0.0f)));
-}
+// 0x3676910 StateValue set and 0x3676890 age (msm2/state_value.h) with the env's time source.
+void SetState(uint8_t* o, uint8_t v, AtRunEnv& env) { StateValueSet(o, v, env.StateClock(o)); }
+float StateAge(const uint8_t* o, AtRunEnv& env) { return StateValueAge(o, env.StateClock(o)); }
 
 // The rotation of a graph delta by the actor matrix's rows 0, 1, 2 in the three operand orders the code uses.
 Vec3 DeltaFirst(const AtGraphMotion& m, const float* M) {  // phase < 2 (0x12a31d3 ..)

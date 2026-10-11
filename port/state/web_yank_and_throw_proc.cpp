@@ -162,7 +162,7 @@ void AtProcStep(AndThrowProc& p, float dt, const AtProcGlobals& g, AtProcEnv& en
 }
 
 void AtBaseStep(AndThrowProc& p, float dt, AtProcEnv& env) {
-  env.SelfVfD0(p);
+  env.SelfVfD0(p, dt);
   env.SelfVfD8(p, dt);
   env.SelfVfF0(p);
   env.SelfVf108(p);

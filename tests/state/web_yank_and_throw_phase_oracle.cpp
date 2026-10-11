@@ -4,7 +4,7 @@
 // call each other (the dispatcher and the phase starts) run for real in the original. 0x3676910 / 0x3676890 (the StateValue), 0x3113c10, 0x3126910 and
 // 0x3128ae0 run for real (the clock 0x34588b0 is the stub). The original runs twice with the stack poisoned 0x55 / 0xaa and only the bits both runs agree
 // on are compared (world bytes and call logs).
-// Usage: state_web_yank_and_throw_phase_oracle <recordings> <test set> [cases]   (cases = 15 x the cases of each function)
+// Usage: state_web_yank_and_throw_phase_oracle <recordings> <test set> [cases]   (cases = 20 x the cases of each function)
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -43,7 +43,7 @@ enum Call : uint32_t {
 
 struct World {
   alignas(16) uint8_t proc[0x3a0], cache[0x330], actor[0x100], graph[0x100], entity[0x100], mi[0x318], wam[0x208], perk[0x40], c4[0x80], pk[0x40], shot[0x40], pickup[0x40],
-      comp[0x40], postMsg[0x200], cfg[0xe00], cfgEntries[8][0x10], clip[3][0x500], clipL[0x500], pose[0x20], bus[0x20], buttons[0x20], o130[0x20], o138[0x20], c228[0x40],
+      comp[0x40], vfo[0x100], postMsg[0x200], cfg[0xe00], cfgEntries[8][0x10], clip[3][0x500], clipL[0x500], pose[0x20], bus[0x20], buttons[0x20], o130[0x20], o138[0x20], c228[0x40],
       look[0x20], f0obj[0x20], mgr[3][0x80], posSelf[16], posEnt[16], line[2][0x80], pickupInfo[0x20], regObj[0x20], minfo[0x20];
 };
 struct Ctx {
@@ -56,7 +56,7 @@ struct Ctx {
   bool hasEntity, hasMi, hasWam, hasPerk, hasC4, hasPk, hasShot, hasPickup, hasComp, hasPose, hasC228, hasClipL, hasLine, hasObj, vf30, vfE0, vfF8, ready, objHas,
       pressed[8], clipOk[3];
   uint32_t salt, objFlags, perkClip;
-  float gt[2], gr, glen, rangeV, valueV, wamV, perkRate, tphase, tstate, clock, progress, v11609d0[2];
+  float gt[2], gr, glen, rangeV[10], valueV, wamV, perkRate, tphase, tstate, clock, progress, v11609d0[2];
   uint32_t buttonHash;
 } c;
 
@@ -136,7 +136,7 @@ MSABI void* s_cliplookup(void* reg, uint32_t h) { return need(reg == (void*)(img
 MSABI float s_range(void* actor, void* clip, uint32_t hash) {
   need(actor == c.w.actor);
   val(kRange), val(clipId(clip)), val(hash);
-  return c.rangeV;
+  return c.rangeV[clipId(clip)];
 }
 MSABI float s_value(void* actor, uint32_t hash, uint32_t z) { return need(actor == c.w.actor), val(kValue), val(hash), val(z), hash == 0xa166aa82 ? c.valueV : c.valueV * 0.5f; }
 MSABI void s_ctor(uint8_t* buf) { val(kCtor), std::memset(buf, 0, 0x108); }
@@ -274,7 +274,7 @@ struct Port final : AtPhaseEnv {
   uint8_t* ClipLookup(uint32_t h) override { return val(kClipLookup), val(h), clipFor(h); }
   float ConfigRange(const uint8_t* clip, uint32_t hash) override {
     val(kRange), val(clipId(clip)), val(hash);
-    return c.rangeV;
+    return c.rangeV[clipId(clip)];
   }
   float ConfigValue(uint32_t hash) override { return val(kValue), val(hash), val(uint32_t(0)), hash == 0xa166aa82 ? c.valueV : c.valueV * 0.5f; }
   void ClipEvents(const uint8_t* clip, uint32_t cls, float f2ac) override {
@@ -390,7 +390,7 @@ float rf(Rng& r) {
 int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Oracle& o = ts::Oracle::get();
-  const int n = argc > 3 ? std::atoi(argv[3]) : 15000000;
+  const int n = argc > 3 ? std::atoi(argv[3]) : 20000000;
   ts::Checker k{"state_web_yank_and_throw_phase_oracle"};
   Rng r(2026);
   const std::pair<uint32_t, const void*> patches[] = {
@@ -447,17 +447,23 @@ int main(int argc, char** argv) {
   auto o_108 = o.fn<MSABI void (*)(void*)>(0x12a6310);
   auto o_34 = o.fn<MSABI void (*)(void*)>(0x12a6780);
   auto o_36 = o.fn<MSABI void (*)(void*)>(0x12a6a30);
+  auto o_e0 = o.fn<MSABI bool (*)(void*, void*)>(0x12a6040);
+  auto o_e8 = o.fn<MSABI void (*)(void*)>(0x12a6060);
+  auto o_100 = o.fn<MSABI void (*)(void*, uint32_t)>(0x1299810);
+  auto o_138 = o.fn<MSABI void (*)(void*)>(0x12a6bc0);
+  auto o_148 = o.fn<MSABI void (*)(void*, uint32_t, uint32_t)>(0x12a6cd0);
   static Port port;
   static World start, want[2];
   static const char* names[] = {"phase step 0x12991d0", "reset 0x1299820", "begin yank 0x1299860", "end 0x1299c90", "start intro 0x129aa50", "yank step 0x129be90",
                                 "begin spin 0x129ab90", "spin step 0x129b420", "begin throw 0x129ae30", "throw step 0x129b9d0", "base vf27 0x12a5e70", "base vf30 0x12a6070",
-                                "base vf33 0x12a6310", "base vf34 0x12a6780", "base vf36 0x12a6a30"};
+                                "base vf33 0x12a6310", "base vf34 0x12a6780", "base vf36 0x12a6a30", "base vf28 0x12a6040", "base vf29 0x12a6060", "vf32 0x1299810",
+                                "base vf39 0x12a6bc0", "base vf41 0x12a6cd0"};
   int taken = 0;
   for (int i = 0; i < n; ++i) {
     World& w = c.w;
     for (size_t q = 0; q < sizeof(World); q += 8) put<uint64_t>(reinterpret_cast<uint8_t*>(&w) + q, r.next());
     uint8_t* p = w.proc;
-    const int fn = i % 15;
+    const int fn = i % 20;
     g.noPerkDebug = r.chance(8) ? 1 : 0;
     o.exe.ref<uint8_t>(0x99e8081) = g.noPerkDebug;
     c.hasEntity = r.chance(85), c.hasMi = r.chance(70), c.hasWam = r.chance(70), c.hasPerk = r.chance(60), c.hasC4 = r.chance(60), c.hasPk = r.chance(60), c.hasShot = r.chance(40);
@@ -468,10 +474,11 @@ int main(int argc, char** argv) {
     for (bool& b : c.clipOk) b = r.chance(80);
     c.buttonHash = uint32_t(r.next());
     c.gt[0] = rf(r), c.gt[1] = rf(r), c.gr = rf(r), c.glen = r.chance(10) ? rf(r) : float(1 + r.next() % 40) * 0.1f;
-    c.rangeV = rf(r), c.valueV = rf(r), c.wamV = r.chance(50) ? 0.125f : rf(r), c.perkRate = rf(r), c.tphase = rf(r), c.tstate = r.chance(30) ? 0.0f : rf(r);
+    for (float& f : c.rangeV) f = rf(r);
+    c.valueV = rf(r), c.wamV = r.chance(50) ? 0.125f : rf(r), c.perkRate = rf(r), c.tphase = rf(r), c.tstate = r.chance(30) ? 0.0f : rf(r);
     c.clock = rf(r), c.progress = r.chance(50) ? 0.001f : rf(r), c.v11609d0[0] = rf(r), c.v11609d0[1] = rf(r);
     // the instance
-    put64(p, fn == 12 ? vtStub : vtReal), put64(p + 0x10, w.actor), put64(p + 0xf0, w.cache);
+    put64(p, (fn == 12 || fn == 16 || fn == 17) ? vtStub : vtReal), put64(p + 0x10, w.actor), put64(p + 0xf0, w.cache);
     put<uint32_t>(p + 0x1c, uint32_t(r.next()));
     put<uint32_t>(p + 0x290, uint32_t(r.next() % 4));
     if (r.chance(10)) put<uint32_t>(p + 0x290, r.chance(50) ? 0u : uint32_t(r.next()) % 7);
@@ -485,6 +492,11 @@ int main(int argc, char** argv) {
     for (size_t o2 : {0x2a4u, 0x2a8u})
       if (r.chance(10)) put<uint32_t>(p + o2, 0x7149f2ca);
     if (r.chance(50)) put<uint32_t>(p + 0x398, 0x13);
+    if (r.chance(70)) put<uint32_t>(p + 0x38c, uint32_t(r.next() % 4));
+    if (r.chance(15)) put<float>(p + 0x34c, c.gt[0]);
+    if (r.chance(40)) {
+      put<float>(p + 0x314, r.chance(30) ? 0.0f : rf(r)), put<float>(p + 0x318, rf(r)), put<float>(p + 0x31c, r.chance(30) ? 0.0f : rf(r));
+    }
     if (r.chance(60)) p[0x2e0] = uint8_t(r.next() % 4);
     for (size_t o2 : {0x2d0u, 0x2d4u, 0x2d8u, 0x2dcu, 0x354u, 0x384u, 0x388u, 0x308u, 0x30cu})
       if (r.chance(30)) put<uint32_t>(p + o2, o2 >= 0x308 ? uint32_t(r.next()) | (r.chance(70) ? 1u : 0u) : r.chance(50) ? 0u : uint32_t(r.next()));
@@ -505,6 +517,8 @@ int main(int argc, char** argv) {
     put64(w.pose, c.poseVt), put64(w.f0obj, c.f0Vt);
     w.graph[0xa0] = r.chance(50), w.graph[0xa8] = r.chance(50);
     put<uint16_t>(w.actor + 0x88, r.chance(50) ? 0 : 1), put<uint16_t>(w.entity + 0x88, r.chance(50) ? 0 : 1);
+    for (size_t q : {0x95u, 0xb5u, 0xd5u})
+      if (r.chance(60)) w.vfo[q] = 0;
     if (r.chance(60)) w.mi[0x189] = 0;
     if (r.chance(60)) w.c4[0x4e] = 0;
     if (r.chance(60)) w.pickupInfo[0xa] = 0;
@@ -519,8 +533,23 @@ int main(int argc, char** argv) {
     }
     for (size_t o2 : {0x3f0u, 0x3f4u, 0x400u, 0x404u}) put<float>(w.clipL + o2, rf(r));
     for (int q = 0; q < 3; q++) put<float>(w.posSelf + q * 4, rf(r)), put<float>(w.posEnt + q * 4, r.chance(30) ? *reinterpret_cast<float*>(w.posSelf + q * 4) : rf(r));
+    if (r.chance(50)) p[0x2c8] = 0;
+    const bool zeroRate = fn == 7 && r.chance(8);
+    if (zeroRate) {  // the spin step's new rate ((dt * speed - rest) + dt * speed) / dt is exactly 0: dt 0.25, speed 1, rest 0.5, no release, no end
+      c.hasEntity = true;
+      put<uint32_t>(p + 0x308, ld<uint32_t>(p + 0x308) | 1u);
+      w.graph[0xa0] = 0;
+      p[0x39d] &= 0xfc, p[0x39c] |= 0x80;
+      put<uint32_t>(w.cfg + 0xd24, 100);
+      put<float>(w.cfg + 0xd28, 1.0f), put<float>(p + 0x394, 0.0f), put<float>(p + 0x364, 1.0f);
+      put<uint32_t>(p + 0x38c, 0);
+      for (bool& b : c.pressed) b = false;
+      for (bool& b : c.clipOk) b = true;
+      while (clipFor(handleFor(0x7777)) == nullptr) c.salt++;
+      for (int q = 0; q < 3; q++) put<float>(w.clip[q] + 0x400, 1.0f), put<float>(w.clip[q] + 0x3f0, 0.5f);
+    }
     start = w;
-    const float dt = r.chance(80) ? rpos(r) * 0.02f : rf(r);
+    const float dt = zeroRate ? 0.25f : r.chance(80) ? rpos(r) * 0.02f : rf(r);
     auto runOriginal = [&]() {
       switch (fn) {
         case 0: o_phase(p, dt); break;
@@ -538,6 +567,11 @@ int main(int argc, char** argv) {
         case 12: o_108(p); break;
         case 13: o_34(p); break;
         case 14: o_36(p); break;
+        case 15: val(uint8_t(o_e0(p, w.vfo))); break;
+        case 16: o_e8(p); break;
+        case 17: o_100(p, p[0x2c8]); break;
+        case 18: o_138(p); break;
+        case 19: o_148(p, uint32_t(p[0x2c9] % 5), p[0x2ca]); break;
       }
     };
     for (int run = 0; run < 2; run++) {
@@ -570,6 +604,11 @@ int main(int argc, char** argv) {
       case 12: WebYankBaseVf108(wp, g, port); break;
       case 13: WebYankBaseVf34(wp, g, port); break;
       case 14: WebYankBaseVf36(wp, g, port); break;
+      case 15: val(uint8_t(WebYankBaseVfE0(w.vfo))); break;
+      case 16: WebYankBaseVfE8(wp, port); break;
+      case 17: WebYankBaseVf100(wp, p[0x2c8], port); break;
+      case 18: WebYankBaseVf138(wp, port); break;
+      case 19: WebYankBaseVf148(wp, uint32_t(p[0x2c9] % 5), p[0x2ca], port); break;
     }
     std::vector<uint8_t> a(sizeof(World)), b(sizeof(World));
     const uint8_t *w0 = reinterpret_cast<const uint8_t*>(&want[0]), *w1 = reinterpret_cast<const uint8_t*>(&want[1]), *wpb = reinterpret_cast<const uint8_t*>(&w);

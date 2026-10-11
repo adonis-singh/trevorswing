@@ -175,7 +175,7 @@ MSABI uint32_t s_buttonHash(void*, uint32_t slot) { return val(kButtonHash), val
 MSABI void s_wamEnd(void* o) { need(o == c.w.wamUser), val(kWamEnd); }
 MSABI void s_wamCarry2(void* o, void* e, uint32_t loc, float v) { need(o == c.w.wamUser), val(kWamUserCarry), val(uint8_t(e == c.w.entity)), val(loc), val(v); }
 MSABI uint32_t s_11606f0(void* loc) { return val(k11606f0), val(int(reinterpret_cast<uint8_t*>(loc) - c.w.proc[0])), c.locB * 7u; }
-MSABI void s_vfD0(void* self) { val(kVfD0), val(which(self)); }
+MSABI void s_vfD0(void* self, float dt) { val(kVfD0), val(which(self)), val(dt); }
 MSABI void s_vfD8(void* self, float dt) { val(kVfD8), val(which(self)), val(dt); }
 MSABI void s_vfF0(void* self) { val(kVfF0), val(which(self)); }
 MSABI void s_vf108(void* self) { val(kVf108), val(which(self)); }
@@ -324,7 +324,7 @@ struct Port final : AtProcEnv {
   void WamUserEnd() override { val(kWamEnd); }
   void WamUserCarry(const uint8_t* e, uint32_t loc, float v) override { val(kWamUserCarry), val(uint8_t(e == c.w.entity)), val(loc), val(v); }
   uint32_t LocId11606f0(AndThrowProc& p) override { return val(k11606f0), val(int(p.b - c.w.proc[0]) + 0x100), c.locB * 7u; }
-  void SelfVfD0(AndThrowProc& p) override { val(kVfD0), val(which(p.b)); }
+  void SelfVfD0(AndThrowProc& p, float dt) override { val(kVfD0), val(which(p.b)), val(dt); }
   void SelfVfD8(AndThrowProc& p, float dt) override { val(kVfD8), val(which(p.b)), val(dt); }
   void SelfVfF0(AndThrowProc& p) override { val(kVfF0), val(which(p.b)); }
   void SelfVf108(AndThrowProc& p) override { val(kVf108), val(which(p.b)); }

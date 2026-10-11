@@ -76,10 +76,10 @@ hook wat_motion 425ee0
   callers 12a3070-12a3920
   post out @rdx 0x20
 hook wat_gtime 28cc750
-  callers 12a3070-12a3920 12989c0-1298be3
+  callers 12a3070-12a3920 12989c0-1298be3 1299820-1299cf9 129aa50-129c088 12a5e70-12a6b76
   post regs
 hook wat_grate 28cc700
-  callers 12a3070-12a3920 12989c0-1298be3
+  callers 12a3070-12a3920 12989c0-1298be3 1299820-1299cf9 129aa50-129c088 12a5e70-12a6b76
   post regs
 hook wat_129a670 129a670
   callers 12a3070-12a3920 12989c0-1298be3
@@ -98,3 +98,36 @@ hook wat_loc_a 1160180
 hook wat_loc_b 11602a0
   callers 12a28c0-12a2a90 1298330-129841b
   post id [rax] 4
+# 7. (round six) The engine answers the phase machine takes (port/state/web_yank_and_throw_phase.cpp; callers = AndThrow's phase functions 0x1299820-0x1299cf9 and
+# 0x129aa50-0x129c088 and the yank base's 0x12a5e70-0x12a6b76): the graph's length (0x28cc330), the clip the graph holds for a class (0x28cc1a0) and the clip
+# a request made (0x28b6720: +8 flags, +0x1e, +0x3f0, +0x3f4, +0x400 length, +0x404 rate), the entity-config answers (0x3257000 range, 0x3256ed0 value), the hero
+# config record (0x10b7370: +0xd14 .. +0xd38 and the array at +0xd08), the held-button answers (0x1056720) and the WAM value (0x102e770).
+hook wat_p_len 28cc330
+  callers 1299820-1299cf9 129aa50-129c088 12a5e70-12a6b76
+  post regs
+hook wat_p_clipof 28cc1a0
+  callers 1299820-1299cf9 129aa50-129c088 12a5e70-12a6b76
+  pre  regs
+  post regs
+hook wat_p_clip 28b6720
+  callers 1299820-1299cf9 129aa50-129c088 12a5e70-12a6b76
+  pre  regs
+  post clip [rax] 0x420
+hook wat_p_range 3257000
+  callers 1299820-1299cf9 129aa50-129c088 12a5e70-12a6b76
+  pre  regs
+  post regs
+hook wat_p_value 3256ed0
+  callers 1299820-1299cf9 129aa50-129c088 12a5e70-12a6b76
+  pre  regs
+  post regs
+hook wat_p_cfg 10b7370
+  callers 1299820-1299cf9 129aa50-129c088
+  post cfg [rax+0xd00] 0x60
+hook wat_p_pressed 1056720
+  callers 1299820-1299cf9 129aa50-129c088
+  pre  regs
+  post regs
+hook wat_p_wam 102e770
+  callers 129aa50-129c088
+  post regs
