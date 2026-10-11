@@ -10,6 +10,12 @@ target_include_directories(padscript_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR
 target_link_libraries(padscript_host PRIVATE msm2port)
 add_test(NAME padscript_host COMMAND padscript_host ${CMAKE_SOURCE_DIR}/harness/pads/testset/peter_ground.pad)
 if(NOT CMAKE_CROSSCOMPILING)
+  # The bot host without a game: the wall stick and a thrown synced guest (enemy_host.cpp).
+  add_executable(enemy_host enemy_host.cpp ${MSM2HOST}/enemy.cpp)
+  target_include_directories(enemy_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
+  target_link_libraries(enemy_host PRIVATE tse_traversal)
+  add_test(NAME enemy_host COMMAND enemy_host ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
+                                   ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   add_executable(camera_seed_oracle camera_seed_oracle.cpp ../math/pe.cpp)
   target_include_directories(camera_seed_oracle PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(camera_seed_oracle PRIVATE tse_traversal swingoracle)

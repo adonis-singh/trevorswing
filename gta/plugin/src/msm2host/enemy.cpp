@@ -697,6 +697,16 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                     p = p + Vec3{b.world.r[0].x, b.world.r[0].y, b.world.r[0].z} * r.t.x +
                         Vec3{b.world.r[1].x, b.world.r[1].y, b.world.r[1].z} * r.t.y +
                         Vec3{b.world.r[2].x, b.world.r[2].y, b.world.r[2].z} * r.t.z;
+                    // ... and its turn: the next frame's motion is in the turned basis (QuatToMat(root q) * frame).
+                    const msm2::Mat3 turn = msm2::QuatToMat(r.q);
+                    Vec3 rows[3];
+                    for (int i = 0; i < 3; ++i) {
+                        const Vec3& t = turn.r[i];
+                        rows[i] = {t.x * b.world.r[0].x + t.y * b.world.r[1].x + t.z * b.world.r[2].x,
+                                   t.x * b.world.r[0].y + t.y * b.world.r[1].y + t.z * b.world.r[2].y,
+                                   t.x * b.world.r[0].z + t.y * b.world.r[1].z + t.z * b.world.r[2].z};
+                    }
+                    for (int i = 0; i < 3; ++i) b.world.r[i] = {rows[i].x, rows[i].y, rows[i].z, 0.0f};
                     SetPos(b.world, p);
                 }
                 b.clipT += dt;
