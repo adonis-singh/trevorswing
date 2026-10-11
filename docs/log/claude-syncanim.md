@@ -6,54 +6,50 @@ proven by an exe oracle and by a replay of the recorded manager images. Offline 
 
 ## Handoff
 
-(branch claude-syncanim, commits bdc2bdbfc..HEAD; offline: no game, no harness; 2026-10-11)
+(branch claude-syncanim; offline: no game, no harness; 2026-10-11, second session)
 
 Ported (exe oracle = the original function(s) from Spider-Man2.exe next to the port on the same fake objects, every engine call a
-logging stub, the manager and every fake object compared byte for byte plus the call logs and return values; 1,000,000 cases each;
-0 mismatches; mutants in data/scratch/claude-syncanim/mut_*.txt run by mut.py, all caught except equivalents listed below):
+logging stub, the manager and every fake object compared byte for byte plus the call logs and return values). Counts are from
+`syncanim_participants_oracle ... 1000000` (4,063,936 checks, 0 mismatches over 1,000,000 cases of 31 functions, about 33,000 each);
+mutants in data/scratch/claude-syncanim/mut_*.txt run by mut.py.
 
-| function | RVA | oracle | cases | checks | mutants |
-|---|---|---|---|---|---|
-| anchor solve SolveAnchor | 0x36a25d0 | syncanim_anchor_solve_oracle | 1,000,000 (699,729 of them this function) | 3,200,208 (all four functions) | 33 caught of 44; the 11 left are equivalents (see Findings) |
-| sync joint matrix cache SyncMatrix | 0x36a0180 | same | 100,105 | | |
-| tags on a graph ApplyTags | 0x369d460 | same | 100,063 | | |
-| anchor modifier step ModifierStep | 0x369be80 | same | 100,103 | | |
-| lookups / flags: FindParticipant, MarkGuestDone, MarkPendingJoin, IdAt, Rate, Locator, XformCopyOf, IsPlaying | 0x369e370, 0x369e3f0, 0x36a10e0, 0x36a0940, 0x36a0970, 0x36a0c00, 0x36a0c80, 0x36a0d30 | syncanim_participants_oracle (20 functions) | 1,000,000 (about 50,000 per function) | 4,099,660 (all 20) | 29 caught of 31 for the batch before the next rows (2 equivalents); 13 / 13 locators; 6 / 6 AddTag; 12 / 12 Update; 10 / 10 ClampGuestTime, CopyRates |
-| Allows, WindowOpen | 0x36a0db0, 0x36a1040 | same | | | |
-| Release, QueueAnchor, Retime | 0x369e170, 0x369d610, 0x369e130 | same | | | |
-| SelectAnchor, ApplyPending | 0x36a3a10, 0x36a2290 | same (0x369e430 is a logging stub) | | | |
-| UpdateLocators (with the closure 0x369cad0) | 0x36a42f0 | same | | | |
-| AddTag | 0x369ce70 | same | | | |
-| ClampGuestTime, CopyRates | 0x36a2140, 0x36a3be0 | same | | | |
-| Update (orchestration only) | 0x36a3d60 | same; 0x369ee00, 0x369d6b0, 0x36a4db0, 0x36a4530 and the manager's vf +0x50 are logging stubs | | | |
+| function | RVA | oracle | mutants |
+|---|---|---|---|
+| anchor solve SolveAnchor, SyncMatrix, ApplyTags, ModifierStep | 0x36a25d0, 0x36a0180, 0x369d460, 0x369be80 | syncanim_anchor_solve_oracle (1,000,000 cases, 3,200,208 checks) | 33 of 44, 11 equivalent (first session) |
+| lookups and flags, Allows, WindowOpen, Release, QueueAnchor, Retime, SelectAnchor, ApplyPending, UpdateLocators, AddTag, ClampGuestTime, CopyRates | 0x369e370 .. 0x36a3be0 | syncanim_participants_oracle | first session |
+| Update (orchestration: now with the real HostPick, ClipRanges, UpdateParticipant; PlaceGuest, FinishParticipant, vf +0x50 still logging stubs) | 0x36a3d60 | same | first session |
+| event list: EventTime, FindLastEvent, FindEvent, FirstEventTime | 0x3257200, 0x32577b0, 0x3256da0, 0x3257960 | same (own cases, NaN / boundary sampled) | with the clip ranges |
+| QueueAnchorEvent (an event's anchor change) | 0x36a1ef0 | same | with the clip ranges |
+| ClipRanges | 0x369e430 | same | 61 of 62 caught; c29 (operand order of one product whose NaN payload never reaches an output) is equivalent |
+| HostPick | 0x369ee00 | same (0x36a1160 is a logging stub) | with the clip ranges |
+| Start, AddGuest, Join | 0x369cc80, 0x369cf80, 0x369d2e0 | same | 20 of 20 |
+| UpdateParticipant | 0x369d6b0 | same (own cases and through Update) | 35 of 38; p38 is a no-op, p28 swaps the operands of one product (NaN payload only), p25 (the `>` boundary) was caught after the oracle's range answer was made to equal a clip time |
 
-Replay: `syncanim_sam_solve_replay` runs the port's SolveAnchor on every recorded pre image of the sam_solve hook in
-dev/enemyreact-2 / -5 / -6 and compares the whole 0xcb0-byte post image: 1421 + 1626 + 1241 = 4288 calls, 13,927,424 bytes compared, 0
-mismatches (anchor modes seen 0 x1495, 1 x240, 2 x1593, 4 x743, 5 x217; modes 3 and 7 are only in the oracle). What the recordings do not
-hold: the engine. The replay answers the sync joint matrix lookup from the post image (the cache moved to a new participant: lookup
-succeeds and the answer is the post image's +0xbc8 cache; else the lookup fails and the identity is written), the owner entity with a
-zeroed record (the recorded owner pointer is put back before comparing) and no anchor modifiers. All 4288 recorded anchors equal the port's
-unmodified solve, so the recordings hold no active anchor modifier; the modifier loop is covered by the oracle only.
+The oracle's world gives the event list (20 events of 0x20 bytes with their definitions, sorted and unsorted, NaN times), the
+reflection event objects (three classes; kind / mode / host and the two pointers a SetAnchorType event holds), the root pose, the
+manager's own owner entity as an Entity answer now and then (the `ent == owner` branches), clip times equal to the 0.05 boundary of
+0x36a1ef0 and to the manager's times. Cases force the owner's actor object alive where the exe dereferences it unchecked (HostPick,
+0x3257960, ClipRanges through its anchor event, UpdateParticipant): the exe faults there when the object is dead.
 
-Not ported (what each needs is in "Host interface" below): the start 0x369cc80, add 0x369cf80, join 0x369d2e0 (and 0x369d32e / 0x369d443
-chunks), the participants' clip ranges 0x369e430 (2399 bytes, the clip events), the host pick 0x369ee00 with 0x36a1160 (1712 bytes) and
-0x36a18a0, the participant transform update 0x369d6b0 with the manager's vf +0x58 / +0x60, 0x36a4530 with 0x369dcf0 (push-apart, reads .data
-tunables 0x14a34dbcc .. dd4), 0x36a4db0, 0x36a1ef0, the motion 0x369f210 (and so no motion replay), 0x369dcf0, 0x36a3be0's siblings. The
-update replay was not done: without those callees the update's post image cannot be reproduced (the update rewrites +0x11c .. +0x38c of every
-record through them); the solve replay is the replay of the update's anchor.
+Replay: `syncanim_sam_solve_replay` (first session): 1421 + 1626 + 1241 = 4288 calls of dev/enemyreact-2 / -5 / -6, 13,927,424 bytes
+compared, 0 mismatches (anchor modes seen 0, 1, 2, 4, 5). The update replay, the motion replay and the start replay are NOT done
+(see "Not done" below).
+
+Not done: PlaceGuest 0x36a4db0, FinishParticipant 0x36a4530 with 0x369dcf0 (push-apart, .data tunables 0x14a34dbcc .. dd4), the
+orientation hints 0x36a1160 with 0x36a18a0, the motion 0x369f210 (572 decompiled lines) and the three game virtuals the update calls
+(SyncedAnimManagerGame vf10 0x16ec2b0 per participant, vf11 0x16ec510, vf12 0x16ec580: the hero / enemy specific ground adjustment of the
+shift and the transform translation, 354 instructions with several gameplay components). Without those the update's post image cannot be
+reproduced, hence no update replay. What the recordings hold for the update (dev/enemyreact-2 / -5 / -6, 4,288 calls): every manager has
+2 participants, flags (0xc8c) never with bit 1, no pending change, so HostPick, ClipRanges and the orientation hints are not reached by the
+recorded updates; none of the recorded participants has the pending-join flag 0x20. The recorded sam_start2 pairs (47 + 64) end in the
+update, so they need the same functions; sam_add holds only the pre image of the Prius (no post image), so add has no replay at all.
 
 Rerun (worktree, `ulimit -c 0` first):
 `tools/configure.sh "$PWD"; cmake --build build --target syncanim_anchor_solve_oracle syncanim_participants_oracle syncanim_sam_solve_replay -- -j 8`
 `build/tests/syncanim/syncanim_anchor_solve_oracle data/recordings tests/testset.txt 1000000`
 `build/tests/syncanim/syncanim_participants_oracle data/recordings tests/testset.txt 1000000`
 `build/tests/syncanim/syncanim_sam_solve_replay data/recordings dev/enemyreact-2 dev/enemyreact-5 dev/enemyreact-6`
-(the oracles ignore the recordings argument; `DBG=1` prints the first mismatching cases.) Each oracle takes about 4 s per 1,000,000 cases.
-
-Next steps: (1) the host pick 0x369ee00 and the clip ranges 0x369e430 need the engine's clip event iterator (0x3a79670 / 0x3a7afd0 /
-0x3a798f0 / 0x309fe10 / 0x30a38f0): add an `Env` call per event batch (events of a type hash over a clip range: time and payload), then
-port 0x36a1160 / 0x36a18a0 which they call; (2) 0x369d6b0 over the manager's vf +0x58 / +0x60 (read the vtable data/re/vtables.tsv for
-class SyncedAnimManagerGame); (3) 0x36a4530 with 0x369dcf0 and 0x36a4db0; (4) start 0x369cc80 (calls the above) and the motion 0x369f210;
-(5) a replay of the whole update once (1)..(3) exist.
+(the oracles ignore the recordings argument; `DBG=1` prints the failing cases, `TRACE=1` each case before it runs.) About 5 s per 1,000,000 cases.
 
 ## Notes
 
