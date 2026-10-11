@@ -192,7 +192,7 @@ Calls (SyncedEnv):
   `ConfigRange(entity, owner record, 0x5dd4e5a5)` 0x3257000, `RootDelta(comp, block, t0, t1)` 0x28cbd60 (fills the participant's 0x78-byte block at +0x228),
   `ParticipantReady` / `AdjustParticipant` = SyncedAnimManagerGame vf11 / vf12 (0x16ec510, 0x16ec580; the manager's +0x58 / +0x60), `AppendEntry(prius)`
   0x38d0920 + 0x38d0c60 (the guest list of a SyncedAnimManagerGamePrius: 0x18-byte entries).
-- Anchor modifiers: `IterBegin / IterNext` 0x29be8a0 / 0x29be600 over the owner's components of class 0xc24ea60, `ModifierInit / ModifierSolve` (their vf +0x58 / +0x60).
+- Anchor modifiers: `IterBegin / IterNext` 0x29be8a0 / 0x29be600 over the owner's components of class 0xc24ea60, `ModifierInit / ModifierSolve` (their vf +0x58 / +0x60). Hosted for SAAMFixedDistance since the finisher round nine (HostSyncedAnim::addFixedDistance, port/syncanim/modifier.cpp; docs/log/claude-finisher.md): CarryUp is the only move of the install that creates one. The camera's anchor is not +0xc08 but `SyncAnchor` (0x36a0340, port/syncanim/sync_anchor.cpp), `HostSyncedAnim::syncAnchor`.
 - Game virtuals (ported, third session: port/syncanim/game.cpp, finish.cpp): FinishParticipant, PushApart (its tunables are `SyncedEnv::push`: the host reads
   .data 0xa34dbcc / dd0 / dd4 from the install), OnParticipant (vf10), ParticipantReady (vf11) and AdjustParticipant (vf12) are functions of the port, no
   longer Env calls. Their engine calls are Env calls the host answers: `StateDt(m)` 0x29ba820 (the sim dt times the manager's +0x18), `ActorPosition(m)`
