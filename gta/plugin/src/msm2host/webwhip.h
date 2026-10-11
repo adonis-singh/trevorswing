@@ -11,9 +11,9 @@
 // Every Env answer is either the host's (the hero's and the ped's matrices from the frame and the World; the ported state machine's own bytes) or named STAND-IN in
 // webwhip.cpp; the list (what MSM2 answers that the host does not, and what we do instead):
 // - The anim graph: the clips WebSling_Spin_Yank_Whip / _Throw_Whip (and the unperked pair) are not baked (data/msm2/anim/peter/animset_classes.json), so the
-//   graph is a clock (WhipClock): a request starts a clip of the class's length, the length and the event times of the clip config are numbers fitted to the
-//   takes dev/whip-2 .. whip-4 (phase 2 about 0.35 s, phase 4 about 3.9 s); the host's SwingAnim plays nothing until the clips are baked and requested through
-//   requestedClasses().
+//   state's graph is a clock: a request starts a clip of the class's length, and the length and the event times of the clip config are numbers fitted to the
+//   takes dev/whip-2 .. whip-4 (phase 2 about 0.35 s, phase 4 about 3.9 s). The requests are made of the hero's real graph as well (WebWhipFrame::graph): nothing plays
+//   until the clips are baked, and then the clip's own duration replaces the fitted length.
 // - The target's side: MSM2's MeleeInteractable / WebAttachedMotion / BotStateWebYankAndThrow / BehaviorWebYankAttached on the ped (nothing records them) is a
 //   plain record (MeleeRecord) the state's calls fill; the ped's weapon leaves its hand when the state's hit test succeeds (World::disarmPed), flying to the hero.
 // - The reaction record (HitReactGame 0xadf08f0, the choice of kind 0x13): an armed ped answers kind 0x13 and the AndThrow descriptor.
@@ -27,9 +27,11 @@
 #include "msm2/transition_window.h"
 #include "traversal.h"
 
-namespace msm2host {
+namespace msm2::animgraph {
+class Graph;
+}
 
-class SwingAnim;
+namespace msm2host {
 
 // The host's calls the state makes outside its own words (Ported).
 struct WebWhipHooks {
@@ -49,6 +51,8 @@ struct WebWhipFrame {
     Mat4 hero{};  // the actor matrix (feet origin, scale 1)
     World* world = nullptr;
     WebWhipHooks* hooks = nullptr;
+    // The hero's anim graph: the state's clip requests are made of it too, and play once the clips are baked (a class it lacks is skipped); null in the offline test.
+    msm2::animgraph::Graph* graph = nullptr;
 };
 
 class HostWebWhip {

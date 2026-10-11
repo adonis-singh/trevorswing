@@ -4320,6 +4320,7 @@ private:
         f.hero = xf_;
         f.world = world_;
         f.hooks = &webWhipHooks_;
+        f.graph = &anim_.heroGraph();
         return f;
     }
     void webWhipEnter() {
