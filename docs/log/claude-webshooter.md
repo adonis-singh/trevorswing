@@ -16,6 +16,10 @@ All oracles are the original from Spider-Man2.exe next to the port, callees stub
 | HeroStateStationaryFire processor (OnEnter, OnExit, vf15, clip test, batch) and Local (vf10, OnEnter, OnExit, vf12, batch A 0x1372400, batch B 0x13726d0) | 0x13710e0 .. 0x13726d0 | state_stationary_fire_oracle (11 functions per case) | 1M | 68M | 22 + 18 + 15 (B1 and B16 equivalent, see below) |
 | WeaponWebShooter vf92 (fire input word, tap hold) | 0x1886a60 | state_web_shooter_input_oracle | 1M | 3M | 7/7 |
 | HeroWeaponManagerLocal accessors: mode 0x115c140, set mode 0x115cb90, override 0x115cbb0 / 0x115b440, state 0x115ca20, 0x115d990, fire done 0x115e0e0, ready 0x115dd50, can-fire vf+0x108 0x115ab10, slot select 0x115db00, firing component tests 0x115c720 / 0x115dfb0 / 0x115e000 (+0x146f8c0) | as listed | state_weapon_manager_oracle (13 functions per case) | 1M | 35M | 15/15 |
+| BasicShotMotion::IssueCollision (the flight's ray + sweeps; vtable slot 46) | 0x361a0a0 | shot_collision_oracle | 1M | 2M | 26/30 (C15, C17, C20, C30 equivalent: the value is only compared against 1e-4, NaN payloads and operand orders cannot reach it) |
+| HomingShotMotion vf53 (ShotMotionWebShooter's per-frame step: homing aim point, speed, steering, breakoff) | 0x3624b50 | shot_homing_oracle (Normalize, AngleBetween, SlerpDir, LinearStep real) | 1M | 2M | 33/50 (17 not caught, see Round three: 15 equivalent by reachability, H21 / H43 need an exact float boundary not reachable by sampling) |
+| ShotMotionWebShooter vf60 (aim offset in the target's frame, 3x3 inverse real) | 0x1666be0 | shot_aim_offset_oracle | 1M | 2M | 18/20 (A18 equivalent: the unused matrix w; A19 invalid) |
+| IssueCollision replay on dev/webshot-1 | | shot_collision_replay | 33 flight frames, 66 queries | 297 | |
 | RB web shooter weapon / trigger / shot / ammo configs from the install | configs/equipment/wpn_web_shooter_weapon.config, ...wpn_web_shooter_ammoitem.config | state_weapon_config (prints them; no oracle: nothing recorded to compare) | | | |
 | AirFire step rows from the install | HeroGadgetConfig.AirFireData | state_air_fire_config (prints the rows) | | | |
 
@@ -35,9 +39,8 @@ NOT PORTED (what remains, exactly):
 - HeroWeaponStateIdleReady / Firing (processor and Local; OnEnter 0x146ec80 814 B, OnExit 0x146ea70 527 B, batch 0x146eff0 with 0x1470ff0 / 0x14702a0 1774 B / 0x1470990 1173 B, Local 0x14713b0 /
   0x1471710 / 0x14712b0, IdleReady 0x1471cd0 / 0x1471e30): read for the recon only.
 - The ammo / charge bookkeeping (GadgetItemComponentAmmoPrius: MaxAmmo 8, recharge): the component and its recharge update were not located; the config values are in state_weapon_config.
-- The whole shot stack (ShotWebShooter vf0 / vf10 / vf26 / vf27 / vf29 / vf30 / vf48, ShotMotionWebShooter vf18 / vf27 / vf31 / vf51 / vf60, HomingShotMotion vf18 / vf20 / vf53 / vf60 / vf61,
-  VariableSpeedShotMotion vf51 / vf58, BasicBullet vf10): nothing ported. Its static call lists are almost all virtual (no direct world-query callees), so the sweep's kind was not
-  determined offline.
+- The shot stack except the flight step (round three): not ported are ShotWebShooter vf0 / vf10 / vf26 / vf27 (a message dispatcher) / vf30 / vf48 (the hit), ShotMotionWebShooter vf18 / vf27 / vf31 / vf51,
+  HomingShotMotion vf18 / vf20 / vf59 / vf60 / vf61 and its update fn_3625d60, VariableSpeedShotMotion vf51 / vf58, BasicBullet vf10, the batch 0x361c210 (a loop: vf46 per motion), fn_362aa10, fn_362a770.
 
 ## 10-10 TM +0x688 / +0x690 / +0x698
 
@@ -179,3 +182,48 @@ re/specs/gadgets/shot.spec + the state spec, peter_motorpool, 7386 frames at 60 
   0x3734a16, in WeaponBase).
 - hit_packet (0x69bdc0, the melee manager's packet to a target's HitReactGame) never ran: the shot's hit does not go
   through it. Where the web status goes is in shot_vf48's dumps (this 0x200, its argument 0x300, pre and post).
+
+## 2026-10-11 Round three: the flight (claude-webshooter, after the take dev/webshot-1)
+
+Commits 3de0e6417 .. (this branch). Files: port/include/msm2/shot_motion.h, port/shot/{shot_collision,homing_step,aim_offset}.cpp, tests/shot/*.
+
+What the take showed about the flight (all from data/recordings/dev/webshot-1, hooks of re/specs/gadgets/shot.spec; python scratch extract in data/scratch/claude-webshooter/take.pkl):
+- One web shot is ONE pooled shot object + ONE pooled motion object (the addresses repeat shot after shot). Per shot: bullet_vf10 / shot_vf0 / shot_vf10 / shot_vf26, motion_vf18, homing_vf18, motion_vf51,
+  homing_vf53 (first step, spawn frame), then every flight frame: motion_vf60, homing_vf53, then the batch 0x361c210 (a job-thread loop: for each motion with +0x25 bit 0 and not bit 1, vf +0x170 = IssueCollision(dt * [motion+0x18]))
+  issues the ray (return 0x361a2a6) and the sphere sweep (0x361a342). The hit frame: motion_vf60, motion_vf27 (xmm1 -0.054, the hit time), motion_vf31 (xmm1 0.1), shot_vf27(this, 0xd930bcb2, payload)
+  (SimpleShot::vf27 0x36152c0 is a message dispatcher: hash 0xd930bcb2 / 0x98901568 tail-jump to vf +0x78, 0xf22f9cd1 calls vf +0x168, 0x54f0dd06 calls vf +0x170), shot_vf48, homing_vf53.
+- IssueCollision: BasicShotMotion::IssueCollision(float) (the string is in the binary). radius (+0x18c) is 0 and radiusImpact (+0x190) 0.1 for the web shot: the main query is the RAY (-> +0x164), the impact query the SPHERE
+  SWEEP radius 0.1 (-> +0x160); the +0x178 "extra" pair (+0x180 / +0x184) is off. Replay: shot_collision_replay (below).
+- The handles the batch writes (+0x160 / +0x164) are consumed and reset to 0xffff between motion_vf60 and homing_vf53 of the next frame (homing_vf53's image has 0xffff, vf60's has the handles): the consumer (HomingShotMotion's
+  update fn_3625d60 -> vf59 / vf60 / vf61, fn_362af10) is not ported.
+- Corrections: the spec hook "shot_vf29 1692540" is ShotWebShooter vf30 (vf29 is 0x16921c0); homing_vf53's 0x300-byte dump does not cover the fields it uses (+0x328 .. +0x3ca) and motion_vf60's output (+0x338) is outside it too.
+  vf53 changes only +0x19c / +0x1a0 / +0x1a4 inside the dump (the steered velocity, 29-31 of 37 calls).
+
+Ported, each with an exe oracle (the original from Spider-Man2.exe mapped beside the port, every MSM2 callee a logging stub answered identically on both sides, arguments compared by bits, the whole motion block compared):
+- IssueCollision 0x361a0a0: shot_collision_oracle, 1,000,000 cases, 2,000,000 checks, 0 mismatches. Sampling: the 1e-4 gates exactly and one ulp either side, pools of vectors where two sum orders disagree on the gate,
+  inf / NaN with different payloads, the vtable calls that rewrite their arguments (the port must use the rewritten values). Mutants (30): caught 26; C15 (max order of the extra length), C17 (aim + from), C20 (blend of the length)
+  and C30 (s * z) are equivalent because that length is only compared with 1e-4 (a NaN fails the compare either way) and the aim is finite when it passes. Rerun: build/tests/shot/shot_collision_oracle data/recordings tests/testset.txt 1000000.
+- HomingShotMotion vf53 0x3624b50: shot_homing_oracle, 1,000,000 cases, 2,000,000 checks, 0 mismatches, plus a NaN storm (6 % of cases: random NaN payloads and signs in the inputs). Mutants (50): caught 33. Not caught, and why: H3, H7, H12, H13, H20, H24,
+  H26, H31, H32, H34, H36, H42 (a commutative operation or a max whose NaN operand cannot reach the result: after the `dist >= 1e-4` gate the aim vector is finite; LinearStep never returns NaN), H29 ((d*d)*d = d*(d*d)), H35
+  (m2 > 0 always after the gate), H44 (the angle is never NaN: AngleBetween clamps through vmaxss), and two that need an exact float coincidence: H21 (the tiny-length branch `q < 1e-15` is unreachable after the 1e-4 gate) and H43 (the
+  angle exactly 0.001).
+- ShotMotionWebShooter vf60 0x1666be0: shot_aim_offset_oracle, 1,000,000 cases, 0 mismatches. Mutants (20): 18 caught, A18 equivalent (the identity's unused w), A19 not a real mutant (needs joint == 7).
+- Replay shot_collision_replay on dev/webshot-1 (build/tests/shot/shot_collision_replay data/recordings tests/testset.txt): for each of the 33 flight frames the motion image after that frame's homing_vf53 goes through IssueCollision; the recorded queries of the frame (q_ray 0x361a2a6,
+  q_sweep 0x361a342, in order by qpc) must be a ray then a sweep, and the bytes +0x160 +0x164 +0x180 +0x184 +0x1cc..+0x1d4 +0x235 must equal the next frame's motion_vf60 pre image. 957 bytes compared, 0 mismatches. What the next image supplies (circular, not independent):
+  the handles the world returned and the vf40 answer (+0x1cc); the shot's position (the queries' from) is not recorded. Not replayed: vf53 and vf60 (their inputs live beyond the 0x300 dump: +0x328..+0x3e0), 4 hit frames (no next image).
+  The pre/post images of homing_vf53 are therefore only usable for +0x19c..+0x1a4 and only if +0x358.. were known; the config values the step reads (HomingShotMotionPrius Breakoff* / HomingSpeedScale*) are loadable from the install but the motion's copy is unrecorded.
+
+Env semantics the host must supply (shot_motion.h): see "Host interface, round three" below.
+
+## Host interface, round three (the flight; adds to the sections above)
+
+Per flight frame, in MSM2's order, for one web shot (shot object + motion object are MSM2's; the host owns the answers):
+1. UpdateAimOffset (vf60): the target actor from the motion's handle (+0x328; the ped), its animated object (+0x5f flag, skinned / rigid joint matrices for the target's joint index +0x350: the host answers a joint's world translation),
+   else a named point of the actor (0x36b0b70(actor, hash +0x3d4)) with the optional +0x3dc lift, and the actor's world matrix ([actor]; null = identity). Output: the aim point in the ped's frame (+0x338). For a GTA ped: joint = the targeted bone, matrix = the ped's.
+2. HomingStep (vf53, xmm1 = dt): the target's matrix again, vf62 (AdjustTarget: a hook to change the aim point), the camera frustum test of the target (component 0xc2211e0 -> the camera table 0xa1967f0 -> 0x2c6e280 with the ped's bounds: "is the target on camera"), the shot's current position
+   (0x362aa10), the travel vector (vf45: -speed * direction, used for gravity compensation), and the actor / shot order stamps (0x28a6300, 0x29ba730: scheduling order). It steers +0x19c (the velocity) toward the aim point with the config's speed / turn rate / breakoff angle
+   and breaks off when the target leaves the camera for offCameraLimit seconds.
+3. IssueCollision (the batch, after the above): vf45 travel, shot owner (vf25) and the filter (vf28: layers, exclusions) for the request, vf40's segment end (position + velocity * dt), the Coll_IssueRay(from, end, kind 2) handle (-> +0x164) and the
+   Coll_IssueSweep(from, end, radius 0.1, kind 2) handle (-> +0x160); the host answers the two handles with the world's result next frame (Coll_GetResult 0x2beea10 -> hit list: position, normal, fraction, body, entity).
+The hit (not ported): motion_vf27 / vf31 and ShotWebShooter vf27 (message 0xd930bcb2) / vf48 on the hit frame; vf48 (1723 bytes) looks up 14 components of the hit actor (classes at .data 0xadf8f90, 0xc24ffc0, 0xb1eff90, 0xb87d740, 0xc205e40, 0xc1e5a70, 0xae64540, 0xad6ec60, 0xb6b9900),
+reads the config's 'Attack Delay' and builds messages with the hashes 0x21eb297b, 0x7ead9064, 0x216ac58e, 0x94edad0f, 0x5e8211fa, 0xc3272bc7 through 0x3093b20; the status build-up is in there, unread.
