@@ -292,4 +292,125 @@ void Vf14(Mover& m, PoseEnv& e) {
   if (e.Node()) e.SetNodeMatrix(out);
 }
 
+// ---- base vf13 and vf13 -------------------------------------------------------------------------------------------------------
+
+namespace {
+constexpr float kMirror = -1.0f;                          // .rdata 0x532da00: rows 0 and 2 of the clip's pose are negated
+constexpr uint32_t kVarLens = 0x3ea1c1a6;
+constexpr uint32_t kVarDof[4] = {0xa0757aad, 0x60dfabf9, 0x8c958e11, 0x59b59c47};  // a, b, c, d of 3392e40
+constexpr float kLensGain = 6.0f;                         // 0x40c00000, in 0x99be40's distance blend
+constexpr float kLensCap = FloatFromBits(0x3fdf66f3);     // 1.7453293
+constexpr float kHalf = 0.5f;
+
+// 0x3348c50 / 0x3348cf0: the cached component handle (+0x48 anim comp, +0x4c camera comp): resolved, else re-read from the component and resolved again.
+bool CachedHandle(Mover& m, size_t off, bool anim, Vf13Env& e) {
+  if (e.HandleValid(m.at<uint32_t>(off))) return true;
+  m.at<uint32_t>(off) = anim ? e.AnimCompHandle() : e.CamCompHandle();
+  return e.HandleValid(m.at<uint32_t>(off));
+}
+
+// QuatToMatrix4 with the translation row (p, 1) (0x3348d90).
+Mat4 StateMatrix(const float* s, size_t quat, size_t pos) {
+  Mat4 r = QuatToMat4({s[quat], s[quat + 1], s[quat + 2], s[quat + 3]});
+  r.r[3] = {s[pos], s[pos + 1], s[pos + 2], kOne};
+  return r;
+}
+}  // namespace
+
+void BaseVf13(Mover& m, float dt, Vf13Env& e) {
+  (void)dt;
+  if (m.at<uint8_t>(0xc3)) {
+    e.Unsupported("root-motion step (+0xc3)");
+    return;
+  }
+  if (!CachedHandle(m, 0x48, true, e)) return;  // no anim component: the function ends here
+  float s[16];
+  e.AnimState(s);
+  // 0x3348d90: (M1 * M2) * X, X = 0x3348e90 = the anchor (+0x54) moved by the offset (+0x94), without the hero-joint attachment
+  if (e.HeroAttached()) {
+    e.Unsupported("hero-joint attachment (+0x50)");
+    return;
+  }
+  Mat4 x = LoadMat(m, 0x54);
+  x.r[3].x = float(sf(m.at<float>(0x94)) + sf(x.r[3].x));
+  x.r[3].y = float(sf(m.at<float>(0x98)) + sf(x.r[3].y));
+  x.r[3].z = float(sf(m.at<float>(0x9c)) + sf(x.r[3].z));
+  x.r[3].w = kOne;
+  Mat4 pose = Mul(Mul(StateMatrix(s, 1, 5), StateMatrix(s, 9, 13)), x);
+  // 0x3348cf0 then the clip's lens variable
+  CachedHandle(m, 0x4c, false, e);
+  float v[4];
+  if (e.AnimVar(kVarLens, v)) e.SetCamLens(v[0]);
+  for (int r = 0; r < 3; r += 2) {  // the mirror: rows 0 and 2 times -1 (vmulps)
+    float* row = &pose.r[r].x;
+    for (int c = 0; c < 4; c++) row[c] = float(sf(kMirror) * sf(row[c]));
+  }
+  const bool active = e.CamActive();
+  float dof[4][4];
+  bool found[4];
+  for (int i = 0; i < 4; i++) found[i] = e.AnimVar(kVarDof[i], dof[i]);
+  if (active && found[0] && found[1] && found[2] && found[3]) {
+    if (e.SetDof(dof[0][0], dof[1][0], dof[2][0], dof[3][0])) m.at<uint8_t>(0xa9) = 1;
+  }
+  if (m.at<uint8_t>(0x110) && m.at<uint8_t>(0xc4)) {
+    e.Unsupported("smoothing against the previous matrix (+0xc4)");
+    return;
+  }
+  StoreMat(m, 0xd0, pose);
+  m.at<uint8_t>(0x110) = 1;
+  if (e.ClipFound(m.at<uint32_t>(0x114)) && (m.at<uint8_t>(0x124) || sf(0.0f) < sf(m.at<float>(0x120)))) {
+    e.Unsupported("explicit clip block (+0x114)");
+    return;
+  }
+  if (e.Node()) e.SetNodeWorld(pose);
+}
+
+void Vf13(Mover& m, float dt, Vf13Env& e) {
+  BaseVf13(m, dt, e);
+  const bool hero = e.HeroExists();
+  const bool target = e.TargetExists();
+  if (m.at<uint8_t>(0x2b9) == 0) {
+    if (e.ClipListConfig()) e.ReadClipList(m.b + 0x2c8);
+    m.at<uint8_t>(0x2b9) = 1;
+    if (m.at<uint8_t>(0x2f0) && hero) {
+      e.Unsupported("aim at the target (+0x2f0)");
+      return;
+    }
+  }
+  if (m.at<uint8_t>(0x2f0) && hero) {
+    e.Unsupported("aim at the target (+0x2f0)");
+    return;
+  }
+  if (m.at<uint8_t>(0x300) && hero && target) {
+    e.Unsupported("clamp (+0x300)");
+    return;
+  }
+  Vec3 drift;
+  if (hero && e.HeroDrift(&drift)) {  // the camera node moves by half the hero component's vector
+    const float* node = e.Node();
+    const Vec3 p = node ? Vec3{node[12], node[13], node[14]} : Vec3{FloatFromBits(0xc9800000), FloatFromBits(0xc9800000), FloatFromBits(0xc9800000)};
+    if (e.Node()) e.SetNodePosition({float(sf(drift.x) * sf(kHalf) + sf(p.x)), float(sf(drift.y) * sf(kHalf) + sf(p.y)), float(sf(drift.z) * sf(kHalf) + sf(p.z))});
+  }
+  float lens[4];
+  if (e.AnimVar(kVarLens, lens)) {
+    if (m.at<uint8_t>(0xa8) && e.OtherAnimComp()) {
+      float x = 0.0f, y = 0.0f;
+      e.GraphVar(0, &x);
+      e.GraphVar(1, &y);
+      const sf lo = lens[0];
+      if (lo < sf(m.at<float>(0x298))) {
+        const sf d = fabs_bits(sf(x) - sf(y));
+        lens[0] = float(fmin_sse(d * sf(kLensGain) * (sf(m.at<float>(0x298)) - lo) + lo, sf(kLensCap)));
+      }
+    }
+    m.at<float>(0x294) = lens[0];
+  }
+  if (e.Cfg2() && m.at<uint8_t>(0x3a0)) {
+    e.Unsupported("lens tweak (+0x3a0)");
+    return;
+  }
+  StoreMat(m, 0x168, NodeUnscaled(e.Node()));
+  if (e.DebugCfg()) e.Unsupported("debug matrix (.data 0xae73865)");
+}
+
 }  // namespace msm2::animcam

@@ -66,4 +66,36 @@ void BaseVf14(Mover& m, PoseEnv& e);
 // 0x99d0a0 (vf14) with 0x99e7c0: base vf14, the node matrix copied to +0x1a8, the lens, and the pull of the camera's aim toward the hero while +0xac < 1.
 void Vf14(Mover& m, PoseEnv& e);
 
+// ---- the pose: base vf13 0x3347ed0 and vf13 0x99be40 ---------------------------------------------------------------------------------
+// Domain of the port (every recorded update of dev/finisher-feel-3 is inside it; outside it the port stops with Unsupported() instead of guessing):
+// mover +0xc3 == 0 (no root-motion step), +0xc4 == 0 or +0x110 == 0 (no smoothing against the previous matrix), no explicit clip block (the clip id at +0x114
+// not found, or +0x124 == 0 and +0x120 <= 0), the hero-joint attachment of 0x3348e90 absent (the handle at +0x50 does not resolve), +0x2f0 == 0 (aim at the
+// target), +0x300 == 0 (clamp), +0x3a0 == 0 (lens tweak), the debug byte .data 0xae73865 == 0.
+struct Vf13Env : PoseEnv {
+  virtual bool HandleValid(uint32_t handle) = 0;          // 0x29bd7b0: the handle resolves to a live object (the cached handles at +0x48 anim comp, +0x4c camera comp)
+  virtual uint32_t AnimCompHandle() = 0;                  // the camera actor's component 0xba9e3a0, +0x1c (0 without one)
+  virtual uint32_t CamCompHandle() = 0;                   // the camera actor's component 0xbae3190, +0x1c (0 without one)
+  virtual bool HeroAttached() = 0;                        // 0x28a8970(mover + 0x50) != 0 (0x3348e90's joint attachment)
+  virtual void AnimState(float s[16]) = 0;                // 0x28cba80(anim comp, out): the camera clip's two transforms: quat at +4, vec3 at +0x14, quat at +0x24, vec3 at +0x34
+  virtual bool AnimVar(uint32_t id, float out[4]) = 0;    // 0x28cbff0(anim comp, out, id): a graph variable of the camera's anim controller
+  virtual void SetCamLens(float lens) = 0;                // 0x2983b20(camera comp, lens)
+  virtual bool CamActive() = 0;                           // 0x2983a60(camera comp, 0)
+  virtual bool SetDof(float a, float b, float c, float d) = 0;  // 0x2983930 -> its actor -> component 0xc2072a0 -> 0x3392e40(comp, 1, a, b, c, d, -1.0); false when a link is missing
+  virtual bool ClipFound(uint32_t id) = 0;                // 0x28b6720(.data 0xba9da60, id) != 0
+  virtual void SetNodeWorld(const Mat4& m) = 0;           // 0x2cf66b0(node, m, node + 0x70)
+  virtual bool TargetExists() = 0;                        // 0x28a8970(mover + 0x150) != 0
+  virtual bool ClipListConfig() = 0;                      // the camera clip entity has the property 0x6962f881 (0x3256dd0): the list at +0x2c8 is read from it
+  virtual void ReadClipList(uint8_t* dest) = 0;           // 0x141ec1fe0(mover + 0x2c8, list)
+  virtual bool HeroDrift(Vec3* v) = 0;                    // the hero's component 0xb87e170, +0x5c (false without one)
+  virtual bool GraphVar(int which, float* v) = 0;         // 0x28d2a10(component + 0x70, v, 0x9de5bef1, 1): which 0 = the camera node's actor's anim comp, 1 = this actor's
+  virtual bool OtherAnimComp() = 0;                       // 0x2983930(camera comp) -> its actor -> component 0xba9e3a0 exists
+  virtual bool Cfg2() = 0;                                // .data byte 0x993733b
+  virtual bool DebugCfg() = 0;                            // .data byte 0xae73865
+  virtual void Unsupported(const char* what) = 0;         // a branch outside the domain above was reached
+};
+// 0x3347ed0 (RelativeAnimCameraMover::vf13): the camera clip's pose composed with the anchor, mirrored, written to the camera node; the lens from the clip.
+void BaseVf13(Mover& m, float dt, Vf13Env& e);
+// 0x99be40 (vf13): the base step, the clip list on the first call, the hero drift, the lens (+0x294), the node matrix copied to +0x168.
+void Vf13(Mover& m, float dt, Vf13Env& e);
+
 }  // namespace msm2::animcam

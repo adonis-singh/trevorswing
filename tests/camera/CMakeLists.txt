@@ -51,3 +51,7 @@ add_test(NAME anim_mover_lookdir_oracle COMMAND anim_mover_lookdir_oracle)
 add_executable(anim_mover_pose_oracle anim_mover_pose_oracle.cpp)
 target_link_libraries(anim_mover_pose_oracle PRIVATE msm2port swingoracle)
 add_test(NAME anim_mover_pose_oracle COMMAND anim_mover_pose_oracle)
+
+add_executable(anim_mover_vf13_oracle anim_mover_vf13_oracle.cpp)
+target_link_libraries(anim_mover_vf13_oracle PRIVATE msm2port swingoracle)
+add_test(NAME anim_mover_vf13_oracle COMMAND anim_mover_vf13_oracle)

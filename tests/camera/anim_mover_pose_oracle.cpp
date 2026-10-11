@@ -107,21 +107,6 @@ struct PortEnv : PoseEnv {
   double SimDt() override { return W.dt; }
 };
 
-void RandMat(Rng& r, uint8_t* b, bool rigid) {
-  float m[16];
-  if (rigid && r.chance(70)) {  // a rotation from random yaw / pitch, so the unit-axis code paths are the common ones
-    const float y = r.uni(-3.14f, 3.14f), p = r.uni(-1.4f, 1.4f), cy = std::cos(y), sy = std::sin(y), cp = std::cos(p), sp = std::sin(p);
-    const float rows[3][3] = {{cy, 0, -sy}, {sy * sp, cp, cy * sp}, {sy * cp, -sp, cy * cp}};
-    for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) m[i * 4 + j] = rows[i][j];
-    m[3] = m[7] = m[11] = 0.0f;
-    m[12] = r.f(300.0f, {0.0f}, 1); m[13] = r.f(300.0f, {0.0f}, 1); m[14] = r.f(300.0f, {0.0f}, 1);
-    m[15] = 1.0f;
-  } else {
-    for (float& v : m) v = r.f(5.0f, {0.0f, 1.0f}, 3);
-  }
-  std::memcpy(b, m, 64);
-}
-
 }  // namespace
 
 int main(int argc, char** argv) {
