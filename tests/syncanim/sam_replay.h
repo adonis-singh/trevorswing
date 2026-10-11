@@ -53,7 +53,6 @@ struct ReplayEnv : SyncedEnv {
   Vec3 PlatformDir(void*, const Vec3&, const Vec3& d) override { return d; }
   float ConfigRange(const uint8_t*, const uint8_t*, uint32_t) override { return -1.0f; }
   void RootDelta(void*, uint8_t*, float, float) override {}
-  void PlaceGuest(SyncedAnimManager&, Participant&) override {}
   void FinishParticipant(SyncedAnimManager&, Participant&) override {}
   void OnParticipant(SyncedAnimManager&, Participant&) override {}
   const uint8_t* CurrentInstance(void*, uint32_t) override { return nullptr; }

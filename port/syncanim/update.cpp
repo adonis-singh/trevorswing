@@ -33,7 +33,7 @@ void Update(SyncedAnimManager& m, float dt, SyncedEnv& env) {
   }
   SelectAnchor(m, env);
   SolveAnchor(m, dt, env);
-  for (Participant* p = m.part; p != m.part + m.count; ++p) env.PlaceGuest(m, *p);
+  for (Participant* p = m.part; p != m.part + m.count; ++p) PlaceGuest(m, *p, env);
   for (Participant* p = m.part; p != m.part + m.count; ++p) env.FinishParticipant(m, *p);
   for (Participant* p = m.part; p != m.part + m.count; ++p) {
     env.OnParticipant(m, *p);

@@ -134,7 +134,7 @@ inline Script& S() {
 
 enum Id : int {
   kResolve = 1, kGraphHandle, kLookupOwner, kInstance, kSetTag, kJoint, kSyncFlag, kIterBegin, kIterNext, kModInit,
-  kModSolve, kThread, kCurInst, kSetRate, kReleaseGraph, kEntity, kLayerTime, kCompTag, kFromList, kFromTable, kQuery, kPlace, kFinish, kOnPart, kLayerDur, kLayerRate, kSetLayerTime,
+  kModSolve, kThread, kCurInst, kSetRate, kReleaseGraph, kEntity, kLayerTime, kCompTag, kFromList, kFromTable, kQuery, kFinish, kOnPart, kLayerDur, kLayerRate, kSetLayerTime,
   kBegin, kEvents_, kPose, kCtor, kEvVf50, kEvVf48, kEvVf38, kDeser, kDtorA, kDtorB, kHints, kEvFill, kAppend, kEntryAt, kReady, kAdjust, kActorM, kPlatQ, kPlatP, kPlatD, kRange, kRoot,
 };
 
@@ -261,12 +261,6 @@ MSABI inline bool s_query(void* comp, uint32_t tag, uint8_t zero) {
   s.put(tag);
   s.put(zero);
   return (s.ans(kQuery) & 1) != 0;
-}
-MSABI inline void s_place(void* m, void* rec) {
-  Script& s = S();
-  s.call(kPlace);
-  s.put<uint64_t>(uint64_t(m));
-  s.put<uint64_t>(uint64_t(rec));
 }
 MSABI inline void s_finish(void* m, void* rec) {
   Script& s = S();
@@ -705,12 +699,6 @@ struct PortEnv : SyncedEnv {
     s.put<uint8_t>(0);
     return (s.ans(kQuery) & 1) != 0;
   }
-  void PlaceGuest(SyncedAnimManager& m, Participant& rec) override {
-    Script& s = S();
-    s.call(kPlace);
-    s.put<uint64_t>(uint64_t(&m));
-    s.put<uint64_t>(uint64_t(&rec));
-  }
   void FinishParticipant(SyncedAnimManager& m, Participant& rec) override {
     Script& s = S();
     s.call(kFinish);
@@ -967,7 +955,6 @@ inline void patch_engine() {
   e.patch_jump(0x3533ae0, (void*)&s_platDir);
   e.patch_jump(0x3257000, (void*)&s_range);
   e.patch_jump(0x28cbd60, (void*)&s_rootDelta);
-  e.patch_jump(0x36a4db0, (void*)&s_place);
   e.patch_jump(0x36a4530, (void*)&s_finish);
   e.patch_jump(0x28ce990, (void*)&s_compTag);
   e.patch_jump(0x28ce590, (void*)&s_setRate);

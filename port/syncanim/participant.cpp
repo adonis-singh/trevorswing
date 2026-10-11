@@ -116,3 +116,108 @@ void UpdateParticipant(SyncedAnimManager& m, Participant& rec, SyncedEnv& env) {
 }
 
 }  // namespace msm2::syncanim
+
+namespace msm2::syncanim {
+namespace {
+
+sf Abs(sf v) { return __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, v.v) & 0x7fffffffu); }  // vandps with 0x7fffffff
+constexpr float kEps = 1e-4f;                                                                           // .rdata 0x52f7dd4
+
+}  // namespace
+
+// 0x36a4db0: the guest's placed transform (xformCopy, +0x1e8) from the anchor, by the anchor mode (+0xbb8). Modes above 7 leave it.
+void PlaceGuest(SyncedAnimManager& m, Participant& rec, SyncedEnv& env) {
+  const uint32_t mode = uint32_t(m.mode);
+  if (mode > 7) return;
+  const uint32_t kind = rec.kind;
+  const Vec3 up = {0.0f, 1.0f, 0.0f};
+  // 0x36a541b: through the first participant's placed transform
+  const auto viaFirst = [&] { rec.xformCopy = Mul(rec.locator1, m.part[0].xformCopy); };
+  // 0x36a51d1 and 0x36a51d9: the participant's own transform for the host, else through the first participant's
+  const auto fallback = [&] {
+    if (kind != 0) viaFirst();
+    else rec.xformCopy = rec.xform;
+  };
+  switch (mode) {
+    case 1:
+    case 5:
+      if (kind == 0) rec.xformCopy = Mul(InverseRigid(rec.locator1), m.anchor);
+      else if (int32_t(kind) == m.hostIndex) rec.xformCopy = m.anchor;
+      else viaFirst();
+      return;
+    case 0:
+    case 6:
+      if (kind != 0) rec.xformCopy = Mul(rec.locator1, m.anchor);
+      else rec.xformCopy = m.anchor;
+      return;
+    case 2:
+    case 3: {
+      if (kind != 0 && int32_t(kind) != m.hostIndex) return viaFirst();
+      const sf eps = kEps;
+      sf x = rec.locator1.r[3].x, z = rec.locator1.r[3].z;
+      if (!(Abs(x) > eps) && !(Abs(z) > eps)) {
+        x = rec.locator0.r[3].x;
+        z = rec.locator0.r[3].z;
+      }
+      if (!(Abs(x) > eps) && !(Abs(z) > eps) && (rec.flags & 0x10) == 0) {
+        const Mat4& sync = SyncMatrix(m, m.hostIndex, env);
+        x = sync.r[3].x;
+        z = sync.r[3].z;
+      }
+      const bool direction = Abs(x) > eps || Abs(z) > eps;
+      const bool facing = Abs(sf(m.anchor.r[2].x)) > eps || Abs(sf(m.anchor.r[2].z)) > eps;
+      if (!direction || !facing) return fallback();
+      const Vec3 v = Norm({float(x), 0.0f, float(z)});
+      const Mat3 b = BasisFromDir(v, up);
+      Vec3 w;
+      if (kind == 0) {
+        w = {b.r[0].z, b.r[1].z, b.r[2].z};
+      } else {
+        const sf p = rec.locator1.r[2].x, q = rec.locator1.r[2].y, r = rec.locator1.r[2].z;
+        w.x = float((p * sf(b.r[0].x) + q * sf(b.r[0].y)) + r * sf(b.r[0].z));
+        w.y = float((p * sf(b.r[1].x) + q * sf(b.r[1].y)) + r * sf(b.r[1].z));
+        w.z = float((p * sf(b.r[2].x) + q * sf(b.r[2].y)) + r * sf(b.r[2].z));
+      }
+      const Mat4& a = m.anchor;
+      Vec3 d = {float((sf(w.y) * sf(a.r[1].x) + sf(w.x) * sf(a.r[0].x)) + sf(w.z) * sf(a.r[2].x)),
+                float((sf(w.y) * sf(a.r[1].y) + sf(w.x) * sf(a.r[0].y)) + sf(w.z) * sf(a.r[2].y)),
+                float((sf(w.y) * sf(a.r[1].z) + sf(w.x) * sf(a.r[0].z)) + sf(w.z) * sf(a.r[2].z))};
+      if (mode == 2) {
+        const sf t = (sf(d.y) * sf(up.y) + sf(d.x) * sf(up.x)) + sf(d.z) * sf(up.z);
+        d = Norm({float(sf(d.x) - t * sf(up.x)), float(sf(d.y) - t * sf(up.y)), float(sf(d.z) - t * sf(up.z))});
+      }
+      const Vec3 pos = {rec.xform.r[3].x, rec.xform.r[3].y, rec.xform.r[3].z};
+      rec.xformCopy = BasisFromDirPos(pos, d, up);
+      return;
+    }
+    case 4: {
+      if (kind != 0) return viaFirst();
+      const Quat& source = sf(rec.times[4]) > sf(rec.clipTime) ? rec.anchorQuat : rec.poseQuat;
+      const sf qx = source.x, qy = source.y, qz = source.z, qw = source.w;
+      const Quat& first = m.part[0].samples[2].q;
+      const sf x5 = first.x, x6 = first.y, x7 = first.z, x4 = first.w;
+      const Quat product = {float(((x5 * qw + x4 * qx) - x7 * qy) + x6 * qz), float(((x6 * qw + x7 * qx) + x4 * qy) - x5 * qz),
+                            float(((x7 * qw - x6 * qx) + x5 * qy) + x4 * qz), float(((x4 * qw - x5 * qx) - x6 * qy) - x7 * qz)};
+      rec.xformCopy = Mul(QuatToMat4(product), m.anchor);
+      return;
+    }
+    default: {  // 7: the line between the two guests' locators turns the anchor's facing
+      if (kind != 0) return viaFirst();
+      const sf eps = kEps;
+      const sf x = sf(m.part[2].locator1.r[3].x) - sf(m.part[1].locator1.r[3].x);
+      const sf z = sf(m.part[2].locator1.r[3].z) - sf(m.part[1].locator1.r[3].z);
+      if (!(Abs(x) > eps) && !(Abs(z) > eps)) {
+        rec.xformCopy = rec.xform;
+        return;
+      }
+      const Vec3 d = Norm({float(x), 0.0f, float(z)});
+      const Quat q = QuatFromTo(d, {0.0f, 0.0f, 1.0f});
+      const Vec3 dir = Rotate({m.anchor.r[2].x, m.anchor.r[2].y, m.anchor.r[2].z}, q);
+      const Vec3 pos = {rec.xform.r[3].x, rec.xform.r[3].y, rec.xform.r[3].z};
+      rec.xformCopy = BasisFromDirPos(pos, dir, up);
+      return;
+    }
+  }
+}
+
+}  // namespace msm2::syncanim

@@ -15,11 +15,11 @@ namespace {
 
 enum Which { kFind, kDone, kJoin, kIdAt, kRate, kLocator, kXformCopy, kPlaying, kAllows, kWindow, kRelease, kQueue,
              kRetime, kSelect, kPending, kLocators, kAddTag, kUpdate, kGuestTime, kRates, kEventTime, kFindLast, kFindEvent, kFirstEvent, kQueueEvent,
-             kClipRanges, kHostPick, kStart, kAddGuest, kJoinTags, kUpdateParticipant, kCount };
+             kClipRanges, kHostPick, kStart, kAddGuest, kJoinTags, kUpdateParticipant, kPlaceGuest, kCount };
 const char* kNames[kCount] = {"FindParticipant", "MarkGuestDone", "MarkPendingJoin", "IdAt", "Rate", "Locator",
                               "XformCopyOf", "IsPlaying", "Allows", "WindowOpen", "Release", "QueueAnchor", "Retime",
                               "SelectAnchor", "ApplyPending", "UpdateLocators", "AddTag", "Update", "ClampGuestTime", "CopyRates", "EventTime", "FindLastEvent",
-                              "FindEvent", "FirstEventTime", "QueueAnchorEvent", "ClipRanges", "HostPick", "Start", "AddGuest", "Join", "UpdateParticipant"};
+                              "FindEvent", "FirstEventTime", "QueueAnchorEvent", "ClipRanges", "HostPick", "Start", "AddGuest", "Join", "UpdateParticipant", "PlaceGuest"};
 
 }  // namespace
 
@@ -61,6 +61,7 @@ int main(int argc, char** argv) {
   const auto o_add = o.fn<MSABI void (*)(void*, uint32_t, uint32_t, uint32_t)>(0x369cf80);
   const auto o_jointags = o.fn<MSABI void (*)(void*, const uint8_t*, void*)>(0x369d2e0);
   const auto o_updp = o.fn<MSABI void (*)(void*, void*)>(0x369d6b0);
+  const auto o_place = o.fn<MSABI void (*)(void*, void*)>(0x36a4db0);
   ts::Checker k{"syncanim_participants_oracle"};
   int counts[kCount] = {};
   for (int i = 0; i < n; i++) {
@@ -148,6 +149,15 @@ int main(int argc, char** argv) {
       put<uint64_t>(w.owner, uint64_t(w.actorObj));
       w.actorObj[0x5f] = 0;
     }
+    if (which == kPlaceGuest || which == kUpdate || which == kStart) {
+      // a guest's locators and the anchor's facing at the 1e-4 boundary and at zero: the placement's fallbacks
+      for (auto& p : m.part) {
+        if (r.chance(30)) p.locator1.r[3].x = p.locator1.r[3].z = r.chance(50) ? 0.0f : r.chance(50) ? 1e-4f : 9e-5f;
+        if (r.chance(30)) p.locator0.r[3].x = p.locator0.r[3].z = r.chance(50) ? 0.0f : r.chance(50) ? 1e-4f : 1.1e-4f;
+      }
+      if (r.chance(30)) m.anchor.r[2].x = m.anchor.r[2].z = r.chance(50) ? 0.0f : 1e-4f;
+      if (r.chance(20)) m.part[2].locator1.r[3].x = m.part[1].locator1.r[3].x, m.part[2].locator1.r[3].z = m.part[1].locator1.r[3].z + 1e-4f;
+    }
     if (which == kHostPick) {
       // the first participant's component sometimes does not resolve, and the owner's own participant id is in the list
       if (r.chance(30)) m.part[0].handle |= 0x100;
@@ -196,6 +206,7 @@ int main(int argc, char** argv) {
       case kAddGuest: o_add(w.prius, addA, addB, addC); break;
       case kJoinTags: o_jointags(w.mgr, joinEnt, joinComp); break;
       case kUpdateParticipant: o_updp(w.mgr, &m.part[pi]); break;
+      case kPlaceGuest: o_place(w.mgr, &m.part[pi]); break;
     }
     std::memcpy(&gpost, &w, sizeof w);
     const std::vector<uint8_t> wantLog = s.log;
@@ -237,6 +248,7 @@ int main(int argc, char** argv) {
       case kAddGuest: AddGuest(w.prius, addA, addB, addC, env); break;
       case kJoinTags: Join(m, joinEnt, joinComp, env); break;
       case kUpdateParticipant: UpdateParticipant(m, m.part[pi], env); break;
+      case kPlaceGuest: PlaceGuest(m, m.part[pi], env); break;
     }
     if (which == kPending || which == kPlaying || which == kAllows || which == kWindow) got &= 0xff, want &= 0xff;
     if (which == kEventTime || which == kFirstEvent) got &= 0xffffffff, want &= 0xffffffff;

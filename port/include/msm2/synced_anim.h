@@ -337,7 +337,6 @@ struct SyncedEnv {
   // 0x28cbd60(component, &block, t0, t1): the root motion of the layer between two clip times; fills the participant's 0x78-byte
   // block at +0x228 (a quaternion at +4, a point at +0x14).
   virtual void RootDelta(void* component, uint8_t* block, float t0, float t1) = 0;
-  virtual void PlaceGuest(SyncedAnimManager& m, Participant& rec) = 0;         // 0x36a4db0
   virtual void FinishParticipant(SyncedAnimManager& m, Participant& rec) = 0;  // 0x36a4530
   virtual void OnParticipant(SyncedAnimManager& m, Participant& rec) = 0;      // the manager's vf +0x50
   // The component's vf +0x58 (init) and vf +0x60 (solve) of the anchor modifiers; flags bit 0 is set after the init.
@@ -402,6 +401,8 @@ void Update(SyncedAnimManager& m, float dt, SyncedEnv& env);
 // 0x369d6b0 (m, participant): the participant's transform: clip time and limit, the world transform from the actor matrix (or
 // the platform-carried locator for a pending join), the root motion block and the game's adjustment.
 void UpdateParticipant(SyncedAnimManager& m, Participant& rec, SyncedEnv& env);
+// 0x36a4db0 (m, participant): the participant's placed transform (+0x1e8) from the anchor.
+void PlaceGuest(SyncedAnimManager& m, Participant& rec, SyncedEnv& env);
 // 0x36a42f0 (m, participant, graph owner or null, force): the participant's two locators at its clip times.
 void UpdateLocators(SyncedAnimManager& m, Participant& rec, const uint8_t* ent, bool force, SyncedEnv& env);
 
