@@ -8,7 +8,7 @@ Steps (each first walks to within its reach of the nearest target, facing it):
   x@G*N        N taps of X, G seconds apart (reach 1.6 m)       mash*N     N taps of X 0.1 s apart
   xalt@G*N     as x@G, the stick held toward the nearest and the second nearest target in turn (a new target per hit)
   xhold        X held 0.5 s (the launcher)                      y / yhold  Y tap (web strike) / held 1.5 s (yank), 8 m
-  rb*N         N taps of RB 0.3 s apart (8 m)                   rbhold     RB held 0.9 s (the charged shot), 8 m
+  rb*N         N taps of RB 0.3 s apart (8 m)                   rbhold@S   RB held S (0.9) s (the charged shot), 8 m
   fight:S      S seconds of combos: walk to the nearest target (4 s at most), four X 0.4 s apart, again (fills the
                focus bar for a finisher)
   finisher     Y+B (reach 3 m)                                   b          B tap           wait:S   S seconds, pad idle
@@ -284,7 +284,7 @@ def main() -> None:
                 elif name == "rb":
                     tap(B["RB"]); time.sleep(0.24)
                 elif name == "rbhold":
-                    tap(B["RB"], 0.9)
+                    tap(B["RB"], float(arg or 0.9))
                 elif name == "finisher":
                     tap(B["Y"] | B["B"], 0.15)
                 elif name == "b":

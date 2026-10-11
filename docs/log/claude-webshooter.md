@@ -372,3 +372,14 @@ Per hit, with the functions above (all in MSM2 space, inside GameMxcsr):
 5. **Still stand-ins in total**: the damage tuner (none), the weak spot, the template storage, the effect / shell, the wall probe, BotStateWallStuck and the kill, the splash perk (nobody builds its event: the splash's
    second webbing of a neighbour is missing), the charged shot's path (kSuperFlyBack, WallStickDistance; no recording), and every reaction beyond what enemy.cpp hosts.
 
+
+## 2026-10-11 Fourth reference take (lead): dev/webshot-4, the bot's side with states
+
+re/specs/gadgets/shot_target2.spec (round five's) + shot_target.spec + shot.spec + enemyreact/health.spec +
+testset/state.spec; harness/fight.py dev/webshot-4 --plan "rb*3,wait:3,rb*3,wait:3,rbhold@1.5,wait:4,rbhold@2.5,wait:4,
+rb*3,wait:3,rbhold@1.0,wait:4,rb*4,wait:4" (rbhold@S holds RB S seconds), 3822 frames at 60 fps. Ten shots
+(weapon_vf43, shot_vf0 / vf48 10 each) for thirteen taps and three holds of 1.0, 1.5 and 2.5 s: which presses fired is
+in the take's pad records and firing_enter (10); no hold is known to have fired a charged shot. The target's side:
+sad_vf1 / vf2 / event 54 each, sad_status 104, webbed_add 6, webbed_try 1, tracker_add 2, tracker_effect 2,
+effect_enter 2, shell_create 5, hitreact_event 7, react_event 7, react_run 18, react_exec 3, bot_hitreact_enter 2,
+wallstuck_request 1, wallstuck_enter 1, wallstuck_update 2737, splash_hit 7, cd_set 409, bot_setstate 11890.
