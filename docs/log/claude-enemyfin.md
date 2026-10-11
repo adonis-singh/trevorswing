@@ -17,6 +17,10 @@
   `enemy` column of `combat.csv`: the ped's MSM2 y must rise to about 1.5 m above its start between hero frames +70 and +120 (60 fps from the move's start) and the
   last two numbers must agree (sent phase 0.07 .. 1.0, GTA's time within one frame's step of it); GTA's time -1 means the clip task is not playing.
 
+- Checks run (tools/capped.sh): `ctest -R "enemy_host|melee_manager_host|syncanim|finisher|yank|melee"` 51 of 51 pass; the whole tree builds except 16 shader-compile steps
+  of tests/render (`--target-env=vulkan1.3: command not found`, the worktree's glslang variable; not from this change); the mingw plugin (TrevorSwing, TrevorSwingCore
+  from the snapshot of HEAD) builds.
+
 ## What was looked at (all [measured] unless marked)
 
 Session data/gta/sessions/fin-fb-20261011-155003 (the clip the user saw), MSM2's take data/recordings/dev/finisher-feel-3 (Kill_v23 at frame 9410) and
