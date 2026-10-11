@@ -507,3 +507,18 @@ feedback folder. Take dev/finisher-feel-3 recorded with the hooks for a port (si
 cc_mupd 1228 calls, cc_anchor / cc_syncanchor 1139, cc_vf13 / cc_vf14 1111, cc_pickclip 56); round seven ports the
 pick, the start pose and the mover's update from it and replaces the model. GTA and MSM2 were stopped after each
 check and take.
+
+## 2026-10-11 (21) the finisher camera: ported, right on one move live, the anchor is next
+
+Rounds seven and eight (claude-finisher, unmerged): the mover's update, pose step, weight / ray step and look
+direction are ported with exe oracles (1M cases each, 0 mismatches; rerun through tools/capped.sh) and replace the
+fitted model; the camera clips are found in the install at run time (no generated table). I wired the mover's anchor
+to the hosted melee manager's anchor (HostMeleeSynced::managerAnchor). Live (sessions fin-cam3-20261011-1440*, four
+finishers, no fatal, no camera below the ground, steps up to 0.55 m / 5.2 deg): kill_v11 right (low and close, Trevor
+in view throughout); kill_v13 an empty plaza for the whole move; kill_v23 right for a second, then both fighters out
+of frame for about 1.5 s. Round eight's host test: with the take's anchor all five recorded moves are within 0.18 m
+and 6.1 deg; with the hero's yaw as anchor Kill_v13 / Kill_v23 turn 180 deg. MSM2's anchor for Kill_v13 is 7.0 m
+from the hero; the host's manager leaves it on him: the move's anchor modifier (SAAMFixedDistance and others) is not
+hosted. Take dev/finisher-feel-4 recorded with cc_solve (558 solves of the manager, before and after); round nine
+ports and hosts the anchor modifiers. The finisher stays out of the feedback folder until several moves are right
+live. GTA and MSM2 stopped after each check and take.
