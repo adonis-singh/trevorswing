@@ -98,6 +98,17 @@ struct LookEnv final : LookDirEnv {
   double SimDt() override { return dt; }
 };
 
+struct LookCase {
+  Mover img;
+  uint8_t want[0x14], def[0x80];
+  bool hasDef;
+  Vec3 driver;
+  float scale;
+  double dt;
+  std::string move;
+  uint64_t frame;
+};
+
 struct Stat {
   size_t n = 0, exact = 0, near = 0;
   double worstPos = 0, worstRot = 0;
@@ -127,6 +138,8 @@ int main(int argc, char** argv) {
   const auto tsu = rec.calls("ts_update");
   std::fprintf(stderr, "%zu mupd, %zu vf14, %zu rays, %zu rayfracs, %zu mover starts, %zu hero, %zu ts_update\n", mupd.size(), vf14.size(), rays.size(), fracs.size(), movers.size(), heroes.size(), tsu.size());
 
+  bool hasDef128 = false;
+  for (const auto& d : rec.hook_by_name("cc_mupd")->dumps) hasDef128 |= d.label == "def128";
   std::vector<Move> moves;
   for (const auto& c : movers)
     if (c.post_regs().rax & 0xff) moves.push_back({c.frame, uint32_t(c.pre_regs().rdx), NameOf(uint32_t(c.pre_regs().rdx))});
@@ -149,7 +162,8 @@ int main(int argc, char** argv) {
   std::vector<std::pair<uint64_t, const ts::Call*>> heroAt;
   for (const auto& c : heroes) heroAt.push_back({c.pre->qpc, &c});
 
-  std::map<std::string, Stat> statA[4], look;
+  std::map<std::string, Stat> statA[4];
+  std::vector<LookCase> looks;
   std::map<std::string, size_t> perMove;
   size_t pairs = 0, noRay = 0;
   struct Case {
@@ -199,7 +213,7 @@ int main(int argc, char** argv) {
     std::memcpy(env.node, preXf.data(), 64);
     env.node[0x1c] = env.node[0x1d] = env.node[0x1e] = 1.0f;
     const ts::Call* hero = nullptr;
-    for (const auto& h : heroAt) if (h.second->frame == v14.frame) hero = h.second;
+    for (const auto& h : heroAt) if (h.second->frame == v14.frame + 1) hero = h.second;  // nav_hero is the pre of the hero update: the camera sees the state after this frame's update
     if (hero) std::memcpy(env.heroMat, hero->pre_dump("xf").data(), 64);
     env.hasHero = hero != nullptr;
     env.scale = scaleAt(v14.pre->qpc);
@@ -227,30 +241,21 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "vf14 %s frame %llu: rot err %.4g, weight pre %g post %g got %g, flags %02x, hero %d\n", mname.c_str(), (unsigned long long)v14.frame, rot, At<float>(pre, 0xac), At<float>(post, 0xac),
                      At<float>(std::span<const uint8_t>(m.b, 0x600), 0xac), pre[0x2b8], hero != nullptr);
     }
-    // LookDirection on the update's post image with the outputs restored from the pre image
+    // LookDirection on the update's post image with the outputs restored from the pre image (evaluated below against def candidates)
     {
-      Mover m;
-      std::memcpy(m.b, post.data(), 0x600);
-      std::memcpy(m.b + 0x280, mu.pre_dump("self").data() + 0x280, 0x14);
-      const uint8_t* def = nullptr;
-      for (const auto& c : movers) if (c.frame <= v14.frame && (c.post_regs().rax & 0xff)) def = c.pre_dump("def").data();
-      LookEnv le;
-      le.driver = env.driver;
-      le.scale = env.scale;
-      le.dt = env.dt;
-      for (int fast = 0; fast < 2; fast++) {  // the hero's root velocity: zero (the near-still gate zeroes the speed) or fast
-        le.vx = fast ? 2.0f : 0.0f;
-        Mover mm = m;
-        LookDirection(mm, def, le);
-        const bool ex = std::memcmp(mm.b + 0x280, post.data() + 0x280, 0x14) == 0;
-        double d = 0;
-        for (int i = 0; i < 5; i++) d = std::max(d, double(std::fabs(At<float>(std::span<const uint8_t>(mm.b + 0x280, 0x14), 4 * i) - At<float>(post, 0x280 + 4 * i))));
-        look[mname + (fast ? " v=fast" : " v=still")].add(d, 0, ex);
-        if (!ex && !fast && std::getenv("DBG"))
-          std::fprintf(stderr, "look %s frame %llu: err %.4g; got %g %g %g rate %g, want %g %g %g rate %g (old %g %g %g)\n", mname.c_str(), (unsigned long long)v14.frame, d, At<float>(std::span<const uint8_t>(mm.b, 0x600), 0x280),
-                       At<float>(std::span<const uint8_t>(mm.b, 0x600), 0x284), At<float>(std::span<const uint8_t>(mm.b, 0x600), 0x288), At<float>(std::span<const uint8_t>(mm.b, 0x600), 0x28c), At<float>(post, 0x280),
-                       At<float>(post, 0x284), At<float>(post, 0x288), At<float>(post, 0x28c), At<float>(mu.pre_dump("self"), 0x280), At<float>(mu.pre_dump("self"), 0x284), At<float>(mu.pre_dump("self"), 0x288));
-      }
+      LookCase lc;
+      std::memcpy(lc.img.b, post.data(), 0x600);
+      std::memcpy(lc.img.b + 0x280, mu.pre_dump("self").data() + 0x280, 0x14);
+      std::memcpy(lc.want, post.data() + 0x280, 0x14);
+      std::memset(lc.def, 0, sizeof lc.def);
+      if (hasDef128) std::memcpy(lc.def, mu.pre_dump("def128").data(), 0x80);
+      lc.hasDef = hasDef128;
+      lc.driver = env.driver;
+      lc.scale = env.scale;
+      lc.dt = env.dt;
+      lc.move = mname;
+      lc.frame = v14.frame;
+      looks.push_back(lc);
     }
   }
   std::fprintf(stderr, "%zu updates with a pose step and a ray, %zu without a ray\n", pairs, noRay);
@@ -268,7 +273,61 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "  %-24s %4zu %4zu %4zu  %.4g  %.4g\n", kv.first.c_str(), kv.second.n, kv.second.exact, kv.second.near, kv.second.worstPos, kv.second.worstRot);
     k.eq_u32(kv.second.near == kv.second.n, 1, ("vf14 within 0.01 on every update of " + kv.first).c_str(), kv.second.n);
   }
+  // LookDirection: the def the mover points at (+0x128, not the pick's) is dumped by this spec's `def128` (the take has it only if the zeros below are not all zero)
+  bool anyDef = false;
+  for (const LookCase& lc : looks) for (int i = 0; i < 0x80; i++) anyDef |= lc.def[i] != 0;
+  std::fprintf(stderr, "the take dumps the mover's def at +0x128: %s\n", anyDef ? "yes" : "no (cc_mupd had no def128 dump then): LookDirection is run on fitted def candidates");
+  struct Cand { float d38, d3c, d40, d44, d48, d4c, d50; };
+  std::vector<Cand> cands;
+  if (anyDef) cands.push_back({});
+  else
+    for (float a : {0.5f, 1.0f, 2.0f}) for (float b : {1.0f, 2.0f, 5.0f}) for (float w : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f}) cands.push_back({a, b, 10.0f, 10.0f, 100.0f, 30.0f, w});
+  size_t bestExact = 0;
+  Cand best{};
+  for (const Cand& c : cands) {
+    size_t exact = 0;
+    for (const LookCase& lc : looks) {
+      uint8_t def[0x80];
+      if (anyDef) std::memcpy(def, lc.def, 0x80);
+      else {
+        std::memset(def, 0, sizeof def);
+        std::memcpy(def + 0x38, &c, 7 * 4);
+      }
+      LookEnv le;
+      le.driver = lc.driver;
+      le.scale = lc.scale;
+      le.dt = lc.dt;
+      le.vx = 2.0f;
+      Mover mm = lc.img;
+      LookDirection(mm, def, le);
+      exact += std::memcmp(mm.b + 0x280, lc.want, 0x14) == 0;
+    }
+    if (exact > bestExact) bestExact = exact, best = c;
+  }
+  std::map<std::string, Stat> look;
+  for (const LookCase& lc : looks) {
+    uint8_t def[0x80];
+    if (anyDef) std::memcpy(def, lc.def, 0x80);
+    else {
+      std::memset(def, 0, sizeof def);
+      std::memcpy(def + 0x38, &best, 7 * 4);
+    }
+    LookEnv le;
+    le.driver = lc.driver;
+    le.scale = lc.scale;
+    le.dt = lc.dt;
+    le.vx = 2.0f;
+    Mover mm = lc.img;
+    LookDirection(mm, def, le);
+    double d = 0;
+    for (int i = 0; i < 5; i++) d = std::max(d, double(std::fabs(At<float>(std::span<const uint8_t>(mm.b + 0x280, 0x14), 4 * i) - At<float>(std::span<const uint8_t>(lc.want, 0x14), 4 * i))));
+    look[lc.move].add(d, 0, std::memcmp(mm.b + 0x280, lc.want, 0x14) == 0);
+    if (std::getenv("DBG") && d > 0.001) std::fprintf(stderr, "look %s frame %llu err %.4g\n", lc.move.c_str(), (unsigned long long)lc.frame, d);
+  }
+  if (!anyDef)
+    std::fprintf(stderr, "best fit def (+0x38 .. +0x50): %g %g %g %g %g %g %g -> %zu of %zu updates bit-exact (a FIT, not the take's values)\n", best.d38, best.d3c, best.d40, best.d44, best.d48, best.d4c, best.d50,
+                 bestExact, looks.size());
   std::fprintf(stderr, "LookDirection, per move: updates / bit-exact / within 0.01 / worst error of the 5 outputs\n");
-  for (auto& kv : look) std::fprintf(stderr, "  %-32s %4zu %4zu %4zu  %.4g\n", kv.first.c_str(), kv.second.n, kv.second.exact, kv.second.near, kv.second.worstPos);
+  for (auto& kv : look) std::fprintf(stderr, "  %-24s %4zu %4zu %4zu  %.4g\n", kv.first.c_str(), kv.second.n, kv.second.exact, kv.second.near, kv.second.worstPos);
   return k.report();
 }

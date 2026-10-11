@@ -98,4 +98,30 @@ void BaseVf13(Mover& m, float dt, Vf13Env& e);
 // 0x99be40 (vf13): the base step, the clip list on the first call, the hero drift, the lens (+0x294), the node matrix copied to +0x168.
 void Vf13(Mover& m, float dt, Vf13Env& e);
 
+// ---- the update: vf10 0x99b7a0 ---------------------------------------------------------------------------------------------------------
+struct UpdateEnv {
+  virtual ~UpdateEnv() = default;
+  virtual bool CamActive() = 0;                           // 0x2983a60(the actor's camera component 0xbae3190, 1)
+  virtual int NoCameraFlag() = 0;                         // .data int 0xa1967e4
+  virtual bool AnimFlagA() = 0;                           // the actor's anim component 0xba9e3a0: byte +0xa0 bit 0
+  virtual bool AnimFlagB() = 0;                           // ... byte +0xa8 bit 0
+  virtual bool SyncMgr() = 0;                             // 0x99dad0(mover, hero, target) != 0
+  virtual int SyncCount() = 0;                            // [sync + 0xa18]
+  virtual bool SyncMember(int i, uint32_t stamp, uint32_t* handle) = 0;  // 0x1436a0940(sync, i) -> actor 0x28a8970; its component 0xae76ea0 disabled (0x29ba570(c, 0)) and a new one made (0x28a42c0(actor, 0xae76ea0, &stamp)): its handle (+0x1c)
+  virtual void Anchor(Mover& m) = 0;                      // 0x99ffa0
+  virtual void Offset(Mover& m, float dt) = 0;            // 0x99f7c0
+  virtual void Step(Mover& m, float dt) = 0;              // 0x3347b60: vf13 then, when +0x18 * 8 is set, vf14
+  virtual void Look(Mover& m, float dt) = 0;              // 0x9a02f0
+  virtual bool HeroExists() = 0;                          // 0x28a8970(mover + 0x148) != 0
+  virtual void StopCombatCamera() = 0;                    // the hero's component 0xb21eef0: 0x103c310(c, 1, 0, -1.0)
+  virtual void ReleaseHandle(uint32_t* h) = 0;            // 0x29bd730(h)
+  virtual bool CamNodeComp() = 0;                         // 0x2983930(camera comp) -> its actor's component 0xb21fd70 exists
+  virtual uint32_t OwnHandle() = 0;                       // *0x29ba730(mover): the mover's own handle
+  virtual void ReleaseCamera(uint32_t handle) = 0;        // 0x105c6b0(the component, handle, 0, 0, 0)
+  virtual void ReleaseCameraNoComp(uint32_t handle) = 0;  // 0x35de2d0(.data 0xa196530, handle, 0)
+  virtual void DestroyActor() = 0;                        // tail call 0x28a4cf0(actor)
+};
+// 0x99b7a0 (vf10, the mover's update, once per frame). Returns true on the path that ends the camera (the actor is destroyed).
+bool Update(Mover& m, float dt, UpdateEnv& e);
+
 }  // namespace msm2::animcam

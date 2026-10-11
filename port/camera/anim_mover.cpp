@@ -413,4 +413,38 @@ void Vf13(Mover& m, float dt, Vf13Env& e) {
   if (e.DebugCfg()) e.Unsupported("debug matrix (.data 0xae73865)");
 }
 
+bool Update(Mover& m, float dt, UpdateEnv& e) {
+  if (e.CamActive() || e.NoCameraFlag() == 0) {
+    if (e.AnimFlagA() && !e.AnimFlagB()) {
+      if (!(m.at<uint8_t>(0x2b8) & 0x30) && e.SyncMgr()) {
+        const uint32_t stamp = m.at<uint32_t>(0x1c);
+        const int n = e.SyncCount();
+        for (int i = 0; i < n; i++) {
+          uint32_t h;
+          if (e.SyncMember(i, stamp, &h)) m.at<uint32_t>(0x3b0 + 4 * i) = h;
+        }
+        m.at<uint8_t>(0x2b8) |= 0x10;
+      }
+      e.Anchor(m);
+      e.Offset(m, dt);
+      e.Step(m, dt);
+      e.Look(m, dt);
+      m.at<uint8_t>(0x2b8) &= 0xfd;
+      return false;
+    }
+    m.at<uint32_t>(0x164) += 1;
+    if (m.at<uint32_t>(0x164) > 10 && e.HeroExists()) e.StopCombatCamera();
+    m.at<uint64_t>(0x280) = 0;
+    m.at<uint32_t>(0x288) = 0;
+    for (int i = 0; i < 3; i++) e.ReleaseHandle(&m.at<uint32_t>(0x3b0 + 4 * i));
+    return false;
+  }
+  const bool node = e.CamNodeComp();
+  const uint32_t h = e.OwnHandle();
+  if (node) e.ReleaseCamera(h);
+  else e.ReleaseCameraNoComp(h);
+  e.DestroyActor();
+  return true;
+}
+
 }  // namespace msm2::animcam
