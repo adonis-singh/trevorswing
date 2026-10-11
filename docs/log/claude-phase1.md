@@ -407,3 +407,13 @@ wam_picker_oracle_next once):
   takes an asset path. Now a plain test of the typed config load.
 Not looked into further: aim_mode_replay, anim_swing, animgraph, cloth_take, launch_proc, wam_picker_oracle (whether
 they are the new test set's or older; the run before, 2026-10-04, had 9 FAILs on 499 tests).
+
+## 2026-10-11 (15) a reference take for the air shot
+
+HeroStateAirFire is ported (claude-webshooter, 10-10: 14 functions, state_air_fire_oracle) but not hosted: in the air
+HostWebShooter's transition declines. Take dev/airfire-1 (peter_motorpool, 4034 frames): fight.py's new step
+`jumprb@K*N` (a jump, then K taps of RB in the air) with re/specs/gadgets/air_fire.spec (the processor's and the
+Local's OnEnter / OnExit, CheckTransitions, vf25, vf60, batch A, the step row 0x1222630, the listener, TM +0x688 /
++0x698), gadgets/shot.spec, enemyreact/health.spec and testset/state.spec. The first air shot enters
+HeroStateAirFire at frame 3803, 19 frames into the jump. Next: the state in the air driver (HostAir has the pattern:
+Processor::MeleeAir for the windup), checked by a replay of this take.
