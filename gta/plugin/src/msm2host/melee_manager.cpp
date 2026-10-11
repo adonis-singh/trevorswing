@@ -96,8 +96,15 @@ void MeleeManager::frame(const Frame& f) {
         }
     }
     sync_.update(f.dt);
-    for (size_t i = 0; i < slotCount_; ++i)
-        if (slots_[i].joined && slots_[i].proxy.real) f.guests->syncPlace(slots_[i].ped, sync_.xformCopyOf(uint32_t(slots_[i].ped)));
+    for (size_t i = 0; i < slotCount_; ++i) {
+        if (!(slots_[i].joined && slots_[i].proxy.real)) continue;
+        f.guests->syncPlace(slots_[i].ped, sync_.xformCopyOf(uint32_t(slots_[i].ped)));
+        // The guest's own state asks the manager for its motion every frame (0x369f210 on its participant: dev/finisher-feel-4's guests all carry flags
+        // bit 7, which only Motion sets, from the first frame after the join). It writes the participant's blend rates and flags the next update reads;
+        // with bit 7 the guest counts as ready and its clip's root motion (a flip, a throw's flight) is placed on its transform. The returned travel is not
+        // applied: the guest actor equals xformCopy in the take (all joined frames of the 60e0258e pair, distance 0.000).
+        sync_.motion(uint32_t(slots_[i].ped), nullptr, nullptr, nullptr);
+    }
 }
 
 Mat4 MeleeManager::syncAnchor(const Mat4& hero) {

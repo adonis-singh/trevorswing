@@ -19,6 +19,7 @@ public:
     void setRate(float rate) override;
     void stop(float blendOut) override;
     bool load(const char* dict) override;
+    float playTime() const override;
     std::string status() const;
     bool playing() const;  // the clip play() started is playing (IS_ENTITY_PLAYING_ANIM)
 

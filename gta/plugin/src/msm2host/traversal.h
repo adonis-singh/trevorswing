@@ -281,6 +281,9 @@ struct ClipSink {
     virtual void stop(float blendOut) = 0;
     // Requests the dictionary; true once it is resident.
     virtual bool load(const char* dict) = 0;
+    // The playing time (phase 0..1) of the clip play() / playBlend() started as the engine reports it, -1 when none is playing or the sink cannot ask (the
+    // plugin's log puts it next to the phase the host sent, to tell a clip GTA does not play from one the host does not advance).
+    virtual float playTime() const { return -1.0f; }
 };
 
 // A ped near the hero (MSM2 space) as the WAM target pick reads it (wam.h); GtaWorld fills it from GTA.
