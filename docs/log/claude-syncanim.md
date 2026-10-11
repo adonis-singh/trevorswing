@@ -10,19 +10,20 @@ proven by an exe oracle and by a replay of the recorded manager images. Offline 
 
 Ported (exe oracle = the original function(s) from Spider-Man2.exe next to the port on the same fake objects, every engine call a
 logging stub, the manager and every fake object compared byte for byte plus the call logs and return values). Counts are from
-`syncanim_participants_oracle ... 1000000` (4,063,936 checks, 0 mismatches over 1,000,000 cases of 31 functions, about 33,000 each);
+`syncanim_participants_oracle ... 1000000` (0 mismatches over 1,000,000 cases of 32 functions, about 31,000 each);
 mutants in data/scratch/claude-syncanim/mut_*.txt run by mut.py.
 
 | function | RVA | oracle | mutants |
 |---|---|---|---|
 | anchor solve SolveAnchor, SyncMatrix, ApplyTags, ModifierStep | 0x36a25d0, 0x36a0180, 0x369d460, 0x369be80 | syncanim_anchor_solve_oracle (1,000,000 cases, 3,200,208 checks) | 33 of 44, 11 equivalent (first session) |
 | lookups and flags, Allows, WindowOpen, Release, QueueAnchor, Retime, SelectAnchor, ApplyPending, UpdateLocators, AddTag, ClampGuestTime, CopyRates | 0x369e370 .. 0x36a3be0 | syncanim_participants_oracle | first session |
-| Update (orchestration: now with the real HostPick, ClipRanges, UpdateParticipant; PlaceGuest, FinishParticipant, vf +0x50 still logging stubs) | 0x36a3d60 | same | first session |
+| Update (orchestration: now with the real HostPick, ClipRanges, UpdateParticipant, PlaceGuest; FinishParticipant, vf +0x50 still logging stubs) | 0x36a3d60 | same | first session |
 | event list: EventTime, FindLastEvent, FindEvent, FirstEventTime | 0x3257200, 0x32577b0, 0x3256da0, 0x3257960 | same (own cases, NaN / boundary sampled) | with the clip ranges |
 | QueueAnchorEvent (an event's anchor change) | 0x36a1ef0 | same | with the clip ranges |
 | ClipRanges | 0x369e430 | same | 61 of 62 caught; c29 (operand order of one product whose NaN payload never reaches an output) is equivalent |
 | HostPick | 0x369ee00 | same (0x36a1160 is a logging stub) | with the clip ranges |
 | Start, AddGuest, Join | 0x369cc80, 0x369cf80, 0x369d2e0 | same | 20 of 20 |
+| PlaceGuest (the guest's placed transform +0x1e8 by anchor mode) | 0x36a4db0 | same (own cases and through Update / Start, locators and anchor facing at the 1e-4 boundary) | 33 of 36 (g02 does not build); g17, g21, g22 are equivalent: they change a term multiplied by the constant up vector (0, 1, 0) |
 | UpdateParticipant | 0x369d6b0 | same (own cases and through Update) | 35 of 38; p38 is a no-op, p28 swaps the operands of one product (NaN payload only), p25 (the `>` boundary) was caught after the oracle's range answer was made to equal a clip time |
 
 The oracle's world gives the event list (20 events of 0x20 bytes with their definitions, sorted and unsorted, NaN times), the
@@ -35,7 +36,7 @@ Replay: `syncanim_sam_solve_replay` (first session): 1421 + 1626 + 1241 = 4288 c
 compared, 0 mismatches (anchor modes seen 0, 1, 2, 4, 5). The update replay, the motion replay and the start replay are NOT done
 (see "Not done" below).
 
-Not done: PlaceGuest 0x36a4db0, FinishParticipant 0x36a4530 with 0x369dcf0 (push-apart, .data tunables 0x14a34dbcc .. dd4), the
+Not done: FinishParticipant 0x36a4530 with 0x369dcf0 (push-apart, .data tunables 0x14a34dbcc .. dd4), the
 orientation hints 0x36a1160 with 0x36a18a0, the motion 0x369f210 (572 decompiled lines) and the three game virtuals the update calls
 (SyncedAnimManagerGame vf10 0x16ec2b0 per participant, vf11 0x16ec510, vf12 0x16ec580: the hero / enemy specific ground adjustment of the
 shift and the transform translation, 354 instructions with several gameplay components). Without those the update's post image cannot be
@@ -129,7 +130,7 @@ Calls (SyncedEnv):
   `ParticipantReady` / `AdjustParticipant` = SyncedAnimManagerGame vf11 / vf12 (0x16ec510, 0x16ec580; the manager's +0x58 / +0x60), `AppendEntry(prius)`
   0x38d0920 + 0x38d0c60 (the guest list of a SyncedAnimManagerGamePrius: 0x18-byte entries).
 - Anchor modifiers: `IterBegin / IterNext` 0x29be8a0 / 0x29be600 over the owner's components of class 0xc24ea60, `ModifierInit / ModifierSolve` (their vf +0x58 / +0x60).
-- Still Env stand-ins (not ported): `PlaceGuest` 0x36a4db0, `FinishParticipant` 0x36a4530 (with the push-apart 0x369dcf0), `OnParticipant` =
+- Still Env stand-ins (not ported): `FinishParticipant` 0x36a4530 (with the push-apart 0x369dcf0), `OnParticipant` =
   SyncedAnimManagerGame vf10 0x16ec2b0, `OrientationHints` 0x36a1160 (with 0x36a18a0); the motion 0x369f210 has no port at all.
 
 Raw-memory views the ports read in place (offsets as the exe reads them):
