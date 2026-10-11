@@ -65,3 +65,21 @@ finisher-feel-4 (cc_solve, 558 manager images), the install's React_Kill_v23 thr
   state may clamp it against the ground or its gravity events). Not touched.
 - After +128 the take's tracked enemy actor tilts (up.y to -0.48) and sits 0.7 m above the ground; the tracking may have switched to another actor; not used.
 - The Kill_v23 test starts the hero 0.65 m from the ped (the take's 0.75 m), the session 1.8 m (`--dist 1.8`); other moves' guests were not run.
+
+## Lead review and the live result (2026-10-11)
+Rebased on main; melee_manager_host through tools/capped.sh: PASS (Kill_v23: the hunter's clip takes the pelvis from
+0.88 m to 0.07 m, the ped carried 2.5 m or more).
+Live, the plugin built from this branch (`combat_check.py --peds 1 --presses 1 --button Y,B --hold 0.15 --focus 300
+--dist 1.8`), the new `sent/gta` pair of the enemy column:
+- fin-ped-20261011-172518 (kill_v26) and -172534 (kill_v13): the host sent phases 0.22 .. 0.80 and 0.08 .. 0.75; GTA's
+  clip time stayed 0.22 and 0.08 for the whole reaction. GtaClipSink::setTimes set the phase on the secondary task
+  slot only; a taken AI ped runs TASK_SCRIPTED_ANIMATION as its primary task. So every bot reaction clip had been
+  frozen on its first frame since the bot host exists (the poses seen were each clip's start).
+- With the phase sent to both slots (commit "clip sink: a blend's phase goes to the primary task slot too"):
+  fin-ped-20261011-172624 (kill_v20): sent / GTA 0.19 / 0.19, 0.31 / 0.31, 0.44 / 0.43, 0.56 / 0.56, 0.86 / 0.85.
+- fin-ok-20261011-172703 (kill_v23), frames of the video looked at: the ped raises its arms at the first hit,
+  staggers, is turned over with its legs up, comes down on its back and lies flat while Trevor stands over it. No
+  fatal in six finishers (kill_v16, v23, v15, v6, v26, v14).
+Delivered to the feedback folder as 03_finisher_kill_v23_sbs_v2.mp4. Not checked: the other ped reactions
+(staggers, knock ups, the wall stick, the kick throw's guest) now that their clips run; the synced throw's guest has
+the same two gaps this round fixed for the melee (Handoff).
