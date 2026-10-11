@@ -74,4 +74,75 @@ struct CollisionEnv {
 // BasicShotMotion::IssueCollision 0x361a0a0 (called per motion by the batch 0x361c210 with dt * the motion's time scale).
 void IssueCollision(CollisionMotion& m, float dt, CollisionEnv& env);
 
+// What HomingShotMotion vf53 0x3624b50 (the per-frame step of ShotMotionWebShooter, xmm1 = dt) reads and writes of the motion object; the
+// field names follow HomingShotMotionPrius (docs/log/claude-webshooter.md) where the use fits.
+#pragma pack(push, 1)
+struct HomingMotion {
+  uint8_t pad0[0x13c];
+  float flightTime;       // +0x13c ramp input of the time scale (LinearStep(f13c, f36c, f370))
+  uint8_t pad1[0x152 - 0x140];
+  uint8_t f152;           // +0x152 with no homing target: take the order stamp of the +0x50 object
+  uint8_t pad2[0x19c - 0x153];
+  Vec3 velocity;          // +0x19c the shot's velocity (steered here)
+  uint8_t pad3[0x1fc - 0x1a8];
+  Vec3 initialTarget;     // +0x1fc the aim point of the first step
+  uint8_t pad4[0x328 - 0x208];
+  uint64_t targetHandle[2];  // +0x328 the homing target's handle (cleared when homing breaks off)
+  Vec3 localOffset;       // +0x338 the aim point in the target's frame
+  Vec3 targetPoint;       // +0x344 this frame's world aim point (written)
+  uint8_t pad5[0x358 - 0x350];
+  float breakoffAngle;    // +0x358 (raised toward 360 as the ramp closes)
+  uint8_t pad6[0x368 - 0x35c];
+  float speedScale;       // +0x368 HomingSpeedScaleFactor
+  float timeStart;        // +0x36c HomingSpeedScaleTimeStart
+  float timeFull;         // +0x370 HomingSpeedScaleTimeFull
+  float distStart;        // +0x374 HomingSpeedScaleDistStart
+  float distFull;         // +0x378 HomingSpeedScaleDistFull
+  float turnRate;         // +0x37c degrees per second (raised toward 110 as the ramp closes)
+  uint8_t pad7[0x394 - 0x380];
+  float offCameraLimit;   // +0x394 seconds off camera before the breakoff (negative: never)
+  float offCameraTime;    // +0x398 seconds off camera so far (-1: on camera)
+  uint8_t pad8[0x3c2 - 0x39c];
+  uint8_t scaleRange;     // +0x3c2 ScaleHomingRange
+  uint8_t mustHit;        // +0x3c3 MustHitTarget
+  uint8_t initial;        // +0x3c4 the first step: aim at +0x1fc
+  uint8_t snapped;        // +0x3c5 homing broke off or snapped: aim straight at the target
+  uint8_t pad9;
+  uint8_t counterGravity; // +0x3c7 CounterGravity
+  uint8_t cubic;          // +0x3c8 UseHomingCubicMotion
+  uint8_t autoHit;        // +0x3c9 set when the shot snaps onto the target
+  uint8_t brokenOff;      // +0x3ca homing broke off (angle, off-camera time)
+};
+#pragma pack(pop)
+static_assert(offsetof(HomingMotion, velocity) == 0x19c && offsetof(HomingMotion, targetHandle) == 0x328 &&
+              offsetof(HomingMotion, targetPoint) == 0x344 && offsetof(HomingMotion, offCameraLimit) == 0x394 &&
+              offsetof(HomingMotion, brokenOff) == 0x3ca && sizeof(HomingMotion) == 0x3cb);
+
+// Every MSM2 call of the step, in the order it makes them. Handles are opaque (0 = none); the objects behind them are
+// MSM2's (actor 0x28a8970, shot 0x29bd7b0).
+struct HomingEnv {
+  virtual ~HomingEnv() = default;
+  virtual uint64_t LookupTarget() = 0;                    // 0x28a8970(motion + 0x328): the homing target actor
+  virtual uint16_t ActorOrder(uint64_t actor) = 0;        // [actor + 0x18]
+  virtual uint16_t SelfOrder() = 0;                       // [[motion + 0x10] + 0x18]
+  virtual uint32_t ActorStamp(uint64_t actor) = 0;        // [actor + 0x14]
+  virtual void SetSelfStamp(uint32_t stamp) = 0;          // 0x28a6300([motion + 0x10], &stamp)
+  virtual const Mat4* ActorMatrix(uint64_t actor) = 0;    // [actor]: the world matrix, null selects the identity 0xa019980
+  virtual void AdjustTarget(Vec3* point, uint64_t actor) = 0;  // motion vf62 (+0x1f0)(point, actor)
+  virtual uint64_t CameraComponent(uint64_t actor) = 0;   // the actor's component of class 0xc2211e0 (0x29bd860 / 0x29bea20)
+  virtual uint64_t CameraFrustum(uint64_t comp) = 0;      // table 0xa1967f0[(i8)[[comp + 0x48] + 0x25]]; 0 when [comp + 0x48] is null
+  virtual bool InFrustum(uint64_t frustum) = 0;           // 0x39c130([motion + 0x10]) bounds, then 0x2c6e280(frustum, bounds, bounds[+0xc])
+  virtual uint64_t LookupShot() = 0;                      // 0x29bd7b0(motion + 0x4c)
+  virtual Vec3 ShotPosition(uint64_t shot) = 0;           // 0x362aa10(motion, &out, shot)
+  virtual Vec3 Travel() = 0;                              // motion vf45 (+0x168)
+  // The no-target path (the target actor is gone).
+  virtual void SelfRelease() = 0;                         // 0x28a4a50([motion + 0x10])
+  virtual uint64_t LookupOwner() = 0;                     // 0x29bd7b0(motion + 0x50)
+  virtual uint32_t OwnerStamp(uint64_t owner) = 0;        // *0x29ba730(owner, &tmp)
+  virtual uint32_t SelfStamp() = 0;                       // [[motion + 0x10] + 0x14]
+};
+
+// HomingShotMotion::vf53 0x3624b50(motion, dt).
+void HomingStep(HomingMotion& m, float dt, HomingEnv& env);
+
 }  // namespace msm2::shot

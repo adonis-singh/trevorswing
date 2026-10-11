@@ -1,3 +1,8 @@
 # Oracle tests of the web shot (docs/log/claude-webshooter.md): the original code from Spider-Man2.exe beside the port.
 difftest(shot_collision_oracle collision_oracle.cpp)
 target_link_libraries(shot_collision_oracle PRIVATE swingoracle)
+# Replays of the take data/recordings/dev/webshot-1 (a dev session: not in tests/testset.txt; the tests name it themselves).
+add_executable(shot_collision_replay collision_replay.cpp)
+target_link_libraries(shot_collision_replay PRIVATE msm2port tsrec)
+difftest(shot_homing_oracle homing_oracle.cpp)
+target_link_libraries(shot_homing_oracle PRIVATE swingoracle)
