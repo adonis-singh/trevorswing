@@ -442,6 +442,11 @@ MSABI inline uint8_t* s_entryAt(void* prius, uint32_t index) {
 // ---- the participant update's engine calls ---------------------------------------------------------------------------
 inline Mat4 ActorMatrixAnswer() {
   Script& s = S();
+  const uint64_t a = s.ans(kActorM);
+  if ((a & 7) != 0) {  // most answers are real transforms
+    Rng r(a);
+    return xform(r, 3);
+  }
   uint32_t v[16];
   for (auto& x : v) x = uint32_t(s.ans(kActorM));
   Mat4 m;

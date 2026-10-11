@@ -65,6 +65,7 @@ struct Participant {
     SAM_AT(0x23c, Vec3, posC);            // (m+0x288)
     SAM_AT(0x2a4, Quat, poseQuat);        // (m+0x2f0) the pose rotation
     SAM_AT(0x2b4, Vec3, posePos);         // (m+0x300)
+    SAM_AT(0x318, Vec3, motion);          // (m+0x364) the offset Motion 0x369f210 last returned (UpdateParticipant clears it)
     SAM_AT(0x324, Vec3, pushVec);         // (m+0x370) the vector the push-apart 0x369dcf0 reads
     SAM_AT(0x330, float, clipTime);       // (m+0x37c)
     SAM_AT(0x334, float, clipLimit);      // (m+0x380)
@@ -98,6 +99,7 @@ SAM_CHECK(Participant, quatC, 0x22c);
 SAM_CHECK(Participant, posC, 0x23c);
 SAM_CHECK(Participant, poseQuat, 0x2a4);
 SAM_CHECK(Participant, posePos, 0x2b4);
+SAM_CHECK(Participant, motion, 0x318);
 SAM_CHECK(Participant, pushVec, 0x324);
 SAM_CHECK(Participant, clipTime, 0x330);
 SAM_CHECK(Participant, clipLimit, 0x334);
@@ -458,6 +460,11 @@ void OnParticipant(SyncedAnimManager& m, Participant& rec, SyncedEnv& env);
 bool ParticipantReady(SyncedAnimManager& m, const uint8_t* entity, SyncedEnv& env);
 // vf12 0x16ec580 (m, entity, participant): the ground adjustment of the participant's shift and transform translation (the manager's +0x60).
 void AdjustParticipant(SyncedAnimManager& m, const uint8_t* entity, Participant& rec, SyncedEnv& env);
+
+// 0x369f210 (m, id, &a, &b, &c): the participant `id`'s motion this frame: a = the offset its root travels (also stored in the record's
+// `motion`), b = its facing, c = its up; each output may be null. Defaults a (0, 0, 0), b (0, 0, 1), c (0, 1, 0).
+// Updates the record's rates, its flags (bits 3, 4 and 7) and motion.
+void Motion(SyncedAnimManager& m, int id, Vec3* a, Vec3* b, Vec3* c, SyncedEnv& env);
 
 // 0x369be80: the anchor modifier's step (the anchor unchanged while it is disabled).
 Mat4 ModifierStep(SyncedAnimManager& m, void* mod, float dt, const Mat4& anchor, void* owner, SyncedEnv& env);

@@ -13,9 +13,9 @@ using namespace sam;
 
 namespace {
 
-enum Which { kPush, kFinish, kOffset, kOnPart, kReady, kAdjust, kCount };
+enum Which { kPush, kFinish, kOffset, kOnPart, kReady, kAdjust, kMotion, kCount };
 const char* kNames[kCount] = {"PushApart", "FinishParticipant", "ParticipantOffset", "OnParticipant", "ParticipantReady",
-                              "AdjustParticipant"};
+                              "AdjustParticipant", "Motion"};
 
 }  // namespace
 
@@ -31,6 +31,7 @@ int main(int argc, char** argv) {
   const auto o_vf10 = o.fn<MSABI void (*)(void*, void*)>(0x16ec2b0);
   const auto o_vf11 = o.fn<MSABI bool (*)(void*, const uint8_t*)>(0x16ec510);
   const auto o_vf12 = o.fn<MSABI void (*)(void*, const uint8_t*, void*)>(0x16ec580);
+  const auto o_motion = o.fn<MSABI void (*)(void*, int, Vec3*, Vec3*, Vec3*)>(0x369f210);
   float* const tun = &o.exe.ref<float>(0xa34dbcc);  // .data 0xa34dbcc, dd0, dd4 (dd0 and dd4 are the next two floats at +4 / +8)
   ts::Checker k{"syncanim_game_oracle"};
   int counts[kCount] = {};
@@ -126,8 +127,41 @@ int main(int argc, char** argv) {
         for (float* f : {&row.x, &row.y, &row.z}) st(*f);
       st(m.ca4), st(m.ca8);
     }
+    // the motion: windows in order with the clip limit around them, the actor object's matrix and lengths, the poses
+    if (which == kMotion) {
+      for (auto& p : m.part) {
+        float t = r.uni(-0.3f, 0.2f);
+        for (auto& tm : p.times) {
+          tm = r.chance(3) ? ext(r) : t;
+          if (!r.chance(12)) t += r.uni(0.0f, 0.3f);
+        }
+        p.clipLimit = r.chance(35) ? p.times[r.below(6)] : r.chance(3) ? ext(r) : r.uni(-0.5f, 1.5f);
+        if (r.chance(85)) p.flags |= 2;
+        if (r.chance(50)) p.flags |= 0x80; else p.flags &= ~0x80;
+        if (r.chance(50)) p.flags2 |= 0x10; else p.flags2 &= ~0x10;
+        p.posC = vec(r, 2.0f);
+        p.posB = vec(r, 1.5f);
+        p.posePos = r.chance(25) ? p.posB : vec(r, 1.5f);
+        if (r.chance(10)) p.posC = {0, 0, 0};
+        p.shift = vec(r, 0.3f);
+        p.xformCopy = xform(r, 3);
+        if (r.chance(15)) p.xformCopy.r[3] = r.chance(50) ? m.part[0].xformCopy.r[3] : Vec4{0, 0, 0, 1};
+      }
+      const Mat4 om = xform(r, 3);
+      std::memcpy(w.actorObj, &om, sizeof om);
+      if (r.chance(10)) { put<float>(w.actorObj + 0x30, 0.0f), put<float>(w.actorObj + 0x34, 0.0f), put<float>(w.actorObj + 0x38, 0.0f); }
+      put<float>(w.actorObj + 0x74, r.chance(75) ? r.uni(0.1f, 3.0f) : pick(r, -1, 2));
+      put<float>(w.actorObj + 0x78, r.chance(75) ? r.uni(0.1f, 3.0f) : pick(r, -1, 2));
+      if (r.chance(8)) put<float>(w.actorObj + 0x74, 0.0f);
+      if (r.chance(8)) put<float>(w.actorObj + 0x78, 0.0f);
+      w.actorObj[0x5f] = 0;
+    }
     std::memcpy(&gpre, &w, sizeof w);
     alignas(16) Vec3 out{}, point{};
+    alignas(16) Vec3 mb{}, mc{}, wantMb{}, wantMc{};
+    Vec3* const pa = r.chance(85) ? &out : nullptr;
+    Vec3* const pb = r.chance(85) ? &mb : nullptr;
+    Vec3* const pc = r.chance(85) ? &mc : nullptr;
     Vec3 wantOut{}, wantPoint{};
     uint64_t want = 0, got = 0;
 
@@ -139,16 +173,17 @@ int main(int argc, char** argv) {
       case kOnPart: o_vf10(w.mgr, &m.part[pi]); break;
       case kReady: want = o_vf11(w.mgr, entArg); break;
       case kAdjust: o_vf12(w.mgr, entArg == nullptr ? w.owner : entArg, &m.part[pi]); break;
+      case kMotion: o_motion(w.mgr, int(id), pa, pb, pc); break;
     }
     std::memcpy(&gpost, &w, sizeof w);
     const std::vector<uint8_t> wantLog = s.log;
-    wantOut = out, wantPoint = point;
+    wantOut = out, wantPoint = point, wantMb = mb, wantMc = mc;
     std::memcpy(&w, &gpre, sizeof w);
 
     s.reset();
     PortEnv env;
     env.push = t;
-    out = {}, point = {};
+    out = {}, point = {}, mb = {}, mc = {};
     switch (which) {
       case kPush: out = PushApart(m, self, t); break;
       case kFinish: FinishParticipant(m, m.part[pi], t); break;
@@ -156,6 +191,7 @@ int main(int argc, char** argv) {
       case kOnPart: OnParticipant(m, m.part[pi], env); break;
       case kReady: got = ParticipantReady(m, entArg, env); break;
       case kAdjust: AdjustParticipant(m, entArg == nullptr ? w.owner : entArg, m.part[pi], env); break;
+      case kMotion: Motion(m, int(id), pa, pb, pc, env); break;
     }
     if (which == kReady) got &= 0xff, want &= 0xff;
     const auto failedBefore = k.failed;
@@ -164,8 +200,12 @@ int main(int argc, char** argv) {
                {reinterpret_cast<const uint8_t*>(&gpost) + sizeof w.mgr, sizeof w - sizeof w.mgr}, "objects", i);
     k.eq_bytes(s.log, wantLog, "calls", i);
     k.eq_bytes({reinterpret_cast<const uint8_t*>(&got), 8}, {reinterpret_cast<const uint8_t*>(&want), 8}, "result", i);
-    if (which == kPush || which == kOffset)
+    if (which == kPush || which == kOffset || which == kMotion)
       k.eq_bytes({reinterpret_cast<const uint8_t*>(&out), 12}, {reinterpret_cast<const uint8_t*>(&wantOut), 12}, "vector", i);
+    if (which == kMotion) {
+      k.eq_bytes({reinterpret_cast<const uint8_t*>(&mb), 12}, {reinterpret_cast<const uint8_t*>(&wantMb), 12}, "facing", i);
+      k.eq_bytes({reinterpret_cast<const uint8_t*>(&mc), 12}, {reinterpret_cast<const uint8_t*>(&wantMc), 12}, "up", i);
+    }
     if (which == kOffset)
       k.eq_bytes({reinterpret_cast<const uint8_t*>(&point), 12}, {reinterpret_cast<const uint8_t*>(&wantPoint), 12}, "point", i);
     if (gDump && k.failed != failedBefore) std::fprintf(stderr, "case %d %s failed\n", i, kNames[which]);

@@ -47,7 +47,7 @@ void UpdateParticipant(SyncedAnimManager& m, Participant& rec, SyncedEnv& env) {
   }
   ResetBlock(rec.raw + 0x228);
   ResetBlock(rec.raw + 0x2a0);
-  __builtin_memset(rec.raw + 0x318, 0, 12);
+  rec.motion = {0.0f, 0.0f, 0.0f};
   __builtin_memset(&rec.shift, 0, sizeof rec.shift);
   rec.clipLimit = float(limit);
 
