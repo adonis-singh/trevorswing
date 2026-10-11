@@ -4416,6 +4416,10 @@ private:
         }
         webStrike_.exit(webStrikeFrameIn());
         air_.stateChanged(now_);
+        if (n != HostWebStrike::Next::Yank && whipNext_) {  // the line fire went elsewhere: the whip's request is void
+            whipNext_ = false;
+            webWhip_.drop(webWhipFrameIn());
+        }
         if (n == HostWebStrike::Next::Window) {
             meleeNext();
             return;
