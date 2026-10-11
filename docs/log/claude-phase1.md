@@ -463,5 +463,6 @@ Kept game (`combat_check.py --peds 0 --presses 1 --vehicle blista [--weaken]`, -
   a fireball and smoke where it lands at the plaza's far end.
 - fb-carh-20261011-* (second run; in the first a bystander walked into the kick and the car was not struck): healthy:
   moved 52.7 m, engine health 0, no explosion.
-Delivered to the feedback folder as 02_weakened_car_explodes_on_landing__gta_only.mp4. The session ended while this
+Delivered to the feedback folder as 02_weakened_car_explodes_on_landing__gta_only.mp4. User's verdict: "great, it looks
+good." The session ended while this
 was being written up (about an hour's gap); the two workers were resumed.
