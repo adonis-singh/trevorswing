@@ -63,4 +63,18 @@ Energies LoadEnergies(const assets::Archives& archives) {
   return {Number(energies, "MeleeDefault", 0.0f), Number(energies, "DefaultKill", 0.0f)};
 }
 
+KillCameraTimeScale LoadKillCameraTimeScale(const assets::Archives& archives) {
+  // The standard combat camera's config; the hero's camera configs name it (not read here: the one install file).
+  const auto config = assets::LoadConfig(archives, "configs/camera/camera_standard_combat.config");
+  if (config.type != "CombatCameraConfig") throw std::runtime_error("finisher config: unexpected type " + config.type);
+  const auto child = [](const assets::ConfigNode* n, std::string_view name) { return n ? n->find(name) : nullptr; };
+  const assets::ConfigNode* melee = child(child(&config.content, "LastEnemyKillCameras"), "DefaultMeleeAttack");
+  KillCameraTimeScale k;
+  k.scale = Number(child(melee, "ProceduralTimeScale"), "TimeScale", 1.0f);
+  const assets::ConfigNode* in = child(child(melee, "TimeScale"), "In");
+  k.inStart = Number(in, "Start", 0.0f);
+  k.inEnd = Number(in, "End", 0.0f);
+  return k;
+}
+
 }  // namespace msm2::finisher

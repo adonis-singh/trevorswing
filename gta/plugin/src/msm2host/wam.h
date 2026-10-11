@@ -184,6 +184,10 @@ public:
     void requestSent(const uint8_t* req, int32_t code, int32_t impact, const uint8_t* target);
     bool impact(msm2::state::MeleeImpact* out);
     const uint8_t* impactComponent() const { return impact_ ? impact_->data() : nullptr; }
+    // The running finisher move's clip time and its impact events' times (the impact component's +0x1078 times, +0x1150 count), for the
+    // knock-out's time scale (finisher_feel.h). False without an impact component, with a move that is no finisher (selector bit 0)
+    // or while the component's clip is not playing.
+    bool impactClock(float* clipTime, std::vector<float>* impacts);
 
     struct Engine;
     struct TargetWorld;

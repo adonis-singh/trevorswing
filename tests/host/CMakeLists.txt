@@ -202,3 +202,10 @@ target_include_directories(finisher_press_host PRIVATE ${MSM2HOST} ${CMAKE_SOURC
 target_link_libraries(finisher_press_host PRIVATE msm2port tsrec)
 add_test(NAME finisher_press_host COMMAND finisher_press_host $ENV{HOME}/Games/MSM2 ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam
                           ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_meleeconfig.bin ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc)
+
+# The knock-out's time scale (gta/plugin/src/msm2host/finisher_feel.h): the model's checks and a replay of dev/feedback-1's finisher against its recorded dt
+# (docs/re/finisher-feel.md). Needs the MSM2 install for the config values and the take (data/recordings).
+add_executable(finisher_feel_host finisher_feel_host.cpp)
+target_include_directories(finisher_feel_host PRIVATE ${MSM2HOST})
+target_link_libraries(finisher_feel_host PRIVATE msm2port tsrec)
+add_test(NAME finisher_feel_host COMMAND finisher_feel_host ${TS_RECORDINGS_DIR} ${CMAKE_SOURCE_DIR}/data/anim/graph/peter.tsag $ENV{HOME}/Games/MSM2)

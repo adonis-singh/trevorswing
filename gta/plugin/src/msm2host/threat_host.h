@@ -128,12 +128,16 @@ public:
     void noteDodge(int attacker, uint32_t result);
     // Time scale key 10 off (0x2db0240(0x9f97420, 10, 0), the dodge manager's Continue).
     void timeScaleOff();
+    // Another channel's request of the time scale system (the knock-out's, finisher_feel.h): the smaller scale of the two applies.
+    // STAND-IN for the 28-channel resolve 0x2dafaf0.
+    void setExternalTimeScale(float s) { external_ = s; }
     // Leaving MSM2 mode: no records, no halo (HeroDodgeManager / HeroSpiderSenseManager deactivate).
     void reset();
 
 private:
     struct Env;
     struct SenseEnv;
+    float external_ = 1.0f;
     struct TimeScaleEnv;
     HostDodge& dodge_;
     const ThreatTuning& tuning_;

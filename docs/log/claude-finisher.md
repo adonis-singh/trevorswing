@@ -282,6 +282,48 @@ Wall clock: 08:43 to 09:12 on 2026-10-11: reading the five functions and their c
 run apart from the NaN-sign limit and one wrong stub signature), the detached mutant runs 6 minutes (101 mutants) + 1, the replay and the host 8, the full build in
 the background. One oracle run of 1,000,000 cases: 7 s.
 
+## Round four (2026-10-11): the knock-out's feel, recon and the world's slow motion
+
+Task: what MSM2 does to the camera and to time during a finisher and a melee hit. Full account: **docs/re/finisher-feel.md** (new). In ten lines:
+
+1. Camera of a finisher = **animation clips**: `aggro_finisher_26_camera`, `_camera1`, `_camera2`, `_camera3` (4.267 s each, root-motion track only, relative to an
+   anchor, no events, no FOV channel), played by a `Camera2::MeleeRelAnimCamera` + `MeleeRelAnimCameraMover` that `CombatCameraManager` (0x103a570 -> 0x103bb90 ->
+   0x1061f20 / 0x993e70 / 0x99ef80) creates at the melee manager's move start. The take shows four shots (cuts ~1.27 s, ~1.9 s, ~3.1 s after the start).
+2. Blend in 0.35 s (follow-camera hook stops 21 frames after the state enter), blend out 1.0 s after the hero clip's `CameraStartBlendOutEvent` (hook back 58
+   frames later); both are `camera_combat_animatedsettings.config` DefaultAnimated. Where the cut times live is **not found**.
+3. Time of feedback-1's finisher: the global scale goes 1 -> 0.5 -> 0.2 (frames 4872-4873), holds 29 frames, 0.63 -> 1.0 at 4902-4903: 0.5 s real, from 0.30 s
+   before the clip's impact (clip 2.324 s, ImpactLevel Heavy / Head / Kick) to 0.20 s after; the ramps are MoveTowards at the system's default 30 / s.
+4. dev/finisher-4's finisher slows twice with 19-frame ramps in and 7 out; dev/finisher-5 (1.8 s clip) and finisher-3's X kill do not slow (the latter has the
+   camera gap): the anim camera belongs to the move, the slow motion to something narrower.
+5. `TimeScaleSystem` (global 0x9f97420, 28 channels, resolve 0x2dafaf0 with MoveTowards on the smallest request), `TimeScaleBase` / `TimeScaleRamped` components
+   (0x2dade10), `CombatCameraKillingBlowHelper` (channel 0x11, 0x9d5900 / 0x9d6550 / 0x9d66e0 / 0x9d60a0) with `LastEnemyKillCameras` (0.2 scale, smoothstep
+   blends) are the code; **who asked for feedback-1's 0.2 is not found** (no clip event, no melee-state caller).
+6. Ordinary hits: no global slow motion and no hit pause on the world's clock; the follow camera's orientation is frozen to 0.01 deg through a four-hit combo; the hit
+   camera work is the lens (CombatCameraHitEffects: FOV per ImpactLevel, joint tracking, roll) and rumble / shake from the impact payload, none of it recorded or hosted.
+
+| Function | RVA | File | Oracle cases / mismatches | Mutants | Replay |
+|---|---|---|---|---|---|
+| (nothing new ported with an exe oracle this round) | | | | | |
+| `KillCameraTimeScale` loader (a config reader) | - | port/assets/finisher_config.cpp | - | - | `finisher_config_check`: 0.2 / 0.3 / 0.2 from the install |
+| `FinisherFeel::frame` (model: MoveTowards on a window) | MoveTowards 0x3113c10 | gta/plugin/src/msm2host/finisher_feel.h | no (a stand-in) | 6 of 6 caught by finisher_feel_host | dev/feedback-1 frames 4743-5010: first slowed frame 4872 = the take's, plateau 30 vs 29 frames, every frame within 0.115 of the take |
+
+**Host**: `FinisherFeel` asks the world for 0.2 in [impact - 0.3 s, impact + 0.2 s) of the clip's time at every impact of a finisher move (selector bit 0), with the
+three numbers read from `camera_standard_combat.config`; `HostWam::impactClock` supplies the clip time and impact times, `HostThreats::setExternalTimeScale` merges it
+with the dodge's envelope (smaller wins) into GtaThreats' SET_TIME_SCALE, and `Ported::step` divides its dt by the scale so the hero and the synced victim run at
+real speed while GTA's world slows. STAND-INS named in finisher_feel.h's header: who asks (every finisher impact, one take's shape), the numbers' origin (a value
+coincidence), the hero's clock (real speed: the take's reading, 70 %), the channel (one, merged with the dodge's by min). **GUESS in the host**: GET_FRAME_TIME is scaled by SET_TIME_SCALE
+(the dodge's stand-in assumes it; if it is not, dividing by the scale speeds the hero 5x in the window: look at the first live run). No camera work was hosted.
+
+Offline: `build/tests/host/finisher_feel_host data/recordings data/anim/graph/peter.tsag $HOME/Games/MSM2` (ctest `finisher_feel_host`): 15 checks, PASS; mutants (rate 30 -> 15,
+lead and tail swapped, the window end `<=` lead, tail doubled, `active` negated, the target 1 - scale): all caught. Regressions: finisher_config_check, finisher_press_host, the
+dodge / threat oracles (22 tests) pass; whole tree `cmake --build build -- -j 6 -k 0`: 1113 steps, 0 errors; the mingw plugin was not built.
+
+New hook spec for the take that settles the open items: `re/specs/enemyreact/finisher_feel.spec` (validated with msm2.merge_specs together with health.spec, focus.spec,
+testset/state.spec; 1778 hooks lines alone; not loaded in a game). Record with fight.py's feedback-1 plan plus a Y+B on a heavy target, and one Y+B with the bars of
+finisher-4 (2-bar). The nav hooks of fight.spec conflict with state.spec's `vt` size (`rcx 0x8` vs `8`): take nav.spec as feedback-1 did.
+
+Wall clock: 10:50 to about 11:25 on 2026-10-11 (reading takes and video 12 min, clip / config scans 10, exe reading 25, the stand-in and its test 15, docs 15).
+
 ## Handoff
 
 Done in round one: the decision code (tracker, CanFinish / CanKill / level / damage scale / locked, configure, activate, the state and batch update,
@@ -290,7 +332,16 @@ Done in round two: the two graph nodes, FinisherHit / FinisherEnd, the host laye
 Done in round three: the impact component's fire, the synced gate, the damage request and the nearest-impact search (oracle 1M / 0, 101 of 103 mutants),
 their host Env (HostWam) and the offline test of the whole impact path. `g_finishers` (traversal.h) is still the gate: the lead removes it after a live check.
 
+Done in round four: the knock-out's recon (docs/re/finisher-feel.md), the hook spec finisher_feel.spec, `FinisherFeel` (the world's slow motion around a finisher's impact, a labelled stand-in checked against dev/feedback-1's dt).
+
 **NOT DONE**
+- ROUND FOUR NOT DONE: (a) the anim camera of a finisher (the camera clips sampled relative to an anchor, the four shots' cut times, the 0.35 s / 1 s blends, the lens, the
+  return to the follow camera): nothing is ported or hosted; the finisher keeps the follow camera. (b) who requests the slow motion and its real values (the exe's
+  requester is not found; dev/finisher-4's slower ramps and two windows and dev/finisher-5's none are not modelled; the host gives every finisher impact feedback-1's window).
+  (c) no exe oracle of any function this round: TimeScaleSystem 0x2dafaf0 / 0x2db0130 / 0x2db0190 / 0x2db0240, TimeScaleRamped 0x2dade10 with 0x2dae6a0, the killing blow
+  helper 0x9d5640 / 0x9d6550 / 0x9d66e0 were read, not ported. (d) hit pause (HitPauseDuration, actor-level), the rumble and camera shake of the impact payload, and
+  CombatCameraHitEffects' FOV / joint tracking / roll at ordinary hits: not found in a take, not hosted. (e) whether GET_FRAME_TIME is scaled (the host divides the hero's dt by the scale).
+  (f) the mingw plugin build. (g) the live run. Next step: record with finisher_feel.spec, then port TimeScaleSystem + TimeScaleRamped with oracles (small: ~3 KB) and replay `ts_*`.
 - Nothing was run in GTA or MSM2. Unknown until the live press: whether the existing guest path (MeleeGuests::moveStart at the start, HostEnemies' join at the
   impact) kills the ped for FinisherGround (the DamageRequest does not call World::hitPed); whether the ped's reaction to code 1 (the no-target hit at
   0.25 s) is wanted (the host records both requests, acts on neither).

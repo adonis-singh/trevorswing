@@ -36,13 +36,15 @@ struct FinisherInstall {
     uint32_t barsRequired;                             // the standard enemy hit react config's ActiveFinisherBarsRequired
     msm2::finisher::LoadedFocusConfig focus;           // HeroSpiderAssaultConfig.Segments
     msm2::finisher::Energies energies;                 // HeroSpiderAssaultConfig.Energies
+    msm2::finisher::KillCameraTimeScale killScale;     // the kill camera's slow motion (finisher_feel.h)
 };
 // The standard enemy's hit react config: ActiveFinisherBarsRequired is not authored there (the class default, 1 bar); a GTA ped is
 // an enemy without authored overrides.
 inline FinisherInstall loadFinisherInstall(const msm2::assets::Archives& archives) {
     return {msm2::finisher::LoadFinisherDamagePercents(archives),
             msm2::finisher::ActiveFinisherBarsRequired(archives, "configs/baseodhitreactconfig/standardenemyhitreactconfig.config"),
-            msm2::finisher::LoadFocusConfig(archives), msm2::finisher::LoadEnergies(archives)};
+            msm2::finisher::LoadFocusConfig(archives), msm2::finisher::LoadEnergies(archives),
+            msm2::finisher::LoadKillCameraTimeScale(archives)};
 }
 
 // The anim host (which keeps the install's archives) hands the finisher values out, as TrickAnim does the tricks'.

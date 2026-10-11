@@ -2,6 +2,7 @@
 #include "coll_answer.h"
 #include "ported.h"
 
+#include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -31,6 +32,7 @@
 #include "mount.h"
 #include "mover.h"
 #include "predict.h"
+#include "finisher_feel.h"
 #include "threat_host.h"
 #include "msm2/abilities_swing_corner.h"
 #include "msm2/abilities_web_wings.h"
@@ -360,6 +362,10 @@ public:
         wamHero_.o = this;
         wam_ = std::make_unique<HostWam>(tuningDir + "wam_peter.twam", tuningDir + "hero_meleeconfig.bin", wamHero_,
                                           dynamic_cast<FinisherAnim&>(anim).finisherInstall());
+        {
+            const auto& k = dynamic_cast<FinisherAnim&>(anim).finisherInstall().killScale;
+            feel_ = std::make_unique<FinisherFeel>(FinisherFeel::Window{k.scale, k.inStart, k.inEnd});
+        }
         hitTun_ = loadHitReactTuning(tuningDir + "hitreact.tshr");
         bodyTun_ = loadHeroBodyTuning(tuningDir + "herobody.tshb");
         loadThreatTuning(tuningDir + "threat.tsth", threatTun_);
@@ -734,6 +740,7 @@ public:
         air_.reset();
         dodge_.reset();
         threats_->reset();
+        feel_->reset();
         dodgeReq_.reset();
         if (!run_) run_ = std::make_unique<HostRun>(runPath_, anim_, hostMover_, rng_);
         if (!ground_) ground_ = std::make_unique<HostGround>(anim_, hostMover_, *run_, rng_);
@@ -784,6 +791,9 @@ public:
     }
 
     Output step(float dt, double inputDt, const Pad& pad, const Observed& obs, World& world) override {
+        // The knock-out slows GTA's world (SET_TIME_SCALE, which scales GET_FRAME_TIME), not the hero and his synced victim: their clocks run
+        // at real time (finisher_feel.h, STAND-IN: MSM2's own hero time scale is unknown).
+        dt /= std::max(feel_->scale(), 0.05f);
         const Mat4 previousActor = xf_;
         world_ = &world;
         cq_.world = &world;
@@ -811,6 +821,13 @@ public:
         dodge_.update(dt, {move_ == Move::Fall && air_.fall(),
                            move_ == Move::SwingKick || move_ == Move::MeleeSynced || air_.windup(),
                            move_ == Move::Swing});
+        // The knock-out's slow motion (finisher_feel.h): a finisher move's impact window asks the time scale for 0.2.
+        {
+            float clip = 0;
+            std::vector<float> impacts;
+            const bool fin = move_ == Move::MeleeSynced && wam_->impactClock(&clip, &impacts);
+            threats_->setExternalTimeScale(feel_->frame(fin, clip, impacts, dt));  // dt: the real frame time (stepped above)
+        }
         // The attack records' component batches (HeroDodgeManager's drain and attack blocks, HeroSpiderSenseManager).
         threats_->frame(now_, dt, uint32_t(frame_), pos_, xyz(tm().cam.r[3]),
                         *reinterpret_cast<const uint32_t*>(reinterpret_cast<const uint8_t*>(&tm()) + 0xb64));
@@ -7136,6 +7153,7 @@ private:
         void trackerFallMode0() override { msm2::tracker::SetFallMode(o->tracker(), o->trackerHost_, 0, 0, false); }
         void trackerF146() override { o->tun_->trk[0x146] = 1; }
     } wamHero_;
+    std::unique_ptr<FinisherFeel> feel_;  // the knock-out's time scale (finisher_feel.h)
     std::unique_ptr<HostWam> wam_;  // the hero's WAM components (picker, user, target picker, melee manager)
     MeleeRequest meleeReq_;         // HTM +0x168's last request (HeroStateMeleeAir or the swing kick)
     bool kickStart_ = false;
