@@ -70,6 +70,12 @@ struct HostSyncedAnim::Part {
     std::map<uint32_t, std::unique_ptr<InstImage>> insts;
 };
 
+// An anchor modifier component (SAAMFixedDistance, 0xb0 bytes: msm2/synced_anim.h); dead once the exe's 0x29ba570 would have destroyed it.
+struct HostSyncedAnim::Modifier {
+    alignas(16) uint8_t b[sa::kFixedDistanceSize] = {};
+    bool dead = false;
+};
+
 HostSyncedAnim::HostSyncedAnim() : m_(std::make_unique<sa::SyncedAnimManager>()) { std::memset(m_->raw, 0, sizeof m_->raw); }
 HostSyncedAnim::~HostSyncedAnim() = default;
 
@@ -160,6 +166,8 @@ void HostSyncedAnim::refresh() {
         // the instance records the graph holds now: refreshed lazily by image() when the manager looks one up
         p.insts.clear();
     }
+    // The owner's component list block (entity +0x58) counts its slots at +0x18: the anchor modifier components.
+    if (!parts_.empty()) Put<uint16_t>(parts_[0]->ent + 0x70, uint16_t(mods_.size()));
     eventStore_.clear();
     payloads_.clear();
     anchorBlocks_.clear();
@@ -167,6 +175,7 @@ void HostSyncedAnim::refresh() {
 
 void HostSyncedAnim::install(std::span<const Member> members) {
     parts_.clear();
+    mods_.clear();
     for (size_t i = 0; i < members.size(); ++i) {
         auto p = std::make_unique<Part>();
         p->actor = members[i].actor;
@@ -278,6 +287,8 @@ void HostSyncedAnim::adopt(std::span<const uint8_t> image, std::span<const Membe
 void HostSyncedAnim::update(float dt) {
     refresh();
     dt_ = dt;
+    for (const auto& mod : mods_)
+        if (!mod->dead && !sa::FixedDistanceUpdate(mod->b, dt, *this)) mod->dead = true;
     sa::Update(*m_, dt, *this);
 }
 
@@ -312,6 +323,7 @@ const uint8_t* HostSyncedAnim::Entity(const uint32_t* id) {
 }
 
 void* HostSyncedAnim::Resolve(const uint32_t* handle) {
+    if (*handle != 0 && *handle == m_->handle) return m_.get();  // the manager's own component handle (create())
     const uint32_t i = *handle - 1;  // the participant records' handles are index + 1 (begin / adopt)
     if (i >= parts_.size() || !parts_[i]->actor->present()) return nullptr;
     return parts_[i]->comp;
@@ -327,6 +339,7 @@ bool Missing(uint32_t cls) {
 
 void* HostSyncedAnim::ComponentFromList(const void* list, uint32_t cls) {
     Part* p = partOfEntity(static_cast<const uint8_t*>(list));
+    if (cls == sa::kSyncedManagerBase) return p != nullptr && p == parts_[0].get() ? m_.get() : nullptr;  // the manager is a component of its owner entity
     if (cls == sa::kSyncedAnimComponent) return p != nullptr && p->actor->present() ? p->comp : nullptr;
     if (Missing(cls)) return nullptr;
     NotHosted("a component of class 0x" + std::to_string(cls));
@@ -341,15 +354,62 @@ void* HostSyncedAnim::ComponentFromListB(const void* list, uint32_t cls) {
 // 0x28cb870: the takes' answer in all 677 recorded updates is false (the tag the manager asks for is not on the owner's graph state).
 bool HostSyncedAnim::QueryTag(void*, uint32_t) { return false; }
 
+// The component iterator over the owner's anchor modifiers: slot k of the list block (its count at +0x18 is refresh()'s) holds modifier k; destroyed ones are
+// skipped. The recorded takes' owners have none (finisher-feel-3 / -4: no SAAM component is created in any of their 27 moves); only CarryUp's move makes one.
 void HostSyncedAnim::IterBegin(const void* list, sa::ComponentIter* it, uint32_t cls) {
     if (cls != sa::kAnchorModifierClass) NotHosted("a component iteration of class 0x" + std::to_string(cls));
-    *it = {};  // no anchor modifier components (the takes' owners have none)
+    *it = {};
     it->block = static_cast<const uint8_t*>(list);
+    it->index = uint16_t(mods_.size());
+    for (size_t k = 0; k < mods_.size(); ++k)
+        if (!mods_[k]->dead) {
+            it->index = uint16_t(k);
+            it->current = mods_[k]->b;
+            return;
+        }
 }
-void HostSyncedAnim::IterNext(sa::ComponentIter* it) { it->current = nullptr; }
+void HostSyncedAnim::IterNext(sa::ComponentIter* it) {
+    const size_t from = size_t(it->index) + 1;
+    it->current = nullptr;
+    it->index = uint16_t(mods_.size());
+    for (size_t k = from; k < mods_.size(); ++k)
+        if (!mods_[k]->dead) {
+            it->index = uint16_t(k);
+            it->current = mods_[k]->b;
+            return;
+        }
+}
 
-void HostSyncedAnim::ModifierInit(void*, const sa::SyncedAnimManager*, const Mat4*, void*) { NotHosted("an anchor modifier component"); }
-const Mat4* HostSyncedAnim::ModifierSolve(void*, float, const sa::SyncedAnimManager*, const Mat4*, void*) { NotHosted("an anchor modifier component"); }
+void HostSyncedAnim::ModifierInit(void* mod, const sa::SyncedAnimManager* m, const Mat4*, void*) {
+    uint8_t* const b = static_cast<uint8_t*>(mod);
+    if (!sa::FixedDistanceInit(b, const_cast<sa::SyncedAnimManager&>(*m), *this))
+        for (const auto& mm : mods_)
+            if (mm->b == b) mm->dead = true;  // the exe destroys it (0x29ba570); the solve step still runs on it this once
+}
+const Mat4* HostSyncedAnim::ModifierSolve(void* mod, float, const sa::SyncedAnimManager* m, const Mat4* anchor, void* owner) {
+    modOut_ = sa::FixedDistanceSolve(static_cast<const uint8_t*>(mod), *m, *anchor, static_cast<const uint8_t*>(owner));
+    return &modOut_;
+}
+
+void HostSyncedAnim::addFixedDistance(const float (&prius)[4]) {
+    if (parts_.empty() || m_->handle == 0) NotHosted("an anchor modifier on a manager without its component (create() gives it)");
+    refresh();
+    auto mod = std::make_unique<Modifier>();
+    Put<uint64_t>(mod->b + sa::kFixedDistanceEntity, uint64_t(reinterpret_cast<uintptr_t>(parts_[0]->ent)));
+    sa::FixedDistanceCreate(mod->b, prius, *this);
+    mods_.push_back(std::move(mod));
+    refresh();
+}
+size_t HostSyncedAnim::modifierCount() const {
+    size_t n = 0;
+    for (const auto& m : mods_) n += !m->dead;
+    return n;
+}
+const uint8_t* HostSyncedAnim::modifierImage(size_t i) const {
+    for (const auto& m : mods_)
+        if (!m->dead && i-- == 0) return m->b;
+    return nullptr;
+}
 
 // ---- the graph: instances, tags, clocks --------------------------------------------------------------------------------------------
 uint32_t HostSyncedAnim::GraphHandle(void* component, int slot) {

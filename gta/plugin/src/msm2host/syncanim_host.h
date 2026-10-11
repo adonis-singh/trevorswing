@@ -287,6 +287,14 @@ public:
     const std::deque<std::array<uint8_t, 0x18>>& guestList() const { return guestList_; }
     // The solved anchor (+0xc08).
     const msm2::Mat4& anchor() const { return m_->anchor; }
+    // The anchor modifier component the engine's factory makes for a state (HeroStateMeleeSynced vf25: 0x28a42c0(entity, SAAMFixedDistance, prius {window
+    // start, window end, horizontal, vertical})): SAAMFixedDistance on the owner entity (port/syncanim/modifier.cpp). The manager must have its component
+    // handle (create()). The solve (SolveAnchor's last step) iterates the live modifiers through IterBegin / IterNext; update() runs the components'
+    // per-frame update (FixedDistanceUpdate) before the manager's own.
+    void addFixedDistance(const float (&prius)[4]);
+    size_t modifierCount() const;  // live modifier components
+    // The modifier's image (the 0xb0-byte component) at index i of the live ones, for the tests.
+    const uint8_t* modifierImage(size_t i) const;
 
     // ---- msm2::syncanim::SyncedEnv (public for the manager's calls) ---------------------------------------------------------------
     void* Resolve(const uint32_t* handle) override;
@@ -350,6 +358,7 @@ public:
 private:
     struct Part;
     struct InstImage;
+    struct Modifier;
     Part& part(size_t i) const;
     Part* partOfEntity(const uint8_t* ent) const;      // by the entity record, its list (+0x58) or table (+0x80)
     Part* partOfComponent(const void* comp) const;
@@ -365,6 +374,8 @@ private:
     std::unordered_map<const uint8_t*, const msm2::animgraph::ClipEvent*> payloads_;  // definition + 8 -> its event
     alignas(16) uint8_t eventObject_[0x200] = {};
     std::deque<std::array<uint8_t, 0x18>> guestList_;
+    std::vector<std::unique_ptr<Modifier>> mods_;  // the owner entity's anchor modifier components, in creation order (destroyed ones stay, flagged)
+    msm2::Mat4 modOut_{};                          // ModifierSolve's result
     std::deque<std::vector<uint64_t>> anchorBlocks_;  // the SetAnchorType events' blend objects
     float dt_ = 0.0f;
 };

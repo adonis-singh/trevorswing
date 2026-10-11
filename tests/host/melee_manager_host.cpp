@@ -8,6 +8,8 @@
 //   join     the ped joins when its synced reaction starts (the bot's phase), and from then on the ped the world holds is the manager's placed
 //            transform (the guest record's xformCopy +0x1e8) bit for bit, every frame until the reaction ends
 //   stand-in the old guest-anchored alignment is gone: MeleeGuests has no anchor() (this file does not compile against one)
+//   modifier SAAMFixedDistance (CarryUp's anchor modifier) added through the factory's Prius: the component list, handles, per-frame update, init and the solve's last step
+//            end to end on the same move (the anchor is the guest locator's plus the scaled root travel; enabled while the hero's flags bit 3 was set)
 //   melee_manager_host <anim graph dir> <MSM2 install> <react_hunter.twam> [-v]
 #include <algorithm>
 #include <cmath>
@@ -205,6 +207,104 @@ int main(int argc, char** argv) {
         Check(placed > 20 && placedBad == 0, "the ped the world holds is the manager's placed transform (xformCopy), " + std::to_string(placed) + " frames");
         mgr.end(&mf);
         Check(!mgr.live(), "the manager ends with the move");
+
+        // ---- the anchor modifier: SAAMFixedDistance (CarryUp's component) on the same move. The engine's factory makes it with the Prius {window start, window end,
+        // horizontal, vertical distance}; each frame the component's update enables it inside its window while the hero participant's flags bit 3 (of the frame
+        // before) is set, the first solve initialises it (the distances become factors over the clip's root travel from then to the window's end: an axis with
+        // less than 1 cm of travel is dropped) and the solve ends by replacing the anchor's translation with the guest locator's plus the hero's accumulated
+        // root travel scaled by those factors and turned by the hero's frame. This move is a ground attack: the test gives it a horizontal distance of 2 m and
+        // CarryUp's vertical 4 m (which the init drops: the move has no vertical travel). What is checked is the wiring (component list, handles, update, init,
+        // solve) against the manager's own fields; the functions are the oracle's.
+        {
+            MeleeManager mgr2;
+            const int ped2 = 8;
+            Mat4 hero2 = At(0.0f, -1.2f);
+            w.ped[ped2].m = At(0.0f, 0.0f, 3.14159265f);
+            swing.heroGraph().Request(kHeroClass, -1.0f);
+            swing.frameStart(0.0f);
+            MeleeManager::Frame mf2{hero2, kDt, &swing, &enemies};
+            mgr2.create(mf2, d, [&](uint32_t h) { return h == 0x1234 ? uint32_t(ped2) : 0u; }, 0);
+            const msm2::syncanim::SyncedAnimManager& m2 = mgr2.sync().manager();
+            // the test move's own window is one frame wide (0.302 .. 0.335 s): the component gets a window to 1.5 s so the formula runs for many frames
+            constexpr float kWindowEnd = 1.5f, kHorizontal = 2.0f;
+            const float prius[4] = {m2.part[0].times[1], kWindowEnd, kHorizontal, 4.0f};
+            mgr2.sync().addFixedDistance(prius);
+            Check(mgr2.sync().modifierCount() == 1, "the factory made one anchor modifier on the owner");
+            auto field = [&](const char* what, size_t off) {
+                float v = 0;
+                const uint8_t* md = mgr2.sync().modifierImage(0);
+                if (md != nullptr) std::memcpy(&v, md + off, 4);
+                (void)what;
+                return v;
+            };
+            Check(field("h", msm2::syncanim::kFixedDistanceHorizontal) == kHorizontal && field("v", msm2::syncanim::kFixedDistanceVertical) == 4.0f &&
+                      !(mgr2.sync().modifierImage(0)[msm2::syncanim::kModifierFlags] & 3),
+                  "its distances come from the Prius (2 and 4 m), not yet enabled or initialised");
+            enemies.moveStart(ped2, packet, move);
+            int enabled = 0, initialised = 0, anchorChecked = 0, lagBad = 0, factorBad = 0, destroyedAt = -1;
+            float worstOffset = 0.0f, worstRot = 0.0f, farthest = 0.0f, tInit = -1.0f;
+            bool prevBit3 = false;
+            for (int fr = 0; fr < 150; ++fr) {
+                swing.frameStart(kDt);
+                const msm2::animgraph::Instance* c = swing.heroGraph().Current(0);
+                if (c == nullptr) break;
+                eh.attack = true;
+                eh.time = c->Time();
+                eh.impact = 0.25f;
+                eh.release = -1.0f;
+                eh.guestClass = kGuestClass;
+                eh.guests = {ped2};
+                eh.world = hero2;
+                mf2.hero = hero2;
+                mgr2.frame(mf2);
+                Vec3 disp{}, face{};
+                mgr2.motion(mf2, &disp, &face);
+                hero2.r[3].x += disp.x, hero2.r[3].y += disp.y, hero2.r[3].z += disp.z;
+                enemyFrame();
+                const uint8_t* md = mgr2.sync().modifierImage(0);
+                if (md == nullptr) {
+                    destroyedAt = fr;
+                    break;
+                }
+                const bool on = (md[msm2::syncanim::kModifierFlags] & 2) != 0;
+                const bool inWindow = c->Time() >= prius[0];
+                // the component's update ran before this frame's manager update: it saw the participant's flags of the frame before
+                if (on != (inWindow && prevBit3)) ++lagBad;
+                prevBit3 = (m2.part[0].flags & 8) != 0;
+                enabled += on;
+                if (!on) continue;
+                initialised += (md[msm2::syncanim::kModifierFlags] & 1) != 0;
+                if (tInit < 0.0f) {
+                    tInit = c->Time();
+                    // Init: the factor is the distance over the length of the clip's root travel from the init's clip time to the window's end (0x28cbd60)
+                    const msm2::animgraph::Graph::RootPose r = swing.rootMotion(*c, tInit, kWindowEnd);
+                    const float travel = std::sqrt(r.t.x * r.t.x + r.t.z * r.t.z);
+                    if (std::fabs(field("hs", msm2::syncanim::kFixedDistanceHorizontalScale) * travel - kHorizontal) > 1e-3f) ++factorBad;
+                    if (field("v", msm2::syncanim::kFixedDistanceVertical) != -1.0f) ++factorBad;  // the ground move has no vertical travel: dropped
+                }
+                // the anchor: the guest locator's translation plus the hero's root travel (the frame root) scaled, turned about y: its horizontal offset has the
+                // scaled travel's length, and nothing lifts it (the vertical axis was dropped)
+                ++anchorChecked;
+                const msm2::animgraph::Graph::RootPose fr0 = swing.frameRoot(*c);
+                const float scale = field("hs", msm2::syncanim::kFixedDistanceHorizontalScale);
+                const float ox = m2.anchor.r[3].x - m2.part[0].locator2.r[3].x, oz = m2.anchor.r[3].z - m2.part[0].locator2.r[3].z;
+                const float want = std::sqrt(fr0.t.x * fr0.t.x + fr0.t.z * fr0.t.z) * scale;
+                worstOffset = std::max(worstOffset, std::fabs(std::sqrt(ox * ox + oz * oz) - want));
+                farthest = std::max(farthest, std::sqrt(ox * ox + oz * oz));
+                worstRot = std::max(worstRot, std::fabs(m2.anchor.r[3].y - m2.part[0].locator2.r[3].y - fr0.t.y * 0.0f));
+                if (verbose) std::printf("  mod %3d t %.3f anchor (%.3f %.3f %.3f) locator2 (%.3f %.3f %.3f) offset %.3f want %.3f\n", fr, c->Time(), m2.anchor.r[3].x, m2.anchor.r[3].y, m2.anchor.r[3].z,
+                                         m2.part[0].locator2.r[3].x, m2.part[0].locator2.r[3].y, m2.part[0].locator2.r[3].z, std::sqrt(ox * ox + oz * oz), want);
+            }
+            std::printf("modifier: enabled %d frames, destroyed at frame %d, horizontal offset error %.2e, anchor y above the locator %.2e, farthest %.3f m\n", enabled, destroyedAt, worstOffset, worstRot, farthest);
+            Check(enabled > 20 && initialised == enabled, "the modifier was enabled for " + std::to_string(enabled) + " frames, initialised before its first solve");
+            Check(lagBad == 0, "it is enabled exactly inside its window while the hero participant's flags bit 3 was set the frame before");
+            Check(factorBad == 0, "its horizontal factor is 2 m over the clip's root travel to the window's end, its vertical axis dropped (no vertical travel)");
+            Check(anchorChecked == enabled && worstOffset < 1e-4f, "the anchor's horizontal offset from the guest locator is the hero's root travel times the factor, in all " + std::to_string(anchorChecked) + " frames");
+            Check(worstRot == 0.0f, "and its height is the guest locator's (the dropped vertical axis)");
+            Check(farthest > 0.01f, "the modifier moves the anchor away from the guest locator");
+            Check(destroyedAt >= 0, "the component is destroyed once its window has passed (initialised, clip time at the end)");
+            mgr2.end(&mf2);
+        }
     } catch (const std::exception& e) {
         std::printf("FAIL  %s\n", e.what());
         return 1;

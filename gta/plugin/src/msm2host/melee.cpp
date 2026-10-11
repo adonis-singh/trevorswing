@@ -48,6 +48,7 @@ const st::MeleeSyncedGlobals kGlobals{{-10.0f, -10.0f, 720.0f},
 constexpr st::MeleeCheckGlobals kCheckGlobals{0.04f, 0xce4e34fc, 0xa0a6ac58, 0xfc3aa5a3};
 constexpr uint32_t kCombatLocation = 0x3b8958d4;
 constexpr uint32_t kManagerHandle = 0x5a11;  // the manager component's handle on the state (any nonzero while it lives)
+constexpr uint32_t kModifierHandle = 0x5a12;  // the anchor modifier component's handle on the state
 // HeroDisableGravityEvent's AllowSteppingOffLedges (+0x138, crc32_name).
 constexpr uint32_t kAllowSteppingOffLedges = 0x37f6fbb5;
 constexpr uint32_t kReleaseEvent = 0xf31c709e;  // SyncedAnimReleaseEvent
@@ -65,7 +66,7 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     // The real SyncedAnimManagerGame (melee_manager.h) and its component handle on the state (any nonzero while it lives).
     uint32_t manager = 0;
     MeleeManager mgr;
-    uint32_t modifierType = 0;  // the anchor modifier type the move's HeroStateType names (AddAnchorModifier is not hosted: no component is added)
+    uint32_t modifierType = 0;  // the anchor modifier type the move's HeroStateType names (anchorNote)
     // The start packets' hits, held for the impact (the host's damage of a start packet).
     std::vector<WamHit> pending;
     float hitTime = 0.0f;
@@ -216,8 +217,20 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
         const uint8_t* mod = get<const uint8_t*>(b, 0xb8);
         return modifierType = mod ? get<uint32_t>(mod, 8) : 0;
     }
-    // The anchor modifiers act on the manager's anchor solve, which the host manager does not run: no component.
-    uint32_t AddAnchorModifier(uint32_t) override { return 0; }
+    // vf25 0x1252e30 after AddManager: SAAMFixedDistance (the two CarryUp actions, the only moves of the install that name a modifier: syncanim_modifier_survey)
+    // through the factory 0x28a42c0(owner entity, 0x14b87de70, prius), the prius {the hero participant's window times [1] and [2] (0x369f160's record),
+    // the HeroStateType's modifier config +0x28 / +0x2c}. SAAMAlignToTargetLocation (the same call's other branches) is not hosted: no move of the install
+    // reaches it (the type 0x7c955b43 is named by none, and the participant lookup that decides the fallback finds the hero).
+    uint32_t AddAnchorModifier(uint32_t type) override {
+        if (type != msm2::syncanim::kFixedDistanceType) unhosted("an anchor modifier of type " + std::to_string(type) + " (SAAMAlignToTargetLocation)");
+        HostSyncedAnim& sy = mgr.sync();
+        const msm2::syncanim::Participant* hero = msm2::syncanim::FindParticipant(sy.manager(), int(sy.manager().part[0].id));
+        if (hero == nullptr) unhosted("an anchor modifier whose owner is no participant (the exe falls back to SAAMAlignToTargetLocation)");
+        const uint8_t* cfg = get<const uint8_t*>(heroStateType(), 0xb0);
+        const float prius[4] = {hero->times[1], hero->times[2], get<float>(cfg, 0x28), get<float>(cfg, 0x2c)};
+        sy.addFixedDistance(prius);
+        return kModifierHandle;
+    }
     bool CharacterKind4() override { return false; }  // 0x1069280([cache+0x78]): Peter's kind 0
     void Kind4Tag() override { unhosted("0x28daca0 (character kind 4)"); }
     // ---- vf26 / vf29
@@ -614,14 +627,14 @@ bool HostMeleeSynced::managerAnchor(Mat4* out) const {
     return true;
 }
 // For the log line of the finisher camera's start: what the manager's anchor solve was given and the anchor modifier the move names (0xdfd5e633 SAAMFixedDistance,
-// 0x7c955b43 SAAMAlignToTargetLocation; none is hosted).
+// hosted; 0x7c955b43 SAAMAlignToTargetLocation, not hosted: no move names it).
 std::string HostMeleeSynced::anchorNote() const {
     if (!m_->live || !m_->mgr.live()) return "no manager";
     const msm2::syncanim::SyncedAnimManager& man = m_->mgr.sync().manager();
     const msm2::Mat4& a = m_->mgr.sync().anchor();
     char b[256];
-    std::snprintf(b, sizeof b, "manager kind %d mode %d project %d host %d, anchor modifier type 0x%08x (not hosted), anchor (%.2f %.2f %.2f) yaw %.0f", int(man.kind), int(man.mode), int(man.project),
-                  int(man.hostIndex), m_->modifierType, a.r[3].x, a.r[3].y, a.r[3].z, std::atan2(a.r[2].x, a.r[2].z) * 57.29578f);
+    std::snprintf(b, sizeof b, "manager kind %d mode %d project %d host %d, anchor modifier type 0x%08x (%u live), anchor (%.2f %.2f %.2f) yaw %.0f", int(man.kind), int(man.mode), int(man.project),
+                  int(man.hostIndex), m_->modifierType, unsigned(m_->mgr.sync().modifierCount()), a.r[3].x, a.r[3].y, a.r[3].z, std::atan2(a.r[2].x, a.r[2].z) * 57.29578f);
     return b;
 }
 const st::MeleeSynced& HostMeleeSynced::state() const { return m_->s; }

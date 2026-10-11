@@ -6,7 +6,7 @@
 // that answer from a per-case stream, and the port's SyncedEnv logs and answers the same way. Compares the component, the manager, the call logs, the
 // destroy decision and the result matrix byte for byte. The frame of an owner without an object is .data 0xa019980 / 0xa0199a0 (the identity at run time,
 // set in the exe image).
-// Usage: syncanim_modifier_oracle [cases]
+// Usage: syncanim_modifier_oracle <recordings> <test set> [cases]
 #include <cmath>
 
 #include "sam_fixture.h"
@@ -174,7 +174,7 @@ void Setup(Rng& r, int which) {
 
 int main(int argc, char** argv) {
   ts::set_game_mxcsr();
-  const int n = argc > 1 ? std::atoi(argv[1]) : 300000;
+  const int n = argc > 3 ? std::atoi(argv[3]) : 300000;
   auto& o = ts::Oracle::get();
   auto& e = o.exe;
   e.patch_jump(0x29bd7b0, (void*)&m_resolve);

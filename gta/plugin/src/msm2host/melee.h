@@ -12,7 +12,8 @@
 //   holds the instance; the clip variant that graph draws is not the bot's.
 // - The weapon user's tag link (0xfb9900) takes the hero graph's tag values; a HeroStateType that leaves tags off it (+0xd0) is not hosted.
 // - FaceTarget's edge guard has no synced anim: the manager's guest height query 0x369ffe0 is not ported.
-// - Anchor modifier components (SAAMFixedDistance / AlignToTargetLocation), ground components (0xb87e170 ...), the manager's own event handlers
+// - SAAMFixedDistance (CarryUp's anchor modifier: port/syncanim/modifier.cpp, HostSyncedAnim::addFixedDistance) is MSM2's; SAAMAlignToTargetLocation is not
+//   hosted (no move of the install names it). Ground components (0xb87e170 ...), the manager's own event handlers
 //   (the SetAnchorType event delivery 0x36a0cf0 and the gravity-event pair 0x16ed460 / 0x16ed4a0 are ported in port/syncanim/init.cpp but the
 //   host does not deliver the events to them), and a third participant are not hosted.
 // - The start packets go to the guests at the move start (MeleeGuests::moveStart: the peds' MSM2 reactions); GTA's
