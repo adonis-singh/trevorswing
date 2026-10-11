@@ -11,6 +11,7 @@
 #include "msm2/assets.h"
 #include "msm2/math.h"
 #include "msm2/state_air.h"
+#include "msm2/state_air_motion.h"
 
 namespace msm2::state {
 
@@ -86,7 +87,26 @@ struct AirFireStepEnv {
 };
 void AirFireSelectStep(AirFireLocal& l, bool force, AirFireStepEnv& env);
 
-struct AirFireLocalEnv : AirFireStepEnv {
+// What vf60 obtains beyond the state's own words (also what the air motion's vf60 slot calls, port/state/air_motion.cpp).
+struct AirFireVf60Env {
+  virtual ~AirFireVf60Env() = default;
+  virtual bool Cache0xb0(uint32_t a) = 0;   // 0x1100990([cache+0xb0], a): the time-scale channel a (4: the shot's slow motion) is running
+  virtual float ActorTimeScale() = 0;       // [actor+0x90]
+  virtual void BaseGravity(Vec3* fin, float dt) = 0;  // HeroStateJumpLocal_Gravity 0x12eea60(this, fin, dt)
+  virtual float JumpGravity() = 0;          // 0xf2fcf0(actor)
+};
+
+// The message listener 0x1222150 and the OnExit's focus release: [cache+0x178] and the camera's two entities.
+struct AirFireEventEnv {
+  virtual ~AirFireEventEnv() = default;
+  virtual uint32_t CameraHandle(int which) = 0;  // [[cache+0x108]+0x1a8 / +0x1ac]
+  virtual uint64_t Entity(uint32_t handle) = 0;   // 0x28a8970(&handle)
+  virtual uint64_t FocusComponent(uint64_t entity) = 0;  // the entity's component 0xc1fe940 or 0
+  virtual void Cache178Set() = 0;        // 0x10b9400([cache+0x178], 1, -1.0)
+  virtual void FocusSet(uint64_t comp) = 0;        // 0x33341a0(comp, 0.3)
+};
+
+struct AirFireLocalEnv : AirFireStepEnv, AirFireVf60Env, AirFireEventEnv {
   // vf10
   virtual void JumpInit() = 0;  // 0x12e7c20(this)
   // vf11 OnEnter
@@ -106,9 +126,6 @@ struct AirFireLocalEnv : AirFireStepEnv {
   virtual void Cache178Exit() = 0;     // 0x10b6c30
   virtual void Cache110Exit() = 0;     // 0x10390a0([cache+0x110])
   virtual bool HasCamera() = 0;        // [cache+0x108] != null
-  virtual uint32_t CameraHandle(int which) = 0;  // [[cache+0x108]+0x1a8 / +0x1ac]
-  virtual uint64_t Entity(uint32_t handle) = 0;   // 0x28a8970(&handle)
-  virtual uint64_t FocusComponent(uint64_t entity) = 0;  // the entity's component 0xc1fe940 or 0
   virtual void FocusRelease(uint64_t comp) = 0;    // 0x33336a0(comp), 0x3333fe0(comp, 0.1, 1.0)
   // vf12 CheckTransitions
   virtual bool ManagerFiringOver() = 0;  // 0x115e000([cache+0xd8]) (vf25)
@@ -118,19 +135,11 @@ struct AirFireLocalEnv : AirFireStepEnv {
   virtual bool JumpVf26() = 0;           // 0x12e9dc0
   virtual bool JumpVf29() = 0;           // 0x12ea620
   virtual float MoverF6dc() = 0;         // [cache+0xf8] +0x6dc
-  virtual float JumpGravity() = 0;       // 0xf2fcf0(actor)
-  // vf60
-  virtual bool Cache0xb0(uint32_t a) = 0;   // 0x1100990([cache+0xb0], a)
-  virtual float ActorTimeScale() = 0;       // [actor+0x90]
-  virtual void BaseGravity(Vec3* fin, float dt) = 0;  // HeroStateJumpLocal_Gravity 0x12eea60(this, fin, dt)
   // batch A
   virtual bool EntityPosition(uint64_t entity, Vec3* pos) = 0;  // [entity]: false without a transform (the far default)
   virtual Vec3 ActorPosition() = 0;      // 0x29ba760(this)
   virtual bool OwnerFlag() = 0;          // 0x115c720([cache+0xd0])
   virtual void DriverUpdate(float dt) = 0;  // 0x29ba030(this, 0xb2393e0, 0, dt)
-  // listener 0x1222150
-  virtual void Cache178Set() = 0;        // 0x10b9400([cache+0x178], 1, -1.0)
-  virtual void FocusSet(uint64_t comp) = 0;        // 0x33341a0(comp, 0.3)
 };
 
 // Globals vf60 reads: the doubles at 0xc10e6a0 / 0xc10e6e8 (game frame timing).
@@ -153,12 +162,17 @@ bool AirFireVf29(AirFireLocal& l, AirFireLocalEnv& env);
 // vf12 0x1221990 (the Jump CheckTransitions after it).
 bool AirFireLocalCheck(AirFireLocal& l, AirFireLocalEnv& env);
 // vf60 0x1221a60(this, fin, dt).
-void AirFireVf60(AirFireLocal& l, Vec3* fin, float dt, const AirFireGlobals& g, AirFireLocalEnv& env);
+void AirFireVf60(AirFireLocal& l, Vec3* fin, float dt, const AirFireGlobals& g, AirFireVf60Env& env);
 // The batch A body 0x1221dc0 for one instance (dt already scaled by the batch: dt x +0x18).
 void AirFireLocalBatchStep(AirFireLocal& l, float dt, AirFireLocalEnv& env);
 // Batch A 0x1221dc0(list, n, dt): the running (+0x25 bit 0 set, bit 1 clear) instances. Both bits are State's flags.
 void AirFireLocalBatchA(AirFireLocal* const* list, int n, float dt, AirFireLocalEnv& env);
 // The message listener 0x1222150.
-void AirFireLocalEvent(AirFireLocal& l, AirFireLocalEnv& env);
+void AirFireLocalEvent(AirFireLocal& l, AirFireEventEnv& env);
+
+// vf41 0x12eb300 of a HeroStateAirFireLocal (`d` is the start of a 0x3e0-byte driver, its AirFireLocal tail at +0x3a0): the Jump air motion
+// with vf60 0x1221a60 in the vf60 slot (the thrust and gravity of the step row around the Jump gravity).
+void AirMotionAirFire(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env, AirFireVf60Env& calls,
+                      const AirFireGlobals& globals);
 
 }  // namespace msm2::state
