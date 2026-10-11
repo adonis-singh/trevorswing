@@ -513,25 +513,54 @@ void HostEnemies::syncPlace(int ped, const Mat4& world) {
     b.actor->setObject(world, {1.0f, 1.0f, 1.0f});
 }
 
-// STAND-IN for the bot after the manager let it go: MSM2's react state goes on with the guest clip (dev/yank-3: the
-// kicked enemy flies 2.8 m on its React_KickThrow and lands); the host plays the clip to its end with its root motion
-// in the bot's basis, then GTA's ragdoll takes the ped with the velocity it has.
+// The fly back a synced throw's release leads to in the react graph: the BotReactSyncedThrowNodeDef whose
+// ReactDriverName (+0xa0) is the guest class, its OnRelease plug's connection. Null without one.
+const msm2::wam::GraphNode* HostEnemies::throwFlyBack(uint32_t guestClass) const {
+    using msm2::wam::Crc32Name;
+    for (const msm2::wam::GraphNode& n : reactData_.nodes) {
+        if (n.cls != Crc32Name("BotReactSyncedThrowNodeDef")) continue;
+        if (Crc32Name(DefString(n.def, 0xa0).c_str()) != guestClass) continue;
+        const uint64_t out = DefGet<uint64_t>(n.def, msm2::bot::ReactGraph::kSyncedOnRelease + 8);
+        for (const auto& [from, to] : reactData_.conns) {
+            if (from != out) continue;
+            for (const msm2::wam::GraphNode& t : reactData_.nodes) {
+                if (t.cls != Crc32Name("BotReactFlyBackNodeDef")) continue;
+                for (uint32_t i = 0; i < t.plugCount; ++i)
+                    if (reactData_.plugs[t.firstPlug + i].id == to) return &t;
+            }
+        }
+    }
+    return nullptr;
+}
+
+// The bot after the manager let it go. MSM2 (dev/yank-3, frame 5366): BotStateSyncedHitReact ends and the react
+// graph's fly back of the throw starts BotStateFlung with the node's ModifyDirectionData, a
+// FlybackModifiedDirectionSpeedBased: OutgoingSpeed (+0x28) at OutgoingPitch (+0x30, degrees) along the horizontal
+// from the hero to the bot (the take's request: 22 m/s at 7 deg, gravity 9.8, drag -0.5, the node "YankGroundCloseRange").
+// STAND-IN: the flight is GTA's ragdoll launched with that velocity (the exchange's end, Bot), not BotStateFlung
+// (0x8341b0, not ported: its gravity, drag, wall flop and landing); the graph is not run from the synced node (the
+// OnRelease connection is followed as it is), and BaseDirectionType (7 on this node) is taken as "from the damager".
+// A throw without such a fly back, or a guest let go for another reason: GTA's ragdoll where it is.
 void HostEnemies::syncEnd(int ped, bool thrown) {
     const auto it = bots_.find(ped);
     if (it == bots_.end() || it->second->phase != Bot::Phase::Managed) return;
     Bot& b = *it->second;
     b.actor.reset();
-    const ag::Instance* in = b.graph.current();
-    if (thrown && in && in->phase < 1.0f) {
-        b.clips = {{b.guestClass, -1.0f}};
-        b.clipIdx = 0;
-        b.clipT = 0.0f;
-        b.endRagdoll = true;
-        b.phase = Bot::Phase::HitReact;
-    } else {
-        b.vel = {};
-        b.phase = Bot::Phase::Ragdoll;
+    b.vel = {};
+    if (const msm2::wam::GraphNode* fly = thrown ? throwFlyBack(b.guestClass) : nullptr) {
+        const uint8_t* mod = DefGet<const uint8_t*>(fly->def, 0xd0);
+        const uint8_t* type = DefGet<const uint8_t*>(fly->def, 0xd8);
+        if (mod && type && DefGet<uint32_t>(type, 8) == msm2::wam::Crc32Name("FlybackModifiedDirectionSpeedBased")) {
+            const Vec3 away = Pos(b.world) - Pos(hero_.world);
+            const float l = std::sqrt(away.x * away.x + away.z * away.z);
+            const Vec3 dir = l > 1e-4f ? Vec3{away.x / l, 0.0f, away.z / l} : Vec3{b.world.r[2].x, 0.0f, b.world.r[2].z};
+            const float speed = DefGet<float>(mod, 0x28), pitch = DefGet<float>(mod, 0x30) * 0.017453292f;
+            b.vel = dir * (speed * std::cos(pitch)) + Vec3{0.0f, speed * std::sin(pitch), 0.0f};
+            ++picks_[fly->cls];
+            b.reactName = NodeName(*fly);
+        }
     }
+    b.phase = Bot::Phase::Ragdoll;
     world_->hitPed({ped, 100.0f, 0, 0.0f});
 }
 

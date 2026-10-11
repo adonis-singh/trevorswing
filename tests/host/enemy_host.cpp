@@ -4,8 +4,8 @@
 // Scenarios (each prints its bot row when it changes; -v every frame):
 //   wall   webWall on a ped 1 m off a wall: the intro class plays before the held class (its length is its variant's),
 //          the ped stays the bot's, on the wall, with the final blow sent once.
-//   throw  syncBegin .. syncEnd(thrown) with React_KickThrow: the clip goes on with its root motion after the release,
-//          then the ped is released to the ragdoll, moving, away from where it was let go.
+//   throw  syncBegin .. syncEnd(thrown) with React_KickThrow: the ragdoll takes the ped at the release, launched with
+//          the speed and pitch of the react graph's fly back of the throw, away from the hero.
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -159,22 +159,15 @@ void Throw(char** argv, bool verbose) {
     r.e.syncEnd(ped, true);
     Check(!r.e.syncActive(ped), "let go");
     const FakeWorld::Ped& p = r.w.ped[ped];
-    int n = 0, turned = 0;
-    float far = 0.0f;
-    while (!p.released && n < 600) {
-        r.frame();
-        ++n;
-        const float at = std::sqrt(p.m.r[3].x * p.m.r[3].x + p.m.r[3].z * p.m.r[3].z);
-        turned += at < far - 0.05f;
-        far = std::fmax(far, at);
-    }
-    const float d = std::sqrt(p.m.r[3].x * p.m.r[3].x + p.m.r[3].z * p.m.r[3].z);
-    const float v = std::sqrt(p.velocity.x * p.velocity.x + p.velocity.y * p.velocity.y + p.velocity.z * p.velocity.z);
-    std::printf("  released after %d frames, %.2f m away, %.2f m/s, hits %d\n", n, d, v, p.hits);
-    Check(p.released && p.ragdoll, "the ragdoll takes the ped at the clip's end");
-    Check(n > 5, "the clip goes on after the release");
-    Check(d > 1.0f, "the clip's root motion carried the ped");
-    Check(turned == 0, "the flight does not turn back on itself");
+    r.frame();
+    const Vec3 v = p.velocity;
+    const float speed = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    std::printf("  released with (%.2f %.2f %.2f) m/s, hits %d\n", v.x, v.y, v.z, p.hits);
+    Check(p.released && p.ragdoll, "the ragdoll takes the ped at the release");
+    // the react graph's fly back of the kick throw (dev/yank-3's BotStateFlung request: 22 m/s at 7 deg)
+    Check(std::fabs(speed - 22.0f) < 1e-3f, "launched at the fly back's OutgoingSpeed");
+    Check(std::fabs(v.y - 22.0f * std::sin(7.0f * 0.017453292f)) < 1e-3f, "at its OutgoingPitch");
+    Check(v.z > 21.0f && std::fabs(v.x) < 1e-3f, "away from the hero");
     Check(p.hits == 1, "one final blow");
 }
 

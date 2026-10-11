@@ -16,8 +16,8 @@
 // - The manager's settings from the Prius descriptor the state builds (the component's creation is not ported).
 // - The anchor modifiers the state creates (SAAMSyncJointTravelDir / SAAMAlignSyncJointPos: they steer the throw
 //   along the state's direction), the facing requests, the camera, target lock and ability lock calls: not hosted.
-// - The bot after the kick: MSM2's react graph continues the bot; the host plays the guest clip on with its own
-//   root motion and hands the ped to GTA's ragdoll at the clip's end (MeleeGuests::syncEnd).
+// - The bot after the kick: MSM2's react graph goes on to its fly back (BotStateFlung); the host launches GTA's
+//   ragdoll with that node's speed and pitch (MeleeGuests::syncEnd, HostEnemies).
 // MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
