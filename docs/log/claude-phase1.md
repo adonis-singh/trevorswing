@@ -4,26 +4,28 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
 
 ## Handoff
 
-- The branch is main + claude-enemyreact (26 commits) + claude-audio-combat (5) + claude-spidersense (16) + the
-  one-hit rule, rebased on main f85ae7727. Not merged: spider sense has ~20 always-throw paths (docs/log/
-  claude-spidersense.md) not yet exercised, and the gunmen's fire timing is a stand-in.
-- claude-enemyreact's uncommitted MeleeAir-with-a-target port (vf48/vf56/vf57 with the SyncedAnimManager) is the WIP
-  commit b52464b9f on claude-enemyreact; it does not build (air.cpp's MeleeAirCalls and tests/state/melee_air_oracle.cpp
-  lack the new calls) and is reverted here. With one hit per enemy the launcher's air juggle is not reached.
-- Dev loop: one kept GTA (`session.py --owner claude --keep ...`), then per change `gta/harness/gta.sh reload
-  data/worktrees/claude-phase1` (66 s: build + hot swap) and `session.py --owner claude --attach --name X
-  gta/harness/combat_check.py` (20 s). Oracles: run with `ulimit -c 0`.
-- In the kept game today: melee kills in one hit each; the attack warnings and bullet dodges run without a fatal
-  (entries below); Trevor's pool is 1100 (host.cpp kHeroMaxHealth).
-- Open on this branch: the halo texture is not built (gta/plugin/tools/spidersense_fx.py ->
-  data/gta/spidersense/trevorswing_fx.ytd, then a cold boot: pack.py installs it); the dodge rolls toward the
-  shooters (the roll's direction with a neutral stick); the Conduit Knockback enum names are a STAND-IN
-  (conduit_reflect.py); data/engine/outfit_save.json is recorded at the next cold boot (boot.py) - check that it is
-  the save's underwear outfit (GOAL "Outfit") on the boot screenshot.
-- Next: (1) what MSM2 picks for a killing blow and whether the bodies should fly (the react graph's FlyBack on the
-  final blow; enemy_picks status), against an MSM2 take of a kill; (2) spider sense in the kept game with armed peds;
-  (3) hits on vehicles and objects (ours); (4) more health; (5) RB web shooter, web yank / throw, ranged targeting,
-  finishers and takedowns; (6) the offline host with stand-in peds for fuzzing combat without the game.
+State on 2026-10-11 06:00 (lead, Claude). Read AGENTS.md "Phase 1 finishing scope" first.
+- On main: one-hit melee with MSM2's reactions, spider sense and bullet dodges, the strike on vehicles and objects
+  (ours), the RB web shooter's first cut (section "(4)" below: what is MSM2's and what is a stand-in).
+- Workers (Sonnet, at most two at a time; the lead reruns their oracles and merges): claude-webshooter round five (the
+  target's side of a web hit, take dev/webshot-3), claude-yankport round two (the rest of HeroStateSyncedThrow,
+  HeroStateWebYankGeneric, the weapon disarm's gate; takes dev/yank-1, dev/yank-2). Waiting for a slot: the finisher
+  port (docs/re/finisher.md, take dev/finisher-4: WAMFinisherStateTracker, AddFocus 0x10f1ed0, CanFinisherKillTarget,
+  the manager's 0x369e170) and ranged targeting round four (docs/log/claude-rangedtarget.md Handoff).
+- Host wiring still to do, in this order: (1) the SyncedAnimManager in place of HostMeleeSynced's stand-in and
+  HostEnemies::anchor (docs/log/claude-syncanim.md "Host interface"); (2) the target's side of the web shot in place of
+  World::webPed once round five lands; (3) the yank's pull and throw on HostEnemies, then ours: the same throw on
+  vehicles; (4) HeroStateAirFire in the air driver (a jump-family state as AirHitReact is: air.cpp's hitReact_ paths
+  are the model; port/state/air_fire.cpp); (5) the weapon's side of the web shooter when it is ported; (6) finishers.
+- Dev loop: one kept GTA (`session.py --owner claude --keep ...`), per change `gta/harness/gta.sh reload
+  data/worktrees/claude-phase1` (builds the tree's HEAD: commit first) and `session.py --owner claude --attach --name X
+  data/worktrees/claude-phase1/gta/harness/combat_check.py [--button RB --dist 7 --side S --walk T]`. MSM2 takes:
+  `harness/fight.py` with enemyreact/health.spec (docs/log/claude-yank.md). Oracles: `ulimit -c 0`.
+- headcheck builds the test hosts too (tests/host/*_host.cpp implement GroundHost / RunHost): a new pure virtual
+  needs them.
+- Open: the Conduit Knockback enum alias (conduit_reflect.py STAND-IN), the dodge roll's direction toward shooters,
+  the 0.7 s combo cadence against MSM2's, the strike for the swing kick and air melee, the web shooter's wall hold
+  (not seen: the ped stood out of view), the full verification run's result (data/scratch/testset-verify/e44d189).
 
 ## 2026-10-10 Reinstall recovery, the one-hit rule, first in-game run
 
