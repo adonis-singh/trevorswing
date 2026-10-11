@@ -192,3 +192,33 @@ The throw (HeroStateSyncedThrow): the order of round two, now complete: StInit, 
 SyncedAnimManager of port/syncanim: CreateManager = the Prius descriptor + AddGuest + the component, StartManager = Start, the entity config floats of the clip), StlInit, StlOnEnter
 (registers the four handlers), then per frame StBatchA (StStepEvent, StStep), StBatchB, StlBatch (StlStep), StlCheckTransitions, StOnExit / StlOnExit. The three manager questions
 (IsPlaying 0x36a0d30, WindowOpen 0x36a1040, Motion 0x369f210) go to port/syncanim.
+
+## Round four (2026-10-11)
+
+Commit: HeroStateWebYankAndThrow (partial) with the exe oracle and the replay, web_whip3.spec, the whip call list in docs/re/web-yank.md. **Not done: the rest of HeroStateWebYankAndThrow
+(OnEnter 0x1298330, vf15 0x12989c0, the batch 0x1299db0 with 0x129b110 / 0x12a7930, the base's 0x12a4f70 / 0x12a4ef0 / 0x12a5990 / 0x12a57c0 / 0x12a76f0 / 0x12a6fe0, the Local's OnEnter
+0x12a28c0, update 0x12a3070, OnExit 0x12a2c60, batches 0x12a3920 / 0x12a3ae0 with 0x12a9050 / 0x12a91e0) and all of item 3 (WebYankGeneric / Base).** The whip is a pull plus a state
+switch whose per-frame and launch code is those unported functions (about 4000 bytes with ~150 engine calls).
+
+| function | RVA | oracle target | cases | mutants |
+|---|---|---|---|---|
+| AndThrow vf10 (init), vf21 (the perk's clips), vf22 (entry tail: intro event, graph variable), vf13 (OnExit) | 0x1298260, 0x1298c00, 0x1298e20, 0x12987a0 | state_web_yank_and_throw_oracle | 1M each (6M iterations) | 48 / 48 over all six |
+| AndThrowLocal vf10, CheckTransitions | 0x12a27e0, 0x12a2a90 | same | 1M each | same |
+| replay: vf21 and vf13 on the five whips (dev/whip-1: 3, dev/whip-2: 1, dev/whip-3: 1) | | state_web_yank_and_throw_replay | 5 + 5 calls | 10 checks |
+
+Rerun: `build/tests/state/state_web_yank_and_throw_oracle data/recordings tests/testset.txt 6000000` (37M checks), `build/tests/state/state_web_yank_and_throw_replay data/recordings tests/testset.txt`.
+The replay checks vf21's own bytes (+0x2d0, +0x2ec, +0x384, +0x388, +0x394, the flags) and vf13's flag byte; the clips the perk answers and the hero config values are answered from the
+recorded post bytes (not checks), so what is proven about the clips is the oracle's logic, and the recorded classes (0x58ca5330 / 0x1987511d) come from the take.
+
+### Host interface for the whip, in MSM2's order (what is known)
+
+1. Line fire; HeroStateWebYankGeneric (pull) with the marker on the target; one frame later, when the host's picker answers direction 4 (RB since the state began, the perk, a target
+   with a droppable weapon: the 0x69a910 test), HTM +0x268 with kind 0x13 (TransitionWebYank, ported) requests HeroStateWebYankAndThrow with the data of 0x1299ea0.
+2. AndThrow: OnEnter (read, not ported: the target's location, MeleeInteractable and ShotBase lookups, the perks), vf21 (AtPerkClips): the yank clip WebSling_Spin_Yank_Whip 0x58ca5330 and the
+   throw clip WebSling_Spin_Throw_Whip 0x1987511d to bake (and the defaults 0x39908058 / 0x5f20b9f2, the fast 0x49b364aa, the airborne variants 0x8e5b4c22 / 0xeae8b14a, the intro
+   classes 0x47a89bf8 / 0xc4e9885e, 0x20f58fe3, 0x74e2cb33); vf22 (AtEntryTail): the intro event 0xd9a79ac8 and the graph variable 0xb1486cf6 (the host's graph must accept it).
+3. Per frame: the Local's phase machine and the messages to the target (TargetUpdate / TargetAction / Direction) move the TARGET through its WebAttachedMotion: the host needs a "carried
+   by the web" motion on the ped (our own, GTA physics on the ped), fed with the hero's graph time and rate; CheckTransitions (AtlCheckTransitions) ends the state; OnExit (AtOnExit, ported)
+   posts the FailedEvent 0xe496d789 when the throw did not complete.
+4. The throw: the Local's OnExit launches the target with the Normalize of the hero-target vector (0xafea50 on the target's MeleeInteractable): the host throws the ped (or the vehicle) along it.
+   Whether the enemy's weapon drops is the bot's own reaction (not in the hero state).

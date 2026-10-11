@@ -217,6 +217,39 @@ gate**. Evidence from the disassembly (docs from data/re/skilltree.txt, classinf
 - The weapon "spin" is the perk's YankOverride / ThrowOverride clips (WebSling_Spin_*), played by HeroStateWebYankAndThrow; "to take weapons and spin them on
   people and vehicles" for the host means: this state's clips with a GTA weapon object instead of the BotWeapon.
 
+## The Web Whip, call list (round four: from the ported and the read code of HeroStateWebYankAndThrow)
+
+Ported (port/state/web_yank_and_throw.cpp, exe oracle, 48/48 mutants): the processor's vf10 0x1298260 (init), vf21 0x1298c00 (the perk's clips), vf22 0x1298e20 (the
+entry's tail), vf13 0x12987a0 (OnExit) and the Local's vf10 0x12a27e0 and CheckTransitions 0x12a2a90; the data constructor 0x1299ea0 is in TransitionWebYank. Read, not ported:
+the OnEnter 0x1298330, the message handler vf15 0x12989c0, the processor batch 0x1299db0 (-> 0x129b110, 0x12a7930), the base functions, the Local's OnEnter 0x12a28c0, update
+0x12a3070, OnExit 0x12a2c60 and batches 0x12a3920 / 0x12a3ae0 (-> 0x12a9050, 0x12a91e0).
+
+**What the state does, by call (the weapon is not among them):**
+
+| when | call | on what |
+|---|---|---|
+| OnEnter 0x1298330 (after the base's 0x12a4f70) | locations 0x1161030 / 0x1160180 / 0x11602a0 (the WebLineLocation of the target), Entity 0x28a8970 of the target id (+0x308), components **MeleeInteractable 0xae90a30** and **ShotBase 0xc241da0** of the target, SturdyPerk 0x1595e50 and ThrowingMomentumPerk 0xb6b8110 (0x1598cc0) on the hero, the stance 0xfbbe60 / 0xfb8c80, two handles 0x29bd7b0 -> 0x1160220 / 0x1161030, a message handler registered with 0x29b9ef0 | the target entity |
+| vf21 0x1298c00 (ported) | the perk: yank clip +0x2d4 (WebSling_Spin_Yank_Whip 0x58ca5330 from 0x15a08f0, else 0x39908058), throw clip +0x354 (WebSling_Spin_Throw_Whip 0x1987511d from 0x15a08b0, else 0x5f20b9f2), rate +0x37c (0x15a0890) when the throw override is absent, speed +0x378 (0x15a0910) else the hero config +0xc10 / 0xc28 / 0xc40 by flag, intro class +0x2d0 0x47a89bf8 / 0xc4e9885e by +0x2ed bit 1, +0x384 0x20f58fe3, +0x388 0x74e2cb33 | the hero's instance |
+| vf22 0x1298e20 (ported) | the anim graph's flags +0x74 (bit 8 off, bit 2 on); the graph variable 0xb1486cf6 = 0x40db7c52 when the target has the component 0xad6ec60, else 0x9d389f4d when flag bit 3 (airborne), else 0x18c9caa8: **the spin / throw variant selector**; the message **HeroWebYankAndThrowIntroEvent 0xd9a79ac8** (0x2a3eea0: .data 0xbb51c20, the hero id, the target id at +0x138); then the base's 0x12a76f0 / 0x12a6fe0 and a tail to vf +0x110 (+0x2ec bit 1), 0x129aa50 (flag bit 2) or vf +0x118 | hero graph, event bus |
+| every frame, processor batch 0x1299db0 -> 0x129b110 | HeroButtonCache reads of kWebYankSpecial 0x6f08475b and kWebYankBot 0xb513d2d6 (0x1056430, with 0x381260's table hash): the held-button gates; 0x28a8970 (the target), 0x11606f0 (location), 0x1047b30 / 0x1047870 (the hero's WAM user) | the buttons |
+| every frame, Local batch 0x12a3920 | finds the processor component (0xb240010) on the actor and copies its phase byte +0x2fc into the Local's +0x410 (0x3676910 on a change); phase 3: after 0.04 s in the phase 0x17f7f60(.data 0x9a84050, actor, 8, 0) (an effect stop); phases 4 / 5: flag +0x412 bit 0 -> 0x17f98f0(.., 8) + vf +0x98(1); then 0x12a9050 (below); phase 4 after 1.0 s in it: 0x10478d0 / 0x1047850 on [[cache]+0x128] (the WAM target release) | the phase machine |
+| every frame, Local batch 0x12a3ae0 -> 0x12a91e0 | State_TimeInState, StateDriver_TimeSinceMessage 0x3678de0, the message field 0xbcb74ebf "Direction" written (0x3505730) and sent (0x3678e20) | the target's messages |
+| 0x12a9050 | the HeroStateWebYankBase component, **MovingSurfaceRider** (the platform the target stands on), the hero's position, 0x3533ae0 (platform-corrected), the WAM user's virtuals +0xa8 / +0xb0 / +0xa0 / +0x98, the message "Direction" sent with StateDriver_SendMessageA 0x3678bf0 | the hero / platform |
+| Local update 0x12a3070 | the processor's component, the target (0x28a8970), the graph's time 0x28cc750 / rate 0x28cc700, 0x425ee0, 0x28c8f30 (facing), the messages **HeroStateWebYankAndThrowTargetUpdate** and **...TargetAction** (0x3505f00, field writes 0x3133b60 / 0x3505730, sent with 0x3678e20 / StateDriver_SendMessageA), RotateVector 0x31297d0, Normalize, **WebAttachedMotion 0xb21e790 of the target** (its position / carrying), AirCombatMotion 0xb215ce0 and CeilingCushioner of the hero (0xfaa950, 0xafa230), 0xf0cb50 (the hero's displacement), the message field **SnapFacing 0x7a248ff0** | the target's WebAttachedMotion, the hero's motion |
+| message handler vf15 0x12989c0 | HeroStateWebYankAndThrowTargetAction: the field TargetActor 0x98554e8c (handle -> entity), flags at +0x410, **WebAttachedMotion of that entity** (0x29bd860 on 0xb21e790), the clip time / rate of the graph, 0x129a670 and LinearStep 0x424bc0 (0x5326004 factor), 0x102f710 | the target's WebAttachedMotion |
+| Local CheckTransitions 0x12a2a90 (ported) | the WAM user object [self+0x110]: vf +0x700 (done), +0xc8(0.2 s window), 0x108ac00, +0xf8, the state's own vf +0x80 / +0x88, vf +0x2a8, and, in phases 4 / 5 with the target at +0x3ec not flagged (entity +0x10 bit 10) and without Local flag +0x430 bit 2 or with MeleeInteractable +0x18a clear: vf +0xb0; the transition list 0x11a0de0(+0x344) ends the state | the target's MeleeInteractable |
+| Local OnExit 0x12a2c60 | the base's 0x12a7f10, 0xafa4a0, 0x17f98f0, 0x10dab70, 0x10e3490, 0x1047850 / 0x10478d0 / 0x1047870, 0xf26f10, 0x119f3f0; **the launch**: the target's WebAttachedMotion and MeleeInteractable, Driver_ActorPosition of hero and target, Normalize x2 (the throw direction), then 0xafea50 x2 (on the target's MeleeInteractable) and 0x14595b0 | the throw |
+| OnExit 0x12987a0 (ported) | the graph flags +0x74 |= 0x104; pose object vf +0x58 (0xa, 5, 6; 2); handle release +0x2f8; SturdyPerk off; 0x10537b0; **HeroWebYankAndThrowFailedEvent 0xe496d789** unless the throw completed (flag bit 0); 0x2be4170 / 0x2bd7490 on the target id; combat camera off; handles +0x2f0 / +0x2f4; the stance 0xfb95f0 / 0xfbb010(0x200000); the mover's +0x77c bits | cleanup |
+
+**Verdict from the code.** The hero state never touches the target's BotWeapon (0xae07bf0) or WeaponDropHelper (0xae6b390): they are only read by the gate (0x69a910). What the whip
+carries and throws is **the target entity itself**, through its WebAttachedMotion (0xb21e790, 0x208 bytes, batches 0x102e070 / 0x102e1c0) and MeleeInteractable (0xae90a30,
+batches 0xafcae0 / 0xafcc80), driven by the messages HeroStateWebYankAndThrowTargetUpdate / Action (field TargetActor, Direction) and ended by the Local's CheckTransitions /
+OnExit (launch direction from Normalize of the hero-target vector, 0xafea50 on the MeleeInteractable). If a weapon leaves the enemy's hands, the target's bot reacts to being
+yanked / thrown (the bot's surrender / drop paths use WeaponDropHelper: BehaviorSurrender 0x5afd90, HumanBot::vf49 0x6af4c0, 0x6b0120 / 0x6b0ed0 / 0x6b11a0): the bot side that
+runs is found with re/specs/enemyreact/web_whip3.spec (WebAttachedMotion and MeleeInteractable per frame, the messages, BehaviorWebYankAttached, the drop helper's users).
+The phase byte +0x2fc of the processor drives the clips; where it is written (the base's per-frame, 0x12a7930's virtuals +0xd0 / +0xd8 / +0xf0, driven by the graph's events) is the
+next thing to read for the exact clip timeline.
+
 ## The Web Whip, one run (dev/whip-1, record frames 3916 / 5232 / 5926; hooks of web_whip.spec, web_yank_generic.spec, synced_throw.spec)
 
 What the take shows (the enemy / weapon side did not record: see the end):
