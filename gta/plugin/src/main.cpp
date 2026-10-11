@@ -1002,6 +1002,10 @@ void handle(long id, const std::vector<std::string>& a) {
         // play [0|1]: live play's fatal hand-back (g_play) off/on; replies the setting
         if (a.size() > 1) g_play = n(a, 1);
         reply(id, "ok", fmt("play=%d", g_play));
+    } else if (c == "one_hit") {
+        // one_hit [0|1]: the one-hit rule (msm2host::g_oneHit) off / on; replies the setting
+        if (a.size() > 1) msm2host::g_oneHit = n(a, 1) != 0;
+        reply(id, "ok", fmt("one_hit=%d", int(msm2host::g_oneHit)));
     } else if (c == "ipl_active") {
         // ipl_active: writes the IPL groups the host's map collision took from the running game, one per line, to
         // <ctl>/ipl_active.txt (the offline tools' data/engine/ipl_active.txt); replies the count

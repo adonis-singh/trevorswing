@@ -815,8 +815,9 @@ struct HostWam::Melee final : ml::MeleeEnv {
     uint8_t Hero36a5f00() override { return 0; }
     void DamageOutgoing(ml::DamagePacket&, uint8_t, uint64_t) override {}
     void DamageIncoming(ml::DamagePacket& p, uint64_t target) override {
-        if (!o.pedInfo(target)) throw std::logic_error("HostWam: the kill check on an actor that is no ped");
-        const uint32_t kill = 1;
+        const WorldPed* ped = o.pedInfo(target);
+        if (!ped) throw std::logic_error("HostWam: the kill check on an actor that is no ped");
+        const uint32_t kill = g_oneHit || ped->health - p.amount <= kPedDeadHealth ? 1u : 0u;
         p.SetCustom(ml::kCdSpeculative, &kill, 4);
         p.responseFlags |= 2;
     }

@@ -645,7 +645,8 @@ void GtaWorld::enemies(Vec3 center, float radius, std::vector<WorldEnemy>& out) 
 void GtaWorld::hitPed(const PedHit& h) {
     pedHits_.push_back(h);
     struck_.insert(h.entity);
-    if (taken_.count(h.entity)) doomed_.insert(h.entity);
+    if (!g_oneHit) PED::APPLY_DAMAGE_TO_PED(h.entity, int(std::lround(h.amount)), false, 0, 0);
+    else if (taken_.count(h.entity)) doomed_.insert(h.entity);
     else PED::APPLY_DAMAGE_TO_PED(h.entity, kLethalDamage, false, 0, 0);
 }
 

@@ -26,11 +26,13 @@ def main() -> None:
     ap.add_argument("--model", default="a_m_y_skater_01")
     ap.add_argument("--presses", type=int, default=6)
     ap.add_argument("--gap", type=float, default=0.9, help="seconds between X presses")
+    ap.add_argument("--survive", action="store_true", help="one_hit 0: the peds survive hits, as MSM2's enemies do")
     ap.add_argument("--vehicle", help="a vehicle model spawned across his path 3 m ahead (the hero's strike throws it)")
     a = ap.parse_args()
     out = Path(os.environ["TS_SESSION_DIR"])
     g.send("play 1")  # a fatal hands Trevor back (evt fatal_handback) instead of ending the game
     g.send("god 1")
+    g.send(f"one_hit {0 if a.survive else 1}")
     st = g.parse(g.send("state"))
     x, y, z = map(float, st["pos"].split(","))
     h = math.radians(float(st["heading"]))
@@ -105,9 +107,10 @@ def main() -> None:
             f.unlink()
         print("sheet:", out / "combat_sheet.jpg")
     fatal = any("fatal" in e for e in events)
+    g.send("one_hit 1")
     for e in peds + ([veh] if veh else []):
         g.send(f"delete {e}")
-    sys.exit(1 if fatal or len(dead_at) < min(len(peds), a.presses) else 0)
+    sys.exit(1 if fatal or (not a.survive and len(dead_at) < min(len(peds), a.presses)) else 0)
 
 
 if __name__ == "__main__":
