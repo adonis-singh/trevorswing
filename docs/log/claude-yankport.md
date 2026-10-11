@@ -335,3 +335,12 @@ branch logic of the update, the exit and the platform step is the exe oracle.
    0x60b61c3a TargetFlag, 0x7a248ff0 SnapFacing, 0x98554e8c TargetActor, 0x4b3b1694, 0x82665f99); the WAM user (0x1047870 / 0x1047b30 / 0x10478d0 / 0x1047850); the button cache
    (0x1056430 with 0x6f08475b, 0xb513d2d6 and the table hashes 7 / 8); the launch (0xafea50: for a GTA ped, throw it along the direction; this is the only place the original
    throws).
+
+### Lead review of round five (2026-10-11)
+Reran state_web_yank_and_throw_local_oracle (7M cases, 14,000,000 checks, 0 mismatches), _proc_oracle (13M, 26,000,000,
+0), _run_replay (7,757 checks, 0), round four's oracle (37,000,000, 0) and replay (16, 0). Seven mutants of my own
+(700k / 1.3M cases). Caught: the launch's down-direction test on +0x2a9 inverted (5,197 mismatches), the spin time
+`>` for `>=` (19), the release latch without its bit 4 guard (742), the press count `>` for `>=` (289), the phase test
+`>= 2` for `>= 1` (6,952), the flag bit 0x20 for 0x40 (126,777). Not caught: AtlUpdate's near test `!(d2 >= nearSq)`
+as `!(d2 > nearSq)` (web_yank_and_throw_local.cpp line 200): the oracle has no case with d2 equal to the threshold.
+Open: a boundary case for it, as U20 and K01 have.
