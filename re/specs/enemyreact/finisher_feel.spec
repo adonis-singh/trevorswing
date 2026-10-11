@@ -1,0 +1,124 @@
+# The knock-out's feel: what MSM2 does to time and to the camera during a finisher and a kill move (docs/re/finisher-feel.md).
+# Not loaded in any game yet. Record with fight.py's plan of dev/feedback-1 (x@0.4*4, finisher, ...) plus one Y+B finisher that
+# shows the slow motion, together with health.spec, focus.spec, testset/state.spec and the nav hooks of fight.spec (nav_hero,
+# nav_cam2, wt_upd). Every hook here is cold (a few calls per move) except ts_update, ts_ramped (60 / s while a time scale runs)
+# and cam_cm / cam_lens (60 / s).
+#
+# What decides the host's behaviour, in order of how much it settles:
+#  1. who asks for the slow motion and with which values: ts_req / ts_set / ts_enable / ts_clear / ts_start carry the channel, the scale,
+#     the rate and the return address of every call (the return address names the function in the exe);
+#  2. the ramp of the global scale: ts_update's system image (global scale +0x10, channels' scale +0x18 + 4 c, rate +0xf8 + 4 c,
+#     requests +0x560 + 0x24 c) before and after the per-frame resolve 0x2dafaf0, ts_ramped's component image before and after its update;
+#  3. which camera starts for which move: cc_start (melee manager's 0x103a570), cc_req (0x103bb90, the anim camera / killing blow
+#     request), cc_pick (0x993e70, the camera def it picks), cc_mover (0x99ef80), and the helper's blends cc_kb_update / cc_kb_scale;
+#  4. what the camera does: cam_cm (HeroCameraManager::Update, the final matrix cm +0x1c0), cam_lens (0x29851a0, the lens FOV), cc_mrel
+#     (the relative anim camera mover's update, its clip time and anchor).
+
+# ---- the time scale system (global .data 0x9f97420; 28 channels, 0x24-byte requests at +0x560) -----------------------------------
+hook ts_req 2db0130
+  pre  regs
+  pre  ret    rsp 8
+  pre  name   [rsp+0x28] 0x18
+hook ts_set 2db0190
+  pre  regs
+  pre  ret    rsp 8
+  pre  name   [rsp+0x28] 0x18
+  pre  sys    rcx 0x980
+  post sys    @rcx 0x980
+hook ts_enable 2db0240
+  pre  regs
+  pre  ret    rsp 8
+hook ts_clear 2daf240
+  pre  regs
+  pre  ret    rsp 8
+hook ts_start 2daf1b0
+  pre  regs
+  pre  ret    rsp 8
+  pre  prius  r8 0x70
+  post out    @rdx 4
+hook ts_update 2dafaf0
+  pre  sys    rcx 0x980
+  post sys    @rcx 0x980
+  post glob   @rcx+0x10 8
+hook ts_ramped 2dade10
+  pre  regs
+  pre  self   rcx 0x90
+  post self   @rcx 0x90
+hook ts_dt 2dae6a0
+  pre  regs
+  post regs
+
+# ---- the combat camera manager (HeroPointerCache +0x110) and the relative anim camera ----------------------------------------------
+hook cc_start 103a570
+  pre  regs
+  pre  ret    rsp 8
+  pre  mgr    rcx 0xe0
+  post mgr    @rcx 0xe0
+hook cc_req 103bb90
+  pre  regs
+  pre  ret    rsp 8
+  pre  mgr    rcx 0xe0
+  pre  tgt    rdx 0x100
+  pre  stk    rsp+0x28 0x20
+  post regs
+  post mgr    @rcx 0xe0
+hook cc_pick 993e70
+  pre  regs
+  post regs
+  post def    rax 0x100
+hook cc_mover 99ef80
+  pre  regs
+  pre  ret    rsp 8
+  pre  self   rcx 0x600
+  pre  stk    rsp+0x28 0x40
+  pre  def    [rsp+0x40] 0x100
+  post regs
+  post self   @rcx 0x600
+hook cc_mrel 99b5e0
+  pre  regs
+  pre  self   rcx 0x600
+  post self   @rcx 0x600
+hook cc_end 103b000
+  pre  regs
+  pre  ret    rsp 8
+  pre  mgr    rcx 0xe0
+hook cc_hold 10395c0
+  pre  regs
+  pre  ret    rsp 8
+hook cc_on 103a4d0
+  pre  regs
+  post regs
+hook cc_cam_create 1061f20
+  pre  regs
+  pre  ret    rsp 8
+  post regs
+
+# ---- the killing blow helper (the last-enemy kill camera's blends and its time scale, channel 0x11) -------------------------------------
+hook cc_kb_update 9d6550
+  pre  regs
+  pre  self   rcx 0x100
+  pre  cfg    [rcx+0xa8] 0x100
+  post regs
+  post self   @rcx 0x100
+hook cc_kb_scale 9d66e0
+  pre  regs
+  pre  self   rcx 0x100
+  pre  cfg    [rcx+0xa8] 0x100
+hook cc_kb_blend 9d5640
+  pre  regs
+  pre  self   rcx 0xe0
+  pre  w      rdx 4
+  pre  blend  r9 0x30
+  post regs
+  post w      @rdx 4
+
+# ---- the camera each frame -----------------------------------------------------------------------------------------------------------
+# HeroCameraManager::Update 0x10665a0: the manager (cm +0x1a8 / +0x1ac the main cameras, +0x1bc the camera handle, +0x1c0 the final matrix) and
+# the camera node's lens (0x29851a0 returns the lens FOV in degrees as the hero's targeting reads it).
+hook cam_cm 10665a0
+  pre  cm     rcx 0x260
+  post cm     @rcx 0x260
+hook cam_lens 29851a0
+  max_calls_per_frame 8
+  pre  regs
+  post regs
