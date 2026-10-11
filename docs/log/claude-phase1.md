@@ -239,3 +239,31 @@ stand next to. No hero animation yet (MSM2's yank / throw states are not hosted)
 Kept game restarted clean (the plaza was full of earlier runs' wrecks: every Y there was "enter vehicle"; the check
 scripts now delete what they spawn). spin_check.py --pad --dist 9 (session spin-pad-*): Y held 0.8 s -> spinning=1,
 the Blista circles him and is thrown once, engine health 0, ends 18.3 m away (the plaza's structures stop it).
+
+## 2026-10-11 (9) plan: the yank's kick throw on GTA peds (HeroStateSyncedThrow)
+
+Facts (takes dev/yank-1 frame 5857, dev/whip-1 frame 6634; claude-yankport's ports and docs/re/web-yank.md):
+- Y held on an enemy in a fight: WebLineFire, then HTM +0x268 with the yank kind. Kind 0x26 -> HeroStateSyncedThrow
+  with data anim 0xe57b1f84 (the hero class KickThrow, 61 frames, baked), kind 0x26, mode 1, f44 2, f48 1 and the
+  throw direction; after the setup the processor holds event 0, jumpStart 0.5, jumpStop -1, jumpEnd 2. The guest's
+  class is the hunter's React_KickThrow 0xfbaf0e01 (baked). Kind 0x5c -> WebYankGeneric (the pull; not ported). The
+  Web Whip (RB during the yank, kind 0x13) -> HeroStateWebYankAndThrow: it spins and throws the ENEMY (the hero state
+  never touches the weapon); 6 of its ~25 functions are ported.
+- Ported and proven: HTM +0x268 / +0x480 (state_web_yank.h), every function of HeroStateSyncedThrow
+  (state_synced_throw*.h: StInit, StOnEnter, StSetupManager, StBatchA = StStepEvent + StStep, StBatchB, StlInit,
+  StlOnEnter and its four handlers, StlBatch = StlStep, StlCheckTransitions, StOnExit, StlOnExit), the
+  SyncedAnimManager (port/syncanim) and its host layer HostSyncedAnim (syncanim_host.h: begin, update, isPlaying,
+  windowOpen, motion, xformCopyOf; the per-frame update is exact on dev/syncanim-host-1, the start's hero locator is
+  being settled by claude-syncanim round six).
+Host work, in order:
+1. MeleeGuests / HostEnemies: syncBegin(ped, guestClass) -> the bot's SyncedActor (a GraphActor over its BotGraph,
+   the ped taken, its graph playing the class, Bot::Phase::Managed), syncPlace(ped, world) every frame (the manager's
+   xformCopyOf(guest)), syncEnd(ped, velocity) (GTA's ragdoll with the throw's velocity; the final blow).
+2. HostSyncedThrow (new file, as HostWebShooter): the three envs over SwingAnim, the host mover (MoverMove, as
+   MeleeHooks::move), HostSyncedAnim (CreateManager = begin with the hero's HeroActor class KickThrow and the guest's
+   actor class React_KickThrow; StartManager; IsPlaying / WindowOpen / Motion), the target's entity record,
+   Transitions = DriverGroundWindow, AddHit = World::hitPed and the release. Move::SyncedThrow in Ported, entered
+   from the web line fire's yank (webstrike.cpp answers YankType / YankAllowed 0 today: a ped has no yank), first
+   through HTM +0x480's direct request (TransitionSyncedThrow), then HTM +0x268 with the hunter's reaction answers.
+3. The throw's end on the ped: the velocity along the processor's throw direction (+0x114); what MSM2's bot does
+   after the kick (the react graph's follow-up) is not read.
