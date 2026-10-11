@@ -57,8 +57,14 @@ struct WybEnv {
   virtual void Call_fbb0a0() = 0;                                           // 0xfbb0a0([[cache]+0x1f0])
   virtual void TrackerFallMode() = 0;                                       // Tracker_SetFallMode 0xf329f0([[cache]+0x250], 0, 0, 0), then 0xf32b40
   virtual void RegisterHandler(uint32_t fnRva, uint64_t key) = 0;           // 0x29b9ef0(self, {fn, 0, 0, key, 0, 0x10101})
+  virtual bool MsgIsReact(const uint8_t* msg) = 0;                          // 0x3258280(msg)
+  virtual void LineEventSet(const void* eventObj, uint8_t v) = 0;           // 0x10352c0(eventObj, v)
 };
 
 void WebYankBaseOnEnter(AndThrowProc& p, const uint8_t* data, const WybGlobals& g, WybEnv& env);  // vf11 0x12a4f70
+// The two message handlers OnEnter registers (0x29b9ef0): the first takes the new clip pair from a reaction message (msg +0x144 / +0x148), the second switches the line events
+// of side msg +0x138 (0: the second event, 1: the first) on or off.
+void WebYankBaseOnReact(AndThrowProc& p, const uint8_t* msg, WybEnv& env);       // 0x12a73d0
+void WebYankBaseOnLineEvent(AndThrowProc& p, const uint8_t* msg, WybEnv& env);   // 0x12a7420
 
 }  // namespace msm2::state

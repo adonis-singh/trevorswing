@@ -2,7 +2,7 @@
 // the port on random instance bytes, data, worlds and engine answers. Every engine call is a logging stub. The original runs twice with the stack poisoned 0x55 / 0xaa and only
 // the bits both runs agree on are compared (world bytes and call logs). The target's transform record is always present: without it the original reads a thread-local static
 // (gs:[0x58]), which does not exist in this process (the port uses the static's value, -1048576).
-// Usage: state_web_yank_base_enter_oracle <recordings> <test set> [cases]
+// Usage: state_web_yank_base_enter_oracle <recordings> <test set> [cases]   (cases = 3 x the cases of each function: OnEnter and its two registered handlers)
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -22,12 +22,12 @@ namespace {
 
 enum Call : uint32_t {
   kOnEnter = 1, kLocCopy, kLocTempA, kLocTempB, kLocSetA, kLocSetB, kLocEntity, kEntity, kFind, kActorPos, kLineList, kLineDone, kC10, kC40, kResolve, kA8, kSetF5c8, kHeroId, kPost,
-  kShotA, kShotB, kShotAdd, kShotC, kShotD, kTrackSet, kHeroTrack, kObj318A, kObj318B, kFbb0a0, kFall, kFallB, kRegister, kShotE,
+  kShotA, kShotB, kShotAdd, kShotC, kShotD, kTrackSet, kHeroTrack, kObj318A, kObj318B, kFbb0a0, kFall, kFallB, kRegister, kShotE, kMsgReact, kLineSet,
 };
 
 struct World {
   alignas(16) uint8_t proc[0x3a0], data[0xb4], cache[0x330], actor[0x100], actorTrans[0x40], entity[0x100], entTrans[0x40], pos[16], look[0x20], objA8[0x20], mover[0x800], o318[0x20],
-      track[0x40], trackHero[0x40], shot[0x40], c24[0x80], lineObj[2][0x100], c10[2][0x20], shotComp[0x40], fallObj[0x20], fb[0x40];
+      track[0x40], trackHero[0x40], shot[0x40], c24[0x80], lineObj[2][0x100], c10[2][0x20], shotComp[0x40], fallObj[0x20], fb[0x40], msg[0x200];
 };
 struct Ctx {
   World w;
@@ -39,6 +39,7 @@ struct Ctx {
   int count;
   uint32_t lh[2];
   uint8_t c40[2];
+  bool msgReact;
 } c;
 
 void put_bytes(const void* p, size_t n) {
@@ -126,6 +127,8 @@ MSABI void s_register(void* self, uint8_t* d) {
       val(ld<uint32_t>(d + 0x28));
 }
 MSABI void s_stateEnter(void* self, void* data) { s_onEnter(self, data); }
+MSABI bool s_msgReact(void* msg) { return need(msg == c.w.msg), val(kMsgReact), c.msgReact; }
+MSABI void s_lineSet(void* o, uint32_t v) { val(kLineSet), val(uint8_t(o == c.w.lineObj[1])), val(uint8_t(v)); }
 
 struct Port final : WybEnv {
   void StateOnEnter(AndThrowProc&, const uint8_t* data) override { val(kOnEnter), put_bytes(data, 0xb4); }
@@ -189,6 +192,8 @@ struct Port final : WybEnv {
   void RegisterHandler(uint32_t fn, uint64_t key) override {
     val(kRegister), val(fn), val(uint64_t(0)), val(uint32_t(0)), val(key), val(uint64_t(0)), val(uint32_t(0x10101));
   }
+  bool MsgIsReact(const uint8_t*) override { return val(kMsgReact), c.msgReact; }
+  void LineEventSet(const void* o, uint8_t v) override { val(kLineSet), val(uint8_t(o == c.w.lineObj[1])), val(v); }
 };
 
 }  // namespace
@@ -207,14 +212,17 @@ int main(int argc, char** argv) {
       {0x3514e50, (const void*)&s_setF5c8}, {0x29ba730, (const void*)&s_heroId}, {0x2a3f080, (const void*)&s_post}, {0x3b2d190, (const void*)&s_shotA},
       {0x3b39360, (const void*)&s_shotB}, {0x28a42c0, (const void*)&s_addComp}, {0x3b36b60, (const void*)&s_shotC}, {0x3b2e580, (const void*)&s_shotD},
       {0x1010720, (const void*)&s_trackSet}, {0x1013280, (const void*)&s_heroTrack}, {0x3260850, (const void*)&s_obj318A}, {0x325e780, (const void*)&s_obj318B},
-      {0xfbb0a0, (const void*)&s_fbb0a0}, {0xf329f0, (const void*)&s_fall}, {0xf32b40, (const void*)&s_fallB}, {0x29b9ef0, (const void*)&s_register},
+      {0xfbb0a0, (const void*)&s_fbb0a0}, {0xf329f0, (const void*)&s_fall}, {0xf32b40, (const void*)&s_fallB}, {0x29b9ef0, (const void*)&s_register}, {0x3258280, (const void*)&s_msgReact}, {0x10352c0, (const void*)&s_lineSet},
   };
   for (auto [a, fn] : patches) o.exe.patch_jump(a, fn);
   c.a8Vt[0x50 / 8] = (const void*)&s_a8;
   WybGlobals g{};
   g.minusTen = o.exe.ref<float>(0x532ae04), g.fourPi = o.exe.ref<float>(0x53655e0), g.shotDelay = o.exe.ref<float>(0x52fa0d8);
+  o.exe.ref<uint64_t>(0xba45ee0) = 0x1111aaaa2222bbbbull, o.exe.ref<uint64_t>(0xba802f8) = 0x3333cccc4444ddddull;  // set at startup in the game
   g.key1 = o.exe.ref<uint64_t>(0xba45ee0), g.key2 = o.exe.ref<uint64_t>(0xba802f8);
   auto o_enter = o.fn<MSABI void (*)(void*, void*)>(0x12a4f70);
+  auto o_react = o.fn<MSABI void (*)(void*, void*)>(0x12a73d0);
+  auto o_line = o.fn<MSABI void (*)(void*, void*)>(0x12a7420);
   static Port port;
   static World start, want[2];
   int taken = 0;
@@ -237,31 +245,39 @@ int main(int argc, char** argv) {
     put<float>(w.mover + 0x6dc, r.chance(50) ? 0.0f : rf(r));
     for (int q = 0; q < 2; q++) put<int32_t>(w.lineObj[q] + 0xb8, r.chance(60) ? 1 : int32_t(r.next()));
     put<uint32_t>(w.shotComp + 0x1c, uint32_t(r.next()));
-    w.data[0x7c] = uint8_t(r.next() % 5);  // the entry copies at most 4 more locations; the array holds 7
+    w.data[0x7c] = uint8_t(r.next() % 7);  // the entry copies at most 4 more locations; the array holds 7 lines
     if (r.chance(30)) w.c24[0x4c] &= 0x7f;
     if (r.chance(30)) put<uint32_t>(w.data + 0x64, 0);
     if (r.chance(50)) put<uint32_t>(p + 0x140, 0), put<uint32_t>(p + 0x190, 0), put<uint32_t>(p + 0x1e0, 0), put<uint32_t>(p + 0x230, 0), put<uint32_t>(p + 0x280, 0);
     put<uint32_t>(p + 0x290, uint32_t(r.next() % 6));
+    c.msgReact = r.chance(50);
+    put<uint32_t>(w.msg + 0x138, r.chance(80) ? uint32_t(r.next() % 3) : uint32_t(r.next()));
+    const int fn = i % 3;
     start = w;
     for (int run = 0; run < 2; run++) {
       std::memcpy(&w, &start, sizeof w);
       c.log[run].clear();
       c.run = run;
       poison(run ? 0xaa : 0x55);
-      o_enter(p, w.data);
+      if (fn == 0) o_enter(p, w.data);
+      else if (fn == 1) o_react(p, w.msg);
+      else o_line(p, w.msg);
       std::memcpy(&want[run], &w, sizeof w);
     }
     std::memcpy(&w, &start, sizeof w);
     c.log[2].clear();
     c.run = 2;
-    WebYankBaseOnEnter(*reinterpret_cast<AndThrowProc*>(w.proc), w.data, g, port);
+    AndThrowProc& wp = *reinterpret_cast<AndThrowProc*>(w.proc);
+    if (fn == 0) WebYankBaseOnEnter(wp, w.data, g, port);
+    else if (fn == 1) WebYankBaseOnReact(wp, w.msg, port);
+    else WebYankBaseOnLineEvent(wp, w.msg, port);
     std::vector<uint8_t> a(sizeof(World)), b(sizeof(World));
     const uint8_t *w0 = reinterpret_cast<const uint8_t*>(&want[0]), *w1 = reinterpret_cast<const uint8_t*>(&want[1]), *wpb = reinterpret_cast<const uint8_t*>(&w);
     for (size_t q = 0; q < sizeof(World); q++) {
       const uint8_t m = uint8_t(~(w0[q] ^ w1[q]));
       a[q] = w0[q] & m, b[q] = wpb[q] & m;
     }
-    k.eq_bytes(b, a, "OnEnter 0x12a4f70", i);
+    k.eq_bytes(b, a, fn == 0 ? "OnEnter 0x12a4f70" : fn == 1 ? "handler 0x12a73d0" : "handler 0x12a7420", i);
     if (c.log[0].size() != c.log[1].size() || c.log[0].size() != c.log[2].size()) {
       if (std::getenv("TRACE")) {
         std::fprintf(stderr, "case %d sizes %zu %zu %zu\n", i, c.log[0].size(), c.log[1].size(), c.log[2].size());

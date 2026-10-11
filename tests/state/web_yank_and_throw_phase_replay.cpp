@@ -59,6 +59,11 @@ struct ReplayEnv final : NullPhaseEnv {
   float LineProgress(const void*) override { return 0.0f; }
 };
 
+struct BaseEnterEnv final : NullBaseEnterEnv {
+  uint8_t transform[0x40] = {};
+  const uint8_t* ActorTransform(AndThrowProc&) override { return transform; }  // the target's position is not recorded: the direction is not compared
+};
+
 std::vector<ts::Call> hookCalls(const ts::Recording& rec, const char* name) { return rec.hook_by_name(name) ? rec.calls(name) : std::vector<ts::Call>{}; }
 
 AtPhaseGlobals phaseGlobals() {
@@ -140,6 +145,24 @@ int main(int argc, char** argv) {
       }
     }
   }
+  // The base OnEnter (0x12a4f70, inside the processor's OnEnter hook wat_enter): the instance count and the flag bytes it derives from the data's +0x7c / +0x7d.
+  size_t baseEnters = 0;
+  for (const auto& s : sessions) {
+    const ts::Recording rec = ts::Recording::load(std::string(argc > 1 ? argv[1] : "data/recordings") + "/" + s, {"wat_enter"});
+    for (const auto& c : hookCalls(rec, "wat_enter")) {
+      AndThrowProc p;
+      const auto pre = c.pre_dump("self"), post = c.post_dump("self"), data = c.pre_dump("a_rdx");
+      std::memcpy(p.b, pre.data(), sizeof p.b);
+      BaseEnterEnv env;
+      WybGlobals wg{};
+      WebYankBaseOnEnter(p, data.data(), wg, env);
+      k.eq_u32(ld<uint32_t>(p.b, 0x290), ld<uint32_t>(post.data(), 0x290), "base OnEnter: line count +0x290", c.frame);
+      k.eq_u32(p.b[0x2ec], post[0x2ec], "base OnEnter: flags +0x2ec", c.frame);
+      k.eq_u32(p.b[0x2ed] & 4, post[0x2ed] & 4, "base OnEnter: flags +0x2ed bit 2", c.frame);
+      ++baseEnters;
+    }
+  }
+  std::fprintf(stderr, "base OnEnter replayed on %zu entries\n", baseEnters);
   std::fprintf(stderr, "phase 4 frames %zu, throw-complete frames %zu\n", phase4, throwFlags);
   std::fprintf(stderr, "replayed %zu frames; phase 2 frames predicted %zu, missed %zu; (phase before -> after): frames\n", frames, yankPredicted, yankMissed);
   for (auto& [pr, n] : pairs) std::fprintf(stderr, "  %d -> %d: %zu\n", pr.first, pr.second, n);

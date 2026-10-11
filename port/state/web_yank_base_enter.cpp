@@ -133,4 +133,23 @@ void WebYankBaseOnEnter(AndThrowProc& p, const uint8_t* data, const WybGlobals& 
   env.RegisterHandler(0x12a7420, g.key2);
 }
 
+void WebYankBaseOnReact(AndThrowProc& p, const uint8_t* msg, WybEnv& env) {
+  if (!env.MsgIsReact(msg)) return;
+  st<uint32_t>(p.b, 0x2dc, ld<uint32_t>(msg, 0x144));
+  st<uint32_t>(p.b, 0x2e4, ld<uint32_t>(msg, 0x148));
+  st<uint32_t>(p.b, 0x2d8, 0);
+}
+
+void WebYankBaseOnLineEvent(AndThrowProc& p, const uint8_t* msg, WybEnv& env) {
+  const uint32_t side = ld<uint32_t>(msg, 0x138);
+  if (side > 1) return;
+  const uint8_t on = side != 1;
+  const size_t base = side == 1 ? 0x144 : 0x148;
+  for (uint32_t i = 0, n = ld<uint32_t>(p.b, 0x290); n != 0 && i < n;) {
+    if (const uint8_t* o = env.HandleObject(ld<uint32_t>(p.b, base + size_t(i) * 0x50))) env.LineEventSet(o, on);
+    n = ld<uint32_t>(p.b, 0x290);
+    i++;
+  }
+}
+
 }  // namespace msm2::state

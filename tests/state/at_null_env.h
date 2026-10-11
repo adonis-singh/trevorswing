@@ -2,6 +2,7 @@
 // overrides the calls whose answers it takes from the recording.
 #pragma once
 #include "msm2/state_web_yank_and_throw_phase.h"
+#include "msm2/state_web_yank_base_enter.h"
 #include "msm2/state_web_yank_and_throw_proc.h"
 
 namespace msm2::state {
@@ -298,6 +299,39 @@ struct NullPhaseEnv : AtPhaseEnv {
   void SelfVf148(AndThrowProc&, uint32_t, uint8_t) override {}
   void SelfVf150(AndThrowProc&, uint32_t, uint8_t, uint8_t) override {}
   void SelfVf158(AndThrowProc&, const uint8_t*) override {}
+};
+
+struct NullBaseEnterEnv : WybEnv {
+  void StateOnEnter(AndThrowProc&, const uint8_t*) override {}
+  void LocCopy(uint8_t*, const uint8_t*) override {}
+  void LocTemp() override {}
+  void LocSetA(uint8_t*, uint32_t) override {}
+  void LocSetB(uint8_t*, uint8_t) override {}
+  uint32_t LocEntityAt(size_t) override { return 0; }
+  const uint8_t* Entity(uint32_t) override { return nullptr; }
+  const uint8_t* FindComp(const uint8_t*, uint32_t) override { return nullptr; }
+  const uint8_t* Transform(const uint8_t*) override { return nullptr; }
+  Vec3 ActorPosition(AndThrowProc&) override { return {}; }
+  const uint8_t* ActorTransform(AndThrowProc&) override { return nullptr; }
+  void LineList(WybLineList&) override {}
+  const uint8_t* ObjC10(uint32_t) override { return nullptr; }
+  uint8_t ObjC40(uint32_t, uint32_t) override { return 0; }
+  const uint8_t* HandleObject(uint32_t) override { return nullptr; }
+  void ObjA8Vf50(uint32_t) override {}
+  void MoverSetF5c8(float, float, float) override {}
+  uint32_t HeroId(AndThrowProc&) override { return 0; }
+  void PostEntityMessage(uint32_t, uint32_t) override {}
+  uint32_t AddShotComponent(const uint8_t*) override { return 0; }
+  void TrackerSet(const uint8_t*, uint32_t) override {}
+  void HeroTrackingOn(const uint8_t*) override {}
+  float MoverF6dc() override { return 0.0f; }
+  bool HasObj318() override { return false; }
+  void Obj318Enter(float) override {}
+  void Call_fbb0a0() override {}
+  void TrackerFallMode() override {}
+  void RegisterHandler(uint32_t, uint64_t) override {}
+  bool MsgIsReact(const uint8_t*) override { return false; }
+  void LineEventSet(const void*, uint8_t) override {}
 };
 
 }  // namespace msm2::state
