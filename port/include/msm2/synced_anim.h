@@ -427,6 +427,13 @@ void FixedDistanceCreate(uint8_t* mod, const float* prius, SyncedEnv& env);
 // flag and runs vf +0x50 (FixedDistanceEnable) with the manager.
 bool FixedDistanceUpdate(uint8_t* mod, float dt, SyncedEnv& env);
 
+// ---- the sync anchor (port/syncanim/sync_anchor.cpp) ---------------------------------------------------------------------
+// 0x43ef00: the matrix with orthonormal rows (row 0 from the cross of rows 1 and 2, row 2 from row 1 and row 0, row 1 normalised), translation kept.
+Mat4 Orthonormalize(const Mat4& m);
+// 0x36a0340 (m, out, id, flagA, flagB): the anchor of a participant's clip at its actor's current transform: inverse(pose * start) * actor, orthonormalised
+// (the finisher camera's anchor: 0x99e1e0 asks for the camera's participant with flagA = 0 and flagB = its mover's byte +0x2a0). NOT the solved anchor +0xc08.
+Mat4 SyncAnchor(SyncedAnimManager& m, uint32_t id, bool flagA, bool flagB, SyncedEnv& env);
+
 // ---- the clip events (port/syncanim/clip_ranges.cpp) ---------------------------------------------------------------
 float EventTime(const EventList& list, uint32_t hash, float from, float to);                  // 0x3257200, -1 without
 const uint8_t* FindLastEvent(const EventList& list, uint32_t hash, float from, float to);     // 0x32577b0
