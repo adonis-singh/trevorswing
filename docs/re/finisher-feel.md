@@ -476,3 +476,29 @@ Supersedes the "Why the host's anchor differs" paragraph of section 13 (its modi
   stand-in actor rotation in the replay, not by the function: from frame 6583 on 1e-4 .. 1e-2).
 - Consequence for section 13's numbers: "MSM2's anchor sits 7 m from the hero and faces back at him" is this function's value, i.e. the hero's actor transform moved back by the clip's root pose and start offsets (a clip authored with its
   root far from its sync origin); the host's earlier "hero's position and heading" was +0xc08 of a manager at kind 0. Not yet checked live or on a take of v13 / v23.
+
+## 15. Round ten: the camera clip's lens curve, and the blend back to the follow camera
+
+Everything [take] is dev/finisher-feel-3 (five moves) unless tagged [disasm]; numbers in docs/log/claude-finisher.md "Round ten".
+
+**The lens is a variable curve of the camera clip [disasm + install + take].** Base vf13 asks the camera actor's graph for the output named 0x3ea1c1a6 (0x28cbff0) and stores it as the mover's +0x294 (the lens, radians); vf14 hands that to the camera
+(raised toward 100 deg while the wall weight +0xac is below 1, byte .data 0x9937339 = 1 in the exe image). The graph's output table (graph +0x6a4: count, hashes at +4, values at +0x208, 16 bytes each, at most 0x40) is built by 0x293c220 from the clip:
+for each record of the clip's section 0x14014cb6 it stores the hash and the value `0x28bbc80(clip, record, clip time)`.
+- Records are 40 bytes (0x28b6a50 rewrites them in place; the key data pointer is section 0x116eb684's base plus the record's u32 at +0x10): u32 hash +0, u8 components +0x14, u8 flags +0x15, u16 key count +0x20. Flags bit 0 is a Catmull-Rom curve over
+  uniformly spaced keys at the clip's frame rate (0x28bc1a0); bit 1 a timed-key curve (0x28bbcd0, not ported). All 1367 `_cam` clips of the install with records have bit 0 and one component (hashes 0x3ea1c1a6 on 1282, 0xca643770 on 339, the four DOF
+  values 0xa0757aad / 0x60dfabf9 / 0x8c958e11 / 0x59b59c47 on about 100 vehicle clips, three other hashes on 22 + 3 + 3 clips). 0xca643770 is a focal length in mm (31 .. 22 .. 35 against a lens of 66 .. 85 .. 60 deg in Kill_v13); nothing in the mover reads it.
+- The sample: t clamped to 0 .. duration (vmaxss, vminss), times the clip's rate, floor and fraction; keys i-1 .. i+2 clamped to the key range (wrapped in a looping clip, flag +0x30 bit 5), weights (2f^2 - f^3 - f) / 2, (3f^3 - 5f^2) / 2 + 1, 2f^2 - 1.5 f^3 + f / 2,
+  (f^3 - f^2) / 2. A clip with one key is a constant.
+- The played camera clips: Kill_Heavy_v1 cam2 80.0 deg constant (1.3963), Kill_v23 cam3 64.0 deg constant (1.1170), Kill_v11 camera4 75.0 deg constant, Kill_v25 camera2 a 108-key curve 50.0 -> 90.9 -> 50.0 deg, Kill_v13 cam01 a 93-key curve
+  66.5 -> 85.4 -> 60.3 deg. The take's `cam_lens` (the shown lens, radians) follows these through the blend in and out (v25 0.87 .. 1.59, v13 1.52 -> 1.05 -> 1.40, v23 1.12). The "80 -> 50" of round eight is Kill_v25's curve against the follow camera's 80.
+- Against the take: the mover's +0x294 after each update equals the clip's curve at the mover's clip clock bit for bit on 340 of 340 (Heavy_v1) and 198 of 198 (v23) updates, median error 0 .. 1e-7 rad on the curved clips; the worst is 0.019 rad (1.1 deg) in Kill_v25 for 40 updates
+  after a hit-pause window and 0.009 rad in Kill_v13, a clock offset of about 5 ms between the mover's scaled clock and the graph's (not diagnosed).
+
+**The follow camera and the blend back [take].** `nav_cam2` (0x999a50, the follow camera processor) stops when the blend in is over (E+14 for Heavy_v1's 0.25 s, E+20 / 20 / 21 / 20 for the others' 0.35 s) and runs again at R = E+306 / 206 / 151 / 62 / 164
+(Heavy_v1, v25, v13, A2G, v23); the mover is released at E+397 / 267 / 211 / 123 / 225, i.e. BlendToGameplayTime later in game time (1.52 s for Heavy_v1, whose entry says 1.5, and 1.02 s for the others). So **R is the start of the blend back**, the anim camera keeps updating through it (the clip
+holds, or restarts in Kill_v13), and the release ends the mover (reading, not checked: Update 0x99b7a0's first test, the camera component being the active camera, fails once the follow camera has taken over, and the tail of Update releases the camera).
+- **At R the follow camera is activated from the anim camera's view**: its yaw and pitch equal the anim camera's at R within 1 deg in all five moves (-165 / 6, -130 / -3, 40 / 1, 139 / 1, 123 / -2 deg), its position is 6.1 .. 7.3 m from the hero along that direction (the hero is within 8 deg of its axis in all five), not where it stood when the hook stopped (Kill_v13: 12 m away). That is `FollowCameraMover_Activate` with a previous view (HostCamera::activateFrom, 0x105f0e0 -> 0x2986790, the machinery the host already uses to take over from another camera).
+- **When R comes is not found.** In game time from the move's start R is 3.97 / 3.06 / 2.56 / 0.75 / 2.77 s; the camera clip ends 0.595 / 0.536 / 0.542 / 0.948 / 0.599 s later; the hero clip ends 0.56 / 0.50 / 1.01 / 0.92 / 0.56 s later (the hero state's end, cc_end 0x103b000, comes at the
+  hero clip's end + 0.02 .. 0.07 s, so the game clock is the hero's clock). Kill_v13 and A2G have a CameraStartBlendOutEvent (2.866 s and 0.932 s into their hero clips): R is 0.31 and 0.18 s before it. Heavy_v1, v25 and v23 have none. The camera def (cc_pick's) is the same
+  for v25 / v13 / A2G / v23. So neither the event nor the clips' ends give R; round six's "event at E+151 for Kill_v11" was a guess (the lens of Kill_v11 stays at 75 deg until E+213 and returns by E+277: the blend back there starts at the hook's resume, E+211).
+- The rest of the lens: the shown lens returns to the follow camera's 80 deg over the blend (cam_lens, Kill_v11 and the others).

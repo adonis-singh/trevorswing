@@ -535,6 +535,41 @@ v13 / v23 / Air_To_Ground) cannot be flipped to "the manager's anchor keeps him 
 dumps the actor matrix the sync anchor reads. Validated with msm2.merge_specs over the take's four specs. With them a take of the five moves (Kill_v13 above all) gives the replay an exact input and says whether
 the host's anchor is MSM2's on them.
 
+## Round ten (2026-10-11): the camera clip's lens curve ported and hosted; the blend back is the follow camera's activation
+
+Task: (1) the lens, (2) the blend out that showed an empty view, (3) 0x99f7c0 / 0x99f6f0 if time remained. Nothing was run in GTA or MSM2.
+Wall clock (approximate): the lens decode (clip sections, the graph's output table, the sampler) 1.5 h, the port, oracle and mutants 1 h, the blend-back analysis of the take (hooks, scaled time, the follow camera at the resume) 2.5 h, the host change and its test 1.5 h, ray wiring and docs 40 min.
+The Ghidra decompiles of 0x2938e10 / 0x293c220 / 0x28bbc80 / 0x28bc1a0 / 0x28bbcd0 (re/decomp.sh, 6 GB heap through capped.sh, under a minute each) are in data/re/decomp.
+
+**1. The lens (docs/re/finisher-feel.md section 15).** The camera clip carries the lens as a variable curve: section 0x14014cb6 (40-byte records: hash, components, flags, key count, key offset) over the keys in 0x116eb684; the graph's output table is built by 0x293c220
+and base vf13 reads the entry 0x3ea1c1a6 (0x28cbff0). Ported: `msm2::assets::SampleClipVariable` (0x28bbc80 -> 0x28bc1a0, the Catmull-Rom branch; the timed-key branch 0x28bbcd0 aborts: no camera clip has it) and `AnimClip::Variables()` / `Variable()` (the record parse of 0x28b6a50).
+
+| Function | RVA | File | Oracle cases / mismatches | Mutants caught / total | Replay (dev/finisher-feel-3) |
+|---|---|---|---|---|---|
+| clip variable sample | 0x28bbc80 + 0x28bc1a0 | port/assets/animclip.cpp `SampleClipVariable` | 1,323,296 / 0 (`clip_variable_oracle`: 323,296 on the 2133 records of the install's 1427 camera clips at every key, every half key and 40 edge times each, 1,000,000 synthetic records: 0 .. 70 keys, 0 .. 4 components, loop flag, rate and duration edges, NaN / inf / -0 keys; 1,339,654 checks, the 16 result bytes bit for bit) | 29 / 30 (v24, the operand order of the first add of the 4-component sum with a zero accumulator, is equivalent) | the host test below |
+| variable record parse | 0x28b6a50 | `AnimClip::Variables` | the same oracle compares hash, flags, components, key count, key data offset and fps / duration with the exe's records after its init on all 1427 clips: 0 differences | | |
+
+Oracle domain (documented in the test): a looping clip has a finite non-negative duration and rate with duration * rate below 2^31 (the original indexes with a negative remainder and crashes otherwise); components above 4 are not ported (the original writes past its 16-byte result); 4-component sums use SIMD
+operand order (a NaN payload only: found by the oracle). Mutants: 30 one-line changes of the clamp (operand orders, a dropped max / min), the key indices (end clamps, loop wrap, `<` for `<=`), the four weights, the count-1 case, the loop test, the floor mode, the component handling and the flag test.
+Run: `tools/capped.sh build/tests/assets/clip_variable_oracle 1000000` (1 s); the mutant driver was a scratch script (deleted).
+
+Host: `CameraClipTrack::Load` keeps the `AnimClip`; `AnimCameraMoverHost::AnimVar` answers from it at the mover's clip clock. `finisher_camera_host` now compares the mover's +0x294 with the take's after each update: Kill_Heavy_v1 340 of 340 updates bit-exact, Kill_v23 198 of 198, Kill_v25 68 of 237 (median 6e-8 rad, worst 0.019 rad = 1.1 deg
+for 40 updates after a hit-pause window), Kill_v13 71 of 182 (median 1e-7, worst 0.009), A2G 62 of 117 (worst 4e-7). The residual is a clock offset of about 5 ms between the mover's scaled clock and the graph's, not diagnosed (the pose steps use the same clock).
+Not checked against the take: the lens kick of CombatCameraHitEffects (the shown lens `cam_lens` also carries it) and the blend of the shown lens (the follow camera's 80 deg blended with the clip's).
+
+**2. The blend back (section 15).** What the take shows: the follow camera's processor stops when the blend in is over and runs again at R, the blend back lasts BlendToGameplayTime from R (the mover is released at R + 1.02 s, Heavy_v1 R + 1.52 s), and **at R the follow camera has the anim camera's yaw and pitch** (within 1 deg in all five moves)
+and stands 6.1 .. 7.3 m from the hero looking at him (within 8 deg), not where it was when the hook stopped (Kill_v13: 12 m away). That is the follow camera's activation from the previous view, which the host already has (HostCamera::activateFrom, used for GTA's camera hand-back).
+Changed: `HostAnimCamera` no longer blends out itself against a live follow camera (the Out phase and its stand-in are deleted); at the blend-back start (the hero clip's CameraStartBlendOutEvent, else the camera clip's end, else the move's end) it ends and reports `takeHandBack(node, blendTime)`; `Ported::animCameraFrame` calls
+`camera_.activateFrom(node, 0, BlendToGameplayTime, camWorld_)` on that frame (which still shows the anim camera) and the camera system's node blend carries the view to the re-seated follow camera. Cause of the empty view as far as the numbers say: a follow camera that kept updating behind the turned hero is up to 180 deg off the anim camera's view, and the blend sweeps through views
+that miss the hero. The negative control reproduces this for Kill_v23 (below); it is a MODEL of the old host's follow camera (6.5 m behind the hero's heading), not a measurement of it.
+Offline test (`finisher_camera_host`, now 68 checks, 0 failing): for all five moves with the take's inputs supplied, the host class hands back exactly once; **the hero's pelvis (feet + 1 m) is inside the shown view frustum (the lens as a vertical FOV, 16:9, near 0.1) on every frame from the camera's start to the hand back**
+(341 of 341, 237 of 237, 183 of 183, 117 of 117, 199 of 199 frames; MSM2's own anim camera has him in 341 / 237 / 183 / 105 / 199: A2G's shot leaves him out for 12 frames and the host's, with the take's inputs, does not); and on **every frame of the blend back** (90 / 60 / 60 / 60 / 60 frames) with the ported node blend (HostCamera::push's
+parameters: flags 0x81, ease 1.0, duration BlendToGameplayTime) toward the follow camera as the activation seats it, here MSM2's: the take's nav_cam2 from R, expressed in the hero's frame and put on the hero. Negative control: the same blend toward a follow camera 6.5 m behind the hero's heading loses the hero in Kill_v23 for 12 of 60 frames (the check fires: 1 of the 5 moves).
+NOT checked offline: `HostCamera::activateFrom` itself (it needs a CameraWorld; its use here is the call the external-camera hand-back makes), and the plugin's wiring (compiled, `tse_traversal` builds).
+
+**3. Stand-ins.** Not ported: 0x99f7c0 (the driver offset and its own ray; the offset stays 1.35 m) and 0x99f6f0 (the aim joint 0x37519912 needs the hero's joint matrix from the pose graph). Wired this round, without a port: the mover's own ray (vf16, 0x2c00950 = a sphere sweep from the driver point to the camera node, radius +0xbc = 0.15 as in the take) is answered by the GTA world's
+sphere sweep on preset 11 (mask 0x20, the follow camera's collision preset: a GUESS, the request MSM2 passes was not read); with a hit the wall pull and, because the exe's static byte .data 0x9937339 is 1, vf14's lens widening toward 100 deg while the weight is below 1 now act on the host. Neither is checked on the take (the test supplies the take's rays) and neither was run live.
+
 ## Handoff
 
 Done in round one: the decision code (tracker, CanFinish / CanKill / level / damage scale / locked, configure, activate, the state and batch update,
@@ -546,6 +581,9 @@ their host Env (HostWam) and the offline test of the whole impact path. `g_finis
 Done in round four: the knock-out's recon (docs/re/finisher-feel.md), the hook spec finisher_feel.spec, `FinisherFeel` (the world's slow motion around a finisher's impact, a labelled stand-in checked against dev/feedback-1's dt).
 
 **NOT DONE**
+- ROUND TEN NOT DONE (in order of effect): (a) NOT RUN LIVE: the hand-back (`camera_.activateFrom` from the anim view) and the swept ray are untested in GTA; if the blend back still misses the hero, the first suspects are the activation's flags / blend time for a previous view that is a combat camera (the host used 0.75 s default for an external camera; here BlendToGameplayTime) and the sweep's mask. (b) WHEN the blend back starts (R): the host starts it at the hero clip's CameraStartBlendOutEvent
+  or the camera clip's end, MSM2's follow hook resumes 0.5 .. 0.95 s before the camera clip's end and 0.18 .. 0.31 s before the event where there is one (section 15): the rule is open, probably in the camera system's blend request (the combat camera manager's 0x103b000 family, hooks cc_end / cc_hold, or a camera-side timer); a take with a hook on the camera system's push (0x2986790) and the caller of the follow camera's activation (0x999960) names it. (c) the anim camera keeps updating through the blend back in MSM2
+  (Kill_v13's clip restarts, A2G's yaw moves 13 deg); the host's from-node is frozen at the hand-back. (d) 0x99f7c0 (driver offset +0x2a8 and its ray, data/re/decomp/99f7c0.c, many engine reads) and 0x99f6f0 (the hero joint matrix at +0x1e8 / +0x228). (e) the lens kick of the hit effects and the ~5 ms clock offset of the lens curve on slow-motion moves. (f) the vf14 ray's request preset.
 - ROUND NINE NOT DONE (in order of effect): (a) NOT RUN IN A GAME: the camera now gets the sync anchor; whether Kill_v13 / Kill_v23 / Air_To_Ground_v1 look right live is unknown. If one is still off, record a take with the new finisher_feel.spec
   (cc_solve + cc_syncanchor pre mgr / arg5 + cc_actormat + cc_start / cc_mupd of the five moves) and replay `syncanim_sync_anchor_replay` on it: the input is then exact (the replay uses the participant xform as the actor's matrix for lack of it),
   and per field a real check; what would still differ is the hosted manager's own participant data (poseQuat / posePos / samples / flags), the start path of which is verified only on the syncanim-host takes' ordinary melee moves, never on a finisher
