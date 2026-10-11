@@ -592,7 +592,7 @@ MSABI inline void* s_e9d9a60(void* comp, Vec3* out) {
   const uint64_t a = s.ans(kE9d9a60);
   Rng r(a);
   // now and then (nearly) zero: under the 1e-4 test
-  *out = (a & 7) == 0 ? Vec3{r.chance(50) ? 0.0f : 9e-5f, r.chance(50) ? 0.0f : 1e-4f, r.chance(50) ? 0.0f : -9e-5f} : AnyVec(kE9d9a60, 1);
+  *out = (a & 7) == 0 ? Vec3{r.chance(50) ? 0.0f : r.chance(50) ? 9e-5f : 1e-4f, r.chance(50) ? 0.0f : 1e-4f, r.chance(50) ? 0.0f : -9e-5f} : AnyVec(kE9d9a60, 1);
   return out;
 }
 MSABI inline void* s_e3f6410() {
@@ -1033,7 +1033,7 @@ struct PortEnv : SyncedEnv {
     s.put<uint64_t>(uint64_t(comp));
     const uint64_t a = s.ans(kE9d9a60);
     Rng r(a);
-    return (a & 7) == 0 ? Vec3{r.chance(50) ? 0.0f : 9e-5f, r.chance(50) ? 0.0f : 1e-4f, r.chance(50) ? 0.0f : -9e-5f} : AnyVec(kE9d9a60, 1);
+    return (a & 7) == 0 ? Vec3{r.chance(50) ? 0.0f : r.chance(50) ? 9e-5f : 1e-4f, r.chance(50) ? 0.0f : 1e-4f, r.chance(50) ? 0.0f : -9e-5f} : AnyVec(kE9d9a60, 1);
   }
   void* E3f6410() override {
     S().call(kE3f6410);

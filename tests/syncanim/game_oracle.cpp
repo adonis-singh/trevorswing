@@ -78,11 +78,12 @@ int main(int argc, char** argv) {
     for (auto& e : w.ents) put<uint16_t>(e + 0x88, r.chance(50) ? 0 : uint16_t(1 + r.below(4)));
     put<uint16_t>(w.owner + 0x88, r.chance(50) ? 0 : uint16_t(1 + r.below(4)));
     put<uint64_t>(w.owner, r.chance(90) ? uint64_t(w.actorObj) : 0);
-    // the push-apart's tunables: the image's own values most of the time, else anything
+    // the push-apart's tunables: the image's own values most of the time, else the cases that matter (0, tiny, NaN, inf)
     PushTunables t;
-    t.minLength = r.chance(65) ? 0.01f : pick(r, -0.2f, 1.0f);
-    t.scale = r.chance(65) ? 1.0f : pick(r, 0.0f, 2.0f);
-    t.cap = r.chance(65) ? 1.0f : pick(r, 0.0f, 2.0f);
+    static const float kMin[] = {0.0f, 1e-20f, -0.0f, NAN, 1e-9f};
+    t.minLength = r.chance(55) ? 0.01f : r.chance(60) ? kMin[r.below(5)] : pick(r, -0.2f, 1.0f);
+    t.scale = r.chance(55) ? 1.0f : r.chance(50) ? ext(r) : pick(r, 0.0f, 2.0f);
+    t.cap = r.chance(55) ? 1.0f : r.chance(50) ? ext(r) : pick(r, 0.0f, 2.0f);
     tun[0] = t.minLength, tun[1] = t.scale, tun[2] = t.cap;
     const int pi = int(r.below(3)), pj = int(r.below(3));
     const uint32_t id = r.chance(70) ? m.part[r.below(3)].id : uint32_t(r.below(8));
@@ -90,6 +91,41 @@ int main(int argc, char** argv) {
     const Vec3 alt = vec(r, 2.0f);
     const uint8_t* const entArg = r.chance(10) ? nullptr : r.chance(40) ? w.owner : w.ents[r.below(kEnts)];
     const Participant* const self = r.chance(85) ? &m.part[pj] : &m.part[pi];
+    // structured push vectors: the boundary of the tiny test (a pair whose squared lengths add to exactly 1e-15), equal lengths in
+    // different directions, and the self participants (the first one and the host) at zero
+    const int pmode = int(r.below(100));
+    if (pmode < 8 || (pmode < 16 && (which == kPush || which == kFinish))) {
+      const Vec3 zero{0, 0, 0};
+      for (auto& p : m.part) p.pushVec = pmode < 8 ? Vec3{__builtin_bit_cast(float, 0x3307c5e4u), 0.0f, __builtin_bit_cast(float, 0x3061ac1bu)}
+                                                   : (r.chance(50) ? Vec3{pick(r, 0.0f, 1.0f), 0, 0} : Vec3{0, 0, pick(r, 0.0f, 1.0f)});
+      m.part[0].pushVec = zero;
+      m.part[m.hostIndex].pushVec = zero;
+      const_cast<Participant*>(self)->pushVec = zero;
+      if (pmode >= 8) {
+        const float a = pick(r, 0.1f, 1.0f);
+        for (auto& p : m.part) p.pushVec = r.chance(50) ? Vec3{r.chance(50) ? a : -a, 0, 0} : Vec3{0, 0, r.chance(50) ? a : -a};
+        if (r.chance(60)) m.part[0].pushVec = zero, m.part[m.hostIndex].pushVec = zero, const_cast<Participant*>(self)->pushVec = zero;
+      }
+      if (pmode < 8) t.minLength = r.chance(50) ? 0.0f : 1e-20f, tun[0] = t.minLength;
+    }
+    // a NaN storm: many floats of the participants and the anchor are NaNs of different payloads, so operand orders show
+    if (r.chance(8)) {
+      const auto st = [&](float& f) {
+        if (r.chance(35)) f = ext(r);
+      };
+      for (auto& p : m.part) {
+        for (float* f : {&p.pushVec.x, &p.pushVec.y, &p.pushVec.z, &p.localPoint.x, &p.localPoint.y, &p.localPoint.z, &p.shift.x, &p.shift.y,
+                         &p.shift.z, &p.posePos.x, &p.posePos.y, &p.posePos.z, &p.posB.x, &p.posB.y, &p.posB.z, &p.rates[0], &p.rates[1]})
+          st(*f);
+        for (Mat4* mat : {&p.locator0, &p.locator2, &p.xform, &p.xformCopy})
+          for (auto& row : mat->r)
+            for (float* f : {&row.x, &row.y, &row.z}) st(*f);
+        st(p.samples[0].p.x), st(p.samples[0].q.x), st(p.samples[0].q.w);
+      }
+      for (auto& row : m.anchor.r)
+        for (float* f : {&row.x, &row.y, &row.z}) st(*f);
+      st(m.ca4), st(m.ca8);
+    }
     std::memcpy(&gpre, &w, sizeof w);
     alignas(16) Vec3 out{}, point{};
     Vec3 wantOut{}, wantPoint{};
