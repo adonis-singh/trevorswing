@@ -4,30 +4,29 @@ Ports for the web yank and the synced throw (docs/re/web-yank.md, take dev/yank-
 game, harness session or GUI was started. Build wall-clock: a first `cmake --build` of the worktree about 1 min (ccache), each
 oracle rebuild 3 to 10 s, a 1M-case oracle run 3 s.
 
-## Handoff (round six)
+## Handoff (round seven)
 
-Branch claude-yankport; last commit: see the final report. **Ported** (exe oracle + mutants + replay where the takes record it): everything of HeroStateSyncedThrow except the vf5
-destructors; HTM +0x268 / +0x480; of HeroStateWebYankAndThrow the processor's vf10, vf11 (OnEnter), vf13, vf15, vf21, vf22, the batch 0x1299db0 with 0x129b110 / 0x12a7930, the
-**phase machine (round six: vf26 +0xd0 0x12991d0, vf34 0x1299820, vf35 0x1299860, vf36 0x1299c90 and the functions they jump to 0x129aa50, 0x129be90, 0x129ab90, 0x129b420,
-0x129ae30, 0x129b9d0)**, and the Local's vf10, vf11, vf12, vf13, vf22, batches 0x12a3920 / 0x12a3ae0 with 0x12a9050 / 0x12a91e0; of the yank base 0x12a4ef0, 0x12a5990, 0x12a57c0,
-0x12a5930, 0x12a76f0, 0x12a6fe0, 0x12a7180, 0x12a7530, HeroStateBase::vf15 0x119dfd0 and (round six) its OnEnter vf11 0x12a4f70 with the two handlers it registers
-(0x12a73d0, 0x12a7420) and its per-frame virtuals vf27 +0xd8 0x12a5e70, vf30 +0xf0 0x12a6070, vf33 +0x108
-0x12a6310, vf34 0x12a6780, vf36 0x12a6a30 and the small slots 0x12a6040, 0x12a6060, 0x1299810, 0x12a6bc0, 0x12a6cd0; of the Local base (round six) vf10 0x12a79b0, vf11
-0x12a7a40, vf13 0x12a7f10. Tables: rounds one to six below.
+Branch claude-yankport; last commit: see the final report. Everything round six lists as ported (below, "Handoff (rounds one to five ...)" and "Round six") stays. **Ported in round seven** (exe oracle + mutants +
+replay where a take records it): the whip's instance virtuals in port/state/web_yank_virtuals.cpp: AndThrow +0xc8 0x1298fa0 with the base's 0x12a5c90, +0xf8 0x1299360 (the line event's hit test) with 0x1299f50 and
+0x129a2d0 (**the yank duration: the writer of +0x344**), +0x148 0x1299190 (the AndThrow override of the base's 0x12a6cd0; round six had bound the base's) and +0x158 0x12990f0 (round six wrote that this slot is a
+`ret`: wrong, vtable slot 43 is 0x12990f0), the base's +0xb8 0x12a5a50, +0xc0 0x12a5c10, +0x140 0x12a6c00, +0x150 0x12a6d20; the processor's vf20 0x1295a00 is `ret 0` (nothing to port). In
+port/state/web_yank_generic.cpp HeroStateWebYankGeneric: 0x12886f0 (ground mode), vf10 0x12b0940, OnEnter 0x12b09b0, OnExit 0x12b0ea0, the Local's vf10 0x12b22e0, OnEnter 0x12b2300, OnExit 0x12b23c0,
+**CheckTransitions 0x12b2490** (the pull's ask for the whip) and batch 0x12b2d70; the Local's second batch 0x12b2e30 is `AtlBatchB` (same body); the processor batch 0x12b2090 is `AtBatch` without the button
+step (a loop over `AtBaseStep`; not coded separately).
 
-**NOT PORTED, exactly (the whip):**
-- the bodies behind a few engine calls the base OnEnter makes (Env calls in web_yank_base_enter.h): the look object's target list 0x1160240 / 0x115f8b0 / 0x1160c10 / 0x1160c40, the
-  component descriptor 0x3b2d190 / 0x3b39360 / 0x3b36b60 / 0x3b2e580 with 0x28a42c0, 0x1010720, 0x1013280, 0x3260850 / 0x325e780, 0xfbb0a0, Tracker_SetFallMode 0xf329f0 + 0xf32b40, the
-  handler registration 0x29b9ef0 and the thread-safe static -1048576.0 x3 at .data 0xac3cc60 (the default position of an entity without a transform record: constant in the port);
-- the instance's virtuals the phase machine calls and that stay Env calls: vf +0x30 (0x29b9e40 = 0x28a5b60(actor)), +0xb8 (base 0x12a5a50: the graph-state hash from the
-  .data int 0x99e80d0, the actor matrix and the location), +0xc0 (base 0x12a5c10), +0xc8 (AndThrow 0x1298fa0, 330 bytes: the yank duration +0x344), +0xf8 (AndThrow 0x1299360,
-  1193 bytes: the line event's hit test), +0x140 (0x12a6c00), +0x150 (0x12a6d20), +0x158 (0x1295a40 is `ret`);
-- the engine objects behind the env: 0x119fa30 (the Local base update), 0x119f3f0, 0x129a0f0, 0x129a670, 0xafea50 (the launch itself), 0x102f710 (the WebAttachedMotion
-  carry), 0x1047b30 / 0x1047870 (the WAM user), the message system (0x3133b60, 0x3505730, 0x3093b20, 0x35051c0), 0x2a3eea0 / 0x2a3eba0 / 0x2a3f080 (the posters), 0x28c7080 and
-  0x28b6720 (the graph request and the clip lookup), 0x11609d0, 0x3256ed0 / 0x3257000 (entity config), 0xfc5430 + 0x3b5da0 (clip events);
-- the processor's vf20 0x1295a00 (called by the state machine; not read) and the other states: HeroStateWebYankGeneric / Base (kind 0x5c), WebYankStruggle, AndThrowDown, AirSlam,
-  LiftAndSlam: item D, not started (round six ran out of time before it);
-- the target's side of the whip (BotStateWebYankAndThrow, BehaviorWebYankAttached, the WebAttachedMotion and MeleeInteractable batches).
+**NOT PORTED, exactly:**
+- the Generic's own slots (vtable 0x5451248; the pull's per-frame work, none of which a take dumps): +0xc0 0x12b11d0, +0xc8 0x12b11e0, +0xd0 0x12b1510, +0xe0 0x12b1700, +0xe8 0x12b1730, +0xf8 0x12b17c0 (270
+  instructions: its hit test), +0x100 0x12b1c90, +0x110 0x12b11a0, +0x118 0x12b1ce0 (186), +0x120 0x12b1770, +0x128 0x12b11f0 (176), +0x130 0x12b1ca0, +0x150 0x12b1cc0, +0x158 0x12b1520 (100), +0x160 0x12b1cb0
+  (the others of the vtable are the base's, ported in rounds five and six: +0xd8, +0xf0, +0x108, +0x140 ...); the Generic Local's other slots (+0x30 0x29b9e60, +0x48 0xc105d0 ...: shared, not read);
+- the engine calls behind WyvEnv / WygEnv (each one Env virtual, oracle-checked as arguments and order): the target components and the hit test's objects 0xafe010, 0xaffde0, 0xb00530, 0x323de00, 0x28a42c0 (components 0xad92610,
+  0xb21eb90, marker 0xae3dbd0), 0xbe0e90, 0xbe0df0, the weapon-hit event 0x212e7d0 / 0x2137da0 / 0x2a3f450 / 0x212f360, 0x29ba570, 0x1160220 / 0x1160100 / 0x1160530 (WebLineLocation queries), 0x11609d0, 0x1160790,
+  0x28ce180 / 0x28cc150, 0x3127b50 (the angle), 0x107dd00 + 0xab3060 / 0xab3010 / 0xab30b0 (the swing config's line manager), 0x1032fc0, 0x1034720; the Generic's 0x1160c30, 0x1160290, 0x1053810, 0x1033770,
+  0x10537b0, 0x9d89b0 / 0x9d87f0, 0x10395c0 / 0x9c83b0, 0xf26e90, 0x12a78b0, 0x12a92d0, 0x12a8ec0, 0x12a6f60, 0x113a470, 0xfc35d0, 0xfc5590, 0xfc7740, 0xfbe2c0, 0xfc9250, 0x3471140, 0x28f3ac0, 0x145fcc0,
+  0x1460790, 0x1460560, 0x1460d00, 0x10481a0, 0x11a0420, 0x119fb80, the hero machine's vf +0x68 / +0x168 / +0x268 (the last is `TransitionWebYank`, ported) and the Local's vf +0xd8;
+- everything round six lists as engine-side (the base OnEnter's bodies; the instance virtual +0x30 0x29b9e40 = 0x28a5b60; 0x119fa30, 0x119f3f0, 0x129a0f0, 0x129a670, 0xafea50 (the launch), 0x102f710, 0x1047b30 /
+  0x1047870, the message system, the posters, 0x28c7080 / 0x28b6720, 0x11609d0, 0x3256ed0 / 0x3257000, 0xfc5430 + 0x3b5da0);
+- the other yank states (WebYankStruggle, AndThrowDown, AirSlam, LiftAndSlam, Enviro*, Collectible, SyncedWebYankToMe), the target's side of the whip (BotStateWebYankAndThrow, BehaviorWebYankAttached,
+  BotStateWebYank + WebYankToHeroMotion, the BotStateWebYankMarker's batches, the WebAttachedMotion and MeleeInteractable batches), and the SyncedThrow items listed in "Handoff (rounds one to five)".
 
 ## Handoff (rounds one to five, still valid for the tables)
 
@@ -235,18 +234,7 @@ Rerun: `build/tests/state/state_web_yank_and_throw_oracle data/recordings tests/
 The replay checks vf21's own bytes (+0x2d0, +0x2ec, +0x384, +0x388, +0x394, the flags) and vf13's flag byte; the clips the perk answers and the hero config values are answered from the
 recorded post bytes (not checks), so what is proven about the clips is the oracle's logic, and the recorded classes (0x58ca5330 / 0x1987511d) come from the take.
 
-### Host interface for the whip, in MSM2's order (what is known)
-
-1. Line fire; HeroStateWebYankGeneric (pull) with the marker on the target; one frame later, when the host's picker answers direction 4 (RB since the state began, the perk, a target
-   with a droppable weapon: the 0x69a910 test), HTM +0x268 with kind 0x13 (TransitionWebYank, ported) requests HeroStateWebYankAndThrow with the data of 0x1299ea0.
-2. AndThrow: OnEnter (read, not ported: the target's location, MeleeInteractable and ShotBase lookups, the perks), vf21 (AtPerkClips): the yank clip WebSling_Spin_Yank_Whip 0x58ca5330 and the
-   throw clip WebSling_Spin_Throw_Whip 0x1987511d to bake (and the defaults 0x39908058 / 0x5f20b9f2, the fast 0x49b364aa, the airborne variants 0x8e5b4c22 / 0xeae8b14a, the intro
-   classes 0x47a89bf8 / 0xc4e9885e, 0x20f58fe3, 0x74e2cb33); vf22 (AtEntryTail): the intro event 0xd9a79ac8 and the graph variable 0xb1486cf6 (the host's graph must accept it).
-3. Per frame: the Local's phase machine and the messages to the target (TargetUpdate / TargetAction / Direction) move the TARGET through its WebAttachedMotion: the host needs a "carried
-   by the web" motion on the ped (our own, GTA physics on the ped), fed with the hero's graph time and rate; CheckTransitions (AtlCheckTransitions) ends the state; OnExit (AtOnExit, ported)
-   posts the FailedEvent 0xe496d789 when the throw did not complete.
-4. The throw: the Local's OnExit launches the target with the Normalize of the hero-target vector (0xafea50 on the target's MeleeInteractable): the host throws the ped (or the vehicle) along it.
-   Whether the enemy's weapon drops is the bot's own reaction (not in the hero state).
+### Host interface for the whip (round four): superseded by "Host interface for the whip" in Round seven.
 
 ## Round five (2026-10-11): the Local, the processor's entry / batch and the yank base's small functions
 
@@ -323,26 +311,7 @@ The launch arguments and the target's WebAttachedMotion vector (+0x178), the gra
 position (0x3533ae0), the actor matrix, the location answers (0x1160180 / 0x11602a0). Without them the replays are bookkeeping checks: the byte-for-byte evidence for the
 branch logic of the update, the exit and the platform step is the exe oracle.
 
-### Host interface for the whip, in MSM2's order (round five)
-
-1. Line fire; Generic pull (kind 0x5c; marker on the target); one frame later TransitionWebYank with kind 0x13 / flags 0x42 requests HeroStateWebYankAndThrow (data 0xb4).
-2. Entry (the order measured above): the data (0x1299ea0, in TransitionWebYank); Local AtlInit once, then AtlOnEnter(data): LocalBaseEnter 0x12a7a40 (NOT PORTED), the target handles
-   +0x3ec / +0x3f0 from the location, the flags, the lock / WAM user setup, the OnTransition event. Processor AtInit once, then AtOnEnter(data): BaseEnter 0x12a4f70 (NOT PORTED;
-   env), the target's location through LocSetAttached(2) / LocId1160180 (kind 0x13) or LocEntity; the target's ShotBase sets +0x39c |= 2 and clears +0x2ed bit 1 and the press
-   window; its MeleeInteractable: +0x2a9 set -> |= 0x10 and window 0, a resolving +0x254 entity -> |= 2 and window 0, else type +0x80 = 1 -> |= 4, 2 -> |= 0xc; the sturdy and throwing-momentum perks, the stance, the mover bits 0xa0, WebYankBaseSetup (the entry message by
-   kind and target), vf +0xa8 / +0xb0, the line events' locations attached (kind 0x13), RegisterHandler(0x129a780). Then vf21 AtPerkClips and vf22 AtEntryTail (the latter calls
-   WebYankEntryMessage and WebYankEntryLines).
-3. Per frame: processor batch AtBatch (AtProcStep: latch, press counter and blend, WAM user carry or end; AtBaseStep: the four phase virtuals, NOT PORTED); Local update AtlUpdate (the
-   graph's motion turned by the actor matrix, the facing request, the TargetUpdate / TargetAction messages in phase 4, the push away from the carried target, air-combat boost,
-   cushioner, the hero's displacement 0xf0cb50, the base update 0x119fa30 with the SnapFacing flag); Local batches AtlBatchA (phase mirror from the processor's +0x2fc,
-   effects start / stop, platform step: the Direction message) and AtlBatchB (the keep-alive message). Messages to the processor: AtHandleMessage (TargetAction: target, vector,
-   blend) and WebYankBaseMessage (Direction). The order of the update against the two batches inside one frame is not verified.
-4. Exit: AtlOnExit (the base exit, WAM / lock / camera end, the launch of the target through the MeleeInteractable, the StateDeinit event), AtOnExit (round four).
-5. What the host supplies: the StateClock of a StateValue; the actor matrix; the hero's and the platform's positions; the graph's time, rate and motion; the WebAttachedMotion
-   component of the target (+0xc0 .. +0x180, +0x200 flag) and its WamCarry (0x102f710); the message system (MsgNew / MsgField / MsgSend with the field hashes 0xbcb74ebf Direction,
-   0x60b61c3a TargetFlag, 0x7a248ff0 SnapFacing, 0x98554e8c TargetActor, 0x4b3b1694, 0x82665f99); the WAM user (0x1047870 / 0x1047b30 / 0x10478d0 / 0x1047850); the button cache
-   (0x1056430 with 0x6f08475b, 0xb513d2d6 and the table hashes 7 / 8); the launch (0xafea50: for a GTA ped, throw it along the direction; this is the only place the original
-   throws).
+### Host interface for the whip (round five): superseded by "Host interface for the whip" in Round seven.
 
 ### Lead review of round five (2026-10-11)
 Reran state_web_yank_and_throw_local_oracle (7M cases, 14,000,000 checks, 0 mismatches), _proc_oracle (13M, 26,000,000,
@@ -424,37 +393,7 @@ wat_p_len 0x28cc330, wat_p_clipof 0x28cc1a0, wat_p_clip 0x28b6720 (the clip obje
 hero config the spin and the throw read), wat_p_pressed 0x1056720, wat_p_wam 0x102e770, and the callers of wat_gtime / wat_grate extended to the phase machine. The earlier round's
 wat_launch .. wat_loc_b were also checked: they merge, the syntax is the hooks.cpp grammar. Not recorded in any take: no hook of any of them ran in the game.
 
-### Host interface for the whip, in MSM2's order (round six; replaces step 3 of round five's list)
-
-1. Line fire; Generic pull (kind 0x5c, marker on the target); one frame later TransitionWebYank with kind 0x13 / flags 0x42 requests HeroStateWebYankAndThrow (data 0xb4).
-2. Entry (the order measured in round five): the data (0x1299ea0, in TransitionWebYank); Local AtlInit (calls `WylInit` for the base's vf10), AtlOnEnter (`WylOnEnter` is the
-   LocalBaseEnter answer, its message driver and cache objects are engine calls of WylEnv); processor AtInit, AtOnEnter (BaseEnter = `WebYankBaseOnEnter` 0x12a4f70, whose two registered handlers are `WebYankBaseOnReact` / `WebYankBaseOnLineEvent`), vf21 AtPerkClips, vf22 AtEntryTail, whose tail is
-   `AtBeginYank` (round five's TailVf118; the `+0x2ec` bit-1 tail TailVf110 is `AtResetPhase`, Tail129aa50 is `AtStartIntro`). In the takes the entry frame's phase is 2 from the first batch.
-3. Per frame (batch AtBatch, after the Local's update): AtProcStep, then AtBaseStep with the bindings AtProcEnv::SelfVfD0(p, dt) = `AtPhaseStep(p, dt, g, phaseEnv)`, SelfVfD8 =
-   `WebYankBaseVfD8`, SelfVfF0 = `WebYankBaseVfF0`, SelfVf108 = `WebYankBaseVf108`.
-4. The AtPhaseEnv the host supplies (every virtual is one engine call or one instance virtual; the port functions that answer the virtuals are listed):
-   - world: HeroId (0x29ba730), Entity (0x28a8970), FindComp (WebAttachedMotion 0xb21e790, MeleeInteractable 0xae90a30, the WebWhipPitchPerk 0xb6b9bf0, 0xb23fe80, 0xad96c60,
-     ShotBase 0xad6ec60, pickup 0xaeadbc0, 0xc1e40c0), HeroConfig (0x10b7370 of [cache+0x178]: +0xd14 / +0xd18 spin speeds by the airborne flag, +0xd1c speed step, +0xd24 loop limit,
-     +0xd28 release window, the array +0xd08 / count +0xd38 of WAM-pull ids), Graph (flags +0xa0 / +0xa8), StateClock, SelfPosition (0x29ba760), EntityPosition (0x378800), LocEntityAt (0x11602a0).
-   - graph: GraphTime / Rate / Length (0x28cc750, 0x28cc700, 0x28cc330), GraphClip (0x28cc1a0), GraphSetRate (0x28ce590), GraphSetTime (0x28ce660), GraphReset (0x28cb150), GraphTag
-     (0x28ce990), GraphReady (0x28cd810), GraphRequest (0x28c7080), GraphHandle (0x28d2480), ClipLookup (0x28b6720), ConfigRange (0x3257000), ConfigValue (0x3256ed0), ClipEvents (0xfc5430 +
-     the entry + 0x3b5da0), Call11609d0, TimeInPhase (0x3673d20), TimeInState (0x3673d70).
-   - buttons and messages: Pressed (0x1056720), Consume (0x1056b90), ButtonHash (0x381260), PostMsg (0x2a3eea0 / 0x2a3eba0: the AtPost struct holds every stack word).
-   - objects: EventBus (0x103a110), CacheObjF0Vf68, Call1161800, Lines12a7180 (= `WebYankBaseLines`), Call145a610, Cache228 (+ 0x1053810 / 0x1053990), the pose object (HasPose, vf +0x50 /
-     +0x58), ReleaseHandle (0x29bd730), Call2bd6bc0 (0x2be4170 + 0x2bd6bc0), 0x609b20 / 0x609a40 / 0xaffda0 / 0xaffd00 (the pickup's and the MeleeInteractable's throw aim), Call129a0f0 /
-     Call129a670, WamCarry (0x102f710), WamValue (0x102e770), PerkClip (0x15a08d0), PerkRate (0x15a0890), ConfigEntry (0x1f487a0), Call298d3f0, Call37030 (0xc37030), ObjHas / ObjFlags /
-     ObjFind (0x10de410, 0x10ddde0, 0x10d2f20 on [cache+0x138] / [cache+0x130]), AddLineMgr (0x28a42c0 with class .data 0xb21ea90, 0x1033900, 0x1034080), AddIntroMgr (0x1032080, 0x28a42c0
-     with class .data 0xb21e980, 0x1032f00), HandleObject (0x29bd7b0), LineProgress (0x10338e0).
-   - the instance's virtuals: SelfVf30 (0x29b9e40), SelfVfB8 (0x12a5a50), SelfVfC0 (0x12a5c10), SelfVfC8 (0x1298fa0) and SelfVfF8 (0x1299360) and SelfVf140 / SelfVf150 / SelfVf158
-     (0x12a6c00, 0x12a6d20, 0x1295a40) are NOT PORTED (engine answers); SelfVfE0 = `WebYankBaseVfE0`, SelfVfE8 = `WebYankBaseVfE8`, SelfVf100 = `WebYankBaseVf100`, SelfVf120 = `AtEnd`,
-     SelfVf138 = `WebYankBaseVf138`, SelfVf148 = `WebYankBaseVf148`.
-   - Constants (AtPhaseGlobals): read from the exe's .rdata / .data (listed in the header); none is a game-config value.
-5. Exit: AtlOnExit (its base is `WylOnExit` = LocalBaseExit), then AtOnExit (round four).
-
-**Env answers with no recorded reference** (the replays take or choose them): the graph time, rate and length; the clip objects (+0x3f0 .. +0x404) and the clip a request returns; ConfigRange and
-ConfigValue; the hero config record (+0xd00 .. +0xd40); Pressed / Consume (the take only shows the latch +0x39c bit 6); the WAM value; the perk's PerkClip / PerkRate; the pose object; the
-poster's returned message buffers; the line-event objects and their progress; every instance virtual above. The hooks added to web_whip3.spec record them; until a take exists they are
-engine-side facts of the original code only (oracle-checked as arguments and call order, not as values).
+### Host interface for the whip (round six): superseded by "Host interface for the whip" in Round seven (its list of Env answers with no recorded reference is item 9 there).
 
 ### What was guessed
 
@@ -473,3 +412,114 @@ Four mutants of my own in web_yank_and_throw_phase.cpp at 1.5M cases, all caught
 `n > limit` for `>=` (6,132 mismatches), the near / far graph tag swapped (78,965), the rate test `>=` for `>` (80),
 the WebAttachedMotion flag bit 2 for 1 (9,564). None is caught by the phase replay: the takes never reach those
 paths (no spin, no intro), as the round's report says.
+
+## Round seven (2026-10-11): the whip's instance virtuals, HeroStateWebYankGeneric and the entry-frame batch
+
+Commits on claude-yankport: 0942c3a61 (ports, oracles, entry-frame replay) and the ones after (generic replay fix, this log). New files: port/state/web_yank_virtuals.cpp (msm2/state_web_yank_virtuals.h: WyvEnv, WyvGlobals),
+port/state/web_yank_generic.cpp (msm2/state_web_yank_generic.h: WygEnv, WygGlobals, GenericLocal), tests/state/web_yank_virtuals_oracle.cpp, web_yank_generic_oracle.cpp, web_yank_generic_replay.cpp; changed:
+web_yank_and_throw_phase_replay.cpp (the entry frames), at_null_env.h (NullVirtualsEnv, generated by data/scratch/claude-yankport/gen_null.py), re/specs/enemyreact/web_yank_generic.spec (hooks), docs/re/web-yank.md.
+Wall-clock (machine clock): reading + port + first passing oracle of the virtuals about 40 min, their 173 mutants about 35 min (5 per minute) plus 33 reruns; Generic port + oracle about 70 min, its 174 mutants about 45 min; entry-frame
+replay about 40 min (the finding below). 11M-case virtuals oracle 47 s, 8M-case generic oracle 41 s. Every test of the second half ran through tools/capped.sh.
+
+| function | RVA | port function (file) | oracle cases / mismatches | mutants caught / total | replay |
+|---|---|---|---|---|---|
+| yank duration (writes +0x344) | 0x129a2d0 | AtYankDuration (web_yank_virtuals.cpp) | 1M / 0 (11M over the 11 functions, 26M checks) | 158 / 173 for the whole file (15 equivalent, below) | whip-1..4 entry frames: 5 / 5 reproduce the recorded +0x344 bits (distance searched: circular for the distance, real for the formula and the config block) |
+| weapon-hit helper (the lambda of the hit test) | 0x1299f50 | AtWeaponHit | 1M / 0 | same | inside the entry frame |
+| line event hit test (AndThrow vf31 +0xf8) | 0x1299360 | AtVfF8 | 1M / 0 | same | entry frames: +0x2ec bit 0, +0x344 |
+| AndThrow vf25 +0xc8 / base vf25 | 0x1298fa0 / 0x12a5c90 | AtVfC8 / WebYankBaseVfC8 | 1M each / 0 | same | none |
+| base vf23 +0xb8 (graph state hash) | 0x12a5a50 | WebYankBaseVfB8 | 1M / 0 | same | none |
+| base vf24 +0xc0 (line event times) | 0x12a5c10 | WebYankBaseVfC0 | 1M / 0 | same | none |
+| base vf40 +0x140 / vf42 +0x150 | 0x12a6c00 / 0x12a6d20 | WebYankBaseVf140 / Vf150 | 1M each / 0 | same | none |
+| AndThrow vf41 +0x148 / vf43 +0x158 | 0x1299190 / 0x12990f0 | AtVf148 / AtVf158 | 1M each / 0 | 13 / 13 | none |
+| processor vf20 | 0x1295a00 | none | | | `ret 0` |
+| ground mode of a stance | 0x12886f0 | WygGroundMode (web_yank_generic.cpp) | 8M over the 8 functions, 17M checks | 157 / 166 + 8 reruns: 164 / 174 (10 equivalent, below) | yank-2/3, whip-1..4: 23 OnEnters |
+| Generic vf10, OnEnter, OnExit | 0x12b0940, 0x12b09b0, 0x12b0ea0 | WygInit, WygOnEnter, WygOnExit | 1M each / 0 | same | OnEnter: instance words and 23 marker descriptors (first 0x78 of 0xd0 bytes) equal the recorded ones |
+| Generic Local vf10, OnEnter, OnExit | 0x12b22e0, 0x12b2300, 0x12b23c0 | WyglInit, WyglOnEnter, WyglOnExit | 1M each / 0 | same | OnEnter: 23 (+0x3e8, +0x3ec, +0x3ed, +0x384, +0x3f1) |
+| Generic Local CheckTransitions vf12 | 0x12b2490 | WyglCheckTransitions | 1M / 0 | same | 898 calls: 7 asked for a yank state: kind 0x13 and flags 0x42 checked (the answers are chosen: circular) |
+| Generic Local batch A | 0x12b2d70 | WyglBatchA | 1M / 0 | same | none |
+| Generic Local batch B / processor batch | 0x12b2e30 / 0x12b2090 | AtlBatchB / AtBatch minus the button step | | | same bodies, not recoded |
+
+Reruns (all through tools/capped.sh, 0 mismatches): `tools/capped.sh build/tests/state/state_web_yank_virtuals_oracle data/recordings tests/testset.txt 11000000` (26M checks), `.../state_web_yank_generic_oracle ... 8000000` (17M), `.../state_web_yank_generic_replay data/recordings tests/testset.txt`
+(313 checks), `.../state_web_yank_and_throw_phase_replay data/recordings tests/testset.txt` (927 checks: the 907 of round six plus 20 for the 5 entry frames: phase after the frame, +0x344, a distance that reproduces it, +0x2ec). Mutants: data/scratch/claude-yankport/gen_mut_vv.py,
+gen_mut_gen.py, mutate.py, lists mut_vv.json / mut_vv3.json (reruns with the final oracle: the 20 uncaught and 13 new), mut_gen.json / mut_gen2.json; 900,000 to 4,000,000 cases per mutant. The first 140 of the virtuals' mutants ran with the oracle of the start of the round
+(before the call-index MiReady answers, the shared-location modes and the weaponComp hero id were added); the 5 they missed because of those gaps (F21, F22, F34, F36, F37) and the 20 uncaught were rerun with the final oracle.
+
+**Equivalent mutants (25), why.** Virtuals (15): D05 / D09 / D10 / D11 / D24 / F11 / F12 / F14 / A12 operand order or sign of a subtraction/multiplication that differs only in the payload of a NaN, and no payload can reach the result (the
+distance goes through comparisons that discard a NaN; the dir vector is normalised only when its max is finite so at most one operand is NaN); F18 / F45 / B11 two calls that return the same position / origin in the oracle (and in the engine);
+A05 / A13 the second 0x11609d0 call answers what the first stored (deterministic engine), the stub always writes both outputs; B20 `deg < -45` for `!(deg >= -45)` differs only for NaN, which the previous test already returned.
+Generic (10 after the reruns: I06 `& 0xf1` vs `& 0xf9` then `| 8` (same bits), C25, C28, C39 NaN-payload-only operand orders on values that are only compared; C27 operand order of the max chain: a NaN anywhere makes the distance NaN in both; C30 `0 <= m` at m = 0
+gives NaN vs 0 and both fail `dist >= 7.0`). Test gaps the mutants showed, now closed: the second MiReady answer, the two line locations that hold the target, the weapon component's hero id, the Generic debug bytes, the hero exactly 7 m from the target, a zero WAM timing span, the log of the actor argument.
+
+### What the entry frame is (task C, found)
+
+The writer of +0x344 is **0x129a2d0** (the yank duration: the config block +0x320 (+0x330 when +0x39c bit 3) interpolated by the hero-target distance, times the rate +0x378, plus +0x370), called from 0x1299f50 (the hit test's lambda) and 0x1299360 (AndThrow vf31 +0xf8, called per
+line event by the base's vf30 0x12a6070 = `WebYankBaseVfF0`). In the entry frame it runs **after** the phase step (AtBaseStep order: +0xd0, +0xd8, +0xf0, +0x108). The recorded pre-dump has +0x344 at 0 (a denormal), +0x370 = 0.1837 (set by AtVfC8 at the entry), so the yank step's
+`age > +0x344 - +0x370` would be true and the port would leave phase 2 in the first frame; MSM2 does not. The reason (found by the replay): **the target's WebAttachedMotion does not exist yet in the phase step of the entry frame** (the hit test creates it later in the same frame through MiStart 0xb00530), so the step takes the
+no-WAM branch (ready from the graph flags, +0xa8 bit 0 clear) and stays. With that, all 5 entry frames of the 4 takes replay: phase after the frame 2, +0x2ec bit 0 set, +0x344 equal to the recorded bits (the distances found: 5 / 5 searches succeed, three at r = 0 (hero within 5 m), two at 10.4 m and 11.2 m; the formula's `max` takes its second operand in the 11.2 m whip).
+The previous round's remark that the age check reads +0x344 "before" was right, and the skipped frames are no longer skipped.
+
+### Host interface findings that change earlier text
+
+- AndThrow's +0x148 is 0x1299190 (not the base's 0x12a6cd0: it calls it and then ends the intro line manager at +0x2f0 with 0x1032fc0) and +0x158 is 0x12990f0 (the swing config's two line times; not a `ret`). The round-six port bound `WebYankBaseVf148` to the slot; the host binds `AtVf148` (which takes the base's as `BaseVf148`).
+- The Generic Local asks for the whip (kind 0x13, flags 0x42 via HTM +0x268) only when the debug byte .data 0x99e8081 is nonzero (code 0x12b2817: `je 0x12b2b68`); web_whip.spec says the TM's non-directional weapon branch needs the same byte to be 0. Both held in the takes, so the byte is not a constant: its writer is not found. Hooks added (wygl_check dumps both debug bytes).
+
+### What was guessed
+
+- Round seven's replays take the hero config's speed row (+0xf14 / +0xf2c) from the recorded marker descriptor (circular for that qword) and the target-entity bytes as zero; the marker handles are the recorded ones.
+- The WAM absence in the entry frame's phase step is inferred from the replay (it is the only reading under which MSM2's recorded phase 2 holds); the take does not dump the target's components.
+- The names `Fc35d0`, `WamQuery`, `WamTiming`, `Vf168`, `Vf68`, `Request268`, `Transition1/2` are mine (read from the code: a camera-object query, the WAM user's attack query, a timing record with floats at +0x2c / +0x30, the hero machine's vtable slots +0x168 / +0x68 / +0x268, the two generic transition functions 0x11a0420 / 0x119fb80). In `WyglCheckTransitions` the paired processor must exist (the code reads it without a test; the port returns false for null).
+- The marker descriptor bytes +0x49..+0x4b are uninitialised stack in the original (the port zeroes them; masked in the oracle, not compared in the replay: the first 0x78 compared, the rest are constants).
+- The generic Local base functions (`WylInit`, ...) and the yank base calls (`BaseInit`, `BaseEnter`, `BaseSetup`, `BaseExit`) are Env slots the host binds to the round-five / six ports; the oracle stubs them (their ports have their own oracles), so the call order and arguments are checked, not their effect on the instance.
+
+### Host interface for the whip, in MSM2's order (round seven; replaces round six's list and step 3 of round five's)
+
+Marks: **(a)** answered by an existing host facility in `gta/plugin/src/msm2host/`; **(b)** needs a host stand-in; **(c)** has no recorded reference at all (the original's answer is
+known only from the code, never from a take). "Port" means a function of msm2port the host binds to the Env slot (never an engine answer). The host pattern is
+`syncedthrow.cpp`: a request from the hero machine, `Enter`, a per-frame `check` (the Local's CheckTransitions) and `step` (the batches), `Exit`, and the hooks that publish the state to the rest.
+
+1. **Line fire** (HeroStateWebLineFire + Local, ported): (a) `webstrike.cpp` (HostWebStrike: the line, the WAM user, `meleeTransition`) already runs it. Its Local's CheckTransitions calls
+   `TransitionWebYank` (HTM +0x268, ported) with the target's yank kind (0x1460ac0 YankKind), flags and the line location.
+2. **The reaction record of the ped** (WebYankEnv in msm2/state_web_yank.h: FindComponent HitReactGame / Health, ResolveKind, PacketAccepts, KindOk, HealthDown / HealthFlags, InfoNew /
+   InfoFill / InfoDone, DescHas for AR_WebThrow 0xec2adfff, AR_WebThrowDown 0x38ef69e, AR_SyncedThrow 0x9656fe42 ...): **(b)** per ped. `enemy.cpp` (HostEnemies) names the react graph's yank nodes
+   (BotReactYankFly ...) but hosts no reaction set with these descriptors. For the whip the choice MSM2 made is recorded (hooks ww_mask 0x1e, ww_pick 4 / kind 0x13, ww_weapon returned 1 with the
+   target's BotWeapon), the record behind it (0x69ae40 / 0x69b000) is **(c)** (no take). Stand-in: an armed ped answers kind 0x13 and the AndThrow descriptor, an unarmed one kind 0x5c (Generic).
+2b. **Binding of the instance virtuals** (round seven): AndThrow's slots are SelfVfB8 = `WebYankBaseVfB8`, SelfVfC0 = `WebYankBaseVfC0`, SelfVfC8 = `AtVfC8`, SelfVfF8 = `AtVfF8`, SelfVf140 = `WebYankBaseVf140`, SelfVf148 = `AtVf148` (not the base's 0x12a6cd0: AndThrow overrides it), SelfVf150 = `WebYankBaseVf150`, SelfVf158 = `AtVf158`; SelfVf30 stays an engine answer.
+3. **State registry**: the seven yank state type ids (WebYankGlobals) and the ClassInfos 0xb2418a0 / 0xb2419a0 (Generic, Local), 0xb240010 / 0xb240360 (AndThrow, Local): **(b)**;
+   `syncedthrow.cpp` registers only SyncedThrow (its type id word is unread), so the registry for the yank family is new host code; the data sizes are 0x90 (Generic) and 0xb4 (AndThrow).
+4. **Generic enter** (kind 0x5c; `WygInit`, `WygOnEnter`, Local `WyglInit`, `WyglOnEnter`; msm2/state_web_yank_generic.h WygEnv):
+   - world: HeroId, Entity, FindComp, LocEntityAt (the WebLineLocation records), HandleObject, ActorPosition, EntityPosition, HeroConfig (the hero config record, +0xcb8 .. +0xccc, +0xf14 / +0xf2c): **(a)**
+     (`Ported`, `wam.cpp` HostWam hero config, `webstrike.cpp` locations); the target's ShotBase / WamTarget components and the camera object `[cache+0x200]`: **(b)** (no host component exists for them).
+   - the yank base's functions: ports the host binds: BaseInit `WebYankBaseInit`, BaseEnter `WebYankBaseOnEnter` (its own engine calls: the look object's target list, the ShotBase component, tracker fall mode,
+     the handler registration; round six's list), BaseSetup `WebYankBaseSetup`, BaseExit `WebYankBaseExit`, LocalBaseInit / Enter / Exit `WylInit` / `WylOnEnter` / `WylOnExit`: ported; their engine calls **(b)**.
+   - `AddMarker` (28a42c0 on the target with the BotStateWebYankMarker descriptor, 0xd0 bytes, ported byte for byte and replayed against yank-2): **(b)**: the host creates a marker on the ped that pulls it. The
+     pull itself (BotStateWebYank + WebYankToHeroMotion 0xae91470, ~14 frames after the marker, the ped dragged 5.1 m -> 1.8 m in ~35 frames) has a recording in dev/yank-2 (bwy_* hooks: positions per frame): **(b)** stand-in
+     with a **recorded reference** (not exact: the bot-side states are not ported). Pose object `Pose50 / Pose58`, the lock `Lock26e90`, `Call1053810` (the camera / aim object): **(a)** `camera.cpp` / `aim.cpp`
+     for the aim; the pose object **(b)**.
+5. **Generic per frame** (the processor batch 0x12b2090 is the loop over `AtBaseStep` 0x12a7930 of each live instance with dt times +0x18, `AtBatch` without the button step: not coded separately; the Local `WyglBatchA`; the Local's second batch is `AtlBatchB`): the base's
+   per-frame virtuals are ports (`WebYankBaseVfD8` / `VfF0` / `Vf108`, `AtPhaseStep` is AndThrow's only), the Generic's own slots 26 / 28 / 29 / 31 / 32 / 34 .. 38 / 42 .. 44 (0x12b1510, 0x12b1700,
+   0x12b1730, 0x12b17c0, 0x12b1c90, 0x12b11a0 ... ) are **not ported** (see the handoff).
+6. **The Generic Local's CheckTransitions** (`WyglCheckTransitions`; the pull asks for the whip one frame later): the answers: TimeInPhase / TimeInState (the StateValue clock: the Local port's
+   rule, **(a)** `frameclock.h`), `SelfVfD8` (Local +0xd8) **(b)**, the WAM camera object's `Fc35d0` and the query `fc5590` / `fc7740` / `fbe2c0` / `fc9250` (the WAMAttackTiming of the target's attack,
+   `[cache+0x208]` = the hero's WAM user): **(a)** HostWam holds a WAM user, but not these queries **(b)**; `Call12a6f60` (both line events reached: a port function of the base, 0x12a6f60, not ported yet),
+   `Call3471140`, the graph tag lookup 0x28f3ac0, the request block 0x145fcc0 / 0x1460790 / 0x1460560 / 0x1460d00 (decide the whip's kind 0x13 from the target's weapon, hook ww_pick / ww_weapon recorded it): **(c)**
+   for the block's contents (no take dumps them; the hooks wygl_req_init / wygl_req_fill / wygl_whip_kind of re/specs/enemyreact/web_yank_generic.spec are added for the next whip take), the debug bytes
+   .data 0x99e8081 and 0xb23f384 (the request is only made when the first is nonzero: **(c)**, two hooks added to wygl_check), `Request268` = the hero machine's HTM +0x268 = `TransitionWebYank` with kind 0x13, flags 0x42
+   (**(a)** the port with the host's WebYankEnv, recorded in the whips), `ConsumeW` the button cache **(a)** (`tminput.cpp`), `Transition1/2` (0x11a0420 / 0x119fb80: the generic Local's transitions
+   to idle / fall; shared with other states) and `Vf68` (the machine's default request) **(b)**.
+7. **AndThrow enter** (the machine enters HeroStateWebYankAndThrow with the kind-0x13 data; `AtInit`, `AtPerkClips`, `AtOnEnter`, `AtEntryTail`, Local `AtlInit` / `AtlOnEnter`, round five): the Env answers of
+   AtProcEnv / AtRunEnv are unchanged from round five and six (graph requests **(a)** `ported.cpp` / `webstrike.cpp`; the perk component WebWhipPitchPerk **(a)** `perks.cpp`; the pose, the camera
+   **(a)**; the WAM carry `0x102f710` / `0x1047b30` **(a)** `wam.cpp`).
+8. **The entry frame's batch** (round seven; replayed on all five entry frames of the takes): the hit test `AtVfF8` (0x1299360) and its helpers are now ports, with `WyvEnv` (msm2/state_web_yank_virtuals.h):
+   - the target's MeleeInteractable (class 0xae90a30): `MiReady` 0xafe010, `MiSetF` 0xaffde0, `MiStart` 0xb00530 (also attaches the WebAttachedMotion to the target: the phase step of the same frame does not
+     see it, the replay shows), the target components 0xc1dfe30 / 0xad92610 / 0xb21eb90 and the weapon-hit event (212e7d0, 2a3f450, 212f360, be0e90 / be0df0): **(b)**; nothing in msm2host hosts a MeleeInteractable
+     or a WebAttachedMotion on a ped (grep: none), and the target's side of the whip (BotStateWebYankAndThrow, BehaviorWebYankAttached) is **(c)** (no take records it).
+   - `HeroConfig` +0xd10 and the swing config 0x107dd00 (+0xba0 / +0xba4) with the line manager 0xab3060 / 0xab3010 / 0xab30b0: **(a)** hero configs, **(c)** for the manager.
+9. **Phase machine and base per-frame** (round six): graph, clips, config ranges `ConfigRange` 0x3257000 / `ConfigValue` 0x3256ed0 (the entity-config reads), `ClipEvents`, `GraphRequest`: **(a)** the anim graph
+   (`anim.cpp`, `ported.cpp`, `swing_anim_graph.cpp`) for the hero's own graph; the clip configs for WebSling_Spin_Yank_Whip / _Throw_Whip (0x58ca5330, 0x1987511d, 0x39908058, 0x5f20b9f2, 0x49b364aa,
+   0x8e5b4c22, 0xeae8b14a, 0x47a89bf8, 0xc4e9885e) must be baked: **(b)** (not in animset_classes.json); the values themselves **(c)** (no take records the graph time, rate, length or the config
+   ranges: hooks wat_gtime, wat_grate, wat_p_len, wat_p_range, wat_p_value of web_whip3.spec are in the spec, never run).
+10. **The throw and the launch** (AtThrowStep, `AtBeginThrow`, Local `AtlOnExit` -> `Launch` 0xafea50(melee, hero id, zero, -1, a, b, 0, 0) of the target along the throw direction): the launch of a
+    ped by MSM2's melee code is **(b)** (nothing in `melee.cpp` / `herohit.cpp` / `launch.cpp` is that function: `launch.cpp` is the hero's point launch; the target's knockdown is `hitreact.h`); the throw of an object
+    or a vehicle is ours (AGENTS.md: wackier physics, not exact). Recorded: the hero's side (4 completions, the WAM carry hand-over bytes), not recorded: where the ped flies, what it hits **(c)**.
+11. **Exit**: `AtlOnExit` (its base `WylOnExit`), `AtOnExit` (round four); the Generic's `WygOnExit` / `WyglOnExit` (round seven): the lines' handles (0x1033770), the markers' flag clear, the lock, the mover's +0x77c bits,
+    and for kind 0x5d the tracking objects: **(b)**.
