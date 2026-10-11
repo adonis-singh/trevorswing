@@ -35,6 +35,7 @@ def main() -> None:
     ap.add_argument("--hold", type=float, default=0.08, help="seconds each press is held")
     ap.add_argument("--heading", type=float, help="turn Trevor to this heading first (degrees)")
     ap.add_argument("--walk", type=float, default=0.0, help="seconds of stick forward after the presses")
+    ap.add_argument("--focus", type=float, default=0.0, help="focus added to the hero's bars before the presses (100 a bar; ctl focus)")
     ap.add_argument("--shot-gap", type=float, default=0.3, help="seconds between the contact sheet's frames")
     ap.add_argument("--shot-from", type=float, default=0.0, help="seconds after the first press the sheet starts")
     a = ap.parse_args()
@@ -81,6 +82,9 @@ def main() -> None:
             if g.send(f"native IS_PED_DEAD_OR_DYING b i:{p} b:1") == "1":
                 dead_at[p] = time.time() - t0
 
+    if a.focus:
+        g.send(f"focus {a.focus}")
+        time.sleep(0.3)
     for n in range(a.presses):
         g.send(f"pad buttons={a.button}")
         time.sleep(a.hold)
