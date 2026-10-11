@@ -204,3 +204,20 @@ Kept game, gta/harness/spin_check.py (sessions spin-1, spin-rhino, spin-maverick
 and a Maverick each circle him for about 1.2 s and are thrown once (engine health 0 or below). In the walled plaza the
 Blista ends 17.7 m away, the Rhino 10.0 m after going through the yellow wall's corner and a lamp post, the Maverick
 11.2 m: the throws are stopped by the plaza, not measured in the open yet. Trevor stands in idle throughout.
+
+## 2026-10-11 (7) a webbed ped with a wall behind it is stuck there (MSM2's wall clips)
+
+HostWebShooter, at the tracker's effect start: a ray 1.5 m behind the ped along the shot (dev/webshot-4's request:
+the wall 1.3 to 1.5 m behind the hit); on a wall HostEnemies::webWall takes the ped as a bot, plays
+React_Webbed_ToWall then React_Webbed_Wall held (the kinds 5 / 6 clips of BotStateWallStuck; docs/re/web-shooter.md
+"Round six"), puts the body 0.165 m off the wall point with its back to the wall, and gives it the final blow (the
+state's OnEnter queues the kill in MSM2; the ped stays pinned as the hunter does in the take). Stand-ins named in the
+code: the probe, the kind (always the tall wall's clips; MSM2's 0x4bd5f0 picks the low ones against a crate, as in
+the take's shot), the placement's height and facing. Not there at all: the web shell on the body (MSM2 wraps the
+hunter in white web: data/recordings/dev/webshot-4/shots/003_rbx3_b.png), any web on the wall.
+
+Kept game: combat_check.py --button RB --presses 5 --gap 0.4 --dist 8.6 --heading 100 (the ped 1 m in front of the
+plaza's yellow wall; the wall's distance from the ctl `ray`), session webwall-*: the third hit pins the ped on the wall,
+status enemy_bots=<ped>:3 (HitReact, held), no fatal. Sheet looked at, one frame enlarged: the ped hangs on the wall
+head down, feet up, about a metre above the ground, and stays there. Whether MSM2's tall-wall pose is head down is not
+checked (the take's hunter is stuck low against a generator).

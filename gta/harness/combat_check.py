@@ -31,12 +31,18 @@ def main() -> None:
     ap.add_argument("--button", default="X", help="the button pressed (X the melee, RB the web shooter)")
     ap.add_argument("--dist", type=float, default=1.6, help="metres from Trevor to the peds")
     ap.add_argument("--side", type=float, default=0.0, help="metres the peds stand to Trevor's right of straight ahead")
+    ap.add_argument("--heading", type=float, help="turn Trevor to this heading first (degrees)")
     ap.add_argument("--walk", type=float, default=0.0, help="seconds of stick forward after the presses")
     a = ap.parse_args()
     out = Path(os.environ["TS_SESSION_DIR"])
     g.send("play 1")  # a fatal hands Trevor back (evt fatal_handback) instead of ending the game
     g.send("god 1")
     g.send(f"one_hit {0 if a.survive else 1}")
+    if a.heading is not None:
+        st = g.parse(g.send("state"))
+        g.send("tp " + st["pos"].replace(",", " ") + f" {a.heading}", 60)
+        g.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
+        time.sleep(1.0)
     st = g.parse(g.send("state"))
     x, y, z = map(float, st["pos"].split(","))
     h = math.radians(float(st["heading"]))
