@@ -8,7 +8,8 @@
 
 namespace msm2::shot {
 
-// ShotActionDamage (vtable 0x53602e0, 0xf0 bytes, the shot's +0x170): the fields the hit reads and writes.
+// ShotActionDamage (vtable 0x53602e0, 0xf0 bytes, the shot's +0x170): the fields the hit, the event build and the action refresh read and write
+// (DamageEvent fields: docs/re/web-shooter.md "The damage packet").
 #pragma pack(push, 1)
 struct DamageTier {
   uint32_t a;          // +0x70 + 12 i copied to +0x1c
@@ -16,24 +17,50 @@ struct DamageTier {
   float distance;      // +0x78 + 12 i: the travelled distance from which the tier applies
 };
 struct DamageAction {
-  void** vtable;       // +0x00: slot 2 (+0x10) is vf2 0x364a600, the apply call
-  uint8_t pad0[0x10 - 0x8];
-  float f10;           // +0x10
-  uint8_t pad1[0x18 - 0x14];
-  uint32_t f18;        // +0x18 (0x15 set by ShotWebShooter vf0; 0x2d for a headshot)
-  uint32_t f1c;        // +0x1c (the tier's a)
-  float f20;           // +0x20 (the tier's b)
-  float f24;           // +0x24 (100.0 for a headshot)
-  uint8_t pad2[0x40 - 0x28];
-  uint32_t f40;
-  uint8_t pad3[0x70 - 0x44];
+  void** vtable;       // +0x00: slot 1 (+8) is vf1 0x364aa20 (the build), slot 2 (+0x10) vf2 0x364a600 (the apply), slot 3 (+0x18) vf3 0x364ae00 (the post)
+  uint32_t flags;      // +0x08 DamageFlags -> the event's RequestFlags; bit 0x80 lets a non-player damager through
+  uint32_t requestId;  // +0x0c -> the event's RequestId
+  float f10;           // +0x10 damage
+  uint32_t type;       // +0x14 DamageType -> the event's Type (22 kWebImpact)
+  uint32_t f18;        // +0x18 status type (0x15 set by ShotWebShooter vf0; 0x2d for a headshot; -1: use the damage type)
+  uint32_t f1c;        // +0x1c knockback level (the tier's a)
+  float f20;           // +0x20 knockback amount (the tier's b); the third amount the damage tuner adjusts
+  float f24;           // +0x24 status amount (100.0 for a headshot)
+  float statusDuration;     // +0x28 -> the status entry's third field
+  float statusActionCount;  // +0x2c -> the status entry's fourth field when >= 0
+  float headshotMod;   // +0x30 the amount's factor when the weak spot is hit
+  float damageScale;   // +0x34 the event amount's factor
+  float statusScale;   // +0x38 the status amount's factor
+  uint8_t pad3c[0x40 - 0x3c];
+  float f40;           // +0x40 impulse
+  float ignoreDuration;     // +0x44 -> the event's IgnoreDuration when above 1e-4
+  float kinetic;       // +0x48 KineticMultiplier (-1: not set)
+  uint8_t b4c;         // +0x4c refreshed from the shot (+0x134)
+  uint8_t pad4d[3];
+  uint32_t damager;    // +0x50 the shooter's handle, refreshed from the shot
+  float impactVelocity;     // +0x54 the shot's speed, refreshed
+  uint32_t hash58;     // +0x58 DamageHash (the event's when non-zero)
+  uint32_t f5c;        // +0x5c refreshed from the shot (+0x10c); template field 0xd91c3262 when non-zero
+  uint32_t f60;        // +0x60 refreshed from the shot (+0x68); template field 0xa207283 when non-zero
+  uint32_t hash64;     // +0x64 the weapon's setup hash (its +0x5b8), the DamageHash when +0x58 is 0
+  uint32_t weaponName; // +0x68 -> the event's WeaponNameHash
+  uint16_t weaponId;   // +0x6c the weapon's id (its +0x5bc) -> the event's Weapon
+  uint8_t macroType;   // +0x6e the weapon's vf +0x78 -> the event's WeaponMacroType
+  uint8_t pad6f;
   DamageTier tiers[3]; // +0x70 .. +0x94
-  uint8_t pad4[0xa0 - 0x94];
+  uint8_t pad94[0xa0 - 0x94];
   uint32_t tierCount;  // +0xa0
+  uint8_t pada4[0xa8 - 0xa4];
+  uint8_t templates[0xd8 - 0xa8];  // +0xa8 the template field list (0x39eef20 elements)
+  uint32_t templateCount;          // +0xd8
+  uint8_t padDc[0xe8 - 0xdc];
+  float postDamage;    // +0xe8 the post call's damage when it is >= 0
+  uint8_t padEc[0xf0 - 0xec];
 };
 #pragma pack(pop)
 static_assert(offsetof(DamageAction, f18) == 0x18 && offsetof(DamageAction, f40) == 0x40 && offsetof(DamageAction, tiers) == 0x70 &&
-              offsetof(DamageAction, tierCount) == 0xa0 && sizeof(DamageAction) == 0xa4);
+              offsetof(DamageAction, tierCount) == 0xa0 && offsetof(DamageAction, damager) == 0x50 && offsetof(DamageAction, hash64) == 0x64 && offsetof(DamageAction, weaponId) == 0x6c &&
+              offsetof(DamageAction, templateCount) == 0xd8 && offsetof(DamageAction, postDamage) == 0xe8 && sizeof(DamageAction) == 0xf0);
 
 // 0x364b010(action, distance): the tier with the largest threshold not above the travelled distance sets +0x1c / +0x20 (no tiers: nothing changes).
 void SelectDamageTier(DamageAction& a, float distance);
@@ -43,11 +70,20 @@ void SelectDamageTier(DamageAction& a, float distance);
 struct HitShot {
   uint8_t pad0[0x10];
   const uint8_t* actor;       // +0x10 the shot's own actor ([actor] = its physics object, +8 / +0xc its handle)
-  uint8_t pad1[0x58 - 0x18];
+  uint8_t pad1[0x50 - 0x18];
+  uint32_t motion;            // +0x50 handle of the shot's motion component (its vf +0x78 gives the velocity)
+  uint32_t pad54;
   uint32_t weapon;            // +0x58 handle of the WeaponWebShooter that fired it
   uint32_t pad5c;
   uint32_t owner;             // +0x60 handle of the shooter's actor
-  uint8_t pad2[0x170 - 0x64];
+  uint32_t pad64;
+  uint32_t f68;               // +0x68 -> the action's +0x60
+  uint32_t weaponActor;       // +0x6c handle of the weapon's actor (the damage tuner and the WeaponBase component sit on it)
+  uint8_t pad70[0x10c - 0x70];
+  uint32_t f10c;              // +0x10c -> the action's +0x5c
+  uint8_t pad110[0x134 - 0x110];
+  uint8_t b134;               // +0x134 -> the action's +0x4c
+  uint8_t pad135[0x170 - 0x135];
   DamageAction* action;       // +0x170 ShotActionDamage
   uint8_t onlyDestroyOnTarget;  // +0x178 bit 0: OnlyDestroyOnTarget
   uint8_t pad3[0x180 - 0x179];
@@ -56,8 +92,9 @@ struct HitShot {
   uint8_t flags;              // +0x18c bit 1 DoHeadshotReacts, bit 2 AlertEnemies, bit 3 HitPassiveIsQuiet, bit 5 "target is a bot", bit 0 / 4 set elsewhere
 };
 #pragma pack(pop)
-static_assert(offsetof(HitShot, actor) == 0x10 && offsetof(HitShot, owner) == 0x60 && offsetof(HitShot, action) == 0x170 &&
-              offsetof(HitShot, action2) == 0x180 && offsetof(HitShot, attackDelay) == 0x188 && offsetof(HitShot, flags) == 0x18c);
+static_assert(offsetof(HitShot, actor) == 0x10 && offsetof(HitShot, owner) == 0x60 && offsetof(HitShot, weaponActor) == 0x6c && offsetof(HitShot, f10c) == 0x10c &&
+              offsetof(HitShot, b134) == 0x134 && offsetof(HitShot, action) == 0x170 && offsetof(HitShot, action2) == 0x180 &&
+              offsetof(HitShot, attackDelay) == 0x188 && offsetof(HitShot, flags) == 0x18c);
 
 // Message hashes of the "Collision" message (types 0xd930bcb2 / 0x98901568) and of the damage template fields the hit sets.
 constexpr uint32_t kFieldDistance = 0x866571f;      // f32: the travelled distance (damage tier)
