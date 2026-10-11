@@ -762,7 +762,7 @@ bool GtaWorld::disarmPed(int ped, const Vec3& velocity, const Vec3& spin) {
     const GVec v = toGta(velocity), s = toGta(spin);
     ENTITY::SET_ENTITY_VELOCITY(prop, v.x, v.y, v.z);
     ENTITY::SET_ENTITY_ANGULAR_VELOCITY(prop, s.x, s.y, s.z);
-    OBJECT::SET_OBJECT_AS_NO_LONGER_NEEDED(&prop);
+    ENTITY::SET_OBJECT_AS_NO_LONGER_NEEDED(&prop);
     return true;
 }
 
