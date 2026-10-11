@@ -21,7 +21,7 @@ Spider-Man2.exe mapped next to the port, callees stubbed with logging stubs (or 
 | replay: SyncedThrow vf10 + OnEnter on dev/yank-1 | | state_synced_throw_replay | 2 recorded calls | 17 | |
 
 Mutants were run with data/scratch/claude-yankport/mutate.py (a source edit, rebuild, 300,000 cases per mutant; lists in mut_tm.json,
-mut_480.json, mut_st.json, deleted with the scratch). The oracle checks that the original is deterministic: it runs twice with the stack
+mut_480.json, mut_st.json in data/scratch/claude-yankport, kept until the lead has reviewed; the script and lists are not committed). The oracle checks that the original is deterministic: it runs twice with the stack
 poisoned 0x55 / 0xaa and compares only the bits both runs agree on, plus an explicit mask for the bytes the data constructors leave
 as padding or partial flag bytes (stale data of the same frame; tests/state/web_yank_tm_oracle.cpp `logRequest`): the +0x1d..+0x20 / +0x23 of
 the base, the AndThrow's +0xb0 (bit 0 only) and +0xb1..+0xb3, the Down's +0x90 (low nibble) and +0x91..+0x93, the +0x7e / +0x7f and
