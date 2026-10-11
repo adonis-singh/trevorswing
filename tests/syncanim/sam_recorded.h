@@ -413,6 +413,10 @@ class RecordedEnv : public SyncedEnv {
   SAM_UNRECORDED(Vec3 E8a2e70(void*))
   SAM_UNRECORDED(uint64_t E354cbb0(void*))
   SAM_UNRECORDED(Vec3 E3f8490(const Vec3&, const Vec3&, uint64_t, uint32_t))
+  SAM_UNRECORDED(const uint8_t* GuestEntry(const void*, uint32_t))
+  SAM_UNRECORDED(void LocationJoint(uint8_t*, const uint8_t*, uint32_t))
+  SAM_UNRECORDED(void AddHandler(uint32_t, uint32_t, uint32_t))
+  SAM_UNRECORDED(bool EventIgnored(const uint8_t*))
   SAM_UNRECORDED(void ModifierInit(void*, const SyncedAnimManager*, const Mat4*, void*))
   SAM_UNRECORDED(const Mat4* ModifierSolve(void*, float, const SyncedAnimManager*, const Mat4*, void*))
 #undef SAM_UNRECORDED

@@ -139,6 +139,7 @@ enum Id : int {
   kModSolve, kThread, kCurInst, kSetRate, kReleaseGraph, kEntity, kLayerTime, kCompTag, kFromList, kFromTable, kQuery, kLayerDur, kLayerRate, kSetLayerTime,
   kBegin, kEvents_, kPose, kCtor, kEvVf50, kEvVf48, kEvVf38, kDeser, kDtorA, kDtorB, kHints, kEvFill, kAppend, kEntryAt, kActorM, kPlatQ, kPlatP, kPlatD, kRange, kRoot,
   kStateDt, kActorPos, kFromListB, kFaa950, kE28a5370, kAfa230, kE9d9a60, kE3f6410, kE3675360, kE3675a90, kE3f68c0, kE3f5ba0, kE3674f80, kE8a2e70, kE354cbb0, kE3f8490,
+  kGuestEntry, kLocJoint, kHandler, kIgnored,
 };
 
 inline uint32_t bits(float f) { return __builtin_bit_cast(uint32_t, f); }
@@ -438,6 +439,48 @@ MSABI inline uint8_t* s_entryAt(void* prius, uint32_t index) {
   s.put<uint64_t>(uint64_t(prius));
   s.put(index);
   return s.w->entries[index % 8];
+}
+// 0x29ba730(component, &out): the owner entity's participant id (the swing oracle's library patches it with a stub; this is the leaf's own
+// disassembly: movzx ecx, [owner+8]; mov eax, [owner+0xc]; and 0x7ff / 0xfffff; shl 20; or). No log: the port computes it (EntityView::ParticipantId).
+MSABI inline uint32_t* s_ownerId(const uint8_t* comp, uint32_t* out) {
+  const uint8_t* owner = ld<const uint8_t*>(comp + 0x10);
+  *out = (uint32_t(ld<uint16_t>(owner + 8)) & 0x7ffu) << 20 | (ld<uint32_t>(owner + 0xc) & 0xfffffu);
+  return out;
+}
+// ---- the creation's engine calls (init.cpp) --------------------------------------------------------------------------
+MSABI inline const uint8_t* s_guestEntry(const void* prius, uint32_t index) {
+  Script& s = S();
+  s.call(kGuestEntry);
+  s.put<uint64_t>(uint64_t(prius));
+  s.put(index);
+  return s.w->entries[index % 8];
+}
+inline void LocationAnswer(uint8_t* loc) {
+  Script& s = S();
+  for (int o = 0; o < 0x28; o += 4) put<uint32_t>(loc + o, uint32_t(s.ans(kLocJoint)));
+}
+MSABI inline void s_locJoint(uint8_t* loc, const uint8_t* obj, uint32_t sub, const void*, const void*) {
+  Script& s = S();
+  s.call(kLocJoint);
+  s.put<uint64_t>(uint64_t(loc));
+  s.put<uint64_t>(uint64_t(obj));
+  s.put(sub);
+  LocationAnswer(loc);
+}
+// 0x29b9ef0(manager, registration {handler +0, type +0x18, id +0x20, flags +0x28})
+MSABI inline void s_handler(const void* m, const uint8_t* reg) {
+  Script& s = S();
+  s.call(kHandler);
+  s.put<uint64_t>(uint64_t(m));
+  s.put<uint32_t>(rva(ld<const void*>(reg)));
+  s.put<uint64_t>(ld<uint64_t>(reg + 0x20));
+  s.put<uint32_t>(ld<uint32_t>(reg + 0x28));
+}
+MSABI inline bool s_ignored(const uint8_t* ev) {
+  Script& s = S();
+  s.call(kIgnored);
+  s.put<uint64_t>(uint64_t(ev));
+  return (s.ans(kIgnored) & 3) == 0;
 }
 // ---- the participant update's engine calls ---------------------------------------------------------------------------
 inline Mat4 ActorMatrixAnswer() {
@@ -989,6 +1032,35 @@ struct PortEnv : SyncedEnv {
     s.put(index);
     return s.w->entries[index % 8];
   }
+  const uint8_t* GuestEntry(const void* prius, uint32_t index) override {
+    Script& s = S();
+    s.call(kGuestEntry);
+    s.put<uint64_t>(uint64_t(prius));
+    s.put(index);
+    return s.w->entries[index % 8];
+  }
+  void LocationJoint(uint8_t* loc, const uint8_t* obj, uint32_t sub) override {
+    Script& s = S();
+    s.call(kLocJoint);
+    s.put<uint64_t>(uint64_t(loc));
+    s.put<uint64_t>(uint64_t(obj));
+    s.put(sub);
+    LocationAnswer(loc);
+  }
+  void AddHandler(uint32_t handlerRva, uint32_t id, uint32_t flags) override {
+    Script& s = S();
+    s.call(kHandler);
+    s.put<uint64_t>(uint64_t(s.w->mgr));
+    s.put<uint32_t>(handlerRva);
+    s.put<uint64_t>(id);
+    s.put<uint32_t>(flags);
+  }
+  bool EventIgnored(const uint8_t* ev) override {
+    Script& s = S();
+    s.call(kIgnored);
+    s.put<uint64_t>(uint64_t(ev));
+    return (s.ans(kIgnored) & 3) == 0;
+  }
   float StateDt(const SyncedAnimManager& m) override {
     Script& s = S();
     s.call(kStateDt);
@@ -1181,6 +1253,11 @@ inline void patch_engine() {
   e.patch_jump(0x3f8490, (void*)&s_e3f8490);
   e.patch_jump(0x38d0920, (void*)&s_append);
   e.patch_jump(0x38d0c60, (void*)&s_entryAt);
+  e.patch_jump(0x38d0c80, (void*)&s_guestEntry);
+  e.patch_jump(0x29ba730, (void*)&s_ownerId);
+  e.patch_jump(0x2afa600, (void*)&s_locJoint);
+  e.patch_jump(0x29b9ef0, (void*)&s_handler);
+  e.patch_jump(0x32582c0, (void*)&s_ignored);
   for (auto& vt : gEvVt) {
     vt[0x38 / 8] = (const void*)&s_evVf38;
     vt[0x48 / 8] = (const void*)&s_evVf48;

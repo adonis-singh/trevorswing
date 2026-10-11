@@ -79,6 +79,10 @@ struct ReplayEnv : SyncedEnv {
   Vec3 E8a2e70(void*) override { return {}; }
   uint64_t E354cbb0(void*) override { return 0; }
   Vec3 E3f8490(const Vec3&, const Vec3&, uint64_t, uint32_t) override { return {}; }
+  const uint8_t* GuestEntry(const void*, uint32_t) override { return nullptr; }
+  void LocationJoint(uint8_t*, const uint8_t*, uint32_t) override {}
+  void AddHandler(uint32_t, uint32_t, uint32_t) override {}
+  bool EventIgnored(const uint8_t*) override { return false; }
   void IterBegin(const void*, ComponentIter* it, uint32_t) override { *it = {}; }
   void IterNext(ComponentIter*) override {}
   void ModifierInit(void*, const SyncedAnimManager*, const Mat4*, void*) override {}

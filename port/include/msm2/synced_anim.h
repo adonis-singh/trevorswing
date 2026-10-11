@@ -134,6 +134,7 @@ struct SyncedAnimManager {
     uint8_t raw[0xcb0];
     SAM_AT(0x000, const void*, vtable);
     SAM_AT(0x010, const uint8_t*, owner); // the owner entity record (EntityView)
+    SAM_AT(0x01c, uint32_t, handle);      // the manager component's own handle (written into the ground component by 0x16ed4f0)
     SAM_ARR(0x04c, Participant, part, kMaxParticipants);
     SAM_AT(0xa18, int32_t, count);        // participants in use
     SAM_ARR(0xa1c, ClipEventTime, events, kMaxEvents);
@@ -175,6 +176,7 @@ struct SyncedAnimManager {
 static_assert(sizeof(SyncedAnimManager) == 0xcb0);
 SAM_CHECK(SyncedAnimManager, vtable, 0x000);
 SAM_CHECK(SyncedAnimManager, owner, 0x010);
+SAM_CHECK(SyncedAnimManager, handle, 0x01c);
 SAM_CHECK(SyncedAnimManager, part, 0x04c);
 SAM_CHECK(SyncedAnimManager, count, 0xa18);
 SAM_CHECK(SyncedAnimManager, events, 0xa1c);
@@ -378,6 +380,15 @@ struct SyncedEnv {
   virtual Vec3 E8a2e70(void* comp) = 0;                         // 0x8a2e70(component, &tmp): returns a pointer to a Vec3
   virtual uint64_t E354cbb0(void* comp) = 0;                    // 0x354cbb0(component, &out): fills 8 bytes
   virtual Vec3 E3f8490(const Vec3& a, const Vec3& b, uint64_t x, uint32_t y) = 0;  // 0x3f8490(&out, &a, &b, x, y)
+  // The component's creation (port/syncanim/init.cpp; round seven).
+  // 0x38d0c80(prius, index): the 0x18-byte entry of a SyncedAnimManagerGamePrius's guest list (+8 the guest's entity id, +0xc its clip class, +0x10 its sub-location).
+  virtual const uint8_t* GuestEntry(const void* prius, uint32_t index) = 0;
+  // 0x2afa600(participant + 0x14, actor object, sub-location, ..): fills the participant's 0x28-byte target location (the MeleeTargetLocation layout).
+  virtual void LocationJoint(uint8_t* location, const uint8_t* actorObject, uint32_t sub) = 0;
+  // 0x29b9ef0(manager, {handler, type, id, flags}): registers one of the manager's event handlers (init.cpp HandlerKind).
+  virtual void AddHandler(uint32_t handlerRva, uint32_t id, uint32_t flags) = 0;
+  // 0x32582c0(event): true for an event of an instance that is blending out (the handlers ignore it).
+  virtual bool EventIgnored(const uint8_t* event) = 0;
   // The component's vf +0x58 (init) and vf +0x60 (solve) of the anchor modifiers; flags bit 0 is set after the init.
   virtual void ModifierInit(void* mod, const SyncedAnimManager* m, const Mat4* anchor, void* owner) = 0;
   virtual const Mat4* ModifierSolve(void* mod, float dt, const SyncedAnimManager* m, const Mat4* anchor,
@@ -468,5 +479,45 @@ void Motion(SyncedAnimManager& m, int id, Vec3* a, Vec3* b, Vec3* c, SyncedEnv& 
 
 // 0x369be80: the anchor modifier's step (the anchor unchanged while it is disabled).
 Mat4 ModifierStep(SyncedAnimManager& m, void* mod, float dt, const Mat4& anchor, void* owner, SyncedEnv& env);
+
+// ---- the component's creation and its game virtuals' event handlers (port/syncanim/init.cpp) ------------------------------------
+// The SyncedAnimManagerGamePrius fields the creation reads (raw layout, the exe's constructor 0x1c6c9e0 / 0x38d0e10 sets the defaults).
+struct PriusView {
+  const uint8_t* p;
+  template <class T> T At(size_t off) const {
+    T v;
+    __builtin_memcpy(&v, p + off, sizeof v);
+    return v;
+  }
+  uint32_t animClass() const { return At<uint32_t>(0x08); }   // the hero's clip class (participant 0's +0x3c)
+  uint32_t guestCount() const { return At<uint32_t>(0x18); }  // the guest list's size (its +0x10 array)
+  int32_t kind() const { return At<int32_t>(0x20); }          // the anchor kind (manager +0xba4 / +0xbb4)
+  int32_t mode() const { return At<int32_t>(0x24); }          // the anchor mode (+0xba8 / +0xbb8)
+  int32_t project() const { return At<int32_t>(0x28); }       // +0xbbc
+  int32_t f2c() const { return At<int32_t>(0x2c); }           // +0xbc0
+  uint8_t f30() const { return At<uint8_t>(0x30); }           // flags bit 0
+  uint32_t f34() const { return At<uint32_t>(0x34); }         // +0xc50 (a float: -1 by default)
+  uint8_t f38() const { return At<uint8_t>(0x38); }           // flags bit 2
+  int32_t f48() const { return At<int32_t>(0x48); }           // SyncedAnimManagerGame +0xc94
+};
+// The Prius constructor's defaults (0x1c6c9e0 -> 0x38d0e10): kind 1, mode 2, +0x28 1, +0x2c 0, +0x30 1, +0x34 -1.0f, +0x38 1, +0x48 3.
+void PriusDefaults(uint8_t* prius);
+// The handlers of the manager's event registrations (the AddHandler call's handler RVA).
+constexpr uint32_t kHandlerParticipant = 0x16ed3b0, kHandlerGroundOn = 0x16ed460, kHandlerGroundOff = 0x16ed4a0, kHandlerAnchor = 0x36a0cf0;
+constexpr uint32_t kGroundComponent = 0xb87e170;  // the owner's component 0x16ed4f0 / 0x16ed1b0 write to (+0x4c, +0x78, +0x79, +0x6c)
+// 0x369cfd0 (m, entity id, kind, clip class, sub-location): appends a participant record. The exe faults when the manager already holds three.
+void AddParticipant(SyncedAnimManager& m, uint32_t id, uint32_t kind, uint32_t clipClass, uint32_t sub, SyncedEnv& env);
+// 0x369c1d0 (m, prius): the manager's settings from the Prius, the anchor at the owner's matrix, the participants (the owner, then the guest
+// entries, at most two), the anchor-type event handler.
+void InitManager(SyncedAnimManager& m, const PriusView& prius, SyncedEnv& env);
+// 0x16ec130 (SyncedAnimManagerGame vf0: m, prius): the game fields, InitManager and the handlers of the ground component and the participants.
+void GameInit(SyncedAnimManager& m, const PriusView& prius, SyncedEnv& env);
+void SetActionF34(SyncedAnimManager& m, uint32_t v);                                       // 0x16ed1a0: +0xc98
+void GuestFlags(SyncedAnimManager& m, uint8_t b0, uint8_t b1, uint8_t b2, SyncedEnv& env);  // 0x16ed4f0
+void Detach(SyncedAnimManager& m, SyncedEnv& env);                                         // 0x16ed1b0
+// The handlers the manager registers (the engine calls them with the delivered event object, whose fields start at +0x138).
+void OnAnchorEvent(SyncedAnimManager& m, const uint8_t* event, SyncedEnv& env);   // 0x36a0cf0: a SetAnchorType event queues its change while participant 0 plays
+void OnGroundOnEvent(SyncedAnimManager& m, const uint8_t* event, SyncedEnv& env); // 0x16ed460: GuestFlags(1, event byte +0x138, 1)
+void OnGroundOffEvent(SyncedAnimManager& m, const uint8_t* event, SyncedEnv& env);// 0x16ed4a0: GuestFlags(0, 0, 1)
 
 }  // namespace msm2::syncanim

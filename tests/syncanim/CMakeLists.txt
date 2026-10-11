@@ -6,11 +6,17 @@ difftest(syncanim_participants_oracle participants_oracle.cpp)
 target_link_libraries(syncanim_participants_oracle PRIVATE swingoracle)
 difftest(syncanim_game_oracle game_oracle.cpp)
 target_link_libraries(syncanim_game_oracle PRIVATE swingoracle)
+difftest(syncanim_init_oracle init_oracle.cpp)
+target_link_libraries(syncanim_init_oracle PRIVATE swingoracle)
 # Replay of the anchor solve on the recorded calls of 0x36a25d0 (dev/enemyreact-2, -5, -6).
 add_executable(syncanim_sam_solve_replay sam_solve_replay.cpp)
 target_link_libraries(syncanim_sam_solve_replay PRIVATE msm2port tsrec)
 add_test(NAME syncanim_sam_solve_replay COMMAND syncanim_sam_solve_replay ${TS_RECORDINGS_DIR} dev/enemyreact-2
          dev/enemyreact-5 dev/enemyreact-6)
+# Replay of the manager's creation on the hero Starts of dev/syncanim-host-1 / -2 (the Prius from the recorded AddGuest dump and the state).
+add_executable(syncanim_init_replay init_replay.cpp)
+target_link_libraries(syncanim_init_replay PRIVATE msm2port tsrec)
+add_test(NAME syncanim_init_replay COMMAND syncanim_init_replay ${TS_RECORDINGS_DIR} dev/syncanim-host-1 dev/syncanim-host-2)
 # Replay of the whole update on dev/syncanim-env-1: the engine's answers are the calls recorded inside each update.
 add_executable(syncanim_sam_update_replay sam_update_replay.cpp)
 target_link_libraries(syncanim_sam_update_replay PRIVATE msm2port tsrec)
