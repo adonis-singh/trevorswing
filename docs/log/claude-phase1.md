@@ -567,3 +567,43 @@ an enlarged strip looked at; the game stopped after):
   alive at the end as in webwall-20261011-073827 (the script's rc 1 is its "ped dead" count, the same before).
 No fatal in any. Not done: the synced throw's guest has gap (a) still (its own proxy, HostSyncedThrow); the held wall
 clip's end (what follows phase 1.0) was not watched; no MSM2 side by side of these four yet.
+
+## 2026-10-11 (24) the user: "the ped is placed wrong ... he should be on trevors feet here but hes in front"
+
+The frame the user sent (03 v2, Kill_v23): Trevor's flip kick points past the ped, which stands in the air beside him.
+Measured (scripts kept in data/scratch/claude: rel_msm2.py on a take's nav_hero / wt_upd transforms, rel_gta.py on a
+session's combat.csv, both in the hero's frame at the move start; ts_take.py / ts_windows.py for a take's global time
+scale):
+- MSM2 (dev/finisher-feel-3, the move at 9410): hero and enemy come down together, 0.12 m apart at frame 114, on the
+  ground at 120. The take's global time scale is 1.0 for the whole move: Kill_v23 has no slow motion in MSM2.
+- Session fin-ok-20261011-172703 (the delivered v2): the hero is down at frame 108, the ped hangs at 1.74 m until 114
+  and lands at 138. The host's stand-in slow motion (every finisher impact, finisher_feel.h) ran frames 89 .. 113; the
+  hero's clip went on at real speed (and gained 0.15 s more at the ramp in), the ped's clip at a fifth: 0.36 s apart
+  from then on (hero phase 0.6052, ped 0.497 at frame 114).
+Causes and fixes (e8c805d75, e58cc2295):
+1. A synced guest advanced with the world's (scaled) frame time, the hero with real time (Ported::step divides by the
+   feel's scale). The guest of the hero's move now advances by the hero's frame time (EnemyHero::dt). Offline:
+   melee_manager_host runs Kill_v23 again with the world at 0.2 on frames 88 .. 113; the phases sent to the ped are
+   the plain run's (difference 0.00000).
+2. The host's frame clock (FrameClock, a six-frame average) averaged GTA's scaled frame times, so the world's dt took
+   six frames to follow a slow motion and the hero's real-time dt was up to five times too large meanwhile. It now
+   averages real intervals (GET_FRAME_TIME over the scale the last tick set) and applies the scale after. Live:
+   host_dt follows the scale in the same frame, the hero's phase step stays 0.005 a frame through the window, and the
+   stand-in's window is 28 frames (0.5 s of real time) where it was 20.
+3. The stand-in gave Kill_v23 and Kill_v13 a slow motion MSM2 does not have (the takes: scale 1 throughout): the two
+   are excluded by hero class (FinisherFeel::NoTimeScale, a labelled stand-in until the event's poster is ported).
+   Seen in the takes and not selected per move: Kill_v25 0.5 for 13 frames then 0.25 for 29, Kill_Air_To_Ground_v1
+   0.25 for 32, Kill_v6 0.15 for 20, Kill_Heavy_v1 0.2 twice, Kill_v11 0.05 twice.
+Live after the fixes (clean plaza; fin-sync-20261011-190403 with the slow motion, fin-v3-20261011-190736 without):
+hero / ped height 0.82 / 1.40 at frame 108, -0.09 / 0.18 at 120, on the ground 0.27 m apart at 132 (MSM2 1.12 / 1.07,
+-0.13 / -0.11, 0.26 .. 0.35 m). Sheet of the new side by side looked at (16 frames from 1.2 s): the ped is lifted,
+Trevor and the ped tangle in the air and come down together, he ends on top of it, the rows match MSM2's. Delivered as
+03_finisher_kill_v23_sbs_v3.mp4.
+A wrong turn worth knowing: three runs after the fix showed the script's ped ALIVE. The plaza had not been cleared
+this boot and the finisher had picked a passer-by (ctl_out.txt's `melee_hit ... ped=` is not the script's ped, and the
+enemy column's ped id differs): clear the area before every finisher run.
+Still off (worker claude-syncanim round eight has the numbers): the live hero stays 0.5 .. 0.6 m low through the
+airborne part (1.2 m where the take's rises 1.74 then holds 1.40; MSM2's hero leaves the ground at frame 50 and reaches
+the clip's height within six frames, ours moves by per-frame deltas), and from frame 75 MSM2's pair sits 0.3 .. 0.4 m
+below the offline host's (the manager's anchor kind / mode events during a move are not delivered). Kill_v13 live: the
+hero passes through the ped (0.07 m) where MSM2 keeps them 0.84 m apart or more.
