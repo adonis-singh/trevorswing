@@ -319,7 +319,7 @@ lead and tail swapped, the window end `<=` lead, tail doubled, `active` negated,
 dodge / threat oracles (22 tests) pass; whole tree `cmake --build build -- -j 6 -k 0`: 1113 steps, 0 errors; the mingw plugin was not built.
 
 New hook spec for the take that settles the open items: `re/specs/enemyreact/finisher_feel.spec` (validated with msm2.merge_specs together with health.spec, focus.spec,
-testset/state.spec; 1778 hooks lines alone; not loaded in a game). Record with fight.py's feedback-1 plan plus a Y+B on a heavy target, and one Y+B with the bars of
+testset/state.spec; merge_specs returns 1778 for it alone and 2454 with those; not loaded in a game). Record with fight.py's feedback-1 plan plus a Y+B on a heavy target, and one Y+B with the bars of
 finisher-4 (2-bar). The nav hooks of fight.spec conflict with state.spec's `vt` size (`rcx 0x8` vs `8`): take nav.spec as feedback-1 did.
 
 Wall clock: 10:50 to about 11:25 on 2026-10-11 (reading takes and video 12 min, clip / config scans 10, exe reading 25, the stand-in and its test 15, docs 15).
