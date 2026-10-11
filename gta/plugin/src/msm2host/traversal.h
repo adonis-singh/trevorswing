@@ -388,6 +388,11 @@ public:
     virtual void pedBotState(int, bool, uint32_t) { throw std::logic_error("this World has no peds"); }
     // A released ped's AI fights the player (an MSM2 attack response).
     virtual void pedFight(int) { throw std::logic_error("this World has no peds"); }
+    // The weapon in the ped's hand (GTA's weapon hash), 0 when it is unarmed or this World has no peds (webwhip.h: the web whip takes it).
+    virtual uint32_t pedWeapon(int) { return 0; }
+    // The web whip takes the weapon from the ped's hand: it leaves the ped and flies from the hand with `velocity`
+    // (MSM2 space, m/s) and `spin` (rad/s about the world axes). False when the ped has none.
+    virtual bool disarmPed(int, const Vec3& /*velocity*/, const Vec3& /*spin*/) { return false; }
     // Volumes whose XZ disc intersects the disc (center, radius): static records plus vehicle boxes.
     virtual void gather(Vec3 center, float radius, std::vector<Volume>& out) = 0;
     // Nearest hit of the segment a->b against map collision (GTA shape test, ped ignored) and vehicle boxes.

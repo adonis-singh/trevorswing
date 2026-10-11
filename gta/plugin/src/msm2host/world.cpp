@@ -738,6 +738,34 @@ void GtaWorld::pedBotState(int ped, bool airborne, uint32_t flags) { botPeds_[pe
 
 void GtaWorld::pedFight(int ped) { TASK::TASK_COMBAT_PED(ped, PLAYER::PLAYER_PED_ID(), 0, 16); }
 
+constexpr Hash kWeaponUnarmed = 0xA2719263;  // WEAPON_UNARMED
+
+uint32_t GtaWorld::pedWeapon(int ped) {
+    Hash w = 0;
+    if (!WEAPON::GET_CURRENT_PED_WEAPON(ped, &w, true)) return 0;
+    return w == kWeaponUnarmed ? 0 : w;
+}
+
+bool GtaWorld::disarmPed(int ped, const Vec3& velocity, const Vec3& spin) {
+    const Hash w = pedWeapon(ped);
+    if (!w) return false;
+    const Hash model = WEAPON::GET_WEAPONTYPE_MODEL(w);
+    const Entity inHand = WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(ped, true);
+    // The hand's position: the weapon object's when GTA has one, else the ped's right hand height.
+    GVec at = inHand ? g(ENTITY::GET_ENTITY_COORDS(inHand, true)) : g(ENTITY::GET_ENTITY_COORDS(ped, true));
+    WEAPON::REMOVE_WEAPON_FROM_PED(ped, w);
+    if (!model || !STREAMING::HAS_MODEL_LOADED(model)) return true;  // the prop's model is not in memory: the weapon is gone from the hand
+    Object prop = OBJECT::CREATE_OBJECT_NO_OFFSET(model, at.x, at.y, at.z, false, false, true, false);
+    if (!prop) return true;
+    ENTITY::SET_ENTITY_DYNAMIC(prop, true);
+    ENTITY::SET_ENTITY_COLLISION(prop, true, true);
+    const GVec v = toGta(velocity), s = toGta(spin);
+    ENTITY::SET_ENTITY_VELOCITY(prop, v.x, v.y, v.z);
+    ENTITY::SET_ENTITY_ANGULAR_VELOCITY(prop, s.x, s.y, s.z);
+    OBJECT::SET_OBJECT_AS_NO_LONGER_NEEDED(&prop);
+    return true;
+}
+
 void GtaWorld::releasePed(int ped, bool ragdoll, const Vec3& velocity) {
     botPeds_.erase(ped);
     taken_.erase(ped);
