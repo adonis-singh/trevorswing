@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The web spin (CrossGame::spinStart, ours) as a session script: spawns a vehicle in front of Trevor, starts the spin
 on it through the ctl command web_spin and reports how far it was thrown
-(session.py [--attach] --owner X spin_check.py [--vehicle MODEL] [--dist M]).
+(session.py [--attach] --owner X spin_check.py [--vehicle MODEL] [--dist M] [--pad]).
 
 Writes to $TS_SESSION_DIR: spin_sheet.jpg (a frame every 0.3 s) and prints the vehicle's distance from Trevor every
 0.3 s, the throw's distance and the plugin's spin count. Exit 1 when the vehicle was not thrown.
@@ -23,6 +23,7 @@ def main() -> None:
     ap.add_argument("--vehicle", default="blista")
     ap.add_argument("--dist", type=float, default=6.0, help="metres from Trevor to the vehicle")
     ap.add_argument("--seconds", type=float, default=6.0)
+    ap.add_argument("--pad", action="store_true", help="start the spin as the player does: Y held toward the vehicle")
     a = ap.parse_args()
     out = Path(os.environ["TS_SESSION_DIR"])
     g.send("play 1")
@@ -35,7 +36,13 @@ def main() -> None:
                          f"{(float(st['heading']) + 90) % 360:.1f}", 60))["vehicle"]
     time.sleep(1.5)
     before = int(g.parse(g.send("web_spin"))["spins"])
-    print("start:", g.send(f"web_spin {veh}"))
+    if a.pad:
+        g.send("pad buttons=Y")
+        time.sleep(0.8)
+        g.send("pad off")
+        print("start (Y held):", g.send("web_spin"))
+    else:
+        print("start:", g.send(f"web_spin {veh}"))
     shots, dists = [], []
     t0 = time.time()
     while time.time() - t0 < a.seconds:

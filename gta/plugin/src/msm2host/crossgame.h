@@ -48,6 +48,10 @@ public:
     void spinStart(int entity, GVec hero);
     void spinFrame(GVec hero, GVec aim, float dt);
     bool spinning() const { return spin_.entity != 0; }
+    int spinEntity() const { return spin_.entity; }
+    // The vehicle the camera looks at for a spin: the one nearest the view axis within kSpinReach metres and
+    // kSpinCone of it, not the one `hero` is in; 0 without. `eye` the camera's position, `dir` its forward.
+    static int aimedVehicle(int hero, GVec eye, GVec dir);
     int spins = 0;  // entities thrown from a spin
     // The vehicles the hero's body touched in the last step.
     const std::vector<int>& touching() const { return touching_; }

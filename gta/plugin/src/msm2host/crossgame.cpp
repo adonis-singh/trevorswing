@@ -74,7 +74,26 @@ namespace {
 constexpr float kSpinRate = 6.5f, kSpinRamp = 0.7f, kSpinTurns = 1.5f, kSpinHeight = 2.2f, kSpinClear = 2.5f;
 constexpr float kSpinThrow = 42.0f, kSpinThrowUp = 7.0f;
 constexpr float kTwoPi = 6.2831853f;
+constexpr float kSpinReach = 45.0f, kSpinCone = 0.94f;  // metres, the cosine of the half angle
 }  // namespace
+
+int CrossGame::aimedVehicle(int hero, GVec eye, GVec dir) {
+    int arr[1024];
+    const int n = shv::worldGetAllVehicles(arr, 1024);
+    const int own = PED::IS_PED_IN_ANY_VEHICLE(hero, false) ? PED::GET_VEHICLE_PED_IS_IN(hero, false) : 0;
+    int best = 0;
+    float bestDot = kSpinCone;
+    for (int i = 0; i < n; ++i) {
+        if (arr[i] == own) continue;
+        const Vector3 p = ENTITY::GET_ENTITY_COORDS(arr[i], true);
+        const float dx = p.x - eye.x, dy = p.y - eye.y, dz = p.z - eye.z;
+        const float l = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (!(l > 1.0f) || l > kSpinReach) continue;
+        const float d = (dx * dir.x + dy * dir.y + dz * dir.z) / l;
+        if (d > bestDot) best = arr[i], bestDot = d;
+    }
+    return best;
+}
 
 void CrossGame::spinStart(int entity, GVec hero) {
     if (!ENTITY::DOES_ENTITY_EXIST(entity)) return;
