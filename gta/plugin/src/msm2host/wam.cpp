@@ -279,7 +279,11 @@ struct HostWam::Impact final : msm2::animimpact::Env {
         return i < data.size() ? 1u : 0u;
     }
     // [def +0x268 +0x28]: the move's DamageApplicationType object when it IsA the type (the real object of the asset).
+    // STAND-IN: a special state type (0xb6f463c9, the kind 6 moves) is reported absent: MSM2's request for it goes through a
+    // component of class 0xaea57d0 (0xaf55e0's special branch, not ported), so such a move sends no damage request here and plays
+    // no impact sound (before round three the host played the sound for it); its hits are the start packets' as before.
     Obj MoveState(uint32_t move, uint32_t typeHash) override {
+        if (typeHash == 0xb6f463c9u) return nullptr;
         const void* app = Get<const void*>(mv(move).def, 0x290);
         return app && o.isA(app, typeHash) ? static_cast<Obj>(app) : nullptr;
     }

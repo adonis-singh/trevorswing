@@ -193,35 +193,126 @@ minutes, the FinisherHit / End port 6, the host (finisher_host, wam.cpp, CMake) 
 5, FinisherHit 2, host 6 minutes), the full-tree and mingw builds in the background. One oracle run: tracker 8 s, combo 2.5 s, picker update 200,000
 cases 22 s; finisher_press_host runs in about 2 s including the three config reads.
 
+## Round three (2026-10-11): the impact path of the active finisher
+
+The first live press stopped at `Component::Fire`'s no-target hit. 0xaf9be0 is not a hit but the **range gate** of the synced hit
+(bool); 0xaf55e0 is the hit itself: it builds a **DamageRequest** (the DDLScoped event: constructor 0x39ec8b0, vf10 0x39ef690, fields,
+properties 0x3425e70, hit effect 0x3409b40, send vf12 0x39eee10 / destructor 0x39ec9d0) for the target; 0xaf61f0 is the per-impact
+version (the synced participant, the position slot, the gate, the clip-time wait, the AttackFailedEvent, else 0xaf55e0 with code 2);
+0xaf7280 picks the impact nearest the graph's time (the request's joint). All five are ported as one set in `port/melee/anim_impact.cpp`
+(`Component::Fire`, `HitImpact`, `Gate`, `Hit`, `Nearest`; header `msm2/anim_impact.h`, 35 new Env virtuals, one per engine callee with
+its RVA in the comment). Details learned: the no-target hit runs for the move's targets with code 2 if the clip has no impact times
+else 1 (so dev/finisher-5's 4344 hit is code 1, the impact at 4392 code 2); `[rbp+0x2c0]` of 0xaf55e0 aliases the third argument's shadow
+slot (r8d = the impact index, -1 for the no-target hit), so the post-hit effects (0x42dee0 / 0x5ea5b0 / BehaviorHost / 0xc248be0) run
+only for impact 0; every exit of 0xaf55e0 stores the code at +0x1164 and sends the request, built or not.
+
+| Function | RVA | Where | Oracle cases / mismatches | Mutants caught / total | Replay (dev/finisher-5) |
+|---|---|---|---|---|---|
+| fire: the no-target hit, the impact loop | 0xaf8cb0 | Component::Fire | anim_impact_oracle 1,000,000 / 0 (4,485,863 checks) | 101/103 (below) | 275 fire calls (5 change the manager), 0 mismatches |
+| impact's target hit | 0xaf61f0 | HitImpact | same run (called by the original fire) | same | the 4 recorded calls, 0 |
+| synced range gate | 0xaf9be0 | Gate | same | same | the 2 recorded calls' result (true), 0 (the gate's arithmetic is the oracle's: the take has no dump of the world) |
+| damage request | 0xaf55e0 | Hit | same | same | the 2 recorded calls: +0x1164 and one request with the call's code, 0 |
+| nearest impact | 0xaf7280 | Nearest | same | same | not on the take's path |
+
+Replay total: `finisher_impact_replay` 2,232 checks, 0 mismatches; `anim_impact_replay` (the old takes) 12,193 / 0 unchanged. Replay mutants (6, the
+port edited): 5 caught; the survivor is the gate's flag byte (oracle's).
+
+The oracle (`tests/melee/anim_impact_oracle.cpp`, linked with swingoracle) runs the **original fire 0xaf8cb0 with 0xaf9be0, 0xaf55e0, 0xaf61f0,
+0xaf7280 and the record accessor 0x16eded0 real** on random 0x1728-byte managers in a fake world (records with payloads, a synced manager
+image of four slots, three target actors with transforms, the hero's, a clip node, component presence), beside `Component::Fire` with a
+PortEnv. The ~45 engine callees are stubbed and logged (graph and node lookups, component lookups, the synced manager's 0x36a0d30 / 0x36a0db0 /
+0x36a0940 / 0x36a0c00 / 0x36a09c0 / 0x36a0970, 0x351f100, the event dance, the request's constructor / properties / 0xfb8d00 / 0x3409b40 / send,
+the joint position chain, the target's nudges, 0x1157e70); the ordered logs with every argument (floats bit for bit, requests and events hashed
+over their bytes from +8) must be equal; the manager image after the call and every sent request's bytes (+8..+0x200) are compared. Pure
+lookups (handle to actor, positions, handles, dt, the move, the state types) are answered, not logged. The port must throw "not ported" exactly
+when the original takes the effects of an impact without a sync index (checked every case: 20,599 of 1M). Coverage of the 1M: 547,660 requests sent,
+50,082 attack-failed events, 176,244 hit-effect calls, 99,299 joint-position chains, 232,818 participant scans, 176,244 nearest-impact searches.
+
+Not compared (stated limits): the **sign and payload of NaNs** (SSE returns the first NaN operand and the compiler may commute the operands, so
+every NaN is one value in the logs; the request bytes are compared as they are); the special state type's branch (0xb6f463c9 with +0x28 > 0 or
+NaN: the original builds a component of class 0xaea57d0, the port throws; the oracle never generates it); the effects of an impact without a sync
+index (the port throws, 0x342a450 / 0xaf6870 / 0xaf6f70 / 0xaf5510 are not ported); the engine callees' own behaviour (black boxes whose answers the
+world supplies: 0x36a09c0 and the other synced-manager calls, the request's constructor defaults and 0xfb8d00's fields, 0x3409b40, 0x3425e70).
+
+Mutants (data/scratch/claude-finisher/mut_impact.txt, 101 one-line edits of anim_impact.cpp, 300,000 cases each, plus 5 re-runs after the generator
+gained partly-zero impact points): 98 caught at once (m100 / m101 aborted on a hash the oracle did not know and were redone as m100 / m101 swaps, caught
+with 8,578 / 74,639 mismatches), m20 (the zero test of the impact point `&&` to `||`) survived until points with some zero components were generated
+(then caught: 31,274 mismatches, with m20b / m20c variants), and **2 survive: m59** (`impact <= count` in Hit: Fire only calls with `impact < count` or -1,
+equivalent) and **m98** (the store of the code at Hit's end: both callers store the code again; the replay catches it). Total 101 of 103 caught by the
+oracle, 102 with the replay.
+
+**Host** (gta/plugin/src/msm2host/wam.cpp, wam.h; STAND-INS also in wam.h's header): the Impact Env answers the 35 calls from HostWam's actors
+(the byte images already have MSM2's handle words and `[actor]` transform; the transform's +0x44 now holds the ped's bounds centre height):
+- ImpactData / SyncIndex: the payload of the clip's i-th impact event with the fields found by name hash (DamageDuration, HitPauseDuration, NoSound,
+  ImpactJoint, DamageAmountWeight; the layout from `re/reflect.py SyncedAnimImpactDataHero`), defaults hit pause -1 and weight 1 **(guess)**;
+  the sync index is 1 for every impact (dev/finisher-5's record had 1) **(guess)**.
+- The SyncedAnimManagerGame is a 0x1000-byte image (slot 0 hero, slot 1 the move's first target; flags, +0xba4, +0xbbc 0); its gate, offset, weight,
+  point answers put the participants at their anchors, so the range gate passes **(STAND-IN)**; GraphHandle (mgr +0x50) is absent, so a participant
+  that is out of range would send the AttackFailedEvent (counted, `attackFailed()`); not reachable with the anchors.
+- The DamageRequest is a zeroed image (no constructor defaults, no 0xfb8d00 fields, no properties, no hit effect, no target nudges) **(STAND-IN)**;
+  its send (`HostWam::requestSent`) records, for the target ped, the packet the move's start sent that ped (`requestHits()`: ped, packet, code,
+  impact index) and plays the impact's sound (ApplySounds 0xaf6ac0 as `impactSound`, which the old SyncedImpact stand-in played). The ped's reaction
+  and death stay on the existing path (the start packet through MeleeGuests / HostEnemies at the impact join): the request does **not** call
+  `World::hitPed` itself (it would damage the ped twice). Whether that path kills the finisher's target is untested in the game.
+- A special state type (0xb6f463c9) is reported absent: such a move sends no request and plays no impact sound (it did before this round).
+- The hero's joints (the hit effect's place) are not hosted: the hero's position.
+
+Offline test: `finisher_press_host`, new scenario 7 (tests/host/finisher_press_host.cpp): the fake hero plays dev/finisher-5's clip (0x60e0258e, impact at
+1.3839 s, NoTargetTime 0.2500 s, 1.8 s long, phase set each frame); after the press `start(move, 0)` adds the impact component (kind 2, 1 impact,
+NoTargetTime kept), 130 frames run, and the ped gets two damage requests: the no-target hit at 0.250 s (code 1, impact -1) and the impact at 1.383 s
+(code 2, impact 0), each with the move's kill packet (kKill | kForceReact) for ped 7; the component ends with +0x1164 = 2, +0x1178 = -1, impact 0
+fired, no attack-failed event, no exception. Host mutants (10 edits of wam.cpp): 6 caught; the survivors are the branches the anchors make unreachable
+(GraphHandle, the pending-wait fields StateDt / ClipFields time) and the sound call (the test does not count sounds).
+
+Rerun (worktree root, `ulimit -c 0`; oracle and test need the game files):
+
+    cmake --build build --target anim_impact_oracle finisher_impact_replay anim_impact_replay finisher_press_host -- -j 6
+    build/tests/melee/anim_impact_oracle data/recordings tests/testset.txt 1000000      # 4.5 M checks in 7 s
+    build/tests/melee/finisher_impact_replay data/recordings dev/finisher-5
+    build/tests/melee/anim_impact_replay data/recordings dev/animimpact-1 dev/animimpact-3 dev/animimpact-4
+    build/tests/host/finisher_press_host $HOME/Games/MSM2 data/gta/tuning/wam_peter.twam data/gta/tuning/hero_meleeconfig.bin data/gta/tuning/buttons.tbc
+    # mutants: data/scratch/claude-finisher/mut.py port/melee/anim_impact.cpp anim_impact_oracle build/tests/melee/anim_impact_oracle data/recordings tests/testset.txt 300000 < mut_impact.txt
+
+Hook lines for the next take: `re/specs/enemyreact/finisher_impact.spec` now also dumps the target hit's engine calls (0x36a09c0 with the synced manager and its
+output, 0x36a0970, 0x36a0940, 0x36a0c00, 0x378800, 0x29ba760, 0x28a8970, 0xfb8d00 with the request after it, 0x3425e70, 0x3409b40, 0x39eee10 with the
+request at send), callers restricted to 0xaf4000-0xafa000 (validated with msm2.merge_specs; not loaded in the game). With them the replay can check the
+gate's arithmetic and the request bytes against the game.
+
+Wall clock: 08:43 to 09:12 on 2026-10-11: reading the five functions and their callees 12 minutes, the port 8, the oracle 10 (it passed at its first
+run apart from the NaN-sign limit and one wrong stub signature), the detached mutant runs 6 minutes (101 mutants) + 1, the replay and the host 8, the full build in
+the background. One oracle run of 1,000,000 cases: 7 s.
+
 ## Handoff
 
 Done in round one: the decision code (tracker, CanFinish / CanKill / level / damage scale / locked, configure, activate, the state and batch update,
 the node decisions; AddFocus = SpendFocus, bar counts, resets), the config readers, oracles, replays and the hook spec for the missing dumps.
-Done in round two: the two graph nodes, FinisherHit / FinisherEnd, the host layer (HostFinisher: trackers, bars, reward stand-in) and the offline
-test (above).
+Done in round two: the two graph nodes, FinisherHit / FinisherEnd, the host layer (HostFinisher: trackers, bars, reward stand-in) and the offline test.
+Done in round three: the impact component's fire, the synced gate, the damage request and the nearest-impact search (oracle 1M / 0, 101 of 103 mutants),
+their host Env (HostWam) and the offline test of the whole impact path. `g_finishers` (traversal.h) is still the gate: the lead removes it after a live check.
 
 **NOT DONE**
-- Nothing was run in GTA or MSM2. HostMeleeSynced with a finisher move (anim, guest anchor, the ped's react: HostEnemies for the packet named
-  FinisherGround) is untested: expect the first live press to find the next gap. The finisher actions' HeroStateType is a stand-in (zeroed Synced).
-- The reward 0x1093480 / 0x1093820 (the real hit / kill / finisher focus amounts and factors), the focus decay 0x10f41f0, the other AddFocus
-  sources, the perks and rage: not ported. The fill rate of the bars (3 per hit, 34 hits per bar) is MSM2's numbers on the host's hit count, untested
-  for feel.
-- The ChainFinisherPerk continuation of FinisherHit (0x9f3868a, timer 0x1570b80, effect 0xa95f00): throws if a hero with the perk ever reaches it.
-- No NonKill finisher is reachable (every ped's percent is 1; it needs a bot kind / weapon / authored percent). FinisherAir / FinisherAirToGround
-  are not tested (the test is on the ground).
-- The tracker's blocking behaviors (0xfc41b0), the real health component class, WAMTargetExclude and the lock marker effects: unchanged stand-ins.
-- Replays still missing: the update 0xfc4a40 / configure / activate / CanKill / FinisherHit / FinisherEnd have oracles only. The hook spec
-  re/specs/enemyreact/finisher_tracker.spec (now with fin_hit / fin_end) is the next take's.
-- Y pressed a frame before B near a car still enters the car (host.cpp); a vehicle takedown or phone press during the chord is not considered.
-- The finisher's own feel (animation, camera, rumble, sound: AGENTS.md Phase 1 scope "exact knock-out") is not touched: the ped dies through the
-  plugin's existing hit path (World::hitPed).
+- Nothing was run in GTA or MSM2. Unknown until the live press: whether the existing guest path (MeleeGuests::moveStart at the start, HostEnemies' join at the
+  impact) kills the ped for FinisherGround (the DamageRequest does not call World::hitPed); whether the ped's reaction to code 1 (the no-target hit at
+  0.25 s) is wanted (the host records both requests, acts on neither).
+- The engine callees of the target hit are black boxes on the host: the synced manager's gate / offset / weight / point (0x36a09c0 and the others), the request's
+  constructor defaults and the move's damage fields (0xfb8d00), the hit effect (0x3409b40: particles, camera shake, rumble), the properties, the target's
+  nudges (0x42dee0 / 0x5ea5b0 / BehaviorHost 0x3277300 / 0xc248be0) and the hero's joint positions. The next take's hooks (finisher_impact.spec, fi_g_*)
+  record their inputs and outputs for a replay; the first four are what the knock-out's feel (hit pause, camera, rumble, sound) needs. The AttackFailedEvent
+  (a participant out of range) is only counted.
+- The special state type's request (0xaf55e0's 0xaea57d0 branch, state type 0xb6f463c9, the kind 6 moves) and the effects of an impact without a sync index (0x342a450 /
+  0xaf6870 / 0xaf6f70 / 0xaf5510) are not ported; the host reports the special type absent (no request, no impact sound for those moves).
+- The impact payload defaults (hit pause -1, weight 1) and the sync index 1 are guesses; ImpactJoint, hit pause and DamageDuration come from the clip's events by
+  name hash but nothing on the host reads them except the request's property (a no-op).
+- Round two's items stay: the reward 0x1093480 / 0x1093820, the focus decay, ChainFinisherPerk's continuation (throws), NonKill finishers, FinisherAir /
+  FinisherAirToGround, the tracker's blocking behaviors, the real health component class, WAMTargetExclude, the HeroStateType stand-in (zeroed Synced), Y near a
+  car, the finisher's feel (camera, rumble, sound). The MSM2 take of a finisher that kills would show which request does the damage.
+- A mingw (Windows) build of the plugin was not made this round; the clang tree builds (below).
 
-Open (unchanged from round one): the identity of the two per-frame wam_query callers, why the lock-on query is absent at 12529-12673,
-FinishersDuringComboDisabler / ActivityCluePreventFinishersHelper (the blocking behaviors), BotStateRequestTakedownYank, what sets state bit 3
-(level 0), +0x76 bit 2 and the +0x54 field of the tracker, the class of the health component.
+Open (unchanged): the identity of the two per-frame wam_query callers, why the lock-on query is absent at 12529-12673, FinishersDuringComboDisabler /
+ActivityCluePreventFinishersHelper (the blocking behaviors), BotStateRequestTakedownYank, what sets state bit 3 (level 0), +0x76 bit 2 and the +0x54 field of
+the tracker, the class of the health component.
 
-Worktree data/worktrees/claude-finisher, branch claude-finisher; scratch data/scratch/claude-finisher (mutant lists and outputs, scan scripts, the
-mingw build was deleted; delete the rest with the row).
+Worktree data/worktrees/claude-finisher, branch claude-finisher; scratch data/scratch/claude-finisher (mutant lists and outputs, scan scripts: delete with the row).
 
 ### Lead review of round one (2026-10-11)
 Reran finisher_tracker_oracle (1M cases, 22,880,760 checks, 0 mismatches), finisher_focus_oracle (1M, 9,732,560, 0),
