@@ -138,7 +138,7 @@ other setters where the hosted hero states call them. Answers, with the dev/wamu
 | HasItem | GameEquipInventory | kPeterTowerSkills (all four owned) |
 | AbilityLocked | HeroAbilityLock vf14 0x33cf2b0 | the hosted ability lock (port/include/msm2/ability_lock.h) |
 | FinisherStorageBase / HasExtraFinisherStoragePerk / HasChainFinisherPerk | 0x106d3f0, perk components | perk set (msm2host/perks.h) |
-| Target* / Post* / SpawnMarker / StopEffect / HudLock / ComboEffect / SpendFocus / ActorEvent / FirstAttackHook | target components, messages, effects | the target side (claude-wam-targets) and the host's message / effect layer |
+| Target* / Post* / SpawnMarker / StopEffect / HudLock / ComboEffect / SpendFocus / ActorEvent / FirstAttackHook | target components, messages, effects | the target side (claude-wam-targets) and the host's message / effect layer; the finisher side (TargetFinisherLevel / Locked, SpendFocus = AddFocus, PostFinisherHit*, LockQuery) is HostFinisher / HostWam (docs/re/finisher.md round two), the messages and markers are no-ops |
 | LockQuery | 0xfc7740(picker, q, .., 0x2c4) | the picker port (claude-wam) |
 | CharacterType / CharacterFlags15d / GameMode / SuitPowerBit / CharacterCheck10688b0 | ParryPowerSetType inputs | recorded: see the next section (result 1) |
 

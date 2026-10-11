@@ -178,7 +178,8 @@ The host implements `World` (and `ContextWorld` for 0xfc97e0):
 
 - The ground selections, the finisher pick and the lock refresh have the oracle only (no take with enemies on the
   ground was replayed through them yet); the host answers NavPointAt false (no MSM2 navmesh in GTA: the reach test's
-  nav point is never found) and FinisherAllowed / NavPosition / NavRay throw (not reached without a nav point).
+  nav point is never found); NavPosition / NavRay throw (not reached without a nav point). FinisherAllowed is the ped's
+  WAMFinisherStateTracker's CanFinish (HostFinisher, docs/re/finisher.md round two).
 - No take calls the target lists or the vault pick with candidates, so they have the oracle only.
 - The context replay: wamtgt-3 does not record 0xfc97e0's engine answers (location record, ranged collider, combo
   tags, hit react, stairs); the oracle covers it.
