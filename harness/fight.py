@@ -9,6 +9,8 @@ Steps (each first walks to within its reach of the nearest target, facing it):
   xalt@G*N     as x@G, the stick held toward the nearest and the second nearest target in turn (a new target per hit)
   xhold        X held 0.5 s (the launcher)                      y / yhold  Y tap (web strike) / held 0.6 s (yank), 8 m
   rb*N         N taps of RB 0.3 s apart (8 m)                   rbhold     RB held 0.9 s (the charged shot), 8 m
+  fight:S      S seconds of combos: walk to the nearest target (4 s at most), four X 0.4 s apart, again (fills the
+               focus bar for a finisher)
   finisher     Y+B (reach 3 m)                                   b          B tap           wait:S   S seconds, pad idle
 The spec must hold the nav hooks of re/specs/enemyreact/fight.spec (nav_hero, nav_cam2, wt_upd); they are added when
 missing. Writes data/recordings/<session>/{rec.bin, union.spec, session.json, fight.log, shots/}.
@@ -232,6 +234,18 @@ def main() -> None:
             n = int(count or 1)
             if name.startswith("wait:"):
                 time.sleep(float(name[5:]))
+                continue
+            if name.startswith("fight:"):
+                end, rounds = time.time() + float(name[6:]), 0
+                while time.time() < end:
+                    approach(1.6, 4.0)
+                    for _ in range(4):
+                        tap(B["X"])
+                        time.sleep(0.34)
+                    rounds += 1
+                tail.poll()
+                say(f"step {step} frame {tail.frame} rounds={rounds}")
+                shot(f"fight{rounds}")
                 continue
             reach = {"x": 1.6, "xalt": 1.6, "mash": 1.6, "xhold": 1.6, "finisher": 3.0, "b": 3.0}.get(name, 8.0)
             ok = approach(reach)
