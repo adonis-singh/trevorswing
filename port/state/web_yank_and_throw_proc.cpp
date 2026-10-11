@@ -78,7 +78,7 @@ void AtOnEnter(AndThrowProc& p, const uint8_t* data, const AtProcGlobals& g, AtP
   if (env.HasStance()) env.StanceSet();
   if ((p.b[kAtFlags2] & 2) && (p.b[kAtFlags2] & 8)) env.MoverSetBits(0xa0);
   const uint8_t* entity = env.Entity(ld<uint32_t>(p.b, kAtTarget));
-  env.BaseSetup(entity, ld<uint32_t>(p.b, 0x398));
+  WebYankBaseSetup(p, entity, ld<uint32_t>(p.b, 0x398), env);
   env.SelfVfA8();
   env.SelfVfB0();
   if (kind == 0x13) {
@@ -96,7 +96,7 @@ void AtOnEnter(AndThrowProc& p, const uint8_t* data, const AtProcGlobals& g, AtP
 
 void AtHandleMessage(AndThrowProc& p, const void* msg, const AtProcGlobals& g, AtProcEnv& env) {
   if (env.MsgClassOf(msg) != env.MessageClass("HeroStateWebYankAndThrowTargetAction")) {
-    env.BaseHandleMessage(msg);
+    WebYankBaseMessage(p, msg, env);
     return;
   }
   uint8_t handle[8];
@@ -207,7 +207,7 @@ void WebYankBaseLook(AndThrowProc& p, const AtProcGlobals& g, AtProcEnv& env) {
 
 void WebYankBaseExit(AndThrowProc& p, AtProcEnv& env) {
   env.ExitBase();
-  env.Call12a7180();
+  WebYankBaseLines(p, env);
   env.SelfVf138();
   if (env.HasObjA8()) env.ObjA8Vf58(0x400000);
   if (env.HasObj1f8()) env.Obj1f8Call1161330(3);
@@ -278,6 +278,72 @@ void WebYankEntryLines(AndThrowProc& p, AtProcEnv& env) {
     const void* line = (obj && env.IsA(env.ObjClass(obj), 0xb21ea90)) ? obj : nullptr;
     env.SelfVf158(line);
   }
+}
+
+void WebYankBaseSetup(AndThrowProc&, const uint8_t* entity, uint32_t kind, AtProcEnv& env) {
+  const uint32_t hero = env.HeroId();
+  uint8_t* msg = env.PostBaseMessage(0x4fef3195, hero);
+  if (int32_t(kind) == 0x13 || int32_t(kind) == 0xd) {
+    msg[0x139] = 1;
+    st<uint64_t>(msg, 8, ld<uint64_t>(msg, 8) | 0x400);
+    st<uint64_t>(msg, 0x18, ld<uint64_t>(msg, 0x18) | 0x400);
+    return;
+  }
+  if (!entity) return;
+  if (env.FindComp(entity, 0xad6ec60)) {
+    msg[0x138] = 1;
+    st<uint64_t>(msg, 8, ld<uint64_t>(msg, 8) | 0x200);
+    st<uint64_t>(msg, 0x18, ld<uint64_t>(msg, 0x18) | 0x200);
+    return;
+  }
+  if (env.FindComp(entity, 0xaeadbc0)) {
+    msg[0x13a] = 1;
+    st<uint64_t>(msg, 8, ld<uint64_t>(msg, 8) | 0x800);
+    st<uint64_t>(msg, 0x18, ld<uint64_t>(msg, 0x18) | 0x800);
+    return;
+  }
+  if (env.FindComp(entity, kMeleeClass)) {
+    msg[0x13b] = 1;
+    st<uint64_t>(msg, 8, ld<uint64_t>(msg, 8) | 0x1000);
+    st<uint64_t>(msg, 0x18, ld<uint64_t>(msg, 0x18) | 0x1000);
+  }
+}
+
+void WebYankBaseLines(AndThrowProc& p, AtProcEnv& env) {
+  for (uint32_t i = 0; i < ld<uint32_t>(p.b, 0x290); i++) {
+    const uint8_t* e = env.Entity(env.LocEntityAt(0x100 + size_t(i) * 0x50));
+    if (!e) continue;
+    if (const uint8_t* c = env.FindComp(e, 0xb21c410)) {
+      env.Call1011100(c);
+      env.Call1010230(c, 5, 1);
+    }
+  }
+}
+
+void WebYankBaseMessage(AndThrowProc& p, const void* msg, AtProcEnv& env) {
+  uint32_t idx = 0;
+  if (env.MsgLookup(msg, 0xbcb74ebf, &idx)) env.MsgRead(msg, idx, p.b + 0x2b8, 0xc);
+  HeroStateBaseMessage(msg, p, env);
+}
+
+void HeroStateBaseMessage(const void* msg, AndThrowProc& p, AtProcEnv& env) {
+  uint32_t idx = 0, again = 0;
+  bool first = false, second = false;
+  if (env.MsgLookup(msg, 0xcb86ef8f, &idx)) {
+    const int32_t at = env.MsgLookup(msg, 0xcb86ef8f, &again) ? int32_t(again & 0xff) : -1;
+    first = env.MsgPresent(msg, at);
+  }
+  if (env.MsgLookup(msg, 0xb37847ee, &idx)) {
+    int32_t at = -1;
+    if (env.MsgLookup(msg, 0xb37847ee, &again)) at = int32_t(again & 0xff);
+    second = env.MsgPresent(msg, at);
+  }
+  if (!first && !second) return;
+  uint8_t flag = 0;
+  if (env.MsgLookup(msg, 0x7a248ff0, &idx)) {
+    if (env.MsgLookup(msg, 0x7a248ff0, &again)) env.MsgRead(msg, again, &flag, 1);
+  }
+  env.StateMessageApply(p, msg, flag);
 }
 
 }  // namespace msm2::state

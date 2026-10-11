@@ -62,3 +62,39 @@ hook wdh_surrender 5afd90
   max_calls_per_frame 4
   pre  regs
   pre  self rcx 0x200
+# 6. (round five) The engine answers the ported Local functions take (docs/log/claude-yankport.md "Round five"), which no take records yet: the launch of the throw
+# (0xafea50 on the target's MeleeInteractable: rcx = the component, edx = the hero id, [rsp+0x28] / [rsp+0x30] = the zero vector and the throw direction),
+# the update's graph answers (0x425ee0 motion, 0x28cc750 time, 0x28cc700 rate), the processor's 0x129a670, the platform-corrected position and the actor
+# matrix the update turns the motion with, the location answers of both OnEnters (0x1160180 / 0x11602a0) and the Direction message the platform step sends.
+hook wat_launch afea50
+  callers 12a2c60-12a3040
+  pre  regs
+  pre  melee rcx 0x2b0
+  pre  zero  [rsp+0x28] 0xc
+  pre  dir   [rsp+0x30] 0xc
+hook wat_motion 425ee0
+  callers 12a3070-12a3920
+  post out @rdx 0x20
+hook wat_gtime 28cc750
+  callers 12a3070-12a3920 12989c0-1298be3
+  post regs
+hook wat_grate 28cc700
+  callers 12a3070-12a3920 12989c0-1298be3
+  post regs
+hook wat_129a670 129a670
+  callers 12a3070-12a3920 12989c0-1298be3
+  post regs
+hook wat_plat 3533ae0
+  callers 12a9050-12a91e0
+  pre  pos  r8 0xc
+  pre  prev r9 0xc
+  post out  @rdx 0xc
+hook wat_upd_mat 12a3070
+  pre  regs
+  pre  mat [[rcx+0x10]] 0x40
+hook wat_loc_a 1160180
+  callers 12a28c0-12a2a90 1298330-129841b
+  post id [rax] 4
+hook wat_loc_b 11602a0
+  callers 12a28c0-12a2a90 1298330-129841b
+  post id [rax] 4

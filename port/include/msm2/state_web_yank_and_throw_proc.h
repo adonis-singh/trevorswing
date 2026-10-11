@@ -38,7 +38,6 @@ struct AtProcEnv : AndThrowEnv {
   virtual void MomentumOn(const uint8_t* perk, uint32_t target) = 0;         // 0x1598cc0(perk, target id)
   virtual void StanceSet() = 0;                                              // 0xfbbe60(stance) then 0xfb8c80(stance, 0x200000)
   virtual void MoverSetBits(uint32_t bits) = 0;                              // [[[cache]+0xf8]+0x77c] |= bits
-  virtual void BaseSetup(const uint8_t* entity, uint32_t kind) = 0;          // 0x12a7530(self, entity, kind)
   virtual void SelfVfA8() = 0;                                               // self vf +0xa8()
   virtual void SelfVfB0() = 0;                                               // self vf +0xb0()
   virtual uint8_t* LineEvent(size_t handleOffset) = 0;                       // 0x29bd7b0(&self+off): the line event object (its location is +0x4c), null for none
@@ -52,7 +51,7 @@ struct AtProcEnv : AndThrowEnv {
   virtual bool MsgPresent(const void* msg, int32_t idx) = 0;                 // [msg + 0x410 + idx] != 0
   virtual void HandleInit(uint8_t* handle) = 0;                              // 0x34d2b30(handle)
   virtual uint32_t HandleId(const uint8_t* handle) = 0;                      // *0x34d2e50(handle, &tmp)
-  virtual void BaseHandleMessage(const void* msg) = 0;                       // HeroStateWebYankBase::vf15 0x12a5930
+  virtual void StateMessageApply(AndThrowProc& p, const void* msg, uint8_t flag) = 0;  // 0x3674ba0(self, msg, snap facing flag)
   virtual float GraphTime() = 0;                                             // 0x28cc750(graph, 0)
   virtual float GraphRate() = 0;                                             // 0x28cc700(graph, 0)
   virtual float Call129a670(AndThrowProc& p) = 0;                            // 0x129a670(self)
@@ -73,7 +72,9 @@ struct AtProcEnv : AndThrowEnv {
   virtual void LookPitch(float lo, float hi) = 0;                            // 0x1160da0([[cache]+0x1f8], lo, hi)
   virtual void LookDone() = 0;                                               // 0x1160dc0([[cache]+0x1f8])
   virtual void ExitBase() = 0;                                               // StateProcessorBase::vf13 0x3674a80(self)
-  virtual void Call12a7180() = 0;                                            // 0x12a7180(self)
+  virtual uint32_t LocEntityAt(size_t offset) = 0;                           // *0x11602a0(self+offset, &tmp)
+  virtual void Call1011100(const uint8_t* comp) = 0;                         // 0x1011100(comp)
+  virtual void Call1010230(const uint8_t* comp, uint32_t a, uint32_t b) = 0;  // 0x1010230(comp, a, b)
   virtual void SelfVf138() = 0;                                              // self vf +0x138
   virtual bool HasObjA8() = 0;                                               // [[cache]+0xa8] != 0
   virtual void ObjA8Vf58(uint32_t mask) = 0;                                 // [[cache]+0xa8] vf +0x58(mask)
@@ -103,6 +104,10 @@ void WebYankBaseInit(AndThrowProc& p, AtProcEnv& env);                          
 void WebYankBaseLook(AndThrowProc& p, const AtProcGlobals& g, AtProcEnv& env);                 // vf21 0x12a5990
 void WebYankBaseExit(AndThrowProc& p, AtProcEnv& env);                                         // vf13 0x12a57c0
 void WebYankEntryMessage(AndThrowProc& p, AtProcEnv& env);                                     // 0x12a76f0
+void WebYankBaseSetup(AndThrowProc& p, const uint8_t* entity, uint32_t kind, AtProcEnv& env);   // 0x12a7530 (the entry message by target kind)
+void WebYankBaseLines(AndThrowProc& p, AtProcEnv& env);                                        // 0x12a7180
+void WebYankBaseMessage(AndThrowProc& p, const void* msg, AtProcEnv& env);                     // vf15 0x12a5930 (the Direction field, then 0x119dfd0)
+void HeroStateBaseMessage(const void* msg, AndThrowProc& p, AtProcEnv& env);                   // HeroStateBase::vf15 0x119dfd0
 void WebYankEntryLines(AndThrowProc& p, AtProcEnv& env);                                       // 0x12a6fe0
 
 }  // namespace msm2::state

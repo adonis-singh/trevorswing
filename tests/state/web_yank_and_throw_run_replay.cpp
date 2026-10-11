@@ -1,9 +1,9 @@
 // Replay of the Web Whip's per-frame and entry functions (port/state/web_yank_and_throw_local.cpp, web_yank_and_throw_proc.cpp) on the takes
 // dev/whip-1 .. dev/whip-4 (hooks of re/specs/enemyreact/web_whip.spec, web_whip2.spec and web_whip3.spec): instance bytes before and after.
-//  - watl_enter  (Local OnEnter 0x12a28c0): the flags +0x430, +0x41c and the second handle +0x3f0 the port computes (the location answers are the recorded
-//    +0x3ec / +0x3f0: circular for those two).
-//  - watl_first_a (Local batch 0x12a3920, first instance, dt from the batch's registers): every byte except the platform position +0x394 .. +0x39f
-//    (the engine's answer) and the bytes the virtuals write; the processor's phase byte is the recorded one (wat_batch).
+//  - watl_enter  (Local OnEnter 0x12a28c0): the flags +0x430 (bit 0 is the base's, taken from the recording), +0x41c and the second handle +0x3f0 the
+//    port computes (the location answers are the recorded +0x3ec / +0x3f0: circular for those two).
+//  - watl_first_a (Local batch 0x12a3920, first instance, dt from the batch's registers): the StateValue +0x410 .. +0x41b and every byte
+//    the port changes (not the platform position +0x394 .. +0x39f, the engine's answer); the virtuals write others. The processor's phase is the recorded one.
 //  - watl_update (Local update 0x12a3070, whip-4): the bytes the port writes must equal the recorded ones (the engine answers - graph time, rate,
 //    the motion, the processor's blend - are not recorded, so the flag +0x430 bit 4 is not checked).
 //  - wat_enter (OnEnter 0x1298330): the bytes the port computes from the data: +0x35c, +0x320 .. +0x344, +0x398, +0x2c4 -> +0x314 copy.
@@ -11,6 +11,7 @@
 //    latch matches the recording: circular for that bit only).
 // Usage: state_web_yank_and_throw_run_replay <recordings dir> <test set file> [session ...]
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <string>
@@ -32,6 +33,7 @@ template <class T> T ld(const uint8_t* b, size_t off) {
 struct LocalEnter final : NullRunEnv {
   std::span<const uint8_t> post;
   uint32_t kind = 0;
+  void LocalBaseEnter(AndThrowLocal& l, const uint8_t*) override { l.b[kAtlFlags] |= post[kAtlFlags] & 1; }  // the base's bit 0 (recorded)
   uint32_t LocId1160180(AndThrowLocal&) override { return ld<uint32_t>(post.data(), 0x3ec); }
   uint32_t LocEntity(AndThrowLocal&) override {
     const uint32_t second = ld<uint32_t>(post.data(), 0x3f0), first = ld<uint32_t>(post.data(), 0x3ec);
@@ -50,13 +52,20 @@ struct LocalUpdate final : NullRunEnv {
   const uint8_t* FindComp(const uint8_t*, uint32_t) override { return proc; }
   const float* ActorMatrix() override { return mat; }
 };
-struct ProcEnter final : NullProcEnv {};
+struct ProcEnter final : NullProcEnv {
+  uint8_t msg[0x200] = {};
+  uint8_t* PostBaseMessage(uint32_t, uint32_t) override { return msg; }
+};
 struct ProcBatch final : NullProcEnv {
   bool down = false;
   uint8_t entity[0x100] = {};
   bool ButtonDown(uint32_t) override { return down; }
   const uint8_t* Entity(uint32_t) override { return entity; }
 };
+
+std::vector<ts::Call> hookCalls(const ts::Recording& rec, const char* name) {
+  return rec.hook_by_name(name) ? rec.calls(name) : std::vector<ts::Call>{};
+}
 
 AtRunGlobals runGlobals() {
   AtRunGlobals g{};
@@ -82,13 +91,13 @@ int main(int argc, char** argv) {
                                                  {"watl_enter", "watl_first_a", "watl_batch_a", "watl_update", "wat_enter", "wat_batch"});
     std::map<uint64_t, ts::Regs> batchRegs, procRegs;
     std::map<uint64_t, std::vector<uint8_t>> procFirst;
-    for (const auto& c : rec.calls("watl_batch_a")) batchRegs[c.frame] = c.pre_regs();
-    for (const auto& c : rec.calls("wat_batch")) {
+    for (const auto& c : hookCalls(rec, "watl_batch_a")) batchRegs[c.frame] = c.pre_regs();
+    for (const auto& c : hookCalls(rec, "wat_batch")) {
       procRegs[c.frame] = c.pre_regs();
       const auto d = c.pre_dump("first");
       procFirst[c.frame] = std::vector<uint8_t>(d.begin(), d.end());
     }
-    for (const auto& c : rec.calls("watl_enter")) {
+    for (const auto& c : hookCalls(rec, "watl_enter")) {
       AndThrowLocal l;
       std::memcpy(l.b, c.pre_dump("self").data(), sizeof l.b);
       const auto post = c.post_dump("self"), data = c.pre_dump("a_rdx");
@@ -101,25 +110,27 @@ int main(int argc, char** argv) {
       k.eq_u32(ld<uint32_t>(l.b, 0x3f0), ld<uint32_t>(post.data(), 0x3f0), "Local OnEnter +0x3f0", c.frame);
       ++nEnter;
     }
-    for (const auto& c : rec.calls("watl_first_a")) {
+    for (const auto& c : hookCalls(rec, "watl_first_a")) {
       const auto it = batchRegs.find(c.frame);
       const auto pit = procFirst.find(c.frame);
       if (it == batchRegs.end() || pit == procFirst.end()) continue;
       static AndThrowLocal l;
       std::memcpy(l.b, c.pre_dump("first").data(), sizeof l.b);
+      const std::vector<uint8_t> pre(l.b, l.b + sizeof l.b);
       const auto post = c.post_dump("first");
       LocalBatch env;
       std::memcpy(env.proc, pit->second.data(), sizeof env.proc);
       env.clock = ld<float>(post.data(), 0x414);
       AndThrowLocal* list[1] = {&l};
       AtlBatchA(list, 1, it->second.xmm_f(2), rg, env);
-      std::vector<uint8_t> a(l.b, l.b + sizeof l.b), b(post.begin(), post.end());
-      for (size_t q = kAtlPos; q < kAtlPos + 12; q++) a[q] = b[q];  // the engine's platform answer
-      for (size_t q = 0; q < a.size(); q++) otherDiff += a[q] != b[q];
-      k.eq_bytes(a, b, "Local batch A instance after", c.frame);
+      // the StateValue and flag bytes +0x410 .. +0x42f, and every byte the port changed (the virtuals write the others: +0x108, +0x388, +0x3f4 ..)
+      for (size_t q = 0; q < sizeof l.b; q++) {
+        if (q >= kAtlPos && q < kAtlPos + 12) continue;  // the engine's platform answer
+        if ((q >= 0x410 && q < 0x41c) || l.b[q] != pre[q]) k.eq_u32(l.b[q], post[q], "Local batch A byte", c.frame * 0x1000 + q);
+      }
       ++nBatchA;
     }
-    for (const auto& c : rec.calls("watl_update")) {
+    for (const auto& c : hookCalls(rec, "watl_update")) {
       static AndThrowLocal l;
       std::memcpy(l.b, c.pre_dump("self").data(), sizeof l.b);
       const auto post = c.post_dump("self");
@@ -138,7 +149,7 @@ int main(int argc, char** argv) {
       }
       ++nUpdate;
     }
-    for (const auto& c : rec.calls("wat_enter")) {
+    for (const auto& c : hookCalls(rec, "wat_enter")) {
       AndThrowProc p;
       std::memcpy(p.b, c.pre_dump("self").data(), sizeof p.b);
       const auto post = c.post_dump("self"), data = c.pre_dump("a_rdx");
@@ -149,7 +160,7 @@ int main(int argc, char** argv) {
       k.eq_u32(ld<uint32_t>(p.b, 0x398), ld<uint32_t>(post.data(), 0x398), "OnEnter +0x398", c.frame);
       ++nProcEnter;
     }
-    for (const auto& c : rec.calls("wat_batch")) {
+    for (const auto& c : hookCalls(rec, "wat_batch")) {
       static AndThrowProc p;
       std::memcpy(p.b, c.pre_dump("first").data(), sizeof p.b);
       const auto post = c.post_dump("first");

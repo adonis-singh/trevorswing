@@ -4,7 +4,7 @@
 // components, line events, messages) and engine answers. Every engine call is a logging stub; 0x424bc0 (LinearStep), 0x12a7520-free code and the hero's
 // id 0x29ba730 (the same code as the swing oracle's replacement) run for real / are replaced. The original runs twice with the stack poisoned 0x55 / 0xaa
 // and only the bits both runs agree on are compared (the handle on the stack of the handler before its initialisation).
-// Usage: state_web_yank_and_throw_proc_oracle <recordings> <test set> [cases]   (cases = 9 x the cases of each function)
+// Usage: state_web_yank_and_throw_proc_oracle <recordings> <test set> [cases]   (cases = 13 x the cases of each function)
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -38,7 +38,7 @@ enum Call : uint32_t {
   kLineEvent, kLineQuery, kLineAttach, kRegister, kMsgClass, kLookup, kRead, kPresent, kHandleInit, kHandleId, kBaseMsg, kGraphTime, kGraphRate, k129a670,
   kWamCarry, kButton, kButtonHash, kWamEnd, kWamUserCarry, k11606f0, kVfD0, kVfD8, kVfF0, kVf108, kInitProc, kLookYaw, kLookPitch, kLookDone, kExitBase,
   k12a7180, kVf138, kObjA8, kObj1f8, kGraph28cb, kGraphTag, kRelease, kVf160, kVf148, kObj318, kVf30, kCamOff, kPost, k1032210, kResolve, kVf48, kIsA, kVf158,
-  k29ba570, kHeroId,
+  k29ba570, kHeroId, kApply, k1011100, k1010230,
 };
 
 constexpr int kProcs = 3;
@@ -46,7 +46,7 @@ constexpr int kProcs = 3;
 struct World {
   alignas(16) uint8_t proc[kProcs][0x3a0], cache[0x330], actor[0x100], graph[0x100], entity[0x100], mi[0x318], shot[0x100], wam[0x208], sturdy[0x40], momentum[0x40],
       lineMgr[0x40], lineObj[2][0x80], msg[0x520], postMsg[0x200], data[0xb4], buttons[0x20], objA8[0x20], mover[0x800], cam[0x20], wamUser[0x20], stance[0x20],
-      look[0x20], obj318[0x20], clsDummy[2][0x10], fieldTab[0x20];
+      look[0x20], obj318[0x20], clsDummy[2][0x10], fieldTab[0x20], track[0x40];
 };
 struct Ctx {
   World w;
@@ -54,7 +54,7 @@ struct Ctx {
   int run = 0;
   const void* selfVt[0x80] = {};
   const void* lineVt[0x20] = {};
-  bool hasEntity, hasMi, hasShot, hasWam, hasSturdy, hasMomentum, hasStance, hasGraph, hasObjA8, hasObj1f8, hasObj318, hasMgr, vf160, vf30, isA[2], readOk[8];
+  bool hasTrack, hasEntity, hasMi, hasShot, hasWam, hasSturdy, hasMomentum, hasStance, hasGraph, hasObjA8, hasObj1f8, hasObj318, hasMgr, vf160, vf30, isA[2], readOk[8];
   uint32_t locA, locB, v145;
   float gt, gr, fv;
   bool buttons[8];
@@ -118,6 +118,7 @@ void* find(uint32_t path, const void* cls) {
     case 0xad6ec60: return c.hasShot ? c.w.shot : nullptr;
     case 0xaeadbc0: return c.hasMi ? c.w.mi : nullptr;
     case 0xb21e980: return c.hasMgr ? c.w.lineMgr : nullptr;
+    case 0xb21c410: return c.hasTrack ? c.w.track : nullptr;
   }
   need(false);
   return nullptr;
@@ -137,7 +138,6 @@ MSABI void s_sturdy(void* p) { need(p == c.w.sturdy), val(kSturdy); }
 MSABI void s_momentum(void* p, uint32_t id) { need(p == c.w.momentum), val(kMomentum), val(id); }
 MSABI void s_stanceA(void* s) { need(s == c.w.stance), val(kStanceA); }
 MSABI void s_stanceB(void* s, uint32_t m) { need(s == c.w.stance), val(kStanceB), val(m); }
-MSABI void s_baseSetup(void* self, void* entity, uint32_t kind) { val(kBaseSetup), val(which(self)), val(uint8_t(entity != nullptr)), val(kind); }
 MSABI void s_vfA8(void* self) { val(kVfA8), val(which(self)); }
 MSABI void s_vfB0(void* self) { val(kVfB0), val(which(self)); }
 MSABI void* s_resolve(const uint32_t* h) { return val(kResolve), val(*h), resolve(*h); }
@@ -159,7 +159,9 @@ MSABI bool s_read(uint8_t* msg, uint32_t idx, uint8_t* out, uint32_t size) {
 }
 MSABI void s_handleInit(uint8_t* h) { val(kHandleInit), std::memset(h, 0xee, 8); }
 MSABI uint32_t* s_handleId(const uint8_t* h, uint32_t* out) { val(kHandleId), val(ld<uint64_t>(h)), *out = handleIdOf(h); return out; }
-MSABI void s_baseMsg(void* self, void* msg) { need(msg == c.w.msg), val(kBaseMsg), val(which(self)); }
+MSABI void s_apply(void* self, void* msg, uint32_t flag) { need(msg == c.w.msg), val(kApply), val(which(self)), val(uint8_t(flag)); }
+MSABI void s_1011100(void* o) { need(o == c.w.track), val(k1011100); }
+MSABI void s_1010230(void* o, uint32_t a, uint32_t b) { need(o == c.w.track), val(k1010230), val(a), val(b); }
 MSABI float s_gt(void* g, uint32_t z) { return need(g == c.w.graph), val(kGraphTime), val(z), c.gt; }
 MSABI float s_gr(void* g, uint32_t z) { return need(g == c.w.graph), val(kGraphRate), val(z), c.gr; }
 MSABI float s_129a670(void* self) { return val(k129a670), val(which(self)), c.fv; }
@@ -182,7 +184,6 @@ MSABI void s_lookYaw(void* o, float lo, float hi) { need(o == c.w.look), val(kLo
 MSABI void s_lookPitch(void* o, float lo, float hi) { need(o == c.w.look), val(kLookPitch), val(lo), val(hi); }
 MSABI void s_lookDone(void* o) { need(o == c.w.look), val(kLookDone); }
 MSABI void s_exitBase(void* self) { val(kExitBase), val(which(self)); }
-MSABI void s_12a7180(void* self) { val(k12a7180), val(which(self)); }
 MSABI void s_vf138(void* self) { val(kVf138), val(which(self)); }
 MSABI void s_objA8(void* o, uint32_t m) { need(o == c.w.objA8), val(kObjA8), val(m); }
 MSABI void s_1161330(void* o, uint32_t v) { need(o == c.w.look), val(kObj1f8), val(uint8_t(v)); }
@@ -220,6 +221,7 @@ struct Port final : AtProcEnv {
       case 0xad6ec60: return c.hasShot ? c.w.shot : nullptr;
       case 0xaeadbc0: return c.hasMi ? c.w.mi : nullptr;
       case 0xb21e980: return c.hasMgr ? c.w.lineMgr : nullptr;
+      case 0xb21c410: return c.hasTrack ? c.w.track : nullptr;
     }
     need(false);
     return nullptr;
@@ -278,7 +280,6 @@ struct Port final : AtProcEnv {
   void MomentumOn(const uint8_t*, uint32_t t) override { val(kMomentum), val(t); }
   void StanceSet() override { val(kStanceA), val(kStanceB), val(uint32_t(0x200000)); }
   void MoverSetBits(uint32_t bits) override { put<uint32_t>(c.w.mover + 0x77c, ld<uint32_t>(c.w.mover + 0x77c) | bits); }
-  void BaseSetup(const uint8_t* e, uint32_t kind) override { val(kBaseSetup), val(0), val(uint8_t(e != nullptr)), val(kind); }
   void SelfVfA8() override { val(kVfA8), val(0); }
   void SelfVfB0() override { val(kVfB0), val(0); }
   uint8_t* LineEvent(size_t off) override {
@@ -310,7 +311,7 @@ struct Port final : AtProcEnv {
   bool MsgPresent(const void* msg, int32_t idx) override { return static_cast<const uint8_t*>(msg)[0x410 + idx] != 0; }
   void HandleInit(uint8_t* h) override { val(kHandleInit), std::memset(h, 0xee, 8); }
   uint32_t HandleId(const uint8_t* h) override { return val(kHandleId), val(ld<uint64_t>(h)), handleIdOf(h); }
-  void BaseHandleMessage(const void*) override { val(kBaseMsg), val(0); }
+  void StateMessageApply(AndThrowProc& p, const void*, uint8_t flag) override { val(kApply), val(which(p.b)), val(flag); }
   float GraphTime() override { return val(kGraphTime), val(uint32_t(0)), c.gt; }
   float GraphRate() override { return val(kGraphRate), val(uint32_t(0)), c.gr; }
   float Call129a670(AndThrowProc& p) override { return val(k129a670), val(which(p.b)), c.fv; }
@@ -332,7 +333,9 @@ struct Port final : AtProcEnv {
   void LookPitch(float lo, float hi) override { val(kLookPitch), val(lo), val(hi); }
   void LookDone() override { val(kLookDone); }
   void ExitBase() override { val(kExitBase), val(0); }
-  void Call12a7180() override { val(k12a7180), val(0); }
+  uint32_t LocEntityAt(size_t off) override { return val(kLocEntity), val(int(off)), c.locB; }
+  void Call1011100(const uint8_t*) override { val(k1011100); }
+  void Call1010230(const uint8_t*, uint32_t a, uint32_t b) override { val(k1010230), val(a), val(b); }
   void SelfVf138() override { val(kVf138), val(0); }
   bool HasObjA8() override { return c.hasObjA8; }
   void ObjA8Vf58(uint32_t m) override { val(kObjA8), val(m); }
@@ -379,20 +382,20 @@ float rf(Rng& r) {
 int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Oracle& o = ts::Oracle::get();
-  const int n = argc > 3 ? std::atoi(argv[3]) : 10000000;
+  const int n = argc > 3 ? std::atoi(argv[3]) : 13000000;
   ts::Checker k{"state_web_yank_and_throw_proc_oracle"};
   Rng r(4711);
   const std::pair<uint32_t, const void*> patches[] = {
       {0x29ba730, (const void*)&s_heroId}, {0x28a8970, (const void*)&s_entity}, {0x29bd860, (const void*)&s_find1}, {0x29bea20, (const void*)&s_find2},
       {0x12a4f70, (const void*)&s_baseEnter}, {0x1161030, (const void*)&s_1161030}, {0x1160180, (const void*)&s_loc1160180}, {0x11602a0, (const void*)&s_locEntity},
       {0x145fe00, (const void*)&s_145fe00}, {0x1595e50, (const void*)&s_sturdy}, {0x1598cc0, (const void*)&s_momentum}, {0xfbbe60, (const void*)&s_stanceA},
-      {0xfb8c80, (const void*)&s_stanceB}, {0x12a7530, (const void*)&s_baseSetup}, {0x29bd7b0, (const void*)&s_resolve}, {0x1160220, (const void*)&s_lineQuery},
+      {0xfb8c80, (const void*)&s_stanceB}, {0x29bd7b0, (const void*)&s_resolve}, {0x1160220, (const void*)&s_lineQuery},
       {0x29b9ef0, (const void*)&s_register}, {0x3505f00, (const void*)&s_msgClass}, {0x3093b20, (const void*)&s_lookup}, {0x35051c0, (const void*)&s_read},
-      {0x34d2b30, (const void*)&s_handleInit}, {0x34d2e50, (const void*)&s_handleId}, {0x12a5930, (const void*)&s_baseMsg}, {0x28cc750, (const void*)&s_gt},
+      {0x34d2b30, (const void*)&s_handleInit}, {0x34d2e50, (const void*)&s_handleId}, {0x3674ba0, (const void*)&s_apply}, {0x1011100, (const void*)&s_1011100}, {0x1010230, (const void*)&s_1010230}, {0x28cc750, (const void*)&s_gt},
       {0x28cc700, (const void*)&s_gr}, {0x129a670, (const void*)&s_129a670}, {0x102f710, (const void*)&s_wamCarry}, {0x1056430, (const void*)&s_button},
       {0x381260, (const void*)&s_buttonHash}, {0x1047870, (const void*)&s_wamEnd}, {0x1047b30, (const void*)&s_wamCarry2}, {0x11606f0, (const void*)&s_11606f0},
       {0x119deb0, (const void*)&s_initProc}, {0x1160dd0, (const void*)&s_lookYaw}, {0x1160da0, (const void*)&s_lookPitch}, {0x1160dc0, (const void*)&s_lookDone},
-      {0x3674a80, (const void*)&s_exitBase}, {0x12a7180, (const void*)&s_12a7180}, {0x1161330, (const void*)&s_1161330}, {0x28cb150, (const void*)&s_28cb150},
+      {0x3674a80, (const void*)&s_exitBase}, {0x1161330, (const void*)&s_1161330}, {0x28cb150, (const void*)&s_28cb150},
       {0x28ce990, (const void*)&s_tag}, {0x29bd730, (const void*)&s_release}, {0x32607f0, (const void*)&s_32607f0}, {0x325e720, (const void*)&s_325e720},
       {0x103c0f0, (const void*)&s_camOff}, {0x2a3eea0, (const void*)&s_post}, {0x1032210, (const void*)&s_1032210}, {0x29ba530, (const void*)&s_isA},
       {0x29ba570, (const void*)&s_29ba570},
@@ -418,10 +421,13 @@ int main(int argc, char** argv) {
   auto o_exit = o.fn<MSABI void (*)(void*)>(0x12a57c0);
   auto o_emsg = o.fn<MSABI void (*)(void*)>(0x12a76f0);
   auto o_elines = o.fn<MSABI void (*)(void*)>(0x12a6fe0);
+  auto o_bmsg = o.fn<MSABI void (*)(void*, void*)>(0x12a5930);
+  auto o_bsetup = o.fn<MSABI void (*)(void*, void*, uint32_t)>(0x12a7530);
+  auto o_blines = o.fn<MSABI void (*)(void*)>(0x12a7180);
   static Port port;
   static World start, want[2];
   static const char* names[] = {"OnEnter 0x1298330", "vf15 0x12989c0", "batch 0x1299db0", "step 0x129b110", "step 0x12a7930",
-                                "base init 0x12a4ef0", "base look 0x12a5990", "base exit 0x12a57c0", "entry 0x12a76f0", "entry 0x12a6fe0"};
+                                "base init 0x12a4ef0", "base look 0x12a5990", "base exit 0x12a57c0", "entry 0x12a76f0", "entry 0x12a6fe0", "base msg 0x12a5930", "base setup 0x12a7530", "base lines 0x12a7180"};
   const uint64_t actionClass = strId("HeroStateWebYankAndThrowTargetAction");
   int taken = 0;
   for (int i = 0; i < n; ++i) {
@@ -441,8 +447,8 @@ int main(int argc, char** argv) {
     put<uint16_t>(w.actor + 0x88, r.chance(50) ? 0 : 1);
     put<uint16_t>(w.entity + 0x88, r.chance(50) ? 0 : 1);
     put<uint16_t>(w.mi + 0x88, r.chance(50) ? 0 : 1);
-    c.hasEntity = r.chance(85), c.hasMi = r.chance(70), c.hasShot = r.chance(40), c.hasWam = r.chance(70), c.hasSturdy = r.chance(50), c.hasMomentum = r.chance(50);
-    c.hasStance = r.chance(60), c.hasGraph = (i % 10 == 7) ? r.chance(80) : true, c.hasObjA8 = r.chance(60), c.hasObj1f8 = r.chance(60), c.hasObj318 = r.chance(60), c.hasMgr = r.chance(75);
+    c.hasTrack = r.chance(60), c.hasEntity = r.chance(85), c.hasMi = r.chance(70), c.hasShot = r.chance(40), c.hasWam = r.chance(70), c.hasSturdy = r.chance(50), c.hasMomentum = r.chance(50);
+    c.hasStance = r.chance(60), c.hasGraph = (i % 13 == 7) ? r.chance(80) : true, c.hasObjA8 = r.chance(60), c.hasObj1f8 = r.chance(60), c.hasObj318 = r.chance(60), c.hasMgr = r.chance(75);
     c.vf160 = r.chance(40), c.vf30 = r.chance(50), c.isA[0] = r.chance(60), c.isA[1] = r.chance(60);
     for (bool& b : c.readOk) b = r.chance(70);
     for (bool& b : c.buttons) b = r.chance(25);
@@ -475,7 +481,10 @@ int main(int argc, char** argv) {
     put<uint64_t>(w.msg, c.msgClass);
     for (int q = 0; q < 0x120; q++) w.msg[0x40f + q] = r.chance(60);
     start = w;
-    const int fn = i % 10;
+    const int fn = i % 13;
+    static const uint32_t kinds[] = {0x13, 0xd, 0x5c, 8, 0x12, 0};
+    const uint32_t setupKind = r.chance(70) ? kinds[r.next() % 6] : uint32_t(r.next());
+    uint8_t* setupEntity = r.chance(85) ? w.entity : nullptr;
     const int count = 1 + int(r.next() % 3);
     const float dt = r.chance(80) ? rpos(r) * 0.02f : rf(r);
     uint8_t* olist[kProcs + 1] = {w.proc[0], w.proc[1], w.proc[2], w.proc[0]};
@@ -491,6 +500,9 @@ int main(int argc, char** argv) {
         case 7: o_exit(w.proc[0]); break;
         case 8: o_emsg(w.proc[0]); break;
         case 9: o_elines(w.proc[0]); break;
+        case 10: o_bmsg(w.proc[0], w.msg); break;
+        case 11: o_bsetup(w.proc[0], setupEntity, setupKind); break;
+        case 12: o_blines(w.proc[0]); break;
       }
     };
     for (int run = 0; run < 2; run++) {
@@ -517,6 +529,9 @@ int main(int argc, char** argv) {
       case 7: WebYankBaseExit(*wp[0], port); break;
       case 8: WebYankEntryMessage(*wp[0], port); break;
       case 9: WebYankEntryLines(*wp[0], port); break;
+      case 10: WebYankBaseMessage(*wp[0], w.msg, port); break;
+      case 11: WebYankBaseSetup(*wp[0], setupEntity, setupKind, port); break;
+      case 12: WebYankBaseLines(*wp[0], port); break;
     }
     std::vector<uint8_t> a(sizeof(World)), b(sizeof(World));
     const uint8_t *w0 = reinterpret_cast<const uint8_t*>(&want[0]), *w1 = reinterpret_cast<const uint8_t*>(&want[1]), *wpb = reinterpret_cast<const uint8_t*>(&w);

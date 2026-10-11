@@ -164,7 +164,6 @@ struct NullProcEnv : AtProcEnv {
   void MomentumOn(const uint8_t*, uint32_t) override {}
   void StanceSet() override {}
   void MoverSetBits(uint32_t) override {}
-  void BaseSetup(const uint8_t*, uint32_t) override {}
   void SelfVfA8() override {}
   void SelfVfB0() override {}
   uint8_t* LineEvent(size_t) override { return nullptr; }
@@ -177,7 +176,7 @@ struct NullProcEnv : AtProcEnv {
   bool MsgPresent(const void*, int32_t) override { return false; }
   void HandleInit(uint8_t*) override {}
   uint32_t HandleId(const uint8_t*) override { return 0; }
-  void BaseHandleMessage(const void*) override {}
+  void StateMessageApply(AndThrowProc&, const void*, uint8_t) override {}
   float GraphTime() override { return 0.0f; }
   float GraphRate() override { return 0.0f; }
   float Call129a670(AndThrowProc&) override { return 0.0f; }
@@ -196,7 +195,9 @@ struct NullProcEnv : AtProcEnv {
   void LookPitch(float, float) override {}
   void LookDone() override {}
   void ExitBase() override {}
-  void Call12a7180() override {}
+  uint32_t LocEntityAt(size_t) override { return 0; }
+  void Call1011100(const uint8_t*) override {}
+  void Call1010230(const uint8_t*, uint32_t, uint32_t) override {}
   void SelfVf138() override {}
   bool HasObjA8() override { return false; }
   void ObjA8Vf58(uint32_t) override {}
