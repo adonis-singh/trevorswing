@@ -618,7 +618,8 @@ void GtaWorld::enemies(Vec3 center, float radius, std::vector<WorldEnemy>& out) 
     std::unordered_set<int> struck;
     for (int i = 0; i < cnt; ++i) {
         const Ped e = arr[i];
-        if (e == player || !PED::IS_PED_HUMAN(e) || PED::IS_PED_DEAD_OR_DYING(e, true) || doomed_.count(e)) continue;
+        // A ped the hero's hit killed stays in the fight while its reaction plays (GTA's death comes at its end).
+        if (e == player || !PED::IS_PED_HUMAN(e) || PED::IS_PED_DEAD_OR_DYING(e, true)) continue;
         Vec3 pos = toMsm2(g(ENTITY::GET_ENTITY_COORDS(e, true)));
         pos.y -= kPedOrigin;
         if (length(pos - center) > radius) continue;
