@@ -446,3 +446,6 @@ Held back after looking at each side by side (data/scratch/claude/fb, not delive
 - Asked, not to be built yet (user: "I am just asking, dont acc make em explode yet"): whether a weakened car could
   sometimes explode when struck. Answered that it can (the strike reads the vehicle's health before it zeroes it);
   nothing implemented.
+- The explosion's timing, user: "at landing is good." Decided: a car that was already weakened before the kick is
+  thrown as now and explodes where it comes down. Not built: the user's "dont acc make em explode yet" stands until
+  they say to build it (asked).
