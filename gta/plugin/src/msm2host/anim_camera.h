@@ -1,5 +1,5 @@
 // The finisher's anim camera on the host: MSM2's Camera2::MeleeRelAnimCamera plays one of the move's camera clips (a root track and a start pose, no joints)
-// relative to the hero, blends to it from the follow camera at the move's start and back to the follow camera at the clip event CameraStartBlendOutEvent
+// relative to the hero, blends to it from the follow camera at the move's start and hands back to the follow camera at the clip event CameraStartBlendOutEvent or the clip's end
 // (docs/re/finisher-feel.md sections 9 to 12; dev/finisher-feel-3: five moves, 1228 updates of the mover 0x99b7a0).
 //
 // WHAT IS MSM2'S CODE (ported with exe oracles, port/camera/anim_mover.cpp; checked on the take by tests/camera/anim_mover_replay.cpp and tests/host/finisher_camera_host.cpp):
@@ -24,8 +24,16 @@
 //    the weight is below 1;
 //  - the clip clock is the sum of the scaled frame times; Kill_v13's clip restarts after its end where the others hold their last pose (open: the host holds);
 //  - the look direction 0x9a02f0 is not run (its output is consumed only by 0x99f7c0);
-//  - THE FOLLOW CAMERA keeps updating during the move (MSM2 stops its hook 21 frames in); the blend back goes to it;
-//  - THE BLEND OUT starts at the hero clip's CameraStartBlendOutEvent when the host has it (the caller passes it), else at the clip's end;
+//  - THE FOLLOW CAMERA keeps updating during the move (MSM2's hook 0x999a50 stops when the blend in is over and runs again when the blend back starts; nothing of the follow
+//    camera is shown in between, so the difference is invisible);
+//  - THE BLEND BACK is the follow camera's own activation from the anim camera's last view (HostCamera::activateFrom = 0x105f0e0 / 0x2986790, the machinery the host already uses
+//    for a hand-back from another camera: FollowCameraMover_Activate keeps the previous view's direction and seats the camera behind the hero, then the camera system's node blend
+//    runs over BlendToGameplayTime): dev/finisher-feel-3 shows it, at the frame the follow hook resumes the follow camera's yaw and pitch equal the anim camera's (all five moves, within
+//    1 deg) and its position is 6 to 7.5 m behind the hero looking at him within 8 deg. STAND-IN: the from node is the anim camera's pose at the start of the blend, not moving on with
+//    the clip as MSM2's does (the anim camera keeps updating through the blend: Kill_v13's clip restarts there, A2G's yaw moves 13 deg);
+//  - WHEN the blend back starts is OPEN: MSM2's follow hook resumes (= the blend starts) 0.50 .. 0.60 s of game time before the camera clip's end in four of the five moves of the take and
+//    0.95 s before it in Kill_Air_To_Ground_v1, and 0.18 .. 0.31 s before the hero clip's CameraStartBlendOutEvent where the clip has one (Kill_v13, A2G; Heavy_v1, v25, v23 have none);
+//    the host starts it at that event if the clip has one, else at the camera clip's end (later than MSM2's);
 //  - NO LENS KICK: CombatCameraHitEffects' FOV changes and the camera shake of the impact are not applied (the take's lens rose to 85.8 deg at 4491).
 #pragma once
 #include <algorithm>
@@ -394,7 +402,7 @@ private:
     const char* unsupported_ = nullptr;
 };
 
-// One anim camera: its clip, the blend with the follow camera and the pose, a frame at a time.
+// One anim camera: its clip, the blend in from the follow camera and the pose, a frame at a time. The blend back is the follow camera's: frame() reports it once (takeHandBack) and ends.
 class HostAnimCamera {
 public:
     using Settings = HostAnimCameraSettings;
@@ -421,13 +429,14 @@ public:
     }
 
     bool active() const { return active_; }
-    // The shown camera and lens (radians) after this frame's frame(); only meaningful while active().
+    // The shown camera and lens (radians) after this frame's frame(); meaningful for the frame that ended the camera too.
     const msm2::Mat4& view() const { return shown_.m; }
     float fov() const { return shown_.fov; }
     // The anim camera's own pose and clip time (the take's camera actor transform, for the test).
     const msm2::Mat4& pose() const { return pose_; }
     float clipTime() const { return mover_.clipTime(); }
-    float blendWeight() const { return phase_ == Phase::In ? weightIn_ : phase_ == Phase::Out ? weightOut_ : 1.0f; }
+    float blendWeight() const { return phase_ == Phase::In ? weightIn_ : 1.0f; }
+    const Settings& settings() const { return set_; }
     const AnimCameraMoverHost& mover() const { return mover_; }
     AnimCameraMoverHost& mover() { return mover_; }
 
@@ -438,16 +447,25 @@ public:
         phase_ = Phase::In;
         active_ = !track_.empty();
         blendStarted_ = false;
-        outStarted_ = false;
         outRequested_ = false;
+        handBack_ = false;
     }
-    // Starts the blend back to the follow camera (the hero clip's CameraStartBlendOutEvent).
+    // Starts the blend back to the follow camera (the hero clip's CameraStartBlendOutEvent, or the move ending).
     void startBlendOut() { outRequested_ = true; }
     void end() { active_ = false; }
+    // True once, on the frame the anim camera ends in a blend back: node is the view it ends on (the follow camera is to be activated from it, over blendTime seconds:
+    // HostCamera::activateFrom(node, 0, blendTime, world), the camera system's hand-back); that frame still shows the anim camera.
+    bool takeHandBack(msm2::camera::CameraNode* node, float* blendTime) {
+        if (!handBack_) return false;
+        handBack_ = false;
+        *node = shown_;
+        *blendTime = set_.blendOut;
+        return true;
+    }
 
     // One frame: realDt the frame's real time (the camera system's blends run on it: the take's blend in is 21 frames also while the world slows),
-    // scaledDt the game's (scaled) frame time (the clip's clock), anchor the mover's anchor X (stand-in: the hero's yaw-only matrix), hero the hero's transform, follow the follow camera's shown view and lens
-    // (radians). The clip clock advances first (the take's first update is at clip time dt).
+    // scaledDt the game's (scaled) frame time (the clip's clock), anchor the mover's anchor X (MSM2's synced anchor of the hero, or the hero's yaw-only matrix), hero the hero's transform,
+    // follow the follow camera's shown view and lens (radians). The clip clock advances first (the take's first update is at clip time dt).
     void frame(float realDt, float scaledDt, const msm2::Mat4& anchor, const msm2::Mat4& hero, const msm2::Mat4& followView, float followFov) {
         if (!active_) return;
         mover_.update(scaledDt, realDt, anchor, hero);
@@ -481,49 +499,28 @@ public:
             weightIn_ = blend_.duration > 0 ? std::min(blend_.elapsed / blend_.duration, 1.0f) : 1.0f;
             shown_ = blend_;
             if (full) phase_ = Phase::Hold;
-        } else if (phase_ == Phase::Hold) {
+        } else {
             shown_ = to_;
-            if (outRequested_ || mover_.clipTime() >= track_.duration()) beginOut();
         }
-        if (phase_ == Phase::Out) {
-            // The anim camera is the blend's from node (moving with the clip, then held); the follow camera is its to node.
-            outFrom_ = to_;
-            outTo_ = from_;
-            blend_.from = &outFrom_;
-            blend_.to = &outTo_;
-            blend_.dt = outStarted_ ? realDt : 0.0f;
-            outStarted_ = true;
-            const bool full = msm2::camera::CameraBlend_Update(blend_);
-            weightOut_ = blend_.duration > 0 ? std::min(blend_.elapsed / blend_.duration, 1.0f) : 1.0f;
-            shown_ = blend_;
-            if (full) {
-                phase_ = Phase::Done;
-                active_ = false;
-            }
+        if (phase_ == Phase::Hold && (outRequested_ || mover_.clipTime() >= track_.duration())) {
+            handBack_ = true;
+            phase_ = Phase::Done;
+            active_ = false;
         }
     }
 
 private:
-    enum class Phase { In, Hold, Out, Done };
-    void beginOut() {
-        phase_ = Phase::Out;
-        blend_ = {};
-        blend_.m = blend_.pose = shown_.m;
-        blend_.fov = shown_.fov;
-        blend_.duration = set_.blendOut;
-        blend_.flags = 0x81;
-        blend_.easeIn = blend_.easeOut = 1.0f;
-    }
+    enum class Phase { In, Hold, Done };
 
     CameraClipTrack track_;
     AnimCameraMoverHost mover_;
     Settings set_;
     msm2::Mat4 pose_{};
     Phase phase_ = Phase::Done;
-    bool active_ = false, blendStarted_ = false, outRequested_ = false, outStarted_ = false;
-    float weightIn_ = 0, weightOut_ = 0;
+    bool active_ = false, blendStarted_ = false, outRequested_ = false, handBack_ = false;
+    float weightIn_ = 0;
     float followNear_ = 0.1f, followFar_ = 5000.0f;
-    msm2::camera::CameraNode from_{}, to_{}, outFrom_{}, outTo_{}, blend_{}, shown_{};
+    msm2::camera::CameraNode from_{}, to_{}, blend_{}, shown_{};
 };
 
 }  // namespace msm2host

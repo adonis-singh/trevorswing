@@ -1384,6 +1384,11 @@ private:
         animCam_.frame(real, rawStepDt_, anchor, moved, cam_, viewFov_);
         cam_ = camRendered_ = animCam_.view();
         viewFov_ = animCam_.fov();
+        // The blend back: the follow camera is activated from the anim camera's last view (as for any hand-back from another camera, 0x105f0e0 -> 0x2986790) and the camera system's
+        // node blend carries the view to it over BlendToGameplayTime. This frame still shows the anim camera; the next frame's camera_.view() is the start of the blend.
+        msm2::camera::CameraNode last;
+        float blendTime = 0.0f;
+        if (animCam_.takeHandBack(&last, &blendTime)) camera_.activateFrom(last, 0.0f, blendTime, camWorld_);
     }
     void startAnimCamera(const HostWam::CameraStart& cs) {
         if (!cs.force) return;
