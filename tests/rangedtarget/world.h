@@ -164,6 +164,11 @@ inline void RandomizePicks(Rng& r, int32_t aimMode) {
   Both<float>(0xe5a8, r.chance(20) ? 0.0f : r.f(0, 90));
   Both<float>(0xa020, r.f(-3, 3));
   Both<float>(0xa024, r.f(-3.5f, 3.5f));
+  if (r.chance(6)) Both<float>(0x9fec, r.chance(60) ? 0.7f : std::nextafter(0.7f, r.chance(50) ? 0.0f : 1.0f));  // the 0.7 stick threshold of the thrown pick
+  if (r.chance(8)) {  // the band edges of the angle blend equal to the angle exactly (0xe5a4 is the band, +-)
+    const sf deg = sf(get<float>(scene.proc[0] + 0xa024)) * sf(FloatFromBits(0x42652ee0));
+    Both<float>(0xe5a4, r.chance(50) ? float(deg) : float(-deg));
+  }
   Both<float>(0xa118, r.f(0, 20));
   Both<float>(0xa11c, r.f(0, 20));
   Both<float>(0xa170, r.f(0, 4));

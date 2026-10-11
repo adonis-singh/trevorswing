@@ -158,10 +158,10 @@ inline void Scene::Randomize(Rng& r, int nq) {
     for (int o = 0; o < 2; ++o) put<float>(p + rt::off::kOcclusionAmounts + (size_t(k) * 2 + o) * 4, r.chance(60) ? 0.0f : r.f(0, 1.2f));
   }
   put<uint32_t>(p + rt::off::kTargetMask, r.chance(15) ? 0 : uint32_t(r.next()));
-  p[rt::off::kQueryCount] = uint8_t(nq);
+  p[rt::off::kQueryCount] = uint8_t(nq > 0x80 ? 0x80 : nq);  // stage 8's bias records cover 0x80 queries
   for (int j = 0; j < 0xc0; ++j) {
     uint8_t* q = p + rt::off::kQueries + size_t(j) * rt::kQueryStride;
-    q[0] = uint8_t(r.u(0x80));  // indexes the bias records filled above
+    q[0] = uint8_t(r.chance(80) ? j & 0x7f : r.u(0x80));  // the query's own index: it addresses the bias records filled above
     q[1] = uint8_t(r.u(kCandidates));
     put<int16_t>(q + 2, int16_t(r.chance(70) ? r.u(3) : r.next()));
     put<uint16_t>(q + 4, uint16_t(r.chance(40) ? r.next() : r.chance(50) ? 0x1fffu : 1u << r.u(13)));

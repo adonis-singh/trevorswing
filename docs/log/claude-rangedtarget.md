@@ -30,6 +30,10 @@ fake objects) and compares the byte image / outputs / call logs. Every oracle: 1
 | pick setups (stick / directed / latched stick / narrow) | 0x10e2110 / 0x10e24e0 / 0x10e28a0 / 0x10e2c10 | setup.cpp | rangedtarget_setup_oracle | ~2,000,000 each per 4M cases (record bytes + return) | 0 | 12 / 12 |
 | aim view line | 0x10e34c0 | aim_view.cpp | rangedtarget_aim_view_oracle | 2.2M per 2.2M cases (record + return + image) | 0 | 5 / 6 real (+1 equivalent) |
 | aim-view pick setup | 0x10e1f90 | aim_view.cpp | rangedtarget_aim_view_oracle | 2.2M | 0 | (same run) |
+| aim-view score callback | 0x10dfbc0 | score.cpp | rangedtarget_score_oracle | 2.0M per 1.0M aim-view cases (score, flag, the rewritten record) | 0 | 31 / 31 real (+8 comparison-only operand orders, equivalent) |
+| setup toward a target | 0x10e2f40 | setup.cpp | rangedtarget_setup_oracle | 2.0M per 1.0M cases (record, return, processor, call log) | 0 | 16 / 16 real (+1 equivalent) |
+| pick by setup (switch) | 0x10d8bf0 | pick.cpp | rangedtarget_pick_setup_oracle | 4.0M per 1.0M cases (record, out words, return, processor, call log); setups, best entry and callbacks run for real | 0 | 14 / 14 |
+| per-type pick driver | 0x10da470 | driver.cpp | rangedtarget_pick_driver_oracle | 2.0M per 1.0M cases (processor + call log), 2 seeds | 0 | see 10-11 third round |
 | collider slot open | 0x10d2330 | requests.cpp | rangedtarget_requests_oracle | ~4.7M per 2.6M cases (images, return, log, map) | 0 | 6 / 8 (+1 equivalent) |
 | stage 6 collider requests | 0x10e38c0 | requests.cpp | rangedtarget_requests_oracle | ~3.1M per 2.6M cases | 0 | (same run) |
 
@@ -161,3 +165,41 @@ Reruns: build/tests/rangedtarget/rangedtarget_config_test (needs ~/Games/MSM2) a
 
 Host interface additions: the host builds the selection with `rt::LoadSelection(archives)` once (keep the SelectionConfig alive; the processor's +0x9eb0 points at `selection()`), and for
 the aim-view picks supplies the four view-cone floats (0x99e78f0 ..) from MSM2's settings; `rt::ViewLine` needs only the processor image.
+
+
+## 10-11 (third round, claude) Pick driver chain and stage 9
+
+Round goal (lead): step 1 of the order (0x10dfbc0 -> 0x10e2f40 -> 0x10d8bf0 -> 0x10da470 -> 0x10dce10 -> 0x10dc6d0), then as much of step 2 as the budget allowed.
+Done: step 1 complete, plus stage 9 (0x10e4e90) and the takedown pick 0x10dc620. Not started beyond reading: 0x10e1bd0, 0x10e1730, 0x10d8de0, stages 1 .. 5, 7, 8
+(stage 8 0x10e43e0 was read: the call to 0x1450678d0 in it is MSVC's vector constructor iterator (array, 0x20, 3, ctor 0x10d9710), not a sort), the other callbacks, the
+collider / resolver, 0x1049290 and the whole-pipeline oracle.
+
+Method notes (new infrastructure, all under tests/rangedtarget):
+- `scene.h`: a random coherent scene (both sides' processor images, the native selection config with every dynamic array in both pointer forms, candidates and
+  queries that refer to each other, hero / camera / stick state, fake actors). `world.h`: the logging stubs patched into the exe for the engine calls (0x28a8970,
+  0x29bd7b0, 0x378800, 0x36b0b70, 0x14144e4f0), the port's `Engine` answering the same calls from the same data, `RandomizePicks` (stage 9's inputs) and
+  `RandomizeGlobals` (the exe's debug globals set in the image and in `PickGlobals`). Both sides log every call and the logs are compared.
+- Lesson (cost two crashes): the original's CRT powf (Wine ucrtbase) calls the unimplemented import IsBadStringPtrA when its result overflows ("pe: unresolved import called"):
+  a scene whose scores reach ~1e22 kills the run. Causes found: a pick record whose +0x7b (instance type index) is out of range (reads garbage exponents), and bias records read
+  past the 0x80 the scene had filled (`+0xcc00 + 0x18 q[0]` with q[0] up to 0xc0 ran into the pick records stored at +0xd898). The scene now keeps both in range.
+  q[0] of a query is its own index j (stage 8 accumulates the biases per query at +0xcc00 + 0x18 j; its memset covers 0x80 of them, so the original cannot have more than
+  0x80 queries with biases: the scene keeps at most 0x80 queries).
+
+Findings (ports vs the earlier recon):
+- 0x10dfbc0 reads the query's second point (+0x14 .. +0x1c), screen position (+0x20 / +0x24) and weight (+0x28), calls ViewLine (0x10e34c0, which rewrites the record's view line)
+  with `force` = (candidate flag bit 7 and not bit 3), measures the angle against the pick direction in degrees (+45 behind the aim line), applies the candidate's rating
+  (+0x22b0 + 0xd0 i + 0x10 type: a, b, c, d) when record bit 0 is set, and scores either by the blend of the selection's +0x4e8 .. +0x4f4 (global byte 0x99e7970 set) or
+  0.9 * LinearStep(angle) + 0.1 * LinearStep(distance, 0, 100). Rejects: +0x1001c (no view line / weight), +0x10018 (outside the cone and not forced), +0x10024 (other forced
+  target), +0x10010 (hard range), +0x10014 (outside the angle).
+- 0x10e2f40 (kind 5) normalizes the 3D direction itself (0x10e2110 and its siblings take it from the caller), does not adopt a stick instance type, and fixes both angle limits
+  to 180 degrees and the confidence to 1.
+- 0x10d8bf0 (the switch): the first argument is a pointer to the processor pointer; kinds 1 / 2 are the stick setup with flag 0 / 1, kind 4 is the toward-target setup (handle
+  slot +0x9fa4, return value 0 even when it picked), kinds 5 / 7 the directed setup with flag 1 / 0, kind 6 the directed setup (flag 1) then, when it found nothing, the stick
+  direction +0xa040 (flag 0); the six callers' flag byte goes into record bit 0.
+- 0x10da470's fifth argument is 1 in the only caller (stage 9); mode 2 (0x10e1bd0) belongs to the aim-mode picks. Its second record is the aim-view pick; the better of the two
+  (a pick with a handle beats none; with the stick held the first record wins) is stored. One instruction-level detail the decompilation hides: 0x10da470's local flag `b ^ 1` is a
+  byte (the callers pass 0 / 1, the port keeps the byte).
+- 0x10dc6d0 uses three engine calls (held target actor, bone position, stick off a base angle) and the stick turn 0x10d9780 (dormant unless the class flag 0xb222651 is set;
+  the oracle sets it both ways).
+
+Reruns (all from the worktree, `ulimit -c 0` first): build/tests/rangedtarget/<oracle> 1000000 <seed>; counts below are per 1,000,000 cases unless stated.

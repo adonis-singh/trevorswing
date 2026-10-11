@@ -118,7 +118,7 @@ handle) through the resolver of the aim manager (0x1048510, `[cache+0x128]`, slo
 | 6 | 0x10e38c0 | 0x1a3 | per candidate: the **collider request flags** (0xf / 0xa00f / 0x40 / 0x2000 / 0xa0 / 0x80 ...) from the valid-type word, passed to 0x10d2330 which opens (or finds, hash map +0x2b590) the candidate's collider slot and ORs the flags into slot +0x5c; the slot index goes to candidate +0x28 | 0x10d2330 |
 | 7 | 0x10e7760 | 0x977 | per candidate: the hero-relative targeting gates (EngineCos of the hero's yaw cones +0x130 / +0x138, LinearStep of +0x9f94), the weak "can still see" state from the collider results (candidate flags), the active-finisher / skin cases (component 0x14c241da0) | |
 | 8 | 0x10e43e0 | 0xaad | clears +0xcbf8 (0xc00), loops the per-type bias tables (`0x1f6bb50(cfg+0xd8, i)`: PerActionData), sorts (0x10d9710 comparator over 0x20-byte entries) candidates for the horizontal screen bias, writes the per-candidate bias records (+0xcbf8 + 0x18 i: three floats) | |
-| 9 | 0x10e4e90 | 0x2a6 | copies the 13 result slots down, clears +0xd898, then the per-type picks: aim mode 1 -> 0x10daec0 only; aim mode 2 -> 0x10dba30; otherwise **0x10da470**(proc, type, ...) for types 0, 1, 3 (and 5, 7, 10, 11, 12, 8, 9) with the gadget-mode flag byte, 0x10dce10 (type 2), 0x10dc6d0 (type 4), 0x10dc620 (type 6). The aim-mode picks additionally set the `0xdc18` record, `0x10dd840`, and end in 0x10e1020 | 0x10da470, 0x10daec0, 0x10dba30, 0x10dc620, 0x10dc6d0, 0x10dce10 |
+| 9 | 0x10e4e90 | 0x2a6 | (P: ported, rangedtarget_pick_all_oracle) copies the 13 result slots down, clears +0xd898, then the per-type picks: aim mode 1 -> 0x10daec0 only; aim mode 2 -> 0x10dba30; otherwise **0x10da470**(proc, type, ...) for types 0, 1, 3 (and 5, 7, 10, 11, 12, 8, 9) with the gadget-mode flag byte, 0x10dce10 (type 2), 0x10dc6d0 (type 4), 0x10dc620 (type 6). The aim-mode picks additionally set the `0xdc18` record, `0x10dd840`, and end in 0x10e1020 | 0x10da470, 0x10daec0, 0x10dba30, 0x10dc620, 0x10dc6d0, 0x10dce10 |
 
 The batch hook 0x10d83b0 runs **0x10e5eb0** (the occlusion pass, 0x87b bytes) every frame when the pipeline is enabled; it follows
 stages 5..6 of the previous frame's pipeline (the query list it reads is the one stage 5 built): ported, see below.
@@ -215,3 +215,20 @@ Facts the ports fixed:
 - Dynamic arrays in the native config layout are `{u64 pointer-or-negative-offset; u32 count at +8}` (0x3098730); the processor reads InstanceTypeData
   (+0x4b8, 0x50), PerActionData (+0x4c8, 0x20), AngleRegions (+0xe0, 0x18) and AngleConfidenceRegions (+0xf0, 0x10) of the selection config this way.
 - The stick turn 0x10d9780 is dormant in the shipped image: its class flag (byte 0xb222651) is 0.
+- Stage 9 (0x10e4e90, P): shifts the 13 result slots (+0xe3f8, 0xc bytes each) one slot array up (+0xe494 = the previous frame's), zeroes them and the 0xb60 bytes of
+  pick records (+0xd898), then (aim mode +0xa0f4 not 1 / 2) runs, in this order: 0x10da470 for type 0 (a = 0, b = 1), type 1 (a = !(f >> 1 & 1), b = f >> 1 & 1 with f = byte
+  +0x1000c), 0x10dce10 (type 2 reuses type 1's pick), type 3 (a, b), 0x10dc6d0 (type 4), type 5 (a = b = 1), 0x10dc620 (type 6), types 7, 10, 11, 12, 8, 9 (a, b); the fifth argument
+  (`mode`) is always 1, so the aim-mode setup 0x10e1bd0 is reached only from the aim-mode picks (callers: 0x10daec0, 0x10dba30, 0x10dc620 with aim mode 1). Aim mode 1 runs 0x10daec0 and
+  2 runs 0x10dba30, each followed by 0x10dc6d0.
+- The per-type pick driver 0x10da470 (P): modes +0xd7f8 / +0xd82c (+4 type; the debug globals 0x99e7974 / 0xb223088 / 0xb22308c override them for one type) pick how the stick and
+  held directions (+0xa040, +0xa058) are searched (0x10d8bf0 kinds 1..7); the narrow stick picks (+0xa028 when +0xa068 bit 1, +0xa04c when bit 0, both through 0x10e2c10)
+  run first; a second record is built by the aim-view setup 0x10e1f90 (mode 1) and the better result (a handle beats none; with a stick held the first record wins) is
+  stored at +0xd898 + 0xe0 type / +0xe3f8 + 0xc type. The latched stick pick 0x10e28a0 runs when the mode at +0xd860 + 4 type is 1 and the second pick found nothing.
+- 0x10dfbc0 (P) is the one score callback that writes the pick record: its ViewLine call overwrites the record's view line (+0x38 .. +0x64); 0x10e1f90 installs it.
+- Score callbacks are stored in the records as their exe addresses (0x1410e0190 general, 0x1410e0c40 aim mode, 0x1410dfbc0 aim view); the port stores the same values
+  (`rt::callback`), so records compare byte for byte with the original's.
+- 0x10dc6d0 (P) reads the held thrown-object state at +0xe530 .. +0xe5a8 (handle +0xe568 / joint +0xe56c, held direction +0xe558, view direction +0xe54c, cone angle +0xe578 /
+  +0xe57c, limits +0xe580 / +0xe584, weights +0xe58c / +0xe590, timers +0xe538 / +0xa000 as doubles, flag bytes +0xe564 / +0xe594 / +0xe595 / +0xe5a0). Engine calls: the actor of the
+  held handle (0x28a8970), its bone position (0x36b0b70) and the stick direction off a base angle (0x14144e4f0).
+- The per-candidate bias records the score callbacks add (selection +0xcc00 + 0x18 q[0]) belong to stage 8's output for up to 0x80 candidates (+0xcbf8 .. +0xd7f8); q[0] of a
+  query is a candidate-side index below 0x80.
