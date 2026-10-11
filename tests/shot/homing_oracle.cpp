@@ -270,13 +270,24 @@ int main(int argc, char** argv) {
     } else {
       c.shotPos = r.chance(10) ? Vec3{pick(r), pick(r), pick(r)} : mostly(r, 100.0f);
     }
+    // a NaN storm: NaNs of different payloads and signs in some inputs, for the operand-order (payload) differences
+    float dtStorm = dt;
+    if (r.chance(6)) {
+      auto nan = [&]() { return bits(uint32_t(0x7fc00000u | (r.next() & 0x3fffffu) | (r.chance(50) ? 0x80000000u : 0u))); };
+      auto maybe = [&](float& f) { if (r.chance(40)) f = nan(); };
+      maybe(dtStorm);
+      for (float* f : {&c.travel.x, &c.travel.y, &c.travel.z, &m->velocity.x, &m->velocity.y, &m->velocity.z, &m->flightTime, &m->speedScale, &m->breakoffAngle,
+                       &m->turnRate, &m->offCameraTime, &c.shotPos.x, &c.shotPos.y, &c.shotPos.z})
+        maybe(*f);
+      if (r.chance(50)) for (float* f : {&c.matrix.r[0].x, &c.matrix.r[1].y, &c.matrix.r[2].z, &c.matrix.r[3].x}) maybe(*f);
+    }
     std::memcpy(mp, c.motion, sizeof mp);
     const Vec3 vel0 = m->velocity;
     const uint8_t hit0 = m->autoHit;
-    o_fn(c.motion, dt);
+    o_fn(c.motion, dtStorm);
     HomingMotion pm;
     std::memcpy(&pm, mp, sizeof pm);
-    HomingStep(pm, dt, port);
+    HomingStep(pm, dtStorm, port);
     std::memcpy(mp, &pm, sizeof pm);
     k.eq_bytes(c.log[0], c.log[1], "0x3624b50 calls", i);
     k.eq_bytes({mp, sizeof mp}, {c.motion, sizeof c.motion}, "0x3624b50 motion", i);
