@@ -132,6 +132,11 @@ int main(int argc, char** argv) {
       put<uint64_t>(w.owner, uint64_t(w.actorObj));
       w.actorObj[0x5f] = 0;
     }
+    if (which == kHostPick) {
+      // the first participant's component sometimes does not resolve, and the owner's own participant id is in the list
+      if (r.chance(30)) m.part[0].handle |= 0x100;
+      if (r.chance(70)) m.part[r.below(3)].id = EntityView{w.owner}.ParticipantId();
+    }
     if (which == kQueueEvent) {
       s.reset();
       FillEvent(w.evobj, 1);

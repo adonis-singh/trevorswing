@@ -100,6 +100,8 @@ inline void setup(Rng& r) {
     e.time = pick(r, -0.5f, 1.8f);
   }
   m.c88 = r.chance(25) ? -1.0f : pick(r, -0.5f, 1.8f);
+  for (auto& e : m.events)
+    if (r.chance(20)) e.time = m.c88;
 }
 
 }  // namespace sam

@@ -163,6 +163,7 @@ inline float TimeAnswer() {
   Script& s = S();
   const uint64_t a = s.ans(kLayerTime);
   if ((a & 31) == 0) return __builtin_bit_cast(float, uint32_t(a >> 8));
+  if ((a & 0x3e0) == 0) return 0.05f;  // the exact boundary 0x36a1ef0 tests
   return -0.5f + 2.5f * float((a >> 40) * 0x1p-24);
 }
 inline Mat4 JointAnswer() {
