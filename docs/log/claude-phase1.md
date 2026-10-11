@@ -143,3 +143,32 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
   1, 2, 3. The ender's ped gets MSM2's fly-back follow-up now (enemy_picks 8a175c3d BotReactFlyBackNodeDef, one per
   ender). The run-to-run difference follows when the presses land; not traced further.
 - Tools: `evt wam_start` also prints the picker's move handles with their combo depths; ctl `one_hit 0|1`.
+
+## 2026-10-11 (4) the RB web shooter in the host, first cut
+
+gta/plugin/src/msm2host/webshooter.{h,cpp} (HostWebShooter), Move::WebFire. MSM2's own code on the hero: HTM +0x688
+TransitionWeapon and +0x690 (weapon_fire_tm.cpp), HeroStateStationaryFire and its Local (stationary_fire.cpp: OnEnter,
+CheckTransitions, the batches, the Update message's yaw / pitch through the processor's vf15 into the graph's blend
+variables, OnExit), the weapon manager's words (weapon_manager.cpp), the shared ground window 0x11a0420 for a driver
+that is no melee driver (kickcheck DriverGroundWindow; the melee windows' +0x688 now asks the weapon too) and
+HomingShotMotion vf53 on each shot. The config is the install's (SwingAnim::webShooterConfig).
+
+Stand-ins, each named STAND-IN where it is: the weapon between the RB press and the hero state (vf22, IdleReady /
+Firing, vf43, the recharge: not ported), the shot's creation, move and segment test, the aim tracker's yaw / pitch,
+the ranged target, the shot's look (a line per frame's segment), and the target's side (World::webPed in world.cpp:
+status adds up, 30 = webbed for 4 s, a ragdoll or held against a wall within 2.5 m). HeroStateAirFire is not hosted:
+RB in the air does nothing.
+
+Checked in the kept game (combat_check.py --button RB --dist 7; sheets looked at):
+- webfire-3 (5 taps 0.5 s apart): idle 2 frames, stationary_fire 447; Trevor steps into the aim stance
+  (Stand_ToAimMode 0x1622dd14, then Dual_Aim_Full 0x21fdeac3 as the processor's batch restores it), the ped 7 m ahead
+  is knocked by the shots. He stays in the stance: in dev/webshot-3 Peter stays in HeroStateStationaryFire 241 frames
+  until the driver moves him and 850 frames while it stands.
+- webfire-5 (5 taps 0.4 s apart): a passer-by nearer than the spawned ped takes the shots and lies webbed after three.
+- webfire-6 (2 taps, then the stick forward 1.5 s): stationary_fire 75 frames, run 97, idle: the window's Run takes him
+  out, as the take's HeroStateRun after the fire.
+Found on the way: the window's TM +0x688 re-enters HostWebShooter inside its check; the running call's frame is kept
+(Impl::Use). No fatal in the three runs.
+
+Not checked yet: a target off to the side (the yaw's sign), the wall hold, the charged shot (not implemented), the
+shot's emitter point against MSM2's.

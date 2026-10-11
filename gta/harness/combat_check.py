@@ -30,6 +30,7 @@ def main() -> None:
     ap.add_argument("--vehicle", help="a vehicle model spawned across his path 3 m ahead (the hero's strike throws it)")
     ap.add_argument("--button", default="X", help="the button pressed (X the melee, RB the web shooter)")
     ap.add_argument("--dist", type=float, default=1.6, help="metres from Trevor to the peds")
+    ap.add_argument("--walk", type=float, default=0.0, help="seconds of stick forward after the presses")
     a = ap.parse_args()
     out = Path(os.environ["TS_SESSION_DIR"])
     g.send("play 1")  # a fatal hands Trevor back (evt fatal_handback) instead of ending the game
@@ -77,6 +78,13 @@ def main() -> None:
         while time.time() < end:
             poll()
             time.sleep(0.05)
+    if a.walk:
+        g.send("pad ly=1")
+        end = time.time() + a.walk
+        while time.time() < end:
+            poll()
+            time.sleep(0.05)
+        g.send("pad off")
     end = time.time() + 4.0
     while time.time() < end:
         poll()
