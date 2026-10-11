@@ -99,6 +99,8 @@ struct Stats {
     double pm = 0, p9 = 0, pw = 0, rm = 0, r9 = 0, rw = 0;
     double hostMax = 0, takeMax = 0, takeMed = 0, hostAngMax = 0, takeAngMax = 0, takeAngMed = 0;
     double anchorPos = 0, anchorYaw = 0;
+    size_t lensExact = 0;
+    double lensMed = 0, lensWorst = 0;  // the mover's +0x294 (the clip's lens, radians) against the take's, per update
     std::string view, takeView;  // per update: '#' the hero is in the camera's view, '.' not (host's, take's)
 };
 
@@ -140,7 +142,7 @@ Stats Run(const Move& mv, const CameraClipTrack& track, const HostAnimCameraSett
     };
     cam.begin(track, settings, rayFn);
     Stats st;
-    std::vector<double> posErr, rotErr, takeStep, hostStep, takeAng, hostAng;
+    std::vector<double> posErr, rotErr, takeStep, hostStep, takeAng, hostAng, lensErr;
     msm2::Mat4 prevTake{}, prevHost{};
     bool havePrev = false;
     for (uint64_t f = f0; f <= f1; ++f) {
@@ -182,6 +184,7 @@ Stats Run(const Move& mv, const CameraClipTrack& track, const HostAnimCameraSett
             havePrev = false;
             continue;
         }
+        lensErr.push_back(std::fabs(double(cam.mover().mover().at<float>(0x294)) - double(ts::at<float>(mupdAt.at(f)->post_dump("self"), 0x294))));
         posErr.push_back(Dist(got.r[3], want.r[3]));
         rotErr.push_back(Angle(got, want));
         ++st.n;
@@ -201,6 +204,8 @@ Stats Run(const Move& mv, const CameraClipTrack& track, const HostAnimCameraSett
     }
     st.pm = Percentile(posErr, 0.5), st.p9 = Percentile(posErr, 0.9), st.pw = Percentile(posErr, 1.0);
     st.rm = Percentile(rotErr, 0.5), st.r9 = Percentile(rotErr, 0.9), st.rw = Percentile(rotErr, 1.0);
+    st.lensExact = size_t(std::count(lensErr.begin(), lensErr.end(), 0.0));
+    st.lensMed = Percentile(lensErr, 0.5), st.lensWorst = Percentile(lensErr, 1.0);
     st.takeMax = Percentile(takeStep, 1.0), st.hostMax = Percentile(hostStep, 1.0), st.takeMed = Percentile(takeStep, 0.5);
     st.takeAngMax = Percentile(takeAng, 1.0), st.hostAngMax = Percentile(hostAng, 1.0), st.takeAngMed = Percentile(takeAng, 0.5);
     return st;
@@ -248,8 +253,7 @@ int main(int argc, char** argv) {
         if (clips.empty()) continue;
         std::vector<CameraClipTrack> tracks;
         for (const std::string& p : clips) {
-            const msm2::assets::AnimClip clip(archives.Extract(p), msm2::assets::AnimClip::Frames::kBulk);
-            tracks.push_back(CameraClipTrack::Decode(clip.Motion(), clip.fps));
+            tracks.push_back(CameraClipTrack::Load(archives, p));
         }
         // the pick: the anchor of the first update (nav_hero's yaw-only matrix, as the plugin builds it), the follow camera's forward from the pick's orientation struct
         const ts::Call* pc = nullptr;
@@ -267,6 +271,10 @@ int main(int argc, char** argv) {
         // (the contribution of that stand-in), then with all of them (what the plugin runs, except that the anchor still comes from the take: see Supply::anchor)
         const Stats full = Run(mv, tracks[mv.playedClip], LoadAnimCameraSettings(archives, mv.key), Supply{}, f0, f1, rays, fracs, mupdAt, v13At, v14At, heroAt, dtOf, qpcOf, rec.qpc_freq);
         Report(mv, full, "all supplied");
+        std::printf("      %s lens (+0x294) against the take: %zu of %zu updates bit-exact, error median %.2e worst %.2e rad\n", mv.name, full.lensExact, full.n, full.lensMed, full.lensWorst);
+        // The lens is the clip's variable curve at the clip clock; the pose steps run on the same clock. The worst error (Kill_v25, 0.019 rad = 1.1 deg for 40 updates after a hit-pause window) is a
+        // clock offset of about 5 ms between the mover's scaled clock and the graph's, NOT diagnosed; everywhere else the lens is bit-exact.
+        Check(full.lensMed <= 1e-5 && full.lensWorst <= 0.03, std::string(mv.name) + ": the clip's lens curve gives the take's +0x294 (median <= 1e-5 rad, worst <= 0.03 rad)");
         Check(full.unsupported == 0, std::string(mv.name) + ": the ported chain stays inside its documented domain");
         Check(full.pm <= 0.05 && full.p9 <= 0.25 && full.pw <= 0.8, std::string(mv.name) + ": camera position within the stated tolerance");
         Check(full.rm <= 2.0 && full.r9 <= 6.0 && full.rw <= 15.0, std::string(mv.name) + ": camera rotation within the stated tolerance");

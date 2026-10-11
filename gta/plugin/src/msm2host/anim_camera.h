@@ -7,6 +7,8 @@
 //    Ry * ((C(tau) * Start) * X)), vf14 0x99d0a0 (the distance weight +0xac with the ray, the node pull, the aim pull, the lens) and the look direction;
 //  - the camera system's blend between the follow camera and this camera is the ported node blend (port/camera/blend.cpp CameraBlend_Update, 0x2987f60) with
 //    the settings entry's BlendInTime / BlendToGameplayTime read from the install through assets::ConfigNode (camera_combat_animatedsettings.config);
+//  - the lens: the camera clip's variable 0x3ea1c1a6 (a Catmull-Rom curve over the clip's frames, section 0x14014cb6 over 0x116eb684; ported with an exe oracle: msm2::assets::SampleClipVariable
+//    = 0x28bbc80 / 0x28bc1a0) read by base vf13 as the mover's +0x294 and handed to the camera through vf14; the sample is taken at the mover's clip time;
 //  - the camera clips and each clip's start pose come from the install at run time: the root track and the start pose (quat at +4, translation at +0x24 of the
 //    motion section 0xE08AA35F) are decoded here as docs/re/anim.md and assets/msm2lib/animclip.py do; which clips a move has comes from the install's own path
 //    list (the dag) at run time, from the hero clip's name (FinisherCameraClips);
@@ -20,7 +22,6 @@
 //    distance weight stays 1 (no wall pull of the camera into the scene) unless the caller supplies a ray function;
 //  - the vf14 aim pull toward the hero's joint 0x37519912 (flag +0x2b8 bit 2, set by 0x99f6f0) is off: the host has no such joint matrix; it acts only while
 //    the weight is below 1;
-//  - the lens: the clip's graph variable 0x3ea1c1a6 (a curve in the clip; the take's lens runs 80 .. 50 deg) is not decoded: the lens stays at the follow camera's;
 //  - the clip clock is the sum of the scaled frame times; Kill_v13's clip restarts after its end where the others hold their last pose (open: the host holds);
 //  - the look direction 0x9a02f0 is not run (its output is consumed only by 0x99f7c0);
 //  - THE FOLLOW CAMERA keeps updating during the move (MSM2 stops its hook 21 frames in); the blend back goes to it;
@@ -55,6 +56,7 @@ public:
     float fps = 30.0f;
     std::vector<msm2::Quat> rot;
     std::vector<msm2::Vec3> trans;
+    std::shared_ptr<const msm2::assets::AnimClip> clip;  // the clip itself: its variable curves (the lens 0x3ea1c1a6, the depth of field) are sampled from it
     msm2::Quat startRot{0, 0, 0, 1};   // the clip's start pose: header of the motion section, quat xyzw at +4 and translation at +0x24 (the second transform of 0x28cba80)
     msm2::Vec3 startTrans{0, 0, 0};
 
@@ -102,6 +104,16 @@ public:
         }
         return t;
     }
+
+    // The camera clip from the install: the root track, the start pose and the clip kept for its variable curves.
+    static CameraClipTrack Load(const msm2::assets::Archives& archives, const std::string& path) {
+        auto clip = std::make_shared<const msm2::assets::AnimClip>(archives.Extract(path), msm2::assets::AnimClip::Frames::kBulk);
+        CameraClipTrack t = Decode(clip->Motion(), clip->fps);
+        t.clip = std::move(clip);
+        return t;
+    }
+    // The clip's variable named hash at clip time t (0x28cbff0 over the graph's output table 0x293c220 builds from the clip's curves, sampled by 0x28bbc80); false without one.
+    bool variable(uint32_t hash, float t, float out[4]) const { return clip && clip->Variable(hash, t, out); }
 
     float duration() const { return rot.size() > 1 ? float(rot.size() - 1) / fps : 0.0f; }
     bool empty() const { return rot.empty(); }
@@ -324,7 +336,7 @@ public:
         s[9] = track_->startRot.x, s[10] = track_->startRot.y, s[11] = track_->startRot.z, s[12] = track_->startRot.w;
         s[13] = track_->startTrans.x, s[14] = track_->startTrans.y, s[15] = track_->startTrans.z;
     }
-    bool AnimVar(uint32_t, float[4]) override { return false; }  // the clip's graph variables (lens 0x3ea1c1a6, DOF) are not decoded
+    bool AnimVar(uint32_t id, float out[4]) override { return track_ && track_->variable(id, time_, out); }  // the clip's curves: the lens 0x3ea1c1a6 (ported: SampleClipVariable) and the DOF values
     void SetCamLens(float) override {}
     bool CamActive() override { return true; }
     bool SetDof(float, float, float, float) override { return false; }

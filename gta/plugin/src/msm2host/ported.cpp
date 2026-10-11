@@ -1397,8 +1397,7 @@ private:
             }  // the follow camera stays (MSM2's 0x99ef80 answers 0 too)
             std::vector<CameraClipTrack> tracks;
             for (const std::string& path : clips) {
-                const msm2::assets::AnimClip clip(archives.Extract(path), msm2::assets::AnimClip::Frames::kBulk);
-                tracks.push_back(CameraClipTrack::Decode(clip.Motion(), clip.fps));
+                tracks.push_back(CameraClipTrack::Load(archives, path));
             }
             const Mat4 anchor = animCameraAnchor(xf_);
             animCamLast_.reset();
