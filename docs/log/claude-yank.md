@@ -62,3 +62,9 @@ Yank takes, not kept: Y held on an unaware hunter is the web strike (WebLineFire
 MeleeSynced); in a fight it went WebLineFire -> HeroStateWebYankGeneric (HTM +0x268 ran), not SyncedThrow, before
 Peter died. re/specs/enemyreact/synced_throw.spec (HTM +0x268 / +0x480, HeroStateSyncedThrow and Local) is ready for
 the next one; re/specs/gadgets/shot_target.spec for what a web shot does to its target.
+
+dev/yank-1 (plan x, then yhold x 6; synced_throw.spec + health.spec + testset/state.spec; 5049 frames at 60 fps):
+WebLineFire -> HeroStateWebYankGeneric at frames 4521, 5189, 6557, 7222 and WebLineFire -> HeroStateSyncedThrow at
+5857 (120 frames: st_enter / st_manager / st_data / st_exit once, st_step / st_1277180 / both batches / stl_check /
+stl_batch 120 calls, HTM +0x268 five calls, HTM +0x480 none). The yank needs the fight started and Y held 1.5 s; on an
+unaware hunter the same press is the web strike.
