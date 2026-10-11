@@ -522,3 +522,17 @@ from the hero; the host's manager leaves it on him: the move's anchor modifier (
 hosted. Take dev/finisher-feel-4 recorded with cc_solve (558 solves of the manager, before and after); round nine
 ports and hosts the anchor modifiers. The finisher stays out of the feedback folder until several moves are right
 live. GTA and MSM2 stopped after each check and take.
+
+## 2026-10-11 (22) the finisher's side by side delivered; the user: the finished ped is "just still"
+
+03_finisher_kill_v23_sbs.mp4 (MSM2 dev/finisher-feel-3 from 109.2 s against session fin-fb-20261011-155003) went to
+the feedback folder after the camera's merge (7d6a03605), with its known gaps listed. User: "The ped/npc thats getting
+finished must also look like they do in msm, right now they're just still. This is known right". It was not known: I
+had read the bot log (phase 1, react_kill_v23, joined 14 frames in, moved up to 3.13 m) as "the reaction plays" and
+not looked at the ped itself. Larger frames of the session's video: the ped stays upright the whole move (arms out,
+steps, a stagger), it is never taken down as MSM2's enemy is. Checked so far: melee_manager_host now records the
+phases the bot host sends the ped's clip: 115 sent, 114 steps forward, 0.12 to 0.998 (new check), so the host does
+advance the clip; the enemy dictionaries are loaded before any bot exists (HostEnemies::frame); react_kill_v23 is in
+hunter_clips.tsv's bake (trevorswing@enemy0, 101 frames). Not yet known: whether GTA's ped shows the clip the host
+sends (its time, its variant), whether the baked clip itself holds the takedown, whether the guest's variant is the
+one MSM2 pairs with the hero's.

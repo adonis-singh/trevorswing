@@ -44,11 +44,17 @@ struct FakeWorld final : World {
         int hits = 0;
     };
     std::map<int, Ped> ped;
+    // The phases the bot host sends the ped's clip, in order (a new play, then one per frame).
+    std::vector<float> phases;
     struct Sink final : ClipSink {
+        std::vector<float>& out;
+        explicit Sink(std::vector<float>& o) : out(o) {}
         void play(const char*, const char*, float, float, int, float) override {}
-        void playBlend(const std::string (&)[3], const std::string (&)[3], const float (&)[3], const float (&)[3], float, float, int) override {}
+        void playBlend(const std::string (&)[3], const std::string (&)[3], const float (&)[3], const float (&ph)[3], float, float, int) override {
+            out.push_back(ph[0]);
+        }
         void setWeights(const float (&)[3]) override {}
-        void setTimes(const float (&)[3]) override {}
+        void setTimes(const float (&ph)[3]) override { out.push_back(ph[0]); }
         void setRate(float) override {}
         void stop(float) override {}
         bool load(const char*) override { return true; }
@@ -57,7 +63,7 @@ struct FakeWorld final : World {
     void takePed(int p) override { ped[p].taken = true; }
     Mat4 pedMatrix(int p) override { return ped[p].m; }
     void placePed(int p, const Mat4& m) override { ped[p].m = m; }
-    std::unique_ptr<ClipSink> pedClips(int) override { return std::make_unique<Sink>(); }
+    std::unique_ptr<ClipSink> pedClips(int) override { return std::make_unique<Sink>(phases); }
     bool pedDead(int) override { return false; }
     void releasePed(int p, bool ragdoll, const Vec3& v) override {
         ped[p].released = true;
@@ -218,6 +224,15 @@ int main(int argc, char** argv) {
         Check(syncFromSolved > 0.5f, "and it is not the solved anchor +0xc08 (the guest's): the camera must be given this one, " + std::to_string(syncFromSolved) + " m apart at most");
         mgr.end(&mf);
         Check(!mgr.live(), "the manager ends with the move");
+        // The ped's clip must run: the phases the bot host sent it while the manager drove the bot.
+        {
+            const std::vector<float>& ph = w.phases;
+            size_t moved = 0;
+            for (size_t i = 1; i < ph.size(); ++i) moved += ph[i] > ph[i - 1] + 1e-5f;
+            std::printf("ped clip phases: %zu sent, %zu steps forward, first %.4f last %.4f\n", ph.size(), moved, ph.empty() ? -1.0f : ph.front(),
+                        ph.empty() ? -1.0f : ph.back());
+            Check(ph.size() > 100 && moved > ph.size() * 8 / 10, "the guest's reaction clip advances on the ped while the manager drives it");
+        }
 
         // ---- the anchor modifier: SAAMFixedDistance (CarryUp's component) on the same move. The engine's factory makes it with the Prius {window start, window end,
         // horizontal, vertical distance}; each frame the component's update enables it inside its window while the hero participant's flags bit 3 (of the frame
