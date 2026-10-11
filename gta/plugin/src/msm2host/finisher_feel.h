@@ -20,7 +20,9 @@
 //    impact - lead, with Duration lead + tail and blends of 0 (feedback-1's shape) and the scale of the install's kill camera config
 //    (CombatCameraConfig.LastEnemyKillCameras.DefaultMeleeAttack ProceduralTimeScale.TimeScale; lead / tail are TimeScale.In.Start / .End, a
 //    coincidence of values the take supports). Kill_v6's and Kill_Heavy_v1's numbers (above) are known but not selected per move: the host
-//    gives them feedback-1's window too, which is wrong for them; a move without a time scale (the 1.8 s clip 0x60e0258e) gets one as well.
+//    gives them feedback-1's window too, which is wrong for them; a move without a time scale (the 1.8 s clip 0x60e0258e) gets one as well,
+//    except the two the takes name by class (NoTimeScale). Kill_v25 (0.5 for 13 frames, then 0.25 for 29) and Kill_Air_To_Ground_v1 (0.25 for 32
+//    frames, dev/finisher-feel-3) are known too and not selected.
 //  - THE HERO. MSM2 may run the hero at its own time scale during the slow motion (HeroTimeScaleManager, ActorTimeScaleMatch*); the live run of
 //    round four supports real speed (GET_FRAME_TIME is scaled by SET_TIME_SCALE and Ported::step divides the hero's dt by the scale).
 //  - ONE CHANNEL, NO EVENTS. The system here has this channel (0x15) only; the dodge's envelope stays HostThreats' and the smaller scale wins
@@ -71,6 +73,10 @@ public:
         comps_.push_back(c);
         update(comps_.back(), 0.0f);
     }
+
+    // STAND-IN with the one above (who starts the component): the finisher moves MSM2's takes show without any time scale request, by hero class
+    // (dev/finisher-feel-3: Kill_v13 at frame 7718 and Kill_v23 at 9410, the global scale 1 for the whole move, no TimeScaleRamped component).
+    static bool NoTimeScale(uint32_t heroClass) { return heroClass == 0x95e7ef1d || heroClass == 0xbecabcde; }
 
     // One host frame: the components of the frame, then the system's resolve. `active`: a finisher move runs (HostWam::impactClock); `clipTime`,
     // `impacts`: its clip's time and its impact events' times; `realDt`: the frame's unscaled time. Returns the global scale to apply.

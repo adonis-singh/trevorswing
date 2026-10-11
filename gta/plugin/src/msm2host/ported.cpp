@@ -831,7 +831,9 @@ public:
         {
             float clip = 0;
             std::vector<float> impacts;
-            const bool fin = move_ == Move::MeleeSynced && wam_->impactClock(&clip, &impacts);
+            const msm2::animgraph::Instance* heroClip = anim_.heroGraph().Current(0);
+            const bool fin = move_ == Move::MeleeSynced && wam_->impactClock(&clip, &impacts) &&
+                             !(heroClip && FinisherFeel::NoTimeScale(heroClip->cls->hash()));
             threats_->setExternalTimeScale(feel_->frame(fin, clip, impacts, dt));  // dt: the real frame time (stepped above)
         }
         // The attack records' component batches (HeroDodgeManager's drain and attack blocks, HeroSpiderSenseManager).
