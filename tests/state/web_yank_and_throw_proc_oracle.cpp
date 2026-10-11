@@ -54,8 +54,8 @@ struct Ctx {
   int run = 0;
   const void* selfVt[0x80] = {};
   const void* lineVt[0x20] = {};
-  bool hasTrack, hasEntity, hasMi, hasShot, hasWam, hasSturdy, hasMomentum, hasStance, hasGraph, hasObjA8, hasObj1f8, hasObj318, hasMgr, vf160, vf30, isA[2], readOk[8];
-  uint32_t locA, locB, v145;
+  bool hasPickup, hasTrack, hasEntity, hasMi, hasShot, hasWam, hasSturdy, hasMomentum, hasStance, hasGraph, hasObjA8, hasObj1f8, hasObj318, hasMgr, vf160, vf30, isA[2], readOk[8];
+  uint32_t locA, locB, v145, salt;
   float gt, gr, fv;
   bool buttons[8];
   uint32_t buttonHash[2];
@@ -94,7 +94,7 @@ int which(const void* p) {
     if (p == c.w.proc[i]) return i;
   return -1;
 }
-const uint8_t* lookupByte(uint32_t hash) { return hash % 7 == 0 ? nullptr : &c.idxBytes[hash & 15]; }
+const uint8_t* lookupByte(uint32_t hash) { return ((hash * 2654435761u) >> 9 ^ c.salt) % 4 == 0 ? nullptr : &c.idxBytes[hash & 15]; }
 uint8_t* resolve(uint32_t h) { return h % 3 != 0 ? c.w.lineObj[h & 1] : nullptr; }
 // The message reader: fills the bytes from the field index and answers by the field.
 bool fakeRead(uint32_t idx, uint8_t* out, uint32_t size) {
@@ -116,7 +116,7 @@ void* find(uint32_t path, const void* cls) {
     case 0xb6b7610: return c.hasSturdy ? c.w.sturdy : nullptr;
     case 0xb6b8110: return c.hasMomentum ? c.w.momentum : nullptr;
     case 0xad6ec60: return c.hasShot ? c.w.shot : nullptr;
-    case 0xaeadbc0: return c.hasMi ? c.w.mi : nullptr;
+    case 0xaeadbc0: return c.hasPickup ? c.w.mi : nullptr;
     case 0xb21e980: return c.hasMgr ? c.w.lineMgr : nullptr;
     case 0xb21c410: return c.hasTrack ? c.w.track : nullptr;
   }
@@ -219,7 +219,7 @@ struct Port final : AtProcEnv {
       case 0xb6b7610: return c.hasSturdy ? c.w.sturdy : nullptr;
       case 0xb6b8110: return c.hasMomentum ? c.w.momentum : nullptr;
       case 0xad6ec60: return c.hasShot ? c.w.shot : nullptr;
-      case 0xaeadbc0: return c.hasMi ? c.w.mi : nullptr;
+      case 0xaeadbc0: return c.hasPickup ? c.w.mi : nullptr;
       case 0xb21e980: return c.hasMgr ? c.w.lineMgr : nullptr;
       case 0xb21c410: return c.hasTrack ? c.w.track : nullptr;
     }
@@ -443,11 +443,13 @@ int main(int argc, char** argv) {
       else put<uint32_t>(p + 0x290, 0);
       p[0x2fc] = r.chance(85) ? uint8_t(r.next() % 4) : uint8_t(r.next());
       if (r.chance(40)) put<uint32_t>(p + 0x398, 0x13);
+      if (r.chance(30)) put<uint32_t>(p + 0x144, 0);
+      if (r.chance(30)) put<uint32_t>(p + 0x148, 0);
     }
     put<uint16_t>(w.actor + 0x88, r.chance(50) ? 0 : 1);
     put<uint16_t>(w.entity + 0x88, r.chance(50) ? 0 : 1);
     put<uint16_t>(w.mi + 0x88, r.chance(50) ? 0 : 1);
-    c.hasTrack = r.chance(60), c.hasEntity = r.chance(85), c.hasMi = r.chance(70), c.hasShot = r.chance(40), c.hasWam = r.chance(70), c.hasSturdy = r.chance(50), c.hasMomentum = r.chance(50);
+    c.hasTrack = r.chance(60), c.hasPickup = r.chance(40), c.salt = uint32_t(r.next()), c.hasEntity = r.chance(85), c.hasMi = r.chance(70), c.hasShot = r.chance(40), c.hasWam = r.chance(70), c.hasSturdy = r.chance(50), c.hasMomentum = r.chance(50);
     c.hasStance = r.chance(60), c.hasGraph = (i % 13 == 7) ? r.chance(80) : true, c.hasObjA8 = r.chance(60), c.hasObj1f8 = r.chance(60), c.hasObj318 = r.chance(60), c.hasMgr = r.chance(75);
     c.vf160 = r.chance(40), c.vf30 = r.chance(50), c.isA[0] = r.chance(60), c.isA[1] = r.chance(60);
     for (bool& b : c.readOk) b = r.chance(70);
