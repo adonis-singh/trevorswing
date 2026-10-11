@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE shot_collision.cpp homing_step.cpp)
+target_sources(msm2port PRIVATE shot_collision.cpp homing_step.cpp aim_offset.cpp)
