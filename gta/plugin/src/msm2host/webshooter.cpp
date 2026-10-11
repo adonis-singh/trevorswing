@@ -86,6 +86,14 @@ struct HostWebShooter::Impl {
     std::vector<Shot> shots;
     std::vector<WebShot> flying;
 
+    // The frame of the running call: the hooks re-enter (the window's TM +0x688 asks transition() inside check()).
+    struct Use {
+        Impl& m;
+        const WebShooterFrame* prev;
+        Use(Impl& i, const WebShooterFrame& f) : m(i), prev(i.f) { m.f = &f; }
+        ~Use() { m.f = prev; }
+    };
+
     explicit Impl(const wp::WebShooterConfig& c) : cfg(c) {
         if (cfg.shots.empty() || !(cfg.shots[0].flightSpeed > 0.0f) || !(cfg.maxAmmo > 0.0f))
             throw std::runtime_error("web shooter: the install's config has no default shot, FlightSpeed or MaxAmmo");
@@ -428,7 +436,7 @@ void HostWebShooter::reset() {
 
 void HostWebShooter::weapon(const WebShooterFrame& f) {
     Impl& m = *m_;
-    m.f = &f;
+    const Impl::Use use(m, f);
     // STAND-IN (webshooter.h): the recharge (one charge per 1 / RechargeRate seconds after RechargeDelay) and the
     // try-fire decision (a press with a charge left asks for the shot: the manager's slot, kind and mode).
     if (m.ammo < m.cfg.maxAmmo && f.now - m.lastShot >= m.cfg.rechargeDelay)
@@ -447,7 +455,7 @@ void HostWebShooter::weapon(const WebShooterFrame& f) {
 
 bool HostWebShooter::transition(const WebShooterFrame& f, uint32_t flags) {
     Impl& m = *m_;
-    m.f = &f;
+    const Impl::Use use(m, f);
     if (m.mgr.kind == 0) return false;
     Impl::TransitionEnv env(m);
     m.requested = false;
@@ -458,7 +466,7 @@ bool HostWebShooter::transition(const WebShooterFrame& f, uint32_t flags) {
 
 void HostWebShooter::enter(const WebShooterFrame& f) {
     Impl& m = *m_;
-    m.f = &f;
+    const Impl::Use use(m, f);
     if (!m.requested) throw std::logic_error("web shooter: entered without its request");
     m.requested = false;
     m.active = true;
@@ -479,14 +487,14 @@ void HostWebShooter::enter(const WebShooterFrame& f) {
 
 bool HostWebShooter::check(const WebShooterFrame& f) {
     Impl& m = *m_;
-    m.f = &f;
+    const Impl::Use use(m, f);
     Impl::LocalEnv le(m);
     return st::StationaryLocalCheck(m.local, le);
 }
 
 void HostWebShooter::step(const WebShooterFrame& f) {
     Impl& m = *m_;
-    m.f = &f;
+    const Impl::Use use(m, f);
     Impl::ProcEnv pe(m);
     Impl::LocalEnv le(m);
     st::StationaryFireProc* procs[1] = {&m.proc};
@@ -498,7 +506,7 @@ void HostWebShooter::step(const WebShooterFrame& f) {
 
 void HostWebShooter::exit(const WebShooterFrame& f) {
     Impl& m = *m_;
-    m.f = &f;
+    const Impl::Use use(m, f);
     Impl::ProcEnv pe(m);
     Impl::LocalEnv le(m);
     st::StationaryLocalOnExit(m.requested ? 0xb2524a0 : 0, le);
@@ -516,7 +524,7 @@ void HostWebShooter::drop() {
 
 void HostWebShooter::shots(const WebShooterFrame& f) {
     Impl& m = *m_;
-    m.f = &f;
+    const Impl::Use use(m, f);
     if (m.fireIn >= 0 && m.fireIn-- == 0) m.fire();
     m.flying.clear();
     const wp::WebShooterShot& c = m.cfg.shots[0];

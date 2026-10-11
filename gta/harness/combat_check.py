@@ -28,6 +28,8 @@ def main() -> None:
     ap.add_argument("--gap", type=float, default=0.9, help="seconds between X presses")
     ap.add_argument("--survive", action="store_true", help="one_hit 0: the peds survive hits, as MSM2's enemies do")
     ap.add_argument("--vehicle", help="a vehicle model spawned across his path 3 m ahead (the hero's strike throws it)")
+    ap.add_argument("--button", default="X", help="the button pressed (X the melee, RB the web shooter)")
+    ap.add_argument("--dist", type=float, default=1.6, help="metres from Trevor to the peds")
     a = ap.parse_args()
     out = Path(os.environ["TS_SESSION_DIR"])
     g.send("play 1")  # a fatal hands Trevor back (evt fatal_handback) instead of ending the game
@@ -40,7 +42,7 @@ def main() -> None:
     peds = []
     for i in range(a.peds):
         side = (i - (a.peds - 1) / 2) * 1.2
-        px, py = x + fx * 1.6 - fy * side, y + fy * 1.6 + fx * side
+        px, py = x + fx * a.dist - fy * side, y + fy * a.dist + fx * side
         ped = g.send(f"spawn_ped {a.model} {px:.2f} {py:.2f} {z:.2f} {(float(st['heading']) + 180) % 360:.1f}", 60)
         peds.append(g.parse(ped)["ped"])
     veh = None
@@ -68,7 +70,7 @@ def main() -> None:
             shots.append(f)
 
     for n in range(a.presses):
-        g.send("pad buttons=X")
+        g.send(f"pad buttons={a.button}")
         time.sleep(0.08)
         g.send("pad off")
         end = time.time() + a.gap
