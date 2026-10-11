@@ -4,6 +4,8 @@ difftest(syncanim_anchor_solve_oracle anchor_solve_oracle.cpp)
 target_link_libraries(syncanim_anchor_solve_oracle PRIVATE swingoracle)
 difftest(syncanim_participants_oracle participants_oracle.cpp)
 target_link_libraries(syncanim_participants_oracle PRIVATE swingoracle)
+difftest(syncanim_game_oracle game_oracle.cpp)
+target_link_libraries(syncanim_game_oracle PRIVATE swingoracle)
 # Replay of the anchor solve on the recorded calls of 0x36a25d0 (dev/enemyreact-2, -5, -6).
 add_executable(syncanim_sam_solve_replay sam_solve_replay.cpp)
 target_link_libraries(syncanim_sam_solve_replay PRIVATE msm2port tsrec)

@@ -87,7 +87,7 @@ void UpdateParticipant(SyncedAnimManager& m, Participant& rec, SyncedEnv& env) {
   bool ready = false;  // reaches the root-motion section
   const uint8_t flags = rec.flags;
   if ((flags & 2) != 0 && (rec.kind == 0 || (flags & 0x80) != 0)) ready = true;
-  else ready = env.ParticipantReady(m, ent);
+  else ready = ParticipantReady(m, ent, env);
   if (ready && comp != nullptr) {
     const sf t = env.LayerTime(comp, 0);
     if (t > sf(0.0f)) {
@@ -107,7 +107,7 @@ void UpdateParticipant(SyncedAnimManager& m, Participant& rec, SyncedEnv& env) {
       rec.xform = {{r0, r1, r2, r.r[3]}};
     }
   }
-  env.AdjustParticipant(m, ent, rec);
+  AdjustParticipant(m, ent, rec, env);
   const sf x = sf(rec.shift.x) + sf(rec.xform.r[3].x);
   const sf y = sf(rec.shift.y) + sf(rec.xform.r[3].y);
   const sf z = sf(rec.xform.r[3].z) + sf(rec.shift.z);

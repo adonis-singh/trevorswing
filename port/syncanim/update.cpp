@@ -1,6 +1,5 @@
 // The update of SyncedAnimManagerGame (0x36a3d60): the order in which the manager applies a pending change, reselects the host,
-// updates every participant's transform and locators, selects and solves the anchor and finishes the participants. The
-// steps that are not ported yet are SyncedEnv calls (synced_anim.h).
+// updates every participant's transform and locators, selects and solves the anchor and finishes the participants.
 #include "msm2/synced_anim.h"
 
 namespace msm2::syncanim {
@@ -34,9 +33,9 @@ void Update(SyncedAnimManager& m, float dt, SyncedEnv& env) {
   SelectAnchor(m, env);
   SolveAnchor(m, dt, env);
   for (Participant* p = m.part; p != m.part + m.count; ++p) PlaceGuest(m, *p, env);
-  for (Participant* p = m.part; p != m.part + m.count; ++p) env.FinishParticipant(m, *p);
+  for (Participant* p = m.part; p != m.part + m.count; ++p) FinishParticipant(m, *p, env.push);
   for (Participant* p = m.part; p != m.part + m.count; ++p) {
-    env.OnParticipant(m, *p);
+    OnParticipant(m, *p, env);
     if ((p->flags & 2) != 0) p->flags |= 0x40;
   }
 }

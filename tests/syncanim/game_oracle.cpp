@@ -1,0 +1,139 @@
+// Oracle test of the participants' final placement and SyncedAnimManagerGame's own virtuals (port/syncanim/finish.cpp, game.cpp):
+// the push-apart 0x369dcf0, FinishParticipant 0x36a4530, the participant offset 0x36a09c0, vf10 0x16ec2b0, vf11 0x16ec510 and vf12
+// 0x16ec580 from Spider-Man2.exe next to the port on random managers (sam_case.h). Their engine calls are logging stubs
+// (sam_fixture.h); the push-apart's three tunables (.data 0xa34dbcc, dd0, dd4) are random per case in the exe image and the same
+// values are the port's parameters. Compares the manager and the fake objects byte for byte, the call logs and the results.
+// Usage: syncanim_game_oracle <recordings> <test set> [cases]
+#include <cmath>
+
+#include "recording.h"
+#include "sam_case.h"
+
+using namespace sam;
+
+namespace {
+
+enum Which { kPush, kFinish, kOffset, kOnPart, kReady, kAdjust, kCount };
+const char* kNames[kCount] = {"PushApart", "FinishParticipant", "ParticipantOffset", "OnParticipant", "ParticipantReady",
+                              "AdjustParticipant"};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  ts::set_game_mxcsr();
+  const int n = argc > 3 ? std::atoi(argv[3]) : 300000;
+  gDump = std::getenv("DBG") != nullptr;
+  auto& o = ts::Oracle::get();
+  patch_engine();
+  const auto o_push = o.fn<MSABI void* (*)(const void*, Vec3*, const void*)>(0x369dcf0);
+  const auto o_finish = o.fn<MSABI void (*)(void*, void*)>(0x36a4530);
+  const auto o_offset = o.fn<MSABI void* (*)(const void*, Vec3*, uint32_t, const Vec3*, Vec3*)>(0x36a09c0);
+  const auto o_vf10 = o.fn<MSABI void (*)(void*, void*)>(0x16ec2b0);
+  const auto o_vf11 = o.fn<MSABI bool (*)(void*, const uint8_t*)>(0x16ec510);
+  const auto o_vf12 = o.fn<MSABI void (*)(void*, const uint8_t*, void*)>(0x16ec580);
+  float* const tun = &o.exe.ref<float>(0xa34dbcc);  // .data 0xa34dbcc, dd0, dd4 (dd0 and dd4 are the next two floats at +4 / +8)
+  ts::Checker k{"syncanim_game_oracle"};
+  int counts[kCount] = {};
+  for (int i = 0; i < n; i++) {
+    Rng r(uint64_t(i) + 1);
+    const int which = int(r.below(kCount));
+    counts[which]++;
+    setup(r);
+    World& w = gw;
+    Script& s = S();
+    SyncedAnimManager& m = *reinterpret_cast<SyncedAnimManager*>(w.mgr);
+    m.vtable = w.mgrVt;
+    for (int p = 0; p < kMaxParticipants; p++) m.part[p].id = r.chance(90) ? uint32_t(1 + p + r.below(2)) : uint32_t(r.next());
+    m.hostIndex = int(r.below(3));
+    m.flags = r.chance(60) ? uint8_t(m.flags | 0x10) : uint8_t(m.flags & ~0x10);
+    m.reqKind = int(r.below(4));
+    if (r.chance(50)) m.project = 0;
+    m.c94 = r.chance(80) ? int(r.below(4)) : int(r.next());
+    m.c9c = r.chance(70) ? uint8_t(1 + r.below(3)) : 0;
+    m.c9d = r.chance(50) ? 1 : 0;
+    m.ca0 = r.chance(50) ? 1 : 0;
+    m.ca4 = pick(r, -1, 1);
+    m.ca8 = pick(r, -1, 1);
+    put<uint32_t>(w.mgr + 0x18, bits(r.chance(80) ? 1.0f : pick(r, 0, 2)));
+    const float sameT = m.part[0].clipTime;
+    for (auto& p : m.part) {
+      p.kind = r.chance(88) ? p.kind % 3 : uint32_t(r.below(8));
+      if (r.chance(50)) p.kind = uint32_t(m.hostIndex);
+      p.flags = uint8_t(r.next());
+      if (r.chance(70)) p.flags |= 8;
+      if (r.chance(85)) p.flags &= ~0x20;
+      if (r.chance(15)) p.times[2] = sameT;
+      if (r.chance(15)) p.times[1] = sameT;
+      p.pushVec = r.chance(8) ? Vec3{0, 0, 0} : vec(r, 1.5f);
+      if (r.chance(10)) p.pushVec.y = 0;
+      if (r.chance(20)) p.localPoint = vec(r, 1.0f);
+      if (r.chance(10)) p.pushVec = m.part[r.below(3)].pushVec;
+      if (r.chance(5)) p.pushVec = {1e-9f * float(r.below(3)), 0.0f, 1e-9f * float(r.below(3))};
+      if (r.chance(10)) p.rates[0] = pick(r, 0, 2);
+      if (r.chance(30)) p.handles[0] = uint32_t(r.below(0x100)) | uint32_t(r.next() << 9), p.handles[1] = uint32_t(r.below(0x100));
+    }
+    if (r.chance(10)) m.part[1].pushVec = {-m.part[0].pushVec.x, m.part[0].pushVec.y, -m.part[0].pushVec.z};
+    if (r.chance(6)) m.part[2].pushVec = m.part[1].pushVec;
+    if (r.chance(60)) m.part[0].xformCopy = m.part[1].xform;
+    for (auto& e : w.ents) put<uint16_t>(e + 0x88, r.chance(50) ? 0 : uint16_t(1 + r.below(4)));
+    put<uint16_t>(w.owner + 0x88, r.chance(50) ? 0 : uint16_t(1 + r.below(4)));
+    put<uint64_t>(w.owner, r.chance(90) ? uint64_t(w.actorObj) : 0);
+    // the push-apart's tunables: the image's own values most of the time, else anything
+    PushTunables t;
+    t.minLength = r.chance(65) ? 0.01f : pick(r, -0.2f, 1.0f);
+    t.scale = r.chance(65) ? 1.0f : pick(r, 0.0f, 2.0f);
+    t.cap = r.chance(65) ? 1.0f : pick(r, 0.0f, 2.0f);
+    tun[0] = t.minLength, tun[1] = t.scale, tun[2] = t.cap;
+    const int pi = int(r.below(3)), pj = int(r.below(3));
+    const uint32_t id = r.chance(70) ? m.part[r.below(3)].id : uint32_t(r.below(8));
+    const bool useAlt = r.chance(30), usePoint = r.chance(30);
+    const Vec3 alt = vec(r, 2.0f);
+    const uint8_t* const entArg = r.chance(10) ? nullptr : r.chance(40) ? w.owner : w.ents[r.below(kEnts)];
+    const Participant* const self = r.chance(85) ? &m.part[pj] : &m.part[pi];
+    std::memcpy(&gpre, &w, sizeof w);
+    alignas(16) Vec3 out{}, point{};
+    Vec3 wantOut{}, wantPoint{};
+    uint64_t want = 0, got = 0;
+
+    s.reset();
+    switch (which) {
+      case kPush: o_push(w.mgr, &out, self); break;
+      case kFinish: o_finish(w.mgr, &m.part[pi]); break;
+      case kOffset: o_offset(w.mgr, &out, id, useAlt ? &alt : nullptr, usePoint ? &point : nullptr); break;
+      case kOnPart: o_vf10(w.mgr, &m.part[pi]); break;
+      case kReady: want = o_vf11(w.mgr, entArg); break;
+      case kAdjust: o_vf12(w.mgr, entArg == nullptr ? w.owner : entArg, &m.part[pi]); break;
+    }
+    std::memcpy(&gpost, &w, sizeof w);
+    const std::vector<uint8_t> wantLog = s.log;
+    wantOut = out, wantPoint = point;
+    std::memcpy(&w, &gpre, sizeof w);
+
+    s.reset();
+    PortEnv env;
+    env.push = t;
+    out = {}, point = {};
+    switch (which) {
+      case kPush: out = PushApart(m, self, t); break;
+      case kFinish: FinishParticipant(m, m.part[pi], t); break;
+      case kOffset: out = ParticipantOffset(m, id, useAlt ? &alt : nullptr, usePoint ? &point : nullptr, env); break;
+      case kOnPart: OnParticipant(m, m.part[pi], env); break;
+      case kReady: got = ParticipantReady(m, entArg, env); break;
+      case kAdjust: AdjustParticipant(m, entArg == nullptr ? w.owner : entArg, m.part[pi], env); break;
+    }
+    if (which == kReady) got &= 0xff, want &= 0xff;
+    const auto failedBefore = k.failed;
+    k.eq_bytes({w.mgr, sizeof w.mgr}, {gpost.mgr, sizeof gpost.mgr}, "manager", i);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&w) + sizeof w.mgr, sizeof w - sizeof w.mgr},
+               {reinterpret_cast<const uint8_t*>(&gpost) + sizeof w.mgr, sizeof w - sizeof w.mgr}, "objects", i);
+    k.eq_bytes(s.log, wantLog, "calls", i);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&got), 8}, {reinterpret_cast<const uint8_t*>(&want), 8}, "result", i);
+    if (which == kPush || which == kOffset)
+      k.eq_bytes({reinterpret_cast<const uint8_t*>(&out), 12}, {reinterpret_cast<const uint8_t*>(&wantOut), 12}, "vector", i);
+    if (which == kOffset)
+      k.eq_bytes({reinterpret_cast<const uint8_t*>(&point), 12}, {reinterpret_cast<const uint8_t*>(&wantPoint), 12}, "point", i);
+    if (gDump && k.failed != failedBefore) std::fprintf(stderr, "case %d %s failed\n", i, kNames[which]);
+  }
+  for (int q = 0; q < kCount; q++) std::fprintf(stderr, "%s: %d cases\n", kNames[q], counts[q]);
+  return k.report();
+}

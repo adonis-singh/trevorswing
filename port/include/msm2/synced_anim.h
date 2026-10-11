@@ -42,6 +42,7 @@ struct Participant {
     uint8_t raw[0x344];
     SAM_AT(0x000, uint32_t, id);          // entity record id: (record +0xc & 0xfffff) | (record's ushort +8 & 0x7ff) << 20
     SAM_AT(0x004, uint32_t, handle);      // the participant's anim component handle (0x29bd7b0 resolves it)
+    SAM_ARR(0x008, uint32_t, handles, 2); // two more component handles (0x16ec580 resolves them with 0x29bd7b0)
     SAM_AT(0x010, uint32_t, kind);        // 0 host, 1 and 2 guests: graph tag 0x93c5124a = 0x7ad14d6d / 0x6988cdee /
                                           // 0xf0819c54 (0x369d460, 0x369ee00)
     SAM_AT(0x03c, uint32_t, layer);       // (m+0x88) the clip class 0x28cc1a0 looks up in the anim graph
@@ -64,6 +65,7 @@ struct Participant {
     SAM_AT(0x23c, Vec3, posC);            // (m+0x288)
     SAM_AT(0x2a4, Quat, poseQuat);        // (m+0x2f0) the pose rotation
     SAM_AT(0x2b4, Vec3, posePos);         // (m+0x300)
+    SAM_AT(0x324, Vec3, pushVec);         // (m+0x370) the vector the push-apart 0x369dcf0 reads
     SAM_AT(0x330, float, clipTime);       // (m+0x37c)
     SAM_AT(0x334, float, clipLimit);      // (m+0x380)
     SAM_ARR(0x338, float, rates, 2);      // (m+0x384) 0x36a0970's answers
@@ -75,6 +77,7 @@ static_assert(sizeof(Participant) == 0x344);
 #define SAM_CHECK(T, name, off) static_assert(offsetof(T, name) == off, #T "::" #name)
 SAM_CHECK(Participant, id, 0x000);
 SAM_CHECK(Participant, handle, 0x004);
+SAM_CHECK(Participant, handles, 0x008);
 SAM_CHECK(Participant, kind, 0x010);
 SAM_CHECK(Participant, layer, 0x03c);
 SAM_CHECK(Participant, startOffset, 0x040);
@@ -95,6 +98,7 @@ SAM_CHECK(Participant, quatC, 0x22c);
 SAM_CHECK(Participant, posC, 0x23c);
 SAM_CHECK(Participant, poseQuat, 0x2a4);
 SAM_CHECK(Participant, posePos, 0x2b4);
+SAM_CHECK(Participant, pushVec, 0x324);
 SAM_CHECK(Participant, clipTime, 0x330);
 SAM_CHECK(Participant, clipLimit, 0x334);
 SAM_CHECK(Participant, rates, 0x338);
@@ -156,7 +160,13 @@ struct SyncedAnimManager {
     SAM_AT(0xc78, float, c78);
     SAM_AT(0xc80, uint64_t, pendingFlags);
     SAM_AT(0xc88, float, c88);
-    SAM_AT(0xc8c, uint8_t, flags);        // bit 1 reselect the host, bit 3 (8) the anchor has been solved once
+    SAM_AT(0xc8c, uint8_t, flags);        // bit 1 reselect the host, bit 3 (8) the anchor has been solved once, bit 4 (0x10) the push-apart is on
+    SAM_AT(0xc94, int32_t, c94);          // SyncedAnimManagerGame: the ground adjustment mode (0x16ec580)
+    SAM_AT(0xc9c, uint8_t, c9c);          // 0x16ec2b0: nonzero turns its height blend on
+    SAM_AT(0xc9d, uint8_t, c9d);          // 0x16ec2b0: nonzero copies c9c's result to the owner's component
+    SAM_AT(0xca0, uint8_t, ca0);          // 0x16ec2b0: nonzero scales the result by the participant's rate
+    SAM_AT(0xca4, float, ca4);            // 0x16ec2b0: the accumulated height change
+    SAM_AT(0xca8, float, ca8);            // 0x16ec2b0: the last height step (written to the component)
   };
 };
 #pragma pack(pop)
@@ -192,6 +202,12 @@ SAM_CHECK(SyncedAnimManager, c78, 0xc78);
 SAM_CHECK(SyncedAnimManager, pendingFlags, 0xc80);
 SAM_CHECK(SyncedAnimManager, c88, 0xc88);
 SAM_CHECK(SyncedAnimManager, flags, 0xc8c);
+SAM_CHECK(SyncedAnimManager, c94, 0xc94);
+SAM_CHECK(SyncedAnimManager, c9c, 0xc9c);
+SAM_CHECK(SyncedAnimManager, c9d, 0xc9d);
+SAM_CHECK(SyncedAnimManager, ca0, 0xca0);
+SAM_CHECK(SyncedAnimManager, ca4, 0xca4);
+SAM_CHECK(SyncedAnimManager, ca8, 0xca8);
 
 // ---- engine objects the manager reads in place ---------------------------------------------------------------------
 
@@ -255,10 +271,19 @@ struct EventList {
 };
 enum class EventClass { Impact, SetAnchorType, OrientationHint };
 
+// The push-apart's three tunables (.data 0xa34dbcc, 0xa34dbd0, 0xa34dbd4 of the exe; 0.01, 1, 1 in the image): the shortest
+// separation worth pushing, the scale of the push and its cap. The host reads them from the install.
+struct PushTunables {
+  float minLength = 0.01f;
+  float scale = 1.0f;
+  float cap = 1.0f;
+};
+
 // Everything the manager asks of the engine. Each call is one engine function; the host answers them (docs/log/
 // claude-syncanim.md "Host interface").
 struct SyncedEnv {
   virtual ~SyncedEnv() = default;
+  PushTunables push;  // read by FinishParticipant (not an engine call: a parameter of the exe's .data)
   // 0x29bd7b0(handle): the component the handle resolves to, null when it does not.
   virtual void* Resolve(const uint32_t* handle) = 0;
   // 0x28d2480(component + 0x70, &out, slot): the graph handle at slot 0 ([[obj+0xe0]] if > 0, else 0x80000007); 0x369e430
@@ -320,10 +345,6 @@ struct SyncedEnv {
   virtual void* ComponentFromTable(const void* table, uint32_t cls) = 0;
   // 0x28cb870(component, tag, 0): a graph state query.
   virtual bool QueryTag(void* component, uint32_t tag) = 0;
-  // The update's callees that are not ported yet (each one function of the exe; the host answers them):
-  // The manager's game-specific virtuals the participant update calls (SyncedAnimManagerGame vf11 / vf12, not ported):
-  virtual bool ParticipantReady(SyncedAnimManager& m, const uint8_t* entity) = 0;                       // 0x16ec510 (+0x58)
-  virtual void AdjustParticipant(SyncedAnimManager& m, const uint8_t* entity, Participant& rec) = 0;   // 0x16ec580 (+0x60)
   // 0x3967b0(entity, &out): the actor's world matrix, basis rows divided by the scale.
   virtual Mat4 ActorMatrix(const uint8_t* entity) = 0;
   // 0x2afa210(participant + 0x14, out): a platform query; writes *out and returns true on success (the first argument is unused).
@@ -337,8 +358,24 @@ struct SyncedEnv {
   // 0x28cbd60(component, &block, t0, t1): the root motion of the layer between two clip times; fills the participant's 0x78-byte
   // block at +0x228 (a quaternion at +4, a point at +0x14).
   virtual void RootDelta(void* component, uint8_t* block, float t0, float t1) = 0;
-  virtual void FinishParticipant(SyncedAnimManager& m, Participant& rec) = 0;  // 0x36a4530
-  virtual void OnParticipant(SyncedAnimManager& m, Participant& rec) = 0;      // the manager's vf +0x50
+  // The engine calls of SyncedAnimManagerGame's own virtuals vf10 0x16ec2b0, vf11 0x16ec510 and vf12 0x16ec580 (port/syncanim/game.cpp).
+  // Where the role of an engine function is not decoded the call is named by its RVA; arguments are as the exe passes them.
+  virtual float StateDt(const SyncedAnimManager& m) = 0;       // 0x29ba820(m): the frame dt scaled by the manager's +0x18
+  virtual Vec3 ActorPosition(const SyncedAnimManager& m) = 0;  // 0x29ba760(m): the owner actor object's position (+0x30), a default without one
+  virtual void* ComponentFromListB(const void* list, uint32_t cls) = 0;  // 0x29becd0(list, cls): the other lookup by list (class 0xc247f40)
+  virtual bool Faa950(void* comp, float* out) = 0;              // 0xfaa950(component, &float)
+  virtual float E28a5370(const uint8_t* ownerEntity) = 0;       // 0x28a5370(owner entity record): a float
+  virtual Vec3 Afa230(void* comp, float f, const Vec3& in) = 0; // 0xafa230(component, &out, f, &in)
+  virtual Vec3 E9d9a60(void* comp) = 0;                         // 0x9d9a60(component, &out): a vector
+  virtual void* E3f6410() = 0;                                  // 0x3f6410() (vf11)
+  virtual void* E3675360() = 0;                                 // 0x3675360()
+  virtual void* E3675a90(void* comp, void* key) = 0;            // 0x3675a90(component, 0x3675360's answer, 0)
+  virtual const uint8_t* E3f68c0() = 0;                         // 0x3f68c0(): a record whose dword +0xc is read
+  virtual const uint8_t* E3f5ba0() = 0;                         // 0x3f5ba0(): another one
+  virtual bool E3674f80(void* comp, uint32_t v) = 0;            // 0x3674f80(component, dword)
+  virtual Vec3 E8a2e70(void* comp) = 0;                         // 0x8a2e70(component, &tmp): returns a pointer to a Vec3
+  virtual uint64_t E354cbb0(void* comp) = 0;                    // 0x354cbb0(component, &out): fills 8 bytes
+  virtual Vec3 E3f8490(const Vec3& a, const Vec3& b, uint64_t x, uint32_t y) = 0;  // 0x3f8490(&out, &a, &b, x, y)
   // The component's vf +0x58 (init) and vf +0x60 (solve) of the anchor modifiers; flags bit 0 is set after the init.
   virtual void ModifierInit(void* mod, const SyncedAnimManager* m, const Mat4* anchor, void* owner) = 0;
   virtual const Mat4* ModifierSolve(void* mod, float dt, const SyncedAnimManager* m, const Mat4* anchor,
@@ -394,8 +431,8 @@ void ClampGuestTime(SyncedAnimManager& m, Participant& guest, Participant& host,
 void CopyRates(SyncedAnimManager& m, SyncedEnv& env);                         // 0x36a3be0                                     // 0x369e130
 void SelectAnchor(SyncedAnimManager& m, SyncedEnv& env);                     // 0x36a3a10
 bool ApplyPending(SyncedAnimManager& m, bool restart, SyncedEnv& env);       // 0x36a2290
-// 0x36a3d60 (m, dt): the update. Its steps in the original's order; 0x369ee00, 0x369d6b0, 0x36a4db0, 0x36a4530 and the
-// manager's vf +0x50 are SyncedEnv calls until they are ported.
+// 0x36a3d60 (m, dt): the update, its steps in the original's order (the manager's vf +0x50 / +0x58 / +0x60 are SyncedAnimManagerGame's:
+// OnParticipant, ParticipantReady, AdjustParticipant; its push-apart tunables are env.push). 0x36a1160 is still an Env call.
 constexpr uint32_t kSyncedAnimComponent = 0xba9e3a0;  // the owner's component the tag query asks (0x14ba9e3a0)
 void Update(SyncedAnimManager& m, float dt, SyncedEnv& env);
 // 0x369d6b0 (m, participant): the participant's transform: clip time and limit, the world transform from the actor matrix (or
@@ -405,6 +442,22 @@ void UpdateParticipant(SyncedAnimManager& m, Participant& rec, SyncedEnv& env);
 void PlaceGuest(SyncedAnimManager& m, Participant& rec, SyncedEnv& env);
 // 0x36a42f0 (m, participant, graph owner or null, force): the participant's two locators at its clip times.
 void UpdateLocators(SyncedAnimManager& m, Participant& rec, const uint8_t* ent, bool force, SyncedEnv& env);
+
+// 0x36a09c0 (m, id, alt, &point): the offset of a participant's locator (alt, or its locator0's translation) from the actor position
+// through the first participant's placed transform, minus the participant's local point carried by its entity's transform; a zero
+// vector without two participants, the participant or its entity. `point` (may be null) gets that carried local point.
+Vec3 ParticipantOffset(const SyncedAnimManager& m, uint32_t id, const Vec3* alt, Vec3* point, SyncedEnv& env);
+// 0x369dcf0 (m, self): the push-apart of the participants: the offset (y is 0) that moves `self` away from the others, from their
+// pushVec vectors; a zero vector without the manager's flag 0x10, and while `self` has a pending join.
+Vec3 PushApart(const SyncedAnimManager& m, const Participant* self, const PushTunables& t);
+// 0x36a4530 (m, participant): the participant's final position (xformCopy's translation, +0x218) by the anchor kind (+0xbb4).
+void FinishParticipant(SyncedAnimManager& m, Participant& rec, const PushTunables& t);
+// SyncedAnimManagerGame vf10 0x16ec2b0 (m, participant): the height blend after FinishParticipant (the manager's +0x50).
+void OnParticipant(SyncedAnimManager& m, Participant& rec, SyncedEnv& env);
+// vf11 0x16ec510 (m, entity): whether the entity is ready (the manager's +0x58; no entity: false).
+bool ParticipantReady(SyncedAnimManager& m, const uint8_t* entity, SyncedEnv& env);
+// vf12 0x16ec580 (m, entity, participant): the ground adjustment of the participant's shift and transform translation (the manager's +0x60).
+void AdjustParticipant(SyncedAnimManager& m, const uint8_t* entity, Participant& rec, SyncedEnv& env);
 
 // 0x369be80: the anchor modifier's step (the anchor unchanged while it is disabled).
 Mat4 ModifierStep(SyncedAnimManager& m, void* mod, float dt, const Mat4& anchor, void* owner, SyncedEnv& env);

@@ -94,6 +94,8 @@ struct World {
   alignas(16) uint8_t prius[0x80];             // a guest Prius for 0x369cf80
   alignas(16) uint8_t entries[8][0x18];        // its entries
   alignas(16) uint8_t evobj[0x200];            // a SetAnchorType event object for 0x36a1ef0 itself
+  alignas(16) uint8_t misc[4][0x10];           // what 0x3f68c0 / 0x3f5ba0 / 0x3f6410 / 0x3675360 return (dword +0xc is read)
+  alignas(16) float vecOut[2][4];              // what 0x29ba760 and 0x8a2e70 return pointers to
   const void* modVt[16];
   const void* mgrVt[16];          // the manager's vtable (+0x50 the participant callback)
   Mat4 modResult[kMods];
@@ -103,7 +105,7 @@ struct World {
 struct Script {
   World* w = nullptr;
   uint64_t seed = 0;
-  uint32_t counter[64];
+  uint32_t counter[128];
   std::vector<uint8_t> log;
   bool match[4];    // component list slot k holds an anchor modifier
   int slotMod[4];   // which modifier object it is
@@ -134,8 +136,9 @@ inline Script& S() {
 
 enum Id : int {
   kResolve = 1, kGraphHandle, kLookupOwner, kInstance, kSetTag, kJoint, kSyncFlag, kIterBegin, kIterNext, kModInit,
-  kModSolve, kThread, kCurInst, kSetRate, kReleaseGraph, kEntity, kLayerTime, kCompTag, kFromList, kFromTable, kQuery, kFinish, kOnPart, kLayerDur, kLayerRate, kSetLayerTime,
-  kBegin, kEvents_, kPose, kCtor, kEvVf50, kEvVf48, kEvVf38, kDeser, kDtorA, kDtorB, kHints, kEvFill, kAppend, kEntryAt, kReady, kAdjust, kActorM, kPlatQ, kPlatP, kPlatD, kRange, kRoot,
+  kModSolve, kThread, kCurInst, kSetRate, kReleaseGraph, kEntity, kLayerTime, kCompTag, kFromList, kFromTable, kQuery, kLayerDur, kLayerRate, kSetLayerTime,
+  kBegin, kEvents_, kPose, kCtor, kEvVf50, kEvVf48, kEvVf38, kDeser, kDtorA, kDtorB, kHints, kEvFill, kAppend, kEntryAt, kActorM, kPlatQ, kPlatP, kPlatD, kRange, kRoot,
+  kStateDt, kActorPos, kFromListB, kFaa950, kE28a5370, kAfa230, kE9d9a60, kE3f6410, kE3675360, kE3675a90, kE3f68c0, kE3f5ba0, kE3674f80, kE8a2e70, kE354cbb0, kE3f8490,
 };
 
 inline uint32_t bits(float f) { return __builtin_bit_cast(uint32_t, f); }
@@ -261,18 +264,6 @@ MSABI inline bool s_query(void* comp, uint32_t tag, uint8_t zero) {
   s.put(tag);
   s.put(zero);
   return (s.ans(kQuery) & 1) != 0;
-}
-MSABI inline void s_finish(void* m, void* rec) {
-  Script& s = S();
-  s.call(kFinish);
-  s.put<uint64_t>(uint64_t(m));
-  s.put<uint64_t>(uint64_t(rec));
-}
-MSABI inline void s_onPart(void* m, void* rec) {
-  Script& s = S();
-  s.call(kOnPart);
-  s.put<uint64_t>(uint64_t(m));
-  s.put<uint64_t>(uint64_t(rec));
 }
 MSABI inline float s_layerDur(void* comp, int layer) {
   Script& s = S();
@@ -474,22 +465,6 @@ inline void RootAnswer(uint8_t* block) {
   Script& s = S();
   for (int o = 0; o < 0x78; o += 4) put<uint32_t>(block + o, uint32_t(s.ans(kRoot)));
 }
-MSABI inline uint64_t s_ready(void* m, const uint8_t* ent) {
-  Script& s = S();
-  s.call(kReady);
-  s.put<uint64_t>(uint64_t(m));
-  s.put<uint64_t>(uint64_t(ent));
-  return s.ans(kReady) & 1;
-}
-MSABI inline void s_adjust(void* m, const uint8_t* ent, uint8_t* rec) {
-  Script& s = S();
-  s.call(kAdjust);
-  s.put<uint64_t>(uint64_t(m));
-  s.put<uint64_t>(uint64_t(ent));
-  s.put<uint64_t>(uint64_t(rec));
-  // the game's adjustment moves the shift (+0x19c) by an answer: both sides do the same
-  for (int o = 0x19c; o < 0x1a8; o += 4) put<uint32_t>(rec + o, uint32_t(s.ans(kAdjust)));
-}
 MSABI inline Mat4* s_actorMatrix(const uint8_t* ent, Mat4* out) {
   Script& s = S();
   s.call(kActorM);
@@ -540,6 +515,140 @@ MSABI inline void s_rootDelta(void* comp, uint8_t* block, float t0, float t1) {
 MSABI inline void s_hints(void* m) {
   S().call(kHints);
   S().put<uint64_t>(uint64_t(m));
+}
+
+// ---- the engine calls of SyncedAnimManagerGame's vf10 / vf11 / vf12 --------------------------------------------------------
+inline float AnyFloat(int id, float lo, float hi) {
+  Script& s = S();
+  const uint64_t a = s.ans(id);
+  Rng r(a);
+  return (a & 15) == 0 ? ext(r) : lo + (hi - lo) * float((a >> 40) * 0x1p-24);
+}
+inline Vec3 AnyVec(int id, float m) {
+  Script& s = S();
+  const uint64_t a = s.ans(id);
+  Rng r(a);
+  const int keep = gSpecialPct;
+  gSpecialPct = 6;
+  const Vec3 v = vec(r, m);
+  gSpecialPct = keep;
+  return v;
+}
+inline void* CompOrNull(int id) {
+  Script& s = S();
+  const uint64_t a = s.ans(id);
+  return (a & 3) == 0 ? nullptr : s.w->comps[(a >> 8) % kComps];
+}
+inline uint8_t* MiscPtr(int slot) { return S().w->misc[slot]; }
+
+MSABI inline float s_stateDt(const void* m) {
+  Script& s = S();
+  s.call(kStateDt);
+  s.put<uint64_t>(uint64_t(m));
+  return AnyFloat(kStateDt, 0.0f, 0.1f);
+}
+MSABI inline const float* s_actorPos(const void* m) {
+  Script& s = S();
+  s.call(kActorPos);
+  s.put<uint64_t>(uint64_t(m));
+  const Vec3 v = AnyVec(kActorPos, 5);
+  std::memcpy(s.w->vecOut[0], &v, sizeof v);
+  return s.w->vecOut[0];
+}
+MSABI inline void* s_fromListB(const void* list, const void* cls) {
+  Script& s = S();
+  s.call(kFromListB);
+  s.put<uint64_t>(uint64_t(list));
+  s.put<uint32_t>(rva(cls));
+  return CompOrNull(kFromListB);
+}
+MSABI inline bool s_faa950(void* comp, float* out) {
+  Script& s = S();
+  s.call(kFaa950);
+  s.put<uint64_t>(uint64_t(comp));
+  const bool ok = (s.ans(kFaa950) & 1) != 0;
+  if (ok) *out = AnyFloat(kFaa950, -2.0f, 2.0f);
+  return ok;
+}
+MSABI inline float s_e28a5370(const uint8_t* ent) {
+  Script& s = S();
+  s.call(kE28a5370);
+  s.put<uint64_t>(uint64_t(ent));
+  return AnyFloat(kE28a5370, 0.0f, 1.0f);
+}
+MSABI inline void* s_afa230(void* comp, Vec3* out, float f, const Vec3* in) {
+  Script& s = S();
+  s.call(kAfa230);
+  s.put<uint64_t>(uint64_t(comp));
+  s.put(bits(f));
+  s.put(*in);
+  *out = AnyVec(kAfa230, 2);
+  return out;
+}
+MSABI inline void* s_e9d9a60(void* comp, Vec3* out) {
+  Script& s = S();
+  s.call(kE9d9a60);
+  s.put<uint64_t>(uint64_t(comp));
+  const uint64_t a = s.ans(kE9d9a60);
+  Rng r(a);
+  // now and then (nearly) zero: under the 1e-4 test
+  *out = (a & 7) == 0 ? Vec3{r.chance(50) ? 0.0f : 9e-5f, r.chance(50) ? 0.0f : 1e-4f, r.chance(50) ? 0.0f : -9e-5f} : AnyVec(kE9d9a60, 1);
+  return out;
+}
+MSABI inline void* s_e3f6410() {
+  S().call(kE3f6410);
+  return MiscPtr(2);
+}
+MSABI inline void* s_e3675360() {
+  S().call(kE3675360);
+  return MiscPtr(3);
+}
+MSABI inline void* s_e3675a90(void* comp, void* key, uint64_t zero) {
+  Script& s = S();
+  s.call(kE3675a90);
+  s.put<uint64_t>(uint64_t(comp));
+  s.put<uint64_t>(uint64_t(key));
+  s.put(zero);
+  return CompOrNull(kE3675a90);
+}
+MSABI inline const uint8_t* s_e3f68c0() {
+  S().call(kE3f68c0);
+  return MiscPtr(0);
+}
+MSABI inline const uint8_t* s_e3f5ba0() {
+  S().call(kE3f5ba0);
+  return MiscPtr(1);
+}
+MSABI inline bool s_e3674f80(void* comp, uint32_t v) {
+  Script& s = S();
+  s.call(kE3674f80);
+  s.put<uint64_t>(uint64_t(comp));
+  s.put(v);
+  return (s.ans(kE3674f80) & 1) != 0;
+}
+MSABI inline const float* s_e8a2e70(void* comp, void*) {
+  Script& s = S();
+  s.call(kE8a2e70);
+  s.put<uint64_t>(uint64_t(comp));
+  const Vec3 v = AnyVec(kE8a2e70, 2);
+  std::memcpy(s.w->vecOut[1], &v, sizeof v);
+  return s.w->vecOut[1];
+}
+MSABI inline void s_e354cbb0(void* comp, uint64_t* out) {
+  Script& s = S();
+  s.call(kE354cbb0);
+  s.put<uint64_t>(uint64_t(comp));
+  *out = s.ans(kE354cbb0);
+}
+MSABI inline void* s_e3f8490(Vec3* out, const Vec3* a, const Vec3* b, uint64_t x, uint32_t y) {
+  Script& s = S();
+  s.call(kE3f8490);
+  s.put(*a);
+  s.put(*b);
+  s.put(x);
+  s.put(y);
+  *out = AnyVec(kE3f8490, 2);
+  return out;
 }
 
 // The component list walk: slots 0 .. slotCount - 1 hold the modifiers flagged in `match`.
@@ -699,18 +808,6 @@ struct PortEnv : SyncedEnv {
     s.put<uint8_t>(0);
     return (s.ans(kQuery) & 1) != 0;
   }
-  void FinishParticipant(SyncedAnimManager& m, Participant& rec) override {
-    Script& s = S();
-    s.call(kFinish);
-    s.put<uint64_t>(uint64_t(&m));
-    s.put<uint64_t>(uint64_t(&rec));
-  }
-  void OnParticipant(SyncedAnimManager& m, Participant& rec) override {
-    Script& s = S();
-    s.call(kOnPart);
-    s.put<uint64_t>(uint64_t(&m));
-    s.put<uint64_t>(uint64_t(&rec));
-  }
   float LayerDuration(void* comp, int layer) override {
     Script& s = S();
     s.call(kLayerDur);
@@ -833,21 +930,6 @@ struct PortEnv : SyncedEnv {
     s.put<uint64_t>(0);
     PoseAnswer(out);
   }
-  bool ParticipantReady(SyncedAnimManager& m, const uint8_t* ent) override {
-    Script& s = S();
-    s.call(kReady);
-    s.put<uint64_t>(uint64_t(&m));
-    s.put<uint64_t>(uint64_t(ent));
-    return (s.ans(kReady) & 1) != 0;
-  }
-  void AdjustParticipant(SyncedAnimManager& m, const uint8_t* ent, Participant& rec) override {
-    Script& s = S();
-    s.call(kAdjust);
-    s.put<uint64_t>(uint64_t(&m));
-    s.put<uint64_t>(uint64_t(ent));
-    s.put<uint64_t>(uint64_t(&rec));
-    for (int o = 0x19c; o < 0x1a8; o += 4) put<uint32_t>(rec.raw + o, uint32_t(s.ans(kAdjust)));
-  }
   Mat4 ActorMatrix(const uint8_t* ent) override {
     Script& s = S();
     s.call(kActorM);
@@ -902,6 +984,111 @@ struct PortEnv : SyncedEnv {
     s.put(index);
     return s.w->entries[index % 8];
   }
+  float StateDt(const SyncedAnimManager& m) override {
+    Script& s = S();
+    s.call(kStateDt);
+    s.put<uint64_t>(uint64_t(&m));
+    return AnyFloat(kStateDt, 0.0f, 0.1f);
+  }
+  Vec3 ActorPosition(const SyncedAnimManager& m) override {
+    Script& s = S();
+    s.call(kActorPos);
+    s.put<uint64_t>(uint64_t(&m));
+    const Vec3 v = AnyVec(kActorPos, 5);
+    std::memcpy(s.w->vecOut[0], &v, sizeof v);  // the exe's stub hands out a pointer into the world: same bytes
+    return v;
+  }
+  void* ComponentFromListB(const void* list, uint32_t cls) override {
+    Script& s = S();
+    s.call(kFromListB);
+    s.put<uint64_t>(uint64_t(list));
+    s.put<uint32_t>(cls);
+    return CompOrNull(kFromListB);
+  }
+  bool Faa950(void* comp, float* out) override {
+    Script& s = S();
+    s.call(kFaa950);
+    s.put<uint64_t>(uint64_t(comp));
+    const bool ok = (s.ans(kFaa950) & 1) != 0;
+    if (ok) *out = AnyFloat(kFaa950, -2.0f, 2.0f);
+    return ok;
+  }
+  float E28a5370(const uint8_t* ent) override {
+    Script& s = S();
+    s.call(kE28a5370);
+    s.put<uint64_t>(uint64_t(ent));
+    return AnyFloat(kE28a5370, 0.0f, 1.0f);
+  }
+  Vec3 Afa230(void* comp, float f, const Vec3& in) override {
+    Script& s = S();
+    s.call(kAfa230);
+    s.put<uint64_t>(uint64_t(comp));
+    s.put(bits(f));
+    s.put(in);
+    return AnyVec(kAfa230, 2);
+  }
+  Vec3 E9d9a60(void* comp) override {
+    Script& s = S();
+    s.call(kE9d9a60);
+    s.put<uint64_t>(uint64_t(comp));
+    const uint64_t a = s.ans(kE9d9a60);
+    Rng r(a);
+    return (a & 7) == 0 ? Vec3{r.chance(50) ? 0.0f : 9e-5f, r.chance(50) ? 0.0f : 1e-4f, r.chance(50) ? 0.0f : -9e-5f} : AnyVec(kE9d9a60, 1);
+  }
+  void* E3f6410() override {
+    S().call(kE3f6410);
+    return MiscPtr(2);
+  }
+  void* E3675360() override {
+    S().call(kE3675360);
+    return MiscPtr(3);
+  }
+  void* E3675a90(void* comp, void* key) override {
+    Script& s = S();
+    s.call(kE3675a90);
+    s.put<uint64_t>(uint64_t(comp));
+    s.put<uint64_t>(uint64_t(key));
+    s.put<uint64_t>(0);
+    return CompOrNull(kE3675a90);
+  }
+  const uint8_t* E3f68c0() override {
+    S().call(kE3f68c0);
+    return MiscPtr(0);
+  }
+  const uint8_t* E3f5ba0() override {
+    S().call(kE3f5ba0);
+    return MiscPtr(1);
+  }
+  bool E3674f80(void* comp, uint32_t v) override {
+    Script& s = S();
+    s.call(kE3674f80);
+    s.put<uint64_t>(uint64_t(comp));
+    s.put(v);
+    return (s.ans(kE3674f80) & 1) != 0;
+  }
+  Vec3 E8a2e70(void* comp) override {
+    Script& s = S();
+    s.call(kE8a2e70);
+    s.put<uint64_t>(uint64_t(comp));
+    const Vec3 v = AnyVec(kE8a2e70, 2);
+    std::memcpy(s.w->vecOut[1], &v, sizeof v);
+    return v;
+  }
+  uint64_t E354cbb0(void* comp) override {
+    Script& s = S();
+    s.call(kE354cbb0);
+    s.put<uint64_t>(uint64_t(comp));
+    return s.ans(kE354cbb0);
+  }
+  Vec3 E3f8490(const Vec3& a, const Vec3& b, uint64_t x, uint32_t y) override {
+    Script& s = S();
+    s.call(kE3f8490);
+    s.put(a);
+    s.put(b);
+    s.put(x);
+    s.put(y);
+    return AnyVec(kE3f8490, 2);
+  }
   void OrientationHints(SyncedAnimManager& m) override {
     S().call(kHints);
     S().put<uint64_t>(uint64_t(&m));
@@ -955,7 +1142,6 @@ inline void patch_engine() {
   e.patch_jump(0x3533ae0, (void*)&s_platDir);
   e.patch_jump(0x3257000, (void*)&s_range);
   e.patch_jump(0x28cbd60, (void*)&s_rootDelta);
-  e.patch_jump(0x36a4530, (void*)&s_finish);
   e.patch_jump(0x28ce990, (void*)&s_compTag);
   e.patch_jump(0x28ce590, (void*)&s_setRate);
   e.patch_jump(0x28d3e60, (void*)&s_release);
@@ -972,6 +1158,22 @@ inline void patch_engine() {
   e.patch_jump(0x3a7b0a0, (void*)&s_dtorA<1>);
   e.patch_jump(0x3a79970, (void*)&s_dtorB<1>);
   e.patch_jump(0x36a1160, (void*)&s_hints);
+  e.patch_jump(0x29ba820, (void*)&s_stateDt);
+  e.patch_jump(0x29ba760, (void*)&s_actorPos);
+  e.patch_jump(0x29becd0, (void*)&s_fromListB);
+  e.patch_jump(0xfaa950, (void*)&s_faa950);
+  e.patch_jump(0x28a5370, (void*)&s_e28a5370);
+  e.patch_jump(0xafa230, (void*)&s_afa230);
+  e.patch_jump(0x9d9a60, (void*)&s_e9d9a60);
+  e.patch_jump(0x3f6410, (void*)&s_e3f6410);
+  e.patch_jump(0x3675360, (void*)&s_e3675360);
+  e.patch_jump(0x3675a90, (void*)&s_e3675a90);
+  e.patch_jump(0x3f68c0, (void*)&s_e3f68c0);
+  e.patch_jump(0x3f5ba0, (void*)&s_e3f5ba0);
+  e.patch_jump(0x3674f80, (void*)&s_e3674f80);
+  e.patch_jump(0x8a2e70, (void*)&s_e8a2e70);
+  e.patch_jump(0x354cbb0, (void*)&s_e354cbb0);
+  e.patch_jump(0x3f8490, (void*)&s_e3f8490);
   e.patch_jump(0x38d0920, (void*)&s_append);
   e.patch_jump(0x38d0c60, (void*)&s_entryAt);
   for (auto& vt : gEvVt) {
@@ -990,9 +1192,10 @@ inline void init_modifier_vtable(World& w) {
   w.modVt[0x58 / 8] = (const void*)&s_modInit;
   w.modVt[0x60 / 8] = (const void*)&s_modSolve;
   std::memset(w.mgrVt, 0, sizeof w.mgrVt);
-  w.mgrVt[0x50 / 8] = (const void*)&s_onPart;
-  w.mgrVt[0x58 / 8] = (const void*)&s_ready;
-  w.mgrVt[0x60 / 8] = (const void*)&s_adjust;
+  // SyncedAnimManagerGame's vf10 / vf11 / vf12: the exe's own functions
+  w.mgrVt[0x50 / 8] = reinterpret_cast<const void*>(img() + 0x16ec2b0);
+  w.mgrVt[0x58 / 8] = reinterpret_cast<const void*>(img() + 0x16ec510);
+  w.mgrVt[0x60 / 8] = reinterpret_cast<const void*>(img() + 0x16ec580);
 }
 
 }  // namespace sam
