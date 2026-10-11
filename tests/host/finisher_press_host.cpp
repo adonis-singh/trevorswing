@@ -206,6 +206,14 @@ void Scenario(const char* const* argv) {
             Check(p.name == "FinisherGround", "a healthy ped on the ground: FinisherGround (the kill variant: CanKill 0xfc4320)");
             std::printf("      state type %08x\n", r.wam.stateType(p.move));
             Check(r.wam.stateType(p.move) == msm2::state::kWamStateSynced, "the move's HeroStateType is Synced (HostMeleeSynced runs it)");
+            {  // the stand-in object holds the class's default image (the exe's constructor: +0xa0 1, +0xa4 2, +0xad 1), not zeros
+                const msm2::wam::WamMove* wm = r.wam.move(p.move);
+                const uint8_t* type = wm ? *reinterpret_cast<const uint8_t* const*>(wm->def + 0x258) : nullptr;
+                uint32_t pos = 0, rot = 0;
+                if (type) std::memcpy(&pos, type + 0xa0, 4), std::memcpy(&rot, type + 0xa4, 4);
+                Check(type && pos == 1 && rot == 2 && type[0xad] == 1 && type[0xa8] == 0 && type[0xac] == 0 && type[0xae] == 0,
+                      "its HeroStateType has the class's default anchor kind 1 (AnchorPosType), mode 2 (AnchorRotType) and SnapOnImpactFrames, as the finishers of dev/finisher-feel-4");
+            }
             const bool started = r.wam.start(p.move, 2);  // flags 2: no anim damage (the fake hero has no graph)
             Check(started, "the melee manager starts the move");
             const auto sent = r.wam.takeStartHits();

@@ -1204,7 +1204,11 @@ HostWam::HostWam(const std::string& twam, const std::string& meleeCfg, WamHero& 
     // asset, but MSM2's TM vf45 0x1108c30 reads [def+0x258] vf+8 (the dispatch of docs/re/melee-air.md) and dev/finisher-4's
     // finisher started HeroStateMeleeSynced, so the loaded def holds an object whose type is none of the special states. The
     // host gives them a zeroed WAMHeroStateType_Synced (the class every other hash falls to), a copy of the first Synced
-    // object's header; its fields (AnimStartTime, RateScale, anchor modifiers, ...) are the zero defaults, not read from MSM2.
+    // object's header; its fields (AnimStartTime, RateScale, anchor modifiers, ...) are the class's default image, which is zero except
+    // AnchorPosType +0xa0 = 1, AnchorRotType +0xa4 = 2 and SnapOnImpactFrames +0xad = 1 (the exe's own constructor and SetDefaults,
+    // tests/wam/type_defaults on WAMHeroStateType_Synced; the two finishers of dev/finisher-feel-4 build their managers with kind 1,
+    // mode 2 and the manager's flags bit 0, all from these). Zeroed, kind and mode were 0 and 0: the anchor followed the hero, the
+    // target stood ahead of him, and the manager's height blend (vf10, which needs a kind) never ran.
     const uint8_t* syncedObj = nullptr;
     const uint8_t* syncedInfo = nullptr;
     for (const wam::GraphNode& n : graph_.nodes) {
@@ -1224,6 +1228,9 @@ HostWam::HostWam(const std::string& twam, const std::string& meleeCfg, WamHero& 
         auto obj = std::make_unique<uint8_t[]>(kStateTypeSize);
         std::memset(obj.get(), 0, kStateTypeSize);
         std::memcpy(obj.get(), syncedObj, 0x10);
+        Put<uint32_t>(obj.get(), 0xa0, 1);  // AnchorPosType (the enum's kGuest) and AnchorRotType (kHostToGuest2D): the class's defaults
+        Put<uint32_t>(obj.get(), 0xa4, 2);
+        Put<uint8_t>(obj.get(), 0xad, 1);   // SnapOnImpactFrames
         Put<const uint8_t*>(n.def, 0x258, obj.get());
         Put<const uint8_t*>(n.def, 0x260, syncedInfo);
         typeInfo_[obj.get()] = syncedInfo;
