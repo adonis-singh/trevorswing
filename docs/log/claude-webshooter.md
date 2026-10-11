@@ -292,3 +292,11 @@ BasicBulletMessage) and ShotWebShooterHit(shot, msg, HitEnv) (called by BasicBul
 Not done this round (be plain): item 2 (the receiving side) is located and read in part, nothing of it is ported or oracle-checked; item 3 (creation and fire) is read only for vf0 / vf10 and the take facts
 (no port); item 4 (try-fire decision, charge / ammo) was not started. The dispatcher that hands the event's status entry to the tracker's vf11, the decay (tracker vf16), the wall probe and what reads
 WallStickDistance are open. Hooks wanted for them are listed at the end of docs/re/web-shooter.md.
+## 2026-10-11 Third reference take (lead): dev/webshot-3, what the hit does to its target
+
+re/specs/gadgets/shot_target.spec (round four's wanted hooks) + shot.spec + enemyreact/health.spec + testset/state.spec;
+harness/fight.py dev/webshot-3 --plan "rb*3,wait:1.5,rb*3,wait:1.5,rb*4,wait:3,rbhold,wait:4,rb*6,wait:3,rbhold,wait:4,
+rb*6,wait:3,rbhold,wait:4", 3976 frames at 60 fps, the hunters 0.9 to 9 m away in the yard. 21 shots (weapon_vf43)
+and 21 hits (shot_vf48); ShotActionDamage vf2 / vf1 46 calls each, the event 0x364b440 39, the status entry 0x3426110
+328, StatusEffectTrackerWebbed vf11 13 and the base 0x16ae270 3, HitReactGame 0x69b780 6, BotStateWallStuck OnEnter
+1, the splash perk 0x159f8a0 16, the shot's bus posts 47, the queue allocators 31 / 31 / 1.
