@@ -91,3 +91,13 @@ Second session (2026-10-11): the ports now cover the clip-event side (0x369e430,
 participant's component and lists the host graph's impact events (+0xa1c: kind +0, time +4); the manager's +0x50 / +0x58 / +0x60 are
 SyncedAnimManagerGame vf10 / vf11 / vf12; 0x369cf80 appends to a Prius guest list. Participant record fields added: +0x44 impact time, +0x60 ..
 +0xd0 four root pose pairs, +0x150 locator2 (the actor matrix), +0x228 / +0x2a0 two 0x78-byte root blocks. Details: docs/log/claude-syncanim.md.
+
+Third session (2026-10-11): FinishParticipant 0x36a4530 (the participant's final position, record +0x218 = xformCopy's translation, by the anchor kind: 0 / 4 the
+anchor point or the first participant's transform of the locator, 1 / 3 the host's local point or the same, 2 the anchor point turned by the pose; kinds 0, 1
+and 4 add the push-apart 0x369dcf0 when the first participant and the host have flag 8 and the clip time is before the participant's third window time), the
+game virtuals vf10 / vf11 / vf12, 0x36a09c0 (a participant's offset), and the motion 0x369f210 are ported. The motion 0x369f210 is (m, id, &a, &b, &c): a = the
+offset the participant's root travels this frame (stored at record +0x318), b the facing, c the up, from the clip's windows (times[0] .. [5]) by the clip limit: before
+window 0 and after window 2 (flag 0x80) the pose point through the actor object's rotation, between windows 0 and 1 a move toward the anchor by a rate blended from the
+two pose distances, after window 1 the xformCopy minus the object's translation (flag bit 3); the facing / up follow the actor matrix and, between the third and
+fourth windows, a slerp of the pose rotation toward the target (flag bit 4 when past the fifth). 0x369f210's tail 0x36a1160 / 0x36a18a0 (the orientation hints for three
+participants) is not ported. Details and the oracle / replay evidence: docs/log/claude-syncanim.md.
