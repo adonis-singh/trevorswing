@@ -135,3 +135,40 @@ hook cc_mupd 99b7a0
   pre  self   rcx 0x600
   post self   @rcx 0x600
   post xf     [[@rcx+0x10]] 0x40
+
+# ---- round six, continued: the pose chain's inputs (what turns anim_camera.h's model into a port) ------------------------------------------------
+# The camera start pose A and the anchor: 0x99e1e0(mover, hero handle, ..., out matrix at [rsp+0x40]) composes the camera relative pair from the synced anim manager's
+# anchor; its callee 0x36a0340 (the synced anchor transform, the out matrix in rax); the clip choice 0x99db60 (key rdx, hero actor r8, the orientation struct r9 whose
+# +0x20 / +0x28 is the reference direction of the best-facing pick, the def at [rsp+0x40]); the camera ray 0x2c00950 and its fraction 0x2bf1a80 (the wall pull
+# of 0x99f7c0 / 0x99bc00); the pose function vf13 0x99be40 and the final write vf14 0x99d0a0 with the camera actor's transform before and after (the clip sample).
+hook cc_anchor 99e1e0
+  pre  regs
+  pre  stk    rsp+0x28 0x20
+  post regs
+  post m      [@rsp+0x40] 0x40
+hook cc_syncanchor 36a0340
+  pre  regs
+  post regs
+  post m      rax 0x40
+hook cc_pickclip 99db60
+  pre  regs
+  pre  ori    r9 0x40
+  pre  def    [rsp+0x40] 0x100
+  post regs
+hook cc_ray 2c00950
+  pre  regs
+  pre  from   r8 0x10
+  pre  to     r9 0x10
+  post regs
+hook cc_rayfrac 2bf1a80
+  pre  regs
+  post regs
+hook cc_vf13 99be40
+  pre  self   rcx 0x600
+  pre  xf     [[rcx+0x10]] 0x40
+  post self   @rcx 0x600
+  post xf     [[@rcx+0x10]] 0x40
+hook cc_vf14 99d0a0
+  pre  self   rcx 0x600
+  pre  xf     [[rcx+0x10]] 0x40
+  post xf     [[@rcx+0x10]] 0x40

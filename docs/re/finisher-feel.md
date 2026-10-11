@@ -336,8 +336,8 @@ Take `data/recordings/dev/finisher-feel-2` (finisher_feel.spec with `cc_mupd` an
 ### 9.3 What is derived and what is not (the pose, B)
 
 - **Not ported**: the mover's update 0x99b7a0 and its callees. They are not a pose function: they read the camera actor's components (0x14bae3190 / 0x14ba9e3a0 / 0x14b21fd70 / 0x14c22b320 ...), the
-  hero and target actors by handle, the synced anim manager's anchor of the pair (0x1436a0340 inside 0x99e1e0), the camera graph's clip sample (the actor's transform is written by the
-  anim controller before the mover's vf13 0x99be40, 26 KB, runs), a world ray (0xc00950 in 0x99f7c0 / 0x99bc00) and the global Xorshift128. An exe oracle for any of them needs those engine
+  hero and target actors by handle, the synced anim manager's anchor of the pair (0x36a0340 inside 0x99e1e0), the camera graph's clip sample (the actor's transform is written by the
+  anim controller before the mover's vf13 0x99be40, 26 KB, runs), a world ray (0x2c00950 in 0x99f7c0 / 0x99bc00) and the global Xorshift128. An exe oracle for any of them needs those engine
   services stubbed one by one, and the take dumps none of their outputs (the clip sample, the synced anchor, the ray). **No function of the chain has an oracle or a replay.**
 - **The model** (anim_camera.h, section 9.1's pose model) reproduces the recorded camera actor transform of the 213 updates of the shown camera (4463 .. 4674) to a median of 0.42 m / 4.2 deg
   and 90% 1.37 m / 9.2 deg, worst 1.5 m (frame 4487) / 14.2 deg (4644); in the clip's middle (4560 .. 4639) median 0.08 m, 90% 0.19 m, worst 0.33 m, rotation median 3.8 deg (a constant bias
@@ -363,3 +363,27 @@ frame 4482 (the take's follow hook stops at 4484) and the blend out ending at 46
 the end (no jump at either end), 0.14 m in the middle.
 **Not checked in a game**: the pose on a GTA ped's finisher (the start pose and the anchor are the take's), the camera shown through GTA's camera (viewFov_ and cam_ take the blended
 values), what a move without a camera clip does (the follow camera stays: Kill_v23, Kill_Heavy_v2 ... have none; MSM2 answers 0x99ef80 = 0 for them too).
+
+## 11. Round six, continued: the live session fin-cam-20261011-133427 (Kill_v11 on a GTA ped) and its causes
+
+Diagnosis (combat.csv / combat_world.csv, hero (195.0, -933.0) heading 150, target ped (194.1, -934.5) 1.8 m ahead; the take's targets stand 0.6 .. 1.3 m ahead of the hero too):
+- **Wrong clip.** The host picked a clip with its own generator: its end state was `camera1` (rotation 11 deg, 0.9 m of travel). The shown camera then sat at (194.1, -935.9) for 2 s: 2.96 m ahead of the hero
+  and 0.7 m to his left, i.e. at `Start` (0.7 right, 3.2 ahead), **behind the target ped (1.4 .. 2 m from it)** looking back, the target's back filling the frame. MSM2 does not pick at random: with the
+  camera def's `+0x2c` byte set (the take's cc_pick def: +0x20 = 180 deg, +0x24 / +0x28 = 90, +0x2c = 1) 0x99db60 keeps the **one best** candidate, the one whose end facing has the largest dot with the
+  reference direction. From the take's clips and anchor: end facing dots with the hero's facing camera1 -0.99, camera2 0.04, camera3 0.31, **camera4 0.99** (camera4 is what MSM2 played, and it
+  ends behind the hero looking where he looks: the blend out to the follow camera needs no swing). `HostAnimCamera::pickBest` now does this (the reference direction read as the hero's facing: a guess the
+  take supports).
+- **Jumps of 2.0 m / 45.8 deg.** The blend in ran about 3.5 times too fast: frames 9857 .. 9862 move the camera 6.6 m (the 21-frame blend's own peak is 0.58 m a frame; the session's steps were
+  0.50, 1.93, 2.02, 1.42, 0.75 m). The hero's `dt` in `Ported::step` is the plugin's scaled frame time divided by the knock-out's scale; GTA's own scale lags the model's (host_dt 0.0153, 0.0131, 0.0108 ...
+  while the model's scale was already 0.2: dt/scale up to 3.5 times the real 16.7 ms, qpc_us steps 16.4 .. 17.0 ms), so a blend run on it finishes early. The camera system's blends now run on the wall clock
+  (std::chrono::steady_clock, clamped to 4 ms .. 100 ms) and the clip clock on `rawStepDt_` (step's dt before the division).
+- The blend in from a follow camera **behind** the hero to the anim start (3.2 m ahead, looking back) is a half turn; MSM2's follow camera at 4462 was 33 deg from it. With the 21-frame blend and
+  a follow camera 4.6 m behind the hero the shown camera steps at most 0.62 m / 12.3 deg a frame (the take's own camera actor: 0.74 m / 6.9 deg).
+- Checked and not the cause: the host's hero yaw (it faces the target, as the take's hero faces his: anchor yaw 122 deg, targets at local z +0.6 .. 1.3); the mirror (the model reproduces the take's 213 frames with
+  it, mutants without it fail); the anchor (the hero's yaw-only matrix: `A_local` is constant to 0.01 m over 4560 .. 4640 with the per-frame anchor, 0.6 m worse with a start-frame anchor).
+  What is **not** checked: whether MSM2's anchor is the hero's or the synced anchor between hero and target (in the take both are within 1.3 m and 17 deg; `cc_anchor` / `cc_syncanchor` settle it).
+
+`finisher_camera_host` now also checks: the pick is camera4 (dots printed); the hero's chest is inside a 40 deg view cone in 212 of 212 frames of the take and of the model; a bystander's bounds (0.35 m
+x 1.8 m, wt_upd actors 0.3 .. 2.5 m from the hero) occlude the line to the hero in 6 frames of the take and 5 of the model; the shown camera's step stays within the take's own largest (0.736 m, 6.88 deg
+for the actor); a follow camera 4.6 m behind the hero blends in within 0.74 m and 16 deg a frame. Mutants caught: the replay on camera1 (4 failures: the pose tolerances and the occlusion), a pick
+that always takes the first clip (1), the blend run at 3.5x dt (4), the start pose facing away from the hero (6).

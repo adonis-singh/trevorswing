@@ -395,6 +395,15 @@ Task: the anim camera of a finisher (take with `cc_mupd`, the mover's update, an
 
 Rerun: `tools/capped.sh build/tests/host/finisher_camera_host data/recordings $HOME/Games/MSM2 data/gta/tuning/finisher_cameras.tsv` (the table: `tools/capped.sh python3 gta/plugin/tools/finisher_camera_tuning.py data/gta/tuning/finisher_cameras.tsv`).
 
+## Round six, continued (2026-10-11): the live session, causes and fixes
+
+Session fin-cam-20261011-133427 (Kill_v11 on a GTA ped; docs/re/finisher-feel.md section 11): (1) the host picked camera1 at random where MSM2 keeps the clip whose end facing best matches the hero's (camera4;
+dots -0.99 / 0.04 / 0.31 / 0.99), so the camera sat 3 m ahead of the hero behind the target; (2) the blend in ran 3.5x too fast because the hero's dt (scaled dt over the model's scale) overshoots while GTA's
+time scale lags: steps of 2.0 m. Fixed: `HostAnimCamera::pickBest`, wall-clock blends, the clip clock on step's raw dt. Test extended (view cone 212 / 212, occlusion 5 vs the take's 6, step limits from the take's
+0.736 m / 6.88 deg, the GTA-session blend 0.62 m / 12.3 deg); 4 mutants of the old bugs caught. finisher_feel.spec gained cc_anchor, cc_syncanchor, cc_pickclip, cc_ray, cc_rayfrac, cc_vf13, cc_vf14 (merge_specs
+over the take's four specs: valid, 3224 hooks). **Not checked in a game after the fix**; the reference direction of the pick (hero's facing), Start, the anchor (hero's matrix vs the synced anchor) and the single shot
+stay guesses until a take with those hooks exists.
+
 ## Handoff
 
 Done in round one: the decision code (tracker, CanFinish / CanKill / level / damage scale / locked, configure, activate, the state and batch update,
