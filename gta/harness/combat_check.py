@@ -30,6 +30,7 @@ def main() -> None:
     ap.add_argument("--vehicle", help="a vehicle model spawned across his path 3 m ahead (the hero's strike throws it)")
     ap.add_argument("--button", default="X", help="the button pressed (X the melee, RB the web shooter)")
     ap.add_argument("--dist", type=float, default=1.6, help="metres from Trevor to the peds")
+    ap.add_argument("--side", type=float, default=0.0, help="metres the peds stand to Trevor's right of straight ahead")
     ap.add_argument("--walk", type=float, default=0.0, help="seconds of stick forward after the presses")
     a = ap.parse_args()
     out = Path(os.environ["TS_SESSION_DIR"])
@@ -42,7 +43,7 @@ def main() -> None:
     fx, fy = -math.sin(h), math.cos(h)
     peds = []
     for i in range(a.peds):
-        side = (i - (a.peds - 1) / 2) * 1.2
+        side = (i - (a.peds - 1) / 2) * 1.2 + a.side
         px, py = x + fx * a.dist - fy * side, y + fy * a.dist + fx * side
         ped = g.send(f"spawn_ped {a.model} {px:.2f} {py:.2f} {z:.2f} {(float(st['heading']) + 180) % 360:.1f}", 60)
         peds.append(g.parse(ped)["ped"])
