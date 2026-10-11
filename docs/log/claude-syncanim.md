@@ -607,9 +607,9 @@ GUESSES: (a) on a state exit the guests' graphs are not Released (the clip rate 
 start of step() (after the graph advance, as the throw's): MSM2 runs it before the hero's update; the take replays cannot tell.
 
 ### Offline evidence (C): tests/host/melee_manager_host.cpp (ctest melee_manager_host)
-MeleeManager over HostEnemies, a fake world and Peter's hero graph (GraphSwingAnim), the recorded move of dev/syncanim-host-2 frame 4706 (hero class 0x017bc414, guest class 0xce19693f, Prius kind 1 mode 2): 14 checks: the participants and their classes,
+MeleeManager over HostEnemies, a fake world and Peter's hero graph (GraphSwingAnim), the recorded move of dev/syncanim-host-2 frame 4706 (hero class 0x017bc414, guest class 0xce19693f, Prius kind 1 mode 2): 16 checks: the participants and their classes,
 the anchor settings, the hero started and the guest not, the eight tags on the manager, the ped untouched by the preview, then 150 frames: the hero's motion is the manager's record every frame, no jump (largest step 0.047 m), the hero ends the move
-0.7 m from the ped; the ped joined at frame 16 when its synced reaction started, the guest started at the join, and in 114 driven frames the transform the world holds for the ped equals the guest record's xformCopy bit for bit. Mutants of melee_manager.cpp
+1.3 m from the ped; the ped joined at frame 16 when its synced reaction started, the guest started at the join, and in 114 driven frames the transform the world holds for the ped equals the guest record's xformCopy bit for bit. Mutants of melee_manager.cpp
 against it: 7 of 7 caught (no placement, no join Start, no motion, no update, no preview, no tag link, wrong Prius). What it does not run: HostMeleeSynced / HostWam (the move is a default one: the react graph picks its default reaction), no GTA.
 `MeleeGuests::anchor` does not exist any more: any call to it fails to compile.
 
