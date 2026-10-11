@@ -44,6 +44,7 @@ public:
     void release(uint32_t ped) { sync_.markPendingJoin(ped); }                                    // 0x36a10e0
     void guestFlags(bool b0, bool b1, bool b2) { sync_.guestFlags(b0, b1, b2); }                  // 0x16ed4f0
     void detach() { sync_.detach(); }                                                             // 0x16ed1b0
+    void anchorEvent(const msm2::animgraph::ClipEvent& ev) { sync_.anchorEvent(ev); }              // 0x36a0cf0
     void finisher() { sync_.release(kHeroId); }                                                   // 0x369e170
     // 0x36a0340 for the hero participant with the hero's matrix as it is now (the camera asks after the state moved the hero): the anchor the finisher camera's
     // mover takes (0x99e1e0 passes flagA = 0 and its byte +0x2a0 as flagB; in the take both values give the same anchor).

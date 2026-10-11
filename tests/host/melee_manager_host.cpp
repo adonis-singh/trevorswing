@@ -10,7 +10,11 @@
 //   stand-in the old guest-anchored alignment is gone: MeleeGuests has no anchor() (this file does not compile against one)
 //   modifier SAAMFixedDistance (CarryUp's anchor modifier) added through the factory's Prius: the component list, handles, per-frame update, init and the solve's last step
 //            end to end on the same move (the anchor is the guest locator's plus the scaled root travel; enabled while the hero's flags bit 3 was set)
-//   melee_manager_host <anim graph dir> <MSM2 install> <react_hunter.twam> [-v]
+//   finisher the finishers Kill_v23 and Kill_v13 from the start poses of MSM2's take (dev/finisher-feel-3: frames 9410 and 7718) with the manager as the
+//            finisher builds it (the HeroStateType's default image: anchor kind 1, mode 2), the hero moved through the real mover (HostMover, hero_mover.tmv, a flat
+//            floor) with the state's gravity events (mover flags, GuestFlags, Detach), against the take's hero and target positions frame by frame
+//   events   the SetAnchorType events of the hero clip reach the manager's handler (0x36a0cf0); their enum fields are the enumerators' values
+//   melee_manager_host <anim graph dir> <MSM2 install> <react_hunter.twam> <hero_mover.tmv> [-v]
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -23,7 +27,9 @@
 #include "enemy.h"
 #include "msm2/wam_graph.h"
 #include "melee_manager.h"
+#include "mover.h"
 #include "mxcsr.h"
+#include "surface.h"
 #include "swing_anim_graph.h"
 #include "syncanim_host.h"
 
@@ -82,9 +88,39 @@ struct FakeWorld final : World {
         hit.normal = {0.0f, 1.0f, 0.0f};
         return true;
     }
-    bool sweep(Vec3 a, Vec3 b, float, RayHit& hit) override { return ray(a, b, hit); }
-    bool capsuleCast(Vec3, Vec3, float, Vec3, RayHit&) override { return false; }
-    void overlap(Vec3, float, std::vector<RayHit>& out) override { out.clear(); }
+    // floor: run_host's half space y < 0 for the real mover (melee_land_host's Floor), the ground the finishers' mover probes find.
+    bool floor = false;
+    bool sweep(Vec3 a, Vec3 b, float r, RayHit& hit) override {
+        if (!floor) return ray(a, b, hit);
+        if (!(a.y >= r) || !(b.y <= r) || a.y == b.y) return false;
+        const float t = (a.y - r) / (a.y - b.y);
+        hit = {};
+        hit.pos = {a.x + t * (b.x - a.x), 0.0f, a.z + t * (b.z - a.z)};
+        hit.normal = {0.0f, 1.0f, 0.0f};
+        hit.dist = t * std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y) + (b.z - a.z) * (b.z - a.z));
+        return true;
+    }
+    bool capsuleCast(Vec3 a, Vec3 b, float r, Vec3 move, RayHit& hit) override {
+        if (!floor) return false;
+        const Vec3 low = a.y < b.y ? a : b;
+        const float gap = low.y - r;
+        if (gap < -1e-5f || (gap > 0.0f ? !(move.y < -gap) : !(move.y < 0.0f))) return false;
+        const float s = gap > 0.0f ? gap / -move.y : 0.0f;
+        hit = {};
+        hit.pos = {low.x + s * move.x, 0.0f, low.z + s * move.z};
+        hit.normal = {0.0f, 1.0f, 0.0f};
+        hit.dist = s * std::sqrt(move.x * move.x + move.y * move.y + move.z * move.z);
+        return true;
+    }
+    void overlap(Vec3 c, float r, std::vector<RayHit>& out) override {
+        out.clear();
+        if (!floor || !(c.y < r)) return;
+        RayHit h{};
+        h.pos = {c.x, 0.0f, c.z};
+        h.normal = {0.0f, 1.0f, 0.0f};
+        h.dist = std::fmax(c.y, 0.0f);
+        out.push_back(h);
+    }
     Mat4 entityTransform(int) override { return Mat4{}; }
     void spheres(Vec3, float, std::vector<const tsvol::Record*>& out) override { out.clear(); }
 };
@@ -172,14 +208,185 @@ std::vector<MoveFrame> RunMove(FakeWorld& w, HostEnemies& enemies, GraphSwingAni
     return out;
 }
 
+// MSM2's take of the finishers (dev/finisher-feel-3, hooks nav_hero's xf for the hero and wt_upd's xf for the target), in the hero's frame at the state's enter
+// (x right, y up, z forward; the hero at the origin facing +z): frame since the enter (60 Hz), hero x y z, target x y z. The target is the enemy the move
+// carried: nearest at the enter and followed frame to frame (Kill_v13: the third enemy of the list, 1.4 m away on the hero's left).
+struct TakeRow {
+    int frame;
+    float hx, hy, hz, px, py, pz;
+};
+// Kill_v23 (record frame 9410, hero class 0xbecabcde, guest React_Kill_v23): the target starts 0.43 right and 0.61 ahead, facing back at him.
+const TakeRow kTakeV23[] = {
+    {0, 0.00f, 0.00f, 0.00f, 0.43f, 0.00f, 0.61f},
+    {6, 0.00f, 0.00f, 0.00f, 0.18f, 0.00f, 0.61f},
+    {12, -0.15f, 0.00f, -0.07f, 0.20f, 0.00f, 0.67f},
+    {18, -0.65f, 0.00f, -0.30f, 0.22f, 0.00f, 0.71f},
+    {24, -0.86f, 0.00f, -0.34f, 0.19f, 0.00f, 0.79f},
+    {30, -0.50f, 0.00f, 0.00f, 0.19f, 0.00f, 0.79f},
+    {36, -0.24f, 0.00f, 0.28f, 0.19f, 0.00f, 0.79f},
+    {42, -0.27f, 0.02f, 0.24f, 0.21f, 0.00f, 0.83f},
+    {45, -0.32f, 0.10f, 0.17f, 0.27f, 0.00f, 0.90f},
+    {48, -0.40f, 0.10f, 0.04f, 0.33f, 0.00f, 0.99f},
+    {51, -0.51f, 0.96f, -0.13f, 0.40f, 0.00f, 1.10f},
+    {54, -0.69f, 1.12f, -0.31f, 0.45f, 0.00f, 1.27f},
+    {57, -0.92f, 1.27f, -0.42f, 0.50f, 0.00f, 1.60f},
+    {60, -1.14f, 1.42f, -0.52f, 0.57f, 0.00f, 1.93f},
+    {63, -1.35f, 1.60f, -0.61f, 0.59f, 0.00f, 2.20f},
+    {66, -1.56f, 1.74f, -0.71f, 0.48f, 0.00f, 2.28f},
+    {69, -1.77f, 1.79f, -0.80f, 0.19f, 0.00f, 2.06f},
+    {72, -1.95f, 1.73f, -0.89f, -0.13f, 0.03f, 1.78f},
+    {75, -2.12f, 1.52f, -0.95f, -0.49f, 0.15f, 1.41f},
+    {78, -2.11f, 1.40f, -0.96f, -0.73f, 0.40f, 1.07f},
+    {81, -2.11f, 1.40f, -0.96f, -0.99f, 0.59f, 0.70f},
+    {84, -2.11f, 1.42f, -0.96f, -1.25f, 0.77f, 0.36f},
+    {87, -2.11f, 1.42f, -0.96f, -1.45f, 0.98f, 0.12f},
+    {90, -2.12f, 1.40f, -0.95f, -1.57f, 1.24f, 0.00f},
+    {93, -2.11f, 1.39f, -0.96f, -1.63f, 1.41f, -0.08f},
+    {96, -2.11f, 1.42f, -0.96f, -1.72f, 1.43f, -0.17f},
+    {99, -2.11f, 1.37f, -0.96f, -1.78f, 1.35f, -0.24f},
+    {102, -2.11f, 1.31f, -0.93f, -1.82f, 1.27f, -0.30f},
+    {105, -2.09f, 1.23f, -0.84f, -1.84f, 1.20f, -0.32f},
+    {108, -2.06f, 1.12f, -0.75f, -1.85f, 1.07f, -0.35f},
+    {111, -2.00f, 0.93f, -0.61f, -1.87f, 0.85f, -0.37f},
+    {114, -1.90f, 0.66f, -0.42f, -1.88f, 0.55f, -0.39f},
+    {117, -1.82f, 0.00f, -0.25f, -1.88f, 0.19f, -0.40f},
+    {120, -1.81f, -0.13f, -0.17f, -1.87f, -0.11f, -0.41f},
+};
+// Kill_v13 (record frame 7718, hero class 0x95e7ef1d, guest React_Kill_v13): the target starts 1.0 left and 1.02 ahead.
+const TakeRow kTakeV13[] = {
+    {0, 0.00f, 0.00f, 0.00f, -1.00f, 0.00f, 1.02f},
+    {6, 0.00f, 0.00f, 0.00f, -1.01f, 0.00f, 1.02f},
+    {12, -0.01f, 0.00f, 0.01f, -1.01f, 0.00f, 1.02f},
+    {18, -0.46f, 0.00f, 0.55f, -0.98f, 0.00f, 0.97f},
+    {24, -0.93f, 0.00f, 0.97f, -1.18f, 0.00f, 1.05f},
+    {30, -0.95f, 0.00f, 0.98f, -1.39f, 0.00f, 1.16f},
+    {36, -0.95f, 0.00f, 1.01f, -1.55f, 0.00f, 1.22f},
+    {42, -1.04f, 0.00f, 1.11f, -1.55f, 0.00f, 1.22f},
+    {48, -1.16f, 0.00f, 1.25f, -1.41f, 0.00f, 1.17f},
+    {54, -1.30f, 0.00f, 1.39f, -1.20f, 0.00f, 1.08f},
+    {60, -1.53f, 0.00f, 1.53f, -0.99f, 0.00f, 0.98f},
+    {66, -1.84f, 0.00f, 1.69f, -0.80f, 0.00f, 0.87f},
+    {72, -1.96f, 0.00f, 1.76f, -0.65f, 0.00f, 0.79f},
+    {78, -1.92f, 0.00f, 1.73f, -0.52f, 0.00f, 0.71f},
+    {84, -1.66f, 0.00f, 1.56f, -0.41f, 0.00f, 0.64f},
+    {90, -1.31f, 0.00f, 1.33f, -0.33f, 0.00f, 0.59f},
+    {96, -0.93f, 0.00f, 1.08f, -0.25f, 0.00f, 0.54f},
+    {102, -0.58f, 0.00f, 0.84f, -0.18f, 0.00f, 0.50f},
+    {108, -0.31f, 0.00f, 0.66f, -0.13f, 0.00f, 0.47f},
+    {114, -0.16f, 0.00f, 0.55f, -0.13f, 0.00f, 0.50f},
+    {120, -0.13f, 0.00f, 0.52f, -0.04f, 0.00f, 0.47f},
+    {126, -0.18f, 0.00f, 0.54f, 0.61f, 0.00f, 0.01f},
+    {132, -0.21f, 0.00f, 0.70f, 1.72f, 0.00f, -0.48f},
+};
+
+struct FinisherFrame {
+    int frame;
+    float hx, hy, hz, px, py, pz;
+    bool joined;
+};
+
+// A finisher on the real manager and the real mover. The order is the state's (Ported::syncedFrame): the previous advance's events are delivered first (the
+// gravity events: the mover's flags 0x200a0 / back, the manager's GuestFlags / Detach when the move's project bit is clear; the anchor events), then the graph
+// advances, the manager ticks, the hero takes its Motion (through the floor clamp 0x145a970 while gravity is off), the mover places him. STAND-IN: the hero
+// faces the Motion's facing at once (the state turns him through the mover at a rate), the floor is flat and has no ceiling or wall (the take's scene has).
+std::vector<FinisherFrame> RunFinisher(FakeWorld& w, HostEnemies& enemies, GraphSwingAnim& swing, const char* moverFile, int ped, uint32_t heroClass,
+                                       uint32_t guestClass, float pedX, float pedZ, float pedYawDeg, int kind, int mode, int frames) {
+    msm2::mover::MoverStandard state;
+    loadHeroMover(moverFile, state);
+    HostSurfaces surfaces;
+    HostMover mover;
+    mover.world = &w;
+    mover.mover = &state;
+    mover.surfaces = &surfaces;
+    Mat4 hero = At(0.0f, 0.0f);
+    mover.actor = hero;
+    mover.place({0.0f, 0.0f, 0.0f});
+    state.flags2 = 0x80000;  // HeroStateMeleeBase vf22 with gravity on: SetMoverFlags(0x80000)
+    w.ped[ped].m = At(pedX, pedZ, pedYawDeg * 3.14159265f / 180.0f);
+    EnemyHero eh;
+    eh.world = hero;
+    double now = 0.0;
+    enemies.frame(w, now += double(kDt), kDt, eh);
+    swing.heroGraph().Request(heroClass, -1.0f);
+    swing.frameStart(0.0f);
+    MeleeManager mgr;
+    MeleeManager::Frame mf{hero, kDt, &swing, &enemies};
+    msm2::state::MeleeSyncedEngine::ManagerDesc d{};
+    d.animClass = heroClass;
+    d.f20 = uint32_t(kind), d.f24 = uint32_t(mode), d.f28 = 0, d.mode = 1, d.f30 = 1, d.f48 = 1;  // a finisher's: project 0 on the ground, damage mode 1, flags bit 0, +0x48 1
+    d.guests[0] = 0x1234;
+    d.guestCount = 1;
+    d.guestAnim = guestClass;
+    mgr.create(mf, d, [&](uint32_t h) { return h == 0x1234 ? uint32_t(ped) : 0u; }, 0);
+    msm2::melee::DamagePacket packet;
+    packet.damager = 1;
+    packet.knockback = 1;
+    alignas(16) static uint8_t def[0x400] = {};
+    alignas(16) static uint8_t move[0x200] = {};
+    const uint8_t* defp = def;
+    std::memcpy(move + 0x90, &defp, 8);
+    enemies.moveStart(ped, packet, move);
+    std::vector<FinisherFrame> out;
+    std::vector<msm2::animgraph::Graph::Event> pending;
+    bool gravityOff = false;
+    for (int fr = 0; fr < frames; ++fr) {
+        for (const auto& e : pending) {
+            if (e.ev->type == 0x022988d2) {  // HeroDisableGravityEvent (MeleeSyncedGravityOff)
+                state.flags2 |= 0x200a0;
+                gravityOff = true;
+                mgr.guestFlags(true, false, false);
+            } else if (e.ev->type == 0x8795799c) {  // HeroEnableGravityEvent (MeleeSyncedGravityOn)
+                state.flags2 &= 0xfff5ff5fu;
+                gravityOff = false;
+                mgr.detach();
+            } else if (e.ev->type == 0xc5c71e93) {
+                mgr.anchorEvent(*e.ev);
+            }
+        }
+        swing.frameStart(kDt);
+        const msm2::animgraph::Instance* c = swing.heroGraph().Current(0);
+        if (c == nullptr || c->cls->hash() != heroClass) break;
+        pending = swing.heroGraph().Events();
+        eh.attack = true;
+        eh.time = c->Time();
+        eh.impact = 0.25f;
+        eh.release = -1.0f;
+        eh.guestClass = guestClass;
+        eh.guests = {ped};
+        eh.world = hero;
+        mf.hero = hero;
+        mgr.frame(mf);
+        Vec3 disp{}, face{};
+        mgr.motion(mf, &disp, &face);
+        if (gravityOff) disp = msm2::mover::FloorClamp(state, hero.r[3].y, disp, true, 1.0f);
+        hero.r[3].x += disp.x, hero.r[3].y += disp.y, hero.r[3].z += disp.z;
+        const float l = std::sqrt(face.x * face.x + face.z * face.z);
+        if (l > 1e-3f) hero.r[2] = {face.x / l, 0, face.z / l, 0}, hero.r[0] = {face.z / l, 0, -face.x / l, 0};
+        surfaces.frame(w, state.position, kDt);
+        mover.actor = hero;
+        mover.frameDt(kDt);
+        mover.step(kDt);
+        const Vec3 at = mover.ActorPosition();
+        hero.r[3] = {at.x, at.y, at.z, 1.0f};
+        now += double(kDt);
+        enemies.frame(w, now, kDt, eh);
+        const Mat4& pm = w.ped[ped].m;
+        out.push_back({fr, hero.r[3].x, hero.r[3].y, hero.r[3].z, pm.r[3].x, pm.r[3].y, pm.r[3].z, mgr.joined(0)});
+    }
+    mgr.end(&mf);
+    return out;
+}
+
+float Dist2(float ax, float az, float bx, float bz) { return std::hypot(ax - bx, az - bz); }
+
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 4) {
-        std::fprintf(stderr, "usage: melee_manager_host <anim graph dir> <MSM2 install> <react_hunter.twam> [-v]\n");
+    if (argc < 5) {
+        std::fprintf(stderr, "usage: melee_manager_host <anim graph dir> <MSM2 install> <react_hunter.twam> <hero_mover.tmv> [-v]\n");
         return 2;
     }
-    const bool verbose = argc > 4 && std::strcmp(argv[4], "-v") == 0;
+    const bool verbose = argc > 5 && std::strcmp(argv[5], "-v") == 0;
     GameMxcsr game;
     try {
         FakeWorld w;
@@ -364,6 +571,143 @@ int main(int argc, char** argv) {
             Check(pedUp > 1.0f, "the ped is lifted over a metre (the take's enemy: 1.43 m)");
             Check(pedTravel > 2.5f, "the ped is carried 2.5 m or more (the take's 2.5 m)");
             Check(apart < 1.0f, "the ped ends within a metre of the hero (the take's 0.2 m)");
+        }
+
+        // ---- the finishers against MSM2's take, with the manager as the finisher builds it: the HeroStateType stand-in carries the class's default image, anchor
+        // kind 1 and mode 2 (tests/host/finisher_press_host checks the object; dev/finisher-feel-4's two finishers build their managers from these). Kill_v23 from
+        // the take's start poses (hero and target at the state's enter, frame 9410), the hero moved through the real mover on a flat floor with the move's gravity
+        // events. Before the gravity-off event (clip 0.80 s, frame 48) the mover's ease holds him near the ground (MSM2's hero: 0.02 .. 0.10 m at frames 42 .. 48
+        // while the clip lifts 0.14 .. 0.69), then the manager's height blend (vf10, which needs a kind, GuestFlags and a project bit of 0) brings him to the clip's
+        // height in a few frames (MSM2: 1.01 m at frame 52). The scene of the take caps the airborne part (the hero stays at 1.40 m for frames 78 .. 97 and the
+        // target peaks at 1.43 m where the clip rises to 1.80 and 1.75: something above them, not in the open floor of this test), so the heights after frame 70 and
+        // the pair's path in the world (it slid along a wall: 1.9 m, the open floor carries it 3 m) are reported, not checked.
+        {
+            constexpr uint32_t kHero23 = 0xbecabcde, kGuest23 = 0x6b29514c;
+            w.floor = true;
+            const std::vector<FinisherFrame> run = RunFinisher(w, enemies, swing, argv[4], 31, kHero23, kGuest23, 0.428f, 0.615f, 177.8f, 1, 2, 125);
+            float worstRise = 0.0f, worstHold = 0.0f, worstDist = 0.0f, worstLate = 0.0f;
+            int rise = 0, hold = 0, dist = 0;
+            for (const TakeRow& t : kTakeV23) {
+                if (t.frame >= int(run.size())) continue;
+                const FinisherFrame& m = run[size_t(t.frame)];
+                if (t.frame >= 45 && t.frame <= 48) worstHold = std::max(worstHold, m.hy), ++hold;
+                if (t.frame >= 51 && t.frame <= 69) worstRise = std::max(worstRise, std::fabs(m.hy - t.hy)), ++rise;
+                if (t.frame >= 12) worstDist = std::max(worstDist, std::fabs(Dist2(m.hx, m.hz, m.px, m.pz) - Dist2(t.hx, t.hz, t.px, t.pz))), ++dist;
+                if (t.frame >= 72) worstLate = std::max(worstLate, std::fabs(m.hy - t.hy));
+                if (verbose && t.frame % 3 == 0)
+                    std::printf("  v23 %3d take hero y %.2f ped y %.2f dist %.2f | host hero y %.2f ped y %.2f dist %.2f joined %d\n", t.frame, t.hy, t.py, Dist2(t.hx, t.hz, t.px, t.pz), m.hy,
+                                m.py, Dist2(m.hx, m.hz, m.px, m.pz), int(m.joined));
+            }
+            std::printf("kill_v23 on the mover: hero y within %.3f m of the take over frames 51 .. 69 (%d rows), highest at frames 45 .. 48 %.3f m (take 0.10), pair distance within %.3f m "
+                        "over %d rows; after frame 70 the hero's height differs from the take's by up to %.2f m (the take's scene caps it)\n",
+                        worstRise, rise, worstHold, worstDist, dist, worstLate);
+            Check(rise > 5 && worstRise < 0.04f, "Kill_v23: the hero reaches the clip's height as MSM2's does, within 4 cm of the take's at every row of frames 51 .. 69 (" + std::to_string(worstRise) + " m)");
+            {  // the kick's landing frames the user compared: MSM2's hero 1.12 / 1.42 / 1.74 m above the ground at frames 54 / 60 / 66 (the live host before the fix: 0.47 / 0.78 / 1.10)
+                const float want[3] = {1.12f, 1.42f, 1.74f};
+                const int at[3] = {54, 60, 66};
+                float worst = 0.0f;
+                for (int i = 0; i < 3; ++i) worst = std::max(worst, std::fabs(run[size_t(at[i])].hy - want[i]));
+                Check(run.size() > 66 && worst < 0.07f, "Kill_v23: the hero is 1.12 / 1.42 / 1.74 m up at frames 54 / 60 / 66 (within 7 cm: " + std::to_string(run[54].hy) + " / " + std::to_string(run[60].hy) + " / " + std::to_string(run[66].hy) + ")");
+            }
+            Check(hold >= 2 && worstHold < 0.15f, "Kill_v23: before the gravity-off event the mover holds him near the ground, as MSM2's (take: 0.10 m at frames 45 .. 48; here " + std::to_string(worstHold) + " m)");
+            Check(dist > 25 && worstDist < 0.25f, "Kill_v23: the horizontal distance between hero and target follows the take's within 25 cm at every row from frame 12 (" + std::to_string(worstDist) + " m)");
+            // the old stand-in (kind 0, mode 0): the anchor follows the hero and the target is carried ahead of him
+            const std::vector<FinisherFrame> zero = RunFinisher(w, enemies, swing, argv[4], 32, kHero23, kGuest23, 0.428f, 0.615f, 177.8f, 0, 0, 125);
+            const TakeRow* at24 = nullptr;
+            for (const TakeRow& t : kTakeV23)
+                if (t.frame == 24) at24 = &t;
+            const float zeroAhead = at24 && zero.size() > 24 ? Dist2(zero[24].px, zero[24].pz, at24->px, at24->pz) : 0.0f;
+            const float oneAhead = at24 ? Dist2(run[24].px, run[24].pz, at24->px, at24->pz) : 9.0f;
+            std::printf("kill_v23 target at frame 24: %.2f m from the take's with kind 1 / mode 2, %.2f m with the old zeroed kind 0 / mode 0\n", oneAhead, zeroAhead);
+            Check(oneAhead < 0.5f && zeroAhead > 1.2f, "Kill_v23: kind 1 / mode 2 puts the target where MSM2's is (within 0.5 m at frame 24); kind 0 / mode 0 carries it more than 1.2 m away");
+            w.floor = false;
+        }
+        {
+            constexpr uint32_t kHero13 = 0x95e7ef1d, kGuest13 = 0x4004028f;
+            w.floor = true;
+            const std::vector<FinisherFrame> run = RunFinisher(w, enemies, swing, argv[4], 33, kHero13, kGuest13, -1.0f, 1.02f, 138.6f, 1, 2, 135);
+            const std::vector<FinisherFrame> zero = RunFinisher(w, enemies, swing, argv[4], 34, kHero13, kGuest13, -1.0f, 1.02f, 138.6f, 0, 0, 135);
+            float worstHero = 0.0f, worstPed = 0.0f, worstDist = 0.0f, worstZero = 0.0f, minDist = 9.0f, minTake = 9.0f;
+            int rows = 0;
+            for (const TakeRow& t : kTakeV13) {
+                if (t.frame < 18 || t.frame > 120 || t.frame >= int(run.size())) continue;
+                const FinisherFrame& m = run[size_t(t.frame)];
+                worstHero = std::max(worstHero, Dist2(m.hx, m.hz, t.hx, t.hz));
+                worstPed = std::max(worstPed, Dist2(m.px, m.pz, t.px, t.pz));
+                worstDist = std::max(worstDist, std::fabs(Dist2(m.hx, m.hz, m.px, m.pz) - Dist2(t.hx, t.hz, t.px, t.pz)));
+                if (t.frame < int(zero.size())) worstZero = std::max(worstZero, Dist2(zero[size_t(t.frame)].px, zero[size_t(t.frame)].pz, t.px, t.pz));
+                if (t.frame <= 120) minDist = std::min(minDist, Dist2(m.hx, m.hz, m.px, m.pz)), minTake = std::min(minTake, Dist2(t.hx, t.hz, t.px, t.pz));
+                ++rows;
+                if (verbose) std::printf("  v13 %3d take hero (%.2f %.2f) ped (%.2f %.2f) | host hero (%.2f %.2f) ped (%.2f %.2f)\n", t.frame, t.hx, t.hz, t.px, t.pz, m.hx, m.hz, m.px, m.pz);
+            }
+            std::printf("kill_v13: hero within %.2f m, target within %.2f m of the take over %d rows (frames 18 .. 120), pair distance within %.2f m; closest approach %.2f m (take %.2f); "
+                        "the old kind 0 / mode 0: target up to %.2f m away\n",
+                        worstHero, worstPed, rows, worstDist, minDist, minTake, worstZero);
+            Check(rows > 15 && worstHero < 0.3f && worstPed < 0.3f, "Kill_v13: hero and target follow the take's world positions within 30 cm from the join to the move's end (frames 18 .. 120)");
+            Check(worstDist < 0.25f, "Kill_v13: and the distance between them within 25 cm");
+            // MSM2's own hero passes within 0.06 m of this target at frame 114 (the take, the third enemy of the list: the move ends with them together): the lead's
+            // reading of a 0.84 m minimum was the nearest enemy of the first frame, a bystander. 'Never closer than 0.6 m' is not MSM2's behaviour.
+            Check(minTake < 0.1f && minDist < 0.15f, "Kill_v13: MSM2's pair comes together at the end of the move (take " + std::to_string(minTake) + " m) and so does the host's (" + std::to_string(minDist) + " m)");
+            Check(worstZero > 1.0f, "Kill_v13: with the old kind 0 / mode 0 the target is up to " + std::to_string(worstZero) + " m from where MSM2's is");
+            w.floor = false;
+        }
+
+        // ---- the SetAnchorType event: the hero clip's event reaches the manager's handler (0x36a0cf0) during play and the next update applies it. Seven of the
+        // install's 184 kill, multi-kill and finisher hero classes carry one (the two-target multi-kills, the Beast stealth kills, Phin's); the enum fields of the
+        // payload are crcs of the enumerators' names.
+        {
+            // MultiKill_2RL_v1: the event at 0.00 s (AnchorPosType kHost, AnchorRotType kGuestToGuest2D): the Start queues it and applies it at once; the payload's
+            // words are the crcs of the enumerators' names, the manager gets 0 and 7.
+            MeleeManager me;
+            const int pedE = 36;
+            Mat4 heroE = At(0.0f, -1.2f);
+            w.ped[pedE].m = At(0.0f, 0.0f, 3.14159265f);
+            enemyFrame();  // the bot host's first frame sees the ped
+            swing.heroGraph().Request(0x6410c0a7, -1.0f);
+            swing.frameStart(0.0f);
+            MeleeManager::Frame mfE{heroE, kDt, &swing, &enemies};
+            msm2::state::MeleeSyncedEngine::ManagerDesc de = d;
+            de.animClass = 0x6410c0a7;
+            me.create(mfE, de, [&](uint32_t h) { return h == 0x1234 ? uint32_t(pedE) : 0u; }, 0);
+            const msm2::syncanim::SyncedAnimManager& sm = me.sync().manager();
+            Check(sm.reqKind == 0 && sm.reqMode == 7, "MultiKill_2RL_v1's event at 0.00 s: the Start applies kHost / kGuestToGuest2D as 0 and 7 (" + std::to_string(sm.reqKind) + ", " + std::to_string(sm.reqMode) + ")");
+            me.end(&mfE);
+        }
+        {
+            constexpr uint32_t kHero = 0xfd19911d;  // MultiKill_2RL_v2: one event at 0.51 s, AnchorRotType kGuestToGuest2D (7)
+            MeleeManager me;
+            const int pedE = 35;
+            Mat4 heroE = At(0.0f, -1.2f);
+            w.ped[pedE].m = At(0.0f, 0.0f, 3.14159265f);
+            enemyFrame();
+            swing.heroGraph().Request(kHero, -1.0f);
+            swing.frameStart(0.0f);
+            MeleeManager::Frame mfE{heroE, kDt, &swing, &enemies};
+            msm2::state::MeleeSyncedEngine::ManagerDesc de = d;
+            de.animClass = kHero;
+            me.create(mfE, de, [&](uint32_t h) { return h == 0x1234 ? uint32_t(pedE) : 0u; }, 0);
+            const msm2::syncanim::SyncedAnimManager& sm = me.sync().manager();
+            Check(sm.reqKind == 1 && sm.reqMode == 2, "MultiKill_2RL_v2 starts with the Prius' anchor settings (1, 2): its event is at 0.51 s");
+            int delivered = -1;
+            bool queued = false, applied = false;
+            for (int fr = 0; fr < 80 && delivered < 0; ++fr) {
+                swing.frameStart(kDt);
+                for (const auto& e : swing.heroGraph().Events()) {
+                    if (e.ev->type != 0xc5c71e93) continue;
+                    me.anchorEvent(*e.ev);
+                    delivered = fr;
+                    queued = sm.pending == 1 && sm.pendingMode == 7;
+                }
+                mfE.hero = heroE;
+                if (delivered < 0) me.frame(mfE);
+            }
+            if (delivered >= 0) {
+                me.frame(mfE);  // the next update applies the queued change
+                applied = sm.pending == 0 && sm.reqMode == 7;
+            }
+            Check(delivered >= 0 && queued, "the event's change is queued when the handler gets it (pending, mode 7 = kGuestToGuest2D, not the payload's crc)");
+            Check(applied, "and the next update applies it: the manager's requested mode is 7");
+            me.end(&mfE);
         }
 
         // ---- the anchor modifier: SAAMFixedDistance (CarryUp's component) on the same move. The engine's factory makes it with the Prius {window start, window end,

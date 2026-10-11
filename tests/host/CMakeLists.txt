@@ -21,7 +21,7 @@ if(NOT CMAKE_CROSSCOMPILING)
   target_include_directories(melee_manager_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(melee_manager_host PRIVATE tse_traversal)
   add_test(NAME melee_manager_host COMMAND melee_manager_host ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
-                                           ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
+                                           ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_mover.tmv)
   add_executable(camera_seed_oracle camera_seed_oracle.cpp ../math/pe.cpp)
   target_include_directories(camera_seed_oracle PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(camera_seed_oracle PRIVATE tse_traversal swingoracle)

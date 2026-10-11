@@ -593,6 +593,15 @@ void HostMeleeSynced::gravityEvent(const MeleeFrame& f, const msm2::animgraph::G
     }
 }
 
+void HostMeleeSynced::anchorEvent(const MeleeFrame& f, const msm2::animgraph::Graph::Event& e) {
+    Impl& m = *m_;
+    if (!m.live || !m.mgr.live()) return;
+    m.f = &f;
+    // 0x32582c0: an event of an instance blending out (flags bit 21 without bit 31) is not taken, as the gravity events.
+    if ((e.in->flags & msm2::animgraph::kBlendOut) && !(e.in->flags & 0x80000000u)) return;
+    m.mgr.anchorEvent(*e.ev);
+}
+
 EnemyHero HostMeleeSynced::enemy(const MeleeFrame& f) const {
     const Impl& m = *m_;
     EnemyHero e;

@@ -256,6 +256,15 @@ void HostSyncedAnim::detach() {
     refresh();
     sa::Detach(*m_, *this);
 }
+void HostSyncedAnim::anchorEvent(const msm2::animgraph::ClipEvent& ev) {
+    refresh();
+    const uint8_t* key = reinterpret_cast<const uint8_t*>(&ev);
+    payloads_[key] = &ev;
+    const uint8_t* object = EventBegin(sa::EventClass::SetAnchorType, key);
+    sa::OnAnchorEvent(*m_, object, *this);
+    EventEnd(sa::EventClass::SetAnchorType, object);
+    payloads_.erase(key);
+}
 
 const uint8_t* HostSyncedAnim::GuestEntry(const void*, uint32_t index) {
     if (index >= guestList_.size()) NotHosted("a guest list entry past the list");
@@ -594,6 +603,28 @@ uint32_t HostSyncedAnim::EventsOfType(const uint8_t* owner, const uint8_t** data
 // AnchorRotType, +0x140 GuestAnchor, +0x148 the blend object (a SyncedAnimSetAnchorBlendTypeTimed: bytes +0x28 / +0x29 / +0x2a ApplyBlendToHost /
 // Guest1 / Guest2, floats +0x2c PosBlendDelay, +0x30 PosBlendTime, +0x34 RotBlendDelay, +0x38 RotBlendTime) and +0x150 its type object (the int
 // 0xc5cfc249 at +8). A field the event does not set keeps its reflection default (0, but 1 for the Participant enum fields).
+namespace {
+
+// An enum field of a clip payload is stored as the crc of its enumerator's name (the install's seven SetAnchorType events: MultiKill_2RL_v1 "kHost",
+// Stealth_Kill_Beast_v1 "kGuest", ...); the engine's event object holds the enumerator's value. data/re/enums.tsv 91b33164 (AnchorPosType),
+// b40cfc5d (AnchorRotType), 19aa8603 (Participant, GuestAnchor). A word that is no enumerator's name is taken as the value itself.
+struct Enumerator {
+    const char* name;
+    uint32_t value;
+};
+constexpr Enumerator kAnchorPos[] = {{"kHost", 0}, {"kGuest", 1}, {"kExternalAnchorIsMayaOrigin", 2}, {"kExternalAnchorIsGuest", 3}, {"kExternalAnchorIsHost", 4}};
+constexpr Enumerator kAnchorRot[] = {{"kHost", 0},  {"kGuest", 1},   {"kHostToGuest2D", 2},          {"kHostToGuest3D", 3},
+                                     {"kExternalAnchorIsMayaOrigin", 4}, {"kExternalAnchorIsGuest", 5}, {"kExternalAnchorIsHost", 6}, {"kGuestToGuest2D", 7}};
+constexpr Enumerator kParticipant[] = {{"kHost", 0}, {"kGuest1", 1}, {"kGuest2", 2}};
+
+template <size_t N> uint32_t EnumValue(const Enumerator (&table)[N], uint32_t raw) {
+    for (const Enumerator& e : table)
+        if (raw == msm2::assets::NameHash(e.name)) return e.value;
+    return raw;
+}
+
+}  // namespace
+
 const uint8_t* HostSyncedAnim::EventBegin(sa::EventClass cls, const uint8_t* payload) {
     std::memset(eventObject_, 0, sizeof eventObject_);
     const auto it = payload != nullptr ? payloads_.find(payload) : payloads_.end();
@@ -601,19 +632,20 @@ const uint8_t* HostSyncedAnim::EventBegin(sa::EventClass cls, const uint8_t* pay
     const auto field = [&](const char* name) -> const uint32_t* {
         return it != payloads_.end() ? it->second->Field(msm2::assets::NameHash(name)) : nullptr;
     };
-    const auto put32 = [&](size_t off, const char* name, uint32_t fallback) {
-        const uint32_t* v = field(name);
-        Put<uint32_t>(eventObject_ + off, v != nullptr ? *v : fallback);
-    };
     // The Participant enum (type 0x19aa8603) defaults to 1 in an event that does not serialize it: every SyncedAnimImpactEvent of the 12 recorded starts
     // (dev/syncanim-host-1) has kind 1 and none of their payloads carries the field. GuestAnchor is the same enum: the same default, by analogy.
     if (cls == sa::EventClass::Impact) {
-        put32(0x138, "Participant", 1);
+        const uint32_t* v = field("Participant");
+        Put<uint32_t>(eventObject_ + 0x138, v != nullptr ? EnumValue(kParticipant, *v) : 1u);
         return eventObject_;
     }
-    put32(0x138, "AnchorPosType", 0);
-    put32(0x13c, "AnchorRotType", 0);
-    put32(0x140, "GuestAnchor", 1);
+    const auto putEnum = [&](size_t off, const char* name, uint32_t fallback, auto&& decode) {
+        const uint32_t* v = field(name);
+        Put<uint32_t>(eventObject_ + off, v != nullptr ? decode(*v) : fallback);
+    };
+    putEnum(0x138, "AnchorPosType", 0, [](uint32_t v) { return EnumValue(kAnchorPos, v); });
+    putEnum(0x13c, "AnchorRotType", 0, [](uint32_t v) { return EnumValue(kAnchorRot, v); });
+    putEnum(0x140, "GuestAnchor", 1, [](uint32_t v) { return EnumValue(kParticipant, v); });
     static const char* const kBlend[] = {"ApplyBlendToHost", "ApplyBlendToGuest1", "ApplyBlendToGuest2", "PosBlendDelay", "PosBlendTime", "RotBlendDelay", "RotBlendTime"};
     bool timed = false;
     for (const char* n : kBlend) timed = timed || field(n) != nullptr;
