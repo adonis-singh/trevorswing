@@ -161,3 +161,21 @@ Weapon config values the host must use (all read from the install by LoadWebShoo
   handle, +0x920 last fire time, +0x928, +0x8d8 context with +0x60 (vf +0x70(0x13) blocks firing) and +0x120 (+0x68); calls 0x3747290 (weapon of handle), 0x185a9b0 (slot, +0x60 kind), 0x3737980 (slot count), weapon vf +0x440
   (are two slots interchangeable).
 - The tap hold of vf92: the weapon's +0x6d0 / +0x6d8 and the manager component 0xb2240a0 (vf +0x108).
+
+## 2026-10-11 Reference take for the shot (lead): dev/webshot-1
+
+harness/fight.py dev/webshot-1 --plan "rb*3,wait:2,rbhold,wait:3,rb*4,wait:2,rbhold,wait:3" with
+re/specs/gadgets/shot.spec + the state spec, peter_motorpool, 7386 frames at 60 fps; the first rb*3 was out of range
+(17 m), the later steps 7.6 m from a hunter.
+
+- Four shots (shot_vf0 / vf10 / vf26, motion_vf18 / vf51, homing_vf18, bullet_vf10, weapon_fired at frames 9447, 9464,
+  9483, 9501), each hit 8-9 frames later (shot_vf27, shot_vf48, motion_vf27, motion_vf31 at 9455, 9472, 9491, 9510).
+  weapon_fired and bullet_vf10 ran 14 times (the others from 9952 on: the held RB). shot_vf29, homing_vf60 and the
+  VariableSpeed vfuncs did not run.
+- The flight: motion_vf60 33 calls and homing_vf53 37, one per frame of flight. Each flight frame issues ONE async ray
+  (q_ray 0x2c006d0, return address 0x361a2a6) and ONE async sphere sweep (q_sweep 0x2c00900, return 0x361a342), 33
+  each; ten more pairs come from 0x36226d8 / 0x3622739. Their arguments (the request, from, to, the radius) are in
+  the hooks' register dumps. The weapon itself issues two rays every frame while it is up (returns 0x3734928 and
+  0x3734a16, in WeaponBase).
+- hit_packet (0x69bdc0, the melee manager's packet to a target's HitReactGame) never ran: the shot's hit does not go
+  through it. Where the web status goes is in shot_vf48's dumps (this 0x200, its argument 0x300, pre and post).
