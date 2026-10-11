@@ -316,3 +316,34 @@ hunter_clips.tsv), and the intro ends after two frames instead of its 14-frame c
   a low obstacle with the Low clips); (b) why the intro ends early here (Bot::Phase::HitReact reads
   graph.current()->phase right after the request); (c) hosting the ported state: its Env is the graph's warp
   (WarpQuery / WarpTime), MoveBody and two arm sweeps, about 70 virtuals, most of them lookups.
+
+## 2026-10-11 (12) the kicked ped's flight is the react graph's fly back; the bot host runs offline
+
+New tool: `tests/host/enemy_host.cpp` (ctest `enemy_host`): HostEnemies over a fake World, no game. Two scenarios, the
+wall stick and a thrown synced guest; a run takes about a second against 2 to 3 minutes for a plugin reload and a GTA
+session. It found two defects on its first run:
+- A clip-driven bot (Bot::Phase::HitReact) applied its clip's root translation but not its turn, so a clip that turns
+  flew a circle (the released guest came back to within 0.2 m of its start). Fixed: the basis turns with the root
+  (QuatToMat(root q) * frame); the same flight is then a straight 9.7 m.
+- The wall clips' variants are drawn at random (the offline run picks other variants than the game session did, and
+  ToWall and Wall are drawn independently): the "head down" pose of section (11) is one of six. Still open, (11) (a).
+
+What MSM2 does after the kick (dev/yank-3, hooks re_* at frame 5366): BotStateSyncedHitReact ends at the release and
+BotStateFlung starts with velocity (-13.8, 2.68, 16.9): 22 m/s at 7 deg up, along the horizontal from Peter to the
+enemy (direction (-0.63, 0.77) against (-0.64, 0.77)), gravity 9.8, drag -0.5; the enemy hit a wall one frame later
+(BotStateWallFlop), which is why it came down 2.8 m away. The values are the install's: the hunter's react graph has
+a BotReactSyncedThrowNodeDef "YankGroundCloseRange" (ReactDriverName React_KickThrow, HostDriverName KickThrow) whose
+OnRelease leads to a BotReactFlyBackNodeDef with ModifyDirectionData = FlybackModifiedDirectionSpeedBased
+{OutgoingSpeed 22, OutgoingPitch 7, FlightGravity -9.8, FlightDrag -0.5}.
+
+Host: HostEnemies::syncEnd(thrown) follows that connection in react_hunter.twam and launches GTA's ragdoll with the
+node's speed and pitch away from the hero (section (10)'s "clip plays on" stand-in is gone). enemy_host: released with
+(0.00 2.68 21.84) m/s, PASS. In GTA (session yank-gta-20261011-07*, Y held at a ped 3 m ahead): `web_line_fire:26
+synced_throw:108`, ped dead at 1.66 s, launched at 21.0 m/s, 17.5 m/s after 0.4 s, at rest about 18 m away; sheet
+looked at (Trevor lands the kick's end pose and stands up, the ped has left the frame). Ours: the flight after the
+launch is GTA's ragdoll, not BotStateFlung (0x8341b0, not ported: its drag, wall flop, landing).
+
+Noted for the request side (not done): the node's name says MSM2 picks the kick throw at close range only (the takes'
+kicks start 0.7 to 1.3 m from the enemy; the host asks for it at any distance), and the synced throw node carries
+AnchorPosType (+0xe0) / AnchorModType (+0xe4), which should replace the take's manager settings in syncedthrow.cpp.
+Take dev/whip-4 recorded for the whip port (web_whip3.spec's target-side hooks; three whips at 3905, 5732, 6345).
