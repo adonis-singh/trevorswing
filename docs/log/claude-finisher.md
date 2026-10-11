@@ -404,33 +404,58 @@ time scale lags: steps of 2.0 m. Fixed: `HostAnimCamera::pickBest`, wall-clock b
 over the take's four specs: valid, 3224 hooks). **Not checked in a game after the fix**; the reference direction of the pick (hero's facing), Start, the anchor (hero's matrix vs the synced anchor) and the single shot
 stay guesses until a take with those hooks exists.
 
-## Round seven (2026-10-11): the finisher camera as ports of MSM2's own functions (in progress, checkpoint 1)
+## Round seven (2026-10-11): the finisher camera as ports of MSM2's own functions
 
-Take `dev/finisher-feel-3` (7128 frames). Its camera hooks all dump what the spec intended: cc_anchor `m` ([@rsp+0x40], 64 bytes) equals cc_syncanchor `m` (rax) on all 1139 calls, so
-`0x99e1e0` always took the synced-anim-manager path (the fallback path of 0x99e1e0 never ran); cc_pickclip has the def and the orientation struct (pre) and the return (post regs), but not the
-candidate list it builds (see NOT DONE); cc_ray / cc_rayfrac have from / to and the returns (22481 / 310469 calls: filter by seq between the vf14 pre / post); cc_vf13 / cc_vf14 / cc_mupd have the
-whole 0x600 mover image and the camera actor's matrix. Five anim cameras (cc_mover returns 1): frame 5111 Kill_Heavy_v1 (key 0x9f92d28e, 398 mover updates), 6789 Kill_v25 (0x57a919eb, 268), 7718
-Kill_v13 (0x95e7ef1d, 212), 8483 key 0x44df56fe (no name found, 124), 9410 key 0xbecabcde (not a Kill_ name I tried, 226); 1228 updates in all. The finisher at 4396 (key 0x60e0258e) has no camera.
+Task: replace round six's model by ports of 0x99db60 / 0x99e1e0 / 0x99b7a0 and the pose callees, replay all five anim cameras of `dev/finisher-feel-3`, host them, find who posts the slow motion.
+Wall clock: reading the chain 1.5 h, the ports and oracles 4 h (LookDirection 25 min, the pose group 70 min, vf13 55 min, Update 35 min), the replays and the fit that found the clip's start pose 1.5 h,
+the host and its test 1.2 h. Mutant runs 20 to 40 s each (300k cases); the 1M oracles run in 1 to 3 s.
 
-What the data say about the chain (all five moves): mover flags +0x2f0 (aim at target), +0x300 (clamp), +0x3a0 (lens tweak), +0xc3 / +0xb8 / +0xc4 (root-motion / smoothing in the base vf13), +0x50 (hero handle of
-0x3348e90) and +0x114 (explicit clip id) are all 0 on every recorded update. So the pose is `base vf13 0x3347ed0` section B only: the camera actor's anim component state (0x28cba80: two quat+pos
-transforms, the camera clip sampled at the anim component's own clock) composed as `(M1 * M2) * anchor` (0x3348d90, anchor = mover +0x54 matrix + the offset +0x94), rows 0 and 2 negated (the
-mirror constant 0x532da00), orthonormalised (0x3119160), written to the actor's node. vf14 then moves the node toward the driver by the free fraction of the driver-to-camera ray (weight +0xac,
-a spring, wall pull) and, while the weight is below 1, turns the aim toward the hero. The follow-camera-like distance blend and the wall pull are therefore part of the finisher camera.
+**What the take shows, and the hooks.** All camera hooks dump what the spec meant (cc_anchor `m` == cc_syncanchor `m` on 1139 of 1139 calls: `0x99e1e0` always took the synced-anim-manager
+path; cc_pickclip has the def and the orientation struct; cc_ray / cc_rayfrac give hit and fraction; cc_vf13 / cc_vf14 / cc_mupd give the whole 0x600 mover image and the camera actor's matrix). Missing,
+added to finisher_feel.spec (valid over the take's spec set with msm2.merge_specs): `cc_mupd.def128` (the object at mover +0x128, which is NOT the pick's def and which `0x9a02f0` reads) and
+`cc_animstate` (0x28cba80's two transforms per update, to check the host's clip sample directly). The five anim cameras: Kill_Heavy_v1 (5111), Kill_v25 (6789), Kill_v13 (7718), Kill_Air_To_Ground_v1 (8483),
+Kill_v23 (9410); 1228 updates, 1111 pose steps (docs/re/finisher-feel.md section 12 has the findings: the pose is `Ry * ((C(tau) * Start) * X)`, Start is the clip's own start pose from its motion header,
+the pick is the best start-facing dot against the FOLLOW CAMERA's forward).
 
-Ported with exe oracles this round (port/camera/anim_mover.cpp, port/include/msm2/anim_mover.h, tests/camera/anim_mover_*_oracle.cpp, all random images + random engine answers, whole 0x600-byte
-mover image compared, engine calls compared in order; inputs finite):
+| Function | RVA | File | Oracle cases / mismatches | Mutants caught / total | Replay (dev/finisher-feel-3) |
+|---|---|---|---|---|---|
+| Update (vf10) | 0x99b7a0 | port/camera/anim_mover.cpp | 1,000,000 / 0 (path split 216k pose, 650k idle, 134k ending) | 15 / 16 (1 order-only equivalent) | glue; the host runs it every frame |
+| LookDirection | 0x9a02f0 | same | 1,000,000 / 0 | 28 / 30 (1 equivalent, 1 NaN-payload operand order) | 1109 of 1111 updates bit-exact with a fitted def (the take lacks def128); 2 off (0.7) |
+| vf15 DriverPosition | 0x99bad0 | same | 250,000 / 0 | in the pose list | inside vf14 |
+| vf16 RayDistance | 0x99bc00 | same | 250,000 / 0 | in the pose list | inside vf14 |
+| base vf14 | 0x33486e0 | same | 250,000 / 0 | in the pose list | inside vf14 |
+| vf14 (+ 0x99e7c0, 0x99e150) | 0x99d0a0 | same | 250,000 / 0 (180k node writes) | pose list 37 / 38 (1 equivalent) | 1110 of 1111 within 0.01 m / 0.01 of the take's node matrix; weight +0xac exact on all; position error 0 |
+| base vf13 + vf13 | 0x3347ed0 + 0x99be40 | same | 500,000 + 500,000 / 0 | 27 / 30 (2 domain guards, 1 symmetric) | the host test (below) |
+| clip pick | 0x99db60 | NOT PORTED as an oracle; the selection rule is in HostAnimCamera::pick | - | - | 5 of 5 moves pick the clip MSM2 played |
+| start pose / anchor | 0x99e1e0, 0x99ffa0, 0x3349570 | NOT PORTED | - | - | the anchor is SUPPLIED from the recording in the host test |
+| offset and ray | 0x99f7c0 | NOT PORTED | - | - | the offset height is SUPPLIED |
 
-| Function | RVA | Oracle cases / mismatches | Mutants caught / total |
-|---|---|---|---|
-| LookDirection | 0x9a02f0 | 1,000,000 / 0 | 28 / 30 (1 equivalent: B without its clamp; 1 NaN payload operand order only) |
-| vf15 DriverPosition | 0x99bad0 | 250,000 / 0 (within the 1M pose run) | in the pose list |
-| vf16 RayDistance | 0x99bc00 | 250,000 / 0 | in the pose list |
-| base vf14 | 0x33486e0 | 250,000 / 0 | in the pose list |
-| vf14 | 0x99d0a0 (+ 0x99e7c0, 0x99e150) | 250,000 / 0 (180k node writes) | pose list: 37 / 38 caught (1 equivalent: the lower clamp of an angle that is never negative) |
+Domain of the oracles: finite inputs (ucrtbase's math error path calls a kernel32 function the loader lacks), scale >= 0.01 (SpringStep's expf); `.data 0xa019980` (the engine identity) is filled in by the oracles; the
+base vf13 / vf13 port stops with `Unsupported()` outside the documented domain (the root-motion step +0xc3, the smoothing +0xc4, the explicit clip block +0x114, the hero-joint attachment +0x50, +0x2f0,
++0x300, +0x3a0): all of these are 0 on every recorded update. The return value of the update on the paths that end in a callee (AL left by 0x9a02f0 / 0x29bd730, the tail call to 0x28a4cf0) is not compared.
 
-Domain notes: the oracle feeds finite values (ucrtbase's math error path calls a kernel32 function the loader lacks) and the scale >= 0.01 (SpringStep's expf); the exe's `.data 0xa019980` identity
-matrix is filled in by the oracle (the file image has only its first element); the no-node path of the base vf14 reads a thread-safe static (fake TEB in the oracle).
+**Replays (B)**, `tools/capped.sh build/tests/camera/anim_mover_replay data/recordings`: vf14 per move (updates / within 0.01 m and 0.01 matrix elements): Kill_Air_To_Ground_v1 118 / 117, Kill_Heavy_v1 344 / 344,
+Kill_v13 211 / 211, Kill_v23 200 / 200, Kill_v25 238 / 238. Supplied from the recording: the ray (hit, fraction, normal), the driver position, the hero matrix (nav_hero of the next frame), dt, the global scale,
+and the config byte pair (searched: .data 0x9937338 = 1; the other is not told apart). The one update off is Air_To_Ground's first (the hero matrix timing).
+
+**Host (C)**, `gta/plugin/src/msm2host/anim_camera.h`: the model and its Start constants are deleted; `HostAnimCamera` runs `Update` (Anchor and Offset as named stand-ins, Step = Vf13 then Vf14, Look not run)
+through `AnimCameraMoverHost`, the clip's root track and start pose come from the install, the pick is MSM2's rule, the blends are the ported node blend. Stand-ins: the anchor (the hero's yaw-only matrix; MSM2's
+synced anchor is up to 7.1 m and 180 deg away in Kill_v13, 4.9 m / 180 deg in Kill_v23, 2.8 m / 30 deg in Air_To_Ground, 3 m in Kill_v25), 0x99f7c0 (the offset height 1.35 m; the take's runs 1.35 .. 2.3), no ray,
+no aim pull (needs the hero joint 0x37519912), the lens stays at 80 deg (the take's follows the clip's variable 0x3ea1c1a6, 80 .. 50 deg), the clip holds its last pose (Kill_v13 restarts), the follow camera keeps updating.
+`startAnimCamera` (ported.cpp) now picks with the follow camera's forward. Offline test `tests/host/finisher_camera_host.cpp` (rerun: `tools/capped.sh build/tests/host/finisher_camera_host data/recordings $HOME/Games/MSM2
+data/gta/tuning/finisher_cameras.tsv`, the tsv regenerated by `tools/capped.sh python3 gta/plugin/tools/finisher_camera_tuning.py data/gta/tuning/finisher_cameras.tsv`: 43 moves now, Kill_v23 included), with the
+anchor, the offset, the ray and the aim joint supplied from the take, per move: pick = MSM2's clip; position error median / 90% / worst (m) 0.008 / 0.136 / 0.176 (Heavy_v1), 0.004 / 0.026 / 0.061 (v25), 0.002 /
+0.042 / 0.086 (v13, 28 updates after the clip's end excluded), 0.005 / 0.033 / 0.128 (Air_To_Ground), 0.006 / 0.043 / 0.117 (v23); rotation worst 6.1 / 1.2 / 1.9 / 5.6 / 1.4 deg; hero in view in as many frames as the take;
+below the hero's feet no more often than the take (v23 59 of 198 in both); largest step equal to the take's (0.575 / 0.500 / 0.249 / 0.270 / 0.730 m against 0.579 / 0.500 / 0.249 / 0.264 / 0.729). 40 checks pass.
+Mutants of the old bugs: not run against the new test (the old mutants addressed the deleted model).
+
+**Why the live camera went below the ground (round six, kill_v20 session)**: the model's Start constant (Kill_v11's camera4 header) and the hero-facing pick. With the clip's own start pose and the follow-camera pick, a
+move whose anchor is the hero's gets the right shot; a move whose synced anchor is elsewhere (Kill_v13, Kill_v23) will still be rotated and displaced until the anchor is hosted (below).
+
+**D, the slow motion**: not replaced. ts_comp in this take: Kill_Heavy_v1 two TimeScaleRamped (channel 21, scale 0.2, duration 0.4 / 0.5, blends 0.4 in 0.1 out, exponents 0.65 / 0.5, E+107 and E+215 via the event
+handler 0x2daf406), Kill_v25 two components created through ts_start's caller 0x2daf209 on channel 0 (scale 0.5 / 0.25, durations 0.066 / 0.1, units 0; E+51, E+119: hit pauses), Kill_Air_To_Ground_v1 one (channel 21,
+scale 0.25, duration 0.05, units 0, E+12 via the event handler), Kill_v13 and Kill_v23 none. The played camera clips carry no TimeScale events (the unplayed kill_v23_spiderman_cam1 has a TimeScaleStartEvent at 1.56 s);
+the Heavy_v1 hero clip carries ConduitAnimEvents (payload hashes 0x40498965, 0xa9183a55, 0x62ff7215, 0x06c24996 ... at 0.11 .. 4.05 s): the Conduit actions are the candidate posters, not decoded.
 
 ## Handoff
 
@@ -443,6 +468,17 @@ their host Env (HostWam) and the offline test of the whole impact path. `g_finis
 Done in round four: the knock-out's recon (docs/re/finisher-feel.md), the hook spec finisher_feel.spec, `FinisherFeel` (the world's slow motion around a finisher's impact, a labelled stand-in checked against dev/feedback-1's dt).
 
 **NOT DONE**
+- ROUND SEVEN NOT DONE: (a) not ported with oracles: the clip pick 0x99db60 (the selection rule is derived and checked on 5 of 5 moves, but its plumbing through the camera graph is not: the graph variable 0x6db5aa73 set to each of
+  the 32 variant ids of the table at .data 0x14a885c28, 0x28d7b40, 0x28d79e0 at time 0, the Xorshift128 branch when the def's +0x2c is 0, the list copy 0x1ec1fe0); the start pose / anchor 0x99e1e0 (only its synced path is
+  understood: 0x36a0340 from the synced manager, its fallback path of ~120 lines is unread), 0x99ffa0 with 0x99dad0 / 0x3349570 / 0x3348d90 (0x3348e90's hero-joint branch), the offset and ray 0x99f7c0 (needs the camera
+  component's node, the hero component 0xb1f1e20 vf[0x60], 0x99f6f0's joint matrix, a world ray), and the branches outside the vf13 domain (+0xc3 root-motion step, +0xc4 smoothing, the explicit clip block, +0x2f0 aim,
+  +0x300 clamp, +0x3a0 lens tweak). (b) host: the SYNCED ANCHOR (port/syncanim/anchor_solve.cpp 0x36a25d0 is ported; the host's synced manager state is not wired to the camera: until it is, Kill_v13, Kill_v23 and
+  Kill_Air_To_Ground_v1 are displaced/rotated live); 0x99f7c0's offset and its ray (GTA shape test) and the aim pull's joint matrix; the clip's lens curve (graph variable 0x3ea1c1a6 in the clip's other sections:
+  0x116eb684 / 0x3976e44c / 0x6962f7de, undecoded; the take's lens runs 80 .. 50 deg); the clip loop rule (Kill_v13 restarts, the others hold); the table must be regenerated by the python tool (the plugin cannot build
+  it without the harness; a run-time rule would be: for the hero clip path of the move try `<stem>_cam1..9`, `<stem>_camera1..9`, `<stem>_cam01..09`, with and without `_spiderman`, by path existence in the archives);
+  the follow camera's hook stops 21 frames in MSM2 (the host keeps it updating); hit effects' lens kick. (c) not live-tested: nothing was run in GTA or MSM2. (d) D: who posts the TimeScaleRamped events: the Conduit
+  actions of the hero clip (see above); the host's per-impact stand-in in finisher_feel.h stays. (e) the spec additions (cc_animstate, def128) are not recorded yet: a new take with finisher_feel.spec checks the AnimState
+  assumption (the two transforms) directly and gives LookDirection's real def. (f) the replay's hero matrix is nav_hero of the next frame (an approximation: one update of Air_To_Ground is 0.117 off).
 - ROUND SIX NOT DONE: (a) the mover's update and its callees with oracles (above): the start pose A (0x99e1e0 from the synced anim manager's anchor), the candidate filter and random pick (0x99db60), the clip sample, wall avoidance (0x9d9980) and the camera ray, the final clamp (0x99d0a0); each needs the engine services stubbed and dumps of their outputs (the synced anchor 0x1436a0340, the ray's result, the clip sample) that no take has: add them to finisher_feel.spec (hooks at 0x99e1e0 pre / post, 0xc00950, 0x1403967b0). (b) a second and third take of the camera: only Kill_v11 is recorded; Kill_v6 / Kill_Heavy_v1 / Kill_v26 have no cc_mupd (finisher-feel-1 has the chain but not the mover), so the start pose and the one-shot reading are checked on one move; kill_v26's four shots with hard cuts (feedback-1's video) are unexplained (the mover plays one clip here). (c) who posts the TimeScaleRamped event (fn_2daf370's sender) and the per-move numbers (Kill_v6 0.15 / 0.15 / 0.1 / 0.1, Kill_Heavy_v1 0.2 / 0.4 or 0.5 / 0.4 / 0.1, Kill_v11 0.05 / 0.3 / 0.5 / 0.5, exponents 0.65 / 0.5 and 0.5 / 0.15): the host's per-impact stand-in in finisher_feel.h stays; a per-move table keyed by the camera driver (3 moves known, creation 53 / 106 + 213 / 12 + 127 frames after the state enter) is possible but unverified in a game. (d) the host camera was not run in GTA: the pose on a GTA ped's finisher, the shown camera and lens in GTA's camera, the blend with the follow camera there. (e) hit effects' lens kick (+10 deg), camera shake and rumble of the impact, the hero's clock in the slow-motion windows (the camera event at clip 2.103 s is E+151 frames: neither real nor scaled time).
 - ROUND FIVE NOT DONE: (a) the finisher camera: nothing ported or hosted (the take records no anim camera pose; cc_mupd in the spec records it: the mover image and the camera actor's transform per frame; then port 0x99b7a0's chain 0x99ffa0 / 0x99f7c0 / 0x143347b60 / 0x9a02f0, the clip choice through the camera graph, the cut times, the blends 0x105e980). (b) who creates the TimeScaleRamped and from what numbers (ts_comp hook: 0x28a42c0 filtered by ClassInfo 0xc10e840, then the caller; per-move numbers for Kill_v6 / Kill_Heavy_v1 / kill_v26 / 0x60e0258e). (c) hit pause, rumble, shake (unchanged). (d) the live run of the new FinisherFeel; the mingw plugin build.
 - ROUND FOUR NOT DONE: (a) the anim camera of a finisher (the camera clips sampled relative to an anchor, the four shots' cut times, the 0.35 s / 1 s blends, the lens, the
