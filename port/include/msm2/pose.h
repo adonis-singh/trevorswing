@@ -163,6 +163,12 @@ struct Root {
   Vec3 t;
 };
 Root RootMotion(const Commands& commands);
+// The whole 0x78-byte record 0x2936380 fills: four rotation / translation pairs at +4 / +0x14, +0x24 / +0x34, +0x40 / +0x50 and +0x5c / +0x6c
+// (RootMotion is the first). The synced-anim manager reads the first two of 0x28d79e0's output (docs/log/claude-syncanim.md).
+struct RootBlock {
+  Root pair[4];
+};
+RootBlock RootMotionBlock(const Commands& commands);
 
 struct ControllerRoots {
   Root frame;      // graph +0x538, in the starting root frame after 0x28cb50e..0x28cb5f5

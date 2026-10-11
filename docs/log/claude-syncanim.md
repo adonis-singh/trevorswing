@@ -36,7 +36,7 @@ manager's own owner entity as an Entity answer now and then (the `ent == owner` 
 0x36a1ef0 and to the manager's times. Cases force the owner's actor object alive where the exe dereferences it unchecked (HostPick,
 0x3257960, ClipRanges through its anchor event, UpdateParticipant): the exe faults there when the object is dead.
 
-Round four (host layer over the project's anim graphs, `HostSyncedAnim`, compared with MSM2's recorded manager images): see "Round four" at the end of this file; gaps listed there.
+Rounds four and five (host layer over the project's anim graphs, `HostSyncedAnim`, compared with MSM2's recorded manager images): see "Round four" at the end of this file; gaps listed there.
 
 Replay: `syncanim_sam_solve_replay` (first session): 1421 + 1626 + 1241 = 4288 calls of dev/enemyreact-2 / -5 / -6, 13,927,424 bytes
 compared, 0 mismatches (anchor modes seen 0, 1, 2, 4, 5).
@@ -301,3 +301,135 @@ records behind 28d7820 / 3256630, 0x28d79e0's output); record a fight with a liv
 
 Rerun: `cmake --build build --target syncanim_host_sync_test -- -j 6; ulimit -c 0; build/tests/syncanim/syncanim_host_sync_test data/recordings data/anim/graph $HOME/Games/MSM2 dev/syncanim-env-1 dev/enemyreact-2 dev/enemyreact-5 dev/enemyreact-6`
 (registered as ctest syncanim_host_sync_test). It fails when an update does not run through the host or a graph-decided field is farther than 1e-4 in any frame.
+
+## Round five: begin(), SamplePose and the live-guest take (dev/syncanim-host-1)
+
+Take: a ground fight with live guests (3021 frames), recorded with syncanim_host.spec + syncanim_env.spec + health.spec + the slim fight.spec: 12 starts (12
+sam_start2), 372 updates, 20 root pose outputs, the component bytes per Resolve (hs_comp), the entity records and actor objects (hs_ent). Test: `syncanim_host_take_test`
+(tests/syncanim/host_take_test.cpp, shared helpers host_common.h), ctest-registered.
+
+1. **SamplePose 0x28d79e0 (ported).** The lifted exe's root motion run (`rootRun`) already fills the whole 0x78-byte record; `pose::RootMotionBlock` /
+   `Graph::RootMotionBlock` (port/pose, port/animgraph) return its four pairs (RootMotion is pair 0, unchanged). The recorded output's second pair is pair 1 of the
+   same run over [0, t], not a separate sample (my round-four guess, a "local velocity step", was wrong). `HostSyncedAnim::SamplePose` writes pairs 0 and 1.
+   13 of 15 compared outputs are exact in both pairs (all the hero's); the 2 guest outputs of the first start differ (the guest class picked another clip variant
+   than the host's graph, translation 0.0442 / 0.0835) and 5 outputs have no instance of the recorded duration in the host's graphs for the same reason (the variant a
+   guest class picks comes from the engine's random generator and the variant history, neither recorded; seeds 0 .. 399 of the Graph's generator did not reproduce
+   them). `SyncedActor` gained `rootBlock(in, t0, t1)`; `HeroActor` takes a `BlockFn` for it (SwingAnim has no block query: without it the hero's rootBlock is not hosted;
+   a `SwingAnim::rootBlock` would replace the function).
+2. **begin() and the start path.** Each of the 12 recorded Start calls was run through the host (adopt the pre image, the participants' graphs, `Start(m, id)`)
+   and the result compared. Hosted now: AppendEntry (the host keeps the guest list: `guestList()`, `SyncedSetup::guestEntries`, AddGuest in begin), the
+   SetAnchorType event object (fields AnchorPosType / AnchorRotType / GuestAnchor and the blend object with the four times; the Participant enum defaults to 1 when an event
+   does not serialize it: every recorded Impact event has kind 1 and none carries the field), OrientationHints' early exit (flag 4 and more than two participants; the
+   exe's first test, taken in all 12 starts), the component's +0x74 bit 9 (ReleaseGraph is never reached). begin() itself ran on the 2 hero + guest pairs of the take
+   (hero Start at 5381 / 5422, the guest's Start 20 / 14 frames later).
+3. **The update with live guests** with the component bytes, the entity records and the actor objects as recorded: 372 of 372 updates ran, 370 with the whole image equal
+   (but the owner pointer, the record handles and the root blocks' pairs 2 to 4); the other 2 differ by 3e-8 in the guest's xform. The held-clip flag, the root blocks, the
+   guests' presence and the hero's object scale are the recorded ones now; the round-four classes 1 to 4 are gone.
+4. **HeroActor** exercised: the "hero actor:" rows are the same 372 updates with the hero side built through `HeroActor` over a `GraphSwingAnim`
+   (heroGraph(), instancePose, rootMotion): identical results (370 whole-image equal).
+
+Result tables of the run (field, frames, exact, within 1e-4 | frames the recorded update changed the field, of those exact, within 1e-4 | largest difference):
+```
+SamplePose: 15 recorded outputs compared, 5 without an instance of the recorded duration (the guest class's variant differs)
+update:  through the host: 372 updates ran (0 skipped), 370 with the whole image equal (but the pointers and root blocks)
+field                                          frames  exact   1e-4 |  moved m.exct m.1e-4 |  max diff
+SamplePose pair 1 (0..t)                           15     13     13 |     15     13     13 |    0.0442
+SamplePose pair 2 (whole clip)                     15     13     13 |     15     13     13 |    0.0835
+begin: clip events +0xa1c                           2      0      0 |      2      0      0 |  1.02e+37
+begin: event count +0xadc                           2      2      2 |      2      2      2 |         0
+begin: p0 flags +0x340                              2      0      2 |      2      0      2 |         0
+begin: p0 impact / start offset +0x40               2      2      2 |      2      2      2 |         0
+begin: p0 root samples + frame +0x60..0xd0          2      2      2 |      2      2      2 |         0
+begin: p0 window times +0x48                        2      2      2 |      2      2      2 |         0
+begin: p1 flags +0x340                              2      0      0 |      2      0      0 |  1.02e+37
+begin: p1 impact / start offset +0x40               2      1      2 |      2      1      2 |  1.43e-05
+begin: p1 root samples + frame +0x60..0xd0          2      1      2 |      2      1      2 |  1.15e-05
+begin: p1 window times +0x48                        2      2      2 |      2      2      2 |         0
+hero actor: anchor +0xc08                         372    372    372 |    263    263    263 |         0
+hero actor: anchor settings +0xba4..0xbbc         372    372    372 |      4      4      4 |         0
+hero actor: p0 clip time / limit / rates +0x330    372    372    372 |    319    319    319 |         0
+hero actor: p0 flags +0x340                       372    372    372 |     15     15     15 |         0
+hero actor: p0 impact / start offset +0x40        372    372    372 |      0      0      0 |         0
+hero actor: p0 locator0 +0xd0                     372    372    372 |    154    154    154 |         0
+hero actor: p0 locator1 +0x110                    372    372    372 |    154    154    154 |         0
+hero actor: p0 root samples +0x60 (4 pairs)       372    372    372 |      0      0      0 |         0
+hero actor: p0 sample frame +0x7c..0xd0           372    372    372 |      0      0      0 |         0
+hero actor: p0 window times +0x48                 372    372    372 |      0      0      0 |         0
+hero actor: p0 xform +0x1a8                       372    372    372 |    334    334    334 |         0
+hero actor: p0 xformCopy +0x1e8                   372    372    372 |    321    321    321 |         0
+hero actor: p1 clip time / limit / rates +0x330    372    372    372 |     17     17     17 |         0
+hero actor: p1 flags +0x340                       372    372    372 |      2      2      2 |         0
+hero actor: p1 impact / start offset +0x40        372    372    372 |      0      0      0 |         0
+hero actor: p1 locator0 +0xd0                     372    372    372 |      4      4      4 |         0
+hero actor: p1 locator1 +0x110                    372    372    372 |      4      4      4 |         0
+hero actor: p1 root samples +0x60 (4 pairs)       372    372    372 |      0      0      0 |         0
+hero actor: p1 sample frame +0x7c..0xd0           372    372    372 |      0      0      0 |         0
+hero actor: p1 window times +0x48                 372    372    372 |      0      0      0 |         0
+hero actor: p1 xform +0x1a8                       372    370    372 |    200    198    200 |  2.98e-08
+hero actor: p1 xformCopy +0x1e8                   372    372    372 |    234    234    234 |         0
+hero actor: pending change +0xc58..0xc90          372    372    372 |     10     10     10 |         0
+start: anchor +0xc08                               12     12     12 |     10     10     10 |         0
+start: anchor settings +0xba4..0xbbc               12     12     12 |      2      2      2 |         0
+start: clip events +0xa1c (16 x 12 bytes)          12     12     12 |      9      9      9 |         0
+start: event count +0xadc                          12     12     12 |     10     10     10 |         0
+start: p0 clip time / limit / rates +0x330         12     12     12 |      0      0      0 |         0
+start: p0 flags +0x340                             12     12     12 |     10     10     10 |         0
+start: p0 impact / start offset +0x40              12     12     12 |     10     10     10 |         0
+start: p0 locator0 +0xd0                           12      4      4 |     10      2      2 |     0.333
+start: p0 locator1 +0x110                          12      4      4 |     10      2      2 |     0.333
+start: p0 root samples +0x60 (4 pairs)             12     12     12 |     10     10     10 |         0
+start: p0 sample frame +0x7c..0xd0                 12     12     12 |     10     10     10 |         0
+start: p0 window times +0x48                       12     12     12 |     10     10     10 |         0
+start: p0 xform +0x1a8                             12     12     12 |     10     10     10 |         0
+start: p0 xformCopy +0x1e8                         12      4      4 |     10      2      2 |     0.329
+start: p1 clip time / limit / rates +0x330         12     12     12 |      8      8      8 |         0
+start: p1 flags +0x340                             12     10     10 |     10      8      8 |   1.3e+33
+start: p1 impact / start offset +0x40              12      7     12 |      8      4      8 |  3.76e-05
+start: p1 locator0 +0xd0                           12      4      4 |     10      2      2 |     0.333
+start: p1 locator1 +0x110                          12      4      4 |     10      2      2 |     0.333
+start: p1 root samples +0x60 (4 pairs)             12      5      8 |      8      2      4 |     0.188
+start: p1 sample frame +0x7c..0xd0                 12      5      8 |      8      2      4 |     0.188
+start: p1 window times +0x48                       12     12     12 |      8      8      8 |         0
+start: p1 xform +0x1a8                             12     12     12 |      8      8      8 |         0
+start: p1 xformCopy +0x1e8                         12     12     12 |     10     10     10 |         0
+start: pending change +0xc58..0xc90                12     12     12 |     10     10     10 |         0
+update: anchor +0xc08                             372    372    372 |    263    263    263 |         0
+update: anchor settings +0xba4..0xbbc             372    372    372 |      4      4      4 |         0
+update: clip events +0xa1c (16 x 12 bytes)        372    372    372 |      0      0      0 |         0
+update: event count +0xadc                        372    372    372 |      0      0      0 |         0
+update: p0 clip time / limit / rates +0x330       372    372    372 |    319    319    319 |         0
+update: p0 flags +0x340                           372    372    372 |     15     15     15 |         0
+update: p0 impact / start offset +0x40            372    372    372 |      0      0      0 |         0
+update: p0 locator0 +0xd0                         372    372    372 |    154    154    154 |         0
+update: p0 locator1 +0x110                        372    372    372 |    154    154    154 |         0
+update: p0 root samples +0x60 (4 pairs)           372    372    372 |      0      0      0 |         0
+update: p0 sample frame +0x7c..0xd0               372    372    372 |      0      0      0 |         0
+update: p0 window times +0x48                     372    372    372 |      0      0      0 |         0
+update: p0 xform +0x1a8                           372    372    372 |    334    334    334 |         0
+update: p0 xformCopy +0x1e8                       372    372    372 |    321    321    321 |         0
+update: p1 clip time / limit / rates +0x330       372    372    372 |     17     17     17 |         0
+update: p1 flags +0x340                           372    372    372 |      2      2      2 |         0
+update: p1 impact / start offset +0x40            372    372    372 |      0      0      0 |         0
+update: p1 locator0 +0xd0                         372    372    372 |      4      4      4 |         0
+update: p1 locator1 +0x110                        372    372    372 |      4      4      4 |         0
+update: p1 root samples +0x60 (4 pairs)           372    372    372 |      0      0      0 |         0
+update: p1 sample frame +0x7c..0xd0               372    372    372 |      0      0      0 |         0
+update: p1 window times +0x48                     372    372    372 |      0      0      0 |         0
+update: p1 xform +0x1a8                           372    370    372 |    200    198    200 |  2.98e-08
+update: p1 xformCopy +0x1e8                       372    372    372 |    234    234    234 |         0
+update: pending change +0xc58..0xc90              372    372    372 |     10     10     10 |         0
+```
+Unexplained in the start path (8 of 12 starts, hero and the guest locators that copy it): the hero's first sync joint matrix. The engine's 0x28da300 call (es_28da300:
+t = the window time, the same the host passes; the recorded output is the engine's locator) returns a joint matrix 0.01 to 0.2 m away from `instancePose(instance, t).Joint(sync)`
+of the requested class (the first two starts match; later classes do not: 1.0219 against 0.8184 at t = 0.3 for class 0x477872ae). The host's pose for that class at that
+time is what the update replays match everywhere else, and no class of the hero's graph reproduces the engine's value; the instance in the engine is not "the requested
+class alone" at the first frame (a crossfade, the synced phase window or another instance of layer 0 are candidates). The spec's new `hs_joint` hook dumps the owner
+instance record and the output of that call in the starts; record it to decide. The anchor, xform and xformCopy rows follow it. The guest side also depends on the guest class's
+variant (above) and, for p1 flags / event pad bytes, on pooled garbage the exe leaves in an unwritten manager image (a zeroed image differs there: begin()'s rows).
+
+Remaining throws of the host layer (each one the take never reached; the 12 starts and 372 updates run without any): ReleaseGraph; PlatformPoint / PlatformDir; a component of
+a class outside the synced one and the eight listed as null; anchor modifier components; orientation hint events and the three-participant orientation scoring;
+LayerTime / LayerDuration / LayerRate of a layer without an instance; RootDelta without an instance; the hero's root block beyond pair 0 without a BlockFn; the game
+virtuals' ground-component calls (0xfaa950 ... 0x3f8490); an owner record or component that is not the host's.
+Rerun: `cmake --build build --target syncanim_host_take_test -- -j 6; ulimit -c 0; build/tests/syncanim/syncanim_host_take_test data/recordings data/anim/graph $HOME/Games/MSM2 dev/syncanim-host-1`
+(gate: the 12 starts and 372 updates run, the graph-decided rows within 1e-4 in every frame, SamplePose 13 exact, begin() runs).

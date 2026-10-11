@@ -500,6 +500,8 @@ class Graph final : public anim::AnimGraph {
     Vec3 t;
   };
   RootPose RootMotion(const Instance& in, float t0, float t1, const Clips& clips) const;
+  // The same run's whole record (pose::RootBlock): pair 0 is RootMotion's, pair 1 the second pair 0x28d79e0's output holds.
+  pose::RootBlock RootMotionBlock(const Instance& in, float t0, float t1, const Clips& clips) const;
   // 0x28da330: the instance alone at instance time t (FLT_MAX: its end), as 0x28da620 and the motion warp evaluate
   // it. 0x28db610 on a copy: durations without sync, the clock set to 0 .. min(t, duration - 1e-4), its pose
   // commands (0x28d75c0) into a 0x2000-byte buffer of stack depth 0x32 (header flag 0x20), run on the rig under

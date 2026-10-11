@@ -1304,7 +1304,7 @@ std::vector<Graph::Event> Graph::DescribeEvents(std::span<const pose::CommandEve
   return out;
 }
 
-Graph::RootPose Graph::RootMotion(const Instance& in, float t0, float t1, const Clips& clips) const {
+pose::RootBlock Graph::RootMotionBlock(const Instance& in, float t0, float t1, const Clips& clips) const {
   const float end = in.duration - 1e-4f;
   const bool apart = std::fabs(t0 - t1) > 1e-4f;
   t0 = MaxSS(t0, 0.0f);
@@ -1316,7 +1316,11 @@ Graph::RootPose Graph::RootMotion(const Instance& in, float t0, float t1, const 
   pose::Commands cmds(0x2000, 0x32, 0);
   EvaluateAt(in, t0, t1, cmds, clips, nullptr);
   cmds.Finish();
-  const pose::Root r = pose::RootMotion(cmds);
+  return pose::RootMotionBlock(cmds);
+}
+
+Graph::RootPose Graph::RootMotion(const Instance& in, float t0, float t1, const Clips& clips) const {
+  const pose::Root r = RootMotionBlock(in, t0, t1, clips).pair[0];
   return {r.q, r.t};
 }
 

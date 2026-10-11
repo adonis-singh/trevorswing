@@ -13,90 +13,15 @@
 #include <tuple>
 #include <string>
 
+#include "host_common.h"
 #include "sam_recorded.h"
-#include "syncanim_host.h"
 
 using namespace msm2;
 using namespace msm2::syncanim;
 using samreplay::EnvCall;
 namespace ag = msm2::animgraph;
 
-namespace {
-
-struct Stat {
-  uint64_t frames = 0, exact = 0, within = 0, changed = 0, changedExact = 0, changedWithin = 0;
-  double maxDiff = 0;
-  double sumDiff = 0;
-};
-std::map<std::string, Stat> gStats;
-std::map<std::string, uint64_t> gSkips;
-std::map<std::string, uint64_t> gBegin;
-// per participant class: frames, frames whose locator0 differs by more than 1e-4, the largest difference
-std::map<std::pair<int, uint32_t>, std::tuple<uint64_t, uint64_t, double>> gByClass;
-std::map<std::pair<int, uint32_t>, uint64_t> gOnlyX;  // of those, frames where only the translation x differs
-std::map<std::pair<int, uint8_t>, uint64_t> gXformByFlags, gXformFrames;  // xform differences by participant and flag bits 1, 5, 6
-std::map<std::pair<int, uint32_t>, uint64_t> gRotation;  // frames where the rotation rows differ by more than 1e-4
-
-// floats `n` of got and want: exact when all bits are equal, within when every difference is at most 1e-4 (NaNs only equal when the bits are)
-void Compare(const char* field, const float* got, const float* want, const float* pre, int n) {
-  Stat& s = gStats[field];
-  ++s.frames;
-  const bool moved = std::memcmp(want, pre, size_t(n) * 4) != 0;  // the recorded update changed the field
-  bool exact = true, within = true;
-  double frameMax = 0;
-  for (int i = 0; i < n; ++i) {
-    uint32_t a, b;
-    std::memcpy(&a, got + i, 4);
-    std::memcpy(&b, want + i, 4);
-    if (a == b) continue;
-    exact = false;
-    const double d = std::fabs(double(got[i]) - double(want[i]));
-    if (!(d <= 1e-4)) within = false;
-    frameMax = std::isnan(d) ? INFINITY : std::max(frameMax, d);
-  }
-  if (exact) ++s.exact;
-  if (exact || within) ++s.within;
-  if (moved) ++s.changed, s.changedExact += exact, s.changedWithin += exact || within;
-  s.maxDiff = std::max(s.maxDiff, frameMax);
-  s.sumDiff += frameMax;
-}
-
-template <class T> T At(const std::vector<uint8_t>& b, size_t off) {
-  T v;
-  std::memcpy(&v, b.data() + off, sizeof v);
-  return v;
-}
-
-struct Game {
-  std::string dir, install;
-  std::shared_ptr<ag::VariantHistory> history = std::make_shared<ag::VariantHistory>();
-  assets::Archives archives;
-  struct Hero {
-    std::shared_ptr<const ag::Data> data;
-    std::unique_ptr<pose::Rig> rig;
-    std::unique_ptr<ag::Clips> clips;
-    std::vector<uint8_t> scratch = std::vector<uint8_t>(1u << 20);
-  };
-  std::map<std::string, Hero> heroes;
-  explicit Game(const std::string& d, const std::string& i) : dir(d), install(i), archives(i) {}
-  Hero& get(const std::string& name) {
-    Hero& h = heroes[name];
-    if (!h.data) {
-      h.data = ag::Data::Load(dir + "/" + name + ".tsag");
-      h.rig = std::make_unique<pose::Rig>(archives.Extract(ag::HeroModel(name)), assets::AssetId(ag::HeroModel(name)));
-      h.clips = std::make_unique<ag::Clips>(archives, ag::Animsets(archives, name), *h.rig);
-    }
-    return h;
-  }
-};
-
-// A graph with one requested class, kept per (rig, class, tags) so a run of updates on one clip reuses it.
-struct Slot {
-  std::unique_ptr<ag::Graph> g;
-  std::unique_ptr<msm2host::GraphActor> actor;
-};
-
-}  // namespace
+using namespace hosttest;
 
 int main(int argc, char** argv) {
   ts::set_game_mxcsr();

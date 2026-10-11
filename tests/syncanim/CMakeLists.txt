@@ -27,4 +27,10 @@ if(NOT CMAKE_CROSSCOMPILING)
   target_link_libraries(syncanim_host_sync_test PRIVATE msm2port tse_traversal tsrec)
   add_test(NAME syncanim_host_sync_test COMMAND syncanim_host_sync_test ${TS_RECORDINGS_DIR} ${PROJECT_SOURCE_DIR}/data/anim/graph
                    $ENV{HOME}/Games/MSM2 dev/syncanim-env-1 dev/enemyreact-2 dev/enemyreact-5 dev/enemyreact-6)
+  # The host layer against dev/syncanim-host-1 (re/specs/enemyreact/syncanim_host.spec): root pose, start path, update with live guests.
+  add_executable(syncanim_host_take_test host_take_test.cpp)
+  target_include_directories(syncanim_host_take_test PRIVATE ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host ${PROJECT_SOURCE_DIR}/volumes/runtime)
+  target_link_libraries(syncanim_host_take_test PRIVATE msm2port tse_traversal tsrec)
+  add_test(NAME syncanim_host_take_test COMMAND syncanim_host_take_test ${TS_RECORDINGS_DIR} ${PROJECT_SOURCE_DIR}/data/anim/graph
+                   $ENV{HOME}/Games/MSM2 dev/syncanim-host-1)
 endif()

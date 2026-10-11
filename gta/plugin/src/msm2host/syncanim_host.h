@@ -6,10 +6,13 @@
 // std::logic_error("HostSyncedAnim: <what> is not hosted"), never a silent default. No GTA natives: the standalone engine links
 // this file too. MSM2 space; call inside GameMxcsr.
 #pragma once
+#include <array>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <vector>
@@ -45,6 +48,8 @@ struct SyncedActor {
     // A graph instance alone at instance time t (Graph::InstancePose), whose joints 0x28da300 reads; and 0x28cbdd0's root motion of it.
     virtual msm2::pose::Pose instancePose(const msm2::animgraph::Instance& in, float t) const = 0;
     virtual msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0, float t1) const = 0;
+    // The whole root motion record of 0x28d79e0 / 0x28cbdd0 (rootMotion is its first pair); the manager reads the first two pairs of 0x28d79e0's output.
+    virtual msm2::pose::RootBlock rootBlock(const msm2::animgraph::Instance& in, float t0, float t1) const = 0;
 };
 
 // A SyncedActor over a graph with its clips and rig (a hunter's BotGraph graph, the tests' graphs). The matrices are the caller's
@@ -67,6 +72,9 @@ public:
     }
     msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0, float t1) const override {
         return g_.RootMotion(in, t0, t1, clips_);
+    }
+    msm2::pose::RootBlock rootBlock(const msm2::animgraph::Instance& in, float t0, float t1) const override {
+        return g_.RootMotionBlock(in, t0, t1, clips_);
     }
     void setId(uint32_t id) { id_ = id; }
     void setComponentFlags(uint32_t f) { componentFlags_ = f; }
@@ -93,9 +101,13 @@ private:
 // The hero's graph through the host's SwingAnim (ported.h): its instance poses, root motion and frame roots.
 class HeroActor final : public SyncedActor {
 public:
-    HeroActor(uint32_t id, SwingAnim& anim) : id_(id), anim_(anim) {}
+    // blocks: the whole root motion record of an instance (SwingAnim has only the first pair: rootMotion); without it rootBlock is not hosted
+    // (a SwingAnim::rootBlock would replace it).
+    using BlockFn = std::function<msm2::pose::RootBlock(const msm2::animgraph::Instance&, float, float)>;
+    HeroActor(uint32_t id, SwingAnim& anim, BlockFn blocks = {}) : id_(id), anim_(anim), blocks_(std::move(blocks)) {}
     uint32_t id() const override { return id_; }
     bool present() const override { return present_; }
+    uint32_t componentFlags() const override { return componentFlags_; }
     msm2::animgraph::Graph& graph() override;
     msm2::Mat4 actorMatrix() const override { return actor_; }
     msm2::Mat4 objectTransform() const override { return object_; }
@@ -104,14 +116,23 @@ public:
     msm2::animgraph::Graph::RootPose rootFromStart() const override;
     msm2::pose::Pose instancePose(const msm2::animgraph::Instance& in, float t) const override;
     msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0, float t1) const override;
+    msm2::pose::RootBlock rootBlock(const msm2::animgraph::Instance& in, float t0, float t1) const override;
     void setPresent(bool v) { present_ = v; }
+    void setComponentFlags(uint32_t f) { componentFlags_ = f; }
+    // The component's root blocks when the caller knows them (the engine's advance); else frameRoot / rootFromStart ask the SwingAnim.
+    void setRoots(const msm2::animgraph::Graph::RootPose& frame, const msm2::animgraph::Graph::RootPose& fromStart) {
+        frame_ = frame, fromStart_ = fromStart;
+    }
     void setActorMatrix(const msm2::Mat4& m) { actor_ = m; }
     void setObject(const msm2::Mat4& transform, const msm2::Vec3& scale) { object_ = transform, scale_ = scale; }
 
 private:
     uint32_t id_;
     SwingAnim& anim_;
+    BlockFn blocks_;
     bool present_ = true;
+    uint32_t componentFlags_ = 0;
+    std::optional<msm2::animgraph::Graph::RootPose> frame_, fromStart_;
     msm2::Mat4 actor_ = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
     msm2::Mat4 object_ = actor_;
     msm2::Vec3 scale_ = {1, 1, 1};
@@ -122,6 +143,8 @@ struct SyncedSetup {
     int anchorKind = 0, anchorMode = 0, project = 0;  // manager +0xbb4 / +0xbb8 / +0xbbc
     int hostIndex = 1;                                // +0xc48: the participant the anchor follows
     uint32_t queryTag = 0;                            // +0xc4c: the tag QueryTag asks (answered false: see gaps)
+    // AddGuest (0x369cf80) calls of the move, in order: the three values each appends to the guest list (entry +8, +0xc, +0x10).
+    std::vector<std::array<uint32_t, 3>> guestEntries;
 };
 
 class HostSyncedAnim final : public msm2::syncanim::SyncedEnv {
@@ -167,6 +190,8 @@ public:
     void markPendingJoin(uint32_t id);
     // 0x369f210: the participant's root travel this frame, facing and up (each may be null).
     void motion(uint32_t id, msm2::Vec3* travel, msm2::Vec3* facing, msm2::Vec3* up);
+    // The guest list AddGuest filled (a SyncedAnimManagerGamePrius's array of 0x18-byte entries; the host keeps it).
+    const std::deque<std::array<uint8_t, 0x18>>& guestList() const { return guestList_; }
     // The solved anchor (+0xc08).
     const msm2::Mat4& anchor() const { return m_->anchor; }
 
@@ -242,6 +267,8 @@ private:
     std::deque<std::vector<uint64_t>> eventStore_;                           // event lists of the current manager call
     std::unordered_map<const uint8_t*, const msm2::animgraph::ClipEvent*> payloads_;  // definition + 8 -> its event
     alignas(16) uint8_t eventObject_[0x200] = {};
+    std::deque<std::array<uint8_t, 0x18>> guestList_;
+    std::deque<std::vector<uint64_t>> anchorBlocks_;  // the SetAnchorType events' blend objects
     float dt_ = 0.0f;
 };
 

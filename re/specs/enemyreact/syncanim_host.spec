@@ -35,3 +35,12 @@ hook hs_pose 28d79e0
   pre  owner rcx 0x440
   post regs
   post out @rdx 0x80
+# The sync joint matrix the manager asks for inside a start (28da300): the hero's value differs from the graph's instance pose at the same clip time in 8 of
+# 12 recorded starts (dev/syncanim-host-1; the first two starts match). The owner instance record (class pointer, flags, phase, rate, duration, sync state)
+# and the exact output show which instance and state the engine posed.
+hook hs_joint 28da300
+  within sam_start2
+  pre  regs
+  pre  owner rcx 0x440
+  post regs
+  post out @rdx 0x40

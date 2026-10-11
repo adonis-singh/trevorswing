@@ -497,16 +497,21 @@ std::vector<Matrix> ModelMatrices(std::span<const Joint> local, const Rig& rig, 
   return model;
 }
 
-Root RootMotion(const Commands& commands) {
+RootBlock RootMotionBlock(const Commands& commands) {
   const ModifierScope modifiers(commands);
   if (Get<uint32_t>(commands.Data()) & 0xf0000) Fail("command buffer with errors");
   alignas(16) uint8_t out[0x78] = {};
   rootRun(out, commands.Data(), 2);
-  Root r;
-  std::memcpy(&r.q, out + 4, sizeof r.q);
-  std::memcpy(&r.t, out + 0x14, sizeof r.t);
-  return r;
+  RootBlock b;
+  static constexpr size_t kQ[4] = {0x04, 0x24, 0x40, 0x5c}, kT[4] = {0x14, 0x34, 0x50, 0x6c};
+  for (int i = 0; i < 4; ++i) {
+    std::memcpy(&b.pair[i].q, out + kQ[i], sizeof b.pair[i].q);
+    std::memcpy(&b.pair[i].t, out + kT[i], sizeof b.pair[i].t);
+  }
+  return b;
 }
+
+Root RootMotion(const Commands& commands) { return RootMotionBlock(commands).pair[0]; }
 
 ControllerRoots FrameRoots(const Commands& commands) {
   const ModifierScope modifiers(commands);

@@ -41,12 +41,17 @@ template <class T> T Get(const uint8_t* p) {
 // ---- HeroActor -----------------------------------------------------------------------------------------------------------------
 ag::Graph& HeroActor::graph() { return anim_.heroGraph(); }
 ag::Graph::RootPose HeroActor::frameRoot() const {
+    if (frame_) return *frame_;
     const ag::Instance* in = anim_.heroGraph().Current(0);
     return in != nullptr ? anim_.frameRoot(*in) : ag::Graph::RootPose{{0, 0, 0, 1}, {0, 0, 0}};
 }
-ag::Graph::RootPose HeroActor::rootFromStart() const { return anim_.rootFromStart(); }
+ag::Graph::RootPose HeroActor::rootFromStart() const { return fromStart_ ? *fromStart_ : anim_.rootFromStart(); }
 msm2::pose::Pose HeroActor::instancePose(const ag::Instance& in, float t) const { return anim_.instancePose(in, t); }
 ag::Graph::RootPose HeroActor::rootMotion(const ag::Instance& in, float t0, float t1) const { return anim_.rootMotion(in, t0, t1); }
+msm2::pose::RootBlock HeroActor::rootBlock(const ag::Instance& in, float t0, float t1) const {
+    if (!blocks_) NotHosted("the hero's root motion record beyond its first pair (SwingAnim has no rootBlock)");
+    return blocks_(in, t0, t1);
+}
 
 // ---- the participants' byte images ------------------------------------------------------------------------------------------------
 struct HostSyncedAnim::InstImage {
@@ -156,6 +161,7 @@ void HostSyncedAnim::refresh() {
     }
     eventStore_.clear();
     payloads_.clear();
+    anchorBlocks_.clear();
 }
 
 void HostSyncedAnim::install(std::span<const Member> members) {
@@ -193,6 +199,8 @@ void HostSyncedAnim::begin(std::span<const Member> members, std::span<const Tag>
     float one = 1.0f;
     std::memcpy(m.raw + 0x18, &one, 4);  // the manager's time scale (State_Dt multiplies by it)
     refresh();
+    guestList_.clear();
+    for (const auto& g : setup.guestEntries) sa::AddGuest(this, g[0], g[1], g[2], *this);
     for (const Tag& t : tags) sa::AddTag(m, t.hash, t.value, t.mode, *this);
     sa::Start(m, m.part[0].id, *this);
     for (size_t i = 1; i < members.size(); ++i) {
@@ -382,7 +390,18 @@ void HostSyncedAnim::RootDelta(void* component, uint8_t* block, float t0, float 
     Put<Vec3>(block + 0x14, r.t);
 }
 
-void HostSyncedAnim::SamplePose(const uint8_t*, float, uint8_t*) { NotHosted("SamplePose (0x28d79e0: the second root pair of its output)"); }
+// 0x28d79e0(owner, &out, 0, t, 0): the root motion record of the instance from 0 to t (0x2936380's output, as Graph::RootMotionBlock): the manager reads its
+// first two rotation / translation pairs (+4 / +0x14 and +0x24 / +0x34); the other 0x40 bytes the manager does not read are left alone.
+void HostSyncedAnim::SamplePose(const uint8_t* owner, float t, uint8_t* out) {
+    InstImage* ii = instOf(owner);
+    const ag::Instance* in = ii->part->actor->graph().ByHandle(ii->handle);
+    if (in == nullptr) NotHosted("SamplePose of an instance that is gone");
+    const msm2::pose::RootBlock b = ii->part->actor->rootBlock(*in, 0.0f, t);
+    Put<msm2::Quat>(out + 4, b.pair[0].q);
+    Put<Vec3>(out + 0x14, b.pair[0].t);
+    Put<msm2::Quat>(out + 0x24, b.pair[1].q);
+    Put<Vec3>(out + 0x34, b.pair[1].t);
+}
 
 float HostSyncedAnim::StateDt(const sa::SyncedAnimManager& m) {
     float scale;
@@ -445,16 +464,46 @@ uint32_t HostSyncedAnim::EventsOfType(const uint8_t* owner, const uint8_t** data
     return uint32_t(n);
 }
 
-// The reflection object of an event payload (SyncedAnimImpactEvent: +0x138 Participant; SetAnchorType: not hosted).
+// The reflection object of an event payload. SyncedAnimImpactEvent: +0x138 Participant. SyncedAnimSetAnchorTypeEvent: +0x138 AnchorPosType, +0x13c
+// AnchorRotType, +0x140 GuestAnchor, +0x148 the blend object (a SyncedAnimSetAnchorBlendTypeTimed: bytes +0x28 / +0x29 / +0x2a ApplyBlendToHost /
+// Guest1 / Guest2, floats +0x2c PosBlendDelay, +0x30 PosBlendTime, +0x34 RotBlendDelay, +0x38 RotBlendTime) and +0x150 its type object (the int
+// 0xc5cfc249 at +8). A field the event does not set keeps its reflection default (0, but 1 for the Participant enum fields).
 const uint8_t* HostSyncedAnim::EventBegin(sa::EventClass cls, const uint8_t* payload) {
     std::memset(eventObject_, 0, sizeof eventObject_);
     const auto it = payload != nullptr ? payloads_.find(payload) : payloads_.end();
-    if (cls == sa::EventClass::SetAnchorType) NotHosted("a SyncedAnimSetAnchorTypeEvent payload (anchor type, times)");
     if (cls == sa::EventClass::OrientationHint) NotHosted("an orientation hint event");
-    if (it != payloads_.end()) {
-        // the Participant enum field; an event that does not set it keeps the reflection default 0
-        static const uint32_t kParticipant = msm2::assets::NameHash("Participant");
-        if (const uint32_t* v = it->second->Field(kParticipant)) Put<uint32_t>(eventObject_ + 0x138, *v);
+    const auto field = [&](const char* name) -> const uint32_t* {
+        return it != payloads_.end() ? it->second->Field(msm2::assets::NameHash(name)) : nullptr;
+    };
+    const auto put32 = [&](size_t off, const char* name, uint32_t fallback) {
+        const uint32_t* v = field(name);
+        Put<uint32_t>(eventObject_ + off, v != nullptr ? *v : fallback);
+    };
+    // The Participant enum (type 0x19aa8603) defaults to 1 in an event that does not serialize it: every SyncedAnimImpactEvent of the 12 recorded starts
+    // (dev/syncanim-host-1) has kind 1 and none of their payloads carries the field. GuestAnchor is the same enum: the same default, by analogy.
+    if (cls == sa::EventClass::Impact) {
+        put32(0x138, "Participant", 1);
+        return eventObject_;
+    }
+    put32(0x138, "AnchorPosType", 0);
+    put32(0x13c, "AnchorRotType", 0);
+    put32(0x140, "GuestAnchor", 1);
+    static const char* const kBlend[] = {"ApplyBlendToHost", "ApplyBlendToGuest1", "ApplyBlendToGuest2", "PosBlendDelay", "PosBlendTime", "RotBlendDelay", "RotBlendTime"};
+    bool timed = false;
+    for (const char* n : kBlend) timed = timed || field(n) != nullptr;
+    if (timed) {
+        anchorBlocks_.emplace_back(0x10, 0);  // 0x80 bytes: the blend object (read at +0x28 .. +0x3c) and its type object (int at +8)
+        uint8_t* blend = reinterpret_cast<uint8_t*>(anchorBlocks_.back().data());
+        for (int i = 0; i < 3; ++i)
+            if (const uint32_t* v = field(kBlend[i])) blend[0x28 + i] = uint8_t(*v);
+        for (int i = 3; i < 7; ++i)
+            if (const uint32_t* v = field(kBlend[i])) Put<uint32_t>(blend + 0x2c + 4 * (i - 3), *v);
+        // the type object lives past the blend object's fields in the same block
+        anchorBlocks_.emplace_back(0x4, 0);
+        uint8_t* type = reinterpret_cast<uint8_t*>(anchorBlocks_.back().data());
+        Put<int32_t>(type + 8, int32_t(0xc5cfc249));
+        Put<uint64_t>(eventObject_ + 0x148, uint64_t(reinterpret_cast<uintptr_t>(blend)));
+        Put<uint64_t>(eventObject_ + 0x150, uint64_t(reinterpret_cast<uintptr_t>(type)));
     }
     return eventObject_;
 }
@@ -469,8 +518,18 @@ float HostSyncedAnim::ConfigRange(const uint8_t*, const uint8_t* owner, uint32_t
     return e ? e->time : -1.0f;
 }
 
-uint8_t* HostSyncedAnim::AppendEntry(void*) { NotHosted("the guest list of a SyncedAnimManagerGamePrius"); }
-void HostSyncedAnim::OrientationHints(sa::SyncedAnimManager&) { NotHosted("the orientation hints (three-participant syncs)"); }
+// 0x38d0920 + 0x38d0c60: a new 0x18-byte entry in the guest list (the host keeps the list; the Prius object itself is the caller's token)
+uint8_t* HostSyncedAnim::AppendEntry(void*) {
+    guestList_.emplace_back();
+    guestList_.back().fill(0);
+    return guestList_.back().data();
+}
+// 0x36a1160 does nothing unless the manager flag 4 is set and it has more than two participants (its first test): that early exit is hosted, the
+// three-participant orientation scoring is not.
+void HostSyncedAnim::OrientationHints(sa::SyncedAnimManager& m) {
+    if ((m.flags & 4) == 0 || m.count <= 2) return;
+    NotHosted("the orientation hints (three-participant syncs)");
+}
 
 // ---- the game virtuals' other engine calls: only behind components the host has none of ------------------------------------------------
 bool HostSyncedAnim::Faa950(void*, float*) { NotHosted("0xfaa950"); }
