@@ -8,6 +8,7 @@
 #include <string>
 
 #include "coords.h"
+#include "msm2/animgraph.h"
 #include "msm2/state_web_yank.h"
 #include "msm2/state_web_yank_and_throw.h"
 #include "msm2/state_web_yank_and_throw_local.h"
@@ -139,6 +140,11 @@ struct HostWebWhip::Impl {
     }
     uint32_t request(uint32_t cls, float rate) {
         clipClass = cls, clipT = 0, clipLen = ld<float>(clipFor(cls), 0x400), clipRate = rate < 0.0f ? 1.0f : rate;
+        if (f->graph) {
+            const uint32_t h = f->graph->Request(cls, -1.0f);
+            if (h != msm2::animgraph::kMissingClassHandle)  // the clip is baked: its duration is the length
+                if (const auto* in = f->graph->ByHandle(h)) clipLen = in->duration;
+        }
         tr.classes.push_back(cls);
         pending.push_back(cls);
         return cls;
