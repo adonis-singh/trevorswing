@@ -336,7 +336,9 @@ void UpdateCheck(ts::Recording& rec, SlotCache& cache, const char* tag, msm2host
             sig = now;
           }
           if (g.Current(0) != nullptr) swing->heroGraph().SetLayerTime(0, t > 0 ? t : 0.0f);
-          heroes.push_back(std::make_unique<msm2host::HeroActor>(At<uint32_t>(before, o), *swing));
+          // an update: the move's clips have played (the test's GraphSwingAnim never emits, so its played set is empty)
+          heroes.push_back(std::make_unique<msm2host::HeroActor>(At<uint32_t>(before, o), *swing, msm2host::HeroActor::BlockFn{},
+                                                                 [swing](const ag::Instance& in, float t) { return swing->instancePose(in, t); }));
           msm2host::HeroActor& ha = *heroes.back();
           ha.setActorMatrix(At<Mat4>(want, o + 0x150));
           bool alive = true;
