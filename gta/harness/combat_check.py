@@ -36,6 +36,7 @@ def main() -> None:
     ap.add_argument("--heading", type=float, help="turn Trevor to this heading first (degrees)")
     ap.add_argument("--walk", type=float, default=0.0, help="seconds of stick forward after the presses")
     ap.add_argument("--focus", type=float, default=0.0, help="focus added to the hero's bars before the presses (100 a bar; ctl focus)")
+    ap.add_argument("--jump", type=float, default=0.0, help="jump (A) this many seconds before each press (the air shot)")
     ap.add_argument("--shot-gap", type=float, default=0.3, help="seconds between the contact sheet's frames")
     ap.add_argument("--shot-from", type=float, default=0.0, help="seconds after the first press the sheet starts")
     a = ap.parse_args()
@@ -86,6 +87,11 @@ def main() -> None:
         g.send(f"focus {a.focus}")
         time.sleep(0.3)
     for n in range(a.presses):
+        if a.jump and n == 0:
+            g.send("pad buttons=A")
+            time.sleep(0.12)
+            g.send("pad off")
+            time.sleep(a.jump)
         g.send(f"pad buttons={a.button}")
         time.sleep(a.hold)
         g.send("pad off")
