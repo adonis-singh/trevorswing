@@ -143,6 +143,7 @@ struct Host final : RunHost {
   void animAdvance() override { anim->frameStart(dt); }
   bool melee() override { return false; }  // no WAM components in the closed-loop host test
   bool webLineFire() override { return false; }
+  bool weaponFire() override { return false; }
 };
 
 enum class Kind { Forward, Sprint, Turn, Stop, Reverse };
