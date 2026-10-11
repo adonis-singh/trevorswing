@@ -752,17 +752,22 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         void ReleaseHandle(uint32_t* h) override { *h = 0; }
         bool TmVf260(uint64_t) override { return false; }
         bool TmVf4e0(uint64_t) override { return false; }
-        bool TmVf4f0(uint64_t t) override {
-            TsfTm e(o);
-            const st::TraversalStrikeIds ids{0, 0};
-            return st::TransitionTraversalStrike(t, ids, e);
-        }
-        bool TmVf268(uint64_t t, uint32_t, uint8_t, bool, uint32_t) override {
+        // STAND-IN for the order of the yank and the traversal strike: MSM2's line fire reaches HTM +0x268 by its
+        // yank type / kind words (the target's reaction data: a ped has none, YankType 0), the host asks the yank
+        // first whenever the strike would start.
+        bool yank(uint64_t t) {
             const WorldPed* p = t ? o.wam().pedInfo(t) : nullptr;
             if (!p || !o.f->hooks->yank(p->entity, p->m)) return false;
             o.yankReq = true;
             return true;
         }
+        bool TmVf4f0(uint64_t t) override {
+            if (yank(t)) return true;
+            TsfTm e(o);
+            const st::TraversalStrikeIds ids{0, 0};
+            return st::TransitionTraversalStrike(t, ids, e);
+        }
+        bool TmVf268(uint64_t t, uint32_t, uint8_t, bool, uint32_t) override { return yank(t); }
         bool TmVf168(const uint8_t q[0x90]) override { return o.melee(q); }
         bool TmVf1a0() override { return false; }
         bool TmVf4e8(uint64_t) override { return false; }  // HeroStateWebRushToMelee (the ground strike): not hosted
