@@ -77,6 +77,7 @@
 #include "swingkick.h"
 #include "kickweb.h"
 #include "syncedthrow.h"
+#include "webwhip.h"
 #include "webshooter.h"
 #include "webstrike.h"
 #include "swing/arc.h"
@@ -386,6 +387,7 @@ public:
         webStrikeHooks_.o = this;
         webShooterHooks_.o = this;
         syncedThrowHooks_.o = this;
+        webWhipHooks_.o = this;
         stateLines_.o = this;
         mountHost_.o = this;
         rollHost_.o = this;
@@ -696,6 +698,7 @@ public:
         synced_.drop();  // a melee move the hand-back cut off (MSM2's hero states start fresh at the entry)
         webShooter_->drop();
         if (syncedThrow_.active()) syncedThrow_.drop(syncedThrowFrameIn());
+        if (webWhip_.active()) webWhip_.drop(webWhipFrameIn());
         health_ = {};
         heroLifts_ = {};
         bodyOverrideLast_ = false;
@@ -726,6 +729,8 @@ public:
         webStrike_.reset();
         webShooter_->reset();
         syncedThrow_.reset();
+        webWhip_.reset();
+        whipNext_ = false;
         wam_->reset(now_);
         // CombatTracker vf0 0xa585a0 with the prius defaults: state 0 until its first update.
         combat_ = {};
@@ -951,6 +956,7 @@ public:
         else if (move_ == Move::WebStrike) webStrikeFrame();
         else if (move_ == Move::WebFire) webFireFrame();
         else if (move_ == Move::SyncedThrow) syncedThrowFrame();
+        else if (move_ == Move::WebWhip) webWhipFrame();
         else airFrame(dt);
         animAdvance();
         webShooter_->shots(webShooterFrameIn());
@@ -2356,6 +2362,7 @@ private:
             case Move::WallFlop: return 0x20000000;  // the processor's MacroSet(0x20000000) (OnEnter 0x133ea40)
             case Move::WebFire: return 0;  // HeroStateStationaryFire sets no macro bit: a ground state's 0
             case Move::SyncedThrow: return 0;  // the ported state sets none either
+            case Move::WebWhip: return 0;      // HeroStateWebYankAndThrow sets none either
             default: return afterZip_ ? 0x2020 : 0x20;
         }
     }
@@ -4304,6 +4311,41 @@ private:
         meleeNext();
     }
 
+    // ---- the web whip (HostWebWhip: HeroStateWebYankAndThrow, requested by the web line fire's yank on an armed ped)
+
+    WebWhipFrame webWhipFrameIn() {
+        WebWhipFrame f;
+        f.now = now_;
+        f.dt = dt_;
+        f.hero = xf_;
+        f.world = world_;
+        f.hooks = &webWhipHooks_;
+        return f;
+    }
+    void webWhipEnter() {
+        move_ = Move::WebWhip;
+        whipNext_ = false;
+        afterZip_ = false;
+        air_.stateChanged(now_);
+        camTarget_.stateChange();
+        hostMover_.actor = xf_;
+        webWhip_.enter(webWhipFrameIn());
+        animAdvance();
+        webWhip_.step(webWhipFrameIn());
+    }
+    void webWhipFrame() {
+        hostMover_.actor = xf_;
+        kickNext_ = KickNext::None;
+        if (!webWhip_.check(webWhipFrameIn())) {
+            animAdvance();
+            webWhip_.step(webWhipFrameIn());
+            return;
+        }
+        webWhip_.exit(webWhipFrameIn());
+        air_.stateChanged(now_);
+        meleeNext();
+    }
+
     // ---- the RB web shooter (HostWebShooter: HeroStateStationaryFire, requested through TM +0x688)
 
     WebShooterFrame webShooterFrameIn() {
@@ -4378,7 +4420,8 @@ private:
             return;
         }
         if (n == HostWebStrike::Next::Yank) {
-            syncedThrowEnter();
+            if (whipNext_) webWhipEnter();
+            else syncedThrowEnter();
             return;
         }
         if (n == HostWebStrike::Next::Melee) {
@@ -5482,6 +5525,7 @@ private:
             case Move::WebStrike: return webStrike_.stateName();
             case Move::WebFire: return "stationary_fire";
             case Move::SyncedThrow: return "synced_throw";
+            case Move::WebWhip: return "web_whip";
             default: return "?";
         }
     }
@@ -6449,6 +6493,7 @@ private:
             case Move::WallFlop: wallFlopExit(); break;
             case Move::WebFire: webShooter_->exit(webShooterFrameIn()); break;
             case Move::SyncedThrow: syncedThrow_.exit(syncedThrowFrameIn()); break;
+            case Move::WebWhip: webWhip_.exit(webWhipFrameIn()); break;
         }
         air_.stateChanged(now_);
     }
@@ -7411,6 +7456,8 @@ private:
         // while the web strike button is still down when the line fire asks, on the ground.
         bool yank(int ped, const Mat4& world) override {
             if (!o->input_->down(kActDash, true) || o->moverFull().contactTime < 0.0f) return false;
+            // An armed ped is whipped (its weapon taken), an unarmed one thrown.
+            if (o->webWhip_.request(o->webWhipFrameIn(), ped)) return o->whipNext_ = true;
             return o->syncedThrow_.request(o->syncedThrowFrameIn(), ped, world);
         }
         bool animTransition(const st::TransitionWindow& w) override {
@@ -7448,6 +7495,19 @@ private:
         void moverAnd(uint32_t keep) override { o->moverFull().flags2 &= keep; }
     } syncedThrowHooks_;
     HostSyncedThrow syncedThrow_;  // the web yank's kick throw (HeroStateSyncedThrow on a SyncedAnimManager)
+    struct WebWhipHooksImpl final : WebWhipHooks {
+        Ported* o = nullptr;
+        bool groundWindow(const st::TransitionWindow& w, uint32_t mask) override {
+            o->kickNext_ = KickNext::None;
+            return DriverGroundWindow(o->syncedCheckFrameIn(), o->kickHost_, w, mask, nullptr);
+        }
+        void moverOr(uint32_t bits) override { o->moverFull().flags2 |= bits; }
+        void moverAnd(uint32_t keep) override { o->moverFull().flags2 &= keep; }
+        void move(const Vec3& disp) override { o->disp_ = disp; }
+        bool whipButtonDown() override { return o->input_->down(kActDash, true); }
+    } webWhipHooks_;
+    HostWebWhip webWhip_;  // the web whip on an armed ped (HeroStateWebYankAndThrow, kind 0x13)
+    bool whipNext_ = false;  // the web line fire's yank was the whip (webWhip_ holds its request), not the kick throw
     // The swing processor's engine: the graph's joints (SwingAnim::engine) and the swing line on webs_.
     struct SwingEngine final : an::SwingAnimEngine {
         Ported* o = nullptr;

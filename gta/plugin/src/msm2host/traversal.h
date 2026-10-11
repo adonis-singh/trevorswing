@@ -144,6 +144,7 @@ enum class Move {
     WebStrike,     // HeroStateWebLineFire / HeroStateTraversalStrikeFlight: the air web strike (HostWebStrike)
     WebFire,       // HeroStateStationaryFire: the RB web shooter on the ground (HostWebShooter)
     SyncedThrow,   // HeroStateSyncedThrow: the web yank's kick throw of a ped (HostSyncedThrow)
+    WebWhip,       // HeroStateWebYankAndThrow (kind 0x13): the web whip on an armed ped (HostWebWhip)
 };
 
 struct AnimState {
