@@ -81,11 +81,15 @@ struct BusPost {
   uint64_t q58 = 0, q60 = 0;
 };
 
-// Everything the wall-stuck state asks of the rest of the game, one virtual per callee (RVA in the comment). The test answers them for the original and for the port alike.
-struct WallEnv {
-  virtual ~WallEnv() = default;
+// The entity lookups of the target the state is pinned to (used by the joint matrix and by every update).
+struct WallTargetEnv {
+  virtual ~WallTargetEnv() = default;
   virtual const uint8_t* ResolveEntity(const uint64_t* handle) = 0;   // EntityHandle_Resolve 0x34d2d20
   virtual const uint8_t* ResolveActor32(const uint32_t* handle) = 0;  // 0x28a8970
+};
+
+// Everything else the wall-stuck state asks of the rest of the game, one virtual per callee (RVA in the comment). The test answers them for the original and for the port alike.
+struct WallEnv : WallTargetEnv {
   virtual void* AnimGraph() = 0;                                      // 0x32e9030 (this): the bot's animation graph
   virtual void AnimGraphRequest(void* graph, uint32_t clip, uint32_t zero, float blend, uint64_t zero2) = 0;  // 0x28c7080
   virtual void AnimGraphBlend(void* graph, float value, uint32_t zero) = 0;                                   // 0x28ce590
@@ -121,7 +125,7 @@ struct WallEnv {
 };
 
 // 0x8970c0: the target joint's world matrix into +0x154 (the object's own matrix without a joint; the static identity 0xa019980 without an object); nothing without an actor.
-void UpdateJointMatrix(WallStuck& s, WallEnv& env);
+void UpdateJointMatrix(WallStuck& s, WallTargetEnv& env);
 // 0x8971c0: the wall point and the two normals through that matrix into +0x194, +0x1a0 (unit), +0x1ac (unit).
 void TransformPlane(WallStuck& s);
 // 0x8960f0: the two directions the placement uses (out1, out2) from the world normals by the direction tag and the kind.

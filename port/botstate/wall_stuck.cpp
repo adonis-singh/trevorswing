@@ -32,7 +32,7 @@ Vec3 Normalise(sf x, sf y, sf z) {
 }
 }  // namespace
 
-void UpdateJointMatrix(WallStuck& s, WallEnv& env) {
+void UpdateJointMatrix(WallStuck& s, WallTargetEnv& env) {
   static const float kIdentity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
   const uint64_t handle = s.at<uint64_t>(WallStuck::kTarget);
   const uint8_t* actor = handle != 0 ? env.ResolveEntity(&s.at<uint64_t>(WallStuck::kTarget)) : env.ResolveActor32(&s.at<uint32_t>(WallStuck::kTarget32));
