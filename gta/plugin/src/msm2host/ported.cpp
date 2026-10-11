@@ -1115,6 +1115,9 @@ private:
             // 0x1248d90 / 0x1248d9c, registered by the melee base OnEnter).
             else if (move_ == Move::MeleeSynced && (e.ev->type == 0x022988d2 || e.ev->type == 0x8795799c))
                 synced_.gravityEvent(meleeFrameIn(), e);
+            // SyncedAnimSetAnchorTypeEvent: the synced manager's handler (0x36a0cf0, registered by its creation) queues the anchor change.
+            else if (move_ == Move::MeleeSynced && e.ev->type == 0xc5c71e93)
+                synced_.anchorEvent(meleeFrameIn(), e);
             // CameraStartBlendOutEvent: the combat camera hands back to the follow camera (the anim camera's blend out, anim_camera.h).
             else if (move_ == Move::MeleeSynced && e.ev->type == 0xf65b1f45)
                 animCam_.startBlendOut();

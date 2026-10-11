@@ -88,6 +88,10 @@ public:
     bool struck(const MeleeFrame& f);
     // vf40 / vf41 on a HeroDisableGravityEvent / HeroEnableGravityEvent of the hero graph.
     void gravityEvent(const MeleeFrame& f, const msm2::animgraph::Graph::Event& e);
+    // The manager's handler for a SyncedAnimSetAnchorTypeEvent of the hero graph during play (0x36a0cf0). Of the install's 184 kill, multi-kill and finisher
+    // hero classes only seven carry the event (the multi-kill moves with two targets, Stealth_Kill_Beast, WAM_Kill_Phin_Miles); the one-target kills' anchor
+    // kind and mode changes in the takes are the solve's own rewrites (the request stays 1, 2). NOT checked against a take: none has such a move.
+    void anchorEvent(const MeleeFrame& f, const msm2::animgraph::Graph::Event& e);
     // The finisher camera's anchor while the manager lives: the manager's sync anchor of the hero participant (0x36a0340, SyncAnchor), with the hero's matrix as it is
     // now. It is NOT the solved anchor +0xc08 (dev/finisher-feel-4: 124 camera calls, 0x36a0340 gives the hero's clip-backed transform, +0xc08 the guest's).
     bool managerAnchor(Mat4* out, const Mat4& hero) const;

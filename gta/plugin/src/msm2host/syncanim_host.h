@@ -256,6 +256,9 @@ public:
     // 0x16ed4f0 / 0x16ed1b0: the game component's guest flags and detach.
     void guestFlags(bool b0, bool b1, bool b2);
     void detach();
+    // 0x36a0cf0 (the handler the creation registers for the SyncedAnimSetAnchorTypeEvent, 0xc5c71e93): the event of the hero's clip as the engine's event
+    // system hands it to the manager during play; the change it carries is queued and the next update applies it.
+    void anchorEvent(const msm2::animgraph::ClipEvent& ev);
     // Join + Start of guest `index` (1 or 2) on a running move: the manager's Join (0x369d2e0) then Start(guest id). begin() does this for every guest
     // unless SyncedSetup::joinGuests is false.
     void join(size_t index);
