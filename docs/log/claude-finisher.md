@@ -477,6 +477,64 @@ the node only in Air_To_Ground (0.46 m / 24.7 deg). The camera clip against the 
 
 No new exe oracle was written this round (no function of the chain was ported): the work was the anchor diagnosis and the rule.
 
+## Round nine (2026-10-11): the anchor modifiers, and what actually gave the finisher camera its anchor
+
+Task: host the SyncedAnimManager's anchor modifiers (SAAMFixedDistance, SAAMAlignToTargetLocation) so the hosted manager's anchor is MSM2's in Kill_v13 / Kill_v23 / Kill_Air_To_Ground_v1.
+Wall clock (approximate): reading and the take scans 1 h; the modifier port, oracle and mutants 1.5 h; the host and its test 1 h; the sync-anchor discovery, port, oracle, mutants and replay 1.5 h.
+
+**Result 1: the modifier hypothesis of rounds seven and eight is refuted for every recorded finisher.** (a) `syncanim_sam_solve_replay` now also reads `cc_solve`: dev/finisher-feel-4's 558 solves (ordinary
+melee, a finisher with the anim camera at 6541 .. 6663 and one without at 8212) replay with NO modifier, 558 of 558 exact (every byte of the 0xcb0 image, 15.7 MB over the four sessions with enemyreact-2/-5/-6,
+0 failures). The anchor timeline of the camera finisher is kind/mode (1,2,1) -> (1,1,1) at 0.42 s -> (0,0,1) at 0.71 s: the solve's own modes, no modifier. (b) `ts_comp` (the component factory 0x28a42c0, rdx =
+ClassInfo) in feel-4 and feel-3: 8 and 19 SyncedAnimManagerGame creations, and not one SAAM component (0xb87db70 / dc70 / dd70 / de70 / df70, 0xc24e750 / 850 / 950) created in either take, so none of
+the five moves of feel-3 (Heavy_v1, v25, v13, Air_To_Ground, v23) has a modifier. (c) `syncanim_modifier_survey` over Peter's WAM graph: the only HeroStateTypes that name a modifier are the two **CarryUp**
+actions (SAAMFixedDistance 0xdfd5e633, config horizontal -1, vertical 4 m, the survey prints them); the Finisher*, Stealth*, BackAttack, ParryAttack, WebYankAttack and BlockBreaker actions author no HeroStateType
+at all (the host gives the Finisher* ones a zeroed Synced stand-in). No move names SAAMAlignToTargetLocation (0x7c955b43); vf25 falls back to it only when the hero's participant lookup 0x369f160 fails.
+
+**Result 2 (the actual cause): the camera's anchor is not the manager's solved anchor.** 0x99e1e0 asks the manager through 0x36a0340(m, out, id, flagA, flagB), and that function returns
+`Orthonormalize(inverse(pose * start) * actor)`, per participant: pose = the participant's poseQuat / posePos (the clip's root pose now), start = samples[2].q with samples[0].p (the clip's start offsets), actor =
+the participant's actor matrix and object position; which participant by their flags (bit 6, bit 0), and, with a flag, the solved settings (posB, anchorQuat, the placed copy) when the clip is before its windows.
+`HostMeleeSynced::managerAnchor` returned `m.anchor` (+0xc08) instead: in feel-4 at 6541 the camera gets (-692.30, 4.55, -2370.00) = the hero, the solved anchor is (-693.91, 1.21, -2368.79) = the guest, 3.3 m apart,
+and the two differ for the whole move. For Kill_v13 the sync anchor is the hero's actor transform moved back by the clip's root pose: a clip whose root starts far from its sync origin gives an anchor that far
+from the hero (the 7.0 m, facing back at him) and nothing in the solve explains that. NOT verified on v13 / v23 (no manager image of them exists: the new spec hooks below record it).
+
+| Function | RVA | Where | Oracle (cases / mismatches) | Mutants caught / total | Replay |
+|---|---|---|---|---|---|
+| SAAMFixedDistance Init | 0x16eb460 | port/syncanim/modifier.cpp `FixedDistanceInit` | 1,000,721 / 0 (`syncanim_modifier_oracle`, 5.0M cases over the 5 functions, 21.0M checks) | with the rest below | none: no take has a modifier |
+| enable (vf +0x50) | 0x16eb400 | `FixedDistanceEnable` | 1,000,009 / 0 | | |
+| Solve (vf +0x60) | 0x16eb600 | `FixedDistanceSolve` | 999,927 / 0 | | |
+| creation from the Prius (vf +0x00 + base) | 0x16eb3b0, 0x369bc40 | `FixedDistanceCreate` | 999,998 / 0 | | |
+| base per-frame update | 0x369bf80 | `FixedDistanceUpdate` | 999,345 / 0 | 68 of 74 (6 equivalent, below) | |
+| Orthonormalize | 0x43ef00 | port/syncanim/sync_anchor.cpp | about 1,000,000 / 0 (`syncanim_sync_anchor_oracle 4000000`: 10.0M checks) | 43 of 44 (the one left is equivalent: the w of the target matrix's translation row never reaches the output) | |
+| sync anchor | 0x36a0340 | `SyncAnchor` | about 3,000,000 / 0 | | `syncanim_sync_anchor_replay` on feel-4: 124 camera calls, all find their image and id (participant 0 every time); translation within 0.2 m in all (0.14 m only in the 7 calls at the move's first frame), the whole matrix within 5e-3 in 76; from frame 6583 on it is 1e-4 .. 1e-2 |
+
+The equivalent mutants (reasons): modifier m09..m12 (operand order of a max / product / sum, and `zero <= big`, whose only effect is on a NaN length that the `> 0.01` compare absorbs either way), u06 / u11 (the
+flag mask `& 0xfc` followed by `& 0xfd` is redundant). Mutant lists were kept in data/scratch/claude-finisher/mut_*.txt (deleted with this round).
+What is supplied in the oracles: the engine calls (resolver, layer time and duration, root delta, component destroy, entity lookup, actor matrix) are stubs that log and answer from a stream; the library math
+(QuatToMat4, Mul, InverseAffine) and the participant lookup run as the exe's own code; the entity object is never null in the sync anchor oracle (the null case reads a thread-local init guard a Linux process
+cannot run: the port's default (-1048576 each) is read from the disassembly, not oracled); the modifier's frame without an object is .data 0xa019980, the identity at run time (set in the exe image).
+What the replay supplies: the participant xform as the actor matrix and object position (the engine's actor matrix is not in the image; the new spec hook cc_actormat records it), the fifth argument
+(the mover's byte +0x2a0; both values fit equally on feel-4), the manager image of the frame (the next frame's first solve's pre image, since the camera runs after the participant updates).
+
+**Host.** `HostSyncedAnim`: the live modifiers behind IterBegin / IterNext (the component list block's count is set in refresh()), ModifierInit / ModifierSolve through the port, `addFixedDistance(prius)` (the
+factory's Prius {window start, window end, horizontal, vertical}, the creation through `FixedDistanceCreate`), the per-frame component update before the manager's own (`FixedDistanceUpdate`), the manager's own component
+handle resolved by Resolve; `syncAnchor(id, a, b)` = 0x36a0340. `HostMeleeSynced::AddAnchorModifier` makes SAAMFixedDistance for CarryUp's type (the Prius from the hero participant's window times [1], [2] and the
+HeroStateType config +0x28 / +0x2c); any other type is `unhosted`. `HostMeleeSynced::managerAnchor(out, hero)` is now the sync anchor of the hero with his matrix as the state just moved him
+(`MeleeManager::syncAnchor`). Stand-ins removed from the headers: "anchor modifiers not hosted" (melee.h, the anchorNote line, melee.cpp's AddAnchorModifier). Still stand-ins: SAAMAlignToTargetLocation
+(no move reaches it), the synced throw's SAAMSyncJointTravelDir / AlignSyncJointPos (0x3699f40 is 1.6 KB, 0x369b300 2 KB, not small; the throw state is not a finisher path), the enable function's caller
+timing (the host runs the component update before the manager's update each frame; the exe's order is not read: a one-frame difference at most), the +0x538 block the modifier reads at +0x54c (the host's
+`frameRoot`, per its comment the latest advance's root motion; whether the engine's block is per frame or accumulated is not decided: on a ground attack the modifier's offset reaches only 0.09 m of a 2 m
+distance, which suggests per frame, and only a CarryUp take decides it).
+
+**Tests.** `melee_manager_host` (ctest) now drives the same move twice more: the sync anchor at the first frame is the hero's own position (0.050 m) and is not +0xc08 (1.56 m apart at most); and a SAAMFixedDistance with
+Prius {0.302 s, 1.5 s, 2 m, 4 m} on the ground attack: enabled 70 frames exactly while the hero participant's flags bit 3 of the frame before is set inside the window, initialised before its first solve, horizontal factor
+2 m over the clip's root travel to the window end, the vertical axis dropped by Init (no vertical travel, so CarryUp's 4 m cannot be seen on this move), the anchor's offset from the guest locator equal to the
+root travel times the factor (error 3e-8 m) and its height the locator's, destroyed once the window has passed. `finisher_camera_host` is unchanged: its negative control (the yaw-only stand-in loses the hero for
+v13 / v23 / Air_To_Ground) cannot be flipped to "the manager's anchor keeps him in view" because no manager image of those moves exists; that check needs the next take.
+
+**Spec.** finisher_feel.spec: `cc_syncanchor` now also dumps the manager image and the fifth argument at the call (`pre mgr`, `pre arg5`), and a new `cc_actormat` (0x3967b0 filtered to callers inside 0x36a0340)
+dumps the actor matrix the sync anchor reads. Validated with msm2.merge_specs over the take's four specs. With them a take of the five moves (Kill_v13 above all) gives the replay an exact input and says whether
+the host's anchor is MSM2's on them.
+
 ## Handoff
 
 Done in round one: the decision code (tracker, CanFinish / CanKill / level / damage scale / locked, configure, activate, the state and batch update,
@@ -488,6 +546,14 @@ their host Env (HostWam) and the offline test of the whole impact path. `g_finis
 Done in round four: the knock-out's recon (docs/re/finisher-feel.md), the hook spec finisher_feel.spec, `FinisherFeel` (the world's slow motion around a finisher's impact, a labelled stand-in checked against dev/feedback-1's dt).
 
 **NOT DONE**
+- ROUND NINE NOT DONE (in order of effect): (a) NOT RUN IN A GAME: the camera now gets the sync anchor; whether Kill_v13 / Kill_v23 / Air_To_Ground_v1 look right live is unknown. If one is still off, record a take with the new finisher_feel.spec
+  (cc_solve + cc_syncanchor pre mgr / arg5 + cc_actormat + cc_start / cc_mupd of the five moves) and replay `syncanim_sync_anchor_replay` on it: the input is then exact (the replay uses the participant xform as the actor's matrix for lack of it),
+  and per field a real check; what would still differ is the hosted manager's own participant data (poseQuat / posePos / samples / flags), the start path of which is verified only on the syncanim-host takes' ordinary melee moves, never on a finisher
+  (HostWam's finisher HeroStateType is a zeroed stand-in; its Prius kind / mode / project come from the host, not from MSM2's loaded object). (b) the flagB argument of 0x36a0340 (the mover's byte +0x2a0): the host passes 0; both values fit
+  feel-4 equally; cc_syncanchor's new arg5 dump decides. (c) SyncAnchor's null-object default (-1048576) and the TLS-guarded .data init are read, not oracled. (d) SAAMFixedDistance has never been seen in a take: CarryUp's real behaviour (the
+  +0x538 block per frame or accumulated, the enable timing, the Prius window) is open until a take of CarryUp with `ts_comp` and the SAAM functions hooked; SAAMAlignToTargetLocation (0x16ead10 + 0x16efd10 + 0x16efd60, needs the target location
+  resolver), SAAMSyncJointTravelDir / AlignSyncJointPos (the synced throw) are not ported. (e) the manager's event handlers (SetAnchorType delivery 0x36a0cf0 during play) are still not delivered by the host (round seven's item 2): the
+  solved anchor changes kind / mode during a move in MSM2 ((1,2,1) -> (1,1,1) -> (0,0,1) in feel-4), the host's only at the start; it matters for the hero's motion, not for the camera's sync anchor.
 - ROUND EIGHT NOT DONE (in order of effect): (a) THE ANCHOR MODIFIERS: host SAAMFixedDistance (vtable 0x54bd9d0: Init vf 0x58 = 0x16eb460, Solve vf 0x60 = 0x16eb600; read in docs/re/finisher-feel.md section 13) and SAAMAlignToTargetLocation (vtable 0x54bd8c0, Solve 0x16ead10, not read), the other SAAM classes (AlignUpVec, Slam, AlignSyncJointPos, AnimMotionTweak, SyncJointTravelDir: ClassInfo list in data/re/classinfo.tsv)
   in `HostSyncedAnim` (ModifierInit / ModifierSolve / IterBegin are NotHosted) and `HostMeleeSynced::AddAnchorModifier` (returns 0). Port with an exe oracle (the update oracle's mover_oracle.h shows the pattern) and replay on a new take with `cc_solve` (finisher_feel.spec; the lead records it): that take is also the only way to say which moves have which modifier
   and whether v23 / Air_To_Ground are modifier cases. Without it Kill_v13 / Kill_v23 / Air_To_Ground_v1 are rotated by up to 180 deg live (the hero is out of view for most of the move). (b) 0x99f7c0 (the driver offset +0x2a8 and its second ray; decompiled in data/re/decomp/99f7c0.c: the aim input from component 0x14b21fd70 +0x3a8, the hero component vf 0x60 with 0x5c000, the node matrix vf +0x58,

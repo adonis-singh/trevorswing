@@ -461,3 +461,18 @@ Not ported, so not an exact claim: a move whose HeroStateType has no modifier wo
 
 **The clip table is gone.** `FinisherCameraClips` (anim_camera.h) finds the camera clips from the hero clip's name in the install's dag (`<stem>_cam*.animclip` and `<stem>_camera*.animclip`, the stem with and without a trailing `_spiderman`, beside the hero clip) and the hero clip from the hero graph's current instance (`FinisherAnim::currentHeroClipAssets`, the instance's reached clip nodes, `Clips::AssetOf`, `Dag::PathOfId`). The rule gives the old tool's list for all 43 moves
 with camera clips and none for the 5 moves with a hero clip but no camera clip (48 hero-clip moves, 0 differences; the dag builds in 0.21 s once, first camera start).
+
+## 14. Round nine: the camera's anchor is the manager's sync anchor 0x36a0340, not the solved anchor, and no recorded finisher has an anchor modifier
+
+Supersedes the "Why the host's anchor differs" paragraph of section 13 (its modifier reading was wrong for every recorded finisher). All [take] / [disasm], numbers in docs/log/claude-finisher.md "Round nine".
+- dev/finisher-feel-4's 558 `cc_solve` records replay exactly with no modifier (the ported solve 0x36a25d0); `ts_comp` shows no SAAM component created in feel-3 / feel-4 (27 managers); Peter's WAM graph names a modifier only
+  in the two CarryUp actions (SAAMFixedDistance, horizontal -1, vertical 4 m). The Finisher* actions have no HeroStateType in the asset.
+- `0x99e1e0` asks `0x36a0340(manager, out, participant id = the hero (participant 0 in all 124 calls), 0, mover byte +0x2a0)`: `Orthonormalize(inverse(pose * start) * actor)` with pose = poseQuat / posePos (+0x2a4 / +0x2b4),
+  start = samples[2].q (+0xa4) and samples[0].p (+0x60), actor = the entity's actor matrix (0x3967b0) and the object's position (+0x30); `Orthonormalize` = 0x43ef00 (row 0 from the cross of rows 1 and 2 faced to the old row 0,
+  row 2 from row 1 and row 0 faced to the old row 2, row 1 normalised). The participant: the named one while its entity lives and its flags bit 0 (bit 6 with a flag) is set, else the first, else the named one's actor matrix, else the owner's. With a
+  flag set and the clip time before a window (times[1] / times[4]) the first or host participant of another kind / mode takes posB and the placed copy's position (flagA) and anchorQuat and the placed copy's rotation (flagB).
+- feel-4 at 6541: camera (-692.30, 4.55, -2370.00) = the hero's xform; the solved anchor +0xc08 (-693.91, 1.21, -2368.79) = the guest's; they differ by 3.3 m at the first update and by 1.3 m for the rest of the move.
+  The port reproduces the camera's matrix from the manager image: translation within 0.14 m in the first frame's seven calls and within 1e-2 after, the whole matrix within 5e-3 in 76 of 124 calls (the rest differ by the
+  stand-in actor rotation in the replay, not by the function: from frame 6583 on 1e-4 .. 1e-2).
+- Consequence for section 13's numbers: "MSM2's anchor sits 7 m from the hero and faces back at him" is this function's value, i.e. the hero's actor transform moved back by the clip's root pose and start offsets (a clip authored with its
+  root far from its sync origin); the host's earlier "hero's position and heading" was +0xc08 of a manager at kind 0. Not yet checked live or on a take of v13 / v23.
