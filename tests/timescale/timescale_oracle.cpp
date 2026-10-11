@@ -307,7 +307,15 @@ int main(int argc, char** argv) {
     } else if (which < 5) {  // set
       what = "0x2db0190 set";
       const uint32_t ch = r.chance(5) ? uint32_t(r.next() % 40) : uint32_t(r.next() % kChannels);
-      const float sc = RandScale(r), rate = r.chance(50) ? -1.0f : r.f(60.0f, {0.0f, 30.0f});
+      float sc = RandScale(r);
+      const float rate = r.chance(50) ? -1.0f : r.f(60.0f, {0.0f, 30.0f});
+      if (r.chance(25) && ch < uint32_t(kChannels)) {  // a change of exactly +-0.0001, the bitmask's thresholds
+        put<float>(g_sys, System::kScale + 4 * ch, 0.0f);
+        put<float>(ps.b, System::kScale + 4 * ch, 0.0f);
+        const float e1 = FloatFromBits(0x38d1b717);
+        sc = r.chance(50) ? e1 : -e1;
+        if (r.chance(30)) sc = std::nextafter(sc, r.chance(50) ? INFINITY : -INFINITY);
+      }
       const char* nm = PickName(r);
       const int32_t ty = int32_t(r.next() % 4);
       g_log = &g_exeLog;
