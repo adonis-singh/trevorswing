@@ -295,3 +295,23 @@ flag 0x20), then builds the splat effect's basis from the shot's velocity (0x311
 (then false: the shot passes through other characters). Motion vf31 0x1666ea0 (modify the outgoing message): with +0x3d9 it rewrites HitVelocity to the unit vector from a point of the shooter's object (its +0x40 vector through the
 object's matrix) to HitPosition (the message's, else the shot's own position), times the motion's +0x188; with +0x3e0 bit 0 and the message's target equal to the homing target (+0x328) it replaces
 HitVelocity by the target object's velocity direction (+0x20..+0x28 over the speed at +0x78, (0,0,1) without an object).
+
+### Creation and the fire (take facts, dev/webshot-2; the functions are located, not read to the end)
+
+Per shot, in one frame (9530 for the first; HeroWeaponStateFiring OnEnter 0x146ec80 ran two frames earlier, 9528): WeaponWebShooter vf32 0x1886b80 -> vf95 0x18872a0 (the fired event) ->
+vf42 0x1886cf0 -> vf43 0x1886dd0 (the fire: calls WeaponGame vf43 0x1859500, checks the weapon's owner is a hero, 0xb6d1740 ClassInfo_IsA; the shot is created through 0x3603cd0 with the class
+.data 0xb6c9270 and 0x143737cb0 / 0x1693060 / 0x1693150; event 0x2a3f080), then the pooled shot and motion: BasicBullet vf10 0x3607130 (the damage action's perk modifiers: hashes 0x2fb01a0b,
+0x840c154d, 0x32db3fb4, 0xed56b719 over action +0x10 / +0x14 / +0x30 / +0x3c), ShotWebShooter vf0 0x1691aa0 (damage action setup, above), vf10 0x1691be0 (shot flag +0x130 |= 8 when the
+shot's target actor has the component 0xaea8440), vf26 0x1691c40 (the owner's reflected-web setup), the motion's vf51 0x16672f0 (velocity set) and vf18 0x16668c0 / HomingShotMotion vf18
+0x36242c0 (the target). Values at spawn for the first shot: shot position (-695.9, 11.3, -2392.7) (the emitter igLoc_webShooter_R), shot +0x58 weapon handle, +0x60 shooter handle, flags 0x04
+(AlertEnemies only), AttackDelay 0, +0x178 0; motion velocity = 60 m/s * normalise(aim point - emitter) (-34.7, 3.6, 48.8), no target at vf51; after vf18 the homing target handle (+0x328) is
+the hunter's, the aim point offset in its frame (+0x338) (0.03, 1.28, -0.06) (head height), +0x358 (breakoff angle) 45, +0x37c (turn rate) 30, +0x368..+0x378 (1, 0, -1, 0, -1)
+(HomingSpeedScale*: no scale), flags +0x3c2.. ScaleHomingRange 1, MustHitTarget 1, +0x3d8..: 00 01 00 .. The flight lasts 8-9 frames at 7 m.
+
+### Hooks wanted for the next take (not recorded yet; none of these ran under a hook)
+
+ShotActionDamage vf2 0x364a600 (this = action 0xf0 + the template list 0x100 at +0xa8; a = shot 0x300; b = msg 0x300), vf1 0x364aa20 (this action, rdx shot, r8 target actor 0x100, r9 position 0xc, stack:
+normal, joint, falloff; post: the event the queue returned, which is `rbx` after 0x14364ac42: hook 0x364b440 with rdx = event 0x400 pre and post), 0x3426110 (the status entry: rcx event, r8d type, xmm1 amount),
+StatusEffectTrackerWebbed vf11 0x16e5d60 (this 0x500 pre / post, xmm1, r8d) and the base 0x16ae270, HitReactGame handler 0x69b780 (rcx 0x500, rdx the event 0x400), BotStateWallStuck OnEnter 0x896610 (rdx
+the request), the queue allocators 0x3409830 / 0x34098f0 / 0x34097e0, 0x159f8a0 (rcx the perk 0x200, r9 / stack arguments) and the bus post 0x2a3eea0 (rdx hash, r8d sender). Aim a charged shot
+(rbhold) at a hunter standing 2 m from a wall for the wall stick.
