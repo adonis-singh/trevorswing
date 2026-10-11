@@ -117,6 +117,7 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Di
       webbed_(msm2::status::LoadWebbedConfig(
           archives_, msm2::status::StatusEffectsConfigOf(
                          archives_, "characters/enemy/enm_kraven_unarmed/actors/enm_kraven_melee.actor"))),
+      airFireSteps_(msm2::state::LoadAirFireSteps(archives_)),
       finisher_(loadFinisherInstall(archives_)),
       rig_(archives_.Extract(model.empty() ? ag::HeroModel(hero) : model),
            msm2::assets::AssetId(model.empty() ? ag::HeroModel(hero) : model)),

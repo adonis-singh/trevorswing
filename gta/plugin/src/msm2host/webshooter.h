@@ -7,6 +7,13 @@
 //   later frames:  check() [HeroStateStationaryFireLocal vf12 0x13720e0], exit() when it took a transition, else
 //                  step() [batches 0x13717b0, 0x1372400, 0x13726d0 after the graph advance]
 //   every frame:   weapon() before the hero state's CheckTransitions, shots() after its motion.
+// In the air the same weapon requests HeroStateAirFire (HTM +0x698 0x112d360, port/state/weapon_fire_tm.cpp), which runs in the air
+// driver (air.h: AirDriver::enterAirFire) as a HeroStateJump with the overrides of port/state/air_fire.cpp; this class is its weapon
+// side (AirFireWeapon: the manager words, the Firing entry, the charges counter). Frame order, as dev/airfire-1 has it: a Jump or Fall
+// CheckTransitions asks transitionAir() (TM +0x688 flags 2); the request is entered after that state's OnExits: the Local's vf10 and
+// OnEnter, the processor's OnEnter, then the weapon's HeroWeaponStateFiring entry (AirFireWeapon::entered); the same frame's batch A
+// runs the Local's step and the Jump motion with vf60. Later frames: CheckTransitions (vf25 first), batch A. The shot leaves two frames
+// after the Firing entry (three after a re-entry by a later tap), its WeaponFiredEvent reaches the Local's listener (weaponFired).
 //
 // Not MSM2 here, named STAND-IN in webshooter.cpp:
 // - The weapon between the button and the hero state: WeaponWebShooter vf22 0x1886870 / WeaponBase vf22 0x3732fd0
@@ -23,7 +30,14 @@
 //   with a wall within kWallProbe behind the ped along the shot sticks it there (MeleeGuests::webWall: MSM2's wall
 //   clips; the probe is the host's ray, MSM2's 0x4c1640 is not ported), else it is handed to World::webbed, a hit to
 //   World::webImpact (the stand-ins in world.cpp).
-// The air shot (HTM +0x698, HeroStateAirFire) is not hosted: in the air the transition declines.
+// Not MSM2 here in the air, named STAND-IN in webshooter.cpp (in addition to the above):
+// - HeroWeaponStateFiring's lifetime: the component lasts kAirFiringSeconds from its last entry (dev/airfire-1: 44 frames of the
+//   take's slowed time, 0.48 s of its sim dt); the manager's firing-over test 0x115e000 (kAirOverSeconds after the state's entry,
+//   or without the component) is read from where the take's CheckTransitions stops answering true.
+// - The counter HeroWAMUser +0x11c (its listener 0xfba320: +1 per Firing entry, the window 2 s restarted by each) picks the step row;
+//   the window's decay is the host's own.
+// - The shot's slow motion (the world's time scale ramped to 0.5 and the hero's own scale on top, [cache+0xb0] channel 4) is not
+//   hosted: the hero's air fire runs at full speed; air.cpp names the two answers it changes.
 // MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
@@ -31,6 +45,7 @@
 #include <vector>
 
 #include "msm2/state_idle.h"
+#include "msm2/state_weapon_fire.h"
 #include "msm2/transition_window.h"
 #include "traversal.h"
 
@@ -43,6 +58,7 @@ struct WebbedConfig;
 
 namespace msm2host {
 
+class AirFireWeapon;
 class HostWam;
 class SwingAnim;
 
@@ -55,6 +71,8 @@ struct WebShooterHooks {
     virtual bool idle(const msm2::state::TransitionIdleArgs& a) = 0;  // TM +0x68
     virtual bool moverActive() = 0;  // MoverStandard +0x150
     virtual void moverHold() = 0;    // 0x3514aa0(mover)
+    // The WeaponFiredEvent (WeaponBase vf95 0x37362e0) a shot's creation posts: HeroStateAirFireLocal's listener 0x1222150.
+    virtual void weaponFired() = 0;
 };
 
 struct WebShooterFrame {
@@ -73,6 +91,11 @@ struct WebShooterFrame {
     SwingAnim* anim = nullptr;
     WebShooterHooks* hooks = nullptr;
     MeleeGuests* guests = nullptr;  // the GTA peds' MSM2 reactions (HostEnemies)
+    // For a request in the air (TM +0x698): the mover words it reads ([cache+0xf8] +0x2d4 / +0x304 / +0x3c4 / +0x44c / +0x6e0), the hero
+    // gravity 0xf2fcf0 and HTM +0x801.
+    msm2::state::AirFireMover airMover{};
+    float heroGravity = 0;
+    uint8_t tm801 = 0;
 };
 
 // A web shot in flight, for the renderer.
@@ -96,6 +119,12 @@ public:
     bool check(const WebShooterFrame& f);
     void step(const WebShooterFrame& f);
     void exit(const WebShooterFrame& f);
+    // HTM +0x688 TransitionWeapon(flags, 0, 0) from a state in the air (flags 2: the Jump family's): true when it requested HeroStateAirFire,
+    // whose data is airRequest().
+    bool transitionAir(const WebShooterFrame& f, uint32_t flags);
+    const msm2::state::AirFireData& airRequest() const;
+    // The weapon side of the running HeroStateAirFire (air.h).
+    AirFireWeapon& airWeapon();
     // A hand-back to GTA mid-state: the state is gone without its OnExit.
     void drop();
     // The shots' frame: flight, hits.

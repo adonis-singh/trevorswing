@@ -134,6 +134,11 @@ if(NOT CMAKE_CROSSCOMPILING)
   add_executable(kick_host kick_host.cpp)
   target_link_libraries(kick_host PRIVATE tse_traversal tsrec)
   add_test(NAME kick_host COMMAND kick_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph)
+  # HeroStateAirFire (the RB web shot in the air) through the whole traversal, against dev/airfire-1.
+  add_executable(airfire_host airfire_host.cpp)
+  target_link_libraries(airfire_host PRIVATE tse_traversal tsrec)
+  add_test(NAME airfire_host COMMAND airfire_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph
+                                    ${CMAKE_SOURCE_DIR}/data/recordings/dev/airfire-1)
   # The dodges (HostDodge): B in the air, into a wall, and A / B in HeroStateDodgeToWall.
   add_executable(dodge_host dodge_host.cpp)
   target_link_libraries(dodge_host PRIVATE tse_traversal tsrec)

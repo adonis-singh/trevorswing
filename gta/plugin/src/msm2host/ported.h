@@ -26,6 +26,7 @@
 #include "msm2/animgraph.h"
 #include "msm2/dodge_config.h"
 #include "msm2/hero_moves.h"
+#include "msm2/state_air_fire.h"
 #include "msm2/status_config.h"
 #include "msm2/web_shooter_config.h"
 #include "traversal.h"
@@ -71,6 +72,8 @@ public:
     // The RB web shooter's weapon and ammo configs (configs/equipment/wpn_web_shooter_weapon.config,
     // LoadWebShooterConfig).
     virtual const msm2::weapon::WebShooterConfig& webShooterConfig() const = 0;
+    // HeroGadgetConfig.AirFireData (configs/hero/hero_gadgetconfig.config, LoadAirFireSteps): HeroStateAirFire's step rows.
+    virtual const std::vector<msm2::state::AirFireStep>& airFireSteps() const = 0;
     // The web status values a GTA ped takes: the Kraven melee hunter's (LoadWebbedConfig of its StatusEffectsConfig).
     virtual const msm2::status::WebbedConfig& webbedConfig() const = 0;
     // Evaluate the scripted entry's recorded predecessor into entity/queued/prior pose after tags/vars are set.
