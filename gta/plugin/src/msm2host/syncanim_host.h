@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <unordered_set>
 #include <unordered_map>
 #include <vector>
 
@@ -35,6 +36,12 @@ struct SyncedActor {
     // The anim component's flags (component +0x48; the participant update returns early for a settled participant when bit 2 or 12 is set,
     // which the takes show while the clip is held, e.g. in a hit pause). A Graph does not carry them: the caller supplies them.
     virtual uint32_t componentFlags() const { return 0; }
+    // The graph's synced flag (graph flags bit 9, component +0x74): the first ClipRanges of a participant whose flag is clear calls
+    // ReleaseGraph(comp, 1), which sets it (and clears the 0x20000000 flag of every instance on the graph's layers: the Graph has no such flag, the
+    // actor mirrors it as it needs); FinishParticipant's ReleaseGraph(comp, 0) clears it. A guest that has never been in a move has it clear (every
+    // guest start of host-2 whose guest had not been in a move: flags2 bit 3 of its record), the hero's is set. setGraphSynced receives the change.
+    virtual bool graphSynced() const { return true; }
+    virtual void setGraphSynced(bool) {}
     virtual msm2::animgraph::Graph& graph() = 0;
     // 0x3967b0: the actor's world matrix with the basis rows divided by the scale.
     virtual msm2::Mat4 actorMatrix() const = 0;
@@ -46,6 +53,8 @@ struct SyncedActor {
     virtual msm2::animgraph::Graph::RootPose frameRoot() const = 0;
     virtual msm2::animgraph::Graph::RootPose rootFromStart() const = 0;
     // A graph instance alone at instance time t (Graph::InstancePose), whose joints 0x28da300 reads; and 0x28cbdd0's root motion of it.
+    // The sample reads a clip's bulk frames only when the actor has played the clip (MSM2 streams the bulk part in when the clip plays, so a
+    // move's first sample, before its clips play, reads the resident frames: every start of host-2 / host-1 whose clip has a bulk part).
     virtual msm2::pose::Pose instancePose(const msm2::animgraph::Instance& in, float t) const = 0;
     virtual msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0, float t1) const = 0;
     // The whole root motion record of 0x28d79e0 / 0x28cbdd0 (rootMotion is its first pair); the manager reads the first two pairs of 0x28d79e0's output.
@@ -61,6 +70,8 @@ public:
     uint32_t id() const override { return id_; }
     bool present() const override { return present_; }
     uint32_t componentFlags() const override { return componentFlags_; }
+    bool graphSynced() const override { return synced_; }
+    void setGraphSynced(bool v) override { synced_ = v; }
     msm2::animgraph::Graph& graph() override { return g_; }
     msm2::Mat4 actorMatrix() const override { return actor_; }
     msm2::Mat4 objectTransform() const override { return object_; }
@@ -68,10 +79,18 @@ public:
     msm2::animgraph::Graph::RootPose frameRoot() const override { return frame_; }
     msm2::animgraph::Graph::RootPose rootFromStart() const override { return fromStart_; }
     msm2::pose::Pose instancePose(const msm2::animgraph::Instance& in, float t) const override {
-        return g_.InstancePose(in, t, clips_, rig_, nullptr);
+        return g_.InstancePose(in, t, clips_, rig_, &played_);
     }
     msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0, float t1) const override {
         return g_.RootMotion(in, t0, t1, clips_);
+    }
+    // The clips this actor has played (see SyncedActor::instancePose): a clip key, or every clip an instance resolved. The caller marks the
+    // clips its graph emits; a start's participants have none played unless the caller's graph played the class before.
+    void markPlayed(uint32_t clipKey) { played_.insert(clipKey); }
+    void clearPlayed() { played_.clear(); }
+    void markPlayed(const msm2::animgraph::Instance& in) {
+        for (const msm2::animgraph::ClipDef* c : in.clipOf)
+            if (c != nullptr) played_.insert(c->key);
     }
     msm2::pose::RootBlock rootBlock(const msm2::animgraph::Instance& in, float t0, float t1) const override {
         return g_.RootMotionBlock(in, t0, t1, clips_);
@@ -96,6 +115,8 @@ private:
     msm2::Mat4 object_ = actor_;
     msm2::Vec3 scale_ = {1, 1, 1};
     msm2::animgraph::Graph::RootPose frame_{{0, 0, 0, 1}, {0, 0, 0}}, fromStart_{{0, 0, 0, 1}, {0, 0, 0}};
+    std::unordered_set<uint32_t> played_;
+    bool synced_ = true;
 };
 
 // The hero's graph through the host's SwingAnim (ported.h): its instance poses, root motion and frame roots.
@@ -104,10 +125,16 @@ public:
     // blocks: the whole root motion record of an instance (SwingAnim has only the first pair: rootMotion); without it rootBlock is not hosted
     // (a SwingAnim::rootBlock would replace it).
     using BlockFn = std::function<msm2::pose::RootBlock(const msm2::animgraph::Instance&, float, float)>;
-    HeroActor(uint32_t id, SwingAnim& anim, BlockFn blocks = {}) : id_(id), anim_(anim), blocks_(std::move(blocks)) {}
+    // joints: the 0x28da300 sample of an instance at a time (SyncedActor::instancePose: the caller's graph knows which clips it has played, as
+    // GraphSwingAnim::playedClips); without it the SwingAnim's instancePose answers (every clip's bulk frames).
+    using PoseFn = std::function<msm2::pose::Pose(const msm2::animgraph::Instance&, float)>;
+    HeroActor(uint32_t id, SwingAnim& anim, BlockFn blocks = {}, PoseFn joints = {})
+        : id_(id), anim_(anim), blocks_(std::move(blocks)), joints_(std::move(joints)) {}
     uint32_t id() const override { return id_; }
     bool present() const override { return present_; }
     uint32_t componentFlags() const override { return componentFlags_; }
+    bool graphSynced() const override { return synced_; }
+    void setGraphSynced(bool v) override { synced_ = v; }
     msm2::animgraph::Graph& graph() override;
     msm2::Mat4 actorMatrix() const override { return actor_; }
     msm2::Mat4 objectTransform() const override { return object_; }
@@ -130,6 +157,8 @@ private:
     uint32_t id_;
     SwingAnim& anim_;
     BlockFn blocks_;
+    PoseFn joints_;
+    bool synced_ = true;
     bool present_ = true;
     uint32_t componentFlags_ = 0;
     std::optional<msm2::animgraph::Graph::RootPose> frame_, fromStart_;
@@ -145,6 +174,9 @@ struct SyncedSetup {
     uint32_t queryTag = 0;                            // +0xc4c: the tag QueryTag asks (answered false: see gaps)
     // AddGuest (0x369cf80) calls of the move, in order: the three values each appends to the guest list (entry +8, +0xc, +0x10).
     std::vector<std::array<uint32_t, 3>> guestEntries;
+    // begin() joins and starts every guest at once. False: only the hero starts (the guests' records exist, unstarted) and the caller joins each guest
+    // with join() when MSM2's state does (HeroStateMeleeSynced joins a guest when its clip is ready, frames after the hero's Start in the takes).
+    bool joinGuests = true;
 };
 
 class HostSyncedAnim final : public msm2::syncanim::SyncedEnv {
@@ -163,9 +195,13 @@ public:
     ~HostSyncedAnim() override;
 
     // MSM2's order for a move's start (HeroStateMeleeSynced's start): a zeroed 0xcb0 manager whose owner is the hero's entity, the
-    // participant records (members[0] the hero, kind 0; the guests kinds 1 and 2), AddTag for each tag, Start(hero), then for each
-    // guest Join + Start. AddGuest (the Prius guest list, 0x369cf80) is not hosted.
+    // participant records (members[0] the hero, kind 0; the guests kinds 1 and 2), AddGuest for setup.guestEntries, AddTag for each tag,
+    // Start(hero), then (setup.joinGuests) for each guest Join + Start. The caller's graphs hold the participants' requested classes before this
+    // call (the host never requests: docs/log/claude-syncanim.md "Host interface").
     void begin(std::span<const Member> members, std::span<const Tag> tags, const SyncedSetup& setup = {});
+    // Join + Start of guest `index` (1 or 2) on a running move: the manager's Join (0x369d2e0) then Start(guest id). begin() does this for every guest
+    // unless SyncedSetup::joinGuests is false.
+    void join(size_t index);
     // One frame of the hero state (before the hero's own graph advance): Update(m, dt).
     void update(float dt);
     // Adopts a manager image (for the tests): the bytes are copied, the owner pointer and every participant's id and handle are set

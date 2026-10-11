@@ -112,11 +112,11 @@ struct SlotCache {
   Game::Hero &hero, &guest;
   std::map<std::tuple<int, uint32_t, uint64_t>, Slot> slots;
   SlotCache(Game& g, const std::string& heroName) : game(g), hero(g.get(heroName)), guest(g.get("hunter")) {}
-  // seed: a non-zero value sets the graph's generator before the request (the variant a class picks depends on it; the engine's state is not recorded)
-  Slot& get(int who, uint32_t cls, uint32_t id, const Tags& tags, uint32_t seed = 0) {
+  // played: the actor has played the class's clips (an update); false for a start, whose first sample reads the resident frames (SyncedActor::instancePose).
+  Slot& get(int who, uint32_t cls, uint32_t id, const Tags& tags, bool played = true) {
     uint64_t sig = 1469598103934665603ull;
     for (const auto& [h, v] : tags) sig = (sig ^ h) * 1099511628211ull, sig = (sig ^ v) * 1099511628211ull;
-    if (seed != 0) sig ^= uint64_t(seed) * 0x9e3779b97f4a7c15ull;
+    if (played) sig = ~sig;
     Slot& s = slots[{who, cls, sig}];
     if (!s.g) {
       Game::Hero& h = who == 0 ? hero : guest;
@@ -124,9 +124,9 @@ struct SlotCache {
       s.g->BindEvents(*h.clips, *h.rig, h.scratch);
       s.g->SetTime(0.0);
       for (const auto& [hash, value] : tags) s.g->SetTag(hash, value);
-      if (seed != 0) s.g->Rng() = {seed, seed * 2654435761u + 1, seed ^ 0x5bd1e995u, seed * 40503u + 7};
       if (cls != 0) s.g->Request(cls, 0.0f);
       s.actor = std::make_unique<msm2host::GraphActor>(id, *s.g, *h.clips, *h.rig);
+      if (played && s.g->Current(0) != nullptr) s.actor->markPlayed(*s.g->Current(0));
     }
     s.actor->setId(id);
     return s;

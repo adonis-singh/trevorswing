@@ -36,7 +36,7 @@ manager's own owner entity as an Entity answer now and then (the `ent == owner` 
 0x36a1ef0 and to the manager's times. Cases force the owner's actor object alive where the exe dereferences it unchecked (HostPick,
 0x3257960, ClipRanges through its anchor event, UpdateParticipant): the exe faults there when the object is dead.
 
-Rounds four and five (host layer over the project's anim graphs, `HostSyncedAnim`, compared with MSM2's recorded manager images): see "Round four" at the end of this file; gaps listed there.
+Rounds four to six (host layer over the project's anim graphs, `HostSyncedAnim`, compared with MSM2's recorded manager images): see "Round four", "Round five" and "Round six" at the end of this file. After round six the start path is exact on the recorded Starts except the guest-variant rows named there; `HostSyncedAnim::begin` + `update` + `motion` + `join` reproduce the engine's image on every recorded hero + guest start of dev/syncanim-host-2 (4 of 4) and dev/syncanim-host-1 (1 of 2, the other differs by the guest's clip variant).
 
 Replay: `syncanim_sam_solve_replay` (first session): 1421 + 1626 + 1241 = 4288 calls of dev/enemyreact-2 / -5 / -6, 13,927,424 bytes
 compared, 0 mismatches (anchor modes seen 0, 1, 2, 4, 5).
@@ -199,28 +199,38 @@ Raw-memory views the ports read in place (offsets as the exe reads them):
 - Event objects after deserialization: Impact: +0x138 uint kind. SetAnchorType: +0x138 kind, +0x13c mode, +0x140 host, +0x148 a pointer to
   {+0x28 / +0x29 / +0x2a flag bytes, +0x2c / +0x30 / +0x34 / +0x38 times}, +0x150 a pointer whose int at +8 is 0xc5cfc249 when the times are present.
 
-Replacing today's stand-in (nothing is wired yet; the layer is gta/plugin/src/msm2host/syncanim_host.{h,cpp}, see "Round four"). HostMeleeSynced (gta/plugin/src/msm2host/melee.cpp) keeps a host manager
-handle and the hits of the impact; HostEnemies::anchor (enemy.cpp) takes the bot's sync joint in the world at the join. With a SyncedAnimManager
-image per synced attack the hero state's vf25 builds it and the host calls, in MSM2's order:
-1. When the move's synced start packet arrives (the hero state's start): zero a 0xcb0-byte manager, set the owner record (+0x10) to the hero's
-   entity view, the participant records (hero kind 0 with its handle / id, each guest kind 1 / 2) and `count`; AddGuest for the guests' Prius list;
-   the tags the move sets (AddTag, 0x369ce70 `AddTag`); then `Start(m, hero id)` and, for each guest the packet names, `Join(m, guest entity, null)`
-   then `Start(m, guest id)`.
-2. Every frame the hero state runs, before the hero's own graph advance: `Update(m, dt)`. Its steps (ported, in the exe's order) are ApplyPending, the
-   clip-rate resets, HostPick on a reselect, per participant UpdateParticipant + UpdateLocators, SelectAnchor, SolveAnchor, then the guests' PlaceGuest,
-   FinishParticipant and the manager's vf10 (all ported now). The solved anchor is `m.anchor` (+0xc08): the guests' world transform
-   is `participant.xformCopy` (+0x1e8, PlaceGuest's output); both replace `HostEnemies::anchor` / `b.anchor = sync * world`.
-3. The queries the states make (IsPlaying, Rate, Locator, XformCopyOf, Allows, WindowOpen, Release, QueueAnchor, FindParticipant, IdAt, MarkGuestDone,
-   MarkPendingJoin) are the ported lookups; the guest's graph is driven from them (clip rate from CopyRates, clip time from ClampGuestTime).
-4. The SyncedEnv over the host: the participants' anim components are the host's `msm2::animgraph::Graph` instances (hero) and the GTA peds' BotGraphs;
-   CurrentInstance / LayerTime / LayerRate are Graph::Current's instance, JointMatrix is Graph::sync(instance, t), ConfigBegin / EventsOfType are
-   Graph::FirstEvent over the clip's event list, SamplePose / RootDelta are the clip's root motion between two times. The host must also answer the
-   game virtuals' engine calls above (the ones named by RVA are other components' reads: the host can answer them with the no-component answers (null
-   component, false) as long as it has none of those components, which is the take's case: every lookup of those classes returned null). Before the
-   stand-in (HostMeleeSynced, HostEnemies::anchor) can go the orientation hints 0x36a1160 / 0x36a18a0 (three-participant syncs only), and the start path needs its replay (the take lacks the
-   event records, see the Handoff). The update itself (Update, PlaceGuest, FinishParticipant, the vf10 / vf11 / vf12) is ported and replayed on 677 recorded
-   updates of one take whose guest entity was gone (participant 1 returned a null entity in all of them): the guest-specific branches of the update
-   (PlaceGuest on a live guest, FinishParticipant for kind 1 / 2 and the push-apart) are proven by the exe oracles only.
+Calling the host (round six; the layer is gta/plugin/src/msm2host/syncanim_host.{h,cpp}, tested by syncanim_host_take_test; nothing outside the tests calls it yet).
+HostMeleeSynced (melee.cpp) keeps a host manager handle and the hits of the impact; HostEnemies::anchor (enemy.cpp) takes the bot's sync joint in the world at the join:
+both are what a `HostSyncedAnim` replaces. The exact call order of a hero state (the engine's HeroStateMeleeSynced), with what the caller provides:
+1. **Before begin**: the caller's graphs already hold each participant's clip class, requested the way the engine's states request it (hero `Graph::Request(cls)`, the guest's
+   BotGraph likewise). The host never calls `Request`: the clip-group variant is drawn there (0x28c7080 -> the clip node's resolve 0x28dbef0 -> 0x28f70b0 -> the pick 0x28f7d90,
+   from the graph's generator, runtime +0x410, and the shared `VariantHistory`), once per Request and again on the instance's next clock whenever the graph's tag set changed
+   (the node's tag fingerprint differs). The host's own evaluations (JointMatrix, SamplePose, RootDelta, ConfigBegin, EventsOfType) run on copies of the instance and draw
+   nothing: `VariantHistory::observe` counts 0 picks inside begin / update / join / the queries on both takes (the test gates it). begin's AddTag / Join set tags on the caller's
+   graphs (SetGraphTag), which the engine does too: that tag change is what makes the instance re-resolve at its next clock.
+2. **Per participant, a `SyncedActor`** (`GraphActor` for a graph with its Clips and Rig, `HeroActor` over a `SwingAnim`): `id()` (the entity id, generation << 20 | slot), `present()`,
+   `componentFlags()` (anim component +0x48; bits 2 and 12 are the held clip), `graphSynced()` / `setGraphSynced` (graph flag bit 9: clear for a guest that has never been in a move, the
+   first ClipRanges calls ReleaseGraph(comp, 1) which sets it; the hero's is set), `graph()`, `actorMatrix()`, `objectTransform()` / `objectScale()` (the actor object), `frameRoot()` /
+   `rootFromStart()` (the component's root blocks of the latest advance), `instancePose` (the 0x28da300 sample, see "played clips" below), `rootMotion`, `rootBlock`. The matrices and roots
+   are refreshed from the actors before every manager call (`refresh()`), so the caller sets them each frame.
+3. **`begin(members, tags, setup)`**: zeroes a 0xcb0 manager, owner = the hero's entity, the participant records (members[0] the hero kind 0, guests kinds 1 / 2; handle = index + 1),
+   AddGuest for `setup.guestEntries`, AddTag for each tag, `Start(hero)`, and, when `setup.joinGuests` (the default), `Join` + `Start` for every guest. The engine joins a guest frames after
+   the hero's Start: set `joinGuests = false` and call `join(index)` when the guest's clip is ready (HeroStateMeleeSynced does it with the manager's updates and motion calls in between;
+   the test replays exactly that order).
+4. **Every frame, before the hero's own graph advance**: refresh the actors' matrices / roots / `setPresent`, then `update(dt)`. The hero state's per-frame `motion(id, &travel, &facing, &up)`
+   (0x369f210) writes the blend rates the next update reads: call it as the state does (the chain test replays the recorded sam_motion2 calls between the updates; without them +0x338 stays 0).
+5. **Queries** (the states'): `isPlaying`, `rate`, `locator`, `xformCopyOf` (the guest's placed transform), `allows`, `windowOpen`, `queueAnchor`, `markGuestDone`, `markPendingJoin`,
+   `anchor()` (+0xc08, the solved anchor), `guestList()`.
+6. **End**: `release(id)` for each participant as the state exits (Release 0x369e170: flags2 bit 0 ended, the clip rate back to 1, and, for a participant whose own ClipRanges released the graph (flags2 bit 3), ReleaseGraph(comp, 0), which clears the graph's synced flag through `setGraphSynced(false)`),
+   then drop the HostSyncedAnim. The host keeps nothing else (no Graph state is owned by it).
+**Played clips.** MSM2 streams a clip's bulk frames in when the clip plays; 0x28da300 (the sync joint at the window times) reads a clip's resident frames until then. A move's first joint
+matrix is sampled before any of its clips play, so `GraphActor::instancePose` samples a clip with its bulk frames only after `markPlayed(clipKey | instance)`; a hero's `HeroActor::PoseFn`
+does the same from `GraphSwingAnim::playedClips()`. Mark the hero's clips played when its state first advances the graph; a guest's only at its own Start (the guest's joint samples before
+that read the resident frames). The recorded model is deterministic only as far as the takes show (docs/log/claude-qa.md: the engine's streaming cache sometimes lacks the bulk part on a
+clip's first played frames and drops it after gaps).
+**What begin leaves zero.** The engine's manager is a pool object: the bytes a Start does not write keep the last move's (the anchor +0xc08, the participants' xformCopy, the pending
+change, the event padding and the flags' padding bytes). A zeroed image reproduces every row the Starts, the updates and the join decide; those pooled rows are written by the first anchor
+solve and the first update that places the participants.
 
 ## Round four: the host layer (gta/plugin/src/msm2host/syncanim_host.{h,cpp})
 
@@ -433,3 +443,88 @@ LayerTime / LayerDuration / LayerRate of a layer without an instance; RootDelta 
 virtuals' ground-component calls (0xfaa950 ... 0x3f8490); an owner record or component that is not the host's.
 Rerun: `cmake --build build --target syncanim_host_take_test -- -j 6; ulimit -c 0; build/tests/syncanim/syncanim_host_take_test data/recordings data/anim/graph $HOME/Games/MSM2 dev/syncanim-host-1`
 (gate: the 12 starts and 372 updates run, the graph-decided rows within 1e-4 in every frame, SamplePose 13 exact, begin() runs).
+
+## Round six: the start path exact (dev/syncanim-host-2, dev/syncanim-host-1)
+
+Take: dev/syncanim-host-2 (2937 frames, the plan and specs of host-1 plus the `hs_joint` hook): 16 sam_start2 (4 hero + guest pairs), 343 usable updates, 25 root pose outputs,
+13 recorded 0x28da300 calls inside the starts (owner record 0x440 bytes, registers, the 0x40-byte output). Test: `syncanim_host_take_test` (now with `hs_joint`, `sam_motion2`,
+`es_28d3e60` kept; works on both takes: a take without `hs_joint` skips that section).
+
+1. **What the engine's 0x28da300 evaluates at a start: the same instance and time as the host, but over the clip's resident frames.** Facts from the 13 owner records: the call is
+   0x28da300 -> 0x28da520 -> 0x28da330, which runs 0x28db610 on the live instance (blob swapped for a stack copy, the clock fields restored afterwards) with dt 0 and the time t
+   (clamped to duration - 1e-4) and the pose-command interpreter on the rig; the recorded t equals the host's window time; the owner's duration (+0x400), layer, flags 0x00180000,
+   phase 0 and rate 1 equal the host instance's; and **the host instance's identity (FNV of the visited clip keys, +0x3c8) equals the engine's in all 13 calls**, so the same
+   clips are visited. The sample differed (1.0219 against 0.8184 at t = 0.3 for class 0x477872ae; 7 of 13 differ) because of the clip data: MSM2 streams a clip's bulk frames in
+   when the clip plays (docs/log/claude-qa.md), and a move's first joint sample runs before its clips play, on the resident frames. Sampling the host instance with
+   `Graph::InstancePose(..., attached = {})` (no clip's bulk part attached) reproduces **all 13 outputs bit for bit (16 floats each)**. The Graph already had the notion (`attached`);
+   what was missing was the host passing it: `SyncedActor::instancePose` is now "bulk frames only for clips the actor has played" (`GraphActor::markPlayed(clip key | instance)`,
+   `clearPlayed()`; `HeroActor` takes a `PoseFn` that the caller builds from `GraphSwingAnim::playedClips()`; without it the SwingAnim's all-bulk sample answers). The check is
+   `JointCheck`: engine matrix against `HostSyncedAnim::JointMatrix`, 13 of 13 exact; 7 of the 13 differ between the resident and the bulk frames (so the check is not vacuous).
+   The first guess (a crossfade, the synced phase window, another layer) was wrong: the t, the layer and the clock are the host's. host-1 has no `hs_joint`; its 12 starts reproduce the
+   same way (p0 locators 12 of 12 exact; the rows below).
+2. **ReleaseGraph (0x28d3e60) is hosted.** Round five assumed the component's +0x74 bit 9 was always set ("never reached in 18 starts"): in host-2 the engine calls it in 6 of the 16
+   starts, all for a guest whose graph was not yet in a move (flags2 bit 3 of its record is the engine's trace, 0x801 at +0x340). It sets graph +4 bit 9 to the flag and flips the
+   0x20000000 flag of the instances (the Graph has no such flag). `SyncedActor::graphSynced()` / `setGraphSynced(bool)` carry it (default set; the test clears it for a guest of a
+   start in which the recording shows the call); `refresh()` writes the bit into the component image from it; `HostSyncedAnim::ReleaseGraph` implements the function. p1 flags
+   +0x340 went from 10 of 16 to 16 of 16 exact.
+3. **Where the guest's clip variant is drawn (item 3).** The pick is `0x28f7d90` inside `0x28f70b0` (ResolveClip) from the clip node's resolve `0x28dbef0` (Graph::ClipNode here),
+   drawing from the graph's generator (graph runtime +0x410, the instance's +0x3b8 pointer) and the shared variant history; it happens at the Request of the class and again whenever the
+   instance's tag fingerprint differs from the node's at a later clock. **HostSyncedAnim never requests and its evaluations draw nothing**: `VariantHistory::observe` counts the picks:
+   host-2 10 at Request (the test's graphs), 0 inside begin / Start / update / join / JointMatrix / SamplePose; host-1 2 and 0 (gated: hostOp == 0). The caller's Graph is the single drawer,
+   and it must Request before begin (the engine's states request, then Start; begin's tags change the fingerprint, the next clock re-resolves, as in the engine). Do the recorded
+   guests' variants come from the draw? **No: none of the guest classes in either take has a random group**: requested with any generator state (600 to 3000 seeds per class) and either
+   tag set (the manager's, or the tag list inside the engine's owner record, +0x64 pairs), every class gives one identity. The mismatches are therefore a different clip or duration
+   than the hunter graph resolves, not a different roll: host-2 4706 (class 0xce19693f: engine instance duration 1.6333, the hunter graph has 2.2 only; none of the three hunter classes with
+   1.6333 reproduces the engine's output either), host-1 4177 / 4586 / 4695 / 5381 (0x72e19e06, same duration 1.9, other clips: engine identity 8c87eee5 against the hunter's 4aa2bb66, which is
+   what host-2 shows for the same class), 4217 / 5422 (0xebe8cfbc: engine 2.3333 (identity e07e7978) against 1.9; host-2 has 1.9, identity equal), 5461 (0x9cefff2a: 2.3667 against 2.9;
+   host-2 2.9 equal) and 5504 (0x814b3b95: 2.0 against 2.0667). The same class hash resolving to different clips in the two takes points to another enemy type's graph in host-1 (the
+   project has only hunter.tsag); unverified: nothing in the dumps names the enemy. So the guest variant cannot be matched from the take, and **no stand-in was added** (a seed search
+   was tried and removed: nothing to find). The guest rows that depend on it are listed in the tables.
+4. **begin() end to end (item 4).** begin() fills the manager from a zeroed image; the engine's manager is a pool object and the bytes a Start does not write keep the last move's. The
+   test therefore runs two chains per recorded hero + guest start (the hero's Start at its frame, every recorded `sam_update` and `sam_motion2` between it and the guest's Start, then the
+   guest's Join + Start, all on one running host with no image adopted after the first; actors fed from the recorded hs_comp / hs_ent answers, the hero's clips marked played after its Start):
+   - `begin (...)`: `begin(..., joinGuests = false)` from a zero image, then the chain;
+   - `chain (...)`: the same chain from the recorded image before the hero's Start (adopt + `Start`), then compared in full after the hero's Start, before the guest's Start (against the
+     recorded pre image of the guest's Start) and after the guest's Start (the recorded post image).
+   New API: `HostSyncedAnim::join(index)`, `SyncedSetup::joinGuests`, `GraphActor::markPlayed / clearPlayed`, `SyncedActor::graphSynced / setGraphSynced`, `HeroActor` `PoseFn`.
+   Fixes found by the chain: the hero's motion calls must be replayed (the rates at +0x338 are written by them; the first chain run had them at 0), the guest's clips are not played before
+   its Join (its joint samples read the resident frames; the hero's are bulk once it plays), and the chain slots must not share a `played` set across the two chains (`clearPlayed()`).
+
+Tables (rerun commands below; every number from the test's own output).
+
+**0x28da300 inside the starts** (host-2, 13 calls): exact 13 / 13, max diff 0 (16 floats each).
+**SamplePose 0x28d79e0**: host-2 25 of 25 compared outputs exact in both pairs (1 more, the guest of start 4706, has no instance of the recorded duration: item 3); host-1 13 of 15 (the 2 guest outputs of its first start, 0.0442 / 0.0835, and 5 with no instance of the recorded duration: item 3).
+
+**Start through the host** (adopt the pre image, `Start`), frames = recorded Start calls:
+
+| row | host-2 (16) exact | host-1 (12) exact |
+|---|---|---|
+| anchor, anchor settings, clip events (1e-4: pad bytes), event count, pending change | 16 | 12 |
+| p0: clip time / limit, flags, impact / offset, locator0 / 1, root samples, sample frame, window times, xform, xformCopy | 16 each | 12 each |
+| p1: flags (was 10 of 16), locator0 / 1, window times, xform, xformCopy, clip time / limit | 16 each | 12 each |
+| p1 impact / start offset | 15 (max 0.006 at 4706) | 7 (within 1e-4: 12; max 3.8e-5) |
+| p1 root samples, sample frame | 15 (max 1.07 at 4706) | 5 (within 1e-4: 8; max 0.188) |
+
+The 4 p1 rows that are not exact are the guest-variant starts of item 3 (the engine's guest instance is another clip or duration than the hunter graph resolves): host-2 4706 (1 start);
+host-1 4177, 4217, 4586, 5422 / 5436 (the guest's own Start), 5461 and 5504. Nothing else in the start table is off.
+
+**begin() chain** (4 hero + guest starts of host-2; host-1: 2, of which 1 has the guest-variant rows), the whole 0xcb0 image after the guest's Start, `chain (guest Start)`:
+every row exact in 4 / 4 (anchor, anchor settings, pending change, both participants' window times, locators, xform, xformCopy, clip time / limit / rates, flags, impact offsets,
+root samples, sample frames); the clip events (+0xa1c) are exact in the 12-byte entries and differ only in the pad bytes (exact 0 of 4, within 1e-4 4 of 4). After the hero's Start
+(`chain (hero Start)`) and before the guest's Start (`chain (before guest Start)`, 69 intermediate updates `chain (updates)` each compared with the engine's post image): the same, 4 / 4.
+The `begin (...)` chain from a zero image: every row exact except the pooled-garbage rows (anchor +0xc08: 0 of 4 exact, max 1; xformCopy of both participants; pending change; the clip
+event padding): the hero's Start does not write them and the engine's pooled image holds the last move's. host-1: `chain (guest Start)` exact in 1 of 2 starts; the other differs only
+in the guest's impact / root samples (<= 1.4e-5 on the impact offset: the guest variant).
+**Updates** (343 of 343 usable in host-2, 372 of 372 in host-1; the hero side also through `HeroActor`): the gated rows (locators, clip times, anchor, p0 xformCopy) within 1e-4 in every
+frame, the whole image equal in 339 / 343 and 370 / 372 (the others: p1 xform by 3e-8); `syncanim_host_sync_test` (4965 updates of the round-four takes) unchanged: PASS, 3514 whole-image equal.
+
+Remaining throws of the host layer (each one the takes never reach): PlatformPoint / PlatformDir; a component of a class outside the synced one and the eight listed as null; anchor
+modifier components; orientation hint events and the three-participant orientation scoring; LayerTime / LayerDuration / LayerRate of a layer without an instance; RootDelta without an
+instance; the hero's root block beyond pair 0 without a BlockFn; the game virtuals' ground-component calls (0xfaa950 ... 0x3f8490); an owner record or component that is not the host's;
+`join` of participant 0 or beyond the members. (ReleaseGraph left the list.) 111 of 343 updates in host-2 (85 of 372 in host-1) have no hs_comp dump for a participant (the test counts them as
+"no component dump"; the generic actor keeps its previous flags and roots there).
+
+Rerun: `cmake --build build --target syncanim_host_take_test syncanim_host_sync_test -- -j 6; ulimit -c 0;`
+`build/tests/syncanim/syncanim_host_take_test data/recordings data/anim/graph $HOME/Games/MSM2 dev/syncanim-host-2` (and `dev/syncanim-host-1`; both PASS: the gate is every start row the port decides
+exact, the 13 joint matrices exact, the chain's guest-Start rows exact, the updates within 1e-4, 0 variant picks inside host operations; ctest `syncanim_host_take_test` runs host-1),
+`build/tests/syncanim/syncanim_host_sync_test data/recordings data/anim/graph $HOME/Games/MSM2 dev/syncanim-env-1 dev/enemyreact-2 dev/enemyreact-5 dev/enemyreact-6`.

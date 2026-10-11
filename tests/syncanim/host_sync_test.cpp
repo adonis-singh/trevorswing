@@ -80,6 +80,7 @@ int main(int argc, char** argv) {
         for (const auto& [hash, value] : tags) s.g->SetTag(hash, value);
         s.g->Request(cls, 0.0f);
         s.actor = std::make_unique<msm2host::GraphActor>(id, *s.g, *h.clips, *h.rig);
+        if (s.g->Current(0) != nullptr) s.actor->markPlayed(*s.g->Current(0));  // the clips of a move under way have played
       }
       return s;
     };

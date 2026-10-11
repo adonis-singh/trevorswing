@@ -46,7 +46,7 @@ ag::Graph::RootPose HeroActor::frameRoot() const {
     return in != nullptr ? anim_.frameRoot(*in) : ag::Graph::RootPose{{0, 0, 0, 1}, {0, 0, 0}};
 }
 ag::Graph::RootPose HeroActor::rootFromStart() const { return fromStart_ ? *fromStart_ : anim_.rootFromStart(); }
-msm2::pose::Pose HeroActor::instancePose(const ag::Instance& in, float t) const { return anim_.instancePose(in, t); }
+msm2::pose::Pose HeroActor::instancePose(const ag::Instance& in, float t) const { return joints_ ? joints_(in, t) : anim_.instancePose(in, t); }
 ag::Graph::RootPose HeroActor::rootMotion(const ag::Instance& in, float t0, float t1) const { return anim_.rootMotion(in, t0, t1); }
 msm2::pose::RootBlock HeroActor::rootBlock(const ag::Instance& in, float t0, float t1) const {
     if (!blocks_) NotHosted("the hero's root motion record beyond its first pair (SwingAnim has no rootBlock)");
@@ -144,8 +144,8 @@ void HostSyncedAnim::refresh() {
         // only the first pair is hosted, the others hold the identity ResetBlock leaves)
         std::memset(p.comp, 0, sizeof p.comp);
         Put<uint32_t>(p.comp + 0x48, a.componentFlags());
-        // +0x74 bit 9: set in the takes' components (0x369e430 never reached ReleaseGraph in any of the 18 recorded starts)
-        Put<uint32_t>(p.comp + 0x74, 0x200);
+        // +0x74 bit 9: the graph's synced flag (SyncedActor::graphSynced; ReleaseGraph sets / clears it)
+        Put<uint32_t>(p.comp + 0x74, a.graphSynced() ? 0x200u : 0u);
         const auto block = [&](size_t off, const ag::Graph::RootPose& r) {
             uint8_t* blk = p.comp + off;
             Put<msm2::Quat>(blk + 4, r.q);
@@ -203,10 +203,15 @@ void HostSyncedAnim::begin(std::span<const Member> members, std::span<const Tag>
     for (const auto& g : setup.guestEntries) sa::AddGuest(this, g[0], g[1], g[2], *this);
     for (const Tag& t : tags) sa::AddTag(m, t.hash, t.value, t.mode, *this);
     sa::Start(m, m.part[0].id, *this);
-    for (size_t i = 1; i < members.size(); ++i) {
-        sa::Join(m, parts_[i]->ent, nullptr, *this);
-        sa::Start(m, m.part[i].id, *this);
-    }
+    if (setup.joinGuests)
+        for (size_t i = 1; i < members.size(); ++i) join(i);
+}
+
+void HostSyncedAnim::join(size_t index) {
+    if (index == 0 || index >= parts_.size()) NotHosted("a join of participant " + std::to_string(index));
+    refresh();
+    sa::Join(*m_, parts_[index]->ent, nullptr, *this);
+    sa::Start(*m_, m_->part[index].id, *this);
 }
 
 void HostSyncedAnim::adopt(std::span<const uint8_t> image, std::span<const Member> members) {
@@ -344,7 +349,15 @@ void HostSyncedAnim::SetSyncFlag(void* component, uint32_t v) { partOfComponent(
 
 void HostSyncedAnim::SetClipRate(void* component, float rate) { partOfComponent(component)->actor->graph().SetRate(rate, 0); }
 
-void HostSyncedAnim::ReleaseGraph(void*, uint8_t) { NotHosted("ReleaseGraph (0x28d3e60, the graph's synced state)"); }
+// 0x28d3e60(graph = component + 0x70, flag): acts only when graph +4 bit 9 differs from the flag: sets it to the flag, then clears (flag 1) or sets (flag 0)
+// the 0x20000000 bit of every instance the graph's layers hold, which the actor mirrors (SyncedActor::setGraphSynced).
+void HostSyncedAnim::ReleaseGraph(void* component, uint8_t flag) {
+    Part* p = partOfComponent(component);
+    uint32_t f = Get<uint32_t>(p->comp + 0x74);
+    if (uint8_t(f >> 9 & 1) == flag) return;
+    Put<uint32_t>(p->comp + 0x74, (f & ~0x200u) | uint32_t(flag) << 9);
+    p->actor->setGraphSynced(flag != 0);
+}
 
 float HostSyncedAnim::LayerTime(void* component, int layer) {
     const ag::Instance* in = partOfComponent(component)->actor->graph().Current(layer);
