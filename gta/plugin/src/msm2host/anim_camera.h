@@ -17,8 +17,9 @@
 //  - THE START POSE `Start` in the anchor's frame: (0.7075, 1.5439, 3.1709), yaw 189.55 deg (looking back at the hero), pitch 14.9 deg: constant over the take
 //    (0.01 m after the blend in) but MSM2 composes it in 0x99e1e0 from the synced anim manager's anchor of the pair; the host uses the take's numbers for
 //    every move.
-//  - THE CLIP: MSM2 picks one of the move's camera clips at random among those whose facing suits (0x99db60; Kill_v11 played camera4), the host takes the clip
-//    its own random generator picks; moves whose camera shows several shots (feedback-1's Kill_v26 had hard cuts) are played as this one shot.
+//  - THE CLIP: MSM2's pick (0x99db60, the take's camera def keeps one clip) is the candidate whose end facing is closest to a reference direction; the host
+//    uses pickBest() with the hero's facing as that direction (a guess the take supports: it picks camera4 of four, as MSM2 did). Moves whose camera shows
+//    several shots (feedback-1's Kill_v26 had hard cuts) are played as this one shot.
 //  - THE FOLLOW CAMERA keeps updating during the move (MSM2 stops its hook 21 frames in); the blend back goes to it.
 //  - THE BLEND OUT starts at the hero clip's CameraStartBlendOutEvent when the host has it (the caller passes it), else at the clip's end.
 //  - NO LENS KICK: CombatCameraHitEffects' FOV changes and the camera shake of the impact are not applied (the take's lens rose to 85.8 deg at 4491).
@@ -205,6 +206,26 @@ public:
         m.r[3].x = -m.r[3].x;
         m.r[3].z = -m.r[3].z;
         return m;
+    }
+
+    // MSM2's clip choice (0x99db60 with the camera def's +0x2c set, as in the take's cc_pick dump: one clip, the best): each candidate's end pose
+    // (mirrored(C(end)) * Start * anchor) gives a facing in the horizontal plane, the candidate whose facing has the largest dot with the reference
+    // direction wins (the def's +0x20 = 180 deg limit lets every candidate pass). Kill_v11: camera4 ends facing 139 deg against the hero's 122, the other three
+    // face 18 .. 190 deg off. The reference direction (the camera orientation struct's +0x20 / +0x28 in MSM2) is read as the hero's facing: a GUESS the take
+    // supports (its targets stand in front of the hero). dots, when given, gets each candidate's dot.
+    static size_t pickBest(const std::vector<CameraClipTrack>& tracks, const msm2::Mat4& anchor, std::vector<float>* dots = nullptr) {
+        size_t best = 0;
+        float bestDot = -2.0f;
+        const float rl = std::sqrt(anchor.r[2].x * anchor.r[2].x + anchor.r[2].z * anchor.r[2].z);
+        for (size_t i = 0; i < tracks.size(); ++i) {
+            if (tracks[i].empty()) continue;
+            const msm2::Mat4 e = msm2::Mul(mirrored(tracks[i].at(tracks[i].duration())), msm2::Mul(startPose(), anchor));
+            const float fl = std::sqrt(e.r[2].x * e.r[2].x + e.r[2].z * e.r[2].z);
+            const float d = (e.r[2].x * anchor.r[2].x + e.r[2].z * anchor.r[2].z) / std::max(fl * rl, 1e-6f);
+            if (dots) dots->push_back(d);
+            if (d > bestDot) bestDot = d, best = i;
+        }
+        return best;
     }
 
     bool active() const { return active_; }

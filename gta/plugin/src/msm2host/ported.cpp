@@ -33,6 +33,7 @@
 #include "mover.h"
 #include "predict.h"
 #include "finisher_feel.h"
+#include <chrono>
 #include "anim_camera.h"
 #include "threat_host.h"
 #include "msm2/abilities_swing_corner.h"
@@ -796,6 +797,7 @@ public:
     Output step(float dt, double inputDt, const Pad& pad, const Observed& obs, World& world) override {
         // The knock-out slows GTA's world (SET_TIME_SCALE, which scales GET_FRAME_TIME), not the hero and his synced victim: their clocks run
         // at real time (finisher_feel.h, STAND-IN: MSM2's own hero time scale is unknown).
+        rawStepDt_ = dt;  // the world's (scaled) frame time, the anim camera's clip clock
         dt /= std::max(feel_->scale(), 0.05f);
         const Mat4 previousActor = xf_;
         world_ = &world;
@@ -1362,18 +1364,30 @@ private:
         const float yaw = std::atan2(moved.r[2].x, moved.r[2].z);
         const float c = std::cos(yaw), sn = std::sin(yaw);
         Mat4 anchor{{{c, 0, -sn, 0}, {0, 1, 0, 0}, {sn, 0, c, 0}, {moved.r[3].x, moved.r[3].y, moved.r[3].z, 1}}};
-        animCam_.frame(dt, dt * feel_->scale(), anchor, cam_, viewFov_);
+        // The camera system's blends run on real time. The hero's dt here is GTA's scaled frame time over the knock-out's scale, which overshoots while GTA's
+        // own scale lags the model's (live: 3.5x for four frames, the blend in finished in 6 frames instead of 21); the wall clock is the real frame time.
+        const auto now = std::chrono::steady_clock::now();
+        float real = animCamLast_ ? std::chrono::duration<float>(now - *animCamLast_).count() : 1.0f / 60.0f;
+        real = std::clamp(real, 1.0f / 240.0f, 0.1f);
+        animCamLast_ = now;
+        animCam_.frame(real, rawStepDt_, anchor, cam_, viewFov_);
         cam_ = camRendered_ = animCam_.view();
         viewFov_ = animCam_.fov();
     }
     void startAnimCamera(const HostWam::CameraStart& cs) {
         const std::vector<std::string>& clips = camTable_.clips(cs.driver);
         if (!cs.force || clips.empty()) return;
-        animCamPick_ = animCamPick_ * 1664525u + 1013904223u;
         try {
             const msm2::assets::Archives& archives = dynamic_cast<FinisherAnim&>(anim_).installArchives();
-            const msm2::assets::AnimClip clip(archives.Extract(clips[(animCamPick_ >> 16) % clips.size()]), msm2::assets::AnimClip::Frames::kBulk);
-            animCam_.begin(CameraClipTrack::Decode(clip.Motion(), clip.fps), LoadAnimCameraSettings(archives, cs.driver));
+            std::vector<CameraClipTrack> tracks;
+            for (const std::string& path : clips) {
+                const msm2::assets::AnimClip clip(archives.Extract(path), msm2::assets::AnimClip::Frames::kBulk);
+                tracks.push_back(CameraClipTrack::Decode(clip.Motion(), clip.fps));
+            }
+            const float yaw = std::atan2(xf_.r[2].x, xf_.r[2].z);
+            const Mat4 anchor{{{std::cos(yaw), 0, -std::sin(yaw), 0}, {0, 1, 0, 0}, {std::sin(yaw), 0, std::cos(yaw), 0}, {xf_.r[3].x, xf_.r[3].y, xf_.r[3].z, 1}}};
+            animCamLast_.reset();
+            animCam_.begin(std::move(tracks[HostAnimCamera::pickBest(tracks, anchor)]), LoadAnimCameraSettings(archives, cs.driver));
         } catch (const std::exception&) {
             animCam_.end();  // a clip the install lacks: the follow camera stays
         }
@@ -7191,7 +7205,8 @@ private:
     std::unique_ptr<FinisherFeel> feel_;  // the knock-out's time scale (finisher_feel.h)
     FinisherCameraTable camTable_;        // the kill moves' camera clips by driver key (finisher_cameras.tsv)
     HostAnimCamera animCam_;              // the finisher's anim camera (anim_camera.h)
-    uint32_t animCamPick_ = 1;            // the clip pick's own generator (MSM2 draws from its Xorshift128; the host does not touch the game's)
+    float rawStepDt_ = 1.0f / 60.0f;      // step()'s dt before the knock-out's division: the world's frame time
+    std::optional<std::chrono::steady_clock::time_point> animCamLast_;  // the anim camera's wall clock
     std::unique_ptr<HostWam> wam_;  // the hero's WAM components (picker, user, target picker, melee manager)
     MeleeRequest meleeReq_;         // HTM +0x168's last request (HeroStateMeleeAir or the swing kick)
     bool kickStart_ = false;
