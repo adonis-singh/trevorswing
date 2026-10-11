@@ -11,3 +11,7 @@ target_link_libraries(melee_air_enter_oracle PRIVATE swingoracle)
 add_executable(anim_impact_replay anim_impact_replay.cpp)
 target_link_libraries(anim_impact_replay PRIVATE msm2port tsrec)
 add_test(NAME anim_impact_replay COMMAND anim_impact_replay ${TS_RECORDINGS_DIR} dev/animimpact-1 dev/animimpact-3 dev/animimpact-4)
+
+# Oracle: the AnimImpactEventManager fire 0xaf8cb0 (no-target hit, impact hits, gate 0xaf9be0, damage request 0xaf55e0, 0xaf7280) from Spider-Man2.exe vs the port (needs the game files).
+difftest(anim_impact_oracle anim_impact_oracle.cpp)
+target_link_libraries(anim_impact_oracle PRIVATE swingoracle)
