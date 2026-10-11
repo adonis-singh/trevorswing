@@ -164,13 +164,12 @@ inline std::vector<std::string> FinisherCameraClipsOf(const msm2::assets::Dag& d
     if (stem.size() > kSuit.size() && stem.compare(stem.size() - kSuit.size(), kSuit.size(), kSuit) == 0) stems.push_back(stem.substr(0, stem.size() - kSuit.size()));
     std::vector<std::pair<std::string, std::string>> found;  // normalized, stored
     for (const std::string& st : stems)
-        for (const char* tail : {"_cam", "_camera"})
-            for (const std::string& p : dag.WithPrefix(dir + st + tail)) {
-                std::string n = p;
-                std::replace(n.begin(), n.end(), '\\', '/');
-                std::transform(n.begin(), n.end(), n.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-                if (n.size() > 9 && n.compare(n.size() - 9, 9, ".animclip") == 0) found.emplace_back(n, p);
-            }
+        for (const std::string& p : dag.WithPrefix(dir + st + "_cam")) {  // also `_camera*`, `_cam01`: one prefix
+            std::string n = p;
+            std::replace(n.begin(), n.end(), '\\', '/');
+            std::transform(n.begin(), n.end(), n.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+            if (n.size() > 9 && n.compare(n.size() - 9, 9, ".animclip") == 0) found.emplace_back(n, p);
+        }
     std::sort(found.begin(), found.end());
     found.erase(std::unique(found.begin(), found.end()), found.end());
     std::vector<std::string> out;
