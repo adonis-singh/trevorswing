@@ -360,14 +360,14 @@ Per hit, with the functions above (all in MSM2 space, inside GameMxcsr):
    **`HandleDamageEvent(tracker, event, TrackerEnv)`** on the target's `Tracker`. The host answers: the damager's actor chain (`ResolveActor32`, `ParentActor`, `FindComponent*` for the source id: Peter's HeroCharacter +0x1c),
    `StatusEntryAt`, `RemapType` (identity), `IsBlocked`, `GameTime`, and the effect machinery. It ends in `AddStatusWebbed(tracker, amount, source)`: posts the **StatusEffectBuildupEvent** (the host may feed its own UI /
    audio from it), keeps the front / behind shares by the source's position (`ActorPosition`), and at the limit asks the host for `CreateEffect` (**stand-in: a webbed state the host owns: the ped is wrapped (a shell mesh: `CreateShell`) and
-   stays so for the effect's duration (config Duration 4 s x the duration factor; the take's B: 4 s)**), `RefreshEffect` / `SetEffectDuration` + `PostReWebbed` for further hits on a webbed ped.
+   stays so for the effect's duration (the tracker's +0x6c = 4.0 s in the take x `DurationFactor`)**), `RefreshEffect` / `SetEffectDuration` + `PostReWebbed` for further hits on a webbed ped.
    `ResolveThreshold(threshold)` = identity (the take). Per frame the host calls **`UpdateBatch`** on the trackers (decay, idle clock, the effect's end -> `EffectEnded` = `WebbedEffectEnded`).
    The tracker's Prius values come from **`LoadWebbedConfig(archives, StatusEffectsConfigOf(archives, actor))`** (the Kraven melee hunter: threshold 30, decay 10 / s after 2 s); a GTA ped that is not one of MSM2's actors takes the
    hunter's. Unknown values (tracker B's) stay stand-ins.
 4. **The reaction** (nothing ported): a ped that the effect webbed plays a web struggle (the graph's BotReactWebStruggle / FaceWeb / WebBlanket nodes by their driver clips: already hosted in enemy.cpp by class), a ped that is webbed
    next to a wall (the probe: **stand-in: a raycast along the web's travel direction and the hunter's facing within about 2 .. 2.5 m**, the take's request carries the wall point and normal) is stuck to it (BotStateWallStuck's pose:
    not ported; **stand-in: GTA's own web-stuck pose is absent, the host freezes the ped in its baked struggle pose against the wall**) and, as MSM2 does four frames later, **killed** (a Type-22 amount-100 kKill event: in the host
-   GTA's health to 0, the ragdoll and death by GTA). A plain hit (not full) plays no reaction in the take for hunter B (it had no HitReactGame call): only the buildup shows (the shell grows). The hunter A's per-hit HitReactGame
+   GTA's health to 0, the ragdoll and death by GTA). For a plain hit (not full) the take shows, for hunter B, no HitReactGame call at all; the first add starts the initial web shell (`CreateShell("_webImpact_initial")`). The hunter A's per-hit HitReactGame
    events (frames 3858, 3876) did not start a visible state change in the recorded sequence (no state enter was recorded: unknown).
 5. **Still stand-ins in total**: the damage tuner (none), the weak spot, the template storage, the effect / shell, the wall probe, BotStateWallStuck and the kill, the splash perk (nobody builds its event: the splash's
    second webbing of a neighbour is missing), the charged shot's path (kSuperFlyBack, WallStickDistance; no recording), and every reaction beyond what enemy.cpp hosts.
