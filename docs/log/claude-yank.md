@@ -68,3 +68,15 @@ WebLineFire -> HeroStateWebYankGeneric at frames 4521, 5189, 6557, 7222 and WebL
 5857 (120 frames: st_enter / st_manager / st_data / st_exit once, st_step / st_1277180 / both batches / stl_check /
 stl_batch 120 calls, HTM +0x268 five calls, HTM +0x480 none). The yank needs the fight started and Y held 1.5 s; on an
 unaware hunter the same press is the web strike.
+
+## 2026-10-11 (3) The Web Whip reference: dev/whip-1
+
+claude-yankport's recon (docs/re/web-yank.md): the weapon yank is yank kind 0x13 -> HeroStateWebYankAndThrow, picked
+when RB is pressed during the yank, the hero has the WebWhipPitchPerk and the target holds a droppable weapon. The
+save owns the skill (pause menu, Skills: the Shared tree is 100 %, 5 points unspent); the earlier takes never pressed
+RB. fight.py's new step `whip` holds Y 1.6 s with RB pressed 0.9 s in.
+
+dev/whip-1 (plan x, then whip x 8; re/specs/enemyreact/web_whip.spec + web_yank_generic.spec + synced_throw.spec +
+health.spec + testset/state.spec; 6365 frames): WebLineFire -> WebYankGeneric -> HeroStateWebYankAndThrow one frame
+later at record frames 3917, 5233 and 5927; WebYankGeneric alone at 4578, 7294 and 8648; HeroStateSyncedThrow at
+6634; one line fire (7897) went nowhere.
