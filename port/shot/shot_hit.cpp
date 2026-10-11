@@ -11,6 +11,7 @@ constexpr float kRatio = FloatFromBits(0x3f266666);     // .rdata 0x5326004 (0.6
 constexpr uint32_t kWebShooterWeapon = 0xd3d7fd29;
 constexpr uint32_t kHeadshotType = 0x2d;
 constexpr float kHeadshotAmount = 100.0f;
+constexpr float kKick = -20.0f;  // .rdata 0x52fc0c4: the impulse is the HitNormal times this
 
 template <class T>
 T Load(const uint8_t* p, size_t off) {
@@ -20,7 +21,7 @@ T Load(const uint8_t* p, size_t off) {
 }
 
 // The class lookup every call site repeats: the table form when the actor's u16 +0x88 is above 0, else the list form.
-void* Find(HitEnv& env, const uint8_t* actor, uint32_t cls) {
+void* Find(ActorEnv& env, const uint8_t* actor, uint32_t cls) {
   return Load<uint16_t>(actor, 0x88) > 0 ? env.FindComponentTable(actor + 0x80, cls) : env.FindComponentList(actor + 0x58, cls);
 }
 
@@ -134,7 +135,7 @@ void ShotWebShooterHit(HitShot& s, void* msg, HitEnv& env) {
         if (hand) {
           const uint8_t* state = Load<const uint8_t*>(hand, 0x78);
           if (state && env.ShooterWeaponKind(state) == 4) {
-            if (void* ratio = Find(env, actor, kClsDamageRatio)) {
+            if (void* ratio = Find(env, actor, kClsWebbedTracker)) {
               const uint8_t* r = static_cast<const uint8_t*>(ratio);
               const sf v = sf(Load<float>(r, 0x54)) / sf(Load<float>(r, 0x58));
               if (v > sf(kRatio)) static_cast<uint8_t*>(ratio)[0x439] = 1;
@@ -172,6 +173,79 @@ void ShotWebShooterHit(HitShot& s, void* msg, HitEnv& env) {
   }
 
   if (s.action2 && !ActionSkipped(flagged, *s.action)) env.Apply(s.action2, s, msg);
+}
+
+void BasicBulletMessage(HitShot& s, uint32_t hash, void* msg, BulletEnv& env) {
+  if (hash == kMsgBounce || hash == kMsgSurface) {
+    env.Hit(s, msg);
+    env.Landed(s, msg);
+    return;
+  }
+  if (hash == kMsgCollision || hash == kMsgLand) {
+    env.Hit(s, msg);
+    env.Landed(s, msg);
+    uint64_t handle = 0;
+    if (const uint8_t* d = env.FindField(kFieldTarget)) env.ReadField(*d, &handle, 8);
+    bool onTarget = false;
+    if (const uint8_t* actor = env.ResolveEntity(&handle)) onTarget = Find(env, actor, kClsHeadshotMap) != nullptr;
+    if (!(s.onlyDestroyOnTarget & 1) || onTarget) env.DestroyShot(s);
+    return;
+  }
+  env.SimpleShotMessage(s, hash, msg);
+}
+
+void ShotWebShooterMessage(HitShot& s, uint32_t hash, void* msg, MessageEnv& env) {
+  if (hash == kMsgCollision || hash == kMsgLand || hash == kMsgSurface) {
+    uint64_t handle = 0;
+    bool read = false;
+    if (const uint8_t* d = env.FindField(kFieldTarget)) read = env.ReadField(*d, &handle, 8);
+    bool targetIsBot = false;  // [rbp+0x7f]
+    if (read) {
+      const uint8_t* actor = env.ResolveEntity(&handle);
+      if (actor && Find(env, actor, kClsTargetHit)) {
+        targetIsBot = true;
+        if ((s.flags & 0x10) && hash != kMsgSurface) {
+          const uint8_t* shooter = env.ResolveActor32(&s.owner);
+          env.NotifyShooter(actor, shooter);
+        }
+      }
+      Vec3 velocity{}, normal{}, position{};
+      if (const uint8_t* d = env.FindField(kFieldHitVelocity)) env.ReadField(*d, &velocity, 12);
+      if (const uint8_t* d = env.FindField(kFieldHitPosition)) env.ReadField(*d, &position, 12);
+      if (const uint8_t* d = env.FindField(kFieldHitNormal)) env.ReadField(*d, &normal, 12);
+      bool flagged = false;
+      if (actor) {
+        if (void* c = Find(env, actor, kClsHitCheck)) flagged = env.ComponentFlag(c, 0);
+        if (Find(env, actor, kClsFlagShot)) s.flags |= 1;
+        if (Find(env, actor, kClsImpulseTarget)) {
+          // The target is kicked along the reversed HitNormal (20 m/s), unless the hit check flags it.
+          const Vec3 impulse = {float(sf(kKick) * sf(normal.x)), float(sf(kKick) * sf(normal.y)), float(sf(kKick) * sf(normal.z))};
+          uint8_t* kick = env.AddComponent(actor, kClsKickState);
+          std::memcpy(kick + 0x48, &s.owner, 4);
+          if (!flagged) {
+            const uint8_t* obj = Load<const uint8_t*>(actor, 0);
+            env.ApplyImpulse(obj ? Load<uint32_t>(obj, 0x64) : 0, &position, &impulse);
+          }
+          s.flags |= 1;
+        }
+      }
+    }
+    if (!targetIsBot && !(s.flags & 1) && (s.flags & 4)) {
+      // AlertEnemies: nothing absorbed the shot, so the bots around it are told where it landed.
+      uint8_t* event = env.PostEvent(kEventAlertEnemies, PackHandle(s.actor));
+      if (const uint8_t* actor = env.ResolveEntity(&handle)) {
+        const uint32_t packed = PackHandle(actor);
+        std::memcpy(event + 0x138, &packed, 4);
+        const uint64_t bit = 0x200;
+        uint64_t a, b;
+        std::memcpy(&a, event + 8, 8), std::memcpy(&b, event + 0x18, 8);
+        a |= bit, b |= bit;
+        std::memcpy(event + 8, &a, 8), std::memcpy(event + 0x18, &b, 8);
+      }
+    }
+  }
+  env.BasicBulletMessage(s, hash, msg);
+  if ((s.flags & 1) && !((Load<uint32_t>(s.actor, 0x10) >> 10) & 1)) env.DestroyShot(s);
 }
 
 }  // namespace msm2::shot

@@ -50,11 +50,12 @@ struct ReplayEnv final : HitEnv {
     slotByte[0] = e->slot;
     return slotByte;
   }
-  void ReadField(uint8_t slot, void* out, uint32_t size) override {
+  bool ReadField(uint8_t slot, void* out, uint32_t size) override {
     const size_t off = 0x10 + size_t(slot) * 32;
-    if (off + size > msg.size()) return void(++mismatches);
+    if (off + size > msg.size()) return ++mismatches, false;
     std::memcpy(out, msg.data() + off, size);
     if (size == 12 && slot == 3) std::memcpy(&hitDir, out, 12);
+    return true;
   }
   const uint8_t* ResolveEntity(const uint64_t*) override { return target; }
   void* FindComponentTable(const uint8_t*, uint32_t cls) override {
