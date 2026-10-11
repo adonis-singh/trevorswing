@@ -161,3 +161,135 @@ values of the earlier recon come from the weapon item configs and were not re-de
   returns the trigger state (param_5[1]: 1 start, 9 charged, 8 ...) through WeaponBase vf22 0x3732fd0.
 - Config: see docs/log/claude-webshooter.md (round two) and `build/tests/state/state_weapon_config`.
 - WeaponBase vf95 0x37351d0 is the WeaponFiredEvent post (docs above); the shot is created by the weapon's fire (vf32 / vf43), not found in detail.
+
+## Round four: the hit (take dev/webshot-2, eight shots and hits; disassembly)
+
+Corrections of the earlier recon. (1) The web hit does not go through HeroMeleeManager's packet (0x69bdc0, never ran): the shot builds a DamageEvent itself (ShotActionDamage, below) and
+queues it. (2) The class .data 0xb87d740 the hit looks up on the target is StatusEffectTrackerWebbed (the web status tracker), not a "ratio" object. (3) vf48 is not "the hit that sends
+damage": it is the shot's per-hit bookkeeping around the action call; the damage / status packet is built by the action (vf2 0x364a600 -> vf1 0x364aa20).
+
+### The message and the call chain
+
+The motion hits something (motion vf27 0x16671e0 is the filter, vf31 0x1666ea0 rewrites the outgoing message's HitVelocity, see below); the shot gets the message "Collision" (hash 0xd930bcb2;
+also "Land" 0x98901568, "Bounce" 0xbc44ba3e, 0x147079e0) through ShotWebShooter vf27 0x1691d40 (a dispatcher):
+
+```
+ShotWebShooter vf27 0x1691d40 (shot, hash, msg)          ported: ShotWebShooterMessage, oracle shot_hit_oracle
+  for Collision / Land / 0x147079e0: react to the hit actor (below)
+  -> BasicBullet vf27 0x36076c0                           ported: BasicBulletMessage
+       Collision / Land:  shot vf48 (+0x180), shot vf29 (+0xe8), then destroy (vf15 +0x78) unless OnlyDestroyOnTarget and the target has no TargetData
+       Bounce / 0x147079e0: vf48, vf29 (tail), no destroy;  other hashes: SimpleShot vf27 0x36152c0 (a dispatcher: 0xd930bcb2 / 0x98901568 -> vf15, 0xf22f9cd1 -> vf +0x168, 0x54f0dd06 -> vf +0x170)
+  -> back in vf27: when the shot's flag bit 0 is set and the shot's actor does not have its +0x10 bit 10: destroy (vf15)
+shot vf48 0x1692700 (shot, msg)                           ported: ShotWebShooterHit, oracle shot_hit_oracle (+ replay)
+  -> action->vf2 0x364a600 (action, shot, msg)            RECON ONLY: decodes the message, calls vf1
+       -> action->vf1 0x364aa20 (action, shot, target actor, hit position, normal, joint, falloff, scaled)   RECON ONLY: builds the DamageEvent
+            -> action->vf3 0x364ae00 (a second event for an exploding shot; not on the web shot's path in the take)
+shot vf29 0x16921c0 (shot, msg)                           RECON ONLY: posts WebProjectileHitInvestigateStimulusEvent / WebProjectileHitEvent, the splat effect
+```
+
+The "Collision" message is a field table: slot s is at msg + 0x10 + 32 s, presence byte at msg + 0x410 + s; the slot of a hash is the byte 0x3093b20(schema + 0x10, hash) returns
+(0x35051c0(msg, slot, out, size) copies). In the take (identical for the eight hits) the slots and values were:
+
+| hash | name | slot | size | value in the take |
+|---|---|---|---|---|
+| 0x568973e3 | HitPosition | 2 | vec3 | the hit point on the hunter (-700, 11.7, -2387) |
+| 0xc3272bc7 | HitNormal | 3 | vec3 | unit vector, e.g. (0.514, -0.046, -0.856) |
+| 0x7ead9064 | JointIndex | 4 | i32 | 3 or 184 (a body joint; -1 = none) |
+| 0x21eb297b | (HitActor, 8-byte entity handle) | 7 | 8 | the hunter |
+| 0x51261116 | HitActor (u32 handle) | 8 | 4 | the hunter, 32-bit form |
+| 0xae7d41bf | HitVelocity | 0xa | vec3 | the shot's velocity, 60 m/s |
+| 0x9a97b7f1 | FalloffFactor | 0xe | f32 | 1.0 |
+| 0x0caf3eed | (flag) | 0xf | u8 | 1 |
+| 0x0866571f | (travelled distance) | 0x10 | f32 | 6.9 .. 8.1 (picks the damage tier, 0x364b010) |
+
+### ShotWebShooter vf48 (ported, exact)
+
+In order: (1) the distance field -> SelectDamageTier (the action's tiers at +0x70 + 12 i {a, b, threshold}: the last tier whose threshold the distance reaches sets action +0x1c / +0x20).
+(2) The hit actor from the entity handle field. (3) If it has an InvestigateStimulusComponent (0xadf8f90) whose +0x68 bit 0 is set: the action's +0x40 and +0x1c are zeroed and the action
+below runs only when one of its amounts (+0x10 damage, +0x24 status, +0x20) is above 1e-4. (4) DoHeadshotReacts (shot flag bit 1, config DoHeadshotReacts): the hit's joint is looked up
+in the actor's skeleton, the TargetData's hit zone for it (0x36a8880 / 0x36a8730) and, when that zone's +0xae is 1, the action becomes type 0x2d (WebFace in the status list) with amount
+100 and the damage template gets field 0x216ac58e (headshot). Otherwise, if the shooter's HeroLocal says the web shooter is out (state kind 4): the target's StatusEffectTrackerWebbed
+gets +0x439 = 1 when its web amount / limit (+0x54 / +0x58) is above 0.65, and when AttackDelay (shot +0x188, config) is above 0 the target's CooldownComponent entry "Attack Delay"
+(0x94edad0f) becomes max(its value, AttackDelay): the personal cooldown after being webbed. (5) HitPassiveIsQuiet (flag bit 3): an AwarenessBase answering 0 (passive) adds template field
+0x5e8211fa (kDamageDataQuietAttack). (6) A target with VenomBossBot (0xae64540) sets shot flag 0x20. (7) The action (vf2); then, for a shot of the WebShooter weapon (weapon vf +0x210
+== 0xd3d7fd29) whose target is not flag 0x20, has the Bot component and whose shooter has a WebShooterSplashZonePerk (0xb6b9900): RegisterHit 0x159f8a0 (target handle, shot handle, the
+shot's position, direction = HitNormal or the shot's reversed velocity, weapon slot u16 at weapon +0x5bc): the perk counts hits and raises WebShooterSplashZoneEvent (0x796ffa85) when
+its threshold is reached (hits 3 and 6 of the take). (8) A second action at shot +0x180 (none for the web shot). The shot itself is not changed by vf48 except flag 0x20 (and the damage
+action's +0x18 / +0x24 / +0x1c / +0x20 / +0x40 above); in the eight hits shot and message bytes are identical before and after.
+
+### ShotWebShooter vf27 (ported, exact): what the hit does to the actor
+
+Per message type 0xd930bcb2 / 0x98901568 / 0x147079e0: the hit actor from field 0x21eb297b (when the field read fails nothing below but the alert); a Bot (0xad6ec60) target is "bot hit";
+shot flag bit 4 (not for 0x147079e0) calls 0x62a030(target, shooter) (a notice of the shooter to the target). Then HitVelocity, HitPosition, HitNormal are read; the target's BreakableComponent
+(0xc1fdb30) sets shot flag 1; a KickableComponent (0xc225640) target gets a ValidKickableAlert component (0x28a42c0; its +0x48 = the shooter's handle) and, unless its stimulus flag is set,
+a physics impulse 0x2c0cbb0(world + 0x1ead8, the actor's body id [[actor] + 0x64], HitPosition, -20 * HitNormal, 1.0, 0) and flag 1. Without a Bot hit, without flag 1 and with AlertEnemies
+(flag bit 2): a GadgetAlertEnemiesEvent (hash 0x90420494) is posted on the event bus .data 0xbb51c20 with the shot's handle as sender and the hit actor's packed handle in event +0x138
+(dirty masks +8 / +0x18 |= 0x200).
+
+### The damage packet: ShotActionDamage vf2 / vf1 (recon, read from the disassembly, not oracle-checked)
+
+vf2 0x364a600 reads the message again: distance 0x866571f -> SelectDamageTier; falloff 0x9a97b7f1 (default 1.0), flag 0xcaf3eed, HitPosition (clamped), HitNormal (negated copy),
+the target handle 0x21eb297b, the u32 HitActor 0x51261116, JointIndex 0x7ead9064 (default -1), HitVelocity 0xae7d41bf (normalised with the robust-length idiom, else the shot object's
+velocity / speed); the vf1 call receives (action, shot, target actor (resolved from the handle, else from the u32), position, normal, joint, falloff, flag). It is skipped when the
+three amounts are all <= 1e-4 and 0x364b0b0 (tier count > 0) is false.
+
+vf1 0x364aa20 builds the event: damage = falloff * action +0x10; status amount = action +0x24 (times falloff when the flag byte is set); +0x20 as the third amount; the target's
+DamageTunerBase (0xc25d1e0) adjusts the three through its vf +0x50 (incoming modifiers); the event is allocated in the global damage queue .data 0xa053210 for the target's handle
+(0x3409830 without a joint, 0x34098f0 with one, 0x34097e0 without position data: a pool entry {u32 kind = 1, u32 target handle, normal, position, ...}, the DamageEvent at entry + 0x68),
+event +0x2c = the shot's handle, flags +8 / +0x18 |= 2, then 0x364b440 fills it:
+
+| DamageEvent field | from |
+|---|---|
+| +0x138 attacker handle | action +0x50 (the shooter) |
+| +0x13c damage type | action +0x14 |
+| +0x144 damage | amount * action +0x34 |
+| status entry (0x3426110(event, list, type, ..)) | type = action +0x18 (the shot sets 0x15; headshot 0x2d) unless -1 then +0x14; entry +0x28 type, +0x2c amount (status * action +0x38), +0x30 = action +0x28, +0x34 = action +0x2c when >= 0 |
+| +0x150 / +0x154 | the tier's a / b (action +0x1c / +0x20) |
+| +0x158 | action +0x48: KineticMultiplier (config +0xd8) when >= 0 |
+| +0x160 | action +0x08; +0x164 action +0x44 when above 1e-4; +0x168 action +0x0c |
+| +0x1c0 / +0x1c4 | action +0x40 / +0x54 |
+| +0x1c8 u16, +0x1cc, +0x1d0, +0x1d4 u8 | action +0x6c, +0x58 (else +0x64), +0x68, +0x6e |
+| template fields (hash, bytes) | action +0xa8: the list copied with 0x3425e70(event, hash, ptr, size): 0xe4844dab = WallStickDistance (config +0xd4, 2.5 for the blast), 0x216ac58e headshot, 0x5e8211fa quiet, 0xd91c3262 (action +0x5c), 0xa207283 (action +0x60), and the CustomDamageSpecialReact (config ReactType +0xd0, e.g. WebBlast) the shot's vf0 adds |
+
+Config to action (ShotWebShooter vf0 0x1691aa0 after BasicBullet vf0 copied DamageData with 0x364b0c0): action +0x18 = 0x15; template 0xe4844dab = WallStickDistance; ReactType into a
+CustomDamageSpecialReact; action +0x48 = KineticMultiplier; shot +0x188 = AttackDelay; shot flags bit 1 = DoHeadshotReacts, bit 3 = HitPassiveIsQuiet, bit 2 = AlertEnemies;
+BasicBullet vf0 sets shot +0x178 bit 0 = OnlyDestroyOnTarget. After the packet vf1 calls the action's vf3-style post (+0x18).
+
+### The receiving side (located, not ported)
+
+- The DamageEvent in the queue 0xa053210 is consumed by the target's components. HitReactGame (ClassInfo 0xadf08f0; vtable slot 12 is 0x6995d0, a thunk into 0x69b780, 543 bytes, "the event
+  handler"): stores the attacker (+0x3c8), classifies the event with 0xbe08d0 (the damage / status kind: kinds 3, 4, 0x38 and 0x27 set time stamps), hands the event to the component whose
+  handle is at +0x350 (0xb645a0: the SubTargetManager, which hit zone), counts (+0x3dc), posts event 0x2847fe63 with the kind, and when the event carries the template field 0x216ac58e or
+  0x5e8211fa (0x3426850(event, hash)) marks the react (+0x3c5) and calls 0x7072e0. Damage modifiers (class DamageModifier*, vf12 per event) run before: DamageModifierIncomingAddStatus
+  0x610100 adds a status entry to the event when the damage type / source match its config; BonusWebStatusPerkDamageMod 0x1570260, DamageModifierConditionWebbedByRicochetWeb,
+  DamageModifierByTypeIfHasStatusEffect 0x34136c0 read webbed state.
+- The web status accumulator is StatusEffectTrackerWebbed (a component of the bot actor, ClassInfo 0xb87d740, config StatusEffectTrackerWebbedPrius created by Bot vf105 0x3e88d0). Config
+  fields (reflect.tsv): Threshhold +8, DecayRate +0xc, DecayDelay +0x10, IncomingStatusModifier +0x14, StatusDurationModifier +0x18, CooldownMod +0x1c, AllowRefresh, Enabled,
+  InitialShell / FullShell (the web shell assets), OnlyUseFullShellForFullStatus, DissolveWebShellOnDeath, NeverDecayFullStatus, CanBeIncapacitated, BlockoutDuration +0x64,
+  WebbedRepeatedlyResistanceGain +0x68 / Max +0x6c / ResetTime +0x70, WebbedRefreshMinTime +0x74, RefreshMode +0x78; the values are per enemy actor (not read: actor files are not loadable
+  with the config reader). The global StatusEffect_GlobalConfig (configs/StatusEffect_GlobalConfig/StatusEffect_GlobalConfig.config) WebbedConfig: Duration 4, EffectBlendSpeed 0.2,
+  EffectBlendTime 0.5, RageWebShooterDuration 8, WebBombDuration 8, StatusCombinationExplosionData {DamageAmount 10, DamageHeight 4, kFlyBack}.
+- Tracker vtable 0x54bd2b0 (24 slots): vf0 0x16e5890 (954 bytes), vf1 0x16e5620, vf2 0x16e5710, vf7 0x16e5c50, vf11 0x16e5d60 (975 bytes: AddStatus), vf15 0x16e5790, vf16 0x16e6510 (1386 bytes:
+  the per-frame update), vf18 0x16e6a80, vf23 0x16e63a0; the base StatusEffectTrackerBase (ClassInfo 0xb877b60) has vf11 0x16ae270. AddStatus(amount, source handle): refused while
+  +0x80 + +0x84 (the blockout) is in the future; +0x54 = clamp(+0x54 + amount, 0, +0x58 limit), +0x5c = 0, posts StatusEffectBuildupEvent (hash 0xf8b77e6a; event +0x138 = the tracker's
+  actor handle (+0xa8), +0x13c = +0x54 / +0x58 * 100). The Webbed override (vf11 0x16e5d60): scales the amount by (1 - +0x444) (a resistance gained from repeated webbing, reset after +0x3b8
+  s), reads the shot / impact data through 0xbeac40 ('_webImpact_initial' is the log tag), accumulates into +0x40c (hit from the front half-space of the actor's facing) or +0x410 (from
+  behind) with the same clamp to +0x58, +0x54 = clamp(+0x54 + amount, 0, +0x58), posts the buildup event, and when the limit is reached (+0x54 >= +0x58) applies the status: the
+  StatusEffectWebbed effect (ClassInfo 0xb87a500, vtable 0x16c62c0 ..: vf0 926 bytes, vf1 363 bytes) and the shell (0x16e7120 with the InitialShell, 0x16e8160 / 0x16e8010).
+  Not read to the end: the exact point where the event's status entry (type 22 kWebImpact / 0x15, amount) reaches vf11 (the dispatcher between 0xa053210 and the trackers was not found),
+  the decay in vf16, and the effect's start.
+- Wall stick: the charged blast carries WallStickDistance (template 0xe4844dab = 2.5) in the event; no code reads that hash as an immediate (the template fields are looked up
+  generically), so the reader was not pinned. The state a wall-stuck bot enters is BotStateWallStuck (ClassInfo 0xad6f890, vtable of 28 slots; OnEnter vf2 0x896610, 2728 bytes: resolves the
+  hero's wall hit, probes with IssueArmChecks / UpdatePushOffTest (string names), queues its own damage event, posts events, finds PhysicsComponent 0xbe27550; vf4 0x897640, vf10 0x897b80,
+  vf11 0x898090, vf12 0x897d60), reached from the react graph (docs/re/enemy-react.md lists the web node types AttachedToWeb, StuckToAttacker, KnockdownWebbed, FaceWeb, WebBlanket,
+  WebFaceStruggle, WebStruggle). The probe direction and the distance test are NOT located.
+
+### The post-hit (vf29 0x16921c0, recon) and the motion's hit hooks
+
+vf29 reads the target (0x21eb297b, else the u32 HitActor 0x51261116) and, when the target has an InvestigateStimulusComponent with +0x68 bit 0 set, posts
+WebProjectileHitInvestigateStimulusEvent (0xe045f055; sender the shot's handle); otherwise WebProjectileHitEvent (0x1690ac31) (event +0x268 = 1 and +8 / +0x18 |= 0x40000000 when shot
+flag 0x20), then builds the splat effect's basis from the shot's velocity (0x311dad0) and spawns it. Motion vf27 0x16671e0 (a collision filter): returns true unless the motion homes
+(+0x3d8) and the touched actor's handle differs from the homing target (+0x328) and the actor has a BotBase (0xc1e40c0), HeroCharacter (0xb1e7120) or Pedestrian (0xb9821b0) component
+(then false: the shot passes through other characters). Motion vf31 0x1666ea0 (modify the outgoing message): with +0x3d9 it rewrites HitVelocity to the direction from the shot's
+transform-space point toward the target scaled by the speed at +0x188, and with +0x3e0 bit 0 and the message's target equal to the homing target replaces it with the target's own velocity
+direction.
