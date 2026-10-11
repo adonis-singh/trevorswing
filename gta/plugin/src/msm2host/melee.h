@@ -5,16 +5,16 @@
 //   later frames:  check() [HeroStateMeleeSyncedLocal vf12 0x1249e80], exit() when it took a transition, else step()
 // step() runs batch A 0x1249490 (the motion), B 0x12497f0 and C 0x1249910 after the graph advance.
 //
-// Not MSM2 here, named STAND-IN in melee.cpp:
-// - SyncedAnimManagerGame (0xb87e080, docs/re/enemy-react.md): MSM2 builds it in vf25 from the move's guests and takes
-//   the hero's motion from its anchor solve 0x36a25d0 over the participants' clips (each clip's "sync" joint is the
-//   pair's shared anchor in that clip's model space, 0x369cad0). The host's manager is the guest-anchored case the
-//   ground and air attacks take (dev/enemyreact-3: anchor participant +0xc48 = 1, the guest): the anchor is the
-//   guest's sync joint in the world (HostEnemies, MeleeGuests::anchor), and the hero's root is the anchor less his
-//   clip's sync joint at the clip time (from the guest's join at the hero clip's SyncedAnimImpactEvent; before it, the
-//   clip's root motion plus a warp that brings him there at the impact). The anchor modes, windows (0x369e430) and
-//   anchor modifiers are not ported. It sets the hero graph's participant tag 0x93c5124a = 0x7ad14d6d (0x369ee00,
-//   entry 0 the host) so the hero class picks its host variety.
+// The SyncedAnimManagerGame (0xb87e080) is MSM2's own (port/syncanim, melee_manager.h): vf25 creates it from the move's Prius, the hero's Start
+// runs at once, a guest joins when its synced reaction starts (HostEnemies), the manager's tick runs before the state's batches, the hero's
+// motion is the manager's 0x369f210 and the guest's transform its placement. Not MSM2 here, named STAND-IN where it is:
+// - A guest's preview before its join: the guest class requested on a private graph (HostEnemies::syncPreview) where the engine's guest graph
+//   holds the instance; the clip variant that graph draws is not the bot's.
+// - The weapon user's tag link (0xfb9900) takes the hero graph's tag values; a HeroStateType that leaves tags off it (+0xd0) is not hosted.
+// - FaceTarget's edge guard has no synced anim: the manager's guest height query 0x369ffe0 is not ported.
+// - Anchor modifier components (SAAMFixedDistance / AlignToTargetLocation), ground components (0xb87e170 ...), the manager's own event handlers
+//   (the SetAnchorType event delivery 0x36a0cf0 and the gravity-event pair 0x16ed460 / 0x16ed4a0 are ported in port/syncanim/init.cpp but the
+//   host does not deliver the events to them), and a third participant are not hosted.
 // - The start packets go to the guests at the move start (MeleeGuests::moveStart: the peds' MSM2 reactions); GTA's
 //   damage of a start packet is World::hitPed at the clip's impact time (+0x430: the first AnimImpactEvent range, else
 //   AnimDamageEvent; the clip start without both).

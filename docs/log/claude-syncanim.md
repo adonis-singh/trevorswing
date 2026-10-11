@@ -6,7 +6,21 @@ proven by an exe oracle and by a replay of the recorded manager images. Offline 
 
 ## Handoff
 
-(branch claude-syncanim; offline: no game, no harness; 2026-10-11, third session)
+(branch claude-syncanim; offline: no game, no harness; 2026-10-11, seventh round)
+
+**Round seven state.** The manager's creation is ported and exact (`syncanim_init_oracle`: 9 functions, 1,000,000 cases, 0 mismatches, 91 of 91 mutants caught; `syncanim_init_replay`:
+22 recorded hero Starts, 0 mismatches). The hosted melee (HostMeleeSynced) runs on the real manager (melee_manager.{h,cpp}; the guest-anchored stand-in and `MeleeGuests::anchor` are
+deleted). NOT DONE, in order of what matters for the game: (1) nothing of B has run in GTA: the offline test drives MeleeManager over the bot host with a default move, not
+HostMeleeSynced with HostWam and a real move (an `unhosted` logic_error from a path the test does not reach is the regression to look for: a target that is no ped, a HeroStateType that
+leaves tags off the link, LayerTime of a layer without an instance, a third participant); reverting commits 0fc5e88f7 and 0024e7f7d restores the stand-in (A is independent);
+(2) the manager's own event handlers are ported (OnAnchorEvent 0x36a0cf0, OnGroundOnEvent 0x16ed460, OnGroundOffEvent 0x16ed4a0) but the host delivers no event to them (the hero clip's
+SetAnchorType events during play, the gravity events: needs `HostSyncedAnim::anchorEvent` building the event object like EventBegin, and a line in Ported::deliverEvents);
+the first anchor change is applied by Start (ClipRanges), the later ones in a long move are not; the .data event types of 0x16ed460 / 0x16ed4a0 (0xba92378 / 0xba92380) are not identified;
+(3) 0x16ed3b0 (the per-participant handler that adds a 0xb87db70 component) is not ported; (4) the manager's guest height query 0x369ffe0 (FaceTarget's edge guard) and the orientation
+hints 0x36a1160 / 0x36a18a0 (three participants) are not ported; (5) the guest's preview graph draws its own clip variant (see Round seven);
+(6) no guard that the first anchor changes recorded in later updates (`update: anchor settings`, 4 changes in host-1) come from the port's queue alone: they do in the replays.
+
+Older state follows (third session).
 
 Ported (exe oracle = the original function(s) from Spider-Man2.exe next to the port on the same fake objects, every engine call a
 logging stub, the manager and every fake object compared byte for byte plus the call logs and return values). Counts are from
@@ -534,3 +548,74 @@ Reran `syncanim_host_take_test` on dev/syncanim-host-2 and host-1: PASS both. Mu
 on bulk frames -> FAIL; join() without the guest's Start -> FAIL; HostSyncedAnim::ReleaseGraph doing nothing -> PASS:
 its write of component +0x74 and setGraphSynced are not gated (the test sets the flag from the take and the manager's
 own record flag is written by the ported code). Open: a check that reads the flag back across two starts.
+
+
+## Round seven: the manager's creation, and the hosted melee on the real manager
+
+Wall-clock: reading and decompiling about 25 min, the port and its oracle about 20 min, the oracle's mutants 91 builds in about 12 min, the host and the test about 40 min.
+
+### What the lead saw in the takes was not a missing function
+The anchor settings are the Prius' fields, copied by the component's creation 0x369c1d0 (called by the game component's vf0 0x16ec130): `+0xba4 = +0xbb4 = prius +0x20`, `+0xba8 = +0xbb8 = prius +0x24`, `+0xbbc = prius +0x28`,
+`+0xbc0 = prius +0x2c`, `+0xc50 = prius +0x34` (a float, -1.0 default), flags bit 0 = prius +0x30, bit 2 = prius +0x38 (default 1; vf25 clears it with move bit 21), bit 4 set, bit 3 clear, `+0xc48 = 1`, `+0xc4c = 1`.
+The (1, 2) / (1, 4) / (3, 5) series came from different hero state classes: the recorded `syn_enter` calls are HeroStateMeleeSynced (vtable 0x54499f0: Prius kind 1, mode 2 = the state's f464, f460), the `sam_add` calls
+at (1, 4) are HeroStateMeleeIntoCollision (0x5449758), and (3, 5) with +0xbbc 1 is HeroStateMeleeTweakSync (0x544b390), whose Prius dump at the AddGuest holds (1, 2) because that state writes kind, mode and project
+itself afterwards (and IntoCollision / TweakSync set the anchor themselves). Nothing between the descriptor and the Start changes the settings of HeroStateMeleeSynced's manager; the later changes of kind / mode during a move are the
+pending anchor change the Start's ClipRanges queued from the clip's SetAnchorType event (ported) and, for events that fire during play, the handler 0x36a0cf0 the creation registers (ported here, see below).
+
+### Ported (port/syncanim/init.cpp; oracle tests/syncanim/init_oracle.cpp)
+| function | RVA | oracle | mutants |
+|---|---|---|---|
+| AddParticipant (a record from an entity id, kind, clip class, sub-location) | 0x369cfd0 | syncanim_init_oracle, 111,000 cases | 91 of 91 over the file |
+| InitManager (the settings from the Prius, the anchor at the owner's matrix, identity sync cache, participants, the anchor handler registration) | 0x369c1d0 | 111,000 | |
+| GameInit (SyncedAnimManagerGame vf0: c94, ca0, InitManager, the participant / ground handler registrations) | 0x16ec130 | 111,000 | |
+| SetActionF34 | 0x16ed1a0 | 111,000 | |
+| GuestFlags | 0x16ed4f0 | 111,000 | |
+| Detach | 0x16ed1b0 | 111,000 | |
+| OnAnchorEvent | 0x36a0cf0 | 111,000 | |
+| OnGroundOnEvent / OnGroundOffEvent | 0x16ed460 / 0x16ed4a0 | 111,000 each | |
+
+1,000,000 cases, 3,000,000 checks (manager, objects, call log), 0 mismatches, 5 s. 91 mutants (data/scratch/claude-syncanim/mut_init.txt: operand and field swaps, dropped stores, wrong flags and widths, wrong guest-entry fields, dropped
+conditions): 91 caught. Oracle notes: the exe's 0x29ba730 (the owner's participant id) is patched by the swing oracle's library with a stub; sam_fixture.h patches it back with the leaf's own disassembly (no log). New Env calls:
+GuestEntry 0x38d0c80, LocationJoint 0x2afa600, AddHandler 0x29b9ef0, EventIgnored 0x32582c0. New field: the manager's own handle at +0x1c (GuestFlags writes it into the ground component). The exe faults when a fourth participant is added
+(a null record); the port returns, the oracle never reaches it. Not ported: the participant handler 0x16ed3b0 (it adds a component of ClassInfo 0xb87db70).
+The Prius' defaults (the constructor 0x1c6c9e0 -> 0x38d0e10: kind 1, mode 2, +0x28 1, +0x2c 0, +0x30 1, +0x34 -1.0f, +0x38 1, +0x48 3) are code constants of the exe, not install config: `PriusDefaults`.
+
+### Replay (tests/syncanim/init_replay.cpp, target syncanim_init_replay, ctest)
+Every recorded hero Start (the pre image of a `sam_start2` whose participant 0 has not started) of dev/syncanim-host-2 (12) and dev/syncanim-host-1 (10): the Prius from the first AddGuest's raw dump (+ the AddGuest arguments of the move as the guest
+list) or, for a move without guests, from the `syn_vf25` state the way vf25 builds it; GameInit on a zeroed manager; the settings, participants, flags, locator2, local point, clip time / limit / rates, the anchor (HeroStateMeleeSynced only) and the
+identity cache against the recorded image. 22 Starts (5 HeroStateMeleeSynced, 17 of other states), 9,452 bytes, 0 mismatches; the 5 Priuses are also checked against the state's f460 / f464 / f46c / f468 / animClass. What is circular and says so:
+the entities' component handles and the move's damage mode (+0x2c) of the guest-less moves come from the recorded image; the engine's pooled bytes are not compared. A mutant run of the replay (36 of init.cpp's mutants): 28 caught; the survivors are
+what the recordings never exercise (a zeroed pool, three participants, the flags width). The replay proves the composition on the recorded path; exactness is the oracle's.
+
+### Host (B): gta/plugin/src/msm2host
+- `HostSyncedAnim::create(members, SyncedDescriptor, tags)`: MSM2's vf25 order: a zeroed 0xcb0 manager, GameInit from a Prius image (PriusDefaults + the descriptor), `SetActionF34`, AddTag for each tag, the hero's Start. Also
+  `guestFlags`, `detach`. The synced component image now carries its handle (+0x1c = participant index + 1); the component class 0xc22e2c0 answers null like the others. `ProxyActor` (moved out of syncedthrow.cpp, which uses it too).
+- `MeleeManager` (melee_manager.{h,cpp}): `create` (the targets' peds from the WAM handles, each guest's preview from HostEnemies, the 8 linked tags `0xfb9900` takes from the hero graph's tag values, the Prius' fields from
+  `ManagerDesc`), `frame` (joins, update, placement), `motion`, `aligned`, `guest4`, `release`, `guestFlags`, `detach`, `finisher`, `end`.
+- `HostMeleeSynced`: AddManager, ManagerMotion (= motion 0x369f210), ManagerAligned (= WindowOpen 0x36a1040), ManagerGuest4 (= Allows(guest, 4)), ManagerRelease (= MarkPendingJoin), ManagerGuestFlags / ManagerDetach (the two game-class
+  calls), ManagerFinisher (= Release of the hero), RemoveManager / ReleaseComp (= `end`), `step` runs the manager's tick before the state's batches. The hero graph's participant tag the old AddManager set by hand is now HostPick's own.
+  `MeleeGuests::anchor` and `HostEnemies::anchor` are deleted (nothing calls them).
+- `HostEnemies`: `syncPreview` (a private graph with its own VariantHistory playing the guest class; the bot stays Waiting, nothing shown), `syncRefresh` (the ped's matrix on the preview), `syncJoin` (once the bot's synced reaction
+  started: the bot's own GraphActor, the bot is *driven*), `syncDriven`, `syncPreviewEnd`; `syncPlace` places a driven Synced bot; the Synced phase uses the manager's placed transform instead of the anchor formula while driven. The react graph's
+  logic (the synced node's OnRelease / OnDone follow-ups) is untouched.
+Order of one hosted melee move, MSM2's: begin(): RemoveManager (the old manager ends), vf22..vf24, vf25: AnimRequest(hero class), AddManager = preview of each guest, `create` (AddGuest, GameInit, f34, tag link, hero Start with its Update(0)), Vf27: MeleeStart ->
+moveStart (the peds take the packet; they stay Waiting until the impact); then every frame step(): the manager's tick (a guest whose reaction started: `syncJoin`, `join` = Join + Start; `update(dt)`; `syncPlace` of every driven guest), batch A
+(Vf32: ManagerAligned / ManagerGuest4; Vf30: ManagerMotion), batch B, C; the clip's gravity events call the state's ManagerGuestFlags / ManagerDetach; exit(): ReleaseComp = `end`.
+STAND-INs (also in melee.h): the guest's preview graph (its variant is not the bot's), the tag link takes the hero graph's values, FaceTarget has no synced anim (0x369ffe0 not ported), no anchor modifier / ground components, no delivery of events to the manager's
+handlers, ManagerFinisher is wired but the finisher event 0xba4d980 is not delivered to the state either.
+GUESSES: (a) on a state exit the guests' graphs are not Released (the clip rate is not reset): the bot's follow-up request starts a new instance; (b) the participant ids are the hero 1 and the guest's GTA ped handle (the throw's convention); (c) the update runs at the
+start of step() (after the graph advance, as the throw's): MSM2 runs it before the hero's update; the take replays cannot tell.
+
+### Offline evidence (C): tests/host/melee_manager_host.cpp (ctest melee_manager_host)
+MeleeManager over HostEnemies, a fake world and Peter's hero graph (GraphSwingAnim), the recorded move of dev/syncanim-host-2 frame 4706 (hero class 0x017bc414, guest class 0xce19693f, Prius kind 1 mode 2): 14 checks: the participants and their classes,
+the anchor settings, the hero started and the guest not, the eight tags on the manager, the ped untouched by the preview, then 150 frames: the hero's motion is the manager's record every frame, no jump (largest step 0.047 m), the hero ends the move
+0.7 m from the ped; the ped joined at frame 16 when its synced reaction started, the guest started at the join, and in 114 driven frames the transform the world holds for the ped equals the guest record's xformCopy bit for bit. Mutants of melee_manager.cpp
+against it: 7 of 7 caught (no placement, no join Start, no motion, no update, no preview, no tag link, wrong Prius). What it does not run: HostMeleeSynced / HostWam (the move is a default one: the react graph picks its default reaction), no GTA.
+`MeleeGuests::anchor` does not exist any more: any call to it fails to compile.
+
+### Rerun
+`ulimit -c 0; tools/configure.sh "$PWD"; cmake --build build --target syncanim_init_oracle syncanim_init_replay melee_manager_host syncanim_host_take_test -- -j 6`
+`build/tests/syncanim/syncanim_init_oracle data/recordings tests/testset.txt 1000000`
+`build/tests/syncanim/syncanim_init_replay data/recordings dev/syncanim-host-2 dev/syncanim-host-1`
+`build/tests/host/melee_manager_host data/anim/graph $HOME/Games/MSM2 data/gta/tuning/react_hunter.twam [-v]`
+Regression runs this round: participants oracle 1M, game oracle 7M, anchor solve oracle 1M, syncanim_host_take_test (host-1 and host-2), enemy_host, finisher_press_host, swingkick_host_testset: all PASS.
