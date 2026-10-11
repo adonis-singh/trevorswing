@@ -1,0 +1,109 @@
+// The real SyncedAnimManagerGame of a hosted melee move (melee_manager.h).
+#include "melee_manager.h"
+
+#include <stdexcept>
+#include <string>
+
+#include "ported.h"
+
+namespace msm2host {
+
+namespace {
+
+// The hero graph's tags the weapon user links onto the manager (0xfb9900 -> AddTag, mode 0 every graph; value = the hero graph's tag).
+constexpr uint32_t kLinkedTags[] = {0x4548da6, 0x7e41973b, 0xd86b4289, 0x1f389aec, 0xd2af81f0, 0xb3fcf4f3, 0x3b8958d4, 0xb10c9f04};
+
+[[noreturn]] void unhosted(const std::string& what) { throw std::logic_error("MeleeManager: " + what + " is not hosted"); }
+
+}  // namespace
+
+void MeleeManager::heroFrame(const Frame& f) {
+    hero_->setActorMatrix(f.hero);
+    hero_->setObject(f.hero, {1.0f, 1.0f, 1.0f});
+}
+
+// MSM2's order for vf25's manager (port/state/melee_synced.cpp Vf25): the component from the Prius (the guests as the move's targets, the preview of
+// each guest's reaction clip), the weapon user's tag link (0xfb9900), the hero's Start (the Start's own update included).
+void MeleeManager::create(const Frame& f, const msm2::state::MeleeSyncedEngine::ManagerDesc& d, const std::function<uint32_t(uint32_t)>& pedOf,
+                          uint32_t tagSkipCount) {
+    end(&f);
+    if (d.guestCount > 0 && !f.guests) unhosted("a synced move's guests without a MeleeGuests");
+    if (tagSkipCount != 0) unhosted("a HeroStateType that leaves tags off the manager");
+    hero_ = std::make_unique<HeroActor>(kHeroId, *f.anim, [a = f.anim](const msm2::animgraph::Instance& in, float t0, float t1) {
+        return a->rootBlock(in, t0, t1);
+    });
+    heroFrame(f);
+    SyncedDescriptor desc;
+    desc.animClass = d.animClass;
+    desc.kind = int32_t(d.f20), desc.mode = int32_t(d.f24), desc.project = int32_t(d.f28);
+    desc.damageMode = int32_t(d.mode);
+    desc.flag30 = d.f30 != 0, desc.flag38 = !d.f38Clear;
+    desc.f48 = int32_t(d.f48);
+    desc.actionF34 = d.actionF34;
+    std::vector<HostSyncedAnim::Member> members{{hero_.get(), d.animClass}};
+    slotCount_ = size_t(d.guestCount);
+    for (size_t i = 0; i < slotCount_; ++i) {
+        const uint32_t ped = pedOf(d.guests[i]);
+        if (ped == 0 || ped == kHeroId) {
+            slotCount_ = i;
+            end(&f);
+            unhosted("a synced move's target that is no ped");
+        }
+        slots_[i].ped = int(ped);
+        slots_[i].joined = false;
+        slots_[i].proxy.pedId = ped;
+        slots_[i].proxy.real = f.guests->syncPreview(int(ped), d.guestAnim);
+        desc.guests.push_back({ped, d.guestAnim, d.subLocation});
+        members.push_back({&slots_[i].proxy, d.guestAnim});
+    }
+    if (slotCount_ == 0) {
+        absent_.pedId = 0;
+        absent_.real = nullptr;
+        members.push_back({&absent_, 0});
+    }
+    std::vector<HostSyncedAnim::Tag> tags;
+    for (uint32_t t : kLinkedTags) tags.push_back({t, f.anim->heroGraph().Tag(t), 0});
+    sync_.create(members, desc, tags);
+    live_ = true;
+}
+
+// The manager leaves (a new move's RemoveManager, the state's exit, a hand-back): the guests are theirs again.
+void MeleeManager::end(const Frame* f) {
+    for (size_t i = 0; i < slotCount_; ++i) {
+        slots_[i].proxy.real = nullptr;
+        if (f != nullptr && f->guests) f->guests->syncPreviewEnd(slots_[i].ped);
+    }
+    slotCount_ = 0;
+    live_ = false;
+    hero_.reset();
+}
+
+// One frame of the manager component (before the state's batches).
+void MeleeManager::frame(const Frame& f) {
+    if (!live_) return;
+    heroFrame(f);
+    for (size_t i = 0; i < slotCount_; ++i) {
+        Slot& sl = slots_[i];
+        if (!sl.joined) {
+            f.guests->syncRefresh(sl.ped);
+            if (SyncedActor* a = f.guests->syncJoin(sl.ped)) {
+                sl.proxy.real = a;
+                sync_.join(i + 1);
+                sl.joined = true;
+            }
+        } else if (!f.guests->syncDriven(sl.ped)) {
+            sl.proxy.real = nullptr;  // the reaction ended: the bot is gone from the manager
+        }
+    }
+    sync_.update(f.dt);
+    for (size_t i = 0; i < slotCount_; ++i)
+        if (slots_[i].joined && slots_[i].proxy.real) f.guests->syncPlace(slots_[i].ped, sync_.xformCopyOf(uint32_t(slots_[i].ped)));
+}
+
+// 0x369f210(m, clock, &disp, &face, 0): the hero's motion this frame from the manager's anchor solve and its participants' clips.
+void MeleeManager::motion(const Frame& f, Vec3* disp, Vec3* face) {
+    heroFrame(f);
+    sync_.motion(kHeroId, disp, face, nullptr);
+}
+
+}  // namespace msm2host

@@ -16,6 +16,12 @@ if(NOT CMAKE_CROSSCOMPILING)
   target_link_libraries(enemy_host PRIVATE tse_traversal)
   add_test(NAME enemy_host COMMAND enemy_host ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
                                    ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
+  # The hosted melee move's real manager (melee_manager.cpp) over the bot host: the hero's motion and the ped's placement are the manager's.
+  add_executable(melee_manager_host melee_manager_host.cpp ${MSM2HOST}/enemy.cpp)
+  target_include_directories(melee_manager_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
+  target_link_libraries(melee_manager_host PRIVATE tse_traversal)
+  add_test(NAME melee_manager_host COMMAND melee_manager_host ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
+                                           ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   add_executable(camera_seed_oracle camera_seed_oracle.cpp ../math/pe.cpp)
   target_include_directories(camera_seed_oracle PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(camera_seed_oracle PRIVATE tse_traversal swingoracle)

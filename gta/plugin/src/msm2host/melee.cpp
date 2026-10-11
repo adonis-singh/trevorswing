@@ -17,7 +17,7 @@
 #include "msm2/wam_user.h"
 #include "msm2/wallrun.h"
 #include "ported.h"
-#include "syncanim_host.h"
+#include "melee_manager.h"
 
 namespace msm2host {
 
@@ -47,9 +47,6 @@ const st::MeleeSyncedGlobals kGlobals{{-10.0f, -10.0f, 720.0f},
 constexpr st::MeleeCheckGlobals kCheckGlobals{0.04f, 0xce4e34fc, 0xa0a6ac58, 0xfc3aa5a3};
 constexpr uint32_t kCombatLocation = 0x3b8958d4;
 constexpr uint32_t kManagerHandle = 0x5a11;  // the manager component's handle on the state (any nonzero while it lives)
-constexpr uint32_t kHeroId = 1;              // the hero's entity id in the manager (a GTA ped's is its handle)
-// The hero graph's tags the weapon user links onto the manager (0xfb9900 -> AddTag, mode 0 every graph; value = the hero graph's tag).
-constexpr uint32_t kLinkedTags[] = {0x4548da6, 0x7e41973b, 0xd86b4289, 0x1f389aec, 0xd2af81f0, 0xb3fcf4f3, 0x3b8958d4, 0xb10c9f04};
 // HeroDisableGravityEvent's AllowSteppingOffLedges (+0x138, crc32_name).
 constexpr uint32_t kAllowSteppingOffLedges = 0x37f6fbb5;
 constexpr uint32_t kReleaseEvent = 0xf31c709e;  // SyncedAnimReleaseEvent
@@ -64,20 +61,9 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     bool struck = false;  // the move's clip passed its impact (HostMeleeSynced::struck)
     const MeleeFrame* f = nullptr;
     const st::MeleeData* data = nullptr;
-    // The real SyncedAnimManagerGame (HostSyncedAnim): its component handle on the state, the hero and the guests as its participants (slot i is
-    // participant i + 1; the ProxyActor holds the guest's preview actor until its synced reaction joins, the bot's own actor from the join).
+    // The real SyncedAnimManagerGame (melee_manager.h) and its component handle on the state (any nonzero while it lives).
     uint32_t manager = 0;
-    bool syncLive = false;
-    HostSyncedAnim sync;
-    std::unique_ptr<HeroActor> heroActor;
-    struct Slot {
-        int ped = 0;
-        ProxyActor proxy;
-        bool joined = false;
-    };
-    std::array<Slot, 2> slots;
-    size_t slotCount = 0;
-    ProxyActor absentGuest;  // the empty second participant of a move without a target
+    MeleeManager mgr;
     // The start packets' hits, held for the impact (the host's damage of a start packet).
     std::vector<WamHit> pending;
     float hitTime = 0.0f;
@@ -205,63 +191,19 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
         const uint8_t* wt = f->wam->wamTargetOf(f->wam->actorOf(target));
         return wt ? get<double>(wt, 0x140) : 0.0;
     }
-    void RemoveManager() override { endManager(); }
-    uint32_t pedOfHandle(uint32_t target) { return uint32_t(f->wam->pedOf(target)); }
-    void heroFrame() {
-        heroActor->setActorMatrix(f->hero);
-        heroActor->setObject(f->hero, {1.0f, 1.0f, 1.0f});
-    }
-    // The manager leaves (a new move's RemoveManager, the state's exit, a hand-back): the guests are theirs again.
-    void endManager() {
-        for (size_t i = 0; i < slotCount; ++i) {
-            slots[i].proxy.real = nullptr;
-            if (f && f->guests) f->guests->syncPreviewEnd(slots[i].ped);
-        }
-        slotCount = 0;
-        syncLive = false;
-        heroActor.reset();
+    void RemoveManager() override {
+        const MeleeManager::Frame mf = mframe();
+        mgr.end(f ? &mf : nullptr);
         manager = 0;
     }
-    // MSM2's order for vf25's manager (port/state/melee_synced.cpp Vf25): the component from the Prius (the guests as the move's targets, the preview of
-    // each guest's reaction clip), the weapon user's tag link (0xfb9900), the hero's Start (the Start's own update included).
+    MeleeManager::Frame mframe() const { return {f->hero, f->dt, f->anim, f->guests}; }
+    uint32_t pedOfHandle(uint32_t target) { return uint32_t(f->wam->pedOf(target)); }
     uint32_t AddManager(const ManagerDesc& d) override {
-        if (d.guestCount > 0 && !f->guests) unhosted("a synced move's guests without a MeleeGuests");
-        heroActor = std::make_unique<HeroActor>(kHeroId, *f->anim, [a = f->anim](const msm2::animgraph::Instance& in, float t0, float t1) {
-            return a->rootBlock(in, t0, t1);
-        });
-        heroFrame();
-        SyncedDescriptor desc;
-        desc.animClass = d.animClass;
-        desc.kind = int32_t(d.f20), desc.mode = int32_t(d.f24), desc.project = int32_t(d.f28);
-        desc.damageMode = int32_t(d.mode);
-        desc.flag30 = d.f30 != 0, desc.flag38 = !d.f38Clear;
-        desc.f48 = int32_t(d.f48);
-        desc.actionF34 = d.actionF34;
-        std::vector<HostSyncedAnim::Member> members{{heroActor.get(), d.animClass}};
-        slotCount = size_t(d.guestCount);
-        for (size_t i = 0; i < slotCount; ++i) {
-            const uint32_t ped = pedOfHandle(d.guests[i]);
-            if (ped == 0 || ped == kHeroId) unhosted("a synced move's target that is no ped");
-            slots[i].ped = int(ped);
-            slots[i].joined = false;
-            slots[i].proxy.pedId = ped;
-            slots[i].proxy.real = f->guests->syncPreview(int(ped), d.guestAnim);
-            desc.guests.push_back({ped, d.guestAnim, d.subLocation});
-            members.push_back({&slots[i].proxy, d.guestAnim});
-        }
-        if (slotCount == 0) {
-            absentGuest.pedId = 0;
-            absentGuest.real = nullptr;
-            members.push_back({&absentGuest, 0});
-        }
-        // HeroStateType +0xc8 / +0xd0: the tags 0xfb9900 leaves out. The takes' types leave none out.
         const void* hst = heroStateType();
-        if (f->wam->isA(hst, st::kWamStateSynced) && get<uint32_t>(hst, 0xd0) != 0) unhosted("a HeroStateType that leaves tags off the manager");
-        std::vector<HostSyncedAnim::Tag> tags;
-        for (uint32_t t : kLinkedTags) tags.push_back({t, g().Tag(t), 0});
+        // HeroStateType +0xc8 / +0xd0: the tags 0xfb9900 leaves out (count; the takes' types leave none out).
+        const uint32_t skipped = f->wam->isA(hst, st::kWamStateSynced) ? get<uint32_t>(hst, 0xd0) : 0;
+        mgr.create(mframe(), d, [this](uint32_t t) { return pedOfHandle(t); }, skipped);
         guestClass = d.guestAnim;
-        sync.create(members, desc, tags);
-        syncLive = true;
         manager = kManagerHandle;
         return manager;
     }
@@ -329,8 +271,8 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
             Vec3 LocationPos() override { return m.LocationPos(m.s.location); }
             Vec3 HeroPosition() override { return row(m.f->hero, 3); }
             bool Manager(uint32_t* fbb4) override {
-                if (!m.syncLive) return false;
-                *fbb4 = uint32_t(m.sync.manager().kind);  // +0xbb4
+                if (!m.mgr.live()) return false;
+                *fbb4 = uint32_t(m.mgr.sync().manager().kind);  // +0xbb4
                 return true;
             }
             float AnimTime() override { return m.g().LayerTime(0); }
@@ -345,41 +287,15 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     void MacroSet(uint32_t) override {}  // Ported::macro answers HeroStateMeleeSynced's 0x4000000
     bool TargetInterest(uint32_t) override { return false; }  // a ped has no HeroInterestData
     float TimeInPhase() override { return g().LayerTime(0); }
-    bool Manager() override { return syncLive; }
-    // 0x369f210(m, clock, &disp, &face, 0): the hero's motion this frame from the manager's anchor solve and its participants' clips.
-    void ManagerMotion(Vec3* disp, Vec3* face) override {
-        heroFrame();
-        sync.motion(kHeroId, disp, face, nullptr);
-    }
-    bool ManagerAligned() override { return sync.windowOpen(kHeroId); }  // 0x36a1040
-    bool ManagerGuest4(uint32_t target) override { return sync.allows(pedOfHandle(target), 4); }  // 0x36a0db0
+    bool Manager() override { return mgr.live(); }
+    void ManagerMotion(Vec3* disp, Vec3* face) override { mgr.motion(mframe(), disp, face); }
+    bool ManagerAligned() override { return mgr.aligned(); }
+    bool ManagerGuest4(uint32_t target) override { return mgr.guest4(pedOfHandle(target)); }
     void ManagerRelease(uint32_t target) override {
-        if (syncLive) sync.markPendingJoin(pedOfHandle(target));  // 0x36a10e0
+        if (mgr.live()) mgr.release(pedOfHandle(target));
     }
-    void ManagerGuestFlags(bool b0, bool b1, bool b2) override { sync.guestFlags(b0, b1, b2); }  // 0x16ed4f0
-    void ManagerDetach() override { sync.detach(); }                                              // 0x16ed1b0
-    // One frame of the manager's component (before the state's batches): the guests whose synced reaction started join (Join + Start), the manager
-    // updates, and the placed transform goes to each guest it drives.
-    void syncFrame() {
-        if (!syncLive) return;
-        heroFrame();
-        for (size_t i = 0; i < slotCount; ++i) {
-            Slot& sl = slots[i];
-            if (!sl.joined) {
-                f->guests->syncRefresh(sl.ped);
-                if (SyncedActor* a = f->guests->syncJoin(sl.ped)) {
-                    sl.proxy.real = a;
-                    sync.join(i + 1);
-                    sl.joined = true;
-                }
-            } else if (!f->guests->syncDriven(sl.ped)) {
-                sl.proxy.real = nullptr;  // the reaction ended: the bot is gone from the manager
-            }
-        }
-        sync.update(f->dt);
-        for (size_t i = 0; i < slotCount; ++i)
-            if (slots[i].joined && slots[i].proxy.real) f->guests->syncPlace(slots[i].ped, sync.xformCopyOf(uint32_t(slots[i].ped)));
-    }
+    void ManagerGuestFlags(bool b0, bool b1, bool b2) override { mgr.guestFlags(b0, b1, b2); }
+    void ManagerDetach() override { mgr.detach(); }
     // [cache+0x228] the vertical offset component: answers 0 (as the swing kick's).
     bool VerticalOffset(float* dy) override {
         *dy = 0.0f;
@@ -436,7 +352,7 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     void BaseVf42() override { s.f455 |= 0x80; }
     bool HasCharacter() override { return true; }  // [cache+0x78]: Peter's character component
     void MoverF6f4Zero() override { unhosted("mover +0x6f4 (character kind 4)"); }
-    void ManagerFinisher() override { sync.release(kHeroId); }  // 0x369e170
+    void ManagerFinisher() override { mgr.finisher(); }
     // ---- batch B
     float RateWindowHold() override { return 1.0f; }  // no AnimRateWindowController on the hero
     void RateWindowRelease() override {}
@@ -474,7 +390,7 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     void MeleeEnd() override { f->wam->endMove(); }
     void CombatTargetEnd() override {}
     void ReleaseComp(uint32_t* handle) override {
-        if (manager != 0 && *handle == manager) endManager();
+        if (manager != 0 && *handle == manager) RemoveManager();
         *handle = 0;
     }
 
@@ -574,7 +490,7 @@ void HostMeleeSynced::begin(const MeleeFrame& f, const st::MeleeData& data) {
     m.f = &f;
     m.data = &data;
     m.s = {};
-    m.endManager();
+    m.RemoveManager();
     m.pending.clear();
     m.guestPeds.clear();
     m.guestClass = 0;
@@ -619,7 +535,7 @@ void HostMeleeSynced::step(const MeleeFrame& f) {
     Impl& m = *m_;
     if (!m.live) throw std::logic_error("HostMeleeSynced::step without a melee state");
     m.f = &f;
-    m.syncFrame();
+    m.mgr.frame(m.mframe());
     st::MeleeSyncedFrameA(m.s, m);
     st::MeleeSyncedFrameB(m.s, m);
     st::MeleeSyncedFrameC(m.s, m);
@@ -637,7 +553,8 @@ void HostMeleeSynced::exit(const MeleeFrame& f) {
 
 void HostMeleeSynced::drop() {
     Impl& m = *m_;
-    m.endManager();
+    m.mgr.end(nullptr);  // the frame of the last call is gone: the bots' previews are replaced by their next move's
+    m.manager = 0;
     m.pending.clear();
     m.guestPeds.clear();
     m.guestClass = 0;
