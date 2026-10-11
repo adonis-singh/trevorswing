@@ -86,8 +86,14 @@ void GtaClipSink::setWeights(const float (&weights)[3]) {
     for (int c = 0; c < 3; c++) TASK::SET_ANIM_WEIGHT(ped, pw[c], c, 0, true);
 }
 
+// The scripted animation is the player's secondary task and an AI ped's primary one (TASK_SCRIPTED_ANIMATION on a taken
+// ped): the phase goes to both slots. With the secondary slot alone a bot's clip stayed at its start phase for the
+// whole reaction (session fin-ped-20261011-172518: sent 0.22 .. 0.80, GTA's clip time 0.22 throughout).
 void GtaClipSink::setTimes(const float (&phases)[3]) {
-    for (int c = 0; c < 3; c++) TASK::SET_ANIM_PHASE(ped, phases[c], c, true);
+    for (int c = 0; c < 3; c++) {
+        TASK::SET_ANIM_PHASE(ped, phases[c], c, true);
+        TASK::SET_ANIM_PHASE(ped, phases[c], c, false);
+    }
 }
 
 void GtaClipSink::setRate(float rate) {
