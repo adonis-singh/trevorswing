@@ -15,3 +15,8 @@ add_test(NAME anim_impact_replay COMMAND anim_impact_replay ${TS_RECORDINGS_DIR}
 # Oracle: the AnimImpactEventManager fire 0xaf8cb0 (no-target hit, impact hits, gate 0xaf9be0, damage request 0xaf55e0, 0xaf7280) from Spider-Man2.exe vs the port (needs the game files).
 difftest(anim_impact_oracle anim_impact_oracle.cpp)
 target_link_libraries(anim_impact_oracle PRIVATE swingoracle)
+
+# Replay: the fire 0xaf8cb0 and its hits 0xaf9be0 / 0xaf55e0 / 0xaf61f0 on the finisher take (re/specs/enemyreact/finisher_impact.spec).
+add_executable(finisher_impact_replay finisher_impact_replay.cpp)
+target_link_libraries(finisher_impact_replay PRIVATE msm2port tsrec)
+add_test(NAME finisher_impact_replay COMMAND finisher_impact_replay ${TS_RECORDINGS_DIR} dev/finisher-5)

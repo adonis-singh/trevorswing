@@ -3,6 +3,7 @@
 
 #include "actor_events.h"
 
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -214,11 +215,13 @@ struct HostWam::Impact final : msm2::animimpact::Env {
     uint32_t MoveF2a4(uint32_t h) override { return Get<uint32_t>(mv(h).def, 0x2a4); }
     uint8_t MoveF2c2(uint32_t h) override { return mv(h).def[0x2c2]; }
     bool ClipPlaying(uint32_t clip) override { return o.hero_.currentOf(clip) != nullptr; }
-    float ClipTime(uint32_t clip, float dt) override {
+    bool ClipTime(uint32_t clip, float dt, float* t) override {
         const msm2::animgraph::Instance* in = o.hero_.currentOf(clip);
+        if (!in) return false;
         float a = dt * 0.1f * in->rate;  // [0x993a0c8] 0.1
         a = a < 0.01f ? a : 0.01f;       // vminss 0x3c23d70a
-        return a + in->duration * in->phase;
+        *t = a + in->duration * in->phase;
+        return true;
     }
     std::vector<float> ImpactTimes(uint32_t clip) override {
         const uint32_t h = o.hero_.probeAnim(clip);
@@ -232,13 +235,111 @@ struct HostWam::Impact final : msm2::animimpact::Env {
         o.hero_.releaseAnim(h);
         return v;
     }
-    // STAND-IN for the synced branch of 0xaf61f0: the hero has no SyncedAnimManagerGame (0xc24eb60), so its sync
-    // target, joint and gate 0xaf9be0 are not asked; the impact lands (the caller's +0x1164 = 2). The ped's hit is the
-    // melee manager's (0x10b7ff0 on the move's damage event: HostWam::deliverDamage, World::hitPed).
-    // The synced hit's 0xaf67c0 runs ApplySounds 0xaf6ac0 (HostWam::impactSound); its hit pause and effects do not
-    // run (anim_impact.cpp).
-    void SyncedImpact(uint32_t i) override { o.impactSound(i); }
     [[noreturn]] void Unhosted(const char* what) override { notHosted(what); }
+
+    // ---- the target hit (round three; docs/log/claude-finisher.md "Round three"). STAND-INS, each named where it is given.
+    using Obj = const uint8_t*;
+    // The impact records' SyncedAnimImpactDataHero payloads (0xf8 bytes: +0x28 DamageDuration, +0x38 HitPauseDuration, +0x3c
+    // NoSound, +0x40 ImpactJoint, +0xe8 DamageAmountWeight) built from the clip's impact events, the fields the event lacks at
+    // the guessed class defaults (hit pause -1: the manager's +0x1174 then, weight 1). Cached per clip.
+    uint32_t dataClip = 0;
+    std::vector<std::array<uint8_t, 0xf8>> data;
+    void loadData() {
+        const uint32_t clip = Get<uint32_t>(o.impact_->data(), 0x1170);
+        if (dataClip == clip && !data.empty()) return;
+        dataClip = clip;
+        data.clear();
+        const uint32_t h = o.hero_.probeAnim(clip);
+        const auto events = o.hero_.animEventData(h, msm2::animimpact::kImpactEvent);
+        o.hero_.releaseAnim(h);
+        for (const auto& ev : events) {
+            std::array<uint8_t, 0xf8> d{};
+            Put<float>(d.data(), 0x38, -1.0f);
+            Put<float>(d.data(), 0xe8, 1.0f);
+            for (const auto& [name, value] : ev) {
+                switch (name) {
+                    case 0xdd944989: Put<uint32_t>(d.data(), 0x28, value); break;  // DamageDuration
+                    case 0x04e7e2a7: Put<uint32_t>(d.data(), 0x38, value); break;  // HitPauseDuration
+                    case 0x41c02dec: Put<uint32_t>(d.data(), 0x3c, value); break;  // NoSound
+                    case 0xb5c2190b: Put<uint32_t>(d.data(), 0x40, value); break;  // ImpactJoint
+                    case 0x28ceb0a8: Put<uint32_t>(d.data(), 0xe8, value); break;  // DamageAmountWeight
+                }
+            }
+            data.push_back(d);
+        }
+    }
+    Obj ImpactData(uint32_t i) override {
+        loadData();
+        return i < data.size() ? data[i].data() : nullptr;
+    }
+    // STAND-IN (guess): the record's +0x138 is the participant index in the synced manager; dev/finisher-5's impact had 1 (the
+    // guest); every impact of the host's clip has it.
+    uint32_t SyncIndex(uint32_t i) override {
+        loadData();
+        return i < data.size() ? 1u : 0u;
+    }
+    // [def +0x268 +0x28]: the move's DamageApplicationType object when it IsA the type (the real object of the asset).
+    Obj MoveState(uint32_t move, uint32_t typeHash) override {
+        const void* app = Get<const void*>(mv(move).def, 0x290);
+        return app && o.isA(app, typeHash) ? static_cast<Obj>(app) : nullptr;
+    }
+    // STAND-IN: the SyncedAnimManagerGame (0xc24eb60) as a byte image with what 0xaf9be0 / 0xaf61f0 / 0xaf55e0 read: the
+    // participants' handles (slot k at +0x344 * k + 0x4c: 0 the hero, 1 the move's first target), their flags (+0x38c) 0, and
+    // +0xba4, +0xbbc 0. The host's synced melee (HostMeleeSynced, MeleeGuests) is not this component.
+    std::array<uint8_t, 0x1000> sync{};
+    Obj HeroComponent(uint32_t cls) override {
+        if (cls != 0xc24eb60) return nullptr;  // 0xb223f20 and the melee damage component 0xb216130: absent (STAND-IN)
+        sync.fill(0);
+        Put<uint32_t>(sync.data(), 0x4c, kHeroHandle);
+        Put<uint32_t>(sync.data(), 0x344 + 0x4c, Get<uint32_t>(o.impact_->data(), 0x1154));
+        return sync.data();
+    }
+    Obj HeroActor() override { return reinterpret_cast<Obj>(o.actors_[0].get()); }
+    uint32_t HeroHandle() override { return kHeroHandle; }
+    const float* HeroPosition() override { return &o.actors_[0]->transform.m.r[3].x; }
+    Obj Resolve(uint32_t handle) override { return reinterpret_cast<Obj>(o.actor(handle)); }
+    const float* ActorPosition(Obj a) override { return &reinterpret_cast<const Actor*>(a)->transform.m.r[3].x; }
+    float StateDt() override { return o.dt_; }
+    bool ClipFields(uint32_t clip, float* rate, float* time) override {
+        const msm2::animgraph::Instance* in = o.hero_.currentOf(clip);
+        if (!in) return false;
+        *rate = in->rate;
+        *time = in->duration * in->phase;
+        return true;
+    }
+    // STAND-IN: the hero graph's other object (mgr +0x50) is absent.
+    bool GraphHandle(uint32_t) override { return false; }
+    bool GraphTime(float* t) override {  // 0x28cc750(graph, 0): the clip's time (STAND-IN: the playing impact clip's)
+        const msm2::animgraph::Instance* in = o.hero_.currentOf(Get<uint32_t>(o.impact_->data(), 0x1170));
+        if (!in) return false;
+        *t = in->duration * in->phase;
+        return true;
+    }
+    // STAND-IN: the participants stand at their anchors: the gate's offset, the sync points and the weight are 0, so the
+    // range gate 0xaf9be0 passes (the ped's place comes from MeleeGuests' anchor, not from this component).
+    bool SyncedA(Obj) override { return false; }
+    bool SyncedB(Obj, uint32_t, uint32_t) override { return false; }
+    uint32_t SyncedParticipant(Obj sm, uint32_t index) override { return Get<uint32_t>(sm, 0x344 * size_t(index) + 0x4c); }
+    void SyncedPoint(Obj, uint32_t, float out[3]) override { out[0] = out[1] = out[2] = 0.0f; }
+    void SyncedOffset(Obj, uint32_t, const float*, const float[3], float out[3]) override { out[0] = out[1] = out[2] = 0.0f; }
+    float SyncedWeight(Obj, uint32_t) override { return 0.0f; }
+    void SendAttackFailed(const uint8_t*, uint32_t, uint32_t) override { ++o.attackFailed_; }
+    // The damage request: STAND-IN. MSM2's DamageRequest (constructor 0x39ec8b0, the melee damage component's fields 0xfb8d00,
+    // the hit effect 0x3409b40, the properties 0x3425e70) reaches the target's health and hit reaction; the host has the
+    // request's bytes only as far as the port writes them (zeros elsewhere) and delivers the move's packet for that ped
+    // (SendRequest). The properties, the hit effect (particles, camera), the target's nudges and the damage defaults are not run.
+    void NewRequest(uint8_t* req) override { std::memset(req, 0, msm2::animimpact::kRequestSize); }
+    void SetProperty(uint8_t*, uint32_t, const void*, uint32_t) override {}
+    void MoveDamage(Obj, uint8_t*, uint32_t, int32_t) override {}
+    void HitEffect(uint32_t, const float[3], const float[3], const float[3], uint8_t*) override {}
+    void SendRequest(uint8_t* req, int32_t code, int32_t impact, Obj target) override { o.requestSent(req, code, impact, target); }
+    uint32_t JointHash(int32_t) override { return 0; }
+    bool JointPosition(uint32_t, float[3]) override { return false; }  // STAND-IN: the hero's joints (the hit effect's place only)
+    void Special1157e70(Obj, uint32_t) override {}
+    bool TargetVf20A(Obj) override { return false; }
+    bool TargetVf20B(Obj) override { return false; }
+    bool TargetBehavior(Obj) override { return false; }
+    void TargetImpact(Obj) override {}
 };
 
 // AnimImpactEventManager::ApplySounds 0xaf6ac0(c, i, victim): the impact data (the clip's i-th SyncedAnimImpactEvent)
@@ -265,6 +366,20 @@ void HostWam::impactSound(uint32_t i) {
         c[0x1189] |= 8;
     }
     sendImpactSound(std::move(s));
+}
+
+// The impact component's damage request (0xaf55e0's send): a request the port built (+0x150 = 3, an attacker and a synced state
+// type) is the move's hit on the target. STAND-IN: the packet delivered is the one the move's start sent that ped (the kill of
+// the finisher: kKill | kForceReact); the ped's reaction and its death are the existing path's (MeleeGuests / HostEnemies at the
+// impact), so requestHits() is the record of what MSM2 would have damaged, taken by tests and the log. An impact (>= 0) plays
+// its sound (ApplySounds 0xaf6ac0, MSM2's hit confirmation 0xaf67c0).
+void HostWam::requestSent(const uint8_t* req, int32_t code, int32_t impact, const uint8_t* target) {
+    if (Get<uint32_t>(req, 0x150) != 3 || !target) return;
+    const Actor* a = reinterpret_cast<const Actor*>(target);
+    if (!a->ped) return;
+    for (const WamHit& h : moveHits_)
+        if (h.ped == a->ped) requestHits_.push_back({h.ped, h.packet, code, impact});
+    if (impact >= 0) impactSound(uint32_t(impact));
 }
 
 void HostWam::impactWindow() {
@@ -1201,6 +1316,8 @@ void HostWam::frame(double inputNow, double now, float dt, std::vector<WorldPed>
         a->info = p;
         a->transform.m = p.m;
         a->transform.scale = {1.0f, 1.0f, 1.0f};
+        // The transform's +0x44: the bounds centre's height above the feet (the hit position of the impact component, 0xaf55e0).
+        Put<float>(reinterpret_cast<uint8_t*>(&a->transform), 0x44, p.ragdoll && !p.inAir ? kPedBoundsDown : kPedBoundsStanding);
         a->xf = &a->transform;
         const uint32_t f = PedTargetFlags(p);
         Put<uint32_t>(a->wamTarget, 0x108, f);
@@ -1275,7 +1392,10 @@ const WorldPed* HostWam::pedInfo(uint64_t a) const {
 
 bool HostWam::start(uint32_t move, uint32_t flags) {
     startHits_.clear();
-    return ml::StartMove(mgr_, move, flags, *melee_);
+    const bool r = ml::StartMove(mgr_, move, flags, *melee_);
+    moveHits_ = startHits_;
+    requestHits_.clear();
+    return r;
 }
 
 void HostWam::deliverDamage() {

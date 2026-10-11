@@ -651,8 +651,9 @@ int main(int argc, char** argv) {
     }
     for (uint32_t t = 0; t < 12; t++) {
       float* p = reinterpret_cast<float*>(g_m + 0x10a8 + 12 * size_t(t));
-      if (r.chance(55)) p[0] = p[1] = p[2] = r.chance(10) ? __builtin_bit_cast(float, 0x7fc00000u) : 0.0f;
-      else for (int a = 0; a < 3; a++) p[a] = r.uni(-1.0f, 1.0f);
+      if (r.chance(45)) p[0] = p[1] = p[2] = r.chance(10) ? __builtin_bit_cast(float, 0x7fc00000u) : 0.0f;
+      else
+        for (int a = 0; a < 3; a++) p[a] = r.chance(25) ? (r.chance(30) ? -0.0f : 0.0f) : r.uni(-1.0f, 1.0f);  // also partly zero
     }
     std::memcpy(comp.data(), g_m, ai::kSize);
     const float dt = r.chance(80) ? r.uni(0.0f, 0.05f) : r.f(0.1f);

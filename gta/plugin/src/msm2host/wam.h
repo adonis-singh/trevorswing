@@ -9,6 +9,13 @@
 //
 // The MSM2 objects keep their byte layouts. Answers that come from MSM2 systems the host does not have are named
 // where they are given (wam.cpp); calls no recording reached throw.
+//
+// STAND-INS of the impact component's target hit (round three of the active finisher, docs/log/claude-finisher.md): the
+// SyncedAnimManagerGame is a byte image of two participants (hero, first target) whose gate/offset/weight answers put the
+// participants at their anchors (the range gate 0xaf9be0 passes); the impact records' payloads come from the clip's events
+// with guessed defaults and sync index 1; the DamageRequest is a zeroed image the port fills (no 0xfb8d00 defaults, no hit
+// effect, no properties, no target nudges 0x42dee0 / 0x5ea5b0 / BehaviorHost / 0xc248be0) and its send records the move's
+// packet for that ped (requestHits()) instead of damaging; a move with a special state type (0xb6f463c9) still throws.
 #pragma once
 #include <cstdint>
 #include <memory>
@@ -163,8 +170,18 @@ public:
     // The hero's AnimImpactEventManager (0xae905c0, msm2/anim_impact.h): 0xaf7d50(c, 1); its words as MeleeImpact
     // (false without); its image (null without).
     void impactWindow();
-    // AnimImpactEventManager::ApplySounds 0xaf6ac0 for the impact component's impact i (Impact::SyncedImpact).
+    // AnimImpactEventManager::ApplySounds 0xaf6ac0 for the impact component's impact i (HostWam::requestSent).
     void impactSound(uint32_t i);
+    // The damage requests the impact component sent (the move's packet for the target ped, with the request's code (1 the
+    // no-target hit, 2 an impact) and the impact index, -1 for none): since the last start().
+    struct RequestHit {
+        int ped;
+        msm2::melee::DamagePacket packet;
+        int32_t code, impact;
+    };
+    const std::vector<RequestHit>& requestHits() const { return requestHits_; }
+    uint32_t attackFailed() const { return attackFailed_; }
+    void requestSent(const uint8_t* req, int32_t code, int32_t impact, const uint8_t* target);
     bool impact(msm2::state::MeleeImpact* out);
     const uint8_t* impactComponent() const { return impact_ ? impact_->data() : nullptr; }
 
@@ -207,6 +224,9 @@ private:
     uint32_t impactHandle_ = 0, impactSerial_ = 0;
     std::vector<WamHit> hits_;
     std::vector<WamHit> startHits_;
+    std::vector<WamHit> moveHits_;          // the packets the current move's start sent (a copy of startHits_)
+    std::vector<RequestHit> requestHits_;
+    uint32_t attackFailed_ = 0;
     PickLog pickLog_;
     bool delivering_ = false;  // inside deliverDamage (0x10b7ff0): its packets are the peds' hits
     double now_ = 0, inputNow_ = 0;

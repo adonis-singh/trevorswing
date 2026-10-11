@@ -31,7 +31,7 @@ struct ReplayEnv : ai::Env {
   // The takes of anim_impact.spec have no target impacts (kinds 2, 5, 6); finisher_impact_replay replays those.
   [[noreturn]] static void none() { throw std::runtime_error("anim_impact_replay: the takes have no target impacts"); }
   Obj ImpactData(uint32_t) override { none(); }
-  uint32_t SyncIndex(uint32_t) override { none(); }
+  uint32_t SyncIndex(uint32_t i) override { return at<uint32_t>(post, 0x190 + 0x158 * size_t(i)); }  // the record's +0x138, unchanged by a fire
   Obj MoveState(uint32_t, uint32_t) override { none(); }
   Obj HeroComponent(uint32_t) override { none(); }
   Obj HeroActor() override { none(); }

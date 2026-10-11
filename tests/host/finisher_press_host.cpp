@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "msm2/anim_impact.h"
 #include "msm2/finisher.h"
 #include "msm2/melee_manager.h"
 #include "msm2/melee_transition.h"
@@ -78,16 +79,27 @@ struct FakeHero final : WamHero {
     msm2::hunter::HunterEngine& hunterEngine() override { return engine; }
     bool swingAttachPoint(const Vec3&) override { return false; }
     uint32_t* rng() override { return rngState; }
-    uint32_t currentAnim() override { return 0; }
-    uint32_t probeAnim(uint32_t) override { return 0; }
+    // The finisher's clip as dev/finisher-5 recorded it (docs/log/claude-finisher.md "Round three"): 0x60e0258e, one impact event at
+    // 1.3839 s, NoTargetTime 0.25004 s, no trail event; the test sets the clip's phase each frame (clipOn).
+    static constexpr uint32_t kClip = 0x60e0258e;
+    static constexpr float kImpactTime = 1.3839424f, kNoTargetTime = 0.2500445f, kDuration = 1.8f;
+    bool clipOn = false;
+    msm2::animgraph::Instance clip{};
+    uint32_t currentAnim() override { return clipOn ? 1 : 0; }
+    uint32_t probeAnim(uint32_t) override { return clipOn ? 1 : 0; }
     void releaseAnim(uint32_t) override {}
     float animDuration(uint32_t) override { return 1.0f; }
-    uint32_t animClass(uint32_t) override { return 0; }
-    float animEvent(uint32_t, uint32_t) override { return -1.0f; }
+    uint32_t animClass(uint32_t) override { return clipOn ? kClip : 0; }
+    float animEvent(uint32_t, uint32_t hash) override { return clipOn && hash == msm2::animimpact::kNoTargetTime ? kNoTargetTime : -1.0f; }
     float animParam(uint32_t) override { return 0.0f; }
-    std::vector<float> animEvents(uint32_t, uint32_t) override { return {}; }
-    std::vector<std::vector<std::pair<uint32_t, uint32_t>>> animEventData(uint32_t, uint32_t) override { return {}; }
-    const msm2::animgraph::Instance* currentOf(uint32_t) override { return nullptr; }
+    std::vector<float> animEvents(uint32_t, uint32_t hash) override {
+        return clipOn && hash == msm2::animimpact::kImpactEvent ? std::vector<float>{kImpactTime} : std::vector<float>{};
+    }
+    std::vector<std::vector<std::pair<uint32_t, uint32_t>>> animEventData(uint32_t, uint32_t hash) override {
+        using Data = std::vector<std::vector<std::pair<uint32_t, uint32_t>>>;
+        return clipOn && hash == msm2::animimpact::kImpactEvent ? Data{{}} : Data{};
+    }
+    const msm2::animgraph::Instance* currentOf(uint32_t) override { return clipOn ? &clip : nullptr; }
     bool macro(uint32_t) override { return false; }
     const uint8_t* beamIdle() override { return nullptr; }
     bool wallGrasp() override { return false; }
@@ -283,6 +295,66 @@ void Scenario(const char* const* argv) {
         r.fillBars(3);
         const Pick p = Press(r, b, 12);
         Check(!p.found || !IsFinisher(p.name), b == kY ? "Y alone: no finisher" : "B alone: no finisher");
+    }
+    // 7. The impact path of the move: the clip runs through its NoTargetTime and its impact; the impact component's damage
+    // requests reach the ped as the move's kill packet (round three: Component::Fire, the gate, the damage request).
+    {
+        Rig r(argv);
+        r.fillBars(3);
+        const Pick p = Press(r, kY | kB, 12);
+        r.hero.clipOn = true;
+        r.hero.clip.rate = 1.0f;
+        r.hero.clip.duration = FakeHero::kDuration;
+        r.hero.clip.phase = 0.0f;
+        const bool started = p.found && r.wam.start(p.move, 0);  // flags 0: the anim damage (the impact component) starts
+        Check(started, "the finisher starts with its impact component (flags 0)");
+        const auto sent = r.wam.takeStartHits();
+        const uint8_t* c = r.wam.impactComponent();
+        Check(c != nullptr, "the move added the AnimImpactEventManager");
+        auto u32 = [&](size_t o) { uint32_t v; std::memcpy(&v, c + o, 4); return v; };
+        auto f32 = [&](size_t o) { float v; std::memcpy(&v, c + o, 4); return v; };
+        if (c) {
+            std::printf("      impact component: kind %d, %u impact(s), first at %g s, NoTargetTime %g s, targets %u\n", int32_t(u32(0x1168)), u32(0x1150),
+                        f32(0x1078), f32(0x1178), u32(0x115c));
+            Check(int32_t(u32(0x1168)) == 2 && u32(0x1150) == 1 && std::fabs(f32(0x1178) - FakeHero::kNoTargetTime) < 1e-6f,
+                  "kind 2 (synced with a target), one impact, the NoTargetTime kept (it is before the impact)");
+        }
+        bool threw = false;
+        std::string what;
+        std::vector<std::pair<int, int>> codes;  // (code, impact) as the requests came
+        float firstAt = -1, secondAt = -1;
+        try {
+            for (int f = 0; f < 130; ++f) {  // 2.17 s of the clip
+                r.hero.clip.phase = (float(f) * kDt) / FakeHero::kDuration;
+                r.frame(0);
+                const auto& rh = r.wam.requestHits();
+                while (codes.size() < rh.size()) {
+                    codes.push_back({rh[codes.size()].code, rh[codes.size()].impact});
+                    (codes.size() == 1 ? firstAt : secondAt) = float(f) * kDt;
+                }
+            }
+        } catch (const std::exception& e) {
+            threw = true;
+            what = e.what();
+        }
+        if (threw) std::printf("      exception: %s\n", what.c_str());
+        Check(!threw, "the clip runs through its NoTargetTime and impact without an exception");
+        const auto& rh = r.wam.requestHits();
+        std::printf("      %zu damage request(s) to the ped: first at %.3f s, second at %.3f s\n", rh.size(), firstAt, secondAt);
+        Check(rh.size() == 2, "two damage requests: the no-target hit and the impact");
+        if (rh.size() == 2) {
+            Check(rh[0].code == 1 && rh[0].impact == -1, "the first is the no-target hit (code 1, no impact)");
+            Check(rh[1].code == 2 && rh[1].impact == 0, "the second is the impact (code 2, impact 0)");
+            Check(firstAt >= FakeHero::kNoTargetTime - kDt && firstAt <= FakeHero::kNoTargetTime + 2 * kDt, "the no-target hit at the clip's NoTargetTime");
+            Check(secondAt >= FakeHero::kImpactTime - kDt && secondAt <= FakeHero::kImpactTime + 2 * kDt, "the impact at the clip's impact time");
+            for (const auto& h : rh) {
+                Check(h.ped == 7 && (h.packet.requestFlags & msm2::melee::kKill) != 0, "the request carries the ped's kill packet (kKill)");
+            }
+        }
+        Check(c && int32_t(u32(0x1164)) == 2 && u32(0x1178) == 0xbf800000u && c[0x1138] == 1,
+              "the component ends with hit result 2, the no-target time spent and the impact fired");
+        Check(r.wam.attackFailed() == 0, "no AttackFailedEvent");
+        (void)sent;
     }
     // 6. A hit rewards focus: the install's Energies.MeleeDefault, and DefaultKill for a kill.
     {
