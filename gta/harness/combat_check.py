@@ -123,6 +123,8 @@ def main() -> None:
         for f in shots:
             f.unlink()
         print("sheet:", out / "combat_sheet.jpg")
+    if veh:
+        g.send(f"delete {veh}")  # a kept game's next session starts without the wreck
     fatal = any("fatal" in e for e in events)
     g.send("one_hit 1")
     for e in peds + ([veh] if veh else []):

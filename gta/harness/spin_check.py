@@ -37,6 +37,8 @@ def main() -> None:
     time.sleep(1.5)
     before = int(g.parse(g.send("web_spin"))["spins"])
     if a.pad:
+        g.send("swing_own")  # MSM2 mode back on after the placement's hold
+        time.sleep(1.0)
         g.send("pad buttons=Y")
         time.sleep(0.8)
         g.send("pad off")
@@ -61,6 +63,7 @@ def main() -> None:
     for f in shots:
         f.unlink()
     print("sheet:", out / "spin_sheet.jpg")
+    g.send(f"delete {veh}")  # a kept game's next session starts without the wreck
     raise SystemExit(0 if spins == 1 and dists[-1] > 20 else 1)
 
 
