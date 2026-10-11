@@ -78,7 +78,7 @@ void WgVf20(uint8_t* p, const uint8_t* msg, WgvEnv& env) {
   OrQ(ev, 8, 0x80000);
   OrQ(ev, 0x18, 0x80000);
   const uint8_t* cache = ld<const uint8_t*>(p, 0xf0);
-  uint8_t* mgr = ld<uint8_t*>(cache, 0x308) ? const_cast<uint8_t*>(ld<const uint8_t*>(cache, 0x308)) : nullptr;
+  uint8_t* mgr = const_cast<uint8_t*>(ld<const uint8_t*>(cache, 0x308));
   if (!mgr) mgr = env.AddComponent(ld<const uint8_t*>(p, 0x10), kMarkerHolder);
   env.Call_f18880(mgr, id);
 }
@@ -140,10 +140,7 @@ bool WgVfE0(const uint8_t* p, const uint8_t* o, const WgvGlobals& g) {
 // vf29 +0xe8 0x12b1730
 void WgVfE8(uint8_t* p, const WgvGlobals& g, WgvEnv& env) {
   if (!(p[0x2ec] & 1)) env.SelfVf120(p);  // the base's 0x12a6060 is a tail call of vf +0x120
-  if (g.noPerkDebug) {
-    const uint8_t f = p[0x2ed];
-    if (f & 0x80) p[0x2ed] = f & 0x7f;
-  }
+  if (g.noPerkDebug) p[0x2ed] &= 0x7f;  // the code tests the sign bit first and clears it
 }
 
 // vf31 +0xf8 0x12b17c0: the hit test of the line event i: the reaction event to the target (the camera hit pause, the attack record, kinds 0xd / 0x11 the knock-back message).
