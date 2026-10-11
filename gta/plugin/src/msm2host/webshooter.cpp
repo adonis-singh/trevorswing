@@ -341,21 +341,61 @@ struct HostWebShooter::Impl {
         bool TmIdle(bool a, uint32_t b) override {
             return o.f->hooks->idle({false, false, false, a, b, nullptr, 1.0f, false, true, false, false, 0.0f, false});
         }
-        // The batches' Action / Update messages to the graph (the aim's pitch and yaw blend): not sent, the host
-        // sends no state messages (air.cpp's aim message is the same stand-in).
+        // The batches' messages: the Update message (batch B: the aim's yaw 0x3cb31d7d and pitch 0x3ecc7218) goes to
+        // the processor's vf15 0x1371660, which sets the graph's blend variables. The Action message (batch A: the
+        // actor's forward and the graph's aim) has no reader on the host: its fields are not kept.
+        float yaw = 0, pitch = 0;
+        bool hasYaw = false, hasPitch = false;
         bool ActorTransform(Mat4*, float*) override { return false; }
         Vec3 GraphAim() override { return {}; }
-        void MessageBegin() override {}
-        uint32_t MessageIndex(uint32_t) override { return 0xffffffff; }
-        void MessageSet(uint32_t, const void*, uint32_t) override {}
-        void MessageSend() override {}
+        void MessageBegin() override { hasYaw = hasPitch = false; }
+        uint32_t MessageIndex(uint32_t hash) override { return hash; }
+        void MessageSet(uint32_t index, const void* data, uint32_t size) override {
+            if (size != 4) return;
+            if (index == 0x3cb31d7d) std::memcpy(&yaw, data, 4), hasYaw = true;
+            if (index == 0x3ecc7218) std::memcpy(&pitch, data, 4), hasPitch = true;
+        }
+        void MessageSend() override {
+            struct Msg final : st::StationaryProcMsgEnv {
+                LocalEnv& l;
+                explicit Msg(LocalEnv& e) : l(e) {}
+                void BaseMessage() override {}
+                bool MessageFloat(uint32_t hash, float* out) override {
+                    if (hash == 0x3ecc7218 && l.hasPitch) return *out = l.pitch, true;
+                    if (hash == 0x3cb31d7d && l.hasYaw) return *out = l.yaw, true;
+                    return false;
+                }
+                void SetGraphVar(uint32_t var, float v) override { l.o.g().SetVar(var, v); }
+            } msg(*this);
+            st::StationaryProcMessage(msg);
+        }
         double ManagerTime() override { return o.f->now; }
         void TrackerPrep() override {}
-        float TrackerVf58() override { return 0.0f; }
-        float TrackerVf50() override { return 0.0f; }
+        // [cache+0x118] vf +0x58 / +0x50 (the aim tracker's yaw and pitch, not ported): STAND-IN, the angles of the
+        // direction from the hero's chest to the aim point in the actor's frame.
+        Vec3 aimLocal() {
+            const Vec3 h = o.heroPos();
+            const Vec3 d = o.aimPoint(o.rangedTarget()) - Vec3{h.x, h.y + 1.3f, h.z};
+            return {dot(d, row(o.f->hero, 0)), dot(d, row(o.f->hero, 1)), dot(d, row(o.f->hero, 2))};
+        }
+        float TrackerVf58() override {
+            const Vec3 l = aimLocal();
+            return std::atan2(l.x, l.z);
+        }
+        float TrackerVf50() override {
+            const Vec3 l = aimLocal();
+            return std::atan2(l.y, std::hypot(l.x, l.z));
+        }
         void GraphCall28ce350() override {}
         void DriverTail() override {}
     };
+
+    // STAND-IN (webshooter.h): HeroWeaponStateFiring's entry, its shot kFireFrames later.
+    void startFiring() {
+        firing = firingPending = true;
+        firingEntered = f->now;
+        fireIn = kFireFrames;
+    }
 
     // STAND-IN (webshooter.h): the shot's creation, at the firing hand toward the aim point.
     void fire() {
@@ -444,10 +484,16 @@ void HostWebShooter::weapon(const WebShooterFrame& f) {
     const bool pressed = f.fireDown && !m.wasDown;
     m.wasDown = f.fireDown;
     if (pressed && m.ammo >= 1.0f && m.fireIn < 0) {
-        m.mgr.slot = 0;
-        m.mgr.kind = 1;
-        m.mgr.handle = kWeaponHandle;
-        m.mgr.mode = 3;
+        if (m.active) {
+            // HeroWeaponStateFiring again inside the hero's fire state (dev/webshot-3: three Firing entries under
+            // one HeroStateStationaryFire).
+            m.startFiring();
+        } else {
+            m.mgr.slot = 0;
+            m.mgr.kind = 1;
+            m.mgr.handle = kWeaponHandle;
+            m.mgr.mode = 3;
+        }
     } else if (!m.active) {
         m.mgr.kind = 0;  // a press no state took this frame is dropped
     }
@@ -479,10 +525,7 @@ void HostWebShooter::enter(const WebShooterFrame& f) {
     st::StationaryLocalInit(m.local, le);
     st::StationaryLocalOnEnter(m.local, req, le);
     reinterpret_cast<uint8_t*>(&m.local)[0x25] = 1;
-    // STAND-IN (webshooter.h): HeroWeaponStateFiring's entry in the same frame, its shot kFireFrames later.
-    m.firing = m.firingPending = true;
-    m.firingEntered = f.now;
-    m.fireIn = kFireFrames;
+    m.startFiring();
 }
 
 bool HostWebShooter::check(const WebShooterFrame& f) {
