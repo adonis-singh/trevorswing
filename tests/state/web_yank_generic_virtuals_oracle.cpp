@@ -117,7 +117,7 @@ void* find(uint32_t path, const void* cls) {
 MSABI void* s_find1(void*, const void* cls) { return find(1, cls); }
 MSABI void* s_find2(void*, const void* cls) { return find(2, cls); }
 MSABI uint32_t* s_locEntity(void* loc, uint32_t* out) { return val(kLocEntity), val(key(loc)), *out = handleFor(uint32_t(key(loc)) + 0x55), out; }
-MSABI void* s_cfg(void* h) { return val(kCfg), val(uint8_t(h == c.w.cache + 0x3f0)), c.w.cfg; }
+MSABI void* s_cfg(void* h) { return val(kCfg), val(uint8_t(h == c.w.cache + 0x3f0)), c.w.cfg; }  // [cache+0x178] points at cache + 0x3f0
 MSABI const float* s_actorPos(void* self) { return val(kActorPos), val(key(self)), reinterpret_cast<float*>(c.w.posSelf); }
 MSABI const float* s_entPos(void* e) { return val(kEntPos), val(entCode(e)), reinterpret_cast<float*>(c.w.posEnt[entCode(e) & 3]); }
 MSABI void* s_resolve(const uint32_t* h) { return val(kResolve), val(*h), hobjFor(*h); }
@@ -210,7 +210,7 @@ struct Port final : WgvEnv {
     return c.hasComp ? c.w.comp : nullptr;
   }
   uint32_t LocEntityAt(const uint8_t* self, size_t off) override { return val(kLocEntity), val(key(self, off)), handleFor(uint32_t(key(self, off)) + 0x55); }
-  const uint8_t* HeroConfig(const uint8_t*) override { return val(kCfg), val(uint8_t(1)), c.w.cfg; }
+  const uint8_t* HeroConfig(const uint8_t* cache) override { return val(kCfg), val(uint8_t(cache == c.w.cache)), c.w.cfg; }
   Vec3 ActorPosition(const uint8_t* self) override {
     val(kActorPos), val(key(self));
     Vec3 v;
