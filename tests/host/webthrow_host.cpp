@@ -177,6 +177,8 @@ struct Result {
                               // vertical from 0.55 m under it to the neck 1.5 m over it: the lines end at its bounds centre and its neck)
     int heldAfter = 0;        // held ropes in the last frame
     int throwRopeFrames = 0, throwMaxRopes = 0, throwFirstRope = -1, throwLastRope = -1;  // the same for synced_throw (the kick throw's own web line manager)
+    // The camera (Output::camera) against the hero through web_line_fire and synced_throw: the nearest and farthest it is, its largest step in a frame.
+    float camNear = 1e9f, camFar = 0.0f, camStep = 0.0f;
     std::string sequence() const {
         std::string s;
         for (const auto& [n, f] : states) s += (s.empty() ? "" : ", ") + n + " " + std::to_string(f);
@@ -205,6 +207,7 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
     traversal->enter(seed, world);
     Observed observed{seed.pos, seed.vel};
     std::string last;
+    Vec3 lastCam{};
     for (int f = 0; f < sc.frames; ++f) {
         Pad pad;
         if (f >= 60 && f < 60 + sc.yFrames) {
@@ -221,6 +224,15 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             break;
         }
         observed = {out.pos, out.vel};
+        {
+            const Vec3 c{out.camera.r[3].x, out.camera.r[3].y, out.camera.r[3].z};
+            if (std::strcmp(out.state, "web_line_fire") == 0 || std::strcmp(out.state, "synced_throw") == 0) {
+                const float d = std::sqrt((c.x - out.pos.x) * (c.x - out.pos.x) + (c.y - out.pos.y) * (c.y - out.pos.y) + (c.z - out.pos.z) * (c.z - out.pos.z));
+                r.camNear = std::min(r.camNear, d), r.camFar = std::max(r.camFar, d);
+                r.camStep = std::max(r.camStep, std::sqrt((c.x - lastCam.x) * (c.x - lastCam.x) + (c.y - lastCam.y) * (c.y - lastCam.y) + (c.z - lastCam.z) * (c.z - lastCam.z)));
+            }
+            lastCam = c;
+        }
         if (last != out.state) {
             last = out.state;
             r.states.emplace_back(last, 0);
@@ -327,6 +339,18 @@ int main(int argc, char** argv) {
         take.dt = 2.0113f / 120.0f;
         const Result t = Run(argv, w2, take);
         Check(!t.threw && t.frames("synced_throw") == 120, "Y alone, unarmed, the take's frame time: 120 frames, as dev/yank-1 and dev/whip-3: " + std::to_string(t.frames("synced_throw")));
+        // The camera through the line fire and the throw, at 5 m and at close range (the feedback's "jumps to a close-up for a moment": the traversal strike's
+        // camera module, which a yank's line fire does not start; sessions before 2026-10-13 came in to 2.14 m at the line fire's end): it keeps its follow
+        // distance (4.5 m) and only falls behind the hero's flip to the ped. MSM2 (dev/yank-1) holds its camera back through a yank too, wider (its combat framing).
+        FloorWorld w3;
+        w3.hasPed = true;
+        w3.pedM.r[3].z = 1.8f;
+        const Result c = Run(argv, w3, {96, -1, 420});
+        std::printf("        camera to hero through the line fire and the throw: ped 5 m: %.2f .. %.2f m, largest step %.2f m; ped 1.8 m: %.2f .. %.2f m, largest step %.2f m (%s)\n", r.camNear,
+                    r.camFar, r.camStep, c.camNear, c.camFar, c.camStep, c.sequence().c_str());
+        Check(!c.threw && c.after("web_line_fire", "synced_throw"), "Y alone, unarmed, 1.8 m: the kick throw");
+        Check(r.camNear > 4.3f && c.camNear > 4.3f, "Y alone, unarmed: the camera never comes in closer than its follow distance (no close-up)");
+        Check(r.camStep < 0.7f && c.camStep < 0.7f, "Y alone, unarmed: no camera jump (its largest step in a frame is the follow's)");
     }
     {  // 2b. Y held at an armed ped (with or without RB): the whip, with its yank phase.
         FloorWorld w;
