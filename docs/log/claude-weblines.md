@@ -155,3 +155,35 @@ but on the frames the net is a few faint strands round the ped's head and should
 (dev/thin-1 video 144.6 .. 145.9 s: a dense white net over the whole body and the ground round it). Not ready; round
 four: the net as MSM2 has it (the WebBlanket component's own placement, which the web-to-wall needs too).
 The thinner strands were not looked at live in this pass.
+
+## Round four (2026-10-13): the blanket laid out as MSM2's setup has it and made visible; the wall confirmed and hosted; the component's update still not ported
+
+Brief (lead): port the WebBlanket component's placement with an oracle and host it; draw it so it reads as MSM2's; confirm and host the web-to-wall; Kill_v6 if
+time is left. Details: docs/re/melee-weblines.md 10.2b.
+
+Before (frames cut and looked at): ours (s4-td, combat.mkv 2.6 .. 5.5 s, six frames): a few faint strands at the ped's head, nothing on the ground; MSM2 (thin-1
+144.6 .. 145.9 s, four frames): a dense white net over the whole body and the ground round it, still there as Peter walks off. The cause on our side was not the
+drawing first: the sheet lay 0.6 m under the pavement (the floor ray missed and the fallback was GTA's ped origin minus 1 m).
+
+What I did
+- Read 0x16cdc90 (the component's setup) from Hex-Rays: the centre, the shot, the reference, the two frames by 0x311dec0, the skewed 6 x 6 grid, the eye ten
+  metres up the direction, each joint's ray and nudge. The host's placement now follows it; each joint is thrown along its ray onto the world (World::ray) and the
+  victim's body (a CollisionRadius sphere swept on spheres along GTA's bones).
+- Confirmed from the exe that BotStateWallStuck (0x897d60 -> 0x16cd010 -> 0x16cd110) spawns the same WebBlanket component, and hosted the web-to-wall's blanket
+  with the wall's normal as the direction (HostWebShooter::takeWallSticks, consumed in Ported; enemy.cpp untouched).
+- Read the end: no fixed life; the actor goes with its victim or after the dissolve 0x16cd5d0 that five callers start (not traced to their causes).
+- Drawing: every piece wound to face the eye (both layers draw), kept from 12 % cover, alpha 4 x cover. Offline picture of the pieces from a camera like the
+  take's: a dense white twelve-spoked net; jagged at 2.3 cm.
+
+**Not done, plainly**: item 1 as asked. 0x16cdc90, 0x16ce770 and 0x16ced50 are **not ported and there is no new oracle** this round: I read the first, the head
+of the second and the structure of the third (about 14 KB of code together; the third alone is 10 KB). What is hosted of them is the setup's geometry as read; what
+the rays hit, the joints' states, the neighbours and the stretch limits are ours. The layout's constants and order are therefore unchecked against the exe (the
+pairing of the two nudges with centre and rim is by their names). Kill_v6: not looked at further.
+
+Small edits to shared files: ported.cpp (the blanket world answers through World::ray and World::pedBone, a ped whose chest bone is at the origin counts as gone;
+the wall sticks handed on; the hero's position into frame()), webshooter.{h,cpp} (WallStick, takeWallSticks: six lines). Not touched: enemy.*, world.*, webwhip.*,
+webstrike.*, wam.*.
+
+Tests (tools/capped.sh, ulimit -c 0): melee_weblines_host 45 checks all ok; webdraw_host passes (blanket 15,672 pieces, mean alpha 0.91 of the web's); enemy_host,
+melee_manager_host, webropes_host, finisher_feel_host, prop_align_oracle pass on the rebased TSAG0005 tree; TrevorSwingCore.dll links in build-mingw.
+Not in a game: nothing here ran in GTA; the after picture is an offline rasterisation of the built pieces, not a GTA frame.
