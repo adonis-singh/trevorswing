@@ -46,6 +46,11 @@ def main() -> None:
     g.send("play 1")  # a fatal hands Trevor back (evt fatal_handback) instead of ending the game
     g.send("god 1")
     g.send(f"one_hit {0 if a.survive else 1}")
+    # an empty scene: a passer-by or a cop nearer than the spawned ped becomes the target (fin-full-20261012-232925)
+    g.send("maxwanted 0")
+    for row in g.send("peds 60").split(";"):
+        if row.split(":")[0].isdigit():
+            g.send(f"delete {row.split(':')[0]}")
     if a.heading is not None:
         st = g.parse(g.send("state"))
         g.send("tp " + st["pos"].replace(",", " ") + f" {a.heading}", 60)

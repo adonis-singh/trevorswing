@@ -760,3 +760,9 @@ before it, MoveStarted leaves 2 of 3, the next frame 3 of 3, AddFocus's full-bar
 scenarios turn the rule off and set the bars themselves. Lead mutant (the refill call off): the test fails. The six
 host tests around it pass (melee_manager, webwhip, takedown_press, finisher_press, hit_pause, finisher_feel). Live
 check (Y+B on a fresh ped without a fight): with the next game session.
+Live (the kept GTA of 23:25, the plugin of 689e57628): fin-full-20261012-233055, Y+B on a fresh ped with no focus
+given and no fight before it: FinisherGround in melee_synced for 273 frames, the ped dead at 4.58 s, no fatal; the
+sheet (27 frames, looked at) shows the jump kick, the web pull and the ped down. The two runs before it (-232925,
+-233007) also started a finisher at once but on a cop: four cops stood on the plaza, and CLEAR_AREA /
+CLEAR_AREA_OF_PEDS / CLEAR_AREA_OF_COPS leave them. combat_check.py now empties the scene itself (maxwanted 0 and
+`delete` of every ped `peds 60` lists) before it spawns.
