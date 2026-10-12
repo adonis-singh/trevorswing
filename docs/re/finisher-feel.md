@@ -502,3 +502,43 @@ holds, or restarts in Kill_v13), and the release ends the mover (reading, not ch
   hero clip's end + 0.02 .. 0.07 s, so the game clock is the hero's clock). Kill_v13 and A2G have a CameraStartBlendOutEvent (2.866 s and 0.932 s into their hero clips): R is 0.31 and 0.18 s before it. Heavy_v1, v25 and v23 have none. The camera def (cc_pick's) is the same
   for v25 / v13 / A2G / v23. So neither the event nor the clips' ends give R; round six's "event at E+151 for Kill_v11" was a guess (the lens of Kill_v11 stays at 75 deg until E+213 and returns by E+277: the blend back there starts at the hook's resume, E+211).
 - The rest of the lens: the shown lens returns to the follow camera's 80 deg over the blend (cam_lens, Kill_v11 and the others).
+
+## 16. Who asks for the slow motion: the clips' own events, hidden by a parsing error (lead, 2026-10-12) **[install data, exe, takes]**
+
+The open question of sections 7.1 and 9.2 is answered. The finisher's slow motion is posted by **clip events**:
+`TimeScaleStartEvent` (0x659a8191) on the **hero clip** and `AnimCameraTimeScaleStartEvent` (0xdc029525) on the **camera
+clip** the anim camera plays, each carrying a `TimeScaleRampedPrius` (or `TimeScaleBasePrius`) as its payload
+(`Data: {Type, Obj}`); `TimeScaleCancelEvent` (0x298310ec) is the third of the family. The events were always in the clips.
+They were missed because an event record is `{u32 hash, u32 group, u16 kind, u16 time, u16 payload offset / 4, u16 x}` and
+two readers of this repo take the last two fields as one u32 offset: `anim/graph_data.py clip_events` and
+`port/assets/assets.cpp ClipEvents` (which then skips the record as "no payload object"). The exe reads a u16
+(0x2938e10: `section + 4 * *(u16*)(entry + 12)`, Hex-Rays; port/animgraph/graph.cpp already says so at 293933f). The
+second u16 is 0x50 on 254 of the 260 TimeScaleStartEvent records, all 20 AnimCameraTimeScaleStartEvent and all 16
+TimeScaleCancelEvent records of the hero's 2,509 combat clips, and 0 on nearly everything else: the scan of section 7.1
+("no event with these numbers in 155,240 clips") dropped exactly the events it was looking for. Others dropped in the
+same clips: 48 SoundRattleEvent, 12 AnimSpawnActorEvent, 5 AnimScript*, 4 + 4 DebugAnimRateWindow*, and one each of
+ConduitAnimEvent, SyncedAnimImpactEvent, SyncedAnimReleaseEvent, SyncedAnimConnectEvent, AnimSpawnCocoonEvent
+(data/scratch/claude/event_stats.py; which clip holds the one dropped impact / release / connect is not looked up yet).
+
+The takes' windows against the clips' events (event time = u16 / 65535 x clip duration):
+
+| move (take) | clip | events in the clip | the take |
+|---|---|---|---|
+| Kill_v11 (feel-2) | hero `aggro_kill_popup_spinkick_spiderman` | TimeScaleStartEvent at 0.197 s and 1.440 s: TimeScale 0.05, Duration 0.3, BlendIn 0.5 / exp 0.5, BlendOut 0.5 / exp 0.15, kRealWorldTime, IsEnabled | two components at E+12 frames (0.2 s) and E+127, exactly these numbers |
+| Kill_Heavy_v1 (feel-1, feel-3) | hero `aggro_kill_hit_webface_headslam_spiderman` | at 1.79 s: 0.2, Duration 0.4, in 0.4 / 0.65, out 0.1 / 0.5; at 3.00 s: 0.2, Duration 0.5, same blends | windows B (+1.77 s) and C with exactly these numbers |
+| Kill_v6 (feel-1) | hero `aggro_kill_hit_webwhip_spiderman` | at 0.899 s: 0.15, Duration 0.15, in 0.1 / 0.65, out 0.1 / 0.5, kRealWorldTime | window A (+0.88 s), exactly these numbers |
+| Kill_v25 (feel-3) | camera `aggro_kill_v25_camera1` .. `4` | AnimCameraTimeScaleStartEvent at 0.833 s (0.5, Duration 0.066, in 0.01, out 0.066, kGameTime) and 1.900 s (0.25, Duration 0.1) | 13 frames at 0.5 from +51 frames, 29 frames at 0.25 from +119 |
+| Kill_v23 (feel-3) | hero `kill_v23_spiderman`: none; camera `kill_v23_spiderman_cam1` only: TimeScaleStartEvent at 1.56 s (TimeScaleBasePrius 0.09 for 0.04); cam2 .. cam4 none | scale 1 throughout: either the take played cam2 .. 4, or a TimeScaleStartEvent on a camera clip is not delivered (the only code that forwards one from another actor, 0x7c6640, has no reference in the exe: IDA and a rel32 / imm scan of the image) |
+
+The mixed clock of section 9.2 follows: the second event of a move comes later in real frames by what the first window
+stretched. No event of these clips names a `Channel`; the takes' components are on channel 21 (kHeroMeleeKill): where the
+21 comes from (the prius class default or the handler 0x2daf370) is not read yet.
+Also in the clips and not hosted: `HeroAnimSetLocalTimeScaleEvent` (0x85847721, 30 in the combat clips): the hero's own
+rate inside a move, the likely answer to "THE HERO" stand-in of finisher_feel.h.
+Other posters in the exe: 0x69dfd0 (called from 0x699a30 and 0x69e290) posts one with hard-coded numbers on channel 2
+(0.1 for 0.2 s). The key 0x659a8191 occurs nowhere else in code (image scan: 0x69dfd0, the dead 0x7c6640, the handler's
+registration 0x2daed10 and the event class's own functions 0x2fb7c90 .. 0x2fb9770).
+How it was found: the constant's nine places in the image, seven Ghidra decompilations, IDA for the references to
+0x7c6640 and the record's read, then a byte scan of the install's assets for the event key and the prius type hash
+0x783bab7f (conduits: only an audio listener; configs: the known air-assist and dodge objects; animclips: 71 and 78 of
+the 272 hero kill clips).
