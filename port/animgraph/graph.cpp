@@ -1435,6 +1435,9 @@ const pose::Modifier* Clips::Modifier(uint32_t key) const {
   return it->second;
 }
 
+// Payload-less config markers the graph data carries (anim/graph_data.py MARKER_EVENTS): the table entry's hash is their type.
+static bool IsMarkerEvent(uint32_t type) { return type==0xb4549942; }
+
 std::span<const ClipEvent> Clips::Events(const ClipDef& clip) const {
   if (const auto found=events_.find(clip.key);found!=events_.end()) return found->second;
   const auto asset=assets_.find(clip.key);
@@ -1442,10 +1445,12 @@ std::span<const ClipEvent> Clips::Events(const ClipDef& clip) const {
   const auto bytes=archives_.Extract(asset->second);
   auto native=assets::ClipEvents(assets::Dat1(bytes));
   std::vector<ClipEvent> events;
+  std::vector<const ClipEvent*> plain,markers;
+  for (const auto& prior:clip.events) (IsMarkerEvent(prior.type)?markers:plain).push_back(&prior);
   size_t metadata=0;
   for (auto& e:native) {
-    if (metadata<clip.events.size()) {
-      const auto& prior=clip.events[metadata];
+    if (metadata<plain.size()) {
+      const auto& prior=*plain[metadata];
       if (prior.type==e.type&&prior.group==e.group&&prior.time==e.time&&prior.kind==e.kind) {
         events.push_back(prior);events.back().nativeIndex=e.index;++metadata;continue;
       }
@@ -1456,7 +1461,26 @@ std::span<const ClipEvent> Clips::Events(const ClipDef& clip) const {
       audio.authored=std::move(e);events.push_back(std::move(audio));
     }
   }
-  if (metadata!=clip.events.size()) Fail("event metadata does not match the installed clip",clip.key);
+  size_t matched=0;
+  if (!markers.empty()) {  // the table's entries without a payload object, matched by hash, group, kind and time
+    const assets::Dat1 dat(bytes);
+    const auto head=dat.Section(0xDBF17DE9),data=dat.Section(0x6962F7DE);
+    if (head.size()<8) Fail("native event clip header truncated",clip.key);
+    const uint16_t groups=At<uint16_t>(head.data()),count=At<uint16_t>(head.data()+2);
+    const size_t table=(groups?4*size_t(groups)+4:0)+At<uint32_t>(head.data()+4);
+    if (table>data.size()||16*size_t(count)>data.size()-table) Fail("native event clip table truncated",clip.key);
+    for (uint32_t i=0;i<count&&matched<markers.size();++i) {
+      const uint8_t* entry=data.data()+table+16*i;
+      const size_t offset=4*size_t(At<uint32_t>(entry+12));
+      if (offset<=data.size()&&data.size()-offset>=8) continue;
+      const auto& prior=*markers[matched];
+      if (prior.type==At<uint32_t>(entry)&&prior.group==At<uint32_t>(entry+4)&&prior.kind==At<uint16_t>(entry+8)&&prior.time==At<uint16_t>(entry+10)) {
+        events.push_back(prior);events.back().nativeIndex=i;++matched;
+      }
+    }
+    std::stable_sort(events.begin(),events.end(),[](const ClipEvent& a,const ClipEvent& b){return a.nativeIndex<b.nativeIndex;});
+  }
+  if (metadata!=plain.size()||matched!=markers.size()) Fail("event metadata does not match the installed clip",clip.key);
   return events_.emplace(clip.key,std::move(events)).first->second;
 }
 

@@ -355,6 +355,7 @@ public:
         loadHeroMover(heroMoverPath, heroMover_);
         airTun_->setDodgeConfig(anim.heroDodgeConfig());
         webShooter_ = std::make_unique<HostWebShooter>(anim.webShooterConfig(), anim.webbedConfig());
+        webWhipPerk_ = LoadWebWhipPerk(dynamic_cast<FinisherAnim&>(anim).installArchives());  // the hero owns the Web Whip skill on the host
         airTun_->setCombatOverrides();
         // HeroCharacterManager's character apply 0x106a110 at hero spawn: the character's move abilities as set-0
         // HeroAbilityLock locks (0x1068b10, 0x106b710; dev/claude_locks_load).
@@ -4320,7 +4321,8 @@ private:
         f.hero = xf_;
         f.world = world_;
         f.hooks = &webWhipHooks_;
-        f.graph = &anim_.heroGraph();
+        f.anim = &anim_;
+        f.perk = &webWhipPerk_;
         return f;
     }
     void webWhipEnter() {
@@ -7509,8 +7511,10 @@ private:
         void moverOr(uint32_t bits) override { o->moverFull().flags2 |= bits; }
         void moverAnd(uint32_t keep) override { o->moverFull().flags2 &= keep; }
         void move(const Vec3& disp) override { o->disp_ = disp; }
+        void face(const Vec3& facing) override { o->moverFacing(facing, false); }
         bool whipButtonDown() override { return o->input_->down(kActDash, true); }
     } webWhipHooks_;
+    WebWhipPerk webWhipPerk_;  // configs/equipment/skill_web_whip_pitch.config
     HostWebWhip webWhip_;  // the web whip on an armed ped (HeroStateWebYankAndThrow, kind 0x13)
     bool whipNext_ = false;  // the web line fire's yank was the whip (webWhip_ holds its request), not the kick throw
     // The swing processor's engine: the graph's joints (SwingAnim::engine) and the swing line on webs_.

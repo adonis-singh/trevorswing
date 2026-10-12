@@ -22,6 +22,11 @@ if(NOT CMAKE_CROSSCOMPILING)
   target_link_libraries(melee_manager_host PRIVATE tse_traversal)
   add_test(NAME melee_manager_host COMMAND melee_manager_host ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
                                            ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_mover.tmv)
+  # The Web Whip's state pair (webwhip.cpp) over a fake World with the hero's real graph and the skill's config, against the whips of dev/whip-2 .. whip-4 (webwhip_host.cpp).
+  add_executable(webwhip_host webwhip_host.cpp)
+  target_include_directories(webwhip_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
+  target_link_libraries(webwhip_host PRIVATE tse_traversal tsrec)
+  add_test(NAME webwhip_host COMMAND webwhip_host ${TS_RECORDINGS_DIR} ${TS_TESTSET} ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2)
   add_executable(camera_seed_oracle camera_seed_oracle.cpp ../math/pe.cpp)
   target_include_directories(camera_seed_oracle PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(camera_seed_oracle PRIVATE tse_traversal swingoracle)
@@ -217,8 +222,3 @@ target_include_directories(finisher_camera_host PRIVATE ${MSM2HOST})
 target_link_libraries(finisher_camera_host PRIVATE msm2port tsrec)
 add_test(NAME finisher_camera_host COMMAND finisher_camera_host ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2)
 
-# The Web Whip's state pair over a fake World (webwhip_host.cpp): no game, no animation data.
-add_executable(webwhip_host webwhip_host.cpp ${MSM2HOST}/webwhip.cpp)
-target_include_directories(webwhip_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
-target_link_libraries(webwhip_host PRIVATE msm2port tsrec)
-add_test(NAME webwhip_host COMMAND webwhip_host ${TS_RECORDINGS_DIR} ${TS_TESTSET})

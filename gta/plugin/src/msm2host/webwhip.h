@@ -8,16 +8,18 @@
 //                  line event hit test 0x1299360 takes the weapon) and the Local's batch B 0x12a3ae0, after the graph advance.
 //   exit():        the Local's OnExit 0x12a2c60 (the launch), the processor's OnExit 0x12987a0.
 //
-// Every Env answer is either the host's (the hero's and the ped's matrices from the frame and the World; the ported state machine's own bytes) or named STAND-IN in
-// webwhip.cpp; the list (what MSM2 answers that the host does not, and what we do instead):
-// - The anim graph: the clips WebSling_Spin_Yank_Whip / _Throw_Whip (and the unperked pair) are not baked (data/msm2/anim/peter/animset_classes.json), so the
-//   state's graph is a clock: a request starts a clip of the class's length, and the length and the event times of the clip config are numbers fitted to the
-//   takes dev/whip-2 .. whip-4 (phase 2 about 0.35 s, phase 4 about 3.9 s). The requests are made of the hero's real graph as well (WebWhipFrame::graph): nothing plays
-//   until the clips are baked, and then the clip's own duration replaces the fitted length.
+// Every Env answer is either the host's (the hero's and the ped's matrices from the frame and the World; the hero's anim graph for the clip classes, times, rates,
+// events, root motion and the transition window; the ported state machine's own bytes) or named STAND-IN in webwhip.cpp; the list (what MSM2 answers that the host
+// does not, and what we do instead):
+// - The anim graph is the hero's own (WebWhipFrame::anim): the state's requests, the clip config reads (the first event of a type: 0x3256ed0 / 0x3257000, as the other hosted
+//   states read them), the clip clocks, the root motion and the window of the clip's AllowHeroTransition events are the graph's; the clips' lengths are the install's.
+//   INFERRED (webwhip.cpp lineEnd): 0x11609d0 answers the clip's StopWebLineEvent time; STAND-IN: 0x1160790 (the line times of the base) answers "absent".
+// - The perk component (WebWhipPitchPerk) is the install's skill config (LoadWebWhipPerk); the hero always owns the skill on the host.
 // - The target's side: MSM2's MeleeInteractable / WebAttachedMotion / BotStateWebYankAndThrow / BehaviorWebYankAttached on the ped (nothing records them) is a
 //   plain record (MeleeRecord) the state's calls fill; the ped's weapon leaves its hand when the state's hit test succeeds (World::disarmPed), flying to the hero.
 // - The reaction record (HitReactGame 0xadf08f0, the choice of kind 0x13): an armed ped answers kind 0x13 and the AndThrow descriptor.
-// - The perk component (WebWhipPitchPerk), the combat camera, the ability / target locks, the WAM carry hand-over, the sound and the effects: not hosted.
+// - The hero's config block (HeroConfig +0xc08 .. +0xd38: the spin's turns, the hit pause's time, the WAM entries) is zeros; the combat camera, the ability / target locks, the WAM
+//   carry hand-over, the sound, the effects and the hit pause's time scale (the takes' dt drops to a fifth inside the throw): not hosted.
 // MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
@@ -27,11 +29,22 @@
 #include "msm2/transition_window.h"
 #include "traversal.h"
 
-namespace msm2::animgraph {
-class Graph;
+namespace msm2::assets {
+class Archives;
 }
 
 namespace msm2host {
+
+class SwingAnim;
+
+// The hero's Web Whip skill (configs/equipment/skill_web_whip_pitch.config, the top-level PerkPrius object, whose YankAttachScale 1 is what the takes' +0x378 holds): the clip
+// classes the perk overrides (PerkYank 0x15a08f0, PerkThrow 0x15a08b0, PerkClip 0x15a08d0; the air variants), the rate scale (0x15a0890) and the yank attach scale (PerkSpeed
+// 0x15a0910). Which field each accessor returns is inferred from the ports' use and the takes' clip classes (docs/log/claude-yankport.md "Round nine").
+struct WebWhipPerk {
+    uint32_t yank = 0, earlyThrow = 0, lateThrow = 0, yankAir = 0, earlyThrowAir = 0;
+    float rateScale = 1.0f, attachScale = 1.0f;
+};
+WebWhipPerk LoadWebWhipPerk(const msm2::assets::Archives& archives);
 
 // The host's calls the state makes outside its own words (Ported).
 struct WebWhipHooks {
@@ -40,7 +53,8 @@ struct WebWhipHooks {
     virtual bool groundWindow(const msm2::state::TransitionWindow& w, uint32_t mask) = 0;
     virtual void moverOr(uint32_t bits) = 0;    // MoverStandard +0x77c |= bits
     virtual void moverAnd(uint32_t keep) = 0;   // MoverStandard +0x77c &= keep
-    virtual void move(const Vec3& disp) = 0;    // 0xf0cb50(actor, &v): the state's motion of the hero this frame
+    virtual void move(const Vec3& disp) = 0;    // 0xf0cb50(actor, &v): the state's motion of the hero this frame (the clip's root motion, rotated into the world)
+    virtual void face(const Vec3& facing) = 0;  // the heading the Local's update hands the driver (0x119fa30): the mover's facing
     // The Web Whip's button (Y) is down.
     virtual bool whipButtonDown() = 0;
 };
@@ -51,8 +65,9 @@ struct WebWhipFrame {
     Mat4 hero{};  // the actor matrix (feet origin, scale 1)
     World* world = nullptr;
     WebWhipHooks* hooks = nullptr;
-    // The hero's anim graph: the state's clip requests are made of it too, and play once the clips are baked (a class it lacks is skipped); null in the offline test.
-    msm2::animgraph::Graph* graph = nullptr;
+    // The hero's anim graph (heroGraph()) and its root motion: the owner advances it (frameStart) between the state's CheckTransitions / OnEnter and its step.
+    SwingAnim* anim = nullptr;
+    const WebWhipPerk* perk = nullptr;  // the hero's skill; null: no perk component (the exe's default clips)
 };
 
 class HostWebWhip {
@@ -72,15 +87,20 @@ public:
     bool active() const;
 
     // What the state did, for the offline test (tests/host/webwhip_host.cpp) and the log.
+    struct Words {                         // the state's words after a frame's step
+        uint8_t phase = 0;                 // +0x2fc
+        float yankDuration = 0, release = 0, releaseRamp = 0, rate = 0, speed = 0, f370 = 0, t2a4 = 0, t2a8 = 0;  // +0x344 +0x348 +0x374 +0x37c +0x378 +0x370 +0x2a4 +0x2a8
+        uint32_t yankClip = 0, throwClip = 0;                                                                       // +0x2d4 +0x354
+        float window[12]{};                // the Local's transition window (+0x344, 0x30 bytes)
+        float clipTime = 0;                // layer 0's clip time
+    };
     struct Trace {
         int frames = 0;                    // frames in the state (enter .. exit)
-        std::vector<uint8_t> phase;        // the phase byte (+0x2fc) after each frame's step
+        std::vector<Words> words;          // after each frame's step
         std::vector<uint32_t> classes;     // the clip classes requested of the graph, in order
         int weaponFrame = -1;              // the frame (0 = the request frame) the weapon left the ped's hand, -1 none
     };
     const Trace& trace() const;
-    // The clip classes the state asked the graph to play and has not been told were started (the owner plays them when the clips are baked).
-    std::vector<uint32_t> takeRequestedClasses();
 
     struct Impl;  // the state's words and the stand-in objects (webwhip.cpp)
 
