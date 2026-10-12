@@ -254,8 +254,7 @@ Corrections to the tables above, from the disassembly:
   user-config source (0x107df10), +0xa8 HeroMacroState (vf 0x60(mask)), +0xd0 an object ticked by stage 5, +0xf0 HeroMoverManager (vf 0xd8 velocity), +0xf8 MoverStandard
   (+0x6dc, +0x6e0), +0x108 HeroCameraManager (vf 0x80 matrix, 0xb8 float, 0xf0 camera id), +0x128 the aim manager, +0x130 the collider (slots at +0x58 + 0x568 i),
   +0x148 an object whose byte +0x48 is 2 / 3, +0x1a8 an input object (0xf27050 probes, byte +0x9b).
-- Stage 1 (0x10d99a0) runs only when the hero has more than one halo query... precisely: bit 3 of +0x9fda is set (the pipeline runs) unless the query count is above one and
-  all eight targeting buttons are held. It writes +0x9eb0 (selection = user config + 0xd0, default image 0xb222660), +0x9eb8 (camera object), +0x9ec0 (the hero actor's
+- Stage 1 (0x10d99a0) sets bit 3 of +0x9fda (the pipeline runs) unless the hero's halo-query count is above one and all eight targeting buttons are held; only then it writes (nothing, when the bit is clear) +0x9eb0 (selection = user config + 0xd0, default image 0xb222660), +0x9eb8 (camera object), +0x9ec0 (the hero actor's
   transform, 0x40), +0x9f00 (the camera manager's matrix, 0x40), +0x9f40 (its quaternion), +0x9f50 (NegElevation of its forward), +0x9f54 (the forward in XZ, unit),
   +0x9f60, +0x9f64 (the hero's bounds), +0x9f70 / +0x9f7c (points 0.75 / 1.75 along the hero's up row), +0x9f88 / +0x9f94 (the mover's velocity and speed), +0x9f98 .. +0x9fb4,
   +0x9fc0 .. +0x9fd0 (aim manager data), +0x9fd8 .. +0x9fda (flag bits).

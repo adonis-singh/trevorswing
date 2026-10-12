@@ -317,8 +317,54 @@ test without the square (3,411), the candidate flag 0x40 read as 0x20 (29,929).
 Nothing is hosted: the host's stand-in pick stays until stages 1, 1b, 3, 4, 5 and the driver 0x10e5a40 are ported and
 the whole-pipeline oracle runs (the worker's list, in order).
 
-## 10-12 (fifth round, claude) Stages 1, 1b, 3 and 4
+## 10-12 (fifth round, claude) The rest of the pipeline: stages 1, 1b, 3, 4, 5 and the driver
 
-Round goal (lead): finish the pipeline in the log's order so the host can use it. Done this round, each with an exe oracle at 1,000,000 cases x 2 seeds and 0 mismatches:
-stage 1 0x10d99a0, stage 1b 0x10e80e0, stage 3 0x10e3bd0, stage 4 0x10e5140 (with its two pure helpers 0x30d4650 and 0x55a600). In progress / not done: see "NOT DONE" below.
-(Provisional entry, rewritten at the end of the round.)
+Round goal (lead): finish the pipeline in the log's order so the host can use it. Done: stages 1, 1b, 3, 4, 5 (with 0x10e8cf0) and the driver 0x10e5a40, each with an exe oracle.
+Not done: the whole-pipeline end-to-end oracle (the driver's oracle stubs the stages, see below) and the whole host part (nothing hosted; no host file was touched). Reason: the
+host needs the collider results that the unported collider / resolver fills, the aim-mode picks for the RB shooter, and about 100 Engine answers over synthesized native-layout
+objects; I did not host on guesses. No GTA / MSM2 run, no recording, no bake. All oracles through tools/capped.sh with `ulimit -c 0`, 3 to 5 hand mutants per function at 300,000 cases.
+
+| Function | Port | Oracle | Result (1,000,000 cases each, two seeds unless noted) |
+|---|---|---|---|
+| 0x10d99a0 stage 1: the hero's frame | hero.cpp `GatherHero`, `ActorBounds` (= 0x39c130) | hero_oracle.cpp: fake hero world, 18 callees stubbed with logging (hash-derived answers), MatToQuat / NegElevation / Entity_WorldBounds real | 2M checks x 2 seeds, 0 mismatches; 73% of cases ran the pipeline (bit 3), 67% set a state bit. Mutants 3 / 3 (state time `>=` -> `>`, the 1.75 / 1.0 scale selector, the +0x9fb4 bounds word) |
+| 0x10e80e0 stage 1b: range limits and timers | limits.cpp `LimitStage` | limits_oracle.cpp: the two image globals (0xc241380 object, 0xae9ac90 dword) set per case, debug switch both ways, aim modes, dt incl. negative / NaN | 2M checks x 3 seeds, 0 mismatches. Mutants 4 / 4 (the first run survived a tie at 0.0001; the oracle now injects that value) |
+| 0x10e3bd0 stage 3: the move stick | stick_stage.cpp `StickStage` (timer helpers 0x3676910 / 0x3676890 inside) | stick_stage_oracle.cpp: 0x144e060 (13 arguments asserted), 0x1056340, 0x34588b0, 0x28a8970, 0x28a5340, 0x378800 stubbed; timer helpers, stick turn real; both image clocks and the stick-turn flag per case | 2M checks x 2 seeds, 0 mismatches; 47% held / 9% turning / 41% neutral final states, 68% latched a velocity direction. Mutants 4 / 5 (the survivor is a 1-ulp change of the 5.0 length threshold: a tie the oracle never produces) |
+| 0x10e5140 stage 4: the camera view; 0x30d4650; 0x55a600 | view.cpp `ViewStage`, `ClosestOnSegment`, `NormalizeLength` | view_oracle.cpp: only the two name lookups under 0x348a6b0 stubbed; a quarter of the cases rerun the stage on its own output to reach the 0.001 dead zones; the two helpers also compared on random vectors | 2M checks x 2 seeds (+ 4M helper checks x 2), 0 mismatches; 23% reached the unprojected look direction. Mutants 3 / 3 |
+| 0x10e6730 stage 5 + 0x10e8cf0: valid types, the query list | query_build.cpp `QueryStage`, `CheckLocation` | query_build_oracle.cpp: a fake world of components, bodies with locations of the four kinds, joint records, actors with transforms and a collider image (the real 0x10d2f20 reads it); 15 callees stubbed, the matrix product, Atan2, NegElevation and the memory readers real | 2M checks x 2 seeds, 0 mismatches; 4.78M query records per run. Mutants 5 / 5 |
+| 0x10e5a40 the driver | pipeline.cpp `RunPipeline` (stages through `PipelineStages`) | pipeline_oracle.cpp: the ten stage functions replaced on both sides by the same logging stubs that perturb the processor; 0x28a8970 / 0x1048510 / 0xa96b90 stubbed | 2M checks x 2 seeds, 0 mismatches (80% of frames ran the stages, 20% took the disabled path). Mutants 3 / 3 (hand-off condition, stage order, a clear's size) |
+
+The existing 17 oracles still pass (rerun at 100,000 cases after the header grew). Not run: a real end-to-end pass of the real stages together (their fake worlds are separate; a
+combined world is the next oracle to write, and the driver's seam `PipelineStages` is where it plugs in), any live session, any recording replay, mutant sweeps.
+
+What the exe showed (also in docs/re/ranged-target.md "Fifth round"): 0x30d4650 is pure segment / line arithmetic, not a world cast (stage 4 makes no collision query); the exe's
+Hex-Rays output dropped branches in 0x55a600 (the zero-length guard), 0x10e80e0 and 0x10e6730 (compare-only lines); everything was ported from the disassembly. Two bugs the oracles
+found on the first run: the guard of 0x55a600, and the reading of the aim-mode rule at 0x10e6b8d (`v == 1` clears the pick only outside "aim mode with exactly type 1"). Stage 5 outputs
+two different indices: arg 3 of 0x10e8cf0 is the sub-location (query +2, the bone), arg 4 the bit index for the collider masks (I had them swapped for one run).
+
+Engine additions this round (47 virtuals in `rt::Engine`, all documented in ranged_target.h; "host" = what the host would answer, STAND-IN where MSM2 reads state the host has no source for):
+- Stage 1 (25): `UserConfigOf` / `DefaultUserConfig` (the install-loaded selection: host answers with its `rt::LoadSelection` object), `CurrentState`, `StateIsA`, `StateTime` (the hero
+  state machine: host answers from its own HeroState: class RVAs 0xb25a3d0 / 0xb248790 / 0xb24be40), `AimSet`, `AimCurrent`, `AimActor` (aim manager: host's aimmanager.cpp), `ButtonsOf`,
+  `ButtonHeld` (ids 0x13 .. 0x42, 0x30, 0x33, 0x34: host's GTA pad mapping, STAND-IN until the mapping is checked), `MacroBits` (HeroMacroState masks 0x1000 .. 0x100000 and 0x1000000:
+  host's mode flags), `HeroQueryCount`, `CameraFlag` / `CameraFloat` / `CameraMatrix` / `CameraId` / `CameraObject` (host's camera: 0x40-byte frame, the camera object block with the
+  projection at +0x100 and the inverse rows at +0x210), `GameClock`, `DefaultTransform` (identity), `InputProbe` (0xf27050), `MoverVelocity` (the host's ped velocity, speed over 0.1333 s),
+  `TransitionFlag`, `IgnoreViewCollision`, `ActorActive`, `TableEntry40` (STAND-INs with the MSM2 reads named above).
+- Stage 1b: `GameManagerFlag` (STAND-IN false) and `PickGlobals::holdGate` (0). Stage 3: `StickWorldDirection` (0x144e060: GTA stick + camera, STAND-IN until 0x144e060 is ported),
+  `ButtonHoldTime`, `UnscaledClock`, `ClockB`, `ActorClock`. Stage 4: `NamedFloat` (the config pair: STAND-IN zero, which turns the up-tilt off).
+- Stage 5 (13): `TargetingTick`, `ComponentReadyA` / `ComponentActive` / `ComponentReadyB` / `ComponentReach` (awareness-like gates on the candidate's components: STAND-IN true),
+  `JointValid`, `LocationOf`, `LocationKind`, `JointOfSlot`, `JointRecord`, `JointMatrix` (the target's body: the host synthesizes a body of one location per bone it cares about),
+  `ComponentQword`, `ComponentData` (raw reads of the synthesized component blocks). Driver: `ReleaseTarget`, `AimSlotHandle`.
+
+What remains before the web strike / web shooter pick is MSM2's on the host (in order):
+1. The collider / resolver (16 functions; fills the slot fields stage 5 / 6 / 7 / 9 read: +8 flags, +0x75 .. +0x135 bytes, +0x140 / +0x250 masks, +0x55c) and its batch update, or a
+   named STAND-IN that fills them from GTA's line-of-sight (`world->sweep`) one frame late as MSM2 does.
+2. The aim manager's update 0x1049290 / slot fill 0x10481a0 (`CollTarget(type)` becomes the slot of that pick type).
+3. For the RB shooter: the aim-mode setup 0x10e1bd0, callbacks 0x10de430 / 0x10def60 / 0x10df5a0, picks 0x10daec0 / 0x10dba30 (PickAll / PickTakedown abort with `NotPorted` in aim mode 1 / 2).
+   The Y web strike (aim mode 0) needs none of these.
+4. The host: one `HostRangedTarget` that owns the processor image (0x10040), the collider image (0x2bbf0), the HeroPointerCache block and the camera object block, synthesizes per GTA ped
+   the component blocks the oracles' worlds describe (TargetData flags +0x4c, handle +0x1c, body +0x178 with its locations, health, awareness ...: tests/rangedtarget/cworld.h and
+   query_build_oracle.cpp are the exact list of offsets read), runs `rt::RunPipeline` once per frame at the aim manager's update point, and answers the Engine above. Replace
+   `HostWebStrike::rangedTarget()` / `record()`, `HostWebShooter::rangedTarget()` and `HostWam`'s `CollTarget` / `RangedValue` / `Ranged` with reads of the pick results. Then an
+   offline test in the style of tests/host/takedown_press_host.cpp (a fake World with a few peds at known angles, stick and camera given).
+5. A real end-to-end oracle: a combined fake world for the real stages (the driver's `PipelineStages` seam is already there).
+
+For the lead: nothing is hosted, so there is nothing new to press in GTA yet; the host keeps its stand-in pick.
