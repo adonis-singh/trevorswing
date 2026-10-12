@@ -68,7 +68,7 @@ int main(int argc, char** argv) {
     p[0x9fd8] = uint8_t(r.next()), p[0x9fd9] = uint8_t(r.next()), p[0x9fda] = uint8_t(r.next());
     p[0x1000c] = uint8_t(r.next());
     for (size_t o2 : {0xfff8, 0xfffc, 0x10000, 0x10004, 0x10008}) put<float>(p + o2, r.chance(30) ? 0.0f : r.f(0, 0.3f, 8));
-    put<float>(p + 0x9fec, r.chance(50) ? r.f(0, 0.0003f) : r.f(0, 1, 8));
+    put<float>(p + 0x9fec, r.chance(8) ? __builtin_bit_cast(float, 0x38d1b717u) : r.chance(50) ? r.f(0, 0.0003f) : r.f(0, 1, 8));  // the tie with the 0.0001 threshold too
     g_global = r.chance(80);
     manager = g_global ? uint64_t(g_manager) : 0;
     gate = r.chance(50) ? 0 : r.u(3);
