@@ -316,3 +316,9 @@ rangedtarget_candidates_oracle (0x10d8de0 + 0x10e72b0) 3,000,000 checks, 0 misma
 test without the square (3,411), the candidate flag 0x40 read as 0x20 (29,929).
 Nothing is hosted: the host's stand-in pick stays until stages 1, 1b, 3, 4, 5 and the driver 0x10e5a40 are ported and
 the whole-pipeline oracle runs (the worker's list, in order).
+
+## 10-12 (fifth round, claude) Stages 1, 1b, 3 and 4
+
+Round goal (lead): finish the pipeline in the log's order so the host can use it. Done this round, each with an exe oracle at 1,000,000 cases x 2 seeds and 0 mismatches:
+stage 1 0x10d99a0, stage 1b 0x10e80e0, stage 3 0x10e3bd0, stage 4 0x10e5140 (with its two pure helpers 0x30d4650 and 0x55a600). In progress / not done: see "NOT DONE" below.
+(Provisional entry, rewritten at the end of the round.)
