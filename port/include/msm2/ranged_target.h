@@ -199,6 +199,16 @@ struct Engine {
   virtual uint64_t CollResult(const uint8_t* /*check*/) { Unanswered(); }              // Coll_GetResult 0x2beea10(check): the result of the job whose handle is the check's first word, 0 without
   virtual uint64_t CollHitActor(uint64_t /*result*/, uint32_t /*hit*/) { Unanswered(); }  // 0x2bf1720(result, hit): the actor the hit is on, 0 for none
   virtual Vec3 CollHitPosition(uint64_t /*result*/, uint32_t /*hit*/) { Unanswered(); }   // CollResult_HitPosition 0x2bf1a40(result, hit)
+  // ---- the collider's issue passes (0x10d2f80, 0x10d3d60). A request is the pass's CollRequest object: (its place in the pass's construction order) << 8 | its preset.
+  // *Coll_IssueRay 0x2c006d0([0x149f57530], &out, request, &from, &to, 0, 2, name): the handle of the ray job.
+  virtual uint32_t IssueRay(uint64_t /*request*/, const Vec3& /*from*/, const Vec3& /*to*/) { Unanswered(); }
+  virtual bool RequestIgnores(uint64_t /*request*/, uint32_t /*entity*/) { Unanswered(); }  // 0x2bd7240
+  virtual void RequestIgnore(uint64_t /*request*/, uint32_t /*entity*/) { Unanswered(); }   // 0x2bd6dd0
+  virtual void RequestUnignore(uint64_t /*request*/, uint32_t /*entity*/) { Unanswered(); } // 0x2bd7490
+  virtual uint32_t ActorEntityId(uint64_t /*actor*/) { Unanswered(); }                      // [actor + 0x14]
+  virtual int32_t JointOfKind(uint64_t /*targetData*/, int32_t /*kind*/) { Unanswered(); }  // 0x36a8830
+  virtual Vec3 JointPosition(const uint8_t* /*record*/) { Unanswered(); }                   // *0x5b4cf0(record, out): a joint record's world position
+  virtual bool QueueVisibility(const uint8_t* /*view*/, const uint8_t* /*transform*/) { Unanswered(); }  // 0x2c86430(camera object + 0x1c78, transform): the count was asked for
   // ---- the collider's resolver (0x10d26e0, 0x10d6bd0)
   virtual uint32_t FrameCounter() { Unanswered(); }                                        // the global u32 at 0x14c10e6f4
   virtual int32_t CollHitCount(uint64_t /*result*/) { Unanswered(); }                      // 0x2bf18b0
@@ -288,13 +298,19 @@ void RequestColliderSlots(uint8_t* processor, uint8_t* collider, Engine& engine)
 // (0x10d7950 fills it) is read: +0x2b4a8 the up axis and +0x2b4c8 the position of the swing collider's matrix, +0x2b524 the camera's forward, +0x2b544 the default radius,
 // +0x2b548 bit 6 "lean toward the target along the camera"; the slot's target transform copy (+0x14: position +0x44) and scale (+0x54). The uint argument is not read.
 void IssueDirectPath(const uint8_t* collider, uint64_t request, const uint8_t* slot, uint8_t* check, float radius, float startUp, float endUp, Engine& engine);
-// 0x10d2f80 (the collider's issue pass) for slots that ask for direct paths only (request bits 1, 2, 4, 8 of slot +4): every slot stamped with this frame (+0 against
-// collider +0x2b54c) whose target resolves gets its target's transform (+0x14) and one IssueDirectPath per bit into the checks at +0x78 / +0x98 / +0xb8 / +0xd8, from 0.6 / 1.2 /
-// 1.7 / 2.2 m up the swing collider's axis with an elevation-dependent add (0 .. 0.5 m: on the start for a target below the hero at +0x2b488, on the end for one above), the radius
-// the collider's default. The sweeps carry the function's first CollRequest (preset 3 of 0x2bcdee0 with the collider's filter and actor): kDirectPathRequest. Another request bit
-// is NotPorted (the direct line, the joint groups, the camera checks and the tail after the loop are not ported).
-constexpr uint64_t kDirectPathRequest = 3;
+// 0x10d2f80 (the collider's first issue pass) for slots whose request bits (slot +4) have none of 0x100 .. 0x1000 and 0x4000: every slot stamped with this frame (+0 against collider
+// +0x2b54c) whose target resolves gets its target's transform (+0x14); bits 1 / 2 / 4 / 8: one IssueDirectPath each into the checks at +0x78 / +0x98 / +0xb8 / +0xd8, from 0.6 /
+// 1.2 / 1.7 / 2.2 m up the swing collider's axis with an elevation-dependent add (0 .. 0.5 m: on the start for a target below the hero at +0x2b488, on the end for one above), the
+// radius the collider's default, on the pass's first CollRequest (preset 3 of 0x2bcdee0 with the collider's filter and actor); bit 0x10: the check +0xf8, radius and start 0.2 m,
+// on the second request (preset 1); bit 0x20: the line check +0x118, a ray on the fourth request (preset 10). The bits 0x40, 0x80, 0x2000, 0x8000 are the second pass's. 0x100 .. 0x1000 and 0x4000 (other
+// requesters' checks, and the target-agnostic sweeps after the loop that 0x100 / 0x4000 / 0xa00 start) are NotPorted.
+constexpr uint64_t kDirectPathRequest = 0x003, kLowPathRequest = 0x101, kDirectLineRequest = 0x30a;
 void IssueDirectPaths(uint8_t* collider, Engine& engine);
+// 0x10d3d60 (the second issue pass) for request bits 0x2000 and 0x8000: the ray from the camera's position (+0x2b508) to the target's head joint into the line check +0x58 on
+// the pass's second request (preset 10), and the camera's visibility count of the target asked for (pending bit of +0x558). A turret slot (+0x564) takes its actor and the actor
+// it is attached to out of both requests for its checks. Bits 0x40 / 0x80 (the joint groups, 0x10d46a0) are NotPorted.
+constexpr uint64_t kJointRequest = 0x001, kCameraLineRequest = 0x10a;
+void IssueCameraChecks(uint8_t* collider, Engine& engine);
 // 0x10d26e0 (HeroRangedTargetColliderResolver's batch): stamps the collider with the frame counter (+0x2b54c), resolves the target-agnostic checks (+0x2b550 .. +0x2b580)
 // and every used slot (the allocator's bitmap at +0x2bad0, last index +0x2bae0): the request flags move from +4 to +8, the result bytes and masks are zeroed, and with the
 // slot's target alive each pending check gives its result (+0x75 / +0x135 the line checks, +0x95 .. +0x115 the direct checks through ResolveDirectCheck, +0x140 / +0x250 the

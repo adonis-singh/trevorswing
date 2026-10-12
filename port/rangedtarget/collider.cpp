@@ -59,7 +59,7 @@ void IssueDirectPaths(uint8_t* c, Engine& e) {
     const uint64_t actor = e.ActorFromHandle(rd<uint32_t>(slot, 0xc));
     if (!actor) continue;
     const uint32_t flags = rd<uint32_t>(slot, 4);
-    if (flags & ~0xfu) NotPorted("0x10d2f80: a collider request other than the direct paths (bits 1, 2, 4, 8)");
+    if (flags & 0x5f00) NotPorted("0x10d2f80: the collider requests 0x100 .. 0x1000 and 0x4000 (other requesters' checks)");
     const uint8_t* xf = e.ActorTransform(actor);
     std::memcpy(slot + 0x14, xf ? xf : e.DefaultTransform(), 0x40);
     const sf dz = rdf(slot, 0x4c) - rdf(c, 0x2b490), dy = rdf(slot, 0x48) - rdf(c, 0x2b48c), dx = rdf(slot, 0x44) - rdf(c, 0x2b488);
@@ -78,6 +78,16 @@ void IssueDirectPaths(uint8_t* c, Engine& e) {
     for (const auto& path : paths)
       if (flags & path.bit) IssueDirectPath(c, kDirectPathRequest, slot, slot + path.check, -1.0f, float(startAdd + C(path.height)), float(endAdd + C(path.height)), e);
     if (flags & 8) IssueDirectPath(c, kDirectPathRequest, slot, slot + 0xd8, -1.0f, FloatFromBits(0x400ccccd), FloatFromBits(0x400ccccd), e);  // 2.2 (.rdata 0x53b88ec)
+    if (flags & 0x10) IssueDirectPath(c, kLowPathRequest, slot, slot + 0xf8, FloatFromBits(0x3e4ccccd), FloatFromBits(0x3e4ccccd), -1.0f, e);  // 0.2 (.rdata 0x53059a0)
+    if (flags & 0x20) {  // "IssueDirectLine": a ray from 1.2 m up the swing collider's axis to 1.2 m above the target's position
+      const sf up = C(0x3f99999a);
+      const Vec3 from = {float(rdf(c, 0x2b4a8) * up + rdf(c, 0x2b4c8)), float(rdf(c, 0x2b4ac) * up + rdf(c, 0x2b4cc)), float(up * rdf(c, 0x2b4b0) + rdf(c, 0x2b4d0))};
+      const Vec3 to = {rd<float>(slot, 0x44), float(up + rdf(slot, 0x48)), rd<float>(slot, 0x4c)};
+      wr<uint32_t>(slot, 0x118, e.IssueRay(kDirectLineRequest, from, to));
+      wr<Vec3>(slot, 0x11c, from);
+      wr<Vec3>(slot, 0x128, to);
+      slot[0x134] |= 1;
+    }
   }
 }
 
@@ -100,6 +110,44 @@ bool ResolveDirectCheck(const uint8_t* slot, uint8_t* check, Engine& e) {
   }
   if (!result || hitActor == target || beyond) check[0x1d] = 1;
   return beyond;
+}
+
+void IssueCameraChecks(uint8_t* c, Engine& e) {
+  const uint8_t* camera = e.CameraObject(0);
+  for (uint32_t k = 0; k < 0x80; ++k) {
+    uint8_t* S = c + 0x58 + size_t(k) * 0x568;
+    if (rd<uint32_t>(S, 0) != rd<uint32_t>(c, 0x2b54c)) continue;
+    const uint64_t actor = e.ActorFromHandle(rd<uint32_t>(S, 0xc));
+    // a turret's own actor and the actor it is attached to are taken out of both requests for this slot's checks
+    uint32_t ignore[2];
+    int32_t ignored = 0;
+    if (actor) {
+      if ((S[0x564] & 1) && !e.RequestIgnores(kJointRequest, e.ActorEntityId(actor))) ignore[ignored++] = e.ActorEntityId(actor);
+      if ((S[0x564] & 2) && !e.RequestIgnores(kJointRequest, e.ActorEntityId(actor)) && ignored < 2) ignore[ignored++] = rd<uint32_t>(S, 0x560);
+    }
+    for (int32_t i = 0; i < ignored; ++i) e.RequestIgnore(kJointRequest, ignore[i]), e.RequestIgnore(kCameraLineRequest, ignore[i]);
+    const uint32_t flags = rd<uint32_t>(S, 4);
+    if (flags & 0xc0) NotPorted("0x10d46a0: the joint groups (request bits 0x40, 0x80)");
+    if (flags & 0x2000) {  // the line from the camera to the target's head joint (TargetData's joint of kind 5), without a TargetData to 1.2 m above its position
+      const Vec3 from = rd<Vec3>(c, 0x2b508);
+      Vec3 to = {rd<float>(S, 0x44), float(C(0x3f99999a) + rdf(S, 0x48)), rd<float>(S, 0x4c)};
+      if (const uint64_t targetData = e.ComponentFromHandle(rd<uint32_t>(S, 0x10))) {
+        const int32_t joint = e.JointOfKind(targetData, 5);
+        to = e.JointPosition(e.JointRecord(targetData, uint8_t(joint < 0 ? 0 : joint)));
+      }
+      wr<uint32_t>(S, 0x58, e.IssueRay(kCameraLineRequest, from, to));
+      wr<Vec3>(S, 0x5c, from);
+      wr<Vec3>(S, 0x68, to);
+      S[0x74] |= 1;
+    }
+    if (flags & 0x8000) {
+      if (const uint64_t target = e.ActorFromHandle(rd<uint32_t>(S, 0xc))) {
+        const uint8_t* xf = e.ActorTransform(target);
+        if (xf && !xf[0x5f] && e.QueueVisibility(camera + 0x1c78, xf)) S[0x558] |= 1;
+      }
+    }
+    for (int32_t i = 0; i < ignored; ++i) e.RequestUnignore(kJointRequest, ignore[i]), e.RequestUnignore(kCameraLineRequest, ignore[i]);
+  }
 }
 
 void ResolveJointGroup(const uint8_t* slot, uint8_t* group, Engine& e) {

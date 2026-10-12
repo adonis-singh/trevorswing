@@ -3,11 +3,15 @@
 // random check record (0x20 bytes) per side. Coll_IssueSweep 0x2c00900, Coll_GetResult 0x2beea10, the hit's actor 0x2bf1720 and position 0x2bf1a40, the handle lookup
 // 0x28a8970 and the actor position 0x378800 are logging stubs over the same fake answers. Compared: the check record, the slot (unchanged), the returned byte and the call
 // logs (the sweep's manager, request, both points, radius, kind byte and name).
-// 0x10d2f80 (the issue pass) for slots with request bits within 1 | 2 | 4 | 8 next to rt::IssueDirectPaths: two collider images kept identical, up to six slots of the frame per
+// 0x10d2f80 (the issue pass) for slots with request bits within 1 .. 0x20 next to rt::IssueDirectPaths: two collider images kept identical, up to six slots of the frame per
 // case (some with a handle that does not resolve, some actors without a transform), the hero's position and the rest of the cached frame random; the CollRequest's
 // constructor 0x2bcdee0 writes its preset into the object so the sweep stub logs which request a sweep carries; 0x2bd6cd0 / 0x2bd6bc0 / 0x2bd6b90 (filter, actor, destructor)
 // do nothing, 0x29bd7b0 answers the collider's own component and no second one; EngineAtan2 0x3126910 and 0x10d4340 run as the exe has them.
-// Usage: rangedtarget_collider_oracle [cases] [seed]: a third of the cases each.
+// The pass's own request bits are within 1 .. 0x20 (Coll_IssueRay 0x2c006d0 a logging stub as the sweep's).
+// 0x10d3d60 (the second issue pass) for request bits 0x2000 / 0x8000 next to rt::IssueCameraChecks on the same images: the request's ignore test, add and remove (0x2bd7240,
+// 0x2bd6dd0, 0x2bd7490), the TargetData lookup, its joint of kind 5 (0x36a8830), the joint record (0x36a8730) and its position (0x5b4cf0), the camera object 0x2c97530 and the
+// visibility request 0x2c86430 are logging stubs.
+// Usage: rangedtarget_collider_oracle [cases] [seed]: a quarter of the cases each.
 #include "rt_oracle.h"
 
 using namespace rtest;
@@ -16,11 +20,14 @@ using namespace msm2;
 namespace {
 
 constexpr uint32_t kSweepManagerGlobal = 0x9f57530, kSweepNameRva = 0x542d2c0;
-enum Call : uint32_t { kSweep = 1, kResult, kHitActor, kHitPos, kActor, kPos };
+enum Call : uint32_t { kSweep = 1, kResult, kHitActor, kHitPos, kActor, kPos, kRay, kIgnores, kIgnore, kUnignore, kCamera, kTargetData, kJointKind, kJointRecord, kJointPos, kQueue };
 
 alignas(32) uint8_t g_collider[0x2bbf0];
 alignas(32) uint8_t g_pass[2][0x2bbf0];  // the issue pass's collider images
 alignas(16) uint8_t g_component[0x800];
+alignas(16) uint8_t g_camera[0x2000], g_targetData[0x40], g_jointRecord[0x40];
+uint32_t g_issued[2];  // jobs issued by each side in this case (a job's handle is the case's base handle + its number)
+long g_jobs;
 struct Side {
   alignas(16) uint8_t slot[0x568];
   alignas(16) uint8_t check[0x20];
@@ -40,7 +47,12 @@ struct World {
   bool pass;                // the sweep's request is a CollRequest object (its preset is logged), handles go through actorOf
   int actorOf[16];          // handle -> actor index + 1 (0: does not resolve)
   bool hasTransform[3];
-  alignas(32) uint8_t transform[3][0x40];
+  alignas(32) uint8_t transform[3][0x80];
+  uint32_t requestSeq;      // the pass's CollRequest constructions so far
+  bool ignores[8], queued[3];
+  bool targetDataOf[4];
+  int32_t jointKind;
+  alignas(16) float jointPos[4];
 } g;
 
 int ActorIndex(const void* a) {
@@ -55,8 +67,51 @@ MSABI uint32_t* s_sweep(uint64_t manager, uint32_t* out, uint64_t request, const
   if (g.pass) request = get<uint32_t>(reinterpret_cast<const uint8_t*>(request));
   l.put(uint32_t(kSweep)), l.put(manager), l.put(request), l.bytes(from, 12), l.bytes(to, 12), l.put(radius), l.put(kind);
   l.put(uint32_t(uint64_t(name) - ts::Oracle::get().exe.base));
-  *out = g.handleOut;
+  *out = g.handleOut + g_issued[0]++;
+  ++g_jobs;
   return out;
+}
+MSABI uint32_t* s_ray(uint64_t manager, uint32_t* out, const uint8_t* request, const float* from, const float* to, uint8_t a, uint8_t b, const char*) {
+  Log& l = g_s[0].log;
+  l.put(uint32_t(kRay)), l.put(manager), l.put(uint64_t(get<uint32_t>(request))), l.bytes(from, 12), l.bytes(to, 12), l.put(a), l.put(b);
+  *out = g.handleOut + g_issued[0]++;
+  ++g_jobs;
+  return out;
+}
+MSABI uint8_t s_ignores(const uint8_t* request, uint32_t entity) {
+  g_s[0].log.put(uint32_t(kIgnores)), g_s[0].log.put(get<uint32_t>(request)), g_s[0].log.put(entity);
+  return g.ignores[entity & 7];
+}
+MSABI void s_ignore(const uint8_t* request, uint32_t entity) { g_s[0].log.put(uint32_t(kIgnore)), g_s[0].log.put(get<uint32_t>(request)), g_s[0].log.put(entity); }
+MSABI void s_unignore(const uint8_t* request, uint32_t entity) { g_s[0].log.put(uint32_t(kUnignore)), g_s[0].log.put(get<uint32_t>(request)), g_s[0].log.put(entity); }
+MSABI const uint8_t* s_camera(const void*, uint32_t id) {
+  g_s[0].log.put(uint32_t(kCamera)), g_s[0].log.put(id);
+  return g_camera;
+}
+MSABI int32_t s_jointKind(const uint8_t* td, int32_t kind) {
+  if (td != g_targetData) std::abort();
+  g_s[0].log.put(uint32_t(kJointKind)), g_s[0].log.put(kind);
+  return g.jointKind;
+}
+MSABI const uint8_t* s_jointRecord(const uint8_t* td, uint8_t index, uint8_t one) {
+  if (td != g_targetData || one != 1) std::abort();
+  g_s[0].log.put(uint32_t(kJointRecord)), g_s[0].log.put(uint32_t(index));
+  return g_jointRecord;
+}
+MSABI const float* s_jointPos(const uint8_t* record, void*) {
+  if (record != g_jointRecord) std::abort();
+  g_s[0].log.put(uint32_t(kJointPos));
+  return g.jointPos;
+}
+int TransformIndex(const void* xf) {
+  for (int i = 0; i < 3; ++i)
+    if (xf == g.transform[i]) return i;
+  std::abort();
+}
+MSABI uint8_t s_queue(const uint8_t* view, const uint8_t* xf) {
+  if (view != g_camera + 0x1c78) std::abort();
+  g_s[0].log.put(uint32_t(kQueue)), g_s[0].log.put(uint32_t(TransformIndex(xf)));
+  return g.queued[TransformIndex(xf)];
 }
 MSABI const uint8_t* s_result(const uint8_t* check) {
   if (check != g_s[0].check) std::abort();
@@ -85,9 +140,16 @@ MSABI const uint8_t* s_actor(const uint32_t* handle) {
   return g.targetActor < 0 ? nullptr : g.actor[g.targetActor];
 }
 // The issue pass's engine objects.
-MSABI uint8_t* s_component(const uint8_t* handle) { return handle == g_pass[0] + 0x50 ? g_component : nullptr; }
+MSABI uint8_t* s_component(const uint8_t* handle) {
+  if (handle == g_pass[0] + 0x50) return g_component;
+  if (handle >= g_pass[0] + 0x58 && handle < g_pass[0] + 0x2b458 && (handle - g_pass[0] - 0x58) % 0x568 == 0x10) {  // a slot's TargetData handle
+    g_s[0].log.put(uint32_t(kTargetData)), g_s[0].log.put(get<uint32_t>(handle));
+    return g.targetDataOf[get<uint32_t>(handle) & 3] ? g_targetData : nullptr;
+  }
+  return nullptr;  // collider +0x2b540: no second component
+}
 MSABI uint8_t* s_request(uint8_t* request, uint32_t preset) {
-  put<uint32_t>(request, preset);
+  put<uint32_t>(request, preset | g.requestSeq++ << 8);
   return request;
 }
 MSABI void s_nothing() {}
@@ -102,7 +164,44 @@ struct PortEngine : rt::Engine {
   uint32_t IssueSweep(uint64_t request, const Vec3& from, const Vec3& to, float radius) override {
     s.log.put(uint32_t(kSweep)), s.log.put(g.manager), s.log.put(request), s.log.bytes(&from, 12), s.log.bytes(&to, 12), s.log.put(radius), s.log.put(uint8_t(2));
     s.log.put(kSweepNameRva);
-    return g.handleOut;
+    return g.handleOut + g_issued[1]++;
+  }
+  uint32_t IssueRay(uint64_t request, const Vec3& from, const Vec3& to) override {
+    s.log.put(uint32_t(kRay)), s.log.put(g.manager), s.log.put(request), s.log.bytes(&from, 12), s.log.bytes(&to, 12), s.log.put(uint8_t(0)), s.log.put(uint8_t(2));
+    return g.handleOut + g_issued[1]++;
+  }
+  bool RequestIgnores(uint64_t request, uint32_t entity) override {
+    s.log.put(uint32_t(kIgnores)), s.log.put(uint32_t(request)), s.log.put(entity);
+    return g.ignores[entity & 7];
+  }
+  void RequestIgnore(uint64_t request, uint32_t entity) override { s.log.put(uint32_t(kIgnore)), s.log.put(uint32_t(request)), s.log.put(entity); }
+  void RequestUnignore(uint64_t request, uint32_t entity) override { s.log.put(uint32_t(kUnignore)), s.log.put(uint32_t(request)), s.log.put(entity); }
+  uint32_t ActorEntityId(uint64_t actor) override { return get<uint32_t>(reinterpret_cast<const uint8_t*>(actor) + 0x14); }
+  const uint8_t* CameraObject(uint32_t id) override {
+    s.log.put(uint32_t(kCamera)), s.log.put(id);
+    return g_camera;
+  }
+  uint64_t ComponentFromHandle(uint32_t handle) override {
+    s.log.put(uint32_t(kTargetData)), s.log.put(handle);
+    return g.targetDataOf[handle & 3] ? uint64_t(g_targetData) : 0;
+  }
+  int32_t JointOfKind(uint64_t, int32_t kind) override {
+    s.log.put(uint32_t(kJointKind)), s.log.put(kind);
+    return g.jointKind;
+  }
+  const uint8_t* JointRecord(uint64_t, uint8_t index) override {
+    s.log.put(uint32_t(kJointRecord)), s.log.put(uint32_t(index));
+    return g_jointRecord;
+  }
+  Vec3 JointPosition(const uint8_t* record) override {
+    if (record != g_jointRecord) std::abort();
+    s.log.put(uint32_t(kJointPos));
+    return {g.jointPos[0], g.jointPos[1], g.jointPos[2]};
+  }
+  bool QueueVisibility(const uint8_t* view, const uint8_t* xf) override {
+    if (view != g_camera + 0x1c78) std::abort();
+    s.log.put(uint32_t(kQueue)), s.log.put(uint32_t(TransformIndex(xf)));
+    return g.queued[TransformIndex(xf)];
   }
   uint64_t CollResult(const uint8_t* check) override {
     if (check != s.check) std::abort();
@@ -165,6 +264,16 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x2bd6cd0, (const void*)&s_nothing);
   o.exe.patch_jump(0x2bd6bc0, (const void*)&s_nothing);
   o.exe.patch_jump(0x2bd6b90, (const void*)&s_nothing);
+  o.exe.patch_jump(0x2c006d0, (const void*)&s_ray);
+  o.exe.patch_jump(0x2bd7240, (const void*)&s_ignores);
+  o.exe.patch_jump(0x2bd6dd0, (const void*)&s_ignore);
+  o.exe.patch_jump(0x2bd7490, (const void*)&s_unignore);
+  o.exe.patch_jump(0x2c97530, (const void*)&s_camera);
+  o.exe.patch_jump(0x36a8830, (const void*)&s_jointKind);
+  o.exe.patch_jump(0x36a8730, (const void*)&s_jointRecord);
+  o.exe.patch_jump(0x5b4cf0, (const void*)&s_jointPos);
+  o.exe.patch_jump(0x2c86430, (const void*)&s_queue);
+  const auto cameraPass = o.fn<MSABI void (*)(uint8_t*)>(0x10d3d60);
   const auto pass = o.fn<MSABI void (*)(uint8_t*)>(0x10d2f80);
   for (size_t b = 0; b < sizeof g_pass[0]; b += 8) {
     const uint64_t v = r.next();
@@ -172,7 +281,8 @@ int main(int argc, char** argv) {
   }
   long passSlots = 0, passSweeps = 0, passCarried = 0;
   PortEngine engine;
-  Tally t[3] = {{"IssueDirectPath 0x10d4340"}, {"direct check test 0x10d6a70"}, {"issue pass 0x10d2f80 (direct paths)"}};
+  Tally t[4] = {{"IssueDirectPath 0x10d4340"}, {"direct check test 0x10d6a70"}, {"issue pass 0x10d2f80 (bits 1 .. 0x20)"}, {"issue pass 0x10d3d60 (bits 0x2000, 0x8000)"}};
+  long cameraSlots = 0, cameraJobs = 0;
   for (size_t b = 0; b < sizeof g_collider; b += 8) put<uint64_t>(g_collider + b, r.next());
   long leaned = 0, defaultRadius = 0, set = 0, beyond = 0, noResult = 0, onTarget = 0;
   for (long i = 0; i < n; ++i) {
@@ -182,8 +292,11 @@ int main(int argc, char** argv) {
     o.exe.ref<uint64_t>(kSweepManagerGlobal) = g.manager;
     g.handleOut = uint32_t(r.next());
     g_s[0].log.clear(), g_s[1].log.clear();
-    const int which = int(i % 3);
-    g.pass = which == 2;
+    const int which = int(i % 4);
+    g.pass = which >= 2;
+    g.requestSeq = 0;
+    g_issued[0] = g_issued[1] = 0;
+    g_jobs = 0;
     uint8_t want = 0, got = 0;
     if (which == 0) {
       // the cached frame: the swing collider's up axis and position, the camera's forward, the default radius and the flags
@@ -206,7 +319,7 @@ int main(int argc, char** argv) {
       defaultRadius += !(radius > 0.0f);
       issue(g_collider, request, g_s[0].slot, g_s[0].check, flags, radius, startUp, endUp);
       rt::IssueDirectPath(g_collider, request, g_s[1].slot, g_s[1].check, radius, startUp, endUp, engine);
-    } else if (which == 2) {
+    } else if (which >= 2) {
       const auto both = [&](size_t off, auto v) { put(g_pass[0] + off, v), put(g_pass[1] + off, v); };
       const uint32_t frame = uint32_t(r.next());
       both(0x2b54c, frame);
@@ -216,7 +329,10 @@ int main(int argc, char** argv) {
       both(size_t(0x2b548), uint8_t(r.next()));
       for (int a = 0; a < 3; ++a) {
         g.hasTransform[a] = r.chance(85);
-        for (int k = 0; k < 16; ++k) put<float>(g.transform[a] + 4 * k, r.f(-60.0f, 60.0f));
+        for (int k = 0; k < 32; ++k) put<float>(g.transform[a] + 4 * k, r.f(-60.0f, 60.0f));
+        g.transform[a][0x5f] = r.chance(80) ? 0 : uint8_t(r.next());
+        put<uint32_t>(g.actor[a] + 0x14, r.u(8));
+        g.queued[a] = r.chance(75);
         // the target's position: level with the hero now and then (elevation 0), right above or below (no flat distance), else anywhere
         const int kind = int(r.u(8));
         for (int k = 0; k < 3; ++k) {
@@ -231,19 +347,29 @@ int main(int argc, char** argv) {
       for (int j = 0; j < slots; ++j) {  // .. but these
         const size_t slot = 0x58 + size_t(r.u(0x80)) * 0x568;
         both(slot, frame);
-        both(slot + 4, uint32_t(r.u(16)));
+        // the first pass's bits and the second's, each with the other's bits it must not act on
+        const uint32_t own = which == 2 ? r.u(64) : (r.chance(70) ? 0x2000u : 0u) | (r.chance(60) ? 0x8000u : 0u);
+        const uint32_t others = which == 2 ? uint32_t(r.next()) & 0xa0c0u : uint32_t(r.next()) & 0x5f3fu;
+        both(slot + 4, own | others);
         both(slot + 0xc, uint32_t(r.next()));
+        both(slot + 0x10, uint32_t(r.next()));
         both(slot + 0x54, r.chance(70) ? 1.0f : r.f(0.0f, 3.0f, 15));
+        both(slot + 0x560, uint32_t(r.next()));
+        both(slot + 0x564, uint8_t(r.chance(60) ? 0 : r.u(4)));
       }
-      pass(g_pass[0]);
-      rt::IssueDirectPaths(g_pass[1], engine);
-      long sweeps = 0;
-      for (size_t at = 0; at + 4 <= g_s[0].log.v.size();) {  // the log's records: an actor lookup is 8 bytes, a sweep 4 + 8 + 8 + 12 + 12 + 4 + 1 + 4
-        const bool sweep = get<uint32_t>(g_s[0].log.v.data() + at) == kSweep;
-        sweeps += sweep;
-        at += sweep ? 53 : 8;
+      for (bool& b : g.ignores) b = r.chance(40);
+      for (bool& b : g.targetDataOf) b = r.chance(70);
+      g.jointKind = r.chance(20) ? -1 - int32_t(r.u(3)) : int32_t(r.u(40));
+      for (float& f : g.jointPos) f = r.f(-60.0f, 60.0f);
+      if (which == 2) {
+        pass(g_pass[0]);
+        rt::IssueDirectPaths(g_pass[1], engine);
+        passSlots += slots, passSweeps += g_jobs, passCarried += slots > 1;
+      } else {
+        cameraPass(g_pass[0]);
+        rt::IssueCameraChecks(g_pass[1], engine);
+        cameraSlots += slots, cameraJobs += g_jobs;
       }
-      passSlots += slots, passSweeps += sweeps, passCarried += slots > 1;
     } else {
       g.hasResult = r.chance(75);
       g.targetActor = r.chance(15) ? -1 : int(r.u(3));
@@ -274,7 +400,7 @@ int main(int argc, char** argv) {
       set += g_s[0].check[0x1d] == 1 && before != 1;
     }
     ++t[which].cases, t[which].checks += 4;
-    const bool passBad = which == 2 && std::memcmp(g_pass[0], g_pass[1], sizeof g_pass[0]) != 0;
+    const bool passBad = which >= 2 && std::memcmp(g_pass[0], g_pass[1], sizeof g_pass[0]) != 0;
     const bool bad = std::memcmp(g_s[0].check, g_s[1].check, 0x20) != 0 || std::memcmp(g_s[0].slot, g_s[1].slot, sizeof g_s[0].slot) != 0 || want != got ||
                      g_s[0].log.v != g_s[1].log.v || passBad;
     if (bad) {
@@ -293,8 +419,10 @@ int main(int argc, char** argv) {
   t[0].report();
   t[1].report();
   t[2].report();
-  std::printf("  issue pass: %ld slots of the frame, %ld sweeps, %ld cases with more than one slot\n", passSlots, passSweeps, passCarried);
+  t[3].report();
+  std::printf("  camera pass: %ld slots of the frame, %ld rays\n", cameraSlots, cameraJobs);
+  std::printf("  issue pass: %ld slots of the frame, %ld sweeps and rays, %ld cases with more than one slot\n", passSlots, passSweeps, passCarried);
   std::printf("  issue: %ld with the camera lean, %ld with the default radius; test: %ld without a result, %ld hits on the target, %ld beyond it, %ld result bytes set\n", leaned,
               defaultRadius, noResult, onTarget, beyond, set);
-  return t[0].bad + t[1].bad + t[2].bad ? 1 : 0;
+  return t[0].bad + t[1].bad + t[2].bad + t[3].bad ? 1 : 0;
 }
