@@ -1,6 +1,8 @@
 // The RB web shooter on the host (webshooter.h).
 #include "webshooter.h"
 
+#include <utility>
+
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -122,6 +124,7 @@ struct Shot {
 }  // namespace
 
 struct HostWebShooter::Impl {
+    std::vector<HostWebShooter::WallStick> wallSticks;  // HostWebShooter::takeWallSticks
     wp::WebShooterConfig cfg;
     wp::WeaponManager mgr{};
     st::WeaponTmWords tmWords{};
@@ -655,6 +658,7 @@ struct HostWebShooter::Impl {
                 std::memcpy(w.effect + 0x54, &seconds, 4);
                 w.effectEnd = o.f->now + seconds;
                 o.f->guests->webWall(w.ped, hit.pos, hit.normal);
+                o.wallSticks.push_back({w.ped, hit.normal});
             } else {
                 setDuration(w, seconds);
             }
@@ -983,5 +987,6 @@ void HostWebShooter::shots(const WebShooterFrame& f) {
 
 bool HostWebShooter::active() const { return m_->active; }
 const std::vector<WebShot>& HostWebShooter::flying() const { return m_->flying; }
+std::vector<HostWebShooter::WallStick> HostWebShooter::takeWallSticks() { return std::exchange(m_->wallSticks, {}); }
 
 }  // namespace msm2host

@@ -65,9 +65,9 @@ struct WebPart {
 // it per frame stays drawn with three frames in flight.
 constexpr uint32_t kWebTriBudget = 40000;
 // A blanket's drawing (OURS): each of the sheet's triangles is cut into kBlanketCut squared pieces (2.3 cm a side on the 2.75 m blanket); a piece is drawn
-// when the net covers kBlanketCover of it, at an alpha of kBlanketGain times its cover (at most the web's).
+// when the net covers kBlanketCover of it, at an alpha of kBlanketGain times its cover (at most the web's), wound to face the eye.
 constexpr int kBlanketCut = 6;
-constexpr float kBlanketCover = 0.15f, kBlanketGain = 2.5f;
+constexpr float kBlanketCover = 0.12f, kBlanketGain = 4.0f;
 
 // The triangles to submit (indices into tris): those facing the eye, part by part with every tube first and then the
 // cones and knots nearest first, up to budget (the drawer's kWebTriBudget); a part that does not fit and every farther

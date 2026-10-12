@@ -435,14 +435,22 @@ int main(int argc, char** argv) {
     }
     {  // A web blanket (webblanket.h) on a victim lying on a flat floor: the sheet's pieces the net covers.
         struct Floor final : WebBlanketWorld {
-            bool actor(int, Mat4* m) override { return *m = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}}, true; }
+            bool actor(int, Mat4* m) override {
+                if (m) *m = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, -1, 0, 1}}};  // the centre defaults to 1 m above the actor's origin: on the floor here
+                return true;
+            }
             bool bone(int, uint32_t, Vec3*) override { return false; }
-            bool ray(const Vec3& from, const Vec3& to, Vec3* hit) override { return *hit = {from.x, 0.0f, from.z}, from.y > 0.0f && to.y < 0.0f; }
+            bool ray(const Vec3& from, const Vec3& to, Vec3* hit, Vec3* normal) override {
+                const float k = from.y / (from.y - to.y);
+                *hit = {from.x + (to.x - from.x) * k, 0.0f, from.z + (to.z - from.z) * k};
+                *normal = {0.0f, 1.0f, 0.0f};
+                return from.y > 0.0f && to.y < 0.0f;
+            }
         } floor;
         const msm2::assets::Archives archives(argv[3]);
         HostWebBlankets blankets(archives);
         blankets.setGuest(msm2::assets::NameHash("React_Stealth_Kill_v3"), 1);
-        blankets.frame(true, 3.0f, 1.0f / 60.0f, floor);
+        blankets.frame(true, 3.0f, 1.0f / 60.0f, {2.0f, 0.0f, 0.0f}, floor);
         check(blankets.sheets().size() == 1, "a blanket at 3.0 s of Stealth_Kill_v3", "web blanket", int(blankets.sheets().size()));
         if (blankets.sheets().size() == 1) {
             const Mat4 above{{{1, 0, 0, 0}, {0, 0, -1, 0}, {0, -1, 0, 0}, {0, 6, 0, 1}}};  // looking down from 6 m
@@ -450,7 +458,7 @@ int main(int argc, char** argv) {
             std::vector<WebTri> tris;
             std::vector<WebPart> parts;
             const WebLineBuilt line = mesh.buildBlanket(blankets.sheets()[0], 0, view, tris, parts);
-            // The sheet's 1,600 triangles in 36 pieces each; the net covers under a tenth of the texture, a piece is kept from 15 % cover on.
+            // The sheet's 1,600 triangles in 36 pieces each; the net covers under a tenth of the texture, a piece is kept from 12 % cover on.
             float area = 0.0f, reach = 0.0f, lowest = 1e9f, highest = -1e9f, alpha = 0.0f;
             for (const WebTri& t : tris) {
                 const Vec3 a = toMsm2(t.a), ab = toMsm2(t.b) - a, ac = toMsm2(t.c) - a;

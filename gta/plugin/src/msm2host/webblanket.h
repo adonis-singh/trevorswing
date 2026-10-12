@@ -6,16 +6,23 @@
 // (0x16cdc90, 0x16ce770, 0x16ced50: about 2,700 lines of Hex-Rays, sphere and line queries per joint, neighbours taken along from joint to joint). The
 // model is a 1 m sheet scaled to the Prius' IdealLength whose material draws the net from a shape texture.
 //
+// The same component is BotStateWallStuck's webbing (vf12 0x897d60 -> 0x16cd010 -> 0x16cd110 with the bot's bounds centre, the state's direction and the wall's
+// entity as the surface): the web-to-wall.
+//
 // Hosted: the event and its time from the install's guest clip (the guest class of the running synced move in the enemy's animsets), the actor's model,
-// Prius values and shape texture from the install.
+// Prius values and shape texture from the install; the sheet's layout as 0x16cdc90 sets it up (the frame from the centre, the direction and the shot, the
+// skewed grid, each joint's ray from the eye ten metres up the direction, its nudge), read from Hex-Rays and not oracle-checked.
 // OURS, each named with what would settle it:
-//  - THE DRAPE. The joints are placed by the host's own rule, not by a port of 0x16ced50: a square of IdealLength centred on the victim's centre joint
-//    (the Prius' CenterJointName, default "chest") on the ground under him, turned with his actor, the joints drawn towards the centre by JointSkew, each
-//    set on the ground (a ray down from above it) plus OuterJointNudge and lifted over the victim's hint joints (the Prius' JointHints: CenterJointNudge
-//    above a hint within 0.35 m of it, down to the floor by 0.7 m). Porting the component's three functions with an exe oracle replaces it.
-//  - WHEN. The event fires when the move's clock (the hero clip's, which the guest shares) passes it; MSM2 counts it on the bot's ragdoll state.
-//  - HOW LONG. The blanket stays kBlanketSeconds and then dissolves over the Prius' DissolveTime; MSM2's ends with WebBlanketDeactivateEvent /
-//    WebBlanketDissolveEvent, whose senders are not read. The drape follows the body for kSettleSeconds, then stays.
+//  - WHAT THE RAYS HIT. The component's collision queries and joint states (0x16ce770, 0x16ced50: neighbours taken along, joints tied to the body's joints,
+//    stretch limits) are not ported: each joint takes the first hit of its ray on the world (World::ray; the component sweeps a sphere of CollisionRadius)
+//    or of that sphere on the victim's body, which is spheres along GTA's bones, and keeps its ideal place when it hits nothing within
+//    MaxDistFromIdealInitial. Porting the two functions with an exe oracle replaces it.
+//  - THE DIRECTION of a downed victim's blanket is up; MSM2 takes the ragdolled bot's forward (SpawnOrientationType 0). On a wall it is the wall's normal.
+//  - WHEN. The event fires when the move's clock (the hero clip's, which the guest shares) passes it; MSM2 counts it on the bot's ragdoll state. The wall's
+//    blanket comes when the host pins the ped (MSM2: BotStateWallStuck's own delay, +0x1d0, not read).
+//  - HOW LONG. MSM2's blanket lies while its victim does and dissolves (0x16cd5d0, over the Prius' DissolveTime) when one of five callers asks (the victim's
+//    event handler 0x16cdc70, the component's 0x16d1380, the bot side's 0x7805f0 / 0x7817e0, 0xae2800: none traced to its cause). The host's lies while the
+//    ped exists, kBlanketSeconds at most, two at a time, then dissolves over DissolveTime; it follows the body for kSettleSeconds, then stays.
 //  - THE DRAWING (webmesh.h): the skinned sheet cut into small triangles, each drawn by the shape texture's cover of it, unlit white. MSM2's material adds
 //    noise, normals and the hero's web colour; the muzzle flashes at the hero's hands (the hero clip's webBlanket_MuzzleFlash_L / R) are not drawn.
 //  - Coverage 0 (the full blanket) only; an event with a SpawnJoint, a CenteredJoint or another Coverage is skipped and counted.
@@ -44,9 +51,9 @@ std::vector<WebBlanketEvent> WebBlanketEventsOf(std::span<const uint8_t> clipAss
 // What a blanket asks of the scene (MSM2 world).
 struct WebBlanketWorld {
     virtual ~WebBlanketWorld() = default;
-    virtual bool actor(int ped, Mat4* m) = 0;                               // the victim's actor matrix; false when the ped is gone
+    virtual bool actor(int ped, Mat4* m) = 0;                               // the victim's actor matrix (m may be null); false when the ped is gone
     virtual bool bone(int ped, uint32_t locator, Vec3* pos) = 0;            // a joint of his by MSM2's locator name hash
-    virtual bool ray(const Vec3& from, const Vec3& to, Vec3* hit) = 0;      // the world's collision (not the peds)
+    virtual bool ray(const Vec3& from, const Vec3& to, Vec3* hit, Vec3* normal) = 0;  // the world's collision (not the peds)
 };
 
 // The shape texture's net (its green channel), size x size, row 0 at v = 0.
@@ -66,7 +73,7 @@ struct WebBlanketSheet {
     int ped = 0;
 };
 
-constexpr float kBlanketSeconds = 12.0f, kSettleSeconds = 1.0f;
+constexpr float kBlanketSeconds = 60.0f, kSettleSeconds = 1.0f;
 
 class HostWebBlankets {
 public:
@@ -76,8 +83,11 @@ public:
     void reset();
     // The guest of the running synced move: its class (React_...) and ped; 0, 0 when the move has none. The class's clip gives the events.
     void setGuest(uint32_t guestClass, int ped);
-    // The frame: the move's clock while its clip plays (a clock that went back rearms the events), and every blanket's age.
-    void frame(bool playing, float clipTime, float dt, WebBlanketWorld& world);
+    // The web-to-wall's blanket on a ped the host has pinned to a wall (BotStateWallStuck): its direction the wall's normal.
+    void wall(int ped, const Vec3& normal, const Vec3& hero, WebBlanketWorld& world);
+    // The frame: the move's clock while its clip plays (a clock that went back rearms the events), and every blanket's age. hero: the attacker's
+    // position (the shot comes from his side).
+    void frame(bool playing, float clipTime, float dt, const Vec3& hero, WebBlanketWorld& world);
     const std::vector<WebBlanketSheet>& sheets() const;
     uint32_t skipped() const;
 
