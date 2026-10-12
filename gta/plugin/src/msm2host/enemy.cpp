@@ -445,6 +445,79 @@ void HostEnemies::startClipReaction(Bot& b, const msm2::wam::GraphNode& node, co
     b.phase = Bot::Phase::HitReact;
 }
 
+// The hero's manager holds a guest's preview actor until the move ends (MeleeManager's slot); MSM2's manager holds the bot itself, which outlives its reaction.
+struct HostEnemies::Preview {
+    std::unique_ptr<BotGraph> graph;
+    std::unique_ptr<GraphActor> actor;
+};
+
+void HostEnemies::keepPreview(Bot& b) {
+    if (!b.previewActor) return;
+    auto p = std::make_unique<Preview>();
+    p->graph = std::move(b.preview);
+    p->actor = std::move(b.previewActor);
+    previews_[b.ped] = std::move(p);
+}
+
+// 0x69dae0 on the host's bot: the move's damage application (0x699ec0: [def +0x268 +0x28], or the move's own +0x138 +0x28 with +0x1b8 bit 2, when it IsA
+// WAMDamageApplicationType_Synced 0x65f62a4b), the WAMTarget's state flags as the react context carries them, the hero's manager holding the bot as a guest whose
+// participant flags are 0 (wam.cpp's image of the manager). STAND-IN: only a bot the hit killed is asked (World::pedDoomed: the one-hit rule's final blow). A living bot
+// 0x69dae0 keeps out (a ground move on a target in the air, a prone target) goes on to MSM2's generic hit reacts (0x4b5c70 / 0x4b55e0, not ported): the host leaves it
+// its synced reaction, as before.
+bool HostEnemies::unsynced(const Bot& b, const EnemyHero& hero, uint32_t targetFlags) const {
+    if (!hero.objects || !b.move || !world_->pedDoomed(b.ped)) return false;
+    msm2::bot::UnsyncedIn in;
+    in.move = b.move;
+    const uint8_t* props = (b.move[0x1b8] & 4) ? b.move + 0x138 : DefGet<const uint8_t*>(b.move, 0x90) + 0x268;
+    const uint8_t* app = DefGet<const uint8_t*>(props, 0x28);
+    in.synced = app && hero.objects->isA(app, 0x65f62a4b) ? app : nullptr;
+    uint8_t target[0x110] = {};
+    std::memcpy(target + 0x108, &targetFlags, 4);
+    in.target = target;
+    in.dead = true;
+    return msm2::bot::Unsynced(in);
+}
+
+// BehaviorBotReactGraph vf15 0x4a9080 after the synced reaction's start failed: the re-pick (0x4c8b60: the synced node's OnRelease and OnDone signals, what would have
+// followed the reaction) and its attack reaction; a BotReactKnockbackNodeDef with AllowGenericDeath (+0xca) gives a dead bot the death instead (0x4b93b0), and so does a
+// re-pick without an attack reaction: the death animation 0x4b4fa0 first (seven fixed classes, none of them in the hunter's animsets: it fails), then the generic death.
+// STAND-IN, as syncEnd's: a fly back is GTA's ragdoll launched as the node says (not BotStateFlung). A re-pick's attack response is not taken (the bot is dead).
+void HostEnemies::startDeath(Bot& b, const msm2::wam::GraphNode& synced, const EnemyHero& hero) {
+    using msm2::wam::Crc32Name;
+    msm2::bot::ReactContext ctx;
+    context(ctx, b, hero, false);
+    ReactWorldOf rw(b, now_, true);  // the hero's manager still holds the bot as a guest that has not started
+    const msm2::wam::GraphNode* attack = react_.Unsynced(synced, ctx, rw).attack;
+    const float height = ctx.at<float>(msm2::bot::ReactContext::kHeight);
+    Vec3 away = Pos(b.world) - Pos(hero.world);
+    const float l = std::sqrt(away.x * away.x + away.z * away.z);
+    away = l > 1e-4f ? Vec3{away.x / l, 0.0f, away.z / l} : Vec3{b.world.r[2].x, 0.0f, b.world.r[2].z};
+    if (!attack || (attack->cls == Crc32Name("BotReactKnockbackNodeDef") && attack->def[0xca])) {
+        genericDeath(b, hero, height);
+    } else if (attack->cls == Crc32Name("BotReactFlyBackNodeDef") || attack->cls == Crc32Name("BotReactFlyBackOverRailingNodeDef")) {
+        flyBackLaunch(b, *attack, away);
+        b.phase = Bot::Phase::Ragdoll;
+    } else {
+        startReaction(b, *attack, hero);
+    }
+}
+
+// 0x4bc180, the generic death: BotStateRagdollGame at once (params of 0x868cb0), launched by the last packet's knockback level and HitDirection
+// (msm2::bot::GenericDeathLaunch) for a bot on the ground; a bot in the air gets no launch. The HitDirection is the impact's damage request's (0xaf55e0): the horizontal
+// unit vector from the hero to the target. STAND-IN: GTA's ragdoll for BotStateRagdollGame (0x868d50, not ported), started with that velocity; the speed's draw is the
+// host's generator (MSM2's is its global Xorshift128); the launch's other conditions (the bot's +0x3dd bit 1, the behavior's +0x498 bit 4, a wall flop) are taken as
+// clear, and the function's early outs (the behavior's +0x498 bit 2, a bot attached to a parent with component 0xb6a8650) as not met.
+void HostEnemies::genericDeath(Bot& b, const EnemyHero& hero, float height) {
+    Vec3 d = Pos(b.world) - Pos(hero.world);
+    const float l = std::sqrt(d.x * d.x + d.z * d.z);
+    const Vec3 dir = l > 0.0f ? Vec3{d.x / l, 0.0f, d.z / l} : Vec3{};
+    Vec3 v;
+    const auto draw = [](void* g) { return uint32_t((*static_cast<std::mt19937*>(g))()); };
+    if (msm2::bot::GenericDeathLaunch(b.packet.knockback, height, false, dir, draw, &rng_, &v)) b.vel = v;
+    b.reactName = 0;
+    b.phase = Bot::Phase::Ragdoll;
+}
+
 void HostEnemies::moveStart(int ped, const msm2::melee::DamagePacket& packet, const uint8_t* move) {
     ++starts_;
     auto& b = bots_[ped];
@@ -623,6 +696,7 @@ bool HostEnemies::syncActive(int ped) const {
 // ped's matrix its actor matrix. The bot stays Waiting: nothing of it is shown until its synced reaction joins.
 SyncedActor* HostEnemies::syncPreview(int ped, uint32_t guestClass) {
     if (!world_) throw std::logic_error("enemy: a synced move before the first enemy frame");
+    previews_.erase(ped);
     auto& b = bots_[ped];
     if (!b) b = std::make_unique<Bot>(ped, anim_);
     if (b->phase == Bot::Phase::Managed) throw std::logic_error("enemy: a melee move on the guest of a synced throw");
@@ -666,6 +740,7 @@ bool HostEnemies::syncDriven(int ped) const {
 }
 
 void HostEnemies::syncPreviewEnd(int ped) {
+    previews_.erase(ped);
     const auto it = bots_.find(ped);
     if (it == bots_.end()) return;
     Bot& b = *it->second;
@@ -873,6 +948,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         if (w.pedDead(b.ped)) {
             ++ragdolls_;
             w.releasePed(b.ped, true, b.vel);
+            keepPreview(b);
             it = bots_.erase(it);
             continue;
         }
@@ -890,6 +966,8 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 // and GTA's AI takes the ped back attacking the hero (the bots' combat AI is not hosted).
                 b.fight = true;
                 b.phase = Bot::Phase::Done;
+            } else if (r.synced && unsynced(b, hero, ctx.at<uint32_t>(msm2::bot::ReactContext::kTargetFlags))) {
+                startDeath(b, *r.synced, hero);
             } else if (r.synced) {
                 b.guestClass = hero.guestClass;
                 b.release = hero.release;
@@ -913,6 +991,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 if (b.phase == Bot::Phase::Waiting) {
                     // The graph picked nothing for a bot that was not reacting: GTA keeps the ped.
                     w.releasePed(b.ped, false, Vec3{});
+                    keepPreview(b);
                     it = bots_.erase(it);
                     continue;
                 }
@@ -924,6 +1003,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             b.pending = false;
             if (b.phase == Bot::Phase::Waiting) {
                 w.releasePed(b.ped, false, Vec3{});
+                keepPreview(b);
                 it = bots_.erase(it);
                 continue;
             }
@@ -1068,6 +1148,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             w.placePed(b.ped, b.world);
             w.releasePed(b.ped, b.phase == Bot::Phase::Ragdoll, b.phase == Bot::Phase::Ragdoll ? b.vel : Vec3{});
             if (b.fight) w.pedFight(b.ped);
+            keepPreview(b);
             it = bots_.erase(it);
             continue;
         }

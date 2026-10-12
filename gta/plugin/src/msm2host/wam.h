@@ -112,7 +112,7 @@ struct WamHit {
 // graph handlers' nodes run before the start, newest last, at most 32), for the plugin's log (evt wam_start).
 std::vector<std::string> takeWamStarts();
 
-class HostWam {
+class HostWam : public WamObjects {
 public:
     // twam: Peter's WAM graph snapshot; meleeCfg: his HeroMeleeConfig image (0xf88, gta/plugin/tools/wam_config.py).
     HostWam(const std::string& twam, const std::string& meleeCfg, WamHero& hero, const FinisherInstall& finisher);
@@ -163,7 +163,7 @@ public:
     uint32_t stateType(uint32_t move);
     const msm2::state::MeleeAirStateType* airStateType(uint32_t move);
     // An object of the graph's defs (the HeroStateType, the damage application) IsA typeHash (vf+0x40).
-    bool isA(const void* object, uint32_t typeHash) const;
+    bool isA(const void* object, uint32_t typeHash) const override;
     uint32_t typeOf(const void* object) const;  // vf+0x8: its type hash
 
     // The ranged target (HostRangedTarget) the target context asks; without one the picks are empty (the offline tests).

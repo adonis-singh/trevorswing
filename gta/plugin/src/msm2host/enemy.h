@@ -121,6 +121,7 @@ public:
 
     struct Bot;
     struct ReactWorldOf;
+    struct Preview;
 
 private:
     // The react context of a hit on bot b (BotReactGraphComponent vf12 0x4c58c0 with 0x4cb4a0 / 0x4ca7f0, from the
@@ -129,6 +130,13 @@ private:
     // A follow-up reaction node (the react graph's BotReactFullBodyNodeBaseDef pick) starts on b.
     void startReaction(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero);
     void startClipReaction(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero);
+    // A hit that kills (docs/re/enemy-react.md): the bot is kept out of the move's synced reaction (0x69dae0); what it does instead (0x4a9080 after 0x4ba8e0
+    // failed: the re-pick 0x4c8b60, then the generic death 0x4bc180); height: the bot's height off the ground.
+    bool unsynced(const Bot& b, const EnemyHero& hero, uint32_t targetFlags) const;
+    void startDeath(Bot& b, const msm2::wam::GraphNode& synced, const EnemyHero& hero);
+    void genericDeath(Bot& b, const EnemyHero& hero, float height);
+    // A bot leaves bots_: a preview the hero's manager still holds (syncPreview, not joined) outlives it until syncPreviewEnd.
+    void keepPreview(Bot& b);
     static uint32_t BotTargetFlags(const Bot& b);
     const msm2::wam::GraphNode* throwFlyBack(uint32_t guestClass) const;
     const msm2::wam::GraphNode* attachedToWeb() const;
@@ -140,6 +148,7 @@ private:
     double now_ = 0.0;
     std::mt19937 rng_{0x7e5u};  // the reactions' variances (MSM2 draws them from its global Xorshift128)  // the frame's game clock (the react graph's 0xc10e6e0)
     std::map<int, std::unique_ptr<Bot>> bots_;
+    std::map<int, std::unique_ptr<Preview>> previews_;  // by ped: the previews of bots that left before their move ended
     World* world_ = nullptr;  // the last frame's (a new bot's matrix before its first frame)
     // Status counters: moves started on a ped, joins, moves that ended before the join; the last frame's hero.
     std::map<uint32_t, int> picks_;  // the react nodes started, by class (status)

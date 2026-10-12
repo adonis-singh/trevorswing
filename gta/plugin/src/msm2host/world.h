@@ -108,6 +108,7 @@ public:
     void placePed(int ped, const Mat4& m) override;
     std::unique_ptr<ClipSink> pedClips(int ped) override;
     bool pedDead(int ped) override;
+    bool pedDoomed(int ped) override;
     void releasePed(int ped, bool ragdoll, const Vec3& velocity) override;
     void pedBotState(int ped, bool airborne, uint32_t flags) override;
     void pedFight(int ped) override;

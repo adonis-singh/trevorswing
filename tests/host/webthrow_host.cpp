@@ -13,6 +13,8 @@
 //    held on it and none after the throw.
 //  - Y tapped at the vehicle: the state starts and ends itself inside the hold; nothing is taken or thrown.
 //  - Y held with neither, and a vehicle in view with no button: nothing starts (the ground states ask the hook every frame; the press is what starts it).
+//  - X tapped at an unarmed ped 1.5 m ahead (round thirteen): the punch that kills sends the ped to the ragdoll at its impact, pushed at 3 .. 6 m/s, no stagger; with
+//    the one-hit rule off the synced reaction plays to its end.
 // When claude-rangedtarget's tests/host/webstrike_host.cpp is on main its rig (the same floor and peds) can take these scenarios; the line fire's length is not checked here.
 #include <cmath>
 #include <cstdio>
@@ -49,7 +51,8 @@ struct FloorWorld final : World {
     bool hasPed = false, hasVehicle = false;
     Mat4 pedM{{{-1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, -1, 0}, {0, 0, 5, 1}}};  // facing the hero at the origin
     bool taken = false, released = false, ragdoll = false, dead = false;
-    int hits = 0;
+    bool oneHit = true, doomed = false;  // the plugin's one-hit rule (GtaWorld::hitPed): a hit takes a driven ped's health
+    int hits = 0, frame = 0, releasedFrame = -1;
     std::vector<std::string> clips;
     Carryable vehicle{Carryable::Kind::Vehicle, 2.3f, 0.7f, {0.0f, 0.7f, 8.0f}};
     int carryTakes = 0, carryThrows = 0, carryDrops = 0, carryMoves = 0;
@@ -88,7 +91,8 @@ struct FloorWorld final : World {
         out.clear();
         if (hasPed && !dead && !released) out.push_back({kPed, {pedM.r[3].x, pedM.r[3].y, pedM.r[3].z}, false, false});
     }
-    void hitPed(const PedHit&) override { ++hits; }
+    void hitPed(const PedHit&) override { ++hits, doomed = oneHit; }
+    bool pedDoomed(int) override { return doomed; }
     void webImpact(int, const Vec3&) override {}
     void webbed(int, const Vec3&, float) override {}
     void takePed(int) override { taken = true; }
@@ -101,7 +105,9 @@ struct FloorWorld final : World {
     std::unique_ptr<ClipSink> pedClips(int p) override { return std::make_unique<Sink>(p ? this : nullptr); }
     bool pedDead(int) override { return dead; }
     Vec3 releaseVelocity{}, releasedAt{};
-    void releasePed(int, bool rag, const Vec3& v) override { released = true, ragdoll = rag, releaseVelocity = v, releasedAt = {pedM.r[3].x, pedM.r[3].y, pedM.r[3].z}; }
+    void releasePed(int, bool rag, const Vec3& v) override {
+        released = true, ragdoll = rag, releaseVelocity = v, releasedAt = {pedM.r[3].x, pedM.r[3].y, pedM.r[3].z}, releasedFrame = frame;
+    }
     void pedBotState(int, bool, uint32_t) override {}
     void pedFight(int) override {}
     uint32_t pedWeapon(int) override { return hasPed ? weapon : 0; }
@@ -164,6 +170,7 @@ struct Script {
     int rbAfter = -1;  // RB down with it from this many frames after Y (-1: never)
     int frames = 600;
     float dt = kDt;    // the frame time
+    int xFrames = 0;   // X down for xFrames frames from frame 60
 };
 
 struct Result {
@@ -214,6 +221,8 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             pad.buttons = Pad::Y;
             if (sc.rbAfter >= 0 && f >= 60 + sc.rbAfter) pad.buttons |= Pad::RB;
         }
+        if (f >= 60 && f < 60 + sc.xFrames) pad.buttons |= Pad::X;
+        world.frame = f;
         Output out{};
         try {
             out = traversal->step(sc.dt, sc.dt, pad, observed, world);
@@ -351,6 +360,49 @@ int main(int argc, char** argv) {
         Check(!c.threw && c.after("web_line_fire", "synced_throw"), "Y alone, unarmed, 1.8 m: the kick throw");
         Check(r.camNear > 4.3f && c.camNear > 4.3f, "Y alone, unarmed: the camera never comes in closer than its follow distance (no close-up)");
         Check(r.camStep < 0.7f && c.camStep < 0.7f, "Y alone, unarmed: no camera jump (its largest step in a frame is the follow's)");
+    }
+    {  // 2c. X tapped at an unarmed ped 1.5 m ahead: the ordinary punch (ComboGround1) that takes the ped's last health (the one-hit rule).
+        // MSM2 (docs/re/enemy-react.md "A hit that kills"): the move's synced damage application has AllowUnsyncedDeathReaction, so the dead bot is kept out of the
+        // synced reaction (0x69dae0), the re-pick has no attack reaction and the generic death (0x4bc180) puts it in BotStateRagdollGame at the hit, pushed along the
+        // hit direction at a speed drawn from 3 .. 6 m/s (the packet's knockback level 3). No stagger clip plays.
+        const auto punch = [&](bool oneHit, FloorWorld& w) {
+            w.hasPed = true;
+            w.oneHit = oneHit;
+            w.pedM.r[3].z = 1.5f;
+            Script sc{0, -1, 420};
+            sc.xFrames = 4;
+            return Run(argv, w, sc);
+        };
+        const auto start = [](const Result& r, const char* state) {
+            int f = 0;
+            for (const auto& [n, k] : r.states) {
+                if (n == state) return f;
+                f += k;
+            }
+            return -1;
+        };
+        FloorWorld w;
+        const Result r = punch(true, w);
+        show("X tapped, unarmed ped 1.5 m ahead, the one-hit rule", r, w);
+        const int began = start(r, "melee_synced");
+        const float speed = std::sqrt(w.releaseVelocity.x * w.releaseVelocity.x + w.releaseVelocity.z * w.releaseVelocity.z);
+        std::printf("        melee_synced from frame %d; the ped released in frame %d (%d frames into the move) with (%.2f %.2f %.2f) m/s; it showed %zu clips\n", began, w.releasedFrame,
+                    w.releasedFrame - began, w.releaseVelocity.x, w.releaseVelocity.y, w.releaseVelocity.z, w.clips.size());
+        Check(!r.threw && began >= 0 && w.hits == 1, "X, one hit: the punch is the synced melee move, one hit");
+        Check(w.released && w.ragdoll && w.clips.empty(), "X, one hit: the killed ped goes to the ragdoll without playing the synced stagger");
+        Check(w.releasedFrame - began >= 10 && w.releasedFrame - began <= 24, "X, one hit: the ragdoll takes it at the punch's impact: " + std::to_string(w.releasedFrame - began) + " frames into the move");
+        Check(speed >= 3.0f && speed <= 6.0f && w.releaseVelocity.y == 0.0f && w.releaseVelocity.z > 0.0f, "X, one hit: pushed away from the hero along the ground at 3 .. 6 m/s");
+        // Without the rule the ped lives through the hit: MSM2's synced reaction, as before (the ped stands at its end).
+        FloorWorld alive;
+        const Result a = punch(false, alive);
+        const int abegan = start(a, "melee_synced");
+        std::printf("        without the rule: released in frame %d (%d frames into the move), ragdoll %d; the ped showed", alive.releasedFrame, alive.releasedFrame - abegan, int(alive.ragdoll));
+        for (const std::string& c : alive.clips) std::printf(" %s", c.c_str());
+        std::printf("\n");
+        bool stagger = !alive.clips.empty();
+        for (const std::string& c : alive.clips) stagger &= c.rfind("react_combo_ground_1", 0) == 0;
+        Check(!a.threw && alive.released && !alive.ragdoll && stagger && alive.releasedFrame - abegan > 100,
+              "X, the ped survives: the synced reaction plays to its end and the ped stands");
     }
     {  // 2b. Y held at an armed ped (with or without RB): the whip, with its yank phase.
         FloorWorld w;

@@ -168,6 +168,12 @@ struct HitPauseShare {
     virtual float take(int ped) = 0;
 };
 
+// The objects of the hero's WAM graph defs by type (HostWam): MSM2's IsA (vf+0x40) of one, for what a guest reads of the hero's move (its damage application).
+struct WamObjects {
+    virtual ~WamObjects() = default;
+    virtual bool isA(const void* object, uint32_t typeHash) const = 0;
+};
+
 struct EnemyHero {
     Mat4 world{};  // the hero's matrix (feet, scale 1)
     bool attack = false;
@@ -180,6 +186,7 @@ struct EnemyHero {
     // reaction asks the hero's pause for its share through `share`; said as a pause, not as dt 0, which the guest clock reads as "the world's").
     float realDt = 0.0f;
     HitPauseShare* share = nullptr;
+    const WamObjects* objects = nullptr;  // null: the guests take every synced reaction (no move's damage application can be read)
 };
 
 // The guests' side of the hero's synced attacks (HostEnemies, enemy.h).
@@ -423,6 +430,8 @@ public:
     virtual std::unique_ptr<ClipSink> pedClips(int) { throw std::logic_error("this World has no peds"); }
     // GTA's health of the ped is gone (dead or dying).
     virtual bool pedDead(int) { throw std::logic_error("this World has no peds"); }
+    // The hero's hit took a driven ped's health (hitPed under the one-hit rule): it is dead to MSM2 and dies in GTA at its hand-back (releasePed).
+    virtual bool pedDoomed(int) { return false; }
     // GTA takes the ped back: its AI (ragdoll false) or GTA's ragdoll (a dead ped: GTA's death).
     // GTA takes the ped back: its AI (standing), or its ragdoll (the end of a combat exchange: a knockdown, a final
     // blow, death) launched at velocity (MSM2 space, m/s).

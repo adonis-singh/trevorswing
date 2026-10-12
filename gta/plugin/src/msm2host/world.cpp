@@ -769,6 +769,7 @@ std::unique_ptr<ClipSink> GtaWorld::pedClips(int ped) {
 }
 
 bool GtaWorld::pedDead(int ped) { return PED::IS_PED_DEAD_OR_DYING(ped, true); }
+bool GtaWorld::pedDoomed(int ped) { return doomed_.count(ped) > 0; }
 
 void GtaWorld::pedBotState(int ped, bool airborne, uint32_t flags) { botPeds_[ped] = {airborne, flags}; }
 

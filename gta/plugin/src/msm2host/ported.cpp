@@ -1046,6 +1046,7 @@ public:
         o.enemy.dt = dt;
         o.enemy.realDt = inputDt_;
         o.enemy.share = wam_->pauseShare();
+        o.enemy.objects = wam_.get();
         o.strike = synced_.active() && synced_.struck(meleeFrameIn());
         o.pickCalls = wam_->pickLog().calls;
         o.pickHalo = wam_->pickLog().halo;

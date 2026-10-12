@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "msm2/math.h"
 #include "msm2/wam_graph.h"
 
 namespace msm2::bot {
@@ -94,6 +95,10 @@ class ReactGraph {
   // at its release; its OnDone, +0x80, at its end) on ctx; later candidates win.
   ReactResult Output(uint64_t plugId, ReactContext& ctx, ReactWorld& w);
   enum : size_t { kSyncedOnRelease = 0x60, kSyncedOnDone = 0x80 };  // the synced node def's output plugs
+  // 0x4c8b60 (through 0x4c8a70): the re-pick for a synced reaction that did not start (0x4ba8e0 false): the node's
+  // OnRelease and OnDone signals queued and run on ctx, which vf12 rebuilt without the synced flag (+0x8d4 bit 2
+  // clear); later candidates win.
+  ReactResult Unsynced(const wam::GraphNode& synced, ReactContext& ctx, ReactWorld& w);
   // Handler entries the last run ran (node index, handler rva), for replays.
   std::vector<wam::Instance::Step> trace;
 
@@ -104,5 +109,32 @@ class ReactGraph {
 
 // The node def type hash's base chain holds `base` (the reflect descriptors' +0x10 links of the react node defs).
 bool ReactDefIsA(uint32_t cls, uint32_t base);
+
+// ---- a synced reaction that does not start, and the generic death (docs/re/enemy-react.md "A hit that kills") ----
+
+// What 0x69dae0(bot, move handle, manager) reads through its callees.
+struct UnsyncedIn {
+  const uint8_t* move = nullptr;     // 0xfbe2c0(handle): the WAM move (+0x90 its def, +0x1b8 bit 2 its own flag copies)
+  const uint8_t* synced = nullptr;   // 0x699ec0(move): its WAMDamageApplicationType_Synced; null for another type
+  const uint8_t* target = nullptr;   // the bot's WAMTarget (0x29bd7b0 of bot +0x334): its state flags +0x108 / +0x10c
+  bool dead = false;                 // 0x34712c0 of the bot's actor: none, or its Health's vf10
+  const uint8_t* manager = nullptr;  // the SyncedAnimManagerGame (the argument, else the hero's): +0xbc0 its mode
+  bool guest = false;                // 0x36a0db0(manager, bot, 4): it holds the bot as a guest
+  bool guestFlag20 = false;          // 0x36a0d70(manager, bot): the participant's flags +0x340 bit 5
+};
+// 0x69dae0: the bot does not take the move's synced reaction (BotReactSyncedNodeDef's start 0x4ba8e0 then fails and
+// allows the generic reaction). Never for a move with NoIgnore (WAMDamageProperties +0x5d, def +0x2c5) or def +0x1f2;
+// else for a target that is down (flag 4) unless IsProneTargeter (+0x5f), for a dead bot with the application's
+// AllowUnsyncedDeathReaction (+0x28), for a target off the ground (no flag 0x1000) unless IsAirTargeter (+0x60), and
+// for a guest of a mode 1 manager whose participant has flag 0x20.
+bool Unsynced(const UnsyncedIn& in);
+
+// The launch 0x4bc180 (the generic death: BotStateRagdollGame for a dead bot no death animation took, 0x4b4fa0) gives
+// the ragdoll: none unless the mover is within 0.1 m of the ground (+0x6dc), the bot's +0x3dd bit 1 and the
+// behavior's +0x498 bit 4 are clear and its phase (+0x34) is not 0x13 (blocked: any of them); then the last packet's
+// HitDirection (behavior +0x270) times a speed drawn between 3 and 6 m/s for its knockback level (+0x1d8) 2 or 3,
+// between 12 and 16 for 4 and above (0x38b4f0: min + (max - min) u, u = float(Xorshift128 >> 8) * 2^-24; draw: the
+// generator's word, read only when a speed is drawn). False without a launch.
+bool GenericDeathLaunch(int32_t knockback, float groundDistance, bool blocked, const Vec3& hitDirection, uint32_t (*draw)(void*), void* rng, Vec3* velocity);
 
 }  // namespace msm2::bot

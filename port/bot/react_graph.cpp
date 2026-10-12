@@ -666,6 +666,21 @@ struct ReactGraph::Impl {
     in.user = nullptr;
     return Select(ctx, true);
   }
+  // 0x4c8b60: the synced node's two output signals queued (0x2bc5dd0 each), one run of the queue, 0x4c9c90 with 1.
+  ReactResult Unsynced(const GraphNode& synced, ReactContext& ctx, ReactWorld& w, std::vector<wam::Instance::Step>& trace) {
+    struct Run r{&ctx, &w};
+    in.user = &r;
+    trace.clear();
+    in.trace = &trace;
+    ctx.at<int32_t>(ReactContext::kCandidateCount) = 0;
+    const uint32_t release = in.HandleOfPlugId(Get<uint64_t>(synced.def, ReactGraph::kSyncedOnRelease + 8));
+    const uint32_t done = in.HandleOfPlugId(Get<uint64_t>(synced.def, ReactGraph::kSyncedOnDone + 8));
+    in.Fire(release);
+    in.RunSignal(done);
+    in.trace = nullptr;
+    in.user = nullptr;
+    return Select(ctx, true);
+  }
   // 0x4c9c90: each candidate into its kind's slot; last false keeps the first of a kind, true the last.
   ReactResult Select(const ReactContext& ctx, bool last) {
     ReactResult out;
@@ -693,5 +708,28 @@ ReactGraph::~ReactGraph() { delete m_; }
 ReactResult ReactGraph::Impact(ReactContext& ctx, ReactWorld& w) { return m_->Run(m_->impact, ctx, w, trace); }
 ReactResult ReactGraph::Incoming(ReactContext& ctx, ReactWorld& w) { return m_->Run(m_->incoming, ctx, w, trace); }
 ReactResult ReactGraph::Output(uint64_t plugId, ReactContext& ctx, ReactWorld& w) { return m_->Output(plugId, ctx, w, trace); }
+ReactResult ReactGraph::Unsynced(const wam::GraphNode& synced, ReactContext& ctx, ReactWorld& w) { return m_->Unsynced(synced, ctx, w, trace); }
+
+bool Unsynced(const UnsyncedIn& in) {
+  if (!in.move || !in.synced) return false;
+  const uint8_t* def = Get<const uint8_t*>(in.move, 0x90);
+  // The move's own copies (+0x195 ..) of the def's WAMDamageProperties flags (+0x2c5 ..) with +0x1b8 bit 2.
+  const bool own = (in.move[0x1b8] & 4) != 0;
+  const auto flag = [&](size_t off) { return (own ? in.move[off - 0x130] : def[off]) != 0; };
+  if (flag(0x2c5) || def[0x1f2]) return false;
+  const uint32_t state = in.target ? Get<uint32_t>(in.target, 0x108) | Get<uint32_t>(in.target, 0x10c) : 0;
+  if (in.target && (state & 4) && !flag(0x2c7)) return true;
+  if (in.synced[0x28] && in.dead) return true;
+  if (!flag(0x2c8) && in.target && !(state & 0x1000)) return true;
+  return in.manager && in.guest && Get<int32_t>(in.manager, 0xbc0) == 1 && in.guestFlag20;
+}
+
+bool GenericDeathLaunch(int32_t knockback, float groundDistance, bool blocked, const Vec3& hitDirection, uint32_t (*draw)(void*), void* rng, Vec3* velocity) {
+  if (!(0.1f > groundDistance) || blocked || knockback < 2) return false;  // vcomiss 0.1, [+0x6dc]; jbe: a NaN goes without
+  const float lo = knockback <= 3 ? 3.0f : 12.0f, hi = knockback <= 3 ? 6.0f : 16.0f;  // 0x52f7e00 / 0x5308310, 0x5319ccc / 0x530c29c
+  const float speed = (float(draw(rng) >> 8) * 5.9604645e-08f) * (hi - lo) + lo;  // 0x38b4f0 (0x52f8504: 2^-24)
+  *velocity = {speed * hitDirection.x, speed * hitDirection.y, speed * hitDirection.z};
+  return true;
+}
 
 }  // namespace msm2::bot
