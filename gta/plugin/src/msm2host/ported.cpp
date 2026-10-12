@@ -91,6 +91,7 @@
 #include "beam.h"
 #include "wallrun.h"
 #include "webropes.h"
+#include "rangedtarget.h"
 #include "wam.h"
 #include "wings.h"
 #include "zip.h"
@@ -367,6 +368,8 @@ public:
         wamHero_.o = this;
         wam_ = std::make_unique<HostWam>(tuningDir + "wam_peter.twam", tuningDir + "hero_meleeconfig.bin", wamHero_,
                                           dynamic_cast<FinisherAnim&>(anim).finisherInstall());
+        ranged_ = std::make_unique<HostRangedTarget>(dynamic_cast<FinisherAnim&>(anim).installArchives());
+        wam_->setRanged(ranged_.get());
         feel_ = std::make_unique<FinisherFeel>();
         feelEvents_ = std::make_unique<ClipTimeScaleEvents>(dynamic_cast<FinisherAnim&>(anim).installArchives());
         meleeWebEvents_ = std::make_unique<ClipMeleeWebEvents>(dynamic_cast<FinisherAnim&>(anim).installArchives());
@@ -739,6 +742,7 @@ public:
         webWhip_.reset();
         whipNext_ = false;
         wam_->reset(now_);
+        ranged_->reset();
         // CombatTracker vf0 0xa585a0 with the prius defaults: state 0 until its first update.
         combat_ = {};
         combat_.f88 = kCombatEndedQuietTime;
@@ -920,9 +924,11 @@ public:
             wamPeds_ = uint32_t(peds.size());
             wam_->setRealDt(inputDt_);
             wam_->setGuests(synced_.guests());
+            const std::vector<WorldPed> listed = peds;
             wam_->frame(inputNow_, now_, dt_, std::move(peds));
             wam_->update();
             tmInput();
+            rangedFrame(listed);
             attitude_.phaseA(dt_, attitudeInputs());
             mount_.frame(mountFrameIn(), inputDt_);
             wallHunterFrame();
@@ -4264,6 +4270,29 @@ private:
         bool WallGrasp() override { return false; }
         float MoverF6dc() override { return o.moverFull().contactTime; }
     };
+    // HeroRangedTargetProcessor's per-frame pipeline (the aim manager's update 0x1049290, rangedtarget.h) over the enemies the WAM lists, after the hero's input update (the
+    // stick it reads) and before the hero states that read its picks.
+    void rangedFrame(const std::vector<WorldPed>& peds) {
+        HostRangedTarget::Frame f;
+        f.now = now_, f.inputNow = inputNow_, f.dt = dt_, f.inputDt = float(inputDt_);
+        f.hero = xf_, f.heroHandle = wam_->heroHandle(), f.mover = mover_, f.moverVelocity = moverVel(true);
+        f.camera = cam_, f.cameraFov = viewFov_;
+        f.stickDirection = st::TmGet<Vec3>(tm(), 0x760), f.stickAmount = tm().f7d4;
+        f.world = world_;
+        f.buttonHold = [this](uint32_t h) { return msm2::input::ButtonDownTime(input_->cache(), h); };
+        for (const WorldPed& p : peds) {
+            const uint32_t handle = wam_->pedHandle(p.entity);
+            const auto enemy = std::find_if(enemies_.begin(), enemies_.end(), [&](const WorldEnemy& e) { return e.entity == p.entity; });
+            if (!handle || enemy == enemies_.end()) continue;  // every enemy is a candidate (the user's rule); animals and peds the WAM does not list are not
+            HostRangedTarget::Ped r;
+            r.entity = p.entity, r.handle = handle, r.m = p.m, r.velocity = p.velocity;
+            r.dead = p.dead, r.ragdoll = p.ragdoll, r.inAir = p.inAir, r.rider = enemy->rider;
+            r.boundsY = wam_->boundsCenterHeight(wam_->actorOf(handle));
+            r.targetFlags = PedTargetFlags(p);
+            f.peds.push_back(r);
+        }
+        ranged_->update(f);
+    }
     WebStrikeFrame webStrikeFrameIn() {
         WebStrikeFrame f;
         f.now = now_;
@@ -4280,9 +4309,9 @@ private:
         };
         f.camera = cam_;
         f.stickAmount = tm().f7d4;
-        f.enemies = &enemies_;
         f.world = world_;
         f.wam = wam_.get();
+        f.ranged = ranged_.get();
         f.anim = &anim_;
         f.ropes = &kickWebWorld_;
         f.hooks = &webStrikeHooks_;
@@ -7372,6 +7401,7 @@ private:
     float realStepDt_ = 1.0f / 60.0f;     // and the real frame time under it (dt over the time scale it carries)
     std::optional<std::chrono::steady_clock::time_point> animCamLast_;  // the anim camera's wall clock
     std::unique_ptr<HostWam> wam_;  // the hero's WAM components (picker, user, target picker, melee manager)
+    std::unique_ptr<HostRangedTarget> ranged_;  // the hero's ranged target (HeroRangedTargetProcessor, the aim manager's pick)
     MeleeRequest meleeReq_;         // HTM +0x168's last request (HeroStateMeleeAir or the swing kick)
     bool kickStart_ = false;
     LaunchHostImpl launchHost_;

@@ -23,7 +23,7 @@
 // - The shot between its creation and its hit: created at the firing hand toward the ranged target's aim point at
 //   FlightSpeed; HomingShotMotion vf53 steers it (ported); its move and the test of this frame's segment are the
 //   host's own ray (BasicShotMotion::IssueCollision is ported but its query results' handler is not).
-// - The ranged target (HeroRangedTargetCollider, as webstrike.h) and the target's side of a hit (the web status, the
+// - The ranged target (the aim modes' picks of the RB shooter: the nearest ped in a cone, the pipeline's aim-mode setups 0x10e1bd0 / 0x10daec0 / 0x10dba30 are not ported) and the target's side of a hit (the web status, the
 //   react, the wrapped state, the wall stick). The web status itself is MSM2's: each hit's DamageEvent goes, a frame
 //   later, to the ped's StatusEffectTrackerWebbed (port/status: the amount, its decay, the limit, the resistance, the
 //   refresh of a webbed ped), whose values are the install's for the Kraven melee hunter; the tracker's effect start

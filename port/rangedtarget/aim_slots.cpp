@@ -30,6 +30,11 @@ uint32_t RatedTypes(const uint8_t* p, uint32_t handle, Engine& e) {
   return index ? rd<uint16_t>(p, off::kCandidates + kCandidateStride * *index + 0x2c) : 0;
 }
 
+float RatedValue(const uint8_t* p, uint32_t handle, Engine& e) {
+  const uint8_t* index = e.HandleMapFind(p + 0x80, handle);
+  return index ? rd<float>(p, off::kOcclusionAmounts + 8 * size_t(*index)) : 0.0f;
+}
+
 uint32_t VisibleCandidates(const uint8_t* p, uint32_t* out, uint32_t max, Engine& e) {
   const uint8_t* collider = rd<const uint8_t*>(rd<const uint8_t*>(p, 0x48), 0x130);
   uint32_t n = 0;

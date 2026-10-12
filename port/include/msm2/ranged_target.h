@@ -403,6 +403,8 @@ uint32_t ResultHandle(const uint8_t* processor, uint32_t type);
 void ProcessorRecord(const uint8_t* processor, float out[6], uint32_t type);
 uint32_t RatedTypes(const uint8_t* processor, uint32_t handle, Engine& engine);
 uint32_t VisibleCandidates(const uint8_t* processor, uint32_t* out, uint32_t max, Engine& engine);
+// 0x10ddb10: the movement occlusion amount (+0x9ab0 + 8 index, the occlusion pass's) of the candidate of an actor handle; 0 for an unknown handle.
+float RatedValue(const uint8_t* processor, uint32_t handle, Engine& engine);
 // 0x10481a0: the aim manager's target of a pick type: the actor of the processor's pick (or, for types 0 and 3 with the manager's own target, that one); with `check` and an aim
 // mode, none that another aim slot (+0xba88, 25 x 0x34, flag byte +0x30 bit 1) holds, and type 5's needs its EnviroInteractBase to list the slot's actor. The aim manager image is
 // 0xcab0 bytes (msm2/aim_manager.h): the aim mode +0x68, the processor through the HeroPointerCache at +0x48, the selected slot +0xc9e4 and its types +0xc9e8.

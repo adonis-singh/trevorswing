@@ -152,8 +152,9 @@ int main(int argc, char** argv) {
   const auto record = o.fn<MSABI void (*)(const uint8_t*, float*, uint32_t)>(0x10ddbd0);
   const auto rated = o.fn<MSABI uint32_t (*)(const uint8_t*, uint32_t)>(0x10ddde0);
   const auto visible = o.fn<MSABI uint32_t (*)(const uint8_t*, uint32_t*, uint32_t)>(0x10dd760);
+  const auto value = o.fn<MSABI float (*)(const uint8_t*, uint32_t)>(0x10ddb10);
   AimEngine engine;
-  Tally t[5] = {{"aim target 0x10481a0"}, {"processor record 0x10ddbd0"}, {"rated types 0x10ddde0"}, {"visible candidates 0x10dd760"}, {"aim update 0x1049290"}};
+  Tally t[6] = {{"aim target 0x10481a0"}, {"processor record 0x10ddbd0"}, {"rated types 0x10ddde0"}, {"visible candidates 0x10dd760"}, {"aim update 0x1049290"}, {"rated value 0x10ddb10"}};
   long found = 0, selected = 0, states[3] = {0, 0, 0};
   for (long i = 0; i < n; ++i) {
     g_seed = r.next();
@@ -233,10 +234,11 @@ int main(int argc, char** argv) {
     put<uint64_t>(g_cache[1] + 0x1a0, uint64_t(g_s[1].aim) + 0x123 * 8);
     put64(g_s[1].proc + 0x48, g_cache[1]);
     g_s[0].log.clear(), g_s[1].log.clear();
-    int which = int(r.u(5));
+    int which = int(r.u(6));
     uint64_t want = 0, got = 0;
     float recA[6] = {}, recB[6] = {};
     uint32_t outA[40] = {}, outB[40] = {};
+    for (int k = 0; k < 8; ++k) put<uint32_t>(g_s[0].proc + 0x9ab0 + 8 * k, uint32_t(r.next())), std::memcpy(g_s[1].proc + 0x9ab0 + 8 * k, g_s[0].proc + 0x9ab0 + 8 * k, 4);
     const uint32_t type = r.chance(80) ? r.u(13) : r.u(32);
     const bool check = r.chance(70);
     const uint32_t handle = r.chance(80) ? r.u(0x40) : uint32_t(r.next());
@@ -254,6 +256,11 @@ int main(int argc, char** argv) {
       want = rated(g_s[0].proc, handle);
       engine.s = 1;
       got = rt::RatedTypes(g_s[1].proc, handle, engine);
+    } else if (which == 5) {
+      const float a = value(g_s[0].proc, handle);
+      engine.s = 1;
+      const float b = rt::RatedValue(g_s[1].proc, handle, engine);
+      want = __builtin_bit_cast(uint32_t, a), got = __builtin_bit_cast(uint32_t, b);
     } else if (which == 3) {
       want = visible(g_s[0].proc, outA, max);
       engine.s = 1;

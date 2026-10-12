@@ -11,11 +11,8 @@
 // The line's far end on a ped is the ped's object +0x40 (its bounds centre, HostWam::boundsCenterHeight) through its
 // matrix; the hero's ropes resolve HostWam actors (Ported::RopeEntities), so the far end follows the ped.
 //
-// Not MSM2 here, named STAND-IN in webstrike.cpp:
-// - HeroRangedTargetCollider / HeroRangedTargetProcessor ([cache+0x128] / [cache+0x138], 0x10481a0 / 0x10ddbd0, not
-//   ported): the target is the nearest enemy ped within kRangedTargetRange of the camera's forward line (cone
-//   kRangedTargetCone), the one the WAM knows (within its 16 m ped radius); the processor record is the camera's
-//   forward (+0..+8), the stick amount (+0xc) and the camera yaw (+0x14).
+// The target is MSM2's: HostRangedTarget (rangedtarget.h) runs the HeroRangedTargetProcessor's pipeline over the peds each frame and the line fire reads the aim manager's
+// pick of type 2 then 1 (0x10481a0) and the processor's record (0x10ddbd0), as the original does. Not MSM2 here, named STAND-IN in webstrike.cpp:
 // - The camera calls (strike camera, hit pause, time dilation, rumble): not run.
 // MSM2 space; call inside GameMxcsr.
 #pragma once
@@ -32,6 +29,7 @@
 
 namespace msm2host {
 
+class HostRangedTarget;
 class HostTmInput;
 class HostWam;
 class SwingAnim;
@@ -78,9 +76,9 @@ struct WebStrikeFrame {
     std::function<uint32_t()> stance;         // 0xfb9650([cache+0x1f0]): the combat location, read where MSM2 reads it
     Mat4 camera{};                            // rows X, Y (up), Z (forward), translation
     float stickAmount = 0;                    // TM +0x7d4
-    const std::vector<WorldEnemy>* enemies = nullptr;
     World* world = nullptr;
     HostWam* wam = nullptr;
+    HostRangedTarget* ranged = nullptr;       // the ranged target pick (HeroRangedTargetProcessor / aim manager)
     SwingAnim* anim = nullptr;
     KickWebWorld* ropes = nullptr;
     WebStrikeHooks* hooks = nullptr;
@@ -121,9 +119,5 @@ private:
     struct Impl;
     std::unique_ptr<Impl> m_;
 };
-
-// STAND-IN parameters of the ranged target (HeroRangedTargetCollider is not ported).
-constexpr float kRangedTargetRange = 16.0f;   // the WAM's ped radius (Ported kWamPedRadius)
-constexpr float kRangedTargetCone = 0.5f;     // cos of the half angle around the camera's forward
 
 }  // namespace msm2host

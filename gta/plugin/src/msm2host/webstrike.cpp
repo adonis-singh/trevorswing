@@ -17,6 +17,7 @@
 #include "msm2/web_line_events.h"
 #include "msm2/web_line_fire.h"
 #include "ported.h"
+#include "rangedtarget.h"
 #include "tminput.h"
 #include "wam.h"
 
@@ -114,35 +115,11 @@ struct HostWebStrike::Impl final : wl::LineEngine {
     Vec3 actorPos(uint64_t actor) { return pos(wam().transformOf(actor)->m); }
     const uint8_t* actorXform(uint64_t actor) { return reinterpret_cast<const uint8_t*>(wam().transformOf(actor)); }
 
-    // STAND-IN for HeroRangedTargetCollider 0x10481a0 (header): the nearest enemy ped the WAM lists within the range
-    // and cone around the camera's forward.
-    uint64_t rangedTarget() {
-        const Vec3 fwd{f->camera.r[2].x, f->camera.r[2].y, f->camera.r[2].z};
-        const Vec3 h = heroPos();
-        uint64_t best = 0;
-        float bestD = kRangedTargetRange;
-        for (const WorldEnemy& e : *f->enemies) {
-            if (e.rider) continue;
-            const Vec3 d = sub(e.pos, h);
-            const float l = len(d);
-            if (!(l < bestD) || l < 0.5f) continue;
-            if (dot(d, fwd) < kRangedTargetCone * l) continue;
-            const uint32_t handle = wam().pedHandle(e.entity);
-            if (!handle) continue;
-            const uint64_t a = wam().actorOf(handle);
-            if (!a) continue;
-            if (const WorldPed* p = wam().pedInfo(a); !p || p->dead) continue;
-            best = a, bestD = l;
-        }
-        return best;
-    }
-    // STAND-IN for HeroRangedTargetProcessor 0x10ddbd0(proc, &out, 1): the camera forward, the stick amount, the yaw.
-    void record(float out[6]) {
-        const Vec3 fwd{f->camera.r[2].x, f->camera.r[2].y, f->camera.r[2].z};
-        out[0] = fwd.x, out[1] = fwd.y, out[2] = fwd.z;
-        out[3] = f->stickAmount;
-        out[4] = 0.0f;
-        out[5] = std::atan2(fwd.x, fwd.z);
+    // HeroRangedTargetCollider 0x10481a0(coll, type, 1) and HeroRangedTargetProcessor 0x10ddbd0(proc, &out, 1): MSM2's pipeline on the host (rangedtarget.h); the pick is a
+    // ped handle, resolved to the WAM's actor like every other target here.
+    uint64_t collTarget(uint32_t type) {
+        const uint32_t handle = f->ranged->aimTarget(type);
+        return handle ? resolve(handle) : 0;
     }
 
     // ---- the graph
@@ -361,8 +338,7 @@ struct HostWebStrike::Impl final : wl::LineEngine {
     // ---- HTM +0x260 TransitionWebLineFire's words
     struct TmEnv final : st::WebLineFireTmEnv {
         Impl& o;
-        uint64_t target = 0;  // this call's ranged target (the collider's answer)
-        explicit TmEnv(Impl& p) : o(p) { target = o.rangedTarget(); }
+        explicit TmEnv(Impl& p) : o(p) {}
         bool Pressed(uint32_t h, float w) override { return o.f->input->pressed(h, w, false, false); }
         bool Held(uint32_t h, float minHold, float maxAge, bool ev, bool ih) override {
             return msm2::input::ButtonHeld(o.f->input->cache(), h, minHold, maxAge, ev, ih, o.f->input->now());
@@ -375,9 +351,9 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         bool PickerBuffered4() override { return false; }  // 0xfc9430([cache+0x208], 4): no buffered strike
         bool CollSlotFlag(uint32_t) override { return false; }
         uint32_t CollSlotHandle(uint32_t) override { return 0; }
-        uint64_t CollTarget(uint32_t type) override { return type == 2 ? target : 0; }  // an enemy: the lock target
+        uint64_t CollTarget(uint32_t type) override { return o.collTarget(type); }
         uint32_t CollF68() override { return 0; }
-        void ProcessorRecord1(float out[6]) override { o.record(out); }
+        void ProcessorRecord1(float out[6]) override { o.f->ranged->stickRecord(out); }
         uint64_t Resolve(uint32_t h) override { return o.resolve(h); }
         bool ChaseZip() override { return false; }  // the hero's HeroChaseZip: not hosted
         uint32_t ChaseZipTarget() override { return 0; }
@@ -692,8 +668,8 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         }
         uint32_t FollowMove(uint32_t m) override { return o.wam().nextMove(m); }
         const uint8_t* Move(uint32_t m) override { return reinterpret_cast<const uint8_t*>(o.wam().move(m)); }
-        uint64_t CollTarget(uint32_t type) override { return type == 2 ? o.rangedTarget() : 0; }
-        void Record1(float out[6]) override { o.record(out); }
+        uint64_t CollTarget(uint32_t type) override { return o.collTarget(type); }
+        void Record1(float out[6]) override { o.f->ranged->stickRecord(out); }
         bool TargetValid(uint32_t id) override { return o.resolve(id) != 0; }
         uint64_t TargetFlags(uint32_t) override { return 0; }
         const uint8_t* CollEntry(uint32_t) override { return nullptr; }  // [cache+0x130]: no collider
