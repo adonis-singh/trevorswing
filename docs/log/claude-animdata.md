@@ -482,6 +482,9 @@ ported code asks for and gets "no event".
 
 ## Round two (2026-10-13): the attack tags' target, the user's facing, the clip events ported code asks for
 
+Commits (branch claude-animdata on main cae7f1701): 369182a7c the target in vf24's attack tag call, the host's actor, the oracle's
+no-stance branch; 0a4b03065 the user's facing, melee_range_host; a945af222 TSAG0006 and the seven event types; the log commits.
+
 Rebased on main cae7f1701. No game, no bake; the shared `data/anim/graph` untouched (tests on a scratch graph directory). Everything
 through `tools/capped.sh`, `ulimit -c 0`, niced; the recordings were read by scripts one at a time, no replay of the test set.
 Marks as in round one; **[take]** = read from an MSM2 recording, **[gta]** = read from a GTA session of the host.
@@ -647,13 +650,32 @@ reason.
   host answered -1 to all of them. **FinalizeMotionEvent: 378 calls, 115 with a time** (0.13 to 0.67 s): Run's own reader
   (`rn_evtime`) gets a time in 110 calls, the wall run's in 5 of its 268. **AllowFiringEvent: 455 calls from Run, 105 with a time**
   (1.1333 s): in `ASKED_NOT_CARRIED`, the next candidate. AnimInitialMotionCompleteEvent is asked 1814 times by Run and never answered
-  with a time (it is on no clip of the hero: the graph answers none, correctly). Every other asked type was already carried.
+  with a time (it is on no clip of the hero: the graph answers none, correctly); AnimLandEvent 5 times by the crawl corner, never with a
+  time. The other 33 asked types were already carried.
 - The beam move processor: the test set has no call of its update hook (`pc_bm_update`), so HeroSetBeamModeEvent has no take behind it
   here; the three kinds are read from the install and the enum table only.
 
 ### R2.3 Tests [run]
 
-RESULTS_PLACEHOLDER
+All on a scratch graph directory (the three files regenerated there, the other files of `data/anim/graph` linked); "old" is main's head
+build `data/build-head/cae7f1701...` on the shared TSAG0005 files.
+
+| test | result |
+|---|---|
+| state_melee_synced_oracle, 10,100,000 cases | 1,010,720 OnEnter cases, 70,700,000 checks, 0 mismatches; three hand mutants caught (R2.1) |
+| wamuser_attack_oracle (the attack tags, unchanged code) | 200,000 cases (119,627 with a target), 1,000,000 checks, 0 mismatches |
+| graph_select_oracle 250000 (round one's stack oracle, unchanged code) | 39,172,824 checks, 0 mismatches |
+| melee_range_host (new) | PASS, 20 checks (R2.1) |
+| takedown_press_host, finisher_press_host, melee_manager_host, enemy_host | PASS (96 / 51 checks), output identical to old: the facing and the target change no pick and no takedown |
+| clip_events_test | PASS, 234,072 checks (old 232,245): 19,144 traversal events on Peter's clips (18,712), the query checks of R2.2 |
+| graph_query_oracle | PASS, 5,214,004 checks, 0 mismatches; bound native queries described: 2,944 (2,910): the new types |
+| the other 29 ctest tests that take the graph directory (beam_host, wallrun_host, wallcrawl_host, run_host, ground_host, dodge_host, dodge_binding, launch_host, scaledledge_host, pivot_host, sprint_mount_host, the three syncanim tests, webwhip_host, webstrike_host, cliptags_host, authored_sound_oracle, instance_param_oracle, ...) | exit 0, output identical to old; none throws for an unlisted event type |
+| animgraph (the test set's recorded graph calls, 35 sessions, through tools/heavy.sh) | all 14 summary lines identical to old (event times 1267 / 1267, swing queries 21,698 / 21,698); no throw; exit 1 old and new, as before round one |
+
+With FinalizeMotionEvent carried (tried, then taken out): wallrun_host aborts on `root motion 0x425ee0 is not reached on the host`, and
+beam_host's summary changes in two counts (R2.2). With HeroSetBeamModeEvent's `BeamAction` as the name's hash instead of the enum value
+the beam test did not change either: it does not look at the three times.
+The whole tree builds with clang (`ninja -C build`). Not built: mingw.
 
 ### R2.4 What the lead does at the merge
 
