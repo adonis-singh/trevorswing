@@ -40,19 +40,32 @@ fake objects) and compares the byte image / outputs / call logs. Every oracle: 1
 | stage 9 (all picks, slide and clear) | 0x10e4e90 | stage9.cpp | rangedtarget_pick_all_oracle | 2.0M per 1.0M cases (processor + call log), 2 seeds; aim modes 1 / 2 not ported | 0 | 13 / 13 real (+2 equivalent: order of independent picks) |
 | collider slot open | 0x10d2330 | requests.cpp | rangedtarget_requests_oracle | ~4.7M per 2.6M cases (images, return, log, map) | 0 | 6 / 8 (+1 equivalent) |
 | stage 6 collider requests | 0x10e38c0 | requests.cpp | rangedtarget_requests_oracle | ~3.1M per 2.6M cases | 0 | (same run) |
+| candidate add | 0x10d8de0 | candidates.cpp | rangedtarget_candidates_oracle | 3.0M per 1.0M cases (processor image, handle map, call log), 3 seeds | 0 | 6 / 6 (shared with stage 2) |
+| stage 2: candidate gathering | 0x10e72b0 | candidates.cpp | rangedtarget_candidates_oracle | 3.0M per 1.0M cases, 3 seeds | 0 | (same run) |
+| stage 8: bias records | 0x10e43e0 | biases.cpp | rangedtarget_biases_oracle | 2.0M per 1.0M cases (image, call log), 2 seeds | 0 | 4 / 4 |
+| stage 7: screen projection and candidate visibility | 0x10e7760 | screen.cpp | rangedtarget_screen_oracle | 2.0M per 1.0M cases (image, call log), 2 seeds | 0 | 3 / 3 |
 
-NOT ported (no code, nothing checked), in the order the next worker should take them (the first lines are what the host's pipeline needs for actions 1 .. 5):
-1. The setup 0x10e1bd0 (aim mode 2 pick setup, installs the callback 0x10df5a0 (0x612 bytes) and reads the aim manager through 0x1045390 / 0x1049170 / 0x1049150 /
-   0x1047d70); the driver, the takedown pick and stage 9 abort (`rt::NotPorted`) where the original would reach it (aim modes 1 / 2 only: the 0x10da470 caller passes mode 1).
-2. The candidate add 0x10d8de0 (0x922: halo-result filter, component lookups by ClassInfo, cone rejection, collider-bias fields) and stage 2 0x10e72b0 (halo query results ->
-   candidates, aim target, removal of candidates not seen: read, the decompilation is in data/re/decomp/10e72b0.c and 10d8de0.c); stages 5 0x10e6730 (+0x10e8cf0), 7 0x10e7760,
-   8 0x10e43e0 (read: height-band blends over selection +0x178 / 0x1f8-byte entries, per-query bias records +0xcc00 + 0x18 j, 3 x 0x20-byte local tables built by the vector
-   constructor 0x10d9710), 1 0x10d99a0, 3 0x10e3bd0, 4 0x10e5140; the pipeline 0x10e5a40; the leaf helpers 0x10e0d90 / 0x10e1450 / 0x10e1550 / 0x10e3a70.
-3. The other callbacks / setups: 0x10de430, 0x10def60 (installed by 0x10e1730), 0x10df5a0; the aim-mode picks 0x10daec0 and 0x10dba30 (with the wrappers 0x10db8f0 .. 0x10dc690).
-4. The collider / resolver (16 functions other than 0x10d2f20 / 0x10d2330 / 0x10e38c0) and the aim manager's update 0x1049290 / slot fill (0x10481a0): nothing started.
-5. The whole-pipeline oracle (needs 0x10e5a40): not started. What exists instead is the stage 9 oracle (rangedtarget_pick_all_oracle), which runs the original and the port
-   on random scenes end to end for the pick half of the pipeline.
-The host cannot use the pipeline yet: stages 1 .. 5, 7, 8 and the candidate collection are missing.
+NOT ported (no code, nothing checked), in pipeline order (updated 10-12, round four; the pipeline is `0x10d99a0`, then, when +0x9fda bit 3 is clear, the reset path that
+clears everything and returns, else `0x10e80e0, 0x10e72b0, 0x10e3bd0, 0x10e5140, 0x10e6730, 0x10e38c0, 0x10e7760, 0x10e43e0, 0x10e4e90` all with (processor, dt), then the hand-off of +0x78):
+1. Stage 1 `0x10d99a0` (0x86a): read completely (round four, Hex-Rays and asm), not ported. It is the gather: ~22 engine reads (hero / camera objects behind the HeroPointerCache
+   at processor +0x48: vtable calls on the hero (vf 0x80 matrix, 0xb8, 0xf0 camera id), on the button manager (0x70 held), on the hero state machine (ClassInfo_IsA, State_TimeInState),
+   0x1411389b0, 0x141047c70, 0x141048650, 0x142ce9b60, 0x142c97530, 0x143362cb0, 0x1405e100 ...) all stored into +0x9ec0 .. +0x9fd9. Oracle: fake objects with fake vtables.
+2. Stage 1b `0x10e80e0` (0xbda): never read. It runs right after stage 1 on every enabled frame (the log's earlier tables missed it: the recon only listed it for the disabled case).
+3. Stage 3 `0x10e3bd0` (0x70f): read (Hex-Rays, broken in places; use the asm). Stick state machine: StickWorldDirection 0x144e060 (13 arguments), the hold timer object at +0x9fe0 (0x3676910
+   set state, 0x3676890 time in state, doubles), button holds 0x1056340 (kWebStrike 0x775e96e1, kUseGadget 0x9d43c80f), three calls to the ported 0x10d9780 (stick turn), the aim-target actor
+   (0x28a8970 / 0x378800 at +0x9fa0 + ..). Not ported.
+4. Stage 4 `0x10e5140` (0x8f3): read (Ghidra). Engine calls: 0x14348a6b0 (a config value pair by two hashes 0x5404c1eb / 0x2303f17d from [cache+0x70]+0x50 into +0xa070 and a sign), RotateAxisAngle,
+   RotateVector (quaternion +0x9f40), Normalize, NegElevation, the ported Project (0x10e3380), the world line cast 0x30d4650(out, from, to, hero point, +0x9ed0) over 100 m, 0x14055a600.
+   Writes the view basis +0xa074 .. +0xa0e8 and the aim point. Not ported.
+5. Stage 5 `0x10e6730` (0xb7c) + `0x10e8cf0` (0x523): not read this round. Valid pick types per candidate (+0x21b0), sub-locations (joints, Anim_JointMatrix) into the query list.
+6. The reset path of 0x10e5a40 (bit 3 of +0x9fda clear; read, plain memsets and slides, plus 0x28a8970(+0x78) and 0xa96b90(actor, 6)) and the hand-off of +0x78 through the aim manager
+   (0x1048510); 0x10e5a40 itself is not ported.
+7. Aim-mode machinery: the setup 0x10e1bd0 (installs callback 0x10df5a0, aim manager 0x1045390 / 0x1049170 / 0x1049150 / 0x1047d70), 0x10e1730 (callbacks 0x10de430 / 0x10def60), the aim-mode
+   picks 0x10daec0 and 0x10dba30 (the driver, the takedown pick and stage 9 abort with `rt::NotPorted` where the original would reach them); leaf helpers 0x10e0d90 / 0x10e1450 / 0x10e1550 / 0x10e3a70.
+8. The collider / resolver (16 functions other than 0x10d2f20 / 0x10d2330 / 0x10e38c0) and the aim manager's update 0x1049290 / slot fill 0x10481a0: nothing started.
+9. The whole-pipeline oracle (needs 0x10e5a40 and everything above): not started.
+Ported and oracled this round: stage 2 (+ the candidate add), stage 7 and stage 8; stage 6 and stage 9 were already done, so the pipeline's ported stages are 2, 6, 7, 8, 9 (and the occlusion
+pass): the missing ones are 1, 1b, 3, 4, 5. The host cannot use the pipeline yet.
 
 ## 10-11 Occlusion, projection, slot lookup, per-action entry, best pick
 
@@ -229,3 +242,68 @@ Mutants (applied one at a time by the uncommitted data/scratch/claude-rangedtarg
   swapping the two arguments of AngleRegionAt (the angle between two vectors is symmetric to the bit).
 - 0x10dce10 / 0x10dc620 (rangedtarget_pick_tail_oracle): 17 caught (12 + 5). Stage 9 (rangedtarget_pick_all_oracle): 13 caught; 2 survivors: the order of the type 3 pick against
   the traversal strike pick, and of types 12 and 8: the picks write their own records / results and only OR the same query bits.
+
+
+## 10-12 (fourth round, claude) Candidate gathering, stages 7 and 8
+
+Round goal (lead): continue the pipeline in the log's order, each stage with an exe oracle at 1,000,000 cases and 0 mismatches. Done: the candidate add 0x10d8de0 and stage 2 0x10e72b0, stage 7
+0x10e7760, stage 8 0x10e43e0. Stopped there: stages 1, 1b (0x10e80e0), 3, 4 and 5 are not ported, so the whole-pipeline oracle and the host part were not reached (nothing is hosted on guesses).
+Order note: I took the log's own order (candidate add + stage 2, then 7 / 8, the stages that need only the image and the component lookups) before 1 / 3 / 4 / 5, which need hero, button and
+camera objects, timers and a world line cast, and which are each bigger than a stage; the leftovers are described under NOT ported at the top. No GTA / MSM2 run, no recording, no bake. Only
+the lighter test mode was used: oracles one at a time through tools/capped.sh, no sweeps, 3 hand mutants per function at 300,000 cases.
+
+| Function | Port | Oracle | Result |
+|---|---|---|---|
+| 0x10d8de0 candidate add | port/rangedtarget/candidates.cpp `AddCandidates` | tests/rangedtarget/candidates_oracle.cpp (+ cworld.h) | 1M cases x 3 seeds (1, 2, 3) x 3 checks (image, handle maps, call log): 0 mismatches |
+| 0x10e72b0 stage 2 | candidates.cpp `GatherCandidates` | same run (each case runs both on fresh random processors) | 1M x 3 seeds: 0 mismatches; counts per 1M: candidate count grew in 108k cases, shrank in 801k |
+| 0x10e43e0 stage 8 | biases.cpp `BiasStage` | biases_oracle.cpp | 1M x 2 seeds: 0 mismatches; a nonzero bias record in 999,987 of 1M cases |
+| 0x10e7760 stage 7 | screen.cpp `ScreenStage` | screen_oracle.cpp | 1M x 2 seeds: 0 mismatches; 794k cases counted a visible candidate, 3.37M candidate on-screen flags set, 2.67M stamp flags |
+
+Mutants (applied by the uncommitted data/scratch/claude-rangedtarget/mut.sh, 300,000 cases, seed 7, caught = nonzero exit):
+- candidates.cpp, 6 caught of 6: offscreen select `flags & 3` -> `& 1`; dropping `(flags & 0x40)` from the recompute rule; the swap-with-last map fix using the removed key instead of the last
+  candidate's; the absent-transform facing vector (0, 0, 1) -> (0, 0, 0); the 1.5708 cosine constant off by one ulp; the order of the two flag tests (actor, skin).
+- biases.cpp, 4 caught of 4 (T2 corner blend `+ a0` -> `+ a1`; `r < force` -> `<=`; the table-2 rule `state == 1 && !flag` -> `flag`; the setb `below` as `!(>=)` -> `<`, a NaN-only difference).
+  (A fifth pattern did not apply because of a shell quoting slip and was re-run as the third one.)
+- screen.cpp, 3 caught of 3 (ramp against the wrong radius; `s.y + extent` -> `s.y - extent`; `dot > cosNear` -> `>=`, 21 mismatches in 300k, a tie case).
+
+Method and infrastructure:
+- `tests/rangedtarget/cworld.h` is the fake candidate world shared by the new oracles: 5 actors with a transform block (or none), position, ids and 13 component classes each (flat component
+  index = handle - 1), per-side handle maps (a small associative table, so the original's 0x3093b20 / 0x3093350 / 0x30959d0 / 0x3096a20 are logging stubs and the port's Engine implements the
+  same), the halo query lists, the aim manager's target and list, and logging stubs for every call that is not pure memory. Pure memory readers run for real in the original (0x36a8ae0 validity,
+  0xafda10 / 0xafda30, the gates under 0x10dd420, 0xf6cb90) and the port's Engine in the test reads the same bytes.
+- Lesson (cost one debugging round): `ts::Oracle::get()` patches the address 0x29ba730 (the actor-handle reader) with the swing oracle's own stub. Any oracle that needs the real function has to
+  `patch_jump` its own version over it (cworld.h `s_actorId`); the symptom is a handle of 0 for every actor.
+- Constants the ports use are asserted against the image bytes at the start of the biases and screen oracles (they abort with exit 2 if an address holds something else).
+- Hex-Rays lost the compare-and-jump structure of stages 7 and 8 (it printed the branches without conditions) and wrote ordered NaN-blind conditions elsewhere; Ghidra's text kept the shapes of
+  stage 7. Both were ported from the Ghidra shape and the disassembly branch by branch (every `jb` / `jbe` / `jae` / `ja` is a function of the original's flags: `ja` ordered greater, `jbe` its negation,
+  `jb` = not ordered-or-greater-equal, `jae` ordered greater-or-equal), which the oracles confirmed first run: 0 mismatches on the first full run of each of the three (stage 2 / add needed the
+  0x29ba730 fix above). Where the two decompilers disagree: Ghidra prints `fVar <= x` for `jbe` after a NaN-capable `vcomiss`; the port uses the negated ordered compare.
+- Corrections to the recon: (1) bit 3 of +0x9fda means the pipeline RUNS (stage 1 sets it unless the hero has at least two queries and all eight targeting buttons are held, then clears it); when
+  it is clear 0x10e5a40 takes the reset path and returns. The earlier text said the opposite. (2) The pipeline has a stage between 1 and 2, 0x10e80e0, and calls everything with
+  (processor, dt); stage 6 sits between 5 and 7. (3) Candidate record +0x00 is the TargetData component's own handle (`[target + 0x1c]`), +4 InvestigateStimulus, +8 WAMTarget, +0xc
+  EnviroInteractBase, +0x10 MeleeInteractable, +0x14 RangedTargetModifier, +0x18 HeroRangedTargetBiasComponent, +0x1c MoverStandard, +0x20 SkinManager (component handles `[comp + 0x1c]`),
+  +0x24 the actor handle, +0x28 collider slot (0xffff), +0x2a type mask, +0x2c types that rated it, +0x2e flags (bit 0 seen this frame, 2, 3 offscreen-ish, 4 / 6 / 7 / 8 / 9 / 10 / 11 below),
+  +0x30 TargetData bits. Flags +0x2e: bit 2 on screen, bit 3 hero-relative gate failed (bias lower than offset), bit 4 visible this frame, bit 5 "body" (set by stage 6 / the actor's skin),
+  bit 6 carried, bit 7 ShotBase actor, bit 8 / 9 MeleeInteractable bits (0xafda10 / 0xafda30), bit 10 forced-visible by the bias component, bit 11 stamp ahead of the clock, bit 0x20 flagged actor or skin.
+  (Meanings of bits 3 / 10 / 11 are from how the code uses them, not from names.)
+  (4) Stage 8 does not sort; the vector-constructor iterator builds three 0x20-byte local tables of four floats (the height blends) that the loop indexes by 0 / 1 / 2.
+- Selection offsets stage 7 / 8 read (all from the install's config at run time, none from a recording): +0x130 / +0x134 view cone angles, +0x138 / +0x13c the speed ramp limits, +0x140 .. +0x14c
+  the near / far radii pairs, +0x150 a weight, +0x178 HeightData (3 x 0xf8; +0x28 .. +0x34 elevation ranges, +0x40 / +0x58 corner sets, +0x70 / +0x88 / +0xb0 / +0xd0 / +0xf0 bias triples, flags at
+  +0x98 / +0xa0 / +0xc0 / +0xe0). `rt::LoadSelection` already produces them (the 191-field layout) as far as the reflection lists them; I did not re-check which of these offsets the 1.131
+  reflection names (several lie inside structs the generator covers: 0x130 .. 0x150 is TargetSelection's AutoLook / view block; HeightData 0x178 is MoveStickScoring's).
+
+Engine additions (one virtual each in `rt::Engine`, all documented in ranged_target.h; the host answers them from GTA data when the pipeline is whole): `TargetDataOf` (a TargetData component's actor,
+bits, own handle, has-body, validity), `AwarenessVisible` (0xa3a0c0), `ActorFrontOf`, `ActorTransform` ([actor]: 3x4 matrix at +0, local point at +0x40), `ActorCarried`, `ActorFlagged` (0x28a6d00),
+`SkinFlagged` (0x3662010), `ComponentWord(component, offset)`, `HealthVf50`, `MeleeBitsOf`, `HaloQueryResults` (0x36ac620), `AimTargetHandle` (0x1047d40), `AimTargetList` (0x1047e00),
+`HandleMapRemove` (0x30959d0), `HandleMapSetValue` (0x3096a20). The existing `ComponentFromHandle`, `FindComponent`, `ActorFromHandle`, `ActorHandle`, `ActorPosition`, `ComponentWord1c`,
+`ComponentFlags`, `HandleMapFind` / `HandleMapInsert` cover the rest. The camera object (processor +0x9eb8) is read as raw memory like `rt::Project` does (matrix at +0x100, aspect at +0x41c).
+Host consequences: the host fills +0x9eb8 with a block of that layout (the CameraHero view-projection) before the pipeline runs; `ActorTransform` needs a 0x4c-byte block per candidate actor
+(rows of the world matrix, then a local offset point); halo query lists are 8-byte entries whose first four bytes are TargetData handles, one list per query handle at +0x58 .. +0x74.
+
+STAND-INs / assumptions: none in the ports. The fakes in cworld.h are test objects; the layouts above marked (D) in docs/re/ranged-target.md stay unconfirmed by a recording. Not run: any live
+session, any recording replay, mutant sweeps, the other worktrees' host code (no host file was touched this round).
+
+What remains before the host can use the pipeline (in order): stage 1 (0x10d99a0) and 1b (0x10e80e0), stage 3 (0x10e3bd0), stage 4 (0x10e5140), stage 5 (0x10e6730 + 0x10e8cf0), the
+pipeline function 0x10e5a40 itself with its reset path and hand-off, the aim-manager update 0x1049290 (slot fill 0x10481a0) and the collider update (resolver / ray jobs), then the whole-pipeline
+oracle (processor image after one frame, original vs port, on the same fake world) and only then the host side described under "Host interface" (replace `HostWebStrike::rangedTarget()` /
+`record()`, `HostWam` answers). Until then the host's stand-in pick (nearest enemy ped within 16 m and 60 degrees) stays.
