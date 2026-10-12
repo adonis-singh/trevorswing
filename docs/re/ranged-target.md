@@ -265,3 +265,36 @@ Corrections to the tables above, from the disassembly:
   64-bit masks (bit = the location's type index), +0x55c a float compared with the debug global 0x99e7900 (0.1). They are what the collider's resolver (not ported) fills.
 - The processor's "invalid" score constants (+0x10010 too far, +0x10014 outside the cone, +0x10028 no joint) must be negative: stage 5 treats a returned value >= 0 as a
   usable location and would then use a stale stack point (the oracle keeps them negative).
+
+## Sixth round (2026-10-12): the construction, the aim manager's pick and update, the collider's slot, the host
+
+(P) = ported with an exe oracle; (D) = read from the disassembly, not oracled.
+
+- (P) The processor's construction is two functions: the constructor 0x10d8490 (clears the candidate records' first 0x28 bytes, the timer at +0x9fe0 with its state 0xff, the score constants
+  +0x10010 .. +0x1003c = -3 .. -14, the bias records' vtable) and the component's first virtual 0x10d7e90 (the activation: stores itself in `[cache+0x138]`, clears the result slots, pick
+  records and the range tables, sets the allowed-type word +0xa194 = 0x1fff and the target mask +0xa198 = 0x762583, the pick modes per type, the timer's clock, the yank scoring's defaults at
+  +0xe570). Pick modes (read by 0x10da470): A at +0xd7f8 + 4 type = 5 (6 for types 7 and 11), B at +0xd82c + 4 type = 7 (4 for types 1, 8, 12), the latched stick's +0xd860 + 4 type = 0. Port: `rt::InitProcessor`, `ResetCandidates` (= 0x10dcfc0).
+- (P) `0x10ddba0` = the result handle of a type (+0xe3f8 + 0xc type); `0x10ddbd0(proc, out, type)` = the line fire's record: out[0..2] the held stick direction (+0xa008, zero unless the held amount is positive), out[3] the
+  stick magnitude (+0x9ff4), out[4] / out[5] the held amount (+0x9fec) and angle (+0x9ff0), both zero when the hold timer is neutral and the type's bit is latched in +0xa064; `0x10ddde0` = the pick types that rated a
+  candidate (cand +0x2c); `0x10ddb10` = the movement occlusion amount (+0x9ab0 + 8 index); `0x10dd760` = the actor handles of the first candidates whose collider slot has bytes +0xd5 and +0xf5 set.
+- (P) The aim manager's `0x10481a0(aim, type, check)`: with the selected slot (+0xc9e4 >= 0, set by the update) and a type in {1, 2, 3} the slot's actor when the slot's type mask (+0xc9e8) has the type; otherwise the actor of
+  the processor's result for the type (types 0 and 3 use the manager's own handle +0xb9c4 when +0xca78 and no +0xca74); with `check` and an aim mode (+0x68), none that another aim slot (+0xba88 + 0x34 i, flag byte +0x30 bit 1)
+  holds (type 5: its EnviroInteractBase must list the slot's actor, 0xc378c0). In aim mode 0 and without slot flags (nothing fills the slots on the host) it is the processor's result: the web strike's `CollTarget(2)` then `(1)`.
+  The aim manager's update `0x1049290`: the pipeline on `[[aim+0x48]+0x138]`, 0x10fc750 on `[cache+0x1a0]`, the slot update 0x104eaa0, the selection of the first of slots 10, 2, 3 that holds an actor (aim mode 0), the slow motion's
+  countdowns (cooldown +0xc99c in state 0, start delay +0xc998 in state 1, duration +0xc9a0 in state 2 by the real frame dt over the time scale 0x149f97430) and the tail steps 0x104e400, 0x104d250, 0x104b8f0. Port: `rt::AimTarget`, `rt::AimUpdate`.
+- (D) The collider's slot (S = collider + 0x58 + 0x568 k; the free list is the bitset at +0x2bac0 / +0x2bad0): +0 the frame stamp, +4 the request flags of this frame (stage 6 ORs), +8 the flags of the previous frame (the resolver
+  0x10d26e0 moves +4 to +8 and clears +4, zeroes the result bytes, then fills those whose pending bit is set), +0xc the target's actor handle, +0x14 a copy of the target's transform (0x40), +0x54 a scale (1.0), then eight "DirectCheck" groups of
+  0x20 bytes {job handle +0, p0 +4, p1 +0x10, pending +0x1c (bit 0), result +0x1d}: +0x58 (result +0x75: the direct line from the camera to the target's head joint, request bit 0x2000, issued by 0x10d3d60 with Coll_IssueRay),
+  +0x78 (+0x95, bit 1), +0x98 (+0xb5, bit 2), +0xb8 (+0xd5, bit 4), +0xd8 (+0xf5, bit 8), +0xf8 (+0x115, bit 0x10): sweeps from the hero's frame to the target (0x10d4340 IssueDirectPath through Coll_IssueSweep 0x2c00900, issued
+  by 0x10d2f80), their start 0.6 / 1.2 / 1.7 / 2.2 m (the constants 0x14530c28c, 0x1452f995c, 0x1453059b4, 0x1453b88ec) along the swing collider's matrix (cache+0x140, +0x2dcc) plus an elevation-dependent 0 .. 0.5 m; the result is true when
+  the job found no hit or the first hit is the target (0x10d6a70 also accepts a hit behind the target's plane); +0x118 (+0x135, bit 0x20: 0x10d2f80's "IssueDirectLine"); two target-location groups (+0x138 with the mask +0x140, bit 0x40; +0x248 with
+  +0x250, bit 0x80: 0x10d46a0 sweeps per joint, resolved by 0x10d6bd0); +0x520 (resolved by 0x10d7000), +0x558 (bit 0x8000, 0x10d3d60 asks the camera's skin visibility 0x2c86430; the resolver writes the visible fraction +0x55c).
+  The hero's cached frame the issue code reads (+0x2b458 the hero's matrix, +0x2b498 the swing collider's, +0x2b4d8 the camera's, +0x2b54c the frame counter, flags +0x2b548) is filled by 0x10d7950.
+  What stage 5 needs of it for the web strike's types (1 and 2): +0x95, +0xb5, +0xd5, +0x75 and the float +0x55c (the rest of the bytes and masks only clear the bits of other types). The minimum set to port: 0x10d7950, 0x10d2f80 (flags 1, 2, 4, 8),
+  0x10d4340, 0x10d3d60 (bits 0x2000, 0x8000), 0x10d26e0 (the blocks of +0x75, +0x95 .. +0xf5, +0x55c), 0x10d6a70; not needed: 0x10d46a0, 0x10d5470, 0x10d51c0, 0x10d5ea0, 0x10d6bd0, 0x10d7000. None of them is ported.
+- (D) Engine answers that the port's names hide: `ActorFlagged` (0x28a6d00) = the actor's id is in a camera view's visibility set (the table at 0x14c0b50e0: the actors the view draws); a candidate whose flag word (+0x2e) has bit 3 (new) and no
+  bit 0x20 (not drawn) or 0x40 (carried) gets no pick types, so a ped must be on screen to become pickable. `ActorActive` (0x3362cb0 -> 0x28a53b0) = the actor's flag word (+0x10) has a disabled / paused bit (0x600000): a free hero has none;
+  stage 1 copies it to +0x9fd9 bit 0 and stage 1b clears the traversal strike (type 2) from the allowed types when it is set.
+- Host facts (rangedtarget.cpp): the camera object is `(row-vector) [x y z 1] * M = [px py pz w]` at +0x100 with the inverse at +0x200 and the aspect (16 / 9) at +0x41c; MSM2's FOV is horizontal at 16:9 (y scale = 16 / 9 x scale).
+  With the web strike pick's numbers from the install (inner 35, outer 70 degrees, range 30 m) the score is a distance from the aim point (a point on the camera line 0.35 m behind the hero's point) plus an angle term; with the stick held
+  a pick keeps to the stick's cone (a ped outside it is rejected, constant 0x1002c).
