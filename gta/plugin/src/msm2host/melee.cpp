@@ -620,6 +620,8 @@ EnemyHero HostMeleeSynced::enemy(const MeleeFrame& f) const {
     return e;
 }
 
+bool HostMeleeSynced::hasGuest() const { return m_->live && !m_->guestPeds.empty() && m_->guestClass; }
+
 bool HostMeleeSynced::struck(const MeleeFrame& f) {
     Impl& m = *m_;
     if (!m.live || m.struck) return false;

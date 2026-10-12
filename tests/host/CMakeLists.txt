@@ -215,6 +215,13 @@ target_link_libraries(finisher_press_host PRIVATE msm2port tsrec)
 add_test(NAME finisher_press_host COMMAND finisher_press_host $ENV{HOME}/Games/MSM2 ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam
                           ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_meleeconfig.bin ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc)
 
+# The hit pause (HostWam's hero pause and the ped's share) against the frames dev/hitpause-1 holds the hero's anim for (docs/re/hit-pause.md).
+add_executable(hit_pause_host hit_pause_host.cpp ${MSM2HOST}/wam.cpp ${MSM2HOST}/finisher_host.cpp ${MSM2HOST}/tminput.cpp)
+target_include_directories(hit_pause_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
+target_link_libraries(hit_pause_host PRIVATE msm2port tsrec)
+add_test(NAME hit_pause_host COMMAND hit_pause_host $ENV{HOME}/Games/MSM2 ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam
+                          ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_meleeconfig.bin ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc)
+
 # The slow motion of the clips' own TimeScale events (gta/plugin/src/msm2host/finisher_feel.h): the class's checks, the install's events and five moves of
 # dev/finisher-feel-1..3 against the takes' global scale (docs/re/finisher-feel.md section 16). Needs the MSM2 install and the takes (data/recordings).
 add_executable(finisher_feel_host finisher_feel_host.cpp)

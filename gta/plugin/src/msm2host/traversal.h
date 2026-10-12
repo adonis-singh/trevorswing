@@ -161,6 +161,13 @@ struct ThreatOutput;
 // The hero's synced attack the GTA peds' MSM2 reactions follow (enemy.h): HostMeleeSynced's attack instance on the
 // hero graph at instance time `time`, its SyncedAnimImpactEvent / SyncedAnimReleaseEvent times (-1 without one), the
 // guest class (the move anim's +0x24) and the guest peds; attack false while none runs.
+// A hit ped's reaction asks the hero's HitPause for its share when it starts (0xaf6010, docs/re/hit-pause.md): the hero's remaining pause (a staged one counts as
+// applied), once, for a ped his hit listed; 0 for none.
+struct HitPauseShare {
+    virtual ~HitPauseShare() = default;
+    virtual float take(int ped) = 0;
+};
+
 struct EnemyHero {
     Mat4 world{};  // the hero's matrix (feet, scale 1)
     bool attack = false;
@@ -169,6 +176,10 @@ struct EnemyHero {
     std::vector<int> guests;
     uint32_t wamFlags = 0;  // the hero's HeroWAMUser +0xec WAMUserStateFlags (the react context's damager state)
     float dt = 0.0f;        // the hero's own frame time, the clock of his synced guests too (0: the world's; they differ in a knock-out's slow motion)
+    // The hero's HitPause (HostWam): realDt the unscaled frame time the peds' own HitPause components count down on (a ped's hold is its own component's: its synced
+    // reaction asks the hero's pause for its share through `share`; said as a pause, not as dt 0, which the guest clock reads as "the world's").
+    float realDt = 0.0f;
+    HitPauseShare* share = nullptr;
 };
 
 // The guests' side of the hero's synced attacks (HostEnemies, enemy.h).

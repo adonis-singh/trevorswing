@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <unordered_set>
 
+#include "msm2/hit_pause.h"
 #include "msm2/wam_graph.h"
 #include "wam.h"
 
@@ -156,11 +157,30 @@ struct HostEnemies::Bot {
     std::unique_ptr<GraphActor> previewActor;
     bool driven = false;  // Synced: the manager's placed transform is the bot's world (syncPlace), not the anchor formula
     bool fight = false;  // an attack response: GTA's AI takes the ped back fighting the hero
+    // The ped's HitPause (docs/re/hit-pause.md): the share its synced reaction asked the hero's pause for, applied (queuedShare) at the next frame's start when the hero's
+    // own is, and counting down on the real frame time. While it runs the ped's clips and motion hold.
+    msm2::hitpause::Component pause;
+    float queuedShare = 0.0f;
 
     Bot(int p, EnemyAnim& a) : ped(p), graph(a) {}
 };
 
 namespace {
+const float kNoShake[3] = {0.0f, 0.0f, 0.0f};
+// The actor side of the ped's HitPause 0x342a450 is not hosted: the countdown and the remaining time are what the host reads.
+struct PedPauseEnv final : msm2::hitpause::Env {
+    bool Disabled() override { return false; }
+    bool ApplyNow() override { return true; }
+    void ActorActivate() override {}
+    void ActorDeactivate() override {}
+    bool ActorActive() override { return true; }
+    void FlagAnimController() override {}
+    bool Shake(const float[3]) override { return false; }
+    void ResetShake() override {}
+    void Destroy() override {}
+    void PostUpdate() override {}
+};
+PedPauseEnv pauseEnv_;
 std::vector<uint8_t> ReadFile(const std::string& p) {
     std::FILE* f = std::fopen(p.c_str(), "rb");
     if (!f) throw std::runtime_error("enemy: cannot read " + p);
@@ -631,6 +651,11 @@ void HostEnemies::syncPreviewEnd(int ped) {
     }
 }
 
+void HostEnemies::pause(int ped, float duration) {
+    const auto it = bots_.find(ped);
+    if (it != bots_.end() && duration > it->second->queuedShare) it->second->queuedShare = duration;
+}
+
 std::string HostEnemies::status() const {
     char head[200];
     std::snprintf(head, sizeof head, "enemy_starts=%d enemy_joins=%d enemy_misses=%d enemy_unreacted=%d enemy_ragdolls=%d enemy_hero=%d/%.3f/%.3f/%.3f/0x%08X/%zu",
@@ -720,6 +745,10 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 b.synced = r.synced;
                 ++picks_[r.synced->cls];
                 b.phase = Bot::Phase::Synced;
+                // BotStateSyncedHitReact's start asks the hero's manager for its share of the hit pause (0xaf6010; the take: the same duration as the hero's, on the same frame).
+                // It is applied and counted down below, this frame: the manager reads a guest's clip one advance late (it updates before the bot host), so the ped's hold
+                // runs one frame ahead of the hero's (his pause applies at the next frame's start; the ped's advance of this frame is the one the manager sees then).
+                if (hero.share) b.queuedShare = hero.share->take(b.ped);
             } else if (r.attack) {
                 startReaction(b, *r.attack, hero);
             } else {
@@ -749,8 +778,17 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         const Vec3 prevPos = Pos(b.world);
         // The manager runs a synced move's participants on one clock: the guest's clip advances by the hero's frame time, not the world's (the two differ
         // while a knock-out slows the world: session fin-ok-20261011-172703, the ped 0.36 s behind the hero from the slow motion on).
+        // The ped's HitPause (a share queued at the reaction's start, then the countdown on the real frame time) holds its clips and motion; its state is MSM2's one frame
+        // ahead (the join comment). A synced guest also holds while the hero's pause runs, which the guest clock must be told explicitly (hero.dt 0 would read as "the world's").
+        if (b.queuedShare > 0.0f) {
+            msm2::hitpause::Apply(b.pause, b.queuedShare, kNoShake, false, pauseEnv_);
+            b.queuedShare = 0.0f;
+        }
+        if (b.pause.alive) msm2::hitpause::Tick(b.pause, hero.realDt > 0.0f ? hero.realDt : dt, pauseEnv_);
+        const bool held = msm2::hitpause::IsPaused(b.pause);
+        const float bdt = held ? 0.0f : dt;
         const bool heroClock = guest && hero.dt > 0.0f && (b.phase == Bot::Phase::Synced || b.phase == Bot::Phase::Managed);
-        b.graph.advance(heroClock ? hero.dt : dt);
+        b.graph.advance(held ? 0.0f : heroClock ? hero.dt : dt);
         const ag::Instance* in = b.graph.current();
         // The manager samples a guest's clip on its bulk frames once the clip has played (GraphActor::markPlayed).
         if ((b.phase == Bot::Phase::Managed || b.driven) && b.actor && in) b.actor->markPlayed(*in);
@@ -810,7 +848,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                     for (int i = 0; i < 3; ++i) b.world.r[i] = {rows[i].x, rows[i].y, rows[i].z, 0.0f};
                     SetPos(b.world, p);
                 }
-                b.clipT += dt;
+                b.clipT += bdt;
                 const float hold = b.clips[b.clipIdx].hold;
                 if (hold >= 0.0f ? b.clipT < hold : in->phase < 1.0f) break;
                 if (++b.clipIdx < b.clips.size()) {
