@@ -1094,7 +1094,7 @@ struct HostWam::Melee final : ml::MeleeEnv {
         return o.impactHandle_ = 0x600000u | (++o.impactSerial_ & 0xfffffu);
     }
     uint32_t WebLineEvents(const uint32_t*, int32_t) override { return 0; }
-    void TimeScaleClear(uint32_t) override {}  // the time scale channels: no slow motion on the host
+    void TimeScaleClear(uint32_t channel) override { o.timeScaleClears_.push_back(channel); }  // 0x2daf240: the owner's FinisherFeel cancels it
     void TimeScaleReset(uint32_t) override {}
     bool HasTimedStrikeTarget(uint64_t) override { return false; }
     void FinisherStat() override {}

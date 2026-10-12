@@ -96,6 +96,16 @@ public:
     // nothing and rearms its track), then the components of the frame, then the system's resolve. `heroTime`, `cameraTime`: the clips' times in
     // seconds; `realDt`: the frame's unscaled time. Returns the global scale to apply.
     float frame(bool heroPlaying, float heroTime, bool cameraPlaying, float cameraTime, float realDt);
+    // TimeScaleCancelEvent's handler 0x2daf360 -> 0x2daf240(system, channel), which the melee manager also calls for channels 0 and 21 at every move's
+    // start and end (port/melee/manager.cpp TimeScaleClear): the channel's components are removed (0x29ba570) and its request reset.
+    void cancel(uint32_t channel) {
+        for (Comp& c : comps_)
+            if (c.r.at<uint32_t>(msm2::timescale::Ramped::kChannel) == channel) {
+                env_.current = &c;
+                env_.Disable();
+            }
+        comps_.erase(std::remove_if(comps_.begin(), comps_.end(), [](const Comp& c) { return c.done; }), comps_.end());
+    }
     // The hero's current WAM move kills its target (0x10b7090's test): an unnamed TimeScaleStartEvent fired from now on runs on kHeroMeleeKill.
     void setKillMove(bool kills) { killMove_ = kills; }
 
@@ -162,15 +172,6 @@ private:
     void update(Comp& c, float simDt) {
         env_.current = &c;
         msm2::timescale::RampedUpdate(c.r, sys_, simDt, env_);
-    }
-    // TimeScaleCancelEvent: the channel's running components are released.
-    void cancel(uint32_t channel) {
-        for (Comp& c : comps_)
-            if (c.r.at<uint32_t>(msm2::timescale::Ramped::kChannel) == channel) {
-                env_.current = &c;
-                env_.Disable();
-            }
-        comps_.erase(std::remove_if(comps_.begin(), comps_.end(), [](const Comp& c) { return c.done; }), comps_.end());
     }
     void fire(const ClipTimeScaleEvent& e);
     void tick(Track& t, bool playing, float time);

@@ -893,3 +893,12 @@ FinisherFeel::setKillMove; wam.{h,cpp}: HostWam::moveKills(); ported.cpp sets it
 finisher_feel_host PASS with two new checks (a cancel of channel 21 ends the unnamed event's component in a killing
 move and leaves it otherwise); the take replays set the kill move (their moves are kills) and reproduce the same nine
 windows. The install's expectations in the test now state the prius' own channel (0), not 21.
+Also read with IDA: the cancel. TimeScaleCancelEvent's handler 0x2daf360 is 0x2daf240(system, the event's +0x138
+channel): the owner's TimeScale components (ClassInfo 0xc10e740) on that channel are removed (0x29ba570) and the
+channel's request is reset (+0x560 / +0x564 of the channel's record: 0 and 1e30, then 0x2db0190). It is the same
+function the melee manager calls for channels 0 and 21 at every move's start and end (port/melee/manager.cpp
+TimeScaleClear), which HostWam answered with nothing ("no slow motion on the host"). Now HostWam keeps the cleared
+channels, Ported hands them to FinisherFeel::cancel before the frame's events: a move's start and end end the
+slow motion of channels 0 and 21 as MSM2's do, so a window can no longer outlive its move. finisher_feel_host,
+finisher_press_host and melee_manager_host pass. The component's removal here is still its release (scale 1
+requested once), not 0x29ba570's exact path.

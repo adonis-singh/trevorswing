@@ -22,6 +22,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "msm2/anim_impact.h"
@@ -192,6 +193,8 @@ public:
         uint32_t driver;
         bool force;
     };
+    // The time scale channels the melee manager cleared since the last call (0x2daf240 at a move's start and end: channels 0 and 21).
+    std::vector<uint32_t> takeTimeScaleClears() { return std::exchange(timeScaleClears_, {}); }
     // The current move's WAMDamageProperties.KillsTarget (0x10b7090 reads it for the time scale events' channel); false without a move.
     bool moveKills() const;
     bool takeCameraStart(CameraStart* out) {
@@ -222,6 +225,7 @@ private:
     std::unordered_map<const void*, const uint8_t*> typeInfo_;  // def objects -> their type info (base chain)
     std::vector<std::unique_ptr<uint8_t[]>> finisherStateTypes_;  // the finisher actions' stand-in HeroStateType objects
     std::optional<CameraStart> cameraStart_;  // the last CombatCameraStart not yet taken
+    std::vector<uint32_t> timeScaleClears_;   // the manager's TimeScaleClear channels not yet taken
     std::unique_ptr<Engine> engine_;
     std::unique_ptr<TargetWorld> targets_;
     std::unique_ptr<UserHost> userHost_;
