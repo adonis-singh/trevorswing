@@ -410,8 +410,9 @@ struct PauseEnv : msm2::hitpause::Env {
 
 // The hit pause of impact i (0xaf64e0, docs/re/hit-pause.md): the impact payload's HitPauseDuration, else the move's (def +0x2bc, mgr +0x1174); the move's
 // SkipHitPauseOnNonBots / NonTargets (def +0x2c0 / +0x2c1; every GTA ped is a bot here, the move's own damage copy is not read) gate it; the hero gets
-// Apply(dur, vec 0, freeze 0) and the ped goes on the pending list for its share (take()). The take (dev/hitpause-1): a synced guest's impact applies after the
-// animation solve of its frame (the confirmation comes with the guest's join), a move without a guest applies before it: the first is staged to the next frame's start.
+// Apply(dur, vec 0, freeze 0) and the ped goes on the pending list for its share (take()). The take (dev/hitpause-1): the pause is applied when the target answers the hit:
+// a synced guest's answer comes after the animation solve of the impact's frame (Combo_Wall_1/2, Combo_Ground_3 with its React_ guests: staged to the next frame's start),
+// any other target's before it (the Combo_Ground_1 punches; the second target of 4046).
 void HostWam::hitPause(uint32_t impact, const Actor& target) {
     using namespace msm2::hitpause;
     const uint8_t* c = impact_->data();
@@ -429,7 +430,8 @@ void HostWam::hitPause(uint32_t impact, const Actor& target) {
     in.targetHandle = pedHandle(target.ped);
     in.stamp = pauseStamp_;
     PauseEnv env;
-    ImpactPause(in, pausePending_, guestMove_ ? stagedPause_ : heroPause_, env);
+    const bool guest = std::find(guests_.begin(), guests_.end(), target.ped) != guests_.end();
+    ImpactPause(in, pausePending_, guest ? stagedPause_ : heroPause_, env);
 }
 
 // 0xaf6010 for a hit ped whose reaction starts: the hero's remaining pause (a staged one counts as applied), once, for a ped on the pending list. STAND-IN: no

@@ -83,8 +83,9 @@ public:
     void drop();
     // The synced attack the guests follow (Output::enemy); attack false while the state is not active or has no guest.
     EnemyHero enemy(const MeleeFrame& f) const;
-    // The running move is a synced one with guest peds (its impacts' hit pause is applied after the animation solve, docs/re/hit-pause.md).
-    bool hasGuest() const;
+    // The running move's guest peds (empty without a synced guest class): their reactions are synced, so their confirmation of the hero's hit comes after the animation
+    // solve (the hit pause's staged apply, docs/re/hit-pause.md).
+    std::vector<int> guests() const;
     // True on the frame the move's clip reaches its impact (+0x430), once per move: the host's own strike on what is
     // no MSM2 target (vehicles, objects: Output::strike).
     bool struck(const MeleeFrame& f);

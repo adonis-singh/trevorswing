@@ -2,7 +2,7 @@
 // frames the hero's pause holds his animation (HostWam::heroHitPaused, which Ported::animAdvance reads) against MSM2's take dev/hitpause-1, and the ped's share.
 //   hit_pause_host <MSM2 install> <wam_peter.twam> <hero_meleeconfig.bin> <buttons.tbc>
 // The take (rules from hit_pause_replay on the same recording): a synced guest's impact (0.068 s) applies after the anim solve of its frame; the hero's clip then stands
-// still on the next 4 frames (the 4 ticks that leave time on the pause at 16.7 ms) and steps again on the 5th. A move without a guest (0.06 s, dev/hitpause-1 frame 3571)
+// still on the next 4 frames (the 4 ticks that leave time on the pause at 16.7 ms) and steps again on the 5th. Any other target's (0.06 s, dev/hitpause-1 frame 3571)
 // applies before the solve: the apply frame and the next 3 stand still, the 5th steps.
 #include "wam_press_rig.h"
 
@@ -32,7 +32,7 @@ Run Scenario(const char* const* argv, float duration, bool guestMove) {
     r.hero.clip.phase = 0.0f;
     if (!p.found || !r.wam.start(p.move, 0)) throw std::runtime_error("the move did not start");
     r.wam.takeStartHits();
-    r.wam.setGuestMove(guestMove);
+    r.wam.setGuests(guestMove ? std::vector<int>{7} : std::vector<int>{});
     for (int f = 0; f < 130; ++f) {
         r.hero.clip.phase = (float(f) * kDt) / FakeHero::kDuration;
         r.wam.setRealDt(kDt);
@@ -66,11 +66,11 @@ int main(int argc, char** argv) {
             Check(std::fabs(s.share - 0.068f) < 1e-6f, "the ped's reaction asked its share on the impact frame: the hero's 0.068 s, staged for the next frame, counts as applied");
             Check(s.second == 0.0f, "and gets it once");
         }
-        {  // a move without a guest (dev/hitpause-1 frame 3571: 0.06 s, applied before the solve)
+        {  // a target that is not a synced guest (dev/hitpause-1 frame 3571: 0.06 s, applied before the solve)
             const Run s = Scenario(argv, 0.06f, false);
             std::vector<int> want;
             for (int k = 0; k <= 3; ++k) want.push_back(s.impactFrame + k);
-            Check(s.held == want, "an impact of a move without a guest holds the anim on its own frame and the next 3 (the take: 3571 .. 3574)");
+            Check(s.held == want, "an impact on a target that is no synced guest holds the anim on its own frame and the next 3 (the take: 3571 .. 3574)");
             Check(std::fabs(s.share - 0.06f) < 1e-6f, "its ped's share is the hero's applied 0.06 s");
         }
     } catch (const std::exception& e) {
