@@ -434,7 +434,7 @@ The lead's expectation "the ped nearest the screen centre wins over a nearer ped
 200 random scenes (xorshift, hero at the origin, random camera yaw, stick neutral in half, 1 .. 4 peds 2 .. 35 m away, 10 % dead, 10 % riding, a wall in 20 %) against the old pick (nearest ped within 16 m and 60 degrees of the camera forward):
 same pick 29 (both none 136), differ 35: only the pipeline picked 17, only the old one picked 16, different peds 2. Shown by the test (hero-relative angles):
 1. camera yaw 85, stick neutral: peds at 24.8 m (not rated), 16.7 m 3 degrees off (score 218.68, the pipeline's), 9.3 m 47 degrees off (237.79, the old one's: the nearer ped is 47 degrees off, the pipeline's angle term costs it more than the 7 m it gains).
-2. camera yaw 339, neutral: 11.9 m and 11.8 m (not rated, off screen), 2.6 m (score 23.30, the pipeline's: on screen from the camera, which stands 4 m behind), the old one picked the 11.9 m ped at 55 degrees (inside its 60 degree cone, but off screen for MSM2).
+2. camera yaw 339, neutral: 11.9 m and 11.8 m (55 and 86 degrees from the camera forward; both unrated: no query, so not pickable for the pipeline), a ped 2.6 m away (score 23.30, the pipeline's pick); the old pick took the 11.9 m ped at 55 degrees, inside its 60 degree cone.
 3. camera yaw 193, stick held (heading -90, 0.96), one wall: the ped 13.8 m and 10 degrees from the camera forward (the old pick) is outside the stick's cone (-10 = constant 0x1002c), every other ped too: the pipeline picks none, the old pick ignored the stick.
 The large "only one picked" counts come from the rules above (the view volume, the stick cone, the walls) and from the cone being 70 degrees from the hero's aim for the pipeline against 60 from the camera for the old pick.
 
