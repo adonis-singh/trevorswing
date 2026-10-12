@@ -232,3 +232,12 @@ Facts the ports fixed:
   held handle (0x28a8970), its bone position (0x36b0b70) and the stick direction off a base angle (0x14144e4f0).
 - The bias records the score callbacks read (processor +0xcc00 + 0x18 q[0], three floats) are stage 8's output: it accumulates them per query j (q[0] = j, the query's own index) and
   clears 0xc00 bytes (0x80 records) at its start, so at most 0x80 queries carry biases.
+
+## Round four corrections (10-12; evidence: oracles in docs/log/claude-rangedtarget.md "10-12 (fourth round)")
+
+- Bit 3 of `+0x9fda` set means the pipeline RUNS this frame (stage 1 sets it unless the hero has two or more halo queries and all eight targeting buttons are held); clear means the 0x10e5a40
+  reset path (clears flags, counts, results, calls 0xa96b90 on the previous target) and nothing else. Earlier text on this page says "disabled" for the set case: wrong.
+- 0x10e5a40 order: 0x10d99a0, [reset path if bit 3 clear], 0x10e80e0 (unread), 0x10e72b0, 0x10e3bd0, 0x10e5140, 0x10e6730, 0x10e38c0, 0x10e7760, 0x10e43e0, 0x10e4e90, all with (processor, dt).
+- (P) 0x10d8de0 / 0x10e72b0 candidate gathering, 0x10e7760 screen stage, 0x10e43e0 bias stage are ported (candidates.cpp, screen.cpp, biases.cpp) with their record layouts:
+  candidate +0 TargetData handle, +4 .. +0x20 component handles, +0x24 actor handle, +0x2e flags; query +0x20 .. +0x30 screen x, y, depth, vertical extent, scaled extent; screen data
+  +0x8ab0 + 0x20 i {world x, y, z, offscreen weight float +0xc, accumulated weight +0x10, stamp double +0x18}; per-type visible counters +0xffc0 + 4 t; bias records +0xcc00 + 0x18 j.

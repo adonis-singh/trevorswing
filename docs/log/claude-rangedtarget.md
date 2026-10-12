@@ -283,7 +283,7 @@ Method and infrastructure:
   (processor, dt); stage 6 sits between 5 and 7. (3) Candidate record +0x00 is the TargetData component's own handle (`[target + 0x1c]`), +4 InvestigateStimulus, +8 WAMTarget, +0xc
   EnviroInteractBase, +0x10 MeleeInteractable, +0x14 RangedTargetModifier, +0x18 HeroRangedTargetBiasComponent, +0x1c MoverStandard, +0x20 SkinManager (component handles `[comp + 0x1c]`),
   +0x24 the actor handle, +0x28 collider slot (0xffff), +0x2a type mask, +0x2c types that rated it, +0x2e flags (bit 0 seen this frame, 2, 3 offscreen-ish, 4 / 6 / 7 / 8 / 9 / 10 / 11 below),
-  +0x30 TargetData bits. Flags +0x2e: bit 2 on screen, bit 3 hero-relative gate failed (bias lower than offset), bit 4 visible this frame, bit 5 "body" (set by stage 6 / the actor's skin),
+  +0x30 TargetData bits. Flags +0x2e: bit 2 on screen, bit 3 hero-relative gate failed (bias lower than offset), bit 4 visible this frame, bit 5 "body" (read by stage 7; who sets it I did not trace),
   bit 6 carried, bit 7 ShotBase actor, bit 8 / 9 MeleeInteractable bits (0xafda10 / 0xafda30), bit 10 forced-visible by the bias component, bit 11 stamp ahead of the clock, bit 0x20 flagged actor or skin.
   (Meanings of bits 3 / 10 / 11 are from how the code uses them, not from names.)
   (4) Stage 8 does not sort; the vector-constructor iterator builds three 0x20-byte local tables of four floats (the height blends) that the loop indexes by 0 / 1 / 2.
