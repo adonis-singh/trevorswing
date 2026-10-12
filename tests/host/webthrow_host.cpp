@@ -6,7 +6,8 @@
 //  - Y held with RB down from 0.15 s in, an unarmed ped: idle -> web_line_fire -> web_whip (HeroStateWebYankAndThrow on the ped, HostWebWhip::requestObject), not the
 //    kick throw; the ped is the bot host's, on the web, and is thrown once: one hit, released to the ragdoll. The state's web: a rope is held from the state's first
 //    frames to the release, its far end at the ped's pelvis, and none is held once the ped is thrown.
-//  - Y held alone at the same ped: web_line_fire -> synced_throw (the kick throw), no web_whip.
+//  - Y held alone at the same ped: web_line_fire -> synced_throw (the kick throw), no web_whip. An armed ped: the whip, whose yank phase runs (the line fire's ended
+//    clip is not the state's: HostWebWhip's graph record).
 //  - Y held, a vehicle in the camera's view and no ped: idle -> web_whip; the vehicle is taken once and thrown once; the clips' own web lines (left and right hand) are
 //    held on it and none after the throw.
 //  - Y tapped at the vehicle: the state starts and ends itself inside the hold; nothing is taken or thrown.
@@ -52,6 +53,8 @@ struct FloorWorld final : World {
     Carryable vehicle{Carryable::Kind::Vehicle, 2.3f, 0.7f, {0.0f, 0.7f, 8.0f}};
     int carryTakes = 0, carryThrows = 0, carryDrops = 0, carryMoves = 0;
     Vec3 thrown{};
+    uint32_t weapon = 0;  // the ped's weapon (the whip takes it)
+    int weaponTakes = 0;
 
     struct Sink final : ClipSink {
         FloorWorld* w;
@@ -99,10 +102,19 @@ struct FloorWorld final : World {
     void releasePed(int, bool rag, const Vec3&) override { released = true, ragdoll = rag; }
     void pedBotState(int, bool, uint32_t) override {}
     void pedFight(int) override {}
+    uint32_t pedWeapon(int) override { return hasPed ? weapon : 0; }
+    WeaponTaken takeWeapon(int) override {
+        if (!weapon) return {};
+        ++weaponTakes;
+        weapon = 0;
+        WeaponTaken t;
+        t.taken = true, t.handle = 77, t.hand = {pedM.r[3].x + 0.3f, 1.0f, pedM.r[3].z};
+        return t;
+    }
     int aimedVehicle(const Mat4&) override { return hasVehicle ? kVehicle : 0; }
     Carryable carryable(int e) override {
         if (e == kVehicle && hasVehicle) return vehicle;
-        if (e == kPed && hasPed && !dead) return {Carryable::Kind::Ped, 0.4f, 0.9f, {pedM.r[3].x, pedM.r[3].y, pedM.r[3].z}};
+        if (e == kPed && hasPed && !dead && !weapon) return {Carryable::Kind::Ped, 0.4f, 0.9f, {pedM.r[3].x, pedM.r[3].y, pedM.r[3].z}};
         return {};
     }
     void carryTake(int) override { ++carryTakes; }
@@ -265,7 +277,11 @@ int main(int argc, char** argv) {
         Check(r.after("idle", "web_line_fire") && r.after("web_line_fire", "web_whip"), "Y + RB, unarmed: the line fire's yank is the web throw (web_whip)");
         Check(r.frames("synced_throw") == 0, "Y + RB, unarmed: not the kick throw");
         Check(w.taken && w.released && w.ragdoll && w.hits == 1, "Y + RB, unarmed: the ped is taken onto the web and thrown once: one hit, the ragdoll");
-        Check(!w.clips.empty(), "Y + RB, unarmed: the carried ped is posed (its class of the hero's clip, or the held pose)");
+        // The pose: its own classes of the hero's clips when the bake has them (the yank's first: the state's yank phase runs), else the held pose.
+        const bool own = w.clips == std::vector<std::string>{"websling_spin_yank", "websling_spin_spin"};
+        Check(own || w.clips == std::vector<std::string>{"react_carry_idle"}, "Y + RB, unarmed: the carried ped shows WebSling_Spin_Yank then WebSling_Spin_Spin, or the held pose without them in the bake");
+        // The state's phases as the state's own test has them at 60 Hz (webwhip_host: yank 9, spin 62, throw 142 frames): the line fire's ended clip does not end the yank.
+        Check(std::abs(r.whipFrames - 213) <= 2, "Y + RB, unarmed: the state runs its yank, spin and throw: " + std::to_string(r.whipFrames) + " frames (213 in the state's own test)");
         Check(r.firstRope >= 0 && r.firstRope <= 3, "Y + RB, unarmed: the web is on the ped from the state's first frames: " + std::to_string(r.firstRope));
         Check(r.ropeFrames > 80, "Y + RB, unarmed: the web is held through the yank and the spin: " + std::to_string(r.ropeFrames) + " frames");
         Check(r.worstFar < 0.3f, "Y + RB, unarmed: the web ends on the ped (its pelvis)");
@@ -279,6 +295,18 @@ int main(int argc, char** argv) {
         show("Y held 1.6 s, unarmed ped 5 m ahead", r, w);
         Check(!r.threw, "Y alone, unarmed: no exception");
         Check(r.after("web_line_fire", "synced_throw") && r.whipFrames == 0, "Y alone, unarmed: the kick throw, no web throw");
+    }
+    {  // 2b. Y held at an armed ped (with or without RB): the whip, with its yank phase.
+        FloorWorld w;
+        w.hasPed = true;
+        w.weapon = 0x1b06d571;  // WEAPON_PISTOL
+        const Result r = Run(argv, w, {96, 9, 420});
+        show("Y held 1.6 s with RB, armed ped 5 m ahead", r, w);
+        Check(!r.threw, "armed: no exception");
+        Check(r.after("web_line_fire", "web_whip") && r.frames("synced_throw") == 0 && w.weaponTakes == 1, "armed: the whip, the weapon taken once");
+        // The takes' whip at 5 m: 9 frames of yank and the 1.7 s throw clip (dev/whip-4 entry 6345: 1.869 s of game time).
+        Check(r.whipFrames >= 109 && r.whipFrames <= 116, "armed: the yank phase runs before the throw clip: " + std::to_string(r.whipFrames) + " frames (112 for the take's 1.869 s)");
+        Check(w.carryTakes == 0 && w.taken, "armed: the ped is held for the weapon's strike, nothing is carried");
     }
     {  // 3. Y held, a vehicle in view, no ped: the web throw of the vehicle.
         FloorWorld w;

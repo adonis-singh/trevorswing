@@ -1,6 +1,7 @@
 // HeroStateWebYankAndThrow on the host (webwhip.h): the web whip (kind 0x13) and the web throw of an unarmed ped or a vehicle.
 #include "webwhip.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -117,6 +118,7 @@ struct HostWebWhip::Impl {
     alignas(8) uint8_t perkRec[0x40]{};
     bool perked = false;
     uint32_t lastRequested = 0;  // the handle of the last class requested: the clip 0x3256ed0 (ConfigValue) reads
+    std::vector<uint32_t> before;  // the layer-0 instances of the state before (graphRecord)
     Vec3 pedPos{}, heroPos{};
     // The objects the state reaches through its cache, the ped and the lines: blocks the ports read and write (zero unless named).
     alignas(16) uint8_t cache[0x330]{}, graphRec[0x100]{}, swingObj[0x100]{}, mgrRec[0x100]{}, mi[0x300]{}, wamT[0x200]{}, hitReact[0x100]{}, heroConfig[0x1000]{};
@@ -155,13 +157,20 @@ struct HostWebWhip::Impl {
         return nullptr;
     }
     msm2::animgraph::Graph& g() { return f->anim->heroGraph(); }
-    // The graph component's record ([[cache]+0x50]: +0xa0 / +0xa8 as the state tests them): layer 0 has an active non-looping clip, and the last advance ended a non-looping clip
-    // (LayerCompletion::ended; the replay of the entry frames sets the same pair, tests/state/web_yank_and_throw_phase_replay.cpp).
+    // The graph component's record ([[cache]+0x50]: +0xa0 / +0xa8 as the state tests them): layer 0 has an active non-looping clip, and one of them has ended (the
+    // graph's completion mask 0x28d4560; the replay of the entry frames sets the same pair, tests/state/web_yank_and_throw_phase_replay.cpp).
+    // OURS: the clips that were on the layer before the state entered do not count. The takes' whips enter in the middle of the line fire's clip (RB takes the whip
+    // 20 frames into its 50), so no ended clip is there; the host's line fire is over when it asks for the yank, and its ended clip, still blending out, read as "the
+    // yank clip is done" in the entry frame: the yank phase (9 .. 12 frames in the takes) was skipped in the game (web_whip 104 frames live where the takes'
+    // game time is 113 .. 115 frames of 1/60 s).
     void graphRecord() {
-        uint64_t playing = 0;
-        for (const msm2::animgraph::Instance* in : g().Layer(0))
-            if ((in->flags & msm2::animgraph::kActive) && !(in->flags & msm2::animgraph::kLoop)) playing = 1;
-        const uint64_t ended = g().Completion().ended;
+        uint64_t playing = 0, ended = 0;
+        for (const msm2::animgraph::Instance* in : g().Layer(0)) {
+            if (std::find(before.begin(), before.end(), in->handle) != before.end()) continue;
+            if (!(in->flags & msm2::animgraph::kActive) || (in->flags & msm2::animgraph::kLoop)) continue;
+            playing = 1;
+            if (in->flags & msm2::animgraph::kEnded) ended = 1;
+        }
         std::memcpy(graphRec + 0xa0, &playing, 8), std::memcpy(graphRec + 0xa8, &ended, 8);
     }
     void frameIn(const WebWhipFrame& fr) {
@@ -1001,6 +1010,9 @@ void HostWebWhip::enter(const WebWhipFrame& fr) {
     m.tr = {};
     m.handles.clear();
     m.nextHandle = 1;
+    m.before.clear();
+    if (fr.anim)
+        for (const msm2::animgraph::Instance* in : fr.anim->heroGraph().Layer(0)) m.before.push_back(in->handle);
     m.frameIn(fr);
     m.entered = fr.now;
     m.p = {};
