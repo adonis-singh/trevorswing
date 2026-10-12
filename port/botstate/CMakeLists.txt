@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE wall_stuck.cpp)
+target_sources(msm2port PRIVATE wall_stuck.cpp wall_hit.cpp)
