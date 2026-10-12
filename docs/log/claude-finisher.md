@@ -789,8 +789,8 @@ Task: host the TimeScale clip events of docs/re/finisher-feel.md section 16 in p
   (kHeroMeleeKill) when the clip names no channel, whichever clip carries it; AnimCameraTimeScaleStartEvent runs on 0.** Evidence: ts_ramped starts in
   feel-1/-2/-3/-4 (channel at +0x54): Kill_v6, Kill_Heavy_v1 (both takes), Kill_v11 and Kill_Air_To_Ground_v1 (its event is on a *camera* clip, below) are 21;
   Kill_v25's two camera events are 0 (feel-3 frames 6840, 6908), with the absent exponents at the class default 0.65 / 0.65 and units 0 (kGameTime). 557 of the
-  607 Ramped-prius TimeScaleStartEvents of the install name no channel; the other 50 events name one (kHeroMelee 17, kHeroDeath 24, kVehicleTakedown 22, kBoss
-  17 ...) and are used as named. So the host rule is the take's, and **who writes 21 into the prius is still not read** (the TimeScaleStartEvent class, its
+  607 Ramped-prius TimeScaleStartEvents of the install name no channel; 88 TimeScaleStartEvents (Ramped and Base) name one (kHeroMelee 17, kHeroDeath 24,
+  kVehicleTakedown 22, kBoss 17, kHeroMeleeKill 5 ...) and are used as named. So the host rule is the take's, and **who writes 21 into the prius is still not read** (the TimeScaleStartEvent class, its
   Data setter 0x2fb9770 / 0x2fb95c0, or the handler 0x2daf370): a named STAND-IN with that question.
 - **(b) the clock.** An event is compared with the clock of the clip that carries it. Hero events: the hero clip's own time on **scaled game time**: the second
   event of Kill_v11 (clip 1.440 s) comes at E+127 frames (2.12 s real), and integrating the scale of the first window over its 1.3 s gives 0.636 s of clip
@@ -806,7 +806,7 @@ Task: host the TimeScale clip events of docs/re/finisher-feel.md section 16 in p
   clip's TimeScaleStartEvent is hosted on the camera clip's clock, like AnimCameraTimeScaleStartEvent. (The 5 TimeScaleStartEvents of the install with no
   payload body, kind 0, are skipped: nothing to start.)
 - **(d) IsEnabled false:** not started (the loader drops them). 48 Ramped and 5 Base events in the install are disabled; absent IsEnabled = the class default 1
-  (all camera clips' events have none; the camera event class has no such field).
+  (the camera clips' events seen have none; AnimCameraTimeScaleStartEvent has no such field).
 - **(e) Base against Ramped, units.** TimeScaleBasePrius (54 events) runs as a Ramped component with blends 0: STAND-IN (the exe's TimeScaleBase update was not
   read). DurationUnits kGameTime / kRealWorldTime / kAnimTime = the component's units 0 / 1 / 2 (the enum 7d9b794e); the component's ported clock handles 0
   (dt as is) and 1 (dt over the global scale = real time); 2 needs the actor's anim scale (RampedEnv::ActorScale) and runs as 0 here: STAND-IN (61 events in the

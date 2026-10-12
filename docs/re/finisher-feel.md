@@ -542,3 +542,17 @@ How it was found: the constant's nine places in the image, seven Ghidra decompil
 0x7c6640 and the record's read, then a byte scan of the install's assets for the event key and the prius type hash
 0x783bab7f (conduits: only an audio listener; configs: the known air-assist and dodge objects; animclips: 71 and 78 of
 the 272 hero kill clips).
+
+## 17. Round eleven: the events hosted; two answers (claude-finisher, 2026-10-12)
+
+Hosted in gta/plugin/src/msm2host/finisher_feel.h and checked against the takes by tests/host/finisher_feel_host (docs/log/claude-finisher.md "Round eleven": the
+windows of Kill_v11, Kill_Heavy_v1, Kill_v6, Kill_v25 and Kill_Air_To_Ground_v1 start within 2 frames of the take's, with its length and lowest scale; Kill_v13 and
+Kill_v23 stay at 1). Two answers to section 16's open points:
+- **A TimeScaleStartEvent on a camera clip is delivered** (the last row of section 16's table): Kill_Air_To_Ground_v1's hero clip has no TimeScale event, its
+  camera clips `aggro_melee_killhit_webkick_cam1..5` have one each, and the take (feel-3 frame 8495, E+12 frames) starts a component with cam1's numbers (0.25,
+  Duration 0.05, blends 0.1 / 0.1, exponents 0.65 / 0.5, units kGameTime) on channel 21. Kill_v23's take played cam3, which has none.
+- **The channel when a clip names none**: TimeScaleStartEvent -> 21 (kHeroMeleeKill), on hero and camera clips; AnimCameraTimeScaleStartEvent -> 0 (Kill_v25's
+  components, with the exponents at the prius class default 0.65 / 0.65). Both prius classes default to channel 0 in the exe's own default image, so the 21 is written
+  by the event class or the handler (not read).
+The event time is compared with the clock of its own clip (hero clip: scaled game time, which is why the second event of Kill_v11 is 2.12 s after the first in real
+time; camera clip: the same scaled time), the move's first frame at clip time 0.
