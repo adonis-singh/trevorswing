@@ -644,3 +644,55 @@ OnEnter 4119: request point (-693.461, 2.215, -2368.836), kind 5, probe 1.5, fla
 
 ### A webbed bot away from a wall (webshot-5: the effects at 4676 and 5171)
 No state change at the effect and no wall stick: the effect's own code (return address 0x16c702c, StatusEffectWebbed) calls `AnimGraph_Request(graph, React_Webbed_Partial 5ebf400e, 0, blend -1.0)` at the effect's start, for **every** webbed bot (the two at 4117 too); the later states of that bot are the AI's own (BotStateGoto 4713, BotStateFace 5174, no web-specific state). The first-tap `StandToTense` (a BotStatePlayAnim at 4083 / 4668) has no recorded requester.
+
+## Round nine of claude-rangedtarget (2026-10-13): what decides the wall stick, and the weapon's try-fire
+
+### The wall-hit check, BehaviorBotReactGraph 0x4b2810 (ported: port/botstate/wall_hit.cpp, msm2/wall_hit.h)
+Round six's "the probe 0x4c1640" is not a world probe: it tests whether two directions are parallel (within 1e-4), inside the request builder. The wall is found upstream, by the
+bot's collision finder, and 0x4b2810(behavior, checkEntity) decides what the reaction does about what the finder reports. Callers: 0x4a84d0 (the behavior's vf4), 0x4a8e00,
+0x4bfb70, 0x4c0380, 0x4c0490. In order:
+1. The finder is the component of the handle at behavior +0x64 (0x29bd7b0); none: no reaction. The reaction's wall window must be open: +0x3b8 (the time left) not 0 and +0x3b4
+   (the delay left) at or below 0.
+2. The bot's BotConfigHitReactGame (0x69ade0(0x4b0400(behavior))): CanStickToWalls +0x88, CanCarHoodFlip +0x89, MinHighChestAboveGround +0x8c, MinLowChestAboveGround +0x90.
+3. Webbed: the component of the handle at +0x70 has bit 0 of +0x108 or +0x10c, or behavior +0x498 bit 0, or the actor's webbed status component (class 0xb87a000) answers
+   0x16c2970 (the effect is active).
+4. The mask of feature kinds asked from the finder: the reaction's wall types are +0x3b0 (light), +0x3b1 (heavy), +0x3b2 (AllowWallStick). With a wall type that sticks
+   ((+0x3b2 and +0x3b0) or +0x3b1), a webbed bot and (CanStickToWalls or the reaction id +0x328 == 0x18): 0xe1. Else heavy: 0x1f; light: 0xf; none: 0. Without CanCarHoodFlip the
+   bits 0x18 are cleared.
+5. 0x62c030(finder, mask, webbedKind, MinHighChest, MinLowChest) returns the feature or none (webbedKind: the reaction kind +0x34 is 0xc or 0x1f and the bot is webbed). NOT READ:
+   the finder's own sweeps and how it tells the kinds.
+6. With checkEntity the feature's entity (+0x24) must not be one that refuses (its components 0xbae9a10 / 0xc1edfb0 need a 0xae988a0 with +0x48 == 0).
+7. By the feature's kind (+0x34): 5, 6, 7: 0x4bd5f0 (the wall stick request; kind 5 the low stick, 6 the high one, 7 / 8 take the bot's forward as the up vector); 4: the behavior's
+   vf +0xc0; up to 4 with a heavy type: vf +0xc8; up to 3 with a light type: 0x4bd3f0. The first that answers true starts the reaction.
+0x4bd5f0 (the request builder: wall point +0, normal +0xc, target +0x24, kind +0x34 of the feature; the up vector projected onto the wall plane; the queue 0x327c590 and
+0x4b1ad0(this, 0x15, 0, 6)) is read in part and NOT ported.
+
+Where the values come from in the install: the Kraven melee hunter's ThugBot names `BotBaseData.HitReactConfig = configs/BaseODHitReactConfig/StandardEnemyHitReactConfig.config`,
+which authors CanStickToWalls 1 and CanWallFlop 1 and none of CanCarHoodFlip, the chest heights, ImpactWebDistToWallStuck (+0xac, "Base distance at which we can stick to walls.
+Value doesn't include body-radius") or LightWallHitDetectionDistance (+0xb8); the class's constructor 0x1d55f10 sets no scalar, so the defaults are not in the install's data nor
+in that function. Its StateMachineReactions answer StatusWebbedImpact with AR_Knockback {ReactDriverName React_ImpactWeb, Distance 1.5, DistanceMax 3, ApplyImpactDirection}
+(the take's request had 1.5 at +0x6c: whether that is this Distance or the unauthored ImpactWebDistToWallStuck plus the radius is not established); its ProneGroundReactions
+answer it with AR_WebBlanket; StatusWebbedEffect is AR_WebStruggle. The reaction's wall types (WallHitReactionTypeLight {AllowWallStick +0x28, InitialCheckDistance +0x2c, Delay
++0x30, MaxDuration +0x34}) are in the react graph's node (BotReactKnockbackNodeDef.WallHitReactionType +0xf0), in `nodegraph/botreact/Enm_kraven_melee_reacts.botreact.nodegraph`
+(named by `configs/enemy/enm_Kraven_melee_ReactGraph.config`), not read.
+
+### The try-fire decision, WeaponBase vf22 0x3732fd0 and WeaponWebShooter vf22 0x1886870 (ported: port/state/weapon_try_fire.cpp, msm2/weapon_web_shooter.h)
+vf22(weapon, input, f, index, out) runs every frame once per trigger index. vf62 0x3734490 is not "the weapon type" (round six) but the trigger kind of that index's fire mode: the
+mode definition's +0xc ([0x3984880(config, index) +0x18]). The trigger's slot (weapon +0x188 + 0x38 * index) has a state byte (0x37379f0 reads it, 0x3738420 writes it with a time
+stamp at +0x28 of the slot). out[0] is the index; out[1], when the answer is true, the fire result.
+- WeaponWebShooter's own part is kind 0xc: slot state 1: result 9 when input byte 1 is set and vf87 (can fire) answers; slot state 2: result 9 with input byte 1, else 1 and the
+  slot goes to state 3; when vf87 refuses: vf85 and vf26(index); slot state 3: nothing. Result 9 also needs vf50(1.0, index) unless the mode's +0x1c is 0x10; a refusal cancels
+  (vf26). The byte global 0x99e7bf4 turns the whole path off. Every other kind is the base's.
+- The base: the slot states a kind takes (kind 3: 1 or 3; 4 and 11: 1 to 3; others: 1), the four input bytes of vf92, the pending byte weapon +0x569 (set elsewhere; while set,
+  input byte 1 is replaced by byte 0, and a pressed trigger that may fire clears it), then per kind which byte asks for the shot and what the result is: 1: byte 0; 2: byte 1; 3, 5,
+  6: byte 1; 4: by the slot state as the web shooter's; 7: byte 2; 8: byte 3; 9: byte 0 with the result 1 / 2 / 8 from vf76(0) / vf77; 10: byte 2 with vf76 / vf77, or byte 0 alone:
+  8; 11: vf79 / vf80 / vf81 give 1 / 9 / 2, slot state 3 gives 0xa. vf87 then decides (a wanted shot it refuses: vf85); results 9, 1 and 8 need the charge test vf50(1.0) unless
+  the mode's +0x1c is 0x10 (refused: vf89 for 9 and 1 when the charge flag is set).
+NOT ported, so the decision is not hosted: the mode definitions and the slot states of the web shooter, WeaponGame's input read 0x1859a30, can-fire 0x1857a80, the charge test
+0x1857c40, vf85 0x1859ed0, vf89 0x1859800, vf26 0x3733600.
+
+### Which pick the shot's target is
+The fire transitions that are read, HTM +0x5b0 0x1126ca0 (HeroStateWallCrawlFire) and +0x5b8 0x1126e50, ask the aim manager for type 3 (kGadget): 0x10481a0(aim, 3, 1). 0x144b5b0
+(callers 0x12388b0, 0x127d680, not identified) reads type 3 and then type 1. ShotMotionWebShooter vf18 0x16668c0 takes the target from the create message (+0x54 when its flags
+have 0x400); where the ground and air shots' message gets it (WeaponWebShooter vf43 0x1886dd0) is NOT traced.
+

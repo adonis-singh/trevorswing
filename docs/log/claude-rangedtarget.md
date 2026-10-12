@@ -706,3 +706,104 @@ Live (the stacked build), no fatal: s4-tap, Y tapped at a ped 7 m ahead with the
 26, web_rush_to_melee 18, melee_synced 99, the ped dead at 3.31 s: the kick is the final blow now. The held Y cases
 as in the review of rounds six and seven (s4-spinped above runs through the same line fire: 50 frames).
 Not looked at live: targeting over low cover and behind a wall, the frame time with a crowd.
+
+## 10-13 (ninth round, claude) The RB web shooter on MSM2's targeting, what decides the wall stick, a web is never the one hit
+
+Rebased on main b3c771004 (clean). Five code commits: d3ec4aad2 (the shooter's target, the test and the shared rig), a8741769a (0x4b2810 ported), 4f973721f (the host's wall
+stick through it, with the install's config), cf1a32249 (the try-fire decision ported), 429b698a7 (webbed down is the knock-out). No game was started; nothing here was seen live.
+Layouts and addresses: docs/re/web-shooter.md "Round nine of claude-rangedtarget".
+
+### 1. The shot's target is MSM2's pick (webshooter.cpp `rangedTarget`, ported.cpp one line)
+The nearest-ped stand-in (a range and a cone of the host's) is gone: the target is `HostRangedTarget::aimTarget(3)`, the aim manager's pick of type 3 (kGadget) on the hosted
+pipeline, with MSM2's masks, scores, cones and the collider's clear lines (round eight). Why type 3: the fire transitions that are read, HTM +0x5b0 0x1126ca0
+(HeroStateWallCrawlFire) and +0x5b8 0x1126e50, call 0x10481a0(aim, 3, 1). NOT established for the ground and air shots themselves: their create message's target is filled in
+WeaponWebShooter vf43 0x1886dd0, which is not traced; type 3 is the read evidence, not a proof for those two states. The gadget type needed no new request bits: its slot asks the
+direct line (ported) and the joint group mask, which stays round eight's ray stand-in (0x10d46a0 not ported). The aim modes' picks (LT held: 0x10daec0 / 0x10dba30) are not ported;
+the host's pipeline runs in aim mode 0.
+
+The try-fire decision is ported with an oracle and NOT hosted: WeaponBase vf22 0x3732fd0 and WeaponWebShooter's override 0x1886870 (port/state/weapon_try_fire.cpp,
+`WeaponTryFire` / `WebShooterTryFire`). What it asks is not ported (the fire modes' definitions and trigger kinds, the slot states, WeaponGame's input read 0x1859a30, can-fire
+0x1857a80, the charge test 0x1857c40), so every answer would be the host's and nothing would change; the host's weapon still asks for a shot on an RB press while a charge is
+left. One correction to round six on the way: vf62 is the trigger kind of the index's fire mode (the mode definition's +0xc), not "the weapon type".
+
+### 2. The wall stick: what MSM2 decides and what the host still decides
+MSM2's side, found and ported: BehaviorBotReactGraph 0x4b2810 (port/botstate/wall_hit.cpp `WallHitCheck`). The audit's 0x4bd5f0 only builds the request, and "the probe 0x4c1640"
+is a parallel-direction test inside it; the wall itself comes from the bot's collision finder (0x62c030 on the component at behavior +0x64). 0x4b2810 decides: the reaction's wall
+window (delay over, time left), the webbed state (the component's bits, the behavior's bit, or the status component's active effect), the mask of feature kinds it asks the finder
+for (the stick's kinds 0xe0 only for a webbed bot whose reaction allows a stick and whose BotConfigHitReactGame has CanStickToWalls, or reaction 0x18), and by the returned
+feature's kind which reaction starts (5 / 6 / 7: the wall stick request). Which hit triggers it: none by itself; the tracker's effect start (the hit that fills the webbed limit:
+the third tap on the takes' A-type hunter) sends StatusWebbedImpact, whose reaction (AR_Knockback, React_ImpactWeb) is the one whose wall check finds the wall.
+
+The host follows it (webshooter.cpp `wallStick`): at the tracker's effect start it runs `WallHitCheck`. Read from the install for a GTA ped (the Kraven melee hunter's
+`StandardEnemyHitReactConfig.config`, msm2::status::LoadEnemyWebConfig): CanStickToWalls (authored 1), CanCarHoodFlip and the chest heights (not authored: 0), and
+ImpactWebDistToWallStuck (not authored; the class default is neither in the install's data nor in the constructor 0x1d55f10). The host's own answers, each named STAND-IN in the code:
+- the reaction: a light wall type that allows the stick, its window open, kind 0xc (MSM2: the react graph node's WallHitReactionTypeLight, in a nodegraph file that is not read);
+- the finder: one ray from the ped's chest (1 m above its feet) along the shot's direction, 1.5 m long (the length of the take's request; ImpactWebDistToWallStuck plus 0.35 if a
+  config authors it), kind 5 (the low stick) always. MSM2's finder sweeps around the bot and tells a high wall from a low one;
+- the request: 0x4bd5f0 is not ported; the host hands the ray's point and normal to `MeleeGuests::webWall`.
+Which GTA surfaces count as a wall, and how the world is asked: `World::ray` (GtaWorld::probes: the engine's cached map collision, i.e. static bounds and placed map entities, then
+vehicles by GTA's shape test). A wall is a hit with `RayHit::entity == 0` (map; a vehicle never counts, peds are not in the ray, a dynamic prop is not in the cache) whose normal
+has |y| < 0.5 (steeper than 60 degrees). Glass, fences and railings count when their collision is in the cache.
+
+The hook for claude-weblines: `MeleeGuests::webWall(int ped, const Vec3& point, const Vec3& normal)` (traversal.h; HostEnemies::webWall in enemy.cpp) is the one place where the
+pinned ped, the wall point and the wall normal are known; it is called once, at the stick. Nothing is drawn by me.
+
+Left in world.cpp (claude-yankport's file, not edited): `GtaWorld::webbed` still has its own second wall test (a ray of 2.5 m, the ped put against the wall and frozen). With the
+host deciding, it only acts for a wall between 1.5 and 2.5 m behind the ped; it should be deleted there.
+
+### 3. A web is never the one hit (OURS, the one-hit rule)
+What MSM2 does (claude-webshooter's takes dev/webshot-3 .. 5): a web hit carries no damage, only a status amount; at the tracker's limit (A-type hunter: three taps) the Webbed
+effect starts (4 s). With a wall behind: BotStateWallStuck, whose OnEnter queues the kill (Type 22, flags 0x160, IsWebBlanket; the corpse stays pinned). Away from a wall: the
+knock-back and React_Webbed_Partial, and the enemy struggles free when the effect ends; no knock-out is recorded in the takes for that case, the webbed-down knock-out on the
+ground (AR_WebBlanket in the config's ProneGroundReactions) was not recorded either.
+The host's rule: no shot calls `World::hitPed` (taps one and two only add to the tracker and call `World::webImpact`). The knock-out is the webbed state: stuck to a wall, the
+wall state's own kill; webbed without a wall, `World::webbed` (GTA's wrapped ragdoll stand-in) and then one final blow at that moment, because GTA has no knocked-out ped and a ped
+left alive in a ragdoll keeps the fight open. With `one_hit 0` the ped is webbed for the effect's 4 s and lives, as MSM2's. My first cut this round held the ped webbed for an hour
+instead (d3ec4aad2); replaced in 429b698a7: an hour-long ragdoll is not something GTA is known to keep, the ped stayed an enemy, and combat_check counts deaths.
+
+### Tests and oracles (all through tools/capped.sh, ulimit -c 0; load 2 .. 7 all round)
+- tests/host/webshooter_host.cpp (new, ctest `webshooter_host`, 30 checks, all ok): the whole traversal on the shared rig tests/host/ped_world.h (moved out of webstrike_host.cpp;
+  fake World with peds, walls and the one-hit handling, the real HostEnemies). RB tapped four times (frames 60, 100, 140, 180):
+  open ground, one hit: 3 web impacts, webbed once (4 s), one final blow at the third shot (not before), dead; one_hit 0: 4 impacts, webbed, 0 hits, alive;
+  wall 1 m behind: 3 impacts, taken by the wall state, moved to z 6.84 (wall at 7.0), the one hit is the wall state's, after the third shot;
+  wall 3 m behind: not stuck, webbed down, the final blow at the third shot; ped behind a 2.5 m wall: 0 impacts; ped 8 m to the side: 0 impacts; nobody: 4 shots, no exception.
+  The cover and side scenes do not tell the new pick from the old nearest-ped one (both refuse them); the gadget pick itself is checked in ranged_target_host.
+  Mutants: the shooter asking type 9: 11 checks fail; the config's stick flag forced to 0: 5 fail; no final blow at webbed down: 3 fail.
+- tests/host/ranged_target_host.cpp: 40 checks (five new: the gadget pick behind walls of 0.6 .. 3.0 m follows the direct line as the web strike's does). webstrike_host: 57, unchanged.
+- botstate_wall_hit_oracle (0x4b2810): 1,000,000 cases, 2,000,000 checks, 0 mismatches (seed 11; 664,516 asked the finder, 247,036 with the stick's kinds in the mask, 194,150
+  started a reaction, 83,557 the wall stick). Mutants at 300,000: 3 of 3 caught (the delay's zero 19,381; the car hood kinds 37,564; a stick without CanStickToWalls 21,288).
+- state_weapon_try_fire_oracle (0x3732fd0 and 0x1886870): 1,000,000 cases, 4,000,000 checks, 0 mismatches (seed 7; base 499,980 with 53,766 fired; web shooter 500,020, 313,506
+  of its own kind 0xc, 91,561 fired; every result 0 .. 11 seen). Mutants at 300,000: base 2 of 3 caught (kind 3 taking slot state 2: 3,757; result 8 reporting a refused charge:
+  441); the third (kind 10's second answer keeping the charge flag) is equivalent: the flag is only read for results 9 and 1. Web shooter 3 of 3 (slot 1 without input not asking
+  can-fire 11,026; slot state 2 after a start 8,330; slot 1 refused like slot 2 2,835).
+- Run after the last change (ctest -j 2, 15 tests, all pass): webshooter_host, webstrike_host, ranged_target_host, enemy_host, airfire_host, webwhip_host, webthrow_host,
+  botstate_wall_oracle, botstate_wall_hit_oracle, state_weapon_try_fire_oracle, state_web_shooter_input_oracle, status_tracker_oracle, rangedtarget_collider_oracle,
+  rangedtarget_collider_resolve_oracle, rangedtarget_config_test. Not run: the rest of ctest; status_webbed_config_replay (needs the take); the plugin's cross build (the five
+  changed plugin and port sources pass the mingw compiler's syntax check with the head build's flags, nothing more).
+
+### Shared files touched
+ported.cpp (one line: the shooter's frame gets `ranged_`), swing_anim_graph.cpp / .h (the hunter's web config through LoadEnemyWebConfig), port/assets/status_config.cpp and
+msm2/status_config.h (HitReactConfigOf, LoadEnemyWebConfig, five fields), tests/host/CMakeLists.txt, tests/host/webstrike_host.cpp (its rig moved to ped_world.h),
+msm2/weapon_web_shooter.h, PENDING.md (the RB web shooter row and defect 32), docs/re/web-shooter.md. Not touched: enemy.*, world.*, webblanket.*, webwhip.*, melee.cpp.
+
+### What the lead should look at in GTA (session.py [--attach] --owner <you> combat_check.py ...)
+1. Open ground: `--button RB --peds 1 --presses 4 --gap 0.7 --dist 6`. Hero `stationary_fire`; taps one and two leave the ped standing (it turns to the fight); at the third
+   (about 1.6 s in) it is knocked back wrapped (GTA's ragdoll) and dies there: `ped N: dead at` about 1.7 .. 2.2 s, exit 0. A death at the first tap is a failure.
+2. MSM2's own outcome: the same line with `--survive`. Webbed about 4 s, then it gets up; `ALIVE`.
+3. Wall: `--button RB --peds 1 --presses 4 --gap 0.7 --dist 8.6 --heading 100` at the plaza's yellow wall as in webwall-* (the ped about 1 m in front of a wall; ctl `ray` gives
+   the distance; within 1.5 m of the ped's chest along the shot). Third tap: the ped is pinned low on the wall in MSM2's clips, status `enemy_bots=<ped>:3`, and stays. The script
+   prints `ALIVE` and exits 1 here by its death count: the pinned ped is doomed (dead to MSM2, GTA's death at a release that never comes), as before this round.
+4. The same with the ped 3 m or more from the wall (`--dist 6.5` there): not pinned, as case 1.
+5. To the side: `--button RB --peds 1 --presses 4 --gap 0.7 --dist 1 --side 8`. Four shots straight ahead, the ped untouched, `ALIVE` (exit 1 by the count, expected). Before
+   this round the nearest-ped pick also refused it; a ped that is hit here is a failure of the pick.
+6. Behind cover: `--button RB --peds 1 --presses 4 --gap 0.7 --dist 7 --vehicle boxville` (a van across the line 3 m ahead): no target, the shots stop at the van, the ped
+   untouched. With a low car (`--vehicle blista`) the ped's chest line is clear: it is picked and webbed over the bonnet as in case 1.
+7. The air shot still fires at the pick: `--peds 1 --presses 2 --gap 0.3 --button RB --dist 6 --jump 0.35`: `air_fire` in the hero states, no fatal.
+8. Nobody: `--button RB --peds 0 --presses 4 --gap 0.7`: four shots straight ahead, no fatal.
+
+### What remains
+1. The try-fire's callees (the fire modes and slot states, 0x1859a30, 0x1857a80, 0x1857c40) and the weapon's states, before the ported decision can be hosted.
+2. The bot's collision finder (0x62c030 and its sweeps), the request builder 0x4bd5f0, the react graph node's wall types; with them the kind (low / high wall), the distance and
+   the up vector become MSM2's. The class default of ImpactWebDistToWallStuck.
+3. Where the ground and air shots take their target (vf43 0x1886dd0); the aim modes' picks; the joint groups 0x10d46a0 (round eight's list, untouched).
+4. The webbed-down ped on the ground: MSM2's reaction is not baked (React_ImpactWeb's knock-back, React_Webbed_Partial, AR_WebBlanket); the host shows GTA's ragdoll.
