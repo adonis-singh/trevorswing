@@ -919,7 +919,7 @@ public:
             world.peds(pos_, kWamPedRadius, peds);
             wamPeds_ = uint32_t(peds.size());
             wam_->setRealDt(inputDt_);
-            wam_->setGuestMove(synced_.hasGuest());
+            wam_->setGuests(synced_.guests());
             wam_->frame(inputNow_, now_, dt_, std::move(peds));
             wam_->update();
             tmInput();

@@ -362,7 +362,7 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
         return loc ? st::GroundMotionBlockedToward(true, *loc, *disp, -1.0f, -1.0f, env)
                    : st::GroundMotionBlocked(true, -1.0f, -1.0f, env);
     }
-    bool Paused() override { return false; }  // 0x342a180: the time-stop component 0xc219b00 is absent
+    bool Paused() override { return f->wam->heroHitPaused(); }  // 0x342a180: the hero's HitPause component (0xc219b00) has time left
     void HeroMove(const Vec3& disp, const Vec3& face, bool flag) override { f->hooks->move(disp, face, flag); }
     void TraversalPost(Vec3* disp) override { f->hooks->dropoffDirection(*disp); }
     void BaseVf42() override { s.f455 |= 0x80; }
@@ -620,7 +620,10 @@ EnemyHero HostMeleeSynced::enemy(const MeleeFrame& f) const {
     return e;
 }
 
-bool HostMeleeSynced::hasGuest() const { return m_->live && !m_->guestPeds.empty() && m_->guestClass; }
+std::vector<int> HostMeleeSynced::guests() const {
+    if (!m_->live || !m_->guestClass) return {};
+    return m_->guestPeds;
+}
 
 bool HostMeleeSynced::struck(const MeleeFrame& f) {
     Impl& m = *m_;

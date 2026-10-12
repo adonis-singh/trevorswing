@@ -189,11 +189,11 @@ public:
     uint32_t attackFailed() const { return attackFailed_; }
     void requestSent(const uint8_t* req, int32_t code, int32_t impact, const uint8_t* target);
     // The hit pause of docs/re/hit-pause.md: the hero's HitPause component (the countdown on the real frame time, set from the caller's clock each frame) and the
-    // pending list of the targets his hits listed (0xaf64e0). The hero's anim holds while heroHitPaused(); guestMove tells whether the running move is a synced one with a
-    // guest (its impacts' pause is applied after the animation solve of the impact's frame, the confirmation arriving then; any other move's before it). The hit peds
-    // ask their share through the HitPauseShare interface (EnemyHero::share).
+    // pending list of the targets his hits listed (0xaf64e0). The hero's anim holds while heroHitPaused(); the running move's guests are the peds whose synced reaction
+    // answers the hit after the animation solve of the impact's frame (the pause is applied then); any other target answers at once (applied before the solve). The hit
+    // peds ask their share through the HitPauseShare interface (EnemyHero::share).
     void setRealDt(float realDt) { realDt_ = realDt; }
-    void setGuestMove(bool guest) { guestMove_ = guest; }
+    void setGuests(std::vector<int> guests) { guests_ = std::move(guests); }
     bool heroHitPaused() const { return msm2::hitpause::IsPaused(heroPause_); }
     HitPauseShare* pauseShare() { return &share_; }
     bool impact(msm2::state::MeleeImpact* out);
@@ -278,7 +278,7 @@ private:
     msm2::hitpause::Component heroPause_;  // 0x342a450's component of the hero
     msm2::hitpause::Component stagedPause_;  // the pause of a synced impact, applied to heroPause_ at the start of the next frame
     msm2::hitpause::Pending pausePending_;   // the manager's list of hit targets waiting for their share (mgr +0x118c)
-    bool guestMove_ = false;
+    std::vector<int> guests_;                // the running synced move's guest peds
     uint32_t pauseStamp_ = 0;                // the frame counter 0xc10e6f4 the pending list stamps
     void hitPause(uint32_t impact, const Actor& target);
     struct Share final : HitPauseShare {

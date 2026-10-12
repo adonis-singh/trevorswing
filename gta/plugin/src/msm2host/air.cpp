@@ -2804,7 +2804,7 @@ AirDriver::Result AirDriver::checkMeleeAir(const AirFrame& f, AirHooks& hooks) {
             : o(d), f(fr), h(hk), j(je), g(gr), kf(k) {}
         float TimeInPhase() override { return g.LayerTime(0); }       // 0x3673d20 -> 0x28cc750
         bool LayerEnded() override { return !(g.LayerDuration(0) - g.LayerTime(0) > 0.0f); }
-        bool Paused() override { return false; }  // 0x342a180: the time-stop component 0xc219b00 is absent
+        bool Paused() override { return h.wam().heroHitPaused(); }  // 0x342a180: the hero's HitPause component (0xc219b00) has time left
         bool TargetActor(uint32_t t) override { return h.wam().actorOf(t) != 0; }
         const MeleeAirProc* Processor() override { return reinterpret_cast<const MeleeAirProc*>(o.proc_); }
         bool ModeB() override { return false; }
@@ -3428,7 +3428,7 @@ public:
     }
     // vf41
     float TimeInPhase() override { return static_cast<float>(f_.now - enterTime_); }
-    bool Paused() override { return false; }  // 0x342a180: the actor's time-stop component (0xc219b00) is absent
+    bool Paused() override { return f_.hooks->wam().heroHitPaused(); }  // 0x342a180: the hero's HitPause component (0xc219b00) has time left
     bool ProcessorStop() override { return proc_[0x4e4] & 0x40; }
     // STAND-IN: 0x1053150 answered true with dy 0, as in all 161 dev/airmelee-sk calls (the component is not ported).
     bool VerticalOffset(float* dy) override {
