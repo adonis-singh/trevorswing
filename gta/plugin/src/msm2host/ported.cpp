@@ -4459,7 +4459,7 @@ private:
         f.fireDown = (pad_.buttons & Pad::RB) != 0;
         f.attitude = uint32_t(attitude_.mode());
         f.aimType = uint8_t(aimMgr_.type());
-        f.enemies = &enemies_;
+        f.ranged = ranged_.get();
         f.world = world_;
         f.wam = wam_.get();
         f.anim = &anim_;

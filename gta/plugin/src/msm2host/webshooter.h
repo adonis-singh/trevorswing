@@ -23,7 +23,7 @@
 // - The shot between its creation and its hit: created at the firing hand toward the ranged target's aim point at
 //   FlightSpeed; HomingShotMotion vf53 steers it (ported); its move and the test of this frame's segment are the
 //   host's own ray (BasicShotMotion::IssueCollision is ported but its query results' handler is not).
-// - The ranged target (the aim modes' picks of the RB shooter: the nearest ped in a cone, the pipeline's aim-mode setups 0x10e1bd0 / 0x10daec0 / 0x10dba30 are not ported) and the target's side of a hit (the web status, the
+// - The target's side of a hit (the web status,
 //   react, the wrapped state, the wall stick). The web status itself is MSM2's: each hit's DamageEvent goes, a frame
 //   later, to the ped's StatusEffectTrackerWebbed (port/status: the amount, its decay, the limit, the resistance, the
 //   refresh of a webbed ped), whose values are the install's for the Kraven melee hunter; the tracker's effect start
@@ -59,6 +59,7 @@ struct WebbedConfig;
 namespace msm2host {
 
 class AirFireWeapon;
+class HostRangedTarget;
 class HostWam;
 class SwingAnim;
 
@@ -85,7 +86,7 @@ struct WebShooterFrame {
     bool fireDown = false;   // the fire button (RB) is down
     uint32_t attitude = 0;   // the hero's Attitude +0x50 (its mode)
     uint8_t aimType = 0;     // HeroAimManager +0x68
-    const std::vector<WorldEnemy>* enemies = nullptr;
+    HostRangedTarget* ranged = nullptr;  // the aim manager's picks (rangedtarget.h)
     World* world = nullptr;
     HostWam* wam = nullptr;
     SwingAnim* anim = nullptr;

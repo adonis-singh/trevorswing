@@ -52,6 +52,12 @@ if(NOT CMAKE_CROSSCOMPILING)
   target_link_libraries(webstrike_host PRIVATE tse_traversal)
   add_test(NAME webstrike_host COMMAND webstrike_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
                                        ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
+  # The RB web shooter through the whole traversal on the same rig (ped_world.h): the gadget pick, the web status, the wall stick, the one-hit rule for webs.
+  add_executable(webshooter_host webshooter_host.cpp ${MSM2HOST}/enemy.cpp)
+  target_include_directories(webshooter_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
+  target_link_libraries(webshooter_host PRIVATE tse_traversal)
+  add_test(NAME webshooter_host COMMAND webshooter_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
+                                        ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   add_executable(camera_seed_oracle camera_seed_oracle.cpp ../math/pe.cpp)
   target_include_directories(camera_seed_oracle PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(camera_seed_oracle PRIVATE tse_traversal swingoracle)

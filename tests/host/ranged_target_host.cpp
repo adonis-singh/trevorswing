@@ -359,6 +359,8 @@ int main(int argc, char** argv) {
             Check(S && bool(S[0x95]) == k.paths[0] && bool(S[0xb5]) == k.paths[1] && bool(S[0xd5]) == k.paths[2] && bool(S[0xf5]) == k.paths[3],
                   std::string("the four direct paths against a wall of ") + std::to_string(k.wall).substr(0, 3) + " m");
             Check((p.t1 != 0) == k.picked, std::string("the web strike's pick behind a wall of ") + std::to_string(k.wall).substr(0, 3) + " m");
+            // the web shooter's pick (type 3, kGadget) needs the direct line (+0x135) or a joint group's bit (+0x250: the host's ray from the camera)
+            Check((rt.aimTarget(3) != 0) == (k.wall < 1.1f), std::string("the gadget pick (the RB web shooter's) behind a wall of ") + std::to_string(k.wall).substr(0, 3) + " m");
             // the direct line (bit 0x20) runs 1.2 m up; the camera's line (bit 0x2000) from 1.7 m up 4 m behind the hero to the ped's bounds centre is 1.13 m up at the wall
             Check(S && bool(S[0x135]) == !(k.wall > 1.2f) && bool(S[0x75]) == !(k.wall > 1.13f), "the direct line and the camera's line");
             Check(S && (At<uint32_t>(S, 8) & 0x202f) == 0x202f && !(At<uint32_t>(S, 8) & 0x10), "the slot's resolved requests: the paths, the direct line, the camera's line (the low path is the thrown object pick's)");

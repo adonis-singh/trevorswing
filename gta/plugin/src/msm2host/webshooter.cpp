@@ -23,6 +23,7 @@
 #include "msm2/weapon_manager.h"
 #include "msm2/web_shooter_config.h"
 #include "ported.h"
+#include "rangedtarget.h"
 #include "wam.h"
 #include "webstrike.h"
 
@@ -36,7 +37,6 @@ namespace ws = msm2::status;
 
 namespace {
 // The stand-in's range (the WAM's ped radius, Ported kWamPedRadius) and the cosine of its half angle around the camera's forward.
-constexpr float kRangedTargetRange = 16.0f, kRangedTargetCone = 0.5f;
 
 constexpr uint32_t kStationaryTypeId = 0x9e52a28e;  // u32 global 0xb25242c, as dev/webshot-3's requests have it
 constexpr uint32_t kCombatLocation = 0x3b8958d4;    // the graph tag 0xfbb0a0 sets
@@ -78,6 +78,10 @@ constexpr float kNeverWebbed = -100.0f;    // the tracker's +0x428 before its fi
 // The wall stick's probe behind the target along the shot: dev/webshot-4's request had the wall 1.3 to 1.5 m behind
 // the hit and a length of 1.5 (the plain shot's WallStickDistance 1.0 times 1.5, as read from the take).
 constexpr float kWallProbe = 1.5f;
+// OURS (the one-hit rule, AGENTS.md; the lead, 2026-10-13): a web shot is never the hit that kills, MSM2's shot only webs (no damage, the status amount). A web's knock-out is
+// the webbed state: a ped webbed with a wall behind it is BotStateWallStuck's, whose OnEnter queues MSM2's own kill (0x896610); a ped webbed with no wall stays wrapped for
+// this long instead of the effect's 4 s (in MSM2 it struggles free when the effect ends).
+constexpr float kWebbedOut = 3600.0f;
 
 // The actor record the ported code reads in place: +0 its object (the world matrix: the facing at +0x20, the position
 // at +0x30), +8 / +0xc the handle's parts (PackHandle), +0x58 the component list, +0x88 the selector (0: the list).
@@ -180,24 +184,14 @@ struct HostWebShooter::Impl {
     st::TransitionWindow& window() { return *reinterpret_cast<st::TransitionWindow*>(local.timer); }
     Vec3 heroPos() const { return row(f->hero, 3); }
 
-    // STAND-IN for the aim modes' picks (the web strike's target is MSM2's pipeline now, rangedtarget.h; the RB shooter's aim modes 1 and 2 need the pick setups 0x10e1bd0 /
-    // 0x10daec0 / 0x10dba30, not ported): the nearest enemy ped within the range and cone around the camera's forward.
+    // The shot's target is the aim manager's pick of type 3 (kGadget) on MSM2's pipeline (rangedtarget.h): the pick HTM +0x5b0 / +0x5b8 (the wall crawl's fire transitions
+    // 0x1126ca0 / 0x1126e50) read through 0x10481a0(aim, 3, 1). Where the ground and air shots' message gets its target (WeaponWebShooter vf43 0x1886dd0) is not traced, and
+    // the aim modes' picks (0x10daec0 / 0x10dba30: LT held) are not ported: the host's pipeline always runs in aim mode 0.
     const WorldPed* rangedTarget() {
-        const Vec3 fwd = row(f->camera, 2), h = heroPos();
-        const WorldPed* best = nullptr;
-        float bestD = kRangedTargetRange;
-        for (const WorldEnemy& e : *f->enemies) {
-            if (e.rider) continue;
-            const Vec3 d = e.pos - h;
-            const float l = length(d);
-            if (!(l < bestD) || l < 0.5f || dot(d, fwd) < kRangedTargetCone * l) continue;
-            const uint32_t handle = f->wam->pedHandle(e.entity);
-            const uint64_t a = handle ? f->wam->actorOf(handle) : 0;
-            const WorldPed* p = a ? f->wam->pedInfo(a) : nullptr;
-            if (!p || p->dead) continue;
-            best = p, bestD = l;
-        }
-        return best;
+        const uint32_t handle = f->ranged->aimTarget(3);
+        const uint64_t a = handle ? f->wam->actorOf(handle) : 0;
+        const WorldPed* p = a ? f->wam->pedInfo(a) : nullptr;
+        return p && !p->dead ? p : nullptr;
     }
     const WorldPed* ped(int entity) {
         const uint32_t handle = f->wam->pedHandle(entity);
@@ -668,7 +662,7 @@ struct HostWebShooter::Impl {
             std::memcpy(w.effect + 0x50, &seconds, 4);
             std::memcpy(w.effect + 0x54, &seconds, 4);
             w.effectEnd = o.f->now + seconds;
-            o.f->world->webbed(w.ped, w.dir, seconds);
+            o.f->world->webbed(w.ped, w.dir, g_oneHit ? kWebbedOut : seconds);
         }
         void RefreshEffect(ws::Tracker&) override {}
         void EffectEnded(ws::Tracker& t) override { ws::WebbedEffectEnded(t, *this); }

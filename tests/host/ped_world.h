@@ -1,0 +1,324 @@
+// The rig of the whole-traversal web tests (webstrike_host, webshooter_host): the hero on a flat floor at the origin facing +z (msm2host::makePorted), the real HostEnemies as
+// the guests, a fake World of peds (their neck bone, a weapon, walls that block rays and sweeps, the plugin's one-hit handling as GtaWorld does it), a pad script
+// and what a run records.
+#pragma once
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "enemy.h"
+#include "msm2/assets.h"
+#include "msm2/webline.h"
+#include "mxcsr.h"
+#include "ported.h"
+#include "swing_anim_graph.h"
+#include "traversal.h"
+#include "webropes.h"
+#include "webshooter.h"
+
+namespace msm2host::pedrig {
+
+inline int g_fails = 0;
+inline void Check(bool ok, const std::string& what) {
+    std::printf("%s  %s\n", ok ? "ok  " : "FAIL", what.c_str());
+    g_fails += !ok;
+}
+
+constexpr float kDt = 1.0f / 60.0f;
+const Mat4 kCamera = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 1.7f, -4, 1}}};
+constexpr float kNeckHeight = 1.5f;
+
+// The floor y = 0 with peds standing on it.
+struct PedWorld final : World {
+    struct Ped {
+        Mat4 m{};
+        bool listed = true;  // in peds() / enemies()
+        bool taken = false, released = false;
+        bool dead = false;    // GTA's death (pedDead)
+        bool doomed = false;  // hit under the one-hit rule while the host drives it: dead to MSM2 (peds()), GTA's death at the hand-back (GtaWorld::hitPed / releasePed)
+        int carryTakes = 0, carryThrows = 0;
+        int webImpacts = 0, webbedCalls = 0;  // World::webImpact / webbed (the web shooter's stand-ins for a hit and the webbed state)
+        float webbedSeconds = 0;              // the last webbed call's time
+        bool aware = true;  // WorldPed::aware (the traversal strike's pick, type 2, takes only an unaware ped: 0x10dce10)
+        uint32_t weapon = 0;
+        int hits = 0, weaponTakes = 0;
+        std::vector<std::string> clips;
+    };
+    std::map<int, Ped> ped;
+    struct Box {
+        Vec3 lo, hi;
+    };
+    std::vector<Box> walls;  // block rays and sweeps (a sweep as its centre line)
+    struct Sink final : ClipSink {
+        Ped& p;
+        explicit Sink(Ped& pd) : p(pd) {}
+        void play(const char*, const char* clip, float, float, int, float) override { p.clips.push_back(clip); }
+        void playBlend(const std::string (&)[3], const std::string (&clips)[3], const float (&)[3], const float (&)[3], float, float, int) override {
+            if (p.clips.empty() || p.clips.back() != clips[0]) p.clips.push_back(clips[0]);
+        }
+        void setWeights(const float (&)[3]) override {}
+        void setTimes(const float (&)[3]) override {}
+        void setRate(float) override {}
+        void stop(float) override {}
+        bool load(const char*) override { return true; }
+    };
+    void peds(Vec3, float, std::vector<WorldPed>& out) override {
+        out.clear();
+        for (const auto& [id, p] : ped) {
+            if (!p.listed) continue;
+            WorldPed w;
+            w.entity = id;
+            w.m = p.m;
+            w.visible = true;
+            w.groundTime = 2.0f;
+            w.dead = p.dead || p.doomed;
+            w.ragdoll = p.dead;  // GTA's dead ped lies in its ragdoll
+            w.aware = p.aware;
+            w.health = p.dead ? 0.0f : 150.0f;
+            out.push_back(w);
+        }
+    }
+    void enemies(Vec3, float, std::vector<WorldEnemy>& out) override {
+        out.clear();
+        for (const auto& [id, p] : ped)
+            if (p.listed && !p.dead) out.push_back({id, {p.m.r[3].x, p.m.r[3].y, p.m.r[3].z}, false, false});
+    }
+    void hitPed(const PedHit& h) override {
+        Ped& p = ped.at(h.entity);
+        ++p.hits;
+        if (!g_oneHit) return;
+        (p.taken && !p.released ? p.doomed : p.dead) = true;
+    }
+    void webImpact(int p, const Vec3&) override { ++ped.at(p).webImpacts; }
+    void webbed(int p, const Vec3&, float seconds) override { ++ped.at(p).webbedCalls, ped.at(p).webbedSeconds = seconds; }
+    void takePed(int p) override { ped.at(p).taken = true, ped.at(p).released = false; }
+    Mat4 pedMatrix(int p) override { return ped.at(p).m; }
+    bool pedBone(int p, uint32_t locator, Vec3* pos) override {
+        if (locator != msm2::assets::NameHash("igLoc_neck")) return false;
+        const Mat4& m = ped.at(p).m;
+        *pos = {m.r[3].x, m.r[3].y + kNeckHeight, m.r[3].z};
+        return true;
+    }
+    void placePed(int p, const Mat4& m) override { ped.at(p).m = m; }
+    Ped loader;  // HostEnemies loads its clips through ped 0's sink
+    std::unique_ptr<ClipSink> pedClips(int p) override { return std::make_unique<Sink>(p ? ped.at(p) : loader); }
+    bool pedDead(int p) override { return ped.at(p).dead; }
+    void releasePed(int p, bool, const Vec3&) override {
+        Ped& d = ped.at(p);
+        d.released = true;
+        if (d.doomed) d.dead = true;
+    }
+    // The web throw's carry (HostWebWhip::requestObject): a ped can be carried.
+    Carryable carryable(int p) override {
+        const auto it = ped.find(p);
+        if (it == ped.end()) return {};
+        const Mat4& m = it->second.m;
+        return {Carryable::Kind::Ped, 0.3f, 0.9f, {m.r[3].x, m.r[3].y, m.r[3].z}};
+    }
+    void carryTake(int p) override { ++ped.at(p).carryTakes; }
+    void carryMove(int p, const Vec3& to, float, float) override { ped.at(p).m.r[3] = {to.x, to.y, to.z, 1}; }
+    void carryThrow(int p, const Vec3&) override { ++ped.at(p).carryThrows; }
+    void pedBotState(int, bool, uint32_t) override {}
+    void pedFight(int) override {}
+    uint32_t pedWeapon(int p) override {
+        const auto it = ped.find(p);
+        return it == ped.end() ? 0 : it->second.weapon;
+    }
+    WeaponTaken takeWeapon(int p) override {
+        Ped& d = ped.at(p);
+        if (!d.weapon) return {};
+        ++d.weaponTakes;
+        d.weapon = 0;
+        WeaponTaken w;
+        w.taken = true, w.handle = 77, w.hand = {d.m.r[3].x + 0.3f, 1.0f, d.m.r[3].z};
+        return w;
+    }
+    void gather(Vec3, float, std::vector<Volume>& out) override { out.clear(); }
+    bool ray(Vec3 a, Vec3 b, RayHit& hit) override { return sweep(a, b, 0.0f, hit); }
+    bool sweep(Vec3 a, Vec3 b, float r, RayHit& hit) override {
+        float best = 2.0f;
+        Vec3 normal{};
+        const float da = a.y - r, db = b.y - r;  // the floor
+        if (da >= 0.0f && db <= 0.0f && da != db) best = da / (da - db), normal = {0, 1, 0};
+        for (const Box& w : walls) {
+            float t0 = 0.0f, t1 = 1.0f;
+            Vec3 n{};
+            const float o[3] = {a.x, a.y, a.z}, d[3] = {b.x - a.x, b.y - a.y, b.z - a.z}, lo[3] = {w.lo.x, w.lo.y, w.lo.z}, hi[3] = {w.hi.x, w.hi.y, w.hi.z};
+            bool miss = false;
+            for (int i = 0; i < 3 && !miss; ++i) {
+                if (std::fabs(d[i]) < 1e-9f) {
+                    miss = o[i] < lo[i] || o[i] > hi[i];
+                    continue;
+                }
+                float ta = (lo[i] - o[i]) / d[i], tb = (hi[i] - o[i]) / d[i];
+                float sign = -1.0f;
+                if (ta > tb) std::swap(ta, tb), sign = 1.0f;
+                if (ta > t0) t0 = ta, n = {i == 0 ? sign : 0.0f, i == 1 ? sign : 0.0f, i == 2 ? sign : 0.0f};
+                t1 = std::min(t1, tb);
+                miss = t0 > t1;
+            }
+            if (!miss && t0 > 0.0f && t0 < best) best = t0, normal = n;
+        }
+        if (best > 1.0f) return false;
+        hit = {};
+        hit.pos = {a.x + (b.x - a.x) * best, a.y + (b.y - a.y) * best, a.z + (b.z - a.z) * best};
+        hit.normal = normal;
+        hit.dist = best * std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y) + (b.z - a.z) * (b.z - a.z));
+        return true;
+    }
+    bool capsuleCast(Vec3 a, Vec3 b, float r, Vec3 move, RayHit& hit) override {
+        const Vec3 low = a.y < b.y ? a : b;
+        const float gap = low.y - r;
+        if (gap < -1e-5f || (gap > 0.0f ? !(move.y < -gap) : !(move.y < 0.0f))) return false;
+        const float s = gap > 0.0f ? gap / -move.y : 0.0f;
+        hit = {};
+        hit.pos = {low.x + move.x * s, 0.0f, low.z + move.z * s};
+        hit.normal = {0, 1, 0};
+        hit.dist = s * std::sqrt(move.x * move.x + move.y * move.y + move.z * move.z);
+        return true;
+    }
+    void overlap(Vec3 c, float r, std::vector<RayHit>& out) override {
+        out.clear();
+        if (!(c.y < r)) return;
+        RayHit h{};
+        h.pos = {c.x, 0.0f, c.z};
+        h.normal = {0, 1, 0};
+        h.dist = std::fmax(c.y, 0.0f);
+        out.push_back(h);
+    }
+    Mat4 entityTransform(int) override { return Mat4{}; }
+    void spheres(Vec3, float, std::vector<const tsvol::Record*>& out) override { out.clear(); }
+};
+
+// A ped at (x, 0, z) facing the hero at the origin.
+inline Mat4 PedAt(float x, float z) {
+    Mat4 m{};
+    m.r[0] = {-1, 0, 0, 0}, m.r[1] = {0, 1, 0, 0}, m.r[2] = {0, 0, -1, 0}, m.r[3] = {x, 0, z, 1};
+    return m;
+}
+
+struct Result {
+    bool threw = false;
+    std::string what;
+    std::vector<std::pair<std::string, int>> states;  // each state and the frames spent in it, in order
+    struct Line {
+        int slot;  // the hand: 0 left, 1 right
+        uint32_t entity, joint;
+        Vec3 far;
+    };
+    int maxLines = 0;         // ropes held at once during the line fire
+    std::vector<Line> lines;  // the ropes held in the line fire's last frame
+    int pedHits = 0;
+    // The first frame the ped is dead to MSM2 (GTA's death, or doomed by a hit under the one-hit rule): the hero's state then and the frames spent in it; "" alive to the end.
+    std::string deathState;
+    int deathFrame = -1;
+    bool deadAtEnd = false;
+    int carryTakes = 0, carryThrows = 0;
+    int shots = 0;            // web shots created (the flying list grew)
+    bool taken = false;
+    int weaponTakes = 0;
+    std::string sequence() const {
+        std::string s;
+        for (const auto& [n, f] : states) s += (s.empty() ? "" : ", ") + n + " " + std::to_string(f);
+        return s;
+    }
+    int frames(const std::string& state) const {
+        for (const auto& [n, f] : states)
+            if (n == state) return f;
+        return 0;
+    }
+    bool after(const std::string& a, const std::string& b) const {  // b is entered right after a
+        for (size_t i = 0; i + 1 < states.size(); ++i)
+            if (states[i].first == a && states[i + 1].first == b) return true;
+        return false;
+    }
+};
+
+struct Script {
+    int yFrom = 60, yFrames = 0;  // Y down for yFrames frames from frame yFrom
+    int frames = 360;
+    int unlistAt = -1;            // the ped leaves the world's list at this frame
+    float lx = 0;                 // the move stick while Y is down
+    bool oneHit = true;           // the plugin's one-hit rule (g_oneHit; the ctl command `one_hit 0` turns it off)
+    int rbFrom = -1, rbFrames = 0;  // RB down too
+    int killAt = -1;              // the ped dies of something else at this frame (GTA's death)
+    std::vector<int> rbTaps;      // frames at which RB goes down for four frames
+};
+
+inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
+    Result r;
+    GraphSwingAnim anim(argv[2], argv[3], "peter");
+    HostEnemies enemies(argv[2], argv[3], argv[4]);
+    auto traversal = makePorted(argv[1], anim);
+    traversal->setGuests(&enemies);
+    g_oneHit = sc.oneHit;
+    Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
+    seed.ground = true;
+    traversal->enter(seed, world);
+    Observed observed{seed.pos, seed.vel};
+    std::string last;
+    int wasFlying = 0;
+    for (int f = 0; f < sc.frames; ++f) {
+        Pad pad;
+        if (f >= sc.yFrom && f < sc.yFrom + sc.yFrames) pad.buttons = Pad::Y, pad.lx = sc.lx;
+        if (f >= sc.rbFrom && f < sc.rbFrom + sc.rbFrames) pad.buttons |= Pad::RB;
+        for (const int at : sc.rbTaps)
+            if (f >= at && f < at + 4) pad.buttons |= Pad::RB;
+        if (f == sc.unlistAt)
+            for (auto& [id, p] : world.ped) p.listed = false;
+        if (f == sc.killAt)
+            for (auto& [id, p] : world.ped) p.dead = true;
+        Output out{};
+        try {
+            out = traversal->step(kDt, kDt, pad, observed, world);
+            enemies.frame(world, 0.0, kDt, out.enemy);
+        } catch (const std::exception& e) {
+            r.threw = true;
+            r.what = e.what();
+            std::printf("      frame %d (state %s) threw: %s\n", f, last.c_str(), e.what());
+            break;
+        }
+        observed = {out.pos, out.vel};
+        if (last != out.state) {
+            last = out.state;
+            r.states.emplace_back(last, 0);
+        }
+        ++r.states.back().second;
+        {
+            const int flying = out.shots ? int(out.shots->size()) : 0;
+            if (flying > wasFlying) r.shots += flying - wasFlying;
+            wasFlying = flying;
+        }
+        if (r.deathState.empty())
+            for (const auto& [id, p] : world.ped)
+                if (p.dead || p.doomed) r.deathState = last, r.deathFrame = r.states.back().second;
+        if (out.webs) {  // the host's rope update (Host::webFrame): the hands a little ahead of the hero's chest
+            WebRopes::Hand hands[2];
+            for (int i = 0; i < 2; ++i) {
+                const Vec3 h{out.pos.x + (i ? 0.3f : -0.3f), out.pos.y + 0.4f, out.pos.z + 0.3f};
+                hands[i] = {h, h, h, h};
+            }
+            out.webs->update(hands, kDt);
+            if (last == "web_line_fire") {
+                r.lines.clear();
+                out.webs->forEachLive([&](const msm2::webline::Rope& rope) {
+                    if (!(rope.flags & 2)) r.lines.push_back({rope.slot, rope.far_entity, rope.far_joint, rope.far_world});
+                });
+                r.maxLines = std::max(r.maxLines, int(r.lines.size()));
+            }
+        }
+    }
+    for (const auto& [id, p] : world.ped) {
+        r.pedHits += p.hits, r.taken |= p.taken, r.weaponTakes += p.weaponTakes, r.deadAtEnd |= p.dead;
+        r.carryTakes += p.carryTakes, r.carryThrows += p.carryThrows;
+    }
+    return r;
+}
+
+
+}  // namespace msm2host::pedrig
