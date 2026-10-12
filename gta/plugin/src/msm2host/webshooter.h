@@ -26,10 +26,14 @@
 // - The target's side of a hit (the web status,
 //   react, the wrapped state, the wall stick). The web status itself is MSM2's: each hit's DamageEvent goes, a frame
 //   later, to the ped's StatusEffectTrackerWebbed (port/status: the amount, its decay, the limit, the resistance, the
-//   refresh of a webbed ped), whose values are the install's for the Kraven melee hunter; the tracker's effect start
-//   with a wall within kWallProbe behind the ped along the shot sticks it there (MeleeGuests::webWall: MSM2's wall
-//   clips; the probe is the host's ray, MSM2's 0x4c1640 is not ported), else it is handed to World::webbed, a hit to
+//   refresh of a webbed ped), whose values are the install's for the Kraven melee hunter; at the tracker's effect
+//   start the bot's wall check decides (BehaviorBotReactGraph 0x4b2810, msm2/wall_hit.h, with that hunter's
+//   BotConfigHitReactGame from the install): a wall behind the ped along the shot sticks it there
+//   (MeleeGuests::webWall: MSM2's wall clips). The check's inputs are the host's: the reaction's wall types and the
+//   bot's collision finder (0x62c030: here one ray of kWallProbe); the request builder 0x4bd5f0 is not ported (the
+//   host passes the ray's point and normal). Without a wall the ped is handed to World::webbed, a hit to
 //   World::webImpact (the stand-ins in world.cpp).
+// OURS: under the one-hit rule a ped webbed without a wall stays webbed (kWebbedOut) instead of the effect's 4 s.
 // Not MSM2 here in the air, named STAND-IN in webshooter.cpp (in addition to the above):
 // - HeroWeaponStateFiring's lifetime: the component lasts kAirFiringSeconds from its last entry (dev/airfire-1: 44 frames of the
 //   take's slowed time, 0.48 s of its sim dt); the manager's firing-over test 0x115e000 (kAirOverSeconds after the state's entry,

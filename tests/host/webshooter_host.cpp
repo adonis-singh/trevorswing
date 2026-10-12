@@ -6,7 +6,7 @@
 // tracker's limit the Webbed effect starts (4 s) and, with a wall behind the enemy, the react graph asks for BotStateWallStuck, whose OnEnter queues the kill; away from a
 // wall the enemy is webbed for the effect's time. The host's rules checked here (OURS, the one-hit rule): no web shot is a hit of GTA's (World::hitPed is never called by a
 // shot), a ped webbed with a wall behind it is pinned and killed by the wall state, a ped webbed without one stays wrapped for good (webshooter.cpp kWebbedOut) instead of 4 s.
-// Scenes: RB tapped four times at a ped 6 m ahead (open ground, and with a wall 1 m behind it); at a ped behind a 2.5 m wall; at a ped 8 m to the side; at nobody.
+// Scenes: RB tapped four times at a ped 6 m ahead (open ground, with a wall 1 m behind it, with one 3 m behind it); at a ped behind a 2.5 m wall; at a ped 8 m to the side; at nobody.
 #include "ped_world.h"
 
 using namespace msm2host;
@@ -70,6 +70,17 @@ int main(int argc, char** argv) {
         Check(p.hits == 1 && r.deathState == "stationary_fire", "wall behind: the one hit is the wall state's kill, after the ped was taken");
         Check(p.m.r[3].z > 6.2f && p.m.r[3].z < 7.0f, "wall behind: the ped is moved to the wall (z " + std::to_string(p.m.r[3].z).substr(0, 4) + ", the wall at 7.0)");
         Check(p.dead || p.doomed, "wall behind: the wall state's own kill takes the ped out");
+    }
+    {  // 2b. The wall 3 m behind the ped, beyond the stick's reach: webbed where it stands, as on open ground.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 6);
+        w.walls = {{{-3, 0, 9.0f}, {3, 4, 9.4f}}};
+        const Result r = Run(argv, w, taps);
+        Show("RB x 4 at a ped 6 m ahead with a wall 3 m behind it", r, w);
+        const PedWorld::Ped& p = w.ped[7];
+        Check(!r.threw && p.webImpacts >= 3, "wall 3 m behind: the shots reach the ped");
+        Check(!p.taken && p.hits == 0 && !p.dead && !p.doomed, "wall 3 m behind: not stuck to the wall, not hit");
+        Check(p.webbedCalls >= 1 && p.webbedSeconds > 600.0f, "wall 3 m behind: webbed for good where it stands");
     }
     {  // 3. The ped behind cover: a 2.5 m wall across the line. The gadget pick has no target; the shots stop at the wall.
         PedWorld w;

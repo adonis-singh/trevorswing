@@ -271,7 +271,7 @@ private:
     msm2::abilitylock::MoveAbilities moves_;  // msm2::abilitylock::LoadCharacterMoves
     msm2::state::DodgeConfig dodge_;          // msm2::state::LoadDodgeConfig
     msm2::weapon::WebShooterConfig webShooter_;  // msm2::weapon::LoadWebShooterConfig
-    msm2::status::WebbedConfig webbed_;       // msm2::status::LoadWebbedConfig of the Kraven melee hunter
+    msm2::status::WebbedConfig webbed_;       // msm2::status::LoadEnemyWebConfig of the Kraven melee hunter
     std::vector<msm2::state::AirFireStep> airFireSteps_;  // msm2::state::LoadAirFireSteps
     FinisherInstall finisher_;                // loadFinisherInstall: the active finisher's install values
     msm2::pose::Rig rig_;

@@ -31,4 +31,29 @@ WebbedConfig LoadWebbedConfig(const assets::Archives& archives, std::string_view
   return c;
 }
 
+std::string HitReactConfigOf(const assets::Archives& archives, std::string_view actor) {
+  const auto bot = assets::ActorComponent(archives, actor, "ThugBot");
+  const assets::ConfigNode* data = bot.find("BotBaseData");
+  const assets::ConfigNode* path = data ? data->find("HitReactConfig") : nullptr;
+  return path ? path->text : std::string();
+}
+
+WebbedConfig LoadEnemyWebConfig(const assets::Archives& archives, std::string_view actor) {
+  WebbedConfig c = LoadWebbedConfig(archives, StatusEffectsConfigOf(archives, actor));
+  const std::string path = HitReactConfigOf(archives, actor);
+  if (path.empty()) return c;
+  const auto config = assets::LoadConfig(archives, path);
+  if (config.type != "BotConfigHitReactGame") throw std::runtime_error("hit react config: unexpected type " + config.type);
+  const auto number = [&](std::string_view name) {
+    const assets::ConfigNode* n = config.content.find(name);
+    return n ? float(n->number) : 0.0f;
+  };
+  c.canStickToWalls = number("CanStickToWalls") != 0.0f;
+  c.canCarHoodFlip = number("CanCarHoodFlip") != 0.0f;
+  c.minHighChestAboveGround = number("MinHighChestAboveGround");
+  c.minLowChestAboveGround = number("MinLowChestAboveGround");
+  c.wallStuckDistance = number("ImpactWebDistToWallStuck");
+  return c;
+}
+
 }  // namespace msm2::status

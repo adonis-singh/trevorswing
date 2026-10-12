@@ -23,6 +23,7 @@
 #include "msm2/weapon_manager.h"
 #include "msm2/web_shooter_config.h"
 #include "ported.h"
+#include "msm2/wall_hit.h"
 #include "rangedtarget.h"
 #include "wam.h"
 #include "webstrike.h"
@@ -75,9 +76,10 @@ Vec3 point(const Mat4& m, Vec3 p) {
 constexpr uint32_t kHeroSource = 1;      // the hero's HeroCharacter +0x1c: the source id of his hits
 constexpr uint32_t kFirstEffect = 0x1000;  // the web effects' handles count from here
 constexpr float kNeverWebbed = -100.0f;    // the tracker's +0x428 before its first effect (dev/webshot-3)
-// The wall stick's probe behind the target along the shot: dev/webshot-4's request had the wall 1.3 to 1.5 m behind
-// the hit and a length of 1.5 (the plain shot's WallStickDistance 1.0 times 1.5, as read from the take).
+// The wall stick's reach behind the target along the shot when the bot's config authors no ImpactWebDistToWallStuck (the standard enemy's does not, and the class default
+// is not in the install's data): dev/webshot-4's request had the wall 1.3 to 1.5 m behind the hit and a length of 1.5 at +0x6c.
 constexpr float kWallProbe = 1.5f;
+constexpr float kBodyRadius = 0.35f;  // STAND-IN for the bot's body radius MSM2 adds to ImpactWebDistToWallStuck: the radius of BotStateWallStuck's own push-off sweep
 // OURS (the one-hit rule, AGENTS.md; the lead, 2026-10-13): a web shot is never the hit that kills, MSM2's shot only webs (no damage, the status amount). A web's knock-out is
 // the webbed state: a ped webbed with a wall behind it is BotStateWallStuck's, whose OnEnter queues MSM2's own kill (0x896610); a ped webbed with no wall stays wrapped for
 // this long instead of the effect's 4 s (in MSM2 it struggles free when the effect ends).
@@ -643,20 +645,72 @@ struct HostWebShooter::Impl {
             std::memcpy(w.effect + 0x1c, &handle, 4);
             std::memcpy(w.effect + 0x48, &source, 4);
             const float seconds = DurationFactor(t) * t.at<float>(ws::Tracker::kDuration);
-            const Vec3 chest = row(w.object, 3) + Vec3{0.0f, 1.0f, 0.0f};
-            RayHit hit;
-            if (o.f->guests && o.f->world->ray(chest, chest + w.dir * kWallProbe, hit) && hit.entity == 0 &&
-                std::fabs(hit.normal.y) < 0.5f) {
+            if (o.f->guests && wallStick(w)) {
                 // stuck to the wall: the effect is the tracker's, the ped the wall state's from here
                 std::memcpy(w.effect + 0x50, &seconds, 4);
                 std::memcpy(w.effect + 0x54, &seconds, 4);
                 w.effectEnd = o.f->now + seconds;
-                o.f->guests->webWall(w.ped, hit.pos, hit.normal);
-                o.wallSticks.push_back({w.ped, hit.normal});
             } else {
                 setDuration(w, seconds);
             }
             return w.effect;
+        }
+        // The webbed bot's wall check: MSM2's BehaviorBotReactGraph 0x4b2810 (msm2/wall_hit.h) decides from the reaction's wall types, the webbed state, the bot's
+        // config and what its collision finder reports; the wall stick request it ends in (0x4bd5f0) is the bot host's (MeleeGuests::webWall, where the pinned ped,
+        // the wall point and its normal are known: the web drawn there hooks in at that call). The host's answers, each a STAND-IN:
+        //  - the reaction is a light one that allows the stick, its delay over and its time not up (+0x3b0 / +0x3b2 set, +0x3b4 0, +0x3b8 1; MSM2: the react graph
+        //    node's WallHitReactionTypeLight, not read from the install), of a kind that takes webbed bots (+0x34 0xc);
+        //  - a GTA ped's BotConfigHitReactGame is the Kraven melee hunter's, read from the install (CanStickToWalls, CanCarHoodFlip, the chest heights; the host's
+        //    finder has no use for the heights);
+        //  - the collision finder 0x62c030 is one ray from the ped's chest (1 m up) along the shot's direction, as long as the config's ImpactWebDistToWallStuck plus
+        //    kBodyRadius (kWallProbe where it authors none), when the mask has the stick's kinds
+        //    (0xe0): a wall is map geometry (no vehicle, no ped: RayHit::entity 0) steeper than 60 degrees (|normal.y| < 0.5); its kind is 5 (the low stick), as
+        //    HostEnemies::webWall plays it. MSM2's finder sweeps around the bot all the time and tells a high from a low wall by the chest's height.
+        bool wallStick(WebTarget& w) {
+            struct Env final : msm2::botstate::WallHitEnv {
+                StatusEnv& s;
+                WebTarget& w;
+                alignas(8) uint8_t finder[8]{}, wam[0x110]{}, cfg[0x98]{}, feature[0x40]{};
+                RayHit hit{};
+                Env(StatusEnv& env, WebTarget& t) : s(env), w(t) {
+                    const ws::WebbedConfig& c = s.o.webbedCfg;
+                    cfg[0x88] = c.canStickToWalls, cfg[0x89] = c.canCarHoodFlip;
+                    std::memcpy(cfg + 0x8c, &c.minHighChestAboveGround, 4);
+                    std::memcpy(cfg + 0x90, &c.minLowChestAboveGround, 4);
+                }
+                const uint8_t* ComponentFromHandle(uint32_t h) override { return h == 1 ? finder : wam; }
+                const uint8_t* HitReactConfig() override { return cfg; }
+                uint64_t ActorFromHandle(uint32_t) override { return 1; }
+                uint64_t FindComponent(uint64_t, uint32_t) override { return 1; }  // the bot's webbed status component
+                bool WebbedActive(uint64_t) override { return true; }             // this is its effect's start
+                const uint8_t* FinderFeature(const uint8_t*, uint32_t mask, bool, float, float) override {
+                    if (!(mask & 0xe0)) return nullptr;
+                    const Vec3 chest = row(w.object, 3) + Vec3{0.0f, 1.0f, 0.0f};
+                    const float reach = s.o.webbedCfg.wallStuckDistance > 0.0f ? s.o.webbedCfg.wallStuckDistance + kBodyRadius : kWallProbe;
+                    if (!s.o.f->world->ray(chest, chest + w.dir * reach, hit) || hit.entity != 0 || !(std::fabs(hit.normal.y) < 0.5f)) return nullptr;
+                    const uint32_t kind = 5;
+                    std::memcpy(feature + 0x34, &kind, 4);
+                    return feature;
+                }
+                const uint8_t* ComponentData(uint64_t) override { return cfg; }
+                bool WallStick(const uint8_t*) override {
+                    s.o.f->guests->webWall(w.ped, hit.pos, hit.normal);
+                    s.o.wallSticks.push_back({w.ped, hit.normal});
+                    return true;
+                }
+                bool WallKind4(const uint8_t*) override { return false; }
+                bool WallHeavy(const uint8_t*) override { return false; }
+                bool WallLight(const uint8_t*) override { return false; }
+            } env(*this, w);
+            alignas(8) uint8_t behavior[0x4a0] = {};
+            const uint32_t finderHandle = 1, wamHandle = 2;
+            const float delay = 0.0f, left = 1.0f;
+            std::memcpy(behavior + 0x64, &finderHandle, 4);
+            std::memcpy(behavior + 0x70, &wamHandle, 4);
+            std::memcpy(behavior + 0x3b4, &delay, 4);
+            std::memcpy(behavior + 0x3b8, &left, 4);
+            behavior[0x34] = 0xc, behavior[0x3b0] = 1, behavior[0x3b2] = 1;
+            return msm2::botstate::WallHitCheck(behavior, false, env);
         }
         void setDuration(WebTarget& w, float seconds) {
             std::memcpy(w.effect + 0x50, &seconds, 4);

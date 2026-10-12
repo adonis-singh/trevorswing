@@ -20,10 +20,22 @@ struct WebbedConfig {
   float resistanceResetTime = 20;         // WebbedRepeatedlyResetTime: seconds without webbing after which the resistance resets (+0x3b8)
   float refreshMinTime = 0;               // WebbedRefreshMinTime (+0x3bc)
   std::string refreshMode;                // WebbedRefreshMode: "kGradual" or empty (the default, 0)
+  // The bot's BotConfigHitReactGame values the webbed bot's wall check reads (BehaviorBotReactGraph 0x4b2810, msm2/wall_hit.h), from the config its actor names
+  // (ThugBot > BotBaseData.HitReactConfig, e.g. configs/BaseODHitReactConfig/StandardEnemyHitReactConfig.config), filled by LoadEnemyWebConfig. The class
+  // defaults are not in the install's data (the constructor 0x1d55f10 sets no scalar): an unauthored value is 0 here.
+  bool canStickToWalls = false;           // CanStickToWalls (+0x88): authored 1 by the standard enemy's config
+  bool canCarHoodFlip = false;            // CanCarHoodFlip (+0x89)
+  float minHighChestAboveGround = 0;      // MinHighChestAboveGround (+0x8c)
+  float minLowChestAboveGround = 0;       // MinLowChestAboveGround (+0x90)
+  float wallStuckDistance = 0;            // ImpactWebDistToWallStuck (+0xac): "Base distance at which we can stick to walls", without the body radius
 };
 
 // The StatusEffectsConfig path the actor's ThugBot component names (empty when it names none).
 std::string StatusEffectsConfigOf(const assets::Archives& archives, std::string_view actor);
 WebbedConfig LoadWebbedConfig(const assets::Archives& archives, std::string_view statusEffectsConfig);
+// The HitReactConfig path the actor's ThugBot component names (empty when it names none).
+std::string HitReactConfigOf(const assets::Archives& archives, std::string_view actor);
+// The web status values of the actor's StatusEffectsConfig and the wall check's values of its HitReactConfig.
+WebbedConfig LoadEnemyWebConfig(const assets::Archives& archives, std::string_view actor);
 
 }  // namespace msm2::status
