@@ -368,3 +368,14 @@ What remains before the web strike / web shooter pick is MSM2's on the host (in 
 5. A real end-to-end oracle: a combined fake world for the real stages (the driver's `PipelineStages` seam is already there).
 
 For the lead: nothing is hosted, so there is nothing new to press in GTA yet; the host keeps its stand-in pick.
+
+## Lead review of the fifth round (2026-10-12)
+Rebased on main 7b45cee44. Through tools/capped.sh at 1,000,000 cases, seed 13, the six new oracles in parallel:
+hero (0x10d99a0), limits (0x10e80e0), stick stage (0x10e3bd0), view (0x10e5140 and the helpers 0x30d4650 /
+0x55a600), query build (0x10e6730 / 0x10e8cf0), pipeline driver (0x10e5a40): 0 mismatches each.
+Lead mutants at 300,000 cases: the view stage's margin sign caught (34,465 mismatches on the stage's line; the
+helpers' line stays 0, read both); the query build's angle gate `deg < -half` -> `deg < half` caught (164,602); the query
+cap 0xc0 -> 0xc1 SURVIVES: the scenes never hold 0xc0 queries (round three keeps at most 0x80), so that bound is
+unchecked: a known gap of the oracle, not of the port as far as the disassembly reads.
+The pipeline oracle stubs the ten stages on both sides (order, arguments, the disabled path, the hand-off): the
+combined end-to-end run is still owed. Nothing is hosted; the host's stand-in pick stays.
