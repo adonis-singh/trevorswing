@@ -362,7 +362,7 @@ pin, Ported hands it on; enemy.cpp is not touched).
 cover, alpha 4 x cover up to the web's 0.66, every piece wound to face the eye so both of the sheet's layers draw (the second layer is the same net turned: twelve
 spokes), unlit white. An offline picture of the pieces from a camera like the take's (3 m away, 1.1 m up) shows a dense white twelve-spoked net with jagged strands.
 
-### 10.2c Round five: the component ported and hosted **[exe: port, three oracles; install]**
+### 10.2c Round five: the component ported and hosted **[exe: port, four oracles; install]**
 
 `msm2::blanket` (port/include/msm2/web_blanket.h, port/webline/blanket.cpp) is the WebBlanket component, function by function:
 
@@ -371,7 +371,7 @@ spokes), unlit white. An offline picture of the pieces from a camera like the ta
 | 0x16cdc90 the setup | `Setup` | exe oracle, 1,000,000 setups, 0 mismatches |
 | 0x16cb860 AsyncIssueCollision | `IssueCollision` | exe oracle, 1,000,000 issues (25,283,338 sweeps), 0 mismatches |
 | 0x16ced50 the update past its two calls | `Update` | exe oracle, 1,000,000 updates, 0 mismatches |
-| 0x16ce770 the collection, the joints' part | `CollectResults` | read from the decompiler, no oracle |
+| 0x16ce770 the collection, the joints' part | `CollectResults` | exe oracle, 1,000,000 collections, 0 mismatches |
 | 0x16cbd70 without a surface entity | `Follow` | read from the disassembly, no oracle |
 
 Not ported: the centre query's result and the surface entity (0x16ce770's tail, 0x16cbd70's surface path, 0x16cda80 is), the hints' assignment to joints

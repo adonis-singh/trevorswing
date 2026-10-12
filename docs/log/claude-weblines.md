@@ -242,9 +242,12 @@ bind has a joint's z towards the next r and its y against the sheet's normal, wh
 +0x1d0 before the ideal place (1 for Coverage 0; 0 for 1; 0.15 for 3 and 4: 0x16ca4b0; half of it at a hinted joint), a later one at it; a sphere of
 CollisionRadius is swept (a ray when it is 0).
 
-(5) Read and ported WITHOUT an oracle (said so in the header): the collection 0x16ce770's joints (the first hit that counts: the world, the victim, or an
-entity that is no character, 0xad6ec60 / HeroCharacter 0xb1e7120, and never a WeaponBase 0xc25c5e0 or BotWeapon 0xae07bf0; the normal turned against the
-ray), and 0x16cbd70 for a blanket without a surface entity (the two timers; for 0.25 s the frame is at the victim's centre and every joint's ideal place and
+(5) The collection 0x16ce770, its joints' part (msm2::blanket::CollectResults; tests/webline/blanket_collect_oracle.cpp): 1,000,000 collections, 3,000,000
+checks, 0 mismatches at the first run (5,909,791 hits on the world, 1,208,031 on the victim, 11,107,628 on other entities); hand mutants at 300,000: any
+character's body counts 166,998, a weapon counts 186,769, invalid hits taken 226,693; a fourth, the hits' normals reversed, is no mutant: the
+collection turns every normal against the ray. The first hit that counts: the world, the victim, or an entity that is no character (0xad6ec60 /
+HeroCharacter 0xb1e7120) and no WeaponBase 0xc25c5e0 or BotWeapon 0xae07bf0.
+Read and ported WITHOUT an oracle (said so in the header): 0x16cbd70 for a blanket without a surface entity (the two timers; for 0.25 s the frame is at the victim's centre and every joint's ideal place and
 ray go with it). NOT ported: the centre query's result (the surface entity and its joint), the frame following a surface entity, the hints given to the
 joints nearest to them (0x16cbd70 cc571..cc942: so no joint has a hint and the actor's eight JointHints do nothing in the host), the body lookup 0x3535590
 of a hit on an entity without a joint, the model's pose write (the host takes the joints' matrices as they are).
@@ -275,7 +278,7 @@ ray laid on the ground is otherwise the nudge along that ray, a millimetre, over
 (mean alpha of the drawn pieces 0.61 of the web's, was 0.91). The gain is the first thing to turn if the live net reads too faint or too solid.
 
 Tests on the rebased tree (main 102b676c0): webline_blanket_oracle 12,000,000 / 0, webline_blanket_update_oracle 7,000,000 / 0, webline_blanket_issue_oracle
-5,842,618 / 0; melee_weblines_host all ok (the net flies from the spawn point and lies about the body: 36 places, 17 on the body's top, 5 at the floor,
+5,842,618 / 0, webline_blanket_collect_oracle 3,000,000 / 0; melee_weblines_host all ok (the net flies from the spawn point and lies about the body: 36 places, 17 on the body's top, 5 at the floor,
 within 0.81 m of the chest; a 0.2 m move takes the 33 joints on the body along, the 3 on the floor stay; whole 62 s on; a blanket with no joint on its
 victim is whole 0.28 s and gone after 0.77 s; the wall's corners on the wall, its middle 0.38 m off it on the body); webdraw_host passes (a blanket thrown
 flat: 15,672 of 57,600 pieces, within 1.32 m, 0.021 .. 0.084 m over the floor, longest edge 0.046 m; 0.060 m with the model's joints exchanged);

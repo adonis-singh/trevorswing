@@ -12,7 +12,7 @@
 //
 // Hosted: the event and its time from the install's guest clip (the guest class of the running synced move in the enemy's animsets), the actor's model,
 // Prius values and shape texture from the install; the component itself as ported (msm2/web_blanket.h): the setup 0x16cdc90, the sweeps' issue 0x16cb860
-// and the update 0x16ced50 (each against the exe, 1,000,000 cases, 0 mismatches), the collection 0x16ce770 and the frame's following of the victim
+// the collection 0x16ce770 and the update 0x16ced50 (each against the exe, 1,000,000 cases, 0 mismatches), and the frame's following of the victim
 // 0x16cbd70 (read, no oracle). The spawn point and the direction are 0x3ee560's: one metre from the victim towards the attacker, the victim's forward (a
 // wall's blanket: the wall's normal).
 // OURS, each named with what would settle it:

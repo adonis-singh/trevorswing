@@ -147,8 +147,8 @@ struct Hit {
   bool valid = true;     // 0x2bf19d0
   Vec3 normal;           // 0x2bf1980
   uint32_t entity = 0;   // 0x2bf1780, 0 for the world
-  bool character = false;  // the entity has component 0xad6ec60 or 0xb1e7120: taken only when it is the victim
-  bool excluded = false;   // the entity has component 0xc25c5e0 or 0xae07bf0: never taken
+  bool character = false;  // the entity has component 0xad6ec60 or HeroCharacter 0xb1e7120: taken only when it is the victim
+  bool excluded = false;   // the entity has component WeaponBase 0xc25c5e0 or BotWeapon 0xae07bf0: never taken
   Vec3 point;            // 0x2bf1a60
   int32_t joint = -1;    // 0x2bf18e0
   Vec3 local;            // 0x2bf1ae0 the point in that joint's space
@@ -178,8 +178,8 @@ void Follow(Blanket& b, float dt, const Vec3* victim);
 // 0x16cb860 (WebBlanket::AsyncIssueCollision): `reissue` runs down; every joint's sweep and the centre's while it runs or the setup is new, afterwards
 // the joints' asked for. The filter's set-up (the attacker and the victim, 0x2bd6cd0 .. 0x2bd7490) is the Env's.
 void IssueCollision(Blanket& b, float dt, Env& env);
-// 0x16ce770's joints, as read from the decompiler (no oracle): each issued query's first hit that counts. Not ported: the centre query's result (the
-// surface entity and joint).
+// 0x16ce770's joints: each issued query's first hit that counts (the world, the victim, an entity that is no character and no weapon), its normal
+// turned against the joint's ray. Not ported: the centre query's result (the surface entity and joint).
 void CollectResults(Blanket& b, Env& env);
 // 0x16ced50 past its calls of 0x16cbd70 and 0x16cb860: hits within MaxDistFromIdealInitial are taken; a joint without one gets a second ray along the
 // sheet towards the middle and a third straight to the centre, or lies where a placed neighbour does; targets, MaxDistFromIdealStretch, the centre; the
