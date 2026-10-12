@@ -63,6 +63,10 @@ struct ActorFront {  // [actor] is a transform pointer; present = it is nonzero
   bool present;
   float x, y, z, scale;
 };
+struct PoseEntry {  // the 12 bytes 0x2ce9b60 gives for table entry 40
+  uint64_t a;
+  uint32_t b;
+};
 struct MeleeBits {
   bool a, b;  // 0xafda10 ([+0x80] <= 1 and byte [+0x84]), 0xafda30 (byte [+0x85])
 };
@@ -137,6 +141,32 @@ struct Engine {
   virtual const uint8_t* AimTargetList(int64_t* /*count*/) { Unanswered(); }                // 0x1047e00: entries of 8 bytes {actor handle, u8}
   virtual void HandleMapRemove(uint8_t* /*map*/, uint32_t /*key*/) { Unanswered(); }          // 0x30959d0
   virtual void HandleMapSetValue(uint8_t* /*map*/, uint32_t /*key*/, uint8_t /*value*/) { Unanswered(); }  // 0x3096a20: no effect without the key
+  // ---- hero gather (0x10d99a0): the HeroPointerCache at processor +0x48 is read as raw memory (its fields are the opaque ids below)
+  virtual const uint8_t* UserConfigOf(uint64_t /*source*/) { Unanswered(); }          // 0x107df10([cache+0x80]): the user config object (selection at +0xd0), null for none
+  virtual const uint8_t* DefaultUserConfig() { Unanswered(); }                        // the image's 0xb222660 (the config when there is no source)
+  virtual uint64_t CurrentState(uint64_t /*transition*/) { Unanswered(); }            // 0x3674340([HeroTransitionManager+0x50]): the hero's current state, 0 for none
+  virtual uint64_t AimSet(uint64_t /*aim*/) { Unanswered(); }                         // 0x1045390: the aim manager's data set (a pointer; +0xd0 / +0xe8 are read)
+  virtual uint64_t AimCurrent(uint64_t /*aim*/) { Unanswered(); }                     // 0x1047c70: a pointer into the aim data set, stored at processor +0x9fd0
+  virtual uint64_t AimActor(uint64_t /*aim*/) { Unanswered(); }                       // 0x1048650(aim, 0): an actor or 0
+  virtual uint64_t ButtonsOf(uint64_t /*transition*/) { Unanswered(); }               // 0x1137b90: [[transition+0x658]+0x60]
+  virtual uint32_t HeroQueryCount(uint64_t /*queries*/) { Unanswered(); }             // 0x1069280([cache+0x78])
+  virtual bool ButtonHeld(uint64_t /*buttons*/, uint32_t /*id*/) { Unanswered(); }    // vf 0x70
+  virtual bool MacroBits(uint64_t /*macro*/, uint32_t /*mask*/) { Unanswered(); }     // vf 0x60 of the HeroMacroState (+0xa8)
+  virtual bool CameraFlag(uint64_t /*camera*/) { Unanswered(); }                      // 0x105e100(HeroCameraManager, 0)
+  virtual float CameraFloat(uint64_t /*camera*/) { Unanswered(); }                    // vf 0xb8
+  virtual const uint8_t* CameraMatrix(uint64_t /*camera*/) { Unanswered(); }          // vf 0x80: 0x40 bytes, the rows of the camera's frame
+  virtual uint32_t CameraId(uint64_t /*camera*/) { Unanswered(); }                    // vf 0xf0
+  virtual const uint8_t* CameraObject(uint32_t /*id*/) { Unanswered(); }              // 0x2c97530(0x14c0b50e0, id): the camera object processor +0x9eb8 points to
+  virtual bool StateIsA(uint64_t /*state*/, uint32_t /*classInfo*/) { Unanswered(); } // ClassInfo_IsA(state->vf 0x48, class)
+  virtual float StateTime(uint64_t /*state*/) { Unanswered(); }                       // 0x3673d70
+  virtual double GameClock() { Unanswered(); }                                        // the global double at 0x14c10e6e0
+  virtual const uint8_t* DefaultTransform() { Unanswered(); }                         // 0x40 bytes at 0x14a019980: the transform used for an actor without one
+  virtual uint32_t InputProbe(uint64_t /*input*/, bool /*second*/) { Unanswered(); }  // 0xf27050([cache+0x1a8], out, second): a handle or 0
+  virtual float MoverVelocity(uint64_t /*mover*/, Vec3* /*out*/) { Unanswered(); }    // HeroMoverManager vf 0xd8(out, 0.13333, true, false): the vector and its speed
+  virtual bool TransitionFlag(uint64_t /*transition*/) { Unanswered(); }              // 0x11389b0: bit 2 of byte +0x7ff
+  virtual bool IgnoreViewCollision() { Unanswered(); }                                // 0x160d3e0(0x1499eeec0)
+  virtual bool ActorActive(uint64_t /*actor*/) { Unanswered(); }                      // 0x3362cb0(actor, 0)
+  virtual PoseEntry TableEntry40() { Unanswered(); }                                  // 0x2ce9b60(0x14c0bd340, out, 40): 12 bytes
 };
 
 // What a score callback writes through its float* argument: the score and (in the byte after it) a flag, bit 0.
@@ -288,6 +318,13 @@ void ScreenStage(uint8_t* processor, float dt, Engine& engine);
 // accepts the three floats of the selection's HeightData entry (selection +0x178, 0xf8 bytes; chosen by the hero's mode flags +0x9fd8 / +0x9fd9): the off-screen
 // values, or the blended height and screen-band ramps, by the hero's elevation (+0x9f50). Reads the candidate's bias component (flag 0x8000).
 void BiasStage(uint8_t* processor, Engine& engine);
+
+// 0x10d99a0: stage 1: the hero's frame: decides whether the pipeline runs (+0x9fda bit 3: the hero has two or more halo queries and not all eight targeting
+// buttons held), then the camera's matrix / quaternion / elevation / forward (+0x9f00 .. +0x9f5c), the hero's transform (+0x9ec0) and bounds (+0x9f64), the macro-state
+// and button bits (+0x9fd8 .. +0x9fda), the mover's velocity and height, the aim manager's handles and the user config's selection (+0x9eb0).
+void GatherHero(uint8_t* processor, Engine& engine);
+// 0x39c130: the world bounding sphere of an actor's transform block (null: (0, -1048576, 0, 0)).
+Vec4 ActorBounds(const uint8_t* transform);
 
 // 0x10e5eb0: the occlusion pass (batch A through 0x10d83b0, after the update's 0x10e72b0 / 0x10e3bd0 / ... stages).
 void Occlusion(uint8_t* processor, Engine& engine);
