@@ -11,7 +11,7 @@
 //     ends and the ground window takes the idle transition): the take's counts +- 1 (a state clock that adds the take's dt in the host's order and the engine's own order can differ
 //     by one frame at a boundary) -- the host's are exactly the take's when the tolerance is not needed, and the numbers are printed;
 //   - the clip classes asked of the graph: the take's +0x2d4 / +0x354, from the skill's config;
-//   - the words the clips' configs give the state: +0x370 (0x96121a0b of the yank clip), +0x348 (0xa166aa82), +0x374 (0x654cd1bc), +0x378, +0x37c of the throw clip, and the
+//   - the words the clips' configs give the state: +0x370 (0x96121a0b of the throw clip), +0x348 (0xa166aa82), +0x374 (0x654cd1bc), +0x378, +0x37c of the throw clip, and the
 //     Local's transition window (start of each kind, end, lock, unlock, combo, mask) at the end of each phase against the take's Local after its CheckTransitions;
 //   - the weapon leaves the ped's hand once, in the entry frame (the take's target batch, hook mi_a, starts the frame after), flying toward the hero.
 // Reported, not checked: the take's time-scale window (the hit pause) relative to the entry. +0x2a4 / +0x2a8 at the throw's start are checked, but 0x11609d0 is INFERRED (the clip's
@@ -353,7 +353,7 @@ int main(int argc, char** argv) {
             const auto& tw = t.frames[tt];
             std::printf("  throw words: host 344 %g 370 %g 348 %g 374 %g 378 %g 37c %g 2a4 %g 2a8 %g | take 344 %g 370 %g 348 %g 374 %g 378 %g 37c %g 2a4 %g 2a8 %g\n", hw.yankDuration,
                         hw.f370, hw.release, hw.releaseRamp, hw.speed, hw.rate, hw.t2a4, hw.t2a8, tw.yank, tw.f370, tw.release, tw.ramp, tw.speed, tw.rate, tw.t2a4, tw.t2a8);
-            check(near(hw.f370, tw.f370, 1e-5f), name + ": +0x370 (event 0x96121a0b of the yank clip) host " + std::to_string(hw.f370) + ", take " + std::to_string(tw.f370));
+            check(near(hw.f370, tw.f370, 1e-5f), name + ": +0x370 (event 0x96121a0b of the throw clip) host " + std::to_string(hw.f370) + ", take " + std::to_string(tw.f370));
             check(near(hw.yankDuration, tw.yank, 1e-4f), name + ": +0x344 the yank duration");
             check(near(hw.release, tw.release, 1e-5f), name + ": +0x348 (event 0xa166aa82 of the throw clip) host " + std::to_string(hw.release) + ", take " + std::to_string(tw.release));
             check(near(hw.releaseRamp, tw.ramp, 1e-5f), name + ": +0x374 (event 0x654cd1bc) host " + std::to_string(hw.releaseRamp) + ", take " + std::to_string(tw.ramp));
