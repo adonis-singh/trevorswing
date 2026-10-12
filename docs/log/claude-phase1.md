@@ -4,18 +4,13 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
 
 ## Handoff
 
-PAUSED by the user on 2026-10-11 evening ("you can pause trevorswing work for now"). Nothing of this project runs: games
-stopped, locks free, both workers stopped, no claude-* units. This note is committed on branch claude-phase1 only (not
-merged: no headcheck build during the pause). To resume:
-- claude-yankport round eight (the Web Whip: the generic pull's per-frame virtuals with oracles, HostWebWhip,
-  tests/host/webwhip_host.cpp) was stopped mid-work while wiring the host into Ported. Its commits are on branch
-  claude-yankport (head a1e508764), one file uncommitted in data/worktrees/claude-yankport; nothing reviewed or merged.
-  Resume that worker from its transcript or brief a fresh one from its log's "Round eight".
-- claude-finisher round eleven (who posts the finisher's slow-motion event and each move's numbers; the brief's table
-  of the takes' windows is in section (24) item 3) was stopped right after its start: nothing done.
-- User's verdicts in ~/Desktop/trevorswing-feedback/README.txt: 01 v2, 02 and 03 v4 accepted ("yes now looks good").
-- Open on the finisher: per-move slow motion, hit pause, rumble, sound, web lines; the take's pair 0.3 m lower after
-  frame 70 of Kill_v23 (unexplained). The synced throw's guest still lacks the root-block / Motion fix of section (23).
+LIGHT-COMPUTE MODE since 2026-10-12 (user: "resume trevorswings parts that do not require much compute ... No running
+anything heavy yet though", after a pause the evening before; and "utilise ida. see if its useful"). Until the user
+lifts it: no games, no headcheck merges, no sweeps; reading, IDA one process at a time, single-target builds at a low
+-j, offline host tests and branch commits are fine (the lead's reading of "heavy"). Section (25) is the running state.
+Waiting for the heavy part, in this order: merge claude-yankport (reviewed offline) and this branch (one headcheck);
+the real bake (anim/bake_classes.py, ~10 min of one core, then the GTA install) for the whip's hero clips; the live
+checks listed in (25).
 
 State on 2026-10-11 07:45 (lead, Claude). Read AGENTS.md "Phase 1 finishing scope" first.
 - On main and working in the kept game: one-hit melee with MSM2's reactions, spider sense and bullet dodges, the strike
@@ -620,3 +615,32 @@ airborne part (1.2 m where the take's rises 1.74 then holds 1.40; MSM2's hero le
 the clip's height within six frames, ours moves by per-frame deltas), and from frame 75 MSM2's pair sits 0.3 .. 0.4 m
 below the offline host's (the manager's anchor kind / mode events during a move are not delivered). Kill_v13 live: the
 hero passes through the ped (0.07 m) where MSM2 keeps them 0.84 m apart or more.
+
+## 2026-10-12 (25) light-compute mode: IDA, the Web Whip's review, what waits for a game
+
+IDA. The Ghidra project was imported with -noanalysis (re/decomp.sh decompiles single functions on demand), so the
+project never had cross-references: "who calls / who posts this" was answered from rawcalls / riprel tables or not at
+all. data/re/ida/msm2.i64 is IDA 9.1's full auto-analysis of the install's Spider-Man2.exe (192 MB), started
+2026-10-12 17:53 as one nice-19 process capped at 16 GB (unit claude-ida-analyze; the database lives under data/, the
+exe is a link to the install). re/ida.sh (query script re/ida/query.py) asks it without modifying it: xrefs, callers
+to a depth, Hex-Rays decompilation into data/re/ida/decomp, strings with their references; a reference from a vtable
+slot is printed with the RTTI table's class and slot (data/re/rtti.tsv). One IDA process at a time (flock), 12 GB cap.
+Wall-clock of the analysis and the first answers: below, when it is done.
+
+Web Whip, round eight (claude-yankport, stopped by the pause, then finished its log): reviewed offline, the numbers in
+its log's "Lead review of round eight" (oracle 18M cases 0 mismatches, replays, webwhip_host ok, 5 of 5 lead mutants).
+Two findings of the review:
+- The takes run at 60 Hz (dev/whip-4 frames 3900 .. 4100: recorded game dt 0.01546 s mean; data/scratch/claude/
+  take_dt.py), the round's test stepped at 1/30 s and fitted its clip lengths to frame counts: 3.9 s and 0.5 s where
+  the real phases are about 1.95 s and 0.15 .. 0.2 s. Round nine (running) replaces the fitted clock with the hero's
+  real graph instance and tests at the takes' dt.
+- The whip's hero classes bake: a staging run of anim/bake_classes.py from that branch (system python3: data/venv has
+  no scipy since the reinstall; 14 min of one nice-19 core; 973 classes, 9135 clips, 5 dictionaries, 11 GB with its
+  intermediates, deleted after) wrote websling_spin_yank_whip (9 frames), websling_spin_throw_whip (52),
+  websling_spin_yank (15, two variants), websling_spin_throw (71), _throw_fast (22), _prepare (45), _spin (32),
+  webyank_intro_2h (16), websling (13). The shared bake and the GTA install are not updated yet.
+Not run, waiting for a game: the whip from the pad (GtaWorld::disarmPed has never executed), the kick throw's guest
+with the root-block / Motion fix (not written: no way to look at it), Kill_v25's lens curve and the wall pull of the
+finisher camera, the placement of the finisher moves other than Kill_v23.
+Workers running: claude-yankport round nine (above), claude-takedown round one (recon of the stealth takedowns,
+docs/re/takedown.md: reading only).
