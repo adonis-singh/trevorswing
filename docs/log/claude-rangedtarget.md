@@ -769,7 +769,7 @@ instead (d3ec4aad2); replaced in 429b698a7: an hour-long ragdoll is not somethin
   wall 3 m behind: not stuck, webbed down, the final blow at the third shot; ped behind a 2.5 m wall: 0 impacts; ped 8 m to the side: 0 impacts; nobody: 4 shots, no exception.
   The cover and side scenes do not tell the new pick from the old nearest-ped one (both refuse them); the gadget pick itself is checked in ranged_target_host.
   Mutants: the shooter asking type 9: 11 checks fail; the config's stick flag forced to 0: 5 fail; no final blow at webbed down: 3 fail.
-- tests/host/ranged_target_host.cpp: 40 checks (five new: the gadget pick behind walls of 0.6 .. 3.0 m follows the direct line as the web strike's does). webstrike_host: 57, unchanged.
+- tests/host/ranged_target_host.cpp: 40 checks (five new: the gadget pick with a wall of 0, 1.0, 1.8, 2.3 and 3.0 m across the line: a target up to 1.0 m, none from 1.8 m, by the direct line). webstrike_host: 57, unchanged.
 - botstate_wall_hit_oracle (0x4b2810): 1,000,000 cases, 2,000,000 checks, 0 mismatches (seed 11; 664,516 asked the finder, 247,036 with the stick's kinds in the mask, 194,150
   started a reaction, 83,557 the wall stick). Mutants at 300,000: 3 of 3 caught (the delay's zero 19,381; the car hood kinds 37,564; a stick without CanStickToWalls 21,288).
 - state_weapon_try_fire_oracle (0x3732fd0 and 0x1886870): 1,000,000 cases, 4,000,000 checks, 0 mismatches (seed 7; base 499,980 with 53,766 fired; web shooter 500,020, 313,506
@@ -787,7 +787,7 @@ msm2/status_config.h (HitReactConfigOf, LoadEnemyWebConfig, five fields), tests/
 msm2/weapon_web_shooter.h, PENDING.md (the RB web shooter row and defect 32), docs/re/web-shooter.md. Not touched: enemy.*, world.*, webblanket.*, webwhip.*, melee.cpp.
 
 ### What the lead should look at in GTA (session.py [--attach] --owner <you> combat_check.py ...)
-1. Open ground: `--button RB --peds 1 --presses 4 --gap 0.7 --dist 6`. Hero `stationary_fire`; taps one and two leave the ped standing (it turns to the fight); at the third
+1. Open ground: `--button RB --peds 1 --presses 4 --gap 0.7 --dist 6`. Hero `stationary_fire`; taps one and two leave the ped alive (what GTA's ped does between the taps is its own AI: not seen); at the third
    (about 1.6 s in) it is knocked back wrapped (GTA's ragdoll) and dies there: `ped N: dead at` about 1.7 .. 2.2 s, exit 0. A death at the first tap is a failure.
 2. MSM2's own outcome: the same line with `--survive`. Webbed about 4 s, then it gets up; `ALIVE`.
 3. Wall: `--button RB --peds 1 --presses 4 --gap 0.7 --dist 8.6 --heading 100` at the plaza's yellow wall as in webwall-* (the ped about 1 m in front of a wall; ctl `ray` gives
@@ -798,7 +798,7 @@ msm2/weapon_web_shooter.h, PENDING.md (the RB web shooter row and defect 32), do
    this round the nearest-ped pick also refused it; a ped that is hit here is a failure of the pick.
 6. Behind cover: `--button RB --peds 1 --presses 4 --gap 0.7 --dist 7 --vehicle boxville` (a van across the line 3 m ahead): no target, the shots stop at the van, the ped
    untouched. With a low car (`--vehicle blista`) the ped's chest line is clear: it is picked and webbed over the bonnet as in case 1.
-7. The air shot still fires at the pick: `--peds 1 --presses 2 --gap 0.3 --button RB --dist 6 --jump 0.35`: `air_fire` in the hero states, no fatal.
+7. The air shot still fires at the pick: `--peds 1 --presses 2 --gap 0.3 --button RB --dist 6 --jump 0.3` (the line of airshot-20261011-*): `air_fire` in the hero states, no fatal.
 8. Nobody: `--button RB --peds 0 --presses 4 --gap 0.7`: four shots straight ahead, no fatal.
 
 ### What remains
