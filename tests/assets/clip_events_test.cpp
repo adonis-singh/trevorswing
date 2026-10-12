@@ -181,8 +181,8 @@ int main(int argc,char** argv) {
   try {
     if(argc!=2)return 2;
     assets::Archives archives(std::string(std::getenv("HOME"))+"/Games/MSM2");
-    Hero(archives,argv[1],"peter",0xef962193f3bae7baull,8614,4333);
-    Hero(archives,argv[1],"miles",0x630d402b2cee50eaull,10166,4761);
+    Hero(archives,argv[1],"peter",0xfd5ae663114339f1ull,8891,4456);
+    Hero(archives,argv[1],"miles",0x660ef0e89f02260full,10569,5230);
     {  // docs/re/finisher-feel.md section 16: the record's payload offset is a u16 (x at +14 is 0x50 on these), so the TimeScale events are read
       const auto kick=archives.Extract("characters/hero/hero_spiderman/animations/combat/aggro_kill_popup_spinkick_spiderman.animclip");
       size_t found=0;

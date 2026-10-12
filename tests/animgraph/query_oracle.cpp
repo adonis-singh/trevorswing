@@ -283,7 +283,7 @@ void instanceEvents(ts::Oracle& o, ts::Checker& k, const char* dir) {
           const auto node = blob[off + 4];
           if (node == 1) {
             const auto* clip = graph.NodeClip(in, off);
-            put(blob.data(), off + 0x40, clip ? clips.Get(clip->key, true).record : nullptr);
+            put(blob.data(), off + 0x40, clip ? clips.Get(*clip, true).record : nullptr);
             put(blob.data(), off + 0x48, uint32_t(0));
           }
           off += sizes[node];
@@ -579,7 +579,7 @@ void recordedRetained(ts::Oracle& o, ts::Checker& k, const char* graphDir, const
             const auto key = get<uint32_t>(blob->data.data(), off + 0x34);
             const auto def = data->clips.find(key);
             if (def == data->clips.end() || def->second.kind != ClipDef::Clip) { readable = false; break; }
-            const auto* source = &clips.Get(key, true);
+            const auto* source = &clips.Get(def->second, true);
             auto [it, inserted] = referenced.emplace(ptr, source);
             if (!inserted && it->second != source) { readable = false; break; }
           }
@@ -676,7 +676,7 @@ void clipSync(ts::Oracle& o, ts::Checker& k, const char* dir) {
     const Clips clips(archives, Animsets(archives, hero), rig);
     for (const auto& [key, def] : data->clips) {
       if (def.kind != ClipDef::Clip || def.sync.empty()) continue;
-      const auto& actual = clips.Get(key, true);
+      const auto& actual = clips.Get(def, true);
       const auto motion = actual.clip.Motion(), asset = actual.clip.Asset();
       const size_t start = size_t(motion.data() - asset.data()) + 0x7c + get<int32_t>(motion.data(), 0x3c);
       const size_t stride = motion[0] ? 32 : 16, scalar = motion[0] ? 0x14 : 0xf;

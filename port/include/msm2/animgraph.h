@@ -61,10 +61,14 @@ struct ClipEvent {
   uint32_t nativeIndex = 0xffffffff;  // owning installed clip's original event-table index; not in TSAG
 };
 
-// Clip lookup entry referenced by a clip node (+0x2c).
+// One animset's clip lookup entry for a key a clip node (+0x2c) or a group variant names.
 struct ClipDef {
   enum Kind : uint32_t { Clip = 0, Group = 1, Missing = 3 } kind;  // TSAG kind 2 is not written
-  uint32_t key = 0;
+  uint32_t id = 0;       // Data::clips key: the lookup key, or an alias for a later animset's record of the same key
+  uint32_t key = 0;      // the clip lookup key (runtime clip +0x38)
+  uint32_t animset = 0;  // index in the actor's AnimSets: a group's own, a clip's first one with this asset
+  uint64_t asset = 0;    // a clip's asset id (runtime clip +8)
+  uint32_t next = 0;     // a group: the id of the key's record in the next animset that has it (0x28f87c0), 0 none
   uint32_t flags = 0;           // built header word 2 (0x40 additive)
   float fps = 0, duration = 0;  // runtime clip +0x40, +0x44
   uint32_t segments = 1;        // runtime clip +0x48 byte
@@ -76,22 +80,17 @@ struct ClipDef {
   std::vector<GroupEntry> group;
 };
 
-// The hero's clips as the pose commands sample them: a clip lookup key resolves in the hero's animset stack (the
-// first animset whose lookup section 0xB79CF1D7 has it: 24-byte {u32 key, u32 kind, i32 -1, u64 asset id, u32 0},
-// sorted by key), its .animclip is decoded from the install on first use.
+// The hero's clips as the pose commands sample them: a resolved clip's .animclip (ClipDef::asset, the asset its
+// animset's lookup section 0xB79CF1D7 gives the key: 24-byte {u32 key, u32 kind, i32 -1, u64 asset id, u32 0}, sorted
+// by key) is decoded from the install on first use.
 struct Data;
 class Clips {
  public:
   Clips(const assets::Archives& archives, std::span<const std::string> animsets, const pose::Rig& rig);
-  // The clip's record sampling its bulk frames (bulk) or its resident ones (assets::AnimClip::Frames); fails on a key no
-  // animset has.
-  const pose::Clip& Get(uint32_t key, bool bulk) const;
-  const pose::Modifier* Modifier(uint32_t key) const;
-  // The asset id of the clip a lookup key resolves to in the animset stack (0 if no animset has it).
-  uint64_t AssetOf(uint32_t key) const {
-    const auto a = assets_.find(key);
-    return a == assets_.end() ? 0 : a->second;
-  }
+  // The clip's record sampling its bulk frames (bulk) or its resident ones (assets::AnimClip::Frames).
+  const pose::Clip& Get(const ClipDef& clip, bool bulk) const;
+  // The clip's animset's modifier (nullptr: none); fails on an animset the stack does not have.
+  const pose::Modifier* Modifier(const ClipDef& clip) const;
   // Adds native audio payloads to traversal metadata in the install's original table order.
   // Verifies every existing event against that table; never sorts equal-time events by type.
   std::span<const ClipEvent> Events(const ClipDef& clip) const;
@@ -105,10 +104,8 @@ class Clips {
     std::unique_ptr<pose::Clip> record, residentRecord;
   };
   const assets::Archives& archives_;
-  std::unordered_map<uint32_t, uint64_t> assets_;
-  std::vector<std::unique_ptr<pose::Modifier>> modifiers_;
-  std::unordered_map<uint32_t, const pose::Modifier*> modifierOf_;
-  mutable std::unordered_map<uint32_t, Loaded> loaded_;
+  std::vector<std::unique_ptr<pose::Modifier>> modifiers_;  // per animset of the stack
+  mutable std::unordered_map<uint32_t, Loaded> loaded_;     // by ClipDef::id
   mutable std::unordered_map<uint32_t, std::vector<ClipEvent>> events_;
 };
 // Installed body actor and its configured AnimSets in native lookup order (28f8cb0/28f9460).
@@ -122,8 +119,8 @@ constexpr uint32_t kMissingClassHandle = 0x80000004;  // 28d05c9: failed class l
 
 struct Data {
   std::unordered_map<uint32_t, ClassDef> classes;
-  std::unordered_map<uint32_t, ClipDef> clips;
-  static std::shared_ptr<const Data> Load(const std::string& path);  // "TSAG0003"; aborts on a bad file
+  std::unordered_map<uint32_t, ClipDef> clips;  // by ClipDef::id
+  static std::shared_ptr<const Data> Load(const std::string& path);  // "TSAG0005"; aborts on a bad file
   const ClassDef& Class(uint32_t hash) const;  // aborts if absent
 };
 
@@ -174,8 +171,8 @@ uint32_t NativeTagValue(const void* tags, uint32_t key);
 bool PinNativeTag(uint8_t& count, std::array<uint8_t, 0x48>& pins, const void* tags, void* merged, uint32_t key,
                   bool pin);
 
-// 0x28f70b0 for one clip lookup key under a tag set: status 0 resolved (clip, entry: 0xffff for a plain clip or a
-// random entry), 1 failed, 2 the matched group entry is prevEntry (the node keeps its clip). A group draws from rng
+// 0x28f70b0 for one animset's lookup entry under a tag set: status 0 resolved (clip, entry: 0xffff for a plain clip or
+// a random entry), 1 failed, 2 the matched group entry is prevEntry (the node keeps its clip). A group draws from rng
 // and, unless noCommit, records its pick in history.
 struct ResolvedClip {
   uint32_t status;
@@ -183,6 +180,10 @@ struct ResolvedClip {
   uint16_t entry;
   bool drew;      // a draw was made
 };
+ResolvedClip ResolveEntry(const Data& data, VariantHistory& history, const ClipDef& entry, const TagSet& tags,
+                          uint16_t prevEntry, uint32_t rng[4], bool noCommit);
+// 0x28f87c0 for a clip node's key: the animsets of the stack that have the key, in stack order (ClipDef::next); the
+// first whose entry does not fail answers. Every animset is taken as enabled (stack +4 bit set).
 ResolvedClip ResolveClip(const Data& data, VariantHistory& history, uint32_t key, const TagSet& tags,
                          uint16_t prevEntry, uint32_t rng[4], bool noCommit);
 // 0x28f7245: the entry of a clip group a non-empty tag set (not in any mode) matches: the first of the highest
@@ -376,7 +377,7 @@ class Graph final : public anim::AnimGraph {
     // The clips whose bulk part is in (AnimClip record +0xb0, Clips::Get); the others' resident frames are sampled.
     // Null: every clip's.
     const std::unordered_set<uint32_t>* attached = nullptr;
-    std::unordered_set<uint32_t>* played = nullptr;  // gets the key of every clip node this emission plays
+    std::unordered_set<uint32_t>* played = nullptr;  // gets the id of every clip this emission plays
   };
   // Starts with 0x28d2b60: when the graph's tags changed since the last advance (their fingerprint), every active
   // instance that is not blending out and has been clocked whose clips the new tags change (0x28d7b40 against

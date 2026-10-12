@@ -143,23 +143,27 @@ OTHER_TAG = 1  # a tag key no clip group entry names
 
 
 def tsag_read(path):
-    """({class hash: (record words, node blob)}, {clip group key: (default entry, [(tags {key: value}, [variant clip
-    keys])])}, {clip key: [(event payload type, [(field hash, u32 value)])]}) of a TSAG0004 file (anim/graph_data.py)."""
+    """({class hash: (record words, node blob)}, {clip group id: (default entry, [(tags {key: value}, [variant clip
+    ids])])}, {clip id: [(event payload type, [(field hash, u32 value)])]}, {clip id: (lookup key, animset index)}) of a
+    TSAG0005 file (anim/graph_data.py). A node's key is the id of its first animset's record; the groups of the key's
+    later animsets (the record's next) are not read: no baked class resolves through one (docs/log/claude-animdata.md)."""
     b = open(path, "rb").read()
-    assert b[:8] == b"TSAG0004", b[:8]
+    assert b[:8] == b"TSAG0005", b[:8]
     o = 12
     classes = {}
     for _ in range(struct.unpack_from("<I", b, 8)[0]):
         words, (size,) = struct.unpack_from("<20I", b, o), struct.unpack_from("<I", b, o + 80)
         classes[words[0]] = (words, b[o + 84:o + 84 + size])
         o += 84 + size
-    groups, events = {}, {}
+    groups, events, source = {}, {}, {}
     (n,) = struct.unpack_from("<I", b, o)
     o += 4
     for _ in range(n):
         key, kind = struct.unpack_from("<II", b, o)
         o += 8
         if kind == 0:
+            source[key] = struct.unpack_from("<II", b, o)
+            o += 16
             sync, = struct.unpack_from("<I", b, o + 24)
             o += 28 + (sync + 3) // 4 * 4
             (ec,) = struct.unpack_from("<I", b, o)
@@ -170,8 +174,8 @@ def tsag_read(path):
                 events[key].append((t, [struct.unpack_from("<II", b, o + 16 + 8 * i) for i in range(fc)]))
                 o += 16 + 8 * fc
         elif kind == 1:
-            default, count = struct.unpack_from("<II", b, o)
-            o += 8
+            default, count = struct.unpack_from("<II", b, o + 12)
+            o += 20
             entries = []
             for _ in range(count):
                 (tc,) = struct.unpack_from("<I", b, o)
@@ -182,7 +186,7 @@ def tsag_read(path):
                 o += 4 + 4 * vc + 8 + (vc + 3) // 4 * 4
                 entries.append((dict(zip(t[::2], t[1::2])), list(v)))
             groups[key] = (default, entries)
-    return classes, groups, events
+    return classes, groups, events, source
 
 
 def group_entry(group, tags):
@@ -423,7 +427,7 @@ def config_classes(stack, skip):
 def event_classes(tsag, listed):
     """Layer-0 class hashes not in listed that a clip event field names in the clips a listed class's root reaches
     (both entries of a clip group: every variant), transitively."""
-    classes, groups, events = tsag
+    classes, groups, events, _ = tsag
     layer0 = {h for h, (w, _) in classes.items() if w[12] == 0}
     out, todo = set(), list(listed)
     while todo:
@@ -481,9 +485,10 @@ def main():
         return next(bl for bl in stack if name in bl.by_name)
 
     tsag = tsag_read(os.path.join(data, f"anim/graph/{actor}.tsag"))
-    groups = tsag[1]
-    def label(clip):  # a clip lookup key's label in the first animset of the stack that has it
-        return next(bl.label(clip) for bl in stack if clip in bl.set.lookup)
+    groups, source = tsag[1], tsag[3]
+    def label(clip):  # a clip id's label: its lookup key in its animset
+        key, animset = source[clip]
+        return stack[animset].label(key)
 
     def group_of(name):  # a clip group as the graph data has it
         k = inv[name]

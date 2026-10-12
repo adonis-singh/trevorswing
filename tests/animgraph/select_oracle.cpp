@@ -1,10 +1,13 @@
 // The graph's random choices and tag sets against the exe: the xorshift step 0x307ebd0, the ranged draw 0x28f80b0,
 // the variant pick 0x28f7d90, the random select node's pick 0x28dd0a0, clip group resolution 0x28f70b0 (with the
-// variant history byte its group records keep) on every group of both heroes' animsets, and the tag set writes
-// 0x28f3b50 / reads 0x28f3ac0 / pins 0x28daca0. Native code runs unpatched on fake records laid out as the engine
+// variant history byte its group records keep) on every group of both heroes' animsets, a clip node key's walk through
+// the animset stack 0x28f87c0 on both heroes' stacks (cases per hero and float mode: argv[2], default 250000), and
+// the tag set writes 0x28f3b50 / reads 0x28f3ac0 / pins 0x28daca0. Native code runs unpatched on fake records laid out as the engine
 // loads them (0x28f5880); random inputs, both float modes.
+#include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -109,8 +112,9 @@ void selects(ts::Oracle& o, ts::Checker& k) {
   }
 }
 
-// The engine's records for one hero's clip lookup: a sorted 0x18-byte table {key, kind, id, pointer}, clip objects
-// {byte 4, id at +8} and 0x28f5880 group records with their entry data.
+// The engine's records for one animset's clip lookup: a sorted 0x18-byte table {key, kind, id, pointer}, clip objects
+// {byte 4, id at +8} and 0x28f5880 group records with their entry data. keyOf: the table key of a record (a group's
+// variants are keys of the same table).
 struct Lookup {
   struct Group {
     std::vector<uint8_t> record;
@@ -118,23 +122,22 @@ struct Lookup {
   };
   std::vector<uint8_t> table;
   std::map<uint32_t, std::array<uint8_t, 16>> clips;
-  std::map<uint32_t, Group> groups;
-  std::vector<uint8_t> object;  // +0x38 table, +0x40 count
-  std::map<const void*, uint32_t> clipKey;
-  explicit Lookup(const Data& d) {
+  std::map<uint32_t, Group> groups;  // by ClipDef::id
+  std::vector<uint8_t> object;  // +8 id, +0x38 table, +0x40 count
+  std::map<const void*, uint32_t> clipId;
+  template <class KeyOf> Lookup(const Data& d, const std::vector<const ClipDef*>& records, KeyOf keyOf) {
     std::map<uint32_t, const ClipDef*> sorted;
-    for (const auto& [key, c] : d.clips)
-      if (c.kind == ClipDef::Clip || c.kind == ClipDef::Group) sorted[key] = &c;
+    for (const ClipDef* c : records) sorted[keyOf(*c)] = c;
     for (const auto& [key, c] : sorted) {
       if (c->kind == ClipDef::Clip) {
         auto& o = clips[key];
         o.fill(0);
         o[0] = 4;
         put<uint64_t>(o.data(), 8, key);
-        clipKey[o.data()] = key;
+        clipId[o.data()] = c->id;
         continue;
       }
-      Group& g = groups[key];
+      Group& g = groups[c->id];
       g.record.assign(0x10 + 0x10 * c->group.size(), 0);
       put<uint32_t>(g.record.data(), 4, uint32_t(c->group.size()));
       put<uint16_t>(g.record.data(), 0xa, uint16_t(c->defaultEntry));
@@ -142,7 +145,7 @@ struct Lookup {
         auto& w = g.entryData.emplace_back();
         for (auto [tk, tv] : e.tags) w.insert(w.end(), {tk, tv});
         w.insert(w.end(), {0xffffffffu, 0xffffffffu});
-        w.insert(w.end(), e.variants.begin(), e.variants.end());
+        for (const uint32_t v : e.variants) w.push_back(keyOf(d.clips.at(v)));
         std::vector<uint8_t> wb(e.weights);
         wb.resize((wb.size() + 3) & ~size_t(3));
         for (size_t i = 0; i < wb.size(); i += 4) w.push_back(get<uint32_t>(wb.data(), i));
@@ -164,52 +167,65 @@ struct Lookup {
       e[4] = c->kind == ClipDef::Clip ? 0 : 1;
       put<uint64_t>(e.data(), 8, key);
       put(e.data(), 0x10, c->kind == ClipDef::Clip ? static_cast<const void*>(clips[key].data())
-                                                    : static_cast<const void*>(groups[key].record.data()));
+                                                    : static_cast<const void*>(groups[c->id].record.data()));
       table.insert(table.end(), e.begin(), e.end());
     }
     object.assign(0x60, 0);
     put(object.data(), 0x38, table.data());
     put<uint32_t>(object.data(), 0x40, uint32_t(table.size() / 0x18));
   }
+  uint8_t& History(uint32_t group, size_t entry) { return groups.at(group).record[0x10 + 0x10 * entry + 0xb]; }
 };
 
+// A tag set from a group's own entry tags (sometimes another value or another group's key), any mode or empty now
+// and then.
+TagSet randomTags(const ClipDef& c, const std::vector<uint32_t>& tagKeys, uint64_t n) {
+  TagSet tags;
+  static const GroupEntry none;
+  const GroupEntry& model = c.group.empty() ? none : c.group[draw() % c.group.size()];
+  for (auto [tk, tv] : model.tags)
+    if (draw() % 5 && (tk != kTagAny || !c.group.empty())) SetNativeTag(tags.bytes.data(), tk, draw() % 4 ? (tv == kTagAny ? draw() | 1 : tv) : draw() | 1);
+  for (uint32_t i = draw() % 3; i; --i) SetNativeTag(tags.bytes.data(), tagKeys[draw() % tagKeys.size()], draw() | 1);
+  // A group without entries reads its header as an entry in any mode or with an empty set (native).
+  if (c.group.empty() && !tags.Count()) SetNativeTag(tags.bytes.data(), tagKeys[draw() % tagKeys.size()], draw() | 1);
+  if (n % 23 == 0 && !c.group.empty()) SetNativeTag(tags.bytes.data(), kTagAny, 1);
+  FingerprintTags(tags.bytes.data());
+  return tags;
+}
+
+std::vector<uint32_t> entryTagKeys(const Data& d) {
+  std::vector<uint32_t> out;
+  for (const auto& [id, c] : d.clips)
+    for (const GroupEntry& e : c.group)
+      for (auto [tk, tv] : e.tags)
+        if (tk != kTagAny) out.push_back(tk);  // an entry tag keyed kTagAny (written, it is the any mode)
+  return out;
+}
+
+// 0x28f70b0 on every group record of both heroes, all of them in one table keyed by their ids.
 void groups(ts::Oracle& o, ts::Checker& k, const char* dir) {
   const auto resolve = o.fn<Group>(0x28f70b0);
   for (const char* hero : {"peter", "miles"}) {
     const auto data = Data::Load(std::string(dir) + "/" + hero + ".tsag");
-    Lookup lookup(*data);
+    std::vector<const ClipDef*> records;
+    for (const auto& [id, c] : data->clips)
+      if (c.kind == ClipDef::Clip || c.kind == ClipDef::Group) records.push_back(&c);
+    Lookup lookup(*data, records, [](const ClipDef& c) { return c.id; });
     VariantHistory history;
     std::vector<uint32_t> keys;
-    std::vector<uint32_t> tagKeys;
-    for (const auto& [key, g] : lookup.groups) {
-      keys.push_back(key);
-      for (const GroupEntry& e : data->clips.at(key).group)
-        for (auto [tk, tv] : e.tags)
-          if (tk != kTagAny) tagKeys.push_back(tk);  // an entry tag keyed kTagAny (written, it is the any mode)
-    }
+    for (const auto& [id, g] : lookup.groups) keys.push_back(id);
+    const std::vector<uint32_t> tagKeys = entryTagKeys(*data);
     uint64_t resolved = 0, kept = 0, failed = 0, randomEntries = 0;
     for (uint64_t n = 0; n != 300000; ++n) {
       const uint32_t key = keys[draw() % keys.size()];
       const ClipDef& c = data->clips.at(key);
-      // A tag set from the group's own entry tags (sometimes another value or another group's key), any mode or
-      // empty now and then.
-      TagSet tags;
-      static const GroupEntry none;
-      const GroupEntry& model = c.group.empty() ? none : c.group[draw() % c.group.size()];
-      for (auto [tk, tv] : model.tags)
-        if (draw() % 5 && (tk != kTagAny || !c.group.empty())) SetNativeTag(tags.bytes.data(), tk, draw() % 4 ? (tv == kTagAny ? draw() | 1 : tv) : draw() | 1);
-      for (uint32_t i = draw() % 3; i; --i) SetNativeTag(tags.bytes.data(), tagKeys[draw() % tagKeys.size()], draw() | 1);
-      // A group without entries reads its header as an entry in any mode or with an empty set (native).
-      if (c.group.empty() && !tags.Count()) SetNativeTag(tags.bytes.data(), tagKeys[draw() % tagKeys.size()], draw() | 1);
-      if (n % 23 == 0 && !c.group.empty()) SetNativeTag(tags.bytes.data(), kTagAny, 1);
-      FingerprintTags(tags.bytes.data());
+      const TagSet tags = randomTags(c, tagKeys, n);
       const uint16_t prev = draw() % 3 ? uint16_t(draw() % (c.group.size() + 1)) : uint16_t(0xffff);
       const bool noCommit = draw() % 4 == 0;
       auto a = state(), b = a;
       // Equal history bytes on both sides before the call.
-      auto& g = lookup.groups.at(key);
-      for (size_t i = 0; i < c.group.size(); ++i) g.record[0x10 + 0x10 * i + 0xb] = history.At(key, uint32_t(i));
-      const ResolvedClip got = ResolveClip(*data, history, key, tags, prev, a.data(), noCommit);
+      for (size_t i = 0; i < c.group.size(); ++i) lookup.History(key, i) = history.At(key, uint32_t(i));
+      const ResolvedClip got = ResolveEntry(*data, history, c, tags, prev, a.data(), noCommit);
       const void* clip = nullptr;
       uint16_t entry = 0x5a5a;
       std::array<uint8_t, 0x14> sync{};
@@ -217,12 +233,12 @@ void groups(ts::Oracle& o, ts::Checker& k, const char* dir) {
                                       sync.data(), noCommit, nullptr);
       k.eq_u32(got.status, status, "group status", n);
       if (status == 0) {
-        k.eq_u32(got.clip ? got.clip->key : 0, lookup.clipKey.count(clip) ? lookup.clipKey.at(clip) : 1, "group clip", n);
+        k.eq_u32(got.clip ? got.clip->id : 0, lookup.clipId.count(clip) ? lookup.clipId.at(clip) : 1, "group clip", n);
         k.eq_u32(got.entry, entry, "group entry", n);
       }
       k.eq_bytes(bytes(a.data(), 16), bytes(b.data(), 16), "group state", n);
       for (size_t i = 0; i < c.group.size(); ++i)
-        k.eq_u32(history.At(key, uint32_t(i)), g.record[0x10 + 0x10 * i + 0xb], "variant history", n);
+        k.eq_u32(history.At(key, uint32_t(i)), lookup.History(key, i), "variant history", n);
       resolved += status == 0;
       kept += status == 2;
       failed += status == 1;
@@ -231,6 +247,101 @@ void groups(ts::Oracle& o, ts::Checker& k, const char* dir) {
     std::printf("%s: %zu groups, %llu resolved (%llu random entries), %llu kept, %llu failed\n", hero, keys.size(),
                 (unsigned long long)resolved, (unsigned long long)randomEntries, (unsigned long long)kept,
                 (unsigned long long)failed);
+  }
+}
+
+// 0x28f87c0 on both heroes' animset stacks: per animset the records the graph data has of it (and its groups'
+// variants) in a table keyed by their lookup keys; stack {u8 count, u8 count, u32 enabled mask, u32 generation,
+// +0x18 entries, +0x50 no variant callback}, entries 0x30 bytes {+8 animset, +0x10 its id (animset +8), +0x20 the
+// generation it was added at}. Every animset is enabled, by its mask bit or by a generation not after the node's.
+void stacks(ts::Oracle& o, ts::Checker& k, const char* dir, uint64_t cases) {
+  using Stack = MSABI uint32_t (*)(void*, const void**, uint16_t*, const void**, uint32_t*, uint32_t, uint16_t,
+                                   const void*, void*, const void*, uint8_t, uint32_t);
+  const auto resolve = o.fn<Stack>(0x28f87c0);
+  for (const char* hero : {"peter", "miles"}) {
+    const auto data = Data::Load(std::string(dir) + "/" + hero + ".tsag");
+    std::map<uint32_t, std::vector<const ClipDef*>> byAnimset;
+    for (const auto& [id, c] : data->clips) {
+      if (c.kind != ClipDef::Clip && c.kind != ClipDef::Group) continue;
+      byAnimset[c.animset].push_back(&c);
+      for (const GroupEntry& e : c.group)
+        for (const uint32_t v : e.variants) byAnimset[c.animset].push_back(&data->clips.at(v));
+    }
+    const uint32_t count = byAnimset.rbegin()->first + 1;
+    std::vector<std::unique_ptr<Lookup>> lookups;
+    for (uint32_t a = 0; a < count; ++a) {
+      lookups.push_back(std::make_unique<Lookup>(*data, byAnimset[a], [](const ClipDef& c) { return c.key; }));
+      put<uint64_t>(lookups.back()->object.data(), 8, 0x1000 + a);
+    }
+    std::vector<uint32_t> keys, chained;  // the node keys: a key's first animset's record has the key as its id
+    for (const auto& [id, c] : data->clips) {
+      if (c.kind == ClipDef::Missing || c.id != c.key) continue;
+      keys.push_back(id);
+      if (c.next != 0) chained.push_back(id);
+    }
+    const std::vector<uint32_t> tagKeys = entryTagKeys(*data);
+    VariantHistory history;
+    uint64_t resolved = 0, kept = 0, failed = 0, later = 0;
+    for (uint64_t n = 0; n != cases; ++n) {
+      const uint32_t key = n % 4 ? chained[draw() % chained.size()] : keys[draw() % keys.size()];
+      std::vector<const ClipDef*> chain{&data->clips.at(key)};
+      while (chain.back()->next != 0) chain.push_back(&data->clips.at(chain.back()->next));
+      const ClipDef& model = *chain[draw() % chain.size()];
+      TagSet tags = model.kind == ClipDef::Group ? randomTags(model, tagKeys, n) : randomTags(*chain[0], tagKeys, n);
+      // A group without entries in the chain: no any mode and no empty set (as groups()).
+      if (std::any_of(chain.begin(), chain.end(), [](const ClipDef* c) { return c->kind == ClipDef::Group && c->group.empty(); })) {
+        SetNativeTag(tags.bytes.data(), kTagAny, 0);
+        if (!tags.Count()) SetNativeTag(tags.bytes.data(), tagKeys[draw() % tagKeys.size()], draw() | 1);
+        FingerprintTags(tags.bytes.data());
+      }
+      const uint16_t prev = draw() % 3 ? uint16_t(draw() % (model.group.size() + 1)) : uint16_t(0xffff);
+      const bool noCommit = draw() % 4 == 0;
+      const uint32_t generation = draw() % 8;
+      std::vector<uint8_t> entries(0x30 * count), stack(0x60);
+      uint32_t mask = 0;
+      for (uint32_t a = 0; a < count; ++a) {
+        uint8_t* e = entries.data() + 0x30 * a;
+        put(e, 8, lookups[a]->object.data());
+        put<uint64_t>(e, 0x10, 0x1000 + a);
+        const bool byMask = draw() & 1;
+        if (byMask) mask |= 1u << a;
+        put<uint32_t>(e, 0x20, byMask ? draw() % 16 : draw() % (generation + 1));
+      }
+      stack[0] = stack[1] = uint8_t(count);
+      put(stack.data(), 4, mask);
+      put(stack.data(), 8, generation);
+      put(stack.data(), 0x18, entries.data());
+      auto a = state(), b = a;
+      for (const ClipDef* c : chain)
+        for (size_t i = 0; i < c->group.size(); ++i) lookups[c->animset]->History(c->id, i) = history.At(c->id, uint32_t(i));
+      const ResolvedClip got = ResolveClip(*data, history, key, tags, prev, a.data(), noCommit);
+      const void* clip = nullptr;
+      const void* animset = nullptr;
+      uint16_t entry = 0x5a5a;
+      std::array<uint8_t, 0x14> sync{};
+      const uint32_t status = resolve(stack.data(), &clip, &entry, &animset, nullptr, key, prev, tags.bytes.data(),
+                                      b.data(), sync.data(), noCommit, generation);
+      k.eq_u32(got.status, status, "stack status", n);
+      if (status == 0) {
+        uint32_t from = count;
+        for (uint32_t i = 0; i < count; ++i)
+          if (animset == lookups[i]->object.data()) from = i;
+        k.eq_u32(from < count && lookups[from]->clipId.count(clip) ? lookups[from]->clipId.at(clip) : 1,
+                 got.clip ? got.clip->id : 0, "stack clip", n);
+        k.eq_u32(got.entry, entry, "stack entry", n);
+        later += from != chain[0]->animset;
+      }
+      k.eq_bytes(bytes(a.data(), 16), bytes(b.data(), 16), "stack state", n);
+      for (const ClipDef* c : chain)
+        for (size_t i = 0; i < c->group.size(); ++i)
+          k.eq_u32(history.At(c->id, uint32_t(i)), lookups[c->animset]->History(c->id, i), "stack variant history", n);
+      resolved += status == 0;
+      kept += status == 2;
+      failed += status == 1;
+    }
+    std::printf("%s: %u animsets, %zu node keys (%zu in more than one animset), %llu cases: %llu resolved (%llu by a later animset), "
+                "%llu kept, %llu failed\n", hero, count, keys.size(), chained.size(), (unsigned long long)cases,
+                (unsigned long long)resolved, (unsigned long long)later, (unsigned long long)kept, (unsigned long long)failed);
   }
 }
 
@@ -284,6 +395,7 @@ int main(int argc, char** argv) {
     selects(o, k);
     tagSets(o, k);
     if (argc > 1) groups(o, k, argv[1]);
+    if (argc > 1) stacks(o, k, argv[1], argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 250000);
   }
   return k.report();
 }

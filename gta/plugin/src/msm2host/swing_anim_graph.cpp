@@ -440,9 +440,9 @@ void BakedClips::corners(const ag::Graph& graph_, const ag::Instance& in, const 
                 if (!c || !in.Reached(w)) continue;
                 uint32_t node;
                 std::memcpy(&node, in.blob.data() + w * 4 + 0x2c, 4);
-                if (node == c->key) continue;  // a plain clip node
+                if (node == c->id) continue;  // a plain clip node
                 auto p = std::find_if(v.picks.begin(), v.picks.end(), [&](const auto& g) { return g.first == node; });
-                if (p == v.picks.end() || p->second != c->key) return false;
+                if (p == v.picks.end() || p->second != c->id) return false;
             }
             return true;
         };
@@ -452,7 +452,7 @@ void BakedClips::corners(const ag::Graph& graph_, const ag::Instance& in, const 
             for (size_t w = 0; w < in.clipOf.size(); ++w)
                 if (const ag::ClipDef* c = in.clipOf[w]; c && in.Reached(w)) {
                     char k[12];
-                    std::snprintf(k, sizeof k, " %08x", c->key);
+                    std::snprintf(k, sizeof k, " %08x", c->id);
                     m += k;
                 }
             throw std::runtime_error(m);
@@ -606,7 +606,7 @@ std::pair<size_t, size_t> GraphSwingAnim::checkBaked() const {
             if (c == data_->clips.end() || c->second.kind != ag::ClipDef::Group) continue;
             if (std::find(groups.begin(), groups.end(), &c->second) == groups.end()) groups.push_back(&c->second);
         }
-        std::sort(groups.begin(), groups.end(), [](const ag::ClipDef* l, const ag::ClipDef* r) { return l->key < r->key; });
+        std::sort(groups.begin(), groups.end(), [](const ag::ClipDef* l, const ag::ClipDef* r) { return l->id < r->id; });
         std::map<uint32_t, std::vector<uint32_t>> dims;  // tag key -> 0 (unset), kTagAny, the values entries name
         for (const ag::ClipDef* g : groups)
             for (const ag::GroupEntry& e : g->group)
@@ -655,7 +655,7 @@ std::pair<size_t, size_t> GraphSwingAnim::checkBaked() const {
                 for (size_t i = 0; i < groups.size(); ++i) {
                     if (!p[i]) continue;
                     auto q = std::find_if(v.picks.begin(), v.picks.end(),
-                                          [&](const auto& g) { return g.first == groups[i]->key; });
+                                          [&](const auto& g) { return g.first == groups[i]->id; });
                     if (q == v.picks.end() || q->second != p[i]) return false;
                 }
                 return true;
@@ -665,7 +665,7 @@ std::pair<size_t, size_t> GraphSwingAnim::checkBaked() const {
             missing += "\n  " + b.clip + ":";
             for (size_t i = 0; i < groups.size(); ++i) {
                 char k[24];
-                std::snprintf(k, sizeof k, " %08x=%08x", groups[i]->key, p[i]);
+                std::snprintf(k, sizeof k, " %08x=%08x", groups[i]->id, p[i]);
                 missing += k;
             }
         }

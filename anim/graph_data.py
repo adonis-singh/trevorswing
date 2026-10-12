@@ -3,15 +3,21 @@
 
 usage: data/venv/bin/python anim/graph_data.py <peter|miles|hunter> [out]     default out: data/anim/graph/<hero>.tsag
 
-The actor's graph (a hero, or the GTA peds' enemy) reads the ordered AnimControllerComponent.AnimSets of its installed body actor. A class or
-clip lookup key comes from the first animset in that list that has it (native28f8cb0/28f9460).
+The actor's graph (a hero, or the GTA peds' enemy) reads the ordered AnimControllerComponent.AnimSets of its installed body actor. A class
+comes from the first animset in that list that has it (native28f8cb0/28f9460). A clip node's key goes through the list in order too
+(0x28f87c0): each animset that has the key in its clip lookup answers it by itself (0x28f70b0), and the first that does not fail wins. A
+plain clip always answers; a clip group fails when no entry matches the tags and it has no default entry, and the key then goes on to the
+next animset that has it. A group's variants are keys of the group's own animset's lookup (0x28f70b0 searches the same table), which is not
+always the asset the first animset of the list gives that key (fastfall_roll_tocrouch_spiderman: two assets of that name).
 The runtime's additional local animset is not an installed named asset; its dynamic overrides remain separate.
 
-File (little-endian), format "TSAG0004":
+File (little-endian), format "TSAG0005":
   u32 class count, per class: u32 words[20] (the animset's class record, section 0x66CA6C6F), u32 blob size,
       blob bytes (node blob from section 0x73CEE17F)
-  u32 clip count, per clip-lookup key referenced by a clip node: u32 key, u32 kind (0 clip, 1 group), then
-      clip:  u32 flags, f32 fps, f32 duration, u32 segments (built header 0x9DF23F77 words 2, 3, 4, byte 0x14),
+  u32 clip count, per record: u32 id, u32 kind (0 clip, 1 group, 3 no animset has the key). The id is the clip lookup key for the first
+      animset of the list that is written with that key, an alias (alias_id) for a later animset's clip or group of the same key.
+      clip:  u32 key, u32 animset (index in the actor's AnimSets of the first one giving the key this asset), u64 asset id, then
+             u32 flags, f32 fps, f32 duration, u32 segments (built header 0x9DF23F77 words 2, 3, 4, byte 0x14),
              u32 frames (built u16 +0x22, runtime clip +0x34), u32 motion frames (motion section 0xE08AA35F
              u16 +0x44, 0 without one), u32 sync count, sync count x i8 padded to 4 bytes (the scalar read extent
              of 0x28b9760 / 0x28b9c30, including their endpoint read into the installed DAT1; flags 0x100), then
@@ -19,14 +25,16 @@ File (little-endian), format "TSAG0004":
              u32 payload type, u32 group, u16 time (clip fraction x 65535), u16 kind, u32 field count,
              field count x {u32 name hash, u32 value} (f32 bits, integer, or the crc32 of a string; the fields
              of a nested object follow depth-first under their own name hashes)
-      group: u32 default entry (0xffff none), u32 entry count, per entry u32 tag count, tag count x
+      group: u32 key, u32 animset, u32 next (the id of the key's record in the next animset of the list that has it, 0 none),
+             u32 default entry (0xffff none), u32 entry count, per entry u32 tag count, tag count x
              {u32 key, u32 value} (sorted by key, value 0xfe3ea8d6 matches any), u32 variant count, variant
-             count x u32 clip lookup key, u32 flags (record +4: bit 0 uniform pick), u32 weight sum (record +6),
+             count x u32 clip id, u32 flags (record +4: bit 0 uniform pick), u32 weight sum (record +6),
              variant count x u8 weight (after the keys in the entry data) padded to 4 bytes
-Group members are written as clips too. A clip node's key resolves through the clip lookup alone (0x28dbef0 ->
-0x28f87c0 -> 0x28f70b0: entry byte +4 zero a clip, else a group), also when a class has the same name (Fall_ToDive_Slow).
-Every class's clip nodes (type 1, key at +0x2c) whose key the lookup lacks are written with no payload as kind 3 (the
-engine gives such a clip node no clip and a 1/30 s duration, 0x28dc900). Kind 2 is not written.
+A clip node's key resolves through the clip lookup alone (0x28dbef0 -> 0x28f87c0 -> 0x28f70b0: entry byte +4 zero a clip, else a group),
+also when a class has the same name (Fall_ToDive_Slow). Written are the records a class's clip node (type 1, key at +0x2c) can reach: per
+key the animsets that have it up to the first plain clip, and the groups' variants. A key no animset of the list has is written with no
+payload as kind 3 (the engine gives such a clip node no clip and a 1/30 s duration, 0x28dc900): the installed classes keep clip nodes
+whose clip was removed, most of them nodes the class's root no longer reaches (docs/log/claude-animdata.md). Kind 2 is not written.
 
 Clip events: section 0xDBF17DE9 {u16 group count, u16 event count, u32 table offset}; section 0x6962F7DE holds
 group count u32 hashes and, when there are any, a u32 -1 (G bytes), the payload objects, and at G + table offset the
@@ -37,6 +45,7 @@ events, 16 bytes
 import os
 import struct
 import sys
+import zlib
 
 import numpy as np
 
@@ -328,11 +337,21 @@ def group_record(bl, k, e):
     return default, ents
 
 
+def alias_id(key, animset, taken):
+    """The id of a key's record in a later animset of the list: no clip lookup key of the list, no other alias."""
+    a = zlib.crc32(struct.pack("<II", key, animset))
+    while a == 0 or a in taken:
+        a = (a + 1) & 0xFFFFFFFF
+    taken.add(a)
+    return a
+
+
 def main():
     hero = sys.argv[1]
     out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(REPO, "data/anim/graph", f"{hero}.tsag")
     t = TocIndex()
     stack = [Blobs(a) for a in animsets(hero, t)]
+    lookups = [bl.set.lookup for bl in stack]
     classes = {}
     keys = set()
     for bl in stack:
@@ -345,58 +364,75 @@ def main():
                 if typ == 1:
                     keys.add(struct.unpack_from("<I", blob, o + 0x2c)[0])
 
-    def lookup(k):
-        for bl in stack:
-            e = bl.set.lookup.get(k)
-            if e is not None:
-                return bl, e
-        return None, None
-
-    clips, groups, missing = {}, {}, set()
+    # 0x28f87c0: a node key's animsets in list order, up to the first plain clip (a group can fail, 0x28f70b0).
+    taken = set().union(*lookups)
+    clips, groups, missing = {}, {}, set()  # id -> (key, animset, asset) / (key, animset, next id, default, entries)
+    clip_ids = {}  # (key, asset) -> id
     for k in sorted(keys):
-        bl, e = lookup(k)
-        if e is None:
+        chain = []
+        for si, lookup in enumerate(lookups):
+            e = lookup.get(k)
+            if e is not None:
+                chain.append((si, e))
+                if not e[1] & 0xff:
+                    break
+        if not chain:
             missing.add(k)
-        elif e[1] != 1:
-            clips[k] = e[3]
-        else:
-            groups[k] = group_record(bl, k, e)
-            for _, variants, _, _, _ in groups[k][1]:
-                for ck in variants:
-                    _, ce = lookup(ck)
-                    assert ce[1] != 1, f"group {k:#x} member {ck:#x} is not a clip"
-                    clips[ck] = ce[3]
-    headers = {k: clip_header(t, aid) for k, aid in sorted(clips.items())}
+        ids = [k if i == 0 else alias_id(k, si, taken) for i, (si, _) in enumerate(chain)]
+        for i, (si, e) in enumerate(chain):
+            if e[1] & 0xff:
+                groups[ids[i]] = (k, si, ids[i + 1] if i + 1 < len(chain) else 0, *group_record(stack[si], k, e))
+            else:
+                clips[ids[i]] = (k, si, e[3])
+                clip_ids[k, e[3]] = ids[i]
+    # A group's variants are clips of its own animset (0x28f70b0 looks the variant key up in the table it found the
+    # group in). Per key the asset of the earliest animset written keeps the key as its id.
+    variants = set()
+    for k, si, _, _, ents in groups.values():
+        for _, members, _, _, _ in ents:
+            for ck in members:
+                ce = lookups[si].get(ck)
+                assert ce is not None and not ce[1] & 0xff, f"group {k:#x} member {ck:#x} is not a clip of its animset"
+                first = next(i for i, l in enumerate(lookups) if ck in l and not l[ck][1] & 0xff and l[ck][3] == ce[3])
+                variants.add((ck, first, ce[3]))
+    for ck, first, asset in sorted(variants):
+        if (ck, asset) not in clip_ids:
+            cid = ck if ck not in clips and ck not in groups else alias_id(ck, first, taken)
+            clips[cid] = (ck, first, asset)
+            clip_ids[ck, asset] = cid
+    headers = {cid: clip_header(t, asset) for cid, (_, _, asset) in sorted(clips.items())}
 
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "wb") as f:
-        f.write(b"TSAG0004")
+        f.write(b"TSAG0005")
         f.write(struct.pack("<I", len(classes)))
         for b, blob in classes.values():
             f.write(struct.pack("<20I", *b))
             f.write(struct.pack("<I", len(blob)))
             f.write(blob)
         f.write(struct.pack("<I", len(headers) + len(groups) + len(missing)))
-        for k, (flags, fps, dur, segs, frames, motion_frames, scalars, events) in headers.items():
-            f.write(struct.pack("<IIIffIIII", k, 0, flags, fps, dur, segs, frames, motion_frames, len(scalars)))
+        for cid, (flags, fps, dur, segs, frames, motion_frames, scalars, events) in headers.items():
+            f.write(struct.pack("<IIIIQIffIIII", cid, 0, *clips[cid], flags, fps, dur, segs, frames, motion_frames, len(scalars)))
             f.write(scalars + b"\0" * (-len(scalars) % 4))
             f.write(struct.pack("<I", len(events)))
             for typ, group, time, kind, fields in events:
                 f.write(struct.pack("<IIHHI", typ, group, time, kind, len(fields)))
                 for name, value in fields:
                     f.write(struct.pack("<II", name, value))
-        for k, (default, ents) in groups.items():
-            f.write(struct.pack("<IIII", k, 1, default, len(ents)))
-            for tags, variants, flags, wsum, weights in ents:
+        for gid, (k, si, nxt, default, ents) in groups.items():
+            f.write(struct.pack("<IIIIIII", gid, 1, k, si, nxt, default, len(ents)))
+            for tags, members, flags, wsum, weights in ents:
                 f.write(struct.pack("<I", len(tags)))
                 for tk, tv in tags:
                     f.write(struct.pack("<II", tk, tv))
-                f.write(struct.pack(f"<I{len(variants)}I", len(variants), *variants))
+                f.write(struct.pack(f"<I{len(members)}I", len(members), *(clip_ids[ck, lookups[si][ck][3]] for ck in members)))
                 f.write(struct.pack("<II", flags, wsum))
                 f.write(weights + b"\0" * (-len(weights) % 4))
         for k in sorted(missing):
             f.write(struct.pack("<II", k, 3))
-    print(f"{out}: {len(classes)} classes, {len(headers)} clips ({sum(len(h[7]) for h in headers.values())} events), {len(groups)} groups, {len(missing)} missing")
+    print(f"{out}: {len(classes)} classes, {len(headers)} clips ({sum(len(h[7]) for h in headers.values())} events), {len(groups)} groups "
+          f"({sum(1 for g in groups.values() if g[2])} with a next animset), {len(missing)} missing, "
+          f"{sum(1 for i, c in clips.items() if i != c[0]) + sum(1 for i, g in groups.items() if i != g[0])} aliases")
 
 
 if __name__ == "__main__":

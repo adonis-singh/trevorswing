@@ -149,8 +149,7 @@ public:
         for (size_t w = 0; w < in->clipOf.size(); ++w) {
             const msm2::animgraph::ClipDef* c = in->clipOf[w];
             if (!c || !in->Reached(w) || c->kind != msm2::animgraph::ClipDef::Clip) continue;
-            const uint64_t id = clips_.AssetOf(c->key);
-            if (id != 0 && std::find(out.begin(), out.end(), id) == out.end()) out.push_back(id);
+            if (std::find(out.begin(), out.end(), c->asset) == out.end()) out.push_back(c->asset);
         }
         return out;
     }

@@ -13,6 +13,7 @@
 //             yaw on one side under one fall mode, then on the other side under another: the direction the blend
 //             left keeps the first fall mode's clip, and the variant played is the one of the clips the blend reaches
 //             (live play, 2026-10-05: "air_sling has no baked variant for its resolved clips").
+//   own animset: Fastfall_Land_Roll under kSpeed Idle plays the clip its group's own animset gives the variant key.
 // Usage: cliptags_host <data/anim/graph>
 #include <algorithm>
 #include <cstdio>
@@ -58,9 +59,9 @@ Played played(GraphSwingAnim& anim, uint32_t cls, const std::string& what) {
         const ag::ClipDef* clip = in->clipOf[w];
         uint32_t key;
         std::memcpy(&key, in->blob.data() + w * 4 + 0x2c, 4);
-        if (!clip || key == clip->key) continue;  // no clip, or a plain clip node
+        if (!clip || key == clip->id) continue;  // no clip, or a plain clip node
         check(!p.group, what + ": more than one group node resolved");
-        p.group = key, p.clip = clip->key;
+        p.group = key, p.clip = clip->id;
     }
     check(p.group != 0, what + ": no group node resolved");
     const auto& picks = anim.bakedPicks(cls, c.variant);
@@ -140,15 +141,33 @@ void stale(GraphSwingAnim& anim) {
         check(pick != picks.end(), "Air_Sling: group " + hex(key) + " is not in the baked variant");
         if (in->Reached(w)) {
             ++reached;
-            check(pick->second == clip->key, "Air_Sling: a reached node's clip " + hex(clip->key) + " is not the variant's");
+            check(pick->second == clip->id, "Air_Sling: a reached node's clip " + hex(clip->id) + " is not the variant's");
         } else {
-            kept += pick->second != clip->key;
+            kept += pick->second != clip->id;
         }
     }
     check(reached == 4 && kept == 4, "Air_Sling: want 4 reached nodes and 4 keeping the first fall mode's clip, got " +
                                          std::to_string(reached) + " and " + std::to_string(kept));
     std::printf("Air_Sling: %zu reached nodes play %s, %zu nodes keep the other fall mode's clip\n", reached,
                 c.clips[0].c_str(), kept);
+}
+
+// A group's variants are keys of the group's own animset (0x28f70b0 searches the table it found the group in). Fastfall_Land_Roll's group is
+// spiderman_base's; its kSpeedIdle entry's key 0x2fb0f6a5 is there fastfall_roll_tocrouch_spiderman of animations\traversal (34 frames), while
+// spiderman_traversal, earlier in the actor's list, gives the same key the clip of that name in animations (40 frames). MSM2 plays the 34-frame one:
+// the instance dumps of testset/peter_slingshot, peter_charge_jump and web_wings hold its asset id at node +0x50.
+void ownAnimset(GraphSwingAnim& anim) {
+    constexpr uint32_t kSpeed = 0xe2e03384, kSpeedIdle = 0x093ecf2a, kFastfallLandRoll = 0x41553f1f;
+    anim.reset();
+    anim.tag(kSpeed, kSpeedIdle);
+    check(anim.request(kFastfallLandRoll) != 0, "Fastfall_Land_Roll: request");
+    anim.frameStart(kDt);
+    const Played p = played(anim, kFastfallLandRoll, "Fastfall_Land_Roll kSpeedIdle");
+    const ag::ClipDef& clip = anim.hero().data().clips.at(p.clip);
+    check(clip.asset == 0x9fd9e225e65d5993ull && clip.frames == 34,
+          "Fastfall_Land_Roll kSpeedIdle: not the group's own animset's clip (" + std::to_string(clip.frames) + " frames)");
+    std::printf("Fastfall_Land_Roll kSpeedIdle: %s, %u frames, %.4f s (the group's own animset's clip)\n", p.name.c_str(), clip.frames,
+                double(clip.duration));
 }
 
 }  // namespace
@@ -170,6 +189,7 @@ int main(int argc, char** argv) {
         tags(anim, "Trick_Fail_Ground", 0x1fc77309, kAirTrickDirection);
         variants(anim);
         stale(anim);
+        ownAnimset(anim);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "cliptags_host: %s\n", e.what());
         return 1;

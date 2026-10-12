@@ -87,11 +87,11 @@ public:
     }
     // The clips this actor has played (see SyncedActor::instancePose): a clip key, or every clip an instance resolved. The caller marks the
     // clips its graph emits; a start's participants have none played unless the caller's graph played the class before.
-    void markPlayed(uint32_t clipKey) { played_.insert(clipKey); }
+    void markPlayed(uint32_t clipId) { played_.insert(clipId); }
     void clearPlayed() { played_.clear(); }
     void markPlayed(const msm2::animgraph::Instance& in) {
         for (const msm2::animgraph::ClipDef* c : in.clipOf)
-            if (c != nullptr) played_.insert(c->key);
+            if (c != nullptr) played_.insert(c->id);
     }
     msm2::pose::RootBlock rootBlock(const msm2::animgraph::Instance& in, float t0, float t1) const override {
         return g_.RootMotionBlock(in, t0, t1, clips_);

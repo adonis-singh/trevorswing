@@ -265,12 +265,14 @@ struct PairResult {
 // A hosted move on the real melee manager and the bot host: the move's packet reaches the bot (DamageIncoming: a synced reaction asked for there would
 // throw), the hero's class and the guest's run together from a hero at the origin and a ped 2 m ahead, until the hero's clip ends. kind / mode: the type
 // object's AnchorPosType / AnchorRotType.
+// range: the hero graph's kRange tag (0x7e41973b) as HeroWAMUser's attack tags set it before the move (0xfbb590, port/wamuser/attack.cpp); 0 leaves it unset.
 PairResult RunPair(const char* const* argv, uint32_t heroClass, uint32_t guestClass, const msm2::melee::DamagePacket& packet, const uint8_t* move,
-                   int32_t kind, int32_t mode) {
+                   int32_t kind, int32_t mode, uint32_t range = 0) {
     PairResult r;
     FakeWorld w;
     HostEnemies enemies(argv[5], argv[1], argv[6]);
     GraphSwingAnim swing(argv[5], argv[1], "peter");
+    if (range != 0) swing.heroGraph().SetTag(0x7e41973b, range);
     const int ped = 7;
     Mat4 hero{};
     hero.r[0] = {1, 0, 0, 0}, hero.r[1] = {0, 1, 0, 0}, hero.r[2] = {0, 0, 1, 0}, hero.r[3] = {0, 0, 0, 1};
@@ -397,17 +399,24 @@ void RunTakedown(const char* const* argv, int seed) {
 // The other actions that author no HeroStateType and the graph can reach (docs/re/takedown.md section 8): their baked hero / guest class pairs run on the
 // manager the same way. The move is a bare one (no selector tags, as melee_manager_host's); the real packet needs the tags that reach the node (a target
 // tagged AllowBackAttack by DodgeUnder, a parry, a web yank), which this test does not play.
+// BackAttack's hero class is one clip node on a clip group keyed by kRange with the entries kRangeLong and kRangeShort and no default entry (the install's
+// spiderman_combat animset): without the tag the node resolves no clip and lasts 1/30 s (0x28dc900), in MSM2 as here. MSM2 always has it: the attack tags
+// 0xfbb590 set kRange from the target's distance against the action's AnimFilterShortRangeMax / AnimFilterLongRangeMin (both 2.5 m for BackAttack, so never
+// kRangeMedium), and so does the host (HostWam::userAttack). The pair therefore runs with the tag of each range.
 void OtherActions(const char* const* argv) {
+    constexpr uint32_t kRangeShort = 0xbe49abbe, kRangeLong = 0x3b482ae0;
     struct Pair {
         const char* action;
         uint32_t hero, guest;
         const char* guestPrefix;
-        bool stub;  // the hero's class instance is 0.033 s long in the host's graph (BackAttack): the move would end at once
+        uint32_t range;   // the hero graph's kRange tag, 0 unset
+        float seconds;    // the hero clip's length in the install, 0 not checked
     };
-    const Pair pairs[] = {{"BackAttack", 0x80cd410c, 0x1d01e2b2, "react_backattack", true},
-                          {"ParryAttack (Venom)", 0xb8e1b2d4, 0x30812e58, "react_knockback", false},
-                          {"BlockBreaker", 0xde051e4d, 0x87b5fd43, "react_heavyknockback", false},
-                          {"WebYankAttack (Combo_Ground_1)", 0x017bc414, 0xce19693f, "react_combo_ground_1", false}};
+    const Pair pairs[] = {{"BackAttack (kRangeShort)", 0x80cd410c, 0x1d01e2b2, "react_backattack", kRangeShort, 62.0f / 30.0f},
+                          {"BackAttack (kRangeLong)", 0x80cd410c, 0x1d01e2b2, "react_backattack", kRangeLong, 65.0f / 30.0f},
+                          {"ParryAttack (Venom)", 0xb8e1b2d4, 0x30812e58, "react_knockback", 0, 0.0f},
+                          {"BlockBreaker", 0xde051e4d, 0x87b5fd43, "react_heavyknockback", 0, 0.0f},
+                          {"WebYankAttack (Combo_Ground_1)", 0x017bc414, 0xce19693f, "react_combo_ground_1", 0, 0.0f}};
     alignas(16) static uint8_t def[0x400] = {};
     alignas(16) static uint8_t move[0x200] = {};
     const uint8_t* defp = def;
@@ -416,7 +425,7 @@ void OtherActions(const char* const* argv) {
     packet.damager = 1;
     packet.knockback = 1;
     for (const Pair& pr : pairs) {
-        const PairResult m = RunPair(argv, pr.hero, pr.guest, packet, move, 1, 2);
+        const PairResult m = RunPair(argv, pr.hero, pr.guest, packet, move, 1, 2, pr.range);
         std::printf("      %s:", pr.action);
         if (m.threw) {
             std::printf(" exception: %s\n", m.what.c_str());
@@ -424,15 +433,14 @@ void OtherActions(const char* const* argv) {
             std::printf("\n");
             Print(m);
         }
-        if (pr.stub) {
-            // NOT a pass of the move: the hero's BackAttack instance (class 0x80cd410c) lasts 0.033 s in the host's graph, against 2.1 s of Combo_Ground_1; the
-            // ped's React_BackAttack plays on. Why is not established (the class's animset nodes were not read); see docs/log/claude-takedown.md.
-            Check(!m.threw && m.duration < 0.1f && Played(m, pr.guestPrefix), std::string(pr.action) + ": the bot host takes the packet and plays React_BackAttack; the hero's class lasts 0.033 s (known)");
-        } else {
-            Check(!m.threw && m.joined && m.frames > 30 && Played(m, pr.guestPrefix),
-                  std::string(pr.action) + ": the hero's clip and the guest's run on the manager and the bot host");
-        }
+        Check(!m.threw && m.joined && m.frames > 30 && Played(m, pr.guestPrefix),
+              std::string(pr.action) + ": the hero's clip and the guest's run on the manager and the bot host");
+        if (pr.seconds != 0.0f)
+            Check(std::fabs(m.duration - pr.seconds) < 1e-3f && std::fabs(float(m.frames) * kDt - m.duration) < 0.1f,
+                  std::string(pr.action) + ": the hero clip is the range's (63 frames short, 66 long) and plays through");
     }
+    const PairResult bare = RunPair(argv, 0x80cd410c, 0x1d01e2b2, packet, move, 1, 2);
+    Check(!bare.threw && bare.duration < 0.1f, "BackAttack without kRange: no group entry, no clip, 1/30 s (the tag is the WAM user's to set)");
 }
 
 }  // namespace
