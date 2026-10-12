@@ -66,6 +66,7 @@ def main() -> None:
             g.send(f"native TASK_STAND_STILL v i:{peds[-1]} i:30000")
         if a.armed:
             g.send(f"native GIVE_WEAPON_TO_PED v i:{peds[-1]} i:453432689 i:100 b:0 b:1")  # WEAPON_PISTOL 0x1B06D571
+            g.send(f"native SET_CURRENT_PED_WEAPON v i:{peds[-1]} i:453432689 b:1")  # in the hand (IS_PED_ARMED is 0 without it)
             g.send(f"native TASK_STAND_STILL v i:{peds[-1]} i:30000")
     veh = None
     if a.vehicle:
