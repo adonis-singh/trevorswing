@@ -499,6 +499,8 @@ void HostEnemies::startDeath(Bot& b, const msm2::wam::GraphNode& synced, const E
         b.phase = Bot::Phase::Ragdoll;
     } else {
         startReaction(b, *attack, hero);
+        // STAND-IN: a follow-up without a clip of its own on a bot that plays none (MSM2's bot keeps the clip it had) has nothing to show: the generic death.
+        if (b.phase != Bot::Phase::Ragdoll && b.phase != Bot::Phase::Done && !b.graph.current()) genericDeath(b, hero, height);
     }
 }
 

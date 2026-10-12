@@ -1010,3 +1010,108 @@ Live (GTA of 00:43, the stacked build), no fatal:
 - s4-spinped (Y held, RB 0.6 .. 1.0 s in, unarmed ped 6 m): web_line_fire 50, web_whip 214, dead at 3.60 s. Sheet of
   36 frames looked at: the ped comes off the ground lying along the web, goes round Trevor in the air, two web lines
   from his hands to it, then is flung up and away. It reads as a swing now, not a drag.
+
+## Round thirteen (2026-10-13): the kick throw's 120 frames, the line managers, the camera in a yank, the ped's side of a hit that kills
+
+Commits on claude-yankport (on main b3c771004): 969753ef3 (the kick throw's kDirection tag on hero and guest, its own web line manager), 25f65626b (the line fire's
+manager kept for the web throw of a ped), 09548d516 (the camera checks of webthrow_host), 55d175795 (a hit that kills), 9e099bf33 (bot_death_oracle, the RE docs) and
+the commit with this log. New files: tests/bot/death_oracle.cpp. Changed: syncedthrow.{h,cpp}, webstrike.{h,cpp} (exit's "into a yank base", linesEnd, the held ped's
+far point), webwhip.{h,cpp} (webPoint, carriedPed), ported.cpp (the yank states' web block, strikeLinesKept_, EnemyHero::objects), traversal.h (MeleeGuests::syncBegin's
+direction, WamObjects, EnemyHero::objects, World::pedDoomed), wam.h (HostWam is a WamObjects), world.{h,cpp} (pedDoomed), enemy.{h,cpp}, port/bot/react_graph.cpp and
+msm2/bot_react.h (Unsynced, ReactGraph::Unsynced, GenericDeathLaunch), tests/host/{webthrow_host,enemy_host,webwhip_host}.cpp, tests/bot/CMakeLists.txt,
+docs/re/{web-yank,enemy-react}.md. Not touched: melee.cpp, melee_synced.cpp, webshooter.*, rangedtarget.*, webblanket.*, hit effects, tests/host/webstrike_host.cpp.
+Nothing ran in a game; no take recorded; no bake. Wall-clock: about 50 min (item 1: 12, item 2: 6, item 3: 32; the IDA questions about 20 s each).
+
+### 1. The kick throw: the cause of 108 against 120 frames, and the web at the hand-over
+- The cause is the clip variant, not a hit pause (the lead's guess): docs/re/web-yank.md "Round thirteen". The KickThrow class picks one of four clips by the graph
+  tag kDirection, which the manager setup's FaceThrow (0x1276f10) sets from the throw direction before the class request. The takes' throws have the hero's forward
+  as the direction: North, the 2.0 s pair (aggro_dodge_flipover_kickthrow_bk_spiderman / react_dodge_flipover_kickthrow_bk_thug). The host set no tag and played
+  the default, the 1.8 s forward pair. The takes' frame time is constant through the throws: nothing pauses.
+- Fixed MSM2's way: HostSyncedThrow's FaceDir sets the tag with the ported st::DirectionTag / DirectionLocal (0x119ed90, cos limit 0.707), the guest's graph gets the
+  same tag before its class request, the request's direction is the hero's forward. FaceEntity stays a no-op (the +0x110 target comes by a message the host does
+  not send; it is 0 in every take).
+- So the throw is a DIFFERENT clip than before: Trevor flips over the ped and kicks it from behind. The ped is released at (0, -0.15, 5.0) with (-3.42, 2.68,
+  -21.57) m/s in the offline rig: back the way Trevor came (the fly back away from the hero, who is past the ped by then). Before it flew on forward.
+- The hand-over, read again in the exe: the line fire's OnExit keeps its WebLineEventManager only for a yank base state (WebYankBase, WebYankStruggle,
+  WebLinePullReact). HeroStateSyncedThrow is none of them (RTTI: it derives from HeroStateBase), so MSM2's kick throw does NOT keep the line fire's lines: they end,
+  and the throw's OnEnter makes its own manager, which the hero clip's events drive (both hands at 0, stopped at 0.467 s). That is what is hosted now (two lines for
+  the first 27 frames of the throw). The brief's "keep them as MSM2 does" holds for the web throw (Y + RB), which IS a yank base state: the line fire's two lines
+  now stay on the ped from the state's first frame to the release, and the synthetic line of round twelve is deleted.
+
+### 2. "At close range the camera jumps to a close-up for a moment"
+- Found in the sessions: every one before 2026-10-13 brought the camera in from 4.56 m to 2.14 m by the line fire's last frame (fb-kick at 1.8 m, yank-gta at 3 and
+  5 m, reg-yank, whip; at most 0.26 m a frame): the traversal strike's camera module started for a yank's line fire. rt7-yhold-20261013-000134 stays at 4.48 m or
+  more: the ranged pick's type 1 (claude-rangedtarget's round, on main) already took it away. No code change of mine; two regression checks in webthrow_host (ped at
+  5 m and at 1.8 m: never closer than 4.3 m, no step above 0.7 m in a frame).
+- MSM2's camera in a yank (dev/yank-1, nav_cam2): 7.53 -> 6.75 m through the line fire, 7.0 .. 7.3 m through the throw, and from frame 59 of the throw in to 3.3 ..
+  3.5 m within about 15 frames (1.32 m in its fastest frame). Wide first, in late; never a close-up at the start. That is its combat camera, which the host does not
+  run (the knock-out's camera is claude-hitfx's).
+
+### 3. The ped's side of an ordinary one-hit kill (docs/re/enemy-react.md "A hit that kills")
+- MSM2: a dead bot does not take the synced reaction of a move whose synced damage application has AllowUnsyncedDeathReaction (0x69dae0, asked by the synced
+  node's start 0x4ba8e0). The ground and air combo hits, the enders, the launcher and the web strike kicks have the flag; the wall and railing combos, the swing
+  kick and (by NoIgnore) the finishers and stealth kills do not. The behavior then re-picks what would have followed the reaction (0x4c8b60) and, with nothing to
+  follow (the combo hits) or a knockback (AllowGenericDeath), takes the generic death 0x4bc180: BotStateRagdollGame at the hit, pushed along the hit direction at a
+  speed drawn between 3 and 6 m/s (knockback level 2 or 3; 12 .. 16 m/s for 4 and above; no push in the air). The hunter has no death animation.
+- The host played the synced stagger (react_combo_ground_1) to its end and killed the ped at the hand-back: 112 frames = 1.87 s after the punch's impact
+  (twoped-20261012-233129's "staggers for more than a second").
+- Fixed: at the join HostEnemies asks the ported Unsynced (the move's flags and its damage application from the install at run time, through HostWam's IsA) for a
+  ped the hit killed (World::pedDoomed: the one-hit rule), runs the ported re-pick and starts what it gives (a fly back as GTA's launched ragdoll, a knock up as
+  before) or the generic death with the ported launch. Offline: the ped is released to the ragdoll on the impact frame (18 frames into the move), at 4.82 m/s away
+  from the hero along the ground, having shown no clip. With `one_hit 0` the synced reaction plays as before.
+- A defect this would have exposed, fixed with it: the hero's manager keeps a pointer to a guest's preview actor until the move ends, and a bot that left before
+  (a dead ped, an unreacted one) took the preview with it. A leaving bot's preview now outlives it until syncPreviewEnd.
+
+### Tests and numbers
+- `tools/capped.sh ctest -R '^bot_death_oracle$'`: 1,000,000 cases, 4,000,000 checks, 0 mismatches (0x69dae0's result; 0x4bc180's state change, its params'
+  velocity and flags). The first run failed on 57,944 cases by one ulp: the random range's scale is the image's 0x33800001, not 2^-24. Six hand mutants at 300,000,
+  all caught: Unsynced without def +0x1f2 (39,652 mismatches), the ground flag 0x2000 (10,090), the move's own flag copies ignored (28,960); the launch with level 3
+  in the fast range (6,451), launching at exactly 0.1 m (2,372), launching at level 1 (6,250). ReactGraph::Unsynced (the re-pick's run) has no oracle: it is the
+  ported runner fired from two plugs.
+- `webthrow_host`: PASS, 46 checks.
+  - Y alone, unarmed ped 5 m: web_line_fire 50, synced_throw 121 frames at 60 Hz, 120 at the takes' frame time (2.0113 s / 120; the takes: 119, 120, 120, 120); the
+    ped shows react_kickthrow_vc0300503 (the bk pair); the throw's two web lines in frames 1 .. 27. Was 108.
+  - Y + RB, unarmed: web_whip 213; the line fire's two lines held from frame 0 to the release (108 rope frames), their far end within 0.14 m of the ped.
+  - The camera: 4.51 .. 5.44 m (ped at 5 m), 4.51 .. 4.95 m (1.8 m), largest step 0.33 m.
+  - X tapped, ped 1.5 m, one hit: idle 63, melee_synced 126; released in frame 81 (18 frames into the move) as a ragdoll with (0.00, 0.00, 4.82) m/s, 0 clips
+    shown. Without the rule: released in frame 193 standing, react_combo_ground_1 shown.
+  - X held (the launcher), tried by hand, not a check: the knock up starts at the impact without the synced clip; released falling after 95 frames.
+- The host tree and the mingw plugin (TrevorSwing, TrevorSwingCore) build with 0 errors. Through tools/capped.sh ctest, 24 of 25 pass: bot_death_oracle,
+  botstate_wall_oracle, webthrow_host, webstrike_host (57 checks), webwhip_host, enemy_host, melee_manager_host, melee_weblines_host, melee_land_host,
+  takedown_press_host, finisher_press_host, hit_pause_host, hit_effects_host, ground_host, run_host, kick_host, dodge_host, airfire_host, webropes_host,
+  webdraw_host, swingkick_host, freerun_host, wallrun_host, wallrun_box_ledge. bot_react_replay fails as it does on main's head build (1 of 9,086 checks: the
+  recorded run that needs 0x36a0db0, known in docs/log/claude-phase1.md).
+
+### MSM2's and ours
+| | MSM2's (read, ported or from the install) | ours / stand-in |
+|---|---|---|
+| the kick throw's clip pair | the kDirection tag of FaceThrow (0x1276f10) on the hero graph, the guest's group keyed alike | the direction is always the hero's forward (the takes' value); FaceEntity not hosted |
+| the kick throw's web | its own WebLineEventManager, the clip's start and stop events | the rope kind and drawing are the melee lines' |
+| the web throw's web (Y + RB, a ped) | the line fire's manager kept for a yank base state | the far end follows the host's carried ped; the whip's re-attach to the weapon is not hosted |
+| the camera in a yank | (read only: wide, then in from frame 59) | the follow camera, no close-up; MSM2's combat camera is not hosted |
+| who stays out of the synced reaction | 0x69dae0, ported, oracle-checked; the flags from the install | "dead" is the one-hit rule's doomed ped (the user's rule); a LIVING bot it keeps out still gets the synced reaction (MSM2: generic hit reacts, not ported) |
+| the re-pick | 0x4c8b60: the synced node's OnRelease and OnDone signals, later candidates win | the react context is the host's stand-in, as for every run |
+| the generic death | 0x4bc180's launch, ported, oracle-checked: level, ground distance, speed range | GTA's ragdoll for BotStateRagdollGame; the draw from the host's generator; the direction taken as the horizontal from the hero to the ped; the launch's other conditions taken as clear |
+| the death animation | 0x4b4fa0's seven classes: none in the hunter's animsets | not hosted (it fails for the hunter) |
+| a fly back from the re-pick (an ender) | BotStateFlung at once | GTA's ragdoll launched as the node says, as syncEnd's; never run offline |
+
+### For the lead in GTA (never run)
+- twoped again (two X on two peds): each ped goes limp AT the punch's contact and is pushed 3 .. 6 m/s straight away from Trevor along the ground; it does not
+  stand staggering for 1.9 s. The log: enemy_picks no longer counts 8d7d41b9 for these hits, enemy_ragdolls counts them. Look at: whether GTA's ragdoll takes the
+  push (SET_ENTITY_VELOCITY right after SET_PED_TO_RAGDOLL, as the fly backs), whether Trevor's punch clip, its hit pause, sound and rumble are as before (his
+  guest never joins now; the ped takes no share of the pause).
+- X held on a ped (the launcher): the ped rises at the impact without the short synced clip before it.
+- A ped with its back to a wall, X: unchanged, the wall combo's synced reaction then the wall flop. `one_hit 0`: everything as before.
+- Y held on an unarmed ped (`combat_check.py` yank): synced_throw 120 or 121 frames (108 before). Trevor flips OVER the ped and kicks it from behind; the ped
+  flies back the way he came. Two web lines from his hands to the ped for the first half second of the throw, none of the line fire's left hanging.
+- Y + RB on an unarmed ped: the line fire's two lines stay on the ped through the pull and the spin to the release (one line before).
+- Y held at 1.5 .. 3 m: no close-up (the camera stays about 4.5 m behind him).
+
+### NOT DONE
+1. Nothing ran in a game.
+2. No take shows a kill by an ordinary hit; the finding is the exe's code and the install's flags. A take with the fight spec (it has rq_4ba8e0 and re_ragdollgame)
+   plus the enemies' Health, on an enemy one punch from death, would show it: 0x4ba8e0 called, no SyncedHitReact, RagdollGame the same frame with a velocity.
+3. The hero's side when his guest never joins is not read against MSM2 (the manager keeps the preview guest; the hit pause's share is never taken).
+4. A living bot that 0x69dae0 keeps out; the other reaction executors' own death tests (KnockUp 0x4b89b0, FlyBack 0x4b30c0); BotStateRagdollGame itself.
+5. tests/host/webstrike_host.cpp has no synced_throw count (claude-rangedtarget's file, live this round): webthrow_host has it.
+6. The whip's kept lines on the weapon; MSM2's camera move-in late in the throw.
