@@ -779,3 +779,100 @@ ground several metres to the side at the end. So the whip now takes the weapon, 
 final blow. Small in the frame at 5 m with the follow camera; the weapon's travel on the web end and the strike
 itself were not looked at frame by frame, and there is still no MSM2 video of a whip to compare with (the worker's
 plan for dev/whip-5 is the next take).
+
+
+## Round eleven (2026-10-12): the same hero state spins and throws vehicles and people
+
+Commits on claude-yankport (on main 5563f78f6): 7d44cbf31 (the code and the tests) and the docs commit with this log. New file: gta/plugin/src/msm2host/whipcarry.h.
+Changed: webwhip.{h,cpp} (requestObject, the target kinds, the config block, the spin's env answers), traversal.h (World: aimedVehicle, carryable, carryTake / Move /
+Throw / Drop; MeleeGuests: carryBegin / Class / Place / Throw / Abort; all with defaults), enemy.{h,cpp} (the five carry calls, Phase::Carried, flyBackOf / flyBackLaunch
+factored out of syncEnd), world.{h,cpp} (the six World calls over CrossGame, setCross), crossgame.{h,cpp} (spinStart / spinFrame and their constants deleted; carryTake /
+Move / Throw / Drop, vehicleBox, fuseIfWeak factored out of strike), host.{h,cpp} (the Y-hold spin and spinHeld_ deleted; setCross; the drawn line follows
+CrossGame::carried), ported.cpp (the ground hook's vehicle request, groundWebWhipReq_, the yank hook's RB case, WebWhipHooks::throwAim), main.cpp (ctl `web_spin` is a status
+reply now), gta/harness/spin_check.py (holds Y; reads `throws`), tests/host/webwhip_host.cpp, tests/host/enemy_host.cpp. No port changed, so no oracle and no mutant
+was run this round. Nothing ran in a game: no GTA, no MSM2, no take, no bake. Wall-clock: the recon (exe, install, dev/whip-5 and its video) about 20 min, the code and
+the tests about 25 min. Every statement with its evidence is in docs/re/web-yank.md "Round eleven".
+
+### What MSM2 does on an unarmed enemy (five lines)
+1. Y held + RB (dev/whip-5, four whips with video): line fire, 50 frames later HTM +0x268 with kind 0x5c and HeroStateWebYankGeneric: the hunter is dragged to Peter's
+   feet (BotStateWebYank from 14 frames in) and nothing is thrown; whips 2 and 4 end in a HitReact after 62 / 55 frames, whip 3's line fire is cut after 13.
+2. The video shows exactly that: the green line to a (shield) hunter, the hunter sliding to him, the others hitting Peter out of it; no enemy leaves the ground on a web.
+3. Y alone at close range is kind 0x26, the kick throw (dev/yank-1; hosted): the record was there in whip-5 too and RB turned the request into the pull.
+4. The enemy swung round and thrown is kind 0x1d: one frame into the pull 0x1460560 answers it when the hero owns WebThrowEnemiesPerk (skill WebThrow), and HTM +0x268
+   takes HeroStateWebYankAndThrow, the whip's state, with its spin phase and the bot as the target (YankThrowBotData, the clips' bot variant, a BotWebAttachedMarker).
+5. No save of ours owns the skill, so no take has it: the hero's side is read from the ported state, the bot's side from the hunter's react graph (one
+   BotReactAttachedToWebNodeDef, MatchSourceAnim, its OnThrowAway a fly back of 20 m/s at 5 degrees).
+
+### What the state uses for a heavy object (read from the exe; the layout from the reflection)
+The target's MeleeInteractable +0x80 is its Size; kLarge (2) sets +0x39c bits 2 and 3: the prepare phase with the hold, the yank's second distance / time block, the clip
+tag 0x9d389f4d and, in the spin, **HeavyObjectSpinRate** (HeroMeleeConfig +0xd18) as the rate the spin clip goes to; **PerSpinIncrease** (+0xd1c) is added per loop,
+**MaxSpins** (+0xd24) ends the spin, **MaxTimeBetweenPresses** (+0xd28) ends it after a loop without a press, **PerSpinData** (+0xd30, count +0xd38) gives the throw's
+multipliers by the loops done. DefaultSpinRate (+0xd14) is the other sizes'. MaxSpinRate (+0xd20) is not read by the ported phase functions. The install: 1.66 / 1.66, 3
+spins, entries x1 / x1.5 / x2 kinetic; PerSpinIncrease 0.33 and MaxTimeBetweenPresses 0.4 are the type's defaults (the exe's constructors, tests/wam wam_type_defaults).
+
+### Tests and numbers (60 Hz, the hero's real graph and the install's config; no take to compare with)
+- `tools/capped.sh build/tests/host/webwhip_host data/recordings tests/testset.txt data/anim/graph ~/Games/MSM2`: ok.
+  - The armed whip is unchanged: dev/whip-4's three whips 130 / 129 / 125 frames (yank 11 / 12 / 9, throw 119 / 117 / 116), released 41 / 41 / 37, struck 52 / 52 / 43,
+    words and windows equal to the takes as before.
+  - Car (half 2.3 m, 8 m away), the button held: 304 frames; phases 0 .. 4: 23 / 59 / 18 / 62 / 142 frames; classes WebSling, WebSling_Spin_Prepare, WebSling_Spin_Yank,
+    WebSling_Spin_Spin x3, WebSling_Spin_Throw; the yank begins 1.367 s after the request (the WebSling clip, then the prepare clip run at 1.5 to end with the 1 s hold);
+    the hit test in frame 82 (the yank's first); spins 3, the spin clip's rate 2.32 at its end; released in frame 198 = the first with the throw clip past +0x348 (0.6 s);
+    thrown at 84.00 m/s along the aim, 13.8 m/s of it up (42 x kinetic 2 = PerSpinData's last entry); 116 moves, one a frame; its near side never under 2.50 m from the
+    hero, its bearing equal to the web end's, 2.07 turns round him; the spin handed to it capped at 12 rad/s; one throw call, no drop; the hero's facing at the release (1, 0, 0) = the aim.
+  - The same car, the button let go 0.3 s after the hold: spins 1, the spin 24 frames (MaxTimeBetweenPresses), thrown at 55.68 m/s (kinetic 1.326, between entries 0 and 1 by the loop's progress), 1.06 turns.
+  - Tank size (half 4.0 m): the same phases (yank 24 frames at 12 m), near side 2.50 m off the hero (its centre at 6.5 m), underside over the ground, 84 m/s.
+  - Helicopter size (half 9.0 m): yank 36 frames at 20 m, near side 2.50 m off (centre 11.5 m), 84 m/s.
+  - The button let go 0.4 s in (inside the hold): the state ends itself after 62 frames (clip 0x5dd3587e), nothing taken, moved or thrown.
+  - Unarmed ped, the button held: 213 frames; phases 2 / 3 / 4: 9 / 62 / 142; the hit test in the entry frame; the ped told 39908058, 74e2cb33, 5f20b9f2 in order,
+    placed 107 times (every frame to the release, its chest on the web end), thrown once along the aim; none of the whip's calls.
+  - A hand-back in the spin drops the vehicle (one carryDrop, no throw).
+- `tools/capped.sh build/tests/host/enemy_host data/anim/graph ~/Games/MSM2 data/gta/tuning/react_hunter.twam`: PASS, 32 checks (12 new): the carried ped is the bot's and where
+  it is placed for 90 frames, the react graph's BotReactAttachedToWebNodeDef is its reaction, it shows `react_carry_idle` (the bake has no WebSling_Spin_* for the hunter),
+  at the throw the ragdoll takes it with (19.92, 1.74, 0.00) m/s = the fly back's 20 m/s at 5 degrees along the throw direction, one hit; carryAbort gives it back unhit.
+- Builds: the whole host tree (`ninja -C build -j 6`) and the mingw plugin (TrevorSwing, TrevorSwingCore: 0 errors).
+
+### MSM2's and ours
+| | MSM2's (the ported state, or read from the exe / the install) | ours |
+|---|---|---|
+| vehicle: that it can be thrown | - | all of it (AGENTS.md: "the same spin on ... vehicles including tanks helicopters"); a vehicle is given the state as a MeleeInteractable of Size kLarge |
+| vehicle: the hero | the request's data (HTM +0x270, read not ported), the five phases, the 1 s hold, the clips and their rates, the spin's count and rates, the release frame, the kinetic multiplier, the turn to the throw | the input (Y on the ground, a vehicle in the camera's 20 degree cone within 45 m, no ped for the line); the throw vector = the camera's heading; the Local's two words written by the host; 0x129a670 read without an oracle; the button down as the spin's press |
+| vehicle: on the web | the hit test's frame, the web end as the place | the path (whipcarry.h): the ease in, the radius half size + 2.5 m, the height, the velocity following, the capped spin |
+| vehicle: the throw and the impact | the direction word, the multiplier | 42 m/s x the multiplier, the pitch, the wreck, the fuse of a weakened one, what it hits (GTA's physics) |
+| unarmed ped | the hero's state as MSM2 runs it on a bot (kind 0x1d: the bot block, the bot clip variant, phases 2 / 3 / 4), the react graph's node and its fly back (20 m/s at 5 degrees) | **by the user's choice, 2026-10-12: "real spin, ours on msm animation"**: the target's side. The request without the skill and on Y + RB; the ped's path on the web end; its pose (React_Carry_Idle until its WebSling_Spin_* classes are baked); the flight as GTA's ragdoll; the lethal hit. Y without RB stays the kick throw |
+| armed ped | unchanged (round ten's table) | unchanged |
+
+Release-friendly: every MSM2 value is read from the install at run time (LoadWebWhipPerk: YankThrowSpinData, the three HeroYankData blocks, YankHoldDuration_LargeThrowables;
+the react node and its fly back from react_hunter.twam as before); the type defaults of the two fields the install leaves out are constants with their source; no table
+from recordings; no new paths.
+
+### For the lead in GTA (never run)
+Before: the hero's clips WebSling (c4e9885e), WebSling_Spin_Prepare, _Yank, _Spin, _Throw and websling_toss_fail (5dd3587e, the cut hold) must be in the GTA bake
+(data/anim/graph/peter_clips.tsv lists all six in trevorswing@class4; whether the dictionary in the game has them was not checked); the hunter's WebSling_Spin_Yank / WebSling_Spin_Spin are not baked (`anim/bake_classes.py --actor
+hunter`): until then the carried ped shows React_Carry_Idle.
+- A car: stand 6 .. 10 m from a parked car on flat ground, no ped near the camera's line, look at it, press and HOLD Y. Look for: Trevor shoots a web (0.4 s), winds up
+  for about a second (the prepare clip), the car leaves the ground in the yank and comes to about 5 m from him at 1 .. 2 m height, he turns on the spot and the car
+  goes round him twice, faster each time, then he throws: the car leaves along the camera's heading at about 80 m/s, a little upward, wrecked. Let Y go right after
+  the wind-up: under one turn and a throw at about 55 m/s. Let Y go inside the first second: he drops the web and nothing moves. A white line (STAND-IN) from his right
+  hand to the car while it is carried. `gta/harness/spin_check.py --vehicle blista` does the held case and counts `throws` (not run since its rewrite).
+- A tank (rhino): the same from 12 .. 15 m: it must circle with its near side 2.5 m from him (centre about 7 m out) and not touch him; watch GTA's physics on the
+  ground under it (the path does not test the ground beyond the height) and whether SET_ENTITY_VELOCITY carries its mass every frame.
+- A helicopter (parked, rotor off first; then one in the air inside 45 m): its centre about 10 m out; the tangential speed at the spin's top rate is over 100 m/s, so
+  look for it tearing through things and for the blades.
+- An unarmed ped: 4 .. 8 m away, press and hold Y and hold RB with it (RB must be down when the line fire asks for the yank: hold both from the start, Y a moment first; RB
+  first fires the web shooter instead). Look for: the line, the ped pulled off its feet onto the web within 0.15 s, swung round Trevor twice in the held pose, thrown along the camera's
+  heading as a ragdoll at 20 m/s and dead. Y alone: the kick throw as before. An armed ped: the whip as before, with or without RB.
+- Things to expect wrong first: the ped's facing and height on the web end (its feet 1.1 m under it), the vehicle's orientation (it only spins about up), a vehicle
+  that is not in GtaWorld's frame (far or asleep) still answers `carryable` through its entity handle, and any Y tap with a vehicle in view now plays a 1 s
+  web-and-let-go (phase 0) where nothing played before.
+
+### NOT DONE, in order of effect
+1. Nothing ran in a game; the GTA side (CrossGame::carry*, GtaWorld's six calls, the ground hook, the RB case) is compiled for the plugin only.
+2. No MSM2 reference exists for either move: kind 0x1d needs a save with the WebThrow skill, the object throw a fight.py step with LB + RB (plans in docs/re/web-yank.md).
+   Until then: the spin count's first frame (the host's graph counts one loop on the spin's first frame), 0x129a670's reading and the Local's +0x388 / +0x37c are UNVERIFIED.
+3. HTM +0x270 (0x110dd50) and 0x129a670 are read, not ported: no oracle. The request's data is built through the ported kind-0x1d branch with the two words set after.
+4. The bot's side of kind 0x1d (BotStateWebYankAndThrow, BehaviorWebYankAttached, the WebAttachedMotion's path, BotStateFlung's flight) is not ported: by the user's
+   choice the target's side is ours.
+5. The web line of the carried vehicle is a drawn line, only from the hit test on (not in the line and prepare phases); the state's own line events are not drawn for
+   any of the three targets. No sound, no camera, no rumble of the state.
+6. The web throw from the air (HeroStateWebYankAndThrowDown) and loose objects (props) are not requested; the vehicle's occupants are GTA's.
+7. gta/harness/spin_check.py was rewritten for the new input and not run.

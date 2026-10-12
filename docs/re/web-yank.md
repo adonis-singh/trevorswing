@@ -237,7 +237,7 @@ virtuals 0x12a7930 calls (+0xd0 0x12991d0 and the phase functions it reaches, +0
 |---|---|---|
 | OnEnter 0x1298330 (after the base's 0x12a4f70) | locations 0x1161030 / 0x1160180 / 0x11602a0 (the WebLineLocation of the target), Entity 0x28a8970 of the target id (+0x308), components **MeleeInteractable 0xae90a30** and **ShotBase 0xc241da0** of the target, SturdyPerk 0x1595e50 and ThrowingMomentumPerk 0xb6b8110 (0x1598cc0) on the hero, the stance 0xfbbe60 / 0xfb8c80, two handles 0x29bd7b0 -> 0x1160220 / 0x1161030, a message handler registered with 0x29b9ef0 | the target entity |
 | vf21 0x1298c00 (ported) | the perk: yank clip +0x2d4 (WebSling_Spin_Yank_Whip 0x58ca5330 from 0x15a08f0, else 0x39908058), throw clip +0x354 (WebSling_Spin_Throw_Whip 0x1987511d from 0x15a08b0, else 0x5f20b9f2), rate +0x37c (0x15a0890) when the throw override is absent, speed +0x378 (0x15a0910) else the hero config +0xc10 / 0xc28 / 0xc40 by flag, intro class +0x2d0 0x47a89bf8 / 0xc4e9885e by +0x2ed bit 1, +0x384 0x20f58fe3, +0x388 0x74e2cb33 | the hero's instance |
-| vf22 0x1298e20 (ported) | the anim graph's flags +0x74 (bit 8 off, bit 2 on); the graph variable 0xb1486cf6 = 0x40db7c52 when the target has the component 0xad6ec60, else 0x9d389f4d when flag bit 3 (airborne), else 0x18c9caa8: **the spin / throw variant selector**; the message **HeroWebYankAndThrowIntroEvent 0xd9a79ac8** (0x2a3eea0: .data 0xbb51c20, the hero id, the target id at +0x138); then the base's 0x12a76f0 / 0x12a6fe0 and a tail to vf +0x110 (+0x2ec bit 1), 0x129aa50 (flag bit 2) or vf +0x118 | hero graph, event bus |
+| vf22 0x1298e20 (ported) | the anim graph's flags +0x74 (bit 8 off, bit 2 on); the graph variable 0xb1486cf6 = 0x40db7c52 when the target has the component 0xad6ec60 (a Bot), else 0x9d389f4d when flag bit 3 (the target's MeleeInteractable is Size kLarge: "Round eleven"), else 0x18c9caa8: **the spin / throw variant selector**; the message **HeroWebYankAndThrowIntroEvent 0xd9a79ac8** (0x2a3eea0: .data 0xbb51c20, the hero id, the target id at +0x138); then the base's 0x12a76f0 / 0x12a6fe0 and a tail to vf +0x110 (+0x2ec bit 1), 0x129aa50 (flag bit 2) or vf +0x118 | hero graph, event bus |
 | every frame, processor batch 0x1299db0 -> 0x129b110 | HeroButtonCache reads of kWebYankSpecial 0x6f08475b and kWebYankBot 0xb513d2d6 (0x1056430, with 0x381260's table hash): the held-button gates; 0x28a8970 (the target), 0x11606f0 (location), 0x1047b30 / 0x1047870 (the hero's WAM user) | the buttons |
 | every frame, Local batch 0x12a3920 | finds the processor component (0xb240010) on the actor and copies its phase byte +0x2fc into the Local's +0x410 (0x3676910 on a change); phase 3: after 0.04 s in the phase 0x17f7f60(.data 0x9a84050, actor, 8, 0) (an effect stop); phases 4 / 5: flag +0x412 bit 0 -> 0x17f98f0(.., 8) + vf +0x98(1); then 0x12a9050 (below); phase 4 after 1.0 s in it: 0x10478d0 / 0x1047850 on [[cache]+0x128] (the WAM target release) | the phase machine |
 | every frame, Local batch 0x12a3ae0 -> 0x12a91e0 | State_TimeInState, StateDriver_TimeSinceMessage 0x3678de0, the message field 0xbcb74ebf "Direction" written (0x3505730) and sent (0x3678e20) | the target's messages |
@@ -394,3 +394,93 @@ The ped itself is not touched: no function of its bot ran. `YankAndThrowSecondar
 Y held on an armed ped: the ped stands still while Trevor spins (it turns about in MSM2; ours does not), the weapon leaves the ped's hand in the first frame, hovers over his head, follows his right hand's web through the throw
 clip and flies at the ped as the clip passes 0.237 s (about 0.2 s after the slow motion ends), the ped is flung away from Trevor along the line and dies; the prop drops. A video of a real whip is missing (no take with video):
 `MSM2_OWNER=<you> harness/fight.py dev/whip-5 --plan x@0.4*1,wait:2,whip,wait:6,whip,wait:6 --save peter_motorpool --video --spec <the specs of dev/whip-4's session.json>` records two whips with the screen (the plan of dev/whip-4 with `--video`).
+
+
+## Round eleven: the spin on people and vehicles (2026-10-12; the exe, the install, dev/whip-5)
+
+Marks as in round ten: [exe], [install], [take], [inferred]; [ours] is the host's own. Nothing here ran in a game.
+
+### What Y held + RB does on an UNARMED enemy [take dev/whip-5, exe]
+dev/whip-5 (video.mkv, four `whip` steps at video 15.1 / 25.1 / 35.0 / 45.6 s on unarmed and shield hunters, record frames 3816 / 4411 / 5007 / 5638):
+- Whips 1, 2 and 4: HeroStateWebLineFire (3850 / 4471 / 5672), 50 frames later HTM +0x268 with **kind 0x5c, flags 3** and HeroStateWebYankGeneric (3900 / 4521 / 5722): the
+  plain pull. ww_weapon (0x69a910) answered 0 on every call (no droppable weapon), the Generic Local's 0x1460560 answered 0 in the frame after each entry (no whip, no web
+  throw), BotStateWebYank ran from 14 frames after the entry (3914 / 4535 / 5736). The video: the green line goes out to a hunter, he is dragged to Peter's feet, nothing
+  is spun or thrown; in whips 2 and 4 Peter is hit out of the pull after 62 / 55 frames (HitReact), in whip 1 the state ends by itself after 88 frames (AlertedIdle).
+  Whip 3: the line fire at 5040 is cut by a HitReact 13 frames later (Peter is knocked onto the bonnet of a truck in the video).
+- During the line fires of whips 2 and 4 the reaction record was also asked with kind 0x26 (the kick throw's) and found, yet the request was 0x5c: in dev/yank-1, with Y
+  alone, the same close target got 0x26. [inferred] RB pressed in the line fire is what turns the kick throw into the Generic, the door to the whip (0x13) and the web throw (0x1d).
+- So MSM2 has three answers to a held Y on an unarmed enemy: 0x26 the kick throw (hosted), 0x5c the pull (ported, not hosted), and **0x1d**, the pull followed one frame later by
+  HeroStateWebYankAndThrow with the enemy as the thing on the web. Only 0x1d swings an enemy round and throws him: it is "the spin on people". No take has it.
+
+### Kind 0x1d [exe]
+0x1460560 (the Generic Local's CheckTransitions 0x12b2490 calls it one frame after a kind-0x5c entry): 0x1d when the hero has the component **WebThrowEnemiesPerk** (0xb6b9af0, the
+skill WebThrow), the object 0x1460b40 finds for the pair has a bit of 0x10000401 in its flags (+0x108 | +0x10c) or is absent, 0xfb94e0(.., 10) and the target's HitReactGame accepts a packet of kind 0x1d (0x145fcf0); then
+0x25 by other flags; 0x13 (the whip) only with .data 0xb23f385. The request is HTM +0x268 with kind 0x1d, **flags 2** (the line attached), and the ported TransitionWebYank takes
+HeroStateWebYankAndThrow when the reaction record is a throw (AR_WebThrow / BotReactAttachedToWebNodeDef 0x1111a067). The saves of the takes do not own the skill.
+
+### One state, three kinds of target [exe: the ports, read again for what they branch on]
+| | the whip's weapon (kind 0x13) | a throwable object | a bot (kind 0x1d) |
+|---|---|---|---|
+| requested by | HTM +0x268, flags 0x42 | **HTM +0x270 0x110dd50** (slot 78: the L1 + R1 target 0x10481a0(.., 5, 1); a MeleeInteractable on the ground: this state, in the air AndThrowDown; a pickup: the Enviro states) with the constructor's data, the location on the entity, +0x84 0, +0x88 the hold 0x11377e0 | HTM +0x268, flags 2 |
+| line attached at the entry (data +0x7d bit 0 -> +0x2ec bit 1 clear) | yes | **no**: the state resets to phase 0 and fires the line itself (clip +0x2d0, WebSling 0xc4e9885e) | yes |
+| +0x39d bit 1 (data +0x7d bit 2, from flags 0x40) | set: the yank goes straight to the throw | clear: **the spin phase** | clear: the spin phase |
+| target test | MeleeInteractable 0xae90a30 | MeleeInteractable; its +0x80 is MeleeInteractablePrius **Size** (enum 0x32b52f24: kStandard 0, kStandardWithPreparation 1, kLarge 2): 1 -> +0x39c bit 2 (the prepare phase), 2 -> bits 2 and 3 | Bot 0xad6ec60 -> +0x2ed bit 1 |
+| config block (HeroMeleeConfig) | YankThrowData +0xc00 (or YankThrowFastData +0xc18 with a ShotBase) | YankThrowData | **YankThrowBotData** +0xc30 |
+| clip variant tag 0xb1486cf6 | 0x18c9caa8 | 0x9d389f4d for kLarge | 0x40db7c52 |
+| hit test 0x1299360 | MiStart on the weapon (0xb00530) | MiStart on the object | the reaction 0xbe0df0(target, kind, hero) and a **BotWebAttachedMarker** (0xad92610: +0x48 the hero, +0x50 the hero's spin clip class, +0x54 the yank duration) |
+
+The hold (0x11377e0, data +0x88 -> +0x358): HeroMeleeConfig YankHoldDuration_Bot (+0x704) for a bot, the MeleeInteractable's OverrideYankHoldDuration (+0xf8) else
+YankHoldDuration_LargeThrowables (+0x6fc) for Size != 0 else YankHoldDuration_Throwables (+0x6f8), YankHoldDuration_Enviros (+0x700) for a pickup. [install] 0.3, 1.0, 0.2,
+0.4 s. 0x129b110 counts the time a yank button stays down (+0x35c) against it into +0x360; let go before it is full: -1 and the state ends itself (0x1299c90, clip 0x5dd3587e).
+
+### The phases of the spin kinds [exe: port/state/web_yank_and_throw_phase.cpp, oracle-checked in round six]
+0 (not attached only): the WebSling clip; when it has ended the prepare phase (+0x39c bit 2) or the yank. 1: WebSling_Spin_Prepare (0x20f58fe3) at a rate that ends it with
+the hold (clip length over the hold's rest, at most .data 0x99e80a0 = 1.5). 2: WebSling_Spin_Yank (0x39908058) at a rate that ends it with the yank duration (0x129a2d0: the
+data's distance / time block, +0x330 = 2 .. 20 m, 0.3 .. 0.9 s for kLarge, +0x320 = 5 .. 30 m, 0.3 .. 0.6 s else, times YankDurationScale); the line events' hit test falls in
+its first frame. 3 (0x129ab90 / 0x129b420): WebSling_Spin_Spin (0x74e2cb33) again and again: the rate +0x364 moves at 5 / s (.data 0x99e80a4) to +0x368, which starts as
+**HeavyObjectSpinRate** (+0xd18) when +0x39c bit 3 (Size kLarge) and **DefaultSpinRate** (+0xd14) else and gains **PerSpinIncrease** (+0xd1c) at every loop; +0x38c counts the
+loops, +0x390 is the progress in the loop, +0x394 the time since kWebYankBot (or its alternate) was last pressed; it goes to the throw when the count reaches **MaxSpins**
+(+0xd24; 1 when +0x39c bit 7 is clear, which only a YankForcedTarget on the target does), or after a first loop when no press came within **MaxTimeBetweenPresses** (+0xd28).
+**MaxSpinRate (+0xd20) is not read by the state** (no reference in the ported phase functions). 4: WebSling_Spin_Throw (0x5f20b9f2); the release when its time passes its
+0xa166aa82 event (+0x348: 0.6 s in the unperked clip), where 0x129a0f0 (ported) writes the FlybackReactionMod from the PerSpinData entries of the count before and the
+count now, mixed by +0x390, and a MeleeInteractable is launched along the vector +0x314 (0xaffd00) or at the entity +0x30c (0xaffda0).
+- HeroYankAndThrowSpinData (HeroMeleeConfig +0xd08; data/re/reflect.tsv): +8 DefaultSpinDamage, +0xc DefaultSpinRate, +0x10 HeavyObjectSpinRate, +0x14 PerSpinIncrease,
+  +0x18 MaxSpinRate, +0x1c MaxSpins, +0x20 MaxTimeBetweenPresses, +0x28 PerSpinData. [install] 5, 1.66, 1.66, -, 3, 3, -; the two it leaves out are the type's own
+  defaults, 0.33 and 0.4 ([exe] the constructors run by tests/wam wam_type_defaults: 5, 1.5, 1, 0.33, 3, 3, 0.4; a PerSpinData entry: 1, 1, 1).
+- The throw vector +0x314 starts as the direction to the target at the entry and is set by the message HeroStateWebYankAndThrowTargetAction (0x12989c0: fields 0x98554e8c
+  the entity +0x30c, 0x4b3b1694 the vector, 0x82665f99 +0x310); who sends it (the hero's throw targeting) is not read. 0x129a670 (read: the angle about up from the hero's
+  facing to +0x314 by 0x3127b50, taken the long way round from pi - pi/4 on for the kinds that spin) is what the Local's update turns the hero by through the throw clip; the
+  Local's own +0x388 / +0x37c (the facing it ends with and the clip time of the turn's end) come by a message whose writer is not read either.
+- [host run, not MSM2] On the host's graph the count +0x38c is already 1 in the first frame of the spin (the yank clip, run to end exactly with the phase, is still an active
+  ended instance in that advance, which is what the ported graph's completion mask 0x28d4560 counts): with the button down the spin clip plays two full loops before
+  MaxSpins = 3 is reached, and with it up the throw comes MaxTimeBetweenPresses after the yank. With MaxSpins 1 that reading gives no spin loop at all and PerSpinData
+  entry 0 exactly, which fits "0 is for pre-upgrade"; whether MSM2's graph answers the same in that frame needs a take.
+
+### The bot's side of kind 0x1d [exe, install: the hunter's react graph; never recorded]
+The hunter's graph (Enm_kraven_melee_reacts) has one BotReactAttachedToWebNodeDef: DefaultDriverName empty, **MatchSourceAnim on**, HeightOffset 0, RadialOffset 0,
+DamageWhileAttached on with amount 0, OnThrowAway -> the BotReactFlyBackNodeDef "YankedWhileWebbed" (FlightDriver React_WebSling_Spin_Throw, BaseDirectionType 6,
+FlybackModifiedDirectionSpeedBased: OutgoingSpeed 20, OutgoingSpeedMax -1, OutgoingPitch 5, FlightGravity -12, FlightDrag -0.2; DamageOnLand 10), OnThrowDown -> a skill
+check, OnAbort unconnected. The hunter's anim graph has **WebSling_Spin_Yank and WebSling_Spin_Spin under the hero's own class hashes** (0x39908058, 0x74e2cb33): [inferred]
+MatchSourceAnim plays the bot's class of the hero's clip, which the marker's +0x50 names. BotStateWebYankAndThrow (0xad859f0), BehaviorWebYankAttached (0xad892b0) and the
+WebAttachedMotion's path are not ported. The fly back's speed is not scaled by the FlybackReactionMod here: OutgoingSpeedMax ("when damage sets a KineticMultiplier, we'll
+lerp between the default value and the max value") is -1. Round ten's "the kinetic multiplier scales the fly back's speed" is therefore a lerp to a node's max where it has one.
+
+### On the host (round eleven)
+`HostWebWhip::requestObject(entity)` (gta/plugin/src/msm2host/webwhip.cpp) runs the same ported state for what `World::carryable` answers:
+| | MSM2's (exact: the ported state; or read) | ours |
+|---|---|---|
+| a vehicle: the request | the data HTM +0x270 builds for a MeleeInteractable (read from 0x110dd50, not ported: the ported kind-0x1d branch's data with the two words 0x270 sets), Size kLarge: phases 0 to 4, the hold YankHoldDuration_LargeThrowables read from the install, the heavy tag and durations, HeavyObjectSpinRate | that a vehicle is a large throwable at all; the input: Y on the ground with no ped for the line and a vehicle within 45 m and 20 degrees of the camera (CrossGame::aimedVehicle), where MSM2 uses L1 + R1 and its ranged target |
+| an unarmed ped: the request | kind 0x1d through the ported HTM +0x268 with a throw record, the ped a Bot (YankThrowBotData, tag 0x40db7c52), the line the line fire's | by the user's choice (2026-10-12: "real spin, ours on msm animation"): Y with RB down, without the skill test and without the Generic's frame; the reaction record is answered, not asked of a react graph |
+| the hero | every clip, rate, phase, the spin's count and rates from the install's config, the release frame, the FlybackReactionMod (0x129a0f0), the turn to the throw vector by the Local's update | the throw vector is the camera's heading each frame (the TargetAction's sender is not ported); the Local's +0x388 / +0x37c are written from the processor's vector and +0x348; 0x129a670 is read, not oracle-checked; the button down counts as the spin's press; the perk's fast throw press (kMelee) is not hosted |
+| the target on the web | the hit test's frame; the pose's igLoc_RT_webEnd as the place (the whip's takes) | all of the path (whipcarry.h): the ease over the yank duration, the push out to half size + 2.5 m and up to half height + 0.8 m, a ped's feet 1.1 m under the web end facing the hero, the vehicle moved by velocity with a capped spin |
+| the throw of a vehicle | the direction (the state's +0x314), the kinetic multiplier (PerSpinData by the loops done) | 42 m/s times the multiplier, 0.165 rad up; engine and body health 0 as it leaves; a weakened one explodes at its landing (CrossGame's fuse); what it hits is GTA's physics |
+| the throw of a ped | the fly back of the react node's OnThrowAway: 20 m/s at 5 degrees along the throw vector | GTA's ragdoll flies it (BotStateFlung not ported: gravity 12, drag 0.2 and the flight driver are not applied); the hit's lethal damage: the final blow |
+| the ped's pose on the web | its own class of the hero's clip (MatchSourceAnim) when the hunter's graph and bake have it | the bake of 2026-10-12 has neither WebSling_Spin_Yank nor WebSling_Spin_Spin for the hunter: until then React_Carry_Idle, a held pose of the hunter's graph (our choice) |
+
+### The takes that are missing
+- Kind 0x1d: a save that owns WebThrow (data/re/skilltree.txt r3c4: WebThrowEnemiesPerk, after WebWhip): `MSM2_OWNER=<you> harness/fight.py dev/webthrow-1 --plan x@0.4*1,wait:2,whip,wait:6,whip,wait:6 --save <that save> --video --spec <dev/whip-5's specs>`
+  (the `whip` step is Y held with RB 0.9 s in; wygl_whip_kind's post rax must read 0x1d, wat_* then record the spin phase: wat_p_cfg, wat_p_pressed, wat_p_wam fire only there),
+  plus hooks on the bot: BotStateWebYankAndThrow's slots (bwat_vf10 / vf12 / vf14 are in web_whip2.spec), the marker's creation (0x28a42c0 with callers 1299360-1299810), wam_a
+  on the bot and the react pick 0x4c58c0.
+- An object (HTM +0x270): fight.py has no step for it; one that holds LB + RB 1.6 s facing a throwable (`live(buttons=B["LB"] | B["RB"])`), with a hook on 0x110dd50 (pre regs, the data at [rsp+0x30] after
+  the call) and the wat_* hooks; it would also settle the spin count's first frame.

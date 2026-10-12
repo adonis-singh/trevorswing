@@ -22,7 +22,8 @@ if(NOT CMAKE_CROSSCOMPILING)
   target_link_libraries(melee_manager_host PRIVATE tse_traversal)
   add_test(NAME melee_manager_host COMMAND melee_manager_host ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
                                            ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_mover.tmv)
-  # The Web Whip's state pair (webwhip.cpp) over a fake World with the hero's real graph and the skill's config, against the whips of dev/whip-2 .. whip-4 (webwhip_host.cpp).
+  # The Web Whip's state pair (webwhip.cpp) over a fake World with the hero's real graph and the skill's config, against the whips of dev/whip-2 .. whip-4, and the web
+  # throw of a vehicle and of an unarmed ped (webwhip_host.cpp).
   add_executable(webwhip_host webwhip_host.cpp)
   target_include_directories(webwhip_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(webwhip_host PRIVATE tse_traversal tsrec)

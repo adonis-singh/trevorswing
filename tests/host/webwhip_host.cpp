@@ -20,6 +20,11 @@
 // Reported, not checked: the take's time-scale window (the hit pause) relative to the entry. +0x2a4 / +0x2a8 at the throw's start are checked, but 0x11609d0 is INFERRED (the clip's
 // StopWebLineEvent time), which the three takes' throw clip fit.
 // Also run: the unarmed ped (no request) and a hand-back in the middle of the state.
+// The web throw (HostWebWhip::requestObject; no take has it): a car, a tank and a helicopter sized vehicle and an unarmed ped through the state's own flow at 60 Hz, the hero
+// turned by the facing the Local hands the mover: the phases (a vehicle: the line 0, the prepare clip with the install's hold 1, the yank 2, the spin 3, the throw 4; a ped:
+// 2, 3, 4), the spin loops for the button held and let go, the hit test's frame, the target's place every frame against the pose's web end (bearing, clearance from the hero,
+// height), the turns round the hero, the release frame against +0x348, the throw's velocity against the kinetic multiplier of the install's PerSpinData, one throw call,
+// the classes the ped is told, the hero's facing at the release against the aim, a hold cut short and a hand-back.
 // Usage: webwhip_host <recordings dir> <test set file> <anim graph dir> <MSM2 install> [session ...]
 #include <algorithm>
 #include <array>
@@ -821,9 +826,9 @@ int main(int argc, char** argv) {
                 swing.frameStart(f.dt);
                 host.step(f);
             }
-            check(host.active() && host.carriedEntity() == 9, "the vehicle is on the web in the spin");
+            check(host.active() && w.carryTakes == 1 && !w.carryMoves.empty(), "the vehicle is on the web in the spin");
             host.drop(f);
-            check(w.carryDrops == 1 && w.carryThrows == 0 && host.carriedEntity() == 0, "a hand-back drops the carried vehicle");
+            check(w.carryDrops == 1 && w.carryThrows == 0 && !host.active(), "a hand-back drops the carried vehicle");
         }
     } catch (const std::exception& e) {
         check(false, std::string("the web throw threw: ") + e.what());

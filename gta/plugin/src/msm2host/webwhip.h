@@ -116,8 +116,6 @@ public:
     bool request(const WebWhipFrame& f, int ped);
     // The web throw's request on what World::carryable answers for the entity: an unarmed ped (kind 0x1d) or a vehicle (HTM +0x270's request for a large throwable).
     bool requestObject(const WebWhipFrame& f, int entity);
-    // The vehicle on the web now (0: none), for the host's drawn line.
-    int carriedEntity() const;
     void enter(const WebWhipFrame& f);
     // CheckTransitions 0x12a2a90: true when it took a transition (through the hooks).
     bool check(const WebWhipFrame& f);

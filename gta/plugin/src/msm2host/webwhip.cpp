@@ -913,7 +913,6 @@ void HostWebWhip::reset() {
 }
 
 bool HostWebWhip::active() const { return m_->active; }
-int HostWebWhip::carriedEntity() const { return m_->active && m_->what == Impl::Target::Object && m_->carry.stage != WhipCarry::Stage::None && m_->carry.stage != WhipCarry::Stage::Thrown ? m_->ped : 0; }
 const HostWebWhip::Trace& HostWebWhip::trace() const { return m_->tr; }
 
 bool HostWebWhip::request(const WebWhipFrame& fr, int ped) {
