@@ -91,3 +91,17 @@ the hero's mover and the camera are not held (not looked at); the ped's tick use
 (0.06 .. 0.07 s) at the moment of contact: Peter's arm and the whole pose freeze, the ped's too when it is the move's synced victim (the wall combo's second and third hit), and both resume
 in the same frame; the camera is not held (not looked at). Peds hit by a single ground punch are not paused (only the hero is). A video with the exact frames of the freeze against
 dev/hitpause-1 (frames 3571 .. 3575 and 3979 .. 3984) is the check.
+
+## Lead review of round two, and the freeze live (2026-10-12)
+Rebased on main eef295b1a. Through tools/capped.sh: hit_pause_oracle 1,000,000 cases, 8,050,946 checks, 0 mismatches;
+hit_pause_replay on dev/hitpause-1 229 checks, 0; hit_pause_test, hit_pause_host, melee_manager_host, enemy_host,
+finisher_feel_host, takedown_press_host pass. One lead mutant (the tick's countdown adding instead of subtracting):
+caught by the oracle (146,807 mismatches) and by the replay (124).
+Live (plugin from this branch, clean plaza, `combat_check.py --peds 1 --presses 4 --gap 0.4 --survive`, sessions
+hp-20261012-213832 and -213847; data/scratch/claude/hp_live.py: runs of frames on which the hero's melee clip time
+does not step): the hero holds 3 frames in Combo_Ground_1 (phase 0.159), 4 in Combo_Ground_2 (0.264), 4 in
+Combo_Ground_3 (0.256) and 5 in the ender (0.255 / 0.378), in both sessions; before this branch a combo played
+straight through. The take's pauses are 0.06 s and 0.068 s: 4 and 4 .. 5 frames with the apply frame. The ped's
+sent clip phase stood still on 3 of the ender's 5 frames in one session and 2 of Combo_Ground_2's in the other (the
+script compares the ped's phase only while its clip stays the same: a reaction that starts at the hit is not
+counted). No fatal. Not looked at frame by frame in the video.
