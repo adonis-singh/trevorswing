@@ -127,6 +127,9 @@ DODGE_ENTRIES = (
                                         "DodgeGroundRageMode", "DodgeGroundHeroMJ")),
 )
 TRICK_CONFIG = "configs/hero/hero_trickconfig_peter.config"
+# and the Web Whip skill's clip overrides (gta/plugin/src/msm2host/webwhip.cpp LoadWebWhipPerk reads them at run time: the
+# perked yank / throw classes are named there, not by a constant in the code).
+WHIP_PERK_CONFIG = "configs/equipment/skill_web_whip_pitch.config"
 # Then, transitively, every layer-0 class a field of a clip event (anim/graph_data.py EVENT_TYPES: the events the
 # hosted states read) names in the clips a listed class's root reaches: HeroParkourTransitionEvent's land and outro
 # classes (JumpDodge's land request +0x64 Crawl_ToJump_Land, the sprint mount's exits), AllowIdleTransitionEvent's idle
@@ -397,7 +400,7 @@ def tuned_classes(stack, skip):
 
 
 def config_classes(stack, skip):
-    """Layer-0 classes DODGE_ENTRIES and TRICK_CONFIG name, except skip."""
+    """Layer-0 classes DODGE_ENTRIES, TRICK_CONFIG and WHIP_PERK_CONFIG name, except skip."""
     built = {n: bl.by_name[n][0] for bl in reversed(stack) for n in bl.by_name}
     dodge = parse_config(extract_by_name(DODGE_CONFIG), typed=False)["Content"]
     found = {dodge[e][f] for fields, entries in DODGE_ENTRIES for e in entries if e in dodge
@@ -413,6 +416,7 @@ def config_classes(stack, skip):
         elif isinstance(o, str):
             yield o
     found.update(strings(parse_config(extract_by_name(TRICK_CONFIG), typed=False)["Content"]))
+    found.update(strings(parse_config(extract_by_name(WHIP_PERK_CONFIG), typed=False)["Content"]))
     return sorted(n for n in found if n in built and built[n][12] == 0 and n not in skip)
 
 
