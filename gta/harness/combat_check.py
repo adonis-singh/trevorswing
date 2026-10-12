@@ -38,6 +38,7 @@ def main() -> None:
     ap.add_argument("--focus", type=float, default=0.0, help="focus added to the hero's bars before the presses (100 a bar; ctl focus)")
     ap.add_argument("--weaken", action="store_true", help="the spawned vehicle's engine health is set to 300 first (it explodes at its landing)")
     ap.add_argument("--jump", type=float, default=0.0, help="jump (A) this many seconds before each press (the air shot)")
+    ap.add_argument("--back", action="store_true", help="the peds stand with their backs to Trevor (the stealth takedown's unaware target)")
     ap.add_argument("--shot-gap", type=float, default=0.3, help="seconds between the contact sheet's frames")
     ap.add_argument("--shot-from", type=float, default=0.0, help="seconds after the first press the sheet starts")
     a = ap.parse_args()
@@ -58,8 +59,10 @@ def main() -> None:
     for i in range(a.peds):
         side = (i - (a.peds - 1) / 2) * 1.2 + a.side
         px, py = x + fx * a.dist - fy * side, y + fy * a.dist + fx * side
-        ped = g.send(f"spawn_ped {a.model} {px:.2f} {py:.2f} {z:.2f} {(float(st['heading']) + 180) % 360:.1f}", 60)
+        ped = g.send(f"spawn_ped {a.model} {px:.2f} {py:.2f} {z:.2f} {(float(st['heading']) + (0 if a.back else 180)) % 360:.1f}", 60)
         peds.append(g.parse(ped)["ped"])
+        if a.back:
+            g.send(f"native TASK_STAND_STILL v i:{peds[-1]} i:30000")
     veh = None
     if a.vehicle:
         veh = g.parse(g.send(f"spawn_vehicle {a.vehicle} {x + fx * 3.0:.2f} {y + fy * 3.0:.2f} {z:.2f} "
