@@ -9,6 +9,7 @@ endfunction()
 
 rt_oracle(rangedtarget_hero_oracle hero_oracle.cpp)
 rt_oracle(rangedtarget_limits_oracle limits_oracle.cpp)
+rt_oracle(rangedtarget_pipeline_oracle pipeline_oracle.cpp)
 rt_oracle(rangedtarget_query_build_oracle query_build_oracle.cpp)
 rt_oracle(rangedtarget_view_oracle view_oracle.cpp)
 rt_oracle(rangedtarget_stick_stage_oracle stick_stage_oracle.cpp)

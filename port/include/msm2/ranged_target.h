@@ -193,6 +193,9 @@ struct Engine {
   virtual int32_t JointOfSlot(uint64_t /*targetData*/, int32_t /*slot*/) { Unanswered(); } // 0x36a8880
   virtual const uint8_t* JointRecord(uint64_t /*targetData*/, uint8_t /*index*/) { Unanswered(); }  // 0x36a8730(targetData, index, 1): the joint record or null
   virtual const uint8_t* JointMatrix(const uint8_t* /*transform*/, uint32_t /*joint*/) { Unanswered(); }  // 0x2b15fe0: 0x40 bytes
+  // ---- the pipeline driver (0x10e5a40)
+  virtual void ReleaseTarget(uint64_t /*actor*/) { Unanswered(); }                        // 0xa96b90(actor, 6): the pipeline lets go of the suggested target
+  virtual uint32_t AimSlotHandle(uint64_t /*aim*/, int32_t /*slot*/) { Unanswered(); }    // *0x1048510(aim, out, slot, 0): the actor handle in the aim manager's slot
   virtual PoseEntry TableEntry40() { Unanswered(); }                                  // 0x2ce9b60(0x14c0bd340, out, 40): 12 bytes
 };
 
@@ -370,6 +373,15 @@ Vec3 NormalizeLength(const Vec3& v, float* length);
 void LimitStage(uint8_t* processor, float dt, Engine& engine);
 // 0x39c130: the world bounding sphere of an actor's transform block (null: (0, -1048576, 0, 0)).
 Vec4 ActorBounds(const uint8_t* transform);
+
+// The pipeline's stages as the driver calls them (processor, dt, engine): the real ones by default; a test may stub them.
+using PipelineStage = void (*)(uint8_t*, float, Engine&);
+struct PipelineStages {
+  PipelineStage hero, limits, candidates, stick, view, query, requests, screen, biases, picks;
+};
+const PipelineStages& DefaultStages();
+// 0x10e5a40: the per-frame pipeline (see pipeline.cpp). The collider is the object at cache +0x130; the aim manager at cache +0x128.
+void RunPipeline(uint8_t* processor, float dt, Engine& engine, const PipelineStages& stages = DefaultStages());
 
 // 0x10e5eb0: the occlusion pass (batch A through 0x10d83b0, after the update's 0x10e72b0 / 0x10e3bd0 / ... stages).
 void Occlusion(uint8_t* processor, Engine& engine);
