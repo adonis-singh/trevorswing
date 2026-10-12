@@ -132,6 +132,9 @@ public:
     void deliverDamage();
     // 0x10b81f0([cache+0x178]): the current move ends (the melee states' OnExit); removes the impact component.
     void endMove();
+    // A stealth takedown's begin / end (0x10f87d0 / 0x10f83c0, the melee manager's StartMove and hit window): the hero is invulnerable from
+    // the start to the hit window; true between them.
+    bool takedownActive() const { return takedown_; }
     const std::vector<WamHit>& hits() const { return hits_; }
     // The target picks (0xfc8320) of this frame's queries, for the plugin log: their number, the last one's query type
     // and kind, the halo A count it saw and the handle it picked.
@@ -223,7 +226,8 @@ private:
     std::vector<uint8_t> meleeCfg_;                  // the HeroMeleeConfig image the context's +0x18 points at
     msm2::wamtarget::MeleeConfig meleeConfig_{};     // its ranges and input accuracy for the target picker
     std::unordered_map<const void*, const uint8_t*> typeInfo_;  // def objects -> their type info (base chain)
-    std::vector<std::unique_ptr<uint8_t[]>> finisherStateTypes_;  // the finisher actions' stand-in HeroStateType objects
+    bool takedown_ = false;  // the takedown component's +0x15a0 bit 0 (HostWam::Melee::StealthTakedownStart / End)
+    std::vector<std::unique_ptr<uint8_t[]>> defaultStateTypes_;  // the default HeroStateType (Synced) of the actions that author none
     std::optional<CameraStart> cameraStart_;  // the last CombatCameraStart not yet taken
     std::vector<uint32_t> timeScaleClears_;   // the manager's TimeScaleClear channels not yet taken
     std::unique_ptr<Engine> engine_;

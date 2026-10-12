@@ -239,6 +239,8 @@ struct Output {
                                  // vehicles and objects in front of him (not MSM2's: it has no such targets)
     int32_t meleeTargets;        // its target count (-1: the handle is stale)
     uint32_t meleeState;         // its HeroStateType hash
+    bool heroInvulnerable = false;  // a stealth takedown runs (MSM2's takedown component sets the hero invulnerable, 0x10f87d0): GTA's damage to
+                                    // the hero is refunded (host.cpp), no MSM2 hit reaction
     uint32_t pickCalls, pickHalo, pickHandle;  // HostWam::PickLog
     int32_t pickType, pickKind;
     uint32_t wamPeds;            // the peds HostWam got this frame
@@ -301,6 +303,9 @@ struct WorldPed {
     float groundTime = 0;    // seconds on the ground (> 0), or minus the seconds in the air
     float health = 0;        // GTA's health (a ped is dead at kPedDeadHealth and below)
     uint32_t botFlags = 0;   // WAMTarget state bits of an MSM2-driven ped's reaction (World::pedBotState)
+    // Has noticed the hero: WAMTarget's kAwareOfHero 0x200000 (WAMIsTargetStealthableNode 0xfd8450 needs it clear). OURS: GTA peds have
+    // no MSM2 awareness, GtaWorld::pedAwareOfHero decides; true is the answer of a World that does not (the tests' default).
+    bool aware = true;
 };
 // GTA's ped health at which a ped is dead (peds run 100..200).
 constexpr float kPedDeadHealth = 100.0f;
