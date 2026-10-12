@@ -194,6 +194,7 @@ public:
     msm2::animgraph::Graph::RootPose rootFromStart() const override { return rootFromStart_; }
     msm2::Vec3 jointPosition(const msm2::animgraph::Instance& in, uint32_t hash) const override;
     std::optional<msm2::Mat4> posedJoint(uint32_t hash) const override;
+    std::optional<msm2::Mat4> posedLocator(uint32_t hash) const override;
     msm2::pose::Pose* ikPose() override { return pose_ ? &*pose_ : nullptr; }
     const msm2::pose::Rig& heroRig() const override { return rig_; }
     msm2::pose::Pose instancePose(const msm2::animgraph::Instance& in, float t) const override {

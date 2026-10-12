@@ -651,6 +651,40 @@ void HostEnemies::syncPreviewEnd(int ped) {
     }
 }
 
+// The web whip took the ped's weapon (HostWebWhip): in dev/whip-4 the ped does not move from the take until the weapon hits it (its bot states never ran), so the ped is the
+// host's and stays as it stands: a Waiting bot, GTA's AI off (World::takePed), nothing posed.
+void HostEnemies::weaponHold(int ped) {
+    if (!world_) throw std::logic_error("enemy: a weapon taken before the first enemy frame");
+    auto& b = bots_[ped];
+    if (!b) b = std::make_unique<Bot>(ped, anim_);
+    if (!b->taken) {
+        world_->takePed(ped);
+        b->sink = world_->pedClips(ped);
+        b->world = world_->pedMatrix(ped);
+        b->taken = true;
+    }
+}
+
+// The weapon hit the ped: the whip's final blow (one hit per enemy, the user's scope) and the fly back. MSM2 (dev/whip-4, the three whips): the strike is nine to ten frames after
+// the release; the ped turns about, flies away from the hero along the hero-to-ped line (6.6 m in 40 frames, its y a 0.5 m arc, its speed 10.7 m/s falling off to a stop in
+// about 80 frames) and lies there; which react node and damage packet MSM2 uses for a thrown weapon (the MeleeInteractable's impact event 0xafcf80 builds it) is not read.
+// STAND-IN, as syncEnd's fly back: GTA's ragdoll launched along dir with the take's launch speed (kStrikeSpeed, kStrikeLift) and the hit's lethal damage (World::hitPed).
+void HostEnemies::weaponStrike(int ped, const Vec3& dir) {
+    if (!world_) throw std::logic_error("enemy: a weapon strike before the first enemy frame");
+    constexpr float kStrikeSpeed = 10.7f, kStrikeLift = 3.5f;
+    world_->hitPed({ped, 100.0f, 0, 0.0f});
+    ++ragdolls_;
+    world_->releasePed(ped, true, Vec3{dir.x * kStrikeSpeed, kStrikeLift, dir.z * kStrikeSpeed});
+    bots_.erase(ped);
+}
+
+void HostEnemies::weaponRelease(int ped) {
+    const auto it = bots_.find(ped);
+    if (it == bots_.end() || it->second->phase != Bot::Phase::Waiting || !it->second->taken) return;
+    world_->releasePed(ped, false, Vec3{});
+    bots_.erase(it);
+}
+
 void HostEnemies::pause(int ped, float duration) {
     const auto it = bots_.find(ped);
     if (it != bots_.end() && duration > it->second->queuedShare) it->second->queuedShare = duration;

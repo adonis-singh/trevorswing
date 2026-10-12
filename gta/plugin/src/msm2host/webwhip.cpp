@@ -21,6 +21,7 @@
 #include "msm2/state_web_yank_virtuals.h"
 #include "ported.h"
 #include "webwhip_globals.h"
+#include "whipweapon.h"
 
 namespace msm2::state {
 // The message under construction (0x3133b60 buffer + class pointer): the Local's batches fill it, nothing sends it on the host.
@@ -79,6 +80,9 @@ struct HostWebWhip::Impl {
     uint8_t data[0xb4]{};
     const WebWhipFrame* f = nullptr;
     bool active = false, requested = false, armed = false, taken = false;
+    WhipWeapon weapon;
+    uint32_t weaponHandle = 0;
+    bool held = false;  // the ped is held for the weapon's strike (MeleeGuests::weaponHold)
     bool wamAttached = false;  // MiStart (the hit test) attaches the WebAttachedMotion to the target: the phase step of the entry frame runs before it
     int ped = 0;
     double entered = 0;
@@ -226,16 +230,55 @@ struct HostWebWhip::Impl {
         }
         st::TransitionWindowFill(window(), &clip, false);
     }
-    // The weapon leaves the ped's hand: it flies to the hero in the yank's time, spinning (STAND-IN for MSM2's WeaponDropHelper / BotStateWebYankAndThrow).
-    void takeWeapon(float duration) {
+    // The weapon leaves the ped's hand (the hit test's MiStart in the entry frame): the world's prop, moved by WhipWeapon from here; the ped is held where it stands until
+    // the weapon's strike (the takes: it does not move until then).
+    void takeWeapon(float) {
         if (taken) return;
         taken = true;
         wamAttached = true;
         tr.weaponFrame = tr.frames;
-        const Vec3 to{heroPos.x, heroPos.y + 1.2f, heroPos.z}, from{pedPos.x, pedPos.y + 1.0f, pedPos.z};
-        const float t = duration > 0.1f ? duration : 0.1f;
-        const Vec3 v{(to.x - from.x) / t, (to.y - from.y) / t + 4.9f * t, (to.z - from.z) / t};
-        f->world->disarmPed(ped, v, {0.0f, 25.0f, 0.0f});
+        const World::WeaponTaken w = f->world->takeWeapon(ped);
+        if (!w.taken) return;
+        weaponHandle = w.handle;
+        weapon.take(w.hand);
+        if (f->guests) f->guests->weaponHold(ped), held = true;
+    }
+    // The weapon's frame, after the state's step and the graph advance: the pose's right web end, the release (the throw clip's time past +0x348) and the ped's chest in.
+    void weaponStep() {
+        if (weapon.stage == WhipWeapon::Stage::None) return;
+        WhipWeapon::In in;
+        in.dt = f->dt;
+        in.hero = f->hero;
+        Mat4 end{};
+        if (const auto loc = f->anim->posedLocator(msm2::assets::NameHash("igLoc_RT_webEnd"))) {
+            end = msm2::Mul(*loc, f->hero);
+            in.webEnd = &end;
+        }
+        const float release = ld<float>(p.b, 0x348);
+        in.throwPhase = p.b[0x2fc] == 4;
+        in.released = in.throwPhase && release >= 0.0f && g().LayerTime(0) >= release;
+        if (!f->world->pedBone(ped, msm2::assets::NameHash("igLoc_chest"), &in.target)) in.target = {pedPos.x, pedPos.y + 1.1f, pedPos.z};
+        const bool wasFlying = weapon.stage == WhipWeapon::Stage::Flight;
+        const bool hit = weapon.step(in);
+        if (!wasFlying && weapon.stage == WhipWeapon::Stage::Flight && tr.releaseFrame < 0) tr.releaseFrame = tr.frames;
+        if (weaponHandle) f->world->placeWeapon(weaponHandle, weapon.matrix(f->hero));
+        if (!hit) return;
+        tr.strikeFrame = tr.frames;
+        Vec3 dir{weapon.vel.x, 0.0f, weapon.vel.z};
+        float l = std::sqrt(dir.x * dir.x + dir.z * dir.z);
+        if (l < 1e-4f) dir = {pedPos.x - heroPos.x, 0.0f, pedPos.z - heroPos.z}, l = std::sqrt(dir.x * dir.x + dir.z * dir.z);
+        dir = l > 1e-4f ? dir * (1.0f / l) : Vec3{0.0f, 0.0f, 1.0f};
+        if (weaponHandle) f->world->dropWeapon(weaponHandle, Vec3{dir.x * 3.0f, 2.0f, dir.z * 3.0f});  // the weapon bounces off the ped
+        if (f->guests) f->guests->weaponStrike(ped, dir);
+        held = false;
+    }
+    // The state ended (exit or a hand-back): a weapon still on the web falls where it is and the ped goes back to GTA.
+    void weaponEnd() {
+        if (weapon.stage != WhipWeapon::Stage::None && weapon.stage != WhipWeapon::Stage::Done && weaponHandle) f->world->dropWeapon(weaponHandle, Vec3{});
+        if (held && f->guests) f->guests->weaponRelease(ped);
+        held = false;
+        weapon = {};
+        weaponHandle = 0;
     }
     uint8_t* newLine() {
         uint8_t* b = lineObj[nextHandle % 4];
@@ -747,6 +790,9 @@ void HostWebWhip::enter(const WebWhipFrame& fr) {
     m.entered = fr.now;
     m.p = {};
     m.l = {};
+    m.weapon = {};
+    m.weaponHandle = 0;
+    m.held = false;
     std::memset(m.cache, 0, sizeof m.cache);
     const uint8_t* cache = m.cache;
     const uint8_t* actor = m.hero.rec;
@@ -787,6 +833,9 @@ void HostWebWhip::step(const WebWhipFrame& fr) {
     std::memcpy(w.window, m.l.b + 0x344, sizeof w.window);
     w.clipTime = m.g().LayerTime(0);
     m.tr.words.push_back(w);
+    m.weaponStep();
+    m.tr.weaponPos.push_back(m.weapon.pos);
+    m.tr.weaponStage.push_back(uint8_t(m.weapon.stage));
     m.tr.frames++;
 }
 
@@ -797,11 +846,16 @@ void HostWebWhip::exit(const WebWhipFrame& fr) {
     RunEnv re(m);
     st::AtlOnExit(m.l, m.gRun, re);
     st::AtOnExit(m.p, 0, pe);
+    m.weaponEnd();
     m.active = false;
 }
 
-void HostWebWhip::drop(const WebWhipFrame&) {
+void HostWebWhip::drop(const WebWhipFrame& fr) {
     Impl& m = *m_;
+    if (m.active) {
+        m.frameIn(fr);
+        m.weaponEnd();
+    }
     m.active = m.requested = false;
 }
 

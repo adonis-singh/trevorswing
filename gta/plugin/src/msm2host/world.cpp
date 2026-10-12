@@ -781,24 +781,47 @@ uint32_t GtaWorld::pedWeapon(int ped) {
     return w == kWeaponUnarmed ? 0 : w;
 }
 
-bool GtaWorld::disarmPed(int ped, const Vec3& velocity, const Vec3& spin) {
+// STAND-IN for MSM2's weapon grab (whipweapon.h): the weapon in the ped's hand is replaced by a free prop of its model that the host places each frame, collision
+// off, frozen (the real thing is a DroppedWeapon actor with a MeleeInteractable and a WebAttachedMotion, docs/re/web-yank.md "Round ten"). Without the model in
+// memory the weapon is gone from the hand and nothing is shown (handle 0).
+World::WeaponTaken GtaWorld::takeWeapon(int ped) {
     const Hash w = pedWeapon(ped);
-    if (!w) return false;
+    if (!w) return {};
     const Hash model = WEAPON::GET_WEAPONTYPE_MODEL(w);
     const Entity inHand = WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(ped, true);
     // The hand's position: the weapon object's when GTA has one, else the ped's right hand height.
-    GVec at = inHand ? g(ENTITY::GET_ENTITY_COORDS(inHand, true)) : g(ENTITY::GET_ENTITY_COORDS(ped, true));
+    const GVec at = inHand ? g(ENTITY::GET_ENTITY_COORDS(inHand, true)) : g(ENTITY::GET_ENTITY_COORDS(ped, true));
     WEAPON::REMOVE_ALL_PED_WEAPONS(ped, true);  // the ped has nothing else to draw
-    if (!model || !STREAMING::HAS_MODEL_LOADED(model)) return true;  // the prop's model is not in memory: the weapon is gone from the hand
+    WeaponTaken out;
+    out.taken = true;
+    out.hand = toMsm2(at);
+    if (!model || !STREAMING::HAS_MODEL_LOADED(model)) return out;
     Object prop = OBJECT::CREATE_OBJECT_NO_OFFSET(model, at.x, at.y, at.z, false, false, true, false);
-    if (!prop) return true;
+    if (!prop) return out;
+    ENTITY::SET_ENTITY_COLLISION(prop, false, false);
+    ENTITY::FREEZE_ENTITY_POSITION(prop, true);
+    out.handle = uint32_t(prop);
+    return out;
+}
+
+void GtaWorld::placeWeapon(uint32_t handle, const Mat4& m) {
+    const Object prop = Object(handle);
+    if (!handle || !ENTITY::DOES_ENTITY_EXIST(prop)) return;
+    const GVec at = toGta(Vec3{m.r[3].x, m.r[3].y, m.r[3].z});
+    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(prop, at.x, at.y, at.z, true, true, false);
+    const GQuat q = entityQuaternion(toGta(Vec3{m.r[2].x, m.r[2].y, m.r[2].z}), toGta(Vec3{m.r[1].x, m.r[1].y, m.r[1].z}));
+    ENTITY::SET_ENTITY_QUATERNION(prop, q.x, q.y, q.z, q.w);
+}
+
+void GtaWorld::dropWeapon(uint32_t handle, const Vec3& velocity) {
+    Object prop = Object(handle);
+    if (!handle || !ENTITY::DOES_ENTITY_EXIST(prop)) return;
+    ENTITY::FREEZE_ENTITY_POSITION(prop, false);
     ENTITY::SET_ENTITY_DYNAMIC(prop, true);
     ENTITY::SET_ENTITY_COLLISION(prop, true, true);
-    const GVec v = toGta(velocity), s = toGta(spin);
+    const GVec v = toGta(velocity);
     ENTITY::SET_ENTITY_VELOCITY(prop, v.x, v.y, v.z);
-    ENTITY::SET_ENTITY_ANGULAR_VELOCITY(prop, s.x, s.y, s.z);
     ENTITY::SET_OBJECT_AS_NO_LONGER_NEEDED(&prop);
-    return true;
 }
 
 void GtaWorld::releasePed(int ped, bool ragdoll, const Vec3& velocity) {

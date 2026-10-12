@@ -110,8 +110,10 @@ public:
     void pedBotState(int ped, bool airborne, uint32_t flags) override;
     void pedFight(int ped) override;
     uint32_t pedWeapon(int ped) override;
-    // STAND-IN for MSM2's weapon grab (webwhip.h): a free prop of the weapon's model replaces the one in the hand, launched from the hand.
-    bool disarmPed(int ped, const Vec3& velocity, const Vec3& spin) override;
+    // STAND-IN for MSM2's weapon grab (whipweapon.h): a prop of the weapon's model replaces the one in the hand, placed by the host until dropped.
+    WeaponTaken takeWeapon(int ped) override;
+    void placeWeapon(uint32_t handle, const Mat4& m) override;
+    void dropWeapon(uint32_t handle, const Vec3& velocity) override;
     // The hits since the last call (the plugin's melee_hit events).
     std::vector<PedHit> takeHits() { return std::exchange(pedHits_, {}); }
 

@@ -7,6 +7,9 @@
 //   step():        the Local's batch A 0x12a3920, update 0x12a3070, the processor batch 0x1299db0 (the button latch, the phase step and the yank base's virtuals, whose
 //                  line event hit test 0x1299360 takes the weapon) and the Local's batch B 0x12a3ae0, after the graph advance.
 //   exit():        the Local's OnExit 0x12a2c60 (the launch), the processor's OnExit 0x12987a0.
+// The weapon: taken from the ped's hand in the entry frame (the hit test's MiStart), carried and thrown by WhipWeapon (whipweapon.h: MSM2's rule, the pose's igLoc_RT_webEnd and the
+// throw clip's release time, with named STAND-IN numbers), and its arrival at the ped is the move's final blow (MeleeGuests::weaponStrike); the ped is held in place from the
+// take to the strike (MeleeGuests::weaponHold), as in the takes, where it does not move until the weapon hits.
 //
 // Every Env answer is either the host's (the hero's and the ped's matrices from the frame and the World; the hero's anim graph for the clip classes, times, rates,
 // events, root motion and the transition window; the ported state machine's own bytes) or named STAND-IN in webwhip.cpp; the list (what MSM2 answers that the host
@@ -15,8 +18,9 @@
 //   states read them), the clip clocks, the root motion and the window of the clip's AllowHeroTransition events are the graph's; the clips' lengths are the install's.
 //   INFERRED (webwhip.cpp lineEnd): 0x11609d0 answers the clip's StopWebLineEvent time; STAND-IN: 0x1160790 (the line times of the base) answers "absent".
 // - The perk component (WebWhipPitchPerk) is the install's skill config (LoadWebWhipPerk); the hero always owns the skill on the host.
-// - The target's side: MSM2's MeleeInteractable / WebAttachedMotion / BotStateWebYankAndThrow / BehaviorWebYankAttached on the ped (nothing records them) is a
-//   plain record (MeleeRecord) the state's calls fill; the ped's weapon leaves its hand when the state's hit test succeeds (World::disarmPed), flying to the hero.
+// - The target's side: MSM2's MeleeInteractable / WebAttachedMotion are on the ped's weapon actor, not the ped (docs/re/web-yank.md "Round ten"); here they are plain blocks
+//   (MeleeRecord) the state's calls fill, and the weapon's path is WhipWeapon's (the pose's right web end, the release time, a straight flight; STAND-IN where whipweapon.h says).
+//   BotStateWebYankAndThrow and BehaviorWebYankAttached never ran in the takes: the ped is only held and then hit.
 // - The reaction record (HitReactGame 0xadf08f0, the choice of kind 0x13): an armed ped answers kind 0x13 and the AndThrow descriptor.
 // - The hero's config block (HeroConfig +0xc08 .. +0xd38: the spin's turns, the hit pause's time, the WAM entries) is zeros; the combat camera, the ability / target locks, the WAM
 //   carry hand-over, the sound, the effects and the hit pause's time scale (the takes' dt drops to a fifth inside the throw): not hosted.
@@ -64,6 +68,7 @@ struct WebWhipFrame {
     float dt = 0;
     Mat4 hero{};  // the actor matrix (feet origin, scale 1)
     World* world = nullptr;
+    MeleeGuests* guests = nullptr;  // the ped's side (HostEnemies): held from the weapon's take, struck at its arrival; null: the ped is left to GTA
     WebWhipHooks* hooks = nullptr;
     // The hero's anim graph (heroGraph()) and its root motion: the owner advances it (frameStart) between the state's CheckTransitions / OnEnter and its step.
     SwingAnim* anim = nullptr;
@@ -99,6 +104,9 @@ public:
         std::vector<Words> words;          // after each frame's step
         std::vector<uint32_t> classes;     // the clip classes requested of the graph, in order
         int weaponFrame = -1;              // the frame (0 = the request frame) the weapon left the ped's hand, -1 none
+        int releaseFrame = -1, strikeFrame = -1;  // the frames the weapon was thrown (the throw clip passed +0x348) and reached the ped, -1 none
+        std::vector<Vec3> weaponPos;       // the weapon's position after each frame's step (MSM2 space; the hand's until the weapon is taken)
+        std::vector<uint8_t> weaponStage;  // WhipWeapon::Stage after each frame
     };
     const Trace& trace() const;
 

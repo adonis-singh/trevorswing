@@ -310,6 +310,11 @@ std::optional<msm2::Mat4> GraphSwingAnim::posedJoint(uint32_t hash) const {
     return pose_->Joint(hash);
 }
 
+std::optional<msm2::Mat4> GraphSwingAnim::posedLocator(uint32_t hash) const {
+    if (!pose_ || !rig_.HasLocator(hash)) return std::nullopt;
+    return pose_->Locator(rig_, hash);
+}
+
 void GraphSwingAnim::frameStart(float dt) {
     msm2::pose::Commands cmds(0x4000, 0x32, 0);
     const ag::Graph::Emit emit{cmds, clips_, nullptr, &played_};

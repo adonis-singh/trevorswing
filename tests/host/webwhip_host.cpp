@@ -19,19 +19,25 @@
 // Also run: the unarmed ped (no request) and a hand-back in the middle of the state.
 // Usage: webwhip_host <recordings dir> <test set file> <anim graph dir> <MSM2 install> [session ...]
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "mxcsr.h"
+#include "msm2/assets.h"
+#include "msm2/math.h"
+#include "msm2/pose.h"
 #include "recording.h"
 #include "swing_anim_graph.h"
 #include "traversal.h"
 #include "webwhip.h"
+#include "whipweapon.h"
 
 using namespace msm2host;
 
@@ -49,8 +55,10 @@ bool near(float a, float b, float tol) { return std::fabs(a - b) <= tol; }
 struct FakeWorld final : World {
     uint32_t weapon = 0x1b06d571;  // WEAPON_PISTOL
     Mat4 ped{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 4.5f, 1}}};
-    int disarms = 0;
-    Vec3 velocity{};
+    int takes = 0, drops = 0;
+    Vec3 hand{0.3f, 1.0f, 4.4f};  // the ped's weapon in its hand
+    std::vector<Mat4> placed;     // the weapon's matrix each time the host placed it
+    Vec3 droppedAt{};
     void gather(Vec3, float, std::vector<Volume>& out) override { out.clear(); }
     bool ray(Vec3, Vec3, RayHit&) override { return false; }
     bool sweep(Vec3, Vec3, float, RayHit&) override { return false; }
@@ -59,12 +67,21 @@ struct FakeWorld final : World {
     Mat4 entityTransform(int) override { return Mat4{}; }
     void spheres(Vec3, float, std::vector<const tsvol::Record*>& out) override { out.clear(); }
     uint32_t pedWeapon(int) override { return weapon; }
-    bool disarmPed(int, const Vec3& v, const Vec3&) override {
-        if (!weapon) return false;
-        ++disarms;
-        velocity = v;
+    WeaponTaken takeWeapon(int) override {
+        if (!weapon) return {};
+        ++takes;
         weapon = 0;
-        return true;
+        WeaponTaken w;
+        w.taken = true, w.handle = 77, w.hand = hand;
+        return w;
+    }
+    void placeWeapon(uint32_t handle, const Mat4& m) override {
+        if (handle == 77) placed.push_back(m);
+    }
+    void dropWeapon(uint32_t handle, const Vec3&) override {
+        if (handle != 77) return;
+        ++drops;
+        droppedAt = {placed.back().r[3].x, placed.back().r[3].y, placed.back().r[3].z};
     }
     Mat4 pedMatrix(int) override { return ped; }
 };
@@ -91,6 +108,26 @@ struct FakeHooks final : WebWhipHooks {
     bool whipButtonDown() override { return down; }
 };
 
+// The ped's side: the whip's calls only (the synced ones are not used by the state).
+struct FakeGuests final : MeleeGuests {
+    int holds = 0, strikes = 0, releases = 0;
+    Vec3 strikeDir{};
+    void weaponHold(int) override { ++holds; }
+    void weaponStrike(int, const Vec3& d) override { ++strikes, strikeDir = d; }
+    void weaponRelease(int) override { ++releases; }
+    void moveStart(int, const msm2::melee::DamagePacket&, const uint8_t*) override {}
+    void webWall(int, const Vec3&, const Vec3&) override {}
+    SyncedActor* syncBegin(int, uint32_t) override { return nullptr; }
+    void syncPlace(int, const Mat4&) override {}
+    void syncEnd(int, bool) override {}
+    bool syncActive(int) const override { return false; }
+    SyncedActor* syncPreview(int, uint32_t) override { return nullptr; }
+    void syncRefresh(int) override {}
+    SyncedActor* syncJoin(int) override { return nullptr; }
+    bool syncDriven(int) const override { return false; }
+    void syncPreviewEnd(int) override {}
+};
+
 // One frame of a take: the state's words after the frame's batch, and the Local's window after the next CheckTransitions.
 struct TakeFrame {
     uint64_t frame = 0;
@@ -100,11 +137,15 @@ struct TakeFrame {
     uint32_t yankClip = 0, throwClip = 0;
     float window[12]{};
     bool hasWindow = false;
+    // The weapon's WebAttachedMotion (hook wam_a, pre): its position (+0xd0) in the hero's own axes (the hero's matrix of hook nav_hero), valid in the frames the component runs.
+    bool hasWam = false;
+    Vec3 wamLocal{};
 };
 struct Take {
     std::string session;
     uint64_t entry = 0;
     std::vector<TakeFrame> frames;
+    int wamEnd = -1, strike = -1;  // frames after the entry: the weapon's WebAttachedMotion runs through wamEnd (the release), its MeleeInteractable's +0x2a0 turns 1 at strike (the impact)
     bool miNext = false;  // the target's MeleeInteractable batch (hook mi_a) runs in the frame after the entry: the weapon hit was in the entry frame
     int count(uint8_t phase) const {
         int n = 0;
@@ -121,7 +162,7 @@ struct Take {
 // The takes' uninterrupted whips: runs of consecutive wat_batch frames of 100 or more.
 std::vector<Take> takes(const std::string& dir, const std::string& session) {
     std::vector<Take> out;
-    const ts::Recording rec = ts::Recording::load(dir + "/" + session, {"wat_batch", "watl_check", "mi_a"});
+    const ts::Recording rec = ts::Recording::load(dir + "/" + session, {"wat_batch", "watl_check", "mi_a", "mi_b", "wam_a", "nav_hero"});
     if (!rec.hook_by_name("wat_batch")) return out;
     std::vector<uint64_t> miFrames;
     if (rec.hook_by_name("mi_a"))
@@ -136,12 +177,53 @@ std::vector<Take> takes(const std::string& dir, const std::string& session) {
             std::memcpy(w.data(), self.data() + 0x344, 0x30);
             windows.emplace_back(c.frame, std::move(w));
         }
+    std::map<uint64_t, Vec3> wamLocal;
+    if (rec.hook_by_name("wam_a") && rec.hook_by_name("nav_hero")) {
+        std::map<uint64_t, std::array<float, 16>> hero;
+        for (const auto& c : rec.calls("nav_hero")) {
+            const auto xf = c.pre_dump("xf");
+            if (xf.size() >= 0x40) std::memcpy(hero[c.frame].data(), xf.data(), 0x40);
+        }
+        for (const auto& c : rec.calls("wam_a")) {
+            const auto w = c.pre_dump("first");
+            const auto h = hero.find(c.frame);
+            if (w.size() < 0x208 || h == hero.end()) continue;
+            const float* m = h->second.data();
+            const Vec3 d{ts::at<float>(w, 0xd0) - m[12], ts::at<float>(w, 0xd4) - m[13], ts::at<float>(w, 0xd8) - m[14]};
+            wamLocal[c.frame] = {d.x * m[0] + d.y * m[1] + d.z * m[2], d.x * m[4] + d.y * m[5] + d.z * m[6], d.x * m[8] + d.y * m[9] + d.z * m[10]};
+        }
+    }
+    // The weapon's MeleeInteractable by its owner actor (+0x10): hook mi_a runs once, in the frame after the entry, on the new component; hook mi_b's first item is the weapon's only
+    // while no older component precedes it in the list (the first whip of a take), so a take whose first item has another owner has no impact frame.
+    std::map<uint64_t, uint64_t> miOwner;
+    for (const auto& c : rec.hook_by_name("mi_a") ? rec.calls("mi_a") : std::vector<ts::Call>{}) {
+        const auto mi = c.pre_dump("first");
+        if (mi.size() >= 0x18) miOwner[c.frame] = ts::at<uint64_t>(mi, 0x10);
+    }
+    std::map<uint64_t, uint32_t> miImpact;  // frame -> the first MeleeInteractable's +0x2a0 (hook mi_b), keyed with its owner
+    std::map<uint64_t, uint64_t> miFirstOwner;
+    if (rec.hook_by_name("mi_b"))
+        for (const auto& c : rec.calls("mi_b")) {
+            const auto mi = c.pre_dump("first");
+            if (mi.size() < 0x2a4) continue;
+            miImpact[c.frame] = ts::at<uint32_t>(mi, 0x2a0);
+            miFirstOwner[c.frame] = ts::at<uint64_t>(mi, 0x10);
+        }
     uint64_t last = 0;
     Take cur;
     cur.session = session;
     auto flush = [&]() {
         if (cur.frames.size() >= 100) {
             for (const uint64_t m : miFrames) cur.miNext |= m == cur.entry + 1;
+            for (size_t i = 0; i < cur.frames.size(); ++i) {
+                if (cur.frames[i].hasWam) cur.wamEnd = int(i);
+                const auto own = miOwner.find(cur.entry + 1);
+                if (cur.strike < 0 && cur.wamEnd >= 0 && int(i) >= cur.wamEnd + 5 && own != miOwner.end()) {  // a 0 to 1 turn at least five frames after the release (whip 2's flag is 1 from the release's next frame on: not recorded)
+                    const auto it = miImpact.find(cur.entry + i);
+                    const auto before = miImpact.find(cur.entry + i - 1);
+                    if (it != miImpact.end() && it->second == 1 && before != miImpact.end() && before->second == 0 && miFirstOwner[cur.entry + i] == own->second) cur.strike = int(i);
+                }
+            }
             out.push_back(cur);
         }
         cur = {};
@@ -162,6 +244,7 @@ std::vector<Take> takes(const std::string& dir, const std::string& session) {
         f.yankClip = ts::at<uint32_t>(post, 0x2d4), f.throwClip = ts::at<uint32_t>(post, 0x354);
         for (const auto& [wf, w] : windows)  // the check of the next frame sees this frame's step
             if (wf == c.frame + 1) std::copy(w.begin(), w.end(), f.window), f.hasWindow = true;
+        if (const auto w = wamLocal.find(c.frame); w != wamLocal.end()) f.hasWam = true, f.wamLocal = w->second;
         cur.frames.push_back(f);
     }
     flush();
@@ -172,8 +255,12 @@ struct Run {
     int frames = 0;
     std::vector<HostWebWhip::Words> words;
     std::vector<uint32_t> classes;
-    int weaponFrame = -1, disarms = 0;
-    Vec3 velocity{};
+    int weaponFrame = -1, releaseFrame = -1, strikeFrame = -1;
+    int takes = 0, drops = 0, holds = 0, strikes = 0, releases = 0;
+    Vec3 strikeDir{}, droppedAt{};
+    std::vector<Vec3> weaponPos;
+    std::vector<uint8_t> weaponStage;
+    std::vector<std::array<Vec3, 2>> webEnd;  // igLoc_LF_webEnd / igLoc_RT_webEnd of the hero's pose after each frame's advance (the hero at the origin, unrotated: the hero's own axes)
 };
 
 const Mat4 kHero = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
@@ -191,12 +278,13 @@ float pedDistance(const Take& t) {
 
 // One whip: request, enter, advance and step in frame 0, then check / advance / step until the state leaves; frame i has the take's frame i dt.
 // takeDt: the dt of frame i (the last one repeats); null: 1/60 s.
-Run whip(GraphSwingAnim& swing, const WebWhipPerk& perk, FakeWorld& world, FakeHooks& hooks, bool expectRequest, const std::vector<double>* takeDt, const char* name) {
+Run whip(GraphSwingAnim& swing, const WebWhipPerk& perk, FakeWorld& world, FakeHooks& hooks, FakeGuests& guests, bool expectRequest, const std::vector<double>* takeDt, const char* name) {
     swing.reset();
     hooks.graph = &swing.heroGraph();
     HostWebWhip host;
     WebWhipFrame f;
     f.world = &world;
+    f.guests = &guests;
     f.hooks = &hooks;
     f.hero = kHero;
     f.anim = &swing;
@@ -211,6 +299,16 @@ Run whip(GraphSwingAnim& swing, const WebWhipPerk& perk, FakeWorld& world, FakeH
     host.enter(f);
     swing.frameStart(f.dt);
     host.step(f);
+    const auto webEnds = [&]() {
+        std::array<Vec3, 2> e{};
+        if (const msm2::pose::Pose* pose = swing.nativePose())
+            for (int i = 0; i < 2; ++i) {
+                const Mat4 m = msm2::Mul(pose->Locator(swing.nativeRig(), msm2::assets::NameHash(i ? "igLoc_RT_webEnd" : "igLoc_LF_webEnd")), f.hero);
+                e[i] = {m.r[3].x, m.r[3].y, m.r[3].z};
+            }
+        r.webEnd.push_back(e);
+    };
+    webEnds();
     for (size_t i = 1; i < 2000 && host.active(); i++) {
         f.dt = float(dtOf(i));
         now += dtOf(i);
@@ -221,10 +319,13 @@ Run whip(GraphSwingAnim& swing, const WebWhipPerk& perk, FakeWorld& world, FakeH
         }
         swing.frameStart(f.dt);
         host.step(f);
+        webEnds();
     }
     check(!host.active(), std::string(name) + ": the state left within 30 s");
     const auto& t = host.trace();
-    r.frames = t.frames, r.words = t.words, r.classes = t.classes, r.weaponFrame = t.weaponFrame, r.disarms = world.disarms, r.velocity = world.velocity;
+    r.frames = t.frames, r.words = t.words, r.classes = t.classes, r.weaponFrame = t.weaponFrame, r.releaseFrame = t.releaseFrame, r.strikeFrame = t.strikeFrame, r.takes = world.takes, r.drops = world.drops,
+    r.holds = guests.holds, r.strikes = guests.strikes, r.releases = guests.releases, r.strikeDir = guests.strikeDir, r.droppedAt = world.droppedAt, r.weaponPos = t.weaponPos,
+    r.weaponStage = t.weaponStage;
     return r;
 }
 
@@ -280,6 +381,40 @@ void slowWindow(const Take& t) {
                 t.timeOf(lastSlow + 1), t.timeOf(lastSlow + 1) - t.timeOf(first), lastSlow - first + 1);
 }
 
+// The weapon and the ped's side against the take (docs/re/web-yank.md "Round ten", whipweapon.h): the stages (WhipWeapon::Stage 1 hand, 2 hold, 3 carry, 4 flight, 5 done) after each
+// frame, the frames of the take's WebAttachedMotion (it ends at the release) and of the MeleeInteractable's impact (+0x2a0), the hold point, the ped's hold and final blow.
+void weaponChecks(const std::string& name, const Take& t, const Run& r) {
+    std::string seq;
+    int firstHold = -1, firstCarry = -1;
+    for (size_t i = 0; i < r.weaponStage.size(); ++i) {
+        const char c = char('0' + r.weaponStage[i]);
+        if (seq.empty() || seq.back() != c) seq.push_back(c);
+        if (r.weaponStage[i] == 2 && firstHold < 0) firstHold = int(i);
+        if (r.weaponStage[i] == 3 && firstCarry < 0) firstCarry = int(i);
+    }
+    std::printf("  weapon: stages %s, hold from frame %d, carry from %d, released frame %d (take: its WebAttachedMotion ends after frame %d), struck frame %d (take: the impact flag at frame %d), flight %d frames "
+                "(take %d); ped held %d, struck %d, released %d; the prop dropped %d time(s)\n",
+                seq.c_str(), firstHold, firstCarry, r.releaseFrame, t.wamEnd, r.strikeFrame, t.strike, r.strikeFrame - r.releaseFrame, t.strike - t.wamEnd, r.holds, r.strikes, r.releases, r.drops);
+    check(seq == "12345", name + ": the weapon goes hand, hold, carry, flight, done (got " + seq + ")");
+    check(firstHold >= 1 && firstHold <= 2, name + ": the weapon holds its point from frame 2 of the take's WebAttachedMotion (host frame " + std::to_string(firstHold) + ")");
+    check(firstCarry == firstOf(r.words, 4), name + ": the carry on the web end starts with the throw phase");
+    check(r.releaseFrame >= 0 && t.wamEnd >= 0 && std::abs(r.releaseFrame - t.wamEnd) <= 2,
+          name + ": the release frame, take " + std::to_string(t.wamEnd) + ", host " + std::to_string(r.releaseFrame));
+    check(r.strikeFrame >= 0 && (t.strike < 0 || std::abs(r.strikeFrame - t.strike) <= 3), name + ": the strike frame, take " + std::to_string(t.strike) + " (-1: not recorded), host " + std::to_string(r.strikeFrame));
+    check(r.strikeFrame - r.releaseFrame >= 3 && r.strikeFrame - r.releaseFrame <= 14, name + ": the flight lasts 3 to 14 frames (" + std::to_string(r.strikeFrame - r.releaseFrame) + "; the take's first whip: 10)");
+    check(r.holds == 1 && r.strikes == 1 && r.releases == 0, name + ": the ped is held once and struck once, not given back");
+    check(r.strikes == 1 && r.strikeDir.z > 0.95f, name + ": the strike comes along the hero-to-ped line");
+    check(r.drops == 1, name + ": the prop is dropped once, at the strike");
+    if (firstHold >= 0) {
+        const Vec3 p = r.weaponPos[firstHold];
+        check(near(p.x, WhipWeapon::kHoldX, 1e-4f) && near(p.y, WhipWeapon::kHoldY, 1e-4f) && near(p.z, WhipWeapon::kHoldZ, 1e-4f), name + ": the hold point in the hero's axes");
+    }
+    if (r.strikeFrame >= 0 && r.strikeFrame < int(r.weaponPos.size())) {
+        const Vec3 p = r.weaponPos[r.strikeFrame];
+        check(near(p.y, 1.1f, 1e-3f) && near(p.x, 0.0f, 1e-3f), name + ": the weapon ends at the ped's chest");
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -307,6 +442,7 @@ int main(int argc, char** argv) {
     std::printf("perk (the install's skill config): yank %08x, early throw %08x, late throw %08x, rate %g, attach scale %g\n", perk.yank, perk.earlyThrow, perk.lateThrow, perk.rateScale,
                 perk.attachScale);
 
+    std::vector<double> rtDistance;  // per take: the mean distance of the weapon to the pose's igLoc_RT_webEnd over the throw phase
     for (const Take& t : ts_) {
         const std::string name = t.session + " entry " + std::to_string(t.entry);
         std::vector<double> dts;
@@ -314,9 +450,10 @@ int main(int argc, char** argv) {
         FakeWorld world;
         world.ped.r[3] = {0.0f, 0.0f, pedDistance(t), 1.0f};
         FakeHooks hooks;
+        FakeGuests guests;
         Run r;
         try {
-            r = whip(swing, perk, world, hooks, true, &dts, name.c_str());
+            r = whip(swing, perk, world, hooks, guests, true, &dts, name.c_str());
         } catch (const std::exception& e) {
             check(false, name + ": the whip threw: " + e.what());
             return 1;
@@ -328,8 +465,26 @@ int main(int argc, char** argv) {
         std::printf("%s (ped %.2f m): take %zu frames (%d yank, %d throw, %.4f s); host %d frames (%d yank, %d throw), phases %s, weapon taken at frame %d\n", name.c_str(),
                     pedDistance(t), t.frames.size(), takeYank, takeThrow, t.timeOf(t.frames.size()), r.frames, hostYank, hostThrow, seq.c_str(), r.weaponFrame);
         slowWindow(t);
-        std::printf("  root motion handed to the mover: total (%.3f, %.3f, %.3f) m over %d frames, last heading (%.3f, %.3f, %.3f)\n", hooks.total.x, hooks.total.y, hooks.total.z, hooks.moves,
-                    hooks.lastFace.x, hooks.lastFace.y, hooks.lastFace.z);
+        // The weapon's anchor (docs/re/web-yank.md "Round ten"): the take's WebAttachedMotion position in the hero's axes against the hero pose's web-end locators of the same frame,
+        // over the throw phase (the clip's own frames; the host's hero does not turn to the ped as the take's does, so the take's pose is rotated against ours by the turn so far).
+        {
+            double sum[3] = {0, 0, 0};
+            int n = 0;
+            for (size_t i = 1; i < t.frames.size() && i < r.webEnd.size(); ++i) {
+                if (!t.frames[i].hasWam || t.frames[i].phase != 4) continue;
+                const Vec3 w = t.frames[i].wamLocal;
+                const auto& e = r.webEnd[i];
+                const Vec3 mid{(e[0].x + e[1].x) * 0.5f, (e[0].y + e[1].y) * 0.5f, (e[0].z + e[1].z) * 0.5f};
+                const Vec3 c[3] = {e[0], e[1], mid};
+                for (int k = 0; k < 3; ++k) sum[k] += std::sqrt((w.x - c[k].x) * (w.x - c[k].x) + (w.y - c[k].y) * (w.y - c[k].y) + (w.z - c[k].z) * (w.z - c[k].z));
+                ++n;
+                if (std::getenv("WEBWHIP_VERBOSE"))
+                    std::printf("    frame %zu: dist RT %.3f take weapon (%.2f %.2f %.2f) LF (%.2f %.2f %.2f) RT (%.2f %.2f %.2f)\n", i, std::sqrt((w.x - e[1].x) * (w.x - e[1].x) + (w.y - e[1].y) * (w.y - e[1].y) + (w.z - e[1].z) * (w.z - e[1].z)), w.x, w.y, w.z, e[0].x, e[0].y, e[0].z, e[1].x, e[1].y, e[1].z);
+            }
+            if (n) std::printf("  weapon vs web ends over the %d throw-phase frames of the take's WebAttachedMotion: mean distance to LF %.3f m, RT %.3f m, midpoint %.3f m\n", n, sum[0] / n, sum[1] / n, sum[2] / n);
+            check(n > 0, name + ": the take has the weapon's WebAttachedMotion in the throw phase");
+            if (n) rtDistance.push_back(sum[1] / n);
+        }
         if (std::getenv("WEBWHIP_VERBOSE"))
             for (size_t i = 0; i < r.words.size() && i < 14; ++i)
                 std::printf("    host frame %zu: phase %d 344 %g 370 %g 348 %g 374 %g 2a4 %g clip %.4f yank %08x throw %08x\n", i, r.words[i].phase, r.words[i].yankDuration, r.words[i].f370, r.words[i].release,
@@ -339,12 +494,12 @@ int main(int argc, char** argv) {
         check(std::abs(hostThrow - takeThrow) <= 1, name + ": the throw phase's frames, take " + std::to_string(takeThrow) + ", host " + std::to_string(hostThrow));
         check(std::abs(r.frames - int(t.frames.size())) <= 1, name + ": the state's frames");
         check(r.classes.size() == 2 && r.classes[0] == t.frames[0].yankClip && r.classes[1] == t.frames[0].throwClip, name + ": the clips asked of the graph are the take's pair");
-        check(r.disarms == 1 && r.weaponFrame == 0, name + ": the weapon leaves the hand once, in the entry frame");
+        check(r.takes == 1 && r.weaponFrame == 0, name + ": the weapon leaves the hand once, in the entry frame");
         check(t.miNext, name + ": the take's target batch starts the frame after the entry, as the weapon hit in the entry frame implies");
         check(hooks.moves == r.frames && hooks.faces == r.frames, name + ": the Local moves and faces the hero every frame (" + std::to_string(hooks.moves) + " / " + std::to_string(hooks.faces) + ")");
         check(std::isfinite(hooks.lastFace.x) && std::fabs(hooks.lastFace.x * hooks.lastFace.x + hooks.lastFace.y * hooks.lastFace.y + hooks.lastFace.z * hooks.lastFace.z - 1.0f) < 1e-3f,
               name + ": the heading it hands the driver is a unit vector");
-        check(r.velocity.z < 0.0f, name + ": the weapon flies toward the hero");
+        weaponChecks(name, t, r);
 
         // The words the clips' configs give the state, at the last frame of each phase (the host's clip data against the take's recorded words).
         const int hy = lastOf(r.words, 2), ty = lastOf(t, 2), ht = lastOf(r.words, 4), tt = lastOf(t, 4);
@@ -388,13 +543,24 @@ int main(int argc, char** argv) {
         }
     }
 
+    // The weapon rides the hero's right web end through the throw clip: the takes whose hero already faces the ped within 0.15 m, the others within 1 m (the host's hero does not turn).
+    {
+        int close = 0;
+        for (const double d : rtDistance) {
+            check(d < 1.0, "the weapon follows igLoc_RT_webEnd in the throw phase (mean " + std::to_string(d) + " m)");
+            close += d < 0.15;
+        }
+        check(close >= 1 || rtDistance.size() < 3, "one of the three whips: the weapon is within 0.15 m of igLoc_RT_webEnd (" + std::to_string(close) + ")");
+    }
+
     // An unarmed ped is not whipped.
     {
         FakeWorld bare;
         bare.weapon = 0;
         FakeHooks hooks2;
-        whip(swing, perk, bare, hooks2, false, nullptr, "unarmed");
-        check(bare.disarms == 0, "an unarmed ped is not disarmed");
+        FakeGuests guests2;
+        whip(swing, perk, bare, hooks2, guests2, false, nullptr, "unarmed");
+        check(bare.takes == 0 && guests2.holds == 0, "an unarmed ped is not disarmed or held");
     }
 
     // A hand-back to GTA in the middle of the state (a phone call, a vehicle): the state is gone, a new whip can be requested.
@@ -402,10 +568,11 @@ int main(int argc, char** argv) {
         swing.reset();
         FakeWorld w3;
         FakeHooks hooks3;
+        FakeGuests guests3;
         hooks3.graph = &swing.heroGraph();
         HostWebWhip host;
         WebWhipFrame f;
-        f.world = &w3, f.hooks = &hooks3, f.hero = kHero, f.dt = 1.0f / 60.0f, f.anim = &swing, f.perk = &perk;
+        f.world = &w3, f.guests = &guests3, f.hooks = &hooks3, f.hero = kHero, f.dt = 1.0f / 60.0f, f.anim = &swing, f.perk = &perk;
         check(host.request(f, 7), "the request before the hand-back");
         host.enter(f);
         swing.frameStart(f.dt);
@@ -418,6 +585,8 @@ int main(int argc, char** argv) {
         }
         host.drop(f);
         check(!host.active(), "dropped");
+        check(guests3.holds == 1 && guests3.releases == 1 && guests3.strikes == 0, "a hand-back before the strike gives the held ped back to GTA");
+        check(w3.drops == 1, "a hand-back drops the weapon where it hangs");
         w3.weapon = 0x1b06d571;
         check(host.request(f, 7), "a new whip after the hand-back");
     }

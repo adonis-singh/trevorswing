@@ -99,6 +99,8 @@ public:
     // Anim_JointMatrix 0x2b15dc0 reads); nullopt before the graph's pose exists. Throws on a joint the rig does not
     // have.
     virtual std::optional<msm2::Mat4> posedJoint(uint32_t hash) const = 0;
+    // Model-space matrix of the pose's locator `hash` (igLoc_RT_webEnd ..: Pose::Locator, 0x28da620's), nullopt before the pose exists or without that locator.
+    virtual std::optional<msm2::Mat4> posedLocator(uint32_t) const { return std::nullopt; }
     // The entity's pose (entity +0xd8) that the IK service edits in place after the animation update (0x28eada0 on
     // its model matrices), and the hero model's rig; null before the graph's pose exists.
     virtual msm2::pose::Pose* ikPose() = 0;

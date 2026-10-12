@@ -91,6 +91,10 @@ public:
     SyncedActor* syncJoin(int ped) override;
     bool syncDriven(int ped) const override;
     void syncPreviewEnd(int ped) override;
+    // The web whip's weapon (webwhip.h): the ped is held where it stands from the weapon's take, then hit by it (the final blow, flung along dir) or given back to GTA.
+    void weaponHold(int ped) override;
+    void weaponStrike(int ped, const Vec3& dir) override;
+    void weaponRelease(int ped) override;
     // A pause only this ped has (docs/re/hit-pause.md: the target's second pause in dev/hitpause-1 is a bot state's own Apply, BotStateWallFlop 0x894ab0, not hosted):
     // counted down from the next frame() on (call it before the frame whose advance the pause should hold); its clips and motion hold while it runs.
     void pause(int ped, float duration);

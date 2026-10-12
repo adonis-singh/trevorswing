@@ -4337,6 +4337,7 @@ private:
         f.dt = dt_;
         f.hero = xf_;
         f.world = world_;
+        f.guests = guests_;
         f.hooks = &webWhipHooks_;
         f.anim = &anim_;
         f.perk = &webWhipPerk_;

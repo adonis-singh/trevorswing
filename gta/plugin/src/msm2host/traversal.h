@@ -211,6 +211,12 @@ struct MeleeGuests {
     virtual SyncedActor* syncJoin(int ped) = 0;
     virtual bool syncDriven(int ped) const = 0;
     virtual void syncPreviewEnd(int ped) = 0;
+    // The web whip took the ped's weapon (webwhip.h): MSM2's AI of the ped stops and it stands where it is until weaponStrike or weaponRelease.
+    virtual void weaponHold(int /*ped*/) {}
+    // The whip's weapon reached the ped, coming along `dir` (horizontal, unit): the move's final blow (one hit per enemy), the ped flung along dir and dead.
+    virtual void weaponStrike(int /*ped*/, const Vec3& /*dir*/) {}
+    // The whip ended without its strike (a hand-back, a cancelled throw): GTA takes the ped back.
+    virtual void weaponRelease(int /*ped*/) {}
 };
 
 struct Output {
@@ -410,9 +416,18 @@ public:
     virtual void pedFight(int) { throw std::logic_error("this World has no peds"); }
     // The weapon in the ped's hand (GTA's weapon hash), 0 when it is unarmed or this World has no peds (webwhip.h: the web whip takes it).
     virtual uint32_t pedWeapon(int) { return 0; }
-    // The web whip takes the weapon from the ped's hand: it leaves the ped and flies from the hand with `velocity`
-    // (MSM2 space, m/s) and `spin` (rad/s about the world axes). False when the ped has none.
-    virtual bool disarmPed(int, const Vec3& /*velocity*/, const Vec3& /*spin*/) { return false; }
+    // The web whip's weapon (webwhip.h, whipweapon.h): taken from the ped's hand it is a prop the host places every frame (collision off) until dropWeapon. `taken` is false
+    // when the ped holds none; `handle` 0 when the weapon's model is not in memory (the weapon is gone from the hand and nothing is shown); `hand` the weapon's position
+    // (MSM2 space).
+    struct WeaponTaken {
+        bool taken = false;
+        uint32_t handle = 0;
+        Vec3 hand{};
+    };
+    virtual WeaponTaken takeWeapon(int) { return {}; }
+    virtual void placeWeapon(uint32_t /*handle*/, const Mat4&) {}
+    // The prop leaves the host's hands: it falls from where it is with `velocity` (m/s, MSM2 space) under GTA's physics.
+    virtual void dropWeapon(uint32_t /*handle*/, const Vec3& /*velocity*/) {}
     // Volumes whose XZ disc intersects the disc (center, radius): static records plus vehicle boxes.
     virtual void gather(Vec3 center, float radius, std::vector<Volume>& out) = 0;
     // Nearest hit of the segment a->b against map collision (GTA shape test, ped ignored) and vehicle boxes.
