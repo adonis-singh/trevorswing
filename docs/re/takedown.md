@@ -6,6 +6,7 @@ Tags: **[twam]** read in the install's WAM graph (data/gta/tuning/wam_peter.twam
 gta/plugin/tools/wam_graph_dump.py), **[data]** read in the install's other data (configs, anim class tables), **[disasm]** read in the
 decompilation / disassembly (RVAs), **[host]** read in this repo's port / host code, **[inferred]** not seen, reasoned.
 **No take contains a takedown** (section "Takes"), so nothing here was seen running.
+Round two (2026-10-12, offline): the HeroStateType puzzle is solved from the exe (section 2 step 5), the awareness rule and the begin / end callbacks are in the host, `tests/host/takedown_press_host.cpp` runs the ground takedown from the button to the end of the move; sections 4 and 5 say what is done, section 8 is new.
 
 ## 1. Which action nodes are takedowns [twam]
 
@@ -78,13 +79,17 @@ as the finisher (docs/re/finisher.md "The path"), and it is the same case as the
    `type = [[[move+0x90]+0x258]+0] vf+8` **unguarded**, and the switch (ported: port/state/melee_transition.cpp) sends every hash that is not
    a special state (ThrowHeldBot, GroundPound, SyncedToPerch, VaultIntro, SymbioteStrike, WebLineFire, Jump, TweakSync, Air, IronWhiplash,
    IntoCollision, WebStrikeIntro, GroundPoundLand, Pivot, Unsynced) to **HeroStateMeleeSynced** (RequestSynced), the state the host runs.
-5. **The HeroStateType puzzle** (same as the finisher's): def+0x258 is null in the asset for 96, 98, 105 and 86 (and the finishers, BackAttack,
-   ParryAttack, WebYankAttack, BlockBreaker) [twam; the constructor 0x2881ad0 of WAMActionNodeDef stores 0 at +0x258 / +0x260, and
-   SetDefaults vf 0x288a490 does not touch them: disasm], yet vf45 reads it unguarded and dev/finisher-4 shows MSM2 entering
-   HeroStateMeleeSynced for FinisherGround. So either something installs an object after the load, or the real route does not pass
-   vf45. **Not known.** The host's finisher stand-in is a Synced object with the class defaults (AnchorPosType 1, AnchorRotType 2,
-   SnapOnImpactFrames 1: wam.cpp, found from dev/finisher-feel-4's cc_solve images). For the stealth moves nothing says the same
-   anchor settings hold: the take must show them (section 6).
+5. **The HeroStateType puzzle is solved** (lead, from the exe, 2026-10-12): an action node without a serialized HeroStateType carries a
+   default-constructed `WAMHeroStateType_Synced`. The static initializer 0x24e070 registers the member's default type (registry
+   0x14c14e4b1: 0x4e24ef8e WAMHeroStateType_Synced, base 0xd063379a HeroStateType, owner 0x561ec3a3 WAMActionNodeDef) and the member's default
+   initializer 0x288c420 (from 0x2882d80 <- 0x287ea10) looks it up (0x30bc3c0), constructs it (0x30bd460) and stores the object at def+0x258
+   and its type at +0x260. (The constructor 0x2881ad0 and SetDefaults 0x288a490 leave +0x258 alone, as round one read; the default initializer
+   fills it.) So vf45's unguarded `[def+0x258] vf+8` reads Synced for **every** action node of the 19 without the key (Finisher* x8, StealthKill x3,
+   StealthKillFront, ParryAttack x4, BackAttack, WebYankAttack, BlockBreaker), and the switch sends them to HeroStateMeleeSynced. The object is
+   MSM2's own, not a stand-in: the class's default image, zero except AnchorPosType +0xa0 = 1, AnchorRotType +0xa4 = 2 and SnapOnImpactFrames
+   +0xad = 1 (`HostWam` builds exactly this for all 19 since round two; the anchor settings of the stealth kills are therefore the finishers'
+   and need no take to be known). What a take can still show: whether MSM2's solve rewrites kind / mode during these moves as it does in the
+   finishers' (cc_solve), and the camera clip.
 6. The melee manager's StartMove 0x10b87a0 [disasm + host: port/melee/manager.cpp already ported]: for a kStealth move it posts the
    CombatAction event (action 0x12 kStealthAttack, stealthType 1, isDuplicate for the second target) and calls
    **0x10f87d0 (takedown begin) on [cache+0x1a0]** with the target list and the variety's class (+0x14); at the end 0x10f83c0.
@@ -93,7 +98,7 @@ as the finisher (docs/re/finisher.md "The path"), and it is the same case as the
    (0xeba99188 with the target handle and a victim-side byte, 0x4d3b426b), the target's component 0xae7ecb0 reset (0xa49560 false), a StealthMarker
    component (0xae986a0) on the victim when the event flag asks; end undoes it and posts 0x1cbdecf8 / 0xd4a37b61. The reflected events
    StealthTakedownStartedVictimSideEvent / FinishedVictimSideEvent / HeroStealthTakedownEvent are its names [data]. The host's hooks
-   `StealthTakedownStart` / `End` are no-ops (wam.cpp 1047, 1123) [host].
+   `StealthTakedownStart` / `End` were no-ops in round one; round two wires the cheap part (section 4).
 7. The guest side [host + twam]: the hunter's react graph (react_hunter.twam) has two BotReactStealthKill nodes, #56 ("kPerch kStealth": a
    CheckActionSwitch entry for WAM attacks that have both tags) and #57 ("StealthKill (Non-Melee)", a special react); the ground
    StealthKill (tag kStealth only) matches **none of the CheckActionSwitch entries**, so its guest reaction is the generic synced one
@@ -128,34 +133,46 @@ as the finisher (docs/re/finisher.md "The path"), and it is the same case as the
 - **Vehicle takedown**: slot 237 TM+0x768 0x1130fa0 HeroStateVehicleTakedown (docs/re/finisher.md); GTA vehicles are the user's "spin / wreck vehicles"
   item, not this one.
 
-## 4. What the host has to stand on [host]
+## 4. What the host has to stand on [host] (updated in round two)
 
 - HostWam: the graph, the picker, IsTargetStealthable / IsBehindTarget / TargetState / CompareFloats / HasComboTag / CollisionFeature / ComboTagOut
-  are ported with oracles (port/wam/nodes.cpp; FindPerch is the only unported node near, and it is on the dead branch; the invisible and kind-4
-  cases throw). `Location()` answers 0 = CollisionFeature "None" for every ped (the collision finder is not ported), so the restricted-space
-  node #105 is never chosen; Peter's tag set has SpiderPeter, so #96 is the one. PedTargetFlags gives every ped kAwareOfHero (0x200000)
-  always (wam.cpp, by the user's decision "every ped is an enemy"), which is what closes the takedown today.
+  are ported with oracles (port/wam/nodes.cpp; FindPerch and ParryPowerSetType throw NotPorted, FindPerch is on the dead branch; the invisible
+  and kind-4 cases throw). `Location()` answers the finder record's location type, which is 0 = CollisionFeature "None" for every ped (the
+  finder's own collision search is not ported and nothing in the host writes the record), so the restricted-space node #105 is never chosen;
+  Peter's tag set has SpiderPeter, so #96 is the one.
+- **Awareness (OURS, one function: `GtaWorld::pedAwareOfHero`, world.cpp)**: `WorldPed::aware` becomes WAMTarget's kAwareOfHero 0x200000
+  (`PedTargetFlags`); it replaced "every ped is aware" (the user's "every ped is an enemy" stays: every ped is still a target the hero can hit).
+  A ped is aware when GTA says it noticed the hero: PED::IS_PED_IN_COMBAT(ped, player), PED::IS_PED_FLEEING, the hero hit it (`struck_`) or MSM2's
+  reactions drive it (`taken_`, `doomed_`), or ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY_IN_FRONT(ped, player) (a clear line to the hero inside the
+  ped's own view; no cone of ours). MSM2's own signal (the bot's awareness byte 3 / 4, the awareness component's per-player mask) does not exist
+  on GTA peds. The tests' fake worlds set `WorldPed::aware` per ped (default true, the old behaviour).
+- The default Synced HeroStateType for every HeroStateType-less action (section 2 step 5).
 - HostMeleeSynced + MeleeManager over HostSyncedAnim + HostEnemies synced guests (syncBegin by the variety's ReactAnimName class): the finisher
   proves the whole path (hero clip, guest clip, anchor, kill, anim camera, slow motion, rumble not). The melee manager's stealth branch
-  (CombatAction, StealthTakedownStart / End calls) is ported; the host's two callbacks are empty.
+  (CombatAction, StealthTakedownStart / End calls) is ported.
+- **Takedown begin / end (round two)**: `HostWam::Melee::StealthTakedownStart` (0x10f87d0, from StartMove) sets the HeroWAMUser flag
+  kStealthTakedown 0x40000 (0xfb8c80, MSM2's) and the component's "began" bit (`takedownActive()`); `StealthTakedownEnd` (0x10f83c0, from the hit
+  window's start, or from EndMove when the window never started) clears both. While it runs the host's hero is invulnerable (ours as the GTA
+  side of MSM2's byte [cache+0x160]+0x94 and HeroHitReact 0x34717c0): `Output::heroInvulnerable` (ported.cpp) makes host.cpp refund the health GTA
+  took and start no MSM2 hit reaction. Not hosted, listed: the victim-side events 0xeba99188 / 0x4d3b426b (start) and 0x1cbdecf8 / 0xd4a37b61 (end), the
+  StealthMarker component 0xae986a0 and the victim's component 0xae7ecb0 reset, the ability lock [cache+0x60] vf+0x50(1, 3, 0) / vf+0x58(1, 3), the
+  camera / AI components [cache+0x150], [cache+0x128], [cache+0x230], the spider-assault manager's +0xd8 bit 0, the random word +0x1588. The victim's
+  GTA tasks are cleared by the bot host at the move's start packet (`takePed`), which is also what stops it noticing the hero mid-move.
+  A hit that takes the hero to zero health in a takedown is handed to GTA (death) before the refund can run: the hero's health pool is large
+  (Phase 1 scope), so the case is the remote one.
 - Finisher press path / HostFinisher: not needed (no bars, no tracker); the takedown has no ActiveFinisher cost.
-- GTA state for "unaware" (**a labelled design choice for the lead**; GTA peds have no MSM2 awareness): `GtaWorld::enemies` already computes
-  `fighting` (IS_PED_IN_COMBAT on the player, struck and not fleeing, police while wanted) and WorldPed has `visible` (clear line chest to
-  chest). Candidate rule: **aware = fighting || fleeing || (visible && within ~12 m && the ped faces the hero within +-70 degrees) || hit
-  within the last N seconds**; unaware otherwise. This answers the user's "attack anyone" (the ped is still a target and an enemy) and keeps
-  MSM2's behaviour: from behind within 3.1 m a tap becomes the stealth kill, from the front it stays the combo. Rule ours, not MSM2's; MSM2's
-  own signal is the bot's awareness byte (3 / 4) or the awareness component's per-player mask.
+- Offline evidence: tests/host/takedown_press_host.cpp (section 9).
 
 ## 5. What is missing, in build order (sizes: S under a day, M a day or two, L several days)
 
 1. **Take** (section 6) - the anchor settings, the type object, the camera clip, the guest's events. Blocks 3 and 6. (lead, one session)
-2. **Awareness stand-in** (host, S): PedTargetFlags drops kAwareOfHero for unaware peds by the rule above; test = enemy_host with a ped in
-   front of / behind the hero. Low risk; changes X near non-fighting peds from combo to stealth kill from behind.
-3. **HeroStateType stand-in for nodes 96, 98, 105, 86** (host, S): the finisher's loop in wam.cpp extended; anchor kind / mode from the take
-   (class default 1 / 2 is a GUESS until seen). Then the existing path plays Stealth_Kill_v1..v4 with React_Stealth_Kill_v1..v4 (**S-M** to
-   look right: guest clips v2 112 frames against 136 on the hero side, guest height queries, anim camera clip choice).
-4. **Takedown begin / end** (port with oracle, M): 0x10f87d0 / 0x10f83c0 (flags, invulnerability, victim events, user flag 0x40000). The
-   host side effects (freeze the ped's GTA tasks, mark it as being killed) are S wiring.
+2. ~~Awareness stand-in~~ **done (round two)**: `GtaWorld::pedAwareOfHero`, `WorldPed::aware`, takedown_press_host. Changes X near unaware peds from
+   combo to stealth kill from behind; the live look is the lead's.
+3. ~~HeroStateType for nodes 96, 98, 105, 86~~ **done (round two)**: MSM2's default Synced object for all 19 HeroStateType-less nodes. The path plays
+   Stealth_Kill_v1..v4 with React_Stealth_Kill_v1..v4 on the manager and the bot host offline (**S-M** left to look right live: the guest clips'
+   own root steps in v3 / v4, the guest height queries, the anim camera clip choice).
+4. **Takedown begin / end**: the cheap part is wired (section 4). Left (M, port with oracle): the victim-side events and components, the ability lock, the
+   camera / AI components.
 5. **Camera / feel** (S-M): ForceAnimatedCamera with the stealth camera clips through the finisher's anim camera mover; vibration kImpact_Heavy;
    sounds from the clip events. Needs the take's camera hooks.
 6. **Web-strike takedown** (M): TraversalStrikeGround / Air are Synced / Air types (hosted states); needs the answer to what selects them (IDA
@@ -175,7 +192,7 @@ reached them.
 
 **The take to record** (lead; one MSM2 session, dev/takedown-1, peter_motorpool, the Motorpool hunters spawn unaware: 0x43000):
 - Specs: picks.spec + finisher_gates.spec + state.spec + syncanim_host.spec + enemyreact's re_/ru_ react hooks + **re/specs/takedown/stealth_gates.spec**
-  (written in this round, never loaded: td_tm168 + td_move/td_def/td_hst answer the HeroStateType puzzle; td_wt the aware bit and the global
+  (written in round one, never loaded: td_tm168 + td_move/td_def/td_hst were for the HeroStateType puzzle, now solved from the exe, they still show the anchor settings; td_wt the aware bit and the global
   mode; td_begin/td_end the component; td_poi_*/td_htm* the POI route).
 - fight.py plan (new steps to add, then): `sneak` = approach the nearest WAMTarget **with flags lacking 0x200000** until within 2.5 m, walk
   to the hunter's back (angle behind: hero opposite to his facing, |angle| >= 100), tap X once; `sneak@wall` = the same with a wall / railing within
@@ -194,10 +211,49 @@ reached them.
    strike a takedown, and which targets get WAMTarget flag 0x800000 (kTraversalStrikeVulnerable).
 3. Writers of the awareness byte that 0xfde4b0 reads (vf+0x50 of the Bot component with key 0x1499c92c0; component at WAMTarget+0x60 and its mask at
    +0x150): who posts "noticed the hero" (BotAwareness / Behavior* classes), and what clears it.
-4. Who creates the HeroStateType object for the loaded WAMActionNodeDef (post-load fixup?), or whether 0x1108e52 is reached with null: every reference to
-   +0x258 of a WAMActionNodeDef, and the loader's handling of an absent polymorphic member (0x30a3510).
+4. ~~Who creates the HeroStateType object~~ answered (section 2 step 5): the member's default initializer 0x288c420.
 5. Callers of 0x10ae140 and 0x1410aef10 (the invisible hero test) and of 0x1069280 (character kind 4: which character).
 6. Posters of the events 0xeba99188 / 0x4d3b426b / 0x1cbdecf8 / 0xd4a37b61 (victim-side takedown events) and their listeners (the bot's AI reaction to
    being taken down; BehaviorStealthKill 0xad89230).
 7. The caller list of 0xfc9430 (buffered-kind test) beyond the four HTM slots, and of 0x104eaa0 (the prompt update that calls the finder and the
    query): the "Web-strike Takedown" / "Takedown" prompt logic.
+8. (round two) The WAMCollisionFinder's update (the code that writes the record's location type +0xa0 that WAMCollisionFeature / WAMTargetLocationType read):
+   its vtable's update function and its search (rays? volumes?), so the restricted-space takedown (node 105: wall / railing / ledge within reach of
+   the target) can be answered from GTA geometry. Class name WAMCollisionFinder, record 0x1b0 bytes, picker +0x50.
+9. (round two) Readers of the HeroWAMUser flag kStealthTakedown 0x40000 (HasFlags 0xfb94e0 / 0xfb94f0 with 0x40000, or the whole-mask reads of +0xec): what
+   the WAM user changes while a takedown runs. And the readers of the byte [cache+0x160]+0x94 and of the HeroHitReact state set by 0x34717c0(.., 1, 0): what
+   exactly "invulnerable" protects (damage events, hit reactions, both).
+10. (round two) The hero class BackAttack (hash 0x80cd410c): the host's hero graph gives an instance of 0.033 s for it (Combo_Ground_1: 2.1 s) although
+    peter_clips.tsv lists one clip `backattack`. Which clip nodes / variants the class has in the install's animset, and whether MSM2 selects another
+    clip by a tag (the class4 dictionary).
+11. (round two) The bot side of a stealth kill: BotStateSyncedHitReact's end for React_Stealth_Kill_v1..v4 (does the react graph's OnRelease / OnDone kill
+    the bot, play a death, ragdoll it), and whether the guest clips' root steps (v3: 3.2 m at 2.40 s, v4: 1.2 m) are covered by the pose.
+
+## 9. Offline test (round two)
+
+tests/host/takedown_press_host.cpp (ctest `takedown_press_host`; HostWam over a fake hero at the origin facing +z, the hero's real button cache, GTA peds
+with `WorldPed::aware` set per case; then the real MeleeManager, GraphSwingAnim and HostEnemies over a fake world). Shared rig: tests/host/wam_press_rig.h
+(finisher_press_host uses it too). Picks: an unaware standing ped 2 m ahead with its back to the hero picks StealthKill with a Stealth_Kill_vN /
+React_Stealth_Kill_vN pair of the same N and the default Synced type; 24 starts in a row show all four variants. The aware ped, the ped faced from the
+front, the ped at 4 m and the prone ped get ComboGround1; a ped at 3.0 m still gets the takedown. Start: takedownActive and kStealthTakedown set by the
+move's start, cleared by the hit window (or the move's end when it never ran), the start packet carries kKill (amount 10). Move: the packet reaches the bot
+host without the react graph asking for a synced reaction on DamageIncoming, the hero class and the guest class run together to the clip's end for each
+variant, the ped joins the manager and plays React_Stealth_Kill_vN, and the bot host gives it back at the end. Also the baked pairs of BackAttack,
+ParryAttack (Venom), BlockBreaker and WebYankAttack (Combo_Ground_1) on the same manager (section 10).
+
+## 10. The other HeroStateType-less actions (round two)
+
+Nodes without a key and what the graph needs to reach them on the host (graph read with wam_graph_dump.py; all sit behind MeleeTap on the ground):
+- **ParryAttack** (39, 46, 51, 89): HasComboTag "Parry" on the target and on the hero (the combo tag a successful parry sets; HeroStateParry is not hosted, so the tag is
+  never set), then the ParryPowerSetType node, which the port throws NotPorted on (`Throw1<kParry>`): refused explicitly, unchanged by round two. The
+  baked pair ParryAttack_Venom / React_Knockback runs on the manager.
+- **BackAttack** (57): the target carries the combo tag AllowBackAttack, added by DodgeUnder / DodgeUnderAir (TargetTags of nodes 34 / 110) and the target is
+  aware (the non-stealth branch), the hero behind it: reachable on the host after a dodge-under attack, today's X after it. Before round two it threw "a move
+  without a HeroStateType"; now it starts HostMeleeSynced like MSM2. The hero class BackAttack is 0.033 s long in the host's graph (question 10), so the
+  hero's state would end at once while the ped plays React_BackAttack (93 frames).
+- **WebYankAttack** (59): the hero carries AllowYankTowardFollowUp (set by the web yank). Its pair is Combo_Ground_1 / React_Combo_Ground_1, which melee_manager_host
+  runs. The yank is hosted (claude-yank), so this is reachable; it now starts the combo move instead of throwing.
+- **BlockBreaker** (104): the hero and the target carry WebStrikeJustFrameMelee (nodes 337 and 322: after a web strike's just-frame melee). Pair BlockBreaker_Ground / React_HeavyKnockback,
+  runs on the manager.
+So: ParryAttack is still refused by a named throw in the graph; the other three used to fatal with the missing type and now run as MSM2's default Synced
+moves. The host refuses none of them silently.
