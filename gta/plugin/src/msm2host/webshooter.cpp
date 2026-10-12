@@ -81,9 +81,9 @@ constexpr float kNeverWebbed = -100.0f;    // the tracker's +0x428 before its fi
 constexpr float kWallProbe = 1.5f;
 constexpr float kBodyRadius = 0.35f;  // STAND-IN for the bot's body radius MSM2 adds to ImpactWebDistToWallStuck: the radius of BotStateWallStuck's own push-off sweep
 // OURS (the one-hit rule, AGENTS.md; the lead, 2026-10-13): a web shot is never the hit that kills, MSM2's shot only webs (no damage, the status amount). A web's knock-out is
-// the webbed state: a ped webbed with a wall behind it is BotStateWallStuck's, whose OnEnter queues MSM2's own kill (0x896610); a ped webbed with no wall stays wrapped for
-// this long instead of the effect's 4 s (in MSM2 it struggles free when the effect ends).
-constexpr float kWebbedOut = 3600.0f;
+// the webbed state, at the tracker's effect start: a ped webbed with a wall behind it is BotStateWallStuck's, whose OnEnter queues MSM2's own kill (0x896610); a ped webbed
+// with no wall is webbed down and takes the final blow there (World::hitPed after World::webbed: GTA has no knocked-out ped; in MSM2 it struggles free when the effect's
+// 4 s end, which one_hit 0 keeps).
 
 // The actor record the ported code reads in place: +0 its object (the world matrix: the facing at +0x20, the position
 // at +0x30), +8 / +0xc the handle's parts (PackHandle), +0x58 the component list, +0x88 the selector (0: the list).
@@ -652,6 +652,7 @@ struct HostWebShooter::Impl {
                 w.effectEnd = o.f->now + seconds;
             } else {
                 setDuration(w, seconds);
+                if (g_oneHit) o.f->world->hitPed({w.ped, 100.0f, 0, 0.0f});  // OURS: webbed down is the knock-out
             }
             return w.effect;
         }
@@ -716,7 +717,7 @@ struct HostWebShooter::Impl {
             std::memcpy(w.effect + 0x50, &seconds, 4);
             std::memcpy(w.effect + 0x54, &seconds, 4);
             w.effectEnd = o.f->now + seconds;
-            o.f->world->webbed(w.ped, w.dir, g_oneHit ? kWebbedOut : seconds);
+            o.f->world->webbed(w.ped, w.dir, seconds);
         }
         void RefreshEffect(ws::Tracker&) override {}
         void EffectEnded(ws::Tracker& t) override { ws::WebbedEffectEnded(t, *this); }

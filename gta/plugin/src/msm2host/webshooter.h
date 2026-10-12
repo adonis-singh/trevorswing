@@ -16,10 +16,12 @@
 // after the Firing entry (three after a re-entry by a later tap), its WeaponFiredEvent reaches the Local's listener (weaponFired).
 //
 // Not MSM2 here, named STAND-IN in webshooter.cpp:
-// - The weapon between the button and the hero state: WeaponWebShooter vf22 0x1886870 / WeaponBase vf22 0x3732fd0
-//   (the try-fire decision), HeroWeaponStateIdleReady / Firing, the fire vf43 0x1886dd0 and the ammo recharge are
-//   not ported. The host's weapon asks for a shot on an RB press while a charge is left (MaxAmmo, RechargeDelay and
-//   RechargeRate from the install) and fires it two frames into the hero state (dev/webshot-2).
+// - The weapon between the button and the hero state: the try-fire decision (WeaponWebShooter vf22 0x1886870 /
+//   WeaponBase vf22 0x3732fd0) is ported (msm2/weapon_web_shooter.h) but not hosted: what it asks (the mode
+//   definitions, the slot states, WeaponGame's input read 0x1859a30, can-fire 0x1857a80, the charge test 0x1857c40)
+//   is not; HeroWeaponStateIdleReady / Firing, the fire vf43 0x1886dd0 and the ammo recharge are not ported. The
+//   host's weapon asks for a shot on an RB press while a charge is left (MaxAmmo, RechargeDelay and RechargeRate
+//   from the install) and fires it two frames into the hero state (dev/webshot-2).
 // - The shot between its creation and its hit: created at the firing hand toward the ranged target's aim point at
 //   FlightSpeed; HomingShotMotion vf53 steers it (ported); its move and the test of this frame's segment are the
 //   host's own ray (BasicShotMotion::IssueCollision is ported but its query results' handler is not).
@@ -33,7 +35,7 @@
 //   bot's collision finder (0x62c030: here one ray of kWallProbe); the request builder 0x4bd5f0 is not ported (the
 //   host passes the ray's point and normal). Without a wall the ped is handed to World::webbed, a hit to
 //   World::webImpact (the stand-ins in world.cpp).
-// OURS: under the one-hit rule a ped webbed without a wall stays webbed (kWebbedOut) instead of the effect's 4 s.
+// OURS: under the one-hit rule a ped webbed without a wall takes its final blow there (webbed down is the knock-out).
 // Not MSM2 here in the air, named STAND-IN in webshooter.cpp (in addition to the above):
 // - HeroWeaponStateFiring's lifetime: the component lasts kAirFiringSeconds from its last entry (dev/airfire-1: 44 frames of the
 //   take's slowed time, 0.48 s of its sim dt); the manager's firing-over test 0x115e000 (kAirOverSeconds after the state's entry,

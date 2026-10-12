@@ -43,6 +43,7 @@ struct PedWorld final : World {
         bool doomed = false;  // hit under the one-hit rule while the host drives it: dead to MSM2 (peds()), GTA's death at the hand-back (GtaWorld::hitPed / releasePed)
         int carryTakes = 0, carryThrows = 0;
         int webImpacts = 0, webbedCalls = 0;  // World::webImpact / webbed (the web shooter's stand-ins for a hit and the webbed state)
+        int impactsAtHit = -1, webbedAtHit = -1;  // their counts at the first World::hitPed
         float webbedSeconds = 0;              // the last webbed call's time
         bool aware = true;  // WorldPed::aware (the traversal strike's pick, type 2, takes only an unaware ped: 0x10dce10)
         uint32_t weapon = 0;
@@ -90,6 +91,7 @@ struct PedWorld final : World {
     }
     void hitPed(const PedHit& h) override {
         Ped& p = ped.at(h.entity);
+        if (!p.hits) p.impactsAtHit = p.webImpacts, p.webbedAtHit = p.webbedCalls;
         ++p.hits;
         if (!g_oneHit) return;
         (p.taken && !p.released ? p.doomed : p.dead) = true;
