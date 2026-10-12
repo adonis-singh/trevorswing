@@ -189,17 +189,25 @@ void Scenario(const char* const* argv) {
         Check(r.wam.attackFailed() == 0, "no AttackFailedEvent");
         (void)sent;
     }
-    // 6. A hit rewards focus: the install's Energies.MeleeDefault, and DefaultKill for a kill.
+    // 6. The host's rule (g_focusFull): the bars are full from the first frame and again the frame after a finisher's spend.
     {
         Rig r(argv);
-        r.fillBars(0);
-        const float before = r.wam.finisher().focus().fill(0);
-        r.wam.finisher().reward(false);
-        const float gain = r.wam.finisher().focus().fill(0) - before;
-        Check(std::fabs(gain - 3.0f) < 1e-4f, "a hit gives Energies.MeleeDefault (3)");
-        const float mid = r.wam.finisher().focus().fill(0);
-        r.wam.finisher().reward(true);
-        Check(std::fabs(r.wam.finisher().focus().fill(0) - mid - 5.0f) < 1e-4f, "a hit that kills gives MeleeDefault + DefaultKill (3 + 2)");
+        g_focusFull = true;
+        Check(r.fullBars() == 0, "the save's bars before the rule's first frame");
+        r.frame(0);
+        Check(r.fullBars() == 3, "full after one frame");
+        const Pick p = Press(r, kY | kB, 12);
+        Check(p.found && IsFinisher(p.name), "Y+B picks a Finisher action without a fight before it");
+        if (p.found && IsFinisher(p.name)) {
+            Check(r.wam.start(p.move, 2) && r.fullBars() == 2, "MoveStarted spends MSM2's bar");
+            r.frame(0);
+            const auto& fill = r.wam.finisher().focus();
+            Check(r.fullBars() == 3 && fill.fill(0) == 100.0f && fill.fill(1) == 100.0f && fill.fill(2) == 100.0f, "the next frame fills it again");
+            bool gain = false;
+            for (const auto& e : r.wam.finisher().takeEvents()) gain |= e.hash == msm2::finisher::kEventFullChanged;
+            Check(gain, "through AddFocus (its full-bars event)");
+        }
+        g_focusFull = false;
     }
 }
 

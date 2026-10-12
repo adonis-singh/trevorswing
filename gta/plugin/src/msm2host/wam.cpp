@@ -1458,7 +1458,7 @@ void HostWam::frame(double inputNow, double now, float dt, std::vector<WorldPed>
         fp.push_back({a.ped, reinterpret_cast<uint64_t>(&a), a.wamTarget, a.info.health, a.info.dead});
     }
     fin_->frame(fp, now, dt, user_, hero_.combatState() == 3);
-    if (g_focusGain != 0.0f) fin_->spend(std::exchange(g_focusGain, 0.0f));  // the ctl command `focus`: AddFocus with flags 10
+    if (g_focusFull) fin_->refill();
 }
 
 void HostWam::update() {
@@ -1521,20 +1521,9 @@ bool HostWam::start(uint32_t move, uint32_t flags) {
 }
 
 void HostWam::deliverDamage() {
-    const size_t before = hits_.size();
     delivering_ = true;
     ml::DeliverDamage(mgr_, *melee_);
     delivering_ = false;
-    // STAND-IN for the focus reward of a connected hit (MSM2's 0x1093480): Energies.MeleeDefault per hit and DefaultKill
-    // for the kill (the one-hit rule or GTA's health, as the kill check); a finisher move rewards nothing (finisher_host.h).
-    const wam::WamMove* m = wam::MoveOf(*sys_, mgr_.move);
-    const bool finisher = m && (m->selector & 1);
-    for (size_t i = before; !finisher && i < hits_.size(); ++i) {
-        const WamHit& h = hits_[i];
-        const Actor* a = actor(pedHandle(h.ped));
-        const bool kill = g_oneHit || (a && a->info.health - h.packet.amount <= kPedDeadHealth);
-        fin_->reward(kill);
-    }
 }
 
 void HostWam::endMove() { ml::EndMove(mgr_, *melee_); }

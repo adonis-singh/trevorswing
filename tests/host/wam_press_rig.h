@@ -124,6 +124,7 @@ struct Rig {
     }
     Rig(const char* const* argv, const WorldPed& ped = FacingPed())
         : hero(argv[4]), wam(argv[2], argv[3], hero, loadFinisherInstall(msm2::assets::Archives(argv[1]))), now(hero.input.startTime() + 1.0) {
+        g_focusFull = false;  // the scenarios set the bars themselves (fillBars)
         wam.reset(now);
         peds.push_back(ped);
         for (int i = 0; i < 5; ++i) frame(0);  // the trackers' first updates and the picker's idle frames

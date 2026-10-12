@@ -22,7 +22,8 @@ State on 2026-10-12 evening (the light-compute mode of that day is lifted; secti
 - Open takes: the stealth takedown reference (fight.py's new step `sneak` does not yet get behind a hunter in
   peter_motorpool: three tries, the hero ends 1.7 .. 2.9 m behind a calm hunter that is on another level or the
   final test never passes; look at the take dev/takedown-1 with data/scratch/claude/td_diag.py first).
-- Feedback folder: 04 Kill_v11 slow motion side by side delivered, no verdict yet.
+- Feedback folder: 04 Kill_v11 slow motion side by side accepted ("lmao the clip is great. passed."). The user's four
+  decisions of 10-12 are in AGENTS.md "Phase 1 decisions" and section (27).
 - Dev loop: bot-side changes first in `build/tests/host/enemy_host <anim graph dir> <MSM2 install>
   <react_hunter.twam> [-v]` (a second; add a scenario there). Then one kept GTA (`session.py --owner claude --keep
   ...`), per change `gta/harness/gta.sh reload data/worktrees/claude-phase1` (builds the tree's HEAD: commit first)
@@ -739,3 +740,23 @@ bottleneck"): MemoryMax 48G, MemorySwapMax 20G, OOMPolicy=continue on app-com.an
 drop-in (the scope's normal peak over two days was 30 GB / 7 GB; the two killed scopes had reached 45 GB / 85 GB;
 OOMPolicy was `stop`, which would have closed the whole app at the first kernel kill inside it). Applied to the
 running scope by daemon-reload and read back from the cgroup.
+
+## 2026-10-12 (27) the user's four decisions; the focus bars always full
+
+The user on the scope audit's questions: "1. real spin, ours on msm animation. 2. always full 3. Yes its good 4. Yes!"
+(1 the spin on people is a real swing round on the web and a throw, ours on MSM2's hero animation: with
+claude-yankport, round eleven; 2 the focus bars; 3 a struck car explodes at its landing only when already damaged,
+confirmed as it is; 4 gunmen fire on MSM2's attack timing, confirmed as it is). AGENTS.md "Phase 1 decisions".
+
+Decision 2 in the host. OURS, by the user's choice: HostFinisher::refill (AddFocus, flags 0, until every bar is full)
+runs after the trackers' batch update of every WAM frame while g_focusFull (default on; ctl `focus_full 0|1`). The
+spend of a finisher stays MSM2's (MoveStarted, -100 x level) and lasts until the next frame. Deleted with it: the
+reward stand-in (3 a hit, 2 more a kill: HostFinisher::reward and its loop in HostWam::deliverDamage), the ctl command
+`focus <amount>` with g_focusGain, combat_check's `--focus`, FinisherInstall::energies (LoadEnergies stays in
+port/assets with its config check). MSM2's reward path (0x1093480 / 0x1093820) and decay (0x10f41f0) are not hosted
+and need not be.
+Check: finisher_press_host scenario 6 (full after the rule's first frame, Y+B picks a Finisher without a fight
+before it, MoveStarted leaves 2 of 3, the next frame 3 of 3, AddFocus's full-bars event posted); the rig's other
+scenarios turn the rule off and set the bars themselves. Lead mutant (the refill call off): the test fails. The six
+host tests around it pass (melee_manager, webwhip, takedown_press, finisher_press, hit_pause, finisher_feel). Live
+check (Y+B on a fresh ped without a fight): with the next game session.

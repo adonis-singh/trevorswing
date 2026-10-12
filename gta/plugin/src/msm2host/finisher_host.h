@@ -11,10 +11,9 @@
 //   hostile enemy, no WAMTargetExclude and no blocking behavior (FinishersDuringComboDisabler and
 //   ActivityCluePreventFinishersHelper are not identified), the unauthored WAMTargetPrius values of dev/finisher-4's trackers,
 //   the standard enemy hit react config's one bar.
-// - The reward for a melee hit and a kill (MSM2's 0x1093480 / 0x1093820: the reward kind, the factors) is Energies.MeleeDefault /
-//   DefaultKill of the install, flags 0 as dev/finisher-4's hit (frame 4124); a finisher move rewards nothing (Energies.Finisher
-//   and MeleeFinisher are 0 in the install). The focus decay (0x10f41f0), the bars' other sources (rage, abilities, perks) and the
-//   hero's focus factor (0xbeac40: 1) are not hosted.
+// - OURS, the user's rule of 2026-10-12 ("always full"): the bars are filled again every frame (refill, g_focusFull), so a
+//   finisher is always available. MSM2's sources of focus (the hit and kill rewards 0x1093480 / 0x1093820, rage, abilities,
+//   perks) and its decay (0x10f41f0) are therefore not hosted; the spend of a finisher is MSM2's and lasts until the next frame.
 // - AddFocus's messages and the damage multiplier / rage / cooldown components have no listener on the host: the events are
 //   kept (events()), the values stored.
 #pragma once
@@ -35,14 +34,13 @@ struct FinisherInstall {
     msm2::finisher::FinisherDamagePercents percents;  // HeroMeleeConfig.DefaultFinisherDamagePercents
     uint32_t barsRequired;                             // the standard enemy hit react config's ActiveFinisherBarsRequired
     msm2::finisher::LoadedFocusConfig focus;           // HeroSpiderAssaultConfig.Segments
-    msm2::finisher::Energies energies;                 // HeroSpiderAssaultConfig.Energies
 };
 // The standard enemy's hit react config: ActiveFinisherBarsRequired is not authored there (the class default, 1 bar); a GTA ped is
 // an enemy without authored overrides.
 inline FinisherInstall loadFinisherInstall(const msm2::assets::Archives& archives) {
     return {msm2::finisher::LoadFinisherDamagePercents(archives),
             msm2::finisher::ActiveFinisherBarsRequired(archives, "configs/baseodhitreactconfig/standardenemyhitreactconfig.config"),
-            msm2::finisher::LoadFocusConfig(archives), msm2::finisher::LoadEnergies(archives)};
+            msm2::finisher::LoadFocusConfig(archives)};
 }
 
 // The anim host (which keeps the install's archives) hands the finisher values out, as TrickAnim does the tricks'.
@@ -85,8 +83,8 @@ public:
     const msm2::finisher::Focus& focus() const { return focus_; }
     // HeroWAMUser's SpendFocus(amount) of a move start: AddFocus(amount, 10).
     void spend(float amount);
-    // The reward of a connected melee hit (and of the kill it made).
-    void reward(bool kill);
+    // The bars filled (g_focusFull): AddFocus, flags 0, until all are full.
+    void refill();
     // The decisions the melee manager asks (DamagePacket 0xfb8d00): 0xfc4440 with a tracker, 0xfc4570 (flat damage).
     bool damageScale(uint64_t actor, float* amount);
     bool flatDamage(uint64_t actor);

@@ -194,6 +194,15 @@ care about gadgets for phase 1"). User: "phase 1 is only peter for now, fixing t
   not bit exact and need not be: "its for the fun of the mod and can use wackier, our physics." Say in the log which parts
   are ours. Everything MSM2 does have stays exact.
 
+## Phase 1 decisions (user, 2026-10-12)
+Answers to four questions of the scope audit: "1. real spin, ours on msm animation. 2. always full 3. Yes its good 4. Yes!"
+1. Spin on people: a real swing round on the web and a throw (not only the kick throw), ours on MSM2's hero animation.
+2. Focus bars are always full: a finisher is always available. MSM2's focus rewards and decay are not hosted (ours, by choice).
+3. A struck car explodes at its landing only when it was already damaged: the behaviour as it is stays.
+4. Enemies with guns fire on MSM2's attack timing (so the dodge windows work), not on GTA's own AI timing.
+Also that day: feedback clip 04 "lmao the clip is great. passed."; the ground stealth takedown stays ("Keep takedown"); the
+rule for a ped being aware of the hero (in a fight with him or fleeing, hit before, or seeing him in front) "Thats good."
+
 ## Release-friendly work (user, 2026-10-10)
 The mod will later ship as a compiled plugin plus scripts that read the user's own installs. New work keeps to this:
 1. New MSM2 config values are read from the install at run time through assets::ConfigNode, as dodge_config.cpp,

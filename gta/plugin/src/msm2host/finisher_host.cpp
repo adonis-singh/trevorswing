@@ -145,10 +145,15 @@ void HostFinisher::spend(float amount) {
     Post(0);  // flushes the last event
 }
 
-void HostFinisher::reward(bool kill) {
-    mf::AddFocus(focus_, install_.energies.meleeDefault, 0, *this);
-    if (kill) mf::AddFocus(focus_, install_.energies.defaultKill, 0, *this);
+void HostFinisher::refill() {
+    const uint32_t bars = focus_.at<uint32_t>(mf::Focus::kCount);
+    if (focus_.at<uint32_t>(mf::Focus::kFull) == bars) return;
+    float lack = 0.0f;
+    for (uint32_t i = 0; i < bars; ++i) lack += focus_.max(i);
+    // AddFocus scales a gain by the segment's FocusMultiplier, so one call need not fill them
+    for (int i = 0; i < 8 && focus_.at<uint32_t>(mf::Focus::kFull) != bars; ++i) mf::AddFocus(focus_, lack, 0, *this);
     Post(0);
+    if (focus_.at<uint32_t>(mf::Focus::kFull) != bars) throw std::runtime_error("HostFinisher: the focus bars do not fill");
 }
 
 std::vector<HostFinisher::Event> HostFinisher::takeEvents() { return std::exchange(events_, {}); }
