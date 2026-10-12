@@ -240,6 +240,13 @@ target_link_libraries(hit_pause_host PRIVATE msm2port tsrec)
 add_test(NAME hit_pause_host COMMAND hit_pause_host $ENV{HOME}/Games/MSM2 ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam
                           ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_meleeconfig.bin ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc)
 
+# The victim's Conduit sounds of a melee impact (ImpactConduitEvent, gta/plugin/src/msm2host/conduit.cpp): plain hits, the named attack types' special impact
+# sounds, a killing hit, against the install's enemy Conduits (docs/re/hit-effects.md section 7). Needs the MSM2 install.
+add_executable(impact_sound_host impact_sound_host.cpp ${MSM2HOST}/conduit.cpp)
+target_include_directories(impact_sound_host PRIVATE ${MSM2HOST})
+target_link_libraries(impact_sound_host PRIVATE msm2port)
+add_test(NAME impact_sound_host COMMAND impact_sound_host $ENV{HOME}/Games/MSM2)
+
 # A melee hit's camera and vibration words (gta/plugin/src/msm2host/hit_effects.h, HostWam's hit-effect ops): the install's CameraHitEffectsConfig, a finisher's lens
 # kick and vibration level over the press rig, and the wall combo's lens of dev/hitpause-1 against the take (docs/re/hit-effects.md). Needs the install and the take.
 add_executable(hit_effects_host hit_effects_host.cpp ${MSM2HOST}/wam.cpp ${MSM2HOST}/finisher_host.cpp ${MSM2HOST}/tminput.cpp)

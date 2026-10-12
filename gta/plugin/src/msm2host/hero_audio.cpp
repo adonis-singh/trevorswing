@@ -36,31 +36,6 @@ const std::vector<std::string> kEnemyConduits = {
     "conduit/characters/enemy/enm_I20_Thug_Combat/enm_I20_Thug_Combat.conduit",
 };
 constexpr uint64_t kEnemyBase = 0x300;
-// SyncedAnimImpactDataHero's enums (data/re/enums.tsv 3c019e99, ae8ae56, 80ca62e9, 3b1e2e8d), by value; a field the
-// payload leaves out has value 0.
-const char* const kImpactJoints[] = {"kNone", "igLoc_handCenter_R", "igLoc_handCenter_L", "igLoc_toe_r", "igLoc_toe_l",
-                                     "igLoc_RT_upknee", "igLoc_LF_upknee", "igLoc_RT_loarm", "igLoc_LF_loarm",
-                                     "igLoc_LF_foot_rear_helper", "igLoc_RT_foot_rear_helper"};
-const char* const kImpactTools[] = {"kPunch", "kKick", "kMeleeEquipable"};
-const char* const kImpactLocations[] = {"kImpact_Head", "kImpact_Torso", "kImpact_Leg"};
-const char* const kImpactLevels[] = {"kImpact_None", "kImpact_Light", "kImpact_Medium", "kImpact_Heavy", "kImpact_Extreme"};
-constexpr uint32_t kImpactJoint = 0xb5c2190b, kImpactTool = 0x1a44dccf, kImpactLocation = 0x08f29378,
-                   kImpactLevel = 0xb2dda91f;
-constexpr uint32_t kImpactPunchEvent = 0x7b71909e, kImpactKickEvent = 0x9387aab9, kImpactEquipableEvent = 0xe21849db;
-constexpr uint32_t kAttackerHero = 3;  // ActorFilterTypes (3b1d202a) kHero | kLocalHero: the local hero's
-
-// The enum value of a payload field: the index of the name whose CRC it holds; -1 for a name outside the enum.
-template <size_t N>
-int impactEnum(const std::vector<std::pair<uint32_t, uint32_t>>& data, uint32_t field, const char* const (&names)[N]) {
-    for (const auto& [h, v] : data) {
-        if (h != field) continue;
-        for (size_t i = 0; i < N; ++i)
-            if (msm2::assets::NameHash(names[i]) == v) return int(i);
-        return -1;
-    }
-    return 0;
-}
-
 // Game objects: MSM2's listeners 0 "Primary Listener" (the default listeners, 0x2d41381) and 1 "Controller Listener"
 // (the Wwise Motion output's; the hero's objects add it, ak_listeners on dev/claude_audio_peter_swing_launch); the
 // room reverb object MSM2's emitters send their aux to (0x10 "<unnamed room> (Room Reverb)", at the listener with a
@@ -278,42 +253,16 @@ uint64_t HeroAudio::enemyObject(int ped, const Vec3& pos) {
 }
 
 // AnimImpactEventManager::ApplySounds 0xaf6ac0 (HostWam::impactSound): Hero_Combo_Depth globally on the component's
-// first sound, the victim's Enemy_Impact_Intensity switch (the ImpactLevel's name), then by ImpactTool the victim's
-// ImpactPunchEvent (UsesLeftHand for igLoc_handCenter_L, UsesRightHand for _R), ImpactKickEvent (UsesLeftFoot for
-// igLoc_toe_l / LF_foot_rear_helper, UsesRightFoot for igLoc_toe_r / RT_foot_rear_helper) or
-// ImpactMeleeEquipableItemEvent (its ItemName: none for Peter's moves); a tool outside the enum returns. The event:
-// AttackerActorFilterTypes the hero's, EnemyImpactLocation, HeroAttackTypeName, IsDead. The victim's Conduits answer it on
-// its sound source. STAND-IN: HeroAttackTypeName is always 0; 23 of Peter's clips name an AudioAttackType on the payload
-// (UppercutLauncher, SwingKick, DiveCrash, FastKick: docs/re/hit-effects.md section 7), whose special impact sounds are not played.
+// first sound, the victim's Enemy_Impact_Intensity switch (the ImpactLevel's name), then the victim's impact event
+// (ImpactConduitEvent, conduit.h); a tool outside the enum returns. The victim's Conduits answer it on its sound source.
 void HeroAudio::impactSound(const ImpactSound& s) {
     if (s.comboDepthSet) engine_.rtpc(WwiseId("Hero_Combo_Depth"), s.comboDepth, ~0ull);
     const uint64_t obj = enemyObject(s.victim, {s.pos[0], s.pos[1], s.pos[2]});
-    const int level = impactEnum(s.data, kImpactLevel, kImpactLevels);
-    const int tool = impactEnum(s.data, kImpactTool, kImpactTools);
-    const int joint = impactEnum(s.data, kImpactJoint, kImpactJoints);
-    const int location = impactEnum(s.data, kImpactLocation, kImpactLocations);
-    if (level < 0 || joint < 0 || location < 0) throw std::runtime_error("impact sound: an enum name outside SyncedAnimImpactDataHero's");
-    engine_.setSwitch(WwiseId("Enemy_Impact_Intensity"), WwiseId(kImpactLevels[level]), obj);
     ConduitEvent e;
-    if (tool == 0) {
-        e.cls = kImpactPunchEvent;
-        e.fields["UsesLeftHand"] = ConduitValue::Num(joint == 2);
-        e.fields["UsesRightHand"] = ConduitValue::Num(joint == 1);
-    } else if (tool == 1) {
-        e.cls = kImpactKickEvent;
-        e.fields["UsesLeftFoot"] = ConduitValue::Num(joint == 4 || joint == 9);
-        e.fields["UsesRightFoot"] = ConduitValue::Num(joint == 3 || joint == 10);
-    } else if (tool == 2) {
-        e.cls = kImpactEquipableEvent;
-        e.fields["ItemName"] = ConduitValue::Str("");
-    } else {
-        return;
-    }
-    e.fields["AttackerActorFilterTypes"] = ConduitValue::Num(kAttackerHero);
-    e.fields["IsDead"] = ConduitValue::Num(s.dead);
-    e.fields["EnemyImpactLocation"] = ConduitValue::Str(kImpactLocations[location]);
-    e.fields["HeroAttackTypeName"] = ConduitValue::Num(0);
-    enemyRespond(e, obj);
+    const char* level = nullptr;
+    const bool known = ImpactConduitEvent(s.data, s.dead, &e, &level);
+    engine_.setSwitch(WwiseId("Enemy_Impact_Intensity"), WwiseId(level), obj);
+    if (known) enemyRespond(e, obj);
 }
 
 // The enemy's Conduit responses to an event on its object.
