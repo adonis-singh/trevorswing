@@ -193,6 +193,12 @@ struct Engine {
   virtual int32_t JointOfSlot(uint64_t /*targetData*/, int32_t /*slot*/) { Unanswered(); } // 0x36a8880
   virtual const uint8_t* JointRecord(uint64_t /*targetData*/, uint8_t /*index*/) { Unanswered(); }  // 0x36a8730(targetData, index, 1): the joint record or null
   virtual const uint8_t* JointMatrix(const uint8_t* /*transform*/, uint32_t /*joint*/) { Unanswered(); }  // 0x2b15fe0: 0x40 bytes
+  // ---- the collider's direct checks (0x10d4340, 0x10d6a70)
+  // *Coll_IssueSweep 0x2c00900([0x149f57530], &out, request, &from, &to, radius, 2, name): the handle of the sweep job between the two points.
+  virtual uint32_t IssueSweep(uint64_t /*request*/, const Vec3& /*from*/, const Vec3& /*to*/, float /*radius*/) { Unanswered(); }
+  virtual uint64_t CollResult(const uint8_t* /*check*/) { Unanswered(); }              // Coll_GetResult 0x2beea10(check): the result of the job whose handle is the check's first word, 0 without
+  virtual uint64_t CollHitActor(uint64_t /*result*/, uint32_t /*hit*/) { Unanswered(); }  // 0x2bf1720(result, hit): the actor the hit is on, 0 for none
+  virtual Vec3 CollHitPosition(uint64_t /*result*/, uint32_t /*hit*/) { Unanswered(); }   // CollResult_HitPosition 0x2bf1a40(result, hit)
   // ---- the pipeline driver (0x10e5a40)
   virtual void ReleaseTarget(uint64_t /*actor*/) { Unanswered(); }                        // 0xa96b90(actor, 6): the pipeline lets go of the suggested target
   virtual uint32_t AimSlotHandle(uint64_t /*aim*/, int32_t /*slot*/) { Unanswered(); }    // *0x1048510(aim, out, slot, 0): the actor handle in the aim manager's slot
@@ -271,6 +277,14 @@ uint64_t OpenColliderSlot(uint8_t* collider, uint32_t handle, uint32_t flags, in
 // 0x10e38c0: stage 6: for every candidate the collider request flags from its valid pick types (+0x21b0) and TargetData bits, opened through
 // OpenColliderSlot; the slot index (low 16 bits) goes to the candidate's +0x28.
 void RequestColliderSlots(uint8_t* processor, uint8_t* collider, Engine& engine);
+// 0x10d4340 HeroRangedTargetCollider::IssueDirectPath(request, entry, check, flags, radius, startUp, endUp): the sweep of one direct check (0x20 bytes: +0 the job's handle,
+// +4 / +0x10 its two points, +0x1c bit 0 pending, +0x1d the result) from the hero's side to the slot's target, issued through Engine::IssueSweep. The collider's cached frame
+// (0x10d7950 fills it) is read: +0x2b4a8 the up axis and +0x2b4c8 the position of the swing collider's matrix, +0x2b524 the camera's forward, +0x2b544 the default radius,
+// +0x2b548 bit 6 "lean toward the target along the camera"; the slot's target transform copy (+0x14: position +0x44) and scale (+0x54). The uint argument is not read.
+void IssueDirectPath(const uint8_t* collider, uint64_t request, const uint8_t* slot, uint8_t* check, float radius, float startUp, float endUp, Engine& engine);
+// 0x10d6a70(collider, slot, check): the direct check's result byte +0x1d is set when its job has no result, when the first hit is on the slot's target (+0xc its handle) or
+// lies beyond the target along the check's line; returns the last of the three tests.
+bool ResolveDirectCheck(const uint8_t* slot, uint8_t* check, Engine& engine);
 
 // 0x10dd420: the pick types (one bit per HeroRangedTargetAction, 0x1fdf for most) a target qualifies for from its TargetData bits
 // (+0x4c, `flags`); `candidate` (the candidate record, or null for a target not yet a candidate: then its components are looked up
