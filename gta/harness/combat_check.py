@@ -35,6 +35,7 @@ def main() -> None:
     ap.add_argument("--hold", type=float, default=0.08, help="seconds each press is held")
     ap.add_argument("--heading", type=float, help="turn Trevor to this heading first (degrees)")
     ap.add_argument("--walk", type=float, default=0.0, help="seconds of stick forward after the presses")
+    ap.add_argument("--vehicle-dist", type=float, default=3.0, help="metres from Trevor to the spawned vehicle (the web throw: 7 a car, 13 a tank)")
     ap.add_argument("--weaken", action="store_true", help="the spawned vehicle's engine health is set to 300 first (it explodes at its landing)")
     ap.add_argument("--jump", type=float, default=0.0, help="jump (A) this many seconds before each press (the air shot)")
     ap.add_argument("--whip-rb", type=float, default=0.6, help="WHIP: seconds into the Y hold at which RB goes down (held 0.4 s; the line fire asks at 0.83 s)")
@@ -75,7 +76,7 @@ def main() -> None:
             g.send(f"native TASK_STAND_STILL v i:{peds[-1]} i:30000")
     veh = None
     if a.vehicle:
-        veh = g.parse(g.send(f"spawn_vehicle {a.vehicle} {x + fx * 3.0:.2f} {y + fy * 3.0:.2f} {z:.2f} "
+        veh = g.parse(g.send(f"spawn_vehicle {a.vehicle} {x + fx * a.vehicle_dist:.2f} {y + fy * a.vehicle_dist:.2f} {z:.2f} "
                              f"{(float(st['heading']) + 90) % 360:.1f}", 60))["vehicle"]
         time.sleep(1.0)
         if a.weaken:
