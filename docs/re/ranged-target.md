@@ -298,3 +298,17 @@ Corrections to the tables above, from the disassembly:
 - Host facts (rangedtarget.cpp): the camera object is `(row-vector) [x y z 1] * M = [px py pz w]` at +0x100 with the inverse at +0x200 and the aspect (16 / 9) at +0x41c; MSM2's FOV is horizontal at 16:9 (y scale = 16 / 9 x scale).
   With the web strike pick's numbers from the install (inner 35, outer 70 degrees, range 30 m) the score is a distance from the aim point (a point on the camera line 0.35 m behind the hero's point) plus an angle term; with the stick held
   a pick keeps to the stick's cone (a ped outside it is rejected, constant 0x1002c).
+
+## Seventh round (2026-10-12): the web strike's two picks, the ability lock, the collider's direct paths
+
+- Type 1 (kWebStrike) against type 2 (kTraversalStrike), as the line fire's transition 0x110c8a0 asks them (2 first): type 2 is type 1's pick when +0xa194 bit 2 is set (stage 1b: not while the hero's
+  HeroAbilityLock has kTraversalStrike 0x30 locked, +0x9fd9 bit 6, or the hero actor is paused, bit 0), the candidate kept its type-2 bit (+0x2c bit 2: stage 5 clears it without the camera's direct
+  line +0x75 and with the visible fraction +0x55c under the gate) and the candidate's WAMTarget state words (+0x108 | +0x10c) do not have bit 21 (kAwareOfHero) without bit 23 (0x10dce10). An enemy
+  that has noticed the hero is a type-1 target (takes dev/whip-*, dev/yank-*: the line fire's Local enters with flags0 0x10), an unaware one a type-2 target (dev/gadgets-2).
+- Stage 1's object `[[TM +0x658] +0x60]` with vf 0x70 is the HeroAbilityLock and its vf14 0x33cf2b0; the eight ids (table 0x542e088) are abilities of enum 0x41032d7a: 0x13 kShoot, 0x26 kAimMode,
+  0x2f kWebStrike, 0x30 kTraversalStrike, 0x31 kWebYankBot, 0x33 kWebYankEnviro, 0x34 kWebThrowObject, 0x42 kSlottedAbilities (`Engine::AbilityLockOf / AbilityLocked`).
+- A direct check (0x20 bytes; a slot has them at +0x58 .. +0x118): +0 the job's handle, +4 / +0x10 the sweep's two points, +0x1c bit 0 pending, +0x1d the result. 0x10d4340 issues one, 0x10d6a70 tests
+  a resolved one, 0x10d2f80 issues a slot's (port/rangedtarget/collider.cpp; the arithmetic and the cached frame's fields are in docs/log/claude-rangedtarget.md "seventh round").
+- The line fire's WebLineEventManager (0x1288350): init 0x1032080 (all zero: not synced), then 0x1032f00(manager, location) makes the location's entity `entities[0]` (count 1) and copies the location
+  as the template; a StartWebLineEvent's ParticipantType kGuest1 is that entity (0x10320a0). TM +0x4e8 0x11225d0: the picker's query (2, 3, target, 0x20) unless the global 0x99ea230 holds one for the
+  target (0x14748d0), then TM +0x198.

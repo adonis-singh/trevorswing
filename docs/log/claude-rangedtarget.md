@@ -456,7 +456,7 @@ Look for: a pick that flickers between two peds (the pipeline's hysteresis keeps
 
 Lead's check suggestions: `rangedtarget_init_oracle`, `rangedtarget_aim_slots_oracle` at 1,000,000 (the oracle's argument is the total, divide by 6 for the aim oracle: pass 6000000), `rangedtarget_query_build_oracle`, `ranged_target_host <install>`.
 
-## 10-12 (seventh round, claude) The held-Y fatal: the line fire's second line, the ground strike of the web strike pick, a test through the whole traversal; two collider functions
+## 10-12 (seventh round, claude) The held-Y fatal: the line fire's second line, the ground strike of the web strike pick, a test through the whole traversal; the collider's direct paths
 
 Round goal (lead): the live regression of round six (Y held at a ped: `HostWebStrike: a StartWebLineEvent location other than none or WebLineLocationOffset is not hosted`), an offline test that
 would have caught it, then the collider's producers. Nothing was run in GTA or MSM2 (no game, no take, no bake). Every test, oracle and script through tools/capped.sh with `ulimit -c 0`.
@@ -530,27 +530,38 @@ behind), the real HostEnemies as the guests over a fake World with peds (their n
   SyncedThrow or WebYankAndThrow; the eleven shorter ones end in a hit reaction). The host: 50.
 - Three hand mutants of the fix, each caught: the old location rule back -> the lead's fatal after 23 frames of line fire, 14 checks fail; ManagerSetLocation without the entity -> 4 fail (one line at
   the yank); no ped joints -> the neck check fails.
-- Also run after the changes: melee_weblines_host, webwhip_host, kick_host, airfire_host, dodge_host, aim_host, groundexit_host, webropes_host, webdraw_host, ranged_target_host, takedown_press_host,
-  enemy_host, melee_manager_host, finisher_press_host, hit_pause_host, ground_host, the three state_web_line_fire oracles and the 27 rangedtarget oracles at 100,000: all pass. Not run: air_host,
-  airdive_host and the abilities hosts (stopped: four test-set replays at once took the machine's load to 17; they do not link the changed files' paths).
+- Run after the last change (ctest -j 2, 51 tests, all pass): webstrike_host, webwhip_host, kick_host, melee_weblines_host, webropes_host, webdraw_host, airfire_host, dodge_host, aim_host,
+  groundexit_host, ranged_target_host, takedown_press_host, enemy_host, melee_manager_host, melee_land_host, finisher_press_host, finisher_feel_host, hit_pause_host, ground_host, the three
+  state_web_line_fire oracles and the 28 rangedtarget oracles at 100,000. Not run: air_host, airdive_host and the abilities hosts (stopped: four test-set replays at once took the machine's load
+  to 17; they do not link the changed paths), the rest of ctest, the plugin's cross build.
 
-### The collider (item 3): two of the six functions ported (1374fef56), the rest still the ray stand-in
-| Function | Port | Oracle | Result |
+### The collider (item 3): the direct paths ported (1374fef56, 967df7ce5); the host still uses the ray stand-in
+| Function | Port | Oracle (tests/rangedtarget/collider_oracle.cpp, `rangedtarget_collider_oracle [cases] [seed]`, a third of the cases each) | Result |
 |---|---|---|---|
-| 0x10d4340 `IssueDirectPath(request, entry, check, flags, radius, startUp, endUp)` | collider.cpp `IssueDirectPath` | collider_oracle.cpp: one collider image (the cached frame random per case), random slot and check record, Coll_IssueSweep 0x2c00900 a logging stub (manager global 0x9f57530, request, both points, radius, kind 2, the name string) | 1,000,000 cases, 4,000,000 checks, 0 mismatches (seed 11; 500,173 with the camera lean, 581,674 with the default radius); mutants 3 / 3 at 300,000 (the start height's `0 <`, the lean's floor 0.25, the pull-back's radius) |
-| 0x10d6a70 the test of a resolved direct check | collider.cpp `ResolveDirectCheck` | the same file: Coll_GetResult 0x2beea10, the hit's actor 0x2bf1720 and position 0x2bf1a40, 0x28a8970, 0x378800 as logging stubs; zero-length lines and hits at the target's position sampled | 1,000,000 cases, 4,000,000 checks, 0 mismatches (250,049 without a result, 327,574 hits on the target, 200,761 beyond it); mutants 3 / 3 at 300,000 (`>` -> `>=`, the hit-on-target test, the no-result test) |
+| 0x10d4340 `IssueDirectPath(request, entry, check, flags, radius, startUp, endUp)` | collider.cpp `IssueDirectPath` | one collider image (the cached frame random per case), random slot and check record, Coll_IssueSweep 0x2c00900 a logging stub (manager global 0x9f57530, request, both points, radius, kind 2, the name string) | 1,000,000 cases, 4,000,000 checks, 0 mismatches (seed 11; 500,263 with the camera lean, 581,499 with the default radius); mutants 3 / 3 at 300,000 (the start height's `0 <`, the lean's floor 0.25, the pull-back's radius) |
+| 0x10d6a70 the test of a resolved direct check | `ResolveDirectCheck` | Coll_GetResult 0x2beea10, the hit's actor 0x2bf1720 and position 0x2bf1a40, 0x28a8970, 0x378800 as logging stubs; zero-length lines and hits at the target's position sampled | 1,000,000 cases, 4,000,000 checks, 0 mismatches (250,098 without a result, 328,848 hits on the target, 200,793 beyond it); mutants 3 / 3 at 300,000 (`>` -> `>=`, the hit-on-target test, the no-result test) |
+| 0x10d2f80 the issue pass, for slots whose request bits are within 1 / 2 / 4 / 8 (another bit: NotPorted) | `IssueDirectPaths` | two 0x2bbf0-byte collider images kept identical, up to six slots of the frame per case (handles that do not resolve, actors without a transform, targets level with / right above the hero); the CollRequest constructor 0x2bcdee0 writes its preset into the object so the sweep stub logs which request a sweep carries, 0x2bd6cd0 / 0x2bd6bc0 / 0x2bd6b90 do nothing, 0x29bd7b0 answers the collider's component and no second one; EngineAtan2 0x3126910 and 0x10d4340 run as the exe has them | 1,000,000 cases, 4,000,000 checks, 0 mismatches (2,998,902 slots, 5,034,713 sweeps, 713,767 cases with more than one slot); mutants 3 / 3 at 300,000 (the elevation's 0.1, the 1.7 m height, the zero flat distance) |
+The first two functions ran at 1,000,000 twice (once alone, once again in the three-function run: one binary).
 - 0x10d4340 (from the disassembly; Hex-Rays drops the first branch): radius = (argument > 0 ? argument : collider +0x2b544) x slot +0x54; start = the swing collider's position (+0x2b4c8) + its up
   axis (+0x2b4a8) x ((0 < startUp ? startUp : 1.2) + radius); end = the slot's target position (+0x44) with y + ((0 < endUp ? endUp + radius : radius + 1.2)); with collider flag +0x2b548 bit 6 the start
   leans 0.25 .. 0.5 m toward the target along the camera's forward (+0x2b524); both ends are pulled in along the line by min(length / 2, radius); the sweep goes to Coll_IssueSweep and the check gets the
   handle (+0), the points (+4, +0x10) and its pending bit (+0x1c bit 0).
 - 0x10d6a70: the result byte (+0x1d) is set when the job has no result, when its first hit is on the slot's target, or when the hit lies beyond the target along the check's line
   ((hit - target position) . (p1 - p0) > 0).
-- Read, not ported (their numbers for the next round): 0x10d2f80's per-slot part for request bits 1 / 2 / 4 / 8: the slot's transform copy (+0x14), then with d = target - hero position (+0x2b488) the
-  elevation e = atan2(d.y, |d.xz|) x -57.29578 (0x3126910; the sign makes e negative for a target above), k = min(max(|e| x 0.1, 0), 1) x 0.5, `a = e < 0 ? k : 0`, `b = 0 < e ? k : 0`; the four calls
-  are IssueDirectPath(request preset 3, slot, check +0x78 / +0x98 / +0xb8 / +0xd8, radius -1 (so the default +0x2b544), startUp = b + h, endUp = a + h) with h = 0.6, 1.2, 1.7 and, for bit 8,
-  startUp = endUp = 2.2. 0x10d7950 (the cached frame) asks the macro state (0x10000, 0x4000, 0x40000, 0x180000), the camera and three components: engine answers throughout, not arithmetic.
-- NOT hosted yet: `HostRangedTarget::colliderUpdate()` is unchanged (rays from the hero 0.6 / 1.2 / 1.7 / 2.2 m up to the bounds centre; +0x75, +0x115, +0x135, the masks and +0x55c as round six lists
-  them). The two ports wait for 0x10d2f80's loop and the cached frame before they can replace the rays; 0x10d3d60, 0x10d26e0 and 0x10d7950 are not ported.
+- 0x10d2f80's per-slot part: a slot stamped with this frame (+0 = collider +0x2b54c) whose handle resolves gets its target's transform (+0x14); with d = target - hero position (+0x2b488) the elevation
+  e = atan2(d.y, |d.xz|) x -57.29578 (negative for a target above), k = min(max(|e| x 0.1, 0), 1) x 0.5, endAdd = e < 0 ? k : 0, startAdd = 0 < e ? k : 0; the calls are IssueDirectPath(the first
+  CollRequest (preset 3), slot, check +0x78 / +0x98 / +0xb8, radius -1 (so the default), startUp = startAdd + h, endUp = endAdd + h) for bits 1 / 2 / 4 with h = 0.6 / 1.2 / 1.7 and, for bit 8, check
+  +0xd8 with startUp = endUp = 2.2. Bit 0x10 (read, not ported): the second request (preset 1), check +0xf8, radius 0.2, startUp 0.2, endUp the default.
+- A wrong reading the oracle caught: the 0.1 lives in xmm7, which the loop also uses for startAdd, and I ported "the next slot's elevation is scaled by the previous slot's startAdd". It is loaded
+  again at 0x10d3569 on every slot's way out. One slot per case: 0 mismatches either way; several slots: 10,211 of 30,000.
+- The cached frame 0x10d7950 (read, not ported; engine answers throughout): +0x2b458 the hero actor's transform; +0x2b498 the 0x40 bytes at `[cache +0x140] +0x2dcc` (after that object's vf 0x58),
+  its position then moved by the mover's offset (+0x4c .. +0x54, through the hero's matrix unless mover +0x89) unless macro bit 0x4000; +0x2b4d8 the camera's matrix (HeroCameraManager vf 0x80);
+  +0x2b518 the hero's forward or mover +0x60c (macro 0x10000); +0x2b544 the default radius = `[[[cache +0x80] +0x48] +0x3c0] +0x70` x 0.75 (0x107dbf0; which config that is I did not settle: the
+  SharedHeroConfig reading gives HeroMeleeConfig +0x70 = 90 in the host's snapshot, no radius); +0x2b548 the flags from the macro state (0x10000, 0x4000, 0x40000, 0x180000) and three components.
+- **NOT hosted: `HostRangedTarget::colliderUpdate()` is unchanged** (rays from the hero 0.6 / 1.2 / 1.7 / 2.2 m up to the target's bounds centre; +0x75, +0x115, +0x135, the masks and +0x55c as round
+  six lists them). The three ports are not called by the plugin. To put them in place of the rays the host needs two inputs I could not settle offline: the swing collider's frame and the default
+  radius (above); then the issue is `IssueDirectPaths`' per-slot part over `World::sweep` and the result `ResolveDirectCheck` (a GTA sweep hits no ped, so the hit-on-target test would answer from
+  the beyond-the-target test alone). 0x10d3d60 (bits 0x2000 / 0x8000), 0x10d26e0 (the resolver's loop) and 0x10d7950 are not ported.
 
 ### What the lead should look at in GTA
 1. Y held 1.6 s at a ped 5 m ahead, unarmed and armed: `idle, web_line_fire ~50, synced_throw / web_whip`, no fatal; a second line from the left hand to the ped's neck from about frame 23 of the
@@ -559,7 +570,8 @@ behind), the real HostEnemies as the guests over a fake World with peds (their n
 3. Y tapped at a ped that has not noticed the hero (from behind): the traversal strike (flight, then the move) with one_hit 0; with one_hit 1 the line kills and no flight follows.
 
 ### What remains
-1. The collider: 0x10d2f80 (the loop and the other request bits), 0x10d7950, 0x10d3d60, 0x10d26e0 as ports, then `colliderUpdate()` goes.
+1. The collider: the cached frame's two unknowns (the swing collider's matrix, the default radius), then the ported direct paths in `colliderUpdate()`; 0x10d7950, 0x10d3d60, 0x10d26e0 and 0x10d2f80's
+   other request bits as ports.
 2. The one-hit rule against the web strike's rush (above): the lead's decision.
 3. Round six's items 2 .. 4 (the RB shooter's aim-mode picks, the combined exe-vs-port oracle, the aim manager's slot fill, the per-bot target locations) are untouched. `MacroBits` is still false on the
    host (the hero's macro modes).
