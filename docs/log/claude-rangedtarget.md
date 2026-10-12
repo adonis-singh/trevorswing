@@ -307,3 +307,12 @@ What remains before the host can use the pipeline (in order): stage 1 (0x10d99a0
 pipeline function 0x10e5a40 itself with its reset path and hand-off, the aim-manager update 0x1049290 (slot fill 0x10481a0) and the collider update (resolver / ray jobs), then the whole-pipeline
 oracle (processor image after one frame, original vs port, on the same fake world) and only then the host side described under "Host interface" (replace `HostWebStrike::rangedTarget()` /
 `record()`, `HostWam` answers). Until then the host's stand-in pick (nearest enemy ped within 16 m and 60 degrees) stays.
+
+## Lead review of the fourth round (2026-10-12)
+Rebased on main by the worker; built the three oracles. Through tools/capped.sh at 1,000,000 cases with seed 11:
+rangedtarget_candidates_oracle (0x10d8de0 + 0x10e72b0) 3,000,000 checks, 0 mismatches; rangedtarget_biases_oracle
+(0x10e43e0) 2,000,000 checks, 0; rangedtarget_screen_oracle (0x10e7760) 2,000,000 checks, 0. Three lead mutants at
+300,000 cases, all caught: the height test of the bias stage reversed (38,027 mismatches), the screen stage's radius
+test without the square (3,411), the candidate flag 0x40 read as 0x20 (29,929).
+Nothing is hosted: the host's stand-in pick stays until stages 1, 1b, 3, 4, 5 and the driver 0x10e5a40 are ported and
+the whole-pipeline oracle runs (the worker's list, in order).
