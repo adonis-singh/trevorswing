@@ -484,3 +484,44 @@ lerp between the default value and the max value") is -1. Round ten's "the kinet
   on the bot and the react pick 0x4c58c0.
 - An object (HTM +0x270): fight.py has no step for it; one that holds LB + RB 1.6 s facing a throwable (`live(buttons=B["LB"] | B["RB"])`), with a hook on 0x110dd50 (pre regs, the data at [rsp+0x30] after
   the call) and the wat_* hooks; it would also settle the spin count's first frame.
+
+
+## Round twelve: the carried bot's clips, the state's web lines (2026-10-13; the install's clips, nothing recorded)
+
+### The clip pair of the web throw [install: the classes evaluated with anim/bake_swing.py's evaluator, joints by forward kinematics, model space]
+| class | hero (peter) | bot (hunter) |
+|---|---|---|
+| WebSling_Spin_Yank 0x39908058 | aggro_sling_toss_intro_spiderman (15 frames; the heavy variant aggro_sling_toss_heavy_intro, 20), root still; RT_webEnd from 10.14 m ahead to 3.28 m, 0.91 .. 0.98 m up; "sync" at his root | react_sling_toss_intro_thug_unamred (15 frames), root motion 6.68 m forward; "sync" from 10.02 m ahead of the bot to 3.38 m; pelvis 0.91 .. 0.99 m over the root |
+| WebSling_Spin_Spin 0x74e2cb33 | aggro_sling_spin_spiderman (32 frames), root turns once round; RT_webEnd 3.2 .. 3.3 m from him, 0.94 m up; "sync" at his root | react_sling_toss_fwd_thug (32 frames), root turns once round; "sync" 3.0 .. 3.4 m ahead of the bot; pelvis 0.94 .. 0.95 m over the root, the head sinking from 1.46 m to 1.02 m half a metre toward the hero: the body lies in the air along the web |
+| the throw | WebSling_Spin_Throw 0x5f20b9f2: aggro_sling_throw_spiderman (71 frames); RT_webEnd round behind him and out to 9 m; WebThrowEvent at 0.6 s | no class of that hash; React_WebSling_Spin_Throw 0x5101b2f0 = react_sling_throw_outro_thug_unarmed (79 frames, root motion 20.8 m) is the fly back's FlightDriver |
+- Aligned as a synced pair (the bot's "sync" joint on the hero's, rotations included) the bot's pelvis is on the hero's RT_webEnd: 7 samples of the yank within 2 cm
+  (e.g. halfway: web end (-0.27, 0.93, 8.84), pelvis (-0.27, 0.94, 8.86)), the spin's ends within 1 cm; the bot's sync joint is straight ahead of it within 4 degrees. So
+  the web end holds the bot by the pelvis, the bot faces the hero, its root is on his ground under the web end, and its own classes of the hero's clips run at his phase:
+  that is what BotReactAttachedToWebNodeDef's MatchSourceAnim with HeightOffset 0 / RadialOffset 0 has to produce. [inferred: the bot's states are not read]
+- The hunter's bake (anim/bake_classes.py --actor hunter) took React_* and a list; WebSling_Spin_Yank and WebSling_Spin_Spin are layer 0, playable, not additive, their
+  clips exported: added to the list. They bake in 0.6 s into a staging directory (15 and 32 frames, roundtrip 0.015 degrees).
+
+### The hero clips' web line events [install]
+| clip (phase) | events |
+|---|---|
+| aggro_sling_fwd_spiderman (WebSling, phase 0) | StartWebLineEvent kRightHand at 0.227 s |
+| aggro_sling_toss_heavy_prepare_spiderman (prepare, phase 1) | StartWebLineEvent kLeftHand 0.200 s, kRightHand 0.365 s, kLeftHand 0.563 s |
+| aggro_sling_toss_heavy_intro_spiderman (the heavy yank) | the same three |
+| aggro_sling_toss_intro_spiderman (the light yank) | none (a TimeScaleStartEvent that is not enabled) |
+| aggro_sling_spin_spiderman | none; YankAndThrowAttachEvent 0.106 s, 0xcef60b1a 0.198 s |
+| aggro_sling_throw_spiderman | none; YankAndThrowAttachEvent 0.432 s, WebThrowEvent 0.600 s |
+No clip of the unperked family stops a line (the whip's aggro_sling_spin_throw_whip has StopWebLineEvent kBothHands at 0.416 s); none of the starts overrides the
+location: the far end is the manager's entity. The state owns the managers (0x129aa50: 0x1032080 / 0x28a42c0 class 0xb21e980 / 0x1032f00 with the location +0x100) and
+line objects per location (0x12a7180: class 0xb21ea90, 0x1033900, 0x1034080; handles +0x144 / +0x148), which are not ported: the hit test waits for them.
+
+### On the host (round twelve)
+- The carried ped (enemy.cpp carryClass / carryPlace, whipcarry.h): its own class of the hero's clip at the hero's clip phase, its pelvis (the joint of the pose it shows)
+  on the point HostWebWhip's web holds, its forward toward the hero. MSM2's: the classes, the phase rule, the pelvis on the web end. Ours: the path of the hold in the
+  pull (the ease from where the ped stood, never outward), facing the hero instead of the sync joints' rotations (within 4 degrees), the spin class left running on its
+  own clock through the hero's throw clip, React_Carry_Idle for a bake without the two classes.
+- The web (ported.cpp whipWebFrameStep): one HostMeleeWebLines on the state's target with the hero clips' own StartWebLineEvents from the install. Ours, each for an
+  unported part of the state: a ped's web out from the state's first frame (a right-hand start at the first clip's time 0: the line fire's line carried over), the
+  lines' end at the release and at the state's exit, the far end one point (the vehicle's origin, the ped's pelvis). The drawn stand-in line of round eleven is deleted.
+- The graph record the state reads ([[cache]+0x50] +0xa0 / +0xa8, HostWebWhip::graphRecord): clips that were on the layer before the state entered are left out. In
+  the takes the whip is taken in the middle of the line fire's clip; on the host the line fire's clip has ended when the yank is asked, and that ended clip, blending
+  out, made the yank phase "done" in the entry frame (0x129be90 without a WebAttachedMotion yet). Ours; it brings the traversal's whip to the takes' 9 .. 12 frames of yank.

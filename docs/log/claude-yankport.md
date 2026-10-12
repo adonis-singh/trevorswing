@@ -899,3 +899,98 @@ Live, the kept GTA of 23:25, the plugin of this branch:
   a Maverick thrown 73.4 m, engine health -612. No fatal in any run.
 Ours, as the round's table says: every part of the target's side, and the request on people (the user, 2026-10-12:
 "real spin, ours on msm animation").
+
+
+## Round twelve (2026-10-13): the carried ped's own pose, the throw's web lines, the input paths offline
+
+Commits on claude-yankport (on main 3734f4e97): 5c284b254 (the carried ped's classes and place; the bake list), 905ddd4ee (the vehicle request's press, the web
+lines, webthrow_host), 7c37fec47 (the graph record; the armed whip in webthrow_host) and the docs commit with this log. New file: tests/host/webthrow_host.cpp.
+Changed: anim/bake_classes.py (ENEMY_CLASSES), traversal.h (MeleeGuests::carryPlace takes the hold and the hero's clip phase), whipcarry.h, webwhip.{h,cpp}
+(webPoint, graphRecord), enemy.{h,cpp} (BotGraph::joint / setPhase, the carried bot), ported.cpp (the ground hook's press test, whipWebFrameStep and its fight, the
+rope entity of the web throw's target), host.cpp (the drawn line deleted), tests/host/{webwhip_host,enemy_host}.cpp, CMakeLists. Not touched: webstrike.*, wam.*,
+melee_weblines.* (used as it is, a second instance). No port changed: no oracle, no IDA question. Nothing ran in a game; no bake into the shared output.
+Wall-clock: about 25 min in all (the clips' probe and the staging bake 5, the code and the three tests 20); the staging bake itself 0.6 s.
+
+### Two defects of round eleven found by the new whole-traversal test (both are on main since the merge)
+1. **The vehicle's web throw started without any button.** The ground states call the TM +0x260 hook every frame (MSM2's function tests the press itself); my
+   vehicle branch did not. With a vehicle inside the camera's cone and no ped for the line, Trevor entered web_whip in the first frame, dropped it after 62 frames
+   (the hold not held) and entered it again (webthrow_host before the fix: `idle 1, web_whip 62, idle 1, web_whip 283, ...`). The live runs held Y from a script and
+   did not show it. Fixed: the request needs Y pressed inside TM +0x9c and consumes the press, as HTM +0x270 does (0x1056430 / 0x1056b90).
+2. **The yank phase was skipped in the game** (the whip since round nine, the ped's throw since round eleven): the line fire's clip has ended when the host asks for
+   the yank, and that clip, still on the layer, read as "the yank clip is done" in the state's entry frame. web_whip ran 104 frames live where the take's game time is
+   112 frames; the carried ped went straight into the spin. Fixed in HostWebWhip::graphRecord (ours: the clips of the state before do not count); the traversal's
+   whip is 113 frames now, the ped's throw 213 (= the state's own test).
+
+### 1. The carried ped's pose
+What the install has (docs/re/web-yank.md "Round twelve"; evaluated with the bake's own evaluator): the hunter's WebSling_Spin_Yank and WebSling_Spin_Spin are the
+partner clips of the hero's clips of the same class hashes. Aligned by their "sync" joints, the bot's pelvis is on the hero's RT_webEnd (within 2 cm over the yank,
+1 cm at the spin's ends) and the bot faces him; its root is on his ground under the web end (the pelvis 0.95 m over it), the body lying in the air along the web in
+the spin (the head sinks to 1.0 m, half a metre toward him). In React_Carry_Idle the pelvis is 0.48 m UNDER the root, and round eleven put the feet 1.1 m under the
+web end: that is the "dragged" look of the live run.
+Now: the bot plays its own class of the hero's clip at the hero's clip phase (MatchSourceAnim), and its pelvis, in the pose it shows, is put on the point the web
+holds (the web end; a pull that never moves it outward), its forward toward the hero. The hero's throw clip has no partner class (React_WebSling_Spin_Throw is the
+fly back's flight driver): the spin class runs on through it. Without the two classes in the bake the held pose stays, now hung by its pelvis too.
+**For the lead to run** (the shared bake; I ran only a staging bake of the two classes: 0.6 s, 15 and 32 frames, roundtrip 0.015 degrees):
+`data/venv/bin/python anim/bake_classes.py --actor hunter` (it rewrites data/anim/ycd/trevorswing@enemy*.ycd and data/anim/graph/hunter_clips.tsv and re-imports
+clips.tsc; the two rows `39908058 websling_spin_yank` and `74e2cb33 websling_spin_spin` must be in hunter_clips.tsv after it), then the usual pack install
+(anim/pack.py install with every dictionary) and a GTA restart. The hero's bake is unchanged.
+
+### 2. The web of the throw
+The hero clips' own events (the install): WebSling fires the right hand's line at 0.227 s; the prepare clip and the heavy yank fire left, right, left; the light
+yank, the spin and the throw fire none and no clip of the family stops one. One more HostMeleeWebLines (the melee moves' manager port and ropes) runs them on the
+state's target; the drawn white line in host.cpp is deleted. Ours: a ped's web is out from the state's first frame (the line fire's line carried over: a right-hand
+start at the first clip's time 0), the lines end at the release and at the state's exit, the far end is one point (the vehicle's origin, the ped's pelvis). The
+whip's weapon still has no drawn web (not asked; it is HostWebWhip::webPoint answering for the weapon and the whip clips' own StopWebLineEvent).
+
+### 3. The input paths offline: tests/host/webthrow_host.cpp
+The whole traversal (makePorted), the real HostEnemies, a floor with one ped or one vehicle, the pad as the live scripts hold it. It is its own file: claude-rangedtarget's
+webstrike_host.cpp exists only on that branch and that worker is in it. **Note for claude-rangedtarget**: when webstrike_host is on main, its PedWorld (the same floor
+and peds) can take these scenarios (a Script with RB, a vehicle through World::aimedVehicle / carryable / carry*); nothing here checks the line fire's length, so its
+50 frames do not break it, and FloorWorld answers every pedBone (the neck line's locator).
+The lead's mutant (the Y + RB request switched off in ported.cpp): 4 checks fail.
+
+### Tests and numbers
+- `tools/capped.sh build/tests/host/webthrow_host data/gta/tuning/high_swings.tst data/anim/graph ~/Games/MSM2 data/gta/tuning/react_hunter.twam`: PASS, 33 checks.
+  - Y + RB (RB 0.15 s in), unarmed ped 5 m: idle 63, web_line_fire 26, web_whip 213, idle; the ped taken, one hit, the ragdoll; a rope held in 106 frames, from
+    frame 1 to the release, its far end within 0.11 m of the ped's body, none held after; the ped shows react_carry_idle (shared bake) or websling_spin_yank then
+    websling_spin_spin (a graph directory whose hunter_clips.tsv has the two rows).
+  - Y alone, unarmed: web_line_fire 26, synced_throw 108. Armed, Y + RB: web_line_fire 26, web_whip 113 (the take at 5 m: 1.869 s = 112 frames), the weapon taken once.
+  - Y held, a vehicle 8 m ahead: idle 63, web_whip 305, idle; taken once, 117 moves, thrown once at 82.9 m/s along the camera; ropes held in 185 frames (from the
+    WebSling clip's event in frame 14 to the release), two at once (left and right hand), their far end on the vehicle, none after.
+  - Y tapped at the vehicle: web_whip 62 frames once, nothing taken or thrown, one rope while it lasts, none left. Y held with nothing in view: idle. A vehicle in
+    view and no button: idle for 300 frames.
+- `build/tests/host/enemy_host <graph dir> ~/Games/MSM2 data/gta/tuning/react_hunter.twam`: PASS with the shared graph directory (33 checks: the held pose, its
+  root 1.41 .. 1.43 m up with the pelvis on the hold at 0.94 m) and with a scratch directory whose hunter_clips.tsv has the two rows (35 checks: websling_spin_yank
+  from frame 2, websling_spin_spin from 14, the root at -0.01 .. 0.00 m under the hold, the clip at the hero's phase 0.967 = 0.967, the ped facing the hero).
+- `build/tests/host/webwhip_host ...`: ok; new for the ped: the hold on the web end exactly, its forward on the hero, never beyond the 4.5 m it stood at, the
+  phase 0 .. 1 and starting again with the spin's loop. The whip's take comparisons are unchanged (130 / 129 / 125 frames).
+- The host tree and the mingw plugin (TrevorSwing, TrevorSwingCore) build with 0 errors; through tools/capped.sh ctest, 20 of 20 pass: webthrow_host, webwhip_host,
+  enemy_host, melee_manager_host, melee_weblines_host, melee_land_host, ground_host, run_host, kick_host, dodge_host, airfire_host, takedown_press_host,
+  finisher_press_host, hit_pause_host, webropes_host, webdraw_host, swingkick_host, freerun_host, wallrun_host, wallrun_box_ledge.
+
+### MSM2's and ours (what changed against round eleven's table)
+| | MSM2's (read from the install / the ported state) | ours |
+|---|---|---|
+| the carried ped's pose | its own WebSling_Spin_Yank / _Spin, at the hero's clip phase; the pelvis on the web end, facing the hero (the clip pair, aligned by its sync joints) | still by the user's choice ("real spin, ours on msm animation"): the hold's path in the pull, facing the hero instead of the sync rotation (within 4 degrees), the spin class running on through the hero's throw clip, the held pose without the bake |
+| the web | the hero clips' StartWebLineEvents and their hands | a ped's line from the first frame; the end of the lines at the release; one far point; the rope kind and drawing are the melee lines' |
+| the vehicle's request | the press inside TM +0x9c, consumed (HTM +0x270's) | Y for MSM2's L1 + R1; the vehicle from the camera's cone |
+| the state's graph record | the completion bits of the state's own clips | the clips of the state before left out (the host's line fire ends before the yank; MSM2's whip is taken mid clip) |
+
+### For the lead in GTA (never run)
+- First, without any bake: stand near a parked car, look at it, press nothing: Trevor must stand (on main he web-slings at it over and over). Tap Y: one web, he
+  lets go after a second.
+- A car, Y held: as before, and now two web lines (left and right hand, the game's own rope drawing) from his hands to the car from the first second to the
+  release; no white line; the lines fade after the throw.
+- An armed ped, Y held: web_whip about 113 frames (104 before): the weapon rests over his head for about 0.15 s before the throw clip, as the takes have it.
+- An unarmed ped, Y + RB (`combat_check.py --whip-rb`): web_whip about 213 frames (204 before). Before the bake: the ped in the held pose but hung by its pelvis at
+  the web end (about waist height in the spin), not on the ground. After the bake: the ped is pulled in upright for the yank's 0.15 s (websling_spin_yank), then
+  lies in the air along the web, head toward Trevor, at about 1 m, and goes round him (websling_spin_spin in step with his clip), one web line from his right hand
+  to its pelvis; thrown as before. Look at: the feet (the root is on Trevor's ground level under the web end: on a slope it follows his height, not the ground under
+  the ped), the half second of his throw clip before the release (the ped keeps the spin pose while the web end goes behind him and up to 2.6 m), the line's end on
+  the pelvis.
+
+### NOT DONE
+1. The shared bake and the pack install (the lead's); nothing ran in a game.
+2. The bot's pose through the hero's throw clip is the spin class on its own clock; MSM2's bot state for that half second is not read.
+3. The whip's weapon has no drawn web. The state's line objects (0x12a7180) stay plain blocks; the hit test does not wait for a drawn line to arrive.
+4. The spin count's first frame (round eleven) still counts the state's own ended yank clip: unverified, as before.
