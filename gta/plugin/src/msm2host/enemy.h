@@ -95,6 +95,13 @@ public:
     void weaponHold(int ped) override;
     void weaponStrike(int ped, const Vec3& dir, float kinetic) override;
     void weaponRelease(int ped) override;
+    // The web throw (webwhip.h): the ped on the hero's web from the state's hit test (the react graph's BotReactAttachedToWebNodeDef), placed by the state every frame,
+    // flung at the release as the fly back of the node's OnThrowAway says (the final blow), or given back to GTA.
+    void carryBegin(int ped, uint32_t cls) override;
+    void carryClass(int ped, uint32_t cls) override;
+    void carryPlace(int ped, const Mat4& world) override;
+    void carryThrow(int ped, const Vec3& dir) override;
+    void carryAbort(int ped) override;
     // A pause only this ped has (docs/re/hit-pause.md: the target's second pause in dev/hitpause-1 is a bot state's own Apply, BotStateWallFlop 0x894ab0, not hosted):
     // counted down from the next frame() on (call it before the frame whose advance the pause should hold); its clips and motion hold while it runs.
     void pause(int ped, float duration);
@@ -119,6 +126,9 @@ private:
     void startClipReaction(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero);
     static uint32_t BotTargetFlags(const Bot& b);
     const msm2::wam::GraphNode* throwFlyBack(uint32_t guestClass) const;
+    const msm2::wam::GraphNode* attachedToWeb() const;
+    const msm2::wam::GraphNode* flyBackOf(uint64_t plug) const;
+    bool flyBackLaunch(Bot& b, const msm2::wam::GraphNode& fly, const Vec3& dir);
     EnemyAnim anim_;
     msm2::wam::Graph reactData_;
     msm2::bot::ReactGraph react_;

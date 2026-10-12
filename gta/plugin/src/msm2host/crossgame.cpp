@@ -101,13 +101,11 @@ void CrossGame::frame() {
 }
 
 namespace {
-// The web spin (ours): the turn rate (rad/s) it ramps to over kSpinRamp seconds, the turns before the release, the
-// height the entity is carried at above the hero's origin, the clearance kept between him and its near side, and the
-// throw's speed along the aim and up.
-constexpr float kSpinRate = 6.5f, kSpinRamp = 0.7f, kSpinTurns = 1.5f, kSpinHeight = 2.2f, kSpinClear = 2.5f;
-constexpr float kSpinThrow = 42.0f, kSpinThrowUp = 7.0f;
-constexpr float kTwoPi = 6.2831853f;
-constexpr float kSpinReach = 45.0f, kSpinCone = 0.94f;  // metres, the cosine of the half angle
+// The web throw's aim (ours): metres, the cosine of the half angle.
+constexpr float kAimReach = 45.0f, kAimCone = 0.94f;
+// A weakened vehicle (GTA's full engine and tank health are 1000; an engine below 400 smokes): struck or thrown, it
+// explodes at its landing (fuseTick).
+constexpr float kWeakEngine = 400.0f, kWeakTank = 700.0f;
 }  // namespace
 
 int CrossGame::aimedVehicle(int hero, GVec eye, GVec dir) {
@@ -115,62 +113,65 @@ int CrossGame::aimedVehicle(int hero, GVec eye, GVec dir) {
     const int n = shv::worldGetAllVehicles(arr, 1024);
     const int own = PED::IS_PED_IN_ANY_VEHICLE(hero, false) ? PED::GET_VEHICLE_PED_IS_IN(hero, false) : 0;
     int best = 0;
-    float bestDot = kSpinCone;
+    float bestDot = kAimCone;
     for (int i = 0; i < n; ++i) {
         if (arr[i] == own) continue;
         const Vector3 p = ENTITY::GET_ENTITY_COORDS(arr[i], true);
         const float dx = p.x - eye.x, dy = p.y - eye.y, dz = p.z - eye.z;
         const float l = std::sqrt(dx * dx + dy * dy + dz * dz);
-        if (!(l > 1.0f) || l > kSpinReach) continue;
+        if (!(l > 1.0f) || l > kAimReach) continue;
         const float d = (dx * dir.x + dy * dir.y + dz * dir.z) / l;
         if (d > bestDot) best = arr[i], bestDot = d;
     }
     return best;
 }
 
-void CrossGame::spinStart(int entity, GVec hero) {
-    if (!ENTITY::DOES_ENTITY_EXIST(entity)) return;
-    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(entity, true, true);
-    ENTITY::SET_ENTITY_DYNAMIC(entity, true);
-    ENTITY::FREEZE_ENTITY_POSITION(entity, false);
-    const Vector3 p = ENTITY::GET_ENTITY_COORDS(entity, true);
+bool CrossGame::vehicleBox(int entity, float* half, float* halfHeight) {
+    if (!ENTITY::DOES_ENTITY_EXIST(entity) || !ENTITY::IS_ENTITY_A_VEHICLE(entity)) return false;
     Vector3 mn, mx;
     MISC::GET_MODEL_DIMENSIONS(ENTITY::GET_ENTITY_MODEL(entity), &mn, &mx);
-    const float half = 0.5f * std::fmax(mx.x - mn.x, mx.y - mn.y);
-    const float dx = p.x - hero.x, dy = p.y - hero.y;
-    spin_ = {entity, std::fmax(std::sqrt(dx * dx + dy * dy), half + kSpinClear), std::atan2(dy, dx), 0.0f, 0.0f,
-             p.z - hero.z};
+    *half = 0.5f * std::fmax(mx.x - mn.x, mx.y - mn.y);
+    *halfHeight = 0.5f * (mx.z - mn.z);
+    return true;
 }
 
-void CrossGame::spinFrame(GVec hero, GVec aim, float dt) {
-    if (!spin_.entity) return;
-    const int e = spin_.entity;
-    if (!ENTITY::DOES_ENTITY_EXIST(e) || !(dt > 0.0f)) {
-        spin_ = {};
-        return;
+// Weakened before this hit (its health is zeroed after): a failing engine or tank, or on fire.
+void CrossGame::fuseIfWeak(int v) {
+    const bool weak = VEHICLE::GET_VEHICLE_ENGINE_HEALTH(v) < kWeakEngine || VEHICLE::GET_VEHICLE_PETROL_TANK_HEALTH(v) < kWeakTank ||
+                      FIRE::IS_ENTITY_ON_FIRE(v);
+    if (weak && std::none_of(fuses_.begin(), fuses_.end(), [&](const Fuse& f) { return f.vehicle == v; }))
+        fuses_.push_back({v, MISC::GET_GAME_TIMER()});
+}
+
+void CrossGame::carryTake(int entity) {
+    if (!ENTITY::DOES_ENTITY_EXIST(entity)) return;
+    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(entity, true, true);  // a parked dummy gets its physics
+    ENTITY::SET_ENTITY_DYNAMIC(entity, true);
+    ENTITY::FREEZE_ENTITY_POSITION(entity, false);
+    carried_ = entity;
+}
+
+void CrossGame::carryMove(int entity, GVec to, float dt, float turn) {
+    if (!ENTITY::DOES_ENTITY_EXIST(entity) || !(dt > 0.0f)) return;
+    const Vector3 p = ENTITY::GET_ENTITY_COORDS(entity, true);
+    ENTITY::SET_ENTITY_VELOCITY(entity, (to.x - p.x) / dt, (to.y - p.y) / dt, (to.z - p.z) / dt);
+    ENTITY::SET_ENTITY_ANGULAR_VELOCITY(entity, 0.0f, 0.0f, turn);
+}
+
+void CrossGame::carryThrow(int entity, GVec velocity) {
+    carried_ = 0;
+    if (!ENTITY::DOES_ENTITY_EXIST(entity)) return;
+    if (ENTITY::IS_ENTITY_A_VEHICLE(entity)) {
+        fuseIfWeak(entity);
+        VEHICLE::SET_VEHICLE_ENGINE_HEALTH(entity, 0.0f);
+        VEHICLE::SET_VEHICLE_BODY_HEALTH(entity, 0.0f);
     }
-    spin_.time += dt;
-    const float rate = kSpinRate * std::fmin(1.0f, spin_.time / kSpinRamp);
-    spin_.angle += rate * dt;
-    spin_.turned += rate * dt;
-    spin_.height += (kSpinHeight - spin_.height) * std::fmin(1.0f, 4.0f * dt);
-    const float c = std::cos(spin_.angle), s = std::sin(spin_.angle);
-    const GVec tangent{-s, c, 0.0f};
-    if (spin_.turned >= kSpinTurns * kTwoPi && tangent.x * aim.x + tangent.y * aim.y > 0.97f) {
-        if (ENTITY::IS_ENTITY_A_VEHICLE(e)) {
-            VEHICLE::SET_VEHICLE_ENGINE_HEALTH(e, 0.0f);
-            VEHICLE::SET_VEHICLE_BODY_HEALTH(e, 0.0f);
-        }
-        ENTITY::SET_ENTITY_VELOCITY(e, aim.x * kSpinThrow, aim.y * kSpinThrow, kSpinThrowUp);
-        ++spins;
-        spin_ = {};
-        return;
-    }
-    // The entity follows its point on the circle by velocity, so what it meets on the way is hit by GTA's physics.
-    const Vector3 p = ENTITY::GET_ENTITY_COORDS(e, true);
-    const GVec to{hero.x + c * spin_.radius, hero.y + s * spin_.radius, hero.z + spin_.height};
-    ENTITY::SET_ENTITY_VELOCITY(e, (to.x - p.x) / dt, (to.y - p.y) / dt, (to.z - p.z) / dt);
-    ENTITY::SET_ENTITY_ANGULAR_VELOCITY(e, 0.0f, 0.0f, rate);
+    ENTITY::SET_ENTITY_VELOCITY(entity, velocity.x, velocity.y, velocity.z);
+    ++throws;
+}
+
+void CrossGame::carryDrop(int entity) {
+    if (entity == carried_) carried_ = 0;
 }
 
 namespace {
@@ -181,9 +182,6 @@ constexpr float kStrikeAhead = 1.0f, kStrikeVehicle = 1.5f, kStrikeObject = 2.0f
 constexpr float kThrowSpeed = 22.0f, kThrowUp = 9.0f, kThrowSpin = 4.0f;
 // A struck vehicle's dents: SET_VEHICLE_DAMAGE's damage and radius, and the spacing of the three along the struck face.
 constexpr float kDentDamage = 3500.0f, kDentRadius = 1.4f, kDentStep = 0.6f;
-// A weakened vehicle (GTA's full engine and tank health are 1000; an engine below 400 smokes): it explodes at its
-// landing (fuseTick).
-constexpr float kWeakEngine = 400.0f, kWeakTank = 700.0f;
 }  // namespace
 
 int CrossGame::strike(int hero, GVec pos, GVec forward) {
@@ -209,11 +207,7 @@ int CrossGame::strike(int hero, GVec pos, GVec forward) {
         const float dz = std::fmax(std::fmax(mn.z - l.z, 0.0f), l.z - mx.z);
         if (std::sqrt(dx * dx + dy * dy + dz * dz) > kStrikeVehicle) continue;
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(v, true, true);  // a parked dummy gets its physics
-        // Weakened before this strike (its health is zeroed below): a failing engine or tank, or on fire.
-        const bool weak = VEHICLE::GET_VEHICLE_ENGINE_HEALTH(v) < kWeakEngine ||
-                          VEHICLE::GET_VEHICLE_PETROL_TANK_HEALTH(v) < kWeakTank || FIRE::IS_ENTITY_ON_FIRE(v);
-        if (weak && std::none_of(fuses_.begin(), fuses_.end(), [&](const Fuse& f) { return f.vehicle == v; }))
-            fuses_.push_back({v, MISC::GET_GAME_TIMER()});
+        fuseIfWeak(v);
         // The contact: the strike point brought onto the body's box, and the face it is on (the larger way out of
         // the box: a side, the front or the rear).
         const float cx = std::fmin(std::fmax(l.x, mn.x), mx.x), cy = std::fmin(std::fmax(l.y, mn.y), mx.y),

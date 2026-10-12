@@ -221,7 +221,6 @@ private:
     WingsModel wings_;
     bool active_ = false;
     bool websDrawn_ = false;
-    float spinHeld_ = 0.0f;  // seconds Y has been held toward the web spin (ours, CrossGame::spinStart)
     bool handBackRelease_ = false;  // the hand-back's held pose blends out once it plays
     int handBackWait_ = 0;  // ticks it has waited to play
     float fatalPause_ = 0;  // seconds left of recover()'s pause

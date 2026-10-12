@@ -24,6 +24,8 @@ namespace msm2host {
 // Distance (m) from a GTA-space point to a vehicle's model bounding box, 0 inside it.
 float vehicleBoxGap(int vehicle, const float* pointGta);
 
+class CrossGame;
+
 class GtaWorld final : public World {
 public:
     // Loads a .tsvol file (Windows path). Aborts through std::runtime_error on a malformed file or a
@@ -114,6 +116,14 @@ public:
     WeaponTaken takeWeapon(int ped) override;
     void placeWeapon(uint32_t handle, const Mat4& m) override;
     void dropWeapon(uint32_t handle, const Vec3& velocity) override;
+    // The web throw's vehicle and ped (webwhip.h): CrossGame's aim, box and carry calls (ours); a ped is carryable alive, on foot and unarmed.
+    void setCross(CrossGame* c) { cross_ = c; }
+    int aimedVehicle(const Mat4& camera) override;
+    Carryable carryable(int entity) override;
+    void carryTake(int entity) override;
+    void carryMove(int entity, const Vec3& to, float dt, float turn) override;
+    void carryThrow(int entity, const Vec3& velocity) override;
+    void carryDrop(int entity) override;
     // The hits since the last call (the plugin's melee_hit events).
     std::vector<PedHit> takeHits() { return std::exchange(pedHits_, {}); }
 
@@ -175,6 +185,7 @@ private:
     };
     std::unordered_map<int, BotPed> botPeds_;  // the taken peds' MSM2 state (pedBotState)  // a ped's seconds on the ground (> 0) or in the air (< 0)
     std::vector<PedHit> pedHits_;                // hitPed since the last takeHits
+    CrossGame* cross_ = nullptr;                 // the host's (the web throw's carry calls)
     std::unordered_set<int> taken_;              // the peds MSM2 drives (takePed .. releasePed)
     std::unordered_set<int> doomed_;             // taken peds the hero hit: they die at releasePed
     // STAND-IN (world.cpp webbed): the game time (ms) a webbed ped is held until.

@@ -4329,7 +4329,7 @@ private:
         meleeNext();
     }
 
-    // ---- the web whip (HostWebWhip: HeroStateWebYankAndThrow, requested by the web line fire's yank on an armed ped)
+    // ---- the web whip and the web throw (HostWebWhip: HeroStateWebYankAndThrow, requested by the web line fire's yank on a ped, by a ground state's Y on a vehicle)
 
     WebWhipFrame webWhipFrameIn() {
         WebWhipFrame f;
@@ -4527,7 +4527,7 @@ private:
     // (vf13 0x1256430, which clears targeting +0x1503e) for the state it requested.
     void kickFrame() {
         kickNext_ = KickNext::None;
-        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = groundWebStrikeReq_ = false;
+        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = groundWebStrikeReq_ = groundWebWhipReq_ = false;
         groundWall_ = GroundWall::None;
         downNext_ = DownNext::None;
         hostMover_.actor = xf_;
@@ -4844,7 +4844,7 @@ private:
     // state.
     void syncedFrame() {
         kickNext_ = KickNext::None;
-        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = groundWebStrikeReq_ = false;
+        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = groundWebStrikeReq_ = groundWebWhipReq_ = false;
         groundWall_ = GroundWall::None;
         downNext_ = DownNext::None;
         hostMover_.actor = xf_;
@@ -4888,7 +4888,7 @@ private:
     // CheckTransitions, then the batches; a transition leaves through the state's OnExit pair.
     void dodgeWallFrame() {
         dodgeNext_ = DodgeNext::None;
-        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = groundWebStrikeReq_ = false;
+        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = groundWebStrikeReq_ = groundWebWhipReq_ = false;
         groundWall_ = GroundWall::None;
         downNext_ = DownNext::None;
         hostMover_.actor = xf_;
@@ -6271,8 +6271,15 @@ private:
             return true;
         }
         bool webLineFire() override {
-            if (!o->webStrike_.transition(o->webStrikeFrameIn())) return false;
-            o->groundWebStrikeReq_ = true;
+            if (o->webStrike_.transition(o->webStrikeFrameIn())) {
+                o->groundWebStrikeReq_ = true;
+                return true;
+            }
+            // No ped for the line: the web throw of the vehicle the camera looks at (OURS: MSM2's own request of a throwable is HTM +0x270 on its L1 + R1
+            // target; HostWebWhip::requestObject builds that request's state). The state fires its own line and needs the button held through its prepare clip.
+            const int vehicle = o->world_->aimedVehicle(o->cam_);
+            if (!vehicle || !o->webWhip_.requestObject(o->webWhipFrameIn(), vehicle)) return false;
+            o->groundWebWhipReq_ = true;
             return true;
         }
         bool weaponFire() override {
@@ -6651,7 +6658,7 @@ private:
     }
 
     void groundFrame() {
-        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = groundWebStrikeReq_ = false;
+        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = groundWebStrikeReq_ = groundWebWhipReq_ = false;
         groundWall_ = GroundWall::None;
         downNext_ = DownNext::None;
         hostMover_.actor = xf_;
@@ -6699,6 +6706,11 @@ private:
         if (groundWebStrikeReq_) {
             groundWebStrikeReq_ = false;
             webStrikeEnter();
+            return;
+        }
+        if (groundWebWhipReq_) {
+            groundWebWhipReq_ = false;
+            webWhipEnter();
             return;
         }
         if (groundWebFireReq_) {
@@ -7112,6 +7124,7 @@ private:
     bool groundFallReq_ = false;
     bool groundMeleeReq_ = false;  // a ground state's TM +0x170 took a WAM move (meleeReq_)
     bool groundWebStrikeReq_ = false;  // a ground state's TM +0x260 requested HeroStateWebLineFire (HostWebStrike)
+    bool groundWebWhipReq_ = false;    // a ground state's Y press with a vehicle in view requested the web throw (HostWebWhip::requestObject)
     bool groundWebFireReq_ = false;    // a ground state's TM +0x688 requested HeroStateStationaryFire (HostWebShooter)
     Vec3 groundFallVel_{};
     st::FallRequest groundFall_{};
@@ -7536,8 +7549,10 @@ private:
         // while the web strike button is still down when the line fire asks, on the ground.
         bool yank(int ped, const Mat4& world) override {
             if (!o->input_->down(kActDash, true) || o->moverFull().contactTime < 0.0f) return false;
-            // An armed ped is whipped (its weapon taken), an unarmed one thrown.
+            // An armed ped is whipped (its weapon taken). An unarmed one is thrown: with RB down too (the whip's input in MSM2, whose yank reads RB for its
+            // pick) swung round on the web (the user, 2026-10-12: "real spin, ours on msm animation"), without it by the kick throw.
             if (o->webWhip_.request(o->webWhipFrameIn(), ped)) return o->whipNext_ = true;
+            if ((o->pad_.buttons & Pad::RB) && o->webWhip_.requestObject(o->webWhipFrameIn(), ped)) return o->whipNext_ = true;
             return o->syncedThrow_.request(o->syncedThrowFrameIn(), ped, world);
         }
         bool animTransition(const st::TransitionWindow& w) override {
@@ -7586,9 +7601,14 @@ private:
         void move(const Vec3& disp) override { o->disp_ = disp; }
         void face(const Vec3& facing) override { o->moverFacing(facing, false); }
         bool whipButtonDown() override { return o->input_->down(kActDash, true); }
+        Vec3 throwAim() override {
+            const Vec3 d{o->cam_.r[2].x, 0.0f, o->cam_.r[2].z};
+            const float l = std::sqrt(d.x * d.x + d.z * d.z);
+            return l > 1e-4f ? Vec3{d.x / l, 0.0f, d.z / l} : Vec3{};
+        }
     } webWhipHooks_;
     WebWhipPerk webWhipPerk_;  // configs/equipment/skill_web_whip_pitch.config
-    HostWebWhip webWhip_;  // the web whip on an armed ped (HeroStateWebYankAndThrow, kind 0x13)
+    HostWebWhip webWhip_;  // HeroStateWebYankAndThrow: the web whip on an armed ped (kind 0x13), the web throw of an unarmed ped or a vehicle
     bool whipNext_ = false;  // the web line fire's yank was the whip (webWhip_ holds its request), not the kick throw
     // The swing processor's engine: the graph's joints (SwingAnim::engine) and the swing line on webs_.
     struct SwingEngine final : an::SwingAnimEngine {

@@ -1003,13 +1003,9 @@ void handle(long id, const std::vector<std::string>& a) {
         if (a.size() > 1) g_play = n(a, 1);
         reply(id, "ok", fmt("play=%d", g_play));
     } else if (c == "web_spin") {
-        // web_spin ENTITY: the web spin (msm2host::CrossGame, ours) of a vehicle, object or ped around the player;
-        // replies the spins thrown so far
-        if (a.size() > 1) {
-            const Vector3 at = ENTITY::GET_ENTITY_COORDS(PLAYER::PLAYER_PED_ID(), true);
-            g_host.cross().spinStart(int(n(a, 1)), {at.x, at.y, at.z});
-        }
-        reply(id, "ok", fmt("spinning=%d spins=%d", int(g_host.cross().spinning()), g_host.cross().spins));
+        // web_spin: the web throw's vehicle (the hero's HeroStateWebYankAndThrow on a vehicle, msm2host::HostWebWhip; the pad starts it): replies the vehicle on
+        // the web now and the vehicles thrown so far
+        reply(id, "ok", fmt("carried=%d throws=%d", g_host.cross().carried(), g_host.cross().throws));
     } else if (c == "one_hit") {
         // one_hit [0|1]: the one-hit rule (msm2host::g_oneHit) off / on; replies the setting
         if (a.size() > 1) msm2host::g_oneHit = n(a, 1) != 0;

@@ -11,6 +11,19 @@
 // throw clip's release time, with named STAND-IN numbers), and its arrival at the ped is the move's final blow (MeleeGuests::weaponStrike); the ped is held in place from the
 // take to the strike (MeleeGuests::weaponHold), as in the takes, where it does not move until the weapon hits.
 //
+// The web throw (requestObject; docs/re/web-yank.md "Round eleven"): the same state with the spin phase (3) between the yank and the throw, on
+//   - an unarmed ped: MSM2's kind 0x1d (the WebThrowEnemiesPerk's: HTM +0x268 on the react graph's BotReactAttachedToWebNodeDef record; the hero owns the skill on the host),
+//     the ped a Bot for the state (the YankThrowBotData block, the clips' bot variant), on the web from the hit test (MeleeGuests::carryBegin) and thrown at the release
+//     (carryThrow: the react graph's fly back of the node's OnThrowAway). No take has it (the saves do not own the skill): every word of it is read from the exe and the install;
+//   - a vehicle: OURS on the target's side, MSM2's on the hero's: the state as HTM +0x270 0x110dd50 requests it for a throwable object (read, not ported), the vehicle a
+//     MeleeInteractable of Size kLarge: the hero fires the line himself (phase 0, the line not attached), the Y button must stay down for YankHoldDuration_LargeThrowables
+//     through the prepare clip (phase 1), the heavy clip variant, the heavy yank durations and HeavyObjectSpinRate. The vehicle's path, its throw and its wreck are ours
+//     (whipcarry.h, World::carryMove / carryThrow).
+//   The spin (0x129b420, ported): the spin clip loops at a rate that goes to the config's spin rate and gains PerSpinIncrease per loop; it ends after one loop unless the
+//   button is down (MSM2: pressed again within MaxTimeBetweenPresses), at MaxSpins loops at the latest; the throw's FlybackReactionMod takes the PerSpinData entry of the
+//   loops done. The throw direction is the state's word +0x314, which MSM2's HeroStateWebYankAndThrowTargetAction message sets (its sender, the hero's throw targeting, is
+//   not ported): the host writes WebWhipHooks::throwAim there (the camera's heading).
+//
 // Every Env answer is either the host's (the hero's and the ped's matrices from the frame and the World; the hero's anim graph for the clip classes, times, rates,
 // events, root motion and the transition window; the ported state machine's own bytes) or named STAND-IN in webwhip.cpp; the list (what MSM2 answers that the host
 // does not, and what we do instead):
@@ -52,6 +65,18 @@ struct WebWhipPerk {
     // exe's code reads them (+8 SpinDamageMultiplier, +0xc ThrowDamageMultiplier, +0x10 KineticMultiplier). A field the config leaves out is 1 (INFERRED: a multiplier; the install
     // omits ThrowDamageMultiplier / KineticMultiplier of entry 0, "0 is for pre-upgrade").
     std::vector<std::array<float, 3>> spins;
+    // The rest of the hero's melee config the state reads (reflection: HeroYankAndThrowSpinData at HeroMeleeConfig +0xd08, HeroYankData at +0xc00 / +0xc18 / +0xc30, the
+    // hold durations at +0x6f8 ..). The defaults are the types' own (the exe's constructors run by tests/wam wam_type_defaults: the install leaves PerSpinIncrease and
+    // MaxTimeBetweenPresses out).
+    struct Spin {
+        float damage = 5.0f, rate = 1.5f, heavyRate = 1.0f, perSpinIncrease = 0.33f, maxRate = 3.0f;  // +0xd10 .. +0xd20
+        uint32_t maxSpins = 3;                                                                          // +0xd24
+        float maxTimeBetweenPresses = 0.4f;                                                             // +0xd28
+    } spin;
+    struct Yank {
+        float intro = -1.0f, scale = -1.0f;  // HeroYankData IntroDuration +8, YankDurationScale +0x10
+    } throwData, throwFast, throwBot;        // YankThrowData, YankThrowFastData, YankThrowBotData
+    float holdLarge = 0.0f;                  // YankHoldDuration_LargeThrowables (0x11377e0: the hold of a Size kLarge throwable)
 };
 WebWhipPerk LoadWebWhipPerk(const msm2::assets::Archives& archives);
 
@@ -66,6 +91,8 @@ struct WebWhipHooks {
     virtual void face(const Vec3& facing) = 0;  // the heading the Local's update hands the driver (0x119fa30): the mover's facing
     // The Web Whip's button (Y) is down.
     virtual bool whipButtonDown() = 0;
+    // The web throw's aim (horizontal, unit; zero: none): what the host has for the throw targeting MSM2's TargetAction message carries.
+    virtual Vec3 throwAim() = 0;
 };
 
 struct WebWhipFrame {
@@ -73,7 +100,7 @@ struct WebWhipFrame {
     float dt = 0;
     Mat4 hero{};  // the actor matrix (feet origin, scale 1)
     World* world = nullptr;
-    MeleeGuests* guests = nullptr;  // the ped's side (HostEnemies): held from the weapon's take, struck at its arrival; null: the ped is left to GTA
+    MeleeGuests* guests = nullptr;  // the ped's side (HostEnemies): held from the weapon's take, struck at its arrival; carried and thrown; null: the ped is left to GTA
     WebWhipHooks* hooks = nullptr;
     // The hero's anim graph (heroGraph()) and its root motion: the owner advances it (frameStart) between the state's CheckTransitions / OnEnter and its step.
     SwingAnim* anim = nullptr;
@@ -87,6 +114,10 @@ public:
     void reset();
     // The state's request on an armed ped (HTM +0x268 with kind 0x13): true when the data is built (entered by enter()).
     bool request(const WebWhipFrame& f, int ped);
+    // The web throw's request on what World::carryable answers for the entity: an unarmed ped (kind 0x1d) or a vehicle (HTM +0x270's request for a large throwable).
+    bool requestObject(const WebWhipFrame& f, int entity);
+    // The vehicle on the web now (0: none), for the host's drawn line.
+    int carriedEntity() const;
     void enter(const WebWhipFrame& f);
     // CheckTransitions 0x12a2a90: true when it took a transition (through the hooks).
     bool check(const WebWhipFrame& f);
@@ -103,16 +134,21 @@ public:
         uint32_t yankClip = 0, throwClip = 0;                                                                       // +0x2d4 +0x354
         float window[12]{};                // the Local's transition window (+0x344, 0x30 bytes)
         float clipTime = 0;                // layer 0's clip time
+        uint32_t spins = 0;                // +0x38c: the spin loops done
+        float spinRate = 0;                // +0x364: the spin clip's rate
     };
     struct Trace {
         int frames = 0;                    // frames in the state (enter .. exit)
         std::vector<Words> words;          // after each frame's step
         std::vector<uint32_t> classes;     // the clip classes requested of the graph, in order
-        int weaponFrame = -1;              // the frame (0 = the request frame) the weapon left the ped's hand, -1 none
+        int weaponFrame = -1;              // the frame (0 = the request frame) of the state's hit test: the weapon left the ped's hand / the carried target left its place, -1 none
         int releaseFrame = -1, strikeFrame = -1;  // the frames the weapon was thrown (the throw clip passed +0x348) and reached the ped, -1 none
         float flybackKinetic = 0, flybackThrowDamage = 0;  // FlybackReactionMod +0x48 / +0x4c the throw's release made (0xb2624b0: the hit ped's fly back scale), 0 until made
         std::vector<Vec3> weaponPos;       // the weapon's position after each frame's step (MSM2 space; the hand's until the weapon is taken)
         std::vector<uint8_t> weaponStage;  // WhipWeapon::Stage after each frame
+        std::vector<Vec3> carryPos;        // the carried target's place after each frame's step (whipcarry.h)
+        std::vector<uint8_t> carryStage;   // WhipCarry::Stage after each frame
+        Vec3 throwVelocity{};              // a vehicle's velocity at the release; a ped's throw direction
     };
     const Trace& trace() const;
 

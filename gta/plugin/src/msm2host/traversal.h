@@ -144,7 +144,7 @@ enum class Move {
     WebStrike,     // HeroStateWebLineFire / HeroStateTraversalStrikeFlight: the air web strike (HostWebStrike)
     WebFire,       // HeroStateStationaryFire: the RB web shooter on the ground (HostWebShooter)
     SyncedThrow,   // HeroStateSyncedThrow: the web yank's kick throw of a ped (HostSyncedThrow)
-    WebWhip,       // HeroStateWebYankAndThrow (kind 0x13): the web whip on an armed ped (HostWebWhip)
+    WebWhip,       // HeroStateWebYankAndThrow: the web whip on an armed ped (kind 0x13), the web throw of an unarmed ped or a vehicle (HostWebWhip)
 };
 
 struct AnimState {
@@ -218,6 +218,16 @@ struct MeleeGuests {
     virtual void weaponStrike(int /*ped*/, const Vec3& /*dir*/, float /*kinetic*/) {}
     // The whip ended without its strike (a hand-back, a cancelled throw): GTA takes the ped back.
     virtual void weaponRelease(int /*ped*/) {}
+    // The web throw of an unarmed ped (webwhip.h, kind 0x1d): the ped is the thing on the hero's web. carryBegin: the state's hit test reached it (MSM2: the reaction of
+    // kind 0x1d, the react graph's BotReactAttachedToWebNodeDef, and a BotWebAttachedMarker with the hero's clip class): it is the host's from here and plays `cls`, the
+    // hero's clip class, on its own graph (the node's MatchSourceAnim); carryClass: the hero's clip class changed; carryPlace every frame: its matrix (feet). carryThrow:
+    // the throw's release, the node's OnThrowAway: flung along `dir` (horizontal, unit) as the react graph's fly back of that plug says, the move's final blow.
+    // carryAbort: the state ended without its throw (the node's OnAbort): GTA takes the ped back.
+    virtual void carryBegin(int /*ped*/, uint32_t /*cls*/) {}
+    virtual void carryClass(int /*ped*/, uint32_t /*cls*/) {}
+    virtual void carryPlace(int /*ped*/, const Mat4& /*world*/) {}
+    virtual void carryThrow(int /*ped*/, const Vec3& /*dir*/) {}
+    virtual void carryAbort(int /*ped*/) {}
 };
 
 struct Output {
@@ -430,6 +440,22 @@ public:
     virtual void placeWeapon(uint32_t /*handle*/, const Mat4&) {}
     // The prop leaves the host's hands: it falls from where it is with `velocity` (m/s, MSM2 space) under GTA's physics.
     virtual void dropWeapon(uint32_t /*handle*/, const Vec3& /*velocity*/) {}
+    // The web whip's carried entity (webwhip.h: the same hero state on a vehicle or an unarmed ped; the target's side is ours for a vehicle). aimedVehicle: the vehicle
+    // the camera (rows X, Y, Z, translation) looks at, 0 without one. carryable: what the entity is to the whip now (None: nothing, or gone), its size (a vehicle's
+    // model box: half its longer horizontal side and half its height; a ped: its body) and its origin. carryTake: the web has the entity (a parked vehicle gets its physics); carryMove every frame: it follows
+    // `to` (its origin's place) by velocity, so what it meets on the way is hit by the world's physics, turning at `turn` rad/s about up; carryThrow: let go with
+    // `velocity` (m/s), a vehicle wrecked as it leaves; carryDrop: the state ended without the throw, the entity falls where it is.
+    struct Carryable {
+        enum class Kind { None, Ped, Vehicle } kind = Kind::None;
+        float half = 0.0f, halfHeight = 0.0f;
+        Vec3 pos{};
+    };
+    virtual int aimedVehicle(const Mat4& /*camera*/) { return 0; }
+    virtual Carryable carryable(int /*entity*/) { return {}; }
+    virtual void carryTake(int /*entity*/) {}
+    virtual void carryMove(int /*entity*/, const Vec3& /*to*/, float /*dt*/, float /*turn*/) {}
+    virtual void carryThrow(int /*entity*/, const Vec3& /*velocity*/) {}
+    virtual void carryDrop(int /*entity*/) {}
     // Volumes whose XZ disc intersects the disc (center, radius): static records plus vehicle boxes.
     virtual void gather(Vec3 center, float radius, std::vector<Volume>& out) = 0;
     // Nearest hit of the segment a->b against map collision (GTA shape test, ped ignored) and vehicle boxes.

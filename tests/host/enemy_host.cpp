@@ -6,6 +6,9 @@
 //          intro before the held class, the ped the bot's, on the wall, turned as MSM2 does, one final blow.
 //   throw  syncBegin .. syncEnd(thrown) with React_KickThrow: the ragdoll takes the ped at the release, launched with
 //          the speed and pitch of the react graph's fly back of the throw, away from the hero.
+//   carry  the web throw of an unarmed ped (carryBegin .. carryThrow): the ped the bot's and where the hero's state puts it, the react graph's
+//          BotReactAttachedToWebNodeDef picked, the classes it shows in order (its own class of the hero's clip where the bake has one, else the held
+//          pose), the ragdoll at the release launched as the fly back of the node's OnThrowAway says; carryAbort gives it back unhit.
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -177,6 +180,67 @@ void Throw(char** argv, bool verbose) {
     Check(p.hits == 1, "one final blow");
 }
 
+bool HasPick(const std::string& status, const char* cls) {
+    char buf[16];
+    std::snprintf(buf, sizeof buf, "%08x:", msm2::wam::Crc32Name(cls));
+    return status.find(buf) != std::string::npos;
+}
+
+void Carry(char** argv, bool verbose) {
+    std::printf("carry\n");
+    Run r(argv, verbose);
+    const int ped = 11;
+    r.w.ped[ped].m = At(0.0f, 0.0f);
+    r.frame();
+    r.e.carryBegin(ped, 0x39908058);  // the hero's WebSling_Spin_Yank
+    Mat4 last{};
+    for (int i = 0; i < 90; ++i) {
+        if (i == 12) r.e.carryClass(ped, 0x74e2cb33);  // WebSling_Spin_Spin
+        // round the hero (at z = -3) on a 2 m circle, 1.2 m up
+        const float a = 0.12f * float(i);
+        last = At(2.0f * std::sin(a), -3.0f + 2.0f * std::cos(a));
+        last.r[3].y = 1.2f;
+        r.e.carryPlace(ped, last);
+        r.frame();
+    }
+    const FakeWorld::Ped& p = r.w.ped[ped];
+    Check(p.taken && !p.released, "the ped is the bot's while it is on the web");
+    Check(std::fabs(p.m.r[3].x - last.r[3].x) + std::fabs(p.m.r[3].y - last.r[3].y) + std::fabs(p.m.r[3].z - last.r[3].z) < 1e-4f, "placed where the web throw puts it");
+    Check(p.hits == 0, "no hit before the release");
+    Check(HasPick(r.e.status(), "BotReactAttachedToWebNodeDef"), "the react graph's BotReactAttachedToWebNodeDef is the reaction");
+    for (const Play& c : p.plays) std::printf("  play %4d %s\n", c.frame, c.clip.c_str());
+    // The classes in order: the bot's own WebSling_Spin_Yank then WebSling_Spin_Spin when the bake has them; else the held pose, once.
+    bool order = !p.plays.empty();
+    size_t stage = 0;
+    static const char* const kOrder[] = {"websling_spin_yank", "websling_spin_spin"};
+    for (const Play& c : p.plays) {
+        if (c.clip.rfind("react_carry_idle", 0) == 0) continue;
+        while (stage < 2 && c.clip.rfind(kOrder[stage], 0) != 0) ++stage;
+        order = order && stage < 2;
+    }
+    Check(order, "the shown classes: the hero's yank class, then his spin class (the bot's own), or the held pose React_Carry_Idle where the bake lacks them");
+    r.e.carryThrow(ped, {1.0f, 0.0f, 0.0f});
+    r.frame();
+    const Vec3 v = p.velocity;
+    const float speed = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    std::printf("  released with (%.2f %.2f %.2f) m/s, hits %d\n", v.x, v.y, v.z, p.hits);
+    Check(p.released && p.ragdoll, "the ragdoll takes the ped at the release");
+    // the fly back of the node's OnThrowAway ("YankedWhileWebbed": OutgoingSpeed 20 at OutgoingPitch 5 degrees)
+    Check(HasPick(r.e.status(), "BotReactFlyBackNodeDef"), "the fly back of the node's OnThrowAway");
+    Check(std::fabs(speed - 20.0f) < 1e-3f && std::fabs(v.y - 20.0f * std::sin(5.0f * 0.017453292f)) < 1e-3f, "launched at the fly back's OutgoingSpeed and OutgoingPitch");
+    Check(v.x > 19.0f && std::fabs(v.z) < 1e-3f, "along the throw direction");
+    Check(p.hits == 1, "one final blow");
+
+    // A throw that never came (a hand-back, the button let go): the ped goes back unhit.
+    const int other = 12;
+    r.w.ped[other].m = At(1.0f, 0.0f);
+    r.e.carryBegin(other, 0x39908058);
+    for (int i = 0; i < 5; ++i) r.frame();
+    r.e.carryAbort(other);
+    r.frame();
+    Check(r.w.ped[other].released && r.w.ped[other].hits == 0, "carryAbort gives the ped back without a hit");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -190,6 +254,7 @@ int main(int argc, char** argv) {
         Wall(argv, verbose, -1.0f, "react_webbed_towall_low_v0800f3cd", "react_webbed_wall_low_v43ea1178");
         Wall(argv, verbose, 1.0f, "react_webbed_towall_low_vd15c6e91", "react_webbed_wall_low_v39cb863e");
         Throw(argv, verbose);
+        Carry(argv, verbose);
     } catch (const std::exception& e) {
         std::printf("FAIL  %s\n", e.what());
         return 1;

@@ -148,6 +148,7 @@ void Host::init(const std::string& volumesPath, const std::string& ledgePathsPat
     g_hostMxcsr = simd::getcsr();
     audio_ = std::make_unique<HeroAudio>(msm2Dir, exeTlsDll, audioLog);
     world_.load(volumesPath);
+    world_.setCross(&cross_);
     engineCacheDir_ = engineCacheDir;
     tuningPath_ = tuningPath;
     ledgePathsPath_ = ledgePathsPath;
@@ -535,15 +536,11 @@ void Host::tick() {
     websDrawn_ = false;
     applyInjection();
     cross_.frame();
-    if (cross_.spinning()) {
-        const Ped hero = PLAYER::PLAYER_PED_ID();
-        const Vector3 at = ENTITY::GET_ENTITY_COORDS(hero, true), rot = CAMERA::GET_FINAL_RENDERED_CAM_ROT(2);
-        const float yaw = rot.z * 0.017453292f;
-        // STAND-IN for the web line of the spin: a line from his right hand to the entity.
-        const Vector3 hand = PED::GET_PED_BONE_COORDS(hero, 57005, 0.0f, 0.0f, 0.0f);
-        const Vector3 to = ENTITY::GET_ENTITY_COORDS(cross_.spinEntity(), true);
+    if (const int carried = cross_.carried(); carried && ENTITY::DOES_ENTITY_EXIST(carried)) {
+        // STAND-IN for the web line of the web throw's vehicle (the state's line events are not drawn): a line from his right hand to it.
+        const Vector3 hand = PED::GET_PED_BONE_COORDS(PLAYER::PLAYER_PED_ID(), 57005, 0.0f, 0.0f, 0.0f);
+        const Vector3 to = ENTITY::GET_ENTITY_COORDS(carried, true);
         GRAPHICS::DRAW_LINE(hand.x, hand.y, hand.z, to.x, to.y, to.z, 235, 235, 235, 255);
-        cross_.spinFrame({at.x, at.y, at.z}, {-std::sin(yaw), std::cos(yaw), 0.0f}, MISC::GET_FRAME_TIME());
     }
     Ped p = player();
     // GTA resets the pool at a respawn and a character switch: set again, full, while the mod has Trevor.
@@ -738,18 +735,6 @@ void Host::tick() {
     } catch (const BelowAll&) {
         belowAll();
         return;
-    }
-    // Ours (AGENTS.md "the same spin on people and vehicles"): Y held kSpinHold seconds on the ground with a vehicle
-    // in front of the camera starts the web spin on it. A ped in front takes the press first (MSM2's web strike and
-    // yank: the hero leaves the ground states).
-    constexpr float kSpinHold = 0.5f;
-    spinHeld_ = (pad.buttons & Pad::Y) && o.settled && !cross_.spinning() ? spinHeld_ + dt : 0.0f;
-    if (spinHeld_ >= kSpinHold) {
-        spinHeld_ = 0.0f;
-        const Vector3 eye = CAMERA::GET_FINAL_RENDERED_CAM_COORD(), rot = CAMERA::GET_FINAL_RENDERED_CAM_ROT(2);
-        const float yaw = rot.z * 0.017453292f, pitch = rot.x * 0.017453292f;
-        const GVec dir{-std::sin(yaw) * std::cos(pitch), std::cos(yaw) * std::cos(pitch), std::sin(pitch)};
-        if (const int v = CrossGame::aimedVehicle(p, {eye.x, eye.y, eye.z}, dir)) cross_.spinStart(v, toGta(o.pos));
     }
     const Output prev = last_.out;
     last_.out = o;

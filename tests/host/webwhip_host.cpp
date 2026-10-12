@@ -40,6 +40,7 @@
 #include "swing_anim_graph.h"
 #include "traversal.h"
 #include "webwhip.h"
+#include "whipcarry.h"
 #include "whipweapon.h"
 
 using namespace msm2host;
@@ -87,6 +88,27 @@ struct FakeWorld final : World {
         droppedAt = {placed.back().r[3].x, placed.back().r[3].y, placed.back().r[3].z};
     }
     Mat4 pedMatrix(int) override { return ped; }
+    // The web throw's target: entity 7 the ped (carryable when it holds nothing), entity 9 a vehicle of the box below, moved exactly where the host sends it.
+    Carryable vehicle{Carryable::Kind::Vehicle, 2.3f, 0.7f, {0.0f, 0.7f, 8.0f}};
+    int carryTakes = 0, carryThrows = 0, carryDrops = 0;
+    std::vector<Vec3> carryMoves;
+    std::vector<float> carryTurns;
+    Vec3 thrown{};
+    Carryable carryable(int e) override {
+        if (e == 9) return vehicle;
+        if (e == 7 && !weapon) return {Carryable::Kind::Ped, 0.4f, 0.9f, {ped.r[3].x, ped.r[3].y, ped.r[3].z}};
+        return {};
+    }
+    void carryTake(int e) override { carryTakes += e == 9; }
+    void carryMove(int e, const Vec3& to, float, float turn) override {
+        if (e != 9) return;
+        vehicle.pos = to;
+        carryMoves.push_back(to), carryTurns.push_back(turn);
+    }
+    void carryThrow(int e, const Vec3& v) override {
+        if (e == 9) ++carryThrows, thrown = v;
+    }
+    void carryDrop(int e) override { carryDrops += e == 9; }
 };
 
 // The ground transitions over the Local's window with no input held (the takes' case): AnimTransition's requests (a jump, a roll, a strike, the stick) are not pressed, so it takes
@@ -109,6 +131,8 @@ struct FakeHooks final : WebWhipHooks {
     void move(const Vec3& d) override { ++moves, lastMove = d, total = {total.x + d.x, total.y + d.y, total.z + d.z}; }
     void face(const Vec3& f) override { ++faces, lastFace = f; }
     bool whipButtonDown() override { return down; }
+    Vec3 aim{};
+    Vec3 throwAim() override { return aim; }
 };
 
 // The ped's side: the whip's calls only (the synced ones are not used by the state).
@@ -119,6 +143,16 @@ struct FakeGuests final : MeleeGuests {
     void weaponStrike(int, const Vec3& d, float kinetic) override { ++strikes, strikeDir = d, strikeKinetic = kinetic; }
     float strikeKinetic = 0;
     void weaponRelease(int) override { ++releases; }
+    // The web throw's ped: the classes it was told in order, its matrices, its throw.
+    std::vector<uint32_t> carryClasses;
+    std::vector<Mat4> carryPlaces;
+    int carryThrows = 0, carryAborts = 0;
+    Vec3 carryDir{};
+    void carryBegin(int, uint32_t cls) override { carryClasses.push_back(cls); }
+    void carryClass(int, uint32_t cls) override { carryClasses.push_back(cls); }
+    void carryPlace(int, const Mat4& m) override { carryPlaces.push_back(m); }
+    void carryThrow(int, const Vec3& d) override { ++carryThrows, carryDir = d; }
+    void carryAbort(int) override { ++carryAborts; }
     void moveStart(int, const msm2::melee::DamagePacket&, const uint8_t*) override {}
     void webWall(int, const Vec3&, const Vec3&) override {}
     SyncedActor* syncBegin(int, uint32_t) override { return nullptr; }
@@ -362,6 +396,157 @@ int firstOf(const Take& t, uint8_t phase) {
     return -1;
 }
 
+// ---- the web throw (HostWebWhip::requestObject): no take has it; the state's own numbers from the install are printed and the host's side checked.
+struct ThrowRun {
+    bool asked = false, left = false;
+    HostWebWhip::Trace t;
+    std::vector<Vec3> webEnd;   // igLoc_RT_webEnd after each frame (world; the hero at the origin)
+    std::vector<Vec3> faces;    // the facing the Local handed the mover after each frame
+    float turned = 0.0f;        // the carried target's bearing about the hero, summed from the hit test to the release (radians)
+    int count(uint8_t phase) const {
+        int n = 0;
+        for (const auto& w : t.words) n += w.phase == phase;
+        return n;
+    }
+    int first(uint8_t phase) const {
+        for (size_t i = 0; i < t.words.size(); ++i)
+            if (t.words[i].phase == phase) return int(i);
+        return -1;
+    }
+};
+
+// entity: 9 the vehicle, 7 the ped; the button is down for `held` seconds from the request (< 0: to the end); 60 Hz. The hero turns to the facing the Local hands the
+// mover each frame (Ported: moverFacing), so the spin clip's root rotation carries the web end round him.
+ThrowRun webThrow(GraphSwingAnim& swing, const WebWhipPerk& perk, FakeWorld& world, FakeHooks& hooks, FakeGuests& guests, int entity, float held, const char* name) {
+    swing.reset();
+    hooks.graph = &swing.heroGraph();
+    HostWebWhip host;
+    WebWhipFrame f;
+    f.world = &world, f.guests = &guests, f.hooks = &hooks, f.hero = kHero, f.anim = &swing, f.perk = &perk;
+    f.dt = 1.0f / 60.0f;
+    double now = f.dt;
+    f.now = now;
+    ThrowRun r;
+    hooks.down = true;
+    r.asked = host.requestObject(f, entity);
+    if (!r.asked) return r;
+    host.enter(f);
+    swing.frameStart(f.dt);
+    host.step(f);
+    const auto after = [&]() {
+        Vec3 e{};
+        if (const msm2::pose::Pose* pose = swing.nativePose()) {
+            const Mat4 m = msm2::Mul(pose->Locator(swing.nativeRig(), msm2::assets::NameHash("igLoc_RT_webEnd")), f.hero);
+            e = {m.r[3].x, m.r[3].y, m.r[3].z};
+        }
+        r.webEnd.push_back(e), r.faces.push_back(hooks.lastFace);
+        const Vec3 d = hooks.lastFace;
+        const float l = std::sqrt(d.x * d.x + d.z * d.z);
+        if (hooks.faces && l > 1e-4f) {
+            f.hero.r[2] = {d.x / l, 0.0f, d.z / l, 0.0f};
+            f.hero.r[0] = {d.z / l, 0.0f, -d.x / l, 0.0f};
+        }
+    };
+    after();
+    for (size_t i = 1; i < 3000 && host.active(); i++) {
+        now += f.dt;
+        f.now = now;
+        hooks.down = held < 0.0f || now < double(held);
+        if (host.check(f)) {
+            host.exit(f);
+            break;
+        }
+        swing.frameStart(f.dt);
+        host.step(f);
+        after();
+    }
+    r.left = !host.active();
+    check(r.left, std::string(name) + ": the state left within 50 s");
+    r.t = host.trace();
+    for (int i = std::max(r.t.weaponFrame, 0) + 1; r.t.weaponFrame >= 0 && i < (r.t.releaseFrame < 0 ? r.t.frames : r.t.releaseFrame); ++i) {
+        const Vec3 a = r.t.carryPos[size_t(i - 1)], b = r.t.carryPos[size_t(i)];
+        r.turned += std::remainder(std::atan2(b.x, b.z) - std::atan2(a.x, a.z), 6.2831853f);
+    }
+    std::printf("%s: %d frames, phases 0..4: %d / %d / %d / %d / %d, the hit test at frame %d, the release at %d, spins %u, classes", name, r.t.frames, r.count(0), r.count(1), r.count(2), r.count(3),
+                r.count(4), r.t.weaponFrame, r.t.releaseFrame, r.t.words.empty() ? 0u : r.t.words.back().spins);
+    for (const uint32_t c : r.t.classes) std::printf(" %08x", c);
+    std::printf("\n");
+    return r;
+}
+
+float hlen(const Vec3& v) { return std::sqrt(v.x * v.x + v.z * v.z); }
+
+// A vehicle of the given box carried and thrown. spinsWanted: the loops the button's hold must give; the kinetic multiplier is the PerSpinData entry's of that count.
+void vehicleThrow(GraphSwingAnim& swing, const WebWhipPerk& perk, const char* name, float half, float halfHeight, float distance, float held, uint32_t spinsWanted) {
+    FakeWorld w;
+    w.weapon = 0;
+    w.vehicle = {World::Carryable::Kind::Vehicle, half, halfHeight, {0.0f, halfHeight, distance}};
+    FakeHooks hooks;
+    hooks.aim = {1.0f, 0.0f, 0.0f};  // the camera looks along +x, the vehicle is at +z
+    FakeGuests guests;
+    const ThrowRun r = webThrow(swing, perk, w, hooks, guests, 9, held, name);
+    check(r.asked, std::string(name) + ": the request on a vehicle");
+    if (!r.asked || !r.left) return;
+    const std::string n = name;
+    // The state's own flow for a large throwable: the line (phase 0), the prepare clip with the hold (1), the yank (2), the spin (3), the throw (4).
+    check(r.count(1) > 0 && r.count(2) > 0 && r.count(3) > 0 && r.count(4) > 0, n + ": the phases prepare, yank, spin and throw all ran");
+    const float hold = float(r.first(2)) / 60.0f;
+    std::printf("  the yank began %.3f s after the request (YankHoldDuration_LargeThrowables %g s); spin clip rate at its end %g\n", hold, perk.holdLarge,
+                r.t.words[size_t(std::max(r.first(4) - 1, 0))].spinRate);
+    check(hold >= perk.holdLarge - 0.02f, n + ": the yank waits for the install's hold");
+    const uint32_t spins = r.t.words[size_t(r.first(4))].spins;
+    check(spins == spinsWanted, n + ": spin loops " + std::to_string(spins) + ", wanted " + std::to_string(spinsWanted));
+    check(w.carryTakes == 1, n + ": the vehicle is taken once, at the hit test");
+    check(w.carryThrows == 1 && w.carryDrops == 0, n + ": one throw call, no drop");
+    check(r.t.releaseFrame > r.first(4), n + ": the release is inside the throw phase");
+    // The release: the throw clip's time past the state's +0x348.
+    const auto& rel = r.t.words[size_t(r.t.releaseFrame)];
+    check(rel.clipTime >= rel.release && r.t.words[size_t(r.t.releaseFrame - 1)].clipTime < rel.release, n + ": the release frame is the first with the clip past +0x348");
+    // The throw: along the aim, at 42 m/s times the kinetic multiplier of the spins done.
+    const float kinetic = r.t.flybackKinetic;
+    const float want = perk.spins[std::min<size_t>(spins, perk.spins.size() - 1)][2];
+    const float speed = std::sqrt(w.thrown.x * w.thrown.x + w.thrown.y * w.thrown.y + w.thrown.z * w.thrown.z);
+    std::printf("  thrown at frame %d with (%.2f %.2f %.2f) m/s = %.2f m/s, kinetic x%g (PerSpinData entry %u: x%g), +0x348 %g\n", r.t.releaseFrame, w.thrown.x, w.thrown.y, w.thrown.z, speed,
+                kinetic, spins, want, rel.release);
+    check(near(speed, WhipCarry::kThrowSpeed * kinetic, 1e-2f), n + ": the throw speed is the base speed times the kinetic multiplier");
+    check(kinetic >= perk.spins[std::min<size_t>(spins ? spins - 1 : 0, perk.spins.size() - 1)][2] - 1e-4f && kinetic <= want + 1e-4f, n + ": the kinetic multiplier lies between the entries of the spins before and done");
+    check(w.thrown.x > 0.98f * hlen(w.thrown) && w.thrown.y > 0.0f, n + ": thrown along the aim, upward");
+    // The carry: from the hit test to the release the vehicle keeps its near side kClear from the hero and its underside over his feet, at the web end's bearing.
+    float nearest = 1e9f, lowest = 1e9f, worstBearing = 0.0f, turnMax = 0.0f;
+    int carryFrames = 0;
+    for (int i = r.t.weaponFrame; i < r.t.releaseFrame; ++i) {
+        const Vec3 c = r.t.carryPos[size_t(i)];
+        nearest = std::min(nearest, hlen(c) - half), lowest = std::min(lowest, c.y - halfHeight);
+        if (r.t.carryStage[size_t(i)] != uint8_t(WhipCarry::Stage::Carry)) continue;
+        ++carryFrames;
+        const Vec3 e = r.webEnd[size_t(i)];
+        if (hlen(e) > 0.05f) worstBearing = std::max(worstBearing, std::fabs(std::remainder(std::atan2(c.x, c.z) - std::atan2(e.x, e.z), 6.2831853f)));
+    }
+    for (const float t : w.carryTurns) turnMax = std::max(turnMax, std::fabs(t));
+    std::printf("  carried %d frames (%zu moves): nearest side %.2f m from the hero (kClear %g), underside %.2f m over his feet, bearing off the web end %.4f rad, turn up to %.1f rad/s\n",
+                carryFrames, w.carryMoves.size(), nearest, WhipCarry::kClear, lowest, worstBearing, turnMax);
+    check(carryFrames > 30, n + ": carried through the spin");
+    check(nearest >= std::min(WhipCarry::kClear, distance - half) - 1e-3f, n + ": the vehicle's near side clears the hero");
+    check(lowest >= 0.0f, n + ": its underside stays over the ground");
+    check(worstBearing < 1e-3f, n + ": it is at the web end's bearing");
+    std::printf("  it went %.2f turns round the hero from the hit test to the release\n", r.turned / 6.2831853f);
+    check(std::fabs(r.turned) > 6.2831853f * float(spins - 1), n + ": it goes round the hero at least once per full spin loop");
+    check(turnMax <= WhipCarry::kTurnMax + 1e-3f, n + ": the spin handed to the vehicle is capped");
+    check(int(w.carryMoves.size()) == r.t.releaseFrame - r.t.weaponFrame, n + ": one move a frame from the hit test to the release");
+    // The hero turns to the throw (the Local's update, 0x129a670's angle).
+    const Vec3 face = r.faces.back();
+    std::printf("  the hero's facing handed to the mover at the end (%.2f %.2f %.2f), the aim (1 0 0)\n", face.x, face.y, face.z);
+    check(face.x > 0.9f, n + ": the hero ends the throw facing the aim");
+    // ... turning to it through the throw clip, not snapping: the facing two frames before the release is most of the way there.
+    const Vec3 before = r.faces[size_t(r.t.releaseFrame - 2)];
+    std::printf("  two frames before the release (%.2f %.2f %.2f)\n", before.x, before.y, before.z);
+    check(before.x > 0.8f, n + ": the turn to the aim is done by the release");
+    if (std::getenv("WEBWHIP_VERBOSE"))
+        for (size_t i = 0; i < r.t.words.size(); i += 6)
+            std::printf("    %4zu phase %d clip %.3f spins %u rate %.2f web end (%.2f %.2f %.2f) carried (%.2f %.2f %.2f) stage %d\n", i, r.t.words[i].phase, r.t.words[i].clipTime, r.t.words[i].spins,
+                        r.t.words[i].spinRate, r.webEnd[i].x, r.webEnd[i].y, r.webEnd[i].z, r.t.carryPos[i].x, r.t.carryPos[i].y, r.t.carryPos[i].z, r.t.carryStage[i]);
+}
+
 // The take's time-scale window (the hit pause inside the throw: dt well under the 60 Hz frame) relative to the entry, as frame indexes and seconds of game time.
 void slowWindow(const Take& t) {
     int first = -1, floorFirst = -1, floorLast = -1, lastSlow = -1;
@@ -563,6 +748,85 @@ int main(int argc, char** argv) {
             close += d < 0.15;
         }
         check(close >= 1 || rtDistance.size() < 3, "one of the three whips: the weapon is within 0.15 m of igLoc_RT_webEnd (" + std::to_string(close) + ")");
+    }
+
+    // ---- the web throw
+    std::printf("spin config (the install's heromeleeconfig, the type's defaults for what it leaves out): rate %g, heavy rate %g, per spin +%g, max rate %g, max spins %u, max time between presses %g, "
+                "hold (large) %g; YankThrowData intro %g scale %g, bot intro %g scale %g\n",
+                perk.spin.rate, perk.spin.heavyRate, perk.spin.perSpinIncrease, perk.spin.maxRate, perk.spin.maxSpins, perk.spin.maxTimeBetweenPresses, perk.holdLarge, perk.throwData.intro,
+                perk.throwData.scale, perk.throwBot.intro, perk.throwBot.scale);
+    try {
+        vehicleThrow(swing, perk, "car, the button held", 2.3f, 0.7f, 8.0f, -1.0f, perk.spin.maxSpins);
+        vehicleThrow(swing, perk, "car, the button let go in the yank", 2.3f, 0.7f, 8.0f, perk.holdLarge + 0.3f, 1);
+        vehicleThrow(swing, perk, "tank", 4.0f, 1.6f, 12.0f, -1.0f, perk.spin.maxSpins);
+        vehicleThrow(swing, perk, "helicopter", 9.0f, 2.2f, 20.0f, -1.0f, perk.spin.maxSpins);
+        // The button let go inside the hold: the state ends itself, nothing is taken or thrown.
+        {
+            FakeWorld w;
+            w.weapon = 0;
+            FakeHooks hooks;
+            FakeGuests guests;
+            const ThrowRun r = webThrow(swing, perk, w, hooks, guests, 9, 0.4f, "car, the button let go in the hold");
+            check(r.asked && r.left && r.count(2) == 0 && r.count(3) == 0, "a hold cut short never reaches the yank");
+            check(w.carryThrows == 0 && w.carryMoves.empty(), "a hold cut short moves and throws nothing");
+        }
+        // An unarmed ped: carried as a Bot (kind 0x1d), told the hero's clip classes in order, thrown once along the aim.
+        {
+            FakeWorld w;
+            w.weapon = 0;
+            FakeHooks hooks;
+            hooks.aim = {1.0f, 0.0f, 0.0f};
+            FakeGuests guests;
+            const ThrowRun r = webThrow(swing, perk, w, hooks, guests, 7, -1.0f, "unarmed ped, the button held");
+            check(r.asked, "the web throw's request on an unarmed ped");
+            check(r.count(0) == 0 && r.count(1) == 0 && r.count(2) > 0 && r.count(3) > 0 && r.count(4) > 0, "a ped: the line is the line fire's, so the yank, the spin and the throw");
+            std::printf("  the ped was told");
+            for (const uint32_t c : guests.carryClasses) std::printf(" %08x", c);
+            std::printf("; placed %zu times, thrown %d time(s) along (%.2f %.2f %.2f), the hit test at frame %d, the release at %d\n", guests.carryPlaces.size(), guests.carryThrows, guests.carryDir.x,
+                        guests.carryDir.y, guests.carryDir.z, r.t.weaponFrame, r.t.releaseFrame);
+            check(guests.carryClasses == std::vector<uint32_t>({0x39908058, 0x74e2cb33, 0x5f20b9f2}), "the ped is told the hero's yank, spin and throw classes in order");
+            check(guests.carryThrows == 1 && guests.carryAborts == 0 && guests.strikes == 0 && guests.holds == 0, "one throw, the final blow; none of the whip's calls");
+            check(near(guests.carryDir.x, 1.0f, 1e-4f), "thrown along the aim");
+            check(int(guests.carryPlaces.size()) == r.t.releaseFrame - r.t.weaponFrame, "placed every frame from the hit test to the release");
+            check(r.t.words[size_t(r.first(4))].spins == perk.spin.maxSpins, "the button held: MaxSpins loops");
+            // Its place: the web end (the chest kChest over the feet), facing the hero.
+            float worst = 0.0f;
+            for (int i = r.t.weaponFrame; i < r.t.releaseFrame; ++i) {
+                if (r.t.carryStage[size_t(i)] != uint8_t(WhipCarry::Stage::Carry)) continue;
+                const Mat4& m = guests.carryPlaces[size_t(i - r.t.weaponFrame)];
+                const Vec3 e = r.webEnd[size_t(i)];
+                worst = std::max(worst, std::fabs(m.r[3].x - e.x) + std::fabs(m.r[3].y + WhipCarry::kChest - e.y) + std::fabs(m.r[3].z - e.z));
+            }
+            check(worst < 1e-4f, "the carried ped's chest is on the web end");
+            check(w.takes == 0 && w.carryTakes == 0, "no weapon and no vehicle is taken");
+        }
+        // A hand-back with the vehicle on the web drops it.
+        {
+            swing.reset();
+            FakeWorld w;
+            w.weapon = 0;
+            FakeHooks hooks;
+            hooks.graph = &swing.heroGraph();
+            FakeGuests guests;
+            HostWebWhip host;
+            WebWhipFrame f;
+            f.world = &w, f.guests = &guests, f.hooks = &hooks, f.hero = kHero, f.dt = 1.0f / 60.0f, f.anim = &swing, f.perk = &perk;
+            check(host.requestObject(f, 9), "the vehicle's request before the hand-back");
+            host.enter(f);
+            swing.frameStart(f.dt);
+            host.step(f);
+            for (int i = 1; i < 600 && host.active() && host.trace().words.back().phase < 3; i++) {
+                f.now = i * double(f.dt);
+                if (host.check(f)) break;
+                swing.frameStart(f.dt);
+                host.step(f);
+            }
+            check(host.active() && host.carriedEntity() == 9, "the vehicle is on the web in the spin");
+            host.drop(f);
+            check(w.carryDrops == 1 && w.carryThrows == 0 && host.carriedEntity() == 0, "a hand-back drops the carried vehicle");
+        }
+    } catch (const std::exception& e) {
+        check(false, std::string("the web throw threw: ") + e.what());
     }
 
     // An unarmed ped is not whipped.

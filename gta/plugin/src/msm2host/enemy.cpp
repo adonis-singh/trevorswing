@@ -111,7 +111,8 @@ struct HostEnemies::Bot {
     // knockdown (a knock up's fall) or a final blow (a fly back), and on death; Done hands a ped back to GTA's AI
     // standing (an exchange that ends without a knockdown).
     // Managed: the guest of a synced move of the hero's manager (syncBegin .. syncEnd): its transform is the manager's.
-    enum class Phase { Waiting, Synced, KnockUp, HitReact, Done, Ragdoll, Managed };
+    // Carried: on the hero's web (carryBegin .. carryThrow): its transform is the web throw's (carryPlace).
+    enum class Phase { Waiting, Synced, KnockUp, HitReact, Done, Ragdoll, Managed, Carried };
     int ped;
     BotGraph graph;
     std::unique_ptr<ClipSink> sink;
@@ -167,6 +168,7 @@ struct HostEnemies::Bot {
 
 namespace {
 const float kNoShake[3] = {0.0f, 0.0f, 0.0f};
+constexpr size_t kAttachedOnThrowAway = 0xa8;  // BotReactAttachedToWebNodeDef's OnThrowAway plug (data/re/reflect.tsv), its id at +8 as the synced node's plugs
 // The actor side of the ped's HitPause 0x342a450 is not hosted: the countdown and the remaining time are what the host reads.
 struct PedPauseEnv final : msm2::hitpause::Env {
     bool Disabled() override { return false; }
@@ -544,17 +546,35 @@ const msm2::wam::GraphNode* HostEnemies::throwFlyBack(uint32_t guestClass) const
     for (const msm2::wam::GraphNode& n : reactData_.nodes) {
         if (n.cls != Crc32Name("BotReactSyncedThrowNodeDef")) continue;
         if (Crc32Name(DefString(n.def, 0xa0).c_str()) != guestClass) continue;
-        const uint64_t out = DefGet<uint64_t>(n.def, msm2::bot::ReactGraph::kSyncedOnRelease + 8);
-        for (const auto& [from, to] : reactData_.conns) {
-            if (from != out) continue;
-            for (const msm2::wam::GraphNode& t : reactData_.nodes) {
-                if (t.cls != Crc32Name("BotReactFlyBackNodeDef")) continue;
-                for (uint32_t i = 0; i < t.plugCount; ++i)
-                    if (reactData_.plugs[t.firstPlug + i].id == to) return &t;
-            }
+        if (const msm2::wam::GraphNode* fly = flyBackOf(DefGet<uint64_t>(n.def, msm2::bot::ReactGraph::kSyncedOnRelease + 8))) return fly;
+    }
+    return nullptr;
+}
+
+// The BotReactFlyBackNodeDef an output plug is connected to. Null without one.
+const msm2::wam::GraphNode* HostEnemies::flyBackOf(uint64_t plug) const {
+    for (const auto& [from, to] : reactData_.conns) {
+        if (from != plug) continue;
+        for (const msm2::wam::GraphNode& t : reactData_.nodes) {
+            if (t.cls != msm2::wam::Crc32Name("BotReactFlyBackNodeDef")) continue;
+            for (uint32_t i = 0; i < t.plugCount; ++i)
+                if (reactData_.plugs[t.firstPlug + i].id == to) return &t;
         }
     }
     return nullptr;
+}
+
+// A fly back node's launch along dir (horizontal, unit): its ModifyDirectionData when that is a FlybackModifiedDirectionSpeedBased, OutgoingSpeed (+0x28) at
+// OutgoingPitch (+0x30, degrees). False for another kind of data (the bot's velocity is left).
+bool HostEnemies::flyBackLaunch(Bot& b, const msm2::wam::GraphNode& fly, const Vec3& dir) {
+    const uint8_t* mod = DefGet<const uint8_t*>(fly.def, 0xd0);
+    const uint8_t* type = DefGet<const uint8_t*>(fly.def, 0xd8);
+    if (!mod || !type || DefGet<uint32_t>(type, 8) != msm2::wam::Crc32Name("FlybackModifiedDirectionSpeedBased")) return false;
+    const float speed = DefGet<float>(mod, 0x28), pitch = DefGet<float>(mod, 0x30) * 0.017453292f;
+    b.vel = dir * (speed * std::cos(pitch)) + Vec3{0.0f, speed * std::sin(pitch), 0.0f};
+    ++picks_[fly.cls];
+    b.reactName = NodeName(fly);
+    return true;
 }
 
 // The bot after the manager let it go. MSM2 (dev/yank-3, frame 5366): BotStateSyncedHitReact ends and the react
@@ -572,17 +592,9 @@ void HostEnemies::syncEnd(int ped, bool thrown) {
     b.actor.reset();
     b.vel = {};
     if (const msm2::wam::GraphNode* fly = thrown ? throwFlyBack(b.guestClass) : nullptr) {
-        const uint8_t* mod = DefGet<const uint8_t*>(fly->def, 0xd0);
-        const uint8_t* type = DefGet<const uint8_t*>(fly->def, 0xd8);
-        if (mod && type && DefGet<uint32_t>(type, 8) == msm2::wam::Crc32Name("FlybackModifiedDirectionSpeedBased")) {
-            const Vec3 away = Pos(b.world) - Pos(hero_.world);
-            const float l = std::sqrt(away.x * away.x + away.z * away.z);
-            const Vec3 dir = l > 1e-4f ? Vec3{away.x / l, 0.0f, away.z / l} : Vec3{b.world.r[2].x, 0.0f, b.world.r[2].z};
-            const float speed = DefGet<float>(mod, 0x28), pitch = DefGet<float>(mod, 0x30) * 0.017453292f;
-            b.vel = dir * (speed * std::cos(pitch)) + Vec3{0.0f, speed * std::sin(pitch), 0.0f};
-            ++picks_[fly->cls];
-            b.reactName = NodeName(*fly);
-        }
+        const Vec3 away = Pos(b.world) - Pos(hero_.world);
+        const float l = std::sqrt(away.x * away.x + away.z * away.z);
+        flyBackLaunch(b, *fly, l > 1e-4f ? Vec3{away.x / l, 0.0f, away.z / l} : Vec3{b.world.r[2].x, 0.0f, b.world.r[2].z});
     }
     b.phase = Bot::Phase::Ragdoll;
     world_->hitPed({ped, 100.0f, 0, 0.0f});
@@ -683,6 +695,82 @@ void HostEnemies::weaponRelease(int ped) {
     const auto it = bots_.find(ped);
     if (it == bots_.end() || it->second->phase != Bot::Phase::Waiting || !it->second->taken) return;
     world_->releasePed(ped, false, Vec3{});
+    bots_.erase(it);
+}
+
+// ---- the web throw's ped (HostWebWhip on an unarmed ped; the user, 2026-10-12: "real spin, ours on msm animation")
+// MSM2's side of a bot on the web (kind 0x1d, read from the exe and the hunter's react graph, never recorded: no save owns the WebThrowEnemies skill): the hero state's
+// hit test sends the bot the reaction of kind 0x1d and puts a BotWebAttachedMarker (0xad92610: the hero, the hero's spin clip class, the yank duration) on it; the
+// react graph answers with its one BotReactAttachedToWebNodeDef (MatchSourceAnim on, no DefaultDriverName, HeightOffset / RadialOffset 0, DamageWhileAttached), whose
+// bot state (BotStateWebYankAndThrow 0xad859f0, BehaviorWebYankAttached 0xad892b0, not ported) plays the bot's own class of the hero's clip (the hunter's graph has
+// WebSling_Spin_Yank and WebSling_Spin_Spin under the hero's hashes) and whose OnThrowAway leads to the fly back "YankedWhileWebbed" (FlightDriver
+// React_WebSling_Spin_Throw, 20 m/s at 5 degrees, gravity 12, drag 0.2).
+// Here: the node is looked up in the graph (not run from a DamageIncoming: the host's hero always "owns the skill"); the bot plays the hero's clip class on its own
+// graph when the graph and the bake have it (the bake of 2026-10-12 has neither WebSling_Spin_Yank nor WebSling_Spin_Spin for the hunter: until it does the bot
+// plays the graph's held pose React_Carry_Idle, our choice; without that either the ped keeps the pose it has); its place is HostWebWhip's (OURS: whipcarry.h); the throw is
+// the fly back's launch as GTA's ragdoll (STAND-IN as syncEnd's: BotStateFlung is not ported, so its flight driver does not play) and the hit's lethal damage.
+const msm2::wam::GraphNode* HostEnemies::attachedToWeb() const {
+    for (const msm2::wam::GraphNode& n : reactData_.nodes)
+        if (n.cls == msm2::wam::Crc32Name("BotReactAttachedToWebNodeDef")) return &n;
+    return nullptr;
+}
+
+void HostEnemies::carryBegin(int ped, uint32_t cls) {
+    if (!world_) throw std::logic_error("enemy: a web throw before the first enemy frame");
+    auto& b = bots_[ped];
+    if (!b) b = std::make_unique<Bot>(ped, anim_);
+    if (!b->taken) {
+        world_->takePed(ped);
+        b->sink = world_->pedClips(ped);
+        b->world = world_->pedMatrix(ped);
+        b->taken = true;
+    }
+    b->pending = b->joined = b->pinned = b->driven = false;
+    b->move = nullptr;
+    b->vel = {};
+    b->guestClass = 0;
+    b->phase = Bot::Phase::Carried;
+    if (const msm2::wam::GraphNode* n = attachedToWeb()) {
+        ++picks_[n->cls];
+        b->reactName = NodeName(*n);
+    }
+    carryClass(ped, cls);
+}
+
+void HostEnemies::carryClass(int ped, uint32_t cls) {
+    const auto it = bots_.find(ped);
+    if (it == bots_.end() || it->second->phase != Bot::Phase::Carried) return;
+    Bot& b = *it->second;
+    // The bot's own class of the hero's clip (MatchSourceAnim) when its graph and its bake have it; else (OURS: the choice) the graph's held pose React_Carry_Idle.
+    const auto playable = [&](uint32_t c) { return anim_.data->classes.count(c) && anim_.baked.all().count(c); };
+    const uint32_t held = msm2::wam::Crc32Name("React_Carry_Idle");
+    const uint32_t use = playable(cls) ? cls : playable(held) ? held : 0;
+    if (!use || use == b.guestClass) return;
+    b.guestClass = use;
+    b.graph.request(use, -1.0f);
+}
+
+void HostEnemies::carryPlace(int ped, const Mat4& world) {
+    const auto it = bots_.find(ped);
+    if (it != bots_.end() && it->second->phase == Bot::Phase::Carried) it->second->world = world;
+}
+
+void HostEnemies::carryThrow(int ped, const Vec3& dir) {
+    const auto it = bots_.find(ped);
+    if (it == bots_.end() || it->second->phase != Bot::Phase::Carried) return;
+    Bot& b = *it->second;
+    b.vel = {};
+    const msm2::wam::GraphNode* node = attachedToWeb();
+    if (const msm2::wam::GraphNode* fly = node ? flyBackOf(DefGet<uint64_t>(node->def, kAttachedOnThrowAway + 8)) : nullptr) flyBackLaunch(b, *fly, dir);
+    b.phase = Bot::Phase::Ragdoll;
+    world_->hitPed({ped, 100.0f, 0, 0.0f});
+}
+
+void HostEnemies::carryAbort(int ped) {
+    const auto it = bots_.find(ped);
+    if (it == bots_.end() || it->second->phase != Bot::Phase::Carried) return;
+    world_->placePed(ped, it->second->world);
+    world_->releasePed(ped, true, Vec3{});  // let go in the air: the fall is GTA's
     bots_.erase(it);
 }
 
@@ -807,6 +895,13 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             }
         }
         if (b.phase == Bot::Phase::Waiting) {
+            ++it;
+            continue;
+        }
+        // A ped on the web without a class to play (carryClass) is placed and keeps the pose it has.
+        if (b.phase == Bot::Phase::Carried && !b.guestClass) {
+            w.placePed(b.ped, b.world);
+            w.pedBotState(b.ped, true, BotTargetFlags(b));
             ++it;
             continue;
         }

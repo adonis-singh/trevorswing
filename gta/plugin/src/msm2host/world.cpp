@@ -12,6 +12,7 @@
 #include <stdexcept>
 
 #include "coords.h"
+#include "crossgame.h"
 #include "engine_world.h"
 #include "msm2/assets.h"
 #include "mxcsr.h"
@@ -822,6 +823,45 @@ void GtaWorld::dropWeapon(uint32_t handle, const Vec3& velocity) {
     const GVec v = toGta(velocity);
     ENTITY::SET_ENTITY_VELOCITY(prop, v.x, v.y, v.z);
     ENTITY::SET_OBJECT_AS_NO_LONGER_NEEDED(&prop);
+}
+
+// ---- the web throw's vehicle and ped (webwhip.h): CrossGame's calls, ours
+int GtaWorld::aimedVehicle(const Mat4& camera) {
+    const GVec eye = toGta(Vec3{camera.r[3].x, camera.r[3].y, camera.r[3].z}), dir = toGta(Vec3{camera.r[2].x, camera.r[2].y, camera.r[2].z});
+    return CrossGame::aimedVehicle(PLAYER::PLAYER_PED_ID(), eye, dir);
+}
+
+World::Carryable GtaWorld::carryable(int entity) {
+    constexpr float kPedHalf = 0.4f, kPedHalfHeight = 0.9f;  // a standing ped's body
+    if (!ENTITY::DOES_ENTITY_EXIST(entity)) return {};
+    Carryable c;
+    if (ENTITY::IS_ENTITY_A_PED(entity)) {
+        if (PED::IS_PED_DEAD_OR_DYING(entity, true) || PED::IS_PED_IN_ANY_VEHICLE(entity, false) || pedWeapon(entity)) return {};
+        c.kind = Carryable::Kind::Ped, c.half = kPedHalf, c.halfHeight = kPedHalfHeight;
+    } else if (CrossGame::vehicleBox(entity, &c.half, &c.halfHeight)) {
+        c.kind = Carryable::Kind::Vehicle;
+    } else {
+        return {};
+    }
+    c.pos = toMsm2(g(ENTITY::GET_ENTITY_COORDS(entity, true)));
+    return c;
+}
+
+void GtaWorld::carryTake(int entity) {
+    if (cross_) cross_->carryTake(entity);
+}
+
+void GtaWorld::carryMove(int entity, const Vec3& to, float dt, float turn) {
+    // `turn` is the speed of atan2(x, z) in MSM2's axes: from GTA's south toward its east, a positive turn about GTA's z (coords.h).
+    if (cross_) cross_->carryMove(entity, toGta(to), dt, turn);
+}
+
+void GtaWorld::carryThrow(int entity, const Vec3& velocity) {
+    if (cross_) cross_->carryThrow(entity, toGta(velocity));
+}
+
+void GtaWorld::carryDrop(int entity) {
+    if (cross_) cross_->carryDrop(entity);
 }
 
 void GtaWorld::releasePed(int ped, bool ragdoll, const Vec3& velocity) {
