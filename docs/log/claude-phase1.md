@@ -638,10 +638,19 @@ What it answered on its first day, and what it did not (the user asked whether i
 - Not what cracked the slow motion (docs/re/finisher-feel.md section 16): that was the event key's nine places in
   the image (a numpy scan of data/re/image.npy), seven small Ghidra decompilations, and a byte scan of the install's
   assets for the key and the prius type hash. IDA's part was to rule the forwarder out.
-- Not answered yet: who gives a WAMActionNodeDef without a serialized HeroStateType its object (Peter's finishers,
-  StealthKill, ParryAttack, BackAttack, WebYankAttack: the key is absent in the asset, node 43 DoubleParry has
-  {Type: WAMHeroStateType_Synced} without an Obj; 0x1108c30 reads [def+0x258] unguarded). The references to the Synced
-  descriptor (0x1dd7b0, 0x19623b0, 0x1965dd0) are the type's own sub-object helpers, not the node def's default.
+- Answered, and this one is IDA's: who gives a WAMActionNodeDef without a serialized HeroStateType its object
+  (Peter's finishers, StealthKill, ParryAttack, BackAttack, WebYankAttack, BlockBreaker: the key is absent in the
+  asset; 0x1108c30 reads [def+0x258] unguarded; two worker rounds called the host's object a stand-in and the takedown
+  recon found "the constructor stores 0 and SetDefaults does not touch it"). The static initializer 0x24e070 registers
+  a default type for the member: sub_1430BC540(registry 0x14c14e4b1, .., 0x4e24ef8e WAMHeroStateType_Synced,
+  0x561ec3a3 WAMActionNodeDef, 0xd063379a HeroStateType), and the member's default initializer 0x288c420 (reached from
+  0x2882d80 <- 0x287ea10 and a table of 11 entries at .rdata 0x94f15c8) looks that type up (sub_1430BC3C0), constructs
+  it (sub_1430BD460) and stores the object at +0x258 and its type at +0x260. So an action node without the key carries
+  a default-constructed WAMHeroStateType_Synced: the object HostWam builds for the finisher actions (class default
+  image, anchor kind 1 / mode 2 since claude-syncanim round eight) is MSM2's own, and the same holds for every other
+  action node without the key, the stealth kills included. The path: the two hashes' places in the image (11 and 4),
+  Hex-Rays on the three small functions holding both, `re/ida.sh callers`. (The same mechanism gives a
+  TimeScaleStartEvent its Data: 0x2fb95c0 with 0x659a8191 / 0x9d6333d3.)
 
 The slow motion's source (section 16 of finisher-feel.md): clip events, hidden from three worker rounds by a u32 /
 u16 error in two event readers. claude-finisher round eleven (running) fixes the readers and hosts the events in
