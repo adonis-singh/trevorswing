@@ -141,3 +141,7 @@ MSM2's takes looked at: dev/finisher-feel-3 110.9 and 111.6 s enlarged; dev/thin
 there at 145.9 s; no line held from the hands after the spray).
 
 Not in a game: nothing here ran in GTA. Open: the WebBlanket component's port (drape, dissolve senders, the wall case), the muzzle flashes, Kill_v6.
+Shared data, 00:13 on 10-13: data/anim/graph/{peter,miles,hunter}.tsag were rewritten as TSAG0005 (the worktree claude-animdata writes that tag; main and this
+branch read TSAG0004), so enemy_host and melee_manager_host abort at "not a TSAG0004 file" on this branch and on main alike. They passed on this branch at 23:45
+(round two's wiring) and could not be run on round three's tree; melee_weblines_host, webdraw_host, webropes_host, finisher_feel_host and prop_align_oracle pass on
+it. A plugin built from a TSAG0004 tree will not load those files either.
