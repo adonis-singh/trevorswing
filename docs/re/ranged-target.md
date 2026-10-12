@@ -241,3 +241,28 @@ Facts the ports fixed:
 - (P) 0x10d8de0 / 0x10e72b0 candidate gathering, 0x10e7760 screen stage, 0x10e43e0 bias stage are ported (candidates.cpp, screen.cpp, biases.cpp) with their record layouts:
   candidate +0 TargetData handle, +4 .. +0x20 component handles, +0x24 actor handle, +0x2e flags; query +0x20 .. +0x30 screen x, y, depth, vertical extent, scaled extent; screen data
   +0x8ab0 + 0x20 i {world x, y, z, offscreen weight float +0xc, accumulated weight +0x10, stamp double +0x18}; per-type visible counters +0xffc0 + 4 t; bias records +0xcc00 + 0x18 j.
+
+## Fifth round (2026-10-12): stages 1, 1b, 3, 4, 5 and the driver, read and ported
+
+Corrections to the tables above, from the disassembly:
+- 0x30d4650 (stage 4) is **not** a world line cast: it is pure arithmetic, the parameter (clamped to 0 .. 1) of the point of a segment closest to the line through a point
+  along a direction, plus that point (ported: `rt::ClosestOnSegment`, oracle against the exe). Stage 4 has no collision query. 0x55a600 is "normalise and give the length"
+  (`rt::NormalizeLength`); 0x348a6b0 reads two named floats of the config object `[[HeroPointerCache+0x70]+0x50]` (hashes 0x5404c1eb, 0x2303f17d) and gives their angle
+  (Atan2) and magnitude (`Engine::NamedFloat`).
+- HeroPointerCache fields the pipeline reads (names from docs/re/hooks-for-recorder.md): +0x48 / +0xb8 HeroTransitionManager (state machine at +0x50, its buttons
+  `[[tm+0x658]+0x60]`, bit 2 of byte +0x7ff), +0x68 HeroButtonCache (hold times 0x1056340), +0x70 a config holder, +0x78 the halo-query holder (0x1069280 count), +0x80 the
+  user-config source (0x107df10), +0xa8 HeroMacroState (vf 0x60(mask)), +0xd0 an object ticked by stage 5, +0xf0 HeroMoverManager (vf 0xd8 velocity), +0xf8 MoverStandard
+  (+0x6dc, +0x6e0), +0x108 HeroCameraManager (vf 0x80 matrix, 0xb8 float, 0xf0 camera id), +0x128 the aim manager, +0x130 the collider (slots at +0x58 + 0x568 i),
+  +0x148 an object whose byte +0x48 is 2 / 3, +0x1a8 an input object (0xf27050 probes, byte +0x9b).
+- Stage 1 (0x10d99a0) runs only when the hero has more than one halo query... precisely: bit 3 of +0x9fda is set (the pipeline runs) unless the query count is above one and
+  all eight targeting buttons are held. It writes +0x9eb0 (selection = user config + 0xd0, default image 0xb222660), +0x9eb8 (camera object), +0x9ec0 (the hero actor's
+  transform, 0x40), +0x9f00 (the camera manager's matrix, 0x40), +0x9f40 (its quaternion), +0x9f50 (NegElevation of its forward), +0x9f54 (the forward in XZ, unit),
+  +0x9f60, +0x9f64 (the hero's bounds), +0x9f70 / +0x9f7c (points 0.75 / 1.75 along the hero's up row), +0x9f88 / +0x9f94 (the mover's velocity and speed), +0x9f98 .. +0x9fb4,
+  +0x9fc0 .. +0x9fd0 (aim manager data), +0x9fd8 .. +0x9fda (flag bits).
+- Stage 1b (0x10e80e0) builds the per-type range limits +0xa0f8 .. +0xa190 and the timers +0xfff8 .. +0x10008 (bits of the word +0xa194); stage 3 the stick state and the
+  directions +0xa000 .. +0xa068 (hold timer object +0x9fe0: byte state, previous, flags 2 / 4 / 8 select the clock, float stamp, handle at +8); stage 4 the view basis
+  +0xa070 .. +0xa0f0; stage 5 the valid types +0x21b0 / candidate +0x2c, the query list +0xa1f0 .. and the rating tables +0x22b0.
+- Stage 5 reads the collider's slot of each candidate raw (the host-owned image): +8 flags (0x40 / 0x80), +0x75, +0x95, +0xb5, +0xd5, +0x115, +0x135 bytes, +0x140 / +0x250
+  64-bit masks (bit = the location's type index), +0x55c a float compared with the debug global 0x99e7900 (0.1). They are what the collider's resolver (not ported) fills.
+- The processor's "invalid" score constants (+0x10010 too far, +0x10014 outside the cone, +0x10028 no joint) must be negative: stage 5 treats a returned value >= 0 as a
+  usable location and would then use a stale stack point (the oracle keeps them negative).
