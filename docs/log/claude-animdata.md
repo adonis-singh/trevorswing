@@ -464,3 +464,18 @@ that handle as air.cpp does. Not run live: I have no take that shows DodgeUnder 
 
 Wall-clock by the machine's clock: 23:03 to about 00:10. IDA: one decompile batch (0x28f70b0, 0x28dc900, 0x28dbef0, 0x28f87c0, 0x28f8cb0,
 0x28f9460, 0x28f5880) and 0x1247b30.
+
+## Lead review of round one (2026-10-13 00:35)
+
+Rebased on main 2a82b94a4. The cine webs (merged the same night) used the removed Clips::AssetOf and the by-key
+Get / Modifier: cineweb.cpp and melee_weblines_host.cpp now build a ClipDef from the prop's animset lookup record.
+Whole tree builds. The three graphs regenerated with the counts the worker gave (peter 5358 clips, 749 groups, 193
+with a next animset, 117 missing; miles 6464 / 1038 / 361 / 114; hunter 1080 / 225 / 0 / 16; about a second each).
+graph_select_oracle on them: 39,172,824 checks, 0 mismatches; mutants of mine: the walk going on after a kept
+status too: 1,911 mismatches; no walk at all: 22,195.
+The shared data/anim/graph files are TSAG0005 since 00:13 (the old three are in data/scratch/claude/graph4 until the
+merge has held a day). Of the 80 host / graph tests, 30 of the first 31 pass and animgraph exits 1 as before the
+round; the rest (the long replays) were still running when this was queued.
+Next round: the attack tags' target the worker found missing (HeroStateMeleeBase vf24 passes the move's target to
+0xfbb590: kHitDirection never set, kRange always Short, DodgeUnder without a clip), and the 26 clip event types that
+ported code asks for and gets "no event".
