@@ -4,6 +4,17 @@ Start time: **2026-09-30 15:33:47 +02:00**. No deadline: the work is done when G
 
 Entries are dated and list evidence: test names and pass counts, recording sessions, files changed, screenshots.
 
+## 2026-10-12 / 13 — the user's four decisions; web throw of vehicles and people; ranged targeting hosted; hit effects; cine webs; graph data TSAG0005
+
+All on main b3c771004, each with its numbers under "Lead review" in the worker's log (docs/log/claude-<worker>.md) and in `docs/log/claude-phase1.md` (27), (28), (29).
+- The user, 2026-10-12: "1. real spin, ours on msm animation. 2. always full 3. Yes its good 4. Yes!" (AGENTS.md "Phase 1 decisions"). Focus bars are always full: HostFinisher::refill, finisher_press_host scenario 6, live fin-full-20261012-233055 (Y+B on a fresh ped, dead at 4.58 s).
+- Web throw (claude-yankport rounds eleven and twelve): the whip's hero state with its spin phase on vehicles and, with Y + RB, on an unarmed ped; the target's side is ours. Live: car 101 .. 111 m, Rhino 98 .. 100 m, Maverick 73 .. 82 m, all wrecked; a ped swung lying along the web and flung, dead at 3.60 s; webthrow_host 33 checks. Feedback clips 05 and 06 delivered, no verdict yet.
+- Ranged targeting (claude-rangedtarget rounds six to eight): MSM2's pipeline and the collider's passes run on the host for the Y web strike; Y held is web_line_fire 50 frames then the kick throw / the whip / the web throw; a Y tap ends in the kick as the final blow; 28 + 4 oracles at 1M cases with 0 mismatches, webstrike_host 57 checks.
+- Hit effects (claude-hitfx rounds one and two): the combat camera's lens kick, joint tracking and roll ported (oracle 1M cases, 0 mismatches) and hosted; live a four-hit combo steps the lens 39.4 -> 36.8 -> 34.3 and out to 43.0 at the ender; the clips' AudioAttackType reaches the impact sounds. The host already rumbled at every hit.
+- Cine webs (claude-weblines rounds two and three): the finishers' prop_web strands with the ported joint align (oracle 1M components, 0 mismatches), drawn as the model's own strand meshes; the stealth takedown's web blanket is drawn but not yet readable.
+- Graph data (claude-animdata round one): a clip key walks the animset stack as 0x28f87c0 (oracle 39M checks, 0 mismatches); the graph files are TSAG0005.
+- Takes: dev/thin-1 (a readable fight on open ground and the stealth takedown's first MSM2 reference), dev/hitfx-1 (the hit effects', rumble's and sound's hooks at 59 fps).
+
 ## 2026-10-11 (later) — kick throw on GTA peds; wall stick kind 5; enemy_host; syncanim round six and webshooter round seven merged; verification run at e44d189
 
 - Web yank, kick throw on a GTA ped: Y held runs MSM2's HeroStateSyncedThrow on the host's SyncedAnimManager layer (HostSyncedAnim), with the ped as its guest. At the release the ped is launched with the speed and pitch of the react graph's fly back node (22 m/s at 7 degrees, read from the install's react graph); the flight itself is GTA's ragdoll. Evidence: `docs/log/claude-phase1.md` sections "(10)" and "(12)". Session yank-gta-20261011-07* (section (12)): ped dead at 1.66 s, launched at 21.0 m/s, no fatal. Section (10)'s run (yank-gta-20261011-071430): ped dead at 1.94 s, no fatal.

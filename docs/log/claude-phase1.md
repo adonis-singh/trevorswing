@@ -22,6 +22,8 @@ State on 2026-10-12 evening (the light-compute mode of that day is lifted; secti
 - Open takes: the stealth takedown reference (fight.py's new step `sneak` does not yet get behind a hunter in
   peter_motorpool: three tries, the hero ends 1.7 .. 2.9 m behind a calm hunter that is on another level or the
   final test never passes; look at the take dev/takedown-1 with data/scratch/claude/td_diag.py first).
+- Feedback folder: 05 and 06 (web throws) delivered 2026-10-13, no verdict yet; the state of the night's work is
+  section (29).
 - Feedback folder: 04 Kill_v11 slow motion side by side accepted ("lmao the clip is great. passed."). The user's four
   decisions of 10-12 are in AGENTS.md "Phase 1 decisions" and section (27).
 - Dev loop: bot-side changes first in `build/tests/host/enemy_host <anim graph dir> <MSM2 install>
@@ -787,3 +789,23 @@ holds the low pose and the line for about 2 s); ours has no web. The stealth kil
 One hit on two peds (twoped-20261012-233129: dead at 2.35 s and 2.87 s, no fatal): the first ped staggers for over
 a second before it falls. Whether MSM2's enemy does the same when a first combo punch kills it needs a reference
 (thin-1's open-ground fight has kills by punches; not yet matched to hooks).
+
+## 2026-10-13 (29) the night's merges; feedback clips 05 and 06; what runs next
+
+Merged since section (28), each reviewed (oracles rerun, mutants of mine, a live pass) in the worker's log:
+claude-yankport eleven and twelve (the web throw of vehicles and people), claude-weblines two and three (cine webs,
+the web blanket's first cut), claude-rangedtarget six to eight (the pipeline and collider hosted, the held-Y fatal
+fixed, the tap's kick), claude-hitfx one and two (lens kick, tracking, impact sounds), claude-animdata one (TSAG0005).
+The last four rounds were stacked in this tree and looked at in one cold-booted GTA (sessions s4-*, wt-*).
+Lessons of the night: fight.spec whole in a union takes MSM2 to 2 .. 5 fps (its react-graph hooks); the vehicle web
+throw started with no button on main for about two hours (a worker's own whole-traversal test found it, my live
+check held Y and could not); a pulled tank counted as a vehicle hit on the hero.
+Feedback folder: 05 (car, Rhino, Maverick web throws; sessions wt-blista / wt-rhino / wt-maverick-20261013) and 06
+(the ped's web throw; wt-ped-20261013), both ours on MSM2's hero animation, sheets looked at; README updated with the
+user's decisions and the takedown's state.
+Running (five Opus workers): claude-animdata two (the attack tags' target, the dropped clip event types),
+claude-weblines four (the WebBlanket component: the takedown's net, the web-to-wall's webbing), claude-hitfx three
+(replay of dev/hitfx-1, rumble and sound against MSM2, the knock-out's hero side), claude-rangedtarget nine (the RB
+web shooter on MSM2's targeting, the web-to-wall's decision), claude-yankport thirteen (the kick throw's 108 against
+119 frames, its close camera, the ped's reaction to a killing ordinary hit).
+GTA and MSM2 are stopped, both locks free.
