@@ -197,6 +197,18 @@ struct Engine {
   virtual void ReleaseTarget(uint64_t /*actor*/) { Unanswered(); }                        // 0xa96b90(actor, 6): the pipeline lets go of the suggested target
   virtual uint32_t AimSlotHandle(uint64_t /*aim*/, int32_t /*slot*/) { Unanswered(); }    // *0x1048510(aim, out, slot, 0): the actor handle in the aim manager's slot
   virtual PoseEntry TableEntry40() { Unanswered(); }                                  // 0x2ce9b60(0x14c0bd340, out, 40): 12 bytes
+  // ---- the aim manager's update (0x1049290) and its pick (0x10481a0)
+  virtual bool EnviroListsActor(uint64_t /*component*/, uint64_t /*actor*/) { Unanswered(); }  // 0xc378c0: the EnviroInteractBase lists the actor among its participants
+  virtual void FinisherUpdate(uint64_t /*object*/) { Unanswered(); }                    // 0x10fc750([cache+0x1a0])
+  virtual void AimSlotsUpdate(uint8_t* /*aim*/, float /*dt*/) { Unanswered(); }          // 0x104eaa0: the aim manager's own targets (the slots at +0xba88)
+  virtual bool AimSlowStartAllowed(uint8_t* /*aim*/) { Unanswered(); }                   // 0x1047340
+  virtual void AimSlowEnd(uint8_t* /*aim*/) { Unanswered(); }                            // 0x104b360
+  virtual void AimSlowBegin(uint8_t* /*aim*/, bool /*now*/) { Unanswered(); }            // 0x104b180(aim, now)
+  virtual void AimTailA(uint8_t* /*aim*/) { Unanswered(); }                              // 0x104e400
+  virtual void AimTailB(uint8_t* /*aim*/) { Unanswered(); }                              // 0x104d250
+  virtual void AimTailC(uint8_t* /*aim*/, float /*dt*/) { Unanswered(); }                // 0x104b8f0(aim, dt): the update's tail call
+  virtual float AimTimeScale() { Unanswered(); }                                         // the float at 0x149f97430 (the slow motion's time scale)
+  virtual double RealFrameDt() { Unanswered(); }                                         // the double at 0x14c10e6e8
 };
 
 // What a score callback writes through its float* argument: the score and (in the byte after it) a flag, bit 0.
@@ -382,6 +394,24 @@ struct PipelineStages {
 const PipelineStages& DefaultStages();
 // 0x10e5a40: the per-frame pipeline (see pipeline.cpp). The collider is the object at cache +0x130; the aim manager at cache +0x128.
 void RunPipeline(uint8_t* processor, float dt, Engine& engine, const PipelineStages& stages = DefaultStages());
+
+// The processor's results (docs/re/ranged-target.md): 0x10ddba0, the handle of the pick of `type` (+0xe3f8 + 0xc type); 0x10ddbd0, the record the web strike's line takes (the held
+// stick direction out[0..2] (zero unless the stick is held), the stick magnitude out[3], the held amount out[4] and angle out[5], both zero in the neutral state when the type's
+// bit is latched at +0xa064); 0x10ddde0, the pick types that rated the candidate of the actor handle (candidate +0x2c; 0 for an unknown handle); 0x10dd760, the actor handles of
+// the first candidates (at most `max`) whose collider slot has both clear-line bytes +0xd5 and +0xf5 set.
+uint32_t ResultHandle(const uint8_t* processor, uint32_t type);
+void ProcessorRecord(const uint8_t* processor, float out[6], uint32_t type);
+uint32_t RatedTypes(const uint8_t* processor, uint32_t handle, Engine& engine);
+uint32_t VisibleCandidates(const uint8_t* processor, uint32_t* out, uint32_t max, Engine& engine);
+// 0x10481a0: the aim manager's target of a pick type: the actor of the processor's pick (or, for types 0 and 3 with the manager's own target, that one); with `check` and an aim
+// mode, none that another aim slot (+0xba88, 25 x 0x34, flag byte +0x30 bit 1) holds, and type 5's needs its EnviroInteractBase to list the slot's actor. The aim manager image is
+// 0xcab0 bytes (msm2/aim_manager.h): the aim mode +0x68, the processor through the HeroPointerCache at +0x48, the selected slot +0xc9e4 and its types +0xc9e8.
+uint64_t AimTarget(const uint8_t* aim, uint32_t type, bool check, Engine& engine);
+// 0x1049290: the aim manager's update: the pipeline (RunPipeline) on its processor, the finisher object and the aim slots, the selection of the first of slots 10, 2, 3 that holds
+// an actor (without an aim mode), then the slow motion's countdowns (+0xc99c cooldown, +0xc998 start delay, +0xc9a0 duration by +0xc9a8 state) and the three tail steps.
+// `run` replaces the pipeline call (a test's stub); null runs RunPipeline.
+using PipelineRun = void (*)(uint8_t* processor, float dt, Engine& engine);
+void AimUpdate(uint8_t* aim, float dt, Engine& engine, PipelineRun run = nullptr);
 
 // 0x10d8490 + 0x10d7e90 (+ 0x10dcfc0): the processor as the engine constructs and activates it, on an image of 0x10040 bytes (see init.cpp for what is left out). `cache` is the
 // HeroPointerCache the activation looks up (0xf230a0): the processor stores itself in it (+0x138) and keeps it at +0x48. The hold timer reads the clocks from `engine`.
