@@ -8,6 +8,7 @@
 #include <string>
 
 #include "coords.h"
+#include "msm2/assets.h"
 #include "msm2/animgraph.h"
 #include "msm2/state_web_yank.h"
 #include "msm2/state_web_yank_and_throw.h"
@@ -18,6 +19,7 @@
 #include "msm2/state_web_yank_local_base.h"
 #include "msm2/state_web_yank_null_envs.h"
 #include "msm2/state_web_yank_virtuals.h"
+#include "ported.h"
 #include "webwhip_globals.h"
 
 namespace msm2::state {
@@ -47,10 +49,11 @@ void put64(uint8_t* b, size_t off, const void* p) {
 constexpr uint32_t kHeroId = 1;  // the hero's entity id in the state's words (a GTA ped's is its handle)
 // Component classes of the ped (the ClassInfo RVAs the ports ask FindComp for).
 constexpr uint32_t kHitReactClass = 0xadf08f0, kMeleeClass = 0xae90a30, kWamClass = 0xb21e790, kProcClass = 0xb240010, kBaseClass = 0xb2404b0;
-// STAND-IN (webwhip.h): the clips' lengths (s). MSM2's come from the clip data, which is not baked: the throw clip's is the takes' phase 4 (116 .. 119 frames
-// of 1/30 s in dev/whip-4); the yank clip runs until the state's own yank duration (+0x344) ends the phase.
-constexpr float kThrowClipLength = 3.9f, kYankClipLength = 0.5f, kIntroClipLength = 0.4f;
-constexpr uint32_t kYankClasses[] = {0x58ca5330, 0x39908058}, kThrowClasses[] = {0x1987511d, 0x5f20b9f2, 0x49b364aa};
+constexpr uint32_t kPerkClass = 0xb6b9bf0;  // WebWhipPitchPerk's ClassInfo (docs/re/web-yank.md)
+// AllowHeroTransitionEvent and its AllowedTransitions field; the range events 0x14563e0 reads (AllowEarly, Lock, Unlock, AllowCombo transitions): as melee.cpp's window.
+constexpr uint32_t kAllowTransition = 0xad5d536a, kAllowedTransitions = 0x6b90827d;
+constexpr uint32_t kStopWebLine = 0x430d2232, kReleaseEvent = 0xa166aa82, kReleaseMarker = 0xb4549942;
+constexpr uint32_t kRangeEvents[4] = {0x3bff28c9, 0x74afcc3f, 0xcfa2c928, 0x07eff416};
 constexpr uint32_t kStanceDefault = 0x28320e0e;  // the ground stance's hash (HeroStateWebYankAndThrow's data +0x64 default)
 
 // An actor record the ports read: +0 the object (the matrix), +8 / +0xc the id's parts (the hero's and the ped's).
@@ -76,14 +79,22 @@ struct HostWebWhip::Impl {
     uint8_t data[0xb4]{};
     const WebWhipFrame* f = nullptr;
     bool active = false, requested = false, armed = false, taken = false;
+    bool wamAttached = false;  // MiStart (the hit test) attaches the WebAttachedMotion to the target: the phase step of the entry frame runs before it
     int ped = 0;
     double entered = 0;
     Trace tr;
-    std::vector<uint32_t> pending;
-    // STAND-IN graph: the clock of the clip last requested.
-    uint32_t clipClass = 0;
-    float clipT = 0, clipRate = 1.0f, clipLen = 1.0f;
-    std::map<uint32_t, std::vector<uint8_t>> clips;
+    // The clip images the ports read through the graph's calls (0x28cc1a0 / 0x28b6720): the instance's hash +0, layer +0x1e, previous phase +0x3f0, phase +0x3f4,
+    // duration +0x400 and rate +0x404, rebuilt for each call of the host (the instances live until the owner's next advance).
+    struct Image {
+        alignas(8) uint8_t b[0x420]{};
+        const msm2::animgraph::Instance* in = nullptr;
+    };
+    std::map<const msm2::animgraph::Instance*, Image> images;
+    std::map<uint32_t, const msm2::animgraph::Instance*> probes;  // GraphClipHandle's probes by handle (they are not in the graph's lookup)
+    WebWhipPerk perkData;
+    alignas(8) uint8_t perkRec[0x40]{};
+    bool perked = false;
+    uint32_t lastRequested = 0;  // the handle of the last class requested: the clip 0x3256ed0 (ConfigValue) reads
     Vec3 pedPos{}, heroPos{};
     // The objects the state reaches through its cache, the ped and the lines: blocks the ports read and write (zero unless named).
     alignas(16) uint8_t cache[0x330]{}, graphRec[0x100]{}, swingObj[0x100]{}, mgrRec[0x100]{}, mi[0x300]{}, wamT[0x200]{}, hitReact[0x100]{}, heroConfig[0x1000]{};
@@ -109,15 +120,33 @@ struct HostWebWhip::Impl {
         return nullptr;
     }
     const uint8_t* findComp(const uint8_t* actor, uint32_t cls) {
-        if (actor == hero.rec) return (cls == kProcClass || cls == kBaseClass) ? p.b : nullptr;  // no perk components: the default clips (AtPerkClips)
+        if (actor == hero.rec) {
+            if (cls == kPerkClass) return perked ? perkRec : nullptr;
+            return (cls == kProcClass || cls == kBaseClass) ? p.b : nullptr;
+        }
         if (actor != target.rec) return nullptr;
         if (cls == kMeleeClass) return armed ? mi : nullptr;
         if (cls == kHitReactClass) return armed ? hitReact : nullptr;
-        if (cls == kWamClass) return wamT;
+        if (cls == kWamClass) return wamAttached ? wamT : nullptr;
         return nullptr;
     }
+    msm2::animgraph::Graph& g() { return f->anim->heroGraph(); }
+    // The graph component's record ([[cache]+0x50]: +0xa0 / +0xa8 as the state tests them): layer 0 has an active non-looping clip, and the last advance ended a non-looping clip
+    // (LayerCompletion::ended; the replay of the entry frames sets the same pair, tests/state/web_yank_and_throw_phase_replay.cpp).
+    void graphRecord() {
+        uint64_t playing = 0;
+        for (const msm2::animgraph::Instance* in : g().Layer(0))
+            if ((in->flags & msm2::animgraph::kActive) && !(in->flags & msm2::animgraph::kLoop)) playing = 1;
+        const uint64_t ended = g().Completion().ended;
+        std::memcpy(graphRec + 0xa0, &playing, 8), std::memcpy(graphRec + 0xa8, &ended, 8);
+    }
     void frameIn(const WebWhipFrame& fr) {
+        if (!fr.anim) throw std::logic_error("Web Whip: no hero anim graph");
         f = &fr;
+        images.clear(), probes.clear();
+        graphRecord();
+        perked = fr.perk != nullptr;
+        if (perked) perkData = *fr.perk;
         heroPos = row(fr.hero, 3);
         hero.set(kHeroId, fr.hero);
         if (ped) {
@@ -127,32 +156,81 @@ struct HostWebWhip::Impl {
             std::memcpy(wamT + 0xd0, &pedPos, 12);
         }
     }
-    uint8_t* clipFor(uint32_t cls) {
-        auto& c = clips[cls];
-        if (c.empty()) {
-            c.assign(0x420, 0);
-            float len = kIntroClipLength;
-            for (uint32_t k : kYankClasses) len = k == cls ? kYankClipLength : len;
-            for (uint32_t k : kThrowClasses) len = k == cls ? kThrowClipLength : len;
-            put<float>(c.data(), 0x400, len), put<float>(c.data(), 0x3f0, 1.0f), put<float>(c.data(), 0x3f4, 1.0f), put<float>(c.data(), 0x404, len);
-        }
-        return c.data();
+    uint8_t* image(const msm2::animgraph::Instance& in) {
+        Image& im = images[&in];
+        im.in = &in;
+        std::memset(im.b, 0, sizeof im.b);
+        const uint32_t hash = in.cls->hash();
+        std::memcpy(im.b, &hash, 4);
+        im.b[0x1e] = uint8_t(in.layer);
+        std::memcpy(im.b + 0x3f0, &in.prevPhase, 4), std::memcpy(im.b + 0x3f4, &in.phase, 4);
+        std::memcpy(im.b + 0x400, &in.duration, 4), std::memcpy(im.b + 0x404, &in.rate, 4);
+        return im.b;
     }
-    uint32_t request(uint32_t cls, float rate) {
-        clipClass = cls, clipT = 0, clipLen = ld<float>(clipFor(cls), 0x400), clipRate = rate < 0.0f ? 1.0f : rate;
-        if (f->graph) {
-            const uint32_t h = f->graph->Request(cls, -1.0f);
-            if (h != msm2::animgraph::kMissingClassHandle)  // the clip is baked: its duration is the length
-                if (const auto* in = f->graph->ByHandle(h)) clipLen = in->duration;
-        }
+    const msm2::animgraph::Instance* instanceOf(const uint8_t* clip) const {
+        for (const auto& [in, im] : images)
+            if (im.b == clip) return in;
+        return nullptr;
+    }
+    // 0x28b6720: the clip of a handle (a live instance or one of this call's probes).
+    uint8_t* clipOf(uint32_t handle) {
+        if (const auto it = probes.find(handle); it != probes.end()) return image(*it->second);
+        const msm2::animgraph::Instance* in = g().ByHandle(handle);
+        return in ? image(*in) : nullptr;
+    }
+    // EntityConfig_Float over an instance (0x3256ed0 / 0x3257000): the first event of the type, its time; -1 without.
+    float eventTime(const msm2::animgraph::Instance* in, uint32_t type) {
+        if (!in) return -1.0f;
+        const auto e = g().FirstEvent(*in, type);
+        return e ? e->time : -1.0f;
+    }
+    // The clip 0x3256ed0 reads: the one the state requested last (the throw's config values are read right after its request, before the graph has clocked it), else layer 0's.
+    const msm2::animgraph::Instance* configClip() {
+        if (const msm2::animgraph::Instance* in = lastRequested ? g().ByHandle(lastRequested) : nullptr) return in;
+        return g().Current(0);
+    }
+    // INFERRED: 0x11609d0 (no port, no decompilation in the repo) writes the web line's end time of the clip to both outputs: all three takes' throw clip (cdead51e) has +0x2a4 =
+    // +0x2a8 = 0.299974 = its StopWebLineEvent (0x430d2232), and the yank clip, which has none, leaves 1e30 (the "absent" branch of AtVfC8).
+    float lineEnd(const msm2::animgraph::Instance* in) { return eventTime(in, kStopWebLine); }
+    // 0x3256ed0(actor, hash, 0). The throw's release time (0xa166aa82) is a payload event of the unperked throw clips and, in the perked whip clips, a payload-less marker
+    // (kMarkerRelease, graph_data.py MARKER_EVENTS): the takes' +0x348 is the marker's time in all three whips, which is how the alias is known (not from MSM2's code).
+    float configValue(uint32_t hash) {
+        const msm2::animgraph::Instance* in = configClip();
+        const float t = eventTime(in, hash);
+        return t < 0.0f && hash == kReleaseEvent ? eventTime(in, kReleaseMarker) : t;
+    }
+    float layerRate() {
+        const msm2::animgraph::Instance* c = g().Current(0);
+        return c ? c->rate : 1.0f;
+    }
+    uint32_t request(uint32_t cls, float blend) {
+        const uint32_t h = g().Request(cls, blend);
+        if (h == msm2::animgraph::kMissingClassHandle) throw std::runtime_error("Web Whip: the hero graph has no class " + std::to_string(cls));
+        lastRequested = h;
         tr.classes.push_back(cls);
-        pending.push_back(cls);
-        return cls;
+        return h;
+    }
+    // The Local base's per-frame window (0x14563e0 on layer 0's clip, as the takes' Local holds it: docs/log/claude-yankport.md "Round nine"): the range events and the
+    // AllowHeroTransition events of the instance playing.
+    void fillWindow() {
+        const msm2::animgraph::Instance* c = g().Current(0);
+        if (!c) {
+            st::TransitionWindowFill(window(), nullptr, false);
+            return;
+        }
+        st::TransitionWindowClip clip{eventTime(c, kRangeEvents[0]), eventTime(c, kRangeEvents[1]), eventTime(c, kRangeEvents[2]), eventTime(c, kRangeEvents[3]), c->duration, {}};
+        for (const auto& e : g().EventsOf(*c, kAllowTransition)) {
+            const auto* mask = e.ev->Field(kAllowedTransitions);
+            if (!mask) throw std::runtime_error("Web Whip: an AllowHeroTransitionEvent without AllowedTransitions");
+            clip.events.push_back({*mask, e.time});
+        }
+        st::TransitionWindowFill(window(), &clip, false);
     }
     // The weapon leaves the ped's hand: it flies to the hero in the yank's time, spinning (STAND-IN for MSM2's WeaponDropHelper / BotStateWebYankAndThrow).
     void takeWeapon(float duration) {
         if (taken) return;
         taken = true;
+        wamAttached = true;
         tr.weaponFrame = tr.frames;
         const Vec3 to{heroPos.x, heroPos.y + 1.2f, heroPos.z}, from{pedPos.x, pedPos.y + 1.0f, pedPos.z};
         const float t = duration > 0.1f ? duration : 0.1f;
@@ -172,15 +250,6 @@ struct HostWebWhip::Impl {
 namespace {
 
 using Impl = HostWebWhip::Impl;
-
-// Stand-in numbers of the clips' configs (the clip config 0xa166aa82: the throw's release time, 0x654cd1bc, the range 0x96121a0b, the event times): fitted, not read.
-float configValue(uint32_t hash) {
-    switch (hash) {
-        case 0xa166aa82: return 0.9f;   // when the hero lets go of the weapon
-        case 0x654cd1bc: return 0.25f;
-        default: return -1.0f;
-    }
-}
 
 struct PhaseEnv;
 struct VirtEnv;
@@ -238,10 +307,20 @@ struct VirtEnv final : st::NullVirtualsEnv {
     uint8_t LocQuery(size_t, uint8_t) override { return 1; }
     uint32_t LocHandle(size_t, uint8_t) override { return o.pedId(); }
     Vec3 LocPosition(st::AndThrowProc&, size_t, const Vec3&) override { return o.pedPos; }
+    // STAND-IN: 0x1160790 (the line events' times of a clip, *a / *b) has no port and no recording of its own: "absent". 0x11609d0 is INFERRED (see lineEnd).
     void ClipTimes(st::AndThrowProc&, const uint8_t*, float* a, float* b) override { *a = -1.0f, *b = -1.0f; }
-    void Call11609d0(st::AndThrowProc&, const uint8_t*, float* a, float* b) override { *a = -1.0f, *b = -1.0f; }
-    float ConfigRange(st::AndThrowProc&, const uint8_t*, uint32_t hash) override { return configValue(hash); }
-    float ConfigValue(st::AndThrowProc&, uint32_t hash) override { return configValue(hash); }
+    void Call11609d0(st::AndThrowProc&, const uint8_t* clip, float* a, float* b) override { *a = *b = o.lineEnd(o.instanceOf(clip)); }
+    float ConfigRange(st::AndThrowProc&, const uint8_t* clip, uint32_t hash) override { return o.eventTime(o.instanceOf(clip), hash); }
+    float ConfigValue(st::AndThrowProc&, uint32_t hash) override { return o.configValue(hash); }
+    // 0x28ce180(graph, &out, cls, 1): a probe of the class (not in the layers); 0x28cc150 releases it, which the graph does at its next advance.
+    uint32_t GraphClipHandle(st::AndThrowProc&, uint32_t cls) override {
+        if (!o.g().data().classes.count(cls)) return 0;
+        const msm2::animgraph::Instance& in = o.g().Probe(cls);
+        o.probes[in.handle] = &in;
+        return in.handle;
+    }
+    uint8_t* ClipLookup(uint32_t handle) override { return o.clipOf(handle); }
+    void GraphCall28cc150(st::AndThrowProc&, uint32_t) override {}
     float Angle(const Vec3& a, const Vec3& b) override {
         const float la = std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z), lb = std::sqrt(b.x * b.x + b.y * b.y + b.z * b.z);
         if (!(la > 0.0f && lb > 0.0f)) return 0.0f;
@@ -282,13 +361,8 @@ template <class Base> struct Common : Base {
     void LocalBaseInit() override;
     void BaseExit(uint64_t) override;
     void Init420(uint8_t* obj) override { std::memset(obj, 0, 0x18); }
-    // STAND-IN: the hero leaves the state when the throw clip is over (MSM2: the clip's AllowHeroTransition events).
-    bool Transitions() override {
-        if (o.clipT < o.clipLen) return false;
-        st::TransitionWindowClip clip{0.0f, -1.0f, -1.0f, 0.0f, o.clipLen, {}};
-        st::TransitionWindowFill(o.window(), &clip, false);
-        return o.f->hooks->groundWindow(o.window(), 0xffffffff);
-    }
+    // 0x11a0de0(self, &self+0x344, -1, 0): the Local's window (BaseUpdate fills it each frame) over the host's ground states.
+    bool Transitions() override { return o.f->hooks->groundWindow(o.window(), 0xffffffff); }
 };
 
 struct PhaseEnv final : st::NullPhaseEnv {
@@ -303,20 +377,28 @@ struct PhaseEnv final : st::NullPhaseEnv {
     Vec3 SelfPosition() override { return o.heroPos; }
     Vec3 EntityPosition(const uint8_t* e) override { return e == o.target.rec ? o.pedPos : o.heroPos; }
     uint32_t LocEntityAt(size_t) override { return o.pedId(); }
-    float GraphTime(uint32_t) override { return o.clipT; }
-    float GraphRate(uint32_t) override { return o.clipRate; }
-    float GraphLength(uint32_t) override { return o.clipLen; }
-    const uint8_t* GraphClip(uint32_t cls) override { return o.clipFor(cls); }
-    void GraphSetRate(float rate, uint8_t) override { o.clipRate = rate; }
-    void GraphSetTime(float t, uint32_t) override { o.clipT = t; }
+    float GraphTime(uint32_t layer) override { return o.g().LayerTime(int(layer)); }
+    float GraphRate(uint32_t) override { return o.layerRate(); }
+    float GraphLength(uint32_t layer) override { return o.g().LayerDuration(int(layer)); }
+    const uint8_t* GraphClip(uint32_t cls) override {
+        const msm2::animgraph::Instance* in = o.g().CurrentOf(cls);
+        return in ? o.image(*in) : nullptr;
+    }
+    void GraphSetRate(float rate, uint8_t) override { o.g().SetRate(rate, 0); }
+    void GraphSetTime(float t, uint32_t layer) override { o.g().SetLayerTime(int(layer), t); }
+    void GraphReset() override { o.g().Restart(0); }  // 0x28cb150
+    void GraphTag(uint32_t hash, uint32_t v) override { o.f->anim->tag(hash, v); }
     bool GraphReady() override { return true; }
-    uint32_t GraphRequest(uint32_t cls, float rate) override { return o.request(cls, rate); }
-    uint32_t GraphHandle() override { return o.clipClass; }
-    uint8_t* ClipLookup(uint32_t handle) override { return o.clipFor(handle); }
-    float ConfigRange(const uint8_t*, uint32_t hash) override { return configValue(hash); }
-    float ConfigValue(uint32_t hash) override { return configValue(hash); }
-    void Call11609d0(const uint8_t*, float* a, float* b) override { *a = -1.0f, *b = -1.0f; }
-    float TimeInPhase(uint32_t) override { return o.clipT; }
+    uint32_t GraphRequest(uint32_t cls, float blend) override { return o.request(cls, blend); }
+    uint32_t GraphHandle() override {
+        const msm2::animgraph::Instance* c = o.g().Current(0);
+        return c ? c->handle : 0;
+    }
+    uint8_t* ClipLookup(uint32_t handle) override { return o.clipOf(handle); }
+    float ConfigRange(const uint8_t* clip, uint32_t hash) override { return o.eventTime(o.instanceOf(clip), hash); }
+    float ConfigValue(uint32_t hash) override { return o.configValue(hash); }
+    void Call11609d0(const uint8_t* clip, float* a, float* b) override { *a = *b = o.lineEnd(o.instanceOf(clip)); }
+    float TimeInPhase(uint32_t) override { return o.g().LayerTime(0); }
     float TimeInState() override { return float(o.f->now - o.entered); }
     bool Pressed(uint32_t, float, uint8_t) override { return o.f->hooks->whipButtonDown(); }
     uint32_t ButtonHash(uint32_t slot) override { return 0xb513d2d6u + slot; }
@@ -325,6 +407,8 @@ struct PhaseEnv final : st::NullPhaseEnv {
         return o.posted;
     }
     bool HasPose() override { return false; }
+    uint32_t PerkClip(const uint8_t*, uint8_t) override { return o.perkData.lateThrow; }
+    float PerkRate(const uint8_t*) override { return o.perkData.rateScale; }
     void Lines12a7180() override;
     uint8_t* Cache228() override { return nullptr; }
     const uint8_t* Call37030(const uint8_t*) override { return o.zero16; }
@@ -375,8 +459,13 @@ struct ProcEnv final : Common<st::NullProcEnv> {
     void TailVf118() override;
     void Tail129aa50() override;
     uint32_t HandleId(const uint8_t* h) override { return ld<uint32_t>(h, 0); }
-    float GraphTime() override { return o.clipT; }
-    float GraphRate() override { return o.clipRate; }
+    float GraphTime() override { return o.g().LayerTime(0); }
+    float GraphRate() override { return o.layerRate(); }
+    // WebWhipPitchPerk 0x15a08f0 / 0x15a08b0 / 0x15a0890 / 0x15a0910 (WebWhipPerk).
+    uint32_t PerkYank(const uint8_t*, bool air) override { return air ? o.perkData.yankAir : o.perkData.yank; }
+    uint32_t PerkThrow(const uint8_t*, bool air) override { return air ? o.perkData.earlyThrowAir : o.perkData.earlyThrow; }
+    float PerkRate(const uint8_t*) override { return o.perkData.rateScale; }
+    float PerkSpeed(const uint8_t*) override { return o.perkData.attachScale; }
     bool ButtonDown(uint32_t) override { return o.f->hooks->whipButtonDown(); }
     uint32_t ButtonHash(uint32_t slot) override { return 0xb513d2d6u + slot; }
     void SelfVfD0(st::AndThrowProc& p, float dt) override;
@@ -418,13 +507,24 @@ struct RunEnv final : Common<st::NullRunEnv> {
     const uint8_t* Processor(st::AndThrowLocal&) override { return o.p.b; }
     void ReleaseLocalHandle(size_t off) override { put<uint32_t>(o.l.b, off, 0); }
     Vec3 ComponentPosition(const uint8_t*) override { return o.pedPos; }
-    float GraphTime() override { return o.clipT; }
-    float GraphRate() override { return o.clipRate; }
-    // STAND-IN: the clip has no root motion here (the graph is a clock).
+    float GraphTime() override { return o.g().LayerTime(0); }
+    float GraphRate() override { return o.layerRate(); }
+    // 0x425ee0: the graph's frame motion record (+0x538: rotation +0x53c, translation +0x54c) of layer 0 (SwingAnim::frameRoot), identity without a clip.
     st::AtGraphMotion GraphMotion() override {
         st::AtGraphMotion m{};
         m.rot = {0.0f, 0.0f, 0.0f, 1.0f};
+        if (const msm2::animgraph::Instance* c = o.g().Current(0)) {
+            const auto r = o.f->anim->frameRoot(*c);
+            m.rot = r.q, m.delta = r.t;
+        }
         return m;
+    }
+    // 0x119fa30(self, &msg, &move, &facing): the Local base's update. It refreshes the transition window from layer 0's clip each frame (the takes' Local: filled on the first
+    // update, again one frame after the throw clip starts); the facing it is given (the actor's heading turned by the clip's root rotation, then the throw direction) goes
+    // to the hero's mover. UNVERIFIED: that 0x119fa30 turns the hero by this vector as the mover's facing is not recorded (no take holds the hero's heading).
+    void BaseUpdate(st::AndThrowLocal&, st::AtMsg*, const Vec3&, const Vec3& facing) override {
+        o.fillWindow();
+        o.f->hooks->face(facing);
     }
     void MoveActor(const Vec3& v) override { o.f->hooks->move(v); }
     Vec3 Cushion(const uint8_t*, const Vec3& in, float, const Vec3&) override { return in; }
@@ -483,6 +583,12 @@ void ProcEnv::TailVf118() {
 void ProcEnv::Tail129aa50() {
     PhaseEnv pe(o);
     st::AtStartIntro(o.p, o.gPhase, pe);
+    // The intro writes the clip's rate (+0x404) through the clip record it looked up: the graph's instance takes it.
+    for (const auto& [in, im] : o.images) {
+        float rate;
+        std::memcpy(&rate, im.b + 0x404, 4);
+        if (in == o.g().Current(0) && rate != in->rate) o.g().SetRate(rate, 0);
+    }
 }
 void ProcEnv::SelfVfD0(st::AndThrowProc& p, float dt) {
     PhaseEnv pe(o);
@@ -568,6 +674,28 @@ struct TmEnv final : st::WebYankEnv {
 
 }  // namespace
 
+WebWhipPerk LoadWebWhipPerk(const msm2::assets::Archives& archives) {
+    using Node = msm2::assets::ConfigNode;
+    const auto cfg = msm2::assets::LoadConfig(archives, "configs/equipment/skill_web_whip_pitch.config");
+    if (cfg.type != "PerkItemConfig") throw std::runtime_error("web whip perk: unexpected config type " + cfg.type);
+    const Node* wrapper = cfg.content.find("PerkPrius");  // { Obj { ... } Type = WebWhipPitchPerkPrius }
+    const Node* prius = wrapper ? wrapper->find("Obj") : nullptr;
+    if (!prius) throw std::runtime_error("web whip perk: no PerkPrius");
+    const auto cls = [&](const char* name) {
+        const Node* n = prius->find(name);
+        return n && !n->text.empty() ? msm2::assets::NameHash(n->text) : 0u;
+    };
+    const auto num = [&](const char* name, float def) {
+        const Node* n = prius->find(name);
+        return n && n->kind == Node::Kind::Number ? n->f32() : def;
+    };
+    WebWhipPerk p;
+    p.yank = cls("YankOverride"), p.earlyThrow = cls("EarlyThrowOverride"), p.lateThrow = cls("LateThrowOverride");
+    p.yankAir = cls("InAirYankOverride"), p.earlyThrowAir = cls("InAirEarlyThrowOverride");
+    p.rateScale = num("RateScale", 1.0f), p.attachScale = num("YankAttachScale", 1.0f);
+    return p;
+}
+
 HostWebWhip::HostWebWhip() : m_(std::make_unique<Impl>()) {}
 HostWebWhip::~HostWebWhip() = default;
 
@@ -579,7 +707,6 @@ void HostWebWhip::reset() {
 
 bool HostWebWhip::active() const { return m_->active; }
 const HostWebWhip::Trace& HostWebWhip::trace() const { return m_->tr; }
-std::vector<uint32_t> HostWebWhip::takeRequestedClasses() { return std::exchange(m_->pending, {}); }
 
 bool HostWebWhip::request(const WebWhipFrame& fr, int ped) {
     Impl& m = *m_;
@@ -612,15 +739,14 @@ void HostWebWhip::enter(const WebWhipFrame& fr) {
     m.requested = false;
     m.active = true;
     m.taken = false;
+    m.wamAttached = false;
     m.tr = {};
-    m.pending.clear();
     m.handles.clear();
     m.nextHandle = 1;
     m.frameIn(fr);
     m.entered = fr.now;
     m.p = {};
     m.l = {};
-    m.clipClass = 0, m.clipT = 0, m.clipRate = 1.0f, m.clipLen = 1.0f;
     std::memset(m.cache, 0, sizeof m.cache);
     const uint8_t* cache = m.cache;
     const uint8_t* actor = m.hero.rec;
@@ -646,7 +772,6 @@ bool HostWebWhip::check(const WebWhipFrame& fr) {
 void HostWebWhip::step(const WebWhipFrame& fr) {
     Impl& m = *m_;
     m.frameIn(fr);
-    m.clipT += fr.dt * m.clipRate;  // the graph advance
     ProcEnv pe(m);
     RunEnv re(m);
     st::AndThrowLocal* locals[1] = {&m.l};
@@ -654,7 +779,14 @@ void HostWebWhip::step(const WebWhipFrame& fr) {
     st::AtlBatchA(locals, 1, fr.dt, m.gRun, re);  // includes the Local's update 0x12a3070 (AtlPlatformStep -> vf +0xb0)
     st::AtBatch(procs, 1, fr.dt, m.gProc, pe);
     st::AtlBatchB(locals, 1, fr.dt, m.gRun, re);
-    m.tr.phase.push_back(m.p.b[0x2fc]);
+    Words w;
+    w.phase = m.p.b[0x2fc];
+    w.yankDuration = ld<float>(m.p.b, 0x344), w.release = ld<float>(m.p.b, 0x348), w.releaseRamp = ld<float>(m.p.b, 0x374), w.rate = ld<float>(m.p.b, 0x37c);
+    w.speed = ld<float>(m.p.b, 0x378), w.f370 = ld<float>(m.p.b, 0x370), w.t2a4 = ld<float>(m.p.b, 0x2a4), w.t2a8 = ld<float>(m.p.b, 0x2a8);
+    w.yankClip = ld<uint32_t>(m.p.b, 0x2d4), w.throwClip = ld<uint32_t>(m.p.b, 0x354);
+    std::memcpy(w.window, m.l.b + 0x344, sizeof w.window);
+    w.clipTime = m.g().LayerTime(0);
+    m.tr.words.push_back(w);
     m.tr.frames++;
 }
 

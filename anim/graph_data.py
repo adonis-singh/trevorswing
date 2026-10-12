@@ -184,7 +184,16 @@ EVENT_TYPES = {
     0xF02C7CD5,
     0xF1342EAC,
     0x793A8E68,
+    # HeroStateWebYankAndThrow (the Web Whip, port/state/web_yank_*.cpp, msm2host/webwhip.cpp): the yank speed 0x96121a0b (+0x370, 0x3257000 on the yank clip), the throw's
+    # release time 0xA166AA82 (+0x348), the base's speed event 0x89A49CB8 and the spin's turn time 0xCEF60B1A (0x34c).
+    0x96121A0B,
+    0xA166AA82,
+    0x89A49CB8,
+    0xCEF60B1A,
 }
+# Payload-less config markers (kind 0, the event table's hash is the identity, no payload object): b4549942 is in five clips, the perked Web Whip throw clips' among them,
+# at 0.236861 s (dev/whip-4's +0x348, which the state reads as the clip's 0xA166AA82 event; the unperked throw clips carry that as a payload event).
+MARKER_EVENTS = {0xB4549942}
 S_EVENT_HEAD, S_EVENT_DATA = 0xDBF17DE9, 0x6962F7DE
 # Float members of the payload objects: the deserializer converts integer values to the member type.
 FLOAT_FIELDS = {
@@ -255,9 +264,11 @@ def clip_events(d, secs):
     for i in range(ne):
         # {u32 hash, u32 group, u16 kind, u16 time, u16 payload offset / 4, u16 x}: the exe reads the offset as a u16 (0x2938e10); x is 0x50 on the
         # TimeScale events. Reading +12 as a u32 put x in the high half and dropped every record with x != 0 as "outside the section".
-        _, group, kind, time, pl, _x = struct.unpack_from("<IIHHHH", d, o + (4 * ng + 4 if ng else 0) + toff + 16 * i)
+        h, group, kind, time, pl, _x = struct.unpack_from("<IIHHHH", d, o + (4 * ng + 4 if ng else 0) + toff + 16 * i)
         p = o + pl * 4
         if p + 8 > o + z:
+            if h in MARKER_EVENTS and kind == 0:  # a payload-less config marker (kind 0): its table hash is its identity
+                out.append((h, group, time, kind, []))
             continue
         zero, typ = struct.unpack_from("<II", d, p)
         if typ not in EVENT_TYPES:
