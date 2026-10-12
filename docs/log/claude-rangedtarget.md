@@ -911,3 +911,20 @@ above it), tests/host/ped_world.h (`Script::stickFrom`), tests/state/CMakeLists.
    decision can be hosted and the take constants of the firing state go.
 2. The finder's blocks and sweeps, then kind 6 on the bot host (BotStateWallStuck's port has its clips and pivot) and the builder 0x4bd5f0.
 3. The webbed struggle and React_Webbed_Partial (a partial layer the bake does not make), the web hits' own reactions, BotStateKnockback's motion.
+
+## Lead review of round ten, merged (2026-10-13 02:30)
+
+Rebased on main 15120dff5 (enemy.{h,cpp}: webImpact kept beside claude-yankport's syncBegin with its direction).
+Whole tree built; 24 tests pass (webshooter_host 36 checks, the weapon oracles with state_weapon_game_oracle, both
+wall oracles, bot_death_oracle, the host tests round them). No mutants of mine this round: the new port's oracle held
+the worker's six, and the host changes are take constants.
+Live (GTA of 01:44, this build), no fatal:
+- r10-open (four RB, a ped 6 m ahead): at the third tap the ped flinches, hands to its face, staggers about a second
+  and drops: dead at 3.12 s (1.86 s before, by GTA's ragdoll). No web shows on its body.
+- r10-surv (one_hit 0): alive at the end. r10-wall: pinned, enemy_bots=<ped>:3.
+- r10-walk (four RB, then the stick): stationary_fire 197 frames, run 66 from the stick's first frame, idle. So the
+  held stance I reported is MSM2's own state: it ends with the player's next input.
+- r10-x (two X on two peds): the first dead at 0.41 s, as since claude-yankport thirteen.
+The web-to-wall take the worker's plan asked for stalled with its specs (24 fps, the harness refused: a hook on a
+hot function); dev/webwall-1 is recorded with hit_pause.spec and health.spec only (56 fps, video; rb*3 steps at
+frames 3255, 3931, 4495, 5008, video 7.51, 18.96, 28.44, 37.01 s). Not looked at yet.
