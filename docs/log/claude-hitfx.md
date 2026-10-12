@@ -118,3 +118,16 @@ of the hit effects, the take of docs/re/hit-effects.md section 9.
   last (the take's Combo_Wall_2).
 - The phase-out: read (it needs a CombatCameraMover; the take's mover is a FollowCameraMover) but not proven: the new take's +0xfc.
 - Nothing of round two has run in a game.
+
+## Lead review of round two, merged (2026-10-13 00:50)
+
+Picked onto main cae7f1701 with three other rounds. hit_effects_oracle (with Track / Solve / Turn) 0 mismatches,
+hit_effects_host and impact_sound_host pass. A mutant of mine on Solve's pull-back in camera space (the test made >
+and the distance's sign turned): 54,590 mismatches of 2,693,356 checks.
+The take: dev/hitfx-1 (peter_motorpool, video, 59 fps with the hooks, 9895 record frames; the light spec + finisher_feel
++ hit_pause + health + focus + a seven-hook cut of fight.spec in data/scratch/claude/fight_min.spec). Steps: fight:70
+ends at frame 7214 (video 72.12 s); x@0.4*4 at 7438 (75.86), 7877 (83.20), 8432 (92.49); xhold 8873 (99.86);
+x@0.35*4 9125 (104.06); finisher 9557 (111.29); fight:25 ends 11589 (145.27); finisher 11637 (146.08); x@0.7*2 12171
+(155.00). Two takes before it were thrown away: with the whole fight.spec in the union its react-graph hooks
+(rg_node_*: 1,190 calls a frame, 1.3 GB) took the game to 2 .. 5 fps. fight.spec must not go into a union whole.
+Not looked at live in this pass: the lens' 0.7 s blend out, the tracking's turn and roll, the launcher's sound.

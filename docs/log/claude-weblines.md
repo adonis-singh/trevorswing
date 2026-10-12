@@ -145,3 +145,13 @@ Shared data, 00:13 on 10-13: data/anim/graph/{peter,miles,hunter}.tsag were rewr
 branch read TSAG0004), so enemy_host and melee_manager_host abort at "not a TSAG0004 file" on this branch and on main alike. They passed on this branch at 23:45
 (round two's wiring) and could not be run on round three's tree; melee_weblines_host, webdraw_host, webropes_host, finisher_feel_host and prop_align_oracle pass on
 it. A plugin built from a TSAG0004 tree will not load those files either.
+
+## Lead review of round three, merged (2026-10-13 00:50)
+
+Picked onto main cae7f1701 with three other rounds (cineweb.cpp: the ClipDef lookup of the animdata merge kept, with
+this round's AnimsetClassClip). melee_weblines_host, webdraw_host, webropes_host and prop_align_oracle pass.
+Live (the stacked build): s4-td, a ground stealth takedown (Stealth_Kill_v4 this run): 130 rows of kind -2 are drawn,
+but on the frames the net is a few faint strands round the ped's head and shoulders, nothing like MSM2's
+(dev/thin-1 video 144.6 .. 145.9 s: a dense white net over the whole body and the ground round it). Not ready; round
+four: the net as MSM2 has it (the WebBlanket component's own placement, which the web-to-wall needs too).
+The thinner strands were not looked at live in this pass.

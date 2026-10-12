@@ -994,3 +994,19 @@ The lead's mutant (the Y + RB request switched off in ported.cpp): 4 checks fail
 2. The bot's pose through the hero's throw clip is the spin class on its own clock; MSM2's bot state for that half second is not read.
 3. The whip's weapon has no drawn web. The state's line objects (0x12a7180) stay plain blocks; the hit test does not wait for a drawn line to arrive.
 4. The spin count's first frame (round eleven) still counts the state's own ended yank clip: unverified, as before.
+
+## Lead review of round twelve, merged with three other rounds (2026-10-13 00:50)
+
+Picked onto main cae7f1701 in the lead's tree together with claude-rangedtarget round eight, claude-hitfx round two
+and claude-weblines round three (conflicts: ported.cpp keeps the web throw's lines and the blankets side by side).
+The hunter bake stopped on Carry_Idle_Thug, which is in neither of the hunter's two animsets (on the list since
+round eleven, never baked): taken off the list; `/usr/bin/python3 anim/bake_classes.py --actor hunter` then takes
+105 s and hunter_clips.tsv has websling_spin_yank (15 frames) and websling_spin_spin (32). GTA booted cold for them.
+webthrow_host, webwhip_host, enemy_host and the tests round them pass on the stacked tree.
+Live (GTA of 00:43, the stacked build), no fatal:
+- s4-idlecar: a car 3 m ahead and no button: idle on all 265 frames (on main he threw webs at it, as the worker found).
+- y12-car (the branch alone, before the stack): the car thrown 111.5 m, engine health 0.
+- y12-whip: armed ped: web_line_fire 49, web_whip 109 (104 before the yank clip's fix), dead at 1.47 s.
+- s4-spinped (Y held, RB 0.6 .. 1.0 s in, unarmed ped 6 m): web_line_fire 50, web_whip 214, dead at 3.60 s. Sheet of
+  36 frames looked at: the ped comes off the ground lying along the web, goes round Trevor in the air, two web lines
+  from his hands to it, then is flung up and away. It reads as a swing now, not a drag.

@@ -695,3 +695,14 @@ rebuilt after the rebase), the plugin's cross build.
 1. 0x10d46a0 (the joint groups) with the peds' real target locations; the macro state on the host (`MacroBits`), which the cached frame's wall / lean / perch branches and stage 1 wait for.
 2. The actors' transform kind (+0x5f = 1) keeps the visible fraction at 0 and the ports on their no-joint path: MSM2's per-bot joints (TargetData) are not hosted.
 3. Round six's items 2 .. 4 (the RB shooter's aim-mode picks, the combined exe-vs-port oracle, the aim manager's slot fill) are untouched.
+
+## Lead review of round eight, merged (2026-10-13 00:50)
+
+Picked onto main cae7f1701 with three other rounds. webstrike_host, ranged_target_host and both collider oracles pass
+on the stacked tree. Mutants of mine (300,000 cases): the cached frame's wall / mover source swapped: 60,000 of
+240,000 checks differ in 0x10d7950; its offset rotated when +0x89 is set instead of clear: 35,952; the second joint
+group resolved from the first group's block: 153,033 of 600,000 in the resolver.
+Live (the stacked build), no fatal: s4-tap, Y tapped at a ped 7 m ahead with the one-hit rule on: idle, web_line_fire
+26, web_rush_to_melee 18, melee_synced 99, the ped dead at 3.31 s: the kick is the final blow now. The held Y cases
+as in the review of rounds six and seven (s4-spinped above runs through the same line fire: 50 frames).
+Not looked at live: targeting over low cover and behind a wall, the frame time with a crowd.
