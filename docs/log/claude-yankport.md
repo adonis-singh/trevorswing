@@ -767,3 +767,15 @@ hold point offset by the half-size, the throw direction from the state's +0x388 
 3. The 0.087 m offset and the yank-phase hold point are measurements, not code. Whip 2's miss (the throw is not homing in MSM2 beyond the aim) is not reproduced.
 4. Live: the prop's model must be in memory (it is while the ped holds the weapon; otherwise handle 0, nothing is shown, the strike still happens), the frozen prop's placement through SET_ENTITY_COORDS_NO_OFFSET / QUATERNION, the
    ped held by takePed (GTA's idle pose) and the ragdoll's launch are for the live check; the lethal damage means the ped dies.
+
+## Lead review of round ten, and the whip live with its target side (2026-10-12)
+On main 073dfbb8e. Through tools/capped.sh: webwhip_host ok; state_web_yank_flyback_mod_oracle 2,000,000 checks, 0
+mismatches. No lead mutants this round (the worker's three were caught).
+Live (plugin from this branch, clean plaza, `combat_check.py --armed --button Y --hold 1.6 --dist 5`, sessions
+whip2-20261012-221530 and -221545): web_line_fire 26 frames, web_whip 101 / 103 frames, the ped dead at 1.66 s in
+both, no fatal. A 24-frame sheet of the second (10 a second from 0.9 s) looked at: the pistol hangs above Trevor
+during the yank, he swings through the throw clip, the ped is gone from where it stood by the release and lies on the
+ground several metres to the side at the end. So the whip now takes the weapon, carries it and returns it as the
+final blow. Small in the frame at 5 m with the follow camera; the weapon's travel on the web end and the strike
+itself were not looked at frame by frame, and there is still no MSM2 video of a whip to compare with (the worker's
+plan for dev/whip-5 is the next take).
