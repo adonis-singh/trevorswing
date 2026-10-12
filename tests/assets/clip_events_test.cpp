@@ -183,6 +183,26 @@ int main(int argc,char** argv) {
     assets::Archives archives(std::string(std::getenv("HOME"))+"/Games/MSM2");
     Hero(archives,argv[1],"peter",0xef962193f3bae7baull,8614,4333);
     Hero(archives,argv[1],"miles",0x630d402b2cee50eaull,10166,4761);
+    {  // docs/re/finisher-feel.md section 16: the record's payload offset is a u16 (x at +14 is 0x50 on these), so the TimeScale events are read
+      const auto kick=archives.Extract("characters/hero/hero_spiderman/animations/combat/aggro_kill_popup_spinkick_spiderman.animclip");
+      size_t found=0;
+      for(const auto& event:assets::ClipEvents(assets::Dat1(kick)))
+        if(const auto t=event.TimeScale()) {
+          Check(event.type==assets::kTimeScaleStartEvent&&!t->cancel&&t->isEnabled&&*t->isEnabled,"spinkick event is an enabled TimeScaleStartEvent");
+          Check(t->priusType=="TimeScaleRampedPrius"&&t->timeScale==0.05f&&t->duration==0.3f&&t->blendInDuration==0.5f&&t->blendOutExponent==0.15f,"spinkick prius numbers");
+          Check(std::get<std::string>(*t->durationUnits)=="kRealWorldTime"&&!t->channel,"spinkick units, no channel authored");
+          ++found;
+        }
+      Check(found==2,"spinkick has two TimeScaleStartEvents");
+      const auto camera=archives.Extract("characters/hero/hero_spiderman/animations/combat/aggro_kill_v25_camera1.animclip");
+      found=0;
+      for(const auto& event:assets::ClipEvents(assets::Dat1(camera)))
+        if(const auto t=event.TimeScale()) {
+          Check(event.type==assets::kAnimCameraTimeScaleStartEvent&&!t->isEnabled&&!t->blendInExponent,"v25 camera event, no IsEnabled and no exponent authored");
+          ++found;
+        }
+      Check(found==2,"v25 camera1 has two AnimCameraTimeScaleStartEvents");
+    }
     assets::AnimEvent empty{0,0xb3badb74,0,0,0,0,{}};
     const auto dialog=empty.Dialog();Check(dialog&& !dialog->sound.id&&!dialog->lineIndex&&!dialog->displaySubtitle,"missing dialogue fields stay absent");
     std::printf("clip_events: %zu checks/0 differences PASS\n",checks);return 0;

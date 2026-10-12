@@ -203,12 +203,12 @@ target_link_libraries(finisher_press_host PRIVATE msm2port tsrec)
 add_test(NAME finisher_press_host COMMAND finisher_press_host $ENV{HOME}/Games/MSM2 ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam
                           ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_meleeconfig.bin ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc)
 
-# The knock-out's time scale (gta/plugin/src/msm2host/finisher_feel.h): the model's checks and a replay of dev/feedback-1's finisher against its recorded dt
-# (docs/re/finisher-feel.md). Needs the MSM2 install for the config values and the take (data/recordings).
+# The slow motion of the clips' own TimeScale events (gta/plugin/src/msm2host/finisher_feel.h): the class's checks, the install's events and five moves of
+# dev/finisher-feel-1..3 against the takes' global scale (docs/re/finisher-feel.md section 16). Needs the MSM2 install and the takes (data/recordings).
 add_executable(finisher_feel_host finisher_feel_host.cpp)
 target_include_directories(finisher_feel_host PRIVATE ${MSM2HOST})
 target_link_libraries(finisher_feel_host PRIVATE msm2port tsrec)
-add_test(NAME finisher_feel_host COMMAND finisher_feel_host ${TS_RECORDINGS_DIR} ${CMAKE_SOURCE_DIR}/data/anim/graph/peter.tsag $ENV{HOME}/Games/MSM2)
+add_test(NAME finisher_feel_host COMMAND finisher_feel_host ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2)
 
 # The finisher's anim camera (gta/plugin/src/msm2host/anim_camera.h) against dev/finisher-feel-2's per-frame camera actor transform (docs/re/finisher-feel.md section 9).
 # The clip table comes from gta/plugin/tools/finisher_camera_tuning.py (FINISHER_CAMERAS_TSV).

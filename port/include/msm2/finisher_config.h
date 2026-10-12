@@ -40,13 +40,4 @@ struct Energies {
 };
 Energies LoadEnergies(const assets::Archives& archives);
 
-// CombatCameraConfig.LastEnemyKillCameras.DefaultMeleeAttack (configs/camera/camera_standard_combat.config, MSM2's kill camera of a melee
-// kill; docs/re/finisher-feel.md): ProceduralTimeScale.TimeScale (0.2, the world's scale at the plateau of dev/feedback-1's finisher) and
-// TimeScale.In.Start / .End (0.3 / 0.2, which equal the lead and the tail of that slow motion around the clip's impact). 1 / 0 / 0 (no slow
-// motion) when the config does not author them.
-struct KillCameraTimeScale {
-  float scale = 1, inStart = 0, inEnd = 0;
-};
-KillCameraTimeScale LoadKillCameraTimeScale(const assets::Archives& archives);
-
 }  // namespace msm2::finisher
