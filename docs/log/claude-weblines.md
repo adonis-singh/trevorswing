@@ -41,3 +41,54 @@ about two seconds after the move (the manager's 2 s death after release). So the
 strands are the rope look (ours for this move, where MSM2 plays the skinned cine web), and the dangling released ends
 want a look against MSM2's take before this is shown as done. Kill_v25 (the hosted StartWebLineEvent family) did not
 come up in the run.
+
+## Round two (2026-10-12): the cine webs read in the exe, ported and hosted; the stand-in deleted
+
+Brief: MSM2's cine webs in finishers in place of round one's straight ropes; settle the trailing released strands. Everything is in docs/re/melee-weblines.md
+(sections 4 to 9); this is the short account.
+
+Mechanism (exe)
+- The hero's AnimSpawnActorManager (0xad69160; handler 0x3bbff0, spawn callback 0x3bb8c0, entry setup 0x3bc820, per frame 0x3bd130 / 0x3bd960, behaviours 0x3bc380)
+  spawns `prop_web_1.actor` at the hero's transform, attaches it to him, plays the event's driver of the prop's animset at the hero clip's phase (MatchParentTiming
+  defaults to 1, init 0x20ff7d0) and destroys it at the hero's state change or when the driver is over (both behaviours default to Destroy, 0x20b530 / 0x20b570).
+- The prop's SyncedAnimPropAlign (0xc24ec50 on ProceduralJointAlign 0xc1e2870): per joint a matrix that takes it from where the hero clip has the guest (the guest
+  participant's sync locator) to where the guest is, blended by a weight that is the joint's place along web_1 -> web_46 (0 on the hand, 1 at the guest); job
+  0x32664b0, applied to the listed joints' model matrices by 0x2b12ce0. Hex-Rays drops the auto weight's branch and shows 0x3265ac0 (a degenerate basis rebuilt
+  and made orthonormal) as empty: both read from the disassembly; the first oracle run found the second (2,879 of 20,000 mismatching on scaled rows).
+- The strand's 47 joints sit side by side under one parent and the clip moves each: the visible shape, the letting go and the disappearance (joints folded into
+  the hand, then scaled to 0) are all the clip's.
+- Corrected from round one: Kill_v23's second pair does not end on the guest but on the floor on either side of him; the first pair ends at the guest's shoulders,
+  not the chest. Released web lines live 1 s (YankRopeConfig's ReleaseDropTime), not 2 (the 2 s are the WebShooterLine component's own timer).
+
+Done
+- port/include/msm2/prop_align.h, port/anim/prop_align.cpp: Init, BlendStep (0x3265520), BlendOut (0x3266290), RowLengths (0x40e0a0), FixBasis (0x3265ac0 with
+  0x3128b70 and 0x3127690), Process (0x32664b0), Apply (0x2b12ce0). tests/anim/prop_align_oracle.cpp.
+- gta/plugin/src/msm2host/cineweb.{h,cpp}: CineWebSpawnsOf (the hero clip's AnimSpawnActorEvents of a cine web actor), HostCineWebs (the prop's model, animsets,
+  align data and clips from the install on first use; spawn, phase, end; the clip through the pose VM; the ported align; the strand's points in MSM2 world).
+- The stand-in is deleted in the same commit: melee_weblines.{h,cpp} no longer make a rope of an AnimSpawnActorEvent (`cine`, kCineWebSeconds, IsCineWeb gone).
+- Wiring, small edits to shared files: ported.cpp (include, the HostCineWebs member beside meleeWebEvents_, its reset, meleeWebFrameStep takes the hero's
+  instance and dt and feeds the spawns, Output::cineWebs at the output), traversal.h (Output::cineWebs), melee.h / melee.cpp (HostMeleeSynced::propAlign: 0x36a0940,
+  0x36a0c00, the placed transform, 0x36a0db0), host.h / host.cpp (webFrame passes the strands; none on the handed-back path), webdraw.h / webdraw.cpp (a strand built as
+  the web line tube; its `_webs.csv` row has kind -1), engine/CMakeLists.txt, tests/host/CMakeLists.txt, port/anim/CMakeLists.txt, tests/anim/CMakeLists.txt.
+  Not touched: wam.*, world.*, enemy.cpp, webwhip.*, anim/graph_data.py, PENDING.md (the finisher row still says "web lines not done": the lead's to change).
+
+Tests (all through tools/capped.sh, `ulimit -c 0`)
+- prop_align_oracle: 1,000,000 components, 9,000,000 checks, 0 mismatches (2.6 s); hand mutants at 300,000: 247,237 / 219,904 / 94,897 mismatches.
+- melee_weblines_host: 35 checks, all ok (numbers in the doc, section 8).
+- Unchanged and passing after the wiring: melee_manager_host, enemy_host, webropes_host, webdraw_host, finisher_feel_host, swingkick_kickweb_replay,
+  webline_events_oracle. TrevorSwingCore.dll links in build-mingw.
+- Import and bake times: none added; a prop actor's first use reads its model, animset and clip from the install (the whole test, two actors and seven clips
+  with the hero's and the hunter's, runs in 0.05 s).
+
+MSM2's take (dev/finisher-feel-3, Kill_v23 at 109.2 .. 113 s; at 30 frames a second, 32 frames across the stretch and every frame of 110.33 .. 112.10 s looked at): first pair 110.40 .. 111.30 s from
+both hands to the enemy's shoulders (short, then long slack loops, then taut as he is pulled up, then short remnants), nothing at 111.33 .. 111.40 s, second pair
+111.47 .. 111.90 s straight down from his hands to the ground beside the enemy, nothing from 111.93 s on and nothing trailing afterwards. Kill_v25 at 65.5 s: the
+released web lines do hang from the enemy's head for a moment (MSM2's rope release).
+
+MSM2's: the align (ported, oracle), the clips and their sampling, every datum read from the install, the manager's locator and placed transform. Read and hosted
+without an oracle: the spawn manager's rules (spawn at the event, phase, end). Ours: the tube instead of the skinned model and its end cones; the driver as its one
+clip; the prop on the hero's actor matrix; not drawing a folded or zero-scaled strand; the ped's body where the hunter's baked clip has it.
+
+Not in a game: nothing here ran in GTA or MSM2. Not done: Kill_v6's prop webs (AnimPropActionEvent, SyncedAnimWebShow / Hide), still unread; a READY side by
+side; the other cine web moves were not posed one by one.
+Machine: load was 30 at 23:43 (other workers' builds); this round's own builds were -j 6 / -j 4 and its tests seconds long.

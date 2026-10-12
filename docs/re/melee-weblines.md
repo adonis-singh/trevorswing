@@ -1,4 +1,4 @@
-# Web lines in MSM2's melee moves (claude-weblines, 2026-10-12)
+# Web lines in MSM2's melee moves (claude-weblines, 2026-10-12; round two the same day: the cine web read and hosted, sections 4 to 8)
 
 Marks: **[exe]** read in the exe (IDA / Hex-Rays, or the port that was checked against it), **[install]** read in the install's assets (clip events
 through `assets::ClipEvents`, `assets/msm2lib`), **[take]** seen in a recording, **[inferred]** concluded, not read. Scripts and numbers were
@@ -11,10 +11,10 @@ The hero's combat clips make web strands visible in three different ways. Only t
 | kind | event(s) in the hero clip | what draws it | in finishers |
 |---|---|---|---|
 | web line | `StartWebLineEvent` 0xc2b52c3b, `StopWebLineEvent` 0x430d2232 | the hero's `WebLineEventManager` -> `WebShooterLine` -> a rope of the hero's rope manager (the traversal's rope) | Kill_v25, 20+ other finishers, ~230 combat clips, many combo / yank / dodge-counter clips **[install]** |
-| cine web | `AnimSpawnActorEvent` 0xe2ee0df5 with `Actor equipment/projectile/proj_web_cine/prop_web_1.actor` (or `prop_web_2`), `DriverName Kill_v23_01` .. | a spawned skinned prop animated by the clip `<hero clip>_web01 .. 04` | **Kill_v23** (4 spawns), Kill_Air_To_Ground_v1 (`aggro_melee_killhit_webkick_spiderman`: prop_web_1 and prop_web_2 at 0.103 s), 113 + 4 spawns in all **[install]** |
+| cine web | `AnimSpawnActorEvent` 0xe2ee0df5 with `Actor equipment/projectile/proj_web_cine/prop_web_1.actor` (or `prop_web_2`), `DriverName Kill_v23_01` .. | a spawned skinned prop animated by a clip of its own (`<hero clip>_web01 .. 04`), aligned to the guest by its SyncedAnimPropAlign (section 4) | **Kill_v23** (4 spawns), Kill_Air_To_Ground_v1 (`aggro_melee_killhit_webkick_spiderman`: prop_web_1 and prop_web_2 at 0.103 s), 113 + 4 spawns in all **[install]** |
 | prop web | `AnimPropActionEvent` (`ActionType kAttachLocator`, `PropName Prop_WebLine1` / `Prop_WebLine2`) and the clips `aggro_kill_hit_webwhip_webl` / `_webr`; the synced anim's `SyncedAnimWebShowEvent` / `HideEvent` (`WebIndex`: "make sure it lines up with the web that actually has an animclip for this anim", reflect.tsv) | a synced-anim prop (`prop_web_syncedanim.actor`) | **Kill_v6** (webwhip: `AnimPropActionEvent` at 0.153 s and 0.800 s), 78 + 1 Show / Hide events **[install]**; the mechanism is not read **[exe: not read]** |
 
-The brief said Kill_v23 "has `StartWebLineEvent`": it has none (all 26 events of `kill_v23_spiderman` decoded, section 5). Its webs are the cine web.
+The brief said Kill_v23 "has `StartWebLineEvent`": it has none (all 26 events of `kill_v23_spiderman` decoded, section 3). Its webs are the cine web.
 Decoded counts over every hero clip (`*spiderman*`, Peter and Miles): 795 StartWebLineEvent, 672 StopWebLineEvent, 233 AnimSpawnActorEvent (113 of prop_web_1,
 the rest symbiote tentacles and props), 78 SyncedAnimWebShowEvent **[install]**. The 174 / 133 of the brief count the 2,509 combat clips of Peter.
 
@@ -72,50 +72,173 @@ flipkick_webpull 2/2, backflip_necktoss 1/1, flip_kicka 1/1, lamistica 1/1, hit_
 melee_combat_finisher 3/2, nonlethal_finisher_01 2/1, meteor / dropkick / webyank finishers, and the stealth takedowns (`aggro_stealthkill_*`, `stealthstrike_*`). Cine webs: Kill_v23,
 Kill_Air_To_Ground_v1, aggro_finisher_26 / lizard_ground / kraven_1 / boss_venom_1, kill_beetle / symbiote_heavy_v1 / symbiote_v1 / wraith, aggro_kill_v20.
 
-## 4. The cine web
+## 4. The cine web (round two: read in the exe)
 
-**[install]** `prop_web_1.actor` (equipment/projectile/proj_web_cine): components `SyncedAnimPropAlign` (AutoWeightJointStart web_1, AutoWeightJointEnd web_46; joints a_body,
-web_top, web_bottom, LF_web, RT_web weight 1, base_* weight 0), `AnimControllerComponent` (animset `characters/prop/prop_web_tip_cine/prop_web_1.animset`: its drivers Kill_v23_01 ..
-play the clips), `InitAnimFilter` (kPropIndexOne, kSyncedAnimParticipantGuest1), `ApplyHeroWebColor`, `HeroCombatProp`; model `prop_web_tip_cine.model` (63 joints).
-The `_web01 .. 04` clips are 101 frames (3.33 s) like the hero clip, 66 joints, no events. `AnimSpawnActorEvent` (reflect.tsv): Actor, LocatorOrJoint, DriverName ("the driver we
-will play on the spawned actor"), UseJointLocatorRotation, MatchParentTiming, FinishAnimBehavior. Who handles the event and runs SyncedAnimPropAlign **[exe: not read]**.
+### 4.1 The spawn: the hero's AnimSpawnActorManager **[exe]**
 
-**[install, FK of the clips by an offline script]** web_1 follows the hero's hand joint to within 0.01-0.06 m for the whole clip: web01 -> RT_webStart, web02 -> LF_webStart, web03 -> LF_webStart,
-web04 -> RT_webStart. The strand is a 46-joint chain: web01 / web02 extend from frame 15 (0.5 s), reach 3.65 m at frame 35, retract and collapse onto the hand by frame 52-55 (1.7 s); web03 / web04
-extend in frames 48-62 (1.6-2.1 s, up to 2.8 m). The clips are in the synced anchor's space (the hero clip's), i.e. the prop's far end is where MSM2's enemy is; the align corrects it
-onto the real participants. **[take, dev/finisher-feel-3, video 110.6-111.4 s]**: thin white curved strands from Peter's hands to the enemy's hands / forearm and chest, taut at the pull-in,
-with slack in between; the strands are not the thick traversal ropes.
+- `AnimSpawnActorManager` (ClassInfo 0xad69160, 0xf88 bytes, vtable 0x52fbd98) is a component of the hero. Its vf7 **0x3bb0e0** keeps the handles of the hero's
+  AnimControllerComponent (+0xf50) and StaticStateMachine (+0xf54) and registers **0x3bbff0** for AnimSpawnActorEvent (0xe2ee0df5). Its entries are 0x78 bytes at
+  +0x48 (count +0xf48).
+- 0x3bbff0 fills an AnimSpawnActorSpawnData from the event (Actor, the LocatorOrJoint hash, the DriverName hash, the flag bytes +0x180 .. +0x184, the two behaviour
+  objects +0x188 / +0x198) and spawns the actor (0x34c63b0, callback **0x3bb8c0**), unless an entry of the same Name already lives (then only **0x3bc820**, the
+  DelayDestroyActorBetweenStates case).
+- 0x3bb8c0: the actor is created (0x34c6230) at the hero's object matrix, or with a LocatorOrJoint at that locator's (0x2b15fe0) or joint's (0x2b15dc0) matrix times
+  it; its owner becomes the hero (0x2dbbe30: what the prop's align reads back through 0x2dbbde0); a free entry takes it and 0x3bc820 sets it up.
+- 0x3bc820: the prop's driver is the event's DriverName, else the hero driver that sent the event; entry +0x72 gets bit 0 MatchParentTiming, 1 MatchParentRate,
+  2 DelayDestroyActorBetweenStates, 3 UseJointLocatorRotation; the two behaviours are copied; the actor is attached to the hero through the component at the hero's
+  HeroPointerCache (0xb1f26d0) +0x58 (**0x36e6bb0**(.., actor, locator hash, flags); bit 4 of +0x72 when it took it: the manager then leaves the actor's transform to
+  it); the driver is requested on the prop's anim component (0x28c7080). The attachment's own math is **not read**; with no LocatorOrJoint the event's text says the
+  root of the parent actor.
+- The event's defaults (its init **0x20ff7d0** writes 0x00000100 at +0x180): UseJointLocatorRotation 0, **MatchParentTiming 1**, MatchParentRate 0, DelayDestroy 0,
+  LogicalOwnerIsHero 0; FinishAnimBehavior and InterruptedBehavior both default to **AnimSpawnActorDespawnTypeDestroy** (0x08898077; registered by 0x20b530 and
+  0x20b570). Kill_v23's four events give only Actor and DriverName, the web kick's two only Actor and UseJointLocatorRotation.
+- Every frame (batch 0x3bb440 -> **0x3bd130**) an entry runs by its state (+0x28): 1 playing **0x3bd960**, 2 outro, 3 match parent 0x3bd570, 4 end of the
+  animation; then an entry that is not attached gets its locator matrix (0x2afa260) written to the actor.
+- 0x3bd960: with MatchParentTiming the hero driver's rate (+0x404) and **phase** (+0x3f4, through 0x3bc7c0) are written onto the prop's driver each frame, so the
+  prop's clip is at the hero clip's fraction. When the prop's driver is no longer active or the hero's driver is gone, the entry's count (+0x70, 2 from the reset
+  0x3bb5c0) runs down and then FinishAnimBehavior applies; when the hero's state machine has left the state the entry was spawned in (0x3bcb70), InterruptedBehavior
+  applies at once. 0x3bc380 applies a behaviour: Destroy -> **0x3bbd20** (the actor removed, 0x28a4cf0), EndOfAnim 0x40cba812 -> state 4, Outro 0xa44f84b7 -> the outro
+  driver and state 2, MatchParent 0xd6d0dbfa -> state 3. The component's own end (vf3 0x3bb1d0) destroys every entry.
+- So a cine web lives from its event to the end of the hero's move (or two frames after its hero clip stopped playing), and what is seen of it in between is the
+  clip's own doing (4.4).
 
-## 5. What is hosted (this round) and what is ours
+### 4.2 The prop **[install]**
 
-`gta/plugin/src/msm2host/melee_weblines.{h,cpp}`, wired in `Ported` (the melee manager's component start / end through `HostWam::takeWebLineOps`, the hero clip's events by the clip's clock like
-FinisherFeel's, the line batch with the other lines' and after the move while they die) and drawn by the existing rope drawer.
-- **MSM2's, ported and exe-oracle checked before this round**: the manager's Start / Stop / Spawn / Attach / Update / Stop / Die, the locations, the rope manager and its sway / cone / width.
-  Hosted as MSM2 runs them: the events read from the install at run time, the manager's init (template = first target, synced 1, count), a Start replacing the side's ring, the rope kind
-  (kSwing 2 else 5), hand slots, `ParticipantType` default 1, the far end on the location (an entity's bounds centre, or a joint: `FarJoint`), the release at the Stop and at the component's end,
-  the 2 s death.
-- **Ours**: (a) the **cine web** (Kill_v23, Kill_Air_To_Ground_v1, ...): a rope from a hand to the first guest's chest (`igLoc_chest`) for 1.0 s from each spawn, the spawns alternating right / left
-  hand. MSM2 plays the skinned prop (section 4); web01 / 02 are really up for ~1.2 s and web03 / 04 for ~0.5 s and use the hero's RT, LF, LF, RT hands. Hosting the actor (a Rig of
-  prop_web_tip_cine.model, the `_web0N` clips through `assets::AnimClip::Sample`, the align) replaces it. (b) The ped's joints: `World::pedBone` maps MSM2's locator names (igLoc_head, chest,
-  shoulders, upper arms, feet, hands ...) to GTA's bones (`GtaWorld::pedBone`; an unnamed locator ends at the bounds centre). (c) The guests are the melee manager's first and second target
-  instead of the SyncedAnimManagerGame's participants. (d) The events fire on the hero clip's clock, not through the graph's advance. (e) No HeroWebFireEvent (the clips carry their own web sounds).
-- **Not hosted** (skipped and counted by `HostMeleeWebLines::skipped`): a location on the hero's own joints (`ParticipantType kHost`, `WebLineLocationWebEndJoints`: 59 + 4 events; needs the hero's pose), the
-  iron arms, a RopeConfig other than the kind's, TargetData attach points. Kill_v6's prop web, SyncedAnimWebShow / Hide, the yank and kick-throw clips' lines (HostSyncedThrow), the swing kick's (HostKickWeb),
-  the web whip's (webwhip.*) keep their own hosts.
+`prop_web_1.actor` (equipment/projectile/proj_web_cine; `prop_web_2.actor` is its twin with `prop_web_2.animset`): model `characters/prop/prop_web_tip_cine/prop_web_tip_cine.model`,
+63 joints: `a_body` (root) with three children: `web_master` and under it **side by side** `web_1 .. web_46` and `web_48` (the strand: in the bind pose a line down -y,
+0.0387 m apart, 1.82 m long), `cone_body / offset / tip / web_top / web_bottom / LF_web / RT_web` (a cone of 0.113 m radius at the far end) and `base_cone_body / base_offset
+/ base_tip / base_*_web` (one at the hand). Components: `AnimControllerComponent` (AnimSets `prop_web_1.animset`: 291 driver classes, one per move and strand,
+Kill_v23_01 .. 04 each with the one clip `kill_v23_spiderman_web01 .. 04`; Kill_Air_To_Ground_v1 -> `aggro_melee_killhit_webkick_web1`, in prop_web_2.animset ->
+`_web2`), `InitAnimFilter` (kPropIndex kPropIndexOne, kSyncedAnimParticipant kSyncedAnimParticipantGuest1), `SyncedAnimPropAlign` (AutoWeightJointStart `web_1`,
+AutoWeightJointEnd `web_46`, JointData: `a_body` with ApplyToChildren and no Weight, `web_top / web_bottom / LF_web / RT_web` Weight 1, `base_*` Weight 0),
+`ApplyHeroWebColor`, `HeroCombatProp`, `ConduitComponent`. The strand's mesh is 0.0124 m in radius (measured on the model's vertices over its middle half).
 
-## 6. Tests and numbers
+### 4.3 The align: SyncedAnimPropAlign **[exe; ported, msm2/prop_align.h]**
 
-`tests/host/melee_weblines_host.cpp` (24 checks, install only): Kill_v25's four events decode to frames 4 / 5 / 11 / 12 with hand, `igLoc_head`, kGuest1; held lines per frame 0 (to frame 7),
-1 (8-9), 2 (10-21), 1 (22-23), 0; ropes on slots 0 and 1, kind 5, far end the guest's head joint, released at the stops, dead 2 s later (122 frames); Kill_v23's four spawns at 0.523 / 0.553 / 1.556 /
-1.562 s -> lines from frame 32, two at a time, right then left twice, chest joint, none after 2.8 s; the component's end stops both lines; no component, no line; Kill_v11's spin kick draws none.
+- `ProceduralJointAlign` (ClassInfo 0xc1e2870, 0xd8 bytes, vtable 0x52fb838) and `SyncedAnimPropAlign` (0xc24ec50, 0xe0, vtable 0x83e62c0; its batch is the
+  base's). vf7 **0x3265160** builds the joint list from the Prius (0x94-byte entries at +0xb0): a JointData entry adds its joint with its Weight (default **-1**, "auto",
+  JointAlignEntry's init 0x37e39d0), ApplyToChildren adds every descendant (0x2afc9b0) with it, a joint named again gets the later weight (0x3265d90); MaxNumJoints
+  defaults to -1 (the model's count, 0x37e3a50). For the cine web: all 63 joints, auto weights except the end cone's four (1) and the base cone's four (0). It also sets
+  blend +0xc4 = 0, flags +0xd4 = blending in, rate +0xcc = 1e30, target +0xd0 = 1.
+- SyncedAnimPropAlign vf11 **0x36a5560**: the owner (the hero, 0x2dbbde0) -> its SyncedAnimManager (or the synced move it is in, 0x369e250); +0xd8 the manager,
+  +0xa0 participant 0's entity (the host: the hero in a hero finisher), +0xa4 participant 1's, or 2's when the prop's anim filter kSyncedAnimParticipant
+  (0x93c5124a) is kSyncedAnimParticipantGuest2 (0xf0819c54); a guest whose model is in the set 0x9f57530 starts a 0.1 s blend out (0x3266290); then the base's vf11
+  **0x3265520**: vf10 and the blend's step (MoveTowards 0x3113c10: with the rate 1e30 the first frame takes it to 1). Without a manager the component removes itself.
+- vf10 **0x36a5710**: +0x48 = 0x36a0c00(manager, guest, 0), the guest participant's **sync locator** (record +0xd0: the hero clip's `sync` joint at the clip's time, i.e.
+  where the hero clip has the guest, in the hero's model space; port/syncanim/locator.cpp), and flag 0x40 = 0x36a0db0(manager, owner, 4) (the owner is a guest; 0 for
+  the hero).
+- The job **0x32664b0** per component: `from` = inverse(+0x48), `to` = guest object matrix x inverse(host object matrix) (the other way round with flag 0x40; with
+  flag 8, DoPositionalAdjustmentOnly, `to`'s rotation is `from`'s inverse); the auto weight's axis from the pose's AutoWeightJointStart to End. Per joint: the
+  model matrix m (a row shorter than 1e-4 rebuilt and the matrix made orthonormal, **0x3265ac0**: Hex-Rays shows it as empty), the full correction inverse(m) x m x
+  from x to, its rotation (0x3123850), row lengths (0x40e0a0) and translation blended from the identity by k = weight x blend (1 - weight with flag 0x40), the auto
+  weight being the joint's distance along the axis over the axis' length, clamped to 0 .. 1. The batch 0x32656a0 then multiplies each joint's model matrix by its
+  matrix (**0x2b12ce0**, the listed joints only: nothing is passed down a chain, which is why the strand's joints sit side by side) and re-skins.
+- So web_1 (weight 0) stays on the hero's hand as the clip has it, web_46 and web_48 (weight 1) move rigidly with the guest from where the clip has him to where he
+  is, and the joints between take the part their place along the strand gives them. The prop itself is at the hero's transform, which is what makes `host` the
+  right frame.
 
-## 7. What to look at live
+### 4.4 What the clips do **[install; tests/host/melee_weblines_host.cpp poses them with the hero's and the guest's clips]**
 
-Kill_v25 on a ped: two thin-ish rope-kind-5 lines from the hands to the head from 0.13 s to 0.4 s (MSM2's rope config, not the thin cine strand: compare with the take); Kill_v23: two lines to the chest
-from 0.52 s, two more from 1.56 s; whether `GET_PED_BONE_COORDS` follows the synced ped's bones (the ped plays GTA clips, the rope follows GTA's bones, not MSM2's); that the rope's far end follows through
-`RopeEntities::joint`; that the lines do not outlive the move visibly (they die 2 s after the release, dissolving as ropes do).
+Kill_v23 (hero clip 3.333 s; the guest's `react_kill_v23_thug` as long; on the clips' own 30 frames a second):
+- `_web01` (spawn 0.523 s): near end on the hero's `RT_webAttach` joint within 1 mm from 0.63 s to 1.30 s, far end 0.17 .. 0.19 m from the guest's `LF_clavicle`
+  (on the body in front of the shoulder); up to 3.9 m of strand at 1.1 s (the slack loops of the take); the hand lets go at 1.33 s and the strand runs into the
+  shoulder, 1 cm long at 1.80 s; its joints are scaled to 0 from 1.83 s.
+- `_web02` (0.553 s): `LF_webAttach` and `RT_clavicle` (0.16 .. 0.18 m) the same; let go at 1.33 s; joints scaled to 0 from 1.67 s.
+- `_web03`, `_web04` (1.556, 1.562 s): near ends on `LF_webAttach` / `RT_webAttach` within 2 mm from 1.65 s to 2.0 s; the far ends are **not on the guest**: they are
+  two points of the floor 0.5 .. 0.6 m to either side of him (he pulls himself down onto the guest between them); let go at 2.03 s, folded away by 2.15 s.
+- Between the clip's frames the strand's joints (straight lines, 4.3) and the hero's arm (rotations down its chain) are interpolated each on its own: the near end
+  is up to 0.12 m off the hand on such an instant of the flip (MSM2's sampler, the same in MSM2).
+Kill_Air_To_Ground_v1 (`aggro_melee_killhit_webkick_spiderman`, 1.667 s): prop_web_1 from the right hand and prop_web_2 from the left, shot into the floor 1.25 m
+and 1.36 m to either side (far ends at the clip's floor from 0.30 s), up to 4.0 m long, held to 0.80 s (right) and 0.60 s (left); before and after, the strand is a
+5 .. 6 cm stub at the wrist with its joints at scale 1 (so MSM2 shows that stub; the host draws it too).
+
+## 5. What MSM2's take shows **[take dev/finisher-feel-3, video.mkv at 30 frames a second: 32 frames across 109.0 .. 113.2 s, and every frame of 110.33 .. 112.10 s]**
+
+Kill_v23 (game frame 9410; video 109.2 s on; the clip runs slowed at first: its 0.523 s is the video's 110.40 s, its 1.556 s the video's 111.48 s):
+- to 110.37 s: no web. Spider-Man is crouched in the air over the enemy's shoulder.
+- 110.40 s: the first white tangle, a hand's width long, between his hands and the enemy's shoulders. 110.43 .. 110.53 s: he rolls backwards off the enemy, short
+  strands from both hands to the shoulders.
+- 110.57 .. 110.67 s: the strands grow into loose loops from his hands back to the enemy's upper body, blurred by the flip.
+- 110.70 .. 110.77 s: he hangs upside down with his arms spread; two thin white strands sag in long loops from his hands to the enemy (one ends at the enemy's
+  stretched-out left arm's side, the other at the body).
+- 110.80 .. 110.90 s: the loops tighten. 110.93 .. 111.00 s: both strands taut and nearly straight from his two hands, converging where the enemy's raised left arm
+  crosses his shoulders from this camera (the clips put the ends in front of the two shoulders, 4.4), as the enemy is pulled up to him.
+- 111.03 .. 111.13 s: the strands slacken into small loops as the enemy closes in. 111.17 .. 111.30 s: short remnants between his hands and the enemy's collar.
+- 111.33 .. 111.40 s: no strand to be seen (the first pair has run into the enemy).
+- 111.47 .. 111.50 s: two new thin strands straight down from his hands. 111.53 .. 111.77 s: he stands on the falling enemy with his arms spread, then raised; the two
+  strands run vertically from his hands past the enemy's raised hands down to the ground.
+- 111.80 .. 111.83 s: they land; the strands end on the ground beside the enemy. 111.87 .. 111.90 s: faint remnants. From 111.93 s: none, and none to the end of the
+  move. **Nothing trails on the ground and nothing hangs from his hands afterwards.**
+The strands are thin (about a finger), white, and bend smoothly; they are not the traversal's ropes.
+
+Kill_v25 (game frame 6789; video 65.5 s on), the web line family: two strands from his hands to the enemy's head while he yanks; after the Stop events the released
+strands stay on the enemy and hang from his head downwards while he is flung up (seen at 66.7 .. 66.8 s; looked at every second frame only). So MSM2 **does draw** a
+released web line.
+
+## 6. Released web lines: what MSM2 does at the Stop and at the move's end **[exe: port; install; take]**
+
+A StopWebLineEvent (and the component's end at EndMove, which stops both rings) puts the WebShooterLine in state 2 for **2 s** (0x1034720) and releases its rope
+(0xab25e0, not "now", the handle kept). The 2 s are the component's own life, not something drawn: what is drawn is the rope, and a released rope is the rope
+manager's business (port/webline: flags bit 1, the near end let go and dropping, the far end where it was, the dissolve, dead after its config's release time).
+The melee lines are rope kind 5, whose config is HeroSwingConfig's **YankRopeConfig** (+0x610): ReleaseDropTime **1 s**, ReleaseDropSpeed 2 m/s, ReleaseTautTime
+0.25 s, KillOnRelease false. So a released melee web line is seen for at most 1 s, dissolving, hanging from the ped's joint: MSM2's take of Kill_v25 shows just that,
+and the host runs the same ported rope with the install's config, so it matches by construction. What the lead saw after the hosted Kill_v23 ("strands trail to the
+ground", "still hang from his hand to the floor for about two seconds") were round one's stand-in ropes: four ropes of kind 5 released at the stand-in's stops and at
+the component's end, each then dropping for its second. Kill_v23 has no rope in MSM2 and has none on the host now.
+
+## 7. What is hosted and what is ours
+
+`gta/plugin/src/msm2host/melee_weblines.{h,cpp}` (the web lines, round one) and `cineweb.{h,cpp}` (the cine webs, round two), wired in `Ported` (the hero clip's
+events by the clip's clock, like FinisherFeel's) and drawn by the host's web drawer.
+- **MSM2's, ported and exe-oracle checked**: the web lines' manager, events, locations, ropes (width, sway, cone, release) as before; the cine web's align:
+  `msm2::propalign` (the job 0x32664b0 with the basis fix 0x3265ac0, the blend 0x3265520 / 0x3266290, the pose write 0x2b12ce0; tests/anim/prop_align_oracle).
+- **MSM2's, read from the install at run time**: the hero clips' StartWebLineEvent / StopWebLineEvent / AnimSpawnActorEvent payloads; the prop actor's model, animsets
+  and SyncedAnimPropAlign / InitAnimFilter components; the driver class's clip; the clip sampled by the pose VM (the lifted sampler and AnimOps_Run) at the hero
+  clip's phase; the guest's sync locator and placed transform from the hosted SyncedAnimManager (0x36a0940, 0x36a0c00, 0x36a0db0, all ported).
+- **Hosted as read, not oracle-checked** (engine glue, no function with inputs): the AnimSpawnActorManager's rules: a spawn when the hero clip's clock passes the
+  event, the prop at the hero's actor matrix, the prop's phase the hero clip's, gone when the move ends or two frames after its hero clip stopped playing.
+- **Ours** (cine webs): (a) the drawing: the web line tube (webmesh) through the strand's 47 joints with the mesh's measured radius; MSM2 renders the prop's skinned
+  model with the hero's web colour, and its two end cones, which are not drawn; (b) a driver is played as its class's one clip, not as the class's graph (a class with
+  none or several clips is skipped and counted); (c) the prop sits on the hero's actor matrix (MSM2's attachment 0x36e6bb0 is not read); (d) a strand shorter than
+  1 cm or whose first joint is scaled to 0 is not drawn (MSM2's skin has nothing to show there); (e) the guest's object matrix is the manager's placed transform
+  (where the host puts the ped), and a GTA ped is never one of the models MSM2 blends the align out for; (f) the strand's far end is where MSM2's guest clip has
+  the body, which on a GTA ped is the baked hunter clip's pose on the ped's skeleton: the ped's own shoulder can be a few centimetres off.
+- **Ours** (web lines, unchanged from round one): the ped joints (GTA bones for MSM2 locators), the guests = the melee manager's targets, the events fired by the
+  clip's clock, no HeroWebFireEvent.
+- **Not hosted**: Kill_v6's prop web (AnimPropActionEvent `Prop_WebLine1 / 2`, SyncedAnimWebShow / Hide: the mechanism is still not read); web line locations on
+  the hero's own joints (59 + 4 events), the iron arms, RopeConfig assets, TargetData attach points; the other 107 cine web spawns of the install are hosted by the
+  same code but only Kill_v23 and Kill_Air_To_Ground_v1 were posed and looked at offline.
+
+## 8. Tests and numbers
+
+- `tests/anim/prop_align_oracle` (the exe mapped, 0x28a8970 / 0x2afca90 / 0x2b15dc0 / 0x29ba570 stubbed, everything else the original's): **1,000,000 components,
+  9,000,000 checks, 0 mismatches** (689 thousand with both auto weight joints, 500 thousand from the guest's side, 552 thousand entries on a kept pose, 240 thousand
+  on a joint the model lacks; rigid, scaled, zero-row and non-finite matrices). Three hand mutants at 300,000 components each: the other side's weights 247,237
+  mismatches, a target with two coordinates exchanged 219,904, no auto weight 94,897.
+- `tests/host/melee_weblines_host <install>`: **35 checks, all ok**. Web lines (round one's, with the stand-in's replaced): Kill_v25's events and lines; Kill_v23
+  and Kill_Air_To_Ground_v1 have no web line event and acquire no rope. Cine webs: Kill_v23's four spawns and drivers; each strand drawn from the first 60 Hz frame
+  whose clock passed its spawn (frames 32, 34, 94, 94) on every frame to its last (108, 99, 129, 129); four props at most; no prop and no strand once the move is
+  over; near ends on RT / LF / LF / RT_webAttach within 1.0, 1.0, 2.1, 1.2 mm on the clip's frames (bound 5 mm; between frames 0.118, 0.093, 0.021, 0.016 m, 4.4);
+  the first pair's far ends 0.170 .. 0.188 and 0.158 .. 0.181 m from the guest's LF / RT_clavicle (bound 0.14 .. 0.20: the joint is inside the torso, the strand ends
+  on its surface); the second pair's on the floor (0.042 m) at -0.51 and +0.59 m; the radius 0.0124 m; a guest where the clip has him leaves the strand as the
+  clip has it (1e-6 m), a guest moved by 2.1 m moves the far end with him (error 1e-6 m), the near end not at all, the middle by 0.77 m; Kill_Air_To_Ground_v1: two
+  strands from frame 7, near ends within 0.9 and 2.6 mm, far ends on the floor (0.024 m), 3.95 and 3.99 m at their longest, none after the move.
+
+## 9. What to look at live
+
+Nothing here has run in a game. Kill_v23 on a ped (the plugin's `_webs.csv` rows of kind -1 are the strands): from 0.52 s two thin white strands from Trevor's
+hands to the front of the ped's shoulders, looping while he flips, taut as the ped is pulled up, let go at 1.33 s and gone into the ped; from 1.56 s two strands from
+his hands straight down to the ground on either side, gone by 2.15 s; **no rope trailing or hanging after the move**. Compare with the take at 110.4 .. 111.9 s
+(section 5). Things that can be off: the strands' ends against Trevor's hands (they are at MSM2's joint in the hero's MSM2 pose, as the web ropes' hand points are)
+and against the ped's shoulders (ours (f)); the tube's look against MSM2's skinned strand; whether a 4 m strand of 47 points draws within the triangle budget.
+Kill_Air_To_Ground_v1: two strands into the ground from 0.27 s, and the 5 cm stubs at the wrists before and after. Kill_v25 (web lines): the two lines to the head
+from 0.13 s, released at 0.37 / 0.40 s and then hanging from the head for up to a second (MSM2's, section 6).
 
 ## Recipes
 
-`clip_events.py` (assets/, in claude-phase1) with the filter changed to `WebLine|SpawnActor`; the FK: `Skeleton(prop_web_tip_cine.model)` + `AnimClip.local_transforms()` of `_web0N`, the hero's
+Round two: `re/ida.sh data 83e62c0 14` / `52fb838 14` / `52fbd98 10` (the three vtables), `decomp 32664b0 3265520 36a5560 36a5710 3bbff0 3bb8c0 3bc820 3bd130
+3bd960 3bc380 20ff7d0`, `re/disasm.py -a 32664b0` and `-a 3265ac0` (Hex-Rays drops the auto weight's branch and all of 0x3265ac0), `re/disasm.py 20b530 -n 22` (the
+default behaviour's registration); the actor's components: `msm2lib.config.Reader` over the actor's sections 0x135832C8 / 0x6D4301EF; the animset's classes:
+`msm2lib.animset.AnimSet`; the take's frames: `ffmpeg -ss 109.0 -t 4.2 -i video.mkv -vf fps=30` into scratch, tiled 3 x 3 with their numbers.
+Round one: `clip_events.py` (assets/) with the filter changed to `WebLine|SpawnActor`; the FK: `Skeleton(prop_web_tip_cine.model)` + `AnimClip.local_transforms()` of `_web0N`, the hero's
 `hero_spiderman_body.model` with `kill_v23_spiderman`; IDA: `re/ida.sh callers 11610d0`, `decomp 1031e60 1239210 20f5470`, `data 589eec0 14` (the Locator's vtable).

@@ -76,6 +76,7 @@
 #include "melee.h"
 #include "swingkick.h"
 #include "kickweb.h"
+#include "cineweb.h"
 #include "melee_weblines.h"
 #include "syncedthrow.h"
 #include "webwhip.h"
@@ -370,6 +371,7 @@ public:
         feel_ = std::make_unique<FinisherFeel>();
         feelEvents_ = std::make_unique<ClipTimeScaleEvents>(dynamic_cast<FinisherAnim&>(anim).installArchives());
         meleeWebEvents_ = std::make_unique<ClipMeleeWebEvents>(dynamic_cast<FinisherAnim&>(anim).installArchives());
+        cineWebs_ = std::make_unique<HostCineWebs>(dynamic_cast<FinisherAnim&>(anim).installArchives());
         meleeWebFight_.o = this;
         camClips_ = FinisherCameraClips(dynamic_cast<FinisherAnim&>(anim).installArchives().dir());
         hitTun_ = loadHitReactTuning(tuningDir + "hitreact.tshr");
@@ -733,6 +735,7 @@ public:
         kickWeb_.reset();
         meleeWeb_.reset(meleeWebFrame(xf_));
         meleeWebAssets_.clear();
+        cineWebs_->reset();
         webStrike_.reset();
         webShooter_->reset();
         syncedThrow_.reset();
@@ -854,7 +857,7 @@ public:
                 feel_->setHeroEvents({});
             }
             const float heroTime = heroClip ? heroClip->duration * heroClip->phase : 0.0f;
-            meleeWebFrameStep(heroClip != nullptr, heroTime);
+            meleeWebFrameStep(heroClip, heroTime, dt);
             for (const uint32_t channel : wam_->takeTimeScaleClears()) feel_->cancel(channel);
             feel_->setKillMove(heroClip != nullptr && wam_->moveKills());
             // The components count real time (realStepDt_); the hero clip's and the camera clip's clocks are the scaled game time.
@@ -1065,6 +1068,7 @@ public:
         webs_.hero(pos_, carry_ + disp_, macro());
         o.webs = &webs_;
         o.shots = &webShooter_->flying();
+        o.cineWebs = &cineWebs_->place(xf_, [this](int participant, CineWebGuest* g) { return synced_.propAlign(participant, &g->target, &g->guest, &g->fromGuest); });
         o.camera = cam_;
         o.cameraFollow = camFollow_;
         o.cameraFov = verticalFov(viewFov_);
@@ -7357,24 +7361,29 @@ private:
     std::unique_ptr<ClipMeleeWebEvents> meleeWebEvents_;
     std::vector<uint64_t> meleeWebAssets_;  // the hero clips meleeWeb_ holds the events of
     MeleeWebFrame meleeWebFrame(const Mat4& hero) { return {uint32_t(frame_), hero, &meleeWebFight_, &kickWebWorld_}; }
-    // The frame's start: the component's starts and ends from the melee manager, then the hero clip's events by its clock (a MeleeSynced move's).
-    void meleeWebFrameStep(bool heroPlaying, float heroTime) {
+    std::unique_ptr<HostCineWebs> cineWebs_;  // the finishers' cine web props (cineweb.h): spawned by the hero clip's AnimSpawnActorEvents
+    // The frame's start: the component's starts and ends from the melee manager, then the hero clip's events by its clock (a MeleeSynced move's): the web line
+    // events to the component, the cine web spawns to the props (the hero's AnimSpawnActorManager, there with or without the component).
+    void meleeWebFrameStep(const msm2::animgraph::Instance* heroClip, float heroTime, float dt) {
         const MeleeWebFrame f = meleeWebFrame(xf_);
         for (const HostWam::WebLineOp& op : wam_->takeWebLineOps()) {
             if (op.start) meleeWeb_.start(f, op.targets, op.count);
             else meleeWeb_.end(f);
         }
-        if (heroPlaying) {
+        if (heroClip) {
             const std::vector<uint64_t> assets = dynamic_cast<FinisherAnim&>(anim_).currentHeroClipAssets();
             if (assets != meleeWebAssets_) {
                 meleeWebAssets_ = assets;
                 meleeWeb_.setEvents(meleeWebEvents_->ofHeroClips(assets));
+                cineWebs_->setSpawns(cineWebs_->spawnsOf(assets));
             }
         } else if (!meleeWebAssets_.empty()) {
             meleeWebAssets_.clear();
             meleeWeb_.setEvents({});
+            cineWebs_->setSpawns({});
         }
-        meleeWeb_.frame(f, heroPlaying && meleeWeb_.live(), heroTime);
+        meleeWeb_.frame(f, heroClip && meleeWeb_.live(), heroTime);
+        cineWebs_->frame(heroClip != nullptr, heroClip ? heroClip->cls->hash() : 0, heroTime, heroClip ? heroClip->phase : 0.0f, dt);
     }
     std::unique_ptr<FinisherFeel> feel_;  // the knock-out's time scale (finisher_feel.h)
     std::unique_ptr<ClipTimeScaleEvents> feelEvents_;  // the hero clips' TimeScale events, read from the install

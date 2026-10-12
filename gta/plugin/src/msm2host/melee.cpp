@@ -640,6 +640,16 @@ bool HostMeleeSynced::managerAnchor(Mat4* out, const Mat4& hero) const {
     *out = m_->mgr.syncAnchor(hero);
     return true;
 }
+bool HostMeleeSynced::propAlign(int index, Mat4* target, Mat4* guest, bool* fromGuest) const {
+    if (!m_->live || !m_->mgr.live()) return false;
+    HostSyncedAnim& sy = m_->mgr.sync();
+    const uint32_t id = msm2::syncanim::IdAt(sy.manager(), index);  // 0x36a0940, as SyncedAnimPropAlign vf11 0x36a5560 asks
+    if (id == 0) return false;
+    *target = sy.locator(id, 0);
+    *guest = sy.xformCopyOf(id);
+    *fromGuest = sy.allows(msm2::syncanim::IdAt(sy.manager(), 0), 4);
+    return true;
+}
 // For the log line of the finisher camera's start: what the manager's anchor solve was given and the anchor modifier the move names (0xdfd5e633 SAAMFixedDistance,
 // hosted; 0x7c955b43 SAAMAlignToTargetLocation, not hosted: no move names it).
 std::string HostMeleeSynced::anchorNote() const {

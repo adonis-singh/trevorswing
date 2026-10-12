@@ -22,7 +22,7 @@ namespace {
 }
 
 constexpr uint32_t kHeroRopeManagerId = 1;
-constexpr uint32_t kStartWebLineEvent = 0xc2b52c3b, kStopWebLineEvent = 0x430d2232, kAnimSpawnActorEvent = 0xe2ee0df5;
+constexpr uint32_t kStartWebLineEvent = 0xc2b52c3b, kStopWebLineEvent = 0x430d2232;
 // HandType (enum 1d9b2bb0, data/re/enums.tsv): kDefault, kRightHand, kLeftHand, kBothHands, the iron arms' four.
 constexpr const char* kHandNames[] = {"kDefault", "kRightHand", "kLeftHand", "kBothHands", "kIronArmsUL", "kIronArmsLL", "kIronArmsUR", "kIronArmsLR"};
 // ParticipantType (enum 19aa8603): kHost, kGuest1, kGuest2; the default of WebLineLocationLocator / Default is 1 (vf10 0x20f5470 stores 1 at +0x28).
@@ -82,51 +82,20 @@ bool LineEventOf(const as::ConfigNode& p, bool start, wl::WebLineEvent* out) {
     return true;
 }
 
-bool IsCineWeb(const as::ConfigNode& p, bool* second) {
-    if (p.kind != as::ConfigNode::Kind::Object) return false;
-    const as::ConfigNode* a = p.find("Actor");
-    if (!a || a->kind != as::ConfigNode::Kind::String) return false;
-    const std::string_view s = a->text;
-    if (s.find("proj_web_cine/prop_web_") == std::string_view::npos) return false;
-    *second = s.find("second_target") != std::string_view::npos;
-    return true;
-}
-
 }  // namespace
 
 std::vector<MeleeWebEvent> MeleeWebEventsOf(std::span<const uint8_t> clipAsset) {
     const as::Dat1 dat(clipAsset);
     const float duration = as::ClipDuration(dat);
     std::vector<MeleeWebEvent> out;
-    uint32_t cines = 0;
     for (const as::AnimEvent& a : as::ClipEvents(dat)) {
         const float time = float(a.time) / 65535.0f * duration;
-        if (a.type == kStartWebLineEvent || a.type == kStopWebLineEvent) {
-            MeleeWebEvent e;
-            e.start = a.type == kStartWebLineEvent;
-            e.time = time;
-            e.hosted = LineEventOf(a.payload, e.start, &e.line);
-            out.push_back(e);
-            continue;
-        }
-        bool second = false;
-        if (a.type != kAnimSpawnActorEvent || !IsCineWeb(a.payload, &second)) continue;
-        // STAND-IN (header): a rope from a hand to the guest's chest, the spawns alternating right and left.
-        MeleeWebEvent s;
-        s.start = true;
-        s.cine = true;
-        s.time = time;
-        s.line.hand = (cines++ & 1) ? 2 : 1;
-        s.line.location_type = wl::kLocationLocator;
-        s.line.index = second ? 2 : 1;
-        s.line.joint = as::NameHash("igLoc_chest");
-        MeleeWebEvent t = s;
-        t.start = false;
-        t.time = time + kCineWebSeconds;
-        t.line = {};
-        t.line.hand = s.line.hand;
-        out.push_back(s);
-        out.push_back(t);
+        if (a.type != kStartWebLineEvent && a.type != kStopWebLineEvent) continue;
+        MeleeWebEvent e;
+        e.start = a.type == kStartWebLineEvent;
+        e.time = time;
+        e.hosted = LineEventOf(a.payload, e.start, &e.line);
+        out.push_back(e);
     }
     std::stable_sort(out.begin(), out.end(), [](const MeleeWebEvent& a, const MeleeWebEvent& b) { return a.time < b.time; });
     return out;

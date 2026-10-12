@@ -98,6 +98,9 @@ public:
     // The finisher camera's anchor while the manager lives: the manager's sync anchor of the hero participant (0x36a0340, SyncAnchor), with the hero's matrix as it is
     // now. It is NOT the solved anchor +0xc08 (dev/finisher-feel-4: 124 camera calls, 0x36a0340 gives the hero's clip-backed transform, +0xc08 the guest's).
     bool managerAnchor(Mat4* out, const Mat4& hero) const;
+    // What a cine web prop's SyncedAnimPropAlign reads of the manager (cineweb.h) for participant `index` (1 or 2): its sync locator (0x36a0c00(sync, id, 0)), its
+    // placed transform (the guest's object matrix: the host places the ped there) and 0x36a0db0(sync, the hero, 4). False without a manager or that participant.
+    bool propAlign(int index, Mat4* target, Mat4* guest, bool* fromGuest) const;
     std::string anchorNote() const;  // the manager's anchor settings and the move's anchor modifier, for the finisher camera's log line
     bool active() const;
     const msm2::state::MeleeSynced& state() const;

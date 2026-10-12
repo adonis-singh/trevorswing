@@ -4,11 +4,8 @@
 // like every other rope (webdraw): near end the hero's hand slot, far end the event's location on a GTA ped (an entity's bounds centre, or a joint of it).
 // The events are read from the install's hero clips at run time (assets::ClipEvents) and fire when the clip's clock passes them, as FinisherFeel's do.
 //
+// The cine webs of Kill_v23 and the other finishers that spawn `prop_web_1.actor` are not web lines: cineweb.h hosts them.
 // STAND-INS, each named with what would settle it:
-//  - THE CINE WEB. Kill_v23 and the other finishers that spawn `equipment/projectile/proj_web_cine/prop_web_1.actor` (AnimSpawnActorEvent, DriverName
-//    Kill_v23_01 ..) get no StartWebLineEvent: the strand is a skinned prop (46 joints web_1 .. web_46, aligned to the participants by
-//    SyncedAnimPropAlign) animated by the clip `<hero clip>_web0N`. The host cannot play that actor; it draws a rope from a hand (the spawns alternate right,
-//    left) to the first guest's chest for kCineWebSeconds from the spawn. Hosting the actor (a Rig of prop_web_tip_cine.model, the web clips, the align) removes it.
 //  - THE JOINTS. A ped's joint is GTA's bone the World names for the MSM2 locator (World::pedBone); an unnamed locator gives the ped's bounds centre.
 //  - Not hosted (the event is skipped and counted): a location on the hero's own joints (ParticipantType kHost, WebLineLocationWebEndJoints: the hero's pose),
 //    a RopeConfig other than the kind's, the TargetData attach points, the HeroWebFireEvent's sound and effects (the kick's line sends none either).
@@ -29,12 +26,11 @@
 
 namespace msm2host {
 
-// One event of a hero clip's web lines, as the install authors it (the cine web's spawn is a start at the spawn and a stop kCineWebSeconds later).
+// One event of a hero clip's web lines, as the install authors it.
 struct MeleeWebEvent {
     bool start = false;      // else a StopWebLineEvent
     float time = 0.0f;       // seconds on the hero clip's clock: time / 65535 * the clip's duration
     bool hosted = true;      // false: the payload names something not hosted (skipped, counted)
-    bool cine = false;       // made from an AnimSpawnActorEvent of a cine web
     msm2::webline::WebLineEvent line{};
 };
 
@@ -52,9 +48,6 @@ private:
     const msm2::assets::Archives* archives_;
     std::map<uint64_t, std::vector<MeleeWebEvent>> cache_;
 };
-
-// STAND-IN (header): how long a cine web's rope stays after its spawn.
-constexpr float kCineWebSeconds = 1.0f;
 
 // What the lines ask of the fight. Handles are HostWam's.
 struct MeleeWebFight {

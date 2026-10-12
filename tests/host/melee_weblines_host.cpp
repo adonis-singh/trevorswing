@@ -2,10 +2,13 @@
 // clip's clock into the ported WebLineEventManager over fake ropes and a fake fight (a hero and one ped, joints answered by a fake World bone).
 //   melee_weblines_host <MSM2 install>
 //  - decode: Kill_v25's StartWebLineEvents (left hand at frame 4, right at 5 of the clip's 30 fps, igLoc_head of ParticipantType kGuest1) and Stop events (11, 12);
-//    Kill_v23's four cine web spawns (AnimSpawnActorEvent of prop_web_1.actor) and the stand-in's stops; a move without the events has none.
+//    Kill_v23's and Kill_Air_To_Ground_v1's cine web spawns (AnimSpawnActorEvent of prop_web_1 / prop_web_2.actor) and no web line event; a move without the events has none.
 //  - run: the frame a line exists from (the first frame whose clock has passed the event), its hand slot and rope kind, its far end (the guest's head joint through
-//    FarJoint), its release at the stop event; Kill_v23's stand-in lines (rope from a hand to the guest's chest, the spawns alternating hands); the component's
-//    end stops the lines; before the component exists the events draw nothing; a move without the events draws nothing.
+//    FarJoint), its release at the stop event; the component's end stops the lines; before the component exists the events draw nothing; a move without the events
+//    draws nothing; Kill_v23 acquires no rope.
+//  - the cine webs (cineweb.h) with the hero's and the guest's own clips posed from the install (Peter's rig, the hunter's rig with react_kill_v23_thug): the frames each
+//    of Kill_v23's four strands is drawn, its near end against the hero's web joint and its far end against the guest's shoulder or the floor, nothing left after the
+//    move; the align on a guest moved away from where the clip has it; Kill_Air_To_Ground_v1's two strands.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -15,8 +18,12 @@
 #include <string>
 #include <vector>
 
+#include "cineweb.h"
 #include "melee_weblines.h"
+#include "msm2/animgraph.h"
 #include "msm2/assets.h"
+#include "msm2/pose.h"
+#include "msm2/synced_anim.h"
 
 using namespace msm2host;
 namespace wl = msm2::webline;
@@ -154,7 +161,7 @@ void Decode(const msm2::assets::Archives& archives) {
         // 30 fps clip: the events sit on frames 4, 5 (starts) and 11, 12 (stops).
         const float want[4] = {4 / 30.0f, 5 / 30.0f, 11 / 30.0f, 12 / 30.0f};
         bool ok = ev.size() == 4;
-        for (size_t i = 0; ok && i < 4; ++i) ok = Near(ev[i].time, want[i]) && ev[i].start == (i < 2) && ev[i].hosted && !ev[i].cine;
+        for (size_t i = 0; ok && i < 4; ++i) ok = Near(ev[i].time, want[i]) && ev[i].start == (i < 2) && ev[i].hosted;
         Check(ok, "Kill_v25: two starts (0.133, 0.167 s) and two stops (0.367, 0.400 s), all hosted");
         if (ok) {
             Check(ev[0].line.hand == 2 && ev[1].line.hand == 1, "Kill_v25: the left hand starts first, then the right (HandType kLeftHand 2, kRightHand 1)");
@@ -164,24 +171,25 @@ void Decode(const msm2::assets::Archives& archives) {
             Check(ev[2].line.hand == 2 && ev[3].line.hand == 1, "Kill_v25: the stops name the same hands");
         }
     }
-    {
-        const auto ev = MeleeWebEventsOf(archives.Extract(kDir + "combat/kill_v23_spiderman.animclip"));
-        const float spawn[4] = {0.523f, 0.553f, 1.556f, 1.562f};  // AnimSpawnActorEvent, DriverName Kill_v23_01 .. 04
-        std::vector<float> starts, stops;
-        bool cine = true, hosted = true;
-        for (const MeleeWebEvent& e : ev) {
-            (e.start ? starts : stops).push_back(e.time);
-            cine = cine && e.cine;
-            hosted = hosted && e.hosted;
-        }
-        bool ok = starts.size() == 4 && stops.size() == 4;
-        for (size_t i = 0; ok && i < 4; ++i) ok = Near(starts[i], spawn[i]) && std::fabs(*std::min_element(stops.begin(), stops.end()) - (spawn[0] + kCineWebSeconds)) < 3e-3f;
-        Check(ok && cine && hosted, "Kill_v23: four cine web spawns (0.523, 0.553, 1.556, 1.562 s) with the stand-in's four stops (no StartWebLineEvent in the clip)");
-        Check(ev.size() == 8 && ev[0].line.hand == 1 && ev[1].line.hand == 2, "Kill_v23: the spawns alternate right and left hand");
-    }
+    Check(MeleeWebEventsOf(archives.Extract(kDir + "combat/kill_v23_spiderman.animclip")).empty(), "Kill_v23's hero clip has no web line event (its webs are cine webs)");
     Check(MeleeWebEventsOf(archives.Extract(kDir + "combat/aggro_kill_popup_spinkick_spiderman.animclip")).empty(), "Kill_v11's hero clip (spin kick) has no web line events");
-    Check(MeleeWebEventsOf(archives.Extract(kDir + "aggro_melee_killhit_webkick_spiderman.animclip")).size() == 4,
-          "Kill_Air_To_Ground_v1's hero clip: two cine web spawns (prop_web_1, prop_web_2) and two stops");
+    Check(MeleeWebEventsOf(archives.Extract(kDir + "aggro_melee_killhit_webkick_spiderman.animclip")).empty(), "Kill_Air_To_Ground_v1's hero clip has no web line event");
+    {
+        const auto sp = CineWebSpawnsOf(archives.Extract(kDir + "combat/kill_v23_spiderman.animclip"));
+        const float spawn[4] = {0.523f, 0.553f, 1.556f, 1.562f};
+        const char* drivers[4] = {"Kill_v23_01", "Kill_v23_02", "Kill_v23_03", "Kill_v23_04"};
+        bool ok = sp.size() == 4;
+        for (size_t i = 0; ok && i < 4; ++i)
+            ok = Near(sp[i].time, spawn[i]) && sp[i].driver == msm2::assets::NameHash(drivers[i]) && sp[i].hosted && sp[i].actor == "equipment/projectile/proj_web_cine/prop_web_1.actor";
+        Check(ok, "Kill_v23: four AnimSpawnActorEvents of prop_web_1.actor (0.523, 0.553, 1.556, 1.562 s), drivers Kill_v23_01 .. 04");
+    }
+    {
+        const auto sp = CineWebSpawnsOf(archives.Extract(kDir + "aggro_melee_killhit_webkick_spiderman.animclip"));
+        Check(sp.size() == 2 && Near(sp[0].time, 0.103f) && Near(sp[1].time, 0.105f) && sp[0].driver == 0 && sp[1].driver == 0 && sp[0].hosted && sp[1].hosted &&
+                  sp[0].actor.ends_with("prop_web_1.actor") && sp[1].actor.ends_with("prop_web_2.actor"),
+              "Kill_Air_To_Ground_v1: prop_web_1 at 0.103 s and prop_web_2 at 0.105 s, no driver named (the hero's)");
+    }
+    Check(CineWebSpawnsOf(archives.Extract(kDir + "combat/aggro_kill_v25_spiderman.animclip")).empty(), "Kill_v25's hero clip spawns no cine web");
 }
 
 void RunChecks(const msm2::assets::Archives& archives) {
@@ -216,15 +224,7 @@ void RunChecks(const msm2::assets::Archives& archives) {
         FakeFight fight;
         FakeRopes ropes;
         const Run r = Play(archives, "combat/kill_v23_spiderman", fight, ropes, true);
-        Check(r.firstHeld == FrameOf(0.523f), "Kill_v23: the first cine web line from frame " + std::to_string(r.firstHeld) + " (the spawn at 0.523 s)");
-        Check(r.maxHeld == 2 && r.starts.size() == 4 && r.starts[0].second == 1 && r.starts[1].second == 0 && r.starts[2].second == 1 && r.starts[3].second == 0,
-              "Kill_v23: four ropes, two at a time, right hand then left, twice");
-        bool far = true;
-        for (const auto& [h, held] : ropes.ropes) far = far && held.joint == msm2::assets::NameHash("igLoc_chest") && held.jointEntity == kPed;
-        Check(far, "Kill_v23: the stand-in's far end is the guest's chest joint");
-        Check(r.frames[size_t(FrameOf(0.553f))].held == 2 && r.frames[size_t(FrameOf(1.5f))].held == 2 && r.frames[size_t(FrameOf(1.6f))].held == 2,
-              "Kill_v23: both strands up at 0.553 s, 1.5 s (first pair) and 1.6 s (second pair)");
-        Check(r.frames[size_t(FrameOf(2.8f))].held == 0, "Kill_v23: the stand-in's lines are released before the move ends (2.8 s)");
+        Check(r.maxHeld == 0 && ropes.ropes.empty(), "Kill_v23 acquires no rope of the hero's rope manager (the straight-rope stand-in is gone)");
     }
     {
         FakeFight fight;
@@ -250,6 +250,230 @@ void RunChecks(const msm2::assets::Archives& archives) {
     }
 }
 
+// ---- the cine webs (cineweb.h) ----
+
+namespace ag = msm2::animgraph;
+namespace pose = msm2::pose;
+
+// An actor of the install as the clips pose it: its model's skeleton and its animsets' clips.
+struct Posed {
+    msm2::assets::Model model;
+    pose::Rig rig;
+    std::vector<std::string> animsets;
+    ag::Clips clips;
+    const msm2::assets::Archives& archives;
+    Posed(const msm2::assets::Archives& a, const std::string& who)
+        : model(msm2::assets::LoadModel(a, ag::HeroModel(who))),
+          rig(a.Extract(ag::HeroModel(who)), msm2::assets::AssetId(ag::HeroModel(who))),
+          animsets(ag::Animsets(a, who)),
+          clips(a, animsets, rig),
+          archives(a) {}
+    // The lookup key of a clip asset in the animsets (section 0xB79CF1D7: 24-byte {u32 key, u32 kind, i32, u64 asset id, u32}).
+    uint32_t keyOf(const std::string& clipPath) const {
+        const uint64_t id = msm2::assets::AssetId(clipPath);
+        for (const std::string& set : animsets) {
+            const std::vector<uint8_t> asset = archives.Extract(set);
+            const auto lookup = msm2::assets::Dat1(asset).Section(0xB79CF1D7);
+            for (size_t o = 0; o + 24 <= lookup.size(); o += 24) {
+                uint32_t key;
+                uint64_t have;
+                std::memcpy(&key, lookup.data() + o, 4);
+                std::memcpy(&have, lookup.data() + o + 12, 8);
+                if (have == id) return key;
+            }
+        }
+        return 0;
+    }
+    pose::Pose at(uint32_t key, float t) const {
+        pose::Commands cmds(0x2000, 0x32, 0x20);
+        cmds.ClipModified(clips.Get(key, true), clips.Modifier(key), t, t, t, 0, 0);
+        cmds.Finish();
+        pose::Matrix identity{};
+        for (int i = 0; i < 4; ++i) identity.m[i][i] = 1.0f;
+        return pose::Run(cmds, rig, identity);
+    }
+    float duration(uint32_t key) const { return clips.Get(key, true).clip.duration; }
+};
+
+Vec3 PosOf(const Mat4& m) { return {m.r[3].x, m.r[3].y, m.r[3].z}; }
+float Apart(const Vec3& a, const Vec3& b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); }
+// An end on a joint, on the clips' own frames (30 a second: every second frame here): measured at most 3 mm. Between them MSM2's sampler interpolates the
+// strand's joints (side by side under one parent, so straight lines) and the hero's arm (rotations down its chain) each on its own, which parts them by
+// up to 0.12 m in Kill_v23's flip; that is MSM2's own and is reported, not bounded.
+constexpr float kTol = 0.005f;
+const Mat4 kUnit{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+const std::string kHeroAnims = "characters/hero/hero_spiderman/animations/";
+
+// One hero clip's cine webs at 60 fps with the guest where the hero clip has it (its "sync" joint, the guest participant's sync locator): per spawn the
+// frames its strand is drawn, the worst distance of its near end from a hero joint over a window, and what is left when the clip is over.
+struct CineRun {
+    struct Strand {
+        int first = -1, last = -1, drawn = 0;
+        float nearWorst = 0.0f, nearBetween = 0.0f;
+    };
+    std::vector<Strand> strands;
+    size_t mostLive = 0, liveAfter = 0, drawnAfter = 0;
+    uint32_t skipped = 0;
+    float radius = 0.0f;
+};
+
+void CineChecks(const msm2::assets::Archives& archives) {
+    const Posed hero(archives, "peter"), thug(archives, "hunter");
+    const uint32_t sync = msm2::syncanim::kSyncJoint[1];
+    const auto joint = [](const pose::Pose& p, const char* name) { return p.Joint(msm2::assets::NameHash(name)); };
+    // ---- Kill_v23: four strands, drivers Kill_v23_01 .. 04
+    {
+        const std::string clipPath = kDir + "combat/kill_v23_spiderman.animclip";
+        const uint32_t heroKey = hero.keyOf(clipPath), guestKey = thug.keyOf(kHeroAnims + "combat/react_kill_v23_thug.animclip");
+        Check(heroKey != 0 && guestKey != 0 && Near(hero.duration(heroKey), thug.duration(guestKey)), "Kill_v23: the hero's and the guest's clip (react_kill_v23_thug) are in the animsets, of one length");
+        const float duration = hero.duration(heroKey);
+        const uint32_t cls = msm2::assets::NameHash("Kill_v23");
+        const uint32_t drivers[4] = {msm2::assets::NameHash("Kill_v23_01"), msm2::assets::NameHash("Kill_v23_02"), msm2::assets::NameHash("Kill_v23_03"), msm2::assets::NameHash("Kill_v23_04")};
+        const char* hands[4] = {"RT_webAttach", "LF_webAttach", "LF_webAttach", "RT_webAttach"};
+        const float spawn[4] = {0.523f, 0.553f, 1.556f, 1.562f};
+        const float held[4][2] = {{0.633f, 1.30f}, {0.633f, 1.30f}, {1.65f, 2.0f}, {1.65f, 2.0f}};  // from the shot's arrival to the hand's release
+        HostCineWebs webs(archives);
+        webs.setSpawns(CineWebSpawnsOf(archives.Extract(clipPath)));
+        CineRun r;
+        r.strands.resize(4);
+        float farLo[2] = {1e9f, 1e9f}, farHi[2] = {0.0f, 0.0f}, floorWorst = 0.0f, side[2] = {0.0f, 0.0f};
+        const int frames = int(duration / kDt);
+        for (int fr = 0; fr < frames + 4; ++fr) {
+            const float t = float(fr) * kDt;
+            const bool playing = fr < frames;
+            webs.frame(playing, cls, t, t / duration, kDt);
+            if (!playing) {
+                r.liveAfter += webs.live();
+                r.drawnAfter += webs.place(kUnit, [](int, CineWebGuest*) { return false; }).size();
+                continue;
+            }
+            const pose::Pose hp = hero.at(heroKey, t), gp = thug.at(guestKey, t);
+            const Mat4 guest = hp.Joint(sync);
+            const auto& drawn = webs.place(kUnit, [&](int, CineWebGuest* g) { return g->target = guest, g->guest = guest, g->fromGuest = false, true; });
+            r.mostLive = std::max(r.mostLive, webs.live());
+            for (const CineWebStrand& s : drawn) {
+                const int k = int(std::find(drivers, drivers + 4, s.driver) - drivers);
+                if (k == 4) continue;
+                CineRun::Strand& st = r.strands[size_t(k)];
+                if (st.first < 0) st.first = fr;
+                st.last = fr;
+                ++st.drawn;
+                r.radius = s.radius;
+                if (t >= held[k][0] && t <= held[k][1]) {
+                    float& worst = fr % 2 == 0 ? st.nearWorst : st.nearBetween;
+                    worst = std::max(worst, Apart(s.points.front(), PosOf(joint(hp, hands[k]))));
+                }
+                if (k < 2 && t >= 0.633f) {  // the first pair ends in front of the guest's shoulders
+                    const float d = Apart(s.points.back(), PosOf(msm2::Mul(joint(gp, k == 0 ? "LF_clavicle" : "RT_clavicle"), guest)));
+                    farLo[k] = std::min(farLo[k], d), farHi[k] = std::max(farHi[k], d);
+                }
+                if (k >= 2 && fr % 2 == 0 && t >= 2.05f && t <= 2.10f) {  // the second pair ends on the floor beside the guest, who lies on it by then
+                    const Vec3 local = PosOf(msm2::Mul(Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {s.points.back().x, s.points.back().y, s.points.back().z, 1}}}, msm2::InverseAffine(guest)));
+                    floorWorst = std::max(floorWorst, std::fabs(local.y));
+                    side[k - 2] = local.x;
+                }
+            }
+        }
+        r.skipped = webs.skipped();
+        bool firsts = true;
+        for (int k = 0; k < 4; ++k) firsts = firsts && r.strands[size_t(k)].first == FrameOf(spawn[k]);
+        Check(firsts && r.skipped == 0, "Kill_v23: each strand is drawn from the first frame whose clock passed its spawn (frames " + std::to_string(r.strands[0].first) + ", " + std::to_string(r.strands[1].first) + ", " +
+                                            std::to_string(r.strands[2].first) + ", " + std::to_string(r.strands[3].first) + "); no spawn skipped");
+        const auto lastIn = [&](int k, float lo, float hi) { return float(r.strands[size_t(k)].last) * kDt >= lo && float(r.strands[size_t(k)].last) * kDt <= hi; };
+        Check(lastIn(0, 1.75f, 1.87f) && lastIn(1, 1.60f, 1.70f) && lastIn(2, 2.10f, 2.25f) && lastIn(3, 2.10f, 2.25f),
+              "Kill_v23: the strands' last drawn frames " + std::to_string(r.strands[0].last) + ", " + std::to_string(r.strands[1].last) + ", " + std::to_string(r.strands[2].last) + ", " + std::to_string(r.strands[3].last) +
+                  " (the first pair is gone by 1.8 s and 1.65 s, the second by 2.15 s)");
+        bool solid = true;
+        for (const CineRun::Strand& st : r.strands) solid = solid && st.drawn == st.last - st.first + 1;
+        Check(solid && r.mostLive == 4, "Kill_v23: each strand is drawn on every frame between its first and last; four props at most");
+        Check(r.liveAfter == 0 && r.drawnAfter == 0, "Kill_v23: no prop and no strand once the move is over");
+        Check(r.strands[0].nearWorst <= kTol && r.strands[1].nearWorst <= kTol && r.strands[2].nearWorst <= kTol && r.strands[3].nearWorst <= kTol,
+              "Kill_v23: the near ends on the hero's RT / LF / LF / RT_webAttach joints while he holds them (worst " + std::to_string(r.strands[0].nearWorst) + ", " + std::to_string(r.strands[1].nearWorst) + ", " +
+                  std::to_string(r.strands[2].nearWorst) + ", " + std::to_string(r.strands[3].nearWorst) + " m on the clip's frames; between them " + std::to_string(r.strands[0].nearBetween) + ", " +
+                  std::to_string(r.strands[1].nearBetween) + ", " + std::to_string(r.strands[2].nearBetween) + ", " + std::to_string(r.strands[3].nearBetween) + " m)");
+        // The clavicle joints are inside the torso; the strands end on its surface in front of them, 0.16 .. 0.18 m away on the hunter's rig.
+        Check(farLo[0] >= 0.14f && farHi[0] <= 0.20f && farLo[1] >= 0.14f && farHi[1] <= 0.20f,
+              "Kill_v23: the first pair's far ends stay 0.14 .. 0.20 m from the guest's LF / RT_clavicle (" + std::to_string(farLo[0]) + " .. " + std::to_string(farHi[0]) + ", " + std::to_string(farLo[1]) + " .. " +
+                  std::to_string(farHi[1]) + " m)");
+        Check(floorWorst <= 0.06f && side[0] * side[1] < 0.0f && std::fabs(side[0]) >= 0.4f && std::fabs(side[0]) <= 0.7f && std::fabs(side[1]) >= 0.4f && std::fabs(side[1]) <= 0.7f,
+              "Kill_v23: the second pair's far ends are on the floor on either side of the lying guest (height " + std::to_string(floorWorst) + " m, sides " + std::to_string(side[0]) + " and " + std::to_string(side[1]) + " m)");
+        Check(r.radius > 0.008f && r.radius < 0.02f, "the strand's radius measured on prop_web_tip_cine.model's mesh: " + std::to_string(r.radius) + " m");
+    }
+    // ---- the align on a guest that is not where the hero clip has it (Kill_v23 at 1.0 s, both first strands out)
+    {
+        const std::string clipPath = kDir + "combat/kill_v23_spiderman.animclip";
+        const uint32_t heroKey = hero.keyOf(clipPath);
+        const float duration = hero.duration(heroKey), t = 1.0f;
+        const Mat4 where = hero.at(heroKey, t).Joint(sync);
+        const float c = std::cos(0.5f), sn = std::sin(0.5f);
+        const Mat4 moved = msm2::Mul(where, Mat4{{{c, 0, -sn, 0}, {0, 1, 0, 0}, {sn, 0, c, 0}, {0.5f, 0.1f, -0.4f, 1}}});
+        const auto strandsAt = [&](const CineWebGuestFn& guest) {
+            HostCineWebs webs(archives);
+            webs.setSpawns(CineWebSpawnsOf(archives.Extract(clipPath)));
+            webs.frame(true, msm2::assets::NameHash("Kill_v23"), t, t / duration, kDt);
+            return webs.place(kUnit, guest);
+        };
+        const auto ideal = strandsAt([&](int, CineWebGuest* g) { return g->target = where, g->guest = where, g->fromGuest = false, true; });
+        const auto raw = strandsAt([](int, CineWebGuest*) { return false; });
+        const auto pulled = strandsAt([&](int, CineWebGuest* g) { return g->target = where, g->guest = moved, g->fromGuest = false, true; });
+        bool same = ideal.size() == 2 && raw.size() == 2 && pulled.size() == 2;
+        float worstIdeal = 0.0f, nearMove = 0.0f, farError = 0.0f, midMove = 0.0f, farMove = 0.0f;
+        for (size_t k = 0; same && k < 2; ++k) {
+            for (size_t i = 0; i < ideal[k].points.size(); ++i) worstIdeal = std::max(worstIdeal, Apart(ideal[k].points[i], raw[k].points[i]));
+            nearMove = std::max(nearMove, Apart(pulled[k].points.front(), raw[k].points.front()));
+            const Vec3 f = raw[k].points.back();
+            const Vec3 want = PosOf(msm2::Mul(msm2::Mul(Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {f.x, f.y, f.z, 1}}}, msm2::InverseAffine(where)), moved));
+            farError = std::max(farError, Apart(pulled[k].points.back(), want));
+            farMove = std::max(farMove, Apart(pulled[k].points.back(), f));
+            midMove = std::max(midMove, Apart(pulled[k].points[pulled[k].points.size() / 2], raw[k].points[raw[k].points.size() / 2]));
+        }
+        Check(same && worstIdeal <= 1e-4f, "a guest where the clip has it leaves the strand as the clip has it (worst " + std::to_string(worstIdeal) + " m); no guest: the clip's own");
+        // The weight is the joint's place along web_1 -> web_46: 0 at the hand (not moved), 1 from web_46 on (moved with the guest), partly in between.
+        Check(same && nearMove <= 1e-4f && farError <= 1e-3f && midMove > 0.01f && midMove < farMove,
+              "a moved guest: the near end stays (" + std::to_string(nearMove) + " m), the far end moves with the guest (error " + std::to_string(farError) + " m of " + std::to_string(farMove) +
+                  " m), the middle part of the way (" + std::to_string(midMove) + " m)");
+    }
+    // ---- Kill_Air_To_Ground_v1: prop_web_1 and prop_web_2 on the hero's own driver, shot into the floor
+    {
+        const std::string clipPath = kDir + "aggro_melee_killhit_webkick_spiderman.animclip";
+        const uint32_t heroKey = hero.keyOf(clipPath);
+        const float duration = hero.duration(heroKey);
+        HostCineWebs webs(archives);
+        webs.setSpawns(CineWebSpawnsOf(archives.Extract(clipPath)));
+        const int frames = int(duration / kDt);
+        int first = -1;
+        size_t most = 0, after = 0;
+        float nearWorst[2] = {0.0f, 0.0f}, floorWorst = 0.0f, longest[2] = {0.0f, 0.0f};
+        for (int fr = 0; fr < frames + 4; ++fr) {
+            const float t = float(fr) * kDt;
+            webs.frame(fr < frames, msm2::assets::NameHash("Kill_Air_To_Ground_v1"), t, t / duration, kDt);
+            const auto& drawn = webs.place(kUnit, [](int, CineWebGuest*) { return false; });
+            if (fr >= frames) {
+                after += webs.live() + drawn.size();
+                continue;
+            }
+            if (!drawn.empty() && first < 0) first = fr;
+            most = std::max(most, drawn.size());
+            if (drawn.size() != 2) continue;
+            const pose::Pose hp = hero.at(heroKey, t);
+            for (size_t k = 0; k < 2; ++k) {
+                float length = 0.0f;
+                for (size_t i = 1; i < drawn[k].points.size(); ++i) length += Apart(drawn[k].points[i], drawn[k].points[i - 1]);
+                longest[k] = std::max(longest[k], length);
+                if (fr % 2 != 0) continue;  // the clip's own frames (kTol)
+                // Held: the right hand's 0.35 .. 0.80 s, the left's 0.32 .. 0.60 s.
+                if (t >= (k ? 0.32f : 0.35f) && t <= (k ? 0.60f : 0.80f)) nearWorst[k] = std::max(nearWorst[k], Apart(drawn[k].points.front(), PosOf(joint(hp, k ? "LF_webAttach" : "RT_webAttach"))));
+                if (t >= 0.35f && t <= 0.50f) floorWorst = std::max(floorWorst, std::fabs(drawn[k].points.back().y));
+            }
+        }
+        Check(first == FrameOf(0.103f) && most == 2 && webs.skipped() == 0 && after == 0,
+              "Kill_Air_To_Ground_v1: two strands (the hero's driver on prop_web_1 and prop_web_2) from frame " + std::to_string(first) + ", none after the move");
+        Check(nearWorst[0] <= kTol && nearWorst[1] <= kTol && floorWorst <= 0.05f && longest[0] > 3.0f && longest[1] > 3.0f,
+              "Kill_Air_To_Ground_v1: near ends on RT / LF_webAttach (worst " + std::to_string(nearWorst[0]) + ", " + std::to_string(nearWorst[1]) + " m), far ends on the hero clip's floor (" + std::to_string(floorWorst) +
+                  " m), " + std::to_string(longest[0]) + " and " + std::to_string(longest[1]) + " m long at most");
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -260,6 +484,7 @@ int main(int argc, char** argv) {
     const msm2::assets::Archives archives(argv[1]);
     Decode(archives);
     RunChecks(archives);
+    CineChecks(archives);
     std::printf(fails ? "%d FAILED\n" : "all ok\n", fails);
     return fails ? 1 : 0;
 }

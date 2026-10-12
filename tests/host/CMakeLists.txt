@@ -231,7 +231,7 @@ target_link_libraries(finisher_feel_host PRIVATE msm2port tsrec)
 add_test(NAME finisher_feel_host COMMAND finisher_feel_host ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2)
 
 # The web lines of a hosted melee move (melee_weblines.cpp): the hero clip's StartWebLineEvent / StopWebLineEvent and cine web spawns from the install, over fake ropes.
-add_executable(melee_weblines_host melee_weblines_host.cpp ${MSM2HOST}/melee_weblines.cpp)
+add_executable(melee_weblines_host melee_weblines_host.cpp ${MSM2HOST}/melee_weblines.cpp ${MSM2HOST}/cineweb.cpp)
 target_include_directories(melee_weblines_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(melee_weblines_host PRIVATE msm2port tsrec)
 add_test(NAME melee_weblines_host COMMAND melee_weblines_host $ENV{HOME}/Games/MSM2)

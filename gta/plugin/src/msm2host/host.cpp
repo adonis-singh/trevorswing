@@ -425,13 +425,13 @@ void Host::exit(const char* why, bool holdPose) {
     lastExit_ = why;
 }
 
-void Host::webFrame(int p, WebRopes& webs, const Mat4& camera, float fov, float dt) {
+void Host::webFrame(int p, WebRopes& webs, const std::vector<CineWebStrand>* cineWebs, const Mat4& camera, float fov, float dt) {
     WebRopes::Hand hands[2];
     for (int i = 0; i < 2; ++i) hands[i] = handLocators(p, i, *swingAnim_, last_.out.actor);
     GameMxcsr game;
     webs.update(hands, dt);
     const WebView view = MakeWebView(camera, fov, GRAPHICS::GET_ASPECT_RATIO(false));
-    web_->draw(webs, view);
+    web_->draw(webs, view, cineWebs);
     websDrawn_ = true;
     // STAND-IN for the web shot's own model and trail (webshooter.h): this frame's segment of each shot as a line.
     if (last_.out.shots)
@@ -448,7 +448,7 @@ void Host::handedBackWebs(int p, float dt) {
         GameMxcsr game;
         webs = trav_->handedBack(dt, toMsm2(at), toMsm2({v.x * dt, v.y * dt, v.z * dt}));
     }
-    if (webs) webFrame(p, *webs, renderedCamera(), CAMERA::GET_FINAL_RENDERED_CAM_FOV(), dt);
+    if (webs) webFrame(p, *webs, nullptr, renderedCamera(), CAMERA::GET_FINAL_RENDERED_CAM_FOV(), dt);
 }
 
 Host::GtaPlayer Host::gtaPlayer(int p) const {
@@ -765,7 +765,7 @@ void Host::tick() {
     last_.cameraWritten = true;
 
     wings_.frame(p, o.wings && wingsMesh);
-    webFrame(p, *o.webs, o.camera, o.cameraFov, dt);
+    webFrame(p, *o.webs, o.cineWebs, o.camera, o.cameraFov, dt);
     threats_.apply(p, *o.threats, o.camera, dt);
     airPrev_ = o.anim.move != Move::Ground;
     if (control_ == ControlMode::Traversal) {
