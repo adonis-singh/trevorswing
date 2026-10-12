@@ -216,6 +216,11 @@ events by the clip's clock, like FinisherFeel's) and drawn by the host's web dra
   9,000,000 checks, 0 mismatches** (689 thousand with both auto weight joints, 500 thousand from the guest's side, 552 thousand entries on a kept pose, 240 thousand
   on a joint the model lacks; rigid, scaled, zero-row and non-finite matrices). Three hand mutants at 300,000 components each: the other side's weights 247,237
   mismatches, a target with two coordinates exchanged 219,904, no auto weight 94,897.
+- Round four: `melee_weblines_host` **45 checks, all ok** (the blanket's ten: events; first frames 125, 164, 151, 171; 37 joints and the net; the corners
+  2.75 m x 1.025 apart along the shot on the floor plus 0.03; the middle joints on the body 0.37 .. 0.50 m over the floor; follows for a second; whole for 60.0 s and
+  gone at 60.5 s; ends with its victim; the web-to-wall's corners on the wall or the floor at its foot, its middle 0.36 m off the wall on the body). `webdraw_host`:
+  the blanket 15,672 of 57,600 pieces, 24.9 % of the sheet's area, mean alpha 0.91 of the web's. enemy_host, melee_manager_host, webropes_host, finisher_feel_host,
+  prop_align_oracle pass on the TSAG0005 tree.
 - Round three: `melee_weblines_host` **44 checks, all ok** (the blanket's nine: the four guest clips' events; the first frame with a blanket 125, 164, 151, 171 for
   Stealth_Kill_v1 .. v4; 37 joints and the 512 x 512 net; the corners 2.75 m apart on the floor plus 0.01; the middle joints 0.075 above the chest; follows the body
   for a second, then still; whole for 12.0 s, gone at 12.5 s; none on a victim that is gone or in a move without the event). `webdraw_host` (all pass): each strand
@@ -231,6 +236,12 @@ events by the clip's clock, like FinisherFeel's) and drawn by the host's web dra
   strands from frame 7, near ends within 0.9 and 2.6 mm, far ends on the floor (0.024 m), 3.95 and 3.99 m at their longest, none after the move.
 
 ## 9. What to look at live
+
+Round four: the ground stealth takedown again (`combat_check --back`): from the event (2.07 / 2.73 / 2.51 / 2.85 s for v1 .. v4) a dense white net, twelve spokes,
+about 2.8 m across, on the pavement round the ped and up over his torso and head, there until the ped is gone (60 s at most). `_webs.csv` rows of kind -2: about
+15,000 drawn triangles, the near / far joints within a few centimetres above the ground's z (round three's were 0.6 m under it). Against dev/thin-1 144.6 .. 145.9 s.
+Likely off: jagged strands (2.3 cm pieces), the net's hang over arms and legs (spheres on eight GTA bones), a flat net where the ped lies on a slope edge.
+The web-to-wall (RB x3 at a ped by a wall): the same net on the wall round the pinned ped and over his body, from the pin on. MSM2 reference for it: none cut yet.
 
 Round three: (1) any cine web finisher (Kill_v20 came up live, Kill_v23): the strand should now read as a thin twisted cord (a 6 mm core with ribbons round it), not a
 band; rows of kind -1 in `_webs.csv` have 13,972 built triangles each. Compare with dev/finisher-feel-3 at 110.9 .. 111.0 s (taut) and 111.6 .. 111.8 s (the two
@@ -305,6 +316,51 @@ the bot's ragdoll state; (c) the blanket follows the body for 1 s, stays 12 s an
 36, a piece drawn when the net covers 15 % of it, alpha by the cover, unlit white; (e) no muzzle flashes or spray at the hands; (f) only Coverage 0 without
 SpawnJoint / CenteredJoint (the four stealth kills). GTA's bones answer four of the eight hints by name today (head, the two upper arms, the right lower leg; World::pedBone,
 not touched).
+
+### 10.2b Round four: the blanket's setup read, the wall confirmed, the host's placement and drawing redone
+
+**Why round three's net was not there live** (s4-td-20261013-004818, `_webs.csv`): the sheet was built (14,778 pieces a frame) but lay at z 29.70, GTA's ped
+origin minus one metre, i.e. under the pavement: the floor ray (KickWebWorld's, mask 10) did not hit and the fallback was the ped matrix' origin, which is 1 m below
+the ped's centre. Only the joints lifted over the chest and head came through, and only a fifth of the pieces faced the camera.
+
+**The setup, 0x16cdc90 [exe: Hex-Rays, read; not ported with an oracle]** (runs once, flag +0x2cc4 bit 0):
+- The centre C: the victim's position (0x39c130), or his centre joint / locator (+0x194) times his object matrix; kept at +0x188.
+- The shot +0x158 = normalize(C - spawn point +0x14c) (largest-component normalize; the direction's negative when the two coincide).
+- The reference: the shot, unless cross(shot, direction +0x164) is shorter than 1e-5 (squared 1e-10, .rdata 0x533901c): then (0,1,0), or (0,0,1) when the
+  direction's |y| is 0.9 or more (0x53059a8).
+- Two frames by 0x311dec0 (BasisFromUpRef, ported for the wall launch): at C and at the spawn point, both with the direction +0x164 as their normal and the
+  reference as their second argument; the actor is put on the first (0x2cf66b0); copies at +0xa4 .. +0x104, 0x16cda80's matrix at +0x64, the direction in the
+  frame's space at +0x170.
+- Up to 16 hint joints of the victim's model that the Prius names (+0x2f00, 32 bytes each: the name, joint or locator, the hint's CollisionNudge).
+- The 6 x 6 joints (216-byte blocks from +0xe50, 88-byte collision records from +0x1e8): u = (2.5 - row) x 0.4 and v = (column - 2.5) x 0.4 (-1 .. 1), each
+  sign(x) x powf(|x|, JointSkew +0x1a8) clamped to -1 .. 1, times IdealLength (+0x1a4) x 0.5 along the frame's two in-plane rows; the joint's ideal place; its ray
+  direction = normalize(ideal - eye) with the **eye = C + 10 x direction** (.rdata 0x52f9bec); its nudge = +0x1ac + (+0x1b0 - +0x1ac) x max(|u|, |v|) (the two
+  Prius nudges; which is which is taken from their names: the centre's at the middle, the outer one at the rim); its state reset.
+- So the blanket is a square across the direction, seen from ten metres up it, and each joint is thrown along its ray onto what is there. For the downed victim the
+  direction is the bot's forward (0x3ee560, SpawnOrientationType 0), which for a ragdolled bot on its back points up: the net comes down over body and ground,
+  as the take shows.
+- Then per frame 0x16ce770 reads the joints' collision results (36 queries and the centre's; hits on bots other than the victim and on some entity classes are
+  passed over; the hit's entity, point, normal and the surface's joint kept) and 0x16ced50 (1,880 lines) moves the joints (states 1 / 2, neighbours within the grid,
+  joints tied to the body joint or surface they hit, MaxDistFromIdealInitial / Stretch). **Still not ported.**
+
+**The wall [exe]**: BotStateWallStuck (vtable 0x5303ac0) vf12 **0x897d60**, once (when its byte +0xf4 is 1 or its time +0xe4 has reached +0x1d0): 0x16cd010(bot,
+attacker +0xa8, the bot's bounds centre in the world, the state's direction +0x1a0, the wall's entity and joint, Coverage = state +0xd8) -> the same 0x16cd110. So
+the web-to-wall's webbing **is the same WebBlanket component**, the wall given as the surface entity (blanket +0x5c / +0x198). The web shot's impact (ShotWebFX vf27
+0x1690240) and a grenade's (0x166e890) reach 0x16cd0a0 too.
+
+**The end [exe]**: 0x16ca970 removes the actor when its victim is gone, and counts the dissolve (+0x1d4 from DissolveTime +0x1d8, the material's
+`Dissolve_FromCenter`) down to the actor's end. The dissolve is started by 0x16cd5d0(blanket, kill decal, unstick bots), which frees the stuck bots and sends
+WebBlanketDissolveEvent; its callers are the handler 0x16cdc70 (registered on the victim at the spawn), 0x16d1380, 0x7805f0, 0x7817e0 and 0xae2800. What makes them
+call (the body's removal, a detach, an inconspicuous response) is **not traced**. There is no fixed lifetime in the component.
+
+**Hosted now** (`webblanket.{h,cpp}`): the layout above as read (frame by the ported BasisFromUpRef, skewed grid, eye, rays, nudges). **Ours**: what the rays hit
+(World::ray for the world; a sphere of CollisionRadius swept on spheres along GTA's bones for the body; no joint states or stretch limits), the direction up for a
+downed ped (GTA's ped matrix has only a heading), a 2 cm lift against depth fighting, the life (while the ped exists, 60 s at most, two blankets at a time, then
+the Prius' dissolve), the timing (the move's clock; the wall's at the pin). The web-to-wall's blanket is hosted through the same code (HostWebShooter records the
+pin, Ported hands it on; enemy.cpp is not touched).
+**Drawn** (WebMesh::buildBlanket): the install's sheet, skin and shape texture; ours: 36 pieces a triangle (2.3 cm on the 2.75 m blanket), a piece kept from 12 %
+cover, alpha 4 x cover up to the web's 0.66, every piece wound to face the eye so both of the sheet's layers draw (the second layer is the same net turned: twelve
+spokes), unlit white. An offline picture of the pieces from a camera like the take's (3 m away, 1.1 m up) shows a dense white twelve-spoked net with jagged strands.
 
 ### 10.3 Kill_v6's prop webs **[install; not hosted]**
 
