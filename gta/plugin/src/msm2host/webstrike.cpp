@@ -754,8 +754,11 @@ struct HostWebStrike::Impl final : wl::LineEngine {
             o.yankReq = true;
             return true;
         }
+        // OURS: no strike at a dead ped. The plugin's one-hit rule makes the line's packet the final blow when no yank follows (WebStrikeHooks::hit) and the bot host
+        // gives a dead ped back to GTA at once (HostEnemies::frame), so the strike's melee move would lose its guest; MSM2's line packet never kills.
         bool TmVf4f0(uint64_t t) override {
             if (yank(t)) return true;
+            if (!ActorAlive(t)) return false;
             TsfTm e(o);
             const st::TraversalStrikeIds ids{0, 0};
             return st::TransitionTraversalStrike(t, ids, e);
@@ -763,7 +766,16 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         bool TmVf268(uint64_t t, uint32_t, uint8_t, bool, uint32_t) override { return yank(t); }
         bool TmVf168(const uint8_t q[0x90]) override { return o.melee(q); }
         bool TmVf1a0() override { return false; }
-        bool TmVf4e8(uint64_t) override { return false; }  // HeroStateWebRushToMelee (the ground strike): not hosted
+        // HTM +0x4e8 0x11225d0 (the web strike pick's ground strike): the picker's query (2, 3, target, 0x20), then HTM +0x198 0x110a0c0 on it: HeroStateWebRushToMelee, or
+        // its follow move at once within the intro's reach. The query the global 0x99ea230 holds for this target (0x14748d0; bot code writes it, 0x8451b0) is none here.
+        bool TmVf4e8(uint64_t t) override {
+            if (!ActorAlive(t)) return false;  // OURS, as TM +0x4f0's
+            st::WamAttack q;
+            o.wam().queryTarget(q, 2, 3, t, 0x20);
+            TsfTm e(o);
+            const st::TraversalStrikeIds ids{0, 0};
+            return st::TransitionWebRushToMelee(reinterpret_cast<const uint8_t*>(&q), ids, e);
+        }
         bool TmVf2f8(uint32_t, const uint32_t*) override { return false; }
         bool TmVfC8() override { return false; }
         bool TmVfF8() override { return false; }
