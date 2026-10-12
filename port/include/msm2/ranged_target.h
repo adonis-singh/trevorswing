@@ -176,6 +176,8 @@ struct Engine {
   virtual float UnscaledClock() { Unanswered(); }                                         // 0x34588b0
   virtual double ClockB() { Unanswered(); }                                               // the global double at 0x14c10e6f8
   virtual double ActorClock(uint64_t /*actor*/) { Unanswered(); }                         // 0x28a5340: the actor's own clock
+  // ---- the view (0x10e5140)
+  virtual float NamedFloat(uint64_t /*holder*/, uint32_t /*hash*/) { Unanswered(); }  // 0x348a6b0's two lookups (0x1429e1050 / 0x1429de7d0) in [[holder + 0x50]]: the value of that name, 0 without
   virtual PoseEntry TableEntry40() { Unanswered(); }                                  // 0x2ce9b60(0x14c0bd340, out, 40): 12 bytes
 };
 
@@ -336,6 +338,13 @@ void GatherHero(uint8_t* processor, Engine& engine);
 // 0x10e3bd0: stage 3: the move stick: magnitude / angle -> hold timer (+0x9fe0) -> held direction (+0xa008), recent-press bits (+0xa064), the direction to the held target
 // (+0xa04c), the turned directions (+0xa028 stick, +0xa034 hero forward, +0xa040 velocity) and the latched velocity direction (+0xa000 .. +0xa060).
 void StickStage(uint8_t* processor, Engine& engine);
+// 0x10e5140: stage 4: the camera view (see view.cpp): the tilted up vector (+0xa0e8), the screen-point look direction and its aim point (+0xa0b8 .. +0xa0cc), the hero-side
+// points (+0xa0dc ..), the smoothed view basis (+0xa074 .. +0xa098) and the head clearance (+0xa0b4). Null camera (+0x9eb8): nothing.
+void ViewStage(uint8_t* processor, Engine& engine);
+// 0x30d4650: the closest approach of the segment p0 -> p1 to the line through `q` along `d`: writes the point and returns the parameter (clamped to 0 .. 1).
+float ClosestOnSegment(Vec3* out, const Vec3& p0, const Vec3& p1, const Vec3& q, const Vec3& d);
+// 0x55a600: the unit vector of `v` (robustly scaled) and its length; a vector without length comes back as it is with length 0.
+Vec3 NormalizeLength(const Vec3& v, float* length);
 // 0x10e80e0: stage 1b (`dt` is the pipeline's float): the pick types' range limits (+0xa0f8 .. +0xa190, from the selection config, or the processor's debug copies with
 // +0xa1e0), their aim-mode widening, and the countdown timers (+0xfff8 .. +0x10008) with the bits they set in the word at +0xa194.
 void LimitStage(uint8_t* processor, float dt, Engine& engine);
