@@ -75,7 +75,6 @@ struct WebBlanketSheet {
     int ped = 0;
 };
 
-constexpr float kBlanketSeconds = 60.0f, kSettleSeconds = 1.0f;
 
 class HostWebBlankets {
 public:

@@ -157,11 +157,43 @@ void Setup(Blanket& b, const SetupIn& in) {
   b.flags |= kSetUp;
 }
 
-// 0x16cbd70's timers (cbe0c..cbe68)
-void Tick(Blanket& b, float dt) {
+// 0x16cbd70 without a surface entity
+void Follow(Blanket& b, float dt, const Vec3* victim) {
   b.flags2 &= uint8_t(~1);
   b.retry = RunDown(b.retry, dt);
+  // cbe38..cbf62: while `follow` runs the frame is at the victim's centre.
+  const bool running = b.follow > dt || !(dt >= 0.0f);
   b.follow = RunDown(b.follow, dt);
+  const bool moved = running && victim;
+  if (moved) b.frame.r[3] = {victim->x, victim->y, victim->z, 1.0f};
+  b.direction = Rotated(b.localDirection, b.frame);
+  if (!moved) return;
+  // cc19f..cc550: every joint's ideal place with the frame, its ray again by the ray it is at, and its query asked again.
+  const sf cx = b.frame.r[3].x, cy = b.frame.r[3].y, cz = b.frame.r[3].z;
+  const sf nx = b.direction.x, ny = b.direction.y, nz = b.direction.z;
+  const sf ex = sf(kEye) * nx + cx, ey = sf(kEye) * ny + cy, ez = sf(kEye) * nz + cz;
+  for (int k = 0; k < kJoints; ++k) {
+    Joint& j = b.joints[k];
+    Query& q = b.queries[k];
+    j.ideal = Moved(j.local, b.frame);
+    sf x, y, z;
+    bool turn = true;
+    if (q.tries == 0) {
+      x = sf(j.ideal.x) - ex, y = sf(j.ideal.y) - ey, z = sf(j.ideal.z) - ez;
+    } else {
+      x = cx - j.ideal.x, y = cy - j.ideal.y, z = cz - j.ideal.z;
+      if (q.tries == 1) {
+        const sf along = (x * nx + y * ny) + z * nz;
+        x = x - along * nx, y = y - along * ny, z = z - along * nz;
+      }
+      turn = (y * y + x * x) + z * z > sf(kMoved);
+    }
+    if (turn) {
+      Unit(x, y, z);
+      j.ray = {float(x), float(y), float(z)};
+    }
+    q.flags |= kAsked, b.flags |= kReissue;
+  }
 }
 
 // 0x16cb860

@@ -449,9 +449,11 @@ int main(int argc, char** argv) {
         } floor;
         const msm2::assets::Archives archives(argv[3]);
         HostWebBlankets blankets(archives);
-        blankets.setGuest(msm2::assets::NameHash("React_Stealth_Kill_v3"), 1);
-        blankets.frame(true, 3.0f, 1.0f / 60.0f, {2.0f, 0.0f, 0.0f}, floor);
-        check(blankets.sheets().size() == 1, "a blanket at 3.0 s of Stealth_Kill_v3", "web blanket", int(blankets.sheets().size()));
+        // Thrown straight down (a wall blanket's direction is its surface's normal), so that every joint's ray meets the floor and the sheet lies flat;
+        // 14 frames on (0.23 s) the joints have flown to their places and the blanket, with no joint on a body, has not yet begun to dissolve.
+        blankets.wall(1, {0.0f, 1.0f, 0.0f}, {2.0f, 0.0f, 0.0f}, floor);
+        for (int fr = 0; fr < 14; ++fr) blankets.frame(false, 0.0f, 1.0f / 60.0f, {2.0f, 0.0f, 0.0f}, floor);
+        check(blankets.sheets().size() == 1, "a blanket thrown onto the floor", "web blanket", int(blankets.sheets().size()));
         if (blankets.sheets().size() == 1) {
             const Mat4 above{{{1, 0, 0, 0}, {0, 0, -1, 0}, {0, -1, 0, 0}, {0, 6, 0, 1}}};  // looking down from 6 m
             const WebView view = MakeWebView(above, 50.0f, 16.0f / 9.0f);
@@ -459,12 +461,13 @@ int main(int argc, char** argv) {
             std::vector<WebPart> parts;
             const WebLineBuilt line = mesh.buildBlanket(blankets.sheets()[0], 0, view, tris, parts);
             // The sheet's 1,600 triangles in 36 pieces each; the net covers under a tenth of the texture, a piece is kept from 12 % cover on.
-            float area = 0.0f, reach = 0.0f, lowest = 1e9f, highest = -1e9f, alpha = 0.0f;
+            float area = 0.0f, reach = 0.0f, lowest = 1e9f, highest = -1e9f, alpha = 0.0f, longest = 0.0f;
             for (const WebTri& t : tris) {
-                const Vec3 a = toMsm2(t.a), ab = toMsm2(t.b) - a, ac = toMsm2(t.c) - a;
+                const Vec3 a = toMsm2(t.a), ab = toMsm2(t.b) - a, ac = toMsm2(t.c) - a, bc = ac - ab;
                 const Vec3 n{ab.y * ac.z - ab.z * ac.y, ab.z * ac.x - ab.x * ac.z, ab.x * ac.y - ab.y * ac.x};
                 area += 0.5f * std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
                 alpha += 1.0f - t.dissolve;
+                for (const Vec3& e : {ab, ac, bc}) longest = std::max(longest, std::sqrt(e.x * e.x + e.y * e.y + e.z * e.z));
                 for (const GVec& g : {t.a, t.b, t.c}) {
                     const Vec3 p = toMsm2(g);
                     reach = std::max({reach, std::fabs(p.x), std::fabs(p.z)});
@@ -475,11 +478,12 @@ int main(int argc, char** argv) {
             check(line.kind == -2 && parts.size() == 1 && tris.size() == line.tubeTris && tris.size() > 3000 && tris.size() < 30000, "the net's pieces, a part of the sheet's 57,600", "web blanket",
                   int(tris.size()));
             check(area > 0.04f * whole && area < 0.45f * whole, "the pieces kept are a part of the sheet's area", "web blanket", int(1000.0f * area / whole));
-            // On the floor plus OuterJointNudge (0.01); at most CenterJointNudge (0.075, over the victim's centre) and the sheet's own bulge (0.037 x 2.75) higher.
-            check(reach <= 1.376f && lowest >= 0.01f - 1e-4f && highest <= 0.01f + 0.075f + 0.037f * 2.75f + 1e-3f, "the pieces lie within the blanket's square on the floor", "web blanket",
+            // On the floor and up to CenterJointNudge (0.075) and the sheet's own relief (0.037 m, its joints' matrices are not scaled) over it; no piece is
+            // torn: the model's joint r<j>_c<i> has the component's joint (i, j) (0x16ca510's name table), with the two exchanged the longest edge is 0.060 m.
+            check(reach <= 1.376f && lowest >= 0.0f && highest <= 0.075f + 0.037f + 1e-3f && longest < 0.05f, "the pieces lie within the blanket's square on the floor, none torn", "web blanket",
                   int(reach * 1000.0f));
-            std::printf("web blanket: %zu of 57600 pieces drawn, %.1f %% of the sheet's area, mean alpha %.2f of the web's, within %.3f m of the centre, %.3f .. %.3f m over the floor\n", tris.size(),
-                        100.0f * area / whole, tris.empty() ? 0.0f : alpha / float(tris.size()), reach, lowest, highest);
+            std::printf("web blanket: %zu of 57600 pieces drawn, %.1f %% of the sheet's area, mean alpha %.2f of the web's, within %.3f m of the centre, %.3f .. %.3f m over the floor, longest edge %.3f m\n", tris.size(),
+                        100.0f * area / whole, tris.empty() ? 0.0f : alpha / float(tris.size()), reach, lowest, highest, longest);
         }
     }
     std::printf(g_fail ? "FAIL %d of %d checks\n" : "PASS %d checks\n", g_fail ? g_fail : g_checks, g_checks);

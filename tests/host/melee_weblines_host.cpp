@@ -490,7 +490,7 @@ void CineChecks(const msm2::assets::Archives& archives) {
 // A victim on a flat floor at height 2: lying (his chest 0.25 m above the floor, the body along his actor's side axis, which is turned 0.6 rad), or
 // standing 0.165 m in front of a wall (the plane z = 6, facing -z) for the web-to-wall.
 struct Victim final : WebBlanketWorld {
-    bool there = true, standing = false;
+    bool there = true, standing = false, bones = true;
     Vec3 at{5.0f, 2.0f, 3.0f};
     const float yaw = 0.6f;
     Vec3 along(float side, float up) const {
@@ -503,7 +503,7 @@ struct Victim final : WebBlanketWorld {
         return true;
     }
     bool bone(int ped, uint32_t locator, Vec3* pos) override {
-        if (!there || ped != 7) return false;
+        if (!there || !bones || ped != 7) return false;
         const struct {
             const char* name;
             float side;
@@ -567,59 +567,77 @@ void BlanketChecks(const msm2::assets::Archives& archives) {
             if (s.model->joints[i].name == name) return PosOf(s.joints[i]);
         return Vec3{};
     };
-    // Stealth_Kill_v3 (MSM2's take): the layout, the settling, the life.
+    const auto grid = [&](const WebBlanketSheet& s) {
+        std::vector<Vec3> at;
+        for (int r = 1; r <= 6; ++r)
+            for (int c = 1; c <= 6; ++c) at.push_back(jointOf(s, ("r" + std::to_string(r) + "_c" + std::to_string(c)).c_str()));
+        return at;
+    };
+    // Stealth_Kill_v3 (MSM2's take): the flight, where the net lies, the body followed, the life.
     HostWebBlankets b(archives);
     Victim ped;
     b.setGuest(msm2::assets::NameHash("React_Stealth_Kill_v3"), 7);
     for (int fr = 0; fr <= FrameOf(2.514f); ++fr) b.frame(true, float(fr) * kDt, kDt, heroAt, ped);
     Check(b.sheets().size() == 1 && b.sheets()[0].joints.size() == 37 && b.sheets()[0].model && b.sheets()[0].mask && b.sheets()[0].mask->size == 512 && b.sheets()[0].dissolve == 0.0f,
           "one blanket: the model's 37 joints and the shape texture's 512 x 512 net");
+    const Vec3 chest = ped.along(0.0f, 0.25f);
     if (b.sheets().size() == 1) {
-        const WebBlanketSheet& s = b.sheets()[0];
-        // The corners: half IdealLength (2.75 m) each way from the chest in the sheet's plane at the chest's height, thrown onto the floor from the eye
-        // 10 m above the chest (so 10.25 / 10 farther out), OuterJointNudge (0.01) and the host's lift (0.02) above it.
-        const Vec3 centre = ped.along(0.0f, 0.0f);
-        float cornerWorst = 0.0f, floorWorst = 0.0f;
-        for (const char* corner : {"r1_c1", "r1_c6", "r6_c1", "r6_c6"}) {
-            const Vec3 at = jointOf(s, corner);
-            cornerWorst = std::max(cornerWorst, std::fabs(std::hypot(at.x - centre.x, at.z - centre.z) - 1.375f * std::sqrt(2.0f) * 1.025f));
-            floorWorst = std::max(floorWorst, std::fabs(at.y - 2.03f));
+        // 0x3ee560: the spawn point is 1 m from the chest towards the hero; every joint starts there (0x16cdc90) and flies to its place (0x16ced50).
+        const Vec3 to{heroAt.x - chest.x, heroAt.y - chest.y, heroAt.z - chest.z};
+        const float away = std::sqrt(to.x * to.x + to.y * to.y + to.z * to.z);
+        const Vec3 spawn{chest.x + to.x / away, chest.y + to.y / away, chest.z + to.z / away};
+        float startWorst = 0.0f;
+        for (const Vec3& at : grid(b.sheets()[0])) startWorst = std::max(startWorst, std::hypot(at.x - spawn.x, at.y - spawn.y, at.z - spawn.z));
+        for (int fr = 0; fr < 90; ++fr) b.frame(false, 0.0f, kDt, heroAt, ped);
+        // The victim's forward is level, so the first rays run along the floor and meet little; the second and third rays (0.175 s on) bring the joints
+        // in onto the body (spheres of 0.17 m about the spine 0.25 m over the floor) and the floor beside it: a net about the body, not a square.
+        const std::vector<Vec3> at = grid(b.sheets()[0]);
+        int onFloor = 0, onTop = 0, apart = 0;
+        float low = 1e9f, high = -1e9f, reach = 0.0f;
+        for (size_t i = 0; i < at.size(); ++i) {
+            low = std::min(low, at[i].y - 2.0f), high = std::max(high, at[i].y - 2.0f);
+            reach = std::max(reach, std::hypot(at[i].x - chest.x, at[i].z - chest.z));
+            onFloor += at[i].y - 2.0f < 0.05f, onTop += at[i].y - 2.0f > 0.3f;
+            bool alone = true;
+            for (size_t j = 0; j < i; ++j) alone = alone && std::hypot(at[i].x - at[j].x, at[i].y - at[j].y, at[i].z - at[j].z) > 0.02f;
+            apart += alone;
         }
-        // The sheet is turned by the shot: its second axis runs from the hero's side to the victim (here +x).
-        const Vec3 across{jointOf(s, "r6_c1").x - jointOf(s, "r1_c1").x, 0.0f, jointOf(s, "r6_c1").z - jointOf(s, "r1_c1").z};
-        Check(cornerWorst <= 2e-3f && floorWorst <= 1e-3f && std::fabs(std::fabs(across.x) - 2.75f * 1.025f) < 5e-3f && std::fabs(across.z) < 5e-3f,
-              "the corners: 2.75 m apart (thrown from the eye: x 1.025) along the shot's direction, on the floor plus 0.03 (worst " + std::to_string(cornerWorst) + ", " + std::to_string(floorWorst) +
-                  " m)");
-        // The four middle joints come down on the body (the chest's spheres, 0.17 m, reach 0.42 m above the floor), not on the floor.
-        float middleLow = 1e9f, middleHigh = 0.0f;
-        for (const char* middle : {"r3_c3", "r3_c4", "r4_c3", "r4_c4"}) {
-            const Vec3 at = jointOf(s, middle);
-            middleLow = std::min(middleLow, at.y - 2.0f);
-            middleHigh = std::max(middleHigh, at.y - 2.0f);
+        Check(startWorst < 1e-4f && low > -0.08f && high < 0.42f + 0.08f && reach < 1.0f && onFloor >= 2 && onTop >= 8 && apart >= 30,
+              "the net flies from the spawn point (worst " + std::to_string(startWorst) + " m) and lies about the body: " + std::to_string(apart) + " places, " + std::to_string(onTop) +
+                  " on the body's top, " + std::to_string(onFloor) + " at the floor, " + std::to_string(low) + " .. " + std::to_string(high) + " m over it, within " + std::to_string(reach) +
+                  " m of the chest");
+        // A joint lies on what its ray met: the body's move takes the joints on it along, the floor's stay.
+        ped.at.x += 0.2f;
+        for (int fr = 0; fr < 60; ++fr) b.frame(false, 0.0f, kDt, heroAt, ped);
+        const std::vector<Vec3> after = grid(b.sheets()[0]);
+        int moved = 0, stayed = 0, other = 0;
+        for (size_t i = 0; i < at.size(); ++i) {
+            const float d = std::hypot(after[i].x - at[i].x - 0.2f, after[i].y - at[i].y, after[i].z - at[i].z), d0 = std::hypot(after[i].x - at[i].x, after[i].y - at[i].y, after[i].z - at[i].z);
+            (d < 2e-3f ? moved : d0 < 2e-3f ? stayed : other)++;
         }
-        Check(middleLow > 0.2f && middleHigh < 0.42f + 0.075f + 0.02f + 1e-3f,
-              "the middle joints lie on the body (" + std::to_string(middleLow) + " .. " + std::to_string(middleHigh) + " m over the floor)");
+        Check(moved >= 20 && moved + stayed == 36 && other == 0,
+              "the body moves 0.2 m: the " + std::to_string(moved) + " joints on it go along, the " + std::to_string(stayed) + " on the floor stay");
     }
-    // The move ends; the body shifts within the settling second and the blanket follows, later it does not.
-    const Vec3 before = jointOf(b.sheets()[0], "r1_c1");
-    ped.at.x += 0.2f;  // along the shot, so the sheet is not turned
-    for (int fr = 0; fr < 60; ++fr) b.frame(false, 0.0f, kDt, heroAt, ped);
-    const Vec3 settled = b.sheets().size() == 1 ? jointOf(b.sheets()[0], "r1_c1") : Vec3{};
-    ped.at.x += 0.2f;
-    for (int fr = 0; fr < 30; ++fr) b.frame(false, 0.0f, kDt, heroAt, ped);
-    const Vec3 later = b.sheets().size() == 1 ? jointOf(b.sheets()[0], "r1_c1") : Vec3{};
-    Check(Near(settled.x - before.x, 0.2f, 1e-3f) && later.x == settled.x, "the blanket stays after the move; it follows the body for the first second and then lies still");
-    int lastWhole = -1, lastSeen = -1;
-    for (int fr = 0; fr < int(62.0f / kDt); ++fr) {
-        b.frame(false, 0.0f, kDt, heroAt, ped);
-        if (b.sheets().empty()) continue;
-        lastSeen = fr;
-        if (b.sheets()[0].dissolve == 0.0f) lastWhole = fr;
+    // No timer ends it: whole a minute on.
+    for (int fr = 0; fr < int(62.0f / kDt); ++fr) b.frame(false, 0.0f, kDt, heroAt, ped);
+    Check(b.sheets().size() == 1 && b.sheets()[0].dissolve == 0.0f, "the blanket lies whole 62 s on (while its victim is there and joints of it lie on him)");
+    {
+        // 0x16ced50's end: with every ray answered (0.25 s) and no joint on the victim, the blanket dissolves over DissolveTime (0.5 s).
+        HostWebBlankets missed(archives);
+        Victim bare;
+        bare.bones = false;
+        missed.wall(7, {0.0f, 1.0f, 0.0f}, heroAt, bare);
+        int lastWhole = -1, lastSeen = -1;
+        for (int fr = 0; fr < 120; ++fr) {
+            missed.frame(false, 0.0f, kDt, heroAt, bare);
+            if (missed.sheets().empty()) continue;
+            lastSeen = fr;
+            if (missed.sheets()[0].dissolve == 0.0f) lastWhole = fr;
+        }
+        const float whole = float(lastWhole + 1) * kDt, seen = float(lastSeen + 1) * kDt;
+        Check(std::fabs(whole - 0.25f) < 0.04f && std::fabs(seen - 0.75f) < 0.04f,
+              "a blanket none of whose joints lies on its victim is whole for " + std::to_string(whole) + " s and gone after " + std::to_string(seen) + " s");
     }
-    // 91 frames gone by here: whole to kBlanketSeconds of age, then the main actor's DissolveTime (the Prius' default 0.5 s).
-    const float whole = float(lastWhole + 91 + 1) * kDt, seen2 = float(lastSeen + 91 + 1) * kDt;
-    Check(std::fabs(whole - kBlanketSeconds) < 0.05f && std::fabs(seen2 - (kBlanketSeconds + 0.5f)) < 0.05f,
-          "the blanket is whole for " + std::to_string(whole) + " s and gone " + std::to_string(seen2) + " s after its start (while its victim is there)");
     {
         HostWebBlankets none(archives);
         Victim gone;
@@ -646,18 +664,19 @@ void BlanketChecks(const msm2::assets::Archives& archives) {
         pinned.standing = true;
         pinned.at = {5.0f, 2.0f, 6.0f - 0.165f};
         w.wall(7, {0.0f, 0.0f, -1.0f}, {5.0f, 2.0f, 2.0f}, pinned);
-        w.frame(false, 0.0f, kDt, {5.0f, 2.0f, 2.0f}, pinned);
+        for (int fr = 0; fr < 90; ++fr) w.frame(false, 0.0f, kDt, {5.0f, 2.0f, 2.0f}, pinned);
         bool ok = w.sheets().size() == 1;
         float wallWorst = 0.0f, bodyOut = 0.0f;
         if (ok) {
-            // The rim's joints lie on the wall (z = 6) plus OuterJointNudge and the lift, or on the floor below the ped; the middle ones stand off it on the body.
+            // The rim's joints lie on the wall (z = 6) less OuterJointNudge (0.01) along their rays, or on the floor below the ped (the rays are nearly
+            // level, so the nudge lifts little); the middle ones stand off the wall on the body.
             for (const char* corner : {"r1_c1", "r1_c6", "r6_c1", "r6_c6"}) {
                 const Vec3 at = jointOf(w.sheets()[0], corner);
-                wallWorst = std::max(wallWorst, std::min(std::fabs(at.z - (6.0f - 0.03f)), std::fabs(at.y - 2.03f)));
+                wallWorst = std::max(wallWorst, std::min(std::fabs(at.z - (6.0f - 0.01f)), std::fabs(at.y - 2.0f)));
             }
             for (const char* middle : {"r3_c3", "r3_c4", "r4_c3", "r4_c4"}) bodyOut = std::max(bodyOut, 6.0f - jointOf(w.sheets()[0], middle).z);
         }
-        Check(ok && wallWorst <= 2e-3f && bodyOut > 0.25f && bodyOut < 0.6f,
+        Check(ok && wallWorst <= 3e-3f && bodyOut > 0.25f && bodyOut < 0.6f,
               "the web-to-wall: the blanket's corners on the wall or the floor at its foot (worst " + std::to_string(wallWorst) + " m), its middle on the pinned body " + std::to_string(bodyOut) +
                   " m off the wall");
     }

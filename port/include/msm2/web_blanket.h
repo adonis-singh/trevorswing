@@ -168,8 +168,11 @@ struct Env {
   virtual void touched(uint32_t /*id*/) {}
 };
 
-// 0x16cbd70's timers: `retry` and `follow` run down. Its moving of the frame with the surface entity (and the joints' ideal places with it) is not ported.
-void Tick(Blanket& b, float dt);
+// 0x16cbd70 for a blanket without a surface entity, as read from the disassembly (no oracle): `retry` and `follow` run down; while `follow` runs and the
+// victim is there the frame is moved to his centre (`victim`: the centre joint's place, else his bounds' centre; null without a victim) and every joint's
+// ideal place and ray go with it and are asked again. Not ported: the frame following a surface entity (component +0x5c) and the hints given to the
+// joints nearest to them (cc571..cc942), so no joint has a hint.
+void Follow(Blanket& b, float dt, const Vec3* victim);
 // 0x16cb860 (WebBlanket::AsyncIssueCollision): `reissue` runs down; every joint's sweep while it runs or the setup is new, afterwards those asked for.
 // Not ported: the centre's own sweep (query +0x2ca8), which finds the surface entity.
 void IssueCollision(Blanket& b, float dt, Env& env);
