@@ -262,8 +262,11 @@ def main() -> None:
                 live()
                 time.sleep(0.1)
                 continue
-            if pick not in calm:
-                pick = min(calm, key=lambda k: math.hypot(calm[k][0] - hx, calm[k][1] - hz))
+            level = {k: v for k, v in calm.items() if abs(v[4] - hy) <= 2.0}  # on the hero's level: no ledge between them
+            if level and pick not in level:
+                pick = min(level, key=lambda k: math.hypot(level[k][0] - hx, level[k][1] - hz))
+            elif pick not in calm:
+                pick = min(calm, key=lambda k: math.hypot(calm[k][0] - hx, calm[k][1] - hz) + 4 * abs(calm[k][4] - hy))
             x, z, fx, fz, y = calm[pick]
             n = math.hypot(fx, fz) or 1.0
             fx, fz = fx / n, fz / n
