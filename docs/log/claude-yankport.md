@@ -619,3 +619,19 @@ at the hero; a hand-back in the middle of the state drops it and a new whip can 
 6. The GtaWorld::disarmPed native sequence was compiled (build-mingw) but never run: the prop's model must be loaded (it is while the ped holds the weapon), the angular velocity of the prop and whether the removed weapon's object disappears are for the live check.
 7. HeroStateWebYankAndThrowDown, the perk component WebWhipPitchPerk (a perked pair of clips) and the air variants are not hosted.
 
+
+## Lead review of round eight (2026-10-12, light-compute mode: no game, no merge yet)
+Rebased on main 5f8eb6147 (head dbcc349e8 before this entry). Through tools/capped.sh, one at a time:
+state_web_yank_generic_virtuals_oracle 18,000,000 cases, 41,000,000 checks, 0 mismatches (116 s);
+state_web_yank_generic_replay 405 checks, 0 mismatches; state_web_yank_and_throw_run_replay 7,757 checks, 0;
+state_web_yank_and_throw_phase_replay 927 checks, 0; webwhip_host ok (host 129 frames, phases 2 then 4, 10 / 119 frames,
+the weapon taken at frame 0, one disarm call; take entry 6345: 125 frames, 9 / 116).
+Five lead mutants of port/state/web_yank_generic_virtuals.cpp against the oracle at 3,600,000 cases, all caught: the
+hit pause's left / right class bits swapped (21,594 mismatches), the kind mask of the hit test's event 0xfb -> 0xff
+(25,352), WebYankLinesReached n == 2 -> n >= 1 (32,633), the base update's component state 2 -> 1 (11,541), the
+event's y + quarter -> y - quarter (25,682).
+Not done by the lead, and why: no live run (the user's light mode: no games), so GtaWorld::disarmPed has never run and
+the state has never been entered from the pad; no merge (headcheck's full build waits for the same reason). The
+branch is ready to merge as far as the offline evidence goes.
+Before it is worth showing: the hero plays nothing during the whip (the four clip classes are not in the bake); a
+staging bake from this branch is running to see whether they bake (docs/log/claude-phase1.md "(25)").
