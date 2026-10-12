@@ -244,18 +244,19 @@ def main() -> None:
         live()
         return False
 
-    def sneak(timeout: float = 45.0):
+    def sneak(timeout: float = 70.0):
         """Walk to 1.8 m behind the nearest standing target that is not aware of the hero and face it (the ground stealth takedown's place:
         within 3.1 m, behind, docs/re/takedown.md). From the target's front the way goes round its side first. Returns the distance, or None."""
         end, pick = time.time() + timeout, None
+        best, since = 1e9, time.time()
         while time.time() < end:
             tail.poll()
             if not tail.hero or not tail.cam:
                 time.sleep(0.05)
                 continue
             hx, hy, hz = tail.hero[12:15]
-            calm = {k: (x, z, tail.facing[k][0], tail.facing[k][1]) for k, (frame, (x, y, z), up) in tail.targets.items()
-                    if k in tail.facing and not tail.facing[k][2] and tail.frame - frame <= 30 and up >= 0.8 and abs(y - hy) <= 2.5
+            calm = {k: (x, z, tail.facing[k][0], tail.facing[k][1], y) for k, (frame, (x, y, z), up) in tail.targets.items()
+                    if k in tail.facing and not tail.facing[k][2] and tail.frame - frame <= 30 and up >= 0.8
                     and 0.3 <= math.hypot(x - hx, z - hz) <= 150}
             if not calm:
                 live()
@@ -263,7 +264,7 @@ def main() -> None:
                 continue
             if pick not in calm:
                 pick = min(calm, key=lambda k: math.hypot(calm[k][0] - hx, calm[k][1] - hz))
-            x, z, fx, fz = calm[pick]
+            x, z, fx, fz, y = calm[pick]
             n = math.hypot(fx, fz) or 1.0
             fx, fz = fx / n, fz / n
             rx, rz = hx - x, hz - z  # the hero from the target
@@ -276,7 +277,7 @@ def main() -> None:
             else:
                 gx, gz = x - fx * 1.8, z - fz * 1.8
             dx, dz = gx - hx, gz - hz
-            if ahead <= 0.0 and abs(side) <= 1.0 and math.hypot(dx, dz) < 0.45:
+            if ahead <= 0.0 and abs(side) <= 1.0 and math.hypot(dx, dz) < 0.45 and abs(y - hy) <= 1.5:
                 tx, tz = x - hx, z - hz
                 lx, ly = -(tx * tail.cam[0] + tz * tail.cam[2]), tx * tail.cam[8] + tz * tail.cam[10]
                 k = 32000 / max(math.hypot(lx, ly), 1e-6) * 0.3
@@ -285,7 +286,22 @@ def main() -> None:
                 live()
                 return math.hypot(tx, tz)
             lx, ly = -(dx * tail.cam[0] + dz * tail.cam[2]), dx * tail.cam[8] + dz * tail.cam[10]
-            k = 32000 / max(math.hypot(lx, ly), 1e-6) * (0.9 if math.hypot(dx, dz) > 3.0 else 0.5)
+            d = math.hypot(dx, dz)
+            k = 32000 / max(math.hypot(lx, ly), 1e-6) * (1.0 if d > 10.0 else 0.9 if d > 3.0 else 0.5)
+            if tail.hero[5] < 0.5:  # on a wall: run up it, as approach() does
+                live(ly=32000, rt=255)
+                time.sleep(0.03)
+                best, since = d, time.time()
+                continue
+            if d < best - 0.3:
+                best, since = d, time.time()
+            elif time.time() - since > 1.5 and d > 3.0:
+                # not getting closer (the start perch, a fence, a kerb): a second of parkour at it, then a jump, as approach() does
+                live(rt=255, lx=lx * k, ly=ly * k)
+                time.sleep(1.0)
+                live(buttons=B["A"], lx=lx * k, ly=ly * k)
+                time.sleep(0.1)
+                best, since = d, time.time()
             live(lx=lx * k, ly=ly * k)
             time.sleep(0.03)
         live()
