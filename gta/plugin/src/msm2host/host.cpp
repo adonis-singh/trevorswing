@@ -536,12 +536,6 @@ void Host::tick() {
     websDrawn_ = false;
     applyInjection();
     cross_.frame();
-    if (const int carried = cross_.carried(); carried && ENTITY::DOES_ENTITY_EXIST(carried)) {
-        // STAND-IN for the web line of the web throw's vehicle (the state's line events are not drawn): a line from his right hand to it.
-        const Vector3 hand = PED::GET_PED_BONE_COORDS(PLAYER::PLAYER_PED_ID(), 57005, 0.0f, 0.0f, 0.0f);
-        const Vector3 to = ENTITY::GET_ENTITY_COORDS(carried, true);
-        GRAPHICS::DRAW_LINE(hand.x, hand.y, hand.z, to.x, to.y, to.z, 235, 235, 235, 255);
-    }
     Ped p = player();
     // GTA resets the pool at a respawn and a character switch: set again, full, while the mod has Trevor.
     if (!ENTITY::IS_ENTITY_DEAD(p, false)) {

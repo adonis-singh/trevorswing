@@ -1,0 +1,322 @@
+// The web throw's input paths through the whole traversal (msm2host::makePorted, as the plugin runs it) without a game: the hero standing on a flat floor facing +z,
+// an unarmed ped or a vehicle 5 .. 8 m ahead (a fake World), the real HostEnemies as the guests, the hero's real graph and the install. The pad is held as
+// gta/harness/combat_check.py --whip-rb and spin_check.py do live.
+//   webthrow_host <high_swings.tst> <anim graph dir> <MSM2 install> <react_hunter.twam>
+// Checked (docs/log/claude-yankport.md "Round twelve"; the request's rules are Ported's yank hook and ground hook, ours):
+//  - Y held with RB down from 0.15 s in, an unarmed ped: idle -> web_line_fire -> web_whip (HeroStateWebYankAndThrow on the ped, HostWebWhip::requestObject), not the
+//    kick throw; the ped is the bot host's, on the web, and is thrown once: one hit, released to the ragdoll. The state's web: a rope is held from the state's first
+//    frames to the release, its far end at the ped's pelvis, and none is held once the ped is thrown.
+//  - Y held alone at the same ped: web_line_fire -> synced_throw (the kick throw), no web_whip.
+//  - Y held, a vehicle in the camera's view and no ped: idle -> web_whip; the vehicle is taken once and thrown once; the clips' own web lines (left and right hand) are
+//    held on it and none after the throw.
+//  - Y tapped at the vehicle: the state starts and ends itself inside the hold; nothing is taken or thrown.
+//  - Y held with neither, and a vehicle in view with no button: nothing starts (the ground states ask the hook every frame; the press is what starts it).
+// When claude-rangedtarget's tests/host/webstrike_host.cpp is on main its rig (the same floor and peds) can take these scenarios; the line fire's length is not checked here.
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "enemy.h"
+#include "msm2/webline.h"
+#include "mxcsr.h"
+#include "ported.h"
+#include "swing_anim_graph.h"
+#include "traversal.h"
+#include "webropes.h"
+
+using namespace msm2host;
+
+namespace {
+
+int g_fails = 0;
+void Check(bool ok, const std::string& what) {
+    std::printf("%s  %s\n", ok ? "ok  " : "FAIL", what.c_str());
+    g_fails += !ok;
+}
+
+constexpr float kDt = 1.0f / 60.0f;
+const Mat4 kCamera = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 1.7f, -4, 1}}};
+constexpr int kPed = 7, kVehicle = 9;
+
+// The floor y = 0 with one ped and one vehicle on it.
+struct FloorWorld final : World {
+    bool hasPed = false, hasVehicle = false;
+    Mat4 pedM{{{-1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, -1, 0}, {0, 0, 5, 1}}};  // facing the hero at the origin
+    bool taken = false, released = false, ragdoll = false, dead = false;
+    int hits = 0;
+    std::vector<std::string> clips;
+    Carryable vehicle{Carryable::Kind::Vehicle, 2.3f, 0.7f, {0.0f, 0.7f, 8.0f}};
+    int carryTakes = 0, carryThrows = 0, carryDrops = 0, carryMoves = 0;
+    Vec3 thrown{};
+
+    struct Sink final : ClipSink {
+        FloorWorld* w;
+        explicit Sink(FloorWorld* world) : w(world) {}
+        void play(const char*, const char* clip, float, float, int, float) override {
+            if (w) w->clips.push_back(clip);
+        }
+        void playBlend(const std::string (&)[3], const std::string (&c)[3], const float (&)[3], const float (&)[3], float, float, int) override {
+            if (w && (w->clips.empty() || w->clips.back() != c[0])) w->clips.push_back(c[0]);
+        }
+        void setWeights(const float (&)[3]) override {}
+        void setTimes(const float (&)[3]) override {}
+        void setRate(float) override {}
+        void stop(float) override {}
+        bool load(const char*) override { return true; }
+    };
+    void peds(Vec3, float, std::vector<WorldPed>& out) override {
+        out.clear();
+        if (!hasPed || released) return;
+        WorldPed w;
+        w.entity = kPed;
+        w.m = pedM;
+        w.visible = true;
+        w.groundTime = 2.0f;
+        w.dead = w.ragdoll = dead;
+        w.health = dead ? 0.0f : 150.0f;
+        out.push_back(w);
+    }
+    void enemies(Vec3, float, std::vector<WorldEnemy>& out) override {
+        out.clear();
+        if (hasPed && !dead && !released) out.push_back({kPed, {pedM.r[3].x, pedM.r[3].y, pedM.r[3].z}, false, false});
+    }
+    void hitPed(const PedHit&) override { ++hits; }
+    void webImpact(int, const Vec3&) override {}
+    void webbed(int, const Vec3&, float) override {}
+    void takePed(int) override { taken = true; }
+    Mat4 pedMatrix(int) override { return pedM; }
+    bool pedBone(int, uint32_t, Vec3* pos) override {  // every locator: the neck's height
+        *pos = {pedM.r[3].x, pedM.r[3].y + 1.5f, pedM.r[3].z};
+        return true;
+    }
+    void placePed(int, const Mat4& m) override { pedM = m; }
+    std::unique_ptr<ClipSink> pedClips(int p) override { return std::make_unique<Sink>(p ? this : nullptr); }
+    bool pedDead(int) override { return dead; }
+    void releasePed(int, bool rag, const Vec3&) override { released = true, ragdoll = rag; }
+    void pedBotState(int, bool, uint32_t) override {}
+    void pedFight(int) override {}
+    int aimedVehicle(const Mat4&) override { return hasVehicle ? kVehicle : 0; }
+    Carryable carryable(int e) override {
+        if (e == kVehicle && hasVehicle) return vehicle;
+        if (e == kPed && hasPed && !dead) return {Carryable::Kind::Ped, 0.4f, 0.9f, {pedM.r[3].x, pedM.r[3].y, pedM.r[3].z}};
+        return {};
+    }
+    void carryTake(int) override { ++carryTakes; }
+    void carryMove(int, const Vec3& to, float, float) override { ++carryMoves, vehicle.pos = to; }
+    void carryThrow(int, const Vec3& v) override { ++carryThrows, thrown = v; }
+    void carryDrop(int) override { ++carryDrops; }
+    void gather(Vec3, float, std::vector<Volume>& out) override { out.clear(); }
+    bool ray(Vec3 a, Vec3 b, RayHit& hit) override { return sweep(a, b, 0.0f, hit); }
+    bool sweep(Vec3 a, Vec3 b, float r, RayHit& hit) override {
+        const float da = a.y - r, db = b.y - r;
+        if (!(da >= 0.0f) || !(db <= 0.0f) || da == db) return false;
+        const float t = da / (da - db);
+        hit = {};
+        hit.pos = {a.x + (b.x - a.x) * t, 0.0f, a.z + (b.z - a.z) * t};
+        hit.normal = {0, 1, 0};
+        hit.dist = t * std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y) + (b.z - a.z) * (b.z - a.z));
+        return true;
+    }
+    bool capsuleCast(Vec3 a, Vec3 b, float r, Vec3 move, RayHit& hit) override {
+        const Vec3 low = a.y < b.y ? a : b;
+        const float gap = low.y - r;
+        if (gap < -1e-5f || (gap > 0.0f ? !(move.y < -gap) : !(move.y < 0.0f))) return false;
+        const float s = gap > 0.0f ? gap / -move.y : 0.0f;
+        hit = {};
+        hit.pos = {low.x + move.x * s, 0.0f, low.z + move.z * s};
+        hit.normal = {0, 1, 0};
+        hit.dist = s * std::sqrt(move.x * move.x + move.y * move.y + move.z * move.z);
+        return true;
+    }
+    void overlap(Vec3 c, float r, std::vector<RayHit>& out) override {
+        out.clear();
+        if (!(c.y < r)) return;
+        RayHit h{};
+        h.pos = {c.x, 0.0f, c.z};
+        h.normal = {0, 1, 0};
+        h.dist = std::fmax(c.y, 0.0f);
+        out.push_back(h);
+    }
+    Mat4 entityTransform(int) override { return Mat4{}; }
+    void spheres(Vec3, float, std::vector<const tsvol::Record*>& out) override { out.clear(); }
+};
+
+struct Script {
+    int yFrames = 0;   // Y down for yFrames frames from frame 60
+    int rbAfter = -1;  // RB down with it from this many frames after Y (-1: never)
+    int frames = 600;
+};
+
+struct Result {
+    bool threw = false;
+    std::vector<std::pair<std::string, int>> states;  // each state and the frames spent in it, in order
+    int whipFrames = 0;       // frames in web_whip
+    int ropeFrames = 0;       // of them with a held rope
+    int firstRope = -1;       // the first web_whip frame with a held rope
+    int maxRopes = 0;         // held at once in web_whip
+    float worstFar = 0.0f;    // the largest distance of a held rope's far end from the target in web_whip: a vehicle's origin; a ped's body (beside its root's
+                              // vertical: the pelvis the web holds is 0.5 m under the root in the held pose and 0.95 m over it in its own spin classes)
+    int heldAfter = 0;        // held ropes in the last frame
+    std::string sequence() const {
+        std::string s;
+        for (const auto& [n, f] : states) s += (s.empty() ? "" : ", ") + n + " " + std::to_string(f);
+        return s;
+    }
+    bool after(const std::string& a, const std::string& b) const {
+        for (size_t i = 0; i + 1 < states.size(); ++i)
+            if (states[i].first == a && states[i + 1].first == b) return true;
+        return false;
+    }
+    int frames(const std::string& state) const {
+        int n = 0;
+        for (const auto& [s, f] : states) n += s == state ? f : 0;
+        return n;
+    }
+};
+
+Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
+    Result r;
+    GraphSwingAnim anim(argv[2], argv[3], "peter");
+    HostEnemies enemies(argv[2], argv[3], argv[4]);
+    auto traversal = makePorted(argv[1], anim);
+    traversal->setGuests(&enemies);
+    Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
+    seed.ground = true;
+    traversal->enter(seed, world);
+    Observed observed{seed.pos, seed.vel};
+    std::string last;
+    for (int f = 0; f < sc.frames; ++f) {
+        Pad pad;
+        if (f >= 60 && f < 60 + sc.yFrames) {
+            pad.buttons = Pad::Y;
+            if (sc.rbAfter >= 0 && f >= 60 + sc.rbAfter) pad.buttons |= Pad::RB;
+        }
+        Output out{};
+        try {
+            out = traversal->step(kDt, kDt, pad, observed, world);
+            enemies.frame(world, 0.0, kDt, out.enemy);
+        } catch (const std::exception& e) {
+            r.threw = true;
+            std::printf("      frame %d (state %s) threw: %s\n", f, last.c_str(), e.what());
+            break;
+        }
+        observed = {out.pos, out.vel};
+        if (last != out.state) {
+            last = out.state;
+            r.states.emplace_back(last, 0);
+        }
+        ++r.states.back().second;
+        if (!out.webs) continue;
+        // The host's rope update (Host::webFrame): the hands a little ahead of the hero's chest.
+        WebRopes::Hand hands[2];
+        for (int i = 0; i < 2; ++i) {
+            const Vec3 h{out.pos.x + (i ? 0.3f : -0.3f), out.pos.y + 0.4f, out.pos.z + 0.3f};
+            hands[i] = {h, h, h, h};
+        }
+        out.webs->update(hands, kDt);
+        int held = 0;
+        const bool whip = last == "web_whip";
+        out.webs->forEachLive([&](const msm2::webline::Rope& rope) {
+            if (rope.flags & 2) return;
+            ++held;
+            if (!whip) return;
+            const Vec3 t = world.hasVehicle ? world.vehicle.pos : Vec3{world.pedM.r[3].x, world.pedM.r[3].y, world.pedM.r[3].z};
+            const float dy = world.hasVehicle ? rope.far_world.y - t.y : std::fmax(std::fmax(rope.far_world.y - t.y - 1.0f, t.y - 0.55f - rope.far_world.y), 0.0f);
+            r.worstFar = std::max(r.worstFar, std::sqrt((rope.far_world.x - t.x) * (rope.far_world.x - t.x) + dy * dy + (rope.far_world.z - t.z) * (rope.far_world.z - t.z)));
+        });
+        if (whip) {
+            if (held && r.firstRope < 0) r.firstRope = r.whipFrames;
+            r.ropeFrames += held > 0;
+            r.maxRopes = std::max(r.maxRopes, held);
+            ++r.whipFrames;
+        }
+        r.heldAfter = held;
+    }
+    return r;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 5) {
+        std::fprintf(stderr, "usage: webthrow_host <high_swings.tst> <anim graph dir> <MSM2 install> <react_hunter.twam>\n");
+        return 2;
+    }
+    GameMxcsr game;
+    const auto show = [](const char* what, const Result& r, const FloorWorld& w) {
+        std::printf("      %s: %s\n        web_whip %d frames, a held rope in %d of them (first in frame %d, most %d at once, far end within %.2f m of the target), held at the end %d; "
+                    "ped hits %d, taken %d, released %d (ragdoll %d); vehicle taken %d, moved %d, thrown %d, dropped %d\n",
+                    what, r.sequence().c_str(), r.whipFrames, r.ropeFrames, r.firstRope, r.maxRopes, r.worstFar, r.heldAfter, w.hits, int(w.taken), int(w.released), int(w.ragdoll),
+                    w.carryTakes, w.carryMoves, w.carryThrows, w.carryDrops);
+    };
+    {  // 1. Y held, RB down with it from 0.15 s in, an unarmed ped: the web throw.
+        FloorWorld w;
+        w.hasPed = true;
+        const Result r = Run(argv, w, {300, 9, 620});
+        show("Y held 5 s with RB from 0.15 s, unarmed ped 5 m ahead", r, w);
+        std::printf("        the ped showed");
+        for (const std::string& c : w.clips) std::printf(" %s", c.c_str());
+        std::printf("\n");
+        Check(!r.threw, "Y + RB, unarmed: no exception");
+        Check(r.after("idle", "web_line_fire") && r.after("web_line_fire", "web_whip"), "Y + RB, unarmed: the line fire's yank is the web throw (web_whip)");
+        Check(r.frames("synced_throw") == 0, "Y + RB, unarmed: not the kick throw");
+        Check(w.taken && w.released && w.ragdoll && w.hits == 1, "Y + RB, unarmed: the ped is taken onto the web and thrown once: one hit, the ragdoll");
+        Check(!w.clips.empty(), "Y + RB, unarmed: the carried ped is posed (its class of the hero's clip, or the held pose)");
+        Check(r.firstRope >= 0 && r.firstRope <= 3, "Y + RB, unarmed: the web is on the ped from the state's first frames: " + std::to_string(r.firstRope));
+        Check(r.ropeFrames > 80, "Y + RB, unarmed: the web is held through the yank and the spin: " + std::to_string(r.ropeFrames) + " frames");
+        Check(r.worstFar < 0.3f, "Y + RB, unarmed: the web ends on the ped (its pelvis)");
+        Check(r.heldAfter == 0, "Y + RB, unarmed: no web is held once the ped is thrown");
+        Check(!r.states.empty() && r.states.back().first == "idle", "Y + RB, unarmed: back in the ground idle");
+    }
+    {  // 2. Y held alone: the kick throw.
+        FloorWorld w;
+        w.hasPed = true;
+        const Result r = Run(argv, w, {96, -1, 420});
+        show("Y held 1.6 s, unarmed ped 5 m ahead", r, w);
+        Check(!r.threw, "Y alone, unarmed: no exception");
+        Check(r.after("web_line_fire", "synced_throw") && r.whipFrames == 0, "Y alone, unarmed: the kick throw, no web throw");
+    }
+    {  // 3. Y held, a vehicle in view, no ped: the web throw of the vehicle.
+        FloorWorld w;
+        w.hasVehicle = true;
+        const Result r = Run(argv, w, {300, -1, 620});
+        show("Y held 5 s, a vehicle 8 m ahead", r, w);
+        Check(!r.threw, "Y, vehicle: no exception");
+        Check(r.after("idle", "web_whip") && r.frames("web_line_fire") == 0, "Y, vehicle: the ground idle takes the web throw (no line fire: the state fires its own line)");
+        Check(r.states.size() == 3 && r.states[0].second >= 60, "Y, vehicle: only at the press (60 idle frames before it), once: " + r.sequence());
+        Check(r.worstFar < 0.3f, "Y, vehicle: the web ends at the vehicle");
+        Check(w.carryTakes == 1 && w.carryThrows == 1 && w.carryDrops == 0, "Y, vehicle: taken once, thrown once");
+        Check(w.thrown.z > 30.0f, "Y, vehicle: thrown along the camera's heading: " + std::to_string(w.thrown.z) + " m/s");
+        Check(r.maxRopes == 2, "Y, vehicle: the clips' web lines, a left and a right one, are held on it");
+        Check(r.ropeFrames > 150, "Y, vehicle: the web is held from the first clip's line to the throw: " + std::to_string(r.ropeFrames) + " frames");
+        Check(r.heldAfter == 0, "Y, vehicle: no web is held once it is thrown");
+        Check(!r.states.empty() && r.states.back().first == "idle", "Y, vehicle: back in the ground idle");
+    }
+    {  // 4. Y tapped at the vehicle: the hold is cut short.
+        FloorWorld w;
+        w.hasVehicle = true;
+        const Result r = Run(argv, w, {6, -1, 300});
+        show("Y tapped, a vehicle 8 m ahead", r, w);
+        Check(!r.threw, "Y tapped, vehicle: no exception");
+        Check(r.whipFrames > 0 && r.whipFrames < 90 && r.states.size() == 3, "Y tapped, vehicle: the state starts once and ends itself inside the hold: " + std::to_string(r.whipFrames) + " frames");
+        Check(w.carryTakes == 0 && w.carryThrows == 0 && w.carryMoves == 0, "Y tapped, vehicle: nothing is taken, moved or thrown");
+        Check(r.heldAfter == 0, "Y tapped, vehicle: no web is left held");
+    }
+    {  // 5. Y held with nothing in view; and a vehicle in view with no button at all (the ground states ask the hook every frame).
+        FloorWorld w;
+        const Result r = Run(argv, w, {120, -1, 300});
+        show("Y held, nothing in view", r, w);
+        Check(!r.threw && r.whipFrames == 0 && r.frames("web_line_fire") == 0, "nothing in view: no line fire and no web throw");
+        FloorWorld v;
+        v.hasVehicle = true;
+        const Result n = Run(argv, v, {0, -1, 300});
+        show("no button, a vehicle 8 m ahead", n, v);
+        Check(!n.threw && n.whipFrames == 0 && n.states.size() == 1, "a vehicle in view without a press: nothing starts");
+    }
+    std::printf("webthrow_host: %s\n", g_fails ? "FAIL" : "PASS");
+    return g_fails ? 1 : 0;
+}

@@ -377,6 +377,7 @@ public:
         meleeWebEvents_ = std::make_unique<ClipMeleeWebEvents>(dynamic_cast<FinisherAnim&>(anim).installArchives());
         cineWebs_ = std::make_unique<HostCineWebs>(dynamic_cast<FinisherAnim&>(anim).installArchives());
         meleeWebFight_.o = this;
+        whipWebFight_.o = this;
         camClips_ = FinisherCameraClips(dynamic_cast<FinisherAnim&>(anim).installArchives().dir());
         hitTun_ = loadHitReactTuning(tuningDir + "hitreact.tshr");
         bodyTun_ = loadHeroBodyTuning(tuningDir + "herobody.tshb");
@@ -451,9 +452,10 @@ public:
     WebRopes& webs() override { return webs_; }
     void setGuests(MeleeGuests* guests) override { guests_ = guests; }
     WebRopes* handedBack(float dt, const Vec3& pos, const Vec3& move) override {
-        if (!kickWeb_.dying() && !meleeWeb_.dying() && !webs_.releasing()) return nullptr;
+        if (!kickWeb_.dying() && !meleeWeb_.dying() && !whipWeb_.dying() && !webs_.releasing()) return nullptr;
         kickWeb_.lineBatch(dt);
         meleeWeb_.lineBatch(meleeWebFrame(xf_), dt);
+        whipWeb_.lineBatch(whipWebFrame(xf_), dt);
         webs_.hero(pos - kUp * kPedOrigin, move, macro());
         return &webs_;
     }
@@ -740,6 +742,8 @@ public:
         meleeWeb_.reset(meleeWebFrame(xf_));
         meleeWebAssets_.clear();
         cineWebs_->reset();
+        whipWeb_.reset(whipWebFrame(xf_));
+        whipWebAssets_.clear();
         webStrike_.reset();
         webShooter_->reset();
         syncedThrow_.reset();
@@ -864,6 +868,7 @@ public:
             }
             const float heroTime = heroClip ? heroClip->duration * heroClip->phase : 0.0f;
             meleeWebFrameStep(heroClip, heroTime, dt);
+            whipWebFrameStep();
             for (const uint32_t channel : wam_->takeTimeScaleClears()) feel_->cancel(channel);
             feel_->setKillMove(heroClip != nullptr && wam_->moveKills());
             // The components count real time (realStepDt_); the hero clip's and the camera clip's clocks are the scaled game time.
@@ -4280,6 +4285,7 @@ private:
         kickWeb_.batchB();
         kickWeb_.lineBatch(dt_);
         meleeWeb_.lineBatch(meleeWebFrame(moved), dt_);
+        whipWeb_.lineBatch(whipWebFrame(moved), dt_);
         webStrike_.lineBatch(webStrikeFrameIn());
     }
 
@@ -6338,9 +6344,13 @@ private:
                 return true;
             }
             // No ped for the line: the web throw of the vehicle the camera looks at (OURS: MSM2's own request of a throwable is HTM +0x270 on its L1 + R1
-            // target; HostWebWhip::requestObject builds that request's state). The state fires its own line and needs the button held through its prepare clip.
+            // target; HostWebWhip::requestObject builds that request's state). As HTM +0x270 0x110dd50 it asks for the button's press inside TM +0x9c
+            // (0x1056430) and consumes it when the state is taken (0x1056b90); the ground states call this hook every frame. The state fires its own line and
+            // needs the button held through its prepare clip.
+            if (!o->input_->pressed(kActDash, st::TmGet<float>(o->tm(), 0x9c))) return false;
             const int vehicle = o->world_->aimedVehicle(o->cam_);
             if (!vehicle || !o->webWhip_.requestObject(o->webWhipFrameIn(), vehicle)) return false;
+            o->input_->consume(kActDash, 0.0f, 0, false);
             o->groundWebWhipReq_ = true;
             return true;
         }
@@ -7443,6 +7453,65 @@ private:
         meleeWeb_.frame(f, heroClip && meleeWeb_.live(), heroTime);
         cineWebs_->frame(heroClip != nullptr, heroClip ? heroClip->cls->hash() : 0, heroTime, heroClip ? heroClip->phase : 0.0f, dt);
     }
+    // The web throw's web (HostWebWhip on a vehicle or an unarmed ped): MSM2's state keeps WebLineEventManagers on the hero (0x1032080 / 0x28a42c0 in 0x129aa50, the
+    // line objects of 0x12a7180), whose lines the clips' StartWebLineEvents fire: WebSling (right hand), WebSling_Spin_Prepare and the heavy yank (left, right, left);
+    // the light yank, the spin and the throw have none and no clip of the unperked family stops a line. Here: one HostMeleeWebLines (the same manager port and
+    // ropes as a melee move's) on the state's target with the hero clips' own events from the install. OURS, each a STAND-IN for what the unported line objects of
+    // the state do: a ped's web is out from the state's first frame (a start of the right hand at the first clip's time 0: the line fire's line carried over, its
+    // far end the ped's pelvis); the lines end at the state's release of the target (and at its exit), dying as a stopped melee line does; the far end is one
+    // point, the vehicle's origin or the ped's pelvis (HostWebWhip::webPoint), not the entity's own location.
+    static constexpr uint32_t kWhipWebTarget = 0x7ff00001;  // the web throw's target as a line entity (no WAM handle: those are (1 << 20) | n)
+    struct WhipWebFight final : MeleeWebFight {
+        Ported* o = nullptr;
+        uint32_t heroHandle() override { return o->wam_->heroHandle(); }
+        bool actor(uint32_t handle, Mat4* m, float* center) override {
+            Vec3 at;
+            bool attached;
+            if (handle != kWhipWebTarget || !o->webWhip_.webPoint(&at, &attached)) return false;
+            *m = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {at.x, at.y, at.z, 1}}};
+            *center = 0.0f;
+            return true;
+        }
+        bool bone(uint32_t, uint32_t, Vec3*) override { return false; }
+    } whipWebFight_;
+    HostMeleeWebLines whipWeb_;
+    std::vector<uint64_t> whipWebAssets_;  // the hero clips whipWeb_ holds the events of
+    bool whipWebFirst_ = false;            // the next clip is the state's first
+    MeleeWebFrame whipWebFrame(const Mat4& hero) { return {uint32_t(frame_), hero, &whipWebFight_, &kickWebWorld_}; }
+    void whipWebFrameStep() {
+        const MeleeWebFrame f = whipWebFrame(xf_);
+        Vec3 at;
+        bool attached = false;
+        const bool on = move_ == Move::WebWhip && webWhip_.webPoint(&at, &attached);
+        if (on != whipWeb_.live()) {
+            if (on) {
+                const uint32_t targets[2] = {kWhipWebTarget, 0};
+                whipWeb_.start(f, targets, 1);
+                whipWebFirst_ = true;
+            } else {
+                whipWeb_.end(f);
+                whipWeb_.setEvents({});
+            }
+            whipWebAssets_.clear();
+        }
+        if (!on) return;
+        const msm2::animgraph::Instance* clip = anim_.heroGraph().Current(0);
+        const std::vector<uint64_t> assets = dynamic_cast<FinisherAnim&>(anim_).currentHeroClipAssets();
+        if (clip && assets != whipWebAssets_) {
+            whipWebAssets_ = assets;
+            std::vector<MeleeWebEvent> events = meleeWebEvents_->ofHeroClips(assets);
+            if (whipWebFirst_ && attached) {
+                MeleeWebEvent carried;
+                carried.start = true;
+                carried.line.hand = 1;   // kRightHand (enum 1d9b2bb0)
+                carried.line.index = 1;  // the manager's first entity
+                events.insert(events.begin(), carried);
+            }
+            whipWebFirst_ = false;
+            whipWeb_.setEvents(std::move(events));
+        }
+        whipWeb_.frame(f, clip != nullptr, clip ? clip->duration * clip->phase : 0.0f);
+    }
     std::unique_ptr<FinisherFeel> feel_;  // the knock-out's time scale (finisher_feel.h)
     std::unique_ptr<ClipTimeScaleEvents> feelEvents_;  // the hero clips' TimeScale events, read from the install
     std::vector<uint64_t> feelHeroAssets_;             // the hero clips feel_'s hero track holds the events of
@@ -7535,6 +7604,16 @@ private:
         Ported* o = nullptr;
         msm2::ledge::CurveXform x{};
         const msm2::ledge::CurveXform* resolve(uint64_t h, Vec3* joint) override {
+            if (h == kWhipWebTarget) {  // the web throw's target: one point (whipWebFight_)
+                Mat4 m;
+                float center;
+                if (!o->whipWebFight_.actor(kWhipWebTarget, &m, &center)) return nullptr;
+                x = {};
+                x.m = m;
+                x.entity = kWhipWebTarget;
+                *joint = {0.0f, 0.0f, 0.0f};
+                return &x;
+            }
             if (const uint64_t a = o->wam_->actorOf(uint32_t(h))) {
                 x = {};
                 x.m = o->wam_->transformOf(a)->m;

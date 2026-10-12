@@ -945,6 +945,16 @@ bool HostWebWhip::request(const WebWhipFrame& fr, int ped) {
     return true;
 }
 
+bool HostWebWhip::webPoint(Vec3* at, bool* attached) const {
+    const Impl& m = *m_;
+    if (!m.active || m.what == Impl::Target::Weapon || m.gone || m.carry.stage == WhipCarry::Stage::None || m.carry.stage == WhipCarry::Stage::Thrown) return false;
+    const bool person = m.what == Impl::Target::Person;
+    // On the web the target is where this frame's step sent it (a vehicle follows by velocity and is there when the frame is drawn); before, where it stands.
+    *at = m.carry.stage != WhipCarry::Stage::Line ? m.carry.pos : person ? Vec3{m.pedPos.x, m.pedPos.y + kPedHold, m.pedPos.z} : m.pedPos;
+    *attached = person;
+    return true;
+}
+
 bool HostWebWhip::requestObject(const WebWhipFrame& fr, int entity) {
     Impl& m = *m_;
     if (m.active || entity == 0 || !fr.world) return false;

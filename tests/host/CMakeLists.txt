@@ -28,6 +28,12 @@ if(NOT CMAKE_CROSSCOMPILING)
   target_include_directories(webwhip_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(webwhip_host PRIVATE tse_traversal tsrec)
   add_test(NAME webwhip_host COMMAND webwhip_host ${TS_RECORDINGS_DIR} ${TS_TESTSET} ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2)
+  # The web throw's input paths (Y + RB on an unarmed ped, Y on a vehicle) and its web lines through the whole traversal over a floor world (webthrow_host.cpp).
+  add_executable(webthrow_host webthrow_host.cpp ${MSM2HOST}/enemy.cpp)
+  target_include_directories(webthrow_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
+  target_link_libraries(webthrow_host PRIVATE tse_traversal)
+  add_test(NAME webthrow_host COMMAND webthrow_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
+           ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   # The ground stealth takedown (X toward an unaware ped from behind): the graph's pick, the move's start and its run on the melee manager and the bot host.
   add_executable(takedown_press_host takedown_press_host.cpp ${MSM2HOST}/enemy.cpp)
   target_include_directories(takedown_press_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
