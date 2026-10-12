@@ -230,6 +230,7 @@ WebLineBuilt WebMesh::buildBlanket(const WebBlanketSheet& s, uint32_t index, con
         std::memcpy(&inverse, model.joints[i].inverseBind.data(), sizeof inverse);
         skin[i] = msm2::Mul(inverse, s.joints[i]);
     }
+    const GVec eye = toGta(view.eye);
     std::vector<Point> v;
     for (const msm2::assets::ModelMesh& me : model.meshes) {
         const uint32_t count = uint32_t(me.verts.size() / 16);
@@ -256,8 +257,9 @@ WebLineBuilt WebMesh::buildBlanket(const WebBlanketSheet& s, uint32_t index, con
         }
         const float step = 1.0f / float(kBlanketCut);
         for (size_t i = 0; i + 2 < me.idx.size(); i += 3) {
+            // A net is seen from both sides: every piece is wound to face the eye (the sheet's two layers then both draw).
             Point a = v[me.idx[i]], b = v[me.idx[i + 1]], c = v[me.idx[i + 2]];
-            if (dot(cross(sub(b.p, a.p), sub(c.p, a.p)), {a.n.x + b.n.x + c.n.x, a.n.y + b.n.y + c.n.y, a.n.z + b.n.z + c.n.z}) < 0) std::swap(b, c);
+            if (dot(cross(sub(b.p, a.p), sub(c.p, a.p)), sub(eye, a.p)) < 0) std::swap(b, c);
             // The piece's reach in the texture: half a piece of this triangle's longest uv side.
             const float reach = 0.5f * step * std::max({std::fabs(b.u - a.u), std::fabs(b.v - a.v), std::fabs(c.u - a.u), std::fabs(c.v - a.v)});
             const auto at = [&](int m, int n) {

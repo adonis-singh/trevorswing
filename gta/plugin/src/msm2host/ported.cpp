@@ -7466,7 +7466,8 @@ private:
         // The guest's own clip events: the web blanket of a stealth takedown (webblanket.h), on the move's first guest.
         const std::vector<int> guests = synced_.guests();
         blankets_->setGuest(guests.empty() ? 0 : synced_.guestClass(), guests.empty() ? 0 : guests.front());
-        blankets_->frame(heroClip != nullptr, heroTime, dt, blanketWorld_);
+        for (const HostWebShooter::WallStick& stick : webShooter_->takeWallSticks()) blankets_->wall(stick.ped, stick.normal, pos_, blanketWorld_);
+        blankets_->frame(heroClip != nullptr, heroTime, dt, pos_, blanketWorld_);
     }
     // The web throw's web (HostWebWhip on a vehicle or an unarmed ped): MSM2's state keeps WebLineEventManagers on the hero (0x1032080 / 0x28a42c0 in 0x129aa50, the
     // line objects of 0x12a7180), whose lines the clips' StartWebLineEvents fire: WebSling (right hand), WebSling_Spin_Prepare and the heavy yank (left, right, left);
@@ -7531,12 +7532,19 @@ private:
     struct BlanketWorld final : WebBlanketWorld {
         Ported* o = nullptr;
         bool actor(int ped, Mat4* m) override {
-            if (!o->world_) return false;
-            *m = o->world_->pedMatrix(ped);
+            Vec3 chest;
+            if (!o->world_ || !o->world_->pedBone(ped, msm2::assets::NameHash("igLoc_chest"), &chest)) return false;
+            if (chest.x == 0.0f && chest.y == 0.0f && chest.z == 0.0f) return false;  // GTA answers the origin for a ped that is gone
+            if (m) *m = o->world_->pedMatrix(ped);
             return true;
         }
         bool bone(int ped, uint32_t locator, Vec3* pos) override { return o->world_ && o->world_->pedBone(ped, locator, pos); }
-        bool ray(const Vec3& from, const Vec3& to, Vec3* hit) override { return o->kickWebWorld_.Ray(from, to, hit); }
+        bool ray(const Vec3& from, const Vec3& to, Vec3* hit, Vec3* normal) override {
+            RayHit h;
+            if (!o->world_ || !o->world_->ray(from, to, h)) return false;
+            *hit = h.pos, *normal = h.normal;
+            return true;
+        }
     } blanketWorld_;
     std::unique_ptr<FinisherFeel> feel_;  // the knock-out's time scale (finisher_feel.h)
     std::unique_ptr<ClipTimeScaleEvents> feelEvents_;  // the hero clips' TimeScale events, read from the install
