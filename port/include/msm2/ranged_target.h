@@ -124,6 +124,7 @@ struct Engine {
   virtual TargetDataView TargetDataOf(uint64_t /*component*/) { Unanswered(); }              // the TargetData component's fields, see TargetDataView
   virtual bool AwarenessVisible(uint64_t /*manager*/, uint64_t /*awareness*/) { Unanswered(); }  // 0xa3a0c0(manager, AwarenessTargetability, 0)
   virtual ActorFront ActorFrontOf(uint64_t /*actor*/) { Unanswered(); }                      // the actor's transform ([actor]): +0x20 .. +0x28 and the scale +0x78
+  virtual const uint8_t* ActorTransform(uint64_t /*actor*/) { Unanswered(); }              // [actor]: the transform (3x4 matrix at +0, local point at +0x40), null without
   virtual bool ActorCarried(uint64_t /*actor*/) { Unanswered(); }                            // [actor]: byte +0x5f == 2, or == 0 with bit 21 of u32 [[actor]+0x80]+0x40
   virtual bool ActorFlagged(uint64_t /*actor*/) { Unanswered(); }                            // 0x28a6d00: the actor's id in the table at 0x14c0b50e0
   virtual bool SkinFlagged(uint64_t /*skin*/) { Unanswered(); }                              // 0x3662010: a SkinManager's body resolves to such an id
@@ -276,6 +277,12 @@ void AddCandidates(uint8_t* processor, uint64_t awareness, const uint8_t* entrie
 // 0x10e72b0: stage 2: clears the query count and the seen bits, adds the 8 halo queries' results (handles +0x58 .. +0x74), the aim target (aim mode 2) and
 // the aim manager's target list, then drops every candidate not seen (swap with the last one, fixing the handle map and the per-candidate arrays).
 void GatherCandidates(uint8_t* processor, Engine& engine);
+
+// 0x10e7760: stage 7 (`dt` is the float argument the pipeline passes on): projects every query's point (+0x14) through the camera (processor +0x9eb8, matrix at
+// +0x100) into the query's screen fields (+0x20 .. +0x30), and per candidate (when the next query is another candidate's) its world point (the actor's transform of its
+// local point) and visibility: counts per pick type (+0xffc0), the candidate flags +0x2e (bit 2 on screen, 3, 4, 7, 11), the screen data +0x8ab0 + 0x20 i and the
+// hero-relative weight accumulated into +0x8ac0 + 0x20 i. Null camera: nothing.
+void ScreenStage(uint8_t* processor, float dt, Engine& engine);
 
 // 0x10e43e0: stage 8: clears the 0x80 per-query bias records (+0xcbf8, 0x18 bytes each from +0xcc00) and adds to each query that an enabled PerActionData entry
 // accepts the three floats of the selection's HeightData entry (selection +0x178, 0xf8 bytes; chosen by the hero's mode flags +0x9fd8 / +0x9fd9): the off-screen

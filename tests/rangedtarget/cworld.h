@@ -11,9 +11,9 @@ namespace rtest::cw {
 
 using namespace msm2;
 
-constexpr int kActors = 5, kClasses = 12, kComps = kActors * kClasses;
-constexpr uint32_t kClassRva[kClasses] = {0xae7e600, 0xb2173d0, 0xc21e6b0, 0xadf8f90, 0xaeadbc0, 0xae90a30, 0xae9aca0, 0xb1f6500, 0xc22b320, 0xc246160, 0xc24ffc0, 0xadf08f0};
-enum Cls { kAwareness, kWam, kHealth, kInvestigate, kEnviro, kMelee, kRangedMod, kBias, kMover, kSkin, kTarget, kHitReact };
+constexpr int kActors = 5, kClasses = 13, kComps = kActors * kClasses;
+constexpr uint32_t kClassRva[kClasses] = {0xae7e600, 0xb2173d0, 0xc21e6b0, 0xadf8f90, 0xaeadbc0, 0xae90a30, 0xae9aca0, 0xb1f6500, 0xc22b320, 0xc246160, 0xc24ffc0, 0xadf08f0, 0xc241da0};
+enum Cls { kAwareness, kWam, kHealth, kInvestigate, kEnviro, kMelee, kRangedMod, kBias, kMover, kSkin, kTarget, kHitReact, kShotBase };
 enum Call : uint32_t { kComponent = 1, kFind, kActorOf, kPosition, kHalo, kAimTarget, kAimList, kVisible, kActorFlag, kSkinFlag, kVf50, kMapFind, kMapInsert, kMapRemove, kMapSet };
 
 struct HandleMap {
@@ -252,6 +252,7 @@ struct PortEngine : rt::Engine {
     if (!t) return {false, 0, 0, 0, 0};
     return {true, get<float>(t + 0x20), get<float>(t + 0x24), get<float>(t + 0x28), get<float>(t + 0x78)};
   }
+  const uint8_t* ActorTransform(uint64_t actor) override { return reinterpret_cast<const uint8_t*>(get<uint64_t>(reinterpret_cast<const uint8_t*>(actor))); }
   bool ActorCarried(uint64_t actor) override {
     const uint8_t* t = reinterpret_cast<const uint8_t*>(get<uint64_t>(reinterpret_cast<const uint8_t*>(actor)));
     if (!t) return false;
