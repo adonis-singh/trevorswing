@@ -85,6 +85,7 @@ struct PickGlobals {
   int32_t overrideModeA = 0;       // 0xb223088: replaces the pick mode +0xd7f8 + 4 type of that type when nonzero
   int32_t overrideModeB = 0;       // 0xb22308c: replaces +0xd82c + 4 type
   uint8_t stickTurnEnabled = 0;    // 0xb222651: the class flag of the stick turn 0x10d9780 (0 in the image)
+  uint32_t holdGate = 0;           // 0xae9ac90: a counter stage 1b tests above zero (0 in the image)
 };
 
 // The score callbacks as the pick records hold them: their addresses in the executable image (the first word of a pick record). The
@@ -166,6 +167,7 @@ struct Engine {
   virtual bool TransitionFlag(uint64_t /*transition*/) { Unanswered(); }              // 0x11389b0: bit 2 of byte +0x7ff
   virtual bool IgnoreViewCollision() { Unanswered(); }                                // 0x160d3e0(0x1499eeec0)
   virtual bool ActorActive(uint64_t /*actor*/) { Unanswered(); }                      // 0x3362cb0(actor, 0)
+  virtual bool GameManagerFlag() { Unanswered(); }                                    // vf 0xa8 of the object at 0x14c241380 (false when that global is null)
   virtual PoseEntry TableEntry40() { Unanswered(); }                                  // 0x2ce9b60(0x14c0bd340, out, 40): 12 bytes
 };
 
@@ -323,6 +325,9 @@ void BiasStage(uint8_t* processor, Engine& engine);
 // buttons held), then the camera's matrix / quaternion / elevation / forward (+0x9f00 .. +0x9f5c), the hero's transform (+0x9ec0) and bounds (+0x9f64), the macro-state
 // and button bits (+0x9fd8 .. +0x9fda), the mover's velocity and height, the aim manager's handles and the user config's selection (+0x9eb0).
 void GatherHero(uint8_t* processor, Engine& engine);
+// 0x10e80e0: stage 1b (`dt` is the pipeline's float): the pick types' range limits (+0xa0f8 .. +0xa190, from the selection config, or the processor's debug copies with
+// +0xa1e0), their aim-mode widening, and the countdown timers (+0xfff8 .. +0x10008) with the bits they set in the word at +0xa194.
+void LimitStage(uint8_t* processor, float dt, Engine& engine);
 // 0x39c130: the world bounding sphere of an actor's transform block (null: (0, -1048576, 0, 0)).
 Vec4 ActorBounds(const uint8_t* transform);
 
