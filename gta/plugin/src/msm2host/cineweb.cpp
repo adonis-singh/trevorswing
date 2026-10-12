@@ -198,11 +198,23 @@ struct Prop {
     uint32_t clipOfClass(uint32_t cls) {
         if (const auto it = clipOf.find(cls); it != clipOf.end()) return it->second;
         uint32_t key = 0;
-        for (const std::vector<uint8_t>& set : animsets)
-            if ((key = ClipKeyOfClass(set, cls)) != 0) break;
-        if (key != 0 && clips.AssetOf(key) == 0) key = 0;
+        for (size_t i = 0; i < animsets.size() && key == 0; ++i) {
+            if ((key = ClipKeyOfClass(animsets[i], cls)) == 0) continue;
+            // the key's clip record in that animset's lookup (24 bytes: key, kind, -1, u64 asset id, 0)
+            const as::Dat1 dat(animsets[i]);
+            const auto lookup = dat.Section(0xB79CF1D7);
+            ag::ClipDef def{};
+            def.kind = ag::ClipDef::Clip;
+            def.id = def.key = key;
+            def.animset = uint32_t(i);
+            for (size_t o = 0; o + 24 <= lookup.size() && def.asset == 0; o += 24)
+                if (At<uint32_t>(lookup, o) == key && At<uint32_t>(lookup, o + 4) != 1) def.asset = At<uint64_t>(lookup, o + 12);
+            if (def.asset == 0) key = 0;
+            else defs.emplace(key, def);
+        }
         return clipOf.emplace(cls, key).first->second;
     }
+    std::unordered_map<uint32_t, ag::ClipDef> defs;  // by clip key
 };
 
 }  // namespace
@@ -360,10 +372,11 @@ const std::vector<CineWebStrand>& HostCineWebs::place(const Mat4& hero, const Ci
 
 void HostCineWebs::Impl::placeOne(Live& l, const Mat4& hero, const CineWebGuestFn& guest, const pose::Matrix& identity) {
     Prop& p = *l.prop;
-    const pose::Clip& clip = p.clips.Get(l.clip, true);
+    const ag::ClipDef& def = p.defs.at(l.clip);
+    const pose::Clip& clip = p.clips.Get(def, true);
     const float t = l.phase * clip.clip.duration;
     pose::Commands cmds(0x2000, 0x32, 0x20);
-    cmds.ClipModified(clip, p.clips.Modifier(l.clip), t, t, t, 0, 0);
+    cmds.ClipModified(clip, p.clips.Modifier(def), t, t, t, 0, 0);
     cmds.Finish();
     const pose::Pose sampled = pose::Run(cmds, p.rig, identity);
     std::vector<Mat4> joints(sampled.model.size());

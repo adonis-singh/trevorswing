@@ -16,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "cineweb.h"
@@ -268,31 +269,40 @@ struct Posed {
           animsets(ag::Animsets(a, who)),
           clips(a, animsets, rig),
           archives(a) {}
-    // The lookup key of a clip asset in the animsets (section 0xB79CF1D7: 24-byte {u32 key, u32 kind, i32, u64 asset id, u32}).
+    // The record of a clip asset in the animsets (section 0xB79CF1D7: 24-byte {u32 key, u32 kind, i32, u64 asset id, u32}); its id is the key.
+    mutable std::unordered_map<uint32_t, msm2::animgraph::ClipDef> defs;
     uint32_t keyOf(const std::string& clipPath) const {
         const uint64_t id = msm2::assets::AssetId(clipPath);
-        for (const std::string& set : animsets) {
-            const std::vector<uint8_t> asset = archives.Extract(set);
+        for (size_t i = 0; i < animsets.size(); ++i) {
+            const std::vector<uint8_t> asset = archives.Extract(animsets[i]);
             const auto lookup = msm2::assets::Dat1(asset).Section(0xB79CF1D7);
             for (size_t o = 0; o + 24 <= lookup.size(); o += 24) {
                 uint32_t key;
                 uint64_t have;
                 std::memcpy(&key, lookup.data() + o, 4);
                 std::memcpy(&have, lookup.data() + o + 12, 8);
-                if (have == id) return key;
+                if (have != id) continue;
+                msm2::animgraph::ClipDef def{};
+                def.kind = msm2::animgraph::ClipDef::Clip;
+                def.id = def.key = key;
+                def.animset = uint32_t(i);
+                def.asset = id;
+                defs.emplace(key, def);
+                return key;
             }
         }
         return 0;
     }
     pose::Pose at(uint32_t key, float t) const {
+        const msm2::animgraph::ClipDef& def = defs.at(key);
         pose::Commands cmds(0x2000, 0x32, 0x20);
-        cmds.ClipModified(clips.Get(key, true), clips.Modifier(key), t, t, t, 0, 0);
+        cmds.ClipModified(clips.Get(def, true), clips.Modifier(def), t, t, t, 0, 0);
         cmds.Finish();
         pose::Matrix identity{};
         for (int i = 0; i < 4; ++i) identity.m[i][i] = 1.0f;
         return pose::Run(cmds, rig, identity);
     }
-    float duration(uint32_t key) const { return clips.Get(key, true).clip.duration; }
+    float duration(uint32_t key) const { return clips.Get(defs.at(key), true).clip.duration; }
 };
 
 Vec3 PosOf(const Mat4& m) { return {m.r[3].x, m.r[3].y, m.r[3].z}; }
