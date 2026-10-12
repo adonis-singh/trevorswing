@@ -121,3 +121,19 @@ No refusal was added: the only one that applies (ParryPowerSetType) was already 
 - The BackAttack class's animset nodes (hash 0x80cd410c) in the install (clip variants, tags).
 - BotStateSyncedHitReact / the react graph's OnRelease / OnDone for the stealth kill's guest classes (what ends the bot, whether it dies).
 - Callers of 0xfde4b0's awareness writers (still open from round one, questions 3 and 6 in the doc).
+
+## Lead review of round two (2026-10-12, light-compute mode: no game, no merge yet)
+Built the four tests at 2a63af809 (-j 4, niced); through tools/capped.sh: takedown_press_host 92 ok / PASS,
+finisher_press_host 47 ok, melee_manager_host 50 ok, enemy_host 21 ok. Two lead mutants of wam.cpp against
+takedown_press_host, both caught: the awareness flag inverted (20 failing checks), the takedown's end leaving it
+active (see below).
+Read: GtaWorld::pedAwareOfHero (in combat with the player or fleeing; struck, taken or doomed by the hero; a clear
+line of sight to him in front: three GTA natives, no hand-made cone). It has never run.
+A side effect worth knowing before the live check: BackAttack was reachable on main (DodgeUnder adds AllowBackAttack
+to its target) and threw "a move without a HeroStateType", a fatal in the game; it now starts as MSM2's default
+Synced move. Its hero class is a 0.033 s instance in the host's graph (a clip node without a clip: peter.tsag lists
+117 missing clip keys); find the clip before judging the move.
+For the user: with this branch a calm ped approached from behind within 3.1 m gets the stealth takedown (2.9 .. 4.5 s
+moves) on X instead of the one-hit combo; that is MSM2's rule with our awareness answer.
+Waiting for the heavy part: the merge (wam.cpp is also changed on claude-finisher: moveKills / TimeScaleClear, small),
+then the worker's six live checks.
