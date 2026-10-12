@@ -666,15 +666,16 @@ void HostEnemies::weaponHold(int ped) {
 }
 
 // The weapon hit the ped: the whip's final blow (one hit per enemy, the user's scope) and the fly back. MSM2 (dev/whip-4, the three whips): the strike is nine to ten frames after
-// the release; the ped turns about, flies away from the hero along the hero-to-ped line (6.6 m in 40 frames, its y a 0.5 m arc, its speed 10.7 m/s falling off to a stop in
+// the release; the ped turns about, flies away from the hero along the hero-to-ped line (6.6 m in 40 frames, its y a 0.5 m arc, its speed 11.5 .. 12 m/s for the first 20 frames, then falling off to a stop in
 // about 80 frames) and lies there; which react node and damage packet MSM2 uses for a thrown weapon (the MeleeInteractable's impact event 0xafcf80 builds it) is not read.
-// STAND-IN, as syncEnd's fly back: GTA's ragdoll launched along dir with the take's launch speed (kStrikeSpeed, kStrikeLift) and the hit's lethal damage (World::hitPed).
-void HostEnemies::weaponStrike(int ped, const Vec3& dir) {
+// STAND-IN, as syncEnd's fly back: GTA's ragdoll launched along dir with the take's launch speed (kStrikeSpeed, kStrikeLift) times the FlybackReactionMod's KineticMultiplier (MSM2's: the
+// hero config's PerSpinData, port/state/web_yank_flyback_mod.cpp; the take's is the entry of no spin) and the hit's lethal damage (World::hitPed).
+void HostEnemies::weaponStrike(int ped, const Vec3& dir, float kinetic) {
     if (!world_) throw std::logic_error("enemy: a weapon strike before the first enemy frame");
-    constexpr float kStrikeSpeed = 10.7f, kStrikeLift = 3.5f;
+    constexpr float kStrikeSpeed = 11.7f, kStrikeLift = 3.5f;
     world_->hitPed({ped, 100.0f, 0, 0.0f});
     ++ragdolls_;
-    world_->releasePed(ped, true, Vec3{dir.x * kStrikeSpeed, kStrikeLift, dir.z * kStrikeSpeed});
+    world_->releasePed(ped, true, Vec3{dir.x * kStrikeSpeed * kinetic, kStrikeLift * kinetic, dir.z * kStrikeSpeed * kinetic});
     bots_.erase(ped);
 }
 

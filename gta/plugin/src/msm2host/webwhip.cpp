@@ -1,8 +1,10 @@
 // HeroStateWebYankAndThrow (kind 0x13) on the host (webwhip.h).
 #include "webwhip.h"
 
+#include <array>
 #include <cmath>
 #include <cstring>
+#include <vector>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -16,6 +18,7 @@
 #include "msm2/state_web_yank_and_throw_phase.h"
 #include "msm2/state_web_yank_and_throw_proc.h"
 #include "msm2/state_web_yank_base_enter.h"
+#include "msm2/state_web_yank_flyback_mod.h"
 #include "msm2/state_web_yank_local_base.h"
 #include "msm2/state_web_yank_null_envs.h"
 #include "msm2/state_web_yank_virtuals.h"
@@ -81,6 +84,10 @@ struct HostWebWhip::Impl {
     const WebWhipFrame* f = nullptr;
     bool active = false, requested = false, armed = false, taken = false;
     WhipWeapon weapon;
+    alignas(8) uint8_t flybackMod[0x80]{};  // the FlybackReactionMod the throw's release makes on the weapon actor (0xb2624b0)
+    bool hasFlybackMod = false;
+    std::vector<std::array<uint8_t, 0x18>> spinEntry;  // the hero config's PerSpinData as the code reads it
+    alignas(8) uint8_t spinCfg[0xe00]{};  // the hero config as 0x129a0f0 reads it: the spin entries' count at +0xd38
     uint32_t weaponHandle = 0;
     bool held = false;  // the ped is held for the weapon's strike (MeleeGuests::weaponHold)
     bool wamAttached = false;  // MiStart (the hit test) attaches the WebAttachedMotion to the target: the phase step of the entry frame runs before it
@@ -269,7 +276,7 @@ struct HostWebWhip::Impl {
         if (l < 1e-4f) dir = {pedPos.x - heroPos.x, 0.0f, pedPos.z - heroPos.z}, l = std::sqrt(dir.x * dir.x + dir.z * dir.z);
         dir = l > 1e-4f ? dir * (1.0f / l) : Vec3{0.0f, 0.0f, 1.0f};
         if (weaponHandle) f->world->dropWeapon(weaponHandle, Vec3{dir.x * 3.0f, 2.0f, dir.z * 3.0f});  // the weapon bounces off the ped
-        if (f->guests) f->guests->weaponStrike(ped, dir);
+        if (f->guests) f->guests->weaponStrike(ped, dir, hasFlybackMod ? ld<float>(flybackMod, 0x48) : 1.0f);
         held = false;
     }
     // The state ended (exit or a hand-back): a weapon still on the web falls where it is and the ped goes back to GTA.
@@ -279,6 +286,31 @@ struct HostWebWhip::Impl {
         held = false;
         weapon = {};
         weaponHandle = 0;
+    }
+    // 0x129a0f0 (msm2/state_web_yank_flyback_mod.h, exe-oracle checked): the FlybackReactionMod the throw's release puts on the weapon actor, from the hero config's PerSpinData
+    // (the install's, loaded with the perk). The state's calls at the release (AtThrowStep) and at its exit without a throw both end here.
+    struct FlybackEnv final : st::FlybackModEnv {
+        Impl& o;
+        explicit FlybackEnv(Impl& i) : o(i) {}
+        const uint8_t* Entity(uint32_t id) override { return o.entityRec(id); }
+        const uint8_t* FindComp(const uint8_t* a, uint32_t cls) override {
+            if (a == o.target.rec && cls == 0xb2624b0) return o.hasFlybackMod ? o.flybackMod : nullptr;
+            return nullptr;  // no YankForcedTarget on the weapon, no WebWhipPitchWebStatusPerk on the hero
+        }
+        const uint8_t* HeroConfig(const st::AndThrowProc&) override { return o.spinCfg; }
+        const uint8_t* SpinEntry(const uint8_t*, uint32_t index) override { return o.spinEntry[index].data(); }
+        void Destroy(const uint8_t*) override { o.hasFlybackMod = false; }
+        uint8_t* AddComponent(const uint8_t*, uint32_t) override {
+            std::memset(o.flybackMod, 0, sizeof o.flybackMod);
+            o.hasFlybackMod = true;
+            return o.flybackMod;
+        }
+        float PerkValue(const uint8_t*) override { return 0.0f; }
+    };
+    void flyback() {
+        FlybackEnv env(*this);
+        st::FlybackModFromSpin(p, env);
+        if (hasFlybackMod) tr.flybackKinetic = ld<float>(flybackMod, 0x48), tr.flybackThrowDamage = ld<float>(flybackMod, 0x4c);
     }
     uint8_t* newLine() {
         uint8_t* b = lineObj[nextHandle % 4];
@@ -415,6 +447,7 @@ struct PhaseEnv final : st::NullPhaseEnv {
     const uint8_t* Entity(uint32_t id) override { return o.entityRec(id); }
     const uint8_t* FindComp(const uint8_t* a, uint32_t cls) override { return o.findComp(a, cls); }
     const uint8_t* HeroConfig() override { return o.heroConfig; }
+    void Call129a0f0() override { o.flyback(); }
     uint8_t* Graph() override { return o.graphRec; }
     float StateClock(const uint8_t*) override { return o.now(); }
     Vec3 SelfPosition() override { return o.heroPos; }
@@ -545,6 +578,7 @@ struct RunEnv final : Common<st::NullRunEnv> {
     void SelfVfB0(st::AndThrowLocal& l, float dt, st::AtMsg* m) override { st::AtlUpdate(l, dt, m, o.gRun, *this); }
     void LocalBaseEnter(st::AndThrowLocal& l, const uint8_t* data) override;
     uint32_t LocId1160180(st::AndThrowLocal&) override { return o.pedId(); }
+    void ProcCall129a0f0(const uint8_t*) override { o.flyback(); }
     uint32_t LocEntity(st::AndThrowLocal&) override { return o.pedId(); }
     void LocalBaseExit(st::AndThrowLocal& l) override;
     const uint8_t* Processor(st::AndThrowLocal&) override { return o.p.b; }
@@ -736,6 +770,18 @@ WebWhipPerk LoadWebWhipPerk(const msm2::assets::Archives& archives) {
     p.yank = cls("YankOverride"), p.earlyThrow = cls("EarlyThrowOverride"), p.lateThrow = cls("LateThrowOverride");
     p.yankAir = cls("InAirYankOverride"), p.earlyThrowAir = cls("InAirEarlyThrowOverride");
     p.rateScale = num("RateScale", 1.0f), p.attachScale = num("YankAttachScale", 1.0f);
+    // The spin data (HeroMeleeConfig.YankThrowSpinData.PerSpinData): the entries of the hero's melee config.
+    const auto melee = msm2::assets::LoadConfig(archives, "configs/heromeleeconfig/heromeleeconfig.config");
+    const Node* spin = melee.content.find("YankThrowSpinData");
+    const Node* per = spin ? spin->find("PerSpinData") : nullptr;
+    if (!per || per->kind != Node::Kind::Array) throw std::runtime_error("web whip: no YankThrowSpinData.PerSpinData in the hero's melee config");
+    for (const Node& e : per->items) {
+        const auto field = [&](const char* name) {
+            const Node* n = e.find(name);
+            return n && n->kind == Node::Kind::Number ? n->f32() : 1.0f;
+        };
+        p.spins.push_back({field("SpinDamageMultiplier"), field("ThrowDamageMultiplier"), field("KineticMultiplier")});
+    }
     return p;
 }
 
@@ -793,6 +839,15 @@ void HostWebWhip::enter(const WebWhipFrame& fr) {
     m.weapon = {};
     m.weaponHandle = 0;
     m.held = false;
+    m.hasFlybackMod = false;
+    m.spinEntry.clear();
+    if (fr.perk)
+        for (const auto& e : fr.perk->spins) {
+            std::array<uint8_t, 0x18> b{};
+            std::memcpy(b.data() + 8, e.data(), 12);  // +8 SpinDamageMultiplier, +0xc ThrowDamageMultiplier, +0x10 KineticMultiplier
+            m.spinEntry.push_back(b);
+        }
+    put<uint32_t>(m.spinCfg, 0xd38, uint32_t(m.spinEntry.size()));
     std::memset(m.cache, 0, sizeof m.cache);
     const uint8_t* cache = m.cache;
     const uint8_t* actor = m.hero.rec;

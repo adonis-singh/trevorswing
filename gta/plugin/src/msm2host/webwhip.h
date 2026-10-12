@@ -26,6 +26,7 @@
 //   carry hand-over, the sound, the effects and the hit pause's time scale (the takes' dt drops to a fifth inside the throw): not hosted.
 // MSM2 space; call inside GameMxcsr.
 #pragma once
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -47,6 +48,10 @@ class SwingAnim;
 struct WebWhipPerk {
     uint32_t yank = 0, earlyThrow = 0, lateThrow = 0, yankAir = 0, earlyThrowAir = 0;
     float rateScale = 1.0f, attachScale = 1.0f;
+    // The hero's YankThrowSpinData PerSpinData (configs/heromeleeconfig/heromeleeconfig.config, HeroMeleeConfig +0xd08), loaded with the skill: per spin count the entry's 0x18 bytes as the
+    // exe's code reads them (+8 SpinDamageMultiplier, +0xc ThrowDamageMultiplier, +0x10 KineticMultiplier). A field the config leaves out is 1 (INFERRED: a multiplier; the install
+    // omits ThrowDamageMultiplier / KineticMultiplier of entry 0, "0 is for pre-upgrade").
+    std::vector<std::array<float, 3>> spins;
 };
 WebWhipPerk LoadWebWhipPerk(const msm2::assets::Archives& archives);
 
@@ -105,6 +110,7 @@ public:
         std::vector<uint32_t> classes;     // the clip classes requested of the graph, in order
         int weaponFrame = -1;              // the frame (0 = the request frame) the weapon left the ped's hand, -1 none
         int releaseFrame = -1, strikeFrame = -1;  // the frames the weapon was thrown (the throw clip passed +0x348) and reached the ped, -1 none
+        float flybackKinetic = 0, flybackThrowDamage = 0;  // FlybackReactionMod +0x48 / +0x4c the throw's release made (0xb2624b0: the hit ped's fly back scale), 0 until made
         std::vector<Vec3> weaponPos;       // the weapon's position after each frame's step (MSM2 space; the hand's until the weapon is taken)
         std::vector<uint8_t> weaponStage;  // WhipWeapon::Stage after each frame
     };

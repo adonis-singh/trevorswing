@@ -213,8 +213,9 @@ struct MeleeGuests {
     virtual void syncPreviewEnd(int ped) = 0;
     // The web whip took the ped's weapon (webwhip.h): MSM2's AI of the ped stops and it stands where it is until weaponStrike or weaponRelease.
     virtual void weaponHold(int /*ped*/) {}
-    // The whip's weapon reached the ped, coming along `dir` (horizontal, unit): the move's final blow (one hit per enemy), the ped flung along dir and dead.
-    virtual void weaponStrike(int /*ped*/, const Vec3& /*dir*/) {}
+    // The whip's weapon reached the ped, coming along `dir` (horizontal, unit): the move's final blow (one hit per enemy), the ped flung along dir and dead; `kinetic` scales the
+    // fly back's speed (the FlybackReactionMod's KineticMultiplier from the hero config's per-spin data, 1 without one).
+    virtual void weaponStrike(int /*ped*/, const Vec3& /*dir*/, float /*kinetic*/) {}
     // The whip ended without its strike (a hand-back, a cancelled throw): GTA takes the ped back.
     virtual void weaponRelease(int /*ped*/) {}
 };

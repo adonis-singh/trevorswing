@@ -113,7 +113,8 @@ struct FakeGuests final : MeleeGuests {
     int holds = 0, strikes = 0, releases = 0;
     Vec3 strikeDir{};
     void weaponHold(int) override { ++holds; }
-    void weaponStrike(int, const Vec3& d) override { ++strikes, strikeDir = d; }
+    void weaponStrike(int, const Vec3& d, float kinetic) override { ++strikes, strikeDir = d, strikeKinetic = kinetic; }
+    float strikeKinetic = 0;
     void weaponRelease(int) override { ++releases; }
     void moveStart(int, const msm2::melee::DamagePacket&, const uint8_t*) override {}
     void webWall(int, const Vec3&, const Vec3&) override {}
@@ -258,6 +259,7 @@ struct Run {
     int weaponFrame = -1, releaseFrame = -1, strikeFrame = -1;
     int takes = 0, drops = 0, holds = 0, strikes = 0, releases = 0;
     Vec3 strikeDir{}, droppedAt{};
+    float strikeKinetic = 0, flybackKinetic = 0, flybackThrowDamage = 0;
     std::vector<Vec3> weaponPos;
     std::vector<uint8_t> weaponStage;
     std::vector<std::array<Vec3, 2>> webEnd;  // igLoc_LF_webEnd / igLoc_RT_webEnd of the hero's pose after each frame's advance (the hero at the origin, unrotated: the hero's own axes)
@@ -324,7 +326,7 @@ Run whip(GraphSwingAnim& swing, const WebWhipPerk& perk, FakeWorld& world, FakeH
     check(!host.active(), std::string(name) + ": the state left within 30 s");
     const auto& t = host.trace();
     r.frames = t.frames, r.words = t.words, r.classes = t.classes, r.weaponFrame = t.weaponFrame, r.releaseFrame = t.releaseFrame, r.strikeFrame = t.strikeFrame, r.takes = world.takes, r.drops = world.drops,
-    r.holds = guests.holds, r.strikes = guests.strikes, r.releases = guests.releases, r.strikeDir = guests.strikeDir, r.droppedAt = world.droppedAt, r.weaponPos = t.weaponPos,
+    r.holds = guests.holds, r.strikes = guests.strikes, r.releases = guests.releases, r.strikeDir = guests.strikeDir, r.strikeKinetic = guests.strikeKinetic, r.flybackKinetic = t.flybackKinetic, r.flybackThrowDamage = t.flybackThrowDamage, r.droppedAt = world.droppedAt, r.weaponPos = t.weaponPos,
     r.weaponStage = t.weaponStage;
     return r;
 }
@@ -383,7 +385,7 @@ void slowWindow(const Take& t) {
 
 // The weapon and the ped's side against the take (docs/re/web-yank.md "Round ten", whipweapon.h): the stages (WhipWeapon::Stage 1 hand, 2 hold, 3 carry, 4 flight, 5 done) after each
 // frame, the frames of the take's WebAttachedMotion (it ends at the release) and of the MeleeInteractable's impact (+0x2a0), the hold point, the ped's hold and final blow.
-void weaponChecks(const std::string& name, const Take& t, const Run& r) {
+void weaponChecks(const std::string& name, const Take& t, const Run& r, float perkSpinKinetic, float perkSpinThrow) {
     std::string seq;
     int firstHold = -1, firstCarry = -1;
     for (size_t i = 0; i < r.weaponStage.size(); ++i) {
@@ -405,6 +407,10 @@ void weaponChecks(const std::string& name, const Take& t, const Run& r) {
     check(r.holds == 1 && r.strikes == 1 && r.releases == 0, name + ": the ped is held once and struck once, not given back");
     check(r.strikes == 1 && r.strikeDir.z > 0.95f, name + ": the strike comes along the hero-to-ped line");
     check(r.drops == 1, name + ": the prop is dropped once, at the strike");
+    // The fly back's scale: 0x129a0f0 at the release, over the install's PerSpinData entry of no spin (the heromeleeconfig's entry 0 leaves both multipliers out: 1).
+    std::printf("  fly back modifier (0x129a0f0 at the release): kinetic %g, throw damage %g; the strike carried kinetic %g\n", r.flybackKinetic, r.flybackThrowDamage, r.strikeKinetic);
+    check(r.flybackKinetic == perkSpinKinetic && r.flybackThrowDamage == perkSpinThrow && r.strikeKinetic == perkSpinKinetic,
+          name + ": the weapon's fly back modifier is the install's PerSpinData entry 0 (kinetic " + std::to_string(r.flybackKinetic) + ", throw damage " + std::to_string(r.flybackThrowDamage) + ")");
     if (firstHold >= 0) {
         const Vec3 p = r.weaponPos[firstHold];
         check(near(p.x, WhipWeapon::kHoldX, 1e-4f) && near(p.y, WhipWeapon::kHoldY, 1e-4f) && near(p.z, WhipWeapon::kHoldZ, 1e-4f), name + ": the hold point in the hero's axes");
@@ -439,6 +445,9 @@ int main(int argc, char** argv) {
 
     GraphSwingAnim swing(argv[3], argv[4], "peter");
     const WebWhipPerk perk = LoadWebWhipPerk(swing.installArchives());
+    check(!perk.spins.empty(), "the hero's melee config has the YankThrowSpinData PerSpinData entries");
+    for (size_t i = 0; i < perk.spins.size(); ++i)
+        std::printf("spin data (the install's heromeleeconfig): spins %zu: spin damage x%g, throw damage x%g, kinetic x%g\n", i, perk.spins[i][0], perk.spins[i][1], perk.spins[i][2]);
     std::printf("perk (the install's skill config): yank %08x, early throw %08x, late throw %08x, rate %g, attach scale %g\n", perk.yank, perk.earlyThrow, perk.lateThrow, perk.rateScale,
                 perk.attachScale);
 
@@ -499,7 +508,7 @@ int main(int argc, char** argv) {
         check(hooks.moves == r.frames && hooks.faces == r.frames, name + ": the Local moves and faces the hero every frame (" + std::to_string(hooks.moves) + " / " + std::to_string(hooks.faces) + ")");
         check(std::isfinite(hooks.lastFace.x) && std::fabs(hooks.lastFace.x * hooks.lastFace.x + hooks.lastFace.y * hooks.lastFace.y + hooks.lastFace.z * hooks.lastFace.z - 1.0f) < 1e-3f,
               name + ": the heading it hands the driver is a unit vector");
-        weaponChecks(name, t, r);
+        weaponChecks(name, t, r, perk.spins.empty() ? 0.0f : perk.spins[0][2], perk.spins.empty() ? 0.0f : perk.spins[0][1]);
 
         // The words the clips' configs give the state, at the last frame of each phase (the host's clip data against the take's recorded words).
         const int hy = lastOf(r.words, 2), ty = lastOf(t, 2), ht = lastOf(r.words, 4), tt = lastOf(t, 4);
