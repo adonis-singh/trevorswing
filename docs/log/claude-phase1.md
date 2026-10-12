@@ -680,3 +680,25 @@ with the root-block / Motion fix (not written: no way to look at it), Kill_v25's
 finisher camera, the placement of the finisher moves other than Kill_v23.
 Workers running: claude-yankport round nine (above), claude-takedown round one (recon of the stealth takedowns,
 docs/re/takedown.md: reading only).
+
+Later the same day (still light mode; each item's numbers in its worker's log under "Lead review"):
+- claude-finisher round eleven + the lead: the slow motion runs from the clips' events (finisher_feel_host: the nine
+  windows of Kill_v11, Kill_Heavy_v1, Kill_v6, Kill_v25, Kill_Air_To_Ground_v1 against the takes, starts within 2
+  frames, lengths and lows equal; Kill_v13 / Kill_v23 none). Read with IDA and hosted by the lead: the channel
+  filter 0x10b7ac0 / 0x10b7090 (an unnamed TimeScaleStartEvent of the hero or a Camera actor goes to kHeroMeleeKill
+  when the move's KillsTarget is set) and the cancel 0x2daf240, which is also the melee manager's TimeScaleClear at a
+  move's start and end (finisher-feel.md 18). Branch claude-finisher, head 15cd49483.
+- claude-yankport round nine: the whip on the hero's real graph, dev/whip-4's three whips frame for frame at the
+  takes' dt on a regenerated peter.tsag. Branch claude-yankport, head 3064e0259.
+- claude-takedown round two: the ground stealth kill offline end to end; every action node without a HeroStateType
+  gets MSM2's default Synced object (BackAttack was a fatal on main before). Branch claude-takedown, head 8c7aa0d47.
+- claude-hitpause round one (running): recon and port of the hit pause, starting from claude-finisher.
+- Tools committed on this branch: re/ida.sh, re/image_find.py, assets/scan_assets.py, assets/clip_events.py.
+The merge, when the heavy part is allowed (one headcheck each, or one for all four rebased in a row): claude-phase1
+(tools, logs), claude-finisher, claude-yankport, claude-takedown, claude-hitpause. Hand conflicts expected in
+anim/graph_data.py clip_events (finisher: the u16 offset; yankport: new event types and the marker), an event reader
+(port/assets/assets.cpp against port/animgraph/graph.cpp: different files, check together), wam.{h,cpp} (finisher:
+moveKills / timeScaleClears; takedown: the default state types, awareness, takedown flags), ported.cpp (all four,
+small), finisher_feel.h (hitpause on finisher). Then: peter.tsag regenerated once (anim/graph_data.py, 1 s), the bake
+(anim/bake_classes.py, about 15 min of one core, system python3), the GTA install of the new dictionaries, and the
+live checks each worker lists.
