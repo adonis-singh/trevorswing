@@ -7670,10 +7670,11 @@ private:
             o->moverFacing(face, turn);
         }
         bool meleeTransition(const st::WamAttack& q) override { return o->meleeTransition(q); }
-        // The line's hit. With the one-hit rule (AGENTS.md) a hit is a final blow: while the button is still held
-        // on the ground the yank follows and its throw is the blow (HostSyncedThrow), so the line's hit is not sent.
+        // The line's hit (MSM2's kind 0xf packet: a twitch, no damage). With the one-hit rule (AGENTS.md) GTA's hit is a final blow, and the web strike's blow is what
+        // follows its line: the yank's throw or whip (Y held), the kick of the rush or of the flight (Y tapped). So under the rule the line's hit is not sent
+        // (the lead, 2026-10-13: "the hit of a web strike is its kick").
         void hit(const PedHit& h) override {
-            if (o->input_->down(kActDash, true) && !(o->moverFull().contactTime < 0.0f)) return;
+            if (g_oneHit) return;
             o->world_->hitPed(h);
         }
         void camForceMode(int32_t mode) override {

@@ -53,14 +53,15 @@ struct PedWorld final : World {
         Mat4 m{};
         bool listed = true;  // in peds() / enemies()
         bool taken = false, released = false;
-        bool dead = false;
+        bool dead = false;    // GTA's death (pedDead)
+        bool doomed = false;  // hit under the one-hit rule while the host drives it: dead to MSM2 (peds()), GTA's death at the hand-back (GtaWorld::hitPed / releasePed)
+        int carryTakes = 0, carryThrows = 0;
         bool aware = true;  // WorldPed::aware (the traversal strike's pick, type 2, takes only an unaware ped: 0x10dce10)
         uint32_t weapon = 0;
         int hits = 0, weaponTakes = 0;
         std::vector<std::string> clips;
     };
     std::map<int, Ped> ped;
-    bool oneHit = false;  // a hit kills (the plugin's one-hit rule, GtaWorld::hitPed)
     struct Sink final : ClipSink {
         Ped& p;
         explicit Sink(Ped& pd) : p(pd) {}
@@ -83,7 +84,8 @@ struct PedWorld final : World {
             w.m = p.m;
             w.visible = true;
             w.groundTime = 2.0f;
-            w.dead = w.ragdoll = p.dead;  // GTA's dead ped lies in its ragdoll
+            w.dead = p.dead || p.doomed;
+            w.ragdoll = p.dead;  // GTA's dead ped lies in its ragdoll
             w.aware = p.aware;
             w.health = p.dead ? 0.0f : 150.0f;
             out.push_back(w);
@@ -97,11 +99,12 @@ struct PedWorld final : World {
     void hitPed(const PedHit& h) override {
         Ped& p = ped.at(h.entity);
         ++p.hits;
-        if (oneHit) p.dead = true;
+        if (!g_oneHit) return;
+        (p.taken && !p.released ? p.doomed : p.dead) = true;
     }
     void webImpact(int, const Vec3&) override {}
     void webbed(int, const Vec3&, float) override {}
-    void takePed(int p) override { ped.at(p).taken = true; }
+    void takePed(int p) override { ped.at(p).taken = true, ped.at(p).released = false; }
     Mat4 pedMatrix(int p) override { return ped.at(p).m; }
     bool pedBone(int p, uint32_t locator, Vec3* pos) override {
         if (locator != msm2::assets::NameHash("igLoc_neck")) return false;
@@ -113,7 +116,21 @@ struct PedWorld final : World {
     Ped loader;  // HostEnemies loads its clips through ped 0's sink
     std::unique_ptr<ClipSink> pedClips(int p) override { return std::make_unique<Sink>(p ? ped.at(p) : loader); }
     bool pedDead(int p) override { return ped.at(p).dead; }
-    void releasePed(int p, bool, const Vec3&) override { ped.at(p).released = true; }
+    void releasePed(int p, bool, const Vec3&) override {
+        Ped& d = ped.at(p);
+        d.released = true;
+        if (d.doomed) d.dead = true;
+    }
+    // The web throw's carry (HostWebWhip::requestObject): a ped can be carried.
+    Carryable carryable(int p) override {
+        const auto it = ped.find(p);
+        if (it == ped.end()) return {};
+        const Mat4& m = it->second.m;
+        return {Carryable::Kind::Ped, 0.3f, 0.9f, {m.r[3].x, m.r[3].y, m.r[3].z}};
+    }
+    void carryTake(int p) override { ++ped.at(p).carryTakes; }
+    void carryMove(int p, const Vec3& to, float, float) override { ped.at(p).m.r[3] = {to.x, to.y, to.z, 1}; }
+    void carryThrow(int p, const Vec3&) override { ++ped.at(p).carryThrows; }
     void pedBotState(int, bool, uint32_t) override {}
     void pedFight(int) override {}
     uint32_t pedWeapon(int p) override {
@@ -184,6 +201,11 @@ struct Result {
     int maxLines = 0;         // ropes held at once during the line fire
     std::vector<Line> lines;  // the ropes held in the line fire's last frame
     int pedHits = 0;
+    // The first frame the ped is dead to MSM2 (GTA's death, or doomed by a hit under the one-hit rule): the hero's state then and the frames spent in it; "" alive to the end.
+    std::string deathState;
+    int deathFrame = -1;
+    bool deadAtEnd = false;
+    int carryTakes = 0, carryThrows = 0;
     bool taken = false;
     int weaponTakes = 0;
     std::string sequence() const {
@@ -208,6 +230,9 @@ struct Script {
     int frames = 360;
     int unlistAt = -1;            // the ped leaves the world's list at this frame
     float lx = 0;                 // the move stick while Y is down
+    bool oneHit = true;           // the plugin's one-hit rule (g_oneHit; the ctl command `one_hit 0` turns it off)
+    int rbFrom = -1, rbFrames = 0;  // RB down too
+    int killAt = -1;              // the ped dies of something else at this frame (GTA's death)
 };
 
 Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
@@ -216,6 +241,7 @@ Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
     HostEnemies enemies(argv[2], argv[3], argv[4]);
     auto traversal = makePorted(argv[1], anim);
     traversal->setGuests(&enemies);
+    g_oneHit = sc.oneHit;
     Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
     seed.ground = true;
     traversal->enter(seed, world);
@@ -224,8 +250,11 @@ Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
     for (int f = 0; f < sc.frames; ++f) {
         Pad pad;
         if (f >= sc.yFrom && f < sc.yFrom + sc.yFrames) pad.buttons = Pad::Y, pad.lx = sc.lx;
+        if (f >= sc.rbFrom && f < sc.rbFrom + sc.rbFrames) pad.buttons |= Pad::RB;
         if (f == sc.unlistAt)
             for (auto& [id, p] : world.ped) p.listed = false;
+        if (f == sc.killAt)
+            for (auto& [id, p] : world.ped) p.dead = true;
         Output out{};
         try {
             out = traversal->step(kDt, kDt, pad, observed, world);
@@ -242,6 +271,9 @@ Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
             r.states.emplace_back(last, 0);
         }
         ++r.states.back().second;
+        if (r.deathState.empty())
+            for (const auto& [id, p] : world.ped)
+                if (p.dead || p.doomed) r.deathState = last, r.deathFrame = r.states.back().second;
         if (out.webs) {  // the host's rope update (Host::webFrame): the hands a little ahead of the hero's chest
             WebRopes::Hand hands[2];
             for (int i = 0; i < 2; ++i) {
@@ -258,7 +290,10 @@ Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
             }
         }
     }
-    for (const auto& [id, p] : world.ped) r.pedHits += p.hits, r.taken |= p.taken, r.weaponTakes += p.weaponTakes;
+    for (const auto& [id, p] : world.ped) {
+        r.pedHits += p.hits, r.taken |= p.taken, r.weaponTakes += p.weaponTakes, r.deadAtEnd |= p.dead;
+        r.carryTakes += p.carryTakes, r.carryThrows += p.carryThrows;
+    }
     return r;
 }
 
@@ -271,12 +306,17 @@ int main(int argc, char** argv) {
     }
     GameMxcsr game;
     const auto show = [](const char* what, const Result& r) {
-        std::printf("      %s: %s; lines at the line fire's end %zu (most %d), ped hits %d\n", what, r.sequence().c_str(), r.lines.size(), r.maxLines, r.pedHits);
+        std::printf("      %s: %s; lines at the line fire's end %zu (most %d), ped hits %d", what, r.sequence().c_str(), r.lines.size(), r.maxLines, r.pedHits);
+        if (!r.deathState.empty()) std::printf(", dead from frame %d of %s", r.deathFrame, r.deathState.c_str());
+        std::printf("\n");
         for (const Result::Line& l : r.lines) std::printf("        hand slot %d entity %x joint %08x far end %.2f %.2f %.2f\n", l.slot, l.entity, l.joint, l.far.x, l.far.y, l.far.z);
     };
     const uint32_t neck = msm2::assets::NameHash("igLoc_neck");
     const auto near = [](const Vec3& a, float x, float y, float z) { return std::fabs(a.x - x) < 0.05f && std::fabs(a.y - y) < 0.05f && std::fabs(a.z - z) < 0.05f; };
-    const Script held{60, 96, 420}, tap{60, 6, 300};
+    const auto idleAtEnd = [](const Result& r) { return !r.states.empty() && r.states.back().first == "idle"; };
+    Script held, tap;  // the one-hit rule on, as the plugin starts
+    held.yFrames = 96, held.frames = 480;
+    tap.yFrames = 6, tap.frames = 360;
     {  // 1. Y held 1.6 s at an unarmed ped 5 m ahead: the yank's kick throw.
         PedWorld w;
         w.ped[7].m = PedAt(0, 5);
@@ -295,8 +335,35 @@ int main(int argc, char** argv) {
               "held, unarmed: WebYank_Intro_2H's line, left hand, ends at the ped's neck (WebLineLocationLocator igLoc_neck of kGuest1)");
         Check(right && left && right->entity == left->entity && right->entity != 0, "held, unarmed: both lines are on the target (the manager's entity, 0x1032f00)");
         Check(r.taken, "held, unarmed: the throw takes the ped (the bot host's synced guest)");
+        Check(r.deathState == "synced_throw" && r.pedHits == 1 && r.deadAtEnd, "held, unarmed, one hit: the ped lives through the line fire and dies in the throw, hit once");
+        Check(r.carryTakes == 0, "held, unarmed, RB up: no web throw");
     }
-    {  // 2. The same at an armed ped: the web whip.
+    {  // 1b. The same with RB down when the line fire asks for the yank (0.6 .. 1.0 s into the hold, as the lead's live rt7-spin2): the web throw on the ped
+       //     (HostWebWhip::requestObject; Ported's yank hook).
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 5);
+        Script sc = held;
+        sc.rbFrom = sc.yFrom + 36, sc.rbFrames = 24;
+        sc.frames = 600;
+        const Result r = Run(argv, w, sc);
+        show("Y held 1.6 s with RB down 0.6 .. 1.0 s in, unarmed ped", r);
+        Check(!r.threw, "held with RB, unarmed: no exception");
+        Check(r.after("web_line_fire", "web_whip") && r.frames("synced_throw") == 0, "held with RB, unarmed: the yank reaches the web throw (web_whip), not the kick throw");
+        Check(std::abs(r.frames("web_line_fire") - 50) <= 1, "held with RB, unarmed: the line fire lasts 50 frames (+- 1): " + std::to_string(r.frames("web_line_fire")));
+        Check(r.weaponTakes == 0 && r.carryTakes == 1, "held with RB, unarmed: the web takes the ped (carryTake once), no weapon");
+        Check(r.carryThrows == 1, "held with RB, unarmed: the ped is thrown once");
+        Check(idleAtEnd(r), "held with RB, unarmed: back in the ground idle");
+    }
+    {  // 1c. RB down only before the question (0.15 .. 0.55 s): the kick throw.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 5);
+        Script sc = held;
+        sc.rbFrom = sc.yFrom + 9, sc.rbFrames = 24;
+        const Result r = Run(argv, w, sc);
+        show("Y held 1.6 s with RB down 0.15 .. 0.55 s in, unarmed ped", r);
+        Check(!r.threw && r.after("web_line_fire", "synced_throw") && r.carryTakes == 0, "held, RB up again at the question: the kick throw");
+    }
+    {  // 2. Y held at an armed ped: the web whip.
         PedWorld w;
         w.ped[7].m = PedAt(0, 5);
         w.ped[7].weapon = 0x1b06d571;  // WEAPON_PISTOL
@@ -306,43 +373,46 @@ int main(int argc, char** argv) {
         Check(r.after("web_line_fire", "web_whip"), "held, armed: the line fire's yank reaches the web whip (HeroStateWebYankAndThrow)");
         Check(std::abs(r.frames("web_line_fire") - 50) <= 1, "held, armed: the line fire lasts the takes' 50 frames (+- 1): " + std::to_string(r.frames("web_line_fire")));
         Check(r.lines.size() == 2, "held, armed: two lines are out when the yank is taken");
-        Check(r.weaponTakes == 1, "held, armed: the weapon leaves the ped's hand once");
+        Check(r.weaponTakes == 1 && r.carryTakes == 0, "held, armed: the weapon leaves the ped's hand once, the ped is not carried");
+        Check(r.deathState == "web_whip", "held, armed, one hit: the ped lives through the line fire and dies in the whip");
     }
-    {  // 3. Y tapped at the ped: the web strike pick's ground strike (TM +0x4e8: HeroStateWebRushToMelee, then its follow move).
-        PedWorld w;
-        w.ped[7].m = PedAt(0, 5);
-        const Result r = Run(argv, w, tap);
-        show("Y tapped, unarmed ped 5 m ahead", r);
-        Check(!r.threw, "tapped: no exception");
-        Check(r.after("idle", "web_line_fire"), "tapped: the ground idle takes the line fire");
-        Check(r.frames("synced_throw") == 0 && r.frames("web_whip") == 0, "tapped: no yank");
-        Check(r.maxLines == 1, "tapped: one line (the fire clip's)");
-        Check(r.after("web_line_fire", "web_rush_to_melee") && r.after("web_rush_to_melee", "melee_synced"), "tapped: the line fire, the rush, the melee move");
-        Check(!r.states.empty() && r.states.back().first == "idle", "tapped: back in the ground idle");
-        Check(r.pedHits >= 1, "tapped: the ped is hit");
-    }
-    {  // 3b. The same with the plugin's one-hit rule: the line's packet kills the ped where it stands (Ported's hit hook sends it while Y is up).
-        PedWorld w;
-        w.oneHit = true;
-        w.ped[7].m = PedAt(0, 5);
-        const Result r = Run(argv, w, tap);
-        show("Y tapped, the line's hit kills the ped", r);
-        Check(!r.threw, "tapped, one hit: no exception");
-        Check(r.frames("web_line_fire") > 0 && r.frames("web_line_fire") < 60, "tapped, one hit: the line fire ends");
-        Check(!r.states.empty() && r.states.back().first == "idle", "tapped, one hit: back in the ground idle");
-        Check(r.frames("web_rush_to_melee") == 0 && r.pedHits == 1, "tapped, one hit: no strike at the dead ped, it is hit once");
-    }
-    for (const bool oneHit : {false, true}) {  // 3c. An unaware ped: the traversal strike's pick (type 2) has it, the line fire takes TM +0x4f0.
-        PedWorld w;
-        w.oneHit = oneHit;
-        w.ped[7].m = PedAt(0, 5);
-        w.ped[7].aware = false;
-        const Result r = Run(argv, w, tap);
-        show(oneHit ? "Y tapped, an unaware ped, the line's hit kills it" : "Y tapped, an unaware ped", r);
-        Check(!r.threw, std::string("tapped, unaware") + (oneHit ? ", one hit" : "") + ": no exception");
-        Check(!r.states.empty() && r.states.back().first == "idle", std::string("tapped, unaware") + (oneHit ? ", one hit" : "") + ": back in the ground idle");
-        if (oneHit) Check(r.frames("traversal_strike_flight") == 0 && r.pedHits == 1, "tapped, unaware, one hit: no strike at the dead ped");
-        else Check(r.after("web_line_fire", "traversal_strike_flight") && r.after("traversal_strike_flight", "melee_synced"), "tapped, unaware: the line fire, the flight, the melee move");
+    // 3. Y tapped: the strike. An aware ped is the web strike pick's (TM +0x4e8: HeroStateWebRushToMelee, then its follow move); an unaware one the traversal strike's
+    //    (type 2, 0x10dce10: TM +0x4f0, HeroStateTraversalStrikeFlight). Under the one-hit rule the strike's kick is the final blow, not the line (Ported's hit hook).
+    for (const bool aware : {true, false}) {
+        const char* flight = aware ? "web_rush_to_melee" : "traversal_strike_flight";
+        const std::string who = aware ? "tapped, aware" : "tapped, unaware";
+        for (const bool oneHit : {true, false}) {
+            PedWorld w;
+            w.ped[7].m = PedAt(0, 5);
+            w.ped[7].aware = aware;
+            Script sc = tap;
+            sc.oneHit = oneHit;
+            const Result r = Run(argv, w, sc);
+            const std::string name = who + (oneHit ? ", one hit" : ", one_hit 0");
+            show(("Y " + name + ", ped 5 m ahead").c_str(), r);
+            Check(!r.threw, name + ": no exception");
+            Check(r.after("idle", "web_line_fire") && r.after("web_line_fire", flight) && r.after(flight, "melee_synced"), name + ": the line fire, the " + flight + ", the melee move");
+            Check(r.frames("synced_throw") == 0 && r.frames("web_whip") == 0 && r.maxLines == 1, name + ": no yank, one line (the fire clip's)");
+            Check(idleAtEnd(r), name + ": back in the ground idle");
+            if (oneHit) {
+                Check(r.deathState == "melee_synced" && r.deathFrame > 1, name + ": the ped is alive through the line fire and the " + flight + " and dies in the melee move: frame " +
+                                                                              std::to_string(r.deathFrame) + " of melee_synced");
+                Check(r.pedHits == 1 && r.deadAtEnd, name + ": one hit (the kick), GTA's death at the hand-back");
+            } else {
+                Check(r.deathState.empty() && r.pedHits == 2, name + ": the ped lives; the line's hit and the kick's reach it");
+            }
+        }
+        {  // The ped killed by something else 12 frames into the line fire: no strike at a dead ped (OURS, webstrike.cpp).
+            PedWorld w;
+            w.ped[7].m = PedAt(0, 5);
+            w.ped[7].aware = aware;
+            Script sc = tap;
+            sc.killAt = sc.yFrom + 15;
+            const Result r = Run(argv, w, sc);
+            show(("Y " + who + ", the ped dead 12 frames into the line fire").c_str(), r);
+            Check(!r.threw && r.frames(flight) == 0 && r.frames("melee_synced") == 0 && r.pedHits == 0, who + ", the ped dead: no strike at it, no hit");
+            Check(r.frames("web_line_fire") > 0 && r.frames("web_line_fire") < 60 && idleAtEnd(r), who + ", the ped dead: the line fire ends, back in the ground idle");
+        }
     }
     // 4. No target: TM +0x260 is called with flags 1 and 0x110c8a0 returns false before a request when the pick has no target and flags bit 0 is set.
     for (const bool hold : {false, true}) {
@@ -370,7 +440,7 @@ int main(int argc, char** argv) {
         show("Y held, the ped gone 20 frames into the line fire", r);
         Check(!r.threw, "the target gone: no exception");
         Check(r.frames("web_line_fire") > 0 && r.frames("synced_throw") == 0, "the target gone: the line fire ends without a yank");
-        Check(!r.states.empty() && r.states.back().first == "idle", "the target gone: back in the ground idle");
+        Check(idleAtEnd(r), "the target gone: back in the ground idle");
     }
     std::printf(g_fails ? "%d FAILED\n" : "all ok\n", g_fails);
     return g_fails != 0;
