@@ -4,42 +4,19 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
 
 ## Handoff
 
-LIGHT-COMPUTE MODE since 2026-10-12 (user: "resume trevorswings parts that do not require much compute ... No running
-anything heavy yet though", after a pause the evening before; and "utilise ida. see if its useful"). Until the user
-lifts it: no games, no headcheck merges, no sweeps; reading, IDA one process at a time, single-target builds at a low
--j, offline host tests and branch commits are fine (the lead's reading of "heavy"). Section (25) is the running state.
-Waiting for the heavy part, in this order: merge claude-yankport (reviewed offline) and this branch (one headcheck);
-the real bake (anim/bake_classes.py, ~10 min of one core, then the GTA install) for the whip's hero clips; the live
-checks listed in (25).
-
-State on 2026-10-11 07:45 (lead, Claude). Read AGENTS.md "Phase 1 finishing scope" first.
-- On main and working in the kept game: one-hit melee with MSM2's reactions, spider sense and bullet dodges, the strike
-  on vehicles and objects (ours), the RB web shooter on the ground (sections (4), (5): MSM2's hero state, homing
-  step and web status tracker; three hits web a ped), the wall stick with MSM2's kind 5 clips and tag ((7), (13)),
-  the web spin of a vehicle from the pad (ours, (6), (8)), the yank's kick throw on a ped (Y held: HeroStateSyncedThrow
-  on HostSyncedAnim, the ped launched by the react graph's fly back; (10), (12)).
-- Workers (Sonnet, two at a time; the lead reruns their oracles, runs mutants of his own and merges). Running:
-  claude-finisher round one (the finisher's decision code: WAMFinisherStateTracker, the focus bars, the graph nodes;
-  take dev/finisher-4), claude-yankport round five (the rest of HeroStateWebYankAndThrow, the Web Whip; takes
-  dev/whip-1 .. 4, whip-4 has web_whip3.spec's target-side hooks). Merged today: claude-syncanim round six (the start
-  path exact, join()), claude-webshooter round seven (BotStateWallStuck ported, port/botstate).
-- Next worker rounds, in this order: (1) claude-syncanim seven: how SyncedAnimManagerGame gets its settings from the
-  melee state's Prius descriptor and when the anchor kind / mode change in a move (the takes show (1, 2) at the hero's
-  Start, (1, 4) after the guest's, (3, 5) with f46c bit 1), plus 0x16ed4f0 and 0x16ed1b0: what the melee host needs
-  to stand on HostSyncedAnim (melee.cpp's ManagerMotion is still the guest-anchor stand-in); (2) claude-webshooter
-  eight: the wall request's builder 0x4bd5f0 / 0x4b2810 / 0x4c1640 and the react context packer; (3) ranged
-  targeting round four; (4) HeroStateAirFire.
-- Host wiring still to do: the yank's request from the target's reaction (the react graph says the kick throw is the
-  close-range yank, node "YankGroundCloseRange"; the host asks for it at any distance) and the manager settings from
-  that node's AnchorPosType / AnchorModType; the Web Whip state when ported, and ours: the same on a vehicle through
-  CrossGame::spinStart; BotStateWallStuck hosted in place of HostEnemies::webWall (section (11) (c)), a webbed ped
-  away from a wall (today GTA's ragdoll), the web shell on the body; the weapon's side of the web shooter and the air
-  shot; finishers; ranged targeting in place of the stand-in pick; the melee on HostSyncedAnim.
-- Feedback folder (`~/Desktop/trevorswing-feedback/`, README.txt is its index): 01 / 01 v2 car strike and 02 the
-  weakened car's explosion accepted; 03 finisher Kill_v23 side by side, v2 after the ped fix of section (23), no
-  verdict yet. Held back until done: melee knock-outs and the kick throw (need an MSM2 reference in an open spot),
-  the wall stick (no web on the body), the vehicle web spin (no hero animation), the air shot. Every test run goes
-  through tools/capped.sh (section (19)); stop the games after each live check.
+State on 2026-10-12 evening (the light-compute mode of that day is lifted; section (26) has the day's live results).
+- On main (9207c173c and later): the slow motion from the clips' TimeScale events with MSM2's channel and cancel
+  rules, the hero on the scaled clock; the Web Whip (HostWebWhip on the real graph, its clips baked); the ground
+  stealth kill; melee web lines; ranged targeting stages 2, 7, 8; re/ida.sh and the image / asset search tools.
+- Workers: claude-hitpause round two running (the freeze wired, oracle, test against dev/hitpause-1). Next rounds in
+  this order: ranged targeting five (stages 1, 1b, 3, 4, 5 and the driver, then the host); the whip's target side
+  (the ped's reaction, the weapon prop's flight; today the ped just stands and loses its pistol); the cine web actor
+  of Kill_v23 (prop_web_1 with its own clips) in place of the straight ropes; BackAttack's hero clip (a 2-frame
+  instance in peter.tsag where the bake has 63 frames).
+- Open takes: the stealth takedown reference (fight.py's new step `sneak` does not yet get behind a hunter in
+  peter_motorpool: three tries, the hero ends 1.7 .. 2.9 m behind a calm hunter that is on another level or the
+  final test never passes; look at the take dev/takedown-1 with data/scratch/claude/td_diag.py first).
+- Feedback folder: 04 Kill_v11 slow motion side by side delivered, no verdict yet.
 - Dev loop: bot-side changes first in `build/tests/host/enemy_host <anim graph dir> <MSM2 install>
   <react_hunter.twam> [-v]` (a second; add a scenario there). Then one kept GTA (`session.py --owner claude --keep
   ...`), per change `gta/harness/gta.sh reload data/worktrees/claude-phase1` (builds the tree's HEAD: commit first)
@@ -702,3 +679,43 @@ moveKills / timeScaleClears; takedown: the default state types, awareness, taked
 small), finisher_feel.h (hitpause on finisher). Then: peter.tsag regenerated once (anim/graph_data.py, 1 s), the bake
 (anim/bake_classes.py, about 15 min of one core, system python3), the GTA install of the new dictionaries, and the
 live checks each worker lists.
+
+## 2026-10-12 (26) heavy runs again: the merge, the bake, the first live runs of the day's work
+
+The user lifted the light mode. The four reviewed branches were stacked (finisher on phase1, yankport on that:
+one conflict in anim/graph_data.py clip_events, the u16 offset kept with the whip's marker; takedown on that: the
+host tests' CMake list), built whole, tested (117 of 128 related tests; the 11 others: six time out under -j 8, two
+need data/engine/ipl_active.txt from a running game, wam_picker_oracle's old segfault), and merged as one
+(feb00de04), then ranged targeting round four (4edeb240f) and the web lines (9207c173c). peter / miles / hunter
+.tsag regenerated with the fixed parser (peter: 18,134 events). The bake: 11 min of one core, 975 classes after the
+whip's perk classes were added to it (they are named by the skill config since the whip reads it at run time; the
+first bake of the day lacked them); a cold boot picks the dictionaries up.
+Live, clean plaza each run (CLEAR_AREA and CLEAR_AREA_OF_PEDS before every session):
+- Slow motion per move (fin-ts-*, fin-ts2-*, fin-web-* of 2026-10-12): Kill_v11 windows at +13 and +88 frames with
+  the hero at real speed, at +13 and +128 after the hero was put on the scaled clock (MSM2: +12 and +128); Kill_v6
+  +55 / 19 frames / 0.15 (MSM2 +53 / 20 / 0.15); Kill_v26 a dip to 0.05 with a long ease out (its clip: BlendIn 0.3,
+  Duration 0.01, BlendOut 0.8); Kill_v16, v17, v14, v15 one window each; Kill_v13 none; Kill_v23 12 frames at 0.09
+  when its camera pick is cam1. All peds dead, no fatal in 40 finishers. The first session after a plugin reload
+  shows a spurious 8 frames at half the frame time at the move's start (not seen in later sessions).
+- Stealth kill (td-20261012-2051..2052, combat_check --back): X 2 m behind a back-turned ped: `evt wam_start` path
+  ends in node 96, Stealth_Kill_v1 twice and v2 once with React_Stealth_Kill of the same variant, the ped dead at
+  3.0 .. 3.9 s, no fatal. Sheets looked at: v1 kicks the ped's leg out from behind, it drops to its knees and is
+  struck down; v2 pulls it down from 2 m; MSM2's close camera plays in both.
+- Web lines (fin-web-20261012-205520, Kill_v23): strands from Trevor's hands to the ped's chest through the flip and
+  the slam; released strands trail on the ground about 2 s (the manager's rule; ours for this move's cine web).
+- Web Whip (whip-20261012-2120..2122, combat_check --armed, Y held 1.6 s at 5 m): web_line_fire 26 frames, web_whip
+  103 .. 104 frames (1.72 s; the takes 1.87 .. 1.92 s with their slow motion), the ped alive without its pistol, no
+  fatal. Two faults found on the way: the test ped did not hold its pistol (IS_PED_ARMED 0 without
+  SET_CURRENT_PED_WEAPON: the host then rightly chose the kick throw), and Move::WebWhip was missing from anim.cpp's
+  onGraph list (the hero kept the line fire's last pose although the graph played 0x1987511d). After both: Trevor
+  plays websling_spin_yank_whip and websling_spin_throw_whip, a web line runs to the ped (sheet looked at). The ped
+  itself stands still and the weapon's flight was not looked at closely: the target side is the next round.
+- Hit pause: take dev/hitpause-1 (hit_pause.spec, the lead's): 16 applies of 0.033 .. 0.1 s, hero and target
+  together at an impact, a shorter target-only one about 16 frames later; the countdown on real time; and the
+  freeze is the clip time: the manager's clip time of both participants stands still on frames 3980 .. 3983 and
+  steps again at 3984 (data/scratch/claude/hp_clip.py). claude-hitpause round two wires it.
+Delivered: 04_finisher_kill_v11_slow_motion_sbs.mp4 (MSM2 dev/finisher-feel-2 from 29.19 s against session
+fin-ts2-20261012-205101; an 18-row sheet looked at: the handstand kick, the pop-up, the spin kick and the fall line
+up row for row; MSM2's side is cluttered).
+Not done today: the takedown's MSM2 reference (above), Kill_v25 and Kill_Heavy_v1 and the air-to-ground finisher
+live (they did not come up / need a heavy or an airborne start), the kick throw's guest fix.

@@ -34,6 +34,15 @@ Entries are dated and list evidence: test names and pass counts, recording sessi
   - Finisher camera round ten merged: the camera clip's lens curve ported (clip_variable_oracle 1,323,296 cases, 0 mismatches; 29 of 30 worker mutants and 5 of 5 lead mutants caught) and hosted; the blend back is the follow camera's activation from the anim camera's view (no empty view live on Kill_v23).
   - User on the side by side 03 v2 / v3: the ped "placed wrong" at the landing (fixed, the clock), then "the moment the kick lands looks different. spider mans lands on their chest": open. Measured: the hero is 0.65 m low at the kick (0.47 / 0.78 / 1.10 m at frames 54 / 60 / 66 where the take has 1.12 / 1.42 / 1.74); claude-syncanim round eight is on it, with the manager's mid-move anchor events.
   - The kick height is fixed (claude-syncanim round eight, lead review in its log): the finisher actions' HeroStateType stand-in carries the class's default image (anchor kind 1, mode 2) instead of zeros; live the hero is 1.11 / 1.41 / 1.72 m up at frames 54 / 60 / 66 of Kill_v23 (take 1.12 / 1.42 / 1.74). User on the side by side 03 v4: "yes now looks good".
+- 2026-10-12 (evidence: `docs/log/claude-phase1.md` sections "(25)" and "(26)", each worker's log under "Lead review"):
+  - The finisher's slow motion is the clips' own TimeScale events (hero clip and camera clip), read from the install: two event readers had dropped them (the payload offset is a u16). MSM2's channel rule (0x10b7ac0: kHeroMeleeKill in a killing move) and cancel (0x2daf240) read with IDA and hosted; the hero runs on the scaled clock. finisher_feel_host reproduces the takes' nine windows; live Kill_v11's windows start at +13 / +128 frames (MSM2 +12 / +128), Kill_v6 +55 for 19 frames at 0.15 (MSM2 +53 / 20 / 0.15).
+  - An action node without a HeroStateType carries MSM2's default WAMHeroStateType_Synced (0x24e070, 0x288c420): the host gives it to all 19 such nodes. The ground stealth kill (X behind an unaware ped) runs live: Stealth_Kill_v1 / v2 with the matching victim clips; the awareness answer for GTA peds is ours.
+  - The Web Whip runs live on an armed ped (state 1.72 s, the pistol taken, Trevor's whip clips, a web line); its target side (the ped's reaction, the weapon's flight) is not MSM2's yet.
+  - Web lines are drawn in hosted melee moves (StartWebLineEvent family ported; Kill_v23's cine web is a straight-rope stand-in).
+  - Ranged targeting: candidate add, stages 2, 7, 8 ported (oracles 1M cases, 0 mismatches; 3 lead mutants caught); not hosted.
+  - Hit pause: measured in take dev/hitpause-1 (the clip time of hero and target stands still for the pause's real-time duration); port and host wiring in progress.
+  - Tools: an IDA database of the exe with `re/ida.sh` (cross-references, callers, Hex-Rays), `re/image_find.py`, `assets/scan_assets.py`, `assets/clip_events.py`.
+  - Feedback folder: 03 v4 accepted by the user on 10-11; 04 (Kill_v11 slow motion) delivered.
 - Nothing here is verified. No row is promoted.
 
 ## 2026-10-11 — web shooter in the host; yank, finisher and synced-animation references; ports merged
