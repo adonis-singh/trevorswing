@@ -17,3 +17,6 @@ add_test(NAME webline_events_replay COMMAND webline_events_replay ${TS_RECORDING
 # Oracle: WebBlanket's setup 0x16cdc90 (msm2/web_blanket.h) vs the original on random components (needs the game files).
 difftest(webline_blanket_oracle blanket_oracle.cpp)
 target_link_libraries(webline_blanket_oracle PRIVATE swingoracle)
+# Oracle: WebBlanket's update 0x16ced50 (msm2::blanket::Update) vs the original on random components (needs the game files).
+difftest(webline_blanket_update_oracle blanket_update_oracle.cpp)
+target_link_libraries(webline_blanket_update_oracle PRIVATE swingoracle)
