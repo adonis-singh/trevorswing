@@ -1457,12 +1457,14 @@ void HostWam::reset(double now) {
     p.slot[8].input = 10;
     for (int i = 0; i < 11; ++i) Put<float>(pb, 0xb8 + 4 * size_t(i), -1.0f);
 
-    // HeroWAMUser 0xfb8380 (flags kNone, +0x13c -1, 2 markers, time scale 1) and its config 0xfbaf00.
+    // HeroWAMUser 0xfb8380 (flags kNone, +0x13c -1, 2 markers, time scale 1), its activation 0xfb8700 (+0xe0 the facing starts as the actor's
+    // forward: the update 0xfbc640 only turns it, a zero vector stays zero and the attack tags' kDirection is then always West) and its config 0xfbaf00.
     user_ = {};
     user_.flags = wu::kNone;
     user_.timeScale = 1.0f;
     user_.comboTime = -1.0f;
     user_.markerCount = 2;
+    user_.facing = xyz(actors_[0]->transform.m.r[2]);
     tags_ = {};
     wu::WAMUserConfig cfg{};
     cfg.characterComboTag = kCharacterComboTag;

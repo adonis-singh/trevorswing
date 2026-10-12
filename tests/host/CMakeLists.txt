@@ -41,6 +41,13 @@ if(NOT CMAKE_CROSSCOMPILING)
   add_test(NAME takedown_press_host COMMAND takedown_press_host $ENV{HOME}/Games/MSM2 ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam
                             ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_meleeconfig.bin ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc
                             ${CMAKE_SOURCE_DIR}/data/anim/graph ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
+  # The clip a hosted melee move plays by its target's range and side (HostMeleeSynced's attack tags with the target), against MSM2's takes.
+  add_executable(melee_range_host melee_range_host.cpp ${MSM2HOST}/enemy.cpp)
+  target_include_directories(melee_range_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
+  target_link_libraries(melee_range_host PRIVATE tse_traversal msm2port tsrec)
+  add_test(NAME melee_range_host COMMAND melee_range_host $ENV{HOME}/Games/MSM2 ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam
+                            ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_meleeconfig.bin ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc
+                            ${CMAKE_SOURCE_DIR}/data/anim/graph ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   # The hero's ranged target (rangedtarget.cpp: MSM2's pipeline over a fake world) against hand-derived picks and the nearest-ped stand-in it replaced.
   add_executable(ranged_target_host ranged_target_host.cpp)
   target_include_directories(ranged_target_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
