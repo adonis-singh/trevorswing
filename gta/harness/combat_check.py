@@ -37,6 +37,7 @@ def main() -> None:
     ap.add_argument("--walk", type=float, default=0.0, help="seconds of stick forward after the presses")
     ap.add_argument("--weaken", action="store_true", help="the spawned vehicle's engine health is set to 300 first (it explodes at its landing)")
     ap.add_argument("--jump", type=float, default=0.0, help="jump (A) this many seconds before each press (the air shot)")
+    ap.add_argument("--whip-rb", type=float, default=0.9, help="WHIP: seconds into the Y hold at which RB goes down")
     ap.add_argument("--armed", action="store_true", help="the peds hold a pistol (the Web Whip takes it: Y held on an armed ped)")
     ap.add_argument("--back", action="store_true", help="the peds stand with their backs to Trevor (the stealth takedown's unaware target)")
     ap.add_argument("--shot-gap", type=float, default=0.3, help="seconds between the contact sheet's frames")
@@ -107,11 +108,11 @@ def main() -> None:
         if a.button == "WHIP":
             # the Web Whip as harness/fight.py's step: Y held through the line fire, RB pressed while the line is out
             g.send("pad buttons=Y")
-            time.sleep(0.9)
+            time.sleep(a.whip_rb)
             g.send("pad buttons=Y,RB")
             time.sleep(0.4)
             g.send("pad buttons=Y")
-            time.sleep(0.3)
+            time.sleep(max(a.hold, 0.3))
         else:
             g.send(f"pad buttons={a.button}")
             time.sleep(a.hold)

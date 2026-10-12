@@ -708,7 +708,7 @@ void Host::tick() {
     }
     world_.beginFrame(obs.pos, 150.0f, p);
     // GTA's damage to the ped since the last frame (a lethal one handed him to GTA above) as MSM2's hit packet.
-    if (const std::optional<GtaHit> hit = heroHits_.frame(p, world_)) {
+    if (const std::optional<GtaHit> hit = heroHits_.frame(p, world_, cross_.carried())) {
         if (last_.out.heroInvulnerable) {
             // A stealth takedown makes the hero invulnerable (HostWam::takedownActive, MSM2's takedown component): the damage GTA dealt is given
             // back as the damage filter's is (GtaThreats::filtered); armour loss stays.
