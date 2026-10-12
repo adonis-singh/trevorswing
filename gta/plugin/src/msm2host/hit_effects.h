@@ -122,7 +122,7 @@ public:
         msm2::hitfx::TrackIn in;
         in.clip = lastClip_ && joint != nullptr;
         if (joint) in.joint = {joint->r[3].x, joint->r[3].y, joint->r[3].z};
-        in.qa = in.qb = {0.0f, 0.0f, 0.0f, 1.0f};  // STAND-IN: the AnimController's two transforms (+0x5b4, +0x5d4) as identity
+        in.qa = in.qb = msm2::hitfx::kControllerIdentity;  // the AnimController's two transforms (+0x5b4, +0x5d4) as the take has them
         msm2::hitfx::Track(c_.data(), in);
     }
     // 0x9d3e00 in the camera mover's update (FollowCameraMover vf14 0x999a50): the camera's matrix turned by the tracking's yaw and pitch and the roll.

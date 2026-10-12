@@ -253,6 +253,13 @@ target_include_directories(impact_sound_host PRIVATE ${MSM2HOST})
 target_link_libraries(impact_sound_host PRIVATE msm2port)
 add_test(NAME impact_sound_host COMMAND impact_sound_host $ENV{HOME}/Games/MSM2)
 
+# Replay of CombatCameraHitEffects (port/melee/hit_effects.cpp) on the take dev/hitfx-1: the start, the sample, the update and the camera's turn from each call's
+# component image, compared byte for byte (docs/re/hit-effects.md section 10). Needs the install and the take.
+add_executable(hit_effects_replay hit_effects_replay.cpp)
+target_include_directories(hit_effects_replay PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/tests/common)
+target_link_libraries(hit_effects_replay PRIVATE msm2port tsrec)
+add_test(NAME hit_effects_replay COMMAND hit_effects_replay ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2)
+
 # A melee hit's camera and vibration words (gta/plugin/src/msm2host/hit_effects.h, HostWam's hit-effect ops): the install's CameraHitEffectsConfig, a finisher's lens
 # kick and vibration level over the press rig, and the wall combo's lens of dev/hitpause-1 against the take (docs/re/hit-effects.md). Needs the install and the take.
 add_executable(hit_effects_host hit_effects_host.cpp ${MSM2HOST}/wam.cpp ${MSM2HOST}/finisher_host.cpp ${MSM2HOST}/tminput.cpp)

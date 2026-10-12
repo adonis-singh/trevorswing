@@ -144,6 +144,9 @@ struct TrackIn {
   Quat qa{}, qb{};         // the controller's two transforms: +0x5b4 (quaternion) / +0x5c4 (position), +0x5d4 / +0x5e4
   Vec3 pa{}, pb{};
 };
+// The controller's two transforms as dev/hitfx-1 shows them: every sample is the joint times 0.999878, which two identity rotations stored as 16-bit
+// quaternions (w = 32766 / 32767) give through 0x311e5a0 (its diagonal is w x w). The transforms themselves are not in the take.
+inline constexpr Quat kControllerIdentity{0.0f, 0.0f, 0.0f, 32766.0f / 32767.0f};
 void Track(uint8_t* c, const TrackIn& in);
 
 // 0x9d28e0(component, dt, camera matrix): a pending step becomes yaw (+0xb4), pitch (+0xb8) and roll (+0x110).

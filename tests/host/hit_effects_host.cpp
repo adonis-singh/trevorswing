@@ -109,7 +109,7 @@ void TakeLens(const std::string& recordings, const msm2::hitfx::Config& config) 
         fx.frame(dt.count(f) ? dt[f] : kDt, cls && has ? &inst : nullptr, now);
         for (size_t k = 0; k < 3; ++k)
             if (moves[k].start == f) {
-                // The impact event's time: the clip time the move's last hit pause holds (Combo_Wall_2 has two impacts: 0.3209 and 0.3402 s).
+                // The impact event's time: the clip time the move's last hit pause holds (Combo_Wall_2 pauses twice here, at 0.3209 and 0.3402 s; its clip has one impact event, at 0.3353 s).
                 const uint64_t next = k + 1 < 3 ? moves[k + 1].start : f + 60;
                 float impact = -1.0f;
                 for (uint64_t a : applies)

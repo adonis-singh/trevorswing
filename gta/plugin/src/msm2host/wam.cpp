@@ -391,11 +391,11 @@ void HostWam::hitFxStart(uint32_t move, const wam::WamMove& m) {
         }
     } else if (!hit.empty()) {
         const auto data = hero_.animEventData(h, msm2::animimpact::kImpactEvent);
-        // Of a clip with two impacts the take's kick follows the later one (dev/hitpause-1 Combo_Wall_2: impacts at 0.3209 and 0.3402 s, the lens moves from
-        // 0.3402 + 0.0333 s): the event 0x3256dd0 returns is taken as the last (the lookup itself is not read).
-        op.in.impactEvent = true, op.in.eventTime = hit.back();
+        // 0x3256dd0 is 0x28d7820 over the whole instance with one output: the clip's first impact event, in instance time (dev/hitfx-1: 61 of 75 starts
+        // are the install clip's first SyncedAnimImpactEvent to 0.1 ms, tests/host/hit_effects_replay.cpp; no clip of the take has two).
+        op.in.impactEvent = true, op.in.eventTime = hit.front();
         op.in.impactPayload = !data.empty();
-        if (!data.empty() && field(data.back(), 0xb2dda91f, &v)) op.in.impactLevel = int32_t(ImpactLevelOf(v));
+        if (!data.empty() && field(data.front(), 0xb2dda91f, &v)) op.in.impactLevel = int32_t(ImpactLevelOf(v));
     }
     hitFx_.push_back(op);
 }
