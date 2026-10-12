@@ -187,3 +187,16 @@ webstrike.*, wam.*.
 Tests (tools/capped.sh, ulimit -c 0): melee_weblines_host 45 checks all ok; webdraw_host passes (blanket 15,672 pieces, mean alpha 0.91 of the web's); enemy_host,
 melee_manager_host, webropes_host, finisher_feel_host, prop_align_oracle pass on the rebased TSAG0005 tree; TrevorSwingCore.dll links in build-mingw.
 Not in a game: nothing here ran in GTA; the after picture is an offline rasterisation of the built pieces, not a GTA frame.
+
+## Lead review of round four, merged (2026-10-13 01:15)
+
+Rebased on main 1841b2c2a, whole tree built; melee_weblines_host, webdraw_host and the five host tests round them
+pass. No port in the round, so no oracle and no mutants.
+Live (GTA booted 01:04, this build): net1-20261013-010828, a ground stealth takedown, Stealth_Kill_v3: 151 rows of
+kind -2 at 15,662 drawn triangles, and on the frames a clear white net over the downed ped and the ground beside him
+from the low pose on, where round three had a few strands. Against dev/thin-1 144.5 .. 146.1 s: MSM2's net lies
+flatter and covers more ground, ours stands like a dome over the body with a more regular pattern (the placement is
+ours until 0x16ce770 / 0x16ced50 are ported). No fatal.
+Side by side to the feedback folder: 07_stealth_takedown_v3_sbs.mp4 (MSM2 from 141.78 s of thin-1's video, GTA from
+0.05 s before the move's first row; lined up by eye to about 0.15 s; sheet of 22 pairs looked at).
+The web-to-wall's blanket was not looked at live (claude-rangedtarget round nine is changing the RB shooter's path).
