@@ -252,9 +252,9 @@ struct HostEnemies::ReactWorldOf final : msm2::bot::ReactWorld {
         if (handle) throw std::logic_error("enemy: the react context holds no move handles");
         return nullptr;
     }
-    int32_t SpecialReact(const msm2::bot::ReactContext&) override {  // 0xbe08d0: 0 without the entry
-        if (b.packet.Find(kCustomSpecialReact)) throw std::logic_error("enemy: a CustomDamageSpecialReact packet is not hosted");
-        return 0;
+    int32_t SpecialReact(const msm2::bot::ReactContext&) override {  // 0xbe08d0: the entry's value ({1, value}: enum 0xe1b3ed6c), 0 without the entry
+        const msm2::melee::DamageCustom* c = b.packet.Find(kCustomSpecialReact);
+        return c && c->data.size() >= 2 && c->data[0] ? c->data[1] : 0;
     }
     bool CustomData(const msm2::bot::ReactContext&, uint32_t hash) override { return b.packet.Find(hash) != nullptr; }
     bool HeroHasItem(int64_t) override { return false; }  // Trevor has none of the MSM2 hero's skills
@@ -593,6 +593,46 @@ void HostEnemies::webWall(int ped, const Vec3& point, const Vec3& normal) {
     b->graph.request(b->clips[0].cls, -1.0f);
     b->phase = Bot::Phase::HitReact;
     world_->hitPed({ped, 100.0f, 0, 0.0f});
+}
+
+// A ped webbed away from a wall: the web status sends the bot a StatusWebbedImpact event (react type 5, hash 0xda8cf860: dev/webshot-4 / 5, the hunter at the wall, where
+// the react graph's run answers with BotStateHitReactGame two frames before the wall stick), which the hunter's hit react config answers with AR_Knockback
+// {ReactDriverName React_ImpactWeb, Distance 1.5, ApplyImpactDirection}. Here the react graph's DamageImpact run picks the node on a packet of that hash and the bot plays
+// it as its other clip reactions (startClipReaction: the driver with its root motion; BotStateKnockback's Distance and impact direction are not ported), facing the
+// shooter. No take has the reaction without a wall (the takes' other webbed bot is of a type whose graph does not react to webs).
+bool HostEnemies::webImpact(int ped, const Vec3&) {
+    if (!world_) throw std::logic_error("enemy: a web impact before the first enemy frame");
+    constexpr uint32_t kStatusWebbedImpact = 0xda8cf860;
+    auto& slot = bots_[ped];
+    const bool fresh = !slot;
+    if (fresh) slot = std::make_unique<Bot>(ped, anim_);
+    Bot& b = *slot;
+    if (!fresh && b.phase != Bot::Phase::Waiting && b.phase != Bot::Phase::Done) return false;  // the bot is in a reaction of the hero's: that one stays
+    const msm2::melee::DamagePacket kept = b.packet;
+    b.packet = {};
+    b.packet.type = 0;
+    b.packet.damageHash = kStatusWebbedImpact;
+    const uint8_t special[2] = {1, 5};  // CustomDamageSpecialReact: StatusWebbedImpact (dev/webshot-4: hr_kind answers 5 for this event)
+    b.packet.SetCustom(kCustomSpecialReact, special, sizeof special);
+    if (!b.taken) b.world = world_->pedMatrix(ped);
+    msm2::bot::ReactContext ctx;
+    context(ctx, b, hero_, true);
+    ReactWorldOf rw(b, now_, true);
+    const msm2::bot::ReactResult r = react_.Impact(ctx, rw);
+    if (!r.attack || r.synced || r.response) {
+        b.packet = kept;
+        if (fresh) bots_.erase(ped);
+        return false;
+    }
+    if (!b.taken) {
+        world_->takePed(ped);
+        b.sink = world_->pedClips(ped);
+        b.taken = true;
+    }
+    b.pending = b.joined = false;
+    b.move = nullptr;
+    startReaction(b, *r.attack, hero_);
+    return true;
 }
 
 SyncedActor* HostEnemies::syncBegin(int ped, uint32_t guestClass, uint32_t direction) {

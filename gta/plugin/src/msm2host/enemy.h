@@ -86,6 +86,7 @@ public:
     ~HostEnemies() override;
     void moveStart(int ped, const msm2::melee::DamagePacket& packet, const uint8_t* move) override;
     void webWall(int ped, const Vec3& point, const Vec3& normal) override;
+    bool webImpact(int ped, const Vec3& dir) override;
     SyncedActor* syncBegin(int ped, uint32_t guestClass, uint32_t direction) override;
     void syncPlace(int ped, const Mat4& world) override;
     void syncEnd(int ped, bool thrown) override;

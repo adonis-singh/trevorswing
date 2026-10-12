@@ -657,7 +657,12 @@ struct HostWebShooter::Impl {
                 std::memcpy(w.effect + 0x54, &seconds, 4);
                 w.effectEnd = o.f->now + seconds;
             } else {
-                setDuration(w, seconds);
+                // No wall: the bot's reaction to the StatusWebbedImpact event (MeleeGuests::webImpact: the react graph's knock-back React_ImpactWeb), else the World's
+                // stand-in (World::webbed, which a ped the bot host took does not get).
+                if (!o.f->guests || !o.f->guests->webImpact(w.ped, w.dir)) o.f->world->webbed(w.ped, w.dir, seconds);
+                std::memcpy(w.effect + 0x50, &seconds, 4);
+                std::memcpy(w.effect + 0x54, &seconds, 4);
+                w.effectEnd = o.f->now + seconds;
                 if (g_oneHit) o.f->world->hitPed({w.ped, 100.0f, 0, 0.0f});  // OURS: webbed down is the knock-out
             }
             return w.effect;

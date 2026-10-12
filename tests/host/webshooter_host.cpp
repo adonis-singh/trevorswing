@@ -5,7 +5,7 @@
 // tracker are the ports of docs/log/claude-webshooter.md. What MSM2 does with the web (takes dev/webshot-3 .. 5): a hit has no damage, only a status amount; at the
 // tracker's limit the Webbed effect starts (4 s) and, with a wall behind the enemy, the react graph asks for BotStateWallStuck, whose OnEnter queues the kill; away from a
 // wall the enemy is webbed for the effect's time. The host's rules checked here (OURS, the one-hit rule): no web shot is a hit of GTA's (World::hitPed is never called by a
-// shot before the tracker's limit), a ped webbed with a wall behind it is pinned and killed by the wall state, a ped webbed without one takes its final blow as it is webbed
+// shot before the tracker's limit), a ped webbed with a wall behind it is pinned and killed by the wall state, a ped webbed without one plays the react graph's knock-back (React_ImpactWeb) and takes its final blow as it is webbed
 // (webbed down is the knock-out; with one_hit 0 it is webbed for the effect's 4 s and lives).
 // Scenes: RB tapped four times at a ped 6 m ahead (open ground, with a wall 1 m behind it, with one 3 m behind it); at a ped behind a 2.5 m wall; at a ped 8 m to the side; at nobody.
 #include "ped_world.h"
@@ -27,6 +27,11 @@ void Show(const char* what, const Result& r, const PedWorld& w) {
     for (const auto& [id, p] : w.ped)
         std::printf("; ped %d: web impacts %d, webbed calls %d (%.0f s), hits %d, taken %d, dead %d, at %.2f %.2f %.2f", id, p.webImpacts, p.webbedCalls, p.webbedSeconds, p.hits, p.taken,
                     p.dead || p.doomed, p.m.r[3].x, p.m.r[3].y, p.m.r[3].z);
+    for (const auto& [id, p] : w.ped) {
+        std::string clips;
+        for (const std::string& c : p.clips) clips += (clips.empty() ? "" : " ") + c;
+        if (!clips.empty()) std::printf("; clips: %s", clips.c_str());
+    }
     if (!r.deathState.empty()) std::printf("; dead from frame %d of %s", r.deathFrame, r.deathState.c_str());
     std::printf("\n");
 }
@@ -53,11 +58,13 @@ int main(int argc, char** argv) {
         Check(r.frames("stationary_fire") > 0, name + ": the ground idle takes HeroStateStationaryFire");
         Check(r.shots >= 3, name + ": the taps shoot (" + std::to_string(r.shots) + " shots)");
         Check(p.webImpacts >= 3, name + ": the shots reach the picked ped (" + std::to_string(p.webImpacts) + " web impacts)");
-        Check(p.webbedCalls >= 1 && !p.taken, name + ": the ped is webbed (the tracker's effect), not stuck to a wall");
-        Check(p.webbedSeconds > 0.0f && p.webbedSeconds < 30.0f, name + ": webbed for the effect's own time (" + std::to_string(p.webbedSeconds).substr(0, 4) + " s)");
+        // The tracker's effect start sends the bot StatusWebbedImpact: the react graph's knock-back (AR_Knockback, React_ImpactWeb) on the bot host, in place of the World's ragdoll.
+        Check(p.taken && !p.clips.empty() && p.clips[0].rfind("react_impactweb", 0) == 0, name + ": the bot host plays the react graph's React_ImpactWeb on the webbed ped");
+        Check(p.m.r[3].z > 6.5f && p.m.r[3].z < 8.0f, name + ": the knock-back moves it back along the shot (z " + std::to_string(p.m.r[3].z).substr(0, 4) + " from 6.00; MSM2's Distance is 1.5)");
+        Check(p.released, name + ": the ped goes back to GTA when the reaction ends");
         if (oneHit) {
-            Check(p.hits == 1 && p.dead, name + ": webbed down is the knock-out (one final blow)");
-            Check(p.impactsAtHit == 3 && p.webbedAtHit == 1, name + ": the final blow comes with the webbed state at the third shot (" + std::to_string(p.impactsAtHit) + " web impacts before it), not with the first web");
+            Check(p.hits == 1 && p.dead, name + ": webbed down is the knock-out (one final blow, GTA's death when the reaction lets the ped go)");
+            Check(p.impactsAtHit == 3, name + ": the final blow comes with the webbed state at the third shot (" + std::to_string(p.impactsAtHit) + " web impacts before it), not with the first web");
         } else {
             Check(p.hits == 0 && !p.dead && !p.doomed, name + ": no shot is a hit of GTA's, the ped lives");
         }
@@ -84,7 +91,7 @@ int main(int argc, char** argv) {
         Show("RB x 4 at a ped 6 m ahead with a wall 3 m behind it", r, w);
         const PedWorld::Ped& p = w.ped[7];
         Check(!r.threw && p.webImpacts >= 3, "wall 3 m behind: the shots reach the ped");
-        Check(!p.taken && p.webbedCalls >= 1, "wall 3 m behind: webbed where it stands, not stuck to the wall");
+        Check(!p.clips.empty() && p.clips[0].rfind("react_impactweb", 0) == 0 && p.m.r[3].z < 8.5f, "wall 3 m behind: knocked back short of the wall, not stuck to it (z " + std::to_string(p.m.r[3].z).substr(0, 4) + ", the wall at 9.0)");
         Check(p.hits == 1 && p.dead && p.impactsAtHit == 3, "wall 3 m behind: webbed down is the knock-out, at the third shot");
     }
     {  // 3. The ped behind cover: a 2.5 m wall across the line. The gadget pick has no target; the shots stop at the wall.

@@ -199,6 +199,12 @@ struct MeleeGuests {
     virtual void moveStart(int ped, const msm2::melee::DamagePacket& packet, const uint8_t* move) = 0;
     // A webbed ped is stuck to the wall behind it (BotStateWallStuck): the wall's point and normal, MSM2 space.
     virtual void webWall(int ped, const Vec3& point, const Vec3& normal) = 0;
+    // A ped is webbed (the tracker's effect starts) with no wall behind it: the bot's reaction to the StatusWebbedImpact event. False: the react graph has none and the
+    // ped stays the World's.
+    virtual bool webImpact(int ped, const Vec3& dir) {
+        (void)ped, (void)dir;
+        return false;
+    }
     // A synced move of the hero's SyncedAnimManager takes the ped as its guest: the bot's graph plays guestClass and
     // the bot is the manager's from here; the actor (for HostSyncedAnim) is valid until syncEnd. syncPlace every
     // frame: the manager's placed transform of the guest. syncEnd: the move let it go, the hero's final blow, and GTA's
