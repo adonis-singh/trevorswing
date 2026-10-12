@@ -107,3 +107,37 @@ What is off: the strand is drawn several times thicker than MSM2's (dev/finisher
 braided strands, about a finger's width or less at the same distance; ours reads as a white band in the close-up).
 The radius is the farthest vertex of the strand's mesh, drawn as a solid tube; MSM2 draws the textured model. Round
 three: the visible thickness (the material's alpha, or measured on the take's frames against a known length).
+
+## Round three (2026-10-13): the strand's thickness, the stealth takedown's web blanket; Kill_v6 looked at
+
+Brief (lead): the strand reads as a white band; the ground stealth takedown has no web on the downed enemy; Kill_v6's prop webs if time is left. Details in
+docs/re/melee-weblines.md section 10.
+
+1. Thickness: it is the model, not a texture's alpha. prop_web_tip_cine.model has a core tube (784 triangles, vertices 2.0 .. 2.8 mm from the axis) and six ribbons
+   wound round it (13,188 triangles, out to 12.4 mm), plus the end cones in another material. Round two had drawn the outermost ribbon's radius as a solid tube. Now
+   the host skins the core and the ribbons on the strand's joints (WebMesh::buildStrand, the cone's skinning code generalised) and draws them like the web lines. The
+   take enlarged (dev/finisher-feel-3 111.6 s): a zigzag cord about 3 pixels wide against a forearm of about 50, about 1.5 cm overall. MSM2's: geometry and skinning.
+   Ours: unlit white 0.66 without the material's noise and web colour, one-sided, no cones.
+2. The takedown's web is MSM2's **web blanket**: the guest clip's WebBlanketActivateEvent (v1 .. v4 at 2.068 / 2.733 / 2.514 / 2.849 s), delivered by
+   BotStateRagdollGame (0x868d50, 0x868ef0) to 0x3ee560, which spawns enm_webblanket_attachedtowall_rigged.actor (0x16cd0a0 / 0x16cd110): a 6 x 6 joint sheet of
+   IdealLength 2.75 m whose net is a shape texture, laid over the victim and the collision by the WebBlanket component (0x16cdc90, 0x16ce770, 0x16ced50: about 2,700
+   lines of Hex-Rays). **Not ported**: I read the trigger, the spawn and the data, not the component's placement; the drape on the host is ours and says so. It is the
+   same component the web-to-wall's webbing needs (the wall as the surface), so porting it serves both.
+   Hosted: webblanket.{h,cpp} (event, model, Prius, shape texture from the install; our drape; 1 s of following, 12 s of life, the Prius' dissolve) and
+   WebMesh::buildBlanket (the skinned sheet cut into pieces, drawn by the net's cover).
+3. Kill_v6: AnimPropActionEvents on named prop slots of the hero (Prop_WebLine1 / 2), prop_web_syncedanim.actor without an animset or align: another mechanism, its
+   handlers (0x33b4ed0, 0x33b7700) not read. Not hosted.
+
+Files: new gta/plugin/src/msm2host/webblanket.{h,cpp}; cineweb.{h,cpp} (the strand carries its model, meshes and joints; AnimsetClassClip / AnimsetClipAsset
+shared), webmesh.{h,cpp} (buildStrand, buildBlanket), webdraw.{h,cpp}. Small edits to shared files: ported.cpp (include, the HostWebBlankets member with its world,
+reset, guest and frame in meleeWebFrameStep, Output::blankets), traversal.h (Output::blankets), melee.{h,cpp} (guestClass()), host.{h,cpp} (webFrame passes the
+blankets), engine/CMakeLists.txt, tests/host/CMakeLists.txt. Not touched: world.*, enemy.*, webwhip.*, webstrike.*, wam.*.
+
+Tests (tools/capped.sh, ulimit -c 0): melee_weblines_host 44 checks all ok; webdraw_host passes with the strand (13,972 triangles, vertices within 13.4 mm of the
+joints' line) and the blanket (14,778 of 57,600 pieces, 23.6 % of the sheet's area); TrevorSwingCore.dll links in build-mingw. No new oracle: nothing new was ported
+this round. Reading the blanket actor (model, material, 2048 texture's 512 mip) on first use and the whole test: 0.1 s.
+
+MSM2's takes looked at: dev/finisher-feel-3 110.9 and 111.6 s enlarged; dev/thin-1 143.6 .. 147.2 s, 36 frames (the spray at 144.5 s, the net from 144.6 s, still
+there at 145.9 s; no line held from the hands after the spray).
+
+Not in a game: nothing here ran in GTA. Open: the WebBlanket component's port (drape, dissolve senders, the wall case), the muzzle flashes, Kill_v6.

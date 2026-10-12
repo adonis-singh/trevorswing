@@ -111,7 +111,8 @@ Kill_Air_To_Ground_v1, aggro_finisher_26 / lizard_ground / kraven_1 / boss_venom
 Kill_v23_01 .. 04 each with the one clip `kill_v23_spiderman_web01 .. 04`; Kill_Air_To_Ground_v1 -> `aggro_melee_killhit_webkick_web1`, in prop_web_2.animset ->
 `_web2`), `InitAnimFilter` (kPropIndex kPropIndexOne, kSyncedAnimParticipant kSyncedAnimParticipantGuest1), `SyncedAnimPropAlign` (AutoWeightJointStart `web_1`,
 AutoWeightJointEnd `web_46`, JointData: `a_body` with ApplyToChildren and no Weight, `web_top / web_bottom / LF_web / RT_web` Weight 1, `base_*` Weight 0),
-`ApplyHeroWebColor`, `HeroCombatProp`, `ConduitComponent`. The strand's mesh is 0.0124 m in radius (measured on the model's vertices over its middle half).
+`ApplyHeroWebColor`, `HeroCombatProp`, `ConduitComponent`. The model's meshes (round three, section 10): a core tube 2.8 mm in radius, six ribbons wound round it out to
+12.4 mm (both of the web line's material), and the two end cones (their own material).
 
 ### 4.3 The align: SyncedAnimPropAlign **[exe; ported, msm2/prop_align.h]**
 
@@ -197,8 +198,8 @@ events by the clip's clock, like FinisherFeel's) and drawn by the host's web dra
   clip's phase; the guest's sync locator and placed transform from the hosted SyncedAnimManager (0x36a0940, 0x36a0c00, 0x36a0db0, all ported).
 - **Hosted as read, not oracle-checked** (engine glue, no function with inputs): the AnimSpawnActorManager's rules: a spawn when the hero clip's clock passes the
   event, the prop at the hero's actor matrix, the prop's phase the hero clip's, gone when the move ends or two frames after its hero clip stopped playing.
-- **Ours** (cine webs): (a) the drawing: the web line tube (webmesh) through the strand's 47 joints with the mesh's measured radius; MSM2 renders the prop's skinned
-  model with the hero's web colour, and its two end cones, which are not drawn; (b) a driver is played as its class's one clip, not as the class's graph (a class with
+- **Ours** (cine webs): (a) the drawing (round three, section 10): the model's own strand meshes skinned on the joints, as MSM2 skins them, but shaded as the host
+  shades the web lines (unlit white, alpha 0.66, one-sided), without the material's noise and the hero's web colour; the two end cones are not drawn; (b) a driver is played as its class's one clip, not as the class's graph (a class with
   none or several clips is skipped and counted); (c) the prop sits on the hero's actor matrix (MSM2's attachment 0x36e6bb0 is not read); (d) a strand shorter than
   1 cm or whose first joint is scaled to 0 is not drawn (MSM2's skin has nothing to show there); (e) the guest's object matrix is the manager's placed transform
   (where the host puts the ped), and a GTA ped is never one of the models MSM2 blends the align out for; (f) the strand's far end is where MSM2's guest clip has
@@ -215,7 +216,12 @@ events by the clip's clock, like FinisherFeel's) and drawn by the host's web dra
   9,000,000 checks, 0 mismatches** (689 thousand with both auto weight joints, 500 thousand from the guest's side, 552 thousand entries on a kept pose, 240 thousand
   on a joint the model lacks; rigid, scaled, zero-row and non-finite matrices). Three hand mutants at 300,000 components each: the other side's weights 247,237
   mismatches, a target with two coordinates exchanged 219,904, no auto weight 94,897.
-- `tests/host/melee_weblines_host <install>`: **35 checks, all ok**. Web lines (round one's, with the stand-in's replaced): Kill_v25's events and lines; Kill_v23
+- Round three: `melee_weblines_host` **44 checks, all ok** (the blanket's nine: the four guest clips' events; the first frame with a blanket 125, 164, 151, 171 for
+  Stealth_Kill_v1 .. v4; 37 joints and the 512 x 512 net; the corners 2.75 m apart on the floor plus 0.01; the middle joints 0.075 above the chest; follows the body
+  for a second, then still; whole for 12.0 s, gone at 12.5 s; none on a victim that is gone or in a move without the event). `webdraw_host` (all pass): each strand
+  13,972 triangles (784 + 13,188), every skinned vertex within 12.6 / 13.4 mm of the joints' line on strands 2.82 and 2.65 m long; the blanket 14,778 of 57,600
+  pieces drawn (23.6 % of the sheet's area, mean alpha 0.75 of the web's), within 1.351 m of the centre, 0.010 .. 0.166 m over the floor.
+- `tests/host/melee_weblines_host <install>` (round two): **35 checks, all ok**. Web lines (round one's, with the stand-in's replaced): Kill_v25's events and lines; Kill_v23
   and Kill_Air_To_Ground_v1 have no web line event and acquire no rope. Cine webs: Kill_v23's four spawns and drivers; each strand drawn from the first 60 Hz frame
   whose clock passed its spawn (frames 32, 34, 94, 94) on every frame to its last (108, 99, 129, 129); four props at most; no prop and no strand once the move is
   over; near ends on RT / LF / LF / RT_webAttach within 1.0, 1.0, 2.1, 1.2 mm on the clip's frames (bound 5 mm; between frames 0.118, 0.093, 0.021, 0.016 m, 4.4);
@@ -226,6 +232,13 @@ events by the clip's clock, like FinisherFeel's) and drawn by the host's web dra
 
 ## 9. What to look at live
 
+Round three: (1) any cine web finisher (Kill_v20 came up live, Kill_v23): the strand should now read as a thin twisted cord (a 6 mm core with ribbons round it), not a
+band; rows of kind -1 in `_webs.csv` have 13,972 built triangles each. Compare with dev/finisher-feel-3 at 110.9 .. 111.0 s (taut) and 111.6 .. 111.8 s (the two
+vertical strands). (2) The ground stealth takedown (`combat_check --back`): from 2.07 / 2.73 / 2.51 / 2.85 s of the move (v1 .. v4) a white net 2.75 m across lies over
+the downed ped and the ground round him, follows him for a second, stays 12 s and fades in half a second (rows of kind -2). Compare with dev/thin-1 at 144.5 .. 145.9 s.
+Likely off: the net's weight (pieces of 2.3 cm are coarser than MSM2's strands: kBlanketCut / kBlanketCover in webmesh.h), how well it lies over the body (our drape,
+four of eight hint bones), the net floating or sinking on uneven ground, no spray from the hands.
+
 Nothing here has run in a game. Kill_v23 on a ped (the plugin's `_webs.csv` rows of kind -1 are the strands): from 0.52 s two thin white strands from Trevor's
 hands to the front of the ped's shoulders, looping while he flips, taut as the ped is pulled up, let go at 1.33 s and gone into the ped; from 1.56 s two strands from
 his hands straight down to the ground on either side, gone by 2.15 s; **no rope trailing or hanging after the move**. Compare with the take at 110.4 .. 111.9 s
@@ -233,6 +246,72 @@ his hands straight down to the ground on either side, gone by 2.15 s; **no rope 
 and against the ped's shoulders (ours (f)); the tube's look against MSM2's skinned strand; whether a 4 m strand of 47 points draws within the triangle budget.
 Kill_Air_To_Ground_v1: two strands into the ground from 0.27 s, and the 5 cm stubs at the wrists before and after. Kill_v25 (web lines): the two lines to the head
 from 0.13 s, released at 0.37 / 0.40 s and then hanging from the head for up to a second (MSM2's, section 6).
+
+## 10. Round three: the strand's thickness, the web blanket, Kill_v6
+
+### 10.1 The strand's thickness **[install: the model's meshes; take]**
+
+`prop_web_tip_cine.model` (LOD 0) has three meshes. Mesh 0 (462 vertices, 784 triangles, material `hero_web_traversal_helixbase_gamemodel`, graph
+`gbl_hero_webline_rendertarget_framegrab`): the **core**, an eight-sided tube whose vertices are 2.0 .. 2.8 mm from the axis. Mesh 1 (10,531 vertices, 13,188
+triangles, the same material): **six ribbons** 2 .. 4 mm wide wound in a helix round the core, out to 12.4 mm (its uv has six bands of 1/6). Mesh 2 (208 vertices,
+248 triangles, material `gbl_web_traversal_webcone_singleplane` with the `ig_webcone_2_strings` textures): the two end cones (0.113 m). So what MSM2 shows is not
+alpha cards and not a 12 mm tube: it is a thin core with a helix of thin ribbons round it, which is the twisted, braided cord of the take (dev/finisher-feel-3,
+111.60 .. 111.73 s enlarged three times: a zigzag cord about 3 pixels wide where Peter's forearm, 0.25 m, is about 50, i.e. about 1.5 cm overall with gaps in it).
+Round two drew the farthest vertex (the outermost ribbon) as a solid tube: 25 mm of solid white. The host now skins meshes 0 and 1 on the strand's joints
+(WebMesh::buildStrand, the cone's skinning code) and draws them as the web lines are drawn. **MSM2's**: the geometry and the skinning. **Ours**: the shading (unlit
+white at alpha 0.66; the material's noise textures, which thin the ribbons, and the hero's web colour are not applied), one-sided triangles (a ribbon is seen where it
+faces the camera), no end cones.
+
+### 10.2 The web blanket on a downed enemy **[exe: read, not ported; install; take]**
+
+**What MSM2's take shows** (dev/thin-1, video 143.6 .. 147.2 s at 10 frames a second, 36 frames): to 144.3 s the throw and the slam; 144.4 s Peter low, both hands
+towards the enemy lying 1.5 m away; 144.5 s a short spray of web specks from his hands; 144.6 s a white web net lies over the body, its strands running out over
+the ground round it (about 2.5 m across); 144.7 .. 145.4 s the net stays as it is while Peter holds the pose (no line from his hands to it after the spray);
+145.5 s on the camera blends back and he stands up; the net is still on the body at 145.9 s, the last frame looked at.
+
+**The mechanism**
+- The **guest's** react clip carries `WebBlanketActivateEvent` (0xa1b36bc4; fields SpawnOrientationType, SpawnJoint, CenteredJoint, Coverage, ColorOverride; no payload
+  in the four clips): Stealth_Kill_v1 `aggro_stealthkill_back_legkick_thug` 2.068 s, v2 `react_stealthkill_back_webface_thug` 2.733 s, v3
+  `aggro_stealthkill_back_takedownthrow_thug` 2.514 s, v4 `react_stealthkill_spinkick_thug` 2.849 s (each after the clip's AnimRagdollEvent). The hero clip of v3 has
+  only the sound and effect side: `Play_WPN_Web_Impact_Fire` 2.461 s, ConduitAnimEvents `webBlanket_MuzzleFlash_L / R` 2.483 s, `Play_WPN_Web_FullWrap` 2.495 s; no
+  web line and no spawn (v2 and v4 also have StartWebLineEvents to the head, the web line family).
+- `BotStateRagdollGame` (vtable 0x531e490): its start vf2 **0x868d50** looks the event up in the bot's current clip (0x3256dd0(actor, clip, 0xa1b36bc4)); when the clip
+  has not reached it, it keeps the time left (+0x228) and a copy of the event (+0x230); its update vf10 **0x868ef0** delivers the copy to the bot's component 0xad6ec60
+  (**0x3ee560**) once the state has lasted that long.
+- 0x3ee560: nothing when the bot has a blanket already (+0x3dd bit 1); the spawn point is the event's SpawnJoint on the bot, else **the bot's position plus one metre
+  towards the attacker**; the direction by SpawnOrientationType: 0 the bot's forward, 1 up, 2 the spawn joint's or the bot's up; then **0x16cd0a0**(bot, attacker, point,
+  direction, Coverage).
+- 0x16cd0a0 -> **0x16cd110** spawns the actor by Coverage: 0 `enm_webblanket_attachedtowall_rigged.actor`, 1 `enm_webblanket_venttakedown.actor`, 2
+  `enm_symbioteblanket.actor`, 3 / 4 `enm_webblanket_small.actor` with a centre joint; it gives the victim a `WebBlanketVictim` component (0xb87ae90) and keeps the victim
+  (+0x58), the attacker (+0x54), the point (+0x14c) and the direction (+0x164) in the actor's `WebBlanket` component (ClassInfo 0xb87ada0, 0x3108 bytes, vtable 0x54b9920).
+- The actor **[install]**: model `objects/fx/i20/webs/ig_webblanket_attachedtowall_rigged.model`: a root and a **6 x 6 grid of joints** `r1_c1 .. r6_c6`, 0.2 m apart on a
+  1 m sheet (882 vertices, 1,600 triangles, two layers), material `gdgt_webblanket_blanket_01_simple` whose shape texture `webblanket_fullshape_02.texture` (2048 x 2048
+  BC1, the net in the green channel: a six-cornered spider web, 9 % of the texels) is what is seen. `WebBlanket` Prius of the actor: IdealLength 2.75, JointSkew 1.1,
+  OuterJointNudge 0.01, CenterJointNudge 0.075, eight JointHints (igLoc_head, igLoc_RT_uparm, igLoc_LF_uparm, spine, igLoc_RT_loleg, igLoc_LF_loleg, igLoc_foot_r,
+  igLoc_foot_l); the Prius' defaults (init 0x1c6ba80, the pairing of values and fields from Hex-Rays' order): IdealLength 1.5, JointSkew 1.2, OuterJointNudge 0.02,
+  CenterJointNudge 0.15, CenterJointName "chest", DissolveTime 0.5, CollisionRadius 0.2, MaxLineCheckLength 5, MaxDistFromIdealInitial 2, MaxDistFromIdealStretch 3.
+- The component lays the grid over the victim and the collision round him each frame: batch 0x16ca970 -> **0x16cdc90** (626 lines of Hex-Rays) and **0x16ce770** (239:
+  the per-joint collision results, hits on the victim and on other bots sorted out, the hit's entity, point and normal kept per joint, then the centre's surface),
+  update 0x16ca870 -> **0x16ced50** (1,880 lines: the joints' states, each joint tied to the joint of the body or the surface it hit, its neighbours taken along). The
+  dissolve is the material parameter `Dissolve_FromCenter` over DissolveTime (0x16ca970), started by WebBlanketDissolveEvent / WebBlanketDeactivateEvent (senders
+  not read). **These three functions are not ported**: that is the open work, and it is the same component the web-to-wall needs (the actor's name says so:
+  `..._attachedtowall_rigged`; BotStateWallStuck's webbing would arrive through the same 0x16cd0a0 with the wall as the surface).
+
+**Hosted** (`gta/plugin/src/msm2host/webblanket.{h,cpp}`, drawn by WebMesh::buildBlanket): MSM2's from the install at run time: the event and its time (the guest
+class of the running synced move looked up in the enemy's animsets), the actor's model, Prius and shape texture. **Ours**: (a) the drape (not 0x16ced50): a square of
+IdealLength on the ground under the victim's centre joint, turned with his actor, the joints skewed by JointSkew, each on the floor (a ray down) plus
+OuterJointNudge, lifted to CenterJointNudge above a hint joint within 0.35 m of it and back on the floor by 0.7 m; (b) the event fires on the move's clock, not on
+the bot's ragdoll state; (c) the blanket follows the body for 1 s, stays 12 s and dissolves over DissolveTime; (d) the drawing: each triangle of the skinned sheet cut in
+36, a piece drawn when the net covers 15 % of it, alpha by the cover, unlit white; (e) no muzzle flashes or spray at the hands; (f) only Coverage 0 without
+SpawnJoint / CenteredJoint (the four stealth kills). GTA's bones answer four of the eight hints by name today (head, the two upper arms, the right lower leg; World::pedBone,
+not touched).
+
+### 10.3 Kill_v6's prop webs **[install; not hosted]**
+
+`aggro_kill_hit_webwhip_spiderman` has two `AnimPropActionEvent`s (0x99442740: ActionType kAttachLocator, PropName Prop_WebLine1 at 0.153 s, Prop_WebLine2 at
+0.800 s) and no SyncedAnimWebShow / Hide. `equipment/projectile/proj_web_cine/prop_web_syncedanim.actor` has an AnimControllerComponent with **no animset** and no
+SyncedAnimPropAlign, so it is not the cine web's mechanism: the prop is a named slot of the hero (the handlers of the event's type are 0x33b4ed0 and 0x33b7700, not
+read), and where `Prop_WebLine1` is defined and what plays `aggro_kill_hit_webwhip_webl / _webr` on it was not found. Open.
 
 ## Recipes
 
