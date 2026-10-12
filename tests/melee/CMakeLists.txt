@@ -40,3 +40,5 @@ add_test(NAME hit_pause_replay COMMAND hit_pause_replay ${TS_RECORDINGS_DIR} dev
 # reset 0x9d3210, end 0x9d3fe0 and lens 0x9d3df0 (port/melee/hit_effects.cpp, docs/re/hit-effects.md) from Spider-Man2.exe vs the port (needs the game files).
 difftest(hit_effects_oracle hit_effects_oracle.cpp)
 target_link_libraries(hit_effects_oracle PRIVATE swingoracle)
+difftest(just_frame_oracle just_frame_oracle.cpp)
+target_link_libraries(just_frame_oracle PRIVATE swingoracle)
