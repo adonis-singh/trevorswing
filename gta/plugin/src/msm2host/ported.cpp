@@ -7497,14 +7497,8 @@ private:
             const uint64_t a = o->wam_->actorOf(uint32_t(h));
             Vec3 b;
             if (!a || !o->meleeWebFight_.bone(uint32_t(h), hash, &b)) return false;
-            const Mat4 m = o->wam_->transformOf(a)->m;
-            const Vec3 d{b.x - m.r[3].x, b.y - m.r[3].y, b.z - m.r[3].z};
-            const auto local = [&](const msm2::Vec4& r) {
-                const float n = r.x * r.x + r.y * r.y + r.z * r.z;
-                return n > 0.0f ? (d.x * r.x + d.y * r.y + d.z * r.z) / n : 0.0f;
-            };
-            *model = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {local(m.r[0]), local(m.r[1]), local(m.r[2]), 1}}};
-            *object = m;
+            *object = o->wam_->transformOf(a)->m;
+            *model = PedLocatorMatrix(*object, b);
             return true;
         }
     } ropeEntities_;

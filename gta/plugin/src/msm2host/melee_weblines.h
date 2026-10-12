@@ -38,6 +38,24 @@ struct MeleeWebEvent {
     msm2::webline::WebLineEvent line{};
 };
 
+// A StartWebLineEvent / StopWebLineEvent payload's fields as name hashes (assets::NameHash; 0: the payload does not set the field), whatever they were read from: the
+// install's clip events here, the hero graph's flattened event fields in HostWebStrike (webstrike.cpp).
+struct WebLinePayload {
+    uint32_t hand = 0;         // HandType's enumerator
+    uint32_t ropeType = 0;     // OverrideRopeType's enumerator
+    uint32_t location = 0;     // OverrideLocation.Type
+    uint32_t participant = 0;  // OverrideLocation.Obj.ParticipantType's enumerator
+    uint32_t locator = 0;      // OverrideLocation.Obj.LocatorName
+    uint32_t targetType = 0;   // OverrideLocation.Obj.TargetType's enumerator
+    Vec3 offset{};             // OverrideLocation.Obj.Offset
+};
+// The event the manager's handlers read (msm2/web_line_events.h) with the classes' defaults (ParticipantType kGuest1); false for a payload the hosts do not run: an iron
+// arm's hand, a location on the hero's own joints (WebLineLocationWebEndJoints, ParticipantType kHost). Throws on an enumerator the enums do not have.
+bool WebLineEventOf(const WebLinePayload& p, bool start, msm2::webline::WebLineEvent* out);
+// A ped's joint for LineEngine::LocatorMatrix and the ropes' joint lookup: the bone's world position as a translation in the ped's frame (LocationPoint multiplies it
+// by the ped's matrix; only its position is read).
+Mat4 PedLocatorMatrix(const Mat4& ped, const Vec3& bone);
+
 // The web line events of one hero clip asset (as Archives::Extract returns it), sorted by time.
 std::vector<MeleeWebEvent> MeleeWebEventsOf(std::span<const uint8_t> clipAsset);
 
