@@ -386,7 +386,45 @@ void HostWam::requestSent(const uint8_t* req, int32_t code, int32_t impact, cons
     if (!a->ped) return;
     for (const WamHit& h : moveHits_)
         if (h.ped == a->ped) requestHits_.push_back({h.ped, h.packet, code, impact});
-    if (impact >= 0) impactSound(uint32_t(impact));
+    if (impact >= 0) {
+        impactSound(uint32_t(impact));
+        hitPause(uint32_t(impact), *a);
+    }
+}
+
+namespace {
+// The actor side of 0x342a450 is not hosted (the countdown and the remaining time are what the host reads).
+struct PauseEnv : msm2::hitpause::Env {
+    bool Disabled() override { return false; }
+    bool ApplyNow() override { return true; }
+    void ActorActivate() override {}
+    void ActorDeactivate() override {}
+    bool ActorActive() override { return true; }
+    void FlagAnimController() override {}
+    void Shake(const float[3]) override {}
+    void ResetShake() override {}
+    void Destroy() override {}
+};
+}  // namespace
+
+// The hit pause of impact i (0xaf64e0 with 0xaf7a10's target share): the impact payload's HitPauseDuration, else the move's (def +0x2bc, mgr +0x1174); the move's
+// SkipHitPauseOnNonBots / NonTargets (def +0x2c0 / +0x2c1; every GTA ped is a bot here, the move's own damage copy is not read) gate it; the hero and the hit
+// ped get Apply(dur, vec 0, freeze 0). STAND-IN: the target's share is taken as always asked (the confirmation message's +0x150 byte is not hosted).
+void HostWam::hitPause(uint32_t impact, const Actor& target) {
+    using namespace msm2::hitpause;
+    const uint8_t* c = impact_->data();
+    const wam::WamMove* m = wam::MoveOf(*sys_, Get<uint32_t>(c, 0x1160));
+    const uint8_t* d = impactEnv_->ImpactData(impact);
+    const float payload = d ? Get<float>(d, 0x38) : 0.0f;
+    const float dur = ImpactDuration(d ? &payload : nullptr, Get<float>(c, 0x1174));
+    if (!(dur > 0.0f)) return;
+    const bool isTarget = actorOf(Get<uint32_t>(c, 0x1154)) == reinterpret_cast<uint64_t>(&target);
+    if (m && !TargetAllowed(m->def[0x2c0] != 0, m->def[0x2c1] != 0, true, isTarget)) return;
+    PauseEnv env;
+    const float z[3] = {0, 0, 0};
+    Apply(heroPause_, dur, z, false, env);
+    Apply(pedPause_, dur, z, false, env);
+    pausedPed_ = target.ped;
 }
 
 void HostWam::impactWindow() {
@@ -1406,6 +1444,11 @@ void HostWam::update() {
     // The AnimImpactEventManager batch 0xaf4b70 (dt * +0x18, 1), then HeroWAMUser's update hooks (dt * +0x18), its
     // update 0xfbade0 (the actor's dt), then the picker's 0xfcb280.
     if (impact_) impact_->Update(dt_, *impactEnv_);
+    {  // HitPauseSystem 0x342a8a0: the countdown on the real frame time.
+        PauseEnv env;
+        if (heroPause_.alive) msm2::hitpause::Tick(heroPause_, realDt_, env);
+        if (pedPause_.alive) msm2::hitpause::Tick(pedPause_, realDt_, env);
+    }
     wu::PreUpdate(user_, *userHost_, dt_ * user_.timeScale);
     wu::LocationUpdate(user_, *userHost_, dt_ * user_.timeScale);
     wu::Update(user_, *userHost_, dt_);

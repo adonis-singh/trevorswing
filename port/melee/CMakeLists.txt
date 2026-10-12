@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE manager.cpp damage.cpp anim_impact.cpp)
+target_sources(msm2port PRIVATE manager.cpp damage.cpp anim_impact.cpp hit_pause.cpp)

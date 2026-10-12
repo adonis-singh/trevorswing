@@ -20,3 +20,8 @@ target_link_libraries(anim_impact_oracle PRIVATE swingoracle)
 add_executable(finisher_impact_replay finisher_impact_replay.cpp)
 target_link_libraries(finisher_impact_replay PRIVATE msm2port tsrec)
 add_test(NAME finisher_impact_replay COMMAND finisher_impact_replay ${TS_RECORDINGS_DIR} dev/finisher-5)
+
+# The HitPause component's words (port/melee/hit_pause.cpp) on a fake actor: frames per duration, real-time clock, Apply's max rule, deferred states.
+add_executable(hit_pause_test hit_pause_test.cpp)
+target_link_libraries(hit_pause_test PRIVATE msm2port)
+add_test(NAME hit_pause_test COMMAND hit_pause_test)
