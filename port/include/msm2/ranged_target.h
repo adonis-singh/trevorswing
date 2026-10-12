@@ -168,6 +168,14 @@ struct Engine {
   virtual bool IgnoreViewCollision() { Unanswered(); }                                // 0x160d3e0(0x1499eeec0)
   virtual bool ActorActive(uint64_t /*actor*/) { Unanswered(); }                      // 0x3362cb0(actor, 0)
   virtual bool GameManagerFlag() { Unanswered(); }                                    // vf 0xa8 of the object at 0x14c241380 (false when that global is null)
+  // ---- the move stick (0x10e3bd0)
+  // 0x144e060(out, actor, &magnitude, &angle, 1, 0, 0.1, null, 0x4453c00, 0x73420c96, 1, flag, 0): the stick as a world direction for the hero, its magnitude and angle
+  // written through the pointers. `flag` is the camera-relative switch (+0x9fd8 bit 5).
+  virtual Vec3 StickWorldDirection(uint64_t /*actor*/, float* /*magnitude*/, float* /*angle*/, bool /*flag*/) { Unanswered(); }
+  virtual double ButtonHoldTime(uint64_t /*buttonCache*/, uint32_t /*hash*/) { Unanswered(); }  // 0x1056340: seconds since the button of that name was pressed (0 when not held)
+  virtual float UnscaledClock() { Unanswered(); }                                         // 0x34588b0
+  virtual double ClockB() { Unanswered(); }                                               // the global double at 0x14c10e6f8
+  virtual double ActorClock(uint64_t /*actor*/) { Unanswered(); }                         // 0x28a5340: the actor's own clock
   virtual PoseEntry TableEntry40() { Unanswered(); }                                  // 0x2ce9b60(0x14c0bd340, out, 40): 12 bytes
 };
 
@@ -325,6 +333,9 @@ void BiasStage(uint8_t* processor, Engine& engine);
 // buttons held), then the camera's matrix / quaternion / elevation / forward (+0x9f00 .. +0x9f5c), the hero's transform (+0x9ec0) and bounds (+0x9f64), the macro-state
 // and button bits (+0x9fd8 .. +0x9fda), the mover's velocity and height, the aim manager's handles and the user config's selection (+0x9eb0).
 void GatherHero(uint8_t* processor, Engine& engine);
+// 0x10e3bd0: stage 3: the move stick: magnitude / angle -> hold timer (+0x9fe0) -> held direction (+0xa008), recent-press bits (+0xa064), the direction to the held target
+// (+0xa04c), the turned directions (+0xa028 stick, +0xa034 hero forward, +0xa040 velocity) and the latched velocity direction (+0xa000 .. +0xa060).
+void StickStage(uint8_t* processor, Engine& engine);
 // 0x10e80e0: stage 1b (`dt` is the pipeline's float): the pick types' range limits (+0xa0f8 .. +0xa190, from the selection config, or the processor's debug copies with
 // +0xa1e0), their aim-mode widening, and the countdown timers (+0xfff8 .. +0x10008) with the bits they set in the word at +0xa194.
 void LimitStage(uint8_t* processor, float dt, Engine& engine);
