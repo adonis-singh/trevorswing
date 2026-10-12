@@ -8,11 +8,17 @@ State on 2026-10-12 evening (the light-compute mode of that day is lifted; secti
 - On main (9207c173c and later): the slow motion from the clips' TimeScale events with MSM2's channel and cancel
   rules, the hero on the scaled clock; the Web Whip (HostWebWhip on the real graph, its clips baked); the ground
   stealth kill; melee web lines; ranged targeting stages 2, 7, 8; re/ida.sh and the image / asset search tools.
-- Workers: claude-hitpause round two running (the freeze wired, oracle, test against dev/hitpause-1). Next rounds in
-  this order: ranged targeting five (stages 1, 1b, 3, 4, 5 and the driver, then the host); the whip's target side
-  (the ped's reaction, the weapon prop's flight; today the ped just stands and loses its pistol); the cine web actor
-  of Kill_v23 (prop_web_1 with its own clips) in place of the straight ropes; BackAttack's hero clip (a 2-frame
-  instance in peter.tsag where the bake has 63 frames).
+- Also on main since (4c0cdc8c8): the hit pause (combo hits hold the hero's clip 3 .. 5 frames live), the whip's
+  target side (the weapon carried on the web and thrown back as the final blow: the ped is flung and dies; the hold
+  point, the flight and the strike are ours), ranged targeting stages 1, 1b, 3, 4, 5 and the driver (ported, not
+  hosted).
+- Workers: claude-rangedtarget round six running (the collider's reads, HostRangedTarget for the Y web strike, the
+  offline pick test). Next rounds in this order: the cine web actor of Kill_v23 (prop_web_1 with its own clips) in
+  place of the straight ropes; BackAttack's hero clip (a 2-frame instance in peter.tsag where the bake has 63
+  frames); the hit pauses not hosted (BotStateWallFlop's own, the enemies' attack pauses, the share at KnockUp /
+  Flung starts); the whip on a vehicle through CrossGame::spinStart (claude-yankport round ten's design note).
+- Takes: dev/hitpause-1 (hit pause), dev/whip-5 (whips with video, recorded 2026-10-12 late: look at it before the
+  whip goes to the feedback folder).
 - Open takes: the stealth takedown reference (fight.py's new step `sneak` does not yet get behind a hunter in
   peter_motorpool: three tries, the hero ends 1.7 .. 2.9 m behind a calm hunter that is on another level or the
   final test never passes; look at the take dev/takedown-1 with data/scratch/claude/td_diag.py first).
@@ -719,3 +725,9 @@ fin-ts2-20261012-205101; an 18-row sheet looked at: the handstand kick, the pop-
 up row for row; MSM2's side is cluttered).
 Not done today: the takedown's MSM2 reference (above), Kill_v25 and Kill_Heavy_v1 and the air-to-ground finisher
 live (they did not come up / need a heavy or an airborne start), the kick throw's guest fix.
+
+Later on 2026-10-12, each with its numbers in the worker's log under "Lead review": the hit pause merged and live
+(hp-20261012-213832 / -213847: the hero's clip holds 3, 4, 4, 5 frames on the four hits of a ground combo); the
+whip's target side merged and live (whip2-20261012-221530 / -221545: the ped dead at 1.66 s, the pistol held above
+Trevor through the yank and thrown); ranged targeting round five merged (six oracles at 1M cases, 0 mismatches; a
+surviving lead mutant on the query cap 0xc0, which the scenes never reach).

@@ -40,7 +40,9 @@ Entries are dated and list evidence: test names and pass counts, recording sessi
   - The Web Whip runs live on an armed ped (state 1.72 s, the pistol taken, Trevor's whip clips, a web line); its target side (the ped's reaction, the weapon's flight) is not MSM2's yet.
   - Web lines are drawn in hosted melee moves (StartWebLineEvent family ported; Kill_v23's cine web is a straight-rope stand-in).
   - Ranged targeting: candidate add, stages 2, 7, 8 ported (oracles 1M cases, 0 mismatches; 3 lead mutants caught); not hosted.
-  - Hit pause: measured in take dev/hitpause-1 (the clip time of hero and target stands still for the pause's real-time duration); port and host wiring in progress.
+  - Hit pause: measured in take dev/hitpause-1 (the clip time of hero and target stands still for the pause's real-time duration), ported (hit_pause_oracle 1M cases, 0 mismatches; replay on the take 229 checks, 0) and hosted: live the hero's clip holds 3, 4, 4, 5 frames on the hits of a ground combo. Not hosted: a flung ped's own wall pause, the enemies' attack pauses.
+  - The whip's target side (late 10-12): the weapon is carried on the web and thrown back as the final blow (the ped flung, dead at 1.66 s live); the hold point, flight and strike are ours until MSM2's are read.
+  - Ranged targeting round five: stages 1, 1b, 3, 4, 5 and the driver ported (six oracles, 1M cases, 0 mismatches); the host still uses the stand-in pick.
   - Tools: an IDA database of the exe with `re/ida.sh` (cross-references, callers, Hex-Rays), `re/image_find.py`, `assets/scan_assets.py`, `assets/clip_events.py`.
   - Feedback folder: 03 v4 accepted by the user on 10-11; 04 (Kill_v11 slow motion) delivered.
 - Nothing here is verified. No row is promoted.
