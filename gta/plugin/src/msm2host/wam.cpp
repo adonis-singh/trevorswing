@@ -369,6 +369,7 @@ void HostWam::hitFxStart(uint32_t move, const wam::WamMove& m) {
     HitFxOp op{HitFxOp::Kind::Start};
     op.move = move, op.def = m.def, op.selector = m.selector;
     const uint32_t h = hero_.currentAnim();
+    if (!h) return;  // no clip record: 0x9d36c0 returns before it writes
     op.clipClass = op.in.clipName = hero_.animClass(h);
     op.in.clipId = h;
     const auto field = [](const std::vector<std::pair<uint32_t, uint32_t>>& ev, uint32_t name, uint32_t* out) {
