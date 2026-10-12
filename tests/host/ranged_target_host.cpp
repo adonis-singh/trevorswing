@@ -326,5 +326,43 @@ int main(int argc, char** argv) {
             }
         Check(same + bothNone + int(diffs.size()) == 200, "200 scenes compared");
     }
+    // The collider's bytes (MSM2's passes over the host's world, docs/log/claude-rangedtarget.md "eighth round"): one ped 6 m ahead on level ground and a wall across the
+    // line at 3 m. The direct paths are sweeps from the hero to the target at 0.6 / 1.2 / 1.7 / 2.2 m plus the radius (0.3 = the install's BodyRadius 0.4 x 0.75): 0.9, 1.5,
+    // 2.0 and 2.5 m above the ground at both ends; the web strike's types need the 1.2 m path (+0xb5) and the 1.7 m (+0xd5) or the 0.6 m one (+0x95), 0x10e6730.
+    {
+        const auto slotOf = [&](uint32_t handle) -> const uint8_t* {
+            const uint8_t* c = rt.colliderImage();
+            for (size_t k = 0; k < 0x80; ++k)
+                if (At<uint32_t>(c, 0x58 + k * 0x568 + 0xc) == handle) return c + 0x58 + k * 0x568;
+            return nullptr;
+        };
+        struct Case {
+            float wall;       // the wall's height (0: none)
+            bool paths[4];    // +0x95, +0xb5, +0xd5, +0xf5
+            bool picked;
+        };
+        const Case cases[] = {{0.0f, {true, true, true, true}, true},
+                              {1.0f, {false, true, true, true}, true},
+                              {1.8f, {false, false, true, true}, false},
+                              {2.3f, {false, false, false, true}, false},
+                              {3.0f, {false, false, false, false}, false}};
+        for (const Case& k : cases) {
+            Scene s;
+            s.peds = {MakePed(1, 0, 6)};
+            if (k.wall > 0.0f) s.walls = {{{-2, 0, 3.0f}, {2, k.wall, 3.2f}}};
+            const Pick p = Run(rt, s);
+            const uint8_t* S = slotOf(s.peds[0].handle);
+            char what[160];
+            std::snprintf(what, sizeof what, "a %.1f m wall: the paths' bytes %d %d %d %d, the low path %d, the direct line %d, the camera's line %d, picked %d", k.wall, S ? S[0x95] : -1,
+                          S ? S[0xb5] : -1, S ? S[0xd5] : -1, S ? S[0xf5] : -1, S ? S[0x115] : -1, S ? S[0x135] : -1, S ? S[0x75] : -1, p.t1 != 0);
+            std::printf("      %s; slot requests %x (resolved) %x (new)\n", what, S ? At<uint32_t>(S, 8) : 0, S ? At<uint32_t>(S, 4) : 0);
+            Check(S && bool(S[0x95]) == k.paths[0] && bool(S[0xb5]) == k.paths[1] && bool(S[0xd5]) == k.paths[2] && bool(S[0xf5]) == k.paths[3],
+                  std::string("the four direct paths against a wall of ") + std::to_string(k.wall).substr(0, 3) + " m");
+            Check((p.t1 != 0) == k.picked, std::string("the web strike's pick behind a wall of ") + std::to_string(k.wall).substr(0, 3) + " m");
+            // the direct line (bit 0x20) runs 1.2 m up; the camera's line (bit 0x2000) from 1.7 m up 4 m behind the hero to the ped's bounds centre is 1.13 m up at the wall
+            Check(S && bool(S[0x135]) == !(k.wall > 1.2f) && bool(S[0x75]) == !(k.wall > 1.13f), "the direct line and the camera's line");
+            Check(S && (At<uint32_t>(S, 8) & 0x202f) == 0x202f && !(At<uint32_t>(S, 8) & 0x10), "the slot's resolved requests: the paths, the direct line, the camera's line (the low path is the thrown object pick's)");
+        }
+    }
     return g_fails ? 1 : 0;
 }
