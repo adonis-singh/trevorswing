@@ -732,6 +732,30 @@ std::optional<DialogEventFields> AnimEvent::Dialog() const {
   return f;
 }
 
+std::optional<TimeScaleEventFields> AnimEvent::TimeScale() const {
+  if (type!=kTimeScaleStartEvent&&type!=kAnimCameraTimeScaleStartEvent&&type!=kTimeScaleCancelEvent) return {};
+  if (payload.kind!=ConfigNode::Kind::Object) return {};
+  TimeScaleEventFields f;
+  f.isEnabled=EventNumber<bool>(payload,"IsEnabled");
+  if (type==kTimeScaleCancelEvent) {
+    f.cancel=true;
+    f.channel=EventEnumeration(payload,"Channel");
+    return f;
+  }
+  const auto* data=payload.find("Data");
+  if (!data||data->kind!=ConfigNode::Kind::Object) return f;
+  f.priusType=EventString(*data,"Type");
+  if (const auto* obj=data->find("Obj"); obj&&obj->kind==ConfigNode::Kind::Object) {
+    f.timeScale=EventNumber<float>(*obj,"TimeScale");f.duration=EventNumber<float>(*obj,"Duration");
+    f.blendInDuration=EventNumber<float>(*obj,"BlendInDuration");f.blendInExponent=EventNumber<float>(*obj,"BlendInExponent");
+    f.blendOutDuration=EventNumber<float>(*obj,"BlendOutDuration");f.blendOutExponent=EventNumber<float>(*obj,"BlendOutExponent");
+    f.channel=EventEnumeration(*obj,"Channel");f.durationUnits=EventEnumeration(*obj,"DurationUnits");
+  }
+  return f;
+}
+
+float ClipDuration(const Dat1& clip) { return Get<float>(clip.Section(0x9DF23F77).data()+16); }
+
 std::vector<AnimEvent> ClipEvents(const Dat1& clip) {
   const auto head=clip.Find(0xdbf17de9), data=clip.Find(0x6962f7de);
   if (head.empty()) return {};
@@ -742,13 +766,16 @@ std::vector<AnimEvent> ClipEvents(const Dat1& clip) {
   std::vector<AnimEvent> out;
   for (uint32_t i=0;i<count;++i) {
     const auto* entry=data.data()+table+16*i;
-    const size_t offset=4*size_t(Get<uint32_t>(entry+12));
+    // The record is {u32 hash, u32 group, u16 kind, u16 time, u16 payload offset / 4, u16 x} (0x2938e10 reads the offset as a u16: `section + 4 * *(u16*)(entry + 12)`;
+    // x is 0x50 on the TimeScale events and 0 on nearly everything else). Reading +12 as a u32 dropped every record with x != 0.
+    const size_t offset=4*size_t(Get<uint16_t>(entry+12));
     if (offset>data.size()||data.size()-offset<8) continue;  // native entries without a payload object
     const auto* object=data.data()+offset;
     if (Get<uint32_t>(object)!=0) Fail("bad clip event payload", "");
     const auto type=Get<uint32_t>(object+4);
     AnimEvent e{Get<uint32_t>(entry),type,Get<uint32_t>(entry+4),i,Get<uint16_t>(entry+8),Get<uint16_t>(entry+10),{}};
-    if ((type==0x3609711f||type==0xf786c9b6||type==0xb3badb74)&&data.size()-offset>=24&&Get<uint32_t>(object+12)==0x03150044) {
+    if ((type==0x3609711f||type==0xf786c9b6||type==0xb3badb74||type==kTimeScaleStartEvent||type==kAnimCameraTimeScaleStartEvent||type==kTimeScaleCancelEvent)&&
+        data.size()-offset>=24&&Get<uint32_t>(object+12)==0x03150044) {
       const size_t bytes=16+size_t(Get<uint32_t>(object+20));
       const size_t fields=Get<uint32_t>(object+16);
       if (bytes>data.size()-offset-8||fields>(bytes-16)/12) Fail("truncated clip event object", "");

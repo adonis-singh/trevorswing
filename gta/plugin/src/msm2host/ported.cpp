@@ -364,10 +364,8 @@ public:
         wamHero_.o = this;
         wam_ = std::make_unique<HostWam>(tuningDir + "wam_peter.twam", tuningDir + "hero_meleeconfig.bin", wamHero_,
                                           dynamic_cast<FinisherAnim&>(anim).finisherInstall());
-        {
-            const auto& k = dynamic_cast<FinisherAnim&>(anim).finisherInstall().killScale;
-            feel_ = std::make_unique<FinisherFeel>(FinisherFeel::Window{k.scale, k.inStart, k.inEnd});
-        }
+        feel_ = std::make_unique<FinisherFeel>();
+        feelEvents_ = std::make_unique<ClipTimeScaleEvents>(dynamic_cast<FinisherAnim&>(anim).installArchives());
         camClips_ = FinisherCameraClips(dynamic_cast<FinisherAnim&>(anim).installArchives().dir());
         hitTun_ = loadHitReactTuning(tuningDir + "hitreact.tshr");
         bodyTun_ = loadHeroBodyTuning(tuningDir + "herobody.tshb");
@@ -827,14 +825,23 @@ public:
         dodge_.update(dt, {move_ == Move::Fall && air_.fall(),
                            move_ == Move::SwingKick || move_ == Move::MeleeSynced || air_.windup(),
                            move_ == Move::Swing});
-        // The knock-out's slow motion (finisher_feel.h): a finisher move's impact window asks the time scale for 0.2.
+        // The slow motion of the clips' own TimeScale events (finisher_feel.h): the hero clip of a melee move and the anim camera's clip start components when
+        // their clocks pass the events.
         {
-            float clip = 0;
-            std::vector<float> impacts;
-            const msm2::animgraph::Instance* heroClip = anim_.heroGraph().Current(0);
-            const bool fin = move_ == Move::MeleeSynced && wam_->impactClock(&clip, &impacts) &&
-                             !(heroClip && FinisherFeel::NoTimeScale(heroClip->cls->hash()));
-            threats_->setExternalTimeScale(feel_->frame(fin, clip, impacts, dt));  // dt: the real frame time (stepped above)
+            const msm2::animgraph::Instance* heroClip = move_ == Move::MeleeSynced ? anim_.heroGraph().Current(0) : nullptr;
+            if (heroClip) {
+                const std::vector<uint64_t> assets = dynamic_cast<FinisherAnim&>(anim_).currentHeroClipAssets();
+                if (assets != feelHeroAssets_) {
+                    feelHeroAssets_ = assets;
+                    feel_->setHeroEvents(feelEvents_->ofHeroClips(assets));
+                }
+            } else if (!feelHeroAssets_.empty()) {
+                feelHeroAssets_.clear();
+                feel_->setHeroEvents({});
+            }
+            const float heroTime = heroClip ? heroClip->duration * heroClip->phase : 0.0f;
+            // dt: the real frame time (stepped above); the camera clip's clock is the scaled game time (animCam_.clipTime()).
+            threats_->setExternalTimeScale(feel_->frame(heroClip != nullptr, heroTime, animCam_.active(), animCam_.clipTime(), dt));
         }
         // The attack records' component batches (HeroDodgeManager's drain and attack blocks, HeroSpiderSenseManager).
         threats_->frame(now_, dt, uint32_t(frame_), pos_, xyz(tm().cam.r[3]),
@@ -1415,6 +1422,13 @@ private:
             // One line per camera start for the session log: with MSM2's anchor 7 m from the hero (Kill_v13) the host's anchor is what tells which of its inputs differs.
             std::fprintf(stderr, "animcam: driver %08x clips %zu picked %s hero (%.2f %.2f %.2f) anchor (%.2f %.2f %.2f) yaw %.0f; %s\n", cs.driver, tracks.size(), clips[picked].c_str(), xf_.r[3].x, xf_.r[3].y,
                          xf_.r[3].z, anchor.r[3].x, anchor.r[3].y, anchor.r[3].z, std::atan2(anchor.r[2].x, anchor.r[2].z) * 57.29578f, synced_.anchorNote().c_str());
+            // The camera clip's own AnimCameraTimeScaleStartEvents start components when the camera clip's clock passes them (finisher_feel.h).
+            try {
+                feel_->setCameraEvents(ClipTimeScaleEventsOf(tracks[picked].clip->Asset()));
+            } catch (const std::exception& e) {
+                std::fprintf(stderr, "timescale: camera clip %s: %s\n", clips[picked].c_str(), e.what());
+                feel_->setCameraEvents({});
+            }
             // vf16's ray (0x2c00950, a sphere sweep from the driver point to the camera node) on the GTA world, the camera preset (see anim_camera.h)
             animCam_.begin(std::move(tracks[picked]), LoadAnimCameraSettings(archives, cs.driver),
                            [this](const msm2::Vec3& from, const msm2::Vec3& to, float radius, float* frac, msm2::Vec3* normal) {
@@ -7239,6 +7253,8 @@ private:
         void trackerF146() override { o->tun_->trk[0x146] = 1; }
     } wamHero_;
     std::unique_ptr<FinisherFeel> feel_;  // the knock-out's time scale (finisher_feel.h)
+    std::unique_ptr<ClipTimeScaleEvents> feelEvents_;  // the hero clips' TimeScale events, read from the install
+    std::vector<uint64_t> feelHeroAssets_;             // the hero clips feel_'s hero track holds the events of
     FinisherCameraClips camClips_;        // the camera clips of the hero clip a kill move plays (found in the install's path list)
     HostAnimCamera animCam_;              // the finisher's anim camera (anim_camera.h)
     float rawStepDt_ = 1.0f / 60.0f;      // step()'s dt before the knock-out's division: the world's frame time

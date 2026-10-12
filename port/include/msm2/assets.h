@@ -217,6 +217,17 @@ struct DialogEventFields {
   std::optional<bool> displaySubtitle, tickSubtitlesOnPause, ignoreAnimPerformance, playOnlyOnAuthority;
   std::optional<EventEnum> provenance;
 };
+// The time scale events (docs/re/finisher-feel.md section 16): TimeScaleStartEvent (hero clips) and AnimCameraTimeScaleStartEvent (camera clips) carry
+// Data {Type: "TimeScaleRampedPrius" | "TimeScaleBasePrius", Obj: the prius' authored fields} and IsEnabled; TimeScaleCancelEvent carries a Channel.
+// Each field is present only where the clip authors it (the class default applies otherwise, see HostTimeScaleDefaults in the host).
+constexpr uint32_t kTimeScaleStartEvent = 0x659a8191, kAnimCameraTimeScaleStartEvent = 0xdc029525, kTimeScaleCancelEvent = 0x298310ec;
+struct TimeScaleEventFields {
+  bool cancel = false;  // a TimeScaleCancelEvent: only channel is set
+  std::optional<std::string> priusType;
+  std::optional<bool> isEnabled;
+  std::optional<float> timeScale, duration, blendInDuration, blendInExponent, blendOutDuration, blendOutExponent;
+  std::optional<EventEnum> channel, durationUnits;
+};
 struct AnimEvent {
   uint32_t hash, type, group, index;  // original table order, not an event-name inference
   uint16_t kind, time;
@@ -224,9 +235,12 @@ struct AnimEvent {
   std::optional<SoundEventFields> Sound() const;
   std::optional<FootstepEventFields> Footstep() const;
   std::optional<DialogEventFields> Dialog() const;
+  std::optional<TimeScaleEventFields> TimeScale() const;  // empty for other types and for an event with no payload body
 };
-// Native clip sections DBF17DE9/6962F7DE. Keeps table order and parses audio payloads only.
+// Native clip sections DBF17DE9/6962F7DE. Keeps table order and parses the audio and time scale payloads only. Event time in seconds is time / 65535 * ClipDuration.
 std::vector<AnimEvent> ClipEvents(const Dat1& clip);
+// The clip's duration in seconds (the built header section 9DF23F77 +16, as AnimClip::duration), without decoding the clip.
+float ClipDuration(const Dat1& clip);
 struct Config {
   std::string type;
   ConfigNode content;

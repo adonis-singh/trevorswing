@@ -185,10 +185,6 @@ public:
     void requestSent(const uint8_t* req, int32_t code, int32_t impact, const uint8_t* target);
     bool impact(msm2::state::MeleeImpact* out);
     const uint8_t* impactComponent() const { return impact_ ? impact_->data() : nullptr; }
-    // The running finisher move's clip time and its impact events' times (the impact component's +0x1078 times, +0x1150 count), for the
-    // knock-out's time scale (finisher_feel.h). False without an impact component, with a move that is no finisher (selector bit 0)
-    // or while the component's clip is not playing.
-    bool impactClock(float* clipTime, std::vector<float>* impacts);
     // The melee manager's CombatCameraStart (0x103a570) of the move that started: its camera driver key (the move def's +0x394, else the variety's +0x14: the
     // CRC32 of the graph class name, e.g. Kill_v11) and whether the combat camera is forced (the request 0x103bb90 runs). Taken once; the host's finisher
     // camera (anim_camera.h) starts from it.

@@ -253,7 +253,9 @@ def clip_events(d, secs):
     o, z = secs[S_EVENT_DATA]
     out = []
     for i in range(ne):
-        _, group, kind, time, pl = struct.unpack_from("<IIHHI", d, o + (4 * ng + 4 if ng else 0) + toff + 16 * i)
+        # {u32 hash, u32 group, u16 kind, u16 time, u16 payload offset / 4, u16 x}: the exe reads the offset as a u16 (0x2938e10); x is 0x50 on the
+        # TimeScale events. Reading +12 as a u32 put x in the high half and dropped every record with x != 0 as "outside the section".
+        _, group, kind, time, pl, _x = struct.unpack_from("<IIHHHH", d, o + (4 * ng + 4 if ng else 0) + toff + 16 * i)
         p = o + pl * 4
         if p + 8 > o + z:
             continue

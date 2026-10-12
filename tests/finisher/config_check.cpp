@@ -27,11 +27,6 @@ int main() {
   const Energies en = LoadEnergies(archives);
   k.eq_f32(en.meleeDefault, 3.0f, "Energies.MeleeDefault", 0);
   k.eq_f32(en.defaultKill, 2.0f, "Energies.DefaultKill", 0);
-  // docs/re/finisher-feel.md: the kill camera's slow motion of a melee kill (the plateau 0.2 and the window of dev/feedback-1's finisher).
-  const KillCameraTimeScale ks = LoadKillCameraTimeScale(archives);
-  k.eq_f32(ks.scale, 0.2f, "kill camera time scale", 0);
-  k.eq_f32(ks.inStart, 0.3f, "kill camera TimeScale.In.Start", 0);
-  k.eq_f32(ks.inEnd, 0.2f, "kill camera TimeScale.In.End", 0);
   const LoadedFocusConfig fc = LoadFocusConfig(archives);
   for (size_t i = 0; i < fc.segments.size(); i++)
     std::fprintf(stderr, "segment %zu: max %g focus x%g full x%g cooldown x%g rage x%g\n", i, fc.segments[i].maxEnergy,

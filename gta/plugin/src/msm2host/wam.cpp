@@ -400,20 +400,6 @@ bool HostWam::impact(st::MeleeImpact* out) {
     return true;
 }
 
-bool HostWam::impactClock(float* clipTime, std::vector<float>* impacts) {
-    if (!impact_) return false;
-    const uint8_t* c = impact_->data();
-    const wam::WamMove* m = move(Get<uint32_t>(c, 0x1160));
-    if (!m || !(m->selector & 1)) return false;
-    const msm2::animgraph::Instance* in = hero_.currentOf(Get<uint32_t>(c, 0x1170));
-    if (!in) return false;
-    *clipTime = in->duration * in->phase;  // the component's own clip time (Impact::ClipTime, without its step)
-    const int32_t n = std::min(Get<int32_t>(c, 0x1150), 12);
-    impacts->assign(n > 0 ? size_t(n) : 0, 0.0f);
-    for (int32_t i = 0; i < n; ++i) (*impacts)[size_t(i)] = Get<float>(c, 0x1078 + 4 * size_t(i));
-    return true;
-}
-
 bool HostWam::isA(const void* object, uint32_t typeHash) const {
     if (!object) throw std::logic_error("HostWam: IsA on no object (MSM2 calls vf+0x40 on it)");
     auto it = typeInfo_.find(object);
