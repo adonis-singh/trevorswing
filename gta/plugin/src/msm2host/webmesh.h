@@ -19,6 +19,7 @@
 #include "coords.h"
 #include "msm2/web_look.h"
 #include "msm2/webline.h"
+#include "webblanket.h"
 #include "webropes.h"
 
 namespace msm2host {
@@ -63,6 +64,10 @@ struct WebPart {
 // slingwebs-20261005-215628 submitted 105k a frame and every other frame lost the second slingshot strand). A third of
 // it per frame stays drawn with three frames in flight.
 constexpr uint32_t kWebTriBudget = 40000;
+// A blanket's drawing (OURS): each of the sheet's triangles is cut into kBlanketCut squared pieces (2.3 cm a side on the 2.75 m blanket); a piece is drawn
+// when the net covers kBlanketCover of it, at an alpha of kBlanketGain times its cover (at most the web's).
+constexpr int kBlanketCut = 6;
+constexpr float kBlanketCover = 0.15f, kBlanketGain = 2.5f;
 
 // The triangles to submit (indices into tris): those facing the eye, part by part with every tube first and then the
 // cones and knots nearest first, up to budget (the drawer's kWebTriBudget); a part that does not fit and every farther
@@ -81,6 +86,9 @@ public:
     // A finisher's cine web strand (cineweb.h): the strand meshes of the prop's model skinned on the strand's joints, as MSM2 skins the cone (one part,
     // ordered by the hand end's distance from the eye). The built line has kind -1 and `index` as its index; tubeTris counts the strand's triangles.
     WebLineBuilt buildStrand(const CineWebStrand& s, uint32_t index, const WebView& view, std::vector<WebTri>& tris, std::vector<WebPart>& parts) const;
+    // A web blanket (webblanket.h): the sheet skinned on its joints, each triangle cut into kBlanketCut squared pieces and a piece kept by the shape
+    // texture's cover of it (its alpha by the cover). The built line has kind -2; tubeTris counts the pieces kept.
+    WebLineBuilt buildBlanket(const WebBlanketSheet& s, uint32_t index, const WebView& view, std::vector<WebTri>& tris, std::vector<WebPart>& parts) const;
     const msm2::WebLook& look() const { return look_; }
 
 private:

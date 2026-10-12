@@ -191,7 +191,7 @@ private:
     void endEase();  // destroys the camera the hand-back eases out of
     // The rope manager update with the ped's hands' locators, then the drawer in the view (camera, vertical FOV).
     // The web lines drawn for this camera.
-    void webFrame(int ped, WebRopes& webs, const std::vector<CineWebStrand>* cineWebs, const Mat4& camera, float fov, float dt);
+    void webFrame(int ped, WebRopes& webs, const std::vector<CineWebStrand>* cineWebs, const std::vector<WebBlanketSheet>* blankets, const Mat4& camera, float fov, float dt);
     // GTA's frame after the hand-back: the lines and ropes the traversal left dying (Traversal::handedBack) keep
     // updating and drawing in GTA's rendered view until they are gone.
     void handedBackWebs(int ped, float dt);

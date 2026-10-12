@@ -620,6 +620,8 @@ EnemyHero HostMeleeSynced::enemy(const MeleeFrame& f) const {
     return e;
 }
 
+uint32_t HostMeleeSynced::guestClass() const { return m_->live ? m_->guestClass : 0; }
+
 std::vector<int> HostMeleeSynced::guests() const {
     if (!m_->live || !m_->guestClass) return {};
     return m_->guestPeds;

@@ -22,6 +22,7 @@
 
 #include "cineweb.h"
 #include "coords.h"
+#include "webblanket.h"
 #include "msm2/abilities_slingshot.h"
 #include "msm2/ledge.h"
 #include "webmesh.h"
@@ -430,6 +431,47 @@ int main(int argc, char** argv) {
             }
             check(worst <= st.radius + 0.005f, "the skinned strand keeps to its joints' line", "cine web", int(worst * 1e4f));
             std::printf("cine web strand %08x: %zu triangles, %.2f m long, radius %.4f m, farthest vertex %.4f m from the joints' line\n", st.driver, tris.size(), length, st.radius, worst);
+        }
+    }
+    {  // A web blanket (webblanket.h) on a victim lying on a flat floor: the sheet's pieces the net covers.
+        struct Floor final : WebBlanketWorld {
+            bool actor(int, Mat4* m) override { return *m = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}}, true; }
+            bool bone(int, uint32_t, Vec3*) override { return false; }
+            bool ray(const Vec3& from, const Vec3& to, Vec3* hit) override { return *hit = {from.x, 0.0f, from.z}, from.y > 0.0f && to.y < 0.0f; }
+        } floor;
+        const msm2::assets::Archives archives(argv[3]);
+        HostWebBlankets blankets(archives);
+        blankets.setGuest(msm2::assets::NameHash("React_Stealth_Kill_v3"), 1);
+        blankets.frame(true, 3.0f, 1.0f / 60.0f, floor);
+        check(blankets.sheets().size() == 1, "a blanket at 3.0 s of Stealth_Kill_v3", "web blanket", int(blankets.sheets().size()));
+        if (blankets.sheets().size() == 1) {
+            const Mat4 above{{{1, 0, 0, 0}, {0, 0, -1, 0}, {0, -1, 0, 0}, {0, 6, 0, 1}}};  // looking down from 6 m
+            const WebView view = MakeWebView(above, 50.0f, 16.0f / 9.0f);
+            std::vector<WebTri> tris;
+            std::vector<WebPart> parts;
+            const WebLineBuilt line = mesh.buildBlanket(blankets.sheets()[0], 0, view, tris, parts);
+            // The sheet's 1,600 triangles in 36 pieces each; the net covers under a tenth of the texture, a piece is kept from 15 % cover on.
+            float area = 0.0f, reach = 0.0f, lowest = 1e9f, highest = -1e9f, alpha = 0.0f;
+            for (const WebTri& t : tris) {
+                const Vec3 a = toMsm2(t.a), ab = toMsm2(t.b) - a, ac = toMsm2(t.c) - a;
+                const Vec3 n{ab.y * ac.z - ab.z * ac.y, ab.z * ac.x - ab.x * ac.z, ab.x * ac.y - ab.y * ac.x};
+                area += 0.5f * std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+                alpha += 1.0f - t.dissolve;
+                for (const GVec& g : {t.a, t.b, t.c}) {
+                    const Vec3 p = toMsm2(g);
+                    reach = std::max({reach, std::fabs(p.x), std::fabs(p.z)});
+                    lowest = std::min(lowest, p.y), highest = std::max(highest, p.y);
+                }
+            }
+            const float whole = 2.0f * 2.75f * 2.75f;  // the sheet has two layers
+            check(line.kind == -2 && parts.size() == 1 && tris.size() == line.tubeTris && tris.size() > 3000 && tris.size() < 30000, "the net's pieces, a part of the sheet's 57,600", "web blanket",
+                  int(tris.size()));
+            check(area > 0.04f * whole && area < 0.45f * whole, "the pieces kept are a part of the sheet's area", "web blanket", int(1000.0f * area / whole));
+            // On the floor plus OuterJointNudge (0.01); at most CenterJointNudge (0.075, over the victim's centre) and the sheet's own bulge (0.037 x 2.75) higher.
+            check(reach <= 1.376f && lowest >= 0.01f - 1e-4f && highest <= 0.01f + 0.075f + 0.037f * 2.75f + 1e-3f, "the pieces lie within the blanket's square on the floor", "web blanket",
+                  int(reach * 1000.0f));
+            std::printf("web blanket: %zu of 57600 pieces drawn, %.1f %% of the sheet's area, mean alpha %.2f of the web's, within %.3f m of the centre, %.3f .. %.3f m over the floor\n", tris.size(),
+                        100.0f * area / whole, tris.empty() ? 0.0f : alpha / float(tris.size()), reach, lowest, highest);
         }
     }
     std::printf(g_fail ? "FAIL %d of %d checks\n" : "PASS %d checks\n", g_fail ? g_fail : g_checks, g_checks);

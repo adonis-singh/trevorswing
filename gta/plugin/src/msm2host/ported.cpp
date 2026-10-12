@@ -78,6 +78,7 @@
 #include "swingkick.h"
 #include "kickweb.h"
 #include "cineweb.h"
+#include "webblanket.h"
 #include "melee_weblines.h"
 #include "syncedthrow.h"
 #include "webwhip.h"
@@ -376,6 +377,8 @@ public:
         feelEvents_ = std::make_unique<ClipTimeScaleEvents>(dynamic_cast<FinisherAnim&>(anim).installArchives());
         meleeWebEvents_ = std::make_unique<ClipMeleeWebEvents>(dynamic_cast<FinisherAnim&>(anim).installArchives());
         cineWebs_ = std::make_unique<HostCineWebs>(dynamic_cast<FinisherAnim&>(anim).installArchives());
+        blankets_ = std::make_unique<HostWebBlankets>(dynamic_cast<FinisherAnim&>(anim).installArchives());
+        blanketWorld_.o = this;
         meleeWebFight_.o = this;
         whipWebFight_.o = this;
         camClips_ = FinisherCameraClips(dynamic_cast<FinisherAnim&>(anim).installArchives().dir());
@@ -744,6 +747,7 @@ public:
         cineWebs_->reset();
         whipWeb_.reset(whipWebFrame(xf_));
         whipWebAssets_.clear();
+        blankets_->reset();
         webStrike_.reset();
         webShooter_->reset();
         syncedThrow_.reset();
@@ -1081,6 +1085,7 @@ public:
         webs_.hero(pos_, carry_ + disp_, macro());
         o.webs = &webs_;
         o.shots = &webShooter_->flying();
+        o.blankets = &blankets_->sheets();
         o.cineWebs = &cineWebs_->place(xf_, [this](int participant, CineWebGuest* g) { return synced_.propAlign(participant, &g->target, &g->guest, &g->fromGuest); });
         o.camera = cam_;
         o.cameraFollow = camFollow_;
@@ -7458,6 +7463,10 @@ private:
         }
         meleeWeb_.frame(f, heroClip && meleeWeb_.live(), heroTime);
         cineWebs_->frame(heroClip != nullptr, heroClip ? heroClip->cls->hash() : 0, heroTime, heroClip ? heroClip->phase : 0.0f, dt);
+        // The guest's own clip events: the web blanket of a stealth takedown (webblanket.h), on the move's first guest.
+        const std::vector<int> guests = synced_.guests();
+        blankets_->setGuest(guests.empty() ? 0 : synced_.guestClass(), guests.empty() ? 0 : guests.front());
+        blankets_->frame(heroClip != nullptr, heroTime, dt, blanketWorld_);
     }
     // The web throw's web (HostWebWhip on a vehicle or an unarmed ped): MSM2's state keeps WebLineEventManagers on the hero (0x1032080 / 0x28a42c0 in 0x129aa50, the
     // line objects of 0x12a7180), whose lines the clips' StartWebLineEvents fire: WebSling (right hand), WebSling_Spin_Prepare and the heavy yank (left, right, left);
@@ -7518,6 +7527,17 @@ private:
         }
         whipWeb_.frame(f, clip != nullptr, clip ? clip->duration * clip->phase : 0.0f);
     }
+    std::unique_ptr<HostWebBlankets> blankets_;
+    struct BlanketWorld final : WebBlanketWorld {
+        Ported* o = nullptr;
+        bool actor(int ped, Mat4* m) override {
+            if (!o->world_) return false;
+            *m = o->world_->pedMatrix(ped);
+            return true;
+        }
+        bool bone(int ped, uint32_t locator, Vec3* pos) override { return o->world_ && o->world_->pedBone(ped, locator, pos); }
+        bool ray(const Vec3& from, const Vec3& to, Vec3* hit) override { return o->kickWebWorld_.Ray(from, to, hit); }
+    } blanketWorld_;
     std::unique_ptr<FinisherFeel> feel_;  // the knock-out's time scale (finisher_feel.h)
     std::unique_ptr<ClipTimeScaleEvents> feelEvents_;  // the hero clips' TimeScale events, read from the install
     std::vector<uint64_t> feelHeroAssets_;             // the hero clips feel_'s hero track holds the events of

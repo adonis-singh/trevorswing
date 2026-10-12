@@ -86,6 +86,8 @@ public:
     // The running move's guest peds (empty without a synced guest class): their reactions are synced, so their confirmation of the hero's hit comes after the animation
     // solve (the hit pause's staged apply, docs/re/hit-pause.md).
     std::vector<int> guests() const;
+    // The running move's guest class (the React_... class its guests play; 0 without one): its clip carries the guest's own events (webblanket.h).
+    uint32_t guestClass() const;
     // True on the frame the move's clip reaches its impact (+0x430), once per move: the host's own strike on what is
     // no MSM2 target (vehicles, objects: Output::strike).
     bool struck(const MeleeFrame& f);

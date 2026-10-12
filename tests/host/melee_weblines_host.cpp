@@ -25,6 +25,7 @@
 #include "msm2/assets.h"
 #include "msm2/pose.h"
 #include "msm2/synced_anim.h"
+#include "webblanket.h"
 
 using namespace msm2host;
 namespace wl = msm2::webline;
@@ -484,6 +485,143 @@ void CineChecks(const msm2::assets::Archives& archives) {
     }
 }
 
+// ---- the web blanket of a stealth takedown (webblanket.h) ----
+
+// A victim lying on a flat floor at height 2: his actor turned 0.6 rad about up, the chest 0.25 m above the floor, the head 0.5 m along his side axis.
+struct LyingPed final : WebBlanketWorld {
+    bool there = true;
+    Vec3 at{5.0f, 2.0f, 3.0f};
+    const float yaw = 0.6f;
+    int rays = 0;
+    Vec3 along(float side, float up) const { return {at.x + std::cos(yaw) * side, at.y + up, at.z + std::sin(yaw) * side}; }
+    bool actor(int ped, Mat4* m) override {
+        if (!there || ped != 7) return false;
+        *m = Mat4{{{std::cos(yaw), 0, std::sin(yaw), 0}, {0, 1, 0, 0}, {-std::sin(yaw), 0, std::cos(yaw), 0}, {at.x, at.y, at.z, 1}}};
+        return true;
+    }
+    bool bone(int ped, uint32_t locator, Vec3* pos) override {
+        if (!there || ped != 7) return false;
+        if (locator == msm2::assets::NameHash("igLoc_chest")) return *pos = along(0.0f, 0.25f), true;
+        if (locator == msm2::assets::NameHash("igLoc_head")) return *pos = along(0.5f, 0.15f), true;
+        return false;
+    }
+    bool ray(const Vec3& from, const Vec3& to, Vec3* hit) override {
+        ++rays;
+        if (!(from.y > 2.0f && to.y < 2.0f)) return false;
+        const float k = (from.y - 2.0f) / (from.y - to.y);
+        *hit = {from.x + (to.x - from.x) * k, 2.0f, from.z + (to.z - from.z) * k};
+        return true;
+    }
+};
+
+void BlanketChecks(const msm2::assets::Archives& archives) {
+    const std::string combat = kHeroAnims + "combat/";
+    const struct {
+        const char* cls;
+        const char* clip;
+        float time;
+    } kills[4] = {{"React_Stealth_Kill_v1", "aggro_stealthkill_back_legkick_thug", 2.068f},
+                  {"React_Stealth_Kill_v2", "react_stealthkill_back_webface_thug", 2.733f},
+                  {"React_Stealth_Kill_v3", "aggro_stealthkill_back_takedownthrow_thug", 2.514f},
+                  {"React_Stealth_Kill_v4", "react_stealthkill_spinkick_thug", 2.849f}};
+    bool decoded = true;
+    for (const auto& k : kills) {
+        const auto ev = WebBlanketEventsOf(archives.Extract(combat + k.clip + ".animclip"));
+        decoded = decoded && ev.size() == 1 && Near(ev[0].time, k.time) && ev[0].hosted;
+    }
+    Check(decoded, "the four stealth kills' guest clips each carry one WebBlanketActivateEvent (2.068, 2.733, 2.514, 2.849 s), no payload");
+    Check(WebBlanketEventsOf(archives.Extract(combat + "react_kill_v23_thug.animclip")).empty(), "Kill_v23's guest clip has none");
+    // Every variant through the guest class of the enemy's animsets: the first frame with a blanket.
+    bool frames = true;
+    std::string seen;
+    for (const auto& k : kills) {
+        HostWebBlankets b(archives);
+        LyingPed ped;
+        b.setGuest(msm2::assets::NameHash(k.cls), 7);
+        int first = -1;
+        for (int fr = 0; fr < 200 && first < 0; ++fr) {
+            b.frame(true, float(fr) * kDt, kDt, ped);
+            if (!b.sheets().empty()) first = fr;
+        }
+        frames = frames && first == FrameOf(k.time) && b.skipped() == 0;
+        seen += std::to_string(first) + " ";
+    }
+    Check(frames, "Stealth_Kill_v1 .. v4: the blanket is there from the first frame whose clock passed the event (frames " + seen + ")");
+    // Stealth_Kill_v3 (MSM2's take): the drape, the settling, the life.
+    HostWebBlankets b(archives);
+    LyingPed ped;
+    b.setGuest(msm2::assets::NameHash("React_Stealth_Kill_v3"), 7);
+    for (int fr = 0; fr <= FrameOf(2.514f); ++fr) b.frame(true, float(fr) * kDt, kDt, ped);
+    Check(b.sheets().size() == 1 && b.sheets()[0].joints.size() == 37 && b.sheets()[0].model && b.sheets()[0].mask && b.sheets()[0].mask->size == 512 && b.sheets()[0].dissolve == 0.0f,
+          "one blanket: the model's 37 joints and the shape texture's 512 x 512 net");
+    if (b.sheets().size() == 1) {
+        const WebBlanketSheet& s = b.sheets()[0];
+        const msm2::assets::Model& model = *s.model;
+        const auto jointAt = [&](const char* name) {
+            for (size_t i = 0; i < model.joints.size(); ++i)
+                if (model.joints[i].name == name) return PosOf(s.joints[i]);
+            return Vec3{};
+        };
+        // The corners: half the Prius' IdealLength (2.75 m) each way from the chest, turned with the victim, on the floor plus OuterJointNudge (0.01).
+        const Vec3 centre = ped.along(0.0f, 0.0f);
+        float cornerWorst = 0.0f, floorWorst = 0.0f;
+        for (const char* corner : {"r1_c1", "r1_c6", "r6_c1", "r6_c6"}) {
+            const Vec3 at = jointAt(corner);
+            cornerWorst = std::max(cornerWorst, std::fabs(std::hypot(at.x - centre.x, at.z - centre.z) - 1.375f * std::sqrt(2.0f)));
+            floorWorst = std::max(floorWorst, std::fabs(at.y - 2.01f));
+        }
+        const float sideOfCorner = (jointAt("r1_c6").x - jointAt("r1_c1").x) * std::cos(ped.yaw) + (jointAt("r1_c6").z - jointAt("r1_c1").z) * std::sin(ped.yaw);
+        Check(cornerWorst <= 1e-3f && floorWorst <= 1e-4f && Near(sideOfCorner, 2.75f, 1e-3f),
+              "the blanket's corners 2.75 m apart along the victim's side, on the floor plus 0.01 (worst " + std::to_string(cornerWorst) + ", " + std::to_string(floorWorst) + " m)");
+        // The four middle joints are within 0.35 m of the chest: CenterJointNudge (0.075) above it.
+        float middleLow = 1e9f, middleFar = 0.0f;
+        for (const char* middle : {"r3_c3", "r3_c4", "r4_c3", "r4_c4"}) {
+            const Vec3 at = jointAt(middle);
+            middleLow = std::min(middleLow, at.y);
+            middleFar = std::max(middleFar, std::hypot(at.x - centre.x, at.z - centre.z));
+        }
+        Check(Near(middleLow, 2.0f + 0.25f + 0.075f, 1e-4f) && middleFar < 0.35f,
+              "the middle joints lie over the chest, 0.075 above it (" + std::to_string(middleLow - 2.0f) + " m over the floor, " + std::to_string(middleFar) + " m from it)");
+    }
+    // The move ends; the body shifts within the settling second and the blanket follows, later it does not.
+    const auto corner = [&] {
+        const msm2::assets::Model& model = *b.sheets()[0].model;
+        for (size_t i = 0; i < model.joints.size(); ++i)
+            if (model.joints[i].name == "r1_c1") return PosOf(b.sheets()[0].joints[i]);
+        return Vec3{};
+    };
+    const Vec3 before = corner();
+    ped.at.x += 0.2f;
+    for (int fr = 0; fr < 60; ++fr) b.frame(false, 0.0f, kDt, ped);
+    const Vec3 settled = b.sheets().size() == 1 ? corner() : Vec3{};
+    ped.at.x += 0.2f;
+    for (int fr = 0; fr < 30; ++fr) b.frame(false, 0.0f, kDt, ped);
+    const Vec3 later = b.sheets().size() == 1 ? corner() : Vec3{};
+    Check(Near(settled.x - before.x, 0.2f, 1e-4f) && later.x == settled.x, "the blanket stays after the move; it follows the body for the first second and then lies still");
+    int lastWhole = -1, lastSeen = -1;
+    for (int fr = 0; fr < int(14.0f / kDt); ++fr) {
+        b.frame(false, 0.0f, kDt, ped);
+        if (b.sheets().empty()) continue;
+        lastSeen = fr;
+        if (b.sheets()[0].dissolve == 0.0f) lastWhole = fr;
+    }
+    // 91 frames gone by here: whole to 12 s of age, then the main actor's DissolveTime (the Prius' default 0.5 s).
+    const float whole = float(lastWhole + 91 + FrameOf(0.0f) + 1) * kDt, seen2 = float(lastSeen + 91 + 1) * kDt;
+    Check(std::fabs(whole - kBlanketSeconds) < 0.05f && std::fabs(seen2 - (kBlanketSeconds + 0.5f)) < 0.05f,
+          "the blanket is whole for " + std::to_string(whole) + " s and gone " + std::to_string(seen2) + " s after its start");
+    {
+        HostWebBlankets none(archives);
+        LyingPed gone;
+        gone.there = false;
+        none.setGuest(msm2::assets::NameHash("React_Stealth_Kill_v3"), 7);
+        for (int fr = 0; fr < 200; ++fr) none.frame(true, float(fr) * kDt, kDt, gone);
+        HostWebBlankets other(archives);
+        other.setGuest(msm2::assets::NameHash("React_Kill_v23"), 7);
+        for (int fr = 0; fr < 200; ++fr) other.frame(true, float(fr) * kDt, kDt, ped);
+        Check(none.sheets().empty() && other.sheets().empty(), "no blanket on a victim that is gone, none in a move whose guest clip has no event");
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -495,6 +633,7 @@ int main(int argc, char** argv) {
     Decode(archives);
     RunChecks(archives);
     CineChecks(archives);
+    BlanketChecks(archives);
     std::printf(fails ? "%d FAILED\n" : "all ok\n", fails);
     return fails ? 1 : 0;
 }

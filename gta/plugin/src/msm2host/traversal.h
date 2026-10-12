@@ -255,6 +255,7 @@ struct Output {
     WebRopes* webs;    // the hero's web lines (the traversal's): the host runs their update and draws them
     const std::vector<struct WebShot>* shots = nullptr;  // the web shots in flight (webshooter.h)
     const std::vector<struct CineWebStrand>* cineWebs = nullptr;  // a finisher's cine web strands (cineweb.h): the host draws them
+    const std::vector<struct WebBlanketSheet>* blankets = nullptr;  // the web blankets on downed enemies (webblanket.h): the host draws them
     const char* state;  // name of the active traversal state (logging)
     bool freeFall;      // a jump/fall-family state, held by no line, wall or wings: GTA's fall task for the voice
     bool wings;         // the web wings mesh is shown (HeroTraversalTracker +0x76e bit 2, 0xf33370)

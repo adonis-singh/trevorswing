@@ -40,10 +40,9 @@ bool Flag(const as::ConfigNode& obj, const char* name, bool otherwise) {
     return f && f->kind == as::ConfigNode::Kind::Number ? f->number != 0.0 : otherwise;
 }
 
-// The clip a driver class of an animset plays: the class's node data (section 0x73CEE17F at the offset the class lookup 0xA40B51D2 gives, its size in the
-// built record 0x66CA6C6F: 80 bytes, u32 +0 the name's hash, +0xc the size) holds a clip node's lookup key (a key of 0xB79CF1D7 whose kind is not 1, a
-// class). 0 unless the class has exactly one clip key.
-uint32_t ClipKeyOfClass(std::span<const uint8_t> animset, uint32_t cls) {
+}  // namespace
+
+uint32_t AnimsetClassClip(std::span<const uint8_t> animset, uint32_t cls) {
     const as::Dat1 dat(animset);
     const auto built = dat.Section(0x66CA6C6F), lookup = dat.Section(0xA40B51D2), data = dat.Section(0x73CEE17F), clips = dat.Section(0xB79CF1D7);
     std::vector<uint32_t> keys;
@@ -64,6 +63,15 @@ uint32_t ClipKeyOfClass(std::span<const uint8_t> animset, uint32_t cls) {
     }
     return 0;
 }
+
+uint64_t AnimsetClipAsset(std::span<const uint8_t> animset, uint32_t key) {
+    const auto clips = as::Dat1(animset).Section(0xB79CF1D7);
+    for (size_t o = 0; o + 24 <= clips.size(); o += 24)
+        if (At<uint32_t>(clips, o) == key && At<uint32_t>(clips, o + 4) != 1) return At<uint64_t>(clips, o + 12);
+    return 0;
+}
+
+namespace {
 
 Mat4 ToMat4(const pose::Matrix& m) {
     Mat4 out;
@@ -209,7 +217,7 @@ struct Prop {
         if (const auto it = clipOf.find(cls); it != clipOf.end()) return it->second;
         uint32_t key = 0;
         for (size_t i = 0; i < animsets.size() && key == 0; ++i) {
-            if ((key = ClipKeyOfClass(animsets[i], cls)) == 0) continue;
+            if ((key = AnimsetClassClip(animsets[i], cls)) == 0) continue;
             // the key's clip record in that animset's lookup (24 bytes: key, kind, -1, u64 asset id, 0)
             const as::Dat1 dat(animsets[i]);
             const auto lookup = dat.Section(0xB79CF1D7);

@@ -50,6 +50,13 @@ struct CineWebSpawn {
 // The cine web spawns of one hero clip asset (as Archives::Extract returns it), by time.
 std::vector<CineWebSpawn> CineWebSpawnsOf(std::span<const uint8_t> clipAsset);
 
+// The clip a driver class of an animset plays, as its lookup key (AnimsetClassClip) and the key's clip asset (AnimsetClipAsset; 0 when the animset has
+// neither): the class's node data (section 0x73CEE17F at the offset the class lookup 0xA40B51D2 gives, its size in the built record 0x66CA6C6F: 80 bytes,
+// u32 +0 the name's hash, +0xc the size) holds a clip node's lookup key (a key of 0xB79CF1D7: 24-byte {u32 key, u32 kind, i32, u64 asset id, u32}, kind 1 a
+// class). 0 unless the class has exactly one clip key.
+uint32_t AnimsetClassClip(std::span<const uint8_t> animset, uint32_t cls);
+uint64_t AnimsetClipAsset(std::span<const uint8_t> animset, uint32_t key);
+
 // What a prop's SyncedAnimPropAlign reads of the synced move for the guest it is filtered to (1 or 2): the participant's sync locator
 // (0x36a0c00(sync, guest, 0)), the guest's object matrix, and 0x36a0db0(sync, the prop's owner, 4).
 struct CineWebGuest {

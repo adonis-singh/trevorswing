@@ -21,7 +21,8 @@ class WebDrawer {
     // Builds every live rope of webs for this view and draws its triangles that face the camera, within
     // kWebTriBudget (SelectWebTris). strands: a finisher's cine webs (cineweb.h, null without one), each the prop model's strand meshes skinned on its
     // joints (WebMesh::buildStrand); their lines() rows have kind -1.
-    void draw(const WebRopes& webs, const WebView& view, const std::vector<CineWebStrand>* strands);
+    // blankets: the web blankets on downed enemies (webblanket.h, null without one; WebMesh::buildBlanket, rows of kind -2).
+    void draw(const WebRopes& webs, const WebView& view, const std::vector<CineWebStrand>* strands, const std::vector<WebBlanketSheet>* blankets);
     // This frame's ropes, in rope order, and the triangles submitted.
     const std::vector<WebLineBuilt>& lines() const { return lines_; }
     uint32_t polys() const { return polys_; }
