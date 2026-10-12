@@ -14,3 +14,6 @@ target_link_libraries(webline_events_oracle PRIVATE swingoracle)
 add_executable(webline_events_replay events_replay.cpp)
 target_link_libraries(webline_events_replay PRIVATE msm2port tsrec)
 add_test(NAME webline_events_replay COMMAND webline_events_replay ${TS_RECORDINGS_DIR} dev/swingkick-web)
+# Oracle: WebBlanket's setup 0x16cdc90 (msm2/web_blanket.h) vs the original on random components (needs the game files).
+difftest(webline_blanket_oracle blanket_oracle.cpp)
+target_link_libraries(webline_blanket_oracle PRIVATE swingoracle)

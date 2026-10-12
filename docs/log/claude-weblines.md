@@ -200,3 +200,13 @@ ours until 0x16ce770 / 0x16ced50 are ported). No fatal.
 Side by side to the feedback folder: 07_stealth_takedown_v3_sbs.mp4 (MSM2 from 141.78 s of thin-1's video, GTA from
 0.05 s before the move's first row; lined up by eye to about 0.15 s; sheet of 22 pairs looked at).
 The web-to-wall's blanket was not looked at live (claude-rangedtarget round nine is changing the RB shooter's path).
+
+## Round five (2026-10-13): the WebBlanket component ported, piece by piece
+
+(1) The setup 0x16cdc90, from the disassembly (port/include/msm2/web_blanket.h, port/webline/blanket.cpp; tests/webline/blanket_oracle.cpp): 1,000,000
+setups, 12,000,000 checks, 0 mismatches; hand mutants at 300,000: the two nudges exchanged 298,071, the eye on the other side 1,328,586, no skew 269,008.
+What the disassembly settled against round four's reading: a zero direction becomes up (cdd3e); the component's +0x1ac is the Prius' CenterJointNudge and +0x1b0
+its OuterJointNudge (0x16ca2e0 copies them crosswise), so the nudge runs from the centre's value to the rim's; the sheet's two axes are the frame's rows 0 and 2
+(the column with row 0, the row with row 2); the reference is the shot unless the cross with the direction is 1e-10 or less squared; each joint keeps the frame at
+the spawn point (+0x90). Found on the way: the port of 0x311dec0 (launch wall's BasisFromUpRef) differs from the exe in the signs of NaNs when an argument is not
+finite (231 of a million setups with non-finite points; never with finite ones); the oracle keeps those arguments finite.
