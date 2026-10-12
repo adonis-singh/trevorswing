@@ -16,6 +16,7 @@ const float kSteep = FloatFromBits(0x3f666666);       // .rdata 0x53059a8, 0.9
 // vucomiss + jne against 0: equal, or unordered.
 bool Zero(float a) { return !(a < 0.0f || a > 0.0f); }
 
+constexpr float kCentreLead = 0.2f;                   // .rdata 0x53059a0
 constexpr float kMoved = 0.0001f;                     // .rdata 0x52f7dd4
 constexpr float kTuck = 0.33f;                        // .rdata 0x530c284
 constexpr float kFlySpeed = 18.0f, kHeldSpeed = 10000.0f;  // .rdata 0x53599e4, 0x530b3d4
@@ -198,7 +199,7 @@ void Follow(Blanket& b, float dt, const Vec3* victim) {
 
 // 0x16cb860
 void IssueCollision(Blanket& b, float dt, Env& env) {
-  const bool all = (b.flags & kNeedsSetup) || 0.0f < b.reissue;
+  const bool all = (b.flags & kNeedsSetup) || !(0.0f >= b.reissue);
   b.reissue = RunDown(b.reissue, dt);
   if (b.flags & kTimed) {
     b.flags &= uint8_t(~kTimed);
@@ -224,8 +225,14 @@ void IssueCollision(Blanket& b, float dt, Env& env) {
     q.start = {float(x), float(y), float(z)};
     const sf length = q.length;
     q.end = {float(length * j.ray.x + x), float(length * j.ray.y + y), float(z + length * j.ray.z)};
-    env.sweep(k, q.start, q.end, b.radius);
+    q.handle = env.sweep(k, q.start, q.end, b.radius);
   }
+  if (!all) return;
+  // cbc5a..cbd10: the centre's sweep.
+  const sf nx = b.direction.x, ny = b.direction.y, nz = b.direction.z, length = b.maxLineCheck;
+  const sf fz = nz * kCentreLead + b.frame.r[3].z, fy = ny * kCentreLead + b.frame.r[3].y, fx = nx * kCentreLead + b.frame.r[3].x;
+  const sf tz = fz - nz * length, ty = fy - ny * length, tx = fx - nx * length;
+  b.centreQuery = env.sweep(kJoints, {float(fx), float(fy), float(fz)}, {float(tx), float(ty), float(tz)}, b.radius);
 }
 
 // 0x16ce770

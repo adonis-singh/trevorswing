@@ -198,12 +198,13 @@ struct HostWebBlankets::Impl {
             model->r[3] = {balls[size_t(joint)].at.x, balls[size_t(joint)].at.y, balls[size_t(joint)].at.z, 1.0f};
             return true;
         }
-        void sweep(int index, const Vec3& from, const Vec3& to, float radius) override {
+        uint32_t sweep(int index, const Vec3& from, const Vec3& to, float radius) override {
+            if (index >= msm2::blanket::kJoints) return 0;  // the centre's sweep finds the surface entity, which the host has none of
             std::vector<msm2::blanket::Hit>& out = l.hits[index];
             out.clear();
             Vec3 ray{to.x - from.x, to.y - from.y, to.z - from.z};
             const float length = std::sqrt(ray.x * ray.x + ray.y * ray.y + ray.z * ray.z);
-            if (length < 1e-6f) return;
+            if (length < 1e-6f) return 0;
             ray = {ray.x / length, ray.y / length, ray.z / length};
             float best = length;
             msm2::blanket::Hit hit;
@@ -228,6 +229,7 @@ struct HostWebBlankets::Impl {
                 hit.local = {out3.x * ball.radius, out3.y * ball.radius, out3.z * ball.radius};
             }
             if (any) out.push_back(hit);
+            return 0;
         }
         std::span<const msm2::blanket::Hit> hits(int index) override { return l.hits[index]; }
     };

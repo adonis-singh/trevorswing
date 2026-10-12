@@ -106,7 +106,7 @@ struct Stub : Env {
     *model = g_joint[id == kVictim ? 0 : 1][joint];
     return true;
   }
-  void sweep(int, const Vec3&, const Vec3&, float) override { std::abort(); }
+  uint32_t sweep(int, const Vec3&, const Vec3&, float) override { std::abort(); }
   std::span<const Hit> hits(int) override { std::abort(); }
 };
 

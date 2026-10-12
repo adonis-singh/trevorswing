@@ -114,6 +114,7 @@ struct Blanket {
   float dissolveTime;   // +0x1d8 Prius +0x30
   Query queries[kJoints];  // +0x1e8
   Joint joints[kJoints];   // +0xe48
+  uint32_t centreQuery; // +0x2ca8 the centre's sweep, from 0.2 over the frame's place along the direction to MaxLineCheckLength under it
   uint8_t flags;        // +0x2cc4
   uint8_t flags2;       // +0x2cc5 bit 0: the surface moved this update (0x16cbd70)
   Hint hints[kMaxHints];   // +0x2f00
@@ -160,8 +161,9 @@ struct Env {
   virtual bool entity(uint32_t id, Mat4* object) = 0;
   // 0x2afca60 + 0x2b15e60: the matrix of the entity's joint in its model's space; false without the joint.
   virtual bool joint(uint32_t id, int32_t joint, Mat4* model) = 0;
-  // 0x2c006d0 (radius 0) / 0x2c00900 with the blanket's filter (0x2bcdee0 13, the attacker left out): the sweep from `from` to `to` for query `index`.
-  virtual void sweep(int index, const Vec3& from, const Vec3& to, float radius) = 0;
+  // 0x2c006d0 (radius 0) / 0x2c00900 with the blanket's filter (0x2bcdee0 13, the attacker left out): the sweep from `from` to `to` for query `index`
+  // (kJoints: the centre's); returns the query's handle.
+  virtual uint32_t sweep(int index, const Vec3& from, const Vec3& to, float radius) = 0;
   // 0x2beea10: the results of query `index`.
   virtual std::span<const Hit> hits(int index) = 0;
   // 0x3093b20 / 0x3093350: an entity the blanket lies on (0x16d1380 listens to it).
@@ -173,10 +175,11 @@ struct Env {
 // ideal place and ray go with it and are asked again. Not ported: the frame following a surface entity (component +0x5c) and the hints given to the
 // joints nearest to them (cc571..cc942), so no joint has a hint.
 void Follow(Blanket& b, float dt, const Vec3* victim);
-// 0x16cb860 (WebBlanket::AsyncIssueCollision): `reissue` runs down; every joint's sweep while it runs or the setup is new, afterwards those asked for.
-// Not ported: the centre's own sweep (query +0x2ca8), which finds the surface entity.
+// 0x16cb860 (WebBlanket::AsyncIssueCollision): `reissue` runs down; every joint's sweep and the centre's while it runs or the setup is new, afterwards
+// the joints' asked for. The filter's set-up (the attacker and the victim, 0x2bd6cd0 .. 0x2bd7490) is the Env's.
 void IssueCollision(Blanket& b, float dt, Env& env);
-// 0x16ce770's joints: each issued query's first hit that counts. Not ported: the centre query's result (the surface entity and joint).
+// 0x16ce770's joints, as read from the decompiler (no oracle): each issued query's first hit that counts. Not ported: the centre query's result (the
+// surface entity and joint).
 void CollectResults(Blanket& b, Env& env);
 // 0x16ced50 past its calls of 0x16cbd70 and 0x16cb860: hits within MaxDistFromIdealInitial are taken; a joint without one gets a second ray along the
 // sheet towards the middle and a third straight to the centre, or lies where a placed neighbour does; targets, MaxDistFromIdealStretch, the centre; the

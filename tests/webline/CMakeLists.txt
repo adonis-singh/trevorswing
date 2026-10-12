@@ -20,3 +20,6 @@ target_link_libraries(webline_blanket_oracle PRIVATE swingoracle)
 # Oracle: WebBlanket's update 0x16ced50 (msm2::blanket::Update) vs the original on random components (needs the game files).
 difftest(webline_blanket_update_oracle blanket_update_oracle.cpp)
 target_link_libraries(webline_blanket_update_oracle PRIVATE swingoracle)
+# Oracle: WebBlanket::AsyncIssueCollision 0x16cb860 (msm2::blanket::IssueCollision) vs the original on random components (needs the game files).
+difftest(webline_blanket_issue_oracle blanket_issue_oracle.cpp)
+target_link_libraries(webline_blanket_issue_oracle PRIVATE swingoracle)
