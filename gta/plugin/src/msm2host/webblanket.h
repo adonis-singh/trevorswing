@@ -3,28 +3,32 @@
 // BotStateRagdollGame reads it at its start (0x868d50) and delivers it when its own time reaches the event (0x868ef0 -> 0x3ee560), which spawns
 // `enm_webblanket_attachedtowall_rigged.actor` (0x16cd0a0 / 0x16cd110, by the event's Coverage) at a point 1 m from the bot towards the attacker. The
 // actor's WebBlanket component (ClassInfo 0xb87ada0, 0x3108 bytes) then lays the model's 6 x 6 grid of joints over the victim and the collision round him
-// (0x16cdc90, 0x16ce770, 0x16ced50: about 2,700 lines of Hex-Rays, sphere and line queries per joint, neighbours taken along from joint to joint). The
-// model is a 1 m sheet scaled to the Prius' IdealLength whose material draws the net from a shape texture.
+// (0x16cdc90, 0x16cbd70, 0x16cb860, 0x16ce770, 0x16ced50: a sphere's sweep per joint, joints without a hit tucked in by a second and a third ray and
+// taken along by their neighbours). The model is a 1 m sheet, its joints 0.2 m apart, spread to the Prius' IdealLength; its material draws the net from
+// a shape texture.
 //
 // The same component is BotStateWallStuck's webbing (vf12 0x897d60 -> 0x16cd010 -> 0x16cd110 with the bot's bounds centre, the state's direction and the wall's
 // entity as the surface): the web-to-wall.
 //
 // Hosted: the event and its time from the install's guest clip (the guest class of the running synced move in the enemy's animsets), the actor's model,
-// Prius values and shape texture from the install; the sheet's layout by the port of the component's setup (msm2::blanket::Setup, 0x16cdc90, exe oracle:
-// the frame from the centre, the direction and the shot, the skewed grid, each joint's ray from the eye ten metres up the direction, its nudge and limit).
+// Prius values and shape texture from the install; the component itself as ported (msm2/web_blanket.h): the setup 0x16cdc90, the sweeps' issue 0x16cb860
+// and the update 0x16ced50 (each against the exe, 1,000,000 cases, 0 mismatches), the collection 0x16ce770 and the frame's following of the victim
+// 0x16cbd70 (read, no oracle). The spawn point and the direction are 0x3ee560's: one metre from the victim towards the attacker, the victim's forward (a
+// wall's blanket: the wall's normal).
 // OURS, each named with what would settle it:
-//  - WHAT THE RAYS HIT. The component's collision queries and joint states (0x16cbd70, 0x16cb860, 0x16ce770, 0x16ced50: neighbours taken along, joints tied
-//    to the body's joints, stretch limits, the smoothing) are not ported: each joint takes the first hit of its ray on the world (World::ray; the component
-//    sweeps a sphere of CollisionRadius) or of that sphere on the victim's body, which is spheres along GTA's bones, and keeps its ideal place when it hits
-//    nothing within MaxDistFromIdealInitial. Porting those four functions with an exe oracle replaces it.
-//  - THE DIRECTION of a downed victim's blanket: MSM2 takes the ragdolled bot's forward (0x3ee560); the host takes the body's facing from GTA's bones, and up
-//    when that does not point upwards. On a wall it is the wall's normal.
+//  - WHAT A SWEEP MEETS. The world answers a ray (World::ray) where the original sweeps a sphere of CollisionRadius; the victim's body is spheres along
+//    GTA's bones (MSM2: the bot's collision), each a joint of his with a place and no rotation; no ped but the victim is met. The victim's centre is the
+//    Prius' centre joint on GTA's bones.
+//  - NOT PORTED, so absent: the centre query's surface entity (a blanket's frame does not follow a moving surface), the Prius' JointHints (0x16cbd70 gives
+//    them to the nearest joints: a hinted joint's first ray starts half as far and its nudge is the hint's), the requests to dissolve (below).
 //  - WHEN. The event fires when the move's clock (the hero clip's, which the guest shares) passes it; MSM2 counts it on the bot's ragdoll state. The wall's
-//    blanket comes when the host pins the ped (MSM2: BotStateWallStuck's own delay, +0x1d0, not read).
-//  - HOW LONG. MSM2's blanket has no timer: it goes with its victim (0x16ca970) or dissolves (0x16cd5d0, over the Prius' DissolveTime) on a request
-//    (+0x1a0, applied by the component's batch 0x16d1380; set by event handlers) or a direct call from the bot's side (0x7805f0, 0x7817e0, 0xae2800); what
-//    sends those is not traced. The host's lies while the ped exists, kBlanketSeconds at most and two at a time (GTA's triangle budget), then dissolves over
-//    DissolveTime; it follows the body for kSettleSeconds, then stays.
+//    blanket comes when the host pins the ped (MSM2: BotStateWallStuck's first update 0x897d60, unless its enter data's value at +0x1d0 is negative, when it
+//    waits for the state's byte +0xf4; who sets that is not read).
+//  - HOW LONG. As MSM2: no timer; the blanket goes with its victim (0x16ca970) and dissolves over DissolveTime when, with every sweep answered, none
+//    of its joints lies on him (0x16ced50). MSM2 also dissolves it on a request (+0x1a0, applied by 0x16d1380 and set by event handlers on the victim and
+//    on what the blanket lies on) and from the bot's side (0x7805f0, 0x7817e0, 0xae2800): those events are not named and not hosted. OURS: two blankets
+//    at most (GTA's triangle budget), the oldest dissolving.
+//  - A LIFT of 0.02 m of each joint along its own up, against GTA's depth fighting.
 //  - THE DRAWING (webmesh.h): the skinned sheet cut into small triangles, each drawn by the shape texture's cover of it, unlit white. MSM2's material adds
 //    noise, normals and the hero's web colour; the muzzle flashes at the hero's hands (the hero clip's webBlanket_MuzzleFlash_L / R) are not drawn.
 //  - Coverage 0 (the full blanket) only; an event with a SpawnJoint, a CenteredJoint or another Coverage is skipped and counted.

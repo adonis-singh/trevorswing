@@ -478,9 +478,9 @@ int main(int argc, char** argv) {
             check(line.kind == -2 && parts.size() == 1 && tris.size() == line.tubeTris && tris.size() > 3000 && tris.size() < 30000, "the net's pieces, a part of the sheet's 57,600", "web blanket",
                   int(tris.size()));
             check(area > 0.04f * whole && area < 0.45f * whole, "the pieces kept are a part of the sheet's area", "web blanket", int(1000.0f * area / whole));
-            // On the floor and up to CenterJointNudge (0.075) and the sheet's own relief (0.037 m, its joints' matrices are not scaled) over it; no piece is
+            // The host's lift (0.02) over the floor and up to CenterJointNudge (0.075) and the sheet's own relief (0.037 m, its joints' matrices are not scaled) over it; no piece is
             // torn: the model's joint r<j>_c<i> has the component's joint (i, j) (0x16ca510's name table), with the two exchanged the longest edge is 0.060 m.
-            check(reach <= 1.376f && lowest >= 0.0f && highest <= 0.075f + 0.037f + 1e-3f && longest < 0.05f, "the pieces lie within the blanket's square on the floor, none torn", "web blanket",
+            check(reach <= 1.376f && lowest >= 0.02f && highest <= 0.02f + 0.075f + 0.037f + 1e-3f && longest < 0.05f, "the pieces lie within the blanket's square on the floor, none torn", "web blanket",
                   int(reach * 1000.0f));
             std::printf("web blanket: %zu of 57600 pieces drawn, %.1f %% of the sheet's area, mean alpha %.2f of the web's, within %.3f m of the centre, %.3f .. %.3f m over the floor, longest edge %.3f m\n", tris.size(),
                         100.0f * area / whole, tris.empty() ? 0.0f : alpha / float(tris.size()), reach, lowest, highest, longest);

@@ -362,6 +362,42 @@ pin, Ported hands it on; enemy.cpp is not touched).
 cover, alpha 4 x cover up to the web's 0.66, every piece wound to face the eye so both of the sheet's layers draw (the second layer is the same net turned: twelve
 spokes), unlit white. An offline picture of the pieces from a camera like the take's (3 m away, 1.1 m up) shows a dense white twelve-spoked net with jagged strands.
 
+### 10.2c Round five: the component ported and hosted **[exe: port, three oracles; install]**
+
+`msm2::blanket` (port/include/msm2/web_blanket.h, port/webline/blanket.cpp) is the WebBlanket component, function by function:
+
+| exe | port | checked |
+|---|---|---|
+| 0x16cdc90 the setup | `Setup` | exe oracle, 1,000,000 setups, 0 mismatches |
+| 0x16cb860 AsyncIssueCollision | `IssueCollision` | exe oracle, 1,000,000 issues (25,283,338 sweeps), 0 mismatches |
+| 0x16ced50 the update past its two calls | `Update` | exe oracle, 1,000,000 updates, 0 mismatches |
+| 0x16ce770 the collection, the joints' part | `CollectResults` | read from the decompiler, no oracle |
+| 0x16cbd70 without a surface entity | `Follow` | read from the disassembly, no oracle |
+
+Not ported: the centre query's result and the surface entity (0x16ce770's tail, 0x16cbd70's surface path, 0x16cda80 is), the hints' assignment to joints
+(0x16cbd70 cc571..cc942), 0x3535590's body lookup, the pose write, the dissolve's requests (+0x1a0, 0x16d1380).
+
+The life of a blanket, per update (the original's batches; queries are asynchronous, so an answer is collected one update after its issue):
+1. **Timers** (0x16ca2e0): +0x1b4 0.25 s, +0x1b8 0.25 s, +0x1bc 0.175 s; the dissolve +0x1d4 is -1.
+2. **Follow** (0x16cbd70): while +0x1b8 runs the frame's place is the victim's centre, and every joint's ideal place and ray move with it.
+3. **Issue** (0x16cb860): while +0x1b4 runs, every joint's sweep and the centre's, each update; later only the joints that ask. A sphere of CollisionRadius
+   from `lead` (+0x1d0: 1 m for Coverage 0) before the ideal place along the joint's ray, MaxLineCheckLength long; second and third rays start at the ideal
+   place.
+4. **Collect** (0x16ce770): the first hit that is the world, the victim, or an entity that is no character and no weapon.
+5. **Update** (0x16ced50): a hit within MaxDistFromIdealInitial places the joint (on the world, an entity, or an entity's joint, in its space). A joint
+   without one: after 0.175 s a second ray (the ideal place pushed down the first ray by 0.5 x IdealLength x 0.33 x rim, then along the sheet towards the
+   middle) and a third (straight to the centre); and in the same update it takes the placement of a placed neighbour (from the middle outwards). Targets:
+   the placement now, less the nudge along the ray. Farther than MaxDistFromIdealStretch from the ideal place: the ray is asked again. The joints'
+   matrices fly from the spawn point to the targets at 1 .. 18 m/s and are held once within 0.05 m; up = the surface's normal, reference = the next joint.
+6. **End**: every query answered and no placed joint on the victim: the dissolve starts (DissolveTime). Else it lies as long as its victim is there.
+
+For a downed bot the direction is his actor's forward (0x3ee560), which is level: the sheet stands across his forward, the eye is 10 m ahead of him, the first
+rays run along the ground. What makes the net lie on him is steps 5's second and third rays and the neighbours' placements, which is why MSM2's net is a
+tight irregular wrap about a metre across and no square (dev/thin-1 145 .. 146 s).
+
+The host (webblanket.cpp) runs these five functions per blanket per frame; its answers to the sweeps are ours (10.2b's spheres along GTA's bones for the
+victim, World::ray for the world).
+
 ### 10.3 Kill_v6's prop webs **[install; not hosted]**
 
 `aggro_kill_hit_webwhip_spiderman` has two `AnimPropActionEvent`s (0x99442740: ActionType kAttachLocator, PropName Prop_WebLine1 at 0.153 s, Prop_WebLine2 at

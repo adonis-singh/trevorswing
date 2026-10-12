@@ -602,7 +602,8 @@ void BlanketChecks(const msm2::assets::Archives& archives) {
             for (size_t j = 0; j < i; ++j) alone = alone && std::hypot(at[i].x - at[j].x, at[i].y - at[j].y, at[i].z - at[j].z) > 0.02f;
             apart += alone;
         }
-        Check(startWorst < 1e-4f && low > -0.08f && high < 0.42f + 0.08f && reach < 1.0f && onFloor >= 2 && onTop >= 8 && apart >= 30,
+        // (Each joint is the host's lift, 0.02 m along its own up, off its place.)
+        Check(startWorst < 0.02f + 1e-4f && low > -0.08f && high < 0.42f + 0.08f + 0.02f && reach < 1.0f && onFloor >= 2 && onTop >= 8 && apart >= 30,
               "the net flies from the spawn point (worst " + std::to_string(startWorst) + " m) and lies about the body: " + std::to_string(apart) + " places, " + std::to_string(onTop) +
                   " on the body's top, " + std::to_string(onFloor) + " at the floor, " + std::to_string(low) + " .. " + std::to_string(high) + " m over it, within " + std::to_string(reach) +
                   " m of the chest");
@@ -613,7 +614,7 @@ void BlanketChecks(const msm2::assets::Archives& archives) {
         int moved = 0, stayed = 0, other = 0;
         for (size_t i = 0; i < at.size(); ++i) {
             const float d = std::hypot(after[i].x - at[i].x - 0.2f, after[i].y - at[i].y, after[i].z - at[i].z), d0 = std::hypot(after[i].x - at[i].x, after[i].y - at[i].y, after[i].z - at[i].z);
-            (d < 2e-3f ? moved : d0 < 2e-3f ? stayed : other)++;
+            (d < 0.03f ? moved : d0 < 0.03f ? stayed : other)++;  // within the lift, whose direction turns with the neighbours
         }
         Check(moved >= 20 && moved + stayed == 36 && other == 0,
               "the body moves 0.2 m: the " + std::to_string(moved) + " joints on it go along, the " + std::to_string(stayed) + " on the floor stay");
@@ -669,10 +670,10 @@ void BlanketChecks(const msm2::assets::Archives& archives) {
         float wallWorst = 0.0f, bodyOut = 0.0f;
         if (ok) {
             // The rim's joints lie on the wall (z = 6) less OuterJointNudge (0.01) along their rays, or on the floor below the ped (the rays are nearly
-            // level, so the nudge lifts little); the middle ones stand off the wall on the body.
+            // level, so the nudge lifts little), each the host's lift (0.02) off it; the middle ones stand off the wall on the body.
             for (const char* corner : {"r1_c1", "r1_c6", "r6_c1", "r6_c6"}) {
                 const Vec3 at = jointOf(w.sheets()[0], corner);
-                wallWorst = std::max(wallWorst, std::min(std::fabs(at.z - (6.0f - 0.01f)), std::fabs(at.y - 2.0f)));
+                wallWorst = std::max(wallWorst, std::min(std::fabs(at.z - (6.0f - 0.01f - 0.02f)), std::fabs(at.y - 2.02f)));
             }
             for (const char* middle : {"r3_c3", "r3_c4", "r4_c3", "r4_c4"}) bodyOut = std::max(bodyOut, 6.0f - jointOf(w.sheets()[0], middle).z);
         }

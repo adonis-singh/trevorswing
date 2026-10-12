@@ -210,3 +210,74 @@ its OuterJointNudge (0x16ca2e0 copies them crosswise), so the nudge runs from th
 (the column with row 0, the row with row 2); the reference is the shot unless the cross with the direction is 1e-10 or less squared; each joint keeps the frame at
 the spawn point (+0x90). Found on the way: the port of 0x311dec0 (launch wall's BasisFromUpRef) differs from the exe in the signs of NaNs when an argument is not
 finite (231 of a million setups with non-finite points; never with finite ones); the oracle keeps those arguments finite.
+
+(2) The frames, cut and looked at (ours net1-20261013-010828 combat.mkv 4.2 s; MSM2 dev/thin-1 145.0 and 146.0 s). MSM2's net is thin strands one sees the
+body through, tight on the bot's back and on the ground right beside him, about a metre across, not a 2.75 m square; ours of round four was an opaque white
+dome over the body. The reason is in the update, not in the layout: see (3).
+
+(3) The update 0x16ced50, from the decompiler and, wherever Hex-Rays dropped a condition, the disassembly (msm2::blanket::Update; tests/webline/
+blanket_update_oracle.cpp): 1,000,000 updates, 7,000,000 checks, 0 mismatches (24,073,540 placed joints, 3,011,243 by their own hit, 8,423,180 by a
+neighbour's, 2,517,782 second and third rays, 1,109 dissolves started); hand mutants at 300,000: no second and third rays 368,569, the two limits exchanged
+837,880, every joint still flying 300,000. The first run had 2,013 mismatching cases of 2,000, all from one constant (0x530c284 is 0.33, not a third).
+What it does, which round four had guessed otherwise:
+- a hit is taken when it is within MaxDistFromIdealInitial of the joint's ideal place (as guessed); the joint then lies on the world, on an entity or on an
+  entity's joint, and its target is that point now LESS ITS NUDGE ALONG ITS RAY (not along the normal);
+- a joint whose ray hit nothing lies where a placed neighbour does (the eight neighbours, those towards the middle first; joints taken from the middle
+  outwards by the table 0x99f1fe0), so it does not stay at its ideal place: that is why MSM2's net is no square;
+- once 0.175 s have run (+0x1bc) such a joint gets a second ray: its ideal place moved down the first ray by 0.5 x IdealLength x 0.33 x its rim value, the ray
+  along the sheet towards the middle, as long as its distance plus half IdealLength (its two limits grow with it); and then a third straight to the centre:
+  the rim is tucked in round the body;
+- a joint farther than MaxDistFromIdealStretch from its ideal place, or whose entity is gone, asks for its ray again;
+- the joints' matrices (+0x90, at the spawn point after the setup) fly to the targets at 1 to 18 m/s by the distance (0x3113c10 per axis), their up turned
+  to the surface's normal (for a joint on the victim's own joint: the normal across its placed neighbours), their reference towards the next joint; once
+  within 0.05 m a joint is held to its target;
+- THE END: when every query is answered (+0x1b4 run out, no query pending) and no placed joint lies on the victim, the blanket starts its dissolve itself
+  (+0x1d4 = DissolveTime, message 0x43e5c4c6). There is no timer.
+The model's joints: 0x16ca510 fills the name table with "r%d_c%d" of (slot + 1, row + 1), so the component's joint (i, j) is the model's r<j+1>_c<i+1>; the
+bind has a joint's z towards the next r and its y against the sheet's normal, which is what the update's matrices have (up = normal, reference = next j).
+
+(4) The issue 0x16cb860 (WebBlanket::AsyncIssueCollision; msm2::blanket::IssueCollision; tests/webline/blanket_issue_oracle.cpp): 1,000,000 issues,
+25,283,338 sweeps, 5,842,618 checks, 0 mismatches at the first run; hand mutants at 300,000: half the lead 404,926, no tries 502,703, the timer run out
+579,837. While +0x1b4 (0.25 s) runs every joint's sweep and the centre's are issued again each update; afterwards only those asked for. A first ray starts
++0x1d0 before the ideal place (1 for Coverage 0; 0 for 1; 0.15 for 3 and 4: 0x16ca4b0; half of it at a hinted joint), a later one at it; a sphere of
+CollisionRadius is swept (a ray when it is 0).
+
+(5) Read and ported WITHOUT an oracle (said so in the header): the collection 0x16ce770's joints (the first hit that counts: the world, the victim, or an
+entity that is no character, 0xad6ec60 / HeroCharacter 0xb1e7120, and never a WeaponBase 0xc25c5e0 or BotWeapon 0xae07bf0; the normal turned against the
+ray), and 0x16cbd70 for a blanket without a surface entity (the two timers; for 0.25 s the frame is at the victim's centre and every joint's ideal place and
+ray go with it). NOT ported: the centre query's result (the surface entity and its joint), the frame following a surface entity, the hints given to the
+joints nearest to them (0x16cbd70 cc571..cc942: so no joint has a hint and the actor's eight JointHints do nothing in the host), the body lookup 0x3535590
+of a hit on an entity without a joint, the model's pose write (the host takes the joints' matrices as they are).
+
+(6) Hosted in place of round four's layout, ground and wall (webblanket.cpp): per update collect, follow, issue, update, as the original's batches do with
+its asynchronous queries (a sweep's answer is collected one update later). OURS, named in webblanket.h: what a sweep meets (the world by World::ray, a ray
+where the original sweeps a sphere; the victim's body as spheres along GTA's bones, each a joint of his with a place only; no other ped), the victim's
+centre from GTA's bones, two blankets at most. MSM2's now: the direction of a downed victim's blanket is his actor's forward (0x3ee560, type 0: the object's
+third row over its scale; the takedown's bot is animated, not a ragdoll, at the event), not up and not the body's facing; with a level direction the first
+rays run along the ground and meet little, and it is the second and third rays that bring the net onto the body. The 60 s rule is gone: a blanket ends with
+its victim (0x16ca970) or by (3)'s end; kBlanketSeconds and kSettleSeconds are deleted. The actor's scale (+0x140) is taken as 1.
+
+(7) Item 2's second half, the wall's delay: BotStateWallStuck's update 0x897d60 spawns the blanket once (+0x115) when its byte +0xf4 is 1 or its clock +0xe4
+is not below +0x1d0. +0x1d0 has one writer in 0x896000..0x898400, the state's enter 0x896610 (896d31): a sign-extended 16-bit value of the enter data
+(+0xd4) stored as an integer. Read as the float the test compares, a value of 0 or more is zero (a denormal) and the blanket comes at the first update; a
+negative one is a NaN and the blanket waits for +0xf4. So it is no time in seconds. Who sets +0xf4 I did not find. The host spawns it when the ped is
+stuck, as before.
+
+(8) Item 3, the dissolve's callers (0x16cd5d0): (a) the update itself, above (hosted); (b) 0x16ca970 when the victim is gone (hosted); (c) the request
++0x1a0 (1: dissolve, 2: dissolve and unstick the bots) that 0x16d1380 applies, set by the handler 0x16ce6b0 it registers on every entity the blanket
+lies on (events 0xc1405e8 / 0xba667e0, classes not in data/re) and by 0x16cdc70 on the victim (event 0xba92058); (d) 0x7805f0 and 0x77f9b0 -> 0x7817e0,
+which the static registrars 0x69ab0 and 0xa87f0 install as handlers, and 0xae22c0 -> 0xae2800, reached only through a pointer: the events behind (c)
+and (d) are NOT named, so the host follows (a) and (b) only.
+
+(9) Two things of ours kept or changed in the host, both named in the headers: each joint is lifted 0.02 m along its own up (a joint that a near-level
+ray laid on the ground is otherwise the nudge along that ray, a millimetre, over it: GTA's depth fighting), and the drawing's gain is 2 where it was 4
+(webmesh.h kBlanketGain): the component gathers the sheet to about a metre round the body, five times the pieces per area, and MSM2's net is see-through
+(mean alpha of the drawn pieces 0.61 of the web's, was 0.91). The gain is the first thing to turn if the live net reads too faint or too solid.
+
+Tests on the rebased tree (main 102b676c0): webline_blanket_oracle 12,000,000 / 0, webline_blanket_update_oracle 7,000,000 / 0, webline_blanket_issue_oracle
+5,842,618 / 0; melee_weblines_host all ok (the net flies from the spawn point and lies about the body: 36 places, 17 on the body's top, 5 at the floor,
+within 0.81 m of the chest; a 0.2 m move takes the 33 joints on the body along, the 3 on the floor stay; whole 62 s on; a blanket with no joint on its
+victim is whole 0.28 s and gone after 0.77 s; the wall's corners on the wall, its middle 0.38 m off it on the body); webdraw_host passes (a blanket thrown
+flat: 15,672 of 57,600 pieces, within 1.32 m, 0.021 .. 0.084 m over the floor, longest edge 0.046 m; 0.060 m with the model's joints exchanged);
+enemy_host, melee_manager_host, webropes_host, finisher_feel_host, prop_align_oracle pass; TrevorSwingCore.dll links in build-mingw. Nothing ran in a game.
+Not done: Kill_v6's prop webs (item 4); the drawing (the pieces' alpha and size against MSM2's thin strands) is as round four left it.

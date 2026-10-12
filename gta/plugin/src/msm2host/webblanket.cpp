@@ -25,9 +25,9 @@ constexpr uint32_t kShapeSlot = 0xabdad780;
 constexpr uint32_t kBc1 = 71;  // DXGI_FORMAT_BC1_UNORM
 constexpr uint32_t kMaskSize = 512;
 constexpr int kGrid = 6;  // the model's joints r1_c1 .. r6_c6
-// OURS (header, the projection): the victim's body as spheres along his bones; how far before its ideal place a joint's ray starts; a lift off the surface
-// against GTA's depth fighting; how many blankets lie at once and for how long at most.
-constexpr float kTorso = 0.17f, kLimb = 0.09f;
+// OURS (header): the victim's body as spheres along his bones; a lift of each joint along its own up against GTA's depth fighting (a joint that a
+// near-level ray laid on the ground is the nudge along that ray, a millimetre, over it); how many blankets lie at once.
+constexpr float kTorso = 0.17f, kLimb = 0.09f, kLift = 0.02f;
 constexpr Mat4 kIdentity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
 constexpr size_t kMostBlankets = 2;
 
@@ -188,7 +188,7 @@ struct HostWebBlankets::Impl {
         const std::vector<Ball>& balls;
         Env(WebBlanketWorld& w, Live& live, const std::vector<Ball>& b) : world(w), l(live), balls(b) {}
         bool entity(uint32_t id, Mat4* object) override {
-            if (id != kVictim || !world.actor(l.ped, nullptr)) return false;
+            if (id != kVictim) return false;  // the victim is there: step() has his centre
             *object = kIdentity;
             return true;
         }
@@ -331,7 +331,11 @@ struct HostWebBlankets::Impl {
         l.joints.resize(b.model.joints.size());
         for (size_t i = 0; i < l.joints.size(); ++i) l.joints[i] = msm2::Mul(b.bindModel[i], s.frame);
         for (int i = 0; i < kGrid; ++i)
-            for (int j = 0; j < kGrid; ++j) l.joints[b.grid[j][i]] = s.joints[i * kGrid + j].from;
+            for (int j = 0; j < kGrid; ++j) {
+                Mat4 m = s.joints[i * kGrid + j].from;
+                m.r[3].x += kLift * m.r[1].x, m.r[3].y += kLift * m.r[1].y, m.r[3].z += kLift * m.r[1].z;
+                l.joints[b.grid[j][i]] = m;
+            }
         return true;
     }
 
