@@ -19,8 +19,8 @@ class WebDrawer {
  public:
     explicit WebDrawer(const std::string& msm2Dir);
     // Builds every live rope of webs for this view and draws its triangles that face the camera, within
-    // kWebTriBudget (SelectWebTris). strands: a finisher's cine webs (cineweb.h, null without one), each built as the web line tube through its points
-    // (OURS: MSM2 renders the prop's skinned model); their lines() rows have kind -1 and the strand's number as index.
+    // kWebTriBudget (SelectWebTris). strands: a finisher's cine webs (cineweb.h, null without one), each the prop model's strand meshes skinned on its
+    // joints (WebMesh::buildStrand); their lines() rows have kind -1.
     void draw(const WebRopes& webs, const WebView& view, const std::vector<CineWebStrand>* strands);
     // This frame's ropes, in rope order, and the triangles submitted.
     const std::vector<WebLineBuilt>& lines() const { return lines_; }

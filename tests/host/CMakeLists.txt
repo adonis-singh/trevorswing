@@ -212,7 +212,7 @@ add_test(NAME webropes_host COMMAND webropes_host ${CMAKE_SOURCE_DIR}/data/gta/t
 
 # GTA host web drawing (gta/plugin/src/msm2host/webmesh.cpp): the lines built each frame are the rope manager's live
 # ropes, ends and widths (swing, zip, two zips, the slingshot's two strands), with the knot list from the MSM2 install.
-add_executable(webdraw_host webdraw_host.cpp ${MSM2HOST}/webmesh.cpp ${MSM2HOST}/webropes.cpp)
+add_executable(webdraw_host webdraw_host.cpp ${MSM2HOST}/webmesh.cpp ${MSM2HOST}/webropes.cpp ${MSM2HOST}/cineweb.cpp)
 target_include_directories(webdraw_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(webdraw_host PRIVATE msm2port)
 add_test(NAME webdraw_host COMMAND webdraw_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst

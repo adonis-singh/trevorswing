@@ -85,6 +85,7 @@ struct Prop {
     int guest = 1;                // InitAnimFilter kSyncedAnimParticipant: kSyncedAnimParticipantGuest2 is 2, anything else 1 (0x36a5560)
     std::vector<pa::JointEntry> entries;
     std::vector<size_t> strand;  // joints from the hand to the guest
+    std::vector<size_t> meshes;  // the strand's meshes
     float radius = 0.0f;
     std::unordered_map<uint32_t, uint32_t> clipOf;  // driver class -> clip key, 0 not hosted
 
@@ -160,7 +161,8 @@ struct Prop {
     }
 
     // The strand: the joints beside AutoWeightJointStart under its parent, by their bind position along the start-to-end axis from the start on (the
-    // model has them as web_1 .. web_48 side by side under web_master); the radius: the farthest vertex from that axis over the strand's middle half.
+    // model has them as web_1 .. web_48 side by side under web_master). Its meshes: those of the material of the mesh that keeps closest to that axis
+    // (the core tube; the ribbons round it share its material, the end cones have their own). radius: those meshes' farthest vertex from the axis.
     void measure() {
         const auto s = indexOf.find(start), e = indexOf.find(end);
         if (s == indexOf.end() || e == indexOf.end()) return;
@@ -182,16 +184,24 @@ struct Prop {
             if (model.joints[i].parent == model.joints[s->second].parent && along(at(i)) >= 0.0f) order.emplace_back(along(at(i)), i);
         std::sort(order.begin(), order.end());
         for (const auto& [t, i] : order) strand.push_back(i);
-        for (const as::ModelMesh& mesh : model.meshes) {
+        std::vector<float> reach(model.meshes.size(), 0.0f);
+        for (size_t m = 0; m < model.meshes.size(); ++m) {
+            const as::ModelMesh& mesh = model.meshes[m];
             for (size_t o = 0; o + 16 <= mesh.verts.size(); o += 16) {
                 int16_t q[3];
                 std::memcpy(q, mesh.verts.data() + o, sizeof q);
                 const Vec3 p{float(q[0]) * mesh.positionScale, float(q[1]) * mesh.positionScale, float(q[2]) * mesh.positionScale};
                 const float t = along(p);
-                if (t < 0.25f * length || t > 0.75f * length) continue;
                 const Vec3 off{p.x - a.x - axis.x * t, p.y - a.y - axis.y * t, p.z - a.z - axis.z * t};
-                radius = std::max(radius, std::sqrt(off.x * off.x + off.y * off.y + off.z * off.z));
+                reach[m] = std::max(reach[m], std::sqrt(off.x * off.x + off.y * off.y + off.z * off.z));
             }
+        }
+        if (reach.empty()) return;
+        const size_t core = size_t(std::min_element(reach.begin(), reach.end()) - reach.begin());
+        for (size_t m = 0; m < model.meshes.size(); ++m) {
+            if (model.meshes[m].material != model.meshes[core].material) continue;
+            meshes.push_back(m);
+            radius = std::max(radius, reach[m]);
         }
     }
 
@@ -281,7 +291,7 @@ struct HostCineWebs::Impl {
         const uint32_t driver = s.driver != 0 ? s.driver : heroClass;  // 0x3bc820: the event's driver, else the hero's
         uint32_t clip = 0;
         try {
-            clip = prop && !prop->strand.empty() ? prop->clipOfClass(driver) : 0;
+            clip = prop && !prop->strand.empty() && !prop->meshes.empty() ? prop->clipOfClass(driver) : 0;
         } catch (const std::exception& e) {
             std::fprintf(stderr, "cine web: driver %08x of %s: %s\n", driver, s.actor.c_str(), e.what());
         }
@@ -401,6 +411,9 @@ void HostCineWebs::Impl::placeOne(Live& l, const Mat4& hero, const CineWebGuestF
     const Vec3 scale = pa::RowLengths(ToMat4(sampled.model.at(p.strand.front())));
     if (std::max({scale.x, scale.y, scale.z}) < kMinStrandScale) return;
     CineWebStrand s;
+    s.model = &p.model;
+    s.meshes = &p.meshes;
+    s.frame = hero;
     s.radius = p.radius;
     s.driver = l.driver;
     float length = 0.0f;
@@ -410,7 +423,9 @@ void HostCineWebs::Impl::placeOne(Live& l, const Mat4& hero, const CineWebGuestF
         if (!s.points.empty()) length += std::sqrt((at.x - s.points.back().x) * (at.x - s.points.back().x) + (at.y - s.points.back().y) * (at.y - s.points.back().y) + (at.z - s.points.back().z) * (at.z - s.points.back().z));
         s.points.push_back(at);
     }
-    if (length >= kMinStrandLength) strands.push_back(std::move(s));
+    if (length < kMinStrandLength) return;
+    s.joints = std::move(joints);
+    strands.push_back(std::move(s));
 }
 
 const std::vector<CineWebStrand>& HostCineWebs::strands() const { return m_->strands; }

@@ -407,7 +407,7 @@ void CineChecks(const msm2::assets::Archives& archives) {
                   std::to_string(farHi[1]) + " m)");
         Check(floorWorst <= 0.06f && side[0] * side[1] < 0.0f && std::fabs(side[0]) >= 0.4f && std::fabs(side[0]) <= 0.7f && std::fabs(side[1]) >= 0.4f && std::fabs(side[1]) <= 0.7f,
               "Kill_v23: the second pair's far ends are on the floor on either side of the lying guest (height " + std::to_string(floorWorst) + " m, sides " + std::to_string(side[0]) + " and " + std::to_string(side[1]) + " m)");
-        Check(r.radius > 0.008f && r.radius < 0.02f, "the strand's radius measured on prop_web_tip_cine.model's mesh: " + std::to_string(r.radius) + " m");
+        Check(r.radius > 0.008f && r.radius < 0.02f, "the strand meshes' farthest vertex from the axis on prop_web_tip_cine.model: " + std::to_string(r.radius) + " m");
     }
     // ---- the align on a guest that is not where the hero clip has it (Kill_v23 at 1.0 s, both first strands out)
     {

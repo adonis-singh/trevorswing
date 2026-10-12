@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "cineweb.h"
 #include "coords.h"
 #include "msm2/web_look.h"
 #include "msm2/webline.h"
@@ -77,6 +78,9 @@ public:
     // parts: the line's tube, cone and knots as WebParts of line index `line`.
     WebLineBuilt build(const msm2::webline::Rope& r, uint32_t seed, const WebView& view, const WebRopes::Cone* cone,
                        uint32_t line, std::vector<WebTri>& tris, std::vector<WebPart>& parts) const;
+    // A finisher's cine web strand (cineweb.h): the strand meshes of the prop's model skinned on the strand's joints, as MSM2 skins the cone (one part,
+    // ordered by the hand end's distance from the eye). The built line has kind -1 and `index` as its index; tubeTris counts the strand's triangles.
+    WebLineBuilt buildStrand(const CineWebStrand& s, uint32_t index, const WebView& view, std::vector<WebTri>& tris, std::vector<WebPart>& parts) const;
     const msm2::WebLook& look() const { return look_; }
 
 private:

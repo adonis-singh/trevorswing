@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <span>
 #include <utility>
 
 #include "msm2/webmesh_tube.h"
@@ -61,16 +62,20 @@ uint32_t mesh(const uint8_t* verts, const uint16_t* idx, size_t n, Vec3 center, 
 // (msm2SkinMatrices); each vertex blends its joints' matrices by the mesh's skin batches (one u32 per 32 vertices:
 // offset, wide flag bit 20, influences - 1 at bits 21-24, base joint high bits; then per vertex {joint, weight/256},
 // the joint a running sum of deltas), as MSM2's skinning compute program #770 reads them.
-uint32_t skinned(const msm2::assets::Model& model, const WebRopes::Cone& c, float dissolve, std::vector<WebTri>& out) {
+// meshes: the model's meshes to build (null: all of them).
+uint32_t skinned(const msm2::assets::Model& model, const std::vector<size_t>* meshes, const Mat4& frame, std::span<const Mat4> joints, float dissolve,
+                 std::vector<WebTri>& out) {
     std::vector<Mat4> skin(model.joints.size());
     for (size_t i = 0; i < skin.size(); i++) {
         Mat4 inverse;
         std::memcpy(&inverse, model.joints[i].inverseBind.data(), sizeof inverse);
-        skin[i] = msm2::Mul(msm2::Mul(inverse, c.joints[i]), c.frame);
+        skin[i] = msm2::Mul(msm2::Mul(inverse, joints[i]), frame);
     }
     uint32_t n = 0;
     std::vector<Vert> v;
-    for (const msm2::assets::ModelMesh& me : model.meshes) {
+    for (size_t index = 0; index < model.meshes.size(); ++index) {
+        if (meshes && std::find(meshes->begin(), meshes->end(), index) == meshes->end()) continue;
+        const msm2::assets::ModelMesh& me = model.meshes[index];
         const uint32_t count = uint32_t(me.verts.size() / 16);
         v.resize(count);
         const auto* bytes = reinterpret_cast<const uint8_t*>(me.skin.data());
@@ -171,7 +176,7 @@ WebLineBuilt WebMesh::build(const wl::Rope& r, uint32_t seed, const WebView& vie
     if (cone && r.splat_state >= 3 && coneInView(look_.cone, *cone, view)) {
         const Vec3 o{cone->frame.r[3].x, cone->frame.r[3].y, cone->frame.r[3].z};
         parts.push_back({index, uint32_t(tris.size()), 0, dist2(o.x, o.y, o.z)});
-        line.coneTris = parts.back().count = skinned(look_.cone, *cone, dissolve, tris);
+        line.coneTris = parts.back().count = skinned(look_.cone, nullptr, cone->frame, cone->joints, dissolve, tris);
     }
     if (r.f8a0 == 0) return line;
     if (r.f8a0 != look_.knotModels.size()) throw std::logic_error("web mesh: rope knot count is not the loaded list's");
@@ -196,6 +201,15 @@ WebLineBuilt WebMesh::build(const wl::Rope& r, uint32_t seed, const WebView& vie
                                        &knot.transform, dissolve, tris);
         line.knotTris += parts.back().count;
     }
+    return line;
+}
+
+WebLineBuilt WebMesh::buildStrand(const CineWebStrand& s, uint32_t index, const WebView& view, std::vector<WebTri>& tris, std::vector<WebPart>& parts) const {
+    WebLineBuilt line{uint16_t(index), -1, 0, 1, uint32_t(s.points.size()), toGta(s.points.front()), toGta(s.points.back()), s.radius, 0.0f, 0, 0, 0, 0, 0};
+    const Vec3 a = s.points.front();
+    const float dx = a.x - view.eye.x, dy = a.y - view.eye.y, dz = a.z - view.eye.z;
+    parts.push_back({index, uint32_t(tris.size()), 0, dx * dx + dy * dy + dz * dz});
+    line.tubeTris = parts.back().count = skinned(*s.model, s.meshes, s.frame, s.joints, 0.0f, tris);
     return line;
 }
 

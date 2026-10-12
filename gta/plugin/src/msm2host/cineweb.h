@@ -7,11 +7,12 @@
 // is, by a weight that runs from 0 at AutoWeightJointStart (the hero's hand) to 1 at AutoWeightJointEnd.
 //
 // Hosted: the spawns, the prop's model, animset and align data and the clips are read from the install at run time; the clip is sampled through the pose VM
-// at the hero clip's phase; the align is the ported one; the strand is drawn by the host's web drawer as a tube through the strand's joints.
+// at the hero clip's phase; the align is the ported one; the strand's meshes are skinned on the joints by the host's web drawer.
 // OURS, each named with what would settle it:
-//  - THE DRAWING. MSM2 renders the prop's skinned model (a thin strand with an end cone, the hero's web colour by ApplyHeroWebColor); the host draws the web
-//    line tube (webmesh.h) through the strand's joints with the strand's radius measured on the model's mesh. The end cones (the joints cone_body, web_top ..
-//    and base_*) are not drawn. Skinning the model replaces it.
+//  - THE DRAWING. The host skins the prop model's own strand meshes on the joints, as MSM2 does (prop_web_tip_cine.model: a core tube 2.8 mm in radius and
+//    six ribbons wound round it out to 12.4 mm, both of the web line's material), and draws them as it draws the web lines: unlit white at alpha 0.66,
+//    one-sided. MSM2 shades them with the material's noise textures and the hero's web colour (ApplyHeroWebColor), which thin the ribbons to wisps. The
+//    model's end cones (its other material: a textured cone at the guest's end and one at the hand) are not drawn.
 //  - THE DRIVER. A driver is a class of the prop's animset; the host plays the class's one clip (found by its lookup key in the class's node data) and does
 //    not run the class's graph. A class with no or several clips is not hosted (counted in skipped()).
 //  - THE PROP'S PLACE. The prop is at the hero's actor matrix every frame (the event names no LocatorOrJoint; MSM2 attaches it through the hero's
@@ -58,8 +59,14 @@ struct CineWebGuest {
 // False when the move has no such participant (MSM2: the component reads no guest and leaves the pose as the clip has it).
 using CineWebGuestFn = std::function<bool(int participant, CineWebGuest*)>;
 
-// A strand as it is drawn: the points of its joints from the hand to the guest (MSM2 world), and the tube's radius.
+// A strand as it is drawn: the prop's model with the strand's meshes (the model's cone meshes are left out), the model matrices of its joints after the
+// align and the prop's frame (the hero's actor matrix): the drawer skins the meshes on them (WebMesh::buildStrand). points: the strand's joints from the
+// hand to the guest (MSM2 world), for the log and the tests; radius: the farthest vertex of the strand's meshes from its axis.
 struct CineWebStrand {
+    const msm2::assets::Model* model = nullptr;
+    const std::vector<size_t>* meshes = nullptr;
+    Mat4 frame{};
+    std::vector<Mat4> joints;
     std::vector<Vec3> points;
     float radius = 0.0f;
     uint32_t driver = 0;  // for the log

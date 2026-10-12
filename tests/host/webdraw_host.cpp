@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "cineweb.h"
 #include "coords.h"
 #include "msm2/abilities_slingshot.h"
 #include "msm2/ledge.h"
@@ -389,6 +390,48 @@ int main(int argc, char** argv) {
         std::printf("dodge rope released on update %d: splat states %s\n", k, states.c_str());
     }
     std::printf("dodge rope delays: 10 ropes released on their updates 1-10\n");
+    {  // A finisher's cine web strands (cineweb.h): Kill_v23 at 1.0 s, both strands of the first pair out, the hero at a turned and moved frame.
+        const msm2::assets::Archives archives(argv[3]);
+        const std::string clip = "characters/hero/hero_spiderman/animations/combat/kill_v23_spiderman.animclip";
+        HostCineWebs webs(archives);
+        webs.setSpawns(CineWebSpawnsOf(archives.Extract(clip)));
+        const float duration = msm2::assets::ClipDuration(msm2::assets::Dat1(archives.Extract(clip)));
+        webs.frame(true, msm2::assets::NameHash("Kill_v23"), 1.0f, 1.0f / duration, 1.0f / 60.0f);
+        const Mat4 hero{{{0.6f, 0, -0.8f, 0}, {0, 1, 0, 0}, {0.8f, 0, 0.6f, 0}, {12.0f, 3.0f, -7.0f, 1}}};
+        const auto& strands = webs.place(hero, [](int, CineWebGuest*) { return false; });
+        check(strands.size() == 2, "two strands at 1.0 s", "cine web", int(strands.size()));
+        const WebView view = MakeWebView(hero, 50.0f, 16.0f / 9.0f);
+        for (const CineWebStrand& st : strands) {
+            std::vector<WebTri> tris;
+            std::vector<WebPart> parts;
+            const WebLineBuilt line = mesh.buildStrand(st, 0, view, tris, parts);
+            // The model's strand meshes: the core tube (784 triangles) and the six ribbons round it (13,188); the end cones' 248 are not the strand's.
+            check(st.meshes && st.meshes->size() == 2 && tris.size() == 13972 && line.tubeTris == 13972 && line.kind == -1 && parts.size() == 1, "the core and the ribbons, 13,972 triangles",
+                  "cine web", int(tris.size()));
+            // Every vertex is skinned onto the strand: within the strand's radius of the line through its joints, with 5 mm for the bend between two joints.
+            float worst = 0.0f, length = 0.0f;
+            for (size_t i = 1; i < st.points.size(); ++i) {
+                const Vec3 d = st.points[i] - st.points[i - 1];
+                length += std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+            }
+            for (const WebTri& t : tris) {
+                for (const GVec& g : {t.a, t.b, t.c}) {
+                    const Vec3 p = toMsm2(g);
+                    float best = 1e9f;
+                    for (size_t i = 1; i < st.points.size(); ++i) {
+                        const Vec3 a = st.points[i - 1], ab = st.points[i] - a, ap = p - a;
+                        const float n = ab.x * ab.x + ab.y * ab.y + ab.z * ab.z;
+                        const float u = n > 0.0f ? std::min(1.0f, std::max(0.0f, (ap.x * ab.x + ap.y * ab.y + ap.z * ab.z) / n)) : 0.0f;
+                        const Vec3 off{ap.x - ab.x * u, ap.y - ab.y * u, ap.z - ab.z * u};
+                        best = std::min(best, std::sqrt(off.x * off.x + off.y * off.y + off.z * off.z));
+                    }
+                    worst = std::max(worst, best);
+                }
+            }
+            check(worst <= st.radius + 0.005f, "the skinned strand keeps to its joints' line", "cine web", int(worst * 1e4f));
+            std::printf("cine web strand %08x: %zu triangles, %.2f m long, radius %.4f m, farthest vertex %.4f m from the joints' line\n", st.driver, tris.size(), length, st.radius, worst);
+        }
+    }
     std::printf(g_fail ? "FAIL %d of %d checks\n" : "PASS %d checks\n", g_fail ? g_fail : g_checks, g_checks);
     return g_fail ? 1 : 0;
 }
