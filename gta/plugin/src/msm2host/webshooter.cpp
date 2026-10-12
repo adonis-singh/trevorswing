@@ -670,14 +670,17 @@ struct HostWebShooter::Impl {
         // The webbed bot's wall check: MSM2's BehaviorBotReactGraph 0x4b2810 (msm2/wall_hit.h) decides from the reaction's wall types, the webbed state, the bot's
         // config and what its collision finder reports; the wall stick request it ends in (0x4bd5f0) is the bot host's (MeleeGuests::webWall, where the pinned ped,
         // the wall point and its normal are known: the web drawn there hooks in at that call). The host's answers, each a STAND-IN:
-        //  - the reaction is a light one that allows the stick, its delay over and its time not up (+0x3b0 / +0x3b2 set, +0x3b4 0, +0x3b8 1; MSM2: the react graph
-        //    node's WallHitReactionTypeLight, not read from the install), of a kind that takes webbed bots (+0x34 0xc);
+        //  - the reaction's words are the ones the behavior held at the takes' two wall sticks (dev/webshot-4 frame 3998, dev/webshot-5 frame 4119, the hook
+        //    webbed_try): kind +0x34 8, the special react +0x328 5 (StatusWebbedImpact), a light wall type that allows the stick (+0x3b0 1, +0x3b1 0, +0x3b2 1), its
+        //    delay +0x3b4 0 and 0.083 s of its window +0x3b8 left (MSM2: the react graph node's WallHitReactionTypeLight, in a nodegraph file that is not read);
         //  - a GTA ped's BotConfigHitReactGame is the Kraven melee hunter's, read from the install (CanStickToWalls, CanCarHoodFlip, the chest heights; the host's
         //    finder has no use for the heights);
         //  - the collision finder 0x62c030 is one ray from the ped's chest (1 m up) along the shot's direction, as long as the config's ImpactWebDistToWallStuck plus
         //    kBodyRadius (kWallProbe where it authors none), when the mask has the stick's kinds
-        //    (0xe0): a wall is map geometry (no vehicle, no ped: RayHit::entity 0) steeper than 60 degrees (|normal.y| < 0.5); its kind is 5 (the low stick), as
-        //    HostEnemies::webWall plays it. MSM2's finder sweeps around the bot all the time and tells a high from a low wall by the chest's height.
+        //    (0xe0): a wall is map geometry (no vehicle, no ped: RayHit::entity 0) whose normal's y is between -0.8 and 0.71, the range of the finder's two stick
+        //    tests (0x62bcb0 / 0x62ba30); its kind is 5 (the low stick), as HostEnemies::webWall plays it. The takes' stick has the wall point 1.002 m above the
+        //    bot's feet and 1.05 m from it, which is this ray's height. MSM2's finder keeps three probe blocks around the bot and gives kind 6 (the high stick)
+        //    when the low test refuses, i.e. when its upper probe meets the wall too (docs/re/web-shooter.md "The finder's stick tests"): not hosted.
         bool wallStick(WebTarget& w) {
             struct Env final : msm2::botstate::WallHitEnv {
                 StatusEnv& s;
@@ -699,7 +702,8 @@ struct HostWebShooter::Impl {
                     if (!(mask & 0xe0)) return nullptr;
                     const Vec3 chest = row(w.object, 3) + Vec3{0.0f, 1.0f, 0.0f};
                     const float reach = s.o.webbedCfg.wallStuckDistance > 0.0f ? s.o.webbedCfg.wallStuckDistance + kBodyRadius : kWallProbe;
-                    if (!s.o.f->world->ray(chest, chest + w.dir * reach, hit) || hit.entity != 0 || !(std::fabs(hit.normal.y) < 0.5f)) return nullptr;
+                    if (!s.o.f->world->ray(chest, chest + w.dir * reach, hit) || hit.entity != 0) return nullptr;
+                    if (!(hit.normal.y > -0.8f) || !(hit.normal.y < 0.71f)) return nullptr;  // 0x62bcb0: vcomiss with 0x5335e90 (jbe) and 0x532b098 (jae)
                     const uint32_t kind = 5;
                     std::memcpy(feature + 0x34, &kind, 4);
                     return feature;
@@ -707,7 +711,7 @@ struct HostWebShooter::Impl {
                 const uint8_t* ComponentData(uint64_t) override { return cfg; }
                 bool WallStick(const uint8_t*) override {
                     s.o.f->guests->webWall(w.ped, hit.pos, hit.normal);
-                    s.o.wallSticks.push_back({w.ped, hit.normal});
+                    s.o.wallSticks.push_back({w.ped, hit.normal, hit.pos});
                     return true;
                 }
                 bool WallKind4(const uint8_t*) override { return false; }
@@ -716,12 +720,14 @@ struct HostWebShooter::Impl {
             } env(*this, w);
             alignas(8) uint8_t behavior[0x4a0] = {};
             const uint32_t finderHandle = 1, wamHandle = 2;
-            const float delay = 0.0f, left = 1.0f;
+            const float delay = 0.0f, left = 0.083f;
+            const uint32_t special = 5;
             std::memcpy(behavior + 0x64, &finderHandle, 4);
             std::memcpy(behavior + 0x70, &wamHandle, 4);
             std::memcpy(behavior + 0x3b4, &delay, 4);
             std::memcpy(behavior + 0x3b8, &left, 4);
-            behavior[0x34] = 0xc, behavior[0x3b0] = 1, behavior[0x3b2] = 1;
+            std::memcpy(behavior + 0x328, &special, 4);
+            behavior[0x34] = 8, behavior[0x3b0] = 1, behavior[0x3b2] = 1;
             return msm2::botstate::WallHitCheck(behavior, false, env);
         }
         void setDuration(WebTarget& w, float seconds) {

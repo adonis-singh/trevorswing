@@ -138,10 +138,13 @@ public:
     void shots(const WebShooterFrame& f);
     bool active() const;
     const std::vector<WebShot>& flying() const;
-    // The peds the shots stuck to a wall since the last call, each with the wall's normal (the web-to-wall's blanket, webblanket.h).
+    // The peds the shots stuck to a wall since the last call, each with the wall's normal and point (the web-to-wall's blanket, webblanket.h). The point is the wall
+    // stick request's: where the body's pivot is pinned (kind 5: the bot's root + 1.0 along its up, 0.165 off the wall). MSM2's web patch (BotStateWallStuck's late
+    // update, 0x16cd010) is not centred there but on the root object's bound: its local centre (+0x40) in world space, the radius its largest extent times its scale.
     struct WallStick {
         int ped;
         Vec3 normal;
+        Vec3 point;
     };
     std::vector<WallStick> takeWallSticks();
 
