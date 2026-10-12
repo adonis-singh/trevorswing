@@ -1403,9 +1403,15 @@ private:
         camera_.systemUpdate(dt, camWorld_);
         cam_ = camera_.view();
         shakerFrame(dt, h);
-        // The combat camera's hit effects: the component's update, then this frame's move starts, impacts' shakes and move ends (hit_effects.h).
+        // The hero camera's hit effects (hit_effects.h): the cameraTarget joint's sample, the component's update, this frame's move starts, impacts' shakes
+        // and move ends, then the camera turned by the joint tracking and the roll.
+        {
+            const std::optional<Mat4> joint = hitFx_.tracking() ? anim_.posedJoint(0x6fa4c3e9) : std::nullopt;  // cameraTarget
+            hitFx_.track(joint ? &*joint : nullptr);
+        }
         hitFx_.frame(dt, hitFx_.clipClass() ? wamHero_.currentOf(hitFx_.clipClass()) : nullptr, now_);
         hitFxOps();
+        cam_ = hitFx_.turn(dt, cam_, xf_);
         // The shakes rotate the viewport camera only; the hero reads the camera actor's matrix.
         shakes_.update(dt, frame_, cam_, camera_.viewFov());
         camRendered_ = cam_;

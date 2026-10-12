@@ -157,9 +157,17 @@ int main(int argc, char** argv) {
             Check(change("kImpact_Light") == -4.0f && change("kImpact_Medium") == -7.5f && change("kImpact_Heavy") == -10.0f && change("kImpact_Extreme") == -12.5f,
                   "the install's FOV entries by impact level: -4, -7.5, -10, -12.5 degrees");
             Check(change("kPopUp") == 5.0f && change("kComboEnder") == 5.0f, "and by selector tag: kPopUp +5, kComboEnder +5");
-            Check(std::fabs(config.relStart - 0.0333f) < 1e-6f && std::fabs(config.blendIn - 0.0667f) < 1e-6f && config.relEnd == 0.5f && config.blendOut == 0.0f,
-                  "FOVDefaultBlendTimes: start 0.0333 s after the impact, in over 0.0667 s, held until 0.5 s, no blend out time");
-            Check(std::fabs(config.phasePercent - 0.33f) < 1e-6f && config.phaseStart == 0.0f && config.phaseFull == 0.0f, "FOVChangePhaseOut: 0.33, no distances");
+            Check(std::fabs(config.relStart - 0.0333f) < 1e-6f && std::fabs(config.blendIn - 0.0667f) < 1e-6f && config.relEnd == 0.5f && config.blendOut == 0.7f,
+                  "FOVDefaultBlendTimes: start 0.0333 s after the impact, in over 0.0667 s, held until 0.5 s; the blend out's 0.7 s is the class default (0x1dcb0c0)");
+            Check(std::fabs(config.phasePercent - 0.33f) < 1e-6f && config.phaseStart == 4.5f && config.phaseFull == 3.5f, "FOVChangePhaseOut: 0.33; the distances 4.5 / 3.5 m are the class defaults (0x1dcaf90)");
+            Check(config.maxDegreesPerFrame == 1000.0f && std::fabs(config.yawSpeedToRoll - 0.1f) < 1e-6f && config.resetRollGain == -5.0f && config.resetGain == -2.8f && config.minDistance == 3.5f,
+                  "joint tracking: 1000 degrees a frame, yaw speed to roll 0.1, roll reset gain -5; the reset gain -2.8 and the 3.5 m minimum distance are class defaults (0x1dcafd0)");
+            const msm2::hitfx::JointEntry* light = msm2::hitfx::Joint(config, msm2::wam::Crc32Name("kImpact_Light"));
+            const msm2::hitfx::JointEntry* medium = msm2::hitfx::Joint(config, msm2::wam::Crc32Name("kImpact_Medium"));
+            Check(light && std::fabs(light->yaw - 0.7f) < 1e-6f && light->pitch == 1.0f && light->roll == 1.0f && light->maxRoll == 1.5f && !light->cameraSpace,
+                  "the joint entry kImpact_Light: yaw 0.7, pitch 1, roll 1, max roll 1.5 degrees, not in camera space");
+            Check(medium && std::fabs(medium->yaw - 0.9f) < 1e-6f && std::fabs(medium->pitch - 1.2f) < 1e-6f && medium->roll == 1.5f && medium->maxRoll == 2.0f,
+                  "kImpact_Medium: yaw 0.9, pitch 1.2, roll 1.5; its max roll 2 degrees is the class default (0x1dcb190)");
             const msm2::hitfx::Config follow = LoadHitEffectsConfig(archives, "configs/camera/camera_follow_camera_hit_effects.config");
             Check(follow.fov.empty() && follow.joint.empty(), "the follow camera's config has no entry: MSM2's follow camera has no lens kick");
         }
@@ -203,6 +211,47 @@ int main(int argc, char** argv) {
             float low = 0.0f;
             for (float v : s.offset) low = std::min(low, v);
             Check(low == 0.0f, "an impact without a level (kImpact_None) and a move without FOVLevel: no kick");
+        }
+        {  // joint tracking and roll on HostHitFx: the cameraTarget joint slides to the camera's right at 1 m/s for 20 frames of a tracked move, then stands
+            HostHitFx fx;
+            fx.setConfig(config);
+            fx.reset(0.0);
+            std::array<uint8_t, 0x430> def{};
+            def[0x348 + 0x30] = 1, def[0x348 + 0x34] = 1, def[0x348 + 0x38] = 1;  // OverrideImpactRoll, RollLevel Light, EnableCameraJointTracking (ComboGround1's)
+            msm2::animgraph::Instance inst{};
+            inst.duration = 1.0f;
+            msm2::hitfx::StartIn in;
+            in.impactEvent = in.impactPayload = true, in.eventTime = 0.3f;
+            fx.start(1, def.data(), 0, 7, in, &inst, 0.0);
+            Check(fx.tracking(), "a move with EnableCameraJointTracking and a roll level starts the tracking (the joint entry of the level)");
+            const msm2::Mat4 identity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+            msm2::Mat4 camera = identity;  // at the origin, looking along +Z
+            msm2::Mat4 hero = identity;
+            hero.r[3] = {0.0f, 0.0f, 6.0f, 1.0f};  // the hero 6 m ahead
+            double now = 0.0;
+            float yawPeak = 0.0f, rollPeak = 0.0f, yawEnd = 0.0f, rollEnd = 0.0f, pitchWorst = 0.0f;
+            for (int f = 0; f < 200; ++f) {
+                now += kDt;
+                msm2::Mat4 joint = identity;
+                joint.r[3] = {std::min(f, 20) * kDt, 1.5f, 0.0f, 1.0f};
+                if (f == 60) fx.end(now);  // the move ends: the tracking stops, the roll returns
+                fx.track(&joint);
+                inst.phase = float(f) * kDt;
+                fx.frame(kDt, f < 60 ? &inst : nullptr, now);
+                const msm2::Mat4 out = fx.turn(kDt, camera, hero);
+                const float yaw = std::atan2(out.r[2].x, out.r[2].z) / kRad, pitch = std::asin(std::clamp(out.r[2].y, -1.0f, 1.0f)) / kRad;
+                const float roll = std::asin(std::clamp(out.r[0].y, -1.0f, 1.0f)) / kRad;
+                if (std::fabs(yaw) > std::fabs(yawPeak)) yawPeak = yaw;
+                if (std::fabs(roll) > std::fabs(rollPeak)) rollPeak = roll;
+                pitchWorst = std::max(pitchWorst, std::fabs(pitch));
+                yawEnd = yaw, rollEnd = roll;
+            }
+            std::printf("   tracking: yaw peak %.3f deg, roll peak %.3f deg, pitch within %.4f deg, at the end yaw %.4f roll %.4f\n", yawPeak, rollPeak, pitchWorst, yawEnd, rollEnd);
+            // The joint 6 m ahead moved 1/3 m to the right: 3.18 degrees of bearing, times the entry's yaw scale 0.7, less what the reset gain -2.8 took back meanwhile.
+            Check(yawPeak > 1.2f && yawPeak < 2.3f, "the camera yaws after the joint: 0.7 of its 3.18 degrees of bearing, less the reset's pull (peak " + std::to_string(yawPeak) + " deg)");
+            Check(std::fabs(rollPeak) > 0.2f && std::fabs(rollPeak) <= 1.5f + 1e-3f, "and rolls against the yaw's speed, within the entry's 1.5 degrees");
+            Check(pitchWorst < 0.02f, "a level slide leaves the pitch alone");
+            Check(std::fabs(yawEnd) < 0.05f && std::fabs(rollEnd) < 0.01f && !fx.tracking(), "after the move the yaw returns at the reset gain and the roll at its own; the tracking is off");
         }
         TakeLens(argv[1], config);
     } catch (const std::exception& e) {

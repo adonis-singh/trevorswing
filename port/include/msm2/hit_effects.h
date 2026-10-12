@@ -53,26 +53,28 @@ constexpr size_t kNode = 0x68, kContext = 0x6c, kAnimController = 0x70, kMove = 
                  kRelEnd = 0xf8, kPhase = 0xfc, kFovState = 0x100, kRollName = 0x10c, kRoll = 0x110, kRollScale = 0x114, kMaxRoll = 0x118,
                  kRollGain = 0x11c;
 
+// The config classes. A field an asset leaves out keeps its class default (the SetDefaults vf10 of each class: 0x1dcb110, 0x1dcb0c0, 0x1dcb190,
+// 0x1dcafd0, 0x1dcaf90), given here.
 struct FovEntry {  // CameraHitEffectsFOVNamedEntry (0x40)
   uint32_t name = 0;    // +0x14 the Name's crc32
   float change = 0;     // +0x18 FOVChange, degrees
   uint8_t custom = 0;   // +0x1c UseCustomBlending
-  float relStart = 0, blendIn = 0, relEnd = 0, blendOut = 0;  // +0x20 BlendTimes: +0x28, +0x2c, +0x30, +0x34
+  float relStart = 0, blendIn = 0.1f, relEnd = 0.6f, blendOut = 0.7f;  // +0x20 BlendTimes (CameraHitEffectsFOVBlendTime): +0x28, +0x2c, +0x30, +0x34
 };
 struct JointEntry {  // CameraHitEffectsJointTrackingNamedEntry (0x40)
-  uint32_t name = 0;                       // +0x14
-  float yaw = 0, pitch = 0, roll = 0, maxRoll = 0;  // +0x18, +0x1c, +0x20, +0x24 (degrees)
-  uint8_t cameraSpace = 0, overrideReset = 0;       // +0x28 TrackInCameraSpace, +0x29 OverrideResetGainValues
-  float resetGain = 0, resetRollGain = 0;  // +0x2c, +0x30
+  uint32_t name = 0;                                        // +0x14
+  float yaw = 1.0f, pitch = 1.0f, roll = 1.0f, maxRoll = 2.0f;  // +0x18, +0x1c, +0x20, +0x24 (degrees)
+  uint8_t cameraSpace = 0, overrideReset = 0;               // +0x28 TrackInCameraSpace, +0x29 OverrideResetGainValues
+  float resetGain = -2.8f, resetRollGain = -5.0f;           // +0x2c, +0x30
 };
 struct Config {  // CameraHitEffectsConfig (0x98)
   std::vector<FovEntry> fov;      // +0x30 FOVNamedEntries
   std::vector<JointEntry> joint;  // +0x40 JointTrackingNamedEntries
-  float relStart = 0, blendIn = 0, relEnd = 0, blendOut = 0;  // +0x50 FOVDefaultBlendTimes: +0x58, +0x5c, +0x60, +0x64
-  float maxDegreesPerFrame = 0, yawSpeedToRoll = 0;           // +0x68 JointTrackingMaxDegreesPerFrame, +0x6c JointTrackingYawSpeedToRoll
-  float resetGain = 0, resetRollGain = 0;                     // +0x70 JointTrackingResetGain, +0x74 JointTrackingResetRollGain
-  float minDistance = 0;                                      // +0x78 JointTrackingMinDistanceToCamera
-  float phaseStart = 0, phaseFull = 0, phasePercent = 0;      // +0x80 FOVChangePhaseOut: +0x88, +0x8c, +0x90
+  float relStart = 0, blendIn = 0.1f, relEnd = 0.6f, blendOut = 0.7f;  // +0x50 FOVDefaultBlendTimes: +0x58, +0x5c, +0x60, +0x64
+  float maxDegreesPerFrame = 1.5f, yawSpeedToRoll = 0.1f;     // +0x68 JointTrackingMaxDegreesPerFrame, +0x6c JointTrackingYawSpeedToRoll
+  float resetGain = -2.8f, resetRollGain = -2.8f;             // +0x70 JointTrackingResetGain, +0x74 JointTrackingResetRollGain
+  float minDistance = 3.5f;                                   // +0x78 JointTrackingMinDistanceToCamera
+  float phaseStart = 4.5f, phaseFull = 3.5f, phasePercent = 0.15f;  // +0x80 FOVChangePhaseOut: +0x88, +0x8c, +0x90
 };
 const FovEntry* Fov(const Config& c, uint32_t name);      // 0x9d33b0: name 0 finds nothing; the first entry of that name
 const JointEntry* Joint(const Config& c, uint32_t name);  // 0x9d3420
