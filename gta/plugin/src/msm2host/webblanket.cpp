@@ -9,7 +9,7 @@
 
 #include "cineweb.h"
 #include "msm2/animgraph.h"
-#include "msm2/launch_wall.h"
+#include "msm2/web_blanket.h"
 
 namespace msm2host {
 
@@ -25,12 +25,9 @@ constexpr uint32_t kShapeSlot = 0xabdad780;
 constexpr uint32_t kBc1 = 71;  // DXGI_FORMAT_BC1_UNORM
 constexpr uint32_t kMaskSize = 512;
 constexpr int kGrid = 6;  // the model's joints r1_c1 .. r6_c6
-// 0x16cdc90's constants: the eye the joints are projected from stands this far from the centre along the blanket's direction (.rdata 0x52f9bec); a
-// direction this parallel to the shot takes a world axis as the sheet's reference (0x533901c, 0x53059a8).
-constexpr float kEyeDistance = 10.0f, kParallel = 1e-10f, kSteep = 0.9f;
 // OURS (header, the projection): the victim's body as spheres along his bones; how far before its ideal place a joint's ray starts; a lift off the surface
 // against GTA's depth fighting; how many blankets lie at once and for how long at most.
-constexpr float kTorso = 0.17f, kLimb = 0.09f, kRayLead = 1.0f, kLift = 0.02f;
+constexpr float kTorso = 0.17f, kLimb = 0.09f, kRayLead = 1.0f, kLift = 0.02f, kFacingUp = 0.3f;
 constexpr size_t kMostBlankets = 2;
 
 // WebBlanketPrius, with the defaults of its init 0x1c6ba80 (the pairing of the values with the fields is Hex-Rays' order of the stores).
@@ -215,37 +212,40 @@ struct HostWebBlankets::Impl {
         return balls;
     }
 
-    // The blanket over the victim. MSM2's layout as 0x16cdc90 has it (read from Hex-Rays, not oracle-checked): the sheet's frame at the victim's centre with
-    // the blanket's direction as its normal and the shot's direction (from the spawn point to the centre) as its reference (0x311dec0); the grid's joints at
-    // 0.4 steps of -1 .. 1, each drawn to the centre by the power JointSkew, times half IdealLength; each joint's ray from the eye, kEyeDistance up the
-    // direction, through its ideal place; its nudge off what it hits between CenterJointNudge at the centre and OuterJointNudge at the rim.
-    // OURS: what the rays hit (the world's ray and the body's spheres in place of the component's collision queries 0x16ce770 / 0x16ced50) and that a joint
-    // that hits nothing keeps its ideal place. False when the victim is gone.
-    bool place(Live& l, const Vec3& from, WebBlanketWorld& world) {
+    // The blanket over the victim. The layout is MSM2's setup (msm2::blanket::Setup, the port of 0x16cdc90: the sheet's frame, each joint's ideal place,
+    // ray, nudge and limit). OURS: what the rays hit (the world's ray and the body's spheres in place of the component's collision queries and joint
+    // states, 0x16cbd70 / 0x16cb860 / 0x16ce770 / 0x16ced50), that a joint which hits nothing keeps its ideal place, and which of the model's joints
+    // takes which place of the grid (by its bind position on the sheet). False when the victim is gone.
+    bool place(Live& l, const Vec3& attacker, WebBlanketWorld& world) {
         const Blanket& b = *blanket;
         const Prius& p = b.prius;
         Mat4 actor;
         if (!world.actor(l.ped, &actor)) return false;
         Vec3 centre{actor.r[3].x, actor.r[3].y + 1.0f, actor.r[3].z};
         if (!world.bone(l.ped, as::NameHash(p.centerJoint), &centre)) world.bone(l.ped, as::NameHash("igLoc_" + p.centerJoint), &centre);
-        const Vec3 n = l.normal;
-        // 0x3ee560: the spawn point is one metre from the victim towards the attacker; 0x16cdc90: the shot runs from it to the centre.
-        Vec3 shot{centre.x - from.x, centre.y - from.y, centre.z - from.z};
-        const float along = shot.x * n.x + shot.y * n.y + shot.z * n.z;
-        shot = Add(shot, n, -along);  // only its part across the direction turns the sheet
-        const float length = std::sqrt(shot.x * shot.x + shot.y * shot.y + shot.z * shot.z);
-        const Vec3 reference = length * length > kParallel ? Vec3{shot.x / length, shot.y / length, shot.z / length} : std::fabs(n.y) < kSteep ? Vec3{0, 1, 0} : Vec3{0, 0, 1};
-        const Mat4 frame = msm2::launch::BasisFromUpRef(centre, n, reference);
-        const Vec3 side{frame.r[0].x, frame.r[0].y, frame.r[0].z}, ahead{frame.r[2].x, frame.r[2].y, frame.r[2].z};
-        const Vec3 eye = Add(centre, n, kEyeDistance);
+        static msm2::blanket::Blanket setup;
+        setup = {};
+        // 0x3ee560: the spawn point is one metre from the victim towards the attacker (the victim's own point when they coincide).
+        Vec3 to{attacker.x - centre.x, attacker.y - centre.y, attacker.z - centre.z};
+        const float away = std::sqrt(to.x * to.x + to.y * to.y + to.z * to.z);
+        setup.spawn = away * away < 1e-15f ? Add(centre, {1.0f, 0.0f, 0.0f}, 1.0f) : Add(centre, to, 1.0f / away);
+        setup.direction = l.wall ? l.normal : facing(l.ped, world);
+        setup.idealLength = p.idealLength, setup.jointSkew = p.jointSkew;
+        setup.centerNudge = p.centerJointNudge, setup.outerNudge = p.outerJointNudge;
+        setup.maxLineCheck = p.maxLineCheckLength, setup.maxInitial = p.maxDistFromIdealInitial;
+        msm2::blanket::SetupIn in;
+        in.point = centre;  // the victim's centre joint, found on GTA's bones (the setup's own lookup is of MSM2's model)
+        msm2::blanket::Setup(setup, in);
+        const Mat4& frame = setup.frame;
+        const Vec3 side{frame.r[0].x, frame.r[0].y, frame.r[0].z}, n{frame.r[1].x, frame.r[1].y, frame.r[1].z}, across{frame.r[2].x, frame.r[2].y, frame.r[2].z};
         const std::vector<Ball> balls = body(l.ped, world);
         const float scale = p.idealLength;
-        // A joint's model matrix that takes the sheet's point `at` to `to`: the joint's bind matrix times the sheet's placement (its x along the side, its y
-        // ahead, its z up the direction, at the blanket's length), so that the skin, inverse bind times it, is the placement itself.
-        const auto placed = [&](size_t joint, const Vec3& at, const Vec3& to) {
-            const Vec3 moved = Add(Add(Add(to, side, -at.x * scale), ahead, -at.y * scale), n, -at.z * scale);
+        // A joint's model matrix that takes the sheet's point `at` to `to`: the joint's bind matrix times the sheet's placement (its x along the frame's
+        // row 0, its y along row 2, its z up the direction, at the blanket's length), so that the skin, inverse bind times it, is the placement itself.
+        const auto placed = [&](size_t joint, const Vec3& at, const Vec3& where) {
+            const Vec3 moved = Add(Add(Add(where, side, -at.x * scale), across, -at.y * scale), n, -at.z * scale);
             return msm2::Mul(b.bindModel[joint], Mat4{{{side.x * scale, side.y * scale, side.z * scale, 0},
-                                                      {ahead.x * scale, ahead.y * scale, ahead.z * scale, 0},
+                                                      {across.x * scale, across.y * scale, across.z * scale, 0},
                                                       {n.x * scale, n.y * scale, n.z * scale, 0},
                                                       {moved.x, moved.y, moved.z, 1}}});
         };
@@ -253,14 +253,10 @@ struct HostWebBlankets::Impl {
         for (size_t i = 0; i < l.joints.size(); ++i) l.joints[i] = placed(i, {0.0f, 0.0f, 0.0f}, centre);
         for (int r = 0; r < kGrid; ++r) {
             for (int c = 0; c < kGrid; ++c) {
-                const auto skew = [&](float x) { return std::copysign(std::min(1.0f, std::pow(std::fabs(x) / 0.5f, p.jointSkew)), x); };
-                const float u = skew(b.bind[r][c].x), v = skew(b.bind[r][c].y);
-                const Vec3 ideal = Add(Add(centre, side, u * scale * 0.5f), ahead, v * scale * 0.5f);
-                Vec3 ray{ideal.x - eye.x, ideal.y - eye.y, ideal.z - eye.z};
-                const float far = std::sqrt(ray.x * ray.x + ray.y * ray.y + ray.z * ray.z);
-                ray = {ray.x / far, ray.y / far, ray.z / far};
-                const float rim = std::max(std::fabs(u), std::fabs(v));
-                const float nudge = p.centerJointNudge + (p.outerJointNudge - p.centerJointNudge) * rim + kLift;
+                // The setup's joint for this model joint: its column runs along row 0 (the bind x), its row against row 2 (the bind y), 0.2 apart on the 1 m sheet.
+                const int column = std::clamp(int(std::lround(2.5f + 5.0f * b.bind[r][c].x)), 0, kGrid - 1), row = std::clamp(int(std::lround(2.5f - 5.0f * b.bind[r][c].y)), 0, kGrid - 1);
+                const msm2::blanket::Joint& j = setup.joints[row * kGrid + column];
+                const Vec3 ideal = j.ideal, ray = j.ray;
                 // The first thing the ray meets from kRayLead before the ideal place to MaxLineCheckLength past it.
                 const Vec3 start = Add(ideal, ray, -kRayLead);
                 float best = kRayLead + p.maxLineCheckLength;
@@ -272,9 +268,9 @@ struct HostWebBlankets::Impl {
                 }
                 // The body: a sphere of CollisionRadius swept down the ray against each ball; the joint goes to the ball's surface where they touch.
                 for (const Ball& ball : balls) {
-                    const Vec3 to{ball.at.x - start.x, ball.at.y - start.y, ball.at.z - start.z};
-                    const float mid = to.x * ray.x + to.y * ray.y + to.z * ray.z, reach = ball.radius + p.collisionRadius;
-                    const float off2 = to.x * to.x + to.y * to.y + to.z * to.z - mid * mid;
+                    const Vec3 d{ball.at.x - start.x, ball.at.y - start.y, ball.at.z - start.z};
+                    const float mid = d.x * ray.x + d.y * ray.y + d.z * ray.z, reach = ball.radius + p.collisionRadius;
+                    const float off2 = d.x * d.x + d.y * d.y + d.z * d.z - mid * mid;
                     if (off2 >= reach * reach) continue;
                     const Vec3 swept = Add(start, ray, mid - std::sqrt(reach * reach - off2));
                     const Vec3 out{(swept.x - ball.at.x) / reach, (swept.y - ball.at.y) / reach, (swept.z - ball.at.z) / reach};
@@ -284,11 +280,26 @@ struct HostWebBlankets::Impl {
                     best = t, hit = touch, normal = out, any = true;
                 }
                 // MaxDistFromIdealInitial: a hit farther from the ideal place is not taken.
-                if (any && std::fabs(best - kRayLead) > p.maxDistFromIdealInitial) hit = ideal, normal = n;
-                l.joints[b.grid[r][c]] = placed(b.grid[r][c], b.bind[r][c], Add(hit, normal, nudge));
+                if (any && std::fabs(best - kRayLead) > j.maxInitial) hit = ideal, normal = n;
+                l.joints[b.grid[r][c]] = placed(b.grid[r][c], b.bind[r][c], Add(hit, normal, j.nudge + kLift));
             }
         }
         return true;
+    }
+
+    // The direction of a downed victim's blanket. MSM2 (0x3ee560, SpawnOrientationType 0): the bot's forward, which for the ragdolled bot is his body's
+    // facing. OURS: the body's facing from GTA's bones (the shoulders' line crossed with the spine's), and up when that does not point up at all (a ped on
+    // his face: the eye would be under the ground) or a bone is missing.
+    static Vec3 facing(int ped, WebBlanketWorld& world) {
+        Vec3 left, right, neck, hips;
+        if (!world.bone(ped, as::NameHash("igLoc_LF_uparm"), &left) || !world.bone(ped, as::NameHash("igLoc_RT_uparm"), &right) || !world.bone(ped, as::NameHash("igLoc_neck"), &neck) ||
+            !world.bone(ped, as::NameHash("igLoc_spine_B"), &hips))
+            return {0.0f, 1.0f, 0.0f};
+        const Vec3 x{right.x - left.x, right.y - left.y, right.z - left.z}, y{neck.x - hips.x, neck.y - hips.y, neck.z - hips.z};
+        const Vec3 f{x.y * y.z - x.z * y.y, x.z * y.x - x.x * y.z, x.x * y.y - x.y * y.x};
+        const float length = std::sqrt(f.x * f.x + f.y * f.y + f.z * f.z);
+        if (length < 1e-4f || f.y / length < kFacingUp) return {0.0f, 1.0f, 0.0f};
+        return {f.x / length, f.y / length, f.z / length};
     }
 
     void add(int victim, const Vec3& normal, bool wall, const Vec3& from, WebBlanketWorld& world) {
@@ -347,8 +358,7 @@ void HostWebBlankets::frame(bool playing, float clipTime, float dt, const Vec3& 
                 ++m.skipped;
                 continue;
             }
-            // OURS: the direction of a downed victim's blanket is up (MSM2: the ragdolled bot's forward, SpawnOrientationType 0; GTA's ped matrix has only a heading).
-            m.add(m.ped, {0.0f, 1.0f, 0.0f}, false, hero, world);
+            m.add(m.ped, {0.0f, 1.0f, 0.0f}, false, hero, world);  // the direction: Impl::facing
         }
     }
     m.sheets.clear();
