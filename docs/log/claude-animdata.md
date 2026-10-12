@@ -641,3 +641,49 @@ reason.
 - The anim camera: docs/re/finisher-feel.md already has it from the finisher takes ("Return minus blend-out time = the
   CameraStartBlendOutEvent of the hero clip", E + 65 and E + 214 frames; Kill_v13 and Kill_Air_To_Ground_v1 at 2.866 s and 0.932 s).
 - The wall run steering and the beam mode events: see the scan below.
+- MSM2's recorded answers to clip event time queries over the test set's 35 sessions (every hook on 0x3257000, 0x3256ed0 and 0x3256e90:
+  the payload type asked and the time answered; a scan of the recordings, not a replay): 38 types are asked.
+  **AllowWallRunSteeringEvent: 268 calls, 64 answered with a time** (0.266 s wherever I read the value: Wall_Run_Up_Intro's event); the
+  host answered -1 to all of them. **FinalizeMotionEvent: 378 calls, 115 with a time** (0.13 to 0.67 s): Run's own reader
+  (`rn_evtime`) gets a time in 110 calls, the wall run's in 5 of its 268. **AllowFiringEvent: 455 calls from Run, 105 with a time**
+  (1.1333 s): in `ASKED_NOT_CARRIED`, the next candidate. AnimInitialMotionCompleteEvent is asked 1814 times by Run and never answered
+  with a time (it is on no clip of the hero: the graph answers none, correctly). Every other asked type was already carried.
+- The beam move processor: the test set has no call of its update hook (`pc_bm_update`), so HeroSetBeamModeEvent has no take behind it
+  here; the three kinds are read from the install and the enum table only.
+
+### R2.3 Tests [run]
+
+RESULTS_PLACEHOLDER
+
+### R2.4 What the lead does at the merge
+
+1. Build the merged tree and regenerate the three graph files together (the format is **TSAG0006**; a binary of either side aborts on the
+   other's file): `data/venv/bin/python anim/graph_data.py peter`, `... miles`, `... hunter` (about 2 s each). Expected lines:
+   `peter.tsag: 2708 classes, 5358 clips (19144 events), 749 groups (193 with a next animset), 117 missing, 193 aliases, 92 event types
+   carried, 199 on the clips and not carried (25 of them asked for by ported code)`; miles `6464 clips (24423 events), 1038 groups (361),
+   114 missing, 362 aliases, 92 carried, 206 not carried (25)`; hunter `1080 clips (3114 events), 225 groups (0), 16 missing, 0 aliases,
+   92 carried, 80 not carried (3)`.
+2. No re-bake: no class, group id or clip id changes; `peter_clips.tsv` already has every variant the tags now select (Combo_Ground_1 nine,
+   Combo_Ground_2, DodgeUnder and BackAttack two each). The bake's reader takes TSAG0006 (the lists at the end are not read).
+3. Live, in this order: (a) X at a ped in front: the forward spin kick intro, not the left turn; X at a ped 3 to 4 m away and behind: the
+   half-turn lunge (the hero's clip is `combo_ground_1_vefcd6f80` or `_v19684fee` in combat.csv); the second hit on a ped beyond 2.5 m:
+   `combo_ground_2_v8ee88e50`. (b) DodgeUnder (dodge toward an attacking ped): the 1.57 s turn plays; then X from behind: BackAttack.
+   (c) A combo with late presses: the second X up to 1.04 s into the first hit still continues the combo (it stopped counting at 0.87 s).
+   (d) A perfect dodge: the slow motion starts 5 frames into Dodge_Counter_Away instead of on its first frame. (e) A finisher with a
+   CameraStartBlendOutEvent (Kill_Air_To_Ground_v1, Cat_Finisher): the camera starts back at the event, before the move ends. (f) A wall run
+   up from the ground and a beam walk: unchanged in the offline tests; watch for a hand-back with "clip event type ... is on the graph's
+   clips": that is a reader asking for a type nobody listed (R2.2), and the message names it.
+4. The swing kick's attack tags still go without the target (`swingkick.cpp` 394): one line, when a take of a swing kick on a ped exists.
+
+### R2.5 Not done, open
+
+- FinalizeMotionEvent and AllowFiringEvent (both asked by Run in MSM2's recordings and answered with times) and the other 28 types of
+  `ASKED_NOT_CARRIED`: each needs its reader looked at; FinalizeMotionEvent needs the wall run's root motion 0x425ee0 first.
+- The frame-event consumers are not behind the new check (R2.2).
+- The lock-on window and the dodge's recovery time are checked at the graph (the events' times against MSM2's answers), not through
+  `Ported`: its readers are in ported.cpp, which only the mingw build compiles. The mingw build was not run this round either; the
+  plugin files I changed (melee.cpp, wam.cpp) are compiled by the clang host tests.
+- DodgeUnder and BackAttack have no take with the manager hooks; their rows are the install's groups under the ported tags.
+- `melee_range_host` reaches Combo_Ground_2, DodgeUnder and BackAttack by their tags, not through the picker (the rig's fake hero has
+  no clip clock, so no combo window and no dodge).
+- MeleeAnticipationEndEvent is carried and read, and its consumer (the anim rate request 0x3b5da0) is not hosted.
