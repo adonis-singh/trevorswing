@@ -35,3 +35,8 @@ target_link_libraries(hit_pause_oracle PRIVATE swingoracle)
 add_executable(hit_pause_replay hit_pause_replay.cpp)
 target_link_libraries(hit_pause_replay PRIVATE msm2port tsrec)
 add_test(NAME hit_pause_replay COMMAND hit_pause_replay ${TS_RECORDINGS_DIR} dev/hitpause-1)
+
+# Oracle: the impact's vibration event 0xaf6f70 and camera shake 0xaf6870, and CombatCameraHitEffects' start 0x9d3570 / 0x9d36c0, update 0x9d4930 / 0x9d4060,
+# reset 0x9d3210, end 0x9d3fe0 and lens 0x9d3df0 (port/melee/hit_effects.cpp, docs/re/hit-effects.md) from Spider-Man2.exe vs the port (needs the game files).
+difftest(hit_effects_oracle hit_effects_oracle.cpp)
+target_link_libraries(hit_effects_oracle PRIVATE swingoracle)
