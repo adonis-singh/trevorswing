@@ -5,18 +5,19 @@
 # does not merge with fight.spec: its state_enter dump is spelled differently); --video with sound. The union of these six merges (188 hooks).
 # ak_post_event and ak_set_switch are testset/hero_audio.spec's hooks, line for line (that spec's ray hooks are not needed here and cost frames); the three
 # rumble hooks are testset/rumble.spec's of branch claude-polish (docs/re/rumble.md), line for line.
-# Plan (fight.py): fight:70,wait:3,x@0.4*4,wait:3,x@0.4*4,wait:3,x@0.4*4,wait:3,xhold,x@0.35*4,wait:3,finisher,wait:6,fight:25,finisher,wait:6,sneak@6
+# Plan (fight.py): fight:70,wait:3,x@0.4*4,wait:3,x@0.4*4,wait:3,x@0.4*4,wait:3,xhold,x@0.35*4,wait:3,finisher,wait:6,fight:25,finisher,wait:6,x@0.7*2
+# No hot function is hooked: a first version with 0x3256dd0, 0x29bd7b0, 0x2b15dc0, 0x2b16f20, 0x28da300 (each behind a `callers` range) and 0x2a3eea0 ran the
+# fight at about 5 fps (the detour costs on every call). What they were for is in the component's own dumps.
 # What it settles:
 #  - hfx_move / hfx_arm: which moves start the effects (the take dev/hitpause-1 shows none for a move without a synced guest), the levels and entries
-#    0x9d3570 hands 0x9d36c0, the impact time it finds (+0xdc), the FOV entry and blend times (+0xd8 .. +0xf8) and the phase-out factor (+0xfc) with the
+#    0x9d3570 hands 0x9d36c0, the impact time it finds (+0xdc: of a clip with two impacts the first or the last), the FOV entry and blend times (+0xd8 .. +0xf8) and the phase-out factor (+0xfc) with the
 #    config the component really holds (cfg +0x58 .. +0x64 FOVDefaultBlendTimes, +0x70 / +0x74 the reset gains, +0x88 .. +0x90 FOVChangePhaseOut: the
 #    install's asset leaves BlendOutDuration and both distances out);
-#  - hfx_event: which of a clip's events 0x3256dd0 returns to 0x9d36c0 (key in r8: 0x9ea2ec8c MeleeCameraTrackJointEvent, 0x5c8c0ec0
-#    SyncedAnimImpactEvent; the returned record's +8 is the event's time): the first or the last impact of a clip with two;
 #  - hfx_update: the component each frame (the FOV state machine 0x9d4060 and the dampers; xmm1 the dt);
-#  - hfx_track / hfx_solve / hfx_turn with the hfx_t_* dumps: joint tracking and roll (0x9d43b0 samples the hero's cameraTarget joint, 0x9d28e0 solves
-#    yaw, pitch and roll, 0x9d3e00 turns the camera's matrix), for the port's replay;
-#  - imp_vib / imp_shake / shake_spawn / actor_event: the impact's HeroMeleeVibrationEvent (0x6845dc9d) and camera shake, with the manager's flags;
+#  - hfx_track / hfx_solve / hfx_turn: joint tracking and roll (0x9d43b0 samples the hero's cameraTarget joint: the joint as read is the component's
+#    +0x94, the sample turned by the AnimController's two transforms its +0x88, the hold flag its +0xbc; 0x9d28e0 solves yaw, pitch and roll; 0x9d3e00
+#    turns the camera's matrix), for the port's replay;
+#  - imp_vib / imp_shake / shake_spawn: the impact's HeroMeleeVibrationEvent (0x6845dc9d: 0xaf6f70 posts it) and camera shake, with the manager's flags;
 #  - cond_sound / ak_post_event / ak_set_switch: the victim's Conduit sounds of each hit (the HAP_ haptics, the pan switches, the special impact sounds
 #    of a named AudioAttackType);
 #  - rumble_send / rumble_motor / rumble_xinput: the motors' levels at a hit (no take has them).
@@ -36,13 +37,6 @@ hook hfx_arm 9d36c0
   pre  comp   rcx 0x120
   post regs
   post comp   @rcx 0x120
-# The clip event lookup of 0x9d36c0 only (the function is hot: every EntityConfig read of every actor).
-hook hfx_event 3256dd0
-  callers 9d36c0-9d3de6
-  pre  regs
-  pre  rec    rdx 0x10
-  post regs
-  post ev     rax 0x10
 # 0x9d4930(component, dt): both main cameras' components, each frame they are on the update list.
 hook hfx_update 9d4930
   max_calls_per_frame 4
@@ -58,26 +52,6 @@ hook hfx_track 9d43b0
   max_calls_per_frame 4
   pre  comp   rcx 0x120
   post comp   @rcx 0x120
-# What 0x9d43b0 reads: the handles it resolves (0x29bd7b0: the tracked actor's AnimController with the four joint blocks at +0x5b4 .. +0x628 and its flags
-# +0x48, then the camera node), the hero's matrix (0x2b15dc0 into rdx), the cameraTarget joint (0x2b16f20, hash 0x6fa4e129 in edx) and, for a clip
-# flagged +4 bits 20 / 21, the clip's own pose (0x28da300 into rdx).
-hook hfx_t_resolve 29bd7b0
-  callers 9d43b0-9d4930
-  pre  regs
-  post regs
-  post obj    rax 0x640
-hook hfx_t_matrix 2b15dc0
-  callers 9d43b0-9d4930
-  pre  regs
-  post m      @rdx 0x40
-hook hfx_t_joint 2b16f20
-  callers 9d43b0-9d4930
-  pre  regs
-  post regs
-hook hfx_t_clip 28da300
-  callers 9d43b0-9d4930
-  pre  regs
-  post m      @rdx 0x40
 # 0x9d28e0: the solve (called by 0x9d3e00 only), and 0x9d3e00(component, out rdx, dt xmm2, the camera's matrix r9): the turn, for the combat camera
 # (0x991060) and the follow camera (0x999a50, 0x99aae0).
 hook hfx_solve 9d28e0
@@ -108,10 +82,6 @@ hook imp_shake af6870
 # 0x3361a80(&id, -1, config asset id r8, params r9): every camera shake spawned by asset.
 hook shake_spawn 3361a80
   pre  regs
-# 0x2a3eea0(event system, key edx, actor handle r8, ..): every actor event's post (filter offline: 0x6845dc9d HeroMeleeVibrationEvent, 0x7b71909e
-# ImpactPunchEvent, 0x9387aab9 ImpactKickEvent, 0x9ea2ec8c MeleeCameraTrackJointEvent).
-hook actor_event 2a3eea0
-  pre  args   reg:rcx,rdx,r8 24
 
 # ---- the sounds and the pad -----------------------------------------------------------------------------------------------------------------------
 # Conduit Sound 0x29cc9a0(conduit, event, response): the response's event name at +0x148.
