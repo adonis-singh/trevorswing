@@ -27,3 +27,17 @@ Not in a game: nothing here ran in GTA. Live checks: lines appear at the right m
 the ropes' look against the take (thin cine strands vs rope kind 5); no double web with the web whip's own line (webwhip.*) in Kill_v6.
 Missing: the cine web actor (Rig of prop_web_tip_cine.model + `_web0N` clips + SyncedAnimPropAlign), hero-joint locations (59 + 4 events), Kill_v6's prop web, the yank / kick-throw clips'
 lines through this manager (they are HostSyncedThrow's), RopeConfig assets of the combo clips.
+
+## Lead review of round one, and the first live look (2026-10-12)
+Rebased on claude-phase1 (main feb00de04 plus the hero's scaled clock, the bake's whip perk classes and
+combat_check --back). Through tools/capped.sh: melee_weblines_host 24 ok, melee_manager_host 50 ok / PASS,
+finisher_feel_host 67 ok / PASS.
+Live (plugin from this branch, clean plaza, twelve finishers fin-web-20261012-2053..2056: Kill_v13 x3, v11 x2, v17 x2,
+v6, v23, v20, v16, v15; every ped dead, no fatal): combat_webs.csv has web rows in the two Kill_v17 runs (197 frames
+each) and the Kill_v23 run (222 frames), none in the others. Kill_v23 (fin-web-20261012-205520), the 28-frame sheet
+looked at: white strands run from Trevor's hands to the ped's chest while he flips and pulls in, more strands at the
+slam; released strands trail to the ground beside the pair and thin strands still hang from his hand to the floor for
+about two seconds after the move (the manager's 2 s death after release). So the finisher is no longer web-less; the
+strands are the rope look (ours for this move, where MSM2 plays the skinned cine web), and the dangling released ends
+want a look against MSM2's take before this is shown as done. Kill_v25 (the hosted StartWebLineEvent family) did not
+come up in the run.
