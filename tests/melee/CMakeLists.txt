@@ -25,3 +25,8 @@ add_test(NAME finisher_impact_replay COMMAND finisher_impact_replay ${TS_RECORDI
 add_executable(hit_pause_test hit_pause_test.cpp)
 target_link_libraries(hit_pause_test PRIVATE msm2port)
 add_test(NAME hit_pause_test COMMAND hit_pause_test)
+
+# Oracle: the HitPause component's Apply 0x342a450 / Reapply 0x342a3a0 / Tick 0x342a220 / End 0x342a070 and the impact manager's pause words 0xaf64e0 / 0xaf6010
+# (port/melee/hit_pause.cpp, docs/re/hit-pause.md) from Spider-Man2.exe vs the port (needs the game files).
+difftest(hit_pause_oracle hit_pause_oracle.cpp)
+target_link_libraries(hit_pause_oracle PRIVATE swingoracle)
