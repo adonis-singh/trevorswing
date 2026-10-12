@@ -56,3 +56,20 @@ the host now. The phase-out's factor cannot be the formula's with the install's 
 Tools used: re/ida.sh (decomp, xrefs, data), re/disasm.py, re/image_find.py, assets/scan_assets.py, assets/msm2lib (Conduits by event name, clip payloads, the
 WAM nodes' camera and FX properties). New tool: assets/conduit_events.py (a Conduit's filters and responses by event name: how the rumble's source was
 found; assets/scan_assets.py's byte scan cannot find an event a Conduit names). Scratch data/scratch/claude-hitfx deleted.
+
+## Lead review of round one, merged (2026-10-13 00:30)
+
+Rebased on main 0ad58c074, whole tree built. hit_effects_oracle 1,000,000 cases, 2,791,231 checks, 0 mismatches;
+mutants of mine: the blend out's (1 - s) made s: 45,979 mismatches; its age test made >=: 1,589; the reset's
+"returned and settled" made "or": 32,921. hit_effects_host and the six host tests round it pass.
+Live (the kept GTA, this build), no fatal:
+- hfx-combo (four X 0.4 s apart on a ped that survives, one_hit 0): GTA's rendered lens 39.4 -> 36.8 after the first
+  hit -> 34.4 after the second, held, then out to 43.0 at the ender (its +5) and back to 39.4 over about 2 s; the
+  largest step in one frame 1.6 degrees.
+- hfx-whiff (three X with no ped): the lens stays at 39.43 on every frame.
+The camera shake table is rebaked with the four melee impact shakes (camera_shakes.py: 42 shakes, 25,212 bytes, under
+a second; data/gta/tuning/camerashake.tcs replaced).
+The worker's finding stands as the row's state: the host already rumbles at every hit (Wwise Motion through the
+victim's Conduit), ordinary hits and finishers of Peter's base moves have no camera shake in MSM2; MSM2's motor levels
+at a melee hit are in no take. Open: the AudioAttackType of 23 clips (special impact sounds), joint tracking and roll
+of the hit effects, the take of docs/re/hit-effects.md section 9.
