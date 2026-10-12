@@ -133,7 +133,7 @@ bool Unsynced(const UnsyncedIn& in);
 // the ragdoll: none unless the mover is within 0.1 m of the ground (+0x6dc), the bot's +0x3dd bit 1 and the
 // behavior's +0x498 bit 4 are clear and its phase (+0x34) is not 0x13 (blocked: any of them); then the last packet's
 // HitDirection (behavior +0x270) times a speed drawn between 3 and 6 m/s for its knockback level (+0x1d8) 2 or 3,
-// between 12 and 16 for 4 and above (0x38b4f0: min + (max - min) u, u = float(Xorshift128 >> 8) * 2^-24; draw: the
+// between 12 and 16 for 4 and above (0x38b4f0: min + (max - min) u, u = float(Xorshift128 >> 8) * 0x33800001; draw: the
 // generator's word, read only when a speed is drawn). False without a launch.
 bool GenericDeathLaunch(int32_t knockback, float groundDistance, bool blocked, const Vec3& hitDirection, uint32_t (*draw)(void*), void* rng, Vec3* velocity);
 

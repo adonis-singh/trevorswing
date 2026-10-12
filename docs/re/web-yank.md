@@ -94,8 +94,8 @@ Own code of the two classes: 2164 bytes plus the batches.
 
 - Data (0x12769a0, defaults): +0x04 0x50, +0x24 the target handle, +0x2c..+0x34 the throw direction (zero: the actor's
   facing), +0x38 the hero's anim class (default 0x1b63de2e), +0x3c 0x26, +0x40 1, +0x44 2, +0x48, +0x4c bit 0.
-- OnEnter 0x12763c0: copies the data, registers the target with the hero (0x351f9a0), a camera target list of one
-  (0x1032080 / 0x28a42c0 class 0xb21e980), 0x1276ab0: creates the hero's SyncedAnimManagerGame for the move (0x1c6c910
+- OnEnter 0x12763c0: copies the data, registers the target with the hero (0x351f9a0), its own WebLineEventManager
+  (AddWebLineManager 0x1032080 / 0x28a42c0 class 0xb21e980: round thirteen; not a camera target list), 0x1276ab0: creates the hero's SyncedAnimManagerGame for the move (0x1c6c910
   / 0x1c6c9e0, its handle at +0x100), requests the hero's class (AnimGraph_Request), starts the manager with the
   target (0x369cc80), and reads the clip's entity config floats 0x737a70ab (else 0x5c8c0ec0) -> +0x12c, 0x7452c742
   (>= 0) -> +0x130, 0xf7b9026f -> +0x134, 0x57180d87 (else the clip length 0x28cc330) -> +0x138; HeroAbilityLock
@@ -525,3 +525,33 @@ line objects per location (0x12a7180: class 0xb21ea90, 0x1033900, 0x1034080; han
 - The graph record the state reads ([[cache]+0x50] +0xa0 / +0xa8, HostWebWhip::graphRecord): clips that were on the layer before the state entered are left out. In
   the takes the whip is taken in the middle of the line fire's clip; on the host the line fire's clip has ended when the yank is asked, and that ended clip, blending
   out, made the yank phase "done" in the entry frame (0x129be90 without a WebAttachedMotion yet). Ours; it brings the traversal's whip to the takes' 9 .. 12 frames of yank.
+
+## Round thirteen: the kick throw's clip pair, the line managers, the camera in a yank (2026-10-13)
+
+### The kick throw's 120 frames are its clip variant, not a pause [install, takes dev/whip-3, dev/yank-3]
+- The hero class KickThrow resolves through a clip group (key 0xe37d45b5) keyed by the graph tag kDirection 0x4548da6: North 0x3444af63 ->
+  aggro_dodge_flipover_kickthrow_bk_spiderman (2.0 s), South 0xa97bead5 -> ..._fwd (1.8 s, also the default), East -> ..._right, West -> ..._left (2.0 s). The
+  guest class React_KickThrow (group 0x4f0ede58) is keyed alike (North: react_dodge_flipover_kickthrow_bk_thug, 1.4 s).
+- The tag is set before the class request: the manager setup 0x1276ab0 calls 0x1276f10 (FaceThrow), which faces the entity of the data's +0x110 (0x119eb30) or, without
+  one, the data's direction +0x114 (0x119ed90, cos limit 0.707): st::DirectionTag(st::DirectionLocal(dir, the hero's rows), false, false, 0.707).
+- The takes (hook st_manager, post, the state's bytes; five throws of dev/whip-3, two of dev/yank-3): +0x110 = 0, +0x114 = the hero's forward (local (0.00, 0,
+  1.00)), +0x138 = 2.0 (the clip's length), +0x130 = 0.5, +0x12c = 0.0. So the tag is North and the clip the 2.0 s one. The throws' game time is 2.006 .. 2.016 s
+  with a constant frame time: no frame is slow, there is no hit pause in it.
+- The host had no tag (the default, South: 1.8 s = 108 frames). It now sets the tag on the hero graph in FaceDir and on the guest before its class request
+  (MeleeGuests::syncBegin's direction); the data's direction is the hero's forward as in the takes.
+
+### Which state keeps the line fire's web [exe]
+- Line fire's OnExit (WlfOnExit 0x1288350) keeps its WebLineEventManager only when the next state is-a HeroStateWebYankBase 0xb2404b0, WebYankStruggle 0xb241cf0 or
+  WebLinePullReact 0xb24c970. HeroStateSyncedThrow derives from HeroStateBase directly (RTTI), so the kick throw does NOT keep it: the two lines of the line fire
+  end, and the throw's OnEnter makes its own manager (above), which the hero clip's events drive: StartWebLineEvent right and left hand at 0, StopWebLineEvents at
+  0.467 s.
+- HeroStateWebYankAndThrow is a yank base state: the line fire's two lines (right hand to the bounds centre, left hand to the neck) stay on the target until the
+  state ends them. Hosted for the web throw of a ped (kind 0x1d). For the whip MSM2 re-attaches the kept lines to the weapon; not hosted (the whip's weapon has no
+  drawn web, as before).
+
+### The camera in a yank [take dev/yank-1 nav_cam2; the GTA sessions' combat.csv]
+- MSM2: camera to hero 7.53 -> 6.75 m through the line fire, 7.0 .. 7.3 m through the throw; from frame 59 of the throw it moves in to 3.3 .. 3.5 m within about 15
+  frames (the largest step 1.32 m in a frame). Never a close-up at the start. The wide framing is MSM2's combat camera, which the host does not run.
+- The feedback's close-up was the host's line fire: every session before 2026-10-13 (fb-kick at 1.8 m, yank-gta at 3 and 5 m, reg-yank, whip) brought the camera
+  from 4.56 m to 2.14 m by the line fire's last frame (at most 0.26 m a frame). rt7-yhold-20261013-000134 (the build with the ranged pick's type 1) stays at
+  4.48 m or more: the traversal strike's camera module no longer starts for a yank's line fire. Offline now: 4.51 .. 5.44 m (ped at 5 m), 4.51 .. 4.95 m (1.8 m).

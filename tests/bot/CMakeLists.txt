@@ -5,3 +5,6 @@ add_executable(bot_react_replay react_replay.cpp)
 target_link_libraries(bot_react_replay PRIVATE msm2port tsrec)
 add_test(NAME bot_react_replay COMMAND bot_react_replay ${TS_RECORDINGS_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/sessions.txt
          ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
+# Oracle test of a hit that kills (0x69dae0, 0x4bc180's launch): the original code from Spider-Man2.exe beside the port.
+difftest(bot_death_oracle death_oracle.cpp)
+target_link_libraries(bot_death_oracle PRIVATE swingoracle)

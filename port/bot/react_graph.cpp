@@ -727,7 +727,9 @@ bool Unsynced(const UnsyncedIn& in) {
 bool GenericDeathLaunch(int32_t knockback, float groundDistance, bool blocked, const Vec3& hitDirection, uint32_t (*draw)(void*), void* rng, Vec3* velocity) {
   if (!(0.1f > groundDistance) || blocked || knockback < 2) return false;  // vcomiss 0.1, [+0x6dc]; jbe: a NaN goes without
   const float lo = knockback <= 3 ? 3.0f : 12.0f, hi = knockback <= 3 ? 6.0f : 16.0f;  // 0x52f7e00 / 0x5308310, 0x5319ccc / 0x530c29c
-  const float speed = (float(draw(rng) >> 8) * 5.9604645e-08f) * (hi - lo) + lo;  // 0x38b4f0 (0x52f8504: 2^-24)
+  // 0x38b4f0 (.rdata 0x52f8504: 0x33800001): vmulss, vmulss, vaddss (the sum is its own statement: no fused multiply-add).
+  const float span = (float(draw(rng) >> 8) * __builtin_bit_cast(float, 0x33800001u)) * (hi - lo);
+  const float speed = span + lo;
   *velocity = {speed * hitDirection.x, speed * hitDirection.y, speed * hitDirection.z};
   return true;
 }

@@ -94,3 +94,37 @@ BotStateSyncedHitReact (params +0xac the guest class), which joins the hero's ma
 - vf4 switches on the behavior's reaction phase (+0x34): 0 / 8 HitReactGame 0x4bfa40, 1 SyncedHitReact 0x4c0490,
   0x13 WallFlop 0x4c0860, 5 0x4bfd30, 6 0x4beda0, 0xc 0x4bf790, 0xe 0x4c10d0, 0x10 0x4bef80, ...: each watches its
   state and starts the follow-up.
+
+## A hit that kills (2026-10-13; the exe by IDA, the install; no take shows it)
+
+What the bot does when a synced move of the hero's takes its last health. Read from the exe; checked by tests/bot/death_oracle.cpp (0x69dae0 and 0x4bc180's launch
+beside the port, 1,000,000 cases). No take has such a kill: the eleven RagdollGame entries of dev/enemyreact-2 .. -8 and combo-cadence-1 / -2 all come after a
+reaction chain (Flung, GroundFlop, WallFlop, a fall) with zero launch velocity, and dev/hitfx-1 / thin-1 record only the hero's Health.
+
+- BehaviorBotReactGraph vf15 0x4a9080 starts the result's synced slot with 0x4ba8e0 (BotReactSyncedNodeDef). 0x4ba8e0 asks 0x69dae0(bot, move, manager) and, when
+  it answers yes, sets its "generic react on fail" out and returns false without starting BotStateSyncedHitReact.
+- 0x69dae0 ("the bot stays out of the synced reaction"), on the move's WAMDamageProperties (def +0x268) and its WAMDamageApplicationType_Synced (0x699ec0):
+  never with NoIgnore (+0x5d) or def +0x1f2; yes for a target that is down (WAMTarget state 4) unless IsProneTargeter (+0x5f); yes for a DEAD bot (0x34712c0: its
+  Health's vf10) when the application's AllowUnsyncedDeathReaction (+0x28: "If TRUE and the move kills the target, we allow an unsynced death animation to play
+  instead") is set; yes for a target off the ground (no state 0x1000) unless IsAirTargeter (+0x60); yes for a guest of a mode 1 manager with participant flag 0x20.
+- The install (wam_peter.twam, 58 nodes with a Synced application). AllowUnsyncedDeathReaction TRUE, NoIgnore FALSE: ComboGround1-3, ComboAir1-3, ComboEnderGround,
+  ComboEnderAir, AirToGround, GroundToAir, KnockUp, BackAttack, BlockBreaker, AirSlamDown, AirKillingBlow, OffWallAttack, ParkourAttack, ParryAttack, PerchAttack,
+  PointLaunchAttack, WebStrikeAir / Ground / Intro, WebYankAttack. FALSE (the synced reaction always plays): ComboWall1-3, ComboRailing1-3, ComboWallThrash2-8,
+  ComboEnderWall / Railing, CarryUp, SwingKick, SwingKickCombo. NoIgnore TRUE (always synced whatever the flag): the finishers, the stealth kills, DoubleParry,
+  DodgeUnder, TraversalStrike*.
+- After the failed start vf15 re-picks once (0x4c8a70 -> 0x4c8b60): the context rebuilt without the synced flag (vf12's last argument 0), the synced node's OnRelease
+  and OnDone signals queued and run, 0x4c9c90 with "later candidates win"; then vf15 runs again on the result (its synced slot fails the same way, so its attack
+  reaction is dispatched). So the bot does what would have FOLLOWED the synced reaction: an ender's fly back flies it at once (BotStateFlung without the
+  SyncedHitReact); the ground and air combo hits have no follow-up.
+- Without one, and for a BotReactKnockbackNodeDef with AllowGenericDeath (+0xca; all 16 of the hunter's) on a dead bot (0x4b93b0's first test): the death animation
+  0x4b4fa0, then the generic death 0x4bc180.
+  - 0x4b4fa0 looks for one of seven fixed anim classes on the bot's graph (0x5b47c00 for a downed bot, 0x8ee0e19e, 0x5eb70b41, 0x23a89e38, 0x756eceb3, 0x41b08c94 for
+    knockback level 5, 0xfe1418ef above 1) and needs the bot on the ground. None of the seven is among the 565 classes of the hunter's two animsets (and its react
+    graph has no BotReactDeathAnimNodeDef): it fails for the hunter.
+  - 0x4bc180: SetState(BotStateRagdollGame, params of 0x868cb0) at once, reaction phase 24. For a bot within 0.1 m of the ground (mover +0x6dc), not wall flopping
+    (phase 0x13), the params get a velocity: the behavior's last packet's HitDirection (+0x270 = packet +0x1e8) times a speed drawn by 0x38b4f0 between 3 and 6 m/s
+    for the packet's knockback level (+0x1d8 = packet +0x150) 2 or 3, between 12 and 16 m/s for 4 and above; none below 2 or in the air.
+- So an ordinary combo punch or kick that kills (knockback level 3): no stagger. The enemy goes limp at the hit and is pushed 3 .. 6 m/s away along the ground. A
+  wall or railing combo hit and a finisher keep their synced reaction to its end.
+- Not read: whether the hit effect call 0x3409b40 is what writes the request's HitDirection (0xaf55e0 hands it the horizontal unit vector from the hero to the
+  target, which the host uses); the other executors' own death tests; BotStateRagdollGame itself (0x868d50).
