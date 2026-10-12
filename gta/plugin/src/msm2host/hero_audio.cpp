@@ -282,8 +282,9 @@ uint64_t HeroAudio::enemyObject(int ped, const Vec3& pos) {
 // ImpactPunchEvent (UsesLeftHand for igLoc_handCenter_L, UsesRightHand for _R), ImpactKickEvent (UsesLeftFoot for
 // igLoc_toe_l / LF_foot_rear_helper, UsesRightFoot for igLoc_toe_r / RT_foot_rear_helper) or
 // ImpactMeleeEquipableItemEvent (its ItemName: none for Peter's moves); a tool outside the enum returns. The event:
-// AttackerActorFilterTypes the hero's, EnemyImpactLocation, HeroAttackTypeName (the clip's AudioAttackType; no Peter
-// clip sets one: 0), IsDead. The victim's Conduits answer it on its sound source.
+// AttackerActorFilterTypes the hero's, EnemyImpactLocation, HeroAttackTypeName, IsDead. The victim's Conduits answer it on
+// its sound source. STAND-IN: HeroAttackTypeName is always 0; 23 of Peter's clips name an AudioAttackType on the payload
+// (UppercutLauncher, SwingKick, DiveCrash, FastKick: docs/re/hit-effects.md section 7), whose special impact sounds are not played.
 void HeroAudio::impactSound(const ImpactSound& s) {
     if (s.comboDepthSet) engine_.rtpc(WwiseId("Hero_Combo_Depth"), s.comboDepth, ~0ull);
     const uint64_t obj = enemyObject(s.victim, {s.pos[0], s.pos[1], s.pos[2]});
