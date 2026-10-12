@@ -33,6 +33,8 @@ namespace wp = msm2::weapon;
 namespace ws = msm2::status;
 
 namespace {
+// The stand-in's range (the WAM's ped radius, Ported kWamPedRadius) and the cosine of its half angle around the camera's forward.
+constexpr float kRangedTargetRange = 16.0f, kRangedTargetCone = 0.5f;
 
 constexpr uint32_t kStationaryTypeId = 0x9e52a28e;  // u32 global 0xb25242c, as dev/webshot-3's requests have it
 constexpr uint32_t kCombatLocation = 0x3b8958d4;    // the graph tag 0xfbb0a0 sets
@@ -175,8 +177,8 @@ struct HostWebShooter::Impl {
     st::TransitionWindow& window() { return *reinterpret_cast<st::TransitionWindow*>(local.timer); }
     Vec3 heroPos() const { return row(f->hero, 3); }
 
-    // STAND-IN for HeroRangedTargetCollider 0x10481a0 (webstrike.h's): the nearest enemy ped within the range and
-    // cone around the camera's forward.
+    // STAND-IN for the aim modes' picks (the web strike's target is MSM2's pipeline now, rangedtarget.h; the RB shooter's aim modes 1 and 2 need the pick setups 0x10e1bd0 /
+    // 0x10daec0 / 0x10dba30, not ported): the nearest enemy ped within the range and cone around the camera's forward.
     const WorldPed* rangedTarget() {
         const Vec3 fwd = row(f->camera, 2), h = heroPos();
         const WorldPed* best = nullptr;

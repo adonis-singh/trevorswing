@@ -88,6 +88,16 @@ public:
     // The hit reaction the hero's own components run (HeroHealth / HitReact on the hero: not hosted, see wam.cpp).
 };
 
+// The ranged target's answers the WAM target context reads (rangedtarget.h implements them): the aim manager's pick of a type (0x10481a0), the processor's visible
+// candidates (0x10dd760), its occlusion value for a target (0x10ddb10) and the collider slot's clear-line bytes (0x10d2f20).
+struct WamRanged {
+    virtual ~WamRanged() = default;
+    virtual uint32_t collTarget(uint32_t type) = 0;                    // a ped handle, 0 none
+    virtual uint32_t visibleTargets(uint32_t* out, uint32_t max) = 0;  // ped handles
+    virtual float value(uint32_t handle) = 0;
+    virtual bool record(uint32_t handle, uint8_t b[4]) = 0;            // the slot's +0x95, +0xb5, +0xd5, +0xf5; false without a slot
+};
+
 // A hit the melee manager sent a ped (0x69bdc0's packet) this frame.
 // A ped's WAMTarget state flags (+0x108) as the host derives them from its WorldPed (in the air, on the ground, down).
 uint32_t PedTargetFlags(const WorldPed& p);
@@ -154,6 +164,9 @@ public:
     // An object of the graph's defs (the HeroStateType, the damage application) IsA typeHash (vf+0x40).
     bool isA(const void* object, uint32_t typeHash) const;
     uint32_t typeOf(const void* object) const;  // vf+0x8: its type hash
+
+    // The ranged target (HostRangedTarget) the target context asks; without one the picks are empty (the offline tests).
+    void setRanged(WamRanged* ranged) { ranged_ = ranged; }
 
     msm2::state::WamPicker& picker() { return *picker_; }
     msm2::wamuser::HeroWAMUser& user() { return user_; }
@@ -239,6 +252,7 @@ private:
     struct Actor;
     Actor* actor(uint32_t handle) const;
     WamHero& hero_;
+    WamRanged* ranged_ = nullptr;
     msm2::wam::Graph graph_;
     std::vector<uint8_t> meleeCfg_;                  // the HeroMeleeConfig image the context's +0x18 points at
     msm2::wamtarget::MeleeConfig meleeConfig_{};     // its ranges and input accuracy for the target picker

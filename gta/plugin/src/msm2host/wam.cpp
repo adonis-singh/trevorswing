@@ -728,9 +728,8 @@ struct HostWam::TargetWorld final : wt::World, wt::ContextWorld {
         return (u[0x16d] & 1) && u[0xb8];
     }
     bool FinisherAllowed(wt::Actor a, uint32_t level) override { return o.fin_->canFinish(a, level); }
-    // HeroRangedTargetProcessor 0x10ddb10: the host has no ranged target processor; its answer for a handle it does not
-    // track is 0. It is read only with a filter key and a WAMTarget, where it gates the bias blocks (zero on a ped).
-    float RangedValue(uint32_t) override { return 0.0f; }
+    // HeroRangedTargetProcessor 0x10ddb10: the occlusion amount of the target (HostRangedTarget); 0 for a handle it does not track, and without a ranged target.
+    float RangedValue(uint32_t h) override { return o.ranged_ ? o.ranged_->value(h) : 0.0f; }
     uint32_t AttackPickerTarget() override { return Get<uint32_t>(reinterpret_cast<const uint8_t*>(o.picker_.get()), 0x64); }
     bool MeleeManagerHas(uint32_t h) override {
         const uint8_t* m = reinterpret_cast<const uint8_t*>(&o.mgr_);
@@ -747,10 +746,14 @@ struct HostWam::TargetWorld final : wt::World, wt::ContextWorld {
     bool NavRay(const wt::NavPoint&, const Vec3&, const Vec3&, Vec3*) override {
         throw std::logic_error("HostWam: a navmesh ray");
     }
-    // HeroRangedTargetProcessor's targets: the peds the halo sees.
-    // STAND-IN: the HeroRangedTargetCollider is not ported; the queries that use it (the web strike's) give their target.
-    wt::Actor CollTarget(uint32_t) override { return 0; }
+    // HeroRangedTargetProcessor's targets: the aim manager's pick of the type (0x10481a0) and the candidates with a clear line (0x10dd760); without a ranged target none /
+    // the peds the halo sees.
+    wt::Actor CollTarget(uint32_t type) override {
+        const uint32_t h = o.ranged_ ? o.ranged_->collTarget(type) : 0;
+        return h ? o.actorOf(h) : 0;
+    }
     uint32_t RangedTargets(uint32_t* out, uint32_t max) override {
+        if (o.ranged_) return o.ranged_->visibleTargets(out, max);
         uint32_t n = 0;
         for (size_t i = 1; i < o.actors_.size() && n < max; ++i)
             if (o.actors_[i]->info.visible) out[n++] = o.actors_[i]->handle;
@@ -792,9 +795,8 @@ struct HostWam::TargetWorld final : wt::World, wt::ContextWorld {
             }
         return false;
     }
-    // STAND-IN: the HeroRangedTargetCollider is not ported: no record for the ranged picks (the web strike's), so the
-    // context's ranged state stays 0.
-    bool Ranged(uint32_t, uint8_t[4]) override { return false; }
+    // The collider slot of the handle (0x10d2f20(collider, handle, -1)): its clear-line bytes; no slot (or no ranged target): the context's ranged state stays 0.
+    bool Ranged(uint32_t h, uint8_t b[4]) override { return o.ranged_ && o.ranged_->record(h, b); }
     int Stairs(wt::Actor) override { return -1; }  // no VolumeHunter on the peds
 };
 
