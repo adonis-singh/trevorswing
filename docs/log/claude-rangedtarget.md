@@ -511,7 +511,7 @@ kSlottedAbilities) is the hero's HeroAbilityLock and its vf14 0x33cf2b0 (the WAM
 host answers from Ported's lock (`abilitylock::Locked`) instead of false. kTraversalStrike locked removes type 2, kWebYankEnviro type 5, kWebThrowObject its bit; all eight locked with two hero queries
 stops the pipeline. rangedtarget_hero_oracle 100,000 cases, 0 mismatches after the rename (no behaviour change in the port).
 
-### The test (item 2): tests/host/webstrike_host.cpp, 41 checks, all ok
+### The test (item 2): tests/host/webstrike_host.cpp, 38 checks, all ok
 `webstrike_host <high_swings.tst> <anim graph dir> <MSM2 install> <react_hunter.twam>` (ctest `webstrike_host`). The whole traversal (`makePorted`, the hero on a flat floor facing +z, camera 4 m
 behind), the real HostEnemies as the guests over a fake World with peds (their neck bone, a weapon, the one-hit rule as an option), Y from frame 60 (tap: 6 frames, held: 96), the host's rope update each frame.
 | scene | states (frames) | checked |
