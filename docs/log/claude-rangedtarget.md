@@ -807,3 +807,23 @@ msm2/weapon_web_shooter.h, PENDING.md (the RB web shooter row and defect 32), do
    the up vector become MSM2's. The class default of ImpactWebDistToWallStuck.
 3. Where the ground and air shots take their target (vf43 0x1886dd0); the aim modes' picks; the joint groups 0x10d46a0 (round eight's list, untouched).
 4. The webbed-down ped on the ground: MSM2's reaction is not baked (React_ImpactWeb's knock-back, React_Webbed_Partial, AR_WebBlanket); the host shows GTA's ragdoll.
+
+## Lead review of round nine, merged (2026-10-13 01:30)
+
+Rebased on main 102b676c0 (webshooter.cpp: the wall check's WallStick answer keeps claude-weblines' wallSticks record
+for the net). Whole tree built; 15 tests pass (webshooter_host, ranged_target_host, webstrike_host, both wall
+oracles, the try-fire oracle, the collider oracles and the host tests round them). Mutants of mine at 1M cases: the
+wall check's stick kinds cut to 5 .. 6: 46,461 mismatches of 2,000,000 checks; its config test made "and": 176,825;
+try-fire's kind 2 reading input 0: 2,954 of 4,000,000; kind 3's slot mask 0xfe: 24,138.
+Live (GTA booted 01:19, this build), no fatal in any run:
+- rb-open (four RB 0.7 s apart, a ped 6 m ahead): stationary_fire, the ped alive through taps one and two, dead at 1.86 s.
+- rb-surv (one_hit 0): the ped alive at the end.
+- rb-wall (--dist 8.6 --heading 100, the plaza's wall): enemy_bots=<ped>:3, the ped pinned; 327 rows of kind -2 and on
+  the frames a white net on the wall over the pinned ped from the third tap on (the first time the web-to-wall
+  shows a web). The net's centre sits at about chest height of a standing man while the ped is pinned low: its feet
+  show under it.
+- rb-side (8 m to the side): untouched. rb-air: jump, air_fire 59 frames. rb-none: four shots.
+Seen and not this round's: Trevor stays in stationary_fire to the end of every session (437 .. 440 frames, more than
+4 s after the last tap).
+The worker's choice stands for now and goes to the user as a question: under the one-hit rule a ped webbed down
+without a wall dies at the third tap (GTA has no knocked-out state).
