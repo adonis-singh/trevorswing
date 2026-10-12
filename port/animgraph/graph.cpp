@@ -8,6 +8,7 @@
 #include <cstring>
 #include <map>
 #include <set>
+#include <stdexcept>
 
 #include "msm2/anim_initanim.h"
 #include "msm2/animgraph.h"
@@ -19,6 +20,10 @@ namespace {
   std::fprintf(stderr, "animgraph: %s %#x\n", what, v);
   std::abort();
 }
+
+// The audio payload types a bound graph's events hold from the install with their authored payloads (Clips::Events):
+// SoundEvent, FootstepEvent, DialogEvent.
+bool IsAuthoredEvent(uint32_t type) { return type == 0x3609711f || type == 0xf786c9b6 || type == 0xb3badb74; }
 
 float Bits(uint32_t u) {
   float f;
@@ -350,7 +355,7 @@ std::shared_ptr<const Data> Data::Load(const std::string& path) {
   std::fseek(f, 0, SEEK_SET);
   if (std::fread(r.d.data(), 1, r.d.size(), f) != r.d.size()) Fail("short read");
   std::fclose(f);
-  if (r.d.size() < 8 || std::memcmp(r.d.data(), "TSAG0005", 8) != 0) Fail("not a TSAG0005 file (anim/graph_data.py)");
+  if (r.d.size() < 8 || std::memcmp(r.d.data(), "TSAG0006", 8) != 0) Fail("not a TSAG0006 file (anim/graph_data.py)");
   r.o = 8;
   auto data = std::make_shared<Data>();
   for (uint32_t n = r.U32(); n; --n) {
@@ -422,6 +427,11 @@ std::shared_ptr<const Data> Data::Load(const std::string& path) {
     }
     if (!data->clips.emplace(c.id, std::move(c)).second) Fail("clip id written twice");
   }
+  for (uint32_t n = r.U32(); n; --n) data->eventTypes.insert(r.U32());
+  for (uint32_t n = r.U32(); n; --n) {
+    const uint32_t type = r.U32();
+    data->droppedEventTypes[type] = r.U32() != 0;
+  }
   if (r.o != r.d.size()) Fail("trailing bytes in graph data");
   for (const auto& [id, c] : data->clips) {
     if (c.next != 0 && !data->clips.count(c.next)) Fail("group without its next animset's record", id);
@@ -431,6 +441,16 @@ std::shared_ptr<const Data> Data::Load(const std::string& path) {
           Fail("group variant", v);
   }
   return data;
+}
+
+bool Data::CarriesEvent(uint32_t type) const {
+  if (eventTypes.count(type)) return true;
+  const auto dropped = droppedEventTypes.find(type);
+  if (dropped == droppedEventTypes.end() || dropped->second) return false;
+  char what[160];
+  std::snprintf(what, sizeof what, "animgraph: clip event type %#x is on the graph's clips but not in the graph data "
+                "(anim/graph_data.py EVENT_TYPES)", type);
+  throw std::logic_error(what);
 }
 
 const ClassDef& Data::Class(uint32_t hash) const {
@@ -1231,13 +1251,21 @@ bool Graph::NodeEvents(const Instance& in, uint32_t off, bool frame, float end, 
   }
 }
 
+// Whether a query for a payload type can have an answer: every query of 0x28d7820's wildcards (0, 0xffffffff), a
+// bound graph's authored audio types, else the types the data carries (Data::CarriesEvent throws for a dropped one).
+bool Graph::Answers(uint32_t type) const {
+  return type == 0 || type == 0xffffffffu || (eventSource_ && IsAuthoredEvent(type)) || data_->CarriesEvent(type);
+}
+
 std::optional<Graph::Event> Graph::FirstEvent(const Instance& in, uint32_t type) const {
+  if (!Answers(type)) return std::nullopt;
   std::vector<Event> e = eventSource_ ? BoundEvents(in, type, 1) : EventsOf(in, type);
   if (e.empty()) return std::nullopt;
   return e.front();
 }
 
 std::vector<Graph::Event> Graph::EventsOf(const Instance& in, uint32_t type) const {
+  if (!Answers(type)) return {};
   if (eventSource_) return BoundEvents(in, type, 0);
   std::vector<Event> all;
   NodeEvents(in, in.cls->root(), false, in.duration - 1e-4f, all);  // 0x28db610: to FLT_MAX, clamped to the duration
@@ -1463,7 +1491,7 @@ std::span<const ClipEvent> Clips::Events(const ClipDef& clip) const {
         events.push_back(prior);events.back().nativeIndex=e.index;++metadata;continue;
       }
     }
-    if (e.type==0x3609711f||e.type==0xf786c9b6||e.type==0xb3badb74) {
+    if (IsAuthoredEvent(e.type)) {
       ClipEvent audio;audio.type=e.type;audio.group=e.group;audio.time=e.time;audio.kind=e.kind;
       audio.nativeIndex=e.index;
       audio.authored=std::move(e);events.push_back(std::move(audio));

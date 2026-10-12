@@ -145,10 +145,10 @@ OTHER_TAG = 1  # a tag key no clip group entry names
 def tsag_read(path):
     """({class hash: (record words, node blob)}, {clip group id: (default entry, [(tags {key: value}, [variant clip
     ids])])}, {clip id: [(event payload type, [(field hash, u32 value)])]}, {clip id: (lookup key, animset index)}) of a
-    TSAG0005 file (anim/graph_data.py). A node's key is the id of its first animset's record; the groups of the key's
+    TSAG0006 file (anim/graph_data.py). A node's key is the id of its first animset's record; the groups of the key's
     later animsets (the record's next) are not read: no baked class resolves through one (docs/log/claude-animdata.md)."""
     b = open(path, "rb").read()
-    assert b[:8] == b"TSAG0005", b[:8]
+    assert b[:8] == b"TSAG0006", b[:8]
     o = 12
     classes = {}
     for _ in range(struct.unpack_from("<I", b, 8)[0]):

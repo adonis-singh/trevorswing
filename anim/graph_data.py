@@ -11,7 +11,7 @@ next animset that has it. A group's variants are keys of the group's own animset
 always the asset the first animset of the list gives that key (fastfall_roll_tocrouch_spiderman: two assets of that name).
 The runtime's additional local animset is not an installed named asset; its dynamic overrides remain separate.
 
-File (little-endian), format "TSAG0005":
+File (little-endian), format "TSAG0006":
   u32 class count, per class: u32 words[20] (the animset's class record, section 0x66CA6C6F), u32 blob size,
       blob bytes (node blob from section 0x73CEE17F)
   u32 clip count, per record: u32 id, u32 kind (0 clip, 1 group, 3 no animset has the key). The id is the clip lookup key for the first
@@ -35,6 +35,11 @@ also when a class has the same name (Fall_ToDive_Slow). Written are the records 
 key the animsets that have it up to the first plain clip, and the groups' variants. A key no animset of the list has is written with no
 payload as kind 3 (the engine gives such a clip node no clip and a 1/30 s duration, 0x28dc900): the installed classes keep clip nodes
 whose clip was removed, most of them nodes the class's root no longer reaches (docs/log/claude-animdata.md). Kind 2 is not written.
+  After the clip records: u32 carried count, carried count x u32 (the payload types of EVENT_TYPES and MARKER_EVENTS, sorted), then
+      u32 dropped count, dropped count x {u32 payload type, u32 known}: every other payload type on the written clips. known 1: the type
+      is read from the install at run time (RUN_TIME_EVENT_TYPES) or is in ASKED_NOT_CARRIED; the graph answers a query for it with no
+      event. A query for a dropped type that is not known stops the host (Data::CarriesEvent): the data has such events and a reader
+      would silently not get them. A type on no written clip has no events; a query for it answers none.
 
 Clip events: section 0xDBF17DE9 {u16 group count, u16 event count, u32 table offset}; section 0x6962F7DE holds
 group count u32 hashes and, when there are any, a u32 -1 (G bytes), the payload objects, and at G + table offset the
@@ -199,10 +204,68 @@ EVENT_TYPES = {
     0xA166AA82,
     0x89A49CB8,
     0xCEF60B1A,
+    # The WAM picker's lock-on window (port/wam/picker.cpp LockOnEntry 0xfca200: from / to) and its attack timing request (LockOnRequest:
+    # the anticipation's end).
+    0xA94D2CC3,  # ComboWindowStartEvent
+    0x162BE276,  # ComboWindowEndEvent
+    0x841294E0,  # MeleeAnticipationEndEvent
+    0xA1D4A502,  # HeroDodgeTimeScaleStartEvent (HeroDodgeManager_Start's counter recovery, 0x3256ed0(actor, type, 0))
+    0xF65B1F45,  # CameraStartBlendOutEvent (the anim camera's blend out, anim_camera.h)
+    0x39F3330F,  # AllowWallRunSteeringEvent (the wall run's clip range 2, wallrun.h AnimClipInfo::range)
+    0x305E5717,  # HeroSetBeamModeEvent (the beam move processor 0x120bec0: kinds 0 / 1 / 2 into landTime / turnFrom / turnTo)
 }
 # Payload-less config markers (kind 0, the event table's hash is the identity, no payload object): b4549942 is in five clips, the perked Web Whip throw clips' among them,
 # at 0.236861 s (dev/whip-4's +0x348, which the state reads as the clip's 0xA166AA82 event; the unperked throw clips carry that as a payload event).
 MARKER_EVENTS = {0xB4549942}
+# Payload types the hosts read from the installed clips at run time with their authored payloads (port/assets ClipEvents; Clips::Events adds the
+# three audio types to a bound graph's events).
+RUN_TIME_EVENT_TYPES = {
+    0x3609711F,  # SoundEvent
+    0xF786C9B6,  # FootstepEvent
+    0xB3BADB74,  # DialogEvent
+    0x659A8191,  # TimeScaleStartEvent
+    0xDC029525,  # AnimCameraTimeScaleStartEvent
+    0x298310EC,  # TimeScaleCancelEvent
+    0xE2EE0DF5,  # AnimSpawnActorEvent
+}
+# Payload types on the heroes' or the hunter's clips that port/ or gta/plugin/src names and the file does not carry: a reader that asks the
+# graph for one gets no event, as it did for every type outside EVENT_TYPES before TSAG0006. Each is a known gap, not a decision: to close
+# one, check its reader against a take and move the type into EVENT_TYPES (docs/log/claude-animdata.md, round two). A type on the clips that
+# is in neither set stops the host when a reader asks for it.
+ASKED_NOT_CARRIED = {
+    0x4A199123,  # AirTrickTransitionOverrideOneTransitionEvent (abilities_air_tricks.h kOverrideOneKey)
+    0x12E34FA1,  # AllowFiringEvent (Run 0x1305560)
+    0x669C4718,  # AllowWallRunTransitionEvent (launch_wall.h LeaveT)
+    0xAF644BE4,  # AnimEnableGroundEvent (vault_dismount.cpp)
+    0x7DCDC7DB,  # AnimLandEvent (wallcrawl/corner.cpp groundTime)
+    0xAEB43C1F,  # AnimReReactEvent (hit_react_state.cpp immuneEnd)
+    0x4A2D2047,  # AnimScaleDriverRateOffEvent (web_wings.cpp)
+    # FinalizeMotionEvent: the wall run's clip range 1 (also Run's, the beam move's and the web wings'). With it the wall run's facing 0x1427ce0
+    # takes the clip's root motion until that time (0x425ee0), which the host does not have (wallrun.cpp RootMotion): carry it with that.
+    0x3889FB34,
+    0x7ADFBB7E,  # AnimScaleDriverRateOnEvent (web_wings.cpp)
+    0x8197B7F2,  # BotImpactedEvent (botstate/wall_stuck.cpp)
+    0x4584B172,  # BotThrowWeaponEvent (web_yank_generic_virtuals.cpp)
+    0x557A3CA9,  # HeroAirAssistTimeScaleStartEvent (dodge_batch.cpp)
+    0x85847721,  # HeroAnimSetLocalTimeScaleEvent (finisher_feel.h: not hosted)
+    0xFA7A879D,  # HeroAnimWebFXFireEvent (roll.cpp fx)
+    0x6845DC9D,  # HeroMeleeVibrationEvent (hit_effects.h)
+    0xAE47A594,  # HeroRopeImpactEvent (webropes.cpp)
+    0x2E4AFD95,  # HeroSprintJumpStartEvent (ground_jump.cpp)
+    0x8CFD8F70,  # HeroTriggerIronArmsDeployEvent (fall_proc_enter.cpp)
+    0x538E3489,  # HitPauseUpdateEvent (hit_pause.h)
+    0x88004466,  # JumpCycleEndEvent (fall_proc.cpp)
+    0x9EA2EC8C,  # MeleeCameraTrackJointEvent (hit_effects.h, wam.cpp)
+    0x199F7629,  # SpiderSenseWarningStopEvent (spider_sense.cpp)
+    0x57180D87,  # StopJumpEvent (synced_throw_run.cpp)
+    0x5DD4E5A5,  # SyncedAnimPreserveMotionEvent (syncanim/participant.cpp)
+    0x1B1BC0AB,  # TimeScaleDeactivatedEvent (timescale.h)
+    0x4EBE743D,  # WAMPoseTagEvent (idle.cpp f128)
+    0x72636819,  # WebBlanketDeactivateEvent (botstate/wall_stuck.cpp)
+    0x1D48F03D,  # WebLineAttachedEvent (state_web_line_fire.h)
+    0xC34CC0CC,  # WebLineFireIdleMarkerEvent (web_line_fire.cpp attachTime)
+    0x91B1DF61,  # WingsuitEnableAnimVarsEvent (abilities_web_wings.h)
+}
 S_EVENT_HEAD, S_EVENT_DATA = 0xDBF17DE9, 0x6962F7DE
 # Float members of the payload objects: the deserializer converts integer values to the member type.
 FLOAT_FIELDS = {
@@ -212,6 +275,11 @@ FLOAT_FIELDS = {
     0x5E33418D,  # StartWebLineEvent WebLineLocationOffset X (loc +0x50)
     0x2934711B,  # its Y (+0x54)
     0xB03D20A1,  # its Z (+0x58; three clips store the integer -1)
+}
+# Enum members of the payload objects, stored as the value's name: written as the value (data/re/enums.tsv), as the deserializer converts them.
+ENUM_FIELDS = {
+    # HeroSetBeamModeEvent BeamAction (enum 0x41287693): the beam move processor's kinds 0 / 1 / 2 (0x120bec0).
+    0xFCD883EE: {"kFlipMirrorImmediate": 0, "kFlipMirrorNextAnimOn": 1, "kFlipMirrorNextAnimOff": 2},
 }
 # Native HeroTransition flags: names at .data 0x9ac67d0, values at 0x9ac67b0. The asset stores a string array.
 TRANSITION_FLAGS = {
@@ -247,7 +315,7 @@ def payload_fields(d, base, p):
         assert not flags & 1, f"array field {h:#x}"
         if nt == config.T_STRING:
             ln, crc = struct.unpack_from("<II", d, q)
-            out.append((h, crc))
+            out.append((h, ENUM_FIELDS[h][d[q + 16:q + 16 + ln].decode("utf-8")] if h in ENUM_FIELDS else crc))
             q += 16 + ln + 1
             q += -(ln + 1) % 4
         elif nt == config.T_OBJECT:
@@ -265,11 +333,12 @@ def payload_fields(d, base, p):
 
 
 def clip_events(d, secs):
+    """(the clip's events of the payload types in EVENT_TYPES and its markers, the payload types it has besides)."""
     if S_EVENT_HEAD not in secs:
-        return []
+        return [], set()
     ng, ne, toff = struct.unpack_from("<HHI", d, secs[S_EVENT_HEAD][0])
     o, z = secs[S_EVENT_DATA]
-    out = []
+    out, dropped = [], set()
     for i in range(ne):
         # {u32 hash, u32 group, u16 kind, u16 time, u16 payload offset / 4, u16 x}: the exe reads the offset as a u16 (0x2938e10); x is 0x50 on the
         # TimeScale events. Reading +12 as a u32 put x in the high half and dropped every record with x != 0 as "outside the section".
@@ -281,11 +350,12 @@ def clip_events(d, secs):
             continue
         zero, typ = struct.unpack_from("<II", d, p)
         if typ not in EVENT_TYPES:
+            dropped.add(typ)
             continue
         assert zero == 0, f"payload at {p:#x}"
         body = p + 16 <= o + z and struct.unpack_from("<I", d, p + 12)[0] == 0x03150044
         out.append((typ, group, time, kind, payload_fields(d, o, p + 8)[0] if body else []))
-    return out
+    return out, dropped
 
 
 def clip_header(t, asset_id):
@@ -311,7 +381,7 @@ def clip_header(t, asset_id):
             count = max(records, motion_frames + 1, frames + bool(flags & 0x20))
             assert 0 <= start and start + (count - 1) * stride + at < len(d), "sync read outside installed DAT1"
             scalars = bytes(d[start + i * stride + at] for i in range(count))
-    return flags, fps, dur, d[o + 0x14], frames, motion_frames, scalars, clip_events(d, secs)
+    return flags, fps, dur, d[o + 0x14], frames, motion_frames, scalars, *clip_events(d, secs)
 
 
 def group_record(bl, k, e):
@@ -404,14 +474,14 @@ def main():
 
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "wb") as f:
-        f.write(b"TSAG0005")
+        f.write(b"TSAG0006")
         f.write(struct.pack("<I", len(classes)))
         for b, blob in classes.values():
             f.write(struct.pack("<20I", *b))
             f.write(struct.pack("<I", len(blob)))
             f.write(blob)
         f.write(struct.pack("<I", len(headers) + len(groups) + len(missing)))
-        for cid, (flags, fps, dur, segs, frames, motion_frames, scalars, events) in headers.items():
+        for cid, (flags, fps, dur, segs, frames, motion_frames, scalars, events, _) in headers.items():
             f.write(struct.pack("<IIIIQIffIIII", cid, 0, *clips[cid], flags, fps, dur, segs, frames, motion_frames, len(scalars)))
             f.write(scalars + b"\0" * (-len(scalars) % 4))
             f.write(struct.pack("<I", len(events)))
@@ -430,9 +500,17 @@ def main():
                 f.write(weights + b"\0" * (-len(weights) % 4))
         for k in sorted(missing):
             f.write(struct.pack("<II", k, 3))
+        carried = sorted(EVENT_TYPES | MARKER_EVENTS)
+        dropped = sorted(set().union(*(h[8] for h in headers.values())))
+        f.write(struct.pack(f"<I{len(carried)}I", len(carried), *carried))
+        f.write(struct.pack("<I", len(dropped)))
+        for typ in dropped:
+            f.write(struct.pack("<II", typ, typ in ASKED_NOT_CARRIED or typ in RUN_TIME_EVENT_TYPES))
     print(f"{out}: {len(classes)} classes, {len(headers)} clips ({sum(len(h[7]) for h in headers.values())} events), {len(groups)} groups "
           f"({sum(1 for g in groups.values() if g[2])} with a next animset), {len(missing)} missing, "
-          f"{sum(1 for i, c in clips.items() if i != c[0]) + sum(1 for i, g in groups.items() if i != g[0])} aliases")
+          f"{sum(1 for i, c in clips.items() if i != c[0]) + sum(1 for i, g in groups.items() if i != g[0])} aliases, "
+          f"{len(carried)} event types carried, {len(dropped)} on the clips and not carried "
+          f"({sum(1 for typ in dropped if typ in ASKED_NOT_CARRIED)} of them asked for by ported code)")
 
 
 if __name__ == "__main__":

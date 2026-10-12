@@ -120,7 +120,15 @@ constexpr uint32_t kMissingClassHandle = 0x80000004;  // 28d05c9: failed class l
 struct Data {
   std::unordered_map<uint32_t, ClassDef> classes;
   std::unordered_map<uint32_t, ClipDef> clips;  // by ClipDef::id
-  static std::shared_ptr<const Data> Load(const std::string& path);  // "TSAG0005"; aborts on a bad file
+  std::unordered_set<uint32_t> eventTypes;      // the payload types the clips' events hold (graph_data.py EVENT_TYPES)
+  // Every other payload type on the written clips; true: known not carried (read from the install at run time, or
+  // graph_data.py ASKED_NOT_CARRIED).
+  std::unordered_map<uint32_t, bool> droppedEventTypes;
+  static std::shared_ptr<const Data> Load(const std::string& path);  // "TSAG0006"; aborts on a bad file
+  // Whether a query for a payload type can be answered from the clips' events. False: no clip has such an event, or
+  // the type is known not carried. Throws for a type the clips have and the data silently dropped: its reader
+  // would get "no event" where MSM2 gets one.
+  bool CarriesEvent(uint32_t type) const;
   const ClassDef& Class(uint32_t hash) const;  // aborts if absent
 };
 
@@ -458,7 +466,7 @@ class Graph final : public anim::AnimGraph {
   // clip nodes or in one of its tag bindings; false for a class not in the data.
   bool HasTag(uint32_t cls, uint32_t key, uint32_t value) const;
   // The first event of a payload type over the whole instance (0x28d7820 from time 0 to the end), with its
-  // instance time.
+  // instance time. FirstEvent and EventsOf answer none for a type Data::CarriesEvent refuses, and throw with it.
   struct Event {
     const ClipEvent* ev;
     float time;
@@ -576,6 +584,7 @@ class Graph final : public anim::AnimGraph {
   // frame: the window of the last clock (+0x3f0 to +0x3f4), else 0 to instance time `end`.
   bool NodeEvents(const Instance& in, uint32_t off, bool frame, float end, std::vector<Event>& out) const;
   std::vector<Event> BoundEvents(const Instance& in, uint32_t type, uint32_t maxEvents) const;
+  bool Answers(uint32_t type) const;
   void UpdateBlends(float dt, bool setCurrent);  // 0x28d5050
   // 0x28cff60 after the class lookup: blend time, blends, slot; clock: bind and clock it once (else option 1).
   uint32_t Insert(std::unique_ptr<Instance> in, float blend, bool clock);

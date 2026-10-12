@@ -203,6 +203,24 @@ int main(int argc,char** argv) {
         }
       Check(found==2,"v25 camera1 has two AnimCameraTimeScaleStartEvents");
     }
+    {  // A query for a payload type (Graph::FirstEvent / EventsOf): answered from the data's events, none for a type on no clip or one known not carried
+       // (graph_data.py ASKED_NOT_CARRIED), and a throw for a type the clips have and the data dropped unseen.
+      const auto data=animgraph::Data::Load(std::string(argv[1])+"/peter.tsag");
+      animgraph::Graph graph(data,std::make_shared<animgraph::VariantHistory>());
+      graph.SetTag(0x04548da6,0x3444af63);graph.SetTag(0x7e41973b,0xbe49abbe);  // kDirection North, kRange Short
+      graph.Request(0x017bc414,0);  // Combo_Ground_1: aggro_melee_intro_fwd_spinleftkick
+      const animgraph::Instance& in=*graph.Current(0);
+      const auto end=graph.FirstEvent(in,0x162be276),anticipation=graph.FirstEvent(in,0x841294e0);
+      // MSM2's own answers for this clip (dev/wampick-2, 0x3256e90): ComboWindowEndEvent 1.0363 s, MeleeAnticipationEndEvent 0.2354 s, no ComboWindowStartEvent.
+      Check(end&&std::fabs(end->time-1.0363f)<2e-4f&&anticipation&&std::fabs(anticipation->time-0.2354f)<2e-4f,"Combo_Ground_1 combo window end and anticipation end");
+      Check(!graph.FirstEvent(in,0xa94d2cc3),"Combo_Ground_1 has no ComboWindowStartEvent");
+      Check(!graph.FirstEvent(in,0x12345678)&&graph.EventsOf(in,0x12345678).empty(),"a type on no clip: no event");
+      Check(data->droppedEventTypes.count(0x4ebe743d)&&!graph.FirstEvent(in,0x4ebe743d),"WAMPoseTagEvent is known not carried: no event");
+      bool threw=false;
+      try{graph.FirstEvent(in,0x3c146f44);}catch(const std::logic_error&){threw=true;}  // SwingIntroFollowAnimEvent: on the clips, asked for by nothing
+      Check(threw,"a dropped type nobody listed stops the query");
+      for(uint32_t type:{0x3609711fu,0xf786c9b6u,0xb3badb74u})Check(graph.EventsOf(in,type).empty(),"an unbound graph has no authored audio events");
+    }
     assets::AnimEvent empty{0,0xb3badb74,0,0,0,0,{}};
     const auto dialog=empty.Dialog();Check(dialog&& !dialog->sound.id&&!dialog->lineIndex&&!dialog->displaySubtitle,"missing dialogue fields stay absent");
     std::printf("clip_events: %zu checks/0 differences PASS\n",checks);return 0;
