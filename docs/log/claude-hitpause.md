@@ -30,3 +30,25 @@ bit 4 does to the clip; 2. the exe oracle of Apply / Tick / End (1,000,000 cases
 `pedHitPaused()` to the ped's reaction clip (enemy.cpp `b.graph.advance(...)`, the guest clock EnemyHero::dt; another worker's file); 4. an offline host test checking the
 paused frames against a take; 5. the target's share exactly (handler 0xaf7a10 byte +0x150, 0xaf6010, HeroTargetHitPauseModifier), the pending list, the whip's message,
 the other Apply callers; 6. the camera/rumble parts of the impact (not in this mechanism); 7. the class default of an absent HitPauseDuration.
+
+## Lead review of round one, and what IDA adds (2026-10-12, light-compute mode: no game, no merge)
+Read the commit (73f56decb): the recon and a port without an exe oracle; the pause's state is hosted and nothing
+consumes it. Not rerun beyond the worker's own tests. It stays on its branch until the freeze is understood.
+Read by the lead with Hex-Rays (re/ida.sh), on the open point "what does bit 4 of the AnimController's +0x48 do":
+- 0x28fc5c0 (the controller's post pass): flag 2 runs the per-driver pass 0x28fefd0, flag 4 runs 0x28ff400 with the
+  frame's float, flag 8 a third; each only when the actor's joint 0x0b11b6b9's vector is not above a threshold. So
+  flag 4 selects the POST-OFFSET pass (the hit pause's shake of the actor), not a stop of the clip's time. The clip's
+  freeze is elsewhere.
+- Apply's immediate path (0x342a3a0, .data byte 0xa17e880 set): the max rule on +0x60 / +0x64, the shake vector, then
+  with freeze = 0: 0x28a4e20(actor), the controller's flag 4, and 0x342a000; with freeze = 1: 0x28a4d40(actor) and
+  0x342a000. End (0x342a070) resets a component found by the handle at +0x5c (0x33b27c0: its +0x8c .. +0xc0 block
+  back to zeros and 1.0: the post offsets) and calls 0x28a4e20(actor) again.
+- 0x342a000 posts **HitPauseUpdateEvent** (0x538e3489) to the actor with two zero floats (Ghidra shows the key;
+  Hex-Rays drops it). Whoever handles that event is what holds the hero's clip and mover for the pause. Not found
+  statically: the key occurs in code only at this post and in the event class's own functions (image scan), and the
+  event's descriptor (.data 0xa81f4b0) is referenced only by its registration 0x325920 and its class functions; the
+  handlers are registered some other way (as the time scale filter 0x10b7ac0 is, through a global id, 0xc40cf0).
+Next for this row, in order: (1) the take the worker specifies, plus a hook that lists the handlers run for
+HitPauseUpdateEvent (the dispatcher 0x2a3eea0's delivery) and the hero's clip time per frame; (2) the exe oracle of
+Apply / Tick / End; (3) the freeze wired to the hero's and the guest's clip clocks. Until (1), no clip is frozen on
+the host and nothing of this branch changes what the player sees.
