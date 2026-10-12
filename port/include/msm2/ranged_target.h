@@ -282,6 +282,13 @@ void RequestColliderSlots(uint8_t* processor, uint8_t* collider, Engine& engine)
 // (0x10d7950 fills it) is read: +0x2b4a8 the up axis and +0x2b4c8 the position of the swing collider's matrix, +0x2b524 the camera's forward, +0x2b544 the default radius,
 // +0x2b548 bit 6 "lean toward the target along the camera"; the slot's target transform copy (+0x14: position +0x44) and scale (+0x54). The uint argument is not read.
 void IssueDirectPath(const uint8_t* collider, uint64_t request, const uint8_t* slot, uint8_t* check, float radius, float startUp, float endUp, Engine& engine);
+// 0x10d2f80 (the collider's issue pass) for slots that ask for direct paths only (request bits 1, 2, 4, 8 of slot +4): every slot stamped with this frame (+0 against
+// collider +0x2b54c) whose target resolves gets its target's transform (+0x14) and one IssueDirectPath per bit into the checks at +0x78 / +0x98 / +0xb8 / +0xd8, from 0.6 / 1.2 /
+// 1.7 / 2.2 m up the swing collider's axis with an elevation-dependent add (0 .. 0.5 m: on the start for a target below the hero at +0x2b488, on the end for one above), the radius
+// the collider's default. The sweeps carry the function's first CollRequest (preset 3 of 0x2bcdee0 with the collider's filter and actor): kDirectPathRequest. Another request bit
+// is NotPorted (the direct line, the joint groups, the camera checks and the tail after the loop are not ported).
+constexpr uint64_t kDirectPathRequest = 3;
+void IssueDirectPaths(uint8_t* collider, Engine& engine);
 // 0x10d6a70(collider, slot, check): the direct check's result byte +0x1d is set when its job has no result, when the first hit is on the slot's target (+0xc its handle) or
 // lies beyond the target along the check's line; returns the last of the three tests.
 bool ResolveDirectCheck(const uint8_t* slot, uint8_t* check, Engine& engine);
