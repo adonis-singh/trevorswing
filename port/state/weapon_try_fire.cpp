@@ -1,4 +1,4 @@
-// WeaponBase vf22 0x3732fd0 and WeaponWebShooter vf22 0x1886870 (msm2/weapon_web_shooter.h), from the disassembly.
+// WeaponBase vf22 0x3732fd0, WeaponWebShooter vf22 0x1886870 and WeaponGame vf87 0x1857a80 / vf50 0x1857c40 (msm2/weapon_web_shooter.h), from the disassembly.
 #include <cstring>
 
 #include "msm2/weapon_web_shooter.h"
@@ -128,6 +128,26 @@ bool WebShooterTryFire(uint8_t* w, uint64_t input, float f, uint32_t index, uint
   }
   out[1] = result;
   return true;
+}
+
+bool WeaponGameCanFire(const uint8_t* mode, WeaponGameEnv& env) {
+  const uint32_t flags = U32(mode, 0x14);
+  if (flags & 0x28) {
+    const uint8_t* c = env.UserComponent();
+    if (c && U32(c, 0x68) == 0) return false;
+  }
+  if (flags & 0x40) {
+    const uint8_t* c = env.UserComponent();
+    if (c && U32(c, 0x68) != 0) return false;
+  }
+  return env.BaseCanFire(mode);
+}
+
+bool WeaponGameChargeTest(const uint8_t* w, float amount, uint32_t index, WeaponGameEnv& env) {
+  const float needed = env.ChargeNeeded(amount, index);
+  if (!env.HasAmmo() || (w[0x6cc] & 1) != 0 || env.ChargeTestOff()) return true;
+  const float have = env.ChargeOf(index);
+  return have >= (needed > 0.0f ? needed : 0.0f);  // vmaxss needed, 0 (a NaN gives 0); vcomiss, setae: an unordered charge fails
 }
 
 }  // namespace msm2::weapon

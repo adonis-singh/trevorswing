@@ -59,4 +59,19 @@ bool WeaponTryFire(uint8_t* w, uint64_t input, float f, uint32_t index, uint32_t
 // WeaponWebShooter vf22 0x1886870: kind 0xc by the slot's state (1: fires result 9 on input byte 1; 2: 9 with input byte 1, else 1 and the slot to state 3; 3: nothing).
 bool WebShooterTryFire(uint8_t* w, uint64_t input, float f, uint32_t index, uint32_t out[2], TryFireEnv& env);
 
+// Two of the answers the try-fire decision asks, as WeaponGame has them (WeaponWebShooter does not override either).
+struct WeaponGameEnv {
+  virtual ~WeaponGameEnv() = default;
+  virtual const uint8_t* UserComponent() = 0;          // 0x29bd7b0(w + 0x688): the component of the handle at +0x688, or null; +0x68 its u32 state
+  virtual bool BaseCanFire(const uint8_t* mode) = 0;   // WeaponBase vf87 0x3734bc0
+  virtual float ChargeNeeded(float amount, uint32_t index) = 0;  // 0x185a720(w, amount, index)
+  virtual bool HasAmmo() = 0;                          // 0x3737820(w, 0) is not null
+  virtual bool ChargeTestOff() = 0;                    // the u32 global 0xc27a004 is 1
+  virtual float ChargeOf(uint32_t index) = 0;          // vf49 (+0x188)
+};
+// vf87 0x1857a80 (can fire): a mode whose flags (+0x14) have 0x08 or 0x20 is refused while the component's state is 0, one with 0x40 while it is not 0; else the base's.
+bool WeaponGameCanFire(const uint8_t* mode, WeaponGameEnv& env);
+// vf50 0x1857c40 (the charge test): true without an ammo object, with bit 0 of w +0x6cc or with the global set; else the mode's charge is at least max(needed, 0).
+bool WeaponGameChargeTest(const uint8_t* w, float amount, uint32_t index, WeaponGameEnv& env);
+
 }  // namespace msm2::weapon
