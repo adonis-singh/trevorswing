@@ -679,6 +679,12 @@ state's dumps, `st_step` / `st_batch_a`, but no pause hook): INFERRED, HostSynce
 into a yank class and keeps its WebLineEventManager (the processor's OnExit, port/state/web_line_fire.cpp `WlfOnExit`: `NextIs(HeroStateWebYankBase ..)`), the host's exit releases it (`kHostedNext`), so the two lines stop when the throw
 starts; whether MSM2's throw shows them longer needs the take's video.
 
+### Run after the last change (the rebased tree on main cae7f1701, ctest -j 1, 25 tests, all pass)
+webstrike_host (57 checks), ranged_target_host (35), webwhip_host, kick_host, melee_weblines_host, airfire_host, dodge_host, aim_host, takedown_press_host, enemy_host, melee_manager_host,
+finisher_press_host, hit_pause_host, ground_host, the three state_web_line_fire oracles, rangedtarget_hero / pipeline / query_build / requests / aim_slots / init / collider /
+collider_resolve oracles at 100,000. Not run: the other rangedtarget oracles and the rest of ctest (the machine's load was 15 .. 25 with five workers; only the targets above were
+rebuilt after the rebase), the plugin's cross build.
+
 ### What the lead should look at in GTA
 1. Y tapped at an aware ped with one_hit 1: `web_line_fire 26, web_rush_to_melee, melee_synced`, the ped alive until the kick's move and dead after it (was: dead at the line, no rush).
 2. Y tapped at an unaware ped: the flight and its move, the same way.
