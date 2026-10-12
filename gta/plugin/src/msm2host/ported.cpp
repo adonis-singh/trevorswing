@@ -4283,6 +4283,7 @@ private:
         f.camera = cam_, f.cameraFov = viewFov_;
         f.stickDirection = st::TmGet<Vec3>(tm(), 0x760), f.stickAmount = tm().f7d4;
         f.world = world_;
+        f.abilityLocked = [this](uint32_t id) { return msm2::abilitylock::Locked(lock_, id, now_); };
         f.buttonHold = [this](uint32_t h) { return msm2::input::ButtonDownTime(input_->cache(), h); };
         for (const WorldPed& p : peds) {
             const uint32_t handle = wam_->pedHandle(p.entity);

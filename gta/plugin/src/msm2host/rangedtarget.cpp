@@ -421,9 +421,10 @@ struct HostRangedTarget::Impl final : rt::Engine {
     uint64_t AimSet(uint64_t) override { return uint64_t(aimSet); }
     uint64_t AimCurrent(uint64_t) override { return uint64_t(aimCurrent); }
     uint64_t AimActor(uint64_t) override { return 0; }
-    uint64_t ButtonsOf(uint64_t) override { return uint64_t(opaque + 0x10); }
+    uint64_t AbilityLockOf(uint64_t) override { return uint64_t(opaque + 0x10); }
     uint32_t HeroQueryCount(uint64_t) override { return 1; }
-    bool ButtonHeld(uint64_t, uint32_t) override { return false; }  // STAND-IN: the targeting buttons' mapping to GTA's pad is not checked
+    // The hero's HeroAbilityLock (kTraversalStrike 0x30 locked takes the traversal strike's pick away, kWebYankEnviro 0x33 / kWebThrowObject 0x34 theirs): the host's.
+    bool AbilityLocked(uint64_t, uint32_t id) override { return f && f->abilityLocked && f->abilityLocked(id); }
     bool MacroBits(uint64_t, uint32_t) override { return false; }   // STAND-IN: the hero's macro modes (wall, perch, ...) are not set
     bool CameraFlag(uint64_t) override { return false; }
     float CameraFloat(uint64_t) override { return 0.0f; }

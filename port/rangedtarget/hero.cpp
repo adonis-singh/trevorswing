@@ -11,8 +11,9 @@ using detail::C;
 
 // ClassInfo RVAs the state checks use (the images of 0x14b25a3d0, 0x14b248790, 0x14b24be40).
 constexpr uint32_t kStateClassA = 0xb25a3d0, kStateClassB = 0xb248790, kStateClassC = 0xb24be40, kBiasClass = 0xb1f6600;
-// The eight targeting buttons (dword table at 0x14542e088).
-constexpr uint32_t kTargetingButtons[8] = {0x13, 0x26, 0x2f, 0x30, 0x31, 0x33, 0x34, 0x42};
+// The eight targeting abilities (dword table at 0x14542e088; HeroAbilityLock ids, enum 0x41032d7a): kShoot, kAimMode, kWebStrike, kTraversalStrike, kWebYankBot,
+// kWebYankEnviro, kWebThrowObject, kSlottedAbilities.
+constexpr uint32_t kTargetingAbilities[8] = {0x13, 0x26, 0x2f, 0x30, 0x31, 0x33, 0x34, 0x42};
 
 // Entity_WorldBounds' arithmetic over the transform block: the local point (+0x40) through the matrix, the radius from the scale (+0x70 .. +0x78) times +0x4c.
 }  // namespace
@@ -37,16 +38,16 @@ void GatherHero(uint8_t* p, Engine& e) {
   if (!user) user = e.DefaultUserConfig();
   const uint64_t state = e.CurrentState(transition);
   const uint64_t aimSet = e.AimSet(aim);
-  const uint64_t buttons = e.ButtonsOf(transition);
+  const uint64_t locks = e.AbilityLockOf(transition);
   const uint32_t count = e.HeroQueryCount(queries);
 
-  // bit 3 of +0x9fda: the pipeline runs unless the hero has two queries or more and all eight targeting buttons are held
+  // bit 3 of +0x9fda: the pipeline runs unless the hero has two queries or more and all eight targeting abilities are locked
   bool runs = true;
   if (count > 1) {
     p[0x9fda] &= 0xf7;
     runs = false;
     for (int i = 0; i < 8; ++i)
-      if (!e.ButtonHeld(buttons, kTargetingButtons[i])) {
+      if (!e.AbilityLocked(locks, kTargetingAbilities[i])) {
         runs = true;
         break;
       }
@@ -111,9 +112,9 @@ void GatherHero(uint8_t* p, Engine& e) {
   wr<uint32_t>(p, 0x9f98, e.ComponentWord(mover, 0x6e0));
   p[0x9fd9] = uint8_t((p[0x9fd9] & 0xfb) | (e.TransitionFlag(transition) << 2));
   p[0x9fd9] = uint8_t((p[0x9fd9] & ~8) | (e.MacroBits(macro, 0x1000000) << 3));
-  p[0x9fd9] = uint8_t((p[0x9fd9] & ~0x10) | ((e.ButtonHeld(buttons, 0x33) & 1) << 4));
-  p[0x9fd9] = uint8_t((p[0x9fd9] & ~0x20) | ((e.ButtonHeld(buttons, 0x34) & 1) << 5));
-  p[0x9fd9] = uint8_t((p[0x9fd9] & ~0x40) | ((e.ButtonHeld(buttons, 0x30) & 1) << 6));
+  p[0x9fd9] = uint8_t((p[0x9fd9] & ~0x10) | ((e.AbilityLocked(locks, 0x33) & 1) << 4));
+  p[0x9fd9] = uint8_t((p[0x9fd9] & ~0x20) | ((e.AbilityLocked(locks, 0x34) & 1) << 5));
+  p[0x9fd9] = uint8_t((p[0x9fd9] & ~0x40) | ((e.AbilityLocked(locks, 0x30) & 1) << 6));
   wr<uint32_t>(p, 0x9fa4, e.InputProbe(input, false));
   wr<uint32_t>(p, 0x9fa0, e.InputProbe(input, true));
   Vec3 velocity;

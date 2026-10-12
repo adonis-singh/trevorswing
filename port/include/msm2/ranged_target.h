@@ -150,9 +150,9 @@ struct Engine {
   virtual uint64_t AimSet(uint64_t /*aim*/) { Unanswered(); }                         // 0x1045390: the aim manager's data set (a pointer; +0xd0 / +0xe8 are read)
   virtual uint64_t AimCurrent(uint64_t /*aim*/) { Unanswered(); }                     // 0x1047c70: a pointer into the aim data set, stored at processor +0x9fd0
   virtual uint64_t AimActor(uint64_t /*aim*/) { Unanswered(); }                       // 0x1048650(aim, 0): an actor or 0
-  virtual uint64_t ButtonsOf(uint64_t /*transition*/) { Unanswered(); }               // 0x1137b90: [[transition+0x658]+0x60]
+  virtual uint64_t AbilityLockOf(uint64_t /*transition*/) { Unanswered(); }           // 0x1137b90: [[transition+0x658]+0x60], the hero's HeroAbilityLock
   virtual uint32_t HeroQueryCount(uint64_t /*queries*/) { Unanswered(); }             // 0x1069280([cache+0x78])
-  virtual bool ButtonHeld(uint64_t /*buttons*/, uint32_t /*id*/) { Unanswered(); }    // vf 0x70
+  virtual bool AbilityLocked(uint64_t /*lock*/, uint32_t /*id*/) { Unanswered(); }    // HeroAbilityLock vf14 0x33cf2b0: the ability (enum 0x41032d7a) is locked
   virtual bool MacroBits(uint64_t /*macro*/, uint32_t /*mask*/) { Unanswered(); }     // vf 0x60 of the HeroMacroState (+0xa8)
   virtual bool CameraFlag(uint64_t /*camera*/) { Unanswered(); }                      // 0x105e100(HeroCameraManager, 0)
   virtual float CameraFloat(uint64_t /*camera*/) { Unanswered(); }                    // vf 0xb8

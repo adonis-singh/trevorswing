@@ -12,7 +12,7 @@
 //   ColliderStandIn writes the clear-line bytes from the GTA world's rays, one frame after the request as MSM2's jobs do (see the function for each field).
 // - The candidate sources (the eight halo queries: every listed ped through the first), the peds' components and their TargetLocation (MSM2's authored per-bot target
 //   locations), the camera object (the projection rebuilt from the host's FOV at 16:9), the move stick (the HTM's direction and amount instead of 0x144e060), the
-//   hero's macro and button state (no bit set: ButtonHeld false), the configuration pair of stage 4 (NamedFloat 0), the aim manager's own slots (0x104eaa0 not run).
+//   hero's macro state (no bit set), the configuration pair of stage 4 (NamedFloat 0), the aim manager's own slots (0x104eaa0 not run).
 // MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
@@ -52,6 +52,7 @@ public:
         float stickAmount = 0;         // TM +0x7d4
         std::vector<Ped> peds;
         World* world = nullptr;
+        std::function<bool(uint32_t)> abilityLocked;  // HeroAbilityLock vf14 0x33cf2b0 (ids of enum 0x41032d7a); none locked without it
         std::function<double(uint32_t)> buttonHold;  // HeroButtonCache 0x1056340: seconds since a button (by name hash) was pressed, 0 when not held
     };
     explicit HostRangedTarget(const msm2::assets::Archives& archives);
