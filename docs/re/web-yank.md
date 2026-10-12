@@ -248,7 +248,7 @@ virtuals 0x12a7930 calls (+0xd0 0x12991d0 and the phase functions it reaches, +0
 | Local OnExit 0x12a2c60 | the base's 0x12a7f10, 0xafa4a0, 0x17f98f0, 0x10dab70, 0x10e3490, 0x1047850 / 0x10478d0 / 0x1047870, 0xf26f10, 0x119f3f0; **the launch**: the target's WebAttachedMotion and MeleeInteractable, Driver_ActorPosition of hero and target, Normalize x2 (the throw direction), then 0xafea50 x2 (on the target's MeleeInteractable) and 0x14595b0 | the throw |
 | OnExit 0x12987a0 (ported) | the graph flags +0x74 |= 0x104; pose object vf +0x58 (0xa, 5, 6; 2); handle release +0x2f8; SturdyPerk off; 0x10537b0; **HeroWebYankAndThrowFailedEvent 0xe496d789** unless the throw completed (flag bit 0); 0x2be4170 / 0x2bd7490 on the target id; combat camera off; handles +0x2f0 / +0x2f4; the stance 0xfb95f0 / 0xfbb010(0x200000); the mover's +0x77c bits | cleanup |
 
-**Verdict from the code.** The hero state never touches the target's BotWeapon (0xae07bf0) or WeaponDropHelper (0xae6b390): they are only read by the gate (0x69a910). What the whip
+**Verdict from the code (round four; refined in "Round ten": the state's target, +0x308, is the ped's WEAPON actor, not the ped).** The hero state never touches the target's BotWeapon (0xae07bf0) or WeaponDropHelper (0xae6b390): they are only read by the gate (0x69a910). What the whip
 carries and throws is **the target entity itself**, through its WebAttachedMotion (0xb21e790, 0x208 bytes, batches 0x102e070 / 0x102e1c0) and MeleeInteractable (0xae90a30,
 batches 0xafcae0 / 0xafcc80), driven by the messages HeroStateWebYankAndThrowTargetUpdate / Action (field TargetActor, Direction) and ended by the Local's CheckTransitions /
 OnExit (launch direction from Normalize of the hero-target vector, 0xafea50 on the MeleeInteractable). If a weapon leaves the enemy's hands, the target's bot reacts to being
@@ -314,3 +314,83 @@ gta/plugin/src/msm2host/webwhip.{h,cpp} runs HeroStateWebYankAndThrow (kind 0x13
 hosted. The weapon leaves the ped at the state's hit test in the entry frame (AtVfF8 -> AtWeaponHit -> MiStart), which the takes agree with: their target batch (hook mi_a)
 starts the frame after. Where it flies, the ped's reaction and the hero's pose are not recorded (no target-side take reaches the weapon: wdh_* never fired); tests/host/webwhip_host.cpp
 compares the phase sequence (yank 2, throw 4), the frames in each, the clip pair's slots and the weapon frame with dev/whip-2 .. whip-4.
+
+
+## Round ten: the weapon and the ped (2026-10-12, dev/whip-4, the exe, the install)
+
+Marks: [exe] read in the exe (decompile / disassembly / the ports); [install] read in the install; [take] seen in dev/whip-4 (three whips, entries E = 3905, 5732, 6345, 60 Hz; no take with a whip has video:
+the lead's plan to record one is at the end); [inferred] not read. Scripts of the analysis are under data/scratch/claude-yankport (deleted); the numbers are reproduced by `tests/host/webwhip_host`.
+
+### Who is who
+- [take] The processor's +0x308 is the ped's WEAPON actor (ids 0x11a29b, 0x11a2e5, 0x11ad07 in the three whips), +0x30c the ped (0x11a29a, the same ped in whips 1 and 3 with a new weapon in 3); the Local's +0x3ec is the
+  weapon, +0x3f0 the ped. The component batches that ran, WebAttachedMotion (0x102e070 / 0x102e1c0, hook wam_a) and MeleeInteractable (0xafcae0 / 0xafcc80, mi_a / mi_b), both belong to the actor 0x6fffb4df18c0, which
+  is 0xc0 bytes after the ped's own actor 0x6fffb4df1800 (the BotWeapon's owner, ww_weapon); the WAM's +0x48 is the HERO (0x11a155) and its +0x1d8 the hero's position. [exe] AtlOnEnter for kind 0x13 takes
+  the line location's entity 0x1160180 (a line to the weapon: the clips' web lines say `TargetType kTargetWeapon`) as the target and the location's entity (the ped) as the second one.
+- [take] None of BotStateWebYankAndThrow's slots (hooks bwat_vf10 / vf12 / vf14 / exit, 0x8aa3d0 / 0x3bd560 / 0x4940f0 / 0x3bd110), BehaviorWebYankAttached (bhv_11), the WeaponDropHelper's 0x6b0120 / 0x6b0ed0 / 0x6b11a0,
+  BehaviorSurrender (0x5afd90) or the Generic's pull (bwy_vf13) ran in any of the three whips: the ped's bot never took part. The ped's AI went on: its speed was 2.6 .. 3.5 m/s (a walk) and its yaw turned
+  through the whole spin (the wt_upd track of the actor 0x6fffb4df1800: whip 1 speed 1.6 .. 3.4 m/s from E+36 on).
+
+### MiStart, what the hit test does to the weapon (E, the state's frame of entry)
+[exe] 0x1299f50 (AtWeaponHit, ported) -> 0xb00530 (MiStart(mi, hero, duration, clip class)): on the weapon actor it destroys DeleteActor 0xc2063b0, ShotBase 0xc241da0, ShotMotionBase 0xc243410, DodgeableShot 0xb6c9cc0,
+Arrow 0xad8a0a0, WebYankToHeroMotion 0xae91470, any earlier WebAttachedMotion and KickableComponent 0xc225640, sets the MI's state, then creates a new
+WebAttachedMotion 0xb21e790 (+0x48 hero, +0x6c the duration and +0x70 the clip class the hit test passed: [take] 0.366 s = +0x344 and the throw clip 0x1987511d), calls 0x2be3b40 on the PhysicsComponent 0xbe27550 ([inferred]: it stops the
+weapon's own simulation; the take shows the WAM alone moving it) and posts the MI start event. [take] hook mi_a runs once, in E+1.
+The ped itself is not touched: no function of its bot ran. `YankAndThrowSecondaryAttachment` (0xb21eb90, added on the ped by AtWeaponHit) has empty slots (vtable 0x5428168: null thunks): a data marker.
+
+### The weapon's path (the take's WAM +0xd0, per frame, in the hero's own axes)
+- [take] E and E+1: where the ped's hand held it (10.4 m away). From E+2 to the throw phase: hero-local (-0.40, 1.99, 0.60) (identical in whips 1 and 3; whip 2 drifts from E+5, the hero is turning to the ped there).
+- [take] From the third frame of the throw phase (E+13 / E+14 / E+11): 0.087 m from the hero pose's `igLoc_RT_webEnd` (the locator times the actor matrix, as the web hands use it) in whips 1 and 3 up to the release
+  (tests/host/webwhip_host.cpp prints the per-frame distance: 0.087 .. 0.088 m in whip 1 for 29 frames; whip 3 0.09 .. 0.25 m; whip 2, where the hero turns toward the ped in the take and not in the host, 0.58 .. 0.68 m and 0.087 m again at
+  the end); the left web end is 1.3 .. 1.8 m away. So the WAM carries the weapon on the clip's right web end: [inferred] its +0x6c / +0x70 (duration, clip class) are the clip it samples the joint of.
+- [exe] The release: AtThrowStep (port/state/web_yank_and_throw_phase.cpp, exe-oracle checked in round six) when the throw clip's time passes +0x348 (the marker 0xa166aa82 at 0.2369 s of 0x1987511d): flag +0x39c bit 0
+  (thrown), then on the weapon actor the BotSpecialInteractReactionComponent (0xad96c60) gets the ped's id (0x609b20) and the MeleeInteractable the ped as its target (0xaffda0(mi, +0x30c, +0x310): the weapon homes on the
+  ped it came from; without a ped, a direction built from the state's vector, 0xaffd00), then 0x129a0f0 (below), WAM +0x1fc = 1 and a WebThrowEvent message to the hero. [take] flag bit 0 turns on at E+41, E+41, E+37 = the
+  host's release frames exactly (tests/host/webwhip_host.cpp); bit 6 (0x40) is the Y button's release (fight.py's hold), not a hit. The WAM ends that frame (its last wam_a call), the MI is in state 4 (its +0x40) and holds a new entity id in
+  +0x254 (0x11acf0 / 0x11ad4b: created at the throw, the projectile).
+- [take] The strike: whip 1's MI +0x2a0 turns 1 at E+51 (E+42 of whip 2 stays 1 from the release on: not usable) and the ped's speed jumps from 3.4 to 11.9 m/s between E+52 and E+53 (whip 3, the ped 5 m away:
+  E+40 -> E+41 with the release at E+37, so 4 frames of flight; whip 1: 11 frames for 9.8 m). In whip 2 the ped never exceeded 3.7 m/s to E+75: the weapon did not hit it (the throw is a projectile, not a certain hit).
+
+### The ped's reaction to the hit
+- [take] Whips 1 and 3: from the strike the ped's speed is 11.2 .. 12.3 m/s along the hero-to-ped line for 20+ frames (whip 1: 11.4 .. 11.9 m/s to E+75), its y a 0.5 m arc (1.21 -> 1.71 -> 1.21 in whip 1 over frames E+51 .. E+95), then
+  a slide that decelerates smoothly to rest (whip 1: about 10 m from the strike to rest, at rest by E+130 = the end of the hero's state). The ped's yaw turns about by ~130 degrees in the 10 frames before the strike. What it plays
+  (clip names) and its health are not in the take. [take, inferred] A fly back: the flight is the react graph's fly back (BotReactFlyBackNodeDef / BotStateFlung, ported speed 22 m/s at 7 degrees for the kick throw's
+  `YankGroundCloseRange` node), here at about half that.
+- [exe] 0x129a0f0 (PORTED this round, port/state/web_yank_flyback_mod.cpp, exe oracle 1,000,000 cases, 616,491 reaching the component, 0 mismatches; three hand mutants caught: the two stores swapped 154,339 of 300,000
+  checks, the clamp `>= n` -> `> n` at case 245, the perk flag bit 2 -> 4 147,239) puts a FlybackReactionMod (ClassInfo 0xb2624b0) on the weapon actor: +0x4c = ThrowDamageMultiplier, +0x48 = KineticMultiplier (the hero
+  config's YankThrowSpinData.PerSpinData, 0x18-byte entries, interpolated between the entry of the spins done before and now by the spin progress +0x390), +0x50 the web whip status perk's value. [install]
+  configs/heromeleeconfig/heromeleeconfig.config: PerSpinData = {SpinDamageMultiplier 0.5} | {kinetic 1.5, spin 1, throw 1.5} | {kinetic 2, spin 1.5, throw 2}, DefaultSpinDamage 5, DefaultSpinRate and
+  HeavyObjectSpinRate 1.66, MaxSpins 3. [inferred] The component is read by the ped's react graph when the weapon's impact (MI 0xafcf80, which builds the damage and asks the target's HitReactGame 0x69ae40 for its reaction
+  record, as the yank's request does) reaches it: the kinetic multiplier scales the fly back's speed, the throw multiplier the damage. Which react node / DamagePacket the hunter's graph answers is not read (ThrownHitReact 0xc5da2c39 is
+  the Sandman's own).
+- [take, exe] What the ped does when the weapon is taken: nothing from MSM2's side (no bot or drop-helper function ran); GTA's AI would go on.
+
+### What is MSM2's and what is ours in the host (round ten)
+| | MSM2's (exact or read) | ours (STAND-IN, named in whipweapon.h / enemy.cpp) |
+|---|---|---|
+| weapon take | the hit test in the entry frame (the ported state), the weapon actor as the target | the world's prop of the weapon's model, frozen, placed each frame (World::takeWeapon / placeWeapon / dropWeapon) |
+| carry | the right web end locator of the hero pose; the release at clip time +0.348 (checked: frames 41 / 41 / 37 equal the take's) | the 0.087 m offset left out; the hold point (-0.40, 1.99, 0.60) in E+2 .. the throw phase (the take's value, WAM not ported); a 2-frame blend into the web end |
+| flight | homing on the ped it came from (0xaffda0 on its id) | a straight line at 68 m/s (the take: 4 frames for 5 m, 11 for 9.8 m: the real launch is not read) to the ped's chest; a certain hit |
+| the ped | its own AI runs through the spin | held where it stands (World::takePed) from the take to the strike |
+| the hit | one reaction, a fly back of the ped | the final blow (GTA lethal damage), GTA's ragdoll launched along the hero-to-ped line at 11.7 m/s x the FlybackReactionMod's KineticMultiplier (read from the install by the ported 0x129a0f0), lift 3.5 m/s; the prop falls with a small velocity |
+
+### The same spin on unarmed targets and vehicles (design note, nothing implemented)
+- [take, exe] Unarmed hunter: kind 0x5c (nothing in its reaction set) is HeroStateWebYankGeneric: a BotStateWebYankMarker on the ped at the hero's OnEnter, its bot enters BotStateWebYank ~14 frames later and WebYankToHeroMotion
+  (0xae91470) moves it 5 m -> 1.8 m in ~35 frames; no spin. Kind 0x26 (AR_SyncedThrow record) is HeroStateSyncedThrow with the guest clip React_KickThrow and the node's fly back (22 m/s at 7 degrees; hosted already:
+  syncedthrow.cpp). The kind-0x1d record (AR_WebThrow / BotReactAttachedToWebNodeDef, the WebThrowEnemiesPerk) sends the SAME HeroStateWebYankAndThrow with the enemy as the carried object: the bot-side states
+  (BotStateWebYankAndThrow 0xad859f0, BehaviorWebYankAttached 0xad892b0) would run then; no take has them (a take: web_whip3.spec on an unarmed hunter with the WebThrowEnemies skill).
+- MSM2's own data for heavy things: HeroMeleeConfig.YankThrowSpinData has HeavyObjectSpinRate (the host's perk loader reads it) and MaxSpins / PerSpinIncrease / MaxTimeBetweenPresses (more spins by presses): the state is the object spinner of
+  MSM2's environment yanks ("WebYankEnviro"): an object with a MeleeInteractable and a WebAttachedMotion is the carried thing, which is what the weapon is.
+- A host call on a vehicle needs: (1) a target that is not a ped: `HostWebWhip::requestObject(entity)` beside request(ped) (TransitionWebYank's reaction record is a ped's; kind 0x13 / flags 0x42 forced as the whip does,
+  the `armed` gate replaced by "carryable"), its MI / WAM blocks being the host's plain ones as now; (2) the web line fire to the vehicle (HostWebStrike's yank hook calling it where CrossGame::aimedVehicle finds one: today host.cpp's
+  0.5 s Y hold calls CrossGame::spinStart without a hero state); (3) WhipWeapon generalised from a prop to an entity: placement by velocity toward the point (as CrossGame::spinFrame follows its circle, so GTA's physics
+  meets what is in the way) with the hold point and the web end offset by the entity's half-size (kSpinClear); (4) the release's throw direction from the state's throw vector (+0x388, which the Local's facing sets) at a speed
+  of ours scaled by the install's PerSpinData kinetic multiplier, no homing target unless a ped is aimed; (5) the impact: CrossGame's wreck (engine / body health 0, the explosion of weakened ones) and the ped's strike
+  through weaponStrike for what it hits; (6) tanks and helicopters: velocity-following moves any GTA entity, but the carried point must stay inside the entity's box (a 12 m helicopter needs the web end far from the hero:
+  hold distance = half-size + kSpinClear) and mass makes the hero's own pose a prop only (his root does not move).
+  An unarmed ped: the same with a bot as the object: HostEnemies carries it as a Waiting bot posed with the react graph's BotReactAttachedToWeb / BotReactGrabbedAndHeld nodes (enemy.cpp names them) at the web end and
+  releases it into the fly back (weaponStrike's route), one more MeleeGuests call (`carry(ped)` / `release`).
+
+### Where the lead should look in GTA, and the take that is missing
+Y held on an armed ped: the ped stands still while Trevor spins (it turns about in MSM2; ours does not), the weapon leaves the ped's hand in the first frame, hovers over his head, follows his right hand's web through the throw
+clip and flies at the ped as the clip passes 0.237 s (about 0.2 s after the slow motion ends), the ped is flung away from Trevor along the line and dies; the prop drops. A video of a real whip is missing (no take with video):
+`MSM2_OWNER=<you> harness/fight.py dev/whip-5 --plan x@0.4*1,wait:2,whip,wait:6,whip,wait:6 --save peter_motorpool --video --spec <the specs of dev/whip-4's session.json>` records two whips with the screen (the plan of dev/whip-4 with `--video`).
