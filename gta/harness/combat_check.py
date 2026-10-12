@@ -37,7 +37,7 @@ def main() -> None:
     ap.add_argument("--walk", type=float, default=0.0, help="seconds of stick forward after the presses")
     ap.add_argument("--weaken", action="store_true", help="the spawned vehicle's engine health is set to 300 first (it explodes at its landing)")
     ap.add_argument("--jump", type=float, default=0.0, help="jump (A) this many seconds before each press (the air shot)")
-    ap.add_argument("--whip-rb", type=float, default=0.9, help="WHIP: seconds into the Y hold at which RB goes down")
+    ap.add_argument("--whip-rb", type=float, default=0.6, help="WHIP: seconds into the Y hold at which RB goes down (held 0.4 s; the line fire asks at 0.83 s)")
     ap.add_argument("--armed", action="store_true", help="the peds hold a pistol (the Web Whip takes it: Y held on an armed ped)")
     ap.add_argument("--back", action="store_true", help="the peds stand with their backs to Trevor (the stealth takedown's unaware target)")
     ap.add_argument("--shot-gap", type=float, default=0.3, help="seconds between the contact sheet's frames")

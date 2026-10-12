@@ -579,3 +579,25 @@ The first two functions ran at 1,000,000 twice (once alone, once again in the th
 
 Recipes: the Local's words in a whip take: `recording.stream(rec.bin, {'ww_kind'})`, post dump `self`, +0x140 mode, +0x1e4 / +0x1e5 flags; the line fire's length: hook `state_enter`, the vtable (`vt` -
 image base) through data/re/vtables.tsv slot 0; the clip's events: assets/clip_events.py with its print filter on `WebLine`; IDA: `re/ida.sh decomp 1288350 1032f00 10320a0 11225d0 14748d0`.
+
+## Lead review of rounds six and seven, merged (2026-10-13 00:10)
+
+The branch's commits picked onto main 07709a090 in the lead's tree (two conflicts: engine/CMakeLists.txt keeps
+cineweb.cpp and rangedtarget.cpp; melee_weblines.cpp keeps round two's deletion of the cine stand-in with this
+round's WebLineEventOf(PayloadOf())). Whole tree built. 39 tests pass: webstrike_host, ranged_target_host, the 28
+rangedtarget oracles, aim_manager_oracle, the wall run's ranged entry replay, and the host tests round the strike.
+Mutants of mine on the collider port (300,000 total cases): the pull-back's cap by the radius dropped: 67,770
+mismatches of 400,000 checks in 0x10d2f80; the elevation's start / end adds swapped: 57,471.
+Live (the kept GTA, this build), no fatal in any run:
+- rt7-yhold: Y held 1.6 s at an unarmed ped 5 m: idle, web_line_fire 50, synced_throw 109, dead at 1.66 s (round six
+  ended in a fatal 0.4 s in).
+- rt7-whip: armed ped: web_line_fire 50, web_whip 113, dead at 1.70 s.
+- rt7-spin2: unarmed ped, RB down 0.6 .. 1.0 s into the hold: web_line_fire 50, web_whip 203 (the web throw), dead at
+  3.60 s. With RB down 0.15 .. 0.55 s the line fire's question at 0.83 s finds RB up: the kick throw (combat_check's
+  WHIP default is 0.6 now).
+- rt7-tap: Y tap at 8 m: web_line_fire 28, idle, dead at 0.35 s. rt7-tapsurv (one_hit 0): web_line_fire 26,
+  web_rush_to_melee 15, melee_synced 99, the ped alive: MSM2's tap as the worker describes it.
+- rt7-side: a ped 6 m ahead and 8 m to the side is not picked (idle). rt7-x (two X on two peds) and rt7-fin (Y+B) as
+  before; the car's web throw 108.7 m.
+Open, the worker's list stands: the collider's update is still rays (three functions ported, not called), the tap
+under one-hit never rushes (the line's hit is the final blow), the kick throw's 108 frames against the takes' 119.
