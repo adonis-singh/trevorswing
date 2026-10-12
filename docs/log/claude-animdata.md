@@ -493,10 +493,151 @@ Marks as in round one; **[take]** = read from an MSM2 recording, **[gta]** = rea
 2. **A second cause, found by the offline proof: the host's `HeroWAMUser::facing` was never initialized.** MSM2's activation 0xfb8700 sets
    +0xe0 to the actor's forward; the host left it zero, the per-frame update only turns the vector (a zero vector stays zero), and the attack
    tags' `kDirection` was therefore **always West**. Three GTA sessions of tonight show it: Combo_Ground_1 played the *left* intro
-   (`aggro_melee_intro_lft_spinleftkick`) in every one of 609 rows, never the forward one. Fixed in `HostWam::reset` (one line).
+   (`aggro_melee_intro_lft_spinleftkick`, baked variant v84033e11) on all 116 frames it was on, never another. Fixed in `HostWam::reset` (one line).
 3. With both, the host picks MSM2's own clip in every case I could take from a recording: dev/thin-1's Combo_Ground_1 at 4.06 m behind-right
    (impact 0.6702 s), at 3.21 m behind-left (0.6000 s), at 0.89 m in front (0.3021 s), Combo_Ground_2 at 6.05 m (0.3333 s) and at 1.02 m
    (0.3000 s). DodgeUnder has its clip (1.5667 s, front or back by the side) and BackAttack its long clip beyond 2.5 m.
 4. **Clip events**: the graph file now says which payload types it carries and which the clips have besides (TSAG0006). A reader that asks for
    a type the data dropped unseen gets an exception instead of "no event". Seven of the eight types of the brief are carried now;
    `FinalizeMotionEvent` is not, on purpose: with it the hosted wall run reaches its root motion 0x425ee0, which the host does not have.
+
+### R2.1 The attack tags' target and the user's facing
+
+**What MSM2 does [exe].** `HeroStateMeleeBase` vf24 0x1247b30: `0xfbb590(user, 0x28a8970(state + 0x13c), state + 0x144, move, stance == 0)`.
+The attack tags (ported, `port/wamuser/attack.cpp`, its own oracle) set on the hero graph: `kDirection` from the direction to the target
+(the heading without one) in the basis of the user's facing +0xe0 (North within 45 degrees of the facing; East / West to the sides;
+SouthEast / SouthWest when the forward part is below -0.5); with a target `kHitDirection` (Back when the direction to the target agrees
+with the target's own forward, else Front), `kMeleeTarget` Present; `kRange` from the distance against the action's
+`AnimFilterShortRangeMax` (def +0x198) and `AnimFilterLongRangeMin` (+0x19c): Short up to the first, Long from the second, Medium between.
+The user's facing: the activation vf7 0xfb8700 (decompiled) sets +0xe0 to the actor transform's forward (row 2 over the scale, (0, 0, 1)
+without a transform); the update 0xfbc640 then turns it toward the actor's forward at rate -6.
+
+**What the host did.** (1) `MeleeSyncedEngine::UserTarget(heading, move, noStance)` had no target; the oracle's port side read the handle
+from the state itself, so the port was exact by that convention, and the host's implementation passed 0: no `kHitDirection`, `kRange`
+Short, `kMeleeTarget` Missing. (2) `HostWam::reset` zeroed the user and never set the facing; `BlendDir` of a zero vector is a zero vector,
+the basis of a zero direction is zero, side and forward are 0, and the tag falls through to West every time.
+
+**Changes.**
+- `port/include/msm2/state_melee_synced.h`, `port/state/melee_synced.cpp`: `UserTarget(uint32_t target, heading, move, noStance)`, vf24
+  passes `s.object`. The target is in the signature now, a host can not leave it out.
+- `gta/plugin/src/msm2host/melee.cpp` (one line): `userAttack(g(), f->wam->actorOf(target), ...)`. The actor's position and transform are
+  the ped's (HostWam's actor of the handle, as the air melee already passed it); the thresholds are the move def's own +0x198 / +0x19c,
+  which HostWam builds from the install's WAM graph file (2.5 / 2.5 for ComboGround1, ComboGround2, DodgeUnder and BackAttack).
+- `gta/plugin/src/msm2host/wam.cpp` (one line in `reset`): `user_.facing` = the hero actor's forward, as 0xfb8700. Nothing else reads the facing.
+- Not changed: `swingkick.cpp` 394 passes 0 as well, and MSM2's swing kick passes its target too (its vf24 0x1256a20 runs the base's; the
+  swing kick oracle compares exactly that). It is the same one-line fix; I left it because it changes an accepted traversal move's tags
+  (`kRange` by distance where the kick's own code does not overwrite it) and I have no take of it.
+
+**Oracle [run].** `state_melee_synced_oracle <rec> <testset> 10100000`: 1,010,720 OnEnter cases (vf11 0x1252bb0, which runs vf24 through
+the real vtable; the log compares whether the actor handed to 0xfbb590 is the target's), 70,700,000 checks over the ten entry points,
+0 mismatches. The generator never produced stance 0 (4 random bytes), so vf24's no-stance branch had no coverage: it now zeroes the
+stance in a quarter of the cases. Hand mutants at 300,000 OnEnter cases: no target (225,281 mismatches), the second target (299,926), the
+target only with a stance (0 before the generator change: it escaped; 56,342 after).
+
+**The takes [take].** dev/thin-1, dev/hitpause-1 and dev/hitfx-1 record the SyncedAnimManager at every solve (0x36a25d0, 0xcb0 bytes):
+per participant the clip class (+0x3c), the SyncedAnimImpactEvent time of its clip (+0x44) and its world transform (+0x1a8). The impact
+time names the clip (install: Combo_Ground_1's group has ten entries by kDirection x kRange: the five `*_spinleftkick` clips at 0.3021 s,
+`aggro_melee_introlong_fwd` 0.5021, `_r180` 0.6702, `_l180` 0.6000, `_l90` 0.5000, `_r090` 0.5021; Combo_Ground_2: `combo_02_v2` 0.3000,
+`combof2_roundhouse_long` 0.3333). All 68 Combo_Ground_1 / _2 moves of the three takes:
+
+| class | target | moves | clip |
+|---|---|---|---|
+| Combo_Ground_1 | within 2.5 m | 23 | all Short (0.3021) |
+| Combo_Ground_1 | beyond 2.5 m | 2 | both Long: 3.86 m -> 0.6702 (r180), 3.11 m -> 0.6000 (l180) |
+| Combo_Ground_1 | no guest | 14 | all Short |
+| Combo_Ground_2 | within 2.5 m | 20 | all Short (0.3000) |
+| Combo_Ground_2 | beyond 2.5 m | 1 | Long: 5.91 m -> 0.3333 |
+| Combo_Ground_2 | no guest | 8 | all Short |
+
+No DodgeUnder and no BackAttack is in these takes.
+
+**The host, offline [run].** `tests/host/melee_range_host.cpp` (new, 20 checks, PASS): the press rig's real WAM picker, X toward a ped at
+the take's geometry (the guest in the hero's frame at the manager's first solve), the picked move started through
+`HostMeleeSynced::begin` on the hero's graph, the real melee manager and the bot host; then the graph's tags and resolved clip.
+
+| case (MSM2 space: x left, z forward) | host before | host now | MSM2's take |
+|---|---|---|---|
+| Combo_Ground_1, ped at (-0.035, +0.886), 0.89 m | West, Short: `intro_lft_spinleftkick`, 64 frames, impact 0.3021 | North, Short: `intro_fwd_spinleftkick`, 64 frames, 0.3021 | 0.3021 (thin-1 8549) |
+| Combo_Ground_1, ped at (-0.629, -4.012), 4.06 m | West, Short: `intro_lft`, 0.3021 | SouthEast, Long: `introlong_r180`, 52 frames, 1.7 s, 0.6702 | 0.6702 (thin-1 3605) |
+| Combo_Ground_1, ped at (+1.429, -2.873), 3.21 m | West, Short: `intro_lft`, 0.3021 | SouthWest, Long: `introlong_l180`, 52 frames, 0.6000 | 0.6000 (thin-1 7165) |
+| Combo_Ground_2, ped at (0, +1.018) | Short: `combo_02_v2`, 37 frames, 0.3000 | the same | 0.3000 (thin-1 3652) |
+| Combo_Ground_2, ped at (+4.070, +4.472), 6.05 m | Short, 0.3000 | Long: `roundhouse_long`, 44 frames, 1.4333 s, 0.3333 | 0.3333 (thin-1 6917) |
+| DodgeUnder, ped 1.5 m ahead, facing the hero | **no clip, 0.0333 s** | `aggro_dodge_hit_under_turn`, 48 frames, 1.5667 s | none |
+| DodgeUnder, the ped's back to the hero | no clip | `..._fromback`, 48 frames | none |
+| BackAttack, ped 2.0 m, from behind | Short, 63 frames, 2.0667 s | the same | none |
+| BackAttack, ped 3.5 m, from behind | Short, 63 frames | Long, 66 frames, 2.1667 s | none |
+
+The Combo_Ground_1 rows run the whole start. The rig's picker does not reach a second hit, a dodge or a back attack (its fake hero has no
+clip clock), so the other rows request the class under the tags `HostWam::userAttack` (the call vf24 makes) sets for the rig's real target;
+"before" is the same call without the target. The "host before" Combo_Ground_1 column is the West tag read in the GTA sessions (below)
+and reproduced by the test before the facing fix. Every variant the fix selects is baked (`peter_clips.tsv`: Combo_Ground_1 nine,
+Combo_Ground_2 two, DodgeUnder two, BackAttack two).
+
+**The live host before [gta].** `combat.csv` of hfx-combo-20261013-000835, hfx-whiff-20261013-000850 and rt7-x-20261013-000249:
+`combo_ground_1_v84033e11` (= 3c9332b3 -> 00bc9b32, `aggro_melee_intro_lft_spinleftkick`) on all 116 frames of the hero's clip column,
+`combo_ground_2_vbdd93696` (Short) on all of its frames.
+
+**What changes for a player.**
+- The first hit of the ground combo starts with the kick that matches where the target is: straight ahead when he is in front (it was
+  always the turn-to-the-left intro), a half turn over the right or left shoulder when he is behind, and beyond 2.5 m the longer lunge
+  (impact at 0.50 to 0.67 s instead of 0.30 s, the clip 1.53 or 1.7 s instead of 2.1 s).
+- The second hit is the long roundhouse (1.43 s, impact 0.33 s) on a target beyond 2.5 m.
+- DodgeUnder plays its 1.57 s turn under the attacker, from the front or from behind, instead of ending after two frames in a session
+  where no air attack had left a `kHitDirection` on the graph.
+- BackAttack takes its long clip beyond 2.5 m.
+- Not checked: the other classes keyed by these tags (WebSling_Strike by `kMeleeTarget`, TraversalStrike_Ground by `kHitDirection`, Land
+  and the web strike intros by `kRange`) are set by their own states; I did not follow which of them call the attack tags.
+
+### R2.2 Clip events: a dropped type no longer answers "no event"
+
+**The mechanism.** The builder knew which payload types it kept (`EVENT_TYPES`) and dropped every other event without a trace; the graph
+answered a query for any other type with nothing. Now:
+
+- `anim/graph_data.py` writes, after the clip records (format **TSAG0006**), the carried types and every other payload type on the written
+  clips, each with a flag "known not carried". Known are `RUN_TIME_EVENT_TYPES` (7: the audio, time scale and spawn-actor payloads the
+  hosts read from the install at run time) and `ASKED_NOT_CARRIED` (30: every other type on the heroes' or the hunter's clips that `port/`
+  or `gta/plugin/src` names as a constant, each with its reader in a comment).
+- `Data::CarriesEvent(type)` (port/animgraph): true for a carried type; false for a type on no clip (there is no such event) and for a
+  known one; **`std::logic_error`** for a type the clips have and nobody listed ("clip event type 0x... is on the graph's clips but not
+  in the graph data"). `Graph::FirstEvent` and `Graph::EventsOf` ask it first (`Graph::Answers`: the native wildcards 0 and 0xffffffff
+  and a bound graph's authored audio types pass). An exception, not `Fail`'s abort: the hosts hand back on it with the message.
+- Peter's file: 92 types carried, 199 on the clips and not carried, 25 of them listed as asked for (hunter: 80 and 3).
+- `clip_events_test` checks all four answers: Combo_Ground_1's ComboWindowEndEvent and MeleeAnticipationEndEvent at MSM2's times (below),
+  a type on no clip, a known one (WAMPoseTagEvent), and the throw (SwingIntroFollowAnimEvent, on 113 hosted clips, asked for by nothing).
+- Not covered: a consumer that compares the types of the frame's delivered events (`e.ev->type == ...`, `Ported::deliverEvents` and the
+  ground / run / wall run hosts) asks nothing, so a dropped type there still never arrives silently. All the types those sites compare are
+  carried now (CameraStartBlendOutEvent was the one that was not). And a type that only reaches a query through data (a config that names an
+  event) is not in my scan of the constants: it throws on its first query, with its hash.
+
+**The types added (`EVENT_TYPES`), with their readers.**
+
+| type | reader | the host before | now |
+|---|---|---|---|
+| ComboWindowStartEvent 0xa94d2cc3, ComboWindowEndEvent 0x162be276 | the WAM picker's lock-on entry (`LockOnEntry` 0xfc5e30 from the move's start 0xfca200; `HostWam` `AnimConfigFloat` -> `Graph::FirstEvent`): the window [from, to] of the running move's anim time in which a press counts as the buffered follow-up (`InLockOn`: the buffer is at least 0.6 s, the follow-up starts at the entry's time) | both -1: from = AllowComboTransition - 0.3 (at least 0.1), to = max(AllowEarlyTransition, from) | from = the start event where the clip has one, to = the end event. Combo_Ground_1 (intro_fwd): to 0.8687 -> **1.0363 s**; its long r180 clip: 1.2666 -> 1.4666; Combo_Ground_2: 0.7333 -> 0.8667 (long 0.9 -> 1.0667); DodgeUnder: [0.4, 1.1] -> [0.28, 1.0667]; BackAttack: 1.1828 -> 1.1804 |
+| MeleeAnticipationEndEvent 0x841294e0 | the picker's attack timing request (`LockOnRequest`: the rate sections of a move with a `WamAttackTiming`: anticipation [0, this time], action up to the impact, to-combo, recovery) | -1: no anticipation section, its rate added to the action's over [0, impact] | the clip's time (Combo_Ground_1 0.2354 s; 39 hosted classes have it). The request itself (0x3b5da0, the actor's pose info component) is not hosted (`HostWam` `AnimRequest` is empty), so nothing changes for a player yet |
+| HeroDodgeTimeScaleStartEvent 0xa1d4a502 | `DodgeManagerStart` / `DodgeManagerChain` (`ActorRecoveryTime`, 0x3256ed0(actor, type, 0); `Ported`'s lambda -> `FirstEvent` on layer 0) into manager +0x1cfc: the dodge clip's time at which the counter dodge's time scale (`ThreatRecoveryTimeScale`) starts | -1: the time scale started on the dodge's first frame | the clip's event: Dodge_Counter_Away 0.0827 s, DodgeUnder 0.3 s, Air_Dodge_Counter_Away 0.2824 s (11 hosted classes) |
+| CameraStartBlendOutEvent 0xf65b1f45 | `Ported::deliverEvents` -> `animCam_.startBlendOut()` (anim_camera.h) | never delivered: the anim camera blended out only at the move's end | delivered at the hero clip's time (18 hosted classes: Kill_Air_To_Ground_v1 0.932 s of 1.667, Cat_Finisher 3.467 of 3.833, ...) |
+| AllowWallRunSteeringEvent 0x39f3330f | the wall run's clip request (`RequestAnim` 0x1424b40, range 2 -> `anim_range2`; wallrun.cpp `RequestClip` -> `FirstEvent`) | -1: `anim_range2` -1 or 1e30 by the caller's flag | Wall_Run_Up_Intro 0.266 s (the one hosted class) |
+| HeroSetBeamModeEvent 0x305e5717 | the beam move processor's events 0x120bec0 (`BeamMoveProcEvents`; beam.cpp `ClipEvents` -> `EventsOf`, the payload's `BeamAction`): kind 0 the time into `landTime`, 1 `turnFrom`, 2 `turnTo` | no events: all three -1 | Beam_Move_Intro: turnFrom 0.0002, turnTo 0.533; Beam_Move_Outro 0.4036 and Beam_Intro_ToOutro 0.0259 into landTime. `BeamAction` is an enum stored by name (0x41287693: kFlipMirrorImmediate 0, kFlipMirrorNextAnimOn 1, kFlipMirrorNextAnimOff 2): the builder writes the value (`ENUM_FIELDS`) where it wrote the name's hash |
+
+**Not added: FinalizeMotionEvent 0x3889fb34.** It is the wall run's clip range 1 (`anim_range1`), and with a time there the wall run's
+facing 0x1427ce0 (port/wallrun/facing.cpp) takes the clip's root motion until that time: `WallRunWorld::RootMotion` (0x425ee0), which the
+host answers with `unreachable("root motion 0x425ee0")`. With the type carried `wallrun_host` aborts on exactly that, and a live wall run
+would hand back. So the hosted wall run has been running without its root-motion phase because the event never arrived; that is a wall
+run task (host 0x425ee0, then carry the type). The type also feeds Run (`EventTime`), the beam move (+0x1ec; with it carried 3 of
+beam_host's scenarios end differently: 499 instead of 496 return to BeamIdle) and the web wings. It is in `ASKED_NOT_CARRIED` with this
+reason.
+
+**What the takes show [take].**
+- The picker's own queries, dev/wampick-2 (0x3256e90 answers per probed clip, re/specs/enemyreact/wampick.spec): for the 2.1 s clip
+  ComboWindowEndEvent **1.0363** (7 calls), ComboWindowStartEvent -1 (7), MeleeAnticipationEndEvent **0.2354** (9); for the 1.3 s clip
+  0.9333 and 0.2708. Of the 25 query groups that ask for one of the three types the old graph file can give the recorded answers for 3
+  (those where MSM2 answered -1 throughout), the new file for 25 of 25. The picker's lock-on entries in the same take (+0x2f8 of the
+  picker dumps): (from 0.2021, to **1.0363**, time 0.5021) nine times, (0.2333, 0.9333, 0.5051) twice, (0.1, 1.1262, 0.6262) twice:
+  the "now" column above, where the host had to 0.8687.
+- The dodge manager, dev/spidersense-1 / -2 / -3 (the manager's summary block +0x1cd0 at every update): +0x1cfc is **0.0827** at each
+  type 3 dodge start (twice in -1, once in -2; 0.0840 once in -2 and once in -3), 0.0976 and 0.2272 at type 2 starts, 0.0 at type 12
+  starts, and back to -1 a few frames later (4 frames for 0.0827 s). 0.0827 s is Dodge_Counter_Away's event in the install.
+- The anim camera: docs/re/finisher-feel.md already has it from the finisher takes ("Return minus blend-out time = the
+  CameraStartBlendOutEvent of the hero clip", E + 65 and E + 214 frames; Kill_v13 and Kill_Air_To_Ground_v1 at 2.866 s and 0.932 s).
+- The wall run steering and the beam mode events: see the scan below.
