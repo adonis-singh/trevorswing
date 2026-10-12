@@ -635,3 +635,67 @@ the state has never been entered from the pad; no merge (headcheck's full build 
 branch is ready to merge as far as the offline evidence goes.
 Before it is worth showing: the hero plays nothing during the whip (the four clip classes are not in the bake); a
 staging bake from this branch is running to see whether they bake (docs/log/claude-phase1.md "(25)").
+
+
+## Round nine (2026-10-12, light-compute mode): HostWebWhip on the hero's real anim graph
+
+Commit on claude-yankport (on main 5f8eb6147): cda8a9615 (webwhip.{h,cpp}, ported.cpp, port/animgraph/graph.cpp, anim/graph_data.py, tests/host/webwhip_host.cpp and its CMake). Nothing run but the host test, clip_events_test and
+single-target builds; no game, no bake, no IDA, no mutants. Wall-clock: the reading and the takes' analysis about 1 h, the host and the test about 2 h.
+
+### What the review got right, and what changed in the take analysis
+The takes run at 60 Hz with the recorded simulation dt (Frame.dt, f64: mean 0.0167 s) and the test now steps the host with each take frame's own dt. The clips were never 4.3 s: the whip is yank phase 0.18 .. 0.19 s (the state clock passing +0x344 - +0x370)
+and then the whole 52-frame throw clip (1.7 s, the Local's ground window opening at its end), 1.87 .. 1.92 s of game time.
+
+### Each fitted number and what replaced it
+| round eight | now | read from |
+|---|---|---|
+| kThrowClipLength 3.9, kYankClipLength 0.5, kIntroClipLength 0.4 (the clock `clipT/clipLen/clipRate`) | deleted: `PhaseEnv`/`ProcEnv`/`RunEnv` GraphTime / GraphRate / GraphLength / GraphRequest / GraphClip / ClipLookup / SetRate / SetTime / Reset / Tag are the hero graph's (`WebWhipFrame::anim->heroGraph()`, advanced by the owner as Ported's animAdvance does) | peter.tsag (the install's clips: durations, tags, groups) |
+| `STAND-IN` Transitions(): clock past the clip | `Transitions()` = the ground window over the Local's window, which `BaseUpdate` (0x119fa30) refreshes each frame from layer 0's clip (`TransitionWindowFill` of the AllowEarly / Lock / Unlock / AllowCombo events and the AllowHeroTransition events) | the clip's events. The state leaves when the host's `groundWindow` takes the idle tail: with no input at the layer's end |
+| configValue 0xa166aa82 = 0.9, 0x654cd1bc = 0.25 | 0x3256ed0 reads the first event of the type on the clip last requested (`configClip`; layer 0 is the previous clip right after a request): 0xa166aa82 -> the throw clip's payload-less marker b4549942 (kind 0) at 0.236861 s; 0x654cd1bc -> absent in the whip clips, the state's own default 0.25 | the clip events (anim/graph_data.py: EVENT_TYPES gets 0x96121a0b, 0xa166aa82, 0x89a49cb8, 0xcef60b1a, and MARKER_EVENTS gets b4549942 kind 0) |
+| ConfigRange 0x96121a0b (default 0.36 / the Null 0) | 0x3257000 on the clip: the first event of the type; for AtVfC8 the *throw* clip (cdead51e, 0.183709 s), not the yank clip | the clip events |
+| `ClipTimes` / `Call11609d0` -1 | 0x11609d0 = the clip's StopWebLineEvent time on both outputs (INFERRED, below); 0x1160790 still -1 | the clip events |
+| hero config perk component absent: unperked clips | WebWhipPitchPerk = the skill config (`LoadWebWhipPerk`: configs/equipment/skill_web_whip_pitch.config, the top-level PerkPrius object): yank 58ca5330, early throw 1987511d, late throw 49b364aa, rate 1.55, attach scale 1; `WebWhipFrame::perk`, Ported loads it at construction (the hero always owns the skill on the host) | the config |
+| the target's WAM component always present | attached by MiStart (the hit test), i.e. after the entry frame's phase step, as the replay of the entry frames already modelled it; graph record +0xa0 / +0xa8 = layer 0 has a non-looping clip / `Completion().ended` | the replay's own entry-frame setup |
+| GraphMotion zero, BaseUpdate nothing | GraphMotion = `SwingAnim::frameRoot` of layer 0; BaseUpdate hands the heading to `WebWhipHooks::face` (Ported: `moverFacing(facing, false)`) | the graph's root motion |
+
+Two engine changes came with it: anim/graph_data.py (the new event types and the kind-0 marker), and port/animgraph/graph.cpp `Clips::Events`, which now matches the TSAG's marker events against the clip's payload-less table entries (hash, group, kind, time) and keeps
+the events in table order; `clip_events_test` passes on the old tsag (199,672 checks, 0 differences) and on a regenerated one (199,868, +196 = the markers).
+
+**The shared data must be regenerated after the merge**: `tools/capped.sh data/venv/bin/python anim/graph_data.py peter` (1.5 s; the test of this round ran on a scratch copy built the same way). With the old peter.tsag the +0x348 / +0x370 checks of webwhip_host fail, as they should.
+Do not regenerate before the merge: the main code's `Clips::Events` fails on a tsag that carries markers.
+
+### The test against the takes (tools/capped.sh build/tests/host/webwhip_host data/recordings tests/testset.txt <graph dir> ~/Games/MSM2; 3 whips of dev/whip-4, whip-2 / 3 are cut short)
+The ped distance is the one input taken from the take (the yank duration +0x344 gives t, the 5 .. 30 m / 0.3 .. 0.6 s descriptor of the data constructor gives the distance: 10.39, 11.22 and 5.00 m). Everything else is the host's.
+
+| whip (entry) | frames take / host | yank phase | throw phase | +0x370 | +0x344 | +0x348 | +0x374 | +0x378 / +0x37c | +0x2a4 / +0x2a8 at the throw | windows (yank / throw) | game time |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 3905 | 130 / 130 | 11 / 11 | 119 / 119 | 0.183709 = | 0.36605 = | 0.236861 = | 0.25 = | 1 / 1 = | 0.299974 = | equal in all 12 floats / equal | 1.9191 s |
+| 5732 | 129 / 129 | 12 / 12 | 117 / 117 | = | 0.374628 = | = | = | = | = | equal / equal | 1.9164 s |
+| 6345 | 125 / 125 | 9 / 9 | 116 / 116 | = | 0.333709 = | = | = | = | = | equal / equal | 1.8692 s |
+
+Tolerance in the test: the frame counts +- 1 (the state clock is a sum of the take's dt in the host's order; the engine's own timer could differ by one frame at a boundary) -- they come out exactly equal; floats within 1e-5 (the read values) or 1e-4 relative (the window), the mask bit for bit.
+The check is not circular for what matters: the phase-2 length (x7 = +0x344 - +0x370, the +0x370 read from the throw clip) and the phase-4 length (the clip's duration and the window) come from the install, and the classes requested are the perk config's (58ca5330, 1987511d), the take's own +0x2d4 / +0x354.
+Also checked: the weapon leaves the hand once in the entry frame (the take's mi_a runs in the frame after), flies toward the hero, the Local moves and faces the hero every frame with a unit heading, an unarmed ped is not whipped, a hand-back drops the state and a new request works.
+What the test sets for you: `FakeHooks::groundWindow` is the no-input case (the layer's end), so the window's start times are compared with the take (they are equal) but not exercised.
+
+### Slow motion inside the whip (reported, not modelled)
+The takes have no ts_* hooks; it is in the recorded dt (the time scale of the game, a fifth of the 60 Hz frame at its floor). All three whips have the same shape: dt ramps from 0.0167 down to 0.0033 s over about 8 frames, stays at 0.0033 .. 0.0034 for 12 to 14 frames, and is back to normal after one frame of 0.0114 .. 0.0126:
+
+| whip | ramp starts | floor frames (state frame; game time since entry) | back to normal | game time inside / frames in / frames at 60 Hz |
+|---|---|---|---|---|
+| 3905 | frame 14, 0.2366 s after the entry = 0.0510 s into the throw | 22 .. 35 (0.3084 .. 0.3559 s) | after frame 36 | 0.1308 s / 23 / 8 |
+| 5732 | frame 15, 0.2483 s = 0.0495 s into the throw | 23 .. 35 (0.3216 .. 0.3655 s) | after frame 36 | 0.1292 s / 22 / 8 |
+| 6345 | frame 12, 0.2021 s = 0.0500 s into the throw | 20 .. 31 (0.2813 .. 0.3203 s) | after frame 32 | 0.1308 s / 21 / 8 |
+It starts 0.05 s into the throw clip and ends at about clip time 0.182 s, where the throw clip's 0x96121a0b event is (0.183709 s): the hit pause is bracketed by the clip. The graph is advanced by the scaled dt (the total game time of the whip, 1.87 .. 1.92 s, equals the yank's 0.18 s plus the clip's 1.7 s),
+so on the host the whip lasts 1.9 s of game time too, but the slow motion itself (the scale curve, finisher_feel.h's kind of time scale for the throw) is not there: the host has no hit-pause time scale for the whip.
+
+### NOT DONE, in order of effect
+1. **Merge order / data**: regenerate peter.tsag after the merge (above); the real bake (`anim/bake_classes.py`) of the whip classes into the GTA install is still the lead's, until then the hero plays nothing during the whip on the GTA side (the graph runs, the pose is the previous one).
+2. **Live check**: `GtaWorld::disarmPed` has never run; the hero's turn and root motion (`BaseUpdate` -> `moverFacing`, `GraphMotion` -> `disp_`: 2.57 m forward over the whip in the test, a fixed hero) follow the ported state but no take records the hero's heading or position, so they are UNVERIFIED; the first thing to look at live is whether Trevor
+   slides 2.6 m along the clip's root and ends facing the throw direction.
+3. **The hit-pause time scale** of the throw (above): not modelled; the whip's weapon flight and the camera do not use it.
+4. **INFERRED, not read**: (a) 0x11609d0 answers the clip's StopWebLineEvent time on both outputs (the three takes' throw clip: 0.299974 = its StopWebLine, the yank clip has none and the state leaves 1e30); (b) the alias 0xa166aa82 -> marker b4549942 for the throw's release time (the takes' +0x348 = the marker's time 0.236861 in all three; the unperked clips
+   carry an 0xa166aa82 payload event: they are not covered by a take); (c) `configClip` = the clip requested last (so +0x348 matches); (d) which perk field each of PerkClip / PerkRate / PerkSpeed returns (PerkSpeed = YankAttachScale 1 fits the takes' +0x378; PerkRate and PerkClip are not exercised by a take).
+5. **Still STAND-IN**: 0x1160790 (the base's line times: "absent"); the hero's HeroConfig block (+0xc08 .. +0xd38) is zeros (the takes' +0x2ac = 0.233 and the spin's turn counts are not reproduced; none of them is in the compared words); the target's side and the weapon's flight (round eight items 2, 6); the intro / spin phases (0, 1, 3: no take has them, and graph record
+   +0xa0 / +0xa8 is tested only on the entry frame); the air variants; the Generic pull.
+6. The test replays whip-4's three whips only (whip-2 / 3 were cut short); a take with the unperked clips or the intro would test the rest.
