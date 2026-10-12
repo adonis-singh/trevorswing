@@ -716,7 +716,7 @@ component at weapon +0x688 is 0, one with 0x40 while it is not; else WeaponBase'
 with bit 0 of weapon +0x6cc or with the global 0xc27a004 == 1; else vf49(index) >= max(0x185a720(w, amount, index), 0)).
 Read, NOT ported: WeaponGame vf92 0x1859a30 (the input read, 141 instructions). With the weapon's user (0x3737cb0), its input component (class 0xb21fc70) and the button of the
 mode (the input table entry 0x18 * mode[+8] + 0x14, kept at weapon +0x67c) it fills four bytes: [0] 0x1056720(input, button, .., f, flag) or the weapon manager's override
-(0x115df10 / 0x115de80 on the component of weapon +0x5c8), [1] 0x1056430(input, button, 0.25?, 0.5?), [2] and [3] 0x10569d0 with the thresholds 0x52f96c0 and the global 0xc27a008;
+(0x115df10 / 0x115de80 on the component of weapon +0x5c8), [1] 0x1056430(input, button, ..) with the constants 0x53059a0 and 0x52f5cbc, [2] and [3] 0x10569d0 with the thresholds 0x52f96c0 and the global 0xc27a008;
 without a user or a button WeaponBase's 0x3734fa0 answers. The slot states (0x3676910 behind 0x3738420) and the fire mode definitions (0x3984880) are not read.
 
 ### The finder's stick tests (0x62c030 and under it; read, NOT ported)

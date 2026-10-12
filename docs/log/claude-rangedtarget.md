@@ -827,3 +827,87 @@ Seen and not this round's: Trevor stays in stationary_fire to the end of every s
 4 s after the last tap).
 The worker's choice stands for now and goes to the user as a question: under the one-hit rule a ped webbed down
 without a wall dies at the third tap (GTA has no knocked-out state).
+
+## 10-13 (tenth round, claude) The fire states' ends, the wall's inputs, the web impact's reaction
+
+Rebased on main 96929389a (clean). No game was started; nothing here was seen live. Layouts, addresses and the takes' frames: docs/re/web-shooter.md "Round ten of
+claude-rangedtarget". Done in part: items 2 and 3 are read further than they are ported; what is not done is named under each.
+
+### 1. "Trevor stays in stationary_fire": that is MSM2's
+dev/webshot-4 and -5 (state_enter, firing_enter / firing_exit): HeroStateStationaryFire has no end of its own. After the taps it is held until something else takes the hero:
+336, 341, 452 and 454 frames until the harness's stick (HeroStateRun on the stick's first frame or the next), 919 frames until a hit, with a second round of taps fired inside
+the same state. What ends by itself is the weapon's HeroWeaponStateFiring inside it: 39 frames after its last entry, in all seven chains, to HeroWeaponStateIdleReady; its
+firing-over time (+0x17c) is 0.1333 s. Hosted (72ea201ee), as take constants named STAND-IN (kGroundFiringSeconds, kGroundOverSeconds): the Firing state itself (0x146f900,
+0x1471710 and the fire animation's record its timers come from) is read in part and not ported. Before, the host's Firing ended only with the hero state and its over time was 0.
+webshooter_host: with no input the fire state is still held 580 frames after its entry (the takes: up to 454 and 919); with the stick pushed 240 frames in, `run` starts on the
+stick's frame (the takes: the same frame or the next). RB while running has no take: the host shows one frame of the fire state, then the run, and the shot still leaves.
+Not answered: how the hero looks in the held state after the Firing state ended (the takes have no video).
+
+### 2. The try-fire decision: two callees ported, not hosted
+WeaponGame's can-fire 0x1857a80 and charge test 0x1857c40 ported with an oracle (d1c7c85c1). NOT done: the input read 0x1859a30 (read, 141 instructions, its structure is in
+the notes), the slot states and the fire mode definitions, and therefore the hosting: when a shot fires is still "RB pressed while a charge is left". From the install: all six
+triggers are kSingleShotTap at 15 rounds per second on kInputFire.
+
+### 3. The wall's inputs
+- The finder 0x62c030 is read, not ported: three probe blocks, the low stick test 0x62bcb0 (kind 5) tried before the high one 0x62ba30 (kind 6), the feature writer 0x62b210. The
+  rule that matters live: **a wall the upper probe meets too is kind 6** (React_Webbed_ToWall / React_Webbed_Wall, pivot 1.25 up); kind 5 is a low obstacle with a flat top under
+  1.2 m or nothing above. The takes only have kind 5 (the same generator twice) and the host still always answers 5: on a tall wall such as the plaza's, MSM2 would not pin the
+  ped low. Not hosted because who fills the probe blocks is not read and no take shows a kind 6 stick (HostEnemies::webWall's note says its clips resolve empty under the takes'
+  tag); the plan in 5 asks for one.
+- What the host took from the read and the takes (c1b78dcf3): the wall check's reaction words are the ones the behavior held at the takes' two sticks (kind 8, special react 5,
+  a light type that allows the stick, delay 0, 0.083 s of the window left) instead of my guesses of round nine (kind 0xc); a wall's normal y is between -0.8 and 0.71 (the stick
+  tests' range; was |y| < 0.5). The takes confirm the host's ray height: the wall point is 1.002 m above the hunter's feet and 1.05 m from it.
+- The request builder 0x4bd5f0 and the react node's wall types in the nodegraph file: NOT done (the wall types the host uses are the take's, as above).
+- For claude-weblines: `HostWebShooter::WallStick` now carries `point` (the request's wall point: where the body's pivot is pinned, root + 1.0 for kind 5). MSM2's web patch
+  (BotStateWallStuck's late update, 0x16cd010) is centred on the bot root object's bound (its local centre +0x40 in world space, radius the largest extent times the scale), not
+  on the wall point: the net should centre on the pinned ped's own bound centre as posed.
+- `GtaWorld::webbed`'s second wall test is deleted in the same commit (the function only). Left for world.cpp's owner: in `GtaWorld::enemies` the hold's end still unfreezes the
+  ped and unblocks its events, which only that deleted branch needed.
+
+### 4. The webbed reaction without a wall
+MSM2 (the hunter's config and the takes): the effect's start sends the bot a StatusWebbedImpact event (special react 5), answered by AR_Knockback {React_ImpactWeb, Distance 1.5};
+StatusWebbedEffect is AR_WebStruggle; the effect requests React_Webbed_Partial on every webbed bot. Correction to round seven: the bot that "did nothing" away from a wall is of
+another type, whose graph gets no react event for webs at all; no take shows the hunter webbed away from a wall.
+Hosted (ac1025fb1): `MeleeGuests::webImpact` (HostEnemies): the react graph's DamageImpact run on a packet with that special react picks its knock-back node and the bot plays
+React_ImpactWeb with its root motion, in place of GTA's ragdoll; `ReactWorld::SpecialReact` answers the packet's entry instead of throwing. Under the one-hit rule the final blow
+is unchanged (at the effect's start; the ped is the bot's, so GTA's death comes when the reaction lets it go, 40 frames later). The bake needs nothing: react_impactweb is in it
+(every React_* class of the hunter's animsets already is). NOT hosted: React_Webbed_Partial (not a layer-0 class, so the bake's filter drops it and a name in ENEMY_CLASSES would
+not help), the struggle after the knock-back (with one_hit 0 the ped goes back to GTA standing when the reaction ends, no longer GTA's wrapped ragdoll), AR_WebBlanket on a prone
+ped, BotStateKnockback's Distance and impact direction (the clip's own root motion moves the ped: 1.17 m in the test), the web hits' own reactions before the effect (special
+react 3).
+
+### 5. A side by side of the web-to-wall
+No take is usable: dev/webshot-1 .. 5 were recorded without --video (session.json has none; 14 stills each), and none of the 30 takes that have a video taps RB. Plan, the one
+that produced both recorded sticks (the second step, the hunter 1.05 m in front of the generator at (-693.5, 2.2, -2368.8); the stick 53 frames after the step's first press):
+`harness/fight.py dev/webwall-1 --video --plan "rb*3,wait:5,rb*3,wait:5,rb*3,wait:5" --spec re/specs/gadgets/shot_target3.spec --spec re/specs/gadgets/shot_target2.spec
+--spec re/specs/gadgets/shot_target.spec --spec re/specs/gadgets/shot.spec --spec re/specs/enemyreact/health.spec --spec harness/hook/specs/testset/state.spec` (save
+peter_motorpool, the default); fight.log's `video=` of the second step plus about 0.9 s is the stick. A second take with a hunter in front of a tall wall would show what a kind 6
+stick is; a third with the hunter in the open would show its knock-back and struggle.
+
+### Tests and oracles (tools/capped.sh, ulimit -c 0)
+- webshooter_host: 36 checks, all ok. New or changed: the knock-back (the bot host takes the ped, the clip react_impactweb, z 6.00 -> 7.17, the ped back with GTA, dead under the
+  one-hit rule after three web impacts, alive with one_hit 0), the wall out of reach (knocked back short of it), the fire state's length without input, the run on the stick's frame.
+- state_weapon_game_oracle (0x1857a80, 0x1857c40): 1,000,000 cases, 4,000,000 checks, 0 mismatches (seed 5; can fire 475,603; the charge test passed 663,801 and compared the
+  charge in 790,833). Mutants at 300,000: 6 of 6 caught (37,476; 63,247; 35,375; 81,743; 31,104; 128,140).
+- Run after the last code change (ctest -j 2, 18 tests, all pass): webshooter_host, webstrike_host (57), ranged_target_host (40), enemy_host, airfire_host, webwhip_host,
+  webthrow_host, melee_manager_host, kick_host, finisher_press_host, takedown_press_host, melee_weblines_host, both botstate wall oracles, the two weapon oracles,
+  state_web_shooter_input_oracle, status_tracker_oracle. world.cpp, webshooter.cpp, enemy.cpp and ported.cpp pass the mingw compiler's syntax check with the head build's flags;
+  the plugin's cross build and the rest of ctest were not run (the machine's load was 8 .. 17 with the other workers).
+- No mutants of the host changes this round; the wall check's and the try-fire's oracles were not rerun at 1,000,000 (unchanged code; both pass in ctest).
+
+### Shared files touched
+enemy.cpp / enemy.h (one new method `webImpact`, `SpecialReact`'s answer), traversal.h (`MeleeGuests::webImpact`, default false), world.cpp (`GtaWorld::webbed` and the comment
+above it), tests/host/ped_world.h (`Script::stickFrom`), tests/state/CMakeLists.txt, msm2/weapon_web_shooter.h, docs/re/web-shooter.md.
+
+### What the lead should look at in GTA
+1. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 6`: at the third tap the ped is knocked back about a metre in MSM2's clip (0.67 s) instead of GTA's ragdoll, then falls
+   dead; `ped N: dead at` about 2.5 s (was 1.86: GTA's death now comes when the reaction ends). The status line's bot picks show the knock-back node.
+2. The same with `--survive`: the knock-back, then the ped stands again with GTA (no wrapped ragdoll any more); `ALIVE`.
+3. The plaza wall line (`--dist 8.6 --heading 100`): unchanged. With the ped 1.5 .. 2.5 m from a wall it is no longer frozen against it by the world: knock-back as 1.
+4. `--button RB --peds 0 --presses 4 --gap 0.7 --walk 1.0`: `stationary_fire` held through the 4 s wait is MSM2's; the hero states end with `run` starting on the walk's first frame.
+
+### What remains
+1. The weapon's states (HeroWeaponStateFiring / IdleReady: 0x146f900, 0x1471710 and the batches), the input read 0x1859a30, the slot states and fire modes: then the try-fire
+   decision can be hosted and the take constants of the firing state go.
+2. The finder's blocks and sweeps, then kind 6 on the bot host (BotStateWallStuck's port has its clips and pivot) and the builder 0x4bd5f0.
+3. The webbed struggle and React_Webbed_Partial (a partial layer the bake does not make), the web hits' own reactions, BotStateKnockback's motion.
