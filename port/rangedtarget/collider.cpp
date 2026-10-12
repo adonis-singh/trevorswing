@@ -20,6 +20,74 @@ sf Normalize(sf& x, sf& y, sf& z) {
 }
 }  // namespace
 
+void UpdateColliderFrame(uint8_t* c, Engine& e) {
+  constexpr uint32_t kClassA = 0xb25af40, kClassB = 0xb215be0, kClassC = 0xb1f8b70, kClassD = 0xae9da20;
+  const uint8_t* cache = rd<const uint8_t*>(c, 0x48);
+  const uint8_t* config = e.MoverConfigOf(rd<uint64_t>(cache, 0x80));
+  const uint64_t macro = rd<uint64_t>(cache, 0xa8), hero = rd<uint64_t>(c, 0x10);
+  const uint8_t* mover = rd<const uint8_t*>(cache, 0xf8);
+  const bool wall = e.MacroBits(macro, 0x10000), noOffset = e.MacroBits(macro, 0x4000);
+  const uint8_t* swing = e.SwingFrame(rd<uint64_t>(cache, 0x140));
+  const uint8_t* xf = e.ActorTransform(hero);
+  std::memcpy(c + 0x2b458, xf ? xf : e.DefaultTransform(), 0x40);
+  std::memcpy(c + 0x2b498, swing, 0x40);
+  std::memcpy(c + 0x2b4d8, e.CameraMatrix(rd<uint64_t>(cache, 0x108)), 0x40);
+  std::memcpy(c + 0x2b518, wall ? c + 0x2b478 : mover + 0x60c, 12);
+  wrf(c, 0x2b544, rdf(config, 0x70) * C(0x3f400000));  // DefaultBodySize.BodyRadius x 0.75 (.rdata 0x52f91cc)
+  uint8_t flags = uint8_t(((c[0x2b548] & ~0x10) | (e.MacroBits(macro, 0x40000) ? 0x10 : 0)) & 0xfe);
+  wr<uint64_t>(c, 0x2b530, 0);
+  wr<uint32_t>(c, 0x2b538, 0);
+  if (!noOffset) {  // the swing collider's position moves by the mover's offset (+0x4c), through the hero's matrix unless +0x89
+    sf ox = rdf(mover, 0x4c), oy = rdf(mover, 0x50), oz = rdf(mover, 0x54);
+    if (!mover[0x89]) {
+      const sf x = ox, y = oy, z = oz;
+      ox = (y * rdf(c, 0x2b468) + x * rdf(c, 0x2b458)) + z * rdf(c, 0x2b478);
+      oy = (x * rdf(c, 0x2b45c) + y * rdf(c, 0x2b46c)) + z * rdf(c, 0x2b47c);
+      oz = (x * rdf(c, 0x2b460) + y * rdf(c, 0x2b470)) + z * rdf(c, 0x2b480);
+    }
+    wrf(c, 0x2b4c8, ox + rdf(c, 0x2b4c8));
+    wrf(c, 0x2b4cc, oy + rdf(c, 0x2b4cc));
+    wrf(c, 0x2b4d0, oz + rdf(c, 0x2b4d0));
+    wr<uint32_t>(c, 0x2b4d4, 0x3f800000);
+  }
+  if (wall) {
+    flags |= 0x20;
+  } else {
+    flags &= 0xdf;
+    if (e.MacroBits(macro, 0x4000))
+      if (const uint64_t comp = e.FindComponent(hero, kClassA)) flags = uint8_t((flags & ~0x20) | ((e.ComponentData(comp, 0x4c)[0] & 1) << 5));
+  }
+  if (e.MacroBits(macro, 0x180000)) {
+    const uint64_t holder = e.FindComponent(hero, kClassB);
+    uint64_t other = 0;
+    bool marked = false;
+    if (holder) {
+      other = e.ResolveEntity(rd<uint64_t>(e.ComponentData(holder, 0x7c), 0));
+      if (other)
+        if (const uint64_t comp = e.FindComponent(other, kClassC)) marked = (e.ComponentData(comp, 0x78)[0] >> 7) & 1;
+    }
+    flags = marked ? uint8_t(flags | 2) : uint8_t(flags & 0xfd);
+    const bool held = other && e.FindComponent(other, kClassD);
+    flags = uint8_t((flags & 0xf7) | (held ? 8 : 0));
+    flags = uint8_t((flags & ~4) | ((flags & 2) ? 0 : 4));
+    std::memcpy(c + 0x2b524, holder ? e.ComponentData(holder, 0x58) : c + 0x2b478, 12);
+    flags = uint8_t((flags & 0xbf) | (((flags & 6) && !(flags & 8)) ? 0x40 : 0));
+    c[0x2b548] = flags;
+    return;
+  }
+  flags &= 0xf1;
+  if (!(c[0x2bbe8] & 2)) {
+    flags &= 0xbf;
+    std::memset(c + 0x2b524, 0, 12);
+  }
+  c[0x2b548] = flags;
+  if (const uint64_t perch = rd<uint64_t>(cache, 0x258))
+    if (const uint8_t* point = e.PerchPoint(perch)) {
+      std::memcpy(c + 0x2b530, point + 0x5c, 12);
+      c[0x2b548] |= 1;
+    }
+}
+
 void IssueDirectPath(const uint8_t* c, uint64_t request, const uint8_t* slot, uint8_t* check, float radiusIn, float startUp, float endUp, Engine& e) {
   const sf zero(0.0f), half = C(0x3f000000), defaultUp = C(0x3f99999a);  // .rdata 0x52f7df0, 0x52f995c (1.2)
   const sf radius = (sf(radiusIn) > zero ? sf(radiusIn) : rdf(c, 0x2b544)) * rdf(slot, 0x54);

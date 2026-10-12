@@ -209,6 +209,12 @@ struct Engine {
   virtual int32_t JointOfKind(uint64_t /*targetData*/, int32_t /*kind*/) { Unanswered(); }  // 0x36a8830
   virtual Vec3 JointPosition(const uint8_t* /*record*/) { Unanswered(); }                   // *0x5b4cf0(record, out): a joint record's world position
   virtual bool QueueVisibility(const uint8_t* /*view*/, const uint8_t* /*transform*/) { Unanswered(); }  // 0x2c86430(camera object + 0x1c78, transform): the count was asked for
+  // ---- the collider's cached frame (0x10d7950)
+  virtual const uint8_t* MoverConfigOf(uint64_t /*source*/) { Unanswered(); }   // 0x107dbf0([cache+0x80]): [[source +0x48] +0x3c0], the hero's HeroMoverConfig (DefaultBodySize at +0x60)
+  // [cache+0x140]: its vf 0x58 (0xf2ad20: the hero's transform, or the aim manager's override actor's, moved in three modes), then the 0x40 bytes at +0x2dcc.
+  virtual const uint8_t* SwingFrame(uint64_t /*object*/) { Unanswered(); }
+  virtual uint64_t ResolveEntity(uint64_t /*handle*/) { Unanswered(); }          // EntityHandle_Resolve 0x34d2d20 of the 8-byte handle
+  virtual const uint8_t* PerchPoint(uint64_t /*object*/) { Unanswered(); }       // 0x11486a0([cache+0x258]): a record (+0x5c a point) or null
   // ---- the collider's resolver (0x10d26e0, 0x10d6bd0)
   virtual uint32_t FrameCounter() { Unanswered(); }                                        // the global u32 at 0x14c10e6f4
   virtual int32_t CollHitCount(uint64_t /*result*/) { Unanswered(); }                      // 0x2bf18b0
@@ -293,6 +299,11 @@ uint64_t OpenColliderSlot(uint8_t* collider, uint32_t handle, uint32_t flags, in
 // 0x10e38c0: stage 6: for every candidate the collider request flags from its valid pick types (+0x21b0) and TargetData bits, opened through
 // OpenColliderSlot; the slot index (low 16 bits) goes to the candidate's +0x28.
 void RequestColliderSlots(uint8_t* processor, uint8_t* collider, Engine& engine);
+// 0x10d7950: the collider's cached frame for this update: +0x2b458 the hero's transform, +0x2b498 the swing collider's frame (Engine::SwingFrame) with its position moved by
+// the mover's offset (unless macro bit 0x4000), +0x2b4d8 the camera's matrix, +0x2b518 the hero's forward (macro bit 0x10000) or mover +0x60c, +0x2b524 the lean direction,
+// +0x2b530 the perch point, +0x2b544 the default sweep radius (HeroMoverConfig DefaultBodySize.BodyRadius x 0.75) and the flags +0x2b548 (bit 0 a perch point, 1 / 2 / 3 from
+// the held entity of macro bits 0x180000, 4 macro bit 0x40000, 5 the wall mode, 6 the lean).
+void UpdateColliderFrame(uint8_t* collider, Engine& engine);
 // 0x10d4340 HeroRangedTargetCollider::IssueDirectPath(request, entry, check, flags, radius, startUp, endUp): the sweep of one direct check (0x20 bytes: +0 the job's handle,
 // +4 / +0x10 its two points, +0x1c bit 0 pending, +0x1d the result) from the hero's side to the slot's target, issued through Engine::IssueSweep. The collider's cached frame
 // (0x10d7950 fills it) is read: +0x2b4a8 the up axis and +0x2b4c8 the position of the swing collider's matrix, +0x2b524 the camera's forward, +0x2b544 the default radius,

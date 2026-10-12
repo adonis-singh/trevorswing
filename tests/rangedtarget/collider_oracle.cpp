@@ -11,7 +11,10 @@
 // 0x10d3d60 (the second issue pass) for request bits 0x2000 / 0x8000 next to rt::IssueCameraChecks on the same images: the request's ignore test, add and remove (0x2bd7240,
 // 0x2bd6dd0, 0x2bd7490), the TargetData lookup, its joint of kind 5 (0x36a8830), the joint record (0x36a8730) and its position (0x5b4cf0), the camera object 0x2c97530 and the
 // visibility request 0x2c86430 are logging stubs.
-// Usage: rangedtarget_collider_oracle [cases] [seed]: a quarter of the cases each.
+// 0x10d7950 (the cached frame) next to rt::UpdateColliderFrame on the same images: the HeroPointerCache's objects are fakes with their own vtables (the macro state's vf
+// 0x60, the swing collider's vf 0x58, the camera manager's vf 0x80), the mover an image; 0x107dbf0, the component lookups 0x29bd860 / 0x29bea20, EntityHandle_Resolve
+// 0x34d2d20 and 0x11486a0 are logging stubs.
+// Usage: rangedtarget_collider_oracle [cases] [seed] [function]: a fifth of the cases each, or all of them for one function (0 .. 4 in the report's order).
 #include "rt_oracle.h"
 
 using namespace rtest;
@@ -20,12 +23,24 @@ using namespace msm2;
 namespace {
 
 constexpr uint32_t kSweepManagerGlobal = 0x9f57530, kSweepNameRva = 0x542d2c0;
-enum Call : uint32_t { kSweep = 1, kResult, kHitActor, kHitPos, kActor, kPos, kRay, kIgnores, kIgnore, kUnignore, kCamera, kTargetData, kJointKind, kJointRecord, kJointPos, kQueue };
+enum Call : uint32_t { kMacro = 100, kSwing, kCameraMatrix, kConfig, kFind, kResolve, kPerch };
+enum Call2 : uint32_t { kSweep = 1, kResult, kHitActor, kHitPos, kActor, kPos, kRay, kIgnores, kIgnore, kUnignore, kCamera, kTargetData, kJointKind, kJointRecord, kJointPos, kQueue };
 
 alignas(32) uint8_t g_collider[0x2bbf0];
 alignas(32) uint8_t g_pass[2][0x2bbf0];  // the issue pass's collider images
 alignas(16) uint8_t g_component[0x800];
 alignas(16) uint8_t g_camera[0x2000], g_targetData[0x40], g_jointRecord[0x40];
+// The cached frame's world.
+alignas(16) uint8_t g_cache[0x300], g_mover[0x780], g_config[0x100], g_swing[0x2e80], g_frameComp[4][0x100], g_perch[0x80];
+alignas(16) float g_cameraMatrix[16];
+uint64_t g_macroObject[1], g_swingVtable[16], g_macroVtable[16], g_cameraVtable[32], g_cameraObject[1];
+constexpr uint32_t kFrameClass[4] = {0xb25af40, 0xb215be0, 0xb1f8b70, 0xae9da20};
+struct FrameWorld {
+  bool macro[4];   // the masks 0x10000, 0x4000, 0x40000, 0x180000
+  bool comp[4];    // the components of kFrameClass (the first two on the hero, the others on the held entity)
+  bool other, perch;
+} gf;
+int MacroIndex(uint32_t mask) { return mask == 0x10000 ? 0 : mask == 0x4000 ? 1 : mask == 0x40000 ? 2 : mask == 0x180000 ? 3 : (std::abort(), 0); }
 uint32_t g_issued[2];  // jobs issued by each side in this case (a job's handle is the case's base handle + its number)
 long g_jobs;
 struct Side {
@@ -39,7 +54,7 @@ struct World {
   bool hasResult;
   int hitActor;             // -1 none, else an actor index
   int targetActor;          // -1: the slot's handle resolves to nothing
-  alignas(16) uint8_t actor[3][0x40];
+  alignas(16) uint8_t actor[3][0x100];
   alignas(16) float actorPos[3][4];
   alignas(16) float hitPos[4];
   alignas(16) uint8_t result[0x40];
@@ -139,6 +154,50 @@ MSABI const uint8_t* s_actor(const uint32_t* handle) {
   if (reinterpret_cast<const uint8_t*>(handle) != g_s[0].slot + 0xc) std::abort();
   return g.targetActor < 0 ? nullptr : g.actor[g.targetActor];
 }
+// The cached frame's callees.
+Log& FrameLog(int side) { return g_s[side].log; }
+bool FrameFind(int side, const void* actor, uint32_t cls) {
+  int i = -1;
+  for (int k = 0; k < 4; ++k)
+    if (kFrameClass[k] == cls) i = k;
+  if (i < 0 || actor != g.actor[i < 2 ? 0 : 1]) std::abort();
+  FrameLog(side).put(uint32_t(kFind)), FrameLog(side).put(uint32_t(i));
+  return gf.comp[i];
+}
+MSABI uint8_t s_macro(const uint64_t* self, uint32_t mask) {
+  if (self != g_macroObject) std::abort();
+  FrameLog(0).put(uint32_t(kMacro)), FrameLog(0).put(mask);
+  return gf.macro[MacroIndex(mask)];
+}
+MSABI void s_swingUpdate(const uint8_t* self) {
+  if (self != g_swing) std::abort();
+  FrameLog(0).put(uint32_t(kSwing));
+}
+MSABI const float* s_cameraMatrix(const uint64_t* self, void*) {
+  if (self != g_cameraObject) std::abort();
+  FrameLog(0).put(uint32_t(kCameraMatrix));
+  return g_cameraMatrix;
+}
+MSABI const uint8_t* s_config(uint64_t source) {
+  FrameLog(0).put(uint32_t(kConfig)), FrameLog(0).put(source);
+  return g_config;
+}
+MSABI const uint8_t* s_findFast(const uint8_t* p, const void* cls) {
+  const uint32_t rva = uint32_t(uint64_t(cls) - ts::Oracle::get().exe.base);
+  for (int k = 0; k < 4; ++k)
+    if (kFrameClass[k] == rva) return FrameFind(0, p - 0x80, rva) ? g_frameComp[k] : nullptr;
+  std::abort();
+}
+MSABI const uint8_t* s_findSlow(const uint8_t* p, const void* cls) { return s_findFast(p + 0x28, cls); }
+MSABI const uint8_t* s_resolve(const uint64_t* handle) {
+  FrameLog(0).put(uint32_t(kResolve)), FrameLog(0).put(*handle);
+  return gf.other ? g.actor[1] : nullptr;
+}
+MSABI const uint8_t* s_perch(const uint8_t* object) {
+  if (object != g_perch) std::abort();
+  FrameLog(0).put(uint32_t(kPerch));
+  return gf.perch ? g_perch : nullptr;
+}
 // The issue pass's engine objects.
 MSABI uint8_t* s_component(const uint8_t* handle) {
   if (handle == g_pass[0] + 0x50) return g_component;
@@ -169,6 +228,40 @@ struct PortEngine : rt::Engine {
   uint32_t IssueRay(uint64_t request, const Vec3& from, const Vec3& to) override {
     s.log.put(uint32_t(kRay)), s.log.put(g.manager), s.log.put(request), s.log.bytes(&from, 12), s.log.bytes(&to, 12), s.log.put(uint8_t(0)), s.log.put(uint8_t(2));
     return g.handleOut + g_issued[1]++;
+  }
+  bool MacroBits(uint64_t macro, uint32_t mask) override {
+    if (macro != uint64_t(g_macroObject)) std::abort();
+    s.log.put(uint32_t(kMacro)), s.log.put(mask);
+    return gf.macro[MacroIndex(mask)];
+  }
+  const uint8_t* SwingFrame(uint64_t object) override {
+    if (object != uint64_t(g_swing)) std::abort();
+    s.log.put(uint32_t(kSwing));
+    return g_swing + 0x2dcc;
+  }
+  const uint8_t* CameraMatrix(uint64_t camera) override {
+    if (camera != uint64_t(g_cameraObject)) std::abort();
+    s.log.put(uint32_t(kCameraMatrix));
+    return reinterpret_cast<const uint8_t*>(g_cameraMatrix);
+  }
+  const uint8_t* MoverConfigOf(uint64_t source) override {
+    s.log.put(uint32_t(kConfig)), s.log.put(source);
+    return g_config;
+  }
+  uint64_t FindComponent(uint64_t actor, uint32_t cls) override {
+    for (int k = 0; k < 4; ++k)
+      if (kFrameClass[k] == cls) return FrameFind(1, reinterpret_cast<const void*>(actor), cls) ? uint64_t(g_frameComp[k]) : 0;
+    std::abort();
+  }
+  const uint8_t* ComponentData(uint64_t component, uint32_t offset) override { return reinterpret_cast<const uint8_t*>(component) + offset; }
+  uint64_t ResolveEntity(uint64_t handle) override {
+    s.log.put(uint32_t(kResolve)), s.log.put(handle);
+    return gf.other ? uint64_t(g.actor[1]) : 0;
+  }
+  const uint8_t* PerchPoint(uint64_t object) override {
+    if (object != uint64_t(g_perch)) std::abort();
+    s.log.put(uint32_t(kPerch));
+    return gf.perch ? g_perch : nullptr;
   }
   bool RequestIgnores(uint64_t request, uint32_t entity) override {
     s.log.put(uint32_t(kIgnores)), s.log.put(uint32_t(request)), s.log.put(entity);
@@ -249,6 +342,7 @@ template <class T> void BothCheck(size_t off, T v) {
 int main(int argc, char** argv) {
   const long n = argc > 1 ? std::atol(argv[1]) : 1000000;
   Rng r(argc > 2 ? std::strtoull(argv[2], nullptr, 0) : 1);
+  const int only = argc > 3 ? std::atoi(argv[3]) : -1;  // one function for all the cases (its index in the report)
   ts::set_game_mxcsr();
   ts::Oracle& o = ts::Oracle::get();
   o.exe.patch_jump(0x2c00900, (const void*)&s_sweep);
@@ -274,6 +368,16 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x5b4cf0, (const void*)&s_jointPos);
   o.exe.patch_jump(0x2c86430, (const void*)&s_queue);
   const auto cameraPass = o.fn<MSABI void (*)(uint8_t*)>(0x10d3d60);
+  o.exe.patch_jump(0x107dbf0, (const void*)&s_config);
+  o.exe.patch_jump(0x29bd860, (const void*)&s_findFast);
+  o.exe.patch_jump(0x29bea20, (const void*)&s_findSlow);
+  o.exe.patch_jump(0x34d2d20, (const void*)&s_resolve);
+  o.exe.patch_jump(0x11486a0, (const void*)&s_perch);
+  const auto frame = o.fn<MSABI void (*)(uint8_t*)>(0x10d7950);
+  g_macroVtable[0x60 / 8] = uint64_t(&s_macro), g_macroObject[0] = uint64_t(g_macroVtable);
+  g_swingVtable[0x58 / 8] = uint64_t(&s_swingUpdate);
+  g_cameraVtable[0x80 / 8] = uint64_t(&s_cameraMatrix), g_cameraObject[0] = uint64_t(g_cameraVtable);
+  long frameWall = 0, frameHeld = 0, frameLean = 0, framePerch = 0;
   const auto pass = o.fn<MSABI void (*)(uint8_t*)>(0x10d2f80);
   for (size_t b = 0; b < sizeof g_pass[0]; b += 8) {
     const uint64_t v = r.next();
@@ -281,7 +385,7 @@ int main(int argc, char** argv) {
   }
   long passSlots = 0, passSweeps = 0, passCarried = 0;
   PortEngine engine;
-  Tally t[4] = {{"IssueDirectPath 0x10d4340"}, {"direct check test 0x10d6a70"}, {"issue pass 0x10d2f80 (bits 1 .. 0x20)"}, {"issue pass 0x10d3d60 (bits 0x2000, 0x8000)"}};
+  Tally t[5] = {{"IssueDirectPath 0x10d4340"}, {"direct check test 0x10d6a70"}, {"issue pass 0x10d2f80 (bits 1 .. 0x20)"}, {"issue pass 0x10d3d60 (bits 0x2000, 0x8000)"}, {"cached frame 0x10d7950"}};
   long cameraSlots = 0, cameraJobs = 0;
   for (size_t b = 0; b < sizeof g_collider; b += 8) put<uint64_t>(g_collider + b, r.next());
   long leaned = 0, defaultRadius = 0, set = 0, beyond = 0, noResult = 0, onTarget = 0;
@@ -292,8 +396,8 @@ int main(int argc, char** argv) {
     o.exe.ref<uint64_t>(kSweepManagerGlobal) = g.manager;
     g.handleOut = uint32_t(r.next());
     g_s[0].log.clear(), g_s[1].log.clear();
-    const int which = int(i % 4);
-    g.pass = which >= 2;
+    const int which = only >= 0 ? only : int(i % 5);
+    g.pass = which == 2 || which == 3;
     g.requestSeq = 0;
     g_issued[0] = g_issued[1] = 0;
     g_jobs = 0;
@@ -319,6 +423,41 @@ int main(int argc, char** argv) {
       defaultRadius += !(radius > 0.0f);
       issue(g_collider, request, g_s[0].slot, g_s[0].check, flags, radius, startUp, endUp);
       rt::IssueDirectPath(g_collider, request, g_s[1].slot, g_s[1].check, radius, startUp, endUp, engine);
+    } else if (which == 4) {
+      const auto both = [&](size_t off, auto v) { put(g_pass[0] + off, v), put(g_pass[1] + off, v); };
+      for (auto& b : g_mover) b = uint8_t(r.next());
+      for (size_t off : {0x4c, 0x50, 0x54, 0x60c, 0x610, 0x614}) put<float>(g_mover + off, r.f(-3.0f, 3.0f));
+      g_mover[0x89] = r.chance(50) ? 0 : uint8_t(r.next());
+      for (auto& b : g_config) b = uint8_t(r.next());
+      put<float>(g_config + 0x70, r.f(0.0f, 1.0f, 10));
+      for (size_t b = 0; b < sizeof g_swing; b += 8) put<uint64_t>(g_swing + b, r.next());
+      put64(g_swing, g_swingVtable);
+      for (int k = 0; k < 16; ++k) put<float>(g_swing + 0x2dcc + 4 * k, r.f(-60.0f, 60.0f)), g_cameraMatrix[k] = r.f(-60.0f, 60.0f);
+      for (auto& comp : g_frameComp)
+        for (auto& b : comp) b = uint8_t(r.next());
+      for (int a = 0; a < 2; ++a) {
+        for (auto& b : g.actor[a]) b = uint8_t(r.next());
+        for (int k = 0; k < 16; ++k) put<float>(g.transform[a] + 4 * k, r.f(-60.0f, 60.0f));
+        put<uint16_t>(g.actor[a] + 0x88, r.chance(50) ? 0 : uint16_t(1 + r.u(3)));
+      }
+      put64(g.actor[0], r.chance(90) ? g.transform[0] : nullptr);
+      for (bool& b : gf.macro) b = r.chance(40);
+      for (bool& b : gf.comp) b = r.chance(65);
+      gf.other = r.chance(75), gf.perch = r.chance(60);
+      for (auto& b : g_cache) b = uint8_t(r.next());
+      put64(g_cache + 0x80, reinterpret_cast<const void*>(r.next()));
+      put64(g_cache + 0xa8, g_macroObject), put64(g_cache + 0x108, g_cameraObject), put64(g_cache + 0x140, g_swing), put64(g_cache + 0xf8, g_mover);
+      put64(g_cache + 0x258, r.chance(70) ? g_perch : nullptr);
+      for (auto& b : g_perch) b = uint8_t(r.next());
+      both(size_t(0x48), uint64_t(g_cache));
+      both(size_t(0x10), uint64_t(g.actor[0]));
+      for (size_t off = 0x2b458; off < 0x2b54c; off += 4) both(off, r.f(-60.0f, 60.0f));
+      both(size_t(0x2b548), uint8_t(r.next()));
+      both(size_t(0x2bbe8), uint8_t(r.next()));
+      frame(g_pass[0]);
+      rt::UpdateColliderFrame(g_pass[1], engine);
+      const uint8_t flags = g_pass[0][0x2b548];
+      frameWall += (flags >> 5) & 1, frameHeld += (flags >> 3) & 1, frameLean += (flags >> 6) & 1, framePerch += flags & 1;
     } else if (which >= 2) {
       const auto both = [&](size_t off, auto v) { put(g_pass[0] + off, v), put(g_pass[1] + off, v); };
       const uint32_t frame = uint32_t(r.next());
@@ -420,9 +559,11 @@ int main(int argc, char** argv) {
   t[1].report();
   t[2].report();
   t[3].report();
+  t[4].report();
+  std::printf("  cached frame: %ld in the wall mode, %ld with a held entity, %ld with the lean, %ld with a perch point\n", frameWall, frameHeld, frameLean, framePerch);
   std::printf("  camera pass: %ld slots of the frame, %ld rays\n", cameraSlots, cameraJobs);
   std::printf("  issue pass: %ld slots of the frame, %ld sweeps and rays, %ld cases with more than one slot\n", passSlots, passSweeps, passCarried);
   std::printf("  issue: %ld with the camera lean, %ld with the default radius; test: %ld without a result, %ld hits on the target, %ld beyond it, %ld result bytes set\n", leaned,
               defaultRadius, noResult, onTarget, beyond, set);
-  return t[0].bad + t[1].bad + t[2].bad + t[3].bad ? 1 : 0;
+  return t[0].bad + t[1].bad + t[2].bad + t[3].bad + t[4].bad ? 1 : 0;
 }
