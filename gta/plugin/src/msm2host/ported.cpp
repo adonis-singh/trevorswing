@@ -799,11 +799,13 @@ public:
     }
 
     Output step(float dt, double inputDt, const Pad& pad, const Observed& obs, World& world) override {
-        // The knock-out slows GTA's world (SET_TIME_SCALE, which scales GET_FRAME_TIME), not the hero and his synced victim: their clocks run
-        // at real time (finisher_feel.h, STAND-IN: MSM2's own hero time scale is unknown). This frame's time carries the last step's scale
-        // (the threats' frame below takes it after the feel's update, the host sets it on GTA after the step).
+        // A clip's slow motion slows GTA's world (SET_TIME_SCALE, which scales GET_FRAME_TIME) and the hero with it: MSM2's hero clip runs on the
+        // scaled game time (dev/finisher-feel-2, Kill_v11: the clip's second TimeScaleStartEvent, at 1.440 s of the clip, comes 127 real frames after
+        // the first frame, 41 later than at real speed: what the first window stretched). So dt is the world's; only the time scale components
+        // (real-time durations) take the real frame time, this frame's time over the last step's scale (the threats' frame below takes the scale after
+        // the feel's update, the host sets it on GTA after the step).
         rawStepDt_ = dt;  // the world's (scaled) frame time, the anim camera's clip clock
-        dt /= std::max(feel_->scale(), 0.05f);
+        realStepDt_ = dt / std::max(feel_->scale(), 0.05f);
         const Mat4 previousActor = xf_;
         world_ = &world;
         cq_.world = &world;
@@ -848,8 +850,8 @@ public:
             const float heroTime = heroClip ? heroClip->duration * heroClip->phase : 0.0f;
             for (const uint32_t channel : wam_->takeTimeScaleClears()) feel_->cancel(channel);
             feel_->setKillMove(heroClip != nullptr && wam_->moveKills());
-            // dt: the real frame time (stepped above); the camera clip's clock is the scaled game time (animCam_.clipTime()).
-            threats_->setExternalTimeScale(feel_->frame(heroClip != nullptr, heroTime, animCam_.active(), animCam_.clipTime(), dt));
+            // The components count real time (realStepDt_); the hero clip's and the camera clip's clocks are the scaled game time.
+            threats_->setExternalTimeScale(feel_->frame(heroClip != nullptr, heroTime, animCam_.active(), animCam_.clipTime(), realStepDt_));
         }
         // The attack records' component batches (HeroDodgeManager's drain and attack blocks, HeroSpiderSenseManager).
         threats_->frame(now_, dt, uint32_t(frame_), pos_, xyz(tm().cam.r[3]),
@@ -1395,8 +1397,7 @@ private:
         if (!animCam_.active()) return;
         if (move_ != Move::MeleeSynced) animCam_.startBlendOut();
         const Mat4 anchor = animCameraAnchor(moved);
-        // The camera system's blends run on real time. The hero's dt here is GTA's scaled frame time over the knock-out's scale, which overshoots while GTA's
-        // own scale lags the model's (live: 3.5x for four frames, the blend in finished in 6 frames instead of 21); the wall clock is the real frame time.
+        // The camera system's blends run on real time: the wall clock.
         const auto now = std::chrono::steady_clock::now();
         float real = animCamLast_ ? std::chrono::duration<float>(now - *animCamLast_).count() : 1.0f / 60.0f;
         real = std::clamp(real, 1.0f / 240.0f, 0.1f);
@@ -7312,7 +7313,8 @@ private:
     std::vector<uint64_t> feelHeroAssets_;             // the hero clips feel_'s hero track holds the events of
     FinisherCameraClips camClips_;        // the camera clips of the hero clip a kill move plays (found in the install's path list)
     HostAnimCamera animCam_;              // the finisher's anim camera (anim_camera.h)
-    float rawStepDt_ = 1.0f / 60.0f;      // step()'s dt before the knock-out's division: the world's frame time
+    float rawStepDt_ = 1.0f / 60.0f;      // step()'s dt: the world's (scaled) frame time
+    float realStepDt_ = 1.0f / 60.0f;     // and the real frame time under it (dt over the time scale it carries)
     std::optional<std::chrono::steady_clock::time_point> animCamLast_;  // the anim camera's wall clock
     std::unique_ptr<HostWam> wam_;  // the hero's WAM components (picker, user, target picker, melee manager)
     MeleeRequest meleeReq_;         // HTM +0x168's last request (HeroStateMeleeAir or the swing kick)

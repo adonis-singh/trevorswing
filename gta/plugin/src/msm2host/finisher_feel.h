@@ -17,15 +17,13 @@
 // a stealth takedown runs (HeroStealthAttackManager +0x15a0 bit 0: not hosted), the Channel becomes 21 (kHeroMeleeKill); otherwise it stays 0
 // (kHeroMelee). The takes agree: Kill_v6, Kill_Heavy_v1, Kill_v11 (hero clips) and Kill_Air_To_Ground_v1 (camera clip) on 21. The filter is on
 // TimeScaleStartEvent only: an AnimCameraTimeScaleStartEvent keeps its prius' channel (Kill_v25: 0). A named channel is used as named.
+// THE CLOCKS: an event is compared with the clock of the clip that carries it, the hero clip's own time or the camera clip's; both run on the scaled game
+// time, on the host as in MSM2 (the second event of a move comes later in real frames by what the first window stretched: Kill_v11's at E+127).
 // STAND-INS, each named with what would settle it:
 //  - TimeScaleBasePrius runs as a Ramped component with blends of 0 (the exe's TimeScaleBase update was not read; the Base class defaults are TimeScale 1,
 //    Duration 1, 0x9fc4aa0). DurationUnits kAnimTime (the hero actor's anim scale, ActorScale) runs as game time: the host has no actor scale to give.
 //  - TimeScaleCancelEvent ends the running components of its channel with the component's release (scale 1 requested once); the handler 0x2daf360 was not read.
 //    AnimCameraTimeScaleCancelEvent (0xe536ff6d) is not hosted.
-//  - THE CLOCKS: an event is compared with the clock of the clip that carries it, the hero clip's own time or the camera clip's. MSM2's hero clip runs on
-//    the scaled game time (the second event of a move comes later in real frames by what the first window stretched), the host's hero runs at real speed
-//    (Ported::step divides the hero's dt by the scale, THE HERO stand-in), so the host's later events come earlier in real time than MSM2's. The camera
-//    clock is MSM2's (scaled).
 //  - ONE SYSTEM WITHOUT EVENTS. The channels' priorities and default types are zero, the system's events (channel start / stop, the audio smoothing)
 //    are not posted: the owner is absent (SystemEnv::HasOwner). The dodge's envelope stays HostThreats' and the smaller scale wins.
 //  - HeroAnimSetLocalTimeScaleEvent (0x85847721, the hero's own rate inside a move), hit pause and sound are not hosted.
