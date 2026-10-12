@@ -151,11 +151,12 @@ struct FakeGuests final : MeleeGuests {
     // The web throw's ped: the classes it was told in order, its matrices, its throw.
     std::vector<uint32_t> carryClasses;
     std::vector<Mat4> carryPlaces;
+    std::vector<float> carryPhases;
     int carryThrows = 0, carryAborts = 0;
     Vec3 carryDir{};
     void carryBegin(int, uint32_t cls) override { carryClasses.push_back(cls); }
     void carryClass(int, uint32_t cls) override { carryClasses.push_back(cls); }
-    void carryPlace(int, const Mat4& m) override { carryPlaces.push_back(m); }
+    void carryPlace(int, const Mat4& m, float phase) override { carryPlaces.push_back(m), carryPhases.push_back(phase); }
     void carryThrow(int, const Vec3& d) override { ++carryThrows, carryDir = d; }
     void carryAbort(int) override { ++carryAborts; }
     void moveStart(int, const msm2::melee::DamagePacket&, const uint8_t*) override {}
@@ -794,15 +795,32 @@ int main(int argc, char** argv) {
             check(near(guests.carryDir.x, 1.0f, 1e-4f), "thrown along the aim");
             check(int(guests.carryPlaces.size()) == r.t.releaseFrame - r.t.weaponFrame, "placed every frame from the hit test to the release");
             check(r.t.words[size_t(r.first(4))].spins == perk.spin.maxSpins, "the button held: MaxSpins loops");
-            // Its place: the web end (the chest kChest over the feet), facing the hero.
-            float worst = 0.0f;
+            // Where the web holds it: the web end itself (the bot host puts the ped's pelvis there), the forward toward the hero; with it the hero's clip phase, which
+            // goes 0 .. 1 over each clip and starts again with every spin loop. In the pull the hold is never farther out than the ped was (4.5 m).
+            float worst = 0.0f, facing = 1.0f, farthest = 0.0f, low = 1e9f, high = 0.0f;
+            int wraps = 0;
             for (int i = r.t.weaponFrame; i < r.t.releaseFrame; ++i) {
+                const size_t k = size_t(i - r.t.weaponFrame);
+                const Mat4& m = guests.carryPlaces[k];
+                farthest = std::max(farthest, hlen({m.r[3].x, 0.0f, m.r[3].z}));
+                wraps += k > 0 && r.t.words[size_t(i)].phase == 3 && r.t.words[size_t(i - 1)].phase == 3 && guests.carryPhases[k] < guests.carryPhases[k - 1] - 0.5f;
                 if (r.t.carryStage[size_t(i)] != uint8_t(WhipCarry::Stage::Carry)) continue;
-                const Mat4& m = guests.carryPlaces[size_t(i - r.t.weaponFrame)];
                 const Vec3 e = r.webEnd[size_t(i)];
-                worst = std::max(worst, std::fabs(m.r[3].x - e.x) + std::fabs(m.r[3].y + WhipCarry::kChest - e.y) + std::fabs(m.r[3].z - e.z));
+                worst = std::max(worst, std::fabs(m.r[3].x - e.x) + std::fabs(m.r[3].y - e.y) + std::fabs(m.r[3].z - e.z));
+                const float l = hlen({m.r[3].x, 0.0f, m.r[3].z});
+                facing = std::min(facing, -(m.r[2].x * m.r[3].x + m.r[2].z * m.r[3].z) / l);
+                low = std::min(low, m.r[3].y), high = std::max(high, m.r[3].y);
             }
-            check(worst < 1e-4f, "the carried ped's chest is on the web end");
+            std::printf("  the hold: on the web end within %.5f m, %.2f .. %.2f m over the hero's feet in the carry, at most %.2f m out, its forward . the direction to the hero >= %.3f; "
+                        "the phase starts again %d time(s) inside the spin\n", worst, low, high, farthest, facing, wraps);
+            check(worst < 1e-4f, "the web holds the carried ped at the web end");
+            check(facing > 0.999f, "the hold faces the hero");
+            check(farthest <= 4.5f + 0.95f, "the pull never takes the ped farther out than it stood");
+            check(low > 0.5f, "the hold is at the web end's height through the carry, not on the ground");
+            check(wraps == int(perk.spin.maxSpins) - 2, "the phase handed to the ped follows the hero's spin clip through its loops");
+            bool unit = true;
+            for (const float p : guests.carryPhases) unit = unit && p >= 0.0f && p <= 1.0f;
+            check(unit, "the phase is the hero's clip phase, 0 .. 1");
             check(w.takes == 0 && w.carryTakes == 0, "no weapon and no vehicle is taken");
         }
         // A hand-back with the vehicle on the web drops it.

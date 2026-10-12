@@ -5,8 +5,10 @@
 //   - Line: the web is on the target and it stays where it is (the state's line fire and its hold, phases 0 and 1);
 //   - Pull: from the hit test, over the state's own yank duration (+0x344), from where it was to its place on the web (an ease of ours);
 //   - Carry: its place on the web each frame: the pose's right web end seen from the hero, pushed out along that direction until the target's near side is kClear from
-//     him and up until its underside is kLift over his feet (a ped: the web end itself, its feet kChest under it). A tank or a helicopter therefore circles him at its
-//     half length plus kClear, a car at about 5 m, whatever the clip's own radius is;
+//     him and up until its underside is kLift over his feet. A tank or a helicopter therefore circles him at its half length plus kClear, a car at about 5 m, whatever
+//     the clip's own radius is. A ped: the web end itself, where the bot host puts its pelvis (MSM2's clip pair: the hunter's WebSling_Spin_Yank / _Spin are authored
+//     against the hero's clips of the same classes with the "sync" joints of a synced pair, and aligned by them the bot's pelvis lies on the hero's RT_webEnd within
+//     2 cm through both clips, the bot facing him: docs/re/web-yank.md "Round twelve"). During the pull a ped is never farther from him than where it was taken;
 //   - Thrown: the state's release (the throw clip's time past +0x348): HostWebWhip lets it go.
 // The world moves a vehicle to that place by velocity (World::carryMove), so what it meets on the way is hit by the world's physics; `turn` is the place's angular
 // speed about the hero, which the world gives the vehicle as its own spin (it keeps the same side to him). MSM2 space; no state beyond the stage.
@@ -21,9 +23,9 @@ namespace msm2host {
 struct WhipCarry {
     enum class Stage { None, Line, Pull, Carry, Thrown };
 
-    // OURS (the header's list): metres between the hero and the target's near side, the underside's height over his feet, a ped's chest over its feet, and the throw of a
-    // vehicle: m/s along the state's throw direction at a kinetic multiplier of 1 and the angle above the horizontal (CrossGame's old spin threw at 42 m/s with 7 m/s up).
-    static constexpr float kClear = 2.5f, kLift = 0.8f, kChest = 1.1f;
+    // OURS (the header's list): metres between the hero and the target's near side, the underside's height over his feet, and the throw of a vehicle: m/s along the
+    // state's throw direction at a kinetic multiplier of 1 and the angle above the horizontal (CrossGame's old spin threw at 42 m/s with 7 m/s up).
+    static constexpr float kClear = 2.5f, kLift = 0.8f;
     static constexpr float kThrowSpeed = 42.0f, kThrowPitch = 0.165f;
     static constexpr float kTurnMax = 12.0f;  // rad/s: the cap of the spin handed to the vehicle (a clip change can move the web end's bearing in one frame)
 
@@ -64,7 +66,7 @@ struct WhipCarry {
         const Vec3 o{in.hero.r[3].x, in.hero.r[3].y, in.hero.r[3].z};
         const Vec3 fwd{in.hero.r[2].x, 0.0f, in.hero.r[2].z};
         Vec3 d = in.webEnd ? Vec3{in.webEnd->r[3].x - o.x, in.webEnd->r[3].y - o.y, in.webEnd->r[3].z - o.z} : Vec3{fwd.x, 1.5f, fwd.z};
-        if (person) return {o.x + d.x, o.y + d.y - kChest, o.z + d.z};
+        if (person) return {o.x + d.x, o.y + d.y, o.z + d.z};
         const float lh = std::sqrt(d.x * d.x + d.z * d.z);
         const Vec3 dir = lh > 0.05f ? Vec3{d.x / lh, 0.0f, d.z / lh} : fwd;
         const float r = std::fmax(lh, half + kClear), y = std::fmax(d.y, halfHeight + kLift);
@@ -80,6 +82,11 @@ struct WhipCarry {
             const float s = in.pullTime > 1e-4f ? std::fmin(tPull / in.pullTime, 1.0f) : 1.0f;
             const float e = s * s * (3.0f - 2.0f * s);
             pos = start + (to - start) * e;
+            if (person) {  // the web end of the yank clip starts farther out than a near ped: it is pulled in only
+                const Vec3 o{in.hero.r[3].x, in.hero.r[3].y, in.hero.r[3].z};
+                const float far = std::hypot(start.x - o.x, start.z - o.z), now = std::hypot(pos.x - o.x, pos.z - o.z);
+                if (now > far && now > 1e-4f) pos = {o.x + (pos.x - o.x) * (far / now), pos.y, o.z + (pos.z - o.z) * (far / now)};
+            }
             if (s >= 1.0f && in.phase >= 3) stage = Stage::Carry;
         } else {
             pos = to;
@@ -92,8 +99,8 @@ struct WhipCarry {
         azimuth = a, hasAzimuth = true;
     }
 
-    // A carried ped's matrix: upright, facing the hero, its feet at the place.
-    Mat4 personMatrix(const Mat4& hero) const {
+    // Where the web holds a carried ped: the place, upright, the forward toward the hero.
+    Mat4 holdMatrix(const Mat4& hero) const {
         Vec3 f{hero.r[3].x - pos.x, 0.0f, hero.r[3].z - pos.z};
         const float l = std::sqrt(f.x * f.x + f.z * f.z);
         f = l > 1e-4f ? Vec3{f.x / l, 0.0f, f.z / l} : Vec3{0.0f, 0.0f, 1.0f};

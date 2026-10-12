@@ -220,12 +220,14 @@ struct MeleeGuests {
     virtual void weaponRelease(int /*ped*/) {}
     // The web throw of an unarmed ped (webwhip.h, kind 0x1d): the ped is the thing on the hero's web. carryBegin: the state's hit test reached it (MSM2: the reaction of
     // kind 0x1d, the react graph's BotReactAttachedToWebNodeDef, and a BotWebAttachedMarker with the hero's clip class): it is the host's from here and plays `cls`, the
-    // hero's clip class, on its own graph (the node's MatchSourceAnim); carryClass: the hero's clip class changed; carryPlace every frame: its matrix (feet). carryThrow:
+    // hero's clip class, on its own graph (the node's MatchSourceAnim); carryClass: the hero's clip class changed; carryPlace every frame: `hold`, where the web holds
+    // it (the position its pelvis is put at, as the clip pair has it; the forward toward the hero), and the hero's clip phase (0 .. 1), which its class of the same
+    // clip follows. carryThrow:
     // the throw's release, the node's OnThrowAway: flung along `dir` (horizontal, unit) as the react graph's fly back of that plug says, the move's final blow.
     // carryAbort: the state ended without its throw (the node's OnAbort): GTA takes the ped back.
     virtual void carryBegin(int /*ped*/, uint32_t /*cls*/) {}
     virtual void carryClass(int /*ped*/, uint32_t /*cls*/) {}
-    virtual void carryPlace(int /*ped*/, const Mat4& /*world*/) {}
+    virtual void carryPlace(int /*ped*/, const Mat4& /*hold*/, float /*phase*/) {}
     virtual void carryThrow(int /*ped*/, const Vec3& /*dir*/) {}
     virtual void carryAbort(int /*ped*/) {}
 };

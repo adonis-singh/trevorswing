@@ -58,6 +58,10 @@ public:
     // The instance's "sync" joint (crc32_name 0xbc899af4, 0x369cad0's joint for participants 0 and 1) at instance time
     // t, model space.
     Mat4 sync(const msm2::animgraph::Instance& in, float t) const;
+    // A joint of the instance's pose at instance time t (the joint's name crc), model space.
+    Mat4 joint(const msm2::animgraph::Instance& in, float t, uint32_t name) const;
+    // The current layer-0 instance is put at `phase` (0 .. 1) of its clip (a class that follows another actor's clip: the last advance's clock is replaced).
+    void setPhase(float phase);
     // RootMotion 0x28cbdd0 of the instance between instance times t0 and t1.
     msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0, float t1) const;
     // The first event of a payload type over the instance, its time; -1 without one.
@@ -95,11 +99,12 @@ public:
     void weaponHold(int ped) override;
     void weaponStrike(int ped, const Vec3& dir, float kinetic) override;
     void weaponRelease(int ped) override;
-    // The web throw (webwhip.h): the ped on the hero's web from the state's hit test (the react graph's BotReactAttachedToWebNodeDef), placed by the state every frame,
-    // flung at the release as the fly back of the node's OnThrowAway says (the final blow), or given back to GTA.
+    // The web throw (webwhip.h): the ped on the hero's web from the state's hit test (the react graph's BotReactAttachedToWebNodeDef), its pelvis where the state's web
+    // holds it every frame and its own class of the hero's clip at the hero's phase (MatchSourceAnim), flung at the release as the fly back of the node's OnThrowAway
+    // says (the final blow), or given back to GTA.
     void carryBegin(int ped, uint32_t cls) override;
     void carryClass(int ped, uint32_t cls) override;
-    void carryPlace(int ped, const Mat4& world) override;
+    void carryPlace(int ped, const Mat4& hold, float phase) override;
     void carryThrow(int ped, const Vec3& dir) override;
     void carryAbort(int ped) override;
     // A pause only this ped has (docs/re/hit-pause.md: the target's second pause in dev/hitpause-1 is a bot state's own Apply, BotStateWallFlop 0x894ab0, not hosted):

@@ -75,8 +75,14 @@ void BotGraph::advance(float dt) {
     fromStart_ = roots.fromStart;
 }
 
-Mat4 BotGraph::sync(const ag::Instance& in, float t) const {
-    return g_.InstancePose(in, t, a_.clips, a_.rig, nullptr).Joint(kSyncJoint);
+Mat4 BotGraph::sync(const ag::Instance& in, float t) const { return joint(in, t, kSyncJoint); }
+
+Mat4 BotGraph::joint(const ag::Instance& in, float t, uint32_t name) const {
+    return g_.InstancePose(in, t, a_.clips, a_.rig, nullptr).Joint(name);
+}
+
+void BotGraph::setPhase(float phase) {
+    if (g_.Current(0)) g_.SetLayerTime(0, phase * g_.LayerDuration(0));
 }
 
 ag::Graph::RootPose BotGraph::rootMotion(const ag::Instance& in, float t0, float t1) const {
@@ -157,6 +163,10 @@ struct HostEnemies::Bot {
     std::unique_ptr<BotGraph> preview;
     std::unique_ptr<GraphActor> previewActor;
     bool driven = false;  // Synced: the manager's placed transform is the bot's world (syncPlace), not the anchor formula
+    // Carried: where the web holds the bot (its pelvis; carryPlace), the hero's clip phase, and whether the bot plays its own class of the hero's clip (then at that phase).
+    Mat4 hold{};
+    float heroPhase = 0.0f;
+    bool matched = false;
     bool fight = false;  // an attack response: GTA's AI takes the ped back fighting the hero
     // The ped's HitPause (docs/re/hit-pause.md): the share its synced reaction asked the hero's pause for, applied (queuedShare) at the next frame's start when the hero's
     // own is, and counting down on the real frame time. While it runs the ped's clips and motion hold.
@@ -169,6 +179,9 @@ struct HostEnemies::Bot {
 namespace {
 const float kNoShake[3] = {0.0f, 0.0f, 0.0f};
 constexpr size_t kAttachedOnThrowAway = 0xa8;  // BotReactAttachedToWebNodeDef's OnThrowAway plug (data/re/reflect.tsv), its id at +8 as the synced node's plugs
+constexpr uint32_t kPelvisJoint = msm2::wam::Crc32Name("pelvis");  // where the hero's web holds a carried bot (carryPlace)
+static_assert(msm2::wam::Crc32Name("sync") == kSyncJoint);
+constexpr float kStandingPelvis = 0.95f;  // its height in the hunter's standing poses: a carried ped without a class to play is held there
 // The actor side of the ped's HitPause 0x342a450 is not hosted: the countdown and the remaining time are what the host reads.
 struct PedPauseEnv final : msm2::hitpause::Env {
     bool Disabled() override { return false; }
@@ -706,8 +719,9 @@ void HostEnemies::weaponRelease(int ped) {
 // WebSling_Spin_Yank and WebSling_Spin_Spin under the hero's hashes) and whose OnThrowAway leads to the fly back "YankedWhileWebbed" (FlightDriver
 // React_WebSling_Spin_Throw, 20 m/s at 5 degrees, gravity 12, drag 0.2).
 // Here: the node is looked up in the graph (not run from a DamageIncoming: the host's hero always "owns the skill"); the bot plays the hero's clip class on its own
-// graph when the graph and the bake have it (the bake of 2026-10-12 has neither WebSling_Spin_Yank nor WebSling_Spin_Spin for the hunter: until it does the bot
-// plays the graph's held pose React_Carry_Idle, our choice; without that either the ped keeps the pose it has); its place is HostWebWhip's (OURS: whipcarry.h); the throw is
+// graph when the graph and the bake have it, at the hero's clip phase (a bake without WebSling_Spin_Yank / WebSling_Spin_Spin for the hunter: the graph's held
+// pose React_Carry_Idle, our choice; without that either the ped keeps the pose it has); its pelvis is where HostWebWhip's web holds it, which is how the clip pair is
+// authored (aligned by their "sync" joints the bot's pelvis lies on the hero's RT_webEnd and the bot faces him: docs/re/web-yank.md "Round twelve"); the path of that point is HostWebWhip's (OURS: whipcarry.h); the throw is
 // the fly back's launch as GTA's ragdoll (STAND-IN as syncEnd's: BotStateFlung is not ported, so its flight driver does not play) and the hit's lethal damage.
 const msm2::wam::GraphNode* HostEnemies::attachedToWeb() const {
     for (const msm2::wam::GraphNode& n : reactData_.nodes)
@@ -729,6 +743,11 @@ void HostEnemies::carryBegin(int ped, uint32_t cls) {
     b->move = nullptr;
     b->vel = {};
     b->guestClass = 0;
+    b->matched = false;
+    b->airborne = true;
+    b->hold = b->world;
+    b->hold.r[3].y += kStandingPelvis;
+    b->heroPhase = 0.0f;
     b->phase = Bot::Phase::Carried;
     if (const msm2::wam::GraphNode* n = attachedToWeb()) {
         ++picks_[n->cls];
@@ -741,18 +760,32 @@ void HostEnemies::carryClass(int ped, uint32_t cls) {
     const auto it = bots_.find(ped);
     if (it == bots_.end() || it->second->phase != Bot::Phase::Carried) return;
     Bot& b = *it->second;
-    // The bot's own class of the hero's clip (MatchSourceAnim) when its graph and its bake have it; else (OURS: the choice) the graph's held pose React_Carry_Idle.
+    // The bot's own class of the hero's clip (MatchSourceAnim) when its graph and its bake have it: it follows the hero's phase from here. A hero clip the bot has no
+    // class of (his throw: the bot's React_WebSling_Spin_Throw is its fly back's flight driver) leaves the class it plays running on its own clock; a bot that plays
+    // none yet (a bake without the WebSling_Spin_* classes) takes the graph's held pose React_Carry_Idle (OURS: the choice).
     const auto playable = [&](uint32_t c) { return anim_.data->classes.count(c) && anim_.baked.all().count(c); };
     const uint32_t held = msm2::wam::Crc32Name("React_Carry_Idle");
-    const uint32_t use = playable(cls) ? cls : playable(held) ? held : 0;
+    b.matched = playable(cls);
+    const uint32_t use = b.matched ? cls : b.guestClass ? b.guestClass : playable(held) ? held : 0;
     if (!use || use == b.guestClass) return;
     b.guestClass = use;
     b.graph.request(use, -1.0f);
 }
 
-void HostEnemies::carryPlace(int ped, const Mat4& world) {
+void HostEnemies::carryPlace(int ped, const Mat4& hold, float phase) {
     const auto it = bots_.find(ped);
-    if (it != bots_.end() && it->second->phase == Bot::Phase::Carried) it->second->world = world;
+    if (it == bots_.end() || it->second->phase != Bot::Phase::Carried) return;
+    it->second->hold = hold;
+    it->second->heroPhase = phase;
+}
+
+// A carried bot's matrix: the hold's axes, its pelvis (model space, in the pose it shows) on the hold's point.
+static Mat4 CarriedWorld(const Mat4& hold, const Vec3& pelvis) {
+    Mat4 m = hold;
+    m.r[3].x -= pelvis.x * hold.r[0].x + pelvis.y * hold.r[1].x + pelvis.z * hold.r[2].x;
+    m.r[3].y -= pelvis.x * hold.r[0].y + pelvis.y * hold.r[1].y + pelvis.z * hold.r[2].y;
+    m.r[3].z -= pelvis.x * hold.r[0].z + pelvis.y * hold.r[1].z + pelvis.z * hold.r[2].z;
+    return m;
 }
 
 void HostEnemies::carryThrow(int ped, const Vec3& dir) {
@@ -900,6 +933,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         }
         // A ped on the web without a class to play (carryClass) is placed and keeps the pose it has.
         if (b.phase == Bot::Phase::Carried && !b.guestClass) {
+            b.world = CarriedWorld(b.hold, {0.0f, kStandingPelvis, 0.0f});
             w.placePed(b.ped, b.world);
             w.pedBotState(b.ped, true, BotTargetFlags(b));
             ++it;
@@ -919,6 +953,8 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         const float bdt = held ? 0.0f : dt;
         const bool heroClock = guest && hero.dt > 0.0f && (b.phase == Bot::Phase::Synced || b.phase == Bot::Phase::Managed);
         b.graph.advance(held ? 0.0f : heroClock ? hero.dt : dt);
+        // A carried bot's class of the hero's clip is at the hero's phase (MatchSourceAnim); the advance above runs its blend from the class before.
+        if (b.phase == Bot::Phase::Carried && b.matched) b.graph.setPhase(b.heroPhase);
         const ag::Instance* in = b.graph.current();
         // The manager samples a guest's clip on its bulk frames once the clip has played (GraphActor::markPlayed).
         if ((b.phase == Bot::Phase::Managed || b.driven) && b.actor && in) b.actor->markPlayed(*in);
@@ -989,6 +1025,9 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 }
                 break;
             }
+            case Bot::Phase::Carried:
+                b.world = CarriedWorld(b.hold, Pos(b.graph.joint(*in, in->Time(), kPelvisJoint)));
+                break;
             case Bot::Phase::KnockUp: {
                 // STAND-IN flight (see Bot): the rise to PeakHeight at TimeToPeak (constant deceleration), then the
                 // descent of DescendHeight over TimeToDescend, then a fall; the travel away from the hero over both.

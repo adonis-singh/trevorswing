@@ -60,6 +60,7 @@ constexpr uint32_t kThrowRecord = 0x1111a067;  // BotReactAttachedToWebNodeDef: 
 constexpr uint32_t kMeleeButton = 0x2221b6d3;  // kMelee: the perk's fast throw press (PerkOverride), not hosted
 constexpr uint32_t kSizeLarge = 2;          // MeleeInteractablePrius Size kLarge (enum 0x32b52f24), the MeleeInteractable's +0x80
 constexpr float kPi = 3.14159265f;
+constexpr float kPedHold = 0.95f;  // where the web takes a standing ped: its pelvis over its feet (the hunter's clips' standing pelvis height)
 // AllowHeroTransitionEvent and its AllowedTransitions field; the range events 0x14563e0 reads (AllowEarly, Lock, Unlock, AllowCombo transitions): as melee.cpp's window.
 constexpr uint32_t kAllowTransition = 0xad5d536a, kAllowedTransitions = 0x6b90827d;
 constexpr uint32_t kStopWebLine = 0x430d2232, kReleaseEvent = 0xa166aa82, kReleaseMarker = 0xb4549942;
@@ -316,7 +317,7 @@ struct HostWebWhip::Impl {
         if (carry.stage != WhipCarry::Stage::Line) return;
         wamAttached = true;
         tr.weaponFrame = tr.frames;
-        carry.attach(pedPos);
+        carry.attach(what == Target::Person ? Vec3{pedPos.x, pedPos.y + kPedHold, pedPos.z} : pedPos);
         if (what == Target::Object) f->world->carryTake(ped);
         else if (f->guests) f->guests->carryBegin(ped, carryClass = tr.classes.empty() ? 0 : tr.classes.back());
     }
@@ -368,7 +369,7 @@ struct HostWebWhip::Impl {
         }
         carry.step(in);
         if (what == Target::Object) f->world->carryMove(ped, carry.pos, f->dt, carry.turn);
-        else if (f->guests) f->guests->carryPlace(ped, carry.personMatrix(f->hero));
+        else if (f->guests) f->guests->carryPlace(ped, carry.holdMatrix(f->hero), g().LayerDuration(0) > 0.0f ? g().LayerTime(0) / g().LayerDuration(0) : 0.0f);
     }
     // The state ended (exit or a hand-back) with the target still on the web: a vehicle falls where it is, a ped goes back to GTA (the react node's OnAbort).
     void carryEnd() {
