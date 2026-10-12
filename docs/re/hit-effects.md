@@ -1,6 +1,7 @@
 # Hit effects: what MSM2 does at a melee impact besides the hit pause and the slow motion
 
-MSM2 1.131.0.0. Round one (claude-hitfx, 2026-10-12). Tags: **[exe]** read in the disassembly / Hex-Rays (RVAs), **[oracle]** run against the exe,
+MSM2 1.131.0.0. Rounds one and two (claude-hitfx, 2026-10-12 / 13; round two: the classes' real defaults, joint tracking and roll, the special impact
+sounds, the take's spec). Tags: **[exe]** read in the disassembly / Hex-Rays (RVAs), **[oracle]** run against the exe,
 **[install]** read in the install's data, **[take]** seen in a recording, **[host]** measured in a GTA session of the host, **[inferred]** concluded, not seen.
 The hit pause is docs/re/hit-pause.md, the slow motion docs/re/finisher-feel.md sections 16 to 18, the rumble's path from a Wwise event to the motors
 docs/re/rumble.md (branch claude-polish), the camera shake instances docs/re/camera-shake.md.
@@ -13,8 +14,8 @@ docs/re/rumble.md (branch claude-polish), the camera shake instances docs/re/cam
 | HeroMeleeVibrationEvent | 0xaf6f70 posts it to the hero with an ImpactLevel at every confirmed hit | every hit (level 1 to 3) | the level is computed (ported, oracle) and counted; **nothing answers the event** in the exe or the install (section 2), so nothing is driven by it |
 | lens kick | Camera2::CombatCameraHitEffects on the combat camera: a FOV offset armed at the move's start, blended in 0.0333 s after the impact, held, returned | every move with a target: -4 / -7.5 / -10 / -12.5 degrees by level, +5 for kPopUp / kComboEnder | ported (oracle), hosted on the follow camera's lens, checked on the take's wall combo to 0.15 degrees |
 | camera shake at the impact | 0xaf6870: only moves with WAMCameraProperties.ApplyCameraShake; the config by ImpactLevel or the payload's CameraShakeOverride | 7 of 82 nodes (ParryAttack x4, ComboWallThrash3 / 5 / 8); **no ground combo, no ender, no finisher shakes** | ported (oracle); the host spawns the level's config when the baked shake set has it (it does not yet: section 6) |
-| joint tracking and roll | the same component turns the camera after the hero's `cameraTarget` joint (yaw, pitch, roll) | 77 of 82 nodes enable it | **not ported** (0x9d43b0, 0x9d28e0, 0x9d3e00); its words are armed and damped only |
-| impact sounds | ApplySounds 0xaf6ac0 -> the victim's Conduits; the clip's SoundEvents | | unchanged; one gap found (AudioAttackType, section 7) |
+| joint tracking and roll | the same component turns the camera after the hero's `cameraTarget` joint: yaw about +Y, pitch about the camera's X row, a roll against the yaw's speed (section 5b) | 77 of 82 nodes enable it | ported (oracle), hosted on the rendered camera; the take's roll (0.6 to 0.85 degrees) is seen, not replayed: the take has no joint |
+| impact sounds | ApplySounds 0xaf6ac0 -> the victim's Conduits; the clip's SoundEvents | | the event now carries the clip's AudioAttackType: the launcher's, swing kick's, dive crash's and fast kick's own impact sounds (section 7) |
 
 ## 1. The impact's chain **[exe]**
 
@@ -143,9 +144,15 @@ JointTrackingResetGain (absent), JointTrackingResetRollGain -5, JointTrackingMin
 `ImpactLevelValues` and `RollNamedEntries` blocks are older members the class no longer has):
 - FOV entries: kImpact_Light **-4**, kImpact_Medium **-7.5**, kImpact_Heavy **-10**, kImpact_Extreme **-12.5**, kPopUp +5, kComboEnder +5, BlockBreaker +5,
   BlockBreakerAir +5, YankTowardsAutoAttack +10, ParryAttack +5, BackAttack +10, the RageCombo entries; none with custom blending.
-- FOVDefaultBlendTimes: RelativeStartTime 0.0333, BlendInDuration 0.0667, RelativeEndTime 0.5, BlendOutDuration absent = 0 (the classes' SetDefaults
-  0x1dcaaa0 / 0x1dcabc0 / 0x1dcabf0 set no number). FOVChangePhaseOut: PhaseOutTargetPercent 0.33, both distances absent = 0.
-- Joint entries: kImpact_Light yaw 0.7 pitch 1 roll 1 max roll 1.5; Medium 0.9 / 1.2 / 1.5; Heavy 1.2 / 1 / 2, 2.5; Extreme 1.8 / 1 / 2, 3; and named ones.
+- FOVDefaultBlendTimes: RelativeStartTime 0.0333, BlendInDuration 0.0667, RelativeEndTime 0.5; BlendOutDuration is not in the asset: the class default
+  **0.7**. FOVChangePhaseOut: PhaseOutTargetPercent 0.33; the distances are not in the asset: the defaults **4.5 m** (start) and **3.5 m** (full).
+- **Class defaults [exe]**: each class's SetDefaults is its vf10 (round one read vf12, which only clears names and arrays, and wrongly took every absent
+  number as 0). CameraHitEffectsFOVBlendTime 0x1dcb0c0: 0 / 0.1 / 0.6 / 0.7. CameraHitEffectsCameraDistancePhaseOut 0x1dcaf90: 4.5 / 3.5 / 0.15.
+  CameraHitEffectsFOVNamedEntry 0x1dcb110: FOVChange 0, no custom blending. CameraHitEffectsJointTrackingNamedEntry 0x1dcb190: yaw, pitch and roll scale
+  1, MaxRoll 2, TrackInCameraSpace and OverrideResetGainValues off, ResetGain -2.8, ResetRollGain -5. CameraHitEffectsConfig 0x1dcafd0:
+  JointTrackingMaxDegreesPerFrame 1.5 (asset 1000), YawSpeedToRoll 0.1, ResetGain -2.8, ResetRollGain -2.8 (asset -5), MinDistanceToCamera 3.5.
+- Joint entries: kImpact_Light yaw 0.7 pitch 1 roll 1 max roll 1.5; Medium 0.9 / 1.2 / 1.5 (max roll the default 2); Heavy 1.2 / 1 / 2, 2.5; Extreme 1.8 / 1 / 2, 3;
+  and named ones (WebYank_Direction overrides the reset gains: -1.5 / -5; two WebSling entries name TrackInCameraSpace false, the default).
 - `camera_follow_camera_hit_effects.config` has none of the reflected fields: **the follow camera has no kick**.
 - Peter's 82 WAM action nodes (data/gta/tuning/wam_peter.twam): OverrideImpactFOV on 40 (FOVLevel Light 8: ComboGround1, ComboWall1, ComboAir1, ..;
   Medium 15: ComboGround2 / 3, ComboWall2 / 3, the wall thrashes, ComboAir2 / 3; Heavy 8: the enders, BackAttack, AirSlamDown, SwingKick; Extreme 2;
@@ -159,18 +166,54 @@ JointTrackingResetGain (absent), JointTrackingResetRollGain -5, JointTrackingMin
   pause), the lens moves from 3986: 79.783, 79.233, 78.449, 77.774, 77.267, 76.907, 76.652, and stands at **76.652** (-3.348: Light's -4 not yet reached, the
   steps' ratio 0.71 = exp(-20 x 16.7 ms)) from the next start at 3992. Combo_Wall_2 (two impacts, 4008 and 4013): the lens moves from 4019 to **72.657** at 4029
   (-7.343, Medium's -7.5 not yet reached). Combo_Ground_3: from 4054 to **72.500** (-7.5) by 4072; from 4076 (the hero is hit) back to 80 at exp(-2 t).
-  The phase-out factor is 1 on all three: with the install's values (distances 0) the formula gives 0.33 at any positive distance, so the shown camera has
-  no CombatCameraMover or its +0x568 is not positive **[inferred]**.
+  The phase-out factor is 1 on all three. 0x9d36c0 phases a narrower lens out only when the camera's actor has a CombatCameraMover, and the hero camera's
+  mover in this take is a FollowCameraMover (its vf14 0x999a50, the hook nav_cam2, runs every frame of the fight): no phase-out **[inferred; the new
+  take's hfx_arm +0xfc settles it]**. With a CombatCameraMover the factor would be 1 beyond 4.5 m and 0.33 inside 3.5 m.
 - The three ground combos without a synced guest (Combo_Ground_1 hits at 3571, 4459, 5301; Combo_Ground_3 at 4518): **the lens stays at 80.00000**. The moves
   have FOVLevel Light / Medium, so the effects were not started: 0x103a570 starts them only for a move with a target **[inferred: the move's target list is
   not in the take]**; a custom camera context would cancel them too.
-- The camera's matrix (cam_cm +0x1c0) does not move at these hits (0.00 cm, roll 0): no shake, as the moves have no ApplyCameraShake.
+- cam_cm +0x1c0 is the manager's level yaw frame (its pitch is exactly 0 on every frame of the take), not the rendered camera: round one read "no roll, no
+  shake" from it. The rendered camera is the camera actor's matrix after FollowCameraMover vf14 (nav_cam2): section 5b. That these moves do not shake rests on
+  the install (no ApplyCameraShake), not on a matrix.
 
-**Oracle [oracle]**: 300,458 cases of 0x9d3570 with 0x9d36c0, 0x9d33b0 and 0x9d3420 (71,799 took a FOV entry, 11,930 of them phased out), 349,515 of 0x9d4930
-with 0x9d4060 and 0x9d3210 (FOV state 0 / 1 / 2 / 3 / other: 102,353 / 67,102 / 66,784 / 67,024 / 46,252; 28,632 resets) and the lens 0x9d3df0, 50,090 of
-0x9d3fe0: component images compared, 0 mismatches of 2,791,231 checks over the 1,000,000 cases. The two event objects' payload deserialization is not run
-(the stub constructors write the three fields the function reads). Three hand mutants, each killed at 300,000 cases: the blend-out's `age <= out` as `<` (864
-mismatches), the start accepting a NaN impact time (1,038), the vibration ignoring OverrideVibration (17,212).
+**Oracle [oracle]** (round two's run, tests/melee/hit_effects_oracle.cpp, 1,000,000 cases, 2,693,356 checks, 0 mismatches): 99,911 cases of 0xaf6f70 (46,972
+posted), 100,276 of 0xaf6870 (45,554 spawned), 199,852 of 0x9d3570 with 0x9d36c0, 0x9d33b0 and 0x9d3420 (47,641 took a FOV entry, 7,992 of them phased out),
+219,174 of 0x9d4930 with 0x9d4060 and 0x9d3210 (FOV state 0 / 1 / 2 / 3 / other: 64,137 / 42,012 / 41,873 / 41,764 / 29,388; 17,894 resets) and the lens
+0x9d3df0, 40,065 of 0x9d3fe0, 160,336 of 0x9d43b0 and 180,386 of 0x9d3e00 with 0x9d28e0, 0x311b050 and 0x311a840 (108,748 solved a step, 54,173 of them in
+camera space): component images and the turned matrix compared. A quarter of the tracking cases take any float (NaN, infinities, signed zeros). The two event
+objects' payload deserialization is not run (the stub constructors write the three fields the function reads). The static identity matrix 0xa019980 is
+written by the test: the file holds its first float only (the game's initializers fill it), which first showed as 135 false mismatches in 30,000 cases.
+Hand mutants, at 300,000 cases each. Round one, killed: the blend-out's `age <= out` as `<` (864 mismatches), the start accepting a NaN impact time (1,038),
+the vibration ignoring OverrideVibration (17,212). Round two: the solve's pull-back test `>=` as `>` killed (3), the roll target's clamp order killed
+(24,219), the sample's step threshold `> 0.01` as `>=` **survived** (no random step is exactly 0.01).
+
+## 5b. Joint tracking and roll **[exe, oracle, take]**
+
+- **Sample** 0x9d43b0(component), the component's pre-update: clears the step (+0xa0); without the clip record or with the joint state (+0xcc) 0 that is
+  all. Else: the hold flag +0xbc = the tracked actor's AnimController +0x48 bit 12; the joint `cameraTarget` (0x6fa4c3e9) in the hero's model space: its
+  matrix's translation by 0x2b15dc0, or the clip's own pose of it at the clip's time (0x28da300) when the record's +4 has bit 20 or 21 or the dword
+  0x9efc0e4 is 2; P = QuatToMat4(controller +0x5b4, position +0x5c4) x QuatToMat4(+0x5d4, +0x5e4) (0x311e5a0, 0x31151c0); sample (+0x88) = the joint
+  through P's rotation; the joint as read goes to +0x94. The first sample (+0xad 0) only becomes the last sample (+0x7c). Later ones: step (+0xa0) =
+  (sample - last) x InverseAffine(P)'s rotation (0x3117860), and +0xac is set when a component of the step is above 0.01.
+- **Solve** 0x9d28e0(component, dt, camera matrix), called by the turn: needs the camera node, dt > 0 and a pending step (+0xac, cleared). The joint and the
+  step go to the world through the tracked actor's matrix. With TrackInCameraSpace (+0xae): in the camera's frame, the camera first pulled back along its
+  Z row until the joint is `JointTrackingMinDistanceToCamera` ahead; yaw = the wrapped difference of Atan2(x, z) of the joint now and one step ago, pitch
+  that of their elevations (0x4c15d0). Without it (every entry of the install): in a level frame at the camera (0x311dec0 with +Y and the camera's Z row),
+  pulled back the same way; the step's part along +Y gives the pitch, the rest the yaw, both scaled by the frame's Y against the camera's Y row. Then
+  `limit = dt x JointTrackingMaxDegreesPerFrame x 0.5236`; +0xb4 (yaw) += clamp(yaw x YawScale, +-limit); +0xb8 (pitch) += clamp(pitch x PitchScale,
+  +-limit); and unless the hold flag is set, the roll +0x110 = ExpDecay(roll, clamp(-(that yaw / dt) x YawSpeedToRoll x RollScale, +-MaxRoll),
+  -|JointTrackingResetRollGain|, dt).
+- **Turn** 0x9d3e00(component, out, dt, camera matrix): the solve, then the camera's rotation rows turned by the yaw about +Y (0x311b050), by the pitch
+  about its own X row and by the roll about its own Z row (0x311a840: Rodrigues about the normalized axis); the translation is the camera's. Callers: the
+  hero camera's mover FollowCameraMover vf14 0x999a50 (the base mover's update, then the turn written to the camera actor: an overlay, the mover derives
+  the next frame's matrix from its own yaw and pitch), and 0x991060 / 0x99aae0.
+- Each update (section 5) pulls the yaw and pitch back toward 0 at the reset gain (+0xb0: the entry's with OverrideResetGainValues, else the config's
+  -2.8) and, once the move's tracking is off, the roll at its gain (+0x11c: the config's -5).
+- **The take [take]** dev/hitpause-1, nav_cam2 (the camera actor after 0x999a50): the roll goes 0 -> -0.22, -0.49, -0.635 degrees over 3984 .. 3992 (after
+  Combo_Wall_1's hit; it stands from the next move's start, when the joint state is set again and the roll's own damper does not run), -0.63 -> +0.72 over
+  4016 .. 4026 (Combo_Wall_2), +0.72 -> -0.85 over 4050 .. 4064 (Combo_Ground_3), then back to 0. The yaw and pitch the tracking adds cannot be told from
+  the camera's own motion there, and the take has neither the joint nor the component: no replay. The new take's hfx_track / hfx_solve / hfx_turn give one.
+- Not read: what the AnimController's two transforms at +0x5b4 / +0x5d4 are and what sets its +0x48 bit 12.
 
 ## 6. The camera shake **[exe, install]**
 
@@ -197,104 +240,49 @@ MeleeHitTakenEvent Conduit filters (pain); (d) nothing from the hit effect 0x340
 | stealth_kill_v1 .. v4 (takedowns) | the clip's SoundEvents | HERO_NV_*_FINISHER_MASTER, HAP_Melee_Takedown_Web_Yank / Web_Tension / Throw_* / SpinKick_*, Play_FOL_Enemy_Grabbed_*, the impact's three |
 
 MSM2's side of every row but the first rests on the install's Conduit and clips, not on a take: dev/claude_audio_combat has one unblocked hit.
-**One gap found, not fixed**: the event's `HeroAttackTypeName` is always 0 on the host (hero_audio.cpp), but 23 of Peter's clips name an `AudioAttackType`
-on the impact payload (UppercutLauncher 7: the KnockUp uppercuts; SwingKick 2; DiveCrash 3; FastKick 11: the wall attacks and iron arms). For those MSM2's
-Conduit plays `CHR_SPIH_Melee_Impact_Punch_Launcher` / `_Kick_SwingKick` / `_Punch_DiveCrash` / `_Kick_FastKick` instead of the generic impact, and the
-host plays the generic one. The fix needs the payload's nested `AudioAttackType.EnumValue` in the baked clip events (a graph data bake).
+**The gap round one found is closed**: 23 of Peter's clips name an `AudioAttackType` on the impact payload (UppercutLauncher 7: the KnockUp uppercuts; SwingKick
+2; DiveCrash 3; FastKick 11: the wall attacks and iron arms), and the event's `HeroAttackTypeName` (+0x144) is the crc32 of that value (ApplySounds copies
+the payload's +0xb4, the nested Dynamic_Enum_Value_Type.EnumValue's stored crc). For those MSM2's Conduit plays `CHR_SPIH_Melee_Impact_Punch_Launcher` /
+`_Kick_SwingKick` / `_Punch_DiveCrash` / `_Kick_FastKick` (with the haptic, without the pan switch) instead of the plain impact. The host sent 0; it now
+sends the value the baked clip events already hold (field 0xa7cf9ee5; anim/graph_data.py flattens nested payload objects), through
+`ImpactConduitEvent` (conduit.cpp). tests/host/impact_sound_host.cpp: 9 checks against the install's Conduits (plain punch and kick with their pan, the four
+named types, a killing uppercut).
 
 ## 8. The port and the host
 
 - port/melee/hit_effects.cpp (msm2/hit_effects.h): `ImpactVibration` (0xaf6f70), `ImpactShake` (0xaf6870), `MoveStart` (0x9d3570), `Start` (0x9d36c0),
-  `Fov` / `Joint` (0x9d33b0 / 0x9d3420), `Update` (0x9d4930), `FovUpdate` (0x9d4060), `Reset` (0x9d3210), `End` (0x9d3fe0), `Lens` (0x9d3df0).
+  `Fov` / `Joint` (0x9d33b0 / 0x9d3420), `Update` (0x9d4930), `FovUpdate` (0x9d4060), `Reset` (0x9d3210), `End` (0x9d3fe0), `Lens` (0x9d3df0), `Track`
+  (0x9d43b0), `Solve` (0x9d28e0), `Turn` (0x9d3e00), `TurnY` (0x311b050), `TurnAxis` (0x311a840); the config structs carry the class defaults.
 - gta/plugin/src/msm2host/hit_effects.h: `LoadHitEffectsConfig` (the install's config through assets::ConfigNode) and `HostHitFx` (the component image, its
   start, frame and lens). HostWam (wam.cpp) hands over `HitFxOp`s: the start at CombatCameraStart when a target resolves (with the clip's event), the end at
   CombatCameraMoveEnd, and per impact the vibration level and the shake level (the impact payload image now carries ImpactLevel, OverrideVibration and
-  VibrationLevel). Ported::frame updates the component, runs the ops, and adds the offset to the lens the camera shows (and the anim camera blends from).
-- tests/host/hit_effects_host.cpp: 26 checks: the install's numbers; a finisher over the press rig (the real HostWam and wam_peter.twam): the start on the
-  move's first frame, the lens untouched until 0.0333 s after the impact, Extreme's -12.5 degrees held, the damper bit for bit, the idle return, the
-  vibration level (the move's Light; the payload's override; None posts nothing), no shake; and **the take's wall combo**: 126 frames, the lens offset within
-  0.145 degrees of the take's on every frame, 0.005 at rest, lowest -7.500.
+  VibrationLevel). Ported::frame samples the cameraTarget joint of the hero's pose while a move tracks, updates the component, runs the ops, turns the
+  rendered camera's matrix, and adds the offset to the lens the camera shows (and the anim camera blends from).
+- tests/host/hit_effects_host.cpp: 34 checks: the install's numbers with the class defaults; a finisher over the press rig (the real HostWam and
+  wam_peter.twam): the start on the move's first frame, the lens untouched until 0.0333 s after the impact, Extreme's -12.5 degrees held, the damper bit for
+  bit, the idle return, the vibration level (the move's Light; the payload's override; None posts nothing), no shake; the tracking on a sliding joint (the
+  camera yaws 1.48 degrees after a joint 6 m ahead that moves 1/3 m sideways, rolls 0.54 degrees against it, no pitch, all back to 0 after the move); and
+  **the take's wall combo**: 126 frames, the lens offset within 0.145 degrees of the take's on every frame, 0.005 at rest, lowest -7.500.
 
 Stand-ins and what is ours (also in hit_effects.h):
-1. The host has no MSM2 combat camera: the kick is added to the hosted follow camera's lens (MSM2's follow camera has none; its combat camera's lens is 80).
-2. The phase-out is off (no CombatCameraMover distance), as the take's kicks show it.
+1. The base lens and matrix are the hosted follow camera's (MSM2's hero camera in a fight shows 80 degrees).
+2. The phase-out is off: no CombatCameraMover (section 5's take).
 3. No custom camera context cancels the kick.
 4. The clip record is the current instance of the class the move started with; MSM2 keeps the record while the instance lives.
-5. Of a clip with several impacts the last one's time and level are used (the take's Combo_Wall_2); 0x3256dd0's own order is not read.
+5. Of a clip with several impacts the last one's time and level are used (the take's Combo_Wall_2); 0x3256dd0 hands the search to 0x28d7820 / 0x2938e10
+   over the whole clip, whose pick among several is not read: the new take's hfx_arm +0xdc settles it.
 6. The vibration flag (mgr +0x1188 bit 5) is taken as set; the owner is the local hero.
-7. A payload's CameraShakeOverride is not spawned; the four level shakes are spawned only when the baked set (data/gta/tuning/camerashake.tcs) has them:
-   gta/plugin/tools/camera_shakes.py now bakes them, **the bake has not been run** (the lead's).
-8. Joint tracking, roll, the impact camera context (0xaf5510) and the hit events of 0xaf8640 are not ported.
-9. Nothing has run in a game.
+7. A payload's CameraShakeOverride is not spawned. The four level shakes are in the baked set since the lead's rebake (42 shakes).
+8. The tracked actor's AnimController transforms are taken as identity and its hold flag as clear; the turn is applied to the rendered camera only (MSM2
+   writes it to the camera actor, whose matrix the hero's controls read); the joint is the current frame's pose (which frame's pose the pre-update sees is
+   not known).
+9. The impact camera context (0xaf5510) and the hit events of 0xaf8640 are not ported.
+10. The joint tracking has not run in a game; the lens kick has (the lead's hfx-combo and hfx-whiff sessions of 2026-10-13).
 
 ## 9. The take to record
 
-Hooks (besides state_enter, hero_update, nav_hero, cam_cm 0x10665a0, cam_lens 0x29851a0, cc_start 0x103a570, cc_solve 0x36a25d0, cc_end 0x103b000, hp_apply
-0x342a450, ts_update, and video with sound):
-```
-hook hfx_move 9d3570            # the hit effects' move start: rdx the Camera, r8 the move
-  pre regs
-  pre comp rcx 0x120
-  post comp @rcx 0x120
-hook hfx_arm 9d36c0             # r8 fovLevel, r9 jointLevel, stack: rollLevel, the two entries, fromMove
-  pre regs
-  pre stk rsp+0x28 0x28
-  post regs
-  post comp @rcx 0x120
-hook hfx_update 9d4930          # xmm1 dt
-  max_calls_per_frame 4
-  pre regs
-  pre comp rcx 0x120
-  post comp @rcx 0x120
-hook hfx_event 3256dd0          # the clip event lookup: r8 the key (0x9ea2ec8c / 0x5c8c0ec0); which impact of a clip with two
-  max_calls_per_frame 16
-  pre regs
-  post regs
-  post ev @rax 0x10
-hook hfx_dist 994570            # the CombatCameraMover's distance (the phase-out)
-  max_calls_per_frame 4
-  pre regs
-  post regs
-hook hfx_track 9d43b0           # joint tracking (next round's port): the sample, the solve, the camera's turn
-  pre comp rcx 0x120
-  post comp @rcx 0x120
-hook hfx_solve 9d28e0
-  pre regs
-  pre comp rcx 0x120
-  post comp @rcx 0x120
-hook hfx_turn 9d3e00            # (component, out, dt, the camera matrix r9)
-  pre regs
-  pre cam r9 0x40
-  post out @rdx 0x40
-hook imp_vib af6f70             # the vibration event and the camera shake of an impact
-  pre regs
-  pre flags rcx+0x1188 2
-hook imp_shake af6870
-  pre regs
-  pre flags rcx+0x1188 2
-hook shake_spawn 3361a80        # r8 the config's asset id
-  pre regs
-hook actor_event 2a3eea0
-  pre args reg:rcx,rdx,r8 24
-hook cond_sound 29cc9a0
-  pre ev rdx 0x80
-  pre resp r8 0x160
-  pre name [r8+0x148] 64
-hook ak_post_event 4d5d620
-  pre args reg:rcx,rdx 16
-  pre objpos rdx 12
-hook ak_set_switch 4d642f0
-  pre args reg:rcx,rdx,r8 24
-hook rumble_send 2d2b370        # the motion sink's peaks, and the pad's motors (docs/re/rumble.md)
-  pre sink rcx 0x18
-  pre peaks [rcx+0x10] 16
-hook rumble_motor 31c12f0
-  pre args reg:rdx,r8,xmm3 32
-hook rumble_xinput 3222230
-  pre regs
-  pre user rcx+0x11c 4
-```
-fight.py plan, 60 fps, on hunters, each step with the hero within 1.5 m of a standing enemy so the move takes a target: `x@0.4*4,wait:3` three times (ground
-combo and ender with targets: the lens, the punch / kick rumble left and right), the same against a wall (the take's wall combo again), `x@0.4*1,wait:2` on an
-enemy with a sliver of health (the killing impact's haptics), a held X launcher and its air combo (UppercutLauncher's sound, the air combos'
-MeleeCameraTrackJointEvent), `finisher` twice (Kill_v11 and one with an anim camera: the lens through the blends), a takedown from stealth.
+The hooks are re/specs/enemyreact/hit_effects.spec (16 hooks; its header names the specs to record it with and the plan). No hot function is hooked: a first
+version with 0x3256dd0, 0x29bd7b0, 0x2b15dc0, 0x2b16f20 and 0x28da300 behind `callers` ranges and 0x2a3eea0 ran the fight at about 5 fps. What it settles:
+which moves start the effects and with which entry, impact time (+0xdc) and phase factor (+0xfc); the component per frame (hfx_update); the tracking's
+sample, solve and turn with the joint (+0x94), the sample after the AnimController's transforms (+0x88) and the hold flag (+0xbc); the impact's vibration
+and shake flags; the victim's Conduit sounds; the motors' levels at a hit. The rendered camera is nav_cam2 (fight.spec).

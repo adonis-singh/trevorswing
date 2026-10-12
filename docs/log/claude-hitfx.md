@@ -73,3 +73,48 @@ The worker's finding stands as the row's state: the host already rumbles at ever
 victim's Conduit), ordinary hits and finishers of Peter's base moves have no camera shake in MSM2; MSM2's motor levels
 at a melee hit are in no take. Open: the AudioAttackType of 23 clips (special impact sounds), joint tracking and roll
 of the hit effects, the take of docs/re/hit-effects.md section 9.
+
+## Round two (2026-10-13)
+
+**Asked**: the take's spec first; the AudioAttackType gap; joint tracking and roll with an oracle, hosted; if time, the phase-out and the two-impact clip.
+
+**Done**
+1. `re/specs/enemyreact/hit_effects.spec` (16 hooks; it merges with finisher_feel, hit_pause, health, focus and fight.spec: 182 hooks). My first version
+   hooked five hot functions behind `callers` ranges and every actor event's post; the lead's first take with it ran at about 5 fps and was thrown away. The
+   committed spec is the light one: the component's own pre / post dumps hold what those hooks were for (the impact time chosen +0xdc, the joint +0x94, the
+   sample after the controller's transforms +0x88, the hold flag +0xbc). 0x994570 (the CombatCameraMover's distance) is a 9-byte leaf and was never hooked:
+   the phase factor is the component's +0xfc.
+2. The special impact sounds: `HeroAttackTypeName` from the clip payload's AudioAttackType (docs/re/hit-effects.md section 7). The baked clip events
+   already hold the nested value, so nothing is read anew; the event builder moved from hero_audio.cpp into conduit.cpp (`ImpactConduitEvent`) so it can be
+   tested without the Wwise engine: tests/host/impact_sound_host.cpp, 9 checks against the install's Conduits. Checked on the install's clips with the
+   bake's own `payload_fields`; not checked on the TSAG files or in a game.
+3. Joint tracking and roll: `Track` (0x9d43b0), `Solve` (0x9d28e0), `Turn` (0x9d3e00), `TurnY` (0x311b050), `TurnAxis` (0x311a840) in
+   port/melee/hit_effects.cpp; in the oracle (1,000,000 cases, 2,693,356 checks, 0 mismatches, run once after two development runs of 30,000 and one of
+   60,000). Hosted in HostHitFx (track, turn) and Ported's camera frame.
+4. A wrong finding of round one, corrected: the config classes' SetDefaults is vf10, not vf12, and the defaults are not 0 (BlendOutDuration 0.7 s, the
+   phase-out's 4.5 / 3.5 m, reset gain -2.8, minimum distance 3.5 m, joint entries 1 / 1 / 1 / 2 degrees). The host loaded the asset with zeros for them:
+   its lens kick dropped to the slow decay after the hold where MSM2 blends out over 0.7 s. Found when the tracking's reset gain "0" made no sense (the
+   offsets would never return). The structs now carry the defaults and the loader keeps them for absent fields.
+5. A second wrong reading of round one, corrected: cam_cm +0x1c0 is a level yaw frame, not the rendered camera. The camera actor after
+   FollowCameraMover vf14 (nav_cam2) rolls 0.6 to 0.85 degrees in dev/hitpause-1's wall combo.
+
+**Numbers**
+- hit_effects_oracle: 1,000,000 cases, 0 mismatches. Mutants at 300,000 cases: the solve's pull-back `>=` as `>`: 3 mismatches (killed); the roll target's
+  clamp order: 24,219 (killed); the sample's threshold `> 0.01` as `>=`: 0 (**survived**: no random step is exactly 0.01).
+- The development runs' mismatches were mine, not the port's: a stub that checked the model pointer without the +0x5f rule (898 stub errors), and the
+  static identity matrix 0xa019980, which the file holds only the first float of (135 false mismatches of the turn in 30,000 cases; the port was right).
+- On the tree rebased on main cae7f1701 (TSAG0005): hit_effects_host 34 / 34, impact_sound_host 9 / 9, hit_pause_host 6, finisher_press_host 51,
+  takedown_press_host 96, melee_manager_host 59, the oracle again at 200,000 cases (539,052 checks, 0 mismatches). ported.cpp, wam.cpp, conduit.cpp and
+  hero_audio.cpp compile with the mingw toolchain (objects only; the plugin was not linked).
+
+**Edits in files other workers touch**
+- ported.cpp: the camera frame's hit-effects block (the joint sample, the turn of `cam_`): 6 lines. No change to wam.* this round.
+- conduit.h / conduit.cpp: `ImpactConduitEvent` and the payload enum tables (moved from hero_audio.cpp); hero_audio.cpp: `impactSound` calls it.
+
+**Not done, and why**
+- The tracking against a take: dev/hitpause-1 has the rendered camera but neither the joint nor the component. The new take has both.
+- What the AnimController's transforms at +0x5b4 / +0x5d4 and its flag +0x48 bit 12 are: not read; identity and clear on the host.
+- Which impact of a two-impact clip 0x9d36c0 uses: 0x3256dd0 runs the clip's events through 0x28d7820 / 0x2938e10; the pick is not read. The host keeps the
+  last (the take's Combo_Wall_2).
+- The phase-out: read (it needs a CombatCameraMover; the take's mover is a FollowCameraMover) but not proven: the new take's +0xfc.
+- Nothing of round two has run in a game.

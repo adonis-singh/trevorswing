@@ -3,7 +3,7 @@
 //   camerashake_meleeimpact_<level> configs or the payload's CameraShakeOverride);
 // - Camera2::CombatCameraHitEffects (ClassInfo 0xae768b0, 0x120 bytes, on the combat camera's actor): the lens kick. Start 0x9d3570 / 0x9d36c0 at the
 //   melee manager's CombatCameraStart, the per-frame update 0x9d4930 with the FOV state machine 0x9d4060, the reset 0x9d3210, the end 0x9d3fe0 and
-//   the lens 0x9d3df0. The joint tracking's solve (0x9d43b0, 0x9d28e0, 0x9d3e00) is not ported: its words are armed and damped only.
+//   the lens 0x9d3df0; joint tracking and roll: the sample 0x9d43b0, the solve 0x9d28e0 and the camera's turn 0x9d3e00.
 #pragma once
 #include <cstddef>
 #include <cstdint>

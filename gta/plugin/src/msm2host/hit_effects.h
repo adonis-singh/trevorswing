@@ -1,8 +1,8 @@
 // MSM2's camera reaction to a melee hit on the hosted camera: Camera2::CombatCameraHitEffects (port/melee/hit_effects.cpp, docs/re/hit-effects.md).
 // The component belongs to MSM2's combat camera; its lens offset (+0xe0) is added to that camera's lens each frame (0x990870: 0x9d3df0, 0x2983b20).
 // Hosted: the lens kick. The melee manager's CombatCameraStart arms it for a move with a target (the FOV entry of the move's FOVLevel, of its name, of its
-// kPopUp / kComboEnder tag, or of the clip's impact level; blend times and values from configs/camera/camera_combat_camera_hit_effects.config of the install),
-// the update runs on the hero clip's time, and the offset is added to the hosted camera's lens.
+// kPopUp / kComboEnder tag, or of the clip's impact level; blend times and values from configs/camera/camera_combat_camera_hit_effects.config of the install,
+// the class defaults for what the asset leaves out), the update runs on the hero clip's time, and the offset is added to the hosted camera's lens.
 // Hosted too: joint tracking and roll (the camera turns after the hero's cameraTarget joint while a move tracks: yaw about +Y, pitch about the camera's X row,
 // a roll against the yaw's speed), on the camera's rendered matrix.
 // STAND-INS:
