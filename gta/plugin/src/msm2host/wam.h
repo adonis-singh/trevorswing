@@ -188,11 +188,14 @@ public:
     const std::vector<RequestHit>& requestHits() const { return requestHits_; }
     uint32_t attackFailed() const { return attackFailed_; }
     void requestSent(const uint8_t* req, int32_t code, int32_t impact, const uint8_t* target);
-    // The hit pause of docs/re/hit-pause.md: the hero's and the hit ped's HitPause components (the countdown on the real frame time, set from the caller's
-    // clock each frame). Applied at an impact's confirmation; the clips' freeze is read by heroHitPaused() / pedHitPaused() (not yet wired to the clips).
+    // The hit pause of docs/re/hit-pause.md: the hero's HitPause component (the countdown on the real frame time, set from the caller's clock each frame) and the
+    // pending list of the targets his hits listed (0xaf64e0). The hero's anim holds while heroHitPaused(); guestMove tells whether the running move is a synced one with a
+    // guest (its impacts' pause is applied after the animation solve of the impact's frame, the confirmation arriving then; any other move's before it). The hit peds
+    // ask their share through the HitPauseShare interface (EnemyHero::share).
     void setRealDt(float realDt) { realDt_ = realDt; }
+    void setGuestMove(bool guest) { guestMove_ = guest; }
     bool heroHitPaused() const { return msm2::hitpause::IsPaused(heroPause_); }
-    bool pedHitPaused(int ped) const { return ped == pausedPed_ && msm2::hitpause::IsPaused(pedPause_); }
+    HitPauseShare* pauseShare() { return &share_; }
     bool impact(msm2::state::MeleeImpact* out);
     const uint8_t* impactComponent() const { return impact_ ? impact_->data() : nullptr; }
     // The melee manager's CombatCameraStart (0x103a570) of the move that started: its camera driver key (the move def's +0x394, else the variety's +0x14: the
@@ -272,9 +275,17 @@ private:
     bool delivering_ = false;  // inside deliverDamage (0x10b7ff0): its packets are the peds' hits
     double now_ = 0, inputNow_ = 0;
     float dt_ = 0, realDt_ = 0;
-    msm2::hitpause::Component heroPause_, pedPause_;  // 0x342a450's component of the hero and of the hit ped
-    int pausedPed_ = -1;
+    msm2::hitpause::Component heroPause_;  // 0x342a450's component of the hero
+    msm2::hitpause::Component stagedPause_;  // the pause of a synced impact, applied to heroPause_ at the start of the next frame
+    msm2::hitpause::Pending pausePending_;   // the manager's list of hit targets waiting for their share (mgr +0x118c)
+    bool guestMove_ = false;
+    uint32_t pauseStamp_ = 0;                // the frame counter 0xc10e6f4 the pending list stamps
     void hitPause(uint32_t impact, const Actor& target);
+    struct Share final : HitPauseShare {
+        explicit Share(HostWam& o) : o(o) {}
+        float take(int ped) override;
+        HostWam& o;
+    } share_{*this};
     std::vector<std::unique_ptr<Actor>> actors_;     // [0] the hero, then this frame's peds
     std::unordered_map<int, uint32_t> pedHandles_;   // a ped keeps its handle while it is listed
     std::unordered_map<int, msm2::wamuser::ComboTagTracker> pedTags_;  // the peds' WAMComboTagTrackers

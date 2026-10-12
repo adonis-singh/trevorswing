@@ -401,30 +401,46 @@ struct PauseEnv : msm2::hitpause::Env {
     void ActorDeactivate() override {}
     bool ActorActive() override { return true; }
     void FlagAnimController() override {}
-    void Shake(const float[3]) override {}
+    bool Shake(const float[3]) override { return false; }
     void ResetShake() override {}
     void Destroy() override {}
+    void PostUpdate() override {}
 };
 }  // namespace
 
-// The hit pause of impact i (0xaf64e0 with 0xaf7a10's target share): the impact payload's HitPauseDuration, else the move's (def +0x2bc, mgr +0x1174); the move's
-// SkipHitPauseOnNonBots / NonTargets (def +0x2c0 / +0x2c1; every GTA ped is a bot here, the move's own damage copy is not read) gate it; the hero and the hit
-// ped get Apply(dur, vec 0, freeze 0). STAND-IN: the target's share is taken as always asked (the confirmation message's +0x150 byte is not hosted).
+// The hit pause of impact i (0xaf64e0, docs/re/hit-pause.md): the impact payload's HitPauseDuration, else the move's (def +0x2bc, mgr +0x1174); the move's
+// SkipHitPauseOnNonBots / NonTargets (def +0x2c0 / +0x2c1; every GTA ped is a bot here, the move's own damage copy is not read) gate it; the hero gets
+// Apply(dur, vec 0, freeze 0) and the ped goes on the pending list for its share (take()). The take (dev/hitpause-1): a synced guest's impact applies after the
+// animation solve of its frame (the confirmation comes with the guest's join), a move without a guest applies before it: the first is staged to the next frame's start.
 void HostWam::hitPause(uint32_t impact, const Actor& target) {
     using namespace msm2::hitpause;
     const uint8_t* c = impact_->data();
     const wam::WamMove* m = wam::MoveOf(*sys_, Get<uint32_t>(c, 0x1160));
     const uint8_t* d = impactEnv_->ImpactData(impact);
     const float payload = d ? Get<float>(d, 0x38) : 0.0f;
-    const float dur = ImpactDuration(d ? &payload : nullptr, Get<float>(c, 0x1174));
-    if (!(dur > 0.0f)) return;
-    const bool isTarget = actorOf(Get<uint32_t>(c, 0x1154)) == reinterpret_cast<uint64_t>(&target);
-    if (m && !TargetAllowed(m->def[0x2c0] != 0, m->def[0x2c1] != 0, true, isTarget)) return;
+    ImpactInput in;
+    in.payload = d ? &payload : nullptr;
+    in.managerDuration = Get<float>(c, 0x1174);
+    in.hasTarget = true;
+    in.hasDamageProps = m != nullptr;
+    if (m) in.skipNonBots = m->def[0x2c0] != 0, in.skipNonTargets = m->def[0x2c1] != 0;
+    in.targetIsBot = true;  // every GTA ped is a bot here
+    in.targetInTargets = actorOf(Get<uint32_t>(c, 0x1154)) == reinterpret_cast<uint64_t>(&target);
+    in.targetHandle = pedHandle(target.ped);
+    in.stamp = pauseStamp_;
     PauseEnv env;
-    const float z[3] = {0, 0, 0};
-    Apply(heroPause_, dur, z, false, env);
-    Apply(pedPause_, dur, z, false, env);
-    pausedPed_ = target.ped;
+    ImpactPause(in, pausePending_, guestMove_ ? stagedPause_ : heroPause_, env);
+}
+
+// 0xaf6010 for a hit ped whose reaction starts: the hero's remaining pause (a staged one counts as applied), once, for a ped on the pending list. STAND-IN: no
+// HeroTargetHitPauseModifier (the component of the bot type's config is not hosted), so the share is the hero's remaining time.
+float HostWam::Share::take(int ped) {
+    using namespace msm2::hitpause;
+    float remaining = o.heroPause_.alive ? o.heroPause_.remaining : 0.0f;
+    if (o.stagedPause_.alive && o.stagedPause_.remaining > remaining) remaining = o.stagedPause_.remaining;
+    Component target;
+    PauseEnv env;
+    return TargetShare(o.pausePending_, o.pedHandle(ped), remaining, nullptr, &target, env) ? target.remaining : 0.0f;
 }
 
 void HostWam::impactWindow() {
@@ -1122,6 +1138,7 @@ struct HostWam::Melee final : ml::MeleeEnv {
     // 0x10b6d60: the hero's AnimImpactEventManager removed (0x29ba570) and added again for the move's anim.
     uint32_t AnimDamageStart(uint32_t clip) override {
         o.impact_.reset();
+        o.pausePending_ = {};
         namespace ai = msm2::animimpact;
         ai::MoveFacts f;
         const wam::WamMove* m = wam::MoveOf(*o.sys_, o.mgr_.move);
@@ -1142,6 +1159,7 @@ struct HostWam::Melee final : ml::MeleeEnv {
         }
         o.impact_ = std::make_unique<ai::Component>();
         o.impact_->Init(ai::AnimDamageInit(clip, o.mgr_.move, f), *o.impactEnv_);
+        o.pausePending_ = {};  // Init 0xaf44e0 clears the pending list (mgr +0x118c): each move has its own component
         return o.impactHandle_ = 0x600000u | (++o.impactSerial_ & 0xfffffu);
     }
     // 0x28a42c0(hero, WebLineEventManager): the component's handle; the owner's HostMeleeWebLines runs it (takeWebLineOps).
@@ -1209,6 +1227,7 @@ struct HostWam::Melee final : ml::MeleeEnv {
         }
         if (h != o.impactHandle_) throw std::logic_error("HostWam: 0x29bd730 of a component the host did not add");
         o.impact_.reset();
+        o.pausePending_ = {};
         o.impactHandle_ = 0;
     }
 };
@@ -1443,12 +1462,18 @@ void HostWam::frame(double inputNow, double now, float dt, std::vector<WorldPed>
 void HostWam::update() {
     // The AnimImpactEventManager batch 0xaf4b70 (dt * +0x18, 1), then HeroWAMUser's update hooks (dt * +0x18), its
     // update 0xfbade0 (the actor's dt), then the picker's 0xfcb280.
-    if (impact_) impact_->Update(dt_, *impactEnv_);
-    {  // HitPauseSystem 0x342a8a0: the countdown on the real frame time.
+    {  // HitPauseSystem 0x342a8a0 before the batch and the animation: the pause a synced impact's confirmation applied after the last solve, then the countdown on the
+       // real frame time (dev/hitpause-1: a tick comes before the frame's anim solve, an apply of the impact manager's update after it).
         PauseEnv env;
+        if (stagedPause_.alive) {
+            const float z[3] = {0, 0, 0};
+            msm2::hitpause::Apply(heroPause_, stagedPause_.remaining, z, false, env);
+            stagedPause_ = msm2::hitpause::Component{};
+        }
         if (heroPause_.alive) msm2::hitpause::Tick(heroPause_, realDt_, env);
-        if (pedPause_.alive) msm2::hitpause::Tick(pedPause_, realDt_, env);
+        ++pauseStamp_;
     }
+    if (impact_) impact_->Update(dt_, *impactEnv_);
     wu::PreUpdate(user_, *userHost_, dt_ * user_.timeScale);
     wu::LocationUpdate(user_, *userHost_, dt_ * user_.timeScale);
     wu::Update(user_, *userHost_, dt_);

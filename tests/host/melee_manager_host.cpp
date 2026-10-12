@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "enemy.h"
+#include "msm2/hit_pause.h"
 #include "msm2/wam_graph.h"
 #include "melee_manager.h"
 #include "mover.h"
@@ -372,6 +373,132 @@ std::vector<FinisherFrame> RunFinisher(FakeWorld& w, HostEnemies& enemies, Graph
         enemies.frame(w, now, kDt, eh);
         const Mat4& pm = w.ped[ped].m;
         out.push_back({fr, hero.r[3].x, hero.r[3].y, hero.r[3].z, pm.r[3].x, pm.r[3].y, pm.r[3].z, mgr.joined(0)});
+    }
+    mgr.end(&mf);
+    return out;
+}
+
+// The hit pause (docs/re/hit-pause.md) on the real manager and the bot host, in the order of HostWam::update / Ported / HostEnemies::frame: the pause system's staged apply and
+// tick, the hero's graph advanced with the frame's step (0 while his pause runs), the impact's confirmation after the solve (a synced guest's: staged to the next frame), the
+// manager, the bot host with the hero's paused flag and the share interface. heroPauseDur > 0: the hero's clip reaching `impact` fires the pause (ImpactPause); pedOnly > 0: the
+// ped alone gets this pause at frame pedFrame. tickDts: the real frame times of the ticks that follow, in order (the take's).
+struct PausedFrame {
+    float heroT, guestT;  // the manager's participants' clip times (+0x330)
+    bool held, joined;
+    Mat4 ped;
+};
+struct PauseTestEnv final : msm2::hitpause::Env {
+    bool Disabled() override { return false; }
+    bool ApplyNow() override { return true; }
+    void ActorActivate() override {}
+    void ActorDeactivate() override {}
+    bool ActorActive() override { return true; }
+    void FlagAnimController() override {}
+    bool Shake(const float[3]) override { return false; }
+    void ResetShake() override {}
+    void Destroy() override {}
+    void PostUpdate() override {}
+};
+std::vector<PausedFrame> RunPaused(FakeWorld& w, HostEnemies& enemies, GraphSwingAnim& swing, int ped, uint32_t heroClass, uint32_t guestClass, float impact, float heroPauseDur,
+                                   float pedOnly, int pedFrame, const std::vector<float>& tickDts, int* firedFrame) {
+    namespace hp = msm2::hitpause;
+    struct Share final : HitPauseShare {
+        hp::Component &hero, &staged;
+        hp::Pending& pending;
+        uint32_t handle;
+        Share(hp::Component& h, hp::Component& s, hp::Pending& p, uint32_t hd) : hero(h), staged(s), pending(p), handle(hd) {}
+        float take(int) override {
+            float remaining = hero.alive ? hero.remaining : 0.0f;
+            if (staged.alive && staged.remaining > remaining) remaining = staged.remaining;
+            hp::Component t;
+            PauseTestEnv env;
+            return hp::TargetShare(pending, handle, remaining, nullptr, &t, env) ? t.remaining : 0.0f;
+        }
+    };
+    hp::Component heroPause, staged;
+    hp::Pending pending;
+    Share share(heroPause, staged, pending, 0x77);
+    PauseTestEnv penv;
+    MeleeManager mgr;
+    Mat4 hero = At(0.0f, -0.65f);
+    w.ped[ped].m = At(0.0f, 0.0f, 3.14159265f);
+    EnemyHero eh;
+    eh.world = hero;
+    double now = 0.0;
+    enemies.frame(w, now += double(kDt), kDt, eh);  // the bot host's first frame
+    swing.heroGraph().Request(heroClass, -1.0f);
+    swing.frameStart(0.0f);
+    MeleeManager::Frame mf{hero, kDt, &swing, &enemies};
+    msm2::state::MeleeSyncedEngine::ManagerDesc d{};
+    d.animClass = heroClass;
+    d.f20 = 1, d.f24 = 2, d.f28 = 0, d.mode = 1, d.f30 = 0, d.f48 = 3;
+    d.guests[0] = 0x1234;
+    d.guestCount = 1;
+    d.guestAnim = guestClass;
+    mgr.create(mf, d, [&](uint32_t h) { return h == 0x1234 ? uint32_t(ped) : 0u; }, 0);
+    msm2::melee::DamagePacket packet;
+    packet.damager = 1;
+    packet.knockback = 1;
+    alignas(16) static uint8_t def[0x400] = {};
+    alignas(16) static uint8_t move[0x200] = {};
+    const uint8_t* defp = def;
+    std::memcpy(move + 0x90, &defp, 8);
+    enemies.moveStart(ped, packet, move);
+    std::vector<PausedFrame> out;
+    bool fired = false;
+    int sinceFired = 0;
+    *firedFrame = -1;
+    for (int fr = 0; fr < 200; ++fr) {
+        float dtReal = kDt;
+        if (fired) {  // the ticks of the frames after the impact's
+            if (size_t(sinceFired) < tickDts.size()) dtReal = tickDts[size_t(sinceFired)];
+            ++sinceFired;
+        } else if (pedOnly > 0.0f && fr >= pedFrame && size_t(fr - pedFrame) < tickDts.size()) {
+            dtReal = tickDts[size_t(fr - pedFrame)];  // the ped's own pause counts one frame ahead of the manager's view (HostEnemies::frame)
+        }
+        if (staged.alive) {
+            const float z[3] = {0, 0, 0};
+            hp::Apply(heroPause, staged.remaining, z, false, penv);
+            staged = hp::Component{};
+        }
+        if (heroPause.alive) hp::Tick(heroPause, dtReal, penv);
+        const bool held = hp::IsPaused(heroPause);
+        swing.frameStart(held ? 0.0f : kDt);
+        const msm2::animgraph::Instance* c = swing.heroGraph().Current(0);
+        if (c == nullptr || c->cls->hash() != heroClass) break;
+        if (!fired && heroPauseDur > 0.0f && c->Time() >= impact) {  // the confirmation, after this frame's solve: a synced guest's pause is staged
+            fired = true;
+            *firedFrame = fr;
+            hp::ImpactInput in;
+            in.payload = &heroPauseDur;
+            in.hasTarget = true;
+            in.targetIsBot = true;
+            in.targetHandle = 0x77;
+            hp::ImpactPause(in, pending, staged, penv);
+        }
+        eh.attack = true;
+        eh.time = c->Time();
+        eh.impact = impact;
+        eh.release = -1.0f;
+        eh.guestClass = guestClass;
+        eh.guests = {ped};
+        eh.world = hero;
+        eh.dt = kDt;
+        eh.realDt = dtReal;
+        eh.share = &share;
+        mf.hero = hero;
+        mgr.frame(mf);
+        Vec3 disp{}, face{};
+        mgr.motion(mf, &disp, &face);
+        hero.r[3].x += disp.x, hero.r[3].y += disp.y, hero.r[3].z += disp.z;
+        now += double(kDt);
+        if (pedOnly > 0.0f && fr == pedFrame) {
+            enemies.pause(ped, pedOnly);
+            *firedFrame = fr;
+        }
+        enemies.frame(w, now, kDt, eh);
+        const msm2::syncanim::SyncedAnimManager& sm = mgr.sync().manager();
+        out.push_back({sm.part[0].clipTime, sm.part[1].clipTime, held, mgr.joined(0), w.ped[ped].m});
     }
     mgr.end(&mf);
     return out;
@@ -806,6 +933,69 @@ int main(int argc, char** argv) {
             Check(farthest > 0.01f, "the modifier moves the anchor away from the guest locator");
             Check(destroyedAt >= 0, "the component is destroyed once its window has passed (initialised, clip time at the end)");
             mgr2.end(&mf2);
+        }
+
+        // ---- the hit pause (docs/re/hit-pause.md) against MSM2's take dev/hitpause-1 (tests/melee/hit_pause_replay reads the same rule off the recording): the combo hit at
+        // frame 3979 (hero clip class 0x477872ae, guest 0x72e19e06, impact 0.3 s, pause 0.068 s). The manager's clip times of both participants per frame:
+        //   frame        3976   3977   3978   3979   3980  3981  3982  3983  3984   3985   3986
+        //   hero         .2194  .2313  .2765  .3000  .3000 .3000 .3000 .3000 .3228  .3460  .3693
+        //   guest         -      -      -      -     .3000 .3000 .3000 .3000 .3228  .3460   -
+        // The clip stands still on the 4 frames after the impact's (the 4 ticks that leave time on the pause) and steps again on the 5th. The ped's own pause alone (3995, 0.0334 s,
+        // a bot state's Apply) holds the ped one frame (3996) while the hero's clip goes on stepping.
+        {
+            constexpr uint32_t kComboHero = 0x477872ae, kComboGuest = 0x72e19e06;
+            const float takeHero[] = {0.2194f, 0.2313f, 0.2765f, 0.3000f, 0.3000f, 0.3000f, 0.3000f, 0.3000f, 0.3228f, 0.3460f, 0.3693f};  // frames 3976 .. 3986
+            int takeImpact = -1, takeFrozen = 0;
+            for (int i = 1; i < 11; ++i) {
+                if (takeHero[i] == 0.3f && takeImpact < 0) takeImpact = i;
+                else if (takeHero[i] == takeHero[i - 1]) ++takeFrozen;
+            }
+            FakeWorld w2;
+            HostEnemies enemies2(argv[1], argv[2], argv[3]);
+            GraphSwingAnim swing2(argv[1], argv[2], "peter");
+            // the ticks of 3980 .. 3984: dt 0.0168 0.0166 0.0172 0.0165 0.0164 (hp_tick xmm1)
+            int fired = -1;
+            const std::vector<PausedFrame> run = RunPaused(w2, enemies2, swing2, 41, kComboHero, kComboGuest, 0.3f, 0.068f, 0.0f, 0, {0.0168f, 0.0166f, 0.0172f, 0.0165f, 0.0164f}, &fired);
+            Check(fired > 10 && size_t(fired + 6) < run.size(), "the combo hit's impact fires (frame " + std::to_string(fired) + ") and the move runs on");
+            if (verbose)
+                for (int i = std::max(0, fired - 2); i < fired + 9 && size_t(i) < run.size(); ++i)
+                    std::printf("  pause %3d hero %.4f guest %.4f held %d joined %d\n", i, run[size_t(i)].heroT, run[size_t(i)].guestT, int(run[size_t(i)].held), int(run[size_t(i)].joined));
+            if (fired > 10 && size_t(fired + 6) < run.size()) {
+                int heldFrames = 0, firstHeld = -1;
+                for (size_t i = 0; i < run.size(); ++i)
+                    if (run[i].held) ++heldFrames, firstHeld = firstHeld < 0 ? int(i) : firstHeld;
+                Check(heldFrames == takeFrozen && firstHeld == fired + (takeImpact + 1 - takeImpact), "the hero holds " + std::to_string(heldFrames) + " frames, the first the one after the impact's (the take: " + std::to_string(takeFrozen) + ", the next frame)");
+                bool still = true, guestStill = true, pedStill = true;
+                for (int k = 1; k <= takeFrozen; ++k) {
+                    still &= SameBits(&run[size_t(fired + k)].heroT, &run[size_t(fired)].heroT, 4);
+                    guestStill &= run[size_t(fired + k)].guestT == run[size_t(fired + 1)].guestT;
+                    pedStill &= SameBits(&run[size_t(fired + k)].ped, &run[size_t(fired + 1)].ped, sizeof(Mat4));
+                }
+                Check(still, "the hero's clip time stands still on exactly those frames (step 0)");
+                Check(guestStill && run[size_t(fired + 1)].guestT >= 0.0f, "so does the guest's, which the hero's pause holds as one clock");
+                Check(pedStill, "and the ped the manager places");
+                const PausedFrame &thaw = run[size_t(fired + takeFrozen + 1)], &last = run[size_t(fired + takeFrozen)];
+                Check(thaw.heroT > last.heroT && !thaw.held && thaw.guestT > last.guestT, "on the next frame both clocks step again");
+                const float before = run[size_t(fired)].heroT - run[size_t(fired - 1)].heroT, after = thaw.heroT - last.heroT;
+                std::printf("hit pause: host hero clip %.4f at the impact, step before %.4f, step after the pause %.4f; the take: 0.3000, 0.0235 and 0.0228\n", run[size_t(fired)].heroT, before, after);
+                Check(std::fabs(before - after) < 1e-5f, "the pause leaves the clip's rate alone: the step after it is the step before it");
+            }
+            // the ped's own pause alone: the take's 0.0334 s with its ticks 0.0169 and 0.0179 holds one frame (3996; 2 frames at a steady 60 Hz)
+            FakeWorld w4;
+            HostEnemies enemies4(argv[1], argv[2], argv[3]);
+            GraphSwingAnim swing4(argv[1], argv[2], "peter");
+            int at4 = -1;
+            const std::vector<PausedFrame> one = RunPaused(w4, enemies4, swing4, 43, kComboHero, kComboGuest, 0.3f, 0.0f, 0.0334f, 30, {0.0169f, 0.0179f}, &at4);
+            int stillFrames = 0;
+            bool heroSteps = true;
+            for (size_t i = 28; i + 1 < one.size() && i < 40; ++i) {
+                heroSteps &= one[i + 1].heroT > one[i].heroT;
+                stillFrames += one[i + 1].guestT == one[i].guestT && one[i].guestT >= 0.0f;
+            }
+            if (verbose)
+                for (size_t i = 28; i < 38 && i < one.size(); ++i) std::printf("  alone %3zu hero %.4f guest %.4f joined %d\n", i, one[i].heroT, one[i].guestT, int(one[i].joined));
+            Check(at4 == 30 && heroSteps, "the hero's clip steps on every frame around the ped's own pause");
+            Check(stillFrames == 1, "the ped's clip stands still for exactly one frame for 0.0334 s with the take's ticks 0.0169 and 0.0179 (counted: " + std::to_string(stillFrames) + ")");
         }
     } catch (const std::exception& e) {
         std::printf("FAIL  %s\n", e.what());

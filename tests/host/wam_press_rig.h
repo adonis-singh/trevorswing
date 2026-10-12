@@ -76,6 +76,8 @@ struct FakeHero final : WamHero {
     static constexpr uint32_t kClip = 0x60e0258e;
     static constexpr float kImpactTime = 1.3839424f, kNoTargetTime = 0.2500445f, kDuration = 1.8f;
     bool clipOn = false;
+    // The impact event's payload fields (name hash, raw value) beyond the class defaults, e.g. HitPauseDuration 0x04e7e2a7.
+    std::vector<std::pair<uint32_t, uint32_t>> impactData;
     msm2::animgraph::Instance clip{};
     uint32_t currentAnim() override { return clipOn ? 1 : 0; }
     uint32_t probeAnim(uint32_t) override { return clipOn ? 1 : 0; }
@@ -89,7 +91,7 @@ struct FakeHero final : WamHero {
     }
     std::vector<std::vector<std::pair<uint32_t, uint32_t>>> animEventData(uint32_t, uint32_t hash) override {
         using Data = std::vector<std::vector<std::pair<uint32_t, uint32_t>>>;
-        return clipOn && hash == msm2::animimpact::kImpactEvent ? Data{{}} : Data{};
+        return clipOn && hash == msm2::animimpact::kImpactEvent ? Data{impactData} : Data{};
     }
     const msm2::animgraph::Instance* currentOf(uint32_t) override { return clipOn ? &clip : nullptr; }
     bool macro(uint32_t) override { return false; }

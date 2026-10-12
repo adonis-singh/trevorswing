@@ -919,6 +919,7 @@ public:
             world.peds(pos_, kWamPedRadius, peds);
             wamPeds_ = uint32_t(peds.size());
             wam_->setRealDt(inputDt_);
+            wam_->setGuestMove(synced_.hasGuest());
             wam_->frame(inputNow_, now_, dt_, std::move(peds));
             wam_->update();
             tmInput();
@@ -1022,6 +1023,8 @@ public:
         o.meleeMove = meleeReq_.move;
         o.enemy = synced_.active() ? synced_.enemy(meleeFrameIn()) : EnemyHero{xf_};
         o.enemy.dt = dt;
+        o.enemy.realDt = inputDt_;
+        o.enemy.share = wam_->pauseShare();
         o.strike = synced_.active() && synced_.struck(meleeFrameIn());
         o.pickCalls = wam_->pickLog().calls;
         o.pickHalo = wam_->pickLog().halo;
@@ -1095,11 +1098,14 @@ private:
     // TransitionFall, Fall OnEnter with its clip request, the advances, Fall batch A, Jump Motion), so checks read
     // the clip clock before this frame's step. Runs before the frame's first motion, or after the checks when no
     // motion runs.
+    // The hero's HitPause holds his animation (dev/hitpause-1: the manager's clip time of the hero and his guest stands still on every solve while the pause runs, the
+    // advance with the frame's step 0 holds the clocks, the roots and the events), docs/re/hit-pause.md.
     void animAdvance() {
         if (animAdvanced_) return;
-        anim_.frameStart(dt_);
+        const bool held = wam_ && wam_->heroHitPaused();
+        anim_.frameStart(held ? 0.0f : dt_);
         animAdvanced_ = true;
-        eventsPending_ = true;
+        eventsPending_ = !held;
     }
 
     // A HeroRopeAttachEvent / HeroRopeReleaseEvent: AttachHand (enum 0x54a30759: kLeftHand 0, kRightHand 1, the iron

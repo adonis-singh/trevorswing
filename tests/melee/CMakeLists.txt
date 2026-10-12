@@ -30,3 +30,8 @@ add_test(NAME hit_pause_test COMMAND hit_pause_test)
 # (port/melee/hit_pause.cpp, docs/re/hit-pause.md) from Spider-Man2.exe vs the port (needs the game files).
 difftest(hit_pause_oracle hit_pause_oracle.cpp)
 target_link_libraries(hit_pause_oracle PRIVATE swingoracle)
+
+# Replay: the HitPause words on the hit pause take (re/specs/enemyreact/hit_pause.spec): Apply and Tick against the component images, the event posts and Ends in order.
+add_executable(hit_pause_replay hit_pause_replay.cpp)
+target_link_libraries(hit_pause_replay PRIVATE msm2port tsrec)
+add_test(NAME hit_pause_replay COMMAND hit_pause_replay ${TS_RECORDINGS_DIR} dev/hitpause-1)

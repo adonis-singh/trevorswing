@@ -91,6 +91,9 @@ public:
     SyncedActor* syncJoin(int ped) override;
     bool syncDriven(int ped) const override;
     void syncPreviewEnd(int ped) override;
+    // A pause only this ped has (docs/re/hit-pause.md: the target's second pause in dev/hitpause-1 is a bot state's own Apply, BotStateWallFlop 0x894ab0, not hosted):
+    // counted down from the next frame() on (call it before the frame whose advance the pause should hold); its clips and motion hold while it runs.
+    void pause(int ped, float duration);
     // The frame: every reacting bot's state machine, motion and pose, the GTA ped placed and posed; bots back on
     // their feet or dead go back to GTA.
     void frame(World& w, double now, float dt, const EnemyHero& hero);
