@@ -7,6 +7,7 @@ the pad set from the recording as it is written (closed loop, so the take does n
 Steps (each first walks to within its reach of the nearest target, facing it):
   x@G*N        N taps of X, G seconds apart (reach 1.6 m)       mash*N     N taps of X 0.1 s apart
   xalt@G*N     as x@G, the stick held toward the nearest and the second nearest target in turn (a new target per hit)
+  sneak@S      walk round behind the nearest target that has not noticed the hero, tap X (the stealth takedown), wait S seconds (6)
   xhold        X held 0.5 s (the launcher)                      y / yhold  Y tap (web strike) / held 1.5 s (yank), 8 m
   rb*N         N taps of RB 0.3 s apart (8 m)                   rbhold@S   RB held S (0.9) s (the charged shot), 8 m
   jumprb@K*N   N times: a jump (A), then K (2) taps of RB 0.3 s apart in the air (the air shot), 8 m
@@ -52,6 +53,8 @@ class Tail:
         # WAMTarget component address -> (frame, xyz, the actor's up y; 0 for a target that is neither kOnGround nor
         # kNearGround (+0x108 | +0x10c & 0x3000): the yard's mounted guns, which no attack takes)
         self.targets = {}
+        # the same key -> (the actor's forward x, z; whether the target is aware of the hero: kAwareOfHero, bit 21 of the same flag words)
+        self.facing = {}
         self.frame = 0
 
     def poll(self) -> None:
@@ -107,6 +110,8 @@ class Tail:
                     c = got["c"][1]
                     ground = (struct.unpack_from("<I", c, 0x108)[0] | struct.unpack_from("<I", c, 0x10c)[0]) & 0x3000
                     self.targets[got["c"][0]] = (self.frame, m[12:15], m[5] if ground else 0.0)
+                    flags = struct.unpack_from("<I", c, 0x108)[0] | struct.unpack_from("<I", c, 0x10c)[0]
+                    self.facing[got["c"][0]] = (m[8], m[10], bool(flags & 0x200000))
 
 
 def main() -> None:
@@ -239,6 +244,53 @@ def main() -> None:
         live()
         return False
 
+    def sneak(timeout: float = 45.0):
+        """Walk to 1.8 m behind the nearest standing target that is not aware of the hero and face it (the ground stealth takedown's place:
+        within 3.1 m, behind, docs/re/takedown.md). From the target's front the way goes round its side first. Returns the distance, or None."""
+        end, pick = time.time() + timeout, None
+        while time.time() < end:
+            tail.poll()
+            if not tail.hero or not tail.cam:
+                time.sleep(0.05)
+                continue
+            hx, hy, hz = tail.hero[12:15]
+            calm = {k: (x, z, tail.facing[k][0], tail.facing[k][1]) for k, (frame, (x, y, z), up) in tail.targets.items()
+                    if k in tail.facing and not tail.facing[k][2] and tail.frame - frame <= 30 and up >= 0.8 and abs(y - hy) <= 2.5
+                    and 0.3 <= math.hypot(x - hx, z - hz) <= 150}
+            if not calm:
+                live()
+                time.sleep(0.1)
+                continue
+            if pick not in calm:
+                pick = min(calm, key=lambda k: math.hypot(calm[k][0] - hx, calm[k][1] - hz))
+            x, z, fx, fz = calm[pick]
+            n = math.hypot(fx, fz) or 1.0
+            fx, fz = fx / n, fz / n
+            rx, rz = hx - x, hz - z  # the hero from the target
+            ahead, side = rx * fx + rz * fz, rx * -fz + rz * fx
+            if ahead > 0.0:  # in front of it: to a point 4 m off its side, the hero's side
+                k = 4.0 if side >= 0 else -4.0
+                gx, gz = x - fz * k - fx * 1.0, z + fx * k - fz * 1.0
+            elif abs(side) > 1.0 or -ahead > 3.5:  # behind, not lined up
+                gx, gz = x - fx * 2.8, z - fz * 2.8
+            else:
+                gx, gz = x - fx * 1.8, z - fz * 1.8
+            dx, dz = gx - hx, gz - hz
+            if ahead <= 0.0 and abs(side) <= 1.0 and math.hypot(dx, dz) < 0.45:
+                tx, tz = x - hx, z - hz
+                lx, ly = -(tx * tail.cam[0] + tz * tail.cam[2]), tx * tail.cam[8] + tz * tail.cam[10]
+                k = 32000 / max(math.hypot(lx, ly), 1e-6) * 0.3
+                live(lx=lx * k, ly=ly * k)  # a touch of stick: face it
+                time.sleep(0.12)
+                live()
+                return math.hypot(tx, tz)
+            lx, ly = -(dx * tail.cam[0] + dz * tail.cam[2]), dx * tail.cam[8] + dz * tail.cam[10]
+            k = 32000 / max(math.hypot(lx, ly), 1e-6) * (0.9 if math.hypot(dx, dz) > 3.0 else 0.5)
+            live(lx=lx * k, ly=ly * k)
+            time.sleep(0.03)
+        live()
+        return None
+
     def tap(buttons: int, hold: float = 0.06, rt: int = 0) -> None:
         live(buttons=buttons, rt=rt)
         time.sleep(hold)
@@ -270,6 +322,17 @@ def main() -> None:
                 tail.poll()
                 say(f"step {step} frame {tail.frame} video={time.time() - cap_t0:.2f} rounds={rounds}")
                 shot(f"fight{rounds}")
+                continue
+            if name == "sneak":
+                # the ground stealth takedown: X from behind a target that has not noticed the hero; arg: seconds to let the move play
+                d = sneak()
+                tail.poll()
+                say(f"step {step} frame {tail.frame} video={time.time() - cap_t0:.2f} behind={d}")
+                shot("sneak_a")
+                if d is not None:
+                    tap(B["X"])
+                time.sleep(float(arg or 6.0))
+                shot("sneak_b")
                 continue
             reach = {"x": 1.6, "xalt": 1.6, "mash": 1.6, "xhold": 1.6, "finisher": 3.0, "b": 3.0}.get(name, 8.0)
             ok = approach(reach)
