@@ -712,8 +712,12 @@ void Host::tick() {
     world_.beginFrame(obs.pos, 150.0f, p);
     // GTA's damage to the ped since the last frame (a lethal one handed him to GTA above) as MSM2's hit packet.
     if (const std::optional<GtaHit> hit = heroHits_.frame(p, world_)) {
-        // An attacker in MSM2's damage filter (a dodged attack's immunity): the hero's Health ignores it.
-        if (!last_.out.threats || !threats_.filtered(p, *hit, *last_.out.threats)) {
+        if (last_.out.heroInvulnerable) {
+            // A stealth takedown makes the hero invulnerable (HostWam::takedownActive, MSM2's takedown component): the damage GTA dealt is given
+            // back as the damage filter's is (GtaThreats::filtered); armour loss stays.
+            ENTITY::SET_ENTITY_HEALTH(p, ENTITY::GET_ENTITY_HEALTH(p) + hit->amount, 0, 0);
+        } else if (!last_.out.threats || !threats_.filtered(p, *hit, *last_.out.threats)) {
+            // (An attacker in MSM2's damage filter, a dodged attack's immunity, is ignored by the hero's Health: filtered.)
             const HeroHit h = heroHit(*hit, g(ENTITY::GET_ENTITY_COORDS(p, true)));
             trav_->hit(h);
             heroHitLog_.push_back({*hit, h, last_.out.state ? last_.out.state : "?"});

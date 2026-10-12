@@ -90,6 +90,8 @@ public:
     // The living and dead human peds on foot but the player within radius of center (MSM2 space), nearest first, as the WAM target
     // pick reads them (wam.h); a ped's ground / air time runs between calls.
     void peds(Vec3 center, float radius, std::vector<WorldPed>& out) override;
+    // Whether the ped has noticed the player (WorldPed::aware; OURS, GTA peds have no MSM2 awareness; one rule, the user may overrule it).
+    bool pedAwareOfHero(int ped, int player) const;
     // The living peds on foot but the player within radius of center (MSM2 space), as MSM2's avoid list query.
     void crowd(Vec3 center, float radius, std::vector<CrowdPed>& out) override;
     void enemies(Vec3 center, float radius, std::vector<WorldEnemy>& out) override;

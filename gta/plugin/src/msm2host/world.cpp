@@ -532,6 +532,17 @@ Vec3 GtaWorld::entityVelocity(int entity) {
     throw std::runtime_error("entity " + std::to_string(entity) + " has no volume this frame");
 }
 
+// OURS (docs/re/takedown.md section 4): MSM2 reads a bot's awareness (the awareness component's per-player mask or the bot's state byte
+// 3 / 4, WAMTarget::update 0xfde4b0) into WAMTarget's kAwareOfHero, which closes the stealth takedown (0xfd8450). GTA peds have neither,
+// so a ped is AWARE of the hero when GTA says it has noticed him: it is in combat with the player or fleeing, the hero hit it (or MSM2's
+// reactions drive it), or it has a clear line of sight to him inside its own view (GTA's native, no cone of ours). Otherwise it is
+// unaware, and a tap from behind within 3.1 m is the stealth kill. This function is the only place the rule lives.
+bool GtaWorld::pedAwareOfHero(int ped, int player) const {
+    if (PED::IS_PED_IN_COMBAT(ped, player) || PED::IS_PED_FLEEING(ped)) return true;
+    if (struck_.count(ped) || taken_.count(ped) || doomed_.count(ped)) return true;
+    return ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY_IN_FRONT(ped, player);
+}
+
 void GtaWorld::peds(Vec3 center, float radius, std::vector<WorldPed>& out) {
     out.clear();
     const Ped player = PLAYER::PLAYER_PED_ID();
@@ -579,6 +590,7 @@ void GtaWorld::peds(Vec3 center, float radius, std::vector<WorldPed>& out) {
         const GVec a = toGta(center + Vec3{0.0f, 1.2f, 0.0f}), b = toGta(pos + Vec3{0.0f, 1.2f, 0.0f});
         const LosHit h = los(a, b, 1 | 16, player);
         p.visible = !h.any || h.entity == e;
+        p.aware = pedAwareOfHero(e, player);
         out.push_back(p);
     }
     pedGround_ = std::move(ground);

@@ -93,10 +93,11 @@ constexpr float kFocusBar0 = 10.38f;
 // MoverManager; a HitReactGame; no exclude, awareness, on-ground or knock-up component; combo tags bit 20 (+0x48).
 // WAMTarget state flags: kOnGround | kNearGround 0x3000 standing, kInAir 0x800 off the ground, kFlung 0x80 thrown
 // (ragdolled in the air), kHitReact 0x40 in a hit reaction (ragdolled on the ground), kProneOnGround 4 lying,
-// kActiveFinisherVulnerable 0x40000 always, kAwareOfHero 0x200000 always: every GTA ped is an enemy fighting the hero
-// (the user's decision), so no ped is stealthable (WAMIsTargetStealthableNode 0xfd8450) and X never picks the ground
-// stealth takedowns StealthKill / StealthKillFront. Those actions have no HeroStateType (def +0x258 null in the asset),
-// which TM +0x168 0x1108c30 dereferences (1108e52), so MSM2 starts them outside it; that route is not hosted.
+// kActiveFinisherVulnerable 0x40000 always, kAwareOfHero 0x200000 when the ped has noticed the hero (WorldPed::aware,
+// GtaWorld::pedAwareOfHero: OURS, GTA peds have no MSM2 awareness). Every ped is still an enemy the hero can attack (the user's
+// decision); an unaware one is stealthable (WAMIsTargetStealthableNode 0xfd8450), so X from behind within 3.1 m picks the ground
+// stealth takedown StealthKill. Its action has no authored HeroStateType: MSM2's default-constructed Synced one (the stand-in loop
+// in the constructor).
 constexpr uint32_t kPedTargetTypes = 0x840002;
 constexpr size_t kStateTypeSize = 0x100;  // a WAMHeroStateType_Synced object is 0xd8 bytes
 constexpr float kPedBoundsStanding = 0.88f, kPedBoundsDown = 0.22f;  // bounds centre above the feet
@@ -117,7 +118,8 @@ wt::Range rangeAt(const std::vector<uint8_t>& c, size_t off) {
 }  // namespace
 
 uint32_t PedTargetFlags(const WorldPed& p) {
-    uint32_t f = 0x40000 | 0x200000 | p.botFlags;
+    uint32_t f = 0x40000 | p.botFlags;
+    if (p.aware) f |= 0x200000;  // kAwareOfHero (MSM2's 0xfde4b0 writes it from the bot's awareness)
     if (p.inAir) {
         f |= 0x800;
         if (p.heightAbove <= 1.0f) f |= 0x1000;
@@ -1030,9 +1032,20 @@ struct HostWam::Melee final : ml::MeleeEnv {
         s.finisherByte = ml::Move{reinterpret_cast<const uint8_t*>(m)}.damage()[ml::kDpKillsTarget];
         wu::MoveStarted(o.user_, s, *o.userHost_);
     }
-    // 0x10f87d0([cache+0x1a0]): the takedown component's start (the hero's stealth flags, the camera, the targets' AI
-    // and their takedown records); the host has no such component, the target's damage comes from the move's hits.
-    void StealthTakedownStart(const uint8_t*, uint32_t, bool) override {}
+    // 0x10f87d0([cache+0x1a0]): the takedown component's start (decompiled data/re/decomp/10f87d0.c). Returns at once when it already began
+    // (+0x15a0 bit 0). What it does and what the host does with it:
+    //  - the HeroWAMUser flag kStealthTakedown 0x40000 (0xfb8c80): MSM2's, set here;
+    //  - the hero is invulnerable ([cache+0x160]+0x94 = 1; 0x34717c0 on HeroHitReact [cache+0x90]; [cache+0x188]+0xd8 bit 0): takedownActive()
+    //    says so and the host refunds GTA's damage to the hero and starts no MSM2 hit reaction (host.cpp, OURS: the damage is GTA's);
+    //  - the target's two events (0xeba99188 StealthTakedownStartedVictimSideEvent, 0x4d3b426b) and the StealthMarker component
+    //    (0xae986a0) on the victim, the hero ability lock [cache+0x60] vf+0x50(1, 3, 0), the camera and AI components ([cache+0x150],
+    //    [cache+0x128], [cache+0x230]), the spider-assault manager's +0xd8 bit 0, the random word +0x1588: not hosted (their listeners are
+    //    the HUD, the audio and the bots' AI; the ped is the bot host's from the move's start packet, where its GTA tasks are cleared).
+    void StealthTakedownStart(const uint8_t*, uint32_t, bool) override {
+        if (o.takedown_) return;
+        o.takedown_ = true;
+        wu::SetFlags(o.user_, wu::kStealthTakedown);
+    }
     // 0x10b96b0(mgr): the involved attack's start sets +0x140 bit 0; the rest (the hero's AI and camera flags, the
     // targets' involved-attack components in +0x11c.., 0x10baf60 on [cache+0xf0], [cache+0x220] +0x7c) the host has not.
     void InvolvedAttackStart() override { o.mgr_.flags |= 1; }
@@ -1106,8 +1119,14 @@ struct HostWam::Melee final : ml::MeleeEnv {
     // The hit window (0x10b85f0 / 0x10b8180).
     // 0x10b6b60(mgr): clears +0x140 bit 0 (the rest undoes what the host's start did not do).
     void InvolvedAttackEnd() override { o.mgr_.flags &= 0xfe; }
-    // 0x10f83c0([cache+0x1a0]): the takedown component's end (see StealthTakedownStart; the host has none).
-    void StealthTakedownEnd(const uint8_t*, bool) override {}
+    // 0x10f83c0([cache+0x1a0], targets, kept): the takedown component's end, from the hit window's start (data/re/decomp/10f83c0.c). Does
+    // nothing unless it began. Undoes the start: kStealthTakedown cleared (0xfbb010), the hero vulnerable again; the rest is not hosted
+    // (see StealthTakedownStart): the events 0x1cbdecf8 / 0xd4a37b61 per target, the victim's StealthMarker and component reset.
+    void StealthTakedownEnd(const uint8_t*, bool) override {
+        if (!o.takedown_) return;
+        o.takedown_ = false;
+        wu::ClearFlags(o.user_, wu::kStealthTakedown);
+    }
     bool HasUser() override { return true; }
     void PickerHitStamp() override {}  // 0xfca1d0: the picker's lock-on component (+0x5c) does not resolve
     void Comp54End() override {}
@@ -1186,15 +1205,18 @@ HostWam::HostWam(const std::string& twam, const std::string& meleeCfg, WamHero& 
             if (obj) typeInfo_[obj] = info;
         }
     }
-    // STAND-IN: the finisher actions (FinisherGround, FinisherAir, ...) author no HeroStateType: their def +0x258 is null in the
-    // asset, but MSM2's TM vf45 0x1108c30 reads [def+0x258] vf+8 (the dispatch of docs/re/melee-air.md) and dev/finisher-4's
-    // finisher started HeroStateMeleeSynced, so the loaded def holds an object whose type is none of the special states. The
-    // host gives them a zeroed WAMHeroStateType_Synced (the class every other hash falls to), a copy of the first Synced
-    // object's header; its fields (AnimStartTime, RateScale, anchor modifiers, ...) are the class's default image, which is zero except
-    // AnchorPosType +0xa0 = 1, AnchorRotType +0xa4 = 2 and SnapOnImpactFrames +0xad = 1 (the exe's own constructor and SetDefaults,
-    // tests/wam/type_defaults on WAMHeroStateType_Synced; the two finishers of dev/finisher-feel-4 build their managers with kind 1,
-    // mode 2 and the manager's flags bit 0, all from these). Zeroed, kind and mode were 0 and 0: the anchor followed the hero, the
-    // target stood ahead of him, and the manager's height blend (vf10, which needs a kind) never ran.
+    // MSM2's default HeroStateType (docs/re/takedown.md section 2; read in the exe): an action node whose asset authors no HeroStateType
+    // (19 of Peter's 82: Finisher* x8, StealthKill x3, StealthKillFront, ParryAttack x4, BackAttack, WebYankAttack, BlockBreaker) holds a
+    // default-constructed WAMHeroStateType_Synced in def +0x258 (its type in +0x260). The static initialiser 0x24e070 registers the member's
+    // default type (registry 0x14c14e4b1: 0x4e24ef8e WAMHeroStateType_Synced, base 0xd063379a HeroStateType, owner 0x561ec3a3
+    // WAMActionNodeDef) and the member's default initialiser 0x288c420 (from 0x2882d80 / 0x287ea10) looks it up (0x30bc3c0), constructs it
+    // (0x30bd460) and stores it there. So TM vf45 0x1108c30's unguarded [def+0x258] vf+8 (1108e52) reads Synced for these moves and every
+    // hash that is no special state sends them to HeroStateMeleeSynced, as dev/finisher-4 shows. The graph file keeps the key absent, so
+    // the host builds the same object: a copy of the first authored Synced object's header over the class's default image, which is zero
+    // except AnchorPosType +0xa0 = 1 (kGuest), AnchorRotType +0xa4 = 2 (kHostToGuest2D) and SnapOnImpactFrames +0xad = 1 (the exe's own
+    // constructor and SetDefaults, tests/wam/type_defaults on WAMHeroStateType_Synced; the two finishers of dev/finisher-feel-4 build their
+    // managers with kind 1, mode 2 and the manager's flags bit 0, all from these). Zeroed, kind and mode were 0 and 0: the anchor followed
+    // the hero and the target stood ahead of him.
     const uint8_t* syncedObj = nullptr;
     const uint8_t* syncedInfo = nullptr;
     for (const wam::GraphNode& n : graph_.nodes) {
@@ -1209,18 +1231,17 @@ HostWam::HostWam(const std::string& twam, const std::string& meleeCfg, WamHero& 
     }
     for (const wam::GraphNode& n : graph_.nodes) {
         if (n.cls != wam::Crc32Name("WAMActionNodeDef") || Get<const void*>(n.def, 0x258)) continue;
-        const std::string_view name(Get<const char*>(n.def, 0x28), Get<uint32_t>(n.def, 0x30));
-        if (!syncedObj || name.rfind("Finisher", 0) != 0) continue;
+        if (!syncedObj) throw std::runtime_error("HostWam: " + twam + " has no authored WAMHeroStateType_Synced to copy the default object's header from");
         auto obj = std::make_unique<uint8_t[]>(kStateTypeSize);
         std::memset(obj.get(), 0, kStateTypeSize);
         std::memcpy(obj.get(), syncedObj, 0x10);
-        Put<uint32_t>(obj.get(), 0xa0, 1);  // AnchorPosType (the enum's kGuest) and AnchorRotType (kHostToGuest2D): the class's defaults
+        Put<uint32_t>(obj.get(), 0xa0, 1);  // AnchorPosType and AnchorRotType: the class's defaults
         Put<uint32_t>(obj.get(), 0xa4, 2);
         Put<uint8_t>(obj.get(), 0xad, 1);   // SnapOnImpactFrames
         Put<const uint8_t*>(n.def, 0x258, obj.get());
         Put<const uint8_t*>(n.def, 0x260, syncedInfo);
         typeInfo_[obj.get()] = syncedInfo;
-        finisherStateTypes_.push_back(std::move(obj));
+        defaultStateTypes_.push_back(std::move(obj));
     }
     engine_ = std::make_unique<Engine>(*this);
     targets_ = std::make_unique<TargetWorld>(*this);
@@ -1237,6 +1258,7 @@ HostWam::~HostWam() = default;
 
 void HostWam::reset(double now) {
     now_ = now;
+    takedown_ = false;
     actors_.clear();
     pedHandles_.clear();
     pedTags_.clear();

@@ -1022,6 +1022,7 @@ public:
         o.threats = &threats_->output();
         o.meleeTargets = -1;
         o.meleeState = 0;
+        o.heroInvulnerable = wam_->takedownActive();
         if (const msm2::wam::WamMove* m = meleeReq_.move ? wam_->move(meleeReq_.move) : nullptr) {
             o.meleeTargets = m->targetCount;
             o.meleeState = wam_->stateType(meleeReq_.move);
