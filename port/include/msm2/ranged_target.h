@@ -199,6 +199,12 @@ struct Engine {
   virtual uint64_t CollResult(const uint8_t* /*check*/) { Unanswered(); }              // Coll_GetResult 0x2beea10(check): the result of the job whose handle is the check's first word, 0 without
   virtual uint64_t CollHitActor(uint64_t /*result*/, uint32_t /*hit*/) { Unanswered(); }  // 0x2bf1720(result, hit): the actor the hit is on, 0 for none
   virtual Vec3 CollHitPosition(uint64_t /*result*/, uint32_t /*hit*/) { Unanswered(); }   // CollResult_HitPosition 0x2bf1a40(result, hit)
+  // ---- the collider's resolver (0x10d26e0, 0x10d6bd0)
+  virtual uint32_t FrameCounter() { Unanswered(); }                                        // the global u32 at 0x14c10e6f4
+  virtual int32_t CollHitCount(uint64_t /*result*/) { Unanswered(); }                      // 0x2bf18b0
+  virtual bool JointLive(uint64_t /*targetData*/, uint32_t /*joint*/) { Unanswered(); }    // 0x36a8c30
+  // 0x2c847c0(camera object + 0x1c78, out, transform, 0): the camera's count of the actor's visible samples (out +0x10) of its samples (out +0x14); false without an answer.
+  virtual bool VisibleSamples(const uint8_t* /*view*/, const uint8_t* /*transform*/, uint32_t* /*visible*/, uint32_t* /*total*/) { Unanswered(); }
   // ---- the pipeline driver (0x10e5a40)
   virtual void ReleaseTarget(uint64_t /*actor*/) { Unanswered(); }                        // 0xa96b90(actor, 6): the pipeline lets go of the suggested target
   virtual uint32_t AimSlotHandle(uint64_t /*aim*/, int32_t /*slot*/) { Unanswered(); }    // *0x1048510(aim, out, slot, 0): the actor handle in the aim manager's slot
@@ -289,6 +295,14 @@ void IssueDirectPath(const uint8_t* collider, uint64_t request, const uint8_t* s
 // is NotPorted (the direct line, the joint groups, the camera checks and the tail after the loop are not ported).
 constexpr uint64_t kDirectPathRequest = 3;
 void IssueDirectPaths(uint8_t* collider, Engine& engine);
+// 0x10d26e0 (HeroRangedTargetColliderResolver's batch): stamps the collider with the frame counter (+0x2b54c), resolves the target-agnostic checks (+0x2b550 .. +0x2b580)
+// and every used slot (the allocator's bitmap at +0x2bad0, last index +0x2bae0): the request flags move from +4 to +8, the result bytes and masks are zeroed, and with the
+// slot's target alive each pending check gives its result (+0x75 / +0x135 the line checks, +0x95 .. +0x115 the direct checks through ResolveDirectCheck, +0x140 / +0x250 the
+// joint groups, +0x525, +0x533, +0x53b, +0x547, +0x555, the visible fraction +0x55c), then the pending bits clear. The group of +0x358 (0x10d7000) is NotPorted.
+void ResolveColliderSlots(uint8_t* collider, Engine& engine);
+// 0x10d6bd0(collider, slot, group): a joint group (+0 bit 0 pending, +1 the count, +8 the mask, +0x10 + 8 i {joint, job handle}): the mask gets the bit of each live joint
+// (0x36a8c30 of the slot's TargetData, +0x10) whose job has no result or hit the slot's target first.
+void ResolveJointGroup(const uint8_t* slot, uint8_t* group, Engine& engine);
 // 0x10d6a70(collider, slot, check): the direct check's result byte +0x1d is set when its job has no result, when the first hit is on the slot's target (+0xc its handle) or
 // lies beyond the target along the check's line; returns the last of the three tests.
 bool ResolveDirectCheck(const uint8_t* slot, uint8_t* check, Engine& engine);

@@ -102,4 +102,134 @@ bool ResolveDirectCheck(const uint8_t* slot, uint8_t* check, Engine& e) {
   return beyond;
 }
 
+void ResolveJointGroup(const uint8_t* slot, uint8_t* group, Engine& e) {
+  const uint64_t targetData = e.ComponentFromHandle(rd<uint32_t>(slot, 0x10));
+  if (!targetData) return;
+  for (uint32_t i = 0; i < group[1]; ++i) {
+    const uint32_t joint = rd<uint32_t>(group, 0x10 + 8 * size_t(i));
+    if (!e.JointLive(targetData, joint)) continue;
+    const uint64_t result = e.CollResult(group + 0x14 + 8 * size_t(i));
+    if (result && e.CollHitActor(result, 0) != e.ActorFromHandle(rd<uint32_t>(slot, 0xc))) continue;
+    wr<uint64_t>(group, 8, rd<uint64_t>(group, 8) | 1ull << (rd<uint32_t>(group, 0x10 + 8 * size_t(i)) & 63));
+  }
+}
+
+namespace {
+constexpr uint32_t kOwnerClass = 0xad6ec60;  // the component a hit's actor must have to be named (ClassInfo RVA)
+
+// The handle of the first hit's actor when it has the owner component, through the job handle at `at`; false without.
+bool HitOwner(const uint8_t* at, uint32_t* handle, Engine& e) {
+  const uint64_t result = e.CollResult(at);
+  if (!result) return false;
+  const uint64_t actor = e.CollHitActor(result, 0);
+  if (!actor || !e.FindComponent(actor, kOwnerClass)) return false;
+  *handle = e.ActorHandle(actor);
+  return true;
+}
+// A line check (+0x58, +0x118): clear when its job has no result or the first hit is on the slot's target.
+bool LineClear(const uint8_t* slot, const uint8_t* check, Engine& e) {
+  const uint64_t result = e.CollResult(check);
+  if (!result) return true;
+  const uint64_t hit = e.CollHitActor(result, 0);
+  return hit == e.ActorFromHandle(rd<uint32_t>(slot, 0xc));
+}
+}  // namespace
+
+void ResolveColliderSlots(uint8_t* c, Engine& e) {
+  wr<uint64_t>(c, 0x2b53c, 0);
+  wr<uint64_t>(c, 0x2b568, 0);
+  wr<uint32_t>(c, 0x2b578, 0);
+  c[0x2b580] = 0;
+  wr<uint32_t>(c, 0x2b54c, e.FrameCounter());
+  wr<uint32_t>(c, 0x2b558, 0);
+  uint32_t handle;
+  // the target-agnostic checks (0x10d2f80's tail issues them)
+  if ((c[0x2b550] & 1) && HitOwner(c + 0x2b552, &handle, e)) wr<uint32_t>(c, 0x2b558, handle);
+  if (c[0x2b55c] & 1) {
+    if (HitOwner(c + 0x2b55e, &handle, e)) wr<uint32_t>(c, 0x2b568, handle);
+    if (HitOwner(c + 0x2b562, &handle, e)) wr<uint32_t>(c, 0x2b56c, handle);
+  }
+  if (c[0x2b570] & 1) {
+    if (const uint64_t result = e.CollResult(c + 0x2b572)) {
+      int32_t i = 0;
+      if (e.CollHitCount(result) > 0) {
+        do {
+          const uint64_t actor = e.CollHitActor(result, uint32_t(i));
+          if (actor && e.FindComponent(actor, kOwnerClass)) {
+            wr<uint32_t>(c, 0x2b578, e.ActorHandle(actor));
+            break;
+          }
+        } while (++i < e.CollHitCount(result));
+      }
+    }
+    if (e.CollResult(c + 0x2b57c)) c[0x2b580] = 1;
+  }
+  c[0x2b550] &= 0xfe, c[0x2b55c] &= 0xfe, c[0x2b570] &= 0xfe;
+  const uint8_t* camera = e.CameraObject(0);
+  const uint64_t* used = rd<const uint64_t*>(c, 0x2bad0);  // the slot allocator's bitmap (0x312af80's, collider +0x2bac0): bit 63 of a word is its first slot
+  for (int32_t k = 0; k < 0x80; ++k) {
+    if (k > rd<int32_t>(c, 0x2bae0)) continue;
+    if (!(used[k >> 6] & (0x8000000000000000ull >> (k & 63)))) continue;
+    uint8_t* S = c + 0x58 + size_t(k) * 0x568;
+    wr<uint32_t>(S, 8, rd<uint32_t>(S, 4));
+    wr<uint32_t>(S, 4, 0);
+    wr<uint64_t>(S, 0x140, 0), wr<uint64_t>(S, 0x250, 0);
+    wr<uint32_t>(S, 0x54, 0x3f800000);
+    for (size_t off : {0x75, 0x95, 0xb5, 0xd5, 0xf5, 0x115, 0x135}) S[off] = 0;
+    wr<uint32_t>(S, 0x514, 0), wr<uint64_t>(S, 0x518, 0), wr<uint16_t>(S, 0x521, 0);
+    S[0x525] = 0;
+    wr<uint16_t>(S, 0x533, 0), wr<uint16_t>(S, 0x53b, 0);
+    wr<uint32_t>(S, 0x55c, 0);
+    S[0x547] = 0, S[0x555] = 0;
+    const uint32_t target = rd<uint32_t>(S, 0xc);
+    if (!e.ActorFromHandle(target)) continue;
+    if ((S[0x74] & 1) && LineClear(S, S + 0x58, e)) S[0x75] = 1;
+    for (size_t check : {0x78, 0x98, 0xb8, 0xd8, 0xf8})
+      if (S[check + 0x1c] & 1) ResolveDirectCheck(S, S + check, e);
+    if ((S[0x134] & 1) && LineClear(S, S + 0x118, e)) S[0x135] = 1;
+    if (S[0x138] & 1) ResolveJointGroup(S, S + 0x138, e);
+    if (S[0x248] & 1) ResolveJointGroup(S, S + 0x248, e);
+    if (S[0x520] & 1) NotPorted("0x10d7000: the resolved group of slot +0x358 (request bit 0x100)");
+    if (S[0x524] & 1) {
+      const uint32_t a = rd<uint32_t>(c, 0x2b568), b = rd<uint32_t>(c, 0x2b56c);
+      S[0x525] = !((a && a != target) || (b && b != target));
+    }
+    if (S[0x532] & 1) {
+      const uint64_t r1 = e.CollResult(S + 0x526), r2 = e.CollResult(S + 0x52a), r3 = e.CollResult(S + 0x52e);
+      S[0x533] = !r1 && !r2 && !r3;
+      if (const uint32_t h = rd<uint32_t>(c, 0x2b578); h && h != target) S[0x533] = 0;
+      S[0x534] = c[0x2b580];
+    }
+    if (S[0x53a] & 1) {
+      const uint64_t r = e.CollResult(S + 0x536);
+      if (r) e.CollHitActor(r, 0);
+      S[0x53b] = !r;
+      if (const uint32_t h = rd<uint32_t>(c, 0x2b578); h && h != target) S[0x53b] = 0;
+      S[0x53c] = c[0x2b580];
+    }
+    if (S[0x546] & 1) {
+      const uint64_t rA = e.CollResult(S + 0x53e), rB = e.CollResult(S + 0x542);
+      bool free = true;
+      if (rB)
+        if (const uint64_t hit = e.CollHitActor(rB, 0); hit && hit != e.ActorFromHandle(target)) free = !e.FindComponent(hit, kOwnerClass);
+      S[0x547] = !rA && free;
+    }
+    if (S[0x554] & 1) {
+      const uint64_t r1 = e.CollResult(S + 0x548), r2 = e.CollResult(S + 0x54c), r3 = e.CollResult(S + 0x550);
+      const bool clear = !r1 && !r2;
+      S[0x555] = (c[0x2b548] & 0x10) ? clear : (r3 ? clear : false);
+    }
+    if (S[0x558] & 1) {
+      sf fraction(0.0f);
+      if (const uint64_t actor = e.ActorFromHandle(target)) {
+        const uint8_t* xf = e.ActorTransform(actor);
+        uint32_t visible = 0, total = 0;
+        if (xf && !xf[0x5f] && e.VisibleSamples(camera + 0x1c78, xf, &visible, &total) && sf(float(total)) > sf(0.0f)) fraction = sf(float(visible)) / sf(float(total));
+      }
+      wrf(S, 0x55c, fraction);
+    }
+    for (size_t pending : {0x74, 0x94, 0xb4, 0xd4, 0xf4, 0x114, 0x134, 0x138, 0x248, 0x520, 0x524, 0x532, 0x53a, 0x546, 0x554, 0x558}) S[pending] &= 0xfe;
+  }
+}
+
 }  // namespace msm2::rt
