@@ -172,3 +172,16 @@ A probe instance (Graph::Probe) of Combo_Ground_2 finds no impact event because 
 - The host's session csv shows `host_cam_fov` 39.43 through its hits (sessions of 10-12): that column does not carry the lens kick, so the kick against
   the host's own numbers was not compared here.
 - Nothing of this round has run in a game.
+
+## Lead review of round three, merged (2026-10-13 01:50)
+
+Rebased on main 96929389a, whole tree built; hit_effects_replay (dev/hitfx-1), hit_effects_host, impact_sound_host,
+hit_effects_oracle and the six host tests round them pass. No port changed, so no new mutants; the first-impact pick
+has no clip with two impact events to test it on, as the worker says.
+Live (GTA booted 01:44, this build), no fatal: hf3-x (one X, a ped 1.6 m ahead, dead at 2.32 s): at the hit's row
+the posts are f96e4388 (ENM_NV_DEATH_MASTER), f6a08e48 (CHR_ENM_Hunter_Dmg_Med) and two more, the death voice first;
+hf3-fin (Y+B): no f96e4388 on any row. Not heard: the games run silent.
+The round's answer to the user's "satisfying msm feel when u knock em out": MSM2 has no slow motion and no kill
+camera at an ordinary killing hit (time scale 1.0, a 0.068 s hit pause, the move's own lens kick, no shake); the kill
+is told by the death voice, the death foley and about 0.3 s of both motors. The host has all three now. Missing: the
+timed-press sweetener and suit flash (HeroJustFrameTracker), the ender kick's early start on Combo_Ender_Railing_v1.
