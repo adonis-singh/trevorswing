@@ -39,6 +39,12 @@ if(NOT CMAKE_CROSSCOMPILING)
   target_include_directories(ranged_target_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(ranged_target_host PRIVATE tse_traversal msm2port)
   add_test(NAME ranged_target_host COMMAND ranged_target_host $ENV{HOME}/Games/MSM2)
+  # The Y web strike through the whole traversal over a fake world with peds and the real bot host: tapped, held (the yank's kick throw and the whip), no target.
+  add_executable(webstrike_host webstrike_host.cpp ${MSM2HOST}/enemy.cpp)
+  target_include_directories(webstrike_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
+  target_link_libraries(webstrike_host PRIVATE tse_traversal)
+  add_test(NAME webstrike_host COMMAND webstrike_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
+                                       ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   add_executable(camera_seed_oracle camera_seed_oracle.cpp ../math/pe.cpp)
   target_include_directories(camera_seed_oracle PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(camera_seed_oracle PRIVATE tse_traversal swingoracle)
