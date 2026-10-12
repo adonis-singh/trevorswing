@@ -92,3 +92,18 @@ clip; the prop on the hero's actor matrix; not drawing a folded or zero-scaled s
 Not in a game: nothing here ran in GTA or MSM2. Not done: Kill_v6's prop webs (AnimPropActionEvent, SyncedAnimWebShow / Hide), still unread; a READY side by
 side; the other cine web moves were not posed one by one.
 Machine: load was 30 at 23:43 (other workers' builds); this round's own builds were -j 6 / -j 4 and its tests seconds long.
+
+## Lead review of round two (2026-10-12 late)
+
+Rebased on main 3734f4e97, whole tree built. prop_align_oracle: 1,000,000 components, 9,000,000 checks, 0
+mismatches; three mutants of mine (the side minus weight reversed, the weight's upper clamp dropped, the blend left
+off the translation's z) give 756,370 / 279,618 / 775,194 mismatches. melee_weblines_host and the eight host tests
+round it pass.
+Live (the kept GTA, the plugin of this branch; five finishers, the move is random): cw1-20261012-235154 Kill_v20 drew
+cine strands on 221 frames (386 rows of kind -1, 47 points, radius 0.01235): a strand from Trevor's hand to the ped
+through the opening, slack and curved while he goes up, gone by the slam; no rope hangs after the move. Kill_v24
+(twice) and Kill_v15 drew none, Kill_v16 its kind-5 lines; no fatal in any. Kill_v23 itself did not come up.
+What is off: the strand is drawn several times thicker than MSM2's (dev/finisher-feel-3 110.5 .. 111.9 s: thin
+braided strands, about a finger's width or less at the same distance; ours reads as a white band in the close-up).
+The radius is the farthest vertex of the strand's mesh, drawn as a solid tube; MSM2 draws the textured model. Round
+three: the visible thickness (the material's alpha, or measured on the take's frames against a known length).
