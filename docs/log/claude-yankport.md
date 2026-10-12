@@ -1115,3 +1115,20 @@ Nothing ran in a game; no take recorded; no bake. Wall-clock: about 50 min (item
 4. A living bot that 0x69dae0 keeps out; the other reaction executors' own death tests (KnockUp 0x4b89b0, FlyBack 0x4b30c0); BotStateRagdollGame itself.
 5. tests/host/webstrike_host.cpp has no synced_throw count (claude-rangedtarget's file, live this round): webthrow_host has it.
 6. The whip's kept lines on the weapon; MSM2's camera move-in late in the throw.
+
+## Lead review of round thirteen, merged (2026-10-13 02:10)
+
+Rebased on main 42b2d79ed, whole tree built; 14 tests pass (bot_death_oracle, webthrow_host, webstrike_host,
+webshooter_host, enemy_host and the host tests round them, hit_effects_replay). Mutants of mine on the death path
+(1,200,000 checks): the dead test without the synced node's flag: 9,239 mismatches; the 0x1000 state bit's sense
+turned: 20,599; the launch's knockback floor at 3: 6,387.
+Live (GTA of 01:44, this build), no fatal:
+- k13-two (two X on two peds): the peds dead at 0.41 s and 1.26 s (2.35 s and 2.87 s in twoped-20261012-233129),
+  enemy_ragdolls 2. Sheet of 18 frames looked at: the first ped goes limp at the kick's contact and lies beside
+  Trevor within half a second, the second drops at the punch; no stagger. Trevor's own moves as before.
+- k13-yhold (Y held, 5 m): web_line_fire 50, synced_throw 118; k13-near (2 m): synced_throw 120 (the takes 119 ..
+  120). The flip-over clip: Trevor goes over the ped and kicks it back the way he came. A few small white marks stay
+  on the ground at his feet for a second after the throw (the lines' ends, I think): not looked into.
+- k13-spin (Y + RB): web_whip 212, dead at 3.60 s. k13-fin (Y+B): as before.
+The worker's NOT DONE list stands: no take shows MSM2's enemy killed by an ordinary hit, so the unsynced death is
+from the exe and the install's flags alone.
