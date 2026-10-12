@@ -1,0 +1,420 @@
+# claude-animdata: the animation graph data (round one, 2026-10-12)
+
+Worker round on `anim/graph_data.py`, `port/animgraph` and the clip events. No game, no take, no bake, nothing written to the shared
+`data/anim/graph`. Everything run through `tools/capped.sh` (the replays through `tools/heavy.sh`), `ulimit -c 0`, builds `-j 6` niced.
+Scratch was `data/scratch/claude-animdata` (deleted at the end; every number that matters is below).
+
+Marks: **[exe]** read in Hex-Rays output of Spider-Man2.exe (`re/ida.sh decomp`), **[install]** read from the install's assets,
+**[rec]** read from MSM2 recordings, **[run]** a test or oracle I ran, **[name]** inferred from a name only.
+
+## 0. Short version
+
+1. The "117 missing" clip keys are not a builder defect. They are clip nodes the installed classes still carry for clips that were removed
+   from the animsets: 107 of Peter's 117 keys are in no clip lookup of any of the install's 773 animsets, 10 only in
+   `miles_spiderman_traversal.animset`, which is not in Peter's actor list. MSM2 gives such a node no clip and 1/30 s as well (0x28f87c0 /
+   0x28f70b0 fail, 0x28dc900). No hosted class reaches one: the 10 hosted Peter classes and 6 hosted hunter classes that carry such a key
+   carry it on nodes their root does not reach. The count stays 117 / 114 / 16.
+2. BackAttack is not one of them. Its 0.033 s was the test's bare move: the class is one clip node on a clip group keyed by `kRange`
+   (entries `kRangeLong`, `kRangeShort`, no default entry), and `takedown_press_host` requested it without the tag. MSM2's attack tags
+   (0xfbb590) always set it, and so does the host (`HostWam::userAttack`). With the tag: 2.0667 s (63 frames) short, 2.1667 s (66 frames) long.
+3. Reading the lookup in the exe did find two real differences in the builder and the port, both confirmed by MSM2's own state in the
+   recordings, and both fixed: (a) a clip group's variants are keys of the group's **own** animset, not of the first animset of the actor's list
+   that has the key (one hosted class: `Fastfall_Land_Roll` at `kSpeedIdle` was 1.3 s / 40 frames / 8 events, MSM2 plays 1.1 s / 34 frames /
+   12 events); (b) a key whose group fails in one animset **goes on to the next animset** that has the key (no hosted class changes; Miles'
+   `Fall_Land` and `Fastfall_Land_Roll` do, recorded). Graph format TSAG0005, exe oracle of 0x28f87c0 with 1,000,000 cases, 0 mismatches.
+4. Item 2 of the brief: 135 clip event types on hosted classes' clips are read by nothing on the host. **26 of them are asked for by ported
+   or host code** and silently answered "no event" (section 8): the combo window events the WAM picker reads, `FinalizeMotionEvent`,
+   `HeroDodgeTimeScaleStartEvent`, `CameraStartBlendOutEvent`, `HeroSetBeamModeEvent` and others.
+
+## 1. Commits (branch claude-animdata, from main 5563f78f6)
+
+- 5240c8007 anim graph data and port: the animset stack walk, TSAG0005, the stack oracle, BackAttack with its range tag in the takedown test.
+- the log commit (this file).
+
+Files: `anim/graph_data.py` (the builder), `anim/bake_classes.py` and `anim/graph_trace.py` (their TSAG readers), `port/animgraph/graph.cpp`,
+`port/include/msm2/animgraph.h`, `gta/plugin/src/msm2host/{swing_anim_graph.cpp,swing_anim_graph.h,syncanim_host.h}` (a resolved clip is
+identified by its id, its asset comes from the record), `tests/animgraph/{select_oracle.cpp,query_oracle.cpp,CMakeLists.txt}`,
+`tests/host/{cliptags_host.cpp,takedown_press_host.cpp}`, `tests/assets/clip_events_test.cpp`.
+I did not touch `port/assets/assets.cpp`.
+
+## 2. How MSM2 resolves a clip node's key **[exe]**
+
+`0x28dc900` (clip node) -> `0x28dbef0` (resolve when the tag fingerprint changed) -> `0x28f87c0` (the animset stack) -> `0x28f70b0` (one animset).
+
+- `0x28f87c0(stack, &clip, &entry, &animset, &modifier, key, prevEntry, tags, rng, sync, noCommit, generation)`: the stack is
+  `{u8 count, u8 count, u32 enabled mask, u32 generation, +0x18 entries, +0x50 variant callback}`, entries 0x30 bytes
+  `{+8 animset, +0x10 its id (animset +8), +0x20 the generation it was added at, +0x28 modifier handle}`. For each animset in order that is
+  enabled (its mask bit, or its generation not after the node's byte +0x66): `0x28f70b0`. Status 0 (resolved) returns the clip, the entry and
+  **that animset**; status 2 (the matched group entry is the node's previous one, the node keeps its clip) returns; **status 1 goes on to the
+  next animset**. All failed: 1, and `0x28dbef0` clears the node's clip (1/30 s in `0x28dc900`).
+- `0x28f70b0(animset, ...)`: a binary search of the key in **this animset's** lookup (`animset +0x38`, count `+0x40`, 24-byte entries);
+  absent: status 1. Entry byte +4 zero: a plain clip (`0x28f81d0`). Else a group: an empty tag set without the any bit fails; any mode or an
+  empty set with it takes a random entry; else the best entry by tags, the default entry, or status 1 without one. The variant picked
+  (`0x28f7d90` / `0x28f7e80`) is then looked up **in the same animset's lookup** (`0x308def0` on `animset +0x38` again); absent there: status 1.
+- So a key no animset of the stack has can not resolve, whatever the tags: the engine has no second table for it. (The stack can hold
+  animsets added at run time, with a later generation; the actors' installed lists are what the builder and the port use. Every animset is
+  taken as enabled.)
+
+The builder took "the first animset of the list that has the key" for node keys **and for group variants**, and the port had one record per
+key. That is right when the first animset has the key as a plain clip (the large majority) and wrong in the two cases of section 5.
+
+## 3. The 117 missing keys **[install]**
+
+A key is "missing" when no animset of the actor's `AnimControllerComponent.AnimSets` has it in its clip lookup (section 0xB79CF1D7).
+
+| graph | animsets | clip nodes | on a node the root reaches | not reached | missing keys | of them on reached nodes | in no animset of the install (773 read) | only in animsets outside the actor's list |
+|---|---|---|---|---|---|---|---|---|
+| peter | 11 | 6397 | 5892 | 505 | 117 | 82 keys, 77 classes | 107 | 10 (`miles_spiderman_traversal`) |
+| miles | 13 | 7945 | 7004 | 941 | 114 | 76 keys | 114 | 0 |
+| hunter | 2 | 903 | 790 | 113 | 16 | 3 keys, 3 classes | 10 | 6 (`enm_thug_innerdemon` 4, `enm_beetle_heavy` 1, `spiderman_combat` 1) |
+
+"Reaches" is the port's `ReachableNodes` (root, blend children, select lists). 505 of Peter's clip nodes are not reached by their class's
+root at all (454 of those still have a clip): the classes keep nodes of older versions of themselves. No second lookup, no clip group form
+the builder does not read, no per-hero override is involved: the keys are simply gone from the data (they are not in the string tables
+either: 4 of the 117 are names, of the classes themselves).
+
+**Hosted classes that carry a missing key** (hosted = baked, `peter_clips.tsv` 975 classes, `hunter_clips.tsv` 321), all on nodes the root
+does not reach, so nothing changes for them:
+
+- Peter (10): Air_To_Ground_Attack (1 node), Combo_Ender_Ground_v1 (2), Dodge_Jump (1), Dodge_Jump_Land (1), TraversalStrike_Air (1),
+  Trick_Fail_Fall (2), Trick_Fail_Ground (2), Trick_Mode (1), Venom_Dash_Blocked (1), Webstrike_Air (1).
+- Hunter (6): React_Kill_v22, React_Wall_Thrash_1, React_Wall_Thrash_2, React_WebLine, React_WebLine_Pull_Air (1 each), React_Yank_Impact (2).
+
+**Classes whose root does reach a clip node without a clip** (1/30 s in MSM2 too), none baked, none named as a u32 in `wam_peter.twam` or
+`react_hunter.twam` (the scan finds BackAttack there, so it would find them):
+
+- Peter (77): the Miles-combat leftovers of the previous game (`Melee_AirAttack_*_DocOc`, `WebStrike_Attack_Air_DocOc`, `React_*_Proma`,
+  `React_PromaTrap_*`, `React_Hook_*`, `React_TM_*`, `React_Shield_Bash_Getaway*`, `React_Sync_2H_Hit`, `Venom_Dash_Rhino_Blocked`,
+  `Venom_Dash_Roxxon_Blocked`, `Venom_Punch_Rhino`, `SilverSable_Blocked_React`, `Charge_Ride_Yank_Right`, `DestroyPropeller_Shooting_*`,
+  `ESU_SA_Reversal_Mysterio_Hit01..03`, `Aggro_StealthKill_Hang*` x12), mission classes (`MS_A2_ESU_Parkour_*` x5,
+  `GP_A2_RAFT_Wallrun_Dodge_*` x3, `Truck_Chase_LeapOff`, `Buddy_Falcon_Chase_TakeDown_02_Sling`, `Webzip_Takedown_Drone_*` x3,
+  `SM_Test_Chemicals`, `Web_Rush_Fly_PerchToPerch`), and `Trick_Fail_Fall_Fwd / _Left / _Right`, `Trick_Fail_Impact_Fwd / _Left / _Right`,
+  `Trick_Mode_to_Air`, `Air_to_Trick_Mode` (their clips are Miles': the 10 keys of `miles_spiderman_traversal`), `React_Combo_Kickoff`,
+  `React_Pummel_Hit`, `React_Pummel_Dodge`.
+- Hunter (3): React_WebZap_Death, React_Ledge_Perch_StealthKill_FaceSmash_Settle, React_Portal_Takedown_01 (their clips are other enemy
+  types').
+
+Missing count before and after: **117 -> 117, 114 -> 114, 16 -> 16**. The builder's header now says what the kind 3 records are.
+
+## 4. BackAttack **[install] [run]**
+
+`BackAttack` (0x80cd410c) comes from `spiderman_combat.animset` (the first of the list with the class). 5 clip nodes, the root (+0x1a0) is
+a clip node on the group 0xe0b8ba27:
+
+| entry | tags | clip | frames | seconds |
+|---|---|---|---|---|
+| 0 | kRange = kRangeLong | accurate_dodge_contextual_double_kick_attack_long_spiderman | 66 | 2.1667 |
+| 1 | kRange = kRangeShort | accurate_dodge_contextual_double_kick_attack_spiderman | 63 | 2.0667 |
+| default | none (0xffff) | | | |
+
+Without `kRange` (0x7e41973b), or with kRangeMedium, no entry matches and there is no default: no clip, 1/30 s. That is what
+`takedown_press_host`'s "other actions" did: `RunPair` requests the class on a fresh graph with a bare move and no attack tags. In MSM2 the
+tag is always there before the move: `0xfbb590` (ported, `port/wamuser/attack.cpp`) sets `kRange` from the target's distance against the
+action's `AnimFilterShortRangeMax` / `AnimFilterLongRangeMin`; both are 2.5 for BackAttack (`wam_graph_dump.py table BackAttack`), so the
+tag is Short up to 2.5 m and Long beyond, never Medium. The host calls the same function on the hero graph (`HostWam::userAttack`,
+wam.cpp). The bake's 63-frame clip is entry 1.
+
+| | before | after |
+|---|---|---|
+| BackAttack in the test, no kRange | 0.033 s, 1 frame played | 0.033 s (kept as a check: the tag is the WAM user's to set) |
+| BackAttack, kRangeShort | not run | 2.07 s, 124 frames at 60 Hz, ped plays react_backattack |
+| BackAttack, kRangeLong | not run | 2.17 s, 129 frames at 60 Hz |
+
+The graph data is the same before and after for this class (the group and both clips were always in the tsag). The test's `stub` flag and
+its "known 0.033 s" expectation are gone. **Not checked live**: whether the host's move for BackAttack reaches `userAttack` before the class
+is requested (it is the same path as the combo's, which sets the tags). The lead's live check 6 (DodgeUnder, then X from behind) stays.
+
+## 5. The two differences, and MSM2's own evidence **[exe] [install] [rec]**
+
+**(a) A group's variants belong to the group's animset.** Four of Peter's keys are plain clips with different assets in two animsets of his
+list (the same file name in two folders):
+
+| key | first animset of the list | later animset | used by |
+|---|---|---|---|
+| 2fb0f6a5 fastfall_roll_tocrouch_spiderman | spiderman_traversal: `animations\`, 40 frames, 1.3 s | spiderman_base: `animations\traversal\`, 34 frames, 1.1 s | no node directly; the kSpeedIdle variant of spiderman_base's group cb81a180 (Fastfall_Land_Roll) |
+| 50fe724e air_sling_c000_pitchsweep_spiderman | spiderman_traversal: 11 frames | spiderman_base: 21 frames | Air_Sling_Pickup directly (first animset: unchanged) |
+| 7fe1994a aggro_melee_punchl_blocked_v2_spiderman | spiderman_combat: 30 frames | miles_spiderman_combat: 48 frames | the `*_Blocked` classes directly (unchanged) |
+| ccf442dd aggro_melee_kickright_blocked_v2_spiderman | spiderman_combat: 31 frames | miles_spiderman_combat: 51 frames | the `*_Blocked` classes directly (unchanged) |
+
+Miles has two more (6485c6e4 stand_idle_spiderman_miles 221 / 359 frames, b72901cb). Only where such a key is a **group variant** of a later
+animset's group did the builder take the wrong asset: Peter 1 (Fastfall_Land_Roll, entry kSpeedIdle), Miles 2 (the same, and `Idle`'s
+kElevationStand + kAwarenessPassive entry: 7.33 s where MSM2 plays 11.93 s). Every other group variant (3,289 for Peter, 4,621 for Miles,
+928 for the hunter) is in its group's own animset with the asset the first animset gives too.
+
+**(b) A failed group goes on.** 220 of Peter's keys are groups in `spiderman_combat` and again in `miles_spiderman_combat` (Miles: 399 keys
+in two or three animsets, the hunter: none). 147 of the 220 first groups have a default entry and never fail on tags; 63 have later groups
+that fail the same way; that leaves 10, of which a class's root reaches 4:
+
+| key | class | first animset | next animset | hosted |
+|---|---|---|---|---|
+| 00b726cd | Aggro_Stumble | kDirection N / S / E / W, no default | the same entries, default 0 | no |
+| e3058ab6 | React_Knockdown_Far | kHitDirection Back / Front / Left / Right, no default | kDirection S / N / W / E, default 1 (front) | no |
+| 9d99db0c | React_TwitchIdle, React_TwitchMove | a group with no entries | one entry | no |
+| 74a39580 | Dodge_Ground | kDirection N / S / W / E | kDirection x kHeroMode: every set that matches it matches the first group too | yes: no set resolves differently |
+
+Before, the port gave these no clip (1/30 s) where MSM2 takes the next animset's group. None is baked for Peter. (React_Knockdown_Far is
+the hero's far knockdown: if it is hosted later, its clip under an unset kHitDirection comes from this rule.)
+
+**MSM2's own state.** The test set's `anim_binding_ready` dumps (0x28d7b40: instance and node blob) hold per clip node the key (+0x2c),
+the clip pointer (+0x40), the resolved clip's asset id (+0x50, written by 0x28dbef0 from clip +8) and the group entry (+0x64). The test
+set's 35 sessions hold 17,528 resolved clip nodes (dev/peter_slingshot_ref_1005 272 more):
+
+| what the node resolved to | nodes | where |
+|---|---|---|
+| a plain clip, the first animset's | 7,016 | |
+| a group variant, own animset = first animset's asset | 10,466 | |
+| a group variant with the **own** animset's asset, not the first-in-list one | 32 | Peter Fastfall_Land_Roll entry 0 -> 9fd9e225e65d5993 (peter_charge_jump 6, peter_slingshot 8, web_wings 4; dev/peter_slingshot_ref_1005 8 more); Miles Idle entry 0 -> 85b2ba732279ee7e (abilities_ground, falls_landings, low_swings, zip_back) |
+| a variant of the **next** animset's group | 14 | Miles Fastfall_Land_Roll (falls_landings, low_swings): miles_spiderman_base's group needs kIndex + kFallMode + kSpeed, spiderman_base's kSpeedIdle entry answered; Miles Fall_Land entry 1 (point_launch): spiderman_traversal's group after miles_spiderman_traversal's |
+| the first-in-list asset where the own animset's differs | 0 | |
+
+The same nodes checked against the old and the new graph files: section 7.
+
+## 6. The fix
+
+**Builder (`anim/graph_data.py`), format TSAG0005.** Per node key: the animsets of the list that have it, in order, up to the first plain
+clip; a group record carries `next`, the id of the key's record in the next animset. A group's variants are resolved in the group's own
+animset. Every clip and group record carries its lookup key and its animset index, a clip its asset id. A record's id is the key for the
+first animset written with that key and an alias (`alias_id`: a CRC of key and animset, stepped off any real key) for a later animset's
+record of the same key. For Peter no clip needs an alias (2fb0f6a5 is written once, with spiderman_base's asset, so the baked variant
+`cb81a180=2fb0f6a5` keeps its name); the 193 aliases are the later animsets' groups. Miles has one clip alias (Idle's variant).
+The header documents the walk and what the kind 3 records are. Builder time: 2.4 s for Peter (was 1.8 s).
+
+| graph | classes | clips | events | groups | with a next animset | missing | aliases | bytes |
+|---|---|---|---|---|---|---|---|---|
+| peter before | 2708 | 5198 | 18134 | 556 | | 117 | | 1,928,816 |
+| peter after | 2708 | 5358 | 18712 | 749 | 193 | 117 | 193 | 2,080,484 |
+| miles before | 3121 | 6101 | 22181 | 677 | | 114 | | 2,361,752 |
+| miles after | 3121 | 6464 | 23959 | 1038 | 361 | 114 | 362 | 2,596,200 |
+| hunter before | 565 | 1080 | 3113 | 225 | | 16 | | 314,648 |
+| hunter after | 565 | 1080 | 3113 | 225 | 0 | 16 | 0 | 334,628 |
+
+The added clips and groups are the later animsets' groups and their variants (reached only when the first group fails). The class records
+are byte-identical before and after, and every record that existed keeps its content except the one clip below.
+
+**Classes whose duration or clip changes** (old and new graph files compared per class, every reachable clip node, every entry and variant):
+
+| graph | class | node | entry | old | new |
+|---|---|---|---|---|---|
+| peter | **Fastfall_Land_Roll** (0x41553f1f, hosted) | 0x0, group cb81a180 | kSpeed = kSpeedIdle, variant 2fb0f6a5 | 1.3000 s, 40 frames, 8 events (asset a4613ccf7fbb1719) | 1.1000 s, 34 frames, 12 events (asset 9fd9e225e65d5993) |
+| miles | Idle (0xecb475a5) | 0x0, group 5b127c2b | kElevationStand + kAwarenessPassive, variant 6485c6e4 (new id cad15579) | 7.3333 s, 221 frames | 11.9333 s, 359 frames |
+| hunter | none | | | | |
+
+Plus, on tags only (no record changes): the keys of section 5 (b), which now resolve through the next animset where they resolved nothing:
+Peter Aggro_Stumble, React_Knockdown_Far, React_TwitchIdle, React_TwitchMove (not hosted); Miles 33 keys (Fall_Land, Fastfall_Land_Roll,
+Idle, Idle_Turn, Idle_Fidget, Beam_Move*, Air_HeadAim, Trick_Mode_to_*, ...).
+
+The GTA side of Fastfall_Land_Roll: `assets/extract_anims.py` names its output by the clip's file name, so two assets of one name are one
+file, the later path of the sorted list. For fastfall_roll_tocrouch_spiderman that is `animations\traversal\`, 34 frames: **the bake
+already holds the clip MSM2 plays**; only the graph ran it as 1.3 s with the other clip's events (the ped played 34 frames over 1.3 s).
+The other three same-named pairs also keep the asset MSM2 plays for Peter (11, 30, 31 frames). That is luck of the sort order, not a rule:
+a clip id's asset is now in the tsag if the extraction should ever key by it.
+
+**Port (`port/animgraph`).**
+- `ClipDef` gets `id` (the map key), `key` (the lookup key, runtime clip +0x38: the identity hash 0x28de27a keeps using it), `animset`,
+  `asset`, `next`. `Data::Load` reads TSAG0005 and checks that every `next` and every variant names a record.
+- `ResolveEntry` is the old `ResolveClip` body for one record (0x28f70b0); `ResolveClip` (0x28f87c0) walks `next` while the status is 1,
+  with the node's previous entry, the same generator and each animset's own variant history (`VariantHistory` is keyed by the record's id).
+- `Clips` no longer reads the animsets' lookups: `Get(const ClipDef&, bulk)` and `Events` load `clip.asset`, `Modifier(const ClipDef&)` is
+  the modifier of `clip.animset`. `Get(key)`, `Modifier(key)` and `AssetOf(key)` are gone (three test sites and one host site changed).
+  For every record that existed before, the animset is the one the old code took (the first of the list giving the key that asset).
+- A third reader of the event record's payload offset read it as a u32 (`Clips::Events`, the marker matching): now a u16 like the other two
+  (docs/re/finisher-feel.md section 16). No effect on today's data (it only decided which records are payload-less).
+- Not ported: an animset disabled by the stack's mask and generation, the variant callback (stack +0x50, null in the oracle), a variant key
+  absent from its group's animset (0 in the three graphs; the builder asserts it), a clip the registry has not loaded (0x28f81d0 null).
+
+**Host.** `swing_anim_graph.cpp` matches baked variants by clip id (for Peter the ids are the keys the bake wrote), `currentHeroClipAssets`
+takes `clip->asset`, the "played" sets hold ids. `checkBaked` and `anim/bake_classes.py` still enumerate the first animset's group only: no
+baked class resolves through a later one (the table of 5 (b)); a class that does would need the walk there too.
+
+## 7. Oracle, mutants, tests **[run]**
+
+**Exe oracle** `graph_select_oracle <graph dir> [cases]` (tests/animgraph/select_oracle.cpp), native 0x28f87c0 and 0x28f70b0 unpatched on
+fake stacks and animsets built from the graph data (per animset the records the data has of it and its groups' variants, keyed by lookup
+key), both float modes, random tags modelled on the entries of any animset of the key's chain, random previous entry, noCommit, generator
+state, generation and enable route (mask bit or generation):
+
+- `ResolveClip` against 0x28f87c0: **1,000,000 cases** (250,000 per hero and float mode; status, clip, entry, generator state, every chain
+  group's history bytes): 814,437 resolved (13,510 by a later animset), 109,889 kept, 75,674 failed, **0 mismatches**.
+- `ResolveEntry` against 0x28f70b0: 1,200,000 cases on every group record (749 + 1038, the later animsets' included), 0 mismatches.
+- Whole run: 39,172,824 checks, 0 mismatches, 4.4 s.
+
+**Hand mutants** of `ResolveClip` at 300,000 stack cases each, all caught: no walk to the next animset (16,817 mismatches); a kept entry
+(status 2) goes on (1,439); later animsets lose the node's previous entry (1,218).
+
+**Graph data against MSM2's resolved nodes** (section 5's dumps; per node: can this graph file's record of the key, and its next
+animsets' records, resolve under that entry to that asset?), 36 sessions (the test set's 35 and dev/peter_slingshot_ref_1005), 17,800 nodes:
+the old files 17,746 (54 not: abilities_ground 6, falls_landings 8, low_swings 10, peter_charge_jump 6, peter_slingshot 8, point_launch 2,
+web_wings 4, zip_back 2, the dev session 8), **the new files 17,800 of 17,800**. 14 dumps are of no class of the hero's graph (not counted).
+
+**Recorded graph calls** (`animgraph`, tests/animgraph/graph_test.cpp, the whole test set, 35 sessions; base build + shared graph against
+this build + scratch graph; 149 s and 147 s through tools/heavy.sh). Every counter that changes improves; all others are identical:
+
+| counter | before | after |
+|---|---|---|
+| other callers' layer queries, approx | 140,769 / 154,607 | 141,212 / 154,607 |
+| fall mode events | 1,147 / 1,150 (3 failed) | 1,150 / 1,150 |
+| entity joints from the graph's commands, bit-exact | 18,783 / 18,794 (11 failed) | 18,791 / 18,794 (3 failed) |
+| clip group variant picks | 7,454 / 8,036 (582 failed) | 7,486 / 8,035 (549 failed) |
+| retagged instance (0x28f3b50 + 0x28d7b40) | 43 / 48 (5 failed) | 48 / 48 |
+| swing processor queries | 21,698 / 21,698 | the same |
+
+The test exits 1 before and after (failures that are not this round's: sync windows 96, generator 15, trick events 2, one root delta, the
+remaining variant picks).
+
+**The offline host tests on the scratch graph directory** (the brief's list, then the others that take the directory). "Old" is the base
+commit's head build (`data/build-head/5563f78f6...`) on the shared graph.
+
+| test | old | new | change |
+|---|---|---|---|
+| melee_manager_host | PASS | PASS | output identical |
+| takedown_press_host | PASS (92 ok) | PASS | BackAttack rows: section 4. Everything else identical |
+| finisher_press_host | PASS | PASS | identical (takes no graph directory) |
+| enemy_host | PASS | PASS | identical |
+| webwhip_host | ok | ok | identical |
+| melee_weblines_host | all ok | all ok | identical (no graph directory) |
+| finisher_feel_host | PASS | PASS | identical (no graph directory) |
+| clip_events_test | PASS, 221,796 checks | PASS, 232,245 checks | its pinned counts and digests cover every clip record, and there are more records: Peter 8614 -> 8891 sound, 4333 -> 4456 foot, Miles 10166 -> 10569, 4761 -> 5230; pins updated |
+| pose_oracle, pose_event_query | not run old | PASS, 1,156,172 and 36,254 checks, 0 mismatches | (no graph directory) |
+| cliptags_host | PASS | PASS | new check: Fastfall_Land_Roll at kSpeedIdle is the 34-frame asset; `checkBaked` passes on the new graph with the existing `peter_clips.tsv` |
+| graph_query_oracle | PASS, 5,160,703 checks | PASS, 5,213,652 checks | more clips |
+| instance_param_oracle | PASS | PASS | identical |
+| graph_select_oracle | PASS, 29,390,578 checks | PASS, 39,172,824 checks | the stack oracle added |
+
+The whole tree builds (`ninja -C build`, 2789 steps). The mingw plugin build was not run (the three plugin files changed are compiled by
+the clang host tests too).
+
+## 8. Clip events the host does not read (item 2 of the brief; a list, nothing implemented) **[install] [name]**
+
+Scope: the clips the 975 hosted Peter classes and the 321 hosted hunter classes can reach (2,395 and 451 clips), every event record of the
+install (u16 payload offset). 222 payload types appear; no payload-less marker besides the one already read. "Read" means: in
+`graph_data.py` `EVENT_TYPES` / `MARKER_EVENTS` (the tsag), or parsed at run time by `assets::ClipEvents`' callers (SoundEvent,
+FootstepEvent, DialogEvent, the three TimeScale events, StartWebLineEvent / StopWebLineEvent, AnimSpawnActorEvent). 87 are read, **135 are
+not**.
+
+Why "not read" is silent: `Graph::EventsOf` / `FirstEvent` answer from the tsag's events, and on a graph bound to the install
+(`BindEvents`) `BoundEvents` runs the native query and then drops every result `Clips::FindEvent` can not describe (`if (!authored)
+continue`). A type outside the whitelist is therefore "no event" on both paths: -1, 1e30 or an empty list, never an error.
+
+**26 of the 135 are asked for by ported or host code** (the hash appears in `port/` or `gta/plugin/src`; the last column). Those I followed
+to the graph: the WAM picker's `AnimConfigFloat(0xa94d2cc3 / 0x162be276 / 0x841294e0)` -> `hero_.animEvent` -> `FirstEvent` (ported.cpp
+7301): the lock-on window of `LockOnEntry` falls back to AllowEarlyTransition where the clip has combo window events; the wall run's
+`RequestClip` ranges `{0x54638a5f, 0x3889fb34, 0x39f3330f, 0x4e54fa8f}` -> `FirstEvent` (wallrun.cpp 268): the second and third are always
+-1; the dodge's counter recovery `FirstEvent(0xa1d4a502)` (ported.cpp 385): always -1; `e.ev->type == 0xf65b1f45` in the frame events
+(ported.cpp 1155): never arrives; the beam move's `ClipEvents(inst, 0x305e5717, ...)` -> `EventsOf` (beam.cpp 630): always empty. The
+others I did not follow past the grep: the reader may be unhosted or answered another way.
+
+The meaning column is from the event's name and, where a file is named, from that code's comment; none of it is read in the exe here.
+
+| hash | name | Peter classes | hunter classes | clips | example class | what it is (by the name) | named in |
+|---|---|---|---|---|---|---|---|
+| 4a199123 | AirTrickTransitionOverrideOneTransitionEvent | 95 | 0 | 95 | Fastfall_Trick_Fwd_to_Down | air trick: overrides the one transition the trick allows next | port/include/msm2/abilities_air_tricks.h |
+| 3dc95bf0 | BotDeathEarlyThrowWeaponEvent | 0 | 82 | 90 | React_AF_Air_Kill_Miles_1 | enemy: drops / throws its weapon early in a death reaction |  |
+| 4ebe743d | WAMPoseTagEvent | 50 | 0 | 118 | Dodge_FromWall_Land | tags the hero's pose for the WAM picker (Idle reads its range, +0x128) | port/include/msm2/state_idle.h, port/state/idle.cpp |
+| 6f616e43 | FallImpactEvent | 0 | 42 | 46 | React_Flyback | enemy: the body hits the ground in a fall reaction (impact sound / FX / damage) |  |
+| 3c146f44 | SwingIntroFollowAnimEvent | 41 | 0 | 113 | Web_Reswing_FromMid_2LH | swing intro: names the anim that follows |  |
+| 841294e0 | MeleeAnticipationEndEvent | 39 | 0 | 64 | Combo_Ender_Air_SlamDown | melee: end of the wind-up (the WAM picker reads its time) | port/wam/picker.cpp |
+| 99442740 | AnimPropActionEvent | 30 | 6 | 37 | Fastfall_Trick_Fwd_to_Down | prop action on the actor (web props, weapons) |  |
+| d855d2e2 | AnimBotImpactedEvent | 0 | 35 | 56 | React_Stealth_Kill_v4 | enemy: the moment the bot is hit inside a synced reaction |  |
+| ce7bc972 | SetWAMTargetStateEvent | 0 | 33 | 54 | React_Flyback | enemy: sets the target's WAM state (grounded, launched, webbed ...) for the picker |  |
+| 162be276 | ComboWindowEndEvent | 31 | 0 | 49 | Combo_Ender_Air_SlamDown | melee: the combo input window closes (the WAM picker reads it) | port/wam/picker.cpp |
+| 563cc416 | SandminionDeathDissolveAnimEvent | 0 | 28 | 30 | React_Flyback | enemy type FX (sand minion dissolve): not a GTA ped's |  |
+| 3889fb34 | FinalizeMotionEvent | 23 | 0 | 78 | Move_Turn180 | locks the move's motion / facing from this time (wall run, beam move, web wings and Run ask for it) | host/wallrun.cpp, port/abilities/web_wings.cpp, port/include/msm2/state_beam_move.h, port/include/msm2/wallrun.h, port/state/beam_move.cpp, port/state/run.cpp |
+| 70212ede | HeroSetSwingReleaseEvent | 21 | 0 | 16 | Web_Swing_Jump_Mid_6_ReSwing_Kick | swing: sets the release the next jump uses |  |
+| 6845dc9d | HeroMeleeVibrationEvent | 19 | 0 | 17 | WebZip_Jump_AirPose | controller rumble of a melee move |  |
+| f65b1f45 | CameraStartBlendOutEvent | 18 | 0 | 19 | Kill_v26 | anim camera: start blending back to the follow camera | host/ported.cpp |
+| a7a4292c | CombatCameraRequestCustomContextEvent | 14 | 0 | 15 | GroundPound_Landing | combat camera: custom framing context for the move |  |
+| 4fe6016f | SoundRattleEvent | 13 | 0 | 22 | GroundPound_Landing | prop / suit rattle sound |  |
+| a1d4a502 | HeroDodgeTimeScaleStartEvent | 13 | 0 | 47 | WallGrasp_Dodge | dodge: the slow motion window start (the host's counter recovery asks for it) | host/dodge.h, host/ported.cpp |
+| d5c01fe6 | AnimBodyMoveBaseEvent | 0 | 12 | 13 | React_Webstrike_CloseRange | body-move audio (cloth / foley base layer) |  |
+| 23f344eb | AnimHeroCarryPartialDeactivateEvent | 10 | 0 | 5 | Web_Swing_LH_A | carry partial animation off |  |
+| 956e05ed | AutoClearWAMTargetStateEvent | 0 | 10 | 30 | React_Knockback_CarHit_Hood_Recover | enemy: clears the target's WAM state by itself |  |
+| c0e8036d | BotWallFlopFallEvent | 0 | 10 | 10 | React_Knockback_WallHitLight | enemy: the wall flop turns into a fall |  |
+| cbb1ebd7 | RagdollBodyDropEvent | 0 | 10 | 11 | React_Knockback_WallHitLight | enemy: the ragdoll takes over / body drop |  |
+| dbc2dde8 | DebugAnimRateWindowStartEvent | 10 | 0 | 18 | Dodge_FromWall_Land | debug marker of a rate window |  |
+| 415a45c2 | HeroSetWingsuitVisibility | 9 | 0 | 14 | WebZip_Sling_Wingsuit_RH | web wings mesh on / off |  |
+| 72fb236c | StartSimpleLocatorFXCrawlEvent | 9 | 0 | 10 | WAM_Kill_Miles_11 | FX on a locator |  |
+| 7abceb6d | AnimWeaponRetractEvent | 0 | 9 | 12 | React_Flyback | enemy weapon retract |  |
+| 9756b18e | AnimMeleeButtonHoldFilterEvent | 9 | 0 | 24 | Combo_Ender_Ground_v1 | melee: the held-button filter window (hold to launch / continue) |  |
+| 9ea2ec8c | MeleeCameraTrackJointEvent | 9 | 0 | 9 | Combo_Ender_Air_v1 | melee camera tracks a joint |  |
+| 22f099c5 | HeroSetRopeHandEvent | 8 | 0 | 6 | Web_Swing_Kick_LH_Side | which hand holds the rope |  |
+| 30a2294f | ActivateCameraEvent | 8 | 0 | 1 | Web_Swing_LH_A | activates a named camera |  |
+| 4673a5c8 | CameraShakeAnimEvent | 7 | 1 | 10 | IronWhiplash | camera shake |  |
+| 4584b172 | BotThrowWeaponEvent | 0 | 7 | 7 | React_Kill_v10 | enemy throws its weapon (the yank's generic virtuals name it) | port/state/web_yank_generic_virtuals.cpp |
+| 91b1df61 | WingsuitEnableAnimVarsEvent | 7 | 0 | 12 | Wingsuit_Stall | web wings: the glide's anim variables apply from here | port/include/msm2/abilities_web_wings.h |
+| a94d2cc3 | ComboWindowStartEvent | 7 | 0 | 9 | Parkour_Attack | melee: the combo input window opens (the WAM picker reads it) | port/wam/picker.cpp |
+| dc0000a5 | HeroAnimMovePillTracksJoint | 7 | 0 | 7 | Wall_Thrash_IronArm_7 | the hero's collision pill follows a joint during the move |  |
+| fa7a879d | HeroAnimWebFXFireEvent | 7 | 0 | 31 | Air_Dodge_Counter_Strafe | web FX fired from the hand (Roll reads its time) | port/include/msm2/state_roll.h, port/state/roll.cpp |
+| 28053412 | BotWallFlopNavBounceAnimEvent | 0 | 6 | 3 | React_Knockback_WallHitLight | enemy wall flop: bounce back onto the nav mesh |  |
+| 3a033299 | AnimAimOffEvent | 6 | 0 | 69 | Move_Turn180 | aim layer off |  |
+| 3e39ea7b | AnimAimOnEvent | 6 | 0 | 71 | Move_Turn180 | aim layer on |  |
+| 63612eb5 | AnimPartialRagdollDisableChainEvent | 0 | 6 | 6 | React_Combo_Carry_3 | enemy: partial ragdoll chain off |  |
+| 639b0caa | AnimSpawnCocoonEvent | 0 | 6 | 6 | React_Stealth_Kill_LedgePerch_v2 | enemy: spawn the web cocoon (stealth kill) |  |
+| 88004466 | JumpCycleEndEvent | 6 | 0 | 9 | WallGrasp_Jump | jump cycle end (the fall processor asks for its time) | port/state/fall_proc.cpp |
+| 88dfc2ae | DebugAnimRateWindowEndEvent | 6 | 0 | 8 | ParryAttack_IronArms | debug marker of a rate window |  |
+| dc0f2a61 | HeroSetWingsuitIntroEvent | 6 | 0 | 18 | Web_Swing_Jump_High | web wings intro choice |  |
+| 1a59c95a | EnableWAMAdjustHeightForBodyTypeEvent | 5 | 0 | 5 | Aggro_Stealth_Back_3 | synced move: adjust height for the victim's body type on |  |
+| 3a2adf7a | BotReactGroundSlammedEvent | 0 | 5 | 5 | React_Kill_v28 | enemy: slammed to the ground |  |
+| 5bf918f3 | DisableWAMAdjustHeightForBodyTypeEvent | 5 | 0 | 5 | Aggro_Stealth_Back_3 | the same, off |  |
+| 85847721 | HeroAnimSetLocalTimeScaleEvent | 5 | 0 | 5 | ParryAttack_IronArms | the hero's own playback rate inside a move | host/finisher_feel.h |
+| 8b594b8a | HeroUseCombatPropEvent | 5 | 0 | 5 | WAM_NonKill_Air_1 | combat prop use |  |
+| 94ffa02a | AnimBodyMoveHandLeftEvent | 5 | 0 | 5 | Ledge_Overhang_Attach_Fwd1m_Up2m | body-move audio, left hand |  |
+| e8b3cc2d | AnimBodyMoveHandRightEvent | 5 | 0 | 5 | Ledge_Overhang_Attach_Fwd1m_Up2m | body-move audio, right hand |  |
+| ef7498bd | ClipPersistentVarAnimEvent | 4 | 1 | 9 | Corner_Swing_Intro | sets a persistent anim variable |  |
+| f4e7b570 | HeroAnimClearLocalTimeScaleEvent | 5 | 0 | 5 | ParryAttack_IronArms | clears the hero's own playback rate |  |
+| f746954f | StealthKillAllowEarlyWallStuckEvent | 0 | 5 | 5 | React_Stealth_Kill_Wall_v1 | stealth kill: the victim may stick to the wall early |  |
+| 11506f5e | AnimChestFacingOverrideEvent | 0 | 4 | 6 | React_WebZap | enemy chest facing override |  |
+| 12e34fa1 | AllowFiringEvent | 4 | 0 | 18 | Move_Turn180 | web shooters may fire from here (Run reads its time) | port/include/msm2/state_run.h, port/state/run.cpp |
+| 35b8dac1 | FocusTrackingAddSolverByNameEvent | 4 | 0 | 22 | Air_Dodge_Counter_Strafe | head / focus tracking solver |  |
+| 80b26dff | HeroSetAlertedEvent | 4 | 0 | 6 | Trick_Fail_Ground | sets the hero's alerted (combat idle) state |  |
+| 9ea8d398 | AnimAddWAMComboTagEvent | 1 | 3 | 4 | WebYank_Yank_2H | adds a WAM combo tag (what DodgeUnder's AllowBackAttack is on the node side) |  |
+| a1b36bc4 | WebBlanketActivateEvent | 0 | 4 | 4 | React_Stealth_Kill_v4 | enemy: web blanket on |  |
+| c3f7d8f6 | FocusTrackingOverrideFocusScaleEvent | 4 | 0 | 22 | Air_Dodge_Counter_Strafe | head / focus tracking scale |  |
+| fd359ad4 | SetPropAsWebDangleActorEvent | 0 | 4 | 4 | React_Stealth_Kill_LedgePerch_v2 | enemy: dangle prop |  |
+| 305e5717 | HeroSetBeamModeEvent | 3 | 0 | 9 | Beam_Move_Outro | beam move: land / turn times (the beam move processor asks for kinds 0..2) | host/beam.cpp, port/include/msm2/state_beam_move_proc.h, port/state/beam_move_proc.cpp |
+| 7dcdc7db | AnimLandEvent | 3 | 0 | 3 | Jump_ToCeilingCrawl_Land | the clip's landing time (the crawl corner reads it) | port/include/msm2/wallcrawl_corner.h, port/wallcrawl/corner.cpp |
+| 557a3ca9 | HeroAirAssistTimeScaleStartEvent | 2 | 0 | 2 | Combo_Ender_Air_v1 | air assist slow motion start (the dodge batch reads it) | port/state/dodge_batch.cpp |
+| 8197b7f2 | BotImpactedEvent | 0 | 2 | 1 | React_Prone_Idle | enemy: contact (the wall stuck state posts / reads it) | port/botstate/wall_stuck.cpp, port/include/msm2/wall_stuck.h |
+| 8cfd8f70 | HeroTriggerIronArmsDeployEvent | 2 | 0 | 2 | Kill_v25 | iron arms deploy (the fall processor's enter asks for it) | port/state/fall_proc_enter.cpp |
+| 39f3330f | AllowWallRunSteeringEvent | 1 | 0 | 5 | Wall_Run_Up_Intro | wall run: steering allowed (the wall run's clip ranges ask for it) | host/wallrun.cpp, port/include/msm2/wallrun.h |
+| 4a2d2047 | AnimScaleDriverRateOffEvent | 1 | 0 | 1 | WingSuit_Updraft | web wings: driver rate scaling off | port/abilities/web_wings.cpp |
+| 57180d87 | StopJumpEvent | 1 | 0 | 2 | Dodge_Under_Slam | ends the jump phase (the synced throw's run reads it) | port/state/synced_throw_run.cpp |
+| 669c4718 | AllowWallRunTransitionEvent | 1 | 0 | 3 | HandPlant_ToWall | wall run transition window (launch-to-wall reads it) | port/include/msm2/launch_wall.h |
+| 7adfbb7e | AnimScaleDriverRateOnEvent | 1 | 0 | 1 | WingSuit_Updraft | web wings: driver rate scaling on | port/abilities/web_wings.cpp |
+| aeb43c1f | AnimReReactEvent | 0 | 1 | 4 | ProneGround_Knockback | hit react: may re-react from here (the hero's hit react state reads its time: immunity end) | port/include/msm2/state_hit_react_state.h, port/state/hit_react_state.cpp |
+| c34cc0cc | WebLineFireIdleMarkerEvent | 1 | 0 | 2 | WebYank_Intro_2H | web line fire: the attach clip's idle marker time | port/include/msm2/state_web_line_fire.h, port/state/web_line_fire.cpp |
+
+The other 60 (1 to 3 hosted classes each, named nowhere in the code; hosted class count in brackets): HeroAnimYankFailedTransitionEvent (3), CombatCameraStartCustomFOVEvent (3), AnimPropSpawnByAssetEvent (3), AnimDamageClearEvent (3), SyncedAnimForceMoveOffEvent (2), AnimWeaponForwardEvent (2), WebTearBeginEvent (2), HeroYankWeaponMarkerEvent (2), SyncedAnimForceMoveOnEvent (2), HeroPropTransferEvent (2), CatFinisherEvent (2), AnimMotionInflectionPointEvent (2), AnimPartialRagdollConditionEvent (2), WhipsToProceduralEvent (2), IgnoreAnimatedCameraEvent (2), HeroTriggerIronArmsRetractEvent (2), BotDeleteOffscreenEvent (2), AnimVentThresholdCrossedEvent (2), CameraStopTrackingVictimEvent (2), WebTearEndEvent (2), SyncedAnimInterruptTagEvent (2), CameraFinishBlendOutEvent (2), IronSpiderArmsEvent (2), AnimSetVarEvent (2), AnimTriggerCustomPostSyncReactionEvent (2), BodyContactVFXEvent (2), AnimBodyMoveHeadEvent (2), MeleeEquipableAnimRetractStartedEvent (1), HeroSlingOverrideStartEvent (1), HeroSpiderAssaultAnimDamageClearEvent (1), ElectrifiedStatusStopEvent (1), AnimDodgeStartEvent (1), GroundFlopEarlyTransitionEndAnimEvent (1), AnimRemoveWAMComboTagEvent (1), HeroAnimVenomDashImpactAOEEvent (1), HeroParryRemoveShieldEvent (1), ? (1), HeroAnimVenomImpactDashHitEvent (1), HeroPitchBlendStopEvent (1), HeroSpiderAssaultAnimDamageEvent (1), EarlyTransitionOnMissEvent (1), SyncedAnimOrientationHintEvent (1), AirTrickFailSetupEvent (1), AnimDodgeEndEvent (1), HeroIronWhiplashAOEEvent (1), AnimSlottedAbilityCancelInterruptAudioMarkerEvent (1), HeroIronWhiplashActivateStatusSpreadPerkEvent (1), HeroAnimVenomImpactDashStartRotationEvent (1), HeroReParryInputTimingEnabledEvent (1), HeroIronWhiplashStaggerEvent (1), HeroReParryInputTimingDisabledEvent (1), HeroSlingOverrideEndEvent (1), HeroVenomDashToJumpTransitionWindowEvent (1), ClearWAMTargetStateEvent (1), ? (1), MeleeEquipableAnimRetractFinishedEvent (1), BossPhaseTransitionTriggerEvent (1), HeroAnimFireEvent (1), HeroParryDamageStopEvent (1), ? (1)
+
+## 9. What the lead does at the merge
+
+1. Merge the branch; the plugin, the engine and the tests must be built from the merged tree **together with** step 2: old binaries abort on
+   a TSAG0005 file ("not a TSAG0004 file") and new ones on a TSAG0004 file.
+2. Regenerate the three graph files into the shared directory: `data/venv/bin/python anim/graph_data.py peter`, `... miles`, `... hunter`
+   (about 2 s each). Expected lines: `2708 classes, 5358 clips (18712 events), 749 groups (193 with a next animset), 117 missing, 193 aliases`;
+   `3121 classes, 6464 clips (23959 events), 1038 groups (361 with a next animset), 114 missing, 362 aliases`;
+   `565 classes, 1080 clips (3113 events), 225 groups (0 with a next animset), 16 missing, 0 aliases`.
+3. **No re-bake.** `peter_clips.tsv` and `hunter_clips.tsv` stay valid: no class, group id or clip id the bake wrote changes (`checkBaked`
+   passes on the new graph with the existing tsv), and the baked Fastfall_Land_Roll idle clip already is the 34-frame asset. The next bake
+   reads TSAG0005 through the changed `tsag_read` (parsed here on the new files with `volumes/.venv`: 749 / 225 groups, every clip id's
+   label equal to the old rule's; the bake itself was not run).
+4. Frozen session copies of the tsag (sbs sessions) are TSAG0003 / TSAG0004 and are read by `anim/graph_trace.py` only, which takes all three.
+5. Live: after a fast fall with the stick released, the landing roll to the crouch is 1.1 s (was 1.3 s): JumpLand ends 0.2 s sooner there.
+   BackAttack: the takedown log's check 6.
+6. PENDING / PROGRESS: not edited by me (the files move under every worker). Rows to touch: the anim graph runtime row ("Actor AnimSets
+   resolve in installed order") and Phase 1 defect 17's BackAttack note.
+
+## 10. Not done, open, and what is only inferred
+
+- Not run: the bake, the mingw plugin build, anything live. `tests/render/msm2_renderer_test` (reads `data/anim/graph` by a fixed path).
+- The fall-through is not in `bake_classes.py`'s `group_entry` nor in `GraphSwingAnim::checkBaked` (section 6).
+- The modifier (node +0x48) is the resolving animset's in MSM2 (0x28f87c0 returns it with the clip); the port takes the first animset of
+  the list that gives the key that asset, as before, also for a variant of a later animset's group. Whether those modifiers differ was not
+  examined (all pose oracles pass).
+- `tests/animgraph/query_oracle.cpp`'s recorded-instance replay finds a dumped node's clip record by the key at node +0x34; for a key with
+  an alias record (Miles' Idle variant only) the asset id at +0x50 would be the right handle.
+- The lookup entry's kind 0x8000 (against 0) on a third of the plain clips: only the low byte is read by 0x28f70b0; what the bit means was not read.
+- Section 8's "what it is" column is from names. Its 26 flagged rows are candidates: each needs its reader checked before the type goes
+  into `EVENT_TYPES` (adding a type changes what a hosted state sees).
+- BackAttack on the live host: the tag path was read, not run.
+
+Wall-clock by the machine's clock: 23:03 to about 23:55. IDA: one decompile batch (0x28f70b0, 0x28dc900, 0x28dbef0, 0x28f87c0, 0x28f8cb0, 0x28f9460, 0x28f5880).
