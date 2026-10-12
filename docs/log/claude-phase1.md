@@ -766,3 +766,24 @@ sheet (27 frames, looked at) shows the jump kick, the web pull and the ped down.
 -233007) also started a finisher at once but on a cop: four cops stood on the plaza, and CLEAR_AREA /
 CLEAR_AREA_OF_PEDS / CLEAR_AREA_OF_COPS leave them. combat_check.py now empties the scene itself (maxwanted 0 and
 `delete` of every ped `peds 60` lists) before it spawns.
+
+## 2026-10-12 (28) a readable MSM2 fight take: thin the crowd first; the stealth takedown's reference
+
+dev/whip-5's four whips, looked at as sheets: all unreadable (a dozen hunters, a brute and a truck round Peter).
+dev/thin-1 (peter_motorpool, video, hit_pause.spec + finisher_feel.spec + the nav hooks; plan fight:100, whip,
+x@0.4*4, whip, x@0.7*2, finisher): 100 s of combos first. The fight drifts out of the crates onto open concrete, so
+video 103 .. 125 s is a crowd fight on open ground with a clear camera, and by 141 s one hunter is left, calm, his
+back to Peter: the X of step x@0.7*2 (record frame 11220, video 141.23; the move's camera starts at frame 11259) is
+a ground stealth takedown, alone on open ground. The finisher step after it found only bodies. For the next take:
+fight:60 .. 80 leaves a few enemies for the steps that need a fight.
+The takedown against ours (kept GTA, combat_check --back, nine runs: v3 x5, v4 x2, v2 x2, v1 never): MSM2's is
+Stealth_Kill_v3 by its shape (the dive past the shoulder, up on the shoulders, the flip, the slam, the low pose).
+Diagnostic side by side data/gta/sessions/td5-20261012-233906/takedown_v3_sbs_diag.mp4 (sheet of 24 pairs looked at):
+the same move on both sides, ours about 0.4 s early in my cut (the MSM2 start is a guess from the video, not from a
+hook). NOT ready for the feedback folder: MSM2 webs the downed hunter to the ground (a web net over the body, Peter
+holds the low pose and the line for about 2 s); ours has no web. The stealth kills carry companion clips for it
+(…_web / …_webcocoon / …_camera / …_thug next to the hero clip), the same family as Kill_v23's web actor
+(claude-weblines round two): its next round.
+One hit on two peds (twoped-20261012-233129: dead at 2.35 s and 2.87 s, no fatal): the first ped staggers for over
+a second before it falls. Whether MSM2's enemy does the same when a first combo punch kills it needs a reference
+(thin-1's open-ground fight has kills by punches; not yet matched to hooks).
