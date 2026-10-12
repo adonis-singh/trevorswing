@@ -64,6 +64,7 @@ struct ImpactSound {
     std::vector<std::pair<uint32_t, uint32_t>> data;
     bool comboDepthSet;           // the component's +0x1189 bit 3 was clear
     float comboDepth;             // [move +0x90] +0x1dc, 0 with +0x1d8 set
+    bool finisher;                // the move is an active finisher (its selector's bit 0): the victim's death is not a kStandard one
 };
 inline std::deque<ImpactSound> g_impactSounds;
 inline void sendImpactSound(ImpactSound s) { g_impactSounds.push_back(std::move(s)); }

@@ -50,6 +50,10 @@ ConduitEvent DecodeClipEvent(uint32_t cls, std::span<const std::pair<uint32_t, u
 // compare with their constants (UppercutLauncher, SwingKick, DiveCrash, FastKick: the special impact sounds). *level: the ImpactLevel's name (the victim's
 // Enemy_Impact_Intensity switch). false: a tool outside the enum (no event). Throws on an enum name outside the payload's enums.
 bool ImpactConduitEvent(std::span<const std::pair<uint32_t, uint32_t>> payload, bool dead, ConduitEvent* out, const char** level);
+// The victim's DeathEvent (0x2ac85d3a) of a kill by the local hero that is not an active finisher's: DeathType kStandard (the enum 0x4856dead's 0, the
+// event's +0x4d0) and DamagerActorFilterTypes the local hero's. enm_aud_shared answers it with ENM_NV_DEATH_MASTER (dev/hitfx-1: frame 11283, a kill by
+// Combo_Wall_1's punch, before the impact's own sounds; none at Kill_Heavy_v1's killing impact). The event's sender (the enemy's death) is not read.
+ConduitEvent DeathConduitEvent();
 // The name of an enum value of a reflected field of an event class the Conduits read.
 std::string ConduitEnumName(uint32_t cls, const char* field, int32_t value);
 

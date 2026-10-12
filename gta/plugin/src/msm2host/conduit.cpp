@@ -125,6 +125,13 @@ bool ImpactConduitEvent(std::span<const std::pair<uint32_t, uint32_t>> payload, 
     return true;
 }
 
+ConduitEvent DeathConduitEvent() {
+    ConduitEvent e{0x2ac85d3a, {}};  // DeathEvent
+    e.fields["DeathType"] = ConduitValue::Str("kStandard");
+    e.fields["DamagerActorFilterTypes"] = ConduitValue::Num(kAttackerHero);
+    return e;
+}
+
 ConduitEvent DecodeActorEvent(uint32_t cls, const uint8_t* payload) {
     ConduitEvent e{cls, {}};
     for (const ReflectField& f : kReflectFields) {

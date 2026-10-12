@@ -98,6 +98,15 @@ int main(int argc, char** argv) {
                   "the fast kick (AudioAttackType FastKick): its own impact sound, not the plain kick's");
         }
         {
+            // dev/hitfx-1 frame 11283 (Combo_Wall_1's punch kills): ENM_NV_DEATH_MASTER, then the impact's Dmg_Med, killing haptic and death foley.
+            std::vector<ConduitResponse> rs;
+            c.respond(DeathConduitEvent(), next(), rs);
+            std::set<uint32_t> sounds;
+            for (const ConduitResponse& r : rs)
+                if (r.type == ConduitResponse::Type::Sound && r.id) sounds.insert(r.id);
+            Check(sounds == std::set<uint32_t>{WwiseId("ENM_NV_DEATH_MASTER")}, "the victim's kStandard DeathEvent: the enemy's death voice and nothing else");
+        }
+        {
             const Answer a = Respond(c, Impact("kPunch", "igLoc_handCenter_L", "kImpact_Heavy", "UppercutLauncher"), true, next());
             Check(Same(a, {"CHR_ENM_Hunter_Dmg_Med", "HAP_Hero_melee_impact_punch_killing_impact", "Play_FOL_Enemy_Impact_Death"}),
                   "a killing uppercut: the killing impact's haptic and the death foley (the special filter needs IsDead 0)");

@@ -131,3 +131,44 @@ x@0.35*4 9125 (104.06); finisher 9557 (111.29); fight:25 ends 11589 (145.27); fi
 (155.00). Two takes before it were thrown away: with the whole fight.spec in the union its react-graph hooks
 (rg_node_*: 1,190 calls a frame, 1.3 GB) took the game to 2 .. 5 fps. fight.spec must not go into a union whole.
 Not looked at live in this pass: the lens' 0.7 s blend out, the tracking's turn and roll, the launcher's sound.
+
+## Round three (2026-10-13): the take dev/hitfx-1
+
+**Asked**: replay the component per frame from the take with 0 mismatches as the bar, settle the phase-out and the two-impact pick, replace the stand-ins
+the take lets me replace; the motors against the host's; the sounds per hit; the knock-out by an ordinary hit. Numbers and tables: docs/re/hit-effects.md
+section 10.
+
+**Done**
+- `tests/host/hit_effects_replay.cpp` (ctest hit_effects_replay, 0.3 s): the config 75 / 75 dumps bit for bit; the start 75 / 75; the update
+  6006 / 6006; the turn with the solve 17341 / 17341; the sample 5529 of 6006 bit for bit, 413 within 0.1 mm, 64 through a quarter turn the take has no dump
+  of. So the bar is met for four of five, and the sample's is not: the AnimController's two transforms are not in the take. Next take's hook: `hfx_ctl`
+  (in the spec, not recorded yet, mid-function like fight.spec's mel_ev38).
+- The phase-out: off, settled (+0xfc is 1 at all 75 starts).
+- The impact time: read as the first event (0x3256dd0 = 0x28d7820 with one output). The host took the last: `HostWam::hitFxStart` now takes the front
+  (wam.cpp, 3 lines). The take has no clip with two impact events, so this rests on the code, and round one's "Combo_Wall_2 has two impacts" was wrong
+  (two hit pauses; one event at 0.3353 s). 61 of 75 starts equal the install clip's first impact event; 11 are scaled clips; 3 are Combo_Ender_Railing_v1,
+  where MSM2 finds no event and kicks the lens at the move's start (open).
+- The transforms: `kControllerIdentity` (the 16-bit identity MSM2 stores) in the host's track in place of the plain identity.
+- The motors: the same events give the same motors on ordinary hits and the ordinary kill; nothing changed. `HAP_UI_FinisherAvailibility` drives no motor.
+- The sounds: the victim's kStandard DeathEvent at a kill outside an active finisher (ENM_NV_DEATH_MASTER), `DeathConduitEvent` in conduit.h / .cpp, sent by
+  `HeroAudio::impactSound`; `ImpactSound::finisher` (actor_events.h) from the move's selector bit 0 (wam.cpp impactSound, 2 lines).
+  impact_sound_host: 10 checks.
+- The knock-out: no slow motion and no kill camera in MSM2; the death voice, the death foley and 0.3 s of both motors tell it. Looked at on the video.
+
+**Edits outside my own files**: wam.cpp (hitFxStart's event pick; impactSound's finisher flag), actor_events.h (one field), hero_audio.cpp (two lines in
+impactSound), conduit.h / .cpp (one function). ported.cpp untouched.
+
+**Mistakes of mine on the way**: the first replay of the sample kept the animation flag of the no-clip try when it printed the failures (101 false
+differences); my first check of the impact time used the last event and the raw clip time and so "found" 14 differences, 11 of which are scaled clips.
+A probe instance (Graph::Probe) of Combo_Ground_2 finds no impact event because it has no tags: not evidence about the game.
+
+**Not done, and why**
+- The sample's 477 frames: the transforms (above).
+- Combo_Ender_Railing_v1's missing event: the same query finds it on a fresh instance; what differs in the game at that start is not read.
+- The perfect-hit sweetener (Hero::HeroJustFrameTracker: 0xfac120, 0xfac310, 0xfac790): a tracker of its own with a press judgement and a suit flash; not
+  ported. The yellow veins on the suit in the take are, by the look of it, its material parameter.
+- The killing impact's haptic inside Kill_Heavy_v1 gives no motor output in MSM2 although it is posted: not explained; no host session of that variant.
+- The launcher (the held X at 8873 made no impact) and the first finisher (did not start) are not in the take.
+- The host's session csv shows `host_cam_fov` 39.43 through its hits (sessions of 10-12): that column does not carry the lens kick, so the kick against
+  the host's own numbers was not compared here.
+- Nothing of this round has run in a game.

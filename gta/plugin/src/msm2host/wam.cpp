@@ -443,9 +443,9 @@ void HostWam::impactSound(uint32_t i) {
         if (name == 0x41c02dec && value != 0) return;  // NoSound
     const WorldPed* ped = pedInfo(actorOf(Get<uint32_t>(c, 0x1154)));
     if (!ped) throw std::logic_error("HostWam: a synced impact on the hero");
-    ImpactSound s{ped->entity, {ped->m.r[3].x, ped->m.r[3].y, ped->m.r[3].z}, ped->dead, data, !(c[0x1189] & 8), 0};
+    const wam::WamMove* m = move(Get<uint32_t>(c, 0x1160));
+    ImpactSound s{ped->entity, {ped->m.r[3].x, ped->m.r[3].y, ped->m.r[3].z}, ped->dead, data, !(c[0x1189] & 8), 0, m && (m->selector & msm2::melee::kActiveFinisher)};
     if (s.comboDepthSet) {
-        const wam::WamMove* m = move(Get<uint32_t>(c, 0x1160));
         s.comboDepth = m && m->def[0x1d8] == 0 ? float(Get<int32_t>(m->def, 0x1dc)) : 0.0f;
         c[0x1189] |= 8;
     }

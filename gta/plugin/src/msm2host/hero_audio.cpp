@@ -255,6 +255,7 @@ uint64_t HeroAudio::enemyObject(int ped, const Vec3& pos) {
 // AnimImpactEventManager::ApplySounds 0xaf6ac0 (HostWam::impactSound): Hero_Combo_Depth globally on the component's
 // first sound, the victim's Enemy_Impact_Intensity switch (the ImpactLevel's name), then the victim's impact event
 // (ImpactConduitEvent, conduit.h); a tool outside the enum returns. The victim's Conduits answer it on its sound source.
+// The host's ped dies at the impact, so the victim's DeathEvent (DeathConduitEvent) is sent from here too.
 void HeroAudio::impactSound(const ImpactSound& s) {
     if (s.comboDepthSet) engine_.rtpc(WwiseId("Hero_Combo_Depth"), s.comboDepth, ~0ull);
     const uint64_t obj = enemyObject(s.victim, {s.pos[0], s.pos[1], s.pos[2]});
@@ -262,6 +263,8 @@ void HeroAudio::impactSound(const ImpactSound& s) {
     const char* level = nullptr;
     const bool known = ImpactConduitEvent(s.data, s.dead, &e, &level);
     engine_.setSwitch(WwiseId("Enemy_Impact_Intensity"), WwiseId(level), obj);
+    // A kill outside a finisher: the victim's kStandard DeathEvent first (its death voice), as dev/hitfx-1 orders them at frame 11283.
+    if (s.dead && !s.finisher) enemyRespond(DeathConduitEvent(), obj);
     if (known) enemyRespond(e, obj);
 }
 

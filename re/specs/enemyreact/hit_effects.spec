@@ -1,4 +1,4 @@
-# What a melee impact does besides the hit pause and the slow motion (docs/re/hit-effects.md): the camera's hit effects (Camera2::CombatCameraHitEffects,
+# What a melee impact does besides the hit pause and the slow motion (docs/re/hit-effects.md; recorded as dev/hitfx-1, section 10): the camera's hit effects (Camera2::CombatCameraHitEffects,
 # 0x120 bytes: the lens kick, joint tracking and roll), the impact's vibration event and camera shake, the victim's Conduit sounds and the pad's motors.
 # Record together with finisher_feel.spec (cc_start 0x103a570, cc_end 0x103b000, cc_solve 0x36a25d0: the hero clip's time, cam_cm 0x10665a0, cam_lens
 # 0x29851a0, ts_update), hit_pause.spec (hp_apply 0x342a450), health.spec, focus.spec and fight.spec (state_enter and the nav hooks; testset/state.spec
@@ -52,6 +52,12 @@ hook hfx_track 9d43b0
   max_calls_per_frame 4
   pre  comp   rcx 0x120
   post comp   @rcx 0x120
+# Mid-function in 0x9d43b0, right after the tracked actor's AnimController resolves (rax; `mov ecx, [rax+0x48]` / `shr ecx, 0xc`, 6 bytes, no branch
+# target): reached only while a joint is tracked (1922 times in dev/hitfx-1). Its flags (+0x48 bit 12 is the hold) and the block +0x5b0 .. +0x628 with the
+# two transforms the sample goes through (+0x5b4 / +0x5c4, +0x5d4 / +0x5e4). NOT RECORDED YET: added after dev/hitfx-1, whose replay lacks them.
+hook hfx_ctl 9d4450
+  pre  flags  rax+0x48 4
+  pre  xf     rax+0x5b0 0x78
 # 0x9d28e0: the solve (called by 0x9d3e00 only), and 0x9d3e00(component, out rdx, dt xmm2, the camera's matrix r9): the turn, for the combat camera
 # (0x991060) and the follow camera (0x999a50, 0x99aae0).
 hook hfx_solve 9d28e0

@@ -164,7 +164,7 @@ JointTrackingResetGain (absent), JointTrackingResetRollGain -5, JointTrackingMin
 **The take [take]** dev/hitpause-1 (the shown lens `cam_lens`, the combat camera's 80 degrees):
 - The wall combo with targets (cc_start 3957 Combo_Wall_1, 3992 Combo_Wall_2, 4029 Combo_Ground_3): impact at 3979, the clip stands still 4 frames (the hit
   pause), the lens moves from 3986: 79.783, 79.233, 78.449, 77.774, 77.267, 76.907, 76.652, and stands at **76.652** (-3.348: Light's -4 not yet reached, the
-  steps' ratio 0.71 = exp(-20 x 16.7 ms)) from the next start at 3992. Combo_Wall_2 (two impacts, 4008 and 4013): the lens moves from 4019 to **72.657** at 4029
+  steps' ratio 0.71 = exp(-20 x 16.7 ms)) from the next start at 3992. Combo_Wall_2 (two hit pauses, 4008 and 4013; its clip has one impact event, at 0.3353 s: section 10): the lens moves from 4019 to **72.657** at 4029
   (-7.343, Medium's -7.5 not yet reached). Combo_Ground_3: from 4054 to **72.500** (-7.5) by 4072; from 4076 (the hero is hit) back to 80 at exp(-2 t).
   The phase-out factor is 1 on all three. 0x9d36c0 phases a narrower lens out only when the camera's actor has a CombatCameraMover, and the hero camera's
   mover in this take is a FollowCameraMover (its vf14 0x999a50, the hook nav_cam2, runs every frame of the fight): no phase-out **[inferred; the new
@@ -266,23 +266,126 @@ named types, a killing uppercut).
 
 Stand-ins and what is ours (also in hit_effects.h):
 1. The base lens and matrix are the hosted follow camera's (MSM2's hero camera in a fight shows 80 degrees).
-2. The phase-out is off: no CombatCameraMover (section 5's take).
-3. No custom camera context cancels the kick.
+2. The phase-out is off: no CombatCameraMover. Settled by dev/hitfx-1: +0xfc is 1 at all 75 starts (section 10).
+3. No custom camera context cancels the kick (dev/hitfx-1: 8 of 6006 updates are cancelled by one; which context that is, is not read).
 4. The clip record is the current instance of the class the move started with; MSM2 keeps the record while the instance lives.
-5. Of a clip with several impacts the last one's time and level are used (the take's Combo_Wall_2); 0x3256dd0 hands the search to 0x28d7820 / 0x2938e10
-   over the whole clip, whose pick among several is not read: the new take's hfx_arm +0xdc settles it.
-6. The vibration flag (mgr +0x1188 bit 5) is taken as set; the owner is the local hero.
+5. The impact time is the clip's first impact event (0x3256dd0 is 0x28d7820 over the whole instance with one output; section 10), taken as the front of
+   the host's event list of the instance. Two things the take shows that the host is not checked on: a scaled clip's time is the instance's
+   (Parkour_Attack, Air_To_Ground_Attack), and Combo_Ender_Railing_v1 finds no event at all (the kick starts with the move).
+6. The vibration flag (mgr +0x1188 bit 5) is set and the owner is the local hero (dev/hitfx-1: +0x1188 bit 5 set and bit 4, the shake, clear at all 49 impacts; +0x1189 bit 2 set at all 49).
 7. A payload's CameraShakeOverride is not spawned. The four level shakes are in the baked set since the lead's rebake (42 shakes).
-8. The tracked actor's AnimController transforms are taken as identity and its hold flag as clear; the turn is applied to the rendered camera only (MSM2
-   writes it to the camera actor, whose matrix the hero's controls read); the joint is the current frame's pose (which frame's pose the pre-update sees is
-   not known).
+8. The tracked actor's AnimController transforms are taken as the identity MSM2 stores (kControllerIdentity: two 16-bit quaternions, the sample is the
+   joint times 0.999878) and its hold flag as clear. dev/hitfx-1: 5529 of 6006 samples are that bit for bit, 413 within 0.1 mm, 64 (three moves) go through
+   a quarter turn about Y that the take has no dump of (section 10). The turn is applied to the rendered camera only (MSM2 writes it to the camera actor,
+   whose matrix the hero's controls read). The turn's hero matrix is the one after the frame's hero update (the take: nav_hero of the next frame on 368 of
+   474 solved steps); which frame's pose the sample reads is still not known.
 9. The impact camera context (0xaf5510) and the hit events of 0xaf8640 are not ported.
 10. The joint tracking has not run in a game; the lens kick has (the lead's hfx-combo and hfx-whiff sessions of 2026-10-13).
 
+## 10. The take dev/hitfx-1: replay, rumble, sound and the knock-out (round three) **[take, install, host]**
+
+59 fps, 9895 record frames, 75 hit-effects starts, 49 confirmed impacts (imp_vib), 2 melee kills (frame 11283 by Combo_Wall_1's punch, 11865 inside the
+finisher Kill_Heavy_v1). The plan's first finisher (9557) did not start (the hero was hit) and the held-X launcher (8873) made no impact: neither is in
+the take.
+
+### 10.1 The component's replay (tests/host/hit_effects_replay.cpp, a ctest) **[take]**
+
+| function | calls | bit for bit | not | what the take does not hold |
+|---|---|---|---|---|
+| the config (+0x48) | 75 dumps | 75 | 0 | nothing: the live config is the install's asset over the classes' vf10 defaults, 12 numbers and both entry counts |
+| 0x9d36c0 start | 75 | 75 | 0 | the clip's impact level (tried -1 .. 4); the StateValues' clock (copied) |
+| 0x9d43b0 sample | 6006 (1922 sampled) | 5529 | 413 within 9.7e-5, 64 rotated | the AnimController's two transforms |
+| 0x9d4930 update | 6006 | 6006 | 0 | the clip's time (the synced manager's, sam_solve), the clock in a blend out (the state's time plus the calls' dt: 27 of 136 frames 1 or 2 ulp from that sum), the custom context (8 calls cancel the kick) |
+| 0x9d3e00 turn with 0x9d28e0 | 17341 (474 solved a step) | 17341 | 0 | the hero's matrix (nav_hero of the next frame 368 times, of the frame 103, of the frame before 3) |
+
+- **Phase-out**: +0xfc is 1 at all 75 starts. Settled: the hero camera has no CombatCameraMover, the lens is never phased out near the hero.
+- **The impact time** (+0xdc). 0x3256dd0 is `0x28d7820(instance, &out, model, 0, FLT_MAX, type, 0, 0, 1)`: the query over the whole instance with **one
+  output**, so the first event of the type in instance time **[exe]** (not the last, as rounds one and two had it: Combo_Wall_2's "two impacts" were two hit
+  pauses, its clip has one event at 0.3353 s). Against the install's clips (the class from the synced manager's first record): 61 of 75 starts are the
+  clip's first SyncedAnimImpactEvent to 0.1 ms. No clip of the take has a MeleeCameraTrackJointEvent or two impact events at different times, so the take
+  does not show first against last; the code does. The other 14:
+  - Parkour_Attack (2) and Air_To_Ground_Attack (9) play scaled: +0xdc is 0.1199 / 0.2575 for a clip event at 0.1 or 0.3 s, and 0.4333 for an event at 0.5 s
+    (the impact itself lands at clip time 0.499 .. 0.514). Instance time, as the query returns it.
+  - **Combo_Ender_Railing_v1 (3 starts): +0xdc is 0** although its clip has the impact event at 0.3333 s (the only impact event of the take with event kind
+    3 instead of 1). The +5 degree kick (kComboEnder) therefore starts 0.0333 s into the move, 20 frames before the hit (take 10286: lens 72.5 moves from 10289,
+    84.96 at the hit 10309). The same query on a fresh instance of the class finds the event, so what hides it in the game is not read. **Open**; the host
+    kicks at the hit there.
+- **The AnimController's transforms** (+0x5b4 / +0x5d4). Identity in most frames, stored as 16-bit quaternions (the sample is the joint times 0.999878 =
+  (32766 / 32767)^4): kControllerIdentity replaces the plain identity in the host. In three moves of the take (frames 4329 .. 4340, 5114 .. 5125, 6865 .. 6882,
+  all Combo_Ground_1 after a wall move) the joint's x arrives as the sample's z: a quarter turn about Y; 413 more samples are 1 ulp to 0.1 mm off (a small
+  translation or a quantum of rotation). What the two transforms are is not read and the take has no dump of them. The next take's hook is in the spec:
+  `hfx_ctl 9d4450` (mid-function, right after the controller resolves: its flags +0x48 and +0x5b0 .. +0x628), reached only while a joint is tracked.
+
+### 10.2 The motors **[take against the host's sessions]**
+
+MSM2: `rumble_motor` (0x31c12f0, xmm3: the level before the pad clamps it to 1; motor 0 left, 1 right). Host: the columns `rumble_left` / `rumble_right`
+of `data/gta/sessions/<session>/combat.csv` at the frames whose `audio_posts` column has the event (sessions of 2026-10-12 and 10-13). Both are the same
+Wwise Motion sounds through the same sink, so what can differ is which events are posted and with which switches.
+
+| hit | MSM2 (dev/hitfx-1) | the host |
+|---|---|---|
+| a kick that does not kill (`HAP_Hero_melee_impact_kick`) | one motor by the foot's pan, 3 to 5 frames: 0.89, 1.05, 0.50, 0.04 (4835, left); 0.85, 0.90, 0.98, 0.71, 0.18 (9214, right) | 0.65, 0.91, 0.59, 0.10 (hp-213847 10452, left); 0.72, 1.00, 0.27 |
+| a punch that does not kill (`HAP_Hero_melee_impact_punch`) | one motor, 5 to 7 frames: 1.03, 1.17, 1.01, 1.12, 0.66, 0.07 (6576, right); 1.02, 1.19, 1.17, 1.16, 0.96, 0.50 (7945, left) | 0.99, 1.0, 1.0, 0.97, 1.0, 0.87 (hp-213847 10485, right); the same in 3 more sessions |
+| the same by ImpactLevel | Light, Medium, Heavy and Extreme give the same levels (the switch does not change the motors) | the same |
+| an ender (Combo_Ender_Ground_v3's kick 7179, Combo_Ender_Railing_v1's 10309) | the kick's haptic (right 0.87, 0.84, 0.92, 1.04, 0.83, 0.28 at 10309) | the same event |
+| a hit on a shield (`WPN_Hunter_Shield_Block`, 19 of 49 impacts) | both motors 0.6 .. 0.9 for 14 to 20 frames: the enemy's block, no hero haptic | no ped blocks |
+| a killing punch (`.._punch_killing_impact`, 11283) | both motors 0.81, 1.09, 0.95, 1.02, 1.00, 0.86, 0.95, 0.89, 1.03, 1.04, 1.03, .., 0.93, 0.87, 0.75, 0.71, 0.67, 0.36, 0.10: 18 frames | both, 13 to 20 frames by the sound's variant: 0.83, 0.99, 1.00, 0.98, 0.85, 0.83, 0.92, 0.92, 0.97, 0.93, 0.85, 0.74, 0.60, 0.24 (fin-ts-204346); 20 frames ending 0.70, 0.76, 0.67, 0.36 (net1-010828) |
+| a killing kick (`.._kick_killing_impact`) | not in the take | both 1.0 for 4 frames (rt-melee 13465, twoped 16203, rt7-x) |
+| the finisher Kill_Heavy_v1 (11702 ..), by clip time | Web_Thwip 0.334 s: both 0.89, 3 frames; Web_Yank 0.870: 0.56 / 0.89, 4; Jump_Medium 1.874: 18 frames to 0.96; Bass_Drop_3D_Sine_500ms_02 2.002: 23 frames at 0.64 / 0.78; the killing impact 2.167: **no motor output**; Kicks 2.200: 0.88 / 0.72, 1.09 / 0.87, 1.09 / 0.78, 0.83 / 0.55; land_light x2; Web_Yank 2.649: 3 frames | no session has played this finisher's variant (the nearest, cw1-235154: Web_Thwip, Jump_Medium + a bass drop 28 frames, Web_Yank 3 frames, the killing punch) |
+| `HAP_UI_FinisherAvailibility` (109 posts) | no motor output (16 posts with nothing else near: 0.00 on both) | not posted |
+
+Nothing to fix for ordinary hits and the ordinary kill: the same events give the same motors. Not explained: the killing impact's haptic inside
+Kill_Heavy_v1 is posted (ak_post_event) and the motors stay at 0 for the next three frames (the time scale has just returned from 0.2 to 1): whether the
+host's rumbles there needs a session of that finisher. The launcher's and the first finisher's motors are not in the take.
+
+### 10.3 The sounds per hit **[take against the host's `audio_posts`]**
+
+| hit | MSM2 posts on the impact's frame (cond_sound / ak_post_event) | the host | |
+|---|---|---|---|
+| a punch / kick that does not kill | [CHR_ENM_Hunter_Dmg_Med], HAP_Hero_melee_impact_punch / _kick, CHR_HERO_melee_impact_punch / _kick; switch Enemy_Impact_Intensity = the ImpactLevel on the victim | the same three, the same switch | same (Dmg_Med is the Hunter vanity's: another enemy type has its own) |
+| a hit on a shield | WPN_Hunter_Shield_Block or CHR_gbl_heavy_block, no hero impact | - | the enemy's block: no ped blocks |
+| the killing punch 11283 | **ENM_NV_DEATH_MASTER**, CHR_ENM_Hunter_Dmg_Med, HAP_Hero_melee_impact_punch_killing_impact, Play_FOL_Enemy_Impact_Death | Dmg_Med, the killing haptic, the death foley | **fixed**: the victim's kStandard DeathEvent is sent first |
+| the finisher's killing punch 11865 | HAP_.._killing_impact, Play_FOL_Enemy_Impact_Death (no death voice, no Dmg_Med); the clip's Play_FOL_Hero_Finisher_Impact_01 a frame later | the impact's sounds | the DeathEvent is not sent for an active finisher's move |
+| the swing before it | the clip's SoundEvents: HERO_NV_ATTACK_MASTER / _LARGE_MASTER 6 frames before, Play_Hero_Melee_Whoosh_Punch / _Kick _Light / _Heavy 3 before | the same events from the same clips | same family (per move not compared: the csv has no move name per post) |
+| 2 to 5 frames after 18 of 49 impacts | **Play_FOL_Hero_Combat_PerfectHit_Swtnr** | - | **listed**: Hero::HeroJustFrameTracker, below |
+| around a hit | HAP_UI_FinisherAvailibility (hero Conduit on HeroActiveFinisherPossibleEvent 0xf1d2f487, posted by 0xfbbe70) | - | **listed**: no motor output on the pad (10.2); a DualSense haptic |
+| 6 to 8 frames after | ENM_NV_PAIN_MEDIUM_MASTER, CHR_gbl_bodyimpact_objectmaterial | - | the enemy's reaction clip and its body's landing: another round's |
+
+- **ENM_NV_DEATH_MASTER**: `enm_aud_shared.conduit` answers a `DeathEvent` (0x2ac85d3a) whose `DeathType` (+0x4d0, enum 0x4856dead) is kStandard. In the take
+  it comes on the kill's frame before the impact's sounds (11283) and once without an impact (10337); the finisher's kill has none. The host's ped dies at
+  the impact, so `HeroAudio::impactSound` now sends the victim's Conduits `DeathConduitEvent()` first when the hit killed and the move is not an active
+  finisher (the move's selector bit 0). Who sends the DeathEvent in MSM2 (the enemy's death) is not read. tests/host/impact_sound_host.cpp: the event gives
+  ENM_NV_DEATH_MASTER and nothing else (10 checks).
+- **The perfect-hit sweetener** is `Hero::HeroJustFrameTracker` (vtable 0x541f5b0): the move's start 0xfac120 arms it (+0x255) from the move def's +0x2cc, 0xfac310
+  (not read) leaves a judgement record at +0x248, and the update 0xfac790 posts `HeroTimedImpactEvent` (0xee9870fd) to the hero when that record's +8 is 1
+  (the hero's Conduits answer with the sweetener), calls 0xfc2f60(component, 18) on the hero and the target for a move whose +0xd0 has bit 13, and while
+  its timer +0x240 runs drives a material parameter (0x59d1e7e): by the look of it the yellow veins the take's video shows on the suit from 3 frames after
+  the hit **[inferred]**. A timed press, 18 of 49 impacts, mostly a combo's first hit. **Not ported**: a tracker of
+  its own (267 + 164 lines, the press timing, a material flash); the next round's candidate.
+
+### 10.4 The knock-out by an ordinary hit **[take, video]**
+
+Frame 11283 (video 140.3 s): Combo_Wall_1's punch off the wall kills a Hunter.
+
+| | MSM2 in the half second after | the host at a one-hit kill |
+|---|---|---|
+| time | **no slow motion**: the time scale stays 1.0 (ts_update) | none (host_dt steady) |
+| hit pause | 0.068 s on the hero and the target at the impact; 0.0334 s on the target 7 frames later (its own react) | the hit pause port's (round before: docs/re/hit-pause.md) |
+| lens | the move's own kick, nothing for the kill: 79.78 until the pause ends, then 79.57, 79.05, 78.30, 77.64, 77.17, 76.84, 76.60 (Light's -4 by exp(-20 t)), frozen at 76.60 by the next move's start 13 frames after the hit | the same component (replay 10.1) |
+| camera turn | the joint tracking's roll: -0.75 to +0.24 degrees over frames +6 .. +13; no cut, no shake (no shake_spawn at any of the 49 impacts) | the same component; no shake |
+| sound | on the frame: ENM_NV_DEATH_MASTER, Dmg_Med, the killing haptic's sound, Play_FOL_Enemy_Impact_Death; +3 the perfect-hit sweetener; +6 the enemy's pain; +8 its body | the four of the frame since this round; not the sweetener |
+| rumble | both motors at about 1.0 for 18 frames (0.3 s) | the same event: 13 to 20 frames |
+| look | the punch's impact sparks at the head; the suit's yellow veins from +3 (the just-frame flash, not the kill); the hero goes straight into Combo_Wall_2 | the sparks are the impact effect's (not this round's); no flash |
+
+So MSM2 has no kill camera and no kill slow motion at an ordinary knock-out: the kill is told by the death voice, the death foley and the long two-motor
+haptic. The host had the last two; it now has the first. Contact sheet looked at: 12 frames from 140.0 s (the hero pushes off the wall, the punch lands at
+0.33 with sparks, veins on the suit from 0.40, a spider-sense ring from 0.47 as the next enemy attacks, the next kick at 0.73).
+
 ## 9. The take to record
 
-The hooks are re/specs/enemyreact/hit_effects.spec (16 hooks; its header names the specs to record it with and the plan). No hot function is hooked: a first
+The hooks are re/specs/enemyreact/hit_effects.spec (17 hooks, 16 of them recorded; its header names the specs to record it with and the plan). No hot function is hooked: a first
 version with 0x3256dd0, 0x29bd7b0, 0x2b15dc0, 0x2b16f20 and 0x28da300 behind `callers` ranges and 0x2a3eea0 ran the fight at about 5 fps. What it settles:
 which moves start the effects and with which entry, impact time (+0xdc) and phase factor (+0xfc); the component per frame (hfx_update); the tracking's
 sample, solve and turn with the joint (+0x94), the sample after the AnimController's transforms (+0x88) and the hold flag (+0xbc); the impact's vibration
 and shake flags; the victim's Conduit sounds; the motors' levels at a hit. The rendered camera is nav_cam2 (fight.spec).
+Recorded as dev/hitfx-1 (section 10). For the next take the spec has one more hook, `hfx_ctl` (not recorded yet): the AnimController's two transforms.
