@@ -253,7 +253,7 @@ struct WebRopes::Impl final : wl::RopeCalls, wl::ConeCalls {
         e->pos = {x->m.r[3].x, x->m.r[3].y, x->m.r[3].z};
         return true;
     }
-    bool EntityJoint(uint32_t, uint32_t, Mat4*, Mat4*) override { return false; }  // LedgePaths have no joints
+    bool EntityJoint(uint32_t handle, uint32_t joint, Mat4* model, Mat4* object) override { return entities.joint(handle, joint, model, object); }  // LedgePaths have none; a ped does
     void Splat(wl::RopeManager& mgr, wl::Rope& r, float) override { wl::UpdateEndCone(mgr, r, *this); }
     void EventRope(wl::RopeManager& mgr, wl::Rope& r) override { wl::TrackEventRope(mgr, r, *this, *this); }
     Mat4 HitJoint(uint32_t, int32_t) override { unreachable("a hit entity's joint (the World's hits have no entity)"); }

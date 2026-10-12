@@ -13,6 +13,7 @@
 
 #include "coords.h"
 #include "engine_world.h"
+#include "msm2/assets.h"
 #include "mxcsr.h"
 #include "natives.h"
 #include "shv.h"
@@ -727,6 +728,28 @@ Mat4 GtaWorld::pedMatrix(int ped) {
     pos.y -= kPedOrigin;
     const Vec3 f = toMsm2(forwardOfHeading(ENTITY::GET_ENTITY_HEADING(ped)));
     return {{{f.z, 0.0f, -f.x, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {f.x, 0.0f, f.z, 0.0f}, {pos.x, pos.y, pos.z, 1.0f}}};
+}
+
+// MSM2's igLoc_* locators the clips' web lines name (docs/re/melee-weblines.md) as GTA's skeleton bones (OURS: the nearest bone of the ped's rig).
+bool GtaWorld::pedBone(int ped, uint32_t locator, Vec3* pos) {
+    static const std::unordered_map<uint32_t, int> bones = [] {
+        const std::pair<const char*, int> names[] = {
+            {"igLoc_head", 31086}, {"igLoc_Head", 31086}, {"head", 31086}, {"igLoc_noseOffset", 31086},
+            {"igLoc_neck", 39317}, {"igLoc_Neck", 39317},
+            {"igLoc_chest", 24818}, {"igLoc_Chest", 24818}, {"igLoc_spine", 24817}, {"igLoc_spine_B", 24816},
+            {"igLoc_shoulder_l", 45509}, {"igLoc_LF_uparm", 45509}, {"LF_clavicle", 64729},
+            {"igLoc_shoulder_r", 40269}, {"igLoc_RT_uparm", 40269}, {"RT_clavicle", 10706},
+            {"igLoc_LF_Hand_Center", 18905}, {"igLoc_RT_Hand_Center", 57005},
+            {"igLoc_LF_foot", 14201}, {"igLoc_ankle_l", 14201}, {"LF_foot", 14201}, {"LF_heel", 14201},
+            {"igLoc_RT_foot", 52301}, {"igLoc_ankle_r", 52301}, {"igLoc_RT_loleg", 36864}};
+        std::unordered_map<uint32_t, int> m;
+        for (const auto& n : names) m[msm2::assets::NameHash(n.first)] = n.second;
+        return m;
+    }();
+    const auto it = bones.find(locator);
+    if (it == bones.end()) return false;
+    *pos = toMsm2(g(PED::GET_PED_BONE_COORDS(ped, it->second, 0.0f, 0.0f, 0.0f)));
+    return true;
 }
 
 void GtaWorld::placePed(int ped, const Mat4& m) {

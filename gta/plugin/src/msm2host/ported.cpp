@@ -76,6 +76,7 @@
 #include "melee.h"
 #include "swingkick.h"
 #include "kickweb.h"
+#include "melee_weblines.h"
 #include "syncedthrow.h"
 #include "webwhip.h"
 #include "webshooter.h"
@@ -368,6 +369,8 @@ public:
                                           dynamic_cast<FinisherAnim&>(anim).finisherInstall());
         feel_ = std::make_unique<FinisherFeel>();
         feelEvents_ = std::make_unique<ClipTimeScaleEvents>(dynamic_cast<FinisherAnim&>(anim).installArchives());
+        meleeWebEvents_ = std::make_unique<ClipMeleeWebEvents>(dynamic_cast<FinisherAnim&>(anim).installArchives());
+        meleeWebFight_.o = this;
         camClips_ = FinisherCameraClips(dynamic_cast<FinisherAnim&>(anim).installArchives().dir());
         hitTun_ = loadHitReactTuning(tuningDir + "hitreact.tshr");
         bodyTun_ = loadHeroBodyTuning(tuningDir + "herobody.tshb");
@@ -442,8 +445,9 @@ public:
     WebRopes& webs() override { return webs_; }
     void setGuests(MeleeGuests* guests) override { guests_ = guests; }
     WebRopes* handedBack(float dt, const Vec3& pos, const Vec3& move) override {
-        if (!kickWeb_.dying() && !webs_.releasing()) return nullptr;
+        if (!kickWeb_.dying() && !meleeWeb_.dying() && !webs_.releasing()) return nullptr;
         kickWeb_.lineBatch(dt);
+        meleeWeb_.lineBatch(meleeWebFrame(xf_), dt);
         webs_.hero(pos - kUp * kPedOrigin, move, macro());
         return &webs_;
     }
@@ -727,6 +731,8 @@ public:
         moverDt_ = 0.0f;
         hunter_.reset();
         kickWeb_.reset();
+        meleeWeb_.reset(meleeWebFrame(xf_));
+        meleeWebAssets_.clear();
         webStrike_.reset();
         webShooter_->reset();
         syncedThrow_.reset();
@@ -848,6 +854,7 @@ public:
                 feel_->setHeroEvents({});
             }
             const float heroTime = heroClip ? heroClip->duration * heroClip->phase : 0.0f;
+            meleeWebFrameStep(heroClip != nullptr, heroTime);
             for (const uint32_t channel : wam_->takeTimeScaleClears()) feel_->cancel(channel);
             feel_->setKillMove(heroClip != nullptr && wam_->moveKills());
             // The components count real time (realStepDt_); the hero clip's and the camera clip's clocks are the scaled game time.
@@ -4227,6 +4234,7 @@ private:
         if (move_ == Move::SwingKick) kick_.webPoint(kickFrameIn(), *world_);
         kickWeb_.batchB();
         kickWeb_.lineBatch(dt_);
+        meleeWeb_.lineBatch(meleeWebFrame(moved), dt_);
         webStrike_.lineBatch(webStrikeFrameIn());
     }
 
@@ -7308,6 +7316,45 @@ private:
         void trackerFallMode0() override { msm2::tracker::SetFallMode(o->tracker(), o->trackerHost_, 0, 0, false); }
         void trackerF146() override { o->tun_->trk[0x146] = 1; }
     } wamHero_;
+    // The melee manager's WebLineEventManager on a hosted melee move (melee_weblines.h): the hero clip's web line events, the lines on webs_.
+    struct MeleeWebFightImpl final : MeleeWebFight {
+        Ported* o = nullptr;
+        uint32_t heroHandle() override { return o->wam_->heroHandle(); }
+        bool actor(uint32_t handle, Mat4* m, float* center) override {
+            const uint64_t a = o->wam_->actorOf(handle);
+            if (!a) return false;
+            *m = o->wam_->transformOf(a)->m;
+            *center = o->wam_->boundsCenterHeight(a);
+            return true;
+        }
+        bool bone(uint32_t handle, uint32_t joint, Vec3* pos) override {
+            const int ped = o->wam_->pedOf(handle);
+            return ped != 0 && o->world_ != nullptr && o->world_->pedBone(ped, joint, pos);
+        }
+    } meleeWebFight_;
+    HostMeleeWebLines meleeWeb_;
+    std::unique_ptr<ClipMeleeWebEvents> meleeWebEvents_;
+    std::vector<uint64_t> meleeWebAssets_;  // the hero clips meleeWeb_ holds the events of
+    MeleeWebFrame meleeWebFrame(const Mat4& hero) { return {uint32_t(frame_), hero, &meleeWebFight_, &kickWebWorld_}; }
+    // The frame's start: the component's starts and ends from the melee manager, then the hero clip's events by its clock (a MeleeSynced move's).
+    void meleeWebFrameStep(bool heroPlaying, float heroTime) {
+        const MeleeWebFrame f = meleeWebFrame(xf_);
+        for (const HostWam::WebLineOp& op : wam_->takeWebLineOps()) {
+            if (op.start) meleeWeb_.start(f, op.targets, op.count);
+            else meleeWeb_.end(f);
+        }
+        if (heroPlaying) {
+            const std::vector<uint64_t> assets = dynamic_cast<FinisherAnim&>(anim_).currentHeroClipAssets();
+            if (assets != meleeWebAssets_) {
+                meleeWebAssets_ = assets;
+                meleeWeb_.setEvents(meleeWebEvents_->ofHeroClips(assets));
+            }
+        } else if (!meleeWebAssets_.empty()) {
+            meleeWebAssets_.clear();
+            meleeWeb_.setEvents({});
+        }
+        meleeWeb_.frame(f, heroPlaying && meleeWeb_.live(), heroTime);
+    }
     std::unique_ptr<FinisherFeel> feel_;  // the knock-out's time scale (finisher_feel.h)
     std::unique_ptr<ClipTimeScaleEvents> feelEvents_;  // the hero clips' TimeScale events, read from the install
     std::vector<uint64_t> feelHeroAssets_;             // the hero clips feel_'s hero track holds the events of
@@ -7406,6 +7453,21 @@ private:
                 return &x;
             }
             return o->ledges_->resolve(h, joint);
+        }
+        // A ped's joint (the melee web lines' far end): GTA's bone, as a translation in the ped's frame and the ped's matrix.
+        bool joint(uint64_t h, uint32_t hash, Mat4* model, Mat4* object) override {
+            const uint64_t a = o->wam_->actorOf(uint32_t(h));
+            Vec3 b;
+            if (!a || !o->meleeWebFight_.bone(uint32_t(h), hash, &b)) return false;
+            const Mat4 m = o->wam_->transformOf(a)->m;
+            const Vec3 d{b.x - m.r[3].x, b.y - m.r[3].y, b.z - m.r[3].z};
+            const auto local = [&](const msm2::Vec4& r) {
+                const float n = r.x * r.x + r.y * r.y + r.z * r.z;
+                return n > 0.0f ? (d.x * r.x + d.y * r.y + d.z * r.z) / n : 0.0f;
+            };
+            *model = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {local(m.r[0]), local(m.r[1]), local(m.r[2]), 1}}};
+            *object = m;
+            return true;
         }
     } ropeEntities_;
     WebRopes webs_;

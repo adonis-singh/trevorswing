@@ -102,6 +102,7 @@ public:
     void webbed(int ped, const Vec3& dir, float seconds) override;
     void takePed(int ped) override;
     Mat4 pedMatrix(int ped) override;
+    bool pedBone(int ped, uint32_t locator, Vec3* pos) override;
     void placePed(int ped, const Mat4& m) override;
     std::unique_ptr<ClipSink> pedClips(int ped) override;
     bool pedDead(int ped) override;

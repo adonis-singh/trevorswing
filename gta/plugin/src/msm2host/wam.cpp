@@ -1106,7 +1106,12 @@ struct HostWam::Melee final : ml::MeleeEnv {
         o.impact_->Init(ai::AnimDamageInit(clip, o.mgr_.move, f), *o.impactEnv_);
         return o.impactHandle_ = 0x600000u | (++o.impactSerial_ & 0xfffffu);
     }
-    uint32_t WebLineEvents(const uint32_t*, int32_t) override { return 0; }
+    // 0x28a42c0(hero, WebLineEventManager): the component's handle; the owner's HostMeleeWebLines runs it (takeWebLineOps).
+    uint32_t WebLineEvents(const uint32_t* targets, int32_t count) override {
+        WebLineOp op{true, {targets[0], targets[1]}, count};
+        o.webLineOps_.push_back(op);
+        return o.webLineHandle_ = 0x700000u | (++o.webLineSerial_ & 0xfffffu);
+    }
     void TimeScaleClear(uint32_t channel) override { o.timeScaleClears_.push_back(channel); }  // 0x2daf240: the owner's FinisherFeel cancels it
     void TimeScaleReset(uint32_t) override {}
     bool HasTimedStrikeTarget(uint64_t) override { return false; }
@@ -1159,6 +1164,11 @@ struct HostWam::Melee final : ml::MeleeEnv {
     void Comp68End() override {}  // mgr +0x68: 0xf1c880 on a component the host does not have (named)
     void RemoveComponent(uint32_t h) override {
         if (h == 0) return;
+        if (h == o.webLineHandle_) {
+            o.webLineOps_.push_back({false, {0, 0}, 0});
+            o.webLineHandle_ = 0;
+            return;
+        }
         if (h != o.impactHandle_) throw std::logic_error("HostWam: 0x29bd730 of a component the host did not add");
         o.impact_.reset();
         o.impactHandle_ = 0;

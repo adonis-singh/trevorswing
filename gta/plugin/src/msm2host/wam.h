@@ -200,6 +200,14 @@ public:
     std::vector<uint32_t> takeTimeScaleClears() { return std::exchange(timeScaleClears_, {}); }
     // The current move's WAMDamageProperties.KillsTarget (0x10b7090 reads it for the time scale events' channel); false without a move.
     bool moveKills() const;
+    // The melee manager's WebLineEventManager component (0x28a42c0 at a move's start, 0x29bd730 at its end), in order since the last call: a start with
+    // the move's first two targets (handles, at most 2) or an end.
+    struct WebLineOp {
+        bool start;
+        uint32_t targets[2];
+        int32_t count;
+    };
+    std::vector<WebLineOp> takeWebLineOps() { return std::exchange(webLineOps_, {}); }
     bool takeCameraStart(CameraStart* out) {
         if (!cameraStart_) return false;
         *out = *cameraStart_;
@@ -229,6 +237,8 @@ private:
     bool takedown_ = false;  // the takedown component's +0x15a0 bit 0 (HostWam::Melee::StealthTakedownStart / End)
     std::vector<std::unique_ptr<uint8_t[]>> defaultStateTypes_;  // the default HeroStateType (Synced) of the actions that author none
     std::optional<CameraStart> cameraStart_;  // the last CombatCameraStart not yet taken
+    std::vector<WebLineOp> webLineOps_;       // the melee manager's WebLineEventManager starts and ends not yet taken
+    uint32_t webLineHandle_ = 0, webLineSerial_ = 0;
     std::vector<uint32_t> timeScaleClears_;   // the manager's TimeScaleClear channels not yet taken
     std::unique_ptr<Engine> engine_;
     std::unique_ptr<TargetWorld> targets_;

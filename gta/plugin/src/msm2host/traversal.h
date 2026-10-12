@@ -380,6 +380,9 @@ public:
     virtual void takePed(int) { throw std::logic_error("this World has no peds"); }
     // The driven ped's matrix (MSM2 space, the feet, scale 1).
     virtual Mat4 pedMatrix(int) { throw std::logic_error("this World has no peds"); }
+    // A ped's joint by MSM2 locator name hash (msm2::assets::NameHash of e.g. igLoc_head) in world space (MSM2): GTA's bone for it; false when the world has
+    // no such bone (the melee web lines then end at the ped's bounds centre).
+    virtual bool pedBone(int, uint32_t, Vec3*) { return false; }
     virtual void placePed(int, const Mat4&) { throw std::logic_error("this World has no peds"); }
     // The clips the driven ped plays (its baked MSM2 clips).
     virtual std::unique_ptr<ClipSink> pedClips(int) { throw std::logic_error("this World has no peds"); }

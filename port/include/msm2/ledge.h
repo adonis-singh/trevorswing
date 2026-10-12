@@ -205,6 +205,9 @@ void RefreshEntry(Entry& e, const CurveXform& x, const Vec3& jointOffset);
 // (see RefreshEntry).
 struct RefLookup {
   virtual const CurveXform* resolve(uint64_t handle, Vec3* jointOffset) = 0;
+  // A joint of an entity with a skeleton (a rope's far end on it): the joint's model matrix and the entity's object matrix, whose product's translation is the
+  // far end (0x2b15dc0 / 0x31151c0); false when the entity has no such joint (the host's LedgePaths have none).
+  virtual bool joint(uint64_t, uint32_t, Mat4*, Mat4*) { return false; }
 };
 // 0xfaa060: RefreshEntry when the handle resolves to a transform with byte +0x5f == 4 (f5c >> 24).
 void UpdateRef(Entry& e, RefLookup& world);

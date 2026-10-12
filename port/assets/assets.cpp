@@ -774,7 +774,9 @@ std::vector<AnimEvent> ClipEvents(const Dat1& clip) {
     if (Get<uint32_t>(object)!=0) Fail("bad clip event payload", "");
     const auto type=Get<uint32_t>(object+4);
     AnimEvent e{Get<uint32_t>(entry),type,Get<uint32_t>(entry+4),i,Get<uint16_t>(entry+8),Get<uint16_t>(entry+10),{}};
-    if ((type==0x3609711f||type==0xf786c9b6||type==0xb3badb74||type==kTimeScaleStartEvent||type==kAnimCameraTimeScaleStartEvent||type==kTimeScaleCancelEvent)&&
+    if ((type==0x3609711f||type==0xf786c9b6||type==0xb3badb74||type==kTimeScaleStartEvent||type==kAnimCameraTimeScaleStartEvent||type==kTimeScaleCancelEvent||
+         type==0xc2b52c3b||type==0x430d2232||type==0xe2ee0df5)&&  // StartWebLineEvent, StopWebLineEvent, AnimSpawnActorEvent (docs/re/melee-weblines.md)
+
         data.size()-offset>=24&&Get<uint32_t>(object+12)==0x03150044) {
       const size_t bytes=16+size_t(Get<uint32_t>(object+20));
       const size_t fields=Get<uint32_t>(object+16);
