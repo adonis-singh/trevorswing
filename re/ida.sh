@@ -4,6 +4,7 @@
 # Usage: re/ida.sh xrefs <rva> ...          every reference to each address: the instruction's or the vtable slot's
 #        re/ida.sh callers <rva> [depth]    the references, then the references to each referencing function (default 2)
 #        re/ida.sh decomp <rva> ...         Hex-Rays pseudocode into data/re/ida/decomp/<function rva>.c
+#        re/ida.sh data <rva> [qwords]      qwords from an address, each resolved to a function or a name (default 2)
 #        re/ida.sh strings <text> ...       strings containing a text, with their references
 # RVAs in hex without 0x. The database is never modified.
 set -euo pipefail
@@ -14,7 +15,7 @@ cmd="$1"; shift
 tmp="$(mktemp -d "$REPO/data/re/ida/q.XXXXXX")"
 trap 'command rm -rf "$tmp"' EXIT
 depth=2
-if [ "$cmd" = callers ] && [ $# -ge 2 ]; then depth="$2"; set -- "$1"; fi
+if { [ "$cmd" = callers ] || [ "$cmd" = data ]; } && [ $# -ge 2 ]; then depth="$2"; set -- "$1"; fi
 python3 - "$cmd" "$depth" "$REPO" "$@" > "$tmp/job.json" <<'PY'
 import json, sys
 print(json.dumps({"cmd": sys.argv[1], "depth": int(sys.argv[2]), "repo": sys.argv[3], "args": sys.argv[4:]}))

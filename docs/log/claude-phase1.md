@@ -625,7 +625,34 @@ all. data/re/ida/msm2.i64 is IDA 9.1's full auto-analysis of the install's Spide
 exe is a link to the install). re/ida.sh (query script re/ida/query.py) asks it without modifying it: xrefs, callers
 to a depth, Hex-Rays decompilation into data/re/ida/decomp, strings with their references; a reference from a vtable
 slot is printed with the RTTI table's class and slot (data/re/rtti.tsv). One IDA process at a time (flock), 12 GB cap.
-Wall-clock of the analysis and the first answers: below, when it is done.
+The analysis: 838,328 functions in 2,286 s of one core (38 min), the saved database 2.9 GB; a question takes about
+11 s (the database is unpacked and thrown away each time).
+
+What it answered on its first day, and what it did not (the user asked whether it is useful):
+- Useful, small: "nothing refers to 0x7c6640" (the one function that forwards a TimeScaleStartEvent from another
+  actor; with a rel32 and an immediate scan of the image agreeing), the read of a clip event record in 0x2938e10
+  (Hex-Rays: a u16 at +12), the chain from WAMHeroStateType_Synced's vtable through its constructor 0x19509e0 to the
+  type descriptor at .data 0x9ac9b30 with each vtable slot named from the RTTI table. Hex-Rays' output is easier to
+  read than Ghidra's here (typed loads, no "Could not recover jumptable"), and callers through vtables and data tables
+  are one command; Ghidra's project has none of that.
+- Not what cracked the slow motion (docs/re/finisher-feel.md section 16): that was the event key's nine places in
+  the image (a numpy scan of data/re/image.npy), seven small Ghidra decompilations, and a byte scan of the install's
+  assets for the key and the prius type hash. IDA's part was to rule the forwarder out.
+- Not answered yet: who gives a WAMActionNodeDef without a serialized HeroStateType its object (Peter's finishers,
+  StealthKill, ParryAttack, BackAttack, WebYankAttack: the key is absent in the asset, node 43 DoubleParry has
+  {Type: WAMHeroStateType_Synced} without an Obj; 0x1108c30 reads [def+0x258] unguarded). The references to the Synced
+  descriptor (0x1dd7b0, 0x19623b0, 0x1965dd0) are the type's own sub-object helpers, not the node def's default.
+
+The slow motion's source (section 16 of finisher-feel.md): clip events, hidden from three worker rounds by a u32 /
+u16 error in two event readers. claude-finisher round eleven (running) fixes the readers and hosts the events in
+place of the stand-in.
+
+Stealth takedowns: claude-takedown round one's recon is in docs/re/takedown.md on branch claude-takedown (f4c2adff8,
+not merged): the takedown is the same X tap on the WAM graph (IsTargetStealthable 0xfd8450: behind the target, its
+kAwareOfHero flag clear, within 3.1 m), then HeroStateMeleeSynced with Stealth_Kill_v1 .. v4 / React_Stealth_Kill_v1
+.. v4, all nine pairs already baked; the host closes it today by flagging every ped aware. Perch / wall / ceiling
+takedowns are five other hero states behind a stealth POI manager (deferred). Checked by the lead against the raw
+graph asset: the HeroStateType key is absent on those nodes (data/scratch/claude/wam_nodes.py).
 
 Web Whip, round eight (claude-yankport, stopped by the pause, then finished its log): reviewed offline, the numbers in
 its log's "Lead review of round eight" (oracle 18M cases 0 mismatches, replays, webwhip_host ok, 5 of 5 lead mutants).
