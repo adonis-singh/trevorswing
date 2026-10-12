@@ -13,7 +13,10 @@
 //   - the clip classes asked of the graph: the take's +0x2d4 / +0x354, from the skill's config;
 //   - the words the clips' configs give the state: +0x370 (0x96121a0b of the throw clip), +0x348 (0xa166aa82), +0x374 (0x654cd1bc), +0x378, +0x37c of the throw clip, and the
 //     Local's transition window (start of each kind, end, lock, unlock, combo, mask) at the end of each phase against the take's Local after its CheckTransitions;
-//   - the weapon leaves the ped's hand once, in the entry frame (the take's target batch, hook mi_a, starts the frame after), flying toward the hero.
+//   - the weapon leaves the ped's hand once, in the entry frame (the take's target batch, hook mi_a, starts the frame after); the weapon's path (whipweapon.h): stages hand / hold / carry /
+//     flight / done, the carry's place against the take's WebAttachedMotion position in the hero's axes (mean distance to the pose's igLoc_RT_webEnd over the throw phase, per frame with
+//     WEBWHIP_VERBOSE=1), the release frame against the end of the take's WebAttachedMotion (equal in all three whips), the strike frame against the MeleeInteractable's impact flag (whip 1 only),
+//     the ped held from the take to the strike and struck once, the prop dropped, and the fly back modifier (0x129a0f0) over the install's PerSpinData entry 0.
 // Reported, not checked: the take's time-scale window (the hit pause) relative to the entry. +0x2a4 / +0x2a8 at the throw's start are checked, but 0x11609d0 is INFERRED (the clip's
 // StopWebLineEvent time), which the three takes' throw clip fit.
 // Also run: the unarmed ped (no request) and a hand-back in the middle of the state.

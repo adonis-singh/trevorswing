@@ -718,3 +718,52 @@ the finisher's events when claude-finisher round eleven lands (one mechanism: th
 Merge order when the heavy part is allowed: this branch and claude-finisher both edit anim/graph_data.py clip_events
 and port/animgraph or port/assets event readers: rebase one on the other by hand, regenerate peter.tsag once, then
 the bake.
+
+
+## Round ten (2026-10-12): the weapon and the ped of the Web Whip
+
+Commits on claude-yankport (on main 073dfbb8e): 4274c8da8 (the weapon's path, the ped held and struck, the test), 4115d6a72 (0x129a0f0 ported with its oracle, hosted), the docs commit and this log. New files:
+gta/plugin/src/msm2host/whipweapon.h, port/state/web_yank_flyback_mod.cpp (msm2/state_web_yank_flyback_mod.h), tests/state/web_yank_flyback_mod_oracle.cpp. Changed: webwhip.{h,cpp}, enemy.{h,cpp} (weaponHold /
+weaponStrike / weaponRelease), traversal.h (World::takeWeapon / placeWeapon / dropWeapon replace disarmPed; MeleeGuests gets the three), world.{h,cpp}, ported.{h,cpp} (SwingAnim::posedLocator, the whip frame's guests),
+swing_anim_graph.{h,cpp}, tests/host/webwhip_host.cpp. Nothing ran in a game (no GTA, no MSM2, no recording). Wall-clock: the recon (the take, the exe) about 3 h, the weapon path and the host about 1.5 h, the
+fly back port with its oracle and mutants 40 min. Docs: docs/re/web-yank.md "Round ten" has every statement with its evidence mark.
+
+### What MSM2 does (five lines)
+1. The state's target is the ped's WEAPON actor (+0x308; the ped is +0x30c): the hit test (MiStart in the entry frame) strips its other components and gives it a WebAttachedMotion whose +0x48 is the hero; the ped is not touched
+   and none of its bot / drop-helper states ever ran in the three whips (its AI walks at ~3 m/s and turns throughout).
+2. The weapon jumps from the hand to a point over the hero's head at E+2, rests there through the yank, from the throw phase on it sits on the hero pose's igLoc_RT_webEnd (0.087 m off in two of the three whips) and is
+   released when the throw clip's time passes +0x348 (flag +0x39c bit 0 at E+41 / 41 / 37: the host reproduces these frames).
+3. At the release the state aims the weapon at the ped it came from (0xaffda0 on its id) and puts a FlybackReactionMod (0x129a0f0, ported now) on it: Kinetic / ThrowDamage multipliers from the install's PerSpinData.
+4. The weapon strikes the ped 4 .. 11 frames later (distance), which flies away along the hero-to-ped line at 11.2 .. 12.3 m/s for 20+ frames (a 0.5 m arc) and slides to rest in ~80 frames: the final blow, one hit per enemy.
+5. Not read: which react node and DamagePacket the hunter's graph answers (the MI impact 0xafcf80 builds them), the WAM's physics (0x1030300 / 0x1030cd0), the launch; whip 2's weapon did not hit its ped (a projectile can miss).
+
+### Tests and numbers
+- tools/capped.sh build/tests/host/webwhip_host data/recordings tests/testset.txt data/anim/graph ~/Games/MSM2 : ok. Per whip (entries 3905 / 5732 / 6345): the stages 12345 (hand, hold, carry, flight, done); hold from host frame 1 (the
+  take's pre-frame 2); carry from frames 11 / 12 / 9 = the throw phase's first; released frame 41 / 41 / 37 against the take's WAM end 41 / 41 / 37 (equal); strike frame 52 against the MI impact flag 51 (whip 1; the others not
+  recorded), flights 11 / 11 / 6 frames; the ped held once and struck once; the prop dropped once; the strike's dir z > 0.95; the fly back modifier kinetic 1 / throw damage 1 = PerSpinData entry 0 of the install (spin data printed:
+  0.5/1/1, 1/1.5/1.5, 1.5/2/2). The weapon against the pose's right web end over the throw phase: mean 0.141 m / 0.615 m / 0.210 m (whip 1: a constant 0.087 .. 0.088 m for 29 frames; whip 2 differs because the hero turns to
+  the ped in the take and the host's hero does not; the check is < 1 m for all and < 0.15 m for one). Left web end 1.3 .. 1.8 m away. A hand-back before the strike gives the ped back and drops the weapon. The earlier checks (phase
+  sequence, frames, words, windows) are unchanged and pass.
+- state_web_yank_flyback_mod_oracle (0x129a0f0): 1,000,000 cases (616,491 reach the component), 2,000,000 checks, 0 mismatches, 3.7 s. Three hand mutants, each caught: the two stores swapped (154,339 of 600,000 checks), the
+  clamp `>= n` to `> n` (first difference at case 245), the perk flag bit 2 to 4 (147,239 of 692,089).
+- Builds: the whole host tree (-j 8) and the mingw tree compile (only port/wine/nls/wine_sort.c fails, as it does on main: a `wcsncmp` redeclaration).
+
+### MSM2's and ours
+MSM2's (exact or read): the hit test and the release frames (ported state), the web end locator the weapon follows, the homing at the ped, the fly back modifier (ported, oracle checked, values read from the install at run time:
+configs/heromeleeconfig/heromeleeconfig.config PerSpinData through LoadWebWhipPerk). OURS, named STAND-IN: the prop (a frozen GTA object placed each frame), the hold point over the hero (the take's measured -0.40 / 1.99 / 0.60 in the hero's
+axes, WAM not ported), the 2-frame blend and the left-out 0.087 m, the straight 68 m/s flight to the ped's chest and its certain hit (MSM2's projectile can miss: whip 2), the ped held in place (MSM2's walks and turns),
+the strike's fly back as GTA's ragdoll at 11.7 m/s x kinetic with lift 3.5 m/s and lethal damage (the take: 11.2 .. 12.3 m/s; the react node is not read), the prop dropped with 3 m/s away from Trevor at the strike.
+Release-friendly: no table from recordings (the hold point and speeds are named constants), PerSpinData read from the install, no new paths.
+
+### The same spin on people and vehicles (design note, not implemented)
+In docs/re/web-yank.md "Round ten": the unarmed kinds (0x5c Generic pull by BotStateWebYank, 0x26 the kick throw, 0x1d the same AndThrow with the bot's own states, never recorded); the hooks for a vehicle through the existing
+CrossGame spin: `HostWebWhip::requestObject(entity)`, the line fire to a vehicle in the yank hook instead of host.cpp's Y-hold spinStart, WhipWeapon placing an entity by velocity (as spinFrame does) with the
+hold point offset by the half-size, the throw direction from the state's +0x388 at the PerSpinData kinetic speed, the impact through CrossGame's wreck and weaponStrike; tanks and helicopters need the hold distance = half-size + kSpinClear.
+
+### NOT DONE
+1. A take with video of a whip does not exist (dev/whip-1 .. 4 have screenshots only): record `MSM2_OWNER=... harness/fight.py dev/whip-5 --plan x@0.4*1,wait:2,whip,wait:6,whip,wait:6 --save peter_motorpool --video` with dev/whip-4's specs
+   (+ web_whip3.spec's bwat_*, wdh_* hooks fire only on a target that triggers them; add the MI impact 0xafcf80, 0xb00010 (MI per frame) and the react graph's pick for the ped, hook 0x4c58c0, to see the node).
+2. The WAM's physics and the MI launch/impact (0x1030300, 0x1030cd0, 0xafeaf0, 0xafcf80) are not ported; the ped's reaction node and damage packet are not read. The ped's pre-strike turn and walk are not hosted.
+3. The 0.087 m offset and the yank-phase hold point are measurements, not code. Whip 2's miss (the throw is not homing in MSM2 beyond the aim) is not reproduced.
+4. Live: the prop's model must be in memory (it is while the ped holds the weapon; otherwise handle 0, nothing is shown, the strike still happens), the frozen prop's placement through SET_ENTITY_COORDS_NO_OFFSET / QUATERNION, the
+   ped held by takePed (GTA's idle pose) and the ragdoll's launch are for the live check; the lethal damage means the ped dies.
