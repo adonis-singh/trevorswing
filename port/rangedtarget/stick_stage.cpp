@@ -6,11 +6,7 @@
 #include "internal.h"
 
 namespace msm2::rt {
-namespace {
-using detail::Abs;
-using detail::C;
-using detail::NonZero;
-
+namespace detail {
 // The timer object (0x3676910 / 0x3676890): byte +0 state, +1 previous state, +2 flags (2: the unscaled clock 0x34588b0, 4: the second game clock, 8: the clock of the
 // actor whose handle is at +8), float +4 the clock when the state was set. With no flag it reads the game clock narrowed to float.
 sf TimerNow(const uint8_t* t, Engine& e) {
@@ -28,6 +24,14 @@ void TimerSet(uint8_t* t, uint8_t state, Engine& e) {
   wrf(t, 4, now);
   t[0] = state;
 }
+}  // namespace detail
+
+namespace {
+using detail::Abs;
+using detail::C;
+using detail::NonZero;
+using detail::TimerNow;
+using detail::TimerSet;
 sf TimerElapsed(const uint8_t* t, Engine& e) { return fmax_sse(TimerNow(t, e) - rdf(t, 4), sf(0.0f)); }
 }  // namespace
 

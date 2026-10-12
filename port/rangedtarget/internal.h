@@ -16,6 +16,10 @@ inline bool NonZero(const uint8_t* v) {
   }
   return false;
 }
+// The timer object of the pick state (0x3676910 sets its state, stamped with its clock; flags byte +2: 2 the unscaled clock, 4 the second game clock, 8 an actor's; none the game
+// clock): its clock now, and the set.
+sf TimerNow(const uint8_t* timer, Engine& engine);
+void TimerSet(uint8_t* timer, uint8_t state, Engine& engine);
 // 0x3129560(out, v, angle): v turned about +Y.
 inline Vec3 RotateY(const Vec3& v, sf angle) {
   float s, c;

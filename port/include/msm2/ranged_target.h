@@ -383,6 +383,12 @@ const PipelineStages& DefaultStages();
 // 0x10e5a40: the per-frame pipeline (see pipeline.cpp). The collider is the object at cache +0x130; the aim manager at cache +0x128.
 void RunPipeline(uint8_t* processor, float dt, Engine& engine, const PipelineStages& stages = DefaultStages());
 
+// 0x10d8490 + 0x10d7e90 (+ 0x10dcfc0): the processor as the engine constructs and activates it, on an image of 0x10040 bytes (see init.cpp for what is left out). `cache` is the
+// HeroPointerCache the activation looks up (0xf230a0): the processor stores itself in it (+0x138) and keeps it at +0x48. The hold timer reads the clocks from `engine`.
+void InitProcessor(uint8_t* processor, uint8_t* cache, Engine& engine);
+// 0x10dcfc0 without the handle map's clear: every candidate's component handles and slot are cleared (`full`), or only its "seen" bit.
+void ResetCandidates(uint8_t* processor, bool full);
+
 // 0x10e5eb0: the occlusion pass (batch A through 0x10d83b0, after the update's 0x10e72b0 / 0x10e3bd0 / ... stages).
 void Occlusion(uint8_t* processor, Engine& engine);
 

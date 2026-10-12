@@ -8,6 +8,7 @@ function(rt_oracle name)
 endfunction()
 
 rt_oracle(rangedtarget_hero_oracle hero_oracle.cpp)
+rt_oracle(rangedtarget_init_oracle init_oracle.cpp)
 rt_oracle(rangedtarget_limits_oracle limits_oracle.cpp)
 rt_oracle(rangedtarget_pipeline_oracle pipeline_oracle.cpp)
 rt_oracle(rangedtarget_query_build_oracle query_build_oracle.cpp)
