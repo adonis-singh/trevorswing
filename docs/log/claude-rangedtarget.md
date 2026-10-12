@@ -455,3 +455,115 @@ Look for: a pick that flickers between two peds (the pipeline's hysteresis keeps
 4. The aim manager's slot fill 0x104eaa0 (the aim modes' targets), `ButtonHeld` / `MacroBits` mappings, MSM2's per-bot target locations (read from the bot assets) instead of the single location.
 
 Lead's check suggestions: `rangedtarget_init_oracle`, `rangedtarget_aim_slots_oracle` at 1,000,000 (the oracle's argument is the total, divide by 6 for the aim oracle: pass 6000000), `rangedtarget_query_build_oracle`, `ranged_target_host <install>`.
+
+## 10-12 (seventh round, claude) The held-Y fatal: the line fire's second line, the ground strike of the web strike pick, a test through the whole traversal; two collider functions
+
+Round goal (lead): the live regression of round six (Y held at a ped: `HostWebStrike: a StartWebLineEvent location other than none or WebLineLocationOffset is not hosted`), an offline test that
+would have caught it, then the collider's producers. Nothing was run in GTA or MSM2 (no game, no take, no bake). Every test, oracle and script through tools/capped.sh with `ulimit -c 0`.
+Scripts in data/scratch/claude-rangedtarget (deleted at the end; recipes below).
+
+### The cause (item 1)
+- **MSM2's held Y on an enemy in a fight is the web strike pick, type 1, not the traversal strike's (type 2). Round six's type answer is right.** Takes dev/whip-1 .. whip-5 (hook ww_kind 0x128cde0,
+  the Local +0x1e4 / +0x1e5): every line fire enters with flags0 0x10 (data flags67 bit 2: no lock target) and flags1 0x46 (bit 1: the type-1 retarget flag), mode 0 -> 1 thirteen frames in
+  (0x99c9b84 = 0.26667 s of hold counted from the press). Type 2 (0x10dce10, stage9.cpp) takes type 1's pick only when the candidate's WAMTarget state words have bit 21 (kAwareOfHero) clear or bit 23
+  set, when type 2 is allowed (+0xa194 bit 2: stage 1b clears it while the hero's HeroAbilityLock has kTraversalStrike 0x30 locked or the hero actor is paused) and when the candidate kept its type-2 bit
+  in stage 5 (the camera's direct line +0x75 or the visible fraction +0x55c). So an enemy that has noticed the hero is struck through type 1, an unaware one through type 2 (dev/gadgets-2: line fire 31
+  frames -> HeroStateTraversalStrikeFlight 10 -> MeleeSynced, from a perch at an unaware enemy). main's old stand-in gave every strike type 2.
+- With type 1 the Local goes mode 1 while Y is held (0x128c250) and the processor (0x1288f40) leaves the fire clip for **WebYank_Intro_2H** (class 0x47a89bf8, the clip
+  `aggro_sling_webyank_2h_intro_spiderman`, 0.5 s). Its events (install, assets/clip_events.py with the filter on WebLine): `StartWebLineEvent` at 0.100 s `{HandType kLeftHand, OverrideLocation {Type
+  WebLineLocationLocator, Obj {LocatorName igLoc_neck}}}` (ParticipantType absent: the class default kGuest1), `WebLineFireIdleMarkerEvent` at 0.233 s. That second line is what 0x12887c0 counts ("two
+  lines") before TM +0x268 takes the yank when the clip ends. HostWebStrike's event decode refused every location but none and Offset: the fatal, 23 frames into the line fire (live and in the test with
+  the old rule put back). main never reached the clip: with a lock target the Local's WAM query answers, its bit 3 keeps mode 0 / 3 and the host's TM +0x4f0 asked the yank at the fire clip's end.
+- A second gap behind it: `0x1032f00(manager, location)` (the line fire's manager gets its location, 0x1288350) also makes the location's entity the manager's one entity (`+0x48[0]`, count 1) before it
+  copies the template (0x115f9b0). HostWebStrike only copied the template, so `0x10320a0(index 1)` (kGuest1) resolved to nothing and the second line would have had no entity. The component's init is
+  0x1032080's zeros (single 0, keep 0, attach points 0, synced 0), so the index goes to `entities[]`, not to the SyncedAnimManagerGame.
+
+### The fix (30d468b2d)
+- One decode for both hosts: `WebLineEventOf(const WebLinePayload&, start, WebLineEvent*)` in melee_weblines.{h,cpp} holds the rule (HandType, OverrideRopeType, the location's Type, ParticipantType
+  default 1, LocatorName, TargetType kTargetWeapon, Offset; not run: the iron arms, WebLineLocationWebEndJoints, ParticipantType kHost). The melee web lines fill the payload from the install's ConfigNode
+  (`PayloadOf`, the old `LineEventOf` minus the rule), HostWebStrike from the hero graph's flattened event fields (name hashes: Type 0xbc4e9799, ParticipantType 0x6d4eed03, LocatorName 0x5814524d,
+  TargetType 0x75a19d21, X / Y / Z). A payload neither host runs is still fatal in HostWebStrike (none of the line fire's clips has one: WebSling_Strike's are null, the intro's is the Locator).
+- A ped's joint in HostWebStrike's LineEngine is `World::pedBone` (igLoc_neck -> GTA bone 39317 in GtaWorld), as a translation in the ped's frame: `PedLocatorMatrix` (melee_weblines.h), which
+  HostMeleeWebLines::LocatorMatrix and Ported's RopeEntities::joint call too (they each had the arithmetic). An unnamed locator ends at the bounds centre, as there. The rope follows the bone through
+  `FarJoint` -> RopeEntities::joint.
+- `ManagerSetLocation` is 0x1032f00 now (the entity, the count, `CopyLocation`).
+- Edits in files other workers own: melee_weblines.h (+ WebLinePayload, WebLineEventOf, PedLocatorMatrix), melee_weblines.cpp (`LineEventOf` -> `PayloadOf` + the exported rule; `LocatorMatrix`
+  calls `PedLocatorMatrix`; nothing else), ported.cpp (`RopeEntities::joint`: six lines -> `PedLocatorMatrix`; `rangedFrame` passes the ability lock). melee_weblines_host: 24 / 24 as before.
+  kickweb.cpp keeps its own decode (point lines only; not touched).
+
+### The tap of the web strike pick (3c3ecd64d): TM +0x4e8, and the one-hit rule
+- With type 1 and a tap the Local goes mode 3 and leaves through `TM +0x4e8` when the fire clip ends. HostWebStrike answered false ("not hosted"), so the line fire only ended when its target died
+  (`gone`): live the line's packet kills under the one-hit rule (the lead's `web_line_fire 27, idle`, the test's 27 frames too); with a ped that survives the hero stayed in the line fire for good
+  (the test before the change: 237 frames, to the end of the run).
+- `TM +0x4e8` is 0x11225d0 (155 bytes, decompiled): `0xfc5590(q)`; unless `0x14748d0(0x99ea230, q, target)` (a saved query of that global for this target: written by bot code, 0x8451b0 ..; none on
+  the host) the picker's `0xfc7740(picker, q, 2, 3, target, 0x20, 0)`; then `TM +0x198(q)` = 0x110a0c0 TransitionWebRushToMelee (ported in the gadgets rounds). Hosted so: tap at an aware ped 5 m
+  ahead that survives: idle, web_line_fire 26, web_rush_to_melee 13, melee_synced 98, idle. No take has the ground tap at an aware enemy: those frame counts are not compared with MSM2.
+- OURS, named in webstrike.cpp: **no strike (TM +0x4f0 or +0x4e8) at a ped that is dead.** MSM2's line packet (kind 0xf) never kills; the plugin's one-hit rule makes it the final blow when no
+  yank follows (WebStrikeHooks::hit), and the query with an explicit target still finds a move for the dead ped. The strike's melee_synced then takes the dead ped, HostEnemies::frame gives a dead bot
+  back to GTA and erases it, and HostSyncedAnim::refresh reads the erased guest: a segfault in the test (`ProxyActor::objectTransform`), on main's own path too (unaware ped, tap, one hit:
+  TM +0x4f0 -> flight -> melee_synced). With the rule the one-hit tap is what the lead saw live: line fire 27 frames, idle, the ped hit once.
+  What MSM2 does instead: the line twitches the enemy, the rush's move is the hit. To get that under the one-hit rule the line's packet must not be the final blow on a tap either (Ported's hit hook
+  already holds it back while Y is down): the lead's call, not changed here.
+
+### Stage 1's "buttons" are the ability lock (88516704a)
+`[[TM +0x658] +0x60]` with vf 0x70 (ids 0x13, 0x26, 0x2f, 0x30, 0x31, 0x33, 0x34, 0x42 of enum 0x41032d7a: kShoot, kAimMode, kWebStrike, kTraversalStrike, kWebYankBot, kWebYankEnviro, kWebThrowObject,
+kSlottedAbilities) is the hero's HeroAbilityLock and its vf14 0x33cf2b0 (the WAM's `abilityLocked`), not a button cache: `Engine::ButtonsOf / ButtonHeld` are `AbilityLockOf / AbilityLocked`, and the
+host answers from Ported's lock (`abilitylock::Locked`) instead of false. kTraversalStrike locked removes type 2, kWebYankEnviro type 5, kWebThrowObject its bit; all eight locked with two hero queries
+stops the pipeline. rangedtarget_hero_oracle 100,000 cases, 0 mismatches after the rename (no behaviour change in the port).
+
+### The test (item 2): tests/host/webstrike_host.cpp, 41 checks, all ok
+`webstrike_host <high_swings.tst> <anim graph dir> <MSM2 install> <react_hunter.twam>` (ctest `webstrike_host`). The whole traversal (`makePorted`, the hero on a flat floor facing +z, camera 4 m
+behind), the real HostEnemies as the guests over a fake World with peds (their neck bone, a weapon, the one-hit rule as an option), Y from frame 60 (tap: 6 frames, held: 96), the host's rope update each frame.
+| scene | states (frames) | checked |
+|---|---|---|
+| Y held, unarmed ped 5 m ahead | idle 63, web_line_fire 50, synced_throw 108, idle | no exception; the yank reaches the kick throw; line fire 50 frames = the takes' (below); two lines at the yank: right hand, no joint, far end the bounds centre (0, 0.88, 5); left hand, joint igLoc_neck, far end the neck bone (0, 1.5, 5); both on the target; the throw takes the ped |
+| Y held, armed ped | idle 63, web_line_fire 50, web_whip 103, idle | the yank reaches the whip; two lines; the weapon leaves the hand once |
+| Y tapped, aware ped | idle 63, web_line_fire 26, web_rush_to_melee 13, melee_synced 98, idle | one line; the rush and its move; back in idle |
+| the same, the line's hit kills (one-hit) | idle 63, web_line_fire 27, idle | no strike at the dead ped, hit once |
+| Y tapped, unaware ped (type 2) | idle 63, web_line_fire 26, traversal_strike_flight 14, melee_synced 108, idle | the flight and its move |
+| the same, one-hit | idle 63, web_line_fire 27, idle | no strike at the dead ped |
+| no target: the ped 5 m behind, or no ped; tapped and held | idle | no line fire, no line, no exception |
+| Y held, the ped gone 20 frames into the fire | idle 63, web_line_fire 51, idle | no exception, no yank |
+- No target: what the line fire must do is nothing. The states call `TM +0x260` with flags 1, and 0x110c8a0 returns false before any request when neither type has a target and flags bit 0 is set
+  (web_line_fire_tm.cpp `if (!target) { if (flags & 1) return false; ...`). Round six's "the line fires along the stick" was wrong for these callers.
+- The takes' line fire (state_enter, HeroStateWebLineFire's entry to the next state's): **50 frames in all 46 uninterrupted held-Y strikes** of dev/whip-1 .. 5 and dev/yank-1 .. 3 (to WebYankGeneric,
+  SyncedThrow or WebYankAndThrow; the eleven shorter ones end in a hit reaction). The host: 50.
+- Three hand mutants of the fix, each caught: the old location rule back -> the lead's fatal after 23 frames of line fire, 14 checks fail; ManagerSetLocation without the entity -> 4 fail (one line at
+  the yank); no ped joints -> the neck check fails.
+- Also run after the changes: melee_weblines_host, webwhip_host, kick_host, airfire_host, dodge_host, aim_host, groundexit_host, webropes_host, webdraw_host, ranged_target_host, takedown_press_host,
+  enemy_host, melee_manager_host, finisher_press_host, hit_pause_host, ground_host, the three state_web_line_fire oracles and the 27 rangedtarget oracles at 100,000: all pass. Not run: air_host,
+  airdive_host and the abilities hosts (stopped: four test-set replays at once took the machine's load to 17; they do not link the changed files' paths).
+
+### The collider (item 3): two of the six functions ported (1374fef56), the rest still the ray stand-in
+| Function | Port | Oracle | Result |
+|---|---|---|---|
+| 0x10d4340 `IssueDirectPath(request, entry, check, flags, radius, startUp, endUp)` | collider.cpp `IssueDirectPath` | collider_oracle.cpp: one collider image (the cached frame random per case), random slot and check record, Coll_IssueSweep 0x2c00900 a logging stub (manager global 0x9f57530, request, both points, radius, kind 2, the name string) | 1,000,000 cases, 4,000,000 checks, 0 mismatches (seed 11; 500,173 with the camera lean, 581,674 with the default radius); mutants 3 / 3 at 300,000 (the start height's `0 <`, the lean's floor 0.25, the pull-back's radius) |
+| 0x10d6a70 the test of a resolved direct check | collider.cpp `ResolveDirectCheck` | the same file: Coll_GetResult 0x2beea10, the hit's actor 0x2bf1720 and position 0x2bf1a40, 0x28a8970, 0x378800 as logging stubs; zero-length lines and hits at the target's position sampled | 1,000,000 cases, 4,000,000 checks, 0 mismatches (250,049 without a result, 327,574 hits on the target, 200,761 beyond it); mutants 3 / 3 at 300,000 (`>` -> `>=`, the hit-on-target test, the no-result test) |
+- 0x10d4340 (from the disassembly; Hex-Rays drops the first branch): radius = (argument > 0 ? argument : collider +0x2b544) x slot +0x54; start = the swing collider's position (+0x2b4c8) + its up
+  axis (+0x2b4a8) x ((0 < startUp ? startUp : 1.2) + radius); end = the slot's target position (+0x44) with y + ((0 < endUp ? endUp + radius : radius + 1.2)); with collider flag +0x2b548 bit 6 the start
+  leans 0.25 .. 0.5 m toward the target along the camera's forward (+0x2b524); both ends are pulled in along the line by min(length / 2, radius); the sweep goes to Coll_IssueSweep and the check gets the
+  handle (+0), the points (+4, +0x10) and its pending bit (+0x1c bit 0).
+- 0x10d6a70: the result byte (+0x1d) is set when the job has no result, when its first hit is on the slot's target, or when the hit lies beyond the target along the check's line
+  ((hit - target position) . (p1 - p0) > 0).
+- Read, not ported (their numbers for the next round): 0x10d2f80's per-slot part for request bits 1 / 2 / 4 / 8: the slot's transform copy (+0x14), then with d = target - hero position (+0x2b488) the
+  elevation e = atan2(d.y, |d.xz|) x -57.29578 (0x3126910; the sign makes e negative for a target above), k = min(max(|e| x 0.1, 0), 1) x 0.5, `a = e < 0 ? k : 0`, `b = 0 < e ? k : 0`; the four calls
+  are IssueDirectPath(request preset 3, slot, check +0x78 / +0x98 / +0xb8 / +0xd8, radius -1 (so the default +0x2b544), startUp = b + h, endUp = a + h) with h = 0.6, 1.2, 1.7 and, for bit 8,
+  startUp = endUp = 2.2. 0x10d7950 (the cached frame) asks the macro state (0x10000, 0x4000, 0x40000, 0x180000), the camera and three components: engine answers throughout, not arithmetic.
+- NOT hosted yet: `HostRangedTarget::colliderUpdate()` is unchanged (rays from the hero 0.6 / 1.2 / 1.7 / 2.2 m up to the bounds centre; +0x75, +0x115, +0x135, the masks and +0x55c as round six lists
+  them). The two ports wait for 0x10d2f80's loop and the cached frame before they can replace the rays; 0x10d3d60, 0x10d26e0 and 0x10d7950 are not ported.
+
+### What the lead should look at in GTA
+1. Y held 1.6 s at a ped 5 m ahead, unarmed and armed: `idle, web_line_fire ~50, synced_throw / web_whip`, no fatal; a second line from the left hand to the ped's neck from about frame 23 of the
+   line fire to the yank (GTA bone 39317).
+2. Y tapped at an aware ped: unchanged with one_hit 1 (`web_line_fire 27, idle`, the ped dead from the line); with `one_hit 0`: `web_line_fire 26, web_rush_to_melee, melee_synced`.
+3. Y tapped at a ped that has not noticed the hero (from behind): the traversal strike (flight, then the move) with one_hit 0; with one_hit 1 the line kills and no flight follows.
+
+### What remains
+1. The collider: 0x10d2f80 (the loop and the other request bits), 0x10d7950, 0x10d3d60, 0x10d26e0 as ports, then `colliderUpdate()` goes.
+2. The one-hit rule against the web strike's rush (above): the lead's decision.
+3. Round six's items 2 .. 4 (the RB shooter's aim-mode picks, the combined exe-vs-port oracle, the aim manager's slot fill, the per-bot target locations) are untouched. `MacroBits` is still false on the
+   host (the hero's macro modes).
+4. The kick throw after the yank lasts 108 frames in the test, 119 / 120 in the takes (HostSyncedThrow, not this round's).
+
+Recipes: the Local's words in a whip take: `recording.stream(rec.bin, {'ww_kind'})`, post dump `self`, +0x140 mode, +0x1e4 / +0x1e5 flags; the line fire's length: hook `state_enter`, the vtable (`vt` -
+image base) through data/re/vtables.tsv slot 0; the clip's events: assets/clip_events.py with its print filter on `WebLine`; IDA: `re/ida.sh decomp 1288350 1032f00 10320a0 11225d0 14748d0`.
