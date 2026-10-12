@@ -379,3 +379,79 @@ cap 0xc0 -> 0xc1 SURVIVES: the scenes never hold 0xc0 queries (round three keeps
 unchecked: a known gap of the oracle, not of the port as far as the disassembly reads.
 The pipeline oracle stubs the ten stages on both sides (order, arguments, the disabled path, the hand-off): the
 combined end-to-end run is still owed. Nothing is hosted; the host's stand-in pick stays.
+
+## 10-12 (sixth round, claude) The Y web strike's target pick is MSM2's pipeline on the host
+
+Round goal (lead): host the pipeline for the web strike / yank / whip path (aim mode 0). Done: the processor's construction and the aim manager's pick and update ported with exe
+oracles; `HostRangedTarget` runs the real pipeline over the GTA world and replaces the strike's nearest-ped stand-in and the WAM's ranged answers; an offline test with hand-derived
+picks and a table of 200 scenes against the old pick. Not done: the collider's ray jobs and resolver (item 1's functions) are NOT ported, their bytes are the host's rays (named below);
+the combined exe-vs-port end-to-end oracle (item 5). Nothing was run in GTA or MSM2 (no game, no recording, no bake). Oracles through tools/capped.sh with `ulimit -c 0`.
+
+### Ported this round (each against the exe)
+| Function | Port | Oracle | Result |
+|---|---|---|---|
+| 0x10d8490 + 0x10d7e90 (+ 0x10dcfc0): the processor's constructor and activation | init.cpp `InitProcessor`, `ResetCandidates` | init_oracle.cpp: byte-identical images full of random bytes (a missed store shows), the engine calls of the activation no-ops, the hold timer and the yank scoring's defaults real; vtables and the handle map's header skipped (listed in init.cpp) | 1,000,000 cases (2,000,000 checks, seed 11), 0 mismatches; mutants 3 / 3 at 300,000 (a pick mode, the target mask, the timer set) |
+| 0x10481a0 `AimTarget`, 0x1049290 `AimUpdate` (the pipeline call, the slot selection, the slow motion's countdowns, the tail steps), 0x10ddbd0 `ProcessorRecord`, 0x10ddde0 `RatedTypes`, 0x10dd760 `VisibleCandidates`, 0x10ddb10 `RatedValue` (0x10ddba0 is `ResultHandle`) | aim_slots.cpp | aim_slots_oracle.cpp: random aim manager images (0xcab0 bytes) and processors, fake actors / enviro components / handle map behind logging stubs (0x28a8970, 0x29bea20, 0x29bd860, 0xc378c0, 0x3093b20), the slot lookup 0x10d2f20 real; the update with 0x10e5a40, 0x10fc750, 0x104eaa0, 0x1047340, 0x104b360, 0x104b180, 0x104e400, 0x104d250, 0x104b8f0, 0x2987820 stubbed, the two slow-motion globals (0x149f97430, 0xc10e6e8) set per case; the aim image, processor image, results and call logs compared | 1,000,000 cases each (6,000,000, seed 17), 0 mismatches (492,500 targets found, 520,271 updates that selected a slot, states idle / delaying / running 692,726 / 120,764 / 185,701); mutants 12 / 12 at 600,000 .. 1,000,000 (the slot mask test, flagged-slot returns, the enviro test, the latch, the held-amount test, the slot order, the time-scale test, the selected types, the countdown test, the candidate slot test, the occlusion offset and test of 0x10ddb10) |
+| the query cap 0xc0 of stage 5 (the lead's surviving mutant) | query_build_oracle.cpp: now and then (6 %) a body of 40 .. 119 locations so the list reaches the cap | the mutant `0xc0` -> `0xc1` is caught (492 mismatches at 300,000); the unmutated port: 1,000,000 cases, 0 mismatches (seed 11) | lesson: my mutant script left a stale object after restoring a file (the restored file's mtime is older than the mutant's object); it touches the file now. A first 1M run of the unmutated oracle showed 1,850 mismatches from exactly that stale 0xc1 object; rebuilt, 0 |
+
+The 27 existing rangedtarget oracles still pass at 100,000 cases (ctest, 29 tests with air_host and airdive_host, 100 %).
+
+### The minimum collider set (item 1) and why it is a stand-in
+Read from the disassembly (details in docs/re/ranged-target.md "Sixth round"): for the web strike's pick types (1 and 2) stage 5 needs of a candidate's collider slot only the clear-line bytes +0x95 / +0xb5 / +0xd5 (the sweeps of request bits 1 / 2 / 4),
++0x75 (bit 0x2000, the direct line from the camera) and the float +0x55c (bit 0x8000); +0xf5, +0x115, +0x135 and the masks +0x140 / +0x250 only clear the bits of other types (yank, thrown objects, ...). Their producers: 0x10d7950 (the hero / camera cache, 0x502 bytes),
+0x10d2f80 (flags 1, 2, 4, 8: four sweeps from the hero 0.6 / 1.2 / 1.7 / 2.2 m up to the target through 0x10d4340 / Coll_IssueSweep), 0x10d3d60 (bits 0x2000, 0x8000), the resolver 0x10d26e0 with 0x10d6a70. About 0x2500 bytes of x86 over the engine's job and
+result-handle objects (0x2bbeea10 / 0x2bf1720 / 0x2bf1a40 / 0x2c006d0 / 0x2c00900): I did not port them this round (the effort went to the host and its test, which has to exist first). The seam is `HostRangedTarget::Impl::colliderUpdate()`: it writes those bytes after the
+pipeline, one frame after the request as MSM2's jobs answer, from `World::ray`:
+- +0x95 / +0xb5 / +0xd5 / +0xf5 (bits 1 / 2 / 4 / 8): STAND-IN, a ray from the hero 0.6 / 1.2 / 1.7 / 2.2 m above the feet to the target's bounds centre, true when clear (the heights are 0x10d2f80's; the original sweeps with a radius from the swing collider's frame, 0x10d4340 not ported);
+- +0x75 (bit 0x2000): STAND-IN, a ray from the camera to the target's bounds centre (the original's end is the head joint);
+- +0x115 (0x10), +0x135 (0x20): STAND-IN, a ray from the hero's chest;
+- +0x140 / +0x250 (0x40 / 0x80): STAND-IN, bit 0 (the one location) when the camera's line is clear;
+- +0x55c (0x8000): STAND-IN, 1.0 when the camera's line is clear, else 0 (the original: the skin-visible fraction of the camera);
+- the slot's stamp, the request flags (+4 moved to +8), the free list and the handle map: the host's; a slot unused for three updates is freed.
+Not requested flags produce no bytes, as in MSM2 (the resolver zeroes them).
+
+### HostRangedTarget (gta/plugin/src/msm2host/rangedtarget.{h,cpp}): what is MSM2's and what is the host's
+Per frame (Ported::rangedFrame, after the hero's input update and before the hero states): the peds the WAM lists that are enemies and not riders become actors; then (if the pipeline ran the frame before) the occlusion pass, `rt::AimUpdate` (the pipeline, the slot selection,
+the countdowns), then the collider stand-in. The processor is MSM2's (`InitProcessor`, the install's selection config through `rt::LoadSelection`, no table from recordings). The strike reads `HostRangedTarget::aimTarget(type)` (0x10481a0, check = 1) for types 2 then 1 and
+`stickRecord` (0x10ddbd0); the WAM target context reads `collTarget`, `visibleTargets` (0x10dd760), `value` (0x10ddb10) and `record` (the slot's four bytes) through the new `WamRanged` interface (`HostWam::setRanged`; without it the offline tests keep their empty answers).
+Engine answers, real = MSM2's code runs on the host's data, stand-in = the host's own answer (the MSM2 call it replaces is named):
+- Real: the whole pipeline (stages 1, 1b, 2 .. 9, the driver), the occlusion pass, the pick setups and scorers, `RequestColliderSlots` (stage 6) and the slot lookup, the aim manager's pick and update, the result getters, the processor's construction.
+- Real-data answers: the actors (handle, transform rows, the bounds centre, position), TargetData (flags 0x840002 as HostWam's WAMTarget: kBot | kThrowable | kHeadTrackTarget, from recordings), Health (dead), WAMTarget (its state flags = `PedTargetFlags`, the +0x54 health
+  handle), a MoverStandard (the capsule radius 0.35 m at +0x78), a HitReactGame (accepts), the hero's matrix, mover (the frame's image: +0x6dc / +0x6e0), velocity (direction and speed), the camera frame, the clocks.
+- STAND-IN: the candidate sources (the eight halo queries: every ped through the first; `HaloQueryResults`); the camera object (view-projection rebuilt from the host's FOV at 16:9, near 0.1, far 1000, the inverse by cofactors; +0x41c = 16/9); the move stick (`StickWorldDirection`: the HTM's +0x760 / +0x7d4, its angle the heading;
+  0x144e060 with its 0.1 dead zone is not used); `ActorFlagged` (0x28a6d00: the camera view's visibility set -> the bounds centre inside the view volume); `ButtonHeld` (false: the targeting buttons' mapping to GTA's pad is not checked), `MacroBits` (false), `CameraFlag` / `CameraFloat` (false / 0);
+  `ComponentReadyA` / `ReadyB` / `Reach` (true: awareness-like gates of the yank and bias components, a ped has none), `NamedFloat` (0: the config pair of stage 4, the up-tilt off), `AwarenessVisible` (true, but the awareness manager handle is 0 so it is never asked), the one TargetLocation of a ped
+  (kind 0x1e50cd41, half angle 180, no reach limit, weight 1, joint 0 at the bounds centre; MSM2's authored per-bot locations are not loaded), `ActorBonePosition` (the bounds centre), `StickAtAngle` (the heading plus the angle), `AimSlotsUpdate` (0x104eaa0 not run: the aim manager's own slots stay empty),
+  `FinisherUpdate`, the slow motion's steps (state 0 forever), the hero's `ActorActive` (false: no disabled / paused bit), `TableEntry40` / `AimTargetHandle` / `AimTargetList` (empty), `InputProbe` (0: no locked target).
+- Limits: only peds the WAM lists (16 m) are candidates, so the usable range is 16 m, not the pick's 30 m; a ped must be inside the view volume once to become pickable (MSM2's rule through `ActorFlagged`); with the stick held a pick keeps to the stick's cone (MSM2's rule).
+
+### The test (tests/host/ranged_target_host.cpp, `ranged_target_host <MSM2 install>`, 16 checks)
+A fake World (boxes block rays), the hero at the origin facing +z, the camera 4 m behind and 1.7 m up, eight frames per scene. The install's web strike pick: inner 35, outer 70 degrees, 30 m (asserted). Derived by hand from the scorer (score = a distance from the aim point, which is 0.35 m behind the hero on the camera line, plus an angle term that
+is 0 inside the inner angle): one ped 6 m ahead is picked; none: no target; two peds at the same distance (8 m), one on the aim line and one 55 degrees off: the one on the line; a ped 10 m on the line vs a nearer one 53 degrees off (inside the cone): the nearer to the aim point (MSM2's rule is NOT "nearest the screen
+centre"); no stick: the ped on the aim line, stick right: the ped to the right, stick left (away from both): none (a stick pick keeps to its cone); a ped behind a wall is not picked and the clear one is, the only walled ped gives no target; 28 m in range, 32 m out; a dead ped and a riding ped are not picked.
+The lead's expectation "the ped nearest the screen centre wins over a nearer ped off axis" holds only for equal distances or outside the cone; inside it MSM2's score prefers the ped nearer the aim point.
+
+200 random scenes (xorshift, hero at the origin, random camera yaw, stick neutral in half, 1 .. 4 peds 2 .. 35 m away, 10 % dead, 10 % riding, a wall in 20 %) against the old pick (nearest ped within 16 m and 60 degrees of the camera forward):
+same pick 29 (both none 136), differ 35: only the pipeline picked 17, only the old one picked 16, different peds 2. Shown by the test (hero-relative angles):
+1. camera yaw 85, stick neutral: peds at 24.8 m (not rated), 16.7 m 3 degrees off (score 218.68, the pipeline's), 9.3 m 47 degrees off (237.79, the old one's: the nearer ped is 47 degrees off, the pipeline's angle term costs it more than the 7 m it gains).
+2. camera yaw 339, neutral: 11.9 m and 11.8 m (not rated, off screen), 2.6 m (score 23.30, the pipeline's: on screen from the camera, which stands 4 m behind), the old one picked the 11.9 m ped at 55 degrees (inside its 60 degree cone, but off screen for MSM2).
+3. camera yaw 193, stick held (heading -90, 0.96), one wall: the ped 13.8 m and 10 degrees from the camera forward (the old pick) is outside the stick's cone (-10 = constant 0x1002c), every other ped too: the pipeline picks none, the old pick ignored the stick.
+The large "only one picked" counts come from the rules above (the view volume, the stick cone, the walls) and from the cone being 70 degrees from the hero's aim for the pipeline against 60 from the camera for the old pick.
+
+### What the lead should look at in GTA (nothing has run there)
+Free roam, Trevor on foot with fists, Y = the web strike button (the Pad's Y), camera behind him:
+1. One ped 6 .. 15 m ahead on screen: Y picks it (the line goes to it and the rush starts). A ped 17 m and more is not picked (the WAM's 16 m), one behind the camera or off screen is not.
+2. Two peds, one in front of the camera at 12 m, one to the right 5 m (both on screen): neutral stick picks the one nearer the point beside Trevor on the camera line (the right one), stick toward the front one (forward) picks the front one; the stick pointing at neither picks none and the line fires along the stick.
+3. A ped behind a wall or a parked car (the GTA ray hits it): not picked while the wall is between; step out and it is.
+4. A dead ped is never picked; a ped in a car is not.
+Look for: a pick that flickers between two peds (the pipeline's hysteresis keeps the previous record: expected to be stable), a strike to a ped the camera does not show (a bug), no pick for a ped in plain view within 16 m (a bug: the collider stand-in or the view-volume test).
+
+### What remains
+1. The collider's issue / resolve functions (above) as ports; then `colliderUpdate()` goes and the fake `JointRecord` / locations stay.
+2. The RB shooter's aim-mode picks (0x10e1bd0, 0x10daec0, 0x10dba30): the shooter keeps its stand-in (webshooter.cpp, named).
+3. The combined exe-vs-port oracle of the real stages (item 5): one fake world must serve all ten stages at once: the union of the stubs of query_build_oracle (15 callees + the collider image), hero_oracle (18 callees), candidates (cworld.h's), stick_stage (6), view (2), screen, biases, occlusion, plus
+   the pick drivers' (0x28a8970, 0x29bd7b0, 0x378800, 0x36b0b70, 0x14144e4f0), with actors / components / bodies shared between them and both images (original, port) fed the same fake `HeroPointerCache`; the frame is run by the exe's 0x10e5a40 (stages real) against `RunPipeline`, the processor and collider images compared. The seam `PipelineStages`
+   is not needed for it (it is the stubbed driver's). The host test above runs the real stages together but against hand-derived picks, not the exe.
+4. The aim manager's slot fill 0x104eaa0 (the aim modes' targets), `ButtonHeld` / `MacroBits` mappings, MSM2's per-bot target locations (read from the bot assets) instead of the single location.
+
+Lead's check suggestions: `rangedtarget_init_oracle`, `rangedtarget_aim_slots_oracle` at 1,000,000 (the oracle's argument is the total, divide by 6 for the aim oracle: pass 6000000), `rangedtarget_query_build_oracle`, `ranged_target_host <install>`.
