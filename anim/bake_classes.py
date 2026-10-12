@@ -591,7 +591,7 @@ def write_clips_tsv(out, rows, built, clips):
 ENEMY_DICT = "trevorswing@enemy"
 ENEMY_CLASSES = """Stunned Stunned_Stumble DazedStanding_Idle GetUp_Back_Idle PopUp_Flail FullBodyPopUpFlail Float_Idle
 Float_Prone_Idle ProneGround_Knockback Dodge_Under_Slam WebZipVictim KnockedOut_Breathe ShootoutGetUp Death
-Parry_HeavyKnockback Idle Poison_Intro Poison_Loop Poison_Outro Carry_Idle_Thug WebSling_Spin_Yank
+Parry_HeavyKnockback Idle Poison_Intro Poison_Loop Poison_Outro WebSling_Spin_Yank
 WebSling_Spin_Spin""".split()  # + the react graph's drivers
 
 
