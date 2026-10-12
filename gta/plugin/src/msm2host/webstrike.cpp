@@ -11,6 +11,7 @@
 #include <unordered_map>
 
 #include "kickweb.h"
+#include "melee_weblines.h"
 #include "msm2/state_traversal_strike.h"
 #include "msm2/state_web_line_fire.h"
 #include "msm2/state_web_line_fire_local.h"
@@ -50,12 +51,11 @@ float len(const Vec3& a) { return std::sqrt(dot(a, a)); }
 constexpr uint32_t kLineFireClass = 0xb23f190, kLineFireLocalClass = 0xb23f3a0;
 constexpr uint32_t kStartWebLine = 0xc2b52c3b, kStopWebLine = 0x430d2232;
 constexpr uint32_t kSyncJoint = 0xbc899af4;
-// StartWebLineEvent payload fields (HostKickWeb's).
-constexpr uint32_t kFieldType = 0xbc4e9799, kFieldX = 0x5e33418d, kFieldY = 0x2934711b, kFieldZ = 0xb03d20a1;
-constexpr uint32_t kFieldRopeType = 0xfcddb18a, kRopeSwing = 0x0cd07a28;
-constexpr uint32_t kHandType = 0xe20806ea;
-constexpr uint32_t kHandNames[] = {0x5a5b5a9f, 0xcd169386, 0xeb643a7d, 0x3a04c160,
-                                   0x1dc10b11, 0x86c1a209, 0xe7ce3672, 0x7cce9f6a};
+// StartWebLineEvent / StopWebLineEvent payload fields as the graph data flattens them (anim/graph_data.py payload_fields: a nested object's fields under their own name
+// hashes): HandType, OverrideRopeType, and the OverrideLocation's Type, Obj.ParticipantType, Obj.LocatorName, Obj.TargetType, Obj.Offset.X / Y / Z.
+constexpr uint32_t kHandType = 0xe20806ea, kFieldRopeType = 0xfcddb18a;
+constexpr uint32_t kFieldType = 0xbc4e9799, kFieldParticipant = 0x6d4eed03, kFieldLocator = 0x5814524d, kFieldTargetType = 0x75a19d21;
+constexpr uint32_t kFieldX = 0x5e33418d, kFieldY = 0x2934711b, kFieldZ = 0xb03d20a1;
 // The ids the host gives the strike's components: the hero entity record is HostWam's; the strike's
 // WebLineEventManager handle, the rope manager.
 constexpr uint32_t kManagerHandle = 0x7001, kRopeManagerHandle = 1;
@@ -179,28 +179,24 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         }
         purge();
     }
-    // The event as MSM2 builds it from the clip's payload (HostKickWeb's, with the manager's location when the event
-    // overrides none).
+    // The event as MSM2 builds it from the clip's payload: the melee web lines' decode (WebLineEventOf, melee_weblines.h) over the graph's flattened fields, so the
+    // locations it hosts (none, Base, Default, Locator of a guest, Offset) are hosted here the same way.
     static wl::WebLineEvent lineEvent(const ag::ClipEvent& ev) {
-        wl::WebLineEvent e{};
-        if (const uint32_t* h = ev.Field(kHandType)) {
-            const auto it = std::find(std::begin(kHandNames), std::end(kHandNames), *h);
-            if (it == std::end(kHandNames)) throw std::runtime_error("HostWebStrike: HandType not in enum 0x1d9b2bb0");
-            e.hand = uint32_t(it - std::begin(kHandNames));
-        }
-        if (ev.type == kStopWebLine) return e;
-        const uint32_t* type = ev.Field(kFieldType);
-        e.location_type = type ? *type : 0;
-        if (e.location_type != 0 && e.location_type != wl::kLocationOffset)
-            unhosted("a StartWebLineEvent location other than none or WebLineLocationOffset");
-        const auto member = [&](uint32_t fld) {
+        const auto word = [&](uint32_t fld) {
             const uint32_t* v = ev.Field(fld);
-            return v ? __builtin_bit_cast(float, *v) : 0.0f;
+            return v ? *v : 0u;
         };
-        e.offset = {member(kFieldX), member(kFieldY), member(kFieldZ)};
-        const uint32_t* rope = ev.Field(kFieldRopeType);
-        e.rope_type = rope && *rope == kRopeSwing ? 2 : 0;
-        e.index = 1;
+        const auto real = [&](uint32_t fld) { return __builtin_bit_cast(float, word(fld)); };
+        WebLinePayload p;
+        p.hand = word(kHandType);
+        p.ropeType = word(kFieldRopeType);
+        p.location = word(kFieldType);
+        p.participant = word(kFieldParticipant);
+        p.locator = word(kFieldLocator);
+        p.targetType = word(kFieldTargetType);
+        p.offset = {real(kFieldX), real(kFieldY), real(kFieldZ)};
+        wl::WebLineEvent e{};
+        if (!WebLineEventOf(p, ev.type == kStartWebLine, &e)) unhosted("a web line event on the hero's own joints or an iron arm's hand");
         return e;
     }
     void purge() {
@@ -292,10 +288,24 @@ struct HostWebStrike::Impl final : wl::LineEngine {
     uint32_t HitReactEntities(uint64_t, uint32_t (&)[2]) override { unhosted("HitReactGame grabbers"); }
     bool BotWeaponReady(uint64_t) override { unhosted("BotWeapon"); }
     uint32_t Random() override { unhosted("the attach point draw"); }
-    bool HasJoint(uint64_t, uint32_t) override { return false; }  // STAND-IN: no ped joints
-    bool HasLocator(uint64_t, uint32_t) override { return false; }
+    // STAND-IN (the melee web lines', melee_weblines.h "THE JOINTS"): a ped's joint is GTA's bone the World names for the MSM2 locator; an unnamed one gives the
+    // ped's bounds centre. The hero's own joints are not hosted.
+    bool pedBone(uint64_t entity, uint32_t joint, Vec3* pos) {
+        if (entity == ActorId()) return false;
+        const WorldPed* p = wam().pedInfo(entity);
+        return p && f->world->pedBone(p->entity, joint, pos);
+    }
+    bool HasJoint(uint64_t, uint32_t) override { return false; }
+    bool HasLocator(uint64_t entity, uint32_t joint) override {
+        Vec3 b;
+        return pedBone(entity, joint, &b);
+    }
     Mat4 JointMatrix(uint64_t, uint32_t) override { unhosted("entity joints"); }
-    Mat4 LocatorMatrix(uint64_t, uint32_t) override { unhosted("entity locators"); }
+    Mat4 LocatorMatrix(uint64_t entity, uint32_t joint) override {
+        Vec3 b;
+        if (!pedBone(entity, joint, &b)) unhosted("a joint the ped lacks");
+        return PedLocatorMatrix(wam().transformOf(entity)->m, b);
+    }
     // HeroWebFireEvent to the target: right hand +0x138, fire type +0x13c (its locator: the host has no event strings).
     void FireEvent(uint32_t, uint32_t fireType, bool right, bool, const char*) override {
         uint8_t* e = sendActorEvent(0x7507304a);
@@ -565,7 +575,13 @@ struct HostWebStrike::Impl final : wl::LineEngine {
             const Vec3 p = wl::LocationPoint(o.newLoc, 0, o);
             wl::LocationSetPoint(o.newLoc, p, 2);
         }
-        void ManagerSetLocation(uint32_t) override { o.mgr.location = o.newLoc; }
+        // 0x1032f00(manager, loc): the location's entity becomes the manager's one entity (what a StartWebLineEvent's ParticipantType kGuest1 names, 0x10320a0), the
+        // location its template (0x115f9b0).
+        void ManagerSetLocation(uint32_t) override {
+            o.mgr.entities[0] = wl::LocationEntityOf(o.newLoc, o);
+            o.mgr.entity_count = 1;
+            wl::CopyLocation(o.mgr.location, o.newLoc, o);
+        }
         bool WamTargetActive(uint64_t) override { return false; }  // 0xfdd920: a ped has no sub-locations
         void WebStrikeQuery(uint64_t, uint32_t*) override { unhosted("the WAM web strike query"); }
         bool MoveIsStrike(uint32_t) override { unhosted("the WAM web strike query"); }

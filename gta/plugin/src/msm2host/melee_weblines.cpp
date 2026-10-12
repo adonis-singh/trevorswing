@@ -29,60 +29,84 @@ constexpr const char* kHandNames[] = {"kDefault", "kRightHand", "kLeftHand", "kB
 constexpr const char* kParticipantNames[] = {"kHost", "kGuest1", "kGuest2"};
 constexpr int32_t kDefaultParticipant = 1;
 
-bool Index(const char* const* names, size_t n, const std::string& s, uint32_t* out) {
+// An enumerator's index by its name hash.
+bool Index(const char* const* names, size_t n, uint32_t hash, uint32_t* out) {
     for (size_t i = 0; i < n; ++i)
-        if (s == names[i]) return *out = uint32_t(i), true;
+        if (hash == as::NameHash(names[i])) return *out = uint32_t(i), true;
     return false;
 }
 
-// An enum field: the enumerator's name (or its number) when the payload has it.
-bool EnumOf(const as::ConfigNode& obj, const char* field, const char* const* names, size_t n, uint32_t* out) {
+// An enum field's enumerator as its name hash (the payload has the name, or its number); 0 when the payload does not have the field.
+uint32_t EnumHash(const as::ConfigNode& obj, const char* field, const char* const* names, size_t n) {
     const as::ConfigNode* f = obj.find(field);
-    if (!f) return false;
-    if (f->kind == as::ConfigNode::Kind::Number) return *out = uint32_t(f->number), true;
-    if (f->kind != as::ConfigNode::Kind::String || !Index(names, n, f->text, out))
-        throw std::runtime_error(std::string("melee web line: unknown ") + field);
-    return true;
+    if (!f) return 0;
+    if (f->kind == as::ConfigNode::Kind::Number && f->number >= 0 && f->number < double(n)) return as::NameHash(names[size_t(f->number)]);
+    if (f->kind != as::ConfigNode::Kind::String) throw std::runtime_error(std::string("melee web line: unknown ") + field);
+    return as::NameHash(f->text);
+}
+uint32_t TextHash(const as::ConfigNode& obj, const char* field) {
+    const as::ConfigNode* f = obj.find(field);
+    return f && f->kind == as::ConfigNode::Kind::String ? as::NameHash(f->text) : 0;
 }
 
-// The event the manager's handler reads (WebLineEvent: msm2/web_line_events.h) from the clip's payload; false for a payload the host does not run.
-bool LineEventOf(const as::ConfigNode& p, bool start, wl::WebLineEvent* out) {
+// The fields of a clip event's payload object (assets::ClipEvents).
+WebLinePayload PayloadOf(const as::ConfigNode& p) {
+    WebLinePayload out;
+    if (p.kind != as::ConfigNode::Kind::Object) return out;
+    out.hand = EnumHash(p, "HandType", kHandNames, 8);
+    out.ropeType = TextHash(p, "OverrideRopeType");
+    const as::ConfigNode* loc = p.find("OverrideLocation");
+    if (!loc || loc->kind != as::ConfigNode::Kind::Object) return out;
+    out.location = TextHash(*loc, "Type");
+    const as::ConfigNode* obj = loc->find("Obj");
+    if (!obj || obj->kind != as::ConfigNode::Kind::Object) return out;
+    out.participant = EnumHash(*obj, "ParticipantType", kParticipantNames, 3);
+    out.locator = TextHash(*obj, "LocatorName");
+    out.targetType = TextHash(*obj, "TargetType");
+    if (const as::ConfigNode* o = obj->find("Offset"); o && o->kind == as::ConfigNode::Kind::Object) {
+        const auto member = [&](const char* n) { const as::ConfigNode* v = o->find(n); return v ? v->f32() : 0.0f; };
+        out.offset = {member("X"), member("Y"), member("Z")};
+    }
+    return out;
+}
+
+}  // namespace
+
+bool WebLineEventOf(const WebLinePayload& p, bool start, wl::WebLineEvent* out) {
     wl::WebLineEvent e{};
     uint32_t hand = 0;
-    if (p.kind == as::ConfigNode::Kind::Object) EnumOf(p, "HandType", kHandNames, 8, &hand);
+    if (p.hand && !Index(kHandNames, 8, p.hand, &hand)) throw std::runtime_error("web line event: unknown HandType");
     if (hand > 3) return false;  // the iron arms: no Peter clip
     e.hand = hand;
     *out = e;
     if (!start) return true;
-    if (const as::ConfigNode* r = p.find("OverrideRopeType"); r && r->kind == as::ConfigNode::Kind::String) e.rope_type = r->text == "kSwing" ? 2 : 0;
-    e.index = kDefaultParticipant;
-    if (const as::ConfigNode* loc = p.find("OverrideLocation"); loc && loc->kind == as::ConfigNode::Kind::Object) {
-        const as::ConfigNode* type = loc->find("Type");
-        if (type && type->kind == as::ConfigNode::Kind::String) e.location_type = as::NameHash(type->text);
-        const as::ConfigNode* obj = loc->find("Obj");
-        const bool has = obj && obj->kind == as::ConfigNode::Kind::Object;
-        uint32_t participant = uint32_t(kDefaultParticipant);
-        if (has) EnumOf(*obj, "ParticipantType", kParticipantNames, 3, &participant);
-        e.index = int32_t(participant);
-        if (e.location_type == wl::kLocationWebEndJoints) return false;  // the hero's own web-end joints: its pose
-        if (e.location_type == wl::kLocationDefault || e.location_type == wl::kLocationLocator) {
-            if (participant == 0) return false;  // a joint or the centre of the hero himself
-            if (has && e.location_type == wl::kLocationLocator) {
-                if (const as::ConfigNode* n = obj->find("LocatorName"); n && n->kind == as::ConfigNode::Kind::String) e.joint = as::NameHash(n->text);
-                if (const as::ConfigNode* t = obj->find("TargetType"); t && t->kind == as::ConfigNode::Kind::String) e.attached = t->text == "kTargetWeapon" ? 1 : 0;
-            }
-        } else if (e.location_type == wl::kLocationOffset && has) {
-            if (const as::ConfigNode* o = obj->find("Offset"); o && o->kind == as::ConfigNode::Kind::Object) {
-                const auto member = [&](const char* n) { const as::ConfigNode* v = o->find(n); return v ? v->f32() : 0.0f; };
-                e.offset = {member("X"), member("Y"), member("Z")};
-            }
+    e.rope_type = p.ropeType == as::NameHash("kSwing") ? 2 : 0;
+    uint32_t participant = uint32_t(kDefaultParticipant);
+    if (p.participant && !Index(kParticipantNames, 3, p.participant, &participant)) throw std::runtime_error("web line event: unknown ParticipantType");
+    e.index = int32_t(participant);
+    e.location_type = p.location;
+    if (e.location_type == wl::kLocationWebEndJoints) return false;  // the hero's own web-end joints: its pose
+    if (e.location_type == wl::kLocationDefault || e.location_type == wl::kLocationLocator) {
+        if (participant == 0) return false;  // a joint or the centre of the hero himself
+        if (e.location_type == wl::kLocationLocator) {
+            e.joint = p.locator;
+            e.attached = p.targetType == as::NameHash("kTargetWeapon") ? 1 : 0;
         }
+    } else if (e.location_type == wl::kLocationOffset) {
+        e.offset = p.offset;
     }
     *out = e;
     return true;
 }
 
-}  // namespace
+Mat4 PedLocatorMatrix(const Mat4& ped, const Vec3& bone) {
+    const Vec3 d{bone.x - ped.r[3].x, bone.y - ped.r[3].y, bone.z - ped.r[3].z};
+    const auto local = [&](const msm2::Vec4& r) {
+        const float n = r.x * r.x + r.y * r.y + r.z * r.z;
+        return n > 0.0f ? (d.x * r.x + d.y * r.y + d.z * r.z) / n : 0.0f;
+    };
+    return Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {local(ped.r[0]), local(ped.r[1]), local(ped.r[2]), 1}}};
+}
 
 std::vector<MeleeWebEvent> MeleeWebEventsOf(std::span<const uint8_t> clipAsset) {
     const as::Dat1 dat(clipAsset);
@@ -94,7 +118,7 @@ std::vector<MeleeWebEvent> MeleeWebEventsOf(std::span<const uint8_t> clipAsset) 
         MeleeWebEvent e;
         e.start = a.type == kStartWebLineEvent;
         e.time = time;
-        e.hosted = LineEventOf(a.payload, e.start, &e.line);
+        e.hosted = WebLineEventOf(PayloadOf(a.payload), e.start, &e.line);
         out.push_back(e);
     }
     std::stable_sort(out.begin(), out.end(), [](const MeleeWebEvent& a, const MeleeWebEvent& b) { return a.time < b.time; });
@@ -237,19 +261,12 @@ struct HostMeleeWebLines::Impl final : wl::LineEngine {
         return entity != hero() && f->fight->bone(uint32_t(entity), joint, &p);
     }
     Mat4 JointMatrix(uint64_t, uint32_t) override { unhosted("entity joints"); }
-    // The joint's matrix in the ped's frame: a translation (LocationPoint multiplies it by the ped's matrix; only its position is read).
     Mat4 LocatorMatrix(uint64_t entity, uint32_t joint) override {
         Vec3 b;
         Mat4 m;
         float c;
         if (!f->fight->bone(uint32_t(entity), joint, &b) || !f->fight->actor(uint32_t(entity), &m, &c)) unhosted("a joint the ped lacks");
-        const Vec3 d{b.x - m.r[3].x, b.y - m.r[3].y, b.z - m.r[3].z};
-        const auto local = [&](const msm2::Vec4& r) {
-            const float n = r.x * r.x + r.y * r.y + r.z * r.z;
-            return n > 0.0f ? (d.x * r.x + d.y * r.y + d.z * r.z) / n : 0.0f;
-        };
-        Mat4 j{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {local(m.r[0]), local(m.r[1]), local(m.r[2]), 1}}};
-        return j;
+        return PedLocatorMatrix(m, b);
     }
     void FireEvent(uint32_t, uint32_t, bool, bool, const char*) override {}  // HeroWebFireEvent: sound and effects (header)
     uint32_t IronArmsEntity(uint64_t) override { unhosted("HeroIronArmsManager"); }
