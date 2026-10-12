@@ -731,3 +731,11 @@ Later on 2026-10-12, each with its numbers in the worker's log under "Lead revie
 whip's target side merged and live (whip2-20261012-221530 / -221545: the ped dead at 1.66 s, the pistol held above
 Trevor through the yank and thrown); ranged targeting round five merged (six oracles at 1M cases, 0 mismatches; a
 surviving lead mutant on the query cap 0xc0, which the scenes never reach).
+
+User, 2026-10-12 late: 04 (Kill_v11 slow motion) "the clip is great. passed."; the stealth takedown stays ("Keep
+takedown"); the awareness rule "Thats good."; workers are Opus from now on, five at a time not counting the lead; and
+a memory limit on the Claude app was approved ("give a generous limit ... just ensure it doesn't become a
+bottleneck"): MemoryMax 48G, MemorySwapMax 20G, OOMPolicy=continue on app-com.anthropic.Claude-*.scope by a user
+drop-in (the scope's normal peak over two days was 30 GB / 7 GB; the two killed scopes had reached 45 GB / 85 GB;
+OOMPolicy was `stop`, which would have closed the whole app at the first kernel kill inside it). Applied to the
+running scope by daemon-reload and read back from the cgroup.

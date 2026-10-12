@@ -44,7 +44,7 @@ Entries are dated and list evidence: test names and pass counts, recording sessi
   - The whip's target side (late 10-12): the weapon is carried on the web and thrown back as the final blow (the ped flung, dead at 1.66 s live); the hold point, flight and strike are ours until MSM2's are read.
   - Ranged targeting round five: stages 1, 1b, 3, 4, 5 and the driver ported (six oracles, 1M cases, 0 mismatches); the host still uses the stand-in pick.
   - Tools: an IDA database of the exe with `re/ida.sh` (cross-references, callers, Hex-Rays), `re/image_find.py`, `assets/scan_assets.py`, `assets/clip_events.py`.
-  - Feedback folder: 03 v4 accepted by the user on 10-11; 04 (Kill_v11 slow motion) delivered.
+  - Feedback folder: 03 v4 accepted by the user on 10-11; 04 (Kill_v11 slow motion) accepted on 10-12 ("the clip is great. passed."). The user keeps the stealth takedown and the awareness rule.
 - Nothing here is verified. No row is promoted.
 
 ## 2026-10-11 — web shooter in the host; yank, finisher and synced-animation references; ports merged

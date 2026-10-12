@@ -169,6 +169,10 @@ swarm.slice, 8 GB, no swap; `CAPPED_GB=N` for more; big jobs on recordings: `too
 plainly from an agent's shell lives in the Claude app's cgroup: on 2026-10-11 a replay under development allocated
 3 GB a second there, RAM and swap filled, and systemd-oomd killed the app with every agent in it, twice (11:31, 12:28;
 docs/log/claude-phase1.md "(19)"). Builds are exempt (ccache and ninja bound them). A brief for a worker says this.
+Backstop since 2026-10-12 (user's request): the Claude app's own scope is capped at 48 GB of RAM and 20 GB of swap with
+OOMPolicy=continue (`~/.config/systemd/user/app-com.anthropic.Claude-.scope.d/50-memory-cap.conf`, outside the repo): a
+runaway started plainly from an agent's shell is killed alone by the kernel instead of taking the app down. It does not
+replace tools/capped.sh: a job killed there still loses its work, and five workers' builds share the 48 GB.
 
 ## Phase 1 finishing scope (user, 2026-10-10)
 What Phase 1 still has to deliver, and nothing else. Peter's moveset only (no Miles for now). No gadget kit ("we do not
