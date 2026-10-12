@@ -277,6 +277,11 @@ void AddCandidates(uint8_t* processor, uint64_t awareness, const uint8_t* entrie
 // the aim manager's target list, then drops every candidate not seen (swap with the last one, fixing the handle map and the per-candidate arrays).
 void GatherCandidates(uint8_t* processor, Engine& engine);
 
+// 0x10e43e0: stage 8: clears the 0x80 per-query bias records (+0xcbf8, 0x18 bytes each from +0xcc00) and adds to each query that an enabled PerActionData entry
+// accepts the three floats of the selection's HeightData entry (selection +0x178, 0xf8 bytes; chosen by the hero's mode flags +0x9fd8 / +0x9fd9): the off-screen
+// values, or the blended height and screen-band ramps, by the hero's elevation (+0x9f50). Reads the candidate's bias component (flag 0x8000).
+void BiasStage(uint8_t* processor, Engine& engine);
+
 // 0x10e5eb0: the occlusion pass (batch A through 0x10d83b0, after the update's 0x10e72b0 / 0x10e3bd0 / ... stages).
 void Occlusion(uint8_t* processor, Engine& engine);
 

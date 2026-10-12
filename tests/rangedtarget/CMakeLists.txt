@@ -7,6 +7,7 @@ function(rt_oracle name)
   add_test(NAME ${name} COMMAND ${name} 100000)
 endfunction()
 
+rt_oracle(rangedtarget_biases_oracle biases_oracle.cpp)
 rt_oracle(rangedtarget_candidates_oracle candidates_oracle.cpp)
 rt_oracle(rangedtarget_occlusion_oracle occlusion_oracle.cpp)
 rt_oracle(rangedtarget_pick_oracle pick_oracle.cpp)
