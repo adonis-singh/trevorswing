@@ -876,3 +876,26 @@ hunter`): until then the carried ped shows React_Carry_Idle.
    any of the three targets. No sound, no camera, no rumble of the state.
 6. The web throw from the air (HeroStateWebYankAndThrowDown) and loose objects (props) are not requested; the vehicle's occupants are GTA's.
 7. gta/harness/spin_check.py was rewritten for the new input and not run.
+
+## Lead review of round eleven (2026-10-12 late)
+
+Rebased on main 20e6172d4 (PENDING: main's rows kept, the row rewritten below). webwhip_host, enemy_host and the four
+host tests round them pass. Mutants of mine: the vehicle's clearance taken out of WhipCarry::place: webwhip_host
+fails; the Y + RB request of an unarmed ped switched off in ported.cpp: SURVIVES (no offline test drives that input
+path; claude-rangedtarget's webstrike_host runs the whole traversal and gets the scenario).
+Live, the kept GTA of 23:25, the plugin of this branch:
+- spin-car-20261012-234352 (blista, 6 m, Y held 2.2 s): lifted, round him, thrown; ends 110.8 m away, engine health
+  -345, no fatal. Sheet looked at: Trevor winds up, pulls and throws (he stood still before this round).
+- spin-ped-20261012-234444 (unarmed ped 6 m, Y held, RB 0.15 s in): idle, web_line_fire 26, web_whip 204; the ped
+  comes in on the web, goes round him in the carry pose close to the ground, is flung far, dead at 3.15 s, no fatal.
+  With RB 0.9 s in (combat_check's old WHIP timing) the line fire has already asked for the kick throw: the host's
+  line fire is 26 frames where MSM2's is 50 (claude-rangedtarget round seven changes that). The ped's pose is
+  React_Carry_Idle until the hunter's WebSling_Spin classes are baked: not ready for the feedback folder.
+- Regressions: the armed whip (reg-whip: web_line_fire 26, web_whip 104, dead at 1.70 s) and the kick throw (reg-yank:
+  synced_throw 109, dead at 1.27 s) as before.
+- A defect found and fixed in this review: a Rhino pulled in at 13 m/s was a "vehicle hit" for HeroHits, the hit react
+  ended the state and the tank was dropped (reg-tank-20261012-234610: thrown 0). HeroHits::frame now skips the vehicle
+  on the web. After it: spin-rhino-20261012-234714 thrown, 100.5 m, engine health 0 (through the plaza's wall prop);
+  a Maverick thrown 73.4 m, engine health -612. No fatal in any run.
+Ours, as the round's table says: every part of the target's side, and the request on people (the user, 2026-10-12:
+"real spin, ours on msm animation").
