@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "msm2/math.h"
+
 namespace msm2::hitfx {
 
 // ---- the impact manager's words --------------------------------------------------------------------------------------------------------------
@@ -45,8 +47,8 @@ Shake ImpactShake(const Gate& g, const uint8_t* payload);
 // ---- CombatCameraHitEffects ------------------------------------------------------------------------------------------------------------------
 constexpr size_t kSize = 0x120;
 // Component offsets (the words this file writes).
-constexpr size_t kNode = 0x68, kContext = 0x6c, kAnimController = 0x70, kMove = 0x74, kJointName = 0x78, kTrackGain = 0xb0, kTrackPitch = 0xb4,
-                 kTrackYaw = 0xb8, kTrackHold = 0xbc, kClip = 0xc0, kYawScale = 0xc4, kPitchScale = 0xc8, kJointState = 0xcc, kFovName = 0xd8,
+constexpr size_t kNode = 0x68, kContext = 0x6c, kAnimController = 0x70, kMove = 0x74, kJointName = 0x78, kTrackGain = 0xb0, kTrackYaw = 0xb4,
+                 kTrackPitch = 0xb8, kTrackHold = 0xbc, kClip = 0xc0, kYawScale = 0xc4, kPitchScale = 0xc8, kJointState = 0xcc, kFovName = 0xd8,
                  kImpactTime = 0xdc, kFov = 0xe0, kFovFrom = 0xe4, kFovTo = 0xe8, kBlendIn = 0xec, kBlendOut = 0xf0, kRelStart = 0xf4,
                  kRelEnd = 0xf8, kPhase = 0xfc, kFovState = 0x100, kRollName = 0x10c, kRoll = 0x110, kRollScale = 0x114, kMaxRoll = 0x118,
                  kRollGain = 0x11c;
@@ -67,7 +69,9 @@ struct Config {  // CameraHitEffectsConfig (0x98)
   std::vector<FovEntry> fov;      // +0x30 FOVNamedEntries
   std::vector<JointEntry> joint;  // +0x40 JointTrackingNamedEntries
   float relStart = 0, blendIn = 0, relEnd = 0, blendOut = 0;  // +0x50 FOVDefaultBlendTimes: +0x58, +0x5c, +0x60, +0x64
+  float maxDegreesPerFrame = 0, yawSpeedToRoll = 0;           // +0x68 JointTrackingMaxDegreesPerFrame, +0x6c JointTrackingYawSpeedToRoll
   float resetGain = 0, resetRollGain = 0;                     // +0x70 JointTrackingResetGain, +0x74 JointTrackingResetRollGain
+  float minDistance = 0;                                      // +0x78 JointTrackingMinDistanceToCamera
   float phaseStart = 0, phaseFull = 0, phasePercent = 0;      // +0x80 FOVChangePhaseOut: +0x88, +0x8c, +0x90
 };
 const FovEntry* Fov(const Config& c, uint32_t name);      // 0x9d33b0: name 0 finds nothing; the first entry of that name
@@ -123,5 +127,35 @@ void Update(uint8_t* c, float dt, const UpdateIn& in, Env& e);
 void Reset(uint8_t* c, Env& e);  // 0x9d3210
 void End(uint8_t* c, Env& e);    // 0x9d3fe0: the move's end (the FOV state runs on)
 float Lens(const uint8_t* c, float base);  // 0x9d3df0: base + the offset, radians
+
+// ---- joint tracking and roll ---------------------------------------------------------------------------------------------------------------------
+// More component offsets: +0x7c the last sample, +0x88 this frame's (the cameraTarget joint turned by the controller's two transforms), +0x94 the joint as
+// read, +0xa0 the sample's step (in that frame), +0xac a step to solve, +0xad a sample exists, +0xae TrackInCameraSpace.
+constexpr size_t kSampleLast = 0x7c, kSample = 0x88, kJoint = 0x94, kStep = 0xa0, kStepSet = 0xac, kSampled = 0xad, kCameraSpace = 0xae;
+
+// 0x9d43b0, the pre-update of a frame: what it reads.
+struct TrackIn {
+  bool clip = false;       // the record of +0xc0 exists
+  uint32_t animFlags = 0;  // the tracked actor's AnimController +0x48 (bit 12: the tracking holds, +0xbc)
+  Vec3 joint{};            // the joint 0x6fa4c3e9's translation: its matrix by 0x2b15dc0, or the clip's own pose at the clip's time by 0x28da300 when the
+                           // record's +4 has bit 20 or 21 or the dword 0x9efc0e4 is 2
+  Quat qa{}, qb{};         // the controller's two transforms: +0x5b4 (quaternion) / +0x5c4 (position), +0x5d4 / +0x5e4
+  Vec3 pa{}, pb{};
+};
+void Track(uint8_t* c, const TrackIn& in);
+
+// 0x9d28e0(component, dt, camera matrix): a pending step becomes yaw (+0xb4), pitch (+0xb8) and roll (+0x110).
+struct SolveIn {
+  bool node = false;  // the camera node (+0x68) resolves
+  Mat4 hero{};        // the tracked actor's matrix ([[node +0x10]]; the identity 0xa019980 without)
+  Mat4 camera{};
+};
+void Solve(uint8_t* c, const Config& cfg, float dt, const SolveIn& in);
+// 0x9d3e00(component, out, dt, camera matrix): the solve, then the camera's rotation turned by the yaw about +Y (0x311b050), the pitch about its own X row
+// and the roll about its own Z row (0x311a840); the translation is the camera's.
+Mat4 Turn(uint8_t* c, const Config& cfg, float dt, const SolveIn& in);
+// 0x311b050 (out, m, angle) and 0x311a840 (out, m, axis, angle): the rows of m turned about +Y, or about Norm(axis).
+Mat3 TurnY(const Mat3& m, float angle);
+Mat3 TurnAxis(const Mat3& m, const Vec3& axis, float angle);
 
 }  // namespace msm2::hitfx
