@@ -57,6 +57,17 @@ def vtable_of(ea):  # "Class slot n" when ea lies in a vtable of the RTTI table
     return f"vtable {cls} (0x{vt:x}) slot {n} (+0x{n * 8:x})" if 0 <= n < int(slots) else None
 
 
+def nearest_name(ea):  # (address, name) of the closest named item at or before ea, within 4096 items
+    for _ in range(4096):
+        n = ida_name.get_name(ea)
+        if n:
+            return ea, n
+        ea = idc.prev_head(ea)
+        if ea == idc.BADADDR:
+            break
+    return None
+
+
 def xrefs(ea):
     rows = []
     for x in idautils.XrefsTo(ea, 0):
@@ -66,9 +77,14 @@ def xrefs(ea):
         vt = None if ida_funcs.get_func(frm) else vtable_of(frm)
         if vt:
             rows.append((frm, f"{frm - BASE:x}\t{kind}\t{vt}"))
-        else:
+        elif ida_funcs.get_func(frm):
             f, n = fname(frm)
             rows.append((frm, f"{frm - BASE:x}\t{kind}\tin {f} {n}"))
+        else:  # data: the segment and the nearest name before it
+            head = ida_bytes.get_item_head(frm)
+            near = nearest_name(head)
+            where = f"{near[1]}+0x{frm - near[0]:x}" if near else "?"
+            rows.append((frm, f"{frm - BASE:x}\t{kind}\tdata {idc.get_segm_name(frm)} {where}"))
     return [r for _, r in sorted(rows)]
 
 
@@ -113,6 +129,18 @@ elif cmd == "decomp":
             out.append(f"{a}: {path} ({text.count(chr(10))} lines)")
         elif f is None:
             out.append(f"{a}: no function")
+elif cmd == "data":  # qwords from an address, each resolved to a function or a name: tables of handlers, vtables
+    n = int(job.get("depth", 2))
+    for a in args:
+        ea = BASE + int(a, 16)
+        out.append(f"== {n} qwords at {a} ({idc.get_segm_name(ea)})")
+        for k in range(n):
+            v = ida_bytes.get_qword(ea + 8 * k)
+            what = ""
+            if BASE <= v < BASE + 0x10000000:
+                f, nm = fname(v)
+                what = f"fn {f} {nm}" if f != "-" else f"{idc.get_segm_name(v)} {ida_name.get_name(v) or ''}"
+            out.append(f"  +0x{8 * k:x}\t{v:016x}\t{what}")
 elif cmd == "strings":
     for s in idautils.Strings():
         text = str(s)
