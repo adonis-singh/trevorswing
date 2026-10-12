@@ -696,3 +696,59 @@ The fire transitions that are read, HTM +0x5b0 0x1126ca0 (HeroStateWallCrawlFire
 (callers 0x12388b0, 0x127d680, not identified) reads type 3 and then type 1. ShotMotionWebShooter vf18 0x16668c0 takes the target from the create message (+0x54 when its flags
 have 0x400); where the ground and air shots' message gets it (WeaponWebShooter vf43 0x1886dd0) is NOT traced.
 
+## Round ten of claude-rangedtarget (2026-10-13): the firing state's end, the finder's stick tests, the web impact's reaction
+
+### What ends the fire states (dev/webshot-4 and -5, hooks state_enter, firing_enter / firing_exit; extractors not committed)
+- **HeroStateStationaryFire has no end of its own.** Entered at the first tap it stays until another transition takes the hero: webshot-5 3414 -> HeroStateRun 3866 (452 frames),
+  4071 -> Run 4525 (454), 4626 -> HeroStateHitReact 5545 (919; the taps at 5139 .. 5175 fire inside the same state, no re-entry); webshot-4 3408 -> Run 3744 (336), 3950 -> Run 4291
+  (341). Each Run starts on the frame the harness's stick first moves or the next (3866 / 3866, 4524 / 4525, 3744 / 3744, 4290 / 4291).
+- **HeroWeaponStateFiring** (the weapon manager's state inside it) is entered per tap (firing_enter 3414, 3422, 3440: a later tap exits and re-enters on its frame) and leaves for
+  HeroWeaponStateIdleReady **39 frames after its last entry**, in all seven chains (3440 -> 3479, 4106 -> 4145, 4661 -> 4700, 5175 -> 5214, 5682 -> 5721; webshot-4 3440 -> 3479,
+  3984 -> 4023). Its words at the exit: +0x17c 0.1333 (the time the manager's firing-over test 0x115e000 / 0x146f8c0 compares; -1 before the entry), +0x180 0.3, +0x18c 3, +0x194 0
+  (1 with a shot pending). The timers are set in 0x146f900 (called by OnEnter 0x146ec80) from the fire animation's record (+0x74 / +0x80, or +0xe0 / +0xe4 added to the current time)
+  and the exit is HeroWeaponStateFiringLocal's CheckTransitions 0x1471710 (phases +0x134 0 / 1 / 2 through 0x146e350 / 0x146e150): read in part, NOT ported.
+- The install's triggers (configs/equipment/wpn_web_shooter_weapon.config TriggerList): all six are TriggerType kSingleShotTap, RoundsPerSecond 15, Button kInputFire; the charged
+  ones IsChargeUp with ChargeTime 1.
+
+### The try-fire's callees
+Ported with an oracle (port/state/weapon_try_fire.cpp): WeaponGame vf87 0x1857a80 (can fire: a mode whose flags +0x14 have 0x08 / 0x20 is refused while the state +0x68 of the
+component at weapon +0x688 is 0, one with 0x40 while it is not; else WeaponBase's 0x3734bc0) and vf50 0x1857c40 (the charge test: true without an ammo object 0x3737820(w, 0),
+with bit 0 of weapon +0x6cc or with the global 0xc27a004 == 1; else vf49(index) >= max(0x185a720(w, amount, index), 0)).
+Read, NOT ported: WeaponGame vf92 0x1859a30 (the input read, 141 instructions). With the weapon's user (0x3737cb0), its input component (class 0xb21fc70) and the button of the
+mode (the input table entry 0x18 * mode[+8] + 0x14, kept at weapon +0x67c) it fills four bytes: [0] 0x1056720(input, button, .., f, flag) or the weapon manager's override
+(0x115df10 / 0x115de80 on the component of weapon +0x5c8), [1] 0x1056430(input, button, 0.25?, 0.5?), [2] and [3] 0x10569d0 with the thresholds 0x52f96c0 and the global 0xc27a008;
+without a user or a button WeaponBase's 0x3734fa0 answers. The slot states (0x3676910 behind 0x3738420) and the fire mode definitions (0x3984880) are not read.
+
+### The finder's stick tests (0x62c030 and under it; read, NOT ported)
+The component at behavior +0x64 keeps probe blocks of 0x4c bytes: A +0x48, B +0x94, C +0xe0 (and one at +0x178 with its own valid byte +0x1ac), each {+0x1c hit point, +0x28
+hit normal, +0x34 valid, +0x38 the hit's fraction, +0x3c a distance, +0x40 the hit entity's handle}; +0x6f4 / +0x6e8 are the probe's heights at fractions 0 and 1, +0x704 / +0x708
+the two config heights 0x62c030 stores from its arguments (MinHighChestAboveGround / MinLowChestAboveGround), +0x701 the webbed-kind argument. Who fills the blocks (the finder's
+update and its sweeps) is not read. 0x62c030(finder, mask, webbedKind, hi, lo), in order: mask 0x80 with the +0x178 block: kind 7; mask 0x20: the low test 0x62bcb0 (kind 5); mask
+0x40: the high test 0x62ba30 (kind 6); then masks 0x10 (kind 4), 0x08 (3), 0x06 (1 / 2), 0x01 (0). The feature is written by 0x62b210(finder, block, kind, limit) at finder +0x70c:
++0 the block's point, +0xc its normal (its pitch limited to asin(limit), 0.258 for the sticks), +0x18 the finder's +0x6a8 vector, +0x24 the entity handle, +0x34 the kind.
+- Low stick (kind 5, 0x62bcb0): block B when it is valid, else A (one must be). The normal's y above -0.8 and below 0.71; the probe height at the hit, (+0x6e8 - +0x6f4) * fraction +
+  +0x6f4, minus 0x62c820(finder, block, 1, 0) at least the config height (+0x708 when webbedKind, else +0x704); the hit point's y minus that same value at least 0.75; with A and B
+  both valid B's distance not more than 0.25 above A's; **with C valid and its distance within 0.25 of the block's: C's hit point less than 1.2 above that value and C's normal y
+  above 0.5** (the upper probe met a flat top, not the wall); the hit entity not one that refuses (component 0xbe27550 with +0x3d6 <= 1 or == 7; 0xad98650 with +0x4c set);
+  0x6191d0(the hit point) false.
+- High stick (kind 6, 0x62ba30): B or C valid; the block is C when its fraction is not above B's (with both valid, chosen again by C's height test and the 0.25 distance rule);
+  the same normal range, height and 0.75 tests, the same entity tests.
+So a wall the upper probe C also meets at the same distance fails the low test and is a **kind 6** stick (clips React_Webbed_ToWall / React_Webbed_Wall, pivot scale 1.25); a low
+obstacle with a flat top under 1.2 m, or nothing at C, is kind 5. The takes only have kind 5 (the same generator both times): the wall point 1.002 m above the hunter's feet, 1.05 m
+from it horizontally; the pinned root 0.03 m above the ground, 0.285 m from the point, its up tilted to the request's up (0.110, 0.993, 0.049). What a kind 6 stick looks like is
+not recorded.
+
+### The wall check's inputs at the takes' two sticks (hook webbed_try, the behavior's 0x500 bytes before 0x4b2810)
+One call per stick (webshot-4 3998, webshot-5 4119), two frames after the tracker's effect and the react graph's BotStateHitReactGame: checkEntity 0, kind +0x34 8, special react
++0x328 5, wall types +0x3b0 / +0x3b1 / +0x3b2 = 1 / 0 / 1 (light, allows the stick), delay +0x3b4 0, window left +0x3b8 0.083, +0x498 0x20; it returns 1 through 0x4bd5f0, whose
+feature record is {point (-693.461, 2.215, -2368.836), normal (-0.906, 0.121, -0.407) (webshot-4: (-0.928, 0.124, -0.350)), +0x18 (17.6, 0, 13.1), +0x24 0, +0x34 kind 5}.
+
+### The web impact's reaction, and which bots react
+The takes' two webbed bots are of different types. The hunter at the wall (tracker limit 30) gets hitreact_event / react_event on every web hit and, at the effect's start, the
+StatusWebbedImpact event (special react 5), which the react graph answers with BotStateHitReactGame (4117, 4118) before the wall check turns it into BotStateWallStuck (4119). The
+other bot (limit 20) gets no react event for any web hit or effect (4658, 4676, 5153, 5171): round seven's "a webbed bot away from a wall does nothing" is that type's, not the
+hunter's. No take shows the hunter webbed away from a wall. Its config answers StatusWebbedImpact with AR_Knockback {React_ImpactWeb, Distance 1.5, DistanceMax 3,
+ApplyImpactDirection} and StatusWebbedEffect with AR_WebStruggle; the effect itself requests React_Webbed_Partial on every webbed bot. In the bake (data/anim/graph/hunter_clips.tsv):
+react_impactweb (40 frames, two variants), react_webbed_toground, react_webbed_towall(_low), react_webbed_wall(_low) are there (every React_* class of the hunter's animsets is in
+the bake's list already); React_Webbed_Partial is not, because it is not a layer-0 full-body class (the bake's filter), so adding its name to ENEMY_CLASSES would not bake it.
+
