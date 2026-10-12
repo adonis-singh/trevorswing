@@ -8,8 +8,9 @@
 // AimUpdate runs the pipeline. The picks are the processor's results: pick(type) is 0x10ddba0, aimTarget(type) 0x10481a0, record() 0x10ddbd0.
 //
 // Not MSM2 here, named STAND-IN (rangedtarget.cpp):
-// - The collider (HeroRangedTargetCollider 0x2bbf0): its slots are MSM2's (RequestColliderSlots, the slot lookup), the bytes its ray jobs and resolver produce are the host's:
-//   ColliderStandIn writes the clear-line bytes from the GTA world's rays, one frame after the request as MSM2's jobs do (see the function for each field).
+// - The collider (HeroRangedTargetCollider 0x2bbf0): its slots, cached frame, issue passes and resolver are MSM2's (port/rangedtarget/collider.cpp); a job is a World
+//   sweep or ray (no actor is hit), the swing collider's frame is the hero's transform, the joint groups' masks (request bits 0x40 / 0x80) are the host's ray from the camera
+//   (rangedtarget.cpp lists each at resolveCollider).
 // - The candidate sources (the eight halo queries: every listed ped through the first), the peds' components and their TargetLocation (MSM2's authored per-bot target
 //   locations), the camera object (the projection rebuilt from the host's FOV at 16:9), the move stick (the HTM's direction and amount instead of 0x144e060), the
 //   hero's macro state (no bit set), the configuration pair of stage 4 (NamedFloat 0), the aim manager's own slots (0x104eaa0 not run).

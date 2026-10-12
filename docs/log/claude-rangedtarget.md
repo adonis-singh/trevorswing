@@ -601,3 +601,91 @@ Live (the kept GTA, this build), no fatal in any run:
   before; the car's web throw 108.7 m.
 Open, the worker's list stands: the collider's update is still rays (three functions ported, not called), the tap
 under one-hit never rushes (the line's hit is the final blow), the kick throw's 108 frames against the takes' 119.
+
+## 10-13 (eighth round, claude) The tap's final blow, RB at the yank's question, the collider hosted
+
+Round goal (lead): under the one-hit rule the tap's kick is the final blow; cover the RB web throw; the collider's remaining pieces ported and HostRangedTarget on them; the kick throw's
+108 frames. Nothing was run in GTA or MSM2. Every test, oracle and IDA question through tools/capped.sh with `ulimit -c 0`. The branch was moved onto main twice (after the lead's picks:
+`git rebase --onto main 11ab4bee8`, the old tip kept as the tag `claude-rangedtarget-r7`; after TSAG0005: a plain rebase).
+
+### 1. The tap under the one-hit rule (ported.cpp WebStrikeHooks::hit, webstrike_host)
+- The line's hit (MSM2's kind 0xf packet: a twitch) is not sent while `g_oneHit`: the web strike's blow is what follows its line, the yank's throw / whip (Y held) or the strike's move (Y tapped).
+  With `one_hit 0` it is sent as before (GTA's 0-damage hit). The old rule (not sent while Y is down on the ground) is covered by the new one.
+- webstrike_host with the rule on (its fake World mirrors GtaWorld::hitPed / releasePed: a hit on a ped the host drives dooms it, GTA's death comes at the hand-back; a hit on a free ped kills):
+  Y tapped at an aware ped: idle 63, web_line_fire 26, web_rush_to_melee 13, melee_synced 98, idle; the ped is alive through the line fire and the rush and is killed by the melee move's
+  packet (frame 2 of melee_synced: the move's start packet, as every hosted synced kill; one hit; GTA's death when the move releases it). An unaware ped: web_line_fire 26,
+  traversal_strike_flight 14, melee_synced 108, killed by the move's packet at frame 1. With `one_hit 0` both live, two hits (the line's, the kick's).
+- The dead-ped guard stays and has its own scenes: the ped killed by something else 12 frames into the line fire (aware and unaware): no rush / flight, no hit, line fire 27 frames, idle.
+- Mutant: the old hook back -> 6 checks fail (the line kills, no rush).
+
+### 2. RB at the yank's question (test only; ported.cpp's yank hook and webwhip.* are claude-yankport's)
+Y held 1.6 s at an unarmed ped with RB down 0.6 .. 1.0 s into the hold (the lead's rt7-spin2): idle 63, web_line_fire 50, web_whip 204, idle; no weapon taken; the ped dies in the web throw
+(frame 99 of web_whip). RB down 0.15 .. 0.55 s only (up again at the question): synced_throw. RB never: synced_throw 108, dead from frame 40 of the throw. The lead's mutant (the RB line of
+the yank hook removed): 3 checks fail. webstrike_host: 57 checks, all ok.
+
+### 3. The collider: ported and hosted
+| Function | Port (port/rangedtarget/collider.cpp) | Oracle | Result |
+|---|---|---|---|
+| 0x10d26e0 the resolver's batch, with 0x10d6bd0 (a joint group's mask) and 0x10d6a70 as the exe has them | `ResolveColliderSlots`, `ResolveJointGroup` | collider_resolve_oracle.cpp: two 0x2bbf0-byte images kept identical, up to six used slots per case (the allocator's bitmap, every pending bit but +0x520's), fake results / hits / actors / joints behind logging stubs (0x2beea10, 0x2bf18b0, 0x2bf1720, 0x2bf1a40, 0x28a8970, 0x29bd7b0, 0x29bd860 / 0x29bea20, 0x378800, 0x36a8c30, 0x2c97530, 0x2c847c0), the frame counter global 0xc10e6f4 | 1,000,000 cases, 0 mismatches (seed 11; 3,004,927 used slots, 2,099,782 with a live target, 481,054 visible fractions above 0, 569,563 joint masks); mutants 4 / 4 at 300,000 (the line check's hit-on-target, the visible fraction without samples, a dead joint, the +0x555 rule) |
+| 0x10d2f80 for the request bits 0x10 (the low path) and 0x20 (the direct line), added to round seven's bits 1 / 2 / 4 / 8 | `IssueDirectPaths` | collider_oracle.cpp, function 2: Coll_IssueRay 0x2c006d0 a logging stub; the CollRequest constructor writes (construction order << 8) | preset into the object, so each job's request is checked | 1,000,000 cases, 0 mismatches (2,997,743 slots, 7,543,057 sweeps and rays); mutants 2 / 2 at 300,000 (the low path's start height, the direct line's end height) |
+| 0x10d3d60 the second issue pass for the bits 0x2000 (the camera's line to the head joint) and 0x8000 (the visibility count asked for) | `IssueCameraChecks` | the same file, function 3: 0x2bd7240 / 0x2bd6dd0 / 0x2bd7490 (a request's ignore test, add, remove), the TargetData lookup, 0x36a8830, 0x36a8730, 0x5b4cf0, 0x2c97530, 0x2c86430 as logging stubs | 1,000,000 cases, 0 mismatches (3,000,868 slots, 2,073,391 rays); mutants 3 / 3 at 300,000 (a negative joint index, the second ignored entity, a transform of another kind) |
+| 0x10d7950 the cached frame | `UpdateColliderFrame` | the same file, function 4: the cache's objects are fakes with their own vtables (macro state vf 0x60, swing collider vf 0x58, camera manager vf 0x80), 0x107dbf0, the component lookups, 0x34d2d20, 0x11486a0 logging stubs | 1,000,000 cases, 0 mismatches (seed 11; 478,136 in the wall mode, 126,805 with a held entity, 423,529 with the lean, 252,138 with a perch point); mutants 3 / 3 at 300,000 (the radius factor, the mover offset's rotation, the lean bit) |
+`rangedtarget_collider_oracle [cases] [seed] [function]` runs one function for all the cases (0 IssueDirectPath, 1 the direct check's test, 2 the first pass, 3 the second, 4 the cached
+frame). Two runs I count as failures of mine, both caught by the oracle before the final ones: the direct line's request is the pass's fourth (preset 10), not the fifth as Hex-Rays' variables
+suggested (every case with bit 0x20 differed); and with bit 0x4000 allowed the tail after the loop issues the target-agnostic sweeps (253,371 of 1,000,000 differed), so 0x4000 is
+NotPorted with 0x100 .. 0x1000 (the processor requests none of them).
+- What the processor requests of a slot (0x10e38c0, stage 6): bits 1 / 2 / 4 / 8 (types 1, 8, 12), 0x10 or 0x40 (type 4, when allowed), 0x20 and 0x80 (types 3, 7, 10, 11), 0x40 / 0x80
+  (type 5 with its components), 0x2000 and 0x8000 (type 2, type 12, type 6). A ped's slot in the host test: 0xa0af. Not requested by the processor: 0x100 .. 0x1000, 0x4000.
+- The two inputs I could not settle in round seven, from IDA:
+  - the swing collider's frame: `[cache +0x140]` vf 0x58 is 0xf2ad20 (decompiled): the transform of the hero actor (`[aim manager +0x10]`, or of the actor of the aim manager's handle
+    +0xca74 when set), copied to +0x2dcc; its position moved by the object's own offset +0x2e60 in its mode 1 (+0x2e6c), by the forward row with macro bit 0x10000, by the up row with the
+    setting 0x160d3e0(0x99eeec0), else unchanged. 0x10d7950 then adds the mover's offset (+0x4c .. +0x54, through the hero's matrix unless +0x89) unless macro bit 0x4000.
+  - the default radius: 0x107dbf0 is `[[source +0x48] +0x3c0]`, and docs/re/hit-react.md already has that pointer as the hero's HeroMoverConfig (0x107c610's size list); +0x70 is
+    DefaultBodySize (+0x60, MoverBodySize) BodyRadius (+0x10). `configs/heromoverconfig_firsthero/heromoverconfig_firsthero.config` has 0.4 (dev/hitref-body's default too): the radius is
+    0.4 x 0.75 = 0.3 m. Round seven's "HeroMeleeConfig +0x70 = 90" was the wrong object (SharedHeroConfig's asset offsets are not the runtime holder's).
+- The order in MSM2 (IDA: 0x10d1ce0, 0x10d76e0, 0x10d1e90): the resolver component's batch A stamps the collider with the frame counter and resolves the last frame's jobs; the pipeline
+  runs in the hero's update and stamps the slots it requests; the collider's batch toggles +0x2bbe8 bit 0, fills the cached frame (0x10d7950) and runs the first pass (0x10d2f80); a job
+  (0x10d76e0) runs the second pass (0x10d3d60).
+- **HostRangedTarget (rangedtarget.cpp)**: `update()` is now: the actors, the camera, `ResolveColliderSlots`, the occlusion pass, `AimUpdate` (the pipeline), then `UpdateColliderFrame`,
+  `IssueDirectPaths`, `IssueCameraChecks`. The ray stand-in `colliderUpdate()` is gone. What is still the host's, named STAND-IN in the file:
+  - a job is a `World::sweep` / `World::ray` run when it is issued; the CollRequest presets (3, 1, 10) and the collider's filter are the World's (map collision and vehicle boxes), so no
+    job hits an actor: `CollHitActor` is 0 and a hit counts as clear only beyond the target (0x10d6a70's third test);
+  - the swing collider's frame is the hero's transform (0xf2ad20's shifted modes need the macro state; `MacroBits` is false on the host, so the wall mode, the lean and the perch point of
+    the cached frame are not reached either);
+  - the camera line's end is GTA's head bone (`World::pedBone` igLoc_head), the bounds centre without one;
+  - the joint groups (request bits 0x40 / 0x80: 0x10d46a0 and its sweeps per joint are NOT ported): the masks +0x140 / +0x250 get bit 0 when a ray from the camera to the bounds centre
+    is clear, as before. They only gate the gadget / throw / yank-object types, not the web strike's;
+  - the visible fraction +0x55c stays 0: the host's transforms are of kind 1 (+0x5f; round six's choice for the ports' no-joint path), which MSM2 does not ask the camera for. With 0
+    the traversal strike's type needs the camera's line (+0x75) alone, which is what the stand-in gave too;
+  - the slot allocator and the handle map; a slot not requested for three updates is freed.
+- ranged_target_host (35 checks, all ok; the 200-scene table against the old nearest-ped pick is unchanged: same 29, differ 35): new: one ped 6 m ahead and a wall across the line at 3 m.
+  The paths run 0.9 / 1.5 / 2.0 / 2.5 m above the ground (0.6 / 1.2 / 1.7 / 2.2 + the radius 0.3):
+  | wall | +0x95 +0xb5 +0xd5 +0xf5 | direct line +0x135 | camera's line +0x75 | picked |
+  |---|---|---|---|---|
+  | none | 1 1 1 1 | 1 | 1 | yes |
+  | 1.0 m | 0 1 1 1 | 1 | 1 | yes (the 1.2 m and 1.7 m paths: 0x10e6730's `b5 && d5`) |
+  | 1.8 m | 0 0 1 1 | 0 | 0 | no |
+  | 2.3 m | 0 0 0 1 | 0 | 0 | no |
+  | 3.0 m | 0 0 0 0 | 0 | 0 | no |
+  The slot's resolved requests are 0xa0af (no 0x10: the thrown object pick is not allowed, +0xa194 bit 4). Difference for play: a low wall or a car (about 1 m) between Trevor and a
+  ped no longer blocks the strike when the 1.2 m and 1.7 m paths are clear; the old rays all ran to the bounds centre (0.88 m).
+- NOT ported: 0x10d46a0 (the joint groups' sweeps), 0x10d7000 and 0x10d5470 / 0x10d5ea0 / 0x10d51c0 (other requesters' checks), the tail of 0x10d2f80.
+
+### 4. The kick throw's 108 frames against the takes' 119 / 120: not in the hand-over
+The line fire leaves at frame 50 on both sides and the throw's clip is a new graph instance with its own rate (Graph::SetRate is per instance; the line fire's last rate does not carry).
+The host's 108 frames are the state from its entry to its ground window's idle with no pause in it; the takes' uninterrupted throws are 119, 120, 120, 120 (dev/whip-3, yank-1) and
+110 (yank-3). The 11 .. 12 frames fit a hit pause at the kick's impact (0.2 s), which HostSyncedThrow does not run in this test; I did not read it in the takes (their spec has the
+state's dumps, `st_step` / `st_batch_a`, but no pause hook): INFERRED, HostSyncedThrow's (claude-yankport). One difference in the hand-over that is the host's: MSM2's line fire exits
+into a yank class and keeps its WebLineEventManager (0x1287d..: `NextIs(HeroStateWebYankBase ..)`), the host's exit releases it (`kHostedNext`), so the two lines stop when the throw
+starts; whether MSM2's throw shows them longer needs the take's video.
+
+### What the lead should look at in GTA
+1. Y tapped at an aware ped with one_hit 1: `web_line_fire 26, web_rush_to_melee, melee_synced`, the ped alive until the kick's move and dead after it (was: dead at the line, no rush).
+2. Y tapped at an unaware ped: the flight and its move, the same way.
+3. Targeting over low cover: a ped behind a car bonnet or a 1 m wall is picked now when Trevor's chest and head lines are clear; behind a van or a 2 m wall not.
+4. Y held (unarmed, armed, RB): unchanged from rt7.
+
+### What remains
+1. 0x10d46a0 (the joint groups) with the peds' real target locations; the macro state on the host (`MacroBits`), which the cached frame's wall / lean / perch branches and stage 1 wait for.
+2. The actors' transform kind (+0x5f = 1) keeps the visible fraction at 0 and the ports on their no-joint path: MSM2's per-bot joints (TargetData) are not hosted.
+3. Round six's items 2 .. 4 (the RB shooter's aim-mode picks, the combined exe-vs-port oracle, the aim manager's slot fill) are untouched.

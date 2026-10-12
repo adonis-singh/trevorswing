@@ -312,3 +312,18 @@ Corrections to the tables above, from the disassembly:
 - The line fire's WebLineEventManager (0x1288350): init 0x1032080 (all zero: not synced), then 0x1032f00(manager, location) makes the location's entity `entities[0]` (count 1) and copies the location
   as the template; a StartWebLineEvent's ParticipantType kGuest1 is that entity (0x10320a0). TM +0x4e8 0x11225d0: the picker's query (2, 3, target, 0x20) unless the global 0x99ea230 holds one for the
   target (0x14748d0), then TM +0x198.
+
+## Eighth round (2026-10-13): the collider's frame
+
+- Order (0x10d1e90 -> 0x10d26e0 the resolver's batch; 0x10d1ce0 the collider's batch: `+0x2bbe8 ^= 1`, 0x10d7950, 0x10d2f80; the job 0x10d76e0 -> 0x10d3d60): resolve last frame's jobs
+  and stamp +0x2b54c with the frame counter 0xc10e6f4; the pipeline requests; the two issue passes.
+- The collider's cached frame: +0x2b458 the hero's transform, +0x2b498 the swing collider's (0xf2ad20 on `[cache +0x140]`, +0x2dcc) with the mover's offset, +0x2b4d8 the camera's matrix
+  (position +0x2b508), +0x2b518 the hero's forward or mover +0x60c, +0x2b524 the lean direction, +0x2b530 a perch point, +0x2b544 the default radius (HeroMoverConfig
+  DefaultBodySize.BodyRadius x 0.75 = 0.3), +0x2b548 flags, +0x2b54c the frame counter, +0x2b550 .. +0x2b580 the target-agnostic checks, +0x2bac0 the slot allocator (bitmap pointer
+  +0x2bad0, last index +0x2bae0), +0x2bbe8 a toggle (bit 0) and the lean's keep bit (bit 1).
+- A slot (0x568 bytes): +0 stamp, +4 the requests of this frame, +8 the resolved ones, +0xc the target's handle, +0x10 its TargetData's handle, +0x14 its transform, +0x54 a scale, checks
+  at +0x58 (camera line, result +0x75), +0x78 / +0x98 / +0xb8 / +0xd8 (the paths, +0x95 .. +0xf5), +0xf8 (the low path, +0x115), +0x118 (the direct line, +0x135), joint groups at +0x138 and
+  +0x248 (+0 pending, +1 count, +8 mask, +0x10 + 8 i {joint, job}), +0x358 a third group (0x10d7000), +0x520 .. +0x558 the pending bytes of the other checks with their results
+  (+0x525, +0x533 / +0x534, +0x53b / +0x53c, +0x547, +0x555), +0x55c the visible fraction, +0x560 the attached actor's handle, +0x564 turret bits.
+- The first pass's CollRequests in construction order: preset 3 (the paths), 1 (the low path, 0x10d5470, 0x10d5ea0), 13, 10 (the direct line), 1 and 13 again (with the entity of the
+  component at +0x2b540 when there is one); the second pass's: preset 1 (the joint groups, the ignore test) and 10 (the camera's line).
