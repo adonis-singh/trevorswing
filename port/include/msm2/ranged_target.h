@@ -50,6 +50,23 @@ constexpr size_t kHandle18 = 0x18, kHandle1c = 0x1c, kActorHandle = 0x24, kTypeM
 
 struct ScoreOut;
 
+// A TargetData component (ClassInfo 0xc24ffc0) as the candidate gathering reads it: the actor ([+0x10]), the TargetData bits ([+0x4c]), its own handle
+// ([+0x1c]), whether it has a body ([+0x178] nonzero) and whether 0x36a8ae0 (some bit in its visibility byte array) says it is valid.
+struct TargetDataView {
+  uint64_t actor;
+  uint32_t flags;
+  uint32_t handle;
+  bool hasBody;
+  bool valid;
+};
+struct ActorFront {  // [actor] is a transform pointer; present = it is nonzero
+  bool present;
+  float x, y, z, scale;
+};
+struct MeleeBits {
+  bool a, b;  // 0xafda10 ([+0x80] <= 1 and byte [+0x84]), 0xafda30 (byte [+0x85])
+};
+
 // The four floats at 0x99e78f0..0x99e78fc (the view cone limits 0x10e1f90 copies into the record).
 struct ViewConeGlobals {
   float f[4];
@@ -103,6 +120,22 @@ struct Engine {
   virtual Vec3 ActorBonePosition(uint64_t /*actor*/, int32_t /*joint*/) { Unanswered(); }  // 0x36b0b70(out, actor, joint): the world position of a bone
   // 0x14144e4f0(out, object, base, angle, 1, 0, 0): the stick direction `angle` radians off `base` (the hero's stick source, [processor + 0x10] is `object`).
   virtual Vec3 StickAtAngle(uint64_t /*object*/, float /*base*/, float /*angle*/) { Unanswered(); }
+  // ---- candidate gathering (0x10d8de0, 0x10e72b0)
+  virtual TargetDataView TargetDataOf(uint64_t /*component*/) { Unanswered(); }              // the TargetData component's fields, see TargetDataView
+  virtual bool AwarenessVisible(uint64_t /*manager*/, uint64_t /*awareness*/) { Unanswered(); }  // 0xa3a0c0(manager, AwarenessTargetability, 0)
+  virtual ActorFront ActorFrontOf(uint64_t /*actor*/) { Unanswered(); }                      // the actor's transform ([actor]): +0x20 .. +0x28 and the scale +0x78
+  virtual bool ActorCarried(uint64_t /*actor*/) { Unanswered(); }                            // [actor]: byte +0x5f == 2, or == 0 with bit 21 of u32 [[actor]+0x80]+0x40
+  virtual bool ActorFlagged(uint64_t /*actor*/) { Unanswered(); }                            // 0x28a6d00: the actor's id in the table at 0x14c0b50e0
+  virtual bool SkinFlagged(uint64_t /*skin*/) { Unanswered(); }                              // 0x3662010: a SkinManager's body resolves to such an id
+  virtual uint32_t ComponentWord(uint64_t /*component*/, uint32_t /*offset*/) { Unanswered(); }  // the u32 at component + offset (WAMTarget +0x54, +0x114)
+  virtual bool HealthVf50(uint64_t /*health*/) { Unanswered(); }                             // Health vtable slot 0x50
+  virtual MeleeBits MeleeBitsOf(uint64_t /*melee*/) { Unanswered(); }                        // MeleeInteractable 0xafda10 / 0xafda30
+  // 0x36ac620(handle, &count): the result entries (8 bytes each, the first four a TargetData handle) of the halo query `handle`.
+  virtual const uint8_t* HaloQueryResults(uint32_t /*handle*/, int32_t* /*count*/) { Unanswered(); }
+  virtual uint32_t AimTargetHandle() { Unanswered(); }                                        // 0x1047d40: *[aim manager]'s target handle
+  virtual const uint8_t* AimTargetList(int64_t* /*count*/) { Unanswered(); }                // 0x1047e00: entries of 8 bytes {actor handle, u8}
+  virtual void HandleMapRemove(uint8_t* /*map*/, uint32_t /*key*/) { Unanswered(); }          // 0x30959d0
+  virtual void HandleMapSetValue(uint8_t* /*map*/, uint32_t /*key*/, uint8_t /*value*/) { Unanswered(); }  // 0x3096a20: no effect without the key
 };
 
 // What a score callback writes through its float* argument: the score and (in the byte after it) a flag, bit 0.
@@ -233,6 +266,16 @@ void PickAll(uint8_t* processor, Engine& engine);
 // MaxCameraPitchOnMoveStick (selection +0xc8), the stick direction `in` turns about the camera-relative axis by up to that many
 // degrees, scaled by how far (45..90 deg) the stick is from the hero's facing; otherwise `in` unchanged.
 Vec3 StickTurn(const uint8_t* processor, const Vec3& in, bool enabled);
+
+// 0x10d8de0: adds or refreshes the candidates of one halo result list (`count` entries of 8 bytes whose first four are TargetData handles): drops the
+// targets that are not valid, not visible to the awareness manager `awareness` (0 for none, 0xa3a0c0), behind the hero's ignore list (+0x9fa8 / +0x9fb0,
+// flag bit 1 only), dead (Health) or without a candidate type; a known candidate (handle map +0x80) refreshes its type mask and MeleeInteractable handle, a
+// new one (fewer than 0x80) is created with its component handles, type mask, screen data (+0x8ab0 + 0x20 i, 10000.0 and the offscreen value of the
+// selection +0x110) and flags (+0x2e); both then get the "seen" bit and the 0x20 / 0x100 / 0x200 bits.
+void AddCandidates(uint8_t* processor, uint64_t awareness, const uint8_t* entries, int32_t count, Engine& engine);
+// 0x10e72b0: stage 2: clears the query count and the seen bits, adds the 8 halo queries' results (handles +0x58 .. +0x74), the aim target (aim mode 2) and
+// the aim manager's target list, then drops every candidate not seen (swap with the last one, fixing the handle map and the per-candidate arrays).
+void GatherCandidates(uint8_t* processor, Engine& engine);
 
 // 0x10e5eb0: the occlusion pass (batch A through 0x10d83b0, after the update's 0x10e72b0 / 0x10e3bd0 / ... stages).
 void Occlusion(uint8_t* processor, Engine& engine);
