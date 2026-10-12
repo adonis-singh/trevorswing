@@ -55,6 +55,12 @@ constexpr uint32_t kAirFireTypeId = 0x2d98316e;  // u32 global 0xb23935c, as dev
 // the four chained entries, 0.53 s in the single one) and the firing-over test 0x115e000's delay from the state's entry (the first
 // CheckTransitions that stops answering vf25 true: 0.263 s after a chain's first entry, 0.214 s in the single shot).
 constexpr double kAirFiringSeconds = 0.48, kAirOverSeconds = 0.263;
+// STAND-IN: HeroWeaponStateFiring on the ground, from dev/webshot-4 and -5 (the state is not ported: its timers come from the fire animation's record in 0x146f900). It leaves
+// for HeroWeaponStateIdleReady 39 frames after its last entry (seven chains of three taps, every one; a later tap re-enters it at once), and the manager's firing-over test
+// 0x115e000 compares its time with +0x17c = 0.1333 s (the value at every firing_exit; -1 before the entry). The hero's HeroStateStationaryFire has no end of its own in the
+// takes: it stays 336 .. 454 frames after its entry until the harness's stick starts HeroStateRun (the same or the next frame), 919 until a hit.
+constexpr double kGroundFiringSeconds = 39.0 / 60.0;
+constexpr float kGroundOverSeconds = 0.1333f;
 // HeroWAMUser +0x120: the window of the Firing-start counter +0x11c (listener 0xfba320).
 constexpr double kChargeWindow = 2.0;
 // HomingShotMotion's values on the first web shot of dev/webshot-2 (the motion's +0x358 and +0x37c at vf51): the
@@ -232,7 +238,7 @@ struct HostWebShooter::Impl {
         uint32_t Obj120F68() override { return 0; }
         uint64_t FiringComp() override { return o.firing ? kFiring : 0; }
         uint8_t FiringF194(uint64_t) override { return o.firingPending; }
-        float FiringF17c(uint64_t) override { return 0.0f; }
+        float FiringF17c(uint64_t) override { return o.active ? kGroundOverSeconds : 0.0f; }
         float FiringTime(uint64_t) override { return float(o.f->now - o.firingEntered); }
     };
 
@@ -872,6 +878,8 @@ void HostWebShooter::weapon(const WebShooterFrame& f) {
     const Impl::Use use(m, f);
     // STAND-IN (webshooter.h): the Firing component entered by HeroStateAirFire ends by time.
     if (m.airFiring && m.firing && f.now - m.firingEntered >= kAirFiringSeconds) m.firing = m.airFiring = false;
+    // STAND-IN: the same on the ground (HeroWeaponStateFiring -> IdleReady inside the hero's fire state).
+    if (m.active && m.firing && !m.firingPending && f.now - m.firingEntered >= kGroundFiringSeconds) m.firing = false;
     // STAND-IN (webshooter.h): the recharge (one charge per 1 / RechargeRate seconds after RechargeDelay) and the
     // try-fire decision (a press with a charge left asks for the shot: the manager's slot, kind and mode).
     if (m.ammo < m.cfg.maxAmmo && f.now - m.lastShot >= m.cfg.rechargeDelay)

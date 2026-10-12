@@ -250,6 +250,7 @@ struct Script {
     int rbFrom = -1, rbFrames = 0;  // RB down too
     int killAt = -1;              // the ped dies of something else at this frame (GTA's death)
     std::vector<int> rbTaps;      // frames at which RB goes down for four frames
+    int stickFrom = -1;           // the move stick forward from this frame on
 };
 
 inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
@@ -271,6 +272,7 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
         if (f >= sc.rbFrom && f < sc.rbFrom + sc.rbFrames) pad.buttons |= Pad::RB;
         for (const int at : sc.rbTaps)
             if (f >= at && f < at + 4) pad.buttons |= Pad::RB;
+        if (sc.stickFrom >= 0 && f >= sc.stickFrom) pad.ly = 1.0f;
         if (f == sc.unlistAt)
             for (auto& [id, p] : world.ped) p.listed = false;
         if (f == sc.killAt)

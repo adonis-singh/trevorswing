@@ -111,8 +111,30 @@ int main(int argc, char** argv) {
         const Result r = Run(argv, w, taps);
         Show("RB x 4 at nobody", r, w);
         Check(!r.threw && r.shots == 4, "nobody: four shots, no exception");
-        // HeroStateStationaryFire stays to the end of the run with no other input, as in the live sessions (rt-rb: idle 26, stationary_fire 337).
-        Check(r.frames("stationary_fire") > 0, "nobody: the fire state is taken");
+        // HeroStateStationaryFire has no end of its own: in dev/webshot-4 and -5 it is held 336, 341, 452 and 454 frames from its entry, until the harness's stick, and 919
+        // frames until a hit, while the weapon's Firing state inside it ends 39 frames after its last entry.
+        Check(r.frames("stationary_fire") >= 454, "nobody: with no other input the fire state is still held " + std::to_string(r.frames("stationary_fire")) + " frames after its entry (the takes: up to 454 and 919)");
+    }
+    {  // 6. The stick after the taps: the takes' HeroStateRun starts on the stick's first frame or the next (webshot-5 frames 3866 and 4524 -> 4525, webshot-4 3744 and 4290 -> 4291).
+        PedWorld w;
+        Script sc = taps;
+        sc.stickFrom = 300;
+        sc.frames = 360;
+        const Result r = Run(argv, w, sc);
+        Show("RB x 4 at nobody, the stick forward from frame 300", r, w);
+        const int held = r.frames("stationary_fire");
+        Check(!r.threw && r.shots == 4, "stick after the taps: four shots, no exception");
+        Check(held >= 240 - 2 && held <= 240 + 1, "stick after the taps: the fire state ends within a frame of the stick (" + std::to_string(held) + " frames from its entry near frame 60; the stick at 300)");
+        Check(r.states.size() >= 3 && r.states[2].first != "stationary_fire" && r.states[2].first != "idle", "stick after the taps: the hero moves off (" + r.sequence() + ")");
+    }
+    {  // 7. RB while running (no take has it: nothing of MSM2's to compare; the host leaves the fire state for the run at once and the shot still leaves).
+        PedWorld w;
+        Script sc = Taps(1, 40);
+        sc.stickFrom = 30;
+        sc.frames = 200;
+        const Result r = Run(argv, w, sc);
+        Show("RB x 1 with the stick held", r, w);
+        Check(!r.threw && r.shots == 1, "stick held: the shot leaves, no exception");
     }
     std::printf(g_fails ? "%d FAILED\n" : "all ok\n", g_fails);
     return g_fails != 0;
