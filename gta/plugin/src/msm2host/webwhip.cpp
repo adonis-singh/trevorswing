@@ -964,6 +964,8 @@ bool HostWebWhip::webPoint(Vec3* at, bool* attached) const {
     return true;
 }
 
+int HostWebWhip::carriedPed() const { return (m_->active || m_->requested) && m_->what == Impl::Target::Person ? m_->ped : 0; }
+
 bool HostWebWhip::requestObject(const WebWhipFrame& fr, int entity) {
     Impl& m = *m_;
     if (m.active || entity == 0 || !fr.world) return false;

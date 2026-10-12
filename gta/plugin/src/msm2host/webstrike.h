@@ -82,6 +82,10 @@ struct WebStrikeFrame {
     SwingAnim* anim = nullptr;
     KickWebWorld* ropes = nullptr;
     WebStrikeHooks* hooks = nullptr;
+    // The ped the web throw holds on the kept lines (exit's intoYankBase), 0 without: its bounds centre is at heldAt, where this frame's step put it (the WAM's
+    // transform of it is the frame's start, one frame behind: half a metre at the spin's speed).
+    int heldPed = 0;
+    Vec3 heldAt{};
 };
 
 class HostWebStrike {
@@ -107,7 +111,11 @@ public:
     };
     Next check(const WebStrikeFrame& f);
     void step(const WebStrikeFrame& f);
-    void exit(const WebStrikeFrame& f);
+    // intoYankBase: the next state is a HeroStateWebYankBase (the web throw of a ped): the line fire's OnExit keeps its WebLineEventManager for it (0x1288350's
+    // NextIs), so its lines stay on the target until linesEnd; every other hosted next state releases it and the lines stop.
+    void exit(const WebStrikeFrame& f, bool intoYankBase = false);
+    // The kept manager's removal (the yank state's end of its lines): they stop.
+    void linesEnd(const WebStrikeFrame& f);
     // A clip event of the hero graph's last advance (StartWebLineEvent / StopWebLineEvent for the line's manager).
     void clipEvent(const WebStrikeFrame& f, const msm2::animgraph::ClipEvent& ev);
     void lineBatch(const WebStrikeFrame& f);  // WebShooterLine 0x1033490 on the strike's lines

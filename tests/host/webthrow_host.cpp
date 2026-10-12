@@ -4,8 +4,8 @@
 //   webthrow_host <high_swings.tst> <anim graph dir> <MSM2 install> <react_hunter.twam>
 // Checked (docs/log/claude-yankport.md "Round twelve"; the request's rules are Ported's yank hook and ground hook, ours):
 //  - Y held with RB down from 0.15 s in, an unarmed ped: idle -> web_line_fire -> web_whip (HeroStateWebYankAndThrow on the ped, HostWebWhip::requestObject), not the
-//    kick throw; the ped is the bot host's, on the web, and is thrown once: one hit, released to the ragdoll. The state's web: a rope is held from the state's first
-//    frames to the release, its far end at the ped's pelvis, and none is held once the ped is thrown.
+//    kick throw; the ped is the bot host's, on the web, and is thrown once: one hit, released to the ragdoll. The state's web: the line fire's two lines stay on the
+//    ped (its manager is kept for a yank base state) from the state's first frame to the release, and none is held once the ped is thrown.
 //  - Y held alone at the same ped: web_line_fire -> synced_throw (the kick throw), no web_whip; the throw lasts the takes' 120 frames (the KickThrow class's clip of
 //    kDirection North) and its own two web lines are held from its first frame to the clip's stop events. An armed ped: the whip, whose yank phase runs (the line
 //    fire's ended clip is not the state's: HostWebWhip's graph record).
@@ -174,7 +174,7 @@ struct Result {
     int firstRope = -1;       // the first web_whip frame with a held rope
     int maxRopes = 0;         // held at once in web_whip
     float worstFar = 0.0f;    // the largest distance of a held rope's far end from the target in web_whip: a vehicle's origin; a ped's body (beside its root's
-                              // vertical: the pelvis the web holds is 0.5 m under the root in the held pose and 0.95 m over it in its own spin classes)
+                              // vertical from 0.55 m under it to the neck 1.5 m over it: the lines end at its bounds centre and its neck)
     int heldAfter = 0;        // held ropes in the last frame
     int throwRopeFrames = 0, throwMaxRopes = 0, throwFirstRope = -1, throwLastRope = -1;  // the same for synced_throw (the kick throw's own web line manager)
     std::string sequence() const {
@@ -241,7 +241,7 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             ++held;
             if (!whip) return;
             const Vec3 t = world.hasVehicle ? world.vehicle.pos : Vec3{world.pedM.r[3].x, world.pedM.r[3].y, world.pedM.r[3].z};
-            const float dy = world.hasVehicle ? rope.far_world.y - t.y : std::fmax(std::fmax(rope.far_world.y - t.y - 1.0f, t.y - 0.55f - rope.far_world.y), 0.0f);
+            const float dy = world.hasVehicle ? rope.far_world.y - t.y : std::fmax(std::fmax(rope.far_world.y - t.y - 1.55f, t.y - 0.55f - rope.far_world.y), 0.0f);
             r.worstFar = std::max(r.worstFar, std::sqrt((rope.far_world.x - t.x) * (rope.far_world.x - t.x) + dy * dy + (rope.far_world.z - t.z) * (rope.far_world.z - t.z)));
         });
         if (whip) {
@@ -293,9 +293,10 @@ int main(int argc, char** argv) {
         Check(own || w.clips == std::vector<std::string>{"react_carry_idle"}, "Y + RB, unarmed: the carried ped shows WebSling_Spin_Yank then WebSling_Spin_Spin, or the held pose without them in the bake");
         // The state's phases as the state's own test has them at 60 Hz (webwhip_host: yank 9, spin 62, throw 142 frames): the line fire's ended clip does not end the yank.
         Check(std::abs(r.whipFrames - 213) <= 2, "Y + RB, unarmed: the state runs its yank, spin and throw: " + std::to_string(r.whipFrames) + " frames (213 in the state's own test)");
-        Check(r.firstRope >= 0 && r.firstRope <= 3, "Y + RB, unarmed: the web is on the ped from the state's first frames: " + std::to_string(r.firstRope));
-        Check(r.ropeFrames > 80, "Y + RB, unarmed: the web is held through the yank and the spin: " + std::to_string(r.ropeFrames) + " frames");
-        Check(r.worstFar < 0.3f, "Y + RB, unarmed: the web ends on the ped (its pelvis)");
+        // The web is the line fire's: its manager is kept for the yank base state with its two lines (the right hand's to the bounds centre, the left hand's to the neck).
+        Check(r.firstRope == 0 && r.maxRopes == 2, "Y + RB, unarmed: the line fire's two lines stay on the ped from the state's first frame: first " + std::to_string(r.firstRope) + ", " + std::to_string(r.maxRopes) + " at once");
+        Check(r.ropeFrames > 80, "Y + RB, unarmed: they are held through the yank and the spin: " + std::to_string(r.ropeFrames) + " frames");
+        Check(r.worstFar < 0.3f, "Y + RB, unarmed: they end on the ped");
         Check(r.heldAfter == 0, "Y + RB, unarmed: no web is held once the ped is thrown");
         Check(!r.states.empty() && r.states.back().first == "idle", "Y + RB, unarmed: back in the ground idle");
     }

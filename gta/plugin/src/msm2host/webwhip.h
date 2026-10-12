@@ -117,8 +117,11 @@ public:
     // The web throw's request on what World::carryable answers for the entity: an unarmed ped (kind 0x1d) or a vehicle (HTM +0x270's request for a large throwable).
     bool requestObject(const WebWhipFrame& f, int entity);
     // The web throw's web: where it ends now (a vehicle's origin, a ped's pelvis), from the state's entry to the release; false without one. `attached`: the state
-    // entered with the line already on the target (a ped's: the line fire's), so the web is out from its first frame; a vehicle's lines are its clips' own events.
+    // entered with the line fire's lines on the target (a ped), which stay its web (MSM2: the line fire keeps its manager for a yank base state, whose OnEnter takes
+    // the lines over, 0x12a4f70's line list); a vehicle's lines are its clips' own events.
     bool webPoint(Vec3* at, bool* attached) const;
+    // The ped of the requested or running web throw (the line fire's exit asks before the state is entered); 0: none.
+    int carriedPed() const;
     void enter(const WebWhipFrame& f);
     // CheckTransitions 0x12a2a90: true when it took a transition (through the hooks).
     bool check(const WebWhipFrame& f);

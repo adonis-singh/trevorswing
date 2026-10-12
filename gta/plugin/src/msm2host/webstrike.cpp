@@ -30,6 +30,7 @@ namespace ag = msm2::animgraph;
 
 namespace {
 constexpr uint32_t kHostedNext = 1;  // a next state for the line fire's OnExit that is no class it asks about
+constexpr uint32_t kYankBaseNext = 2, kYankBaseClass = 0xb2404b0;  // one that is a HeroStateWebYankBase (the ClassInfo its OnExit asks NextIs about)
 
 [[noreturn]] void unhosted(const char* what) {
     throw std::logic_error(std::string("HostWebStrike: ") + what + " is not hosted");
@@ -253,6 +254,8 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         // The object's +0x40: its local bounds centre (LocationPoint takes it through the matrix), the ped's
         // bounds centre above its feet.
         out->center = {0.0f, wam().boundsCenterHeight(a), 0.0f};
+        if (const WorldPed* p = f->heldPed ? wam().pedInfo(a) : nullptr; p && p->entity == f->heldPed)
+            out->matrix.r[3] = {f->heldAt.x, f->heldAt.y - out->center.y, f->heldAt.z, 1.0f};
         return true;
     }
     uint64_t Component(uint64_t entity, uint32_t cls) override {
@@ -485,7 +488,7 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         bool AwarenessOn(uint64_t, uint32_t*) override { return false; }
         void AwarenessOff(uint32_t) override {}
         void StrikeTarget(uint64_t, bool) override {}
-        bool NextIs(uint64_t, uint32_t) override { return false; }
+        bool NextIs(uint64_t next, uint32_t cls) override { return next == kYankBaseNext && cls == kYankBaseClass; }
         // 0x29bd730: the manager component's removal; its vf3 0x1031fd0 stops the ring's lines.
         void ReleaseManager(uint32_t* h) override {
             if (*h == kManagerHandle && o.mgrLive) {
@@ -1176,16 +1179,17 @@ void HostWebStrike::step(const WebStrikeFrame& f) {
     throw std::logic_error("HostWebStrike: step() without a state");
 }
 
-void HostWebStrike::exit(const WebStrikeFrame& f) {
+void HostWebStrike::exit(const WebStrikeFrame& f, bool intoYankBase) {
     Impl& m = *m_;
     m.f = &f;
     if (m.phase == Impl::Phase::LineFire) {
         Impl::LocalEngine le(m);
         Impl::ProcEngine pe(m);
-        // The next state is one of the host's (a melee, the yank's throw, a fall, a ground state): none of the classes
-        // the exits ask about (NextIs), so the manager goes and its lines stop.
-        st::WlflOnExit(m.wlfl, kHostedNext, le);
-        st::WlfOnExit(m.wlf, kHostedNext, pe);
+        // The next state is one of the host's. A melee, the kick throw (HeroStateSyncedThrow is no yank base), a fall, a ground state: none of the classes the
+        // exits ask about (NextIs), so the manager goes and its lines stop. The web throw of a ped is a HeroStateWebYankBase: the manager and its lines stay.
+        const uint32_t next = intoYankBase ? kYankBaseNext : kHostedNext;
+        st::WlflOnExit(m.wlfl, next, le);
+        st::WlfOnExit(m.wlf, next, pe);
     } else if (m.phase == Impl::Phase::Flight) {
         Impl::FlightEngine fe(m);
         if (m.rush) {
@@ -1197,6 +1201,15 @@ void HostWebStrike::exit(const WebStrikeFrame& f) {
         }
     }
     m.phase = Impl::Phase::None;
+}
+
+void HostWebStrike::linesEnd(const WebStrikeFrame& f) {
+    Impl& m = *m_;
+    m.f = &f;
+    if (!m.mgrLive) return;
+    wl::Reset(m.mgr, m);
+    m.purge();
+    m.mgrLive = false;
 }
 
 bool HostWebStrike::rushTransition(const st::WamAttack& q) {
