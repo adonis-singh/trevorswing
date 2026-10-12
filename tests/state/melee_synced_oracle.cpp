@@ -514,8 +514,7 @@ struct Port final : MeleeSyncedEngine {
     val(0, kGraphRestart), val(0, ld<uint32_t>(c.graph + 0x74));
   }
   void UserRequest(uint32_t hash) override { val(0, kUserReq), val(0, hash); }
-  void UserTarget(const Vec3& heading, uint32_t move, bool noStance) override {
-    const uint32_t h = ld<uint32_t>(c.state + 0x13c);
+  void UserTarget(uint32_t h, const Vec3& heading, uint32_t move, bool noStance) override {
     val(0, kActor), val(0, h);
     val(0, kUserTarget), val(0, uint8_t(targetActorOf(h) != nullptr)), vec3(0, heading), val(0, move),
         val(0, uint8_t(noStance));
@@ -939,6 +938,7 @@ int main(int argc, char** argv) {
     randomize(r);
     const int which = int(r.next() % 10);
     for (auto& b : data) b = uint8_t(r.next());
+    if (r.chance(25)) std::memset(data + 0x3b, 0, 4);  // MeleeData stance 0: vf24 without 0xfbb0a0, noStance set
     const uint32_t f43 = uint32_t(r.next());
     float dt = pick(r, 0, 0.05f);
     Snap s0;

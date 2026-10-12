@@ -192,7 +192,7 @@ void Vf23(MeleeSynced& s, MeleeSyncedEngine& e) {
 void Vf24(MeleeSynced& s, MeleeSyncedEngine& e) {
   e.AnimEnter();
   if (s.stance != 0) e.UserRequest(s.stance);
-  e.UserTarget(s.heading, s.move, s.stance == 0);
+  e.UserTarget(s.object, s.heading, s.move, s.stance == 0);
 }
 
 // HeroStateMeleeSynced vf25 0x1252e30 (with HeroStateMeleeBase vf25 0x1247bd0).

@@ -175,8 +175,8 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
         g().SetTag(kCombatLocation, hash);
         put<uint32_t>(&f->wam->user(), 0x124, hash);
     }
-    void UserTarget(const Vec3& heading, uint32_t move, bool noStance) override {
-        f->wam->userAttack(g(), 0, reinterpret_cast<const uint8_t*>(&heading), move, noStance);
+    void UserTarget(uint32_t target, const Vec3& heading, uint32_t move, bool noStance) override {
+        f->wam->userAttack(g(), f->wam->actorOf(target), reinterpret_cast<const uint8_t*>(&heading), move, noStance);
     }
     // ---- vf25
     void SetAnimRate(float rate) override { g().SetRate(rate, 0); }

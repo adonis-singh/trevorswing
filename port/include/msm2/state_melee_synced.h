@@ -165,7 +165,9 @@ struct MeleeSyncedEngine {
   // ---- vf24
   virtual void AnimEnter() = 0;  // graph +0x74 = (+0x74 & ~0x100) | 4, then 0x28cb150(graph, 0)
   virtual void UserRequest(uint32_t hash) = 0;               // 0xfbb0a0([cache+0x1f0], hash)
-  virtual void UserTarget(const Vec3& heading, uint32_t move, bool noStance) = 0;  // 0xfbb590([cache+0x1f0], ..)
+  // 0xfbb590([cache+0x1f0], 0x28a8970(&target), &heading, move, noStance): the attack tags from the move's target
+  // actor (none: target 0 or one that no longer resolves).
+  virtual void UserTarget(uint32_t target, const Vec3& heading, uint32_t move, bool noStance) = 0;
   // ---- vf25
   virtual void SetAnimRate(float rate) = 0;                  // 0x28ce590(graph, rate, 0)
   virtual int32_t AnimRequest(uint32_t cls, float blend) = 0;  // AnimGraph_Request 0x28c7080(graph, &res, cls, 0, blend, 0)
