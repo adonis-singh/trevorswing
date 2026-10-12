@@ -24,6 +24,7 @@ public:
     // asset's data, params {1, -1, -1, no source, flag}); with stopPrev and a looping shake (0x2989f40), +0x218 =
     // the new handle. Returns the handle, 0 when all 16 instances are live.
     uint32_t spawn(uint64_t asset, bool stopPrev, bool flag);
+    bool has(uint64_t asset) const { return configs_.count(asset) != 0; }  // the baked set holds the asset
     // 0x2986730: the handle's instance, or null when it was released.
     msm2::camerashake::Instance* resolve(uint32_t handle);
     // 0x1062330: Stop(fadeout) when the handle is live.

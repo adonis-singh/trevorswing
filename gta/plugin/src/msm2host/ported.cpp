@@ -35,6 +35,7 @@
 #include "finisher_feel.h"
 #include <chrono>
 #include "anim_camera.h"
+#include "hit_effects.h"
 #include "threat_host.h"
 #include "msm2/abilities_swing_corner.h"
 #include "msm2/abilities_web_wings.h"
@@ -777,6 +778,7 @@ public:
         wingsHide_ = WingsHide::None;
         perch_.reset();
         shakes_.reset();
+        hitFx_.reset(now_);
         shaker_ = {};
         shaker_.Mode.Value = shaker_.Mode.Prev = -1;  // constructor 0xf81020
         msm2::camerashake::Start(shaker_, float(now_));
@@ -1396,13 +1398,39 @@ private:
         camera_.systemUpdate(dt, camWorld_);
         cam_ = camera_.view();
         shakerFrame(dt, h);
+        // The combat camera's hit effects: the component's update, then this frame's move starts, impacts' shakes and move ends (hit_effects.h).
+        hitFx_.frame(dt, hitFx_.clipClass() ? wamHero_.currentOf(hitFx_.clipClass()) : nullptr, now_);
+        hitFxOps();
         // The shakes rotate the viewport camera only; the hero reads the camera actor's matrix.
         shakes_.update(dt, frame_, cam_, camera_.viewFov());
         camRendered_ = cam_;
-        viewFov_ = camera_.viewFov();
+        viewFov_ = hitFx_.lens(camera_.viewFov());  // the lens with the hit effects' offset (0x990870: 0x9d3df0)
         animCameraFrame(dt, moved);
     }
 
+    // A melee move's hit effects (hit_effects.h, docs/re/hit-effects.md): the manager's CombatCameraStart arms the lens kick, an impact's camera shake 0xaf6870
+    // spawns the camerashake_meleeimpact config of its level (when the baked set has it: gta/plugin/tools/camera_shakes.py), and its HeroMeleeVibrationEvent
+    // 0xaf6f70 is counted only: nothing in the exe or the install answers that event (the rumble of a hit is the victim's Conduit sounds, hero_audio.cpp).
+    void hitFxOps() {
+        for (const HostWam::HitFxOp& op : wam_->takeHitFx()) {
+            switch (op.kind) {
+                case HostWam::HitFxOp::Kind::Start:
+                    if (!hitFx_.loaded())
+                        if (const FinisherAnim* f = dynamic_cast<const FinisherAnim*>(&anim_)) hitFx_.setConfig(LoadHitEffectsConfig(f->installArchives()));
+                    hitFx_.start(op.move, op.def, op.selector, op.clipClass, op.in, wamHero_.currentOf(op.clipClass), now_);
+                    break;
+                case HostWam::HitFxOp::Kind::End: hitFx_.end(now_); break;
+                case HostWam::HitFxOp::Kind::Vibration: ++meleeVibrations_; break;
+                case HostWam::HitFxOp::Kind::Shake: {
+                    // 0xaf6870's four statics (configs/camerashake_explosionmedium/camerashake_meleeimpact_{light,medium,heavy,extreme}.config).
+                    static constexpr const char* kLevels[] = {"light", "medium", "heavy", "extreme"};
+                    const uint64_t asset = msm2::assets::AssetId(std::string("configs/camerashake_explosionmedium/camerashake_meleeimpact_") + kLevels[op.level - 1] + ".config");
+                    if (shakes_.has(asset)) shakes_.spawn(asset, false, false);
+                    break;
+                }
+            }
+        }
+    }
     // The finisher's anim camera (anim_camera.h; MSM2's order: the melee manager's CombatCameraStart at the move start records the driver, this frame's camera
     // blends from the follow camera to the clip's camera and back at the clip's CameraStartBlendOutEvent). Scaled time is the world's: dt is the real frame
     // time here (step() divided GTA's scaled one by the knock-out's scale).
@@ -7420,6 +7448,8 @@ private:
     std::vector<uint64_t> feelHeroAssets_;             // the hero clips feel_'s hero track holds the events of
     FinisherCameraClips camClips_;        // the camera clips of the hero clip a kill move plays (found in the install's path list)
     HostAnimCamera animCam_;              // the finisher's anim camera (anim_camera.h)
+    HostHitFx hitFx_;                     // the camera's hit effects: the lens kick of a melee hit (hit_effects.h)
+    uint32_t meleeVibrations_ = 0;        // HeroMeleeVibrationEvents the impacts posted (0xaf6f70)
     float rawStepDt_ = 1.0f / 60.0f;      // step()'s dt: the world's (scaled) frame time
     float realStepDt_ = 1.0f / 60.0f;     // and the real frame time under it (dt over the time scale it carries)
     std::optional<std::chrono::steady_clock::time_point> animCamLast_;  // the anim camera's wall clock

@@ -18,6 +18,13 @@
 namespace msm2host {
 
 namespace {
+// An ImpactLevel field of a clip payload (the enum name's crc32: kImpact_None .. kImpact_Extreme, enum 0x3b1e2e8d) as its value; a name outside the enum is 0.
+uint32_t ImpactLevelOf(uint32_t nameCrc) {
+    constexpr uint32_t kNames[] = {0xf21c1713, 0x36f0a192, 0x29f4d510, 0x27db873a, 0x573fca28};
+    for (uint32_t i = 0; i < 5; i++)
+        if (kNames[i] == nameCrc) return i;
+    return 0;
+}
 std::vector<std::string> g_wamStarts;
 void noteStart(uint32_t move, std::vector<msm2::wam::Instance::Step>& trace, const std::string& pick) {
     std::string line = "move=" + std::to_string(move) + " path=";
@@ -266,6 +273,9 @@ struct HostWam::Impact final : msm2::animimpact::Env {
                     case 0x41c02dec: Put<uint32_t>(d.data(), 0x3c, value); break;  // NoSound
                     case 0xb5c2190b: Put<uint32_t>(d.data(), 0x40, value); break;  // ImpactJoint
                     case 0x28ceb0a8: Put<uint32_t>(d.data(), 0xe8, value); break;  // DamageAmountWeight
+                    case 0xb2dda91f: Put<uint32_t>(d.data(), 0x4c, ImpactLevelOf(value)); break;  // ImpactLevel (the name's crc32)
+                    case 0xa03983c1: d[0xc8] = value != 0; break;                                  // OverrideVibration
+                    case 0xf4c8b9a8: Put<uint32_t>(d.data(), 0xcc, ImpactLevelOf(value)); break;  // VibrationLevel
                 }
             }
             data.push_back(d);
@@ -349,6 +359,72 @@ struct HostWam::Impact final : msm2::animimpact::Env {
     void TargetImpact(Obj) override {}
 };
 
+// The hit effects' start of a move (0x103a570 after the anim camera's request): nothing unless one of the move's targets resolves. What 0x9d36c0 reads of the
+// hero's current clip is taken here: its MeleeCameraTrackJointEvent, else its SyncedAnimImpactEvent (time, level). UseNamedEntry's Name is taken as the
+// payload's value (no clip of Peter's sets it: not checked).
+void HostWam::hitFxStart(uint32_t move, const wam::WamMove& m) {
+    bool target = false;
+    for (int32_t i = 0; i < m.targetCount && i < 2; i++) target = target || actor(m.targets[i]) != nullptr;
+    if (!target) return;
+    HitFxOp op{HitFxOp::Kind::Start};
+    op.move = move, op.def = m.def, op.selector = m.selector;
+    const uint32_t h = hero_.currentAnim();
+    op.clipClass = op.in.clipName = hero_.animClass(h);
+    op.in.clipId = h;
+    const auto field = [](const std::vector<std::pair<uint32_t, uint32_t>>& ev, uint32_t name, uint32_t* out) {
+        for (const auto& [n, v] : ev)
+            if (n == name) return *out = v, true;
+        return false;
+    };
+    constexpr uint32_t kTrackJointEvent = 0x9ea2ec8c;  // MeleeCameraTrackJointEvent
+    const std::vector<float> track = hero_.animEvents(h, kTrackJointEvent);
+    const std::vector<float> hit = hero_.animEvents(h, msm2::animimpact::kImpactEvent);
+    uint32_t v = 0;
+    if (!track.empty()) {
+        const auto data = hero_.animEventData(h, kTrackJointEvent);
+        op.in.trackEvent = true, op.in.eventTime = track[0];
+        if (!data.empty()) {
+            op.in.useNamedEntry = field(data[0], 0x032d7e07, &v) && v != 0;                  // UseNamedEntry
+            if (field(data[0], 0x6eb3beb6, &v)) op.in.trackName = v;                         // Name
+            if (field(data[0], 0xb2dda91f, &v)) op.in.trackLevel = int32_t(ImpactLevelOf(v));  // ImpactLevel
+        }
+    } else if (!hit.empty()) {
+        const auto data = hero_.animEventData(h, msm2::animimpact::kImpactEvent);
+        // Of a clip with two impacts the take's kick follows the later one (dev/hitpause-1 Combo_Wall_2: impacts at 0.3209 and 0.3402 s, the lens moves from
+        // 0.3402 + 0.0333 s): the event 0x3256dd0 returns is taken as the last (the lookup itself is not read).
+        op.in.impactEvent = true, op.in.eventTime = hit.back();
+        op.in.impactPayload = !data.empty();
+        if (!data.empty() && field(data.back(), 0xb2dda91f, &v)) op.in.impactLevel = int32_t(ImpactLevelOf(v));
+    }
+    hitFx_.push_back(op);
+}
+
+// The impact component's vibration event 0xaf6f70 and camera shake 0xaf6870 for impact i (MSM2's hit confirmation 0xaf67c0 runs them before the sounds). The
+// owner is the local hero (mgr +0x1189 bit 2). The vibration's flag (mgr +0x1188 bit 5, the manager's Init argument +0x19) is not set by the host's Init and is
+// taken as set: MSM2 posts the event at every recorded hit (dev/claude_audio_combat). A CameraShakeOverride of the payload is not read (the host's payload image
+// has no asset ids): such a shake is not spawned.
+void HostWam::impactFx(uint32_t i) {
+    const uint8_t* c = impact_->data();
+    const uint8_t* payload = impactEnv_->ImpactData(i);
+    const wam::WamMove* m = move(Get<uint32_t>(c, 0x1160));
+    msm2::hitfx::Gate g;
+    g.ownerLocalHero = g.owner = true;
+    g.enabled = true;
+    const msm2::hitfx::Vibration v = msm2::hitfx::ImpactVibration(g, payload, m ? m->def : nullptr);
+    if (v.to != msm2::hitfx::Receiver::None) {
+        HitFxOp op{HitFxOp::Kind::Vibration};
+        op.level = v.level;
+        hitFx_.push_back(op);
+    }
+    g.enabled = (c[0x1188] & 0x10) != 0;
+    const msm2::hitfx::Shake s = msm2::hitfx::ImpactShake(g, payload);
+    if (s.spawn && s.level != 0) {
+        HitFxOp op{HitFxOp::Kind::Shake};
+        op.level = s.level;
+        hitFx_.push_back(op);
+    }
+}
+
 // AnimImpactEventManager::ApplySounds 0xaf6ac0(c, i, victim): the impact data (the clip's i-th SyncedAnimImpactEvent)
 // with NoSound plays nothing; else on the victim's sound source the switch Enemy_Impact_Intensity and the impact event,
 // and the first sound of the component (+0x1189 bit 3, cleared by Init) sets Hero_Combo_Depth (hero_audio.cpp). The
@@ -387,6 +463,7 @@ void HostWam::requestSent(const uint8_t* req, int32_t code, int32_t impact, cons
     for (const WamHit& h : moveHits_)
         if (h.ped == a->ped) requestHits_.push_back({h.ped, h.packet, code, impact});
     if (impact >= 0) {
+        impactFx(uint32_t(impact));
         impactSound(uint32_t(impact));
         hitPause(uint32_t(impact), *a);
     }
@@ -1121,6 +1198,7 @@ struct HostWam::Melee final : ml::MeleeEnv {
         uint32_t key = Get<uint32_t>(m->def, 0x394);
         if (!key && m->variety) key = Get<uint32_t>(m->variety, 0x14);
         o.cameraStart_ = CameraStart{key, force};
+        o.hitFxStart(move, *m);
     }
     bool ManagerVf30() override { return false; }
     void HudAttack(uint32_t, uint32_t) override {}      // the HUD's attack notice (no HUD on the host)
@@ -1220,7 +1298,7 @@ struct HostWam::Melee final : ml::MeleeEnv {
     void MegaVenomBlastEnd() override { throw std::logic_error("HostWam: MegaVenomBlast"); }
     bool TimeScaleActive(uint32_t) override { return true; }  // the time scale channels (no slow motion on the host)
     void TimeScaleSet(uint32_t) override {}
-    void CombatCameraMoveEnd() override {}
+    void CombatCameraMoveEnd() override { o.hitFx_.push_back({HitFxOp::Kind::End}); }  // 0x103b000: 0x9d3fe0 on both cameras
     void Comp68End() override {}  // mgr +0x68: 0xf1c880 on a component the host does not have (named)
     void RemoveComponent(uint32_t h) override {
         if (h == 0) return;

@@ -27,6 +27,7 @@
 
 #include "msm2/anim_impact.h"
 #include "msm2/buttons.h"
+#include "msm2/hit_effects.h"
 #include "msm2/hit_pause.h"
 #include "msm2/melee_manager.h"
 #include "msm2/melee_swing_hunter.h"
@@ -230,6 +231,18 @@ public:
         int32_t count;
     };
     std::vector<WebLineOp> takeWebLineOps() { return std::exchange(webLineOps_, {}); }
+    // The same CombatCameraStart for the camera's hit effects (hit_effects.h; 0x103a570 starts them only for a move with a target that resolves), the manager's
+    // CombatCameraMoveEnd (0x103b000), and an impact's vibration event 0xaf6f70 and camera shake 0xaf6870 (the impact component's hit confirmation), in order.
+    struct HitFxOp {
+        enum class Kind : uint8_t { Start, End, Vibration, Shake } kind;
+        uint32_t move = 0;             // Start: the move's handle
+        const uint8_t* def = nullptr;  // Start: its def (WAMCameraProperties at +0x348)
+        uint64_t selector = 0;         // Start: its selector tags
+        uint32_t clipClass = 0;        // Start: the hero graph's current instance's class
+        msm2::hitfx::StartIn in;       // Start: the clip's events (the camera side is the caller's)
+        uint32_t level = 0;            // Vibration: the event's ImpactLevel; Shake: 1..4 the camerashake_meleeimpact config
+    };
+    std::vector<HitFxOp> takeHitFx() { return std::exchange(hitFx_, {}); }
     bool takeCameraStart(CameraStart* out) {
         if (!cameraStart_) return false;
         *out = *cameraStart_;
@@ -260,6 +273,9 @@ private:
     bool takedown_ = false;  // the takedown component's +0x15a0 bit 0 (HostWam::Melee::StealthTakedownStart / End)
     std::vector<std::unique_ptr<uint8_t[]>> defaultStateTypes_;  // the default HeroStateType (Synced) of the actions that author none
     std::optional<CameraStart> cameraStart_;  // the last CombatCameraStart not yet taken
+    std::vector<HitFxOp> hitFx_;              // the hit effects' starts, ends, vibration events and shakes not yet taken
+    void hitFxStart(uint32_t move, const msm2::wam::WamMove& m);
+    void impactFx(uint32_t impact);
     std::vector<WebLineOp> webLineOps_;       // the melee manager's WebLineEventManager starts and ends not yet taken
     uint32_t webLineHandle_ = 0, webLineSerial_ = 0;
     std::vector<uint32_t> timeScaleClears_;   // the manager's TimeScaleClear channels not yet taken

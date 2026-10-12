@@ -35,8 +35,8 @@
 //    the clip as MSM2's does (the anim camera keeps updating through the blend: Kill_v13's clip restarts there, A2G's yaw moves 13 deg);
 //  - WHEN the blend back starts is OPEN: MSM2's follow hook resumes (= the blend starts) 0.50 .. 0.60 s of game time before the camera clip's end in four of the five moves of the take and
 //    0.95 s before it in Kill_Air_To_Ground_v1, and 0.18 .. 0.31 s before the hero clip's CameraStartBlendOutEvent where the clip has one (Kill_v13, A2G; Heavy_v1, v25, v23 have none);
-//    the host starts it at that event if the clip has one, else at the camera clip's end (later than MSM2's);
-//  - NO LENS KICK: CombatCameraHitEffects' FOV changes and the camera shake of the impact are not applied (the take's lens rose to 85.8 deg at 4491).
+//    the host starts it at that event if the clip has one, else at the camera clip's end (later than MSM2's).
+// The lens the blends start from and return to is the hosted follow camera's with CombatCameraHitEffects' offset (hit_effects.h), as MSM2's combat camera node carries it.
 #pragma once
 #include <algorithm>
 #include <cmath>
