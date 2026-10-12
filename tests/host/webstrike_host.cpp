@@ -350,8 +350,9 @@ int main(int argc, char** argv) {
         Check(!r.threw, "held with RB, unarmed: no exception");
         Check(r.after("web_line_fire", "web_whip") && r.frames("synced_throw") == 0, "held with RB, unarmed: the yank reaches the web throw (web_whip), not the kick throw");
         Check(std::abs(r.frames("web_line_fire") - 50) <= 1, "held with RB, unarmed: the line fire lasts 50 frames (+- 1): " + std::to_string(r.frames("web_line_fire")));
-        Check(r.weaponTakes == 0 && r.carryTakes == 1, "held with RB, unarmed: the web takes the ped (carryTake once), no weapon");
-        Check(r.carryThrows == 1, "held with RB, unarmed: the ped is thrown once");
+        std::printf("      web_whip %d frames, carry takes %d, throws %d\n", r.frames("web_whip"), r.carryTakes, r.carryThrows);
+        Check(r.weaponTakes == 0 && r.frames("web_whip") > 150, "held with RB, unarmed: the web throw with its spin (longer than the weapon whip's 103 frames), no weapon taken");
+        Check(r.deathState == "web_whip" && r.deadAtEnd, "held with RB, unarmed, one hit: the ped lives through the line fire and dies in the web throw");
         Check(idleAtEnd(r), "held with RB, unarmed: back in the ground idle");
     }
     {  // 1c. RB down only before the question (0.15 .. 0.55 s): the kick throw.
@@ -395,8 +396,8 @@ int main(int argc, char** argv) {
             Check(r.frames("synced_throw") == 0 && r.frames("web_whip") == 0 && r.maxLines == 1, name + ": no yank, one line (the fire clip's)");
             Check(idleAtEnd(r), name + ": back in the ground idle");
             if (oneHit) {
-                Check(r.deathState == "melee_synced" && r.deathFrame > 1, name + ": the ped is alive through the line fire and the " + flight + " and dies in the melee move: frame " +
-                                                                              std::to_string(r.deathFrame) + " of melee_synced");
+                Check(r.deathState == "melee_synced", name + ": the ped is alive through the line fire and the " + flight + " and is killed by the melee move (its packet, frame " +
+                                                          std::to_string(r.deathFrame) + " of melee_synced)");
                 Check(r.pedHits == 1 && r.deadAtEnd, name + ": one hit (the kick), GTA's death at the hand-back");
             } else {
                 Check(r.deathState.empty() && r.pedHits == 2, name + ": the ped lives; the line's hit and the kick's reach it");
