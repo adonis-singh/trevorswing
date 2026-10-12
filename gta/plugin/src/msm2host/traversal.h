@@ -196,7 +196,9 @@ struct MeleeGuests {
     // the bot is the manager's from here; the actor (for HostSyncedAnim) is valid until syncEnd. syncPlace every
     // frame: the manager's placed transform of the guest. syncEnd: the move let it go, the hero's final blow, and GTA's
     // ragdoll takes it; thrown: at the move's release, launched as the react graph's fly back of the throw says.
-    virtual SyncedActor* syncBegin(int ped, uint32_t guestClass) = 0;
+    // direction: the hero graph's kDirection tag at the move's start (0: unset): the guest's class picks its clip of the
+    // pair by the same tag (the kick throw's hero and guest classes key their four clips alike).
+    virtual SyncedActor* syncBegin(int ped, uint32_t guestClass, uint32_t direction) = 0;
     virtual void syncPlace(int ped, const Mat4& world) = 0;
     virtual void syncEnd(int ped, bool thrown) = 0;
     // The ped is still the manager's guest (false once it died or left the world: its actor is gone).

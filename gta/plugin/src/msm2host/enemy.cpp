@@ -520,7 +520,7 @@ void HostEnemies::webWall(int ped, const Vec3& point, const Vec3& normal) {
     world_->hitPed({ped, 100.0f, 0, 0.0f});
 }
 
-SyncedActor* HostEnemies::syncBegin(int ped, uint32_t guestClass) {
+SyncedActor* HostEnemies::syncBegin(int ped, uint32_t guestClass, uint32_t direction) {
     if (!world_) throw std::logic_error("enemy: a synced move before the first enemy frame");
     auto& b = bots_[ped];
     if (!b) b = std::make_unique<Bot>(ped, anim_);
@@ -534,6 +534,7 @@ SyncedActor* HostEnemies::syncBegin(int ped, uint32_t guestClass) {
     b->move = nullptr;
     b->vel = {};
     b->guestClass = guestClass;
+    if (direction) b->graph.graph().SetTag(0x4548da6, direction);  // kDirection: the guest's clip of the pair
     b->graph.request(guestClass, 0.0f);
     b->graph.advance(0.0f);
     b->actor = std::make_unique<GraphActor>(uint32_t(ped), b->graph.graph(), anim_.clips, anim_.rig);

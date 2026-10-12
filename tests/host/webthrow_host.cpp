@@ -6,8 +6,9 @@
 //  - Y held with RB down from 0.15 s in, an unarmed ped: idle -> web_line_fire -> web_whip (HeroStateWebYankAndThrow on the ped, HostWebWhip::requestObject), not the
 //    kick throw; the ped is the bot host's, on the web, and is thrown once: one hit, released to the ragdoll. The state's web: a rope is held from the state's first
 //    frames to the release, its far end at the ped's pelvis, and none is held once the ped is thrown.
-//  - Y held alone at the same ped: web_line_fire -> synced_throw (the kick throw), no web_whip. An armed ped: the whip, whose yank phase runs (the line fire's ended
-//    clip is not the state's: HostWebWhip's graph record).
+//  - Y held alone at the same ped: web_line_fire -> synced_throw (the kick throw), no web_whip; the throw lasts the takes' 120 frames (the KickThrow class's clip of
+//    kDirection North) and its own two web lines are held from its first frame to the clip's stop events. An armed ped: the whip, whose yank phase runs (the line
+//    fire's ended clip is not the state's: HostWebWhip's graph record).
 //  - Y held, a vehicle in the camera's view and no ped: idle -> web_whip; the vehicle is taken once and thrown once; the clips' own web lines (left and right hand) are
 //    held on it and none after the throw.
 //  - Y tapped at the vehicle: the state starts and ends itself inside the hold; nothing is taken or thrown.
@@ -99,7 +100,8 @@ struct FloorWorld final : World {
     void placePed(int, const Mat4& m) override { pedM = m; }
     std::unique_ptr<ClipSink> pedClips(int p) override { return std::make_unique<Sink>(p ? this : nullptr); }
     bool pedDead(int) override { return dead; }
-    void releasePed(int, bool rag, const Vec3&) override { released = true, ragdoll = rag; }
+    Vec3 releaseVelocity{}, releasedAt{};
+    void releasePed(int, bool rag, const Vec3& v) override { released = true, ragdoll = rag, releaseVelocity = v, releasedAt = {pedM.r[3].x, pedM.r[3].y, pedM.r[3].z}; }
     void pedBotState(int, bool, uint32_t) override {}
     void pedFight(int) override {}
     uint32_t pedWeapon(int) override { return hasPed ? weapon : 0; }
@@ -161,6 +163,7 @@ struct Script {
     int yFrames = 0;   // Y down for yFrames frames from frame 60
     int rbAfter = -1;  // RB down with it from this many frames after Y (-1: never)
     int frames = 600;
+    float dt = kDt;    // the frame time
 };
 
 struct Result {
@@ -173,6 +176,7 @@ struct Result {
     float worstFar = 0.0f;    // the largest distance of a held rope's far end from the target in web_whip: a vehicle's origin; a ped's body (beside its root's
                               // vertical: the pelvis the web holds is 0.5 m under the root in the held pose and 0.95 m over it in its own spin classes)
     int heldAfter = 0;        // held ropes in the last frame
+    int throwRopeFrames = 0, throwMaxRopes = 0, throwFirstRope = -1, throwLastRope = -1;  // the same for synced_throw (the kick throw's own web line manager)
     std::string sequence() const {
         std::string s;
         for (const auto& [n, f] : states) s += (s.empty() ? "" : ", ") + n + " " + std::to_string(f);
@@ -209,8 +213,8 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
         }
         Output out{};
         try {
-            out = traversal->step(kDt, kDt, pad, observed, world);
-            enemies.frame(world, 0.0, kDt, out.enemy);
+            out = traversal->step(sc.dt, sc.dt, pad, observed, world);
+            enemies.frame(world, 0.0, sc.dt, out.enemy);
         } catch (const std::exception& e) {
             r.threw = true;
             std::printf("      frame %d (state %s) threw: %s\n", f, last.c_str(), e.what());
@@ -229,7 +233,7 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             const Vec3 h{out.pos.x + (i ? 0.3f : -0.3f), out.pos.y + 0.4f, out.pos.z + 0.3f};
             hands[i] = {h, h, h, h};
         }
-        out.webs->update(hands, kDt);
+        out.webs->update(hands, sc.dt);
         int held = 0;
         const bool whip = last == "web_whip";
         out.webs->forEachLive([&](const msm2::webline::Rope& rope) {
@@ -245,6 +249,13 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             r.ropeFrames += held > 0;
             r.maxRopes = std::max(r.maxRopes, held);
             ++r.whipFrames;
+        }
+        if (last == "synced_throw") {
+            const int k = r.states.back().second - 1;
+            if (held && r.throwFirstRope < 0) r.throwFirstRope = k;
+            if (held) r.throwLastRope = k;
+            r.throwRopeFrames += held > 0;
+            r.throwMaxRopes = std::max(r.throwMaxRopes, held);
         }
         r.heldAfter = held;
     }
@@ -295,6 +306,26 @@ int main(int argc, char** argv) {
         show("Y held 1.6 s, unarmed ped 5 m ahead", r, w);
         Check(!r.threw, "Y alone, unarmed: no exception");
         Check(r.after("web_line_fire", "synced_throw") && r.whipFrames == 0, "Y alone, unarmed: the kick throw, no web throw");
+        // The takes' kick throws (dev/yank-1, dev/whip-3: four uninterrupted) are 119 .. 120 frames = 2.006 .. 2.011 s of game time: the 2.0 s clip of the KickThrow
+        // class that kDirection North picks (aggro_dodge_flipover_kickthrow_bk; the throw direction is the hero's forward), not the 1.8 s one of South.
+        std::printf("        synced_throw %d frames; its web lines held in frames %d .. %d (%d frames, %d at once); the ped showed", r.frames("synced_throw"), r.throwFirstRope, r.throwLastRope,
+                    r.throwRopeFrames, r.throwMaxRopes);
+        for (const std::string& c : w.clips) std::printf(" %s", c.c_str());
+        std::printf("\n");
+        Check(r.frames("synced_throw") == 120 || r.frames("synced_throw") == 121, "Y alone, unarmed: the kick throw lasts its 2.0 s clip at 60 Hz: " + std::to_string(r.frames("synced_throw")) + " frames");
+        // The guest's clip of the pair: React_KickThrow's group is keyed by kDirection as the hero's (variant c0300503 = react_dodge_flipover_kickthrow_bk_thug).
+        Check(w.clips == std::vector<std::string>{"react_kickthrow_vc0300503"}, "Y alone, unarmed: the ped plays React_KickThrow's clip of kDirection North, the hero's pair");
+        std::printf("        released at (%.2f %.2f %.2f) with (%.2f %.2f %.2f) m/s\n", w.releasedAt.x, w.releasedAt.y, w.releasedAt.z, w.releaseVelocity.x, w.releaseVelocity.y, w.releaseVelocity.z);
+        // The state's own WebLineEventManager: the clip starts both hands' lines at its time 0 and stops them at 0.467 s (28 frames).
+        Check(r.throwMaxRopes == 2 && r.throwFirstRope <= 2, "Y alone, unarmed: the kick throw's two web lines are out from its first frames");
+        Check(r.throwLastRope >= 26 && r.throwLastRope <= 31, "Y alone, unarmed: they are held to the clip's StopWebLineEvents at 0.467 s: frame " + std::to_string(r.throwLastRope));
+        // The same at the takes' own frame time (dev/yank-1's throw: 2.0113 s in 120 frames).
+        FloorWorld w2;
+        w2.hasPed = true;
+        Script take{96, -1, 420};
+        take.dt = 2.0113f / 120.0f;
+        const Result t = Run(argv, w2, take);
+        Check(!t.threw && t.frames("synced_throw") == 120, "Y alone, unarmed, the take's frame time: 120 frames, as dev/yank-1 and dev/whip-3: " + std::to_string(t.frames("synced_throw")));
     }
     {  // 2b. Y held at an armed ped (with or without RB): the whip, with its yank phase.
         FloorWorld w;

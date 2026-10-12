@@ -380,7 +380,7 @@ public:
         blankets_ = std::make_unique<HostWebBlankets>(dynamic_cast<FinisherAnim&>(anim).installArchives());
         blanketWorld_.o = this;
         meleeWebFight_.o = this;
-        whipWebFight_.o = this;
+        yankWebFight_.o = this;
         camClips_ = FinisherCameraClips(dynamic_cast<FinisherAnim&>(anim).installArchives().dir());
         hitTun_ = loadHitReactTuning(tuningDir + "hitreact.tshr");
         bodyTun_ = loadHeroBodyTuning(tuningDir + "herobody.tshb");
@@ -455,10 +455,10 @@ public:
     WebRopes& webs() override { return webs_; }
     void setGuests(MeleeGuests* guests) override { guests_ = guests; }
     WebRopes* handedBack(float dt, const Vec3& pos, const Vec3& move) override {
-        if (!kickWeb_.dying() && !meleeWeb_.dying() && !whipWeb_.dying() && !webs_.releasing()) return nullptr;
+        if (!kickWeb_.dying() && !meleeWeb_.dying() && !yankWeb_.dying() && !webs_.releasing()) return nullptr;
         kickWeb_.lineBatch(dt);
         meleeWeb_.lineBatch(meleeWebFrame(xf_), dt);
-        whipWeb_.lineBatch(whipWebFrame(xf_), dt);
+        yankWeb_.lineBatch(yankWebFrame(xf_), dt);
         webs_.hero(pos - kUp * kPedOrigin, move, macro());
         return &webs_;
     }
@@ -745,8 +745,8 @@ public:
         meleeWeb_.reset(meleeWebFrame(xf_));
         meleeWebAssets_.clear();
         cineWebs_->reset();
-        whipWeb_.reset(whipWebFrame(xf_));
-        whipWebAssets_.clear();
+        yankWeb_.reset(yankWebFrame(xf_));
+        yankWebAssets_.clear();
         blankets_->reset();
         webStrike_.reset();
         webShooter_->reset();
@@ -872,7 +872,7 @@ public:
             }
             const float heroTime = heroClip ? heroClip->duration * heroClip->phase : 0.0f;
             meleeWebFrameStep(heroClip, heroTime, dt);
-            whipWebFrameStep();
+            yankWebFrameStep();
             for (const uint32_t channel : wam_->takeTimeScaleClears()) feel_->cancel(channel);
             feel_->setKillMove(heroClip != nullptr && wam_->moveKills());
             // The components count real time (realStepDt_); the hero clip's and the camera clip's clocks are the scaled game time.
@@ -4296,7 +4296,7 @@ private:
         kickWeb_.batchB();
         kickWeb_.lineBatch(dt_);
         meleeWeb_.lineBatch(meleeWebFrame(moved), dt_);
-        whipWeb_.lineBatch(whipWebFrame(moved), dt_);
+        yankWeb_.lineBatch(yankWebFrame(moved), dt_);
         webStrike_.lineBatch(webStrikeFrameIn());
     }
 
@@ -7469,64 +7469,74 @@ private:
         for (const HostWebShooter::WallStick& stick : webShooter_->takeWallSticks()) blankets_->wall(stick.ped, stick.normal, pos_, blanketWorld_);
         blankets_->frame(heroClip != nullptr, heroTime, dt, pos_, blanketWorld_);
     }
-    // The web throw's web (HostWebWhip on a vehicle or an unarmed ped): MSM2's state keeps WebLineEventManagers on the hero (0x1032080 / 0x28a42c0 in 0x129aa50, the
-    // line objects of 0x12a7180), whose lines the clips' StartWebLineEvents fire: WebSling (right hand), WebSling_Spin_Prepare and the heavy yank (left, right, left);
-    // the light yank, the spin and the throw have none and no clip of the unperked family stops a line. Here: one HostMeleeWebLines (the same manager port and
-    // ropes as a melee move's) on the state's target with the hero clips' own events from the install. OURS, each a STAND-IN for what the unported line objects of
-    // the state do: a ped's web is out from the state's first frame (a start of the right hand at the first clip's time 0: the line fire's line carried over, its
-    // far end the ped's pelvis); the lines end at the state's release of the target (and at its exit), dying as a stopped melee line does; the far end is one
-    // point, the vehicle's origin or the ped's pelvis (HostWebWhip::webPoint), not the entity's own location.
-    static constexpr uint32_t kWhipWebTarget = 0x7ff00001;  // the web throw's target as a line entity (no WAM handle: those are (1 << 20) | n)
-    struct WhipWebFight final : MeleeWebFight {
+    // The web of the yank states the host runs with a WebLineEventManager of their own (one HostMeleeWebLines: the melee moves' manager port and ropes, the hero
+    // clips' StartWebLineEvent / StopWebLineEvent read from the install):
+    // - HeroStateSyncedThrow, the kick throw: its OnEnter makes the manager on the target (0x1032080 / 0x28a42c0 class 0xb21e980; the line fire's own is released at
+    //   its exit, the kick throw being no HeroStateWebYankBase: 0x1288350's NextIs) and its OnExit releases it; the KickThrow clips start both hands' lines at time 0
+    //   and stop them at 0.467 s. The far end is the guest's bounds centre.
+    // - The web throw (HostWebWhip on a vehicle or an unarmed ped): MSM2's state keeps managers on the hero (0x129aa50; the line objects of 0x12a7180), whose lines
+    //   the clips fire: WebSling (right hand), WebSling_Spin_Prepare and the heavy yank (left, right, left); the light yank, the spin and the throw have none and no
+    //   clip of the unperked family stops a line. OURS there, each a STAND-IN for what the unported line objects of the state do: a ped's web is out from the
+    //   state's first frame (a start of the right hand at the first clip's time 0: the line fire's line carried over, its far end the ped's pelvis); the lines end at
+    //   the state's release of the target (and at its exit), dying as a stopped melee line does; the far end is one point, the vehicle's origin or the ped's pelvis
+    //   (HostWebWhip::webPoint), not the entity's own location.
+    static constexpr uint32_t kYankWebTarget = 0x7ff00001;  // the yank's target as a line entity (no WAM handle: those are (1 << 20) | n)
+    // Where the running yank state's web ends; attached: the web is out from the state's first frame.
+    bool yankWebPoint(Vec3* at, bool* attached) {
+        if (move_ == Move::WebWhip) return webWhip_.webPoint(at, attached);
+        *attached = false;
+        return move_ == Move::SyncedThrow && syncedThrow_.webPoint(at);
+    }
+    struct YankWebFight final : MeleeWebFight {
         Ported* o = nullptr;
         uint32_t heroHandle() override { return o->wam_->heroHandle(); }
         bool actor(uint32_t handle, Mat4* m, float* center) override {
             Vec3 at;
             bool attached;
-            if (handle != kWhipWebTarget || !o->webWhip_.webPoint(&at, &attached)) return false;
+            if (handle != kYankWebTarget || !o->yankWebPoint(&at, &attached)) return false;
             *m = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {at.x, at.y, at.z, 1}}};
             *center = 0.0f;
             return true;
         }
         bool bone(uint32_t, uint32_t, Vec3*) override { return false; }
-    } whipWebFight_;
-    HostMeleeWebLines whipWeb_;
-    std::vector<uint64_t> whipWebAssets_;  // the hero clips whipWeb_ holds the events of
-    bool whipWebFirst_ = false;            // the next clip is the state's first
-    MeleeWebFrame whipWebFrame(const Mat4& hero) { return {uint32_t(frame_), hero, &whipWebFight_, &kickWebWorld_}; }
-    void whipWebFrameStep() {
-        const MeleeWebFrame f = whipWebFrame(xf_);
+    } yankWebFight_;
+    HostMeleeWebLines yankWeb_;
+    std::vector<uint64_t> yankWebAssets_;  // the hero clips yankWeb_ holds the events of
+    bool yankWebFirst_ = false;            // the next clip is the state's first
+    MeleeWebFrame yankWebFrame(const Mat4& hero) { return {uint32_t(frame_), hero, &yankWebFight_, &kickWebWorld_}; }
+    void yankWebFrameStep() {
+        const MeleeWebFrame f = yankWebFrame(xf_);
         Vec3 at;
         bool attached = false;
-        const bool on = move_ == Move::WebWhip && webWhip_.webPoint(&at, &attached);
-        if (on != whipWeb_.live()) {
+        const bool on = yankWebPoint(&at, &attached);
+        if (on != yankWeb_.live()) {
             if (on) {
-                const uint32_t targets[2] = {kWhipWebTarget, 0};
-                whipWeb_.start(f, targets, 1);
-                whipWebFirst_ = true;
+                const uint32_t targets[2] = {kYankWebTarget, 0};
+                yankWeb_.start(f, targets, 1);
+                yankWebFirst_ = true;
             } else {
-                whipWeb_.end(f);
-                whipWeb_.setEvents({});
+                yankWeb_.end(f);
+                yankWeb_.setEvents({});
             }
-            whipWebAssets_.clear();
+            yankWebAssets_.clear();
         }
         if (!on) return;
         const msm2::animgraph::Instance* clip = anim_.heroGraph().Current(0);
         const std::vector<uint64_t> assets = dynamic_cast<FinisherAnim&>(anim_).currentHeroClipAssets();
-        if (clip && assets != whipWebAssets_) {
-            whipWebAssets_ = assets;
+        if (clip && assets != yankWebAssets_) {
+            yankWebAssets_ = assets;
             std::vector<MeleeWebEvent> events = meleeWebEvents_->ofHeroClips(assets);
-            if (whipWebFirst_ && attached) {
+            if (yankWebFirst_ && attached) {
                 MeleeWebEvent carried;
                 carried.start = true;
                 carried.line.hand = 1;   // kRightHand (enum 1d9b2bb0)
                 carried.line.index = 1;  // the manager's first entity
                 events.insert(events.begin(), carried);
             }
-            whipWebFirst_ = false;
-            whipWeb_.setEvents(std::move(events));
+            yankWebFirst_ = false;
+            yankWeb_.setEvents(std::move(events));
         }
-        whipWeb_.frame(f, clip != nullptr, clip ? clip->duration * clip->phase : 0.0f);
+        yankWeb_.frame(f, clip != nullptr, clip ? clip->duration * clip->phase : 0.0f);
     }
     std::unique_ptr<HostWebBlankets> blankets_;
     struct BlanketWorld final : WebBlanketWorld {
@@ -7638,13 +7648,13 @@ private:
         Ported* o = nullptr;
         msm2::ledge::CurveXform x{};
         const msm2::ledge::CurveXform* resolve(uint64_t h, Vec3* joint) override {
-            if (h == kWhipWebTarget) {  // the web throw's target: one point (whipWebFight_)
+            if (h == kYankWebTarget) {  // a yank state's web target: one point (yankWebFight_)
                 Mat4 m;
                 float center;
-                if (!o->whipWebFight_.actor(kWhipWebTarget, &m, &center)) return nullptr;
+                if (!o->yankWebFight_.actor(kYankWebTarget, &m, &center)) return nullptr;
                 x = {};
                 x.m = m;
-                x.entity = kWhipWebTarget;
+                x.entity = kYankWebTarget;
                 *joint = {0.0f, 0.0f, 0.0f};
                 return &x;
             }

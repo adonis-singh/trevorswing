@@ -161,7 +161,7 @@ struct FakeGuests final : MeleeGuests {
     void carryAbort(int) override { ++carryAborts; }
     void moveStart(int, const msm2::melee::DamagePacket&, const uint8_t*) override {}
     void webWall(int, const Vec3&, const Vec3&) override {}
-    SyncedActor* syncBegin(int, uint32_t) override { return nullptr; }
+    SyncedActor* syncBegin(int, uint32_t, uint32_t) override { return nullptr; }
     void syncPlace(int, const Mat4&) override {}
     void syncEnd(int, bool) override {}
     bool syncActive(int) const override { return false; }

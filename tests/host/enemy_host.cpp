@@ -162,7 +162,7 @@ void Throw(char** argv, bool verbose) {
     const int ped = 9;
     r.w.ped[ped].m = At(0.0f, 0.0f);
     r.frame();
-    SyncedActor* a = r.e.syncBegin(ped, 0xfbaf0e01);  // React_KickThrow
+    SyncedActor* a = r.e.syncBegin(ped, 0xfbaf0e01, 0x3444af63);  // React_KickThrow, kDirectionNorth
     Check(a != nullptr && r.e.syncActive(ped), "the ped is the manager's guest");
     for (int i = 0; i < 20; ++i) {
         r.e.syncPlace(ped, At(0.0f, 0.0f));

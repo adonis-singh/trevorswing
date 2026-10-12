@@ -7,6 +7,7 @@
 
 #include "coords.h"
 #include "msm2/animgraph.h"
+#include "msm2/state_direction.h"
 #include "msm2/state_synced_throw.h"
 #include "msm2/state_synced_throw_move.h"
 #include "msm2/state_synced_throw_run.h"
@@ -25,6 +26,7 @@ constexpr uint32_t kHeroId = 1;  // the hero's entity id in the manager (a GTA p
 // STAND-IN (syncedthrow.h): the request's fields in dev/yank-1 (frame 5857) and dev/whip-1 (6634): the hero's class
 // KickThrow, the yank kind, the three modes; the hunter's guest class React_KickThrow.
 constexpr uint32_t kHeroClass = 0xe57b1f84, kGuestClass = 0xfbaf0e01, kYankKind = 0x26;
+constexpr float kGuestCentre = 0.88f;  // a standing ped's bounds centre over its feet (HostWam's), where a line on the entity ends
 constexpr uint32_t kMode = 1, kF44 = 2, kF48 = 1;
 constexpr uint32_t kSyncedThrowTypeId = 0;  // the data's type id word (.data, set at startup): unread on the host
 constexpr uint32_t kReleaseEvent = 0xf31c709e;  // SyncedAnimReleaseEvent
@@ -70,6 +72,13 @@ struct HostSyncedThrow::Impl {
     std::unique_ptr<HeroActor> hero;
     GuestProxy guest;
     Vec3 guestPos{};  // the guest's position while it was the manager's
+    // 0x119e950 on a world direction (12 bytes) in the actor's frame: the kDirection tag.
+    uint32_t directionTag(const uint8_t* dir, float cosLimit) const {
+        Vec3 d;
+        std::memcpy(&d, dir, 12);
+        const msm2::Mat3 rows{{row(f->hero, 0), row(f->hero, 1), row(f->hero, 2)}};
+        return st::DirectionTag(st::DirectionLocal(d, rows), false, false, cosLimit);
+    }
     alignas(8) uint8_t posted[0x200]{};
 
     ag::Graph& g() { return f->anim->heroGraph(); }
@@ -109,7 +118,7 @@ struct HostSyncedThrow::Impl {
         Vec3 ActorFacing() override { return row(o.f->hero, 2); }
         uint64_t Entity(uint32_t id) override { return id == uint32_t(o.ped) ? uint64_t(id) : 0; }
         void RegisterTarget(uint64_t) override {}   // 0x351f9a0: the actor's collision pair with the target
-        uint32_t AddWebLineManager(uint32_t) override { return 0; }  // the yank's web line: not drawn by this state
+        uint32_t AddWebLineManager(uint32_t) override { return 0; }  // the state's manager: the owner runs it while webPoint answers (Ported::yankWebFrameStep)
         void TrackingSenseOn() override {}
         void SturdyOn() override {}
         void SetupManager() override {
@@ -194,8 +203,11 @@ struct HostSyncedThrow::Impl {
         void SetTravelDir(uint64_t, const Vec3&) override {}
         void SetAlignPos(uint64_t, const Vec3&) override {}
         uint32_t CreateModifier(uint32_t, const uint8_t*, uint32_t) override { return 0; }
+        // 0x119eb30 / 0x119ed90(self, .., 0, 0, 0.707, null): the hero graph's kDirection tag from a world direction in the actor's frame (msm2/state_direction.h).
+        // The KickThrow class's clip group is keyed by it (North: aggro_dodge_flipover_kickthrow_bk, 2.0 s; South: .._fwd, 1.8 s; East / West: 2.0 s); the takes'
+        // seven requests have the throw direction on the hero's forward: North. The throw's target entity (+0x110) comes by a message the host does not send.
         void FaceEntity(const uint8_t*, float) override {}
-        void FaceDir(const uint8_t*, float) override {}
+        void FaceDir(const uint8_t* dir, float cosLimit) override { o.g().SetTag(st::kDirection, o.directionTag(dir, cosLimit)); }
         uint64_t Manager() override { return o.begun ? 1 : 0; }
         void FaceManager(uint64_t) override {}
         void ManagerOr2(uint64_t) override { reinterpret_cast<uint8_t*>(&o.sync.manager())[0xc8c] |= 2; }
@@ -255,7 +267,8 @@ struct HostSyncedThrow::Impl {
                 [a = o.f->anim](const ag::Instance& in, float t0, float t1) { return a->rootBlock(in, t0, t1); });
             o.heroFrame();
             o.guest.pedId = uint32_t(o.ped);
-            o.guest.real = o.f->guests->syncBegin(o.ped, kGuestClass);
+            // The guest's class is requested here, a few calls before 0x1276f10 tags the hero's graph: the same tag from the same vector (+0x114, set by OnEnter).
+            o.guest.real = o.f->guests->syncBegin(o.ped, kGuestClass, o.directionTag(o.p.b + st::kStThrowDir, kGlobals.faceBlend));
             o.guestPos = row(o.guest.actorMatrix(), 3);
             o.managed = true;
             *handle = 1;
@@ -291,6 +304,13 @@ void HostSyncedThrow::reset() {
     m.hero.reset();
 }
 
+bool HostSyncedThrow::webPoint(Vec3* at) const {
+    const Impl& m = *m_;
+    if (!m.active || !m.managed) return false;
+    *at = {m.guestPos.x, m.guestPos.y + kGuestCentre, m.guestPos.z};
+    return true;
+}
+
 bool HostSyncedThrow::request(const SyncedThrowFrame& f, int ped, const Mat4& pedWorld) {
     Impl& m = *m_;
     m.f = &f;
@@ -307,6 +327,10 @@ bool HostSyncedThrow::request(const SyncedThrowFrame& f, int ped, const Mat4& pe
     } req(m);
     const ActorView target(uint32_t(ped), pedWorld);
     if (!st::TransitionSyncedThrow(target.rec, target.object, kSyncedThrowTypeId, req)) return false;
+    // HTM +0x268 writes TM +0x784 as the throw direction: within a degree of the hero's forward in the takes' seven requests (dev/whip-3, dev/yank-3: the direction in
+    // his frame (0.00, 0, 1.00)); +0x480's own is the target's forward.
+    const Vec3 forward = row(f.hero, 2);
+    std::memcpy(m.data + st::kStdDir, &forward, 12);
     std::memcpy(m.data + st::kStdAnim, &kHeroClass, 4);
     std::memcpy(m.data + st::kStdKind, &kYankKind, 4);
     std::memcpy(m.data + st::kStdMode, &kMode, 4);

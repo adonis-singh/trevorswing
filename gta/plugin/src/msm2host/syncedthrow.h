@@ -15,7 +15,9 @@
 //   0x26, modes 1 / 2 / 1). The guest's class is the hunter's React_KickThrow.
 // - The manager's settings from the Prius descriptor the state builds (the component's creation is not ported).
 // - The anchor modifiers the state creates (SAAMSyncJointTravelDir / SAAMAlignSyncJointPos: they steer the throw
-//   along the state's direction), the facing requests, the camera, target lock and ability lock calls: not hosted.
+//   along the state's direction), the camera, target lock and ability lock calls: not hosted. The facing request
+//   0x1276f10 is: the hero graph's kDirection tag from the throw direction, which picks the clip of the KickThrow
+//   class (and, the same tag given to the guest, of React_KickThrow).
 // - The bot after the kick: MSM2's react graph goes on to its fly back (BotStateFlung); the host launches GTA's
 //   ragdoll with that node's speed and pitch (MeleeGuests::syncEnd, HostEnemies).
 // MSM2 space; call inside GameMxcsr.
@@ -65,6 +67,9 @@ public:
     // A hand-back to GTA mid-state: the state is gone without its OnExit; the ped goes to GTA.
     void drop(const SyncedThrowFrame& f);
     bool active() const;
+    // The state's WebLineEventManager (its OnEnter makes one on the target, 0x1032080 / 0x28a42c0 class 0xb21e980; its OnExit releases it): where its lines end
+    // now, the guest's bounds centre; false while the state has none.
+    bool webPoint(Vec3* at) const;
 
 private:
     struct Impl;
