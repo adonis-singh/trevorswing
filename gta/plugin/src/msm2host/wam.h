@@ -27,6 +27,7 @@
 
 #include "msm2/anim_impact.h"
 #include "msm2/buttons.h"
+#include "msm2/hit_pause.h"
 #include "msm2/melee_manager.h"
 #include "msm2/melee_swing_hunter.h"
 #include "msm2/melee_transition.h"
@@ -187,6 +188,11 @@ public:
     const std::vector<RequestHit>& requestHits() const { return requestHits_; }
     uint32_t attackFailed() const { return attackFailed_; }
     void requestSent(const uint8_t* req, int32_t code, int32_t impact, const uint8_t* target);
+    // The hit pause of docs/re/hit-pause.md: the hero's and the hit ped's HitPause components (the countdown on the real frame time, set from the caller's
+    // clock each frame). Applied at an impact's confirmation; the clips' freeze is read by heroHitPaused() / pedHitPaused() (not yet wired to the clips).
+    void setRealDt(float realDt) { realDt_ = realDt; }
+    bool heroHitPaused() const { return msm2::hitpause::IsPaused(heroPause_); }
+    bool pedHitPaused(int ped) const { return ped == pausedPed_ && msm2::hitpause::IsPaused(pedPause_); }
     bool impact(msm2::state::MeleeImpact* out);
     const uint8_t* impactComponent() const { return impact_ ? impact_->data() : nullptr; }
     // The melee manager's CombatCameraStart (0x103a570) of the move that started: its camera driver key (the move def's +0x394, else the variety's +0x14: the
@@ -265,7 +271,10 @@ private:
     PickLog pickLog_;
     bool delivering_ = false;  // inside deliverDamage (0x10b7ff0): its packets are the peds' hits
     double now_ = 0, inputNow_ = 0;
-    float dt_ = 0;
+    float dt_ = 0, realDt_ = 0;
+    msm2::hitpause::Component heroPause_, pedPause_;  // 0x342a450's component of the hero and of the hit ped
+    int pausedPed_ = -1;
+    void hitPause(uint32_t impact, const Actor& target);
     std::vector<std::unique_ptr<Actor>> actors_;     // [0] the hero, then this frame's peds
     std::unordered_map<int, uint32_t> pedHandles_;   // a ped keeps its handle while it is listed
     std::unordered_map<int, msm2::wamuser::ComboTagTracker> pedTags_;  // the peds' WAMComboTagTrackers
