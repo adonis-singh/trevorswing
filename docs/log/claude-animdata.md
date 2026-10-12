@@ -16,25 +16,29 @@ Marks: **[exe]** read in Hex-Rays output of Spider-Man2.exe (`re/ida.sh decomp`)
    carry it on nodes their root does not reach. The count stays 117 / 114 / 16.
 2. BackAttack is not one of them. Its 0.033 s was the test's bare move: the class is one clip node on a clip group keyed by `kRange`
    (entries `kRangeLong`, `kRangeShort`, no default entry), and `takedown_press_host` requested it without the tag. MSM2's attack tags
-   (0xfbb590) always set it, and so does the host (`HostWam::userAttack`). With the tag: 2.0667 s (63 frames) short, 2.1667 s (66 frames) long.
+   (0xfbb590) always set it; the host's melee state calls them too, without the target (item 4), which gives kRangeShort. With the tag:
+   2.0667 s (63 frames) short, 2.1667 s (66 frames) long.
 3. Reading the lookup in the exe did find two real differences in the builder and the port, both confirmed by MSM2's own state in the
    recordings, and both fixed: (a) a clip group's variants are keys of the group's **own** animset, not of the first animset of the actor's list
    that has the key (one hosted class: `Fastfall_Land_Roll` at `kSpeedIdle` was 1.3 s / 40 frames / 8 events, MSM2 plays 1.1 s / 34 frames /
    12 events); (b) a key whose group fails in one animset **goes on to the next animset** that has the key (no hosted class changes; Miles'
    `Fall_Land` and `Fastfall_Land_Roll` do, recorded). Graph format TSAG0005, exe oracle of 0x28f87c0 with 1,000,000 cases, 0 mismatches.
-4. Item 2 of the brief: 135 clip event types on hosted classes' clips are read by nothing on the host. **26 of them are asked for by ported
+4. On the way (section 9, not fixed): MSM2's melee state passes its target to the attack tags (0x1247b30), the port's env drops it and the
+   host passes 0. So `kHitDirection` is never set on that path and **DodgeUnder**, whose group is keyed by it without a default entry, is
+   the class with no clip (0.033 s) on the host; `kRange` is always Short there (Combo_Ground_1 / _2 and BackAttack never play their long clip).
+5. Item 2 of the brief: 135 clip event types on hosted classes' clips are read by nothing on the host. **26 of them are asked for by ported
    or host code** and silently answered "no event" (section 8): the combo window events the WAM picker reads, `FinalizeMotionEvent`,
    `HeroDodgeTimeScaleStartEvent`, `CameraStartBlendOutEvent`, `HeroSetBeamModeEvent` and others.
 
 ## 1. Commits (branch claude-animdata, from main 5563f78f6)
 
 - 5240c8007 anim graph data and port: the animset stack walk, TSAG0005, the stack oracle, BackAttack with its range tag in the takedown test.
-- the log commit (this file).
+- 7a2676861 and the commit after it: this log; the authored sound oracle's pinned counts.
 
 Files: `anim/graph_data.py` (the builder), `anim/bake_classes.py` and `anim/graph_trace.py` (their TSAG readers), `port/animgraph/graph.cpp`,
 `port/include/msm2/animgraph.h`, `gta/plugin/src/msm2host/{swing_anim_graph.cpp,swing_anim_graph.h,syncanim_host.h}` (a resolved clip is
 identified by its id, its asset comes from the record), `tests/animgraph/{select_oracle.cpp,query_oracle.cpp,CMakeLists.txt}`,
-`tests/host/{cliptags_host.cpp,takedown_press_host.cpp}`, `tests/assets/clip_events_test.cpp`.
+`tests/host/{cliptags_host.cpp,takedown_press_host.cpp}`, `tests/assets/clip_events_test.cpp`, `tests/wwise/authored_sound_oracle.cpp`.
 I did not touch `port/assets/assets.cpp`.
 
 ## 2. How MSM2 resolves a clip node's key **[exe]**
@@ -112,7 +116,7 @@ Without `kRange` (0x7e41973b), or with kRangeMedium, no entry matches and there 
 tag is always there before the move: `0xfbb590` (ported, `port/wamuser/attack.cpp`) sets `kRange` from the target's distance against the
 action's `AnimFilterShortRangeMax` / `AnimFilterLongRangeMin`; both are 2.5 for BackAttack (`wam_graph_dump.py table BackAttack`), so the
 tag is Short up to 2.5 m and Long beyond, never Medium. The host calls the same function on the hero graph (`HostWam::userAttack`,
-wam.cpp). The bake's 63-frame clip is entry 1.
+wam.cpp), but from the melee state without the target: distance 0, always Short (section 9). The bake's 63-frame clip is entry 1.
 
 | | before | after |
 |---|---|---|
@@ -121,8 +125,8 @@ wam.cpp). The bake's 63-frame clip is entry 1.
 | BackAttack, kRangeLong | not run | 2.17 s, 129 frames at 60 Hz |
 
 The graph data is the same before and after for this class (the group and both clips were always in the tsag). The test's `stub` flag and
-its "known 0.033 s" expectation are gone. **Not checked live**: whether the host's move for BackAttack reaches `userAttack` before the class
-is requested (it is the same path as the combo's, which sets the tags). The lead's live check 6 (DodgeUnder, then X from behind) stays.
+its "known 0.033 s" expectation are gone. **Not checked live**: BackAttack on the host goes through HostMeleeSynced's vf24 like the combo,
+which sets the tags before vf25 requests the class (read, not run). The lead's live check 6 (DodgeUnder, then X from behind) stays.
 
 ## 5. The two differences, and MSM2's own evidence **[exe] [install] [rec]**
 
@@ -280,6 +284,15 @@ commit's head build (`data/build-head/5563f78f6...`) on the shared graph.
 | instance_param_oracle | PASS | PASS | identical |
 | graph_select_oracle | PASS, 29,390,578 checks | PASS, 39,172,824 checks | the stack oracle added |
 
+The other 24 ctest tests that take the graph directory, old against new:
+
+| tests | result |
+|---|---|
+| ground_host | PASS both; one line changes: `ground_landing: peter soft RollLand ... Idle 39, roll 39 frames` -> `Idle 34, roll 34 frames` (the landing roll to the crouch is the 34-frame clip: the fix on a hosted path) |
+| authored_sound_oracle | its pinned installed sound counts cover every clip record (as clip_events_test): 8614 -> 8891, 10166 -> 10569; pins updated, then 472,560 checks, 0 differences |
+| beam_host, run_host, melee_land_host, dodge_binding, aim_host, animdriver_host, kick_host, airfire_host, dodge_host, perch_takeoff_host, crawl_perch_host, launch_host, scaledledge_host, pivot_host, sprint_mount_host, syncanim_host_sync_test, syncanim_host_take_test, syncanim_host_take_test_2, wallcrawl_host, crest_host | exit 0 both, output identical |
+| groundexit_host, wallrun_host | abort both ways on a fixture file missing from the build directory (`tuning/high_swings.tst`, `wallrun_box.tslp`): not this round's |
+
 The whole tree builds (`ninja -C build`, 2789 steps). The mingw plugin build was not run (the three plugin files changed are compiled by
 the clang host tests too).
 
@@ -385,7 +398,39 @@ The meaning column is from the event's name and, where a file is named, from tha
 
 The other 60 (1 to 3 hosted classes each, named nowhere in the code; hosted class count in brackets): HeroAnimYankFailedTransitionEvent (3), CombatCameraStartCustomFOVEvent (3), AnimPropSpawnByAssetEvent (3), AnimDamageClearEvent (3), SyncedAnimForceMoveOffEvent (2), AnimWeaponForwardEvent (2), WebTearBeginEvent (2), HeroYankWeaponMarkerEvent (2), SyncedAnimForceMoveOnEvent (2), HeroPropTransferEvent (2), CatFinisherEvent (2), AnimMotionInflectionPointEvent (2), AnimPartialRagdollConditionEvent (2), WhipsToProceduralEvent (2), IgnoreAnimatedCameraEvent (2), HeroTriggerIronArmsRetractEvent (2), BotDeleteOffscreenEvent (2), AnimVentThresholdCrossedEvent (2), CameraStopTrackingVictimEvent (2), WebTearEndEvent (2), SyncedAnimInterruptTagEvent (2), CameraFinishBlendOutEvent (2), IronSpiderArmsEvent (2), AnimSetVarEvent (2), AnimTriggerCustomPostSyncReactionEvent (2), BodyContactVFXEvent (2), AnimBodyMoveHeadEvent (2), MeleeEquipableAnimRetractStartedEvent (1), HeroSlingOverrideStartEvent (1), HeroSpiderAssaultAnimDamageClearEvent (1), ElectrifiedStatusStopEvent (1), AnimDodgeStartEvent (1), GroundFlopEarlyTransitionEndAnimEvent (1), AnimRemoveWAMComboTagEvent (1), HeroAnimVenomDashImpactAOEEvent (1), HeroParryRemoveShieldEvent (1), ? (1), HeroAnimVenomImpactDashHitEvent (1), HeroPitchBlendStopEvent (1), HeroSpiderAssaultAnimDamageEvent (1), EarlyTransitionOnMissEvent (1), SyncedAnimOrientationHintEvent (1), AirTrickFailSetupEvent (1), AnimDodgeEndEvent (1), HeroIronWhiplashAOEEvent (1), AnimSlottedAbilityCancelInterruptAudioMarkerEvent (1), HeroIronWhiplashActivateStatusSpreadPerkEvent (1), HeroAnimVenomImpactDashStartRotationEvent (1), HeroReParryInputTimingEnabledEvent (1), HeroIronWhiplashStaggerEvent (1), HeroReParryInputTimingDisabledEvent (1), HeroSlingOverrideEndEvent (1), HeroVenomDashToJumpTransitionWindowEvent (1), ClearWAMTargetStateEvent (1), ? (1), MeleeEquipableAnimRetractFinishedEvent (1), BossPhaseTransitionTriggerEvent (1), HeroAnimFireEvent (1), HeroParryDamageStopEvent (1), ? (1)
 
-## 9. What the lead does at the merge
+## 9. Found on the way, not fixed: the melee state's attack tags lose their target **[exe] [run]**
+
+Looking for who sets BackAttack's `kRange` on the host: `HeroStateMeleeBase` vf24 (0x1247b30, decompiled) is
+
+    graph +0x74 = (+0x74 & ~0x104) | 4;  0x28cb150(graph, 0);
+    if (state +0x15c) 0xfbb0a0(user, ...);
+    0xfbb590(user, 0x28a8970(state + 0x13c), state + 0x144, *(u32*)(state + 0x140), state +0x15c == 0);
+
+The second argument of the attack tags is **the move's target actor** (the handle at +0x13c, `MeleeSynced::object`). The port's
+`Vf24` calls `e.UserTarget(s.heading, s.move, s.stance == 0)`: the env has no target, and the host's implementation passes 0
+(`melee.cpp` 179: `userAttack(g(), 0, ...)`; `air.cpp` 2637 passes the target; `swingkick.cpp` 395 passes 0, and what MSM2's swing kick
+passes was not read). With target 0 the
+ported `AttackTags` sets `kMeleeTarget = kMeleeTargetMissing`, `kRange = kRangeShort` (distance 0) and no `kHitDirection` at all.
+
+What that does to the hosted classes whose groups are keyed by these tags (a probe on the scratch graph: tags set as the function sets
+them, the class requested, one frame; the probe was a temporary function in cliptags_host, not committed):
+
+| class (action) | group key | tags as the host sets them today (no target) | with the target, 2 m, facing | with the target, 4 m, from behind |
+|---|---|---|---|---|
+| **DodgeUnder** (34, Synced) | kHitDirection Front / Back, no default | **no clip, 0.0333 s** | 1.5667 s, 48 frames (aggro_dodge_hit_under_turn) | 1.5667 s, 48 frames (..._fromback) |
+| Combo_Ground_1 (69) | kRange Long / Short, default | 2.1000 s, 64 frames | the same | 1.7000 s, 52 frames |
+| Combo_Ground_2 (50) | kRange Short / Long, no default | 1.2000 s, 37 frames | the same | 1.4333 s, 44 frames (roundhouse_long) |
+| BackAttack (57) | kRange Long / Short, no default | 2.0667 s, 63 frames | the same | 2.1667 s, 66 frames |
+
+So the move that "ends after two frames" on a host that never set `kHitDirection` in the session is **DodgeUnder**, the move before
+BackAttack, and the long variants of the ground combo and of BackAttack are never chosen. (A melee air move sets `kHitDirection` through
+air.cpp; the tag then stays on the graph and DodgeUnder resolves with the stale side.) `WebSling_Strike` (kMeleeTarget Present / Missing,
+no default) is the other hosted class keyed by these tags; which path sets its tag I did not follow.
+Not fixed here: it is `port/state/melee_synced.cpp` + its env, oracle and host (`melee.cpp`), outside this round's files and in other
+workers' hands. The fix is one argument: `UserTarget` takes the target (state +0x13c through 0x28a8970), the host passes the WAM actor of
+that handle as air.cpp does. Not run live: I have no take that shows DodgeUnder on the host.
+
+## 10. What the lead does at the merge
 
 1. Merge the branch; the plugin, the engine and the tests must be built from the merged tree **together with** step 2: old binaries abort on
    a TSAG0005 file ("not a TSAG0004 file") and new ones on a TSAG0004 file.
@@ -399,11 +444,11 @@ The other 60 (1 to 3 hosted classes each, named nowhere in the code; hosted clas
    label equal to the old rule's; the bake itself was not run).
 4. Frozen session copies of the tsag (sbs sessions) are TSAG0003 / TSAG0004 and are read by `anim/graph_trace.py` only, which takes all three.
 5. Live: after a fast fall with the stick released, the landing roll to the crouch is 1.1 s (was 1.3 s): JumpLand ends 0.2 s sooner there.
-   BackAttack: the takedown log's check 6.
+   BackAttack: the takedown log's check 6, and before it DodgeUnder itself (section 9).
 6. PENDING / PROGRESS: not edited by me (the files move under every worker). Rows to touch: the anim graph runtime row ("Actor AnimSets
    resolve in installed order") and Phase 1 defect 17's BackAttack note.
 
-## 10. Not done, open, and what is only inferred
+## 11. Not done, open, and what is only inferred
 
 - Not run: the bake, the mingw plugin build, anything live. `tests/render/msm2_renderer_test` (reads `data/anim/graph` by a fixed path).
 - The fall-through is not in `bake_classes.py`'s `group_entry` nor in `GraphSwingAnim::checkBaked` (section 6).
@@ -417,4 +462,5 @@ The other 60 (1 to 3 hosted classes each, named nowhere in the code; hosted clas
   into `EVENT_TYPES` (adding a type changes what a hosted state sees).
 - BackAttack on the live host: the tag path was read, not run.
 
-Wall-clock by the machine's clock: 23:03 to about 23:55. IDA: one decompile batch (0x28f70b0, 0x28dc900, 0x28dbef0, 0x28f87c0, 0x28f8cb0, 0x28f9460, 0x28f5880).
+Wall-clock by the machine's clock: 23:03 to about 00:10. IDA: one decompile batch (0x28f70b0, 0x28dc900, 0x28dbef0, 0x28f87c0, 0x28f8cb0,
+0x28f9460, 0x28f5880) and 0x1247b30.

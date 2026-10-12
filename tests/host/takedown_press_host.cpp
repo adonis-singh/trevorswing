@@ -402,7 +402,7 @@ void RunTakedown(const char* const* argv, int seed) {
 // BackAttack's hero class is one clip node on a clip group keyed by kRange with the entries kRangeLong and kRangeShort and no default entry (the install's
 // spiderman_combat animset): without the tag the node resolves no clip and lasts 1/30 s (0x28dc900), in MSM2 as here. MSM2 always has it: the attack tags
 // 0xfbb590 set kRange from the target's distance against the action's AnimFilterShortRangeMax / AnimFilterLongRangeMin (both 2.5 m for BackAttack, so never
-// kRangeMedium), and so does the host (HostWam::userAttack). The pair therefore runs with the tag of each range.
+// kRangeMedium); the host's melee state calls them through HostWam::userAttack. The pair therefore runs with the tag of each range.
 void OtherActions(const char* const* argv) {
     constexpr uint32_t kRangeShort = 0xbe49abbe, kRangeLong = 0x3b482ae0;
     struct Pair {
