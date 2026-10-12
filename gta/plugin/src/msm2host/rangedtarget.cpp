@@ -67,6 +67,7 @@ struct RtActor {
     alignas(16) uint8_t xf[0x100]{};    // rows (right, up, forward, position), +0x40 local bounds centre, +0x4c radius factor, +0x5f, +0x70 scale
     alignas(16) uint8_t td[0x400]{}, body[0x100]{}, loc[0x100]{}, joint[0x100]{}, wam[0x400]{}, health[0x400]{}, mover[0x800]{}, hitReact[0x400]{};
     uint32_t handle = 0;
+    int entity = 0;      // the GTA ped (0: the hero)
     uint64_t seen = 0;   // the update that last listed it
     bool hero = false;
     std::unordered_map<uint32_t, uint8_t*> comps;
@@ -74,6 +75,12 @@ struct RtActor {
 
 struct HostRangedTarget::Impl final : rt::Engine {
     explicit Impl(const msm2::assets::Archives& archives) : selection(rt::LoadSelection(archives)) {
+        // SharedHeroConfig's HeroMoverConfig (0x107dbf0): the collider's default sweep radius is its DefaultBodySize.BodyRadius x 0.75.
+        const msm2::assets::Config mover = msm2::assets::LoadConfig(archives, "configs/heromoverconfig_firsthero/heromoverconfig_firsthero.config");
+        const msm2::assets::ConfigNode* size = mover.content.find("DefaultBodySize");
+        const msm2::assets::ConfigNode* radius = size ? size->find("BodyRadius") : nullptr;
+        if (!radius) throw std::runtime_error("ranged target: HeroMoverConfig without DefaultBodySize.BodyRadius");
+        put<float>(moverConfig, 0x70, radius->f32());
         userConfig.assign(0xd0 + selection.bytes.size(), 0);
         std::memcpy(userConfig.data() + 0xd0, selection.bytes.data(), selection.bytes.size());
         reset();
@@ -121,6 +128,9 @@ struct HostRangedTarget::Impl final : rt::Engine {
         put<uint64_t>(c, 0x1a0, uint64_t(opaque + 0x60));  // the finisher object
         put<uint64_t>(c, 0x1a8, uint64_t(input));
         put<uint64_t>(aim.data(), 0x48, uint64_t(c));
+        put<uint64_t>(collider.data(), 0x48, uint64_t(c));
+        jobs.clear(), groupClear.reset();
+        nextJob = 1;
         uint8_t* p = processor.data();
         put<uint64_t>(p, 0x48, 0);
         rt::InitProcessor(p, c, *this);
@@ -166,6 +176,7 @@ struct HostRangedTarget::Impl final : rt::Engine {
             h = newActor(f->heroHandle, 0.88f);
             h->hero = true;
             put<uint64_t>(processor.data(), 0x10, uint64_t(h->raw));
+            put<uint64_t>(collider.data(), 0x10, uint64_t(h->raw));
         }
         h->seen = updates;
         placeTransform(*h, f->hero);
@@ -196,6 +207,7 @@ struct HostRangedTarget::Impl final : rt::Engine {
                 a = it->second.get();
             }
             a->seen = updates;
+            a->entity = p.entity;
             placeTransform(*a, p.m);
             put<float>(a->xf, 0x44, p.boundsY);
             a->health[0x50] = p.dead;
@@ -250,69 +262,94 @@ struct HostRangedTarget::Impl final : rt::Engine {
         }
     }
 
-    // ---- the collider: STAND-IN for the ray jobs (0x10d3d60, 0x10d2f80) and the resolver (0x10d26e0): the bytes the processor reads from a slot, one frame after its request
-    // (the request flags of this frame's slots move from +4 to +8 and the results are for them). Which fields are the host's:
-    //   +0x95 / +0xb5 / +0xd5 / +0xf5 (request bits 1 / 2 / 4 / 8): MSM2 sweeps from the hero's frame to the target at four heights; here a ray from the hero 0.6 / 1.2 / 1.7 / 2.2 m
-    //   above its feet to the target's bounds centre (the heights are the offsets 0x10d2f80 passes, the sweep itself is not ported), true when it is clear;
-    //   +0x75 (bit 0x2000): the direct line from the camera to the target, a ray from the camera to the bounds centre;
-    //   +0x115 (bit 0x10) and +0x135 (bit 0x20): rays from the hero's chest to the target;
-    //   +0x140 / +0x250 (bits 0x40 / 0x80): the view sweeps' per-location masks, bit 0 (the one location) when the line from the camera is clear;
-    //   +0x55c (bit 0x8000): the skin-visible fraction, 1 when the camera's line is clear, else 0.
-    // The slot stamps, the handle map and the free list are the host's; a slot unused for three updates is freed.
+    // ---- the collider: MSM2's passes over the host's world (port/rangedtarget/collider.cpp). At the end of an update the collider's batch 0x10d1ce0 (the cached frame
+    // 0x10d7950, the first issue pass 0x10d2f80) and its job 0x10d76e0 (the second pass 0x10d3d60) issue the checks of the slots requested this frame; the resolver's batch
+    // 0x10d26e0 at the start of the next update turns them into the bytes the processor reads (request bits 1 / 2 / 4 / 8 -> +0x95 / +0xb5 / +0xd5 / +0xf5, 0x10 -> +0x115,
+    // 0x20 -> +0x135, 0x2000 -> +0x75). The host's own, each a STAND-IN:
+    //   - a job is a World sweep or ray run when it is issued (MSM2's run after the frame); the CollRequest presets (3, 1, 10) and the collider's filter are the World's
+    //     (map collision and vehicle boxes), so no job hits an actor (CollHitActor 0: a hit counts as clear only beyond the target, 0x10d6a70);
+    //   - the swing collider's frame (0xf2ad20) is the hero's transform (its three shifted modes need the macro state, which is not hosted: MacroBits false);
+    //   - the head joint of the camera's line is GTA's head bone (World::pedBone igLoc_head), the bounds centre without one;
+    //   - the joint groups (request bits 0x40 / 0x80: 0x10d46a0 and its sweeps per joint are not ported): the masks +0x140 / +0x250 get bit 0 (the one location) when a
+    //     ray from the camera to the target's bounds centre is clear;
+    //   - the visible fraction +0x55c (bit 0x8000) stays 0: the peds' transforms are of kind 1 (+0x5f, the ports' "no joints" path), which MSM2 does not ask the camera for;
+    //   - the slot allocator and the handle map are the host's; a slot not requested for three updates is freed.
+    struct Job {
+        bool hit = false;
+        Vec3 pos{};
+    };
+    std::unordered_map<uint32_t, Job> jobs;  // by job handle, from their issue to the next resolve
+    uint32_t nextJob = 1;
+    uint64_t usedBits[2]{};                  // the allocator's bitmap as 0x10d26e0 reads it (bit 63 of a word its first slot)
+    std::bitset<0x80> groupClear;            // the joint groups' answer of each slot, from its issue
+    alignas(16) uint8_t moverConfig[0x80]{}; // HeroMoverConfig: DefaultBodySize.BodyRadius at +0x70 (the install's)
+
     bool clear(const Vec3& a, const Vec3& b) const {
         if (!f->world) return true;
         RayHit hit{};
         return !f->world->ray(a, b, hit);
     }
-    void colliderUpdate() {
+    Vec3 boundsCentre(const RtActor& a) const { return get<Vec3>(a.joint, 0xc + 0x30); }
+    uint32_t issue(bool hit, const Vec3& at) {
+        const uint32_t handle = nextJob;
+        nextJob = nextJob == 0xffffffffu ? 1 : nextJob + 1;
+        jobs[handle] = {hit, at};
+        return handle;
+    }
+    void resolveCollider() {
         uint8_t* c = collider.data();
-        const Vec3 heroPos = pos(f->hero), cam = pos(f->camera);
+        usedBits[0] = usedBits[1] = 0;
+        for (size_t k = 0; k < 0x80; ++k)
+            if (slotUsed[k]) usedBits[k >> 6] |= 0x8000000000000000ull >> (k & 63);
+        put<uint64_t>(c, 0x2bad0, uint64_t(usedBits));
+        put<int32_t>(c, 0x2bae0, 0x7f);
+        rt::ResolveColliderSlots(c, *this);
+        jobs.clear();
+        for (size_t k = 0; k < 0x80; ++k) {
+            if (!slotUsed[k]) continue;
+            uint8_t* S = c + 0x58 + k * kSlot;
+            const uint32_t flags = get<uint32_t>(S, 8);
+            if (flags & 0x40) put<uint64_t>(S, 0x140, groupClear[k] ? 1u : 0u);
+            if (flags & 0x80) put<uint64_t>(S, 0x250, groupClear[k] ? 1u : 0u);
+            if (uint32_t(colliderFrame) - get<uint32_t>(S, 0) > 3) {  // stale: freed
+                colMap.erase(get<uint32_t>(S, 0xc));
+                slotUsed.reset(k);
+                std::memset(S, 0, kSlot);
+            }
+        }
+    }
+    void issueCollider() {
+        uint8_t* c = collider.data();
+        c[0x2bbe8] ^= 1;  // 0x10d1ce0
+        rt::UpdateColliderFrame(c, *this);
+        // the joint groups' bits stay with the host (above)
+        const Vec3 cam = pos(f->camera);
+        uint32_t groups[0x80] = {};
         for (size_t k = 0; k < 0x80; ++k) {
             uint8_t* S = c + 0x58 + k * kSlot;
-            const uint32_t handle = get<uint32_t>(S, 0xc);
-            if (!handle) continue;
-            const uint32_t stamp = get<uint32_t>(S, 0);
-            if (stamp != uint32_t(colliderFrame)) {
-                if (uint32_t(colliderFrame) - stamp > 2) {  // stale: freed
-                    colMap.erase(handle);
-                    slotUsed.reset(k);
-                    std::memset(S, 0, kSlot);
-                }
-                continue;
-            }
-            const uint32_t flags = get<uint32_t>(S, 4);
-            put<uint32_t>(S, 8, flags);
-            put<uint32_t>(S, 4, 0);
-            for (size_t off : {0x75, 0x95, 0xb5, 0xd5, 0xf5, 0x115, 0x135}) S[off] = 0;
-            put<uint64_t>(S, 0x140, 0), put<uint64_t>(S, 0x250, 0), put<float>(S, 0x55c, 0.0f);
-            const auto it = actors.find(handle);
-            if (it == actors.end()) continue;
-            const RtActor& t = *it->second;
-            const Vec3 target = get<Vec3>(t.joint, 0xc + 0x30);
-            const float heights[4] = {0.6f, 1.2f, 1.7f, 2.2f};
-            const size_t sweepByte[4] = {0x95, 0xb5, 0xd5, 0xf5};
-            for (int i = 0; i < 4; ++i)
-                if (flags & (1u << i)) S[sweepByte[i]] = clear({heroPos.x, heroPos.y + heights[i], heroPos.z}, target);
-            const bool camClear = clear(cam, target);
-            if (flags & 0x10) S[0x115] = clear({heroPos.x, heroPos.y + 1.2f, heroPos.z}, target);
-            if (flags & 0x20) S[0x135] = clear({heroPos.x, heroPos.y + 1.2f, heroPos.z}, target);
-            if (flags & 0x2000) S[0x75] = camClear;
-            if (flags & 0x40) put<uint64_t>(S, 0x140, camClear ? 1u : 0u);
-            if (flags & 0x80) put<uint64_t>(S, 0x250, camClear ? 1u : 0u);
-            if (flags & 0x8000) put<float>(S, 0x55c, camClear ? 1.0f : 0.0f);
+            if (!slotUsed[k] || get<uint32_t>(S, 0) != uint32_t(colliderFrame)) continue;
+            groups[k] = get<uint32_t>(S, 4) & 0xc0;
+            if (!groups[k]) continue;
+            put<uint32_t>(S, 4, get<uint32_t>(S, 4) & ~0xc0u);
+            const auto it = actors.find(get<uint32_t>(S, 0xc));
+            groupClear[k] = it != actors.end() && clear(cam, boundsCentre(*it->second));
         }
+        rt::IssueDirectPaths(c, *this);
+        rt::IssueCameraChecks(c, *this);
+        for (size_t k = 0; k < 0x80; ++k)
+            if (groups[k]) put<uint32_t>(c, 0x58 + k * kSlot + 4, get<uint32_t>(c, 0x58 + k * kSlot + 4) | groups[k]);
     }
 
     void update() {
         now = f->now, inputNow = f->inputNow, dt = f->dt;
         ++colliderFrame;
-        put<uint32_t>(collider.data(), 0x2b54c, uint32_t(colliderFrame));
         put<uint64_t>(cache.data(), 0xf8, uint64_t(f->mover));
         syncActors();
         buildCamera();
+        resolveCollider();  // the resolver's batch A: the last update's checks, and the frame counter
         if (processor[0x9fda] & 8) rt::Occlusion(processor.data(), *this);  // the processor's batch A 0x10d83b0, gated on the pipeline's bit: the previous frame's query list
         rt::AimUpdate(aim.data(), dt, *this);
-        colliderUpdate();
+        issueCollider();
     }
 
     // ---- rt::Engine: actors and components
@@ -435,6 +472,49 @@ struct HostRangedTarget::Impl final : rt::Engine {
     float StateTime(uint64_t) override { return 0.0f; }
     double GameClock() override { return now; }
     const uint8_t* DefaultTransform() override { return identity; }
+    // ---- rt::Engine: the collider's passes (the STAND-INs are listed at resolveCollider)
+    uint32_t FrameCounter() override { return uint32_t(colliderFrame); }
+    const uint8_t* MoverConfigOf(uint64_t) override { return moverConfig; }
+    const uint8_t* SwingFrame(uint64_t) override { return hero()->xf; }
+    uint32_t IssueSweep(uint64_t, const Vec3& a, const Vec3& b, float radius) override {
+        RayHit hit{};
+        const bool h = f->world && f->world->sweep(a, b, radius, hit);
+        return issue(h, hit.pos);
+    }
+    uint32_t IssueRay(uint64_t, const Vec3& a, const Vec3& b) override {
+        RayHit hit{};
+        const bool h = f->world && f->world->ray(a, b, hit);
+        return issue(h, hit.pos);
+    }
+    uint64_t CollResult(const uint8_t* at) override {
+        const auto it = jobs.find(get<uint32_t>(at, 0));
+        return it != jobs.end() && it->second.hit ? uint64_t(&it->second) : 0;
+    }
+    int32_t CollHitCount(uint64_t) override { return 1; }
+    uint64_t CollHitActor(uint64_t, uint32_t) override { return 0; }
+    Vec3 CollHitPosition(uint64_t result, uint32_t) override { return reinterpret_cast<const Job*>(result)->pos; }
+    bool RequestIgnores(uint64_t, uint32_t) override { return false; }
+    void RequestIgnore(uint64_t, uint32_t) override {}
+    void RequestUnignore(uint64_t, uint32_t) override {}
+    uint32_t ActorEntityId(uint64_t) override { return 0; }
+    int32_t JointOfKind(uint64_t, int32_t) override { return 0; }  // the ped's one joint record
+    Vec3 JointPosition(const uint8_t* record) override {
+        for (auto& [h, a] : actors) {
+            if (a->joint != record) continue;
+            Vec3 head;
+            static const uint32_t kHead = msm2::assets::NameHash("igLoc_head");
+            if (f->world && a->entity && f->world->pedBone(a->entity, kHead, &head)) return head;
+        }
+        return get<Vec3>(record, 0xc + 0x30);
+    }
+    bool JointLive(uint64_t, uint32_t) override { return true; }
+    bool QueueVisibility(const uint8_t*, const uint8_t*) override { return true; }
+    bool VisibleSamples(const uint8_t*, const uint8_t* xf, uint32_t* visible, uint32_t* total) override {
+        *visible = 0, *total = 1;
+        for (auto& [h, a] : actors)
+            if (a->xf == xf) *visible = clear(pos(f->camera), boundsCentre(*a));
+        return true;
+    }
     uint32_t InputProbe(uint64_t, bool) override { return 0; }  // no locked target
     float MoverVelocity(uint64_t, Vec3* out) override {
         const Vec3 v = f ? f->moverVelocity : Vec3{};
