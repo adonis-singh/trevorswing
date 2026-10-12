@@ -479,3 +479,24 @@ round; the rest (the long replays) were still running when this was queued.
 Next round: the attack tags' target the worker found missing (HeroStateMeleeBase vf24 passes the move's target to
 0xfbb590: kHitDirection never set, kRange always Short, DodgeUnder without a clip), and the 26 clip event types that
 ported code asks for and gets "no event".
+
+## Round two (2026-10-13): the attack tags' target, the user's facing, the clip events ported code asks for
+
+Rebased on main cae7f1701. No game, no bake; the shared `data/anim/graph` untouched (tests on a scratch graph directory). Everything
+through `tools/capped.sh`, `ulimit -c 0`, niced; the recordings were read by scripts one at a time, no replay of the test set.
+Marks as in round one; **[take]** = read from an MSM2 recording, **[gta]** = read from a GTA session of the host.
+
+### R2.0 Short version
+
+1. **The attack tags get their target** (0x1247b30 -> 0xfbb590): `MeleeSyncedEngine::UserTarget` takes the move's target (state +0x13c), the host
+   passes its WAM actor. `kRange`, `kHitDirection` and `kMeleeTarget` are now MSM2's.
+2. **A second cause, found by the offline proof: the host's `HeroWAMUser::facing` was never initialized.** MSM2's activation 0xfb8700 sets
+   +0xe0 to the actor's forward; the host left it zero, the per-frame update only turns the vector (a zero vector stays zero), and the attack
+   tags' `kDirection` was therefore **always West**. Three GTA sessions of tonight show it: Combo_Ground_1 played the *left* intro
+   (`aggro_melee_intro_lft_spinleftkick`) in every one of 609 rows, never the forward one. Fixed in `HostWam::reset` (one line).
+3. With both, the host picks MSM2's own clip in every case I could take from a recording: dev/thin-1's Combo_Ground_1 at 4.06 m behind-right
+   (impact 0.6702 s), at 3.21 m behind-left (0.6000 s), at 0.89 m in front (0.3021 s), Combo_Ground_2 at 6.05 m (0.3333 s) and at 1.02 m
+   (0.3000 s). DodgeUnder has its clip (1.5667 s, front or back by the side) and BackAttack its long clip beyond 2.5 m.
+4. **Clip events**: the graph file now says which payload types it carries and which the clips have besides (TSAG0006). A reader that asks for
+   a type the data dropped unseen gets an exception instead of "no event". Seven of the eight types of the brief are carried now;
+   `FinalizeMotionEvent` is not, on purpose: with it the hosted wall run reaches its root motion 0x425ee0, which the host does not have.
