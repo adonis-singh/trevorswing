@@ -29,7 +29,7 @@ def main() -> None:
     ap.add_argument("--gap", type=float, default=0.9, help="seconds between X presses")
     ap.add_argument("--survive", action="store_true", help="one_hit 0: the peds survive hits, as MSM2's enemies do")
     ap.add_argument("--vehicle", help="a vehicle model spawned across his path 3 m ahead (the hero's strike throws it)")
-    ap.add_argument("--button", default="X", help="the button pressed (X the melee, RB the web shooter)")
+    ap.add_argument("--button", default="X", help="the button pressed (X the melee, RB the web shooter; WHIP: Y held with RB pressed 0.9 s in)")
     ap.add_argument("--dist", type=float, default=1.6, help="metres from Trevor to the peds")
     ap.add_argument("--side", type=float, default=0.0, help="metres the peds stand to Trevor's right of straight ahead")
     ap.add_argument("--hold", type=float, default=0.08, help="seconds each press is held")
@@ -102,8 +102,17 @@ def main() -> None:
             time.sleep(0.12)
             g.send("pad off")
             time.sleep(a.jump)
-        g.send(f"pad buttons={a.button}")
-        time.sleep(a.hold)
+        if a.button == "WHIP":
+            # the Web Whip as harness/fight.py's step: Y held through the line fire, RB pressed while the line is out
+            g.send("pad buttons=Y")
+            time.sleep(0.9)
+            g.send("pad buttons=Y,RB")
+            time.sleep(0.4)
+            g.send("pad buttons=Y")
+            time.sleep(0.3)
+        else:
+            g.send(f"pad buttons={a.button}")
+            time.sleep(a.hold)
         g.send("pad off")
         end = time.time() + a.gap
         while time.time() < end:
