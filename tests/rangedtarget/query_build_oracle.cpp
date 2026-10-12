@@ -236,7 +236,7 @@ int main(int argc, char** argv) {
     }
     for (auto& b : w.body) {
       for (size_t o2 = 0; o2 < sizeof b; o2 += 8) put<uint64_t>(b + o2, r.next());
-      put<uint32_t>(b + 0x58, r.u(7));
+      put<uint32_t>(b + 0x58, r.chance(6) ? 40 + r.u(80) : r.u(7));  // now and then a body so large that the query list reaches its cap of 0xc0
     }
     for (int k = 0; k < kLocs; ++k) {
       uint8_t* l = w.loc[k];
