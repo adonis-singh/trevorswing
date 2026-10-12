@@ -116,22 +116,39 @@ void ModelChecks() {
         }
         Check(atHalf < 0.3f && end == 1.0f, "a cancel event on the component's channel ends it (0.2 at 0.9 s, 1 after the event at 1.0 s)");
     }
+    {  // 0x10b7ac0: a TimeScaleStartEvent whose prius names no channel runs on kHeroMeleeKill (21) while the hero's move kills its target, else on 0
+        for (const bool kills : {true, false}) {
+            FinisherFeel f;
+            f.setKillMove(kills);
+            ClipTimeScaleEvent start = Start(0.5f, FinisherFeel::Params{0.2f, 5.0f, 0.1f, 0.1f, 0.65f, 0.5f, 0, 1});
+            start.killFilter = true;
+            ClipTimeScaleEvent cancel;
+            cancel.cancel = true;
+            cancel.time = 1.0f;
+            cancel.channel = 21;
+            f.setHeroEvents({start, cancel});
+            float end = 0.0f;
+            for (float t = 0; t < 2.0f; t += dt) end = f.frame(true, t, false, 0.0f, dt);
+            Check(kills ? end == 1.0f : end < 0.3f,
+                  kills ? "an unnamed TimeScaleStartEvent in a killing move is on channel 21 (the cancel of 21 ends it)"
+                        : "outside a killing move it stays on channel 0 (the cancel of 21 leaves it)");
+        }
+    }
     {  // the class defaults: tests/wam type_defaults on TimeScaleRampedPrius 0x9fc4bf0 and TimeScaleBasePrius 0x9fc4aa0
         msm2::assets::TimeScaleEventFields none;
         none.priusType = "TimeScaleRampedPrius";
         FinisherFeel::Params p;
-        Check(TimeScaleParamsOf(none, msm2::assets::kTimeScaleStartEvent, &p) && p.scale == 0.0f && p.duration == 0.0f && p.blendIn == 0.15f && p.blendOut == 0.15f &&
-                  p.exponentIn == 0.65f && p.exponentOut == 0.65f && p.units == 0 && p.channel == FinisherFeel::kHeroMeleeKill,
-              "TimeScaleStartEvent, Ramped prius with no fields: the class defaults, channel 21");
-        Check(TimeScaleParamsOf(none, msm2::assets::kAnimCameraTimeScaleStartEvent, &p) && p.channel == 0, "AnimCameraTimeScaleStartEvent: channel 0");
+        Check(TimeScaleParamsOf(none, &p) && p.scale == 0.0f && p.duration == 0.0f && p.blendIn == 0.15f && p.blendOut == 0.15f &&
+                  p.exponentIn == 0.65f && p.exponentOut == 0.65f && p.units == 0 && p.channel == 0,
+              "a Ramped prius with no fields: the class defaults, channel 0");
         none.priusType = "TimeScaleBasePrius";
-        Check(TimeScaleParamsOf(none, msm2::assets::kTimeScaleStartEvent, &p) && p.scale == 1.0f && p.duration == 1.0f && p.blendIn == 0.0f && p.blendOut == 0.0f,
+        Check(TimeScaleParamsOf(none, &p) && p.scale == 1.0f && p.duration == 1.0f && p.blendIn == 0.0f && p.blendOut == 0.0f,
               "Base prius with no fields: TimeScale 1, Duration 1, no blends");
         none.channel = std::string("kBoss");
         none.durationUnits = std::string("kRealWorldTime");
-        Check(TimeScaleParamsOf(none, msm2::assets::kTimeScaleStartEvent, &p) && p.channel == 2 && p.units == 1, "a named channel and units are used as named");
+        Check(TimeScaleParamsOf(none, &p) && p.channel == 2 && p.units == 1, "a named channel and units are used as named");
         none.priusType = "SomethingElse";
-        Check(!TimeScaleParamsOf(none, msm2::assets::kTimeScaleStartEvent, &p), "an unknown prius type is not started");
+        Check(!TimeScaleParamsOf(none, &p), "an unknown prius type is not started");
     }
 }
 
@@ -154,21 +171,21 @@ void InstallEvents(const msm2::assets::Archives& archives) {
     };
     using P = FinisherFeel::Params;
     expect(kDir + "combat/aggro_kill_popup_spinkick_spiderman.animclip",
-           {{0.197f, P{0.05f, 0.3f, 0.5f, 0.5f, 0.5f, 0.15f, 21, 1}}, {1.440f, P{0.05f, 0.3f, 0.5f, 0.5f, 0.5f, 0.15f, 21, 1}}}, "Kill_v11's hero clip: two windows of 0.05");
+           {{0.197f, P{0.05f, 0.3f, 0.5f, 0.5f, 0.5f, 0.15f, 0, 1}}, {1.440f, P{0.05f, 0.3f, 0.5f, 0.5f, 0.5f, 0.15f, 0, 1}}}, "Kill_v11's hero clip: two windows of 0.05");
     expect(kDir + "combat/aggro_kill_hit_webface_headslam_spiderman.animclip",
-           {{1.789f, P{0.2f, 0.4f, 0.4f, 0.1f, 0.65f, 0.5f, 21, 1}}, {3.000f, P{0.2f, 0.5f, 0.4f, 0.1f, 0.65f, 0.5f, 21, 1}}}, "Kill_Heavy_v1's hero clip: 0.2 for 0.4 and 0.5 s");
-    expect(kDir + "aggro_kill_hit_webwhip_spiderman.animclip", {{0.899f, P{0.15f, 0.15f, 0.1f, 0.1f, 0.65f, 0.5f, 21, 1}}}, "Kill_v6's hero clip: 0.15 for 0.15 s");
+           {{1.789f, P{0.2f, 0.4f, 0.4f, 0.1f, 0.65f, 0.5f, 0, 1}}, {3.000f, P{0.2f, 0.5f, 0.4f, 0.1f, 0.65f, 0.5f, 0, 1}}}, "Kill_Heavy_v1's hero clip: 0.2 for 0.4 and 0.5 s");
+    expect(kDir + "aggro_kill_hit_webwhip_spiderman.animclip", {{0.899f, P{0.15f, 0.15f, 0.1f, 0.1f, 0.65f, 0.5f, 0, 1}}}, "Kill_v6's hero clip: 0.15 for 0.15 s");
     for (const char* cam : {"1", "2", "3", "4"})
         expect(kDir + "combat/aggro_kill_v25_camera" + cam + ".animclip",
                {{0.833f, P{0.5f, 0.066f, 0.01f, 0.066f, 0.65f, 0.65f, 0, 0}}, {1.900f, P{0.25f, 0.1f, 0.01f, 0.066f, 0.65f, 0.65f, 0, 0}}},
                std::string("Kill_v25's camera") + cam + ": the absent exponents are the class default 0.65, channel 0, kGameTime");
-    expect(kDir + "aggro_melee_killhit_webkick_cam1.animclip", {{0.192f, P{0.25f, 0.05f, 0.1f, 0.1f, 0.65f, 0.5f, 21, 0}}},
-           "Kill_Air_To_Ground_v1's camera1: a TimeScaleStartEvent on a camera clip, channel 21");
-    expect(kDir + "combat/kill_v23_spiderman_cam1.animclip", {{1.560f, P{0.09f, 0.04f, 0.0f, 0.0f, 0.65f, 0.65f, 21, 0}}},
+    expect(kDir + "aggro_melee_killhit_webkick_cam1.animclip", {{0.192f, P{0.25f, 0.05f, 0.1f, 0.1f, 0.65f, 0.5f, 0, 0}}},
+           "Kill_Air_To_Ground_v1's camera1: a TimeScaleStartEvent on a camera clip");
+    expect(kDir + "combat/kill_v23_spiderman_cam1.animclip", {{1.560f, P{0.09f, 0.04f, 0.0f, 0.0f, 0.65f, 0.65f, 0, 0}}},
            "Kill_v23's camera1: a TimeScaleBasePrius (TimeScale 0.09, Duration 0.04)");
     expect(kDir + "combat/aggro_kill_launch_slam_spiderman.animclip", {}, "Kill_v13's hero clip has none");
     expect(kDir + "combat/kill_v23_spiderman.animclip", {}, "Kill_v23's hero clip has none");
-    expect(kDir + "combat/aggro_melee_combo_e_finisher_dropkick_spiderman.animclip", {{0.357f, P{0.2f, 0.4f, 0.4f, 0.1f, 0.65f, 0.5f, 21, 1}}},
+    expect(kDir + "combat/aggro_melee_combo_e_finisher_dropkick_spiderman.animclip", {{0.357f, P{0.2f, 0.4f, 0.4f, 0.1f, 0.65f, 0.5f, 0, 1}}},
            "the combo ender's hero clip (an ordinary melee clip): 0.2 for 0.4 s");
 }
 
@@ -197,6 +214,7 @@ void TakeComponents(const std::string& recordings) {
     // step: a transition lands one frame early or late now and then (the take's own clock noise is +-0.5 ms a frame). Each frame is therefore checked
     // against the take's frame and its two neighbours.
     FinisherFeel feel;
+    feel.setKillMove(true);  // the takes' moves kill their targets (KillsTarget)
     size_t frames = 0, exact = 0, slowed = 0, late = 0;
     float worst = 0;
     uint64_t worstFrame = 0;
@@ -290,6 +308,7 @@ void TakeMove(const std::string& recordings, const msm2::assets::Archives& archi
     const std::vector<uint8_t> heroAsset = archives.Extract(heroPath);
     const float heroDuration = msm2::assets::ClipDuration(msm2::assets::Dat1(heroAsset));
     FinisherFeel feel;
+    feel.setKillMove(true);  // the takes' moves kill their targets (KillsTarget)
     feel.setHeroEvents(ClipTimeScaleEventsOf(heroAsset));
     float cameraDuration = 0.0f;
     std::string cameraPath = "none";

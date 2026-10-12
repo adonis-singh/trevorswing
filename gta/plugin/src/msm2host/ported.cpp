@@ -840,6 +840,7 @@ public:
                 feel_->setHeroEvents({});
             }
             const float heroTime = heroClip ? heroClip->duration * heroClip->phase : 0.0f;
+            feel_->setKillMove(heroClip != nullptr && wam_->moveKills());
             // dt: the real frame time (stepped above); the camera clip's clock is the scaled game time (animCam_.clipTime()).
             threats_->setExternalTimeScale(feel_->frame(heroClip != nullptr, heroTime, animCam_.active(), animCam_.clipTime(), dt));
         }

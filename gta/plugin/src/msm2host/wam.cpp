@@ -1437,6 +1437,11 @@ void HostWam::deliverDamage() {
 
 void HostWam::endMove() { ml::EndMove(mgr_, *melee_); }
 
+bool HostWam::moveKills() const {
+    const wam::WamMove* m = wam::MoveOf(*sys_, mgr_.move);
+    return m && ml::Move{reinterpret_cast<const uint8_t*>(m)}.damage()[ml::kDpKillsTarget] != 0;
+}
+
 uint32_t HostWam::stateType(uint32_t handle) {
     const wam::WamMove* m = move(handle);
     if (!m) throw std::logic_error("HostWam: the state type of a stale move");

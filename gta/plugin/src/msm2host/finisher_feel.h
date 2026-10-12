@@ -11,11 +11,13 @@
 // EXACT (oracle-checked): the component's state machine and request, the system's request / set / resolve and the global scale's MoveTowards
 // (timescale_oracle 1M cases; timescale_replay on dev/finisher-feel-1: 138 component frames and 4356 resolves). The events' numbers and times are the
 // install's; tests/host/finisher_feel_host.cpp replays Kill_v11, Kill_Heavy_v1, Kill_v6 and Kill_v25 through this class against the takes' global scale.
+// THE CHANNEL OF AN EVENT THAT NAMES NONE is MSM2's rule, read from the exe: the melee system filters every TimeScaleStartEvent before the time scale
+// system sees it (0x10b7ac0, registered by 0xc40cf0): when the prius' Channel is 0 and the event's actor is the hero or a Camera actor, and the hero's
+// current WAM move kills its target (the move's WAMDamageProperties.KillsTarget, 0x10b7090: [move +0x194] with the move's own copy, else [def +0x2c4]) or
+// a stealth takedown runs (HeroStealthAttackManager +0x15a0 bit 0: not hosted), the Channel becomes 21 (kHeroMeleeKill); otherwise it stays 0
+// (kHeroMelee). The takes agree: Kill_v6, Kill_Heavy_v1, Kill_v11 (hero clips) and Kill_Air_To_Ground_v1 (camera clip) on 21. The filter is on
+// TimeScaleStartEvent only: an AnimCameraTimeScaleStartEvent keeps its prius' channel (Kill_v25: 0). A named channel is used as named.
 // STAND-INS, each named with what would settle it:
-//  - THE CHANNEL OF AN EVENT THAT NAMES NONE. A TimeScaleStartEvent runs on kHeroMeleeKill (21) whichever clip carries it (the takes: Kill_v6, Kill_Heavy_v1,
-//    Kill_v11 on their hero clips, Kill_Air_To_Ground_v1 on its camera clip), an AnimCameraTimeScaleStartEvent on 0 (Kill_v25), while both prius classes default
-//    to 0 (tests/wam type_defaults on TimeScaleRampedPrius 0x9fc4bf0): something in the TimeScaleStartEvent class or the handler 0x2daf370 writes 21, not read.
-//    A named channel (50 events in the install) is used as named.
 //  - TimeScaleBasePrius runs as a Ramped component with blends of 0 (the exe's TimeScaleBase update was not read; the Base class defaults are TimeScale 1,
 //    Duration 1, 0x9fc4aa0). DurationUnits kAnimTime (the hero actor's anim scale, ActorScale) runs as game time: the host has no actor scale to give.
 //  - TimeScaleCancelEvent ends the running components of its channel with the component's release (scale 1 requested once); the handler 0x2daf360 was not read.
@@ -57,6 +59,7 @@ struct ClipTimeScaleEvent {
     bool cancel = false;     // a TimeScaleCancelEvent
     float time = 0.0f;       // seconds on the clock of the clip that carries it: time / 65535 * the clip's duration
     TimeScaleParams params;  // a start event's component
+    bool killFilter = false; // a TimeScaleStartEvent whose prius names no channel: 0x10b7ac0 moves it to kHeroMeleeKill in a killing move
     uint32_t channel = 0;    // a cancel event's
 };
 
@@ -93,6 +96,8 @@ public:
     // nothing and rearms its track), then the components of the frame, then the system's resolve. `heroTime`, `cameraTime`: the clips' times in
     // seconds; `realDt`: the frame's unscaled time. Returns the global scale to apply.
     float frame(bool heroPlaying, float heroTime, bool cameraPlaying, float cameraTime, float realDt);
+    // The hero's current WAM move kills its target (0x10b7090's test): an unnamed TimeScaleStartEvent fired from now on runs on kHeroMeleeKill.
+    void setKillMove(bool kills) { killMove_ = kills; }
 
     float scale() const { return sys_.at<float>(msm2::timescale::System::kGlobal); }
     void reset() {
@@ -107,6 +112,7 @@ private:
         alignas(16) msm2::timescale::Ramped r;
         bool done = false;
     };
+    bool killMove_ = false;
     struct Track {
         std::vector<ClipTimeScaleEvent> events;
         std::vector<bool> fired;
@@ -189,8 +195,10 @@ inline void FinisherFeel::setCameraEvents(std::vector<ClipTimeScaleEvent> events
 inline bool FinisherFeel::heroTrackEmpty() const { return hero_.events.empty(); }
 
 inline void FinisherFeel::fire(const ClipTimeScaleEvent& e) {
-    if (e.cancel) cancel(e.channel);
-    else start(e.params);
+    if (e.cancel) return cancel(e.channel);
+    Params p = e.params;
+    if (e.killFilter && killMove_) p.channel = kHeroMeleeKill;
+    start(p);
 }
 
 inline void FinisherFeel::tick(Track& t, bool playing, float time) {
@@ -254,9 +262,8 @@ inline int32_t TimeScaleUnitsOf(const msm2::assets::EventEnum& e) {
 
 // The component an event's prius makes, with the class defaults for the fields the clip leaves out (the exe's own default images, tests/wam type_defaults on
 // the type: TimeScaleRampedPrius 0x9fc4bf0 has TimeScale 0, Duration 0, units 0, Channel 0, BlendIn/Out 0.15, exponents 0.65 / 0.65; TimeScaleBasePrius 0x9fc4aa0
-// has TimeScale 1, Duration 1, units 0, Channel 0 and no blends). A TimeScaleStartEvent that names no channel runs on kHeroMeleeKill (see the header). False
-// for a prius type that is neither.
-inline bool TimeScaleParamsOf(const msm2::assets::TimeScaleEventFields& f, uint32_t eventType, FinisherFeel::Params* out) {
+// has TimeScale 1, Duration 1, units 0, Channel 0 and no blends). False for a prius type that is neither.
+inline bool TimeScaleParamsOf(const msm2::assets::TimeScaleEventFields& f, FinisherFeel::Params* out) {
     if (!f.priusType) return false;
     FinisherFeel::Params p;
     if (*f.priusType == "TimeScaleRampedPrius") {
@@ -273,7 +280,6 @@ inline bool TimeScaleParamsOf(const msm2::assets::TimeScaleEventFields& f, uint3
     if (f.blendOutDuration) p.blendOut = *f.blendOutDuration;
     if (f.blendOutExponent) p.exponentOut = *f.blendOutExponent;
     if (f.channel) p.channel = TimeScaleChannelOf(*f.channel);
-    else if (eventType == msm2::assets::kTimeScaleStartEvent) p.channel = FinisherFeel::kHeroMeleeKill;
     if (f.durationUnits) p.units = TimeScaleUnitsOf(*f.durationUnits);
     *out = p;
     return true;
@@ -295,7 +301,8 @@ inline std::vector<ClipTimeScaleEvent> ClipTimeScaleEventsOf(std::span<const uin
             c.channel = f->channel ? TimeScaleChannelOf(*f->channel) : 0;  // the class default
         } else {
             if (f->isEnabled && !*f->isEnabled) continue;
-            if (!TimeScaleParamsOf(*f, e.type, &c.params)) continue;
+            if (!TimeScaleParamsOf(*f, &c.params)) continue;
+            c.killFilter = e.type == msm2::assets::kTimeScaleStartEvent && c.params.channel == 0;
         }
         out.push_back(c);
     }
