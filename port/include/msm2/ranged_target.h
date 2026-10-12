@@ -85,6 +85,7 @@ struct PickGlobals {
   int32_t overrideModeA = 0;       // 0xb223088: replaces the pick mode +0xd7f8 + 4 type of that type when nonzero
   int32_t overrideModeB = 0;       // 0xb22308c: replaces +0xd82c + 4 type
   uint8_t stickTurnEnabled = 0;    // 0xb222651: the class flag of the stick turn 0x10d9780 (0 in the image)
+  float reachGate = 0.1f;          // 0x99e7900: the collider slot's +0x55c is compared with it by stage 5
   uint32_t holdGate = 0;           // 0xae9ac90: a counter stage 1b tests above zero (0 in the image)
 };
 
@@ -178,6 +179,20 @@ struct Engine {
   virtual double ActorClock(uint64_t /*actor*/) { Unanswered(); }                         // 0x28a5340: the actor's own clock
   // ---- the view (0x10e5140)
   virtual float NamedFloat(uint64_t /*holder*/, uint32_t /*hash*/) { Unanswered(); }  // 0x348a6b0's two lookups (0x1429e1050 / 0x1429de7d0) in [[holder + 0x50]]: the value of that name, 0 without
+  // ---- stage 5 (0x10e6730 / 0x10e8cf0)
+  virtual void TargetingTick(uint64_t /*object*/) { Unanswered(); }                        // 0x115c120(object, 0), then vf 0x210 of what it returns (when nonzero)
+  virtual bool ComponentReadyA(uint64_t /*component*/, uint32_t /*count*/) { Unanswered(); }  // 0xc37c20
+  virtual bool ComponentActive(uint64_t /*component*/, bool /*flag*/) { Unanswered(); }    // 0xc370a0(component, flag) != 0
+  virtual bool ComponentReadyB(uint64_t /*component*/, uint32_t /*count*/) { Unanswered(); }  // 0xafe070
+  virtual bool ComponentReach(uint64_t /*component*/, const Vec3& /*from*/, float /*radius*/) { Unanswered(); }  // 0x160b270(component, &from, radius)
+  virtual bool JointValid(uint64_t /*targetData*/, uint32_t /*index*/) { Unanswered(); }   // 0x36a8b30
+  virtual uint64_t LocationOf(uint64_t /*body*/, uint32_t /*index*/) { Unanswered(); }     // [0x3964480(body, index) + 8]: the location object (vf 8 is its kind)
+  virtual uint64_t ComponentQword(uint64_t /*component*/, uint32_t /*offset*/) { Unanswered(); }  // the u64 at component + offset
+  virtual const uint8_t* ComponentData(uint64_t /*component*/, uint32_t /*offset*/) { Unanswered(); }  // component + offset (0xd0 bytes are copied from it)
+  virtual uint32_t LocationKind(uint64_t /*location*/) { Unanswered(); }                   // vf 8: the hash of the location's kind
+  virtual int32_t JointOfSlot(uint64_t /*targetData*/, int32_t /*slot*/) { Unanswered(); } // 0x36a8880
+  virtual const uint8_t* JointRecord(uint64_t /*targetData*/, uint8_t /*index*/) { Unanswered(); }  // 0x36a8730(targetData, index, 1): the joint record or null
+  virtual const uint8_t* JointMatrix(const uint8_t* /*transform*/, uint32_t /*joint*/) { Unanswered(); }  // 0x2b15fe0: 0x40 bytes
   virtual PoseEntry TableEntry40() { Unanswered(); }                                  // 0x2ce9b60(0x14c0bd340, out, 40): 12 bytes
 };
 
@@ -338,6 +353,11 @@ void GatherHero(uint8_t* processor, Engine& engine);
 // 0x10e3bd0: stage 3: the move stick: magnitude / angle -> hold timer (+0x9fe0) -> held direction (+0xa008), recent-press bits (+0xa064), the direction to the held target
 // (+0xa04c), the turned directions (+0xa028 stick, +0xa034 hero forward, +0xa040 velocity) and the latched velocity direction (+0xa000 .. +0xa060).
 void StickStage(uint8_t* processor, Engine& engine);
+// 0x10e6730: stage 5 (with 0x10e8cf0): clears the rating tables (+0x22b0), then per candidate the pick types it is valid for (+0x21b0 and candidate +0x2c: the
+// types the hero's mode accepts, filtered by the collider slot, the awareness components, the hero's mode flags, the candidate's TargetData bits and its ranged
+// modifier), then per usable location of its body one query record (+0xa1f4, at most 0xc0) with the location's point, joint, types and score bias, and finally the
+// bias component's rating table for candidates that got records. No collider (cache +0x130): nothing but the clears.
+void QueryStage(uint8_t* processor, Engine& engine);
 // 0x10e5140: stage 4: the camera view (see view.cpp): the tilted up vector (+0xa0e8), the screen-point look direction and its aim point (+0xa0b8 .. +0xa0cc), the hero-side
 // points (+0xa0dc ..), the smoothed view basis (+0xa074 .. +0xa098) and the head clearance (+0xa0b4). Null camera (+0x9eb8): nothing.
 void ViewStage(uint8_t* processor, Engine& engine);
