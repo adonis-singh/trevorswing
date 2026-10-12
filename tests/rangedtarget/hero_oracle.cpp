@@ -213,9 +213,9 @@ struct HeroEngine : rt::Engine {
   uint64_t AimSet(uint64_t aim) override { return ::AimSet(1, reinterpret_cast<const uint8_t*>(aim)); }
   uint64_t AimCurrent(uint64_t aim) override { return AimCur(1, reinterpret_cast<const uint8_t*>(aim)); }
   uint64_t AimActor(uint64_t aim) override { return uint64_t(::AimActor(1, reinterpret_cast<const uint8_t*>(aim), 0)); }
-  uint64_t ButtonsOf(uint64_t tm) override { return uint64_t(Buttons(1, reinterpret_cast<const uint8_t*>(tm))); }
+  uint64_t AbilityLockOf(uint64_t tm) override { return uint64_t(Buttons(1, reinterpret_cast<const uint8_t*>(tm))); }
   uint32_t HeroQueryCount(uint64_t q) override { return Queries(1, reinterpret_cast<const uint8_t*>(q)); }
-  bool ButtonHeld(uint64_t b, uint32_t id) override { return Held(1, reinterpret_cast<const uint8_t*>(b), id); }
+  bool AbilityLocked(uint64_t b, uint32_t id) override { return Held(1, reinterpret_cast<const uint8_t*>(b), id); }
   bool MacroBits(uint64_t m, uint32_t mask) override { return Macro(1, reinterpret_cast<const uint8_t*>(m), mask); }
   bool CameraFlag(uint64_t c) override { return CamFlag(1, reinterpret_cast<const uint8_t*>(c), 0); }
   float CameraFloat(uint64_t c) override { return CamFloat(1, reinterpret_cast<const uint8_t*>(c)); }
