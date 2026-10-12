@@ -865,3 +865,21 @@ cause of the 2-frame residual and the THE HERO stand-in's reading stays open for
 - The event record's `kind` (u16 at +8, values 0..3: TimeScaleStartEvent has 527 kind 1, 134 kind 3, 5 kind 0) and `x` (+14, 0x50) in 0x2938e10 and its
   callers: does kind select the delivery direction / loop behavior? The host ignores both.
 - The ActorScale source for DurationUnits kAnimTime (0x28cc700 on the component 0xba9e3a0) and which actor handle goes into the component's +0x48.
+
+## Lead review of round eleven (2026-10-12, light-compute mode: no game, no merge yet)
+Built finisher_feel_host, clip_events_test and tse_traversal at 9327604c3 (-j 4, niced). Through tools/capped.sh:
+finisher_feel_host PASS (the nine windows of the report's table, Kill_v13 and Kill_v23 at scale 1 with the take's
+camera clips aggro_kill_launch_slam_cam01 and kill_v23_spiderman_cam3), clip_events_test 199,682 checks, 0
+differences. Two lead mutants, both caught by finisher_feel_host: the payload offset read as a u32 again (14 failing
+checks), the event time against 32768 instead of 65535 (16).
+A correction to the lead's own section 16: it read "nothing refers to 0x7c6640" as "a TimeScaleStartEvent on a camera
+clip may not be delivered". The round's evidence (Kill_Air_To_Ground_v1's window comes from its camera clip's
+TimeScaleStartEvent) shows it is delivered; the table row is corrected. An address without a static reference is not
+dead code here (handlers are also reached through tables built at run time).
+Not seen in a game. Waiting with it for the heavy part: the merge (this branch and claude-yankport both change
+anim/graph_data.py clip_events and an event reader: one rebase by hand, then peter.tsag regenerated once: +230 events
+from this fix, +196 markers from the whip's), then live: Kill_v11, Kill_v6, Kill_Heavy_v1, Kill_v25,
+Kill_Air_To_Ground_v1 against the takes' windows, the combo ender's dropkick (0.2 for 0.4 s: install data, no take),
+and whether a move's second window feels early with the hero at real speed (the test's 2-frame residue).
+For IDA (the worker's list): who writes channel 21, the cancel handler 0x2daf360, TimeScaleBase's component, the
+record's kind and +14 word, the actor scale of kAnimTime.
