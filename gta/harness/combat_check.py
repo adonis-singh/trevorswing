@@ -38,6 +38,7 @@ def main() -> None:
     ap.add_argument("--focus", type=float, default=0.0, help="focus added to the hero's bars before the presses (100 a bar; ctl focus)")
     ap.add_argument("--weaken", action="store_true", help="the spawned vehicle's engine health is set to 300 first (it explodes at its landing)")
     ap.add_argument("--jump", type=float, default=0.0, help="jump (A) this many seconds before each press (the air shot)")
+    ap.add_argument("--armed", action="store_true", help="the peds hold a pistol (the Web Whip takes it: Y held on an armed ped)")
     ap.add_argument("--back", action="store_true", help="the peds stand with their backs to Trevor (the stealth takedown's unaware target)")
     ap.add_argument("--shot-gap", type=float, default=0.3, help="seconds between the contact sheet's frames")
     ap.add_argument("--shot-from", type=float, default=0.0, help="seconds after the first press the sheet starts")
@@ -62,6 +63,9 @@ def main() -> None:
         ped = g.send(f"spawn_ped {a.model} {px:.2f} {py:.2f} {z:.2f} {(float(st['heading']) + (0 if a.back else 180)) % 360:.1f}", 60)
         peds.append(g.parse(ped)["ped"])
         if a.back:
+            g.send(f"native TASK_STAND_STILL v i:{peds[-1]} i:30000")
+        if a.armed:
+            g.send(f"native GIVE_WEAPON_TO_PED v i:{peds[-1]} i:453432689 i:100 b:0 b:1")  # WEAPON_PISTOL 0x1B06D571
             g.send(f"native TASK_STAND_STILL v i:{peds[-1]} i:30000")
     veh = None
     if a.vehicle:
