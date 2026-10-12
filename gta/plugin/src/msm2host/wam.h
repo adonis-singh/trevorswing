@@ -192,6 +192,8 @@ public:
         uint32_t driver;
         bool force;
     };
+    // The current move's WAMDamageProperties.KillsTarget (0x10b7090 reads it for the time scale events' channel); false without a move.
+    bool moveKills() const;
     bool takeCameraStart(CameraStart* out) {
         if (!cameraStart_) return false;
         *out = *cameraStart_;

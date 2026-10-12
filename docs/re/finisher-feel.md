@@ -556,3 +556,28 @@ Kill_v23 stay at 1). Two answers to section 16's open points:
   by the event class or the handler (not read).
 The event time is compared with the clock of its own clip (hero clip: scaled game time, which is why the second event of Kill_v11 is 2.12 s after the first in real
 time; camera clip: the same scaled time), the move's first frame at clip time 0.
+
+## 18. The channel of a clip's TimeScaleStartEvent: the melee system's filter 0x10b7ac0 (lead, 2026-10-12) **[exe: IDA / Hex-Rays]**
+
+The time scale system's handler 0x2daf370 does not choose a channel: it creates the component from the event's prius
+as it arrives (`+0x28` Channel must be <= 27 and enabled in the system, the component's +0x48 gets the event's +0x2c).
+The 21 of the takes is written before that by a filter the melee system registers on the event (0xc40cf0:
+`sub_142A3F830(0x14bb51c20, [0x14c142390], 0x10b7ac0)`, and 0x10b7a80 on a second event whose channel is the event's
+own +0x138 field, presumably the cancel):
+- 0x10b7ac0(event): with a prius (+0x140) and the enabled flag (+0x138): if 0x32582c0 answers (a per-event condition on
+  +0x38 / +0x3c against the table 0xba9da60; not read further) the event is disabled; then if
+  0x10b7090(prius Channel, event +0x2c) the prius' Channel becomes **21** (kHeroMeleeKill).
+- 0x10b7090(channel, actor): false unless `channel == 0`; the hero (handle at .data 0x99c92c0) must exist; the event's
+  actor must be the hero or own a `Camera` component (ClassInfo 0xbae3190); then true when the hero's current WAM move
+  (HeroMeleeManager 0xb221b40 +0x118 -> 0xfbe2c0) kills its target: `[move +0x194]` when the move carries its own
+  WAMDamageProperties (`+0x1b8` bit 2) else `[def +0x2c4]`, both `KillsTarget` (WAMDamageProperties +0x5c); or when
+  HeroStealthAttackManager (0xb223640) `+0x15a0` bit 0 is set (a takedown).
+So an unnamed TimeScaleStartEvent of the hero's clip or of his camera's clip runs on kHeroMeleeKill in a killing move
+and on 0 (kHeroMelee) otherwise; a named channel is never touched; AnimCameraTimeScaleStartEvent is a different event
+and is not filtered (Kill_v25's components are on 0). This also shows how a camera clip's TimeScaleStartEvent is
+meant to arrive (the Camera actor is one of the two accepted senders).
+Found with: a byte scan of the image for `mov dword [reg+28h], 15h` (18 places, one in the melee code), Hex-Rays on
+0x10b7ac0 / 0x10b7090 / 0x10b7a80 / 0xc40cf0, `re/ida.sh callers`, and data/re/classinfo.tsv / reflect.tsv for the
+component and field names.
+Host: FinisherFeel fires an unnamed TimeScaleStartEvent on 21 when HostWam::moveKills() (the current move's
+KillsTarget), else on 0. Not hosted: the 0x32582c0 disable, the stealth manager's flag.

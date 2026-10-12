@@ -883,3 +883,13 @@ Kill_Air_To_Ground_v1 against the takes' windows, the combo ender's dropkick (0.
 and whether a move's second window feels early with the hero at real speed (the test's 2-frame residue).
 For IDA (the worker's list): who writes channel 21, the cancel handler 0x2daf360, TimeScaleBase's component, the
 record's kind and +14 word, the actor scale of kAnimTime.
+
+## Lead, after round eleven: the channel rule read from the exe (2026-10-12)
+Stand-in (a) of round eleven is replaced (docs/re/finisher-feel.md section 18): the melee system's filter 0x10b7ac0 /
+0x10b7090 puts an unnamed TimeScaleStartEvent of the hero or of a Camera actor on kHeroMeleeKill when the current
+move's WAMDamageProperties.KillsTarget is set (or a stealth takedown runs), else it stays on 0.
+finisher_feel.h: ClipTimeScaleEvent::killFilter (a TimeScaleStartEvent whose prius names no channel), 
+FinisherFeel::setKillMove; wam.{h,cpp}: HostWam::moveKills(); ported.cpp sets it each frame of a melee move.
+finisher_feel_host PASS with two new checks (a cancel of channel 21 ends the unnamed event's component in a killing
+move and leaves it otherwise); the take replays set the kill move (their moves are kills) and reproduce the same nine
+windows. The install's expectations in the test now state the prius' own channel (0), not 21.
