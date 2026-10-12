@@ -1,6 +1,6 @@
 // Oracle test of port/melee/just_frame.cpp against Spider-Man2.exe (docs/re/just-frame.md): Hero::HeroJustFrameTracker's move start 0xfac120, its update
 // 0xfac310 (the presses' rings and the judgement), its tick 0xfac790 (the timed impact's event, the impact's mark 0xaf8410 and the web strike's condition
-// 0xfc2f60) and its move-ended message 0xfac0a0. The originals run on random tracker images (rings in any state, record times around the clock, NaN and
+// 0xfc2f60) and its AttackFailedEvent handler 0xfac0a0. The originals run on random tracker images (rings in any state, record times around the clock, NaN and
 // infinite times and timers included), moves, impact components and clocks; the engine callees are stubs: the handle resolve 0x29bd7b0, the move 0xfbe2c0,
 // the two input reads 0x1056720 / 0x1056290, the melee config 0x10b7370, the target 0x28a8970, the event post 0x2a3eea0 (with 0x29ba730), the mark 0xaf8410,
 // the conditions 0xfc2f60 / 0xfc36d0, the component lookups 0x29bd860 / 0x29bea20 and the user config 0xfb9dc0 (absent: no suit flash; +0x240 is kept at 0).
@@ -82,7 +82,7 @@ struct OracleEnv final : Env {
   double FrameDt() override { return dt; }
   double TimeScale() override { return scale; }
   bool Pressed(int b) override { return g_pressed[b]; }
-  float SinceRelease(int b) override { return g_since[b]; }
+  float SinceConsumed(int b) override { return g_since[b]; }
   const uint8_t* Move(uint32_t h) override { return h && g_moveOk ? g_move : nullptr; }
   const uint8_t* ImpactComponent() override { return g_impactOk ? g_impact : nullptr; }
   float WindowTime() override { return get<float>(g_cfg, 0x6f4); }
@@ -230,7 +230,7 @@ int main(int argc, char** argv) {
       const int32_t kind = int32_t(r.next() % 9) - 1;
       put<uint32_t>(msg, 0x13c, move), put<int32_t>(msg, 0x138, kind);
       oEnded(x, msg);
-      const bool closed = MoveEnded(p, move, kind);
+      const bool closed = AttackFailed(p, move, kind);
       // 0xfac250: the condition's removal on the target (a move with a target that resolves) and on the hero
       if (closed && g_moveOk) port.clears = (get<int32_t>(g_move, 0x68) > 0 && g_targetOk && g_condOk) + (g_condOk ? 1 : 0);
       k.eq_u32(SameImage(&where), 1, "0xfac0a0 image", uint64_t(i));

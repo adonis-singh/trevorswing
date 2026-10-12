@@ -275,6 +275,14 @@ target_link_libraries(hit_effects_host PRIVATE msm2port tsrec)
 add_test(NAME hit_effects_host COMMAND hit_effects_host ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2 ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam
                              ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_meleeconfig.bin ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc)
 
+# MSM2's timed impact (Hero::HeroJustFrameTracker in HostWam, msm2/just_frame.h) over the press rig: a press inside the window around a move's impact, and
+# presses outside it. Needs the MSM2 install.
+add_executable(just_frame_host just_frame_host.cpp ${MSM2HOST}/wam.cpp ${MSM2HOST}/finisher_host.cpp ${MSM2HOST}/tminput.cpp)
+target_include_directories(just_frame_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime ${CMAKE_SOURCE_DIR}/tests/common)
+target_link_libraries(just_frame_host PRIVATE msm2port tsrec)
+add_test(NAME just_frame_host COMMAND just_frame_host $ENV{HOME}/Games/MSM2 ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam
+                            ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_meleeconfig.bin ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc)
+
 # The slow motion of the clips' own TimeScale events (gta/plugin/src/msm2host/finisher_feel.h): the class's checks, the install's events and five moves of
 # dev/finisher-feel-1..3 against the takes' global scale (docs/re/finisher-feel.md section 16). Needs the MSM2 install and the takes (data/recordings).
 add_executable(finisher_feel_host finisher_feel_host.cpp)

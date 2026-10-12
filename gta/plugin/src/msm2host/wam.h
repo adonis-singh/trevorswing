@@ -17,6 +17,7 @@
 // effect, no properties, no target nudges 0x42dee0 / 0x5ea5b0 / BehaviorHost / 0xc248be0) and its send records the move's
 // packet for that ped (requestHits()) instead of damaging; a move with a special state type (0xb6f463c9) still throws.
 #pragma once
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -29,6 +30,7 @@
 #include "msm2/buttons.h"
 #include "msm2/hit_effects.h"
 #include "msm2/hit_pause.h"
+#include "msm2/just_frame.h"
 #include "msm2/melee_manager.h"
 #include "msm2/melee_swing_hunter.h"
 #include "msm2/melee_transition.h"
@@ -243,6 +245,10 @@ public:
         uint32_t level = 0;            // Vibration: the event's ImpactLevel; Shake: 1..4 the camerashake_meleeimpact config
     };
     std::vector<HitFxOp> takeHitFx() { return std::exchange(hitFx_, {}); }
+    // Hero::HeroJustFrameTracker (msm2/just_frame.h, the melee manager's +0x54 component): the timed impacts judged so far. Each one sends the hero
+    // HeroTimedImpactEvent (actor_events.h: his Conduits play the perfect-hit sweetener) and marks the impact (0xaf8410). Not hosted, MSM2's: the suit
+    // flash (WAMUserConfig.JustFrameMaterial on Spider-Man's suit material) and the web strike's condition 18 (0xfc2f60 on the hero and the target).
+    uint32_t timedImpacts() const { return timedImpacts_; }
     bool takeCameraStart(CameraStart* out) {
         if (!cameraStart_) return false;
         *out = *cameraStart_;
@@ -301,6 +307,10 @@ private:
     std::vector<WamHit> moveHits_;          // the packets the current move's start sent (a copy of startHits_)
     std::vector<RequestHit> requestHits_;
     uint32_t attackFailed_ = 0;
+    alignas(8) std::array<uint8_t, msm2::justframe::kSize> justFrame_{};
+    uint32_t timedImpacts_ = 0;
+    struct JustFrameEnv;
+    void justFrameUpdate();
     PickLog pickLog_;
     bool delivering_ = false;  // inside deliverDamage (0x10b7ff0): its packets are the peds' hits
     double now_ = 0, inputNow_ = 0;

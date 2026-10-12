@@ -340,7 +340,11 @@ struct HostWam::Impact final : msm2::animimpact::Env {
     void SyncedPoint(Obj, uint32_t, float out[3]) override { out[0] = out[1] = out[2] = 0.0f; }
     void SyncedOffset(Obj, uint32_t, const float*, const float[3], float out[3]) override { out[0] = out[1] = out[2] = 0.0f; }
     float SyncedWeight(Obj, uint32_t) override { return 0.0f; }
-    void SendAttackFailed(const uint8_t*, uint32_t, uint32_t) override { ++o.attackFailed_; }
+    void SendAttackFailed(const uint8_t* event, uint32_t, uint32_t) override {
+        ++o.attackFailed_;
+        // the hero's listener of the event: the just-frame tracker 0xfac0a0 (FailedType +0x138, ActionHandleData +0x13c)
+        msm2::justframe::AttackFailed(o.justFrame_.data(), Get<uint32_t>(event, 0x13c), Get<int32_t>(event, 0x138));
+    }
     // The damage request: STAND-IN. MSM2's DamageRequest (constructor 0x39ec8b0, the melee damage component's fields 0xfb8d00,
     // the hit effect 0x3409b40, the properties 0x3425e70) reaches the target's health and hit reaction; the host has the
     // request's bytes only as far as the port writes them (zeros elsewhere) and delivers the move's packet for that ped
@@ -357,6 +361,22 @@ struct HostWam::Impact final : msm2::animimpact::Env {
     bool TargetVf20B(Obj) override { return false; }
     bool TargetBehavior(Obj) override { return false; }
     void TargetImpact(Obj) override {}
+};
+
+// The just-frame tracker's reads: the input clock and the hero's button cache (0x1056720 / 0x1056290 on kMelee, kRoll and kJump), the move, the impact
+// component and HeroMeleeConfig.JustFrameWindowTime. The real frame time is HostWam's (0xc10e6e8 / 0xc10e6a0 as one number).
+struct HostWam::JustFrameEnv final : msm2::justframe::Env {
+    HostWam& o;
+    explicit JustFrameEnv(HostWam& o) : o(o) {}
+    static constexpr uint32_t kId[msm2::justframe::kButtons] = {0x2221b6d3, 0x5f911068, 0xd69724b0};
+    double Now() override { return o.inputNow_; }
+    double FrameDt() override { return o.realDt_; }
+    double TimeScale() override { return 1.0; }
+    bool Pressed(int b) override { return msm2::input::ButtonPressed(o.hero_.buttons(), kId[b], 0.0f, true, true, o.inputNow_); }
+    float SinceConsumed(int b) override { return msm2::input::ButtonHoldTime(o.hero_.buttons(), kId[b], o.inputNow_); }
+    const uint8_t* Move(uint32_t h) override { return reinterpret_cast<const uint8_t*>(wam::MoveOf(*o.sys_, h)); }
+    const uint8_t* ImpactComponent() override { return o.impact_ ? o.impact_->data() : nullptr; }
+    float WindowTime() override { return Get<float>(o.meleeCfg_.data(), 0x6f4); }
 };
 
 // The hit effects' start of a move (0x103a570 after the anim camera's request): nothing unless one of the move's targets resolves. What 0x9d36c0 reads of the
@@ -1145,9 +1165,11 @@ struct HostWam::Melee final : ml::MeleeEnv {
     void MegaVenomBlastStart(uint32_t) override { throw std::logic_error("HostWam: MegaVenomBlast"); }
     bool HasRage() override { return false; }
     void RageKillingBlowStart() override { throw std::logic_error("HostWam: rage"); }
-    // The melee manager's +0x54 component (vtable 0x541f5b0, its move +0x220 and times): its start 0xfac120 and end
-    // 0xfac250 only feed its own update and messages, which the host does not run.
-    void Comp54Start(uint32_t) override {}
+    // The melee manager's +0x54 component, Hero::HeroJustFrameTracker (vtable 0x541f5b0): its start 0xfac120.
+    void Comp54Start(uint32_t move) override {
+        JustFrameEnv env(o);
+        msm2::justframe::Start(o.justFrame_.data(), move, env);
+    }
     // [cache+0xa8] vf+0x50(0x200): the hero's state-flag component; nothing on the host reads it.
     void CacheA8Vf50(uint32_t) override {}
     void TrackingSenseAttack() override { throw std::logic_error("HostWam: TrackingSense without the component"); }
@@ -1273,7 +1295,7 @@ struct HostWam::Melee final : ml::MeleeEnv {
     }
     bool HasUser() override { return true; }
     void PickerHitStamp() override {}  // 0xfca1d0: the picker's lock-on component (+0x5c) does not resolve
-    void Comp54End() override {}
+    void Comp54End() override {}  // 0xfac250: the web strike's condition 18 comes off the hero and the target (not hosted)
     void UserFinisherHit() override { wu::FinisherHit(o.user_, *o.userHost_); }
     bool RageHit() override { return false; }  // [cache+0x220]: no rage component
     void HudHitWindow() override {}            // the HUD (no HUD on the host)
@@ -1287,7 +1309,7 @@ struct HostWam::Melee final : ml::MeleeEnv {
     // The move's end 0x10b81f0.
     void CombatCameraHoldEnd() override {}  // MSM2's combat camera (the host camera is its own)
     void UserMoveEnd() override { wu::MoveEnded(o.user_, *o.userHost_); }
-    void Comp54MoveEnd() override {}        // the +0x54 component: its own update and messages (see Comp54Start)
+    void Comp54MoveEnd() override { Put<uint32_t>(o.justFrame_.data(), msm2::justframe::kMove, 0); }  // 0xfac0f0: 0xfac250, then its move is 0
     void CacheA8Vf58(uint32_t) override {}  // the hero's state-flag component (see CacheA8Vf50)
     // 0x69bd40(the target's HitReactGame, hero, move): the ped's reaction is GTA's (World::hitPed from the hits).
     void TargetAttackEnd(uint64_t, uint32_t) override {}
@@ -1408,6 +1430,8 @@ HostWam::~HostWam() = default;
 
 void HostWam::reset(double now) {
     now_ = now;
+    msm2::justframe::Init(justFrame_.data());
+    timedImpacts_ = 0;
     takedown_ = false;
     actors_.clear();
     pedHandles_.clear();
@@ -1563,6 +1587,21 @@ void HostWam::update() {
     wu::LocationUpdate(user_, *userHost_, dt_ * user_.timeScale);
     wu::Update(user_, *userHost_, dt_);
     wam::PickerUpdate(*picker_, *engine_);
+    justFrameUpdate();
+}
+
+// Hero::HeroJustFrameTracker's two updates (0xfac310, then 0xfac790 of the batch 0xfabf40). STAND-IN for the order: after the impact manager's batch,
+// so an impact fired this frame opens the window this frame (where MSM2's update lists put the tracker is not read).
+void HostWam::justFrameUpdate() {
+    JustFrameEnv env(*this);
+    msm2::justframe::Update(justFrame_.data(), env);
+    const msm2::justframe::Timed t = msm2::justframe::Tick(justFrame_.data(), env);
+    if (!t.timed) return;
+    ++timedImpacts_;
+    sendActorEvent(msm2::justframe::kTimedImpactEvent);
+    const wam::WamMove* m = move(Get<uint32_t>(justFrame_.data(), msm2::justframe::kMove));
+    // 0xaf8410: the impact's mark (the extra meter of a timed hit: its reader is not hosted, the bars are always full by the user's choice)
+    if (t.oneTarget && m && actor(m->targets[0]) && impact_ && uint32_t(t.impact) < Get<uint32_t>(impact_->data(), 0x1150)) impact_->data()[0x1144 + t.impact] = 1;
 }
 
 bool HostWam::query(st::WamAttack& q) {

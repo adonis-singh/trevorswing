@@ -94,8 +94,8 @@ void Update(uint8_t* c, Env& e) {
       uint8_t* r = ring(c, b);
       const int32_t n = rd<uint16_t>(r, 4);
       if (n == 0) continue;
-      const double start = rd<double>(c, kStart), released = now - double(e.SinceRelease(b));
-      const double after = start > released ? start : released;  // vmaxsd xmm4, start, released
+      const double start = rd<double>(c, kStart), consumed = now - double(e.SinceConsumed(b));
+      const double after = start > consumed ? start : consumed;  // vmaxsd xmm4, start, consumed
       uint8_t* first = nullptr;
       bool missed = false;
       for (int32_t i = n - 1; i >= 0; i--) {
@@ -141,10 +141,10 @@ Timed Tick(const uint8_t* c, Env& e) {
   return t;
 }
 
-bool MoveEnded(uint8_t* c, uint32_t move, int32_t kind) {
+bool AttackFailed(uint8_t* c, uint32_t move, int32_t failedType) {
   const uint32_t own = rd<uint32_t>(c, kMove);
   if (own == 0 || own != move) return false;
-  if (!(uint32_t(kind - 3) <= 2 || kind == 0)) return false;
+  if (!(uint32_t(failedType - 3) <= 2 || failedType == 0)) return false;
   c[kEnabled] = 0;
   return true;
 }

@@ -31,7 +31,7 @@ struct Env {
   virtual double FrameDt() = 0;                // f64 0xc10e6e8
   virtual double TimeScale() = 0;              // f64 0xc10e6a0
   virtual bool Pressed(int button) = 0;        // 0x1056720(input, id, 0, 1, 1): the press is this frame's
-  virtual float SinceRelease(int button) = 0;  // 0x1056290(input, id): now - the button's last release (0 for an unknown or blocked one)
+  virtual float SinceConsumed(int button) = 0;  // 0x1056290(input, id): now - the time the button was last consumed (slot +0x40; 0 for an unbound or blocked one)
   virtual const uint8_t* Move(uint32_t handle) = 0;  // 0xfbe2c0: the WamMove, nullptr when the handle is stale
   virtual const uint8_t* ImpactComponent() = 0;      // the melee manager's +0x60 (0x29bd7b0): its +0x1184 is the last fired impact
   virtual float WindowTime() = 0;              // HeroMeleeConfig.JustFrameWindowTime (+0x6f4)
@@ -50,7 +50,8 @@ struct Timed {
   bool webStrike = false;
 };
 Timed Tick(const uint8_t* c, Env& e);
-// 0xfac0a0: the move ended (kind 0, 3, 4 or 5 of the tracker's own move): true when it closes the tracker (0xfac250 then takes the web strike's mark off).
-bool MoveEnded(uint8_t* c, uint32_t move, int32_t kind);
+// 0xfac0a0, the tracker's handler of AttackFailedEvent (FailedType +0x138, ActionHandleData +0x13c): the tracker's own move failed as kImmune 0, kDodged 3,
+// kMissed 4 or kNoReaction 5 (not kTanked 1 or kBlocked 2): true when it closes the tracker (0xfac250 then takes the web strike's mark off).
+bool AttackFailed(uint8_t* c, uint32_t move, int32_t failedType);
 
 }  // namespace msm2::justframe
