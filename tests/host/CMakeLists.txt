@@ -77,6 +77,12 @@ if(NOT CMAKE_CROSSCOMPILING)
   target_link_libraries(webshooter_host PRIVATE tse_traversal)
   add_test(NAME webshooter_host COMMAND webshooter_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
                                         ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
+  # X in the air with a ped in reach through the whole traversal on the same rig: what the air melee does into a target.
+  add_executable(air_melee_ped_host air_melee_ped_host.cpp ${MSM2HOST}/enemy.cpp)
+  target_include_directories(air_melee_ped_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
+  target_link_libraries(air_melee_ped_host PRIVATE tse_traversal)
+  add_test(NAME air_melee_ped_host COMMAND air_melee_ped_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
+                                           ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   add_executable(camera_seed_oracle camera_seed_oracle.cpp ../math/pe.cpp)
   target_include_directories(camera_seed_oracle PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(camera_seed_oracle PRIVATE tse_traversal swingoracle)

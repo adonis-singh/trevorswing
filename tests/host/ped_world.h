@@ -79,7 +79,9 @@ struct PedWorld final : World {
             w.entity = id;
             w.m = p.m;
             w.visible = true;
-            w.groundTime = 2.0f;
+            w.inAir = p.m.r[3].y > 0.3f;  // a ped the test holds above the floor (a launched enemy)
+            w.heightAbove = p.m.r[3].y;
+            w.groundTime = w.inAir ? -1.0f : 2.0f;
             w.dead = p.dead || p.doomed;
             w.ragdoll = p.dead;  // GTA's dead ped lies in its ragdoll
             w.aware = p.aware;
