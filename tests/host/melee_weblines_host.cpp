@@ -721,8 +721,8 @@ void BlanketChecks(const msm2::assets::Archives& archives) {
     {
         HostWebBlankets hit(archives);
         Victim ped2;
-        hit.shell(7);
-        hit.shell(7);
+        hit.shell(7, {0, 1.3f, 0});
+        hit.shell(7, {0, 1.3f, 0});
         hit.frame(false, 0.0f, kDt, heroAt, ped2);
         const bool one = hit.sheets().size() == 1 && hit.sheets()[0].joints.size() == 107 && hit.sheets()[0].cut == 1 && hit.sheets()[0].mask && hit.sheets()[0].mask->size == 512;
         Vec3 chest0{}, chest1{};
@@ -835,7 +835,7 @@ void BlanketChecks(const msm2::assets::Archives& archives) {
     {
         HostWebBlankets w(archives);
         Victim ped3;
-        w.shell(7);
+        w.shell(7, {0, 1.3f, 0});
         for (int fr = 0; fr < 60; ++fr) w.frame(false, 0.0f, kDt, heroAt, ped3);
         const bool worn = w.sheets().size() == 1 && w.sheets()[0].dissolve == 0.0f;
         ped3.held = false;
@@ -850,13 +850,13 @@ void BlanketChecks(const msm2::assets::Archives& archives) {
         HostWebBlankets late(archives);
         Victim ped4;
         ped4.held = false;
-        late.shell(7);
+        late.shell(7, {0, 1.3f, 0});
         for (int fr = 0; fr < 2; ++fr) late.frame(false, 0.0f, kDt, heroAt, ped4);
         ped4.held = true;
         for (int fr = 0; fr < 180; ++fr) late.frame(false, 0.0f, kDt, heroAt, ped4);
         const bool stays = late.sheets().size() == 1 && late.sheets()[0].dissolve == 0.0f;
         HostWebBlankets never(archives);
-        never.shell(7);
+        never.shell(7, {0, 1.3f, 0});
         ped4.held = false;
         int last = -1;
         for (int fr = 0; fr < 90; ++fr) {

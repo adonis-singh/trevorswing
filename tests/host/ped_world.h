@@ -254,6 +254,8 @@ struct Result {
     int deathFrame = -1;
     bool deadAtEnd = false;
     int carryTakes = 0, carryThrows = 0;
+    std::vector<float> shellGrow;  // per frame: the share of the web shell's pieces drawn (webblanket.h), 0 without a shell
+    std::vector<std::pair<int, WebShot>> shotLog;  // every entry of the flying list, with its frame
     int shots = 0;            // web shots created (the flying list grew)
     std::vector<int> shotFrames;  // the frames they were created on
     bool taken = false;
@@ -373,9 +375,10 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
             std::printf("      frame %d (state %s) threw: %s\n", f, last.c_str(), e.what());
             break;
         }
+        r.shellGrow.push_back(0.0f);
         if (out.blankets)
             for (const WebBlanketSheet& sheet : *out.blankets)
-                if (sheet.cut == 1 && sheet.dissolve == 0.0f) r.shellFirst = r.shellFirst < 0 ? f : r.shellFirst, r.shellLast = f;
+                if (sheet.cut == 1 && sheet.dissolve == 0.0f) r.shellFirst = r.shellFirst < 0 ? f : r.shellFirst, r.shellLast = f, r.shellGrow.back() = sheet.grow;
         observed = {out.pos, out.vel};
         {
             Result::AnimFrame af;
@@ -413,6 +416,8 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
         ++r.states.back().second;
         {
             const int flying = out.shots ? int(out.shots->size()) : 0;
+            if (out.shots)
+                for (const WebShot& w : *out.shots) r.shotLog.emplace_back(f, w);
             if (flying > wasFlying) r.shots += flying - wasFlying, r.shotFrames.push_back(f);
             wasFlying = flying;
         }

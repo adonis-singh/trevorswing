@@ -140,9 +140,14 @@ struct WebShooterFrame {
     uint8_t tm801 = 0;
 };
 
-// A web shot in flight, for the renderer.
+// A web shot in flight, for the renderer (webshot.h): the last frame's segment, which shot it is, the hand it left, its direction, and on its last frame whether it
+// hit a ped (hitPed, the scene's handle) or the map.
 struct WebShot {
-    Vec3 from{}, pos{};  // the last frame's segment
+    Vec3 from{}, pos{};
+    uint32_t id = 0;
+    Vec3 origin{}, dir{};
+    bool ended = false;
+    int hitPed = 0;
 };
 
 class FinisherFeel;
@@ -192,8 +197,12 @@ public:
     std::vector<WallStick> takeWallSticks();
     // The peds webbed without a wall since the last call (the tracker's effect started and no wall took them): the blanket of a ped webbed down (webblanket.h).
     std::vector<int> takeWebbedOpen();
-    // The peds a web shot hit since the last call (the impact web on the body, webblanket.h).
-    std::vector<int> takeWebHits();
+    // The peds a web shot hit since the last call, with the point it hit (the impact web on the body, webblanket.h).
+    struct WebHit {
+        int ped;
+        Vec3 at;
+    };
+    std::vector<WebHit> takeWebHits();
     // The web shell's test (StatusEffectTrackerWebbed's update 0x16e7c60, webblanket.h): false when the ped's tracker is kept and has no build-up
     // (+0x54) above 0 and no effect applied (+0x48); true otherwise, also for a ped without a tracker (dead or gone: the host drops it).
     bool shellHeld(int ped) const;

@@ -167,8 +167,8 @@ struct WebEvent {
 // A shot in flight: HomingShotMotion's words (the ported step reads them in place) and the shot's position.
 struct Shot {
     alignas(8) uint8_t motion[sizeof(sh::HomingMotion)]{};
-    Vec3 pos{}, from{};
-    uint32_t id = 0;      // its sound object (ActorEvent::shot)
+    Vec3 pos{}, from{}, origin{};
+    uint32_t id = 0;      // the number the renderer knows it by (webshot.h); also its sound object (ActorEvent::shot)
     int target = 0;       // the ped it homes on (0: none)
     bool created = true;  // on its creation frame: steered (vf53), not moved (MSM2's first homing_update 0x3625d60 is the frame after: dev/webshot-5 4108 -> 4109)
     float travelled = 0;  // metres
@@ -182,10 +182,9 @@ struct HostWebShooter::Impl {
     std::vector<HostWebShooter::WallStick> wallSticks;  // HostWebShooter::takeWallSticks
     std::map<int, HostWebShooter::WallStick> pendingSticks;  // requested; the blanket's record follows when the wall state creates its web patch
     std::vector<int> webbedOpen;                        // HostWebShooter::takeWebbedOpen
-    std::vector<int> webHits;                           // HostWebShooter::takeWebHits
-    // The shots' sounds: the next shot's object, the hand's vibration due a frame after the shot, the hits whose sounds go with the next frame's events, the splash perk's
+    std::vector<HostWebShooter::WebHit> webHits;        // HostWebShooter::takeWebHits
+    // The shots' sounds (the shot's sound object is its id, Shot::id): the hand's vibration due a frame after the shot, the hits whose sounds go with the next frame's events, the splash perk's
     // consecutive hits (the target and the count).
-    uint32_t nextShotId = 1;
     int vibrationDue = 0;
     bool vibrationLeft = false;
     struct HitSound {
@@ -225,6 +224,7 @@ struct HostWebShooter::Impl {
     bool rightHand = true;
     std::vector<Shot> shots;
     std::vector<WebShot> flying;
+    uint32_t nextShot = 0;
     // HeroStateAirFire's weapon side: the request, whether the state runs, HeroWAMUser's counter and its window's end, and the last frame given (the state
     // calls reach the weapon between the frames' own calls).
     st::AirFireData airData{};
@@ -1051,9 +1051,9 @@ struct HostWebShooter::Impl {
         Shot s;
         uint32_t stateHand;
         std::memcpy(&stateHand, firingState + 0x190, 4);  // the fired trigger's HandType: 1 the left
-        s.pos = s.from = hand(stateHand != 1);
+        s.pos = s.from = s.origin = hand(stateHand != 1);
+        s.id = ++nextShot;
         rightHand = !rightHand;
-        s.id = nextShotId++;
         s.target = t ? t->entity : 0;
         s.status = c.statusAmount;
         sh::HomingMotion& m = s.m();
@@ -1545,7 +1545,7 @@ struct HostWebShooter::Impl {
     // damage, kTwitch, the status entry {0x15, StatusAmount}), queued for the next frame. STAND-IN: the action's
     // fields are the take's (ShotWebShooter vf0 fills them from the config; not ported), and vf2 / vf1's falloff,
     // tuner and weak spot are left out (falloff 1, no tuner, no headshot).
-    void hitPed(int ped, float status, const Vec3& dir) {
+    void hitPed(int ped, float status, const Vec3& dir, const Vec3& at) {
         WebTarget& w = target(ped);
         w.dir = dir;
         sh::DamageAction a{};
@@ -1561,7 +1561,7 @@ struct HostWebShooter::Impl {
         sh::BuildEvent(a, ev->e, 0.0f, status, env);
         queued.push_back(std::move(ev));
         f->world->webImpact(ped, dir);
-        webHits.push_back(ped);
+        webHits.push_back({ped, at});
     }
 
     // The frame's web status: the objects' transforms, last frame's events to the trackers (StatusEffectTrackerBase
@@ -1889,7 +1889,7 @@ void HostWebShooter::shots(const WebShooterFrame& f) {
         sh::HomingStep(s.m(), f.worldDt, env);
         if (s.created) {
             s.created = false;
-            m.flying.push_back({s.from, s.pos});
+            m.flying.push_back({s.from, s.pos, s.id, s.origin, normalized(s.m().velocity), false, 0});
             ++i;
             continue;
         }
@@ -1924,11 +1924,12 @@ void HostWebShooter::shots(const WebShooterFrame& f) {
         }
         s.travelled += length(at - s.from);
         s.pos = at;
-        m.flying.push_back({s.from, s.pos});
+        const bool last = done || s.travelled > c.range || s.m().flightTime > c.flightTime;
+        m.flying.push_back({s.from, s.pos, s.id, s.origin, normalized(v), last, struck});
         moveShotSound(s.id, at.x, at.y, at.z);
         if (done) m.hitSounds.push_back({s.id, at, struck ? 0 : material, struck});
-        if (struck) m.hitPed(struck, s.status, normalized(v));
-        if (done || s.travelled > c.range || s.m().flightTime > c.flightTime) {
+        if (struck) m.hitPed(struck, s.status, normalized(v), at);
+        if (last) {
             m.shots.erase(m.shots.begin() + long(i));
         } else {
             ++i;
@@ -1940,7 +1941,7 @@ bool HostWebShooter::active() const { return m_->active; }
 const std::vector<WebShot>& HostWebShooter::flying() const { return m_->flying; }
 std::vector<HostWebShooter::WallStick> HostWebShooter::takeWallSticks() { return std::exchange(m_->wallSticks, {}); }
 std::vector<int> HostWebShooter::takeWebbedOpen() { return std::exchange(m_->webbedOpen, {}); }
-std::vector<int> HostWebShooter::takeWebHits() { return std::exchange(m_->webHits, {}); }
+std::vector<HostWebShooter::WebHit> HostWebShooter::takeWebHits() { return std::exchange(m_->webHits, {}); }
 bool HostWebShooter::shellHeld(int ped) const {
     const auto it = m_->targets.find(ped);
     if (it == m_->targets.end()) return true;

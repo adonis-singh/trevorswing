@@ -699,3 +699,74 @@ A Sonnet 5.5 round on the user's notes on clips 05 and 06. Its three commits aft
   ones that follow the hand's web end; the rig's keep their target). So the fix's only evidence is still the three live runs. Next:
   find why the rig's event ropes keep flags 0x03 where GTA's fall to 0x01, then make 3b fail without the entity.
 
+
+## Round twelve (Sonnet): the web shots seen, the web on the body
+
+The user's note on clip 10 ("it takes like 3 to actually web them to the wall, the first two just web their bodies up ... I want to see the web balls"; his answer (a): the count of three stays, ours must SHOW it as MSM2 does).
+Logic untouched (the tap rule, hit counts, wall test, wall state, net). Only what is drawn. Final session `data/gta/sessions/w12d-20261013-145018` (HEAD a16daff83 plugin; stills there: `stills_sbs_wide.png`, `stills_sbs_body.png`, `stills_sbs_wall.png`, MSM2 left, GTA right).
+
+(1) What MSM2 draws, read off dev/webwall-1's video (the second rb x 3 step, 60 fps frames from 19.2 s; frame numbers below are of that cut), and the install:
+- THE BALL. The weapon's shot actor `equipment/gadget/wpn_Web_Shooter_Projectile/wpn_Web_Shooter_Projectile.actor` (ShotAsset of the config's default shot, configs/equipment/wpn_Web_Shooter_Weapon.config) holds only a
+  conduit, `conduit/equipment/weapon/wpn_Web_Shooter_Projectile/...conduit`, whose ProjectileFlyingStartEvent plays `visualeffect/equipment/weapon/wpn_ImpactWeb_Projectile/wpn_ImpactWeb_Projectile.visualeffect`
+  (model `objects/fx/webs/gadget_impactweb/ig_impactweb_projectile_01.model`: 1 mesh, 3,072 triangles, 0.055 x 0.07 m across, 0.42 m long, nose at the origin and the body along -z; material
+  gdgt_impactweb_projectile_web; plus the smoke trail material gbl_smoke_sim_trail_no_heat_00) and, at ProjectileHitEvent, `gdgt_ImpactWeb_Projectile_Impact_Splash.visualeffect` (web debris pieces,
+  a smoke puff, a liquid splash, gdgt_webbomb_explosion_webline.model). The effect format is not read: the ball's model and size are from the install, the rest from the footage.
+  Footage, shot 1: a small round grey-white ball at the hand (frame 51), the stretched capsule from the next frame (52 .. 55), at the arm of the enemy 56, gone at 57; 5 to 6 visible frames. Shot 2: ball 69 .. 72;
+  shot 3: 85 .. 89. The flight in game frames is MSM2's own (dev/webshot-5: created on 4108, first move 4109, hit on the eighth move 4116: nine frames of the list).
+- THE TRAIL. A thin grey-white line from the hand to the ball (frames 54 .. 56) that stays from the hit back to the hand and fades slowly: still there at 70, 13 frames after the hit, faint.
+- THE IMPACT. Hits 1 and 2: a few sparks and the web shell beginning; hit 3 (the one that sticks him): a white mist and flying shreds, frames 93 .. (the net follows).
+- THE WEB ON THE BODY. Not constant: after shot 1 a translucent mesh on the struck arm and the side of the torso (58), spreading over the torso and arm within about 10 frames (66, moderate), denser after shot 2
+  (76 .. 84), dense blue-white over the whole upper body at 86, then the third's burst. So it grows from the hit and steps up per hit.
+- THE PED. The hunter is not idle (see (5)).
+GTA before (w10 / f10b-20261013-135020): the shot was `DRAW_LINE` of each frame's one-metre segment (a one-pixel dash near the ped, 28 .. 32 in the clip); the shell was the whole FullShell from the first hit with
+the mask-gated pieces, which showed on the arms only (the torso's pieces lay inside GTA's shirt: the chest bone is behind the surface by more than the model's), the same after every hit, and no impact.
+
+(2) Now (all OURS where not named MSM2's; webshot.{h,cpp}, webblanket.cpp, webmesh.cpp):
+- WebShotFx (webshot.h): per shot (WebShot now has id, origin = the firing hand, direction, ended, hitPed; webshooter.cpp's fire() / shots(), the hand is the fire animation's: 'the hands take turns', as before) the ball = the install's
+  3,072 triangles placed nose at the shot's position, shaded by one light (two-level grey to white, alpha 240); OURS: it starts at a quarter of its length (0.105 m, the footage's round ball) and reaches 0.42 m after 0.42 m
+  of flight; not drawn on the hit's frame. The trail = a camera-facing ribbon 1.2 cm wide, alpha 170, from the hand to the nose and after the hit to the hit point, fading over 0.3 s. The burst = shreds (6, 1.2 .. 3.7 m/s, 0.12 .. 0.32 m long,
+  0.3 s) and, for the third hit on a ped within 4 s, 30 shreds up to 6 m/s (0.5 s) and seven round puffs (octagon fans, alpha 60 fading, radius 0.1 to 0.55 over 0.4 s). Replaces Host::webFrame's DRAW_LINE. combat_webs.csv rows:
+  kind -3 ball, -4 trail, -5 burst (rope = the shot's number, radius = the ball's length / the trail's alpha / the burst's age).
+- The shell's build-up (HostWebBlankets::shell(ped, point)): the shot's end point is carried (WebShooter::takeWebHits now returns {ped, point}); the shell draws the pieces within a radius of that point (kept in the torso's frame, goes with the ped),
+  radius = 0.05 + 1.3 grow^1.3 m, ragged by a hash of the piece; grow starts 0.2, goes towards 0.6 / 0.92 / 1.0 after the first / second / third hit with a time constant 0.15 s, a hit lifts it to 0.8 of the ceiling it left (kGrow*, kPatch*:
+  fitted by eye to the frames above, OURS). The shell's torso depth axis is scaled 1.45 (kShellDepth) so its front lies outside a GTA ped's chest.
+- Frame counts, GTA w12d: shot rows (hand to hit): shot 1 from (195.05, -932.49) the right hand, 2 left (-933.08), 3 right (-932.83); ball rows 9 / 8 / 9, trail rows 27 / 25 / 26 (to 0.3 s after the hit), burst rows 19 / 18 / 30;
+  nine frames of flight from creation to the hit, as MSM2's; visible in the video 6 frames (25 .. 30, the first ones behind Trevor's head), the web patch from 31. The ped ends pinned to the wall at the third tap (react_webbed_wall, net on the wall).
+
+(3) Stills, what still differs (w12d/stills_sbs_*.png): flight: GTA's camera is behind the hero so the ball flies away along the view, small and above the foreground trail; MSM2's is from the side. Ball: MSM2's has shading and a blue-grey sheen and
+a tapered trail, ours a two-level grey capsule and a plain ribbon. Impact 1: MSM2 sparks, ours one patch. Bodies: MSM2's web is a strand mesh with blue sparkles over the back and arm; ours the model's own pieces, white unlit, so on a white shirt it
+barely shows and it hangs off the arms like sleeves (the limbs' pose is places only). Burst: MSM2's mist is bigger and bluer. The enemy's pose differs: see (5).
+
+(4) Tests: webshooter_host (new: one shot per tap with its hand, nine frames, ended on its last, ends at the ped, the hands take turns; the drawer fed that list: ball 8 frames with the first 0.105 m, trail >= 25 frames, burst per hit, only the third
+big; the shell's growth 0.25 .. 0.88; every polygon faces the eye), webdraw_host (the patch: a radius, only pieces of the whole, a wider patch more), melee_weblines_host, webfire_anim_host, airfire_host, webthrow_host, enemy_host, six blanket oracles:
+all pass. The new checks cannot build on main (WebShot has no id / origin / ended, no WebShotFx), and main's combat_webs.csv (f10b) has no kind -3 / -4 / -5 row. Hand mutants (each built, run, restored): ball always full length (3 checks);
+trail fade 0.1 s (3); ball drawn on the hit frame (6); big burst from the second hit (1); `ended` never set (13); origin at the target (8); shell ceilings all 1 (1); the shell's hit count not kept (2); the patch filter removed (4); the patch centre at the origin (3).
+
+(5) The ped after hits 1 and 2 (the lead's note: "the ped just stands normally when webbed up?"). MSM2 (take webwall-1 frames 57 .. 90, dev/webshot-3 .. 5 hooks): the hunter does not stand: after the first hit he turns to the shooter (the "?" alert marker at 61), hunches
+and steps (61 .. 80: forward lean, one foot forward at 73 .. 77). The take's hooks (docs/re/web-shooter.md rows 3962 / 3996): the first tap of a volley on an unaware bot gets BotStatePlayAnim class 0xcf81507a `StandToTense` (144-byte params, speed 1, blend -1), the same call plays `Idle_Fidget`
+on a second hunter; the second tap nothing; the third (effect start) BotStateHitReactGame twice and `React_Webbed_Partial` (0x5ebf400e, requested by the effect, return address 0x16c702c; clip react_dazed_armpartial_thug via React_Webbed_Partial_Group), then the AI's own states (BotStateGoto, BotStateFace).
+GTA: the host skips it. A hit only does World::webImpact (struck_: marks the ped as in the fight) and the ped keeps GTA's idle AI; MeleeGuests::webImpact (HostEnemies, enemy.cpp 1281) runs only at the tracker's effect start (the third hit), and no PlayAnim state exists in the host.
+Not a small fix, so not made. What it needs: (a) the requester of StandToTense: hook bot_setstate with a stack dump (`pre stk rsp 0x40`) in a new spec on the take (not recorded; the lead's dev/rbaudio-1 was recorded with audio hooks, so presumably without it), candidates the awareness code that turns an unaware bot to alert at a hit; (b) bake the clips of the classes
+StandToTense (cf81507a), StandToTense_Move (00f152ba), Idle_Fidget group and React_Webbed_Partial's clip: data/anim/graph/hunter_clips.tsv bakes only the react_* classes, and the groups' clips are in the thug animset (characters/enemy/enm_thug_street/enm_thug.animset: StandToTense_Group, React_Webbed_Partial_Group),
+not in enm_Kraven_unarmed.animset; (c) a PlayAnim state for the bot host (HostEnemies takes the ped on the first web hit and plays the class once, then lets GTA's ped go before the third's react), and the face-the-shooter turn of the AI.
+
+(6) Open: the web's look on the body (strand mesh, blue, sparkle; a light or lit tint so it shows on a white shirt: the drawer is unlit white, the accepted ropes use it too); MSM2's per-hit sparks; the burst's size and colour; the pose (5).
+The trail's and shreds' numbers are by eye. Wall-clock: the plugin build took about 12 minutes from cold (the snapshot tree), 40 s after.
+
+## Lead review of round twelve (claude, 2026-10-13)
+
+A Sonnet 5.5 round on the user's "I want to see the web balls or whatever what shoot out" and his answer "(a)" (the first two shots must
+visibly web the body up). Nine commits cherry-picked on main (one conflict in tests/host/CMakeLists.txt with the audio round: both
+sources kept on webshooter_host's line), built.
+- [run] 18 exact-name tests pass (webshooter_host, webdraw_host and the six webline_blanket oracles among them). Lead mutant: the
+  build-up's levels swapped (more web after the first hit than after the second): webshooter_host and webdraw_host both fail.
+- Stills looked at (w12d-20261013-145018: stills_sbs_wide.png, stills_sbs_body.png; MSM2 left): the ball and its trail in flight, a
+  burst at the hit, the big burst at the third; web across the torso and arms after shot one, more after shot two. Before: a
+  one-pixel line and web on the arms only.
+- Merged on the round's own live run and stills; the lead's live run of the merged tree (with the audio round and the smaller sense ring)
+  waits for GTA (claude-spidersense has it).
+- Open, as the round says: the ped's pose after hits one and two (MSM2: StandToTense on the first tap, hit reacts, then
+  React_Webbed_Partial; the host plays nothing: needs the requester found in a take with a bot_setstate hook, the clips baked from
+  enm_thug.animset's groups, a PlayAnim state on the bot host); the web's lit, blue look; sparks on hits one and two.
+- My mistake while stacking: after resolving the conflict I ran the pick for the rest again though `--continue` had already applied
+  it; aborted the second pick.

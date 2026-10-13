@@ -7756,7 +7756,7 @@ private:
         blankets_->setGuest(guests.empty() ? 0 : synced_.guestClass(), guests.empty() ? 0 : guests.front());
         for (const HostWebShooter::WallStick& stick : webShooter_->takeWallSticks()) blankets_->wall(stick.ped, stick.normal, pos_, blanketWorld_);
         for (const int ped : webShooter_->takeWebbedOpen()) blankets_->floor(ped);
-        for (const int ped : webShooter_->takeWebHits()) blankets_->shell(ped);
+        for (const HostWebShooter::WebHit& hit : webShooter_->takeWebHits()) blankets_->shell(hit.ped, hit.at);
         blankets_->frame(heroClip != nullptr, heroTime, dt, pos_, blanketWorld_);
     }
     // The web of the yank states the host runs with a WebLineEventManager of their own (one HostMeleeWebLines: the melee moves' manager port and ropes, the hero
