@@ -232,6 +232,20 @@ int main(int argc, char** argv) {
             Check(ped[size_t(hf[1])].y > 2.0f && ped[size_t(hf[2])].y > 2.0f && ped[size_t(hf[3])].y > 2.0f,
                   name + ": the ped is still up (above 2 m) at each of the three air hits");
             Check(std::fabs(ped[size_t(hf[1])].y - kTakeBot[65]) < 0.15f, name + ": at the first air hit it is where the take's bot is at its first (within 0.15 m)");
+            // The hero after an air hit (the 15 frames after it): MSM2's stays where he is (dev/jumptoair-1 after the hit at 5944: at most 0.09 m forward,
+            // 0.05 m back from there, while the bot drifts from 0.45 m to 1.0 m away); the host's went back 0.5 m while its ped fell away (round five).
+            const float z0 = r.frame[size_t(hf[1])].pos.z;
+            float fwd = 0.0f, back = 0.0f, apart0 = 0.0f, apart1 = 0.0f;
+            for (int i = hf[1]; i <= hf[1] + 15; ++i) {
+                fwd = std::max(fwd, r.frame[size_t(i)].pos.z - z0);
+                back = std::max(back, z0 + fwd - r.frame[size_t(i)].pos.z);
+            }
+            apart0 = ped[size_t(hf[1])].z - r.frame[size_t(hf[1])].pos.z, apart1 = ped[size_t(hf[1] + 15)].z - r.frame[size_t(hf[1] + 15)].pos.z;
+            std::printf("        the 15 frames after the first air hit: the hero at most %.3f m forward, %.3f m back from there (the take: 0.09, 0.05); the ped %.2f -> %.2f m "
+                        "ahead of him (the take: 0.45 -> 1.0); at the second hit %.2f m (the take: 0.86)\n",
+                        fwd, back, apart0, apart1, ped[size_t(hf[2])].z - r.frame[size_t(hf[2])].pos.z);
+            Check(back < 0.15f && fwd < 0.35f, name + ": after the first air hit the hero stays (under 0.15 m back; 0.5 m before the ped was held up)");
+            Check(apart1 > 0.8f && apart1 < 1.25f, name + ": and the ped drifts to about 1 m ahead of him, as the take's bot");
         }
     }
     std::printf("%s\n", g_fails ? "FAIL" : "PASS");
