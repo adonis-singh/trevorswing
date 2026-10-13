@@ -186,7 +186,7 @@ on one step in the wrong runs and on two consecutive steps in the right ones; th
 
 dev/hitaudio-1 .. 3: 10 KnockUp_Attack impacts. 2 are blocked by a shield, 4 are **tanked** (AttackFailedEvent kTanked: the launcher's own impact sound and
 punch haptic play, the enemy is not lifted), and 3 **lift the enemy** (the victim posts ENM_NV_PAIN_LAUNCH_MASTER 3 to 6 frames later: hitaudio-1 5340,
-hitaudio-2 7096 and 8343). In none of them does the hero go into an air combo:
+hitaudio-2 7096 and 8343); one has neither mark. In none of them does the hero go into an air combo:
 - No Combo_Air_* class plays anywhere in the three takes, and the hero never enters an air melee state after a launcher.
 - After the lift the hero stays in HeroStateMeleeSynced on KnockUp_Attack to the clip's end (hitaudio-1: 5329 .. 5414, then HeroStateAlertedIdle), with X
   held 49 frames past the impact (hitaudio-1) or 13 (hitaudio-2 7096): **holding X does not make him follow the enemy up**.
