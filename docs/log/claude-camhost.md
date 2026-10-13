@@ -327,3 +327,60 @@ The round was stopped early on the user's word (workers cut to two, both Sonnet 
   (four dirty files in data/worktrees/claude-camhost: ported.cpp, combat_camera_host.h, tests/host/ped_world.h,
   tests/host/combat_camera_host.cpp; one of its 21 checks fails by a hair: the largest step 0.0942 m against a limit of 0.0942).
 - Shown to the user as work in progress: ~/Desktop/trevorswing-feedback/wip/fight_camera_first_version__gta_only.mp4.
+
+## Round four (Sonnet): the fighters-only rule
+
+**Done**: item 2 of round three, finished from the previous worker's uncommitted diff (rebased on main 3578fe922 without a conflict). Commits de290c2ae (the
+rule and the rig) and 39755b1b8 (the test).
+
+**The rule [ours]** (the user, 2026-10-06: "in combat should only begin once fight begins"; ported.cpp `combatCameraFrame`, `fight`). The camera manager's
+enemy list (+0x1320) is no longer every living human ped within 50 m (`World::enemies`) but:
+- **who enters**: a ped of `World::enemies` with `WorldEnemy::fighting` (GtaWorld::enemies, world.cpp: GTA's combat AI is on the hero; or the frame the hero's hit
+  lands on it while it is listed and does not flee; or a cop / swat / army ped while the wanted level is above 0), and the guests of the melee move the hero
+  is in (`synced_.guests()` while the synced move runs, else `air_.meleeGuests()`): so the list has them **from the swing's first frame**, 0.37 s before its hit lands.
+- **who leaves**: when `fighting` ends (GTA's death, out of 50 m, flees, GTA's combat on him ends, the wanted level is gone) and, for a guest, when the move ends.
+  A ped he knocked out stays until its MSM2 reaction ends and GTA's death takes it off the list.
+- The weigh (`in.enemies`), the sources, `MainTarget` and `Place` read that list only.
+
+**Frame 732 (the failing check) [run]**: the previous worker's guess (the hero's run shifts by a frame between the two runs because of the combat state) was
+**wrong**. The hero's motion is identical in the switch-off and switch-on runs on every frame (same position, same step 0.094167076 m up to frame 732 and
+0.094166890 m from 733, state `run`, combat state 2 in both). The camera steps (m) of the two runs, equal to 9 digits but at one frame:
+
+| frame | follow camera (off) | combat camera (on) |
+|---|---|---|
+| 730 | 0.094177015 | 0.094177015 |
+| 731 | 0.094178870 | 0.094178870 |
+| 732 | 0.094180532 | 0.094181620 |
+| 733 | 0.094175965 | 0.094175965 |
+| 734 | 0.094173506 | 0.094173506 |
+
+At frame 732 the combat camera's step is 1.09e-6 m larger (a thousandth of a millimetre), and 732 is the follow camera's own peak. The lead's call: two cameras
+at different places, a step is the difference of two positions each the end of a chain of float operations (one float step at 3 m is 2.4e-7 m), so a few float steps of
+difference are expected. **The comparison now allows `kStepSlackMove` = 1e-5 m and `kStepSlackTurn` = 1e-4 deg** (three checks: the run with the peds from frame 20, the
+aim and the run with the peds from frame 0), and each check's line prints how much of it is used (here 1.09e-06 m of 1e-05). I did not prove that the 1.09e-6 is pure
+rounding (it is more than one ulp of the camera's z); it is the lead's judgement.
+
+**The new test "from his first hit it comes on"**: two peds (ids 7 and 8: id 1 is the hero's in the melee manager, and a ped of id 1 threw "a synced move's target
+that is no ped") not in a fight, the near one 1.6 m ahead, the one-hit rule off, `PedWorld::struckFight` on; X at frame 90. Checks: no combat camera before the swing
+(the swing, state melee_synced, starts at frame 93); the camera is asked for on the swing's first frame (93) and before the hit lands (frame 115); it blends in over 119
+frames and is never off afterwards. **This differs from the brief's wording** ("no combat camera before the hit lands"): the code the previous worker wrote, which I kept,
+asks for it at the swing's start, because the melee move's guests count. The user's sentence is about the fight beginning; the swing at a ped is the hit's start, 0.37 s
+earlier. If the lead wants it on only from the hit's frame, drop `synced_.guests()` / `air_.meleeGuests()` from the list (and the new test then expects frame 116).
+
+**Mutants** [run; each a build and the test]:
+- (a) every ped counts again (`fight.push_back(e)` unconditionally): **caught, 3 checks fail** ("peds standing by ...: 93 frames before his swing", "asked for at frame
+  0", "peds that are not in the fight: 819 frames shown").
+- (b) the melee move's guests left out (`if (e.fighting)`): **caught, 1 check fails** ("asked for at frame 116, the swing starts at 93 and the hit lands at 115").
+- (c) a 2 cm jump of the combat camera's x for one frame (frame 419, hero standing): **not caught** (passes). The checks cannot see it: the step limit is the follow
+  camera's largest step in the script (9.4 cm, while the hero runs), a jump out and back is two equal steps, so the "no cut" check (3 times the larger neighbour) passes
+  too. The same 2 cm at frame 719 (while the camera moves 9.3 cm per frame): caught (0.0983 m against the limit 0.0942). And the tolerance is tight: 0.5 mm added to z at frame 732
+  (the peak): caught (0.0947, 4.96e-04 m over of the 1e-05 allowed). **A small jump while the hero stands is a hole of the test**, old and not new; a check on the
+  second difference of the position would close it (not done: outside the brief).
+
+**Tests run on the final tree** [run]: combat_camera_host, combat_enter_oracle, combat_enter_replay, combat_selection_oracle, combat_selection_replay,
+combat_camera_replay, camera_activate_oracle, camera_blend_oracle, webthrow_host, webwhip_host, jump_to_air_host, hit_audio_host, enemy_host, into_collision_host,
+finisher_press_host, takedown_press_host, airfire_host: 17 of 17 pass. combat_camera_host: 23 checks (21 before, +3 of the first-hit scenario, the two quoted above).
+
+**Not sure of / not done**: whether the guests rule (on from the swing) is what the user means; the 1.09e-6 is called rounding, not proven; the live behaviour (the list in
+a real street, the cops rule, the flee rule) was not run (no game); items 3 and 4 of round three are not started.
+Scratch (data/scratch/claude-camhost) is deleted.
