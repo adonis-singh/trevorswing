@@ -70,7 +70,10 @@ def main() -> None:
     ap.add_argument("--launch-jump-taps", type=int, default=2)
     ap.add_argument("--look", default="", help="the right stick during each hold of --button: RX/FROM/TO steps, comma separated, seconds from the press (0.7/0.3/1.5: "
                     "rx 0.7 from 0.3 s to 1.5 s; the camera turns right). The web throw's aim follows the camera, so this turns the camera during the carry")
-    ap.add_argument("--pre-look", default="", help="RX/SECONDS: the right stick held this long before the first press (the camera is turned off the target first)")
+    ap.add_argument("--web-rule", type=int, help="HARNESS ONLY, ctl web_throw: the web throw's aim rule, 0 the camera's heading (round one), 1 the aim point at the screen centre's ray")
+    ap.add_argument("--vehicle-side", type=float, default=0.0, help="metres the spawned vehicle stands to Trevor's right of straight ahead")
+    ap.add_argument("--aim-car", help="MODEL/DIST/SIDE: a second vehicle, frozen, DIST metres ahead of Trevor and SIDE metres to his right: something far for the throw to aim at")
+    ap.add_argument("--pre-look", default="", help="RX/SECONDS[/RY]: the right stick held this long before the first press (the camera is turned off the target first)")
     ap.add_argument("--whip-rb", type=float, default=0.6, help="WHIP: seconds into the Y hold at which RB goes down (held 0.4 s; the line fire asks at 0.83 s)")
     ap.add_argument("--sound", action="store_true", help="record the game's sound too and write combat_av.mkv (video with sound)")
     ap.add_argument("--tail", type=float, default=4.0, help="seconds recorded after the last press (the combat stance lasts 5 s after a fight)")
@@ -126,12 +129,22 @@ def main() -> None:
             g.send(f"native TASK_STAND_STILL v i:{peds[-1]} i:30000")
     veh = None
     if a.vehicle:
-        veh = g.parse(g.send(f"spawn_vehicle {a.vehicle} {x + fx * a.vehicle_dist:.2f} {y + fy * a.vehicle_dist:.2f} {z:.2f} "
+        vx, vy = x + fx * a.vehicle_dist - fy * a.vehicle_side, y + fy * a.vehicle_dist + fx * a.vehicle_side
+        veh = g.parse(g.send(f"spawn_vehicle {a.vehicle} {vx:.2f} {vy:.2f} {z:.2f} "
                              f"{(float(st['heading']) + 90) % 360:.1f}", 60))["vehicle"]
         time.sleep(1.0)
         if a.weaken:
             g.send(f"native SET_VEHICLE_ENGINE_HEALTH v i:{veh} f:300")
         v0 = g.vec(g.parse(g.send(f"entity {veh}"))["pos"])
+    aim_car = None
+    if a.aim_car:
+        model, dist, side = a.aim_car.split("/")
+        ax, ay = x + fx * float(dist) - fy * float(side), y + fy * float(dist) + fx * float(side)
+        aim_car = g.parse(g.send(f"spawn_vehicle {model} {ax:.2f} {ay:.2f} {z:.2f} {(float(st['heading']) + 90) % 360:.1f}", 60))["vehicle"]
+        g.send(f"native FREEZE_ENTITY_POSITION v i:{aim_car} b:1")
+        print(f"aim car {aim_car} at {g.parse(g.send(f'entity {aim_car}'))['pos']}")
+    if a.web_rule is not None:
+        g.send(f"web_throw {a.web_rule}")
     obj = None
     if a.object:
         # a prop through the natives (the ctl has no spawn command for one): the model's hash is GTA's joaat of its name
@@ -218,8 +231,8 @@ def main() -> None:
             time.sleep(0.01)
 
     if a.pre_look:
-        rx, secs = (float(v) for v in a.pre_look.split("/"))
-        g.send(f"pad rx={rx}")
+        rx, secs, *ry = (float(v) for v in a.pre_look.split("/"))
+        g.send(f"pad rx={rx} ry={ry[0] if ry else 0}")
         time.sleep(secs)
         g.send("pad off")
         time.sleep(0.5)
@@ -276,6 +289,9 @@ def main() -> None:
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(out / "combat.mkv"), *(["-ss", f"{at:.3f}"] if at >= 0 else ["-itsoffset", f"{-at:.3f}"]), "-i", str(out / "combat.wav"),
                         "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(out / "combat_av.mkv")], check=True)
     swing = g.send("swing")
+    throw = g.send("web_throw")
+    (out / "web_throw.txt").write_text(throw + "\n")
+    print("web_throw:", throw)
     rows = list(csv.DictReader(open(g.CTL / "combat.csv")))
     states = []
     for r in rows:
@@ -315,7 +331,7 @@ def main() -> None:
     g.send("one_hit 1")
     g.send("force_variety 0")
     g.send("force_camera_clip -")
-    for e in peds + ([veh] if veh else []) + ([obj] if obj else []):
+    for e in peds + ([veh] if veh else []) + ([aim_car] if aim_car else []) + ([obj] if obj else []):
         g.send(f"delete {e}")
     sys.exit(1 if fatal or (not a.survive and len(dead_at) < min(len(peds), a.presses)) else 0)
 

@@ -17,6 +17,7 @@
 namespace msm2host::throwaim {
 
 constexpr float kMinDistance = 15.0f, kDefaultDistance = 40.0f, kChestHeight = 1.3f, kRayLength = 250.0f;
+constexpr float kPersonDrag = 0.42f, kVehicleDrag = 0.0f;  // 1/s, measured live (docs/log/claude-webthrow.md round two)
 constexpr float kGravity = 9.8f;  // GTA's and MSM2's (the fly back's gravity 9.8, docs/log/claude-yankport.md)
 
 struct Point {
@@ -55,17 +56,45 @@ inline Point point(World& world, const Mat4& camera, const Vec3& hero, int skip)
     return p;
 }
 
-// The upward angle (rad) at which a launch of `speed` m/s from a point reaches the point `dist` metres away horizontally and `rise` metres higher: the flatter of the two
-// solutions of the ballistic arc. Out of reach: the angle of the longest throw to that height (`reached` false).
-inline float pitch(float speed, float dist, float rise, bool* reached = nullptr) {
-    const float v2 = speed * speed, g = kGravity;
-    const float disc = v2 * v2 - g * (g * dist * dist + 2.0f * rise * v2);
-    const bool ok = disc >= 0.0f && dist > 1e-3f;
-    if (reached) *reached = ok;
-    float a;
-    if (ok) a = std::atan2(v2 - std::sqrt(disc), g * dist);
-    else a = std::atan2(speed, std::sqrt(std::fmax(v2 - 2.0f * g * rise, 0.0f)));
-    return std::fmin(std::fmax(a, -1.0f), 1.3f);
+// Where a launch of `speed` m/s at `pitch` (rad) is, `dist` metres on horizontally, relative to its launch height, under gravity and a linear drag `drag` (1/s: v' = -drag * v - g):
+// the height, or -1e9 when the drag stops it short of `dist`.
+inline double heightAt(double speed, double pitch, double dist, double drag) {
+    const double vx = speed * std::cos(pitch), vy = speed * std::sin(pitch), g = kGravity;
+    if (drag < 1e-6) {
+        const double t = dist / vx;
+        return vy * t - 0.5 * g * t * t;
+    }
+    const double r = 1.0 - drag * dist / vx;
+    if (!(r > 1e-9)) return -1e9;
+    const double e = r, t = -std::log(r) / drag;  // e = exp(-drag * t)
+    return (vy + g / drag) * (1.0 - e) / drag - g * t / drag;
+}
+
+// The upward angle (rad) at which a launch of `speed` m/s from a point reaches the point `dist` metres away horizontally and `rise` metres higher, under gravity and the drag
+// of the thing in the air (the thrown person's ragdoll and a thrown car lose speed in GTA: a flight without it falls short): the flatter of the two arcs that arrive. Out of
+// reach: the angle at which it gets nearest to the height (the longest throw's) (`reached` false).
+inline float pitch(float speed, float dist, float rise, float drag, bool* reached = nullptr) {
+    constexpr double lo = -1.0, hi = 1.3, step = 0.005;
+    const auto miss = [&](double a) { return heightAt(speed, a, dist, drag) - rise; };
+    double best = lo, bestMiss = -1e30, prev = miss(lo), prevA = lo;
+    bool ok = false;
+    double found = lo;
+    for (double a = lo + step; a <= hi; a += step) {
+        const double m = miss(a);
+        if (prev < 0.0 && m >= 0.0) {  // the first crossing from below: the flatter arc
+            double l = prevA, h = a;
+            for (int i = 0; i < 40; ++i) {
+                const double mid = 0.5 * (l + h);
+                (miss(mid) < 0.0 ? l : h) = mid;
+            }
+            found = 0.5 * (l + h), ok = true;
+            break;
+        }
+        if (m > bestMiss) bestMiss = m, best = a;
+        prev = m, prevA = a;
+    }
+    if (reached) *reached = ok && dist > 1e-3f;
+    return float(ok ? found : best);
 }
 
 inline Vec3 velocity(const Vec3& heading, float pitchRad, float speed) {

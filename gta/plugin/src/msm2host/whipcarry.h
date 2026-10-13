@@ -112,7 +112,7 @@ struct WhipCarry {
                 const float a = releaseBearing(h);
                 const Vec3 next = toward({o.x + radius * std::sin(a), o.y, o.z + radius * std::cos(a)});
                 if (next.x == 0.0f && next.z == 0.0f) break;
-                change = std::acos(std::fmin(std::fmax(next.x * h.x + next.z * h.z, -1.0f), 1.0f));
+                change = std::fabs(h.x * next.z - h.z * next.x);  // the sine: an acos of two unit vectors this close is only good to 3e-4 in float
                 h = next;
                 if (change < 1e-5f) {
                     ++n;
