@@ -209,8 +209,8 @@ there at frame 0 and the base context step's other branch (the hero off the grou
 at frame 20 nothing was put on and the numbers were not looked at again.
 - **Two readings of the live review that were not so**: `hcam_*` is Output::cameraFollow (the follow camera before the effects: it kept running
   underneath), not the combat camera; and the csv's column `combat` is Output::combatState (the CombatTracker's +0x48: 1 out of combat, 2 in), not
-  Output::combatCamera, which no column had. What the plugin gave GTA is in `host_cam_x .. host_cam_fov` (columns 88 .. 94), and `cam_*` is that one
-  frame later. The csv has a last column `combat_camera` now.
+  Output::combatCamera, which no column had. What the plugin gave GTA is in `host_cam_x .. host_cam_fov` (columns 87 .. 93), and `cam_*` is that one
+  frame later. The csv has a last column `combat_camera` (131) now.
 
 | | camera to the hero's root | camera against his root | boom | lens (vertical) |
 |---|---|---|---|---|
