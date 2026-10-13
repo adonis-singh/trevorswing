@@ -52,6 +52,7 @@
 #include "airtrick.h"
 #include "dodge.h"
 #include "kickcheck.h"
+#include "melee_manager.h"
 #include "dismount.h"
 #include "fallproc.h"
 #include "overledge.h"
@@ -59,6 +60,7 @@
 #include "surface.h"
 #include "tminput.h"
 #include "traversal.h"
+#include "wam.h"
 
 namespace msm2host {
 
@@ -305,6 +307,7 @@ public:
     virtual bool meleeTransition(const msm2::state::WamAttack& q) = 0;
     virtual const MeleeRequest& meleeRequest() = 0;
     virtual HostWam& wam() = 0;  // the hero's WAM components
+    virtual MeleeGuests* meleeGuests() = 0;  // the GTA peds' reactions (HostEnemies): the guests of HeroStateMeleeAir's manager
     // HeroStateMeleeAirLocal's anim transition windows (0x11a0420 on the ground, 0x119fb80 in the air), its vf28 TM
     // +0x68 TransitionIdle(0, 0, 0, 0, -1, null, 1, ...) and TM +0x2a8(0, 4, 0, 0, 0.2): the requests the kick's
     // CheckTransitions makes too (Ported's KickHost), entered after the air driver's exit (Result::MeleeExit).
@@ -512,6 +515,7 @@ public:
     // HeroStateMeleeAir on AirHooks::meleeRequest(): OnEnter 0x12444a0 around HeroStateJumpLocal_OnEnter, the
     // processor's OnEnter 0x1242f30 with the melee manager's move start (HostWam::start).
     void enterWindup(const AirFrame& f, AirHooks& hooks);
+    void meleeFace(const AirFrame& f, bool force);  // 0x1246ca0
     // HeroStateAirFire from AirHooks::airFireRequest(): the Local's vf10 and OnEnter 0x1221690 (around HeroStateJumpLocal's), the
     // processor's OnEnter 0x1221130 (around HeroStateJump_OnEnter), then the weapon's Firing entry (AirFireWeapon::entered).
     void enterAirFire(const AirFrame& f, AirHooks& hooks);
@@ -543,6 +547,13 @@ public:
     bool overLedge() const { return overLedge_; }
     bool dismount() const { return dismountLock_ != nullptr; }
     bool windup() const { return windup_; }
+    // HeroStateMeleeAir with targets (its processor's SyncedAnimManagerGame, melee_manager.h): the synced attack its guests follow (as
+    // HostMeleeSynced::enemy), its guest peds, and the move's hit on a ped as the melee manager delivered it (the driver's handler 0x1246980).
+    EnemyHero meleeEnemy(const AirFrame& f) const;
+    std::vector<int> meleeGuests() const { return windup_ && meleeMgr_.live() ? meleeGuestPeds_ : std::vector<int>{}; }
+    void meleeHit(const AirFrame& f, int ped);
+    // The move's start packets once its clip reaches the first impact: GTA's damage of them (World::hitPed), as HostMeleeSynced's.
+    std::vector<WamHit> meleeHitsDue();
     float ceilMargin() const { return t_.ceilMargin; }  // .data 0x99e81d0
     bool dodging() const { return dodge_ != Dodge::None; }
     bool hitReacting() const { return hitReact_; }
@@ -642,6 +653,12 @@ private:
     AirFireWeapon* weapon_ = nullptr;     // its weapon side while airFire_
     msm2::state::MeleeAirStateType meleeType_{};  // the MeleeAir move's WAMHeroStateType_Air
     uint32_t meleeAnimFlags_ = 0;  // anim +0x74 as HeroStateMeleeAir's processor OnEnter writes it (no reader hosted)
+    MeleeManager meleeMgr_;             // the MeleeAir processor's manager +0x498 (a move with targets)
+    std::vector<int> meleeGuestPeds_;   // its guests (the peds the move's start packets went to)
+    uint32_t meleeGuestClass_ = 0;      // their reaction class (the move's variety +0x24)
+    float meleeJoinTime_ = 0.0f;        // the clip time of the move's first hit: the guests' reactions start then
+    float meleeHitTime_ = 0.0f;         // the clip's first impact
+    std::vector<WamHit> meleePending_;  // the start packets until then
     Dodge dodge_ = Dodge::None;
     // The dodge's request (DodgeStateRequest bytes), kept for the processor's exit tests.
     alignas(16) uint8_t dodgeRequest_[0xc4] = {};

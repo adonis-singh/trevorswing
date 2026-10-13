@@ -1851,6 +1851,7 @@ void AirDriver::reset() {
     diving_ = false;
     overLedge_ = false;
     windup_ = false;
+    meleeMgr_.end(nullptr);  // a hand-back mid-move: the guests' previews go with their next move
     airFire_ = false;
     inFall_ = false;
     inJump_ = false;
@@ -2114,9 +2115,14 @@ void AirDriver::leaveFall(uint32_t next, const FallData* nextData, const AirFram
                     break;
                 }
                 baseExit();
-                // HeroStateMeleeAir's processor OnExit 0x12439e0 after HeroStateJump_OnExit: the melee manager's
-                // move end 0x10b81f0 (the rest of it, the +0x498 handle, 0x1244230 and its messages, is not hosted).
-                if (windup_) f.hooks->wam().endMove();
+                // HeroStateMeleeAir's processor OnExit 0x12439e0 after HeroStateJump_OnExit: its manager removed (0x29bd730 on
+                // +0x498), the melee manager's move end 0x10b81f0. Not hosted: 0x1244230 (the character controller's ignores),
+                // the event 0x791ccfa8, the anim's reset 0x28cb150, the targets' 0x848ef0, [cache+0x228]'s 0x10537b0.
+                if (windup_) {
+                    const MeleeManager::Frame mf{f.xf, f.dt, &anim_, f.hooks->meleeGuests()};
+                    meleeMgr_.end(&mf);
+                    f.hooks->wam().endMove();
+                }
                 break;
         }
         dodge_ = Dodge::None;
@@ -2589,8 +2595,8 @@ constexpr uint32_t kMeleeJump = 0xd69724b0;  // the jump action (HeroButtonCache
 class MeleeAirEnterHost final : public msm2::state::MeleeAirEnterEnv {
 public:
     MeleeAirEnterHost(const AirFrame& f, AirHooks& h, msm2::animgraph::Graph& g, uint32_t& animFlags,
-                      std::function<void()> jumpOnEnter)
-        : f_(f), h_(h), g_(g), animFlags_(animFlags), jump_(std::move(jumpOnEnter)) {}
+                      std::function<void()> jumpOnEnter, MeleeManager& mgr, SwingAnim& anim)
+        : f_(f), h_(h), g_(g), animFlags_(animFlags), jump_(std::move(jumpOnEnter)), mgr_(mgr), anim_(anim) {}
     const uint8_t* MoveOf(uint32_t handle) override { return reinterpret_cast<const uint8_t*>(h_.wam().move(handle)); }
     uint64_t Actor(uint32_t handle) override { return h_.wam().actorOf(handle); }
     const uint8_t* Transform(uint64_t a) override { return reinterpret_cast<const uint8_t*>(h_.wam().transformOf(a)); }
@@ -2693,14 +2699,43 @@ public:
         std::memcpy(&f10c, wt + 0x10c, 4);
         return ((f108 | f10c) >> 26) & 1;
     }
-    uint32_t SyncedAnimCreate(const msm2::state::SyncedAnimInit&) override {
-        throw std::logic_error("MeleeAir enter: SyncedAnimManagerGame (an air attack into a target) is not hosted");
+    // The processor's SyncedAnimManagerGame (0x28a42c0 with the Prius): MSM2's own manager with the targets' peds as its guests
+    // (MeleeManager::create: the component, the weapon user's tag link 0xfb9900, the hero's Start 0x369cc80, the action name
+    // 0x16ed1a0, in one call; the name +0xc98 is only stored, so its place after the Start does not show). The Prius' +0x28 is 1
+    // unless the enter clears it, +0x38 stays 1 (the class defaults, SyncedDescriptor).
+    uint32_t SyncedAnimCreate(const msm2::state::SyncedAnimInit& init) override {
+        if (init.targets.empty() || init.targets.size() > 2) throw std::logic_error("MeleeAir enter: a manager without one or two targets");
+        msm2::state::MeleeSyncedEngine::ManagerDesc d{};
+        d.animClass = init.animClass;
+        d.f20 = init.f20, d.f24 = init.f24, d.f28 = init.clear28 ? 0 : 1;
+        d.mode = uint32_t(init.mode);
+        d.f30 = init.f30;
+        d.f48 = uint32_t(init.f48);
+        d.f38Clear = false;
+        d.guestCount = int32_t(init.targets.size());
+        for (size_t i = 0; i < init.targets.size(); ++i) d.guests[i] = init.targets[i].target;
+        d.guestAnim = init.targets[0].anim;
+        d.subLocation = init.targets[0].subLocation;
+        d.actionF34 = actionName_;
+        mgr_.create({f_.xf, f_.dt, &anim_, h_.meleeGuests()}, d, [this](uint32_t t) { return uint32_t(h_.wam().pedOf(t)); }, tagSkips_);
+        guestClass = d.guestAnim;
+        return 1;
     }
-    void SyncedAnimUser(const uint8_t*, uint32_t) override { throw std::logic_error("MeleeAir enter: 0xfb9900"); }
-    void SyncedAnimHero(uint32_t) override { throw std::logic_error("MeleeAir enter: 0x369cc80"); }
-    void SyncedAnimAction(uint32_t) override { throw std::logic_error("MeleeAir enter: 0x16ed1a0"); }
-    void SyncedAnimAirCombo(uint32_t) override { throw std::logic_error("MeleeAir enter: 0x369e3f0"); }
-    void MeleeStart(uint32_t move, uint32_t flags) override { h_.wam().start(move, flags); }
+    void SyncedAnimUser(const uint8_t*, uint32_t) override {}  // in the create (the HeroStateType's +0x60 tags left off: tagSkips_)
+    void SyncedAnimHero(uint32_t) override {}                   // in the create
+    void SyncedAnimAction(uint32_t) override {}                 // in the create (actionName_)
+    void SyncedAnimAirCombo(uint32_t) override { mgr_.sync().markGuestDone(MeleeManager::kHeroId); }  // 0x369e3f0(component, hero)
+    // The melee manager's move start; its start packets go to the target peds (their MSM2 reactions), as HostMeleeSynced's vf27.
+    void MeleeStart(uint32_t move, uint32_t flags) override {
+        h_.wam().start(move, flags);
+        for (const WamHit& h : h_.wam().takeStartHits()) {
+            uint32_t mh = 0;
+            if (!h.packet.ReadCustom(msm2::melee::kCdMove, &mh, 4)) throw std::logic_error("MeleeAir enter: a start packet without its move");
+            if (MeleeGuests* gs = h_.meleeGuests()) gs->moveStart(h.ped, h.packet, reinterpret_cast<const uint8_t*>(h_.wam().move(mh)));
+            guestPeds.push_back(h.ped);
+            pending.push_back(h);
+        }
+    }
     void DodgeStart(uint32_t, const Vec3&) override {
         throw std::logic_error("MeleeAir enter: HeroDodgeManager_Start 0xe (a kind 5 move) is not hosted");
     }
@@ -2712,6 +2747,11 @@ public:
     }
     uint32_t target_ = 0;  // the processor's first target (+0x4a8) for TargetSpace
     bool registered = false;
+    uint32_t actionName_ = 0;  // the move's action +0x34
+    uint32_t tagSkips_ = 0;    // HeroStateType +0x60: the tags 0xfb9900 leaves off the link (MeleeManager hosts none left off)
+    std::vector<int> guestPeds;
+    std::vector<WamHit> pending;
+    uint32_t guestClass = 0;
 
 private:
     static Mat4 identity() {
@@ -2728,6 +2768,8 @@ private:
     uint32_t& animFlags_;
     std::function<void()> jump_;
     const msm2::animgraph::Instance* cfg_ = nullptr;
+    MeleeManager& mgr_;
+    SwingAnim& anim_;
 };
 }  // namespace
 
@@ -2742,25 +2784,65 @@ void AirDriver::enterWindup(const AirFrame& f, AirHooks& hooks) {
     const MeleeAirStateType* hst = hooks.wam().airStateType(md.move);
     if (!hst) throw std::logic_error("air: a HeroStateMeleeAir request whose move's HeroStateType is not Air");
     meleeType_ = *hst;
+    const msm2::wam::WamMove* m = hooks.wam().move(md.move);
+    if (!m) throw std::logic_error("air: the HeroStateMeleeAir request's move does not resolve");
+    // A MeleeAir move entered from another (the air combo's next hit): the old processor's OnExit removed its manager.
+    if (meleeMgr_.live()) {
+        const MeleeManager::Frame mf{f.xf, f.dt, &anim_, hooks.meleeGuests()};
+        meleeMgr_.end(&mf);
+    }
+    meleeGuestPeds_.clear();
+    meleePending_.clear();
+    meleeGuestClass_ = 0;
     FallData d{};
     std::memcpy(&d, &md, 0x9c);
     begin(kJumpMeleeAir, false, f, 0, 0, &d);
     std::memset(drv_ + sizeof kind_->drv, 0, sizeof drv_ - sizeof kind_->drv);
     auto& tail = *reinterpret_cast<MeleeAirTail*>(drv_ + 0x3a0);
-    MeleeAirEnterPre(tail, md, &meleeType_, row(f.xf, 2));
+    // The target's location (0x2afae80 on its transform with the identity frame); the peds have no sub-locations.
+    struct PreCalls final : msm2::state::MeleeAirEnterPreCalls {
+        HostWam& wam;
+        explicit PreCalls(HostWam& w) : wam(w) {}
+        void TargetSpace(uint8_t* space, uint32_t target, uint32_t subLocation) override {
+            if (!wam.actorOf(target)) return;
+            if (subLocation) throw std::logic_error("MeleeAir enter: a target sub-location (the peds have none)");
+            Mat4 id{};
+            id.r[0] = {1, 0, 0, 0}, id.r[1] = {0, 1, 0, 0}, id.r[2] = {0, 0, 1, 0}, id.r[3] = {0, 0, 0, 1};
+            msm2::swingkick::LocationInit(*reinterpret_cast<msm2::swingkick::TargetLocation*>(space), true, target, id);
+        }
+    } pre(hooks.wam());
+    MeleeAirEnterPre(tail, md, &meleeType_, row(f.xf, 2), reinterpret_cast<const int32_t*>(m->targets), m->targetCount, pre);
     driverEnter(d, f);
-    const msm2::wam::WamMove* m = hooks.wam().move(md.move);
-    if (!m) throw std::logic_error("air: the HeroStateMeleeAir request's move does not resolve");
     const uint8_t* damage = msm2::melee::Move{reinterpret_cast<const uint8_t*>(m)}.damage();
     const void* app;
     std::memcpy(&app, damage + msm2::melee::kDpApplication, 8);
     MeleeAirEnterPost(tail, hooks.wam().isA(app, 0x65f62a4b), md);
-    MeleeAirEnterHost env(f, hooks, anim_.heroGraph(), meleeAnimFlags_, [&] { jumpProcEnter(d, f); });
+    MeleeAirEnterHost env(f, hooks, anim_.heroGraph(), meleeAnimFlags_, [&] { jumpProcEnter(d, f); }, meleeMgr_, anim_);
     env.target_ = m->targetCount > 0 ? m->targets[0] : 0;
+    std::memcpy(&env.actionName_, m->def + 0x34, 4);
+    std::memcpy(&env.tagSkips_, reinterpret_cast<const uint8_t*>(hst) + 0x60, 4);
     MeleeAirEnter(proc_, reinterpret_cast<const uint8_t*>(&md), env);
     if (env.registered && (m->selector & 1))
         throw std::logic_error("air: a finisher's MeleeAir post callback 0x1244140 is not hosted");
     windup_ = true;
+    meleeGuestPeds_ = std::move(env.guestPeds);
+    meleePending_ = std::move(env.pending);
+    meleeGuestClass_ = env.guestClass;
+    // The guests' reactions start at the move's first hit, as HostMeleeSynced's: the clip's first impact, or the impact
+    // manager's NoTargetTime (+0x1178) when it keeps one.
+    meleeHitTime_ = 0.0f;
+    msm2::animgraph::Graph& g = anim_.heroGraph();
+    if (const msm2::animgraph::Instance* c = g.Current(0))
+        if (const auto ev = g.FirstEvent(*c, msm2::animimpact::kImpactEvent)) meleeHitTime_ = std::fmax(ev->time, 0.0f);
+    meleeJoinTime_ = meleeHitTime_;
+    if (const uint8_t* ic = hooks.wam().impactComponent()) {
+        float nt;
+        std::memcpy(&nt, ic + 0x1178, 4);
+        if (nt >= 0.0f) meleeJoinTime_ = nt;
+    }
+    // OnEnter's tail jump 0x1246ca0 (forced): the heading toward the target. (Not hosted of the OnEnter with a target: the combat
+    // camera's 0x103b1a0 and HeroJumpToAirTargetEvent of an IsJumpToAir type, the tracker [cache+0x118]'s 0xf69950.)
+    meleeFace(f, true);
 }
 
 AirDriver::Result AirDriver::meleeTaken(const AirFrame& f, AirHooks& hooks) {
@@ -2834,7 +2916,7 @@ AirDriver::Result AirDriver::checkMeleeAir(const AirFrame& f, AirHooks& hooks) {
         bool Vf29() override { return MeleeAirVf29(o.as<JumpLocal>(), *this); }
         // vf26.
         bool TargetResolve(uint32_t t) override { return h.wam().actorOf(t) != 0; }
-        bool TargetSynced() override { throw std::logic_error("MeleeAir vf26: 0x36a1040 (a synced target)"); }
+        bool TargetSynced() override { return o.meleeMgr_.live() && o.meleeMgr_.aligned(); }  // 0x36a1040(the manager, the hero)
         // vf28.
         bool Idle() override { return window = h.meleeIdle(); }
         bool JumpLanding() override { return j.Landing(); }
@@ -2853,7 +2935,10 @@ AirDriver::Result AirDriver::checkMeleeAir(const AirFrame& f, AirHooks& hooks) {
             return true;
         }
         float GraphTime() override { return g.LayerTime(0); }
-        bool Attack() override { throw std::logic_error("MeleeAir: TM +0x140 0x1108130 (a target attack) is not hosted"); }
+        // TM +0x140 0x1108130(target, 1, 0): the jump off the target once the move's combo window is past (HeroStateJumpOffTarget's
+        // request: the target's 0xadf08f0 component, a DamagePacket test 0x69a3d0). NOT PORTED; [ours] no jump off: the move plays
+        // on to its own windows. With the one-hit rule the target is dead by then and the question is not asked.
+        bool Attack() override { return false; }
     } env(*this, f, hooks, jump, g, kf);
     auto& tail = *reinterpret_cast<MeleeAirTail*>(drv_ + 0x3a0);
     const bool taken = MeleeAirCheckTransitions(as<JumpLocal>(), tail, env);
@@ -3377,13 +3462,74 @@ void AirDriver::jumpRate(const FallProc& p, const AirFrame& f) {
 }
 
 namespace {
-// HeroStateMeleeAirLocal's motion calls on the host (no target, no time stop, no CeilingCushioner or vertical-offset
-// component port).
-class MeleeAirCalls final : public msm2::state::MeleeAirMotionCalls, public msm2::state::MeleeAirVf39Calls {
+// What HeroStateMeleeAirLocal asks of its processor's manager and its target (msm2::state::MeleeAirManagerCalls) on the host.
+template <class Base>
+class MeleeAirManagerAnswers : public Base {
+public:
+    MeleeAirManagerAnswers(const AirFrame& f, msm2::animgraph::Graph& g, MeleeManager& mgr, SwingAnim& anim,
+                           const msm2::state::MeleeAirTail& tail, const msm2::state::MeleeAirStateType& type)
+        : mf_(f), mg_(g), mgr_(mgr), manim_(anim), mtail_(tail), mtype_(type) {}
+    bool Manager() override { return mgr_.live(); }
+    bool MoveSpaced() override {
+        const msm2::wam::WamMove* m = mf_.hooks->wam().move(mtail_.move);
+        return m && !m->def[0x1f2];
+    }
+    bool Aligned() override { return mgr_.aligned(); }
+    bool Target(Vec3* pos) override {
+        const uint64_t a = mf_.hooks->wam().actorOf(mtail_.target);
+        if (!a) return false;
+        *pos = row(mf_.hooks->wam().transformOf(a)->m, 3);
+        return true;
+    }
+    // The location +0x3b0 is the target's own frame without a local offset (LocationInit with the identity), so 0x2afa310's place
+    // is the target's.
+    bool TargetLocation(Vec3* pos) override { return Target(pos); }
+    bool Checker() override { return false; }  // no TargetSpaceChecker (0xae97840) on the host hero, as the swing kick's
+    const uint8_t* SpaceEntry() override { throw std::logic_error("MeleeAir: a TargetSpaceChecker entry"); }
+    bool ManagerF10() override { throw std::logic_error("MeleeAir: 0x36a0f10 (not ported: reached only with a TargetSpaceChecker)"); }
+    int32_t ManagerMode() override { return int32_t(mgr_.sync().manager().mode); }
+    Vec3 Locator() override { throw std::logic_error("MeleeAir: the sync locator of a TargetSpaceChecker push"); }
+    Vec3 HeroPosition() override { return row(mf_.xf, 3); }
+    void SpaceMark() override {}
+    Vec3 ManagerMotion(Vec3* face) override {
+        Vec3 disp{0.0f, 0.0f, 0.0f}, fc = row(mf_.xf, 2);
+        mgr_.motion({mf_.xf, mf_.dt, &manim_, mf_.hooks->meleeGuests()}, &disp, &fc);
+        if (face) *face = fc;
+        return disp;
+    }
+    float ManagerRate() override { return msm2::syncanim::Rate(mgr_.sync().manager(), int(MeleeManager::kHeroId), 0); }
+    bool ParticipantTime(float* t) override {
+        const msm2::syncanim::Participant* p = msm2::syncanim::FindParticipant(mgr_.sync().manager(), int(MeleeManager::kHeroId));
+        if (!p || !(p->flags2 & 0x10)) return false;
+        *t = p->times[1];
+        return true;
+    }
+    float LayerTime() override { return mg_.LayerTime(0); }
+    // 0x3b68e0(actor, from, to): (to - from) / the layer-0 rate, 1e30 at rate <= 0 (as TimeTo below, which is its from = -1 form).
+    float TimeBetween(float from, float to) override {
+        const auto* c = mg_.Current(0);
+        if (!c) return 1.0f;
+        const msm2::sf rate = c->rate;
+        if (!(rate > msm2::sf(0.0f))) return 1e30f;
+        return float((msm2::sf(to) - msm2::sf(from)) / rate);
+    }
+    const msm2::state::MeleeAirStateType* SnapType() override { return &mtype_; }
+
+protected:
+    const AirFrame& mf_;
+    msm2::animgraph::Graph& mg_;
+    MeleeManager& mgr_;
+    SwingAnim& manim_;
+    const msm2::state::MeleeAirTail& mtail_;
+    const msm2::state::MeleeAirStateType& mtype_;
+};
+
+// HeroStateMeleeAirLocal's motion calls on the host (no time stop, no CeilingCushioner or vertical-offset component port).
+class MeleeAirCalls final : public MeleeAirManagerAnswers<msm2::state::MeleeAirMotionCalls>, public msm2::state::MeleeAirVf39Calls {
 public:
     MeleeAirCalls(FrameEnv& env, const AirFrame& f, msm2::animgraph::Graph& g, const uint8_t* proc, double enterTime,
-                  const msm2::state::MeleeAirStateType& type)
-        : env_(env), f_(f), g_(g), proc_(proc), enterTime_(enterTime), type_(type) {}
+                  const msm2::state::MeleeAirStateType& type, MeleeManager& mgr, SwingAnim& anim, const msm2::state::MeleeAirTail& tail)
+        : MeleeAirManagerAnswers(f, g, mgr, anim, tail, type), env_(env), f_(f), g_(g), proc_(proc), enterTime_(enterTime), type_(type) {}
 
     // vf39
     void LoadEntityConfig() override { msm2::state::JumpLocalLoadEntityConfig(env_.driver(), env_); }
@@ -3449,6 +3595,73 @@ private:
 };
 }  // namespace
 
+// 0x1246ca0 on the host: the heading, the facing and the stick direction toward the target.
+void AirDriver::meleeFace(const AirFrame& f, bool force) {
+    auto& tail = *reinterpret_cast<msm2::state::MeleeAirTail*>(drv_ + 0x3a0);
+    auto& d = as<msm2::state::AirDriver>();
+    MeleeAirManagerAnswers<msm2::state::MeleeAirManagerCalls> calls(f, anim_.heroGraph(), meleeMgr_, anim_, tail, meleeType_);
+    msm2::state::MeleeAirFaceTarget(*reinterpret_cast<msm2::state::AirMotionDriver*>(&d), tail, force, static_cast<float>(f.now - d.enterTime), calls);
+}
+
+// The melee manager delivered the move's hit to a ped: the driver's answer handler 0x1246980 (its two subscriptions' filters hold: the
+// hit is this move's). The first hit sets +0x480 bit 0 (the hero stops flying at the target: vf56 takes the manager's motion as it is);
+// the speed records stop unless the action keeps them.
+void AirDriver::meleeHit(const AirFrame& f, int ped) {
+    if (!windup_) return;
+    struct Calls final : msm2::state::MeleeAirHitCalls {
+        const AirFrame& f;
+        msm2::animgraph::Graph& g;
+        uint32_t move;
+        Calls(const AirFrame& fr, msm2::animgraph::Graph& gr, uint32_t m) : f(fr), g(gr), move(m) {}
+        void VerticalHit(uint32_t, uint32_t, uint32_t) override {}  // [cache+0x228]: the vertical offset component is not hosted
+        float ClipValue(uint32_t key) override {
+            const msm2::animgraph::Instance* in = g.Current(0);
+            const auto ev = in ? g.FirstEvent(*in, key) : std::nullopt;
+            return ev ? ev->time : -1.0f;
+        }
+        void SlowMotion(float) override {}  // 0x10b9400 channel 2 (HeroAirAssistTimeScale): no slow motion channel is hosted
+        uint64_t Resolve(uint32_t handle) override { return f.hooks->wam().actorOf(handle); }
+        bool MoveKeepsSpeed() override {
+            const msm2::wam::WamMove* m = f.hooks->wam().move(move);
+            return m && m->def[0x451];
+        }
+        void LockBot(uint64_t) override {}  // 0xf272a0 on [cache+0x1a8]: not hosted (the peds are no Bots)
+    };
+    auto& tail = *reinterpret_cast<msm2::state::MeleeAirTail*>(drv_ + 0x3a0);
+    // The hit's target as the driver knows it: the move's target of that ped.
+    uint32_t target = 0;
+    for (int32_t i = 0; i < tail.targetCount && i < 2; ++i)
+        if (f.hooks->wam().pedOf(uint32_t(tail.targets[i])) == ped) target = uint32_t(tail.targets[i]);
+    if (!target) return;
+    Calls calls(f, anim_.heroGraph(), tail.move);
+    uint32_t f1c;
+    std::memcpy(&f1c, drv_ + 0x1c, 4);
+    msm2::state::MeleeAirOnHit(*reinterpret_cast<msm2::state::AirMotionDriver*>(drv_), tail, f1c, target, calls);
+}
+
+std::vector<WamHit> AirDriver::meleeHitsDue() {
+    if (!windup_ || meleePending_.empty() || anim_.heroGraph().LayerTime(0) < meleeHitTime_) return {};
+    return std::exchange(meleePending_, {});
+}
+
+// The synced attack the guests follow while the move's clip plays (as HostMeleeSynced::enemy).
+EnemyHero AirDriver::meleeEnemy(const AirFrame& f) const {
+    EnemyHero e;
+    e.world = f.xf;
+    if (!windup_ || !meleeMgr_.live() || meleeGuestPeds_.empty() || !meleeGuestClass_) return e;
+    const msm2::animgraph::Instance* c = anim_.heroGraph().Current(0);
+    if (!c) return e;
+    e.attack = true;
+    e.time = c->Time();
+    e.impact = meleeJoinTime_;
+    const auto rel = anim_.heroGraph().FirstEvent(*c, 0xf31c709e);  // SyncedAnimReleaseEvent
+    e.release = rel ? rel->time : -1.0f;
+    e.guestClass = meleeGuestClass_;
+    e.guests = meleeGuestPeds_;
+    e.wamFlags = f.hooks->wam().user().flags;
+    return e;
+}
+
 AirDriver::Motion AirDriver::motion(const AirFrame& f, AirHooks& hooks) {
     if (diving_) {
         // STAND-IN: the batch's anim time 0x28cc750 is the time in state; driver +0x18 is 1.
@@ -3474,10 +3687,13 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f, AirHooks& hooks) {
     FrameEnv env(d, fall_, f, tm_, proc_, ag_, air, momentum_, t_.dive, g);
     OverLedgeMotionCalls crest(row(f.xf, 3), camMgr_);
     if (overLedge_) env.crest = &crest;
-    MeleeAirCalls melee(env, f, g, proc_, d.enterTime, meleeType_);
+    MeleeAirCalls melee(env, f, g, proc_, d.enterTime, meleeType_, meleeMgr_, anim_, *reinterpret_cast<const MeleeAirTail*>(drv_ + 0x3a0));
     if (windup_) {
         env.melee = &melee;
         env.meleeVf39 = &melee;
+        // The manager component's tick comes before the state's batches (as HostMeleeSynced::step): the guests whose reaction
+        // started join, the manager updates, each guest it drives is placed.
+        meleeMgr_.frame({f.xf, f.dt, &anim_, hooks.meleeGuests()});
     }
     // The dodges' motion calls: the floor clamp 0x145a970 on the hero mover, the camera hint, the hunter's velocity
     // override, the hero graph's root block and facing request.
@@ -3613,6 +3829,7 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f, AirHooks& hooks) {
     }
     UpdateEnv uenv(d, f);
     JumpLocalUpdate(d, dt, f.now, uenv);
+    if (windup_) meleeFace(f, false);  // HeroStateMeleeAirLocal's update 0x1246c80: 0x1246ca0 after HeroStateJumpLocal_Update
     auto& p = *reinterpret_cast<FallProc*>(proc_);
     if (fall_) {
         HostPredict::velocity(p, air.res, f.dt);

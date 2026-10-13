@@ -1068,6 +1068,7 @@ struct World final : msm2host::World {
     void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override {}
 };
 struct Hooks final : AirHooks {
+    MeleeGuests* meleeGuests() override { return nullptr; }
     // The test set has no water (record_testset.py fails a session whose hero swims).
     bool swim(uint32_t, bool, const uint8_t*) override { return false; }
     bool hunterPoint() override { return false; }

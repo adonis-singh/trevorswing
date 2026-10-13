@@ -942,7 +942,7 @@ public:
             world.peds(pos_, kWamPedRadius, peds);
             wamPeds_ = uint32_t(peds.size());
             wam_->setRealDt(inputDt_);
-            wam_->setGuests(synced_.guests());
+            wam_->setGuests(synced_.active() ? synced_.guests() : air_.meleeGuests());
             const std::vector<WorldPed> listed = peds;
             wam_->frame(inputNow_, now_, dt_, std::move(peds));
             wam_->update();
@@ -1047,7 +1047,7 @@ public:
         o.transitionFlags802 = reinterpret_cast<const uint8_t*>(&tm())[0x802];
         o.combatState = combat_.state;
         o.meleeMove = meleeReq_.move;
-        o.enemy = synced_.active() ? synced_.enemy(meleeFrameIn()) : EnemyHero{xf_};
+        o.enemy = synced_.active() ? synced_.enemy(meleeFrameIn()) : air_.windup() ? air_.meleeEnemy(airFrame()) : EnemyHero{xf_};
         o.enemy.dt = dt;
         o.enemy.realDt = inputDt_;
         o.enemy.share = wam_->pauseShare();
@@ -2021,9 +2021,18 @@ private:
         moverFull().facingRates = m.rates;
         moverFacing(m.facing, m.turn);
         setActor(pos_, forward_);
+        // HeroStateMeleeAir with a target: the melee manager's hits of this frame go to the peds, and to the state's own handler.
+        if (air_.windup()) {
+            const std::vector<WamHit> due = air_.meleeHitsDue();
+            for (const WamHit& h : due) air_.meleeHit(airFrame(), h.ped);
+            pedHits(due);
+            for (const WamHit& h : wam_->hits()) air_.meleeHit(airFrame(), h.ped);
+            sendHits();
+        }
     }
 
     // AirHooks
+    MeleeGuests* meleeGuests() override { return guests_; }
     bool hunterPoint() override { return hunter_.attachPoint(actorPos(), &point_); }
     bool grounded() override { return air_.vy() <= 0 && groundAbove_ < 0.3f; }
     float groundHeight() override { return groundAbove_; }
