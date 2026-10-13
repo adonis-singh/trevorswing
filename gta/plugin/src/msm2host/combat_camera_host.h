@@ -68,11 +68,14 @@ struct CombatMoverInputs {
 // One frame's inputs of the host object: what the selection, the weigh and the mover read of the hosted hero. [ours] marks an answer that is the host's.
 struct CombatCameraIn {
     float dt = 0;
-    double now = 0;                 // the game clock 0xc10e6e0
+    double now = 0;                 // the game clock 0xc10e6e0 (never within a second of 0: a built mover's and blender's clocks are 0, "long ago")
     uint32_t frame = 0;             // the frame number 0xc10e6f4
     msm2::Mat4 hero{};              // the hero's matrix: rows right, up, forward, position (the feet)
     msm2::Vec3 heroVelocity{};      // m/s
-    bool grounded = false;          // [ours] the blender's hero flag 2 (0xfb94e0 on the hero's state component): the hero is on the ground
+    // The hero's WAMUserStateFlags (HeroWAMUser +0xec, [cache+0x1f0]) the blender's base context goes by (0x9d1e80: 0xfb94e0 with 2, 8, 0x400, 0x200)
+    // and the y of his mover's velocity ([cache+0xf8] vf16). Without kOnGround the blender never puts Ground on and the mover reads an empty context.
+    bool onGround = false, nearGround = false, perch = false, beam = false;
+    float moverVelocityY = 0;
     bool groundFound = false;       // [ours] the hero's ground probe 0xc22b320: a floor under the hero (the host World's ray straight down)
     float groundY = 0;
     uint32_t macro = 0;             // the hero's macro flags
@@ -211,7 +214,7 @@ private:
         cc::UpdateInput u;
         u.active = true, u.dt = dt, u.timeScale = 1.0, u.frameTime = dt, u.clock = in_->now, u.frame = in_->frame;
         u.mover = mover_, u.requestor = kCombat, u.hero = kFollow;
-        u.stateY = in_->heroVelocity.y, u.flag2 = in_->grounded;
+        u.stateY = in_->moverVelocityY, u.flag2 = in_->onGround, u.flag8 = in_->nearGround, u.flag400 = in_->perch, u.flag200 = in_->beam;
         Blender world(this);
         cc::BlenderUpdate(blender_.data(), blenderConfig_.image.data(), u, world);
     }
@@ -298,7 +301,12 @@ private:
             // manual pitch limits (CombatCameraConfig.ManualPitchMin / Max, degrees) and the basis, which the activation sets.
             std::memset(mover_, 0, sizeof mover_);
             std::fill(blender_.begin(), blender_.end(), uint8_t(0));
-            blender_[0x7c] = 1;  // [ours] the blender's constructor is not a port: a zeroed image whose first update puts its base context on
+            // [ours] The blender's constructor 0x9c4d20 writes none of +0x70 .. +0x90 and its init is not read: a zeroed image, but with Ground named as
+            // the base context and the byte that puts the base context on again set, so that the first update puts Ground on whatever the hero's
+            // flags say. MSM2's first enter on the ground does the same by 0x9d1e80 (None -> Ground); entered off the ground without a main target
+            // MSM2's would keep None, an empty context (no pivot offset, no source height, no lens): the frames after a hand-over are such here.
+            wr<uint32_t>(blender_.data(), cc::kBlenderBase, cc::kBaseGround);
+            blender_[cc::kBlenderBaseAgain] = 1;
             cc::Construct(mover_);
             cc::InitIn init;
             init.config = reinterpret_cast<uint64_t>(&config_);  // the mover's functions only test it; the config's numbers come in their structs

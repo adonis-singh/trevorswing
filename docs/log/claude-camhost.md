@@ -188,3 +188,69 @@ whole tree built; the plugin's cross build passes.
   the fighters (the user: "in combat should only begin once fight begins") in the next round, before anything is shown.
 - Next (fresh worker): find the plugin's path from Output::camera to GTA's camera natives and why the combat camera's goes wrong there
   (the numbers above), weigh only fighting peds, then the two request functions, the selection's replay on dev/selection-1.
+
+## Round three (2026-10-13): why the first live look was wrong; the fix; (the rest of the round is added below as it is done)
+
+**Asked**: (1) find offline why the shown combat camera sat at Trevor's feet, write the check that fails on main, fix; (2) only fighters count;
+(3) the first seconds on the rig; (4) the two request functions, then 0x105ba80's replay.
+
+### Item 1: the cause, the check, the fix
+
+**The cause [run on the rig, with the session's numbers beside it]**: the plugin applies Output::camera as it should; **the host's own combat camera was
+wrong, because the context blender never got a base context**. The blender's base context step (0x9d1e80, ported) puts Ground on when the hero's
+WAMUserStateFlags have kOnGround (it asks 0xfb94e0 with 2, 8, 0x400, 0x200: docs/re/wam-user.md has the enum; HeroPointerCache +0x1f0 is the
+HeroWAMUser). Round two answered flag 2 with ported.cpp's `grounded_`, which is the traversal-only mode's "settled, hand back to GTA" (Output::grounded):
+never set in Phase 1 and never in the rig. So the base context stayed None and the mover read an empty blended context: no BasePivot offset (the pivot at
+the hero's feet), no CollisionSourceHeight (the boom starts on the ground), no FOV (the lens stays the follow camera's), distance 5 m by the default rule.
+In the game the collision stand-in's 0.2 m sphere then starts in the ground and GtaWorld's sphere cast stops it at once: the scale's floor 0.05 x 5 m =
+0.25 m. Three things hid it offline: the rig's floor let a sphere that starts in it through (so the boom kept its 5 m); the test looked at nothing
+relative to the hero in height; and round two's numbers in 7e ("5 m behind at 1.3 m, lens 50.5") were of the test's first version, where the peds were
+there at frame 0 and the base context step's other branch (the hero off the ground within 0.2 s of the mover's zero clock) put **Air** on; with the peds
+at frame 20 nothing was put on and the numbers were not looked at again.
+- **Two readings of the live review that were not so**: `hcam_*` is Output::cameraFollow (the follow camera before the effects: it kept running
+  underneath), not the combat camera; and the csv's column `combat` is Output::combatState (the CombatTracker's +0x48: 1 out of combat, 2 in), not
+  Output::combatCamera, which no column had. What the plugin gave GTA is in `host_cam_x .. host_cam_fov` (columns 88 .. 94), and `cam_*` is that one
+  frame later. The csv has a last column `combat_camera` now.
+
+| | camera to the hero's root | camera against his root | boom | lens (vertical) |
+|---|---|---|---|---|
+| the session cam-two-20261013-091731 (rows 24 .. 624) | 0.97 m | 0.94 m below (0.06 m above his feet) | 0.25 m | 39.43, the follow camera's |
+| the rig on main's code with the solid floor [run] | 1.03 m | 1.00 m below (at his feet) | 0.25 m | 39.43, the follow camera's |
+| the rig after the fix [run] | 5.00 m | 0.12 m above (1.30 m over the floor; the rig's camera is level, the session's 13 deg down) | 5.00 m | 50.53 (ContextGround's FOV 80) |
+
+**The fix**
+- ported.cpp `combatCameraFrame`: the blender's four flags are the hosted HeroWAMUser's kOnGround and kNearGround (`msm2::wamuser::HasFlags` on
+  `wam_->user()`; its location pass runs every frame in step) and the macro bits 19 and 20 for kPerch and kBeam (HeroMacroState's vf10 0xf1b350 gives
+  the user those; the host's user is not handed them); the velocity's y is the mover's GetVelocity as the user's location pass asks it (vf16's argument
+  at this caller is not read: [inferred]). `CombatCameraIn::grounded` is gone (onGround, nearGround, perch, beam, moverVelocityY).
+- **[ours]** the built blender names Ground as its base context with the "again" byte set (was: a zeroed image with only the byte): the first update puts
+  Ground on whatever the flags say. The exe's constructor 0x9c4d20 [read: Hex-Rays] writes none of +0x70 .. +0x90, and the only writers of +0x70 found by
+  the Ground hash's places in the image are 0x9d1e80 itself: MSM2's blender starts with None too and gets Ground from its first update on the ground. Here
+  the hand-over's first frames have the hero off the ground (the rig: no kOnGround for the first frames; step runs none of the hero's components on a
+  ground hand-over's own frame), and a blender entered then stayed None until Ground cut in half a second later (a 1.34 m step in one frame on the rig).
+- **[ours]** the clock the combat camera is given is the traversal's plus ten minutes: a built mover's and blender's clocks are 0 and MSM2's code takes
+  that as long ago (0.5 s for the base context, 0.2 s for the main target's stamp); the traversal's clock starts at 0 with every hand-over.
+- **The seam**: `gtaCamera(camera, fov)` in coords.h (`GtaCamera`: SET_CAM_COORD's place, SET_CAM_ROT's angles, SET_CAM_FOV's lens). Host::step sets the
+  script camera from it, the log's host_cam_* columns print it and the host test checks it. No change of behaviour.
+
+**The check that fails on main** (tests/host/combat_camera_host.cpp, through `gtaCamera`; the rig's floor stops a sphere that starts in it:
+`PedWorld::solidFloor`, off for every other test): GTA's camera is 4 to 8 m from the hero's root on every frame, above his root and at least 0.5 m over
+the floor, the hero ahead of it along the view GTA builds from the angles it is handed, and the lens while the combat camera is the view is
+ContextGround's 80 degrees across (50.53 vertical). The run with the switch on is made twice: the peds there from frame 20 (the session's case: they came
+after the hand-over) and from the hand-over's own frame. On main's behaviour (the old wiring, the old image, the clock from zero) [run]: **6 of 20 checks
+fail** (0.96 m at the nearest; 1.00 m below his root, 0.18 m over the floor; 0.08 m ahead; lens 39.43; the hero out of the frustum on 461 of 461 frames; a
+step above the limit at the blend back), all in the run with the peds from frame 20: with the peds there at frame 0 main's code passes, by the accident
+above (Air put on in the first 0.2 s). After the fix: 20 of 20 pass.
+
+**Host mutants** [run; each a build and the test], 9: **6 caught**: base-not-preset (2 checks, the run with the peds from frame 0: Ground cuts in at
+frame 30, a 1.34 m step), base-not-again (11: the live picture in both runs), perch-always (2: the camera at his root's height), lens-across (the lens
+handed over in MSM2's horizontal degrees: 2), place-not-turned (toGta left out: 6), angles-swapped (2). **3 not seen**: ground-flag-handback
+(`grounded_` again) and clock-from-zero: since the built blender names Ground, the flags and the clock only show when the base context changes, and the
+script has no fight in the air (kInAir with a main target puts Air on; a jump alone keeps Ground: tried, the lens stays 50.53); floor-lets-through (the
+rig's floor as before: it only shows with a pivot on the ground, which is main's behaviour above).
+
+**Lines touched outside my own files** (item 1): gta/plugin/src/msm2host/coords.h (GtaCamera and gtaCamera, 11 lines at the end);
+gta/plugin/src/msm2host/host.cpp (Host::step's four camera natives take gtaCamera's answer: 5 lines for 5); gta/plugin/src/main.cpp (logTick's cameraRow
+from gtaCamera: 3 lines for 5; the csv's header, format and argument: the last column `combat_camera`); tests/host/ped_world.h (`solidFloor`, 2 lines).
+ported.cpp: only inside combatCameraFrame (the clock, the four flags, the velocity). The mingw compiler's syntax check with the last headcheck's flags
+passes on ported.cpp, host.cpp and main.cpp [run]; the plugin is not built here.

@@ -61,6 +61,7 @@ struct PedWorld final : World {
         Vec3 lo, hi;
     };
     std::vector<Box> walls;  // block rays and sweeps (a sweep as its centre line)
+    bool solidFloor = false;  // a sphere sweep that starts into the floor is stopped at once (GtaWorld's sphere cast answers so); off: only a crossing hits
     struct Sink final : ClipSink {
         Ped& p;
         explicit Sink(Ped& pd) : p(pd) {}
@@ -173,6 +174,7 @@ struct PedWorld final : World {
         Vec3 normal{};
         const float da = a.y - r, db = b.y - r;  // the floor
         if (da >= 0.0f && db <= 0.0f && da != db) best = da / (da - db), normal = {0, 1, 0};
+        if (solidFloor && r > 0.0f && da < 0.0f) best = 0.0f, normal = {0, 1, 0};
         for (const Box& w : walls) {
             float t0 = 0.0f, t1 = 1.0f;
             Vec3 n{};

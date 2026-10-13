@@ -104,4 +104,15 @@ inline Vec3 cross(Vec3 a, Vec3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a
 inline Vec3 normalized(Vec3 a) { return a * (1.0f / length(a)); }
 inline Vec3 row(const Mat4& m, int i) { return {m.r[i].x, m.r[i].y, m.r[i].z}; }
 
+// What the plugin hands GTA's script camera of a hosted frame (Output::camera: rows left, up, forward, position in MSM2's world; Output::cameraFov):
+// SET_CAM_COORD's place, SET_CAM_ROT's angles (order 2) and SET_CAM_FOV's vertical lens in degrees. Host::step, the log's host_cam_* columns and the
+// host tests all take it from here.
+struct GtaCamera {
+    GVec position, rotation;
+    float fov;
+};
+inline GtaCamera gtaCamera(const Mat4& camera, float fov) {
+    return {toGta(row(camera, 3)), camRotation(toGta(row(camera, 2)), toGta(row(camera, 1))), fov};
+}
+
 }  // namespace msm2host

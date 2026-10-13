@@ -6,13 +6,21 @@
 //     camera system's blend to it runs 2.0 s; no step of the shown camera is larger than the follow camera's own largest in the same script (a cut at
 //     a change of camera would be) and no step stands alone among its neighbours; the hero and both peds are inside the shown frustum while the combat camera is the view; with the peds gone
 //     (GTA's death in the test's world) it is kept for Activation.DeactivationDelaySecs (4 s in the install) and the follow camera is back 0.75 s
-//     later, again without a step above the limit.
+//     later, again without a step above the limit;
+//   - on, what GTA is handed (gtaCamera of coords.h, the function Host::step gives SET_CAM_COORD / SET_CAM_ROT / SET_CAM_FOV from, and the log's
+//     host_cam_* columns): in GTA's axes the camera is behind the hero, above his root, 4 to 8 m from it and never under the floor on every frame, and
+//     its lens while the combat camera is the view is the install's ContextGround FOV (80 degrees across: 50.5 vertical). The floor stops a sphere
+//     that starts in it, as GtaWorld's sphere cast does (PedWorld::solidFloor): the first live look (cam-two-20261013-091731) had the blender without
+//     a base context, the boom's start on the ground and the camera 0.25 m from the hero's feet with the follow camera's lens;
+//   - on, with the peds there from the hand-over's own frame (the hero is not on the ground yet in the rig's first frames, so the blender's first
+//     base context is the host's Ground and not the hero's flags'): the same of what GTA is handed, and no step above the limit.
 // Usage: combat_camera_host <tuning .tst> <anim graph dir> <game dir> <react .twam> [v: the run with the switch on printed, every 40th frame]
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <vector>
 
+#include "coords.h"
 #include "ped_world.h"
 
 using namespace msm2host;
@@ -25,7 +33,19 @@ struct Shot {
     float fov;
     int combat;
     Vec3 hero;
+    GtaCamera gta;  // what the plugin hands GTA's script camera of this frame
+    GVec root;      // the ped's place as the plugin sets it (his root, 1 m above his feet)
 };
+// GTA's side of a shot: the hero's root from the camera (m, GTA's axes: z up), along the view GTA builds from the angles it is handed.
+struct Seen {
+    float distance, above, ahead;
+};
+Seen SeenByGta(const Shot& s) {
+    const Mat4 view = cameraFromGta(s.gta.position, s.gta.rotation);
+    const GVec forward = toGta(row(view, 2));
+    const GVec d{s.root.x - s.gta.position.x, s.root.y - s.gta.position.y, s.root.z - s.gta.position.z};
+    return {std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z), -d.z, d.x * forward.x + d.y * forward.y + d.z * forward.z};
+}
 Vec3 Row(const Mat4& m, int i) { return {m.r[i].x, m.r[i].y, m.r[i].z}; }
 float Dot(const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 
@@ -41,8 +61,9 @@ void Peds(PedWorld& world) {
     world.ped[1].m = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {1.5f, 0, 7.0f, 1}}};
     world.ped[2].m = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {-2.0f, 0, 9.0f, 1}}};
 }
-std::vector<Shot> Run(const char* const* argv, bool combat) {
+std::vector<Shot> Run(const char* const* argv, bool combat, int come = kCome) {
     PedWorld world;
+    world.solidFloor = true;
     Peds(world);
     GraphSwingAnim anim(argv[2], argv[3], "peter");
     HostEnemies enemies(argv[2], argv[3], argv[4]);
@@ -56,13 +77,13 @@ std::vector<Shot> Run(const char* const* argv, bool combat) {
     std::vector<Shot> shots;
     for (int f = 0; f < kFrames; ++f) {
         world.now = f;
-        for (auto& [id, p] : world.ped) p.listed = f >= kCome;
+        for (auto& [id, p] : world.ped) p.listed = f >= come;
         if (f == kGone)
             for (auto& [id, p] : world.ped) p.dead = true;
         const Output out = traversal->step(kDt, kDt, PadAt(f), observed, world);
         enemies.frame(world, 0.0, kDt, out.enemy);
         observed = {out.pos, out.vel};
-        shots.push_back({out.camera, out.cameraFollow, out.cameraFov, out.combatCamera, out.pos});
+        shots.push_back({out.camera, out.cameraFollow, out.cameraFov, out.combatCamera, out.pos, gtaCamera(out.camera, out.cameraFov), toGta(out.pos)});
     }
     g_combatCamera = false;
     return shots;
@@ -87,6 +108,34 @@ bool Inside(const Shot& s, const Vec3& p) {
     const float tv = std::tan(s.fov * 0.5f * 0.0174532925f), th = tv * 16.0f / 9.0f;
     return z > 0.0f && std::fabs(x) <= z * th && std::fabs(y) <= z * tv;
 }
+// What GTA is handed on every frame of a run with the switch on: its place against the hero's root, the view its angles give, its lens.
+void Handed(const std::vector<Shot>& combat, const std::vector<Shot>& follow, size_t whole, const std::string& run) {
+    char line[240];
+    float least = 1e9f, most = 0, lowest = 1e9f, leastAbove = 1e9f, leastAhead = 1e9f;
+    size_t leastAt = 0, mostAt = 0, lowestAt = 0, aboveAt = 0;
+    for (size_t f = 0; f < combat.size(); ++f) {
+        const Seen seen = SeenByGta(combat[f]);
+        if (seen.distance < least) least = seen.distance, leastAt = f;
+        if (seen.distance > most) most = seen.distance, mostAt = f;
+        if (seen.above < leastAbove) leastAbove = seen.above, aboveAt = f;
+        if (combat[f].gta.position.z < lowest) lowest = combat[f].gta.position.z, lowestAt = f;
+        leastAhead = std::min(leastAhead, seen.ahead);
+    }
+    std::snprintf(line, sizeof line, "GTA's camera is 4 to 8 m from the hero's root (%.2f m at frame %zu .. %.2f m at frame %zu)", least, leastAt, most, mostAt);
+    Check(least >= 4.0f && most <= 8.0f, run + line);
+    std::snprintf(line, sizeof line, "GTA's camera is above the hero's root (least %.2f m above, frame %zu) and above the floor (lowest %.2f m, frame %zu)", leastAbove, aboveAt,
+                  lowest, lowestAt);
+    Check(leastAbove > 0.0f && lowest > 0.5f, run + line);
+    std::snprintf(line, sizeof line, "the hero is ahead of GTA's camera along the view its angles give (least %.2f m)", leastAhead);
+    Check(leastAhead >= 3.5f, run + line);
+    // The lens handed to SET_CAM_FOV while the combat camera is the view and the peds live: ContextGround's FOV, 80 degrees across at 16 : 9.
+    const float ground = 2.0f * std::atan(std::tan(40.0f * 0.0174532925f) * 9.0f / 16.0f) * 57.29578f;
+    float lensLow = 1e9f, lensHigh = 0;
+    for (size_t f = whole; f < size_t(kGone) && f < combat.size(); ++f) lensLow = std::min(lensLow, combat[f].gta.fov), lensHigh = std::max(lensHigh, combat[f].gta.fov);
+    std::snprintf(line, sizeof line, "GTA's lens while the combat camera is the view is ContextGround's (%.2f .. %.2f deg vertical, the context's %.2f; the follow camera's %.2f)",
+                  lensLow, lensHigh, ground, follow.back().fov);
+    Check(std::fabs(lensLow - ground) < 0.05f && std::fabs(lensHigh - ground) < 0.05f, run + line);
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -96,11 +145,16 @@ int main(int argc, char** argv) {
     }
     GameMxcsr game;
     const std::vector<Shot> follow = Run(argv, false), combat = Run(argv, true);
-    if (argc > 5)
-        for (size_t f = 0; f < combat.size(); f += (f > 830 && f < 890) ? 4 : 40)
-            std::printf("      %4zu combat %d  cam %7.2f %6.2f %7.2f  follow %7.2f %6.2f %7.2f  hero %6.2f %5.2f %6.2f  fwd %5.2f %5.2f %5.2f  fov %.1f\n", f, combat[f].combat,
-                        combat[f].camera.r[3].x, combat[f].camera.r[3].y, combat[f].camera.r[3].z, combat[f].follow.r[3].x, combat[f].follow.r[3].y, combat[f].follow.r[3].z,
-                        combat[f].hero.x, combat[f].hero.y, combat[f].hero.z, combat[f].camera.r[2].x, combat[f].camera.r[2].y, combat[f].camera.r[2].z, combat[f].fov);
+    if (argc > 5) {
+        std::printf("      frame, the flag, GTA's camera (x y z, pitch roll yaw, lens), the hero's root from it: m, m below the camera, m ahead\n");
+        for (size_t f = 0; f < combat.size(); f += (f > 830 && f < 890) ? 4 : 40) {
+            const Shot& c = combat[f];
+            const Seen seen = SeenByGta(c);
+            std::printf("      %4zu combat %d  cam %7.2f %7.2f %6.2f  rot %6.2f %5.2f %7.2f  lens %.2f  root %7.2f %7.2f %5.2f: %.2f m, %5.2f below, %.2f ahead\n", f, c.combat,
+                        c.gta.position.x, c.gta.position.y, c.gta.position.z, c.gta.rotation.x, c.gta.rotation.y, c.gta.rotation.z, c.gta.fov, c.root.x, c.root.y, c.root.z,
+                        seen.distance, seen.above, seen.ahead);
+        }
+    }
     int offShown = 0;
     for (const Shot& s : follow) offShown += s.combat != 0;
     Check(offShown == 0, "switch off: the follow camera is the hero's on every frame");
@@ -159,6 +213,19 @@ int main(int argc, char** argv) {
     Check(shown > 0 && heroOut == 0, "the hero is inside the frustum on every frame of the combat camera (" + std::to_string(heroOut) + " of " + std::to_string(shown) + " out)");
     Check(shown > 0 && pedOut[0] == 0 && pedOut[1] == 0,
           "both peds are inside the frustum on every frame of the combat camera (" + std::to_string(pedOut[0]) + " and " + std::to_string(pedOut[1]) + " frames out)");
+
+    Handed(combat, follow, whole, "");
+    {
+        // The peds there from the hand-over's own frame.
+        const std::vector<Shot> early = Run(argv, true, 0);
+        size_t wholeEarly = early.size();
+        for (size_t f = 0; f < early.size() && wholeEarly == early.size(); ++f)
+            if (early[f].combat == 2) wholeEarly = f;
+        Handed(early, follow, wholeEarly, "peds from frame 0: ");
+        Steps(early, 1, early.size(), &move, &turn, &at1, &at2);
+        std::snprintf(line, sizeof line, "peds from frame 0: no step of the camera's position above the follow camera's own (%.4f m at frame %zu, limit %.4f)", move, at1, moveLimit);
+        Check(early[0].combat != 0 && move <= moveLimit, line);
+    }
 
     // The blend back: the shown camera is the follow camera's own again 0.75 s after the request.
     size_t same = combat.size();

@@ -754,11 +754,10 @@ void Host::tick() {
     const GQuat q = entityQuaternion(toGta(o.front), toGta(o.up));
     ENTITY::SET_ENTITY_QUATERNION(p, q.x, q.y, q.z, q.w);
 
-    GVec cp = toGta(row(o.camera, 3));
-    GVec cr = camRotation(toGta(row(o.camera, 2)), toGta(row(o.camera, 1)));
-    CAMERA::SET_CAM_COORD(cam_, cp.x, cp.y, cp.z);
-    CAMERA::SET_CAM_ROT(cam_, cr.x, cr.y, cr.z, 2);
-    CAMERA::SET_CAM_FOV(cam_, o.cameraFov);
+    const GtaCamera shown = gtaCamera(o.camera, o.cameraFov);
+    CAMERA::SET_CAM_COORD(cam_, shown.position.x, shown.position.y, shown.position.z);
+    CAMERA::SET_CAM_ROT(cam_, shown.rotation.x, shown.rotation.y, shown.rotation.z, 2);
+    CAMERA::SET_CAM_FOV(cam_, shown.fov);
     last_.cameraWritten = true;
 
     wings_.frame(p, o.wings && wingsMesh);
