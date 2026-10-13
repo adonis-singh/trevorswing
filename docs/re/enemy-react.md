@@ -785,3 +785,49 @@ reach = +0x1e4. In order:
 7. `[[st] +0xa8](st, step, face, dt, 1)` = BotStateBase's vf21 0x32e85d0: the bot is moved by the step and turned to the facing.
 What the bot does: while thrown it flies on its velocity with gravity; while it stands, it is moved by the clip's own root motion toward the wall point (or along it once the clip's wall time
 has passed), and its facing is turned toward the wall's normal as it arrives.
+
+### Round thirty: BotStateWallFlop's Settle and Hold (2026-10-13)
+[read whole: re/disasm.py 0x891f90 (243 lines) and -a 0x895380 (538 lines, 9 chunks), with 0x28cba80 (36 lines), 0x3f8060 (128), 0x342a180, 0x35206b0, 0x351fc80, 0x2b7f7d0, 0x354cbb0, 0x2b843d0;
+run: tests/bot/wallflop_oracle.cpp, tests/bot/wallflop_replay.cpp. Constants checked with re/fconst.py.]
+
+**The Settle 0x891f90** (called by the Update after every phase; rcx the state `st`, no result; port: WallFlopSettle; it writes NO state field, only calls). What it makes the mover manager do:
+it lifts the bot's capsule and probe feet by what is left of the lift the manager had when the state began (`st +0x1e0`, saved by OnEnter), the lift being reduced by how far the clip's root has
+moved along its own up axis. Constants: 1e-15 (0x26901d7d), 0.02 (0x3ca3d70a), 0.8 (0x3f4ccccd), 0.05 (0x3d4ccccd), 20.0 (0x41a00000), -1.0.
+1. `0x28cba80(anim, pose)`: the clip's root pose: first transform quat (x y z w) at +4 and vec3 at +0x14 (the pose at the clip's time, the layer-0 instance's), second transform quat at +0x24
+   and vec3 at +0x34 (the clip's start pose). Notation: q0 = (a b c d) the first quat, q1 = (e f g h) the second, t0, t1 the vec3s.
+2. P = t1 + Rotate(t0, q1) (0x31297d0 RotateVector, per component t1 first).
+3. The product q1 q0 (Hamilton): X = (((a h + d e) - b g) + c f); Y' = ((g a + f d) + b h) and c e kept apart; Z = (((g d - f a) + b e) + c h); W = (((h d - a e) - f b) - c g). Its conjugate (-X, c e - Y', -Z, W)
+   over its squared norm ((W^2 + Z'^2) + (Y'^2 + X'^2)) is qi, the inverse of the product (inv = 1 / norm2; (x y z w) = (inv X', Y' inv, inv Z', W inv)).
+4. The up axis D = (0, 0, 1) when t1.z > 0, else (-0, -0, -1). s = (D . P) / (D . D) when 1e-15 < |D . D| (D . D is always 1: that test always holds), else 0.
+5. along = Rotate(D s, qi); w = (scale.x along.x, scale.y along.y, scale.z along.z) with the actor's transform scale (+0x70 .. +0x78; 1 without a transform). Its length len: m = max(max(|w.y|, |w.z|), |w.x|),
+   sqrt((y^2 + x^2) + z^2) x m of the components over m, 0 for an m that is not above 0 (the y/z order of the max matters for a NaN).
+6. lift = st +0x1e0. v = min(max(lift - max(len - 0.02, 0), 0), lift x 0.8): the clip may move 0.02 m for free, the lift is what is left, at most 0.8 of it.
+7. E = Rotate(D, qi); m2 = (E.x^2 + E.y^2) + E.z^2; L = E x (v / sqrt(m2)), or (v, 0, 0) for an m2 below 1e-15 (E is the third column of the rotation of qi: it vanishes when qi = (-0.5, -0.5, 0, 0)).
+8. `0x3f8060(cache, lift, &L, -1.0, 0.05, 0.05)`: sets the manager's radius (+0xd98 .. +0xdac: radius target = lift when above 0) and the capsule feet (0x350d190 inside it). Then `0x350d2f0([cache +0x98], &L, 0, v x 20, 1)`: the probe
+   feet at the same vector in actor space (world 0), rate v x 20 (mover_lift.h SetLift's snap below 1e-4).
+
+**The Hold 0x895380** (the Update's phase 1, "the bot is on the wall"; rcx `st`, xmm1 = dt, no result; port: WallFlopHold). What it makes the bot do: its step is the clip's frame root motion (turned by the actor's matrix)
+blended with the bot's own velocity; while the clip's time is past `+0x1dc` it also keeps a contact object on the wall and follows its point at the speed that brings the bot there by `+0x1d8`; when the step covers the way
+it gives the contact up (`+0x1dc = -1`) and goes to the centre of the contact's triangle. vf21 moves the bot with that step and the facing. In order:
+1. `anim` = [cache +0x50]; `0x425ee0(anim, block)` the frame root block (the port's FrameRoot); M = the actor's matrix ([[st+0x18]], 0xa019980 without a transform); turned = Rotate(M row 2, block quat at +4), facing = Normalize(turned) (0x38a3d0).
+2. T = block +0x14 .. +0x1c; R = T through M: Rx = ((Ty M1x + Tx M0x) + Tz M2x), likewise y, z. v = dt x (st +0x1a4, +0x1a8, +0x1ac). t = `0x28cc750(anim, 0)` (the layer-0 time).
+3. The share f: 1 for flag bit 0 (st +0x1f0); else span = +0x1d0 - +0x1cc, |span| > 1e-4 (0x38d1b717): f = min(max((t - c) / span, 0), 1); else t >= c: (c < t ? 1 : 0.5); else 0.
+   A = ((R - v) f + v) per component: the step if nothing below changes it. paused = `0x342a180(actor)` (the actor's HitPause component 0xc219b00 +0x60 > 0).
+4. t >= +0x1d0 (ordered) and +0x1f0 bit 7 clear: the mover ([cache +0xf8], 0x32e90c0) +0x154 |= 0x1800 and +0x1f0 |= 0x80.
+5. Z = +0x1dc. A paused actor: step = 0 and straight to the move (no clean-up). Otherwise, if not (Z >= 0 and t > Z): step = A and step 6 (the clean-up). Otherwise (B):
+   a. The contact object [+0xd0] (a pooled engine object: word at +8 its kind; the pool frees with 0x2b7f7d0): when there is one and its kind is not 1 and +0x1f1 bit 1 is clear: with kind 4 it hands over its point:
+      16 bytes from contact +0x3c to st +0xd8 and the dwords +0x4c .. +0x58 to st +0xe8, +0xec, +0xf0, +0xf4, +0x1f1 |= 1; then it is freed (`0x2b7f7d0`) and +0xd0 = 0. A kind 1 object, or +0x1f1 bit 1 set, leaves it alone.
+   b. With +0x1f1 bit 1 clear (and the object not skipped in a) and a physics component [cache +0x108]: `0x354cbb0(comp, &body)` gives the body handle, and `0x2b7e610("BotStateWallFlop::UpdateWallContact", id, body, &pos, 0.7, 1, 0)`
+      makes a new contact object at the actor's position (id = actor +8 & 0x7ff << 20 | actor +0xc & 0xfffff); +0xd0 = it.
+   c. +0x1f1 bit 0 clear: nothing else (step 6). Set: the point p0 = (+0xec, +0xf0, +0xf4) through the matrix `0x2b843d0([st +0xd8])` of the body (with its translation row) is P, the contact point in the world. The way d = P - actor position
+      is flattened by the mover's surface normal n (the mover's vf17 [vtable +0x88] = MoverStandard 0x350f180, a leaf that copies mover +0x2f8 .. +0x300; the takes' mover has the vtable 0x83cb718): d - (d . n) n, and made a unit vector u with the length len (Normalize idiom: m = max(max(|z|, |y|), |x|); u = x/m scaled by 1/sqrt((y^2 + x^2) + z^2); len = sqrt(..) m; a vector with m not above 0 stays, len 0).
+   d. k = 0.7 / (+0x1d8 - +0x1dc) when 1e-10 < |that|, else 0; s = max(k dt, (u . A)); un = u . (st +0x18c, +0x190, +0x194) (the wall's normal in the world).
+   e. un not >= 0 (against the wall): +0x1dc = -1, the object freed, +0xd0 = 0; the step stays A.
+   f. else s < len (not >=): step = u s; `0x35206b0(actor, 1)` (the actor's CVCMoveData 0xc22b770 +0xa0 |= 1) and +0x1f0 |= 8 if bit 3 was clear.
+   g. else (the step reaches the end): with +0x1f1 bit 1 clear: `0x2b7ace0(st +0xd8, v1, v2, v3)` the contact's triangle; when it answers: centre c = ((v1 + v2) + v3) x 0.333333343 (0x3eaaaaab); the way c - P flattened as in c gives (u2, len2); Q = P + u2 min(len2, 0.07);
+      the way from the actor's position to Q is made a unit vector (u3, len3, no flattening) and replaces u and len; Q through the inverse of the body's matrix (0x3117860, its 3x3 part only, no translation) is the new +0xec .. +0xf4; aim = not (len3 > s).
+      Then (answer or none): +0x1f1 |= 2, the object freed, +0xd0 = 0. Then bit 3 of +0x1f0 is set as in f. With aim (also when no triangle was asked for): +0x1dc = -1, and the step = u len (the clean-up skipped this frame); else step = u s.
+6. Clean-up: when +0x1f0 bit 3 is set, 0 > +0x1dc and the contact was not given up by g in this Update: `0x351fc80(actor, 1)` (+0xa0 &= ~1) and +0x1f0 &= ~8.
+7. `[[st] +0xa8](st, step, facing, dt, 1)` (vf21): the bot is moved by the step and turned to the facing.
+Recorded sequence (enemyreact-7 frames 3563 .. 3638, then others): bit 7 set; the object made (frame 3618); +0x1f1 bit 0 set by the first hand-over and +0xd8 .. refreshed every frame (the freed slot is made again at the same address); bit 3 set; a frame in
+which the triangle's aim ran (+0x1f1 bit 1 set, +0xd0 = 0); a frame with +0x1dc = -1 (the step reaches the end, bit 3 stays); the next frame clears bit 3.
