@@ -724,3 +724,221 @@ Live (GTA of 01:44, this build), no fatal:
 - a2-far (4.0 m): combo_ground_1_v254d194c, 95 frames, dead at 0.64 s (the long lunge).
 - a2-combo (four X, one_hit 0): combo_ground_1_v32faf816 34, combo_ground_2_vbdd93696 37, combo_ground_3 36,
   combo_ender_ground_v2 112. a2-two, a2-fin (Kill_v16), a2-td (Stealth_Kill_v1): as before.
+
+## Round three (2026-10-13): the air combo, the swing kick's target, FinalizeMotionEvent / AllowFiringEvent, two events through Ported
+
+Brief: PENDING known defect 15 (prove or disprove round two's two causes, fix what is left), the swing kick's target, the wall run's root
+motion 0x425ee0 and FinalizeMotionEvent, then AllowFiringEvent, and an offline whole-traversal scenario each for the lock-on window and the
+dodge's time scale start. Same marks as before: **[exe]** read in Spider-Man2.exe, **[take]** read in a recording, **[install]** read in
+the installed files, **[run]** run here, **[inferred]**. No game was started; nothing was written into `data/anim/graph`.
+
+Commits (branch claude-animdata, rebased on main 8bc3f9118): 16389df52 the swing kick's target, 3900207f6 the near kick's prediction and
+airmelee_host, d3ccdae9f the dodge manager's recovery block and combat_events_host, 0e8a4f418 the two event types and the wall run's frame
+motion.
+
+### R3.0 Short version
+
+1. **Defect 15 is not caused by round two's two causes, and it does not reproduce offline on main.** With both round-two fixes taken out
+   again the air attack path is the same in every frame (state, position, heading, class, clip, clip time); only the kDirection tag differs,
+   and none of the three classes involved selects a clip by it (R3.1). What the four NOT YET notes saw has two older causes, both fixed on
+   2026-10-05 by others: the class was not baked (part 1), and HeroStateMeleeAir ran with the plain Jump motion (parts 3, 4, 6). Nothing after
+   those fixes was shown to the user as the combo by itself, so the row needs his look, not a new fix: the lines to run are in R3.1.
+2. What was left in the air attack path, found by running it with a ped: **X held in the air at a ped inside the swing kick's approach
+   distance, under a swing point, threw** (`the melee component's prediction (vf27)`: a live fatal and hand-back). Hosted (the ported mover
+   history query the dodge to wall already uses); the kick now plays its close clip there. And the swing kick's and the air-to-ground attack's
+   attack tags now get the target (R3.2).
+3. **FinalizeMotionEvent** and **AllowFiringEvent** are carried. The wall run's frame motion 0x425ee0 was already ported and hosted
+   everywhere else (`SwingAnim::frameRoot`, the graph's +0x538 record); the wall run's world answers it the same way now, and a new test
+   compares it with MSM2's 21 recorded reads: 18 bit-equal, the largest difference 1.2e-7 m (R3.3). **The graph files change: regenerate
+   at the merge** (R3.5).
+4. The two scenarios through `Ported` exist (`combat_events_host`) and fail on a graph without the events. **The dodge one found a
+   regression of my round two**: the manager update's block that starts the time scale at the stored time was never hosted, so since TSAG0006
+   a perfect dodge on a clip that has the event had no slow motion at all. The block is ported with the oracle extended and hosted (R3.4).
+
+### R3.1 Defect 15: what the air attack picks, before and after
+
+**What the press is [run].** X in the air goes to the WAM picker (HostWam since 2efcaf6f5, 10-06 13:12; the "WAM attack pick" stand-in of
+the PENDING row and of docs/log/claude-airmelee.md is gone, air.cpp has no such note left). Through the whole traversal on the ped rig
+(`tests/host/airmelee_host.cpp`: a standing jump, X 0.3 s after A, 60 Hz):
+
+| around the hero | the press | state | class (clip) |
+|---|---|---|---|
+| nobody within reach (no ped, or a ped 6 m ahead) | ComboAir1, HeroStateMeleeAir | melee_air, 47 frames until the landing | Combo_Air_1 a8703c07, a plain clip (`combo_air_1`, 1.3 s) |
+| a ped on the ground 1.6 to 5 m ahead | AirToGround, HeroStateMeleeTweakSync (HostSwingKick) | swing_kick, 80 frames, then idle; the ped hit once | Air_To_Ground_Attack d37b0c4e, a plain clip |
+| X held 0.67 s, a swing point above | the press as above, then SwingKick 14 frames later (the MeleeAir / kick check's picker query) | swing_kick about 100 frames, then fall | SwingKick 932e8f5d, the clip group keyed kBodyScale x kRange |
+
+In every run the heading stays the one X went down with (largest change 0.000 deg for a hero facing along, across and against the camera,
+the stick at rest), the clip's time advances on every frame, and the GTA side is handed the class's baked clip (`trevorswing@class4
+combo_air_1`).
+
+**Before and after round two's fixes [run].** The two host lines of round two taken out again (the user's facing in `HostWam::reset`, the
+target in melee.cpp), the same runs repeated: `kick_host`'s kick_air (61 frames: fall, melee_air, swing_kick) and six air runs of a probe (246
+printed rows: every state change and every fourth frame). Every row is identical in state, position, heading, class, clip and clip time. The only difference is the tag kDirection:
+West 13eb3383 (the facing a zero vector) against North 3444af63. Combo_Air_1 and Air_To_Ground_Attack are plain clips and SwingKick's
+group has no kDirection key, so the tag picks nothing here. The melee.cpp line is the ground move's (HostMeleeSynced), not on this path at
+all. So the two causes do not explain the defect.
+
+**What the notes saw [log, git].** Part 1 ("locks up mid air into one pose", captured on main f1dcf8cf1): Combo_Air_1 entered the bake with
+9bd172bcf (10-05 09:01); before it the class had no clip on the GTA side. Parts 3, 4 and 6 ("faces the camera ... snaps forward"): the host
+ran HeroStateMeleeAir with the plain Jump motion over a recorded windup, a 180 degree turn; claude-airmelee's Task 1 ported the state's own
+motion (6f372426b, 10-05 18:02; its replay: heading 337 to 339 through melee_air). All four notes are from before 18:02. Part 8, on the
+videos of 19:35 and 19:48, lists what is still off in air tricks and does not mention the combo. The row stayed open because nobody showed
+the user the combo afterwards and the pick was still a stand-in; the pick is the picker's since 10-06.
+
+**The lines that show it live.** `gta/harness/combat_check.py` prints `hero states:` (the host states with their frame counts) and writes
+combat.csv (columns host, anim_clip, anim_playing, anim_time, heading):
+- `--peds 0 --jump 0.3 --presses 1`: `hero states: ... jump:N melee_air:N jump_land_idle:N ...`; on the melee_air rows anim_clip is
+  `combo_air_1`, anim_playing 1, anim_time rising, heading constant. This is the row's sequence without the kick.
+- `--peds 0 --jump 0.3 --presses 1 --hold 0.7` where there is something to swing from: `melee_air:` (about 14) then `swing_kick:` (about
+  100), anim_clip `swingkick_v49da1b0a_l2500`; the heading must not flip between the two (the note's "snaps forward").
+- `--peds 1 --dist 1.6 --jump 0.3 --presses 1`: `swing_kick:` with anim_clip `air_to_ground_attack`, the ped dead.
+- `--peds 1 --dist 3 --jump 0.3 --presses 1 --hold 0.7` under a swing point: before this round an `event: ... fatal` line with
+  `the melee component's prediction (vf27)`; now `swing_kick` with anim_clip `swingkick_ve6f7ead8_l2500` (the close clip).
+`--jump` presses A before the first press only (`if a.jump and n == 0`), though its help says before each.
+
+### R3.2 The swing kick's target, and the kick at a near ped
+
+**[exe]** HeroStateMeleeTweakSync vf24 0x1256a20 calls the base 0x1247b30: `0xfbb590(user, 0x28a8970(state+0x13c), state+0x144,
+*(state+0x140), stance == 0)`, the same call as HeroStateMeleeSynced's (round two). The port's env call had no target (the oracle's port
+side answered the comparison from the case), and swingkick.cpp passed 0.
+
+**Port and oracle.** `EnterEngine::UserTarget(uint32_t target, heading, move, noStance)`; vf24 passes `s.object`; the host resolves it
+(`f->wam->actorOf(target)`). `swingkick_motion_oracle` now checks the handle the port passes against its state's +0x13c, and zeroes the
+MeleeData stance in a quarter of the cases: before, `noStance` was never true in a generated case (the same gap round two had in the melee
+synced oracle). 1,000,000 cases: 76,537 attack tag calls (38,158 with the target actor, 19,060 without a stance), 0 mismatches. Hand
+mutants at 300,000 cases, each caught (exit 1): no target (the old host behaviour); the move's second target instead of +0x13c; the target
+only with a stance.
+
+**The tags it changes [run].** With a target: kMeleeTarget Missing f06d4e57 becomes Present fd719b99, kHitDirection is set (Front
+85e3862c for a ped ahead), kRange follows the distance against the move's bounds (AirToGround 2.5 m: Short at 1.6 m, Long at 4 m). For the
+swing kick itself vf24 sets kRange afterwards from its own test (move flag bit 11), so there only the first two change. Neither class
+selects a clip by kMeleeTarget or kHitDirection, and Air_To_Ground_Attack is a plain clip: **the target alone changes no clip of the hero**.
+It makes the tags MSM2's for whatever reads them later.
+
+**What the takes show [take, run].** The swing kicks of the test set and of dev/swingkick-3 / -4 have no target object (the replays'
+"kick without a target"); `swingkick_host` (72,601 checks) and `swingkick_host_testset` pass unchanged. No take has a swing kick or an
+air-to-ground attack on an enemy, and the attack tags are in no recorded channel of those sessions (anim_setvari's caller ranges leave
+0xfbb590 out). So the tags with a target are checked by the oracle and by `airmelee_host`, not against a take.
+
+**The near kick [exe, run].** vf24's kRange test asks `[cache+0xf0] vf27(&p, t, 1, 0)` when the target is inside the action's approach
+distance: HeroMoverManager vf27 0x350b910, the mover history's average speed and direction, ported long ago as `mover::AverageDirection`
+(history_oracle) and hosted by the dodge to wall. HostSwingKick answered it with `unhosted(...)`, so X held at a ped 3 m ahead under a
+swing point threw. Hosted the same way (swingkick.cpp `MeleePredict`). The run now: air-to-ground attack 14 frames, then SwingKick with
+kRange Short and the 2.0667 s clip (`swingkick_ve6f7ead8_l2500`, the group's kRangeShort entry), the ped hit once; at 6 m kRange Long and
+the 2.0 s clip. That the hold goes from the air-to-ground attack into the kick is what the ported kick check answers over the host's
+picker; no take shows MSM2 doing it. HostSwingKick's other "target modes 0 and 1" calls (trajectory probe, mover target, target space,
+target hold, a sub-location, the kind 5 dodge start) are still unhosted; none was reached with a ped 1.6 to 6 m ahead on flat ground.
+
+### R3.3 FinalizeMotionEvent, the wall run's frame motion, AllowFiringEvent
+
+**0x425ee0 [exe].** It copies 0x68 bytes from its object's +0x538; the caller reads +0x14 of the copy, the translation at +0x54c. In the
+wall run's facing 0x1424d10 the object is r15 = `[[driver+0x128]+0x50]`, the hero graph, the same register it gives 0x28cc750 for the clip
+time (the call at 0x1424f02). So it is the graph's frame motion record, which `pose::FrameRoots` already computes (pose_oracle)
+and the other hosted states read as `SwingAnim::frameRoot` (the top mount's RootStep, Run's graphSide, the web whip). Nothing to port: wallrun.cpp `RootMotion()` returns `Layer0FrameRoot(anim, graph).t`.
+
+**What the wall run does with it [exe, take].** While the clip's time is below its FinalizeMotionEvent (clip range 1, driver +0x204) the
+facing takes the velocity from the frame motion's length along the run's direction. In the test set this happens in three sessions
+(air_tricks, swing_dive, swing_hang: 21 reads), always on Wall_Run_Idle_Up_ToWallRun_U000 (675c74ae, the restart upward from the wall
+idle), +0x204 = 0.2661 s: the frame motion grows from 0.009 to 0.11 m a frame, the hero accelerating up the wall over nine frames. The
+host had range 1 = -1 and skipped the phase.
+
+**`wallrun_root_host` (new) [run].** For each of those 21 reads the driver's clip is requested on the host's hero graph and advanced to the
+recorded graph times: the clip's FinalizeMotionEvent on the host equals +0x204 bit for bit, and the host's frame motion equals the recorded
+one, 18 of 21 bit-equal, the largest difference 1.19e-7 m. On the installed graph (without the type) it fails on the event, three times.
+
+**Who else reads the type.** 23 hosted classes carry it [install]. Its readers:
+- Run (`RunPhaseEvents`: +0x1fc, the start moves by the graph's root record +0x5b0 until then; Move_Intro 0.13 to 0.53 s by variant,
+  Move_Turn180 0.4 to 0.67 s). **[take]** over the test set Run's reader is answered with a time 110 times, 18 distinct values, 17 of them
+  an event time of the type on a clip of the file (one answer, 0.1666 s in abilities_ground, is on no Peter clip: not explained), and 439
+  of Run's 8,980 recorded motion calls are in the root phase. The record there is the translation from the clip's start in the clip-start
+  frame with the rotation so far (a left intro runs along -x while its rotation goes to -90 degrees; a pivot's z rises and falls back), and
+  each frame's change of it has the length of that frame's +0x538 motion: what run.cpp's `rootRecord` builds (`rootMotion(clip, 0, time)`).
+  **Not run:** a numeric comparison of the host's record with the recorded one; the start classes blend four directions on a graph variable
+  I did not read from the takes. `run_host`: the reverse scenario now has an 11 frame root phase and ends as before; its printed results are
+  unchanged.
+- The beam move (+0x1ec). `beam_host`: 499 instead of 496 of the 1,538 walk scenarios end back in BeamIdle. No take has a beam move
+  (round two); from the install only.
+- The web wings' climb (`ClipRange` on its stall clip): no scenario reaches it here.
+
+**AllowFiringEvent [exe, take].** Run's phase B keeps `max(event time, 0)` in +0x20c; driver vf37 0x13054f0 answers "the graph is past it",
+which gates TM +0x688, the RB web shot from the ground (run.cpp `Tm688` -> `weaponFire`). Without the event the answer was always yes.
+Over the test set Run asks 455 times and gets a time 105 times: 1.1333 / 1.1336 / 1.1026 s (the Land clips' times; Run entered while they play **[inferred]**)
+and 0.5333 s (Move_Turn180); all four are event times on the file's clips. In my runs the host's Run plays its own class from its first frame, so the
+event reaches it on Move_Turn180: no RB shot in the first 0.53 s of a turn-around. The second use (a start clip ending early in combat)
+stays off: the host's `HasCombat` is false. **Not run:** a whole-traversal scenario for it.
+
+### R3.4 Two events through `Ported`: `combat_events_host`
+
+**The combo window [run].** A ped that survives the first hit 1.6 m ahead, X, then X again: 0.95 s into the first hit the melee state goes
+on to Combo_Ground_2 (987295ae); 1.10 s into it there is no second hit. Stepping the gap: the last press that still continues is 1.033 s,
+the first that does not 1.067 s (ComboWindowEndEvent 1.0363 s). On a graph built without round two's types the 0.95 s press fails: the
+window ended at 0.8687 s.
+
+**The dodge's time scale start: a regression of round two, fixed.** **[exe]** The manager update 0x108dde0, after its persist window
+block: `if (0 <= +0x1cfc) { t = 0x28cc750(graph, 0); if (t >= +0x1cfc) { 0x108a940(mgr, +0x1d98 & 1); +0x1d98 &= ~1; +0x1cfc = -1; } }`.
+The host's update (threat_host.cpp) ran the blocks before and after it, not this one, and nothing else reads +0x1cfc. Round two's log said
+the time scale "starts at the event"; I had only checked the stored time. **[run]** The jump dodge off a wall (WallGrasp_Dodge, the event
+at 0.1333 s) inside an attack's perfect window, 30 Hz:
+
+| graph and host | the time scale |
+|---|---|
+| before round two (no event: Start starts it at once) | below 1 from the dodge's second frame |
+| round two as merged | never leaves 1: no slow motion |
+| now | 1 until the frame after the clip passes 0.1333 s (the sixth frame), then down to 0.30 and back |
+
+Ported as `DodgeManagerRecovery` (port/state/dodge_manager.cpp) with `dodge_manager_oracle`'s recovery cases: the native update run as its
+cooldown cases run it, the graph time and 0x108a940 answered and recorded; 300,000 cases (146,546 start the time scale, 104,298 wait,
+49,156 without a time), 0 mismatches; three hand mutants caught (a time of exactly 0 never starts; the clip must pass the time, not reach
+it; the chase bit not cleared). Hosted: `HostDodge::recovery()` after the persist block in `HostThreats`' update; ported.cpp gives
+`attachThreats` a second callback, the hero graph's layer 0 time (the one ported.cpp edit of the round). The test's control: the ground roll
+(Dodge_Ground, no event) starts the envelope with the dodge.
+
+Which dodges this reaches on the host today: the classes with the event that a hosted state plays with a counter start. The ground roll is
+not one (below).
+
+### R3.5 Tests [run]
+
+Rebased build (clang, `ninja -C build`), one test at a time through tools/capped.sh. "scratch" is a graph directory with the three files
+regenerated by this branch's builder; "shared" is `data/anim/graph` as installed.
+
+| test | result |
+|---|---|
+| swingkick_motion_oracle, 1,000,000 cases | 0 mismatches; 76,537 attack tag calls, 38,158 with the target actor, 19,060 without a stance; three hand mutants caught at 300,000 (R3.2) |
+| state_dodge_manager_oracle | 2,900,029 checks, 0 mismatches; recovery: 300,000 cases; three hand mutants caught (R3.4) |
+| airmelee_host (new) | PASS on shared and scratch: the three facings, the ped at 6 / 1.6 / 4 m, the three held kicks (R3.1, R3.2) |
+| combat_events_host (new) | PASS on shared and scratch; on a graph without round two's four types: 3 checks fail (the 0.95 s press, the event, the start frame) |
+| wallrun_root_host (new) | scratch: PASS, 49 checks, 21 reads in 3 sessions; shared: 3 fails (FinalizeMotionEvent is not in the installed file) |
+| the 40 ctest tests that take the graph directory, each on shared and on scratch | exit 0 on both except wallrun_root_host on shared; output identical for 35. Different: graph_query_oracle and clip_events_test (their event counts: peter 19,280 traversal events for 19,163), beam_host (499 for 496 walks back in BeamIdle), wallrun_host (the idle scenario leaves the wall at frame 114 for 101, top y 30.10 for 30.21: the restart's root-motion phase), wallrun_root_host |
+| ctest, 53 tests one at a time: every swingkick_* (motion oracle, integrate, replay, host, host_testset, hunter, kick web), every wallrun_* (13 test-set replays, 23 oracles, helpers, box ledge, wallrun_host), air_host, state_dodge_manager_oracle, the two state_threat oracles, history_oracle | 52 pass; wallrun_root_host fails as above (ctest gives it the shared graph) |
+| kick_host, dodge_host, run_host, ground_host, webstrike_host, webshooter_host, melee_range_host, takedown_press_host | pass, output identical on shared and scratch (they are among the 40) |
+
+Not run: the mingw build; the whole ctest; the `animgraph` test-set replay of round two.
+
+### R3.6 What the lead does at the merge
+
+1. Regenerate the three graph files (the format stays TSAG0006; two more types): `data/venv/bin/python anim/graph_data.py peter`, `miles`,
+   `hunter`. Expected: `peter.tsag: 2708 classes, 5358 clips (19280 events), ... 95 event types carried, 196 on the clips and not carried
+   (22 of them asked for by ported code)`; miles `24588 events, 95, 203 (22)`; hunter `3114 events, 95, 80 (3)`. Until then
+   `wallrun_root_host` fails on the event (three lines) and the wall run, Run and the beam move behave as on main; nothing aborts either way.
+2. No re-bake: no class, group or clip id changes.
+3. Live, in the order a player meets them: (a) every start from standing and every turn-around on the ground now has its root-motion phase
+   (Move_Intro, Move_Turn180): look at a few starts in each direction and a 180; this is the change with the least evidence behind it on
+   the host. (b) The four combat_check lines of R3.1. (c) A wall run stopped on the wall, then up again: the restart accelerates over its
+   first 0.27 s. (d) RB during a turn-around: no shot before 0.53 s. (e) A perfect dodge off a wall: the slow motion is back, a few frames
+   into the dodge.
+4. PENDING: row 15 could read "no offline reproduction on main (airmelee_host: heading held, clip advancing, baked clip); the two older
+   causes are fixed since 10-05; needs the user's look at the combat_check lines"; row 18's "SyncedAnimCreate throws" was not reached by a
+   ped on the ground (the press is AirToGround there); the near kick's throw is fixed.
+
+### R3.7 Not done, open, and what is only inferred
+
+- Defect 15 has no reproduction, so nothing here proves the user will accept it; the evidence is the frame rows and the history.
+- A perfect dodge in the air (Dodge_Air) has no slow motion on the host, with and without round two (the same run on both graphs). Not
+  looked into: its clip has no event, so it is Start's decision in the air, not this round's block.
+- On the ground the host's dodge inside an attack is Dodge_Ground, whatever the stick; MSM2's takes (dev/spidersense-1 .. -3, type 3 starts
+  with +0x1cfc 0.0827) play Dodge_Counter_Away there. The host's dodge type has no tracker target (dodge.cpp `TrackerTarget` false).
+- The update 0x108dde0's last three blocks (the +0x1cf0, +0x1d88 and +0x1d90 countdowns) are not hosted; I did not look for their readers.
+- Run's root phase and the beam move's +0x1ec: see R3.3 for what was and was not compared.
+- AllowFiringEvent has no whole-traversal scenario.
+- 22 types of `ASKED_NOT_CARRIED` remain.
+- The mingw build was not run.
