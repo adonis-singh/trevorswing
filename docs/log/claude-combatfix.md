@@ -339,3 +339,11 @@ move (`MeleeManager::create` ends it itself; the explicit end is for a next move
 gta/plugin/src/msm2host/air.cpp, air.h (the MeleeAir parts; `AirHooks::meleeGuests`), ported.cpp (four places: `setGuests`, `o.enemy`, `airMotion`'s
 hit hand-over, `meleeGuests()`); port/state/air_motion.cpp (three call sites); tests/host/CMakeLists.txt (air_host and airdive_host link
 melee_manager.cpp and syncanim_host.cpp), tests/host/dodge_binding.cpp (the new hook). enemy.cpp and webshooter.cpp: not touched.
+
+### The live check (not run: the lead's)
+gta/harness/combat_check.py has two new options for it, **written and syntax-checked only, never run**: `--launch S` (X held S seconds before everything
+else) and `--launch-wait S` (0.2). The move needs a living ped in the air while the hero is in a jump, so `--survive`:
+`combat_check.py --peds 1 --survive --launch 0.9 --jump 0.3 --presses 2 --gap 0.75 --tail 4`. To see: the launcher (`melee_synced`), `jump`, then
+`melee_air` with the ped as target and the ped hit in it, no fatal and no hand-back. If the hero states show `swing_kick` instead, the ped was less than
+1 m up at the press (the launcher's reaction did not lift it or it had come down): raise `--launch-wait` or lower `--jump`. With the one-hit rule (no
+`--survive`) the launcher kills the ped and X in the jump is the air melee without a target, as before.

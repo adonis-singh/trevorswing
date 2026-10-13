@@ -51,6 +51,9 @@ def main() -> None:
     ap.add_argument("--vehicle-dist", type=float, default=3.0, help="metres from Trevor to the spawned vehicle (the web throw: 7 a car, 13 a tank)")
     ap.add_argument("--weaken", action="store_true", help="the spawned vehicle's engine health is set to 300 first (it explodes at its landing)")
     ap.add_argument("--jump", type=float, default=0.0, help="jump (A) this many seconds before each press (the air shot)")
+    ap.add_argument("--launch", type=float, default=0.0, help="X held this many seconds before everything else (the launcher; with --survive the ped is "
+                    "in the air for --jump's jump and the presses: the air melee into a target)")
+    ap.add_argument("--launch-wait", type=float, default=0.2, help="seconds between the launcher's release and what follows")
     ap.add_argument("--whip-rb", type=float, default=0.6, help="WHIP: seconds into the Y hold at which RB goes down (held 0.4 s; the line fire asks at 0.83 s)")
     ap.add_argument("--tail", type=float, default=4.0, help="seconds recorded after the last press (the combat stance lasts 5 s after a fight)")
     ap.add_argument("--timed", type=int, help="after each X press, X again this many frames after the hero's impact (negative: before it; the window is "
@@ -152,6 +155,14 @@ def main() -> None:
                 return True
         return False
 
+    if a.launch:
+        g.send("pad buttons=X")
+        time.sleep(a.launch)
+        g.send("pad off")
+        end = time.time() + a.launch_wait
+        while time.time() < end:
+            poll()
+            time.sleep(0.05)
     for n in range(a.presses):
         if a.jump and n == 0:
             g.send("pad buttons=A")
