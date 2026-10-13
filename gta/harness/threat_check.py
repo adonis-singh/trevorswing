@@ -45,6 +45,7 @@ def main() -> None:
     ap.add_argument("--seconds", type=float, default=20.0)
     ap.add_argument("--dodge-at", default="imminent_start", help="the threat event B answers (ranged_warning, ...)")
     ap.add_argument("--dodge-delay", type=float, default=0.0, help="seconds from the event to the press")
+    ap.add_argument("--dodge-skip", type=int, default=0, help="leave every Nth event unanswered (0: answer all)")
     ap.add_argument("--dist", type=float, default=10.0)
     a = ap.parse_args()
     out = Path(os.environ["TS_SESSION_DIR"])
@@ -80,13 +81,16 @@ def main() -> None:
     presses = 0
     press_at = release_at = None
     shooting = None
+    events = 0
     # The presses are timed by the clock, not by sleeps: a screenshot's subprocess or a sleep in this loop made a press
     # come up to 0.4 s late (f09-20261013-114627: B 0.87 s after a warning for --dodge-delay 0.45, after the bullet).
     while time.time() - t0 < a.seconds:
         lines, cursor = g.out_lines(cursor)
         now = time.time()
         if a.dodge and press_at is None and any(l.startswith("0 evt threat ") and f" {a.dodge_at}" in l for l in lines):
-            press_at = now + a.dodge_delay
+            events += 1
+            if not (a.dodge_skip and events % a.dodge_skip == 0):
+                press_at = now + a.dodge_delay
         if press_at is not None and release_at is None and now >= press_at:
             g.send("pad buttons=B")
             release_at = now + 0.08
