@@ -232,7 +232,8 @@ Phase 1 is now exactly this, in this order:
 2. The webbed ped curls up as MSM2's does.
 3. The air combo: Trevor no longer rises above the enemy by the third hit or hangs at the end. Nothing more in the air.
 4. Crash safety: when the mod meets something it cannot handle it hands Trevor back to GTA cleanly, and one long free-roam soak run.
-5. A play session by the user on this machine, on one build; only what he notices there becomes a task.
+5. A play session by the user on this machine, on one build; only what he notices there becomes a task. ("I will be playing on the
+   machine with a ps5 controller": a launcher with a normal window and sound, not the harness's headless, muted one.)
 After 5, and only then: 7, more finishers and takedowns (air, wall, perch) beyond the ones accepted: "one thing that would be nice".
 CUT from Phase 1 (do not start; do not spend worker rounds on them): the fight camera (stays off), the remaining enemy-reaction
 exactness (MSM2's own flight after a throw or kick, the pop-up and flail layers, the jump off an enemy), the remaining sounds (the
