@@ -145,17 +145,58 @@ void SelectWebTris(const std::vector<WebTri>& tris, std::vector<WebPart> parts, 
     out.clear();
     for (WebLineBuilt& l : lines) l.drawnTris = 0;
     std::stable_sort(parts.begin(), parts.end(), [](const WebPart& a, const WebPart& b) { return a.dist2 < b.dist2; });
-    for (const WebPart& p : parts) {
-        const size_t at = out.size();
+    const auto facing = [&](const WebPart& p, std::vector<uint32_t>& to) {
         for (uint32_t i = p.first; i < p.first + p.count; i++) {
             const WebTri& t = tris[i];
-            if (dot(cross(sub(t.b, t.a), sub(t.c, t.a)), sub(eye, t.a)) > 0) out.push_back(i);
+            if (dot(cross(sub(t.b, t.a), sub(t.c, t.a)), sub(eye, t.a)) > 0) to.push_back(i);
         }
+    };
+    // The ropes' and strands' parts, whole, nearest first.
+    struct Sheet {
+        const WebPart* part;
+        std::vector<uint32_t> face;
+    };
+    std::vector<Sheet> sheets;
+    bool full = false;
+    for (const WebPart& p : parts) {
+        if (lines.at(p.line).kind == kSheetKind) {
+            sheets.push_back({&p, {}});
+            facing(p, sheets.back().face);
+            continue;
+        }
+        if (full) continue;
+        const size_t at = out.size();
+        facing(p, out);
         if (out.size() > budget) {
             out.resize(at);
-            return;
+            full = true;
+            continue;
         }
         lines.at(p.line).drawnTris += uint32_t(out.size() - at);
+    }
+    // The sheets share what is left: the smallest first, whole while it fits an equal share; then every one left is thinned to its share.
+    std::vector<uint32_t> every(sheets.size(), 1);
+    std::vector<size_t> bySize(sheets.size());
+    for (size_t i = 0; i < bySize.size(); ++i) bySize[i] = i;
+    std::stable_sort(bySize.begin(), bySize.end(), [&](size_t a, size_t b) { return sheets[a].face.size() < sheets[b].face.size(); });
+    size_t left = budget - out.size();
+    for (size_t k = 0; k < bySize.size(); ++k) {
+        const size_t share = left / (bySize.size() - k), need = sheets[bySize[k]].face.size();
+        if (need <= share) {
+            left -= need;
+            continue;
+        }
+        for (size_t rest = k; rest < bySize.size(); ++rest) {
+            const size_t n = sheets[bySize[rest]].face.size();
+            every[bySize[rest]] = share ? uint32_t((n + share - 1) / share) : 0;
+        }
+        break;
+    }
+    for (size_t i = 0; i < sheets.size(); ++i) {
+        if (every[i] == 0) continue;
+        const size_t at = out.size();
+        for (size_t j = 0; j < sheets[i].face.size(); j += every[i]) out.push_back(sheets[i].face[j]);
+        lines.at(sheets[i].part->line).drawnTris += uint32_t(out.size() - at);
     }
 }
 
@@ -221,7 +262,7 @@ WebLineBuilt WebMesh::buildBlanket(const WebBlanketSheet& s, uint32_t index, con
     };
     const Mat4& first = s.joints.at(1 % s.joints.size());
     const Mat4& last = s.joints.back();
-    WebLineBuilt line{uint16_t(index), -2, 0, 1, uint32_t(s.joints.size()), toGta({first.r[3].x, first.r[3].y, first.r[3].z}), toGta({last.r[3].x, last.r[3].y, last.r[3].z}), 0.0f, s.dissolve, 0, 0, 0, 0, 0};
+    WebLineBuilt line{uint16_t(index), kSheetKind, 0, 1, uint32_t(s.joints.size()), toGta({first.r[3].x, first.r[3].y, first.r[3].z}), toGta({last.r[3].x, last.r[3].y, last.r[3].z}), 0.0f, s.dissolve, 0, 0, 0, 0, 0};
     const float dx = first.r[3].x - view.eye.x, dy = first.r[3].y - view.eye.y, dz = first.r[3].z - view.eye.z;
     parts.push_back({index, uint32_t(tris.size()), 0, dx * dx + dy * dy + dz * dz});
     std::vector<Mat4> skin(model.joints.size());
