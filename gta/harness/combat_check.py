@@ -133,14 +133,14 @@ def main() -> None:
         time.sleep(0.5)
         o0 = g.vec(g.parse(g.send(f"entity {obj}"))["pos"])
     time.sleep(1.5)
-    since = g.out_size()
-    g.send("log combat")
     gs = subprocess.run([str(HARNESS / "gta.sh"), "pid"], check=True, capture_output=True, text=True).stdout.strip()
     cap = subprocess.Popen([sys.executable, str(HARNESS.parent.parent / "harness/capture.py"), gs, str(out / "combat.mkv"),
                             str(out / "combat_frames.csv")], stdout=subprocess.PIPE, text=True)
     if cap.stdout.readline().strip() != "capturing":
         raise RuntimeError("combat_check: the video capture did not start")
     snd = audio.Recorder(out / "combat.wav").start() if a.sound else None
+    since = g.out_size()  # the csv starts when the loop does, not before the capture and the recorder (threat_check.py: ten seconds of rows nobody watched)
+    g.send("log combat")
     t0 = time.time()
     hit_at, dead_at = {}, {}
 

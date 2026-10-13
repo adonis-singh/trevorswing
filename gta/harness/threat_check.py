@@ -66,20 +66,23 @@ def main() -> None:
         side = (i - (a.peds - 1) / 2) * 2.0
         px, py = x + fx * dist - fy * side, y + fy * dist + fx * side
         ped = g.parse(g.send(f"spawn_ped {a.model} {px:.2f} {py:.2f} {z:.2f} {(float(st['heading']) + 180) % 360:.1f}", 60))["ped"]
-        if not a.melee:
-            g.send(f"native GIVE_WEAPON_TO_PED v i:{ped} u:{joaat(a.weapon)} i:500 b:0 b:1")
-        g.send(f"native SET_PED_COMBAT_ATTRIBUTES v i:{ped} i:46 b:1")  # always fight
-        g.send(f"native SET_PED_FLEE_ATTRIBUTES v i:{ped} i:0 b:0")
-        g.send(f"native TASK_COMBAT_PED v i:{ped} i:{me} i:0 i:16")
         peds.append(ped)
-    since = g.out_size()
-    g.send("log threat")
     gs = subprocess.run([str(HARNESS / "gta.sh"), "pid"], check=True, capture_output=True, text=True).stdout.strip()
     cap = subprocess.Popen([sys.executable, str(HARNESS.parent.parent / "harness/capture.py"), gs, str(out / "threat.mkv"),
                             str(out / "threat_frames.csv")], stdout=subprocess.PIPE, text=True)
     if cap.stdout.readline().strip() != "capturing":
         raise RuntimeError("threat_check: the video capture did not start")
     snd = audio.Recorder(out / "threat.wav").start() if a.sound else None
+    # The slow parts (the capture, the recorder) are up before the peds are armed and the csv starts: with the peds armed first the gunmen fired for the
+    # 9.9 s the capture and the recorder took to start, at a hero the loop below was not yet watching (f09-20261013-1431: the first seven warned shots).
+    for ped in peds:
+        if not a.melee:
+            g.send(f"native GIVE_WEAPON_TO_PED v i:{ped} u:{joaat(a.weapon)} i:500 b:0 b:1")
+        g.send(f"native SET_PED_COMBAT_ATTRIBUTES v i:{ped} i:46 b:1")  # always fight
+        g.send(f"native SET_PED_FLEE_ATTRIBUTES v i:{ped} i:0 b:0")
+        g.send(f"native TASK_COMBAT_PED v i:{ped} i:{me} i:0 i:16")
+    since = g.out_size()
+    g.send("log threat")
     shots, t0 = [], time.time()
     cursor = since
     presses = 0
