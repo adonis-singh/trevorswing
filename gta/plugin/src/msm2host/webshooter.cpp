@@ -20,12 +20,16 @@
 #include "msm2/state_stationary_fire.h"
 #include "msm2/state_weapon_fire.h"
 #include "msm2/status_tracker.h"
+#include "msm2/buttons.h"
 #include "msm2/weapon_manager.h"
+#include "msm2/weapon_poll.h"
+#include "msm2/weapon_web_shooter.h"
 #include "msm2/web_shooter_config.h"
 #include "ported.h"
 #include "msm2/wall_hit.h"
 #include "msm2/wall_trajectory.h"
 #include "rangedtarget.h"
+#include "tminput.h"
 #include "wam.h"
 #include "webstrike.h"
 
@@ -45,9 +49,16 @@ constexpr uint32_t kCombatLocation = 0x3b8958d4;    // the graph tag 0xfbb0a0 se
 constexpr uint32_t kWeaponHandle = 1;               // the host's one weapon (the web shooter) and its object
 constexpr uint64_t kWeapon = 1;
 constexpr uint64_t kFiring = 1;                     // the HeroWeaponStateFiring component while a fire runs
-// STAND-IN (webshooter.h): frames from the hero state's entry to the shot (dev/webshot-2: the fire two frames after
-// HeroWeaponStateFiring's entry).
+// STAND-IN (webshooter.h): frames from HeroWeaponStateFiring's entry to the shot (the state's timers 0x146f900 and its batch are not ported). On the ground, dev/webshot-5:
+// three after the entry that comes with the hero state's (3414 -> 3417, 4071 -> 4074), two after a re-entry by a later tap (3422 -> 3424, 3440 -> 3442, 4088 -> 4090,
+// 4106 -> 4108). In the air, dev/airfire-1: two after the entry the state's request made (4 of 5), three after a re-entry (5 of 5).
+constexpr int kGroundFireFrames = 3, kGroundReFireFrames = 2;
 constexpr int kFireFrames = 2;
+// WeaponSettings.TapMaxHoldTime, the f32 at .data 0xc27a008 ("For trigger type kSingleShotTap, the maximum depress time before release to count as a tap"): 0.25 in
+// dev/webtap-1 on every read; there an RB hold of 0.15 s fires and one of 0.25 s does not. The class's SetDefaults 0x3b20170 gives 0.3 and no code writes the block by
+// address; where MSM2 gets the 0.25 is not found (no config of the install has the type), so the value is the take's.
+constexpr float kTapMaxHold = 0.25f;
+constexpr uint32_t kButtonCacheClass = 0xb21fc70, kManagerLocalClass = 0xb224210, kFiringClass = 0xb2639b0;
 // STAND-IN: in the air the shot leaves three frames after a Firing re-entry by a later tap (dev/airfire-1: 5 of 5), two after the entry
 // the state's request made (4 of 5).
 constexpr int kAirReFireFrames = 3;
@@ -146,6 +157,7 @@ struct Shot {
     alignas(8) uint8_t motion[sizeof(sh::HomingMotion)]{};
     Vec3 pos{}, from{};
     int target = 0;       // the ped it homes on (0: none)
+    bool created = true;  // on its creation frame: steered (vf53), not moved (MSM2's first homing_update 0x3625d60 is the frame after: dev/webshot-5 4108 -> 4109)
     float travelled = 0;  // metres
     float status = 0;     // the hit's StatusAmount
     sh::HomingMotion& m() { return *reinterpret_cast<sh::HomingMotion*>(motion); }
@@ -164,7 +176,7 @@ struct HostWebShooter::Impl {
     st::StationaryFireProc proc{};
     st::StationaryFireLocal local{};
     const WebShooterFrame* f = nullptr;
-    bool active = false, requested = false, wasDown = false;
+    bool active = false, requested = false;
     st::StationaryFireData request{};
     double entered = 0;     // the state's entry time (0x3673d70's base)
     // STAND-IN (webshooter.h): the weapon. `ammo` charges, the last shot's time, the frames to the pending shot (-1:
@@ -172,9 +184,16 @@ struct HostWebShooter::Impl {
     float ammo = 0;
     double lastShot = -1e9;
     int fireIn = -1;
+    // The weapon as the ported poll reads it (msm2/weapon_poll.h): its object's words (the trigger slots' states from +0x188, all idle: the fire's own slot state 3 is
+    // set and left between two polls in dev/webtap-1; +0x5bc its handle; +0x6d8 the burst counter, 0: bursts of one), the install's trigger definitions as MSM2's
+    // objects hold them, and the driver's three words.
+    alignas(8) uint8_t weaponObj[0x700]{};
+    std::vector<std::array<uint8_t, 0xa8>> modes;
+    wp::PollWords poll{0, 0, 0xffffffffu};
     bool firing = false, firingPending = false;
     double firingEntered = 0;
     bool rightHand = true;
+    uint32_t firingTrigger = 0;  // the Firing request's trigger index (+0x2a)
     std::vector<Shot> shots;
     std::vector<WebShot> flying;
     // HeroStateAirFire's weapon side: the request, whether the state runs, whether the Firing component was entered by it (it ends by
@@ -207,6 +226,18 @@ struct HostWebShooter::Impl {
         if (cfg.shots.empty() || !(cfg.shots[0].flightSpeed > 0.0f) || !(cfg.maxAmmo > 0.0f))
             throw std::runtime_error("web shooter: the install's config has no default shot, FlightSpeed or MaxAmmo");
         ammo = cfg.maxAmmo;
+        for (const wp::WebShooterTrigger& t : cfg.triggers) modes.push_back(t.Image());
+        resetWeapon();
+    }
+    void resetWeapon() {
+        std::memset(weaponObj, 0, sizeof weaponObj);
+        for (size_t i = 0; i < modes.size(); ++i) weaponObj[0x188 + i * 0x38] = 1;
+        const uint32_t handle = kWeaponHandle;
+        std::memcpy(weaponObj + 0x5bc, &handle, 4);
+        poll = {0, 0, 0xffffffffu};
+        mgr = {};
+        mgr.mode = 3;  // the manager's idle mode: the weapon transition asks for it (0x112d0b0: WeaponMode == 3) and the fire states' batch sets it back
+        mgr.f858 = mgr.f85c = 1.0f;  // the two hands' cooldowns as running: 0x115db00 hands the stored trigger out as it is (its switch to the other hand's trigger is not hosted)
     }
 
     ag::Graph& g() { return f->anim->heroGraph(); }
@@ -262,6 +293,172 @@ struct HostWebShooter::Impl {
         float FiringF17c(uint64_t) override { return o.active ? kGroundOverSeconds : 0.0f; }
         float FiringTime(uint64_t) override { return float(o.f->now - o.firingEntered); }
     };
+
+    // ---- the weapon between the button and the Firing state: the trigger loop (WeaponGame vf21 0x1858060), the try-fire (WeaponWebShooter vf22 0x1886870 / WeaponBase
+    // vf22 0x3732fd0), the input read (vf92 0x1886a60 / 0x1859a30), can-fire (vf87 0x1857a80) and the charge test (vf50 0x1857c40), all ported; the host's answers below.
+    struct InputEnv final : wp::WeaponInputEnv {
+        Impl& o;
+        explicit InputEnv(Impl& i) : o(i) {}
+        const msm2::input::ButtonCache& cache() { return o.f->input->cache(); }
+        const uint8_t* User() override { return o.heroActor; }
+        const uint8_t* FindComponent(const uint8_t*, uint32_t cls) override {
+            if (cls == kButtonCacheClass) return reinterpret_cast<const uint8_t*>(&cache());
+            if (cls == kManagerLocalClass) return reinterpret_cast<const uint8_t*>(&o.mgr);  // +0x934 bit 4 (the gadget buttons' poll) is read
+            if (cls == kFiringClass) return o.firing ? reinterpret_cast<const uint8_t*>(&o.mgr) : nullptr;  // only its presence is read
+            unhosted("a component of the weapon's user");
+        }
+        // The weapon manager's forced fire (0x115df10 / 0x115de80 on the component of weapon +0x5c8) is not ported: STAND-IN, none, so byte 0 is the button's.
+        const uint8_t* ManagerComponent(const uint8_t*) override { return nullptr; }
+        uint32_t ManagerSlot(const uint8_t*, uint64_t) override { unhosted("the weapon manager's slot"); }
+        bool ManagerFiresA(const uint8_t*, uint32_t) override { unhosted("the weapon manager's forced fire"); }
+        bool ManagerFiresB(const uint8_t*, uint32_t) override { unhosted("the weapon manager's forced fire"); }
+        bool Pressed(const uint8_t*, uint32_t button, float window, bool sinceDown) override { return o.f->input->pressed(button, window, false, sinceDown); }
+        bool Held(const uint8_t*, uint32_t button, float minHold, float maxAge) override {
+            return msm2::input::ButtonHeld(cache(), button, minHold, maxAge, false, false, o.f->input->now());
+        }
+        bool Tapped(const uint8_t*, uint32_t button, float window, float maxHold) override { return o.f->input->tapped(button, window, maxHold); }
+        float TapMaxHold() override { return kTapMaxHold; }
+        // WeaponBase vf92 0x3734fa0 (a trigger without a button: the perfect dodge shots, fired by code) is not ported: STAND-IN, no input.
+        void BaseReadInputs(uint8_t out[4], const uint8_t*, float, const uint8_t*) override { std::memset(out, 0, 4); }
+    };
+    struct TriggerEnv final : wp::FireAllEnv, wp::TryFireEnv, wp::WeaponGameEnv {
+        Impl& o;
+        wp::PollButton* table = nullptr;
+        explicit TriggerEnv(Impl& i) : o(i) {}
+        const uint8_t* mode(uint32_t i) { return o.modes.at(i).data(); }
+        static uint32_t u32(const uint8_t* p, size_t off) {
+            uint32_t v;
+            std::memcpy(&v, p + off, 4);
+            return v;
+        }
+        // FireAllEnv
+        bool HasManager() override { return true; }
+        // 0x115bae0 (the hand by the side the aim point is on, or the other hand than the last within a time; not ported): STAND-IN, the hands take turns.
+        uint32_t Hand() override { return o.rightHand ? 0u : 1u; }
+        bool HasConfig() override { return true; }
+        uint32_t ModeCount() override { return uint32_t(o.modes.size()); }
+        uint8_t ConfigF140() override { return 0; }  // read only for a slot in a state above 2: the host's slots stay idle
+        uint32_t TriggerKind(uint32_t i) override { return u32(mode(i), 0xc); }  // vf62 0x3734490: the definition's TriggerType
+        const uint8_t* ModeDef(uint32_t i) override { return mode(i); }
+        bool TryFire(uint64_t input, float f, uint32_t i, uint32_t out[2]) override { return wp::WebShooterTryFire(o.weaponObj, input, f, i, out, *this); }
+        uint32_t ModeTotal() override { return ModeCount(); }
+        const uint8_t* Mode(uint32_t i) override { return mode(i); }
+        int32_t ChargedIndex(bool, uint32_t) override { unhosted("the charged trigger's index (vf106)"); }
+        void ChargedEvent(int32_t) override { unhosted("the charged trigger's event"); }
+        // TryFireEnv
+        void ReadInputs(uint8_t out[4], uint64_t input, float f, const uint8_t* mode) override {
+            // WeaponWebShooter's own read 0x1886a60 answers only for a burst's later shots (the counter +0x6d8, 0 here), else it is WeaponGame's.
+            struct Own final : wp::WebShooterInputEnv {
+                Impl& o;
+                uint8_t* out;
+                const uint8_t* input;
+                float f;
+                const uint8_t* mode;
+                Own(Impl& i, uint8_t* b, const uint8_t* in, float w, const uint8_t* m) : o(i), out(b), input(in), f(w), mode(m) {}
+                uint64_t User() override { return 1; }
+                uint64_t ManagerComponent(uint64_t) override { return 1; }
+                bool ComponentVf108(uint64_t) override {
+                    ManagerEnv me(o);
+                    return wp::CanFire(o.mgr, me);
+                }
+                double Now() override { return o.f->now; }
+                void BaseReadInputs(uint32_t*) override {
+                    InputEnv ie(o);
+                    wp::WeaponGameReadInputs(o.weaponObj, out, input, f, mode, ie);
+                }
+            } own(o, out, reinterpret_cast<const uint8_t*>(input), f, mode);
+            uint32_t word = 0;
+            wp::WebShooterReadInputs(*reinterpret_cast<wp::WebShooterTap*>(o.weaponObj), u32(mode, 8), &word, own);
+            if (o.weaponObj[0x6d8] != 0) std::memcpy(out, &word, 4);
+        }
+        bool CanFire(const uint8_t* mode) override { return wp::WeaponGameCanFire(mode, *this); }
+        void Refused(const uint8_t*) override {}   // vf85 0x1859ed0 (the refused shot's feedback), not ported
+        bool ChargeTest(float amount, uint32_t index) override { return wp::WeaponGameChargeTest(o.weaponObj, amount, index, *this); }
+        void ChargeRefused(uint32_t) override {}   // vf89 0x1859800 (the empty shooter's feedback), not ported
+        void Cancel(uint32_t) override {}          // vf26 0x3733600: nothing of a charge-up to cancel here
+        bool Vf76(bool) override { unhosted("a multipress trigger"); }
+        bool Vf77() override { unhosted("a multipress trigger"); }
+        bool Vf79(uint8_t) override { unhosted("a charge-up trigger"); }
+        bool Vf80(uint8_t, uint8_t, uint8_t) override { unhosted("a charge-up trigger"); }
+        bool Vf81(uint8_t, uint8_t) override { unhosted("a charge-up trigger"); }
+        bool FireDisabled() override { return false; }
+        void SetSlotState(uint32_t, uint8_t) override { unhosted("a charge-up trigger's slot state"); }
+        // WeaponGameEnv. STAND-INs: the aim mode component of weapon +0x688 (asked only for triggers with the aim mode flags: none here); WeaponBase's can-fire
+        // 0x3734bc0 (not ported; it answers 1 on every call of the weapon in dev/webtap-1); the charges: one per shot (0x185a720 with AmmoConsumption -1) out of
+        // the host's counter (vf49; the ammo object and its recharge are not ported). WeaponSettings.InfiniteAmmo (0xc27a004) is 0 in the take.
+        const uint8_t* UserComponent() override { return nullptr; }
+        bool BaseCanFire(const uint8_t*) override { return true; }
+        float ChargeNeeded(float amount, uint32_t) override { return amount; }
+        bool HasAmmo() override { return true; }
+        bool ChargeTestOff() override { return false; }
+        float ChargeOf(uint32_t) override { return o.ammo; }
+    };
+    struct PollEnv final : wp::WeaponPollEnv, wp::FiringRequestEnv {
+        Impl& o;
+        alignas(8) uint8_t mover[0x460]{};
+        explicit PollEnv(Impl& i) : o(i) {
+            // the mover's words the poll copies into the weapon (its motion for the shot; nothing hosted reads them back): the two positions and the dt
+            const st::AirFireMover& m = o.f->airMover;
+            std::memcpy(mover + 0x2d4, &m.pos, 12);
+            std::memcpy(mover + 0x3c4, &m.prevPos, 12);
+            std::memcpy(mover + 0x44c, &m.dt, 4);
+        }
+        // The hero's weapons: the web shooter in the manager's slot 0 (0x146dd50 asks slot 3's weapon, then slot 0's unless a volume the hero stands in forbids it,
+        // 0x1451e00: none in GTA; which of the two slots MSM2's web shooter has is not established). No gadget weapons (slots 6 .. 9), so the manager's gadget bit
+        // (+0x934 bit 4, 0x115e770) is never set and the web shooter is asked every frame, RB down or not.
+        uint8_t* SlotWeapon(uint32_t slot) override { return slot == 0 ? o.weaponObj : nullptr; }
+        uint64_t Device() override { return 0; }
+        const uint8_t* Mover() override { return mover; }
+        bool MoverActor(uint32_t*) override { return false; }
+        void TryFireAll(uint8_t* w, wp::PollButton* input, float f, uint32_t out[2]) override {
+            TriggerEnv te(o);
+            wp::WeaponGameTryFireAll(w, uint64_t(input), f, out, te);
+        }
+        void Aim(uint8_t*) override {}  // the weapon's vf130 (+0x410), not ported: the shot is aimed at its creation (Impl::fire)
+        bool GadgetsBlocked() override { unhosted("the gadget buttons' poll"); }
+        bool Slot0Blocked() override { return false; }
+        void GadgetTaken() override { unhosted("the gadget buttons' poll"); }
+        bool ManagerCanFire() override {
+            ManagerEnv me(o);
+            return wp::CanFire(o.mgr, me);
+        }
+        const uint8_t* ModeOf(uint64_t, uint32_t index) override { return index < o.modes.size() ? o.modes[index].data() : nullptr; }
+        // FiringRequestEnv
+        void WeaponVf24(uint64_t, uint32_t) override { unhosted("a passive trigger"); }
+        void WeaponCancel(uint64_t, uint32_t) override {}
+        void WeaponVf78(uint64_t) override { unhosted("a multipress trigger"); }
+        uint32_t HeroF_b70() override { return o.tmWords.fb70; }
+        // The shots' user states ([config + 0xc8] of them, announced through 0x113a320) are not read from the install: none, as the triggers' UserStateIndex kNone needs.
+        uint32_t ShotCount(uint64_t) override { return 0; }
+        uint32_t ShotClass(uint64_t, uint32_t) override { unhosted("a trigger's user state"); }
+        void ShotAnnounce(uint64_t, uint32_t) override { unhosted("a trigger's user state"); }
+        void RequestInit(uint8_t*) override {}
+        // The manager's vf58 with HeroWeaponStateFiring's request: the state's entry (its Local's OnEnter 0x14713b0 clears the manager's stored request, startFiring).
+        // Asked only inside a fire state of the hero's (0x115df30); the entry that comes with the hero state's own is enter() / AirFireWeapon::entered().
+        bool RequestFiring(const uint8_t* request) override {
+            if (o.active) {
+                o.startFiring(kGroundReFireFrames, request[0x2a]);
+            } else if (o.airActive) {
+                o.airFiring = true;
+                o.startFiring(kAirReFireFrames, request[0x2a]);
+            } else {
+                return false;
+            }
+            return true;
+        }
+    };
+    // The frame's poll and the weapon state's transition (0x146dd50, then CheckTransitions' 0x146e350: IdleReadyLocal 0x1472050, and FiringLocal 0x1471710's re-fire
+    // branch; that function's other branches are not ported).
+    void pollFrame() {
+        PollEnv pe(*this);
+        ManagerEnv me(*this);
+        wp::WeaponPoll(poll, mgr, pe, me);
+        const bool answered = poll.result != 0 && mgr.kind == 0;  // a trigger's answer clears the stored request (0x115d980); a request handed back leaves it
+        wp::WeaponFiringRequest(poll, mgr, pe, me);
+        // STAND-IN: a request no fire state of the hero's has taken lives as long as the tap answers (the read's 0.2 s window). MSM2 keeps it stored until the
+        // manager may not fire (vf33: the ability lock's veto 0x13, not hosted), which is what drops it in a state that has no weapon transition.
+        if (!answered && !active && !airActive && !requested && !airRequested) mgr.slot = 0, mgr.kind = 0;
+    }
 
     // ---- HTM +0x688 / +0x690
     struct TransitionEnv final : st::WeaponTransitionEnv, st::StationaryRequestEnv, st::AirFireRequestEnv {
@@ -503,8 +700,17 @@ struct HostWebShooter::Impl {
         void DriverTail() override {}
     };
 
-    // STAND-IN (webshooter.h): HeroWeaponStateFiring's entry, its shot `frames` later. HeroWAMUser's listener 0xfba320 counts the entry.
-    void startFiring(int frames = kFireFrames) {
+    // STAND-IN (webshooter.h): HeroWeaponStateFiring's entry, its shot `frames` frames later. HeroWAMUser's listener 0xfba320 counts the entry.
+    void startFiring(int frames, uint32_t trigger) {
+        // HeroWeaponStateFiringLocal's OnEnter 0x14713b0: the manager's stored request is cleared (0x115d980) and the trigger's button press is consumed (0x146da50:
+        // triggers of a kind other than 4, 11 and 12 with Button 0, 1, 4, 8 or 9), so a tap answers the poll until it has started one Firing state and no longer.
+        mgr.slot = 0, mgr.kind = 0;
+        firingTrigger = trigger;
+        const uint8_t* mode = modes.at(trigger).data();
+        uint32_t kind, button;
+        std::memcpy(&button, mode + 8, 4);
+        std::memcpy(&kind, mode + 0xc, 4);
+        if (kind != 4 && kind != 11 && kind != 12 && button <= 9 && (787u >> button & 1) != 0) f->input->consume(wp::kPollActions[button], 0.0f, 0, false);
         firing = firingPending = true;
         firingEntered = f->now;
         fireIn = frames;
@@ -567,7 +773,7 @@ struct HostWebShooter::Impl {
             const Use use(o, o.cur);
             o.airActive = o.airFiring = true;
             o.airEntered = o.cur.now;
-            o.startFiring(kFireFrames);
+            o.startFiring(kFireFrames, o.mgr.slot);
         }
     } airWeapon_{*this};
 
@@ -1057,11 +1263,11 @@ HostWebShooter::~HostWebShooter() = default;
 
 void HostWebShooter::reset() {
     Impl& m = *m_;
-    m.mgr = {};
+    m.resetWeapon();
     m.tmWords = {};
     m.proc = {};
     m.local = {};
-    m.active = m.requested = m.wasDown = m.firing = m.firingPending = false;
+    m.active = m.requested = m.firing = m.firingPending = false;
     m.airRequested = m.airAllowed = m.airActive = m.airFiring = false;
     m.chargeCount = 0;
     m.chargeUntil = -1;
@@ -1082,30 +1288,9 @@ void HostWebShooter::weapon(const WebShooterFrame& f) {
     if (m.airFiring && m.firing && f.now - m.firingEntered >= kAirFiringSeconds) m.firing = m.airFiring = false;
     // STAND-IN: the same on the ground (HeroWeaponStateFiring -> IdleReady inside the hero's fire state).
     if (m.active && m.firing && !m.firingPending && f.now - m.firingEntered >= kGroundFiringSeconds) m.firing = false;
-    // STAND-IN (webshooter.h): the recharge (one charge per 1 / RechargeRate seconds after RechargeDelay) and the
-    // try-fire decision (a press with a charge left asks for the shot: the manager's slot, kind and mode).
+    // STAND-IN (webshooter.h): the recharge (one charge per 1 / RechargeRate seconds after RechargeDelay).
     if (m.ammo < m.cfg.maxAmmo && f.now - m.lastShot >= m.cfg.rechargeDelay)
         m.ammo = std::fmin(m.cfg.maxAmmo, m.ammo + m.cfg.rechargeRate * f.dt);
-    const bool pressed = f.fireDown && !m.wasDown;
-    m.wasDown = f.fireDown;
-    if (pressed && m.ammo >= 1.0f && m.fireIn < 0) {
-        if (m.active) {
-            // HeroWeaponStateFiring again inside the hero's fire state (dev/webshot-3: three Firing entries under
-            // one HeroStateStationaryFire).
-            m.startFiring();
-        } else if (m.airActive) {
-            // The same in HeroStateAirFire (dev/airfire-1: the later taps enter Firing only).
-            m.airFiring = true;
-            m.startFiring(kAirReFireFrames);
-        } else {
-            m.mgr.slot = 0;
-            m.mgr.kind = 1;
-            m.mgr.handle = kWeaponHandle;
-            m.mgr.mode = 3;
-        }
-    } else if (!m.active && !m.airActive) {
-        m.mgr.kind = 0;  // a press no state took this frame is dropped
-    }
 }
 
 bool HostWebShooter::transition(const WebShooterFrame& f, uint32_t flags) {
@@ -1115,7 +1300,6 @@ bool HostWebShooter::transition(const WebShooterFrame& f, uint32_t flags) {
     Impl::TransitionEnv env(m);
     m.requested = false;
     if (!st::TransitionWeapon(m.tmWords, f.frame, flags, 0, nullptr, env)) return false;
-    m.mgr.kind = 0;  // STAND-IN: the weapon's request is taken
     return m.requested;
 }
 
@@ -1130,7 +1314,6 @@ bool HostWebShooter::transitionAir(const WebShooterFrame& f, uint32_t flags) {
     const bool taken = st::TransitionWeapon(m.tmWords, f.frame, flags, 0, nullptr, env);
     m.airAllowed = false;
     if (!taken) return false;
-    m.mgr.kind = 0;  // STAND-IN: the weapon's request is taken
     return m.airRequested;
 }
 
@@ -1152,7 +1335,9 @@ void HostWebShooter::enter(const WebShooterFrame& f) {
     st::StationaryLocalInit(m.local, le);
     st::StationaryLocalOnEnter(m.local, req, le);
     reinterpret_cast<uint8_t*>(&m.local)[0x25] = 1;
-    m.startFiring();
+    // HeroWeaponStateFiring's entry on the hero state's frame: in MSM2 the weapon's poll runs after the hero's transitions and its 0x146e350 asks for the state now
+    // that the manager's mode is the fire state's (dev/webshot-5 4071: HeroStateStationaryFire, the triggers' read, HeroWeaponStateFiring, in this order).
+    m.startFiring(kGroundFireFrames, m.mgr.slot);
 }
 
 bool HostWebShooter::check(const WebShooterFrame& f) {
@@ -1190,12 +1375,16 @@ void HostWebShooter::drop() {
     m.active = m.requested = m.firing = m.firingPending = false;
     m.airRequested = m.airAllowed = m.airActive = m.airFiring = false;
     m.fireIn = -1;
-    m.mgr = {};
+    m.resetWeapon();
 }
 
 void HostWebShooter::shots(const WebShooterFrame& f) {
     Impl& m = *m_;
+    m.cur = f;
     const Impl::Use use(m, f);
+    // The weapon states' frame comes after the hero's transitions (dev/webshot-5: a frame's hero state changes, then the triggers' read, then the weapon state's):
+    // the poll and the Firing request, then the Firing state's shot.
+    m.pollFrame();
     if (m.fireIn >= 0 && m.fireIn-- == 0) m.fire();
     m.statusFrame();
     m.flying.clear();
@@ -1204,6 +1393,12 @@ void HostWebShooter::shots(const WebShooterFrame& f) {
         Shot& s = m.shots[i];
         Impl::HomingEnvImpl env(m, s);
         sh::HomingStep(s.m(), f.dt, env);
+        if (s.created) {
+            s.created = false;
+            m.flying.push_back({s.from, s.pos});
+            ++i;
+            continue;
+        }
         // STAND-IN (webshooter.h): the shot's move and this frame's segment against the map and the peds.
         s.from = s.pos;
         const Vec3 v = s.m().velocity;

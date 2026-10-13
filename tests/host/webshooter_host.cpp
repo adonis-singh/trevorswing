@@ -72,6 +72,20 @@ int main(int argc, char** argv) {
             Check(p.hits == 0 && !p.dead && !p.doomed, name + ": no shot is a hit of GTA's, the ped lives");
         }
     }
+    {  // 1a. The takes' distance (dev/webshot-5's second chain: the hunter 7.65 m away, presses 4066 / 4084 / 4102, the Webbed effect on 4117): the third press to the effect.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 7.65f);
+        Script sc = Taps(3, 18);
+        sc.oneHit = false;
+        const Result r = Run(argv, w, sc);
+        const PedWorld::Ped& p = w.ped[7];
+        const int third = 60 + 2 * 18;
+        std::printf("      RB x 3, 18 frames apart, at a ped 7.65 m ahead: the shots on frames %d %d %d, the effect's reaction from frame %d (%d after the third press)\n",
+                    r.shotFrames.size() > 0 ? r.shotFrames[0] : -1, r.shotFrames.size() > 1 ? r.shotFrames[1] : -1, r.shotFrames.size() > 2 ? r.shotFrames[2] : -1, p.takenAt, p.takenAt - third);
+        Check(!r.threw && r.shotFrames.size() == 3 && r.shotFrames[0] == 68 && r.shotFrames[1] == 60 + 18 + 6 && r.shotFrames[2] == third + 6,
+              "the takes' taps: the shots leave 8, 6 and 6 frames after their presses (dev/webshot-5: 4066 -> 4074, 4084 -> 4090, 4102 -> 4108)");
+        Check(p.takenAt - third == 15, "the takes' taps: the third press reaches the effect in " + std::to_string(p.takenAt - third) + " frames (MSM2: 15, 4102 -> 4117)");
+    }
     {  // 1b. One tap at a ped that lives: the web shell lasts as long as the web status' build-up. The hunter's config (the install): a shot's 10 of
        //     WebbedThreshold 30, WebbedDecayDelay 2 s, WebbedDecayRate 10 a second (the takes' trackers hold these: status_webbed_config_replay on
        //     dev/webshot-3 .. 5), so the build-up is gone 3 s after the hit: 180 updates at 60 a second.
@@ -173,6 +187,18 @@ int main(int argc, char** argv) {
         const Result r = Run(argv, w, taps);
         Show("RB x 4 at nobody", r, w);
         Check(!r.threw && r.shots == 4, "nobody: four shots, no exception");
+        // The shot's timing, MSM2's (dev/webshot-5, RB down four frames as here; dev/webtap-1 for the rule): the weapon's triggers are kSingleShotTap, read by the
+        // ported poll through the button cache, so a press is answered when RB is up again; the request goes to the manager and the hero's weapon transition takes it
+        // on the next frame, HeroWeaponStateFiring with it (4066 -> 4071); a later tap inside the fire state re-enters Firing on the frame it is read (4084 -> 4088,
+        // 4102 -> 4106). Firing to the shot is the takes' (STAND-IN): three frames after the first entry (4071 -> 4074), two after a re-entry (4088 -> 4090, 4106 -> 4108).
+        const int entry = r.frames("idle");
+        std::string shots;
+        for (const int f : r.shotFrames) shots += (shots.empty() ? "" : " ") + std::to_string(f);
+        std::printf("      taps at 60 100 140 180: the fire state from frame %d, the shots on frames %s\n", entry, shots.c_str());
+        Check(entry == 65, "nobody: the fire state (and Firing) starts five frames after the press (" + std::to_string(entry - 60) + "; the takes: 3 .. 5, with this tap 5)");
+        Check(r.shotFrames.size() == 4 && r.shotFrames[0] - entry == 3, "nobody: the first shot leaves three frames after Firing's entry (the take: 4071 -> 4074)");
+        Check(r.shotFrames.size() == 4 && r.shotFrames[1] == 106 && r.shotFrames[2] == 146 && r.shotFrames[3] == 186,
+              "nobody: a later tap's shot leaves six frames after its press: Firing re-entered on the fourth, the shot two later (the takes: 4084 -> 4088 -> 4090, 4102 -> 4106 -> 4108)");
         // HeroStateStationaryFire has no end of its own: in dev/webshot-4 and -5 it is held 336, 341, 452 and 454 frames from its entry, until the harness's stick, and 919
         // frames until a hit, while the weapon's Firing state inside it ends 39 frames after its last entry.
         Check(r.frames("stationary_fire") >= 454, "nobody: with no other input the fire state is still held " + std::to_string(r.frames("stationary_fire")) + " frames after its entry (the takes: up to 454 and 919)");
@@ -186,7 +212,7 @@ int main(int argc, char** argv) {
         Show("RB x 4 at nobody, the stick forward from frame 300", r, w);
         const int held = r.frames("stationary_fire");
         Check(!r.threw && r.shots == 4, "stick after the taps: four shots, no exception");
-        Check(held >= 240 - 2 && held <= 240 + 1, "stick after the taps: the fire state ends within a frame of the stick (" + std::to_string(held) + " frames from its entry near frame 60; the stick at 300)");
+        Check(held >= 235 - 2 && held <= 235 + 1, "stick after the taps: the fire state ends within a frame of the stick (" + std::to_string(held) + " frames from its entry on frame 65; the stick at 300)");
         Check(r.states.size() >= 3 && r.states[2].first != "stationary_fire" && r.states[2].first != "idle", "stick after the taps: the hero moves off (" + r.sequence() + ")");
     }
     {  // 7. RB while running (no take has it: nothing of MSM2's to compare; the host leaves the fire state for the run at once and the shot still leaves).

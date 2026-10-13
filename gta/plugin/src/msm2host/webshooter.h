@@ -6,7 +6,8 @@
 //                  processor and the Local], then step()
 //   later frames:  check() [HeroStateStationaryFireLocal vf12 0x13720e0], exit() when it took a transition, else
 //                  step() [batches 0x13717b0, 0x1372400, 0x13726d0 after the graph advance]
-//   every frame:   weapon() before the hero state's CheckTransitions, shots() after its motion.
+//   every frame:   weapon() before the hero state's CheckTransitions (the recharge, the Firing state's end); shots() after its motion: the weapon's poll and the
+//                  Firing request (MSM2's weapon states run after the hero's transitions), then the Firing state's shot and the shots' flight.
 // In the air the same weapon requests HeroStateAirFire (HTM +0x698 0x112d360, port/state/weapon_fire_tm.cpp), which runs in the air
 // driver (air.h: AirDriver::enterAirFire) as a HeroStateJump with the overrides of port/state/air_fire.cpp; this class is its weapon
 // side (AirFireWeapon: the manager words, the Firing entry, the charges counter). Frame order, as dev/airfire-1 has it: a Jump or Fall
@@ -15,14 +16,18 @@
 // runs the Local's step and the Jump motion with vf60. Later frames: CheckTransitions (vf25 first), batch A. The shot leaves two frames
 // after the Firing entry (three after a re-entry by a later tap), its WeaponFiredEvent reaches the Local's listener (weaponFired).
 //
+// The weapon between the button and the Firing state is MSM2's (msm2/weapon_poll.h, msm2/weapon_web_shooter.h; docs/re/web-shooter.md "Round seventeen"): each
+// frame the weapon states' poll 0x146dd50 asks the web shooter's triggers (WeaponGame vf21 0x1858060 over the try-fire vf22) on the install's trigger definitions;
+// the triggers are kSingleShotTap, read through the hero's button cache (WeaponGame vf92 0x1859a30): an RB press is a shot when RB is up again after at most
+// TapMaxHoldTime. 0x146e350 turns the answer into HeroWeaponStateFiring's request inside a fire state of the hero's, and else stores it in the manager
+// (+0x910 ..), where the hero's weapon transition reads it on the next frame. The Firing entry clears the stored request and consumes the button's press.
 // Not MSM2 here, named STAND-IN in webshooter.cpp:
-// - The weapon between the button and the hero state: the try-fire decision (WeaponWebShooter vf22 0x1886870 /
-//   WeaponBase vf22 0x3732fd0) is ported (msm2/weapon_web_shooter.h) but not hosted: what it asks (the mode
-//   definitions, the slot states, WeaponGame's input read 0x1859a30, can-fire 0x1857a80, the charge test 0x1857c40)
-//   is not, except can-fire and the charge test (ported, not hosted); HeroWeaponStateIdleReady / Firing, the fire
-//   vf43 0x1886dd0 and the ammo recharge are not ported. The
-//   host's weapon asks for a shot on an RB press while a charge is left (MaxAmmo, RechargeDelay and RechargeRate
-//   from the install) and fires it two frames into the hero state (dev/webshot-2).
+// - In that path: the hand pick 0x115bae0 (the hands take turns), WeaponBase's can-fire 0x3734bc0 (true), the charges (one per shot out of the host's counter:
+//   MaxAmmo, RechargeDelay and RechargeRate from the install; the ammo object and its recharge are not ported), the manager's forced fire 0x115df10 / 0x115de80
+//   (none), the base input read 0x3734fa0 of a trigger without a button (none: the perfect dodge shots), the tap's maximum hold (the take's 0.25 s), and how long
+//   a stored request no fire state took lives (the tap's 0.2 s window; MSM2: until the manager may not fire).
+// - HeroWeaponStateFiring itself (OnEnter 0x146ec80 with its timers 0x146f900, the batches, CheckTransitions 0x1471710 but for its re-fire branch) and the fire
+//   vf43 0x1886dd0: the shot leaves a take's count of frames after the Firing entry (kGroundFireFrames, kGroundReFireFrames, kFireFrames, kAirReFireFrames).
 // - The shot between its creation and its hit: created at the firing hand toward the ranged target's aim point at
 //   FlightSpeed; HomingShotMotion vf53 steers it (ported); its move and the test of this frame's segment are the
 //   host's own ray (BasicShotMotion::IssueCollision is ported but its query results' handler is not).
@@ -73,6 +78,7 @@ namespace msm2host {
 
 class AirFireWeapon;
 class HostRangedTarget;
+class HostTmInput;
 class HostWam;
 class SwingAnim;
 
@@ -96,7 +102,7 @@ struct WebShooterFrame {
     Mat4 hero{};             // the actor matrix (feet origin, scale 1)
     Mat4 camera{};           // rows X, Y (up), Z (forward), translation
     bool onGround = false;   // MoverStandard +0x6dc >= 0
-    bool fireDown = false;   // the fire button (RB) is down
+    HostTmInput* input = nullptr;  // the hero's button cache (after HostTmInput::frame): the weapon's input read
     uint32_t attitude = 0;   // the hero's Attitude +0x50 (its mode)
     uint8_t aimType = 0;     // HeroAimManager +0x68
     HostRangedTarget* ranged = nullptr;  // the aim manager's picks (rangedtarget.h)
