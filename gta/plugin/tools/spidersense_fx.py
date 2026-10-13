@@ -61,7 +61,7 @@ def over(layers):
 
 def halo():
     """White rings around the head as MSM2 draws them (dev/spidersense-1 n=3334..3358 from behind, n=1062 from the side): a
-    dark frosted disc to 0.43 with a thin rim, a bright ring at 0.70 and a band of 64 short radial blades from 0.74 out to 0.98
+    dark frosted disc to 0.43 with a thin rim, a bright ring at 0.70 and a band of 64 short radial blades from 0.78 out to 0.98
     (some reaching 1.08), slanted, ragged in length and brightness, with the outer edge only faintly lined."""
     n = HALO_SIZE
     y, x = np.mgrid[0:n, 0:n].astype(np.float64)
@@ -73,15 +73,15 @@ def halo():
     line = lambda at, w, a: a * np.exp(-((r - at) / w) ** 2)
     rings = np.maximum.reduce([line(0.46, 0.008, 0.55), line(0.70, 0.016, 0.80), line(0.985, 0.010, 0.35)])
     count = 64
-    pos = th * count / (2 * np.pi) + 0.6 * (r - 0.74) / 0.24
+    pos = th * count / (2 * np.pi) + 0.6 * (r - 0.78) / 0.20
     across = np.abs(pos % 1.0 - 0.5)
     idx = np.floor(pos).astype(int) % count
     rng = np.random.default_rng(7)   # per blade: its length and brightness (MSM2's blades are ragged)
     length = rng.uniform(0.93, 1.08, count)[idx]
     bright = rng.uniform(0.7, 1.0, count)[idx]
-    half = 0.36 + 0.10 * np.clip((r - 0.74) / 0.24, 0, 1)
-    blade = (1 - smooth(across, half * 0.7, half)) * smooth(r, 0.735, 0.77) * (1 - smooth(r, length - 0.03, length))
-    blade *= (0.55 + 0.45 * np.clip((r - 0.74) / 0.24, 0, 1)) * bright
+    half = 0.30 + 0.10 * np.clip((r - 0.78) / 0.20, 0, 1)
+    blade = (1 - smooth(across, half * 0.7, half)) * smooth(r, 0.775, 0.81) * (1 - smooth(r, length - 0.03, length))
+    blade *= (0.60 + 0.40 * np.clip((r - 0.78) / 0.20, 0, 1)) * bright
     blade *= 0.85 + 0.15 * np.cos(th - 0.6)
     edge = 1 - smooth(r, 1.08, HALO_EDGE)
     white = np.maximum(rings, blade) * edge

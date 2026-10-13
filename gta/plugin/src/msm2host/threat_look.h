@@ -20,9 +20,9 @@ constexpr float kHaloLift = 0.07f, kHaloBack = 0.12f;
 constexpr float kHaloDelay = 2 * kFrame, kHaloIn = 3 * kFrame, kHaloGrow = 8 * kFrame, kHaloFrom = 0.38f;
 // The red glow of the imminent danger fades in over 0.05 s (the sense manager's own constant) and the ring's fade out is 0.1 s (the host's).
 constexpr float kRedFade = 0.05f, kHaloFadeOut = 0.1f;
-// The ranged warning's chain: rim diameter and rim to rim of one drop (the footage's drops 0.12 .. 0.15 m wide, 2.5 diameters per
-// drop: a neck and a bowl), first visible 9 frames after the registration (8 after the event) and full in 3.
-constexpr float kBeadWidth = 0.12f, kBeadPitch = 0.30f;
+// The ranged warning's chain: rim diameter and rim to rim of one drop (the footage's drops 0.12 .. 0.2 m wide against Peter's head,
+// 2.25 diameters per drop: a neck and a bowl), first visible 9 frames after the registration (8 after the event) and full in 3.
+constexpr float kBeadWidth = 0.16f, kBeadPitch = 0.36f;
 constexpr float kBeamDelay = 8 * kFrame, kBeamIn = 3 * kFrame;
 // OURS: the drops drift toward the shooter at this speed (read off 8 frames of the footage; the direction is uncertain).
 constexpr float kBeadDrift = 0.7f;
