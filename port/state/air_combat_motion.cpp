@@ -18,9 +18,10 @@ void Put(uint8_t* p, float v) { std::memcpy(p, &v, 4); }
 void Put(uint8_t* p, sf v) { std::memcpy(p, &v.v, 4); }
 void PutU(uint8_t* p, uint32_t v) { std::memcpy(p, &v, 4); }
 
-// 0xfaa478 / 0xfaa4c7: from `from` to `to`, stopping at `limit` when the step reaches or crosses it (no limit at 1e30 or a NaN).
+// 0xfaa478 / 0xfaa4c7: from `from` to `to`, stopping at `limit` when the step reaches or crosses it (no limit at 1e30; a NaN limit fails
+// every compare below and gives `to` as well).
 sf Limited(sf from, sf to, sf limit) {
-  if (limit == sf(kNone) || limit != limit) return to;
+  if (limit == sf(kNone)) return to;
   if (from > limit) return to > limit ? to : limit;
   if (to >= limit) return limit;
   if (!(from >= limit)) return to;  // below the limit and still below (a NaN too)
