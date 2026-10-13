@@ -60,6 +60,7 @@ private:
         float wait = 0;     // Idle: the repost delay; Cooldown: time left
         float aimed = 0;    // seconds since the job started
         int shots = 0;
+        float sinceShot = 1e9f;  // seconds since the host's last shot of his
     };
     std::unordered_map<int, Attacker> attackers_;
     std::unordered_map<uint32_t, int> warnings_;   // ranged warning handle -> attacker
