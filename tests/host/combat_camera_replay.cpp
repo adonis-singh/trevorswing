@@ -1,7 +1,7 @@
 // Replay of Camera2::CombatCameraMover (port/camera/combat_camera.cpp) on the takes with the ccm_* hooks. Two kinds of take:
 // - dev/hitfx-3 .. 7: ccm_solve has the mover's first 0x800 bytes before and after every solve, ccm_ctx the context blender's +0x228 .. +0x548. Only the
 //   distance step 0x996a50 inside the solve can run (the solve reads the mover above +0x800): the 0x800 bytes after, from the bytes before.
-// - dev/camera-1 .. 3 (re/specs/enemyreact/combat_camera.spec): the mover's whole 0x1130 bytes, and the solve's callees. The solve vf23 0x990870 runs
+// - dev/camera-1 .. 6 (re/specs/enemyreact/combat_camera.spec): the mover's whole 0x1130 bytes, and the solve's callees. The solve vf23 0x990870 runs
 //   whole: the 0x1130 bytes after, the collision's arguments (ccm_collide), the position the camera actor's node takes (nav_cam2 after FrameB); and
 //   beside it the framing frustum 0x994f50 (ccm_planes' arguments), its planes 0x9945e0 (ccm_planes' result) and the framing push 0x993100
 //   (ccm_frame's pivot in and out).
@@ -109,7 +109,7 @@ int main(int argc, char** argv) {
     const float kAspect = 16.0f / 9.0f;
     std::vector<std::string> sessions;
     for (int i = 3; i < argc; i++) sessions.push_back(argv[i]);
-    if (sessions.empty()) sessions = {"dev/hitfx-3", "dev/hitfx-4", "dev/hitfx-5", "dev/hitfx-6", "dev/hitfx-7", "dev/camera-1", "dev/camera-2", "dev/camera-3"};
+    if (sessions.empty()) sessions = {"dev/hitfx-3", "dev/hitfx-4", "dev/hitfx-5", "dev/hitfx-6", "dev/hitfx-7", "dev/camera-1", "dev/camera-2", "dev/camera-3", "dev/camera-4", "dev/camera-5", "dev/camera-6"};
     for (const std::string& session : sessions) {
         const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"ccm_solve", "ccm_ctx", "ccm_frame", "ccm_planes", "ccm_collide", "ccm_dir", "nav_cam2", "hfx_turn"});
         const Timeline ctxs(rec, "ccm_ctx"), frames(rec, "ccm_frame"), planes(rec, "ccm_planes"), collides(rec, "ccm_collide"), dirs(rec, "ccm_dir"), nodes(rec, "nav_cam2"), turns(rec, "hfx_turn");

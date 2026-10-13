@@ -1,5 +1,5 @@
-// Replay of Camera2::CombatCameraContextBlender (port/camera/combat_context_blender.cpp) on the take with the blender's own hook (dev/camera-2,
-// re/specs/enemyreact/combat_camera_blend.spec: ccm_blend has the blender's whole 0x8ed8 bytes before and after every update 0x9d2360).
+// Replay of Camera2::CombatCameraContextBlender (port/camera/combat_context_blender.cpp) on the takes with the blender's own hook (dev/camera-2, 4, 6:
+// re/specs/enemyreact/combat_camera_blend.spec; ccm_blend has the blender's whole 0x8ed8 bytes before and after every update 0x9d2360).
 // Replayed: the channel blend of five parts (0x9cee80 BasePivot, 0x9d07a0 PitchLimits, 0x9d0150 FOV, 0x9ce830 BaseCameraDistance, 0x9cfb00 DynamicPitch): the channel's
 // bytes after the update from the bytes before, the second context's part it writes, and the blended context's part on the updates whose ceiling
 // weight (+0x90) is 0 (0x9d18c0 mixes the ceiling context into the blended parts after the blend). Not the distance's two parts:
@@ -9,7 +9,7 @@
 // distances within 24 ulps of the one the step's inverse gives). The config's ceiling context and blending come from the install.
 // And the update whole from its blend on (0x9d1180 ContextsBlend with the six channels and BoomMix, then the ceiling mix): the blender's bytes after
 // from +0x90 on. The strings (the joint's name in CollisionSource's parts, ZoomToFit's name: 0x10 bytes each) take their bytes from the image after.
-// Searched: the hero's joint height CollisionSource's lerp reads (the blended CollisionSourceHeightOfJoint after, three ulps either side, no joint);
+// Searched: the hero's joint height CollisionSource's lerp reads (the one that gives the HeightOfJoint a layer shows after; the blended one after; none);
 // the scene BoomMix's side choice reads, among four outcomes, when it asks. The mover's held distance (+0x55c) is the mover's after the last solve
 // before the update (before the first solve: the second context's distance after). The frame number 0xc10e6f4 is the recording's frame index plus
 // an offset found once.
@@ -92,7 +92,7 @@ int main(int argc, char** argv) {
     } world;
     std::vector<std::string> sessions;
     for (int i = 3; i < argc; i++) sessions.push_back(argv[i]);
-    if (sessions.empty()) sessions = {"dev/camera-2"};
+    if (sessions.empty()) sessions = {"dev/camera-2", "dev/camera-4", "dev/camera-6"};
     for (const std::string& session : sessions) {
         const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"ccm_blend", "ccm_solve"});
         // The mover's held distance (+0x55c) at an update: the mover after the last solve before it (the mover's step is the only writer).
@@ -177,10 +177,27 @@ int main(int argc, char** argv) {
                     size_t first = 0;
                     const uint32_t frame = uint32_t(int64_t(c.frame) + frameOffset);
                     int asked = 0, joints = 0;
-                    const float seen = ts::at<float>(post, cc::kBlenderResult + cc::kCtxCollisionSource + 0x48);
-                    for (int jc = 0; jc < 8 && !same; jc++) {  // the joint's height: the blended one after, three ulps either side, no joint
-                        world.haveJoint = jc < 7;
-                        world.jointHeight = __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, seen) + uint32_t(jc == 0 ? 0 : jc % 2 ? (jc + 1) / 2 : -(jc / 2)));
+                    // The joint's height: one that gives the HeightOfJoint a layer fading in or held shows after (its lerp is `from` + (max(height, 1) -
+                    // `from`) weight: the inverse, 64 ulps either side); else the blended one after; else no joint.
+                    std::vector<float> heights;
+                    for (int layer = 4; layer >= 0 && heights.empty(); layer--) {
+                        const size_t v = cc::kCollisionSourcePart.size, ch = cc::kChCollisionSource;
+                        const size_t fade = ch + cc::ChannelFade(v, layer), from = ch + cc::ChannelFrom(v, layer);
+                        if (!pre[ch + cc::ChannelAsked(v, layer) + 0x40] || !(ts::at<float>(pre, fade + cc::kFadeTarget) >= 1.0f)) continue;
+                        const float weight = ts::at<float>(post, fade + cc::kFadeWeight), now = ts::at<float>(post, ch + cc::ChannelNow(v, layer) + 0x48);
+                        const float start = 0.0f <= ts::at<float>(pre, from + 0x48) ? ts::at<float>(pre, from + 0x48) : ts::at<float>(pre, from + 0x28);
+                        const float guess = (now - start) / weight + start;
+                        for (int ulps = 0; ulps <= 64 && heights.empty(); ulps++)
+                            for (int sign : {1, -1}) {
+                                const float y = __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, guess) + uint32_t(sign * ulps));
+                                const float got = float((msm2::fmax_sse(msm2::sf(y), msm2::sf(1.0f)) - start) * weight + start);
+                                if (heights.empty() && Same(&got, &now, 4)) heights.push_back(y);
+                            }
+                    }
+                    heights.push_back(ts::at<float>(post, cc::kBlenderResult + cc::kCtxCollisionSource + 0x48));
+                    for (size_t jc = 0; jc <= heights.size() && !same; jc++) {
+                        world.haveJoint = jc < heights.size();
+                        world.jointHeight = world.haveJoint ? heights[jc] : 0.0f;
                         for (world.scene = 0; world.scene < 4 && !same; world.scene++) {
                             for (size_t k = 0; k < (post[0x7e] ? probes.size() : 1) && !same; k++) {
                                 std::vector<uint8_t> image(pre.begin(), pre.end());
@@ -195,7 +212,7 @@ int main(int argc, char** argv) {
                             if (same && asked) scenes[world.scene]++;
                             if (!asked) break;
                         }
-                        if (same && joints) jointKinds[jc == 0 ? 0 : jc < 7 ? 1 : 2]++;
+                        if (same && joints) jointKinds[!world.haveJoint ? 2 : jc + 1 < heights.size() ? 0 : 1]++;
                         if (!joints) break;
                     }
                     wholeSame += same;
@@ -236,7 +253,7 @@ int main(int argc, char** argv) {
         Check(wholes > 1000 && wholeSame == wholes, session + " 0x9d1180 and 0x9d18c0 together: the blender's bytes from +0x90 on after every update that puts no context on (" + std::to_string(wholeSame) +
                                                         " of " + std::to_string(wholes) + "; " + std::to_string(wholePut) + " left out; the mover's held distance not yet seen on " + std::to_string(heldSearched) + "; the second context's BoomMod modified on " + std::to_string(boomSet) +
                                                         ", a framing side held on " + std::to_string(framingOn) + "; BoomMix asked for the scene and it was searched: side kept / 1 / 2 / retry " +
-                                                        std::to_string(scenes[0]) + "/" + std::to_string(scenes[1]) + "/" + std::to_string(scenes[2]) + "/" + std::to_string(scenes[3]) + "; the hero's joint height searched: the blended height after / within 3 ulps / no joint " + std::to_string(jointKinds[0]) + "/" + std::to_string(jointKinds[1]) + "/" +
+                                                        std::to_string(scenes[0]) + "/" + std::to_string(scenes[1]) + "/" + std::to_string(scenes[2]) + "/" + std::to_string(scenes[3]) + "; the hero's joint height searched: by a layer's HeightOfJoint after / the blended one after / no joint " + std::to_string(jointKinds[0]) + "/" + std::to_string(jointKinds[1]) + "/" +
                                                         std::to_string(jointKinds[2]) + "; the frame number's offset " +
                                                         (haveOffset ? std::to_string(frameOffset) : std::string("not found")) + ", read only with dynamic framing)");
         for (size_t q = 0; q < std::size(kChannels); q++) {
