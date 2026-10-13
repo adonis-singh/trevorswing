@@ -9,6 +9,7 @@ namespace {
 constexpr float kAlpha = 168.0f;  // 0.66 * 255: the web material's cm[4].w
 constexpr const char* kDict = "trevorswing_fx";  // gta/plugin/tools/spidersense_fx.py --web-dump: web_shape is the shell material's shape texture
 constexpr const char* kShape = "web_shape";
+constexpr uint32_t kTexturedMax = 1000;
 
 }  // namespace
 
@@ -31,11 +32,15 @@ void WebDrawer::draw(const WebRopes& webs, const WebView& view, const std::vecto
     SelectWebTris(tris_, parts_, toGta(view.eye), kWebTriBudget, lines_, drawn_);
     if (!requested_) GRAPHICS::REQUEST_STREAMED_TEXTURE_DICT(kDict, false), requested_ = true;
     const bool textured = GRAPHICS::HAS_STREAMED_TEXTURE_DICT_LOADED(kDict);
-    uint32_t polys = 0;
+    uint32_t polys = 0, texturedNow = 0, texturedSeen = 0;
+    for (uint32_t i : drawn_) texturedSeen += tris_[i].textured;
+    const uint32_t every = (texturedSeen + kTexturedMax - 1) / kTexturedMax;  // EXPERIMENT: GTA crashed with 1514 textured polys in a frame
+    uint32_t nth = 0;
     for (uint32_t i : drawn_) {
         const WebTri& t = tris_[i];
         if (t.textured) {
-            if (!textured) continue;  // the shell's triangles need the dictionary's texture
+            if (!textured || (every > 1 && nth++ % every != 0)) continue;  // the shell's triangles need the dictionary's texture
+            ++texturedNow;
             GRAPHICS::DRAW_TEXTURED_POLY(t.a.x, t.a.y, t.a.z, t.b.x, t.b.y, t.b.z, t.c.x, t.c.y, t.c.z, t.rgb[0], t.rgb[1], t.rgb[2], int(kShellAlpha * (1.0f - t.dissolve) + 0.5f), kDict, kShape,
                                          t.uv[0][0], t.uv[0][1], 1.0f, t.uv[1][0], t.uv[1][1], 1.0f, t.uv[2][0], t.uv[2][1], 1.0f);
             ++polys;
