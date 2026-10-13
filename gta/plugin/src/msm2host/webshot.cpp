@@ -73,7 +73,7 @@ void WebShotFx::reset() {
     flights_.clear();
 }
 
-void WebShotFx::frame(const std::vector<WebShot>& shots, float dt, const Vec3& eye) {
+void WebShotFx::frame(const std::vector<WebShot>& shots, float dt, const Vec3& eye, const std::array<Vec3, 2>* hands) {
     tris_.clear();
     rows_.clear();
     ++frame_;
@@ -81,13 +81,18 @@ void WebShotFx::frame(const std::vector<WebShot>& shots, float dt, const Vec3& e
     for (Fly& f : flying_)
         if (f.ended) f.since += dt;
     for (Burst& b : bursts_) b.age += dt;
+    if (hands)
+        for (Fly& f : flying_) f.start = (*hands)[f.right ? 1 : 0];
     for (const WebShot& s : shots) {
         auto it = std::find_if(flying_.begin(), flying_.end(), [&](const Fly& f) { return f.id == s.id; });
         if (it == flying_.end()) {
             flying_.push_back({s.id, s.origin, s.pos, s.dir});
             it = flying_.end() - 1;
+            it->right = s.right;
+            it->start = hands ? (*hands)[s.right ? 1 : 0] : s.origin;
+            it->lead = sub(it->start, s.origin);
             WebShotFlight fl;
-            fl.id = s.id, fl.origin = s.origin, fl.firstFrame = frame_;
+            fl.id = s.id, fl.origin = s.origin, fl.start = it->start, fl.firstFrame = frame_;
             flights_.push_back(fl);
             if (flights_.size() > 256) flights_.erase(flights_.begin());
         }
@@ -122,12 +127,14 @@ void WebShotFx::frame(const std::vector<WebShot>& shots, float dt, const Vec3& e
     };
     // The balls and their trails.
     for (const Fly& f : flying_) {
+        // The ball's drawn nose: the flight's, with the gap to the drawn hand at the creation fading over the first kLeadDistance metres (no gap once it hit).
+        const Vec3 nose = f.ended ? f.nose : add(f.nose, mul(f.lead, std::fmax(0.0f, 1.0f - f.travelled / kLeadDistance)));
         if (!f.ended) {
             const float stretch = std::clamp(kBallStart + (1.0f - kBallStart) * f.travelled / kBallLength, kBallStart, 1.0f);
             const Vec3 up = std::fabs(f.dir.y) > 0.98f ? Vec3{1, 0, 0} : Vec3{0, 1, 0};
             const Vec3 r = unit(cross(up, f.dir), {1, 0, 0}), u = cross(f.dir, r);
             const auto place = [&](Vec3 p) {
-                return add(f.nose, add(add(mul(r, p.x), mul(u, p.y)), mul(f.dir, p.z * stretch)));
+                return add(nose, add(add(mul(r, p.x), mul(u, p.y)), mul(f.dir, p.z * stretch)));
             };
             uint32_t n = 0;
             for (const Tri& t : ball_) {
@@ -139,20 +146,20 @@ void WebShotFx::frame(const std::vector<WebShot>& shots, float dt, const Vec3& e
                 tris_.push_back({toGta(a), toGta(b), toGta(c), v, v, uint8_t(std::min(255, v + 6)), uint8_t(kBallAlpha)});
                 ++n;
             }
-            rows_.push_back({f.id, kBallKind, toGta(f.origin), toGta(f.nose), kBallLength * stretch, n});
+            rows_.push_back({f.id, kBallKind, toGta(f.start), toGta(nose), kBallLength * stretch, n});
         }
         // The trail from the hand to the ball's nose, or to where it hit.
-        const Vec3 d = sub(f.nose, f.origin);
+        const Vec3 d = sub(nose, f.start);
         const float len = length(d);
         const float fade = f.ended ? std::fmax(0.0f, 1.0f - f.since / kTrailFade) : 1.0f;
         if (len > 0.05f && fade > 0.0f) {
-            const Vec3 mid = add(f.origin, mul(d, 0.5f));
+            const Vec3 mid = add(f.start, mul(d, 0.5f));
             const Vec3 side = mul(unit(cross(d, sub(eye, mid)), {0, 1, 0}), kTrailHalf);
-            const Vec3 a = sub(f.origin, side), b = add(f.origin, side), c = add(f.nose, side), e = sub(f.nose, side);
+            const Vec3 a = sub(f.start, side), b = add(f.start, side), c = add(nose, side), e = sub(nose, side);
             const uint8_t alpha = uint8_t(kTrailAlpha * fade);
             push(a, b, c, 232, 234, 238, alpha);
             push(a, c, e, 232, 234, 238, alpha);
-            rows_.push_back({f.id, kTrailKind, toGta(f.origin), toGta(f.nose), kTrailAlpha * fade, 2});
+            rows_.push_back({f.id, kTrailKind, toGta(f.start), toGta(nose), kTrailAlpha * fade, 2});
         }
     }
     // The bursts: shreds thrown back and round from where the shot landed, and for the hit that sticks him a mist.

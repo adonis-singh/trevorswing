@@ -148,6 +148,7 @@ struct WebShot {
     Vec3 origin{}, dir{};
     bool ended = false;
     int hitPed = 0;
+    bool right = true;  // the hand that fired
 };
 
 class FinisherFeel;
