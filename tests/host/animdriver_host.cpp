@@ -209,6 +209,20 @@ void fire(const char* graph) {
     int base = 0;
     for (int i = 0; i < 3; i++) base += sink.filters[i] == 0 && sink.layers[i] > 0;
     check(base == 1, "two overlays leave the base one priority");
+    // The right hand again while its old animation blends out: one overlay per hand, at the newest instance's weight.
+    anim.heroGraph().Request(kFireRight, -1.0f);
+    for (int k = 1; k <= 4; k++) {
+        anim.frameStart(kDt);
+        driver.update(ground, anim, kDt);
+        const auto& list = anim.hero().Layer(4);
+        const ag::Instance& in = *list.back();
+        const int c = overlay(kArmOnlyRight);
+        char m[160];
+        std::snprintf(m, sizeof m, "frame %d of the second right tap: %zu instances, overlay weight %.4f, newest %.4f", k, list.size(),
+                      c >= 0 ? sink.layers[c] : -1.0f, in.weight);
+        check(c >= 0 && std::fabs(sink.layers[c] - in.weight) < 1e-6f && (int(sink.filters[0] != 0) + int(sink.filters[1] != 0) + int(sink.filters[2] != 0)) == 2, m);
+        if (k == 1) check(list.size() == 2, "the old right animation is still on the layer");
+    }
     for (const ag::Instance* in : std::vector<ag::Instance*>(anim.hero().Layer(4))) anim.heroGraph().Release(in->handle);
     for (const ag::Instance* in : std::vector<ag::Instance*>(anim.hero().Layer(3))) anim.heroGraph().Release(in->handle);
     for (int k = 0; k < 40; k++) {

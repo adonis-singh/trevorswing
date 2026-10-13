@@ -698,31 +698,36 @@ std::vector<FirePlay> GraphSwingAnim::fire() const {
     for (const ag::Instance* in : graph_.Layer(0))
         if ((in->flags & ag::kPushed) && in->weight > 0 && !(in->flags & 0x80000000u)) base = in;
     std::unordered_map<uint32_t, FirePlay> live;
-    for (int layer : {3, 4})
-        for (const ag::Instance* in : graph_.Layer(layer)) {
-            if (!fire_.isFire(in->cls->hash())) continue;
-            if (!base) {
-                fireWhy_ = "no base:";
-                for (const ag::Instance* l0 : graph_.Layer(0)) {
-                    char b[64];
-                    std::snprintf(b, sizeof b, " %08x/%x/%.2f", l0->cls->hash(), l0->flags, l0->weight);
-                    fireWhy_ += b;
-                }
-                continue;
+    for (int layer : {3, 4}) {
+        // One overlay per hand: while a hand's old animation blends out under the next tap's, the newest (the last in the layer's
+        // slots) is shown at its own weight, so the new strike is not hidden behind the old one's fade (the old one's end pose is the rest).
+        const ag::Instance* newest = nullptr;
+        for (const ag::Instance* in : graph_.Layer(layer))
+            if (fire_.isFire(in->cls->hash())) newest = in;
+        if (!newest) continue;
+        const ag::Instance* in = newest;
+        if (!base) {
+            fireWhy_ = "no base:";
+            for (const ag::Instance* l0 : graph_.Layer(0)) {
+                char b[64];
+                std::snprintf(b, sizeof b, " %08x/%x/%.2f", l0->cls->hash(), l0->flags, l0->weight);
+                fireWhy_ += b;
             }
-            auto kept = firePicks_.find(in->handle);
-            FirePlay p;
-            if (kept != firePicks_.end() && kept->second.base == base->cls->hash()) {
-                p = kept->second;
-            } else {
-                const ClipPlay b = play(*base);
-                if (!fire_.pick(graph_, *in, *base, b.variant, b.phase, p, fireWhy_)) continue;
-            }
-            p.phase = std::clamp(in->phase, 0.0f, 1.0f);
-            p.weight = in->flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld) ? in->weight : 1.0f;
-            live[in->handle] = p;
-            out.push_back(p);
+            continue;
         }
+        auto kept = firePicks_.find(in->handle);
+        FirePlay p;
+        if (kept != firePicks_.end() && kept->second.base == base->cls->hash()) {
+            p = kept->second;
+        } else {
+            const ClipPlay b = play(*base);
+            if (!fire_.pick(graph_, *in, *base, b.variant, b.phase, p, fireWhy_)) continue;
+        }
+        p.phase = std::clamp(in->phase, 0.0f, 1.0f);
+        p.weight = in->flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld) ? in->weight : 1.0f;
+        live[in->handle] = p;
+        out.push_back(p);
+    }
     firePicks_ = std::move(live);
     return out;
 }
