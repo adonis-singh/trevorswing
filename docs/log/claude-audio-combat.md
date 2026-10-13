@@ -768,3 +768,65 @@ F = the move's first frame (the host: 77 in jump_to_air_host; dev/jumptoair-1: 5
   within the take's frame noise, the fourth does not (1.05 against 0.991: another clip, so another end event; from the take's numbers its last section would end
   near 0.95 s). **Not a replay**: no rig scene picks 8dfd67d3 and no take hooks the controller.
 - The takedown and the launcher need nothing. The finisher's slow motion is not the rate controller's.
+
+### 4. The controller through HeroStateMeleeAir [take, run]
+
+- **MSM2's air moves run on the request's sections** (the table's last row), so the host's 1.0 there (round six's [ours]) was wrong by up to six frames an
+  impact. The controller moved from HostMeleeSynced's Impl to **HostWam** (`rateWindowStep(graph, dt)`, `rateWindowHold()`, `rateWindowUnhold()`, next to the
+  request it takes; cleared at `reset`); `AirDriver::meleePreAdvance(wam, dt)` steps it before the air manager's pre-update, the ground state as before, and the
+  air enter's 0x1248fc0 lookup asks it. No new file.
+- **The air combo of jump_to_air_host against dev/jumptoair-1** [run / take], k = frames after the move's first, the clip's time in s:
+
+  | | host | MSM2 |
+  |---|---|---|
+  | a8703c07: k 13, 14, 15 (impact), standing, the section's end | 0.2708, 0.3056, 0.3333, 1 frame, 0.5051 at k 25 | 0.267, 0.304, 0.333, 1 frame, 0.506 at k 25 (from 5929) |
+  | 31796dbd | 0.2334, 0.2519, 0.2666, 2 frames, 0.5037 at k 26 | 0.234, 0.253, 0.267, 2 frames, 0.504 at k 26 (from 5955) |
+  | 467e5d2b | 0.3318, 0.3512, 0.3666, 1 frame, 0.5051 at k 28 | 0.332, 0.352, 0.367, 1 frame, 0.505 at k 28 (from 5983) |
+  | the impact from the move's first frame | 15, 15, 15 (was 19, 15, 21) | 15, 15, 15 (5944, 5970, 5998) |
+
+  jump_to_air_host checks these (41 checks). On today's main (0aca38e73, BotStateKnockUp hosted) the run is `melee_synced@63 jump_to_air_target@132 fall@155
+  melee_air@156 fall@266`, air moves from 156 / 188 / 218, hits at 171 / 203 / 233.
+- **The swing kick and the web strike need nothing**: their clips' requests have no timing (932e8f5d; d58f887e, bad92a59, 9ce73bee, 620326c0), so MSM2's
+  request removes the component and "no controller" is the answer swingkick.cpp gives.
+- **Every answer the host gives in MSM2's place [ours]** (round six's list, as it stands now): the controller is stepped only while a ground melee state or the
+  air melee is live (another state's clip leaves the component where MSM2's next system update removes it: nothing reads it there, and the next request sets
+  it); a request waits until the hero's graph plays its class; the component's +0x48 bit 12 is taken as clear; the actor's dt is the frame's; the second pass
+  0x3b6bd0 is not called; BotStateSyncedHitReact vf12's line is read, not oracle-checked. The order of the request and the state's enter is the host's (the
+  request is taken at the state's first pre-advance, after the enter's 0x1248fc0 lookup): MSM2's order is not read; the takes show the sections' rates from
+  the move's first frame on the ground and in the air, which is what the host's order gives.
+- **Host mutants**: the air melee not stepping the controller: jump_to_air_host FAILS; the controller after the air manager's pre-update: jump_to_air_host
+  FAILS. **NOT caught**: the air enter's lookup finding no controller (the request sets hold after it); the request taken whatever class plays (round six's,
+  still); `reset` keeping the component (no rig starts a second traversal).
+
+### 5. Tests on the final tree [run, tools/capped.sh ctest, exact names]
+
+On main 0aca38e73 (rebased a second time: main moved by 13 commits during the round, no conflict), **44 of 44**: webthrow_host, enemy_host, hit_pause_host,
+hit_audio_host, hit_effects_host, just_frame_host, air_melee_ped_host, melee_manager_host, takedown_press_host, finisher_press_host, kick_host,
+webstrike_host, webwhip_host, webshooter_host, melee_weblines_host, melee_land_host, lockon_host, airmelee_host, airfire_host, swingkick_host,
+impact_sound_host, melee_range_host, into_collision_host, finisher_feel_host, combat_events_host, jump_to_air_host, launch_host,
+syncanim_participants_oracle, syncanim_anchor_solve_oracle, syncanim_game_oracle, state_melee_synced_oracle, state_melee_into_collision_base_oracle,
+state_jump_to_air_target_oracle, state_jump_to_air_target_replay, bot_genericreact_oracle, bot_deathstate_oracle, bot_knockup_oracle, wam_picker_replay,
+anim_rate_window_oracle, state_rate_scale_oracle, ground_host, run_host, dodge_host, aim_host; and air_host, combat_camera_replay. Before the second rebase
+(on fb98263bc, the local tag audio-r7-on-fb98263bc): the same 44, air_host and airdive_host (airdive_host not run again after it). The whole host tree
+builds; the mingw plugin build was not run (no build-mingw in this worktree).
+
+### 6. Not done, and for the lead
+
+- **A take with the controller hooked** would turn round six's fit and this round's reading into a replay: `re/specs/enemyreact/rate_window.spec` (new:
+  0x3b5da0's request, 0x3b6e00's controller before and after) with `re/specs/enemyreact/clip_clock.spec` and the minimal fight spec; plan
+  `fight:10,launch@0.9*4,wait:3,x@0.4*4,wait:3,launch@0.9*4,wait:3,airlaunch@0.9/0.45*4,wait:3,x@0.4*4,wait:3`. The launcher need not lift for the ground
+  half (its clip plays either way); the air half needs one lift. The spec is written and not run.
+- The wall punch has no same-clip reference (8dfd67d3 is never picked in the rig; no take has 477872ae or de712314).
+- The finisher's slow motion (hitfx-1 11813 .. 11865: the clip at 0.86 .. 0.94 of the frame's dt) is not followed; it is not the rate controller's.
+- Round six's open items stand: the guest's first step a frame early and the release's 5.5 cm step (the bot kept under the manager to the move's end), the
+  ender's extra pain voice and the body-impact sound, kHealth's setters, 0x2dad160, the anim component's +0x48 bit 12.
+- The jump's entry is F+55 on the host for the take's F+54: the frame length, not a rule (section 1). Nothing to fix.
+- **Mistakes of mine on the way**: air_host and airdive_host were started at a 1-minute load of 16.6 (my own ctest -j3 had just ended; I read `uptime` and did
+  not wait); the first log commit had the stack's clip time at F+53 wrong (0.7081 for 0.6857, corrected in the next commit); the first verbose run printed
+  about 150 lines I did not need.
+
+**Shared files touched in round seven** (lines of the final tree): wam.h 30, 233-242, 303-306; wam.cpp 757-758, 1454-1511 (the controller, before `reset`),
+1514; melee.cpp 92-93, 298, 389, 392, 754 (the controller's block and `Impl::rateWindowStep` removed); air.cpp 2651-2652, 2659, 3646-3651 (`meleePreAdvance`
+defined before `meleeHitsDue`); air.h 563-564; ported.cpp 1159 (one argument); tests/host/pad_run.h 45-46, 110-111, 115-117 (the clip per frame, in `-v`
+too); tests/host/jump_to_air_host.cpp. New: re/specs/enemyreact/rate_window.spec. Not touched: enemy.cpp, melee_manager.*, jump_to_air.{h,cpp}, swingkick.cpp,
+port/*, the camera.
