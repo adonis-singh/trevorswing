@@ -1155,3 +1155,18 @@ Main 8849557cc; PROGRESS.md has the day's list. Each round's "Lead review" is in
   tch1 hitches.union.spec anim-blend-root2 standalone-engine-init1 standalone-world1 standalone-sys1 abilities-run1.union.spec standalone-ins1 abilities
   -perch2 standalone-desc1 claude_polish_probe dev_attach-1.log standalone-cont1 
 - Running: claude-spidersense (the look as MSM2's; it has GTA), claude-yankport thirty. Next: gunmen that move between their shots.
+
+## 2026-10-13 (44): the night: sound on the clips, the spider sense's look, the wall state's ports
+
+- Merged as 6c4574cac with lead reviews in the workers' logs: claude-spidersense (the look as MSM2's), claude-audio-combat eight (the
+  sounds of the web shots, the web throw, the takedown, the sense and the dodge; threat_check.py --sound), claude-yankport thirty
+  (197dac337: the wall state's hold and settle), claude-rangedtarget twenty-three (e385e06f8: the fire animation's share), the web
+  throw's power 1.5 (the user: "6 is perect." on v3).
+- Feedback folder: with_sound/ (five clips from snd-rb, snd-ped, snd-car, snd-td, snd-dodge of 20261013-143..). None of it heard by
+  anyone yet: lead review of audio-combat eight has the posted ids and what to listen for.
+- **threat_check.py --sound starts its press loop about 9.9 s after the csv and the gunmen start**: in snd-dodge the first seven
+  warned shots hit a hero nobody dodges for (health 500 -> 439) before the first press. I saw it only because I checked the health
+  drops against the shots before leaving the clip in the folder; the delivered cut starts at 10.6 s. To fix in the harness: start the
+  recorder before the peds are armed, or arm them when the loop starts.
+- Running: claude-weblines twelve (the web shots drawn, the web on the body after each hit; it may take GTA). Next: gunmen that move
+  between their shots; the sounds not hosted yet (the RB shot's own, the thrown enemy's reacts, the slow motion's start).
