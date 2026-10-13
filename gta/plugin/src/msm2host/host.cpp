@@ -720,7 +720,9 @@ void Host::tick() {
             heroHitLog_.push_back({*hit, h, last_.out.state ? last_.out.state : "?"});
         }
     }
-    trav_->threat(threats_.frame(p, dt, last_.out.camera, last_.out.state && std::strstr(last_.out.state, "dodge")));
+    // (the hosted dodges by their state names: the ground dodge is HostGround's "roll", the others "..._dodge...")
+    const bool dodging = last_.out.state && (std::strstr(last_.out.state, "dodge") || !std::strcmp(last_.out.state, "roll"));
+    trav_->threat(threats_.frame(p, dt, last_.out.camera, dodging));
     Output o;
     try {
         GameMxcsr game;
