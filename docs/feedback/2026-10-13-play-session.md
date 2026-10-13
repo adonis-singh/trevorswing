@@ -85,3 +85,9 @@ Told to the user with the numbers: v20's placement is at the 1.0 m limit; v6's l
 pick and not every clip of every finisher passes (v6 camera3's 0.2 s direction blip is undiagnosed); the landing sound is about 0.2 s before the take's; the web
 shot sounds inside finishers and the hard ground slam are not posted; single sounds' loudness was not measured. Not among the five: v17 (the 2.1 m jump at the
 join), v15 / v26 / v24 (no clean reference). No verdict yet.
+
+## Verbatim (the user, 2026-10-14 00:5x, after a second play session)
+two things:
+
+* the swing to throw things like vehicles, people etc animation is a bit unbaked and his hands sometimes move weird depending on where he was looking and where the target was. And the target doesn't get thrown where I am looking too, which is a bit unsatisfying
+* closing gta doesn't close it fully? I tried closing it just now and its just stuck on exiting, force kill it and fix this
