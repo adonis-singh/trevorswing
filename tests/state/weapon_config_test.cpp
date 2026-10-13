@@ -42,9 +42,10 @@ int main(int argc, char** argv) {
                   s.shotStatusAmount, s.knockbackAmount, s.knockbackLevel.c_str(), s.reactType.c_str(), s.flightSpeed, s.minSpeed, s.maxSpeed, s.flightTime, s.range, s.collRadius,
                   s.collRadiusImpact, s.wallStickDistance, s.kineticMultiplier, s.forceFixedSpeed, s.mustHitTarget, s.stopOnGroundHit);
     for (const auto& t : c.triggers)
-      std::printf("trigger '%s': %s %s %s shot %s emitter %s rps %g chargeUp %d chargeTime %g ammo %g\n", t.comment.c_str(), t.button.c_str(),
-                  t.triggerType.c_str(), t.hand.c_str(), t.shotIndex.c_str(), t.emitterIndex.c_str(), t.roundsPerSecond, t.isChargeUp, t.chargeTime,
-                  t.ammoConsumption);
+      std::printf("trigger '%s': %s (%u) %s (%u) %s (%u) shot %s (%u) emitter %s (%u) response %u flags %#x ammo index %u accuracy %u user state %u rps %g chargeUp %d "
+                  "chargeTime %g ammo %g fire anim '%s'\n", t.comment.c_str(), t.button.c_str(), t.buttonId, t.triggerType.c_str(), t.type, t.hand.c_str(), t.handId,
+                  t.shotIndex.c_str(), t.shot, t.emitterIndex.c_str(), t.emitter, t.response, t.flags, t.ammo, t.accuracy, t.userState, t.roundsPerSecond, t.isChargeUp,
+                  t.chargeTime, t.ammoConsumption, t.fireAnimName.c_str());
     return 0;
   }
   const char* path = argc > 1 ? argv[1] : "configs/weapons/wpn_web_shooter_weapon.config";
