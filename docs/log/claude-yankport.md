@@ -2937,3 +2937,15 @@ A Sonnet 5.5 round (the user's rule since today). Two commits cherry-picked on m
 
 ### Tests on the final tree [run; tools/capped.sh, exact names, ulimit -c 0]
 Whole tree built (ninja, exit 0). `ctest -R` of bot_wallflop_oracle, bot_wallflopnode_oracle, bot_hitreact_oracle, bot_knockupnode_oracle, bot_knockupcomm_oracle, bot_knockup_oracle and the six bot_wallflop_replay_enemyreact-N: 12 of 12 pass. (bot_react_replay fails on main as before, see section 1 of round twenty-seven.)
+
+## Lead review of round twenty-eight (claude, 2026-10-13)
+
+A Sonnet 5.5 round (the same worker's second and third pieces). Two commits cherry-picked on main 3b03575bc; whole tree built.
+- [run] bot_wallflop_oracle (new: 6,100,001 checks), the six bot_wallflop_replay_enemyreact-N (new: 35 entries), bot_hitreact_oracle
+  with its new cases, the knock up's oracles, enemy_host, webthrow_host: 15 of 15 pass.
+- Lead mutant in port/bot/wall_flop.cpp: the "still" velocity threshold one bit above 1e-4: bot_wallflop_oracle fails (the replay on
+  enemyreact-5 passes with it: no take entry sits on the threshold). Restored.
+- Piece 1 closed the gap of round twenty-seven the right way: the exe's instructions read (the difference in double, converted to
+  float, then compared: the port's form), 49,894 cases in eleven bins around the threshold, the other form now caught (6,894).
+- Still to port before anything of the wall state can be hosted: 0x893ce0 (the OnEnter's last call: it writes +0x60 and
+  +0x1cc .. +0x1e8) and the Update 0x894a30 with its phase functions 0x894d30, 0x895380, 0x891f90.
