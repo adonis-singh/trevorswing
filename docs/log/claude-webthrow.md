@@ -67,7 +67,7 @@ facing steps at most 17.8 deg a frame; without faceTarget 175 .. 180 deg off.
 ## Clips (data/scratch/claude-webthrow/out/, with sound; the sound recorder starts about 14 s late, the clips are trimmed to start 1.5 s before the first motion)
 - web_throw_ped_camera_turns_av.mkv (--look 1.0/1.6/2.4: the camera turns about 75 deg during the spin) and web_throw_car_camera_turns_av.mkv (--look 1.0/1.2/2.2: 150 deg), sheets sheet_ped.jpg /
   sheet_car.jpg. Sheet looked at (ped): Trevor fires the line, the ped is pulled in, goes round him on the line with the arm following it, the camera swings round with the stick, the
-  ped leaves toward the left of the final view. The car sheet was looked at only as the untrimmed run (the first sheet showed nothing: the video starts 16 s before the action).
+  ped leaves toward the left of the final view. Car sheet (trimmed, looked at): the car is lifted on the line, comes round him with the web from his hand to it, the camera swings with the stick, the car is thrown out of frame and lands far away; Trevor ends crouched, then upright.
   Not shown to the user: the throw clip's phase still has the hand off the line (below).
 
 ## Not done / unsure
