@@ -1336,3 +1336,16 @@ Whether the Upright variants' pose sits right on GTA's ped at the pivot 1.25 was
    weapon_input hook has `post regs` only: add the out pointer's bytes) settles which read answers a tap. Then the mode definitions from the TriggerList, the slot
    states, and the Firing state's five functions.
 2. Item 3 as the lead gave it: 0x4a84d0 (567 instructions), 0x62d5d0, then the warp query 0x28c7f70.
+
+## Lead review of round fifteen, merged with claude-yankport eighteen (2026-10-13 11:30)
+
+Stacked with claude-yankport eighteen in the lead's tree, whole tree built; botstate_hit_react_tags_oracle,
+state_weapon_input_oracle, enemy_host (82 checks), webshooter_host and the other wall oracles pass. The shared
+data/anim/graph/hunter.tsag is this tree's (checked by regenerating: 3120 events, 95 types carried). A mutant of
+mine in the pose tags (the chest's up and down facings swapped): botstate_hit_react_tags_oracle fails.
+Live (GTA booted 11:05, the stacked build), no new fatal: s9-wall (three RB at a ped facing Trevor, back to the
+plaza's tall wall): pinned, enemy_bots=<ped>:3; on the frames the ped is carried to the wall and held UPRIGHT with
+its back to it, feet about 0.3 m off the ground, in the net. s9-wallback (the ped's back to Trevor): upright, face to
+the wall. The head-down hang of rounds twelve to fourteen is gone: it was the fallback variant, as round fourteen's
+worker found, and my "it is the clip, so it is MSM2's" of round twelve's review was wrong.
+Not hosted: the shot's timing (8 frames against MSM2's 15: the release, not the press, by the worker's reading).

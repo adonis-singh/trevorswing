@@ -1581,3 +1581,23 @@ The whole round went to brief item 1: the take overturns what rounds thirteen to
 3. Why the 437.5-Health hunter did not die at 1.0 Health; a kill of that type.
 4. The hero's side: what the manager's solve does while its unstarted guest is thrown away (the anchor follows the guest; the host leaves it).
 5. The synced guest's missing pause share (above). Nothing ran in a game.
+
+## Lead review of round eighteen, merged with claude-rangedtarget fifteen (2026-10-13 11:30)
+
+Stacked in the lead's tree on main 38ed65abf with claude-rangedtarget fifteen (status_config.h: the web shell flags
+kept beside the corrected hit react defaults), whole tree built; 32 of 33 tests pass (bot_deathanim_oracle, both
+bot_start_replay takes, webthrow_host 62 checks, enemy_host 82, the other oracles and host tests); bot_react_replay
+fails with its known 1 of 9,086 as on main. A mutant of mine in HitDirection (the back test's limit made a front
+answer): bot_deathanim_oracle fails.
+Live, first run: FATAL. s8-two: melee_synced 18 frames, then "enemy: no layer-0 instance clocked by the last
+advance" and the hand-back, on every knock-out. Cause: HostEnemies::row (the plugin's log line, which the offline
+rigs do not call in that window) asked the graph for the shown clip while the death animation, requested under the
+hit pause, had no weight yet; frame() guards that with hasShown, row() did not. Fixed in the lead's tree (one line);
+the offline rig should call row() every frame: for the next round.
+Live after the fix (GTA booted 11:05), no new fatal: s9-two: the peds dead at 0.89 s and 1.85 s, enemy_deathanims 2;
+s9-three: 1.06, 1.93, 2.78 s. Sheet of 24 frames looked at: each ped is thrown backward off its feet by the knockdown
+clip, legs up, and lies where it lands; the picture is a knock-out where rounds thirteen to seventeen had the ped go
+limp on the spot. s9-four: the ender's ped last at 4.69 s; s9-launch: 1.83 s.
+This overturns what I merged in round thirteen and told the user ("limp at the hit, pushed 3 .. 6 m/s, MSM2's rule
+read from its code"): the hashes behind that reading were mis-converted, and dev/kill-2 shows the death animation.
+Feedback clip 08 is replaced.
