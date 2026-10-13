@@ -119,6 +119,7 @@ struct Run {
         ++w.frame;
         now += 1.0 / 60.0;
         e.frame(w, now, 1.0f / 60.0f, hero);
+        (void)e.row(), (void)e.status();  // the plugin's per-frame log line and status reply (Host::enemyRow, Host::status)
         const std::string row = e.row();
         if (!quiet && (verbose || row != last)) std::printf("  %4d %s\n", w.frame, row.c_str());
         last = row;

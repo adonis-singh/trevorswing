@@ -255,6 +255,8 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
         try {
             out = traversal->step(sc.dt, sc.dt, pad, observed, world);
             enemies.frame(world, 0.0, sc.dt, out.enemy);
+            // The plugin's per-frame log line and its status reply (Host::enemyRow, Host::status): a throw in them is a fatal there, so it is one here.
+            (void)enemies.row(), (void)enemies.status();
         } catch (const std::exception& e) {
             r.threw = true;
             std::printf("      frame %d (state %s) threw: %s\n", f, last.c_str(), e.what());
