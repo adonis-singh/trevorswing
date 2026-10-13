@@ -9,6 +9,10 @@ add_executable(padscript_host padscript_host.cpp ${MSM2HOST}/padscript.cpp ${MSM
 target_include_directories(padscript_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(padscript_host PRIVATE msm2port)
 add_test(NAME padscript_host COMMAND padscript_host ${CMAKE_SOURCE_DIR}/harness/pads/testset/peter_ground.pad)
+add_executable(threat_look_host threat_look_host.cpp)
+target_include_directories(threat_look_host PRIVATE ${MSM2HOST})
+add_test(NAME threat_look_host COMMAND threat_look_host)
+add_test(NAME spidersense_fx_check COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/spidersense_fx_check.py)
 if(NOT CMAKE_CROSSCOMPILING)
   # The bot host without a game: the wall stick and a thrown synced guest (enemy_host.cpp).
   add_executable(enemy_host enemy_host.cpp ${MSM2HOST}/enemy.cpp)

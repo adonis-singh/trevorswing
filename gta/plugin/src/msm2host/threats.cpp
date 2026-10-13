@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "natives.h"
+#include "threat_look.h"
 #include "shv.h"
 
 namespace msm2host {
@@ -23,17 +24,7 @@ constexpr int kMaxOnScreen[5] = {1, 1, 2, 3, 4}, kMaxOffScreen[5] = {0, 1, 1, 2,
 constexpr int kBoneHead = 31086, kBoneChest = 24818, kBoneRightHand = 57005;
 constexpr Hash kGroupSniper = 0xB7BBD827, kGroupShotgun = 0x33431399, kGroupPistol = 0x18D5FA97;
 constexpr const char* kDict = "trevorswing_fx";
-// The look (docs/log/claude-spidersense.md "The look as MSM2's"; measured in dev/spidersense-1, ours where said). Frames at
-// the 60 Hz the footage ran at.
-constexpr float kFrame = 1.0f / 60.0f;
-constexpr float kHaloRadius = 0.40f;          // m: the outer ring (the 0.79 m wide halo against Peter's 1.78 m)
-constexpr float kHaloEdge = 1.12f, kGlowEdge = 2.2f;  // the textures' half sizes in ring radii (spidersense_fx.py)
-constexpr float kHaloLift = 0.10f, kHaloBack = 0.12f;  // m: the ring's centre above the head bone, behind it from the camera (OURS: fitted by eye)
-constexpr float kHaloDelay = 2 * kFrame, kHaloIn = 3 * kFrame;  // the ring shows 2 frames after the event, fully 3 frames later
-constexpr float kHaloGrow = 8 * kFrame, kHaloFrom = 0.38f;     // and grows from 0.38 to 1 over 8 frames
-constexpr float kBeadWidth = 0.15f, kBeadPitch = 0.33f;  // m: the chain's drops (rim diameter, rim to rim)
-constexpr float kBeamDelay = 8 * kFrame, kBeamIn = 3 * kFrame;  // the chain shows 8 frames after the registration's warning
-constexpr float kBeadDrift = 0.7f;  // m/s the drops drift toward the shooter (OURS: read off 8 frames of the footage, the sign uncertain)
+using namespace look;
 
 GVec g(Vector3 v) { return {v.x, v.y, v.z}; }
 GVec sub(GVec a, GVec b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
@@ -284,16 +275,15 @@ void GtaThreats::apply(int self, const ThreatOutput& out, const Mat4& camera, fl
     // 0.38 to full size over 8 (dev/spidersense-1 n=3333..3340: first visible 3 frames after the registration, full at 11);
     // the fade out stays the host's 0.1 s. The red glow comes in over 0.05 s.
     haloAge_ = out.halo ? haloAge_ + dt : 0.0f;
-    halo_ = std::clamp(halo_ + (out.halo ? dt : -dt) / 0.1f, 0.0f, 1.0f);
-    red_ = std::clamp(red_ + (out.imminent ? dt : -dt) / 0.05f, 0.0f, 1.0f);
+    halo_ = std::clamp(halo_ + (out.halo ? dt : -dt) / kHaloFadeOut, 0.0f, 1.0f);
+    red_ = std::clamp(red_ + (out.imminent ? dt : -dt) / kRedFade, 0.0f, 1.0f);
     const GVec head = bone(self, kBoneHead);
     const GVec camPos = toGta(row(camera, 3));
     const GVec camUp = toGta(row(camera, 1)), camFwd = toGta(row(camera, 2));
     const GVec camRight = unit(cross(camFwd, camUp));
     if (halo_ > 0 && GRAPHICS::HAS_STREAMED_TEXTURE_DICT_LOADED(kDict)) {
-        const float shown = std::clamp((haloAge_ - kHaloDelay) / kHaloIn, 0.0f, 1.0f) * halo_ ;
-        const float grow = out.halo || halo_ >= 1.0f ? std::clamp((haloAge_ - kHaloDelay) / kHaloGrow, 0.0f, 1.0f) : 1.0f;
-        const float scale = kHaloFrom + (1 - kHaloFrom) * (1 - (1 - grow) * (1 - grow));
+        const float shown = haloShown(haloAge_) * halo_;
+        const float scale = out.halo ? haloScale(haloAge_) : 1.0f;
         if (shown > 0) {
             // the glow over the scene (a screen sprite: MSM2's tints the hero too)
             float sx, sy, ex, ey;
@@ -318,9 +308,9 @@ void GtaThreats::apply(int self, const ThreatOutput& out, const Mat4& camera, fl
     for (Tracer& t : tracers_) {
         t.age += dt;
         const bool perfect = t.lead - t.age <= t.perfect;
-        t.red = std::clamp(t.red + (perfect ? dt : -dt) / 0.05f, 0.0f, 1.0f);
+        t.red = std::clamp(t.red + (perfect ? dt : -dt) / kRedFade, 0.0f, 1.0f);
         if (!ENTITY::DOES_ENTITY_EXIST(t.attacker) || !GRAPHICS::HAS_STREAMED_TEXTURE_DICT_LOADED(kDict)) continue;
-        const float shown = std::clamp((t.age - kBeamDelay) / kBeamIn, 0.0f, 1.0f);
+        const float shown = beamShown(t.age);
         if (shown <= 0) continue;
         const GVec from = bone(t.attacker, kBoneRightHand);
         const GVec toShooter = sub(from, head);
