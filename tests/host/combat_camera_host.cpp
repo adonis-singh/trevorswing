@@ -18,7 +18,8 @@
 //     hero (WorldEnemy::fighting false): the follow camera on every frame; and from his first hit it comes on: the hero swings at the nearer of two peds standing
 //     by: no combat camera before the swing, asked for on the swing's first frame (the ped of the melee move counts, its hit lands 0.4 s later) and kept while
 //     the struck ped is in the fight;
-//   - the largest-step comparisons allow a float step or two (kStepSlackMove / kStepSlackTurn).
+//   - the largest-step comparisons allow a float step or two (kStepSlackMove / kStepSlackTurn); and the change of the step from frame to frame (the second
+//     difference of the position and of the aim) is never above the follow camera's own largest, which sees a jump out and back that the step limit does not.
 // Usage: combat_camera_host <tuning .tst> <anim graph dir> <game dir> <react .twam> [v: the run with the switch on printed, every 40th frame]
 #include <algorithm>
 #include <cmath>
@@ -153,6 +154,21 @@ void Steps(const std::vector<Shot>& s, size_t from, size_t to, float* move, floa
         if (t > *turn) *turn = t, *turnAt = f;
     }
 }
+// The largest change of the camera's step from one frame to the next, the second difference of its position (m) and of its aim (the forward axis, in degrees: its
+// vector difference times 57.3), as vectors so that a jump out and back is seen: |(p[i] - p[i-1]) - (p[i-1] - p[i-2])|.
+void Jerk(const std::vector<Shot>& s, float* move, float* turn, size_t* moveAt, size_t* turnAt) {
+    *move = *turn = 0;
+    *moveAt = *turnAt = 0;
+    for (size_t f = 2; f < s.size(); ++f) {
+        for (int axis : {3, 2}) {
+            const Vec3 d = (Row(s[f].camera, axis) - Row(s[f - 1].camera, axis)) - (Row(s[f - 1].camera, axis) - Row(s[f - 2].camera, axis));
+            const float j = std::sqrt(Dot(d, d)) * (axis == 3 ? 1.0f : 57.29578f);
+            float* worst = axis == 3 ? move : turn;
+            size_t* at = axis == 3 ? moveAt : turnAt;
+            if (j > *worst) *worst = j, *at = f;
+        }
+    }
+}
 // A point inside the shown frustum (the vertical lens out.cameraFov, 16 : 9).
 bool Inside(const Shot& s, const Vec3& p) {
     const Vec3 d = p - Row(s.camera, 3);
@@ -238,6 +254,27 @@ int main(int argc, char** argv) {
     std::snprintf(line, sizeof line, "no step of the camera's aim above the follow camera's own (%.3f deg at frame %zu, limit %.3f; %.2e deg over of the %.0e allowed)", turn, at2,
                   turnLimit, std::max(0.0f, turn - turnLimit), kStepSlackTurn);
     Check(turn <= turnLimit + kStepSlackTurn, line);
+
+    // The change of the step (the second difference), over the whole script, the two blends and their ends included: the combat run's largest is not above the follow run's.
+    // As seen: the follow camera's largest change of position is 0.012014 m at frame 29 (the hero starts to run); the combat camera's is 0.011762 m at frame 210 (the stick
+    // stops), and 0.0108 m at frame 21 (the blend's second frame) and 0.0058 m at frame 747 (the end of the run) are the next: all below the follow run's, so the blends need
+    // no exception and the position needs no slack (the margin is 2.5e-4 m; the float noise of a second difference is about 5e-7). A jump of 2 cm out and back is 0.04 m.
+    {
+        float jerkFollow, jerkTurnFollow, jerkCombat, jerkTurnCombat;
+        size_t a1, a2, b1, b2;
+        Jerk(follow, &jerkFollow, &jerkTurnFollow, &a1, &a2);
+        Jerk(combat, &jerkCombat, &jerkTurnCombat, &b1, &b2);
+        std::printf("      the largest change of the camera's step: follow %.6f m (frame %zu), %.7f deg (frame %zu); combat %.6f m (frame %zu), %.7f deg (frame %zu)\n", jerkFollow, a1,
+                    jerkTurnFollow, a2, jerkCombat, b1, jerkTurnCombat, b2);
+        std::snprintf(line, sizeof line, "no change of the camera's step (second difference of its position) above the follow camera's own (%.6f m at frame %zu, limit %.6f at %zu)",
+                      jerkCombat, b1, jerkFollow, a1);
+        Check(jerkCombat <= jerkFollow, line);
+        // The aim's two largest are the same stick turn in both runs (0.1347776 deg at frame 150 in both): equal but for float noise. A second difference of four rounded
+        // unit-vector components is at most 4 x 6e-8 x 57.3 = 1.4e-5 deg: kStepSlackTurn (1e-4) covers it.
+        std::snprintf(line, sizeof line, "no change of the camera's aim step above the follow camera's own (%.7f deg at frame %zu, limit %.7f at %zu; %.2e over of the %.0e allowed)", jerkTurnCombat,
+                      b2, jerkTurnFollow, a2, std::max(0.0f, jerkTurnCombat - jerkTurnFollow), kStepSlackTurn);
+        Check(jerkTurnCombat <= jerkTurnFollow + kStepSlackTurn, line);
+    }
 
     // The stick (frames 150 .. 210) turns the combat camera as far as it turns the follow camera in the same script.
     const auto yawOf = [](const Shot& s) { return std::atan2(s.camera.r[2].x, s.camera.r[2].z) * 57.29578f; };
