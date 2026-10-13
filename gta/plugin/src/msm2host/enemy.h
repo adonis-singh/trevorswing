@@ -100,7 +100,7 @@ public:
     void syncPlace(int ped, const Mat4& world) override;
     void syncEnd(int ped, bool thrown) override;
     bool syncActive(int ped) const override;
-    SyncedActor* syncPreview(int ped, uint32_t guestClass, std::function<bool(SyncedActor*)> join) override;
+    SyncedActor* syncPreview(int ped, uint32_t guestClass, SyncJoin join) override;
     void syncRefresh(int ped) override;
     bool syncDriven(int ped) const override;
     void syncPreviewEnd(int ped) override;

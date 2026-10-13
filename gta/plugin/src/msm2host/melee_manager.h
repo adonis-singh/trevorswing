@@ -61,8 +61,9 @@ public:
 
 private:
     void heroFrame(const Frame& f);
-    // Guest slot i's reaction started: the manager's Join (0x369d2e0) and Start (0x369cc80) of participant i + 1 over the bot's own actor.
-    bool join(size_t i, SyncedActor* actor);
+    // Guest slot i's reaction started: the manager's Join (0x369d2e0), the bot's class request (`request`), and the manager's Start (0x369cc80) of
+    // participant i + 1 over the bot's own actor.
+    bool join(size_t i, SyncedActor* actor, const std::function<void()>& request);
     struct Slot {
         int ped = 0;
         ProxyActor proxy;

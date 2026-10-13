@@ -207,7 +207,7 @@ struct HostEnemies::Bot {
     // The melee move's preview (syncPreview): a private graph playing the guest class and its actor, until the bot's synced reaction joins the move.
     std::unique_ptr<BotGraph> preview;
     std::unique_ptr<GraphActor> previewActor;
-    std::function<bool(SyncedActor*)> managerJoin;  // the move's manager: its Join and Start of this guest (called at the synced reaction's start)
+    MeleeGuests::SyncJoin managerJoin;  // the move's manager: its Join, the class request it is given, its Start of this guest (called at the synced reaction's start)
     std::vector<uint32_t> heldSounds;  // clip SoundEvents (Wwise ids) that wait for the bot's next step (frame's posts)
     bool driven = false;  // Synced: the manager's placed transform is the bot's world (syncPlace), not the anchor formula
     // Carried: where the web holds the bot (its pelvis; carryPlace), the hero's clip phase, and whether the bot plays its own class of the hero's clip (then at that phase).
@@ -1247,7 +1247,7 @@ bool HostEnemies::syncActive(int ped) const {
 
 // STAND-IN: the preview graph (the guest instance the engine's manager finds at the hero's Start) is a private graph with its own variant history, the
 // ped's matrix its actor matrix. The bot stays Waiting: nothing of it is shown until its synced reaction joins.
-SyncedActor* HostEnemies::syncPreview(int ped, uint32_t guestClass, std::function<bool(SyncedActor*)> join) {
+SyncedActor* HostEnemies::syncPreview(int ped, uint32_t guestClass, SyncJoin join) {
     if (!world_) throw std::logic_error("enemy: a synced move before the first enemy frame");
     previews_.erase(ped);
     auto& b = bots_[ped];
@@ -1526,24 +1526,31 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             } else if (syncedClass) {
                 b.guestClass = syncedClass;
                 b.release = hero.release;
-                // BotStateSyncedHitReact's OnEnter 0x888980 (read): the manager's Join (0x369d2e0), the class requested from its start (0x889450 -> BotStateBase vf26
-                // 0x32e8b20 -> AnimGraph_Request, blend 0 for a bot in a hit pause, which its share just put it in), then the manager's Start of the guest
-                // (0x369cc80): its clip ranges, and ClampGuestTime 0x36a2140 moves the clip to the hero clip's time through the two start offsets (the clips'
-                // SyncedAnimImpactEvents). In the takes the guest's clip stands at that time on the impact's frame (19 starts of dev/hitaudio-1 / -2).
-                b.graph.request(b.guestClass, 0.0f);
-                b.graph.advance(0.0f);
+                // BotStateSyncedHitReact's OnEnter 0x888980 (read): the manager's Join (0x369d2e0: the manager's graph tags and the participant's kind tag
+                // 0x93c5124a on the guest's component), the class requested from its start (0x889450 -> BotStateBase vf26 0x32e8b20 -> AnimGraph_Request, blend 0
+                // for a bot in a hit pause, which its share just put it in), then the manager's Start of the guest (0x369cc80): its clip ranges, and
+                // ClampGuestTime 0x36a2140 moves the clip to the hero clip's time through the two start offsets (the clips' SyncedAnimImpactEvents). In the takes
+                // the guest's clip stands at that time on the impact's frame (19 starts of dev/hitaudio-1 / -2). The request comes after Join: a tag set after
+                // it has the graph pick the class's clip again at the next advance, with a blend a held bot's clock never runs (no pose for the pause's frames).
+                const auto request = [&] {
+                    b.graph.request(b.guestClass, 0.0f);
+                    b.graph.advance(0.0f);
+                };
                 b.driven = false;
                 if (b.managerJoin && b.previewActor) {
                     b.actor = std::make_unique<GraphActor>(uint32_t(b.ped), b.graph.graph(), anim_.clips, anim_.rig);
                     b.actor->setActorMatrix(b.world);
                     b.actor->setObject(b.world, {1.0f, 1.0f, 1.0f});
-                    b.actor->markPlayed(*b.graph.current());
-                    b.driven = b.managerJoin(b.actor.get());
+                    b.driven = b.managerJoin(b.actor.get(), [&] {
+                        request();
+                        b.actor->markPlayed(*b.graph.current());
+                    });
                     if (!b.driven) b.actor.reset();
                 }
                 if (!b.driven) {
                     // OURS: the move's manager is gone before its guest's start (the state removed it): the same retime (ClampGuestTime's) on the hero clip's
                     // time and the two clips' impact times, and the bot stays on the anchor formula below.
+                    request();
                     const ag::Instance* own = b.graph.current();
                     const float t = std::min(b.graph.graph().LayerDuration(0), msm2::syncanim::Retime(hero.time, hero.impact, b.graph.eventTime(*own, msm2::animimpact::kImpactEvent)));
                     if (t > 0.0f) b.graph.graph().SetLayerTime(0, t);

@@ -54,9 +54,9 @@ void MeleeManager::create(const Frame& f, const msm2::state::MeleeSyncedEngine::
         slots_[i].ped = int(ped);
         slots_[i].joined = false;
         slots_[i].proxy.pedId = ped;
-        slots_[i].proxy.real = f.guests->syncPreview(int(ped), d.guestAnim, [self = std::weak_ptr<MeleeManager*>(self_), i](SyncedActor* a) {
+        slots_[i].proxy.real = f.guests->syncPreview(int(ped), d.guestAnim, [self = std::weak_ptr<MeleeManager*>(self_), i](SyncedActor* a, const std::function<void()>& request) {
             const auto m = self.lock();
-            return m && (*m)->join(i, a);
+            return m && (*m)->join(i, a, request);
         });
         desc.guests.push_back({ped, d.guestAnim, d.subLocation});
         members.push_back({&slots_[i].proxy, d.guestAnim});
@@ -84,10 +84,10 @@ void MeleeManager::end(const Frame* f) {
     hero_.reset();
 }
 
-bool MeleeManager::join(size_t i, SyncedActor* actor) {
+bool MeleeManager::join(size_t i, SyncedActor* actor, const std::function<void()>& request) {
     if (!live_ || i >= slotCount_ || slots_[i].joined || actor == nullptr) return false;
     slots_[i].proxy.real = actor;
-    sync_.join(i + 1);
+    sync_.join(i + 1, request);
     slots_[i].joined = true;
     return true;
 }

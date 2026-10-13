@@ -263,8 +263,9 @@ public:
     // system hands it to the manager during play; the change it carries is queued and the next update applies it.
     void anchorEvent(const msm2::animgraph::ClipEvent& ev);
     // Join + Start of guest `index` (1 or 2) on a running move: the manager's Join (0x369d2e0) then Start(guest id). begin() does this for every guest
-    // unless SyncedSetup::joinGuests is false.
-    void join(size_t index);
+    // unless SyncedSetup::joinGuests is false. request: called between the two, where the guest's own state requests its class (BotStateSyncedHitReact's
+    // OnEnter 0x888980: Join, the class request, Start): Join's tags are on the guest's graph before the class picks its clip.
+    void join(size_t index, const std::function<void()>& request = {});
     // One frame of the hero state (before the hero's own graph advance): Update(m, dt).
     void update(float dt);
     // SyncedAnimSystem 0x36a5c60's step of the manager right before the frame's graph advance (0x36a1120): the guests' rates follow the hero's, and a step that

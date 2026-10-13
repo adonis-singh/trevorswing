@@ -58,6 +58,7 @@ struct FloorWorld final : World {
     int hits = 0, frame = 0, releasedFrame = -1;
     std::vector<std::string> clips;
     std::vector<int> clipFrames;  // the frame each of them first played in
+    std::vector<std::pair<int, float>> clipPhases;  // the frame and the phase of every pose the bot host sent
     Carryable vehicle{Carryable::Kind::Vehicle, 2.3f, 0.7f, {0.0f, 0.7f, 8.0f}};
     int carryTakes = 0, carryThrows = 0, carryDrops = 0, carryMoves = 0;
     Vec3 thrown{};
@@ -70,11 +71,14 @@ struct FloorWorld final : World {
         void play(const char*, const char* clip, float, float, int, float) override {
             if (w) w->clips.push_back(clip);
         }
-        void playBlend(const std::string (&)[3], const std::string (&c)[3], const float (&)[3], const float (&)[3], float, float, int) override {
+        void playBlend(const std::string (&)[3], const std::string (&c)[3], const float (&)[3], const float (&ph)[3], float, float, int) override {
             if (w && (w->clips.empty() || w->clips.back() != c[0])) w->clips.push_back(c[0]), w->clipFrames.push_back(w->frame);
+            if (w) w->clipPhases.emplace_back(w->frame, ph[0]);
         }
         void setWeights(const float (&)[3]) override {}
-        void setTimes(const float (&)[3]) override {}
+        void setTimes(const float (&ph)[3]) override {
+            if (w) w->clipPhases.emplace_back(w->frame, ph[0]);
+        }
         void setRate(float) override {}
         void stop(float) override {}
         bool load(const char*) override { return true; }
@@ -602,9 +606,41 @@ int main(int argc, char** argv) {
         for (const std::string& c : alive.clips) stagger &= c.rfind("react_combo_ground_1", 0) == 0;
         Check(!a.threw && alive.released && !alive.ragdoll && stagger && alive.releasedFrame - abegan > 100,
               "X, the ped survives: the synced reaction plays to its end and the ped stands");
-        // The guest's share of the hero's hit pause (0.06 s: three frames on which its clip holds), asked at the join (the impact batch listed the ped in the same frame): the
-        // reaction ends three frames later than its clip alone would (130 frames into the move without the share).
-        Check(alive.releasedFrame - abegan == 133, "X, the ped survives: its synced reaction holds for the hit pause's three frames: " + std::to_string(alive.releasedFrame - abegan) + " frames into the move");
+        // The guest's clip. BotStateSyncedHitReact's OnEnter 0x888980: the manager's Join (its tags on the guest's graph, the participant's kind 0x93c5124a among
+        // them), the class from its start, the manager's Start, whose ClampGuestTime puts the clip at its own SyncedAnimImpactEvent while the hero's stands on
+        // his. MSM2 (dev/hitaudio-1 4154): the guest's clip stands at that time from the impact's frame through the pause (4155 .. 4157) and steps in 4158.
+        // A class requested before Join's tags is picked again at the next advance with a blend, which a held bot's clock never runs: no pose for the pause.
+        {
+            EnemyAnim ea(argv[2], argv[3]);
+            BotGraph g(ea);
+            g.graph().SetTag(0x93c5124a, 0x6988cdeeu);  // a guest of kind 1 (Join 0x369d2e0)
+            g.request(0xce19693f, 0.0f);                // React_Combo_Ground_1
+            g.advance(0.0f);
+            const std::string clip = g.shown().clips[0];
+            const float impact = g.eventTime(*g.current(), msm2::wam::Crc32Name("SyncedAnimImpactEvent")), duration = g.graph().LayerDuration(0);
+            g.graph().SetLayerTime(0, impact);
+            int toEnd = 0;  // advances from the impact's time to the clip's end
+            while (g.current()->phase < 1.0f && toEnd < 600) g.advance(kDt), ++toEnd;
+            const int hit = alive.hitFrames.empty() ? -1 : alive.hitFrames[0];
+            const auto phase = [&](int f) {
+                for (const auto& [frame, ph] : alive.clipPhases)
+                    if (frame == f) return ph;
+                return -1.0f;
+            };
+            int stepped = hit;  // the first frame on which the clip has moved
+            while (stepped < hit + 30 && phase(stepped) == phase(hit)) ++stepped;
+            std::printf("        the guest's clip %s (%.3f s, its impact at %.6f s): shown from frame %d (the hit in %d) at %.6f s, first step in frame %d; %d advances from the impact to "
+                        "its end; the hero's clip at the fire %.6f s (his impact %.6f s)\n",
+                        clip.c_str(), duration, impact, alive.clipFrames.empty() ? -1 : alive.clipFrames[0], hit, phase(hit) * duration, stepped, toEnd, a.fireTime, a.fireImpact);
+            Check(!alive.clips.empty() && alive.clips[0] == clip && alive.clipFrames[0] == hit && a.fireTime == a.fireImpact && std::fabs(phase(hit) * duration - impact) < 1e-5f,
+                  "X, the ped survives: its reaction's clip shows on the hit's frame, standing at its own impact time");
+            // OURS: the host's guest clip steps a frame before the hero's (hit + 3; MSM2's steps with it, hit + 4): the manager reads a guest's clip one advance
+            // late, and the guest's place moves with the hero (the lead scene below).
+            Check(phase(hit + 1) == phase(hit) && phase(hit + 2) == phase(hit) && (stepped == hit + 3 || stepped == hit + 4), "X, the ped survives: the clip holds there through the hit pause");
+            // The reaction plays from there to the clip's end: the hold's frames and the advances.
+            Check(alive.releasedFrame - hit == stepped - hit - 1 + toEnd, "X, the ped survives: its synced reaction is its clip from the impact's time to the end, after the hold: " +
+                                                                              std::to_string(alive.releasedFrame - hit) + " frames after the hit (" + std::to_string(alive.releasedFrame - abegan) + " into the move)");
+        }
         // The hero's side of the kill is the same as of a hit the ped survives: his impact's damage request goes out (it is what kills), and the hit pause of the
         // impact's payload (0.06 s: 4 solves, so 3 frames on which his position repeats the frame before) holds him, although his guest never joins.
         const auto held = [](const Result& x, int from) {

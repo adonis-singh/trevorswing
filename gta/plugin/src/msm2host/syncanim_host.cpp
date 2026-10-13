@@ -275,10 +275,14 @@ void HostSyncedAnim::LocationJoint(uint8_t*, const uint8_t*, uint32_t) { NotHost
 void HostSyncedAnim::AddHandler(uint32_t, uint32_t, uint32_t) {}  // the engine's event registrations: the host delivers the events itself
 bool HostSyncedAnim::EventIgnored(const uint8_t*) { return false; }
 
-void HostSyncedAnim::join(size_t index) {
+void HostSyncedAnim::join(size_t index, const std::function<void()>& request) {
     if (index == 0 || index >= parts_.size()) NotHosted("a join of participant " + std::to_string(index));
     refresh();
     sa::Join(*m_, parts_[index]->ent, nullptr, *this);
+    if (request) {
+        request();
+        refresh();
+    }
     sa::Start(*m_, m_->part[index].id, *this);
 }
 

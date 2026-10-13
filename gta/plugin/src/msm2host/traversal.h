@@ -223,11 +223,13 @@ struct MeleeGuests {
     // A melee move's manager (HostMeleeSynced on the real SyncedAnimManager): the hero's Start comes before the guests' reactions, so the ped is a
     // participant first as a preview: a private graph that plays guestClass from time 0 (the engine's guest instance at the hero's Start), the ped itself
     // untouched. syncRefresh (every frame) puts the ped's matrix on the preview. join: the bot's synced reaction calls it from its own start, in the
-    // bot's frame, with its own actor (over the graph its reaction plays, the class just requested): the manager's Join and Start of the guest, as
-    // BotStateSyncedHitReact's OnEnter 0x888980 calls them (0x369d2e0, the class request, 0x369cc80); false: the manager is gone. From then on the bot
-    // is driven: syncPlace(ped, the manager's placed transform) every frame.
+    // bot's frame, with its own actor (over the graph its reaction plays) and the request of its class: the manager's Join, that request, the manager's
+    // Start of the guest, in the order of BotStateSyncedHitReact's OnEnter 0x888980 (0x369d2e0, the class request, 0x369cc80: Join's tags are on the graph
+    // when the class picks its clip); false: the manager is gone and the request was not called. From then on the bot is driven: syncPlace(ped, the
+    // manager's placed transform) every frame.
     // syncDriven: still the manager's (false once the reaction ended or the ped left). syncPreviewEnd: the move ended, the preview and the drive go.
-    virtual SyncedActor* syncPreview(int ped, uint32_t guestClass, std::function<bool(SyncedActor*)> join) = 0;
+    using SyncJoin = std::function<bool(SyncedActor*, const std::function<void()>& request)>;
+    virtual SyncedActor* syncPreview(int ped, uint32_t guestClass, SyncJoin join) = 0;
     virtual void syncRefresh(int ped) = 0;
     virtual bool syncDriven(int ped) const = 0;
     virtual void syncPreviewEnd(int ped) = 0;
