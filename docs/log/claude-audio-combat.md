@@ -717,7 +717,7 @@ F = the move's first frame (the host: 77 in jump_to_air_host; dev/jumptoair-1: 5
 | the impact, clip 0.4000 s | F+23 | F+23 | F+23 (5870; the cut step 0.95) | F+23 |
 | the clip standing at 0.4000 s | F+24 .. F+28 | F+24 .. F+28 | F+24 .. F+28 (5871 .. 5875) | F+24 .. F+28 |
 | after the pause | 1.000 | **0.673** | **1.00 every frame** (0.0166 .. 0.0170 s) | 1.000 |
-| the clip at F+53 | 0.8167 s | 0.7081 s | 0.8195 s | 0.8167 s |
+| the clip at F+53 | 0.8167 s | 0.6857 s | 0.8195 s | 0.8167 s |
 | the clip passes the event's 0.8178 s | F+54 | F+65 | F+53 | F+54 |
 | HeroStateJumpToAirTarget | F+55 (132; A at 124) | F+66 (143; A at 140) | F+54 (5901; A down 5894 .. 5898) | F+55 (132) |
 | the launcher alone ends | 175 | 207 | - | 175 |
