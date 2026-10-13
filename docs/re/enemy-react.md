@@ -661,14 +661,14 @@ hold 35 entries and 2,153 Updates (kill-2 one entry). The Update 0x894a30 dispat
 instructions) calls 0x893080 and 0x893ce0 and sets the tags kDirection (North / South) and kElevation (Stand / Flying).
 - The class it plays is the params' (+0x24): 29 of 35 are the wall combo's own synced reaction class again (React_Combo_Wall_1 / _2 / _3 7 / 8 /
   7, React_Combo_Railing_1 / _2 / _3 4 / 2 / 1: the node's class is 0, so the move's react class), 6 are React_Knockback_WallHit (3) /
-  _WallHitLight (3) (bots thrown at a wall: not this executor's).
-- After a wall punch (velocity 0 in the params): the wall point is 0.4 .. 2.2 m from the bot on the ground plane and 1.0 .. 1.6 m above its
-  feet. Phase 0 lasts 1 .. 14 frames (13 for 2 m: the bot is carried to the wall, 0.1 .. 1.8 m of ground travel, no change of height); phase 1
-  (on the wall) lasts until the next hit of the combo takes the bot (9 .. 18 frames after hits 1 and 2, the hits come about 30 frames apart) or,
-  after the combo's last hit, 82 .. 139 frames (1.4 .. 2.3 s); then phase 4 for 1 .. 3 frames and the state is left. Phases 2 and 3 are in no
-  Update's record.
-- Thrown at a wall (params velocity 15 .. 22 m/s, gravity -9.8, +0x6c 20 / 30; 3 entries): phase 0 for 1 .. 2 frames, phase 1 for 28 .. 29
-  frames, the bot 0.2 .. 0.6 m lower at the end.
+  _WallHitLight (3) (bots knocked or thrown at a wall: not this executor's; which entry has which class was not tabulated).
+- With a velocity of 0 in the params (32 entries: the wall punches): the wall point is 0.4 .. 2.2 m from the bot on the ground plane and 0.9 ..
+  1.6 m above its feet. Phase 0 lasts 1 .. 14 frames (13 for 2 m: the bot is carried to the wall; over the whole state it ends 0.1 .. 1.8 m
+  from where it was, at the same height); phase 1 (on the wall) lasts until the next hit of the combo takes the bot (9 .. 27 frames; the hits
+  come about 30 frames apart) or, after the last hit, 71 .. 139 frames (1.2 .. 2.3 s); 7 of those show a phase 4 of 1 .. 3 frames before the
+  state is left. Phases 2 and 3 are in no Update's record.
+- With a velocity (3 entries: 7, 16 and 22 m/s, gravity -9.2 / -9.8, +0x6c 20 / 30 / 30): one is left after its first frame; the other two have
+  phase 0 for 2 frames and phase 1 for 28 and 29 frames, the bot 0.6 and 0.2 m lower at the end.
 - The web shooter's wall reaction (port/botstate/, BotStateWebImpact's wall kind 0x13 "WallFlop" 0x4c0860 of the react graph's watch list) is
   another class: it is the WATCH that sends a webbed bot's reaction on when the bot's trajectory check finds a wall; BotStateWallFlop is the
   state a wall flop NODE's executor (0x4b9ab0) or a wall hit (0x4aecf0's reaction types) puts the bot in. They meet in the reaction phase 0x13
