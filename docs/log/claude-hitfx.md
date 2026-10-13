@@ -185,3 +185,49 @@ The round's answer to the user's "satisfying msm feel when u knock em out": MSM2
 camera at an ordinary killing hit (time scale 1.0, a 0.068 s hit pause, the move's own lens kick, no shake); the kill
 is told by the death voice, the death foley and about 0.3 s of both motors. The host has all three now. Missing: the
 timed-press sweetener and suit flash (HeroJustFrameTracker), the ender kick's early start on Combo_Ender_Railing_v1.
+
+## Round four (2026-10-13): the timed impact, the railing ender's lens, AlertedIdle
+
+**Asked**: (1) port, oracle, host and replay Hero::HeroJustFrameTracker; (2) find why Combo_Ender_Railing_v1's impact time is 0; (3) host AlertedIdle
+(PENDING 12) with an offline proof; (4) spec lines for the next take.
+
+**Done**
+1. **The timed impact** (docs/re/just-frame.md). `port/melee/just_frame.cpp`: the tracker's start, update, tick and AttackFailedEvent handler.
+   just_frame_oracle: 1,000,000 cases, 2,300,074 checks, 0 mismatches; three hand mutants killed (8,959 / 9,571 / 616 mismatches at 300,000 cases).
+   Hosted in HostWam (wam.h / wam.cpp: the tracker's image, `JustFrameEnv`, `justFrameUpdate()`, the three Comp54 hooks, `SendAttackFailed`): a timed
+   impact sends the hero HeroTimedImpactEvent, which his Conduits answer with Play_FOL_Hero_Combat_PerfectHit_Swtnr. just_frame_host: 7 checks.
+   The suit flash is named and left out. **No replay against dev/hitfx-1**: the take has neither the pad's presses nor the tracker.
+2. **The railing ender: not found.** What is excluded is in docs/re/hit-effects.md 10.1 (the model's locator filter, the walker, the query's arguments);
+   the suspect left is the instance's state at that start. The hooks that would show it are in the spec (hfx_find, hfx_find_track).
+3. **AlertedIdle.** The stance the user sees is the hero graph's awareness tag, which Hero::Attitude (already ported and hosted) writes from its mode; the
+   host's attitude never left 0 because its inputs had no combat. Now: `attitudeInputs()` (ported.cpp) gives it the CombatTracker's state and "the hero's
+   state is a melee state"; the ground machine's two `CombatStance()` return the attitude (GroundFrame::attitude); `Request` takes the alerted class and
+   `idleEnter` runs HeroStateAlertedIdle's four overrides (`port/state/alerted_idle.cpp`; state_alerted_idle_oracle: 1,000,000 cases, 6,000,000 checks, 0
+   mismatches; three mutants killed: 11,823 / 18,824 / 6,427 at 200,000 cases). The rule, MSM2's own (AttitudeSelect): alert while the tracker is in
+   combat and 5 s after, and 5 s after the last frame of a melee state.
+   ground_host's new fight scenario (30 fps; a move on frames 60 .. 75, combat until 150): plain Idle and the passive tag before; attitude 1 from frame 60;
+   the Idle after the move is AlertedIdle (76) with the tag on alert; both until frame 301, 5.03 s after combat ended; the plain Idle after, through the
+   Idle driver's own stance check.
+   MSM2's reference for the 5 s: dev/peter_ground_flat_ref (Jump 3001, JumpLandIdle 3044, AlertedIdle 3072, Idle 3207): the plain Idle comes 5.13 s after
+   the jump's first frame; the attitude itself is not hooked there. dev/hitfx-1 has 22 AlertedIdle enters and no plain Idle (it ends in the fight);
+   dev/thin-1 has no state hook.
+4. The spec has seven more hooks for the next take, none recorded: hfx_find, hfx_find_track, jf_start, jf_update, jf_tick, jf_failed, att_phase_b.
+
+**Edits outside my own files**: wam.h / wam.cpp (the tracker; about 60 lines), ported.cpp (attitudeInputs: 2 inputs; groundFrameIn: the attitude),
+ground.h / ground.cpp (mine this round), tests/host/ground_host.cpp (the fight scenario), port/melee and port/state CMake lists.
+
+**Mistakes of mine on the way**: I first named the tracker's time test "since release" (the slot's +0x40 is the last consume: only a press that has not
+started a move counts) and its message a "move ended" one (it is AttackFailedEvent; HeroCombatActionEvent has the same two offsets and would have closed
+every melee move). Twice I converted a decimal constant of Hex-Rays to the wrong hex (the awareness key, the idle class).
+
+**Not done, and why**
+- The railing ender (item 2).
+- The tracker against a take (no pad in dev/hitfx-1), and its place in MSM2's update order (the host runs it after the impact batch).
+- The attitude's other inputs stay absent, named in ported.cpp: the combat action's timer, the stealth and rage components, the halo count that shortens
+  the 5 s to 1.5 out of combat ([cache+0x2c8] +0x184, not identified), the weapon states' flags (0x115c770 / 0x115c720), the attitude's messages.
+  The web strike counts as HeroStateWebLineFire for its whole length (a stand-in for its fire phase).
+- AlertedIdle's flag on [cache+0xd0] (+0x744 |= 0x4000) has no component on the host, like the charged Idle's.
+- **The shared graph data changed under the round**: at 02:03 data/anim/graph/*.tsag became TSAG0006 and this branch (like main) reads TSAG0005, so every
+  test that loads the graph aborts on it since. ground_host (with the fight scenario), hit_effects_replay and the twelve tests around them passed before
+  that, on TSAG0005; they are not rerun on the new data. just_frame_host, hit_effects_host, impact_sound_host and the oracles do not load it and pass now.
+- Nothing of this round ran in a game.

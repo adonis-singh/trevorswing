@@ -58,6 +58,14 @@ hook hfx_track 9d43b0
 hook hfx_ctl 9d4450
   pre  flags  rax+0x48 4
   pre  xf     rax+0x5b0 0x78
+# Mid-function in 0x9d36c0, at the return of its two event lookups 0x3256dd0 (`mov r13, rax` / `test rax, rax`, 6 bytes; rax the found event or 0, r14 the
+# clip record): once per start. For Combo_Ender_Railing_v1, whose impact event the lookup does not find in dev/hitfx-1 (+0xdc 0). NOT RECORDED YET.
+hook hfx_find_track 9d37b2
+  pre  regs
+  pre  clip   r14 0x440
+hook hfx_find 9d3890
+  pre  regs
+  pre  clip   r14 0x440
 # 0x9d28e0: the solve (called by 0x9d3e00 only), and 0x9d3e00(component, out rdx, dt xmm2, the camera's matrix r9): the turn, for the combat camera
 # (0x991060) and the follow camera (0x999a50, 0x99aae0).
 hook hfx_solve 9d28e0
@@ -74,6 +82,29 @@ hook hfx_turn 9d3e00
   pre  cam    r9 0x40
   post comp   @rcx 0x120
   post out    @rdx 0x40
+
+# ---- the timed impact (docs/re/just-frame.md) ------------------------------------------------------------------------------------------------------------
+# Hero::HeroJustFrameTracker: its start 0xfac120(tracker, move), its update 0xfac310 and tick 0xfac790 (once a frame each) and its AttackFailedEvent
+# handler 0xfac0a0(tracker, event). The image holds the three rings of presses (times and judgements). NOT RECORDED YET.
+hook jf_start fac120
+  pre  regs
+  pre  comp   rcx 0x258
+  post comp   @rcx 0x258
+hook jf_update fac310
+  pre  regs
+  pre  comp   rcx 0x258
+  post comp   @rcx 0x258
+hook jf_tick fac790
+  pre  regs
+  pre  comp   rcx 0x258
+hook jf_failed fac0a0
+  pre  regs
+  pre  msg    rdx 0x140
+# Hero::Attitude's phase B 0xf0a370 (component [cache+0x2a8]; once a frame): its words +0x50 .. +0x8c (the mode, the counts, the eight timers, the flags),
+# for when the alert stance starts and ends (PENDING 12). NOT RECORDED YET.
+hook att_phase_b f0a370
+  pre  regs
+  post comp   @rcx 0x90
 
 # ---- the impact manager's words -------------------------------------------------------------------------------------------------------------------
 # 0xaf6f70(manager, impact index, target) and 0xaf6870: the flags +0x1188 (bit 5 vibration, bit 4 shake) / +0x1189 (bit 2 the owner is the local hero),

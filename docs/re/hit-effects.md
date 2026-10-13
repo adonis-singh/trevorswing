@@ -309,7 +309,12 @@ the take.
   - **Combo_Ender_Railing_v1 (3 starts): +0xdc is 0** although its clip has the impact event at 0.3333 s (the only impact event of the take with event kind
     3 instead of 1). The +5 degree kick (kComboEnder) therefore starts 0.0333 s into the move, 20 frames before the hit (take 10286: lens 72.5 moves from 10289,
     84.96 at the hit 10309). The same query on a fresh instance of the class finds the event, so what hides it in the game is not read. **Open**; the host
-    kicks at the hit there.
+    kicks at the hit there. Round four looked and did not find it. Excluded: the walker 0x293e8c0 drops an event whose group (entry +4) is not a locator
+    of the model (0x2afcb10), but this event's group is 0 like every other impact event's; the walker does not read the entry's +8 word (3 here, 1
+    elsewhere: its bit 1 keeps an event through a cross-fade in the per-frame layer events); 0x28d7820 hands 0x2938e10 the same arguments for every clip.
+    Left: 0x2938e10's output stage and the instance's state at that start (a cross-fade is the suspect, by that bit 1). No other clip of the take has the
+    +8 word 3 on its impact event; which other moves share it is a scan of the install's clips that was not run. The next take's hooks: `hfx_find` /
+    `hfx_find_track` (the lookup's result with the clip record).
 - **The AnimController's transforms** (+0x5b4 / +0x5d4). Identity in most frames, stored as 16-bit quaternions (the sample is the joint times 0.999878 =
   (32766 / 32767)^4): kControllerIdentity replaces the plain identity in the host. In three moves of the take (frames 4329 .. 4340, 5114 .. 5125, 6865 .. 6882,
   all Combo_Ground_1 after a wall move) the joint's x arrives as the sample's z: a quarter turn about Y; 413 more samples are 1 ulp to 0.1 mm off (a small
@@ -347,7 +352,7 @@ host's rumbles there needs a session of that finisher. The launcher's and the fi
 | the killing punch 11283 | **ENM_NV_DEATH_MASTER**, CHR_ENM_Hunter_Dmg_Med, HAP_Hero_melee_impact_punch_killing_impact, Play_FOL_Enemy_Impact_Death | Dmg_Med, the killing haptic, the death foley | **fixed**: the victim's kStandard DeathEvent is sent first |
 | the finisher's killing punch 11865 | HAP_.._killing_impact, Play_FOL_Enemy_Impact_Death (no death voice, no Dmg_Med); the clip's Play_FOL_Hero_Finisher_Impact_01 a frame later | the impact's sounds | the DeathEvent is not sent for an active finisher's move |
 | the swing before it | the clip's SoundEvents: HERO_NV_ATTACK_MASTER / _LARGE_MASTER 6 frames before, Play_Hero_Melee_Whoosh_Punch / _Kick _Light / _Heavy 3 before | the same events from the same clips | same family (per move not compared: the csv has no move name per post) |
-| 2 to 5 frames after 18 of 49 impacts | **Play_FOL_Hero_Combat_PerfectHit_Swtnr** | - | **listed**: Hero::HeroJustFrameTracker, below |
+| 2 to 6 frames after 18 of 49 impacts | **Play_FOL_Hero_Combat_PerfectHit_Swtnr** | - | **hosted in round four**: Hero::HeroJustFrameTracker, docs/re/just-frame.md |
 | around a hit | HAP_UI_FinisherAvailibility (hero Conduit on HeroActiveFinisherPossibleEvent 0xf1d2f487, posted by 0xfbbe70) | - | **listed**: no motor output on the pad (10.2); a DualSense haptic |
 | 6 to 8 frames after | ENM_NV_PAIN_MEDIUM_MASTER, CHR_gbl_bodyimpact_objectmaterial | - | the enemy's reaction clip and its body's landing: another round's |
 
@@ -356,12 +361,9 @@ host's rumbles there needs a session of that finisher. The launcher's and the fi
   the impact, so `HeroAudio::impactSound` now sends the victim's Conduits `DeathConduitEvent()` first when the hit killed and the move is not an active
   finisher (the move's selector bit 0). Who sends the DeathEvent in MSM2 (the enemy's death) is not read. tests/host/impact_sound_host.cpp: the event gives
   ENM_NV_DEATH_MASTER and nothing else (10 checks).
-- **The perfect-hit sweetener** is `Hero::HeroJustFrameTracker` (vtable 0x541f5b0): the move's start 0xfac120 arms it (+0x255) from the move def's +0x2cc, 0xfac310
-  (not read) leaves a judgement record at +0x248, and the update 0xfac790 posts `HeroTimedImpactEvent` (0xee9870fd) to the hero when that record's +8 is 1
-  (the hero's Conduits answer with the sweetener), calls 0xfc2f60(component, 18) on the hero and the target for a move whose +0xd0 has bit 13, and while
-  its timer +0x240 runs drives a material parameter (0x59d1e7e): by the look of it the yellow veins the take's video shows on the suit from 3 frames after
-  the hit **[inferred]**. A timed press, 18 of 49 impacts, mostly a combo's first hit. **Not ported**: a tracker of
-  its own (267 + 164 lines, the press timing, a material flash); the next round's candidate.
+- **The perfect-hit sweetener** is `Hero::HeroJustFrameTracker` (docs/re/just-frame.md): a timed press of the next attack around the impact, 18 of 49
+  impacts, mostly a combo's first hit. Ported and hosted in round four: the sound. Its suit flash (WAMUserConfig.JustFrameMaterial: by the look of it the
+  yellow veins the take's video shows from 3 frames after the hit **[inferred]**) is Spider-Man's suit material and is left out.
 
 ### 10.4 The knock-out by an ordinary hit **[take, video]**
 
