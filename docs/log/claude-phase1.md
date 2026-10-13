@@ -1056,3 +1056,26 @@ Main 8849557cc; PROGRESS.md has the day's list. Each round's "Lead review" is in
   staying at Trevor's feet from the slam through the net.
 - Not checked against a take: the bot's position per frame after the release in MSM2 (a takedown take with the bot's transform would
   settle whether its root moves at all there). What the video shows is that the body does not move.
+
+## 2026-10-13 (40): gunmen that GTA's AI took back (F09, the user's note on clip 09)
+
+- The user: "they shoot and hit him at 7 seconds in before which there was no spidey sense? u sure the peds are following the msm rule
+  here?" He was right, and the clip's own text was wrong: it called the extra damage "blows landed at close range" without my having
+  looked at what dealt it.
+- Measured in the clip's session (bdodge-20261013-022319): 10 health drops, 1 of them at a host shot (frame +254, the undodged one); the
+  other 9 (6.57 s .. 10.99 s, 8 or 9 points each) have no shot event near them. The gunmen were not holding the host's aim: one moved
+  20.2 m from his start and came to 0.4 m of Trevor, the other 19.5 m. The sheet at 6.2 .. 8 s shows the first at Trevor's back with his
+  pistol out. GTA's events (the player close, shots near) put a script-tasked ped back into its combat AI, which walks and fires at will;
+  the host's `tasked` flag stayed set, so nothing gave the aim back.
+- Fix (threats.cpp): SET_BLOCKING_OF_NON_TEMPORARY_EVENTS on a gunman while he is the host's (off again at the mode's end and when he
+  leaves the fight, where he also gets GTA's combat task back); the aim task's status is read every frame and the task given again if
+  GTA dropped it (`retask` in the event log); and damage of a held gunman that comes more than 0.5 s (kShotWindow, ours) after the
+  host's last shot of his is undone like a dodged attack's (`filtered ... untimed=1`).
+- [run] Live f09-20261013-114627, the clip's own command (`threat_check.py --peds 2 --dodge --dodge-at ranged_warning --dodge-delay 0.45
+  --seconds 14`): 9 shots, each with its ranged warning 0.85 .. 1.20 s before it; 7 dodged; 2 health drops, each within one frame of an
+  undodged shot; the gunmen moved at most 1.32 m from their starts. No `retask` and no `filtered` line: the blocked events alone held
+  them, so **the re-task and the damage guard did not run in this session** (not exercised live; threats.cpp has no offline test).
+- Seen in the sheet and not new: with no stick held, Trevor's dodge flips forward, through the gunmen and into the fountain (the open
+  item "the dodge roll's direction toward shooters").
+- Ours, by choice: the gunmen stand and aim between their shots. MSM2's own move about between attacks; GTA's combat AI cannot be
+  left to move them without also firing.
