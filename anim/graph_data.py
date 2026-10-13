@@ -161,6 +161,8 @@ EVENT_TYPES = {
     0x9DB015AF,  # BotDisableGravityEvent
     0xA1ECA1DA,  # BotEnableGravityEvent
     0x0FAAC5E2,  # AnimMotionStoppedEvent
+    0xC0E8036D,  # BotStateWallFlop's config times (+0x1d4: the time the bot comes off the wall, 0xc0e8036d, docs/re/enemy-react.md "Round twenty-nine")
+    0x28053412,  # and +0x1dc (the time the contact is taken up)
     0x271FA183,  # ReactBreakoutAvailableEvent
     0x8B8BF08F,  # AnimRagdollEvent
     0x2C38E1A9,  # AirTrickTransitionOnEvent, the chainable range (port/abilities/air_tricks.cpp kTrickRangeKey)

@@ -189,6 +189,15 @@ struct HostEnemies::Bot {
         uint8_t mover[0x780] = {}, manager[0xe00] = {}, target[0x110] = {};
     };
     std::unique_ptr<HitReact> hitReact;
+    // WallFlop: BotStateWallFlop's image and the images behind its pointers (WallFlopState lists the host's answers).
+    struct WallFlop {
+        uint8_t st[msm2::bot::kWallFlopStateSize] = {};
+        alignas(16) uint8_t actor[0x100] = {}, xf[0x90] = {}, cache[0x140] = {}, anim[0x600] = {}, manager[0xe00] = {}, mover[0x780] = {};
+        alignas(16) uint8_t hitReact[0x360] = {}, slot[0x2f0] = {}, target[0x120] = {}, physics[0x40] = {}, contact[0x80] = {}, identity[0x40] = {}, tagObject[0x40] = {};
+        uint32_t handles[4] = {};
+        Vec3 normal{};  // the wall's horizontal normal (the contact sensor looks the other way)
+    };
+    std::unique_ptr<WallFlop> wallFlop;
     // A BotStateKnockUpCommunicator the hero's state added to a bot that is in no knock up (0x28a42c0 at his call sites, knockUpHero): the bot's next
     // knock up finds it (KnockUpState::AddCommunicator). Empty: none.
     std::vector<uint8_t> heroComm;
@@ -774,11 +783,252 @@ bool HostEnemies::knockbackReact(Bot& b, const msm2::wam::GraphNode& node, const
     return true;
 }
 
+namespace {
+Vec3 RootStep(Mat4& world, const msm2::pose::Root& r);  // below
+}
+
+// BotStateWallFlop (msm2/bot_react.h, ported and oracle-checked: tests/bot/wallflop_oracle.cpp, the six replays) on the host's bot: the state the wall combo's reaction
+// puts a punched bot in. It is carried to the wall point within a second (phase 0), stays on the wall playing its reaction class (phase 1) and goes on to phase 3 / 4
+// when the clip is over. Its pointers (the actor, the component cache with the anim, the mover manager and the mover) lead to the images of Bot::WallFlop. What it asks of
+// the game is answered here; an answer that is not MSM2's is [ours].
+//  - The anim graph: the bot's (the class request, the instance image, the clip's events as the entity config's times by hash, its time, rate, root travel between two
+//    times as the whole record, the frame's root block in the anim image at +0x538, the instance's pose). The hit pause: the bot's component.
+//  - The wall: the packet's copy of HeroWAMUser +0x68 {type, ground, body, point, normal, material} in the executor's behavior record (+0x388 .. +0x3a0), which is the
+//    hero's finder result, not the bot's own record (its writer is not read). The wall is the map: no wall actor, so the matrix is the identity (0xa019980).
+//  - [ours] 0x28c9600 (the engine's root-motion solve to a point, phase 0 of a standing bot): not ported. A straight step toward the point at the pace that brings the bot
+//    there at the clip's wall time (+0x1cc), the whole way once that time is near. The point is the state's own (the wall point pushed out along the normal by the clip's reach).
+//  - [ours] the contact sensor (0x2b7e610 .. 0x2b7ace0): the host's ray from the bot's pelvis against the wall's normal reversed (1 m): a hit is a kind-4 object with the hit as
+//    its point, in a body of the identity matrix, and a triangle that is that point; no hit is a kind-1 object (nothing to follow).
+//  - [ours] the tag instance state 0x28d7b40: the two kDirection values select different variants (0 then 1), so the state tests the bot's forward against the normal; the hit
+//    react component's directions (0x69cfd0) are kDirection South when the bot's forward is along the normal, else North (no Down / Up, no impact speed); its pose tags
+//    0x69cb80 are not set (the wall classes are keyed by kDirection alone for this bot).
+//  - [ours] the mover: Move (vf21) adds the step to the bot's place and turns it to the facing (upright), no collision; the mover manager's feet (0x3f8060, 0x350d2f0) do
+//    nothing; the move data bits, the WAMTarget's tags and the engine's messages do nothing; the WAMTarget's +0x108 gets the flag it asks for (kept in its image).
+//  - [ours] the end: the state does not leave phase 1 by itself in the takes (MSM2's state machine ends it: 1.2 .. 2.3 s after the last hit or at the next hit). Here the
+//    reaction ends with its clip (the instance's end) or phase 4, and GTA's ragdoll takes the bot with no velocity.
+struct HostEnemies::WallFlopState final : msm2::bot::WallFlopEnv {
+    HostEnemies& o;
+    Bot& b;
+    const EnemyHero& hero;
+    World* w;
+    Bot::WallFlop& h;
+    float dt;
+    uint8_t inst[0x410] = {};
+    uint32_t cls = 0, instanceCalls = 0;
+    WallFlopState(HostEnemies& host, Bot& bot, const EnemyHero& hr, World* world, float frameDt) : o(host), b(bot), hero(hr), w(world), h(*bot.wallFlop), dt(frameDt) {
+        std::memcpy(h.xf, &b.world, 0x40);
+        const float one[3] = {1.0f, 1.0f, 1.0f};
+        std::memcpy(h.xf + 0x70, one, sizeof one);
+        const msm2::pose::Root r = b.graph.frameRoot();
+        std::memcpy(h.anim + 0x538 + 4, &r.q, 16), std::memcpy(h.anim + 0x538 + 0x14, &r.t, 12);
+        if (current()) h.handles[0] = current()->handle;
+    }
+    const ag::Instance* current() const { return b.graph.current(); }
+    void Note(uint32_t, uint32_t) override {}
+    const uint8_t* Actor(uint32_t) override { return nullptr; }
+    const uint8_t* DefaultMatrix() override { return h.identity; }
+    int32_t Request(uint32_t c) override {
+        if (!o.anim_.data->classes.count(c)) return 0;
+        b.graph.request(c, -1.0f);
+        b.graph.advance(0.0f);
+        cls = c;
+        h.handles[0] = current()->handle;
+        return int32_t(current()->handle);
+    }
+    uint8_t* Instance(int32_t handle) override {
+        const ag::Instance* in = current();
+        if (!in || handle <= 0 || in->handle != uint32_t(handle)) return nullptr;
+        std::memset(inst, 0, sizeof inst);
+        const uint8_t* tags = h.tagObject;
+        std::memcpy(inst + 0x50, &tags, 8);
+        std::memcpy(inst + 0x3f4, &in->phase, 4), std::memcpy(inst + 0x400, &in->duration, 4);
+        return inst;
+    }
+    void InstanceTag(const uint8_t*, uint32_t, uint32_t) override {}
+    uint32_t InstanceState(const uint8_t*) override { return instanceCalls++ & 1; }
+    void AnimApply(int32_t) override {}
+    const uint8_t* HitReact() override { return h.hitReact; }
+    void HitReactSet(const uint8_t*, uint32_t) override {}
+    void HitReactNormal(const uint8_t*, const float n[3]) override {
+        const float dot = (b.world.r[2].y * n[1] + b.world.r[2].x * n[0]) + b.world.r[2].z * n[2];
+        b.graph.graph().SetTag(0x04548da6, dot > 0.0f ? 0xa97bead5u : 0x3444af63u);  // kDirection South / North (hit_react_tags.h)
+    }
+    const uint8_t* HitReactSlot(const uint8_t*) override {
+        std::memcpy(h.slot + 0x298, &b.packet.damager, 4), std::memcpy(h.slot + 0x1cc, &b.packet.damageHash, 4);
+        return h.slot;
+    }
+    uint8_t* Target(bool) override { return h.target; }
+    void TargetTags(const uint8_t*) override {}
+    void SetTag(uint32_t group, uint32_t value) override { b.graph.graph().SetTag(group, value); }
+    void TargetFlag(uint32_t flag) override {
+        uint32_t v = DefGet<uint32_t>(h.target, 0x108) | flag;
+        std::memcpy(h.target + 0x108, &v, 4);
+    }
+    // The exe's request (0x28ce180 in OnEnter) makes its instance at the graph's next update, so at the start 0x28cc1a0 finds none yet: the start requests the class again
+    // and puts the clip at its impact event (the takes' first carry Update is at 0.35 s).
+    bool ClassPlaying(uint32_t) override { return false; }
+    bool RequestClass(uint8_t* st, uint32_t c) override {
+        const int32_t handle = Request(c);
+        if (!handle) return false;
+        std::memcpy(st + 0x60, &handle, 4);
+        return true;
+    }
+    void ConfigBegin(const uint8_t*, const uint8_t*) override {}
+    float ConfigFloat(uint32_t hash) override { return current() ? b.graph.eventTime(*current(), hash) : -1.0f; }
+    void SetClipTime(float t) override { b.graph.graph().SetLayerTime(0, t); }
+    float LayerTime() override { return current() ? current()->Time() : 0.0f; }
+    float ActorDt() override { return dt; }
+    static void Pairs(const msm2::pose::RootBlock& r, uint8_t* block, int pairs) {
+        static const size_t kQ[4] = {4, 0x24, 0x40, 0x5c}, kT[4] = {0x14, 0x34, 0x50, 0x6c};
+        for (int i = 0; i < pairs; ++i) std::memcpy(block + kQ[i], &r.pair[i].q, 16), std::memcpy(block + kT[i], &r.pair[i].t, 12);
+    }
+    void RootTravel(float from, float to, uint8_t block[0x78]) override {
+        std::memset(block, 0, 0x78);
+        const float one = 1.0f;
+        for (size_t q : {size_t(0x30), size_t(0x4c), size_t(0x68)}) std::memcpy(block + q, &one, 4);
+        if (current()) Pairs(b.graph.graph().RootMotionBlock(*current(), from, to, o.anim_.clips), block, 4);
+    }
+    void SetRate(float rate) override { b.graph.graph().SetRate(rate, 0); }
+    float Clock(uint8_t) override { return float(o.now_); }
+    float InstanceB() override { return current() ? current()->rate : 1.0f; }
+    void RootSolve(const float p[6], uint16_t, float out[3]) override {
+        const float left = std::fmax(p[5] - LayerTime(), dt), k = std::fmin(1.0f, dt / left);
+        out[0] = (p[0] - b.world.r[3].x) * k, out[1] = (p[1] - b.world.r[3].y) * k, out[2] = (p[2] - b.world.r[3].z) * k;
+    }
+    void Move(const float step[3], const float facing[3], float, bool) override {
+        Mat4 m = b.world;
+        m.r[2] = {facing[0], facing[1], facing[2], 0.0f};
+        b.world = Upright(m);
+        SetPos(b.world, Pos(b.world) + Vec3{step[0], step[1], step[2]});
+    }
+    void BaseMove(uint8_t*, float) override { SetPos(b.world, RootStep(b.world, b.graph.frameRoot())); }
+    bool ClipOver(uint8_t*, bool, uint32_t) override { return !current() || current()->phase >= 1.0f; }
+    void AnimPose(uint8_t pose[0x40]) override {
+        std::memset(pose, 0, 0x40);
+        const float one = 1.0f;
+        std::memcpy(pose + 0x10, &one, 4), std::memcpy(pose + 0x30, &one, 4);
+        if (current()) Pairs(b.graph.graph().RootMotionBlock(*current(), 0.0f, current()->Time(), o.anim_.clips), pose, 2);
+    }
+    void FeetBlend(float, const float[3], float, float, float) override {}
+    void ProbeFeet(const float[3], bool, float, bool) override {}
+    bool Paused() override { return msm2::hitpause::IsPaused(b.pause) || b.queuedShare > 0.0f || b.awaitShare; }
+    void MoveDataSet(uint32_t) override {}
+    void MoveDataClear(uint32_t) override {}
+    void ContactFree(const uint8_t*) override {}
+    uint64_t ContactBody(const uint8_t*) override { return 1; }
+    uint8_t* ContactCreate(uint32_t, uint64_t, const float pos[3], float radius, uint16_t, uint16_t) override {
+        std::memset(h.contact, 0, sizeof h.contact);
+        const Vec3 from{pos[0], pos[1] + kStandingPelvis, pos[2]}, to = from - h.normal * (radius + 0.3f);
+        RayHit hit{};
+        const uint16_t kind = w && w->ray(from, to, hit) ? 4 : 1;
+        std::memcpy(h.contact + 8, &kind, 2);
+        if (kind == 4) {
+            const uint64_t body = 1;
+            std::memcpy(h.contact + 0x3c, &body, 8);
+            std::memcpy(h.contact + 0x50, &hit.pos, 12);
+        }
+        return h.contact;
+    }
+    const uint8_t* ContactMatrix(uint64_t) override { return h.identity; }
+    bool ContactTriangle(const uint8_t* record, float v1[3], float v2[3], float v3[3]) override {
+        std::memcpy(v1, record + 0x14, 12), std::memcpy(v2, record + 0x14, 12), std::memcpy(v3, record + 0x14, 12);
+        return true;
+    }
+};
+
+// The wall combo's reaction: BotStateWallFlop's params from the ported executor 0x4b9ab0 (msm2::bot::WallFlopNode) on the behavior's wall record built from the packet's copy
+// of HeroWAMUser +0x68 ({u32 type, ground, body, point at +0xc, normal at +0x18, material}; [ours]: the hero's finder result stands for the bot's own record, +0x38c and
+// +0x3ac zero), then the state's entry. The executor's engine calls (the behavior's phase, 0x4b1810, 0x4b25a0, 0x4b1350, 0x4aecf0) are not hosted; the hit react config
+// (node +0xa0, none of the hunter's wall flops?) is zeros.
+bool HostEnemies::wallFlopReact(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero) {
+    uint8_t place[0x28];
+    if (!b.packet.ReadCustom(msm2::melee::kCdUser68, place, sizeof place)) return false;
+    struct Env final : msm2::bot::WallFlopNodeEnv {
+        const Bot& b;
+        uint8_t config[0x100] = {}, move[0xd8] = {}, noClass[0x28] = {};
+        uint8_t params[msm2::bot::kWallFlopParamsSize] = {};
+        explicit Env(const Bot& bot) : b(bot) {
+            if (b.move) {
+                std::memcpy(move, b.move, sizeof move);
+                if (!DefGet<const uint8_t*>(move, 0x98)) {
+                    const uint8_t* none = noClass;
+                    std::memcpy(move + 0x98, &none, 8);
+                }
+            }
+        }
+        void ParamsInit(uint8_t* p) override { msm2::bot::WallFlopParamsInit(p); }
+        const uint8_t* HitReactConfig() override { return config; }
+        uint64_t Handle(uint32_t handle) override { return handle; }
+        const uint8_t* Move(uint32_t) override { return b.move ? move : nullptr; }
+        void SetState(const uint8_t* p) override { std::memcpy(params, p, sizeof params); }
+        void Phase(uint8_t) override {}
+        void Started(const uint8_t*, uint32_t) override {}
+        void Held(uint8_t) override {}
+        void Settled() override {}
+        void WallReaction(const uint8_t*) override {}
+    } env(b);
+    uint8_t slot[0x2e8] = {};
+    std::memcpy(slot + 0x1cc, &b.packet.damageHash, 4);
+    std::memcpy(slot + 0x298, &b.packet.damager, 4);
+    const uint32_t moveHandle = b.move ? 1u : 0u;
+    std::memcpy(slot + 0x29c, &moveHandle, 4);
+    std::memset(b.behavior + 0x388, 0, 0x40);
+    const uint32_t type = DefGet<uint32_t>(place, 0);
+    std::memcpy(b.behavior + 0x388, &type, 4);
+    std::memcpy(b.behavior + 0x390, place + 8, 4);
+    std::memcpy(b.behavior + 0x394, place + 0xc, 12);
+    std::memcpy(b.behavior + 0x3a0, place + 0x18, 12);
+    // The node's ReactDriverName is empty (the class is the move's own): the snapshot stores the crc of an empty string there, 0xedb88320, where the exe's is 0.
+    uint8_t def[0x100];
+    std::memcpy(def, node.def, sizeof def);
+    if (DefGet<uint32_t>(def, 0x88) == 0) std::memset(def + 0x8c, 0, 4);
+    if (!msm2::bot::WallFlopNode(b.behavior, slot, 0, def, env)) return false;
+    ++wallFlops_;
+    b.hitReact.reset();
+    b.death.reset();
+    b.joined = false;
+    b.driven = b.rooted = false;
+    b.pinned = false;
+    b.flung = false;
+    b.ragdollDue = false;
+    b.airborne = false;
+    b.wallFlop = std::make_unique<Bot::WallFlop>();
+    Bot::WallFlop& h = *b.wallFlop;
+    const Vec3 n{DefGet<float>(place, 0x18), 0.0f, DefGet<float>(place, 0x20)};
+    const float l = std::sqrt(n.x * n.x + n.z * n.z);
+    h.normal = l > 1e-4f ? Vec3{n.x / l, 0.0f, n.z / l} : Vec3{0.0f, 0.0f, 1.0f};
+    for (int i = 0; i < 4; ++i) {
+        const float one = 1.0f;
+        std::memcpy(h.identity + 20 * i, &one, 4);
+    }
+    const uint8_t* actor = h.actor;
+    const uint8_t* xf = h.xf;
+    std::memcpy(h.actor, &xf, 8);
+    const uint32_t id = uint32_t(b.ped) & 0xfffffu;
+    std::memcpy(h.actor + 0xc, &id, 4);
+    const uint8_t *anim = h.anim, *manager = h.manager, *mover = h.mover, *physics = h.physics, *handles = reinterpret_cast<const uint8_t*>(h.handles);
+    std::memcpy(h.cache + 0x50, &anim, 8), std::memcpy(h.cache + 0x98, &manager, 8), std::memcpy(h.cache + 0xf8, &mover, 8), std::memcpy(h.cache + 0x108, &physics, 8);
+    std::memcpy(h.anim + 0x150, &handles, 8);
+    const uint8_t* cache = h.cache;
+    std::memcpy(h.st + msm2::bot::kWsActor, &actor, 8), std::memcpy(h.st + msm2::bot::kWsCache, &cache, 8);
+    WallFlopState state(*this, b, hero, world_, 1.0f / 60.0f);
+    msm2::bot::WallFlopEnter(h.st, env.params, state);
+    ++picks_[node.cls];
+    const uint32_t cls = DefGet<uint32_t>(env.params, msm2::bot::kWfClass);
+    b.clips = {{cls, -1.0f}};
+    b.clipIdx = 0;
+    b.clipT = 0.0f;
+    b.endRagdoll = true;
+    b.phase = Bot::Phase::HitReact;
+    return true;
+}
+
 // The bot enters BotStateKnockUp with the params its executor (startReaction) or the generic air react (genericReact) built.
 void HostEnemies::knockUpEnter(Bot& b, const EnemyHero& hero, const uint8_t* params) {
     b.knockUp = std::make_unique<Bot::KnockUp>();
     b.death.reset();
     b.hitReact.reset();
+    b.wallFlop.reset();
     b.joined = false;
     b.driven = b.rooted = false;
     b.pinned = false;
@@ -901,6 +1151,8 @@ void HostEnemies::startReaction(Bot& b, const msm2::wam::GraphNode& node, const 
             b.clips = {{b.guestClass, -1.0f}};
             b.death.reset();
             b.hitReact.reset();
+            b.wallFlop.reset();
+    b.wallFlop.reset();
             b.clipIdx = 0;
             b.clipT = 0.0f;
             b.endRagdoll = true;
@@ -925,6 +1177,7 @@ constexpr uint32_t C(const char* s) { return msm2::wam::Crc32Name(s); }
 // holds the baked Stunned class. A driver the bake lacks throws (ClassHash / BakedClips).
 void HostEnemies::startClipReaction(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero) {
     if (node.cls == C("BotReactKnockbackNodeDef") && knockbackReact(b, node, hero)) return;
+    if (node.cls == C("BotReactMeleeWallFlopNodeDef") && wallFlopReact(b, node, hero)) return;
     const ag::Data& d = *anim_.data;
     const uint8_t* def = node.def;
     struct Kind {
@@ -967,6 +1220,7 @@ void HostEnemies::startClipReaction(Bot& b, const msm2::wam::GraphNode& node, co
     b.clips.clear();
     b.death.reset();
     b.hitReact.reset();
+    b.wallFlop.reset();
     for (size_t i = 0; i < 3; ++i) {
         if (!k->drivers[i]) continue;
         const std::string name = DefString(def, k->drivers[i]);
@@ -1405,6 +1659,7 @@ bool HostEnemies::genericReact(Bot& b, const EnemyHero& hero, const msm2::bot::R
     b.driven = b.rooted = false;
     b.death.reset();
     b.hitReact.reset();
+    b.wallFlop.reset();
     b.pinned = false;
     b.flung = false;
     b.ragdollDue = false;
@@ -1471,6 +1726,7 @@ void HostEnemies::webWall(int ped, const uint8_t* request) {
     b->move = nullptr;
     b->clips.clear();
     b->hitReact.reset();
+    b->wallFlop.reset();
     b->endRagdoll = false;
     b->pinned = true;
     b->phase = Bot::Phase::HitReact;
@@ -1579,6 +1835,7 @@ bool HostEnemies::webTense(int ped, const Vec3& shooter) {
     b.clips.clear();
     b.death.reset();
     b.hitReact.reset();
+    b.wallFlop.reset();
     b.endRagdoll = b.flung = b.pinned = false;
     b.phase = Bot::Phase::Tense;
     return true;
@@ -2329,6 +2586,27 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                         b.death->local, [](void* bot) { return static_cast<Bot*>(bot)->graph.eventTime(*static_cast<Bot*>(bot)->graph.current(), C("AnimRagdollEvent")); }, &b);
                     DeathGate gate(b);
                     b.ragdollDue = msm2::bot::DeathLocalGate(b.death->local, gate);
+                } else if (b.wallFlop) {
+                    // BotStateWallFlop: the ported Update carries the bot to the wall, holds it on the wall and settles it (a paused bot waits); the reaction ends with
+                    // the state's phase 4 or its clip, and GTA's ragdoll takes the bot where it hangs.
+                    if (!held) {
+                        WallFlopState state(*this, b, hero, &w, dt);
+                        msm2::bot::WallFlopUpdate(b.wallFlop->st, dt, state);
+                        // [ours] The state goes from phase 0 to phase 1 when the clip has reached its wall time (+0x1cc): in the six takes the last carry Update's clip time
+                        // (+0x1c8) is that time to within a frame and no Update changes the phase itself; what sets it is not found. (The value's set 0x3676910: the value
+                        // before, flag bit 0, the time.)
+                        uint8_t* st = b.wallFlop->st;
+                        if (int8_t(st[0x78]) == 0 && DefGet<float>(st, 0x1c8) >= DefGet<float>(st, 0x1cc)) {
+                            const float at = float(now_);
+                            st[0x79] = 0, st[0x7a] |= 1, st[0x78] = 1;
+                            std::memcpy(st + 0x7c, &at, 4);
+                        }
+                    }
+                    if (int8_t(b.wallFlop->st[0x78]) >= 4 || in->phase >= 1.0f) {
+                        b.vel = {};
+                        b.phase = Bot::Phase::Ragdoll;
+                    }
+                    break;
                 } else if (b.hitReact) {
                     // BotStateHitReactGame: the ported Update moves the bot (a paused bot by nothing), vf12 watches the clip's events, vf7 says when it is over
                     // (the ped goes back to GTA's AI standing).

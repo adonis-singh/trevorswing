@@ -44,6 +44,7 @@ struct PedWorld final : World {
         bool taken = false, released = false;
         bool ragdolled = false;  // the last releasePed handed it to GTA's ragdoll, with releaseVel
         Vec3 releaseVel{};
+        std::map<int, Mat4> placedAt;  // every placePed by the run's frame
         bool dead = false;    // GTA's death (pedDead)
         bool doomed = false;  // hit under the one-hit rule while the host drives it: dead to MSM2 (peds()), GTA's death at the hand-back (GtaWorld::hitPed / releasePed)
         int carryTakes = 0, carryThrows = 0;
@@ -135,6 +136,7 @@ struct PedWorld final : World {
         const Mat4& was = ped.at(p).m;
         if (std::fabs(was.r[3].x - m.r[3].x) + std::fabs(was.r[3].y - m.r[3].y) + std::fabs(was.r[3].z - m.r[3].z) > 1e-3f) ped.at(p).movedAt = now;
         ped.at(p).m = m;
+        ped.at(p).placedAt[now] = m;
     }
     Ped loader;  // HostEnemies loads its clips through ped 0's sink
     std::unique_ptr<ClipSink> pedClips(int p) override { return std::make_unique<Sink>(p ? ped.at(p) : loader); }

@@ -151,6 +151,7 @@ public:
     struct DeathGate;
     struct KnockUpState;
     struct HitReactState;
+    struct WallFlopState;
     struct Preview;
 
 private:
@@ -181,6 +182,9 @@ private:
     void hitReactEnter(Bot& b, const EnemyHero& hero, const uint8_t* params);
     // A BotReactKnockbackNodeDef (the hit react config's AR_Knockback: React_ImpactWeb, Distance 1.5, ...) starts that state; its executor 0x4b93b0 is not ported: [ours] params.
     bool knockbackReact(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero);
+    // A BotReactMeleeWallFlopNodeDef (the wall combo's reaction) starts BotStateWallFlop (msm2/bot_react.h, ported) from the executor 0x4b9ab0 on the wall the hero's move
+    // was aimed at (the packet's copy of HeroWAMUser +0x68). False: no wall in the packet (the stand-in's ragdoll throw).
+    bool wallFlopReact(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero);
     bool groundBelow(const Bot& b, float* height) const;
     float heightOff(const Bot& b) const;
     AirCombatHost* airCombat_ = nullptr;  // setAirCombat
@@ -197,6 +201,7 @@ private:
     std::map<uint32_t, int> picks_;  // the react nodes started, by class (status)
     int starts_ = 0, joins_ = 0, misses_ = 0, unreacted_ = 0, ragdolls_ = 0;  // unreacted: joins the react graph picked nothing for
     int deathAnims_ = 0;  // death animations started (deathAnim)
+    int wallFlops_ = 0;   // BotStateWallFlop entered (wallFlopReact)
     int genericGround_ = 0, genericAir_ = 0;  // generic hit reacts started (genericReact)
     // The baked enemy dictionaries are streamed in (requested every frame from the first until all are loaded).
     bool dictsLoaded_ = false;
