@@ -83,3 +83,7 @@ target_link_libraries(combat_selection_oracle PRIVATE swingoracle)
 # Oracle: the combat mover's source list filler 0x9972e0 / 0x992490 (FillSources, AddSource) against the exe's on actors built by the test.
 difftest(combat_camera_sources_oracle combat_camera_sources_oracle.cpp)
 target_link_libraries(combat_camera_sources_oracle PRIVATE swingoracle)
+# The combat mover's start: its constructor 0x991a30, init 0x98f8c0, enter 0x990180 and frame start 0x9906a0 (port/camera/combat_enter.cpp,
+# docs/re/combat-camera.md section 7d) from Spider-Man2.exe vs the port (needs the game files).
+difftest(combat_enter_oracle combat_enter_oracle.cpp)
+target_link_libraries(combat_enter_oracle PRIVATE swingoracle)
