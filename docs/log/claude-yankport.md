@@ -1290,3 +1290,21 @@ This round stops after item 2: items 3 (the generic hit reacts of a living bot) 
 3. The ender's launch (above). The FlyBack executor's params for a node without ModifyDirectionData.
 4. The take; with it the hero's pause order and the anchor on an unsynced kill.
 5. Nothing ran in a game.
+
+## Lead review of round fifteen, merged (2026-10-13 05:50)
+
+Rebased on main b42405bb6, whole tree built; 18 tests pass (bot_start_oracle, bot_death_oracle, webthrow_host 52
+checks, enemy_host and the host tests round them, swingkick_host_testset). A mutant of mine in the ported start (the
+follow-up test made "and", the node's own class taken without its +0xb8 test): bot_start_oracle fails.
+The take: dev/kill-1 (kill.spec loaded as written, 60 fps with the hooks, 3757 record frames, video; plan x@1.2*40,
+the step at record frame 3426, video 10.38 s). Not read yet.
+Live (GTA booted 04:58, this build), no fatal:
+- y15-four (four X 0.5 s apart on four peds): melee_synced 225 frames; the peds dead at 0.42, 1.10, 1.69 and 2.54 s.
+  Sheet of 20 frames looked at: kick, punch, kick, then the ender's flying kick carries the fourth ped up and it
+  comes down beside Trevor; it is not flung across the plaza (the worker's 51.9 m/s toward the hero was the offline
+  rig's anchor; live it lands at his feet, which is not MSM2's fly back either).
+- y15-tap (Y tap, 7 m): web_line_fire 26, web_rush_to_melee 18, melee_synced 98, dead at 0.85 s (the guest class is
+  the node's own now).
+- y15-launch (X held): melee_synced 110, dead at 1.76 s.
+The worker's context is spent: items 3 and 4 of the brief (the generic hit reacts of a living bot kept out of a
+synced reaction, BotStateKnockback's motion) and the ender's fly back go to a fresh worker on this branch.
