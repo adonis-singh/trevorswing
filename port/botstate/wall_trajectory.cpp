@@ -191,7 +191,7 @@ const uint8_t* TrajectoryQuery(uint8_t* c, uint32_t mask, bool webbedKind, float
   const uint8_t* const feature = c + kFeature;
   if (mask & 0x80) {
     // kind 7: block E's surface faces down (normal y at most -0.8)
-    if (c[kE + kValid] && !(-0.8f < F(c, kE + kNormal + 4)) && !EntityRefuses(c + kE, env) && !env.PointRefused(c + kE + kPoint)) {
+    if (c[kE + kValid] && F(c, kE + kNormal + 4) <= -0.8f && !EntityRefuses(c + kE, env) && !env.PointRefused(c + kE + kPoint)) {
       const bool ok = TrajectoryInTime(c, F(c, kE + kFraction), F(c, 0x6dc), F(c, 0x6cc), env);
       TrajectoryWriteFeature(c, c + kE, 7, 0.0f, env);
       Put<float>(c, kFeature + 0xc, 0.0f);
@@ -252,7 +252,7 @@ const uint8_t* TrajectoryQuery(uint8_t* c, uint32_t mask, bool webbedKind, float
       const float need = F(c, 0x704);
       if (top > need && over > need) {
         const bool ok = TrajectoryInTime(c, F(c, kC + kFraction), F(c, 0x6d4), F(c, 0x6cc), env);
-        TrajectoryWriteFeature(c, c + kC, over >= 2.0f ? 2 : 1, 0.0f, env);  // 0x52f9598
+        TrajectoryWriteFeature(c, c + kC, over >= 2.0f ? 2 : 1, 0.0f, env);
         Put<Vec3>(c, kFeature + 0xc, n);
         return ok ? feature : nullptr;
       }
