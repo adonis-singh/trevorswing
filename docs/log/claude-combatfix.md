@@ -1212,3 +1212,106 @@ never compiled, no oracle).
   at frames 3721, 4177, 5054, 5461, 5919, 6622, 6874, 7888, 9093, 9556, 10405, 10880.
 - Live fact for item 2: the rig's "hero 0.18 m above the floor after a launcher" does not show in the game (c6-launch: Trevor's root
   z 30.682 before, 30.692 after).
+
+## Round eight (Sonnet): the air combat helper (2026-10-13)
+
+Ported, oracled, replayed on dev/aircombat-1 and given a config reader. Nothing hosted (the next round). Marks: [run] a test run here, [read] read in the
+disassembly. Commits on claude-combatfix: 6f5c764a2 (port + oracle), fed4a9364 (config reader), 20b104b07 (replay), 72a1f4f11 (install replay),
+94b90ee4a (unread-field check). `air_combat_motion.cpp` was not changed (no oracle showed it wrong).
+
+### What is ported (port/include/msm2/air_combat_helper.h, port/state/air_combat_helper.cpp) [read]
+The helper is its 0x90-byte image (offsets in the header) plus an `AirCombatHelperEnv` for the engine's callees. Config entries are structs
+(`AirCombatMoveEntry` = AirCombatMoveMotionEntry 0x90 bytes, `AirCombatCountEntry`, `AirCombatConfig`).
+| exe | port | what |
+|---|---|---|
+| 0x1052b40 | AirCombatBuildParams + AirCombatSet | params (all zero but: +0 helper+0x1c, +4 owner, +0x78 -1.0, +0x80 **-1e30** (0x52fb464; the update takes |.|)); with an entry: flags with bit 2 dropped when the entry's +0x19 is clear, B (bit 0, held +0x4d with bit 3), A (bit 1), +0x80 = max(-F154(hero), entry+0x2c), end phase (+0x84 1, +0x88 hold, +0x8c blend) unless bit 4 or entry+0x38 clear, cushion = the entry's unless its type slot (+0x80 -> +8) is the Base class, then the config's default (+0x58), C (bit 2) from the count entry. Set: only above helper+0x78 > 0; old component removed, new one added (handle to +0x50), copied (flags 1) to a target that has the character component 0xad6ec60 |
+| 0x1052f30 | AirCombatPick | override list first (helper+0x58's object, 0xfe1060), then the config's MoveMotionData: enabled (+0x18), (+0x1c < 0 or >= hit count), (+0x20 < 0 or <= hit count), not (helper flag bit 2 and entry +0x24), then the matcher. Index to the slot (-1 none; between the lists too; nothing written without a config) |
+| 0x1052a90 | AirCombatRecordMatcher | the WAM kind (0x5cee4230) through the record (0xfbd800); other kinds never match. The Named kind's closure 0x1052af0 (0xe04e6c2f, used by 0x1053100) is NOT ported (0x1053100 leaves its r8 / index slot unset) |
+| 0x1053210 | AirCombatTargetFlag | bit 29 of the target's component 0xb2173d0 +0x108 or +0x10c |
+| 0x10533b0 | AirCombatHit | hold bit (helper flag 0 -> +0x5c record, +0x60 -1), +0x64 target, flag bit 2 from 0x1053210, pick (+0x70), count entry (+0x74), builder with flags 7 (3 when the byte is 0 and record +0xd0 bit 0) |
+| 0x1053560 | AirCombatEnterA | (owner, byte): only with flag bit 0, a record and [rec+0x90]+0x1f2 == 0; builder with target 0 and flags (byte << 4) + 6 |
+| 0x10536a0 | AirCombatEnterB | (record): bit 0, +0x5c, +0x60 -1, +0x64 = rec+0x60 if rec+0x68 > 0, flag bit 2, then (no target and [rec+0x90]+0x451 == 0): +0x7c++ and +0x80 = config+0x34, else +0x7c = 0; pick without a slot; 0x1053dd0(entry's +0x28, or 1) |
+| 0x1053dd0 | AirCombatAddMoves | n to +0x68 and +0x6c, each clamped at 0; with flag bit 2 and the config's +0x30 (ResetMoveCountForFlyers): +0x6c += n, +0x68 = 0 |
+| 0x10537b0 | AirCombatExit | flag bits 0 and 2 off, +0x64 and +0x5c 0, 0xfaac80 on the component, +0x68..+0x6f and +0x7c..+0x83 zeroed unless 0 > [[owner+0xf8]+0x6dc] |
+| 0x1053150 | AirCombatStep | the component's +0xd8 (0 without) |
+| 0x1053990 | AirCombatReleaseB | with flag bit 0: 0xfaaca0 on the hero's component and the target's |
+The count entry walk (hit and enter A): the first of MoveCountData whose MaxHitCount >= the hit count (signed), or the last (`AirCombatCountIndex`).
+**Not ported:** 0x1053a10 (the second builder: **not reached in the take**, hac_set2 has 0 calls; 8 callers in other states: 0x11cd700, 0x12279f0, 0x122b400,
+0x1230160, 0x127ea20, 0x129b9d0, 0x129e8e0, 0x12b17c0; only its first 20 lines were read before and now ~50, it loops over a list with 0x1ee3010 and builds
+a params image at rbp-0x69 with other flags), 0x1053810 (the dodge states' Cache228 call), 0x1053100 (above). 0x1053990 is not reached in the take either
+(hac_3990: 0 calls); it is ported from the disassembly and checked by the oracle only.
+
+### The config (port/assets/air_combat_config.cpp, msm2/air_combat_config.h) [read, run]
+`LoadAirCombatConfig(archives)` reads configs/hero/hero_air_combat.config through assets::ConfigNode; `AirCombatConfigUnread(content)` lists fields it does not
+look at (editor strings and the WAM selectors excepted). The header is in port/include/msm2 like the other readers' (the brief said port/assets).
+Reflection (re/reflect.py) gives the members; the defaults are the classes' vf10 [read]: AirCombatMoveMotionEntry 0x1ee38f0 (Enabled 1, ApplyMoveCountMotion 1,
++0x1c = +0x20 = -1, IgnoreVsFlyers 0, MoveCount 1, MaxFallSpeed -1000, its FallStateOverride 0x1ee3a20: Apply **1**, MaxDuration 0, BlendOutDuration 0.5),
+HeightEaseIn / Out 0x1ee3810 / 0x1ee3840 (Enabled 1, Height 0, TimeToHeight 0.5), Gravity 0x1ee37b0 (Enabled 1, rest 0), GroundCushionSimple 0x1ee3770
+(1.5, 1.0), MoveCountEntry 0x1ee3880 (MaxHitCount 0), HeroAirCombatConfig 0x1ee3a50 (+0x30 ResetMoveCountForFlyers 0, +0x34 2.0). An absent GroundCushionData is
+the slot's default type, the Base class (the take's entry dump: +0x80 -> hash 0x6b5f93c6), so it takes the config's default cushion, itself a Base object:
+no ramp. Type hashes are NameHash of the "Type" strings (equal to re/hashname.py's in the test). The reflection names MinMoveCount (+0x1c) and MaxMoveCount
+(+0x20) behave the other way round in 0x1052f30 (+0x1c is the upper bound); the install holds neither key, so the names are unverified.
+
+### Tests [run]
+- **state_air_combat_helper_oracle**: 1,000,000 cases, 41,366,180 checks, 0 mismatches (the 10 functions on random images, random configs built as the port's structs and
+  as the exe's memory, stubs for the engine callees with call logs: the logs, the helper image, the params handed to 0x28a42c0 (all but the stack padding
+  0x2a, 0x2b, 0x4e, 0x4f, 0x72, 0x73, 0x7d..0x7f, 0x85..0x87), the pick's index and entry, the step and the flag). Thresholds drawn often: hit count at 0, 1,
+  INT32_MAX / MIN and each entry's two counts and each count entry's MaxHitCount (value, +-1), the fall speed at -(hero's) and both float neighbours, 0 / -0 /
+  nextafter(0) for the mover's +0x6dc, counts to 0 and 1 and wrapping. Ran: builder 850,146 (650,890 with an entry, 333,292 copied to a target; B in use 162,453,
+  A 162,462, C 114,917; end phase 227,424), picks found 283,543 (24,007 in the override list). Stubs, not the exe: 0x107d240, 0xfe1060, 0x29bd7b0, 0x29ba570, 0x28a42c0,
+  0x28a8970, 0x29bd860 / 0x29bea20, 0xfbe2c0, 0xfbd800, 0xf2fd50, 0xfaa600, 0xfaac80, 0xfaaca0; the exe's own: 0xfaaa00, 0xfaa960, 0x1ee2fc0, 0x3098730 and the vf1 stub of the nodes.
+  Not covered: a null config in the builder / enter B / add moves (the exe dereferences it; the port too), the engines's handle tables.
+- **Mutants** in air_combat_helper.cpp: 34, each built, run on 200,000 cases and the output read (the first run's 3 survivors and 2 in the enter A became caught after the
+  oracle's held-hit handle fix): 31 caught (the oracle's first mismatch printed for each; e.g. count1c `>=` as `>` 182,024 mismatches, hero fall not negated 158,576,
+  default fall +1e30 170,149, enter A byte shift 4 as 3 5,476, flag bit 29 as 28 54,771). **3 survivors, all equivalent:** `hits > 0` as `>= 0` and `moves > 0` as `>= 0`
+  in 0x1053dd0 (a 0 either way), and the missing -1 write before the second list in the pick (overwritten by the found index or the final -1; only a memory observer in
+  between could see it).
+- **state_air_combat_helper_replay** on dev/aircombat-1: 178 checks, 0 mismatches. 6 hits, 3 enter A, 7 enter B, 14 exits, 7 stand-alone 0x1053dd0 (also inside enter B),
+  9 builder runs: the params built from the take's entry bytes and node dumps equal the hero's acm_init params bit for bit (9 of 9, padding masked), 6 copies to the
+  target, one component added per run; 55 hac_step answers equal the +0xd8 of the last acm_update of the component the helper's +0x50 names. Replay mutants (same 34, same
+  run): caught by the replay: exit zeroing only the hit count (3), max as min (5), hero fall not negated (5), end phase bit (3), held bit (2), default fall (4), enter A byte
+  shift (3), enter B counter (4), hit's -1 mark (3). The other 25 are invisible to the take (the oracle catches them): its picks have the defaults -1 / -1, no
+  flyer, no wrap.
+- **state_air_combat_config_replay** (same executable, `--install`; needs MSM2_DIR or ~/Games/MSM2): 519 checks, 0 mismatches. The config read from the install: 28 entries,
+  4 count entries, ResetMoveCountForFlyers 1, NoMeleeTargetMoveCountResetTime 2.0 (equal to the take's config object). For each window the entry is the install's at the
+  index the exe left in helper +0x70 (enter B: the first equal one), equal field by field to the take's dump of the exe's entry (MoveCount 1 and 2 entries, the Base
+  cushion type, the nodes' types and values, FallStateOverride defaults), the count entries visited equal to the install's, and the params built from the INSTALL's
+  entry and count entry (the count entry from the ported walk over the install's counts) equal acm_init, 9 of 9. 0 fields unread. Config mutants (key names and
+  defaults, 8 + 8 runs read): caught: curve Enabled default, MaxHitCount key, BlendOutDuration / MaxDuration swap, ResetMoveCountForFlyers, NoMeleeTarget time, MoveCount
+  key (the pick died), and by the unread-field check: InitialGravity, ApplyMoveCountMotion, MaxFallSpeed, MinDistanceToGround, Height, BlendOutDuration, Enabled keys.
+  Survivors: **a default the take does not use**: TimeToHeight 0.5, Simple cushion's 1.5 (the picked entries set their own), the key "MinMoveCount" (absent in the file).
+- Exact ctest runs on the final tree: state_air_combat_helper_oracle, state_air_combat_helper_replay, state_air_combat_config_replay, state_air_combat_motion_oracle
+  (1,000,000 cases, 25,000,000 checks), state_air_combat_motion_replay (770 checks): all Passed. Whole tree built.
+
+### What the take cannot tell
+- The hit record (0xfbe2c0's object) is not dumped: its +0xd0 bit 0 (flag 3 vs 7), +0x60 / +0x68, [+0x90]+0x1f2 / +0x451 are those the helper's output implies in the
+  replay; the WAM selector match (0xfbd800) is "the entry the exe picked"; entries before the picked one are placeholders, entries the exe did not pick are not dumped, so the
+  filters (+0x1c / +0x20 / +0x24) and the matcher order are checked for the picked entry only; the oracle checks them in general.
+- helper +0x58 (override list) is 0 in every call; +0x78 is 1 whenever the builder ran (what writes it is unknown).
+- 0x1053a10, 0x1053990, 0x1053810 and the Named closure are not in the take. Only 3 distinct builds: curve B with an entry (7927, 7954), no entry (zero curves), enter A
+  (zero curves with an end phase). Count entry 0 only ever (hit counts 0..2): MoveCountData[1..3]'s Gravity values are not exercised; the cushion Simple never.
+
+### Not sure of
+- The pad bytes of the params (the exe leaves its stack's): the port writes 0; the hero's component copies them (vf0 memcpy) but nothing reads them.
+- The Overrides path (who sets helper +0x58, "Temporarily add or replace MoveMotionData entries in the HeroAirCombatConfig", string at 0x5bd28b0, caller at 0x2588190) is in the port
+  and the oracle only.
+- Named moves' `key`: the reader uses NameHash(MoveName); the exe compares node +8 with a hash its caller passes (0x1053100); no Named entry in the take.
+
+### Hand-over for the hosting round
+Env mapping (the host's `AirCombatHelperEnv`): Config() = LoadAirCombatConfig once (assets); Record(handle) = the melee manager's move image (`MeleeManager::MoveOf`, 0xfbe2c0,
+melee_manager.h:212; fields +0x60 target handle, +0x68 count, +0xd0 flags, [+0x90]+0x1f2 / +0x451); WamMatches = 0xfbd800, already ported in port/bot/react_graph.cpp:51 (move, attack);
+HeroFallSpeed = 0xf2fd50 (the tracker component 0xb1f3990's +0x154, 50 without); TargetFlags = the WAMTarget's +0x108 / +0x10c (the host has `TargetWamFlag`, air.cpp ~2716);
+TargetHasCharacter = the ped has the character component 0xad6ec60; AddComponent = AirCombatMotionInit on a host-held 0xf0 image (handle = its +0x1c); CopyToTarget =
+AirCombatMotionParamsForTarget(hero comp, 1) then AirCombatMotionInit on the target's image; Remove / End / ReleaseB = AirCombatMotionEnd / ReleaseB / remove on the images
+by handle; ComponentStep = AirCombatMotionStep; MoverField6dc = the hero mover's +0x6dc. Every frame the system batch 0xfaa310 must call AirCombatMotionUpdate(comp, dt * the actor's
+rate, env) for each live image, before the states read their steps.
+Calls from the states (the port's envs already name them; all "not hosted" today):
+- HeroStateMeleeAirLocal's hit handler 0x1246980: `MeleeAirHitCalls::VerticalHit(move, target, f1c)` (state_melee_air.h:189) = `AirCombatHit(helper, move, target, f1c, 0, env)`;
+  host: gta/plugin/src/msm2host/air.cpp `AirDriver::meleeHit`, the `Calls::VerticalHit` stub (~3642).
+- The air melee processor's OnEnter: `Cache228Move(move, self)` (state_melee_air_enter.h:80) = `AirCombatEnterB(helper, move, env)`; `Cache228NoTarget(self, notTargetless)` (:81) =
+  `AirCombatEnterA(helper, self, notTargetless, env)`; host air.cpp ~2714. Order in the take: enter B (picks, 3dd0), then enter A (builder).
+- OnExit (processor, and HeroStateJumpOffTarget's): `AirCombatExit(helper, env)`; host air.cpp ~2140 (comment "[cache+0x228]'s 0x10537b0"), plus melee_synced / swingkick's `VerticalReset`.
+- vf56: `VerticalOffset(float*)` (state_melee_air.h:157/210) = `*dy = AirCombatStep(helper, env)`; `VerticalMode()` (air.cpp ~3583) = the image's +0x7c.
+- The helper image (0x90 bytes) needs +0x10 (hero actor), +0x1c (handle), +0x78 = 1 (the take's value), +0x70/+0x74/+0x80 start as the exe's constructor leaves them (+0x70 0x80000000, +0x74 -1, +0x80 0 in the take's first call; the constructor was not read).
+- The bot side: enemy.cpp `KnockUpState::AirCombatMotion()` (~line 419-434, the stand-in at 419) returns the bot's image (`AirCombatMotionBytes*`); it exists only after CopyToTarget.
+Check on the host: the ped and hero heights per frame through the three air hits against dev/jumptoair-1 (ped level at 2.579 m for 26 frames today; the take's bot 0.35 m down).
