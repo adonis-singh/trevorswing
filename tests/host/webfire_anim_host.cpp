@@ -73,9 +73,13 @@ void Scene(const char* const* argv, const char* name, int gap, int taps) {
     const Result r = Run(argv, w, sc);
     Check(!r.threw, std::string(name) + ": no exception (" + r.what + ")");
     if (std::getenv("WEBFIRE_TRACE"))
-        for (size_t f = 55; f < r.animFrames.size(); f += (f < 130 ? 1 : 6)) {
+        for (size_t f = 55; f < r.animFrames.size(); f += 1) {
             std::printf("      f%zu:", f);
             for (const Result::AnimFrame::Inst& in : r.animFrames[f].inst) std::printf(" [L%d %08x w%.2f ph%.2f rt%.2f fl%x]", in.layer, in.cls, in.weight, in.phase, in.rate, in.flags);
+            {
+                const Result::AnimFrame& a = r.animFrames[f];
+                std::printf(" | WR(%.4f %.4f %.4f) WL(%.4f %.4f %.4f)", a.wristR.x, a.wristR.y, a.wristR.z, a.wristL.x, a.wristL.y, a.wristL.z);
+            }
             std::printf("\n");
         }
     const std::vector<Play> plays = Plays(r);
