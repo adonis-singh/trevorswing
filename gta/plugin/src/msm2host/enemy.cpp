@@ -2270,7 +2270,7 @@ std::string HostEnemies::status() const {
     std::snprintf(head, sizeof head, "enemy_starts=%d enemy_joins=%d enemy_misses=%d enemy_unreacted=%d enemy_ragdolls=%d enemy_hero=%d/%.3f/%.3f/%.3f/0x%08X/%zu",
                   starts_, joins_, misses_, unreacted_, ragdolls_, int(hero_.attack), hero_.time, hero_.impact, hero_.release, hero_.guestClass,
                   hero_.guests.size());
-    std::string s = " enemy_deathanims=" + std::to_string(deathAnims_) + " enemy_generic=" + std::to_string(genericGround_) + "/" + std::to_string(genericAir_) + " enemy_picks=";
+    std::string s = " enemy_deathanims=" + std::to_string(deathAnims_) + " enemy_generic=" + std::to_string(genericGround_) + "/" + std::to_string(genericAir_) + " enemy_wallflops=" + std::to_string(wallFlops_) + " enemy_picks=";
     for (const auto& [cls, n] : picks_) {
         char buf[32];
         std::snprintf(buf, sizeof buf, "%08x:%d,", cls, n);
