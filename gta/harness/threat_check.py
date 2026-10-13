@@ -78,19 +78,31 @@ def main() -> None:
     shots, t0 = [], time.time()
     cursor = since
     presses = 0
+    press_at = release_at = None
+    shooting = None
+    # The presses are timed by the clock, not by sleeps: a screenshot's subprocess or a sleep in this loop made a press
+    # come up to 0.4 s late (f09-20261013-114627: B 0.87 s after a warning for --dodge-delay 0.45, after the bullet).
     while time.time() - t0 < a.seconds:
         lines, cursor = g.out_lines(cursor)
-        if a.dodge and any(l.startswith("0 evt threat ") and f" {a.dodge_at}" in l for l in lines):
-            time.sleep(a.dodge_delay)
+        now = time.time()
+        if a.dodge and press_at is None and any(l.startswith("0 evt threat ") and f" {a.dodge_at}" in l for l in lines):
+            press_at = now + a.dodge_delay
+        if press_at is not None and release_at is None and now >= press_at:
             g.send("pad buttons=B")
-            time.sleep(0.08)
-            g.send("pad off")
+            release_at = now + 0.08
             presses += 1
-        if time.time() - t0 >= 0.5 * len(shots):
+        if release_at is not None and now >= release_at:
+            g.send("pad off")
+            press_at = release_at = None
+        if shooting is not None and shooting.poll() is not None:
+            shooting = None
+        if shooting is None and press_at is None and now - t0 >= 0.5 * len(shots):
             f = out / f"threat_{len(shots):03d}.png"
-            subprocess.run([str(HARNESS / "gta.sh"), "shot", str(f)], check=False, capture_output=True)
+            shooting = subprocess.Popen([str(HARNESS / "gta.sh"), "shot", str(f)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             shots.append(f)
-        time.sleep(0.05)
+        time.sleep(0.005)
+    if shooting is not None:
+        shooting.wait(timeout=10)
     g.send("log off")
     cap.send_signal(signal.SIGINT)
     cap.wait(timeout=30)

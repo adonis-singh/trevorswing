@@ -1,5 +1,6 @@
 #include "host.h"
 
+#include <cstring>
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
@@ -194,9 +195,11 @@ constexpr float kFatalPause = 3.0f;
 // SET_PLAYER_CONTROL flags (eSetPlayerControlFlag): SPC_LEAVE_CAMERA_CONTROL_ON, SPC_ALLOW_PLAYER_DAMAGE,
 // SPC_DONT_STOP_OTHER_CARS_AROUND_PLAYER, SPC_PREVENT_EVERYBODY_BACKOFF, SPC_ALLOW_PAD_SHAKE.
 constexpr int kHostedControlFlags = 1 << 8 | 1 << 9 | 1 << 10 | 1 << 11 | 1 << 12;
-// He is Spider-Man (user, AGENTS.md "Phase 1 finishing scope": "way more than normal health"): GTA's health with ten
-// times a ped's pool (a ped has 100 above the 100 it dies at). Damage stays GTA's.
-constexpr int kPedMaxHealth = 200, kHeroMaxHealth = 100 + 10 * 100;
+// He is Spider-Man (user, AGENTS.md "Phase 1 finishing scope": "way more than normal health"): GTA's health with four
+// times a ped's pool (a ped has 100 above the 100 it dies at). Damage stays GTA's. It was ten times until gunmen fired
+// on MSM2's timing, one warned shot at a time (user, 2026-10-13: "don't make it too easy. since we have msm shooting
+// AI, maybe make health lower?"); four is the lead's pick: about 44 undodged pistol hits, 13 from a rifle.
+constexpr int kPedMaxHealth = 200, kHeroMaxHealth = 100 + 4 * 100;
 }  // namespace
 
 bool Host::covered(int p) const {
@@ -717,7 +720,7 @@ void Host::tick() {
             heroHitLog_.push_back({*hit, h, last_.out.state ? last_.out.state : "?"});
         }
     }
-    trav_->threat(threats_.frame(p, dt, last_.out.camera));
+    trav_->threat(threats_.frame(p, dt, last_.out.camera, last_.out.state && std::strstr(last_.out.state, "dodge")));
     Output o;
     try {
         GameMxcsr game;

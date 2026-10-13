@@ -100,7 +100,7 @@ void GtaThreats::end(int) {
     timeScale_ = 1.0f;
 }
 
-ThreatInput GtaThreats::frame(int self, float dt, const Mat4&) {
+ThreatInput GtaThreats::frame(int self, float dt, const Mat4&, bool heroDodging) {
     ThreatInput in;
     const GVec at = g(ENTITY::GET_ENTITY_COORDS(self, true));
     int arr[1024];
@@ -166,7 +166,11 @@ ThreatInput GtaThreats::frame(int self, float dt, const Mat4&) {
                 const bool los = ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(ped, self, 17);
                 const int cap = visible ? kMaxOnScreen[4] : kMaxOffScreen[4];
                 int& jobs = visible ? onScreenJobs : offScreenJobs;
-                if (a.wait <= 0 && offer_ <= 0 && los && jobs < cap) {
+                // OURS (the job timing is the host's stand-in for MSM2's ranged job manager): no job is offered while the hero is in a dodge, so a
+                // warning never starts where he cannot answer it; the offer waits for the dodge's end (the user, 2026-10-13: "do warnings not show
+                // up when its in mid dodge or smt?? improve this logic": the warning of f09-20261013-114627's shot at 5.95 s began 0.42 s before
+                // the dodge before it ended).
+                if (a.wait <= 0 && offer_ <= 0 && los && jobs < cap && !heroDodging) {
                     in.ops.push_back({ThreatOp::Kind::Register, ped, a.cls, true, -1.0f});
                     a.phase = Attacker::Phase::Aim;
                     a.registered = true;
