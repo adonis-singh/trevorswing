@@ -47,4 +47,26 @@ Offline tests: `handback_host` (the pause escalation: 3, 10, 30, 60 s, back to 3
 
 ## 3. The soak
 
-See "Soak results" below.
+`gta/harness/soak.py <out> --minutes M --segment S --seed N --places P [--shots] [--no-events]`: random pad script (freeplay_fuzz's moves plus RB web shots, Y+RB throws, R3, the phone, LB with the stick) for a segment, with 3-7 peds around (some armed, some set on Trevor), GTA's own traffic, and a second thread doing what a player does off the pad every 6-20 s: draw a pistol / holster, spawn a car and get in / out, die (health 0, GTA's Wasted and hospital respawn), teleport, ragdoll, wanted level. Logged per segment: every `fatal_handback` with frame and reason, the game process gone, frames over 100 ms (the plugin's per-frame log), the game's resident memory every 20 s, and the end check (alive, control on or MSM2 mode hosting him, upright, on foot; fists re-drawn if GTA kept a weapon in his hand).
+
+| run | place | game time | hand-backs | frames > 100 ms (worst frame) | rss MB start -> end | end |
+|---|---|---|---|---|---|---|
+| soak1 seed 11000 | plaza | 5.7 min | 0 | 0 (66 ms) | 8301 -> 8780 | controllable, but MSM2 mode did not come back: GTA kept a pistol in his hand (the harness' fists were not re-drawn: soak.py fixed) |
+| soak2 12000 | street (traffic) | 5.8 | 0 | 0 (66) | 8780 -> 9191 | alive, hosted (the check counted control=0 as failed: soak.py fixed) |
+| soak3 13000 | rooftop | 5.8 | 0 | 0 (66) | 8069 -> 8721 | ok |
+| soak4 14000 | Vespucci beach and sea | 5.8 | 0 | 0 (66) | 7941 -> 9058 | ok (contact sheet below) |
+| soak5 15000 | plaza, pad only (no events) | 5.5 | 0 | 0 (66) | 7373 -> 9078 | ok |
+| soak6 16000 | freeway (traffic) | 4.5 | **1,420** | 0 (66) | 7341 -> 9166 | NOT ok: see below |
+| soak7 (after the fix) | see the last section | | | | | |
+
+The 66 ms is the worst frame of every run: a fixed hitch (the first frame of a script), not growth. Memory: every run ends at 8.7 - 9.2 GB whatever it started at (7.3 - 8.3), also the pad-only run that spawns and teleports nothing (+1.7 GB): GTA's own streaming filling to a plateau, not a plugin leak that grows with play time; a longer run (an hour) would settle it and was not done.
+
+Contact sheet of soak4 (screenshots every 40 s, looked at; `data/scratch/claude-robust/keep_sheet.jpg` was removed with the scratch, the frames are described): Trevor running along the beach; swimming off the pier; a black frame (the teleport's fade); swinging under a road bridge with a web line, hosted; the Wasted screen (a `die` event); a sports car at the kerb; Trevor crouched, bloodied, at a wall after fighting; a taxi lying on its roof (GTA's physics). Nothing stuck, nothing floating, no frozen frames.
+
+### The finding: a hand-back loop (soak6)
+
+1,420 consecutive `fatal_handback` "the hand-back's held clip did not start playing" (frame 20516 .. 21935, state gta): after a hand-back for the phone (`last_exit=phone`) GTA never played the held clip (the phone's own task had the ped), `Host::tick` threw after 5 ticks of waiting, `recover()` rebuilt the traversal but did NOT clear `handBackRelease_`, so the wait threw again on the next frame and on every frame after: the pause only gates entries, not this check. Trevor stayed GTA's (controllable) but the mod never took him again, the notice and the log were written 23 times a second, and the `padscript` reply of the harness was lost. In live play this would have been the rest of the session.
+Fix (host.cpp): the held clip not playing is no failure (nothing to blend out: `anim_.stop()`, flag cleared), `restart()` clears the flag and the wait, and a loop of any kind ends the mod for the session after six failures within two minutes with a notice (`GiveUp`, tested in handback_host; live: see below).
+
+### What the soak did not find
+0 crashes of GTA in 28.6 + 4.5 min of game time (six runs, all places except hills, Alamo shore and Sandy Shores), 0 frames over 100 ms, 0 hand-backs but the loop above.
