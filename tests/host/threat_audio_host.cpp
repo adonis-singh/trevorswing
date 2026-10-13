@@ -36,6 +36,18 @@ int main(int argc, char** argv) {
         Check(audio.first("chr_playable_spidey_sense_activate") >= 60 && audio.first("chr_playable_spidey_sense_activate") < audio.first("chr_playable_spidey_sense_lp_STOP"),
               name + ": the start comes with the warning and before its stop");
         Check(audio.count("chr_playable_spidey_sense_red") + audio.count("chr_playable_spidey_sense_red_ranged") >= 1, name + ": the red stage sounds (the perfect window opens)");
+        // The audio focus (sense_focus.h; dev/rbaudio-1: the activate at 3280, the first ramp value at 3281, 15 frames to 1, the stop at 3297, the first fall at 3298, 0 at 3313).
+        const int on = audio.first("chr_playable_spidey_sense_activate"), off = audio.first("chr_playable_spidey_sense_lp_STOP");
+        const std::vector<float>& fast = audio.focusFast;
+        Check(on >= 0 && off > on && size_t(off + 30) < fast.size(), name + ": the focus has frames to run");
+        if (on >= 0 && off > on && size_t(off + 30) < fast.size()) {
+            Check(fast[on] == 0 && fast[on + 1] > 0.06f && fast[on + 1] < 0.07f, name + ": the focus starts the frame after the warning's start (" + std::to_string(fast[on + 1]) + ")");
+            const bool up = fast[std::min(on + 15, off)] >= 1.0f || off - on < 15;
+            Check(up, name + ": the focus reaches 1 in 15 frames");
+            Check(fast[off + 1] < fast[off] || fast[off] == 0, name + ": the focus falls from the frame after the stop");
+            Check(fast[off + 20] == 0, name + ": the focus is back to 0 within 20 frames of the stop");
+            Check(audio.focusSlow[on + 1] > 0.015f && audio.focusSlow[on + 1] < 0.018f, name + ": the slow parameter rises at a quarter of the speed");
+        }
         if (dodgeAt >= 0) {
             Check(audio.count("Play_FOL_Hero_Dodge") >= 1, name + ": the dodge sounds (HeroPerfectDodgeEvent: Play_FOL_Hero_Dodge)");
             Check(audio.count("Play_FOL_Hero_Dodge_Perfect") >= 1, name + ": the perfect dodge sounds (Play_FOL_Hero_Dodge_Perfect)");
