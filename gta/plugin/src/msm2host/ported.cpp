@@ -1113,8 +1113,14 @@ private:
         // 0x1133b70(0,0,0): cached +7fc wins; otherwise the absent combat component rejects the request.
         i.tmVf258 = bytes[0x7fc] == 1;
         i.frameTime = dt_;
-        // The host has no MeleeBase/WebLineFire state, combat action/target, goto component, attitude messages
-        // or Vehicle on the mover actor. Their component inputs stay absent; driving/combat must supply them.
+        // The hero's CombatTracker [cache+0x148] +0x48 (1 out of combat, 2 in combat, 3 a started combat): in combat the stance is the alert one, and for
+        // 5 s after (the attitude's +0x70). The hero's state is a HeroStateMeleeBase (the dodge manager's test) or, a stand-in for its fire phase only,
+        // the web strike (HeroStateWebLineFire): the alert stance for 5 s after its last frame (+0x68).
+        i.mode148 = combat_.state;
+        i.tmStateResets68 = move_ == Move::SwingKick || move_ == Move::MeleeSynced || air_.windup() || move_ == Move::WebStrike;
+        // Absent on the host: the combat action's timer and the stealth component ([cache+0xd0] 0x115bac0, [cache+0x120]), the rage component
+        // ([cache+0x220]), the halo count that shortens the 5 s to 1.5 out of combat ([cache+0x2c8] +0x184), the weapon states' two flags
+        // (0x115c770 / 0x115c720), the goto component, the attitude's messages and a Vehicle on the mover actor.
         return i;
     }
     // The frame's graph advance (0x28d4560, every entity's graph): MSM2 runs it after the hero state's
@@ -6141,7 +6147,7 @@ private:
         float sx, sy;
         msm2::input::CameraStick(rawPad(pad_).rx, rawPad(pad_).ry, camTun_->stick_snap != 0, &sx, &sy);
         return {now_, dt_, double(dt_), cam_, sx, sy, &tm(), input_.get(), this, &aim_, &tracker(), &lock_,
-                &dropoff_.state(), aimMgr_.type(), macroTime_, avoid_.data(), int32_t(avoid_.size())};
+                &dropoff_.state(), aimMgr_.type(), macroTime_, avoid_.data(), int32_t(avoid_.size()), attitude_.mode()};
     }
 
     // The avoid list [cache+0x2c0] (fn_1095540, a component batch before the hero states): the entities within 10 m of the hero's position (0x52f9bec), at

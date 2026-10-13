@@ -12,7 +12,7 @@
 // SwingAnim::heroGraph(); its data must carry the Idle classes (0xecb475a5 loop, 0xcfaf971b turn, the landing and
 // stance clips). Not MSM2 here (each marked STAND-IN in ground.cpp): fidgets (0xa8e4d0 taken as true), the combat,
 // leg IK and camera components, graph +0x74 / +0x48 and the forced graph update, the tracker path probe 0xf31740.
-// Charged Idle and Idle/Run/roll landings use their native processors and drivers. AlertedIdle and strafe requests decline.
+// Charged Idle, AlertedIdle and Idle/Run/roll landings use their native processors and drivers. Strafe requests decline.
 // HeroStateAimModeIdle (TM +0x298, from Idle's checks, TransitionIdle with the aim set and JumpLandIdle's AimIdle slot) is
 // Idle with its overrides (state_aim_mode_idle.h): its frame is the check, the graph advance, its processor batch's
 // graph rate and Idle's phase B (its first driver batch builds no message).
@@ -76,6 +76,8 @@ struct GroundFrame {
     // hero (at most 64, +0x180), each with its position, velocity and distance; the host's are GTA's peds on foot.
     const msm2::state::AvoidPoint* avoid = nullptr;
     int32_t avoidCount = 0;
+    // Hero::Attitude [cache+0x2a8] +0x50 after this frame's phase A (HostAttitude::mode): 1 or 2 is the combat stance, whose Idle is HeroStateAlertedIdle.
+    int32_t attitude = 0;
 };
 
 // The host side: the exits out of the ground states (true when the host requested the state; the states' OnExits
@@ -198,6 +200,7 @@ public:
     uint32_t macro() const;  // HeroMacroState flags written by the hosted processors
 
     State state() const;
+    bool alertedIdle() const;  // State::Idle as HeroStateAlertedIdle (entered while the attitude was 1 or 2)
     const msm2::state::IdleProc& idleProc() const;
     const msm2::state::IdleDriver& idleDriver() const;
 

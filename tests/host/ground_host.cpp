@@ -16,11 +16,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "aim.h"
 #include "aimmanager.h"
+#include "attitude.h"
 #include "coords.h"
 #include "ground.h"
 #include "mover.h"
@@ -138,12 +140,20 @@ struct Host final : GroundHost {
   void stateChange() override {}
 };
 
-enum class Kind { Stand, Go };
-const char* name(Kind k) { return k == Kind::Stand ? "stand" : "go"; }
+enum class Kind { Stand, Go, Fight };
+const char* name(Kind k) { return k == Kind::Stand ? "stand" : k == Kind::Go ? "go" : "fight"; }
+// Fight: the hero stands; a melee move runs on frames 60 .. 75 (the ground states are left, the hero's state is a HeroStateMeleeBase and the CombatTracker
+// goes to 2), TransitionIdle brings him back on 76; the tracker leaves combat after frame 150. Hero::Attitude (HostAttitude) runs on those inputs.
+constexpr int kFightStart = 60, kFightBack = 76, kCombatEnd = 150, kFightFrames = 420;
+constexpr uint32_t kAwareness = 0x5398d53b, kAwarenessAlert = 0xb5f3b93b, kAwarenessPassive = 0xf467ab84;
 
 struct Result {
   int runFrame = -1, idleFrame = -1;  // go: the first frame in Run, the first frame back in Idle
   float runDist = 0.0f;               // go: +z distance when Run ended
+  // fight: per frame, the attitude's mode, whether the Idle is the alerted class, the graph's awareness tag
+  std::vector<int32_t> mode;
+  std::vector<uint8_t> alerted;
+  std::vector<uint32_t> tag;
   Mat4 hero{};
   std::vector<Mat4> poses;
 };
@@ -181,7 +191,12 @@ Result scenario(Kind kind, HostGround& ground, HostMover& mover, const msm2::mov
   double now = 100.0;
   Vec3 vel{};
   Result r;
-  const int frames = kind == Kind::Stand ? 120 : 150;
+  const int frames = kind == Kind::Stand ? 120 : kind == Kind::Go ? 150 : kFightFrames;
+  std::optional<HostAttitude> attitude;
+  if (kind == Kind::Fight) attitude.emplace(anim);
+  msm2::hero::AttitudeInputs ai{};
+  ai.tmPresent = true;
+  ai.frameTime = dt;
   for (int i = 0; i < frames; i++) {
     now += dt, inputNow += dt;
     const bool pushed = kind == Kind::Go && i >= 30 && i < 90;
@@ -193,8 +208,25 @@ Result scenario(Kind kind, HostGround& ground, HostMover& mover, const msm2::mov
     clk.now = now, clk.frameDt = dt, clk.inputDt = dt, clk.frameValue = float(i);
     input.update(tm, clk, ih);
     mover.frameDt(dt);
-    const GroundFrame f{now, dt, dt, kCamera, 0.0f, 0.0f, &tm, &input, &ih, &aim, &trk, &lock, &dropoff, 0};
-    if (i == 0) {
+    GroundFrame f{now, dt, dt, kCamera, 0.0f, 0.0f, &tm, &input, &ih, &aim, &trk, &lock, &dropoff, 0};
+    const bool inMove = kind == Kind::Fight && i >= kFightStart && i < kFightBack;
+    if (attitude) {
+      ai.tmFlags7d0 = tm.f7d0;
+      ai.mode148 = int8_t(i >= kFightStart && i <= kCombatEnd ? 2 : 1);
+      ai.tmStateResets68 = inMove;
+      attitude->phaseA(dt, ai);
+      f.attitude = attitude->mode();
+      r.mode.push_back(f.attitude);
+    }
+    if (kind == Kind::Fight && i == kFightStart) ground.leave(f, h);
+    if (inMove) {
+      h.animAdvance();
+    } else if (kind == Kind::Fight && i == kFightBack) {
+      // the melee state's end: TM vf+0x68 TransitionIdle(1, 0, 0, 0, -1, null, 1.0, ...)
+      if (!ground.requestIdle(f, {true, false, false, false, 0xffffffff, nullptr, 1.0f, false, false, false, false, 0.0f, false}, h))
+        fail(kind, i, "TransitionIdle declined after the move");
+      ground.enterRequested(f, h);
+    } else if (i == 0) {
       if (!ground.requestIdle(f, {true, false, false, false, 0xffffffff, nullptr, 1.0f, false, false, false, false, 0.0f,
                                   false}, h))
         fail(kind, i, "TransitionIdle declined the forced entry");
@@ -205,8 +237,14 @@ Result scenario(Kind kind, HostGround& ground, HostMover& mover, const msm2::mov
     } else if (!ground.frame(f, h)) {
       fail(kind, i, h.fell ? "fell" : "left the ground states");
     }
+    if (attitude) {
+      attitude->phaseB(dt, ai);
+      r.alerted.push_back(ground.alertedIdle());
+      r.tag.push_back(anim.heroGraph().Tag(kAwareness));
+    }
     const HostGround::State s = ground.state();
     if (kind == Kind::Stand && s != HostGround::State::Idle) fail(kind, i, "left Idle");
+    if (kind == Kind::Fight && !inMove && s != HostGround::State::Idle) fail(kind, i, "left Idle");
     if (kind == Kind::Go && s == HostGround::State::Run && r.runFrame < 0) r.runFrame = i;
     if (kind == Kind::Go && s == HostGround::State::Idle && r.runFrame >= 0 && r.idleFrame < 0) {
       r.idleFrame = i;
@@ -672,7 +710,7 @@ int main(int argc, char** argv) {
     HostGround ground(anim, mover, run, rng);
     HostTmInput input(argv[2]);
     double inputNow = input.startTime();
-    for (const Kind k : {Kind::Stand, Kind::Go})
+    for (const Kind k : {Kind::Stand, Kind::Go, Kind::Fight})
       out.push_back(scenario(k, ground, mover, heroMover, surfaces, floor, input, inputNow, anim));
   }
   for (size_t i = 0; i < runs[0].size(); i++)
@@ -690,6 +728,30 @@ int main(int argc, char** argv) {
   if (go.runFrame < 0 || go.runFrame > 40) fail(Kind::Go, go.runFrame, "not in Run within 10 frames of the push");
   if (!(go.runDist >= 1.0f)) fail(Kind::Go, go.idleFrame, "under 1 m along +z");
   if (go.idleFrame < 0 || go.idleFrame > 90 + 45) fail(Kind::Go, go.idleFrame, "not back in Idle within 1.5 s");
+  {
+    // PENDING 12: before a fight the Idle is the plain one; after a melee move in combat it is HeroStateAlertedIdle with the graph's awareness on alert, for as
+    // long as Hero::Attitude keeps mode 1 (in combat, then its 5 s), then the plain Idle again.
+    const Result& fight = runs[0][2];
+    int firstAlert = -1, lastAlert = -1, modeOn = -1, modeOff = -1, tagOn = -1, tagOff = -1;
+    for (int i = 0; i < kFightFrames; i++) {
+      if (fight.alerted[size_t(i)]) (firstAlert < 0 ? firstAlert : lastAlert) = i, lastAlert = i;
+      if (fight.mode[size_t(i)] != 0) (modeOn < 0 ? modeOn : modeOff) = i, modeOff = i;
+      if (fight.tag[size_t(i)] == kAwarenessAlert) (tagOn < 0 ? tagOn : tagOff) = i, tagOff = i;
+    }
+    std::printf("ground_host: fight (move on frames %d .. %d, combat to %d, 30 fps): attitude 1 on frames %d .. %d, the awareness tag on alert %d .. %d, "
+                "the Idle is AlertedIdle on frames %d .. %d (%.2f s after combat ended)\n",
+                kFightStart, kFightBack - 1, kCombatEnd, modeOn, modeOff, tagOn, tagOff, firstAlert, lastAlert, float(lastAlert - kCombatEnd) / 30.0f);
+    std::fflush(stdout);
+    for (int i = 0; i < kFightStart; i++)
+      if (fight.alerted[size_t(i)] || fight.mode[size_t(i)] != 0 || fight.tag[size_t(i)] == kAwarenessAlert) fail(Kind::Fight, i, "alerted before any fight");
+    if (modeOn != kFightStart) fail(Kind::Fight, modeOn, "the attitude is not 1 from the move's first frame");
+    if (firstAlert != kFightBack) fail(Kind::Fight, firstAlert, "the Idle after the move is not AlertedIdle");
+    for (int i = kFightBack; i <= kCombatEnd + 140; i++)
+      if (!fight.alerted[size_t(i)] || fight.tag[size_t(i)] != kAwarenessAlert) fail(Kind::Fight, i, "not alerted in combat or within 4.6 s after it");
+    if (modeOff < kCombatEnd + 148 || modeOff > kCombatEnd + 153) fail(Kind::Fight, modeOff, "the attitude does not return 5 s after combat ended");
+    if (lastAlert < modeOff || lastAlert > modeOff + 3) fail(Kind::Fight, lastAlert, "the Idle does not return to the plain class when the attitude does");
+    if (fight.tag.back() != kAwarenessPassive || fight.alerted.back()) fail(Kind::Fight, kFightFrames - 1, "not the plain Idle at the end");
+  }
   landingScenario(argv[1], argv[2], argv[3], argv[4], false, false);
   landingScenario(argv[1], argv[2], argv[3], argv[4], true, false);
   landingScenario(argv[1], argv[2], argv[3], argv[4], false, true);
