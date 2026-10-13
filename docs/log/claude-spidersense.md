@@ -234,7 +234,7 @@ warnings, the dodge windows and the damage filter are unchanged (threats.cpp's I
 ### What I tried in GTA, and what fired by itself
 - The first design, TASK_GO_TO_COORD_WHILE_AIMING_AT_ENTITY with `shoot` false (and a single-shot firing pattern) between jobs, TASK_AIM_GUN_AT_ENTITY
   from shortly before the job: **it never fired by itself** in any run (events stay blocked; the damage backstop never had to act: 0 `filtered
-  untimed=1` in the six final runs). First run mv1: 8 shots, every one but the first matched its warning (the first's register and warning came
+  untimed=1` in the four final runs). First run mv1: 8 shots, every one but the first matched its warning (the first's register and warning came
   before threat_check.py read the event log: the script's `since` is now taken before the peds exist).
 - Found in mv1: switching a walking gunman to the aim task takes about a second to bring him to a stop (1.5 m/s at the switch, 0.25 m/s a second later;
   probe in scratch: stopprobe.py, spawn a ped, walk 2 s, switch; TASK_AIM 1.0 s to 0.1 m/s, TASK_AIM with instantBlend 0.6 s, TASK_STAND_STILL 0.35 s,
@@ -260,7 +260,7 @@ warnings, the dodge windows and the damage filter are unchanged (threats.cpp's I
 ### Proof (final runs from commit 476e192d3, `threat_check.py` prints items 1 to 4; every run has no `fatal` in script.log)
 Sessions (data/gta/sessions): F1 (2 gunmen, hero still, no dodge presses, 20 s), F2 (2 gunmen, `--dodge --dodge-at ranged_warning --dodge-delay 0.45
 --dodge-skip 4`), F3 (3 gunmen, as F2), FR (2 gunmen, WEAPON_CARBINERIFLE, as F2).
-1. Health drops against `shot dodged=0`: F1 12 drops / 13 shots, every drop within 2 frames of a shot (the 13th lands with the 12th's frame or regen);
+1. Health drops against `shot dodged=0`: F1 12 drops / 13 shots, every drop within 2 frames of a shot (the missing drop: two hits of the same frame or GTA's regeneration; not looked into);
    F2 4 / 4; F3 3 / 4; FR 4 / 4. No drop without a shot. `filtered untimed=1`: 0 in all four (F3 has one `filtered` of the dodged attack's own
    immunity, untimed=0, as before).
 2. Every shot has its ranged_warning before: F1 0.85 .. 0.87 s; F2, F3, FR 0.85 .. 1.20 s (1.19 .. 1.22 in the script's timing); the hero's state at each
@@ -270,9 +270,9 @@ Sessions (data/gta/sessions): F1 (2 gunmen, hero still, no dodge presses, 20 s),
    F2 22.9 and 19.0 m / 1.2 .. 18.5 and 2.5 .. 18.7 m; F3 16.6, 19.0, 20.1 m; FR 21.7 and 19.5 m. The nearer values (0.4 .. 3 m) in F2, F3, FR are
    the hero's own dodge: the ground dodge with no stick flips forward 2.5 .. 4 m through the gunmen (known, docs/log/claude-phase1.md (40)); a
    gunman holding a job stands (by design: the shot is his), steps back after it (`move kind=back` at 3.6 .. 5 m). In F3 one gunman was shoved 6.7 m/s by
-   the hero's roll at 0.4 m: the window's 0.47 / 0.96 mean speed in F3's third shot is that shove, not his gait. None walked through the hero in the
+   the hero's roll at 0.4 m: the 0.47 m/s mean of F3's third window is that shove (0.96 in an earlier run, fin3), not his gait. None walked through the hero in the
    still run; in the rolling runs the hero passed through them.
-4. From the warning to the shot the gunman's mean speed: F1 0.02 .. 0.10 m/s (13 windows), F2 0.03 .. 0.16, FR 0.01 .. 0.12, F3 0.02 .. 0.13 except
+4. From the warning to the shot the gunman's mean speed: F1 0.02 .. 0.10 m/s (13 windows), F2 0.03 .. 0.16, FR 0.01 .. 0.12, F3 0.02 .. 0.15 except
    the shoved one; his heading within 2 deg of the bearing to the hero in the medians (maxima up to 26 deg at the settle).
 5. Contact sheets looked at (scratch look/, removed with scratch): fins (a still hero): the two gunmen stand 7 .. 10 m off in the open, one walks
    crosswise with the pistol on the hero, then stands aiming while the halo and the white chain, then red, come on; after the shot he walks again. fin2 and
@@ -300,4 +300,4 @@ timings (kSettle 0.6 s, dwell, move durations), walk vs run, the stop by TASK_ST
   host could break the job (a timing change the task forbids).
 - Whether the stand-still before the aim lowers the gun visibly for a third of a second (the sheets show the pistol still up; not looked at frame by frame).
 - A warning-to-shot window of 0.85 s can still contain the end of a stop when a job is offered with no settle (e.g. the line of sight returns that frame):
-  one such window in F2 (0.38 m/s mean).
+  one such window in an earlier run (fin2, 0.38 m/s mean: the hero's roll was next to him).
