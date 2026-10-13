@@ -289,7 +289,7 @@ void GtaThreats::steer(int ped, int self, Attacker& a, float dist, bool hold, fl
         }
         const GVec want = {me.x + std::cos(angle) * radius, me.y + std::sin(angle) * radius, from.z};
         Vector3 safe{};
-        if (PATHFIND::GET_SAFE_COORD_FOR_PED(want.x, want.y, want.z, false, &safe, 16) &&
+        if (PATH::GET_SAFE_COORD_FOR_PED(want.x, want.y, want.z, false, &safe, 16) &&
             std::hypot(safe.x - want.x, safe.y - want.y) < 2.5f && std::fabs(safe.z - from.z) < 3.0f &&
             std::hypot(safe.x - me.x, safe.y - me.y) >= kBandLo - 1.0f) {
             // shooting off: the gun stays on the hero and the shots are the host's (SET_PED_SHOOTS_AT_COORD at the job's end)
