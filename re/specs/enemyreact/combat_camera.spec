@@ -10,6 +10,8 @@
 # If the frame rate does not hold, drop in this order: ccm_dir (0x3128ae0 is a math helper other cameras call too; its `callers` range still costs a
 # detour on each call; what it gives, the pitch less the +0xff0 component's offset, can be searched), then ccm_vf13 (the solve's dumps of the frame
 # before and after bracket it), then ccm_planes (ccm_frame's two vectors are the check that matters).
+# Since round eleven vf13's three callees are hooked too (ccm_track, ccm_zoom, ccm_pitch: once a frame each, 26 KB a frame together); if the frame rate
+# does not hold they go first of all (ccm_vf13's dumps bracket them).
 # No hook's first instructions are a branch or rip-relative except ccm_solve's (`test rdx, rdx` / `je rel32`: it hooked in dev/hitfx-3 .. 7) and ccm_ctx
 # (an eight-byte leaf `lea rax, [rcx+0x228]` / `ret`: it hooked too). ccm_planes begins `mov rax, rsp`.
 
@@ -31,6 +33,21 @@ hook ccm_reset 9906a0
   post self   @rcx 0x1130
 # vf13 0x9907f0(mover, dt xmm1): FrameA. FollowCameraMover's 0x9999c0, then the zoom entry pick 0x996910, 0x9975b0, the zoom-to-fit 0x997ea0, 0x996b40.
 hook ccm_vf13 9907f0
+  pre  regs
+  pre  self   rcx 0x1130
+  post self   @rcx 0x1130
+# vf13's callees after the zoom entry pick, each with the mover whole before and after: 0x9975b0(mover), 0x997ea0(mover, rdx, the camera's node r8, 0;
+# dt xmm1: the zoom-to-fit rules; the framing targets it reads are the mover's own +0x580 .. +0xcb8, 36 bytes each, their count +0xcb8) and
+# 0x996b40(mover, the camera's node rdx, 0).
+hook ccm_track 9975b0
+  pre  regs
+  pre  self   rcx 0x1130
+  post self   @rcx 0x1130
+hook ccm_zoom 997ea0
+  pre  regs
+  pre  self   rcx 0x1130
+  post self   @rcx 0x1130
+hook ccm_pitch 996b40
   pre  regs
   pre  self   rcx 0x1130
   post self   @rcx 0x1130
