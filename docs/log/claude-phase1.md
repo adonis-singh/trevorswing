@@ -912,3 +912,31 @@ Main d94bedc16. Each round has its "Lead review" in its own log.
   HeroStateMeleeIntoCollision (claude-combatfix round two, fresh), the knock-out's sound and rumble against MSM2
   (claude-audio-combat, fresh).
 - Machine after the merge: GTA and MSM2 stopped, both locks free, scratch c5 / r3 deleted.
+
+## 2026-10-13 (35): six more rounds merged; the takes hitaudio-1..3 and jumptoair-1; fight.py's launcher steps
+
+Main 2174bd103. Each round has its "Lead review" (rerun tests, my own mutants, live lines) in its own log.
+- **claude-yankport twenty and twenty-one**: BotStateDeathAnimGame ported and hosted (a killed ped takes the knock-down's first pose on
+  the contact frame, with blend 0 under the hit pause, and goes to the ragdoll at the clip's AnimRagdollEvent through the ported gate);
+  the fly back's executor 0x4b30c0 ported and hosted. Live y20-*, y21-*.
+- **claude-rangedtarget seventeen**: the weapon states' poll and MSM2's tap rule (RB fires when it is up again within 0.25 s; a longer
+  hold does not shoot), press to shot 8 / 6 frames as dev/webshot-5, the wall window's countdown. Live r17-*.
+- **claude-combatfix two**: X in a jump at a ped in the air is HeroStateMeleeAir with a target on MSM2's MeleeManager (no fatal any
+  more). Live c2-launch (combat_check's new `--launch`). It is not MSM2's follow-up after a launcher: that is HeroStateJumpToAirTarget
+  (A while the launched target has WAMTarget bit 3), in work.
+- **claude-audio-combat one and two** (new workstream: the knock-out's sound and rumble against MSM2): the struck ped's pain voice
+  (its reaction clip's SoundEvents) was missing and is posted now; a kill played the non-kill impact set with no death voice about one
+  time in three, and repeated the hero's effort voice through the hit pause: both causes fixed (IsDead from the move's own packet;
+  no clip events on a held frame). Sixteen live kills in a row right (a2-kill1..16).
+- **claude-hitfx twelve**: the combat camera's context blender ported whole (update 0x9d2360; replays every update of three takes with
+  the install's config), the config loader with the 97 named contexts. Still nothing of the combat camera hosted.
+- Takes (lead): dev/hitaudio-1..3 (the audio hooks; launchers that land), dev/jumptoair-1 (launcher, A during the hold, X taps: the hero
+  leaves the ground in most of ten tries; whether that is JumpToAirTarget is the worker's to read). What the takes taught: fight.py's
+  `xhold` held X for 0.5 s, shorter than the launcher's 0.62 s to impact; holding X does not take Peter up after a launcher; in the
+  motorpool yard a launcher lifts about three enemies in ten (shields and heavies tank or block it).
+- fight.py: `xhold@S`, `launch@S*N` (mine), `airlaunch@S/D*N` (the combatfix worker's, on its branch until merged).
+- One thing I told a worker wrong and corrected by message within the hour: that camera-4 / camera-6's `xhold,x@0.3*4` were launchers
+  with air combos. They were not (no launcher landed, no air class played).
+- Workers running: enemy hit reacts and knock-back (yankport twenty-two), HeroWeaponStateFiring (rangedtarget eighteen),
+  MeleeIntoCollision and JumpToAirTarget (combatfix three), the combat mover's update, selection and host (hitfx thirteen), the hit
+  sounds' frame offset and leftovers (audio-combat three).
