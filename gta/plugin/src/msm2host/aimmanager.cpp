@@ -74,7 +74,7 @@ struct Env final : aim::AimManagerEnv {
     int32_t InputHeld(uint32_t) override { unhosted("0x29de910 (game setting 0x53)"); }
     bool Setting53() override { return false; }  // 0xbbc910: 0 on every recorded call
     float TriggerB8() override { unhosted("[cache+0xb8] +0x7f0 (game setting 0x53)"); }
-    void TargetTick() override {}  // 0xfc6450: nothing without the lock-on's [cache+0x208] +0x320
+    void TargetTick() override { h.targetTick(); }
     bool HasInputObject() override { return false; }  // no RemoteHackManager on the host hero
     void InputObjectUpdate() override { unhosted("0xfebb40"); }
     int32_t QuietF48() override { return -1; }  // no InvestigationScannerControl on the host hero

@@ -995,6 +995,7 @@ public:
         else if (move_ == Move::SyncedThrow) syncedThrowFrame();
         else if (move_ == Move::WebWhip) webWhipFrame();
         else airFrame(dt);
+        if (std::exchange(aimTargetTick_, false)) wam_->clearBuffered();
         animAdvance();
         webShooter_->shots(webShooterFrameIn());
         attitude_.phaseB(dt_, attitudeInputs());
@@ -6265,6 +6266,7 @@ private:
 
     struct GroundHostImpl final : GroundHost {
         Ported* o = nullptr;
+        void aimTargetTick() override { o->wam_->clearBuffered(); }
         bool swim(uint32_t arg, bool forced, const uint8_t* data) override { return o->swim(arg, forced, data); }
         bool fall(const Vec3& vel, bool force, bool sprint) override {
             if (!force && !(-0.07f > o->moverFull().contactTime)) return false;
@@ -7307,7 +7309,12 @@ private:
             o->camera_.cutPush(time);
         }
         void lookMoverGyro(uint8_t v) override { o->camera_.mover().gyro_on = v; }
+        void targetTick() override { o->aimTargetTick_ = true; }
     } aimMgrHost_;
+    // The aim manager asked for the attack picker's 0xfc6450 this frame. MSM2 runs the aim batch after the hero states' checks (testset/peter_slingshot:
+    // the button cache's update, the states' TM +0x170, then aimm_upd in all 123 frames with the three); the host updates the manager before the states, so
+    // the drop waits until they have had the frame's press.
+    bool aimTargetTick_ = false;
     msm2::camerashake::Shaker shaker_{};
     ShakerWorldImpl shakerWorld_;
     HostLaunch launch_;

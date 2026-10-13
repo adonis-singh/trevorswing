@@ -134,6 +134,9 @@ public:
     // flags, 0) (TM +0x4f0's (1, 2, target, 0x20)); true with a move in q.
     bool queryTarget(msm2::state::WamAttack& q, int32_t kind, int32_t button, uint64_t actor, uint32_t flags);
     uint32_t nextMove(uint32_t move);               // 0xfc8c70([cache+0x208], &out, move): the move's follow-up
+    // 0xfc6450([cache+0x208], 0.0): the buffered press is dropped and its slot marked taken (the aim manager while the aim trigger is held and at
+    // an aim mode's entry, HeroStateAimModeIdle's OnEnter).
+    void clearBuffered();
     uint32_t pedHandle(int ped) const;              // a listed ped's handle, 0 for one the WAM does not hold
     const WorldPed* pedInfo(uint64_t actor) const;  // a ped actor's WorldPed, null for the hero
     const uint8_t* meleeConfig() const { return meleeCfg_.data(); }  // the HeroMeleeConfig image (0x10b7370)

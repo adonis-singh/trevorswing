@@ -93,6 +93,8 @@ public:
     virtual bool fall(const Vec3& vel, bool force, bool sprint) = 0;
     // Run's vf45 0x1305920, the ground jump (port/state/ground_jump.cpp).
     virtual bool jump() = 0;
+    // 0xfc6450([cache+0x208], 0.0), HeroStateAimModeIdleLocal's OnEnter: the attack picker's buffered press is dropped.
+    virtual void aimTargetTick() = 0;
     // TM +0x2a8 TransitionGroundJump 0x110f620(type, flags, no direction, no data, window): Idle vf20.
     virtual bool groundJump(uint8_t type, uint32_t flags, float window) = 0;
     virtual bool landingJump(uint8_t type, uint32_t flags, const msm2::state::SwingJumpData& data, float window) = 0;

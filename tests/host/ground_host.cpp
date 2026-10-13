@@ -103,6 +103,7 @@ struct Host final : GroundHost {
   int rollCameraCalls = 0;
   bool fall(const Vec3&, bool force, bool) override { return (force || -0.07f > mover->contactTime) && (fell = true); }
   bool jump() override { return false; }
+  void aimTargetTick() override {}  // no attack picker in this test
   bool groundJump(uint8_t, uint32_t, float) override { return false; }
   bool landingJump(uint8_t, uint32_t, const st::SwingJumpData&, float) override { return false; }
   int32_t cameraMode() override { return 0; }

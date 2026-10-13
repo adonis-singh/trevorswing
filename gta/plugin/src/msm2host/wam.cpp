@@ -1630,6 +1630,8 @@ bool HostWam::queryTarget(st::WamAttack& q, int32_t kind, int32_t button, uint64
 
 uint32_t HostWam::nextMove(uint32_t move) { return wam::NextMove(*picker_, move, *engine_); }
 
+void HostWam::clearBuffered() { wam::ClearBuffered(*picker_, 0.0f, inputNow_); }
+
 uint32_t HostWam::pedHandle(int ped) const {
     const auto it = pedHandles_.find(ped);
     return it == pedHandles_.end() ? 0 : it->second;
