@@ -439,6 +439,16 @@ int main(int argc, char** argv) {
                 std::printf("        heights from each air hit to the next against the take's (rows 65 / 91 / 119): the ped's largest difference %.3f m (%.3f with one frame either way), "
                             "the hero's %.3f m (%.3f)\n", worstPed, worstPedShift, worstHero, worstHeroShift);
                 Check(worstPed < 0.25f && worstHero < 0.25f, name + ": through the three air hits the ped and the hero stay within 0.25 m of the take's heights (the host before round ten: 0.56 and 0.70 m)");
+                // The second hit lifts the pair (the move's reaction): the ped by 0.778 m and the hero by 0.576 m in the take, over the next 14 frames; 0.98 and 0.74 m on the host before
+                // round ten, which let the guest and the hero leave the AirCombatMotion's steps (-0.2 m over the lift) out.
+                float pedLift = 0.0f, heroLift = 0.0f, takePedLift = 0.0f, takeHeroLift = 0.0f;
+                for (int j = 0; j < 15; ++j) {
+                    pedLift = std::max(pedLift, ped[size_t(hf[2] + j)].y - ped[size_t(hf[2])].y), heroLift = std::max(heroLift, heroFeet(hf[2] + j) - heroFeet(hf[2]));
+                    takePedLift = std::max(takePedLift, kTakeBot[91 + j] - kTakeBot[91]), takeHeroLift = std::max(takeHeroLift, kTakeHero[91 + j] - kTakeHero[91]);
+                }
+                std::printf("        the second hit's lift over 14 frames: the ped %.3f m (the take %.3f), the hero %.3f m (the take %.3f)\n", pedLift, takePedLift, heroLift, takeHeroLift);
+                Check(std::fabs(pedLift - takePedLift) < 0.08f && std::fabs(heroLift - takeHeroLift) < 0.08f,
+                      name + ": the second air hit lifts the ped and the hero as the take's does (within 0.08 m)");
                 // The hero's height above the ped at each hit, and its largest through the combo.
                 float maxOffset = -1e9f, takeMaxOffset = -1e9f;
                 for (int row = 65; row < kTakeRows; ++row) takeMaxOffset = std::max(takeMaxOffset, kTakeHero[row] - kTakeBot[row]);
