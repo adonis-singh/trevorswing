@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT / "harness"))
 CACHE = ROOT / "data/scratch/claude-fincam/cache"
 FPS = 60.0
 HOOKS = {"nav_hero", "wt_upd", "state_enter", "hero_update", "ts_update", "cam_cm", "ak_post_event", "wam_mkmove",
-         "wam_start", "cc_pick", "imp_vib", "cc_mupd", "cc_animstate", "cc_pickclip", "cc_syncanchor"}
+         "wam_start", "cc_pick", "imp_vib", "cc_mupd", "cc_animstate", "cc_pickclip", "cc_syncanchor", "cc_vf13"}
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -46,14 +46,15 @@ def extract(take: str) -> dict:
     {frame: [16 floats]}}, scale: {frame: global time scale}, cam: {frame: [16 floats]}, states: [(frame, class)],
     posts: [(frame, event, obj, [x, y, z])], var: {frame: (hero class, react class)}, starts: [frame], pick: {frame: key},
     camclip: {frame: [camera clip basenames]} (the camera clip whose start pose the camera actor's clip state shows, see camera_index),
-    sync: {frame: [16 floats]} (the manager's sync anchor 0x36a0340, the mover's X), lens: {frame: rad} (the mover's +0x294)}."""
+    sync: {frame: [16 floats]} (the manager's sync anchor 0x36a0340, the mover's X), lens: {frame: rad} (the mover's +0x294),
+    camraw: {frame: [16 floats]} (the camera actor's pose after base vf13 0x99be40, before vf14's wall pull: what the clip, the anchor and the lens give without the world)}."""
     import recording
     from states import class_names
 
     names = class_names()
     it = recording.stream(take_dir(take), HOOKS)
     rec = next(it)
-    out = dict(take=take, frames={}, hero={}, targets={}, scale={}, cam={}, states=[], posts=[], var={}, starts=[], pick={}, impacts=[], animcam={}, camclip={}, sync={}, lens={})
+    out = dict(take=take, frames={}, hero={}, targets={}, scale={}, cam={}, states=[], posts=[], var={}, starts=[], pick={}, impacts=[], animcam={}, camclip={}, sync={}, lens={}, camraw={})
     index = camera_index()
     heroact = None
     for r in it:
@@ -96,6 +97,8 @@ def extract(take: str) -> dict:
             if hit:
                 out["camclip"].setdefault(r.frame, [])
                 out["camclip"][r.frame] = sorted(set(out["camclip"][r.frame]) | set(hit))
+        elif h == "cc_vf13" and r.phase == 1 and "xf" in d:
+            out["camraw"][r.frame] = list(struct.unpack("<16f", bytes(d["xf"].data)))
         elif h == "cc_syncanchor" and r.phase == 1 and "m" in d:
             out["sync"][r.frame] = list(struct.unpack("<16f", bytes(d["m"].data)))
         elif h == "wam_start" and r.phase == 0:
@@ -142,16 +145,16 @@ def match_camera_clip(index: dict, q, t, tol: float = 1e-5) -> list:
 
 
 def cached(take: str) -> dict:
-    p = CACHE / (Path(take).name + ".v3.json")
+    p = CACHE / (Path(take).name + ".v4.json")
     if not p.exists():
         CACHE.mkdir(parents=True, exist_ok=True)
         e = extract(take)
-        for k in ("frames", "hero", "scale", "cam", "var", "pick", "animcam", "camclip", "sync", "lens"):
+        for k in ("frames", "hero", "scale", "cam", "var", "pick", "animcam", "camclip", "sync", "lens", "camraw"):
             e[k] = {str(a): b for a, b in e[k].items()}
         e["targets"] = {str(a): {str(f): m for f, m in t.items()} for a, t in e["targets"].items()}
         p.write_text(json.dumps(e))
     e = json.loads(p.read_text())
-    for k in ("frames", "hero", "scale", "cam", "var", "pick", "animcam", "camclip", "sync", "lens"):
+    for k in ("frames", "hero", "scale", "cam", "var", "pick", "animcam", "camclip", "sync", "lens", "camraw"):
         e[k] = {int(a): b for a, b in e[k].items()}
     e["targets"] = {a: {int(f): m for f, m in t.items()} for a, t in e["targets"].items()}
     return e
@@ -186,6 +189,11 @@ def variety_of_camera(clip: str) -> str:
     return names.pop() if len(names) == 1 else ""
 
 
+# The camera clips of finisher-feel-3's moves (recorded before cc_animstate was in the spec; docs/re/finisher-feel.md section 12, the take's cc_pick / cc_mupd).
+KNOWN_CAMERA = {"finisher-feel-3": {5111: "aggro_kill_hit_webface_headslam_cam2", 6789: "aggro_kill_v25_camera2", 7718: "aggro_kill_launch_slam_cam01",
+                                    8483: "aggro_melee_killhit_webkick_cam1", 9410: "kill_v23_spiderman_cam3"}}
+
+
 def take_moves(e: dict) -> list:
     """The hero's HeroStateMeleeSynced stays: [{start, end, hero_class, name}]; the variety is the newest wam_mkmove
     in the 40 frames before the state's entry."""
@@ -197,7 +205,7 @@ def take_moves(e: dict) -> list:
         before = [k for k in e["var"] if f - 40 <= k <= f]
         cls = e["var"][max(before)][0] if before else 0
         m = dict(start=f, end=end, hero_class=cls, name=KNOWN.get(Path(e["take"]).name, {}).get(f) or ids.get(cls, f"{cls:08x}"))
-        m["camera_clip"] = take_camera_clip(e, m)
+        m["camera_clip"] = KNOWN_CAMERA.get(Path(e["take"]).name, {}).get(f) or take_camera_clip(e, m)
         m["name"] = variety_of_camera(m["camera_clip"]) or m["name"]  # the picker's per-frame variety is stale when the move comes by another route
         out.append(m)
     return out
@@ -311,7 +319,7 @@ class Host:
 
 
 def ts_windows(scale: list, lo: float = 0.8, min_len: int = 3) -> list:
-    """Runs of at least min_len frames below lo: [(start index, length, lowest)]. The host reads the scale from its frame time
+    """Runs of at least min_len frames below lo: [(start index, frames, lowest)]. The host reads the scale from its frame time
     (GET_FRAME_TIME is scaled), which jitters by about 5 %, so lo is 0.8 for both sides."""
     out, cur = [], None
     for i, k in enumerate(scale):
@@ -338,11 +346,16 @@ TOL = dict(
     ts_start=4.0 / FPS,     # bar 4: a slow-motion window's start (s)
     ts_len=3.0 / FPS,       # bar 4: its length (s)
     ts_low=0.03,            # bar 4: its lowest scale
-    cam_in=0.6,             # bar 5: share of the move's frames with hero and enemy in the picture
+    cam_pos_p95=0.5,        # bar 5: the camera's place against the take's, same clip (m) [FIT: see CAM_FIT in docs/log/claude-fincam.md]
+    cam_dir_p95=10.0,       # bar 5: its direction against the take's (deg)
+    cam_share_margin=0.1,   # bar 5: the host's share of frames with hero and enemy in the picture may be this far below the take's own on the same frames
     audio_match=0.6,        # bar 6: share of the take's posts near the pair that the host posted too
     audio_dt=0.15,          # bar 6: time window (s)
     step=0.3,               # bar 7: largest one-frame step of hero or enemy (m)
 )
+CAM_SETTLE = 0.45        # s: the blend in from the follow camera (0.35 s; 0.25 s for Kill_Heavy_v1) is over
+CAM_PULL = 0.05          # m: a frame whose camera actor the take's wall avoidance (vf14) moved by more than this is left out of the position comparison
+CAM_BLEND_BACK = 1.02    # s: the follow camera's blend back (BlendToGameplayTime) ends where the camera mover is released
 PASS, FAIL, UNKNOWN = "PASS", "FAIL", "UNKNOWN"
 
 
@@ -510,9 +523,10 @@ def bar_timescale(P: Pair):
         return UNKNOWN, "no frames before the move to take the unscaled frame time from"
     base = base[len(base) // 2]
     hs = [float(P.h.rows[i]["dt"]) / base for i in range(P.a, P.b)]
-    hw = [(a / FPS, n / FPS, k) for a, n, k in ts_windows(hs)]
+    # in seconds on each side's own clock: the takes run at 30 .. 60 frames a second (finb-2 at 31 fps), so a frame count is not a time
+    hw = [(P.ht[a], (P.ht[a + n] if a + n < len(P.ht) else P.ht[-1]) - P.ht[a], k) for a, n, k in ts_windows(hs)]
     ts = [P.take["scale"].get(f, 1.0) for f in P.frames]
-    tw = [(a / FPS, n / FPS, k) for a, n, k in ts_windows(ts)]
+    tw = [(P.tt[a], (P.tt[a + n] if a + n < len(P.tt) else P.tt[-1]) - P.tt[a], k) for a, n, k in ts_windows(ts)]
     if not tw and not hw:
         return PASS, "no slow motion in the take and none in the host"
     if len(tw) != len(hw):
@@ -535,6 +549,51 @@ def _in_view(cpos, cf, fov, p, aspect=16 / 9) -> bool:
     return abs(sum(a * b for a, b in zip(d, right)) / z) <= th * aspect and abs(sum(a * b for a, b in zip(d, up)) / z) <= th
 
 
+def host_camera_clip(P: Pair):
+    """The finisher camera clip the host played in the move, from combat.csv's fin_cam ("name/clip time/lens deg/own|forced"): (name, how, first time, last time) in seconds
+    since the move's first row, or None."""
+    rows = [(P.ht[i - P.a], P.h.rows[i].get("fin_cam", "-").split("/")) for i in range(P.a, P.b)]
+    rows = [(t, f) for t, f in rows if f[0] != "-"]
+    return (rows[0][1][0], rows[0][1][-1], rows[0][0], rows[-1][0]) if rows else None
+
+
+def _dir_in_hero_frame(hero_fwd, f):
+    n = math.hypot(hero_fwd[0], hero_fwd[2]) or 1.0
+    fx, fz = hero_fwd[0] / n, hero_fwd[2] / n
+    return (f[0] * (-fz) + f[2] * fx, f[1], f[0] * fx + f[2] * fz)
+
+
+def camera_series(P: Pair):
+    """The finisher camera on both sides over the take's anim camera frames, time-aligned: [(t since the move start, take place in the hero's frame, host place, direction
+    angle between them in degrees, take view (position, forward, vertical fov deg), host view, take frame, host row, the take's wall pull in m)]. The take's camera is the
+    camera actor of the anim camera before the wall pull (cc_vf13's pose; its lens is the mover's +0x294, horizontal radians); the host's is GTA's final rendered camera."""
+    out = []
+    for f in sorted(f for f in P.take["animcam"] if P.tm["start"] <= f < P.tm["end"] + 80):
+        h = P.take["hero"].get(f)
+        if not h:
+            continue
+        t = (P.take["frames"][f] - P.take["frames"][P.tm["start"]]) / 1e7
+        if t > P.ht[-1]:
+            break
+        m = P.take["camraw"].get(f) or P.take["animcam"][f]  # the pose before vf14's wall pull: the host's world has other walls than the take's street
+        pull = dist(pos(m), pos(P.take["animcam"][f]))
+        i = P.a + sample(P.ht, t)
+        cp, cf, fov = P.h.cam(i)
+        tp = local(pos(h), fwd(h), pos(m))
+        hp = local(P.h.hero(i), P.h.hero_fwd(i), cp)
+        dk, dh = _dir_in_hero_frame(fwd(h), fwd(m)), _dir_in_hero_frame(P.h.hero_fwd(i), cf)
+        ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(a * b for a, b in zip(dk, dh))))))
+        lens = P.take["lens"].get(f, 75.0 * math.pi / 180)
+        tfov = math.degrees(2 * math.atan(math.tan(lens / 2) / (16 / 9)))
+        out.append((t, tp, hp, ang, (pos(m), fwd(m), tfov), (cp, cf, fov), f, i, pull))
+    return out
+
+
+def _both_in_view(view, hero, enemy) -> bool:
+    cp, cf, fov = view
+    return bool(enemy) and _in_view(cp, cf, fov, (hero[0], hero[1] + 1.0, hero[2])) and _in_view(cp, cf, fov, (enemy[0], enemy[1] + 1.0, enemy[2]))
+
+
 def bar_camera(P: Pair):
     ac = {f: m for f, m in P.take["animcam"].items() if P.tm["start"] <= f < P.tm["end"]}
     wr = [i for i in range(P.a, P.b) if P.h.rows[i]["camera_written"] == "1"]
@@ -542,28 +601,26 @@ def bar_camera(P: Pair):
         return (PASS if not wr else UNKNOWN), ("the take has no anim camera in this move; the host wrote its camera on %d frames" % len(wr))
     if not wr:
         return FAIL, f"the take has an anim camera for {len(ac)} frames, the host wrote none"
-    both, tot = 0, 0
-    for i in range(P.a, P.b):
-        cp, cf, fov = P.h.cam(i)
-        e = P.host_enemy_pos(i)
-        tot += 1
-        h = P.h.hero(i)
-        both += bool(e) and _in_view(cp, cf, fov, (h[0], h[1] + 1.0, h[2])) and _in_view(cp, cf, fov, (e[0], e[1] + 1.0, e[2]))
-    perr = []
-    f0 = P.tm["start"]
-    for f, m in ac.items():
-        h = P.take["hero"].get(f)
-        if not h:
-            continue
-        t = (P.take["frames"][f] - P.take["frames"][f0]) / 1e7
-        i = P.a + sample(P.ht, t)
-        cp, _, _ = P.h.cam(i)
-        perr.append(dist(local(pos(h), fwd(h), pos(m)), local(P.h.hero(i), P.h.hero_fwd(i), cp)))
-    share = both / tot
-    ok = share >= TOL["cam_in"]
-    return (PASS if ok else FAIL), (f"hero and enemy in the host picture on {share:.0%} of {tot} frames (limit {TOL['cam_in']:.0%}); host camera written on {len(wr)} frames, "
-                                    f"take's anim camera {len(ac)}; INFO, not gating (MSM2 picks the camera clip from the positions, the host's clip is not logged, so a "
-                                    f"position is comparable only against a take with the same clip): camera place in the hero's frame against the take p50 {pct(perr, 50):.2f} p95 {pct(perr, 95):.2f} m")
+    hc, tc = host_camera_clip(P), P.tm["camera_clip"]
+    if not hc:
+        return FAIL, "the host wrote a camera but no finisher camera clip is logged (fin_cam)"
+    if hc[0] not in tc.split("|"):
+        return UNKNOWN, (f"the host played the camera clip {hc[0]} ({hc[1]}), the take {tc or 'one the start pose does not name'}: positions are comparable on one clip only; rerun the host "
+                         f"with combat_check.py --camera-clip <the take's clip>")
+    # the blend back to the follow camera: MSM2's follow camera takes over BlendToGameplayTime (1.02 s) before the camera mover is released (docs/re/finisher-feel.md section 15)
+    cs = camera_series(P)
+    end = min(hc[3], max(x[0] for x in cs) - CAM_BLEND_BACK)
+    s = [x for x in cs if CAM_SETTLE <= x[0] <= end and x[8] <= CAM_PULL]  # a frame the take's own street pulled in (a wall) says nothing of the host's camera
+    if len(s) < 10:
+        return UNKNOWN, f"only {len(s)} common frames between {CAM_SETTLE} s and {end:.2f} s"
+    perr = [dist(x[1], x[2]) for x in s]
+    aerr = [x[3] for x in s]
+    tin = sum(_both_in_view(x[4], pos(P.take["hero"][x[6]]), pos(P.take_rel(x[6])[1]) if P.take_rel(x[6])[1] else None) for x in s) / len(s)
+    hin = sum(_both_in_view(x[5], P.h.hero(x[7]), P.host_enemy_pos(x[7])) for x in s) / len(s)
+    ok = pct(perr, 95) <= TOL["cam_pos_p95"] and pct(aerr, 95) <= TOL["cam_dir_p95"] and hin >= tin - TOL["cam_share_margin"]
+    return (PASS if ok else FAIL), (f"camera clip {hc[0]} ({hc[1]}) on both sides; {len(s)} frames {CAM_SETTLE} .. {end:.2f} s (the take's wall pull above {CAM_PULL} m left out: {sum(CAM_SETTLE <= x[0] <= end for x in cs) - len(s)} frames): place against the take p50 {pct(perr, 50):.2f} p95 {pct(perr, 95):.2f} "
+                                    f"max {max(perr):.2f} m (limit {TOL['cam_pos_p95']}), direction p95 {pct(aerr, 95):.1f} deg (limit {TOL['cam_dir_p95']}); hero and enemy in the picture on "
+                                    f"{hin:.0%} of them, the take's own {tin:.0%} (margin {TOL['cam_share_margin']:.0%})")
 
 
 def bar_audio(P: Pair):
@@ -663,7 +720,7 @@ def references(host: Host, hm: tuple, takes: list) -> list:
 
 def check(sdir: Path, takes: list, host_move: int = 0, js: Path = None) -> int:
     """Every take move of the host move's variety is a reference (the finisher's camera clip is picked by MSM2 from the
-    positions and differs between takes); the one with the fewest FAILs, then the smallest enemy-place error, is reported."""
+    positions and differs between takes); the one with the fewest FAILs, then the fewest UNKNOWNs, then the smallest enemy-place error, is reported."""
     host = Host(sdir)
     hm = host.moves()[host_move]
     refs = references(host, hm, takes)
@@ -674,7 +731,12 @@ def check(sdir: Path, takes: list, host_move: int = 0, js: Path = None) -> int:
     for t, k, tm in refs:
         P = Pair(host, hm, cached(t), tm)
         res = run_bars(P)
-        key = (sum(r[1] == FAIL for r in res), sum(r[1] == UNKNOWN for r in res))
+        try:
+            ser = _series(P)
+            near = pct([dist(a[1], a[2]) for a in ser], 95) if ser else 1e9
+        except Exception:
+            near = 1e9
+        key = (sum(r[1] == FAIL for r in res), sum(r[1] == UNKNOWN for r in res), near)  # then the take whose pair geometry is the host's: the camera hangs on the pair's anchor
         if best is None or key < best[0]:
             best = (key, t, k, tm, P, res)
     _, t, k, tm, P, res = best
@@ -702,7 +764,7 @@ def main() -> None:
         sys.exit(check(a.session, a.takes.split(","), a.host_move, a.json))
     e = cached(a.take)
     for i, m in enumerate(take_moves(e)):
-        print(i, m["name"], f"{m['hero_class']:08x}", "frames", m["start"], m["end"], f"({(m['end'] - m['start']) / FPS:.1f} s)", "camera clip", m["camera_clip"] or "-")
+        print(i, m["name"], f"{m['hero_class']:08x}", "frames", m["start"], m["end"], f"({(e['frames'][m['end']] - e['frames'][m['start']]) / 1e7:.1f} s)", "camera clip", m["camera_clip"] or "-")
 
 
 if __name__ == "__main__":
