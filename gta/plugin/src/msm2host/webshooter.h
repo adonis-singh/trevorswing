@@ -29,13 +29,15 @@
 // - The target's side of a hit (the web status,
 //   react, the wrapped state, the wall stick). The web status itself is MSM2's: each hit's DamageEvent goes, a frame
 //   later, to the ped's StatusEffectTrackerWebbed (port/status: the amount, its decay, the limit, the resistance, the
-//   refresh of a webbed ped), whose values are the install's for the Kraven melee hunter; at the tracker's effect
-//   start the bot's wall check decides (BehaviorBotReactGraph 0x4b2810, msm2/wall_hit.h, with that hunter's
-//   BotConfigHitReactGame from the install): a wall behind the ped along the shot sticks it there
-//   (MeleeGuests::webWall: MSM2's wall clips). The check's inputs are the host's: the reaction's wall types and the
-//   bot's collision finder (0x62c030: here one ray of kWallProbe); the request builder 0x4bd5f0 is not ported (the
-//   host passes the ray's point and normal). Without a wall the bot host plays the react graph's answer to the
-//   StatusWebbedImpact event (MeleeGuests::webImpact: the knock-back React_ImpactWeb), else the ped is handed to
+//   refresh of a webbed ped), whose values are the install's for the Kraven melee hunter. At the tracker's effect
+//   start the bot host plays the react graph's answer to the StatusWebbedImpact event (MeleeGuests::webImpact: the
+//   knock-back React_ImpactWeb), and inside that reaction's wall window the bot's wall check decides
+//   (BehaviorBotReactGraph 0x4b2810, msm2/wall_hit.h) on what the bot's WallHitTrajectoryCheck reports
+//   (msm2/wall_trajectory.h: seed, IssueCollision, results and query ported; its sweeps are World::sweep): a wall
+//   on the shot's line sticks the ped there as kind 5 (a low obstacle) or 6 (a wall) with MSM2's clips and pivot
+//   (MeleeGuests::webWall). The host's own in it: what seeds the check (0x4aefe0 is not read), the reaction's wall
+//   type (the takes' words), the mover's and the chest joint's values of a GTA ped; the request builder 0x4bd5f0 is
+//   not ported (the host passes the feature's point, normal and kind). Without a bot host the ped is handed to
 //   World::webbed; a hit goes to World::webImpact (the stand-ins in world.cpp).
 // - HeroWeaponStateFiring on the ground: its length and the firing-over time are the takes' (kGroundFiringSeconds,
 //   kGroundOverSeconds). HeroStateStationaryFire itself has no end of its own, in MSM2 as here.

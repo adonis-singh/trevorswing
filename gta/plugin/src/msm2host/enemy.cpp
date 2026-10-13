@@ -546,7 +546,7 @@ void HostEnemies::moveStart(int ped, const msm2::melee::DamagePacket& packet, co
 // leaves the world). The tall classes (React_Webbed_ToWall / Wall) resolve to an empty clip under either tag: their
 // variants are the Up / Down tags of kinds 7 / 8. The host's own: the kind (always 5), the tag from the ped's facing
 // (MSM2's hit react sets it), the body's height (the ped's feet), the clips played in place without the warp.
-void HostEnemies::webWall(int ped, const Vec3& point, const Vec3& normal) {
+void HostEnemies::webWall(int ped, const Vec3& point, const Vec3& normal, uint32_t kind) {
     if (!world_) throw std::logic_error("enemy: a wall stick before the first enemy frame");
     auto& b = bots_[ped];
     if (!b) b = std::make_unique<Bot>(ped, anim_);
@@ -560,7 +560,9 @@ void HostEnemies::webWall(int ped, const Vec3& point, const Vec3& normal) {
     b->move = nullptr;
     const float l = std::sqrt(normal.x * normal.x + normal.z * normal.z);
     const Vec3 out = l > 1e-3f ? Vec3{normal.x / l, 0.0f, normal.z / l} : Vec3{0.0f, 0.0f, 1.0f};
-    const float y = b->world.r[3].y;
+    // The body's pivot is its root plus s along its up (s 1.0 for kind 5, 1.25 for the others: BotStateWallStuck's pivot scale) and goes 0.165 off the wall point.
+    const bool low = kind == 5;
+    const float y = point.y - (low ? 1.0f : 1.25f);
     const bool toWall = b->world.r[2].x * out.x + b->world.r[2].z * out.z < 0.0f;
     b->graph.graph().SetTag(0x4548da6, toWall ? 0x3444af63 : 0xa97bead5);
     const Vec3 fwd = toWall ? Vec3{-out.x, 0.0f, -out.z} : out;
@@ -572,7 +574,7 @@ void HostEnemies::webWall(int ped, const Vec3& point, const Vec3& normal) {
     b->pinTo = {point.x + out.x * 0.165f, y, point.z + out.z * 0.165f};
     b->pinning = true;
     const ag::Data& d = *anim_.data;
-    b->clips = {{ClassHash(d, "React_Webbed_ToWall_Low"), -1.0f}, {ClassHash(d, "React_Webbed_Wall_Low"), 1e30f}};
+    b->clips = {{ClassHash(d, low ? "React_Webbed_ToWall_Low" : "React_Webbed_ToWall"), -1.0f}, {ClassHash(d, low ? "React_Webbed_Wall_Low" : "React_Webbed_Wall"), 1e30f}};
     b->clipIdx = 0;
     b->clipT = 0.0f;
     b->endRagdoll = false;

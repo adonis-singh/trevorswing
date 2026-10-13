@@ -72,7 +72,8 @@ int main(int argc, char** argv) {
             Check(p.hits == 0 && !p.dead && !p.doomed, name + ": no shot is a hit of GTA's, the ped lives");
         }
     }
-    {  // 2. A wall 1 m behind the ped: the web sticks it to the wall (BotStateWallStuck on the bot host), which kills it.
+    {  // 2. A tall wall 1 m behind the ped: the web sticks it to the wall (BotStateWallStuck on the bot host), which kills it. The trajectory check's upper probe
+       //    meets the wall too: the high stick, kind 6 (React_Webbed_ToWall / React_Webbed_Wall, the body's pivot 1.25 under the wall point).
         PedWorld w;
         w.ped[7].m = PedAt(0, 6);
         w.walls = {{{-3, 0, 7.0f}, {3, 4, 7.4f}}};
@@ -87,9 +88,25 @@ int main(int argc, char** argv) {
         Check(p.dead || p.doomed, "wall behind: the wall state's own kill takes the ped out");
         // MSM2's order and frames (dev/webshot-4 3996 / 3998, dev/webshot-5 4117 / 4119 .. 4123, dev/webwall-1 4029 .. 4032): the reaction on the effect's frame, the
         // stick two frames later, the body at the wall after the state's warp (four frames for the takes' 0.89 m; 0.84 m here).
-        Check(p.clips.size() >= 2 && p.clips[0].rfind("react_impactweb", 0) == 0 && p.clips[1].rfind("react_webbed_towall_low", 0) == 0, "wall behind: the knock-back first, then the wall state's clip");
+        Check(p.clips.size() >= 3 && p.clips[0].rfind("react_impactweb", 0) == 0 && p.clips[1].rfind("react_webbed_towall_v", 0) == 0 && p.clips[2].rfind("react_webbed_wall_v", 0) == 0,
+              "wall behind: the knock-back first, then the high stick's classes (kind 6: React_Webbed_ToWall, React_Webbed_Wall)");
+        // The wall point is block C's hit, at the mover radius + 1.1 over the feet (1.55); the pivot is 1.25 under it.
+        Check(std::fabs(p.m.r[3].y - 0.30f) < 0.02f, "wall behind: the body hangs with its root " + std::to_string(p.m.r[3].y).substr(0, 4) + " over the ground (kind 6: the wall point 1.55 less the pivot 1.25)");
         Check(p.hitAt - p.takenAt == 2, "wall behind: the stick comes two frames after the reaction's start (" + std::to_string(p.hitAt - p.takenAt) + "), as in the takes");
         Check(p.movedAt - p.hitAt >= 2 && p.movedAt - p.hitAt <= 4, "wall behind: the body is warped to the wall over frames (" + std::to_string(p.movedAt - p.hitAt) + " after the stick; the takes: four), not put there");
+    }
+    {  // 2c. A low obstacle 1 m behind the ped (its top 1.05 over the ground: the upper probe passes over it): the low stick, kind 5, as the takes' generator.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 6);
+        w.walls = {{{-3, 0, 7.0f}, {3, 1.05f, 7.4f}}};
+        const Result r = Run(argv, w, taps);
+        Show("RB x 4 at a ped 6 m ahead with a low obstacle 1 m behind it", r, w);
+        const PedWorld::Ped& p = w.ped[7];
+        Check(!r.threw && p.taken && p.hits == 1 && p.hitAt - p.takenAt == 2, "low obstacle: stuck two frames after the reaction's start");
+        Check(p.clips.size() >= 3 && p.clips[1].rfind("react_webbed_towall_low", 0) == 0 && p.clips[2].rfind("react_webbed_wall_low", 0) == 0,
+              "low obstacle: the low stick's classes (kind 5: React_Webbed_ToWall_Low, React_Webbed_Wall_Low)");
+        // The wall point is block B's hit, 1.0 over the feet (the takes: 1.002); the pivot is 1.0 under it: the root stays on the ground.
+        Check(std::fabs(p.m.r[3].y) < 0.02f && p.m.r[3].z > 6.7f && p.m.r[3].z < 7.0f, "low obstacle: the root stays on the ground at the obstacle (y " + std::to_string(p.m.r[3].y).substr(0, 4) + ", z " + std::to_string(p.m.r[3].z).substr(0, 4) + ")");
     }
     {  // 2a. A wall 1.6 m behind the ped: out of the check's reach when the reaction starts; the knock-back carries the ped towards it while the window is open.
         PedWorld w;
@@ -98,8 +115,8 @@ int main(int argc, char** argv) {
         const Result r = Run(argv, w, taps);
         Show("RB x 4 at a ped 6 m ahead with a wall 1.6 m behind it", r, w);
         const PedWorld::Ped& p = w.ped[7];
-        // No take has this distance. The host: the wall is out of the check's 1.5 m while the 0.083 s window is open (the clip moves the ped 1.17 m in 40 frames), so
-        // the ped is not stuck and ends short of the wall.
+        // No take has this distance. The check's probes reach 1.45 m (the test world meets a sweep's axis, not its sphere), and the clip does not carry the ped
+        // into reach while the 0.1 s window is open: not stuck, short of the wall.
         Check(!r.threw && p.clips.size() == 1 && p.hits == 1 && p.m.r[3].z < 7.6f, "wall 1.6 m behind: knocked back, not stuck (z " + std::to_string(p.m.r[3].z).substr(0, 4) + ", the wall at 7.6)");
     }
     {  // 2b. The wall 3 m behind the ped, beyond the stick's reach: webbed where it stands, as on open ground.

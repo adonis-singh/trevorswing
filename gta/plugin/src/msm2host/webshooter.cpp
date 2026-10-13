@@ -24,6 +24,7 @@
 #include "msm2/web_shooter_config.h"
 #include "ported.h"
 #include "msm2/wall_hit.h"
+#include "msm2/wall_trajectory.h"
 #include "rangedtarget.h"
 #include "wam.h"
 #include "webstrike.h"
@@ -86,14 +87,18 @@ constexpr float kNeverWebbed = -100.0f;    // the tracker's +0x428 before its fi
 // - the distance: the bot config's ImpactWebDistToWallStuck when the type allows the stick and the bot is webbed, at least the event's WallStickDistance (0xbe0a00: the
 //   shot's custom data 0xe4844dab, ShotWebShooterPrius.WallStickDistance), "without the body radius, which is added" (0x4aefe0, not read). The install authors that
 //   distance for the charged blast (2.5) and not for the plain shot, whose event carries 1.0 in the takes (kWallStickDefault: the class's own value). The takes'
-//   request has 1.5: kBodyRadius is that 1.5 less the 1.0, a STAND-IN for the radius;
+//   feature carries the velocity 21.97 m/s, 1.45 m over the check's look-ahead of 0.066 s: kBodyRadius is that 1.45 less the 1.0, a STAND-IN for the radius, used
+//   as the mover's radius word (+0x78) of the probes too;
 // - the window +0x3b8: the type's MaxDuration, or 0.1 s (the constant 0x52f7de8) when it has none; its Delay +0x3b4 (0). The hunter's react graph authors no
 //   WallHitReactionType on its StatusWebbedImpact knock-back node (the holder at +0xf0 of the node's definition is null), so the type is the class's own: light, the
 //   stick allowed, no delay, the 0.1 s window (the takes: types 1 / 0 / 1, delay 0, 0.083 s left at the call).
 // - the call: dev/webshot-4 frames 3996 -> 3998 and dev/webshot-5 4117 -> 4119 (dev/webwall-1's hunter moves from 4029): the reaction (BotStateHitReactGame) starts on the
 //   effect's frame, the one recorded call of 0x4b2810 comes two frames later with one frame of the window spent, and its wall stick request moves the bot to
 //   BotStateWallStuck on that frame. Two frames of the takes' 60 fps; whether MSM2 asks again later in the window is not recorded.
-constexpr float kWallStickDefault = 1.0f, kBodyRadius = 0.5f;
+constexpr float kWallStickDefault = 1.0f, kBodyRadius = 0.45f;
+constexpr float kLookAhead = 0.066f;   // the f32 global 0x991f9c8 (its value in the image): the trajectory check's look-ahead time
+constexpr float kChestHeight = 1.2f;   // STAND-IN where the World has no igLoc_chest bone for the ped
+const uint32_t kChestLocator = msm2::assets::NameHash("igLoc_chest");  // 0x33e832a0
 constexpr float kWallWindow = 0.1f;
 constexpr double kWallCheckAfter = 2.0 / 60.0, kWallWindowFrom = 1.0 / 60.0;
 // OURS (the one-hit rule, AGENTS.md; the lead, 2026-10-13): a web shot is never the hit that kills, MSM2's shot only webs (no damage, the status amount). A web's knock-out is
@@ -687,50 +692,122 @@ struct HostWebShooter::Impl {
         //    delay +0x3b4 0 and 0.083 s of its window +0x3b8 left (MSM2: the react graph node's WallHitReactionTypeLight, in a nodegraph file that is not read);
         //  - a GTA ped's BotConfigHitReactGame is the Kraven melee hunter's, read from the install (CanStickToWalls, CanCarHoodFlip, the chest heights; the host's
         //    finder has no use for the heights);
-        //  - the collision finder 0x62c030 is one ray from the ped's chest (1 m up) along the shot's direction, as long as the greater of the config's
-        //    ImpactWebDistToWallStuck and the shot's WallStickDistance, plus kBodyRadius, when the mask has the stick's kinds
-        //    (0xe0): a wall is map geometry (no vehicle, no ped: RayHit::entity 0) whose normal's y is between -0.8 and 0.71, the range of the finder's two stick
-        //    tests (0x62bcb0 / 0x62ba30); its kind is 5 (the low stick), as HostEnemies::webWall plays it. The takes' stick has the wall point 1.002 m above the
-        //    bot's feet and 1.05 m from it, which is this ray's height. MSM2's finder keeps three probe blocks around the bot and gives kind 6 (the high stick)
-        //    when the low test refuses, i.e. when its upper probe meets the wall too (docs/re/web-shooter.md "The finder's stick tests"): not hosted.
+        //  - the collision finder is MSM2's WallHitTrajectoryCheck (msm2/wall_trajectory.h: the seed, IssueCollision, the result reader and the query with both
+        //    stick tests, all ported): its five sphere sweeps and its ground probes are World::sweep, map geometry only (no vehicle, no ped: RayHit::entity 0). The
+        //    seed is a displacement along the shot of the greater of the config's ImpactWebDistToWallStuck and the shot's WallStickDistance plus kBodyRadius: what
+        //    0x4aefe0 gives the check is not read, the takes' feature has the velocity 21.97 m/s along the shot, 1.45 m over the look-ahead of 0.066 s. The host's
+        //    answers for the bot: the mover's radius word kBodyRadius and no probe offset, its ground probes' radius the floor 0.1, the chest joint the ped's
+        //    igLoc_chest bone or kChestHeight over its feet, upright, on the ground; no entity is refused and the point test 0x6191d0 passes.
+        //    The kind is the query's: 5 for an obstacle the upper probe does not meet (or meets as a flat top under 1.2 m), 6 for a wall it meets too.
         bool wallStick(WebTarget& w, float left = kWallWindow) {
-            struct Env final : msm2::botstate::WallHitEnv {
+            namespace tb = msm2::botstate;
+            struct Env final : tb::WallHitEnv, tb::TrajectoryEnv, tb::TrajectoryProbeEnv {
                 StatusEnv& s;
                 WebTarget& w;
-                alignas(8) uint8_t finder[8]{}, wam[0x110]{}, cfg[0x98]{}, feature[0x40]{};
-                RayHit hit{};
+                alignas(8) uint8_t finder[8]{}, wam[0x110]{}, cfg[0x98]{}, comp[0x748]{}, mover[0x720]{};
+                struct Probe {
+                    bool hit;
+                    float fraction;
+                    Vec3 normal, pos;
+                };
+                std::vector<Probe> probes;  // a query's handle is its index + 1
                 Env(StatusEnv& env, WebTarget& t) : s(env), w(t) {
                     const ws::WebbedConfig& c = s.o.webbedCfg;
                     cfg[0x88] = c.canStickToWalls, cfg[0x89] = c.canCarHoodFlip;
                     std::memcpy(cfg + 0x8c, &c.minHighChestAboveGround, 4);
                     std::memcpy(cfg + 0x90, &c.minLowChestAboveGround, 4);
+                    mover[0x89] = 1;  // the probes' origin offset (+0x4c) is a world vector: none
+                    std::memcpy(mover + 0x78, &kBodyRadius, 4);
                 }
+                const Probe* probe(uint64_t handle) const { return handle && handle <= probes.size() ? &probes[handle - 1] : nullptr; }
+                // ---- BehaviorBotReactGraph's wall check
                 const uint8_t* ComponentFromHandle(uint32_t h) override { return h == 1 ? finder : wam; }
                 const uint8_t* HitReactConfig() override { return cfg; }
                 uint64_t ActorFromHandle(uint32_t) override { return 1; }
                 uint64_t FindComponent(uint64_t, uint32_t) override { return 1; }  // the bot's webbed status component
                 bool WebbedActive(uint64_t) override { return true; }             // this is its effect's start
-                const uint8_t* FinderFeature(const uint8_t*, uint32_t mask, bool, float, float) override {
-                    if (!(mask & 0xe0)) return nullptr;
-                    const Vec3 chest = row(w.object, 3) + Vec3{0.0f, 1.0f, 0.0f};
-                    const float authored = std::fmax(s.o.webbedCfg.wallStuckDistance, s.o.cfg.shots[0].wallStickDistance);
-                    const float reach = (authored > 0.0f ? authored : kWallStickDefault) + kBodyRadius;
-                    if (!s.o.f->world->ray(chest, chest + w.dir * reach, hit) || hit.entity != 0) return nullptr;
-                    if (!(hit.normal.y > -0.8f) || !(hit.normal.y < 0.71f)) return nullptr;  // 0x62bcb0: vcomiss with 0x5335e90 (jbe) and 0x532b098 (jae)
-                    const uint32_t kind = 5;
-                    std::memcpy(feature + 0x34, &kind, 4);
-                    return feature;
+                const uint8_t* FinderFeature(const uint8_t*, uint32_t mask, bool webbedKind, float hi, float lo) override {
+                    return tb::TrajectoryQuery(comp, mask, webbedKind, hi, lo, *this);
                 }
                 const uint8_t* ComponentData(uint64_t) override { return cfg; }
-                bool WallStick(const uint8_t*) override {
-                    s.o.f->guests->webWall(w.ped, hit.pos, hit.normal);
-                    s.o.wallSticks.push_back({w.ped, hit.normal, hit.pos});
+                bool WallStick(const uint8_t* feature) override {
+                    uint32_t kind;
+                    Vec3 point, normal;
+                    std::memcpy(&kind, feature + 0x34, 4);
+                    std::memcpy(&point, feature, 12);
+                    std::memcpy(&normal, feature + 0xc, 12);
+                    if (kind != 5 && kind != 6) return false;  // kind 7 (a surface overhead) has no hosted wall state
+                    s.o.f->guests->webWall(w.ped, point, normal, kind);
+                    s.o.wallSticks.push_back({w.ped, normal, point});
                     return true;
                 }
                 bool WallKind4(const uint8_t*) override { return false; }
                 bool WallHeavy(const uint8_t*) override { return false; }
                 bool WallLight(const uint8_t*) override { return false; }
+                // ---- the trajectory check's query
+                float Dt() override { return s.o.f->dt; }
+                uint64_t Actor(const uint8_t*) override { return 0; }  // the probes only take map geometry: no entity to refuse
+                const uint8_t* Component(uint64_t, uint32_t) override { return nullptr; }
+                bool PointRefused(const uint8_t*) override { return false; }  // 0x6191d0 is not read
+                float Asin(float v) override { return std::asin(v); }
+                float MoverHeight() override { return 0.0f; }  // the ped stands on the ground
+                float ActorY() override { return row(w.object, 3).y; }
+                float SideJointUpY() override { return 1.0f; }  // upright
+                // ---- its probes
+                void ActorRows(msm2::Vec4 rows[4]) override {
+                    for (int i = 0; i < 4; ++i) rows[i] = {w.object.r[i].x, w.object.r[i].y, w.object.r[i].z, w.object.r[i].w};
+                }
+                const uint8_t* Mover() override { return mover; }
+                msm2::Vec3 SideJoint() override {
+                    Vec3 chest;
+                    if (!s.o.f->world->pedBone(w.ped, kChestLocator, &chest)) chest = row(w.object, 3) + Vec3{0.0f, kChestHeight, 0.0f};
+                    return {chest.x, chest.y, chest.z};
+                }
+                msm2::Vec3 ActorPosition() override {
+                    const Vec3 p = row(w.object, 3);
+                    return {p.x, p.y, p.z};
+                }
+                void QueryBegin() override {}
+                void GroundQueryBegin() override {}
+                void QueryEnd() override {}
+                uint32_t Sweep(const uint8_t* start, const uint8_t* end, float radius) override {
+                    Vec3 a, b;
+                    std::memcpy(&a, start, 12);
+                    std::memcpy(&b, end, 12);
+                    const float len = length(b - a);
+                    RayHit hit{};
+                    Probe p{};
+                    if (len > 1e-5f && s.o.f->world->sweep(a, b, radius, hit) && hit.entity == 0) p = {true, hit.dist / len, hit.normal, hit.pos};
+                    probes.push_back(p);
+                    return uint32_t(probes.size());
+                }
+                float LookAhead() override { return kLookAhead; }
+                void DefaultSeed() override {}
+                uint64_t Result(const uint8_t* block) override {
+                    uint32_t handle;
+                    std::memcpy(&handle, block, 4);
+                    const Probe* p = probe(handle);
+                    return p && p->hit ? handle : 0;
+                }
+                float Fraction(uint64_t r) override { return probe(r)->fraction; }
+                const uint8_t* Entity(uint64_t) override { return nullptr; }
+                msm2::Vec3 Normal(uint64_t r) override { return {probe(r)->normal.x, probe(r)->normal.y, probe(r)->normal.z}; }
+                msm2::Vec3 Position(uint64_t r) override { return {probe(r)->pos.x, probe(r)->pos.y, probe(r)->pos.z}; }
+                uint32_t Word18c0(uint64_t) override { return 0; }
+                uint32_t Word1920(uint64_t) override { return 0; }
             } env(*this, w);
+            // The bot's WallHitTrajectoryCheck for this ped, fed as the reaction feeds it: seeded by distance along the shot, issued, its sweeps answered at once by
+            // World::sweep (MSM2 reads them a frame later), then asked by the wall check.
+            const Vec3 flat{w.dir.x, 0.0f, w.dir.z};
+            const float l = length(flat);
+            if (!(l > 1e-4f)) return false;
+            const float authored = std::fmax(o.webbedCfg.wallStuckDistance, o.cfg.shots[0].wallStickDistance);
+            const float reach = (authored > 0.0f ? authored : kWallStickDefault) + kBodyRadius;
+            const Vec3 along = flat * (reach / l);
+            std::memcpy(env.comp + 0x6cc, &kLookAhead, 4);
+            tb::TrajectorySeedDistance(env.comp, {along.x, along.y, along.z}, env);
+            tb::TrajectoryUpdate(env.comp, env);
+            tb::TrajectoryReadResults(env.comp, env);
             alignas(8) uint8_t behavior[0x4a0] = {};
             const uint32_t finderHandle = 1, wamHandle = 2;
             const float delay = 0.0f;
@@ -741,7 +818,7 @@ struct HostWebShooter::Impl {
             std::memcpy(behavior + 0x3b8, &left, 4);
             std::memcpy(behavior + 0x328, &special, 4);
             behavior[0x34] = 8, behavior[0x3b0] = 1, behavior[0x3b2] = 1;
-            return msm2::botstate::WallHitCheck(behavior, false, env);
+            return tb::WallHitCheck(behavior, false, env);
         }
         void setDuration(WebTarget& w, float seconds) {
             std::memcpy(w.effect + 0x50, &seconds, 4);

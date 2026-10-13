@@ -85,7 +85,8 @@ public:
     HostEnemies(const std::string& animGraphDir, const std::string& msm2Dir, const std::string& reactGraph);
     ~HostEnemies() override;
     void moveStart(int ped, const msm2::melee::DamagePacket& packet, const uint8_t* move) override;
-    void webWall(int ped, const Vec3& point, const Vec3& normal) override;
+    void webWall(int ped, const Vec3& point, const Vec3& normal) override { webWall(ped, point, normal, 5); }
+    void webWall(int ped, const Vec3& point, const Vec3& normal, uint32_t kind) override;
     bool webImpact(int ped, const Vec3& dir) override;
     SyncedActor* syncBegin(int ped, uint32_t guestClass, uint32_t direction) override;
     void syncPlace(int ped, const Mat4& world) override;

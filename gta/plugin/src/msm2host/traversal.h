@@ -199,6 +199,11 @@ struct MeleeGuests {
     virtual void moveStart(int ped, const msm2::melee::DamagePacket& packet, const uint8_t* move) = 0;
     // A webbed ped is stuck to the wall behind it (BotStateWallStuck): the wall's point and normal, MSM2 space.
     virtual void webWall(int ped, const Vec3& point, const Vec3& normal) = 0;
+    // The same with the stick's kind (5 the low wall stick, 6 the high one: msm2/wall_trajectory.h).
+    virtual void webWall(int ped, const Vec3& point, const Vec3& normal, uint32_t kind) {
+        (void)kind;
+        webWall(ped, point, normal);
+    }
     // A ped is webbed (the tracker's effect starts) with no wall behind it: the bot's reaction to the StatusWebbedImpact event. False: the react graph has none and the
     // ped stays the World's.
     virtual bool webImpact(int ped, const Vec3& dir) {
