@@ -1601,3 +1601,57 @@ limp on the spot. s9-four: the ender's ped last at 4.69 s; s9-launch: 1.83 s.
 This overturns what I merged in round thirteen and told the user ("limp at the hit, pushed 3 .. 6 m/s, MSM2's rule
 read from its code"): the hashes behind that reading were mis-converted, and dev/kill-2 shows the death animation.
 Feedback clip 08 is replaced.
+
+## Round nineteen (2026-10-13): the rigs run the plugin's log calls, the synced guest's pause share, the unkilled hunter. Item 3 NOT started
+
+Commits on claude-yankport (on main 209825dce): 8617ae3b6 (the rigs), 35bc7021e (the share) and the commit with this log. Changed: tests/host/{webthrow_host,enemy_host}.cpp,
+gta/plugin/src/msm2host/enemy.cpp (the synced join's shareRetry, one Bot field). Not touched: wam.cpp, port/melee/hit_pause.cpp (not needed), world.*, ported.cpp. Nothing
+ran in a game. Wall-clock: about 15 min. The round stops after items 1, 2 and 4: my context is spent; item 3 (the four ports) is NOT started.
+
+### 1. The rigs see the plugin's log path
+- The plugin calls on HostEnemies each frame: frame() (host.cpp, hosted and handed back), row() (main.cpp's per-frame log line through Host::enemyRow) and status()
+  (Host::status, every ctl reply); everything else goes through the traversal (MeleeGuests). webthrow_host and enemy_host now call row() and status() after every
+  frame(), inside the frame's try.
+- Checked with the lead's row() fix (1213c9056) reverted: webthrow_host fails, "frame 81 (state melee_synced) threw: enemy: no layer-0 instance clocked by the last
+  advance", the live fatal. With the fix: PASS. enemy_host has no death animation and passes either way.
+- Not mirrored: the other rigs that run HostEnemies (melee_manager_host, melee_range_host, takedown_press_host, webstrike_host, webshooter_host; other workers' files)
+  and the handed-back frame() (a hero without an attack).
+
+### 2. The synced guest's share of the hit pause
+- MSM2 (dev/kill-2 frame 3655, a synced start on a living bot; 3718 the kill; call order in the record): the frame's sam_solve, the hero's Apply (0.06 s, source
+  the bot), the bot's start, and inside BotStateSyncedHitReact's OnEnter (or after the death animation's start) the bot's Apply of the same 0.06 s: both on the frame
+  the impact fires, the bot's after the hero's. dev/hitpause-1 was not read again (wam.cpp's hitPause comment has its order).
+- The host's order: the hero's clip passes the impact in step N (the join in enemies.frame(N)); the WAM update's impact batch sends the damage request and lists the
+  ped (HostWam::hitPause, staged) in step N + 1; the staged pause applies to the hero at step N + 2. The join's take() therefore answered 0 and was never asked again.
+- Fixed in enemy.cpp alone: after a synced join without a share the share is asked once more at the next frame's start (shareRetry); the guest is NOT held
+  meanwhile. It then holds frames N + 1 .. N + 3, the hero N + 2 .. N + 4: one frame ahead, which is what the join's comment already said the manager needs (it
+  reads the guest's clip one advance late). wam.cpp and hit_pause.cpp are unchanged.
+- Kill_v23: 0.226091 m with the fix, the same as without it (that rig's share stub answers the retry as the first ask). The 0.2524 m of round eighteen came from
+  my first try, which also HELD the guest on the join frame (a fourth frame without a share behind it). Nothing to settle against the take: the check is where it was.
+- webthrow_host (63 checks): the surviving ped's synced reaction ends 133 frames into the move (130 before: the three held frames; new check). The ender scene:
+  the ragdoll in frame 325 (320), 11.98 m (10.90 m): the fourth ped's clip is no longer three frames ahead of the hero's at his release.
+
+### 4. Why the 437.5-Health hunter did not die at 1.0 Health
+- Its three later punches carried NO damage: the slot's packet +0x144 is 0.0 at frames 5563, 6600 and 7475 (17.0 at 3655, 3718 and 5497), and its Health's
+  +0xe0 (damage taken, 51 = three hits of the wall combo) and +0xd0 do not move. The hunter is not protected at the Health; the damage is gone before the
+  reaction's result. Which side zeroes it (the react graph's damage mod of that node, Name crc 0x2d5189a3, or the hero's damage for a target at 1 Health) is not read.
+- The 100-Health enemy, which died, is the unarmed hunter the GTA peds stand in for (the actor's base 50 doubled in this save). No rule for the host follows from
+  this; under the one-hit rule the host's damage is GTA's anyway.
+
+### Tests
+- Host tree and mingw TrevorSwing / TrevorSwingCore build with 0 errors. Through tools/capped.sh ctest, 21 of 21: webthrow_host (63 checks), enemy_host,
+  melee_manager_host, melee_range_host, webstrike_host, webwhip_host, webshooter_host, takedown_press_host, finisher_press_host, hit_pause_host, melee_weblines_host,
+  melee_land_host, kick_host, hit_effects_host, airfire_host, ground_host, run_host, dodge_host, swingkick_host, bot_deathanim_oracle, bot_start_replay_kill-2.
+
+### For the lead in GTA (never run)
+- `gta/harness/combat_check.py --peds 1 --presses 1 --button X --survive --tail 3`: the ped's stagger clip should stay in step with Trevor's punch through the
+  hit pause (it holds three frames with him; before it ran on). melee_synced lasts as before; the ped's reaction ends about three frames later.
+- `--peds 4 --presses 4 --gap 0.5 --dist 2 --button X --tail 4`: the fourth ped's ender flight may read about a metre longer (the clip is in step now).
+
+### Hand-over: NOT DONE
+1. Brief item 3, all four: the fly back executor 0x4b30c0 and BotStateFlung 0x8341b0; the generic hit reacts 0x4b5c70 / 0x4b55e0; BotStateKnockback 0x4b93b0;
+   BotStateDeathAnimGame as a port (its Update 0x32f20e0's scale table, the turn 0x8238a0, what holds the ragdoll to the event). Round seventeen's hand-over and
+   round eighteen's NOT DONE 1 / 2 have the landmarks; nothing since.
+2. The oracle pattern that worked for 0x4b4fa0 (tests/bot/deathanim_oracle.cpp): one fake vtable for every object the function calls through, the leaf math
+   left to the exe, stubs that log; read the disassembly with `re/disasm.py -a <rva>` (all chunks; without -a a chunked function is cut short).
+3. Which side zeroes the damage on the 437.5-Health hunter at 1 Health.
