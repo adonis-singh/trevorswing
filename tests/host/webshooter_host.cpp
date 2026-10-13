@@ -176,12 +176,23 @@ int main(int argc, char** argv) {
         std::map<uint32_t, int> balls, trails, bursts;
         std::map<uint32_t, std::vector<float>> ballLength;
         std::map<uint32_t, uint32_t> ballTris, bigBurst;
+        std::map<uint32_t, float> nearGap, startGap;  // the rows' first point from the hand's shooter point (worst frame); the first ball's nose from it
+        std::map<uint32_t, Vec3> lastNose;
         size_t at = 0;
         for (int frame = 0; frame < 600; ++frame) {
             std::vector<WebShot> now;
             while (at < r.shotLog.size() && r.shotLog[at].first == frame) now.push_back(r.shotLog[at++].second);
-            fx.frame(now, 1.0f / 60.0f, eye);
+            // GTA's hands, drawn behind the graph's and moving: the web shooter points the drawer is given (webshot.h).
+            const std::array<Vec3, 2> hands{Vec3{-0.3f + 0.004f * float(frame), 1.15f, 0.25f}, Vec3{0.3f - 0.003f * float(frame), 1.25f, 0.3f}};
+            fx.frame(now, 1.0f / 60.0f, eye, &hands);
             for (const WebShotRow& row : fx.rows()) {
+                if (row.kind == kBallKind || row.kind == kTrailKind) {
+                    const bool right = by.at(row.id).front().second.right;
+                    const Vec3 near = toMsm2(row.nearEnd);
+                    nearGap[row.id] = std::max(nearGap[row.id], length(near - hands[right ? 1 : 0]));
+                    if (row.kind == kBallKind && ballLength[row.id].empty()) startGap[row.id] = length(toMsm2(row.farEnd) - hands[right ? 1 : 0]);
+                    if (row.kind == kBallKind) lastNose[row.id] = toMsm2(row.farEnd);
+                }
                 if (row.kind == kBallKind) ++balls[row.id], ballTris[row.id] = std::max(ballTris[row.id], row.tris), ballLength[row.id].push_back(row.size);
                 if (row.kind == kTrailKind) ++trails[row.id];
                 if (row.kind == kBurstKind) ++bursts[row.id], bigBurst[row.id] = std::max(bigBurst[row.id], row.tris);
@@ -195,6 +206,11 @@ int main(int argc, char** argv) {
             Check(balls[id] == 8 && ballTris[id] > 800, "shot " + std::to_string(id) + ": the ball is drawn on the eight frames before the hit (" + std::to_string(balls[id]) + ", up to " + std::to_string(ballTris[id]) + " triangles)");
             Check(trails[id] >= 8 + 17, "shot " + std::to_string(id) + ": the trail is drawn from the hand to the hit (not on the creation frame, where the ball sits at the hand) and for 0.3 s after it (" + std::to_string(trails[id]) + " frames)");
             Check(bursts[id] >= 17, "shot " + std::to_string(id) + ": a burst follows the hit (" + std::to_string(bursts[id]) + " frames)");
+        }
+        for (const auto& [id, list] : by) {
+            Check(nearGap[id] < 1e-3f, "shot " + std::to_string(id) + ": the ball's and the trail's first point is the firing hand's web shooter point on every frame they are drawn, also after the hit (" + std::to_string(nearGap[id]) + " m)");
+            Check(startGap[id] < 1e-3f, "shot " + std::to_string(id) + ": the ball first shows at that point, not at the flight's origin (" + std::to_string(startGap[id]) + " m)");
+            Check(length(lastNose[id] - list[list.size() - 2].second.pos) < 1e-3f, "shot " + std::to_string(id) + ": its last ball is back on the flight's own line");
         }
         for (const auto& [id, len] : ballLength)
             Check(len.size() == 8 && std::fabs(len[0] - 0.25f * kBallLength) < 0.01f && std::fabs(len[1] - kBallLength) < 0.01f && std::fabs(len[7] - kBallLength) < 0.01f,

@@ -168,6 +168,7 @@ struct WebEvent {
 struct Shot {
     alignas(8) uint8_t motion[sizeof(sh::HomingMotion)]{};
     Vec3 pos{}, from{}, origin{};
+    bool right = true;    // the hand that fired (the drawer's start point is that hand's web shooter)
     uint32_t id = 0;      // the number the renderer knows it by (webshot.h); also its sound object (ActorEvent::shot)
     int target = 0;       // the ped it homes on (0: none)
     bool created = true;  // on its creation frame: steered (vf53), not moved (MSM2's first homing_update 0x3625d60 is the frame after: dev/webshot-5 4108 -> 4109)
@@ -1051,7 +1052,8 @@ struct HostWebShooter::Impl {
         Shot s;
         uint32_t stateHand;
         std::memcpy(&stateHand, firingState + 0x190, 4);  // the fired trigger's HandType: 1 the left
-        s.pos = s.from = s.origin = hand(stateHand != 1);
+        s.right = stateHand != 1;
+        s.pos = s.from = s.origin = hand(s.right);
         s.id = ++nextShot;
         rightHand = !rightHand;
         s.target = t ? t->entity : 0;
@@ -1892,7 +1894,7 @@ void HostWebShooter::shots(const WebShooterFrame& f) {
         sh::HomingStep(s.m(), f.worldDt, env);
         if (s.created) {
             s.created = false;
-            m.flying.push_back({s.from, s.pos, s.id, s.origin, normalized(s.m().velocity), false, 0});
+            m.flying.push_back({s.from, s.pos, s.id, s.origin, normalized(s.m().velocity), false, 0, s.right});
             ++i;
             continue;
         }
@@ -1928,7 +1930,7 @@ void HostWebShooter::shots(const WebShooterFrame& f) {
         s.travelled += length(at - s.from);
         s.pos = at;
         const bool last = done || s.travelled > c.range || s.m().flightTime > c.flightTime;
-        m.flying.push_back({s.from, s.pos, s.id, s.origin, normalized(v), last, struck});
+        m.flying.push_back({s.from, s.pos, s.id, s.origin, normalized(v), last, struck, s.right});
         moveShotSound(s.id, at.x, at.y, at.z);
         if (done) m.hitSounds.push_back({s.id, at, struck ? 0 : material, struck});
         if (struck) m.hitPed(struck, s.status, normalized(v), at);

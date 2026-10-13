@@ -94,8 +94,8 @@ constexpr Hash kMotionWalk = 0xD827C3DB, kMotionRun = 0xFFF7E7A4, kMotionSprint 
 // wrist and the forearm's bind_5) at rest, in SKEL_L_Hand / SKEL_R_Hand's frame through anim/retarget.py's rest
 // alignment of the wrist, times its leg scale 0.9507.
 constexpr float kLocators[2][3][3] = {
-    {{-0.0089f, 0.0073f, 0.0299f}, {0.1028f, 0.0f, 0.0271f}, {-0.0089f, 0.0071f, 0.0300f}},
-    {{-0.0089f, 0.0073f, -0.0299f}, {0.1457f, -0.0024f, -0.0274f}, {-0.0089f, 0.0071f, -0.0300f}},
+    {{kShooterInHand[0][0], kShooterInHand[0][1], kShooterInHand[0][2]}, {0.1028f, 0.0f, 0.0271f}, {-0.0089f, 0.0071f, 0.0300f}},
+    {{kShooterInHand[1][0], kShooterInHand[1][1], kShooterInHand[1][2]}, {0.1457f, -0.0024f, -0.0274f}, {-0.0089f, 0.0071f, -0.0300f}},
 };
 
 // webEnd: MSM2's igLoc_LF_webEnd / igLoc_RT_webEnd on the hero graph's pose times the hero's MSM2 actor matrix (the
@@ -443,7 +443,13 @@ void Host::webFrame(int p, WebRopes& webs, const std::vector<CineWebStrand>* cin
     websDrawn_ = true;
     // The RB shots' balls, trails and bursts (webshot.h): the shooter's flying list of this frame, polygons coloured and alpha-blended.
     static const std::vector<WebShot> none;
-    shotFx_->frame(last_.out.shots ? *last_.out.shots : none, dt, row(camera, 3));
+    // from the web shooters' places on the ped as GTA draws him (webshot.h: kShooterInHand).
+    std::array<Vec3, 2> shooters;
+    for (int i = 0; i < 2; ++i) {
+        const float* o = kShooterInHand[i];
+        shooters[i] = toMsm2(g(PED::GET_PED_BONE_COORDS(p, kHandBones[i], o[0], o[1], o[2])));
+    }
+    shotFx_->frame(last_.out.shots ? *last_.out.shots : none, dt, row(camera, 3), &shooters);
     for (const FxTri& t : shotFx_->tris())
         GRAPHICS::DRAW_POLY(t.a.x, t.a.y, t.a.z, t.b.x, t.b.y, t.b.z, t.c.x, t.c.y, t.c.z, t.r, t.g, t.bl, t.alpha);
 }
