@@ -383,3 +383,7 @@ difftest(state_emote_passive_oracle emote_passive_oracle.cpp)
 target_link_libraries(state_emote_passive_oracle PRIVATE swingoracle)
 difftest(state_weapon_firing_oracle weapon_firing_oracle.cpp)
 target_link_libraries(state_weapon_firing_oracle PRIVATE swingoracle)
+# AirCombatMotion (port/state/air_combat_motion.cpp) against Spider-Man2.exe.
+add_executable(state_air_combat_motion_oracle air_combat_motion_oracle.cpp)
+target_link_libraries(state_air_combat_motion_oracle PRIVATE msm2port swingoracle)
+add_test(NAME state_air_combat_motion_oracle COMMAND state_air_combat_motion_oracle 1000000)
