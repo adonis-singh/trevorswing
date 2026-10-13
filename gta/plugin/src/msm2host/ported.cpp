@@ -1413,8 +1413,9 @@ private:
         h.glide = h.glideState ? reinterpret_cast<const uint8_t*>(&wings_.driver()) : nullptr;
         h.tracker = tun_->trk;
         h.swingState = state == Move::Swing;
+        // (JumpToAirTarget: [ours], see cameraFrame: without it the camera keeps the ground's height through the jump)
         h.jumpState = state == Move::Jump || state == Move::Fall || state == Move::SwingRelease ||
-                      state == Move::SwingJump || state == Move::LaunchAir;
+                      state == Move::SwingJump || state == Move::LaunchAir || state == Move::JumpToAirTarget;
         h.landing = h.jumpState && (air_.procFlags() & 8);
         h.fallDive = state == Move::Fall && air_.image()[0x3a8] != 0;
         h.swing = h.swingState ? &d() : nullptr;
@@ -1447,7 +1448,7 @@ private:
         activateExternalCamera();
         // A landing frame is JumpLand's by the camera update, which registers no callback; HeroStateAirDiveLocal's
         // vf10 0x119f2a0 registers none either (AirTrick2 0x12c3b60 and MeleeAir run the Jump's 0x12e7c20).
-        if (h.jumpState && !grounded_ && !air_.diving())
+        if (h.jumpState && !grounded_ && !air_.diving() && move_ != Move::JumpToAirTarget)
             air_.cameraCallback(dt, xyz(moved.r[3]), mover_, camTarget_);
         // [ours] HeroStateJumpToAirTarget's OnEnter hands the camera its target (0x103b120 / 0x103b1a0 on [cache+0x110]: the launched enemy; not
         // ported, the host's env answers nothing), and with no target fed the camera stood still for the whole jump: the hero left the picture
