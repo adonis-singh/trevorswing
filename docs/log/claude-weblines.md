@@ -752,3 +752,21 @@ not in enm_Kraven_unarmed.animset; (c) a PlayAnim state for the bot host (HostEn
 
 (6) Open: the web's look on the body (strand mesh, blue, sparkle; a light or lit tint so it shows on a white shirt: the drawer is unlit white, the accepted ropes use it too); MSM2's per-hit sparks; the burst's size and colour; the pose (5).
 The trail's and shreds' numbers are by eye. Wall-clock: the plugin build took about 12 minutes from cold (the snapshot tree), 40 s after.
+
+## Lead review of round twelve (claude, 2026-10-13)
+
+A Sonnet 5.5 round on the user's "I want to see the web balls or whatever what shoot out" and his answer "(a)" (the first two shots must
+visibly web the body up). Nine commits cherry-picked on main (one conflict in tests/host/CMakeLists.txt with the audio round: both
+sources kept on webshooter_host's line), built.
+- [run] 18 exact-name tests pass (webshooter_host, webdraw_host and the six webline_blanket oracles among them). Lead mutant: the
+  build-up's levels swapped (more web after the first hit than after the second): webshooter_host and webdraw_host both fail.
+- Stills looked at (w12d-20261013-145018: stills_sbs_wide.png, stills_sbs_body.png; MSM2 left): the ball and its trail in flight, a
+  burst at the hit, the big burst at the third; web across the torso and arms after shot one, more after shot two. Before: a
+  one-pixel line and web on the arms only.
+- Merged on the round's own live run and stills; the lead's live run of the merged tree (with the audio round and the smaller sense ring)
+  waits for GTA (claude-spidersense has it).
+- Open, as the round says: the ped's pose after hits one and two (MSM2: StandToTense on the first tap, hit reacts, then
+  React_Webbed_Partial; the host plays nothing: needs the requester found in a take with a bot_setstate hook, the clips baked from
+  enm_thug.animset's groups, a PlayAnim state on the bot host); the web's lit, blue look; sparks on hits one and two.
+- My mistake while stacking: after resolving the conflict I ran the pick for the rest again though `--continue` had already applied
+  it; aborted the second pick.
