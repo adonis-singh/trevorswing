@@ -540,3 +540,127 @@ frames, rows 35 .. 243 (3.5 s; 30 frames in s7-one); w10-two (two hits 0.7 s apa
 hits): wrap and net to the end, dead at 3.11 s.
 The worker's context is spent. Left: WebBlanketDeactivateEvent, the shell's block event, whether a dead bot's
 tracker decays, Kill_v6's prop webs.
+
+## Round eleven (Sonnet): the user's notes on clips 05 and 06
+
+Merged main (e944d6206; two conflicts, status_config.h and webshooter_host.cpp, both other workers' files: taken from main). Commits a135e98f7 (the fixes and the tests),
+f3acce934 (the tests' independent tangent and the turning-camera throw). Changed: whipcarry.h, webwhip.{h,cpp}, melee_weblines.{h,cpp}, ported.cpp,
+tests/host/webwhip_host.cpp, webthrow_host.cpp. No port, no oracle. Nothing ran in a game: [run] below is the offline tests or the csv of an existing session, [read] the code.
+
+The sessions the clips were cut from: 06 from s4-spinped-20261013-004746 (00:48; the video is 00:53); 05 has no csv (spin_check writes a sheet only).
+k13-spin-20261013-014721 is the same move on the build of round 13, which is what main had when I started.
+
+### 1. The lines go with the target
+Measured before: [run] k13-spin (the ped): a drawn line ends up to 5.39 m from the ped: from the frame the ped lies on the ground (58501) the two released lines stay at one world
+point (-8.4,-12.9,-2.1 from Trevor) for 28 frames. The vehicle: [run] webthrow_host scene 3 on the old code: the let-go lines end 124.6 m from the vehicle (the screenshot's line
+standing in the plaza).
+Cause: [read] the end of a rope is a handle that must resolve every frame, and a rope whose handle stops resolving keeps its last point. (a) The vehicle's lines end on
+`kYankWebTarget`, which resolved only while HostWebWhip::webPoint answered (the state, target not thrown): at the release it returned false and the two released lines (they die
+2 s after: Stop 0x1034720) stayed where the car had been. (b) The ped's lines (the line fire's, kept for the yank) end on HostWam's handle; HostWam drops a ped that died or left
+GTA's list, which is when the ragdoll lands.
+Fix: (a) Ported::yankTrail_ (the vehicle, webWhip_.carriedObject(), while the state holds it): kYankWebTarget resolves to GTA's own position of the entity (World::entityMatrix)
+while the lines live or die. (b) Ported::ropePed: the ped and bounds centre a handle last named, so the far end and the joint lookups go on with GTA's matrix of the ped.
+After: [run] webthrow_host: farthest a line ends from the ped 0.14 m, from the vehicle 0.00 m (it flies 490 m in the test); scene 6 (GTA stops listing the ped 12 frames after
+the release): 0.14 m (before: fails). Tests: webthrow_host scenes 1, 3, 6; mutants 2 and 3.
+
+### 2. One line a hand
+Measured before: [run] webthrow_host scene 3 (old code): 5 ropes at once, 3 on one hand (2 held, 3 let go). The ped: [run] k13-spin 2 rows a frame (one a slot); [run]
+s4-spinped (the clip's build) 3 rows from the frame the spin_yank clip starts (the yank manager's line on slot 1 beside the line fire's two): gone on main since round 13
+(strikeLinesKept_: `on` is false for a ped).
+Cause: [read] the vehicle's lines are the yank manager's, started by the hero clips' StartWebLineEvents: WebSling (right hand), the prepare clip (left, right), the heavy yank
+(left, right, left). MSM2's manager (0x1032d90) stops the hand's older line before it makes the new one, and a stopped line stays drawn, released and dissolving, for its 2 s
+(Stop: timer 2.0): two held plus the older ones dying beside them = five. (MSM2 itself has no vehicle on a web.)
+Fix: the manager's `single` flag (+0x54, "a start does nothing while the hand has a line"): HostMeleeWebLines::onePerHand, set for the yank manager only. The first start of each
+hand keeps MSM2's time; later starts of a hand that has a line do nothing; a stop event still stops and the next start makes a new line.
+After: [run] 2 ropes at once, 1 on a hand, for the vehicle and the ped, held and let-go counted together. Tests: webthrow_host scenes 1 and 3; mutant 1.
+
+### 3. The throw goes where he looks
+"Looking" today is [read] the camera: WebWhipHooks::throwAim = Ported's cam_ forward, horizontal, asked every frame from the spin phase until the release; HostWebWhip writes it to
+the state's throw vector (+0x314); throwDir() is the velocity of the release (ped: the react graph's fly back along it; vehicle: WhipCarry::throwVelocity) and the heading the
+Local turns the hero to in the throw clip (0x129a670's angle: a fraction of the angle left every frame, ending on the vector at the clip's time to +0x348).
+Measured before: [run] k13-spin: camera 147.4 deg, the ped thrown along it, Trevor's heading at the release 113.6 deg: 34 deg off, and it stays (the throw clip's turn is over).
+Offline (webthrow_host scene 7, old code): the hero faces 36 deg (ped) and 61 deg (vehicle) off the aim at camera 0, up to 62 deg at camera 34.
+Cause: [read] the Local's fractions assume the mover applies each facing as given; Ported::moverFacing(.., turn=false) leaves the mover's spring (FacingTurn, facingRates), which lags
+the requested turn, and the Local's turn ends at the release. The velocity itself was along the aim already.
+Fix: WebWhipHooks::face(facing, exact): exact in phase 4 of a web throw (not the whip); Ported::moverFacing(.., exact) sets the mover's snap bit for that call only.
+After: [run] webthrow_host scene 7, camera at 0, 34, -51 deg (ped) and 0, 34, -51, 126, -166 deg (vehicle; a ped behind the camera is not picked): the velocity is 0.0 deg off the
+camera and the hero faces 0.0 deg off it at the release (the test asks 5). webwhip_host: a throw with the camera turning 0.14 rad in the throw phase ends along the final aim
+(mutant 8). Tests: webthrow_host scene 7, webwhip_host; mutants 4, 6, 8.
+
+### 4. The swing is a circle
+Measured before: [run] webthrow_host scene 1 (old code), the ped from 20 frames after the lift to the release: 78 frames, distance from the hero 0.66 .. 2.39 m, 22 steps of the bearing
+against the sense, the largest step 0.67 rad, 0.57 turns in 1.3 s. [run] k13-spin (csv, the ped's GTA coordinates, lift 58337 to release 58444): radius 0.3 .. 3.97, 54 steps
+against the sense, largest 2.19 rad, 0.08 net turns: the "short area left of Trevor". Duration: lift to release 107 frames = 1.8 s; the whole move, first line (58285) to Trevor idle
+(58549), 264 frames = 4.4 s: the intro clip's 0.6 s with the ped still on the ground, the spin and the throw clip's wind-up are MSM2's animation lengths and untouched; the throw clip
+plays on about 100 frames after the release with the ped gone.
+Cause: [read] + [run] the carried target followed the pose's right web end (igLoc_RT_webEnd, seen from the hero). In the spin clips the hero's root turns only about 47 deg a loop
+(heading 150 -> 102 in k13-spin); the arm swings the rest, so the web end wanders in a sector of about 80 deg (the jitter, the target on one side) and sweeps round him only in the
+wind-up of the throw. The vehicle's path had the same cause.
+Fix (OURS, whipcarry.h; MSM2 has no bot or object on a web): a circle about the hero. The pull goes from where the target was, along its bearing, to the circle whose radius and
+height are the pose's web end's (a vehicle's pushed out to its half length + 2.5 m and up); then constant radius and height, the bearing advancing in one sense only (kSense -1, the
+sense the pose's web end sweeps through the throw clip): in the spin phase one turn per loop of the spin clip, by its phase (the speed gains with the loops as MSM2's rate does); in
+the throw phase on to the release at the clip's time to +0x348, ending where the circle's tangent is the aim (WhipCarry::releaseBearing), the whole turns chosen so the speed goes on
+as it was (kOmegaMax 24 rad/s caps it); the camera turning in the throw phase moves the goal and the plan follows. The ped is still the bot host's pelvis on that point, facing him
+(holdMatrix); the lines end on the ped as before.
+After: [run] webwhip_host (hero fixed): carry 56 .. 94 frames, radius and height constant to 0.0001 m, no step against the sense, the largest step 0.20 .. 0.28 rad (16 deg a frame
+at the spin's 2.3 turns a second), the first carry place 0.00 .. 0.02 m from the pull's last, the tangent at the last place 0.000 rad off the aim; lift to release 78 .. 134 frames (the
+animation's). [run] webthrow_host scene 1 (whole host, the ped's origin): 78 frames, 2.05 .. 2.19 m from the hero, 0 steps against, the largest step 0.24 rad, 2.34 turns.
+Tests: webwhip_host (circleChecks: three vehicles, the turning camera, the ped), webthrow_host scene 1; mutants 5, 6, 8, 9.
+
+### Tests and mutants
+[run] ctest by exact name, each Passed: webwhip_host, webthrow_host, melee_weblines_host, enemy_host, hit_audio_host, into_collision_host. TrevorSwingCore.dll links (build-mingw).
+The new checks FAIL on the old code (webthrow_host built with the old gta/ sources): the ped's swing (4 checks), the vehicle's lines (2), the ped gone from the list (1), the hero's
+facing at the release (9 of 10 pairs). Hand mutants, each run and its output read, then `git checkout` + `touch` after the commit:
+1. ported.cpp onePerHand(false): webthrow_host FAIL "Y, vehicle: one line per hand ... (5, 3)": caught.
+2. ported.cpp the vehicle trail removed: FAIL "Y, vehicle: every line ... ends on the vehicle": caught.
+3. ported.cpp the lost-ped fallback removed: FAIL "ped gone from the list: the lines go on ending on it": caught.
+4. ported.cpp face() ignoring `exact`: 6 FAILs "the hero faces the camera's heading at the release": caught.
+5. whipcarry.h the circle's radius and height taken from the pose each frame: webwhip_host FAILs "the radius is constant", "the height is constant" (5 in all): caught.
+6. whipcarry.h releaseBearing mistaken: 4 FAILs "the circle's tangent at its last place is the aim": caught. The first run of it was NOT caught: the test used releaseBearing itself;
+   the test now computes the tangent apart from WhipCarry.
+7. whipcarry.h the spin phase's wrap (`if (dp < 0) dp += 1`) removed: NOT caught, an equivalent mutant: the wrong step is -2 pi * 0.97, the same bearing modulo 2 pi (only omega and
+   the vehicle's turn rate are wrong for that one frame, and no test reads them).
+8. whipcarry.h the aim's change not followed in the throw phase: FAIL "car, the camera turning in the swing: the circle's tangent ... is the aim": caught. The first run was NOT; the
+   turning-camera throw was added for it.
+9. whipcarry.h the spin at half speed: FAIL "it goes round the hero at least once per full spin loop" (4): caught.
+
+### For the lead: the live checks
+Ped (the clip's input): `gta/harness/session.py --attach --owner lead gta/harness/combat_check.py --peds 1 --presses 1 --button WHIP --whip-rb 0.15 --hold 2.5 --dist 6 --shot-gap 0.15`
+Vehicle: `gta/harness/session.py --attach --owner lead gta/harness/combat_check.py --peds 0 --vehicle blista --vehicle-dist 7 --button Y --presses 1 --hold 2.4 --tail 5 --shot-gap 0.15`
+(also `--vehicle rhino --vehicle-dist 13`; spin_check.py --vehicle blista still gives the thrown distance and the sheet). Not run by me: combat_check with --peds 0 and --button Y
+is untried; if it refuses, spin_check.py plus a combat_check on the same dir is the fallback.
+This reads the three csvs of a session S (save it as a file under data/scratch/lead and run `python3 file.py S p`, or `v` for a vehicle; the target is the one that moves most):
+
+```
+import csv, math, sys, collections
+d, kind = sys.argv[1], sys.argv[2]
+w = collections.defaultdict(dict)
+for r in csv.DictReader(open(d + '/combat_world.csv')):
+    if r['kind'] == kind: w[r['id']][int(r['frame'])] = (float(r['x']), float(r['y']), float(r['z']))
+tid = max(w, key=lambda i: max(math.dist(p, next(iter(w[i].values()))) for p in w[i].values()))
+tp = w[tid]
+rows = collections.defaultdict(list)
+for r in csv.DictReader(open(d + '/combat_webs.csv')): rows[int(r['frame'])].append(r)
+print('max rows/frame', max(map(len, rows.values())), 'max on one slot', max(max(collections.Counter(r['slot'] for r in v).values()) for v in rows.values()))
+print('farthest a drawn line ends from the target', round(max(math.dist((float(r['far_x']), float(r['far_y']), float(r['far_z'])), tp[f]) for f, v in rows.items() if f in tp for r in v), 2))
+```
+
+What each number should be:
+- Item 2: `max rows/frame` 2 and `max on one slot` 1 (combat_webs.csv; before: 5 and 3 for the vehicle).
+- Item 1: `farthest a drawn line ends from the target`: a ped at most about 1.6 m (its lines end on its centre and neck, the csv's coordinate is its root), a vehicle at most about 0.5 m
+  (its origin), over every frame including the 2 s after the throw (before: 5.39 m for the ped in k13-spin).
+- Item 3: in combat.csv at the release frame (the last frame with anim_clip websling_spin_throw before the target's speed jumps; for the vehicle the frame it leaves) `heading` and
+  `cam_rz` within 5 deg (before: 113.6 vs 147.4), and the target's direction of travel in combat_world.csv over the 10 frames after (GTA heading = atan2(-dx, dy)) within 5 deg of `cam_rz`.
+- Item 4: the target's (x,y) about Trevor's from the lift to the release: bearing monotonic, radius spread a few decimetres (the GTA root of a ped lying along the web), lift to
+  release 100 .. 110 frames (k13-spin: 107, the same animation).
+
+### Not sure of
+- Nothing of this ran in the game. The circle's radius is the pose's web end's (about 2.1 m for a ped, 4.8 m for a car), the height the web end's at the pull's end; whether it looks
+  right with the hero's arm pose (the arm swings the clip's own way; the target no longer follows the hand) is the lead's look: the lines run from his hands to the ped wherever it is.
+- kSense (-1) is the sense of the pose's web end in the throw clip (MSM2 axes). The live k13-spin trace is clockwise in GTA's axes (heading falls); the axes are mirrored, so these
+  agree, but I did not check the sign against a frame of the video.
+- The spin is one turn per loop of the spin clip: at the clip's rate 1.66 .. 3 that is 14 .. 18 rad/s; a vehicle's turn is capped at 12 rad/s (kTurnMax, as before), so it lags the
+  circle in the fastest loops; a ped has no cap.
+- The first frame of a rope in the offline rig has its far end at the origin (made before its first update); the live csv has no such row, so the test skips it.
+- The live camera drifts 2.5 deg during the throw (k13-spin); the aim is the camera at the release, so the hero faces the camera at that frame and the camera moves after it.
+- The "5 seconds" of the note I could not pin on one cause beyond the lengths above (the move is 4.4 s, the swing 1.8 s).
