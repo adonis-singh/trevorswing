@@ -92,6 +92,12 @@ constexpr float kTakeHero[] = {
     2.280f, 2.278f, 2.274f, 2.268f, 2.261f, 2.252f, 2.241f, 2.227f, 2.211f, 2.191f, 2.166f, 2.133f, 2.089f, 2.079f, 2.071f, 2.089f, 2.098f, 2.098f, 2.098f,
     2.194f, 2.418f, 2.593f, 2.653f, 2.665f, 2.658f, 2.652f, 2.643f, 2.634f, 2.625f, 2.656f, 2.690f, 2.728f, 2.768f, 2.809f, 2.851f, 2.893f, 2.934f, 2.976f,
     3.019f, 3.061f, 3.103f, 3.145f, 3.187f, 3.221f, 3.231f, 3.231f, 3.225f, 3.221f, 3.207f, 3.192f, 3.179f, 3.168f, 3.157f, 3.148f, 3.141f, 3.135f};
+// dev/jumptoair-1, the hero's height above the ground from the frame HeroStateMeleeAir ends (6031, 33 frames after the last hit at 5998) into the fall (HeroStateFall from
+// 6031) to the landing at 6082: the fall eases in over the AirCombatMotion's end phase (0xfaa7b0, 30 frames in dev/aircombat-1: acm_blend 7996 .. 8025).
+constexpr float kTakeFall[] = {
+    3.060f, 3.059f, 3.058f, 3.057f, 3.056f, 3.054f, 3.051f, 3.049f, 3.045f, 3.041f, 3.037f, 3.032f, 3.026f, 3.019f, 3.012f, 3.003f, 2.994f, 2.983f, 2.971f, 2.958f, 2.944f,
+    2.928f, 2.909f, 2.888f, 2.865f, 2.839f, 2.810f, 2.777f, 2.740f, 2.698f, 2.651f, 2.598f, 2.536f, 2.466f, 2.390f, 2.306f, 2.212f, 2.111f, 2.000f, 1.882f, 1.755f, 1.622f,
+    1.483f, 1.335f, 1.175f, 1.009f, 0.832f, 0.650f, 0.458f, 0.309f, 0.134f, 0.000f};
 // The bot host's generator from this seed draws the take's knock up (TimeToPeak 0.507 s by the take's rise; the node's 0.6 s with its draw).
 constexpr uint32_t kTakeSeed = 2927;
 constexpr int kTakeRows = int(sizeof kTakeBot / sizeof kTakeBot[0]);
@@ -136,7 +142,7 @@ int main(int argc, char** argv) {
         s.spans = {{60, 54, Pad::X}};
         if (c.jumpAt) s.spans.push_back({c.jumpAt, 4, Pad::A});
         if (c.taps)
-            s.spans.push_back({150, 4, Pad::X}), s.spans.push_back({c.takeTaps ? 176 : 185, 4, Pad::X}), s.spans.push_back({c.takeTaps ? 208 : 215, 4, Pad::X});
+            s.spans.push_back({150, 4, Pad::X}), s.spans.push_back({c.takeTaps ? 176 : 185, 4, Pad::X}), s.spans.push_back({c.takeTaps ? 209 : 215, 4, Pad::X});
         std::vector<Vec3> ped;
         std::vector<uint32_t> bits;
         s.before = [&](int, PedWorld& pw) {
@@ -254,7 +260,7 @@ int main(int argc, char** argv) {
                     comm[size_t(end)], comm[size_t(end + 1)]);
         Check(coming && comm[size_t(end)] == 4, name + ": the communicator is at 2 (0x848f50) in every frame of the jump and at 4 (0x848ef0) after its exit into the fall");
         if (verbose)
-            for (int i = 109; i < 250; ++i)
+            for (int i = 109; i < 300; ++i)
                 std::printf("          %d ped %.3f (take %.3f) hero %.3f (take %.3f) bits %x %s\n", i, ped[size_t(i)].y, i >= 110 && i - 110 < kTakeRows ? kTakeBot[i - 110] : 0.0f,
                             r.frame[size_t(i)].pos.y - ground, i >= 110 && i - 110 < kTakeRows ? kTakeHero[i - 110] : 0.0f, bits[size_t(i)], r.frame[size_t(i)].state.c_str());
         if (!c.taps) {
@@ -371,6 +377,11 @@ int main(int argc, char** argv) {
                       name + ": the hero's component stands in the frame after the hit (his hit pause) and steps from the next");
                 // The ped's steps are the component's: some offset j (the frames before its state takes them: the join, the hit pause) from which 8 frames of its
                 // height change equal the curve's steps.
+                if (verbose)
+                    for (int i = h1; i < int(acRows.size()) && i < h3 + 45; ++i)
+                        std::printf("          comp %d: hero %x step %.5f, ped %x step %.5f accel %.2f use %d hold %d, helper hits %d pick %d\n", i, acRows[size_t(i)].hero, acRows[size_t(i)].heroStep,
+                                    acRows[size_t(i)].ped, acRows[size_t(i)].pedStep, acRows[size_t(i)].pedAccel, acRows[size_t(i)].pedInUse, acRows[size_t(i)].pedHeld, acRows[size_t(i)].hits,
+                                    acRows[size_t(i)].pick);
                 std::vector<float> dy;
                 for (int i = h1; i < h2; ++i) dy.push_back(ped[size_t(i + 1)].y - ped[size_t(i)].y);
                 if (verbose) {
@@ -406,6 +417,58 @@ int main(int argc, char** argv) {
                 }
                 std::printf("        after the component: %.4f m a frame (%.2f m/s) for 8 frames, largest change %.5f m (the take: constant: dev/aircombat-1 vy -0.74 m/s)\n", fall, fall * 60.0f, worstFall);
                 Check(fall < -0.008f && fall > -0.02f && worstFall < 5e-4f, name + ": and then falls on at that speed (0.6 .. 1.2 m/s, constant)");
+
+                // ---- Round ten: the pair's heights through the hits, and the combo's end, against the take. The hero's height is his FEET origin as the manager has it (his
+                // transform's y: pos.y - 1.0, 0.18 m standing), the ped's its origin on the rig's floor (0 standing); the take's heights are above the floor its hero and enemies
+                // stand on (nav_hero and wt_upd y - 1.2126, the same origin convention for both).
+                const auto heroFeet = [&](int f) { return r.frame[size_t(f)].pos.y - 1.0f; };
+                // For each air hit k the frames from it to the next hit (the last: 13 frames) against the take's rows from its row (65 / 91 / 119) on.
+                const int hitRow[3] = {65, 91, 119}, segLen[3] = {26, 28, 13};
+                float worstPed = 0.0f, worstHero = 0.0f, worstPedShift = 0.0f, worstHeroShift = 0.0f;
+                for (int k = 0; k < 3; ++k)
+                    for (int j = 0; j < segLen[k]; ++j) {
+                        const int f = hf[size_t(k + 1)] + j, row = hitRow[k] + j;
+                        float bp = 1e9f, bh = 1e9f;
+                        for (int sh = -1; sh <= 1; ++sh) {  // one frame either way: the take's frames are 0.0168 s, the hits and joins fall on other frames
+                            if (row + sh < 0 || row + sh >= kTakeRows) continue;
+                            bp = std::min(bp, std::fabs(ped[size_t(f)].y - kTakeBot[row + sh])), bh = std::min(bh, std::fabs(heroFeet(f) - kTakeHero[row + sh]));
+                            if (sh == 0) worstPed = std::max(worstPed, bp), worstHero = std::max(worstHero, bh);
+                        }
+                        worstPedShift = std::max(worstPedShift, bp), worstHeroShift = std::max(worstHeroShift, bh);
+                    }
+                std::printf("        heights from each air hit to the next against the take's (rows 65 / 91 / 119): the ped's largest difference %.3f m (%.3f with one frame either way), "
+                            "the hero's %.3f m (%.3f)\n", worstPed, worstPedShift, worstHero, worstHeroShift);
+                Check(worstPed < 0.25f && worstHero < 0.25f, name + ": through the three air hits the ped and the hero stay within 0.25 m of the take's heights (today's host: 0.74 and 0.87 m)");
+                // The hero's height above the ped at each hit, and its largest through the combo.
+                float maxOffset = -1e9f, takeMaxOffset = -1e9f;
+                for (int row = 65; row < kTakeRows; ++row) takeMaxOffset = std::max(takeMaxOffset, kTakeHero[row] - kTakeBot[row]);
+                int exit = hf[3];
+                while (exit < int(r.frame.size()) && r.frame[size_t(exit)].state == "melee_air") ++exit;
+                for (int f = hf[1]; f < exit; ++f) maxOffset = std::max(maxOffset, heroFeet(f) - ped[size_t(f)].y);
+                float offsetErr = 0.0f;
+                for (int k = 0; k < 3; ++k)
+                    offsetErr = std::max(offsetErr, std::fabs((heroFeet(hf[size_t(k + 1)]) - ped[size_t(hf[size_t(k + 1)])].y) - (kTakeHero[hitRow[k]] - kTakeBot[hitRow[k]])));
+                std::printf("        the hero above the ped: at the hits within %.3f m of the take's (+0.173, -0.154, +0.478 m); at most %.3f m through the combo (the take's rows 65 .. 131: %.3f m)\n",
+                            offsetErr, maxOffset, takeMaxOffset);
+                Check(offsetErr < 0.15f, name + ": at each air hit the hero is as far above the ped as the take's hero is (within 0.15 m)");
+                Check(maxOffset < takeMaxOffset + 0.03f, name + ": the hero is never more above the ped than the take's (today's host: 0.20 m more)");
+                // After the last hit he does not climb: the take's hero stays within 0.01 m of his height at the hit.
+                float climb = 0.0f;
+                for (int f = hf[3]; f < exit; ++f) climb = std::max(climb, heroFeet(f) - heroFeet(hf[3]));
+                std::printf("        after the last hit he climbs at most %.3f m (the take: 0.010 m)\n", climb);
+                Check(climb < 0.05f, name + ": after the last air hit the hero does not climb (today's host: 0.19 m)");
+                // The state's end: 33 frames after the last hit in dev/jumptoair-1 (the move's clip), then the fall.
+                std::printf("        HeroStateMeleeAir ends %d frames after the last hit (the take: 33), into the %s\n", exit - hf[3], r.frame[size_t(exit)].state.c_str());
+                Check(exit - hf[3] >= 32 && exit - hf[3] <= 34 && r.frame[size_t(exit)].state == "fall", name + ": the air state ends 33 frames after the last hit, into the fall");
+                // The fall from that frame eases in as the take's (the end phase): the drop from the end frame's height, frame by frame.
+                float worstFallErr = 0.0f;
+                for (int k = 0; k < 50 && exit + k < int(r.frame.size()); ++k)
+                    worstFallErr = std::max(worstFallErr, std::fabs((r.frame[size_t(exit)].pos.y - r.frame[size_t(exit + k)].pos.y) - (kTakeFall[0] - kTakeFall[k])));
+                std::printf("        the fall after it: the drop from the end frame, 50 frames, differs from the take's by %.3f m at most (+10: %.3f against %.3f m, +29: %.3f against %.3f m, +39: %.3f against "
+                            "%.3f m)\n", worstFallErr, r.frame[size_t(exit)].pos.y - r.frame[size_t(exit + 10)].pos.y, kTakeFall[0] - kTakeFall[10],
+                            r.frame[size_t(exit)].pos.y - r.frame[size_t(exit + 29)].pos.y, kTakeFall[0] - kTakeFall[29], r.frame[size_t(exit)].pos.y - r.frame[size_t(exit + 39)].pos.y,
+                            kTakeFall[0] - kTakeFall[39]);
+                Check(worstFallErr < 0.06f, name + ": the fall eases in over the end phase as the take's: its drop within 0.06 m of the take's for 50 frames (today's host: 3.7 m)");
             }
         }
     }
