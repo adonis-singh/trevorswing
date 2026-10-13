@@ -242,7 +242,7 @@ void GtaThreats::steer(int ped, int self, Attacker& a, float dist, bool hold, fl
     static const Hash kAimTask = MISC::GET_HASH_KEY("SCRIPT_TASK_AIM_GUN_AT_ENTITY");
     static const Hash kMoveTask = MISC::GET_HASH_KEY("SCRIPT_TASK_GO_TO_COORD_WHILE_AIMING_AT_ENTITY");
     const auto running = [&](Hash task) {
-        if (a.taskAge < 0.25f) return true;
+        if (a.taskAge < 0.6f) return true;
         const int status = TASK::GET_SCRIPT_TASK_STATUS(ped, task);
         return status == 0 || status == 1;
     };
@@ -296,11 +296,12 @@ void GtaThreats::steer(int ped, int self, Attacker& a, float dist, bool hold, fl
     const GVec me = g(ENTITY::GET_ENTITY_COORDS(self, true)), from = g(ENTITY::GET_ENTITY_COORDS(ped, true));
     const float bearing = std::atan2(from.y - me.y, from.x - me.x);
     const char* kind = outOfBand ? (dist < kCloseIn ? "back" : "close") : "strafe";
-    for (int attempt = 0; attempt < 4; ++attempt) {
+    for (int attempt = 0; attempt < 6; ++attempt) {
         float radius, angle;
         if (outOfBand) {
-            radius = kPreferred;
-            angle = bearing + random(-0.35f, 0.35f);
+            // the ring's point nearest him, then others round the ring and nearer / farther from it when that one is off the navmesh
+            radius = kPreferred + (attempt == 0 ? 0.0f : random(-1.5f, 3.0f));
+            angle = bearing + random(-0.35f, 0.35f) * float(1 + 2 * attempt);
         } else {
             radius = std::clamp(dist + random(-1.5f, 1.5f), kBandLo, kBandHi);
             angle = bearing + float(a.strafe) * random(0.45f, 1.0f);  // 26 .. 57 deg round him: the chord stays 5.9 m from him at least
