@@ -689,7 +689,7 @@ struct Port final : MeleeSyncedEngine {
   void WebHoldAgain() override { val(0, kWebAgain); }
   void WebHoldTime(float t) override { val(0, kWebTime), val(0, t); }
   void WebRelease() override { val(0, kWebRelease); }
-  void Trajectory(MeleeSynced& s) override {
+  void Trajectory(MeleeBase& s) override {
     val(0, kPos), val(0, uint8_t(0));
     const Vec3 from{c.actorPos.x, float(sf(0.05f) + sf(c.actorPos.y)), c.actorPos.z};
     Vec3 v = (val(0, kMoverVel), c.moverVel);

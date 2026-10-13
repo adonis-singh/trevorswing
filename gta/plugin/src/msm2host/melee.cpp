@@ -380,7 +380,7 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     void WebRelease() override { unhosted("0xf19960"); }
     // 0x1455380(actor, +0x188, actor pos + 0.05 up, mover vf16 velocity with y = mover +0x718 unless +0x77c bit 5,
     // -|mover +0x61c|, 1e30, 0.05, no up, 0, 1).
-    void Trajectory(st::MeleeSynced& st) override {
+    void Trajectory(st::MeleeBase& st) override {
         const Vec3 p = row(f->hero, 3);
         Vec3 v = st::MoverVelocity(*reinterpret_cast<const st::MoverStandard*>(f->mover), true);
         if (!(MoverFlags() & 0x20)) v.y = MoverVyLimit();

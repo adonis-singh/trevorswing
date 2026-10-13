@@ -2,9 +2,9 @@
 // 0x458): the melee state of the WAM moves whose HeroStateType is WAMHeroStateType_IntoCollision (ComboWall*,
 // ComboWallThrash*, ComboRailing*, ComboEnderWall / Railing): a synced attack whose SyncedAnimManagerGame anchor is
 // pinned to the place the WAMCollisionFinder found behind the target (msm2/wam_collision_finder.h), in the frame of
-// what the target stood on. docs/log/claude-combatfix.md "Round three". Here: the state's own virtuals and batch
-// update; everything of HeroStateMeleeBase they call is an engine call (port/state/melee_synced.cpp has the base's
-// parts inside HeroStateMeleeSynced's).
+// what the target stood on. docs/log/claude-combatfix.md "Round three" and "Round four". Here: the state's own virtuals
+// and batch update, with everything of HeroStateMeleeBase they call as an engine call, and MeleeIntoCollisionOnBase,
+// which answers those calls with the ported base (msm2/state_melee_synced.h): the whole state.
 //
 // The state's own fields (the functions take the processor's image):
 //   +0x458 the manager's component handle      +0x45c the location type (1 wall, 2 drop, 3 low obstacle)
@@ -19,6 +19,7 @@
 
 #include "msm2/math.h"
 #include "msm2/melee_transition.h"
+#include "msm2/state_melee_synced.h"
 
 namespace msm2::state {
 
@@ -84,5 +85,45 @@ void MeleeIntoCollisionVf30(const uint8_t* s, Vec3* disp, Vec3* face, uint8_t* f
 void MeleeIntoCollisionExit(uint8_t* s, MeleeIntoCollisionEngine& e);
 void MeleeIntoCollisionVf20(uint8_t* s, MeleeIntoCollisionEngine& e);
 void MeleeIntoCollisionVf42(uint8_t* s, MeleeIntoCollisionEngine& e);
+
+// The whole state: this class's vtable (0x5449758) over the ported HeroStateMeleeBase. The base calls of
+// MeleeIntoCollisionEngine and the base's slots are answered here; the engine's own calls stay with the subclass.
+class MeleeIntoCollisionOnBase : public MeleeIntoCollisionEngine, private MeleeBaseSlots {
+ public:
+  // `state` is the 0x4f8-byte processor image; `base` answers HeroStateMeleeBase's calls on the same image.
+  MeleeIntoCollisionOnBase(uint8_t* state, MeleeSyncedEngine& base, const MeleeSyncedGlobals& g) : s_(state), base_(base), g_(g) {}
+  MeleeBase& Base() { return *reinterpret_cast<MeleeBase*>(s_); }
+  void Reset() { MeleeBaseReset(Base(), base_); }                                // vf10 0x124c270 (a jump to 0x1247060)
+  void Enter(const MeleeIntoCollisionData& d) { MeleeIntoCollisionEnter(s_, d, *this); }  // vf11 0x124c280
+  void FrameA() { MeleeBaseFrameA(Base(), base_, *this); }                        // batch 0 0x124d060 (0x1249490)
+  void Update(float dt) { MeleeIntoCollisionUpdate(s_, dt, *this); }              // batch 2 0x124d140
+  void FrameB() { MeleeBaseFrameB(Base(), base_); }                               // batch 3 0x124d0d0 (0x12497f0)
+  void Exit() { MeleeIntoCollisionExit(s_, *this); }                              // vf13 0x124c480
+  void GravityOff(bool ignored, bool enterFlag) { MeleeBaseGravityOff(Base(), ignored, enterFlag, base_); }  // vf40 0x1248940
+  void GravityOn(bool ignored) { MeleeBaseGravityOn(Base(), ignored, base_); }    // vf41 0x12489d0
+
+  void BaseEnter(const MeleeIntoCollisionData& d) final { MeleeBaseEnter(Base(), d.melee, g_, base_, *this); }
+  void Vf29() final { MeleeBaseVf29(Base(), g_, base_, *this); }
+  void BaseVf25() final { MeleeBaseVf25(Base(), base_); }
+  void BaseUpdate(float) final { MeleeBaseFrameC(Base(), base_); }  // the base's batch 2 0x1248cd0: vf35
+  void BaseExit() final { MeleeBaseExit(Base(), base_); }
+  void BaseVf42() final { base_.BaseVf42(); }
+
+ private:
+  void Vf21() final { MeleeBaseVf21(Base(), base_); }
+  void Vf25() final { MeleeIntoCollisionVf25(s_, *this); }
+  void Vf26() final { MeleeBaseVf26(Base(), base_); }
+  void Vf30(Vec3* disp, Vec3* face, bool* flag) final {
+    uint8_t f = *flag;
+    MeleeIntoCollisionVf30(s_, disp, face, &f, *this);
+    *flag = f != 0;
+  }
+  void Vf32() final { MeleeBaseVf32(Base(), base_); }
+  void Vf42() final { MeleeIntoCollisionVf42(s_, *this); }
+
+  uint8_t* s_;
+  MeleeSyncedEngine& base_;
+  const MeleeSyncedGlobals& g_;
+};
 
 }  // namespace msm2::state
