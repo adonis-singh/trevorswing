@@ -464,3 +464,15 @@ state and how the new take's dumps feed `Solve`.
 
 **Edits outside my own files**: gta/plugin/src/msm2host/attitude.h (three lines), port/include/msm2/hero_attitude.h (AttitudeFrameTime),
 re/specs/enemyreact/hit_effects.spec (the ccm_* block moved out). **Nothing of this round ran in a game**; the attitude change is live-untested.
+
+## Lead review of round nine, merged (2026-10-13 10:00)
+
+Two commits (the camera specs; Hero::Attitude's phase A on the frame before's frame time): rebuilt on main,
+attitude_replay (with the closed-loop check on dev/hitfx-6: 360 of 360 frames), ground_host, the combat camera's
+oracle and replay and the hit effects' tests pass. Read the host change: phaseA takes its input by value, so phaseB
+still gets the frame's own time. Not seen live (the 5 s ends one frame time later than before).
+Takes recorded with the new spec (from this branch's files, 60 fps with the hooks): dev/camera-1 (fight:40, walk:25,
+wait:25: fight:40 ends at record frame 5601 / video 42.89 s, walk:25 at 7137 / 68.57 s with a target still 1.6 m
+away: walking does not shake the hunters off), dev/camera-2 (with combat_camera_blend.spec: fight:25, walk:15,
+wait:20) and dev/camera-3 (fight:30, leave:25, wait:25), the last two as this is written.
+The worker's context is spent; a fresh worker takes the branch with docs/re/combat-camera.md 2c.
