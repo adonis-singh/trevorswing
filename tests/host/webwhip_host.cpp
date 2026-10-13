@@ -134,10 +134,18 @@ struct FakeHooks final : WebWhipHooks {
     int moves = 0, faces = 0;
     Vec3 lastMove{}, lastFace{}, total{};
     void move(const Vec3& d) override { ++moves, lastMove = d, total = {total.x + d.x, total.y + d.y, total.z + d.z}; }
-    void face(const Vec3& f) override { ++faces, lastFace = f; }
+    void face(const Vec3& f, bool exact) override { ++faces, lastFace = f, exacts += exact; }
+    int exacts = 0;
     bool whipButtonDown() override { return down; }
     Vec3 aim{};
-    Vec3 throwAim() override { return aim; }
+    float drift = 0.0f, turned = 0.0f;  // the camera turns by `drift` radians (about up) every time the state asks for the aim after the first `driftFrom` asks
+    int asks = 0, driftFrom = 0;
+    Vec3 lastAim{};
+    Vec3 throwAim() override {
+        turned += asks++ >= driftFrom ? drift : 0.0f;
+        lastAim = {aim.x * std::cos(turned) + aim.z * std::sin(turned), 0.0f, -aim.x * std::sin(turned) + aim.z * std::cos(turned)};
+        return lastAim;
+    }
 };
 
 // The ped's side: the whip's calls only (the synced ones are not used by the state).
@@ -481,13 +489,57 @@ ThrowRun webThrow(GraphSwingAnim& swing, const WebWhipPerk& perk, FakeWorld& wor
 
 float hlen(const Vec3& v) { return std::sqrt(v.x * v.x + v.z * v.z); }
 
+// The user's notes on the web throw (2026-10-13, clip 06): "a clean round motion around him and then throw (theres jitter)". The carried target's path from the hit test
+// to the release (r.t.carryPos, the hero fixed at the origin): once the pull is over (stage Carry) a circle of constant radius and height; its bearing advances in one
+// sense only and by small steps (no reversal, no jump); it starts where the pull ended; and its last place is where the circle's tangent is the aim, so the target leaves
+// along it. Prints the numbers.
+void circleChecks(const ThrowRun& r, const std::string& n, const Vec3& aim) {
+    float rMin = 1e9f, rMax = 0.0f, yMin = 1e9f, yMax = -1e9f, stepMax = 0.0f, worstBack = 0.0f, gap = 0.0f, lastAz = 0.0f;
+    int carry = 0, back = 0;
+    bool havePrev = false;
+    float prevAz = 0.0f;
+    Vec3 prev{};
+    for (int i = r.t.weaponFrame; i < r.t.releaseFrame; ++i) {
+        const Vec3 c = r.t.carryPos[size_t(i)];
+        if (r.t.carryStage[size_t(i)] != uint8_t(WhipCarry::Stage::Carry)) {
+            prev = c;
+            continue;
+        }
+        const float az = std::atan2(c.x, c.z);
+        if (!havePrev) gap = std::sqrt((c.x - prev.x) * (c.x - prev.x) + (c.y - prev.y) * (c.y - prev.y) + (c.z - prev.z) * (c.z - prev.z));
+        else {
+            const float step = std::remainder(az - prevAz, 6.2831853f) * WhipCarry::kSense;  // positive: on in the circle's sense
+            stepMax = std::max(stepMax, std::fabs(step));
+            if (step < -1e-4f) ++back, worstBack = std::min(worstBack, step);
+        }
+        havePrev = true, prevAz = az, lastAz = az;
+        rMin = std::min(rMin, hlen(c)), rMax = std::max(rMax, hlen(c)), yMin = std::min(yMin, c.y), yMax = std::max(yMax, c.y);
+        ++carry;
+    }
+    // The circle's tangent at the last place, in its sense (computed here, not by WhipCarry): the direction the target is going in as it is let go.
+    const Vec3 tangent{WhipCarry::kSense * std::cos(lastAz), 0.0f, -WhipCarry::kSense * std::sin(lastAz)};
+    const float off = std::acos(std::fmin(std::fmax(tangent.x * aim.x + tangent.z * aim.z, -1.0f), 1.0f));
+    std::printf("  the circle: %d frames, radius %.4f .. %.4f m, height %.4f .. %.4f m, the bearing's largest step %.3f rad, %d step(s) against the sense (worst %.4f), the first place %.2f m from the "
+                "pull's last, the circle's tangent at the last place %.3f rad off the aim; lift to release %d frames\n",
+                carry, rMin, rMax, yMin, yMax, stepMax, back, worstBack, gap, off, r.t.releaseFrame - r.t.weaponFrame);
+    check(carry > 20, n + ": there is a carry on the circle");
+    check(rMax - rMin < 0.02f, n + ": the radius is constant");
+    check(yMax - yMin < 0.02f, n + ": the height is constant");
+    check(back == 0, n + ": the bearing never goes back");
+    check(stepMax < 0.45f, n + ": the bearing makes no jump (the largest step in a frame)");
+    check(gap < 0.35f, n + ": the circle starts where the pull ended");
+    check(off < 0.1f, n + ": the circle's tangent at its last place is the aim (within 0.1 rad): the target leaves along it");
+}
+
 // A vehicle of the given box carried and thrown. spinsWanted: the loops the button's hold must give; the kinetic multiplier is the PerSpinData entry's of that count.
-void vehicleThrow(GraphSwingAnim& swing, const WebWhipPerk& perk, const char* name, float half, float halfHeight, float distance, float held, uint32_t spinsWanted) {
+void vehicleThrow(GraphSwingAnim& swing, const WebWhipPerk& perk, const char* name, float half, float halfHeight, float distance, float held, uint32_t spinsWanted, float drift = 0.0f) {
     FakeWorld w;
     w.weapon = 0;
     w.vehicle = {World::Carryable::Kind::Vehicle, half, halfHeight, {0.0f, halfHeight, distance}};
     FakeHooks hooks;
     hooks.aim = {1.0f, 0.0f, 0.0f};  // the camera looks along +x, the vehicle is at +z
+    hooks.drift = drift;
+    hooks.driftFrom = 85;  // the asks of the yank and the spin (18 + 62) and a few of the throw's
     FakeGuests guests;
     const ThrowRun r = webThrow(swing, perk, w, hooks, guests, 9, held, name);
     check(r.asked, std::string(name) + ": the request on a vehicle");
@@ -517,23 +569,21 @@ void vehicleThrow(GraphSwingAnim& swing, const WebWhipPerk& perk, const char* na
     check(kinetic >= perk.spins[std::min<size_t>(spins ? spins - 1 : 0, perk.spins.size() - 1)][2] - 1e-4f && kinetic <= want + 1e-4f, n + ": the kinetic multiplier lies between the entries of the spins before and done");
     check(w.thrown.x > 0.98f * hlen(w.thrown) && w.thrown.y > 0.0f, n + ": thrown along the aim, upward");
     // The carry: from the hit test to the release the vehicle keeps its near side kClear from the hero and its underside over his feet, at the web end's bearing.
-    float nearest = 1e9f, lowest = 1e9f, worstBearing = 0.0f, turnMax = 0.0f;
+    float nearest = 1e9f, lowest = 1e9f, turnMax = 0.0f;
     int carryFrames = 0;
     for (int i = r.t.weaponFrame; i < r.t.releaseFrame; ++i) {
         const Vec3 c = r.t.carryPos[size_t(i)];
         nearest = std::min(nearest, hlen(c) - half), lowest = std::min(lowest, c.y - halfHeight);
         if (r.t.carryStage[size_t(i)] != uint8_t(WhipCarry::Stage::Carry)) continue;
         ++carryFrames;
-        const Vec3 e = r.webEnd[size_t(i)];
-        if (hlen(e) > 0.05f) worstBearing = std::max(worstBearing, std::fabs(std::remainder(std::atan2(c.x, c.z) - std::atan2(e.x, e.z), 6.2831853f)));
     }
     for (const float t : w.carryTurns) turnMax = std::max(turnMax, std::fabs(t));
-    std::printf("  carried %d frames (%zu moves): nearest side %.2f m from the hero (kClear %g), underside %.2f m over his feet, bearing off the web end %.4f rad, turn up to %.1f rad/s\n",
-                carryFrames, w.carryMoves.size(), nearest, WhipCarry::kClear, lowest, worstBearing, turnMax);
+    std::printf("  carried %d frames (%zu moves): nearest side %.2f m from the hero (kClear %g), underside %.2f m over his feet, turn up to %.1f rad/s\n",
+                carryFrames, w.carryMoves.size(), nearest, WhipCarry::kClear, lowest, turnMax);
     check(carryFrames > 30, n + ": carried through the spin");
     check(nearest >= std::min(WhipCarry::kClear, distance - half) - 1e-3f, n + ": the vehicle's near side clears the hero");
     check(lowest >= 0.0f, n + ": its underside stays over the ground");
-    check(worstBearing < 1e-3f, n + ": it is at the web end's bearing");
+    circleChecks(r, n, hooks.lastAim);
     std::printf("  it went %.2f turns round the hero from the hit test to the release\n", r.turned / 6.2831853f);
     check(std::fabs(r.turned) > 6.2831853f * float(spins - 1), n + ": it goes round the hero at least once per full spin loop");
     check(turnMax <= WhipCarry::kTurnMax + 1e-3f, n + ": the spin handed to the vehicle is capped");
@@ -764,6 +814,9 @@ int main(int argc, char** argv) {
         vehicleThrow(swing, perk, "car, the button held", 2.3f, 0.7f, 8.0f, -1.0f, perk.spin.maxSpins);
         vehicleThrow(swing, perk, "car, the button let go in the yank", 2.3f, 0.7f, 8.0f, perk.holdLarge + 0.3f, 1);
         vehicleThrow(swing, perk, "tank", 4.0f, 1.6f, 12.0f, -1.0f, perk.spin.maxSpins);
+        // The player turns the camera while the vehicle is swung (0.004 rad every frame the state asks for the aim after the spin: 0.14 rad by the release): the circle ends where its tangent
+        // is the aim of the release, not the aim it started with.
+        vehicleThrow(swing, perk, "car, the camera turning in the swing", 2.3f, 0.7f, 8.0f, -1.0f, perk.spin.maxSpins, 0.004f);
         vehicleThrow(swing, perk, "helicopter", 9.0f, 2.2f, 20.0f, -1.0f, perk.spin.maxSpins);
         // The button let go inside the hold: the state ends itself, nothing is taken or thrown.
         {
@@ -796,7 +849,7 @@ int main(int argc, char** argv) {
             check(r.t.words[size_t(r.first(4))].spins == perk.spin.maxSpins, "the button held: MaxSpins loops");
             // Where the web holds it: the web end itself (the bot host puts the ped's pelvis there), the forward toward the hero; with it the hero's clip phase, which
             // goes 0 .. 1 over each clip and starts again with every spin loop. In the pull the hold is never farther out than the ped was (4.5 m).
-            float worst = 0.0f, facing = 1.0f, farthest = 0.0f, low = 1e9f, high = 0.0f;
+            float facing = 1.0f, farthest = 0.0f, low = 1e9f, high = 0.0f;
             int wraps = 0;
             for (int i = r.t.weaponFrame; i < r.t.releaseFrame; ++i) {
                 const size_t k = size_t(i - r.t.weaponFrame);
@@ -804,15 +857,13 @@ int main(int argc, char** argv) {
                 farthest = std::max(farthest, hlen({m.r[3].x, 0.0f, m.r[3].z}));
                 wraps += k > 0 && r.t.words[size_t(i)].phase == 3 && r.t.words[size_t(i - 1)].phase == 3 && guests.carryPhases[k] < guests.carryPhases[k - 1] - 0.5f;
                 if (r.t.carryStage[size_t(i)] != uint8_t(WhipCarry::Stage::Carry)) continue;
-                const Vec3 e = r.webEnd[size_t(i)];
-                worst = std::max(worst, std::fabs(m.r[3].x - e.x) + std::fabs(m.r[3].y - e.y) + std::fabs(m.r[3].z - e.z));
                 const float l = hlen({m.r[3].x, 0.0f, m.r[3].z});
                 facing = std::min(facing, -(m.r[2].x * m.r[3].x + m.r[2].z * m.r[3].z) / l);
                 low = std::min(low, m.r[3].y), high = std::max(high, m.r[3].y);
             }
-            std::printf("  the hold: on the web end within %.5f m, %.2f .. %.2f m over the hero's feet in the carry, at most %.2f m out, its forward . the direction to the hero >= %.3f; "
-                        "the phase starts again %d time(s) inside the spin\n", worst, low, high, farthest, facing, wraps);
-            check(worst < 1e-4f, "the web holds the carried ped at the web end");
+            std::printf("  the hold: %.2f .. %.2f m over the hero's feet in the carry, at most %.2f m out, its forward . the direction to the hero >= %.3f; "
+                        "the phase starts again %d time(s) inside the spin\n", low, high, farthest, facing, wraps);
+            circleChecks(r, "unarmed ped", hooks.lastAim);
             check(facing > 0.999f, "the hold faces the hero");
             check(farthest <= 4.5f + 0.95f, "the pull never takes the ped farther out than it stood");
             check(low > 0.5f, "the hold is at the web end's height through the carry, not on the ground");

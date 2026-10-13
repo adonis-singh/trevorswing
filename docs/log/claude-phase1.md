@@ -4,6 +4,24 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
 
 ## Handoff
 
+State on 2026-10-13 evening (sections (38) .. (42) are the afternoon; main 2c64e8e48):
+- Rule since 2026-10-13: at most two workers, both Sonnet 5.5; a fresh worker a round, briefed from its log's hand-over. A worker
+  may be given GTA for a round (the lead stops its own instance and unlocks first); the lead does the live checks otherwise.
+- The user's verdicts of the day: docs/feedback/2026-10-13-phase1-clips-05-10.md. Accepted: 07 (v2), 08. In the folder with no
+  verdict yet: 05 v2, 06 v2, 09 v3. In wip/: 10 (the fire animation shows, smaller than MSM2's), the air combo, the fight camera.
+- Running: claude-rangedtarget twenty-three (the fire animation's amplitude, the air burst, the hand pick; it has GTA),
+  claude-yankport thirty (BotStateWallFlop's 0x895380 and 0x891f90; ports only).
+- **The user's open requests, 2026-10-13 late evening (do these first, in this order):** (i) sound on every clip of the new things
+  and MSM2's sounds hosted for them (web shots, web throw, takedown, spider sense, dodge): FA; (ii) the web shot's projectile seen,
+  and the web on the body after each hit readable: F10b / F10c; (iii) gunmen that move between their shots (answer 2 of the evening);
+  (iv) the spider sense's look (claude-spidersense, running). docs/feedback/2026-10-13-phase1-clips-05-10.md has his words.
+- Next after those: (1) whatever the user says about the clips; (2) the air combo: Trevor's side of the sink, the second
+  hit's lift, the end phase, the ped's pause check (docs/log/claude-combatfix.md "Lead review of round nine"); (3) the vehicle
+  line's offline test (docs/log/claude-weblines.md, the last entry) and props; (4) the camera: the reset at the hand-back, FrameA /
+  FrameB; (5) hosting BotStateHitReactGame and the wall state.
+- A branch's review pick: `git rev-list --reverse --no-merges <its last merge of main>..<branch>`, and look for commits made BEFORE
+  that merge (claude-rangedtarget's WIP commit was one).
+
 State on 2026-10-12 evening (the light-compute mode of that day is lifted; section (26) has the day's live results).
 - On main (9207c173c and later): the slow motion from the clips' TimeScale events with MSM2's channel and cancel
   rules, the hero on the scaled clock; the Web Whip (HostWebWhip on the real graph, its clips baked); the ground
@@ -992,3 +1010,148 @@ Main 8849557cc; PROGRESS.md has the day's list. Each round's "Lead review" is in
   pick, firing animation), claude-combatfix six (the communicator, the air combo's shape).
 - Waiting for a slot: claude-yankport twenty-six (BotStateHitReactGame, BotStateKnockback, BotStateWallFlop as ports; PopUp_Flail /
   React_Flail to bake).
+
+## 2026-10-13 (38): camera round six merged; AirCombatMotion ported, oracle and replay (lead)
+
+- claude-camhost round six (Sonnet) merged as f4cc58097 with my wiring commit (the blend back's type 1 / flags 0x81 reach the follow
+  camera's blend node; review in docs/log/claude-camhost.md). Open from the live run: the camera holds still for one frame at the
+  hand-back (round seven).
+- **AirCombatMotion** (the component that moves hero and target up and down through an air combo; class info 0xb215ce0). The port was
+  claude-combatfix round seven's uncommitted work, never compiled; I read 0xfaacb0, 0xfaa440, 0xfaaa00, 0xfaa960 against it in the
+  disassembly, built it and wrote the two tests. Files: port/include/msm2/air_combat_motion.h, port/state/air_combat_motion.cpp,
+  tests/state/air_combat_motion_oracle.cpp, tests/state/air_combat_motion_replay.cpp.
+  - [run] state_air_combat_motion_oracle: 1,000,000 cases, 25,000,000 checks, 0 mismatches (0xfaa440, 0xfaacb0, 0xfaa380, 0xfaa7b0,
+    0xfaa920, 0xfaac60, 0xfaac80, 0xfaaca0, 0xfaa950, 0xfaaa00, 0xfaa960). Not covered: vf0 0xfaa1b0 and 0xfaa600's params.
+  - [run] 31 hand mutants in the port: 27 caught. The four that are not, by the arithmetic: the acceleration's `to >= stop` as `>` (the
+    mean is stored; the speed's is caught by a stop at the other zero, 143 mismatches), curve B's and A's steps added in the other
+    order, the no downward step as max(step, 0) alone, the rate ramp at a timer of exactly 0. One clause of the port was redundant
+    (a NaN stop) and is removed.
+  - [run] state_air_combat_motion_replay on dev/aircombat-1: 469 updates: 435 bit for bit, 28 matching only with the actor paused (the
+    frames after a hit: 3777, 7928, 7955, ...; the pause call is not in the take), 5 with the owner gone (the engine's header changed),
+    1 removed; 15 vf0, 6 copies to the target, 16 curve reads, 9 ramp reads, 1 end phase start, 30 end steps (4 of them with the
+    mover's height solved in 1.5 .. 2 m: 1.9956, 1.9431, 1.8621, 1.7380, each the last less the last step); 770 checks, 0 mismatches.
+    Replay mutants: vf0's timer 0 (15), the step by the new speed (52), the fall blend's height from 2.5 m (6) caught; the copy's
+    flag 1 keeping the ramp NOT caught: the hero's ramp is "none" at every hit of the take (0xfaa600's clearing is read only).
+  - My mistake on the way: I ordered calls of different hooks by their call numbers; a number counts its own hook's calls. The replay
+    orders by the records' clock.
+- **What the take says the component does** [read in the take's vf0 params]: at most hits every curve is zero (curve C in use with no
+  speed): the step is 0 and the component only holds the height. The hits at frames 7927 and 7954 (the later hits of one air combo)
+  have curve B "a height in a time to rest": speed -2 m/s, acceleration 8 (a 0.25 m sink in 0.25 s), an end phase (blend 0.566 s)
+  and the fall limit 55 m/s; the target gets the same params from the same frame. 0x3eeea0 was asked 204 times and never said yes.
+  The rate ramp was never on. So the 0.35 m the take's pair sinks between air hits is this curve; the host has neither side today.
+- Not done: the helper's builder 0x1052b40 (which config entry a hit takes: 0x1052f30, 0x1053210, the entries by the hit count), the
+  config's file in the install, the hero's and the bot's side on the host.
+
+## 2026-10-13 (39): the user's notes on clips 05 .. 10; the takedown's ped no longer jumps (F07)
+
+- The user's verdicts and four answers of the day: docs/feedback/2026-10-13-phase1-clips-05-10.md and AGENTS.md "Phase 1 decisions (user,
+  2026-10-13)". 08 accepted; 05, 06, 07, 09, 10 each have a next task (F05a .. F10 in the feedback file).
+- **F07, "the ped just teleports once the takedown is done"**: measured in the clip's own session (n5td3-20261013-020035, React_Stealth_Kill_v3):
+  the ped's entity steps 3.49 m and turns 164 deg in one frame at 0.541 of its clip; in MSM2's half of the clip the body stays where it was
+  slammed. Cause [read: enemy.cpp, and run: takedown_press_host with the clip's real release time]: at the hero clip's
+  SyncedAnimReleaseEvent (2.400 s in v3) the synced move lets the guest go with nothing to follow, and the host then (a) kept the manager's
+  placement of that frame, where the manager's guest locator has already jumped (3.16 m in v3, 1.19 m in v4), and (b) from the next frame
+  placed the ped by the anchor formula, a stand-in that ignores the flip's travel. takedown_press_host did not see it: it never gave a
+  release time, and its note took the jump for the clip's own root.
+- Fix (enemy.cpp): a guest let go with no follow-up goes on from the manager's placement BEFORE the release frame and moves by its clip's
+  root motion (`Bot::rooted`, `Bot::placedBefore`). A release with a follow-up keeps the manager's placement of that frame: the launcher's
+  knock up starts from it to 0.015 m of the take (jump_to_air_host; my first version changed that too and failed that test).
+- [run] takedown_press_host now takes the release event from the hero's clip as HostMeleeSynced does and checks the ped's largest step:
+  v3 0.121 m, v4 0.088 m, v2 0.167 m, v1 0 (before: 3.158, 2.650 / 1.192, -, 1.328). 11 host tests by exact name pass. Mutants: the
+  manager's last placement kept; not rooted after the release: both fail the new check.
+- [run] Live f07b-20261013-114159 (v3): the ped's largest step 0.12 m (during the move), none at the release; the sheet shows the body
+  staying at Trevor's feet from the slam through the net.
+- Not checked against a take: the bot's position per frame after the release in MSM2 (a takedown take with the bot's transform would
+  settle whether its root moves at all there). What the video shows is that the body does not move.
+
+## 2026-10-13 (40): gunmen that GTA's AI took back (F09, the user's note on clip 09)
+
+- The user: "they shoot and hit him at 7 seconds in before which there was no spidey sense? u sure the peds are following the msm rule
+  here?" He was right, and the clip's own text was wrong: it called the extra damage "blows landed at close range" without my having
+  looked at what dealt it.
+- Measured in the clip's session (bdodge-20261013-022319): 10 health drops, 1 of them at a host shot (frame +254, the undodged one); the
+  other 9 (6.57 s .. 10.99 s, 8 or 9 points each) have no shot event near them. The gunmen were not holding the host's aim: one moved
+  20.2 m from his start and came to 0.4 m of Trevor, the other 19.5 m. The sheet at 6.2 .. 8 s shows the first at Trevor's back with his
+  pistol out. GTA's events (the player close, shots near) put a script-tasked ped back into its combat AI, which walks and fires at will;
+  the host's `tasked` flag stayed set, so nothing gave the aim back.
+- Fix (threats.cpp): SET_BLOCKING_OF_NON_TEMPORARY_EVENTS on a gunman while he is the host's (off again at the mode's end and when he
+  leaves the fight, where he also gets GTA's combat task back); the aim task's status is read every frame and the task given again if
+  GTA dropped it (`retask` in the event log); and damage of a held gunman that comes more than 0.5 s (kShotWindow, ours) after the
+  host's last shot of his is undone like a dodged attack's (`filtered ... untimed=1`).
+- [run] Live f09-20261013-114627, the clip's own command (`threat_check.py --peds 2 --dodge --dodge-at ranged_warning --dodge-delay 0.45
+  --seconds 14`): 9 shots, each with its ranged warning 0.85 .. 1.20 s before it; 7 dodged; 2 health drops, each within one frame of an
+  undodged shot; the gunmen moved at most 1.32 m from their starts. No `retask` and no `filtered` line: the blocked events alone held
+  them, so **the re-task and the damage guard did not run in this session** (not exercised live; threats.cpp has no offline test).
+- Seen in the sheet: with no stick held, Trevor's dodge flips forward, through the gunmen and into the fountain. [read] That is the
+  ported rule on the install's values: port/state/transition_jump.cpp takes `noInputGoesBackward ? -facing : facing`, and
+  hero_dodgeconfig.config has NoInputGoesBackward False for DodgeGround (True only for DodgeJumpOffTarget). Not checked against a take
+  of a neutral-stick dodge under fire; the old open item "the dodge roll's direction toward shooters" stays until one is.
+- Ours, by choice: the gunmen stand and aim between their shots. MSM2's own move about between attacks; GTA's combat AI cannot be
+  left to move them without also firing.
+
+## 2026-10-13 (41): the user's second round: 07 accepted; 09 again; 05 and 06 redelivered
+
+- The user: "07 is good now." / "09 he still gets hit at 6 seconds in dude, without warning. do warnings not show up when its in mid
+  dodge or smt?? improve this logic. also don't make it too easy. since we have msm shooting AI, maybe make health lower?"
+- What the v2 run showed at 6 s [run: f09-20261013-114627's events, csv and frames]: the shot at 5.95 s had its warning from 5.10 s
+  (halo and line, red from 5.82 s), but the warning began while the dodge of the shot before was still playing (dodge_ground to
+  5.52 s), and threat_check.py pressed B 0.87 s after the warning for --dodge-delay 0.45, after the bullet (its loop slept and ran a
+  screenshot subprocess between polls). So the viewer saw: he lands a dodge, stands, is shot.
+- Changes: (a) [ours] no ranged job is offered while the hero is in a dodge state (the hosted dodges by state name: "roll" is the
+  ground dodge, the others contain "dodge"); the job timing was already the host's stand-in for MSM2's ranged job manager;
+  (b) the hero's health pool four times a ped's, 500, was 1100 (the number is my pick; the user asked for lower, not for a value);
+  (c) threat_check.py's presses by the clock, its screenshots not blocking, and --dodge-skip N to leave warnings unanswered.
+- My first version of (a) tested the state name for "dodge" only and did nothing: the ground dodge's state is "roll" (f09b: five
+  warnings still began in dodge_ground). Found by printing the state at each warning, fixed, run again.
+- [run] Live f09c-20261013-122139 (every warning answered at +0.45 s): 8 shots, each warned 0.85 .. 1.20 s before with the hero idle
+  at the warning, 8 dodged, no health drop. f09e-20261013-122256 (--dodge-skip 4): 7 shots, 6 dodged, the one left unanswered hits at
+  7.67 s, health 474 -> 465 at 7.68 s and nowhere else. In f09b one `retask` line: the aim task GTA dropped was given back (the path
+  of (40) that had not run before); `filtered ... untimed` still has not run live.
+- Clips 05 and 06: claude-weblines eleven with the lead's webropes fix (docs/log/claude-weblines.md "Lead review of round eleven");
+  05_..._v2 from f05c / f05-rhino / f05-maverick, 06_..._v2 from f06b.
+
+## 2026-10-13 (42): the air combo's sink and the fire animation merged; what the day leaves
+
+- claude-combatfix nine (the air combo's height motion hosted) and claude-rangedtarget twenty-one / twenty-two (the fire animation on
+  the hero's graph, then shown in GTA) merged as 2c64e8e48 with their lead reviews (live aircombo9-20261013-132215 and
+  f10-20261013-132200). Both are improvements that are not yet MSM2's: the reviews say where.
+- Feedback folder: wip/10_web_to_wall_hands_sbs__wip.mp4 (MSM2's half taken from the delivered clip 10, GTA's from f10, lined up on
+  the first tap by eye; a second row zoomed on the two heroes).
+- My mistakes of the afternoon, for the next lead: a README that explained damage I had not looked at (clip 09); a state name test
+  that did nothing because the ground dodge is called "roll"; an offline scene for the vehicle's lines that passed with the fix
+  switched off (kept, and labelled as proving nothing about the pin); a cherry-pick that missed a commit made before a branch's merge.
+
+
+## 2026-10-13 (43): the evening: verdicts, the throw's power, recordings cleared
+
+- The user: "5 is perfect." / "6 is almost perfect but can we throw them with a bit more power?" / "9 also looks perfect. maybe just work
+  on the UI of the spider sense being same as msm?" and four answers (AGENTS.md "Evening answers"). 06 v3 (f06c-20261013-135035: the ped
+  lands 31.9 m away, was 19.6; the launch 1.5 times the fly back's 20 m/s, ours) and 10 v2 (f10b-20261013-135020) are in the folder.
+- Recordings cleared on the user's word ("Sure. ensure nothing relies on them."). Rule: a take under data/recordings/dev goes when it is
+  older than 2026-10-11, named in no code, test, build file, harness script or spec (with its folder or bare) and mentioned at most
+  twice in any log or doc: 184 takes, 84 GB (238 -> 154 GB). Kept: 184 takes that code or tests name (124 GB), everything from 10-11
+  on, and 37 older ones the logs discuss. GTA sessions of 10-10 .. 10-12 deleted (262; no code reads a session); today's stay.
+  The takes' names, deleted: air-tricks-midtown audio-rays anim-blend-req2 anim-blend-ev1 anim-blend-root1 peter_ground_stairs_ref post0005-wallrun miles_retained_graph_1004 port-
+  abilities-wings1 zip-graph-inputs air_tricks_route peter_air_combo_ref anim1-swing_jump_chain wings_climb_d225 camera-set1 wings_climb_d000 camera-set
+  2 peter_fall_present_1004 peter_roll_alerted_ref peter_fall_view_1004 peter_fall_jump_gate_1005 perch-issue-3 peter_fall_reference_1004 post0005-wallc
+  rawl audio-ray-boundaries camera-dev9 hitref-4 peter_ground_roll_back_ref enemyreact-1 hitref-6 port-state-fproc2 ledge-grab-1 hitref-trav port-state-
+  fproc4 peter_swing_intro_launch hitref-5 scaled-ledge-3 port-state-phys1 port-state-fdrv1 attach-port-sm1 port-state-phys2 port-state-fproc5 port-abil
+  ities-tsground2 port-abilities-tsground3 port-state-dive1 hitref-2 post0005-peterground wallprobe-2 port-state-ar1 spidersense-2 port-zip-3 port-state
+  -fproc1 wallprobe-4 port-abilities-ground1 enemyreact-10 port-zip-2 airdive-1 port-state-dev1 scaledledge_bulk_swing_jump_chain port-state-dev4 port-a
+  bilities-tsground1 anim-survey-falls_landings harness-callers tracker-tim-1 wamtgt-2 spidersense-3 port-state-dev3 anim-survey-swing_jump_chain wam-4 
+  wam-1 wam-3 port-abilities-explore1 wamtgt-live2 webline-2 wampick-tgt1 port-swing-hang2 anim-survey-point_launch gadgets-ground1 dodge-boundaries cla
+  ude_polish_rum_peter_zip_wings port-swing-hang1 port-state-dev2 anim-survey-web_zip wamtgt-1 standalone-req3 wampick-tricks3 port-swing-hang3 wampick-
+  tricks wampick-tricks2 standalone-req2 port-swing-dive3 port-swing-dive4 wallrun-survey1 port-state-sexit2 airmelee-ct3 airmelee-ct2 rumble_bake lock-
+  tricks airmelee-ct5 airmelee-ct4 claude_polish_rumble_sling2 harness-input3 airmelee-ct claude_polish_rumble_sling animimpact-2 wamuser-5 standalone-o
+  rder1 webline-1 crawl-size anim3-zip_wall standalone-loadstack2 airmelee-wk claude_polish_rum_air_combo scaledledge_bulk_fall_rt100 harness-fall150n a
+  nim3-swing_dive harness-fall125n claude_polish_rum_peter_air_tricks port-zip-1 abilities-ik3 rumble_swing anim3-point_launch anim3-web_zip claude_poli
+  sh_rum_peter_charge_jump air-tricks5 air-tricks4 air-tricks2 standalone-wload1 claude_polish_rum_peter_swing_launch air-tricks3 standalone-users-snap1
+   claude-fixes-wall-crawl-corner surface-street-1 claude-fixes-wall-gap5-jump rec_test claude-fixes-wall-thin10-jump claude-fixes-wall-in10-jump claude
+  -fixes-wall-in13-jump claude-fixes-wall-crawl-crawl claude-qa-corner_t3500R claude-qa-corner_t2600L claude-qa-corner_t2600R claude-qa-corner_t900L cam
+  watch-mode claude-qa-corner_t0R airmelee-cfg claude-qa-corner_t3500L claude-qa-corner_t900R harness-watch1 claude-qa-corner_fr anim3-fall_rt130 claude
+  _polish_bake_drop trick-probe claude-qa-corner_rrt claude-qa-corner_t0L peter_wall_dodge_jd claude-qa-corner_fl claude-qa-corner_r claude-qa-corner_l 
+  a7c-watch-2 claude-qa-corner_lrt a7c-watch-1 animimpact-5 claude_ground_watch_allowidle standalone-cont2 standalone-readback1 standalone-loadwatch1 st
+  andalone-push1 standalone-loadstack1 peter_land_probe standalone-lobby1 standalone-loadreq1 standalone-loadstate1 standalone-users-init1 standalone-wa
+  tch1 hitches.union.spec anim-blend-root2 standalone-engine-init1 standalone-world1 standalone-sys1 abilities-run1.union.spec standalone-ins1 abilities
+  -perch2 standalone-desc1 claude_polish_probe dev_attach-1.log standalone-cont1 
+- Running: claude-spidersense (the look as MSM2's; it has GTA), claude-yankport thirty. Next: gunmen that move between their shots.

@@ -28,6 +28,8 @@
 // zoom-to-fit rules' frame 0x998350 runs whole with its rules' answers read (ccm_fit, ccm_rule_on, ccm_rule).
 // dev/camera-9 (round fifteen's hooks ccm_cond and ccm_close): 0x998350 runs by the port alone (the rules' conditions with the port's shape test and
 // CloseMode condition, the actions), the take's answers being the check; 0x9962a0 also on its own. dev/camera-8 / 9: the source list's filler 0x9972e0.
+// dev/camera-8 / 9 (ccm_batch1): the frame as one: the batch 0x9914d0 by FrameBatch from its image before to its image after, the seams between
+// the hooked steps, and which bytes FollowCameraMover's own FrameA / FrameB (not ported on this image) change (at its loop).
 //   combat_camera_replay <recordings dir> <MSM2 install> [session ...]
 #include <algorithm>
 #include <cmath>
@@ -147,7 +149,7 @@ int main(int argc, char** argv) {
     for (int i = 3; i < argc; i++) sessions.push_back(argv[i]);
     if (sessions.empty()) sessions = {"dev/hitfx-3", "dev/hitfx-4", "dev/hitfx-5", "dev/hitfx-6", "dev/hitfx-7", "dev/camera-1", "dev/camera-2", "dev/camera-3", "dev/camera-4", "dev/camera-5", "dev/camera-6", "dev/camera-7", "dev/camera-8", "dev/camera-9"};
     for (const std::string& session : sessions) {
-        const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"ccm_solve", "ccm_ctx", "ccm_frame", "ccm_planes", "ccm_collide", "ccm_dir", "nav_cam2", "hfx_turn", "ccm_pitch", "ccm_track", "nav_hero", "ccm_zoom", "ccm_tlock", "ccm_tframer", "ccm_tattack", "ccm_tmain", "ccm_tpos", "ccm_pbase", "ccm_poff", "ccm_pblend", "ccm_pstep", "ccm_pease", "ccm_limit", "ccm_blend", "ccm_fit", "ccm_rule_on", "ccm_rule", "ccm_cond", "ccm_close", "ccm_fill", "ccm_add"});
+        const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"ccm_solve", "ccm_ctx", "ccm_frame", "ccm_planes", "ccm_collide", "ccm_dir", "nav_cam2", "hfx_turn", "ccm_pitch", "ccm_track", "nav_hero", "ccm_zoom", "ccm_tlock", "ccm_tframer", "ccm_tattack", "ccm_tmain", "ccm_tpos", "ccm_pbase", "ccm_poff", "ccm_pblend", "ccm_pstep", "ccm_pease", "ccm_limit", "ccm_blend", "ccm_fit", "ccm_rule_on", "ccm_rule", "ccm_cond", "ccm_close", "ccm_fill", "ccm_add", "ccm_batch1", "ccm_vf13"});
         // vf13's last step 0x996b40 (CollisionSourceStep): what it reads of the hero (matrix, components, position) is in no dump, so only its write
         // set is checked: the mover after the call is the mover before but for the collision source +0xfd4 .. +0xfdf.
         if (rec.hook_by_name("ccm_pitch") && !rec.hook_by_name("ccm_limit")) {
@@ -1257,6 +1259,99 @@ int main(int argc, char** argv) {
                   session + " the searched inputs are consistent: the pitch offset gives ccm_dir's pitch, an aspect within 8 ulps of 16 / 9 the frustum's top and bottom, one scale limit fits every solve whose byte +0x1079 is not set under a scale below 1");
         } else {
             Check(ran > 1000 && bad == 0 && idleChanged == 0 && noCtx == 0, session + " 0x996a50 in every solve that ran: the mover's 0x800 bytes after, from the bytes before (" + std::to_string(exact) + of);
+        }
+        // The frame as one (takes with ccm_batch1). In time order a frame is: the frame points' batch 0x991370, the source list's filler (other
+        // threads), the batch 0x9914d0 [vf13 [FrameA's solve, 0x9975b0 [0x9952d0], 0x997ea0, 0x996b40], FrameB's solve], the zoom rules' batch
+        // 0x9912d0 [0x998350 [0x9962a0]]. FrameBatch runs from the batch's image before: its writes before vf13 must give vf13's image before,
+        // FrameA / FrameB get the dt vf13 and the second solve were called with, the image then is the take's after the last solve (the steps
+        // inside are the replays above; the base mover's own stretches are not ported), and its clears must give the batch's image after.
+        // Read: the blender's BoomMod words (the blender's image after its update of the frame), the frame number, frame time and time scale
+        // (ccm_blend's clock dump). Taken from the image after: the active-camera byte +0x1080. Searched: the node's turn (none: +0x106c is the
+        // same after on every call), vf28 (1). Assumed: a camera component.
+        // The seams (the image a hooked step leaves against the image the next one finds): inside ported code nothing may change; FrameA's and
+        // FrameB's own stretches (FollowCameraMover's 0x9999c0 / 0x999a50 before their solve) may change the base mover (+0 .. +0x3d7) and the
+        // frame matrix +0x1018 .. +0x1057 only.
+        if (rec.hook_by_name("ccm_batch1") && rec.hook_by_name("ccm_blend") && rec.hook_by_name("ccm_fit")) {
+            const Timeline vf13s(rec, "ccm_vf13"), solves(rec, "ccm_solve"), tracks(rec, "ccm_track"), zooms(rec, "ccm_zoom"), pitches(rec, "ccm_pitch"), fits(rec, "ccm_fit");
+            std::map<uint64_t, const ts::Call*> blendOf;
+            for (const auto& c : blendCalls) blendOf[c.frame] = &c;
+            const auto image = [](const ts::Call* c, bool post) { return post ? c->post_dump("self") : c->pre_dump("self"); };
+            const auto within = [](std::span<const uint8_t> a, std::span<const uint8_t> b, bool base) {  // every byte that differs is the base mover's or the frame matrix's
+                for (size_t at = base ? 0x3d8 : 0; at < cc::kMoverSize; at++)
+                    if (a[at] != b[at] && !(base && at >= 0x1018 && at < 0x1058)) return false;
+                return true;
+            };
+            int calls = 0, skipped = 0, idle = 0, whole = 0, first = 0, last = 0, dtA = 0, dtB = 0, noBlend = 0, ran = 0, seams = 0, seamSame = 0, stretchA = 0, stretchB = 0, toFit = 0, toFitSame = 0, baseA = 0, baseB = 0;
+            std::string firstBad;
+            for (const auto& b : rec.calls("ccm_batch1")) {
+                if (!b.pre || !b.post) continue;
+                const auto pre = b.pre_dump("self"), post = b.post_dump("self");
+                ++calls;
+                const auto blend = blendOf.find(b.frame);
+                if (blend == blendOf.end()) {
+                    ++noBlend;
+                    continue;
+                }
+                const auto clock = blend->second->pre_dump("clock"), blender = blend->second->post_dump("self");
+                const auto inVf13 = vf13s.Inside(b), inSolve = solves.Inside(b), inTrack = tracks.Inside(b), inZoom = zooms.Inside(b), inPitch = pitches.Inside(b);
+                std::vector<uint8_t> m(pre.begin(), pre.end());
+                cc::FrameIn in;
+                in.active = post[cc::kSourcesOn] != 0, in.node = true, in.turn = {0.0f, 0.0f, 0.0f, 1.0f}, in.camera = true, in.scale = 1.0f;
+                in.boomOffset = Get<float>(blender.data(), 0x1c8 + 0x28), in.sideOffset = Get<float>(blender.data(), 0x1c8 + 0x44);
+                in.boomExtra = Get<float>(blender.data(), 0x4e8 + 0x28), in.sideHold = Get<float>(blender.data(), 0x4e8 + 0x44);
+                in.timeScale = Get<double>(clock.data(), 0), in.frameTime = Get<double>(clock.data(), 0x48), in.frame = Get<uint32_t>(clock.data(), 0x54);
+                struct World final : cc::FrameWorld {
+                    std::vector<uint8_t>* m = nullptr;
+                    const ts::Call* vf13 = nullptr;
+                    const ts::Call* solve = nullptr;
+                    bool firstSame = false, a = false, b = false, dtA = false, dtB = false;
+                    void FrameA(float dt) override {
+                        a = true;
+                        if (!vf13) return;
+                        const auto before = vf13->pre_dump("self"), after = vf13->post_dump("self");
+                        firstSame = Same(m->data(), before.data(), cc::kMoverSize);
+                        dtA = Same(&dt, vf13->pre_regs().xmm[1], 4);
+                        m->assign(after.begin(), after.end());
+                    }
+                    void FrameB(float dt) override {
+                        b = true;
+                        if (!solve) return;
+                        dtB = Same(&dt, solve->pre_regs().xmm[2], 4);
+                        const auto after = solve->post_dump("self");
+                        m->assign(after.begin(), after.end());
+                    }
+                } world;
+                world.m = &m, world.vf13 = inVf13.size() == 1 ? inVf13[0] : nullptr, world.solve = inSolve.size() == 2 ? inSolve[1] : nullptr;
+                const bool runs = (pre[0x25] & 2) == 0 && (pre[0x25] & 1) != 0;
+                cc::FrameBatch(m.data(), in, world);
+                skipped += !runs;
+                const bool same = Same(m.data(), post.data(), cc::kMoverSize);
+                if (!world.a) {  // the mover is not the active camera's (or its frame is done): no FrameA
+                    idle += same && inVf13.empty();
+                    if (!(same && inVf13.empty()) && firstBad.empty()) firstBad = " (first: an idle call, frame " + std::to_string(b.frame) + ")";
+                    continue;
+                }
+                ++ran;
+                first += world.firstSame, dtA += world.dtA, dtB += world.dtB, last += same, whole += same && world.firstSame && world.dtA && world.dtB && world.b;
+                if (!(same && world.firstSame && world.dtA && world.dtB) && firstBad.empty()) firstBad = " (first: frame " + std::to_string(b.frame) + ")";
+                // The seams inside the batch.
+                if (inVf13.size() == 1 && inSolve.size() == 2 && inTrack.size() == 1 && inZoom.size() == 1 && inPitch.size() == 1) {
+                    const ts::Call* chain[] = {inSolve[0], inTrack[0], inZoom[0], inPitch[0]};
+                    for (int s = 0; s < 3; s++) ++seams, seamSame += Same(image(chain[s], true).data(), image(chain[s + 1], false).data(), cc::kMoverSize);
+                    ++seams, seamSame += Same(image(inPitch[0], true).data(), image(inVf13[0], true).data(), cc::kMoverSize);
+                    ++stretchA, baseA += within(image(inVf13[0], false), image(inSolve[0], false), true);
+                    ++stretchB, baseB += within(image(inVf13[0], true), image(inSolve[1], false), true);
+                }
+                // The zoom rules' batch after: the next 0x998350 of the frame finds the image the batch left.
+                const size_t f = fits.FirstFrom(b.post->qpc);
+                if (f < fits.calls.size() && fits.calls[f].frame == b.frame) ++toFit, toFitSame += Same(post.data(), fits.calls[f].pre_dump("self").data(), cc::kMoverSize);
+            }
+            Check(calls > 0 && ran > 0 && whole == ran && idle + ran + noBlend + skipped == calls && seams > 0 && seamSame == seams && baseA == stretchA && baseB == stretchB && toFitSame == toFit,
+                  session + " the frame as one, 0x9914d0 by FrameBatch from the image before: its words before vf13 give vf13's image on " + std::to_string(first) + " of " + std::to_string(ran) + ", FrameA's dt is vf13's on " +
+                      std::to_string(dtA) + " and FrameB's the second solve's on " + std::to_string(dtB) + ", its clears after the last solve give the image after on " + std::to_string(last) + " (all four on " +
+                      std::to_string(whole) + "); " + std::to_string(idle) + " calls off the active camera leave the image as the port does, " + std::to_string(noBlend) + " without a blender update that frame; the seams inside ported code (the first solve -> 0x9975b0 -> 0x997ea0 -> 0x996b40 -> vf13's end) the same on " +
+                      std::to_string(seamSame) + " of " + std::to_string(seams) + "; FrameA's own stretch changes only the base mover and the frame matrix on " + std::to_string(baseA) + " of " + std::to_string(stretchA) +
+                      ", FrameB's on " + std::to_string(baseB) + " of " + std::to_string(stretchB) + "; the zoom rules' batch finds the image the batch left on " + std::to_string(toFitSame) + " of " + std::to_string(toFit) + firstBad);
         }
         Check(picks == ran, session + " 0x996910's words before every solve that ran: the name and whether an entry is held (" + std::to_string(picks) + of.substr(0, of.size() - 1) + "; the context named an entry on " +
                                 std::to_string(pickNamed) + ")");

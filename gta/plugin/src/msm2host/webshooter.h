@@ -28,8 +28,9 @@
 //   a stored request no fire state took lives (the tap's 0.2 s window; MSM2: until the manager may not fire).
 // - HeroWeaponStateFiring is MSM2's (msm2/weapon_firing.h: the init, OnEnter with its timers, the update with the fire, the Local's CheckTransitions): the shot
 //   leaves when the phase's time has reached HeroGadgetConfig's DefaultFireTime and the state asks for IdleReady at its length, both from the install. The host's
-//   answers in it (webshooter.cpp FiringEnvImpl / CheckEnv): the state's animation side (the fire animation's request, the batches 0x14702a0 / 0x1470990, OnExit
-//   0x146ea70) is not ported and not played, the weapon's own fire time is none, the weapon's fire vf24 / vf43 0x1886dd0 is the host's shot.
+//   answers in it (webshooter.cpp FiringEnvImpl / CheckEnv): the weapon's own fire time is none, the weapon's fire vf24 / vf43 0x1886dd0 is the host's shot. The state's
+//   animation side is MSM2's (msm2/weapon_firing.h FiringAnim*, AnimEnv): the fire animation of the hand (Dual_Fire_Right layer 4, _Left layer 3, additive) is requested on the hero
+//   graph, kept by the batches and let go by OnExit; GTA's player plays layer 0's clips only (anim.h), so it does not show it (fireAnimStatus: the status line's fire_anim).
 // - The shot between its creation and its hit: created at the firing hand toward the ranged target's aim point at
 //   FlightSpeed; HomingShotMotion vf53 steers it (ported); its move and the test of this frame's segment are the
 //   host's own ray (BasicShotMotion::IssueCollision is ported but its query results' handler is not).
@@ -43,9 +44,14 @@
 //   (msm2/wall_trajectory.h: seed, IssueCollision, results and query ported; its sweeps are World::sweep): a wall
 //   on the shot's line sticks the ped there as kind 5 (a low obstacle) or 6 (a wall): the check's builder 0x4bd5f0
 //   (msm2/wall_hit.h, ported) makes BotStateWallStuck's request and the bot host enters the ported state with it
-//   (MeleeGuests::webWall, wallstuck.h). The host's own in it: the reaction's wall type (the takes' words), the
-//   mover's and the chest joint's values of a GTA ped, the builder's answers for a GTA ped (webshooter.cpp
-//   `WallStick`). Without a bot host the ped is handed to World::webbed; a hit goes to World::webImpact (the
+//   (MeleeGuests::webWall, wallstuck.h). When the check is asked is MSM2's: the update of the reaction's kind
+//   (0x4bfa40, msm2/wall_hit.h ReactKindUpdate, ported) asks it on every update that starts no pending reaction,
+//   after the window's countdown; the trajectory check is kept across the window and seeded once by the event's
+//   distance, later frames take its default seed (the bot's own motion), and its probes are read the frame after
+//   their issue (dev/webopen-1's order). The host's own in it: the reaction's wall type (the takes' words), the
+//   mover's and the chest joint's values of a GTA ped, the mover's velocity (the ped's move over the last step),
+//   the update's steps other than the pending reaction and the wall check (none takes), the builder's answers for
+//   a GTA ped (webshooter.cpp `WallStick`). Without a bot host the ped is handed to World::webbed; a hit goes to World::webImpact (the
 //   stand-ins in world.cpp).
 // - HeroStateStationaryFire itself has no end of its own, in MSM2 as here.
 // OURS: under the one-hit rule a ped webbed without a wall takes its final blow there (webbed down is the knock-out).
@@ -56,10 +62,9 @@
 // hero / world (1.7): Ported::step multiplies the hero's dt by it, so HeroWeaponStateFiring's clock, the firing-over test 0x115e000 and the air fire's vertical
 // motion (vf60's undo) run as in MSM2 and the state ends by its own ported length.
 // Not MSM2 here in the air, named STAND-IN in webshooter.cpp (in addition to the above):
-// - The slow motion's place in the frame: MSM2 runs the manager's update, the resolve and the match component after the shot's event in the same frame
-//   (dev/airfire-1: the frame after the event is already scaled); the host's resolve comes before the hero's states in a step, so the manager's first update is
-//   the next step's and the whole slow motion is one frame later, start and end. Record 3's target, HeroWAMUser's +0x16c bit 2 (record 5's rule) and a delayed
-//   start (0x10b9400 with a time of 0 or more: the melee air states') are not hosted; the other states' 0x10b6c30 at their exits do not end the air assist.
+// - Record 3's target, HeroWAMUser's +0x16c bit 2 (record 5's rule) and a delayed start (0x10b9400 with a time of 0 or more: the melee air states') are not
+//   hosted; the other states' 0x10b6c30 at their exits do not end the air assist. (The slow motion's place in the frame is MSM2's: the manager's update and
+//   the system's resolve after the hero's states, the match component at the next frame's start: Ported::timeScaleFrame, dev/airslow-1.)
 // - Of what Ported::step runs, only the shots' flight takes the world's dt while the hero's scale is not 1; the threats' frame and the web status' timers take
 //   the hero's (0.5 s at 1.7 times the world's).
 // - The counter HeroWAMUser +0x11c (its listener 0xfba320: +1 per Firing entry, the window 2 s restarted by each) picks the step row;
@@ -68,6 +73,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "msm2/state_idle.h"
@@ -82,7 +88,14 @@ namespace msm2::status {
 struct WebbedConfig;
 }
 
+namespace msm2::animgraph {
+class Graph;
+}
 namespace msm2host {
+
+// The web shooter's fire animations on the hero graph (HeroWeaponStateFiring: Dual_Fire_Left on layer 3, Dual_Fire_Right on layer 4) with their blend weights: "L0.83,R0.12", "-"
+// without. The graph holds them whatever GTA plays (anim.h plays layer 0's clips only): the plugin's status line shows it as fire_anim=.
+std::string fireAnimStatus(const msm2::animgraph::Graph& graph);
 
 class AirFireWeapon;
 class HostRangedTarget;

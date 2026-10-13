@@ -194,6 +194,7 @@ struct EnemyHero {
 
 // The guests' side of the hero's synced attacks (HostEnemies, enemy.h).
 struct SyncedActor;  // syncanim_host.h
+class AirCombatHost;  // air_combat_host.h
 
 struct MeleeGuests {
     virtual ~MeleeGuests() = default;
@@ -253,6 +254,16 @@ struct MeleeGuests {
     virtual void carryPlace(int /*ped*/, const Mat4& /*hold*/, float /*phase*/) {}
     virtual void carryThrow(int /*ped*/, const Vec3& /*dir*/) {}
     virtual void carryAbort(int /*ped*/) {}
+    // The BotStateKnockUpCommunicator of the ped's bot (msm2/bot_knockup_comm.h), the hero's side: knockUpHero is one of its three setters (Arrival:
+    // 0x848f50 with the time the hero still needs, HeroStateJumpToAirTarget's message; Reached: 0x848f20, HeroStateMeleeAir's processor OnEnter; both
+    // add the component when the bot has none; Release: 0x848ef0, those states' exits, only on a bot that has one). knockUpPoint: the component's
+    // +0x5c and +0x6c (where BotStateKnockUp will be at the top of its rise), as HeroStateJumpToAirTarget's 0x1242c70 reads them; false: no component.
+    enum class KnockUpCall { Arrival, Reached, Release };
+    virtual void knockUpHero(int /*ped*/, KnockUpCall, float /*time*/) {}
+    virtual bool knockUpPoint(int /*ped*/, uint8_t* /*active*/, Vec3* /*point*/) const { return false; }
+    // The hero's air combat helper and its AirCombatMotion components (air_combat_host.h): a bot in an air combo takes its copy's height step
+    // (BotStateKnockUp, 0xfaa950) and updates it in its own frame. Set by the traversal that owns them (Traversal::setGuests).
+    virtual void setAirCombat(AirCombatHost* /*air*/) {}
 };
 
 struct Output {
@@ -267,6 +278,7 @@ struct Output {
     Mat4 cameraFollow;  // the follow camera after FollowCameraMover frame B, before the roll / pitch effects and the
                         // shakes: what MSM2 recordings give as its camera (mover_frame_b post 'cam')
     float cameraFov;    // the MSM2 camera system's FOV as GTA's vertical FOV in degrees (SET_CAM_FOV)
+    int combatCamera;   // MSM2's combat camera (g_combatCamera): 0 the follow camera is the hero's, 1 the blend into the combat camera, 2 the combat camera
     // The hero is in HeroStateIdle or HeroStateRun on the ground and the hero graph's layer 0 holds that class alone
     // (MSM2's crossfade out of a landing or roll is over): a hand-back to GTA locomotion now carries the pose over
     // without a snap (docs/log/claude-freeplay.md "kinematic hosted ped").
@@ -334,7 +346,13 @@ struct ClipSink {
     // playing clip or blend.
     virtual void playBlend(const std::string (&dicts)[3], const std::string (&clips)[3], const float (&weights)[3],
                            const float (&phases)[3], float blendIn, float blendOut, int flags) = 0;
+    // The bone filters (GTA's BONEMASK_* hashes, 0 = the whole body) of the next playBlend()'s three priorities, which it uses
+    // and forgets: a priority with a filter lays its clip over the ones below on those bones only.
+    virtual void setFilters(const uint32_t (&)[3]) {}
     virtual void setWeights(const float (&weights)[3]) = 0;  // the playing blend's weights
+    // The playing blend's weights as the priorities have them, each laid over the ones below by its own weight (the first is 1): a priority
+    // with a bone filter is a clip over the arm, not a grid clip of a barycentric mix.
+    virtual void setLayers(const float (&)[3]) {}
     virtual void setTimes(const float (&phases)[3]) = 0;     // the playing blend's phases, 0..1
     virtual void setRate(float rate) = 0;
     virtual void stop(float blendOut) = 0;
@@ -372,6 +390,9 @@ inline bool g_oneHit = true;
 // The hero's focus bars kept full (user, 2026-10-12: "always full"); the ctl command `focus_full 0` turns it off for
 // comparisons with MSM2 references (the bars then stay as the save leaves them, without a source of focus).
 inline bool g_focusFull = true;
+// MSM2's combat camera hosted in fights (combat_camera_host.h): off until its stand-ins are ports and a live look accepts it; the ctl command
+// `combat_camera 1` turns it on.
+inline bool g_combatCamera = false;
 
 // A ped near the hero (MSM2 space) as MSM2's avoid list [cache+0x2c0] reads it (fn_1095540): Run steers around and
 // slows for the ones within 2 m ahead (RunAvoid).
@@ -441,6 +462,9 @@ public:
     virtual bool pedBone(int, uint32_t, Vec3*) { return false; }
     // A moving entity's (a vehicle's) matrix in MSM2's axes, rows right, up, back, position; false when it is gone (webblanket.h: the surface entity).
     virtual bool entityMatrix(int /*entity*/, Mat4* /*m*/) { return false; }
+    // How far the entity moves between entityMatrix's answer and the frame's picture (GTA: its velocity times the frame; a world that moves
+    // entities at once: nothing).
+    virtual Vec3 entityLead(int /*entity*/) { return {}; }
     virtual void placePed(int, const Mat4&) { throw std::logic_error("this World has no peds"); }
     // The clips the driven ped plays (its baked MSM2 clips).
     virtual std::unique_ptr<ClipSink> pedClips(int) { throw std::logic_error("this World has no peds"); }
@@ -607,6 +631,8 @@ public:
     // The WAMCollisionFinder (what stands behind a melee target: HostWam::setFinderWorld) on or off. Off until
     // HeroStateMeleeIntoCollision, which its records make the picker ask for, is hosted (PENDING row 18).
     virtual void setCollisionFinder(bool) {}
+    // The hero's air combat helper and its AirCombatMotion components (air_combat_host.h); null for a traversal without them (a test reads them).
+    virtual AirCombatHost* airCombat() { return nullptr; }
 };
 
 }  // namespace msm2host

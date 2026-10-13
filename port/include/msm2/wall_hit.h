@@ -107,4 +107,45 @@ void WallTypeSetup(uint8_t* b, const uint8_t* event, const uint8_t* type, const 
 // under 0 or not a number also only takes from it); once it is not above the dt it is 0 and the window +0x3b8, while above 0, loses the dt (0 when it is not above the dt).
 void WallWindowStep(uint8_t* b, float dt);
 
+// ---- the update of the reaction kinds 0 and 8 (the behavior's update 0x4a84d0 switches on +0x34 after the countdown above; kind 8 is a webbed bot's knock-back)
+// What 0x4bfa40, the behavior's vf12 0x4a8e00 and 0x4bc740 / 0x4bc4b0 ask of the rest of the game, one virtual per callee, in the order they are asked.
+struct ReactUpdateEnv {
+  virtual ~ReactUpdateEnv() = default;
+  virtual const uint8_t* HitReactState() = 0;   // 0x327c1c0(behavior, 0x3f59c0(), 0): the behavior's BotStateHitReactGame, null without
+  // vf12's steps: each true ends the update.
+  virtual bool PendingReaction() = 0;           // vf14 0x4a9030: the react graph manager's current result run by vf15 0x4a9080 (true: a reaction was started)
+  virtual bool WallCheck() = 0;                 // 0x4b2810(behavior, 0): WallHitCheck
+  virtual bool PlummetRescue() = 0;             // 0x4bd070 (reads system_PlummetRescuerConfig: a bot falling from a height)
+  virtual bool Step4b2eb0(float minusOne) = 0;  // 0x4b2eb0(behavior, -1.0), only with the arguments' bit 2 (0x4bfa40 never sets it)
+  virtual bool SecondResult() = 0;              // 0x4b6110: vf15 on the manager's result at +0xc48
+  virtual bool Step4b2750() = 0;                // 0x4b2750 (the manager's +0x15c48 record, key 0xce972d0a)
+  // vf17 0x4a9d10(behavior, -1.0, -1.0, time, direction), only with the arguments' bit 0 (the behavior's +0x3c8 above 0); direction null without bit 1
+  virtual bool TimedStep(float a, float b, float time, const Vec3* direction) = 0;
+  // 0x4bc740: the bot's hit react component ([[behavior + 8] + 0xe8] + 0x1c through 0x29bd7b0, a 0xadf08f0; MSM2 reads through null without one): +0x3b0 f64, a
+  // time; the game's time 0xc10e6e0; 0x4bc4b0: 0x4bc510(behavior, 0, the bot actor's component 0xb8792d0, 0.25), a reaction to what the component stamped this frame.
+  virtual const uint8_t* HitReactComponent() = 0;
+  virtual double Now() = 0;
+  virtual const uint8_t* ActorComponent(uint32_t classRva) = 0;
+  virtual bool StampedReaction(uint32_t zero, const uint8_t* component, float quarter) = 0;
+  virtual bool HitReactDone(const uint8_t* state) = 0;  // 0x843c90(state)
+  virtual bool AfterHitReact() = 0;             // 0x4b2b00
+  virtual bool StateOver() = 0;                 // 0x327c320
+  // vf13 0x4a8ef0(behavior, &end): the reaction's end. The record 0x4bfa40 builds: zero but +0xc and +0x24 f32 -1.0 and +0x22 u8, the behavior's +0x498 bit 1.
+  virtual void End(bool bit1) = 0;
+};
+// The arguments 0x4bfa40 gives vf12: +0 f32 a time, +4 a direction, +0x10 u8 flags (bit 0 the time is given, bit 1 the direction, bit 2 asks 0x4b2eb0).
+struct ReactStepArgs {
+  float time = -1.0f;
+  Vec3 direction{};
+  uint8_t flags = 0;
+};
+// vf12 0x4a8e00(behavior, &args): the reaction's steps in order, true at the first that takes: the pending reaction, the wall check, ...
+bool ReactSteps(const uint8_t* b, const ReactStepArgs& args, ReactUpdateEnv& env);
+// 0x4bc740(behavior) with 0x4bc4b0: true when the hit react component's time +0x3b0 is the game's (or the difference is not a number) and the reaction started.
+bool ReactStamped(const uint8_t* b, ReactUpdateEnv& env);
+// 0x4bfa40(behavior): the kinds' update. The steps (with the behavior's +0x3c8 as their time when it is above 0), then the stamped reaction, then, once the
+// behavior's BotStateHitReactGame is done, 0x4b2b00; when none took and the state is over, +0x498 bit 1 is set or the hit react was done, the reaction's end.
+// So the wall check is asked on every update of the kind that starts no pending reaction, from the update after the one that started this reaction.
+void ReactKindUpdate(const uint8_t* b, ReactUpdateEnv& env);
+
 }  // namespace msm2::botstate

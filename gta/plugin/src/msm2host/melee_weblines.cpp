@@ -154,6 +154,7 @@ struct HostMeleeWebLines::Impl final : wl::LineEngine {
     std::vector<bool> fired;
     float last = 0.0f;
     uint32_t skipped = 0;
+    bool single = false;  // the manager's +0x54 for the lines made next
 
     uint32_t hero() { return f->fight->heroHandle(); }
     void purge() {
@@ -168,6 +169,7 @@ struct HostMeleeWebLines::Impl final : wl::LineEngine {
         mgr.entity_count = std::min(count, 2);
         for (int32_t i = 0; i < mgr.entity_count; ++i) mgr.entities[i] = targets[i];
         mgr.synced = 1;
+        mgr.single = single ? 1 : 0;
         wl::LocationSetEntity(mgr.location, count > 0 ? targets[0] : 0, *this);
         mgr.location.attach = 0;
         live = true;
@@ -322,6 +324,8 @@ void HostMeleeWebLines::end(const MeleeWebFrame& f) {
     m_->stopAll();
     m_->f = nullptr;
 }
+
+void HostMeleeWebLines::onePerHand(bool single) { m_->single = single; }
 
 bool HostMeleeWebLines::live() const { return m_->live; }
 

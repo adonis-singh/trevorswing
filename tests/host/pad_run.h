@@ -23,6 +23,9 @@ struct PadScript {
     // Called before each frame's step (the test moves peds, changes the world).
     std::function<void(int frame, PedWorld&)> before;
     std::vector<uint32_t> vars;  // hero graph float variables to record each frame (PadRun::Frame::vars)
+    std::function<void(int frame, const HostEnemies&)> bots;  // called after each frame's bot host frame
+    std::function<void(int frame, Traversal&)> hero;           // called after each frame's bot host frame, with the hero's traversal
+    uint32_t reactSeed = 0;      // the bot host's draws start from this seed (HostEnemies::reseed: a take's draw); 0: its own
 };
 
 struct PadRun {
@@ -62,6 +65,7 @@ inline PadRun RunPad(const char* const* argv, PedWorld& world, const PadScript& 
     PadRun r;
     GraphSwingAnim anim(argv[2], argv[3], "peter");
     HostEnemies enemies(argv[2], argv[3], argv[4]);
+    if (sc.reactSeed) enemies.reseed(sc.reactSeed);
     auto traversal = makePorted(argv[1], anim);
     traversal->setGuests(&enemies);
     traversal->setCollisionFinder(sc.collisionFinder);
@@ -89,6 +93,8 @@ inline PadRun RunPad(const char* const* argv, PedWorld& world, const PadScript& 
         try {
             out = traversal->step(kDt, kDt, pad, observed, world);
             enemies.frame(world, 0.0, kDt, out.enemy);
+            if (sc.bots) sc.bots(f, enemies);
+            if (sc.hero) sc.hero(f, *traversal);
         } catch (const std::exception& e) {
             r.threw = true;
             r.what = e.what();

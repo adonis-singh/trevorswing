@@ -14,6 +14,7 @@
 #include "msm2/anim_initanim.h"
 #include "airtrick.h"
 #include "finisher_host.h"
+#include "fire_overlay.h"
 #include "msm2/animgraph.h"
 #include "msm2/assets.h"
 #include "msm2/pose.h"
@@ -172,6 +173,12 @@ public:
     // instance was requested after the last advance (frameStart did not clock it). Throws as current(), on an additive layer-0
     // instance and when clocked instances pushed no pose.
     std::vector<ClipPlay> layer() const;
+    // The fire animations (layers 3 and 4) on the graph as overlay clips over the layer-0 instance the hero shows, with the phase and
+    // weight of their instances; none for a hero without overlays, and none for a fire animation whose base class and clip variants
+    // the bake has no overlay for (fireWhy() says why, empty otherwise). A clip is chosen when the instance is first seen, with the
+    // base's phase then, and again when the base's class changes.
+    std::vector<FirePlay> fire() const;
+    const std::string& fireWhy() const { return fireWhy_; }
     // The clip key each clip group key resolves to in baked variant `variant` of class cls (ClipPlay::variant).
     // Throws on a class or variant the bake does not have.
     const std::vector<std::pair<uint32_t, uint32_t>>& bakedPicks(uint32_t cls, uint32_t variant) const;
@@ -221,6 +228,7 @@ public:
     uint32_t request(uint32_t clip) override { return graph_.Request(clip, -1.0f); }  // blend -1: graph +0x68
     uint64_t entity(uint32_t handle) override { return graph_.HandleInstance(handle) ? handle : 0; }
     float range(uint64_t entity, uint32_t key) override;
+    float eventRange(const msm2::animgraph::Instance& in, uint32_t key) override;
     bool clipDone() override { return graph_.NearEnd(0.0f, 0); }
     bool clipValid(uint32_t clip) override { return graph_.data().classes.count(clip) != 0; }
     // STAND-IN: AirTrickTransitionOverride 0x12c2d80 (the hero entity config's combination clips) is not ported.
@@ -270,6 +278,10 @@ private:
     std::vector<msm2::pose::CommandEvent> nativeEvents_;
     std::vector<uint32_t> advanced_;  // layer 0's instance handles at the last advance (frameStart)
     BakedClips baked_;  // <hero>_clips.tsv
+    FireClips fire_;    // <hero>_fire_clips.tsv: the web shooter's fire animations over the aim hold (Peter's only)
+    bool fireOn_;
+    mutable std::unordered_map<uint32_t, FirePlay> firePicks_;  // fire instance handle -> its overlay clip (chosen when first seen)
+    mutable std::string fireWhy_;
     msm2::assets::Archives archives_;
     msm2::abilities::HeroTrickConfig trickConfig_;
     int32_t defaultAttitude_;

@@ -69,7 +69,7 @@ take: `hook cm_select 1065590` with `pre cm rcx+0x12c0 0x180` and `post cm @rcx+
 - Not found yet: what makes the combat camera the hero's (the camera manager's choice between cm +0x1a8 and +0x1ac, `CombatCameraConfig.Activation`), and
   the base distance's source (7.4 m in the take).
 
-## 2c. Hand-over (the end of round sixteen)
+## 2c. Hand-over (the end of round seventeen)
 
 **Ported, oracle clean.** The mover: port/camera/combat_camera.cpp, msm2/combat_camera.h, tests/camera/combat_camera_oracle.cpp (1,000,000 cases and 200,000 more
 of each of 0x996b40, 0x9975b0, 0x997ea0, the frame points and, since round fourteen, the zoom-to-fit rules' frame: 6,221,839 checks, 0 mismatches; run once with 5,000,000:
@@ -98,6 +98,8 @@ oracle alone (the same mutants survive the replay).
 | 0x9962a0 | the CloseMode condition (CloseModeHolds): a level frame 3 m behind the node along the frame matrix's forward row (0x311dad0); a listed target whose component's stamp is at most 0.1 s old is close in the start sector (MaxCloseDistanceToStart, 0.610865 rad, the close heights) outside 2.65 m of the apex, or in the end sector (MaxCloseDistanceToEnd, 0.663225 rad) outside 1.5 m; the close list +0x10a8 / +0x1128 against MaxCloseEnemies; the danger cylinder at the node (identity axes) for a target that is not close; the answer by the start count (the whole count while +0x1090 is set) and RequireAttackToStart with the main target +0xcc8; +0x112c the nearest close target's distance to the node | 1,000,000 (the exe's 0x9962a0 with 0x311dad0, 0x2af2560 and 0x3117860 real; the node's vf10 and the handle lookup 0x29bd7b0 are the test's): yes in 438,821, all 32 targets close in 31,366, the clock exactly 0.1 s past stamps in 100,312 | close-forward-raw 378803, close-apex-at-node 1336346, close-apex-ahead 1483754, close-down-raw 651267, close-start-angle-wide 19942, close-start-end-swap 46415, close-end-inner-265 445173, close-inner-ignored 541447, close-end-inner-ignored 510552, close-end-starts 40272, close-no-end 774481, close-stale-edge 90858, close-stale-tenth (0.1 as a double) 107924, close-stale-ignored 551619, close-no-comp-skipped 598718, close-danger-in-frame 219322, close-danger-ignored 350182, close-danger-down-raw 131226, close-danger-up-swap 183326, close-list-cap-31 31366, close-cap-edge 349399, close-cap-zero 584465, close-cap-after 379779, close-nearest-from-apex 438821, close-nearest-level 413395, close-nearest-farthest 366292, close-main-component 137836, close-main-last 102662, close-on-starts-kept 55796, close-on-any-bit 10844, close-count-always 40272, close-attack-while-on 104612, close-attack-ignored 90298, close-distance-squared 419466, close-reset-skipped 561179, close-count-kept (a crash: the list's index runs past the mover); **0, equivalent**: close-forward-zero-edge (a forward that is zero on the level gives a singular frame, whose Mat3 inverse is zero either way: about 25,000 such cases), close-max-order (only a NaN forward tells the two orders apart, and a NaN frame's inverse is zero too: about 1,400 cases), close-inner-angle (inside the start sector the inner one's angle holds anyway), close-distance-edge (the nearest squared distance is never below 0 or a NaN). Against the replay (dev/camera-9, calls of 5029 that differ): apex-at-node 1102, forward-raw 175, start-angle-wide 3, inner-ignored 127, end-inner-ignored 133, no-end 459, stale-ignored 13, danger-ignored 1812, cap-edge 718, cap-ignored 164, nearest-from-apex 57, attack-ignored 31; end-starts, on-starts-kept, attack-while-on, down-raw, danger-in-frame and a stale age of 0.001 / 0.05 / 0.2 survive it | **dev/camera-9, on its own from ccm_close: the answer and the mover's 0x1130 bytes after on 5029 of 5029 calls** (yes on 57, a close target listed on 1089), and inside the row 0x998350's replay. The condition's numbers are the install's (RequireAttackToStart, MaxCloseEnemies 1, 10 / 12 m, 2 up and down, the danger cylinder 8 m by 5 up and down). Read: the node's place, the clock. Derived: the stamps |
 | 0x2af2560 (0x2af2570), 0x993c20 with 0x36b03d0 | the shape test (ShapeHolds: a sphere, type 0; a sector, type 4, by Mat3 inverse 0x3b4cd0 and EngineAtan2; a cylinder, type 6, by InverseAffine of the frame at the heights' middle, the 0.0001 tolerance rounding its rim) and a rule shape's frame (FitShapeAt: TargetShapeSphere / Cylinder, another class is type -1; 0x311dec0 at the node's place raised by ShapeHeightOffset, up +Y, along the frame matrix's forward row, then along its own forward row by ShapeForwardOffsetXZ). **Not ported: the types 1, 2, 3, 5, 7, 8 (four more TargetShape classes: 0x1853af36 a sector, 0x22e58d0a, 0x3b60e53d, 0xfc737cbb; the loader counts them `unported`) and 0x2af2570's branch for a tolerance above 0.0002** | 1,000,000 of 0x2af2560 (319,547 spheres, 320,455 sectors, 320,198 cylinders, 39,800 types past the table; 200,301 exactly on a bound) and 250,000 of 0x993c20 (0x36b03d0 and 0x311dec0 real) | sphere-no-tolerance 104104, sphere-edge 71004, sphere-sum-order 1481, sector-up-edge 128347, sector-down-edge 131806, sector-down-nan 6409, sector-radius-edge 147849, sector-radius-3d 467276, sector-angle-edge 19775, sector-angle-nan 266, sector-atan-swap 1629715, sector-angle-signed 84695, sector-transpose 22929, sector-x-order 37, cyl-mid-zero 135035, cyl-half-whole 137995, cyl-half-signed 3446, cyl-no-tolerance 85250, cyl-tolerance-unscaled 2356, cyl-over-edge 70810, cyl-rim-edge 32145, cyl-rim-nan 58724, cyl-rim-square 1007, cyl-radius-second 91799, shape-cyl-heights-swap 99786, shape-sphere-as-cyl 200466, shape-height-dropped 173090, shape-up-forward-swap 240063, shape-forward-row-right 246698, shape-forward-nan 1056, shape-forward-along-right 158997; **0, equivalent**: cyl-w-kept (InverseAffine does not read the place row's w), shape-forward-w-kept (0x311dec0 leaves a 1 there). Against the replay: cyl-radius-half fails it (398 calls: the danger cylinder); **sphere-no-tolerance, sphere-radius-half, sphere-radius-tenth-more, sector-angle-edge, sector-up-edge, shape-height-dropped, shape-forward-nan and cyl-mid-zero survive it** | dev/camera-9: the sectors and the danger cylinder inside 0x9962a0's replay (5029 of 5029). **The sphere and FitShapeAt are checked by no take**: the one rule with a shape that applies (the sixth: a kSlayer within a 10 m sphere) has its class fact derived through the shape test itself |
 | 0x9972e0 with 0x992490 | the source list's filler (FillSources, AddSource): nothing while +0x1080 is 0; the frame number to +0xa00, the counts +0xc84 .. +0xc90 cleared, every actor of the query's result and then the lock's target (when the list did not have its handle); a valid actor counts (+0xc88, +0xc8c in the air, +0xc90 once one is on screen) and is listed unless it is a RidableRider or the 33rd: its FramingTarget's and its HeroRangedTargetBiasComponent's handles, its handle, its WAMTarget word, the air, on-screen and seen bytes. **Not ported (the caller's): the next query's request 0x36ad460 into +0xcd0** | 1,000,000 (tests/camera/combat_camera_sources_oracle.cpp, 2,000,000 checks: the mover whole after 0x9972e0; sixteen lookups are stubs that answer from the case): the filler on in 899,266, 32 sources after in 52,091, the lock's target in the list in 278,643 and added after it in 251,874 | fill-off-ignored 100734, fill-frame-kept 899266, fill-air-kept 899266, fill-plain-kept 98045, fill-lock-always 224987, fill-lock-listed-only-if-added 27869, add-invalid-counted 743103, add-air-after-excluded 730272, add-plain-last 380350, add-word-after-excluded 663250, add-excluded-listed 662617, add-cap-33 36165, add-cap-31 52091, add-handles-swap 816975, add-bytes-swap 792982, add-air-byte-plain 792896; **0, equivalent**: the lock's target added without asking whether its handle is an actor's (an actor that is none is not valid anyway: the field is gone from FillIn) | **dev/camera-8 and dev/camera-9: the filler's words (+0xa00 .. +0xc93) after 3319 of 3319 and 3492 of 3492 fills** (2571 and 1879 with the filler off leave the image); 92904 / 97664 actors handed in (28 a fill: every enemy of the yard), 3135 / 3417 not valid. Read: the handles in order and whether each was listed (ccm_add), the frame number. **Taken from the image after, so not checked**: a listed actor's facts and the next query's handle. Not seen: which add is the lock's target's, a valid actor that is not listed (none in the takes), an actor in the air (none). Another thread writes the mover from +0xc94 during 8 / 12 of the fills (the fill runs on a worker) |
+| 0x9952d0 with 0x1455380 / 0x1456130 | the main target's place (TargetPlace; round seventeen): the actor's place, replaced for a flung target (BotStateFlung) by his landing from the landing predictor at +0xcd8 (msm2::predict, ported before for the hero's jump), for a knocked-up one (BotStateKnockUp) by his place at the rise's top within 0.35 s, cut at the hero's distance, for a yanked one (BotStateWebYank) by the state's place; the word +0xf80 | 1,000,000 (tests/camera/combat_camera_target_oracle.cpp, 5,000,000 checks; run once with 5,000,000 cases, 0 mismatches): the exe's 0x9952d0 with 0x378800, the state classes, the state lookup 0x3675a90 / 0x367bc40, the states' getters, 0x55a600, the reset and **the landing predictor 0x1455380 / 0x1454d00 / 0x46bbf0 real**; stubs: the three component lookups and the predictor's casts (answering from a fake world, logged). Flung in 422,502 (a landing in 190,819), knocked up in 239,206, yanked in 142,521, a state of a class derived from more than one of the three in 52,857; at a threshold: the height over the landing 11,359, the back step's discriminant at 0 9,352, the rise's time 15,002, the hero's distance 29,726, a tiny offset 14,908. **The predictor's own world is kept finite**: port/predict/landing.cpp sums a hit place's products along up in another order than the exe, so a hit place with an infinity and a NaN gives a NaN of the other sign (23 of 20,000 cases with such places; not this round's file) | 87 made, **73 caught**: place-reset-skipped 412603, -reset-partial 412603, -reset-word-kept 56636, -reset-always 690700, -reset-needs-body 11845, -gravity-signed 309377, -gravity-up 627003, -rise-order 3042, -rise-from-place 791340, -rise-point 591716, -maxtime-2 786288, -radius-zero 370407, -flags-2 143097, -flags-4 28183, -flags-7 393144, -accel-unsigned 321305, -hit-ignored 165311, -over-signed 8952, -over-up 23786, -over-no-radius 68042, -over-edge 2811, -over-zero 6396, -over-always 19888, -over-never 44679, -landing-velocity-start 50298, -half-sign 38121, -linear-sign 258, -linear-form 8, -linear-zero-b-zero 175, -disc-4 33514, -disc-edge 5614 (15 before the discriminant cases), -disc-zero-always 37529, -disc-zero-half 5614, -pick-max 34572, -back-edge-zero 9730, -back-edge-time 15531, -back-any-time 15546, -back-z-order 108, -back-x-order 109, -back-sign 41379, -land-point 124547, -land-not-lowered 148305, -land-assoc 2724, -land-direct 3526, -level-first-too 101919, -level-never 80044, -level-order 51, -level-whole 76107, -level-y-kept 71471, -word-not-written 156570, -word-without-body 11845, -word-before-level 101919, -states-ignored 80762, knock-rise-dropped 51309, -most-035 64526, -most-strict 249, -most-falling-too 77125, -gravity-signed 66756, -time-min-order 20, -time-uncapped 49955, -time-always-most 79305, -no-fall 110013, -fall-whole 108531, -toward-from-hero 37614, -past-most 61632, -past-edge 3795, -past-never 29343, -cut-tiny-edge 4667, -cut-tiny-ignored 9305, -cut-unclamped 1901, -cut-direct 3490, -cut-along-only 22558, -after-yank 142345, yank-direct 46806, knock-adds-to-flung 16244. **14 at 0**: three sums with their first two products swapped and two products regrouped round a power of two (over-order, b-order, toward-order, disc-assoc, fall-assoc: a difference only between two NaNs or at an overflow); the back step's roots (root-branch, root-one-form, roots-swap, pick-min, pick-strict, pick-no-floor: with a height over the landing above 0 and gravity's half above 0 the two roots have one sign, so b is never 0 there, a negative pair gives 0 either way and no root is 0: read from the code, equivalent); disc-zero-general (at a discriminant of 0 the general formula's two roots round to the special one in all 9,352 cases built for it: not shown equivalent); back-nan-time (the predictor's time is never a NaN); time-zero-pull (the test guards a division whose result the min drops) | **none by the port**: the takes' ccm_tmain has the mover and the answer, not the actor, his state or the casts' answers. What the takes show [take: read with a script, to 3 decimals]: the flung branch on 6 / 20 / 1 calls of dev/camera-7 / 8 / 9 (of 1036 / 864 / 874); the first call of each (the word 0 before) answers the arc's start lowered by the body point's height (0.85, 1.5, 1.5 m) with no landing yet; camera-7's five landings on the floor answer the floor's height 1.213 (the landing arc point 1.663 less the radius 0.45: the back step); camera-8's nineteen on a wall (normal 0, 0, 1) answer the landing point 1.5 m lower with no back step. The hooks for a take that replays it are in the spec (ccm_tmain's actor and node, ccm_tm_state, ccm_tm_pred, combat_camera_predict.spec) |
+| 0x9914d0 with 0x3344100 | the frame batch (FrameBatch; round seventeen; ClassInfo +0x10): the filler's byte +0x1080 (0x3361940 of the mover's actor: the active camera), +0x106c turned by the node's vf20 rotation, the four BoomMod words +0x1058 .. +0x1064 from the blender, then LookCameraMover's 0x3344100: off the active camera the frame number to +0x268; else vf13 and vf14 (FrameA, FrameB: the caller's) unless +0x268 is this frame's, with dt = frame time / time scale x vf28; the stick words +0x37c .. +0x387 cleared; the settle byte +0x2fc | 1,000,000 (tests/camera/combat_camera_frame_oracle.cpp, 3,000,000 checks: up to four movers a call, the exe's 0x9914d0 with 0x3344100, RotateVector and the blender's getters real; the movers' vf13 / vf14 / vf28 and the three components' updates are the test's and log their dt): 1,229,810 movers whole, 472,053 off the active camera, 298,902 skipped, 1,248,735 at a threshold of the settle test | 26 made, 26 caught: frame-skip-bit1-ignored 147954, -skip-bit0-ignored 147571, -active-kept 990149, -turn-always 224194, -turn-inverse 534010, -boom-swap 764315, -extra-from-blend 764315, -alt-ignored 363465, -off-camera-only 343830, -off-active-only 344766, -off-number-kept 296726, -off-byte-kept 371584, -dt-unscaled 215724, -dt-double-divide 97083 (0 until the oracle's frame times were doubles that are no float's), -dt-scale-edge 10065, -dt-no-vf28 213359, -gate-ignored 263461, -b-before-a 585638, -stick-kept 677023, -settle-298-edge 15264, -settle-298-ignored 76076, -settle-edge 87928, -settle-nan 3760, -settle-max-order 4804, -settle-one-word 137032, -281-kept 675895. Against the replay (dev/camera-9): boom-swap, extra-from-blend, off-camera-only, off-number-kept, b-before-a and stick-kept fail it; **the other twenty survive it** (the take's time scale and vf28 are 1, +0x270 and +0x2fc never set, the node's turn none, the active byte taken from the image after) | **dev/camera-8 and dev/camera-9, "the frame as one"** (below): from the batch's image before, the words before vf13 give vf13's image on 3320 of 3320 and 3496 of 3496 calls, FrameA's dt is vf13's and FrameB's the second solve's on all, the clears after the last solve give the batch's image after on all; 2569 / 1875 calls off the active camera leave the image as the port does (the frame number from the clock dump). Read: the blender's BoomMod words (its image after the frame's update), the frame number, frame time and time scale. Taken from the image after: +0x1080. Searched: the turn (none), vf28 (1) |
 | 0x9ce830 = 0x9d0150 = 0x9cfb00 (one code), 0x9cee80, 0x9d07a0, with 0x9d2410 | the blender's channel blend for BaseCameraDistance, FOV, DynamicPitch, BasePivot (lerp 0x9c7130, copy 0x1ed8a40) and PitchLimits (0x9c73d0, 0x1ed94e0); the fade's spring | 150569 + 149871 + 150410 + 148847 + 200445, 49931 | held-edge 36365, ratio-half 119, clock-swap 233632, hold-negstep 1849, total-edge 3287, spring-damp 107039, free-edge 35271, countdown-nan 0 (equivalent: the countdown runs only on a timer >= 0), pivot-mask2 172639, pivot-lerp-num 332176, pitch-flag 351373, pitch-ratio-order 1321, pivot-peak-order 3267; against the replay: free-edge 16 updates, mix-share 41 | dev/camera-2: the channel's bytes after **every update that puts no context on** (3492 .. 3495 of 3508 a channel; 13 .. 16 left out), the second context's part, the blended part while the ceiling weight is 0 (1789 of 1789). The take shows little: the base layer at rest, one spring layer in and out on FOV (84 layer-frames); **no timed fade, no hold time, no 0x9d2410** (curve, clock and spring-rate mutants survive the replay) |
 | 0x9d18c0 | the ceiling context's weight and mix | 50054 | ceiling-gain 391, ceiling-gate 23172, ceiling-modify 26041, ceiling-unfound 15511; against the replay: ceiling-gain-swap 989 updates, ceiling-pitch-skip 982, and the loader's IdealSettleDegs default 982 | dev/camera-2, with the install's ceiling context (LoadCombatCameraContextBlenderConfig): the weight after **1357 of 1357** updates of the active camera (the hero's ceiling distance searched: none 721, 3 m or nearer 32, between 604), the mixed BasePivot and PitchLimits **1347 of 1347** |
 | 0x9d1180 | the update's blend whole: the six channels with their Modify bytes and mask bits, the mover's held distance into the distance parts, BoomMod's and ZoomToFit's top layer (copies 0x1ed8d50, 0x1ed95d0) | 99873 (the blender's whole 0x8ed8 bytes and the calls of the three stubs) | held-gate 82, pick-weight-kept 48875, zoom-bit 99486, boom-arg-swap 99873, pick-every-layer 156598, held-set-always 51484, pick-hold-clock 37117; against the replay: held-weight 18 updates, zoom-bit 3492, pick-weight 41 | dev/camera-2, 0x9d1180 then 0x9d18c0: **the blender's bytes from +0x90 on after 3492 of 3492 updates that put no context on** (16 left out). The strings' words (the joint's name, ZoomToFit's name) are taken from the image after |
@@ -134,7 +136,7 @@ on the combat mover's image), then, with a camera node (0x3346a20), the zoom ent
 collision source**: all four ported. The zoom rules are elsewhere. The mover's ClassInfo 0xae73370 (set up by 0x8bf00) has three batch functions beside the
 vtable, as the blender's has its update at +0x10:
 - ClassInfo +0x00 **0x991370** (78 instructions): calls the frame points 0x997470.
-- ClassInfo +0x10 **0x9914d0** (109, fifteen calls): writes +0x1060 / +0x1064 among others. Not read.
+- ClassInfo +0x10 **0x9914d0** (109, fifteen calls): **ported in round seventeen (FrameBatch; the table's row and "the frame as one" below)**.
 - ClassInfo +0x20 **0x9912d0** (43) calls **0x998350 (267 instructions, thirteen calls): the zoom-to-fit rules; it is the only writer of the fit distance +0x554**
   after the constructor's 5.0 (0x9968e0 jumps into it too). This is the worker thread's second 0x9945e0 call of a frame (section 1f). **Its own code is ported in
   round fourteen (ZoomFit); the rules it runs are not**: for each rule of the entry's three lists it asks 0x996760(mover, rule, node) (100 instructions: every
@@ -165,7 +167,7 @@ and sweeps of docs/re/ranged-target.md. That byte is what stamps a framing targe
   scale byte +0xcc4), `excluded` false, `word` 0, `framing` a handle of the FramingTarget the host keeps for the ped (not 0), `other` 0, `seen` (the
   host's line of sight from the camera or the hero to the ped: MSM2's is its ranged-target collider's; it decides which enemies the close mode counts).
   The mover's +0x1080 is set by Camera2::CombatCamera (not read: the host sets it while the combat camera is the hero's). The main target's
-place is **0x9952d0** (428 instructions, 23 calls; reads and writes +0xf80; read only in round sixteen, by its calls: the target's **StaticStateMachine**
+place is **0x9952d0** (428 instructions, 23 calls; **ported in round seventeen: TargetPlace, the table's row**; before that read by its calls: the target's **StaticStateMachine**
 0xc247f40 through 0x3f5600 / 0x3f5ba0 / 0x3f68c0 with 0x3675a90, its MoverStandard 0xc22b320, 0x1456130 / 0x1455380, 0x8333d0 / 0x833130, 0x848400 /
 0x8483f0, 0x55a600, 0x8a3230; the byte +0xf7c: **not ported**, a host has TrackWorld::Position for it: [ours] the ped's place until it is). 0x997170 (48) also calls the frame points and clears +0xc94.
 
@@ -225,6 +227,40 @@ hash, which 0x995bf0 and 0x993500 switch on. 0x996760 hands every condition the 
   game clock), `Stamp(target)` (the FramingTarget the host keeps for the actor of the target's handle +0: TrackTargets writes its stamp), `BaseContext()`
   (the hosted blender's +0x70) and the nine enemy-class facts ([ours]: no). RuleWorld(mover, entry, facts) is then ZoomFit's world.
 
+**The frame as one (round seventeen) [take: the hooks' images of dev/camera-8 / 9 in time order; run: combat_camera_replay].** A frame of the
+combat mover is, in this order: (1) the frame points' batch 0x991370 (FramePoints); (2) the source list's filler 0x9972e0 from Camera2::CombatCamera
+(other threads; FillSources); (3) the batch 0x9914d0 (FrameBatch): the words before, then vf13 0x9907f0 = FollowCameraMover's 0x9999c0 (FrameA: the
+up change 0x99ab50, LookCameraMover's 0x3345320, the lens; inside it the solve vf23 with dt 0.001, which returns at once), PickZoomEntry,
+TrackTargets (with TargetPlace), PivotTrack, CollisionSourceStep; then vf14 0x990860 = FollowCameraMover's 0x999a50 (FrameB: the stick's step,
+then the solve with the frame's dt and collide); then the clears; (4) the zoom rules' batch 0x9912d0 (ZoomFit with CloseModeHolds). The replay
+chains the batch from its image before to its image after (the table's row 0x9914d0) and checks the seams: the image a hooked step leaves is
+the image the next finds on **13280 of 13280 and 13984 of 13984** seams inside ported code (the first solve -> 0x9975b0 -> 0x997ea0 -> 0x996b40
+-> vf13's end), and the zoom rules' batch finds the image the batch left on 3320 / 3496 frames. **What is NOT ported of the frame, and what it
+writes** (dev/camera-9, frames of 3496 with a change):
+- FrameA's own stretch before its solve (0x9999c0 on this image): +0x25c, +0x268 (the frame number) and +0x2c8 on every frame; the basis words
+  +0x218 / +0x228 on 53; the frame matrix +0x1018 .. +0x1047 on 53 and its place +0x1048 .. +0x1053 on 3229. Nothing else (3496 of 3496).
+- FrameB's own stretch before its solve (0x999a50: the stick): +0x274 .. +0x27f on 3488 and the angles and their speeds +0x2cc .. +0x2db on 3494,
+  the frame matrix's rows +0x1018 .. +0x1043 on up to 3473, +0x3c8 .. +0x3cf on 13, +0x2f8 on 2, the stick config copy +0xa4 .. +0x113 on 1.
+  Nothing else. msm2/camera.h has both ported for the follow camera on its typed struct (FollowCameraMover_FrameA / _FrameB with their own
+  position chain); on the combat mover's image they are the next thing to port: the frame matrix +0x1018 is theirs.
+- Between frames: the stick's words +0x368 .. +0x36f and +0x37c .. +0x387 (2452 frames: the input, which FrameBatch clears), the message
+  handler 0x991a30's +0xc94 / +0xca0 (5), +0x1068 .. +0x106f and +0x1074 .. +0x1077 (24: a writer not found; FrameBatch turns +0x106c by the node's rotation).
+**What a frame reads outside the mover, and who supplies it** (R read from a dump in the replay, A taken from the image after, S searched, D derived):
+
+| step | input | replay | a host supplies |
+|---|---|---|---|
+| FramePoints (batch 0x991370) | the hero's place, his three joints, whether he has the component 0xb244ea0 | not replayed (in no dump) | the ped's place and bones |
+| FillSources | the frame number; the query's actors in order and whether each was listed; each actor's facts; the lock's target | R; R (ccm_add); A; not seen | its own list of enemy peds: valid, onScreen, seen, a FramingTarget handle |
+| FrameBatch | the active byte; the node's turn; the blender's four BoomMod words; frame number, frame time, time scale; vf28; a camera component | A; S (none); R; R; S (1); assumed | whether the combat camera is the hero's; no turn; the hosted blender; its clock; 1 |
+| FrameA / FrameB (not ported here) | the stick, the camera node's matrix, the follow modifiers | their writes are the take's | the stick; until ported, the frame matrix and the angles |
+| PickZoomEntry | the blended context's ZoomToFit name | R (the words it left) | the hosted blender |
+| TrackTargets | the lock's mode, target, clock, valid; the framer's target; the attack component's answer, clock, target; the hero's place; clock, frame time, frame number; every source's place; the framing target components | R; R; R / S (the target); R or S; R; R (camera-7) or S; A (kind) and D (stamps) | the lock and attack targets of its own targeting, the peds' places, a FramingTarget per ped |
+| TargetPlace (inside TrackTargets) | PlaceIn: the main target's place, handle bits, state (flung / knocked up / yanked with its numbers), MoverStandard, the hero's place; the predictor's casts | the answer and the mover's words are the take's (not replayed) | the ped's place; flung / knocked up from the hosted bot states; HostPredict for the casts |
+| PivotTrack | the hero node's matrix, the camera actor's place, the blended BasePivot, the ground component, the lens and aspect, the offset component, the pivot component | R; R; R; R; R / S (aspect on 26); R; R | the ped's matrix, the camera's place, the hosted blender, a ground probe |
+| CollisionSourceStep | the hero's matrix and place, the MoverStandard's offset, held, the blended CollisionSource, the ceiling and floor probe | R; S; S; R; R | the ped's matrix, no offset, the probe |
+| Solve | dt, snap, collide; the blended FOV and distances; the hit effects component; the lens and aspect; the pitch offset; the camera actor's place; the scale limit; the collision | R; R; R; R / S; S; R; S; R (ccm_collide) | the frame's dt, the hosted blender and hit effects, its own camera collision |
+| ZoomFit (batch 0x9912d0) | the entry, the clock, the frustum; the node's place; the stamps; the base context; the nine enemy-class facts | R; R; D; R; D (R for rage and grabbed) | the install's entry, its clock, ShapeFacts ([ours]: no to the nine) |
+
 **Read only**: the enter vf12 0x990180 (300 instructions, 41 calls: it calls 0x997ea0 with snap, 0x997470, 0x996a50), the reset vf10 0x9906a0 (78, 15), the selection
 0x1065590 and its requests (Hex-Rays in data/re/ida/decomp).
 
@@ -239,18 +275,24 @@ weight +0xbc); the ground component at +0xfec; the selection's six predicates; w
 **Since claude-camhost round one: the selection is ported (section 7); it replaces step 4 of the list below and corrects section 1c.**
 
 **Next steps, in order** (what a host needs first comes first)
-1. The main target's place 0x9952d0 (ccm_tmain of dev/camera-7 / 8 / 9 has the mover before and after and the answer; 874 placed in dev/camera-9).
-2. The batch 0x9914d0 (ccm_batch1) and FollowCameraMover's 0x9999c0 on the combat mover's image; then the mover's whole per-frame work (the three batch
-   functions of ClassInfo 0xae73370 in their order, with vf13 and the solve) on dev/camera-9 with 0 differences. Every piece but these three replays on
-   dev/camera-9 on its own now (the test's lines); what each still reads, searches or derives is in the table and in the replay's comments.
-3. The enter, the reset, the selection and the host: the second worker's (section 7).
-4. For the host: TrackWorld / TrackIn / PivotIn / PointsIn / SourceIn / SolveIn / FitIn, ShapeFacts (with RuleWorld) and FillIn / SourceActor say
-   what the camera reads of the world; LoadCombatCameraFitEntries gives the entry with its rules whole, LoadCombatCameraConfig the height limits.
-5. Last: ScaleByEnemyDistance (no rule of the install has one; the loader counts it `unported`), the shape types 1, 2, 3, 5, 7, 8.
-6. In no dump still, and why no hook is proposed: the actor's MoverStandard offset (0x996b40: searched) and the CameraCollisionLine's limit +0x2bc
-   (the solve: read from the byte after; not one number in dev/camera-9, where seven solves of frames 4603 .. 4609 have it set under a scale of
-   0.03) are reached through Actor_FindComponent, which every lookup of the game goes through. A take that wants them needs the two components'
-   addresses from a dump of the camera actor and of the hero's actor first.
+1. A take for the main target's place (the hooks are in the spec, not yet loaded in a game): `harness/fight.py --plan
+   fight:12,xhold,x@0.3*4,yhold*3,xhold,x@0.3*4,launch,airlaunch,yhold*2,finisher,fight:8,xhold,yhold*2,x@0.3*4,finisher,leave:20,wait:20` on
+   peter_motorpool with combat_camera.spec, combat_camera_blend.spec, hit_effects.spec, finisher_feel.spec, hit_pause.spec, health.spec,
+   data/scratch/claude/fight_min.spec and, last, combat_camera_predict.spec (drop it, then ccm_tm_state, if the frame rate falls). Then
+   TargetPlace replays from ccm_tmain's actor and node, ccm_tm_state's state and ccm_tm_pred's body: xhold knocks up, the fourth x flings,
+   yhold yanks (**inferred** from the moves' names: which state each gives is what the take will show).
+2. FollowCameraMover's FrameA (0x9999c0: 0x99ab50, 0x3345320) and FrameB (0x999a50) on the combat mover's image: the last unported writers
+   inside the frame ("the frame as one" lists their bytes). msm2/camera.h has both for the follow camera on a typed struct.
+3. The frame points' batch 0x991370 on its own (ccm_batch0's images are in dev/camera-8 / 9; its inputs are in no dump: the hero's joints).
+4. The enter, the reset, the selection and the host: the second worker's (section 7).
+5. Last: ScaleByEnemyDistance (no rule of the install has one; the loader counts it `unported`), the shape types 1, 2, 3, 5, 7, 8; the
+   next query's request 0x36ad460 (a host has its own list).
+6. Weak spots still open: no take checks the sphere shape or FitShapeAt (a take would need an enemy of a class a rule names standing at
+   10 m: the kSlayer rule's sphere; the derived class facts bend with the shape, so the dump that settles it is the framing target
+   component's +0x5d read at ccm_cond, in no hook); the filler's actor facts are taken from the image after (the dump that holds them: the
+   actor at ccm_add, its WAMTarget and BotOnScreenTracker, behind Actor_FindComponent); the MoverStandard offset and the scale limit as before.
+7. port/predict/landing.cpp (not the camera's file): a hit place with an infinity and a NaN gives a NaN of the other sign than the exe's
+   (the order of the products along up); found by this round's oracle, which keeps the predictor's world finite.
 
 ## 1d. The ground work of round eight **[take, exe]**
 
@@ -563,24 +605,31 @@ the other way (10). Never needed: another reason for the combat camera than the 
 still active. A searched replay absorbs mutants (the list in the log): against it fail only swingjump-flag (79 calls of dev/camera-5), herobyte-bit (134),
 stamp-combat-only and wanted-ignored (62 of dev/camera-4); the oracle is the check, the replay shows the rule on real frames.
 
-### 7b. The switch between the two cameras **[exe: read, not ported]**
+### 7b. The switch between the two cameras **[ported: port/camera/combat_request.cpp, combat_request_oracle 2 x 1,000,000 cases, 0 mismatches]**
 
 The camera system blends (0x35df670 on 0xa196530 with a request built by 0x2984ae0: +0x40 the blend type, +0x54 the time, +0x5c / +0x60 0.2 / 0.2, +0x70
-flags; the node blend itself is ported: port/camera/blend.cpp, 0x2987f60). The request functions choose the time:
-- **0x105eb60(cm, time), to the combat camera**: nothing if the override camera +0x200 is the owned one or the combat camera is already the active one.
-  A time below 0 (the selection's -1) becomes **0.25 s with the pre-rotate component in a mode, else 0.5 s when the blender holds a full timed entry
-  (0x9ca240), else 2.0 s**; 0 with the manager's byte +0x1270 or +0x12de set. Type 1 (the from pose follows the to node), flags 0x81, +0x58 = 8.0. With
-  the follow camera active the follow camera actor's component 0xc1fe940 is copied onto the combat camera actor's (0x33336f0): the combat camera
-  starts from the follow camera's angles.
-- **0x105f0e0(cm, time, mode), to the follow camera**: a time below 0 becomes **0.75 s** (the selection passes 0.4 s with a script's camera); 0 with
-  +0x1270; with mode 0 and the combat camera active the component 0xc1fe940 is copied the other way, and **the time is 0 (a cut) when the combat
-  mover's byte +0x1079 is set** (0x995030: the collision scale past its limit). Type 0. The rest of the function (the FollowController's update with
-  0.01 s, the user config, 0x105def0, 0x99a5c0, 0x1062c30) is not read.
-- The mover's enter vf12 0x990180 runs inside the request (the takes: ccm_enter on the request's frame, with a snapped solve of dt 0); the reset vf10
-  0x9906a0 fires in no take.
+flags; the node blend itself is ported: port/camera/blend.cpp, 0x2987f60). The request functions choose the time, type and flags; their steps in the
+exe's order are in docs/log/claude-camhost.md "Round five (Sonnet)". In short (the corrections of that round against this paragraph's earlier text are
+marked NEW):
+- **0x105eb60(cm, time), to the combat camera**: nothing if the override camera +0x200 is the owned one or the combat camera is already the one shown
+  (current 0x2985910, then pending 0x2985540, both asked). `!(time >= 0)` (a NaN too) becomes **0.25 s with the pre-rotate component's byte +0x54, else
+  0.5 s when the blender holds a full timed entry (0x9ca240), else 2.0 s**; 0 with the manager's byte +0x1270 or +0x12de. Type 1, flags 0x81; NEW: the
+  8.0 is at the request's +0x6c (not +0x58) and only this request writes it. With the follow camera shown the follow camera actor's component
+  0xc1fe940 is copied onto the combat camera actor's (0x33336f0): the combat camera starts from the follow camera's angles.
+- **0x105f0e0(cm, time, mode), to the follow camera**: `time < 0` becomes **0.75 s** (a NaN passes through; the 0.4 s of a script's camera is the
+  selection's argument); 0 with +0x1270 (NEW: +0x12de is not looked at here). NEW: flags 0x80 plus 2 when `!(time >= 0.0001)`; **in mode 0 with the
+  combat camera shown (the blend back from combat) the type is 1, not 0**, the component 0xc1fe940 is copied the other way, and the time is 0 (a cut)
+  when the combat mover's byte +0x1079 is set; mode 2 sets flag 0x20; bit 0 is set for modes 1 and 2 and cleared above. NEW: it also runs when the
+  follow camera is already shown (its tail only: the FollowController's update with 0.01 s, a temporary user config, 0x105def0, 0x99a5c0, 0x1062c30),
+  and always clears the manager's +0x1303.
+- NEW: **the mover's enter vf12 0x990180 does not run inside either request**: neither calls it; both end in the camera system's apply 0x35ddd00
+  (stubbed in the oracle; what it does, and whether the enter runs from it, is not read). The takes have ccm_enter on the request's frame with a
+  snapped solve of dt 0; the reset vf10 0x9906a0 fires in no take.
+- The host (combat_camera_host.h) still uses named constants for the times and type 0 for the blend back: to be moved onto the port (the list of
+  what the host must answer is in the log).
 Neither request function has an oracle or a port; the times above are read from the listing.
 
-### 7c. Not done, and what a host needs **[plan]**
+### 7c. Not done, and what a host needs **[plan of round one; 7d and 7e are what round two did of it]**
 
 Not ported: the two requests (7b), the mover's enter 0x990180 and reset 0x9906a0, Camera2::CombatCamera 0x986f20 / 0x987190, the Hero::CombatCameraManager
 (its mode word +0xc0, its puts on layer 4), the put's nine callers. **Nothing is hosted.** A host cannot build the mover's image from nothing: the
@@ -592,4 +641,142 @@ solve). The selection's inputs in the host: the wanted byte from `ActivationWeig
 macro flags and the state classes from the hosted hero (the mapping of the host's moves to the fourteen classes is to be written); the volume, the
 pre-rotate, the script word, the far component, the hero's bit 5: no **[ours]**; the blender's two answers from the hosted blender's image
 (`BlenderHoldsCamera`, `BlenderLayerOn`); the active camera from the host's own blend.
+
+### 7d. How the mover starts **[exe: disassembly; oracle; take]** (round two)
+
+Ported: port/camera/combat_enter.cpp, msm2/combat_enter.h; oracle tests/camera/combat_enter_oracle.cpp; replay tests/host/combat_enter_replay.cpp.
+- **The C++ constructor 0x991a30** (ClassInfo 0xae73370 +0xc0 and +0xd0 jump to it through 0x993d50; rounds thirteen and one took it for a message handler):
+  three asset references at +0x3d8 / +0x3f8 / +0x418 (pointer, entry, two ids of -1, a held byte), the frame point count, the 32 framing targets and
+  the 32 sources zeroed but their padding, the last target, the main target's actor, +0xcd0, 48 words of 0xffff at +0xe64 (0x992140 on +0xcd8), +0xf80,
+  +0xf84 / +0xf88 = 0xffff, the twelve component handles +0xfec .. +0x1017, +0x1084, +0x1128. `Construct`.
+- **The init vf0 0x98f8c0(mover, {actor data, prius})**, after FollowCameraMover's vf0 0x9998f0: the three config pointers (+0x3d8 the
+  CombatCameraConfig of the prius' asset id +8; +0x3f8 and +0x418 two more assets, classes [0x9c1cb68] +8 and 0xc54baccb, not read further),
+  LookCameraMover's 0x3346f60, then the plain defaults: the frame matrix = the camera actor's node matrix, the target +0xfb0 and the wanted place +0xfe0
+  = the actor's position, **every distance (+0x554, +0x558, +0x55c, +0x564, +0x568) 5.0 m, the gain +0x560 -3, the distance's clock +0x570 -100 s, the
+  snap byte +0x57c 1, the collision scale 1, the framing push +0x53c on, the stick scale +0xccc 1**, the zoom entry / rule speed / name, the clocks, the
+  close mode's words, the boom words and the ground's words zero; and seven components added to the camera actor (0x28a42c0), their handles to the
+  mover: the context blender 0xae767a0 (+0x1008), 0xae76690 (+0xff4), the pre-rotate 0xae76cb0 (+0x1010), the pivot blend 0xae76ab0 (+0x100c),
+  0xae73f70 (+0xff0), 0xae76bb0 (+0xff8), the hit effects 0xae768b0 (+0x1014). `Init`. vf5 0x991150 is the destructor.
+- **The enter vf12 0x990180(mover, the camera left, the request)** as the listing has it (round one's reading from Hex-Rays missed the first test and
+  the +0xff0 call; it has no stack flag):
+  1. `blending` = 0x29838f0 of the mover's camera component above 0: the camera's weight in the camera system (0x2985020 on 0x9efee10). **A camera that
+     still has a weight is entered without a snap**: steps 5 on are skipped.
+  2. The hero's components by class into handles: 0xc2208d0 -> +0xcd4, 0xb222370 -> +0xffc, 0xb1f2fe0 -> +0x1000, 0xb1eff90 -> +0x1004, 0xc22b320 -> +0xfec;
+     all zero without a node or a hero.
+  3. +0x57c = 1 (the distance's snap), +0x1080 = 1 (the source filler runs); the blender's enter 0x9cac70 (its word +0x90 cleared and, unless blending,
+     one update of dt 0 with its byte +0x7f set); the distance step 0x996a50 with dt 0; the zoom entry pick 0x996910; +0x578 = 0, +0x548 = 0.
+  4. The components' enters (none of the four is tested for null): 0x9c2dc0 on +0xff4 (unless blending, the byte +0xc9ac of its +0x58 object cleared),
+     0x9a7530 on +0xff0 (a `ret`), 0x9d7160 on +0xff8 (unless blending: +0x70 = 1, +0x78 = -1, +0x80 = FLT_MAX), 0x9d8e70 on the pre-rotate (its mode
+     +0x54 to 0 when its clock +0x60 is more than 0.1 s old; +0x6c cleared).
+  5. With a node: the collision source 0x996b40 (its third argument, 1 here, is not read) and the pivot 0x997ea0 with dt 0 and snap.
+  6. The view taken over: the matrix of the camera left's actor unless the request's flags (+0x70) have bit 4; else the node's (vf11) with bit 1;
+     else the mover's own actor's. Yaw = atan2(forward.x, forward.z), pitch = 0x4c15d0 of it. **The pitch is clamped to the blended PitchLimits (blender
+     +0x2b8: +0x2c .. +0x34, degrees) only while the hero's component 0xb1eff90's +0x128 (the time since the stick was used) is above
+     PostStickInput.NoTurnUnlessHighPriorityResponse (CombatCameraConfig +0xf4)**: round one had the clamp unconditional.
+  7. The camera actor is placed at target (+0xfb0) - direction x (the boom offset +0x1058 + the distance +0x564), looking along the direction with the
+     view's up row (0x311dad0, 0x2cf66b0); that place to +0xfe0; the hit effects' reset 0x9d3210; the collision scale 1 and its two bytes 0; the frame
+     matrix = the actor's matrix; the frame points 0x997470(mover, hero, 0).
+  8. The jump into FollowCameraMover's vf12 0x999960 (ported long ago: FollowCameraMover_Activate), whose calls are the combat mover's own virtuals:
+     the pivot vf27 0x991130 (= +0xfd4, the collision source), the reset vf30 0x990ef0 (FollowCameraMover's 0x999f60, then 0x9a7c60 on the component
+     +0xff0: not read), the snap = vf22 0x991060 (LookCameraMover's rotation 0x33433e0, the frame matrix = the actor's matrix, the hit effects' turn
+     0x9d3e00) and the solve vf23 with snap: **this is the "snapped solve" the takes show on an enter's frame**.
+- **vf10 0x9906a0 is not a reset: it is the mover's frame start, every frame** (`FrameStart`): +0x1080 = "this camera is the active one" (0x3361940), the
+  vector +0x106c turned by the node's rotation, **the blended BoomMod's OffsetDist and framing offset (blender +0x1c8: +0x28, +0x44) to +0x1058 / +0x105c and
+  the second context's (+0x4e8) to +0x1060 / +0x1064**, LookCameraMover's vf10 0x3344100, and while +0x1080 the updates of the components +0xff8
+  (0x9d7190), +0xff0 (0x9a7540) and +0xff4 (0x9c2850), each when it is there. (ccm_reset fires in no take because the hook's name was looked for at a
+  camera change; the function was never missing.)
+
+| function | oracle cases | code mutants (mismatches of 5,000,000 checks) | replay |
+|---|---|---|---|
+| 0x991a30 | 62,500 of 1,000,000 (the mover from +0x3d8 on a random image; 0x991e00 and 0x992140 as the exe's code) | ctor-ids-zero, ctor-target-whole, ctor-source-whole, ctor-list-47, ctor-handles-short, ctor-f84-zero: 62500 each (every case) | the built mover against the image before the first enter of nine takes (below) |
+| 0x98f8c0 | 62,500 (a constructed mover whose other words are random; the assets absent; 0x9998f0 / 0x3346f60 logged) | init-distance-4, init-gain-pos, init-clock-zero, init-snap-off, init-framing-off, init-stick-float, init-wanted-kept, init-handles-swap, init-scale-zero, init-pointcount-kept: 62500 each | the same |
+| 0x990180 with 0x9cac70, 0x9c2dc0, 0x9a7530, 0x9d7160, 0x9d8e70 / 0x3676910, 0x9c9770 and the math as the exe's code | 750,000 (half with their numbers on the thresholds: the stick's time on the config's, the taken pitch on a limit, a view straight up or down, a zero view; 25,617 still blending; views 323,085 from / 161,564 node / 239,734 own; the clamp asked 118,488) | enter-handles-nohero 54806, enter-handle-order 621142, enter-nohero-keeps-attack 114563, enter-snap-byte 747014, enter-sources-byte 747062, enter-zoom-before-distance 1500000, enter-dir-kept 750000, enter-speed-kept 750000, enter-blending-ignored 102796, enter-pivot-first 1333114, enter-nodeless-steps 230976, enter-own-bit 345711, enter-node-bit 346571, enter-from-despite-own 345621, enter-node-without-node 25648, enter-yaw-swap 929031, enter-idle-edge 42207, enter-idle-nan 16028, enter-idle-nohero 23363, enter-clamp-always 633883, enter-clamp-never 128280, enter-max-nan 23556, enter-min-nan 26091, enter-limits-swap 158565, enter-deg 124197, enter-no-boom 701483, enter-sum-order 20, enter-plus 903869, enter-up-world 1069698, enter-set-always 288680, enter-wanted-kept 724301, enter-scale-kept 724301, enter-pastlimit-kept 721438, enter-frame-placed 72170, enter-points-before-frame 724383, enter-hit-after-scale 724383, enter-wanted-after-hit 724383, enter-bytes-after-blender 724369, enter-dir-before-zoom 750000, enter-flags-without-request 19300, framer-blending 25699, framer-max 724301, framer-word 724301, prerotate-edge 125098, prerotate-tenth 250590, prerotate-before-always 1421, prerotate-changed-bit 351793, prerotate-clock-kept 375142, prerotate-byte-kept 747052, blender-word-kept 750000, blender-flag-left 1448766; **0**: enter-max-edge (`lo >= pitch` for `>`: equal numbers give the same pitch but for a zero's sign) | the takes' ccm_enter images (below) |
+| 0x9906a0 with 0x9c9730, 0x9c9c40, 0x31297d0 as the exe's code | 125,000 (active on 75,437) | frame-active-kept 99599, frame-turn-inverse 82152, frame-turn-nodeless 9960, frame-boom-swap 125000, frame-side-word 125000, frame-hold-word 125000, frame-updates-always 49956, frame-base-last 149828, frame-auto-first 133532 | none (ccm_reset is in the takes' spec; no take has a call: not looked into) |
+
+**The oracle's stubs.** The steps that are ports with oracles of their own (the blender's update 0x9d2360, the distance step, the zoom entry pick,
+the collision source, the pivot, the frame points, the hit effects' reset, FollowCameraMover's vf12 and vf0, LookCameraMover's init and vf10, the three
+component updates) are stubs that log their call with a sum of the mover and the blender as they are at the call, and write the case's numbers into the
+words the enter reads after them; the port's world does the same. So the order, the arguments and what is read after each are checked; the steps'
+own code is not run here. Seven of the 76 mutants were at 0 on their first run: five the oracle could not see (the snap byte set before a stub that clears it, two writes moved
+across a stubbed call, the stick scale's upper word on a constructed image, the pre-rotate's state value with no other flag bit): the sums, a
+randomized init image and random upper flag bits were added for them and they are caught now; one equivalent form of the max (replaced by one that is
+not); and enter-max-edge, which stays at 0.
+
+**The replay (combat_enter_replay) does not run the enter from the image before to the image after**: no take has its inputs (the view taken over, the
+blender, the components' words). It checks what the two images decide, on **36 enters of nine takes** (dev/camera-2 5, -3 5, -4 6, -5 5, -6 3, -7 2,
+-8 2, -9 7, selection-1 1; dev/hitfx-6 has no image): (1) a mover built by `Construct` and `Init` against the image before the first enter, every
+byte they write from +0x438 on, with the config pointers, the seven handles, the frame matrix and the place **read from the take's image
+(searched)**: **2246 of 2246 bytes on dev/camera-7, -8, -9; 2235 of 2246 on the other six, where the last target +0xc94 and its clock +0xca0 are
+already set** (the hero had a target before the camera was the combat one; their writer is not read); (2) after every enter +0x1080 is 1, +0x548 is 0,
+the hero's handles are set, the seven init handles are kept, the up is (0, 1, 0) (+0x578 is 1 after a first enter: the snapped solve's distance step);
+(3) the frame matrix is the rotation of the angles (FollowCameraMover_Rotation on the image's head) **within 2e-6 a number, bit for bit on 10 of 36**:
+the exe reads it back from the actor's transform; (4) no byte changes outside the write set (+0x210 .. +0x3d8, +0x438 .. +0x53c, +0x540 .. +0x580,
++0xcd4, +0xfb0 .. +0x1008, +0x1018 .. +0x1058, +0x1078 .. +0x1081). **An enter replayed whole needs a take with the inputs**: 7f.
+
+### 7e. The host object **[host; offline test; not seen in a game]** (round two)
+
+gta/plugin/src/msm2host/combat_camera_host.h (`HostCombatCamera`, header only: a new .cpp would have to be added to every build that lists the host's
+sources), called from ported.cpp's cameraFrame after the follow camera's frame, behind **msm2host::g_combatCamera (off; ctl `combat_camera 1`)**.
+Output::combatCamera says what is shown (0 follow, 1 the blend in, 2 the combat camera). Each frame:
+1. `ActivationWeigh` (0x105ba80) over the enemies, then `Select` (0x1065590): both ports, with the host's answers below.
+2. A request for the combat camera: the mover is built once (`Construct`, `Init`), then `Enter` and FollowCameraMover_Activate with the mover's own
+   virtuals (7d step 8), then the camera system's blend node from the follow camera's view to the combat camera's node (type 1, flags 0x81, as
+   HostCamera::push builds one), stepped by CameraBlend_Update (port/camera/blend.cpp). **The blend times are constants read in the listing of
+   0x105eb60 / 0x105f0e0 (7b), not ported and not oracle-checked**: 2.0 s, 0.5 s while the blender holds a full timed entry; back 0.75 s (the
+   selection's -1 through HostCamera::activateFrom, which has that time), 0 when the mover's +0x1079 is set.
+3. While the combat camera is the hero's: `FillSources`, `FrameStart`, `BlenderUpdate` with the install's config, `ZoomFit` with the install's rules
+   (`RuleWorld` on `ShapeFacts`), the turn, the rotation into the frame matrix, `PickZoomEntry`, `TrackTargets`, `PivotTrack`,
+   `CollisionSourceStep`, `FramePoints`, `Solve`. The order is the host's (the engine's batch order is not read).
+4. A request for the follow camera: HostCamera::activateFrom(the combat camera's top node, 0, the time): the follow camera's own activation from
+   that view and the camera system's blend back, both hosted before this round.
+The follow camera keeps running underneath every frame (in MSM2 an inactive camera's mover does not).
+
+**STAND-INS (behind `CombatMoverInputs`, ported.cpp's `Inputs`)**, each for a function that is not a port:
+- `MainTarget`: for the three components 0x9975b0 asks (the lock +0x1010, the framer +0xff8, the attack component +0x1000): the ped the hero's last
+  started melee move aims at (HeroWAMUser's moveTargets[0]) while it is an enemy.
+- `Place`: for the main target's place 0x9952d0: the ped's feet.
+- `Turn`: for FollowCameraMover's 0x9999c0 / 0x999a50 on the combat mover (the stick with the combat camera's own stick config) and the camera actor's
+  auto-rotation component 0xae76690 (not read): **the combat mover's yaw and pitch change by what the follow camera's mover turned this frame** (the
+  stick and the follow camera's Follower). The combat camera does not turn by itself to frame an enemy.
+- `Free`: for the camera collision 0x334ae60: one sphere sweep (0.2 m) of the host World along the boom; the scale drops at once and comes back at 2 a
+  second.
+**[ours] (the host's answers, in the code's comments too)**
+- The manager's enemy list = World::enemies: **every living human ped within 50 m, in a fight or not** (GtaWorld: not IS_PED_DEAD_OR_DYING; a ped the
+  hero's hit killed stays until its MSM2 reaction ends and GTA's death comes; a ped in a vehicle counts as a rider: weighed and listed as MSM2's
+  RidableRider is not). **So with the switch on the combat camera comes on near any ped within 24 m, on a street too.** `WorldEnemy::fighting` (the set the
+  hosted CombatTracker counts) is there to weigh the fighters only: one line in HostCombatCamera::frame; the lead's or the user's call (the user's rule of
+  2026-10-06: "in combat should only begin once fight begins").
+- The hero's speed and direction for the weigh: his flat velocity (vf27 of [cache+0xf0] is not identified).
+- The selection: the hosted macro flags; the hosted move as the state classes (SwingJump, Fall, Zip -> HeroStateWebZip, WebStrike ->
+  HeroStateWebLineFire, **the whole wall crawl as the enter and its exits**); no camera volume, no pre-rotate, no script's camera, no far component,
+  the hero's byte +0x76f clear, the CombatCameraManager's mode 0, the hold-off never raised.
+- The camera actor's component 0xc1fe940 (the pivot's base): the follow camera's own target blender's place, for both cameras (MSM2 copies the
+  component over at a request).
+- The blender: a zeroed image with the byte +0x7c set (**its constructor is not a port**); its hero flag 2 = the hosted hero is on the ground, the
+  other three flags and the ceiling never; no joint heights, no dynamic framing scene, no puts from moves or from a Hero::CombatCameraManager (layer 4
+  stays empty: no move's own camera context).
+- The mover's FollowCameraMover part: zero but the pitch limits (CombatCameraConfig.ManualPitchMin / Max when the install has them, else -80 / 80:
+  the class's own are not read); FollowCameraMover's init 0x9998f0 and LookCameraMover's vf10 are not run on it.
+- The ground probe (the hero's component 0xc22b320): a ray of the host World 30 m straight down; no ceiling.
+- A source: on screen = its chest inside the combat camera's frustum; seen = a clear ray from the hero's chest to its chest; never in the air, a
+  giant, with a ranged bias. The rules' enemy-class facts: no, all nine (section 2c).
+- The hit effects (lens kick, joint tracking, roll, shakes) ride on the shown camera in ported.cpp as on the follow camera; the combat camera actor's
+  own hit effects component, auto-rotate, framer, pre-rotate and pivot blend components are not hosted.
+- The camera's aspect: 16 / 9. The collision scale's limit (+0x2bc of 0xc200c50): never passed.
+
+**The host test** tests/host/combat_camera_host.cpp (the whole traversal on ped_world.h's floor, two peds 7 and 9 m ahead from frame 20, dead at
+10 s; the same pad script with the switch off and on): asked on frame 20; the blend in 119 frames; kept 239 frames after the peds' death; the blend back
+44 frames; the largest step 0.0942 m and 0.326 deg, the follow camera's own in the same script (the limits); no one-frame step among its neighbours;
+the stick turns it as the follow camera (-8.09 deg both); the hero and both peds inside the shown frustum on 461 of 461 frames of the combat camera. The
+combat camera sits about 5 m behind the hero at 1.3 m with a vertical lens of 50.5 deg (the follow camera: 39.4), the install's Ground context and
+default rule. **Host mutants**: 16, each a build of the traversal and the test. **Caught, 9**: blend-cut (the 2.0 s as 0: three checks: the blend's length, a step above the limit, a one-frame step), blend-half (1.0 s: the length), keep-none (the delay as 0: the 4 s), back-cut (the blend back as 0: three checks), no-solve (the frame's solve left out: a step above the limit at the blend back), wanted-never (six checks), no-pivot (a step above the limit), no-rotate and turn-none (the stick's turn). **Not seen by the test, 7**: blender-frozen (no update after the enter: the fight never changes its context), enter-not-snapped (the activation's snap left out: the next frame's solve places the camera inside the blend), blend-type0 (the blend's from pose not following the to node), fall-ignored (no fall in the script), sources-none, seen-never and fill-skipped (**the source list is not seen at all**: with two peds the default rule gives its least distance, 5 m, with or without them, and both stay on screen). A fight of five or more peds, a ped behind the camera and an air combo would see these; the script has none.
+
+### 7f. Not done after round two, and the take that an enter's replay needs
+
+Not ported: the two request functions 0x105eb60 / 0x105f0e0 (the times are read: 7b), 0x105ba80's replay on dev/selection-1 and the selection's searched
+inputs read from it (round two's step 1: not started), Camera2::CombatCamera's update, the components at +0xff0 / +0xff4 / +0xff8 / +0x100c / +0x1010
+(their enters' words are in 7d; their updates are not read), the blender's constructor, FollowCameraMover's init on the combat mover, the reset's
+0x9a7c60, the put's callers. For an enter replayed whole (the image after from the image before) a take needs, on ccm_enter's frame: the request's
+flags and the camera left's actor matrix (pre regs are there: rdx, r8; add `pre req r8 0x80` and the matrix behind `[[rdx+0x10]]`), the weight
+0x29838f0 answers, the blender whole after its enter update (ccm_ctx has part), and the hero's component 0xb1eff90's +0x128.
 

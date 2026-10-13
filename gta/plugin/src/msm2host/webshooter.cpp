@@ -3,11 +3,15 @@
 
 #include <utility>
 
+#include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <map>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 
 #include "air.h"
 #include "coords.h"
@@ -55,8 +59,6 @@ constexpr uint64_t kWeapon = 1;
 constexpr uint64_t kFiring = 1;                     // the HeroWeaponStateFiring component while a fire runs
 constexpr uint32_t kButtonCacheClass = 0xb21fc70, kManagerLocalClass = 0xb224210, kFiringClass = 0xb2639b0;
 constexpr uint32_t kAirFireTypeId = 0x2d98316e;  // u32 global 0xb23935c, as dev/airfire-1's requests have it
-// The handle the host gives the fire animation's entity (HeroWeaponStateFiring +0x114): the animation is not played on the graph.
-constexpr uint32_t kFireAnimHandle = 1;
 // HeroWAMUser +0x120: the window of the Firing-start counter +0x11c (listener 0xfba320).
 constexpr double kChargeWindow = 2.0;
 // HomingShotMotion's values on the first web shot of dev/webshot-2 (the motion's +0x358 and +0x37c at vf51): the
@@ -88,15 +90,16 @@ constexpr float kNeverWebbed = -100.0f;    // the tracker's +0x428 before its fi
 // - the window +0x3b8: the type's MaxDuration, or 0.1 s (the constant 0x52f7de8) when it has none; its Delay +0x3b4 (0). The hunter's react graph authors no
 //   WallHitReactionType on its StatusWebbedImpact knock-back node (the holder at +0xf0 of the node's definition is null), so the type is the class's own: light, the
 //   stick allowed, no delay, the 0.1 s window (the takes: types 1 / 0 / 1, delay 0, 0.083 s left at the call).
-// - the call: dev/webshot-4 frames 3996 -> 3998 and dev/webshot-5 4117 -> 4119 (dev/webwall-1's hunter moves from 4029): the reaction (BotStateHitReactGame) starts on the
-//   effect's frame, the one recorded call of 0x4b2810 comes two frames later with one frame of the window spent, and its wall stick request moves the bot to
-//   BotStateWallStuck on that frame. Two frames of the takes' 60 fps; whether MSM2 asks again later in the window is not recorded.
+// - the call: the wall check 0x4b2810 is the second step of the reaction kind's update (0x4bfa40 -> the behavior's vf12 0x4a8e00, ported: msm2/wall_hit.h
+//   ReactKindUpdate) on every update of the behavior, after the step that starts a pending reaction (vf14) and only when that started none. dev/webshot-4 frames
+//   3996 -> 3998 and dev/webshot-5 4117 -> 4119: on the effect's frame E the shot's own event starts a BotStateHitReactGame; on E + 1 the update's vf14 starts
+//   the StatusWebbedImpact reaction (react_pick -> react_exec answers 1: the wall words' setup), so that update asks no wall check; on E + 2 vf14 starts nothing
+//   and the check comes with one dt of the window spent, and its wall stick request moves the bot to BotStateWallStuck on that frame. The takes have no
+//   reaction whose first check finds no wall: that MSM2 asks again on every later update of the window is the disassembly's, not a take's.
 constexpr float kBodyRadius = 0.45f;
 constexpr float kLookAhead = 0.066f;   // the f32 global 0x991f9c8 (its value in the image): the trajectory check's look-ahead time
 constexpr float kChestHeight = 1.2f;   // STAND-IN where the World has no igLoc_chest bone for the ped
 const uint32_t kChestLocator = msm2::assets::NameHash("igLoc_chest");  // 0x33e832a0
-constexpr float kWallWindow = 0.1f;
-constexpr double kWallCheckAfter = 2.0 / 60.0;
 // OURS (the one-hit rule, AGENTS.md; the lead, 2026-10-13): a web shot is never the hit that kills, MSM2's shot only webs (no damage, the status amount). A web's knock-out is
 // the webbed state, at the tracker's effect start: a ped webbed with a wall behind it is BotStateWallStuck's, whose OnEnter queues MSM2's own kill (0x896610); a ped webbed
 // with no wall is webbed down and takes the final blow there (World::hitPed after World::webbed: GTA has no knocked-out ped; in MSM2 it struggles free when the effect's
@@ -123,8 +126,24 @@ struct WebTarget {
     // STAND-IN: the effect's own code (vf16 0x16e6510 and the effect) is not ported; the host keeps its end.
     alignas(8) uint8_t effect[0x60]{};
     double effectEnd = -1.0;
-    double reactStart = -1.0;         // the web impact's reaction started then and its wall window is open (-1: no window)
+    // The web impact's reaction on the bot (BehaviorBotReactGraph's kind 8) while its wall window is open. kStarting: the bot host started it with the effect;
+    // MSM2's behavior starts it in its next update (vf14 runs the result the StatusWebbedImpact event's react graph run left), the update that asks no wall check.
+    enum class React : uint8_t { kNone, kStarting, kRunning } react = React::kNone;
     float wallDelay = 0.0f, wallWindow = 0.0f;  // the reaction's wall words (behavior +0x3b4 / +0x3b8) as 0x4aecf0 sets them and the update's head counts them down
+    uint8_t wallTypes[3]{};           // behavior +0x3b0 .. +0x3b2 of that setup (light, heavy, the light type's AllowWallStick)
+    // The bot's WallHitTrajectoryCheck (msm2/wall_trajectory.h), kept while the wall window is open as MSM2 keeps the component: the reaction's setup seeds it by
+    // distance, the behavior's per-frame call after its update issues the probes (with the default seed, the bot's own motion, on a frame nothing seeded), and
+    // the probes' answers are read at the start of the next frame (dev/webopen-1: traj_results, the behavior's update with the query, traj_update with
+    // traj_default and traj_issue, in that order on every frame of a window).
+    alignas(8) uint8_t finder[0x748]{};
+    struct Probe {
+        bool hit;
+        float fraction;
+        Vec3 normal, pos;
+    };
+    std::vector<Probe> probes;        // a collision query's handle is its index + 1
+    Vec3 lastPos{}, vel{};            // the ped's place on the last status frame and its move since, per second (the default seed's velocity)
+    bool placed = false;
     int ped = 0;
     Vec3 dir{};                       // the last shot's direction
 };
@@ -178,7 +197,8 @@ struct HostWebShooter::Impl {
     double firingEntered = 0;
     wp::FiringLocal firingLocal{};
     wp::PollWords& poll = firingLocal.words;
-    alignas(8) uint8_t fireEntity[0x440]{};
+    // The animations' entities the ported animation code reads and writes (msm2/weapon_firing.h FiringAnimEnv), as images of the hero graph's instances by handle.
+    std::unordered_map<uint32_t, std::array<uint8_t, 0x440>> entities;
     bool rightHand = true;
     std::vector<Shot> shots;
     std::vector<WebShot> flying;
@@ -483,6 +503,111 @@ struct HostWebShooter::Impl {
             return true;
         }
     };
+    // HeroWeaponStateFiring's animation side on the hero graph (msm2/weapon_firing.h FiringAnimEnv; docs/re/web-shooter.md "Round twenty-one"): the requests, the
+    // entity words and the graph's calls are the graph's own (port/animgraph). STAND-INs: the stance's aim driver table (AimAnimNames: the aim driver of a main
+    // driver other than the stationary fire's Dual_Aim_Full, which the hero is in here) and AimDefaultAnimName (not authored in the install: hash 0, no base
+    // request), the actor component's flags (false), the mirror (the manager's +0x8f1 bit 3 is never set) and the probes; each aborts the host if reached.
+    struct AnimEnv final : wp::FiringAnimEnv {
+        Impl& o;
+        explicit AnimEnv(Impl& i) : o(i) {}
+        ~AnimEnv() override { flush(); }
+        // The rate the ported code wrote into an entity's image (+8 bit 0 set, +0x404) goes to the instance.
+        void flush() {
+            for (auto& [handle, b] : o.entities) {
+                uint32_t bits;
+                std::memcpy(&bits, b.data() + 8, 4);
+                const ag::Instance* in = o.g().ByHandle(handle);
+                float rate;
+                std::memcpy(&rate, b.data() + 0x404, 4);
+                if ((bits & 1) != 0 && in && in->rate != rate) o.g().SetInstanceRate(handle, rate);
+            }
+        }
+        uint8_t* image(const ag::Instance* in) {
+            if (!in) return nullptr;
+            auto [it, fresh] = o.entities.try_emplace(in->handle);
+            uint8_t* b = it->second.data();
+            if (fresh) {
+                std::memset(b, 0, it->second.size());
+                std::memcpy(b + 0x404, &in->rate, 4);
+            }
+            const uint32_t cls = in->cls->hash(), flags = in->flags, identity = in->identity;
+            std::memcpy(b, &cls, 4);
+            std::memcpy(b + 4, &flags, 4);
+            b[0x1e] = uint8_t(in->layer);
+            std::memcpy(b + 0x3c8, &identity, 4);
+            std::memcpy(b + 0x3f4, &in->phase, 4);
+            std::memcpy(b + 0x400, &in->duration, 4);
+            std::memcpy(b + 0x42c, &in->handle, 4);
+            return b;
+        }
+        const ag::Instance* instance(const uint8_t* entity) {
+            uint32_t handle;
+            std::memcpy(&handle, entity + 0x42c, 4);
+            return o.g().ByHandle(handle);
+        }
+        uint32_t Request(uint32_t cls) override {
+            if (!o.g().data().classes.count(cls)) return 0;  // a class the animset does not have gives no handle
+            flush();
+            return o.g().Request(cls, -1.0f);
+        }
+        uint8_t* Entity(uint32_t handle) override {
+            flush();
+            return handle ? image(o.g().ByHandle(handle)) : nullptr;
+        }
+        float EventTime(uint8_t* entity, uint32_t event) override {
+            const ag::Instance* in = instance(entity);
+            return in ? o.f->anim->eventRange(*in, event) : -1.0f;
+        }
+        void NotAdditive() override {}  // the warning "Non-Additive animation played for Additivie Fire Anim" (a data fault)
+        float TimeInState() override { return float(o.f->now - o.firingEntered); }
+        void SetVar(uint32_t name, float v) override { o.g().SetVar(name, v); }
+        void Release(uint32_t handle, float scale) override {
+            if (scale != 1.0f) unhosted("a scaled blend out of the fire states' animations");
+            if (handle) o.g().Release(handle);
+        }
+        float LayerRate() override {
+            const ag::Instance* in = o.g().Current(0);
+            return in ? in->rate : 1.0f;
+        }
+        float LayerPhase() override { return o.g().LayerPhase(0); }
+        void SetPhase(uint8_t* entity, float phase) override {
+            uint32_t handle;
+            std::memcpy(&handle, entity + 0x42c, 4);
+            o.g().SetInstancePhase(handle, 0, phase);
+        }
+        uint8_t* CurrentOf(uint32_t cls) override { return image(o.g().CurrentOf(cls)); }
+        uint32_t Tag(uint32_t key) override { return o.g().Tag(key); }
+        uint32_t Playing() override {
+            const ag::Instance* in = o.g().Current(0);
+            return in ? in->handle : 0;
+        }
+        const uint8_t* Config() override { return o.cfg.heroGadget.data(); }
+        const uint8_t* AimAnim(uint32_t) override { unhosted("the aim driver table of HeroWeaponStateFiring"); }
+        bool ActorFlag(uint32_t) override { return false; }
+        uint32_t Probe(uint32_t) override { unhosted("HeroWeaponStateFiring's probe of the base animation"); }
+        uint32_t Ready(uint8_t*) override { unhosted("HeroWeaponStateFiring's probe of the base animation"); }
+        void ProbeFree(uint32_t) override { unhosted("HeroWeaponStateFiring's probe of the base animation"); }
+        void EntityFlag(uint8_t* entity, uint32_t name, bool on) override {
+            uint32_t handle;
+            std::memcpy(&handle, entity + 0x42c, 4);
+            if (o.g().HandleInstance(handle)) o.g().SetInstanceFlag(name, on);
+        }
+        void EntityPin(uint8_t* entity, uint32_t name) override {
+            uint32_t handle;
+            std::memcpy(&handle, entity + 0x42c, 4);
+            if (o.g().HandleInstance(handle)) o.g().PinTag(name, true);
+        }
+        bool EntityInt(uint8_t*, uint32_t, int32_t*) override { unhosted("the fire animation's mirror"); }
+        bool EntityBound(uint8_t*, uint32_t) override { unhosted("the fire animation's mirror"); }
+        void EntitySetInt(uint8_t*, int32_t, uint32_t) override { unhosted("the fire animation's mirror"); }
+        void EntitySetFloat(uint8_t*, uint32_t, float) override { unhosted("the fire animation's mirror"); }
+        void GraphFloat(uint32_t, float*) override { unhosted("the fire animation's mirror"); }
+        void BaseExit() override {}
+        uint8_t* Weapon(uint32_t handle) override { return handle == kWeaponHandle ? o.weaponObj : nullptr; }
+        void WeaponExit(uint8_t*) override {}  // 0x185a6f0: not read
+        bool HandWeaponFlag() override { return false; }
+    };
+
     // HeroWeaponStateFiringLocal's CheckTransitions 0x1471710 on the host. STAND-INs: the hero's state is never of the class 0xb2503d0 and the slot has no other
     // weapon (0x146e150 never asks); the charge-up kinds' releases and fire are not hosted.
     struct CheckEnv final : wp::FiringCheckEnv {
@@ -491,9 +616,10 @@ struct HostWebShooter::Impl {
         ManagerEnv& me;
         CheckEnv(Impl& i, PollEnv& p, ManagerEnv& m) : o(i), pe(p), me(m) {}
         uint8_t* Weapon(uint32_t handle) override { return handle == kWeaponHandle ? o.weaponObj : nullptr; }
-        // The manager's vf58 with HeroWeaponStateIdleReady: the Firing state is gone (its OnExit 0x146ea70, the animations' end and the manager's hand words, is not
-        // ported).
+        // The manager's vf58 with HeroWeaponStateIdleReady: the Firing state is gone (its OnExit 0x146ea70).
         bool RequestIdleReady(uint8_t) override {
+            AnimEnv ae(o);
+            wp::FiringExit(o.firingState, o.mgr, false, ae);  // OnExit 0x146ea70: the animations let go, the manager's hand weights
             o.firing = false;
             return true;
         }
@@ -767,12 +893,10 @@ struct HostWebShooter::Impl {
     };
 
     // HeroWeaponStateFiring's engine calls (msm2/weapon_firing.h). The phase's clock is the hero actor's: the host's time. STAND-INs, each the host's answer in
-    // MSM2's place: the fire animation is not requested on the graph (0x146f1c0 / 0x146f0e0, the batches 0x1470990 / 0x14702a0 and the entity's variables are not
-    // ported): its entity exists from the request on, so the fire time is HeroGadgetConfig's and not 0; the fire event's time in that animation (0x32570a0, only the
-    // animation's rate) is not read from the install; the weapon's own fire time (+0x6bc) is none (-1, as the takes' 0.0333 s shows); the weapon's vf48 is the
-    // trigger's RoundsPerSecond; the hip fire's test 0x115c6e0, the weapon config's byte +0x221, the animation component's flags and 0x1453e20 answer false; the
-    // manager's handle map 0x115cfe0 is the identity; no other weapon of the class 0xba19920; the calls of the entry that are not read (0x185a700, the actor
-    // component's flag, the manager's slot selection, the entry's message) do nothing.
+    // MSM2's place: the weapon's own fire time (+0x6bc) is none (-1, as the takes' 0.0333 s shows); the weapon's vf48 is the trigger's RoundsPerSecond; the hip fire's test
+    // 0x115c6e0, the weapon config's byte +0x221, the animation component's flags and 0x1453e20 answer false; the manager's handle map 0x115cfe0 is the identity; no other
+    // weapon of the class 0xba19920; the calls of the entry that are not read (0x185a700, the actor component's flag, the manager's slot selection, the entry's message) do
+    // nothing. The animation calls (0x146f1c0, 0x146f0e0, 0x146f340, the batch) are the ported code on AnimEnv.
     struct FiringEnvImpl final : wp::FiringEnv {
         Impl& o;
         explicit FiringEnvImpl(Impl& i) : o(i) {}
@@ -804,21 +928,38 @@ struct HostWebShooter::Impl {
         bool Hero1453e20() override { return false; }
         float PlayingEventTime() override { unhosted("HeroWeaponStateFiring's stance 2"); }
         bool HipFire() override { return false; }
-        float AnimEventTime(uint32_t) override { return -1.0f; }
+        // 0x32570a0(actor, class, event): the event's time in the class's clips, on a probe of it
+        float AnimEventTime(uint32_t cls) override { return o.g().data().classes.count(cls) ? o.f->anim->eventRange(o.g().Probe(cls), 0xf1e15095) : -1.0f; }
         uint32_t GraphWord() override { return 0; }
         uint32_t WeaponVf14(uint8_t*) override { return 0; }
         uint32_t PlayingHandle() override { unhosted("HeroWeaponStateFiring's stance 2"); }
         void WamPrepare() override {}
         void FireAnim() override {
-            const uint32_t handle = kFireAnimHandle;
-            std::memcpy(o.firingState + 0x114, &handle, 4);
-            std::memset(o.fireEntity, 0, sizeof o.fireEntity);
+            AnimEnv ae(o);
+            wp::FiringFireAnim(o.firingState, ae);
         }
-        void AdditiveAnim() override {}
-        uint8_t* AnimEntity(uint32_t handle) override { return handle == kFireAnimHandle ? o.fireEntity : nullptr; }
-        void EntityPrepare(uint8_t*) override {}
-        void AnimBatches() override {}
-        void GraphClear(uint32_t) override {}
+        void AdditiveAnim() override {
+            AnimEnv ae(o);
+            wp::FiringAdditiveAnim(o.firingState, ae);
+        }
+        uint8_t* AnimEntity(uint32_t handle) override {
+            AnimEnv ae(o);
+            return ae.Entity(handle);
+        }
+        void EntityPrepare(uint8_t* entity) override {
+            AnimEnv ae(o);
+            wp::FiringEntityPrepare(entity, ae);
+        }
+        // 0x1470990(state, 0), then 0x14702a0(state, 0)
+        void AnimBatches() override {
+            AnimEnv ae(o);
+            wp::FiringWeights(o.firingState, o.mgr, 0.0f, ae);
+            const uint8_t debug[3]{};
+            wp::FiringBaseAnim(o.firingState, o.mgr, debug, ae);
+        }
+        void GraphClear(uint32_t cls) override {
+            if (cls) o.g().Remove(cls);
+        }
         uint64_t GraphMask(int) override { unhosted("HeroWeaponStateFiring's phase 1"); }
         bool GraphDone(uint8_t) override { unhosted("HeroWeaponStateFiring's phase 2"); }
         uint32_t FireHandle(uint32_t handle) override { return handle; }
@@ -853,12 +994,17 @@ struct HostWebShooter::Impl {
         std::memcpy(&kind, mode + 0xc, 4);
         firingLocal.kind = kind;
         if (kind != 4 && kind != 11 && kind != 12 && button <= 9 && (787u >> button & 1) != 0) f->input->consume(wp::kPollActions[button], 0.0f, 0, false);
+        if (firing) {  // a re-entry: the old state's OnExit with the next state of its own class keeps its animations (0x146ea70)
+            AnimEnv ae(*this);
+            wp::FiringExit(firingState, mgr, true, ae);
+        }
         FiringEnvImpl fe(*this);
         std::memset(firingState, 0, sizeof firingState);
         firingState[0x108] = firingState[0x109] = 0xff;  // the constructor 0x146f250
         wp::FiringInit(firingState, kHeroSource, fe);
         firing = true;
         wp::FiringEnter(firingState, mgr, request, fe);
+        AnimEnv(*this);  // the rate OnEnter wrote into the fire animation's entity goes to the graph
         if (f->now >= chargeUntil) chargeCount = 0;
         ++chargeCount;
         chargeUntil = f->now + kChargeWindow;
@@ -1052,10 +1198,9 @@ struct HostWebShooter::Impl {
             // React_ImpactWeb), and that reaction's wall window decides the stick (Impl::wallWindow, each frame). A ped the bot host cannot give the reaction (it
             // is in a reaction of the hero's, or no bot host) is decided here at once: the wall, else the World's stand-in.
             if (o.f->guests && o.f->guests->webImpact(w.ped, w.dir)) {
-                w.reactStart = o.f->now;
-                w.wallDelay = w.wallWindow = 0.0f;
-                wallStick(w, 0.0f, 0.0f, &w);  // the delay and the window the reaction's wall type sets up (no window without one: no check)
-            } else if (!o.f->guests || !wallStick(w, 0.0f, kWallWindow)) {
+                w.react = WebTarget::React::kStarting;
+                wall(w, WallStep::kSetup);  // the words the reaction's wall type sets up (no window without one: no check) and the check's seed
+            } else if (!o.f->guests || !wallStickNow(w)) {
                 o.f->world->webbed(w.ped, w.dir, seconds);
                 o.webbedOpen.push_back(w.ped);
                 if (g_oneHit) o.f->world->hitPed({w.ped, 100.0f, 0, 0.0f});  // OURS: webbed down is the knock-out
@@ -1077,20 +1222,18 @@ struct HostWebShooter::Impl {
         //    answers for the bot: the capsule's and the mover's radius kBodyRadius, no probe offset, its ground probes' radius the floor 0.1, the chest joint the ped's
         //    igLoc_chest bone or kChestHeight over its feet, upright, on the ground; no entity is refused and the point test 0x6191d0 passes.
         //    The kind is the query's: 5 for an obstacle the upper probe does not meet (or meets as a flat top under 1.2 m), 6 for a wall it meets too.
-        bool wallStick(WebTarget& w, float delay, float left, WebTarget* setup = nullptr) {
+        enum class WallStep { kSetup, kIssue, kRead, kCheck };
+        bool wall(WebTarget& w, WallStep step) {
             namespace tb = msm2::botstate;
             struct Env final : tb::WallHitEnv, tb::WallSetupEnv, tb::TrajectoryEnv, tb::TrajectoryProbeEnv {
                 StatusEnv& s;
                 WebTarget& w;
-                alignas(8) uint8_t finder[8]{}, wam[0x110]{}, cfg[0xc0]{}, comp[0x748]{}, mover[0x720]{}, capsule[0x78]{}, object[0x80]{};
+                alignas(8) uint8_t finder[8]{}, wam[0x110]{}, cfg[0xc0]{}, mover[0x720]{}, capsule[0x78]{}, object[0x80]{};
+                uint8_t* const comp;                // the bot's trajectory check (WebTarget::finder)
                 const uint8_t* behavior = nullptr;  // the behavior image of this check (the wall stick's request reads its damager and damage hash)
-                struct Probe {
-                    bool hit;
-                    float fraction;
-                    Vec3 normal, pos;
-                };
-                std::vector<Probe> probes;  // a query's handle is its index + 1
-                Env(StatusEnv& env, WebTarget& t) : s(env), w(t) {
+                using Probe = WebTarget::Probe;
+                std::vector<Probe>& probes;
+                Env(StatusEnv& env, WebTarget& t) : s(env), w(t), comp(t.finder), probes(t.probes) {
                     const ws::WebbedConfig& c = s.o.webbedCfg;
                     cfg[0x70] = c.canWallFlop, cfg[0x88] = c.canStickToWalls, cfg[0x89] = c.canCarHoodFlip;
                     const float one = 1.0f;
@@ -1103,9 +1246,6 @@ struct HostWebShooter::Impl {
                     std::memcpy(object + 0x20, &fwd, 12);
                     std::memcpy(object + 0x74, &one, 4);
                     std::memcpy(object + 0x78, &one, 4);
-                    const uint32_t handle = 1;
-                    std::memcpy(comp + 0x1c, &handle, 4);
-                    std::memcpy(comp + 0x6cc, &kLookAhead, 4);
                     std::memcpy(cfg + 0x8c, &c.minHighChestAboveGround, 4);
                     std::memcpy(cfg + 0x90, &c.minLowChestAboveGround, 4);
                     mover[0x89] = 1;  // the probes' origin offset (+0x4c) is a world vector: none
@@ -1229,7 +1369,19 @@ struct HostWebShooter::Impl {
                     return uint32_t(probes.size());
                 }
                 float LookAhead() override { return kLookAhead; }
-                void DefaultSeed() override {}
+                // 0x62d5d0 (ported). STAND-INs: the mover's velocity (its vf16) is the ped's move over the last step; the mover has no gravity word (dev/webopen-1's
+                // seeds in the knock-back have none) and the bot is in none of the three states the seed asks for (BotStateFlung, BotStateKnockUp, 0x3f68c0).
+                void DefaultSeed() override {
+                    struct Seed final : tb::DefaultSeedEnv {
+                        const Vec3 v;
+                        explicit Seed(const Vec3& vel) : v(vel) {}
+                        msm2::Vec3 MoverVelocity() override { return {v.x, v.y, v.z}; }
+                        bool FlungState(msm2::Vec3*, float*) override { return false; }
+                        bool KnockUpState(msm2::Vec3*, float*) override { return false; }
+                        bool ThirdState() override { return false; }
+                    } seed(w.vel);
+                    tb::TrajectoryDefaultSeed(comp, mover, seed);
+                }
                 uint64_t Result(const uint8_t* block) override {
                     uint32_t handle;
                     std::memcpy(&handle, block, 4);
@@ -1243,11 +1395,13 @@ struct HostWebShooter::Impl {
                 uint32_t Word18c0(uint64_t) override { return 0; }
                 uint32_t Word1920(uint64_t) override { return 0; }
             } env(*this, w);
-            // The reaction's wall type is set up and its check seeded by the ported 0x4aecf0 / 0x4aefe0 (the type: a light one that allows the stick, without a
-            // check distance, delay or duration of its own, as the takes' words say the class's default is); the bot's WallHitTrajectoryCheck is then issued, its
-            // sweeps answered at once by World::sweep (MSM2 reads them a frame later), and asked by the wall check. `window`: only the setup's window is wanted.
+            // The four steps of a window, MSM2's (dev/webopen-1). kSetup: the reaction's wall type into the behavior's words and the check's seed by distance, the
+            // ported 0x4aecf0 / 0x4aefe0 (the type: a light one that allows the stick, without a check distance, delay or duration of its own, as the takes'
+            // words say the class's default is) on a new component (0x4aefe0 makes one). kIssue: the behavior's per-frame call 0x62d9a0 after its update: the
+            // default seed when nothing seeded the frame, then IssueCollision, its sweeps answered at once by World::sweep. kRead: the component's batch update
+            // 0x62dbc0 at the start of the next frame. kCheck: the wall check 0x4b2810 on the words the countdown left.
             alignas(8) uint8_t behavior[0x4a0] = {}, type[0x38] = {}, owner[0x80] = {};
-            const uint32_t finderHandle = 1, wamHandle = 2, special = 5, damager = kHeroSource, damageHash = kStatusWebbedImpact;
+            const uint32_t wamHandle = 2, special = 5, damager = kHeroSource, damageHash = kStatusWebbedImpact;
             const float noDistance = -1.0f;
             const uint8_t* ownerPtr = owner;
             std::memcpy(behavior + 8, &ownerPtr, 8);
@@ -1257,21 +1411,38 @@ struct HostWebShooter::Impl {
             std::memcpy(behavior + 0x328, &special, 4);
             env.behavior = behavior;
             behavior[0x34] = 8;
-            type[0x28] = 1;
-            std::memcpy(type + 0x2c, &noDistance, 4);
-            tb::WallTypeSetup(behavior, nullptr, type, nullptr, nullptr, nullptr, 0.0f, env);
-            if (setup) {
-                std::memcpy(&setup->wallDelay, behavior + 0x3b4, 4);
-                std::memcpy(&setup->wallWindow, behavior + 0x3b8, 4);
-                return behavior[0x3b0] != 0;
+            switch (step) {
+                case WallStep::kSetup: {
+                    std::memset(w.finder, 0, sizeof w.finder);
+                    w.probes.clear();
+                    const uint32_t handle = 1;  // behavior +0x64 is the component's handle (0x4aefe0)
+                    std::memcpy(w.finder + 0x1c, &handle, 4);
+                    std::memcpy(w.finder + 0x6cc, &kLookAhead, 4);
+                    type[0x28] = 1;
+                    std::memcpy(type + 0x2c, &noDistance, 4);
+                    tb::WallTypeSetup(behavior, nullptr, type, nullptr, nullptr, nullptr, 0.0f, env);
+                    std::memcpy(&w.wallDelay, behavior + 0x3b4, 4);
+                    std::memcpy(&w.wallWindow, behavior + 0x3b8, 4);
+                    std::memcpy(w.wallTypes, behavior + 0x3b0, 3);
+                    return behavior[0x3b0] != 0;
+                }
+                case WallStep::kIssue:
+                    tb::TrajectoryUpdate(w.finder, env);
+                    return true;
+                case WallStep::kRead:
+                    tb::TrajectoryReadResults(w.finder, env);
+                    return true;
+                case WallStep::kCheck:
+                    std::memcpy(behavior + 0x3b0, w.wallTypes, 3);
+                    std::memcpy(behavior + 0x3b4, &w.wallDelay, 4);
+                    std::memcpy(behavior + 0x3b8, &w.wallWindow, 4);
+                    return tb::WallHitCheck(behavior, false, env);
             }
-            if (!behavior[0x3b0]) return false;
-            (void)finderHandle;  // behavior +0x64 is the component's handle (0x4aefe0)
-            std::memcpy(behavior + 0x3b4, &delay, 4);  // the words as the update's countdown left them (statusFrame: WallWindowStep)
-            std::memcpy(behavior + 0x3b8, &left, 4);
-            tb::TrajectoryUpdate(env.comp, env);
-            tb::TrajectoryReadResults(env.comp, env);
-            return tb::WallHitCheck(behavior, false, env);
+            return false;
+        }
+        // A ped the bot host cannot give the reaction: the stick decided at once on the setup's seed and window (not MSM2's frames).
+        bool wallStickNow(WebTarget& w) {
+            return wall(w, WallStep::kSetup) && wall(w, WallStep::kIssue) && wall(w, WallStep::kRead) && wall(w, WallStep::kCheck);
         }
         void setDuration(WebTarget& w, float seconds) {
             std::memcpy(w.effect + 0x50, &seconds, 4);
@@ -1364,26 +1535,68 @@ struct HostWebShooter::Impl {
                 continue;
             }
             w.object = p->m;
-            if (w.reactStart >= 0.0) {
-                // The reaction's wall window: the behavior's update counts its delay and then the window down (0x4a84d0's head, ported) and the reaction asks the
-                // wall check while the window is open, from where the knock-back has the ped. STAND-IN: the first update comes kWallCheckAfter after the
-                // reaction's start (the takes' one call: two frames after, one dt of the window spent); the reaction kind's own update 0x4bfa40, which decides
-                // when 0x4b2810 is asked, is not ported: the host asks on every update.
-                const double since = f->now - w.reactStart;
-                if (since > kWallCheckAfter - 1e-4) {
-                    alignas(4) uint8_t words[0x3bc];
-                    std::memcpy(words + 0x3b4, &w.wallDelay, 4), std::memcpy(words + 0x3b8, &w.wallWindow, 4);
-                    msm2::botstate::WallWindowStep(words, f->dt);
-                    std::memcpy(&w.wallDelay, words + 0x3b4, 4), std::memcpy(&w.wallWindow, words + 0x3b8, 4);
-                    const bool waiting = w.wallDelay > 0.0f;
-                    const float open = w.wallWindow;
-                    if (!waiting && open > 0.0f && env.wallStick(w, w.wallDelay, open)) {
-                        w.reactStart = -1.0;  // stuck: the ped is the wall state's (its own kill)
-                    } else if (!waiting && !(open > 0.0f)) {
-                        w.reactStart = -1.0;
-                        webbedOpen.push_back(w.ped);  // no wall in the window: webbed in the open (the blanket's hook)
-                        if (g_oneHit) f->world->hitPed({w.ped, 100.0f, 0, 0.0f});  // OURS: webbed down is the knock-out
+            {
+                const Vec3 at = row(p->m, 3);
+                const float per = w.placed && f->dt > 0.0f ? 1.0f / f->dt : 0.0f;
+                w.vel = {(at.x - w.lastPos.x) * per, (at.y - w.lastPos.y) * per, (at.z - w.lastPos.z) * per};
+                w.lastPos = at, w.placed = true;
+            }
+            if (w.react != WebTarget::React::kNone) {
+                // BehaviorBotReactGraph's update for the web impact's reaction, MSM2's: the head's countdown of the wall words (0x4a84d0, ported WallWindowStep),
+                // then the kind's update 0x4bfa40 (ported ReactKindUpdate): the pending reaction, else the wall check from where the knock-back has the ped, on
+                // every update. The first update after the effect's frame is the one that starts the reaction: MSM2's countdown ran there on the words before
+                // the reaction's setup, so the new window loses nothing on it.
+                // The host's answers in the update, each a STAND-IN: the reaction's start is the bot host's, a frame earlier (MeleeGuests::webImpact at the
+                // effect); a later reaction of the bot (a hit of the hero's) is not seen here as a pending one; the bot's BotStateHitReactGame is not asked
+                // (the bot host ends its reaction itself: 0x843c90, 0x4b2b00 and the reaction's end vf13 do nothing here); no plummet rescue 0x4bd070, no second
+                // result 0x4b6110, no 0x4b2750; the reaction's time +0x3c8 is 0 (vf17 0x4a9d10 is not asked; what sets it is not read); the hit react
+                // component stamped nothing this frame (0x4bc740: its +0x3b0, whose writer is not read).
+                struct ReactEnv final : msm2::botstate::ReactUpdateEnv {
+                    StatusEnv& s;
+                    WebTarget& w;
+                    const bool starts;
+                    bool stuck = false;
+                    alignas(8) uint8_t component[0x3b8]{};
+                    ReactEnv(StatusEnv& env, WebTarget& t) : s(env), w(t), starts(t.react == WebTarget::React::kStarting) {
+                        const double never = -1.0;
+                        std::memcpy(component + 0x3b0, &never, 8);
                     }
+                    const uint8_t* HitReactState() override { return nullptr; }
+                    bool PendingReaction() override { return starts; }
+                    bool WallCheck() override { return stuck = s.wall(w, StatusEnv::WallStep::kCheck); }
+                    bool PlummetRescue() override { return false; }
+                    bool Step4b2eb0(float) override { return false; }
+                    bool SecondResult() override { return false; }
+                    bool Step4b2750() override { return false; }
+                    bool TimedStep(float, float, float, const msm2::Vec3*) override { return false; }
+                    const uint8_t* HitReactComponent() override { return component; }
+                    double Now() override { return s.o.f->now; }
+                    const uint8_t* ActorComponent(uint32_t) override { return nullptr; }
+                    bool StampedReaction(uint32_t, const uint8_t*, float) override { return false; }
+                    bool HitReactDone(const uint8_t*) override { return false; }
+                    bool AfterHitReact() override { return false; }
+                    bool StateOver() override { return false; }
+                    void End(bool) override {}
+                } react(env, w);
+                alignas(8) uint8_t behavior[0x4a0] = {};
+                if (!react.starts) {
+                    env.wall(w, StatusEnv::WallStep::kRead);  // the probes the last frame issued
+                    std::memcpy(behavior + 0x3b4, &w.wallDelay, 4), std::memcpy(behavior + 0x3b8, &w.wallWindow, 4);
+                    msm2::botstate::WallWindowStep(behavior, f->dt);
+                    std::memcpy(&w.wallDelay, behavior + 0x3b4, 4), std::memcpy(&w.wallWindow, behavior + 0x3b8, 4);
+                }
+                msm2::botstate::ReactKindUpdate(behavior, react);
+                if (react.stuck) {
+                    w.react = WebTarget::React::kNone;  // stuck: the ped is the wall state's (its own kill)
+                } else if (react.starts) {
+                    w.react = WebTarget::React::kRunning;
+                    env.wall(w, StatusEnv::WallStep::kIssue);  // the setup's seed by distance, from where the ped is now
+                } else if (!(w.wallDelay > 0.0f) && !(w.wallWindow > 0.0f)) {
+                    w.react = WebTarget::React::kNone;
+                    webbedOpen.push_back(w.ped);  // no wall in the window: webbed in the open (the blanket's hook)
+                    if (g_oneHit) f->world->hitPed({w.ped, 100.0f, 0, 0.0f});  // OURS: webbed down is the knock-out
+                } else {
+                    env.wall(w, StatusEnv::WallStep::kIssue);  // nothing seeded this frame: the default seed, the ped's own motion over the look-ahead
                 }
             }
             const float left = float(w.effectEnd - f->now);
@@ -1443,7 +1656,7 @@ void HostWebShooter::reset() {
     m.tmWords = {};
     m.proc = {};
     m.local = {};
-    m.active = m.requested = m.firing = false;
+    m.active = m.requested = m.firing = false, m.entities.clear();
     m.airRequested = m.airAllowed = m.airActive = false;
     m.resetHeroTime();
     m.chargeCount = 0;
@@ -1543,7 +1756,7 @@ void HostWebShooter::exit(const WebShooterFrame& f) {
 
 void HostWebShooter::drop() {
     Impl& m = *m_;
-    m.active = m.requested = m.firing = false;
+    m.active = m.requested = m.firing = false, m.entities.clear();
     m.airRequested = m.airAllowed = m.airActive = false;
     m.resetHeroTime();
     m.resetWeapon();
@@ -1572,6 +1785,23 @@ void HostWebShooter::heroTimeScaleMatch(float heroDt, float global) {
     m.actorScale = m.actorRequested;
 }
 
+std::string fireAnimStatus(const ag::Graph& graph) {
+    struct Hand {
+        int layer;
+        uint32_t cls;
+        char tag;
+    };
+    std::string out;
+    for (const Hand& h : {Hand{3, 0x10dfef3d, 'L'}, Hand{4, 0x7da387ea, 'R'}})
+        for (const ag::Instance* in : graph.Layer(h.layer)) {
+            if (in->cls->hash() != h.cls) continue;
+            char one[24];
+            std::snprintf(one, sizeof one, "%c%.2f@%.3f", h.tag, in->weight, in->phase);
+            out += (out.empty() ? "" : ";") + std::string(one);
+        }
+    return out.empty() ? "-" : out;
+}
+
 float HostWebShooter::heroActorScale() const { return m_->actorScale; }
 
 void HostWebShooter::shots(const WebShooterFrame& f) {
@@ -1581,9 +1811,15 @@ void HostWebShooter::shots(const WebShooterFrame& f) {
     // The weapon states' frame comes after the hero's transitions (dev/webshot-5: a frame's hero state changes, then the triggers' read, then the weapon state's):
     // the poll and the Firing request, then the Firing state's shot.
     m.pollFrame();
-    if (m.firing) {  // the batch 0x146eff0's update (its two animation calls 0x14702a0 / 0x1470990 are not ported)
+    if (m.firing) {  // the batch 0x146eff0: the update 0x1470ff0, the base animation 0x14702a0 and the animations' weights 0x1470990, on the hero actor's dt
         Impl::FiringEnvImpl fe(m);
         wp::FiringUpdate(m.firingState, m.mgr, fe);
+        if (m.firing) {
+            Impl::AnimEnv ae(m);
+            const uint8_t debug[3]{};  // the three bytes at 0xb263aa1 (a debug switch)
+            wp::FiringBaseAnim(m.firingState, m.mgr, debug, ae);
+            wp::FiringWeights(m.firingState, m.mgr, f.dt, ae);
+        }
     }
     m.statusFrame();
     m.flying.clear();

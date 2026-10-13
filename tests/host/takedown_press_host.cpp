@@ -201,7 +201,7 @@ void Start(const char* const* argv) {
 struct PairResult {
     bool threw = false, joined = false;
     int frames = 0;
-    float duration = 0, start = 0, closest = 0, maxStep = 0, maxHeroStep = 0, endDistance = 0;
+    float duration = 0, start = 0, closest = 0, maxStep = 0, maxHeroStep = 0, endDistance = 0, maxStepTime = 0, releaseTime = 0;
     bool taken = false, released = false;
     int hits = 0;
     std::vector<std::string> clips;
@@ -261,7 +261,8 @@ PairResult RunPair(const char* const* argv, uint32_t heroClass, uint32_t guestCl
         eh.attack = true;
         eh.time = c->Time();
         eh.impact = -1.0f;  // no impact event is read here: the packet's hit is the state's
-        eh.release = -1.0f;
+        const auto rel = swing.heroGraph().FirstEvent(*c, 0xf31c709e);  // SyncedAnimReleaseEvent, as HostMeleeSynced gives it
+        eh.release = rel ? rel->time : -1.0f;
         eh.guestClass = guestClass;
         eh.guests = {ped};
         eh.world = hero;
@@ -274,6 +275,7 @@ PairResult RunPair(const char* const* argv, uint32_t heroClass, uint32_t guestCl
         r.joined |= mgr.joined(0);
         r.closest = std::min(r.closest, Dist(hero, w.ped[ped].m));
         if (r.joined) {
+            if (Dist(w.ped[ped].m, prevPed) > r.maxStep) r.maxStepTime = c->Time(), r.releaseTime = eh.release;
             r.maxStep = std::max(r.maxStep, Dist(w.ped[ped].m, prevPed));
             r.maxHeroStep = std::max(r.maxHeroStep, std::sqrt(disp.x * disp.x + disp.z * disp.z));
         }
@@ -332,11 +334,12 @@ void RunTakedown(const char* const* argv, int seed) {
     Check(std::fabs(float(m.frames) * kDt - m.duration) < 0.1f && m.duration > 2.5f && m.duration < 5.0f,
           "(move) the hero clip plays through its length (2.5 .. 5 s: 89 .. 136 frames at 30 per second)");
     Check(Played(m, "react_stealth_kill_v" + std::to_string(variant)), "(move) the ped played React_Stealth_Kill_v" + std::to_string(variant));
-    // NOT asserted: v3 (the takedown throw) and v4 show the ped's placed transform stepping 3.2 m / 1.2 m in one frame late in the move with the hero standing
-    // still. It is the guest clip's own root: the manager's guest locator (part[1].locator2) jumps by that much between two clip times (v3: 2.400 -> 2.417 s),
-    // and the manager places the ped where the clip's root is, as MSM2's does. Whether the pose hides the jump is for the live sheet to show.
-    std::printf("      largest per-frame step once joined: ped %.3f m, hero %.3f m\n", m.maxStep, m.maxHeroStep);
+    std::printf("      largest per-frame step once joined: ped %.3f m at %.3f s of the hero's clip (its release event: %.3f s), hero %.3f m\n", m.maxStep, m.maxStepTime,
+                m.releaseTime, m.maxHeroStep);
     Check(m.maxHeroStep < 0.3f, "(move) the hero moves without a jump (under 0.3 m a frame)");
+    // The user, 2026-10-13: "the ped just teleports once the takedown is done". At the hero clip's SyncedAnimReleaseEvent the manager lets the guest go; its
+    // guest locator jumps there (3.2 m in v3, 1.2 m in v4) and the released guest must not follow it.
+    Check(m.maxStep < 0.3f, "(move) the ped moves without a jump, through the release too (under 0.3 m a frame)");
     Check(m.endDistance < 3.0f, "(move) the pair ends within 3 m (v2 is a distance move: the hero stays 2 m off)");
     // The kill itself is the start packet's (kKill, checked above), which HostMeleeSynced hands to World::hitPed at the clip's impact: the ped is doomed
     // (GtaWorld::doomed_) and the bot host gives it back to GTA, dead, when its reaction ends.

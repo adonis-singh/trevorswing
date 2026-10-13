@@ -1,14 +1,16 @@
 // Camera2::CombatCameraMover (vtable 0x5380020, ClassInfo 0xae73370, 0x1130 bytes: a FollowCameraMover with its own words from +0x3d8), the mover that
 // frames MSM2's fights on the camera manager's second camera actor (docs/re/combat-camera.md). The functions work on the mover's image by offset, as the
 // hit effects port does on its component; what a function reads outside the mover comes in a struct. Ported so far: the distance step, the zoom entry pick,
-// vf20, the framing push, the solve vf23, vf13's three steps (the framing targets, the pivot, the collision source), the frame points, the zoom-to-fit
-// rules' frame (its conditions and actions are still the caller's).
+// vf20, the framing push, the solve vf23, vf13's three steps (the framing targets with the main target's place, the pivot, the collision source), the
+// frame points, the zoom-to-fit rules with their conditions and actions, the source list's filler, the frame batch. Not here: FollowCameraMover's own
+// FrameA / FrameB on this image, the enter and the reset.
 #pragma once
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
 
+#include "msm2/landing_predictor.h"
 #include "msm2/math.h"
 
 namespace msm2::combatcam {
@@ -208,7 +210,9 @@ constexpr size_t kSourceFrame = 0xa00,    // u32: the frame number (0xc10e6f4) t
                  kTargetActor = 0xcc8,    // u32: the main target's actor handle bits (BoomMix reads it)
                  kTargets = 0x580,        // 32 of 0x24 bytes: +0 the component's +0x1c, +4 the source's +4, +8 the actor's handle bits, +0xc Vec3
                                           // position, +0x18 the pitch to it in the mover's basis, +0x1c the source's +0xc, +0x20 its +0x10, +0x21 main
-                 kTargetHold = 0xf80;     // u32: cleared when there is no main target (0x9952d0's word)
+                 kTargetHold = 0xf80,     // u32: the handle bits of the flung main target the landing predictor runs for (TargetPlace); cleared
+                                          // when there is no main target
+                 kLanding = 0xcd8;        // predict::TrajectoryResult (0x2a8 bytes, to +0xf80): the flung main target's landing (TargetPlace)
 
 // Camera2::CombatCameraFramingTarget (ClassInfo 0xae71e80), the component a framed actor carries: the words 0x9975b0 touches. One is added to an
 // actor without (0x28a42c0 with a CombatCameraFramingTargetPrius of defaults).
@@ -237,9 +241,43 @@ struct TrackIn {
   float maxDistance = 0;    // CombatCameraConfig +0xbc
   float entryMaxDistance = 0, entryMaxVertical = 0;  // the zoom entry's MaxEnemyDistWorthFitting +0x1c, MaxEnemyVerticalDist +0x20
 };
+// ---- the main target's place (0x9952d0) -------------------------------------------------------------------------------------------------------
+// What 0x9952d0 reads of the main target's actor. The three states are asked of the actor's StaticStateMachine (component 0xc247f40) by class:
+// 0x3675a90(machine, class, 0) is the state of layer 0 ([machine +0x78] while the byte +0x70 is set) when it is of that class or derives from it.
+struct PlaceIn {
+  Vec3 position{};         // 0x378800(actor): its node's +0x30
+  uint32_t id = 0;         // ((u16 [actor +8] & 0x7ff) << 20) | ([actor +0xc] & 0xfffff)
+  bool states = false;     // the actor has a StaticStateMachine
+  bool flung = false;      // its state is a BotStateFlung (class 0x3f5600)
+  Vec3 flungVelocity{};    // the state's +0xc0 (0x8333d0)
+  float flungGravity = 0;  // its +0xcc (0x833130); its size is taken
+  bool body = false;       // the actor has a MoverStandard (component 0xc22b320); asked only while flung
+  Vec3 bodyUp{};           // its +0x104
+  Vec3 bodyPoint{};        // its +0x190: the arc starts where the actor's place meets the plane through this point across bodyUp
+  float bodyRadius = 0;    // its +0x78: the arc's sweep radius
+  bool knockUp = false;    // its state is a BotStateKnockUp (class 0x3f5ba0)
+  Vec3 knockVelocity{};    // the state's +0x13c (0x848400 adds knockRise to its y)
+  float knockRise = 0;     // its +0x138
+  float knockGravity = 0;  // its +0x160 (0x8483f0); its size is taken
+  bool yank = false;       // its state is a BotStateWebYank (class 0x3f68c0; 0x8a3230 of it is always true)
+  Vec3 yankPlace{};        // the state's +0x314
+  Vec3 hero{};             // the fourth argument: 0x378800 of the camera node's actor
+};
+// 0x9952d0(mover, out, actor, &hero): where the camera frames the main target. His place, but:
+// - flung (BotStateFlung): where he will land. The landing predictor at +0xcd8 (predict::PredictTrajectory: reset whole when the word +0xf80 is
+//   another actor's) casts his arc from the body point's level under gravity for 1 s, swept with his radius, no steep-hit ray (flags 6). With a
+//   hit the place is the arc's landing point lowered by the body point's height over his place, taken back along the arc to where that height
+//   along the landing normal is the radius. Without a hit (the casts answer a frame late) it is his place plus his level velocity for 1 s, on
+//   the first call for this actor his place. Then +0xf80 is the actor's handle bits.
+// - knocked up (BotStateKnockUp): his place after the rise's time to its top, at most 0.35 s (velocity x t - |gravity| t^2 / 2 in y; nothing
+//   while he falls); the offset's part toward the hero is at most the distance to the hero (the whole offset is scaled).
+// - yanked (BotStateWebYank): the state's place +0x314.
+// A later state's answer replaces an earlier one's. `env` is the predictor's world for the actor (its MoverStandard's clamp, the casts).
+Vec3 TargetPlace(uint8_t* mover, const PlaceIn& in, predict::PredictEnv& env);
+
 struct TrackWorld {
   virtual ~TrackWorld() = default;
-  // A source's place: 0x378800(its actor), or for the main target 0x9952d0(mover, _, actor, &hero) (not ported; it reads and writes +0xf80).
+  // A source's place: 0x378800(its actor), or for the main target 0x9952d0(mover, _, actor, &hero) (TargetPlace; it reads and writes +0xcd8 .. +0xf83).
   virtual Vec3 Position(uint8_t* mover, uint32_t source, bool main, const Vec3& hero) = 0;
   virtual FramingTarget& Target(uint32_t source) = 0;  // the component at the source's handle, else the one added to its actor
   virtual uint32_t ActorId(uint32_t source) = 0;       // ((u16 [actor +8] & 0x7ff) << 20) | ([actor +0xc] & 0xfffff)
@@ -332,6 +370,36 @@ void FramePointsOf(uint8_t* mover, const Vec3& at, float weight, bool single, co
 // 0x997470(mover, actor, joints) (the enter, the job 0x991370 and 0x997170): the frame points cleared and set from the actor at weight 1; single
 // while the distance is below 4 or the actor has no component 0xb244ea0.
 void FramePoints(uint8_t* mover, const PointsIn& in);
+
+// ---- the frame (the batch function 0x9914d0 with LookCameraMover's 0x3344100) -------------------------------------------------------------------
+// ClassInfo 0xae73370 +0x10: 0x9914d0(movers, count, dt), for every mover whose byte +0x25 has bit 0 set and bit 1 clear. It runs between the
+// frame points' batch (+0x00 0x991370) with the source list's filler, and the zoom-to-fit rules' batch (+0x20 0x9912d0).
+constexpr size_t kFrameNumber = 0x268,  // u32: the frame number of the last 0x3344100 without a camera or off the active camera (FrameA writes it too)
+                 kAltClock = 0x270,     // u8: the frame's number and time are 0xc10e708 / 0xc10e700
+                 kTurned = 0x106c;      // Vec3: turned every frame by the node's vf20 rotation
+struct FrameIn {
+  bool active = false;      // 0x3361940(the mover's actor handle (0x29ba730), 1): the byte +0x1080 (the source list's filler runs)
+  bool node = false;        // 0x3346a20(mover) is not null
+  Quat turn{};              // the node's vf20 (+0xa0)
+  float boomOffset = 0, sideOffset = 0;  // the blender's (handle +0x1008) blended BoomMod (+0x1c8): +0x28 OffsetDist, +0x44 DynamicFramingOffset
+  float boomExtra = 0, sideHold = 0;     // its second context's BoomMod (0x9c9c40(blender, 0): +0x4e8): +0x28, +0x44
+  bool camera = false;      // the camera component (handle +0x48) exists
+  uint32_t frame = 0, frameAlt = 0;                     // 0xc10e6f4, 0xc10e708
+  double frameTime = 0, timeScale = 0, frameTimeAlt = 0;  // 0xc10e6e8, 0xc10e6a0, 0xc10e700
+  float scale = 0;          // the mover's vf28 (0x99a0b0: 0x2daf300(0x9f97420, 1))
+};
+struct FrameWorld {
+  virtual ~FrameWorld() = default;
+  virtual void FrameA(float dt) = 0;  // vf13 0x9907f0: FollowCameraMover's 0x9999c0, then PickZoomEntry, TrackTargets, PivotTrack, CollisionSourceStep
+  virtual void FrameB(float dt) = 0;  // vf14 0x990860 = FollowCameraMover's 0x999a50(mover, dt, 1): the stick's step, then the solve vf23 with collide
+};
+// One mover of 0x9914d0: the byte +0x1080, +0x106c turned, the four BoomMod words +0x1058 .. +0x1064, then 0x3344100: without a camera or off the
+// active camera the frame number to +0x268 and no more; else FrameA and FrameB (unless +0x268 is this frame's) with dt = the frame time over the
+// time scale (0 while that is not above 0; the alternate frame time while +0x270) times vf28, the stick words +0x37c .. +0x387 cleared, the
+// byte +0x2fc cleared once +0x298 is under 0.0001 and both +0x2d4 and +0x2d8 are within 0.001, +0x281 and +0x2fd cleared. The batch's dt
+// argument only reaches the three components it updates after, while +0x1080 is set (the caller's: 0x9d7190 of +0xff8, 0x9a7540 of +0xff0,
+// 0x9c2850 of +0xff4, the first and last with dt x the mover's +0x18).
+void FrameBatch(uint8_t* mover, const FrameIn& in, FrameWorld& world);
 
 // ---- the zoom-to-fit rules (0x998350) ---------------------------------------------------------------------------------------------------------
 // The mover's ClassInfo 0xae73370 has three batch functions beside the vtable; +0x20 0x9912d0(movers, count) calls 0x998350 for every mover whose

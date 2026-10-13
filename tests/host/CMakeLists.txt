@@ -83,6 +83,12 @@ if(NOT CMAKE_CROSSCOMPILING)
   target_link_libraries(webshooter_host PRIVATE tse_traversal)
   add_test(NAME webshooter_host COMMAND webshooter_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
                                         ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
+  # The fire animation of the RB web shooter on the hero graph (HeroWeaponStateFiring's requests, the layers 3 / 4, the hand's motion).
+  add_executable(webfire_anim_host webfire_anim_host.cpp ${MSM2HOST}/enemy.cpp)
+  target_include_directories(webfire_anim_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
+  target_link_libraries(webfire_anim_host PRIVATE tse_traversal)
+  add_test(NAME webfire_anim_host COMMAND webfire_anim_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
+                                          ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   # X in the air with a ped in reach through the whole traversal on the same rig: what the air melee does into a target.
   add_executable(air_melee_ped_host air_melee_ped_host.cpp ${MSM2HOST}/enemy.cpp)
   target_include_directories(air_melee_ped_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
@@ -382,6 +388,22 @@ add_test(NAME finisher_camera_host COMMAND finisher_camera_host ${TS_RECORDINGS_
 # Replay of the hero camera manager's selection 0x1065590 (port/camera/combat_selection.cpp, docs/re/combat-camera.md section 7) on every cm_select call of
 # dev/camera-5 (the take in which the combat camera is switched off for good) and of the fight takes. Needs the install and the takes.
 add_executable(combat_selection_replay combat_selection_replay.cpp)
-target_include_directories(combat_selection_replay PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/tests/common)
+target_include_directories(combat_selection_replay PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/tests/common ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(combat_selection_replay PRIVATE msm2port tsrec)
 add_test(NAME combat_selection_replay COMMAND combat_selection_replay ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2 dev/camera-5 dev/camera-2 dev/camera-3 dev/camera-4 dev/camera-6 dev/camera-7 dev/camera-8 dev/hitfx-6)
+# The combat mover's start (port/camera/combat_enter.cpp, docs/re/combat-camera.md section 7d) against the takes' ccm_enter images: the built mover, the
+# words the enter leaves, the frame matrix, the write set. Needs the takes.
+add_executable(combat_enter_replay combat_enter_replay.cpp)
+target_include_directories(combat_enter_replay PRIVATE ${CMAKE_SOURCE_DIR}/tests/common)
+target_link_libraries(combat_enter_replay PRIVATE msm2port tsrec)
+add_test(NAME combat_enter_replay COMMAND combat_enter_replay ${TS_RECORDINGS_DIR} dev/camera-5 dev/camera-2 dev/camera-3 dev/camera-4 dev/camera-6 dev/camera-7 dev/camera-8 dev/camera-9 dev/selection-1)
+# MSM2's combat camera hosted (gta/plugin/src/msm2host/combat_camera_host.h) through the whole traversal over a floor with two peds: the request and
+# its 2.0 s blend, the camera's steps against the follow camera's own in the same script, the fighters inside the frustum, the 4 s it is kept after
+# the last enemy and the 0.75 s back (needs the game files).
+if(NOT CMAKE_CROSSCOMPILING)
+  add_executable(combat_camera_host combat_camera_host.cpp ${MSM2HOST}/enemy.cpp)
+  target_include_directories(combat_camera_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
+  target_link_libraries(combat_camera_host PRIVATE tse_traversal)
+  add_test(NAME combat_camera_host COMMAND combat_camera_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
+           ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
+endif()

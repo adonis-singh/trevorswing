@@ -67,14 +67,41 @@ hook ccm_tattack f271a0
   callers 9975b0-997d31
   pre  comp   rcx 0xa0
   post regs
-# 0x9952d0(mover, out, actor r8, &hero r9): the main target's place (not ported: 432 instructions; it reads and writes the mover's +0xf80).
+# 0x9952d0(mover, out, actor r8, &hero r9): the main target's place (TargetPlace; it reads and writes the mover's +0xcd8 .. +0xf83).
+# Round seventeen, NOT yet loaded in a game: `actor` (the handle bits +8 / +0xc, the component word +0x88) and `node` (its place +0x30).
 hook ccm_tmain 9952d0
   callers 9975b0-997d31
   pre  regs
   pre  self   rcx 0x1130
   pre  hero   r9 12
+  pre  actor  r8 0x100
+  pre  node   [r8] 0x40
   post self   @rcx 0x1130
   post out    rax 12
+# Round seventeen, NOT yet loaded in a game: what 0x9952d0 reads of the target. 0x3675a90(machine rcx, class rdx, layer 0) is the state lookup,
+# three calls for a target with a StaticStateMachine (the classes: img+0xad6f470 BotStateFlung, img+0xad6f670 BotStateKnockUp, img+0xad6fa70
+# BotStateWebYank); `state` is the machine's state of layer 0 whatever its class (the dump fails without one): Flung's velocity +0xc0 and gravity
+# +0xcc, KnockUp's +0x138 .. +0x160, WebYank's place +0x314; the answer is rax. 0x3675a90 begins `mov [rsp+8], rbx` / `push rdi` / `sub rsp, 0x20`.
+# It is the state machines' own lookup: if the frame rate falls with it, drop it first (the replay then has the flung case only, from ccm_tm_pred).
+hook ccm_tm_state 3675a90
+  callers 9952d0-995af6
+  pre  regs
+  pre  machine rcx 0x80
+  pre  state  [rcx+0x78] 0x320
+  post regs
+# 0x1455380(actor, the predictor's block rdx = mover +0xcd8, &start r8, &velocity r9, accel [rsp+0x20], 1.0, radius [rsp+0x30], null, 0.0, 6): the
+# landing predictor as 0x9952d0 calls it for a flung target; r13 is the BotStateFlung and r15 the target's MoverStandard there (`body`: the radius
+# +0x78, the up +0x104, the point +0x190; `clamp`: +0x380 .. +0x463, the predictor's own reads). The block before and after is in ccm_tmain's
+# images. The predictor's callees (the casts' answers) are in combat_camera_predict.spec.
+hook ccm_tm_pred 1455380
+  callers 9952d0-995af6
+  pre  regs
+  pre  stk    rsp+0x20 0x30
+  pre  start  r8 12
+  pre  vel    r9 12
+  pre  body   r15 0x1a0
+  pre  clamp  r15+0x380 0xe4
+  post regs
 # ccm_tpos (0x378800 as 0x9975b0 calls it: the hero's and every source's place, about 29 calls a frame) was here for dev/camera-7, whose replay
 # of 0x9975b0 it made whole; dropped in round fourteen (0x378800 is called from everywhere and the take's frame rate dipped). Without it a take's
 # 0x9975b0 is replayed with searched places, as dev/camera-4 .. 6.

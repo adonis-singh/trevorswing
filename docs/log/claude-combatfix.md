@@ -889,3 +889,529 @@ Cherry-picked on main 0124c5bce in data/worktrees/claude-phase1; whole tree buil
   claude-yankport round twenty-five); the hero drifts back about 0.5 m after an air hit (MSM2: under 0.05 m).
 - Next: the communicator on both sides (with yankport), the air melee's function replay on the ma_* dumps, HeroStateJumpOffTarget,
   BotStateWallFlop.
+
+## Round six (2026-10-13): the knock up's communicator on the host, both ends (item 1); the air combo's shape read in the take, vf56's synced branch replayed, AirCombatMotion NOT ported (item 2); HeroStateJumpOffTarget and BotStateWallFlop NOT started
+
+No game was started. Marks: [exe] read in the disassembly, [run] run here, [take] read in a take, [inferred]. Rebased on main 28dec00af (BotStateKnockUp's host).
+Wall-clock: reading the two logs and the code 25 min, the setters' port and oracle 10 min, the host wiring 20 min, the take's rows and the test 35 min, the
+mutants 15 min (detached units claude-combatfix-mut1 / -mut3).
+
+### 1. The communicator's three setters, ported [exe, run]
+port/bot/knock_up_comm.cpp, msm2/bot_knockup_comm.h (new files; nothing of claude-yankport's knock_up.cpp changed).
+| function | RVA | oracle |
+|---|---|---|
+| KnockUpCommArrival | 0x848f50 | bot_knockupcomm_oracle: **1,000,000 cases, 3,000,000 checks, 0 mismatches** (first run) |
+| KnockUpCommReached | 0x848f20 | same |
+| KnockUpCommRelease | 0x848ef0 | same |
+Each on a random 0x90-byte component (the state of every value, 0 .. 5 often; the value's flag bits 0 and 2), a random hero handle, time (NaN and 0 among
+them) and clocks written to the exe's .data 0xc10e6e0 / 0xc10e6f8; 0x3676910 runs in the exe; every byte compared. Counts: the arrival taken 426,848 times,
+refused 573,152 (a state above 2); the reached call changing the state 857,716 times. Not covered: 0x3676910's clocks of flag bits 1 and 3 (as
+bot_knockup_oracle). **Mutants** (in the port, each alone, 1,000,000 cases; mismatches of 3,000,000 checks): **12 made, 12 caught**: arrival also at state 3:
+142,284; only below 2: 142,148; the state compared signed: 74,718; without the hero: 426,848; its time not written: 426,848; reached keeps the time:
+1,000,000; reached state 2: 1,000,000; release time -1e29: 1,000,000; release state 0: 1,000,000; the value before always kept: 424,713; flag bit 0 not set:
+1,212,267; the set's time not written: 2,426,848. One in the test's env (clock B ignored): 970,536. **No replay**: the three functions are hooked in no
+take (their effect is in the take's bot heights, below).
+
+### 2. The call sites, each: ported or not [exe]
+| setter | caller | where | on the host |
+|---|---|---|---|
+| 0x848f50 | 0x124173a | HeroStateJumpToAirTarget's message 0x1241650: ported (`JumpToAirTargetProcEnv::CommunicatorArrival`); finds or adds the component (0x28a42c0) | `HostJumpToAirTarget::Impl::CommunicatorArrival` -> `MeleeGuests::knockUpHero(ped, Arrival, T)` |
+| 0x848ef0 | 0x1241580 | its processor OnExit: ported (`CommunicatorRelease`, unless the next state is a HeroStateMeleeAir) | -> `knockUpHero(ped, Release)` |
+| 0x848f20 | 0x12434b4 | HeroStateMeleeAir's processor OnEnter 0x1242f30: ported (`MeleeAirEnterEnv::TargetKnockUp`, the first target; finds or adds) | air.cpp `MeleeAirEnterHost::TargetKnockUp` -> `knockUpHero(ped, Reached)` |
+| 0x848ef0 | 0x1243b4d | HeroStateMeleeAir's processor OnExit 0x12439e0: **not ported** (every target of +0x49c that has the component) | the host's own lines of that exit: air.cpp `MeleeAirReleaseTargets`, called where the host runs that exit and at the air melee's exit into the fall |
+| 0x848ef0 | 0x1244e10 | HeroStateMeleeAirLocal's OnExit vf13 0x1244da0: **not ported** (its first target +0x3ac, found only) | not called separately: the processor's loop above releases the same target |
+| 0x848f20 / 0x848ef0 | 0x1225f12 / 0x12250bb | 0x1225670 / 0x1225050: **another class, not identified, not ported** (an object of 0x2637 bytes or more with a list of communicators at +0x1e0; it adds the component and writes its +0x7c = 0x82f5c141) | not hosted |
+The component's life is BotStateKnockUp's OnExit 0x848ff0 [exe, read]: it stays (its +0x60 value 2, its point cleared) only when the next state is a
+BotStateKnockUp, the next params exist, **the component's +0x7c is not 0** and equals the next params' +0x3c, and its state is not 4; else it is removed.
+Neither the bot's OnEnter nor the three hero call sites above write +0x7c (only 0x1225670 does), so for the jump and the air melee the component always
+goes with the knock up. The host does that: the image is the knock up's (`Bot::KnockUp::comm`, new with every entry); a component the hero adds to a bot
+that is in no knock up (`Bot::heroComm`) is found by the next entry (`KnockUpState::AddCommunicator`).
+
+### 3. Hosted [run]
+- `MeleeGuests::knockUpHero(ped, KnockUpCall, time)` and `knockUpPoint(ped, &active, &point)` (traversal.h): the one interface; `HostEnemies` runs the
+  ported setters on the bot's image and gives the component's +0x5c / +0x6c. The bot's reads are the ported knock up's own (nothing of the state's env
+  changed but `AddCommunicator`).
+- `HostJumpToAirTarget`: the point is the component's (the port's 0x1242c70 reads +0x6c, where the bot will be at the top of its rise: round five's
+  stand-in point "the ped's position raised by 1 m less its bounds centre" is deleted); the arrival time every message; the release at the exit.
+  `JumpAirFrame::guests` (ported.cpp gives its `guests_`).
+- air.cpp: `TargetKnockUp`, `MeleeAirReleaseTargets`.
+The host's answers in MSM2's place, **[ours]**:
+- **[ours]** the hero's handle in the component (+0x48) is 1 (read by nothing ported).
+- **[ours]** the frame's order: the hero's writes come before the bot's Update of the same frame (the host's order: the traversal's step, then
+  `HostEnemies::frame`). MSM2's order of the two is not read; on the rig the bot's rise is slower from the frame the jump is entered, as in the take (row 22).
+- **[ours]** a ped the bot host does not hold (no reaction running) has no components: a write to it does nothing, the jump's point falls to the ped's own
+  position (the port's branch without a component).
+- **[ours]** the bounds centre of the launched ped stays 0.88 m above its feet (HostWam, as before): in the take the term (the target's bounds centre - its
+  place - 1 m) grows from -0.083 to +0.13 m while the bot turns over in its clip (the driver's point y 4.129 -> 4.343 with the bot's top at 4.213), so
+  MSM2's hero ends 0.13 m above the bot's feet and the host's 0.12 m below them.
+- **[ours]** of HeroStateMeleeAir's processor OnExit at the exit into the fall only the targets' release runs (the host's fall keeps the processor image
+  and ran none of that exit there before either: the manager's and the move's end come with the next move or the landing, as before this round).
+- The setting of the value's clock (+0x50) is the bot host's game clock of its last frame.
+
+**Test** [run] tests/host/jump_to_air_host.cpp, **56 checks** (35 before; the two of section 4 among them). The bot host draws from seed 2927 (`PadScript::reactSeed`, new): its launcher's
+TimeToPeak is then the take's (0.507 s by the take's rise; found by a scan of 3,000 seeds). The take's rows are in the test (dev/jumptoair-1 5879 .. 6010,
+heights above the ground 1.2126: wt_upd's and nav_hero's transforms; row 0 = host frame 110, the frame after the knock up's entry on both sides).
+
+| | host | dev/jumptoair-1 |
+|---|---|---|
+| the hit to the knock up's entry | 9 frames (100 -> 109) | 9 (5870 -> 5879) |
+| the entry to the hero's jump | 22 frames (jump_to_air_target@132) | 22 (5901) |
+| rows 0 .. 21 (before the jump), largest difference | 0.0101 m | |
+| rows 22 .. 49 (the jump, to the air melee's entry), largest difference | 0.0262 m | |
+| height at frame 110 / 118 / 126 / 130 / 134 / 138 / 142 / 146 / 150 / 154 / 158 | 0.362 / 1.628 / 2.483 / 2.758 / 2.879 / 2.918 / 2.950 / 2.974 / 2.990 / 2.999 / 2.999 | 0.365 / 1.636 / 2.491 / 2.764 / 2.856 / 2.903 / 2.941 / 2.969 / 2.988 / 2.998 / 2.999 |
+| the top | 3.000 m in frame 157, the state's last | 3.000 m, rows 46 .. 47 (the jump ends at row 47) |
+| without A (the launcher alone) | the top 3.000 m in frame 139; 2.706 m at 157; bit 3 off at 161 | (no such launcher in this take) |
+| the air hits | frames 177 / 205 / 244: the ped at **2.637 / 2.579 / 3.467 m** | rows 65 / 91 / 119: the bot at 2.714 / 2.243 / 2.743 m |
+| the communicator's state | 0 before the jump, 2 in each of its frames, 4 after its exit into the fall, 3 after each air move's entry (158, 190, 223), 4 after the last one's exit (273) | not in the take (no hook on the component) |
+So **with A the ped is held up for the hero as MSM2's bot** (within 0.026 m a frame to the air melee's entry) **and is up at each of the three air hits**;
+without A the knock up is the plan's own (webthrow_host's launcher checks unchanged, 105). After the first air hit the host's ped is NOT MSM2's: it hangs
+at 2.579 m for 26 frames where the take's bot sinks 0.35 m, and the second hit's reaction lifts it 0.99 m (the take: 0.78 m): item 2.
+**Host mutants** (each alone, the test rebuilt and run): **14 made, 11 caught**: the arrival time goes nowhere (7 checks fail); no point from the
+component (6); the jump's exit does not release (3); the air melee's enter does not write (1); its exits do not release (1); its exit into the fall does
+not (1); the arrival written as a release (7); the writes never reach the knock up's image (7); the point never active (6); half the arrival time (4);
+the release for every call (1). **3 survive**: the jump's exit releases before an air melee too (on the rig the fall always comes between the jump and the
+air melee, so the release is right there); a component the hero added not found by the next knock up, and a release that adds a component (no scene has
+a hero write to a bot that is in no knock up).
+
+### Found on the way [run]
+- On the rig the hero stands 0.18 m above the floor from the launcher's first frames (melee_synced@63: y 0.137 at 64, 0.180 from 70) to the end of the
+  run, idle included (frame 340: y 0.180). jump_to_air_host's "ground" is his height in the frame before the jump for that reason (round five's test).
+  The synced move's alignment lifts him and nothing puts him back on the rig's floor. Not looked into (the melee manager's files are another worker's this
+  round); to check live: Trevor's feet after a launcher.
+
+### 4. Item 2, the air combo's shape: what the communicator changed [run], what the take shows [take], what is NOT done
+**The hero's travel after an air hit** (jump_to_air_host, the 15 frames after the first air hit, the ped alive and held up; 2 checks):
+| | host before (round five, the ped falling away) | host now | dev/jumptoair-1 (after 5944) |
+|---|---|---|---|
+| the hero, furthest forward | 0.11 m | 0.285 m | 0.09 m |
+| the hero, back from there | **0.5 m** | **0.080 m** | 0.05 m |
+| the ped ahead of him at the hit -> 15 frames later | (falling) | 0.48 -> 0.86 m | 0.45 -> 1.0 m |
+| the ped ahead of him at the second hit | | 0.80 m | 0.86 m |
+So the 0.5 m back was the falling ped's doing: the next move's synced pair found its guest a long way below and behind. With the ped held up the hero
+stays as MSM2's does. What still differs: 0.2 m more forward in the frames right after the hit (host frames 178 .. 184), not looked into.
+Host mutants on these two checks: the arrival time goes nowhere: 13 checks fail (7 before the two were added); the writes never reach the knock up's
+image: 15.
+**Round two's "the manager's anchor falls back (1, 2) -> (1, 1) -> (0, 0)" is MSM2's own** [take: sam_solve's manager dumps, +0xbb4 kind / +0xbb8 mode]:
+dev/jumptoair-1 has kind 1 mode 2 from the air move's entry (5929), kind 1 mode 1 at 5946 (two frames after the hit), **kind 0 mode 0 from 5947 to the
+next move's entry (5955)**, then 1 / 2 again. With 0 / 0 the solved anchor is the hero's own place (its translation at frame N is the hero's position of
+frame N + 1, x and z to the millimetre), so nothing pulls him anywhere: his travel is his clip's. Nothing to fix there.
+**vf56 by frame in the take** [take: ma_vf56 / ma_motion / ma_space / ma_aligned, dev/jumptoair-1 5929 .. 5959]: the driver's +0x480 is 0x64 from the
+entry (bit 2: the synced damage application's branch): 0x12462d0's input is the two speed records' travel plus the manager's motion (5929: the manager
+(-0.001, -0.004, 0.011), the input (-0.010, -0.013, 0.200): the horizontal record's approach, 0.2 m a frame at first, 0.03 m at the hit); 0x12462d0
+returns its input in every frame (no push); 0x36a1040 answers 0. The hit (0x1246980 at 5944) sets bit 0 (0x65) and clears the records: from 5946 vf56's
+answer is the manager's motion alone, bit for bit ((-0.003, -0.050, 0.096), then z 0.048, 0.038, 0.026, 0.015, 0.001, -0.002, -0.006, -0.006; y about
+-0.055 a frame), and 0x36a1040 answers 1 from 5947. 5945 (5971 .. 5972, 5999): the hit pause, vf56 zero, no manager call. The next move's entry (5955)
+has 0xe4.
+**The bot is carried along with the hero's approach** [take]: 5929 .. 5938 the bot moves 1.45 m along the hero's travel, keeping 0.725 m flat from him to
+the millimetre, in its knock up (+0x10c 8 throughout); from 5939 he closes in to 0.45 m. The knock up's own travel is 0.025 m a frame. What moves the bot
+there is not found ([inferred]: the two character controllers pushing apart; the move's processor ignores its targets only with +0x4e4 bit 0). On the host
+nothing carries the ped: the hero flies in to it (0.47 m at the hit).
+**The function replay, vf56's synced branch only** [run] tests/state/melee_air_replay.cpp, ctest `state_melee_air_replay`, on dev/jumptoair-1: **162
+frames of vf56 with +0x480 bit 2 and a manager, 488 checks, 0 mismatches**: 154 frames give the take's answer bit for bit with the manager's motion
+unscaled (the frames before the hits too: no frame of the take needs the manager's rate), 8 are the hit pause (zero). READ per frame: the driver's
+0x488 bytes before, dt (the stack dump's +0x18), the magnitude (xmm3), the manager's motion (ma_motion's post of that frame; a hook's calls are
+numbered by themselves, so the pairing is by the frame). Compared: the answer, the driver's tail after (+0x3a0 .. +0x488) and the vertical velocity
++0x25c. Also checked: 0x12462d0 returns its input in every call of the take (308). **Not replayed**: 153 vf56 frames of moves without a manager (the
+last branch: the base displacement 0x12ed990 is not hooked), the snapping branch (no frame has bits 0, 2 and 3 clear with a manager), the scale by the
+manager's rate (0x36a0970, the participant's time and the clip's time are not in the take: a frame that needed it would be counted "scaled" when one
+scale explains its three components; none does), 0x1246ca0 and 0x1246980 (their dumps are in the take: not written). Replay mutants (in the port,
+each alone): 6 made, **3 caught** (the horizontal record's travel not added: 25 mismatches, after the test's "scaled" path stopped accepting a scale of
+1: it passed before; the vertical velocity not taken from the answer: 149; the vertical record's speed not kept: 11), **3 survive on this data** (the
+rate's ramp from 0 s: no frame is scaled; the synced branch only without bit 0: the third branch gives the same without a push; a hit-paused frame
+moving by the records: they are zero in the pauses, which follow a hit); round two's oracle catches the first, the other two were not run on it.
+**NOT done: the bot between two air hits.** After the first air hit the host's ped hangs level (2.579 m for 26 frames: a knock up of PeakHeight 0 with
+no AirCombatMotion) where the take's bot sinks 0.35 m with the hero, and the second hit's reaction lifts it 0.99 m (the take: 0.78 m).
+**AirCombatMotion, what it would take** [exe]: 0xfaa950 is a getter (`*out = component +0xd8; return 1`). The component's own code (0xfaa180 ..
+0xfaa960 read; it goes on past 0xfaaa00) writes +0xd8 only once, to 0, in its reset at 0xfaa211. Its functions 0xfaa600, 0xfaa960 and 0xfaaa00 are
+called by the HERO's [cache+0x228] component (0x1052b40 and 0x1053a10, each about 155 lines of disassembly with 14 calls, both holding the class info
+0xb215ce0), the one whose 0x1053150 is vf56's vertical offset, 0x10533b0 the hit's call of 0x1246980, 0x10536a0 / 0x1053560 the processor's OnEnter
+calls and 0x10537b0 its OnExit call (all answered "nothing" on the host). So the bot's height step between air hits is set from the hero's air combat
+component: one port of two components (eight hero functions 0x1052b40 .. 0x1053c10 with 53 calls, and the AirCombatMotion's 0xfaa180 .. about
+0xfaac00), not a small one. Which function writes +0xd8 is NOT found (not one of the eight by a search for the store). It needs a take with both
+hooked (below); ku_airstep has only the getter's answers.
+
+### 5. Items 3 and 4: NOT started
+HeroStateJumpOffTarget (TM +0x140 0x1108130, class 0xb2472b0): no spec and no plan written; round five's notes stand (entered at dev/jumptoair-1 8341
+and 10252 out of ground melee states, JumpDodge about 20 frames later). BotStateWallFlop: not looked at.
+
+### Shared files touched in round six
+- gta/plugin/src/msm2host/traversal.h: `MeleeGuests`, 8 lines appended after `carryAbort` (the enum, `knockUpHero`, `knockUpPoint`).
+- enemy.h: 5 lines after `carryAbort` (`knockUpHero`, `knockUpPoint`, `knockUpCommState`).
+- enemy.cpp: one include; `Bot::heroComm` (3 lines after `knockUp`); the communicator's paragraph of the comment above `KnockUpState` (7 lines for 4);
+  one line in `KnockUpState::AddCommunicator`; `KnockUpComm`, `HostEnemies::knockUpHero`, `knockUpPoint`, `knockUpCommState` (new, before
+  `HostEnemies::pause`). Nothing in the join, `startReaction`, `genericReact`, `frame()` or `BotTargetFlags`.
+- air.cpp: `MeleeAirEnterHost::TargetKnockUp` (3 lines for 1); `MeleeAirReleaseTargets` (new, above `leaveFall`); its call and the comment in
+  `leaveFall`'s MeleeAir exit; its call with 3 comment lines in `checkMeleeAir`'s fall branch. air.h, air_motion.cpp: not touched.
+- ported.cpp: `jumpAirFrameIn` (one argument). jump_to_air.h / .cpp: this branch's own files.
+- tests/host/pad_run.h: `PadScript::reactSeed`, `PadScript::bots` and their two lines in `RunPad`. port/bot/CMakeLists.txt, tests/bot/CMakeLists.txt.
+
+### A take for the lead (for the replay and the AirCombatMotion; not needed for item 1)
+The plan of dev/jumptoair-1 again (the same `harness/fight.py` steps that gave the launcher, the jump and three air hits), with
+`re/specs/enemyreact/air_melee_target.spec` + `jump_to_air_target.spec` + `knockup_env.spec` + data/scratch/claude/fight_min.spec and one new spec to be
+written for it (NOT written this round): the manager's rate 0x36a0970 (callers 0x1245250-0x1245bd1), the three communicator setters 0x848f50 / 0x848f20
+/ 0x848ef0, and the hero's [cache+0x228] component's 0x1052b40, 0x1053150, 0x10533b0, 0x1053560, 0x10536a0, 0x10537b0, 0x1053a10 with the
+AirCombatMotion's 0xfaa600, 0xfaa960, 0xfaaa00. Whether any of them is a hot hook is not known: none has been run.
+
+### The live check (not run: the lead's)
+`gta/harness/combat_check.py --peds 1 --survive --launch 0.9 --launch-jump 1.05 --launch-wait 0.15 --presses 4 --gap 0.35 --tail 4` (the line of
+round five). To see: `melee_synced`, `jump_to_air_target` 24 or 25 frames, `fall` a frame or two, then **`melee_air` for far longer than today's 32
+frames** (on the rig three moves last 115 frames: 158 .. 273), no fatal line, no hand-back. In a strip: while Trevor jumps the ped does not come down: it
+is at its top (about 3 m) when he arrives, and it is still up there, in front of him, at each air hit (today it falls away under him and the later
+presses become a swing kick onto the ped on the ground; `swing_kick` may no longer appear). Known and not MSM2's: between the hits the ped hangs level
+instead of sinking with him, and Trevor ends about 0.1 m below the ped's feet at his arrival (MSM2: 0.13 m above).
+
+### Hand-over
+Branch claude-combatfix on main 28dec00af, worktree clean, scratch cleared, nothing running. Next, in this order: (1) the live check; (2) the rest of the
+function replay of section 4 (0x1246ca0, 0x1246980, the moves without a manager); (3) the hero's
+[cache+0x228] component with the AirCombatMotion (the take above first); (4) HeroStateJumpOffTarget: spec and plan; (5) BotStateWallFlop.
+
+### Tests run on the final tree [run; tools/capped.sh, exact names, ulimit -c 0; whole tree built]
+- 37 of 37 pass: bot_knockupcomm_oracle (new), state_melee_air_replay (new), jump_to_air_host (56 checks), state_jump_to_air_target_oracle,
+  state_jump_to_air_target_replay, air_melee_ped_host, airmelee_host, into_collision_host, state_melee_air_oracle, state_melee_air_enter_oracle,
+  state_melee_synced_oracle, bot_knockup_oracle, bot_knockupnode_oracle, bot_knockup_replay_enemyreact-2 / -5 / -7 / knockupenv-2, webthrow_host,
+  enemy_host, hit_audio_host, hit_pause_host, hit_effects_host, just_frame_host, melee_manager_host, melee_land_host, takedown_press_host,
+  finisher_press_host, kick_host, webstrike_host, webshooter_host, airfire_host, swingkick_host, lockon_host, ground_host, aim_host,
+  combat_events_host, wam_picker_replay.
+- The heavy three, one at a time (CAPPED_GB=12, started at a load under 10), on the tree with the final air.cpp (after them only tests/ and docs
+  changed; port/state/melee_air.cpp was changed by the replay's mutants and put back): air_host 189 s, airdive_host 115 s, state_air_motion 134 s: pass.
+- Not run: the plugin's mingw cross build; anything in a game.
+
+## Lead review of round six (claude, 2026-10-13)
+
+Cherry-picked on main 05b6d8ba6 in data/worktrees/claude-phase1, where claude-audio-combat's rate controller had rewritten
+jump_to_air_host's air checks meanwhile: one conflict in that test, both sets of checks kept (the air moves' clocks AND the ped's
+height at each air hit); they pass together. Whole tree built; the plugin's cross build passes (gta.sh reload).
+- [run] 36 of 36 exact names: bot_knockupcomm_oracle, state_melee_air_replay, jump_to_air_host, the jump's and the knock up's oracles
+  and replays, webthrow_host, enemy_host, the press, web, melee and audio host tests, combat_camera_host, anim_rate_window_oracle.
+  The heavy three were the worker's runs (air.cpp changed): not repeated by me.
+- Lead mutant: `KnockUpCommArrival` refusing a state of 2 (`>= 2` for `> 2`): bot_knockupcomm_oracle fails; jump_to_air_host passes
+  with it (the rig's first arrival finds state 0). Restored.
+- Live (GTA, plaza), no fatal line:
+  - c6-jta-20261013-092943 (`--peds 1 --survive --launch 0.9 --launch-jump 1.05 --launch-wait 0.15 --presses 4 --gap 0.35 --tail 4`):
+    melee_synced 68, jump_to_air_target 26, fall 1, **melee_air 137** (a7-jta on main: 56; c5: 32 to 65), fall 32, jump_land_idle.
+    In an 8-a-second strip: Trevor goes up, meets the ped at the top, the two stay up together through the hits, the last one sends
+    the ped far off, Trevor lands on his feet. The follow camera still shows the empty plaza for three frames of the strip while he
+    rises (the combat camera's lane).
+  - c6-launch (a launcher alone on a survivor): as y25-launch. c6-two: dead at 1.09 and 1.87 s.
+- Known and the worker's: between air hits the host's ped hangs level where MSM2's sinks 0.35 m with the hero (the hero's
+  [cache+0x228] component and the bot's AirCombatMotion: eight functions, not ported, needs a take); 0.2 m more forward travel after
+  a hit than MSM2. "The hero stands 0.18 m above the floor from the launcher's first frames to the end of the run" on the rig: to
+  look at live (Trevor's feet after a launcher) before anything of the launcher is shown.
+- Next: the air combat component (the take's spec first), HeroStateJumpOffTarget, the 0.18 m.
+
+## Round seven, stopped early (2026-10-13): the take's spec committed and requested; the air combat component read; its port written, NOT built, NOT tested, NOT committed
+
+Stopped by the lead (the workers were cut) about an hour in. No game was started. Marks: [exe] read in the disassembly, [run] run here, [inferred].
+Nothing of the host changed; no test was run; the tree builds as main's (whole tree built once after the merge, before any edit).
+
+### State of the branch
+- `claude-combatfix` = main 0bcdf744c through a merge commit ed2284dd2 (the branch's round six commits are on main under other hashes; a rebase stops
+  on them; the merge's tree is main's, `git diff main` empty), then e9a1f529c (the spec) and this log.
+- Committed: `re/specs/enemyreact/air_combat_motion.spec` (41 hooks; `harness/msm2.py merge_specs` accepts it with air_melee_target.spec,
+  jump_to_air_target.spec, knockup_env.spec and data/scratch/claude/fight_min.spec: 81 hooks) [run: the merge only].
+- **Uncommitted work in progress, untracked in the worktree** (not in any CMakeLists, never compiled): `port/include/msm2/air_combat_motion.h`,
+  `port/state/air_combat_motion.cpp`: the component's functions below, written from the disassembly on the component's 0xf0-byte image with an env
+  (`AirCombatMotionEnv`: OwnerAlive, ActorPaused, NoDown, HasMover, MoverHeight, Remove).
+- The take dev/aircombat-1 was asked of the lead (the five specs, the twelve-step airlaunch plan); its hook counts are the lead's to add here.
+
+### What the air combat component does [exe]
+AirCombatMotion (class info 0xb215ce0, 0xf0 bytes) is a component that gives a character a height step every frame from three curves. The hero's air
+combat helper (the object at [cache+0x228]) builds 0x90 bytes of params from its config entry, adds the component to the HERO (0x1052b40: any older one
+of his is removed first, the new handle goes to helper +0x50) and, when the target has the character component 0xad6ec60, copies the hero's params to
+a new component on the TARGET (0xfaa600, flag 1: without the rate ramp). So both run the same curves from the same frame: that is what makes the two
+sink together between air hits. Each side adds its own component's step +0xd8: the hero in HeroStateMeleeAirLocal vf56 through the helper's 0x1053150,
+the bot in BotStateKnockUp's motion through the getter 0xfaa950 (the host's env answers "no AirCombatMotion" today: claude-yankport round twenty-five
+[ours] 6).
+- **A curve** (0x24 bytes: +0 acceleration, +4 its change a second, +8 the acceleration it stops at, +0xc a delay before the change starts, +0x10
+  speed, +0x14 the speed it stops at, +0x18 height covered, +0x1c time run, +0x20 in use, +0x21 held). One step (0xfaa440): once the delay is over the
+  acceleration moves by change * dt toward its stop and the MEAN of old and new is stored; the speed moves by acceleration * dt toward its stop; the
+  step is the mean of old and new speed times dt. 1e30 means no stop.
+- **The three curves** are read from config nodes by 0xfaaa00, three node types by vf1's hash: 0x7c95d2b7 (a height in a time from rest: acceleration
+  2h / t^2), 0xafaab1f0 (a height in a time to rest: acceleration -2h / t^2, speed 2h / t), 0xafb071d8 (explicit: speed, acceleration, final
+  acceleration, delay, time). In the params: curve A (+0x50) from the entry's +0x58 with flag bit 1; curve B (+0x74) from the entry's +0x68 with flag
+  bit 0, held (+0x95) with flag bit 3 until 0xfaaca0 lets it go; curve C (+0x98) from a second entry's +0x20 with flag bit 2 (and the entry's +0x19).
+- **The config entry by the combo's hit count**: the helper picks the entry with 0x1052f30 (a predicate over the config's entries) and the second
+  entry by walking the config's list (0x107d240, 0x1ee2fc0) to the first whose +0x18 is at least the helper's hit count +0x68 (or the last). The hit
+  (0x10533b0, called from HeroStateMeleeAirLocal's 0x1246980) calls the builder with flags 7 (3 when the hit's record has +0xd0 bit 0); the air melee
+  processor's OnEnter calls 0x1053560 (flags 6, or 0x16 with its byte argument: curves A and C, no B) and 0x10536a0; its OnExit and
+  HeroStateJumpOffTarget's OnExit call 0x10537b0 (helper flags and counts cleared, the component ended with 0xfaac80). [inferred] B is the hit's own
+  lift and A / C the sink that grows with the hit count: to be read in the take's acm_curve / hac_pick dumps.
+- **The frame** (0xfaacb0(comp, dt), called by the batch 0xfaa310 with dt * the actor's rate for each active component): step 0; removed when ended
+  (+0xe5) or when its owner (+0x4c, the state that asked) is gone; nothing while the actor is paused (0x342a180) or dt <= 0; step = B + A + C;
+  step = max(-|+0xc8|, step / dt) * dt (the largest fall speed: +0xc8 = max(-0xf2fd50(hero actor), the entry's +0x2c)); with the actor's 0xad6ec60
+  component answering 0x3eeea0 (its +0x124 handle alive or its kind 0xe75b715a) the step is never downward; then, outside the end phase, the rate
+  ramp by the mover's height (+0xc4 set and +0xc0 > 0): r = LinearStep(step + mover +0x6e0, +0xbc, +0xc0), r = sqrt(r), +0xdc = r,
+  step = max(r * step, step): a sink slows near the ground. The target's copy has no ramp.
+- **The end phase** (+0xcc, from the entry's +0x38 unless flag bit 4; +0xd0 hold, +0xd4 blend from the entry's +0x3c / +0x40): 0xfaac60 starts the
+  timer +0xe0 with a new owner; the update removes the component once the timer passes hold + blend; 0xfaa7b0(comp, &out, gravity, speed, dt) gives
+  the step during it (the component's own in the hold, then blended toward the ballistic (speed - |gravity| * 0.5 dt) dt, faster below 2 m of
+  height when falling). Its callers are not read (the hero's fall after the combo, most likely).
+
+### Addresses read [exe]
+| address | what |
+|---|---|
+| 0xfaa180 | the class info's getter (0xb215ce0) |
+| 0xfaa1b0 | vf0: the params to +0x48, step 0, rate 1, timer -1, the actor's 0xad6ec60 and MoverStandard (0xc22b320) handles to +0xe8 / +0xec |
+| 0xfaa310 | the system's batch: for each component with flag bit 0 and not bit 1 of +0x25: 0xfaacb0(comp, dt * its +0x18) |
+| 0xfaa380 | (comp, x): the rate +0xdc by the mover's height for x; returns max(rate * x, x). Callers not read |
+| 0xfaa420 | a ramp cleared (0, -1, 0) |
+| 0xfaa440 | one curve's step |
+| 0xfaa530 | the constructor |
+| 0xfaa600 | (hero actor, target actor, flags): the target's old component removed, the hero's params copied to a new one on the target |
+| 0xfaa7b0 | the end phase's step; 0xfaa920: what is left of its hold |
+| 0xfaa950 | the step's getter (knockup_env.spec's ku_airstep) |
+| 0xfaa960 | a ramp from its node (0xd47b6d68 none; 0x52e7b3dd: node +0xc, +8) |
+| 0xfaaa00 | a curve from its node (0xfaab60 / 0xfaabb0 / 0xfaac00 are the three types' bodies alone) |
+| 0xfaac60 / 0xfaac80 / 0xfaaca0 | the end phase started / ended (removed without an end phase) / curve B's hold off |
+| 0xfaacb0 | the update |
+| 0x1052b40 | the helper's builder (helper, entry, entry2, target, owner, flags): read in full (above); only with helper +0x78 > 0 |
+| 0x1053a10 | the second builder (helper, edx, r8d, r9d): its first 20 lines only |
+| 0x1053150 | (helper, &out): out 0; with the hero's component, its step |
+| 0x10533b0 | the hit: helper +0x5c / +0x60 / +0x64 and flag bits 0 and 2 (0x1053210), the picks, then 0x1052b40 |
+| 0x1053560 / 0x10536a0 | the processor's OnEnter calls (0x10536a0 counts +0x7c when the target handle is 0 and ends in 0x1053dd0) |
+| 0x10537b0 | the exit: flags bits 0 and 2 off, +0x64 / +0x5c 0, 0xfaac80 on the component, +0x68 / +0x7c 0 unless the mover's +0x6dc is negative |
+| 0x1053990 | with flag bit 0: 0xfaaca0 on the hero's component and on the target's (+0x64) |
+| 0x3eeea0 | the character component's answer for "no downward step" |
+| 0x12f1340 .. 0x12f2547 | HeroStateJumpOffTarget (vtable 0x54573e0: vf10 0x12f1370, vf11 OnEnter 0x12f1390, vf13 OnExit 0x12f19b0 (read: it calls 0x10537b0), vf15 0x12f1a60 the message HeroStateJumpOffTargetAction, vf5 0x12f1c10) and its driver (batch 0x12f1c50; 0x12f1d10, 0x12f1d50, 0x12f1e30, 0x12f1f50, 0x12f1f90, 0x12f1fd0, 0x12f22c0): located and hooked, NOT read. 0x12f1110 before them is a platform transform |
+Not read: 0x1052f30, 0x1053210, 0x1053dd0, the rest of 0x1053a10, the helper's config asset (which file of the install holds its entries).
+
+### Not done (all of the round's items)
+- Item 1: no oracle, no replay, nothing hosted; the heights table is round six's. Item 2 (the rig's 0.18 m, the bounds centre), item 3
+  (HeroStateJumpOffTarget beyond the hooks), item 4: not started.
+- [ours]: nothing new (nothing hosted).
+- Shared files touched: none. New files: the spec (committed), the two port files (untracked).
+
+### Next steps, in this order
+1. Add `air_combat_motion.cpp` to port/state/CMakeLists.txt, build, and write `tests/state/air_combat_motion_oracle.cpp` after
+   tests/bot/knockupcomm_oracle.cpp: random 0xf0 images against the exe's 0xfaa440, 0xfaacb0, 0xfaa380, 0xfaa7b0, 0xfaa920, 0xfaaa00, 0xfaa960,
+   0xfaac60 / 0xfaac80, with `o.exe.patch_jump` stubs for 0x29bd7b0, 0x342a180, 0x3eeea0, 0x29ba570 (as tests/bot/knockup_oracle.cpp patches
+   them); cases AT every threshold (the delay equal to dt, an acceleration or speed exactly at its stop, 1e30 and NaN stops, the timer at hold and at
+   hold + blend, |blend - hold| at 1e-4, +0xc0 at 0); then hand mutants. The NaN paths of `Limited` are the least certain part of the port.
+2. On dev/aircombat-1: replay acm_update (the image before, dt in xmm1, the image after; NoDown from acm_nodown; the mover's height only from the
+   rate +0xdc), and read hac_pick / hac_cfg_at / acm_curve / acm_init for the entries, the nodes and the params of each hit.
+3. Port the builder 0x1052b40 (and what 0x1053a10 turns out to be) with the config read from the install through assets::ConfigNode; host the hero's
+   component (air.cpp: vf56's vertical offset, the hit's call, the processor's enter and exit calls, all "nothing" today) and the bot's copy (the
+   hosted BotStateKnockUp's env answer for the AirCombatMotion, enemy.cpp's `KnockUpState`); host test: the ped's and the hero's heights per frame
+   through the three air hits against dev/jumptoair-1 (today: the ped level at 2.579 m for 26 frames, the take's bot 0.35 m down; the second hit
+   +0.99 m against 0.78 m).
+4. Items 2, 3, 4 as the round's brief has them.
+
+## Lead note to round seven's hand-over (claude, 2026-10-13)
+
+The round was stopped early on the user's word (workers cut to two, both Sonnet 5.5); what it has is the spec, the reading above and
+two untracked files left in data/worktrees/claude-combatfix (`port/include/msm2/air_combat_motion.h`, `port/state/air_combat_motion.cpp`:
+never compiled, no oracle).
+- Take **dev/aircombat-1** recorded by the lead: the five specs of the request (air_combat_motion.spec at e9a1f529c, air_melee_target,
+  jump_to_air_target, knockup_env, fight_min), the twelve-step airlaunch plan; the hook DLL took every hook (the 7-byte leaves
+  included); 60 fps; 8447 frames. Call counts by harness/take_calls.py: JumpToAirTarget 1, MeleeAir 5 entries, ma_hit 2; acm_update
+  469, acm_nodown 204, acm_blend 30, acm_curve 16, acm_init 15, acm_end 9, acm_ramp 9, acm_copy 6, acm_end_begin 1; hac_step 55,
+  hac_cfg 22, hac_pick 16, hac_exit 14, hac_3210 13, hac_set 9, hac_cfg_at 9, hac_3dd0 7, hac_enter_b 7, hac_hit 6, hac_f154 5,
+  hac_enter_a 3; ku_airstep 486, ku_impact 2; jta_tm138 1. **No jot_* call**: no HeroStateJumpOffTarget in this take. So it has one
+  jump to a launched enemy and air hits with the component on two actors (acm_copy 6), which is what item 1 asked for; which frames,
+  I have not read. The airlaunch log's heights: +0.70, -0.73, +1.11, +1.15, -0.03, +1.81, +1.67, +0.71, +1.11, -1.38, +1.53, +1.11 m
+  at frames 3721, 4177, 5054, 5461, 5919, 6622, 6874, 7888, 9093, 9556, 10405, 10880.
+- Live fact for item 2: the rig's "hero 0.18 m above the floor after a launcher" does not show in the game (c6-launch: Trevor's root
+  z 30.682 before, 30.692 after).
+
+## Round eight (Sonnet): the air combat helper (2026-10-13)
+
+Ported, oracled, replayed on dev/aircombat-1 and given a config reader. Nothing hosted (the next round). Marks: [run] a test run here, [read] read in the
+disassembly. Commits on claude-combatfix: 6f5c764a2 (port + oracle), fed4a9364 (config reader), 20b104b07 (replay), 72a1f4f11 (install replay),
+94b90ee4a (unread-field check). `air_combat_motion.cpp` was not changed (no oracle showed it wrong).
+
+### What is ported (port/include/msm2/air_combat_helper.h, port/state/air_combat_helper.cpp) [read]
+The helper is its 0x90-byte image (offsets in the header) plus an `AirCombatHelperEnv` for the engine's callees. Config entries are structs
+(`AirCombatMoveEntry` = AirCombatMoveMotionEntry 0x90 bytes, `AirCombatCountEntry`, `AirCombatConfig`).
+| exe | port | what |
+|---|---|---|
+| 0x1052b40 | AirCombatBuildParams + AirCombatSet | params (all zero but: +0 helper+0x1c, +4 owner, +0x78 -1.0, +0x80 **-1e30** (0x52fb464; the update takes |.|)); with an entry: flags with bit 2 dropped when the entry's +0x19 is clear, B (bit 0, held +0x4d with bit 3), A (bit 1), +0x80 = max(-F154(hero), entry+0x2c), end phase (+0x84 1, +0x88 hold, +0x8c blend) unless bit 4 or entry+0x38 clear, cushion = the entry's unless its type slot (+0x80 -> +8) is the Base class, then the config's default (+0x58), C (bit 2) from the count entry. Set: only above helper+0x78 > 0; old component removed, new one added (handle to +0x50), copied (flags 1) to a target that has the character component 0xad6ec60 |
+| 0x1052f30 | AirCombatPick | override list first (helper+0x58's object, 0xfe1060), then the config's MoveMotionData: enabled (+0x18), (+0x1c < 0 or >= hit count), (+0x20 < 0 or <= hit count), not (helper flag bit 2 and entry +0x24), then the matcher. Index to the slot (-1 none; between the lists too; nothing written without a config) |
+| 0x1052a90 | AirCombatRecordMatcher | the WAM kind (0x5cee4230) through the record (0xfbd800); other kinds never match. The Named kind's closure 0x1052af0 (0xe04e6c2f, used by 0x1053100) is NOT ported (0x1053100 leaves its r8 / index slot unset) |
+| 0x1053210 | AirCombatTargetFlag | bit 29 of the target's component 0xb2173d0 +0x108 or +0x10c |
+| 0x10533b0 | AirCombatHit | hold bit (helper flag 0 -> +0x5c record, +0x60 -1), +0x64 target, flag bit 2 from 0x1053210, pick (+0x70), count entry (+0x74), builder with flags 7 (3 when the byte is 0 and record +0xd0 bit 0) |
+| 0x1053560 | AirCombatEnterA | (owner, byte): only with flag bit 0, a record and [rec+0x90]+0x1f2 == 0; builder with target 0 and flags (byte << 4) + 6 |
+| 0x10536a0 | AirCombatEnterB | (record): bit 0, +0x5c, +0x60 -1, +0x64 = rec+0x60 if rec+0x68 > 0, flag bit 2, then (no target and [rec+0x90]+0x451 == 0): +0x7c++ and +0x80 = config+0x34, else +0x7c = 0; pick without a slot; 0x1053dd0(entry's +0x28, or 1) |
+| 0x1053dd0 | AirCombatAddMoves | n to +0x68 and +0x6c, each clamped at 0; with flag bit 2 and the config's +0x30 (ResetMoveCountForFlyers): +0x6c += n, +0x68 = 0 |
+| 0x10537b0 | AirCombatExit | flag bits 0 and 2 off, +0x64 and +0x5c 0, 0xfaac80 on the component, +0x68..+0x6f and +0x7c..+0x83 zeroed unless 0 > [[owner+0xf8]+0x6dc] |
+| 0x1053150 | AirCombatStep | the component's +0xd8 (0 without) |
+| 0x1053990 | AirCombatReleaseB | with flag bit 0: 0xfaaca0 on the hero's component and the target's |
+The count entry walk (hit and enter A): the first of MoveCountData whose MaxHitCount >= the hit count (signed), or the last (`AirCombatCountIndex`).
+**Not ported:** 0x1053a10 (the second builder: **not reached in the take**, hac_set2 has 0 calls; 8 callers in other states: 0x11cd700, 0x12279f0, 0x122b400,
+0x1230160, 0x127ea20, 0x129b9d0, 0x129e8e0, 0x12b17c0; only its first 20 lines were read before and now ~50, it loops over a list with 0x1ee3010 and builds
+a params image at rbp-0x69 with other flags), 0x1053810 (the dodge states' Cache228 call), 0x1053100 (above). 0x1053990 is not reached in the take either
+(hac_3990: 0 calls); it is ported from the disassembly and checked by the oracle only.
+
+### The config (port/assets/air_combat_config.cpp, msm2/air_combat_config.h) [read, run]
+`LoadAirCombatConfig(archives)` reads configs/hero/hero_air_combat.config through assets::ConfigNode; `AirCombatConfigUnread(content)` lists fields it does not
+look at (editor strings and the WAM selectors excepted). The header is in port/include/msm2 like the other readers' (the brief said port/assets).
+Reflection (re/reflect.py) gives the members; the defaults are the classes' vf10 [read]: AirCombatMoveMotionEntry 0x1ee38f0 (Enabled 1, ApplyMoveCountMotion 1,
++0x1c = +0x20 = -1, IgnoreVsFlyers 0, MoveCount 1, MaxFallSpeed -1000, its FallStateOverride 0x1ee3a20: Apply **1**, MaxDuration 0, BlendOutDuration 0.5),
+HeightEaseIn / Out 0x1ee3810 / 0x1ee3840 (Enabled 1, Height 0, TimeToHeight 0.5), Gravity 0x1ee37b0 (Enabled 1, rest 0), GroundCushionSimple 0x1ee3770
+(1.5, 1.0), MoveCountEntry 0x1ee3880 (MaxHitCount 0), HeroAirCombatConfig 0x1ee3a50 (+0x30 ResetMoveCountForFlyers 0, +0x34 2.0). An absent GroundCushionData is
+the slot's default type, the Base class (the take's entry dump: +0x80 -> hash 0x6b5f93c6), so it takes the config's default cushion, itself a Base object:
+no ramp. Type hashes are NameHash of the "Type" strings (equal to re/hashname.py's in the test). The reflection names MinMoveCount (+0x1c) and MaxMoveCount
+(+0x20) behave the other way round in 0x1052f30 (+0x1c is the upper bound); the install holds neither key, so the names are unverified.
+
+### Tests [run]
+- **state_air_combat_helper_oracle**: 1,000,000 cases, 41,366,180 checks, 0 mismatches (the 10 functions on random images, random configs built as the port's structs and
+  as the exe's memory, stubs for the engine callees with call logs: the logs, the helper image, the params handed to 0x28a42c0 (all but the stack padding
+  0x2a, 0x2b, 0x4e, 0x4f, 0x72, 0x73, 0x7d..0x7f, 0x85..0x87), the pick's index and entry, the step and the flag). Thresholds drawn often: hit count at 0, 1,
+  INT32_MAX / MIN and each entry's two counts and each count entry's MaxHitCount (value, +-1), the fall speed at -(hero's) and both float neighbours, 0 / -0 /
+  nextafter(0) for the mover's +0x6dc, counts to 0 and 1 and wrapping. Ran: builder 850,146 (650,890 with an entry, 333,292 copied to a target; B in use 162,453,
+  A 162,462, C 114,917; end phase 227,424), picks found 283,543 (24,007 in the override list). Stubs, not the exe: 0x107d240, 0xfe1060, 0x29bd7b0, 0x29ba570, 0x28a42c0,
+  0x28a8970, 0x29bd860 / 0x29bea20, 0xfbe2c0, 0xfbd800, 0xf2fd50, 0xfaa600, 0xfaac80, 0xfaaca0; the exe's own: 0xfaaa00, 0xfaa960, 0x1ee2fc0, 0x3098730 and the vf1 stub of the nodes.
+  Not covered: a null config in the builder / enter B / add moves (the exe dereferences it; the port too), the engines's handle tables.
+- **Mutants** in air_combat_helper.cpp: 34, each built, run on 200,000 cases and the output read (the first run had 5 survivors: 2 in enter A, which the oracle did not reach because the held record's handle was random: fixed, now caught; 3 equivalent, below): 31 caught (the oracle's first mismatch printed for each; e.g. count1c `>=` as `>` 182,024 mismatches, hero fall not negated 158,576,
+  default fall +1e30 170,149, enter A byte shift 4 as 3 5,476, flag bit 29 as 28 54,771). **3 survivors, all equivalent:** `hits > 0` as `>= 0` and `moves > 0` as `>= 0`
+  in 0x1053dd0 (a 0 either way), and the missing -1 write before the second list in the pick (overwritten by the found index or the final -1; only a memory observer in
+  between could see it).
+- **state_air_combat_helper_replay** on dev/aircombat-1: 178 checks, 0 mismatches. 6 hits, 3 enter A, 7 enter B, 14 exits, 7 stand-alone 0x1053dd0 (also inside enter B),
+  9 builder runs: the params built from the take's entry bytes and node dumps equal the hero's acm_init params bit for bit (9 of 9, padding masked), 6 copies to the
+  target, one component added per run; 55 hac_step answers equal the +0xd8 of the last acm_update of the component the helper's +0x50 names. Replay mutants (same 34, same
+  run): caught by the replay: exit zeroing only the hit count (3), max as min (5), hero fall not negated (5), end phase bit (3), held bit (2), default fall (4), enter A byte
+  shift (3), enter B counter (4), hit's -1 mark (3). The other 25 are invisible to the take (the oracle catches them): its picks have the defaults -1 / -1, no
+  flyer, no wrap.
+- **state_air_combat_config_replay** (same executable, `--install`; needs MSM2_DIR or ~/Games/MSM2): 519 checks, 0 mismatches. The config read from the install: 28 entries,
+  4 count entries, ResetMoveCountForFlyers 1, NoMeleeTargetMoveCountResetTime 2.0 (equal to the take's config object). For each window the entry is the install's at the
+  index the exe left in helper +0x70 (enter B: the first equal one), equal field by field to the take's dump of the exe's entry (MoveCount 1 and 2 entries, the Base
+  cushion type, the nodes' types and values, FallStateOverride defaults), the count entries visited equal to the install's, and the params built from the INSTALL's
+  entry and count entry (the count entry from the ported walk over the install's counts) equal acm_init, 9 of 9. 0 fields unread. Config mutants (key names and
+  defaults, 12 + 8 runs read): caught: curve Enabled default, MaxHitCount key, BlendOutDuration / MaxDuration swap, ResetMoveCountForFlyers, NoMeleeTarget time, MoveCount
+  key (the pick died), and by the unread-field check: InitialGravity, ApplyMoveCountMotion, MaxFallSpeed, MinDistanceToGround, Height, BlendOutDuration, Enabled keys.
+  Survivors: **a default the take does not use**: TimeToHeight 0.5, Simple cushion's 1.5 (the picked entries set their own), the key "MinMoveCount" (absent in the file).
+- Exact ctest runs on the final tree: state_air_combat_helper_oracle, state_air_combat_helper_replay, state_air_combat_config_replay, state_air_combat_motion_oracle
+  (1,000,000 cases, 25,000,000 checks), state_air_combat_motion_replay (770 checks): all Passed. Whole tree built.
+
+### What the take cannot tell
+- The hit record (0xfbe2c0's object) is not dumped: its +0xd0 bit 0 (flag 3 vs 7), +0x60 / +0x68, [+0x90]+0x1f2 / +0x451 are those the helper's output implies in the
+  replay; the WAM selector match (0xfbd800) is "the entry the exe picked"; entries before the picked one are placeholders, entries the exe did not pick are not dumped, so the
+  filters (+0x1c / +0x20 / +0x24) and the matcher order are checked for the picked entry only; the oracle checks them in general.
+- helper +0x58 (override list) is 0 in every call; +0x78 is 1 whenever the builder ran (what writes it is unknown).
+- 0x1053a10, 0x1053990, 0x1053810 and the Named closure are not in the take. Only 3 distinct builds: curve B with an entry (7927, 7954), no entry (zero curves), enter A
+  (zero curves with an end phase). Count entry 0 only ever (hit counts 0..2): MoveCountData[1..3]'s Gravity values are not exercised; the cushion Simple never.
+
+### Not sure of
+- The pad bytes of the params (the exe leaves its stack's): the port writes 0; the hero's component copies them (vf0 memcpy) but nothing reads them.
+- The Overrides path (who sets helper +0x58, "Temporarily add or replace MoveMotionData entries in the HeroAirCombatConfig", string at 0x5bd28b0, caller at 0x2588190) is in the port
+  and the oracle only.
+- Named moves' `key`: the reader uses NameHash(MoveName); the exe compares node +8 with a hash its caller passes (0x1053100); no Named entry in the take.
+
+### Hand-over for the hosting round
+Env mapping (the host's `AirCombatHelperEnv`): Config() = LoadAirCombatConfig once (assets); Record(handle) = the melee manager's move image (`MeleeManager::MoveOf`, 0xfbe2c0,
+melee_manager.h:212; fields +0x60 target handle, +0x68 count, +0xd0 flags, [+0x90]+0x1f2 / +0x451); WamMatches = 0xfbd800, already ported in port/bot/react_graph.cpp:51 (move, attack);
+HeroFallSpeed = 0xf2fd50 (the tracker component 0xb1f3990's +0x154, 50 without); TargetFlags = the WAMTarget's +0x108 / +0x10c (the host has `TargetWamFlag`, air.cpp ~2716);
+TargetHasCharacter = the ped has the character component 0xad6ec60; AddComponent = AirCombatMotionInit on a host-held 0xf0 image (handle = its +0x1c); CopyToTarget =
+AirCombatMotionParamsForTarget(hero comp, 1) then AirCombatMotionInit on the target's image; Remove / End / ReleaseB = AirCombatMotionEnd / ReleaseB / remove on the images
+by handle; ComponentStep = AirCombatMotionStep; MoverField6dc = the hero mover's +0x6dc. Every frame the system batch 0xfaa310 must call AirCombatMotionUpdate(comp, dt * the actor's
+rate, env) for each live image, before the states read their steps.
+Calls from the states (the port's envs already name them; all "not hosted" today):
+- HeroStateMeleeAirLocal's hit handler 0x1246980: `MeleeAirHitCalls::VerticalHit(move, target, f1c)` (state_melee_air.h:189) = `AirCombatHit(helper, move, target, f1c, 0, env)`;
+  host: gta/plugin/src/msm2host/air.cpp `AirDriver::meleeHit`, the `Calls::VerticalHit` stub (~3642).
+- The air melee processor's OnEnter: `Cache228Move(move, self)` (state_melee_air_enter.h:80) = `AirCombatEnterB(helper, move, env)`; `Cache228NoTarget(self, notTargetless)` (:81) =
+  `AirCombatEnterA(helper, self, notTargetless, env)`; host air.cpp ~2714. Order in the take: enter B (picks, 3dd0), then enter A (builder).
+- OnExit (processor, and HeroStateJumpOffTarget's): `AirCombatExit(helper, env)`; host air.cpp ~2140 (comment "[cache+0x228]'s 0x10537b0"), plus melee_synced / swingkick's `VerticalReset`.
+- vf56: `VerticalOffset(float*)` (state_melee_air.h:157/210) = `*dy = AirCombatStep(helper, env)`; `VerticalMode()` (air.cpp ~3583) = the image's +0x7c.
+- The helper image (0x90 bytes) needs +0x10 (hero actor), +0x1c (handle), +0x78 = 1 (the take's value), +0x70/+0x74/+0x80 start as the exe's constructor leaves them (+0x70 0x80000000, +0x74 -1, +0x80 0 in the take's first call; the constructor was not read).
+- The bot side: enemy.cpp `KnockUpState::AirCombatMotion()` (~line 419-434, the stand-in at 419) returns the bot's image (`AirCombatMotionBytes*`); it exists only after CopyToTarget.
+Check on the host: the ped and hero heights per frame through the three air hits against dev/jumptoair-1 (ped level at 2.579 m for 26 frames today; the take's bot 0.35 m down).
+
+## Lead review of round eight (claude, 2026-10-13)
+
+A Sonnet 5.5 round, ports only. The branch's seven commits after its merge of main cherry-picked on main 3a090b842 (the branch
+itself still carries round six under other hashes: pick by `git rev-list --no-merges <its last merge>..claude-combatfix`).
+- [run] state_air_combat_helper_oracle (1,000,000 cases), state_air_combat_helper_replay, state_air_combat_config_replay (the params
+  built from the INSTALL's hero_air_combat.config equal the take's, 9 of 9) and the motion's oracle and replay pass.
+- Lead mutants, output read: the count entry by `<` its MaxHitCount and curve C on flag 2: the oracle fails each (the replays do not:
+  the take uses only count entry 0, as the round says); the end phase's blend read from MaxDuration: state_air_combat_config_replay
+  fails.
+- Open for hosting (the round's list is the plan): the helper's Env on the host, the component's update once a frame before the states
+  read their steps, the four call sites in air.cpp, the hosted BotStateKnockUp's env answer; the helper image's constructor is not
+  read; 0x1053a10 and the by-name pick are not ported (not reached in the take).
+
+## Round nine (Sonnet): the air combo's height motion on the host
+
+Marks: [run] run here, [read] read in code or in a take's dump, [take] a recording's value, [ours] the host answers what MSM2 computes elsewhere. Merged main first
+(one conflict, this log: main's side). Commits: f6dc971be (the host), then two test commits. Not merged by me.
+
+### What calls what [read]
+New `gta/plugin/src/msm2host/air_combat_host.h` (header only, `AirCombatHost`; owned by `Ported`, built after `HostWam` from the install's archives; the config
+`configs/hero/hero_air_combat.config` is read once in its constructor, the WAM selectors of its 12 WAM entries from the same file). It implements
+`AirCombatHelperEnv` (the round-eight hand-over's mapping: Record = `HostWam::move`, WamMatches = 0xfbd800 on the entry's selector, HeroFallSpeed = the tracker's +0x154 as
+`AirFrame::terminal`, AddComponent / CopyToTarget / End / Release on a handle table, MoverField6dc = the mover's +0x6dc) and, per component, `AirCombatMotionEnv`.
+- Hero: `Ported::step` after `wam_->update()`: `airCombat_->frame(dt, air_.driverLive(), heroHitPaused, trkF(0x154), mover_)` = the system batch for the hero's component
+  (before the states read it). air.cpp: `MeleeAirHitCalls::VerticalHit` -> `hit` (0x10533b0); `MeleeAirEnterHost::Cache228Move` / `Cache228NoTarget` -> `enterMove` /
+  `enterNoTarget` (0x10536a0 then 0x1053560); the exit (0x10537b0) at the three places the host leaves HeroStateMeleeAir: `leaveFall`'s processor-OnExit branch (the comment
+  near 2140), the chained next move in `enterWindup` (the old processor's OnExit), and the exit into the fall in `checkMeleeAir`; `MeleeAirCalls::VerticalOffset` -> `step`
+  (0x1053150), `VerticalMode` -> helper +0x7c; `EnterEnv::AirCombatMotion` -> the hero's image (FallOnEnter keeps it for its end phase), `DriverExitEnv::ReleaseHandle` removes it.
+- Bot: `MeleeGuests::setAirCombat` (set by `Ported::setGuests`); `HostEnemies::frame` updates the bot's component right after its hit pause is known (`held` is "actor
+  paused") and before its states; `KnockUpState::AirMotionHandle / AirMotion / AirMotionStep` answer from the table (the state's +0x114 handle). Nothing else of enemy.cpp.
+- A component made in a frame is first updated in the next one [take dev/aircombat-1 acm_update: copy at 7927, both components' first update at 7928, paused].
+- Test access: `Traversal::airCombat()` (null by default) and `PadScript::hero` (a callback after each frame with the traversal).
+
+### Heights [run] (jump_to_air_host, the new case with the take's taps 150 / 176 / 208: hits at 173, 199, 226, 26 and 27 frames apart, the take's 26 and 28)
+| | today (a7be62c0e) | now | dev/jumptoair-1 |
+|---|---|---|---|
+| ped, first hit -> second hit (26 frames) | 2.768 -> 2.738 m (-0.030) | 2.768 -> 2.422 m (**-0.346**) | 2.714 -> 2.243 m (-0.471) |
+| ped's steps after the hit | 0 (hangs level) | the curve's (-0.0322, -0.0300, -0.0278 ... m, 1/60 s), from step 3 on | dev/aircombat-1 and jumptoair-1 rows 69 .. 76: the same sequence |
+| ped after the component is gone | level | -0.01222 m a frame (-0.73 m/s) constant | aircombat-1 vy -0.74 constant; jumptoair-1 -0.0147 a row |
+| ped at the third hit | 3.646 m | 3.354 m | 2.743 m |
+| hero, first hit -> second hit | 2.633 -> 2.098 | unchanged (2.633 -> 2.098) | 2.887 -> 2.089 |
+Tolerance reached: the ped's sink in the window within 0.13 m of the take's (27 % short), not "a few cm". Why: (1) the host's reaction takes the component's steps from curve step 3 on (aircombat-1: step 2; jumptoair-1:
+step 0 or 1): the three largest steps (-0.088 m) go to the old knock up's parabola; that is the reaction's start timing (pre-existing, the hit pause / join), not this round's;
+(2) the take's fall after the component is -0.0147 m a row against -0.0122 (its rows run 0.0168 s on average, and its last component step differs); (3) 1/60 s frames against the take's.
+The pair (ped - hero) changes +0.19 m from hit 1 to hit 2 on the host and +0.33 m in the take: the hero's side is **not** this round's change: the hero's vf56 is in its
+synced (manager) branch in every one of these moves, which does not read the component (round six's replay: the answer is the manager's motion alone, bit for bit); in the take the
+hero sinks -0.055 a frame for 10 frames after a hit, the host's manager motion -0.033 (the difference, 0.022, is about the component's mean step -0.023: **[inferred]** coincidence or
+the manager's alignment following the guest; not found). The ped's second-hit lift is +0.98 m (take +0.78) as before, and the host's ped then stays at 3.40 m
+(the pull to the hero's height holds it) where the take's sinks -0.0125 a row: the third hit meets it 0.6 m too high. Both open.
+The component's own curve is exact: the ped's per-frame dy equals the closed form of curve B (-2 m/s, 8 m/s^2) to 0.5 mm for 6 frames.
+
+### Test [run]
+`tests/host/jump_to_air_host.cpp` (case "X up there as the take's hero": the 30 checks every case with taps makes plus 10 new ones: the taps make the take's spacing; the helper's pick is the install's entry 1 for each move and the hit count
+1, 2, 3; the copy exists in the hit's frame with step 0, from the next frame until the hero's move ends (10 frames; take 11), curve B in use, owner not checked; the hero's component stands in his hit pause
+and steps the same curve; the ped's dy are the curve's steps; the sink between the hits within 0.15 m of the take's; then constant fall). All 56 earlier checks unchanged, the launcher's rise within 0.015 m a frame.
+**On today's code (air.cpp at a7be62c0e, everything else as now) it FAILS 7 checks** (pick -2147483648 / count -1, hit count 0, no ped component, hero steps, dy, sink -0.030 m, fall) [run, output read].
+Exact-name ctest on the final tree: jump_to_air_host, enemy_host, hit_audio_host, into_collision_host, webthrow_host, takedown_press_host, airfire_host, state_air_combat_motion_oracle / _replay,
+state_air_combat_helper_oracle / _replay, state_air_combat_config_replay: all Passed. Also Passed: airmelee_host, air_melee_ped_host, combat_events_host, lockon_host, melee_manager_host,
+melee_range_host, webshooter_host, webstrike_host, webwhip_host, hit_pause_host, finisher_press_host, kick_host, melee_land_host, combat_camera_host, dodge_host, ground_host, air_host (196 s), airdive_host, airtrick_host.
+
+### Mutants [run, each output read] (jump_to_air_host, one alone)
+- hero frame update removed: caught (hero steps). pause ignored by every update: caught only after I added "the hero's component stands in the frame after the hit" (first run: 0 fails, a survivor; fixed).
+- target's copy missing: caught (6). step's sign: caught (4). exit never called (all three sites): caught (4). target comps not removed at the exit: caught (4). WAM selector ignored (every move matches entry 0): caught (7).
+- bot's AirMotionStep always false: caught (4).
+- **Survivors**: (a) the born-frame skip removed: no scene reaches it (the bot's frame skips the creation frame by itself; the guard is for order); (b) the hero's `VerticalOffset` forced to 0: the hero's vf56
+  manager branch never reads it in these scenes (a hit on the host always has a target and so a manager); the call is wired from the disassembly and the round-eight replay (55 getter answers), not exercised on the host.
+
+### Ours
+The owner (a state handle) is "the hero's air driver is live"; the copy is removed at the hero's exit (aircombat-1: the target's component is not updated again after the hero's, which is updated once more, ended; what removes it is not read);
+the helper's counts are zeroed while the mover's ground clock is above 0 (the ground states' VerticalReset, melee_synced / swing kick, is not hosted); handles are counted here; the WAM selectors and the tag-name table (enum 0x2647efd) are read/embedded here;
+a ped without a bot has no component; +0xe4 = 1 on the copy [take: set from the first update on].
+
+### Not sure of
+The copy's +0xe4 (set by 0xfaa600 or after); who removes the copy at the exit; the hero's extra sink in the manager branch; `0x1053990` (curve B's release) is wired in the Env and never called.
+
+### Open
+The hero's fall does not use the end phase (0xfaa7b0 `AirCombatMotionEndStep` has no caller in the ported fall driver): the component lives its 0.566 s and nothing reads it; the ground states' helper exits; the second hit's lift (+0.98 against +0.78) and the pull that holds
+the ped; the hero's manager-branch sink (-0.033 against -0.055 a frame); the reaction's start timing (three curve steps lost).
+
+### Live check for the lead
+`gta/harness/combat_check.py --peds 1 --survive --launch 0.9 --launch-jump 1.05 --launch-wait 0.15 --presses 4 --gap 0.35 --tail 4` (the c6-jta line: launcher, A twice, X x4; the third press lands the third hit).
+To read in combat.csv: `host` = melee_air for the hits, `melee_move` / `melee_targets`, `y` (the hero), and the `enemy` column: `ped:phase:clip:x/y/z(MSM2 world):x/y/z(GTA)...` - the **second number of the first x/y/z is the ped's
+height**. Expected: after the first air hit the ped's height falls about 0.3 m over the next 25 rows (before: level), the first 10 rows -0.03 .. -0.012 m a row, then -0.012 m a row; the hero's `y` as before.
+
+## Lead review of round nine (claude, 2026-10-13)
+
+A Sonnet 5.5 round. Its five commits after its merge of main cherry-picked on main 820f83d5e, whole tree built.
+- [run] 21 exact-name tests pass (jump_to_air_host with the new case, the air and enemy hosts, the five state_air_combat_* tests).
+- Lead mutants, output read: the bot's component at half the frame time: jump_to_air_host fails. **The bot's component not paused in
+  the bot's own hit pause (`updateBot(..., false)`): every check passes.** The round's pause check is the hero's; nothing checks the
+  ped's height standing through its own hit pause. Open for the next round.
+- What the round reached, in its own numbers: the ped now sinks 0.346 m between the first and second air hit (was 0.03; the take
+  0.471), its steps the -2 m/s, 8 m/s2 curve to 0.5 mm. Not reached, and said so: the hero's side (vf56's synced branch reads no
+  component on the host: his sink is 0.033 m a frame against the take's 0.055), three curve steps lost to the reaction's start
+  timing, the second hit's lift (+0.98 against +0.78 m), the end phase in his fall.
+- [run] Live aircombo9-20261013-132215 (launcher, jump, four X): no fatal. Between the first and second air hit the ped now sinks with
+  Trevor (ped 3.01 -> 2.48 m above the floor over 43 rows, Trevor 2.89 -> 2.34): they stay within 0.15 m; before the round the ped
+  hung level. After the second hit the ped is lifted to 3.45 m and Trevor climbs past it to 3.93 m (0.7 m above it at the third hit),
+  and at the end he hangs at 3.31 m for 30 rows before he falls: the round's open items (the second hit's lift, his side of the sink,
+  the end phase), seen live. Merged as an improvement; the air combo stays in wip/.

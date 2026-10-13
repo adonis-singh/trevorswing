@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "aim.h"
+#include "air_combat_host.h"
 #include "answers.h"
 #include "camera.h"
 #include "coords.h"
@@ -42,6 +43,17 @@
 #include "zip.h"
 
 namespace msm2host {
+
+namespace {
+// The hero's air combat helper and its components (air_combat_host.h); null where the frame has no hooks or the hooks hold none.
+AirCombatHost* AirCombat(const AirFrame& f) { return f.hooks ? f.hooks->airCombat() : nullptr; }
+// The helper's view of the hero at a call: his fall speed (HeroTraversalTracker +0x154) and mover.
+AirCombatHost* AirCombatAt(const AirFrame& f) {
+    AirCombatHost* a = AirCombat(f);
+    if (a) a->view(f.terminal, f.mover);
+    return a;
+}
+}  // namespace
 
 using namespace msm2::state;
 using msm2::Quat;
@@ -751,7 +763,11 @@ public:
     void TrackerF33690() override {}
     void Event3c6ac348() override {}
     bool AimAssist() override { return msm2::tracker::StickAssistOn(*f_.tracker, false); }
-    AirCombatMotionBytes* AirCombatMotion() override { return nullptr; }
+    // The hero's AirCombatMotion component (null without one): the fall's enter keeps it for its end phase (FallOnEnter), its exit releases it.
+    AirCombatMotionBytes* AirCombatMotion() override {
+        AirCombatHost* a = AirCombat(f_);
+        return a ? reinterpret_cast<AirCombatMotionBytes*>(a->heroImage()) : nullptr;
+    }
     uint8_t& CameraShakerF7c() override { return g_.shakerF7c; }
     void Tm1136110() override { msm2::state::TmClearDiveState(tm_); }
     uint8_t TrackerFcd0() override { return static_cast<uint8_t>(msm2::tracker::JumpState(*f_.tracker)); }
@@ -897,7 +913,9 @@ public:
         };
         return {g(0x1028), g(0x1038), g(0x103c), g(0x1040), g(0x1044)};
     }
-    void ReleaseHandle(uint32_t) override {}
+    void ReleaseHandle(uint32_t handle) override {  // 0x29bd730(&driver +0x3bc): the AirCombatMotion component the fall's enter kept
+        if (AirCombatHost* a = AirCombat(f_)) a->release(handle);
+    }
 
 private:
     uint32_t next_;
@@ -2045,6 +2063,20 @@ void AirDriver::airFireEvent(AirFireWeapon& weapon) {
     msm2::state::AirFireLocalEvent(as<msm2::state::AirFireLocal>(), calls);
 }
 
+// HeroStateMeleeAir's processor OnExit 0x12439e0, its loop over the targets (+0x49c, count +0x4a4): a target's BotStateKnockUpCommunicator is let go
+// (0x848ef0; found, not added). The host's lines (the function is not ported).
+static void MeleeAirReleaseTargets(const uint8_t* proc, AirHooks& hooks) {
+    MeleeGuests* gs = hooks.meleeGuests();
+    if (!gs) return;
+    int32_t n;
+    std::memcpy(&n, proc + 0x4a4, 4);
+    for (int32_t i = 0; i < n; ++i) {
+        uint32_t target;
+        std::memcpy(&target, proc + 0x49c + 4 * size_t(i), 4);
+        if (hooks.wam().actorOf(target)) gs->knockUpHero(hooks.wam().pedOf(target), MeleeGuests::KnockUpCall::Release, 0.0f);
+    }
+}
+
 void AirDriver::leaveFall(uint32_t next, const FallData* nextData, const AirFrame& f) {
     if (inJump_) {
         auto& p = *reinterpret_cast<FallProc*>(proc_);
@@ -2119,13 +2151,17 @@ void AirDriver::leaveFall(uint32_t next, const FallData* nextData, const AirFram
                     break;
                 }
                 baseExit();
-                // HeroStateMeleeAir's processor OnExit 0x12439e0 after HeroStateJump_OnExit: its manager removed (0x29bd730 on
-                // +0x498), the melee manager's move end 0x10b81f0. Not hosted: 0x1244230 (the character controller's ignores),
-                // the event 0x791ccfa8, the anim's reset 0x28cb150, the targets' 0x848ef0, [cache+0x228]'s 0x10537b0.
+                // HeroStateMeleeAir's processor OnExit 0x12439e0 (not ported: the host's lines) after HeroStateJump_OnExit: its manager
+                // removed (0x29bd730 on +0x498), the melee manager's move end 0x10b81f0, each target's BotStateKnockUpCommunicator let go
+                // (0x848ef0 on the targets of +0x49c that have one; the driver's OnExit 0x1244da0 does the same for its first target +0x3ac).
+                // Not hosted: 0x1244230 (the character controller's ignores), the event 0x791ccfa8, the anim's reset 0x28cb150.
+                // [cache+0x228]'s 0x10537b0 is the air combat helper's exit (air_combat_host.h).
                 if (windup_) {
+                    if (AirCombatHost* a = AirCombatAt(f)) a->exit();
                     const MeleeManager::Frame mf{f.xf, f.dt, &anim_, f.hooks->meleeGuests()};
                     meleeMgr_.end(&mf);
                     f.hooks->wam().endMove();
+                    MeleeAirReleaseTargets(proc_, *f.hooks);
                 }
                 break;
         }
@@ -2689,12 +2725,18 @@ public:
     void CollisionScale(float) override {}
     void IgnoreTarget(uint64_t) override {}
     void IgnoreTargetAll(uint64_t) override {}
-    // BotStateKnockUpCommunicator on the target: a bot state (the peds' reaction is GTA's, World::hitPed).
-    void TargetKnockUp(uint64_t) override {}
+    // BotStateKnockUpCommunicator on the target (found or added, 0x848f20): the bot host's (MeleeGuests::knockUpHero).
+    void TargetKnockUp(uint64_t) override {
+        if (MeleeGuests* gs = h_.meleeGuests()) gs->knockUpHero(h_.wam().pedOf(target_), MeleeGuests::KnockUpCall::Reached, 0.0f);
+    }
     void PostJumpToAir() override {}  // 0xdefc3ae9 event: camera and AI listeners only
-    // [cache+0x228] the vertical offset component (as the kick's VerticalOffset: answers 0, not hosted).
-    void Cache228Move(uint32_t, uint32_t) override {}
-    void Cache228NoTarget(uint32_t, bool) override {}
+    // [cache+0x228], the hero's air combat helper (air_combat_host.h): enter B picks the entry and adds the move's count, enter A builds the component.
+    void Cache228Move(uint32_t move, uint32_t) override {
+        if (AirCombatHost* a = AirCombatAt(f_)) a->enterMove(move);
+    }
+    void Cache228NoTarget(uint32_t self, bool notTargetless) override {
+        if (AirCombatHost* a = AirCombatAt(f_)) a->enterNoTarget(self, notTargetless);
+    }
     bool TargetWamFlag(uint64_t a) override {
         const uint8_t* wt = h_.wam().wamTargetOf(a);
         if (!wt) return false;
@@ -2790,7 +2832,9 @@ void AirDriver::enterWindup(const AirFrame& f, AirHooks& hooks) {
     meleeType_ = *hst;
     const msm2::wam::WamMove* m = hooks.wam().move(md.move);
     if (!m) throw std::logic_error("air: the HeroStateMeleeAir request's move does not resolve");
-    // A MeleeAir move entered from another (the air combo's next hit): the old processor's OnExit removed its manager.
+    // A MeleeAir move entered from another (the air combo's next hit): the old processor's OnExit removed its manager and ran the air combat helper's exit.
+    if (windup_)
+        if (AirCombatHost* a = AirCombatAt(f)) a->exit();
     if (meleeMgr_.live()) {
         const MeleeManager::Frame mf{f.xf, f.dt, &anim_, hooks.meleeGuests()};
         meleeMgr_.end(&mf);
@@ -2958,6 +3002,10 @@ AirDriver::Result AirDriver::checkMeleeAir(const AirFrame& f, AirHooks& hooks) {
         return Result::None;
     }
     if (jump.fallRequest) {
+        // The fall keeps the host's processor image (begin's fall entry runs no processor exit): of HeroStateMeleeAir's processor OnExit only the
+        // targets' release is run here (the manager's and the move's end stay with the next move or the landing, as before).
+        MeleeAirReleaseTargets(proc_, hooks);
+        if (AirCombatHost* a = AirCombatAt(f)) a->exit();  // [cache+0x228]'s 0x10537b0: the hero's component keeps its end phase for the fall
         windup_ = false;
         AirFrame fa = f;
         fa.vel = jump.fallRequest->first;
@@ -3558,9 +3606,11 @@ public:
         }
         msm2::state::TransitionWindowFill(w, &clip, false);
     }
-    // [cache+0x228] +0x7c: the vertical-offset component's mode, which the processor OnEnter's 0x10536a0 / 0x1053560
-    // start; not ported (dev/airmelee-sk: +0x478 = window start[3] on every entry, mode <= 1 or no range).
-    int32_t VerticalMode() override { return 0; }
+    // [cache+0x228] +0x7c: the helper's counter of moves with no target (the processor OnEnter's 0x10536a0 counts it).
+    int32_t VerticalMode() override {
+        const AirCombatHost* a = AirCombat(f_);
+        return a ? a->mode() : 0;
+    }
     void PickerWindow(const msm2::state::TransitionWindow&) override {}  // the WAM picker's lock-on (no targets)
     // 0x3b68e0(actor, -1, t): (t - the layer-0 time) / its rate, 1e30 at rate <= 0.
     float TimeTo(float t) override {
@@ -3580,9 +3630,10 @@ public:
     float TimeInPhase() override { return static_cast<float>(f_.now - enterTime_); }
     bool Paused() override { return f_.hooks->wam().heroHitPaused(); }  // 0x342a180: the hero's HitPause component (0xc219b00) has time left
     bool ProcessorStop() override { return proc_[0x4e4] & 0x40; }
-    // STAND-IN: 0x1053150 answered true with dy 0, as in all 161 dev/airmelee-sk calls (the component is not ported).
+    // 0x1053150([cache+0x228], dy): the hero's AirCombatMotion component's height step this frame (0 without one; true as in all 161 dev/airmelee-sk calls).
     bool VerticalOffset(float* dy) override {
-        *dy = 0.0f;
+        AirCombatHost* a = AirCombatAt(f_);
+        *dy = a ? a->step() : 0.0f;
         return true;
     }
     // STAND-IN: the CeilingCushioner 0xafa230 is not ported; it passed the displacement through in 157 of the 161
@@ -3617,7 +3668,9 @@ void AirDriver::meleeHit(const AirFrame& f, int ped) {
         msm2::animgraph::Graph& g;
         uint32_t move;
         Calls(const AirFrame& fr, msm2::animgraph::Graph& gr, uint32_t m) : f(fr), g(gr), move(m) {}
-        void VerticalHit(uint32_t, uint32_t, uint32_t) override {}  // [cache+0x228]: the vertical offset component is not hosted
+        void VerticalHit(uint32_t move, uint32_t target, uint32_t owner) override {  // 0x10533b0([cache+0x228], move, target, drv +0x1c, 0)
+            if (AirCombatHost* a = AirCombatAt(f)) a->hit(move, target, owner);
+        }
         float ClipValue(uint32_t key) override {
             const msm2::animgraph::Instance* in = g.Current(0);
             const auto ev = in ? g.FirstEvent(*in, key) : std::nullopt;

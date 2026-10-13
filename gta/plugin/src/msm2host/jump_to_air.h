@@ -5,11 +5,10 @@
 // are the driver's CheckTransitions over the host's states (KickHost): the clip's window (X: HeroStateMeleeAir with
 // the ped as its target), the fall, the landing.
 // The host's answers in MSM2's place ([ours]):
-//  - BotStateKnockUpCommunicator (0xae3caf0) on the ped: MSM2's bot state keeps its point (+0x6c) and takes the
-//    hero's arrival time (0x848f50) to hold the enemy up for him. The host's ped has none: the point is the ped's
-//    position raised by 1 m less its bounds centre's height (the arc then ends level with the ped's feet, as the
-//    hero's does in dev/jumptoair-1: 4.27 m against the bot's 4.21 m), active while the ped has bit 3; the arrival
-//    time and the release (0x848ef0) go nowhere, so the ped falls on the host's knock up arc while MSM2's hangs.
+//  - BotStateKnockUpCommunicator (0xae3caf0) on the ped: the bot host's (MeleeGuests::knockUpPoint / knockUpHero over HostEnemies' ported
+//    BotStateKnockUp): its point (+0x6c, where the bot will be at the top of its rise) aims the arc, the hero's arrival time (0x848f50, every
+//    message) holds the bot up for him, his exit lets it go (0x848ef0) unless the air melee follows. [ours]: a ped the bot host does not hold has
+//    no component (the arc then goes to the ped's own position, the port's branch without one).
 //  - the combat camera's 0x103b120 / 0x103b1a0, HeroJumpToAirTargetEvent 0x6bfa3f0c, the event 0xdefc3ae9, the lock
 //    [cache+0x1a8] (0xf272a0 / 0xf26f10), [cache+0x108] +0x80 / +0x84, 0xfb8ca0(actor, 4), 0x115cb90: not hosted.
 //  - the target's 0xc22cdf0 component (the point carried by what the enemy stands on): a ped has none.
@@ -30,6 +29,7 @@ struct JumpAirFrame {
     HostWam* wam;
     SwingAnim* anim;                         // the hero graph
     MeleeHooks* hooks;                       // HeroState_Move
+    MeleeGuests* guests;                     // the peds' bots (HostEnemies): the target's BotStateKnockUpCommunicator; null: none
     msm2::state::JumpMotionConfig motion;    // 0xf3c0d0(actor, 3): the standing jump's (AirTuning::standMotion)
 };
 

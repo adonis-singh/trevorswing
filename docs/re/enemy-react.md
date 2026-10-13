@@ -584,3 +584,204 @@ What the take dev/knockupenv-2 adds [run: bot_knockup_replay]: 8 entries and 275
 0x849190 are all in the air, in the launchers' descents (3539 / 3540, 5270 / 5271, 6627 / 6628; the mover's clock is below 0): a touched object at
 speed, not a landing. At 3539 / 3540 the bot moves 0.1 m a frame instead of 0.022 and the state goes on (its Updates of 3541 and 3542 follow). No knock up of any take
 lands inside the state.
+
+### Round twenty-six: BotStateHitReactGame, ported; what the takes hold of BotStateWallFlop (2026-10-13)
+
+**BotStateHitReactGame** (vtable 0x5303418, 0xf8 bytes; port/bot/hit_react.cpp, the offsets' names in port/include/msm2/bot_react.h kHr* / kHp*)
+[read whole from the disassembly; run: bot_hitreact_oracle, bot_hitreact_replay]. The class adds little to its base BotStateHitReact: its own are
+OnEnter 0x843cf0, vf28 0x843fe0, vf31 0x843960, vf21 0x843ef0, vf7 0x843c20, vf12 0x8441b0, vf4 0x844150; Update 0x3300690, the base OnEnter
+0x32ffac0, 0x33003a0, vf12's 0x3300e00, vf7's 0x32ff8a0, OnExit 0x32ff920, vf29 0x3300480, vf30 0x32ff3e0 are the base's.
+- What it is, in plain words: the bot plays ONE clip (the params' class) from its start or from its SyncedAnimImpactEvent and is moved by that
+  clip's root motion until the clip is over. Nothing in the state flies, falls or sticks. The takes' three kinds (13 entries): React_Knockback
+  from the generic react 0x4b5c70 (level 3, flags 0xd, hit pause 0.06 s so blend 0: a 2.667 s or 3.0 s clip, left after 2.3 .. 2.7 s or cut by the
+  next hit after 28 frames), and react_webstrike_incoming 0x1827be3b / react_webyank_incoming 0x282c691e (level 0, flags 0x10c, blend 1.0: the
+  bot braces while the hero's web strike or yank is on its way: 0.5 .. 0.6 s clips, left after 9 .. 30 frames when the strike lands).
+- OnEnter 0x843cf0: the actor's HitReactGame is told (0x69cb80, 0x69caf0 with the damager); **the WAMTarget's +0x10c gets bit 6 (0x40)**;
+  +0xd0 = 0; the base's OnEnter; then +0xd4 = the damager's handle, +0xe8 = -1.0, +0xe0 = params +0x88; with params +0x90 the abort event
+  (params +0x8c) is registered with the handler 0x843bb0 (EventBase is refused with a message); 0xa27300(actor, the damager); +0xf0 bit 0 =
+  params +0x84 bit 1, and with it the mover manager's vf46(0).
+- The base's OnEnter 0x32ffac0: BotStateBase's; +0x78 = 0; +0xa0 / +0xa1 = flag bits 7 / 15; the blend +0xa4 = params +0x68; +0xc4 = 0x351feb0.
+  Without the anim component it returns here; then the direction block's tags (0x32ceed0); without [cache +0xe8] it returns; its vf10(the level);
+  the anim's Distance = params +0x58; **vf28**; +0x98 = the anim's kHitDirection tag; the direction to +0x84; +0x9e / +0x9f = bits 4 / 6;
+  +0xc8 = params +0x54; the facing's turn (with an instance: bit 9 away from the direction, else bit 8 to it, 0x32cf790; else bit 0 by the tag,
+  0x32cf730); +0xb0 / +0xb4 = params +0x74 / +0x78; with an instance: the start time (params +0x6c above 0: 0x32564a0, 0x28ce660), the rate
+  ((length - start) / params +0x70 for a play time above 0, else +0x68 / +0xb0 for a +0xb0 above 0; within -20 .. 20; a quotient that is not
+  finite sets nothing), +0xa8 / +0xac the clip's AllowEarlyTransitionEvent / AnimReReactEvent (the length without one); +0xa2 = +0x9d = 0,
+  +0x90 = +0x94 = 1; the travel's scale +0x94: for a Distance that is not <= 0, max(0, (Distance - whole + part) / part) with whole the clip's
+  ground travel from now to its AnimScaleTranslationToDistanceEndMarkerEvent and part the share of it inside the scale window (both times the
+  actor's scale; only for a part above 0), else params +0x5c when it is not 1; 0x28cb150; +0x9c = bit 12; without bit 3 the mover's +0x154 loses
+  bits 10 .. 12 (and without a mover the entry ENDS here); **vf31**; bit 10: [cache +0x78] vf71(-1); +0xbc = the bot's height; bit 6:
+  0x32cfef0([cache +0x130]); the mover's +0x154 loses bit 16, +0x77c gets bit 28; bit 11 and 0x336d760: an AnimArcFollower is added (+0x7c);
+  a hit pause time above 0: 0x342a450 with the shake 0.05 x the direction on the ground (+0x80); +0xb8 = 0; the message
+  BotStateHitReactStartEvent.
+- vf28 0x843fe0, the animation's start: the bot's share of the hit pause of the damager in +0xd4, which at this point still holds the damager
+  of the state's LAST use (OnEnter writes it after the base); the blend: max(blend, 0.01) for params +0x84 bit 0 (a parried hit), else 0 for a
+  bot that is hit-paused or a hit pause time that is not <= 0; the base's 0x33003a0: with flag bit 14 the playing instance is taken with its
+  markers (0x32e9220), else vf26 requests the custom class (params +0x44, when not 0), then the class (+0x48), then with bit 2 React_Knockback,
+  each only while no instance has started (handle <= 0); without bit 14 the clip is put at its SyncedAnimImpactEvent (above 0); a play time
+  (params +0x70) above 0 and not >= the clip's length sets the rate 1 and +0xd0 (the state's end); 0x3b5fd0; +0xdc = the clip's
+  ReactBreakoutAvailableEvent.
+- The markers 0x32e9220 (and inside vf26): +0x64 / +0x68 = the clip's AnimScaleTranslationOnEvent (0 without) / OffEvent (the length without),
+  +0x6c / +0x70 = AnimScaleRotationOnEvent / OffEvent the same way.
+- vf31 0x843960 (the entry's shove; its params argument is not used): d = the playing clip's whole root travel (0x28cbf10(-1)), normalized (left
+  raw when its largest component is not above 0); the mover manager ([cache +0x98]) +0xd98 goes to 1.2 times itself (+0xd9c = +0xda0, +0xda4 =
+  4.0, +0xdac = 0; skipped when the value and the 4.0 are there already), +0xc0 keeps the old value; 0x29ba9f0; 0x350d190(manager, (0.2 dx,
+  0.2 x old +0xd98 + 0.2 dy, 0.2 dz), 0, 0.25, 1, 0). What +0xd98 and 0x350d190 are in the bot's mover manager is NOT read (0x350d190 is the
+  function the hero's side calls HeroMoverManager_LiftFeet).
+- Update 0x3300690: a hit-paused bot: vf21((0, 0, 0), the actor's forward, dt) and nothing else (the clock stands). Else +0xb8 += dt; for a
+  +0xb4 above 0, once the clip's time is at or past +0x68, the rate becomes (length - +0x68) / +0xb4 (1 when nothing is left); "in the window"
+  (0x32e8ec0): no window (+0x64 -1 and +0x68 1e30), no instance, or +0x64 < time and not time >= +0x68; the frame's root translation (anim
+  +0x54c) times the actor's scale, inside the window times +0x94 (x, z) and +0x90 (y), turned by the actor's rows over their scales; or, with an
+  AnimArcFollower (+0x7c), its 0x336d540; with +0x9e inside the window the step becomes its ground length along the hit direction (+0x84; for a
+  direction shorter than 1e-15 squared: (length, 0, 0)); the facing = the actor's forward row turned by the frame's root rotation (0x31297d0),
+  and with +0x9c through 0x28c8f30 toward the bot's target point (0x32d6d60, kind 6) between +0x6c and +0x70; vf21(step, or zero with +0xa0,
+  facing, dt, 1) = BotStateBase's 0x32e85d0; with +0xa1: 0x3520520(actor, +0xc4, plus 0.01 inside the window).
+- vf12 0x8441b0 (after the Update): +0xa2 = (delay +0xe0 + abort time +0xe8 >= the clock 0xc10e6e0) once the abort event came (its handler
+  0x843bb0 writes the clock to +0xe8 once); the base's 0x3300e00: +0xa2 = (clip time >= +0xa8) when +0xa8 is not -1; at +0xac (not -1), once:
+  0x28cba40(anim, 0) and [cache +0xe8] vf11() (the re-react: a new hit may restart the reaction); a push count above 0 (+0xc8): vf29 0x3300480
+  (the bot pushes the bots it runs into: read in passing, not ported).
+- vf7 0x843c20, "over": the play time +0xd0 is out (now - start >= it), or [cache +0xd8]'s +0x48 object says so, or +0xa2 or +0x78, or
+  BotStateBase's vf7 0x32e81e0 (no anim or no instance: over; else 0x28cb900(anim, max(instance +0x41c, 0), instance +0x1e): the clip is over).
+  Who writes +0x78 is not read.
+- Not ported: vf26 0x32e8b20 (the class request and what it does to the playing instance's tags 0xdeb9e3f / 0x33655333 first), vf21's
+  0x32e85d0, OnExit 0x32ff920, vf4 0x844150 (the mover manager's vf45 for +0xf0 bit 0), vf29 0x3300480, vf30 0x32ff3e0, 0x32ceed0, 0x32cf790 /
+  0x32cf730 (the facing's turns), the AnimArcFollower, 0x28c8f30.
+
+**BotReactMeleeWallFlopNodeDef's executor 0x4b9ab0** [read whole, NOT ported]. Only for a behavior +0x388 of 1 or 3 (the bot's wall record;
+else false). Params by 0x891ec0; class (params +0x24) = node +0x8c, and when that is 0 the move's react class ([move +0x98] +0x24); +0x28 =
+node +0x9c; +0x2c = the handle of behavior +0x390 (the wall's object); +0x34 = behavior +0x3ac; +0x38 = behavior +0x38c; the wall point +0x3c
+= behavior +0x394 (3 f32); its normal +0x48 = behavior +0x3a0; +0x54 .. +0x63 = 0 (velocity and gravity); +0x88 = 1; with node +0xa0: +0x6c =
+max(0, the HitReactGame's config (0x69ade0) +0x5c) and +0x80 = its +0x60, else +0x6c = 0. SetState(BotStateWallFlop, class 0x3f6500); the
+reaction's phase 0x13; 0x4b1810, 0x4b25a0(behavior, 1), 0x4b1350; with node +0xa0 a WallHitReactionTypeHeavy through 0x4aecf0 and behavior
++0x3bc = 0. True.
+
+**BotStateWallFlop in the takes** [run: fight.spec's re_wallflop / ru_wallflop; the state's functions NOT read]. dev/enemyreact-2, -3, -5 .. -8
+hold 35 entries and 2,153 Updates (kill-2 one entry). The Update 0x894a30 dispatches on the phase +0x78 (a value of 0x3676910): 0 -> 0x894d30,
+1 -> 0x895380, 3 -> vf18 and, when 0x32e8dc0 says so, +0x1f0 bit 1 and phase 4; then 0x891f90 and 0x893080(state, 0). OnEnter 0x892850 (433
+instructions) calls 0x893080 and 0x893ce0 and sets the tags kDirection (North / South) and kElevation (Stand / Flying).
+- The class it plays is the params' (+0x24): 29 of 35 are the wall combo's own synced reaction class again (React_Combo_Wall_1 / _2 / _3 7 / 8 /
+  7, React_Combo_Railing_1 / _2 / _3 4 / 2 / 1: the node's class is 0, so the move's react class), 6 are React_Knockback_WallHit (3) /
+  _WallHitLight (3) (bots knocked or thrown at a wall: not this executor's; which entry has which class was not tabulated).
+- With a velocity of 0 in the params (32 entries: the wall punches): the wall point is 0.4 .. 2.2 m from the bot on the ground plane and 0.9 ..
+  1.6 m above its feet. Phase 0 lasts 1 .. 14 frames (13 for 2 m: the bot is carried to the wall; over the whole state it ends 0.1 .. 1.8 m
+  from where it was, at the same height); phase 1 (on the wall) lasts until the next hit of the combo takes the bot (9 .. 27 frames; the hits
+  come about 30 frames apart) or, after the last hit, 71 .. 139 frames (1.2 .. 2.3 s); 7 of those show a phase 4 of 1 .. 3 frames before the
+  state is left. Phases 2 and 3 are in no Update's record.
+- With a velocity (3 entries: 7, 16 and 22 m/s, gravity -9.2 / -9.8, +0x6c 20 / 30 / 30): one is left after its first frame; the other two have
+  phase 0 for 2 frames and phase 1 for 28 and 29 frames, the bot 0.6 and 0.2 m lower at the end.
+- The web shooter's wall reaction (port/botstate/, BotStateWebImpact's wall kind 0x13 "WallFlop" 0x4c0860 of the react graph's watch list) is
+  another class: it is the WATCH that sends a webbed bot's reaction on when the bot's trajectory check finds a wall; BotStateWallFlop is the
+  state a wall flop NODE's executor (0x4b9ab0) or a wall hit (0x4aecf0's reaction types) puts the bot in. They meet in the reaction phase 0x13
+  that 0x4b9ab0 sets; whether the watch's own continuation ends in 0x4b9ab0 is not read.
+
+### Round twenty-eight: BotStateWallFlop's OnEnter (2026-10-13)
+[read whole: re/disasm.py -a 0x892850, 433 instructions; run: tests/bot/wallflop_oracle.cpp (1,000,000 cases, 0 mismatches), wallflop_replay.cpp (35 entries of the six takes, 0 not explained)]
+
+**OnEnter 0x892850** (BotStateWallFlop::vf2; rcx the state, rdx the params 0x90 bytes from 0x4b9ab0; state 0x1f8 bytes; no result). Pointers it follows in the state:
++0x18 the actor ([actor] its transform: +0x20 / 0x24 / 0x28 the forward row, +0x78 its scale; +8 u16 / +0xc u32 the id; +0x88 u16 a count), +0x40 the
+component cache ([+0x50] the anim, [+0x98] the mover manager, [+0xe8] the hit react holder, [+0xf8] the mover). In order:
+1. `0x32e8060(state, params)` (BotStateBase's OnEnter; it writes the base's +0x7a and +0x80 among others: the entry changes both after it).
+2. Copies: +0x84 = p+0x24 (the class), +0x88 = p+0x28, +0x8c (8) = p+0x2c, +0x94 = p+0x34, +0x98 = p+0x38, +0x138 (12) = p+0x3c (the point),
+   +0x144 (12) = p+0x48 (the normal), +0x198 (12) = p+0x54 (the velocity), +0x9c = -|p+0x60| (and 0x7fffffff, xor 0x80000000), +0xa0 .. +0xb8 (7 dwords)
+   = p+0x64 .. +0x7c, +0xbc = p+0x80, +0xc0 = p+0x88, +0x1ec = p+0x84. +0x1f0: bit 6 = p+0x8c bit 1, bit 4 = bit 0, then `and 0xd7` (bits 3 and 5
+   cleared); +0x1f1 &= 0xfc.
+3. The actor's forward f: xf = [actor]; null -> (0, 0, 1); else inv = scale > 0 ? 1 / scale : 0 (`vcomiss; jbe`: a NaN scale gives 0), f = inv * (+0x20, +0x24,
+   +0x28). +0x1bc (12) = f. +0xc8 = 0; the 4x4 matrix +0xf8 .. +0x137 = the identity (diagonal 1.0f at +0xf8, +0x10c, +0x120, +0x134); +0xec (8), +0xf4, +0xd0 (8) = 0.
+4. `0x28a8970(&state+0x98)` -> the wall's actor; with one: its transform [wall] (null: the 64 bytes at the exe's 0xa019980) is copied to +0xf8.
+5. +0x1a4 (12) = +0x198 (12). The point (+0x138) through the matrix with the translation row -> +0x180 ((y m10 + x m00) + (z m20 + m30), ...); the normal
+   (+0x144) through the 3x3 -> +0x18c ((x m00 + y m10) + z m20, ...). x', z' = +0x18c, +0x194; big = max(max(|z'|, 0), |x'|); big > 0 -> a = x'/big, b = z'/big,
+   r = sqrt(b^2 + a^2), (x'', z'') = (a, b) / r; else (x', z'). +0x1b0 = x'', +0x1b4 = +0.0, +0x1b8 = z''.
+6. Compares: |+0x1a4|, |+0x1a8|, |+0x1ac| each `ja` 1e-4 (0x52f7dd4): none above (a NaN is not above) -> +0x1f0 bit 0 = 1; +0x1f0 &= 0xfd; +0x1c8 = 0.
+7. +0x80 = ((u16 [actor+8] & 0x7ff) << 20) | ([actor+0xc] & 0xfffff); +0x7a = (+0x7a & 0xf9) | 8.
+8. `0x893080(state, 1)`: Mat4_InverseAffine 0x3117860 of +0xf8, then the velocity +0x1a4 -> +0x168 (3x3, x m00 + y m10 + z m20), and (dl set) the point +0x180 -> +0x138
+   (with the translation row), the normal +0x18c -> +0x144, +0x198 -> +0x150, +0x1bc -> +0x15c, +0x1b0 -> +0x174 (3x3). Pure: no call but 0x3117860. Then +0x1f0 &= 0xfb.
+9. The clip: anim = [cache +0x50] (0x32e9030); `0x28ce180(anim, &h, [+0x84], 0)` -> the handle h; `0x28b6720(0xba9da60, h)` -> the instance (null: skip to 11). With it:
+   object = ([inst+4] & 0x2000000 || byte [inst+0x36c]) ? inst+0x58 : [inst+0x50]; `0x28f3b50(object, 0x4548da6, 0x3444af63)`; first = `0x28d7b40(inst, 0)`;
+   `0x28f3b50(object, 0x4548da6, 0xa97bead5)`; second = `0x28d7b40(inst, 0)`; first != second -> forward g again (as 3, the no-transform z is 1.0f), dot =
+   (g.y * +0x1b4 + g.x * +0x1b0) + g.z * +0x1b8; +0x1f0 bit 2 = (dot <= 0 or unordered) (`vcomiss; cmovbe`). Then `0x28cc150(anim, h)`.
+10. The hit react component comp: [cache +0xe8] +0x1c through 0x29bd7b0, its vf9 class tested against 0xadf08f0 (0x29ba530); none: rbx = 0 and 0x69acb0 faults (read unchecked).
+    value = 0x69acb0(comp) = [[comp +0x310] +0x84], or 0x4a5d0d0a with no config; `0x69cb80(comp, value, 1)`; `0x69cfd0(comp, &(+0x18c, +0x190, +0x194), 0)`;
+    +0xc4 = the actor's id (as 7); `0x69ac80(comp)` -> the slot record; with one +0xc4 = [rec +0x298], +0xc8 = [rec +0x1cc].
+11. The WAMTarget: actor +0x88 (u16) > 0 -> `0x29bd860(actor+0x80, 0xb2173d0)` else `0x29bea20(actor+0x58, 0xb2173d0)`; `0xfde140(target, 0)` (called even with null).
+12. +0xc0 == 1: `0x28ce990(anim, 0x6341694, 0x4796a3f6)`; == 2: `... 0xeec9fb65` (the tag set on the anim).
+13. mover = [cache +0xf8] (0x32e90c0, unchecked): +0x154 &= 0xfffec3ff, +0x77c |= 0x220f0; +0x1f0 &= 0x7f; +0x1e0 = [[cache +0x98] +0xd98] (0x32e90b0);
+    `0xfdd360(actor, 0x40)` (the WAMTarget's +0x108 |= 0x40, created when missing); `0x893ce0(state)` (the clip's events and plan: writes +0x60, +0x1cc .. +0x1e8; NOT ported).
+Real vs stub in the oracle: real = 0x891ec0 (with 0x3674cd0, 0x34d2b30), 0x892850's own code, 0x893080 (with 0x3117860), 0x32e9030, 0x32e90c0, 0x32e90b0, 0x69acb0, 0x307b620 (the class crc);
+stub = 0x32e8060, 0x28a8970, 0x28ce180, 0x28b6720, 0x28f3b50, 0x28d7b40, 0x28cc150, 0x29bd7b0, 0x29ba530, 0x69cb80, 0x69cfd0, 0x69ac80, 0x29bd860, 0x29bea20, 0xfde140, 0x28ce990, 0xfdd360, 0x893ce0, 0x3f6500.
+In the six takes (35 entries) the wall actor's matrix is always the identity (a world piece), the hit react slot is always there, and the instance's two tag states differ in 2 entries (the forward is against the wall: bit 2).
+
+### Round twenty-nine: BotStateWallFlop's start and update (2026-10-13)
+[read whole: re/disasm.py -a 0x893ce0 (347 lines, all chunks), with 0x28cbd60 / 0x28cbe50, 0x28cc1a0, 0x28cc750, 0x28d2480, 0x404400, 0x3676910, 0x31297d0, 0x28a5340; run: tests/bot/wallflop_oracle.cpp]
+
+**The start 0x893ce0** (BotStateWallFlop's own function, called last by OnEnter; rcx the state `st`, no result; port: WallFlopStart in port/bot/wall_flop.cpp). What it
+makes the bot do: it makes sure the class (`st +0x84`) plays on the bot's anim, reads the clip's own times from the entity config (when the bot has to be at the wall,
+when it comes off it, and more), measures how far the bot is from the wall and how long the rest of the clip's ground travel is, and sets the clip's play RATE so that
+the clip brings the bot to the wall in the time left; the phase +0x78 is set to 0 (phase 0: the bot is carried to the wall). `anim` = [cache +0x50] (0x32e9030).
+Constants (.rdata): -1.0f 0x52f5cbc, 1.0f 0x52f5cb8, 0.1f (0x3dcccccd) 0x52f7de8, 0.5f 0x52f7df0, 2.0f 0x52f9598, 1e30 (0x7149f2ca) 0x52f96c0, 0.15f (0x3e19999a) 0x52f9958,
+0.001f (0x3a83126f) 0x52fcc00, 6.0f 0x5308310, 0.033f (0x3d072b02) 0x535ccb4, 0.666667f (0x3f2aaaab) 0x53678dc, |x| mask 0x7fffffff 0x52f5ab0.
+1. `0x28cc1a0(anim, [st +0x84])` -> the graph's instance of the class (first dword == class; 0 without; its pointer is only tested). cls = [st +0x84].
+2. cls != 0 and no instance: `[[st] +0xd0](st, cls, 0, -1.0f)` (BotStateBase's vf26: requests the class on the anim; it writes the instance handle to st +0x60): a false result
+   ENDS the function (nothing else written); a true result sets `fresh` (bl = 1) and goes to 4. Otherwise (cls == 0, or an instance plays): 3.
+3. `0x28d2480(anim +0x70, &h, 0)` (Handle_Get): h = the first handle of the list [anim +0x150] (the u32 at its start), kept if it is > 0 as a signed dword, else 0x80000007;
+   st +0x60 = h.
+4. `inst = 0x28b6720(0xba9da60, st +0x60)` (EntityRegistry_Lookup, may be null); `0x3256630(&cfg, [st +0x18], inst, 0.0f, 1e30f)` (EntityConfig_Begin; the config's floats
+   below are read from it by hash with `0x3256e90(&cfg, hash)`).
+5. With `fresh`: v = float(0x5c8c0ec0); v > 0 (`jbe` skips on <= 0 and NaN): `0x28ce660(anim, v, 0)` (the clip is put at time v).
+6. +0x1cc (the time the bot is at the wall): c2 = float(0xbbdfd32d), stored at once; c2 >= 0 (`jae`; a NaN is not) keeps it, else `0x28cc750(anim, 0)` (the layer-0 time) + 0.1f;
+   max(that, 0.033f) (vmaxss, so a NaN gives 0.033) -> +0x1cc.
+7. now = 0x28cc750(anim, 0); left = +0x1cc - now; dt = `0x28a5370(actor)` (the actor's frame step); left > dt (`ja`) leaves it; else +0x1cc = 0x28cc750(anim, 0) + dt and
+   left = dt. (The three clock reads and the step are separate calls, in this order.)
+8. +0x1d0: c3 = float(0xfaac5e2) (the time it comes off the wall); c3 >= 0 keeps it, else +0x1cc + 0.15f; +0x1d0 = max(0.033f + +0x1cc, that).
+9. +0x1d4 = float(0xc0e8036d). +0x1d8 = float(0x3bff28c9) stored at once; when that is not >= 0: inst2 = 0x28b6720(0xba9da60, st +0x60) and, with one, +0x1d8 = its u32 at
+   +0x400 (the instance's bits, copied raw).
+10. +0x1dc = -1.0f; for [st +0xc0] (the mode) < 2 (unsigned): max(float(0x28053412), +0x1d0) (vmaxss a=config first).
+11. +0x1e4: `0x28cbd60(anim, &B1, 0.0f, +0x1cc)` (the clip's root motion between the times; a 0x78 block: +0x14 translation, +0x24 rotation x y z w, +0x3c a float), turned =
+    0x31297d0 (RotateVector: the translation by the rotation); +0x1e4 = |(B1 +0x3c + turned.z) x scale z|; the scale is the actor's transform +0x70/+0x74/+0x78 ([[st+0x18]]),
+    ones (0x837c650) without a transform.
+12. +0x1e8 = ((pos.y - +0x184) x +0x1b4 + (pos.x - +0x180) x +0x1b0) + (pos.z - +0x188) x +0x1b8, pos = 0x404400(st) = the actor's transform +0x30 (without a transform a
+    thread-local default of -1048576 three times, 0x52f5aac). The wall point +0x180 and the horizontal normal +0x1b0 were made by OnEnter.
+13. t = 0x28cc750(anim, 0); `0x28cbd60(anim, &B2, t, +0x1cc)`: tx = B2 +0x14 x scale x, tz = B2 +0x1c x scale z; L = the length of (tx, tz) formed as big = max(|tz|, |tx|),
+    sqrt((tz/big)^2 + (tx/big)^2) x big, 0 for a big that is not > 0 (the blend after `vcmpltss 0 < big`).
+14. reach = +0x1e4; aimY = reach x +0x1b4 + pos.y; dx = (reach x +0x1b0 + +0x180) - pos.x; dz = (reach x +0x1b8 + +0x188) - pos.z (pos read again twice, as 12).
+15. +0x1f0 bit 0 (the velocity is nearly 0) SET: D = the length of (dx, dz) the same way as 13 (big = max(|dz|, |dx|)). L >= 0.5f (`jb` on L < 0.5 or NaN goes to b):
+    a. r = D > 0 ? L / D : 1e30; cap = 2.0f; floor = min(((1 - r) x 0.5f + r) + 0.1f, 1.0f).
+    b. floor = 0.001f; r = ((min(max(D x 0.666667f, 0), 1.0f) x 6.0f + 2.0f) x left) / D; cap = 1e30.
+    CLEAR (the bot is thrown with a velocity): speed = the length of the velocity +0x198/+0x19c/+0x1a0 (big = max(max(|z|, |y|), |x|), then (y^2 + x^2) + z^2, 0 for a big that is
+    not > 0). speed > 0: q = (((pos.y - aimY) x +0x1b4 - nx x dx) - dz x nz) / speed; q > 0 and left > 0: r = left / q, else 1e30; speed not > 0: r = left > 0 ? left / 1e30 : 1e30.
+    cap = 1e30; floor = min(((1 - r) x 0.5f + r) + 0.1f, 1.0f).
+16. k = left / (0x28a5370(actor) again); k > 0 (`jbe` skips): floor = min(min(max(floor, r), cap), k). `0x28ce590(anim, floor, 0)` (the clip's play rate).
+17. `0x3676910(st +0x78, 0)`: the phase is 0 (value, the one before when it changes, +0x7a |= 1, the clock by the flags in +0x7a at +0x7c).
+
+**The Update 0x894a30** (BotStateWallFlop::vf10, slot 10 of the vtable 0x53039c0; rcx the state `st`, xmm1 = dt (a float, kept in xmm1 through the calls, the phase functions
+read it there), no result; read whole, 40 instructions; port: WallFlopUpdate). What it does: it runs the function of the state's current phase, then always
+`0x891f90` (the mover's per-frame hand-over), then converts the velocity back with `0x893080(st, 0)` (a tail jump). In order:
+1. phase = (int8) [st +0x78] (a value of 0x3676910, set by the start to 0).
+2. phase 0: `0x894d30(st, dt)`. phase 1: `0x895380(st, dt)`. phase 3: `[[st] +0x90](st, dt)` (slot 18 = BotStateBase's 0x32e8260, not overridden: the bot is moved by the
+   clip's frame root motion, a call of vf21 [vtable +0xa8]); then `0x32e8dc0(st, 0, 0)` (BotStateBase's "the clip is over / has moved off": with the entity of +0x60 and the anim
+   [cache +0x50]: both missing -> true; with the dl flag 0 and r8d 0: the clip is over by 0x28cb900(anim, time of the instance +0x41c, the instance's byte +0x1e)): when it says
+   true, `[st +0x1f0] |= 2` and `0x3676910(st +0x78, 4)` (phase 4, the bot leaves the wall). Any other phase (2, 4, 5, ..., negative): nothing.
+3. `0x891f90(st)` always.
+4. `0x893080(st, 0)` (WallFlopToLocal with only the velocity) as the tail.
+
+**Phase 0, 0x894d30** (the Update's phase 0 "the bot is carried to the wall"; rcx the state `st`, xmm1 = dt; 324 instructions read whole; port: WallFlopCarry). Constants: 0.5f (0x52f7df0), 1.0f
+(0x52f5cb8), 12.0f (0x5319ccc), the |x| mask (0x52f5ab0), -0.0f (0x52f8d60). `M` = the actor's transform matrix [[st +0x18]] (the default matrix 0xa019980 without a transform), rows
+R0 R1 R2 and the translation row (X, Y, Z); `P` = 0x404400(st) (the actor's position, as in the start). nx ny nz = st +0x1b0/+0x1b4/+0x1b8 (the horizontal normal), w = st +0x180/+0x184/+0x188,
+reach = +0x1e4. In order:
+1. The target point: tx = reach x nx + w.x; ty = reach x ny + P.y; tz = reach x nz + w.z (the saved flags al = [st +0x1f0]).
+2. Gravity and the step velocity: vy' = dt x [st +0x9c] + [st +0x1a8], stored at +0x1a8; sx = ([st +0x1a4] + [st +0x1a4]) x 0.5; sy = (the old +0x1a8 + the new) x 0.5; sz = ([st +0x1ac] +
+   [st +0x1ac]) x 0.5.
+3. Flag bit 0 CLEAR (the bot is thrown with a velocity): step = (sx, sy, sz) x dt.
+4. Flag bit 0 SET (the bot stands): t = `0x28cc750(anim, 0)` (the layer-0 time); `0x28cc700(anim, 0)` (the instance's +0x404, ignored); c = [st +0x1cc].
+   a. NOT (t >= c) (`jae`): the engine's solve `0x28c9600(anim, out, 0, params)` with params = {tx, ty, tz, 12.0f, 0.0f, c} and a word 0x0100: step = out (3 floats).
+   b. t >= c and c > [st +0x1c8] (`jbe`): d = (tx - X, ty - Y, tz - Z); `0x28cbd60(anim, block, c, t)` (the travel back from c to t); T = block +0x14/+0x18/+0x1c; step = (((R1.x y +
+      R0.x x) + R2.x z) + d.x, ((R1.y y + R0.y x) + R2.y z) + d.y, ((R1.z y + R0.z x) + R2.z z) + d.z) with (x, y, z) = T.
+   c. t >= c and not c > [st +0x1c8]: `0x425ee0(anim, block)` (copies the anim's frame root block, anim +0x538, 0x78 bytes except the padding after its first byte), T as in b, step =
+      the same sums WITHOUT d.
+   Then [st +0x1c8] = t; [st +0x1a4] = (1/dt) x step.x; [st +0x1ac] = (1/dt) x step.z (the vertical velocity +0x1a8 is not touched); the flags byte is read again.
+5. The way left: dx = tx - X, dz = tz - Z; big = max(|dz|, |dx|); (a, b) = (dx, dz) / big; big2 = max(max(|step.y|, |step.z|), |step.x|); u = step / big2. rest = [st +0x1e8] - [st +0x1e4].
+   rest > 0 (`jbe` else): far = 0 < big ? sqrt(b^2 + a^2) x big : 0; covered = 0 < big2 ? sqrt((uy^2 + ux^2) + uz^2) x big2 : 0; ratio = (far - covered) / rest; else ratio = 1.0.
+6. u = 1 - min(max(ratio, 0), 1). dir = (nx, ny, nz), negated (xor with -0.0) when [st +0x1f0] bit 2 is set. face = `SlerpDir 0x3129880(facing [st +0x1bc], dir, u)`;
+   big3 = max(max(|z|, |y|), |x|); big3 > 0: face scaled by 1/big3, then by 1/length ((y^2 + x^2) + z^2), else left.
+7. `[[st] +0xa8](st, step, face, dt, 1)` = BotStateBase's vf21 0x32e85d0: the bot is moved by the step and turned to the facing.
+What the bot does: while thrown it flies on its velocity with gravity; while it stands, it is moved by the clip's own root motion toward the wall point (or along it once the clip's wall time
+has passed), and its facing is turned toward the wall's normal as it arrives.

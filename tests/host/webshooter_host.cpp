@@ -129,6 +129,19 @@ int main(int argc, char** argv) {
         // The intro is the variant's own 0.233 s: the warp takes frames, as in 2c.
         Check(p.movedAt - p.hitAt >= 3 && p.movedAt - p.hitAt <= 4, "wall behind: the wall state warps the body to its place over frames (" + std::to_string(p.movedAt - p.hitAt) + " after the stick; the takes' low stick: four)");
     }
+    {  // 2b. The same wall with the host stepping 1 / 30 s: the first wall check is the reaction's second update, by MSM2's order (the kind's update 0x4bfa40: the
+       //     update after the effect's frame starts the reaction and asks no wall check), not a time after its start.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 6);
+        w.walls = {{{-3, 0, 7.0f}, {3, 4, 7.4f}}};
+        Script sc = taps;
+        sc.dt = 1.0f / 30.0f;
+        const Result r = Run(argv, w, sc);
+        Show("RB x 4 at a ped 6 m ahead with a wall 1 m behind it, 30 steps a second", r, w);
+        const PedWorld::Ped& p = w.ped[7];
+        Check(!r.threw && p.taken && p.hits == 1 && p.impactsAtHit == 3, "wall behind, 30 Hz: the ped is stuck by the third shot's web");
+        Check(p.hitAt - p.takenAt == 2, "wall behind, 30 Hz: the stick comes on the second update after the reaction's start (" + std::to_string(p.hitAt - p.takenAt) + ")");
+    }
     {  // 2c. A low obstacle 1 m behind the ped (its top 1.05 over the ground: the upper probe passes over it): the low stick, kind 5, as the takes' generator.
         PedWorld w;
         w.ped[7].m = PedAt(0, 6);
@@ -154,6 +167,18 @@ int main(int argc, char** argv) {
         // No take has this distance. The check's probes reach 1.45 m (the test world meets a sweep's axis, not its sphere), and the clip does not carry the ped
         // into reach while the 0.1 s window is open: not stuck, short of the wall.
         Check(!r.threw && p.clips.size() == 1 && p.hits == 1 && p.m.r[3].z < 7.6f, "wall 1.6 m behind: knocked back, not stuck (z " + std::to_string(p.m.r[3].z).substr(0, 4) + ", the wall at 7.6)");
+    }
+    {  // 2a'. A wall 1.45 m behind the ped, just out of the first check's reach (1.40 m sticks). MSM2 seeds the trajectory check with the event's distance once, at the
+       //      reaction's start; the window's later checks run on the default seed, the bot's own motion over the look-ahead of 0.066 s (dev/webopen-1: 6 .. 14 cm),
+       //      so the knock-back's first centimetres do not bring the wall into reach. (A seed by distance on every frame sticks it on the reaction's fourth frame.)
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 6);
+        w.walls = {{{-3, 0, 7.45f}, {3, 4, 7.85f}}};
+        const Result r = Run(argv, w, taps);
+        Show("RB x 4 at a ped 6 m ahead with a wall 1.45 m behind it", r, w);
+        const PedWorld::Ped& p = w.ped[7];
+        Check(!r.threw && p.clips.size() == 1 && p.hits == 1 && p.hitAt - p.takenAt == 8,
+              "wall 1.45 m behind: not stuck, the final blow when the window is spent (" + std::to_string(p.hitAt - p.takenAt) + " frames after the reaction's start)");
     }
     {  // 2b. The wall 3 m behind the ped, beyond the stick's reach: webbed where it stands, as on open ground.
         PedWorld w;
