@@ -6,7 +6,7 @@
 // The originals run on random images (NaN, infinities and signed zeros included). Stubs, for what the functions
 // read of the world: the handle resolve 0x29bd7b0, the hero 0x994180 and its matrix (vf11), the component lookups 0x29bd860 / 0x29bea20, the hero's
 // joint 0x2b16f20 / 0x2b15dc0, the mover's components 0x994a40 / 0x9d8a90, the target actor 0x28a8970, the positions 0x378800; and, logged, the
-// strings (text 0x3098730, crc 0x307b620, assign 0x30c9440, the joint's 0x1edcbb0) and the pitch framing's 0x9d6d30 / 0x9d6cd0. The frame number
+// strings (text 0x3098730, crc 0x307b620, assign 0x30c9440) and the pitch framing's 0x9d6d30 / 0x9d6cd0. The frame number
 // 0xc10e6f4 is set. For the update's steps: the hero's state component (class 0xb1f26d0: the +0xf8 object's vf16, the flags object 0xfb94e0 reads),
 // the named contexts' map 0x3093b20 and array 0x1ed9af0, the active camera 0x3361940; set: the clocks 0xc10e6a0 / 0xc10e6e0 / 0xc10e6e8, the hero's
 // handle 0x99c92c0, the float 0x9f97444, the trace bit 0x99371ec (0). Compared: the images, the results, the logged calls.
@@ -47,7 +47,7 @@ alignas(16) uint8_t g_ctx[kContextSize], g_named[8][0x400], g_stateComp[0x200], 
 alignas(16) float g_stateVec[4];
 uint64_t g_stateVtable[32];
 bool g_haveState, g_active;
-const uint32_t kNames[4] = {0x11111111u, 0x22222222u, 0x33333333u, kExternalTimed};
+const uint32_t kNames[4] = {0x11111111u, 0x22222222u, 0x33333333u, kExternalLastStand};
 uint8_t g_mapKnown, g_mapIndex[4];
 uint32_t g_ownHandle;  // the handle bits of the blender's actor
 
@@ -120,11 +120,7 @@ size_t Where(const uint8_t* p, int side) {
   ERR;
   return 0;
 }
-// CollisionSource's joint: the lerp's string set 0x1edcbb0 (logged), the hero's joint 0x2b16f20 / 0x2b15dc0.
-MSABI void s_setJoint(uint8_t* part, const char* text) {
-  if (text && text != g_text) ERR;
-  g_calls[0].push_back({4, {Where(part, 0), size_t(text != nullptr), 0}, {0, 0, 0, 0}});
-}
+// CollisionSource's joint: the hero's joint 0x2b16f20 / 0x2b15dc0 (the lerp's string set 0x1edcbb0 runs: its assign is the logged 0x30c9440).
 MSABI uint8_t s_hasJoint(uint8_t* node, uint32_t) {
   if (node && node != g_node) ERR;
   return g_hasJoint;
@@ -172,10 +168,8 @@ MSABI void s_assign(uint8_t* string, const char* text, uint64_t, uint32_t crc, v
   g_calls[0].push_back({3, {Where(string, 0), 0, 0}, {0, 0, 0, 0}});
 }
 struct PortWorld final : BlenderWorld {
-  void JointName(uint8_t* part, const uint8_t* from, bool always) override {
-    const bool text = get<uint64_t>(from, 0x30) != 0;
-    if (always) g_calls[1].push_back({4, {Where(part, 1), size_t(text), 0}, {0, 0, 0, 0}});
-    else if (text) g_calls[1].push_back({3, {Where(part + 0x30, 1), 0, 0}, {0, 0, 0, 0}});
+  void JointName(uint8_t* part, const uint8_t* from) override {
+    if (get<uint64_t>(from, 0x30) != 0) g_calls[1].push_back({3, {Where(part + 0x30, 1), 0, 0}, {0, 0, 0, 0}});
   }
   bool JointHeight(uint32_t, float* y) override {
     if (!g_haveHero || !g_haveHeroActor || !g_hasJoint) return false;
@@ -249,6 +243,7 @@ void RandomChannel(uint8_t* ch, const ContextPart& part, float dt) {
 void RandomJoints(uint8_t* ch) {
   Rng& r = *g_rng;
   for (size_t at = 0; at < 20 * kCollisionSourcePart.size; at += kCollisionSourcePart.size) {
+    put<uint64_t>(ch, at, reinterpret_cast<uint64_t>(g_vtable));
     put<uint64_t>(ch, at + 0x30, r.chance(70) ? reinterpret_cast<uint64_t>(g_text) : 0);
     put<uint32_t>(ch, at + 0x3c, r.chance(30) ? 0 : uint32_t(r.next()));
     if (r.chance(60)) put<float>(ch, at + 0x48, r.chance(50) ? -1.0f : r.uni(0.5f, 2.0f));
@@ -363,7 +358,6 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x994180, (const void*)&s_hero);
   o.exe.patch_jump(0x29bd860, (const void*)&s_look80);
   o.exe.patch_jump(0x29bea20, (const void*)&s_look58);
-  o.exe.patch_jump(0x1edcbb0, (const void*)&s_setJoint);
   o.exe.patch_jump(0x2b16f20, (const void*)&s_hasJoint);
   o.exe.patch_jump(0x2b15dc0, (const void*)&s_jointMatrix);
   const auto oContexts = o.fn<MSABI void (*)(void*, float, float)>(0x9d1180);
@@ -442,7 +436,7 @@ int main(int argc, char** argv) {
     const ContextPart* part;
   } const allChannels[] = {{kChPivot, &kPivotPart},       {kChCollisionSource, &kCollisionSourcePart}, {kChFov, &kNumberPart},     {kChDistance, &kNumberPart},
                            {kChPitchLimits, &kPitchLimitsPart}, {kChDynamicPitch, &kNumberPart},             {kChBoomWhole, &kBoomPart}, {kChZoomWhole, &kZoomPart}};
-  const uint32_t bases[] = {kBaseGround, kBaseGroundWithAirBias, kBaseAir, kBaseAirWithGroundBias, kBasePerch, kBaseBeam};
+  const uint32_t bases[] = {kBaseGround, kBaseAirWithGroundBias, kBaseGroundWithAirBias, kBaseAir, kBasePerch, kBaseBeam};
   // A blender in a fight with everything the update's steps read round it: the channels with puts waiting, the states, the contexts put on by name,
   // the config (base, ceiling and named contexts), the mover's framing targets and clock, the hero's state, the handles and the clocks.
   const auto randomBlender = [&](uint8_t* b, bool special, float unscaled) {
@@ -458,12 +452,11 @@ int main(int argc, char** argv) {
     g_haveMover = true;
     put<float>(g_mover, 0x55c, r.chance(85) ? r.uni(2.0f, 10.0f) : F(10.0f));
     RandomJoints(b + kChCollisionSource);
-    for (size_t at = 0; at < 20 * kCollisionSourcePart.size; at += kCollisionSourcePart.size) put<uint64_t>(b, kChCollisionSource + at, reinterpret_cast<uint64_t>(g_vtable));
     for (size_t at = 0; at < 20 * kZoomSize; at += kZoomSize) put<uint64_t>(b, kChZoomWhole + at, reinterpret_cast<uint64_t>(g_vtable)), put<uint64_t>(b, kChZoomWhole + at + 0x28, text());
     for (size_t ctx : {kBlenderResult, kBlenderSet}) ContextStrings(b + ctx);
     for (size_t modify : {kCtxPivot - 4, kCtxCollisionSource - 8, kCtxFov - 8}) b[kBlenderResult + modify] = uint8_t(r.chance(40) ? 0 : r.chance(90) ? 1 : r.next());
     put<uint32_t>(b, kBlenderBase, r.chance(92) ? bases[r.next() % 6] : RandomName());
-    put<uint32_t>(b, kBlenderExternal, r.chance(40) ? 0 : r.chance(30) ? kExternalTimed : RandomName());
+    put<uint32_t>(b, kBlenderExternal, r.chance(40) ? 0 : r.chance(30) ? kExternalLastStand : RandomName());
     put<uint32_t>(b, kBlenderExternalAsked, r.chance(40) ? get<uint32_t>(b, kBlenderExternal) : r.chance(40) ? 0 : RandomName());
     for (size_t at : {kBlenderBaseAgain, kBlenderExternalAgain}) b[at] = uint8_t(r.chance(75) ? 0 : r.chance(90) ? 1 : r.next());
     for (size_t at : {kBlenderActive, kBlenderSnap}) b[at] = uint8_t(r.chance(50) ? 0 : r.chance(92) ? 1 : r.next());
@@ -570,6 +563,7 @@ int main(int argc, char** argv) {
       put<uint64_t>(g_hero, 0x10, reinterpret_cast<uint64_t>(g_heroActor));
       put<uint16_t>(g_heroActor, 0x88, r.chance(50) ? uint16_t(1 + r.next() % 5) : uint16_t(0));
       RandomJoints(g_channel[0]);  // the scene of the joint; the ceiling context's own joint below
+      put<uint64_t>(b, kBlenderResult + kCtxCollisionSource, reinterpret_cast<uint64_t>(g_vtable));
       put<uint64_t>(g_config, kCfgCeilingContext + kCtxCollisionSource + 0x30, r.chance(70) ? reinterpret_cast<uint64_t>(g_text) : 0);
       g_haveHero = r.chance(92), g_haveCeiling = r.chance(90), g_haveHeroActor = true;  // 0x9d18c0 reads the hero's actor without a test
       put<uint64_t>(g_hero, 0x10, reinterpret_cast<uint64_t>(g_heroActor));
@@ -600,7 +594,7 @@ int main(int argc, char** argv) {
       struct Counting final : BlenderWorld {
         PortWorld inner;
         int scenes = 0;
-        void JointName(uint8_t*, const uint8_t*, bool) override {}
+        void JointName(uint8_t*, const uint8_t*) override {}
         bool JointHeight(uint32_t, float*) override { return false; }
         void CopyName(uint8_t*, const uint8_t*) override {}
         const uint8_t* NamedContext(uint32_t) override { return nullptr; }
@@ -788,7 +782,7 @@ int main(int argc, char** argv) {
   std::fprintf(stderr, "%d cases of 0x9cc9f0: the blender changed in %d, %d parts more left waiting, the layers' bits changed in %d\n", nPut, putsLeft, putParts, putLayerBits);
   std::fprintf(stderr, "%d cases of 0x9c6c40: the channels changed in %d, %d layers put on\n", nStart, startsMoved, startStamps);
   std::fprintf(stderr, "%d cases of 0x9c93b0: none / one put on by name / a base context / a named one %d/%d/%d/%d\n", nFind, found[0], found[1], found[2], found[3]);
-  std::fprintf(stderr, "%d cases of 0x9d1e80: the base context changed in %d, a put left in %d; after: Ground / GroundWithAirBias / Air / AirWithGroundBias / Perch / Beam / other %d/%d/%d/%d/%d/%d/%d\n", nBase,
+  std::fprintf(stderr, "%d cases of 0x9d1e80: the base context changed in %d, a put left in %d; after: Ground / AirWithGroundBias / GroundWithAirBias / Air / Perch / Beam / other %d/%d/%d/%d/%d/%d/%d\n", nBase,
                baseChanged, basePuts, baseNames[0], baseNames[1], baseNames[2], baseNames[3], baseNames[4], baseNames[5], baseNames[6]);
   std::fprintf(stderr, "%d cases of 0x9d1b30: the state changed in %d, asked off by itself in %d, a put left in %d\n", nExternal, externalChanged, externalEnded, externalPuts);
   std::fprintf(stderr, "%d cases of 0x9d2360: active in %d, %d layers put on\n", nUpdate, updatesActive, updatesStarted);

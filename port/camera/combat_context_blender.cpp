@@ -101,7 +101,8 @@ void CollisionSourceLerp(uint8_t* out, const uint8_t* a, const uint8_t* b, float
   const uint32_t joint = rd<uint32_t>(b, 0x3c);
   wr<float>(out, 0x28, float((sf(rd<float>(b, 0x28)) - height) * t + height));
   Mark(out, 1);
-  world.JointName(out, b, true);
+  world.JointName(out, b);
+  Mark(out, 2);  // 0x1edcbb0 marks the name's bit with or without a text
   float y;
   if (joint == 0 || !world.JointHeight(joint, &y)) return;
   const sf from = sf(0.0f) <= before ? before : height;
@@ -110,7 +111,7 @@ void CollisionSourceLerp(uint8_t* out, const uint8_t* a, const uint8_t* b, float
 }
 void CollisionSourceCopy(uint8_t* out, const uint8_t* from, BlenderWorld& world) {  // 0x1ed8e70
   wr<uint32_t>(out, 0x28, rd<uint32_t>(from, 0x28));
-  world.JointName(out, from, false);
+  world.JointName(out, from);
   out[0x40] = from[0x40];
   std::memcpy(out + 0x44, from + 0x44, 0x10);
   Mark(out, 0x7f);
@@ -615,7 +616,7 @@ const uint8_t* FindContext(const uint8_t* blender, const uint8_t* config, uint32
       const size_t entry = kBlenderCustom + 0x328 * size_t(__builtin_ctzll(mask));
       if (rd<uint32_t>(blender, entry) == name) return blender + entry + 8;
     }
-  const uint32_t base[] = {kBaseGround, kBaseGroundWithAirBias, kBaseAir, kBaseAirWithGroundBias, kBasePerch, kBaseBeam};
+  const uint32_t base[] = {kBaseGround, kBaseAirWithGroundBias, kBaseGroundWithAirBias, kBaseAir, kBasePerch, kBaseBeam};
   for (size_t q = 0; q < std::size(base); q++)
     if (name == base[q]) return config + 0x30 + kContextSize * q;
   return world.NamedContext(name);
@@ -691,9 +692,9 @@ void BaseContextStep(uint8_t* blender, const uint8_t* config, const UpdateInput&
   } else if (in.flag200) {
     base = kBaseBeam;
   } else if (in.flag2 || (in.flag8 && !(in.stateY >= 0.0f))) {
-    if (in.clock - rd<double>(blender, kBlenderBaseClock) > 0.5) base = airborne > 0 ? kBaseAir : kBaseGround;  // .rdata 0x5326520
+    if (in.clock - rd<double>(blender, kBlenderBaseClock) > 0.5) base = airborne > 0 ? kBaseGroundWithAirBias : kBaseGround;  // .rdata 0x5326520
   } else if (!(in.clock - rd<double>(in.mover, 0xcb0) > double(0.2f))) {  // .rdata 0x5367220
-    base = airborne > 0 || flagged == count ? kBaseAirWithGroundBias : kBaseGroundWithAirBias;
+    base = airborne > 0 || flagged == count ? kBaseAir : kBaseAirWithGroundBias;
   }
   if (before == base && !blender[kBlenderBaseAgain]) return;
   for (uint32_t name : {before, base})
@@ -704,7 +705,7 @@ void BaseContextStep(uint8_t* blender, const uint8_t* config, const UpdateInput&
 }
 
 void ExternalStateStep(uint8_t* blender, const uint8_t* config, const UpdateInput& in, BlenderWorld& world) {
-  if (rd<uint32_t>(blender, kBlenderExternal) == kExternalTimed && in.clock - rd<double>(blender, kBlenderExternalClock) > 0.5 && !(in.externalScale < 1.0f || in.externalScale > 1.0f))
+  if (rd<uint32_t>(blender, kBlenderExternal) == kExternalLastStand && in.clock - rd<double>(blender, kBlenderExternalClock) > 0.5 && !(in.externalScale < 1.0f || in.externalScale > 1.0f))
     wr<uint32_t>(blender, kBlenderExternalAsked, 0);
   const uint32_t on = rd<uint32_t>(blender, kBlenderExternal);
   if (rd<uint32_t>(blender, kBlenderExternalAsked) == on && !blender[kBlenderExternalAgain]) return;

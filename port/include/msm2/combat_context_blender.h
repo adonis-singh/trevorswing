@@ -40,7 +40,7 @@ extern const ContextPart kPitchLimitsPart;
 // CollisionSource: {f32 CollisionSourceHeight +0x28, the joint's name (a string: 0x10 bytes, its hash +0x3c) +0x30, u8 IsModified +0x40, a word, f32
 // CollisionSourceHeightOfJoint +0x48, two words}, 0x60 bytes (lerp 0x9c7210, copy 0x1ed8e70). The lerp takes the later value's joint and, when that
 // one is named and the hero has it, eases HeightOfJoint to max(the joint's height, 1) from the earlier HeightOfJoint (from the height when that is
-// below 0). The global byte 0x9937450 that gates the joint is 1 in the image and has no writer.
+// below 0). The lerp marks the name's bit (2) whether or not the later value has a text. The global byte 0x9937450 that gates the joint is 1 in the image and has no writer.
 extern const ContextPart kCollisionSourcePart;
 // The two parts that are not blended: BoomMod {OffsetDist +0x28, DistMin, DistMax, ApplyDynamicFraming +0x34, the framing offsets, IsModified +0x48},
 // 0x58 bytes (copy 0x1ed8d50), and ZoomToFitEnemiesByName {the name (a string) +0x28, IsModified +0x38}, 0x50 bytes (copy 0x1ed95d0).
@@ -64,7 +64,7 @@ constexpr size_t ChannelTop(size_t v) { return 20 * v + 0x300; }    // i32: the 
 constexpr size_t ChannelSize(size_t v) { return 20 * v + 0x310; }
 // A layer's fade (0x48 bytes).
 constexpr size_t kFadeKind = 0x00,      // u32, of a waiting put: 0 put on for the context's Duration, 1 put on until taken off, above 1 a take-off
-                 kFadeClock = 0x04,     // i32: 0: the hold time runs on the unscaled frame time, else on the scaled one
+                 kFadeClock = 0x04,     // i32, the context's DurationType: 0: the hold time runs on the unscaled frame time, else on the scaled one
                  kFadeDuration = 0x08,  // the context's Duration
                  kFadeGainIn = 0x18,    // the context's GainIn
                  kFadeKeep = 0x45,      // u8, of a waiting take-off: the layer keeps its own fade
@@ -112,10 +112,14 @@ constexpr size_t kBlenderSize = 0x8ed8,     // ClassInfo 0xae767a0 +0x78
                  kBlenderCustom = 0x6e0,    // sixteen contexts put on by name from outside: {u32 name hash, a context +8}, 0x328 bytes each
                  kBlenderCustomMask = 0x3960,  // u64: which of them are in use
                  kBlenderPutLayers = 0x8488;   // u32: bit n: a put of this frame put a part on layer n (cleared by 0x9c6c40)
-// The base contexts' name hashes; the config holds them in this order from +0x30, 0x320 bytes each.
-constexpr uint32_t kBaseGround = 0x9987cd0f, kBaseGroundWithAirBias = 0xb085c380, kBaseAir = 0x7310f4c8, kBaseAirWithGroundBias = 0x96359132, kBasePerch = 0x7097b112,
+// The base contexts' name hashes (the CRC of "Ground" ...); the config holds them in this order from +0x30, 0x320 bytes each (ContextGround,
+// ContextAirWithGroundBias, ContextGroundWithAirBias, ContextAir, ContextPerch, ContextBeam).
+constexpr uint32_t kBaseGround = 0x9987cd0f, kBaseAirWithGroundBias = 0xb085c380, kBaseGroundWithAirBias = 0x7310f4c8, kBaseAir = 0x96359132, kBasePerch = 0x7097b112,
                    kBaseBeam = 0x81026eec;
-constexpr uint32_t kExternalTimed = 0xec8b1cf9;  // the external state 0x9d1b30 ends by itself (the name is not known)
+constexpr uint32_t kExternalLastStand = 0xec8b1cf9;  // "LastStand": the external state 0x9d1b30 ends by itself
+// A context's enums (re/enums.py): ModifyType kTemporary 0, kPermanent 1, kResetSelected 2, kResetAll 3, kLeaveAlone 4; BlendType kGain 0, kTime 1;
+// DurationType kRealTime 0, kGameTime 1; DefaultPriority kAutoDetermine 0, kLowest 1, kDefault 2, kUndodgableAttack 3, kHeroHighPriority 4,
+// kHighest 5.
 constexpr size_t kBlenderCeiling = 0x90,    // f32: the ceiling context's weight, eased
                  kBlenderResult = 0x98,     // the blended context, the one the mover reads
                  kBlenderSet = 0x3b8;       // a second context: each part the top held layer asked for
@@ -154,9 +158,9 @@ struct FramingScene {
 
 struct BlenderWorld {
   virtual ~BlenderWorld() = default;
-  // CollisionSource's joint name: `part`'s string (+0x30) takes the text of `from`'s. always: the lerp's 0x1edcbb0, which takes an empty text too;
-  // else the copy's 0x30c9440, which leaves the string alone when `from` has no text.
-  virtual void JointName(uint8_t* part, const uint8_t* from, bool always) = 0;
+  // CollisionSource's joint name: `part`'s string (+0x30: a text, its length +8 and hash +0xc) takes the text of `from`'s when that one has a
+  // text (0x30c9440: in the copy, and in the lerp through 0x1edcbb0).
+  virtual void JointName(uint8_t* part, const uint8_t* from) = 0;
   // The height of a joint (its name's hash) of the hero: 0x2b16f20 / 0x2b15dc0 on [[0x994180(mover) +0x10]] (not the node when its +0x5f is set): the
   // y of the transform's fourth row. false without the hero's actor or the joint.
   virtual bool JointHeight(uint32_t joint, float* y) = 0;
@@ -179,11 +183,12 @@ const uint8_t* FindContext(const uint8_t* blender, const uint8_t* config, uint32
 
 // 0x9cc9f0(blender, context, name hash, layer, priority, requestor, takeOff, every, byName, byRequestor, the name's text, the owner's name): a
 // context's parts are left waiting in their channels' layer (0x9c6c40 starts them at the next update), each part the context modifies: put on (the
-// context's ModifyType 0 kTemporary with a Duration, 1 kPermanent) or, with takeOff or a ModifyType of 2 or 3, taken off; `every` (and ModifyType 3)
-// takes the parts the context does not modify off too, by the layer's own fade. A part refuses a put of lower priority than the one waiting or
-// held in the layer from another requestor; a take-off byName / byRequestor is for the layer's held context of that name / requestor alone.
-// priority: above 0 it replaces the context's DefaultPriority; one that is 0 or above 5 becomes 4 for the hero's requests (requestor == hero, the
-// handle 0x99c92c0) and 2 for others. The two texts are not read.
+// context's ModifyType kTemporary with a Duration, or kPermanent) or, with takeOff or kResetSelected / kResetAll, taken off; `every` (and
+// kResetAll) takes the parts the context does not modify off too, by the layer's own fade; kLeaveAlone does nothing. A part refuses a put of
+// lower priority than the one waiting or held in the layer from another requestor; a take-off byName / byRequestor is for the layer's held
+// context of that name / requestor alone. priority: above 0 it replaces the context's DefaultPriority; kAutoDetermine (and anything above
+// kHighest) becomes kHeroHighPriority for the hero's requests (requestor == hero, the handle 0x99c92c0) and kDefault for others. The two texts
+// are not read.
 struct ContextRequest {
   const uint8_t* context;
   uint32_t name;
@@ -212,18 +217,18 @@ struct UpdateInput {
   // The hero's state (the component 0xb1f26d0 of the hero's actor: the object +0xf8 and the flags object +0x1f0); all 0 without them.
   float stateY = 0;          // the y of the vector the +0xf8 object's vf16 returns
   bool flag2 = false, flag8 = false, flag400 = false, flag200 = false;  // 0xfb94e0(the +0x1f0 object, 2 / 8 / 0x400 / 0x200)
-  float externalScale = 1;   // 0x2daf300(0x9f97420, 3): the float 0x9f97444; the external state kExternalTimed ends when it is 1
+  float externalScale = 1;   // 0x2daf300(0x9f97420, 3): the float 0x9f97444; the external state kExternalLastStand ends when it is 1
   bool ceiling = false;      // CeilingMix's found
   float ceilingDistance = 0; // and distance
 };
 // 0x9d1e80(blender): the base context by the hero's state: Perch (flag 0x400), Beam (0x200); with flag 2, or flag 8 and stateY below 0: after
-// 0.5 s since the last change Air when the mover's +0xcc0 is above 0, else Ground; else, within 0.2 s of the mover's clock +0xcb0:
-// AirWithGroundBias when +0xcc0 is above 0 or every framing target has the flag 0x800, else GroundWithAirBias. On a change (or the byte +0x7c)
-// the old one and then the new one are put on layer 0 (priority 2, the blender's requestor).
+// 0.5 s since the last change GroundWithAirBias when the mover's +0xcc0 is above 0, else Ground; else, within 0.2 s of the mover's clock +0xcb0:
+// Air when +0xcc0 is above 0 or every framing target has the flag 0x800, else AirWithGroundBias. On a change (or the byte +0x7c) the old one
+// and then the new one are put on layer 0 (priority kDefault, the blender's requestor).
 void BaseContextStep(uint8_t* blender, const uint8_t* config, const UpdateInput& in, BlenderWorld& world);
 // 0x9d1b30(blender): the external state: when the one asked for (+0x78) is not the one on (+0x74), or the byte +0x7d is set: the one on is taken
-// off layer 2 (priority 1, by name and requestor) and the one asked for put on (priority by the context). kExternalTimed is asked off after 0.5 s
-// once externalScale is 1.
+// off layer 2 (priority kLowest, by name and requestor) and the one asked for put on (priority by the context). kExternalLastStand is asked
+// off after 0.5 s once externalScale is 1.
 void ExternalStateStep(uint8_t* blender, const uint8_t* config, const UpdateInput& in, BlenderWorld& world);
 // 0x9d2360(blender, dt): the update whole: +0x7e = active; the unscaled dt = the frame time over the time scale (0 for a scale not above 0); while
 // active the two state steps; PutsStart; ContextsBlend; while active CeilingMix.
