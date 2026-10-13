@@ -530,3 +530,13 @@ HAND-OVER (nothing below is started unless it says so):
 - Item 2, the unstick: 0x16cd5d0 with its third argument frees the bots of the blanket's stuck list (their 0xad6ec60 component's +0x3dd bit 0 cleared,
   0x3f4f30, 0x3f4d30); the host has no stuck bots to free.
 - Item 3, Kill_v6: docs/re/melee-weblines.md 10.3's recon note is all there is.
+
+## Lead review of round ten, merged (2026-10-13 10:35)
+
+Rebased on main 5147aa781, whole tree built; webshooter_host (with the one-tap wrap scene), melee_weblines_host,
+webdraw_host, enemy_host, status_tracker_oracle and the host tests round them pass. No port, no oracle.
+Live (GTA booted 10:25, this build), no fatal: w10-one (one RB hit on a ped that lives): the wrap is drawn on 209
+frames, rows 35 .. 243 (3.5 s; 30 frames in s7-one); w10-two (two hits 0.7 s apart): 319 frames; w10-open (four
+hits): wrap and net to the end, dead at 3.11 s.
+The worker's context is spent. Left: WebBlanketDeactivateEvent, the shell's block event, whether a dead bot's
+tracker decays, Kill_v6's prop webs.
