@@ -20,18 +20,25 @@ struct WeaponManager {
   uint32_t modeFrame;  // +0x880 the frame value of the last mode change
   uint32_t overrideFrame;  // +0x884
   uint8_t state;       // +0x888
-  uint8_t pad889[0x910 - 0x889];
+  uint8_t pad889[0x8d0 - 0x889];
+  uint64_t slot0Weapon;  // +0x8d0 the weapon of slot 0 while bit 4 of +0x8f1 is set (0x115bac0)
+  uint8_t pad8d8[0x8f1 - 0x8d8];
+  uint8_t f8f1;        // +0x8f1 bit 4: slot 0's weapon is +0x8d0 and the other slots have none
+  uint8_t pad8f2[0x910 - 0x8f2];
   uint32_t slot;       // +0x910 the selected slot
   uint32_t kind;       // +0x914 the weapon kind (1 or 9 usable)
   uint32_t handle;     // +0x918 the weapon handle
   uint8_t pad91c[4];
   uint64_t fireTime;   // +0x920 the f64 game time of the last fire request (the bits)
-  uint64_t f928;       // +0x928
-  uint8_t pad930[0x940 - 0x930];
+  uint64_t f928;       // +0x928 a request handed in from outside: the trigger index and, at +0x92c, the fire result (taken by the poll when that is 1)
+  uint32_t f930;       // +0x930 its weapon handle
+  uint8_t f934;        // +0x934 bit 4: the gadget buttons are polled (0x115e770: only with weapons in the slots 6 .. 9); bit 2 read by 0x146e150
+  uint8_t pad935[0x940 - 0x935];
 };
 #pragma pack(pop)
 static_assert(offsetof(WeaponManager, mode) == 0x878 && offsetof(WeaponManager, slot) == 0x910 && offsetof(WeaponManager, fireTime) == 0x920 &&
-              offsetof(WeaponManager, f928) == 0x928);
+              offsetof(WeaponManager, f928) == 0x928 && offsetof(WeaponManager, slot0Weapon) == 0x8d0 && offsetof(WeaponManager, f8f1) == 0x8f1 &&
+              offsetof(WeaponManager, f934) == 0x934 && sizeof(WeaponManager) == 0x940);
 
 struct WeaponManagerEnv {
   virtual ~WeaponManagerEnv() = default;
