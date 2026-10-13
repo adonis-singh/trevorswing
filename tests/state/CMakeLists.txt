@@ -258,6 +258,10 @@ add_test(NAME state_jump_to_air_target_oracle COMMAND state_jump_to_air_target_o
 add_executable(state_jump_to_air_target_replay jump_to_air_target_replay.cpp)
 target_link_libraries(state_jump_to_air_target_replay PRIVATE msm2port tsrec)
 add_test(NAME state_jump_to_air_target_replay COMMAND state_jump_to_air_target_replay ${TS_RECORDINGS_DIR})
+# Replay of HeroStateMeleeAirLocal's vf56 (the synced damage application's branch) on the takes of re/specs/enemyreact/air_melee_target.spec (the ma_* hooks).
+add_executable(state_melee_air_replay melee_air_replay.cpp)
+target_link_libraries(state_melee_air_replay PRIVATE msm2port tsrec)
+add_test(NAME state_melee_air_replay COMMAND state_melee_air_replay ${TS_RECORDINGS_DIR})
 # Replay of the same on the takes of re/specs/enemyreact/melee_into_collision.spec (the mic_* hooks).
 add_executable(state_melee_into_collision_replay melee_into_collision_replay.cpp)
 target_link_libraries(state_melee_into_collision_replay PRIVATE msm2port tsrec)
