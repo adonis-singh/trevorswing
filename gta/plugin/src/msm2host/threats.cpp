@@ -1,5 +1,7 @@
 #include "threats.h"
 
+#include "drawbudget.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
@@ -62,6 +64,8 @@ GVec unit(GVec a) {
 }
 GVec cross(GVec a, GVec b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 float dot(GVec a, GVec b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+constexpr uint32_t kQuadPolys = 4;  // texturedQuad submits 4 triangles (both windings)
 
 // A textured world-space quad, corners (u, v) = (0, 0) (1, 0) (1, 1) (0, 1) in order; both windings (script polygons are one-sided).
 void texturedQuad(const char* name, const GVec c[4], int r, int gg, int b, int alpha) {
@@ -404,14 +408,16 @@ void GtaThreats::apply(int self, const ThreatOutput& out, const Mat4& camera, fl
             const GVec corner[4] = {add(add(centre, camRight, -r), camUp, r), add(add(centre, camRight, r), camUp, r),
                                     add(add(centre, camRight, r), camUp, -r), add(add(centre, camRight, -r), camUp, -r)};
             const int tint = int(255 - 60 * red_);  // the rings turn pink in the red stage (dev/spidersense-1 n=3397)
-            texturedQuad("ss_halo", corner, 255, tint, tint, int(255 * shown));
+            if (texturedBudget().take(MISC::GET_FRAME_COUNT(), kQuadPolys) == kQuadPolys) texturedQuad("ss_halo", corner, 255, tint, tint, int(255 * shown));
         }
     }
     // The ranged warnings: MSM2's chain of drops (SpiderSenseRangedWarning) from each warned shooter's gun hand to the hero's head,
     // white, red in the perfect window; 8 frames after the registration, fading in over 3. Each drop is a quad facing the camera, its
     // long axis along the chain as the camera sees it, rim toward the hero.
+    size_t tracersLeft = tracers_.size();
     for (Tracer& t : tracers_) {
         t.age += dt;
+        --tracersLeft;
         const bool perfect = t.lead - t.age <= t.perfect;
         t.red = std::clamp(t.red + (perfect ? dt : -dt) / kRedFade, 0.0f, 1.0f);
         if (!ENTITY::DOES_ENTITY_EXIST(t.attacker) || !GRAPHICS::HAS_STREAMED_TEXTURE_DICT_LOADED(kDict)) continue;
@@ -423,7 +429,14 @@ void GtaThreats::apply(int self, const ThreatOutput& out, const Mat4& camera, fl
         if (length < kBeadPitch) continue;
         const GVec a = unit(toShooter);
         t.phase = std::fmod(t.phase + kBeadDrift * dt, kBeadPitch);
-        for (float rim = t.phase; rim < length; rim += kBeadPitch) {
+        // The drops share the frame's textured polys with the web shells (drawbudget.h): each warning an equal share of what is left, every n-th drop when its chain is longer.
+        const uint32_t polysPerBead = kQuadPolys * ((t.red < 1) + (t.red > 0));
+        const uint32_t beadsWanted = uint32_t((length - t.phase) / kBeadPitch) + 1;
+        const uint32_t share = texturedBudget().left(MISC::GET_FRAME_COUNT()) / uint32_t(tracersLeft + 1) / polysPerBead;
+        const uint32_t every = ThinEvery(beadsWanted, share);
+        uint32_t bead = 0;
+        for (float rim = t.phase; rim < length && every; rim += kBeadPitch, ++bead) {
+            if (bead % every != 0) continue;
             const GVec mid = add(head, a, rim + kBeadPitch * 0.5f);
             const GVec view = unit(sub(mid, camPos));
             const float depth = dot(sub(mid, camPos), camFwd);
@@ -437,6 +450,7 @@ void GtaThreats::apply(int self, const ThreatOutput& out, const Mat4& camera, fl
             const float fade = std::min(1.0f, (rim + kBeadPitch) / kBeadPitch);  // the last drop slides into the head
             const GVec corner[4] = {add(add(mid, along, half), side, -w), add(add(mid, along, half), side, w),
                                     add(add(mid, along, -half), side, w), add(add(mid, along, -half), side, -w)};
+            if (texturedBudget().take(MISC::GET_FRAME_COUNT(), polysPerBead) != polysPerBead) break;
             if (t.red < 1) texturedQuad("ss_bead", corner, 255, 255, 255, int(250 * shown * fade * (1 - t.red)));
             if (t.red > 0) texturedQuad("ss_beadr", corner, 255, 255, 255, int(255 * shown * fade * t.red));
         }

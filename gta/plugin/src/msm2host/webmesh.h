@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "cineweb.h"
+#include "drawbudget.h"
 #include "coords.h"
 #include "msm2/web_look.h"
 #include "msm2/webline.h"
@@ -69,6 +70,8 @@ struct WebPart {
 // slingwebs-20261005-215628 submitted 105k a frame and every other frame lost the second slingshot strand). A third of
 // it per frame stays drawn with three frames in flight.
 constexpr uint32_t kWebTriBudget = 40000;
+// The web shots (webshot.h: a ball is up to 3,072 triangles) take at most this much of it (host.cpp webFrame); the webs share the rest.
+constexpr uint32_t kShotTriMax = 12000;
 // A blanket's drawing (OURS): each of the sheet's triangles is cut into kBlanketCut squared pieces (2.3 cm a side on a blanket spread to 2.75 m); a piece is drawn
 // when the net covers kBlanketCover of it, at an alpha of kBlanketGain times its cover (at most the web's), wound to face the eye.
 constexpr int kBlanketCut = 6;
@@ -83,7 +86,10 @@ constexpr float kShellCover = 0.03f, kShellAlpha = 255.0f;
 // fewer survived), so a textured shell is a coarse mesh of the model: its vertices clustered by (position cell, uv cell), one representative vertex (skin, uv) per cluster, its triangles
 // the original triangles on the clusters (kShellCell metres a side, kShellUvCell in uv; about 400 triangles on a whole shell).
 constexpr float kShellCell = 0.11f, kShellUvCell = 0.5f;
-constexpr uint32_t kTexturedMax = 500;  // the most textured polys the drawer submits in a frame
+// The most textured polys all drawing submits in a frame is drawbudget.h kTexturedFrameCap (500). The web shells share it with the spider sense's drops (threats.cpp): the shells
+// take at most kShellTexturedMax, so the sense keeps 80 for its halo and a few drops.
+constexpr uint32_t kShellTexturedMax = 420;
+static_assert(kShellTexturedMax < kTexturedFrameCap);
 constexpr float kShellSun[3] = {0.35f, 0.30f, 0.89f};
 constexpr uint8_t kShellShade[3] = {88, 106, 154}, kShellLight[3] = {206, 219, 248};
 
@@ -99,6 +105,10 @@ constexpr int32_t kSheetKind = -2;
 // Sets each line's drawnTris.
 void SelectWebTris(const std::vector<WebTri>& tris, std::vector<WebPart> parts, GVec eye, uint32_t budget,
                    std::vector<WebLineBuilt>& lines, std::vector<uint32_t>& out);
+
+// The triangles of `drawn` (SelectWebTris' list) to submit: the untextured ones all, the textured ones (a web shell's) thinned to at most `room` (every n-th, ThinEvery);
+// none of them when the texture is not loaded. The drawer's only way from the selection to GRAPHICS::DRAW_*.
+void CapTextured(const std::vector<WebTri>& tris, const std::vector<uint32_t>& drawn, bool textureLoaded, uint32_t room, std::vector<uint32_t>& out);
 
 class WebMesh {
 public:

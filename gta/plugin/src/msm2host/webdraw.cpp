@@ -1,5 +1,7 @@
 #include "webdraw.h"
 
+#include <algorithm>
+
 #include "natives.h"
 
 namespace msm2host {
@@ -14,7 +16,7 @@ constexpr const char* kShape = "web_shape";
 
 WebDrawer::WebDrawer(const std::string& msm2Dir) : mesh_(msm2::LoadWebLook(msm2::assets::Archives(msm2Dir))) {}
 
-void WebDrawer::draw(const WebRopes& webs, const WebView& view, const std::vector<CineWebStrand>* strands, const std::vector<WebBlanketSheet>* blankets) {
+void WebDrawer::draw(const WebRopes& webs, const WebView& view, const std::vector<CineWebStrand>* strands, const std::vector<WebBlanketSheet>* blankets, uint32_t budget) {
     tris_.clear();
     parts_.clear();
     lines_.clear();
@@ -28,24 +30,26 @@ void WebDrawer::draw(const WebRopes& webs, const WebView& view, const std::vecto
         for (size_t i = 0; i < strands->size(); ++i) lines_.push_back(mesh_.buildStrand((*strands)[i], uint32_t(lines_.size()), view, tris_, parts_));
     if (blankets)
         for (const WebBlanketSheet& b : *blankets) lines_.push_back(mesh_.buildBlanket(b, uint32_t(lines_.size()), view, tris_, parts_));
-    SelectWebTris(tris_, parts_, toGta(view.eye), kWebTriBudget, lines_, drawn_);
+    SelectWebTris(tris_, parts_, toGta(view.eye), budget, lines_, drawn_);
     if (!requested_) GRAPHICS::REQUEST_STREAMED_TEXTURE_DICT(kDict, false), requested_ = true;
     const bool textured = GRAPHICS::HAS_STREAMED_TEXTURE_DICT_LOADED(kDict);
-    uint32_t polys = 0, texturedNow = 0, texturedSeen = 0;
-    for (uint32_t i : drawn_) texturedSeen += tris_[i].textured;
-    const uint32_t every = (texturedSeen + kTexturedMax - 1) / kTexturedMax;  // webmesh.h: GTA crashed above ~800 textured polys a frame; a second shell in view is thinned to the share
-    uint32_t nth = 0;
-    for (uint32_t i : drawn_) {
+    // The textured polys of all drawing share one frame's cap (drawbudget.h): the shells take what the budget has up to kShellTexturedMax, the spider sense the rest.
+    const int frame = MISC::GET_FRAME_COUNT();
+    FrameBudget& texturedLeft = texturedBudget();
+    uint32_t seen = 0;
+    for (uint32_t i : drawn_) seen += tris_[i].textured;
+    CapTextured(tris_, drawn_, textured, std::min({seen, kShellTexturedMax, texturedLeft.left(frame)}), submit_);
+    uint32_t polys = 0, texturedNow = 0;
+    for (uint32_t i : submit_) texturedNow += tris_[i].textured;
+    texturedLeft.take(frame, texturedNow);
+    for (uint32_t i : submit_) {
         const WebTri& t = tris_[i];
+        ++polys;
         if (t.textured) {
-            if (!textured || (every > 1 && nth++ % every != 0)) continue;  // the shell's triangles need the dictionary's texture
-            ++texturedNow;
             GRAPHICS::DRAW_TEXTURED_POLY(t.a.x, t.a.y, t.a.z, t.b.x, t.b.y, t.b.z, t.c.x, t.c.y, t.c.z, t.rgb[0], t.rgb[1], t.rgb[2], int(kShellAlpha * (1.0f - t.dissolve) + 0.5f), kDict, kShape,
                                          t.uv[0][0], t.uv[0][1], 1.0f, t.uv[1][0], t.uv[1][1], 1.0f, t.uv[2][0], t.uv[2][1], 1.0f);
-            ++polys;
             continue;
         }
-        ++polys;
         GRAPHICS::DRAW_POLY(t.a.x, t.a.y, t.a.z, t.b.x, t.b.y, t.b.z, t.c.x, t.c.y, t.c.z, 255, 255, 255,
                             int(kAlpha * (1.0f - t.dissolve) + 0.5f));
     }

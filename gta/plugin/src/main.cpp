@@ -519,6 +519,8 @@ void traceBones(const char* when) {
 }
 
 void addLine(V3 a, V3 b, int r, int g, int bl) {
+    constexpr size_t kMaxDebugLines = 2000;  // harness lines only (ctl); a frame never submits more (docs/log/claude-robust.md)
+    if (g_lines.size() >= kMaxDebugLines) return;
     g_lines.push_back({a, b, r, g, bl, MISC::GET_FRAME_COUNT() + 600});
 }
 
