@@ -990,3 +990,16 @@ re/specs/gadgets/wall_kind.spec (new).
 2. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 6` in the open: as in round ten; the death about 0.1 s later (the window).
 3. For the side by side: line the first taps up by the pad records (frame 3975 in dev/webwall-1), not by the step's video time.
 
+
+## Lead review of round eleven, merged (2026-10-13 03:55)
+
+Rebased on main d8883fa62, whole tree built; 12 tests pass (webshooter_host 41 checks, enemy_host, both wall
+oracles and the host tests round them). A mutant of mine on the two host constants (the wall check four frames
+after the reaction's start, the warp at 170 m/s): webshooter_host fails; enemy_host does not notice the speed.
+Live (GTA of 02:10, this build), no fatal: r11-wall (three RB 0.3 s apart at the plaza's wall): pinned,
+enemy_bots=<ped>:3; r11-open: dead at 3.11 s. The carry to the wall over three frames was not looked at frame by
+frame.
+My "0.7 s sooner" of round ten's review was wrong, as the worker shows: I lined the side by side up by the step's
+video time, which is 0.79 s before the first tap.
+The web-to-wall stays out of the feedback folder until the wall's kind is MSM2's (the plaza's tall wall would not be
+a low pin in MSM2).
