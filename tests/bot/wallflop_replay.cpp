@@ -15,15 +15,25 @@
 //    is the input, and must come out the same). The transform's scale is not in the dump: taken as 1. TRIED over three values, the first giving the
 //    recorded state counted: the clip's instance (none; present with the two tag states the same; present with them different): only bit 2 of
 //    +0x1f0 depends on it.
-//  - THE UPDATE 0x894a30 (ru_wallflop: the state, dt (xmm1) before; the state after): the port runs on the recorded state before. READ from the take: the phase +0x78, the
-//    state before, dt. The phase functions (0x894d30, 0x895380), the base's move 0x32e8260 and 0x891f90 are not ported: the replay's Settle (0x891f90's place, the last call
-//    before the tail) puts the recorded state AFTER into every byte except the ones the Update itself writes, so what is checked is only those: the velocity in the wall's local
-//    frame +0x168 .. +0x173 (the tail 0x893080 from the recorded +0x1a4 and wall matrix +0xf8: GENUINE, on every Update), and for a state in phase 3 the Update's own writes
-//    (+0x1f0 bit 1, the phase 4 with the one before, its flag and clock, +0x78 .. +0x7f; the clip-over answer is taken from the recorded phase 4). The takes hold no phase 3.
-//  - THE PHASE 0 (WallFlopCarry, 0x894d30, run by the port in the 292 phase-0 Updates; the recorded xf before is its matrix): the layer time is taken from the recorded +0x1c8, the
+//  - THE UPDATE 0x894a30 (ru_wallflop: the state, dt (xmm1) before; the state after; the actor's matrix and the mover before and after): the port runs on the recorded state before, the
+//    Settle 0x891f90 on every Update and the Hold 0x895380 on the phase-1 ones. READ from the take: the phase +0x78, the state before, dt, the actor's matrix and position, the mover.
+//    The tail 0x893080 (the velocity in the wall's local frame +0x168 .. +0x173, from the recorded +0x1a4 and wall matrix +0xf8) is GENUINE on every Update. The takes hold no phase 3
+//    (its base move and clip-over answer are the recorded phase 4 if one came).
+//  - THE SETTLE 0x891f90 writes no state field: what is checked is that the recorded state after is the Update's alone (nothing is copied over it any more). Its engine inputs (the anim
+//    pose, the mover manager) are not in the take: the pose is zeros, so its feet calls run on that and are not checked.
+//  - THE HOLD 0x895380 (phase 1, 1,852 Updates in the six takes; the contact part entered in about a tenth of them). Not in the take: the clip's time t, the frame root block (zeros, the
+//    identity rotation), the contact object ([+0xd0] is a live engine pointer: a fabricated object stands for it), the physics body's matrix, the mover's direction and the contact's
+//    triangle. They are CHOSEN from the recorded result (see the comment where it is done): the change the Update made to +0xd0, +0xd8 .. +0xf7, +0x1dc, +0x1f0 and +0x1f1 says which of
+//    the Hold's paths the answers must lead to. GENUINE then, from the take: every byte the port WRITES on that path is compared with the recorded state after: the contact kept,
+//    freed (+0xd0 = 0), made again (the recorded new pointer, taken), its point handed over (+0xd8 .. +0xf7 of a kind-4 contact, +0x1f1 bit 0), +0x1f1 bit 1 after the triangle,
+//    +0x1dc = -1, the move-data bit (+0x1f0 bit 3) set and cleared by its rules (not in the Update that gave the contact up), bit 7 and the mover's +0x154 |= 0x1800 (compared with the
+//    recorded mover). Not checkable: the point +0xec .. +0xf7 after the triangle's aim (from the engine's body matrix and triangle: taken, counted), the step and the facing handed to
+//    vf21 (not recorded), and that the chosen answers are the engine's (an Update that did nothing is reproduced by answers that lead nowhere).
+//  - THE PHASE 0 (WallFlopCarry, 0x894d30, run by the port in the phase-0 Updates; the recorded xf before is its matrix): the layer time is taken from the recorded +0x1c8, the
 //    engine's solve answers the target point, the root blocks are zeros and the clip's other answers are fixed: for a standing bot (flag bit 0) the step and the facing it hands to vf21
-//    are NOT checked (their inputs are not in the take); the vertical velocity after gravity, +0x1a8, is GENUINE: compared with the recorded one, in all 292 (a gravity different from 0
-//    is in 5 of them, the others are checked against an unchanged value). The recorded xf does not move in the Update's record (vf21's move is applied later), so the step cannot be measured.
+//    are NOT checked (their inputs are not in the take), and everything the phase wrote is taken from the recorded result at the call of vf21 (but the tail's output); the vertical velocity
+//    after gravity, +0x1a8, is GENUINE: compared with the recorded one (a gravity different from 0 is in some of them, the others are checked against an unchanged value). The recorded xf
+//    does not move in the Update's record (vf21's move is applied later), so the step cannot be measured.
 // Usage: bot_wallflop_replay <take>
 #include <algorithm>
 #include <cmath>
@@ -85,7 +95,7 @@ struct Env final : bot::WallFlopEnv {
   void SetClipTime(float) override {}
   float LayerTime() override { return layerTime; }
   float ActorDt() override { return 0.0f; }
-  void RootTravel(float, float to, uint8_t block[0x78]) override {
+  void RootTravel(float, float, uint8_t block[0x78]) override {
     std::memset(block, 0, 0x78);
     put<float>(block, 0x30, 1.0f);  // the identity rotation (w)
     if (rootCalls++ == 0) put<float>(block, 0x3c, at<float>(reinterpret_cast<const uint8_t*>(recorded), 0x1e4));  // the first call: 0 .. +0x1cc
@@ -97,25 +107,41 @@ struct Env final : bot::WallFlopEnv {
   float layerTime = 0.0f;
   float moved[3] = {}, facing[3] = {}, vyAtMove = 0.0f;
   bool didMove = false;
-  const uint8_t* cur = nullptr;
+  uint8_t* cur = nullptr;
   float InstanceB() override { return 1.0f; }
   void RootSolve(const float params[6], uint16_t, float out[3]) override { out[0] = params[0], out[1] = params[1], out[2] = params[2]; }
   void Move(const float step[3], const float face[3], float, bool) override {
     std::memcpy(moved, step, 12), std::memcpy(facing, face, 12), vyAtMove = at<float>(cur, 0x1a8), didMove = true;
+    // Phase 0 only: the step and the facing are not checkable (see the head comment): everything the phase wrote is taken from the recorded result except the tail's output.
+    if (phaseBefore == 0)
+      for (size_t i = 0; i < bot::kWallFlopStateSize; ++i)
+        if (!(i >= 0x168 && i < 0x174) && !(i >= 0x18 && i < 0x20) && !(i >= 0x40 && i < 0x48)) cur[i] = after[i];
   }
-  // The Update: the phase functions do nothing; Settle puts the recorded state after into every byte the Update itself does not write.
+  // The Update: phase 3's base move does nothing and its clip-over answer is the recorded phase 4 (the takes hold no phase 3).
   const uint8_t* after = nullptr;
   int phaseBefore = 0;
-  void Hold(uint8_t*, float) override {}
   void BaseMove(uint8_t*, float) override {}
   bool ClipOver(uint8_t*, bool, uint32_t) override { return after[0x78] == 4; }
-  void Settle(uint8_t* st) override {
-    for (size_t i = 0; i < bot::kWallFlopStateSize; ++i) {
-      if (i >= 0x168 && i < 0x174) continue;                                          // the tail's output
-      if (phaseBefore == 3 && ((i >= 0x78 && i < 0x80) || i == bot::kWsFlags)) continue;  // the Update's own writes in phase 3
-      st[i] = after[i];
-    }
+  // The Settle 0x891f90 and the Hold 0x895380: engine answers, set by the Update loop below.
+  void AnimPose(uint8_t pose[0x40]) override { std::memcpy(pose, poseBytes, 0x40); }
+  void FeetBlend(float, const float[3], float, float, float) override {}
+  void ProbeFeet(const float[3], bool, float, bool) override {}
+  bool Paused() override { return false; }
+  void MoveDataSet(uint32_t) override {}
+  void MoveDataClear(uint32_t) override {}
+  void ContactFree(const uint8_t*) override {}
+  uint64_t ContactBody(const uint8_t*) override { return 0; }
+  uint8_t* ContactCreate(uint32_t, uint64_t, const float[3], float, uint16_t, uint16_t) override { return newContact; }
+  const uint8_t* ContactMatrix(uint64_t) override { return bodyMatrix; }
+  const float* MoverUp(const uint8_t*, float buf[3]) override { buf[0] = 0.0f, buf[1] = 1.0f, buf[2] = 0.0f; return buf; }
+  bool ContactTriangle(const uint8_t*, float v1[3], float v2[3], float v3[3]) override {
+    std::memcpy(v1, tri, 12), std::memcpy(v2, tri, 12), std::memcpy(v3, tri, 12);
+    return triOk;
   }
+  alignas(16) uint8_t poseBytes[0x40] = {}, bodyMatrix[0x40] = {}, fakeContact[0x80] = {};
+  uint8_t* newContact = nullptr;  // the number the recorded +0xd0 holds after the Update (never followed)
+  float tri[3] = {};
+  bool triOk = false;
 };
 uint32_t canonBits(float f) {
   uint32_t b;
@@ -196,6 +222,7 @@ int main(int argc, char** argv) {
   }
   if (!entries) throw std::runtime_error("the take has no BotStateWallFlop record");
   // ---- the Update ----
+  int byEnter = 0, triTaken = 0;
   int updates = 0, byPhase[4] = {}, tailNonZero = 0, carried = 0, gravityMoving = 0;
   for (const ts::Call& c : rec.calls("ru_wallflop")) {
     const auto before = c.pre_dump("st"), after = c.post_dump("st");
@@ -214,11 +241,80 @@ int main(int argc, char** argv) {
     for (size_t off : {0x70, 0x74, 0x78}) put<float>(xf, off, 1.0f);
     put<const void*>(actor, 0, xf);
     put<const void*>(st, bot::kWsActor, actor), put<const void*>(st, bot::kWsCache, cache);
-    alignas(16) uint8_t anim[0x600] = {};
+    alignas(16) uint8_t anim[0x600] = {}, moverBuf[0x780] = {}, comp[0x20] = {};
     put<const void*>(cache, 0x50, anim);
+    {
+      const auto mv = c.pre_dump("mv");
+      std::memcpy(moverBuf, mv.data(), sizeof moverBuf);
+      put<const void*>(cache, 0xf8, moverBuf), put<const void*>(cache, 0x108, comp);
+      put<float>(anim, 0x538 + 0x10, 1.0f);  // the frame root block: the identity rotation, no translation
+    }
     env.cur = st;
     env.layerTime = at<float>(after.data(), 0x1c8);
+    const uint8_t* b = before.data();
+    const uint8_t* a = after.data();
+    bool tri = false;
+    if (env.phaseBefore == 1) {
+      // THE HOLD 0x895380 (phase 1). Not in the take: the clip's time t, the contact object and the physics body ([+0xd0] is a live engine object), the body's matrix, the mover's
+      // direction and the triangle. They are CHOSEN from the recorded result (what the Update did decides which of the Hold's paths the answers must lead to); what the port
+      // WRITES on that path is compared with the take (below). The path is read from the change the Update made:
+      //   t: past +0x1dc (and +0x1d0) when the Update did anything the contact part does (contact, point, +0x1dc, +0x1f1, move-data bit), else not past +0x1dc; at +0x1d0 for the
+      //      Update that set bit 0x80;
+      //   the contact object: kind 4 with the recorded point (a +0xd8 .. +0xf7 that changed), kind 1 (kept) when nothing changed, else another kind;
+      //   the body's matrix, the triangle and the mover's direction are made so that the way is: against the wall's normal (a +0x1dc = -1 and the contact freed, +0x1f1 bit 1 not
+      //   set before), long (the step stays short of it), or zero (the step reaches it; a triangle, far from the point or on it, when +0x1f1 bit 1 was set by the Update).
+      const float Zb = at<float>(b, 0x1dc), Za = at<float>(a, 0x1dc), e = at<float>(b, 0x1d0);
+      const bool setNow = (a[0x1f0] & 0x80) && !(b[0x1f0] & 0x80);
+      tri = !(b[0x1f1] & 2) && (a[0x1f1] & 2);
+      const bool d8chg = std::memcmp(b + 0xd8, a + 0xd8, 0x20) != 0;
+      const uint64_t d0b = at<uint64_t>(b, 0xd0), d0a = at<uint64_t>(a, 0xd0);
+      const bool enter = Zb >= 0.0f && (d0b != d0a || d8chg || b[0x1f1] != a[0x1f1] || Za != Zb || ((a[0x1f0] & 8) && !(b[0x1f0] & 8)));
+      if (enter) env.layerTime = std::max(Zb, e) + 0.25f;
+      else if (setNow) env.layerTime = e;
+      else if (!(b[0x1f0] & 0x80) && !(a[0x1f0] & 0x80)) env.layerTime = (Zb >= 0.0f ? std::min(Zb, e) : e) - 0.25f;
+      else env.layerTime = Zb >= 0.0f ? Zb : 0.0f;
+      byEnter += enter;
+      if (d0b) {
+        env.fakeContact[8] = 0;
+        const uint16_t kind = d8chg ? 4 : d0a == d0b ? 1 : 2;
+        put<uint16_t>(env.fakeContact, 8, kind);
+        // The copy source: contact +0x3c .. +0x5b are state +0xd8 .. +0xf7 afterwards (the point +0xec .. is overwritten by the triangle's step: then the one before).
+        std::memcpy(env.fakeContact + 0x3c, a + 0xd8, 0x20);
+        if (tri) std::memcpy(env.fakeContact + 0x3c + 0x14, b + 0xec, 12);
+        put<uint64_t>(st, 0xd0, reinterpret_cast<uint64_t>(env.fakeContact));
+      }
+      env.newContact = reinterpret_cast<uint8_t*>(d0a ? d0a : 0xdead0000u);
+      // The geometry: the contact point p0 (the state's +0xec .. after the copy), the body's matrix the identity with the translation that puts the point at the actor's position
+      // plus `off` along the wall's horizontal normal, the mover's direction up.
+      float p0[3];
+      for (int j = 0; j < 3; ++j) p0[j] = at<float>(d8chg && !tri ? a : b, 0xec + 4 * j);
+      float pos[3];
+      for (int j = 0; j < 3; ++j) pos[j] = at<float>(xf, 0x30 + 4 * j);
+      float dir[2] = {at<float>(b, 0x18c), at<float>(b, 0x194)};
+      const float dl = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1]);
+      if (dl > 1e-6f) dir[0] /= dl, dir[1] /= dl; else dir[0] = 1.0f, dir[1] = 0.0f;
+      // A +0x1dc that became -1 is the way against the normal when the move-data bit (8) is cleared by the same Update (or stays clear), the step reaching the end when it stays set.
+      const bool zNow = Za == -1.0f && Zb != -1.0f;
+      const bool against = zNow && !tri && !(a[0x1f0] & 8);
+      const bool reaches = tri || (zNow && !against);
+      const float off = against ? -10.0f : reaches ? 1e-3f : 10.0f;
+      std::memset(env.bodyMatrix, 0, 64);
+      for (int j : {0, 5, 10, 15}) put<float>(env.bodyMatrix, 4 * j, 1.0f);
+      put<float>(env.bodyMatrix, 0x30, pos[0] + off * dir[0] - p0[0]), put<float>(env.bodyMatrix, 0x34, pos[1] - p0[1]), put<float>(env.bodyMatrix, 0x38, pos[2] + off * dir[1] - p0[2]);
+      // The triangle (three equal points): on the point when the step ends the contact (+0x1dc = -1 by this Update), else 0.5 m along the normal.
+      env.triOk = tri;
+      const bool aimed = zNow && !against;
+      env.tri[0] = pos[0] + off * dir[0] + (aimed ? 0.0f : 0.5f * dir[0]), env.tri[1] = pos[1], env.tri[2] = pos[2] + off * dir[1] + (aimed ? 0.0f : 0.5f * dir[1]);
+    }
     bot::WallFlopUpdate(st, dt, env);
+    // The state's pointers are the harness's; +0xd0 is mapped back to the recorded numbers.
+    std::memcpy(st + 0x18, b + 0x18, 8), std::memcpy(st + 0x40, b + 0x40, 8);
+    if (at<uint64_t>(st, 0xd0) == reinterpret_cast<uint64_t>(env.fakeContact)) put<uint64_t>(st, 0xd0, at<uint64_t>(b, 0xd0));
+    if (at<uint64_t>(st, 0xd0) == reinterpret_cast<uint64_t>(env.newContact)) put<uint64_t>(st, 0xd0, at<uint64_t>(a, 0xd0));
+    if (env.phaseBefore == 1) {
+      const auto mvAfter = c.post_dump("mv");
+      k.eq_u32(at<uint32_t>(moverBuf, 0x154), at<uint32_t>(mvAfter.data(), 0x154), "phase 1: the mover's +0x154 (bits 0x1800)", c.frame);
+    }
     byPhase[env.phaseBefore == 0 ? 0 : env.phaseBefore == 1 ? 1 : env.phaseBefore == 3 ? 2 : 3] += 1;
     tailNonZero += st[0x168] != 0 || st[0x16c] != 0 || st[0x170] != 0;
     if (env.phaseBefore == 0) {
@@ -229,11 +325,13 @@ int main(int argc, char** argv) {
         k.eq_u32(canonBits(env.vyAtMove), canonBits(at<float>(after.data(), 0x1a8)), "phase 0: the vertical velocity after gravity", c.frame);
       }
     }
+    if (tri) std::memcpy(st + 0xec, a + 0xec, 12), ++triTaken;  // the point after the triangle's aim: from the engine's matrix and triangle, not in the take
     k.eq_bytes({st, sizeof st}, {after.data(), sizeof st}, "Update: the port gives the recorded state", c.frame);
   }
   std::printf("%s: OnEnter %d replayed (wall actor with a matrix %d, hit react slot %d; the instance none / same tags / different tags: %d / %d / %d), %d not explained\n",
               argv[1], entries, walls, slots, variant[0], variant[1], variant[2], notExplained);
   std::printf("%s: phase 0 ran on %d Updates (%d with a gravity: the velocity +0x1a8 changes)\n", argv[1], carried, gravityMoving);
+  std::printf("%s: phase 1 (the Hold and the Settle ran on %d Updates): the contact part entered in %d, the triangle's aim in %d (their +0xec .. +0xf7 taken)\n", argv[1], byPhase[1], byEnter, triTaken);
   std::printf("%s: Update %d replayed (phase 0 %d, 1 %d, 3 %d, other %d; the local velocity +0x168 is non-zero in %d)\n", argv[1], updates, byPhase[0], byPhase[1], byPhase[2], byPhase[3], tailNonZero);
   return k.report();
 }
