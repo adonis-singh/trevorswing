@@ -70,3 +70,10 @@ From clips 03 v1 .. v4 (Kill_v23), 04 (Kill_v11), 07 (the takedown) and tonight'
 7. Nothing teleports: no entity steps more than about 0.3 m in a frame, also at the move's end ("the ped just teleports once the takedown is done").
 8. A gunman in the move does not aim or shoot (tonight: "the cop was still shooting me/ in his shooting pose").
 9. Delivered as a side by side with MSM2, one version, with what was measured.
+
+## State of the play session's notes (lead, 2026-10-13 night; main ec15ac925)
+- P1 focus loss: play.sh sets PauseOnFocusLoss 0. Not checked on the desktop.
+- P2 stairs: merged (docs/log/claude-stairs.md with the lead's live before / after); clip 11_stairs_before_after__gta_only.mp4 in the folder. No verdict yet.
+- P3 the throw on a held Triangle, P5 the gunman in a move, P6 the menu: merged and checked live (above).
+- P4 the finisher's ped standing: one cause fixed (P5's), a watchdog added (docs/log/claude-fincover.md); the "thighs" case itself not reproduced on an unarmed ped.
+- Five more finishers: worker claude-finbatch, running.

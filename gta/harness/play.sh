@@ -18,6 +18,12 @@ while python3 gta/harness/gtalock.py status | grep -q "^held by play"; do
   echo "waiting for the previous game to close"
   sleep 2
 done
+# The player goes first: a priority claim keeps every test session from taking the game again, and the launcher waits for the one that has it now to end.
+python3 gta/harness/gtalock.py want play
+until python3 gta/harness/gtalock.py status | grep -q "^free"; do
+  echo "a test session is using the game ($(python3 gta/harness/gtalock.py status)); it ends within about ten minutes, waiting"
+  sleep 5
+done
 python3 gta/harness/gtalock.py lock play
 trap 'python3 "$ROOT/gta/harness/gtalock.py" unlock' EXIT
 eval "$(python3 gta/harness/gtalock.py paths)"
