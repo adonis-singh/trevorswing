@@ -129,6 +129,19 @@ int main(int argc, char** argv) {
         // The intro is the variant's own 0.233 s: the warp takes frames, as in 2c.
         Check(p.movedAt - p.hitAt >= 3 && p.movedAt - p.hitAt <= 4, "wall behind: the wall state warps the body to its place over frames (" + std::to_string(p.movedAt - p.hitAt) + " after the stick; the takes' low stick: four)");
     }
+    {  // 2b. The same wall with the host stepping 1 / 30 s: the first wall check is the reaction's second update, by MSM2's order (the kind's update 0x4bfa40: the
+       //     update after the effect's frame starts the reaction and asks no wall check), not a time after its start.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 6);
+        w.walls = {{{-3, 0, 7.0f}, {3, 4, 7.4f}}};
+        Script sc = taps;
+        sc.dt = 1.0f / 30.0f;
+        const Result r = Run(argv, w, sc);
+        Show("RB x 4 at a ped 6 m ahead with a wall 1 m behind it, 30 steps a second", r, w);
+        const PedWorld::Ped& p = w.ped[7];
+        Check(!r.threw && p.taken && p.hits == 1 && p.impactsAtHit == 3, "wall behind, 30 Hz: the ped is stuck by the third shot's web");
+        Check(p.hitAt - p.takenAt == 2, "wall behind, 30 Hz: the stick comes on the second update after the reaction's start (" + std::to_string(p.hitAt - p.takenAt) + ")");
+    }
     {  // 2c. A low obstacle 1 m behind the ped (its top 1.05 over the ground: the upper probe passes over it): the low stick, kind 5, as the takes' generator.
         PedWorld w;
         w.ped[7].m = PedAt(0, 6);
