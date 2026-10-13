@@ -1461,10 +1461,12 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         const bool held = msm2::hitpause::IsPaused(b.pause) || b.awaitShare;
         const float bdt = held ? 0.0f : dt;
         const bool heroClock = guest && hero.dt > 0.0f && (b.phase == Bot::Phase::Synced || b.phase == Bot::Phase::Managed);
-        b.graph.advance(held ? 0.0f : heroClock ? hero.dt : dt);
+        const float step = held ? 0.0f : heroClock ? hero.dt : dt;
+        b.graph.advance(step);
         // The bot's clip SoundEvents (its pain and death voice, docs/log/claude-audio-combat.md) go to its sound source, as the hero's do (HeroAudio::clipEvent).
+        // Not on a held frame: a step of 0 selects the last step's events again (SwingAnim::frameHeld).
         for (const ag::Graph::Event& e : b.graph.events()) {
-            if (e.ev->type != kClipSoundEvent || !e.ev->authored) continue;
+            if (step <= 0.0f || e.ev->type != kClipSoundEvent || !e.ev->authored) continue;
             const auto s = msm2::audio::BindAuthoredSoundEvent(*e.ev->authored);
             if (s && s->id && s->action == 0) sendEnemyClipSound({b.ped, {b.world.r[3].x, b.world.r[3].y, b.world.r[3].z}, s->id});
         }
