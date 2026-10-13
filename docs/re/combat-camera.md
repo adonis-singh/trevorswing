@@ -260,6 +260,26 @@ camera is the active one (0x3361940); the unscaled time = the frame time 0xc10e6
 - **0x9d18c0** (ported: CeilingMix) eases +0x90 to Ramp(the hero's ceiling distance, BeginDist 5, EndDist 3) and mixes the ceiling context's modified parts (the
   install's: BasePivot and PitchLimits) into the blended context.
 
+**BoomMod's mix 0x9c8da0**(blender, the blended OffsetDist and DynamicFramingOffset and the second context's DynamicFramingOffset from before the pick, unscaled
+dt) **[exe, read in round eleven; the disassembly, Hex-Rays not used]**:
+- The gain: of the layers from 4 down to the first whose weight (+0x7af8 + 4 i) is above 0, the one with the highest stamp (+0x7b0c + 4 i, u32: the frame number
+  of its put; a later equal stamp does not replace). Its fade's spring gain (+0x28) when it is a spring's, else max(-2.30258 / max(time, 0.1), -15) with the
+  fade-out time (+0x10) when the fade's target (+0x38) is not above 0, else the fade-in time (+0xc).
+- The targets, both 0 unless the second context's BoomMod is modified (blender +0x4e0). Offset: min(max(distance + OffsetDist, DistMin), DistMax) - distance (the
+  second context's distance +0x5b8 and BoomMod +0x510 / +0x514 / +0x518), not above 0 for a negative OffsetDist, not below 0 for a positive one.
+- The dynamic framing (ApplyDynamicFraming +0x51c) keeps a side in blender +0x8ec0 (0 none, 1 left, 2 right) and a retry byte +0x8ed0. The side is decided when
+  the highest stamp is the frame before's (the frame number 0xc10e6f4 less 1), or on a retry; never on the put's own frame (the framing target stays 0 then).
+  A side asked for at blender +0x6d8 wins (2 gives side 1, 1 gives side 2). Else by geometry: a direction (blender +0x8ec4 when not zero; else the +0x88
+  vector of the mover's component 0x994a40 when 0x9d8a90 says so and it is not zero; else from the hero's actor to the mover's target actor, handle mover
+  +0xcc8; else the hero's forward), flattened, turned 3 degrees by 0x3129560 toward the side already held; with the hero's position relative to the camera
+  actor's: behind the camera (dot < 0) keeps the old framing offset for the frame and sets the retry byte; else the side is 1 when the cross product's sign is
+  not negative or DynamicFramingOffsetRight (+0x524) is 0, else 2 (none when both offsets are 0). The framing target is |Left (+0x520)| for side 1, -|Right| for 2.
+- ApplyPitchFraming (+0x528): 0x9d6d30(the mover's component at handle +0xff8, the target actor's handle bits); else, and without a modified BoomMod, 0x9d6cd0
+  on it.
+- Both ease by ExpDecay(old, target, gain, unscaled dt): the blended BoomMod's OffsetDist (+0x1f0) and DynamicFramingOffset (+0x20c), IsModified (+0x210) 1, masks
+  |= 0x181; the second context's OffsetDist and DynamicFramingOffset take the targets (masks |= 0x81). The side returns to 0 when the eased framing is within 0.05
+  and its target is 0.
+
 **A channel** (ported: ChannelBlend) holds for a part of V bytes four arrays of five parts (a spare one the put fills, the value a layer started from, the value
 it has reached, the value asked for), two arrays of five 0x48-byte fades, five weights, their sum and the top layer. From layer 4 down, each layer in use (its asked
 part's IsModified) steps its weight: by SpringStep to its target, or by the clock: in over the fade-in time with the curve 6u^5 - 15u^4 + 10u^3, out from the peak over
