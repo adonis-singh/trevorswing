@@ -16,8 +16,8 @@ end. While it runs no test session can start GTA, so nothing else touches the ga
 
 Settings menu in game: **L3 + R3** (or F8). "Control: Off" gives plain GTA. See `docs/menu.md`.
 
-The game keeps running when you switch to another workspace (the launcher turns off GTA's "pause on focus loss"); the
-controller keeps steering it there, so pause with Options before you look away.
+The game keeps running when you switch to another workspace (the launcher turns off GTA's "pause on focus loss"); it
+goes on without you, so pause with Options before you look away.
 
 ## Controls (fists selected: MSM2 mode)
 
