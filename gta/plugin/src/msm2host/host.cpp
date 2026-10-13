@@ -177,6 +177,8 @@ void Host::restart() {
     endEase();
     cross_.reset();
     anim_.stop();
+    handBackRelease_ = false;  // a hand-back's held clip is not waited for after a rebuild (a wait that threw would throw again on every frame)
+    handBackWait_ = 0;
     cmdPrev_ = {};
     state_ = {};
     airTime_ = 0;
@@ -627,7 +629,10 @@ void Host::tick() {
         anim_.release();
         handBackRelease_ = false;
     } else if (handBackRelease_ && ++handBackWait_ > kHeldStartFrames) {
-        throw std::runtime_error("the hand-back's held clip did not start playing");
+        // GTA did not play the held clip (a phone task, a scripted anim of its own took the ped): nothing to blend out. This was a throw that, with the flag left set through
+        // recover(), threw on every frame for as long as the game ran (soak seed 16000, 1,420 hand-backs in a row, docs/log/claude-robust.md).
+        anim_.stop();
+        handBackRelease_ = false;
     }
     if (active_) {
         if (const char* why = immediateTakeBack(gta, inside)) {

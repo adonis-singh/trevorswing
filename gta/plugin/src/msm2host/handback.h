@@ -14,4 +14,8 @@ inline float RecoverPause(std::vector<long long>& times, long long now) {
     return kPause[std::min<size_t>(times.size(), 4) - 1];
 }
 
+// Six failures within two minutes (after RecoverPause recorded the last): the host is not the cause of one failure but fails on its own, every frame or every entry; the mod
+// stays off until the game restarts (main.cpp emergencyHandBack) and says so.
+inline bool GiveUp(const std::vector<long long>& times) { return times.size() >= 6; }
+
 }  // namespace msm2host
