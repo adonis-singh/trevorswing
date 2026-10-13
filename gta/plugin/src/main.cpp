@@ -459,15 +459,18 @@ void logTick() {
 
     if (g_host.websDrawn())
         for (const msm2host::WebLineBuilt& w : g_host.webs().lines())
-            fprintf(g_webs, "%d,%u,%d,%d,0x%02X,%u,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.5f,%.4f,%u,%u,%u,%u,%u,%u,%u\n", frame, w.index,
+            fprintf(g_webs, "%d,%u,%d,%d,0x%02X,%u,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.5f,%.4f,%u,%u,%u,%u,%u,%u,%u,%u\n", frame, w.index,
                     w.kind, w.slot, w.flags, w.points, w.nearEnd.x, w.nearEnd.y, w.nearEnd.z, w.farEnd.x, w.farEnd.y,
                     w.farEnd.z, w.radius, w.dissolve, w.tubeTris, w.knots, w.knotTris, w.coneTris, w.drawnTris,
-                    g_host.webs().polys(), g_host.webs().texturedPolys());
+                    g_host.webs().polys(), g_host.webs().texturedPolys(), msm2host::texturedBudget().used(frame));
+    // The frame's textured polys of all drawing (kind -9; drawbudget.h: the web shells and the spider sense share kTexturedFrameCap), on frames that drew any.
+    if (const uint32_t textured = msm2host::texturedBudget().used(frame))
+        fprintf(g_webs, "%d,0,-9,0,0x00,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,%u,%u\n", frame, g_host.webs().texturedPolys(), textured);
     // The RB shots' balls (kind -3), trails (-4) and bursts (-5), webshot.h: rope = the shot's number, radius = the ball's length, the trail's alpha or the burst's age.
     if (g_host.websDrawn())
         for (const msm2host::WebShotRow& r : g_host.shotFx().rows())
-            fprintf(g_webs, "%d,%u,%d,0,0x01,2,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.5f,0.0000,%u,0,0,0,%u,0,0\n", frame, r.id, r.kind, r.nearEnd.x, r.nearEnd.y, r.nearEnd.z, r.farEnd.x, r.farEnd.y,
-                r.farEnd.z, r.size, r.tris, r.tris);
+            fprintf(g_webs, "%d,%u,%d,0,0x01,2,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.5f,0.0000,%u,0,0,0,%u,0,0,%u\n", frame, r.id, r.kind, r.nearEnd.x, r.nearEnd.y, r.nearEnd.z, r.farEnd.x, r.farEnd.y,
+                r.farEnd.z, r.size, r.tris, r.tris, msm2host::texturedBudget().used(frame));
 
     int arr[1024];
     for (char kind : {'v', 'p'}) {
@@ -835,7 +838,7 @@ void handle(long id, const std::vector<std::string>& a) {
             fprintf(g_bones, "\n");
             fprintf(g_world, "frame,kind,id,model,x,y,z,heading\n");
             fprintf(g_webs, "frame,rope,kind,slot,flags,points,near_x,near_y,near_z,far_x,far_y,far_z,radius,dissolve,"
-                            "tube_tris,knots,knot_tris,cone_tris,drawn_tris,polys,textured\n");
+                            "tube_tris,knots,knot_tris,cone_tris,drawn_tris,polys,textured,textured_frame\n");
         }
         reply(id, "ok", a[1]);
     } else if (c == "anim_hold") {

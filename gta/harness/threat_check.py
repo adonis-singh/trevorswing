@@ -142,6 +142,8 @@ def main() -> None:
     ap.add_argument("--dodge-delay", type=float, default=0.0, help="seconds from the event to the press")
     ap.add_argument("--dodge-skip", type=int, default=0, help="leave every Nth event unanswered (0: answer all)")
     ap.add_argument("--dist", type=float, default=10.0)
+    ap.add_argument("--web", type=int, default=0, help="RB taps from 1 s on, 0.7 s apart: a gunman is webbed up while the others warn (the web shells and the "
+                    "spider sense's drops drawn in one frame: the crash guard's case, threat_webs.csv textured_frame)")
     ap.add_argument("--sound", action="store_true", help="record the game's sound too and write threat_av.mkv (video with sound; the warning's and the dodge's sounds, "
                     "the audio_posts column of threat.csv)")
     a = ap.parse_args()
@@ -179,7 +181,7 @@ def main() -> None:
     g.send("log threat")  # (`since` is from before the peds exist: the first job's register and warning come the moment they are armed)
     shots, t0 = [], time.time()
     cursor = since
-    presses = 0
+    presses = webs = 0
     press_at = release_at = None
     shooting = None
     events = 0
@@ -199,6 +201,11 @@ def main() -> None:
         if release_at is not None and now >= release_at:
             g.send("pad off")
             press_at = release_at = None
+        if press_at is None and webs < a.web and now - t0 >= 1.0 + 0.7 * webs:
+            g.send("pad buttons=RB")
+            release_at = now + 0.08
+            press_at = now
+            webs += 1
         if shooting is not None and shooting.poll() is not None:
             shooting = None
         if shooting is None and press_at is None and now - t0 >= 0.5 * len(shots):
