@@ -107,9 +107,17 @@ def main() -> None:
         g.send("tp " + st["pos"].replace(",", " ") + f" {a.heading}", 60)
         g.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
         time.sleep(1.0)
+    def host_idle() -> None:
+        """After a teleport the host takes Trevor back only once he has landed and settled (seconds): the camera and the first press are MSM2's only then."""
+        for _ in range(60):
+            if " state=idle " in g.send("swing") + " ":
+                return
+            time.sleep(0.5)
+        raise RuntimeError("combat_check: the host did not take Trevor back after the teleport")
+
     if a.at:
         g.send("tp " + " ".join(a.at.split("/")) + " 0", 60)
-        time.sleep(1.0)
+        host_idle()
     if a.cam_yaw is not None:
         # the camera settles at an offset from the heading that depends on where it was: turn Trevor until the shown camera's yaw is a.cam_yaw (cam_rz, degrees)
         heading = a.cam_yaw
@@ -117,6 +125,7 @@ def main() -> None:
             st = g.parse(g.send("state"))
             g.send("tp " + st["pos"].replace(",", " ") + f" {heading % 360:.1f}", 60)
             g.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
+            host_idle()
             time.sleep(1.5)
             g.send("log combat")
             time.sleep(0.4)

@@ -381,7 +381,7 @@ struct HostWebWhip::Impl {
     // the spin (3) his facing is the thing's bearing less the web end's bearing in his own frame (smoothed, eased in), which puts the web end, the hand that holds the line,
     // on the thing's bearing: the body turns with the circle. The throw (4) is the Local's own turn to the aim.
     void faceTarget(bool released) {
-        if (what == Target::Weapon || released || carry.stage == WhipCarry::Stage::None || carry.stage == WhipCarry::Stage::Thrown) return;
+        if (!g_whipFaceTarget || what == Target::Weapon || released || carry.stage == WhipCarry::Stage::None || carry.stage == WhipCarry::Stage::Thrown) return;
         const uint8_t phase = p.b[0x2fc];
         if (phase >= 4) {
             relWeight = 0.0f;

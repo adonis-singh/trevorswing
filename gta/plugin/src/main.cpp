@@ -1065,6 +1065,8 @@ void handle(long id, const std::vector<std::string>& a) {
         // last throw (msm2host::g_webThrowLog): its count, the aim point, whether the ray found it, where it left from, its launch velocity and pitch, the plan's iterations
         const auto& t = msm2host::g_webThrowLog;
         if (a.size() > 1) msm2host::g_webThrowRule = n(a, 1);
+        if (a.size() > 2) msm2host::g_whipFollowEnd = n(a, 2) != 0;
+        if (a.size() > 3) msm2host::g_whipFaceTarget = n(a, 3) != 0;
         const auto aim = msm2host::toGta(t.aim), from = msm2host::toGta(t.from), vel = msm2host::toGta(t.velocity);  // GTA's axes
         reply(id, "ok", fmt("rule=%d throws=%d person=%d aim=%.2f,%.2f,%.2f aim_hit=%d from=%.2f,%.2f,%.2f vel=%.2f,%.2f,%.2f pitch=%.2f reached=%d iters=%d residual=%.5f", msm2host::g_webThrowRule, t.throws,
                             int(t.person), aim.x, aim.y, aim.z, int(t.aimHit), from.x, from.y, from.z, vel.x, vel.y, vel.z, t.pitchDeg, int(t.reached), t.aimIterations, t.aimResidualDeg));
