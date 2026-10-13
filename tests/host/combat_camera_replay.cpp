@@ -144,7 +144,7 @@ int main(int argc, char** argv) {
     for (int i = 3; i < argc; i++) sessions.push_back(argv[i]);
     if (sessions.empty()) sessions = {"dev/hitfx-3", "dev/hitfx-4", "dev/hitfx-5", "dev/hitfx-6", "dev/hitfx-7", "dev/camera-1", "dev/camera-2", "dev/camera-3", "dev/camera-4", "dev/camera-5", "dev/camera-6", "dev/camera-7", "dev/camera-8", "dev/camera-9"};
     for (const std::string& session : sessions) {
-        const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"ccm_solve", "ccm_ctx", "ccm_frame", "ccm_planes", "ccm_collide", "ccm_dir", "nav_cam2", "hfx_turn", "ccm_pitch", "ccm_track", "nav_hero", "ccm_zoom", "ccm_tlock", "ccm_tframer", "ccm_tattack", "ccm_tmain", "ccm_tpos", "ccm_pbase", "ccm_poff", "ccm_pblend", "ccm_pstep", "ccm_pease", "ccm_limit", "ccm_blend", "ccm_fit", "ccm_rule_on", "ccm_rule", "ccm_cond", "ccm_close"});
+        const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"ccm_solve", "ccm_ctx", "ccm_frame", "ccm_planes", "ccm_collide", "ccm_dir", "nav_cam2", "hfx_turn", "ccm_pitch", "ccm_track", "nav_hero", "ccm_zoom", "ccm_tlock", "ccm_tframer", "ccm_tattack", "ccm_tmain", "ccm_tpos", "ccm_pbase", "ccm_poff", "ccm_pblend", "ccm_pstep", "ccm_pease", "ccm_limit", "ccm_blend", "ccm_fit", "ccm_rule_on", "ccm_rule", "ccm_cond", "ccm_close", "ccm_fill", "ccm_add"});
         // vf13's last step 0x996b40 (CollisionSourceStep): what it reads of the hero (matrix, components, position) is in no dump, so only its write
         // set is checked: the mover after the call is the mover before but for the collision source +0xfd4 .. +0xfdf.
         if (rec.hook_by_name("ccm_pitch") && !rec.hook_by_name("ccm_limit")) {
@@ -1029,6 +1029,77 @@ int main(int argc, char** argv) {
                       std::to_string(applied[1]) + ", the always-enforced rules on " + yes + "; the close mode on after on " + std::to_string(closeOn) + " (its clocks written on " + std::to_string(clocksWritten) + "), a rule's speed on " + std::to_string(ruleSpeed) +
                       ", the bonus for targets off the screen on " + std::to_string(raised) + "; DERIVED: the stamps (a listed target's more than 0.1 s old on " + std::to_string(stale) + " lookups, never stamped on " + std::to_string(never) +
                       "), the enemy-class facts (a yes with an actor in the shape that no call ruled out: " + std::to_string(derivedYes) + "); read: rage mode and grabbed (" + std::to_string(readFacts) + " answers)");
+        }
+        // 0x9972e0 (FillSources) with its 0x992490 calls, on worker threads (dev/camera-8 on: ccm_fill with the mover whole, ccm_add with the handle and
+        // the answer). Read: the mover before; the handles in their order and whether each was listed; the frame number (ccm_blend's clock dump of
+        // the frame). Taken from the image after, so NOT checked: what 0x992490 reads of a listed actor (its two components' handles, its word, the
+        // air, plain and seen bytes) and the next query's handle +0xcd0. Not seen: which add is the lock's target's (the last one or none: the list
+        // is the same either way), a valid actor that is not listed (a rider, a 33rd: none in the takes). So the take checks the order, the counts
+        // +0xc84 .. +0xc90, the frame number and that nothing else is written; the facts' reading is the oracle's.
+        if (rec.hook_by_name("ccm_fill") && rec.hook_by_name("ccm_add")) {
+            const Timeline adds(rec, "ccm_add");
+            std::map<uint64_t, uint32_t> frameNumber;
+            for (const auto& c : blendCalls) frameNumber[c.frame] = ts::at<uint32_t>(c.pre_dump("clock"), 0x54);
+            int calls = 0, same = 0, off = 0, offSame = 0, unseen = 0, added = 0, listed = 0, refused = 0, air = 0, plain = 0, seen = 0, frameRead = 0, most = 0, queries = 0, elsewhere = 0;
+            std::string first;
+            for (const auto& c : rec.calls("ccm_fill")) {
+                if (!c.pre || !c.post) continue;
+                const auto pre = c.pre_dump("self"), post = c.post_dump("self");
+                ++calls;
+                std::vector<uint8_t> m(pre.begin(), pre.end());
+                const auto inside = adds.Inside(c);
+                cc::FillIn in;
+                if (!pre[cc::kSourcesOn]) {
+                    ++off, cc::FillSources(m.data(), in);
+                    offSame += inside.empty() && Same(m.data(), post.data(), cc::kMoverSize);
+                    continue;
+                }
+                const uint32_t count = Get<uint32_t>(post.data(), cc::kSourceCount);
+                if (Get<uint32_t>(post.data(), cc::kSourceWord) != count || count > 32) {  // a valid actor that was not listed: its facts are in no dump
+                    ++unseen;
+                    continue;
+                }
+                std::vector<cc::SourceActor> list;
+                uint32_t at = 0;
+                for (const ts::Call* a : inside) {
+                    cc::SourceActor actor;
+                    actor.actor = uint32_t(a->pre_regs().rdx);
+                    if (a->post && (a->post_regs().rax & 0xff) != 0 && at < count) {
+                        const size_t e = cc::kSources + 0x14 * size_t(at++);
+                        actor.valid = true, actor.framing = Get<uint32_t>(post.data(), e), actor.other = Get<uint32_t>(post.data(), e + 4), actor.word = Get<uint32_t>(post.data(), e + 0xc);
+                        actor.air = post[e + 0x10] != 0, actor.plain = post[e + 0x11] != 0, actor.seen = post[e + 0x12] != 0;
+                        air += actor.air, plain += actor.plain, seen += actor.seen;
+                    } else {
+                        ++refused;
+                    }
+                    list.push_back(actor);
+                }
+                const auto number = frameNumber.find(c.frame);
+                in.frame = number != frameNumber.end() ? number->second : Get<uint32_t>(post.data(), cc::kSourceFrame), frameRead += number != frameNumber.end();
+                in.list = list;
+                cc::FillSources(m.data(), in);
+                queries += !Same(m.data() + cc::kSourceQuery, post.data() + cc::kSourceQuery, 4);
+                std::memcpy(m.data() + cc::kSourceQuery, post.data() + cc::kSourceQuery, 4);
+                // The filler's own words: +0xa00 .. +0xc93 and the query's handle. Elsewhere the image may differ from the one before by another thread's
+                // writes during the call (the fill runs on a worker; +0xc94 .. is the main target's, written by the message handler 0x991a30 and vf13).
+                const bool ok = Same(m.data() + cc::kSourceFrame, post.data() + cc::kSourceFrame, cc::kLastTarget - cc::kSourceFrame);
+                elsewhere += ok && !Same(m.data(), post.data(), cc::kMoverSize);
+                same += ok, added += int(inside.size()), listed += int(count), most = std::max(most, int(count));
+                if (!ok && first.empty())
+                    for (size_t b = 0; b < cc::kMoverSize; b++)
+                        if (m[b] != post[b]) {
+                            char t[64];
+                            std::snprintf(t, sizeof t, " (first: frame %llu +0x%zx)", (unsigned long long)c.frame, b);
+                            first = t;
+                            break;
+                        }
+            }
+            const int ran = calls - off - unseen;
+            Check(calls > 0 && ran > 0 && same == ran && elsewhere * 100 < ran && offSame == off && unseen == 0,
+                  session + " 0x9972e0 with the handles and answers of its 0x992490 calls read and the listed actors' facts taken from the image after: the filler's words after (+0xa00 .. +0xc93) on " + std::to_string(same) + " of " + std::to_string(ran) + " fills" + first + ", the rest of the mover as before on all but " + std::to_string(elsewhere) + " (another thread's writes from +0xc94 during the call) (" +
+                      std::to_string(offSame) + " of " + std::to_string(off) + " with the filler off leave the image; " + std::to_string(unseen) + " with a valid actor not listed); " + std::to_string(added) + " actors handed in, " + std::to_string(listed) + " listed (at most " +
+                      std::to_string(most) + " a fill), " + std::to_string(refused) + " not valid; in the air " + std::to_string(air) + ", plain " + std::to_string(plain) + ", seen " + std::to_string(seen) + "; the frame number read on " + std::to_string(frameRead) +
+                      "; the next query's handle changed on " + std::to_string(queries));
         }
         // 0x9975b0 (TrackTargets) whole with its inputs read. Read: the mover before; the lock component's mode, target and clock (ccm_tlock +0x54,
         // +0x74, +0x60); the framer's target (ccm_tframer's out); the attack component's answer and clock (ccm_tattack's al, +0x88); the hero's
