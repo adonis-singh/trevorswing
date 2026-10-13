@@ -4,16 +4,19 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
 
 ## Handoff
 
-State on 2026-10-13 afternoon (sections (34) .. (38) are the day):
-- Rule since 2026-10-13: at most two workers, both Sonnet 5.5; a fresh worker a round, briefed from its log's hand-over.
-- Running: claude-yankport twenty-nine (BotStateWallFlop's 0x893ce0, Update 0x894a30 and phase functions; ports only), claude-camhost
-  seven (the one-frame camera hold at the combat camera's hand-back, against MSM2's own in dev/camera-10).
-- Next, in this order: (1) the air combat helper's builder on the host (section (38): the component is ported and replayed, the builder
-  0x1052b40 and its config are not); (2) the web shooter's fire animation (three dirty files in data/worktrees/claude-rangedtarget);
-  (3) the combat mover's FrameA / FrameB 0x9999c0 / 0x999a50 (the camera does not turn by itself: `Turn` is a stand-in);
-  (4) hosting BotStateHitReactGame and BotStateWallFlop once round twenty-nine's ports are in.
-- Waiting on the user: verdicts on clips 05 .. 10 and the four in wip/, and four questions (the webbed ped with no wall near; the RB
-  tap rule; the passive X lock near civilians; the fight camera on by default).
+State on 2026-10-13 evening (sections (38) .. (42) are the afternoon; main 2c64e8e48):
+- Rule since 2026-10-13: at most two workers, both Sonnet 5.5; a fresh worker a round, briefed from its log's hand-over. A worker
+  may be given GTA for a round (the lead stops its own instance and unlocks first); the lead does the live checks otherwise.
+- The user's verdicts of the day: docs/feedback/2026-10-13-phase1-clips-05-10.md. Accepted: 07 (v2), 08. In the folder with no
+  verdict yet: 05 v2, 06 v2, 09 v3. In wip/: 10 (the fire animation shows, smaller than MSM2's), the air combo, the fight camera.
+- Running: claude-rangedtarget twenty-three (the fire animation's amplitude, the air burst, the hand pick; it has GTA),
+  claude-yankport thirty (BotStateWallFlop's 0x895380 and 0x891f90; ports only).
+- Next, in this order: (1) whatever the user says about 05 / 06 / 09; (2) the air combo: Trevor's side of the sink, the second
+  hit's lift, the end phase, the ped's pause check (docs/log/claude-combatfix.md "Lead review of round nine"); (3) the vehicle
+  line's offline test (docs/log/claude-weblines.md, the last entry) and props; (4) the camera: the reset at the hand-back, FrameA /
+  FrameB; (5) hosting BotStateHitReactGame and the wall state.
+- A branch's review pick: `git rev-list --reverse --no-merges <its last merge of main>..<branch>`, and look for commits made BEFORE
+  that merge (claude-rangedtarget's WIP commit was one).
 
 State on 2026-10-12 evening (the light-compute mode of that day is lifted; section (26) has the day's live results).
 - On main (9207c173c and later): the slow motion from the clips' TimeScale events with MSM2's channel and cancel
@@ -1102,3 +1105,15 @@ Main 8849557cc; PROGRESS.md has the day's list. Each round's "Lead review" is in
   of (40) that had not run before); `filtered ... untimed` still has not run live.
 - Clips 05 and 06: claude-weblines eleven with the lead's webropes fix (docs/log/claude-weblines.md "Lead review of round eleven");
   05_..._v2 from f05c / f05-rhino / f05-maverick, 06_..._v2 from f06b.
+
+## 2026-10-13 (42): the air combo's sink and the fire animation merged; what the day leaves
+
+- claude-combatfix nine (the air combo's height motion hosted) and claude-rangedtarget twenty-one / twenty-two (the fire animation on
+  the hero's graph, then shown in GTA) merged as 2c64e8e48 with their lead reviews (live aircombo9-20261013-132215 and
+  f10-20261013-132200). Both are improvements that are not yet MSM2's: the reviews say where.
+- Feedback folder: wip/10_web_to_wall_hands_sbs__wip.mp4 (MSM2's half taken from the delivered clip 10, GTA's from f10, lined up on
+  the first tap by eye; a second row zoomed on the two heroes).
+- My mistakes of the afternoon, for the next lead: a README that explained damage I had not looked at (clip 09); a state name test
+  that did nothing because the ground dodge is called "roll"; an offline scene for the vehicle's lines that passed with the fix
+  switched off (kept, and labelled as proving nothing about the pin); a cherry-pick that missed a commit made before a branch's merge.
+
