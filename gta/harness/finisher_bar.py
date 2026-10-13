@@ -1,0 +1,569 @@
+#!/usr/bin/env python3
+"""One finisher's host run against its MSM2 recording, on the user's bars (docs/log/claude-finbatch.md; the bars are
+the lead's reading of docs/feedback/2026-10-13-play-session.md).
+
+  finisher_bar.py extract <take>                      cache the MSM2 take's moves (data/scratch/claude-finbatch/cache/<take>.json)
+  finisher_bar.py moves <take>                        list the take's synced moves: index, hero class, frames
+  finisher_bar.py check <gta session dir> <take> <move index> [--host-move N] [--json OUT]
+                                                      one line per bar, PASS / FAIL / UNKNOWN with the numbers; exit 1 on a FAIL
+
+The MSM2 side comes from a take recorded with harness/fight.py and the specs hit_audio.spec, finisher_feel.spec,
+finisher_bar.spec, focus.spec, health.spec, testset/state.spec (the nav hooks are added by fight.py): hero and target
+transforms (nav_hero, wt_upd), time scale (ts_update), the shown camera (cam_cm), the Wwise posts (ak_post_event), the
+move's variety (wam_mkmove).  The host side is a combat_check.py session (combat.csv).
+"""
+import argparse
+import csv
+import json
+import math
+import struct
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "harness"))
+CACHE = ROOT / "data/scratch/claude-finbatch/cache"
+FPS = 60.0
+HOOKS = {"nav_hero", "wt_upd", "state_enter", "hero_update", "ts_update", "cam_cm", "ak_post_event", "wam_mkmove",
+         "wam_start", "cc_pick", "imp_vib", "cc_mupd"}
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# the MSM2 take
+
+def _dump(rec, c):
+    ids = {q.id: (q.label, q.phase) for q in rec.hooks[c.hook].dumps}
+    return {ids[x.id][0]: x for x in c.dumps if ids[x.id][1] == c.phase and x.ok}
+
+
+def extract(take: str) -> dict:
+    """The take's per-frame data, whole recording: {frames: {frame: qpc}, hero: {frame: [16 floats]}, targets: {addr:
+    {frame: [16 floats]}}, scale: {frame: global time scale}, cam: {frame: [16 floats]}, states: [(frame, class)],
+    posts: [(frame, event, obj, [x, y, z])], var: {frame: (hero class, react class)}, starts: [frame], pick: {frame: key}}."""
+    import recording
+    from states import class_names
+
+    names = class_names()
+    it = recording.stream(f"data/recordings/dev/{take}/rec.bin" if "/" not in take else take, HOOKS)
+    rec = next(it)
+    out = dict(take=take, frames={}, hero={}, targets={}, scale={}, cam={}, states=[], posts=[], var={}, starts=[], pick={}, impacts=[], animcam={})
+    heroact = None
+    for r in it:
+        if isinstance(r, recording.Frame):
+            out["frames"][r.index] = r.qpc
+            continue
+        if not isinstance(r, recording.Call):
+            continue
+        h = rec.hooks[r.hook].name
+        d = _dump(rec, r)
+        if h == "hero_update" and "actor" in d:
+            heroact = struct.unpack("<Q", bytes(d["actor"].data))[0]
+        elif h == "nav_hero" and "xf" in d:
+            out["hero"][r.frame] = list(struct.unpack("<16f", bytes(d["xf"].data)))
+        elif h == "wt_upd" and "xf" in d:
+            out["targets"].setdefault(d["c"].addr, {})[r.frame] = list(struct.unpack("<16f", bytes(d["xf"].data)))
+        elif h == "ts_update" and r.phase == 1 and "glob" in d:
+            out["scale"][r.frame] = struct.unpack("<f", bytes(d["glob"].data)[:4])[0]
+        elif h == "cam_cm" and r.phase == 1 and "cm" in d:
+            out["cam"][r.frame] = list(struct.unpack_from("<16f", bytes(d["cm"].data), 0x1c0))
+        elif h == "state_enter" and "vt" in d and struct.unpack("<Q", bytes(d["actor"].data))[0] == heroact:
+            vt = struct.unpack("<Q", bytes(d["vt"].data))[0] - rec.image_base
+            out["states"].append((r.frame, names.get(vt, f"vt_{vt:x}")))
+        elif h == "ak_post_event" and "args" in d:
+            ev, obj = struct.unpack("<QQ", bytes(d["args"].data))
+            pos = list(struct.unpack("<3f", bytes(d["objpos"].data))) if "objpos" in d else None
+            out["posts"].append((r.frame, ev & 0xffffffff, obj, pos))
+        elif h == "wam_mkmove" and r.phase == 1 and "var" in d:
+            v = bytes(d["var"].data)
+            out["var"][r.frame] = struct.unpack_from("<II", v, 4)[0], struct.unpack_from("<I", v, 0x14)[0]
+        elif h == "imp_vib":
+            out["impacts"].append(r.frame)
+        elif h == "cc_mupd" and r.phase == 1 and "xf" in d:
+            out["animcam"][r.frame] = list(struct.unpack("<16f", bytes(d["xf"].data)))
+        elif h == "wam_start" and r.phase == 0:
+            out["starts"].append(r.frame)
+        elif h == "cc_pick" and r.phase == 1 and "def" in d:
+            out["pick"][r.frame] = 1
+    return out
+
+
+def cached(take: str) -> dict:
+    p = CACHE / (Path(take).name + ".v2.json")
+    if not p.exists():
+        CACHE.mkdir(parents=True, exist_ok=True)
+        e = extract(take)
+        for k in ("frames", "hero", "scale", "cam", "var", "pick", "animcam"):
+            e[k] = {str(a): b for a, b in e[k].items()}
+        e["targets"] = {str(a): {str(f): m for f, m in t.items()} for a, t in e["targets"].items()}
+        p.write_text(json.dumps(e))
+    e = json.loads(p.read_text())
+    for k in ("frames", "hero", "scale", "cam", "var", "pick", "animcam"):
+        e[k] = {int(a): b for a, b in e[k].items()}
+    e["targets"] = {a: {int(f): m for f, m in t.items()} for a, t in e["targets"].items()}
+    return e
+
+
+def class_ids() -> dict:
+    """hero class id -> name (data/anim/graph/peter_classes.tsv)."""
+    out = {}
+    for line in open(ROOT / "data/anim/graph/peter_classes.tsv"):
+        i, n = line.split()[:2]
+        out[int(i, 16)] = n
+    return out
+
+
+def take_moves(e: dict) -> list:
+    """The hero's HeroStateMeleeSynced stays: [{start, end, hero_class, name}]; the variety is the newest wam_mkmove
+    in the 40 frames before the state's entry."""
+    ids, st, out = class_ids(), e["states"], []
+    for i, (f, c) in enumerate(st):
+        if c != "Hero::HeroStateMeleeSynced":
+            continue
+        end = next((g for g, _ in st[i + 1:]), max(e["hero"]))
+        before = [k for k in e["var"] if f - 40 <= k <= f]
+        cls = e["var"][max(before)][0] if before else 0
+        out.append(dict(start=f, end=end, hero_class=cls, name=ids.get(cls, f"{cls:08x}")))
+    return out
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# geometry (MSM2 world: y up; matrix rows left / up / forward / position, as docs/coords.h says)
+
+def pos(m): return (m[12], m[13], m[14])
+def fwd(m): return (m[8], m[9], m[10])
+def sub(a, b): return tuple(x - y for x, y in zip(a, b))
+def dist(a, b): return math.dist(a, b)
+
+
+def local(origin, f, p):
+    """p in the frame of origin facing f (horizontal): (right, up, ahead)."""
+    d = sub(p, origin)
+    n = math.hypot(f[0], f[2]) or 1.0
+    fx, fz = f[0] / n, f[2] / n
+    return (d[0] * (-fz) + d[2] * fx, d[1], d[0] * fx + d[2] * fz)
+
+
+def yaw(f): return math.degrees(math.atan2(f[0], f[2]))
+def dang(a, b): return abs((a - b + 180) % 360 - 180)
+def pct(v, p):
+    v = sorted(v)
+    return v[min(len(v) - 1, int(p / 100 * len(v)))] if v else float("nan")
+
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# the host session (combat_check.py: combat.csv, ctl_out.txt)
+
+class Host:
+    """combat.csv rows of one run, with the hero in MSM2 axes (x, gz - off, -gy) and forward (-sin h, 0, -cos h)."""
+
+    def __init__(self, sdir: Path):
+        self.dir = sdir
+        self.rows = list(csv.DictReader(open(sdir / "combat.csv")))
+        self.t = [int(r["qpc_us"]) / 1e6 for r in self.rows]
+        self.enemy = [self._enemy(r["enemy"]) for r in self.rows]
+        self.yaw = [self._yaw(r.get("enemy_yaw", "-")) for r in self.rows]
+        self.off = 1.0
+
+    @staticmethod
+    def _enemy(cell: str) -> dict:
+        out = {}
+        if cell == "-":
+            return out
+        for b in cell.split(";"):
+            p = b.split(":")
+            xyz = lambda q: tuple(float(v) for v in q.split("/"))  # noqa: E731
+            sent, gta = (float(v) for v in p[-1].split("/"))
+            out[int(p[0])] = dict(phase=int(p[1]), clip=p[2], bot=xyz(p[3]), ped=xyz(p[4]), sent=sent, gta=gta)
+        return out
+
+    @staticmethod
+    def _yaw(cell: str) -> dict:
+        if cell == "-":
+            return {}
+        return {int(b.split(":")[0]): tuple(float(v) for v in b.split(":")[1].split("/")) for b in cell.split(";")}
+
+    def moves(self) -> list:
+        out, i, n = [], 0, len(self.rows)
+        while i < n:
+            if self.rows[i]["host"] == "melee_synced":
+                j = i
+                while j < n and self.rows[j]["host"] == "melee_synced":
+                    j += 1
+                out.append((i, j))
+                i = j
+            else:
+                i += 1
+        return out
+
+    def hero(self, i: int) -> tuple:
+        r = self.rows[i]
+        return (float(r["x"]), float(r["z"]) - self.off, -float(r["y"]))
+
+    def hero_fwd(self, i: int) -> tuple:
+        h = math.radians(float(self.rows[i]["heading"]))
+        return (-math.sin(h), 0.0, -math.cos(h))
+
+    def cam(self, i: int) -> tuple:
+        """position (MSM2 axes), forward (MSM2 axes), vertical fov (deg)."""
+        r = self.rows[i]
+        p, ro, ya = (math.radians(float(r["cam_rx"])), math.radians(float(r["cam_ry"])), math.radians(float(r["cam_rz"])))
+        f = (-math.sin(ya) * math.cos(p), math.cos(ya) * math.cos(p), math.sin(p))  # GTA axes
+        return (float(r["cam_x"]), float(r["cam_z"]), -float(r["cam_y"])), (f[0], f[2], -f[1]), float(r["cam_fov"])
+
+    def guest(self, a: int, b: int):
+        n = {}
+        for i in range(a, b):
+            for k, v in self.enemy[i].items():
+                if v["phase"] != 0:
+                    n[k] = n.get(k, 0) + 1
+        return max(n, key=n.get) if n else None
+
+    def events(self) -> list:
+        p = self.dir / "ctl_out.txt"
+        return [l.rstrip("\n") for l in open(p, errors="replace") if " evt " in l] if p.exists() else []
+
+
+def ts_windows(scale: list, dts: list, lo: float = 0.95) -> list:
+    """Runs below lo: [(start index, length, lowest)]."""
+    out, cur = [], None
+    for i, k in enumerate(scale):
+        if k < lo:
+            cur = [i, i, k] if cur is None else [cur[0], i, min(cur[2], k)]
+        elif cur:
+            out.append((cur[0], cur[1] - cur[0] + 1, cur[2]))
+            cur = None
+    if cur:
+        out.append((cur[0], cur[1] - cur[0] + 1, cur[2]))
+    return out
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# the bars. Tolerances: fitted on the two accepted finishers (Kill_v23, Kill_v11), see docs/log/claude-finbatch.md.
+
+TOL = dict(
+    clip_gap=0.05,          # bar 1: largest |phase sent - GTA's clip time| (a frame's step is ~0.007 .. 0.02)
+    clip_lost=3,            # bar 1: frames in a row GTA reports the clip not playing (the start's latency)
+    place_p95=0.5,          # bar 2: 95th percentile of the enemy's place relative to the hero against the take (m)
+    yaw_p95=45.0,           # bar 2: 95th percentile of the enemy-minus-hero yaw against the take (deg)
+    contact_pos=0.6,        # bar 3: the hero's place relative to the enemy at a contact against the take (m)
+    contact_dt=0.15,        # bar 3: contact time against the take's (s)
+    ts_start=2.0 / FPS,     # bar 4: a slow-motion window's start (s)
+    ts_len=3.0 / FPS,       # bar 4: its length (s)
+    ts_low=0.03,            # bar 4: its lowest scale
+    cam_in=0.9,             # bar 5: share of the move's frames with hero and enemy in the picture
+    cam_pos=1.5,            # bar 5: camera place in the hero's frame against the take (m), 95th percentile
+    audio_match=0.8,        # bar 6: share of the take's posts near the pair that the host posted too
+    audio_dt=0.15,          # bar 6: time window (s)
+    step=0.3,               # bar 7: largest one-frame step of hero or enemy (m)
+)
+PASS, FAIL, UNKNOWN = "PASS", "FAIL", "UNKNOWN"
+
+
+def sample(times: list, t: float) -> int:
+    """Index of the time nearest to t (times ascending)."""
+    import bisect
+    k = bisect.bisect_left(times, t)
+    return min((j for j in (k - 1, k) if 0 <= j < len(times)), key=lambda j: abs(times[j] - t))
+
+
+class Pair:
+    """A host move and a take move on a common axis: seconds since each move's first frame."""
+
+    def __init__(self, host: Host, hm: tuple, take: dict, tm: dict):
+        self.h, self.take, self.tm = host, take, tm
+        self.a, self.b = hm
+        self.off_note = ""
+        self.ht = [host.t[i] - host.t[self.a] for i in range(self.a, self.b)]
+        f0 = tm["start"]
+        self.frames = [f for f in range(f0, tm["end"]) if f in take["frames"] and f in take["hero"]]
+        self.tt = [(take["frames"][f] - take["frames"][f0]) / 1e7 for f in self.frames]
+        self.gid = host.guest(self.a, self.b)
+        # the take's target: the nearest to the hero 15 frames in
+        probe = f0 + 15
+        cand = [(dist(pos(take["hero"][probe]), pos(t[probe])), a) for a, t in take["targets"].items()
+                if probe in t and probe in take["hero"]]
+        self.addr = min(cand)[1] if cand else None
+        # the host's hero height origin: its ground, as the guest's bot stood on it before the join
+        g0 = host.enemy[self.a].get(self.gid) if self.gid else None
+        if g0:
+            host.off = float(host.rows[self.a]["z"]) - g0["bot"][1]
+        self.join = next((i for i in range(self.a, self.b) if self.gid in host.enemy[i] and host.enemy[i][self.gid]["phase"] != 0), None)
+
+    def take_rel(self, f: int):
+        h, e = self.take["hero"].get(f), self.take["targets"][self.addr].get(f)
+        return (h, e) if h and e else (None, None)
+
+    def host_enemy_pos(self, i: int):
+        e = self.h.enemy[i].get(self.gid)
+        return e["ped"] if e else None
+
+
+def bar_clip(P: Pair):
+    rows = [P.h.enemy[i][P.gid] for i in range(P.a, P.b) if P.gid in P.h.enemy[i] and P.h.enemy[i][P.gid]["phase"] != 0]
+    if not rows:
+        return FAIL, "the guest never joined the move"
+    lost, run, worst = 0, 0, 0
+    gap = 0.0
+    for e in rows:
+        if e["gta"] < 0:
+            run += 1
+            lost += 1
+            worst = max(worst, run)
+        else:
+            run = 0
+            gap = max(gap, abs(e["sent"] - e["gta"]))
+    cover = len(rows) / (P.b - P.a)
+    ok = worst <= TOL["clip_lost"] and gap <= TOL["clip_gap"]
+    return (PASS if ok else FAIL), (f"joined {len(rows)} of {P.b - P.a} move frames ({(P.join - P.a) / FPS:.2f} s in), GTA reports no clip on {lost} "
+                                    f"(longest {worst}), largest |sent - GTA| {gap:.3f}, last phase sent {rows[-1]['sent']:.2f}; "
+                                    f"limits {TOL['clip_lost']} / {TOL['clip_gap']}")
+
+
+def _series(P: Pair):
+    """Per take frame after the join: ((right, up, ahead) of the enemy in the hero's frame, enemy yaw - hero yaw) for take and host."""
+    out = []
+    t_join = (P.h.t[P.join] - P.h.t[P.a]) + 0.1 if P.join is not None else 0.0
+    end = min(P.ht[-1], P.tt[-1])
+    for f, tt in zip(P.frames, P.tt):
+        if tt < t_join or tt > end:
+            continue
+        h, e = P.take_rel(f)
+        if not h:
+            continue
+        i = P.a + sample(P.ht, tt)
+        ep = P.host_enemy_pos(i)
+        if not ep:
+            continue
+        hy = P.h.yaw[i].get(P.gid)
+        tk = local(pos(h), fwd(h), pos(e))
+        ho = local(P.h.hero(i), P.h.hero_fwd(i), ep)
+        hyaw = dang(hy[1], yaw(P.h.hero_fwd(i))) if hy else None
+        out.append((tt, tk, ho, dang(yaw(fwd(e)), yaw(fwd(h))), hyaw, i))
+    return out
+
+
+def bar_place(P: Pair):
+    if P.addr is None or P.join is None:
+        return UNKNOWN, "no target found in the take" if P.addr is None else "the guest never joined"
+    s = _series(P)
+    if not s:
+        return UNKNOWN, "no common frames"
+    err = [dist(a[1], a[2]) for a in s]
+    yerr = [dang(a[3], a[4]) for a in s if a[4] is not None]
+    ok = pct(err, 95) <= TOL["place_p95"] and (not yerr or pct(yerr, 95) <= TOL["yaw_p95"])
+    return (PASS if ok else FAIL), (f"{len(s)} frames from the join: enemy place against the take p50 {pct(err, 50):.2f} p95 {pct(err, 95):.2f} max {max(err):.2f} m "
+                                    f"(limit {TOL['place_p95']}); facing p95 {pct(yerr, 95):.0f} deg (limit {TOL['yaw_p95']:.0f})")
+
+
+def bar_contact(P: Pair):
+    imp = [f for f in P.take["impacts"] if P.tm["start"] <= f < P.tm["end"]]
+    if not imp:
+        return UNKNOWN, "the take has no impact (imp_vib) in the move"
+    if P.addr is None:
+        return UNKNOWN, "no target found in the take"
+    hit = [i for i in range(P.a + 1, P.b) if float(P.h.rows[i]["rumble_left"]) + float(P.h.rows[i]["rumble_right"]) > 0
+           and float(P.h.rows[i - 1]["rumble_left"]) + float(P.h.rows[i - 1]["rumble_right"]) == 0]
+    if not hit:
+        return FAIL, f"the take has {len(imp)} impacts, the host's rumble never rises"
+    f0 = P.tm["start"]
+    parts, bad = [], 0
+    for f in imp:
+        t = (P.take["frames"][f] - P.take["frames"][f0]) / 1e7
+        i = min(hit, key=lambda k: abs(P.ht[k - P.a] - t))
+        dt = P.ht[i - P.a] - t
+        h, e = P.take_rel(f)
+        ep = P.host_enemy_pos(i)
+        if not h or not ep:
+            parts.append(f"t={t:.2f} dt={dt:+.2f} (no pose)")
+            bad += 1
+            continue
+        d = dist(local(pos(h), fwd(h), pos(e)), local(P.h.hero(i), P.h.hero_fwd(i), ep))
+        parts.append(f"t={t:.2f} dt={dt:+.2f} d={d:.2f}")
+        bad += abs(dt) > TOL["contact_dt"] or d > TOL["contact_pos"]
+    return (PASS if not bad else FAIL), f"{len(imp)} impacts in the take, {len(hit)} in the host; " + "; ".join(parts) + f"; limits {TOL['contact_dt']} s / {TOL['contact_pos']} m"
+
+
+def bar_timescale(P: Pair):
+    base = sorted(float(r["dt"]) for r in P.h.rows[max(0, P.a - 30):P.a])
+    if not base:
+        return UNKNOWN, "no frames before the move to take the unscaled frame time from"
+    base = base[len(base) // 2]
+    hs = [float(P.h.rows[i]["dt"]) / base for i in range(P.a, P.b)]
+    hw = [(a / FPS, n / FPS, k) for a, n, k in ts_windows(hs, None)]
+    ts = [P.take["scale"].get(f, 1.0) for f in P.frames]
+    tw = [(a / FPS, n / FPS, k) for a, n, k in ts_windows(ts, None)]
+    if not tw and not hw:
+        return PASS, "no slow motion in the take and none in the host"
+    if len(tw) != len(hw):
+        return FAIL, f"windows: take {[(round(a, 2), round(n, 2), round(k, 2)) for a, n, k in tw]}, host {[(round(a, 2), round(n, 2), round(k, 2)) for a, n, k in hw]}"
+    bad = [(a, b) for a, b in zip(tw, hw) if abs(a[0] - b[0]) > TOL["ts_start"] or abs(a[1] - b[1]) > TOL["ts_len"] or abs(a[2] - b[2]) > TOL["ts_low"]]
+    txt = "; ".join(f"take (+{a[0]:.2f} s, {a[1]:.2f} s, {a[2]:.2f}) host (+{b[0]:.2f} s, {b[1]:.2f} s, {b[2]:.2f})" for a, b in zip(tw, hw))
+    return (PASS if not bad else FAIL), txt + f"; limits {TOL['ts_start']:.3f} s / {TOL['ts_len']:.3f} s / {TOL['ts_low']}"
+
+
+def _in_view(cpos, cf, fov, p) -> bool:
+    d = sub(p, cpos)
+    n = math.sqrt(sum(x * x for x in d)) or 1e-9
+    c = sum(a * b for a, b in zip(d, cf)) / n
+    return math.degrees(math.acos(max(-1.0, min(1.0, c)))) <= fov / 2
+
+
+def bar_camera(P: Pair):
+    ac = {f: m for f, m in P.take["animcam"].items() if P.tm["start"] <= f < P.tm["end"]}
+    wr = [i for i in range(P.a, P.b) if P.h.rows[i]["camera_written"] == "1"]
+    if not ac:
+        return (PASS if not wr else UNKNOWN), ("the take has no anim camera in this move; the host wrote its camera on %d frames" % len(wr))
+    if not wr:
+        return FAIL, f"the take has an anim camera for {len(ac)} frames, the host wrote none"
+    both, tot = 0, 0
+    for i in range(P.a, P.b):
+        cp, cf, fov = P.h.cam(i)
+        e = P.host_enemy_pos(i)
+        tot += 1
+        h = P.h.hero(i)
+        both += bool(e) and _in_view(cp, cf, fov, (h[0], h[1], h[2])) and _in_view(cp, cf, fov, e)
+    perr = []
+    f0 = P.tm["start"]
+    for f, m in ac.items():
+        h = P.take["hero"].get(f)
+        if not h:
+            continue
+        t = (P.take["frames"][f] - P.take["frames"][f0]) / 1e7
+        i = P.a + sample(P.ht, t)
+        cp, _, _ = P.h.cam(i)
+        perr.append(dist(local(pos(h), fwd(h), pos(m)), local(P.h.hero(i), P.h.hero_fwd(i), cp)))
+    share = both / tot
+    ok = share >= TOL["cam_in"] and perr and pct(perr, 95) <= TOL["cam_pos"]
+    return (PASS if ok else FAIL), (f"hero and enemy in the host picture on {share:.0%} of {tot} frames (limit {TOL['cam_in']:.0%}); host camera written on {len(wr)} frames, "
+                                    f"take's anim camera {len(ac)}; camera place in the hero's frame against the take p50 {pct(perr, 50):.2f} p95 {pct(perr, 95):.2f} m (limit {TOL['cam_pos']})")
+
+
+def bar_audio(P: Pair):
+    t0 = P.take["frames"][P.tm["start"]]
+    posts = [p for p in P.take["posts"] if P.tm["start"] <= p[0] < P.tm["end"]]
+    if not posts:
+        return UNKNOWN, "the take has no Wwise posts (recorded without hit_audio.spec)"
+    near = []
+    for f, ev, obj, pp in posts:
+        h, e = P.take["hero"].get(f), (P.take["targets"][P.addr].get(f) if P.addr else None)
+        if pp and h and (dist(pp, pos(h)) < 6 or (e and dist(pp, pos(e)) < 6)):
+            near.append(((P.take["frames"].get(f, t0) - t0) / 1e7, ev))
+    hostp = []
+    for i in range(P.a, P.b):
+        for x in P.h.rows[i]["audio_posts"].split(";"):
+            if x:
+                hostp.append((P.ht[i - P.a], int(x, 16)))
+    used, hit = set(), 0
+    miss = []
+    for t, ev in near:
+        k = next((j for j, (u, v) in enumerate(hostp) if j not in used and v == ev and abs(u - t) <= TOL["audio_dt"]), None)
+        if k is None:
+            miss.append((round(t, 2), ev))
+        else:
+            used.add(k)
+            hit += 1
+    if not near:
+        return UNKNOWN, "no take post near the pair"
+    share = hit / len(near)
+    names = _wwise()
+    ms = ", ".join(f"{t}s {names.get(ev, hex(ev))}" for t, ev in miss[:6])
+    return (PASS if share >= TOL["audio_match"] else FAIL), (f"{hit} of {len(near)} take posts near the pair have a host post of the same event within {TOL['audio_dt']} s "
+                                                            f"({share:.0%}, limit {TOL['audio_match']:.0%}); host posted {len(hostp)}; missing: {ms}")
+
+
+_NAMES = None
+
+
+def _wwise() -> dict:
+    global _NAMES
+    if _NAMES is None:
+        try:
+            import hero_audio
+            _NAMES = hero_audio.names()
+        except Exception:
+            _NAMES = {}
+    return _NAMES
+
+
+def bar_steps(P: Pair):
+    end = P.b
+    while end < len(P.h.rows) and P.h.t[end] - P.h.t[P.b - 1] < 1.5:
+        end += 1
+    worst, who = 0.0, ""
+    for i in range(P.a + 1, end):
+        d = dist(P.h.hero(i), P.h.hero(i - 1))
+        if d > worst:
+            worst, who = d, f"hero row {i - P.a}"
+        for tag, key in (("ped", "ped"), ("bot", "bot")):
+            e0, e1 = P.h.enemy[i - 1].get(P.gid), P.h.enemy[i].get(P.gid)
+            if e0 and e1:
+                d = dist(e0[key], e1[key])
+                if d > worst:
+                    worst, who = d, f"{tag} row {i - P.a}"
+    tk = 0.0
+    for f in P.frames[1:]:
+        h, e = P.take_rel(f)
+        h0, e0 = P.take_rel(f - 1)
+        if h and h0:
+            tk = max(tk, dist(pos(h), pos(h0)))
+        if e and e0:
+            tk = max(tk, dist(pos(e), pos(e0)))
+    lim = max(TOL["step"], 1.25 * tk)
+    return (PASS if worst <= lim else FAIL), f"largest one-frame step {worst:.2f} m ({who}) over the move and 1.5 s after it; the take's {tk:.2f} m; limit {lim:.2f}"
+
+
+def bar_gunman(P: Pair):
+    ev = P.h.events()
+    shots = [l for l in ev if " evt shot " in l and f"attacker={P.gid}" in l]
+    return (FAIL if shots else PASS), (f"{len(shots)} shot events of the guest {P.gid}" + ("" if shots else "; the guest was not asked to shoot (weak evidence unless it was armed)"))
+
+
+BARS = [("1 enemy plays his clip", bar_clip), ("2 pair placed as MSM2's", bar_place), ("3 contact moments", bar_contact),
+        ("4 slow motion", bar_timescale), ("5 finisher camera", bar_camera), ("6 sounds", bar_audio), ("7 no teleport", bar_steps),
+        ("8 gunman silent", bar_gunman)]
+
+
+def check(sdir: Path, take: str, move: int, host_move: int = 0, js: Path = None) -> int:
+    e = cached(take)
+    tm = take_moves(e)[move]
+    host = Host(sdir)
+    hm = host.moves()[host_move]
+    P = Pair(host, hm, e, tm)
+    print(f"{sdir.name}  host move {host_move} rows {hm[0]}..{hm[1]} ({(P.ht[-1]):.2f} s)  vs  {Path(take).name} move {move} {tm['name']} frames {tm['start']}..{tm['end']} ({P.tt[-1]:.2f} s)"
+          f"  guest {P.gid}  hero ground offset {host.off:.2f}")
+    res, fails = [], 0
+    for name, fn in BARS:
+        try:
+            st, txt = fn(P)
+        except Exception as ex:  # a bar that cannot be computed is UNKNOWN, never PASS
+            st, txt = UNKNOWN, f"{type(ex).__name__}: {ex}"
+        fails += st == FAIL
+        res.append((name, st, txt))
+        print(f"{st:8s} {name}: {txt}")
+    if js:
+        js.write_text(json.dumps(res, indent=1))
+    return 1 if fails else 0
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    sp = ap.add_subparsers(dest="cmd", required=True)
+    for n in ("extract", "moves"):
+        sp.add_parser(n).add_argument("take")
+    c = sp.add_parser("check")
+    c.add_argument("session", type=Path)
+    c.add_argument("take")
+    c.add_argument("move", type=int)
+    c.add_argument("--host-move", type=int, default=0)
+    c.add_argument("--json", type=Path)
+    a = ap.parse_args()
+    if a.cmd == "check":
+        sys.exit(check(a.session, a.take, a.move, a.host_move, a.json))
+    e = cached(a.take)
+    for i, m in enumerate(take_moves(e)):
+        print(i, m["name"], f"{m['hero_class']:08x}", "frames", m["start"], m["end"], f"({(m['end'] - m['start']) / FPS:.1f} s)")
+
+
+if __name__ == "__main__":
+    main()
