@@ -184,6 +184,9 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing, float d
     handle_ = layer.back().handle;
     variant_ = layer.back().variant;
     overlays_ = int(over.size());
+    overlayClip_ = over.empty() ? "-" : over.front().clip;
+    overlayWhy_ = swing.fireWhy().empty() ? "-" : swing.fireWhy();
+    std::replace(overlayWhy_.begin(), overlayWhy_.end(), ' ', '_');
     if (over.empty()) sink_.setWeights(weights);
     else sink_.setLayers(layers);
     for (int i = 0; i < 3; i++) blendWeights_[i] = weights[i], blendPhases_[i] = phases[i], blendRates_[i] = rates[i];
@@ -219,8 +222,9 @@ void AnimDriver::stop() {
 }
 
 std::string AnimDriver::status() const {
-    char buf[128];
-    snprintf(buf, sizeof buf, "anim=%s:%s anim_plays=%d fire_overlays=%d", dict_ ? dict_ : "-", clip_ ? clip_ : "-", plays_, overlays_);
+    char buf[384];
+    snprintf(buf, sizeof buf, "anim=%s:%s anim_plays=%d fire_overlays=%d fire_clip=%s fire_why=%s", dict_ ? dict_ : "-", clip_ ? clip_ : "-",
+             plays_, overlays_, overlayClip_.c_str(), overlayWhy_.c_str());
     return buf;
 }
 
