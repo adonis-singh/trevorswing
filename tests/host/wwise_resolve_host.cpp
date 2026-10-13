@@ -4,6 +4,7 @@
 // fails when one is not (an event that stops resolving, or a new one that does not).
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 
 #include "wwise_resolve.h"
 
@@ -14,12 +15,13 @@ enum class Want {
     Plays,     // sounds with media in the bank or the install, at a gain above -60 dB
     NoPlay,    // only stop / state / switch actions: nothing to hear (the loop's stop, the takedown's flag)
     Haptic,    // its sounds are a source plugin (the controller's haptics): no speaker media
-    Rtpc,      // sounds with media whose static gain is below -60 dB: a game parameter's curve sets the level (not decided offline)
+    Silent,    // sounds with media whose whole chain is below -60 dB at the host's values (and, "never", at every curve and state value: bestDb)
 };
 struct Case {
     const char* name;
     Want want;
     std::vector<std::pair<uint32_t, uint32_t>> switches;
+    bool never = false;  // Silent only: also at the most favourable curve and state values (the authored level, no parameter can raise it)
 };
 }  // namespace
 
@@ -46,9 +48,9 @@ int main(int argc, char** argv) {
         {"Play_OBJ_Yanked_FlewbyMedium", Want::Plays, {}},
         {"CHR_ENM_StealthTakedownTarget_On", Want::NoPlay, {}},
         {"CHR_ENM_IsStealthTakedownTarget_Off", Want::NoPlay, {}},
-        {"chr_playable_spidey_sense_activate", Want::Rtpc, {}},
-        {"chr_playable_spidey_sense_red", Want::Rtpc, {}},
-        {"chr_playable_spidey_sense_red_ranged", Want::Rtpc, {}},
+        {"chr_playable_spidey_sense_activate", Want::Silent, {}, true},
+        {"chr_playable_spidey_sense_red", Want::Silent, {}, true},
+        {"chr_playable_spidey_sense_red_ranged", Want::Silent, {}, true},
         {"Play_FOL_Hero_Dodge_TimeScale_Return", Want::NoPlay, {}},
         {"chr_playable_spidey_sense_lp_STOP", Want::NoPlay, {}},
         {"Play_FOL_Hero_Dodge_Perfect", Want::Plays, {}},
@@ -56,15 +58,31 @@ int main(int argc, char** argv) {
         {"Play_FOL_Player_Swoosh_Dodge", Want::Plays, {}},
     };
     int bad = 0;
+    std::vector<std::pair<std::string, std::vector<std::string>>> depends;
     for (const Case& c : cases) {
         const EventResolver::Result x = r.resolve(WwiseId(c.name), c.switches);
         // A Play action that reaches no sound, or sounds none of which has its media, is a failure whatever the expectation; the rest are classed.
-        const bool haptic = x.sounds && !x.withMedia, rtpc = x.withMedia && !x.audible;
-        const Want got = x.ok() ? Want::Plays : x.noPlay ? Want::NoPlay : haptic ? Want::Haptic : rtpc ? Want::Rtpc : Want::Plays;
-        const bool fine = got == c.want && (x.ok() || x.noPlay || haptic || rtpc);
-        std::printf("%-4s %-44s sounds %2d media %2d audible %2d (bank %d, streamed %d, prefetched %d) loudest %6.1f dB %s\n", fine ? "ok" : "FAIL", c.name, x.sounds, x.withMedia,
-                    x.audible, x.inBank, x.streamed, x.prefetched, x.loudestDb, x.why.c_str());
+        const bool haptic = x.sounds && !x.withMedia, silent = x.withMedia && !x.audible();
+        const Want got = x.ok() ? Want::Plays : x.noPlay ? Want::NoPlay : haptic ? Want::Haptic : silent ? Want::Silent : Want::Plays;
+        const bool fine = got == c.want && (x.ok() || x.noPlay || haptic || silent) && (!c.never || x.bestDb < -60.0f) && (c.want != Want::Plays || x.audible());
+        std::printf("%-4s %-44s sounds %2d media %2d audible %-3s (bank %d, streamed %d, prefetched %d) gain %6.1f best %6.1f dB %s\n", fine ? "ok" : "FAIL", c.name, x.sounds, x.withMedia,
+                    x.audible() ? "yes" : "no", x.inBank, x.streamed, x.prefetched, x.gainDb, x.bestDb, x.why.c_str());
+        if (!x.unset.empty()) depends.push_back({c.name, x.unset});
         bad += !fine;
+    }
+    // What the host never sets and the loudest sound's chain depends on: the items most events share (the mix buses) once, then each event's own.
+    std::map<std::string, int> shared;
+    for (const auto& [name, list] : depends)
+        for (const std::string& d : list) ++shared[d];
+    std::printf("\nThe loudest sound's gain depends on what the host never sets (an RTPC left at its default, a state group left at None, a switch container's default). A default of -48 or -64\n"
+                "is a bus meter's parameter (the engine feeds it); the others are game parameters or states MSM2 sets (the take dev/rbaudio-1 sets none of the listed RTPCs but 37893e49, 8d793cd4).\n");
+    std::printf("  in at least 8 of the %zu events (the shared mix buses):\n", depends.size());
+    for (const auto& [d, n] : shared)
+        if (n >= 8) std::printf("      %s\n", d.c_str());
+    for (const auto& [name, list] : depends) {
+        std::printf("  %s\n", name.c_str());
+        for (const std::string& d : list)
+            if (shared[d] < 8) std::printf("      %s\n", d.c_str());
     }
     std::printf(bad ? "%d FAILED\n" : "all ok\n", bad);
     return bad != 0;

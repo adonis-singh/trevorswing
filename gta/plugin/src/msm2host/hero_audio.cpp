@@ -7,6 +7,7 @@
 #include <variant>
 
 #include "actor_events.h"
+#include "audio_globals.h"
 #include "msm2/math.h"
 #include "msm2/sound_event.h"
 
@@ -28,33 +29,6 @@ constexpr uint32_t kFootstepEvent = 0xf786c9b6, kHandplantEvent = 0xe944bdd7, kC
 constexpr uint32_t kDialogEvent = 0xb3badb74;
 constexpr uint32_t kOnLandEvent = 0x0b47a06a, kWingsuitStart = 0xe2d240ca, kWingsuitStop = 0x09e4ff0a;
 
-// MSM2's global audio state as its boot sets it (dev/claude_audio_global, from the main menu on): states that are
-// not None and the settings' game parameters.
-struct GlobalState {
-    uint32_t group, value;
-};
-const GlobalState kStates[] = {
-    {0x9cf8e770, WwiseId("Normal")},
-    {WwiseId("VoiceBoost"), WwiseId("VoiceBoost_Off")},
-    {WwiseId("Haptics_Setting"), WwiseId("Haptics_Setting_Experiential")},
-    {WwiseId("Frequency_Removal_Low_Cut_Setting"), WwiseId("Frequency_Removal_Low_Cut_Setting_Disabled")},
-    {WwiseId("Frequency_Removal_High_Cut_Setting"), WwiseId("Frequency_Removal_High_Cut_Setting_Disabled")},
-    {WwiseId("Controller_Speaker_Setting"), WwiseId("Controller_Speaker_Setting_Experiential")},
-    {WwiseId("Accessibility_Narration_ASL"), WwiseId("Narration_ASL_Off")},
-    {0xd65c5771, 0xe7115f43},
-    {0xc6946232, WwiseId("Notch_Frequency_Filter_Setting_Disabled")},
-    {0x708b5f31, WwiseId("SpiderPete")},
-    {WwiseId("LightingModeGame"), WwiseId("kDay")},
-};
-struct GlobalParameter {
-    const char* name;
-    float value;
-};
-const GlobalParameter kParameters[] = {
-    {"MasterVolume", 1}, {"MusicVolume", 1}, {"DialogueVolume", 1}, {"SFXVolume", 1}, {"UIVolume", 1},
-    {"HapticsIntensity", 10}, {"ControllerSpeakerVolume", 10}, {"VoiceBoost", 0}, {"ScreenReaderVolume", 0},
-    {"Descriptive_Audio_Volume_Value", 0}, {"TimeScaleGame", 1}, {"TimeScale", 1},
-};
 // The aux sends MSM2 gives the hero's objects outdoors, on the room object (the city's two reverbs, 0.5 each, on
 // every frame of dev/claude_audio_peter_zip_wings).
 const std::vector<std::pair<uint32_t, float>> kOutdoorAux = {{0xc4aa6cc5, 0.5f}, {0xbefa02c9, 0.5f}};
@@ -111,8 +85,8 @@ HeroAudio::HeroAudio(const std::string& msm2Dir, const std::string& tlsDllPath, 
     engine_.registerObject(kRoom, "<unnamed room> (Room Reverb)");
     engine_.defaultListeners({kListener});
     engine_.addMotionOutput(kMotionListener);
-    for (const GlobalState& s : kStates) engine_.setState(s.group, s.value);
-    for (const GlobalParameter& p : kParameters) engine_.rtpc(WwiseId(p.name), p.value, ~0ull);
+    for (const GlobalState& s : kGlobalStates) engine_.setState(s.group, s.value);
+    for (const GlobalParameter& p : kGlobalParameters) engine_.rtpc(WwiseId(p.name), p.value, ~0ull);
     for (uint32_t i = 0; i < HeroAudio::kProxies; ++i) {
         engine_.registerObject(kProxyBase + i, "Conduit Sound Proxy");
         engine_.auxSends(kProxyBase + i, kOutdoorAux, kRoom);
@@ -125,7 +99,7 @@ HeroAudio::HeroAudio(const std::string& msm2Dir, const std::string& tlsDllPath, 
         switches_[uint32_t(s.at("SwitchGroupId").number)] = uint32_t(s.at("SwitchId").number);
     switches_[WwiseId("SpiderHero_Vanity")] = WwiseId("DEFAULT");
     switches_[WwiseId("CHR_HASMASK_SWITCH")] = WwiseId("TRUE");
-    parameters_[WwiseId("CHR_HASMASK")] = 1;
+    parameters_[kHasMask] = 1;
     object(0);
     for (uint32_t e : conduits_->soundEvents()) engine_.loadBankOf(e);
 }
@@ -212,6 +186,7 @@ uint64_t HeroAudio::enemyObject(int ped, const Vec3& pos) {
     }
     e.pos = pos;
     e.used = now_;
+    engine_.rtpc(kInstigatorFocus, focus_.fast, obj);
     if (placed_) placeNow(obj, pos);
     return obj;
 }
@@ -221,7 +196,7 @@ uint64_t HeroAudio::enemyObject(int ped, const Vec3& pos) {
 // (ImpactConduitEvent, conduit.h); a tool outside the enum returns. The victim's Conduits answer it on its sound source.
 // The host's ped dies at the impact, so the victim's DeathEvent (DeathConduitEvent) is sent from here too.
 void HeroAudio::impactSound(const ImpactSound& s) {
-    if (s.comboDepthSet) engine_.rtpc(WwiseId("Hero_Combo_Depth"), s.comboDepth, ~0ull);
+    if (s.comboDepthSet) engine_.rtpc(kComboDepth, s.comboDepth, ~0ull);
     const uint64_t obj = enemyObject(s.victim, {s.pos[0], s.pos[1], s.pos[2]});
     ConduitEvent e;
     const char* level = nullptr;
@@ -370,8 +345,8 @@ void HeroAudio::traversalAudio() {
 void HeroAudio::movementParameters(const HeroAudioFrame& f) {
     // HeroCameraManager_BatchC 0x105a760: CameraHeight, the camera's height, on the hero's source and globally.
     const float camY = f.out.camera.r[3].y;
-    sourceParameter(WwiseId("CameraHeight"), camY);
-    engine_.rtpc(WwiseId("CameraHeight"), camY, ~0ull);
+    sourceParameter(kCameraHeight, camY);
+    engine_.rtpc(kCameraHeight, camY, ~0ull);
     // The hero mover manager's update 0x10bb960: HorizontalSpeed on the source and Speed3D globally, the mover's
     // horizontal / 3D displacement over the last min(+0xe84, 0.5) s divided by that time; both 0 and +0xe84 reset
     // when either speed passes 105 m/s (a warp). The window's average matches dev/claude_audio_peter_swing_launch
@@ -391,7 +366,7 @@ void HeroAudio::movementParameters(const HeroAudioFrame& f) {
     }
     const float nowSpeed = len(f.out.vel);
     if (std::max(s3, nowSpeed) > 105.0f) h = s3 = 0, speedWindow_ = 0, moverTrail_.assign(1, {float(now_), pos});
-    if (s3 != speed3d_) engine_.rtpc(WwiseId("Speed3D"), s3, ~0ull), speed3d_ = s3;
+    if (s3 != speed3d_) engine_.rtpc(kSpeed3D, s3, ~0ull), speed3d_ = s3;
     sourceParameter(WwiseId("HorizontalSpeed"), h);
 }
 
@@ -497,6 +472,8 @@ void HeroAudio::frame(const HeroAudioFrame& f) {
         parameters_.erase(p.id);
         for (const Locator& l : locators_) engine_.resetRtpc(p.id, l.obj);
     }
+    senseFocus(f.dt, focusWas_);  // the flag as the last frame left it: MSM2's ramp starts the frame after the warning's start (dev/rbaudio-1 3280 -> 3281)
+    focusWas_ = g_senseFocusOn;
     movementParameters(f);
     groundDistance(f);
     traversalAudio();
@@ -513,7 +490,20 @@ void HeroAudio::frame(const HeroAudioFrame& f) {
     engine_.render();
 }
 
+void HeroAudio::senseFocus(float dt, bool on) {
+    focus_.step(dt, on);
+    if (focus_.fast != sentFocus_.fast) {
+        engine_.rtpc(kGlobalFocus, focus_.fast, ~0ull);
+        for (uint32_t i = 0; i < kEnemies; ++i)
+            if (enemies_[i].used >= 0) engine_.rtpc(kInstigatorFocus, focus_.fast, kEnemyBase + i);
+    }
+    if (focus_.slow != sentFocus_.slow) engine_.rtpc(kGlobalFocusSlow, focus_.slow, ~0ull);
+    sentFocus_ = focus_;
+}
+
 void HeroAudio::idle() {
+    g_senseFocusOn = focusWas_ = false;
+    senseFocus(1.0f / 60, false);
     takeActorEvents();
     takeImpactSounds();
     takeEnemyClipSounds();

@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "actor_events.h"
+#include "sense_focus.h"
 #include "conduit.h"
 #include "msm2/animgraph.h"
 #include "msm2/pose.h"
@@ -92,6 +93,11 @@ private:
     uint32_t groundLocator_, groundParameter_;
     float groundRay_, groundSmoothing_, groundHit_, groundDistance_ = 0;  // last ray's distance, smoothed value
     void groundDistance(const HeroAudioFrame& f);
+    // HeroSpiderSenseManager 0x10f5d80 / ApplyAudioFocusRTPC 0x10f4aa0: two parameters ramp towards the audio focus (1 while a warning is up), the first on every
+    // attacker's object too (SpiderSenseAudioFocusTracker, InstigatorFocus).
+    void senseFocus(float dt, bool on);
+    bool focusWas_ = false;
+    SenseFocus focus_, sentFocus_;  // the ramps and the values last set
     // The GTA peds as MSM2's enemy (the unarmed Kraven hunter, enm_kraven_melee.actor): its Conduits and sound
     // source, one object per struck ped (activated with its ActivatedEvent; a pool of kEnemies, the oldest reused).
     std::unique_ptr<Conduits> enemyConduits_;

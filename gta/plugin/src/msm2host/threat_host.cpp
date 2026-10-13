@@ -2,6 +2,7 @@
 #include "threat_host.h"
 
 #include "actor_events.h"
+#include "sense_focus.h"
 
 #include <algorithm>
 #include <cmath>
@@ -129,10 +130,12 @@ struct HostThreats::SenseEnv final : st::SpiderSenseEnv {
         return true;
     }
     Vec3 HeadPosition() override { return head; }
-    bool AudioFocusOn() override { return false; }
-    void SetAudioFocusOn(bool) override {}
-    bool AudioFocusEnabled() override { return false; }
-    void AudioFocus() override {}
+    // The audio focus the warning starts and stops (spider_sense.cpp); HeroAudio ramps the focus parameters to it (hero_audio.cpp senseFocus). The component's
+    // vf6 is read as enabled: the take dev/rbaudio-1 has the focus parameters ramp at every warning.
+    bool AudioFocusOn() override { return g_senseFocusOn; }
+    void SetAudioFocusOn(bool on) override { g_senseFocusOn = on; }
+    bool AudioFocusEnabled() override { return true; }
+    void AudioFocus() override {}  // 0x10f5d80 with a zero step: the ramps move in HeroAudio::frame
     // !0x34711b0(hero id) (the hero is the local player) or the ability lock 0x3a.
     bool Suppressed() override;
     int32_t DebugDraw() override { return 0; }
