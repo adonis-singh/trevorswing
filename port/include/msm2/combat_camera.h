@@ -305,7 +305,7 @@ constexpr size_t kRuleFit = 0x1088,        // f32: the distance the first Defaul
                  kCloseMode = 0x1090,      // u8: a CloseModeRules rule applies
                  kCloseModeStart = 0x1098, // f64: the game clock when the close mode last began
                  kCloseModeEnd = 0x10a0;   // f64: and when it last ended
-                 // what the CloseMode condition 0x9962a0 leaves for the CloseMode action (0x9962a0 is not ported):
+                 // what the CloseMode condition 0x9962a0 (CloseModeHolds) leaves for the CloseMode action:
 constexpr size_t kCloseList = 0x10a8,      // 32 u32: the targets in the close region
                  kCloseCount = 0x1128,     // u32
                  kCloseDistance = 0x112c;  // f32: 1e30 at the condition's start; the CloseMode action scales by it
@@ -381,7 +381,8 @@ struct FitOut {
 // What the conditions and ScaleByEnemyCount read outside the mover. `target` is an index of the framing targets (+0x580).
 struct RuleFacts {
   virtual ~RuleFacts() = default;
-  // 0x993c20 (the shape set at the node's place, level, along the frame matrix's forward row) and 0x2af2560 (the target's place +0xc in it): not ported.
+  // 0x993c20 (the shape set at the node's place, level, along the frame matrix's forward row) and 0x2af2560 (the target's place +0xc in it):
+  // ShapeFacts has the port's.
   virtual bool InShape(const FitShape& shape, uint32_t target) = 0;
   // The framing target component (the handle at the target's +0): false without one; its +0x5d (bot type), +0x5e bit 0 (a shooter), 0x9876d0 (distance type).
   virtual bool Component(uint32_t target, uint8_t& botType, bool& shooter, uint32_t& distanceType) = 0;
@@ -391,9 +392,45 @@ struct RuleFacts {
   virtual bool RageMode() = 0;                                    // the node's actor has the component 0xb222270 with +0x90 bit 0
   virtual bool Grabbed() = 0;                                     // 0x16ed3a0(the node's actor's id, 0, 4, -1) is not null
   virtual uint32_t BaseContext() = 0;                             // the blender's (the mover's handle +0x1008) +0x70: the base context's name
-  // 0x9962a0(mover, condition, node, list): the CloseMode condition, not ported; it writes the mover's +0x10a8 .. +0x112f and may shorten the list.
+  // 0x9962a0(mover, condition, node, list): the CloseMode condition; it writes the mover's +0x10a8 .. +0x112f. ShapeFacts has the port's.
   virtual bool CloseMode(uint8_t* mover, const FitCondition& condition, uint32_t* list, int32_t& count) = 0;
 };
+// ---- the shapes (0x36b03d0, 0x993c20, 0x2af2560) and the CloseMode condition (0x9962a0) ---------------------------------------------------------
+// A runtime shape as 0x36b03d0 builds it from a TargetShape object (0x14 bytes: four floats and the type). Type 0 a sphere {radius}; 4 a sector
+// {radius, half angle in radians, height up, height down} (0x1853af36: the CloseMode condition builds its own); 6 a cylinder {radius, radius, height
+// up, height down}; -1 for a class 0x36b03d0 does not know. The types 2, 3 and 8 (three more TargetShape classes) are NOT ported: no shape here has them.
+struct Shape {
+  float v[4] = {};
+  int32_t type = -1;
+};
+// 0x2af2560(shape, matrix, point): 0x2af2570 with a tolerance of 0.0001. The matrix's rows are right, up, forward, place. A sphere: the point within
+// radius + tolerance of the place. A sector: the point in the matrix's own axes (Mat3 inverse) between the heights, within the radius on the
+// level and less than the half angle from forward. A cylinder: InverseAffine of the matrix moved to the heights' middle; the tolerance rounds the
+// rim. Another type: false.
+bool ShapeHolds(const Shape& shape, const Mat4& matrix, const Vec3& point);
+// 0x993c20(mover, shape out, matrix out, ZoomToFitShape, node): the runtime shape (a sphere or a cylinder; another class gives type -1) and its frame:
+// at the node's place (its vf10) raised by ShapeHeightOffset, up +Y, along the frame matrix's forward row (+0x1038), then moved along its own forward
+// row by ShapeForwardOffsetXZ (when that is not 0).
+Shape FitShapeAt(const uint8_t* mover, const FitShape& shape, const Vec3& place, Mat4& frame);
+// RuleFacts with the shape test and the CloseMode condition by the port. What is left to the host: the node's place, the game clock and the framing
+// target components' stamps (and the facts of RuleFacts that are not overridden here).
+struct ShapeFacts : RuleFacts {
+  const uint8_t* mover = nullptr;  // the mover the rules run on
+  Vec3 place{};                    // the node's vf10
+  double now = 0;                  // the game clock 0xc10e6e0
+  // The framing target component (the handle at the target's +0) exists; its +0x48 (the clock when it was last the main target or seen).
+  virtual bool Stamp(uint32_t target, double& stamp) = 0;
+  bool InShape(const FitShape& shape, uint32_t target) override;
+  bool CloseMode(uint8_t* mover, const FitCondition& condition, uint32_t* list, int32_t& count) override;
+};
+// 0x9962a0(mover, condition, node, list), the CloseMode condition. A level frame 3 m behind the node's place along the frame matrix's forward row;
+// a listed target (one whose component's stamp is more than 0.1 s old is passed over) is close when it is in the start sector (MaxCloseDistanceToStart,
+// 0.610865 rad, the close heights) and not within 2.65 m of the apex, or in the end sector (MaxCloseDistanceToEnd, 0.663225 rad) and not within 1.5 m.
+// A close target goes to the list +0x10a8 (count +0x1128; more than MaxCloseEnemies, when that is above 0, ends it with no); a target that is not
+// close but in the danger cylinder at the node's place ends it with no. It holds with a target in the start sector (while the close mode's byte
+// +0x1090 is set: with any close target) and, under RequireAttackToStart while the byte is clear, the main target (+0xcc8) among the close ones;
+// then +0x112c is the nearest close target's distance to the node. Before: +0x112c = 1e30, +0x1128 = 0. The list is not changed.
+bool CloseModeHolds(uint8_t* mover, const FitCondition& condition, const uint32_t* list, int32_t count, const Vec3& place, double now, ShapeFacts& facts);
 // 0x994d50(mover, condition): the shape a condition of this class has, for ScaleByEnemyCount's UseShapeFromCondition.
 const FitShape* ConditionShape(const FitCondition& condition);
 // 0x996760(mover, rule, node): every condition of the rule holds (0x995bf0 each, in order, none asked after the first that fails). A condition gets

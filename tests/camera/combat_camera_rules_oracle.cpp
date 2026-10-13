@@ -1,11 +1,16 @@
-// Oracle for the zoom-to-fit rules of Camera2::CombatCameraMover (port/camera/combat_camera.cpp: RuleApplies, RuleAct, ConditionShape): the exe's
-// 0x996760 (a rule's conditions, each through 0x995bf0) and 0x993500 (its action, with 0x994d50) run on rule, condition and action objects built
-// here, against the port on the same rule as msm2::combatcam::FitRule. The objects' vf1 (the class's name hash) is a function of this file; the
-// arrays' getters 0x1ec60e0 / 0x1ec6220 / 0x3098730 and the distance type's getter 0x9876d0 are the exe's own.
-// Stubs, each answering from the case and logging its call (what the port asks of msm2::combatcam::RuleFacts in the same order): the shape's
-// setting 0x993c20 and its test 0x2af2570 (not ported), the handle lookups 0x29bd7b0 / 0x28a8970, the component lookups 0x29bd860 / 0x29bea20,
-// 0xf6cb90 (ranged bias), 0x9918b0 (aerial move), 0x16ed3a0 (grabbed) and the CloseMode condition 0x9962a0 (not ported: the stub shortens the
-// list and writes the mover's close words as the case says). ScaleByEnemyDistance (0x8bf90039) is not ported and not among the cases.
+// Oracle for the zoom-to-fit rules of Camera2::CombatCameraMover (port/camera/combat_camera.cpp: RuleApplies, RuleAct, ConditionShape, ShapeHolds,
+// FitShapeAt, CloseModeHolds).
+// First, with their callees real (ShapeCases): the shape test 0x2af2560 (0x2af2570: a sphere, a sector, a cylinder, a type past the table; the types
+// 1, 2, 3, 5, 7, 8 are not ported and not among the cases), the shape's frame 0x993c20 (0x36b03d0, 0x311dec0) and the CloseMode condition 0x9962a0
+// (0x311dad0, 0x2af2560, 0x3117860) on a condition object, a node (its vf10 gives the place) and targets built here; only the handle lookup
+// 0x29bd7b0 (a target's framing target component, for its stamp) is a stub.
+// Then the exe's 0x996760 (a rule's conditions, each through 0x995bf0) and 0x993500 (its action, with 0x994d50) run on rule, condition and action
+// objects built here, against the port on the same rule as msm2::combatcam::FitRule. The objects' vf1 (the class's name hash) is a function of this
+// file; the arrays' getters 0x1ec60e0 / 0x1ec6220 / 0x3098730 and the distance type's getter 0x9876d0 are the exe's own.
+// Stubs there, each answering from the case and logging its call (what the port asks of msm2::combatcam::RuleFacts in the same order): the shape's
+// setting 0x993c20 and its test 0x2af2570 (the test must get the matrix the setting filled), the handle lookups 0x29bd7b0 / 0x28a8970, the component
+// lookups 0x29bd860 / 0x29bea20, 0xf6cb90 (ranged bias), 0x9918b0 (aerial move), 0x16ed3a0 (grabbed) and the CloseMode condition 0x9962a0 (the stub
+// shortens the list and writes the mover's close words as the case says). ScaleByEnemyDistance (0x8bf90039) is not ported and not among the cases.
 // Not among the cases: more than 32 targets (the exe's index list is 32 words on its stack and the fill runs over its count).
 //   combat_camera_rules_oracle [recordings dir] [test set] [cases]
 #include <cmath>
@@ -61,13 +66,16 @@ MSABI uint32_t s_kind(const uint8_t* self) {
   if (self != g_action) ERR;
   return g_kind[kConds];
 }
-MSABI void s_shape(uint8_t* mover, uint8_t* out, uint8_t*, uint8_t* shape, uint8_t* node) {  // 0x993c20: the shape's owner is left in its first word
+const uint8_t* g_shapeFrame;  // the matrix 0x993c20 was given to fill: the one the shape's tests must get
+MSABI void s_shape(uint8_t* mover, uint8_t* out, uint8_t* frame, uint8_t* shape, uint8_t* node) {  // 0x993c20: the shape's owner is left in its first word
   const int owner = ShapeOwner(shape);
   if (mover != g_mover[0] || owner < 0 || node != g_node) ERR;
   put<int32_t>(out, 0, owner);
+  g_shapeFrame = frame;
 }
-MSABI uint8_t s_inShape(const uint8_t* shape, const uint8_t*, const uint8_t* point) {  // 0x2af2570 behind 0x2af2560
+MSABI uint8_t s_inShape(const uint8_t* shape, const uint8_t* frame, const uint8_t* point) {  // 0x2af2570 behind 0x2af2560
   const int owner = get<int32_t>(shape, 0), t = TargetOf(point, 0xc);
+  if (frame != g_shapeFrame) ERR;
   if (owner < 0 || owner > kConds || t < 0) return ERR, 0;
   g_log[0].push_back({kLShape, uint32_t(owner), uint32_t(t)});
   return Z.inShape[owner][t];
@@ -162,6 +170,242 @@ struct PortFacts final : RuleFacts {
   bool CloseMode(uint8_t* mover, const FitCondition&, uint32_t* list, int32_t& count) override { return CloseStep(1, mover, list, count) != 0; }
 };
 
+
+// ---- the shape test, the shape's frame and the CloseMode condition against the exe's own, their callees real ----------------------------------
+// 0x2af2560 (a sphere, a sector, a cylinder; a type past the table), 0x993c20 with 0x36b03d0 and 0x311dec0, and 0x9962a0 with 0x311dad0, 0x2af2560
+// and 0x3117860. Only the node's vf10 (its place) and the handle lookup 0x29bd7b0 (a target's framing target component) are this file's.
+msm2::Vec3 g_place;
+uint64_t g_nodeVtable[16];
+MSABI float* s_place(const uint8_t* node, float* out) {  // the node's vf10
+  if (node != g_node) ERR;
+  std::memcpy(out, &g_place, 12);
+  return out;
+}
+struct CloseFacts final : ShapeFacts {
+  bool Stamp(uint32_t t, double& stamp) override {
+    g_log[1].push_back({kLComp, t, 0});
+    if (!Z.comp[t]) return false;
+    stamp = get<double>(g_comp[t], 0x48);
+    return true;
+  }
+  bool Component(uint32_t, uint8_t&, bool&, uint32_t&) override { return false; }
+  bool RangedBias(uint32_t, uint32_t) override { return false; }
+  bool SymbioteShade(uint32_t) override { return false; }
+  bool AerialMove(uint32_t) override { return false; }
+  bool RageMode() override { return false; }
+  bool Grabbed() override { return false; }
+  uint32_t BaseContext() override { return 0; }
+};
+
+void ShapeCases(ts::Oracle& o, ts::Checker& k, int n) {
+  using msm2::Mat4;
+  using msm2::Vec3;
+  Rng r(72);
+  const auto& e = o.exe;
+  for (int j = 0; j < 16; j++) e.ref<float>(0xa019980 + 4 * j) = (j % 5 == 0) ? 1.0f : 0.0f;  // the engine's identity matrix, filled in at boot
+  double& clock = e.ref<double>(0xc10e6e0);
+  const auto oHolds = o.fn<MSABI uint8_t (*)(const void*, const void*, const void*)>(0x2af2560);
+  const auto oShape = o.fn<MSABI void (*)(void*, void*, void*, void*, void*)>(0x993c20);
+  const auto oClose = o.fn<MSABI uint8_t (*)(void*, void*, void*, void*)>(0x9962a0);
+  for (auto& slot : g_nodeVtable) slot = reinterpret_cast<uint64_t>(&s_place);
+  put<uint64_t>(g_node, 0, reinterpret_cast<uint64_t>(g_nodeVtable));
+  const float eps = __builtin_bit_cast(float, 0x38d1b717u);
+  const auto unit = [&](bool level) {
+    const float yaw = r.uni(-3.1415927f, 3.1415927f), pitch = level ? 0.0f : r.uni(-1.5f, 1.5f);
+    return Vec3{std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)};
+  };
+  const auto near = [&](float x) { return r.chance(50) ? x : __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, x) + uint32_t(int32_t(r.next() % 5) - 2)); };  // x, or a few ulps off
+  // (1) 0x2af2560.
+  int held[4] = {}, made[4] = {}, edges = 0;
+  for (int i = 0; i < n; ++i) {
+    Shape s;
+    const int which = r.chance(4) ? 3 : int(r.next() % 3);
+    s.type = which == 0 ? 0 : which == 1 ? 4 : which == 2 ? 6 : r.chance(50) ? -1 : int32_t(9 + r.next() % 100);
+    const bool edge = r.chance(20), simple = edge || r.chance(15);
+    Mat4 m{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+    if (!simple) {
+      m = msm2::BasisFromDirPos({r.uni(-50.0f, 50.0f), r.uni(-50.0f, 50.0f), r.uni(-50.0f, 50.0f)}, unit(r.chance(60)), {0.0f, 1.0f, 0.0f});
+      if (r.chance(25))
+        for (auto& row : m.r) {
+          const float by = r.uni(0.3f, 3.0f);
+          if (&row != &m.r[3]) row.x *= by, row.y *= by, row.z *= by;
+        }
+      if (r.chance(6)) reinterpret_cast<float*>(&m)[r.next() % 16] = r.f(3.0f);
+      if (r.chance(3)) m.r[r.next() % 3] = {0, 0, 0, 0};
+    } else if (!edge && r.chance(50)) {
+      m.r[3] = {float(int(r.next() % 9) - 4), float(int(r.next() % 9) - 4), float(int(r.next() % 9) - 4), 1.0f};
+    }
+    const auto v = [&](float lo, float hi) { return r.chance(6) ? r.f(hi) : r.uni(lo, hi); };
+    s.v[0] = v(0.0f, 6.0f), s.v[1] = which == 1 ? v(0.1f, 1.6f) : v(0.0f, 6.0f), s.v[2] = v(0.0f, 4.0f), s.v[3] = v(-4.0f, 0.5f);
+    Vec3 local{};  // the point in the frame's axes
+    if (which == 0 || which == 3) {
+      const Vec3 d = unit(false);
+      const float far = r.chance(40) ? near(s.v[0] + eps) : r.uni(0.0f, 2.0f * std::fabs(s.v[0]) + 0.1f);
+      local = {d.x * far, d.y * far, d.z * far};
+      if (edge) local = {float(msm2::sf(eps) + s.v[0]), 0.0f, 0.0f}, ++edges;
+    } else if (which == 1) {
+      const float a = r.chance(30) ? near(s.v[1]) * (r.chance(50) ? 1.0f : -1.0f) : r.uni(-1.5f, 1.5f) * s.v[1], far = r.chance(30) ? near(s.v[0]) : r.uni(0.0f, 1.3f * std::fabs(s.v[0]) + 0.1f);
+      local = {far * std::sin(a), r.chance(30) ? near(r.chance(50) ? s.v[2] : s.v[3]) : r.uni(s.v[3] - 0.5f, s.v[2] + 0.5f), far * std::cos(a)};
+      if (edge) {
+        ++edges;
+        switch (r.next() % 4) {
+          case 0: local = {0.0f, s.v[2], r.uni(0.0f, 1.0f) * s.v[0]}; break;                      // at the height up
+          case 1: local = {0.0f, s.v[3], r.uni(0.0f, 1.0f) * s.v[0]}; break;                      // at the height down
+          case 2: local = {0.0f, r.uni(s.v[3], s.v[2]), s.v[0]}; break;                           // at the radius
+          default: local.y = r.uni(s.v[3], s.v[2]), s.v[0] = 100.0f, s.v[1] = msm2::fabs_bits(msm2::Atan2(local.x, local.z)); break;  // at the half angle
+        }
+      }
+    } else {
+      const Vec3 d = unit(true);
+      const float far = r.chance(40) ? s.v[0] + r.uni(-3.0f, 3.0f) * eps : r.uni(0.0f, 1.3f * std::fabs(s.v[0]) + 0.1f);
+      local = {d.x * far, r.chance(40) ? (r.chance(50) ? s.v[2] : s.v[3]) + r.uni(-3.0f, 3.0f) * eps : r.uni(s.v[3] - 0.5f, s.v[2] + 0.5f), d.z * far};
+      if (edge) {
+        ++edges;
+        const float tolerance = msm2::Len(Vec3{eps, 0.0f, 0.0f});
+        s.v[2] = s.v[3] = 0.0f;
+        local = r.chance(50) ? Vec3{r.uni(0.0f, 0.9f) * s.v[0], r.chance(50) ? tolerance : -tolerance, 0.0f} : Vec3{s.v[0], tolerance, 0.0f};  // at the tolerance over the height; and on the rim
+      }
+    }
+    const Vec3 p = edge ? local : Vec3{m.r[3].x + local.x * m.r[0].x + local.y * m.r[1].x + local.z * m.r[2].x, m.r[3].y + local.x * m.r[0].y + local.y * m.r[1].y + local.z * m.r[2].y, m.r[3].z + local.x * m.r[0].z + local.y * m.r[1].z + local.z * m.r[2].z};
+    const uint8_t want = oHolds(&s, &m, &p);
+    const bool got = ShapeHolds(s, m, p);
+    made[which]++, held[which] += want != 0;
+    k.eq_u32(got, want, which == 0 ? "0x2af2560 sphere" : which == 1 ? "0x2af2560 sector" : which == 2 ? "0x2af2560 cylinder" : "0x2af2560 another type", uint64_t(i));
+  }
+  std::fprintf(stderr, "0x2af2560: %d cases, %d at a threshold; inside: a sphere %d of %d, a sector %d of %d, a cylinder %d of %d, a type past the table %d of %d\n", n, edges, held[0], made[0], held[1], made[1], held[2], made[2], held[3], made[3]);
+  // (2) 0x993c20.
+  alignas(16) static uint8_t zshape[0x28], tshape[0x30], tclass[0x10];
+  int moved = 0, kinds[4] = {};
+  for (int i = 0; i < n / 4; ++i) {
+    uint8_t* m = g_mover[0];
+    for (size_t at = 0x1000; at < 0x1080; at += 8) put<uint64_t>(m, at, r.next());
+    const Vec3 forward = r.chance(8) ? Vec3{0.0f, r.chance(50) ? 1.0f : -1.0f, 0.0f} : r.chance(6) ? Vec3{r.f(1.0f), r.f(1.0f), r.f(1.0f)} : unit(r.chance(50));
+    std::memcpy(m + kFrameMatrix + 0x20, &forward, 12);
+    g_place = {r.uni(-100.0f, 100.0f), r.uni(-100.0f, 100.0f), r.uni(-100.0f, 100.0f)};
+    FitShape f;
+    const int which = int(r.next() % 10);
+    f.kind = which < 4 ? 0x8d3ae645u : which < 8 ? 0xcea9a73au : which == 8 ? 0x12345678u : 0u;
+    kinds[which < 4 ? 0 : which < 8 ? 1 : which == 8 ? 2 : 3]++;
+    f.radius = r.chance(10) ? r.f(5.0f) : r.uni(0.0f, 20.0f), f.heightUp = r.chance(10) ? r.f(5.0f) : r.uni(0.0f, 5.0f), f.heightDown = r.chance(10) ? r.f(5.0f) : r.uni(-5.0f, 5.0f);
+    f.heightOffset = r.chance(30) ? 0.0f : r.chance(10) ? r.f(3.0f) : r.uni(-3.0f, 3.0f), f.forwardOffset = r.chance(35) ? 0.0f : r.chance(15) ? r.f(3.0f) : r.uni(-6.0f, 6.0f);
+    for (size_t at = 0; at < sizeof tshape; at += 8) put<uint64_t>(tshape, at, r.next());
+    put<float>(tshape, 0x20, f.radius), put<float>(tshape, 0x24, f.heightUp), put<float>(tshape, 0x28, f.heightDown);
+    put<uint64_t>(zshape, 8, reinterpret_cast<uint64_t>(tshape)), put<uint64_t>(zshape, 0x10, which == 9 ? 0 : reinterpret_cast<uint64_t>(tclass));
+    put<uint32_t>(tclass, 8, f.kind), put<float>(zshape, 0x18, f.heightOffset), put<float>(zshape, 0x1c, f.forwardOffset);
+    alignas(16) uint8_t shapeWant[0x18] = {};
+    Mat4 frameWant{}, frameGot{};
+    oShape(m, shapeWant, &frameWant, zshape, g_node);
+    const Shape got = FitShapeAt(m, f, g_place, frameGot);
+    moved += std::memcmp(&frameGot.r[3], &g_place, 12) != 0;
+    k.eq_u32(uint32_t(got.type), get<uint32_t>(shapeWant, 0x10), "0x993c20 shape type", uint64_t(i));
+    if (got.type >= 0) k.eq_bytes({reinterpret_cast<const uint8_t*>(got.v), got.type == 0 ? 4u : 16u}, {shapeWant, got.type == 0 ? 4u : 16u}, "0x993c20 shape", uint64_t(i));
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&frameGot), 0x40}, {reinterpret_cast<const uint8_t*>(&frameWant), 0x40}, "0x993c20 frame", uint64_t(i));
+  }
+  std::fprintf(stderr, "0x993c20: %d cases (a sphere %d, a cylinder %d, an unknown class %d, none %d); the frame's place not the node's on %d\n", n / 4, kinds[0], kinds[1], kinds[2], kinds[3], moved);
+  // (3) 0x9962a0.
+  int yes = 0, withClose = 0, capped = 0, exact = 0, stale = 0, modeOn = 0, yesOn = 0, attackNo = 0;
+  for (int i = 0; i < n; ++i) {
+    uint8_t* m = g_mover[0];
+    for (size_t at = 0; at < kMoverSize; at += 8) put<uint64_t>(m, at, r.next());
+    uint8_t* c = g_cond[0];
+    for (size_t at = 0; at < 0x60; at += 8) put<uint64_t>(c, at, r.next());
+    for (auto& l : g_log) l.clear();
+    const bool edge = r.chance(15), benign = r.chance(50);
+    FitCondition pc;
+    pc.kind = kCondCloseMode;
+    const auto v = [&](float lo, float hi) { return r.chance(4) ? r.f(hi) : r.uni(lo, hi); };
+    pc.close[0] = v(2.5f, 9.0f), pc.close[1] = r.chance(4) ? r.f(9.0f) : pc.close[0] + r.uni(0.0f, 3.0f), pc.close[2] = v(0.5f, 4.0f), pc.close[3] = v(-4.0f, 4.0f);
+    pc.close[4] = v(0.0f, 6.0f), pc.close[5] = v(0.0f, 4.0f), pc.close[6] = v(-4.0f, 4.0f);
+    if (benign) pc.close[4] = r.uni(0.0f, 0.3f);
+    pc.requireAttack = (c[0x10] = uint8_t(r.chance(50) ? 0 : r.chance(85) ? 1 : r.next())) != 0;
+    pc.maxCloseEnemies = benign && r.chance(80) ? int32_t(r.next() % 2) - 1 : r.chance(10) ? int32_t(r.next()) : int32_t(r.next() % 8) - 1;
+    put<int32_t>(c, 0x14, pc.maxCloseEnemies);
+    for (int q = 0; q < 7; q++) put<float>(c, 0x18 + 4 * size_t(q), pc.close[q]);
+    m[kCloseMode] = uint8_t(r.chance(50) ? 0 : r.chance(85) ? 1 : r.next());
+    // The frame matrix's forward row and the node's place.
+    Vec3 forward = unit(r.chance(70));
+    if (r.chance(20)) forward = forward * r.uni(0.1f, 10.0f);
+    if (r.chance(3)) forward = {0.0f, r.chance(50) ? 1.0f : 0.0f, 0.0f};
+    if (r.chance(4)) forward = {r.f(1.0f), r.f(1.0f), r.f(1.0f)};
+    g_place = {r.uni(-50.0f, 50.0f), r.uni(-50.0f, 50.0f), r.uni(-50.0f, 50.0f)};
+    if (edge) {  // along an axis from the origin: the sectors' apex is the origin and their axes the world's
+      const int axis = int(r.next() % 3);
+      forward = axis == 0 ? Vec3{0, 0, 1} : axis == 1 ? Vec3{1, 0, 0} : Vec3{0, 0, -1};
+      g_place = forward * 3.0f;
+    }
+    std::memcpy(m + kFrameMatrix + 0x20, &forward, 12);
+    const float flat = std::sqrt(forward.x * forward.x + forward.z * forward.z);
+    const Vec3 along = flat > 0.0f ? Vec3{forward.x / flat, 0.0f, forward.z / flat} : Vec3{0, 0, 1}, side{along.z, 0.0f, -along.x};
+    const Vec3 apex{g_place.x - 3.0f * along.x, g_place.y, g_place.z - 3.0f * along.z};
+    const float down = -std::fabs(pc.close[3]);
+    // The targets.
+    const double now = r.uni(10.0f, 5000.0f);
+    const bool exactAge = r.chance(10);
+    clock = exactAge ? double(int(now)) + double(0.1f) : now;
+    exact += exactAge;
+    for (uint32_t t = 0; t < 32; t++) {
+      const size_t at = kTargets + 0x24 * size_t(t);
+      Vec3 p;
+      const int kind = benign ? int(r.next() % 55) : int(r.next() % 100);
+      float far = r.uni(2.65f, pc.close[0]), a = r.uni(-0.6f, 0.6f), h = r.uni(down, pc.close[2]);
+      if (kind >= 35 && kind < 45) far = r.uni(0.0f, 2.65f);
+      if (kind >= 45 && kind < 55) (r.chance(50) ? far = r.uni(pc.close[0], pc.close[1]) : a = r.uni(0.611f, 0.663f) * (r.chance(50) ? 1.0f : -1.0f));
+      if (kind >= 55 && kind < 67) {
+        const float radii[] = {2.65f, 1.5f, pc.close[0], pc.close[1]}, angles[] = {0.610865f, 0.663225f}, heights[] = {down, pc.close[2]};
+        switch (r.next() % 3) {
+          case 0: far = radii[r.next() % 4] + r.uni(-1.0e-5f, 1.0e-5f); break;
+          case 1: a = (angles[r.next() % 2] + r.uni(-1.0e-5f, 1.0e-5f)) * (r.chance(50) ? 1.0f : -1.0f); break;
+          default: h = heights[r.next() % 2] + r.uni(-1.0e-5f, 1.0e-5f); break;
+        }
+      }
+      p = {apex.x + along.x * far * std::cos(a) + side.x * far * std::sin(a), apex.y + h, apex.z + along.z * far * std::cos(a) + side.z * far * std::sin(a)};
+      if (kind >= 67 && kind < 80) {  // round the node: the danger cylinder
+        const Vec3 d = unit(true);
+        const float out = r.uni(0.0f, 1.3f) * pc.close[4];
+        p = {g_place.x + d.x * out, g_place.y + r.uni(-1.2f, 1.2f) * (r.chance(50) ? pc.close[5] : pc.close[6]), g_place.z + d.z * out};
+      }
+      if (kind >= 80 && kind < 96) p = {g_place.x + r.uni(-30.0f, 30.0f), g_place.y + r.uni(-10.0f, 10.0f), g_place.z + r.uni(-30.0f, 30.0f)};
+      if (kind >= 96) p = {r.f(10.0f), r.f(10.0f), r.f(10.0f)};
+      if (edge && r.chance(60)) {  // exactly on a sector's bound, in the sectors' own axes
+        const float radii[] = {2.65f, 1.5f, pc.close[0], pc.close[1], 3.0f}, heights[] = {down, pc.close[2], 0.0f};
+        const float z = radii[r.next() % 5], y = heights[r.next() % 3];
+        p = forward.z != 0.0f ? Vec3{0.0f, y, z * forward.z} : Vec3{z, y, 0.0f};
+      }
+      std::memcpy(m + at + 0xc, &p, 12);
+      Z.comp[t] = r.chance(85);
+      const double age = r.chance(70) ? r.uni(0.0f, 0.1f) : r.uni(0.0f, 0.3f);
+      put<double>(g_comp[t], 0x48, exactAge && r.chance(60) ? double(int(now)) + (r.chance(30) ? 1.0e-9 : 0.0) : clock - age);
+      if (r.chance(20)) put<uint32_t>(m, at + 8, uint32_t(r.next() % 4));
+    }
+    alignas(16) uint32_t list[2][33];
+    const int32_t count = r.chance(3) ? -int32_t(r.next() % 3) : r.chance(25) ? int32_t(r.next() % 4) : int32_t(r.next() % 33);
+    for (int q = 0; q < 32; q++) list[0][q] = uint32_t(r.next() % 32);
+    if (r.chance(85))  // no target twice
+      for (int q = 0; q < 32; q++) list[0][q] = uint32_t(q);
+    for (int q = 31; q > 0; q--) std::swap(list[0][q], list[0][r.next() % uint64_t(q + 1)]);
+    list[0][32] = uint32_t(count);
+    std::memcpy(list[1], list[0], sizeof list[0]);
+    put<uint32_t>(m, kTargetActor, count > 0 && r.chance(60) ? get<uint32_t>(m, kTargets + 0x24 * size_t(list[0][r.next() % uint64_t(count)]) + 8) : uint32_t(r.next() % 4));
+    std::memcpy(g_mover[1], m, kMoverSize);
+    const uint8_t want = oClose(m, c, g_node, list[0]);
+    CloseFacts facts;
+    facts.mover = g_mover[1], facts.place = g_place, facts.now = clock;
+    const bool got = CloseModeHolds(g_mover[1], pc, list[1], count, g_place, clock, facts);
+    yes += want != 0, withClose += get<uint32_t>(m, kCloseCount) != 0, capped += pc.maxCloseEnemies > 0 && get<int32_t>(m, kCloseCount) > pc.maxCloseEnemies;
+    modeOn += m[kCloseMode] != 0, yesOn += want && m[kCloseMode], attackNo += !want && pc.requireAttack && !m[kCloseMode] && get<uint32_t>(m, kCloseCount) != 0;
+    stale += int(g_log[0].size());
+    k.eq_u32(got, want, "0x9962a0 answer", uint64_t(i));
+    k.eq_bytes({g_mover[1], kMoverSize}, {m, kMoverSize}, "0x9962a0 mover", uint64_t(i));
+    k.eq_u32(std::memcmp(list[0], list[1], sizeof list[0]) == 0, 1, "0x9962a0 list kept", uint64_t(i));
+    k.eq_u32(g_log[0] == g_log[1], 1, "0x9962a0 component lookups", uint64_t(i));
+    if (g_err) std::fprintf(stderr, "close case %d: stub check at line %d\n", i, g_errLine);
+    k.eq_u32(uint32_t(g_err), 0, "stub argument checks", uint64_t(i));
+    g_err = 0;
+  }
+  std::fprintf(stderr, "0x9962a0: %d cases, yes in %d (with the close mode's byte set %d of %d); a close target listed in %d, more than MaxCloseEnemies in %d, no with close targets under RequireAttackToStart %d; the clock exactly 0.1 s past stamps in %d; %d component lookups\n",
+               n, yes, yesOn, modeOn, withClose, capped, attackNo, exact, stale);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -173,9 +417,10 @@ int main(int argc, char** argv) {
   Rng r(71);
   const auto& e = o.exe;
   g_base = e.base;
+  e.patch_jump(0x29bd7b0, (const void*)&s_resolve);
+  ShapeCases(o, k, n);  // before the shape functions and 0x9962a0 become stubs
   e.patch_jump(0x993c20, (const void*)&s_shape);
   e.patch_jump(0x2af2570, (const void*)&s_inShape);
-  e.patch_jump(0x29bd7b0, (const void*)&s_resolve);
   e.patch_jump(0xf6cb90, (const void*)&s_rangedBias);
   e.patch_jump(0x28a8970, (const void*)&s_actorOf);
   e.patch_jump(0x29bd860, (const void*)&s_look80);

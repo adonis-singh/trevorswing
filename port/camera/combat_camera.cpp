@@ -7,6 +7,7 @@
 
 #include "msm2/camera.h"
 #include "msm2/hit_effects.h"
+#include "msm2/launch_wall.h"
 #include "msm2/math.h"
 
 namespace msm2::combatcam {
@@ -435,6 +436,110 @@ void FramePoints(uint8_t* m, const PointsIn& in) {
   const bool single = 4.0f > rd<float>(m, kDistance) || !in.stateComponent;  // .rdata 0x52f959c
   wr<int32_t>(m, kFramePointCount, 0);
   FramePointsOf(m, in.position, 1.0f, single, in);
+}
+
+bool ShapeHolds(const Shape& s, const Mat4& m, const Vec3& p) {
+  switch (s.type) {
+    case 0: {  // 0x2af2606
+      const sf dx = sf(m.r[3].x) - p.x, dy = sf(m.r[3].y) - p.y, dz = sf(m.r[3].z) - p.z;
+      const sf reach = sf(kEps) + s.v[0];
+      return reach * reach >= (dy * dy + dx * dx) + dz * dz;  // vcomiss / setae
+    }
+    case 4: {  // 0x2af2886, the branch of a tolerance not above 0.0002 (0x2af2abd)
+      const Mat3 i = Inverse(Mat3{{{m.r[0].x, m.r[0].y, m.r[0].z}, {m.r[1].x, m.r[1].y, m.r[1].z}, {m.r[2].x, m.r[2].y, m.r[2].z}}});
+      const sf dx = sf(p.x) - m.r[3].x, dy = sf(p.y) - m.r[3].y, dz = sf(p.z) - m.r[3].z;
+      const sf x = (sf(i.r[1].x) * dy + sf(i.r[0].x) * dx) + sf(i.r[2].x) * dz;
+      const sf y = (sf(i.r[1].y) * dy + sf(i.r[0].y) * dx) + dz * i.r[2].y;
+      const sf z = (dy * i.r[1].z + dx * i.r[0].z) + dz * i.r[2].z;
+      if (y > s.v[2] || !(y >= s.v[3])) return false;       // ja; jb: a NaN height is outside
+      if (z * z + x * x > sf(s.v[0]) * s.v[0]) return false;  // ja
+      return !(fabs_bits(Atan2(float(x), float(z))) >= s.v[1]);  // vcomiss / setb: a NaN angle is inside
+    }
+    case 6: {  // 0x2af2b84
+      const sf half = fabs_bits(sf(s.v[2]) - s.v[3]) * 0.5f, mid = (sf(s.v[2]) + s.v[3]) * 0.5f;
+      Mat4 c = m;
+      c.r[3] = {float(mid * m.r[1].x + m.r[3].x), float(mid * m.r[1].y + m.r[3].y), float(mid * m.r[1].z + m.r[3].z), 1.0f};
+      const Mat4 i = InverseAffine(c);
+      const sf x = (sf(p.y) * i.r[1].x + sf(p.x) * i.r[0].x) + (sf(p.z) * i.r[2].x + i.r[3].x);
+      const sf z = (sf(p.y) * i.r[1].z + sf(p.x) * i.r[0].z) + (sf(p.z) * i.r[2].z + i.r[3].z);
+      const sf tolerance = Len(Vec3{float(sf(kEps) * i.r[0].x), float(sf(kEps) * i.r[0].y), float(sf(kEps) * i.r[0].z)});  // the tolerance in the shape's own scale
+      const sf y = fabs_bits((sf(p.y) * i.r[1].y + sf(p.x) * i.r[0].y) + (sf(p.z) * i.r[2].y + i.r[3].y));
+      const sf over = y > half ? y - half : sf(0.0f);  // vcomiss / jbe
+      if (over > tolerance) return false;
+      const sf reach = sqrt_ss(fmax_sse(tolerance * tolerance - over * over, sf(0.0f))) + s.v[0];
+      return !(x * x + z * z > reach * reach);  // ja: a NaN is inside
+    }
+    default:  // the types 1, 2, 3, 5, 7, 8 are not ported; above 8 the exe answers no
+      return false;
+  }
+}
+
+Shape FitShapeAt(const uint8_t* m, const FitShape& f, const Vec3& place, Mat4& frame) {
+  Shape s;
+  if (f.kind == 0x8d3ae645u) s.type = 0, s.v[0] = f.radius;                                                                // TargetShapeSphere
+  if (f.kind == 0xcea9a73au) s.type = 6, s.v[0] = s.v[1] = f.radius, s.v[2] = f.heightUp, s.v[3] = f.heightDown;           // TargetShapeCylinder
+  frame = launch::BasisFromUpRef({place.x, float(sf(f.heightOffset) + place.y), place.z}, {0.0f, 1.0f, 0.0f}, rd<Vec3>(m, kFrameMatrix + 0x20));
+  if (f.forwardOffset < 0.0f || f.forwardOffset > 0.0f)  // vucomiss / je: a NaN offset moves nothing
+    frame.r[3] = {float(sf(f.forwardOffset) * frame.r[2].x + frame.r[3].x), float(sf(f.forwardOffset) * frame.r[2].y + frame.r[3].y), float(sf(f.forwardOffset) * frame.r[2].z + frame.r[3].z), 1.0f};
+  return s;
+}
+
+bool ShapeFacts::InShape(const FitShape& shape, uint32_t target) {
+  Mat4 frame;
+  const Shape s = FitShapeAt(mover, shape, place, frame);
+  return ShapeHolds(s, frame, rd<Vec3>(mover, kTargets + 0x24 * size_t(target) + 0xc));
+}
+bool ShapeFacts::CloseMode(uint8_t* m, const FitCondition& condition, uint32_t* list, int32_t& count) { return CloseModeHolds(m, condition, list, count, place, now, *this); }
+
+bool CloseModeHolds(uint8_t* m, const FitCondition& c, const uint32_t* list, int32_t count, const Vec3& place, double now, ShapeFacts& facts) {
+  // The frame matrix's forward row on the level, as a unit vector (the inline Normalize of (x, 0, z)).
+  sf x = rd<float>(m, kFrameMatrix + 0x20), y = 0.0f, z = rd<float>(m, kFrameMatrix + 0x28);
+  if (const sf most = fmax_sse(fmax_sse(sf(0.0f), fabs_bits(z)), fabs_bits(x)); most > 0.0f) {  // vcomiss / jbe
+    const sf scale = sf(1.0f) / most;
+    const sf sy = scale * 0.0f, sz = scale * z, sx = scale * x;
+    const sf unit = sf(1.0f) / sqrt_ss((sy * sy + sx * sx) + sz * sz);
+    x = unit * sx, y = unit * sy, z = unit * sz;
+  }
+  const Vec3 apex{float(sf(place.x) - x * 3.0f), float(sf(place.y) - y * 3.0f), float(sf(place.z) - z * 3.0f)};
+  const float up = c.close[2], down = float(-fabs_bits(sf(c.close[3])));
+  constexpr float kStartAngle = __builtin_bit_cast(float, 0x3f1c61aau), kEndAngle = __builtin_bit_cast(float, 0x3f29c91fu);  // .rdata 0x5380350 / 0x5380354: 0.610865, 0.663225
+  constexpr float kStartInner = __builtin_bit_cast(float, 0x4029999au);                                                      // .rdata 0x538035c: 2.65
+  const Shape start{{c.close[0], kStartAngle, up, down}, 4}, startInner{{kStartInner, kStartAngle, up, down}, 4};
+  const Shape end{{c.close[1], kEndAngle, up, down}, 4}, endInner{{1.5f, kEndAngle, up, down}, 4};
+  const Mat4 frame = BasisFromDirPos(apex, {float(x), float(y), float(z)}, {0.0f, 1.0f, 0.0f});
+  const Shape danger{{c.close[4], c.close[4], c.close[5], float(-fabs_bits(sf(c.close[6])))}, 6};
+  const Mat4 here{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {place.x, place.y, place.z, 1.0f}}};  // the static identity 0xa019980 at the node's place
+  wr<float>(m, kCloseDistance, 1.0e30f);
+  wr<uint32_t>(m, kCloseCount, 0);
+  sf nearest = 1.0e30f;
+  int32_t starts = 0;
+  bool main = false;
+  for (int32_t i = 0; i < count; i++) {
+    const uint32_t t = list[i];
+    const size_t at = kTargets + 0x24 * size_t(t);
+    const Vec3 p = rd<Vec3>(m, at + 0xc);
+    if (double stamp = 0; facts.Stamp(t, stamp) && sd(now) - stamp > sd(double(0.1f))) continue;  // vcomisd / ja; .rdata 0x532b4b0
+    bool close = false;
+    if (ShapeHolds(start, frame, p) && !ShapeHolds(startInner, frame, p))
+      ++starts, close = true;
+    else if (ShapeHolds(end, frame, p) && !ShapeHolds(endInner, frame, p))
+      close = true;
+    if (!close) {
+      if (ShapeHolds(danger, here, p)) return false;
+      continue;
+    }
+    if (const int32_t n = rd<int32_t>(m, kCloseCount); n < 32) wr<uint32_t>(m, kCloseList + 4 * size_t(n), t), wr<int32_t>(m, kCloseCount, n + 1);
+    if (c.maxCloseEnemies > 0 && rd<int32_t>(m, kCloseCount) > c.maxCloseEnemies) return false;
+    const sf dx = sf(p.x) - place.x, dy = sf(p.y) - place.y, dz = sf(p.z) - place.z;
+    nearest = fmin_sse((dy * dy + dx * dx) + dz * dz, nearest);
+    if (rd<uint32_t>(m, at + 8) == rd<uint32_t>(m, kTargetActor)) main = true;
+  }
+  const bool on = m[kCloseMode] != 0;
+  if (on) starts = rd<int32_t>(m, kCloseCount);
+  if (starts == 0) return false;
+  if (c.requireAttack && !on && !main) return false;
+  wr<float>(m, kCloseDistance, nearest > 0.0f ? float(sqrt_ss(fmax_sse(nearest, sf(0.0f)))) : 0.0f);  // vcomiss / jbe
+  return true;
 }
 
 const FitShape* ConditionShape(const FitCondition& c) {
