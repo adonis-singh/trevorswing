@@ -2225,8 +2225,13 @@ private:
             }
             bool RequestIronWhiplash(const st::MeleeData&) override { return unhosted("HeroStateMeleeIronWhiplash"); }
             bool RequestUnsynced(const st::MeleeData&) override { return unhosted("HeroStateMeleeUnsynced"); }
-            bool RequestIntoCollision(const st::MeleeIntoCollisionData&) override {
-                return unhosted("HeroStateMeleeIntoCollision");
+            bool RequestIntoCollision(const st::MeleeIntoCollisionData& d) override {  // on HostMeleeSynced, as RequestSynced
+                o.meleeReq_ = {};
+                o.meleeReq_.synced = o.meleeReq_.intoCollision = true;
+                o.meleeReq_.intoData = d;
+                o.meleeReq_.data = d.melee;
+                o.meleeReq_.move = d.melee.move;
+                return true;
             }
             bool RequestMeleeAir(const st::MeleeAirData& d) override {
                 o.meleeReq_ = {};
@@ -4948,7 +4953,8 @@ private:
         air_.stateChanged(now_);
         camTarget_.stateChange();
         hostMover_.actor = xf_;
-        synced_.begin(meleeFrameIn(), meleeReq_.data);
+        if (meleeReq_.intoCollision) synced_.begin(meleeFrameIn(), meleeReq_.intoData);
+        else synced_.begin(meleeFrameIn(), meleeReq_.data);
         syncedMotion();
     }
     // CheckTransitions 0x1249e80 before the batches, as in MSM2; a transition leaves through vf13 for the requested
@@ -5640,7 +5646,7 @@ private:
             case Move::WallRun: return wallRun_->jumping() ? "wall_run_jump" : "wall_run";
             case Move::WallCrawl: return "wall_crawl";
             case Move::SwingKick: return "swing_kick";
-            case Move::MeleeSynced: return "melee_synced";
+            case Move::MeleeSynced: return synced_.intoCollision() ? "melee_into_collision" : "melee_synced";
             case Move::SprintMount: return sprintMount_->toVault() ? "sprint_mount_vault" : "sprint_mount";
             case Move::PivotDismount: return "pivot_dismount";
             case Move::Perch:

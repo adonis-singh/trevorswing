@@ -25,7 +25,7 @@ void MeleeManager::heroFrame(const Frame& f) {
 // MSM2's order for vf25's manager (port/state/melee_synced.cpp Vf25): the component from the Prius (the guests as the move's targets, the preview of
 // each guest's reaction clip), the weapon user's tag link (0xfb9900), the hero's Start (the Start's own update included).
 void MeleeManager::create(const Frame& f, const msm2::state::MeleeSyncedEngine::ManagerDesc& d, const std::function<uint32_t(uint32_t)>& pedOf,
-                          uint32_t tagSkipCount) {
+                          uint32_t tagSkipCount, const Mat4* anchor) {
     end(&f);
     if (d.guestCount > 0 && !f.guests) unhosted("a synced move's guests without a MeleeGuests");
     if (tagSkipCount != 0) unhosted("a HeroStateType that leaves tags off the manager");
@@ -41,6 +41,7 @@ void MeleeManager::create(const Frame& f, const msm2::state::MeleeSyncedEngine::
     desc.f48 = int32_t(d.f48);
     desc.actionF34 = d.actionF34;
     self_ = std::make_shared<MeleeManager*>(this);
+    desc.anchor = anchor;
     std::vector<HostSyncedAnim::Member> members{{hero_.get(), d.animClass}};
     slotCount_ = size_t(d.guestCount);
     for (size_t i = 0; i < slotCount_; ++i) {

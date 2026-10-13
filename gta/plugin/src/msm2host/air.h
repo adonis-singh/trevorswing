@@ -202,6 +202,8 @@ public:
 struct MeleeRequest {
     bool air = false;
     bool synced = false;  // HeroStateMeleeSynced (HostMeleeSynced); neither: the swing kick's HeroStateMeleeTweakSync
+    bool intoCollision = false;  // with synced: HeroStateMeleeIntoCollision on the same host (intoData; data is its base part)
+    msm2::state::MeleeIntoCollisionData intoData{};
     msm2::state::MeleeAirData airData{};
     msm2::state::MeleeData data{};
     uint32_t move = 0;  // the move handle (data +0x9c / +0x2f)

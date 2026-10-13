@@ -19,6 +19,12 @@
 // - The start packets go to the guests at the move start (MeleeGuests::moveStart: the peds' MSM2 reactions); GTA's
 //   damage of a start packet is World::hitPed at the clip's impact time (+0x430: the first AnimImpactEvent range, else
 //   AnimDamageEvent; the clip start without both).
+//
+// HeroStateMeleeIntoCollision (the punch that drives the target into the wall the WAMCollisionFinder found behind it; port/state/melee_into_collision.cpp,
+// MeleeIntoCollisionOnBase) runs on the same host: the same driver (HeroStateMeleeBaseLocal's CheckTransitions), the same manager class with the anchor
+// the state pins at the wall (prius kind 1, mode 4), the target as its guest. Frame order: batch 0 (A), the state's update (the base's batch 2, the
+// anchor's direction), batch 3 (B). Its own answers ([ours], docs/log/claude-combatfix.md "Round four"): nothing a ped stands on moves (the ground
+// object's handle is 0), the hero's WAMComboTagHelperWallThrash component (0xfc2a60) is not hosted, vf20 is not hosted.
 // MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
@@ -31,6 +37,7 @@
 #include "msm2/dropoff.h"
 #include "msm2/landing_predictor.h"
 #include "msm2/mover.h"
+#include "msm2/state_melee_into_collision.h"
 #include "msm2/state_melee_land.h"
 #include "msm2/state_melee_synced.h"
 #include "kickcheck.h"
@@ -74,6 +81,8 @@ public:
     HostMeleeSynced();
     ~HostMeleeSynced();
     void begin(const MeleeFrame& f, const msm2::state::MeleeData& d);
+    void begin(const MeleeFrame& f, const msm2::state::MeleeIntoCollisionData& d);  // HeroStateMeleeIntoCollision
+    bool intoCollision() const;  // the active state is HeroStateMeleeIntoCollision
     // CheckTransitions 0x1249e80 (HeroStateMeleeSyncedLocal: vf25 / vf26 true, vf27 false) on the state's window.
     bool check(const MeleeFrame& f, const KickCheckFrame& k, KickHost& h);
     void step(const MeleeFrame& f);

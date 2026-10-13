@@ -505,6 +505,15 @@ void HostEnemies::startClipReaction(Bot& b, const msm2::wam::GraphNode& node, co
         Vec3 to = Pos(hero.world) - Pos(b.world);
         const float l = std::sqrt(to.x * to.x + to.z * to.z);
         if (l > 1e-3f) b.vel = {to.x / l * 10.0f, 2.0f, to.z / l * 10.0f};
+    } else if (node.cls == C("BotReactMeleeWallFlopNodeDef")) {
+        // STAND-IN for BotStateWallFlop (OnEnter 0x892850, Update 0x894a30: not ported; it carries the bot's flop clip onto the wall): GTA's ragdoll launched at the
+        // place the hero's move was aimed at (the packet's copy of HeroWAMUser +0x68: HeroStateMeleeIntoCollision's wall point), with the yank's numbers.
+        uint8_t place[0x28];
+        if (b.packet.ReadCustom(msm2::melee::kCdUser68, place, sizeof place)) {
+            const Vec3 to = DefGet<Vec3>(place, 0xc) - Pos(b.world);
+            const float l = std::sqrt(to.x * to.x + to.z * to.z);
+            if (l > 1e-3f) b.vel = {to.x / l * 10.0f, 2.0f, to.z / l * 10.0f};
+        }
     }
     if (b.clips.empty()) {
         b.phase = k->ragdoll ? Bot::Phase::Ragdoll : Bot::Phase::Done;

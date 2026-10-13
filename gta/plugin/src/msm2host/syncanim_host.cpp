@@ -245,6 +245,7 @@ void HostSyncedAnim::create(std::span<const Member> members, const SyncedDescrip
     sa::GameInit(m, sa::PriusView{prius}, *this);
     sa::SetActionF34(m, d.actionF34);
     for (const Tag& t : tags) sa::AddTag(m, t.hash, t.value, t.mode, *this);
+    if (d.anchor) m.anchor = *d.anchor;
     sa::Start(m, m.part[0].id, *this);
 }
 

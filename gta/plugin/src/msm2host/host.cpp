@@ -161,6 +161,7 @@ void Host::init(const std::string& volumesPath, const std::string& ledgePathsPat
     enemies_ = std::make_unique<HostEnemies>(animGraphDir, msm2Dir,
                                              tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1) + "react_hunter.twam");
     trav_->setGuests(enemies_.get());
+    trav_->setCollisionFinder(true);  // HeroStateMeleeIntoCollision is hosted (HostMeleeSynced)
 }
 
 void Host::restart() {
@@ -168,6 +169,7 @@ void Host::restart() {
     trav_ = makePorted(tuningPath_, ledgePathsPath_, *swingAnim_);
     trav_->webs().assets(web_->look(), world_);
     trav_->setGuests(enemies_.get());
+    trav_->setCollisionFinder(true);  // HeroStateMeleeIntoCollision is hosted (HostMeleeSynced)
     swingAnim_->reset();
     endEase();
     cross_.reset();

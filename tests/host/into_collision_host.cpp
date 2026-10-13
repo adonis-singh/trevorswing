@@ -1,14 +1,14 @@
 // The WAMCollisionFinder on the host (HostWam::finderRead / finderIssue over port/wam/collision_finder.cpp) through the whole traversal without a game: the hero on
 // a flat floor at the origin facing +z, a ped 1.6 m ahead (ped_world.h), walls as boxes that block the finder's sweeps.
 //   into_collision_host <high_swings.tst> <anim graph dir> <MSM2 install> <react_hunter.twam> [-v]
-// HeroStateMeleeIntoCollision itself is not hosted yet (docs/log/claude-combatfix.md "Round three"): the finder is off in the plugin (Traversal::setCollisionFinder)
-// and this test shows what turning it on gives:
+// HeroStateMeleeIntoCollision is hosted on HostMeleeSynced (docs/log/claude-combatfix.md "Round four"); the finder is what makes the picker ask for it:
 //  - no wall, finder on: X is the ground combo's first hit (HeroStateMeleeSynced), as with the finder off;
 //  - a wall 1 m behind the ped, finder off: the same;
-//  - the wall, finder on: the picker's move is one whose HeroStateType is WAMHeroStateType_IntoCollision and TM +0x168 asks for the state (the host's
-//    "requested HeroStateMeleeIntoCollision" exception, until the state is hosted);
-//  - the wall 1.8 m behind the ped: the same (the range is the install's MaxWallCollisionRange 1.5 m plus the ped's radius, 0.45 m on the host); 2.2 m behind: the
-//    ground combo.
+//  - the wall, finder on: the picker's move is one whose HeroStateType is WAMHeroStateType_IntoCollision; the state runs the whole move to idle with
+//    the ped as the manager's guest, hit once and thrown at the wall in GTA's ragdoll when the hero's clip lets it go; the hero follows;
+//  - the wall 1.8 m behind the ped: the same (the range is the install's MaxWallCollisionRange 1.5 m plus the ped's radius, 0.45 m on the host); 2.2 m
+//    behind: the ground combo.
+#include "msm2/melee_transition.h"
 #include "pad_run.h"
 
 using namespace msm2host;
@@ -38,13 +38,31 @@ int main(int argc, char** argv) {
         const PadRun r = RunPad(argv, w, s);
         Show(c.what, r);
         const std::string name = c.what;
-        if (c.intoCollision) {
-            Check(r.threw && r.what.find("HeroStateMeleeIntoCollision") != std::string::npos,
-                  name + ": TM +0x168 asks for HeroStateMeleeIntoCollision (the picker took a move of that state type from the finder's record)");
-        } else {
+        if (!c.intoCollision) {
             Check(!r.threw && r.moves.size() == 1 && r.hits(7) == 1, name + ": one ground hit, no exception");
             Check(r.entered("melee_synced") >= 60, name + ": the hit is HeroStateMeleeSynced");
+            continue;
         }
+        const float face = 1.6f + c.wall;  // the wall's near face
+        const int began = r.entered("melee_into_collision");
+        Check(!r.threw && r.moves.size() == 1 && r.moves[0].stateType == msm2::state::kWamStateIntoCollision && began >= 60,
+              name + ": the picker's move is a WAMHeroStateType_IntoCollision one and HeroStateMeleeIntoCollision takes it, no exception");
+        if (r.threw || began < 0) continue;
+        Check(r.states.size() == 3 && r.states.back() == "idle", name + ": idle, the move, idle: it runs to its own end");
+        Check(r.hits(7) == 1, name + ": the ped is hit once");
+        float heroMax = 0;
+        for (const auto& fr : r.frame) heroMax = std::fmax(heroMax, fr.pos.z);
+        const int hit = r.hitFrames.at(7)[0];
+        const PedWorld::Ped& p = w.ped.at(7);
+        std::printf("        the move from frame %d, the hit in frame %d; the ped: taken in frame %d, last placed in frame %d at %.2f m (the wall's face %.2f m), released %s with (%.2f %.2f %.2f) m/s; "
+                    "the hero: %.2f m at the hit, at most %.2f m\n",
+                    began, hit, p.takenAt, p.movedAt, p.m.r[3].z, face, p.ragdolled ? "to the ragdoll" : "standing", p.releaseVel.x, p.releaseVel.y, p.releaseVel.z,
+                    r.frame[size_t(hit)].pos.z, heroMax);
+        // The bot's side: the move's guest (React_Combo_Wall_n on the manager) from the hit to the hero clip's release, then the react graph's
+        // BotReactMeleeWallFlopNodeDef, which the bot host ends in GTA's ragdoll launched at the wall (STAND-IN for BotStateWallFlop).
+        Check(p.takenAt == began && p.movedAt > hit && p.m.r[3].z > 1.6f && p.m.r[3].z < face, name + ": the ped is the host's from the move's start, moved by the move's guest clip after the hit, on this side of the wall");
+        Check(p.released && p.ragdolled && p.dead && p.releaseVel.z > 9.0f && std::fabs(p.releaseVel.x) < 1.0f, name + ": then dead in GTA's ragdoll, thrown at the wall");
+        Check(heroMax > 0.5f && heroMax < p.m.r[3].z, name + ": the hero follows and stays on his side of the ped");
     }
     std::printf("%s\n", g_fails ? "FAIL" : "PASS");
     return g_fails ? 1 : 0;

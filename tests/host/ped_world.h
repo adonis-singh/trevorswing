@@ -40,6 +40,8 @@ struct PedWorld final : World {
         Mat4 m{};
         bool listed = true;  // in peds() / enemies()
         bool taken = false, released = false;
+        bool ragdolled = false;  // the last releasePed handed it to GTA's ragdoll, with releaseVel
+        Vec3 releaseVel{};
         bool dead = false;    // GTA's death (pedDead)
         bool doomed = false;  // hit under the one-hit rule while the host drives it: dead to MSM2 (peds()), GTA's death at the hand-back (GtaWorld::hitPed / releasePed)
         int carryTakes = 0, carryThrows = 0;
@@ -130,9 +132,10 @@ struct PedWorld final : World {
     Ped loader;  // HostEnemies loads its clips through ped 0's sink
     std::unique_ptr<ClipSink> pedClips(int p) override { return std::make_unique<Sink>(p ? ped.at(p) : loader); }
     bool pedDead(int p) override { return ped.at(p).dead; }
-    void releasePed(int p, bool, const Vec3&) override {
+    void releasePed(int p, bool ragdoll, const Vec3& vel) override {
         Ped& d = ped.at(p);
         d.released = true;
+        d.ragdolled = ragdoll, d.releaseVel = vel;
         if (d.doomed) d.dead = true;
     }
     // The web throw's carry (HostWebWhip::requestObject): a ped can be carried.

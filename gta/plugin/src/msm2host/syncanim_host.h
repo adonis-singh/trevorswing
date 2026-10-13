@@ -226,6 +226,9 @@ struct SyncedDescriptor {
     int32_t f48 = 3;                             // +0x48
     uint32_t actionF34 = 0;                      // 0x16ed1a0's argument
     std::vector<std::array<uint32_t, 3>> guests; // the guest list: entity id, clip class, sub-location (at most two are added)
+    // The anchor a state writes to the new component's +0xc08 itself, after the tags and before the hero's Start (HeroStateMeleeIntoCollision vf25
+    // 0x124c4c0: the place behind its target). Null: the creation's own (the owner's matrix).
+    const msm2::Mat4* anchor = nullptr;
 };
 
 class HostSyncedAnim final : public msm2::syncanim::SyncedEnv {
@@ -290,6 +293,8 @@ public:
     const std::deque<std::array<uint8_t, 0x18>>& guestList() const { return guestList_; }
     // The solved anchor (+0xc08).
     const msm2::Mat4& anchor() const { return m_->anchor; }
+    // The same words for a state that rewrites them every frame (HeroStateMeleeIntoCollision's update 0x124d8e0).
+    uint8_t* anchorWords() { return reinterpret_cast<uint8_t*>(&m_->anchor); }
     // 0x36a0340 (the sync anchor of participant `id`, what the finisher camera's mover asks the manager for): see msm2/synced_anim.h SyncAnchor. The participants'
     // actor matrices and object positions are the SyncedActors' (set them before the call).
     msm2::Mat4 syncAnchor(uint32_t id, bool flagA, bool flagB);

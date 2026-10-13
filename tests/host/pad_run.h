@@ -108,9 +108,10 @@ inline PadRun RunPad(const char* const* argv, PedWorld& world, const PadScript& 
         for (const auto& [id, p] : world.ped)
             if (p.hits != hitsBefore[id]) hitsBefore[id] = p.hits, r.hitFrames[id].push_back(f);
         if (sc.verbose)
-            std::printf("        %3d %-18s y %.3f z %.3f 802 %02x combat %d move %x targets %d pick %u/%x\n", f, out.state, out.pos.y - kPedOrigin, out.pos.z,
-                        out.transitionFlags802, out.combatState, out.meleeMove, out.meleeTargets, out.pickCalls, out.pickHandle);
+            std::printf("        %3d %-18s y %.3f z %.3f 802 %02x combat %d move %x targets %d pick %u/%x bots %s\n", f, out.state, out.pos.y - kPedOrigin, out.pos.z,
+                        out.transitionFlags802, out.combatState, out.meleeMove, out.meleeTargets, out.pickCalls, out.pickHandle, enemies.row().c_str());
     }
+    if (sc.verbose) std::printf("        %s\n", enemies.status().c_str());
     return r;
 }
 

@@ -57,7 +57,17 @@ static_assert(sizeof(msm2::predict::TrajectoryResult) == 0x430 - 0x188);
 }  // namespace
 
 struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
-    alignas(16) st::MeleeSynced s{};
+    // The processor's image: HeroStateMeleeSynced's 0x470 bytes, or HeroStateMeleeIntoCollision's 0x4f8 (`into`: the same base, its own words from
+    // +0x458, which `s` then names wrongly and nothing reads through it).
+    struct Image {
+        st::MeleeSynced s{};
+        uint8_t rest[st::kMeleeIntoCollisionSize - sizeof(st::MeleeSynced)] = {};
+    };
+    alignas(32) Image image;
+    st::MeleeSynced& s = image.s;
+    bool into = false;
+    struct Into;
+    std::unique_ptr<Into> ic;
     st::MeleeDriver d{};
     bool live = false;
     bool struck = false;  // the move's clip passed its impact (HostMeleeSynced::struck)
@@ -410,12 +420,72 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
         *handle = 0;
     }
 
+    void begin(const MeleeFrame& fr, const st::MeleeData& data, const st::MeleeIntoCollisionData* intoData);
+
     // The bots' synced reaction (STAND-IN, melee.h): the start packets at the impact.
     void releaseHits() {
         if (pending.empty() || g().LayerTime(0) < hitTime) return;
         f->hooks->hits(pending);
         pending.clear();
     }
+};
+
+// HeroStateMeleeIntoCollision's engine: the base's calls are MeleeIntoCollisionOnBase's over Impl, the state's own here.
+struct HostMeleeSynced::Impl::Into final : st::MeleeIntoCollisionOnBase {
+    Impl& m;
+    alignas(16) uint8_t actor[0x80] = {};  // ActorTransform's rows and row lengths
+    explicit Into(Impl& i) : MeleeIntoCollisionOnBase(reinterpret_cast<uint8_t*>(&i.image), i, kGlobals), m(i) {}
+    // [ours] a ped stands on nothing that moves (HostWam::FinderEngine): the record's ground handle is 0 and resolves to nothing.
+    bool Entity(uint32_t handle, const uint8_t**) override {
+        if (handle != 0) unhosted("HeroStateMeleeIntoCollision on a ground object");
+        return false;
+    }
+    void UserPlace(const uint8_t place[0x28]) override { std::memcpy(m.f->wam->user().f68, place, 0x28); }  // 0xfbbbc0: the hit packets carry it
+    bool ExactClass() override { return true; }
+    void WallThrashHelper() override {}  // [ours] 0xfc2a60: the hero's WAMComboTagHelperWallThrash component is not hosted
+    void RemoveManager() override { m.RemoveManager(); }
+    uint64_t Target() override { return m.f->wam->actorOf(m.s.object); }
+    Vec3 TargetPosition(uint64_t target) override { return row(m.f->wam->transformOf(target)->m, 3); }
+    Vec3 HeroPosition() override { return row(m.f->hero, 3); }
+    // 0x28ce180(graph, +0x150, 1) -> the clip; 0x28d79e0(clip, &out, 0, clip +0x400, 0): out +0x3c is the z of the record's second translation.
+    bool ClipTravel(float* v) override {
+        const msm2::animgraph::Instance* c = m.g().Current(0);
+        if (!c || c->cls->hash() != m.s.animClass) return false;
+        *v = m.f->anim->rootBlock(*c, 0.0f, c->duration).pair[1].t.z;
+        return true;
+    }
+    bool DamageSynced() override { return m.DamageSynced(); }
+    uint32_t AddManager(uint32_t mode, bool hasTarget, const Mat4& anchor) override {
+        if (!hasTarget) unhosted("HeroStateMeleeIntoCollision without a target");
+        ManagerDesc d{};
+        d.animClass = m.Anim().animClass;
+        d.f20 = 1, d.f24 = 4, d.f28 = 0, d.mode = mode, d.f30 = 1;
+        d.f48 = 3;  // the prius' own (PriusDefaults): the state does not write it
+        d.guests[0] = m.s.object, d.guestCount = 1;
+        d.guestAnim = m.Anim().guestAnim;
+        d.subLocation = m.s.subLocation;
+        d.actionF34 = m.Action().f34;
+        m.mgr.create(m.mframe(), d, [this](uint32_t t) { return m.pedOfHandle(t); }, 0, &anchor);
+        m.guestClass = d.guestAnim;
+        return m.manager = kManagerHandle;
+    }
+    uint8_t* ManagerAnchor() override { return m.mgr.live() ? m.mgr.sync().anchorWords() : nullptr; }
+    bool ManagerMotion(Vec3* disp, Vec3* face) override {
+        if (!m.mgr.live()) return false;
+        m.mgr.motion(m.mframe(), disp, face);
+        return true;
+    }
+    const uint8_t* ActorTransform() override {
+        const float one[3] = {1.0f, 1.0f, 1.0f};
+        std::memcpy(actor, &m.f->hero, sizeof m.f->hero);
+        std::memcpy(actor + 0x70, one, sizeof one);
+        return actor;
+    }
+    void GraphRoot(Quat* rot, Vec3* move) override { m.GraphRoot(rot, move); }
+    void BaseVf20() override { unhosted("HeroStateMeleeIntoCollision vf20 (HeroStateMeleeBase 0x1247640)"); }
+    void ReleaseManager() override { m.ReleaseComp(&m.s.managerComp); }  // +0x458, this state's manager handle too
+    void ManagerRelease(uint32_t target) override { m.ManagerRelease(target); }
+    bool Manager() override { return m.mgr.live(); }
 };
 
 namespace {
@@ -497,21 +567,31 @@ struct CheckEnv final : st::MeleeCheckEnv, st::MeleeTargetEnv {
 
 }  // namespace
 
-HostMeleeSynced::HostMeleeSynced() : m_(std::make_unique<Impl>()) {}
+HostMeleeSynced::HostMeleeSynced() : m_(std::make_unique<Impl>()) { m_->ic = std::make_unique<Impl::Into>(*m_); }
 HostMeleeSynced::~HostMeleeSynced() = default;
 
-void HostMeleeSynced::begin(const MeleeFrame& f, const st::MeleeData& data) {
-    Impl& m = *m_;
+void HostMeleeSynced::begin(const MeleeFrame& f, const st::MeleeData& data) { m_->begin(f, data, nullptr); }
+void HostMeleeSynced::begin(const MeleeFrame& f, const st::MeleeIntoCollisionData& data) { m_->begin(f, data.melee, &data); }
+bool HostMeleeSynced::intoCollision() const { return m_->live && m_->into; }
+
+void HostMeleeSynced::Impl::begin(const MeleeFrame& f, const st::MeleeData& data, const st::MeleeIntoCollisionData* intoData) {
+    Impl& m = *this;
     if (m.live) throw std::logic_error("HostMeleeSynced::begin while a melee state is active");
     m.f = &f;
     m.data = &data;
-    m.s = {};
+    m.image = {};
+    m.into = intoData != nullptr;
     m.RemoveManager();
     m.pending.clear();
     m.guestPeds.clear();
     m.guestClass = 0;
-    st::MeleeSyncedReset(m.s, m);
-    st::MeleeSyncedEnter(m.s, data, kGlobals, m);
+    if (m.into) {
+        m.ic->Reset();
+        m.ic->Enter(*intoData);
+    } else {
+        st::MeleeSyncedReset(m.s, m);
+        st::MeleeSyncedEnter(m.s, data, kGlobals, m);
+    }
     m.data = nullptr;
     m.hitTime = std::fmax(m.s.window430, 0.0f);
     // The move's first hit on its target, when the target's synced reaction starts: the clip's NoTargetTime when the
@@ -523,7 +603,7 @@ void HostMeleeSynced::begin(const MeleeFrame& f, const st::MeleeData& data) {
         std::memcpy(&nt, ic + 0x1178, 4);
         if (nt >= 0.0f) m.joinTime = nt;
     }
-    // HeroStateMeleeSyncedLocal: vf10 0x1249a60 (+0x170 the actor's +0x34), vf11 0x1254120 (base 0x1249bb0: the move,
+    // HeroStateMeleeSyncedLocal (HeroStateMeleeIntoCollisionLocal's vf11 0x124da20 is the same code on its own class): vf10 0x1249a60 (+0x170 the actor's +0x34), vf11 0x1254120 (base 0x1249bb0: the move,
     // +0x16c, its first min(count, 2) targets, the heading; vf19 0x124a6f0: HeroStateType +0x2c sets +0x180 bit 2 (the
     // move lands); the web handle +0x184 needs the 0xb6b36c0 component the host hero has not).
     m.d = {};
@@ -552,9 +632,15 @@ void HostMeleeSynced::step(const MeleeFrame& f) {
     if (!m.live) throw std::logic_error("HostMeleeSynced::step without a melee state");
     m.f = &f;
     m.mgr.frame(m.mframe());
-    st::MeleeSyncedFrameA(m.s, m);
-    st::MeleeSyncedFrameB(m.s, m);
-    st::MeleeSyncedFrameC(m.s, m);
+    if (m.into) {
+        m.ic->FrameA();
+        m.ic->Update(f.dt);
+        m.ic->FrameB();
+    } else {
+        st::MeleeSyncedFrameA(m.s, m);
+        st::MeleeSyncedFrameB(m.s, m);
+        st::MeleeSyncedFrameC(m.s, m);
+    }
     m.releaseHits();
 }
 
@@ -562,7 +648,8 @@ void HostMeleeSynced::exit(const MeleeFrame& f) {
     Impl& m = *m_;
     if (!m.live) throw std::logic_error("HostMeleeSynced::exit without a melee state");
     m.f = &f;
-    st::MeleeSyncedExit(m.s, m);
+    if (m.into) m.ic->Exit();
+    else st::MeleeSyncedExit(m.s, m);
     m.pending.clear();
     m.live = false;
 }
@@ -585,9 +672,11 @@ void HostMeleeSynced::gravityEvent(const MeleeFrame& f, const msm2::animgraph::G
     const bool ignored = (e.in->flags & msm2::animgraph::kBlendOut) && !(e.in->flags & 0x80000000u);
     if (e.ev->type == 0x022988d2) {  // HeroDisableGravityEvent
         const uint32_t* allow = e.ev->Field(kAllowSteppingOffLedges);
-        st::MeleeSyncedGravityOff(m.s, ignored, allow && *allow != 0, m);
+        if (m.into) m.ic->GravityOff(ignored, allow && *allow != 0);
+        else st::MeleeSyncedGravityOff(m.s, ignored, allow && *allow != 0, m);
     } else if (e.ev->type == 0x8795799c) {  // HeroEnableGravityEvent
-        st::MeleeSyncedGravityOn(m.s, ignored, m);
+        if (m.into) m.ic->GravityOn(ignored);
+        else st::MeleeSyncedGravityOn(m.s, ignored, m);
     } else {
         throw std::logic_error("HostMeleeSynced::gravityEvent: not a gravity event");
     }

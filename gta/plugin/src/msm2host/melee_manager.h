@@ -32,9 +32,10 @@ public:
         SwingAnim* anim;         // the hero graph and its clips' root motion
         MeleeGuests* guests;     // the GTA peds' reactions (HostEnemies)
     };
-    // pedOf: a WAM target handle's ped (0: it is none); tagCount: HeroStateType +0xd0 (the tags the weapon user's link leaves out).
+    // pedOf: a WAM target handle's ped (0: it is none); tagCount: HeroStateType +0xd0 (the tags the weapon user's link leaves out); anchor: the
+    // anchor the state pins itself before the hero's Start (HeroStateMeleeIntoCollision), null for the creation's own.
     void create(const Frame& f, const msm2::state::MeleeSyncedEngine::ManagerDesc& d, const std::function<uint32_t(uint32_t)>& pedOf,
-                uint32_t tagSkipCount);
+                uint32_t tagSkipCount, const Mat4* anchor = nullptr);
     void frame(const Frame& f);
     bool live() const { return live_; }
     void end(const Frame* f);
