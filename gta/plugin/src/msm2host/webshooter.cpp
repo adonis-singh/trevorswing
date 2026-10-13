@@ -82,15 +82,20 @@ Vec3 point(const Mat4& m, Vec3 p) {
 constexpr uint32_t kHeroSource = 1;      // the hero's HeroCharacter +0x1c: the source id of his hits
 constexpr uint32_t kFirstEffect = 0x1000;  // the web effects' handles count from here
 constexpr float kNeverWebbed = -100.0f;    // the tracker's +0x428 before its first effect (dev/webshot-3)
-// The wall stick's reach behind the target along the shot when the bot's config authors no ImpactWebDistToWallStuck (the standard enemy's does not, and the class default
-// is not in the install's data): dev/webshot-4's request had the wall 1.3 to 1.5 m behind the hit and a length of 1.5 at +0x6c.
-constexpr float kWallProbe = 1.5f;
-// The wall check inside the web impact's reaction (dev/webshot-4 frames 3996 -> 3998, dev/webshot-5 4117 -> 4119, dev/webwall-1's hunter moving from frame 4029): the
-// reaction (BotStateHitReactGame) starts on the effect's frame, the one recorded call of 0x4b2810 comes two frames later with 0.083 s of the reaction's wall window left,
-// and its wall stick request moves the bot to BotStateWallStuck on that frame. Two frames of the takes' 60 fps; whether MSM2 asks again later in the window is not recorded.
-constexpr double kWallCheckAfter = 2.0 / 60.0;
-constexpr float kWallWindowLeft = 0.083f;
-constexpr float kBodyRadius = 0.35f;  // STAND-IN for the bot's body radius MSM2 adds to ImpactWebDistToWallStuck: the radius of BotStateWallStuck's own push-off sweep
+// The wall check of the web impact's reaction, as BehaviorBotReactGraph 0x4aecf0 sets it up for a light wall type (read; not ported):
+// - the distance: the bot config's ImpactWebDistToWallStuck when the type allows the stick and the bot is webbed, at least the event's WallStickDistance (0xbe0a00: the
+//   shot's custom data 0xe4844dab, ShotWebShooterPrius.WallStickDistance), "without the body radius, which is added" (0x4aefe0, not read). The install authors that
+//   distance for the charged blast (2.5) and not for the plain shot, whose event carries 1.0 in the takes (kWallStickDefault: the class's own value). The takes'
+//   request has 1.5: kBodyRadius is that 1.5 less the 1.0, a STAND-IN for the radius;
+// - the window +0x3b8: the type's MaxDuration, or 0.1 s (the constant 0x52f7de8) when it has none; its Delay +0x3b4 (0). The hunter's react graph authors no
+//   WallHitReactionType on its StatusWebbedImpact knock-back node (the holder at +0xf0 of the node's definition is null), so the type is the class's own: light, the
+//   stick allowed, no delay, the 0.1 s window (the takes: types 1 / 0 / 1, delay 0, 0.083 s left at the call).
+// - the call: dev/webshot-4 frames 3996 -> 3998 and dev/webshot-5 4117 -> 4119 (dev/webwall-1's hunter moves from 4029): the reaction (BotStateHitReactGame) starts on the
+//   effect's frame, the one recorded call of 0x4b2810 comes two frames later with one frame of the window spent, and its wall stick request moves the bot to
+//   BotStateWallStuck on that frame. Two frames of the takes' 60 fps; whether MSM2 asks again later in the window is not recorded.
+constexpr float kWallStickDefault = 1.0f, kBodyRadius = 0.5f;
+constexpr float kWallWindow = 0.1f;
+constexpr double kWallCheckAfter = 2.0 / 60.0, kWallWindowFrom = 1.0 / 60.0;
 // OURS (the one-hit rule, AGENTS.md; the lead, 2026-10-13): a web shot is never the hit that kills, MSM2's shot only webs (no damage, the status amount). A web's knock-out is
 // the webbed state, at the tracker's effect start: a ped webbed with a wall behind it is BotStateWallStuck's, whose OnEnter queues MSM2's own kill (0x896610); a ped webbed
 // with no wall is webbed down and takes the final blow there (World::hitPed after World::webbed: GTA has no knocked-out ped; in MSM2 it struggles free when the effect's
@@ -679,13 +684,13 @@ struct HostWebShooter::Impl {
         //    delay +0x3b4 0 and 0.083 s of its window +0x3b8 left (MSM2: the react graph node's WallHitReactionTypeLight, in a nodegraph file that is not read);
         //  - a GTA ped's BotConfigHitReactGame is the Kraven melee hunter's, read from the install (CanStickToWalls, CanCarHoodFlip, the chest heights; the host's
         //    finder has no use for the heights);
-        //  - the collision finder 0x62c030 is one ray from the ped's chest (1 m up) along the shot's direction, as long as the config's ImpactWebDistToWallStuck plus
-        //    kBodyRadius (kWallProbe where it authors none), when the mask has the stick's kinds
+        //  - the collision finder 0x62c030 is one ray from the ped's chest (1 m up) along the shot's direction, as long as the greater of the config's
+        //    ImpactWebDistToWallStuck and the shot's WallStickDistance, plus kBodyRadius, when the mask has the stick's kinds
         //    (0xe0): a wall is map geometry (no vehicle, no ped: RayHit::entity 0) whose normal's y is between -0.8 and 0.71, the range of the finder's two stick
         //    tests (0x62bcb0 / 0x62ba30); its kind is 5 (the low stick), as HostEnemies::webWall plays it. The takes' stick has the wall point 1.002 m above the
         //    bot's feet and 1.05 m from it, which is this ray's height. MSM2's finder keeps three probe blocks around the bot and gives kind 6 (the high stick)
         //    when the low test refuses, i.e. when its upper probe meets the wall too (docs/re/web-shooter.md "The finder's stick tests"): not hosted.
-        bool wallStick(WebTarget& w, float left = kWallWindowLeft) {
+        bool wallStick(WebTarget& w, float left = kWallWindow) {
             struct Env final : msm2::botstate::WallHitEnv {
                 StatusEnv& s;
                 WebTarget& w;
@@ -705,7 +710,8 @@ struct HostWebShooter::Impl {
                 const uint8_t* FinderFeature(const uint8_t*, uint32_t mask, bool, float, float) override {
                     if (!(mask & 0xe0)) return nullptr;
                     const Vec3 chest = row(w.object, 3) + Vec3{0.0f, 1.0f, 0.0f};
-                    const float reach = s.o.webbedCfg.wallStuckDistance > 0.0f ? s.o.webbedCfg.wallStuckDistance + kBodyRadius : kWallProbe;
+                    const float authored = std::fmax(s.o.webbedCfg.wallStuckDistance, s.o.cfg.shots[0].wallStickDistance);
+                    const float reach = (authored > 0.0f ? authored : kWallStickDefault) + kBodyRadius;
                     if (!s.o.f->world->ray(chest, chest + w.dir * reach, hit) || hit.entity != 0) return nullptr;
                     if (!(hit.normal.y > -0.8f) || !(hit.normal.y < 0.71f)) return nullptr;  // 0x62bcb0: vcomiss with 0x5335e90 (jbe) and 0x532b098 (jae)
                     const uint32_t kind = 5;
@@ -819,9 +825,9 @@ struct HostWebShooter::Impl {
             w.object = p->m;
             if (w.reactStart >= 0.0) {
                 // The reaction's wall window: the check from kWallCheckAfter on, from where the knock-back has the ped, until the window is spent.
-                const double since = f->now - w.reactStart - kWallCheckAfter;
-                if (since > -1e-4) {
-                    const float open = kWallWindowLeft - float(std::fmax(since, 0.0));
+                const double since = f->now - w.reactStart;
+                if (since > kWallCheckAfter - 1e-4) {
+                    const float open = kWallWindow - float(since - kWallWindowFrom);
                     if (open > 0.0f && env.wallStick(w, open)) {
                         w.reactStart = -1.0;  // stuck: the ped is the wall state's (its own kill)
                     } else if (!(open > 0.0f)) {
