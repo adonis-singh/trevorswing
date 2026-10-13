@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""spidersense_fx.py: trevorswing_fx.ytd, the textures GtaThreats draws MSM2's spider sense with (threats.h). Shapes and
+"""spidersense_fx.py: trevorswing_fx.ytd, the textures GtaThreats draws MSM2's spider sense with (threats.h) and, with --web-dump, the web shell's (web_fx.py). Shapes and
 colours are measured in MSM2's own footage (dev/spidersense-1, docs/log/claude-spidersense.md "The look as MSM2's"),
 the install's VFX being procedural material graphs:
 
@@ -11,8 +11,10 @@ the install's VFX being procedural material graphs:
 
 A8R8G8B8 with mips to 4x4, through ycdtool fromxml (Enhanced's gen9 layout). anim/pack.py puts the ytd in the
 trevorswing pack's cdimage, where REQUEST_STREAMED_TEXTURE_DICT("trevorswing_fx") finds it."""
+import argparse
 import struct
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -20,6 +22,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 YCDTOOL = [str(ROOT / "data/tools/dotnet10/dotnet"), str(ROOT / "data/gta/ycdtool/ycdtool.dll")]  # project-local .NET 10 runtime
 OUT = ROOT / "data/gta/spidersense"
@@ -136,13 +139,20 @@ def levels(rgba):
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--web-dump", type=Path, help="the textures dumped by tests/host/webshell_material_host (web_fx.py): adds web_shape")
+    args = ap.parse_args()
     start = time.time()
     OUT.mkdir(parents=True, exist_ok=True)
     xml = OUT / "xml"
     tex = xml / "trevorswing_fx"
     tex.mkdir(parents=True, exist_ok=True)
     items = []
-    for name, rgba in (("ss_halo", halo()), ("ss_glow", glow()), ("ss_bead", bead(False)), ("ss_beadr", bead(True))):
+    textures = [("ss_halo", halo()), ("ss_glow", glow()), ("ss_bead", bead(False)), ("ss_beadr", bead(True))]
+    if args.web_dump:
+        import web_fx
+        textures.append(("web_shape", web_fx.web_shape(args.web_dump)))
+    for name, rgba in textures:
         lv = levels(rgba)
         argb_dds(tex / f"{name}.dds", lv)
         Image.fromarray(lv[0]).save(OUT / f"{name}.png")
