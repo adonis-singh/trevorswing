@@ -350,3 +350,43 @@ knock-back; once he is down a net lies over him and the ground. The first time a
 open. w6-wall: pinned, as before.
 PENDING defects 27 and 28: the worker finds nothing missing in code for either (the swing kick's web is HostKickWeb
 since 48f867b35; the dodges with a web in MSM2 draw theirs): both wait for the user's eye, not for work.
+
+## Round seven (2026-10-13): the web shell as the tracker applies it, on the ped's own limbs; items 2 to 4 not done
+
+Rebased on main d40a8039c, whole tree rebuilt.
+
+(1) The tracker's shell code, read (Hex-Rays, the call sites in the disassembly):
+- StatusEffectTrackerWebbed vf11 0x16e5d60, at an add that finds the tracker empty (+0x54 == 0, the amount above 0): the shell asset is the Prius'
+  InitialShell (+0x370); when that is unset and OnlyUseFullShellForFullStatus (+0x3a0) is false, its FullShell (+0x388); the bot's look data
+  (0x3f0cc0 of the bot component) overrides both the same way; with an asset, 0x16e7120(tracker, "_webImpact_initial", asset), then 0x16e8160
+  and 0x16e8010. At the limit (16e62e0..16e636f): 0x16e7120(tracker, "_webImpact_full", FullShell), then 0x16e7830.
+- 0x16e7120 (only with the tracker's byte +0x438): first a look variant of the bot's OWN model whose name ends in the given suffix (0x2b16da0 /
+  0x2afc810, switched on with 0x2b1e4f0; +0x408 keeps its index); without one it spawns the shell actor from the asset (+0x400) and a helper
+  (+0x404); +0x3fc is the shell either way; then the colour (0x16e8010: the attacker's web colour or the override +0x43a through 0xa97a40 /
+  0xa980d0, as a blanket's).
+- 0x16e8160, each update: the spawned shell is joint-matched to the bot's object (0x2b13db0; to the head manager's with UsesHeadManager) and set
+  to its transform and bounds; while the status is not applied (+0x48 == 0) the Front / BackMaterialMappings (+0x3c8 / +0x3d8) are driven by the
+  amount over the limit (+0x54 / +0x58). That last part I read to its head only.
+- 0x16e79e0 removes it (the spawned actors released, the look variant switched off). Its callers: 0x16e7660 and 0x16e7740, two handlers the
+  tracker's init 0x16e5890 registers, and 0x16e7c60 (from 0x7d9250 and 0x16dc270). The events behind them are NOT traced, so what ends a shell
+  (the status running out, the ragdoll / finisher / death flags of the config) is not followed.
+- The config (BotConfigStatusEffects, reflected at +0x5f0 InitialShell, +0x608 FullShell, +0x620 / +0x630 the mappings): the Kraven base
+  enemy's has FullShell `enm_male_webwrap_anim.model` and no InitialShell, no mappings, no OnlyUseFullShellForFullStatus. So for the hunter the
+  shell from the first hit IS the full wrap. CocoonImpactWebTorso, which round six hosted, is a field of the WebShellEffectsConfig beside
+  CocoonStealthBehind / CocoonStealthPerch / CocoonSurrender: a cocoon of another consumer (by its name the Impact Web gadget's), not the web
+  shooter's shell. Round six's asset was wrong; replaced.
+(2) Hosted: shell() now loads InitialShell, else FullShell, from the hunter's config at run time (107 joints, 8,934 triangles, the web blanket's
+material; drawn whole, WebBlanketSheet::cut 1). The pose is OURS and from bone PLACES, not matrices: the torso's joints rigid with the torso frame
+as before; each upper arm, forearm, thigh and shin (its own joint, its twist joints; the hand with the forearm, the foot with the shin) turned
+about its first joint to point along GTA's bones, so a raised arm takes its web along. Why not the bone-matrix accessor the lead asked for: a
+GTA bone's rotation is of no use to MSM2's skin without the two rigs' rest poses matched bone by bone (anim/retarget.py has them for the baked
+clips; the host has them for the hands only), whereas places need nothing: five names more in GtaWorld::pedBone's table (world.cpp, one hunk:
+both elbows, both hips, the left knee). No twist of a limb about its own axis, no fingers.
+(3) Not done: item 2 (the hints' assignment, the pose write, the surface entity and its scene), item 3 (the shot's splat effect is spawned by
+ShotWebShooter vf29 0x16921c0, not read; the install has visualeffect/equipment/gadget/gdgt_impactweb_projectile_impact_splash/*, unverified
+as the shooter's), item 4 (Kill_v6). What applies the removal of a shell, above.
+
+Tests: melee_weblines_host all ok (the web shell: one shell of the FullShell model, 107 joints, its chest joint on the ped's chest, moving with
+him, gone with him); webdraw_host passes (web shell: 7,228 of 8,934 pieces; the left arm held out to the side: the forearm's joint on the
+ped's elbow, the wrist's on the line to his hand, pieces out to x -0.98; the right arm down); TrevorSwingCore.dll links in build-mingw. No port,
+no oracle, no mutants. Nothing ran in a game.

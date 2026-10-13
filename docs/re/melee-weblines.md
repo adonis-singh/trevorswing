@@ -404,7 +404,11 @@ victim, World::ray for the world).
   (`objects/fx/i20/ig_webshell_impactweb.actor` -> `ig_webshell_sculptedtopose.model`, 63 joints, 5,178 triangles), `FullShell`
   (`enm_male_webwrap_anim.model`, 107 joints, 8,934 triangles), `CocoonStealthBehind`, `CocoonStealthPerch`, `CocoonSurrender` and a face web. Both
   models use the web blanket's material, so the blanket's drawer draws them. The take shows the torso web after the first hit. The tracker's shell code
-  (0x16e7120, 0x16e8160, 0x16e8010) is not read. Hosted: the impact web, rigid on GTA's torso bones (`HostWebBlankets::shell`). Not hosted: FullShell.
+  (round seven, read): at the first add of a build-up 0x16e5d60 applies InitialShell, or FullShell when there is none and
+  OnlyUseFullShellForFullStatus is off, or a look variant `*_webImpact_initial` of the bot's own model (0x16e7120); at the limit `_webImpact_full` /
+  FullShell; 0x16e8160 joint-matches the shell each update; 0x16e79e0 removes it (its events not traced). The Kraven hunter's config has only
+  FullShell, so the full wrap is the shell from the first hit; CocoonImpactWebTorso belongs to another consumer. Hosted: FullShell on GTA's bone
+  places, limbs turned along the bones (`HostWebBlankets::shell`).
 - **The net on a prone webbed enemy**: react node WebBlanket 0x4bb140 -> a state request; the blanket through the playing clip's
   WebBlanketActivateEvent (0x868d50 / 0x868ef0 -> 0x3ee560), as a takedown's. The clip and its payload are not read. Hosted as
   `HostWebBlankets::floor` (ours: when and from where).
