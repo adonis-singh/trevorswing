@@ -115,6 +115,8 @@ public:
     // Crash safety (Host::recover): every ped MSM2 drives goes back to GTA's AI standing, nothing held, none doomed.
     void releaseAll();
     size_t takenCount() const { return taken_.size(); }
+    // MSM2 drives this ped (a synced move's guest, a reaction, a throw): GTA's tasks on it are the host's alone.
+    bool taken(int ped) const { return taken_.count(ped) != 0; }
     void pedBotState(int ped, bool airborne, uint32_t flags) override;
     void pedFight(int ped) override;
     uint32_t pedWeapon(int ped) override;

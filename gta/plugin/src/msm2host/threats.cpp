@@ -1,5 +1,7 @@
 #include "threats.h"
 
+#include "world.h"
+
 #include "drawbudget.h"
 
 #include <algorithm>
@@ -122,7 +124,7 @@ void GtaThreats::end(int) {
     timeScale_ = 1.0f;
 }
 
-ThreatInput GtaThreats::frame(int self, float dt, const Mat4&, bool heroDodging) {
+ThreatInput GtaThreats::frame(int self, float dt, const Mat4&, bool heroDodging, const GtaWorld& world) {
     ThreatInput in;
     const GVec at = g(ENTITY::GET_ENTITY_COORDS(self, true));
     int arr[1024];
@@ -137,6 +139,18 @@ ThreatInput GtaThreats::frame(int self, float dt, const Mat4&, bool heroDodging)
         if (ped == self || PED::IS_PED_A_PLAYER(ped) || PED::IS_PED_DEAD_OR_DYING(ped, true) ||
             PED::IS_PED_IN_ANY_VEHICLE(ped, false) || !PED::IS_PED_HUMAN(ped))
             continue;
+        // A ped MSM2 drives (the guest of a takedown, a finisher or a throw; a reaction) is not an attacker while it does: steer()'s aim task would replace the
+        // clip the bot host plays on him and his job's shot would still be fired (the user, 2026-10-13, playing: "one takedown while it was happening the cop was
+        // still shooting me/ in his shooting pose"). His job ends here; he is not tasked, the bot host has him. Released alive he is found again by GTA's combat.
+        if (world.taken(ped)) {
+            if (const auto held = attackers_.find(ped); held != attackers_.end()) {
+                if (held->second.registered) in.ops.push_back({ThreatOp::Kind::End, ped, held->second.cls, held->second.gun, -1.0f});
+                note("taken attacker=%d", ped);
+                attackers_.erase(held);
+            }
+            seen[ped] = true;
+            continue;
+        }
         const GVec chest = bone(ped, kBoneChest);
         const float d = len(sub(chest, at));
         // A gunman the host tasked stays an attacker: TASK_AIM_GUN_AT_ENTITY replaces his combat task, so

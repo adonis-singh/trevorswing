@@ -42,7 +42,8 @@ public:
     void end(int ped);
     // Before the hosted step: the attackers' state from GTA, their posts for MSM2 (Traversal::threat).
     // heroDodging: the hero is in a dodge state (no ranged job is offered then: threats.cpp)
-    ThreatInput frame(int ped, float dt, const Mat4& camera, bool heroDodging);
+    // world: a ped MSM2 drives (GtaWorld::taken) is no attacker while it does: no aim task, no job, no shot.
+    ThreatInput frame(int ped, float dt, const Mat4& camera, bool heroDodging, const GtaWorld& world);
     // The scale GTA's clock runs at (the last SET_TIME_SCALE): the next GET_FRAME_TIME carries it.
     float timeScale() const { return timeScale_; }
     // After the step: MSM2's answer (the shots' aim, the halo, the ranged warnings, the time scale).
