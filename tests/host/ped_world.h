@@ -243,6 +243,7 @@ struct Result {
     bool deadAtEnd = false;
     int carryTakes = 0, carryThrows = 0;
     int shots = 0;            // web shots created (the flying list grew)
+    std::vector<int> shotFrames;  // the frames they were created on
     bool taken = false;
     int weaponTakes = 0;
     std::string sequence() const {
@@ -320,7 +321,7 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
         ++r.states.back().second;
         {
             const int flying = out.shots ? int(out.shots->size()) : 0;
-            if (flying > wasFlying) r.shots += flying - wasFlying;
+            if (flying > wasFlying) r.shots += flying - wasFlying, r.shotFrames.push_back(f);
             wasFlying = flying;
         }
         if (r.deathState.empty())

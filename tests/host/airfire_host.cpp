@@ -93,9 +93,10 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
   Observed observed{seed.pos, seed.vel};
 
   constexpr int kJumpFrame = 30;   // A
-  // The first tap: 21 frames after the jump's first frame (0.35 s: still rising, so the thrust clamps the vertical speed to the step row's
-  // MaxSpeed as in the take's first entry); a fall: frame 20.
-  constexpr int kPressAfter = 21;
+  // The first tap: its state's entry 21 frames after the jump's first frame (0.35 s: still rising, so the thrust clamps the vertical speed to the step row's
+  // MaxSpeed as in the take's first entry), which is five frames after the press (the tap is read when RB is up, the hero's transition takes it the frame
+  // after).
+  constexpr int kPressAfter = 21 - 5;
   std::vector<std::pair<std::string, int>> states;
   std::string last;
   int pressAt = -1, entry = -1, firstShot = -1, secondShot = -1, left = -1, shots = 0, end = -1;
@@ -127,7 +128,7 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
     if (flying > wasFlying) {
       ++shots;
       if (entry >= 0 && firstShot < 0) firstShot = f - entry;
-      else if (entry >= 0 && secondShot < 0) secondShot = f - (pressAt + 18);
+      else if (entry >= 0 && secondShot < 0) secondShot = f - (pressAt + 18 + 4);  // from the Firing re-entry: the tap is read when RB is up again, four frames after its press
     }
     wasFlying = flying;
     if (entry >= 0 && f >= entry && f <= entry + 2) vyRate.push_back(out.vel.y);
@@ -136,7 +137,7 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
 
   std::string seq;
   for (const auto& [n, frame] : states) seq += (seq.empty() ? "" : " ") + n + "@" + std::to_string(frame);
-  std::printf("airfire_host %s: %s; first shot at entry+%d, second shot %d frames after its tap, %d shots\n", name, seq.c_str(),
+  std::printf("airfire_host %s: %s; first shot at entry+%d, second shot %d frames after its Firing re-entry (the tap's read), %d shots\n", name, seq.c_str(),
               firstShot, secondShot, shots);
   std::fflush(stdout);
   if (entry < 0) fail(0, std::string(name) + ": no air_fire state: " + seq);
@@ -177,8 +178,9 @@ int main(int argc, char** argv) {
   const Take take = readTake(argv[3]);
   if (take.entries.empty()) fail(0, "the take has no AirFire entry");
   scenario("jump", true, 0.0f, 0, "fall", take, argv[1], argv[2]);
-  scenario("fall", false, 40.0f, 20, "fall", take, argv[1], argv[2]);
-  scenario("low", false, 1.6f, 13, "jump_land_idle", take, argv[1], argv[2]);
+  // The falls' presses are five frames before the state's entry (frames 20 and 13): the tap is read when RB is up, the hero's transition takes it the frame after.
+  scenario("fall", false, 40.0f, 20 - 5, "fall", take, argv[1], argv[2]);
+  scenario("low", false, 1.6f, 13 - 5, "jump_land_idle", take, argv[1], argv[2]);
   std::printf("the take's first-shot offsets per entry:");
   for (int s : take.firstShot) std::printf(" %d", s);
   std::printf("; later taps:");

@@ -4474,7 +4474,7 @@ private:
         f.hero = xf_;
         f.camera = cam_;
         f.onGround = !(moverFull().contactTime < 0.0f);
-        f.fireDown = (pad_.buttons & Pad::RB) != 0;
+        f.input = input_.get();
         f.attitude = uint32_t(attitude_.mode());
         f.aimType = uint8_t(aimMgr_.type());
         f.ranged = ranged_.get();
