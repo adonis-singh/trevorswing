@@ -48,6 +48,17 @@ enter write are in no port (every replay starts from a take's image). Section 7c
    CombatCameraManager, the owner, the clock), cm_ask_combat / cm_ask_follow (the requests with their times). The enemies' places come from kill.spec's
    wt_upd. The syntax follows the forms the other specs use; it is not checked by a parser here.
 
+**Read only, for the next round** [read: Hex-Rays of 0x990180, its first two thirds; the listing was not gone through]: the enter (mover, from camera
+rdx, r8 a request whose byte +0x70 has the bits it tests, a flag on the stack) resolves on the hero's actor the components of ClassInfo 0xc2208d0,
+0xb222370, 0xb1f2fe0, 0xb1eff90 and 0xc22b320 into the handles +0xcd4, +0xffc, +0x1000, +0x1004 and +0xfec (0 each without a hero); sets +0x57c (the
+distance's snap) and +0x1080 (the source list's filler runs); calls the blender's enter update 0x9cac70 (handle +0x1008), the distance step 0x996a50 with
+dt 0 and the zoom entry pick 0x996910 (both ported); clears +0x548 and +0x578; calls the enters of the components at +0xff4 (0x9c2dc0), +0xff8
+(0x9d7160) and +0x1010 (0x9d8e70, the pre-rotate); then, unless the stack flag is set, the collision source step 0x996b40 and the pivot 0x997ea0 with
+snap (both ported), takes a matrix (the from camera's actor's, the hero's vf11 with the request's bit 2, else its own actor's), the yaw and pitch of
+it (0x3126910, 0x4c15d0), clamps the pitch by the blended pitch limits (0x9c9770), and builds the boom's direction 0x3128ae0 with +0x564 + +0x1058;
+the rest (about a third: the frame points 0x997470, the frame matrix +0x1018, the snapped solve) was not read. It is glue over ported steps with about
+ten small callees not read; dev/camera-5 (five), camera-8 (two) and the other takes have ccm_enter with the mover's image before and after.
+
 **Corrections of earlier notes** (docs/re/combat-camera.md 1c, 1e, 1f): reason 8 is the hold-off time +0x12d0, not a hero state's; reason bit 7 means "a
 reason against it, a script's camera, or no reason for it", not 0x8b4a90 alone (the handle +0x1314 it asks is 0 in every take); +0x12c8 is stamped while a
 reason for the combat camera holds with either camera active.
