@@ -92,6 +92,10 @@ int main(int argc, char** argv) {
     const char* game = std::getenv("MSM2_DIR");
     const assets::Archives archives(game ? std::string(game) : std::string(std::getenv("HOME")) + "/Games/MSM2");
     inst = LoadAirCombatConfig(archives);
+    const auto file = assets::LoadConfig(archives, "configs/hero/hero_air_combat.config");
+    const std::vector<std::string> unread = AirCombatConfigUnread(file.content);
+    for (const std::string& path : unread) std::fprintf(stderr, "not read: %s\n", path.c_str());
+    k.eq_u32(uint32_t(unread.size()), 0, "every field of the install's config is read by the reader", 0);
     std::fprintf(stderr, "the install's config: %zu entries, %zu count entries, flyers reset %d, no-melee reset time %g\n", inst.moves.size(), inst.counts.size(),
                  int(inst.resetMoveCountForFlyers), inst.noMeleeResetTime);
   }
