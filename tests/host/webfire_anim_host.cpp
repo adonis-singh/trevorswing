@@ -112,7 +112,7 @@ void Scene(const char* const* argv, const char* name, int gap, int taps) {
         if (replaced) Check(p.last < int(r.animFrames.size()) - 1, what + "it is gone before the run ends: blended out, not left on the graph (last on frame " + std::to_string(p.last) + ")");
         else std::printf("      %s: left on the graph at the end of its clip (replaced by no later animation of its hand)\n", what.c_str());
         // A re-entry (the next tap's Firing state) keeps the old state's animation (0x146ea70 with the next state of its own class): it is at full weight when the next one starts.
-        if (i + 1 < plays.size()) {
+        if (i + 1 < plays.size() && gap < 30) {  // (at 40 frames the state has run its length and let its animation go)
             float w = -1;
             for (const Result::AnimFrame::Inst& in : r.animFrames[size_t(plays[i + 1].first)].inst)
                 if (in.handle == p.handle) w = in.weight;
