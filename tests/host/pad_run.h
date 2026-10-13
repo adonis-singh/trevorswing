@@ -10,7 +10,7 @@ namespace msm2host::pedrig {
 struct PadSpan {
     int from, frames;
     uint32_t buttons;
-    float lx = 0, ly = 0, lt = 0, rt = 0;
+    float lx = 0, ly = 0, lt = 0, rt = 0, rx = 0, ry = 0;
 };
 
 struct PadScript {
@@ -21,6 +21,7 @@ struct PadScript {
     float height = 0;  // the hero starts this far above the floor, falling (0: standing on it)
     // Called before each frame's step (the test moves peds, changes the world).
     std::function<void(int frame, PedWorld&)> before;
+    std::vector<uint32_t> vars;  // hero graph float variables to record each frame (PadRun::Frame::vars)
 };
 
 struct PadRun {
@@ -39,6 +40,7 @@ struct PadRun {
         uint8_t f802;
         int8_t combat;
         Vec3 pos;
+        std::vector<float> vars;
     };
     std::vector<Frame> frame;
     std::map<int, std::vector<int>> hitFrames;  // each ped's hits
@@ -77,6 +79,7 @@ inline PadRun RunPad(const char* const* argv, PedWorld& world, const PadScript& 
                 if (s.lx != 0 || s.ly != 0) pad.lx = s.lx, pad.ly = s.ly;
                 if (s.lt != 0) pad.lt = s.lt;
                 if (s.rt != 0) pad.rt = s.rt;
+                if (s.rx != 0 || s.ry != 0) pad.rx = s.rx, pad.ry = s.ry;
             }
         Output out{};
         try {
@@ -98,7 +101,8 @@ inline PadRun RunPad(const char* const* argv, PedWorld& world, const PadScript& 
             lastMove = out.meleeMove;
             if (lastMove) r.moves.push_back({f, last, out.meleeState, out.meleeTargets});
         }
-        r.frame.push_back({last, out.transitionFlags802, out.combatState, out.pos});
+        r.frame.push_back({last, out.transitionFlags802, out.combatState, out.pos, {}});
+        for (const uint32_t v : sc.vars) r.frame.back().vars.push_back(anim.heroGraph().Var(v));
         for (const auto& [id, p] : world.ped)
             if (p.hits != hitsBefore[id]) hitsBefore[id] = p.hits, r.hitFrames[id].push_back(f);
         if (sc.verbose)

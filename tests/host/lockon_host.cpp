@@ -8,7 +8,9 @@
 //  - two peds, one 1.6 m ahead and one nearer at the side: three X without the stick all hit the one ahead (the combo keeps its enemy);
 //  - the second press with the stick toward the other ped takes that ped, and the third press, without the stick, stays on it;
 //  - a second X during the first hit is the buffered follow-up (the second hit starts when the first one's window opens);
-//  - the same with the aim trigger held: the buffered follow-up is dropped, the first hit plays alone; a press in the frame a state takes it still starts.
+//  - the same with the aim trigger held: the buffered follow-up is dropped, the first hit plays alone; a press in the frame a state takes it still starts;
+//  - in HeroStateAimModeIdle the hero graph's Aim_Horizontal and Aim_Vertical are 0.5 with the camera behind the hero and follow the camera when it turns and
+//    pitches (Idle's processor vf28 0x13615e0, IdleProcLook; PENDING's defect 22 had them at 0).
 #include "pad_run.h"
 
 using namespace msm2host;
@@ -64,6 +66,27 @@ int main(int argc, char** argv) {
             Check(r.moves.size() == 2 && r.hits(7) == 2, "follow-up: the second press waits in the picker's buffer and starts the second hit");
             Check(r.moves.size() == 2 && r.moves[1].frame > 84 + 3, "follow-up: the second hit starts after its press left the pad (frame " +
                                                                         std::to_string(r.moves.size() == 2 ? r.moves[1].frame : -1) + ")");
+        }
+    }
+    {
+        constexpr uint32_t kAimHorizontal = 0xb9381d66, kAimVertical = 0x9de5bef1;
+        PedWorld w;
+        PadScript s;
+        s.verbose = verbose, s.frames = 200;
+        s.vars = {kAimHorizontal, kAimVertical};
+        s.spans = {{30, 170, 0, 0, 0, 1.0f}, {80, 30, 0, 0, 0, 0, 0, 1.0f, 0.0f}, {130, 30, 0, 0, 0, 0, 0, 0.0f, 1.0f}};  // the aim trigger, then the camera stick right, then up
+        const PadRun r = RunPad(argv, w, s);
+        Show("aim trigger held, the camera turned from frame 80 and pitched from 130", r);
+        const bool aiming = !r.threw && r.frame.size() == 200 && r.frame[70].state == "aim_mode_idle" && r.frame[199].state == "aim_mode_idle";
+        Check(aiming, "aim variables: HeroStateAimModeIdle through the run");
+        if (aiming) {
+            const auto& a = r.frame[70].vars;
+            const auto& b = r.frame[125].vars;
+            const auto& c = r.frame[199].vars;
+            std::printf("      Aim_Horizontal / Aim_Vertical at 70: %.4f / %.4f, at 125: %.4f / %.4f, at 199: %.4f / %.4f\n", a[0], a[1], b[0], b[1], c[0], c[1]);
+            Check(std::fabs(a[0] - 0.5f) < 0.01f && std::fabs(a[1] - 0.5f) < 0.01f, "aim variables: both 0.5 with the camera behind the hero");
+            Check(std::fabs(b[0] - a[0]) > 0.1f && std::fabs(b[1] - a[1]) < 0.01f, "aim variables: Aim_Horizontal follows the camera's turn");
+            Check(std::fabs(c[1] - b[1]) > 0.1f && std::fabs(c[0] - b[0]) < 0.01f, "aim variables: Aim_Vertical follows the camera's pitch");
         }
     }
     std::printf("%s\n", g_fails ? "FAIL" : "PASS");
