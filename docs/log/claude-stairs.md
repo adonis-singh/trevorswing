@@ -148,3 +148,28 @@ so a single-frame snap would not show in them: the csv numbers carry that.
 - The camera collision pops on the walk down (above).
 - The Mission Row PD steps and Legion Square's steps were not looked at one by one (Legion's three shown in the flat pad changed).
 - No MSM2 reference exists for stairs; the smoothing is ours.
+
+## Lead review (claude, 2026-10-13 night)
+
+- Stacked on main ccf21bdf1 in data/worktrees/claude-phase1 (4 commits, no conflict); builds. [run] stairs_host, ground_host, groundexit_host, combat_camera_host,
+  dodge_host, handback_host, jump_to_air_host, melee_land_host, into_collision_host, padscript_host, synced_guest_host, webstrike_host, webthrow_host pass.
+- Lead mutants [run]: the lift's cap 0.3 -> 3.0 m: stairs_host PASSES; the blend-out 0.25 -> 2.5 s: PASSES. Neither constant is covered by the test (no scene
+  drives the lift to its cap or measures how fast it leaves after the stairs). Ported's wiring (the lift on the drawn position, the camera's target) has no
+  offline test either; the live runs below are its check.
+- Live, before and after in one boot [run: data/scratch/claude/stairs_clip.py on main ccf21bdf1, then on the stacked build 661045386; the 285,-300 staircase;
+  the hero's z and the camera's z per frame from the plugin's log, frames on the stairs with horizontal motion]:
+
+  | run | frames whose height stood still, before -> after | body's largest step | spread of the body's step (mm) | camera's largest step | spread of the camera's step (mm) |
+  |---|---|---|---|---|---|
+  | up walk | 175 of 298 -> 0 of 276 | 0.020 -> 0.007 m | 8.1 -> 0.4 | 0.020 -> 0.006 m | 7.8 -> 2.2 |
+  | up run | 4 of 57 -> 0 of 59 | 0.108 -> 0.082 m | 26.2 -> 5.8 | 0.107 -> 0.081 m | 14.2 -> 6.6 |
+  | down walk | 117 of 186 -> 0 of 224 | 0.020 -> 0.016 m | 7.9 -> 1.5 | 0.053 -> 0.047 m | 10.8 -> 7.3 |
+  | down run | 14 of 73 -> 8 of 70 | 0.108 -> 0.102 m | 47.8 -> 43.2 | 0.204 -> 0.286 m | 50.7 -> 56.2 |
+
+  The run down reads poorly in that table because its first frames are the speed of descent building up; per frame it was 0 / -10 cm pulses before
+  (... -10 -10 -2 0 -10 -9 -3 0 -9 -9 -4 0 ...) and a steady -6 cm after (the 8 still frames are its end on the landing). The camera's largest step in the run
+  down is larger after (0.286 m against 0.204): the worker's "camera collision pops" at the top landing, present on main too; not fixed, not looked into further.
+- Looked at: a contact sheet of the walk up (16 frames at 4 a second, cropped on him): he climbs in stride with the camera steady; in two frames the rear foot is
+  a little inside the tread (the worker's up to 15 cm at a tread's middle). Side by side of all four runs: data/scratch/claude/stairs/stairs_before_after.mp4.
+- The stop in the middle of the staircase (the worker's open item): the walk up of this run ends on the landing, not on the stairs; a stop on the stairs was
+  not rerun live by the lead either.
