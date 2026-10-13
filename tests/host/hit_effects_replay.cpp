@@ -1,4 +1,4 @@
-// Replay of Camera2::CombatCameraHitEffects (port/melee/hit_effects.cpp) on the take dev/hitfx-1 (re/specs/enemyreact/hit_effects.spec): every recorded call of
+// Replay of Camera2::CombatCameraHitEffects (port/melee/hit_effects.cpp) on the takes dev/hitfx-1 and, for the sample with the AnimController's transforms, dev/hitfx-2 (re/specs/enemyreact/hit_effects.spec): every recorded call of
 // the move start 0x9d36c0, the sample 0x9d43b0, the update 0x9d4930 and the camera's turn 0x9d3e00 is run from the component image before the call and
 // compared with the image (and the turned matrix) after it, byte for byte. The config is the install's (LoadHitEffectsConfig), checked against the component's
 // own config the take dumps. What the take does not dump is named where it is supplied: docs/re/hit-effects.md section 10.
@@ -61,7 +61,7 @@ int main(int argc, char** argv) {
     const msm2::assets::Archives archives(argv[2]);
     const hf::Config combat = LoadHitEffectsConfig(archives);
     const hf::Config follow = LoadHitEffectsConfig(archives, "configs/camera/camera_follow_camera_hit_effects.config");
-    const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"hfx_move", "hfx_arm", "hfx_update", "hfx_track", "hfx_turn", "nav_hero", "sam_solve"});
+    const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"hfx_move", "hfx_arm", "hfx_update", "hfx_turn", "nav_hero", "sam_solve"});
 
     // ---- the config each component holds (hfx_move's dump of [component +0x48]) against the install's with the class defaults
     std::map<uint64_t, const hf::Config*> configOf;   // component address -> its config
@@ -217,60 +217,6 @@ int main(int argc, char** argv) {
                                       std::to_string(bad) + " differ)");
     }
 
-    // ---- 0x9d43b0: the sample. Not in the take, taken from the image after the call: the joint as read (+0x94) and the hold flag (+0xbc). The AnimController's two
-    // transforms are not dumped: most samples are the joint times 0.999878, which two identity rotations stored as 16-bit quaternions give (kControllerIdentity);
-    // the others are counted by how far they are from that. Whether the clip record exists is tried both ways.
-    {
-        int n = 0, bad = 0, sampled = 0, noClip = 0, turned = 0, near = 0, rotated = 0;
-        float worst = 0;
-        for (const auto& c : rec.calls("hfx_track")) {
-            const Image before = ImageOf(c.pre_dump("comp")), after = ImageOf(c.post_dump("comp"));
-            hf::TrackIn in;
-            in.qa = in.qb = hf::kControllerIdentity;
-            in.joint = {rd<float>(after.data(), hf::kJoint), rd<float>(after.data(), hf::kJoint + 4), rd<float>(after.data(), hf::kJoint + 8)};
-            in.animFlags = after[hf::kTrackHold] ? 0x1000u : 0u;
-            bool ok = false;
-            for (int clip = 1; clip >= 0 && !ok; --clip) {
-                in.clip = clip != 0;
-                if (!in.clip) in.animFlags = before[hf::kTrackHold] ? 0x1000u : 0u;
-                Image img = before;
-                hf::Track(img.data(), in);
-                ok = Same(img, after);
-                if (ok && before[hf::kJointState] != 0) (clip ? sampled : noClip)++;
-            }
-            ++n;
-            if (std::memcmp(after.data() + hf::kSample, after.data() + hf::kJoint, 12) != 0 && before[hf::kJointState] != 0) ++turned;
-            if (ok) continue;
-            in.clip = true, in.animFlags = after[hf::kTrackHold] ? 0x1000u : 0u;
-            // The rest: the same bytes outside the sample, the last sample and the step, and those floats within a quantum's turn of the port's.
-            Image img = before;
-            hf::Track(img.data(), in);
-            const Image port = img;
-            float d = 0;
-            for (size_t o = hf::kSampleLast; o < hf::kStepSet; o += 4) {
-                d = std::max(d, std::fabs(rd<float>(img.data(), o) - rd<float>(after.data(), o)));
-                std::memcpy(img.data() + o, after.data() + o, 4);
-            }
-            if (d >= 1.0e-4f) img[hf::kStepSet] = after[hf::kStepSet];  // a rotated step passes 0.01 in another frame
-            size_t at = 0;
-            if (Same(img, after, &at)) {
-                if (d < 1.0e-4f) ++near, worst = std::max(worst, d);
-                else ++rotated;  // three moves of the take sample through a quarter turn about Y (the joint's x arrives as z)
-                continue;
-            }
-            if (bad++ < 5) {
-                std::printf("   sample at frame %llu differs at +0x%zx: joint %.9g %.9g %.9g, sample %.9g %.9g %.9g (port %.9g %.9g %.9g)\n", (unsigned long long)c.frame, at, in.joint.x, in.joint.y, in.joint.z,
-                            rd<float>(after.data(), hf::kSample), rd<float>(after.data(), hf::kSample + 4), rd<float>(after.data(), hf::kSample + 8), rd<float>(port.data(), hf::kSample),
-                            rd<float>(port.data(), hf::kSample + 4), rd<float>(port.data(), hf::kSample + 8));
-            }
-        }
-        std::printf("   0x9d43b0: %d calls, %d sampled the joint, %d while tracking without a clip record, %d samples differ from the joint as read\n", n, sampled, noClip, turned);
-        std::printf("   0x9d43b0: %d calls bit for bit with the two transforms as quantized identities, %d with the sample or the step off by at most %.3g, %d through a real rotation "
-                    "(the take has no dump of the transforms)\n", n - near - rotated - bad, near, worst, rotated);
-        Check(n > 0 && bad == 0 && (near + rotated) * 10 < n, "0x9d43b0: every sample's component image outside the sample and the step (" + std::to_string(n) + "), and those with identity transforms (" +
-                                                                 std::to_string(n - near - rotated) + " bit for bit, " + std::to_string(near) + " within 0.1 mm, " + std::to_string(rotated) + " rotated)");
-    }
-
     // ---- 0x9d4930: the update. dt is xmm1. Not in the take: the clip record (whether it exists, its time), the context blender's custom context and the
     // StateValues' clock. The clock is copied from the image after the call where the call sets a state; in a blend out (the only reader of it) it is that
     // time plus the calls' dt since, to within 2 ulp. The clip's time is tried by regime: no record, before the blend in, held, past the hold, and the hero's
@@ -394,6 +340,55 @@ int main(int argc, char** argv) {
         std::printf("   0x9d3e00: %d calls, %d solved a step (hero matrix of the frame %d, the frame before %d, the frame after %d), %d differ (%d of them with a step)\n", n, solved, used[0], used[1],
                     used[2], bad, solvedBad);
         Check(n > 0 && bad == 0, "0x9d3e00: every turn's component image and matrix (" + std::to_string(n) + ", " + std::to_string(bad) + " differ)");
+    }
+    // ---- 0x9d43b0 with the AnimController's two transforms: dev/hitfx-2 has them (hfx_ctl, mid-function in the sample: the controller's flags +0x48 and its
+    // block +0x5b0 with the quaternion +0x5b4 and position +0x5c4 of the first, +0x5d4 / +0x5e4 of the second). The first is the hero graph's root
+    // from the clip's start (pose::ControllerRoots::fromStart), the second the identity on every call of the take. The joint as read is the image's +0x94.
+    if (argc <= 3) {
+        const ts::Recording rec2 = ts::Recording::load(std::string(argv[1]) + "/dev/hitfx-2", {"hfx_track", "hfx_ctl"});
+        std::map<uint64_t, std::vector<ts::Call>> ctlAt;
+        int ctlPre = 0, ctlPost = 0;
+        for (const auto& c : rec2.calls("hfx_ctl")) {
+            ctlPre += c.pre != nullptr, ctlPost += c.post != nullptr;
+            if (c.pre) ctlAt[c.frame].push_back(c);
+        }
+        std::printf("   dev/hitfx-2 hfx_ctl: %d records before, %d after\n", ctlPre, ctlPost);
+        std::map<uint64_t, size_t> used;
+        int n = 0, sampled = 0, bad = 0, rotated = 0, moved = 0, secondIdentity = 0, noCtl = 0;
+        for (const auto& c : rec2.calls("hfx_track")) {
+            if (!c.pre || !c.post) continue;  // a call cut by the recording's first or last frame
+            const Image before = ImageOf(c.pre_dump("comp")), after = ImageOf(c.post_dump("comp"));
+            ++n;
+            hf::TrackIn in;
+            in.joint = {rd<float>(after.data(), hf::kJoint), rd<float>(after.data(), hf::kJoint + 4), rd<float>(after.data(), hf::kJoint + 8)};
+            // the sample reaches the controller only with a clip record and a tracked joint: then the hook has fired in this call
+            const auto at = ctlAt.find(c.frame);
+            const ts::Call* ctl = before[hf::kJointState] != 0 && at != ctlAt.end() && used[c.frame] < at->second.size() ? &at->second[used[c.frame]] : nullptr;
+            Image img = before;
+            if (ctl) {
+                ++used[c.frame], ++sampled;
+                const auto xf = ctl->pre_dump("xf");
+                in.clip = true;
+                in.animFlags = ts::at<uint32_t>(ctl->pre_dump("flags"), 0);
+                in.qa = {ts::at<float>(xf, 4), ts::at<float>(xf, 8), ts::at<float>(xf, 0xc), ts::at<float>(xf, 0x10)};
+                in.pa = {ts::at<float>(xf, 0x14), ts::at<float>(xf, 0x18), ts::at<float>(xf, 0x1c)};
+                in.qb = {ts::at<float>(xf, 0x24), ts::at<float>(xf, 0x28), ts::at<float>(xf, 0x2c), ts::at<float>(xf, 0x30)};
+                in.pb = {ts::at<float>(xf, 0x34), ts::at<float>(xf, 0x38), ts::at<float>(xf, 0x3c)};
+                rotated += in.qa.x != 0.0f || in.qa.y != 0.0f || in.qa.z != 0.0f;
+                moved += in.pa.x != 0.0f || in.pa.y != 0.0f || in.pa.z != 0.0f;
+                secondIdentity += in.qb.x == 0.0f && in.qb.y == 0.0f && in.qb.z == 0.0f && in.qb.w == 1.0f && in.pb.x == 0.0f && in.pb.y == 0.0f && in.pb.z == 0.0f;
+            } else {
+                in.clip = false;
+                noCtl += before[hf::kJointState] != 0;
+            }
+            hf::Track(img.data(), in);
+            size_t where = 0;
+            if (!Same(img, after, &where) && bad++ < 5)
+                std::printf("   dev/hitfx-2 sample at frame %llu differs at +0x%zx (%s)\n", (unsigned long long)c.frame, where, ctl ? "with the controller's block" : "no hfx_ctl call");
+        }
+        std::printf("   dev/hitfx-2 0x9d43b0: %d calls, %d reached the controller (its first transform turned on %d and moved on %d of them; the second is the identity on %d), "
+                    "%d tracked without reaching it, %d differ\n", n, sampled, rotated, moved, secondIdentity, noCtl, bad);
+        Check(n > 0 && sampled > 1000 && bad == 0, "0x9d43b0 with the controller's transforms of dev/hitfx-2: every sample's component image (" + std::to_string(n) + ", " + std::to_string(bad) + " differ)");
     }
     std::printf("hit_effects_replay: %s\n", fails ? "FAIL" : "PASS");
     return fails ? 1 : 0;

@@ -141,12 +141,9 @@ struct TrackIn {
   uint32_t animFlags = 0;  // the tracked actor's AnimController +0x48 (bit 12: the tracking holds, +0xbc)
   Vec3 joint{};            // the joint 0x6fa4c3e9's translation: its matrix by 0x2b15dc0, or the clip's own pose at the clip's time by 0x28da300 when the
                            // record's +4 has bit 20 or 21 or the dword 0x9efc0e4 is 2
-  Quat qa{}, qb{};         // the controller's two transforms: +0x5b4 (quaternion) / +0x5c4 (position), +0x5d4 / +0x5e4
+  Quat qa{}, qb{};         // the controller's two transforms: +0x5b4 (quaternion) / +0x5c4 (position): its root from the clip's start; +0x5d4 / +0x5e4
   Vec3 pa{}, pb{};
 };
-// The controller's two transforms as dev/hitfx-1 shows them: every sample is the joint times 0.999878, which two identity rotations stored as 16-bit
-// quaternions (w = 32766 / 32767) give through 0x311e5a0 (its diagonal is w x w). The transforms themselves are not in the take.
-inline constexpr Quat kControllerIdentity{0.0f, 0.0f, 0.0f, 32766.0f / 32767.0f};
 void Track(uint8_t* c, const TrackIn& in);
 
 // 0x9d28e0(component, dt, camera matrix): a pending step becomes yaw (+0xb4), pitch (+0xb8) and roll (+0x110).

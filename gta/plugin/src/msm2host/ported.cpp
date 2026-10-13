@@ -1420,7 +1420,7 @@ private:
         // and move ends, then the camera turned by the joint tracking and the roll.
         {
             const std::optional<Mat4> joint = hitFx_.tracking() ? anim_.posedJoint(0x6fa4c3e9) : std::nullopt;  // cameraTarget
-            hitFx_.track(joint ? &*joint : nullptr);
+            hitFx_.track(joint ? &*joint : nullptr, anim_.rootFromStart());
         }
         hitFx_.frame(dt, hitFx_.clipClass() ? wamHero_.currentOf(hitFx_.clipClass()) : nullptr, now_);
         hitFxOps();

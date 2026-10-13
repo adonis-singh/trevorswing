@@ -235,7 +235,7 @@ int main(int argc, char** argv) {
                 msm2::Mat4 joint = identity;
                 joint.r[3] = {std::min(f, 20) * kDt, 1.5f, 0.0f, 1.0f};
                 if (f == 60) fx.end(now);  // the move ends: the tracking stops, the roll returns
-                fx.track(&joint);
+                fx.track(&joint, {{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}});
                 inst.phase = float(f) * kDt;
                 fx.frame(kDt, f < 60 ? &inst : nullptr, now);
                 const msm2::Mat4 out = fx.turn(kDt, camera, hero);

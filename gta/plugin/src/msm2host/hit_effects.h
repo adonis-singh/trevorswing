@@ -117,12 +117,16 @@ public:
         remember(clip);
     }
     // Joint tracking and roll. 0x9d43b0 before the frame's update: joint is the hero's cameraTarget joint (0x6fa4c3e9) in the hero's model space (0x2b15dc0).
-    void track(const msm2::Mat4* joint) {
+    // fromStart: the tracked actor's AnimController +0x5b4 / +0x5c4, the graph's root from the clip's start (pose::ControllerRoots::fromStart); its second
+    // transform (+0x5d4 / +0x5e4) is the identity on every sample of dev/hitfx-2. The controller's hold flag (+0x48 bit 12, set on 115 of the take's 1597
+    // samples) is not read: clear.
+    void track(const msm2::Mat4* joint, const msm2::animgraph::Graph::RootPose& fromStart) {
         if (!loaded_) return;
         msm2::hitfx::TrackIn in;
         in.clip = lastClip_ && joint != nullptr;
         if (joint) in.joint = {joint->r[3].x, joint->r[3].y, joint->r[3].z};
-        in.qa = in.qb = msm2::hitfx::kControllerIdentity;  // the AnimController's two transforms (+0x5b4, +0x5d4) as the take has them
+        in.qa = fromStart.q, in.pa = fromStart.t;
+        in.qb = {0.0f, 0.0f, 0.0f, 1.0f};
         msm2::hitfx::Track(c_.data(), in);
     }
     // 0x9d3e00 in the camera mover's update (FollowCameraMover vf14 0x999a50): the camera's matrix turned by the tracking's yaw and pitch and the roll.
