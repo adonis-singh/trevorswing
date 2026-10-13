@@ -7562,12 +7562,13 @@ private:
             return true;
         }
         bool bone(int ped, uint32_t locator, Vec3* pos) override { return o->world_ && o->world_->pedBone(ped, locator, pos); }
-        bool ray(const Vec3& from, const Vec3& to, Vec3* hit, Vec3* normal) override {
+        bool ray(const Vec3& from, const Vec3& to, Vec3* hit, Vec3* normal, int* entity) override {
             RayHit h;
             if (!o->world_ || !o->world_->ray(from, to, h)) return false;
-            *hit = h.pos, *normal = h.normal;
+            *hit = h.pos, *normal = h.normal, *entity = h.vehicle ? h.entity : 0;
             return true;
         }
+        bool entity(int id, Mat4* m) override { return o->world_ && o->world_->entityMatrix(id, m); }
     } blanketWorld_;
     std::unique_ptr<FinisherFeel> feel_;  // the knock-out's time scale (finisher_feel.h)
     std::unique_ptr<ClipTimeScaleEvents> feelEvents_;  // the hero clips' TimeScale events, read from the install

@@ -716,6 +716,17 @@ Mat4 GtaWorld::pedMatrix(int ped) {
     return {{{f.z, 0.0f, -f.x, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {f.x, 0.0f, f.z, 0.0f}, {pos.x, pos.y, pos.z, 1.0f}}};
 }
 
+bool GtaWorld::entityMatrix(int entity, Mat4* m) {
+    if (!ENTITY::DOES_ENTITY_EXIST(entity)) return false;
+    // Entity frame: x right, y forward, z up (GTA). MSM2's rows: right, up, back = right x up.
+    const Vec3 pos = toMsm2(g(ENTITY::GET_ENTITY_COORDS(entity, true)));
+    const Vec3 right = toMsm2(g(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(entity, 1, 0, 0))) - pos;
+    const Vec3 up = toMsm2(g(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(entity, 0, 0, 1))) - pos;
+    const Vec3 back = cross(right, up);
+    *m = {{{right.x, right.y, right.z, 0.0f}, {up.x, up.y, up.z, 0.0f}, {back.x, back.y, back.z, 0.0f}, {pos.x, pos.y, pos.z, 1.0f}}};
+    return true;
+}
+
 // MSM2's igLoc_* locators the clips' web lines name (docs/re/melee-weblines.md) as GTA's skeleton bones (OURS: the nearest bone of the ped's rig).
 bool GtaWorld::pedBone(int ped, uint32_t locator, Vec3* pos) {
     static const std::unordered_map<uint32_t, int> bones = [] {
@@ -729,7 +740,9 @@ bool GtaWorld::pedBone(int ped, uint32_t locator, Vec3* pos) {
             {"igLoc_LF_foot", 14201}, {"igLoc_ankle_l", 14201}, {"LF_foot", 14201}, {"LF_heel", 14201},
             {"igLoc_RT_foot", 52301}, {"igLoc_ankle_r", 52301}, {"igLoc_RT_loleg", 36864}, {"igLoc_LF_loleg", 63931},
             // The web shell's limbs (webblanket.h): the elbows and the hips.
-            {"igLoc_LF_loarm", 61163}, {"igLoc_RT_loarm", 28252}, {"igLoc_LF_upleg", 58271}, {"igLoc_RT_upleg", 51826}};
+            {"igLoc_LF_loarm", 61163}, {"igLoc_RT_loarm", 28252}, {"igLoc_LF_upleg", 58271}, {"igLoc_RT_upleg", 51826},
+            // The web blanket's JointHints that the names above lack.
+            {"spine", 24817}, {"igLoc_foot_l", 14201}, {"igLoc_foot_r", 52301}};
         std::unordered_map<uint32_t, int> m;
         for (const auto& n : names) m[msm2::assets::NameHash(n.first)] = n.second;
         return m;

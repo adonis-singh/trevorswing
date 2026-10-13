@@ -12,15 +12,20 @@
 //
 // Hosted: the event and its time from the install's guest clip (the guest class of the running synced move in the enemy's animsets), the actor's model,
 // Prius values and shape texture from the install; the component itself as ported (msm2/web_blanket.h): the setup 0x16cdc90, the sweeps' issue 0x16cb860
-// the collection 0x16ce770 and the update 0x16ced50 (each against the exe, 1,000,000 cases, 0 mismatches), and the frame's following of the victim
-// 0x16cbd70 (read, no oracle). The spawn point and the direction are 0x3ee560's: one metre from the victim towards the attacker, the victim's forward (a
-// wall's blanket: the wall's normal).
+// the collection 0x16ce770 with the centre's sweep, the frame's following of the victim and of the surface entity with the hints' assignment 0x16cbd70,
+// and the update 0x16ced50 with its pose write (each against the exe, 1,000,000 cases, 0 mismatches). The spawn point and the direction are 0x3ee560's:
+// one metre from the victim towards the attacker, the victim's forward (a wall's blanket: the wall's normal). The Prius' eight JointHints act: each
+// goes to the grid joint nearest to it while the frame follows the victim (0.25 s), that joint's ideal place is the hint's, its first ray starts
+// half as far before it.
 // OURS, each named with what would settle it:
 //  - WHAT A SWEEP MEETS. The world answers a ray (World::ray) where the original sweeps a sphere of CollisionRadius; the victim's body is spheres along
 //    GTA's bones (MSM2: the bot's collision), each a joint of his with a place and no rotation; no ped but the victim is met. The victim's centre is the
 //    Prius' centre joint on GTA's bones.
-//  - NOT PORTED, so absent: the centre query's surface entity (a blanket's frame does not follow a moving surface), the Prius' JointHints (0x16cbd70 gives
-//    them to the nearest joints: a hinted joint's first ray starts half as far and its nudge is the hint's), the requests to dissolve (below).
+//  - THE SURFACE ENTITY. MSM2 sets it at the spawn: the victim's moving surface (0x35357e0: his MovingSurfaceRider's surface, else the MovingSurface
+//    on him or a parent), or the wall's entity BotStateWallStuck gives 0x16cd010; the frame is then kept in that entity's space and goes with it, and a
+//    joint whose sweep met an entity lies in that entity's space. OURS: which entity (the vehicle a ray from the victim's centre meets within 1.5 m,
+//    against the wall's normal or down), and that a hint's place is GTA's bone of its name. The centre's sweep is answered (what it met, where), but
+//    its one reader, the effect 0x16d1380 sends once to the place 0x16cd7b0 makes of it (message 0x6b24f1f6), is not hosted.
 //  - WHEN. The event fires when the move's clock (the hero clip's, which the guest shares) passes it; MSM2 counts it on the bot's ragdoll state. The wall's
 //    blanket comes when the host pins the ped (MSM2: BotStateWallStuck's first update 0x897d60, unless its enter data's value at +0x1d0 is negative, when it
 //    waits for the state's byte +0xf4; who sets that is not read).
@@ -61,7 +66,9 @@ struct WebBlanketWorld {
     virtual ~WebBlanketWorld() = default;
     virtual bool actor(int ped, Mat4* m) = 0;                               // the victim's actor matrix (m may be null); false when the ped is gone
     virtual bool bone(int ped, uint32_t locator, Vec3* pos) = 0;            // a joint of his by MSM2's locator name hash
-    virtual bool ray(const Vec3& from, const Vec3& to, Vec3* hit, Vec3* normal) = 0;  // the world's collision (not the peds)
+    // The world's collision (not the peds). *entity: 0 for the map, else the scene's handle of the moving thing met (a vehicle).
+    virtual bool ray(const Vec3& from, const Vec3& to, Vec3* hit, Vec3* normal, int* entity) = 0;
+    virtual bool entity(int /*id*/, Mat4* /*m*/) { return false; }          // such a thing's matrix; false when it is gone
 };
 
 // The shape texture's net (its green channel), size x size, row 0 at v = 0.
@@ -113,6 +120,8 @@ public:
     void frame(bool playing, float clipTime, float dt, const Vec3& hero, WebBlanketWorld& world);
     const std::vector<WebBlanketSheet>& sheets() const;
     uint32_t skipped() const;
+    // The grid joints that have one of the Prius' hints, over the blankets that lie.
+    size_t hinted() const;
 
 private:
     struct Impl;
