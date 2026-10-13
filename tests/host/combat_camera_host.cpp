@@ -14,6 +14,11 @@
 //     a base context, the boom's start on the ground and the camera 0.25 m from the hero's feet with the follow camera's lens;
 //   - on, with the peds there from the hand-over's own frame (the hero is not on the ground yet in the rig's first frames, so the blender's first
 //     base context is the host's Ground and not the hero's flags'): the same of what GTA is handed, and no step above the limit.
+//   - only the fight counts ([ours], the user, 2026-10-06: "in combat should only begin once fight begins"): the same two peds standing by, not in a fight with the
+//     hero (WorldEnemy::fighting false): the follow camera on every frame; and from his first hit it comes on: the hero swings at the nearer of two peds standing
+//     by: no combat camera before the swing, asked for on the swing's first frame (the ped of the melee move counts, its hit lands 0.4 s later) and kept while
+//     the struck ped is in the fight;
+//   - the largest-step comparisons allow a float step or two (kStepSlackMove / kStepSlackTurn).
 // Usage: combat_camera_host <tuning .tst> <anim graph dir> <game dir> <react .twam> [v: the run with the switch on printed, every 40th frame]
 #include <algorithm>
 #include <cmath>
@@ -27,6 +32,11 @@ using namespace msm2host;
 using namespace msm2host::pedrig;
 
 namespace {
+// The two runs' largest steps are compared with this much slack. They are two cameras at different places: a step is the difference of two positions, each the
+// end of a chain of float operations, so two cameras in the same motion differ by a few float steps (one is 2.4e-7 m at 3 m). Seen with the hero's motion
+// identical in both runs (same step to 9 digits on every frame), at frames 730 .. 734 the two cameras' steps are equal to 9 digits but at frame 732: the follow
+// camera's 0.094180532 m against the combat camera's 0.094181620 m, 1.09e-6 m (a thousandth of a millimetre). A cut or a jump is far above this (centimetres).
+constexpr float kStepSlackMove = 1e-5f, kStepSlackTurn = 1e-4f;
 constexpr int kFrames = 1080, kCome = 20, kGone = 600;  // 18 s at 60 fps; the peds are there from frame 20 and die at 10 s
 struct Shot {
     Mat4 camera, follow;
@@ -61,7 +71,7 @@ void Peds(PedWorld& world) {
     world.ped[1].m = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {1.5f, 0, 7.0f, 1}}};
     world.ped[2].m = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {-2.0f, 0, 9.0f, 1}}};
 }
-std::vector<Shot> Run(const char* const* argv, bool combat, int come = kCome) {
+std::vector<Shot> Run(const char* const* argv, bool combat, int come = kCome, bool fighting = true) {
     PedWorld world;
     world.solidFloor = true;
     Peds(world);
@@ -77,7 +87,7 @@ std::vector<Shot> Run(const char* const* argv, bool combat, int come = kCome) {
     std::vector<Shot> shots;
     for (int f = 0; f < kFrames; ++f) {
         world.now = f;
-        for (auto& [id, p] : world.ped) p.listed = f >= come;
+        for (auto& [id, p] : world.ped) p.listed = f >= come, p.fighting = fighting;  // fighting: GTA's combat AI has them on the hero
         if (f == kGone)
             for (auto& [id, p] : world.ped) p.dead = true;
         const Output out = traversal->step(kDt, kDt, PadAt(f), observed, world);
@@ -87,6 +97,48 @@ std::vector<Shot> Run(const char* const* argv, bool combat, int come = kCome) {
     }
     g_combatCamera = false;
     return shots;
+}
+// The first hit. Two peds stand by (not in a fight: no combat camera), the hero presses X at frame kPress at the nearer (1.6 m ahead); the ped survives it (the one-hit rule off) and a ped
+// his hit struck is in the fight while it is listed, as GtaWorld::enemies has it (PedWorld::struckFight).
+struct FirstHit {
+    int moveStart = -1, hitAt = -1, asked = -1, whole = -1, shownBefore = 0, droppedAfter = 0;  // frames: the melee move's first (state melee_synced), the first World::hitPed, the first combat != 0, == 2;
+    // the frames before the move with the camera asked for; the frames from the move on with it not asked for after it was
+};
+constexpr int kPress = 90, kNear = 7, kFar = 8;  // not 1 and 2: the hero's own id is one of the small ones
+FirstHit HitRun(const char* const* argv) {
+    PedWorld world;
+    world.solidFloor = true;
+    world.struckFight = true;
+    world.ped[kNear].m = PedAt(0, 1.6f);
+    world.ped[kFar].m = PedAt(-2.0f, 9.0f);
+    GraphSwingAnim anim(argv[2], argv[3], "peter");
+    HostEnemies enemies(argv[2], argv[3], argv[4]);
+    auto traversal = makePorted(argv[1], anim);
+    traversal->setGuests(&enemies);
+    g_combatCamera = true;
+    g_oneHit = false;
+    Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
+    seed.ground = true;
+    traversal->enter(seed, world);
+    Observed observed{seed.pos, seed.vel};
+    FirstHit r;
+    for (int f = 0; f < 420; ++f) {
+        world.now = f;
+        Pad pad;
+        if (f >= kPress && f < kPress + 5) pad.buttons = Pad::X;
+        const Output out = traversal->step(kDt, kDt, pad, observed, world);
+        enemies.frame(world, 0.0, kDt, out.enemy);
+        observed = {out.pos, out.vel};
+        if (r.moveStart < 0 && std::string(out.state) == "melee_synced") r.moveStart = f;
+        if (r.hitAt < 0 && world.ped[kNear].hits > 0) r.hitAt = f;
+        if (r.asked < 0 && out.combatCamera) r.asked = f;
+        if (r.whole < 0 && out.combatCamera == 2) r.whole = f;
+        if (f < r.moveStart || r.moveStart < 0) r.shownBefore += out.combatCamera != 0;
+        else if (r.asked >= 0 && !out.combatCamera) ++r.droppedAfter;
+    }
+    g_combatCamera = false;
+    g_oneHit = true;
+    return r;
 }
 // The largest step of the camera's position (m) and of its aim (degrees) in a frame, from frame `from` on.
 void Steps(const std::vector<Shot>& s, size_t from, size_t to, float* move, float* turn, size_t* moveAt, size_t* turnAt) {
@@ -179,11 +231,13 @@ int main(int argc, char** argv) {
     // The steps: from the second frame (the first is the seed's camera) to the end, the changes of camera included.
     float move, turn;
     Steps(combat, 1, combat.size(), &move, &turn, &at1, &at2);
-    char line[200];
-    std::snprintf(line, sizeof line, "no step of the camera's position above the follow camera's own (%.4f m at frame %zu, limit %.4f)", move, at1, moveLimit);
-    Check(move <= moveLimit, line);
-    std::snprintf(line, sizeof line, "no step of the camera's aim above the follow camera's own (%.3f deg at frame %zu, limit %.3f)", turn, at2, turnLimit);
-    Check(turn <= turnLimit, line);
+    char line[240];
+    std::snprintf(line, sizeof line, "no step of the camera's position above the follow camera's own (%.4f m at frame %zu, limit %.4f; %.2e m over of the %.0e allowed)", move, at1,
+                  moveLimit, std::max(0.0f, move - moveLimit), kStepSlackMove);
+    Check(move <= moveLimit + kStepSlackMove, line);
+    std::snprintf(line, sizeof line, "no step of the camera's aim above the follow camera's own (%.3f deg at frame %zu, limit %.3f; %.2e deg over of the %.0e allowed)", turn, at2,
+                  turnLimit, std::max(0.0f, turn - turnLimit), kStepSlackTurn);
+    Check(turn <= turnLimit + kStepSlackTurn, line);
 
     // The stick (frames 150 .. 210) turns the combat camera as far as it turns the follow camera in the same script.
     const auto yawOf = [](const Shot& s) { return std::atan2(s.camera.r[2].x, s.camera.r[2].z) * 57.29578f; };
@@ -216,6 +270,24 @@ int main(int argc, char** argv) {
 
     Handed(combat, follow, whole, "");
     {
+        // [ours] From his first hit it comes on: two peds stand by (not in a fight), the hero presses X at the near one. The fight begins with his swing: the ped of the
+        // melee move he is in counts from the move's first frame (a swing whose hit lands 0.4 s later), and from the hit on the struck ped is in the fight as GtaWorld has it.
+        const FirstHit h = HitRun(argv);
+        char l[260];
+        std::snprintf(l, sizeof l, "peds standing by, the hero not yet swinging: no combat camera on the %d frames before his swing (the swing starts at frame %d)", h.shownBefore, h.moveStart);
+        Check(h.moveStart >= kPress && h.shownBefore == 0, l);
+        std::snprintf(l, sizeof l, "his first hit brings it on: asked for at frame %d, the swing starts at %d and the hit lands at %d", h.asked, h.moveStart, h.hitAt);
+        Check(h.moveStart >= 0 && h.hitAt > h.moveStart && std::abs(h.asked - h.moveStart) <= 1 && h.asked < h.hitAt, l);
+        std::snprintf(l, sizeof l, "it blends in over 2.0 s (%d frames) and is kept while the struck ped is in the fight (%d frames off after)", h.whole - h.asked, h.droppedAfter);
+        Check(h.asked >= 0 && std::abs(h.whole - h.asked - 120) <= 1 && h.droppedAfter == 0, l);
+    }
+    {
+        // [ours] Only the fight counts: the same two peds standing by, not in a fight with the hero: the follow camera on every frame.
+        int shownIdle = 0;
+        for (const Shot& s : Run(argv, true, kCome, false)) shownIdle += s.combat != 0;
+        Check(shownIdle == 0, "peds that are not in the fight: no combat camera (" + std::to_string(shownIdle) + " frames shown)");
+    }
+    {
         // The peds there from the hand-over's own frame.
         const std::vector<Shot> early = Run(argv, true, 0);
         size_t wholeEarly = early.size();
@@ -223,8 +295,9 @@ int main(int argc, char** argv) {
             if (early[f].combat == 2) wholeEarly = f;
         Handed(early, follow, wholeEarly, "peds from frame 0: ");
         Steps(early, 1, early.size(), &move, &turn, &at1, &at2);
-        std::snprintf(line, sizeof line, "peds from frame 0: no step of the camera's position above the follow camera's own (%.4f m at frame %zu, limit %.4f)", move, at1, moveLimit);
-        Check(early[0].combat != 0 && move <= moveLimit, line);
+        std::snprintf(line, sizeof line, "peds from frame 0: no step of the camera's position above the follow camera's own (%.4f m at frame %zu, limit %.4f; %.2e m over of the %.0e allowed)", move, at1,
+                      moveLimit, std::max(0.0f, move - moveLimit), kStepSlackMove);
+        Check(early[0].combat != 0 && move <= moveLimit + kStepSlackMove, line);
     }
 
     // The blend back: the shown camera is the follow camera's own again 0.75 s after the request.
