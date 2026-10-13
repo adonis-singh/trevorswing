@@ -1001,9 +1001,17 @@ class WallFlopEnv {
   virtual void RootTravel(float from, float to, uint8_t block[0x78]) = 0;  // 0x28cbd60(anim, block, from, to): the clip's root motion between the times (+0x14 translation, +0x24 rotation)
   virtual void SetRate(float rate) = 0;                       // 0x28ce590(anim, rate, 0)
   virtual float Clock(uint8_t flags) = 0;                     // 0x3676910's time by the value's flags: bit 1 0x34588b0(), bit 2 the f64 0xc10e6f8, bit 3 the actor of the state's id (+0x80) 0x28a5340, else the f64 0xc10e6e0
+  // The Update 0x894a30 (WallFlopUpdate): the phase functions and the base's callees it calls.
+  virtual void Carry(uint8_t* st, float dt) = 0;               // 0x894d30(state, dt): phase 0, the bot is carried to the wall
+  virtual void Hold(uint8_t* st, float dt) = 0;                // 0x895380(state, dt): phase 1, the bot is on the wall
+  virtual void BaseMove(uint8_t* st, float dt) = 0;            // [[state] +0x90](state, dt): BotStateBase's vf18 0x32e8260, the bot moved by the clip's frame root motion
+  virtual bool ClipOver(uint8_t* st, bool flag, uint32_t n) = 0;  // 0x32e8dc0(state, flag, n): BotStateBase's "the clip is over"
+  virtual void Settle(uint8_t* st) = 0;                        // 0x891f90(state): the frame's motion to the mover manager
 };
 // 0x893ce0(state), called by OnEnter last: see port/bot/wall_flop.cpp.
 void WallFlopStart(uint8_t* st, WallFlopEnv& env);
+// 0x894a30(state, dt), the Update (vf10): the function of the phase +0x78, then 0x891f90, then the velocity to the wall's local frame (0x893080 without `all`).
+void WallFlopUpdate(uint8_t* st, float dt, WallFlopEnv& env);
 // 0x892850. The params are the 0x90 bytes of WallFlopParamsInit / WallFlopNode. The pointers in the state (+0x18, +0x40) are followed as the exe does,
 // the mover, manager and the hit react component unchecked.
 void WallFlopEnter(uint8_t* st, const uint8_t* params, WallFlopEnv& env);

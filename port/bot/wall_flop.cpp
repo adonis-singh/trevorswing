@@ -223,6 +223,25 @@ void WallFlopStart(uint8_t* st, WallFlopEnv& env) {
   SetValue(st + 0x78, 0, env);
 }
 
+// 0x894a30(state, dt) (BotStateWallFlop::vf10): the function of the state's phase (+0x78: 0 carried to the wall, 1 on the wall, 3 comes off), then 0x891f90, then the
+// velocity into the wall's local frame (a tail jump into 0x893080).
+void WallFlopUpdate(uint8_t* st, float dt, WallFlopEnv& env) {
+  switch (int8_t(st[0x78])) {
+    case 0: env.Carry(st, dt); break;
+    case 1: env.Hold(st, dt); break;
+    case 3:
+      env.BaseMove(st, dt);
+      if (env.ClipOver(st, false, 0)) {
+        st[kWsFlags] |= 2;
+        SetValue(st + 0x78, 4, env);
+      }
+      break;
+    default: break;
+  }
+  env.Settle(st);
+  WallFlopToLocal(st, false);
+}
+
 void WallFlopEnter(uint8_t* st, const uint8_t* p, WallFlopEnv& env) {
   env.Note(WallFlopEnv::kBaseEnter, 0);  // 0x32e8060(state, params)
   Put<uint32_t>(st, kWsClass, Get<uint32_t>(p, kWfClass));

@@ -15,6 +15,11 @@
 //    is the input, and must come out the same). The transform's scale is not in the dump: taken as 1. TRIED over three values, the first giving the
 //    recorded state counted: the clip's instance (none; present with the two tag states the same; present with them different): only bit 2 of
 //    +0x1f0 depends on it.
+//  - THE UPDATE 0x894a30 (ru_wallflop: the state, dt (xmm1) before; the state after): the port runs on the recorded state before. READ from the take: the phase +0x78, the
+//    state before, dt. The phase functions (0x894d30, 0x895380), the base's move 0x32e8260 and 0x891f90 are not ported: the replay's Settle (0x891f90's place, the last call
+//    before the tail) puts the recorded state AFTER into every byte except the ones the Update itself writes, so what is checked is only those: the velocity in the wall's local
+//    frame +0x168 .. +0x173 (the tail 0x893080 from the recorded +0x1a4 and wall matrix +0xf8: GENUINE, on every Update), and for a state in phase 3 the Update's own writes
+//    (+0x1f0 bit 1, the phase 4 with the one before, its flag and clock, +0x78 .. +0x7f; the clip-over answer is taken from the recorded phase 4). The takes hold no phase 3.
 // Usage: bot_wallflop_replay <take>
 #include <cstdio>
 #include <cstring>
@@ -82,6 +87,20 @@ struct Env final : bot::WallFlopEnv {
   void SetRate(float) override {}
   float Clock(uint8_t) override { return clock; }
   uint32_t rootCalls = 0;
+  // The Update: the phase functions do nothing; Settle puts the recorded state after into every byte the Update itself does not write.
+  const uint8_t* after = nullptr;
+  int phaseBefore = 0;
+  void Carry(uint8_t*, float) override {}
+  void Hold(uint8_t*, float) override {}
+  void BaseMove(uint8_t*, float) override {}
+  bool ClipOver(uint8_t*, bool, uint32_t) override { return after[0x78] == 4; }
+  void Settle(uint8_t* st) override {
+    for (size_t i = 0; i < bot::kWallFlopStateSize; ++i) {
+      if (i >= 0x168 && i < 0x174) continue;                                          // the tail's output
+      if (phaseBefore == 3 && ((i >= 0x78 && i < 0x80) || i == bot::kWsFlags)) continue;  // the Update's own writes in phase 3
+      st[i] = after[i];
+    }
+  }
 };
 bool Identity(const uint8_t* m) {
   static const float kOne[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
@@ -92,7 +111,7 @@ bool Identity(const uint8_t* m) {
 int main(int argc, char** argv) {
   if (argc < 2) return std::fprintf(stderr, "usage: bot_wallflop_replay <take>\n"), 2;
   ts::Checker k{"bot_wallflop_replay"};
-  const ts::Recording rec = ts::Recording::load(argv[1], {"re_wallflop"});
+  const ts::Recording rec = ts::Recording::load(argv[1], {"re_wallflop", "ru_wallflop"});
   // The ranges of the state the entry writes and the replay compares.
   static const std::pair<size_t, size_t> kWritten[] = {{0x60, 0x64}, {0x78, 0x7b}, {0x7c, 0x84}, {0x84, 0xcc}, {0xd0, 0xd8}, {0xec, 0x1f2}};
   int entries = 0, walls = 0, slots = 0, variant[3] = {}, notExplained = 0;
@@ -156,7 +175,26 @@ int main(int argc, char** argv) {
     }
   }
   if (!entries) throw std::runtime_error("the take has no BotStateWallFlop record");
+  // ---- the Update ----
+  int updates = 0, byPhase[4] = {}, tailNonZero = 0;
+  for (const ts::Call& c : rec.calls("ru_wallflop")) {
+    const auto before = c.pre_dump("st"), after = c.post_dump("st");
+    const auto regs = c.pre_dump("regs");
+    ++updates;
+    const float dt = at<float>(regs.data(), 16);  // xmm1
+    Env env;
+    env.after = after.data();
+    env.phaseBefore = int8_t(before[0x78]);
+    env.clock = at<float>(after.data(), 0x7c);
+    uint8_t st[bot::kWallFlopStateSize];
+    std::memcpy(st, before.data(), sizeof st);
+    bot::WallFlopUpdate(st, dt, env);
+    byPhase[env.phaseBefore == 0 ? 0 : env.phaseBefore == 1 ? 1 : env.phaseBefore == 3 ? 2 : 3] += 1;
+    tailNonZero += st[0x168] != 0 || st[0x16c] != 0 || st[0x170] != 0;
+    k.eq_bytes({st, sizeof st}, {after.data(), sizeof st}, "Update: the port gives the recorded state", c.frame);
+  }
   std::printf("%s: OnEnter %d replayed (wall actor with a matrix %d, hit react slot %d; the instance none / same tags / different tags: %d / %d / %d), %d not explained\n",
               argv[1], entries, walls, slots, variant[0], variant[1], variant[2], notExplained);
+  std::printf("%s: Update %d replayed (phase 0 %d, 1 %d, 3 %d, other %d; the local velocity +0x168 is non-zero in %d)\n", argv[1], updates, byPhase[0], byPhase[1], byPhase[2], byPhase[3], tailNonZero);
   return k.report();
 }

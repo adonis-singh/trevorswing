@@ -3201,3 +3201,57 @@ A Sonnet 5.5 round (the same worker's second and third pieces). Two commits cher
   (cannot fail by themselves): the config floats of +0x1cc, +0x1d0, +0x1d4, +0x1d8, +0x1dc (as the config answers, with the layer time and the step 0), the first root block (its +0x3c is the recorded +0x1e4, identity rotation), the handle +0x60,
   the clock +0x7c. They are checked through the port's own relations on recorded data: +0x1cc >= 0.033, +0x1d0 >= +0x1cc + 0.033, +0x1dc being the config's max with +0x1d0 for a mode of 0 or 1 (a mutant "min for max" in +0x1d0 fails 5 / 8 / 12), +0x1dc = -1 for modes of 2 and more
   (no entry of the six takes has a mode of 2, so a mutant "mode < 3" is NOT caught by the replay; the oracle catches it). Not checked by the replay: the rate (not recorded), the second root block (L), the paths for a moving bot.
+
+### 2. The Update 0x894a30 (WallFlopUpdate) [run; port/bot/wall_flop.cpp, tests/bot/wallflop_oracle.cpp, tests/bot/wallflop_replay.cpp]
+- What it makes the enemy do: each frame, depending on the phase the state is in, it runs the function of that phase (0: the bot is carried to the wall; 1: it is pinned on the wall; 3: it
+  is moved by the clip's own motion and, when the clip is over, the state goes to phase 4 so that it comes off), then hands the frame's motion to the mover and re-expresses the bot's velocity in the wall's own frame.
+  The phases 2, 4 and above do nothing here. The Update itself is that dispatch and the phase 3 test; everything the phases do is in the functions it calls.
+- The steps' list: docs/re/enemy-react.md "Round twenty-nine", "The Update 0x894a30" (40 instructions, read whole). dt is the float in xmm1, passed on unchanged to the phase functions and to the base's vf18.
+- Callees: the phase functions 0x894d30 and 0x895380, the base's vf18 (0x32e8260), 0x32e8dc0 and 0x891f90 are Env calls (stubs in the oracle, each leaving a velocity of its own in +0x1a4 .. +0x1ac, and 0x891f90 also a
+  matrix element in +0xf8, where the tail reads them, so that the order of the calls changes the result); REAL on both sides: 0x893080 (the tail, with 0x3117860), 0x3676910 (phase 4's set) with 0x28a5340.
+  The tail is a jump from the Update; the port calls WallFlopToLocal(st, false).
+- bot_wallflop_oracle (3.9 s): the Update on 1,000,000 cases (phase 0: 160,288, phase 1: 170,606, phase 3: 191,924 with the clip over in 95,454, other phase values 477,182 including 2, 4, 5, 0x7f, 0x80, 0xff; the flags, the wall matrix
+  including singular, tiny and NaN ones, the velocity and dt random with specials): the whole file now 12,100,002 checks, **0 mismatches**.
+- Mutants (the port's WallFlopUpdate, 1,000,000 cases, mismatching checks of 12,100,002): 32, 31 caught, 1 survivor.
+
+| mutant | mismatching checks |
+|---|---|
+| phase 0 calls Hold | 160,288 |
+| phase 1 calls Carry | 170,606 |
+| phase 0 label 2 | 341,949 |
+| phase 1 label 2 | 352,267 |
+| phase 3 label 4 | 351,602 |
+| phase 3 label 2 | 560,145 |
+| phase 2 also carries | 181,661 |
+| phase 4 also holds | 43,022 |
+| phase read unsigned | 0 |
+| phase read as 16 bits | 615,863 |
+| carry gets dt 0 | 157,044 |
+| hold gets dt 0 | 166,912 |
+| base move gets dt 0 | 187,912 |
+| base move not called | 191,924 |
+| clip over flag true | 191,924 |
+| clip over n 1 | 191,924 |
+| clip over inverted | 293,782 |
+| clip over always | 147,867 |
+| flag bit 1 for 2 | 71,422 |
+| flag bit 2 for 2 | 71,349 |
+| flag assigned | 94,315 |
+| flag not set | 47,452 |
+| phase 3 for 4 | 95,352 |
+| phase 5 for 4 | 95,352 |
+| phase not set | 145,915 |
+| phase set at +0x79 | 145,301 |
+| settle not called | 2,000,000 |
+| settle after the tail | 960,439 |
+| settle before the phase | 1,000,000 |
+| tail with all | 1,000,000 |
+| tail not called | 1,000,000 |
+| clip over asked before the base move (base move only when over) | 191,924 |
+
+  The survivor "phase read unsigned" is equivalent: the case labels are 0, 1 and 3, and an int8 and an uint8 have the same value for them and differ only for 0x80 .. 0xff, which no label takes.
+- Replay (tests/bot/wallflop_replay.cpp, `ctest -R '^bot_wallflop_replay_enemyreact-[2-8]$'`, 6 of 6 pass): all 2,153 Updates of the six takes (156 + 342 + 159 + 206 + 520 + 770; pre-phase 0: 292, phase 1: 1,852, other 9 (phase 4 or 2); phase 3: none).
+  READ from the take: the state before (phase, flags), dt (xmm1 of the pre regs). TAKEN from the recorded result: everything the phase functions and 0x891f90 write: the replay's Settle puts the recorded state after into every byte except
+  the ones the Update itself writes; and the clip-over answer (the recorded phase 4). What it GENUINELY checks: the tail, +0x168 .. +0x173 (the velocity through the inverse of the wall matrix) on all 2,153 Updates (the wall matrix is the identity in every one,
+  so the inverse is the identity: the test cannot see a wrong inverse), and for a phase 3 (none in the takes) the Update's own writes. Mutants against the replay: "tail not called" fails (first byte +0x168), "tail reads +0x1a8 for z" fails (+0x170), "tail with all" is NOT caught (with a
+  consistent recorded state the extra fields come out equal; the oracle catches it, 1,000,000). The takes do not show phase 3 at all (docs/re "Round twenty-six": phases 2 and 3 are in no record), so the phase 3 path (base move, clip over, phase 4) is tested by the oracle only.

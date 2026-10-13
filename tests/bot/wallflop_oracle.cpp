@@ -2,12 +2,14 @@
 //  - 0x891ec0 (the params constructor, WallFlopParamsInit) on buffers of garbage: every byte it defines is compared (its class crc is asked of the exe's own
 //    0x307b620 with the name, the way 0x3f6500 forms it).
 //  - 0x892850 (OnEnter, WallFlopEnter) and 0x893080 (WallFlopToLocal) on random states, params, actors, wall matrices and callee answers.
+//  - 0x894a30 (WallFlopUpdate) on states of its own: each phase value, the callees' answers, the wall matrix and velocity.
 //  - 0x893ce0 (WallFlopStart, the OnEnter's last call) on states of its own (the clip's config times, the root blocks, the actor's position and scale, the wall
 //    point and normal, the velocity), and inside every OnEnter case.
 //  REAL (the exe's own code runs): 0x891ec0 with 0x3674cd0 and 0x34d2b30; 0x892850's own code; 0x893080 with 0x3117860 (Mat4 InverseAffine); 0x893ce0's own
 //  code with 0x28d2480 (the anim's first handle), 0x404400 (the actor's position), 0x31297d0 / 0x311e450 (RotateVector), 0x3676910 (the phase set) with 0x28a5340
 //  (the actor's clock); 0x32e9030, 0x32e90c0, 0x32e90b0 (the cache's anim, mover, manager); 0x69acb0 (the hit react component's config value); 0x307b620 (the crc).
-//  STUBS (engine services; the same answers for both sides, logging their arguments): 0x32e8060, 0x28a8970, 0x28ce180, 0x28b6720, 0x28f3b50, 0x28d7b40,
+//  STUBS (engine services; the same answers for both sides, logging their arguments): for the Update 0x894d30, 0x895380, the state's vf18 (0x32e8260), 0x32e8dc0 and
+//  0x891f90, each leaving a velocity of its own (and 0x891f90 a matrix element) where the tail 0x893080 reads it; 0x32e8060, 0x28a8970, 0x28ce180, 0x28b6720, 0x28f3b50, 0x28d7b40,
 //  0x28cc150, 0x29bd7b0, 0x29ba530, 0x69cb80, 0x69cfd0, 0x69ac80, 0x29bd860, 0x29bea20, 0xfde140, 0x28ce990, 0xfdd360, 0x3f6500 (the class info), the hit react
 //  component's vf9; and for the start 0x28cc1a0 (the graph's instance of a class), the state's vf26 (it writes +0x60 as the real one does), 0x3256630 / 0x3256e90
 //  (the entity config and its floats by hash), 0x28ce660 (it sets the layer time the stub of 0x28cc750 then answers), 0x28cc750, 0x28a5370, 0x28cbd60 (writes the
@@ -60,7 +62,7 @@ struct Rng {
 };
 enum Id : uint32_t {
   kNote = 1, kActor, kRequest, kInstance, kInstTag, kInstState, kApply, kHrSet, kHrNormal, kHrSlot, kFind, kTargetTags, kSetTag, kTargetFlag,
-  kClassPlaying, kRequestClass, kConfigBegin, kConfigFloat, kSetTime, kLayerTime, kDt, kRoot, kRate,
+  kClassPlaying, kRequestClass, kConfigBegin, kConfigFloat, kSetTime, kLayerTime, kDt, kRoot, kRate, kCarry, kHold, kBaseMove, kClipOver, kSettle,
 };
 using W = bot::WallFlopEnv;
 constexpr int32_t kLive = 0x1234;
@@ -85,6 +87,9 @@ struct Ctx {
   alignas(16) uint32_t handles[4] = {};
   float cfg[6] = {}, layerTime0 = 0.0f, layerTime = 0.0f, dt = 0.0f;
   bool playing = false, requestOk = true;
+  // The Update's callees leave the velocity (+0x1a4) the tail 0x893080 converts, and 0x891f90 also the wall matrix's first element, as the real ones change them.
+  float sv[4][3] = {}, swm = 0.0f;
+  bool over = false;
   uint32_t reqHandle = 0, rootCalls[2] = {};
   uint64_t ranges = 0, setTimes = 0, refused = 0;  // the exe side's: rates set, clip times set, class requests refused
 } c;
@@ -163,6 +168,14 @@ void b_root(int w, bool anim, uint8_t* out, float from, float to) {
 }
 void b_rate(int w, bool anim, float rate, uint32_t z) { val(w, uint32_t(kRate)), val(w, uint8_t(anim)), valf(w, rate), val(w, z), c.ranges += w == 1; }
 
+// The Update's callees: each marks the state where the tail reads it (its own velocity), so that the order of the calls matters.
+void mark(int k) {
+  for (int j = 0; j < 3; ++j) put<float>(c.m.st + 0x1a4 + 4 * j, c.sv[k][j]);
+}
+void b_phase(int w, uint32_t id, const uint8_t* st, float dt, int k) { val(w, id), val(w, ident(st)), valf(w, dt), mark(k); }
+bool b_clipOver(int w, const uint8_t* st, uint8_t flag, uint32_t n) { return val(w, uint32_t(kClipOver)), val(w, ident(st)), val(w, flag), val(w, n), c.over; }
+void b_settle(int w, const uint8_t* st) { val(w, uint32_t(kSettle)), val(w, ident(st)), mark(3), put<float>(c.m.st + 0xf8, c.swm); }
+
 // ---- the original's stubs ----
 MSABI void s_baseEnter(void*, void*) { b_note(1, W::kBaseEnter, 0); }
 MSABI const uint8_t* s_classPlaying(const uint8_t* anim, uint32_t cls) { return b_classPlaying(1, anim == c.anim, cls) ? c.inst : nullptr; }
@@ -174,6 +187,11 @@ MSABI float s_layerTime(const uint8_t* anim, uint32_t z) { return b_layerTime(1,
 MSABI float s_dt(const uint8_t* actor) { return b_dt(1, actor == c.actor); }
 MSABI void s_root(const uint8_t* anim, uint8_t* out, float from, float to) { b_root(1, anim == c.anim, out, from, to); }
 MSABI void s_rate(const uint8_t* anim, float rate, uint32_t z) { b_rate(1, anim == c.anim, rate, z); }
+MSABI void s_carry(const uint8_t* st, float dt) { b_phase(1, kCarry, st, dt, 0); }
+MSABI void s_hold(const uint8_t* st, float dt) { b_phase(1, kHold, st, dt, 1); }
+MSABI void s_baseMove(const uint8_t* st, float dt) { b_phase(1, kBaseMove, st, dt, 2); }
+MSABI uint8_t s_clipOver(const uint8_t* st, uint8_t flag, uint32_t n) { return b_clipOver(1, st, flag, n); }
+MSABI void s_settle(const uint8_t* st) { b_settle(1, st); }
 MSABI const uint8_t* s_actor(const uint32_t* h) { return b_actor(1, *h); }
 MSABI int32_t* s_request(const uint8_t* anim, int32_t* out, uint32_t cls, uint32_t z) { return *out = b_request(1, anim == c.anim, cls, z), out; }
 MSABI uint8_t* s_instance(void*, int32_t handle) { return b_instance(1, handle); }
@@ -223,6 +241,11 @@ struct Port final : bot::WallFlopEnv {
   float ActorDt() override { return b_dt(0, true); }
   void RootTravel(float from, float to, uint8_t* block) override { b_root(0, true, block, from, to); }
   void SetRate(float rate) override { b_rate(0, true, rate, 0); }
+  void Carry(uint8_t* st, float dt) override { b_phase(0, kCarry, st, dt, 0); }
+  void Hold(uint8_t* st, float dt) override { b_phase(0, kHold, st, dt, 1); }
+  void BaseMove(uint8_t* st, float dt) override { b_phase(0, kBaseMove, st, dt, 2); }
+  bool ClipOver(uint8_t* st, bool flag, uint32_t n) override { return b_clipOver(0, st, flag, n); }
+  void Settle(uint8_t* st) override { b_settle(0, st); }
   // 0x3676910's time by the value's flags (the exe's own code runs on the other side; bit 1 reads 0x34588b0's object, null here).
   float Clock(uint8_t flags) override {
     const auto global = [&](uint64_t rva) { return get<double>(o->fn<const uint8_t*>(rva)); };
@@ -266,7 +289,8 @@ int main(int argc, char** argv) {
     const void* stub;
   } patches[] = {
       {0x32e8060, (const void*)&s_baseEnter}, {0x28cc1a0, (const void*)&s_classPlaying}, {0x3256630, (const void*)&s_configBegin}, {0x3256e90, (const void*)&s_configFloat},
-      {0x28ce660, (const void*)&s_setTime}, {0x28cc750, (const void*)&s_layerTime}, {0x28a5370, (const void*)&s_dt}, {0x28cbd60, (const void*)&s_root}, {0x28ce590, (const void*)&s_rate},    {0x28a8970, (const void*)&s_actor},     {0x28ce180, (const void*)&s_request},
+      {0x28ce660, (const void*)&s_setTime}, {0x28cc750, (const void*)&s_layerTime}, {0x28a5370, (const void*)&s_dt}, {0x28cbd60, (const void*)&s_root}, {0x28ce590, (const void*)&s_rate},
+      {0x894d30, (const void*)&s_carry}, {0x895380, (const void*)&s_hold}, {0x32e8dc0, (const void*)&s_clipOver}, {0x891f90, (const void*)&s_settle},    {0x28a8970, (const void*)&s_actor},     {0x28ce180, (const void*)&s_request},
       {0x28b6720, (const void*)&s_instance},  {0x28f3b50, (const void*)&s_instTag}, {0x28d7b40, (const void*)&s_instState}, {0x28cc150, (const void*)&s_apply},
       {0x29bd7b0, (const void*)&s_component}, {0x29ba530, (const void*)&s_isA},     {0x69cb80, (const void*)&s_hrSet},      {0x69cfd0, (const void*)&s_hrNormal},
       {0x69ac80, (const void*)&s_hrSlot},     {0x29bd860, (const void*)&s_findWide}, {0x29bea20, (const void*)&s_findNarrow}, {0xfde140, (const void*)&s_targetTags},
@@ -289,9 +313,11 @@ int main(int argc, char** argv) {
   auto o_local = o.fn<MSABI void (*)(uint8_t*, uint8_t)>(0x893080);
   auto o_crc = o.fn<MSABI uint32_t (*)(const char*, uint32_t)>(0x307b620);
   auto o_start = o.fn<MSABI void (*)(uint8_t*)>(0x893ce0);
+  auto o_update = o.fn<MSABI void (*)(uint8_t*, float)>(0x894a30);
   static Port port;
   port.o = &o;
   put<const void*>(c.stVt + 26 * 8, (const void*)&s_requestClass);  // the state's vf26 (offset 0xd0)
+  put<const void*>(c.stVt + 18 * 8, (const void*)&s_baseMove);      // vf18 (offset 0x90)
   put<uint64_t>(o.fn<uint8_t*>(0xc21d330), 0);                      // 0x34588b0's object: none (a clock of flag bit 1 is 0)
   put<const void*>(c.vt + 9 * 8, (const void*)&v_classInfo);
   put<const void*>(c.hitReact, c.vt);
@@ -301,7 +327,7 @@ int main(int argc, char** argv) {
   put<const void*>(c.cache + 0x50, c.anim), put<const void*>(c.cache + 0x98, c.manager), put<const void*>(c.cache + 0xf8, c.m.mover);
   put<const void*>(c.anim + 0x150, c.handles);
   static Mut m0, mO;
-  uint64_t stillCases = 0, tagsDiffer = 0, wallCases = 0, defaultCases = 0, slotCases = 0, mode1 = 0, mode2 = 0, noTransform = 0, normalFlat = 0, dotZero = 0, startStill = 0;
+  uint64_t stillCases = 0, tagsDiffer = 0, wallCases = 0, defaultCases = 0, slotCases = 0, mode1 = 0, mode2 = 0, noTransform = 0, normalFlat = 0, dotZero = 0, startStill = 0, updatePhase[4] = {}, updateOver = 0;
 
   // ---- the start's world (0x893ce0): the config floats, the anim's clock, the root blocks, the actor's position and scale ----
   const auto nextUp = [](float v) { return std::nextafter(v, INFINITY); };
@@ -502,6 +528,27 @@ int main(int argc, char** argv) {
     m0 = c.m;
     run("0x893ce0 start", i, [&] { o_start(c.m.st); }, [&] { bot::WallFlopStart(c.m.st, port); });
     startStill += (mO.st[bot::kWsFlags] & 1) != 0;
+
+    // ---- 0x894a30: the Update ----
+    startWorld(false);
+    Fill(r, c.m.st, sizeof c.m.st);
+    {
+      uint8_t* t = c.m.st;
+      put<const void*>(t, c.stVt), put<const void*>(t + bot::kWsActor, c.actor), put<const void*>(t + bot::kWsCache, c.cache);
+      static const uint8_t kPhases[] = {0, 1, 2, 3, 4, 5, 0x7f, 0x80, 0xff, 0xfd};
+      t[0x78] = r.chance(85) ? kPhases[r.next() % 4 + (r.chance(30) ? r.next() % 6 : 0)] : uint8_t(r.next());
+      t[0x7a] = uint8_t(r.chance(50) ? 8 : r.chance(50) ? 0 : r.next());
+      t[bot::kWsFlags] = uint8_t(r.next());
+      Matrix(r, t + bot::kWsMatrix);
+      for (size_t off : {0x1a4, 0x1a8, 0x1ac}) put<float>(t + off, r.any(-5.0f, 5.0f));
+    }
+    for (auto& v : c.sv) for (float& f : v) f = r.any(-5.0f, 5.0f);
+    c.swm = r.any(-2.0f, 2.0f), c.over = r.chance(50);
+    const float step = r.any(0.0f, 0.1f);
+    m0 = c.m;
+    run("0x894a30 Update", i, [&] { o_update(c.m.st, step); }, [&] { bot::WallFlopUpdate(c.m.st, step, port); });
+    updatePhase[int8_t(m0.st[0x78]) == 0 ? 0 : int8_t(m0.st[0x78]) == 1 ? 1 : int8_t(m0.st[0x78]) == 3 ? 2 : 3] += 1;
+    updateOver += int8_t(m0.st[0x78]) == 3 && c.over;
   }
   std::fprintf(stderr, "%d cases of OnEnter (%d of the constructor); in them: velocity still %llu, forward against the normal %llu, tags differ %llu, wall actor %llu "
                "(default matrix %llu), slot %llu, mode 1 %llu, mode 2 %llu, no transform %llu, flat normal %llu\n",
@@ -510,5 +557,7 @@ int main(int argc, char** argv) {
                (unsigned long long)normalFlat);
   std::fprintf(stderr, "the start (OnEnter's and its own, %d + %d cases): rate set %llu, clip time set %llu, class request refused %llu, velocity still (own) %llu\n", n, n,
                (unsigned long long)c.ranges, (unsigned long long)c.setTimes, (unsigned long long)c.refused, (unsigned long long)startStill);
+  std::fprintf(stderr, "the Update (%d cases): phase 0 %llu, 1 %llu, 3 %llu (clip over %llu), other %llu\n", n, (unsigned long long)updatePhase[0], (unsigned long long)updatePhase[1],
+               (unsigned long long)updatePhase[2], (unsigned long long)updateOver, (unsigned long long)updatePhase[3]);
   return k.report();
 }
