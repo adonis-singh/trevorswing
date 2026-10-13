@@ -12,25 +12,51 @@
 //  - React_Webbed_Partial is requested by the state and not shown (a partial layer the bake does not make);
 //  - the arm probes are World::sweep on map geometry from the ped's igLoc_chest bone (kChestHeight over its feet without one); the push-off cast finds no actor (the
 //    state never ends by something coming between the body and the wall);
-//  - the bot has no hit react component, entity config or wall entity: the stuck pose's notice, AnimWallStuckOffsetEvent (the offset stays the class's 0.165 / 0.1)
-//    and every target lookup answer "none"; the bus events and the mover's notifications have no listener; the kill event is handed to the bot host as "killed".
+//  - the bot's hit react component (class 0xadf08f0) is MSM2's own tag code (msm2/hit_react_tags.h: 0x69cb80 / 0x69cfd0, which the state's OnEnter calls before it
+//    picks its clips: kDirection, kUprightStyle, kChestFacing, kZAxisFacing, kImpactSpeed and the graph's Speed) over the host's answers: the joints are the
+//    pose of the bot graph's newest layer-0 instance at its time (MSM2: the object's joint array, last frame's blended pose), a bot that plays nothing stands
+//    (kStandingSpine / kStandingHead); the mover's speed is the bot host's velocity of the bot; the playing instance's AnimChestFacingOverrideEvent / clear
+//    events come from the graph data, its time moved by the instance's start offset as 0x32566c0 does (read from the disassembly, not oracle-checked); the
+//    orientation joint is the install's ActorOrientationJoint;
+//  - the bot has no entity config or wall entity: AnimWallStuckOffsetEvent (the offset stays the class's 0.165 / 0.1) and every target lookup answer "none"; the
+//    bus events and the mover's notifications have no listener; the kill event is handed to the bot host as "killed".
 // MSM2 space; call inside GameMxcsr.
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <optional>
 #include <utility>
+#include <vector>
 
 #include "enemy.h"
+#include "msm2/hit_react_tags.h"
 #include "msm2/wall_stuck.h"
 
 namespace msm2host {
 
 class HostWallStuck final : msm2::botstate::WallEnterEnv {
 public:
-    // body: the bot's world matrix, read as its object's and moved by the state.
-    HostWallStuck(BotGraph& graph, World& world, int ped, Mat4& body) : graph_(graph), world_(world), ped_(ped), body_(body) {
+    // body: the bot's world matrix, read as its object's and moved by the state. orientationJoint: the name hash of the bot's ActorOrientationJoint.
+    HostWallStuck(BotGraph& graph, World& world, int ped, Mat4& body, uint32_t orientationJoint) : graph_(graph), world_(world), ped_(ped), body_(body) {
+        const float one = 1.0f;
+        for (size_t off : {0x70, 0x74, 0x78}) std::memcpy(object_ + off, &one, 4);  // the object's scale
+        // the hit react component: +0x10 the object's slot, +0x48 its owner (+0x98 the mover), +0x310 the config (+0x84 the joint)
         const uint8_t* p = object_;
+        std::memcpy(slot_, &p, 8);
+        p = slot_;
+        std::memcpy(react_ + 0x10, &p, 8);
+        p = mover_;
+        std::memcpy(reactOwner_ + 0x98, &p, 8);
+        p = reactOwner_;
+        std::memcpy(react_ + 0x48, &p, 8);
+        std::memcpy(reactConfig_ + 0x84, &orientationJoint, 4);
+        p = reactConfig_;
+        std::memcpy(react_ + 0x310, &p, 8);
+        p = reactHolder_;
+        std::memcpy(owner_ + 0xe8, &p, 8);
+        p = object_;
         std::memcpy(actor_, &p, 8);
         const uint16_t hi = uint16_t((uint32_t(ped) >> 20) & 0x7ff);
         const uint32_t lo = uint32_t(ped) & 0xfffff;
@@ -70,6 +96,7 @@ private:
     static constexpr uint32_t kChestLocator = 0x33e832a0;      // igLoc_chest: the joint IssueArmChecks reads
     static constexpr uint32_t kMotionStopped = 0x0faac5e2;     // AnimMotionStoppedEvent
     static constexpr float kChestHeight = 1.2f;                // STAND-IN where the World has no igLoc_chest bone for the ped
+    static constexpr float kStandingSpine = 1.0f, kStandingHead = 1.65f;  // STAND-IN: the joints' heights of a bot whose graph plays nothing (the ped stands in GTA's pose)
     struct Cast {
         alignas(8) uint8_t head[0x10]{};  // +0xa u16 the hit count (the push-off cast's: none)
         Vec3m pos{};
@@ -168,16 +195,111 @@ private:
     void EventCustomCause(uint8_t*) override {}
     void EventAddOriginalCause(uint8_t*, uint32_t) override {}
     void SetTracked(uint8_t* variable, uint8_t value) override { variable[0] = value; }
-    // ---- components and configs: none
-    const uint8_t* Component(const uint32_t*) override { return nullptr; }
+    // ---- the hit react component: MSM2's tag code over the host's answers (the header's list)
+    struct Tags final : msm2::botstate::HitReactTagsEnv {
+        HostWallStuck& o;
+        std::optional<msm2::pose::Pose> pose;  // the playing instance's, read once per enter
+        std::vector<uint8_t> records, payloads;
+        alignas(8) uint8_t instance[0x408]{};
+        explicit Tags(HostWallStuck& owner) : o(owner) {
+            if (const auto* in = o.playing()) pose = o.graph_.pose(*in, in->Time());
+        }
+        bool HasJoint(const uint8_t* object, uint32_t joint) override {
+            if (!object) return false;
+            if (!pose) return joint == msm2::botstate::kJointSpine || joint == msm2::botstate::kJointHead || joint == o.orientationJoint();
+            return std::find(pose->hashes.begin(), pose->hashes.end(), joint) != pose->hashes.end();
+        }
+        msm2::Mat4 JointMatrix(const uint8_t*, uint32_t joint) override {
+            if (pose) return pose->Joint(joint);
+            msm2::Mat4 m{};
+            m.r[0].x = m.r[1].y = m.r[2].z = m.r[3].w = 1.0f;
+            m.r[3].y = joint == msm2::botstate::kJointHead ? kStandingHead : kStandingSpine;
+            return m;
+        }
+        float MoverSpeed(const uint8_t*, Vec3m* direction, float, bool) override {
+            const Vec3& v = o.velocity_;
+            const float speed = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+            *direction = speed > 0.0f ? Vec3m{v.x / speed, v.y / speed, v.z / speed} : Vec3m{o.body_.r[2].x, o.body_.r[2].y, o.body_.r[2].z};
+            return speed;
+        }
+        uint8_t* Graph(const uint8_t*) override { return o.graphBlock_; }
+        const uint8_t* PlayingInstance(const uint8_t*) override {
+            const auto* in = o.playing();
+            if (!in) return nullptr;
+            std::memcpy(instance + 0x3f4, &in->phase, 4);
+            std::memcpy(instance + 0x400, &in->duration, 4);
+            return instance;
+        }
+        void EventQuery(uint8_t* query, const uint8_t*, const uint8_t*, float* time) override {
+            constexpr uint32_t kChestFacingField = 0xfa3f5f36;  // AnimChestFacingOverrideEvent's ChestFacing: a tag value's name
+            struct Found {
+                float time;
+                uint32_t type, value;
+                bool body;
+            };
+            std::vector<Found> found;
+            const auto* in = o.playing();
+            if (in) {
+                for (uint32_t type : {msm2::botstate::kChestFacingOverrideEvent, msm2::botstate::kChestFacingClearOverrideEvent})
+                    for (const auto& e : o.graph_.graph().EventsOf(*in, type)) {
+                        const uint32_t* value = e.ev->Field(kChestFacingField);
+                        found.push_back({e.time, type, value ? *value : 0, value != nullptr});
+                    }
+                std::stable_sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.time < b.time; });
+                // 0x32566c0: the query's time, moved by the instance's start offset (+0x3d0: the root node's sync phase)
+                if (const float offset = in->window.phase; offset > 0.0f) {
+                    if (in->flags & 4) {
+                        const float t = in->duration * offset + *time, a = std::fabs(t), wrapped = a - std::floor(a / in->duration) * in->duration;
+                        *time = 0.0f <= t ? wrapped : -wrapped;
+                        if (!(*time >= 0.0f)) *time += in->duration;
+                    } else {
+                        *time = (in->duration - *time) * offset + *time;
+                    }
+                }
+            }
+            records.assign(found.size() * 0x20, 0), payloads.assign(found.size() * 0x10, 0);
+            for (size_t i = 0; i < found.size(); ++i) {
+                uint8_t* payload = payloads.data() + i * 0x10;  // {0, the payload's type, the body: the ChestFacing value}
+                std::memcpy(payload + 4, &found[i].type, 4);
+                std::memcpy(payload + 8, &found[i].value, 4);
+                const uint64_t tagged = uint64_t(payload) | (found[i].body ? 1 : 0);
+                std::memcpy(records.data() + i * 0x20, &tagged, 8);
+                std::memcpy(records.data() + i * 0x20 + 8, &found[i].time, 4);
+            }
+            const uint64_t list = uint64_t(records.data()), count = found.size();
+            std::memcpy(query, &list, 8);
+            std::memcpy(query + 8, &count, 8);
+        }
+        uint32_t ChestFacingOverride(const uint8_t* payload) override {  // the event's ChestFacing, kAny (the enum's value 0) without one
+            uint32_t value = msm2::animgraph::kTagAny;
+            if (payload) std::memcpy(&value, payload, 4);
+            return value;
+        }
+        void GraphSetTag(uint8_t*, uint32_t tag, uint32_t value) override { o.graph_.graph().SetTag(tag, value); }
+        void GraphSetFloat(uint8_t*, uint32_t var, float value) override { o.graph_.graph().SetVar(var, value); }
+        void TagSetPut(const uint8_t*, uint32_t, uint32_t) override {}  // an instance's own tags: the state passes no instance
+    };
+    uint32_t orientationJoint() const {
+        uint32_t joint;
+        std::memcpy(&joint, reactConfig_ + 0x84, 4);
+        return joint;
+    }
+    const uint8_t* Component(const uint32_t* handle) override { return reinterpret_cast<const uint8_t*>(handle) == reactHolder_ + 0x1c ? react_ : nullptr; }
+    const void* ComponentVf48(const uint8_t* component) override { return component; }
+    bool IsA(const void* classInfo, uint64_t classRva) override { return classInfo == react_ && classRva == 0xadf08f0; }
+    uint32_t HitReactQuery(const uint8_t* component) override { return msm2::botstate::HitReactOrientationJoint(component); }
+    void HitReactSet(const uint8_t* component, uint32_t joint, uint8_t withMotion) override {
+        Tags tags(*this);
+        msm2::botstate::HitReactPoseTags(component, joint, withMotion != 0, tags);
+    }
+    void HitReactDirection(const uint8_t* component, const Vec3m* normal, uint32_t) override {
+        Tags tags(*this);
+        msm2::botstate::HitReactDirectionTags(component, *normal, nullptr, tags);
+    }
+    // ---- other components and configs: none
     const uint8_t* ComponentByTable(const uint8_t*, uint64_t) override { return nullptr; }
     const uint8_t* ComponentByList(const uint8_t*, uint64_t) override { return nullptr; }
     const uint8_t* JointRecord(const uint8_t*, int32_t) override { return nullptr; }
-    const void* ComponentVf48(const uint8_t*) override { return nullptr; }
-    bool IsA(const void*, uint64_t) override { return false; }
-    uint32_t HitReactQuery(const uint8_t*) override { return 0; }
-    void HitReactSet(const uint8_t*, uint32_t, uint8_t) override {}
-    void HitReactDirection(const uint8_t*, const Vec3m*, uint32_t) override {}
     const uint8_t* RegistryLookup(uint64_t, uint32_t) override { return nullptr; }
     const uint8_t* ConfigFind(const uint8_t*, const uint8_t*, uint32_t) override { return nullptr; }
     float OffsetEvent(const uint8_t*) override { return 0.165f; }
@@ -228,6 +350,7 @@ private:
     Mat4& body_;
     msm2::botstate::WallStuck s_{};
     alignas(16) uint8_t actor_[0x100]{}, object_[0x100]{}, owner_[0x200]{}, mover_[0x800]{}, graphBlock_[0x200]{}, event_[0x400]{}, killEvent_[0x400]{};
+    alignas(8) uint8_t react_[0x360]{}, reactOwner_[0xa0]{}, reactConfig_[0x88]{}, reactHolder_[0x20]{}, slot_[8]{};
     std::map<uint32_t, Cast> casts_;
     uint32_t lastCast_ = 0;
     uint32_t zero_ = 0;
