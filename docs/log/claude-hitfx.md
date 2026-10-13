@@ -476,3 +476,30 @@ wait:25: fight:40 ends at record frame 5601 / video 42.89 s, walk:25 at 7137 / 6
 away: walking does not shake the hunters off), dev/camera-2 (with combat_camera_blend.spec: fight:25, walk:15,
 wait:20) and dev/camera-3 (fight:30, leave:25, wait:25), the last two as this is written.
 The worker's context is spent; a fresh worker takes the branch with docs/re/combat-camera.md 2c.
+
+## Round ten (2026-10-13): the solve replays whole; the context blender's channels and ceiling mix ported
+
+**Asked**: take over the combat camera: the solve's whole replay on the new takes, then the blender's update, vf13, the enter and reset, the selection; host only
+when vf13 + the solve + the blender replay a take whole. A new worker.
+
+**Done** (docs/re/combat-camera.md 1f, 2c, 4c, 6)
+1. **The takes dev/camera-1 .. 3 read** (fight.log, the videos' ends as contact sheets, cm_select and the ccm_* hooks). None has a fight's end: the combat camera
+   is wanted from the first activation to the last frame of each (camera-1: on from frame 4717; camera-2: from 4265, off and on four times during the walk onto a
+   wall; camera-3: from 3988, off and on four times during the leave, the hunters follow into a garage). The first 18 .. 28 s of each are the perch, the approach
+   and a stealth takedown under the follow camera.
+2. **combat_camera_replay runs `Solve` whole** on the 0x1130 takes: 4060 + 1357 + 3222 solves, 0 differ (the mover's 0x1130 bytes, the collision's five arguments,
+   the node's position after FrameB), and beside it 0x994f50's frustum, 0x9945e0's planes and 0x993100's pivot (8639 of 8639 each). The port needed no change. Two
+   things the takes taught: the viewport's aspect moves an ulp either side of 16 / 9 from frame to frame (searched), and the install's FrustumSize is 0.8 / 0.8 / 0.8 /
+   0.92 (LoadCombatCameraConfig reads it now; it had the class default 0.9). Three mutants in the port's code fail the replay.
+3. **The context blender** (new: port/camera/combat_context_blender.cpp, msm2/combat_context_blender.h, tests/camera/combat_context_blender_oracle.cpp,
+   tests/host/combat_context_blender_replay.cpp). The update 0x9d2360 and its five steps read; ported with oracle: the **channel blend** (the six parts' copies of one
+   code: 0x9ce830 = 0x9d0150 = 0x9cfb00 byte for byte but the copy's address; 0x9cee80 and 0x9d07a0 with their own lerp, copy and two operand orders), the fade's
+   spring 0x9d2410, the **ceiling mix** 0x9d18c0. Oracle 1,000,000 cases, 3,800,016 checks, 0 mismatches; 17 mutants, 16 caught, one equivalent. Replay on
+   dev/camera-2: the five channels after every update that puts no context on. The take exercises little of it (2c's table says what).
+
+**Not done, and why**: 0x9d1180 whole (CollisionSource's channel needs a joint of the hero and a string assign; BoomMod's mix 0x9c8da0 is 388 lines, unread),
+0x9c6c40, the put 0x9cc9f0 and the two state steps, the blender's config as an image (the classes' defaults are not read), everything of vf13, the enter, the
+reset, the selection. **Nothing is hosted and nothing in the plugin's behaviour changes**: the blender's port is linked into msm2port and called by tests only.
+
+**Edits outside my own files**: tests/host/CMakeLists.txt and tests/camera/CMakeLists.txt (a test each, combat_camera_replay's three new sessions),
+port/camera/CMakeLists.txt (one source). **Nothing of this round ran in a game.**
