@@ -1349,3 +1349,55 @@ its back to it, feet about 0.3 m off the ground, in the net. s9-wallback (the pe
 the wall. The head-down hang of rounds twelve to fourteen is gone: it was the fallback variant, as round fourteen's
 worker found, and my "it is the clip, so it is MSM2's" of round twelve's review was wrong.
 Not hosted: the shot's timing (8 frames against MSM2's 15: the release, not the press, by the worker's reading).
+
+## 10-13 (Round sixteen, claude) Stopped at the merged state: what answers a tap, read from the exe; the take that decides it; hand-over
+
+This worker's context carried round fifteen and is at its end. The branch is main 209825dce (the lead's way: old tip tagged `r15-tip`, `git rebase --onto main`), with
+this section on top. Nothing was ported or hosted this round; the tree builds; no test was rerun after the rebase (no code changed).
+
+### 1. Which read answers the takes' taps (read from the disassembly; not ported)
+- **The web shooter's tap hold +0x6d8 is a burst counter, not a tap.** Its only writers in the class: vf0 0x1886790 (0, and +0x6dc / +0x6e0 from the config's
+  +0x20 / +0x24), vf67 0x1887110 and vf92 (0), and the fire vf43 0x1886dd0 at 0x1886f0a .. 0x1886f82: at every fire +0x6d0 = the game time; a counter of 0
+  becomes [+0x6dc] - 1 when that is above 1, else [+0x6e0] - 1 when that is above 1 and 0x3603cd0(0xb6c9270, 0x6b) answers (a perk test, not read), unless the
+  fire's flag r14b is set; a counter above 0 counts down. So WeaponWebShooter's vf92 0x1886a60 answers 0x1000001 (pressed and tapped) only to repeat a burst's
+  remaining shots within 0.25 s of the last fire. With a burst of 1 it never does: **the takes' taps are answered by WeaponGame's read 0x1859a30** (ported in
+  round fifteen).
+- **Byte 3 there is ButtonTapped(button, 0.2, maxHold = the f32 0xc27a008).** The cache's hold time (msm2/buttons.h, ported) is 0 on the press frame and grows by
+  the input dt on every later frame the button is down, the release frame included; a tap of the takes' 3 .. 5 frames has a hold of 0.05 .. 0.08 s. With the
+  image's 0 in 0xc27a008 byte 3 could never answer, so the global is not 0 at run time: it belongs to the "Weapon" debug block 0xc27a000 (record 0xa890128 with
+  the callback 0x3b20130), which no code writes by address. **Its run-time value is not in the exe's code: a take must give it.**
+- The spec for that take (the expression forms are those of re/specs/gadgets/*.spec and docs/log/msm2-harness.md's `img+`; I did not run it):
+  ```
+  hook weapon_input 1859a30
+    max_calls_per_frame 12
+    pre  regs
+    pre  this    rcx 0x700
+    pre  mode    [rsp+0x28] 0x40
+    pre  weapondbg img+c27a000 0x10
+    post regs
+    post out     @rdx 0x4
+  hook websh_input 1886a60
+    max_calls_per_frame 12
+    pre  regs
+    pre  this    rcx 0x700
+    post regs
+    post out     @rdx 0x4
+  hook weapon_fire 1886dd0
+    max_calls_per_frame 4
+    pre  regs
+    pre  this    rcx 0x700
+    post this    @rcx 0x700
+  ```
+  with shot_target3.spec's weapon_vf22, firing_enter / firing_exit and state hooks, and the plan `rb*3,wait:5` three times (taps), then one RB held 0.15 s, 0.25 s
+  and 0.5 s (which hold still fires tells the tap time; `weapondbg` +8 gives it directly). Read from it: the four bytes per trigger and frame, the mode's +8 /
+  +0xc / +0x10 / +0x14 / +0x1c of each trigger, this +0x6d8 / +0x6dc / +0x6e0 at a fire.
+- Until then the host's rule could not be made MSM2's with a known number; webshooter.cpp is unchanged.
+
+### 2 and 3. NOT started
+The slot states, the fire modes, the try-fire's caller, the Firing state; 0x4a84d0, 0x62d5d0, the plain shot's WallStickDistance default, 0x28c7f70; the blended
+pose and an oracle of 0x32566c0. kFireFrames, kGroundFiringSeconds, kGroundOverSeconds, kWallCheckAfter, kWallWindowFrom and kWallStickDefault are still the host's.
+
+### For the next worker
+1. The try-fire's caller: not a virtual of WeaponWebShooter's table; of 0x3984880's 27 callers 0x1897010, 0x1897050, 0x187cc70 and 0x1857780 / 0x1858060 are unread.
+   The fire vf43 0x1886dd0 is where a shot leaves (round six: 3 frames after firing_enter): reading it backwards from its caller gives the Firing state's part.
+2. Then the lead's order of round sixteen, items 1 to 3.
