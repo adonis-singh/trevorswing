@@ -64,10 +64,10 @@ private:
         int shots = 0;
         float sinceShot = 1e9f;  // seconds since the host's last shot of his
         // What the host has him doing (threats.cpp steer): holding the aim (from the job's start to its shot) or moving between his shots.
-        enum class Mode { None, Hold, Move } mode = Mode::None;
+        enum class Mode { None, Hold, Move, Stop } mode = Mode::None;
         float dwell = 0;      // Hold between two moves: seconds left before the next move may start
         float moveLeft = 0;   // Move: seconds left before a new destination is chosen
-        float moveAge = 0;    // Move: seconds since the destination was given
+        float moveAge = 0;    // Move: seconds since the destination was given; Stop: seconds since the stand-still
         int strafe = 1;       // the side he last circled to (+1 / -1)
     };
     std::unordered_map<int, Attacker> attackers_;

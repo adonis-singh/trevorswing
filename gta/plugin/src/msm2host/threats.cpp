@@ -24,7 +24,8 @@ constexpr float kShotWindow = 0.5f;  // OURS: how long after the host's shot a g
 // movement between their shots. They keep a band of range to the hero, circle in it, close in when far and step back when he comes close.
 constexpr float kBandLo = 6.5f, kBandHi = 12.0f, kPreferred = 9.0f;  // m: the range band they strafe in; where they go back to
 constexpr float kCloseIn = 5.0f, kFar = 14.0f;                       // m: nearer than this he steps back, farther he closes in
-constexpr float kSettle = 0.4f;                                      // s: he stands this long before a job is offered
+constexpr float kSettle = 0.6f;                                      // s: he starts to stop this long before a job is offered
+constexpr float kStill = 0.25f;                                      // m/s: slower than this he is standing
 constexpr int kMoveMax = 6000;                                       // ms: the move task's own limit
 constexpr int kMaxOnScreen[5] = {1, 1, 2, 3, 4}, kMaxOffScreen[5] = {0, 1, 1, 2, 3};
 constexpr int kBoneHead = 31086, kBoneChest = 24818, kBoneRightHand = 57005;
@@ -255,7 +256,20 @@ void GtaThreats::steer(int ped, int self, Attacker& a, float dist, bool hold, fl
     a.moveLeft -= dt;
     a.moveAge += dt;
     if (hold || a.mode == Attacker::Mode::None) {
-        // A task GTA dropped is given again ("retask"); a move left running into a job is replaced by the aim hold.
+        // From a walk the aim task takes about a second to bring him to a stop (measured: 1.5 m/s at the switch, 0.25 m/s a second later), the
+        // stand-still task 0.35 s: he stops first and takes up the aim at a stand, so he is still from the warning to the shot.
+        const bool walking = (a.mode == Attacker::Mode::Move || a.mode == Attacker::Mode::Stop) && ENTITY::GET_ENTITY_SPEED(ped) > kStill;
+        if (walking && (a.mode == Attacker::Mode::Move || a.moveAge < 1.0f)) {
+            if (a.mode == Attacker::Mode::Move) {
+                PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true);
+                TASK::TASK_STAND_STILL(ped, 3000);
+                a.mode = Attacker::Mode::Stop;
+                a.moveAge = 0;
+                note("stop attacker=%d range=%.2f", ped, dist);
+            }
+            return;
+        }
+        // A task GTA dropped is given again ("retask")
         if (a.mode != Attacker::Mode::Hold || !running(kAimTask)) {
             const bool dropped = a.mode == Attacker::Mode::Hold;
             aim(dropped ? "retask" : hold ? "hold" : "start");

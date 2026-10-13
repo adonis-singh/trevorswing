@@ -146,6 +146,7 @@ def main() -> None:
     health0 = int(g.send(f"native GET_ENTITY_HEALTH i i:{me}"))
     dist = 1.8 if a.melee else a.dist
     peds = []
+    since = g.out_size()  # before the peds exist: the first job's register and warning are the plugin's, at once
     for i in range(a.peds):
         side = (i - (a.peds - 1) / 2) * 2.0
         px, py = x + fx * dist - fy * side, y + fy * dist + fx * side
@@ -156,7 +157,6 @@ def main() -> None:
         g.send(f"native SET_PED_FLEE_ATTRIBUTES v i:{ped} i:0 b:0")
         g.send(f"native TASK_COMBAT_PED v i:{ped} i:{me} i:0 i:16")
         peds.append(ped)
-    since = g.out_size()
     g.send("log threat")
     gs = subprocess.run([str(HARNESS / "gta.sh"), "pid"], check=True, capture_output=True, text=True).stdout.strip()
     cap = subprocess.Popen([sys.executable, str(HARNESS.parent.parent / "harness/capture.py"), gs, str(out / "threat.mkv"),
