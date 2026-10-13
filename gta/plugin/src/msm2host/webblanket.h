@@ -92,7 +92,11 @@ struct WebBlanketSheet {
     float dissolve = 0.0f;  // 0 .. 1
     int ped = 0;
     int cut = 0;            // the pieces along a triangle's side; 0: webmesh.h's kBlanketCut
-    float grow = 1.0f;      // the share of the pieces drawn, 0 .. 1 (a web shell building up over the hits: HostWebBlankets::shell)
+    float grow = 1.0f;      // how far a web shell has built up, 0 .. 1 (HostWebBlankets::shell)
+    // A shell that is building up draws only the pieces within `radius` of `centre` (MSM2 world; the first hit's point, going with the ped), their edge ragged by a hash of
+    // the piece's number; radius <= 0: every piece.
+    Vec3 centre{};
+    float radius = 0.0f;
 };
 
 
@@ -123,11 +127,11 @@ public:
     // OURS: the pose (GTA gives bone places: the torso's joints go rigidly with the torso frame of the chest, spine_B and the upper arms, at the ped's
     // shoulder width and kShellLoose wider; an upper arm, forearm, thigh and shin are turned to point along GTA's bones; no twist, no hands), the half
     // second it takes to go, kMostShells at most, and its build-up: MSM2's webbed enemy shows a thin web at the hit that spreads over his torso and arms
-    // within about half a second, denser at the second hit (dev/webwall-1, frames 57 .. 90); the host draws a share of the shell's pieces, `grow`, from
-    // kGrowFirst at the first hit towards a ceiling by his hit count (kGrowCeiling) with a time constant of kGrowTau. A repeated call for a ped who wears one is
-    // his next hit. Not hosted: the model's look variants, the front / back material mappings (the hunter's
+    // within about half a second, denser at the second hit (dev/webwall-1, frames 57 .. 90); the host draws the pieces within a radius of the first hit's point,
+    // the radius from `grow`, which goes from kGrowFirst at the first hit towards a ceiling by his hit count (kGrowCeiling) with a time constant of kGrowTau. A
+    // repeated call for a ped who wears one is his next hit (its point is not used). Not hosted: the model's look variants, the front / back material mappings (the hunter's
     // config has none), the web colour (0x16e8010).
-    void shell(int ped);
+    void shell(int ped, const Vec3& at);
     // The frame: the move's clock while its clip plays (a clock that went back rearms the events), and every blanket's age. hero: the attacker's
     // position (the shot comes from his side).
     void frame(bool playing, float clipTime, float dt, const Vec3& hero, WebBlanketWorld& world);

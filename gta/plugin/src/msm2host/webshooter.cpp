@@ -173,7 +173,7 @@ struct HostWebShooter::Impl {
     std::vector<HostWebShooter::WallStick> wallSticks;  // HostWebShooter::takeWallSticks
     std::map<int, HostWebShooter::WallStick> pendingSticks;  // requested; the blanket's record follows when the wall state creates its web patch
     std::vector<int> webbedOpen;                        // HostWebShooter::takeWebbedOpen
-    std::vector<int> webHits;                           // HostWebShooter::takeWebHits
+    std::vector<HostWebShooter::WebHit> webHits;        // HostWebShooter::takeWebHits
     wp::WebShooterConfig cfg;
     wp::WeaponManager mgr{};
     st::WeaponTmWords tmWords{};
@@ -1493,7 +1493,7 @@ struct HostWebShooter::Impl {
     // damage, kTwitch, the status entry {0x15, StatusAmount}), queued for the next frame. STAND-IN: the action's
     // fields are the take's (ShotWebShooter vf0 fills them from the config; not ported), and vf2 / vf1's falloff,
     // tuner and weak spot are left out (falloff 1, no tuner, no headshot).
-    void hitPed(int ped, float status, const Vec3& dir) {
+    void hitPed(int ped, float status, const Vec3& dir, const Vec3& at) {
         WebTarget& w = target(ped);
         w.dir = dir;
         sh::DamageAction a{};
@@ -1509,7 +1509,7 @@ struct HostWebShooter::Impl {
         sh::BuildEvent(a, ev->e, 0.0f, status, env);
         queued.push_back(std::move(ev));
         f->world->webImpact(ped, dir);
-        webHits.push_back(ped);
+        webHits.push_back({ped, at});
     }
 
     // The frame's web status: the objects' transforms, last frame's events to the trackers (StatusEffectTrackerBase
@@ -1869,7 +1869,7 @@ void HostWebShooter::shots(const WebShooterFrame& f) {
         s.pos = at;
         const bool last = done || s.travelled > c.range || s.m().flightTime > c.flightTime;
         m.flying.push_back({s.from, s.pos, s.id, s.origin, normalized(v), last, struck});
-        if (struck) m.hitPed(struck, s.status, normalized(v));
+        if (struck) m.hitPed(struck, s.status, normalized(v), at);
         if (last) {
             m.shots.erase(m.shots.begin() + long(i));
         } else {
@@ -1882,7 +1882,7 @@ bool HostWebShooter::active() const { return m_->active; }
 const std::vector<WebShot>& HostWebShooter::flying() const { return m_->flying; }
 std::vector<HostWebShooter::WallStick> HostWebShooter::takeWallSticks() { return std::exchange(m_->wallSticks, {}); }
 std::vector<int> HostWebShooter::takeWebbedOpen() { return std::exchange(m_->webbedOpen, {}); }
-std::vector<int> HostWebShooter::takeWebHits() { return std::exchange(m_->webHits, {}); }
+std::vector<HostWebShooter::WebHit> HostWebShooter::takeWebHits() { return std::exchange(m_->webHits, {}); }
 bool HostWebShooter::shellHeld(int ped) const {
     const auto it = m_->targets.find(ped);
     if (it == m_->targets.end()) return true;
