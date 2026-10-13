@@ -1069,3 +1069,16 @@ msm2/status_config.h and port/assets/status_config.cpp (two more fields), msm2/w
 2. The same against something under about 1.1 m (a bonnet does not count: vehicles are not walls; a low wall or a planter): the low pin as before.
 3. A wall 1.5 .. 1.9 m behind the ped now sticks too (the probes are spheres); beyond that the knock-back in the open.
 
+
+## Lead review of round twelve, merged (2026-10-13 05:30)
+
+Stacked on claude-weblines seven in the lead's tree, whole tree built; 18 tests pass (webshooter_host 45 checks, the
+five botstate wall oracles, the host tests round them). Mutants of mine in the port's code (300,000 cases): the low
+stick's two height tests loosened (>= 1.1, > 1.3): botstate_wall_trajectory_oracle exits 1; block C's height
+without its floor at the mover offset: 61,190 mismatches in the probe oracle.
+Live (GTA booted 04:58), no fatal: s6-wall (three RB at the plaza's tall wall): pinned, enemy_bots=<ped>:3, and the
+ped hangs head down on the wall, feet at about 2 m, wrapped in the net (frames kept in the session as
+wall_kind6_frames.jpg). Checked that this is the clip and not the placement: react_webbed_wall_v82cee5da played by
+TASK_PLAY_ANIM on a plain upright ped is the same head-down pose; react_webbed_wall_low_v43ea1178 is an upright lean.
+So MSM2's tall-wall stick hangs the enemy upside down. s6-open and s6-two as before.
+No MSM2 take shows a kind 6 stick: the pose's place on the wall (the pivot 1.25) is from the port alone.
