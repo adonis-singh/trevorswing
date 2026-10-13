@@ -699,3 +699,169 @@ Cherry-picked on main 2e152f958 in data/worktrees/claude-phase1; whole tree buil
   the wall flop's port.
 - Next (fresh worker): HeroStateJumpToAirTarget with WAMTarget bit 3 (BotStateKnockUp is being ported by claude-yankport round
   twenty-four: take the bit's rule from there), HeroStateJumpOffTarget, then BotStateWallFlop.
+
+## Round five (2026-10-13): HeroStateJumpToAirTarget ported, replayed and hosted; the air melee's open question read in the take; HeroStateJumpOffTarget and BotStateWallFlop NOT started
+
+No game was started. Marks: [exe] read in the disassembly, [run] run here, [take] read in a take, [inferred]. Rebased four times (660ddcd80, afe4471f6, and twice on
+0124c5bce's line: the impact order rounds and claude-yankport round twenty-four are under this). Wall-clock: reading the two classes about 30 min, the port and its oracle
+25 min, the 56 oracle mutants 9 min, the replay 15 min, the host and its test 40 min, the 14 host mutants 7 min.
+
+### 1. What the state is [exe]
+Round three's hook names had the two classes the wrong way round: every function from 0x12418d0 to 0x1242c70 is the DRIVER's (HeroStateJumpToAirTargetLocal, 0x1a8 bytes,
+vtable 0x5448ef0: OnEnter vf11 0x12418d0, CheckTransitions vf12 0x1241d10, OnExit vf13 0x1241cd0, batch 0x1241ed0 -> 0x1242560, the point 0x1242c70). The PROCESSOR
+(HeroStateJumpToAirTarget, 0x118 bytes, vtable 0x5448df8, parent HeroStateJumpBase 0xb245fb0, no batch) is OnEnter vf11 0x1241480, OnExit vf13 0x1241580 and the message
+vf15 0x1241650; the takes have no hook on those three. 0x1241f40 / 0x1241fd0 / 0x1242160 / 0x1242340 / 0x1242440 / 0x1242b00 are out-of-line copies of pieces inlined in
+OnEnter and the update (no code calls them; 0 calls in the takes).
+- **TM +0x138 0x1107fd0(tm, target, force, class)**: refuses with tm +0x7c0 bit 3 or 5; unless forced asks the jump button (0.2 s); without a target argument takes the
+  picker's ([[tm+0x658]+0x1e8] 0xfaf800); the request (0x12417a0: 0x2f bytes, the target's handle at +0x23, the class at +0x2b, 0x40a66ef2 unless the argument names one)
+  goes to the state machine; the press is consumed unless [tm+0x50] +0xe38.
+- **Who asks**: HeroStateMeleeBaseLocal's CheckTransitions 0x1249e80 (port/state/melee_land.cpp, ported before) with force 1 and the driver's +0x17c, when jump was pressed
+  from the window's start, the move has one target, the processor's +0x456 bit 0 (the clip has EnableJumpToAirTargetEvent 0x6552220d), the driver's +0x180 bit 0, and
+  0xfdd430(target, 8). **+0x180 bit 0 and +0x17c are written by 0x124bad0**, the driver's handler of the event's message (.data 0xba46228, subscribed in vf11 0x1249bb0):
+  bit 0, +0x17c = the event's +0x144 (a class; 0 in the takes: r9 0 at TM +0x138), +0x178 = its +0x148, 0xf3d110(actor, class) for a class.
+- **The driver's OnEnter**: the target, the point cleared, the class's clip (0x28ce180): +0x188 = its 0xf7b9026f time, at least 0 (0 without the event: the takes), +0x18c =
+  its 0x4ca735f3 time, else the clip's length (0.484 s in the takes), the transition window from the clip (0.2 without); the combat camera (0x103b120 / 0x103b1a0), the point,
+  the arc, HeroJumpToAirTargetEvent 0x6bfa3f0c, the lock [cache+0x1a8] 0xf272a0(target, 0x10000, -1, -1, 4).
+- **The point 0x1242c70**: while the target has bit 3 and its **BotStateKnockUpCommunicator (0xae3caf0) is active (+0x5c)**: that component's point +0x6c; else, the first
+  time, the target's position; else the old point through the target's 0xc22cdf0 component (0x3533c10) when it has one. From it: 1 m back along the flat line from the hero
+  (direction (1, 0) under 1e-15 m2), and y = the point's y + (the target's bounds centre in the world, its y) - (the target's y) - 1.
+- **The arc 0x1242340** (jump config 0xf3c0d0(actor, 3): height H, time to the peak P): h = max(point.y - hero.y, H); t2 = max(P*P*h/H, 0); acceleration -2h/t2, speed
+  -(a*sqrt(t2)), time left sqrt(t2) + the clip's start time. **The update 0x1242560** every frame: the point again; with time left T > 0 the arc re-aimed from where the hero is
+  (acceleration -2*dy/T2, flat speed distance/T toward the point); before the clip's start time the move is the clip's root motion, after it step = min(T, dt), the speed
+  advanced, the mean speed moved; facing the target flat; the clip's rate 1 before the start time, then (arrival time - clip time)/T in 0 .. 2, 0 with no time left; the
+  message (move 0xcb86ef8f, facing 0xb37847ee, rate 0xef7cff89, T 0x5f0458f5); T -= dt, not below 0.
+- **CheckTransitions 0x1241d10**: the clip's window (0x119fb80, mask 0xffffffbf); while the clip plays, the mover is not low (+0x461 with +0x448 under .data 0x99e7a94, 2.2)
+  and the speed is upward: nothing; else TM +0xb0 (the fall, with the arc's velocity); else, not rising, TM +0x68(1, 0, 1, 0, -1, null, 1.0, ...).
+- **The processor**: OnEnter requests the class, macro bit 0x20, mover +0x77c bits 0xa0 and +0x154 bit 0x10, event 0xdefc3ae9. OnExit: HeroStateJumpBase's, the bits back, and
+  **unless the next state is a HeroStateMeleeAir (0xb23ada0) the target's communicator is released: 0x848ef0** (its state +0x4c = 4, +0x58 = -1e30). The message: the rate to
+  the graph (0x28ce590), **the time left to the target's communicator: 0x848f50(comm, hero, T)** (while its state is at most 2: state 2, +0x58 = T, +0x48 = the hero; 0x28a42c0
+  adds the component when missing), then HeroStateBase's move. **This is the writer of the communicator's +0x4c / +0x58 that claude-yankport round twenty-four asks for**:
+  HeroStateJumpToAirTarget's processor writes the arrival time every frame (0x848f50), HeroStateMeleeAir's processor OnEnter 0x1242f30 writes state 3 with +0x58 = 0
+  (0x848f20, also from 0x1225670), and 0x848ef0 (state 4) comes from this OnExit, HeroStateMeleeAir's exit 0x12439e0, 0x1244da0 and 0x1225050.
+
+### 2. Ported (port/state/jump_to_air_target.cpp, msm2/state_jump_to_air_target.h) [run]
+| function | RVA | oracle |
+|---|---|---|
+| JumpToAirTargetPoint | 0x1242c70 | state_jump_to_air_target_oracle: **1,000,000 cases, 26,000,000 checks, 0 mismatches** (all rows; one run) |
+| JumpToAirTargetTrajectory / Retarget | 0x1242340 / 0x1242b00 (the out-of-line copies) | same |
+| JumpToAirTargetDriverOnEnter / CheckTransitions / DriverOnExit / Update | 0x12418d0 / 0x1241d10 / 0x1241cd0 / 0x1242560 | same |
+| JumpToAirTargetProcOnEnter / ProcOnExit / ProcMessage | 0x1241480 / 0x1241580 / 0x1241650 | same |
+| TmJumpToAirTarget | 0x1107fd0 (with 0x12417a0 and its base constructors running in the exe) | same |
+The engine's callees are logging stubs whose answers change with every call (the hero's and the target's position, the clip's time), so the order and number of the port's
+questions is compared too; 0x1456b20, 0x12417a0 / 0x119e0f0 / 0x34d2b30 / 0x34d2f80, the square roots run in the exe. Counts at 1,000,000: 428,923 points at the knock-up
+point (81,250 with no direction, 8,708 with the flat distance squared exactly 1e-15), 111,223 first at the target, 180,058 on a platform; 554,223 updates re-aimed, 97,150
+by the clip's root, 378,821 with the clip's time at the start time, about 500,000 with the time left 0 or dt; 150,014 entries without a clip; 99,860 window exits; 445,578 TM
+requests taken. **Not covered**: the update's facing for a target without a transform (the exe's fallback is a guarded static behind the thread block, which the oracle
+process does not have; the update always gets a transform there; 0x1242c70's own fallback for it is covered, 43,636 cases).
+**Mutants** (in the port, each alone, 1,000,000 cases; mismatches of 22,000,000 checks, before the two out-of-line rows were added): **56 made, 55 caught, 1 equivalent**.
+Point: 0.9 m for 1 m: 2,233,713; not 1 m short flat: 2,234,523; tiny test `<=`: 0 at first, **30,255 after the exact-threshold case was added**; tiny direction z: 362,814;
+the communicator without bit 3: 1,521,748; an inactive communicator's point: 578,158; the platform also on the first frame: 1,495,376; a set point not refreshed: 1,640,760;
+centre with the first position's y: 2,188,602; centre's rows swapped: 2,119,612. Arc: height not floored: 588,995; time without the clip's start: 116,410; t2 not floored:
+18,711; speed sign: 1,000,000. Re-aim: time test `>=`: 635,185; acceleration kept: 1,004,745; flat speed over another time: 983,988; no re-aim past the time: 459,050; also
+with no point: 58,485. Update: root test `>=`: 459,572; root not rotated: 97,265; step not limited: 504,688; end speed for the mean: 514,359; speed not advanced: 618,023;
+facing with a height: 827,586; facing from the point: 899,359; rate cap 1.5: 150,173; rate before the start 0: 111,754; rate start test `>`: 151,215; rate with no time left:
+659,920; message time after the step: 742,847; time left may go negative: 309,192. Enter: start may be negative: 519,209; arrival test `> 0`: 296,986; no clip keeps the
+window: 150,014; arc before the point: 1,310,364; lock without a target: 100,641; point kept: 874,596. Check: low test `>=`: 31,473; low without the mover's flag: 13,980;
+rising test `>`: 48,118; the clip's end ignored: 346,761; land while rising: 275,469; window mask all: the harness aborts (its stub checks the mask); graph +0xa0 ignored:
+116,109. Processor: mover bits 0x20: 499,672; +0x154 bit kept at the exit: 899,834; released also before the air melee: 424,973; arrival before the rate: 1,000,000. TM: bit
+5 not refusing: 109,664; forced still asks the button: 674,541; the event's class ignored: 223,078; the press consumed with +0xe38: 133,258; default class: 333,640; press
+window 0.3: 425,500. **Equivalent**: the time left test `>=` for `>` (at equality the difference is +0, the other branch's value).
+
+### 3. Replay [run, take]
+`state_jump_to_air_target_replay` on dev/jumptoair-1 and -3: **3 entries, 49 update frames, 171 checks, 0 mismatches**. Per frame of the state the driver's 0x1a8 bytes before
+0x1242560, the frame's dt (xmm1), the hero's position (nav_hero of that frame) and the point 0x1242c70 left (its post dump inside the update) go in; the driver after comes
+out bit for bit (the re-aimed arc, its step, the time left). Per entry: the request's size, class (0x40a66ef2) and target against the driver at its first 0x1242c70, the point
+cleared, the clip's start time 0. **Not in the takes, not replayed**: the target's position and its communicator's point (so 0x1242c70 itself), the clip's time (so the
+message's rate), the jump config (the entry's arc: checked on the host's config, below), the callees' answers of CheckTransitions (and only 0x118 of the driver's bytes are
+dumped there). Replay mutants (in the port): 8 made, 6 caught (acceleration over T: 49; flat distance without its scale: 49; speed not advanced: 49; the message's time: 49;
+step not limited: 1; time left negative: 1); 2 survive there (the flat speed's sum order: equal for numbers; the mean speed: it only reaches the message, which is not dumped;
+the oracle catches it).
+[take] The launched enemy and the hero in dev/jumptoair-1 (wt_upd, nav_hero): the bot's +0x10c is 8 from 5879; the jump from 5901 lasts 26 frames (T 0.4227 s, acceleration
+-32.65, first speed 13.80 m/s); the point is 1 m short of the bot flat and near the bot's own height (4.13 .. 4.17 m while the bot rises 4.03 -> 4.18 m); at 5924 the hero is at
+4.27 m, the bot at 4.21 m. **The bot then stays up: 4.2 m at 5929, 3.5 .. 4.2 m through the three air hits to 6009** (the communicator's doing: the host has none). Through an
+air hit the bot's +0x10c is 0x40 (5945 .. 5947, 5971 .. 5981) and 8 again after it.
+
+### 4. Hosted [run]
+`HostJumpToAirTarget` (gta/plugin/src/msm2host/jump_to_air.{h,cpp}), `Move::JumpToAirTarget`, the state's name in the logs **`jump_to_air_target`**.
+- The request: `CheckEnv::Tm138` of melee.cpp -> `KickHost::jumpToAirTarget` -> `Ported::transitionJumpToAirTarget` (the ported TM function, forced, tm +0x7c0 from the host's
+  TM); it waits for the melee state's OnExit (`KickNext::JumpToAir`).
+- The driver's bit 0: `HostMeleeSynced::jumpToAirEvent` on the hero graph's EnableJumpToAirTargetEvent during the move (ported.cpp's event routing, as the gravity events).
+- **The bit's host rule: a ped's WAMTarget has bit 3 exactly while its bot host phase is KnockUp** (`HostEnemies::BotTargetFlags` -> `World::pedBotState` ->
+  `WorldPed::botFlags` -> `PedTargetFlags`): from the frame the knock up node starts (after a launcher: when it continues the synced reaction; frame 110 for a hit at frame 100
+  in the test) to the frame the phase changes (169 there: the landing, or a new reaction). This is MSM2's rule as claude-yankport round twenty-four read it (BotStateKnockUp's
+  OnEnter sets it, the bot's state change clears the word); **[ours] only in that the host's knock up flight is a stand-in for the state**. enemy.cpp line 323 changed for it:
+  an airborne Synced / HitReact phase answered 0x8, now 0x40 as on the ground (the take's +0x10c through the air hits).
+- Frame order: CheckTransitions, then the graph's advance, the update and the processor's message (the takes: 0x1241d10, then 0x1242560, from the frame after the entry; the
+  entry frame runs the update too). At the entry the processor's OnEnter runs before the driver's, so that the driver reads the class's clip on layer 0 **[inferred]** (MSM2
+  looks the class's clip up by itself, 0x28ce180).
+- The exits are the ported CheckTransitions over `KickHost`: the window is `MeleeAirWindow` (0x119fb80; the driver's vf16 / vf17 are the kick's 0x119f390 / 0x119f3a0), the
+  fall `KickHost::fall`, the landing `KickHost::idle`. X up there is round two's HeroStateMeleeAir with the ped as its target.
+The host's answers in MSM2's place, **[ours]**:
+- **[ours] the BotStateKnockUpCommunicator**: a ped has none. Its point is the ped's position raised by (1 m - the bounds centre's height), which ends the arc level with the
+  ped's feet (the take: hero 4.27 m, bot 4.21 m), active while the ped has bit 3. The arrival time (0x848f50) and the release (0x848ef0) go nowhere: **the ped falls on the
+  host's knock up arc while MSM2's enemy hangs in the air for the whole air combo.** Hosting it needs claude-yankport's BotStateKnockUp on the host (its phase 1 replans the
+  rise from the communicator's +0x4c / +0x58).
+- **[ours] the event's class and float** (EnableJumpToAirTargetEvent's +0x144 / +0x148) are not read from the clip: the class is 0 (TM +0x138's own 0x40a66ef2, as in the three
+  entries of the takes); 0xf3d110(actor, class) is not hosted.
+- **[ours] under the one-hit rule** the launcher kills the ped; the flying body keeps bit 3, so A still jumps up to it; X up there has no target (the air melee without one).
+- Not hosted (nothing done): the combat camera's 0x103b120 / 0x103b1a0, HeroJumpToAirTargetEvent, the event 0xdefc3ae9, the lock [cache+0x1a8], [cache+0x108] +0x80 / +0x84,
+  0xfb8ca0(actor, 4), 0x115cb90, HeroStateJumpBase's activate / deactivate (the jump's camera group), [[cache+0x178]+0x1c]. The target's 0xc22cdf0 component: a ped has none.
+- The jump config 0xf3c0d0(actor, 3) is `AirTuning::standMotion` (2.0 m, 0.35 s), the existing air tuning file; .data 0x99e7a94 is 2.2 as air.cpp has it.
+
+**Test** [run] tests/host/jump_to_air_host.cpp, **35 checks**: a ped 1.6 m ahead, X held 0.9 s from frame 60 (the hold's second move, at 77, is the launcher; its hit at 100; its
+clip's event at 0.82 s), the one-hit rule off unless said.
+- the launcher alone, and A at frame 100 (before the event): `idle melee_synced@63 idle@175`; the ped's bit 3 from 110 to 169;
+- A at 124: `jump_to_air_target@132 fall@156 jump_land_idle@184 idle@303`: 24 frames (26 in the take), the hero's feet 0.22 m up in the first frame (0.22 m in the take), at
+  the end 3.13 m with the ped at 3.31 m, 1.02 m short of it flat; then the fall and the landing;
+- with X at 150 / 185 / 215: `melee_air@157` three moves, each with the ped as its target, hits at 176 / 204 / 243; the ped lives;
+- with the one-hit rule: the same jump, three air moves without a target, the ped not hit again;
+- **the entry's arc from the host's jump config on dev/jumptoair-1's numbers** (the point after 0x1242c70 and the hero's position of frame 5901): acceleration -32.65306,
+  speed 13.80167, time 0.42268: the take's, bit for bit.
+**Host mutants** (each alone, the test rebuilt): 14 made. **7 fail**: TM +0x138 never taken; the event's handler sets nothing; the knock-up point inactive; the point 1 m
+lower; the message's move not applied; the fall refused; the rig drops the bots' bits. **7 survive**: the clip's rate not set (nothing in the rig reads the clip's time at the
+arrival); the processor's mover bits not set (the host's mover adds no gravity to a state that moves by its message); the sprint jump's config in place of the standing one
+(the state's length stays inside the test's 20 .. 30 frames; the arc check uses the tuning directly); the window never asked (X at 150 is taken by the fall's own check at
+157, as in the take, where the air melee comes 2 frames after the fall); the driver's OnEnter before the processor's (the clip's start time is 0 either way); the update
+before the graph's advance; a rate reset at the exit (it was mine and is removed: MSM2's OnExit has none).
+The rig (tests/host/ped_world.h) now keeps `World::pedBotState`'s bits for `peds()` as GtaWorld does (it dropped them: no host test could see bit 3 or 0x40 on a ped).
+
+### 5. B: round two's air melee against dev/jumptoair-1 [take]; the function replay NOT written
+The open question of round two (after the hit the hero travels back about 1.3 m while the dead ped flies off): **MSM2's hero does not travel back after an air hit.** In the
+take the hit of the first air move is at 5944 with the hero 0.45 m from the bot flat and 0.17 m above it; over the next 15 frames the hero's place changes by under 0.05 m flat
+(z -2369.87 .. -2369.79; he sinks 0.6 m) while the bot drifts away to 1.0 m; the next move (5955) closes in again (0.89 m at 5969, hit 5970). On the host, with a living ped
+(jump_to_air_host's run): hit at 176 with the hero at z 2.44 m, 2.55 m at 186, **back to 2.03 m at 201**: 0.5 m back in 15 frames, then forward again in the next move. So the
+manager's anchor fallback moves the host's hero where MSM2's stays. Where it comes from is not found: in the take the bot is in a synced reaction for 3 to 11 frames after
+the hit (+0x10c 0x40) and in a knock up after it, held up by the communicator; on the host the guest's reaction ends and the manager loses its host participant. **Not done**:
+a replay of port/state/melee_air.cpp's vf56 / 0x1246ca0 / 0x1246980 on the take's ma_* dumps (the manager's rate 0x36a0970 and the base displacement 0x12ed990 are not hooked;
+0x369f210's outputs, 0x36a1040's answer and 0x12462d0's in / out are).
+
+### 6. C and D: NOT started
+- HeroStateJumpOffTarget (0xb2472b0, TM +0x140 0x1108130): [take] entered in dev/jumptoair-1 at 8341 (out of HeroStateMeleeSynced, 68 frames into it) and 10252 (out of
+  HeroStateMeleeTweakSync, 65 frames in), each followed by HeroStateJumpDodge 20 and 22 frames later: in the takes it is the jump off an enemy on the ground, not out of the
+  air melee. Its class's functions are not hooked in any take and not read.
+- BotStateWallFlop: not looked at (round four's notes stand).
+
+### Shared files touched in round five
+gta/plugin/src/msm2host/ported.cpp (12 places, by main 0124c5bce's lines: the include at 77; `jumpAir_.drop()` after `synced_.drop()` 721; the frame dispatch 993; the event
+routing 1209 .. 1211; the macro word 2486; `KickNext::JumpToAir` 4639 and its `meleeNext` case 4701; `KickHostImpl::jumpToAirTarget` 4821 .. 4823; the block after
+`syncedMotion` 5010 .. 5059; the state's name 5744; the leave switch 6725; two members after `synced_` 7458; nothing in `step`, `animAdvance`, `sendHits` or the impact
+code), melee.cpp (`CheckEnv::Tm138` at 520, `HostMeleeSynced::jumpToAirEvent` before `gravityEvent` at 667; nothing in `releaseHits` or `preAdvance`), melee.h (one
+declaration), kickcheck.h (`KickHost::jumpToAirTarget`), traversal.h (`Move::JumpToAirTarget`), anim.cpp (`onGraph`), **enemy.cpp (lines 321 .. 325, `BotTargetFlags`: the
+airborne Synced / HitReact answer and a comment)**, engine/CMakeLists.txt (one source), tests/host/CMakeLists.txt, tests/host/ped_world.h (4 lines), tests/state/CMakeLists.txt,
+port/state/CMakeLists.txt, gta/harness/combat_check.py (`--launch-jump`, `--launch-jump-taps`: written and syntax-checked, never run), PENDING.md (row 18, one sentence).
+**air.cpp, air.h, wam.cpp, wam.h, port/state/air_motion.cpp: not touched.**
+
+### The live check (not run: the lead's)
+`combat_check.py --peds 1 --survive --launch 0.9 --launch-jump 1.05 --launch-wait 0.45 --presses 3 --gap 0.55 --tail 4`: X held 0.9 s, A tapped 1.05 s and 1.25 s after
+the hold began (the launcher clip's event comes about 1.2 s after it on the rig: the move starts 0.28 s in, the event is 0.82 s into the move, the hit pause adds 0.1 s), then
+X three times. To see in the hero states: `melee_synced`, **`jump_to_air_target` for about 24 frames**, `fall` a frame or two, `melee_air` (three moves, the ped hit in each),
+no fatal line, no hand-back; in a strip the hero goes up to the launched ped and ends in front of it at its height. If the states show `jump` for `jump_to_air_target`, A came
+before the event or after the ped's knock up ended (bit 3 gone): move `--launch-jump` by 0.1 s either way. Without `--survive` (the plugin's one-hit rule): the same jump up
+to the body, then `melee_air` without a target. What will differ from MSM2 and is known: the ped falls during the air combo (no communicator), and the hero drifts back
+0.5 m after an air hit (5 above).
+
+### Hand-over
+Branch claude-combatfix on main 0124c5bce, worktree clean, scratch cleared. Next, in this order: (1) the live check above; (2) the communicator on the host with
+claude-yankport's BotStateKnockUp (the hero's side is here: `JumpToAirTargetProcEnv::CommunicatorArrival` / `CommunicatorRelease` and round two's 0x848f20 at the air
+melee's enter are the three writers; `HostJumpToAirTarget::Impl::Communicator` is the reader), which also decides item 5's drift; (3) the air melee's replay on the ma_* dumps;
+(4) HeroStateJumpOffTarget (a take with its class's functions hooked: `harness/fight.py` plan as dev/jumptoair-1's, A pressed after ground hits); (5) BotStateWallFlop.
