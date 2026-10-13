@@ -78,14 +78,14 @@ constexpr float kBlanketCover = 0.12f, kBlanketGain = 2.0f;
 // A textured shell's triangle (docs/log/claude-weblines.md round thirteen) is drawn whole when the shape texture has any net under it (its cover of the triangle's uv reach
 // is at least kShellCover), by the texture's own alpha times kShellAlpha; its colour is lit by one sun (OURS: kShellSun, GTA axes, z up) between a shadow and a lit blue-white
 // (MSM2's material is a lit, bluish web: the footage's web is grey-blue in the shade and white in the light).
-constexpr float kShellCover = 0.03f, kShellAlpha = 235.0f;
+constexpr float kShellCover = 0.03f, kShellAlpha = 255.0f;
 // GTA crashed with DRAW_TEXTURED_POLY at 800 .. 1,500 polys a frame (docs/log/claude-weblines.md round thirteen: 292, 545, 956, 789 and 281, 526, 921, 1514 in four frames, twice; 500 or
 // fewer survived), so a textured shell is a coarse mesh of the model: its vertices clustered by (position cell, uv cell), one representative vertex (skin, uv) per cluster, its triangles
 // the original triangles on the clusters (kShellCell metres a side, kShellUvCell in uv; about 400 triangles on a whole shell).
 constexpr float kShellCell = 0.11f, kShellUvCell = 0.5f;
 constexpr uint32_t kTexturedMax = 500;  // the most textured polys the drawer submits in a frame
 constexpr float kShellSun[3] = {0.35f, 0.30f, 0.89f};
-constexpr uint8_t kShellShade[3] = {118, 136, 182}, kShellLight[3] = {238, 244, 255};
+constexpr uint8_t kShellShade[3] = {88, 106, 154}, kShellLight[3] = {206, 219, 248};
 
 // A built line of this kind is a sheet: a web blanket or a web shell (buildBlanket).
 constexpr int32_t kSheetKind = -2;
