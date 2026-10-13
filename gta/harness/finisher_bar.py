@@ -117,6 +117,10 @@ def class_ids() -> dict:
     return out
 
 
+# Takes recorded before finisher_bar.spec: the moves' names from docs/re/finisher-feel.md section "the chain" (the cc_pick keys of finisher-feel-3).
+KNOWN = {"finisher-feel-3": {4396: "WAM_NonKill_1", 5111: "Kill_Heavy_v1", 6789: "Kill_v25", 7718: "Kill_v13", 8483: "Kill_Air_To_Ground_v1", 9410: "Kill_v23"}}
+
+
 def take_moves(e: dict) -> list:
     """The hero's HeroStateMeleeSynced stays: [{start, end, hero_class, name}]; the variety is the newest wam_mkmove
     in the 40 frames before the state's entry."""
@@ -127,7 +131,7 @@ def take_moves(e: dict) -> list:
         end = next((g for g, _ in st[i + 1:]), max(e["hero"]))
         before = [k for k in e["var"] if f - 40 <= k <= f]
         cls = e["var"][max(before)][0] if before else 0
-        out.append(dict(start=f, end=end, hero_class=cls, name=ids.get(cls, f"{cls:08x}")))
+        out.append(dict(start=f, end=end, hero_class=cls, name=KNOWN.get(Path(e["take"]).name, {}).get(f) or ids.get(cls, f"{cls:08x}")))
     return out
 
 
@@ -348,7 +352,8 @@ def _series(P: Pair):
         tk = local(pos(h), fwd(h), pos(e))
         ho = local(P.h.hero(i), P.h.hero_fwd(i), ep)
         hyaw = dang(hy[0], yaw(P.h.hero_fwd(i))) if hy else None
-        out.append((tt, tk, ho, dang(yaw(fwd(e)), yaw(fwd(h))), hyaw, i))
+        upright = abs(fwd(e)[1]) < 0.5  # a lying ped's forward is vertical, its yaw means nothing
+        out.append((tt, tk, ho, dang(yaw(fwd(e)), yaw(fwd(h))), hyaw if upright else None, i))
     return out
 
 
