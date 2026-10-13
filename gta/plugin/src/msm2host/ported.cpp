@@ -458,6 +458,7 @@ public:
     const char* name() const override { return "msm2swing+msm2air"; }
     WebRopes& webs() override { return webs_; }
     void setGuests(MeleeGuests* guests) override { guests_ = guests; }
+    void setCollisionFinder(bool on) override { collisionFinder_ = on; }
     WebRopes* handedBack(float dt, const Vec3& pos, const Vec3& move) override {
         if (!kickWeb_.dying() && !meleeWeb_.dying() && !yankWeb_.dying() && !webs_.releasing()) return nullptr;
         kickWeb_.lineBatch(dt);
@@ -944,6 +945,7 @@ public:
             wam_->setRealDt(inputDt_);
             wam_->setGuests(synced_.active() ? synced_.guests() : air_.meleeGuests());
             const std::vector<WorldPed> listed = peds;
+            wam_->setFinderWorld(collisionFinder_ ? &world : nullptr);
             wam_->frame(inputNow_, now_, dt_, std::move(peds));
             wam_->update();
             tmInput();
@@ -7368,6 +7370,7 @@ private:
     HostSwingKick kick_;
     HostMeleeSynced synced_;
     MeleeGuests* guests_ = nullptr;  // the host's HostEnemies (setGuests)
+    bool collisionFinder_ = false;   // the WAMCollisionFinder runs (setCollisionFinder)
     uint32_t wamPeds_ = 0;                      // the peds HostWam got this frame (the plugin log)
     std::vector<WorldEnemy> enemies_;           // this frame's enemies (World::enemies within kEnemyRadius): all attackable
     std::vector<WorldEnemy> fighters_;          // the ones in the fight: MSM2's TargetData set (the combat words, CombatTracker)

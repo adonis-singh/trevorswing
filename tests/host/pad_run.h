@@ -19,6 +19,7 @@ struct PadScript {
     bool oneHit = true;
     bool verbose = false;
     float height = 0;  // the hero starts this far above the floor, falling (0: standing on it)
+    bool collisionFinder = false;  // the WAMCollisionFinder runs (Traversal::setCollisionFinder)
     // Called before each frame's step (the test moves peds, changes the world).
     std::function<void(int frame, PedWorld&)> before;
     std::vector<uint32_t> vars;  // hero graph float variables to record each frame (PadRun::Frame::vars)
@@ -61,6 +62,7 @@ inline PadRun RunPad(const char* const* argv, PedWorld& world, const PadScript& 
     HostEnemies enemies(argv[2], argv[3], argv[4]);
     auto traversal = makePorted(argv[1], anim);
     traversal->setGuests(&enemies);
+    traversal->setCollisionFinder(sc.collisionFinder);
     g_oneHit = sc.oneHit;
     Seed seed{{0, kPedOrigin + sc.height, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
     seed.ground = sc.height == 0;

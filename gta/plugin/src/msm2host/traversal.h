@@ -598,6 +598,9 @@ public:
     virtual WebRopes* handedBack(float dt, const Vec3& pos, const Vec3& move) = 0;
     // The GTA peds' reactions the hero's synced attacks drive (the host's HostEnemies).
     virtual void setGuests(MeleeGuests* guests) = 0;
+    // The WAMCollisionFinder (what stands behind a melee target: HostWam::setFinderWorld) on or off. Off until
+    // HeroStateMeleeIntoCollision, which its records make the picker ask for, is hosted (PENDING row 18).
+    virtual void setCollisionFinder(bool) {}
 };
 
 }  // namespace msm2host

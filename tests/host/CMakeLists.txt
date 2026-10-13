@@ -95,6 +95,12 @@ if(NOT CMAKE_CROSSCOMPILING)
   target_link_libraries(lockon_host PRIVATE tse_traversal)
   add_test(NAME lockon_host COMMAND lockon_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
                                     ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
+  # The WAMCollisionFinder on the host: a ped in front of a wall makes the picker ask for HeroStateMeleeIntoCollision (not hosted yet: the finder is off in the plugin).
+  add_executable(into_collision_host into_collision_host.cpp ${MSM2HOST}/enemy.cpp)
+  target_include_directories(into_collision_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
+  target_link_libraries(into_collision_host PRIVATE tse_traversal)
+  add_test(NAME into_collision_host COMMAND into_collision_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
+                                            ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   add_executable(camera_seed_oracle camera_seed_oracle.cpp ../math/pe.cpp)
   target_include_directories(camera_seed_oracle PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(camera_seed_oracle PRIVATE tse_traversal swingoracle)

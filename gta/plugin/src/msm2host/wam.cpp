@@ -13,6 +13,7 @@
 #include <string_view>
 #include <utility>
 
+#include "msm2/wam_collision_finder.h"
 #include "msm2/state.h"
 
 namespace msm2host {
@@ -77,7 +78,9 @@ constexpr uint32_t kCacheHandle = 0x10;  // HeroPointerCache's component handle 
 constexpr uint32_t kFinderHandle = 0x11, kHunterHandle = 0x12, kGraphsHandle = 0x13;
 constexpr uint64_t kGraphManager = 0x13;  // the context's +0xf0: the manager (the port only tests it for 0)
 constexpr uint32_t kGraphInstance = 0x500011;  // move +0xc: the graph instance's handle (dev/wampick-2)
-constexpr size_t kFinderSize = 0xdd0;
+// The body radius the WAMCollisionFinder adds to its range for a ped. OURS: MSM2 reads the bot's own mover config
+// (component 0xc1e93c0's [+0x48] +0x70); the peds have none, the number is webshooter.cpp's kBodyRadius.
+constexpr float kFinderPedRadius = 0.45f;
 
 // Globals the picker reads (dev/wampick-2, -tgt2: every update and query): 0x99c9b84 the press-and-hold limit
 // 0.26667, 0x99c9b90 the lock-on facing dot limit -0.707, 0x9efc0e4 game mode -1, 0xba9d9b0 0, 0xba9ba1c 0 (no
@@ -1507,7 +1510,9 @@ void HostWam::reset(double now) {
 
     std::memset(tpick_.get(), 0, sizeof *tpick_);
     wt::PickerActivate(*tpick_);  // its component's activation vf0 0xfacb00
-    finder_.assign(kFinderSize, 0);
+    finder_.assign(wam::kFinderSize, 0);
+    finder_[0x25] = 1;  // the component is active
+    finderJobs_.clear();
     mgr_ = {};
 }
 
@@ -1548,6 +1553,7 @@ void HostWam::frame(double inputNow, double now, float dt, std::vector<WorldPed>
         Put<uint32_t>(a->wamTarget, 0x108, f);
         Put<float>(a->mover, 0x6dc, p.groundTime);
         Put<float>(a->mover, 0x6e0, p.heightAbove);
+        Put<Vec3>(a->mover, 0x1cc, {0.0f, 1.0f, 0.0f});  // OURS: the ground under a ped is level (the WAMCollisionFinder's up)
         actors_.push_back(std::move(a));
     }
     for (auto it = pedTags_.begin(); it != pedTags_.end();)
@@ -1598,8 +1604,92 @@ void HostWam::update() {
     wu::PreUpdate(user_, *userHost_, dt_ * user_.timeScale);
     wu::LocationUpdate(user_, *userHost_, dt_ * user_.timeScale);
     wu::Update(user_, *userHost_, dt_);
+    finderRead();
     wam::PickerUpdate(*picker_, *engine_);
+    finderIssue();
     justFrameTick();
+}
+
+// The WAMCollisionFinder's engine (port/wam/collision_finder.cpp). The host's own answers:
+// - OURS: a sweep is answered when it is issued, by World::sweep (the map and what else the World's sweeps hit; no ped), and read
+//   by the next frame's read as MSM2 reads its jobs; a hit's body has no MSM2 handle (the record's +0xa8 is 0); its fraction is the
+//   hit's distance over the sweep's length.
+// - OURS: a ped stands on nothing that moves (0x35135e0 answers none: the result is in world space, +0xa4 0), its ground is level
+//   (HostWam::frame) and its body radius is kFinderPedRadius. The hero's are his mover's.
+// - ClearSpaceAroundTarget (the pass of bit 1, 0xfc0410 / 0xfbf8a0) is not ported: its fields keep the -1 the read gives them.
+struct HostWam::FinderEngine : wam::CollisionFinderEngine {
+    HostWam& o;
+    explicit FinderEngine(HostWam& host) : o(host) {}
+    static const HostWam::Actor& A(uint64_t a) { return *reinterpret_cast<const HostWam::Actor*>(a); }
+    uint64_t Actor(uint32_t handle) override { return uint64_t(o.actor(handle)); }
+    uint64_t HeroActor() override { return uint64_t(o.actors_[0].get()); }
+    Vec3 HeroPosition() override { return xyz(o.actors_[0]->transform.m.r[3]); }
+    const uint8_t* ActorTransform(uint64_t a) override { return reinterpret_cast<const uint8_t*>(A(a).xf); }
+    Vec3 ActorPosition(uint64_t a) override { return xyz(A(a).transform.m.r[3]); }
+    const uint8_t* Mover(uint64_t a) override { return A(a).ped ? A(a).mover : o.hero_.mover(); }
+    bool BodyRadius(uint64_t a, float* radius) override {
+        if (!A(a).ped) return false;  // the hero's own record is asked with a range of its own (the picker's aim)
+        *radius = kFinderPedRadius;
+        return true;
+    }
+    const uint8_t* MoverGround(const uint8_t*) override { return nullptr; }
+    uint64_t Request(uint64_t) override { return 1; }
+    void ReleaseRequest(uint64_t) override {}
+    uint32_t IssueSweep(uint64_t, const Vec3& from, const Vec3& to, float radius) override {
+        FinderJob job{};
+        job.hit = o.finderWorld_->sweep(from, to, radius, job.at);
+        const float dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+        const float length = std::sqrt(dx * dx + dy * dy + dz * dz);
+        job.fraction = job.hit && length > 0.0f ? std::min(job.at.dist / length, 1.0f) : 0.0f;
+        const uint32_t handle = nextHandle();
+        o.finderJobs_[handle] = job;
+        return handle;
+    }
+    uint32_t nextHandle() {
+        if (!o.nextFinderJob_) ++o.nextFinderJob_;
+        return o.nextFinderJob_++;
+    }
+    uint64_t CollResult(const uint8_t* handle) override {
+        const auto it = o.finderJobs_.find(Get<uint32_t>(handle, 0));
+        return it != o.finderJobs_.end() && it->second.hit ? uint64_t(&it->second) : 0;
+    }
+    static const FinderJob& J(uint64_t r) { return *reinterpret_cast<const FinderJob*>(r); }
+    uint16_t CollHitCount(uint64_t) override { return 1; }
+    float CollHitFraction(uint64_t r) override { return J(r).fraction; }
+    Vec3 CollHitPosition(uint64_t r) override { return J(r).at.pos; }
+    Vec3 CollHitNormal(uint64_t r) override { return J(r).at.normal; }
+    const uint8_t* CollHitBody(uint64_t) override { return nullptr; }
+    uint32_t CollHitMaterial(uint64_t r) override { return uint32_t(J(r).at.material); }
+    const uint8_t* MeleeConfig() override { return o.meleeCfg_.data(); }
+    void ClearSpaceIssue(uint8_t*) override {}
+    void ClearSpaceRead(uint8_t*) override {}
+};
+
+// 0xfbeac0, in MSM2 from the hero's early update 0xf07e30 (after the TM's input, before the frame's transitions ask the picker).
+void HostWam::finderRead() {
+    if (!finderWorld_) return;
+    FinderEngine e(*this);
+    wam::CollisionFinderRead(finder_.data(), e);
+    finderJobs_.clear();
+}
+
+// The finder's batch update 0xfbe400. Its place among the frame's component updates is not known from a take: here it follows the
+// picker's update that asks for the records (0xfbec00), so a record asked this frame is read the next.
+void HostWam::finderIssue() {
+    if (!finderWorld_) return;
+    FinderEngine e(*this);
+    wam::CollisionFinderIssue(finder_.data(), e);
+}
+
+int32_t HostWam::finderLocation(int ped) const {
+    for (const auto& a : actors_) {
+        if (a->ped != ped) continue;
+        for (uint32_t i = 0; i < wam::kFinderRecordCount; ++i) {
+            const uint8_t* r = finder_.data() + wam::kFinderRecords + wam::kFinderRecord * i;
+            if (Get<uint32_t>(r, 0) == a->handle) return Get<int32_t>(r, 0xa0);
+        }
+    }
+    return 4;
 }
 
 // Hero::HeroJustFrameTracker's tick 0xfac790 (the batch 0xfabf40), after the frame's update and the impact batch (dev/hitfx-2: the last of the frame's

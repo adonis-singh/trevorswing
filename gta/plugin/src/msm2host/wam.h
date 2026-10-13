@@ -173,6 +173,11 @@ public:
 
     // The ranged target (HostRangedTarget) the target context asks; without one the picks are empty (the offline tests).
     void setRanged(WamRanged* ranged) { ranged_ = ranged; }
+    // The WAMCollisionFinder's world (what its sweeps hit). Without one the finder does not run and every target's record keeps
+    // location type 0 (no wall or drop behind it), so no WAMHeroStateType_IntoCollision move is picked.
+    void setFinderWorld(World* world) { finderWorld_ = world; }
+    // The location type of the finder's record of a ped (0 none, 1 wall, 2 drop, 3 low obstacle; 4 without a record).
+    int32_t finderLocation(int ped) const;
 
     msm2::state::WamPicker& picker() { return *picker_; }
     msm2::wamuser::HeroWAMUser& user() { return user_; }
@@ -301,6 +306,17 @@ private:
     std::unique_ptr<HostFinisher> fin_;              // the peds' finisher trackers and the hero's focus bars
     std::unique_ptr<msm2::wamtarget::Picker> tpick_;
     std::vector<uint8_t> finder_;                    // WAMCollisionFinder [picker +0x50] (records +0x50, 8 x 0x1b0)
+    World* finderWorld_ = nullptr;
+    struct FinderJob {
+        bool hit;
+        float fraction;
+        RayHit at;
+    };
+    std::unordered_map<uint32_t, FinderJob> finderJobs_;  // the finder's sweeps by handle, from their issue to the next frame's read
+    uint32_t nextFinderJob_ = 1;
+    struct FinderEngine;
+    void finderRead();
+    void finderIssue();
     msm2::melee::MeleeManager mgr_{};
     std::unique_ptr<Impact> impactEnv_;
     std::unique_ptr<msm2::animimpact::Component> impact_;  // added by a move start's 0x10b6d60, removed by the next
