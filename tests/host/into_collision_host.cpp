@@ -25,12 +25,14 @@ int main(int argc, char** argv) {
         const char* what;
         float wall;  // the wall's near face this far behind the ped (0: no wall)
         bool finder, intoCollision;
+        float x = 0;  // the ped this far to the hero's side (and 1.6 m ahead of him)
     };
     for (const Case& c : {Case{"no wall, finder on", 0.0f, true, false}, Case{"wall 1 m behind the ped, finder off", 1.0f, false, false},
                           Case{"wall 1 m behind the ped, finder on", 1.0f, true, true}, Case{"wall 1.8 m behind the ped, finder on", 1.8f, true, true},
-                          Case{"wall 2.2 m behind the ped, finder on", 2.2f, true, false}}) {
+                          Case{"wall 2.2 m behind the ped, finder on", 2.2f, true, false},
+                          Case{"the ped 0.9 m to the side, wall 1 m behind it, finder on", 1.0f, true, true, 0.9f}}) {
         PedWorld w;
-        w.ped[7].m = PedAt(0, 1.6f);
+        w.ped[7].m = PedAt(c.x, 1.6f);
         if (c.wall > 0) w.walls.push_back({{-6.0f, -1.0f, 1.6f + c.wall}, {6.0f, 6.0f, 1.6f + c.wall + 1.0f}});
         PadScript s;
         s.verbose = verbose, s.frames = 200, s.collisionFinder = c.finder;
@@ -61,8 +63,18 @@ int main(int argc, char** argv) {
         // The bot's side: the move's guest (React_Combo_Wall_n on the manager) from the hit to the hero clip's release, then the react graph's
         // BotReactMeleeWallFlopNodeDef, which the bot host ends in GTA's ragdoll launched at the wall (STAND-IN for BotStateWallFlop).
         Check(p.takenAt == began && p.movedAt > hit && p.m.r[3].z > 1.6f && p.m.r[3].z < face, name + ": the ped is the host's from the move's start, moved by the move's guest clip after the hit, on this side of the wall");
-        Check(p.released && p.ragdolled && p.dead && p.releaseVel.z > 9.0f && std::fabs(p.releaseVel.x) < 1.0f, name + ": then dead in GTA's ragdoll, thrown at the wall");
+        const float toPed = std::atan2(c.x, 1.6f), thrown = std::atan2(p.releaseVel.x, p.releaseVel.z);
+        Check(p.released && p.ragdolled && p.dead && std::fabs(std::hypot(p.releaseVel.x, p.releaseVel.z) - 10.0f) < 0.01f && std::fabs(thrown - toPed) < 0.1f,
+              name + ": then dead in GTA's ragdoll, thrown at the wall along the attack's line");
         Check(heroMax > 0.5f && heroMax < p.m.r[3].z, name + ": the hero follows and stays on his side of the ped");
+        // The anchor's direction (the state's +0x480: the line to the target turned toward the wall by at most 10 degrees, pinned on the manager at its
+        // creation and rebuilt by the state's update): the guest's travel under the manager runs along it.
+        const float want = toPed > 0.1745329f ? toPed - 0.1745329f : 0.0f;
+        const float went = std::atan2(p.m.r[3].x - c.x, p.m.r[3].z - 1.6f);
+        const float travel = std::hypot(p.m.r[3].x - c.x, p.m.r[3].z - 1.6f);
+        std::printf("        the ped's travel under the manager: %.3f m, %.2f deg off the hero's first facing (the anchor's direction %.2f deg; the line to the ped %.2f deg)\n", travel,
+                    went * 57.29578f, want * 57.29578f, toPed * 57.29578f);
+        Check(travel > 0.1f && std::fabs(went - want) < 0.02f, name + ": the guest travels along the pinned anchor's direction (within 1.1 deg)");
     }
     std::printf("%s\n", g_fails ? "FAIL" : "PASS");
     return g_fails ? 1 : 0;
