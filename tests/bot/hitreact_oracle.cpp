@@ -388,6 +388,7 @@ int main(int argc, char** argv) {
     if (!b_instance(get<int32_t>(c.m.st + bot::kHrAnim)) && get<float>(c.m.st + bot::kHrTail) > 0.0f)
       put<float>(c.m.st + bot::kHrTail, r.chance(50) ? 0.0f : -1.0f), m0 = c.m;
   };
+  uint64_t boundary[11] = {}, boundaryOver[11] = {};
   for (int i = 0; i < n; ++i) {
     // ---- the case's world ----
     Fill(r, c.xf, sizeof c.xf), Fill(r, c.anim, sizeof c.anim);
@@ -473,9 +474,28 @@ int main(int argc, char** argv) {
 
     // ---- 0x843c20: vf7 ----
     randomState();
+    // The play time's test is float(now - start) >= end (vsubsd, vcvtsd2ss, vcomiss; jae): cases where the true double difference is end plus or minus a
+    // quarter, a half, three quarters, one and two float steps of end (the step below or above end), and end itself. start is a whole number, now is exact.
+    if (r.chance(5)) {
+      static const int kQuarters[] = {-8, -4, -3, -2, -1, 0, 1, 2, 3, 4, 8};  // in quarters of a float step
+      const int bin = int(r.next() % (sizeof kQuarters / sizeof kQuarters[0]));
+      const float end = r.range(0.05f, 2.0f);
+      const int q = kQuarters[bin];
+      const double step = q < 0 ? double(end) - double(std::nextafter(end, 0.0f)) : double(std::nextafter(end, 4.0f)) - double(end);
+      const double start = double(int(r.range(1.0f, 500.0f)));
+      c.now = start + (double(end) + step * q / 4.0);
+      put<double>(c.m.st + bot::kHrStart, start), put<float>(c.m.st + bot::kHrEnd, end);
+      c.m.st[bot::kHrOver] = 0, c.m.st[bot::kHrEnded] = 0, c.breakout = false, c.clipOver = false;
+      m0 = c.m;
+      ++boundary[bin];
+      boundaryOver[bin] += float(c.now - start) >= end;
+    }
     run("0x843c20 vf7", i, [&] { val(1, uint32_t(kResult)), val(1, uint8_t(o_over(c.m.st) != 0)); },
         [&] { val(0, uint32_t(kResult)), val(0, uint8_t(bot::HitReactOver(c.m.st, port))); });
   }
   std::fprintf(stderr, "%d cases\n", n);
+  static const char* const kNames[] = {"-2 steps", "-1 step", "-3/4", "-1/2", "-1/4", "exactly end", "+1/4", "+1/2", "+3/4", "+1 step", "+2 steps"};
+  std::fprintf(stderr, "0x843c20 boundary cases (now - start against end), bins of the true difference: ");
+  for (size_t b = 0; b < 11; ++b) std::fprintf(stderr, "%s: %llu (%llu over)%s", kNames[b], (unsigned long long)boundary[b], (unsigned long long)boundaryOver[b], b < 10 ? ", " : "\n");
   return k.report();
 }

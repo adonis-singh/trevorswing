@@ -2828,3 +2828,11 @@ A Sonnet 5.5 round (the user's rule since today). Two commits cherry-picked on m
   the port's `float()` is the earlier worker's reading. To close next: cases in that window, then the mutant again.
 - The eight wall flop survivors are constructor values the executor overwrites on every path (equivalent for the executor; they are
   the state's to check when BotStateWallFlop's own functions are ported).
+
+## Round twenty-eight (Sonnet): the oracle gap closed; BotStateWallFlop's start
+
+### 1. The play time's test in vf7 (closing "over: the elapsed time in f64") [run]
+- The exe (BotStateHitReactGame::vf7 0x843c20): `vcomiss xmm0(0), [st+0xd0]; jae` skips the test when 0 >= the play time (a NaN is not skipped); 0x843c3b `call 0x28a5340` (now, a double in xmm0); 0x843c40 `vsubsd xmm1, xmm0, [st+0x20]` (now - start, double); 0x843c45 `vcvtsd2ss xmm2, xmm1, xmm1` (the DIFFERENCE is converted to float after the subtraction); 0x843c49 `vcomiss xmm2, [st+0xd0]; jae 0x843c6e` (over when float(now - start) >= end, an unordered pair is not over). The port's `float(now - start) >= end` is that form; no port change.
+- tests/bot/hitreact_oracle.cpp, vf7 section: in 5 percent of the cases `end` is a random float in 0.05 .. 2, `start` a whole number and `now = start + end + q/4 steps` (exact in doubles; the step is the float step below end for q < 0, above for q >= 0); bins (49,894 cases, "over" counted by the host's float() form): -2 steps 4515 (0 over), -1 step 4595 (0), -3/4 4428 (0), -1/2 4529 (2294: the tie goes to the even float), -1/4 4600 (4600), exactly end 4516 (4516), +1/4 4576 (4576), +1/2 4462 (4462), +3/4 4567 (4567), +1 step 4547 (4547), +2 steps 4559 (4559).
+- bot_hitreact_oracle with the new cases: 48,000,000 checks, 0 mismatches (the port was right).
+- The mutant `(now - start) >= double(end)` again: 6,894 mismatches, caught. Restored; the oracle passes.
