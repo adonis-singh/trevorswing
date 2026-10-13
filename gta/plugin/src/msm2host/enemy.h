@@ -152,6 +152,8 @@ public:
     // The plugin log's per-frame column: each bot as ped:phase:clip:x/y/z (its MSM2 world):x/y/z (GTA's ped,
     // MSM2 axes):phase the host sent the clip:GTA's time of the clip (-1 none playing), ';'-separated.
     std::string row() const;
+    // combat.csv's enemy_yaw column (gta/harness/finisher_bar.py): per bot "id:yaw/yaw", the heading in degrees of the bot's MSM2 actor and of the GTA ped (+z of the matrix, atan2(x, z)); "-" with none
+    std::string yawRow() const;
 
     struct Bot;
     struct ReactWorldOf;

@@ -862,6 +862,7 @@ void Host::shutdown() {
 }
 
 std::string Host::enemyRow() const { return enemies_->row(); }
+std::string Host::enemyYawRow() const { return enemies_->yawRow(); }
 
 std::string Host::status() const {
     char buf[2300];
