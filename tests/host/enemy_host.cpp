@@ -502,7 +502,12 @@ struct HitRun {
     bool ragdoll = false;
     std::string status;
 };
-HitRun GenericHit(char** argv, float forwardZ, int frames) {
+struct OneShare final : HitPauseShare {
+    float value;
+    explicit OneShare(float v) : value(v) {}
+    float take(int) override { return std::exchange(value, 0.0f); }
+};
+HitRun GenericHit(char** argv, float forwardZ, int frames, float share = 0.0f) {
     Run r(argv, false);
     r.quiet = true;
     Mat4 m = At(0.0f, 0.0f);
@@ -526,11 +531,13 @@ HitRun GenericHit(char** argv, float forwardZ, int frames) {
     hit.guestClass = 0x12345678;  // a class the hunter's graph does not have
     hit.guests = {7};
     hit.objects = &objects;
+    OneShare shared(share);
+    if (share > 0.0f) hit.share = &shared, hit.realDt = 1.0f / 60.0f;
     HitRun out;
     for (int i = 0; i < frames; ++i) {
         ++r.w.frame;
         r.now += 1.0 / 60.0;
-        r.e.frame(r.w, r.now, 1.0f / 60.0f, i == 0 ? hit : r.hero);
+        r.e.frame(r.w, r.now, 1.0f / 60.0f, i == 0 ? hit : (share > 0.0f ? [&] { EnemyHero h = r.hero; h.realDt = 1.0f / 60.0f; return h; }() : r.hero));
         if (i == 0) out.status = r.e.status();
         out.at.push_back(r.w.ped[7].m);
         out.rows.push_back(r.e.row());
@@ -580,6 +587,15 @@ void HitReact(char** argv, bool verbose) {
         Check(g.released > 0 && !g.ragdoll, std::string("GTA's AI has the ped back, no ragdoll ") + t.what);
         Check(g.released / 60.0f > t.over - 0.3f && g.released / 60.0f < t.over + 0.45f, "left at " + std::to_string(g.released / 60.0f).substr(0, 4) + " s (the take: clock " + std::to_string(t.over).substr(0, 4) + ")");
     }
+    {  // the hero's hit pause (dev/enemyreact-5 6658: 0.06 s): the bot's share holds it, its clip and its place, for 0.06 s, and the state goes on after it
+        const HitRun still = GenericHit(argv, 1.0f, 40, 0.06f), free = GenericHit(argv, 1.0f, 40);
+        int heldFrames = 0;
+        while (heldFrames < int(still.at.size()) && Dist(still.at[size_t(heldFrames)], still.at[0]) == 0.0f) ++heldFrames;
+        int freeFrames = 0;
+        while (freeFrames < int(free.at.size()) && Dist(free.at[size_t(freeFrames)], free.at[0]) == 0.0f) ++freeFrames;
+        std::printf("  with the hero's 0.06 s pause the bot stands for %d frames, without for %d\n", heldFrames, freeFrames);
+        Check(heldFrames >= 3 && heldFrames <= 6 && freeFrames <= 1 && still.at.size() == 40, "the hero's 0.06 s hit pause holds the struck bot 3 .. 6 frames, not otherwise");
+    }
     {  // the knockback node of a webbed ped's third hit ([ours] params from the node: Distance, ApplyImpactDirection): React_ImpactWeb carried along the hit direction
         Run r(argv, verbose);
         r.quiet = true;
@@ -604,6 +620,31 @@ void HitReact(char** argv, bool verbose) {
         Check(first.find(":3:react_impactweb") != std::string::npos, "the bot is in the reaction and plays React_ImpactWeb");
         Check(p.released && !p.ragdoll && z.size() * (1.0 / 60.0) < length + 0.1 && z.size() * (1.0 / 60.0) > length * 0.5, "the clip plays to its early transition or end, then GTA's AI has the ped");
         Check(z.back() > 1.2f && z.back() < 1.8f, "carried along the hit direction by the node's Distance 1.5 m (" + std::to_string(z.back()).substr(0, 4) + ")");
+        {  // a web hit has no hero move to share a pause from: a hero whose pause is running does not hold the bot
+            Run w(argv, verbose);
+            w.quiet = true;
+            OneShare share(0.06f);
+            w.hero.share = &share;
+            w.hero.realDt = 1.0f / 60.0f;
+            w.w.ped[7].m = m;
+            w.frame();
+            w.e.webImpact(7, {0.0f, 0.0f, 1.0f});
+            w.frame(), w.frame();
+            Check(share.value == 0.06f && w.w.ped[7].phase > 0.02f, "a web hit does not take a share of the hero's pause: its clip runs in the first frames (" + std::to_string(w.w.ped[7].phase) + ")");
+        }
+        // Side on (the ped's forward along x): the clip's own travel goes along x; ApplyImpactDirection (flag bit 4) sends it along the hit direction (z) instead.
+        Run q(argv, verbose);
+        q.quiet = true;
+        Mat4 side = At(0.0f, 0.0f);
+        side.r[0] = {0, 0, -1, 0};
+        side.r[2] = {1, 0, 0, 0};
+        q.w.ped[7].m = side;
+        q.frame();
+        q.e.webImpact(7, {0.0f, 0.0f, 1.0f});
+        for (int i = 0; i < 200 && !q.w.ped[7].released; ++i) q.frame();
+        const Mat4& end = q.w.ped[7].m;
+        std::printf("  side on: the ped ended %.3f m along the hit direction and %.3f m sideways\n", end.r[3].z, end.r[3].x);
+        Check(end.r[3].z > 1.2f && std::fabs(end.r[3].x) < 0.3f, "side on, the travel still goes along the hit direction (flag bit 4)");
     }
 }
 
