@@ -1722,7 +1722,7 @@ docs/re/enemy-react.md. Not touched: webWall / webImpact, the orientation joint,
 | DeathReactionMods | the pick and the draws | none in the install; an install with them is refused at load |
 
 ### Tests
-- Host tree builds; mingw TrevorSwing and TrevorSwingCore build. Through tools/capped.sh ctest, 25 of 25: webthrow_host (65 checks), enemy_host,
+- Host tree builds; mingw TrevorSwing and TrevorSwingCore build. Through tools/capped.sh ctest, 25 of 25: webthrow_host (64 checks), enemy_host,
   melee_manager_host, melee_range_host, webstrike_host, webwhip_host, webshooter_host, takedown_press_host, finisher_press_host, hit_pause_host,
   melee_weblines_host, melee_land_host, kick_host, hit_effects_host, airfire_host, ground_host, run_host, dodge_host, swingkick_host, bot_death_oracle,
   bot_start_oracle, bot_deathanim_oracle, bot_deathstate_oracle, bot_start_replay_kill-1, bot_start_replay_kill-2.
@@ -1742,3 +1742,10 @@ docs/re/enemy-react.md. Not touched: webWall / webImpact, the orientation joint,
    BotReactKnockbackNodeDef with AllowGenericDeath (+0xca) to deathAnim with the node in the slot's +0x2c8 (DeathAnim then writes params +0x74 from the
    node's +0xb4 .. +0xb8 and the packet's KineticMultiplier; DeathEnv::RootBetween and EventRange already answer from the bot's graph).
 4. In the death state: vf18 / vf21 themselves (0x32e8260, 0x32e85d0), the turns, the handlers 0x32f13f0 / 0x32f1530, the params' fill 0x32f1da0.
+5. Why the round stops at item 1: the death state was seven functions with 51 callees, and the worker's context went to it. What was seen of 0x4b93b0
+   on the way (pseudocode only, data/re/ida/decomp/4b93b0.c; read the disassembly before an oracle): the first test is AllowGenericDeath (+0xca) and a
+   bot that is dead or has Health +0x100 bit 1, then 0x4b4fa0(behavior, slot, hit, 0, 0, 0) or 0x4bc180(behavior, 0); else BotStateHitReactGame's
+   params (0x843850) with the class of the node's +0xac (the playing synced instance's class with flag 0x4000 when 0x4b1b70 says the reaction
+   continues it; React_Knockback 0x30812e58 when 0), the Distance +0xb4 .. +0xb8 lerped by the packet's KineticMultiplier when that member is set, the
+   fill 0x33002b0 / 0x3300360, flags from +0xc9 (8), +0xb0 (0x110), the knockback level (4 or 7: 0x8000; up to 2: a field at 1.0), the target bias
+   0x4af390 for +0xe8, then the state change. The Distance is used by BotStateHitReactGame (OnEnter 0x843cf0, Update 0x3300690), which is not read.
