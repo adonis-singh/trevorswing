@@ -199,8 +199,8 @@ struct HostEnemies::Bot {
     };
     std::unique_ptr<Death> death;
     bool ragdollDue = false;
-    // Its share of the hero's hit pause is asked again at the next frame's start (frame's join): awaitShare holds the bot until then (a death animation),
-    // shareRetry does not (a synced guest).
+    // Its share of the hero's hit pause was not there at the join (the impact's answer comes after it: an offline rig's order, a fire that waits for its gate):
+    // asked again at the next frame's start. awaitShare holds the bot until then (a death animation), shareRetry does not (a synced guest).
     bool awaitShare = false, shareRetry = false;
     std::unique_ptr<HostWallStuck> wall;  // BotStateWallStuck (wallstuck.h), from webWall
     std::unique_ptr<GraphActor> actor;  // Managed / driven: the bot as the manager's participant
@@ -634,9 +634,9 @@ Vec3 RootStep(Mat4& world, const msm2::pose::Root& r) {
 }  // namespace
 
 // BotStateDeathAnimGame (msm2::bot::DeathAnimEnter / DeathAnimStart / DeathAnimUpdate, oracle-checked) on the host's bot: what the state asks of the game.
-//  - The bot's share of the hero's hit pause (0xaf6010): HitPauseShare::take; in the traversal the ped is listed a step after the join, so the share is
-//    asked again at the next frame's start (awaitShare) and the bot counts as paused meanwhile: its class is requested without a blend, as MSM2's paused
-//    bot's, and the ped holds in the clip's first pose.
+//  - The bot's share of the hero's hit pause (0xaf6010): HitPauseShare::take. In the traversal the impact batch lists the ped before this frame's join (Ported::step:
+//    the advance, the batch, then the guests), so the share is there. Where it is not yet (Bot::awaitShare) it is asked again at the next frame's start and the bot
+//    counts as paused meanwhile: its class is requested without a blend, as MSM2's paused bot's, and the ped holds in the clip's first pose.
 //  - The graph: the bot's (requests, tags, rate, time, events, the root between two clip times). The kHitDirection tag is the ported 0x32cf830 of the
 //    params' direction block against the bot's forward; the block's other tags (0x32ceed0: kHitMeleeDirection, kRange, kHitWeakspot) are not set.
 //  - The config's DeathReactionMods: none (EnemyAnim's constructor refuses an install whose hunter authors any: the entries' class defaults are not read).
@@ -1501,7 +1501,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         }
         // The join: the hero clip at its SyncedAnimImpactEvent (the guest's t40 in dev/enemyreact-3's managers), where
         // the react graph's DamageImpact run (0x4c76e0) picks the synced reaction and its follow-up.
-        if (b.pending && guest && hero.attack && hero.time >= hero.impact) {
+        if (b.pending && guest && hero.attack && hero.impact <= hero.time + hero.lead) {
             b.pending = false;
             ++joins_;
             msm2::bot::ReactContext ctx;
@@ -1565,9 +1565,8 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 // It is applied and counted down below, this frame: the manager reads a guest's clip one advance late (it updates before the bot host), so the ped's hold
                 // runs one frame ahead of the hero's (his pause applies at the next frame's start; the ped's advance of this frame is the one the manager sees then).
                 if (hero.share) b.queuedShare = hero.share->take(b.ped);
-                // In the traversal the hero's impact (the WAM update's impact batch, HostWam::hitPause) lists the ped for its share in the step AFTER this join,
-                // so the share is asked once more at the next frame's start; the guest's clip runs on until then (its hold is then one frame ahead of the
-                // hero's, whose staged pause applies a step later still: the frame the manager reads the guest's clip late).
+                // In the traversal the impact batch (HostWam::hitPause) has listed the ped by now (it runs after the hero's advance, before the guests). Where the
+                // answer comes after the join the share is asked once more at the next frame's start; the guest's clip runs on until then.
                 b.shareRetry = !(b.queuedShare > 0.0f);
                 joinedNow = true;
             } else if (r.synced && generic) {
@@ -1580,8 +1579,8 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                     if (genericReact(b, hero, ctx, dt)) joinedNow = b.phase == Bot::Phase::HitReact;
                     else none = true;
                 } else if (deathAnim(b, hero, ctx)) {
-                    // The state's start asked for the share (DeathEnv::PauseShare). The traversal lists the ped for it (HostWam::hitPause) after this
-                    // join: the share is asked again at the next frame's start, and the bot holds until then.
+                    // The state's start asked for the share (DeathEnv::PauseShare); without one yet it is asked again at the next frame's start, and the bot
+                    // holds until then (Bot::awaitShare).
                     joinedNow = true;
                 } else {
                     genericDeath(b, hero, ctx.at<float>(msm2::bot::ReactContext::kHeight));
@@ -1634,11 +1633,17 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             if (hero.share) b.queuedShare = hero.share->take(b.ped);
             b.awaitShare = b.shareRetry = false;
         }
+        // A bot that moves by its own state (the death animation, a generic hit react) has its share in MSM2's frame order: the HitPause system's tick comes before the
+        // bot states' starts, so a share this frame's join applied is first counted down in the next frame (dev/kill-2: applied in 3718 after the hero's, the bot's
+        // place unchanged through 3721, moving in 3722 with the hero's clip). A synced guest's is counted down at once: its hold runs a frame ahead (the join's comment).
+        const bool tickFirst = joinedNow && b.phase == Bot::Phase::HitReact;
+        const float pauseDt = hero.realDt > 0.0f ? hero.realDt : dt;
+        if (tickFirst && b.pause.alive) msm2::hitpause::Tick(b.pause, pauseDt, pauseEnv_);
         if (b.queuedShare > 0.0f) {
             msm2::hitpause::Apply(b.pause, b.queuedShare, kNoShake, false, pauseEnv_);
             b.queuedShare = 0.0f;
         }
-        if (b.pause.alive) msm2::hitpause::Tick(b.pause, hero.realDt > 0.0f ? hero.realDt : dt, pauseEnv_);
+        if (!tickFirst && b.pause.alive) msm2::hitpause::Tick(b.pause, pauseDt, pauseEnv_);
         const bool held = msm2::hitpause::IsPaused(b.pause) || b.awaitShare;
         const float bdt = held ? 0.0f : dt;
         const bool heroClock = guest && hero.dt > 0.0f && (b.phase == Bot::Phase::Synced || b.phase == Bot::Phase::Managed);

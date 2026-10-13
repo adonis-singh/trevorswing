@@ -179,6 +179,7 @@ struct EnemyHero {
     Mat4 world{};  // the hero's matrix (feet, scale 1)
     bool attack = false;
     float time = 0.0f, impact = -1.0f, release = -1.0f;
+    float lead = 0.0f;  // the impact manager's fire lead this frame (wam.h ImpactFireLead): the guests join once impact <= time + lead, the fire's own test
     uint32_t guestClass = 0;
     std::vector<int> guests;
     uint32_t wamFlags = 0;  // the hero's HeroWAMUser +0xec WAMUserStateFlags (the react context's damager state)

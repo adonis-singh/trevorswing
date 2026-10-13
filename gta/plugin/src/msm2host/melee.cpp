@@ -424,7 +424,8 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
 
     // The bots' synced reaction (STAND-IN, melee.h): the start packets at the impact.
     void releaseHits() {
-        if (pending.empty() || g().LayerTime(0) < hitTime) return;
+        const msm2::animgraph::Instance* c = g().Current(0);
+        if (pending.empty() || !c || !(hitTime <= c->Time() + ImpactFireLead(f->dt, c->rate))) return;
         f->hooks->hits(pending);
         pending.clear();
     }
@@ -701,6 +702,7 @@ EnemyHero HostMeleeSynced::enemy(const MeleeFrame& f) const {
     e.attack = true;
     e.time = c->Time();
     e.impact = m.joinTime;
+    e.lead = ImpactFireLead(f.dt, c->rate);
     const auto rel = f.anim->heroGraph().FirstEvent(*c, kReleaseEvent);
     e.release = rel ? rel->time : -1.0f;
     e.guestClass = m.guestClass;

@@ -3643,8 +3643,9 @@ void AirDriver::meleeHit(const AirFrame& f, int ped) {
     msm2::state::MeleeAirOnHit(*reinterpret_cast<msm2::state::AirMotionDriver*>(drv_), tail, f1c, target, calls);
 }
 
-std::vector<WamHit> AirDriver::meleeHitsDue() {
-    if (!windup_ || meleePending_.empty() || anim_.heroGraph().LayerTime(0) < meleeHitTime_) return {};
+std::vector<WamHit> AirDriver::meleeHitsDue(float dt) {
+    const msm2::animgraph::Instance* c = anim_.heroGraph().Current(0);
+    if (!windup_ || meleePending_.empty() || !c || !(meleeHitTime_ <= c->Time() + ImpactFireLead(dt, c->rate))) return {};
     return std::exchange(meleePending_, {});
 }
 
@@ -3658,6 +3659,7 @@ EnemyHero AirDriver::meleeEnemy(const AirFrame& f) const {
     e.attack = true;
     e.time = c->Time();
     e.impact = meleeJoinTime_;
+    e.lead = ImpactFireLead(f.dt, c->rate);
     const auto rel = anim_.heroGraph().FirstEvent(*c, 0xf31c709e);  // SyncedAnimReleaseEvent
     e.release = rel ? rel->time : -1.0f;
     e.guestClass = meleeGuestClass_;

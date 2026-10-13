@@ -232,9 +232,7 @@ struct HostWam::Impact final : msm2::animimpact::Env {
     bool ClipTime(uint32_t clip, float dt, float* t) override {
         const msm2::animgraph::Instance* in = o.hero_.currentOf(clip);
         if (!in) return false;
-        float a = dt * 0.1f * in->rate;  // [0x993a0c8] 0.1
-        a = a < 0.01f ? a : 0.01f;       // vminss 0x3c23d70a
-        *t = a + in->duration * in->phase;
+        *t = ImpactFireLead(dt, in->rate) + in->duration * in->phase;
         return true;
     }
     std::vector<float> ImpactTimes(uint32_t clip) override {

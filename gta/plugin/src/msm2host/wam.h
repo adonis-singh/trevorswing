@@ -101,6 +101,13 @@ struct WamRanged {
     virtual bool record(uint32_t handle, uint8_t b[4]) = 0;            // the slot's +0x95, +0xb5, +0xd5, +0xf5; false without a slot
 };
 
+// The lead of the impact manager's fire 0xaf8cb0: an impact at T fires in the frame whose clip time t has T <= t + lead ([0x993a0c8] 0.1 of the frame's step, at most
+// 0.01 s). The hosts' own clocks of a hit (the packets' release, the guests' join) allow the same lead, so they come in the fire's frame and not after the hit pause.
+inline float ImpactFireLead(float dt, float rate) {
+    const float a = dt * 0.1f * rate;
+    return a < 0.01f ? a : 0.01f;  // vminss 0x3c23d70a
+}
+
 // A hit the melee manager sent a ped (0x69bdc0's packet) this frame.
 // A ped's WAMTarget state flags (+0x108) as the host derives them from its WorldPed (in the air, on the ground, down).
 uint32_t PedTargetFlags(const WorldPed& p);

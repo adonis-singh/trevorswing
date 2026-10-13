@@ -217,6 +217,7 @@ struct Result {
     std::vector<int> heldFrames;  // the frames of melee_synced on which the hero's position did not change
     std::vector<std::pair<int, uint32_t>> pedSounds;  // the bot host's clip SoundEvents: the frame and the Wwise event
     std::string status;  // the bot host's status after the last frame
+    std::vector<int> impactFrames;  // the frames in which the impact manager's fire reached a ped
     int looseOnPed = 99;  // the fewest released ropes whose far end is on the thrown ped, over frames 2 .. 40 after its release in synced_throw
     // The camera (Output::camera) against the hero through web_line_fire and synced_throw: the nearest and farthest it is, its largest step in a frame.
     float camNear = 1e9f, camFar = 0.0f, camStep = 0.0f;
@@ -298,6 +299,9 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             std::printf("      frame %d (state %s) threw: %s\n", f, last.c_str(), e.what());
             break;
         }
+        // The impact manager's fire reached a ped this frame (its sounds, HostWam::impactSound).
+        if (!g_impactSounds.empty()) r.impactFrames.push_back(f);
+        g_impactSounds.clear();
         observed = {out.pos, out.vel};
         // The hero's hit pause (docs/re/hit-pause.md): frames of melee_synced on which he does not move at all.
         if (last == "melee_synced" && out.pos.x == r.lastPos.x && out.pos.y == r.lastPos.y && out.pos.z == r.lastPos.z) r.heldFrames.push_back(f);
@@ -447,12 +451,13 @@ int main(int argc, char** argv) {
         // dead bot is kept out of the synced reaction (0x69dae0), the re-pick has no attack reaction, and the death animation 0x4b4fa0 starts
         // BotStateDeathAnimGame with React_Knockdown (a hit by a move raises the knockback level to 5), its Front clips for a hit from the front. The bot
         // holds for the hit pause, is thrown back by the clip's root motion and goes to the ragdoll a frame after the clip's AnimRagdollEvent.
-        const auto punch = [&](bool oneHit, FloorWorld& w, int xFrames = 4) {
+        const auto punch = [&](bool oneHit, FloorWorld& w, int xFrames = 4, float dt = kDt) {
             w.hasPed = true;
             w.oneHit = oneHit;
             w.pedM.r[3].z = 1.5f;
             Script sc{0, -1, 420};
             sc.xFrames = xFrames;
+            sc.dt = dt;
             return Run(argv, w, sc);
         };
         const auto start = [](const Result& r, const char* state) {
@@ -493,6 +498,10 @@ int main(int argc, char** argv) {
             std::printf("; %.2f m away (z), %.2f m aside (x), %.2f m off the ground\n", p1.z - p0.z, p1.x - p0.x, top);
             // dev/kill-2: the hit in frame 3718, the bot's place unchanged to 3721, BotStateRagdollGame's OnEnter in 3748, 2.9 m from where it stood, 3.9 m/s.
             Check(hold == 3, "X, one hit: the ped holds for the hit pause's three frames, as the hero");
+            // The same frames as the hero: MSM2's impact fires in 3718, the hero's clip stands through 3721 and the bot's place with it, both move in 3722.
+            Check(r.impactFrames == std::vector<int>{hit} && r.heldFrames.size() >= 4 && r.heldFrames[0] == hit + 1 && r.heldFrames[2] == hit + 3 && r.heldFrames[3] > hit + 4,
+                  "X, one hit: the impact fires in the frame of the hit and the hero is held on the ped's three frames: the fire in frame " +
+                      std::to_string(r.impactFrames.empty() ? -1 : r.impactFrames[0]) + ", the hero's first held frame " + std::to_string(r.heldFrames.empty() ? -1 : r.heldFrames[0]));
             // BotStateDeathAnimGame's start asks for the bot's share of the hit pause first, and a paused bot requests its class without a blend (0x8238a0):
             // the ped holds in the knockdown's first pose, not in the pose it had.
             Check(!w.clipFrames.empty() && w.clipFrames[0] <= hit + 1,
@@ -577,7 +586,7 @@ int main(int argc, char** argv) {
         for (const std::string& c : alive.clips) stagger &= c.rfind("react_combo_ground_1", 0) == 0;
         Check(!a.threw && alive.released && !alive.ragdoll && stagger && alive.releasedFrame - abegan > 100,
               "X, the ped survives: the synced reaction plays to its end and the ped stands");
-        // The guest's share of the hero's hit pause (0.06 s: three frames on which its clip holds), asked a frame after the join in the traversal's order: the
+        // The guest's share of the hero's hit pause (0.06 s: three frames on which its clip holds), asked at the join (the impact batch listed the ped in the same frame): the
         // reaction ends three frames later than its clip alone would (130 frames into the move without the share).
         Check(alive.releasedFrame - abegan == 133, "X, the ped survives: its synced reaction holds for the hit pause's three frames: " + std::to_string(alive.releasedFrame - abegan) + " frames into the move");
         // The hero's side of the kill is the same as of a hit the ped survives: his impact's damage request goes out (it is what kills), and the hit pause of the
@@ -589,6 +598,24 @@ int main(int argc, char** argv) {
         };
         std::printf("        the hero's hit pause after the impact: %d frames with the kill, %d with the ped surviving\n", held(r, began + 18), held(a, abegan + 18));
         Check(held(r, began + 18) == 3 && held(a, abegan + 18) == 3, "X: the hero's hit pause holds him after the impact, kill or not");
+        // A frame time on which the clip stands just short of its impact (0.3021 s) inside the fire's lead (18 frames of 0.01675 s = 0.3015 s; the lead is a tenth of
+        // the step): the fire comes in that frame and the hero's pause holds the clip there, short of the impact. The hit and the ped's reaction come with the fire,
+        // not when the clip passes the impact after the pause.
+        for (const bool kill : {true, false}) {
+            FloorWorld lw;
+            const Result lr = punch(kill, lw, 4, 0.01675f);
+            const int fire = lr.impactFrames.empty() ? -1 : lr.impactFrames[0], hit = lw.hitFrames.empty() ? -1 : lw.hitFrames[0];
+            int still = 0;  // the frames after the fire's on which the ped stays where the fire's frame left it
+            while (fire >= 0 && size_t(fire + still + 1) < lr.pedPath.size() && lr.pedPath[size_t(fire + still + 1)].z == lr.pedPath[size_t(fire)].z) ++still;
+            std::printf("        frame time 0.01675 s, %s: the fire in frame %d, the hit in %d, the ped's clip from %d, the ped still for %d frames after, the hero held in", kill ? "kill" : "the ped survives",
+                        fire, hit, lw.clipFrames.empty() ? -1 : lw.clipFrames[0], still);
+            for (int f : lr.heldFrames)
+                if (f <= fire + 8) std::printf(" %d", f);
+            std::printf("\n");
+            const std::string what = kill ? "X, one hit, the fire inside its lead: " : "X, the ped survives, the fire inside its lead: ";
+            Check(fire >= 0 && hit == fire && !lw.clipFrames.empty() && lw.clipFrames[0] == fire, what + "the hit and the ped's reaction come in the fire's frame");
+            Check(still == 3 && lr.heldFrames.size() >= 4 && lr.heldFrames[0] == fire + 1 && lr.heldFrames[2] == fire + 3 && lr.heldFrames[3] > fire + 4, what + "the ped and the hero hold for the three frames after it");
+        }
         // X held (the launcher) kills too, but its synced reaction has a follow-up in the react graph (the knock up): 0x4ba8e0 does not ask 0x69dae0 for such a
         // node, so the dead ped plays the synced reaction and the knock up, as a living one (MSM2's Combo_Wall_1 kill in dev/hitfx-1, frame 11283, does the like).
         FloorWorld up;

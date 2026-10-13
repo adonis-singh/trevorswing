@@ -2032,7 +2032,7 @@ private:
         setActor(pos_, forward_);
         // HeroStateMeleeAir with a target: the melee manager's hits of this frame go to the peds, and to the state's own handler.
         if (air_.windup()) {
-            const std::vector<WamHit> due = air_.meleeHitsDue();
+            const std::vector<WamHit> due = air_.meleeHitsDue(dt_);
             for (const WamHit& h : due) air_.meleeHit(airFrame(), h.ped);
             pedHits(due);
             for (const WamHit& h : wam_->hits()) air_.meleeHit(airFrame(), h.ped);
