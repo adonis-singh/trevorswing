@@ -4,7 +4,7 @@ him and reports MSM2's attack warnings and what GTA did (session.py [--attach] -
 [--peds N] [--weapon WEAPON_PISTOL] [--melee] [--dodge] [--seconds S] [--dist M]).
 
 --dodge presses B (MSM2's dodge) --dodge-delay seconds after every --dodge-at event. Writes threat.csv (the plugin's per-frame log) and
-threat_sheet.jpg (a frame every 0.5 s) and threat.mkv (the game's video) to $TS_SESSION_DIR and prints the counts of the plugin's `evt threat` lines
+threat_sheet.jpg (a frame every 0.5 s) and threat.mkv (the game's video; with --sound threat_av.mkv: the same video with the game's sound) to $TS_SESSION_DIR and prints the counts of the plugin's `evt threat` lines
 (register, hit, end, halo, imminent, ranged_warning, shot dodged=0/1, dodged, filtered), Trevor's health lost, the hero
 states seen and every fatal. Exit 1 on a fatal.
 """
@@ -19,6 +19,7 @@ import sys
 import time
 from pathlib import Path
 
+import audio
 import gtactl as g
 
 HARNESS = Path(__file__).resolve().parent
@@ -47,6 +48,8 @@ def main() -> None:
     ap.add_argument("--dodge-delay", type=float, default=0.0, help="seconds from the event to the press")
     ap.add_argument("--dodge-skip", type=int, default=0, help="leave every Nth event unanswered (0: answer all)")
     ap.add_argument("--dist", type=float, default=10.0)
+    ap.add_argument("--sound", action="store_true", help="record the game's sound too and write threat_av.mkv (video with sound; the warning's and the dodge's sounds, "
+                    "the audio_posts column of threat.csv)")
     a = ap.parse_args()
     out = Path(os.environ["TS_SESSION_DIR"])
     g.send("play 1")  # a fatal hands Trevor back (evt fatal_handback) instead of ending the game
@@ -76,6 +79,7 @@ def main() -> None:
                             str(out / "threat_frames.csv")], stdout=subprocess.PIPE, text=True)
     if cap.stdout.readline().strip() != "capturing":
         raise RuntimeError("threat_check: the video capture did not start")
+    snd = audio.Recorder(out / "threat.wav").start() if a.sound else None
     shots, t0 = [], time.time()
     cursor = since
     presses = 0
@@ -110,6 +114,13 @@ def main() -> None:
     g.send("log off")
     cap.send_signal(signal.SIGINT)
     cap.wait(timeout=30)
+    if snd:
+        snd.stop()
+        # The wav's second at the video's first frame (the lag: demo_video.AUDIO_LAG_US), as combat_check.py does.
+        raw0 = int(next(csv.DictReader(open(out / "threat_frames.csv")))["raw_ns"]) // 1000
+        at = (raw0 - snd.start_raw_us + 180_000) / 1e6
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(out / "threat.mkv"), "-ss", f"{max(at, 0):.3f}", "-i", str(out / "threat.wav"),
+                        "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(out / "threat_av.mkv")], check=True)
     health1 = int(g.send(f"native GET_ENTITY_HEALTH i i:{me}"))
     swing = g.send("swing")
     for ped in peds:
