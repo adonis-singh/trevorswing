@@ -6,10 +6,8 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
 
 **State on 2026-10-13 night (section (47); read this block first):** the user cut Phase 1 to a final scope (AGENTS.md "Phase 1 final
 scope"): 1 web shots from the wrist and the web's look (ACCEPTED), 2 the webbed ped's pose (ACCEPTED), 3 the air combo's height and
-end (merged; his note on the camera fixed, clip v4 in the folder, no verdict yet), 4 crash safety and a soak run (worker claude-robust,
-branch claude-robust, log docs/log/claude-robust.md: to review and merge), 5 his own play session at this machine with a PS5
-controller (docs/play.md, gta/harness/play.sh; no controller was connected when it was written, so the pad was not checked on the
-desktop). After 5 only: more finishers and takedowns. Everything else of the older lists below is cut.
+end (ACCEPTED on v4), 4 crash safety and a soak run (done and merged, c027efc27; docs/log/claude-robust.md and section (48)), 5 his own play session at this machine with a PS5
+controller (docs/play.md, gta/harness/play.sh; section (48): the launcher was run to GTA's start page, the pad itself is unchecked). After 5 only: more finishers and takedowns. Everything else of the older lists below is cut.
 
 State on 2026-10-13 evening (sections (38) .. (42) are the afternoon; main 2c64e8e48):
 - Rule since 2026-10-13: at most two workers, both Sonnet 5.5; a fresh worker a round, briefed from its log's hand-over. A worker
@@ -1233,3 +1231,27 @@ Main 8849557cc; PROGRESS.md has the day's list. Each round's "Lead review" is in
   triggers and rumble under Proton are not checked.
 - docs/play.md: the start, the controls by PS5 names, the hand-backs, where a hand-back is written. Its rows come from the harness's
   own inputs for each move (combat_check.py, docs/log/claude-yankport.md "For the lead in GTA") and docs/menu.md.
+
+## 2026-10-13 (48): item 3 accepted; item 4 reviewed and merged; the 30-minute soak; the launcher's check
+
+- Item 3: "great air jump one looks good!" (on v4). ACCEPTED, in AGENTS.md and docs/feedback.
+- Item 4: claude-robust reviewed (docs/log/claude-robust.md "Lead review": the tests, three lead mutants of which two survive because
+  the drawing sites call natives, the frame's textured total live at most 493 of 500 with shells and the spider sense together, seven
+  kinds of injected failure handed back live) and merged, main c027efc27.
+- The long run [run on main c027efc27, soak.py --minutes 30 --segment 300 --seed 30000 --shots, unit claude-soak30]: 5 segments (plaza,
+  street, roof, Vespucci beach, Alamo shore), 102,971 frames = 28.6 min of game time at 60 Hz; 0 hand-backs, 0 crashes, 0 frames over
+  100 ms (worst 66 ms, the first frame of each script); the events of the player-like thread included 18 deaths, 29 car spawns, 26
+  weapon draws, 14 ragdolls, 12 teleports, 9 wanted levels; Trevor alive, upright, on foot and the mod back at the end of every segment.
+  Resident memory 6.2 GB at the start, at the segments' ends 7.2 / 7.5 / 7.6 / 7.8 / 7.9 GB: +0.1 to +0.3 GB a segment after the first
+  (the worker's eight separate runs had shown +0.4 to +1.7 GB each from a fresh boot). Not told apart from GTA's streaming (no run
+  with the mod off). Contact sheet of 14 of the 46 screenshots looked at: the weapon wheel open on a ledge, a car from above, a taxi,
+  the Wasted screen, a swing on a web line, a ped on the ground after a fight, the hospital, a fade, standing by a ped, the phone
+  open on a car's roof, a ragdoll on sand. Nothing frozen, nothing floating.
+- The launcher [run once, silent: TREVORSWING_PLAY_SINK=trevorswing_games gta/harness/play.sh, unit claude-playcheck]: the plugin built
+  from main, the install ran, a window "Grand Theft Auto V" (2400 x 1350, class steam_app_3240220) opened on the Hyprland desktop,
+  ScriptHookV registered TrevorSwing.asi, the game's sound stream was on the silent sink; the game stood at its start page. NOT done:
+  the start page was not passed (the harness passes it only after reading the STORY tab from a screenshot of its own headless display;
+  a blind Enter on the desktop could pick Online), so the script's teleport of Trevor and the first hosted frame on the desktop were
+  not seen. Closed with wineserver -k; the lock came free. docs/play.md tells the player to choose STORY.
+- The pad: a DualSense appeared on USB at 20:27 (js1, event24) while this ran. Not checked in the game. /dev/input/js0 is "libvirtualhid
+  Mouse (Absolute)", a virtual mouse that the kernel also lists as a joystick: if GTA does not react to the pad, that is the first suspect.

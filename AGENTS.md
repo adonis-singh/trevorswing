@@ -233,6 +233,7 @@ Phase 1 is now exactly this, in this order:
 3. The air combo: Trevor no longer rises above the enemy by the third hit or hangs at the end. Nothing more in the air. ACCEPTED
    2026-10-13 ("great air jump one looks good!", on v4 with the camera following the jump).
 4. Crash safety: when the mod meets something it cannot handle it hands Trevor back to GTA cleanly, and one long free-roam soak run.
+   Done 2026-10-13 (docs/log/claude-robust.md; the 30-minute run: docs/log/claude-phase1.md "(48)"). Not a clip: no verdict to give.
 5. A play session by the user on this machine, on one build; only what he notices there becomes a task. ("I will be playing on the
    machine with a ps5 controller": a launcher with a normal window and sound, not the harness's headless, muted one.)
 After 5, and only then: 7, more finishers and takedowns (air, wall, perch) beyond the ones accepted: "one thing that would be nice".

@@ -8,9 +8,10 @@ Connect the controller (USB or Bluetooth) before starting, then in a terminal:
 ~/Projects/trevorswing/gta/harness/play.sh
 ```
 
-It builds the mod from `main`, installs it, and opens GTA V on the desktop with sound on the default output. A few minutes
-to the game. Every start loads the 100 % story save. If you are not Trevor, hold D-pad down and pick him; a few
-seconds after you have control of him the script puts him at Legion Square in third person. Close the game window to
+It builds the mod from `main`, installs it, and opens GTA V in a window on the desktop with sound on the default output
+(the controller adds a sound output of its own; the game does not use it unless it is your default). On GTA's start
+page choose **STORY** (never Online). Every start loads the 100 % story save. If you are not Trevor, hold D-pad down and
+pick him; a few seconds after you have control of him the script puts him at Legion Square in third person. Close the game window to
 end. While it runs no test session can start GTA, so nothing else touches the game.
 
 Settings menu in game: **L3 + R3** (or F8). "Control: Off" gives plain GTA. See `docs/menu.md`.
