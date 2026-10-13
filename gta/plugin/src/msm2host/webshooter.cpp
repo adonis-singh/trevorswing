@@ -98,7 +98,7 @@ constexpr float kNeverWebbed = -100.0f;    // the tracker's +0x428 before its fi
 // The wall check of the web impact's reaction, as BehaviorBotReactGraph 0x4aecf0 sets it up for a light wall type (read; not ported):
 // - the distance: the bot config's ImpactWebDistToWallStuck when the type allows the stick and the bot is webbed, at least the event's WallStickDistance (0xbe0a00: the
 //   shot's custom data 0xe4844dab, ShotWebShooterPrius.WallStickDistance), "without the body radius, which is added" (0x4aefe0, not read). The install authors that
-//   distance for the charged blast (2.5) and not for the plain shot, whose event carries 1.0 in the takes (kWallStickDefault: the class's own value). The takes'
+//   distance for the charged blast (2.5) and not for the plain shot, whose event carries 1.0 in the takes: ShotWebShooterPrius's SetDefaults value. The takes'
 //   feature carries the velocity 21.97 m/s, 1.45 m over the check's look-ahead of 0.066 s: kBodyRadius is that 1.45 less the 1.0, a STAND-IN for the radius, used
 //   as the mover's radius word (+0x78) of the probes too;
 // - the window +0x3b8: the type's MaxDuration, or 0.1 s (the constant 0x52f7de8) when it has none; its Delay +0x3b4 (0). The hunter's react graph authors no
@@ -107,7 +107,7 @@ constexpr float kNeverWebbed = -100.0f;    // the tracker's +0x428 before its fi
 // - the call: dev/webshot-4 frames 3996 -> 3998 and dev/webshot-5 4117 -> 4119 (dev/webwall-1's hunter moves from 4029): the reaction (BotStateHitReactGame) starts on the
 //   effect's frame, the one recorded call of 0x4b2810 comes two frames later with one frame of the window spent, and its wall stick request moves the bot to
 //   BotStateWallStuck on that frame. Two frames of the takes' 60 fps; whether MSM2 asks again later in the window is not recorded.
-constexpr float kWallStickDefault = 1.0f, kBodyRadius = 0.45f;
+constexpr float kBodyRadius = 0.45f;
 constexpr float kLookAhead = 0.066f;   // the f32 global 0x991f9c8 (its value in the image): the trajectory check's look-ahead time
 constexpr float kChestHeight = 1.2f;   // STAND-IN where the World has no igLoc_chest bone for the ped
 const uint32_t kChestLocator = msm2::assets::NameHash("igLoc_chest");  // 0x33e832a0
@@ -1009,9 +1009,8 @@ struct HostWebShooter::Impl {
                 // ---- the reaction's wall type setup and seed (0x4aecf0 / 0x4aefe0)
                 uint32_t TypeHash(const uint8_t*) override { return 0x241361a6; }  // WallHitReactionTypeLight
                 bool EventWallStickDistance(const uint8_t*, float* out) override {
-                    // the shot's WallStickDistance as its event carries it: the install's, else the class's 1.0 (the takes' event)
-                    const float authored = s.o.cfg.shots[0].wallStickDistance;
-                    *out = authored > 0.0f ? authored : kWallStickDefault;
+                    // the shot's WallStickDistance as its event carries it (the install's; unauthored: the class's default, msm2/web_shooter_config.h)
+                    *out = s.o.cfg.shots[0].wallStickDistance;
                     return true;
                 }
                 const uint8_t* TrajectoryComponent() override { return comp; }

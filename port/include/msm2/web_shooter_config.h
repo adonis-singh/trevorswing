@@ -15,6 +15,7 @@ struct WebShooterShot {
   float statusAmount = 0, knockbackAmount = 0;  // DamageData.StatusAmount and its first knockback tier
   float shotStatusAmount = 0;                   // the shot object's own StatusAmount (the charged blast's 100), 0 when not authored
   float flightSpeed = 0, flightTime = 0, minSpeed = 0, maxSpeed = 0, range = 0, collRadius = 0, collRadiusImpact = 0;
+  // WallStickDistance: the install's, or for a ShotWebShooterPrius that authors none the class's default 1.0 (the plain shot: its hit's event carries 1.0 in the takes)
   float wallStickDistance = 0, kineticMultiplier = 0, percentImpactFx = 0;
   bool forceFixedSpeed = false, mustHitTarget = false, stopOnGroundHit = false, hitWaterCollision = false;
 };

@@ -8,8 +8,8 @@ namespace msm2::weapon {
 #pragma pack(push, 1)
 struct WebShooterTap {
   uint8_t pad0[0x6d0];
-  double tapTime;     // +0x6d0 the game time (global 0xc10e6e0) of the last tap that armed the hold
-  uint32_t tapHold;   // +0x6d8 nonzero while a tap is being held for the charged shot
+  double tapTime;     // +0x6d0 the game time (global 0xc10e6e0) of the last fire (vf43 0x1886dd0 writes it)
+  uint32_t tapHold;   // +0x6d8 the shots a burst still has to fire (the fire sets it from +0x6dc / +0x6e0 less one; 0 with the takes' burst of one)
 };
 #pragma pack(pop)
 static_assert(offsetof(WebShooterTap, tapTime) == 0x6d0 && offsetof(WebShooterTap, tapHold) == 0x6d8);
@@ -24,9 +24,9 @@ struct WebShooterInputEnv {
   virtual void BaseReadInputs(uint32_t* out) = 0;
 };
 
-// vf92 0x1886a60 (vtable +0x2e0): the fire-input word of the user for the weapon's trigger. While a tap is held (+0x6d8) and neither the manager
-// component is gone nor 0.25 s have passed since +0x6d0, the word is 0x1000001 for a trigger value (input +8) with only bits 0 and 3 clear of
-// mask 0xfffffff6 and not 8, else 0; without a held tap WeaponGame's own read answers. input8: the trigger value, the u32 at the input block's +8.
+// vf92 0x1886a60 (vtable +0x2e0): the fire-input word of the user for the weapon's trigger. While a burst has shots left (+0x6d8), the manager may fire and
+// 0.25 s have not passed since the last fire (+0x6d0), the word is 0x1000001 (pressed and tapped) for a trigger whose Button (the definition's +8) is 0, 1 or 9,
+// else 0; without a running burst WeaponGame's own read answers. input8: the definition's +8.
 void WebShooterReadInputs(WebShooterTap& w, uint32_t input8, uint32_t* out, WebShooterInputEnv& env);
 
 // The weapon's try-fire decision, asked every frame once per trigger (fire mode) index: WeaponBase vf22 0x3732fd0 (vtable +0xb0) and WeaponWebShooter's override
