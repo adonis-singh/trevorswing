@@ -298,3 +298,43 @@ Live (GTA of 01:44, this build), no fatal:
   strands with the body showing through: MSM2's look at thin-1 145.0 / 146.0 s, where round four had a dome.
 - n5wall-20261013 (four RB at the plaza's wall): the ped pinned, 327 rows; the net wraps the pinned ped against the
   wall from head to feet, two corner strands up the wall.
+
+## Round six (2026-10-13): what MSM2 shows on an enemy hit by web shots; the impact web and the floor blanket hosted; items 2 and 4 not done
+
+Rebased on main e9c10eb64 (TSAG0006), whole tree rebuilt.
+
+(1) What MSM2 shows, from the take and the exe. Frames of dev/webwall-1 (the second rb x 3 step, video 19.3 .. 21.9 s in 0.3 s steps, the enemy cropped):
+after the first hit (20.2 s) a grey-white web on the enemy's torso and right arm with the shot's line still on it; after the second (20.5 s) more of it
+on his chest; at the third (20.8 s) a white burst and flying shreds; from 21.1 s the net against the vehicle behind him with shreds in the air. All four
+steps of that take are beside vehicles, so it has no enemy webbed in the open. What makes these:
+- THE WEB ON THE BODY is a "web shell": the enemy's status effects config (kraven_base_enemy_statuseffectsconfig, a WebShellEffectsConfig) names
+  CocoonImpactWebTorso `objects/fx/i20/ig_webshell_impactweb.actor` (model ig_webshell_sculptedtopose: 63 joints of the enemy's skeleton, 5,178 triangles,
+  THE WEB BLANKET'S MATERIAL gdgt_webblanket_blanket_01) and FullShell `characters/enemy/enm_webrap/enm_male/enm_male_webwrap_anim.model` (107 joints,
+  8,934 triangles, the same material); StatusEffectTrackerWebbedPrius has InitialShell, FullShell, OnlyUseFullShellForFullStatus, the Destroy/Dissolve
+  flags and Front/BackMaterialMappings. A shell is matched joint by joint to the bot. What applies and removes each (0x16e7120, 0x16e8160, 0x16e8010)
+  I did not read.
+- THE NET ON A PRONE ENEMY: the react graph's WebBlanket node 0x4bb140 (BotReactWebBlanketNodeDef 0xb019c55b) requests a state with the attacker, a
+  vector (0, -1, 0), the node def's +0x80 and a mode by the webbed tracker's +0x43a, and the blanket itself comes as in a takedown: BotStateRagdollGame
+  finds the WebBlanketActivateEvent of the playing clip (0x868d50) and delivers it to Bot vf131 0x3ee560 (0x868ef0). Which clip that node plays and its
+  event's payload I did not read.
+- NOT the shot: ShotWebFX vf27 0x1690240 does spawn a blanket on what it hits (Coverage 0, 3 or 4 by its +0x188; point the hit; direction up), but that
+  is WeaponWebFX's shot class; the RB shooter's ShotWebShooter has its own vf27 0x1691d40 and vf29 0x16921c0 (the splat effect).
+(2) Hosted (webblanket.{h,cpp}; webshooter.{h,cpp}: two recorded events, takeWebHits and takeWebbedOpen, ten lines, as wallSticks):
+- shell(): from a ped's first web hit the install's CocoonImpactWebTorso model on his torso, drawn by the blanket's drawer (its shape mask, its pieces;
+  WebBlanketSheet::cut = 1: the shell's triangles whole). OURS: GTA gives bone places, not matrices, so the whole shell goes rigidly with the torso frame
+  (chest, spine_B, the upper arms) at the ped's shoulder width and 8 % wider; it stays while the ped is there, three peds at most.
+- floor(): a ped webbed without a wall gets the blanket from above once he lies (his chest within 0.5 m of the ground, or 2 s on). OURS: the moment
+  and the direction (up), until the node's clip and event are read.
+- NOT hosted: the full shell of a webbed bot (needs the 107 joints' matrices on a GTA ped: World::pedBone gives places of 14 bones), the splat effect
+  and the flying shreds (visual effects, not models).
+(3) PENDING 27 and 28 on main today: nothing is missing in code. 27: kick_host passes with the kick's web line from kick+3 to the state's end
+(HostKickWeb: MeleeSwingPointHunter and the WebLineEventManager, merged 48f867b35); the row's first cell ("the host does not send the event") is stale
+and what is open is the user's verdict. A player sees a thin line from Trevor's hands to the point the hunter's rays find while he kicks, straight up
+over open ground. 28: every clip's HeroRopeAttachEvent / ReleaseEvent goes to the rope manager (ported.cpp 1181); the air dodge's and the wall jump
+dodge's webs are drawn and accepted; the roll and the ground wall dodge have no web in MSM2 either (claude-dodges, sbs-dodgeweb-20261006-133404).
+(4) Not done: item 2 (the hints' assignment, the pose write, the surface entity) and item 4 (Kill_v6).
+
+Tests: melee_weblines_host all ok (new: the impact web: one shell of 63 joints with its chest joint on the ped's chest, moving with him, gone with
+him; a ped webbed in the open: no blanket while he stands, 4 joints on the body and 32 on the floor out to 1.99 m once he lies, after 2.02 s on one
+who stays up); webdraw_host passes (web shell: 4,080 of 5,178 pieces, x -0.35 .. 0.35, y 0.93 .. 1.68, z -0.33 .. 0.21 about a chest at 0, 1.3, 0);
+webshooter_host and kick_host pass; TrevorSwingCore.dll links in build-mingw. No new port, so no oracle and no mutants this round. Nothing ran in a game.

@@ -398,6 +398,18 @@ tight irregular wrap about a metre across and no square (dev/thin-1 145 .. 146 s
 The host (webblanket.cpp) runs these five functions per blanket per frame; its answers to the sweeps are ours (10.2b's spheres along GTA's bones for the
 victim, World::ray for the world).
 
+### 10.2d Round six: the webs on an enemy hit by web shots **[exe: read; install; take dev/webwall-1 19.3 .. 21.9 s]**
+
+- **Web shells** (the web on the body): the enemy's status effects config (`WebShellEffectsConfig`) names `CocoonImpactWebTorso`
+  (`objects/fx/i20/ig_webshell_impactweb.actor` -> `ig_webshell_sculptedtopose.model`, 63 joints, 5,178 triangles), `FullShell`
+  (`enm_male_webwrap_anim.model`, 107 joints, 8,934 triangles), `CocoonStealthBehind`, `CocoonStealthPerch`, `CocoonSurrender` and a face web. Both
+  models use the web blanket's material, so the blanket's drawer draws them. The take shows the torso web after the first hit. The tracker's shell code
+  (0x16e7120, 0x16e8160, 0x16e8010) is not read. Hosted: the impact web, rigid on GTA's torso bones (`HostWebBlankets::shell`). Not hosted: FullShell.
+- **The net on a prone webbed enemy**: react node WebBlanket 0x4bb140 -> a state request; the blanket through the playing clip's
+  WebBlanketActivateEvent (0x868d50 / 0x868ef0 -> 0x3ee560), as a takedown's. The clip and its payload are not read. Hosted as
+  `HostWebBlankets::floor` (ours: when and from where).
+- **ShotWebFX** vf27 0x1690240 spawns a blanket on its hit (0x16cd0a0, direction up, Coverage by +0x188) but is not the RB shooter's shot class.
+
 ### 10.3 Kill_v6's prop webs **[install; not hosted]**
 
 `aggro_kill_hit_webwhip_spiderman` has two `AnimPropActionEvent`s (0x99442740: ActionType kAttachLocator, PropName Prop_WebLine1 at 0.153 s, Prop_WebLine2 at
