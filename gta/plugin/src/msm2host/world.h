@@ -112,6 +112,8 @@ public:
     bool pedDead(int ped) override;
     bool pedDoomed(int ped) override;
     void releasePed(int ped, bool ragdoll, const Vec3& velocity) override;
+    // Crash safety (Host::recover): every ped MSM2 drives goes back to GTA's AI standing, nothing held, none doomed.
+    void releaseAll();
     void pedBotState(int ped, bool airborne, uint32_t flags) override;
     void pedFight(int ped) override;
     uint32_t pedWeapon(int ped) override;

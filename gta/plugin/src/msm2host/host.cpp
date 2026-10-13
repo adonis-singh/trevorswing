@@ -192,8 +192,6 @@ void Host::restart() {
 }
 
 namespace {
-// Seconds the host's own entries stay off after Host::recover().
-constexpr float kFatalPause = 3.0f;
 // SET_PLAYER_CONTROL flags (eSetPlayerControlFlag): SPC_LEAVE_CAMERA_CONTROL_ON, SPC_ALLOW_PLAYER_DAMAGE,
 // SPC_DONT_STOP_OTHER_CARS_AROUND_PLAYER, SPC_PREVENT_EVERYBODY_BACKOFF, SPC_ALLOW_PAD_SHAKE.
 constexpr int kHostedControlFlags = 1 << 8 | 1 << 9 | 1 << 10 | 1 << 11 | 1 << 12;
@@ -214,7 +212,7 @@ void Host::streamMap(int p) {
     world_.stream(at.x, at.y);
 }
 
-void Host::recover() {
+void Host::recover(float pauseSeconds) {
     Ped p = player();
     if (active_) {
         last_.out.vel = state_.vel;
@@ -225,8 +223,14 @@ void Host::recover() {
         PLAYER::SET_PLAYER_CONTROL(PLAYER::PLAYER_ID(), true, kHostedControlFlags);
         setRagdoll(p, true);
     }
+    // Whatever the failed frame left in GTA: the gunmen's guns and the time scale (also when no traversal was active: the peds' reactions run on after a hand-back), the peds MSM2
+    // drove and the rumble (the camera is exit()'s, and restart() ends an ease).
+    threats_.end(p);
+    world_.releaseAll();
+    enemies_->forget();
+    PAD::STOP_CONTROL_SHAKE(0);
     restart();
-    fatalPause_ = kFatalPause;
+    fatalPause_ = pauseSeconds;
 }
 
 void Host::waterEntry(const char* state) {

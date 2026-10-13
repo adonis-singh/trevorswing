@@ -889,4 +889,16 @@ void GtaWorld::releasePed(int ped, bool ragdoll, const Vec3& velocity) {
     if (doomed) PED::APPLY_DAMAGE_TO_PED(ped, kLethalDamage, false, 0, 0);
 }
 
+void GtaWorld::releaseAll() {
+    const std::vector<int> peds(taken_.begin(), taken_.end());
+    for (int ped : peds) {
+        if (ENTITY::DOES_ENTITY_EXIST(ped)) releasePed(ped, false, {});
+        taken_.erase(ped);
+    }
+    taken_.clear();
+    doomed_.clear();
+    botPeds_.clear();
+    webbedUntil_.clear();
+}
+
 }  // namespace msm2host
