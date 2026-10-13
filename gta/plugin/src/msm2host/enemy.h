@@ -150,6 +150,7 @@ public:
     struct DeathEnv;
     struct DeathGate;
     struct KnockUpState;
+    struct HitReactState;
     struct Preview;
 
 private:
@@ -176,6 +177,10 @@ private:
     void flyBack(Bot& b, const msm2::wam::GraphNode& fly, const Vec3& dir, bool continues, uint8_t* params);
     void flyBackLaunch(Bot& b, const msm2::wam::GraphNode& fly, const Vec3& dir);
     void knockUpEnter(Bot& b, const EnemyHero& hero, const uint8_t* params);
+    // The bot enters BotStateHitReactGame (msm2/bot_react.h, ported: HitReactEnter .. HitReactOver) with these params (0x94 bytes).
+    void hitReactEnter(Bot& b, const EnemyHero& hero, const uint8_t* params);
+    // A BotReactKnockbackNodeDef (the hit react config's AR_Knockback: React_ImpactWeb, Distance 1.5, ...) starts that state; its executor 0x4b93b0 is not ported: [ours] params.
+    bool knockbackReact(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero);
     bool groundBelow(const Bot& b, float* height) const;
     float heightOff(const Bot& b) const;
     AirCombatHost* airCombat_ = nullptr;  // setAirCombat
