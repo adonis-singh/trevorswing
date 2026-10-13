@@ -1796,8 +1796,8 @@ std::string fireAnimStatus(const ag::Graph& graph) {
         for (const ag::Instance* in : graph.Layer(h.layer)) {
             if (in->cls->hash() != h.cls) continue;
             char one[24];
-            std::snprintf(one, sizeof one, "%c%.2f", h.tag, in->weight);
-            out += (out.empty() ? "" : ",") + std::string(one);
+            std::snprintf(one, sizeof one, "%c%.2f@%.3f", h.tag, in->weight, in->phase);
+            out += (out.empty() ? "" : ";") + std::string(one);
         }
     return out.empty() ? "-" : out;
 }

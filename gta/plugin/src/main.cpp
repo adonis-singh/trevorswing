@@ -420,7 +420,7 @@ void logTick() {
             hf.out.pickHalo, hf.out.pickHandle, hf.out.wamPeds, current, WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(p, true),
             PED::IS_PED_SWITCHING_WEAPON(p), HUD::IS_HUD_COMPONENT_ACTIVE(19), HUD::HUD_GET_WEAPON_WHEEL_CURRENTLY_HIGHLIGHTED(),
             an.taskBlend(), layer0 ? layer0->blendSecs : -1.0f, hf.audioPosts.c_str(), hf.rumbleLeft, hf.rumbleRight,
-            g_host.enemyRow().c_str(), g_host.active() ? hf.out.combatCamera : 0, msm2host::fireAnimStatus(graph).c_str());
+            g_host.enemyRow().c_str(), g_host.active() ? hf.out.combatCamera : 0, (msm2host::fireAnimStatus(graph) + "|" + an.overlayWeights()).c_str());
 
     int bones = ENTITY::GET_ENTITY_BONE_COUNT(p);
     if (bones != g_boneCount) throw std::runtime_error(fmt("ped has %d bones, the log has %d", bones, g_boneCount));

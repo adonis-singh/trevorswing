@@ -51,8 +51,9 @@ def relative(bones: dict[int, list[float]], frame: int, idx: dict[str, int], nam
 
 
 def tokens(fire_anim: str) -> dict[str, float]:
-    """The status word fire_anim (R0.17,L1.00 or -): {hand letter: the instance's weight}."""
-    return {} if fire_anim == "-" else {t[0]: float(t[1:]) for t in fire_anim.split(",")}
+    """The status word fire_anim (R0.17@0.040;L1.00@0.310|R0.150 or -: the graph's instances with weight@phase, then the overlays' weights): {hand letter: the instance's weight}."""
+    graph = fire_anim.split("|")[0]
+    return {} if graph == "-" else {t[0]: float(t[1:].split("@")[0]) for t in graph.split(";")}
 
 
 def firing_hand(rows: list[dict], i: int, last: str) -> tuple[str, bool]:
