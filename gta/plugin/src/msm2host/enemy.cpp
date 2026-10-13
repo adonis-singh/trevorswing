@@ -171,7 +171,9 @@ struct HostEnemies::Bot {
     // The death animation (deathAnim): the clip time of its AnimRagdollEvent (< 0: none) and whether the last advance passed it (the ragdoll takes the bot a frame later).
     float ragdollAt = -1.0f;
     bool ragdollDue = false;
-    bool awaitShare = false;  // its share of the hero's hit pause is asked at the next frame's start (frame's join)
+    // Its share of the hero's hit pause is asked again at the next frame's start (frame's join): awaitShare holds the bot until then (a death animation),
+    // shareRetry does not (a synced guest).
+    bool awaitShare = false, shareRetry = false;
     std::unique_ptr<HostWallStuck> wall;  // BotStateWallStuck (wallstuck.h), from webWall
     std::unique_ptr<GraphActor> actor;  // Managed / driven: the bot as the manager's participant
     // The melee move's preview (syncPreview): a private graph playing the guest class and its actor, until the bot's synced reaction joins the move.
@@ -1087,7 +1089,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
     for (auto it = bots_.begin(); it != bots_.end();) {
         Bot& b = *it->second;
         const bool guest = std::find(hero.guests.begin(), hero.guests.end(), b.ped) != hero.guests.end();
-        bool joinedNow = false;  // a death animation started in this frame's join
+        bool joinedNow = false;  // a reaction that takes a share of the hit pause started in this frame's join
         if (!b.taken) {
             w.takePed(b.ped);
             b.sink = w.pedClips(b.ped);
@@ -1141,6 +1143,11 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 // It is applied and counted down below, this frame: the manager reads a guest's clip one advance late (it updates before the bot host), so the ped's hold
                 // runs one frame ahead of the hero's (his pause applies at the next frame's start; the ped's advance of this frame is the one the manager sees then).
                 if (hero.share) b.queuedShare = hero.share->take(b.ped);
+                // In the traversal the hero's impact (the WAM update's impact batch, HostWam::hitPause) lists the ped for its share in the step AFTER this join,
+                // so the share is asked once more at the next frame's start; the guest's clip runs on until then (its hold is then one frame ahead of the
+                // hero's, whose staged pause applies a step later still: the frame the manager reads the guest's clip late).
+                b.shareRetry = !(b.queuedShare > 0.0f);
+                joinedNow = true;
             } else if (r.synced && generic && w.pedDoomed(b.ped)) {
                 // BehaviorBotReactGraph vf15 0x4a9080 after a failed start that allows the generic react: the re-pick 0x4c8b60 is empty (the node has no
                 // connections), then for a dead bot the death animation 0x4b4fa0 (a melee hit on a bot on the ground: React_Knockdown), and where that
@@ -1196,9 +1203,9 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         // while a knock-out slows the world: session fin-ok-20261011-172703, the ped 0.36 s behind the hero from the slow motion on).
         // The ped's HitPause (a share queued at the reaction's start, then the countdown on the real frame time) holds its clips and motion; its state is MSM2's one frame
         // ahead (the join comment). A synced guest also holds while the hero's pause runs, which the guest clock must be told explicitly (hero.dt 0 would read as "the world's").
-        if (b.awaitShare && !joinedNow) {
+        if ((b.awaitShare || b.shareRetry) && !joinedNow) {
             if (hero.share) b.queuedShare = hero.share->take(b.ped);
-            b.awaitShare = false;
+            b.awaitShare = b.shareRetry = false;
         }
         if (b.queuedShare > 0.0f) {
             msm2::hitpause::Apply(b.pause, b.queuedShare, kNoShake, false, pauseEnv_);

@@ -504,6 +504,9 @@ int main(int argc, char** argv) {
         for (const std::string& c : alive.clips) stagger &= c.rfind("react_combo_ground_1", 0) == 0;
         Check(!a.threw && alive.released && !alive.ragdoll && stagger && alive.releasedFrame - abegan > 100,
               "X, the ped survives: the synced reaction plays to its end and the ped stands");
+        // The guest's share of the hero's hit pause (0.06 s: three frames on which its clip holds), asked a frame after the join in the traversal's order: the
+        // reaction ends three frames later than its clip alone would (130 frames into the move without the share).
+        Check(alive.releasedFrame - abegan == 133, "X, the ped survives: its synced reaction holds for the hit pause's three frames: " + std::to_string(alive.releasedFrame - abegan) + " frames into the move");
         // The hero's side of the kill is the same as of a hit the ped survives: his impact's damage request goes out (it is what kills), and the hit pause of the
         // impact's payload (0.06 s: 4 solves, so 3 frames on which his position repeats the frame before) holds him, although his guest never joins.
         const auto held = [](const Result& x, int from) {
