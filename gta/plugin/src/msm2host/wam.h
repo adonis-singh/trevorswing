@@ -128,6 +128,9 @@ public:
     // The hero's component updates: HeroWAMUser 0xfbc640 / 0xfbc870 (dt * +0x18) and 0xfbade0, then the attack
     // picker's 0xfcb280.
     void update();
+    // The AnimImpactEventManager batch 0xaf4b70 and the just-frame tick, after the frame's graph advance: MSM2's fire reads the clip time of the frame's own
+    // advance (dev/hitaudio-1 4154: the solve of the impact's frame shows the clip at its impact time, the frame before 0.026 s short of it).
+    void impactBatch();
     // 0xfc5590(&q) and 0xfc7740([cache+0x208], &q, 0, 0, 0, 0, 0): true with a move in q.
     bool query(msm2::state::WamAttack& q);
     // The web strike's queries (HostWebStrike): 0xfc5590(&q) and 0xfc7740([cache+0x208], &q, kind, button, actor,
@@ -336,6 +339,10 @@ private:
     float dt_ = 0, realDt_ = 0;
     msm2::hitpause::Component heroPause_;  // 0x342a450's component of the hero
     msm2::hitpause::Component stagedPause_;  // the pause of a synced impact, applied to heroPause_ at the start of the next frame
+    // Impacts on targets that are no synced guest, answered at the next frame's update (the target's own state answers before that frame's anim solve,
+    // dev/hitpause-1 3571): the impact and the target's handle.
+    std::vector<std::pair<uint32_t, uint32_t>> lateAnswers_;
+    void answer(uint32_t impact, const Actor& target);
     msm2::hitpause::Pending pausePending_;   // the manager's list of hit targets waiting for their share (mgr +0x118c)
     std::vector<int> guests_;                // the running synced move's guest peds
     uint32_t pauseStamp_ = 0;                // the frame counter 0xc10e6f4 the pending list stamps

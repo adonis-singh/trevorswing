@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -136,7 +137,10 @@ struct Rig {
         hero.input.frame({buttons, 0, 0, 0, 0, 0, 0}, now, kDt);
         wam.frame(now, now, kDt, peds);
         wam.update();
+        if (advance) advance();  // the frame's graph advance (Ported::animAdvance), between the updates and the impact batch
+        wam.impactBatch();
     }
+    std::function<void()> advance;
     void fillBars(int full) {  // the bars as a fight leaves them: `full` bars of three full, the next one a little filled
         HostFinisher& f = wam.finisher();
         f.resetFocus(0.0f);

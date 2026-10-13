@@ -35,6 +35,7 @@ Seen Run(const char* const* argv, int down, int up) {
     out.move = p.name;
     out.allows = r.wam.move(p.move)->def[0x2cc] != 0;  // WAMDamageProperties.AllowJustFrame
     r.wam.takeStartHits();
+    r.wam.setGuests({7});  // the combo's target is the move's synced guest (React_Combo_Ground_1 in the takes): it answers in the frame of the fire
     for (int i = 0; i < 4; ++i) r.frame(0);  // the button comes up
     takeActorEvents();
     for (int f = 0; f < 110; ++f) {

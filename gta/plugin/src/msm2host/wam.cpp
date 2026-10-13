@@ -494,11 +494,18 @@ void HostWam::requestSent(const uint8_t* req, int32_t code, int32_t impact, cons
     if (!a->ped) return;
     for (const WamHit& h : moveHits_)
         if (h.ped == a->ped) requestHits_.push_back({h.ped, h.packet, code, impact});
-    if (impact >= 0) {
-        impactFx(uint32_t(impact));
-        impactSound(uint32_t(impact));
-        hitPause(uint32_t(impact), *a);
-    }
+    if (impact < 0) return;
+    // A synced guest answers in the frame of the fire, after its anim solve (the hero's pause is staged for the next frame's tick); any other target at the
+    // next frame's start, before its solve (docs/re/hit-pause.md section 4).
+    if (std::find(guests_.begin(), guests_.end(), a->ped) != guests_.end()) answer(uint32_t(impact), *a);
+    else lateAnswers_.push_back({uint32_t(impact), pedHandle(a->ped)});
+}
+
+// The target's answer to impact i (MSM2's hit confirmation 0xaf67c0): the effects, the sounds, the hit pause.
+void HostWam::answer(uint32_t impact, const Actor& target) {
+    impactFx(impact);
+    impactSound(impact);
+    hitPause(impact, target);
 }
 
 namespace {
@@ -1444,6 +1451,7 @@ void HostWam::reset(double now) {
     msm2::justframe::Init(justFrame_.data());
     timedImpacts_ = 0;
     takedown_ = false;
+    lateAnswers_.clear();
     actors_.clear();
     pedHandles_.clear();
     pedTags_.clear();
@@ -1601,13 +1609,19 @@ void HostWam::update() {
         JustFrameEnv env(*this);
         msm2::justframe::Update(justFrame_.data(), env);
     }
-    if (impact_) impact_->Update(dt_, *impactEnv_);
+    // The answers of the targets that are no synced guest to the last frame's fire (no state ran since: the component is the fire's).
+    for (const auto& [impact, handle] : std::exchange(lateAnswers_, {}))
+        if (const Actor* a = reinterpret_cast<const Actor*>(actorOf(handle)); a && impact_) answer(impact, *a);
     wu::PreUpdate(user_, *userHost_, dt_ * user_.timeScale);
     wu::LocationUpdate(user_, *userHost_, dt_ * user_.timeScale);
     wu::Update(user_, *userHost_, dt_);
     finderRead();
     wam::PickerUpdate(*picker_, *engine_);
     finderIssue();
+}
+
+void HostWam::impactBatch() {
+    if (impact_) impact_->Update(dt_, *impactEnv_);
     justFrameTick();
 }
 

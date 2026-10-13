@@ -851,6 +851,7 @@ public:
             now_ += dt;
             ++frame_;
             animAdvanced_ = false;
+            impactBatched_ = false;
             prevPos_ = pos_;
             pos_ = obs.pos - drawnUp_ * kPedOrigin;
         }
@@ -1003,6 +1004,7 @@ public:
         else airFrame(dt);
         if (std::exchange(aimTargetTick_, false)) wam_->clearBuffered();
         animAdvance();
+        if (!std::exchange(impactBatched_, true)) wam_->impactBatch();  // after the advance: the fire reads this frame's clip time
         webShooter_->shots(webShooterFrameIn());
         attitude_.phaseB(dt_, attitudeInputs());
         if (move_ != Move::WallCrawl) crawl_->hunterFrame(crawlFrameIn());
@@ -7257,6 +7259,7 @@ private:
     st::FallRequest groundFall_{};
     bool jumpState_ = false;  // the air driver is the hero state at this frame's batch (batchFrame)
     bool animAdvanced_ = false;  // animAdvance ran this frame (step() starts it)
+    bool impactBatched_ = false;  // the impact batch ran this frame (once, after the advance)
     bool eventsPending_ = false;  // the last advance's events are not delivered yet
     msm2::SwingAction action_{};
     int actions_ = 0;
