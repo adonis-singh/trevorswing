@@ -1401,3 +1401,19 @@ melee*.cpp, webshooter.*. Nothing ran in a game. Wall-clock: about 40 min.
 3. The fly back executor 0x4b30c0 is not ported and has no oracle; BotStateFlung is not read. The host's rule for a node without data rests on the disassembly's
    no-data path and the clip.
 4. A take with a kill. Nothing ran in a game.
+
+## Lead review of round sixteen, merged (2026-10-13 07:35)
+
+Rebased on main 8bc3f9118, whole tree built; 17 tests pass (bot_start_replay on dev/kill-1, both bot oracles,
+webthrow_host 55 checks, enemy_host and the host tests round them, swingkick_host_testset). A mutant of mine in the
+two new ported tests (the Health flag test widened to bits 1 and 2, the manager's action test without its "none"
+case): bot_death_oracle fails.
+Live (GTA booted 07:25, this build), no fatal:
+- y16-four (four X 0.5 s apart on four peds, 2 m): dead at 0.44, 1.02, 1.69 s and the fourth at 4.48 s. Sheet of 16
+  frames looked at: the ender's flying kick sends the fourth ped away along the ground-level arc to the plaza's wall
+  about 8 m off, where it goes limp; it no longer drops at Trevor's feet.
+- y16-two: 0.43 s and 1.40 s. y16-launch: melee_synced 110, dead at 1.89 s.
+What the round says about my take: dev/kill-1 has no kill (the motorpool's hunters have 437.5 Health, a punch takes
+17, and Peter dies 11.9 s in), so MSM2's enemy killed by an ordinary hit is still unseen; kill.spec's out byte dump
+was wrong. The ender's flight is the install clip's root motion by the worker's inference (the executor 0x4b30c0 is
+read, not ported).
