@@ -28,6 +28,11 @@ float Abs(float a) {
 }
 float Mx(float a, float b) { return a > b ? a : b; }  // vmaxss a, b
 float Mn(float a, float b) { return a < b ? a : b; }  // vminss a, b
+float Neg(float a) {
+  uint32_t b;
+  std::memcpy(&b, &a, 4);
+  return Bits(b ^ 0x80000000u);
+}
 
 // The actor's forward: its transform's (the actor's first qword) +0x20 over the scale +0x78 (0 for a scale that is not above 0), (0, 0, 1) without one.
 void Forward(const uint8_t* actor, float f[3]) {
@@ -223,11 +228,105 @@ void WallFlopStart(uint8_t* st, WallFlopEnv& env) {
   SetValue(st + 0x78, 0, env);
 }
 
+// 0x425ee0(anim, block): the anim's frame root block (+0x538, 0x78 bytes without the padding of its first dword) copied.
+void FrameRoot(const uint8_t* anim, uint8_t* out) {
+  static const uint8_t kDwords[] = {4, 8, 0xc, 0x10, 0x1c, 0x20, 0x24, 0x28, 0x2c, 0x30, 0x3c, 0x40, 0x44, 0x48, 0x4c, 0x58, 0x5c, 0x60, 0x64, 0x68, 0x74};
+  static const uint8_t kQwords[] = {0x14, 0x34, 0x50, 0x6c};
+  out[0] = anim[0x538];
+  for (uint8_t o : kDwords) std::memcpy(out + o, anim + 0x538 + o, 4);
+  for (uint8_t o : kQwords) std::memcpy(out + o, anim + 0x538 + o, 8);
+}
+
+// 0x894d30(state, dt) (the Update's phase 0). The bot's step this frame: while the velocity is nearly 0 (flag bit 0) the clip's own root motion to the wall point (the engine's
+// solve before the clip's time +0x1cc, after it the root travel since +0x1cc turned by the actor's matrix, or the anim's frame root block when +0x1cc was passed in an earlier frame),
+// else the velocity (gravity added to the vertical one, trapezoid) times dt. The facing slerps toward the wall's horizontal normal (away from it with flag bit 2) by one minus the
+// share of the way still to go over what the step covers; vf21 moves the bot.
+void WallFlopCarry(uint8_t* st, float dt, WallFlopEnv& env) {
+  const uint8_t* actor = Get<const uint8_t*>(st, kWsActor);
+  const uint8_t* anim = Get<const uint8_t*>(Get<const uint8_t*>(st, kWsCache), 0x50);
+  Mat4 M;
+  {
+    const uint8_t* xf = Get<const uint8_t*>(actor, 0);
+    std::memcpy(&M, xf ? xf : env.DefaultMatrix(), sizeof M);
+  }
+  float P[3];
+  Position(actor, P);  // 0x404400
+  const float vx = Get<float>(st, 0x1a4), vyOld = Get<float>(st, 0x1a8);
+  const float reach = Get<float>(st, 0x1e4);
+  const float nx = Get<float>(st, 0x1b0), ny = Get<float>(st, 0x1b4), nz = Get<float>(st, 0x1b8);
+  const float tx = reach * nx + Get<float>(st, 0x180), ty = reach * ny + P[1], tz = reach * nz + Get<float>(st, 0x188);  // the point 1e4 out from the wall point
+  uint8_t flags = st[kWsFlags];
+  Put<float>(st, 0x1a8, dt * Get<float>(st, 0x9c) + vyOld);  // gravity (-|g| at +0x9c)
+  const float sx = (vx + Get<float>(st, 0x1a4)) * 0.5f, sy = (vyOld + Get<float>(st, 0x1a8)) * 0.5f, sz = (Get<float>(st, 0x1ac) + Get<float>(st, 0x1ac)) * 0.5f;
+  const float X = M.r[3].x, Y = M.r[3].y, Z = M.r[3].z;
+  float step[3];
+  if (flags & 1) {
+    const float t = env.LayerTime();  // 0x28cc750(anim, 0)
+    env.InstanceB();                  // 0x28cc700(anim, 0), the answer unused
+    const float c1cc = Get<float>(st, 0x1cc);
+    if (!(t >= c1cc)) {
+      const float params[6] = {tx, ty, tz, Bits(0x41400000) /* 12.0 */, 0.0f, c1cc};
+      env.RootSolve(params, 0x0100, step);
+    } else {
+      uint8_t block[0x78];
+      float d[3] = {0.0f, 0.0f, 0.0f};
+      bool offset = c1cc > Get<float>(st, 0x1c8);
+      if (offset) {
+        d[0] = tx - X, d[1] = ty - Y, d[2] = tz - Z;
+        env.RootTravel(c1cc, t, block);  // 0x28cbd60(anim, block, +0x1cc, now): the travel back from the wall time
+      } else {
+        FrameRoot(anim, block);  // 0x425ee0
+      }
+      const float x = Get<float>(block, 0x14), y = Get<float>(block, 0x18), z = Get<float>(block, 0x1c);
+      float a = ((M.r[1].x * y) + (M.r[0].x * x)) + (M.r[2].x * z);
+      float b = ((M.r[1].y * y) + (M.r[0].y * x)) + (M.r[2].y * z);
+      float c = ((M.r[1].z * y) + (M.r[0].z * x)) + (M.r[2].z * z);
+      if (offset) a += d[0], b += d[1], c += d[2];
+      step[0] = a, step[1] = b, step[2] = c;
+    }
+    Put<float>(st, 0x1c8, t);
+    const float inv = 1.0f / dt;
+    Put<float>(st, 0x1a4, inv * step[0]);
+    Put<float>(st, 0x1ac, inv * step[2]);
+    flags = st[kWsFlags];
+  } else {
+    step[0] = sx * dt, step[1] = sy * dt, step[2] = sz * dt;
+  }
+  // How much of the way to the wall is left against what the step covers: the horizontal distance to the point against the step's length, over the distance still to go (+0x1e8 - +0x1e4).
+  const float dx = tx - X, dz = tz - Z;
+  const float big = Mx(Abs(dz), Abs(dx));
+  const float inv = 1.0f / big;
+  const float na = dx * inv, nb = dz * inv;
+  const float big2 = Mx(Mx(Abs(step[1]), Abs(step[2])), Abs(step[0]));
+  const float inv2 = 1.0f / big2;
+  const float ux = inv2 * step[0], uy = step[1] * inv2, uz = inv2 * step[2];
+  const float rest = Get<float>(st, 0x1e8) - Get<float>(st, 0x1e4);
+  float ratio = 1.0f;
+  if (rest > 0.0f) {
+    const float far = (0.0f < big) ? std::sqrt(nb * nb + na * na) * big : 0.0f;
+    const float covered = (0.0f < big2) ? std::sqrt((uy * uy + ux * ux) + uz * uz) * big2 : 0.0f;
+    ratio = (far - covered) / rest;
+  }
+  const float u = 1.0f - Mn(Mx(ratio, 0.0f), 1.0f);
+  const Vec3 dir = (flags & 4) ? Vec3{Neg(nx), Neg(ny), Neg(nz)} : Vec3{nx, ny, nz};
+  const Vec3 turned = SlerpDir(Vec3{Get<float>(st, kWsFacing), Get<float>(st, kWsFacing + 4), Get<float>(st, kWsFacing + 8)}, dir, u);  // 0x3129880
+  float f[3] = {turned.x, turned.y, turned.z};
+  const float big3 = Mx(Mx(Abs(f[2]), Abs(f[1])), Abs(f[0]));
+  if (big3 > 0.0f) {
+    const float k = 1.0f / big3;
+    f[1] *= k, f[2] *= k, f[0] *= k;
+    const float len = std::sqrt((f[1] * f[1] + f[0] * f[0]) + f[2] * f[2]);
+    const float k2 = 1.0f / len;
+    f[0] = k2 * f[0], f[1] = k2 * f[1], f[2] = k2 * f[2];
+  }
+  env.Move(step, f, dt, true);  // [[state] +0xa8](state, step, facing, dt, 1)
+}
+
 // 0x894a30(state, dt) (BotStateWallFlop::vf10): the function of the state's phase (+0x78: 0 carried to the wall, 1 on the wall, 3 comes off), then 0x891f90, then the
 // velocity into the wall's local frame (a tail jump into 0x893080).
 void WallFlopUpdate(uint8_t* st, float dt, WallFlopEnv& env) {
   switch (int8_t(st[0x78])) {
-    case 0: env.Carry(st, dt); break;
+    case 0: WallFlopCarry(st, dt, env); break;
     case 1: env.Hold(st, dt); break;
     case 3:
       env.BaseMove(st, dt);

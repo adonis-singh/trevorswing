@@ -62,7 +62,7 @@ struct Rng {
 };
 enum Id : uint32_t {
   kNote = 1, kActor, kRequest, kInstance, kInstTag, kInstState, kApply, kHrSet, kHrNormal, kHrSlot, kFind, kTargetTags, kSetTag, kTargetFlag,
-  kClassPlaying, kRequestClass, kConfigBegin, kConfigFloat, kSetTime, kLayerTime, kDt, kRoot, kRate, kCarry, kHold, kBaseMove, kClipOver, kSettle,
+  kClassPlaying, kRequestClass, kConfigBegin, kConfigFloat, kSetTime, kLayerTime, kDt, kRoot, kRate, kHold, kBaseMove, kClipOver, kSettle, kInstanceB, kSolve, kMove,
 };
 using W = bot::WallFlopEnv;
 constexpr int32_t kLive = 0x1234;
@@ -73,7 +73,7 @@ struct Mut {
 struct Ctx {
   std::vector<uint8_t> log[2];
   Mut m;
-  alignas(16) uint8_t actor[0x100] = {}, xf[0x90] = {}, wall[0xb0] = {}, wallXf[0x40] = {}, cache[0x140] = {}, anim[0x200] = {}, manager[0xe00] = {};
+  alignas(16) uint8_t actor[0x100] = {}, xf[0x90] = {}, wall[0xb0] = {}, wallXf[0x40] = {}, cache[0x140] = {}, anim[0x600] = {}, manager[0xe00] = {};
   alignas(16) uint8_t inst[0x400] = {}, tagObj[0x40] = {}, hitReact[0x360] = {}, config[0x100] = {}, slotRec[0x2f0] = {}, target[0x20] = {};
   alignas(16) uint8_t obj8[0x40] = {}, vt[0x280] = {}, classInfo[0x20] = {}, params[0x90] = {};
   bool hasWall = true, hasInst = true, hasSlot = true, hasTarget = true;
@@ -88,7 +88,7 @@ struct Ctx {
   float cfg[6] = {}, layerTime0 = 0.0f, layerTime = 0.0f, dt = 0.0f;
   bool playing = false, requestOk = true;
   // The Update's callees leave the velocity (+0x1a4) the tail 0x893080 converts, and 0x891f90 also the wall matrix's first element, as the real ones change them.
-  float sv[4][3] = {}, swm = 0.0f;
+  float sv[4][3] = {}, swm = 0.0f, solveOut[3] = {};
   bool over = false;
   uint32_t reqHandle = 0, rootCalls[2] = {};
   uint64_t ranges = 0, setTimes = 0, refused = 0;  // the exe side's: rates set, clip times set, class requests refused
@@ -173,6 +173,16 @@ void mark(int k) {
   for (int j = 0; j < 3; ++j) put<float>(c.m.st + 0x1a4 + 4 * j, c.sv[k][j]);
 }
 void b_phase(int w, uint32_t id, const uint8_t* st, float dt, int k) { val(w, id), val(w, ident(st)), valf(w, dt), mark(k); }
+void b_solve(int w, bool anim, float* out, uint32_t z, const float* params, uint16_t flags) {
+  val(w, uint32_t(kSolve)), val(w, uint8_t(anim)), val(w, z), val(w, flags);
+  for (int j = 0; j < 6; ++j) valf(w, params[j]);
+  for (int j = 0; j < 3; ++j) out[j] = c.solveOut[j];
+}
+void b_move(int w, const uint8_t* st, const float* step, const float* facing, float dt, uint8_t flag) {
+  val(w, uint32_t(kMove)), val(w, ident(st)), valf(w, dt), val(w, flag);
+  for (int j = 0; j < 3; ++j) valf(w, step[j]);
+  for (int j = 0; j < 3; ++j) valf(w, facing[j]);
+}
 bool b_clipOver(int w, const uint8_t* st, uint8_t flag, uint32_t n) { return val(w, uint32_t(kClipOver)), val(w, ident(st)), val(w, flag), val(w, n), c.over; }
 void b_settle(int w, const uint8_t* st) { val(w, uint32_t(kSettle)), val(w, ident(st)), mark(3), put<float>(c.m.st + 0xf8, c.swm); }
 
@@ -187,7 +197,11 @@ MSABI float s_layerTime(const uint8_t* anim, uint32_t z) { return b_layerTime(1,
 MSABI float s_dt(const uint8_t* actor) { return b_dt(1, actor == c.actor); }
 MSABI void s_root(const uint8_t* anim, uint8_t* out, float from, float to) { b_root(1, anim == c.anim, out, from, to); }
 MSABI void s_rate(const uint8_t* anim, float rate, uint32_t z) { b_rate(1, anim == c.anim, rate, z); }
-MSABI void s_carry(const uint8_t* st, float dt) { b_phase(1, kCarry, st, dt, 0); }
+MSABI float s_instanceB(const uint8_t* anim) { return val(1, uint32_t(kInstanceB)), val(1, uint8_t(anim == c.anim)), 1.0f; }
+MSABI void s_solve(const uint8_t* anim, float* out, uint32_t z, const uint8_t* params) {
+  b_solve(1, anim == c.anim, out, z, reinterpret_cast<const float*>(params), get<uint16_t>(params + 0x18));
+}
+MSABI void s_move(const uint8_t* st, const float* step, const float* facing, float dt, uint8_t flag) { b_move(1, st, step, facing, dt, flag); }
 MSABI void s_hold(const uint8_t* st, float dt) { b_phase(1, kHold, st, dt, 1); }
 MSABI void s_baseMove(const uint8_t* st, float dt) { b_phase(1, kBaseMove, st, dt, 2); }
 MSABI uint8_t s_clipOver(const uint8_t* st, uint8_t flag, uint32_t n) { return b_clipOver(1, st, flag, n); }
@@ -241,7 +255,9 @@ struct Port final : bot::WallFlopEnv {
   float ActorDt() override { return b_dt(0, true); }
   void RootTravel(float from, float to, uint8_t* block) override { b_root(0, true, block, from, to); }
   void SetRate(float rate) override { b_rate(0, true, rate, 0); }
-  void Carry(uint8_t* st, float dt) override { b_phase(0, kCarry, st, dt, 0); }
+  float InstanceB() override { return val(0, uint32_t(kInstanceB)), val(0, uint8_t(1)), 1.0f; }
+  void RootSolve(const float params[6], uint16_t flags, float out[3]) override { b_solve(0, true, out, 0, params, flags); }
+  void Move(const float step[3], const float facing[3], float dt, bool flag) override { b_move(0, c.m.st, step, facing, dt, flag); }
   void Hold(uint8_t* st, float dt) override { b_phase(0, kHold, st, dt, 1); }
   void BaseMove(uint8_t* st, float dt) override { b_phase(0, kBaseMove, st, dt, 2); }
   bool ClipOver(uint8_t* st, bool flag, uint32_t n) override { return b_clipOver(0, st, flag, n); }
@@ -290,7 +306,7 @@ int main(int argc, char** argv) {
   } patches[] = {
       {0x32e8060, (const void*)&s_baseEnter}, {0x28cc1a0, (const void*)&s_classPlaying}, {0x3256630, (const void*)&s_configBegin}, {0x3256e90, (const void*)&s_configFloat},
       {0x28ce660, (const void*)&s_setTime}, {0x28cc750, (const void*)&s_layerTime}, {0x28a5370, (const void*)&s_dt}, {0x28cbd60, (const void*)&s_root}, {0x28ce590, (const void*)&s_rate},
-      {0x894d30, (const void*)&s_carry}, {0x895380, (const void*)&s_hold}, {0x32e8dc0, (const void*)&s_clipOver}, {0x891f90, (const void*)&s_settle},    {0x28a8970, (const void*)&s_actor},     {0x28ce180, (const void*)&s_request},
+      {0x28cc700, (const void*)&s_instanceB}, {0x28c9600, (const void*)&s_solve}, {0x895380, (const void*)&s_hold}, {0x32e8dc0, (const void*)&s_clipOver}, {0x891f90, (const void*)&s_settle},    {0x28a8970, (const void*)&s_actor},     {0x28ce180, (const void*)&s_request},
       {0x28b6720, (const void*)&s_instance},  {0x28f3b50, (const void*)&s_instTag}, {0x28d7b40, (const void*)&s_instState}, {0x28cc150, (const void*)&s_apply},
       {0x29bd7b0, (const void*)&s_component}, {0x29ba530, (const void*)&s_isA},     {0x69cb80, (const void*)&s_hrSet},      {0x69cfd0, (const void*)&s_hrNormal},
       {0x69ac80, (const void*)&s_hrSlot},     {0x29bd860, (const void*)&s_findWide}, {0x29bea20, (const void*)&s_findNarrow}, {0xfde140, (const void*)&s_targetTags},
@@ -314,10 +330,12 @@ int main(int argc, char** argv) {
   auto o_crc = o.fn<MSABI uint32_t (*)(const char*, uint32_t)>(0x307b620);
   auto o_start = o.fn<MSABI void (*)(uint8_t*)>(0x893ce0);
   auto o_update = o.fn<MSABI void (*)(uint8_t*, float)>(0x894a30);
+  auto o_carry = o.fn<MSABI void (*)(uint8_t*, float)>(0x894d30);
   static Port port;
   port.o = &o;
   put<const void*>(c.stVt + 26 * 8, (const void*)&s_requestClass);  // the state's vf26 (offset 0xd0)
   put<const void*>(c.stVt + 18 * 8, (const void*)&s_baseMove);      // vf18 (offset 0x90)
+  put<const void*>(c.stVt + 21 * 8, (const void*)&s_move);          // vf21 (offset 0xa8)
   put<uint64_t>(o.fn<uint8_t*>(0xc21d330), 0);                      // 0x34588b0's object: none (a clock of flag bit 1 is 0)
   put<const void*>(c.vt + 9 * 8, (const void*)&v_classInfo);
   put<const void*>(c.hitReact, c.vt);
@@ -327,7 +345,7 @@ int main(int argc, char** argv) {
   put<const void*>(c.cache + 0x50, c.anim), put<const void*>(c.cache + 0x98, c.manager), put<const void*>(c.cache + 0xf8, c.m.mover);
   put<const void*>(c.anim + 0x150, c.handles);
   static Mut m0, mO;
-  uint64_t stillCases = 0, tagsDiffer = 0, wallCases = 0, defaultCases = 0, slotCases = 0, mode1 = 0, mode2 = 0, noTransform = 0, normalFlat = 0, dotZero = 0, startStill = 0, updatePhase[4] = {}, updateOver = 0;
+  uint64_t stillCases = 0, tagsDiffer = 0, wallCases = 0, defaultCases = 0, slotCases = 0, mode1 = 0, mode2 = 0, noTransform = 0, normalFlat = 0, dotZero = 0, startStill = 0, updatePhase[4] = {}, updateOver = 0, carryStill = 0, carryAgainst = 0;
 
   // ---- the start's world (0x893ce0): the config floats, the anim's clock, the root blocks, the actor's position and scale ----
   const auto nextUp = [](float v) { return std::nextafter(v, INFINITY); };
@@ -403,6 +421,44 @@ int main(int argc, char** argv) {
     // The anim clock the real 0x28a5340 reads for the state's own actor handle, and the exe's two clocks.
     put<float>(c.wall + 0x90, r.range(0.1f, 3.0f)), put<double>(c.wall + 0x98, double(r.range(0.0f, 100.0f))), put<double>(c.wall + 0xa0, double(r.range(0.0f, 100.0f)));
     put<double>(o.fn<uint8_t*>(0xc10e6e0), double(r.range(0.0f, 1000.0f))), put<double>(o.fn<uint8_t*>(0xc10e6f8), double(r.range(0.0f, 1000.0f)));
+  };
+
+  // The phase 0's fields of a state: the wall point and normal, the facing, the clip times, the distances, the gravity, the velocity and the flags; the layer time and the clip's
+  // answers beside them. Values on both sides of every compare: the layer time against +0x1cc, +0x1cc against +0x1c8, +0x1e8 against +0x1e4, the bot on the target point.
+  const auto carryFields = [&](uint8_t* t) {
+    const auto three = [&](size_t off, float lo, float hi) {
+      for (size_t k = 0; k < 3; ++k) put<float>(t + off + 4 * k, r.chance(12) ? 0.0f : r.any(lo, hi));
+    };
+    three(0x180, -5.0f, 5.0f), three(0x1b0, -1.0f, 1.0f), three(0x1bc, -1.0f, 1.0f), three(0x198, -4.0f, 4.0f);
+    if (r.chance(70)) put<float>(t + 0x1b4, 0.0f);
+    for (size_t off : {0x1a4, 0x1a8, 0x1ac}) put<float>(t + off, r.chance(10) ? 0.0f : r.any(-6.0f, 6.0f));
+    put<float>(t + 0x9c, -std::fabs(r.range(0.0f, 20.0f)));
+    const float reach = r.chance(10) ? 0.0f : r.any(0.0f, 3.0f);
+    put<float>(t + 0x1e4, reach);
+    put<float>(t + 0x1e8, r.chance(40) ? (r.chance(34) ? reach : r.chance(50) ? nextUp(reach) : nextDown(reach)) : r.any(0.0f, 5.0f));
+    const float c1cc = r.chance(10) ? 0.0f : r.any(0.0f, 2.0f);
+    put<float>(t + 0x1cc, c1cc);
+    put<float>(t + 0x1c8, r.chance(40) ? (r.chance(34) ? c1cc : r.chance(50) ? nextUp(c1cc) : nextDown(c1cc)) : r.any(-1.0f, 2.0f));
+    c.layerTime0 = r.chance(40) ? (r.chance(34) ? c1cc : r.chance(50) ? nextUp(c1cc) : nextDown(c1cc)) : r.any(-0.5f, 2.5f);
+    c.dt = r.chance(5) ? 0.0f : r.range(0.005f, 0.1f);
+    t[bot::kWsFlags] = uint8_t(r.next());
+    for (float& f : c.solveOut) f = r.chance(10) ? 0.0f : r.any(-3.0f, 3.0f);
+    Fill(r, c.anim + 0x538, 0x78);
+    for (size_t off : {0x14, 0x18, 0x1c}) put<float>(c.anim + 0x538 + off, r.chance(10) ? 0.0f : r.any(-3.0f, 3.0f));
+    for (size_t off : {0x30, 0x34, 0x38}) put<float>(c.xf + off, r.any(-5.0f, 5.0f));
+    for (size_t off : {0x00, 0x04, 0x08, 0x10, 0x14, 0x18, 0x20, 0x24, 0x28}) put<float>(c.xf + off, r.range(-1.2f, 1.2f));
+    Matrix(r, o.fn<uint8_t*>(0xa019980));
+    if (r.chance(2)) {  // the facing and the normal the smallest floats: the slerp's result is one, whose scale 1 / big3 overflows
+      const float tiny = r.chance(50) ? 1.4e-45f : -1.4e-45f;
+      put<float>(t + 0x1bc, tiny), put<float>(t + 0x1c0, 0.0f), put<float>(t + 0x1c4, 0.0f);
+      put<float>(t + 0x1b0, r.chance(50) ? tiny : -tiny), put<float>(t + 0x1b4, 0.0f), put<float>(t + 0x1b8, 0.0f);
+    }
+    if (r.chance(8)) {  // the bot stands on the target point: the horizontal distance to it is 0
+      const float wx = get<float>(t + 0x180), wz = get<float>(t + 0x188);
+      const float tx = reach * get<float>(t + 0x1b0) + wx, tz = reach * get<float>(t + 0x1b8) + wz;
+      put<float>(c.xf + 0x30, tx), put<float>(c.xf + 0x38, tz);
+      put<float>(o.fn<uint8_t*>(0xa019980) + 0x30, tx), put<float>(o.fn<uint8_t*>(0xa019980) + 0x38, tz);
+    }
   };
 
   // ---- 0x891ec0: the params constructor, on garbage (>= 100,000 cases) ----
@@ -538,9 +594,9 @@ int main(int argc, char** argv) {
       static const uint8_t kPhases[] = {0, 1, 2, 3, 4, 5, 0x7f, 0x80, 0xff, 0xfd};
       t[0x78] = r.chance(85) ? kPhases[r.next() % 4 + (r.chance(30) ? r.next() % 6 : 0)] : uint8_t(r.next());
       t[0x7a] = uint8_t(r.chance(50) ? 8 : r.chance(50) ? 0 : r.next());
-      t[bot::kWsFlags] = uint8_t(r.next());
       Matrix(r, t + bot::kWsMatrix);
       for (size_t off : {0x1a4, 0x1a8, 0x1ac}) put<float>(t + off, r.any(-5.0f, 5.0f));
+      carryFields(t);
     }
     for (auto& v : c.sv) for (float& f : v) f = r.any(-5.0f, 5.0f);
     c.swm = r.any(-2.0f, 2.0f), c.over = r.chance(50);
@@ -549,6 +605,21 @@ int main(int argc, char** argv) {
     run("0x894a30 Update", i, [&] { o_update(c.m.st, step); }, [&] { bot::WallFlopUpdate(c.m.st, step, port); });
     updatePhase[int8_t(m0.st[0x78]) == 0 ? 0 : int8_t(m0.st[0x78]) == 1 ? 1 : int8_t(m0.st[0x78]) == 3 ? 2 : 3] += 1;
     updateOver += int8_t(m0.st[0x78]) == 3 && c.over;
+
+    // ---- 0x894d30: the phase 0 on a state of its own ----
+    startWorld(false);
+    Fill(r, c.m.st, sizeof c.m.st);
+    {
+      uint8_t* t = c.m.st;
+      put<const void*>(t, c.stVt), put<const void*>(t + bot::kWsActor, c.actor), put<const void*>(t + bot::kWsCache, c.cache);
+      put<const void*>(c.actor, r.chance(88) ? c.xf : nullptr);
+      carryFields(t);
+      put<const void*>(c.actor, r.chance(88) ? c.xf : nullptr);
+    }
+    m0 = c.m;
+    run("0x894d30 phase 0", i, [&] { o_carry(c.m.st, c.dt); }, [&] { bot::WallFlopCarry(c.m.st, c.dt, port); });
+    carryStill += (mO.st[bot::kWsFlags] & 1) != 0;
+    carryAgainst += (mO.st[bot::kWsFlags] & 4) != 0;
   }
   std::fprintf(stderr, "%d cases of OnEnter (%d of the constructor); in them: velocity still %llu, forward against the normal %llu, tags differ %llu, wall actor %llu "
                "(default matrix %llu), slot %llu, mode 1 %llu, mode 2 %llu, no transform %llu, flat normal %llu\n",
@@ -559,5 +630,6 @@ int main(int argc, char** argv) {
                (unsigned long long)c.ranges, (unsigned long long)c.setTimes, (unsigned long long)c.refused, (unsigned long long)startStill);
   std::fprintf(stderr, "the Update (%d cases): phase 0 %llu, 1 %llu, 3 %llu (clip over %llu), other %llu\n", n, (unsigned long long)updatePhase[0], (unsigned long long)updatePhase[1],
                (unsigned long long)updatePhase[2], (unsigned long long)updateOver, (unsigned long long)updatePhase[3]);
+  std::fprintf(stderr, "the phase 0 (%d cases): velocity still %llu, facing against the normal %llu\n", n, (unsigned long long)carryStill, (unsigned long long)carryAgainst);
   return k.report();
 }

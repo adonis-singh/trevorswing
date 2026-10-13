@@ -2971,7 +2971,7 @@ A Sonnet 5.5 round (the same worker's second and third pieces). Two commits cher
   six floats per case with NaN, zeros and their neighbours, and values on both sides of the compares), 0x28ce660 (sets the layer time that the stub of 0x28cc750 then answers, so a misplaced
   call changes the answer), 0x28cc750, 0x28a5370, 0x28cbd60 (writes a 0x78 root block: translation +0x14, rotation +0x24, a float +0x3c, where the caller reads them; different blocks
   for the first and the second call), 0x28ce590.
-- bot_wallflop_oracle (`ctest -R '^bot_wallflop_oracle$'`, 3.5 s): the start runs on 1,000,000 cases of its own (a random state, actor, config and blocks) and inside every one of the 1,000,000
+- bot_wallflop_oracle (`ctest -R '^bot_wallflop_oracle$'`, 5.5 s with all sections on the final tree): the start runs on 1,000,000 cases of its own (a random state, actor, config and blocks) and inside every one of the 1,000,000
   OnEnter cases (so the OnEnter oracle now has the real 0x893ce0 on the exe side): 9,100,002 checks, **0 mismatches**. In the run: rate set 1,901,301 times (of 2,000,000 starts), the clip put at a time 362,829, class
   request refused 98,699, velocity still (own cases) 474,882. Thresholds: for every compare against 0 (the clip time v > 0, c2, c3, c4 >= 0) the config values 0, -0, the smallest float
   of either sign, NaN; the step compare left > dt with times in 1/64 s so that left is exactly dt and the floats next to it; 0.033 and 0.1 and their neighbours; the ground lengths at 0.5 and its neighbours
@@ -3210,7 +3210,7 @@ A Sonnet 5.5 round (the same worker's second and third pieces). Two commits cher
 - Callees: the phase functions 0x894d30 and 0x895380, the base's vf18 (0x32e8260), 0x32e8dc0 and 0x891f90 are Env calls (stubs in the oracle, each leaving a velocity of its own in +0x1a4 .. +0x1ac, and 0x891f90 also a
   matrix element in +0xf8, where the tail reads them, so that the order of the calls changes the result); REAL on both sides: 0x893080 (the tail, with 0x3117860), 0x3676910 (phase 4's set) with 0x28a5340.
   The tail is a jump from the Update; the port calls WallFlopToLocal(st, false).
-- bot_wallflop_oracle (3.9 s): the Update on 1,000,000 cases (phase 0: 160,288, phase 1: 170,606, phase 3: 191,924 with the clip over in 95,454, other phase values 477,182 including 2, 4, 5, 0x7f, 0x80, 0xff; the flags, the wall matrix
+- bot_wallflop_oracle: the Update on 1,000,000 cases (phase 0: 160,288, phase 1: 170,606, phase 3: 191,924 with the clip over in 95,454, other phase values 477,182 including 2, 4, 5, 0x7f, 0x80, 0xff; the flags, the wall matrix
   including singular, tiny and NaN ones, the velocity and dt random with specials): the whole file now 12,100,002 checks, **0 mismatches**.
 - Mutants (the port's WallFlopUpdate, 1,000,000 cases, mismatching checks of 12,100,002): 32, 31 caught, 1 survivor.
 
@@ -3255,3 +3255,136 @@ A Sonnet 5.5 round (the same worker's second and third pieces). Two commits cher
   the ones the Update itself writes; and the clip-over answer (the recorded phase 4). What it GENUINELY checks: the tail, +0x168 .. +0x173 (the velocity through the inverse of the wall matrix) on all 2,153 Updates (the wall matrix is the identity in every one,
   so the inverse is the identity: the test cannot see a wrong inverse), and for a phase 3 (none in the takes) the Update's own writes. Mutants against the replay: "tail not called" fails (first byte +0x168), "tail reads +0x1a8 for z" fails (+0x170), "tail with all" is NOT caught (with a
   consistent recorded state the extra fields come out equal; the oracle catches it, 1,000,000). The takes do not show phase 3 at all (docs/re "Round twenty-six": phases 2 and 3 are in no record), so the phase 3 path (base move, clip over, phase 4) is tested by the oracle only.
+
+### 3. 0x894d30, the Update's phase 0 (WallFlopCarry) [run; port/bot/wall_flop.cpp, tests/bot/wallflop_oracle.cpp, tests/bot/wallflop_replay.cpp]
+(Not done: 0x895380 (phase 1, 538 instructions, with about ten engine calls of its own) and 0x891f90 (244 instructions). Their Env calls stay in the Update; the disassembly of both is read only
+as far as listing the callees (0x2b7f7d0, 0x354cbb0, 0x2b7e610, 0x2b843d0, 0x351fc80, 0x1435206b0, 0x3117860 for 0x895380; 0x28cba80, RotateVector, 0x3f8060, 0x350d2f0 for 0x891f90).)
+- What it makes the enemy do: this is the first part of the wall state, while the bot is carried onto the wall after the punch. A bot that was thrown (it has a velocity) flies on that velocity
+  with gravity; a bot that stands is moved by the reaction clip's own motion toward the wall point (and along it, once the clip's time at the wall has passed); and each frame its facing is turned
+  toward the wall's normal (away from it when the bot's forward is against the wall) by more the closer it is to the wall.
+- The steps' list: docs/re/enemy-react.md "Round twenty-nine", "Phase 0, 0x894d30" (7 steps, read whole, 324 instructions).
+- REAL on both sides: 0x894d30 (exe side), 0x425ee0 (the anim's frame root block; ported inline as FrameRoot, so the port's copy is compared with the exe's), 0x404400 (as in the start), 0x3129880 (SlerpDir, against msm2::SlerpDir),
+  0x32e9030, and in the Update oracle the exe's 0x894a30 now runs the real phase 0 (the stub 0x894d30 and its Env call are deleted). STUBS: 0x28cc750 (the layer time, as in the start), 0x28cc700 (logged, answer ignored),
+  0x28cbd60 (root blocks of the case), 0x28c9600 (the engine's solve: logs the 6 floats and the word of its params, writes the 3 floats of the case), the state's vf21 (logs the step, the facing, dt and the flag).
+- bot_wallflop_oracle: phase 0 on 1,000,000 states of its own (standing 500,655, facing against the normal 500,164; the actor without a transform in 12 percent; the layer time at +0x1cc and its neighbours, +0x1cc against +0x1c8,
+  +0x1e8 against +0x1e4 (equal, and the floats next to them), the bot on the target point (8 percent), zero velocities, zero and 1.4e-45 facings and normals) and in the Update's phase 0 cases (about 160,000): the whole file
+  15,100,002 checks, **0 mismatches**.
+- Mutants (the port's WallFlopCarry and FrameRoot, 1,000,000 cases each, mismatching checks of 15,100,002; 94 mutants (two more were no-op rewrites and are not counted), 87 caught, 7 survivors explained below):
+
+| mutant | mismatching checks |
+|---|---|
+| M: the default matrix never | 66,934 |
+| M: the default matrix when the actor has a transform too | 491,108 |
+| ty: P.x for P.y | 305,573 |
+| tx: wall point y for x | 473,908 |
+| tz: wall point y for z | 473,458 |
+| tx: normal z for x | 376,490 |
+| tz: reach dropped | 365,901 |
+| gravity: sign of the old velocity | 1,208,522 |
+| gravity: +0xa0 | 1,411,004 |
+| gravity: stored at +0x1ac | 1,505,792 |
+| gravity: dt dropped | 1,470,957 |
+| sy: the old velocity twice | 512,574 |
+| sy: the new velocity twice | 512,265 |
+| sy: 0.5 + 1 step | 503,191 |
+| sx: 0.5 - 1 step | 400,928 |
+| sz: from +0x1a8 | 559,390 |
+| sz: 0.5 + 1 step | 430,377 |
+| pos: Y for Z | 277,888 |
+| pos: X from the actor's P | 36,191 |
+| flag: bit 1 for bit 0 | 1,154,248 |
+| flag: inverted | 2,310,480 |
+| t: instance B not asked | 581,082 |
+| t: instance B asked before the layer time | 581,082 |
+| t >= c1cc becomes t > c1cc | 144,553 |
+| t >= c1cc: a NaN takes the later branch | 99,351 |
+| t: c1cc to its next float up | 144,553 |
+| t: c1cc to its next float down | 134,033 |
+| solve: 12.0 + 1 step | 274,838 |
+| solve: 12.0 - 1 step | 274,838 |
+| solve: the 0.0 param is 1.0 | 274,838 |
+| solve: the time param is t | 260,422 |
+| solve: ty for the point's y | 256,642 |
+| solve: flags 0x0001 | 274,838 |
+| offset: c1cc >= prev | 79,965 |
+| offset: prev to its next float up | 72,870 |
+| offset: prev to its next float down | 79,965 |
+| offset: a NaN prev takes the offset | 21,111 |
+| offset: d.x from wall y | 168,463 |
+| offset: d.y from X | 95,707 |
+| offset: d.z from X | 168,241 |
+| offset: travel from now to c1cc | 98,779 |
+| offset: d not added to y | 42,055 |
+| offset: d added also without the offset | 265 |
+| frame root: not copied | 317,596 |
+| block: x from +0x18 | 470,089 |
+| block: z from +0x18 | 469,939 |
+| matrix x: row 0 and 1 swapped | 410,241 |
+| matrix y: row 2 for 1 | 203,805 |
+| matrix z: row 0 z for row 2 | 362,287 |
+| matrix x: terms grouped differently | 58,019 |
+| store: t not stored | 543,294 |
+| store: 1c8 gets c1cc | 489,822 |
+| store: velocity x from step y | 436,046 |
+| store: velocity z from step x | 434,996 |
+| store: not divided by dt | 392,650 |
+| flags re-read dropped (kept at entry) | 0 |
+| dx: X - tx | 0 |
+| dz: Y for Z | 118,708 |
+| big: operands swapped | 1,592 |
+| big2: Abs of step x dropped | 7,202 |
+| big2: step z dropped | 7,068 |
+| rest: > 0 becomes >= 0 | 60,987 |
+| rest: threshold to the next float up | 8,248 |
+| rest: threshold to the next float down | 60,987 |
+| rest: +0x1e4 first | 409,201 |
+| ratio: default 0 | 510,785 |
+| ratio: default 1 + 1 step | 0 |
+| far: 0 < big becomes 0 <= big | 0 |
+| far: not multiplied by big | 155,933 |
+| covered: 0 < big2 becomes 0 <= big2 | 9,135 |
+| covered: uz dropped | 56,446 |
+| ratio: covered minus far | 354,738 |
+| ratio: not divided | 58,770 |
+| u: max with 0 dropped | 189,291 |
+| u: min with 1 dropped | 185,611 |
+| u: min 1 + 1 step | 181,027 |
+| u: min 1 - 1 step | 674,081 |
+| u: max with 0 to the next float up | 0 |
+| u: max with 0 to the next float down | 0 |
+| dir: flag bit 1 for bit 2 | 139,147 |
+| dir: inverted | 277,902 |
+| dir: y not negated | 33,913 |
+| dir: z not negated | 111,134 |
+| slerp: facing at +0x1b0 | 1,092,661 |
+| slerp: arguments swapped | 978,625 |
+| norm: big3 > 0 becomes >= 0 | 5,376 |
+| norm: threshold to the next float up | 0 |
+| norm: not done | 827,083 |
+| norm: Abs of x dropped | 114,355 |
+| norm: z left out of the length | 668,230 |
+| norm: second scale dropped | 741,658 |
+| move: the flag false | 1,160,500 |
+| move: dt 0 | 1,107,094 |
+| move: not called | 1,160,500 |
+
+- The 7 survivors:
+  1. "flags re-read dropped": the exe reads +0x1f0 again after the clip calls; they are 0x28cbd60 / 0x28c9600 / 0x425ee0, which take the anim, not the state, so they cannot write it. Equivalent.
+  2. "dx: X - tx": the sign of dx is used only in |dx| and a square. Equivalent.
+  3. "ratio: default 1 + 1 step": the next line takes the minimum with 1.0. Equivalent.
+  4. "far: 0 < big becomes 0 <= big": for big = 0 the length is NaN instead of 0; ratio is then NaN or <= 0 and both end in u = 1 - min(max(., 0), 1) = 1. Equivalent.
+  5. and 6. "u: max with 0 to the next float up / down": 1 - 1.4e-45 and 1 + 1.4e-45 round to 1.0; so u is 1.0 either way. Equivalent.
+  7. "norm: threshold to the next float up" (big3 > 1.4e-45): OPEN. It differs only when the slerp's result has its largest component at exactly the smallest float (then the scale 1 / big3 overflows). I tried facing and normal both (+-1.4e-45, 0, 0)
+     (2 percent of the cases): SlerpDir answers a zero or NaN vector there, not a vector with that component, so the case is not reached. A facing/normal pair that does reach it was not found.
+- Replay (tests/bot/wallflop_replay.cpp, 6 of 6 pass): the port runs WallFlopCarry on the 292 phase-0 Updates (24 + 47 + 23 + 36 + 67 + 95) with the recorded matrix (xf before) and state before. TAKEN: the layer time (from the recorded +0x1c8),
+  the engine's solve (answers the target point), the root blocks (zeros), vf21 (caught, not checked): so the step and the facing of a standing bot, which is almost every one of them, are NOT checked, because their inputs are not in the take.
+  GENUINE: the vertical velocity after gravity (+0x1a8, the phase's own write) equals the recorded one in all 292 (the gravity at +0x9c is not 0 in 5 of them, the others check the unchanged value; a gravity mutant ('+ vyOld' for '- vyOld', +0xa0 for +0x9c, no dt)
+  fails both takes tried). The recorded translation of the actor does not change inside the Update's record (vf21's move is applied later), so the step cannot be compared with a displacement.
+
+### Tests on the final tree [run; tools/capped.sh, exact names, ulimit -c 0]
+Whole tree built (ninja, exit 0). `ctest -R` of bot_wallflop_oracle (15,100,002 checks, 0 mismatches), bot_wallflopnode_oracle, bot_hitreact_oracle, bot_knockup_oracle, bot_knockupnode_oracle, bot_knockupcomm_oracle, the six
+bot_wallflop_replay_enemyreact-N, enemy_host and webthrow_host: 14 of 14 pass. (bot_react_replay was not run: it fails on main with 1 mismatch of 9,086, known.)
+
+### What is not done
+0x895380 (phase 1, "pinned on the wall") and 0x891f90 (the mover hand-over after every phase) are not ported: the Update calls them through WallFlopEnv::Hold and ::Settle (stubs in the oracle, recorded-result copies in the replay).
+Nothing of the wall state is hosted. The base's vf18 (0x32e8260) and 0x32e8dc0 (phase 3) are also Env calls; the takes hold no phase 3.

@@ -20,7 +20,13 @@
 //    before the tail) puts the recorded state AFTER into every byte except the ones the Update itself writes, so what is checked is only those: the velocity in the wall's local
 //    frame +0x168 .. +0x173 (the tail 0x893080 from the recorded +0x1a4 and wall matrix +0xf8: GENUINE, on every Update), and for a state in phase 3 the Update's own writes
 //    (+0x1f0 bit 1, the phase 4 with the one before, its flag and clock, +0x78 .. +0x7f; the clip-over answer is taken from the recorded phase 4). The takes hold no phase 3.
+//  - THE PHASE 0 (WallFlopCarry, 0x894d30, run by the port in the 292 phase-0 Updates; the recorded xf before is its matrix): the layer time is taken from the recorded +0x1c8, the
+//    engine's solve answers the target point, the root blocks are zeros and the clip's other answers are fixed: for a standing bot (flag bit 0) the step and the facing it hands to vf21
+//    are NOT checked (their inputs are not in the take); the vertical velocity after gravity, +0x1a8, is GENUINE: compared with the recorded one, in all 292 (a gravity different from 0
+//    is in 5 of them, the others are checked against an unchanged value). The recorded xf does not move in the Update's record (vf21's move is applied later), so the step cannot be measured.
 // Usage: bot_wallflop_replay <take>
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
@@ -77,7 +83,7 @@ struct Env final : bot::WallFlopEnv {
     }
   }
   void SetClipTime(float) override {}
-  float LayerTime() override { return 0.0f; }
+  float LayerTime() override { return layerTime; }
   float ActorDt() override { return 0.0f; }
   void RootTravel(float, float to, uint8_t block[0x78]) override {
     std::memset(block, 0, 0x78);
@@ -87,10 +93,19 @@ struct Env final : bot::WallFlopEnv {
   void SetRate(float) override {}
   float Clock(uint8_t) override { return clock; }
   uint32_t rootCalls = 0;
+  // The phase 0 (WallFlopCarry): the layer time t, the clip's answers and the root blocks are not in the take (taken as below); the call of vf21 is caught: its step and facing.
+  float layerTime = 0.0f;
+  float moved[3] = {}, facing[3] = {}, vyAtMove = 0.0f;
+  bool didMove = false;
+  const uint8_t* cur = nullptr;
+  float InstanceB() override { return 1.0f; }
+  void RootSolve(const float params[6], uint16_t, float out[3]) override { out[0] = params[0], out[1] = params[1], out[2] = params[2]; }
+  void Move(const float step[3], const float face[3], float, bool) override {
+    std::memcpy(moved, step, 12), std::memcpy(facing, face, 12), vyAtMove = at<float>(cur, 0x1a8), didMove = true;
+  }
   // The Update: the phase functions do nothing; Settle puts the recorded state after into every byte the Update itself does not write.
   const uint8_t* after = nullptr;
   int phaseBefore = 0;
-  void Carry(uint8_t*, float) override {}
   void Hold(uint8_t*, float) override {}
   void BaseMove(uint8_t*, float) override {}
   bool ClipOver(uint8_t*, bool, uint32_t) override { return after[0x78] == 4; }
@@ -102,6 +117,11 @@ struct Env final : bot::WallFlopEnv {
     }
   }
 };
+uint32_t canonBits(float f) {
+  uint32_t b;
+  std::memcpy(&b, &f, 4);
+  return (b & 0x7f800000u) == 0x7f800000u && (b & 0x7fffffu) ? 0x7fc00000u : b;
+}
 bool Identity(const uint8_t* m) {
   static const float kOne[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
   return std::memcmp(m, kOne, 64) == 0;
@@ -176,7 +196,7 @@ int main(int argc, char** argv) {
   }
   if (!entries) throw std::runtime_error("the take has no BotStateWallFlop record");
   // ---- the Update ----
-  int updates = 0, byPhase[4] = {}, tailNonZero = 0;
+  int updates = 0, byPhase[4] = {}, tailNonZero = 0, carried = 0, gravityMoving = 0;
   for (const ts::Call& c : rec.calls("ru_wallflop")) {
     const auto before = c.pre_dump("st"), after = c.post_dump("st");
     const auto regs = c.pre_dump("regs");
@@ -188,13 +208,32 @@ int main(int argc, char** argv) {
     env.clock = at<float>(after.data(), 0x7c);
     uint8_t st[bot::kWallFlopStateSize];
     std::memcpy(st, before.data(), sizeof st);
+    // The phase 0 reads the actor's matrix (the recorded xf, before) and, standing, the layer time (taken from the recorded +0x1c8, which it stores).
+    alignas(16) uint8_t xf[0x90] = {}, actor[0x100] = {}, cache[0x140] = {};
+    std::memcpy(xf, c.pre_dump("xf").data(), 0x40);
+    for (size_t off : {0x70, 0x74, 0x78}) put<float>(xf, off, 1.0f);
+    put<const void*>(actor, 0, xf);
+    put<const void*>(st, bot::kWsActor, actor), put<const void*>(st, bot::kWsCache, cache);
+    alignas(16) uint8_t anim[0x600] = {};
+    put<const void*>(cache, 0x50, anim);
+    env.cur = st;
+    env.layerTime = at<float>(after.data(), 0x1c8);
     bot::WallFlopUpdate(st, dt, env);
     byPhase[env.phaseBefore == 0 ? 0 : env.phaseBefore == 1 ? 1 : env.phaseBefore == 3 ? 2 : 3] += 1;
     tailNonZero += st[0x168] != 0 || st[0x16c] != 0 || st[0x170] != 0;
+    if (env.phaseBefore == 0) {
+      ++carried;
+      if (env.didMove) {
+        gravityMoving += at<float>(before.data(), 0x9c) != 0.0f;
+        // GENUINE: the vertical velocity after gravity (the phase's own write, +0x1a8) is the recorded one.
+        k.eq_u32(canonBits(env.vyAtMove), canonBits(at<float>(after.data(), 0x1a8)), "phase 0: the vertical velocity after gravity", c.frame);
+      }
+    }
     k.eq_bytes({st, sizeof st}, {after.data(), sizeof st}, "Update: the port gives the recorded state", c.frame);
   }
   std::printf("%s: OnEnter %d replayed (wall actor with a matrix %d, hit react slot %d; the instance none / same tags / different tags: %d / %d / %d), %d not explained\n",
               argv[1], entries, walls, slots, variant[0], variant[1], variant[2], notExplained);
+  std::printf("%s: phase 0 ran on %d Updates (%d with a gravity: the velocity +0x1a8 changes)\n", argv[1], carried, gravityMoving);
   std::printf("%s: Update %d replayed (phase 0 %d, 1 %d, 3 %d, other %d; the local velocity +0x168 is non-zero in %d)\n", argv[1], updates, byPhase[0], byPhase[1], byPhase[2], byPhase[3], tailNonZero);
   return k.report();
 }
