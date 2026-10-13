@@ -1278,8 +1278,8 @@ re-seed by distance are as they were. Addresses and layouts: docs/re/web-shooter
   CanWallFlop 1, CanStickToWalls 1, CanCarHoodFlip 1, MinHighChestAboveGround 0.75, MinLowChestAboveGround 0.1, ImpactWebDistToWallStuck 1.0,
   LightWallHitDetectionDistance 1.0, ActorOrientationJoint "spine". The hunter's config (StandardEnemyHitReactConfig) authors only CanStickToWalls and CanWallFlop
   of these, so the hosted wall check ran with chest heights 0 / 0 and without CanCarHoodFlip. The struct's defaults are SetDefaults' now and the loader keeps them
-  where the install authors nothing; webshooter.cpp's fallback for ImpactWebDistToWallStuck (kWallStickDefault) is gone. The stick tests now refuse a chest lower
-  than MSM2's minimum over the ground; the rig's cases did not change. NOT looked at: the same question for WebbedConfig's defaults (BotConfigStatusEffects'
+  where the install authors nothing; webshooter.cpp's fallback for ImpactWebDistToWallStuck (kWallStickDefault) is gone. The finder's query gets the
+  minimum chest heights 0.75 / 0.1 now (were 0 / 0) and the car hood's kinds; the rig's cases did not change. NOT looked at: the same question for WebbedConfig's defaults (BotConfigStatusEffects'
   SetDefaults; the header says they are a take's values) and for the plain shot's WallStickDistance (kWallStickDefault 1.0 is still the take's event value).
 - **The tags' hashes in the notes of round fourteen** were off (0xbe7c310b, 0x6352d6c7, 0x70f2c5d8, 0xdfd4a4b0, 0xcfb5a269, 0xaf7494f1, 0xeb10515f: no such
   tags), so its probe "with the tags added" set keys nothing reads; the tall classes' key is kUprightStyle 0xf455132e, which the host never set.
