@@ -90,3 +90,6 @@ target_link_libraries(combat_enter_oracle PRIVATE swingoracle)
 # Oracle: the combat mover's main target's place 0x9952d0 (TargetPlace) with the exe's landing predictor real, against the port's on actors built by the test.
 difftest(combat_camera_target_oracle combat_camera_target_oracle.cpp)
 target_link_libraries(combat_camera_target_oracle PRIVATE swingoracle)
+# Oracle: the combat mover's frame batch 0x9914d0 with LookCameraMover's 0x3344100 (FrameBatch) against the exe's on movers built by the test.
+difftest(combat_camera_frame_oracle combat_camera_frame_oracle.cpp)
+target_link_libraries(combat_camera_frame_oracle PRIVATE swingoracle)

@@ -370,6 +370,36 @@ void FramePointsOf(uint8_t* mover, const Vec3& at, float weight, bool single, co
 // while the distance is below 4 or the actor has no component 0xb244ea0.
 void FramePoints(uint8_t* mover, const PointsIn& in);
 
+// ---- the frame (the batch function 0x9914d0 with LookCameraMover's 0x3344100) -------------------------------------------------------------------
+// ClassInfo 0xae73370 +0x10: 0x9914d0(movers, count, dt), for every mover whose byte +0x25 has bit 0 set and bit 1 clear. It runs between the
+// frame points' batch (+0x00 0x991370) with the source list's filler, and the zoom-to-fit rules' batch (+0x20 0x9912d0).
+constexpr size_t kFrameNumber = 0x268,  // u32: the frame number of the last 0x3344100 without a camera or off the active camera (FrameA writes it too)
+                 kAltClock = 0x270,     // u8: the frame's number and time are 0xc10e708 / 0xc10e700
+                 kTurned = 0x106c;      // Vec3: turned every frame by the node's vf20 rotation
+struct FrameIn {
+  bool active = false;      // 0x3361940(the mover's actor handle (0x29ba730), 1): the byte +0x1080 (the source list's filler runs)
+  bool node = false;        // 0x3346a20(mover) is not null
+  Quat turn{};              // the node's vf20 (+0xa0)
+  float boomOffset = 0, sideOffset = 0;  // the blender's (handle +0x1008) blended BoomMod (+0x1c8): +0x28 OffsetDist, +0x44 DynamicFramingOffset
+  float boomExtra = 0, sideHold = 0;     // its second context's BoomMod (0x9c9c40(blender, 0): +0x4e8): +0x28, +0x44
+  bool camera = false;      // the camera component (handle +0x48) exists
+  uint32_t frame = 0, frameAlt = 0;                     // 0xc10e6f4, 0xc10e708
+  double frameTime = 0, timeScale = 0, frameTimeAlt = 0;  // 0xc10e6e8, 0xc10e6a0, 0xc10e700
+  float scale = 0;          // the mover's vf28 (0x99a0b0: 0x2daf300(0x9f97420, 1))
+};
+struct FrameWorld {
+  virtual ~FrameWorld() = default;
+  virtual void FrameA(float dt) = 0;  // vf13 0x9907f0: FollowCameraMover's 0x9999c0, then PickZoomEntry, TrackTargets, PivotTrack, CollisionSourceStep
+  virtual void FrameB(float dt) = 0;  // vf14 0x990860 = FollowCameraMover's 0x999a50(mover, dt, 1): the stick's step, then the solve vf23 with collide
+};
+// One mover of 0x9914d0: the byte +0x1080, +0x106c turned, the four BoomMod words +0x1058 .. +0x1064, then 0x3344100: without a camera or off the
+// active camera the frame number to +0x268 and no more; else FrameA and FrameB (unless +0x268 is this frame's) with dt = the frame time over the
+// time scale (0 while that is not above 0; the alternate frame time while +0x270) times vf28, the stick words +0x37c .. +0x387 cleared, the
+// byte +0x2fc cleared once +0x298 is under 0.0001 and both +0x2d4 and +0x2d8 are within 0.001, +0x281 and +0x2fd cleared. The batch's dt
+// argument only reaches the three components it updates after, while +0x1080 is set (the caller's: 0x9d7190 of +0xff8, 0x9a7540 of +0xff0,
+// 0x9c2850 of +0xff4, the first and last with dt x the mover's +0x18).
+void FrameBatch(uint8_t* mover, const FrameIn& in, FrameWorld& world);
+
 // ---- the zoom-to-fit rules (0x998350) ---------------------------------------------------------------------------------------------------------
 // The mover's ClassInfo 0xae73370 has three batch functions beside the vtable; +0x20 0x9912d0(movers, count) calls 0x998350 for every mover whose
 // byte +0x25 has bit 0 set and bit 1 clear. 0x998350 is the only writer of the fit distance +0x554 after the constructor.

@@ -241,6 +241,32 @@ void CollisionSourceStep(uint8_t* m, const SourceIn& in) {
   wr<float>(m, kCollisionSource + 8, float(sf(up.z) * h + z));
 }
 
+void FrameBatch(uint8_t* m, const FrameIn& in, FrameWorld& world) {
+  if ((m[0x25] & 2) != 0 || (m[0x25] & 1) == 0) return;
+  m[kSourcesOn] = in.active;
+  if (in.node) wr<Vec3>(m, kTurned, Rotate(rd<Vec3>(m, kTurned), in.turn));
+  wr<float>(m, kBoomOffset, in.boomOffset), wr<float>(m, kSideOffset, in.sideOffset), wr<float>(m, kBoomExtra, in.boomExtra), wr<float>(m, kSideHold, in.sideHold);
+  // 0x3344100
+  const bool alt = m[kAltClock] != 0;
+  const uint32_t frame = alt ? in.frameAlt : in.frame;
+  if (!in.camera || !in.active) {
+    wr<uint32_t>(m, kFrameNumber, frame);
+    m[0x2fd] = 0;
+    return;
+  }
+  sf dt = 0.0f;
+  if (alt) dt = narrow(sd(in.frameTimeAlt));
+  else if (const sf scale = narrow(sd(in.timeScale)); scale > 0.0f) dt = narrow(sd(in.frameTime)) / scale;
+  dt = dt * in.scale;
+  if (rd<uint32_t>(m, kFrameNumber) != frame) {
+    world.FrameA(float(dt));
+    world.FrameB(float(dt));
+  }
+  wr<uint64_t>(m, 0x37c, 0), wr<uint32_t>(m, 0x384, 0);
+  if (m[0x2fc] != 0 && sf(kEps) > rd<float>(m, 0x298) && !(fmax_sse(fabs_bits(sf(rd<float>(m, 0x2d8))), fabs_bits(sf(rd<float>(m, 0x2d4)))) >= sf(0.001f))) m[0x2fc] = 0;
+  m[0x281] = 0, m[0x2fd] = 0;
+}
+
 Vec3 TargetPlace(uint8_t* m, const PlaceIn& in, predict::PredictEnv& env) {
   const sf px = in.position.x, py = in.position.y, pz = in.position.z;
   sf ox = 0.0f, oy = 0.0f, oz = 0.0f;
