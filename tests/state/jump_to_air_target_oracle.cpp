@@ -443,6 +443,22 @@ struct TmEnv final : TmJumpToAirTargetEnv {
   void JumpConsume() override { L(kConsume); }
 };
 
+// Two floats whose squares add up to exactly 1e-15 (.rdata 0x52f8500, bits 0x26901d7d), 0x1242c70's direction test.
+float g_tinyX = 0x1p-25f, g_tinyZ = 0;
+void findTiny() {
+  const float want = __builtin_bit_cast(float, 0x26901d7du);
+  volatile float xx = g_tinyX * g_tinyX;
+  for (float z = 1.0e-8f; z < 1.2e-8f; z = std::nextafter(z, 1.0f)) {
+    volatile float zz = z * z;
+    volatile float sum = zz + xx;
+    if (sum == want) {
+      g_tinyZ = z;
+      return;
+    }
+  }
+  std::abort();
+}
+
 float pick(Rng& r, float at, float lo, float hi) {  // a value, often exactly at a threshold, sometimes not a number
   const int k = int(r.next() % 20);
   if (k < 5) return at;
@@ -481,6 +497,7 @@ int main(int argc, char** argv) {
       {0x28a8970, (const void*)&s_pickedResolve}, {0x34d2ea0, (const void*)&s_fromEntity}, {0x1056b90, (const void*)&s_consume},
   };
   for (const auto& [rva, fn] : stubs) o.exe.patch_jump(rva, fn);
+  findTiny();
   c.tmVt[0xb0 / 8] = (const void*)&s_fall;
   c.tmVt[0x68 / 8] = (const void*)&s_land;
   c.tm50Vt[0x50 / 8] = (const void*)&s_stateRequest;
@@ -510,7 +527,7 @@ int main(int argc, char** argv) {
 
   long nKnock = 0, nFirst = 0, nPlat = 0, nTiny = 0, nNoClip = 0, nArriveLen = 0, nRetime = 0, nRoot = 0, nRate0 = 0, nRate1 = 0,
        nRateCap = 0, nTimeEnd = 0, nWin = 0, nRising = 0, nFall = 0, nLand = 0, nRelease = 0, nArrival = 0, nTm = 0, nPicked = 0,
-       nAtStart = 0, nZeroLeft = 0, nNoXf = 0;
+       nAtStart = 0, nZeroLeft = 0, nNoXf = 0, nExact = 0;
   alignas(16) uint8_t start[0x1a8], want[0x1a8];
   std::vector<uint32_t> wantLog;
   DriverEnv env;
@@ -542,6 +559,7 @@ int main(int argc, char** argv) {
     Vec3 kp = vec(r, 8);
     if (r.chance(15)) kp.x = c.pos.x, kp.z = c.pos.z;  // the hero under the point: no direction
     else if (r.chance(5)) kp.x = c.pos.x + 2e-8f, kp.z = c.pos.z;
+    if (r.chance(2)) c.pos.x = c.pos.z = 0.0f, kp.x = g_tinyX, kp.z = g_tinyZ;  // the flat distance squared exactly 1e-15
     put<Vec3>(c.comm + 0x6c, kp);
     put<Vec3>(c.graph + 0x54c, vec(r, 0.3f));
     c.graph[0xa0] = uint8_t(r.next() & 3), c.graph[0xa8] = uint8_t(r.next() & 3);
@@ -593,6 +611,7 @@ int main(int argc, char** argv) {
       const Vec3 kp = get<Vec3>(c.comm + 0x6c);
       nNoXf += c.resolves && (knock || unset) && noXf;
       nTiny += knock && kp.z == c.pos.z && std::fabs(kp.x - c.pos.x) < 1e-7f;
+      nExact += knock && kp.x == g_tinyX && kp.z == g_tinyZ && c.pos.x == 0.0f && c.pos.z == 0.0f;
     }
     put<uint64_t>(c.tgt, uint64_t(c.tgtXf));
     // ---- 0x1242560
@@ -704,12 +723,12 @@ int main(int argc, char** argv) {
   }
   f7a94 = f7a94Image;
   std::fprintf(stderr,
-               "0x1242c70: %ld at the knock-up point (%ld with no direction), %ld first at the target, %ld on a platform, %ld without a transform; 0x1242560: %ld "
+               "0x1242c70: %ld at the knock-up point (%ld with no direction, %ld at a flat distance squared of exactly 1e-15), %ld first at the target, %ld on a platform, %ld without a transform; 0x1242560: %ld "
                "re-aimed, %ld by the clip's root, %ld with the clip's time at the start time, %ld rate 0, %ld rate 1, %ld rate 2, %ld "
                "with the time left 0 or dt, %ld ending; 0x12418d0: %ld without a clip, %ld arriving at the clip's length; 0x1241d10: %ld "
                "window exits, %ld rising, %ld falls taken, %ld land asked; 0x1241580: %ld releases; 0x1241650: %ld arrivals; "
                "0x1107fd0: %ld taken (%ld on the picked target)\n",
-               nKnock, nTiny, nFirst, nPlat, nNoXf, nRetime, nRoot, nAtStart, nRate0, nRate1, nRateCap, nZeroLeft, nTimeEnd, nNoClip, nArriveLen,
+               nKnock, nTiny, nExact, nFirst, nPlat, nNoXf, nRetime, nRoot, nAtStart, nRate0, nRate1, nRateCap, nZeroLeft, nTimeEnd, nNoClip, nArriveLen,
                nWin, nRising, nFall, nLand, nRelease, nArrival, nTm, nPicked);
   return k.report();
 }
