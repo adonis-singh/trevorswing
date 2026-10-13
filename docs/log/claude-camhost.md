@@ -731,3 +731,27 @@ takedown_press_host, airfire_host: 18 of 18 pass. Whole tree built (`ninja -C bu
 - Flag 2's effect in `FollowCameraMover_Activate` (HostCamera::push puts `g.flags` into it): not read; so I do not know what a 0x83 against a 0x81 changes.
 - `Requests::CurrentCamera` ignores the player (the host has one).
 - `g_combatCameraTest` is a global in a plugin header; it is inert unless a test sets it (`pastLimit` / `record` default false).
+
+## Lead review of round six (claude, 2026-10-13)
+
+A Sonnet 5.5 round. Three commits cherry-picked on main 4c34ccedf, whole tree built, and one commit of mine on top (8ae84363f).
+- The round's change is right as far as it went: the host asks the two ported request functions for each blend's time, type and
+  flags. It stopped one hop short and said so ("What is not wired"): `HostCamera::activateFrom` built its own type and flags, so
+  the blend back still reached the follow camera's blend node as type 0. The seam it added (what the blend node has, not what was
+  asked) is what showed that.
+- My commit: `HostCamera::BlendRequest {type, flags}` through `activateFrom` and `push`; `cameraFrame` passes the combat camera's
+  request on the hand-back; the test seam records the follow camera's blend node each frame; a new check "the follow camera's blend
+  node has the request's type and flags on the way back" (0.75 s, type 1, flags 0x81).
+- [run] combat_camera_host 30 checks pass; 18 of 18 exact-name neighbours pass; camera_host (the heavy follow camera test, 343 s)
+  passes, so nothing changed for the follow camera with no request.
+- Lead mutant: `push` ignoring the request's type: the new check fails ("0.75 s, type 0, flags 0x81"). Restored.
+- My mistake in this review: I restored that mutant with `git checkout camera.cpp` while my own wiring in the same file was not yet
+  committed, and lost it. Re-applied and committed before anything else. Own edits are committed before a mutant is made.
+- [run] Live, switch on by ctl (`combat_camera 1`), session cam6-run-20261013-105010 (two fighters, two X presses, then a 4 s run):
+  combat_camera off 31 rows, blend in 119, combat 228, follow 319; no fatal; the largest (camera step - hero step) over the run is
+  0.056 m.
+- **Open, seen live: the camera holds still for one frame at the hand-back.** Row 379 (combat_camera 2 to 0): host_cam step 0.000 m
+  while the hero steps 0.080 m; rows before and after step 0.095 m. The host shows the combat camera's last node again on the
+  frame of the request instead of a node of that frame. Whether MSM2's own camera holds for that frame is not known: the check is
+  the final camera's step at the hand-back in dev/camera-10. The next camera round's first item.
+- The RequestEnv answers that are stand-ins (the round's list) stay stand-ins. The switch stays off by default.
