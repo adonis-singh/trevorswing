@@ -17,6 +17,7 @@ Steps (each first walks to within its reach of the nearest target, facing it):
   finisher     Y+B (reach 3 m)                                   b          B tap           wait:S   S seconds, pad idle
   leave:S      S seconds away from the nearest target with RT held and a jump every 1.2 s (so that a fight ends)
   walk:S       S seconds away from the nearest target on foot (no RT, no jump)
+  goto:X/Y/Z   to the world point with RT held and jumps (40 s at most; slashes, since commas separate steps)
 The spec must hold the nav hooks of re/specs/enemyreact/fight.spec (nav_hero, nav_cam2, wt_upd); they are added when
 missing. Writes data/recordings/<session>/{rec.bin, union.spec, session.json, fight.log, shots/}; --video adds video.mkv
 (harness/capture.py) and the seconds into it of each step in fight.log.
@@ -343,6 +344,31 @@ def main() -> None:
                 tail.poll()
                 say(f"step {step} frame {tail.frame} video={time.time() - cap_t0:.2f} rounds={rounds}")
                 shot(f"fight{rounds}")
+                continue
+            if name.startswith("goto:"):
+                # to a world point x/y/z (MSM2 space) with RT held and a jump every 1.2 s, 40 s at most: out of a fight to a known spot
+                gx, gy, gz = (float(v) for v in name[5:].split("/"))
+                end, hop = time.time() + 40.0, 0.0
+                while time.time() < end:
+                    tail.poll()
+                    if not tail.hero or not tail.cam:
+                        time.sleep(0.05)
+                        continue
+                    dx, dz = gx - tail.hero[12], gz - tail.hero[14]
+                    if math.hypot(dx, dz) < 4.0 and abs(gy - tail.hero[13]) < 6.0:
+                        break
+                    lx, ly = -(dx * tail.cam[0] + dz * tail.cam[2]), dx * tail.cam[8] + dz * tail.cam[10]
+                    k = 32000 / max(math.hypot(lx, ly), 1e-6)
+                    press = B["A"] if time.time() - hop > 1.2 else 0
+                    if press:
+                        hop = time.time()
+                    live(buttons=press, rt=255, lx=lx * k, ly=ly * k)
+                    time.sleep(0.08 if press else 0.03)
+                live()
+                tail.poll()
+                at = tail.hero[12:15] if tail.hero else None
+                say(f"step {step} frame {tail.frame} video={time.time() - cap_t0:.2f} hero={at}")
+                shot("goto")
                 continue
             if name.startswith("walk:"):
                 # away from the nearest target on foot (no RT, no jump), so that a fight ends with the hero on the ground
