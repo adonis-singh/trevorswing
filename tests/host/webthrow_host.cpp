@@ -270,7 +270,7 @@ struct Result {
     int heldAfter = 0;        // held ropes in the last frame
     int throwRopeFrames = 0, throwMaxRopes = 0, throwFirstRope = -1, throwLastRope = -1;  // the same for synced_throw (the kick throw's own web line manager)
     Vec3 lastPos{};
-    std::vector<Vec3> heroPath, pedPath;  // the hero's and the ped's place after each frame
+    std::vector<Vec3> heroPath, pedPath, thingPath;  // the hero's and the ped's place after each frame
     std::vector<int> heldFrames;  // the frames of melee_synced on which the hero's position did not change
     std::vector<std::pair<int, uint32_t>> pedSounds;  // the bot host's clip SoundEvents: the frame and the Wwise event
     std::string status;  // the bot host's status after the last frame
@@ -406,6 +406,7 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
         r.camFwd.push_back({out.camera.r[2].x, out.camera.r[2].y, out.camera.r[2].z});
         r.camPos.push_back({out.camera.r[3].x, out.camera.r[3].y, out.camera.r[3].z});
         r.heroPath.push_back(out.pos), r.pedPath.push_back({world.pedM.r[3].x, world.pedM.r[3].y, world.pedM.r[3].z});
+        r.thingPath.push_back(world.hasVehicle ? world.vehicle.pos : r.pedPath.back());
         {
             const Vec3 c{out.camera.r[3].x, out.camera.r[3].y, out.camera.r[3].z};
             if (std::strcmp(out.state, "web_line_fire") == 0 || std::strcmp(out.state, "synced_throw") == 0) {
@@ -1252,6 +1253,26 @@ int main(int argc, char** argv) {
         {"ped standing 3 m to the side, a wall 30 m ahead", 0, 0.0f, 0, 0, 0, 30.0f, false, 3.0f},
         {"ped, camera turned right by 27 degrees during the spin, a wall 22 m ahead", 0, 0.0f, 1.0f, 100, 118, 22.0f, false, 0.0f},
     };
+    {  // WhipCarry::releaseHeading: the heading from the circle's release place to the aim point, where the place is the one whose tangent is that heading (OURS, whipcarry.h)
+        const Vec3 o{1.0f, 0.0f, -2.0f};
+        const Vec3 points[] = {{1.0f, 1.3f, 38.0f}, {31.0f, 1.3f, 20.0f}, {-40.0f, 1.3f, -30.0f}, {1.0f, 1.3f, -60.0f}, {-9.0f, 1.3f, 5.0f}};
+        for (const float radius : {2.1f, 4.8f}) {
+            float worst = 0.0f, gap = 0.0f;
+            int iterations = 0;
+            for (const Vec3& pt : points) {
+                float residual = 0.0f;
+                const Vec3 h = WhipCarry::releaseHeading(o, radius, pt, &iterations, &residual);
+                const float a = WhipCarry::releaseBearing(h);
+                const Vec3 place{o.x + radius * std::sin(a), 0.0f, o.z + radius * std::cos(a)};
+                const Vec3 toPoint{pt.x - place.x, 0.0f, pt.z - place.z};
+                worst = std::fmax(worst, hAngle(h, toPoint));  // 0 when the heading is the one from the place its tangent selects
+                gap = std::fmax(gap, hAngle(h, {pt.x - o.x, 0.0f, pt.z - o.z}));
+            }
+            std::printf("      releaseHeading, radius %.1f: at most %.4f degrees between the heading and the one from its release place (last case %d iterations); %.1f degrees from the hero's own heading\n", radius, worst, iterations, gap);
+            Check(worst < 0.05f, "releaseHeading, radius " + std::to_string(radius).substr(0, 3) + ": the heading is the one from the place whose tangent it is (within 0.05 degrees: float acos)");
+            Check(gap > 2.0f, "releaseHeading, radius " + std::to_string(radius).substr(0, 3) + ": it differs from the hero's heading to the point (the rig works)");
+        }
+    }
     for (const AimCase& c : aimCases) {
         FloorWorld w;
         (c.kind ? w.hasVehicle : w.hasPed) = true;

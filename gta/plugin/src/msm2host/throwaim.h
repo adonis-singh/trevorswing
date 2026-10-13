@@ -2,10 +2,11 @@
 // The user, playing with a pad (2026-10-14): "the target doesn't get thrown where I am looking". The rule:
 //   1. The aim point: the first thing the ray from the camera through the screen's centre hits beyond the hero (World::ray: the map and the vehicle boxes; a ped is not in it),
 //      when that is at least kMinDistance from him horizontally; otherwise the point kDefaultDistance ahead along the camera's heading at the height of his chest.
-//      Recomputed each frame from the state's yank on; the release uses the frame's.
-//      kMinDistance: the street under the camera is what the centre ray meets in the usual view (the camera looks down about 16 degrees: the ground 9 m ahead of the camera, 5 m ahead
-//      of him); a throw at that point would be a lob at his feet. 15 m is what a person's launch (30 m/s) flies in a second before the ground, a bit under the hero's lateral reach
-//      to a thing he looks at. kDefaultDistance 40 m: flat and far, the throw that was.
+//      Recomputed each frame from the state's yank on; the release uses the last frame's.
+//      kMinDistance 15 m: in the usual view the camera looks down 10 .. 17 degrees from 1.3 m above his feet, so the centre ray meets the street 6 .. 9 m ahead of the camera, 2 .. 5 m
+//      ahead of him (live, docs/log/claude-webthrow.md round two): an aim there would be a lob at his feet, not a throw. Half of kDefaultDistance.
+//      kDefaultDistance 30 m: a person's launch (30 m/s, losing 0.47 of its speed a second in the air) arrives at 30 m at chest height on a 15 degree arc and at 40 m only on a
+//      26 .. 31 degree lob that is out of reach at 41 m; a thrown vehicle (84 m/s) is flat at either.
 //   2. The launch: from the thing's place at the release to the aim point, horizontally; the pitch solved for the launch speed and gravity so that it arrives at the aim point
 //      (the flatter of the two ballistic solutions; out of reach: the pitch of the longest throw).
 #pragma once
@@ -16,7 +17,7 @@
 
 namespace msm2host::throwaim {
 
-constexpr float kMinDistance = 15.0f, kDefaultDistance = 40.0f, kChestHeight = 1.3f, kRayLength = 250.0f;
+constexpr float kMinDistance = 15.0f, kDefaultDistance = 30.0f, kChestHeight = 1.3f, kRayLength = 250.0f;
 constexpr float kPersonDrag = 0.47f, kVehicleDrag = 0.0f;  // 1/s, measured live (docs/log/claude-webthrow.md round two)
 constexpr float kGravity = 9.8f;  // GTA's and MSM2's (the fly back's gravity 9.8, docs/log/claude-yankport.md)
 
