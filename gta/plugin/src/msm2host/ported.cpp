@@ -1488,12 +1488,23 @@ private:
             if (combatCam_->active()) combatCam_->reset();  // switched off in a fight: the follow camera at once
             return {};
         }
+        // [ours] The camera manager's enemy list (+0x1320) is the fight, not the street (the user, 2026-10-06: "in combat should only begin once fight
+        // begins"): the enemies in the fight with the hero (WorldEnemy::fighting: GTA's combat AI on him, a ped his hit struck that does not flee, the
+        // police while he is wanted) and the peds of the melee move he is in (the synced move's guests, the air melee's). A ped he knocked out
+        // stays until its MSM2 reaction ends and GTA's death takes it off World::enemies. The weigh, the sources and the main target see no other ped.
+        std::vector<WorldEnemy> fight;
+        {
+            const std::vector<int> struck = synced_.active() ? synced_.guests() : air_.meleeGuests();
+            for (const WorldEnemy& e : enemies_)
+                if (e.fighting || std::find(struck.begin(), struck.end(), e.entity) != struck.end()) fight.push_back(e);
+        }
         struct Inputs final : CombatMoverInputs {
             Ported* o;
+            const std::vector<WorldEnemy>* fight;
             float yaw, pitch;
             void Sources(std::vector<Source>& out) override {
                 const Vec3 hero = o->pos_, chest = hero + kUp * 1.0f;
-                for (const WorldEnemy& e : o->enemies_) {
+                for (const WorldEnemy& e : *fight) {
                     RayHit hit;
                     const bool blocked = o->world_->ray(chest, e.pos + kUp * 1.0f, hit) && hit.entity != e.entity;
                     out.push_back({e.entity, e.pos, e.rider, !blocked});
@@ -1503,12 +1514,12 @@ private:
             int MainTarget() override {
                 const msm2::wamuser::HeroWAMUser& u = o->wam_->user();
                 const int ped = u.moveTargetCount > 0 ? o->wam_->pedOf(u.moveTargets[0]) : 0;
-                for (const WorldEnemy& e : o->enemies_)
+                for (const WorldEnemy& e : *fight)
                     if (e.entity == ped) return ped;
                 return 0;
             }
             Vec3 Place(int entity) override {
-                for (const WorldEnemy& e : o->enemies_)
+                for (const WorldEnemy& e : *fight)
                     if (e.entity == entity) return e.pos;
                 return o->pos_;
             }
@@ -1519,7 +1530,7 @@ private:
                 return reach > 0.0f && o->world_->sweep(from, from + offset, 0.2f, hit) ? std::max(0.05f, hit.dist / reach) : 1.0f;
             }
         } inputs;
-        inputs.o = this, inputs.yaw = followYaw, inputs.pitch = followPitch;
+        inputs.o = this, inputs.fight = &fight, inputs.yaw = followYaw, inputs.pitch = followPitch;
         using namespace msm2::combatcam;
         CombatCameraIn in;
         // [ours] The clock: MSM2's game clock is minutes old at any fight and a built mover's and blender's own clocks are 0; the traversal's starts
@@ -1545,7 +1556,7 @@ private:
         in.timeInState = timeInState();
         combatStickIdle_ = cameraIdleAfter(combatStickIdle_, pad_, dt);
         in.stickIdle = combatStickIdle_;
-        in.enemies = &enemies_;
+        in.enemies = &fight;
         in.follow = camera_.node();
         in.follow.m = in.follow.pose = camera_.matrix(), in.follow.fov = camera_.lensFov();
         in.pivotBase = camera_.blender().pos;

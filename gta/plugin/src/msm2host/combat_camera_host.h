@@ -82,7 +82,7 @@ struct CombatCameraIn {
     uint32_t stateClasses = 0;      // msm2::combatcam::kState* of the hosted move [ours: the mapping, in ported.cpp]
     float timeInState = 0;
     float stickIdle = 0;            // seconds since the player turned the camera (the hero's component 0xb1eff90 +0x128)
-    const std::vector<WorldEnemy>* enemies = nullptr;  // [ours] the manager's enemy list (+0x1320): World::enemies, the living human peds within 50 m
+    const std::vector<WorldEnemy>* enemies = nullptr;  // [ours] the manager's enemy list (+0x1320): the peds in the fight with the hero (ported.cpp)
     msm2::camera::CameraNode follow{};  // the follow camera's node this frame: its matrix and lens
     msm2::Vec3 pivotBase{};         // [ours] the camera actor's component 0xc1fe940 (+0x48): the follow camera's own target blender's place, for both cameras
 };
