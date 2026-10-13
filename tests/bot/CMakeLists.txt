@@ -30,3 +30,7 @@ target_link_libraries(bot_flyback_oracle PRIVATE swingoracle)
 # Oracle test of the generic hit reacts 0x4b1060, 0x4b5c70, 0x4b55e0 and the params constructors 0x843850, 0x847d70 (port/bot/generic_react.cpp).
 difftest(bot_genericreact_oracle genericreact_oracle.cpp)
 target_link_libraries(bot_genericreact_oracle PRIVATE swingoracle)
+# Replay of the ground generic hit react's params on the take that has a 0x4b5c70 call (dev/enemyreact-3, frame 5260).
+add_executable(bot_genericreact_replay genericreact_replay.cpp)
+target_link_libraries(bot_genericreact_replay PRIVATE msm2port tsrec)
+add_test(NAME bot_genericreact_replay_enemyreact-3 COMMAND bot_genericreact_replay ${TS_RECORDINGS_DIR}/dev/enemyreact-3)
