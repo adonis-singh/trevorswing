@@ -27,6 +27,8 @@ class WebDrawer {
     // This frame's ropes, in rope order, and the triangles submitted.
     const std::vector<WebLineBuilt>& lines() const { return lines_; }
     uint32_t polys() const { return polys_; }
+    // The textured ones of those (the shells'): never above kShellTexturedMax (webmesh.h) and the frame's cap (drawbudget.h).
+    uint32_t texturedPolys() const { return textured_; }
     const msm2::WebLook& look() const { return mesh_.look(); }
 
  private:
@@ -35,7 +37,7 @@ class WebDrawer {
     std::vector<WebPart> parts_;
     std::vector<uint32_t> drawn_, submit_;  // drawn_: SelectWebTris' choice; submit_: after the textured cap (CapTextured)
     std::vector<WebLineBuilt> lines_;
-    uint32_t polys_ = 0;
+    uint32_t polys_ = 0, textured_ = 0;
     bool requested_ = false;  // the texture dictionary is asked for on the first draw
 };
 

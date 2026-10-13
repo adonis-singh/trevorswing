@@ -54,6 +54,7 @@ void WebDrawer::draw(const WebRopes& webs, const WebView& view, const std::vecto
                             int(kAlpha * (1.0f - t.dissolve) + 0.5f));
     }
     polys_ = polys;
+    textured_ = texturedNow;
 }
 
 }  // namespace msm2host
