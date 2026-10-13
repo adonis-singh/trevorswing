@@ -673,3 +673,39 @@ instructions) calls 0x893080 and 0x893ce0 and sets the tags kDirection (North / 
   another class: it is the WATCH that sends a webbed bot's reaction on when the bot's trajectory check finds a wall; BotStateWallFlop is the
   state a wall flop NODE's executor (0x4b9ab0) or a wall hit (0x4aecf0's reaction types) puts the bot in. They meet in the reaction phase 0x13
   that 0x4b9ab0 sets; whether the watch's own continuation ends in 0x4b9ab0 is not read.
+
+### Round twenty-eight: BotStateWallFlop's OnEnter (2026-10-13)
+[read whole: re/disasm.py -a 0x892850, 433 instructions; run: tests/bot/wallflop_oracle.cpp (1,000,000 cases, 0 mismatches), wallflop_replay.cpp (35 entries of the six takes, 0 not explained)]
+
+**OnEnter 0x892850** (BotStateWallFlop::vf2; rcx the state, rdx the params 0x90 bytes from 0x4b9ab0; state 0x1f8 bytes; no result). Pointers it follows in the state:
++0x18 the actor ([actor] its transform: +0x20 / 0x24 / 0x28 the forward row, +0x78 its scale; +8 u16 / +0xc u32 the id; +0x88 u16 a count), +0x40 the
+component cache ([+0x50] the anim, [+0x98] the mover manager, [+0xe8] the hit react holder, [+0xf8] the mover). In order:
+1. `0x32e8060(state, params)` (BotStateBase's OnEnter; it writes the base's +0x7a and +0x80 among others: the entry changes both after it).
+2. Copies: +0x84 = p+0x24 (the class), +0x88 = p+0x28, +0x8c (8) = p+0x2c, +0x94 = p+0x34, +0x98 = p+0x38, +0x138 (12) = p+0x3c (the point),
+   +0x144 (12) = p+0x48 (the normal), +0x198 (12) = p+0x54 (the velocity), +0x9c = -|p+0x60| (and 0x7fffffff, xor 0x80000000), +0xa0 .. +0xb8 (7 dwords)
+   = p+0x64 .. +0x7c, +0xbc = p+0x80, +0xc0 = p+0x88, +0x1ec = p+0x84. +0x1f0: bit 6 = p+0x8c bit 1, bit 4 = bit 0, then `and 0xd7` (bits 3 and 5
+   cleared); +0x1f1 &= 0xfc.
+3. The actor's forward f: xf = [actor]; null -> (0, 0, 1); else inv = scale > 0 ? 1 / scale : 0 (`vcomiss; jbe`: a NaN scale gives 0), f = inv * (+0x20, +0x24,
+   +0x28). +0x1bc (12) = f. +0xc8 = 0; the 4x4 matrix +0xf8 .. +0x137 = the identity (diagonal 1.0f at +0xf8, +0x10c, +0x120, +0x134); +0xec (8), +0xf4, +0xd0 (8) = 0.
+4. `0x28a8970(&state+0x98)` -> the wall's actor; with one: its transform [wall] (null: the 64 bytes at the exe's 0xa019980) is copied to +0xf8.
+5. +0x1a4 (12) = +0x198 (12). The point (+0x138) through the matrix with the translation row -> +0x180 ((y m10 + x m00) + (z m20 + m30), ...); the normal
+   (+0x144) through the 3x3 -> +0x18c ((x m00 + y m10) + z m20, ...). x', z' = +0x18c, +0x194; big = max(max(|z'|, 0), |x'|); big > 0 -> a = x'/big, b = z'/big,
+   r = sqrt(b^2 + a^2), (x'', z'') = (a, b) / r; else (x', z'). +0x1b0 = x'', +0x1b4 = +0.0, +0x1b8 = z''.
+6. Compares: |+0x1a4|, |+0x1a8|, |+0x1ac| each `ja` 1e-4 (0x52f7dd4): none above (a NaN is not above) -> +0x1f0 bit 0 = 1; +0x1f0 &= 0xfd; +0x1c8 = 0.
+7. +0x80 = ((u16 [actor+8] & 0x7ff) << 20) | ([actor+0xc] & 0xfffff); +0x7a = (+0x7a & 0xf9) | 8.
+8. `0x893080(state, 1)`: Mat4_InverseAffine 0x3117860 of +0xf8, then the velocity +0x1a4 -> +0x168 (3x3, x m00 + y m10 + z m20), and (dl set) the point +0x180 -> +0x138
+   (with the translation row), the normal +0x18c -> +0x144, +0x198 -> +0x150, +0x1bc -> +0x15c, +0x1b0 -> +0x174 (3x3). Pure: no call but 0x3117860. Then +0x1f0 &= 0xfb.
+9. The clip: anim = [cache +0x50] (0x32e9030); `0x28ce180(anim, &h, [+0x84], 0)` -> the handle h; `0x28b6720(0xba9da60, h)` -> the instance (null: skip to 11). With it:
+   object = ([inst+4] & 0x2000000 || byte [inst+0x36c]) ? inst+0x58 : [inst+0x50]; `0x28f3b50(object, 0x4548da6, 0x3444af63)`; first = `0x28d7b40(inst, 0)`;
+   `0x28f3b50(object, 0x4548da6, 0xa97bead5)`; second = `0x28d7b40(inst, 0)`; first != second -> forward g again (as 3, the no-transform z is 1.0f), dot =
+   (g.y * +0x1b4 + g.x * +0x1b0) + g.z * +0x1b8; +0x1f0 bit 2 = (dot <= 0 or unordered) (`vcomiss; cmovbe`). Then `0x28cc150(anim, h)`.
+10. The hit react component comp: [cache +0xe8] +0x1c through 0x29bd7b0, its vf9 class tested against 0xadf08f0 (0x29ba530); none: rbx = 0 and 0x69acb0 faults (read unchecked).
+    value = 0x69acb0(comp) = [[comp +0x310] +0x84], or 0x4a5d0d0a with no config; `0x69cb80(comp, value, 1)`; `0x69cfd0(comp, &(+0x18c, +0x190, +0x194), 0)`;
+    +0xc4 = the actor's id (as 7); `0x69ac80(comp)` -> the slot record; with one +0xc4 = [rec +0x298], +0xc8 = [rec +0x1cc].
+11. The WAMTarget: actor +0x88 (u16) > 0 -> `0x29bd860(actor+0x80, 0xb2173d0)` else `0x29bea20(actor+0x58, 0xb2173d0)`; `0xfde140(target, 0)` (called even with null).
+12. +0xc0 == 1: `0x28ce990(anim, 0x6341694, 0x4796a3f6)`; == 2: `... 0xeec9fb65` (the tag set on the anim).
+13. mover = [cache +0xf8] (0x32e90c0, unchecked): +0x154 &= 0xfffec3ff, +0x77c |= 0x220f0; +0x1f0 &= 0x7f; +0x1e0 = [[cache +0x98] +0xd98] (0x32e90b0);
+    `0xfdd360(actor, 0x40)` (the WAMTarget's +0x108 |= 0x40, created when missing); `0x893ce0(state)` (the clip's events and plan: writes +0x60, +0x1cc .. +0x1e8; NOT ported).
+Real vs stub in the oracle: real = 0x891ec0 (with 0x3674cd0, 0x34d2b30), 0x892850's own code, 0x893080 (with 0x3117860), 0x32e9030, 0x32e90c0, 0x32e90b0, 0x69acb0, 0x307b620 (the class crc);
+stub = 0x32e8060, 0x28a8970, 0x28ce180, 0x28b6720, 0x28f3b50, 0x28d7b40, 0x28cc150, 0x29bd7b0, 0x29ba530, 0x69cb80, 0x69cfd0, 0x69ac80, 0x29bd860, 0x29bea20, 0xfde140, 0x28ce990, 0xfdd360, 0x893ce0, 0x3f6500.
+In the six takes (35 entries) the wall actor's matrix is always the identity (a world piece), the hit react slot is always there, and the instance's two tag states differ in 2 entries (the forward is against the wall: bit 2).

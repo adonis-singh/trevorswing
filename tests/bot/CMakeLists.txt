@@ -46,6 +46,9 @@ target_link_libraries(bot_knockupnode_oracle PRIVATE swingoracle)
 # Oracle test of BotReactMeleeWallFlopNodeDef's executor 0x4b9ab0 (msm2::bot::WallFlopNode).
 difftest(bot_wallflopnode_oracle wallflopnode_oracle.cpp)
 target_link_libraries(bot_wallflopnode_oracle PRIVATE swingoracle)
+# Oracle test of BotStateWallFlop's params constructor 0x891ec0 and OnEnter 0x892850 (port/bot/wall_flop.cpp).
+difftest(bot_wallflop_oracle wallflop_oracle.cpp)
+target_link_libraries(bot_wallflop_oracle PRIVATE swingoracle)
 # Replay of BotStateKnockUp's OnEnter and Update on the takes that hold re_knockup / ru_knockup (fight.spec; knockup_env.spec for knockupenv-2).
 add_executable(bot_knockup_replay knockup_replay.cpp)
 target_link_libraries(bot_knockup_replay PRIVATE msm2port tsrec)
@@ -60,4 +63,10 @@ add_executable(bot_hitreact_replay hitreact_replay.cpp)
 target_link_libraries(bot_hitreact_replay PRIVATE msm2port tsrec)
 foreach(take enemyreact-2 enemyreact-3 enemyreact-5 enemyreact-6 enemyreact-7 enemyreact-8)
   add_test(NAME bot_hitreact_replay_${take} COMMAND bot_hitreact_replay ${TS_RECORDINGS_DIR}/dev/${take})
+endforeach()
+# Replay of BotStateWallFlop's OnEnter on the takes that hold re_wallflop (fight.spec).
+add_executable(bot_wallflop_replay wallflop_replay.cpp)
+target_link_libraries(bot_wallflop_replay PRIVATE msm2port tsrec)
+foreach(take enemyreact-2 enemyreact-3 enemyreact-5 enemyreact-6 enemyreact-7 enemyreact-8)
+  add_test(NAME bot_wallflop_replay_${take} COMMAND bot_wallflop_replay ${TS_RECORDINGS_DIR}/dev/${take})
 endforeach()

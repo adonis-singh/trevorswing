@@ -2836,3 +2836,104 @@ A Sonnet 5.5 round (the user's rule since today). Two commits cherry-picked on m
 - tests/bot/hitreact_oracle.cpp, vf7 section: in 5 percent of the cases `end` is a random float in 0.05 .. 2, `start` a whole number and `now = start + end + q/4 steps` (exact in doubles; the step is the float step below end for q < 0, above for q >= 0); bins (49,894 cases, "over" counted by the host's float() form): -2 steps 4515 (0 over), -1 step 4595 (0), -3/4 4428 (0), -1/2 4529 (2294: the tie goes to the even float), -1/4 4600 (4600), exactly end 4516 (4516), +1/4 4576 (4576), +1/2 4462 (4462), +3/4 4567 (4567), +1 step 4547 (4547), +2 steps 4559 (4559).
 - bot_hitreact_oracle with the new cases: 48,000,000 checks, 0 mismatches (the port was right).
 - The mutant `(now - start) >= double(end)` again: 6,894 mismatches, caught. Restored; the oracle passes.
+
+### 2. BotStateWallFlop's params constructor and OnEnter [run; port/bot/wall_flop.cpp, tests/bot/wallflop_oracle.cpp, tests/bot/wallflop_replay.cpp]
+- docs/re/enemy-react.md "Round twenty-eight: BotStateWallFlop's OnEnter" has the whole list (fields, calls with addresses and arguments, compares with constants).
+- Port: WallFlopEnter (WallFlopEnv: one virtual per engine callee) and WallFlopToLocal (0x893080, pure: ported, not stubbed) in port/bot/wall_flop.cpp; names and the Env appended to bot_react.h (a second `namespace msm2::bot` block at its end); port/bot/CMakeLists.txt's one line. WallFlopParamsInit (0x891ec0) was already in wall_flop_node.cpp.
+- Real / stub in the oracle: REAL (the exe's code): 0x891ec0 (with 0x3674cd0, 0x34d2b30), 0x892850's own code, 0x893080 (with 0x3117860), 0x32e9030, 0x32e90c0, 0x32e90b0 (the cache's anim, mover, manager), 0x69acb0 (the component's config value), 0x307b620 (the class crc: the crc of "BotStateWallFlop" asked of the exe and compared with wam::Crc32Name). STUB (logging their arguments; the same answers for both sides): 0x32e8060 (it writes the base's +0x7a and +0x80, as the real one does: the entry changes them after), 0x28a8970, 0x28ce180, 0x28b6720, 0x28f3b50, 0x28d7b40, 0x28cc150, 0x29bd7b0, 0x29ba530, 0x69cb80, 0x69cfd0, 0x69ac80, 0x29bd860, 0x29bea20, 0xfde140, 0x28ce990, 0xfdd360, 0x893ce0 (the start: NOT ported; it writes +0x60 and +0x1cc .. +0x1e8), 0x3f6500 (the class info), the component's vf9.
+- bot_wallflop_oracle (`ctest -R '^bot_wallflop_oracle$'`, 1.7 s): the constructor 0x891ec0 on 100,000 buffers of garbage (every defined byte compared: the eight constructor values the executor oracle could not see are now checked), OnEnter 0x892850 on 1,000,000 cases (state, mover and call log), 0x893080 on 1,000,000 cases of its own (all and velocity-only): 6,100,001 checks (with the crc), **0 mismatches**. Cases in the million: velocity still 130,409, forward against the horizontal normal 344,738, tags differ 528,277, wall actor 749,490 (null transform: default matrix 149,681), slot 600,277, mode 1 250,094, mode 2 187,627, no transform 119,444, flat normal 206,760 (the printed line of the run). At the thresholds: the velocity at +-1e-4 and +-1.0001e-4 / 0.99999e-4, the scale 0, -0, NaN, negative; |x| = |z| of the normal and x = z = 0; the two tag states equal in 40 percent; the count at actor +0x88 of 0, 1, random; the mode 0, 1, 2, 3, random; the wall matrix singular, tiny or with a NaN, the identity; the matrices at the exe's 0xa019980 random.
+- Not covered: a bot without the hit react component, and a null mover (the exe faults on both).
+- Mutants of wall_flop.cpp (1,000,000 cases; mismatching checks of 6,100,001), all caught:
+
+| mutant | mismatching checks |
+|---|---|
+| gravity: not made negative | 937,426 |
+| config copy: +0x64 .. +0x7c shifted (0xa0 from 0x68) | 1,000,000 |
+| flags: bit 6 from params +0x8c bit 0 | 497,243 |
+| flags: bit 4 from params +0x8c bit 1 | 497,243 |
+| flags: bit 3 and 5 not cleared | 746,962 |
+| class from params +0x28 | 1,991,518 |
+| +0x1ec from params +0x88 | 999,994 |
+| mode from params +0x84 | 1,437,020 |
+| forward: scale >= 0 | 36,507 |
+| forward: no transform gives (0, 0, 0) | 119,741 |
+| forward stored swapped (x, z, y) | 862,042 |
+| matrix: the wall actor's default matrix used for a null transform of any actor | 1,096,882 |
+| matrix: copied only 48 bytes | 749,456 |
+| velocity copy: +0x1ac from +0x1a0 dropped | 999,765 |
+| point: translation row dropped | 1,164,038 |
+| point: y row of the matrix for x | 1,295,092 |
+| normal: z component with r[2].y | 2,453,335 |
+| horizontal normal: max with |x| first dropped | 280,735 |
+| horizontal normal: > 0 becomes >= 0 | 75,429 |
+| horizontal normal: not normalized again | 719,745 |
+| horizontal normal: y written as 1 | 1,000,000 |
+| still: threshold 1e-3 | 176,301 |
+| still: >= instead of > | 15,801 |
+| still: the third component not tested | 80,133 |
+| still: a NaN counts as above | 9,494 |
+| 1f0 bit 1 not cleared | 497,785 |
+| 1c8 not cleared | 1,000,000 |
+| id: 0x7ff mask 0x3ff | 499,628 |
+| id: +0xc mask 0x7ffff | 498,084 |
+| 7a: bit 3 not set | 497,265 |
+| 7a: bit 1 kept | 497,107 |
+| to local: only the velocity with all set | 300,117 |
+| to local: all ignored (always all) | 300,117 |
+| to local: the inverse of the matrix replaced by the matrix | 1,620,027 |
+| 2 flag bit 2 not cleared after to-local | 275,086 |
+| instance flag: bit 24 of +4 | 252,753 |
+| instance: byte +0x36c ignored | 121,730 |
+| instance: the object is always inst + 0x58 | 121,439 |
+| tags: the first group 0x4548da7 | 748,406 |
+| tags: the first hash is the second's | 748,406 |
+| state compare: == instead of != | 572,420 |
+| dot: < 0 instead of <= 0 | 113,743 |
+| dot: a NaN is not against | 127,009 |
+| dot: forward x and z swapped | 102,773 |
+| dot: bit 8 instead of 4 | 343,314 |
+| apply: called without the instance too | 251,594 |
+| hit react value: default 0x4a5d0d0b | 200,692 |
+| hit react value: config +0x80 | 799,308 |
+| hit react normal: the rotated y dropped | 982,676 |
+| damager: slot +0x29c | 600,336 |
+| damage: slot +0x1c8 | 600,341 |
+| damager: the id not stored first | 399,647 |
+| target: wide when the count is 0 or more | 400,305 |
+| tag: mode 1 and 2 swapped | 437,026 |
+| tag: mode 3 too | 450,064 |
+| mover: +0x154 mask 0xfffec7ff | 498,318 |
+| mover: +0x77c bit 0x220f1 | 498,717 |
+| flags: bit 7 not cleared | 498,001 |
+| manager value from +0xd9c | 979,147 |
+| target flag 0x20 | 1,000,000 |
+| start not called | 1,000,000 |
+| wall handle +0x8c copied as 4 bytes | 999,754 |
+| point copy: +0x140 from params +0x40 | 868,474 |
+| base enter after the id is written | 1,999,986 |
+| base enter at the end | 1,999,998 |
+
+  (65 mutants; the first run had 64: "base enter after the copies" was NOT caught (0), because the base's OnEnter stub wrote nothing and its position among the copies was unobservable. The stub now writes +0x7a and +0x80 as the real one does, and the two mutants that move the call after the id and to the end are caught. All 65 caught.)
+- Constructor mutants (wall_flop_node.cpp) against the new oracle: the eight that the executor oracle could not catch ("equivalent" in section 2 above) are now caught, with the other five tried:
+
+| mutant | mismatching checks of 100,000 |
+|---|---|
+| ctor: +0x6c 9.0 | 100,000 |
+| ctor: +0x24 hash | 100,000 |
+| ctor: +0x28 high half | 100,000 |
+| ctor: +0x60 value | 100,000 |
+| ctor: +0x3c .. +0x50 value | 100,000 |
+| ctor: +0x2c = 1 | 100,000 |
+| ctor: +0x34 = 1 | 100,000 |
+| ctor: +0x38 = 1 | 100,000 |
+| ctor: +0x88 = 0 | 100,000 |
+| ctor: +0x64 4.0 | 100,000 |
+| ctor: +0x84 = 0 | 100,000 |
+| ctor: +0x78 = 2 | 100,000 |
+| ctor: +0x50 only 5 dwords (+0x3c .. +0x4c) | 100,000 |
+
+- Replay (tests/bot/wallflop_replay.cpp, takes dev/enemyreact-2 -3 -5 -6 -7 -8, `ctest -R '^bot_wallflop_replay_enemyreact-[2-8]$'`): 4 + 5 + 3 + 3 + 8 + 12 = 35 OnEnter entries, all replayed, 0 not explained; 6 of 6 tests pass. READ from the take: the params (all 0x90 bytes), the actor's transform rows (the 0x40 dumped), the mover's bytes. TAKEN from the recorded result (cannot fail): the bits of +0x7a and +0x1f1 the entry leaves, the id (+0x80, written back by the port and compared), the wall actor's matrix (the take's is the identity in all 35: a world piece; so the inverse is the identity and the replay does not test 0x893080 on a real matrix), the hit react slot's two values (a slot is there in all 35), the mover manager's +0xd98; the transform's scale is taken as 1; the clip's instance is TRIED over none / same tags / different tags (33 / 0 / 2: the two with flags bit 2 set, entries of enemyreact-3 and -7). The replay compares +0x7a, +0x80, +0x84 .. +0xcb, +0xd0, +0xec .. +0x1cb, +0x1e0, +0x1ec .. +0x1f1 with the recorded state; left out are only the bytes 0x893ce0 writes (+0x60, +0x1cc .. +0x1e8), and all 35 entries agree in everything compared, which also says that 0x893ce0 writes nothing in the compared ranges. A mutant of the dot product is caught by the replay (1 mismatch each in enemyreact-3 and -7).
+- Not done: 0x893ce0 (the start); the Update's phase functions (0x894a30, 0x894d30, 0x895380, 0x891f90, 0x893080 inside Update); hosting.
+
+### Tests on the final tree [run; tools/capped.sh, exact names, ulimit -c 0]
+Whole tree built (ninja, exit 0). `ctest -R` of bot_wallflop_oracle, bot_wallflopnode_oracle, bot_hitreact_oracle, bot_knockupnode_oracle, bot_knockupcomm_oracle, bot_knockup_oracle and the six bot_wallflop_replay_enemyreact-N: 12 of 12 pass. (bot_react_replay fails on main as before, see section 1 of round twenty-seven.)

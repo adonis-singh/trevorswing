@@ -948,3 +948,51 @@ class WallFlopNodeEnv {
 bool WallFlopNode(uint8_t* behavior, const uint8_t* slot, uint32_t hit, const uint8_t* node, WallFlopNodeEnv& env);
 
 }  // namespace msm2::bot
+
+namespace msm2::bot {
+// ---- BotStateWallFlop (0x1f8 bytes): OnEnter (vf2) 0x892850 on the params 0x891ec0 (WallFlopParamsInit) ----
+// docs/re/enemy-react.md "Round twenty-eight: BotStateWallFlop's OnEnter". The state's fields the entry reads or writes:
+inline constexpr size_t kWallFlopStateSize = 0x1f8;
+enum : size_t {
+  kWsActor = 0x18,      // ptr the bot's actor ([actor] = its transform, +8 / +0xc its id, +0x88 a count)
+  kWsCache = 0x40,      // ptr the bot's component cache (+0x50 the anim, +0x98 the mover manager, +0xe8 the hit react's holder, +0xf8 the mover)
+  kWsId = 0x80,         // u32 the actor's id (+8 & 0x7ff << 20 | +0xc & 0xfffff)
+  kWsClass = 0x84,      // u32 params +0x24: the class requested
+  kWsWallActor = 0x98,  // u32 params +0x38 (behavior +0x38c): a handle of the wall's actor
+  kWsMode = 0xc0,       // u32 params +0x88: 1 and 2 set a tag
+  kWsDamager = 0xc4,    // u32 the actor's id, or the hit react slot's +0x298
+  kWsDamage = 0xc8,     // u32 the slot's +0x1cc, else 0
+  kWsMatrix = 0xf8,     // 16 f32 the wall's transform: the identity, or the wall actor's (the default matrix 0xa019980 if it has none)
+  kWsFacing = 0x1bc,    // 3 f32 the actor's forward
+  kWsFlags = 0x1f0,     // u8 bit 0 the velocity is nearly 0, 2 the forward is against the horizontal normal, 4 and 6 params +0x8c bits 0 and 1
+};
+// 0x893080(state, all): the velocity (+0x1a4) and, with `all`, the point, normal, velocity, facing and horizontal normal through the inverse of +0xf8.
+void WallFlopToLocal(uint8_t* st, bool all);
+class WallFlopEnv {
+ public:
+  virtual ~WallFlopEnv() = default;
+  enum What : uint32_t {
+    kBaseEnter = 1,  // BotStateBase's OnEnter 0x32e8060(state, params)
+    kStart,          // 0x893ce0(state): the clip's events and the plan (not ported)
+  };
+  virtual void Note(uint32_t what, uint32_t arg) = 0;
+  virtual const uint8_t* Actor(uint32_t handle) = 0;          // 0x28a8970(state +0x98): the wall's actor; null without one
+  virtual const uint8_t* DefaultMatrix() = 0;                 // the 64 bytes at 0xa019980
+  virtual int32_t Request(uint32_t cls) = 0;                  // 0x28ce180(anim, &handle, cls, 0): the instance's handle
+  virtual uint8_t* Instance(int32_t handle) = 0;              // 0x28b6720(0xba9da60, handle): +4, +0x36c, +0x50, +0x58 are read
+  virtual void InstanceTag(const uint8_t* object, uint32_t group, uint32_t hash) = 0;  // 0x28f3b50(object, group, hash)
+  virtual uint32_t InstanceState(const uint8_t* inst) = 0;    // 0x28d7b40(inst, 0)
+  virtual void AnimApply(int32_t handle) = 0;                 // 0x28cc150(anim, handle)
+  virtual const uint8_t* HitReact() = 0;                      // [cache +0xe8] +0x1c through 0x29bd7b0, its class tested against 0xadf08f0; null without
+  virtual void HitReactSet(const uint8_t* comp, uint32_t value) = 0;                    // 0x69cb80(comp, value, 1)
+  virtual void HitReactNormal(const uint8_t* comp, const float normal[3]) = 0;           // 0x69cfd0(comp, &normal, 0)
+  virtual const uint8_t* HitReactSlot(const uint8_t* comp) = 0;                          // 0x69ac80(comp): the slot record (+0x298, +0x1cc)
+  virtual uint8_t* Target(bool wide) = 0;                     // the actor's WAMTarget (0xb2173d0): 0x29bd860(actor +0x80) when actor +0x88 > 0, else 0x29bea20(actor +0x58)
+  virtual void TargetTags(const uint8_t* target) = 0;         // 0xfde140(target, 0)
+  virtual void SetTag(uint32_t group, uint32_t value) = 0;    // 0x28ce990(anim, group, value)
+  virtual void TargetFlag(uint32_t flag) = 0;                 // 0xfdd360(actor, flag): the WAMTarget's +0x108 |= flag
+};
+// 0x892850. The params are the 0x90 bytes of WallFlopParamsInit / WallFlopNode. The pointers in the state (+0x18, +0x40) are followed as the exe does,
+// the mover, manager and the hit react component unchecked.
+void WallFlopEnter(uint8_t* st, const uint8_t* params, WallFlopEnv& env);
+}  // namespace msm2::bot
