@@ -4,6 +4,13 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
 
 ## Handoff
 
+**State on 2026-10-13 night (section (47); read this block first):** the user cut Phase 1 to a final scope (AGENTS.md "Phase 1 final
+scope"): 1 web shots from the wrist and the web's look (ACCEPTED), 2 the webbed ped's pose (ACCEPTED), 3 the air combo's height and
+end (merged; his note on the camera fixed, clip v4 in the folder, no verdict yet), 4 crash safety and a soak run (worker claude-robust,
+branch claude-robust, log docs/log/claude-robust.md: to review and merge), 5 his own play session at this machine with a PS5
+controller (docs/play.md, gta/harness/play.sh; no controller was connected when it was written, so the pad was not checked on the
+desktop). After 5 only: more finishers and takedowns. Everything else of the older lists below is cut.
+
 State on 2026-10-13 evening (sections (38) .. (42) are the afternoon; main 2c64e8e48):
 - Rule since 2026-10-13: at most two workers, both Sonnet 5.5; a fresh worker a round, briefed from its log's hand-over. A worker
   may be given GTA for a round (the lead stops its own instance and unlocks first); the lead does the live checks otherwise.
@@ -1209,3 +1216,20 @@ Main 8849557cc; PROGRESS.md has the day's list. Each round's "Lead review" is in
   lengths (they were heard; the clips were cut early); I measured the cut's offset twice before it was right (+25 ms, then -25 ms,
   and a wav that starts after the video must be delayed, not cut at 0).
 
+
+## 2026-10-13 (47): the final scope; the air combo's camera; the play session's sheet
+
+- The user's cut and its order: AGENTS.md "Phase 1 final scope (user, 2026-10-13 night)". Items 1 and 2 accepted ("Those 3 videos are
+  perfect, well done"). Item 3: his note "trevor just goes full out of view in air combo launcher jump air hits gta sound"; cause, three
+  attempts without effect and the fix in docs/log/claude-combatfix.md "The camera through the jump to a launched enemy" (a7a2d411d on
+  main; aircombo13: at most 9.7 degrees from the view's centre, was 30.8 with 27 frames outside). Clip
+  with_sound/air_combo_launcher_jump_air_hits__gta_sound_v4.mp4 replaces v3 (to the Trash).
+- Item 5, prepared [read, not run on the desktop]: gta/harness/play.sh exists since 2026-10-05 (Hyprland and the speakers since
+  2026-10-10); it builds main's HEAD and installs the plugin, the clip pack and trevorswing_fx.ytd through boot.install. It named the
+  Wayland socket wayland-0; this login's is wayland-1 (Wine draws through Xwayland :0, so it may not have mattered): it now looks the
+  socket up. TREVORSWING_PLAY_SINK names another sink for a silent check of the script. The pad reaches the plugin through GTA's own
+  control values (input.cpp readPad: the player CControl's ioValues and IS_DISABLED_CONTROL_PRESSED), so any pad GTA accepts works;
+  rumble goes out through SET_CONTROL_SHAKE. No DualSense was connected on 2026-10-13 night (/proc/bus/input/devices): its buttons,
+  triggers and rumble under Proton are not checked.
+- docs/play.md: the start, the controls by PS5 names, the hand-backs, where a hand-back is written. Its rows come from the harness's
+  own inputs for each move (combat_check.py, docs/log/claude-yankport.md "For the lead in GTA") and docs/menu.md.
