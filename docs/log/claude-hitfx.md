@@ -507,3 +507,14 @@ CollisionSource, BoomMod, the named contexts), everything of vf13, the enter, th
 
 **Edits outside my own files**: tests/host/CMakeLists.txt and tests/camera/CMakeLists.txt (a test each, combat_camera_replay's three new sessions),
 port/camera/CMakeLists.txt (one source). Scratch (data/scratch/claude-hitfx: contact sheets, the takes' scan scripts, disassembly listings) is deleted. **Nothing of this round ran in a game.**
+
+## Lead review of round ten, merged (2026-10-13 12:40)
+
+Rebased on main 209825dce, whole tree built; combat_camera_oracle (3,511,473 checks), combat_context_blender_oracle
+(1,000,000 cases, 3,700,280 checks, 0 mismatches), combat_camera_replay (Solve whole on dev/camera-1 / 2 / 3: 4060 /
+1357 / 3222 solves by the worker's count), combat_context_blender_replay, attitude_replay and hit_effects_replay
+pass. Mutants of mine in the blender's port: the spring gain's floor at -12: the oracle fails; the fade's "held" test
+made strict: the oracle fails; the replay notices neither, as the worker says of the take (the base layer at rest and
+one spring layer on FOV).
+Nothing hosted; the plugin's behaviour is unchanged. None of dev/camera-1 .. 3 has a fight's end (the worker's
+reading of each), so the switch back with the mover whole is still unrecorded.
