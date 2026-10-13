@@ -1019,7 +1019,6 @@ class WallFlopEnv {
   virtual uint64_t ContactBody(const uint8_t* comp) = 0;       // 0x354cbb0(comp, &out): the physics component [cache +0x108]'s body handle
   virtual uint8_t* ContactCreate(uint32_t owner, uint64_t body, const float pos[3], float radius, uint16_t a, uint16_t b) = 0;  // 0x2b7e610("BotStateWallFlop::UpdateWallContact", id, body, &pos, radius, 1, 0)
   virtual const uint8_t* ContactMatrix(uint64_t handle) = 0;   // 0x2b843d0(handle): the body's world matrix (64 bytes; a default body's when the handle is stale)
-  virtual const float* MoverUp(const uint8_t* mover, float buf[3]) = 0;  // the mover's vf17 [vtable +0x88](mover, buf): a direction (3 floats)
   virtual bool ContactTriangle(const uint8_t* record, float v1[3], float v2[3], float v3[3]) = 0;  // 0x2b7ace0(state +0xd8, out1, out2, out3): the contact's triangle; false when none
 };
 // 0x893ce0(state), called by OnEnter last: see port/bot/wall_flop.cpp.

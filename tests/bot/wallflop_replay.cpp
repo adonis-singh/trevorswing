@@ -133,7 +133,6 @@ struct Env final : bot::WallFlopEnv {
   uint64_t ContactBody(const uint8_t*) override { return 0; }
   uint8_t* ContactCreate(uint32_t, uint64_t, const float[3], float, uint16_t, uint16_t) override { return newContact; }
   const uint8_t* ContactMatrix(uint64_t) override { return bodyMatrix; }
-  const float* MoverUp(const uint8_t*, float buf[3]) override { buf[0] = 0.0f, buf[1] = 1.0f, buf[2] = 0.0f; return buf; }
   bool ContactTriangle(const uint8_t*, float v1[3], float v2[3], float v3[3]) override {
     std::memcpy(v1, tri, 12), std::memcpy(v2, tri, 12), std::memcpy(v3, tri, 12);
     return triOk;

@@ -11,7 +11,7 @@
 //  (the actor's clock); 0x32e9030, 0x32e90c0, 0x32e90b0 (the cache's anim, mover, manager); 0x69acb0 (the hit react component's config value); 0x307b620 (the crc).
 //  STUBS (engine services; the same answers for both sides, logging their arguments): for the Update the state's vf18 (0x32e8260), leaving a velocity of its own where the
 //  tail 0x893080 reads it, and 0x32e8dc0; for 0x891f90 the pose 0x28cba80 and the mover manager's 0x3f8060 and 0x350d2f0; for 0x895380 0x342a180, 0x35206b0, 0x351fc80,
-//  0x2b7f7d0, 0x354cbb0, 0x2b7e610, 0x2b843d0, 0x2b7ace0 and the mover's vf17 (the real 0x425ee0, 0x31297d0, 0x38a3d0, 0x3117860, 0x404400, 0x32e90c0 run); 0x32e8060, 0x28a8970, 0x28ce180, 0x28b6720, 0x28f3b50, 0x28d7b40,
+//  0x2b7f7d0, 0x354cbb0, 0x2b7e610, 0x2b843d0 and 0x2b7ace0 (the real 0x425ee0, 0x31297d0, 0x38a3d0, 0x3117860, 0x404400, 0x32e90c0 and the mover's vf17 0x350f180, MoverStandard's, over the case's mover bytes, run); 0x32e8060, 0x28a8970, 0x28ce180, 0x28b6720, 0x28f3b50, 0x28d7b40,
 //  0x28cc150, 0x29bd7b0, 0x29ba530, 0x69cb80, 0x69cfd0, 0x69ac80, 0x29bd860, 0x29bea20, 0xfde140, 0x28ce990, 0xfdd360, 0x3f6500 (the class info), the hit react
 //  component's vf9; and for the start 0x28cc1a0 (the graph's instance of a class), the state's vf26 (it writes +0x60 as the real one does), 0x3256630 / 0x3256e90
 //  (the entity config and its floats by hash), 0x28ce660 (it sets the layer time the stub of 0x28cc750 then answers), 0x28cc750, 0x28a5370, 0x28cbd60 (writes the
@@ -65,7 +65,7 @@ struct Rng {
 enum Id : uint32_t {
   kNote = 1, kActor, kRequest, kInstance, kInstTag, kInstState, kApply, kHrSet, kHrNormal, kHrSlot, kFind, kTargetTags, kSetTag, kTargetFlag,
   kClassPlaying, kRequestClass, kConfigBegin, kConfigFloat, kSetTime, kLayerTime, kDt, kRoot, kRate, kBaseMove, kClipOver, kInstanceB, kSolve, kMove,
-  kPose, kFeet, kProbe, kPaused, kMoveSet, kMoveClear, kFree, kBody, kCreate, kMatrix, kUp, kTriangle,
+  kPose, kFeet, kProbe, kPaused, kMoveSet, kMoveClear, kFree, kBody, kCreate, kMatrix, kTriangle,
 };
 using W = bot::WallFlopEnv;
 constexpr int32_t kLive = 0x1234;
@@ -94,7 +94,7 @@ struct Ctx {
   float sv[3] = {}, solveOut[3] = {};
   // The Settle's and Hold's world: the anim pose, the contact objects, the physics body's matrix, the mover's direction and the contact's triangle.
   alignas(16) uint8_t pose[0x40] = {}, contact[0x80] = {}, newContact[0x80] = {}, comp[0x20] = {}, moverVt[0x100] = {}, bodyMatrix[0x40] = {};
-  alignas(16) float up[4] = {}, tri[3][3] = {};
+  alignas(16) float tri[3][3] = {};
   uint64_t body = 0;
   bool paused = false, triOk = false;
   uint64_t seen[64] = {};  // the exe side's calls of each callee (Id)
@@ -226,7 +226,6 @@ uint8_t* b_create(int w, const char* name, uint32_t id, uint64_t body, const flo
   return c.newContact;
 }
 const uint8_t* b_matrix(int w, uint64_t handle) { return hdr(w, kMatrix), val(w, handle), c.bodyMatrix; }
-const float* b_up(int w, const uint8_t* mover) { return hdr(w, kUp), val(w, ident(mover)), c.up; }
 bool b_triangle(int w, const uint8_t* rec, float* v1, float* v2, float* v3) {
   hdr(w, kTriangle), val(w, ident(rec));
   std::memcpy(v1, c.tri[0], 12), std::memcpy(v2, c.tri[1], 12), std::memcpy(v3, c.tri[2], 12);
@@ -261,7 +260,6 @@ MSABI void s_free(const uint8_t* contact) { b_free(1, contact); }
 MSABI uint64_t* s_body(const uint8_t* comp, uint64_t* out) { return *out = b_body(1, comp), out; }
 MSABI uint8_t* s_create(const char* name, uint32_t id, uint64_t body, const float* pos, float radius, uint16_t a, uint16_t b) { return b_create(1, name, id, body, pos, radius, a, b); }
 MSABI const uint8_t* s_matrix(uint64_t handle) { return b_matrix(1, handle); }
-MSABI const float* s_up(const uint8_t* mover, float*) { return b_up(1, mover); }
 MSABI uint8_t s_triangle(const uint8_t* rec, float* v1, float* v2, float* v3) { return b_triangle(1, rec, v1, v2, v3); }
 MSABI const uint8_t* s_actor(const uint32_t* h) { return b_actor(1, *h); }
 MSABI int32_t* s_request(const uint8_t* anim, int32_t* out, uint32_t cls, uint32_t z) { return *out = b_request(1, anim == c.anim, cls, z), out; }
@@ -329,7 +327,6 @@ struct Port final : bot::WallFlopEnv {
     return b_create(0, "BotStateWallFlop::UpdateWallContact", owner, body, pos, radius, a, b);
   }
   const uint8_t* ContactMatrix(uint64_t handle) override { return b_matrix(0, handle); }
-  const float* MoverUp(const uint8_t* mover, float[3]) override { return b_up(0, mover); }
   bool ContactTriangle(const uint8_t* record, float v1[3], float v2[3], float v3[3]) override { return b_triangle(0, record, v1, v2, v3); }
   // 0x3676910's time by the value's flags (the exe's own code runs on the other side; bit 1 reads 0x34588b0's object, null here).
   float Clock(uint8_t flags) override {
@@ -410,7 +407,7 @@ int main(int argc, char** argv) {
   put<const void*>(c.stVt + 26 * 8, (const void*)&s_requestClass);  // the state's vf26 (offset 0xd0)
   put<const void*>(c.stVt + 18 * 8, (const void*)&s_baseMove);      // vf18 (offset 0x90)
   put<const void*>(c.stVt + 21 * 8, (const void*)&s_move);          // vf21 (offset 0xa8)
-  put<const void*>(c.moverVt + 17 * 8, (const void*)&s_up);         // the mover's vf17 (offset 0x88)
+  put<const void*>(c.moverVt + 17 * 8, o.fn<const void*>(0x350f180));  // the mover's vf17 (offset 0x88): MoverStandard's, the real leaf, over the case's mover bytes
   put<uint64_t>(o.fn<uint8_t*>(0xc21d330), 0);                      // 0x34588b0's object: none (a clock of flag bit 1 is 0)
   put<const void*>(c.vt + 9 * 8, (const void*)&v_classInfo);
   put<const void*>(c.hitReact, c.vt);
@@ -666,12 +663,13 @@ int main(int argc, char** argv) {
     Matrix(r, c.bodyMatrix);
     if (r.chance(10)) std::memset(c.bodyMatrix, 0, 64), put<float>(c.bodyMatrix + 0, 1.0f), put<float>(c.bodyMatrix + 20, 1.0f), put<float>(c.bodyMatrix + 40, 1.0f), put<float>(c.bodyMatrix + 60, 1.0f);
     {
+      // The mover's published surface normal (+0x2f8, what MoverStandard's vf17 copies).
       float u[3] = {r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)};
       const float len = std::sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
       for (float& f : u) f /= len;
       if (r.chance(15)) u[0] = 0.0f, u[1] = 1.0f, u[2] = 0.0f;
       if (r.chance(8)) for (float& f : u) f = r.any(-1.0f, 1.0f);
-      std::memcpy(c.up, u, 12);
+      std::memcpy(c.m.mover + 0x2f8, u, 12);
     }
     for (auto& v : c.tri) for (float& f : v) f = r.any(-3.0f, 3.0f);
     c.triOk = r.chance(75);
@@ -684,7 +682,7 @@ int main(int argc, char** argv) {
       for (int j = 0; j < 3; ++j) put<float>(t + 0xec + 4 * j, p0[j]);
       put<const void*>(c.actor, c.xf);
       for (size_t off : {0x30, 0x34, 0x38}) put<float>(c.xf + off, zero ? 0.0f : p0[(off - 0x30) / 4] + r.range(-0.3f, 0.3f));
-      c.up[0] = 0.0f, c.up[1] = 1.0f, c.up[2] = 0.0f;
+      put<float>(c.m.mover + 0x2f8, 0.0f), put<float>(c.m.mover + 0x2fc, 1.0f), put<float>(c.m.mover + 0x300, 0.0f);
       const float off = zero ? 0.0f : (r.chance(50) ? 1.0f : -1.0f) * around(0.07f);
       for (auto& v : c.tri) v[0] = p0[0] + off, v[1] = p0[1], v[2] = p0[2];
       if (zero) c.paused = false, put<const void*>(c.cache + 0x108, c.comp);
@@ -896,10 +894,10 @@ int main(int argc, char** argv) {
   {
     std::fprintf(stderr, "the Settle (%d cases, and every Update): pose %llu, feet blend %llu, probe %llu, lift above 0 %llu\n", n, (unsigned long long)c.seen[kPose], (unsigned long long)c.seen[kFeet],
                  (unsigned long long)c.seen[kProbe], (unsigned long long)settleCases);
-    std::fprintf(stderr, "the Hold (%d cases, and the Updates of phase 1): paused %llu, move data set %llu / cleared %llu, contact freed %llu / made %llu (body %llu), matrix %llu, up %llu, "
+    std::fprintf(stderr, "the Hold (%d cases, and the Updates of phase 1): paused %llu, move data set %llu / cleared %llu, contact freed %llu / made %llu (body %llu), matrix %llu, "
                  "triangle %llu; bit 0x80 set %llu, contact given up (+0x1dc = -1) %llu, velocity still %llu\n", n, (unsigned long long)c.seen[kPaused], (unsigned long long)c.seen[kMoveSet],
                  (unsigned long long)c.seen[kMoveClear], (unsigned long long)c.seen[kFree], (unsigned long long)c.seen[kCreate], (unsigned long long)c.seen[kBody],
-                 (unsigned long long)c.seen[kMatrix], (unsigned long long)c.seen[kUp], (unsigned long long)c.seen[kTriangle], (unsigned long long)holdFlags80,
+                 (unsigned long long)c.seen[kMatrix], (unsigned long long)c.seen[kTriangle], (unsigned long long)holdFlags80,
                  (unsigned long long)holdEnded, (unsigned long long)holdStill);
   }
   std::fprintf(stderr, "the phase 0 (%d cases): velocity still %llu, facing against the normal %llu\n", n, (unsigned long long)carryStill, (unsigned long long)carryAgainst);
