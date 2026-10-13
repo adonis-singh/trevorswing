@@ -54,6 +54,13 @@ namespace {
 // The stand-in's range (the WAM's ped radius, Ported kWamPedRadius) and the cosine of its half angle around the camera's forward.
 
 constexpr uint32_t kTargetWebbedEvent = 0x83b14904;  // TargetWebbedEvent (enm_aud_shared: WPN_Web_FullyWebbed)
+// The shot's own sounds (docs/log/claude-audio-combat.md round nine; the shot actor's Conduit, dev/rbaudio-1): ProjectileFlyingStartEvent at the shot's creation
+// (WPN_gdgt_webShooter_bullet_shoot), HeroGadgetVibrationEvent on the hero a frame later (HAP_Hero_WPN_Web_Shoot_Switch, the hand's pan switch), and at the hit's
+// delivery (the frame after the hit, with the damage event) WebShooterSplashZoneEvent on the third hit in a row at one enemy (Splash, Burst) then
+// WebProjectileHitEvent (WPN_gdgt_webShooter_bullet_impact with the surface's Material; kNone on an enemy).
+constexpr uint32_t kProjectileFlyingStartEvent = 0x80f6a3ca, kHeroGadgetVibrationEvent = 0x2c44349e, kWebProjectileHitEvent = 0x1690ac31, kWebShooterSplashZoneEvent = 0x796ffa85;
+constexpr uint32_t kFireTypeWebShooter = 3;  // enum 0x9f5570f1 (kWebShooter)
+constexpr int kSplashHits = 3;               // WebShooterSplashZonePerk::RegisterHit 0x159f8a0 raises its event on the third consecutive hit at one target (docs/re/web-shooter.md)
 constexpr uint32_t kStationaryTypeId = 0x9e52a28e;  // u32 global 0xb25242c, as dev/webshot-3's requests have it
 constexpr uint32_t kCombatLocation = 0x3b8958d4;    // the graph tag 0xfbb0a0 sets
 constexpr uint32_t kWeaponHandle = 1;               // the host's one weapon (the web shooter) and its object
@@ -161,7 +168,7 @@ struct WebEvent {
 struct Shot {
     alignas(8) uint8_t motion[sizeof(sh::HomingMotion)]{};
     Vec3 pos{}, from{}, origin{};
-    uint32_t id = 0;      // the number the renderer knows it by (webshot.h)
+    uint32_t id = 0;      // the number the renderer knows it by (webshot.h); also its sound object (ActorEvent::shot)
     int target = 0;       // the ped it homes on (0: none)
     bool created = true;  // on its creation frame: steered (vf53), not moved (MSM2's first homing_update 0x3625d60 is the frame after: dev/webshot-5 4108 -> 4109)
     float travelled = 0;  // metres
@@ -176,6 +183,18 @@ struct HostWebShooter::Impl {
     std::map<int, HostWebShooter::WallStick> pendingSticks;  // requested; the blanket's record follows when the wall state creates its web patch
     std::vector<int> webbedOpen;                        // HostWebShooter::takeWebbedOpen
     std::vector<HostWebShooter::WebHit> webHits;        // HostWebShooter::takeWebHits
+    // The shots' sounds (the shot's sound object is its id, Shot::id): the hand's vibration due a frame after the shot, the hits whose sounds go with the next frame's events, the splash perk's
+    // consecutive hits (the target and the count).
+    int vibrationDue = 0;
+    bool vibrationLeft = false;
+    struct HitSound {
+        uint32_t shot;
+        Vec3 at;
+        int material;  // the Material enum (the surface's; 0 kNone on an enemy)
+        int ped;       // the enemy struck, 0: the map
+    };
+    std::vector<HitSound> hitSounds;
+    int splashPed = 0, splashHits = 0;
     wp::WebShooterConfig cfg;
     wp::WeaponManager mgr{};
     st::WeaponTmWords tmWords{};
@@ -1053,6 +1072,35 @@ struct HostWebShooter::Impl {
         ammo -= 1.0f;
         lastShot = f->now;
         f->hooks->weaponFired();  // WeaponBase vf95 posts the WeaponFiredEvent
+        sendShotEvent(s.id, kProjectileFlyingStartEvent, s.pos.x, s.pos.y, s.pos.z)[0x15b] = 1;  // SourceIsHero
+        vibrationDue = 1;
+        vibrationLeft = stateHand == 1;
+    }
+
+    // The sounds that go a frame after their cause (dev/rbaudio-1): the fire's vibration after the shot, and the hit's after the hit (the frame the damage event reaches
+    // the target's tracker: on the third shot the same frame as the webbed effect's TargetWebbedEvent, after Splash and the impact).
+    void dueSounds() {
+        if (vibrationDue > 0 && --vibrationDue == 0) {
+            uint8_t* e = sendActorEvent(kHeroGadgetVibrationEvent);
+            const uint32_t type = kFireTypeWebShooter;
+            std::memcpy(e + 0x13c, &type, 4);
+            e[vibrationLeft ? 0x145 : 0x144] = 1;  // FiredFromLeftHand / FiredFromRightHand
+        }
+        for (const HitSound& h : hitSounds) {
+            if (h.ped) {
+                splashHits = h.ped == splashPed ? splashHits + 1 : 1;
+                splashPed = h.ped;
+                if (splashHits == kSplashHits) {
+                    sendShotEvent(h.shot, kWebShooterSplashZoneEvent, h.at.x, h.at.y, h.at.z);
+                    splashHits = 0;
+                }
+            }
+            uint8_t* e = sendShotEvent(h.shot, kWebProjectileHitEvent, h.at.x, h.at.y, h.at.z);
+            const uint32_t material = uint32_t(h.material);
+            std::memcpy(e + 0x230, &material, 4);
+            e[0x251] = 1;  // SourceIsHero
+        }
+        hitSounds.clear();
     }
 
     // ---- HeroStateAirFire's weapon side
@@ -1670,6 +1718,9 @@ void HostWebShooter::reset() {
     m.chargeUntil = -1;
     m.ammo = m.cfg.maxAmmo;
     m.lastShot = -1e9;
+    m.vibrationDue = 0;
+    m.hitSounds.clear();
+    m.splashPed = m.splashHits = 0;
     m.shots.clear();
     m.flying.clear();
     m.targets.clear();
@@ -1815,6 +1866,7 @@ void HostWebShooter::shots(const WebShooterFrame& f) {
     Impl& m = *m_;
     m.cur = f;
     const Impl::Use use(m, f);
+    m.dueSounds();
     // The weapon states' frame comes after the hero's transitions (dev/webshot-5: a frame's hero state changes, then the triggers' read, then the weapon state's):
     // the poll and the Firing request, then the Firing state's shot.
     m.pollFrame();
@@ -1848,7 +1900,7 @@ void HostWebShooter::shots(const WebShooterFrame& f) {
         s.m().flightTime += f.worldDt;
         RayHit hit;
         bool done = false;
-        int struck = 0;
+        int struck = 0, material = 0;
         Vec3 at = to;
         if (const WorldPed* p = s.target ? m.ped(s.target) : nullptr) {
             // the target's body: a capsule of the shot's impact radius around its spine
@@ -1867,12 +1919,15 @@ void HostWebShooter::shots(const WebShooterFrame& f) {
         } else if (f.world->ray(s.from, to, hit)) {
             done = true;
             at = hit.pos;
+            material = hit.material;
             if (hit.entity && !hit.vehicle && m.ped(hit.entity)) struck = hit.entity;
         }
         s.travelled += length(at - s.from);
         s.pos = at;
         const bool last = done || s.travelled > c.range || s.m().flightTime > c.flightTime;
         m.flying.push_back({s.from, s.pos, s.id, s.origin, normalized(v), last, struck});
+        moveShotSound(s.id, at.x, at.y, at.z);
+        if (done) m.hitSounds.push_back({s.id, at, struck ? 0 : material, struck});
         if (struck) m.hitPed(struck, s.status, normalized(v), at);
         if (last) {
             m.shots.erase(m.shots.begin() + long(i));

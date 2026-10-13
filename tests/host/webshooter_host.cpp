@@ -23,6 +23,51 @@ Script Taps(int count, int gap) {
     return sc;
 }
 
+
+// The shots' own sounds against dev/rbaudio-1 (RB x 3 at an enemy 15.5 m away, plan rb*3; frames 3384 / 3400 / 3417 the shots, 3385 / 3401 / 3418 the hero's vibration, 3401 / 3417 / 3434 the hits):
+//   the shot's creation: WPN_gdgt_webShooter_bullet_shoot (the shot actor's ProjectileFlyingStartEvent) on the shot's own object, the frame the shot leaves;
+//   one frame later HAP_Hero_WPN_Web_Shoot_Switch on the hero with HAPTICSWEBSHOTHANDPAN_RIGHT / _LEFT / _RIGHT (the hands take turns, the first the right);
+//   the hit, a frame after the shot reaches the enemy: WPN_gdgt_webShooter_bullet_impact on the same object, and on the third hit in a row at one enemy first
+//   Wpn_Gdgt_Web_Shooter_Splash and _Burst (WebShooterSplashZoneEvent) and after the impact WPN_Web_FullyWebbed on the enemy (the same frame as the webbed effect).
+int PostIndex(const AudioTrace& a, const char* name, const std::string& who) {
+    for (size_t i = 0; i < a.posts.size(); ++i)
+        if (a.posts[i].id == WwiseId(name) && a.posts[i].who == who) return int(i);
+    return -1;
+}
+int PostsAt(const AudioTrace& a, const char* name, const std::string& who, int frame) {
+    int n = 0;
+    for (const AudioTrace::Post& p : a.posts) n += p.id == WwiseId(name) && p.who == who && p.frame == frame;
+    return n;
+}
+void ShotSounds(const AudioTrace& a, const Result& r, int webbedAt, const std::string& name) {
+    const char *shoot = "WPN_gdgt_webShooter_bullet_shoot", *impact = "WPN_gdgt_webShooter_bullet_impact", *vibration = "HAP_Hero_WPN_Web_Shoot_Switch";
+    const char *splash = "Wpn_Gdgt_Web_Shooter_Splash", *burst = "Wpn_Gdgt_Web_Shooter_Burst";
+    Check(r.shotFrames.size() >= 3, name + ": three shots to read the sounds of");
+    if (r.shotFrames.size() < 3) return;
+    int flight[3] = {0, 0, 0};
+    const uint32_t hands[3] = {WwiseId("HAPTICSWEBSHOTHANDPAN_RIGHT"), WwiseId("HAPTICSWEBSHOTHANDPAN_LEFT"), WwiseId("HAPTICSWEBSHOTHANDPAN_RIGHT")};
+    for (int n = 0; n < 3; ++n) {
+        const std::string obj = "shot " + std::to_string(n + 1), tap = name + ", shot " + std::to_string(n + 1);
+        const int at = r.shotFrames[n];
+        Check(a.count(shoot, obj) == 1 && a.first(shoot, obj) == at, tap + ": WPN_gdgt_webShooter_bullet_shoot on its own object on the frame it leaves (" + std::to_string(a.first(shoot, obj)) + " against " + std::to_string(at) + ")");
+        Check(PostsAt(a, vibration, "hero", at + 1) == 1 && a.count(vibration, "hero") >= n + 1, tap + ": HAP_Hero_WPN_Web_Shoot_Switch on the hero one frame after the shot (the take: 3384 -> 3385)");
+        int pan = 0;
+        for (const AudioTrace::Switch& sw : a.switches)
+            if (sw.frame == at + 1 && sw.group == WwiseId("HAPTICSWEBSHOTHANDPAN")) pan = int(sw.value);
+        Check(uint32_t(pan) == hands[n], tap + ": the hand's pan switch is the take's (right, left, right)");
+        const int hit = a.first(impact, obj);
+        flight[n] = hit - at;
+        Check(a.count(impact, obj) == 1 && hit > at, tap + ": WPN_gdgt_webShooter_bullet_impact on the same object once, at the hit (" + std::to_string(hit) + ")");
+    }
+    Check(flight[0] == flight[1] && flight[1] == flight[2], name + ": the three shots fly the same frames to the enemy (" + std::to_string(flight[0]) + " " + std::to_string(flight[1]) + " " + std::to_string(flight[2]) + "; the take: 17 17 17)");
+    Check(a.first(impact, "shot 3") == webbedAt, name + ": the third hit's impact is on the frame the webbed effect starts (" + std::to_string(a.first(impact, "shot 3")) + " against " + std::to_string(webbedAt) + "; the take: 3434 both)");
+    Check(a.count(splash, "shot 3") == 1 && a.count(burst, "shot 3") == 1 && a.first(splash, "shot 3") == webbedAt && a.first(burst, "shot 3") == webbedAt,
+          name + ": the splash perk's Splash and Burst sound on the third hit's object on that frame");
+    Check(a.count(splash, "shot 1") + a.count(splash, "shot 2") + a.count(burst, "shot 1") + a.count(burst, "shot 2") == 0, name + ": none on the first two hits");
+    const int i0 = PostIndex(a, splash, "shot 3"), i1 = PostIndex(a, burst, "shot 3"), i2 = PostIndex(a, impact, "shot 3"), i3 = PostIndex(a, "WPN_Web_FullyWebbed", "ped 7");
+    Check(i0 >= 0 && i0 < i1 && i1 < i2 && i2 < i3, name + ": in the take's order: Splash, Burst, impact, then the enemy's WPN_Web_FullyWebbed");
+}
+
 void Show(const char* what, const Result& r, const PedWorld& w) {
     std::printf("      %s: %s; shots %d", what, r.sequence().c_str(), r.shots);
     for (const auto& [id, p] : w.ped)
@@ -64,6 +109,7 @@ int main(int argc, char** argv) {
               name + ": the ped's WPN_Web_FullyWebbed sounds once, on the frame the webbed effect starts (" + std::to_string(audio.first("WPN_Web_FullyWebbed", "ped 7")) + " against " +
                   std::to_string(w.ped[7].takenAt) + ")");
         Check(audio.count("Stop_OBJ_Yanked_Flewby", "ped 7") == 0, name + ": no wall stick, no BotWallStuckEvent sound");
+        if (oneHit) ShotSounds(audio, r, w.ped[7].takenAt, name);
         Show(("RB x 4 at a ped 6 m ahead, " + name).c_str(), r, w);
         const PedWorld::Ped& p = w.ped[7];
         Check(!r.threw, name + ": no exception");
@@ -194,13 +240,13 @@ int main(int argc, char** argv) {
         audio.print("wall behind");
         Check(audio.count("WPN_Web_FullyWebbed", "ped 7") == 1 && audio.first("WPN_Web_FullyWebbed", "ped 7") == w.ped[7].takenAt, "wall behind: WPN_Web_FullyWebbed on the frame the webbed effect starts");
         // BotStateWallStuck's OnEnter 0x896610 posts BotWallStuckEvent: enm_aud_shared answers Stop_OBJ_Yanked_Flewby (dev/camera-10 and the stealth kills: the same stop
-        // after a yanked or thrown bot's landing). It comes on the frame of the stick, and the blanket over the pinned ped (WebBlanketActivateEvent / SpawnedEvent: Play_WPN_Web_FullWrap,
-        // WPN_gdgt_webShooter_bullet_impact) after it.
+        // after a yanked or thrown bot's landing). It comes on the frame of the stick; dev/rbaudio-1's stick (5520 -> 5523 and 5534) has no Play_WPN_Web_FullWrap and no
+        // WPN_gdgt_webShooter_bullet_impact on the enemy: the blanket over the pinned ped makes no sound of its own.
         Check(audio.count("Stop_OBJ_Yanked_Flewby", "ped 7") == 1 && audio.first("Stop_OBJ_Yanked_Flewby", "ped 7") == w.ped[7].hitAt, "wall behind: Stop_OBJ_Yanked_Flewby sounds once on the frame of the stick (" +
               std::to_string(audio.first("Stop_OBJ_Yanked_Flewby", "ped 7")) + " against " + std::to_string(w.ped[7].hitAt) + ")");
-        const int blanket = audio.first("WPN_gdgt_webShooter_bullet_impact", "ped 7");
-        Check(blanket > w.ped[7].hitAt && blanket <= w.ped[7].hitAt + 10 && audio.count("Play_WPN_Web_FullWrap", "ped 7") >= 3, "wall behind: the blanket over the pinned ped sounds after the stick (" +
-              std::to_string(blanket) + "; " + std::to_string(audio.count("Play_WPN_Web_FullWrap", "ped 7")) + " Play_WPN_Web_FullWrap with the react clip's own)");
+        Check(audio.count("WPN_gdgt_webShooter_bullet_impact", "ped 7") == 0 && audio.count("Play_WPN_Web_FullWrap", "ped 7") <= 1,
+              "wall behind: no blanket sound over the pinned ped (the impact " + std::to_string(audio.count("WPN_gdgt_webShooter_bullet_impact", "ped 7")) + " times, Play_WPN_Web_FullWrap " +
+                  std::to_string(audio.count("Play_WPN_Web_FullWrap", "ped 7")) + " times, the react clip's own at most once; the take: none)");
         const PedWorld::Ped& p = w.ped[7];
         Check(!r.threw, "wall behind: no exception");
         Check(p.webImpacts == 3, "wall behind: three shots reach the ped (the third fills the tracker; the fourth has no live target)");
@@ -286,8 +332,19 @@ int main(int argc, char** argv) {
         PedWorld w;
         w.ped[7].m = PedAt(0, 6);
         w.walls = {{{-3, 0, 3.0f}, {3, 2.5f, 3.2f}}};
-        const Result r = Run(argv, w, taps);
+        AudioTrace audio(argv[3]);
+        Script sc = taps;
+        sc.audio = &audio;
+        const Result r = Run(argv, w, sc);
         Show("RB x 4 at a ped behind a 2.5 m wall", r, w);
+        audio.print("behind cover");
+        // The shots that hit the map sound their impact too (dev/rbaudio-1 5004 -> 5007: shoot, impact on the shot's object 1 m away), with no splash perk (it counts hits on an enemy).
+        int impacts = 0, splashes = 0;
+        for (int n = 1; n <= 4; ++n) {
+            impacts += audio.count("WPN_gdgt_webShooter_bullet_impact", "shot " + std::to_string(n)) == 1 && audio.first("WPN_gdgt_webShooter_bullet_impact", "shot " + std::to_string(n)) > audio.first("WPN_gdgt_webShooter_bullet_shoot", "shot " + std::to_string(n));
+            splashes += audio.count("Wpn_Gdgt_Web_Shooter_Splash", "shot " + std::to_string(n));
+        }
+        Check(impacts == 4 && splashes == 0, "behind cover: each of the four shots sounds its impact on the wall once after its shot, and no splash (" + std::to_string(impacts) + " impacts, " + std::to_string(splashes) + " splashes)");
         const PedWorld::Ped& p = w.ped[7];
         Check(!r.threw, "behind cover: no exception");
         Check(p.webImpacts == 0 && p.webbedCalls == 0 && p.hits == 0 && !p.taken, "behind cover: the ped is not picked and not webbed");

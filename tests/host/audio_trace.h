@@ -32,10 +32,16 @@ public:
         uint32_t id;
     };
     std::vector<Post> posts;
+    struct Switch {
+        int frame;
+        uint32_t group, value;  // a hero Conduit's kWWise switch response (not a post)
+    };
+    std::vector<Switch> switches;
 
     explicit AudioTrace(const std::string& install) : archives_(install) {
         hero_ = HeroConduits(archives_, [] { return std::string("kConcrete"); });
         enemy_ = EnemyConduits(archives_);
+        shot_ = ShotConduits(archives_);
         const std::vector<uint8_t> lookup = archives_.Extract("sound\\banks\\events.wwiselookup");
         std::string run;
         for (size_t i = 0; i <= lookup.size(); ++i) {
@@ -56,10 +62,13 @@ public:
             for (const auto& e : *heroEvents) clip(f, *e.ev);
         for (const ActorEvent& a : takeActorEvents()) {
             std::vector<ConduitResponse> rs;
-            hero_->respond(DecodeActorEvent(a.hash, a.payload.data()), now_, rs);
-            for (const ConduitResponse& r : rs)
-                if (r.type == ConduitResponse::Type::Sound && r.id) add(f, a.positioned ? "proxy" : "hero", "event", r.id);
+            (a.shot ? shot_ : hero_)->respond(DecodeActorEvent(a.hash, a.payload.data()), now_, rs);
+            for (const ConduitResponse& r : rs) {
+                if (r.type == ConduitResponse::Type::Switch) switches.push_back({f, r.group, r.id});
+                if (r.type == ConduitResponse::Type::Sound && r.id) add(f, a.shot ? "shot " + std::to_string(a.shot) : a.positioned ? "proxy" : "hero", "event", r.id);
+            }
         }
+        takeShotMoves();
         for (const ImpactSound& s : takeImpactSounds()) {
             const std::string who = "ped " + std::to_string(s.victim);
             ConduitEvent e;
@@ -127,7 +136,7 @@ private:
     }
 
     msm2::assets::Archives archives_;
-    std::unique_ptr<Conduits> hero_, enemy_;
+    std::unique_ptr<Conduits> hero_, enemy_, shot_;
     std::map<uint32_t, std::string> names_;
     double now_ = 10.0;
 };
