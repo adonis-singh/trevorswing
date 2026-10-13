@@ -96,3 +96,72 @@ Cherry-picked on main e659317c4 in data/worktrees/claude-phase1; whole tree buil
 - Take dev/selection-1 (camera-5's plan with combat_selection.spec) recorded by the lead for 0x105ba80's replay.
 - Next (fresh worker): the mover's constructor defaults and the enter 0x990180 (ccm_enter has the image before and after in every
   take), the two request functions (0x105eb60 / 0x105f0e0: the blend times), then the host object behind a switch.
+
+## Round two (2026-10-13): the mover's start ported; a first host behind a switch that is off
+
+**Asked**: (1) 0x105ba80's replay on dev/selection-1 and the selection's searched inputs read; (2) the mover's constructor defaults, its enter 0x990180
+and the reset 0x9906a0, with oracle, mutants and replay; (3) the two request functions as ports; (4) the host object behind a switch, with an offline
+host test and a ctl command. If not all fit: 2, then 4 with the request's times as read constants, then 3, then 1.
+
+**Said plainly: 2 and 4 are done, 3 and 1 are not started.** The host exists and passes its offline test; **nothing of it ran in a game**. The enter's
+replay does not run the enter from the image before to the image after (no take has its inputs); what it checks is listed below.
+
+**Done** (the findings with every number: docs/re/combat-camera.md 7d, 7e, 7f)
+1. **The mover's start** [run]: port/camera/combat_enter.cpp, msm2/combat_enter.h: `Construct` (0x991a30), `Init` (vf0 0x98f8c0's plain words), `Enter`
+   (vf12 0x990180 up to its jump into FollowCameraMover's vf12, which is FollowCameraMover_Activate, ported before), `FrameStart` (vf10 0x9906a0), and
+   the components' small enters (`BlenderEnter` 0x9cac70, `FramerEnter` 0x9d7160, `PreRotateEnter` 0x9d8e70).
+   - Read from the listing, and different from the notes before [read, then run]: the constructor is 0x991a30 (taken for a message handler); the
+     defaults are the init vf0's; **vf10 0x9906a0 is not a reset but the frame start of every frame, and it is what copies the blended BoomMod's
+     offsets into +0x1058 .. +0x1064**; the enter has no stack flag: its gate is the camera's weight in the camera system (a camera that still has a
+     weight is entered without a snap); it calls 0x9a7530 on +0xff0 too (a `ret`); its pitch clamp holds only while the stick has been idle longer than
+     PostStickInput.NoTurnUnlessHighPriorityResponse; the snapped solve of an enter's frame is FollowCameraMover's activation calling the mover's vf22
+     and vf23, not the enter's own code.
+   - Oracle tests/camera/combat_enter_oracle.cpp: **1,000,000 cases (62,500 the constructor, 62,500 the init, 125,000 the frame start, 750,000 the
+     enter), 5,000,000 checks, 0 mismatches** [run]. One mismatch class on the first 1,000,000 (ten cases: a NaN boom offset and a NaN distance of
+     different payloads; the sum's operand order): fixed in the port. What runs as the exe's code and what is a stub is in the test's header and in 7d;
+     **the steps that are ports of their own are stubs there** (logged with a sum of the mover and the blender at the call): the oracle checks the
+     enter's own words, its order and its arguments, not those steps again.
+   - **76 mutants in the port's code** [run; each a build and the oracle at 1,000,000]: **75 caught, 1 at 0** (enter-max-edge: equal numbers, the same
+     pitch but for a zero's sign). Seven were at 0 on their first run: that one, one equivalent form (replaced by one that is not), and five the oracle
+     could not see (the snap byte set before a stub that clears it, two writes moved across a stubbed call, the stick scale's upper word on a
+     constructed image, the pre-rotate's state value with no other flag bit); the oracle got the sums, a randomized init image and random flag bits
+     for them, and they are caught now. The table is in 7d.
+   - Replay tests/host/combat_enter_replay.cpp [run]: **36 enters of nine takes, 0 mismatches of its checks**: the built mover (Construct + Init, with
+     the pointers, handles, frame matrix and place read from the take's image) against the image before each take's first enter: 2246 of 2246 bytes on
+     three takes, 2235 on six (the last target and its clock are already set there); the words the enter leaves; the frame matrix as the angles'
+     rotation within 2e-6 (bit for bit on 10: the exe reads it back from the actor's transform); no byte outside the write set.
+2. **The host object** [run offline]: gta/plugin/src/msm2host/combat_camera_host.h (`HostCombatCamera`, `CombatMoverInputs`), the switch
+   `msm2host::g_combatCamera` (off) and the ctl command `combat_camera [0|1]`. What it does each frame, every STAND-IN and every **[ours]** answer: 7e.
+   After the lead's note it runs on round sixteen's ports (`FillSources`, the rules with `ShapeFacts`: the shape test and the close mode by the port,
+   PivotHeightLimiting from the loader).
+   - **Different from the brief, with the reason**: (a) the switch is a global like g_focusFull, not `Traversal::setCombatCamera`: Host::restart makes
+     a new traversal, so a per-traversal switch needs a method on Host (host.h is not on my list) and the ctl's own pattern is a global; (b) the host is
+     header only (a new .cpp would have to be listed in engine/CMakeLists.txt and three test lists); (c) host.cpp is not touched.
+   - Host test tests/host/combat_camera_host.cpp [run]: 11 checks pass (7e has the numbers). **Host mutants** [run; each a build of the traversal and
+     the test]: 16: 9 caught, **7 not seen by the test** (the blender frozen after the enter, the enter's snap left out, the blend's type, a fall ignored, and three that empty the source list: with two peds the default rule gives 5 m with or without them). 7e says what a script would need to see them.
+   - A first run showed the combat camera frozen behind the hero: the mover's config pointer was 0 and the solve returns at once without one. It is
+     the address of the host's config now (the mover's functions only test it).
+   - The plugin: ported.cpp passes the mingw compiler's syntax check with the last headcheck's flags [run]; the plugin itself is not built here.
+
+**Edits outside my own files** (all named in the brief): gta/plugin/src/msm2host/traversal.h (g_combatCamera, Output::combatCamera: 4 lines),
+gta/plugin/src/main.cpp (the ctl command: 5 lines after `focus_full`), gta/plugin/src/msm2host/ported.cpp (the include; the constructor's
+make_unique; `combatCam_->reset()` at the traversal's enter; in cameraFrame the two angles before the follow camera's frame, four lines round
+`camera_.systemUpdate` and `lensFov` in the two lines that read the view's lens; the new method combatCameraFrame with the stand-ins; three members;
+Output::combatCamera's line: nothing in step's melee or impact lines), port/camera/CMakeLists.txt, tests/camera/CMakeLists.txt,
+tests/host/CMakeLists.txt (appended; combat_selection_replay's include path got volumes/runtime because combat_camera_host.h now includes traversal.h).
+
+**Not done**: 0x105ba80's replay on dev/selection-1 and the selection's searched inputs read (step 1: not started; the take is untouched); the two
+request functions as ports (step 3: their blend times are constants in the host, read in the listing, no oracle); an enter replayed whole; the
+blender's constructor; FollowCameraMover's init and frame on the combat mover; the camera actor's five components; the main target's place 0x9952d0;
+the puts from moves (no move's own camera context in the host); nothing live.
+
+**Ours / inferred**: every [ours] of 7e. Inferred: the node's vf20 is its rotation (FrameStart turns +0x106c by it; its reader is not read); the
+blend node's ease words as HostCamera::push has them; that a zeroed blender with +0x7c set starts as the exe's (the host's blended context after the
+enter is the install's Ground context: lens 50.5 deg vertical, 5 m: plausible, not compared with a take).
+
+**Take asked for** (not blocking): for an enter replayed whole, ccm_enter needs the request and the camera left: I did not add hooks this round (7f
+names the dumps); dev/selection-1 is still unused.
+
+**Tests run on the final tree** [run]: combat_enter_oracle, combat_enter_replay, combat_camera_host, combat_selection_oracle, combat_selection_replay, and round sixteen's and the follow camera's that the host leans on: combat_camera_oracle, combat_camera_rules_oracle, combat_camera_sources_oracle, combat_camera_replay, combat_context_blender_replay, camera_activate_oracle, camera_blend_oracle; and two host tests through ported.cpp with the switch off: webthrow_host, webwhip_host: 14 of 14 pass.
+Scratch (data/scratch/claude-camhost) is deleted.
+

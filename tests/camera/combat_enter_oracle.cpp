@@ -465,7 +465,7 @@ int main(int argc, char** argv) {
       if (r.chance(3)) g_w.pitchMax = r.f(90.0f);
       put<uint8_t*>(g_autoRotate, 0x58, r.chance(90) ? g_exe.autoObj : nullptr);
       put<double>(g_exe.pre, 0x60, marks ? g_now - 0.100000001490116 + double(r.next() % 3) * 1e-12 - 1e-12 : g_now - double(r.uni(0.0f, 0.3f)));
-      g_exe.pre[0x56] &= 1;  // the state value's clock: the game clock
+      g_exe.pre[0x56] &= 0xf1;  // the state value's clock: the game clock (no bit 1, 2 or 3); the other bits are kept
       Same(g_exe, g_port);
       oEnter(g_exe.mover, in.from ? g_from : nullptr, in.request ? g_request : nullptr);
       PortEnterWorld world;
