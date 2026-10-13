@@ -1208,3 +1208,18 @@ takeWebbedOpen keep their records; only the wall record's frame moved.
 3. Item 3: 0x4a84d0 and 0x62d5d0: not started. The window's countdown is still webshooter.cpp's kWallCheckAfter / kWallWindowFrom.
 4. The graph's warp query 0x28c7f70 (the ease of the carry), the mover's move 0x32e8710 / 0x3514690.
 
+
+## Lead review of round fourteen, merged with claude-weblines nine (2026-10-13 08:50)
+
+Rebased on main 7f64ed5c5 (enemy.cpp: the Bot keeps `flung` of claude-yankport sixteen beside the new `wall`; pinTo /
+pinning are gone), stacked with claude-weblines nine in the lead's tree, whole tree built; 24 + 19 tests pass
+(botstate_wall_request_oracle, enemy_host 42 checks, webshooter_host 46, the other wall oracles, the host tests).
+A mutant of mine in the builder (the feature's joint test made > 0, the +0x68 component's flag written as 4):
+botstate_wall_request_oracle fails.
+Live (GTA booted 08:35, the stacked build), no fatal: s7-wall (three RB at the plaza's tall wall): pinned,
+enemy_bots=<ped>:3; on the frames the wrap on the torso after the first hits, then the ped on the wall head down in
+the net, as before the round; s7-open: dead at 3.11 s.
+A correction to my review of round twelve, which the worker found: I wrote that the head-down hang is "MSM2's
+tall-wall stick". It is one of MSM2's tall variants, but picked by the bake's fallback: the tall classes resolve no
+clip under the direction tag the host sets, and MSM2 sets four more tags there (0x69cb80 / 0x69cfd0, not ported).
+Which variant MSM2 would show on that wall is not known.

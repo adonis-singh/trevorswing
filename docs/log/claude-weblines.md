@@ -475,3 +475,15 @@ wall none; two nets 0.3 m apart become one in 0.5 s, 2 m apart both lie; the wra
 53,500 facing triangles into 40,000: rope 500, shells 7,000 each, blankets 7,500 each; six blankets 5,000 each); webshooter_host, enemy_host, kick_host,
 melee_manager_host, webropes_host, finisher_feel_host pass; TrevorSwingCore.dll links in build-mingw (the target alone: build-mingw's tse_winenls does
 not compile, port/wine/nls/wine_sort.c:47 `wcsncmp` against mingw's string.h, untouched by this branch). Nothing ran in a game.
+
+## Lead review of round nine, merged with claude-rangedtarget fourteen (2026-10-13 08:50)
+
+Stacked on claude-rangedtarget fourteen in the lead's tree (no conflict), whole tree built; the six blanket oracles
+(follow: 129,000,000 checks, crowd: 11,994,246, 0 mismatches), melee_weblines_host, webdraw_host and the host tests
+round them pass. A mutant of mine in the blankets' limit (the newer blanket taken as the older, the stuck list's
+bound made inclusive): webline_blanket_crowd_oracle fails.
+Live (GTA booted 08:35, the stacked build), no fatal: s7-td (a stealth takedown): 138 net rows; s7-open: 726;
+s7-wall: 566; s7-two (melee): none. s7-one (one RB hit on a ped that lives, 8 s recorded after): the wrap is drawn
+on 30 frames only, half a second: the worker's own warning (the host's web status decays at once; the config's decay
+delay is not known). Before the round the wrap stayed for good; MSM2's lasts as long as the build-up does. First
+item of the next round. A net on a moving vehicle is covered by the host test only.
