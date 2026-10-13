@@ -999,8 +999,8 @@ away: Material=KMETALTHICK on the shot's emitter). Reading it:
 - The splash perk (WebShooterSplashZonePerk, RegisterHit 0x159f8a0, docs/re/web-shooter.md) counts consecutive hits at one enemy: Splash / Burst on the third. A burst of three whose hits did not
   all land on one enemy has none (3737 / 3756 / 3773 -> 3756 / 3774 / 3791 in this take: no Splash, no FullyWebbed; why it did not count is not known).
 - The user's "no audio for the first two shots" is exactly this: shots 1 and 2 had only the ped's clip sounds, the third had the effect's.
-Senders [exe]: ProjectileFlyingStartEvent in 0x166ffb0 and 0x16762b0 (projectile motions' start), HeroGadgetVibrationEvent in 0x185b670 (called from fifteen weapon fire functions
-0x187e860 ..), WebProjectileHitEvent in vf29 0x16921c0, WebShooterSplashZoneEvent in 0x159f8a0 / 0x159fb30. Only the constants were read; the timing is the take's.
+Senders [exe]: ProjectileFlyingStartEvent in 0x166ffb0 and 0x16762b0 (projectile motions' start), HeroGadgetVibrationEvent in 0x185b670 (called from many weapon fire functions
+0x187e860 .. 0x18881b0), WebProjectileHitEvent in vf29 0x16921c0, WebShooterSplashZoneEvent in 0x159f8a0 / 0x159fb30. Only the constants were read; the timing is the take's.
 
 ### 2. What is hosted now
 - webshooter.cpp: `fire()` sends ProjectileFlyingStartEvent to the shot's own object (ActorEvent::shot, actor_events.h) at the shot's creation frame, and the hero's HeroGadgetVibrationEvent one
