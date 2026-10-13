@@ -39,6 +39,10 @@ constexpr size_t kMostShells = 3;
 constexpr int kShellCut = 1;
 // OURS (floor()): a ped webbed in the open lies when his chest is this near the ground under it; the blanket comes then, or after the wait.
 constexpr float kProneHeight = 0.5f, kProneWait = 2.0f;
+// OURS (frame(), shell()): the shell's build-up, read off dev/webwall-1's footage (webblanket.h): the share of its pieces drawn at the first hit, the ceiling it
+// grows towards after the first, second and later hits, its time constant in seconds, and the least a later hit lifts it to (a share of the ceiling before).
+constexpr float kGrowFirst = 0.2f, kGrowTau = 0.15f, kGrowBump = 0.8f;
+constexpr float kGrowCeiling[3] = {0.7f, 0.92f, 1.0f};
 // OURS (frame()): how long a shell waits for the web status to take its hit.
 constexpr float kShellTake = 0.1f;
 // OURS (start()): how far from the victim's centre his surface entity is looked for.
@@ -373,6 +377,8 @@ struct HostWebBlankets::Impl {
         std::vector<Mat4> joints;
         float waited = 0.0f;  // seconds since the hit while the web status has not yet taken it
         bool taken = false;   // the status has had the hit's build-up
+        int hits = 1;         // the web shots that hit him since the shell began
+        float grow = kGrowFirst;  // the share of the shell's pieces drawn
     };
     std::vector<Worn> worn;  // shell(): the peds with an impact web
 
@@ -625,8 +631,13 @@ void HostWebBlankets::shell(int ped) {
         }
     }
     if (!m.shell) return void(++m.skipped);
-    for (const Impl::Worn& w : m.worn)
-        if (w.ped == ped && w.fade < 0.0f) return;
+    for (Impl::Worn& w : m.worn)
+        if (w.ped == ped && w.fade < 0.0f) {
+            // His next hit: the shell thickens at once to the least of its new stage.
+            w.grow = std::max(w.grow, kGrowCeiling[std::min(w.hits, 3) - 1] * kGrowBump);
+            ++w.hits;
+            return;
+        }
     m.worn.push_back({ped, -1.0f, {}, 0.0f, false});
     for (size_t i = 0; i + kMostShells < m.worn.size(); ++i)
         if (m.worn[i].fade < 0.0f) m.worn[i].fade = 0.5f;
@@ -687,7 +698,8 @@ void HostWebBlankets::frame(bool playing, float clipTime, float dt, const Vec3& 
         }
         if (w.fade >= 0.0f && (w.fade -= dt) <= 0.0f) return true;
         if (!m.wear(w, world)) return true;
-        m.sheets.push_back({&m.shell->model, &m.shell->mask, w.joints, w.fade >= 0.0f ? 1.0f - w.fade / 0.5f : 0.0f, w.ped, kShellCut});
+        w.grow += (kGrowCeiling[std::min(w.hits, 3) - 1] - w.grow) * (1.0f - std::exp(-dt / kGrowTau));
+        m.sheets.push_back({&m.shell->model, &m.shell->mask, w.joints, w.fade >= 0.0f ? 1.0f - w.fade / 0.5f : 0.0f, w.ped, kShellCut, w.grow});
         return false;
     });
 }

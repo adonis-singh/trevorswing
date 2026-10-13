@@ -140,9 +140,14 @@ struct WebShooterFrame {
     uint8_t tm801 = 0;
 };
 
-// A web shot in flight, for the renderer.
+// A web shot in flight, for the renderer (webshot.h): the last frame's segment, which shot it is, the hand it left, its direction, and on its last frame whether it
+// hit a ped (hitPed, the scene's handle) or the map.
 struct WebShot {
-    Vec3 from{}, pos{};  // the last frame's segment
+    Vec3 from{}, pos{};
+    uint32_t id = 0;
+    Vec3 origin{}, dir{};
+    bool ended = false;
+    int hitPed = 0;
 };
 
 class FinisherFeel;

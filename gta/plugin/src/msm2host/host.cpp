@@ -156,6 +156,7 @@ void Host::init(const std::string& volumesPath, const std::string& ledgePathsPat
     swingAnim_ = std::make_unique<GraphSwingAnim>(animGraphDir, msm2Dir, "peter");
     swingAnim_->checkBaked();
     web_ = std::make_unique<WebDrawer>(msm2Dir);
+    shotFx_ = std::make_unique<WebShotFx>(msm2::assets::Archives(msm2Dir));
     trav_ = makePorted(tuningPath, ledgePathsPath, *swingAnim_);
     trav_->webs().assets(web_->look(), world_);
     anim_.load(*swingAnim_);
@@ -172,6 +173,7 @@ void Host::restart() {
     trav_->setGuests(enemies_.get());
     trav_->setCollisionFinder(true);  // HeroStateMeleeIntoCollision is hosted (HostMeleeSynced)
     swingAnim_->reset();
+    shotFx_->reset();
     endEase();
     cross_.reset();
     anim_.stop();
@@ -439,12 +441,11 @@ void Host::webFrame(int p, WebRopes& webs, const std::vector<CineWebStrand>* cin
     const WebView view = MakeWebView(camera, fov, GRAPHICS::GET_ASPECT_RATIO(false));
     web_->draw(webs, view, cineWebs, blankets);
     websDrawn_ = true;
-    // STAND-IN for the web shot's own model and trail (webshooter.h): this frame's segment of each shot as a line.
-    if (last_.out.shots)
-        for (const WebShot& s : *last_.out.shots) {
-            const GVec a = toGta(s.from), b = toGta(s.pos);
-            GRAPHICS::DRAW_LINE(a.x, a.y, a.z, b.x, b.y, b.z, 235, 235, 235, 255);
-        }
+    // The RB shots' balls, trails and bursts (webshot.h): the shooter's flying list of this frame, polygons coloured and alpha-blended.
+    static const std::vector<WebShot> none;
+    shotFx_->frame(last_.out.shots ? *last_.out.shots : none, dt, row(camera, 3));
+    for (const FxTri& t : shotFx_->tris())
+        GRAPHICS::DRAW_POLY(t.a.x, t.a.y, t.a.z, t.b.x, t.b.y, t.b.z, t.c.x, t.c.y, t.c.z, t.r, t.g, t.bl, t.alpha);
 }
 
 void Host::handedBackWebs(int p, float dt) {

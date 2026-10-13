@@ -160,7 +160,8 @@ struct WebEvent {
 // A shot in flight: HomingShotMotion's words (the ported step reads them in place) and the shot's position.
 struct Shot {
     alignas(8) uint8_t motion[sizeof(sh::HomingMotion)]{};
-    Vec3 pos{}, from{};
+    Vec3 pos{}, from{}, origin{};
+    uint32_t id = 0;      // the number the renderer knows it by (webshot.h)
     int target = 0;       // the ped it homes on (0: none)
     bool created = true;  // on its creation frame: steered (vf53), not moved (MSM2's first homing_update 0x3625d60 is the frame after: dev/webshot-5 4108 -> 4109)
     float travelled = 0;  // metres
@@ -204,6 +205,7 @@ struct HostWebShooter::Impl {
     bool rightHand = true;
     std::vector<Shot> shots;
     std::vector<WebShot> flying;
+    uint32_t nextShot = 0;
     // HeroStateAirFire's weapon side: the request, whether the state runs, HeroWAMUser's counter and its window's end, and the last frame given (the state
     // calls reach the weapon between the frames' own calls).
     st::AirFireData airData{};
@@ -1030,7 +1032,8 @@ struct HostWebShooter::Impl {
         Shot s;
         uint32_t stateHand;
         std::memcpy(&stateHand, firingState + 0x190, 4);  // the fired trigger's HandType: 1 the left
-        s.pos = s.from = hand(stateHand != 1);
+        s.pos = s.from = s.origin = hand(stateHand != 1);
+        s.id = ++nextShot;
         rightHand = !rightHand;
         s.target = t ? t->entity : 0;
         s.status = c.statusAmount;
@@ -1834,7 +1837,7 @@ void HostWebShooter::shots(const WebShooterFrame& f) {
         sh::HomingStep(s.m(), f.worldDt, env);
         if (s.created) {
             s.created = false;
-            m.flying.push_back({s.from, s.pos});
+            m.flying.push_back({s.from, s.pos, s.id, s.origin, normalized(s.m().velocity), false, 0});
             ++i;
             continue;
         }
@@ -1868,9 +1871,10 @@ void HostWebShooter::shots(const WebShooterFrame& f) {
         }
         s.travelled += length(at - s.from);
         s.pos = at;
-        m.flying.push_back({s.from, s.pos});
+        const bool last = done || s.travelled > c.range || s.m().flightTime > c.flightTime;
+        m.flying.push_back({s.from, s.pos, s.id, s.origin, normalized(v), last, struck});
         if (struck) m.hitPed(struck, s.status, normalized(v));
-        if (done || s.travelled > c.range || s.m().flightTime > c.flightTime) {
+        if (last) {
             m.shots.erase(m.shots.begin() + long(i));
         } else {
             ++i;
