@@ -16,6 +16,7 @@ import sys
 import time
 from pathlib import Path
 
+import audio
 import gtactl as g
 
 HARNESS = Path(__file__).resolve().parent
@@ -55,6 +56,7 @@ def main() -> None:
                     "in the air for --jump's jump and the presses: the air melee into a target)")
     ap.add_argument("--launch-wait", type=float, default=0.2, help="seconds between the launcher's release and what follows")
     ap.add_argument("--whip-rb", type=float, default=0.6, help="WHIP: seconds into the Y hold at which RB goes down (held 0.4 s; the line fire asks at 0.83 s)")
+    ap.add_argument("--sound", action="store_true", help="record the game's sound too and write combat_av.mkv (video with sound)")
     ap.add_argument("--tail", type=float, default=4.0, help="seconds recorded after the last press (the combat stance lasts 5 s after a fight)")
     ap.add_argument("--timed", type=int, help="after each X press, X again this many frames after the hero's impact (negative: before it; the window is "
                     "6 frames either side): MSM2's timed impact, whose sweetener is 8d071f4b in the csv's audio_posts")
@@ -126,6 +128,7 @@ def main() -> None:
                             str(out / "combat_frames.csv")], stdout=subprocess.PIPE, text=True)
     if cap.stdout.readline().strip() != "capturing":
         raise RuntimeError("combat_check: the video capture did not start")
+    snd = audio.Recorder(out / "combat.wav").start() if a.sound else None
     t0 = time.time()
     hit_at, dead_at = {}, {}
 
@@ -209,6 +212,13 @@ def main() -> None:
     g.send("log off")
     cap.send_signal(signal.SIGINT)
     cap.wait(timeout=30)
+    if snd:
+        snd.stop()
+        # The wav's second at the video's first frame (the lag: demo_video.AUDIO_LAG_US).
+        raw0 = int(next(csv.DictReader(open(out / "combat_frames.csv")))["raw_ns"]) // 1000
+        at = (raw0 - snd.start_raw_us + 180_000) / 1e6
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(out / "combat.mkv"), "-ss", f"{max(at, 0):.3f}", "-i", str(out / "combat.wav"),
+                        "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(out / "combat_av.mkv")], check=True)
     swing = g.send("swing")
     rows = list(csv.DictReader(open(g.CTL / "combat.csv")))
     states = []
