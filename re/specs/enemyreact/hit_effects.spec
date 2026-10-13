@@ -106,28 +106,7 @@ hook att_phase_b f0a370
   pre  regs
   post comp   @rcx 0x90
 
-# ---- the combat camera's mover (docs/re/combat-camera.md) -------------------------------------------------------------------------------------------------
-# Camera2::CombatCameraMover (vtable 0x5380020; its vf14 is FollowCameraMover's 0x999a50, the hook nav_cam2). NOT RECORDED YET. Expected calls: its
-# solve vf23 0x990870 and the framing 0x993100 it calls once a frame while the combat camera is the hero's; the blended context's getter 0x9c9760 up to
-# four times a frame (its callers 0x990964, 0x99728f, 0x122f29e, 0x12300cd); the enter vf12 0x990180 and the reset vf10 0x9906a0 at a camera change.
-hook ccm_solve 990870
-  pre  regs
-  pre  self   rcx 0x800
-  post regs
-  post self   @rcx 0x800
-hook ccm_frame 993100
-  pre  regs
-  post regs
-hook ccm_ctx 9c9760
-  max_calls_per_frame 4
-  pre  regs
-  post ctx    rax 0x320
-hook ccm_enter 990180
-  pre  regs
-  post self   @rcx 0x800
-hook ccm_reset 9906a0
-  pre  regs
-  post self   @rcx 0x800
+# The combat camera's mover (ccm_solve, ccm_frame, ccm_ctx, ccm_enter, ccm_reset) was hooked here for dev/hitfx-3 .. 7; the hooks are in combat_camera.spec now.
 
 # ---- the impact manager's words -------------------------------------------------------------------------------------------------------------------
 # 0xaf6f70(manager, impact index, target) and 0xaf6870: the flags +0x1188 (bit 5 vibration, bit 4 shake) / +0x1189 (bit 2 the owner is the local hero),

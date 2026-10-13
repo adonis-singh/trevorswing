@@ -169,6 +169,11 @@ predicates; the config classes' loaders beyond the zoom speeds and FrustumSize.
 
 ## 4b. Hooks for the next take (each at most twice a frame)
 
+As loadable specs since round nine: **re/specs/enemyreact/combat_camera.spec** (everything below but ccm_blend, with ccm_ctx and cm_select; the ccm_* hooks
+left hit_effects.spec) and **re/specs/enemyreact/combat_camera_blend.spec** (ccm_blend alone). Pass with them hit_effects.spec, finisher_feel.spec,
+hit_pause.spec, health.spec and data/scratch/claude/fight_min.spec (the union merges: 83 hooks, 84 with the blender). What to drop first if the frame
+rate falls is in the spec's header.
+
 | hook | address | calls a frame | dumps |
 |---|---|---|---|
 | ccm_solve | 0x990870 | 2 (3 at an enter) | `pre self rcx 0x1130`, `post self @rcx 0x1130`, `pre stk rsp+0x28 8` (the fifth argument), regs |
