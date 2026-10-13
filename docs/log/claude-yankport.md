@@ -1132,3 +1132,85 @@ Live (GTA of 01:44, this build), no fatal:
 - k13-spin (Y + RB): web_whip 212, dead at 3.60 s. k13-fin (Y+B): as before.
 The worker's NOT DONE list stands: no take shows MSM2's enemy killed by an ordinary hit, so the unsynced death is
 from the exe and the install's flags alone.
+
+## Round fourteen (2026-10-13): a correction of round thirteen's kill path, the let-go lines, the hero's side of a kill, the yank's camera, defects 8 and 45
+
+Commits on claude-yankport (on main e9c10eb64): 1f15317f3 (the kick throw's released lines stay on the thrown ped), 840a96a10 (the kill path corrected), 81fac1110
+(webthrow_host: the released ped stays listed, the hero's hit pause on a kill) and the commit with this log, the docs and PENDING rows 8 and 45. Changed:
+syncedthrow.{h,cpp}, ported.cpp (one line), enemy.{h,cpp}, port/bot/react_graph.cpp and msm2/bot_react.h (ReactGraph::Unsynced removed), tests/host/webthrow_host.cpp,
+docs/re/{enemy-react,web-yank}.md, PENDING.md. No game ran, no take, no bake. Wall-clock: about 25 min.
+
+### 0. A mistake of round thirteen, merged, now corrected
+- Round thirteen kept EVERY killed ped out of its synced reaction when the move's damage application allows the unsynced death. MSM2's synced node start
+  (0x4ba8e0) asks that test (0x69dae0) only for a node whose OnRelease and OnDone plugs have no connection in the react graph; a reaction with a follow-up always
+  starts. I read past the two lookups in front of the call (0x3091c80 on the graph's source map) as part of the wall reaction.
+- What was wrong on main for half a day: a kill by the launcher (X held), an air combo hit or an ender skipped its synced clip and went straight to the knock up or
+  the fly back. The open-ground combo punch (React_Combo_Ground_n has no follow-up) was right, and that is what the lead's k13-two showed.
+- Found by reading dev/hitfx-1's kill at frame 11283 for item 2: Combo_Wall_1's killing punch, where the guest joins (slot flags c001 -> c003), wall flops and goes
+  limp 42 frames after the hit. Fixed: HostEnemies::unsynced takes the picked node and returns false when either plug is connected; the re-pick's port
+  (ReactGraph::Unsynced) is deleted, since for such a node it fires two unconnected signals. bot_death_oracle is unchanged (it checks 0x69dae0 and the launch, not
+  the gate in 0x4ba8e0: the gate has no oracle). New check in webthrow_host: X held kills, the ped shows react_knockup_attack and is released after 105 frames.
+
+### 1. The white marks after the kick throw
+- They were the throw's own two lines after the clip's StopWebLineEvents: let go, their far end stayed where the ped had stood (the host answered the far point
+  only while the ped was the manager's guest), their near end fell from the hands: 0.6 m pieces from the ground up, dissolving for 1.4 s (k13-yhold, combat_webs.csv
+  ropes 2 and 3: both ends fixed in the world from 1.78 s on).
+- MSM2 (dev/enemyreact-3, video 47.5 .. 49.5 s, the yank of frame 5733, sheet of 20 frames looked at): Peter fires two lines at the hunter, flips under it with the
+  lines on, kicks it away; thin slack strands then run from the flying hunter back to the ground and are gone about half a second later.
+- Fixed: the far end follows the thrown ped (World::pedMatrix) until the state ends, as the ported rope already does for the line fire's two lines. Offline the
+  test world now flies the released ped and both let-go lines end on it for the 40 frames after the kick. NOT changed: the dissolve's length (1.4 s, the rope
+  kind's release time from the install, drawn by claude-weblines' drawer); MSM2's strands look gone sooner on video, which may be the shader and the thinness.
+
+### 2. The hero's side when his guest never joins
+- MSM2, from the Combo_Wall_1 kill and the code (no take has the open-ground case): the move is a synced move from its first frame, the manager has the hero and
+  the guest (not started) and solves the anchor on the guest's place every frame; at the impact the hero's HitPause is applied and the guest's reaction takes its
+  share. With the unsynced death the hero's damage request still goes out first (it is what kills), so his impact effects, sound and pause are a normal hit's; the
+  dead bot takes no share (BotStateRagdollGame is not among 0xaf6010's callers); the manager keeps its guest unstarted to the move's end.
+- The host, checked offline: the request goes out with the target, the pause is the payload's 0.06 s and holds him for the same frames as when the ped survives
+  (new check), the manager keeps the guest's preview where the ped stood. One difference seen: with a joining guest the manager's solve pulls him back 0.18 m on the
+  join frame; with the kill he keeps his own path.
+- An artifact of my round thirteen test, not of the plugin: the test world dropped a released ped from its ped list, so the impact found no target and sent
+  nothing (no pause). GtaWorld lists dead peds, and k13-two's rumble columns show the impact live. The test world now keeps the ped as GTA's dead ragdoll.
+- NOT settled: whether MSM2 applies the hero's pause before or after the frame's anim solve on such a kill (the host stages it after, as for a guest: one frame of
+  difference at most), and what the anchor does while the unstarted guest's body is pushed away (the host leaves it where the ped stood).
+
+### 3. MSM2's camera in a yank
+- It is not the throw's. dev/yank-1: 7.5 m for four seconds before the throw, 3.3 .. 3.7 m from 72 frames in. dev/yank-3 throw 2: 7.0 .. 7.6 m before, through and
+  after. dev/yank-3 throw 1: 1.2 .. 2.4 m before and through, out to 7.3 m from 60 frames in. The hero's combat camera (about 7.5 m) comes and goes with the fight,
+  in two of three throws at the kick. Round thirteen's "in from frame 59 of the throw" described one take.
+- The throw's own camera calls only start and end the hit effects on the main cameras; the port's "CameraThrow" and "camera on / off" names are wrong (a ranged
+  target call and three anim event handlers): docs/re/web-yank.md "Round fourteen". Not renamed: the oracles and the null envs use the names.
+- Not hosted and not within this round's reach: Camera2::CombatCameraMover and its context blender configs, with the switch on the hero's combat state. What is
+  needed is in the doc. It would change every fight's framing, not the yank's alone.
+
+### 4. PENDING defects 8 and 45
+- 8 (high_swings: the roll after a landing is cut short by a jump): MSM2's own rule. The landing state's jump (JumpLandJump 0x12e6910, ported, oracle-checked):
+  a landing clip without the quick-recovery event takes Run's jump at once. MSM2's take shows a landing left for a jump with no press at all (testset
+  high_swings s2339 JumpLand, s2357 Jump, RT held: Peter lands on a roof, runs 18 frames and leaps off its edge; sheet looked at). Offline in the floor rig: run,
+  jump, a 52-frame landing; A pressed 2, 14 or 32 frames into it starts the jump 3 frames later each time. The 10-05 host session is deleted; by claude-dodgeaim's
+  note the script's A there was MSM2's swing release, which reached Trevor on the ground because the cities differ.
+  What a player sees, before and after (nothing changed): A during a landing roll jumps at once and the roll stops.
+- 45 (swing jump chain: odd frames): native. MSM2's own take has a ONE-frame landing followed by a jump (testset swing_jump_chain s146 JumpLand, s147 Jump; video
+  frames 335 .. 338: from the fall pose to the straight launch in two frames; sheet looked at), and a jump out of a landing is a cut in the graph (claude-baketags:
+  Land -> Sprint_Jump blend 0, 154 deg of root turn between the clips). No host bug found for it. Not re-run in GTA; the later frames of that old session had left
+  MSM2's path (claude-animplay), which this does not cover.
+
+### Tests and numbers
+- webthrow_host: PASS, 49 checks. New: the throw's two released lines end on the thrown ped (2 of 2, frames 2 .. 40 after the kick at frame 39); the hero's hit
+  pause after the impact, 3 repeated frames with the kill and with the ped surviving; X held with the one-hit rule: react_knockup_attack shown, released after 105
+  frames.
+- Host tree and mingw plugin build with 0 errors; through tools/capped.sh ctest 20 of 20 pass (webthrow_host, webstrike_host, webwhip_host, webshooter_host,
+  enemy_host, melee_manager_host, melee_weblines_host, melee_land_host, takedown_press_host, finisher_press_host, hit_pause_host, hit_effects_host, ground_host,
+  run_host, kick_host, dodge_host, airfire_host, webropes_host, webdraw_host, bot_death_oracle).
+
+### For the lead in GTA (never run)
+- X held on a ped (the launcher): the short synced clip plays again before the ped rises (on main it rises at once). An air combo hit and an ender on a ped the
+  same. X tapped on open ground: unchanged from k13-two.
+- Y held on an unarmed ped: after the kick two thin lines run from the flying ped back to the ground at Trevor's feet and fade; no short white pieces stay standing
+  where the ped stood.
+
+### NOT DONE
+1. Nothing ran in a game. No take shows a kill by an open-ground combo hit (still).
+2. The gate in 0x4ba8e0 has no oracle; it is read from the pseudocode and agrees with dev/hitfx-1's one kill.
+3. The combat camera. The hero's pause timing and the anchor on an unsynced kill.
+4. Defects 8 and 45 are decided from MSM2's takes and the ports, not from a new side by side.

@@ -555,3 +555,25 @@ line objects per location (0x12a7180: class 0xb21ea90, 0x1033900, 0x1034080; han
 - The feedback's close-up was the host's line fire: every session before 2026-10-13 (fb-kick at 1.8 m, yank-gta at 3 and 5 m, reg-yank, whip) brought the camera
   from 4.56 m to 2.14 m by the line fire's last frame (at most 0.26 m a frame). rt7-yhold-20261013-000134 (the build with the ranged pick's type 1) stays at
   4.48 m or more: the traversal strike's camera module no longer starts for a yank's line fire. Offline now: 4.51 .. 5.44 m (ped at 5 m), 4.51 .. 4.95 m (1.8 m).
+
+## Round fourteen: the released lines, and whose camera a yank has (2026-10-13)
+
+### A released line stays on its entity [take dev/enemyreact-3 video 47.5 .. 49.5 s; the ported rope]
+- MSM2's kick throw on video (the yank of frame 5733): the line fire's two lines hand to enemy; the flip under the enemy with the lines still on it; after the kick
+  thin slack strands run from the flying enemy back to the ground near the hero and are gone about 0.5 s later. A let-go line keeps its far end on the enemy.
+- The ported rope does the same as long as its far entity resolves. The host's kick throw answered the far end only while the ped was the manager's guest, so after
+  the kick the two let-go lines stayed where the ped had stood: 0.6 m pieces from the ground up, dissolving for 1.4 s (session k13-yhold-20261013-014650,
+  combat_webs.csv ropes 2 and 3). The far end now follows the thrown ped until the state ends.
+
+### The camera around a yank is the combat camera, not the throw's [takes dev/yank-1, dev/yank-3; exe]
+- dev/yank-1 (throw at 5857): 7.5 m for the four seconds BEFORE the throw, 6.8 .. 7.3 m through it, 3.3 .. 3.7 m from 72 frames in. dev/yank-3 throw 2
+  (10103): 7.0 .. 7.6 m before, through and after (8.6 m at +108), no move-in at all. dev/yank-3 throw 1 (5335): 1.2 .. 2.4 m before and through, OUT to 7.3 m
+  from 60 frames in. So the distance does not belong to the throw: it is the hero's combat camera (about 7.5 m) coming and going with the fight, here at the kick.
+- The throw's own camera calls [exe]: OnEnter 0x103a110 and OnExit 0x103c0f0 on the CombatCameraManager only start and end the CombatCameraHitEffects (0xae768b0)
+  on the two main cameras. The local state's "CameraThrow" 0x10dacc0 is a call on the HeroRangedTargetProcessor (cache +0x138), not a camera, and its "camera on /
+  off" handlers answer the clip events AnimDodgeStart / AnimDodgeEnd / AnimLockHitReact.. (keys 0xba46220 / 0xba46230 / 0xba46240 / 0xba45db8): the port's names
+  for them are wrong.
+- What hosting it needs: `Camera2::CombatCameraMover` (vtable 0x5380020, 32 slots; with Camera2::CombatCamera 0x537e7d8 and CombatCameraFramingTarget 0x537ebc8)
+  and its configs (configs/camera/camera_combat_context_blender.config, camera_combatstandard_stick.config, camera_combat_animatedsettings.config), the rule that
+  switches the hero camera manager between it and the follow camera (cm +0x1a8 / +0x1ac) with the hero's combat state, and a take that dumps the mover's state per
+  update beside nav_cam2. docs/re/swing-camera.md counts its frames as "not hosted". It is one camera for every fight, not a piece of the yank.
