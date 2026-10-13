@@ -51,7 +51,19 @@ EnemyAnim::EnemyAnim(const std::string& dir, const std::string& msm2Dir)
       rig(archives.Extract(ag::HeroModel("hunter")), msm2::assets::AssetId(ag::HeroModel("hunter"))),
       clips(archives, ag::Animsets(archives, "hunter"), rig),
       baked(dir + "/hunter_clips.tsv"),
-      orientationJoint(msm2::assets::NameHash(msm2::status::LoadEnemyWebConfig(archives, ag::HeroActor("hunter")).orientationJoint)) {}
+      orientationJoint(msm2::assets::NameHash(msm2::status::LoadEnemyWebConfig(archives, ag::HeroActor("hunter")).orientationJoint)) {
+    // BotStateDeathAnimGame's OnEnter reads the bot's BotConfigDeath.DeathReactionMods (msm2::bot::DeathAnimEnter). No config of the install authors any
+    // (the hunter's configs/baseoddeathconfig has CorpseCleanup and DeleteOnDeath only), and an entry's class defaults are not read: an install whose
+    // hunter has them is refused instead of played without them.
+    const msm2::assets::ConfigNode bot = msm2::assets::ActorComponent(archives, ag::HeroActor("hunter"), "ThugBot");
+    const msm2::assets::ConfigNode* base = bot.find("BotBaseData");
+    const msm2::assets::ConfigNode* path = base ? base->find("DeathConfig") : nullptr;
+    if (path && !path->text.empty()) {
+        const auto config = msm2::assets::LoadConfig(archives, path->text);
+        const msm2::assets::ConfigNode* mods = config.content.find("DeathReactionMods");
+        if (mods && !mods->items.empty()) throw std::runtime_error("enemy: the hunter's death config has DeathReactionMods, which are not hosted");
+    }
+}
 
 BotGraph::BotGraph(EnemyAnim& a, std::shared_ptr<ag::VariantHistory> history)
     : a_(a), g_(a.data, history ? history : a.history) {
@@ -168,8 +180,16 @@ struct HostEnemies::Bot {
     bool endRagdoll = false;
     bool pinned = false;  // stuck to a wall: the wall state has the body and its clips, and the reaction does not end
     bool flung = false;   // a fly back that continues the synced clip: the clip's root motion is the flight (startReaction)
-    // The death animation (deathAnim): the clip time of its AnimRagdollEvent (< 0: none) and whether the last advance passed it (the ragdoll takes the bot a frame later).
-    float ragdollAt = -1.0f;
+    // The death animation (deathAnim): BotStateDeathAnimGame's image and BotStateDeathAnimLocal's two values (msm2/bot_react.h, ported), the mover image the
+    // state writes its flags to (no host reader), the class it plays; ragdollDue: the local state's gate passed after the last advance (the ragdoll takes
+    // the bot a frame later).
+    struct Death {
+        uint8_t st[msm2::bot::kDeathStateSize] = {};
+        uint8_t mover[0x780] = {};
+        msm2::bot::DeathLocal local;
+        uint32_t cls = 0;
+    };
+    std::unique_ptr<Death> death;
     bool ragdollDue = false;
     // Its share of the hero's hit pause is asked again at the next frame's start (frame's join): awaitShare holds the bot until then (a death animation),
     // shareRetry does not (a synced guest).
@@ -379,7 +399,7 @@ void HostEnemies::startReaction(Bot& b, const msm2::wam::GraphNode& node, const 
         b.phase = Bot::Phase::Ragdoll;
         if (!flyBackVelocity(node, away, &b.vel) && !DefGet<const uint8_t*>(def, 0xd0) && continues && in && in->phase < 1.0f) {
             b.clips = {{b.guestClass, -1.0f}};
-            b.ragdollAt = -1.0f;
+            b.death.reset();
             b.clipIdx = 0;
             b.clipT = 0.0f;
             b.endRagdoll = true;
@@ -443,7 +463,7 @@ void HostEnemies::startClipReaction(Bot& b, const msm2::wam::GraphNode& node, co
         throw std::logic_error(buf);
     }
     b.clips.clear();
-    b.ragdollAt = -1.0f;
+    b.death.reset();
     for (size_t i = 0; i < 3; ++i) {
         if (!k->drivers[i]) continue;
         const std::string name = DefString(def, k->drivers[i]);
@@ -565,20 +585,160 @@ void HostEnemies::genericDeath(Bot& b, const EnemyHero& hero, float height) {
     b.phase = Bot::Phase::Ragdoll;
 }
 
+namespace {
+// The frame's root motion on the bot's own basis, and its turn: the next frame's motion is in the turned basis (QuatToMat(root q) * frame).
+// STAND-IN for BotStateBase's vf18 0x32e8260 (not ported).
+Vec3 RootStep(Mat4& world, const msm2::pose::Root& r) {
+    Vec3 p = Pos(world);
+    p = p + Vec3{world.r[0].x, world.r[0].y, world.r[0].z} * r.t.x + Vec3{world.r[1].x, world.r[1].y, world.r[1].z} * r.t.y +
+        Vec3{world.r[2].x, world.r[2].y, world.r[2].z} * r.t.z;
+    const msm2::Mat3 turn = msm2::QuatToMat(r.q);
+    Vec3 rows[3];
+    for (int i = 0; i < 3; ++i) {
+        const Vec3& t = turn.r[i];
+        rows[i] = {t.x * world.r[0].x + t.y * world.r[1].x + t.z * world.r[2].x, t.x * world.r[0].y + t.y * world.r[1].y + t.z * world.r[2].y,
+                   t.x * world.r[0].z + t.y * world.r[1].z + t.z * world.r[2].z};
+    }
+    for (int i = 0; i < 3; ++i) world.r[i] = {rows[i].x, rows[i].y, rows[i].z, 0.0f};
+    return p;
+}
+}  // namespace
+
+// BotStateDeathAnimGame (msm2::bot::DeathAnimEnter / DeathAnimStart / DeathAnimUpdate, oracle-checked) on the host's bot: what the state asks of the game.
+//  - The bot's share of the hero's hit pause (0xaf6010): HitPauseShare::take; in the traversal the ped is listed a step after the join, so the share is
+//    asked again at the next frame's start (awaitShare) and the bot counts as paused meanwhile: its class is requested without a blend, as MSM2's paused
+//    bot's, and the ped holds in the clip's first pose.
+//  - The graph: the bot's (requests, tags, rate, time, events, the root between two clip times). The kHitDirection tag is the ported 0x32cf830 of the
+//    params' direction block against the bot's forward; the block's other tags (0x32ceed0: kHitMeleeDirection, kRange, kHitWeakspot) are not set.
+//  - The config's DeathReactionMods: none (EnemyAnim's constructor refuses an install whose hunter authors any: the entries' class defaults are not read).
+//  - Move (vf21): the world delta added, the bot turned to the facing (upright). DefaultMove (vf18): the clip's root motion on the bot's basis (RootStep).
+//  - STAND-INS: no ragdoll component handle (0xc1e7f60), no 0xae511e0 (the turn about of a React_Knockdown hit from behind needs it and a packet with a
+//    HitDirection: a melee packet has none), no root motion scaling component; the turns 0x32cf730 / 0x32cf790 and the hit react component's pose
+//    (0x69cb80, 0x69cfd0) are not hosted; the mover's flags go to an image nothing reads; the engine's notifications (Note) are dropped.
+struct HostEnemies::DeathEnv final : msm2::bot::DeathStateEnv {
+    HostEnemies& o;
+    Bot& b;
+    const EnemyHero& hero;
+    uint8_t inst[0x404] = {};
+    uint8_t xf[0x80] = {};
+    DeathEnv(HostEnemies& host, Bot& bot, const EnemyHero& h) : o(host), b(bot), hero(h) {}
+    uint8_t* st() { return b.death->st; }
+    void Note(uint32_t, uint32_t) override {}
+    bool Machine() override { return true; }
+    bool HitPaused() override { return msm2::hitpause::IsPaused(b.pause) || b.queuedShare > 0.0f || b.awaitShare; }
+    uint32_t Xorshift() override { return uint32_t(o.rng_()); }
+    bool Config() override { return true; }
+    const uint8_t* DeathMods(uint32_t* count) override { return *count = 0, nullptr; }
+    uint8_t* Mover() override { return b.death->mover; }
+    bool Movable() override { return true; }
+    void AnimStart() override { msm2::bot::DeathAnimStart(st(), true, *this); }
+    uint32_t DamagerId(const uint8_t*) override { return b.packet.damager; }
+    void HitReactPose(const float[3], uint32_t) override {}
+    const uint8_t* Component(uint32_t) override { return nullptr; }
+    const uint8_t* Instance(int32_t handle) override {
+        const ag::Instance* in = handle > 0 ? b.graph.current() : nullptr;
+        if (!in) return nullptr;
+        std::memcpy(inst, &b.death->cls, 4);
+        std::memcpy(inst + 0x3f4, &in->phase, 4);
+        std::memcpy(inst + 0x400, &in->duration, 4);
+        return inst;
+    }
+    float EventRange(const uint8_t*, uint32_t event) override { return b.graph.eventTime(*b.graph.current(), event); }
+    float EventTime(uint32_t event) override {
+        const ag::Instance* in = b.graph.current();
+        return in ? b.graph.eventTime(*in, event) : -1.0f;
+    }
+    void RootBetween(const uint8_t*, float t0, float t1, float t[3]) override {
+        const Vec3 v = b.graph.rootMotion(*b.graph.current(), t0, t1).t;
+        t[0] = v.x, t[1] = v.y, t[2] = v.z;
+    }
+    const uint8_t* Transform() override {
+        std::memcpy(xf, &b.world, 0x40);
+        const float one[3] = {1.0f, 1.0f, 1.0f};
+        std::memcpy(xf + 0x70, one, sizeof one);
+        return xf;
+    }
+    bool CanScale(const uint8_t*) override { return false; }
+    uint32_t AddScaler(int32_t, float, float, float) override { return 0; }
+    uint32_t HitPause(float duration, const float[3]) override {
+        if (duration > b.queuedShare) b.queuedShare = duration;
+        return 1;
+    }
+    void PauseShare() override {
+        if (hero.share) b.queuedShare = hero.share->take(b.ped);
+        b.awaitShare = !(b.queuedShare > 0.0f);
+    }
+    void DirectionTags() override {
+        const uint8_t* block = st() + msm2::bot::kDsParams + msm2::bot::kDpDir;
+        const float dir[3] = {DefGet<float>(block, 0), 0.0f, DefGet<float>(block, 8)};
+        const float facing[3] = {b.world.r[2].x, b.world.r[2].y, b.world.r[2].z};
+        b.graph.graph().SetTag(msm2::bot::kTagHitDirection, msm2::bot::HitDirection(dir, facing, (block[0x1c] & 1) != 0, (block[0x1c] & 2) != 0, false));
+    }
+    void SetTag(uint32_t tag, uint32_t value) override { b.graph.graph().SetTag(tag, value); }
+    uint32_t Tag(uint32_t tag) override { return b.graph.graph().Tag(tag); }
+    int32_t Request(uint32_t cls, float blend) override {
+        if (!o.anim_.data->classes.count(cls)) return 0;
+        b.graph.request(cls, blend);
+        b.graph.advance(0.0f);
+        b.death->cls = cls;
+        return 1;
+    }
+    void SetRate(float rate) override { b.graph.graph().SetRate(rate, 0); }
+    void SetTime(float time) override { b.graph.graph().SetLayerTime(0, time); }
+    bool NearEnd(float time) override { return b.graph.graph().NearEnd(time, 0); }
+    void PopToMotion(const uint8_t*) override {}
+    void Turn(uint32_t) override {}
+    void SetTransform(const Mat4& m) override { b.world = m; }
+    void WebBlanket(uint32_t, uint32_t) override {}
+    bool Scaler() override { return false; }
+    void ScalerDelta(float[3]) override {}
+    void RootDelta(float q[4], float t[3]) override {
+        const msm2::pose::Root r = b.graph.frameRoot();
+        q[0] = r.q.x, q[1] = r.q.y, q[2] = r.q.z, q[3] = r.q.w;
+        t[0] = r.t.x, t[1] = r.t.y, t[2] = r.t.z;
+    }
+    void Move(const float delta[3], const float facing[3], float) override {
+        const Vec3 p = Pos(b.world) + Vec3{delta[0], delta[1], delta[2]};
+        Mat4 m = b.world;
+        m.r[2] = {facing[0], facing[1], facing[2], 0.0f};
+        b.world = Upright(m);
+        SetPos(b.world, p);
+    }
+    void DefaultMove(float) override { SetPos(b.world, RootStep(b.world, b.graph.frameRoot())); }
+};
+
+// BotStateDeathAnimLocal's gate (msm2::bot::DeathLocalGate, oracle-checked): what holds GTA's ragdoll until the clip's AnimRagdollEvent.
+// STAND-INS: GTA's ragdoll is always there and ready (the component of the game state's +0xe0, 0x32beec0); no component 0xbae3b20; the actor's transform
+// flags (+0x5f, +0x8e) clear; the bot is dead (deathAnim runs for a ped the hit killed).
+struct HostEnemies::DeathGate final : msm2::bot::DeathLocalEnv {
+    Bot& b;
+    uint8_t health[0x110] = {};
+    explicit DeathGate(Bot& bot) : b(bot) {}
+    bool Component(uint32_t) override { return false; }
+    const uint8_t* Game() override { return b.death->st; }
+    bool Gone() override { return b.graph.current() == nullptr; }
+    const uint8_t* Health() override { return health; }
+    bool Dead() override { return true; }
+    float AnimTime() override { return b.graph.current()->Time(); }
+    bool NearEnd(float time) override { return b.graph.graph().NearEnd(time, 0); }
+    bool Ragdoll() override { return true; }
+    const uint8_t* Transform() override { return nullptr; }
+    bool RagdollReady() override { return true; }
+};
+
 // The death animation 0x4b4fa0 (msm2::bot::DeathAnim, oracle-checked) on the host's bot, as BehaviorBotReactGraph vf15 0x4a9080 calls it for a dead bot whose
 // synced reaction did not start: (behavior, the slot, hit, 0, 0, 0). What it asks of the game:
 //  - The slot: the packet image of the react context with the damager (+0x298) and the move (+0x29c: 1 for a hit by a melee move, which raises the knockback
 //    level to 5) and no attack reaction node (+0x2c8: the slot is the synced reaction's). The packet's HitDirection is left zero, as dev/kill-2's is at its
 //    kill (frame 3719: the behavior's copy +0x274), so the direction is the one from the hero to the bot.
+//  - The params: the ported constructor 0x823380 (msm2::bot::DeathParamsInit). The packet's vf15(n) is "member n is set" (0x11 KineticMultiplier, 0x22
+//    HitDirection: the params' turn flag), answered from the host packet's member bits.
 //  - The bot's graph has a class: the hunter's graph data. The WAMTarget's flags: the react context's.
-//  - STAND-INS, answered as the take's hunter: no lock, no component on the damager (0xaeadbc0) or the bot (0xb8792d0, 0xb87a210, 0xb877d70), the packet's
-//    vf15(0x22) false (params +0x58: BotStateDeathAnimGame's turn of a React_Knockdown hit from behind, 0x8238a0, not hosted).
-// The state, BotStateDeathAnimGame (OnEnter 0x823410 / 0x32f1720, the anim start 0x32f1e70, read, not ported): the kHitDirection tag from the params'
-// direction against the bot's forward (msm2::bot::HitDirection with the block's flags: two-way for these params), the class requested with a 0.05 s blend
-// (.rdata 0x52f9954), the bot's share of the hero's hit pause, the clip's root motion on the bot's basis (the HitReact phase), and BotStateRagdollGame when
-// the clip's AnimRagdollEvent has passed (the phase 9 handler asks 0x4bc180 at once; the state machine enters it one frame after the event: dev/kill-2,
-// frames 3722 .. 3748, React_Knockdown's first Front clip, event at 0.42 s). GTA's ragdoll takes the ped there with the motion it has (STAND-IN for
-// BotStateRagdollGame). False: no class (a bot in the air, a graph without the classes): the generic death follows.
+//  - STAND-INS, answered as the take's hunter: no lock, no component on the damager (0xaeadbc0) or the bot (0xb8792d0, 0xb87a210, 0xb877d70); the
+//    params' fill from the packet (0x32f1da0: the HitDirection block, the packet's custom anim and hit pause time) is not run.
+// The state it starts is the ported BotStateDeathAnimGame (DeathEnv) with BotStateDeathAnimLocal's gate (DeathGate); frame()'s HitReact phase runs its
+// Update, and GTA's ragdoll takes the ped the frame after the gate passed (dev/kill-2, frames 3722 .. 3748: React_Knockdown's first Front clip, event at
+// 0.42 s), with the motion it has (STAND-IN for BotStateRagdollGame). False: no class (a bot in the air, a graph without the classes): the generic death follows.
 bool HostEnemies::deathAnim(Bot& b, const EnemyHero& hero, const msm2::bot::ReactContext& ctx) {
     struct Env final : msm2::bot::DeathAnimEnv {
         const HostEnemies& o;
@@ -591,20 +751,19 @@ bool HostEnemies::deathAnim(Bot& b, const EnemyHero& hero, const msm2::bot::Reac
         const uint8_t* Health() override { return nullptr; }
         bool Dead(const uint8_t*) override { return true; }
         void ParamsInit(uint8_t* params) override {
-            // 0x32f0ea0: the direction block's flags (+0x40) bit 0 set, bit 1 clear.
             std::memset(params, 0, msm2::bot::kDeathParamsSize);
-            params[0x40] = 1;
+            msm2::bot::DeathParamsInit(params);
         }
         bool HasClass(uint32_t c) override { return o.anim_.data->classes.count(c) != 0; }
         const uint8_t* LastPacket() override { return nullptr; }
         bool Valid(const uint8_t*) override { return true; }
-        void ParamsPacket(uint8_t*, const uint8_t*) override {}
+        void ParamsPacket(uint8_t* params, const uint8_t*) override { std::memset(params + msm2::bot::kDpDir, 0, 12); }
         uint32_t TargetFlags() override { return flags; }
         const uint8_t* Damager(const uint8_t* slot) override { return slot; }
         void BotPosition(float p[3]) override { p[0] = b.world.r[3].x, p[1] = b.world.r[3].y, p[2] = b.world.r[3].z; }
         void Position(const uint8_t*, float p[3]) override { p[0] = hero.world.r[3].x, p[1] = hero.world.r[3].y, p[2] = hero.world.r[3].z; }
         bool IsKnockback(const uint8_t*) override { return false; }
-        bool PacketFlag(const uint8_t*, uint32_t) override { return false; }
+        bool PacketFlag(const uint8_t*, uint32_t member) override { return (b.packet.set >> member) & 1; }
         const uint8_t* Actor(uint32_t) override { return out; }
         bool ActorHas(const uint8_t*, uint32_t) override { return false; }
         uint64_t Handle(uint32_t handle) override { return handle; }
@@ -618,25 +777,21 @@ bool HostEnemies::deathAnim(Bot& b, const EnemyHero& hero, const msm2::bot::Reac
     const uint32_t moveHandle = b.move ? 1u : 0u;
     std::memcpy(slot + 0x29c, &moveHandle, 4);
     if (!msm2::bot::DeathAnim(slot, 0, false, 0, 0, env)) return false;
-    const uint32_t cls = DefGet<uint32_t>(env.out, msm2::bot::kDpClass);
-    const float dir[3] = {DefGet<float>(env.out, msm2::bot::kDpDir), 0.0f, DefGet<float>(env.out, msm2::bot::kDpDir + 8)};
-    const float facing[3] = {b.world.r[2].x, b.world.r[2].y, b.world.r[2].z};
-    b.graph.graph().SetTag(msm2::bot::kTagHitDirection,
-                           msm2::bot::HitDirection(dir, facing, (env.out[0x40] & 1) != 0, (env.out[0x40] & 2) != 0, false));
     ++deathAnims_;
     b.reactName = 0;
     b.joined = false;
-    b.clips = {{cls, -1.0f}};
-    b.clipIdx = 0;
-    b.clipT = 0.0f;
     b.endRagdoll = true;
     b.pinned = false;
     b.flung = false;
-    b.graph.request(cls, 0.05f);
-    b.graph.advance(0.0f);
-    const ag::Instance* in = b.graph.current();
-    b.ragdollAt = in ? b.graph.eventTime(*in, C("AnimRagdollEvent")) : -1.0f;
+    b.clipIdx = 0;
+    b.clipT = 0.0f;
     b.ragdollDue = false;
+    b.death = std::make_unique<Bot::Death>();
+    DeathEnv state(*this, b, hero);
+    msm2::bot::DeathAnimEnter(b.death->st, env.out, state);
+    msm2::bot::DeathLocalEnter(b.death->local, uint32_t(rng_()));
+    if (!b.death->cls) throw std::logic_error("enemy: a death animation without a class of the bot's graph");
+    b.clips = {{b.death->cls, -1.0f}};
     b.phase = Bot::Phase::HitReact;
     return true;
 }
@@ -1154,10 +1309,8 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 // finds no class (a bot in the air) the generic death. The bot takes its share of the hero's hit pause (dev/kill-2 frame 3718: two Applies
                 // of 0.06 s on the bot after the failed start; it holds for the three frames the hero does).
                 if (deathAnim(b, hero, ctx)) {
-                    if (hero.share) b.queuedShare = hero.share->take(b.ped);
-                    // The traversal lists the ped for its share (HostWam::hitPause) after this join: the share is asked again at the next frame's start,
-                    // and the bot holds until then.
-                    b.awaitShare = !(b.queuedShare > 0.0f);
+                    // The state's start asked for the share (DeathEnv::PauseShare). The traversal lists the ped for it (HostWam::hitPause) after this
+                    // join: the share is asked again at the next frame's start, and the bot holds until then.
                     joinedNow = true;
                 } else {
                     genericDeath(b, hero, ctx.at<float>(msm2::bot::ReactContext::kHeight));
@@ -1258,23 +1411,22 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 break;
             }
             case Bot::Phase::HitReact: {
-                // The reaction's driver clips with their root motion in the bot's basis.
-                if (!b.pinned || !b.wall) {
-                    const msm2::pose::Root r = b.graph.frameRoot();
-                    Vec3 p = Pos(b.world);
-                    p = p + Vec3{b.world.r[0].x, b.world.r[0].y, b.world.r[0].z} * r.t.x +
-                        Vec3{b.world.r[1].x, b.world.r[1].y, b.world.r[1].z} * r.t.y +
-                        Vec3{b.world.r[2].x, b.world.r[2].y, b.world.r[2].z} * r.t.z;
-                    // ... and its turn: the next frame's motion is in the turned basis (QuatToMat(root q) * frame).
-                    const msm2::Mat3 turn = msm2::QuatToMat(r.q);
-                    Vec3 rows[3];
-                    for (int i = 0; i < 3; ++i) {
-                        const Vec3& t = turn.r[i];
-                        rows[i] = {t.x * b.world.r[0].x + t.y * b.world.r[1].x + t.z * b.world.r[2].x,
-                                   t.x * b.world.r[0].y + t.y * b.world.r[1].y + t.z * b.world.r[2].y,
-                                   t.x * b.world.r[0].z + t.y * b.world.r[1].z + t.z * b.world.r[2].z};
+                if (b.death) {
+                    // The death animation: the ported state's Update moves the bot (a paused bot by nothing); the ragdoll one frame after the local
+                    // state's gate passed (the advance that passed the clip's AnimRagdollEvent).
+                    if (b.ragdollDue) {
+                        b.phase = Bot::Phase::Ragdoll;
+                        break;
                     }
-                    for (int i = 0; i < 3; ++i) b.world.r[i] = {rows[i].x, rows[i].y, rows[i].z, 0.0f};
+                    DeathEnv state(*this, b, hero);
+                    msm2::bot::DeathAnimUpdate(b.death->st, bdt, state);
+                    msm2::bot::DeathLocalUpdate(
+                        b.death->local, [](void* bot) { return static_cast<Bot*>(bot)->graph.eventTime(*static_cast<Bot*>(bot)->graph.current(), C("AnimRagdollEvent")); }, &b);
+                    DeathGate gate(b);
+                    b.ragdollDue = msm2::bot::DeathLocalGate(b.death->local, gate);
+                } else if (!b.pinned || !b.wall) {
+                    // The reaction's driver clips with their root motion in the bot's basis.
+                    const Vec3 p = RootStep(b.world, b.graph.frameRoot());
                     // A flung bot that meets the world (OURS: a ray along the frame's travel at the pelvis' height; MSM2's BotStateFlung has its wall flop): GTA's
                     // ragdoll takes it there with the motion it has.
                     RayHit wall{};
@@ -1289,14 +1441,6 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                     b.wall->frame(bdt);
                     if (b.wall->takePatch()) webPatches_.push_back(b.ped);
                     break;
-                }
-                // A death animation: the ragdoll one frame after the advance that passed the clip's AnimRagdollEvent.
-                if (b.ragdollAt >= 0.0f) {
-                    if (b.ragdollDue) {
-                        b.phase = Bot::Phase::Ragdoll;
-                        break;
-                    }
-                    b.ragdollDue = in->Time() >= b.ragdollAt;
                 }
                 b.clipT += bdt;
                 const float hold = b.clips[b.clipIdx].hold;

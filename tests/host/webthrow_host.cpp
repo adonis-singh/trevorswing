@@ -55,6 +55,7 @@ struct FloorWorld final : World {
     int lives = 1;                       // with the rule: the hit that takes it (a ped that survives lives - 1 hits)
     int hits = 0, frame = 0, releasedFrame = -1;
     std::vector<std::string> clips;
+    std::vector<int> clipFrames;  // the frame each of them first played in
     Carryable vehicle{Carryable::Kind::Vehicle, 2.3f, 0.7f, {0.0f, 0.7f, 8.0f}};
     int carryTakes = 0, carryThrows = 0, carryDrops = 0, carryMoves = 0;
     Vec3 thrown{};
@@ -68,7 +69,7 @@ struct FloorWorld final : World {
             if (w) w->clips.push_back(clip);
         }
         void playBlend(const std::string (&)[3], const std::string (&c)[3], const float (&)[3], const float (&)[3], float, float, int) override {
-            if (w && (w->clips.empty() || w->clips.back() != c[0])) w->clips.push_back(c[0]);
+            if (w && (w->clips.empty() || w->clips.back() != c[0])) w->clips.push_back(c[0]), w->clipFrames.push_back(w->frame);
         }
         void setWeights(const float (&)[3]) override {}
         void setTimes(const float (&)[3]) override {}
@@ -457,7 +458,31 @@ int main(int argc, char** argv) {
             std::printf("; %.2f m away (z), %.2f m aside (x), %.2f m off the ground\n", p1.z - p0.z, p1.x - p0.x, top);
             // dev/kill-2: the hit in frame 3718, the bot's place unchanged to 3721, BotStateRagdollGame's OnEnter in 3748, 2.9 m from where it stood, 3.9 m/s.
             Check(hold == 3, "X, one hit: the ped holds for the hit pause's three frames, as the hero");
-            Check(w.releasedFrame - hit >= 24 && w.releasedFrame - hit <= 36, "X, one hit: the ragdoll takes it after the clip's AnimRagdollEvent: " + std::to_string(w.releasedFrame - hit) + " frames after the hit (MSM2's take: 30)");
+            // BotStateDeathAnimGame's start asks for the bot's share of the hit pause first, and a paused bot requests its class without a blend (0x8238a0):
+            // the ped holds in the knockdown's first pose, not in the pose it had.
+            Check(!w.clipFrames.empty() && w.clipFrames[0] <= hit + 1,
+                  "X, one hit: the paused ped shows the knockdown's first pose through the hold (its class is requested without a blend): from frame " +
+                      std::to_string(w.clipFrames.empty() ? -1 : w.clipFrames[0]));
+            // BotStateDeathAnimLocal's gate holds the ragdoll until the clip's time has reached its AnimRagdollEvent; the ragdoll's entry is a frame later.
+            // On the take's clip (the event at 0.419 s: 26 advances) that is 3 + 26 + 1 = 30 frames after the hit, the take's 3718 -> 3748.
+            EnemyAnim ea(argv[2], argv[3]);
+            int expect = -1;
+            for (int tries = 0; tries < 32 && expect < 0; ++tries) {
+                BotGraph g(ea);
+                g.graph().SetTag(msm2::bot::kTagHitDirection, msm2::bot::kHitDirectionFront);
+                g.request(msm2::bot::kClassReactKnockdown, 0.0f);
+                g.advance(0.0f);
+                if (w.clips.empty() || g.shown().clips[0] != w.clips[0]) continue;
+                const float event = g.eventTime(*g.current(), msm2::wam::Crc32Name("AnimRagdollEvent"));
+                int n = 0;
+                while (g.current()->Time() < event && n < 600) g.advance(kDt), ++n;
+                expect = hold + n + 1;
+                std::printf("        the shown clip %s: AnimRagdollEvent at %.3f s (%d advances), SyncedAnimImpactEvent at %.3f s (-1: none; the clip would start there)\n",
+                            w.clips[0].c_str(), event, n, g.eventTime(*g.current(), msm2::wam::Crc32Name("SyncedAnimImpactEvent")));
+            }
+            Check(expect > 0 && w.releasedFrame - hit == expect, "X, one hit: the ragdoll takes it the frame after the clip's time reached its AnimRagdollEvent: " +
+                                                                     std::to_string(w.releasedFrame - hit) + " frames after the hit, expected " + std::to_string(expect) +
+                                                                     " (the hold, the advances to the event, one; on the take's clip 30, as MSM2)");
             Check(p1.z - p0.z > 1.2f && p1.z - p0.z < 3.2f && top < 0.05f, "X, one hit: the clip throws the ped back along the ground, away from the hero");
             Check(speed >= 2.0f && speed <= 8.0f && w.releaseVelocity.z > 0.0f, "X, one hit: the ragdoll takes the ped with the clip's motion");
         }
@@ -487,7 +512,20 @@ int main(int argc, char** argv) {
                 }
                 std::printf("        the take's clip (react_knockdown_vd596d8bc): AnimRagdollEvent at %.3f s; %.3f m in its first 26 frames (the take: 2.857 m); the largest difference "
                             "from the take's speed in a frame %.3f m/s\n", event, total, worst);
-                Check(std::fabs(event - 0.42f) < 0.005f, "the take's clip: the ragdoll event at 0.42 s (the take: BotStateRagdollGame 26 advances and a frame after the hold)");
+                int advances = 0;
+                {
+                    BotGraph h(ea);
+                    h.graph().SetTag(msm2::bot::kTagHitDirection, msm2::bot::kHitDirectionFront);
+                    for (int t = 0; t < 32; ++t) {
+                        h.request(msm2::bot::kClassReactKnockdown, 0.0f);
+                        h.advance(0.0f);
+                        if (h.shown().clips[0] == "react_knockdown_vd596d8bc") break;
+                    }
+                    if (h.shown().clips[0] == "react_knockdown_vd596d8bc")
+                        while (h.current()->Time() < event && advances < 600) h.advance(1.0f / 60.0f), ++advances;
+                }
+                Check(std::fabs(event - 0.42f) < 0.005f && advances == 26,
+                      "the take's clip: the ragdoll event at 0.42 s, reached by the 26th advance (the take: the bot moves in 3722 .. 3747, BotStateRagdollGame enters in 3748)");
                 // The take runs on the game's own frame times (about 1 / 60 s each, not exactly), which moves a frame's share of a 30 fps key by a few millimetres.
                 Check(std::fabs(total - 2.857f) < 0.02f && worst < 0.4f, "the take's clip: its root motion is the path MSM2's dying hunter took, frame by frame");
             }

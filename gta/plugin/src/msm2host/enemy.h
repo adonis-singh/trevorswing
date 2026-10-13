@@ -128,6 +128,8 @@ public:
     struct Bot;
     struct ReactWorldOf;
     struct StartEnv;
+    struct DeathEnv;
+    struct DeathGate;
     struct Preview;
 
 private:
