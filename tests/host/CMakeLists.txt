@@ -385,6 +385,12 @@ add_executable(combat_selection_replay combat_selection_replay.cpp)
 target_include_directories(combat_selection_replay PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/tests/common ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(combat_selection_replay PRIVATE msm2port tsrec)
 add_test(NAME combat_selection_replay COMMAND combat_selection_replay ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2 dev/camera-5 dev/camera-2 dev/camera-3 dev/camera-4 dev/camera-6 dev/camera-7 dev/camera-8 dev/hitfx-6)
+# The combat mover's start (port/camera/combat_enter.cpp, docs/re/combat-camera.md section 7d) against the takes' ccm_enter images: the built mover, the
+# words the enter leaves, the frame matrix, the write set. Needs the takes.
+add_executable(combat_enter_replay combat_enter_replay.cpp)
+target_include_directories(combat_enter_replay PRIVATE ${CMAKE_SOURCE_DIR}/tests/common)
+target_link_libraries(combat_enter_replay PRIVATE msm2port tsrec)
+add_test(NAME combat_enter_replay COMMAND combat_enter_replay ${TS_RECORDINGS_DIR} dev/camera-5 dev/camera-2 dev/camera-3 dev/camera-4 dev/camera-6 dev/camera-7 dev/camera-8 dev/camera-9 dev/selection-1)
 # MSM2's combat camera hosted (gta/plugin/src/msm2host/combat_camera_host.h) through the whole traversal over a floor with two peds: the request and
 # its 2.0 s blend, the camera's steps against the follow camera's own in the same script, the fighters inside the frustum, the 4 s it is kept after
 # the last enemy and the 0.75 s back (needs the game files).
