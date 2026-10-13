@@ -4,7 +4,7 @@ him and reports MSM2's attack warnings and what GTA did (session.py [--attach] -
 [--peds N] [--weapon WEAPON_PISTOL] [--melee] [--dodge] [--seconds S] [--dist M]).
 
 --dodge presses B (MSM2's dodge) --dodge-delay seconds after every --dodge-at event. Writes threat.csv (the plugin's per-frame log) and
-threat_sheet.jpg (a frame every 0.5 s) to $TS_SESSION_DIR and prints the counts of the plugin's `evt threat` lines
+threat_sheet.jpg (a frame every 0.5 s) and threat.mkv (the game's video) to $TS_SESSION_DIR and prints the counts of the plugin's `evt threat` lines
 (register, hit, end, halo, imminent, ranged_warning, shot dodged=0/1, dodged, filtered), Trevor's health lost, the hero
 states seen and every fatal. Exit 1 on a fatal.
 """
@@ -13,6 +13,7 @@ import collections
 import csv
 import math
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -69,6 +70,11 @@ def main() -> None:
         peds.append(ped)
     since = g.out_size()
     g.send("log threat")
+    gs = subprocess.run([str(HARNESS / "gta.sh"), "pid"], check=True, capture_output=True, text=True).stdout.strip()
+    cap = subprocess.Popen([sys.executable, str(HARNESS.parent.parent / "harness/capture.py"), gs, str(out / "threat.mkv"),
+                            str(out / "threat_frames.csv")], stdout=subprocess.PIPE, text=True)
+    if cap.stdout.readline().strip() != "capturing":
+        raise RuntimeError("threat_check: the video capture did not start")
     shots, t0 = [], time.time()
     cursor = since
     presses = 0
@@ -86,6 +92,8 @@ def main() -> None:
             shots.append(f)
         time.sleep(0.05)
     g.send("log off")
+    cap.send_signal(signal.SIGINT)
+    cap.wait(timeout=30)
     health1 = int(g.send(f"native GET_ENTITY_HEALTH i i:{me}"))
     swing = g.send("swing")
     for ped in peds:
