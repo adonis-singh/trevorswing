@@ -1367,13 +1367,13 @@ the manager's alignment following the guest; not found). The ped's second-hit li
 The component's own curve is exact: the ped's per-frame dy equals the closed form of curve B (-2 m/s, 8 m/s^2) to 0.5 mm for 6 frames.
 
 ### Test [run]
-`tests/host/jump_to_air_host.cpp` (case "X up there as the take's hero"; 15 new checks: the taps make the take's spacing; the helper's pick is the install's entry 1 for each move and the hit count
+`tests/host/jump_to_air_host.cpp` (case "X up there as the take's hero": the 30 checks every case with taps makes plus 10 new ones: the taps make the take's spacing; the helper's pick is the install's entry 1 for each move and the hit count
 1, 2, 3; the copy exists in the hit's frame with step 0, from the next frame until the hero's move ends (10 frames; take 11), curve B in use, owner not checked; the hero's component stands in his hit pause
 and steps the same curve; the ped's dy are the curve's steps; the sink between the hits within 0.15 m of the take's; then constant fall). All 56 earlier checks unchanged, the launcher's rise within 0.015 m a frame.
 **On today's code (air.cpp at a7be62c0e, everything else as now) it FAILS 7 checks** (pick -2147483648 / count -1, hit count 0, no ped component, hero steps, dy, sink -0.030 m, fall) [run, output read].
 Exact-name ctest on the final tree: jump_to_air_host, enemy_host, hit_audio_host, into_collision_host, webthrow_host, takedown_press_host, airfire_host, state_air_combat_motion_oracle / _replay,
 state_air_combat_helper_oracle / _replay, state_air_combat_config_replay: all Passed. Also Passed: airmelee_host, air_melee_ped_host, combat_events_host, lockon_host, melee_manager_host,
-melee_range_host, webshooter_host, webstrike_host, webwhip_host, hit_pause_host, finisher_press_host, kick_host, melee_land_host, combat_camera_host, dodge_host, ground_host, air_host (196 s).
+melee_range_host, webshooter_host, webstrike_host, webwhip_host, hit_pause_host, finisher_press_host, kick_host, melee_land_host, combat_camera_host, dodge_host, ground_host, air_host (196 s), airdive_host, airtrick_host.
 
 ### Mutants [run, each output read] (jump_to_air_host, one alone)
 - hero frame update removed: caught (hero steps). pause ignored by every update: caught only after I added "the hero's component stands in the frame after the hit" (first run: 0 fails, a survivor; fixed).
