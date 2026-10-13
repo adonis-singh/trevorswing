@@ -1064,3 +1064,8 @@ no shots were lost, only ten seconds of rows before the loop): `log combat` / `s
   third); the perk is assumed owned (it is in the recording save).
 **Shared files touched**: conduit.cpp / conduit.h (ShotConduits, the visual-only rule), conduit_reflect.inc / conduit_reflect.py, actor_events.h (ActorEvent::shot, ShotMove), hero_audio.*,
 webshooter.cpp, webblanket.cpp, web_shooter_config.* (shotAsset), tests/host/audio_trace.h, tests/host/webshooter_host.cpp, gta/harness/threat_check.py, combat_check.py.
+
+### 8. Merge of main with claude-weblines twelve (a3c17212e)
+- One number per shot: main's `Shot::id` (`++nextShot`, the renderer's) is also the shot's sound object (ActorEvent::shot); my own counter is gone. `webHits` is main's `std::vector<WebHit>`; my sound members (vibration due, hit sounds, splash count) sit beside it; the flight loop keeps main's `last` / `WebShot` push and `hitPed(..., at)` with my `moveShotSound` and hit-sound record added.
+- [run] webshooter_host, webdraw_host, webfire_anim_host, airfire_host, webthrow_host, hit_audio_host, threat_audio_host, takedown_press_host, enemy_host, melee_weblines_host: 10 of 10 pass.
+- [run] Mutants rerun after the merge (restored with git checkout + touch): the shoot event dropped -> webshooter_host 3 FAILED; the hit sounds a frame late -> 3 FAILED.
