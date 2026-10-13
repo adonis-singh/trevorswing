@@ -141,6 +141,25 @@ hook ccm_rule 993500
   pre  rule   r8 0x78
   post regs
   post fit    @rdx 4
+# Round fifteen, NOT yet loaded in a game: one condition of a rule, 0x995bf0(mover, condition rdx, node r8, list r9: 32 target indices and their
+# count at +0x80), with its answer (al), the condition's bytes and the list before and after (at most 15 a frame with the install's entry: a rule's
+# conditions after the first that fails are not asked); and the CloseMode condition 0x9962a0 (the same arguments; only while the base context is
+# an air one) with the mover whole: it writes +0x10a8 .. +0x112f. 0x995bf0 begins `mov [rsp+8], rbx`, 0x9962a0 `mov rax, rsp` (as ccm_planes).
+hook ccm_cond 995bf0
+  max_calls_per_frame 32
+  pre  regs
+  pre  cond   rdx 0x60
+  pre  list   r9 0x84
+  post regs
+  post list   @r9 0x84
+hook ccm_close 9962a0
+  pre  regs
+  pre  self   rcx 0x1130
+  pre  cond   rdx 0x38
+  pre  list   r9 0x84
+  post regs
+  post self   @rcx 0x1130
+  post list   @r9 0x84
 hook ccm_fill 9972e0
   pre  self   rcx 0x1130
   post self   @rcx 0x1130

@@ -50,9 +50,11 @@ inline msm2::combatcam::Config LoadCombatCameraConfig(const msm2::assets::Archiv
     return c;
 }
 
-// The ZoomToFitEnemies entries' own numbers and their rules' flags for msm2::combatcam::ZoomFit, in the config's order (the indices of Config::zoom). The
-// rules' conditions and actions are not loaded: they are not ported. A rule's fields the asset leaves out are taken as 0 (the rule container's SetDefaults
-// is not read; no rule of the install sets OverrideMaxBonusDistIfNoOnScreenEnemies).
+// The ZoomToFitEnemies entries for msm2::combatcam::ZoomFit, RuleApplies and RuleAct, in the config's order (the indices of Config::zoom): the entry's
+// own numbers and every rule with its conditions and action. A field the asset leaves out keeps its class's default (the vf10 of each class, read in
+// the exe: msm2::combatcam's initializers and the action values below). Enums are stored by name: BotTypes (flags 0xbcd97797: bit n is the framing
+// target component's bot type n), DistanceType (0xce6c672a: an index) and Biases (flags 0x8cb3a3dc) are the exe's tables. `unported` counts what the
+// port does not run: a ScaleByEnemyDistance action, a shape that is neither a sphere nor a cylinder, a name not in the tables.
 inline std::vector<msm2::combatcam::FitEntry> LoadCombatCameraFitEntries(const msm2::assets::Archives& archives, const char* path = "configs/camera/camera_standard_combat.config") {
     using msm2::assets::ConfigNode;
     namespace cc = msm2::combatcam;
@@ -64,6 +66,45 @@ inline std::vector<msm2::combatcam::FitEntry> LoadCombatCameraFitEntries(const m
         const ConfigNode* f = n.find(name);
         return f && f->number != 0;
     };
+    const auto whole = [](const ConfigNode& n, const char* name, int32_t* out) {
+        if (const ConfigNode* f = n.find(name)) *out = int32_t(f->number);
+    };
+    using Names = std::initializer_list<const char*>;
+    static const Names kBotTypes = {"kUnknown", "kThug", "kElectricThug", "kSlayer", "kDrone", "kGrenadier", "kSwordsman", "kAlly", "kCivilian", "kCorrupted", "kBoss", "kQTE", "kBeast", "kTurret", "kFalcon"};
+    static const Names kDistanceTypes = {"kNone", "kMedium", "kMedium2", "kFar"};
+    static const Names kBiases = {"kEnemyTypeAdvanced", "kEnemyTypeHeavy", "kEnemyTypeTurret", "kEnemyTypeBoss", "kShooterDefault", "kMeleeWeaponDefault", "kShooting", "kMeleeAttacking", "kProneOnGround", "kWebbed", "kOffscreen",
+                                  "kWebStrikeDenier", "kAntiWebShooterSpam", "kGadgetVulnerable", "kPayback", "kSpecialAirLaunchedTarget", "kSuggestedTarget_Primary", "kSuggestedTarget_SoftBias", "kSuggestedTarget_FiredGadget",
+                                  "kSuggestedTarget_Countered", "kSuggestedTarget_NewlyWebbed", "kSuggestedTarget_JustThrown"};
+    // A name or a list of names as the bits (flags) or the index (plain) of the exe's table; the combined flags kAllShooters, kAllMeleeWeapons and
+    // kAllSuggestedTargets of the biases are not in the table and count as unported.
+    const auto names = [](const ConfigNode* n, const Names& table, bool flags, int* unknown) {
+        uint32_t value = 0;
+        const auto one = [&](const std::string& text) {
+            uint32_t index = 0;
+            for (const char* name : table) {
+                if (text == name) return void(value = flags ? value | 1u << index : index);
+                ++index;
+            }
+            ++*unknown;
+        };
+        if (n && n->kind == ConfigNode::Kind::Array)
+            for (const ConfigNode& item : n->items) one(item.text);
+        else if (n && n->kind == ConfigNode::Kind::String)
+            one(n->text);
+        return value;
+    };
+    // A ZoomToFitShape: its TargetShape object's class and numbers (TargetShapeSphere +0x20 Radius; TargetShapeCylinder +0x20 Radius, +0x24 HeightUp,
+    // +0x28 HeightDown; a number the asset leaves out is taken as 0: the shapes' own vf10 are not read) and the two offsets.
+    const auto shape = [&](const ConfigNode* n, cc::FitShape* out, int* unknown) {
+        if (!n) return;
+        const ConfigNode* s = n->find("Shape");
+        const ConfigNode* type = s ? s->find("Type") : nullptr;
+        const ConfigNode* obj = s ? s->find("Obj") : nullptr;
+        out->kind = type ? msm2::wam::Crc32Name(type->text) : 0;
+        *unknown += out->kind != 0x8d3ae645u && out->kind != 0xcea9a73au;
+        if (obj) number(*obj, "Radius", &out->radius), number(*obj, "HeightUp", &out->heightUp), number(*obj, "HeightDown", &out->heightDown);
+        number(*n, "ShapeHeightOffset", &out->heightOffset), number(*n, "ShapeForwardOffsetXZ", &out->forwardOffset);
+    };
     std::vector<cc::FitEntry> entries;
     if (const ConfigNode* list = config.content.find("ZoomToFitEnemiesEntries"))
         for (const ConfigNode& e : list->items) {
@@ -74,8 +115,57 @@ inline std::vector<msm2::combatcam::FitEntry> LoadCombatCameraFitEntries(const m
             for (const char* rules : {"DefaultModeRules", "CloseModeRules", "AlwaysEnforcedRules"}) {
                 if (const ConfigNode* r = e.find(rules))
                     for (const ConfigNode& rule : r->items) {
-                        cc::FitRule fr{flag(rule, "OverrideSpeed"), flag(rule, "OverrideMaxBonusDistIfNoOnScreenEnemies"), 0.0f};
+                        cc::FitRule fr;
+                        fr.overrideSpeed = flag(rule, "OverrideSpeed"), fr.overrideBonus = flag(rule, "OverrideMaxBonusDistIfNoOnScreenEnemies");
                         number(rule, "MaxBonusDistIfNoOnScreenEnemies", &fr.bonus);
+                        if (const ConfigNode* conditions = rule.find("Conditions"))
+                            for (const ConfigNode& container : conditions->items) {
+                                const ConfigNode* c = container.find("Condition");
+                                const ConfigNode* type = c ? c->find("Type") : nullptr;
+                                const ConfigNode* obj = c ? c->find("Obj") : nullptr;
+                                cc::FitCondition fc;
+                                fc.kind = type ? msm2::wam::Crc32Name(type->text) : 0;
+                                if (obj) {
+                                    shape(obj->find("Shape"), &fc.shape, &f.unported);
+                                    fc.exclude = flag(*obj, "ExcludeEnemiesInShapeFromNextConditions"), fc.onlyShooters = flag(*obj, "OnlyCountShooters");
+                                    fc.botTypes = names(obj->find("BotTypes"), kBotTypes, true, &f.unported);
+                                    const bool all = fc.kind == cc::kCondAllWithinShape;
+                                    whole(*obj, all ? "MinEnemyCount" : "MinEnemyInShapeCount", &fc.minInShape), whole(*obj, all ? "MaxEnemyCount" : "MaxEnemyInShapeCount", &fc.maxInShape);
+                                    whole(*obj, "MinTotalEnemyCount", &fc.minTotal), whole(*obj, "MaxTotalEnemyCount", &fc.maxTotal);
+                                    if (obj->find("DistanceType")) fc.distanceType = names(obj->find("DistanceType"), kDistanceTypes, false, &f.unported);
+                                    fc.biases = names(obj->find("Biases"), kBiases, true, &f.unported);
+                                    if (const ConfigNode* allow = obj->find("AllowNames")) fc.allowNames = allow->number != 0;
+                                    if (const ConfigNode* list = obj->find("BaseContextNames"))
+                                        for (const ConfigNode& name : list->items) fc.names.push_back(msm2::wam::Crc32Name(name.text));
+                                    fc.requireAttack = flag(*obj, "RequireAttackToStart"), whole(*obj, "MaxCloseEnemies", &fc.maxCloseEnemies);
+                                    int q = 0;
+                                    for (const char* field : {"MaxCloseDistanceToStart", "MaxCloseDistanceToEnd", "MaxCloseHeightUp", "MaxCloseHeightDown", "DangerRadius", "DangerHeightUp", "DangerHeightDown"})
+                                        number(*obj, field, &fc.close[q++]);
+                                }
+                                fr.conditions.push_back(fc);
+                            }
+                        if (const ConfigNode* a = rule.find("Action")) {
+                            const ConfigNode* type = a->find("Type");
+                            const ConfigNode* obj = a->find("Obj");
+                            cc::FitAction& fa = fr.action;
+                            fa.kind = type ? msm2::wam::Crc32Name(type->text) : 0;
+                            f.unported += fa.kind == cc::kActScaleByEnemyDistance;
+                            // vf10: ClampMinimumDistance 0x1eca360 and ClampMaximumDistance 0x1eca340 6, SetDistance 0x1eca550 5, CloseMode 0x1eca380 3
+                            fa.value = fa.kind == cc::kActSetDistance ? 5.0f : fa.kind == cc::kActCloseMode ? 3.0f : 6.0f;
+                            if (obj) {
+                                fa.useShapeFromCondition = flag(*obj, "UseShapeFromCondition"), fa.useShape = flag(*obj, "UseShape");
+                                int index = 0;
+                                whole(*obj, "ConditionIndex", &index), fa.conditionIndex = uint32_t(index);
+                                shape(obj->find("Shape"), &fa.shape, &f.unported);
+                                whole(*obj, "EnemyCountForMinDist", &fa.countForMin), whole(*obj, "EnemyCountForMaxDist", &fa.countForMax);
+                                if (fa.kind == cc::kActScaleByEnemyCount) number(*obj, "SetMinCamDist", &fa.setMin), number(*obj, "SetMaxCamDist", &fa.setMax);
+                                if (fa.kind == cc::kActClampMinimum) number(*obj, "SetMinCamDist", &fa.value);
+                                if (fa.kind == cc::kActClampMaximum) number(*obj, "SetMaxCamDist", &fa.value);
+                                if (fa.kind == cc::kActSetDistance) number(*obj, "SetCamDist", &fa.value);
+                                if (fa.kind == cc::kActCloseMode) number(*obj, "MinCamDist", &fa.value);
+                                number(*obj, "MaxCamDist", &fa.maxCamDist), number(*obj, "EnemyDistForMin", &fa.enemyDistForMin), number(*obj, "EnemyDistForMax", &fa.enemyDistForMax);
+                            }
+                        }
                         f.rules[l].push_back(fr);
                     }
                 ++l;

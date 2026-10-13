@@ -359,6 +359,7 @@ struct FitEntry {                     // ZoomToFitEnemies (0x88): defaults vf10 
   float offScreenMaxIgnore = 20.0f;   // +0x24 EnemyOffScreenMaxIgnoreDist
   float defaultBonus = 3.0f;          // +0x78 DefaultMaxBonusDistIfNoOnScreenEnemies
   std::vector<FitRule> rules[3];      // +0x28 DefaultModeRules, +0x38 CloseModeRules, +0x48 AlwaysEnforcedRules
+  int unported = 0;                   // what a loader met that the port does not run (ScaleByEnemyDistance, another shape, an unknown enum name)
 };
 struct FitWorld {
   virtual ~FitWorld() = default;

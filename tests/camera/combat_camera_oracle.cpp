@@ -926,7 +926,7 @@ int main(int argc, char** argv) {
         Z.acts[l][q] = uint8_t(r.chance(25) ? 0 : r.chance(85) ? 1 : r.next());
         Z.writes[l][q] = r.chance(80);
         Z.fits[l][q] = r.chance(8) ? Pick({0.0f, -0.0f, -1.0f}) : r.chance(90) ? r.uni(2.0f, 12.0f) * near : F(12.0f);
-        if (q < count) entry.rules[l].push_back({rule[0x38] != 0, rule[0x60] != 0, get<float>(rule, 0x64)});
+        if (q < count) entry.rules[l].push_back({rule[0x38] != 0, rule[0x60] != 0, get<float>(rule, 0x64), {}, {}});
       }
     }
     put<float>(g_entry, 0x18, r.chance(88) ? r.uni(2.0f, 8.0f) * near : F(8.0f));

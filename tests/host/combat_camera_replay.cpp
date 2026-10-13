@@ -651,21 +651,52 @@ int main(int argc, char** argv) {
         // name the rules); every 0x996760 call's rule and answer (ccm_rule_on) and every 0x993500 call's rule, answer and fit distance before and
         // after (ccm_rule), in their order; the framing frustum as 0x9945e0 got it inside the call (ccm_planes: 0x994f50's answer, so the lens and
         // the aspect are not searched). Not read: the game clock (the close mode never changes in the take, so no clock is written: checked by the
-        // image). The speed's address +0x548 is the caller's to store: the entry's +0x58 or the rule's +0x40. Taken from the image after: the four
-        // words the conditions and actions leave in the mover (+0x10a8, +0x10ac, +0x1128, +0x112c).
+        // image). The speed's address +0x548 is the caller's to store: the entry's +0x58 or the rule's +0x40. Taken from the image after: the words
+        // the CloseMode condition leaves in the mover (+0x10a8 .. +0x112f: the close targets, their count, the distance).
         if (rec.hook_by_name("ccm_fit")) {
             const Timeline ruleOns(rec, "ccm_rule_on"), ruleActs(rec, "ccm_rule"), fitPlanes(rec, "ccm_planes");
             const auto fitEntries = msm2host::LoadCombatCameraFitEntries(archives);
+            // The rules themselves. The port's RuleAct gives every action's distance and answer (checked against ccm_rule's). The port's RuleApplies
+            // answers the rules whose conditions it can be given the facts of: a rule without conditions, and the two close rules, whose first
+            // condition is BaseContext (the blender's base context name +0x70: read from the last ccm_blend before the call) and whose second is the
+            // CloseMode condition 0x9962a0 (not ported: its answer is DERIVED, the rule's own answer in the take, when BaseContext held). The eleven
+            // always-enforced rules ask for the targets' components and shapes, which are in no dump: their answers are read.
+            struct TakeFacts final : cc::RuleFacts {
+                uint32_t base = 0;
+                bool closeAnswer = false;
+                int closeAsked = 0, unread = 0;
+                bool InShape(const cc::FitShape&, uint32_t) override { return ++unread, false; }
+                bool Component(uint32_t, uint8_t&, bool&, uint32_t&) override { return ++unread, false; }
+                bool RangedBias(uint32_t, uint32_t) override { return ++unread, false; }
+                bool SymbioteShade(uint32_t) override { return ++unread, false; }
+                bool AerialMove(uint32_t) override { return ++unread, false; }
+                bool RageMode() override { return ++unread, false; }
+                bool Grabbed() override { return ++unread, false; }
+                uint32_t BaseContext() override { return base; }
+                bool CloseMode(uint8_t*, const cc::FitCondition&, uint32_t*, int32_t&) override { return ++closeAsked, closeAnswer; }
+            };
             struct TakeRules final : cc::FitWorld {
                 std::vector<const ts::Call*> ons, acts;
                 size_t on = 0, act = 0;
                 uint64_t lists[3] = {};
-                int wrong = 0, applied[3] = {}, acted[3] = {};
+                int wrong = 0, applied[3] = {}, acted[3] = {}, byPort = 0, derived = 0, readAnswers = 0, actsWrong = 0;
+                uint8_t* mover = nullptr;
+                const cc::FitEntry* entry = nullptr;
+                TakeFacts facts;
                 bool Applies(int list, int index) override {
                     if (on >= ons.size()) return ++wrong, false;
                     const ts::Call& c = *ons[on++];
                     wrong += c.pre_regs().rdx != lists[list] + 0x78 * uint64_t(index);
                     const bool yes = (c.post_regs().rax & 0xff) != 0;
+                    const cc::FitRule& rule = entry->rules[list][size_t(index)];
+                    const bool known = std::all_of(rule.conditions.begin(), rule.conditions.end(), [](const cc::FitCondition& k) { return k.kind == cc::kCondBaseContext || k.kind == cc::kCondCloseMode; });
+                    if (known) {
+                        facts.closeAnswer = yes, facts.closeAsked = 0;
+                        wrong += cc::RuleApplies(mover, rule, facts) != yes;
+                        (facts.closeAsked ? derived : byPort)++;
+                    } else {
+                        ++readAnswers;
+                    }
                     applied[list] += yes;
                     return yes;
                 }
@@ -673,13 +704,13 @@ int main(int argc, char** argv) {
                     if (act >= acts.size()) return ++wrong, false;
                     const ts::Call& c = *acts[act++];
                     wrong += c.pre_regs().r8 != lists[list] + 0x78 * uint64_t(index) || !Same(&fit, c.pre_dump("fit").data(), 4);
-                    fit = ts::at<float>(c.post_dump("fit"), 0);
-                    const bool yes = (c.post_regs().rax & 0xff) != 0;
+                    const bool yes = cc::RuleAct(mover, entry->rules[list][size_t(index)], fit, facts);
+                    actsWrong += !Same(&fit, c.post_dump("fit").data(), 4) || yes != ((c.post_regs().rax & 0xff) != 0);
                     acted[list] += yes;
                     return yes;
                 }
             };
-            int calls = 0, same = 0, idle = 0, idleSame = 0, noInput = 0, entrySame = 0, ruleCalls = 0, wrong = 0, planesSame = 0, closeOn = 0, raised = 0, lowered = 0, ruleSpeed = 0, rulesWrote = 0, applied[3] = {}, acted[3] = {};
+            int calls = 0, same = 0, idle = 0, idleSame = 0, noInput = 0, entrySame = 0, ruleCalls = 0, wrong = 0, planesSame = 0, closeOn = 0, raised = 0, lowered = 0, ruleSpeed = 0, rulesWrote = 0, applied[3] = {}, acted[3] = {}, byPort = 0, derived = 0, readAnswers = 0, actsWrong = 0, unread = 0, noBlend = 0, ruleKinds = 0;
             std::string first;
             for (const auto& c : rec.calls("ccm_fit")) {
                 if (!c.pre || !c.post) continue;
@@ -702,7 +733,12 @@ int main(int argc, char** argv) {
                     continue;
                 }
                 const cc::FitEntry& e = fitEntries[0];
+                const ts::Call* blend = blendBefore(c.pre->qpc);
+                noBlend += !blend;
+                world.mover = m.data(), world.entry = &e, world.facts.base = blend ? ts::at<uint32_t>(blend->post_dump("self"), 0x70) : 0;
                 for (int l = 0; l < 3; l++) world.lists[l] = ts::at<uint64_t>(entry, 0x28 + 0x10 * size_t(l));
+                ruleKinds = e.unported == 0 && e.rules[0][0].action.kind == cc::kActScaleByEnemyCount && e.rules[0][0].conditions.empty() && e.rules[1][0].conditions.size() == 2 && e.rules[1][0].conditions[0].kind == cc::kCondBaseContext &&
+                            e.rules[1][0].conditions[0].allowNames && !e.rules[1][1].conditions[0].allowNames && e.rules[1][1].action.kind == cc::kActCloseMode && e.rules[2][5].conditions[0].botTypes == 8 && e.rules[2][7].action.value == 6.0f;
                 entrySame += ts::at<float>(entry, 0x18) == e.defaultDistance && ts::at<float>(entry, 0x24) == e.offScreenMaxIgnore && ts::at<float>(entry, 0x78) == e.defaultBonus &&
                              ts::at<uint32_t>(entry, 0x30) == e.rules[0].size() && ts::at<uint32_t>(entry, 0x40) == e.rules[1].size() && ts::at<uint32_t>(entry, 0x50) == e.rules[2].size();
                 in.entry = &e;
@@ -721,10 +757,11 @@ int main(int argc, char** argv) {
                 const cc::FitOut out = cc::ZoomFit(m.data(), in, world);
                 const uint64_t speedAt = out.speedList < 0 ? entryAt + 0x58 : world.lists[out.speedList] + 0x78 * uint64_t(out.speedIndex) + 0x40;
                 std::memcpy(m.data() + cc::kZoomSpeed, &speedAt, 8);
-                bool wrote = false;  // what the conditions and actions themselves leave in the mover (not ported: taken from the image after)
-                for (size_t at : {size_t(0x10a8), size_t(0x10ac), size_t(0x1128), size_t(0x112c)}) wrote |= !Same(m.data() + at, post.data() + at, 4), std::memcpy(m.data() + at, post.data() + at, 4);
+                bool wrote = false;  // what the CloseMode condition leaves in the mover (not ported: taken from the image after)
+                wrote = !Same(m.data() + cc::kCloseList, post.data() + cc::kCloseList, cc::kMoverSize - cc::kCloseList), std::memcpy(m.data() + cc::kCloseList, post.data() + cc::kCloseList, cc::kMoverSize - cc::kCloseList);
                 rulesWrote += wrote;
-                const bool ok = Same(m.data(), post.data(), cc::kMoverSize) && world.wrong == 0 && world.on == world.ons.size() && world.act == world.acts.size();
+                const bool ok = Same(m.data(), post.data(), cc::kMoverSize) && world.wrong == 0 && world.actsWrong == 0 && world.facts.unread == 0 && world.on == world.ons.size() && world.act == world.acts.size();
+                byPort += world.byPort, derived += world.derived, readAnswers += world.readAnswers, actsWrong += world.actsWrong, unread += world.facts.unread;
                 same += ok, wrong += world.wrong, ruleCalls += int(world.on + world.act), closeOn += post[cc::kCloseMode] != 0, ruleSpeed += out.speedList >= 0;
                 const float rules = world.act ? ts::at<float>(world.acts[world.act - 1]->post_dump("fit"), 0) : -1.0f, fit = ts::at<float>(post, cc::kFitDistance);
                 raised += fit > rules && rules >= 0.0f, lowered += fit < rules;
@@ -744,7 +781,11 @@ int main(int argc, char** argv) {
                       std::to_string(idleSame) + " of " + std::to_string(idle) + " without an entry leave the image; the entry's numbers and rule counts are the install's on " + std::to_string(entrySame) + ", 0x9945e0's planes of the frame matrix at the pivot on " +
                       std::to_string(planesSame) + "; " + std::to_string(ruleCalls) + " calls of 0x996760 and 0x993500 in the port's order (" + std::to_string(wrong) + " out of it); a default / close / always rule applied on " + std::to_string(applied[0]) + " / " +
                       std::to_string(applied[1]) + " / " + std::to_string(applied[2]) + " and its action said yes on " + std::to_string(acted[0]) + " / " + std::to_string(acted[1]) + " / " + std::to_string(acted[2]) + "; the close mode on after on " +
-                      std::to_string(closeOn) + ", a rule's speed on " + std::to_string(ruleSpeed) + "; the fit distance above the rules' (the bonus for targets off the screen) on " + std::to_string(raised) + ", below on " + std::to_string(lowered) + "; the conditions and actions changed their own words in the mover (+0x10a8, +0x10ac, +0x1128, +0x112c: taken from the image after) on " + std::to_string(rulesWrote));
+                      std::to_string(closeOn) + ", a rule's speed on " + std::to_string(ruleSpeed) + "; the fit distance above the rules' (the bonus for targets off the screen) on " + std::to_string(raised) + ", below on " + std::to_string(lowered) + "; the CloseMode condition changed its words in the mover (+0x10a8 .. +0x112f: taken from the image after) on " + std::to_string(rulesWrote));
+            Check(ran > 0 && actsWrong == 0 && unread == 0 && noBlend == 0 && ruleKinds == 1,
+                  session + " the rules by the port: every action's distance and answer from RuleAct (" + std::to_string(acted[0] + acted[1] + acted[2]) + " actions, " + std::to_string(actsWrong) + " differ); RuleApplies answers " + std::to_string(byPort) +
+                      " rule calls with its facts read (no conditions, or BaseContext failing: the blender's base context of the last update before, missing on " + std::to_string(noBlend) + "), " + std::to_string(derived) +
+                      " with the CloseMode condition's answer DERIVED from the rule's (0x9962a0 is not ported); " + std::to_string(readAnswers) + " answers of the always-enforced rules are read (their facts are in no dump)");
         }
         // 0x9975b0 (TrackTargets) whole with its inputs read. Read: the mover before; the lock component's mode, target and clock (ccm_tlock +0x54,
         // +0x74, +0x60); the framer's target (ccm_tframer's out); the attack component's answer and clock (ccm_tattack's al, +0x88); the hero's
