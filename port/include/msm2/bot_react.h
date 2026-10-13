@@ -1005,15 +1005,30 @@ class WallFlopEnv {
   virtual float InstanceB() = 0;                               // 0x28cc700(anim, 0): the instance's +0x404, 1.0 without one (the phase 0 ignores the answer)
   virtual void RootSolve(const float params[6], uint16_t flags, float out[3]) = 0;  // 0x28c9600(anim, out, 0, params): the clip's root motion to a target point; the params are 3 floats of the point, 12.0f, 0.0f, the time; the flags 0x0100
   virtual void Move(const float step[3], const float facing[3], float dt, bool flag) = 0;  // the state's vf21 [vtable +0xa8](state, step, facing, dt, flag): BotStateBase 0x32e85d0
-  virtual void Hold(uint8_t* st, float dt) = 0;                // 0x895380(state, dt): phase 1, the bot is on the wall
   virtual void BaseMove(uint8_t* st, float dt) = 0;            // [[state] +0x90](state, dt): BotStateBase's vf18 0x32e8260, the bot moved by the clip's frame root motion
   virtual bool ClipOver(uint8_t* st, bool flag, uint32_t n) = 0;  // 0x32e8dc0(state, flag, n): BotStateBase's "the clip is over"
-  virtual void Settle(uint8_t* st) = 0;                        // 0x891f90(state): the frame's motion to the mover manager
+  // The Settle 0x891f90 (WallFlopSettle), docs/re/enemy-react.md "Round thirty":
+  virtual void AnimPose(uint8_t pose[0x40]) = 0;               // 0x28cba80(anim, out): the clip's root pose (quat +4, vec3 +0x14) and its start pose (quat +0x24, vec3 +0x34)
+  virtual void FeetBlend(float radius, const float v[3], float rate, float a, float b) = 0;  // 0x3f8060(cache, radius, &v, rate, a, b): the mover manager's radius (+0xd98 ..) and capsule feet
+  virtual void ProbeFeet(const float v[3], bool world, float rate, bool b1) = 0;  // 0x350d2f0(manager, &v, world, rate, b1): the mover manager's probe feet (mover_lift.h SetLift)
+  // The Hold 0x895380 (WallFlopHold): the wall contact, the actor's components and the mover.
+  virtual bool Paused() = 0;                                   // 0x342a180(actor): the actor's HitPause component (0xc219b00) +0x60 > 0
+  virtual void MoveDataSet(uint32_t bits) = 0;                 // 0x35206b0(actor, bits): the actor's CVCMoveData component (0xc22b770) +0xa0 |= bits
+  virtual void MoveDataClear(uint32_t bits) = 0;               // 0x351fc80(actor, bits): the same component's +0xa0 &= ~bits
+  virtual void ContactFree(const uint8_t* contact) = 0;        // 0x2b7f7d0(contact): frees a pooled contact object (null is ignored)
+  virtual uint64_t ContactBody(const uint8_t* comp) = 0;       // 0x354cbb0(comp, &out): the physics component [cache +0x108]'s body handle
+  virtual uint8_t* ContactCreate(uint32_t owner, uint64_t body, const float pos[3], float radius, uint16_t a, uint16_t b) = 0;  // 0x2b7e610("BotStateWallFlop::UpdateWallContact", id, body, &pos, radius, 1, 0)
+  virtual const uint8_t* ContactMatrix(uint64_t handle) = 0;   // 0x2b843d0(handle): the body's world matrix (64 bytes; a default body's when the handle is stale)
+  virtual bool ContactTriangle(const uint8_t* record, float v1[3], float v2[3], float v3[3]) = 0;  // 0x2b7ace0(state +0xd8, out1, out2, out3): the contact's triangle; false when none
 };
 // 0x893ce0(state), called by OnEnter last: see port/bot/wall_flop.cpp.
 void WallFlopStart(uint8_t* st, WallFlopEnv& env);
 // 0x894d30(state, dt): the Update's phase 0, the bot carried to the wall (the state's step toward the wall, its facing turned toward the wall's normal).
 void WallFlopCarry(uint8_t* st, float dt, WallFlopEnv& env);
+// 0x895380(state, dt): the Update's phase 1, the bot on the wall (the step blended from the clip's frame root motion and the velocity, the wall contact object kept in +0xd0).
+void WallFlopHold(uint8_t* st, float dt, WallFlopEnv& env);
+// 0x891f90(state): after every phase, the mover manager's feet from the clip's root pose (no state field is written).
+void WallFlopSettle(uint8_t* st, WallFlopEnv& env);
 // 0x894a30(state, dt), the Update (vf10): the function of the phase +0x78, then 0x891f90, then the velocity to the wall's local frame (0x893080 without `all`).
 void WallFlopUpdate(uint8_t* st, float dt, WallFlopEnv& env);
 // 0x892850. The params are the 0x90 bytes of WallFlopParamsInit / WallFlopNode. The pointers in the state (+0x18, +0x40) are followed as the exe does,

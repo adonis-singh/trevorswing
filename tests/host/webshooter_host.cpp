@@ -52,8 +52,17 @@ int main(int argc, char** argv) {
         w.ped[7].m = PedAt(0, 6);
         Script sc = taps;
         sc.oneHit = oneHit;
+        AudioTrace audio(argv[3]);
+        sc.audio = &audio;
         const Result r = Run(argv, w, sc);
         const std::string name = oneHit ? "open ground, one hit" : "open ground, one_hit 0";
+        audio.print(name.c_str());
+        // The sounds (docs/log/claude-audio-combat.md round eight; no take of the shots has audio hooks, the events are the install's Conduits' and the exe's senders'): the
+        // webbed effect's start sends the ped TargetWebbedEvent (StatusEffectWebbed vf0 0x16c62c0), enm_aud_shared answers WPN_Web_FullyWebbed; once.
+        Check(audio.count("WPN_Web_FullyWebbed", "ped 7") == 1 && audio.first("WPN_Web_FullyWebbed", "ped 7") == w.ped[7].takenAt,
+              name + ": the ped's WPN_Web_FullyWebbed sounds once, on the frame the webbed effect starts (" + std::to_string(audio.first("WPN_Web_FullyWebbed", "ped 7")) + " against " +
+                  std::to_string(w.ped[7].takenAt) + ")");
+        Check(audio.count("Stop_OBJ_Yanked_Flewby", "ped 7") == 0, name + ": no wall stick, no BotWallStuckEvent sound");
         Show(("RB x 4 at a ped 6 m ahead, " + name).c_str(), r, w);
         const PedWorld::Ped& p = w.ped[7];
         Check(!r.threw, name + ": no exception");
@@ -108,8 +117,21 @@ int main(int argc, char** argv) {
         PedWorld w;
         w.ped[7].m = PedAt(0, 6);
         w.walls = {{{-3, 0, 7.0f}, {3, 4, 7.4f}}};
-        const Result r = Run(argv, w, taps);
+        AudioTrace audio(argv[3]);
+        Script sc = taps;
+        sc.audio = &audio;
+        const Result r = Run(argv, w, sc);
         Show("RB x 4 at a ped 6 m ahead with a wall 1 m behind it", r, w);
+        audio.print("wall behind");
+        Check(audio.count("WPN_Web_FullyWebbed", "ped 7") == 1 && audio.first("WPN_Web_FullyWebbed", "ped 7") == w.ped[7].takenAt, "wall behind: WPN_Web_FullyWebbed on the frame the webbed effect starts");
+        // BotStateWallStuck's OnEnter 0x896610 posts BotWallStuckEvent: enm_aud_shared answers Stop_OBJ_Yanked_Flewby (dev/camera-10 and the stealth kills: the same stop
+        // after a yanked or thrown bot's landing). It comes on the frame of the stick, and the blanket over the pinned ped (WebBlanketActivateEvent / SpawnedEvent: Play_WPN_Web_FullWrap,
+        // WPN_gdgt_webShooter_bullet_impact) after it.
+        Check(audio.count("Stop_OBJ_Yanked_Flewby", "ped 7") == 1 && audio.first("Stop_OBJ_Yanked_Flewby", "ped 7") == w.ped[7].hitAt, "wall behind: Stop_OBJ_Yanked_Flewby sounds once on the frame of the stick (" +
+              std::to_string(audio.first("Stop_OBJ_Yanked_Flewby", "ped 7")) + " against " + std::to_string(w.ped[7].hitAt) + ")");
+        const int blanket = audio.first("WPN_gdgt_webShooter_bullet_impact", "ped 7");
+        Check(blanket > w.ped[7].hitAt && blanket <= w.ped[7].hitAt + 10 && audio.count("Play_WPN_Web_FullWrap", "ped 7") >= 3, "wall behind: the blanket over the pinned ped sounds after the stick (" +
+              std::to_string(blanket) + "; " + std::to_string(audio.count("Play_WPN_Web_FullWrap", "ped 7")) + " Play_WPN_Web_FullWrap with the react clip's own)");
         const PedWorld::Ped& p = w.ped[7];
         Check(!r.threw, "wall behind: no exception");
         Check(p.webImpacts == 3, "wall behind: three shots reach the ped (the third fills the tracker; the fourth has no live target)");

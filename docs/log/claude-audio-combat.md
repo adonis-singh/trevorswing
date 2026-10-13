@@ -850,3 +850,123 @@ session); no conflict; whole tree built; the plugin's cross build passes (gta.sh
   harness's Enter did not take it); stopped and booted again, fine.
 - Open as the worker lists: no replay of the controller (re/specs/enemyreact/rate_window.spec written for a take), the guest's first
   step a frame early and the release's 5.5 cm step, the ender's extra pain voice, the body-impact sound.
+
+## Round eight (Sonnet): the sounds of the web moves, the takedown, the sense and the dodge (2026-10-13)
+
+**Asked** (the user: "do audio alongside all this, I want to judge audio too for these new things"): per move, what MSM2 plays, what the host played, host the missing at MSM2's
+times, checks that fail on the old code, the harness (`threat_check.py --sound`), the commands for the lead. Commits on claude-audio-combat (on main 0aca38e73 + the merge
+67463f09b): b229bbeca (actor events for a ped, Conduit factories), ea6d120d0 (the hosting), eb362604f (audio_trace.h and the tests), d617f3e80 (threat_check.py). Nothing ran in
+a game and nothing was heard. Tags: [take] a recording with audio hooks, [install] the install's Conduits / clips / configs, [exe] a constant found in the exe's code, [run] a test,
+[read] read only.
+
+### 0. What the takes can say
+None of dev/webopen-1, airslow-1, whip-5, yank-1, thin-1, takedown-1 has the audio hooks (`union.spec` of those has rumble hooks at most; `ak_post_event` is in camera-1 .. 10,
+clipclock-1, groundtoair-1, hitaudio-1 .. 3, hitfx-1 .. 7, jumptoair-2 / 3, selection-1 only) [run: grep of the specs]. No take has an RB web shot with audio. dev/camera-10 has the
+yank and the kick throw with audio (WebLineFire x7, WebYankGeneric x5, WebYankAndThrowDown x1, SyncedThrow x1; `scratch state_audio.py`, a throw-away script, deleted), dev/hitfx-2 / 6 / 7
+have the stealth kills (hit_audio_ref.py --clip Stealth), camera-10 also has the spider sense (activate, red, lp_STOP). So the RB shot's rows are [install] + [exe], not [take].
+How I found the senders [exe]: the 32-bit crc32 of an event class name searched in .text, mapped to the function by pdata (scratch `senders.py`): e.g. TargetWebbedEvent 83b14904 in
+0x16c62c0 (StatusEffectWebbed vf0) and 0x16c71a0, BotWallStuckEvent 05534a09 in 0x896610 (BotStateWallStuck OnEnter), StealthTakedownStartedVictimSideEvent 4d3b426b in 0x10f87d0,
+Finished 0xd4a37b61 in 0x10f83c0 (both in the ported manager), HeroWebYankAndThrowEvent d322ba5a / WebYankAndThrowVictimYankedEvent e460347d in 0x1299860 (the ported AtBeginYank),
+SpiderSenseWarningStartEvent 40a54a31 in 0x10f4fc0.. (port/state/spider_sense.cpp), the window summaries in 0x108b1f0 (port/state/threat.cpp). A constant in a function is not a
+proof the call runs in the move; where the ported state calls it, the host's timing is the port's.
+
+### 1. RB web shots (webshooter_host)
+| MSM2 event | id | when | object | source |
+|---|---|---|---|---|
+| (the shot from the hand, its flight, its hit's splash) | - | - | - | **not found**: no clip SoundEvent in Dual_Fire_*, none in the weapon's VFX (the packages I read have no sound strings), none in any Conduit I scanned (Play_WPN_Web_Impact_Hit / _Fire are clip SoundEvents of other clips). Open. |
+| WPN_Web_FullyWebbed | b193a923 | the third shot: the effect's start (host: taken 153) | enemy | [install] enm_aud_shared TargetWebbedEvent, [exe] 0x16c62c0 |
+| Stop_OBJ_Yanked_Flewby | f6401c08 | with a wall: the stick, two frames after (155) | enemy | [install] BotWallStuckEvent, [exe] 0x896610 |
+| Play_WPN_Web_FullWrap, WPN_gdgt_webShooter_bullet_impact (+ FullWrap again) | b1324838, 87b3b6ba | the blanket over the pinned ped (158) | enemy | [install] WebBlanketActivateEvent (shared), WebBlanketSpawnedEvent (I20_Thug_Combat), [exe] 0x868d50 / 0x16cdc20 |
+| Play_WPN_Web_FullWrap, Play_FOL_Enemy_Impact_Sweet | | the wall react clips' SoundEvents (161) | enemy | [install] already hosted (round one's bot clip events) |
+Host before: only the ped's clips (above, 161) and the cloth foley; **no shot, no hit, no stuck sound**. [run: AudioTrace in webshooter_host]. Now: the three Conduit rows. **Not
+hosted: the shot's own sound.** HeroWebFireEvent (7507304a) is sent by the web strike only; its kWebShooter filters have no sound.
+
+### 2. Web throw (webthrow_host, webwhip_host)
+| MSM2 event | id | when | object | source |
+|---|---|---|---|---|
+| WPN_gdgt_webShooter_traversal_shoot + HAP_Hero_Web_Swing_Traversal_Shoot, once per line | e0e80e59, c79bed68 | the line fire: shot (camera-10 +11/+12 of WebLineFire) | hero | [take] [install] HeroRopeFiredEvent: already hosted (events at 76 and 87) |
+| WPN_gdgt_webShooter_traversal_impact | 8ba833aa | line arrival (+1) | a proxy at the line end | [take] already hosted (0xae47a594) |
+| HAP_Hero_Weapon_yank_gen_wDLY | 0b02ac1c | the yank/throw state's first frame (camera-10 9094 and 9095) | hero | [take] [install] HeroWebYankEvent 4fef3195, port proc.cpp:285 |
+| HAP_CHR_Playable_Throwable_Whoosh_LP_gen, Play_OBJ_Yanked_FlewbyMedium | 598687bf, 61e4325b | the same frame (9095) | the ped | [take] [install] WebYankAndThrowVictimYankedEvent e460347d |
+| WPN_web_yank_twirl_whoosh_air / _base, HERO_NV_ATTACK_IN_MASTER, HERO_NV_ATTACK_LARGE_OUT_MASTER | | the spin and release clips | hero | [take] clip SoundEvents: already hosted (the host's clip says _base where the take's says _air: another clip variant) |
+| CHR_GBL_BodyImpact_Web_Clothesline, WPN_web_yank_enemy_default, HAP_Hero_Yank_Throw_enm, HAP_Hero_Yank_Contact_Impact_enm, WPN_web_yank_STOP, Stop_OBJ_Yanked_Flewby (+ HAP_CHR_..._STOP), CHR_GBL_BodyImpact_ObjectMaterial_Xtreme | | the victim's react starts / flight / landing (camera-10 6637, 9104) | the ped | [install] BotReactStartedEvent (SpecialReactName YankTowardsHero / YankDirection / ObjectAttachedToWeb ...), BotFlungStartEvent / BotFlungStopEvent, BotReactGroundSlammedEvent. **Not hosted** (the bot host's react states do not send them). |
+A vehicle on the web has no MSM2 sound of its own: the hero's side is the state's (yank haptic, clips), the vehicle has no sound source: nothing sounds on it (OURS, chosen: MSM2 has
+no such thing to copy; a car's whoosh would be a new sound design). The kick throw (SyncedThrow) is camera-10 6597: its line fire and the hero's clip sounds are the same hosted
+paths; its victim sounds are the not-hosted row above. Host before: no yank haptic, nothing on the ped. Now: rows 3 and 4 (webthrow_host: 113 and 113). The Web Whip (armed ped): the same
+events through the same Impl::post.
+
+### 3. Stealth takedown (takedown_press_host)
+The hero's clips' SoundEvents and the victim's reaction clip's are hosted (round one) and now checked per variant against dev/hitfx-2 / 6 / 7 [run]: v2 Play_Hero_Web_YankAir,
+HERO_NV_ATTACK_SMALL_FINISHER_MASTER, victim ENM_NV_DEATH_TAKEDOWN_MASTER; v3 HAP_Melee_Takedown_Throw_LegSqueeze_Throw, the finisher voice, Play_WPN_Web_Impact_Fire / _FullWrap on the
+hero (+10 / +12 in the take; 147 / 149 in the rig for an impact at 137), the victim's HAP_Melee_Takedown_Enemy_Slam_Ground (129) and ENM_NV_DEATH_TAKEDOWN_MASTER (133); v4 the spin kick's.
+**New:** CHR_ENM_StealthTakedownTarget_On (85814901) on the victim on the frame the move starts (dev/hitfx-6 3456 +0, [take]), from StealthTakedownStartedVictimSideEvent in
+HostWam::StealthTakedownStart; and CHR_ENM_IsStealthTakedownTarget_Off (22bbeaa5) from the Finished event at the hit window (MSM2 posts it at 0x10f83c0; not seen in a take). Not hosted:
+CHR_gbl_BodyImpact_ObjectMaterial_Soft (the victim's landing, +7 .. +10), Stop_WPN_Player_Venom_Stun_Loop, the impact's Dmg/haptic set in the rig (the game's HostWam::impactSound has it).
+
+### 4. Spider sense and the bullet dodge (threat_audio_host)
+| event | id | when | source |
+|---|---|---|---|
+| chr_playable_spidey_sense_activate | faa1f157 | the warning starts (SpiderSenseWarningStartEvent) | [take] camera-10 6570, 9036 |
+| chr_playable_spidey_sense_red (and _red_ranged) | deb4b101, 0893302d | the perfect window opens (HeroPerfectDodgeWindowOpenEvent f2c81442 / Ranged e97de69d) | [take] 9054 (melee) |
+| Play_FOL_Hero_Dodge_TimeScale_Return | 6fb6a587 | the counterable window closes (dccb20a6) | [take] 9068 |
+| chr_playable_spidey_sense_lp_STOP | 69213c67 | the warning stops (SpiderSenseWarningStopEvent) | [take] 6584, 9076 (twice there: two senders) |
+| Play_FOL_Hero_Dodge_Perfect, Play_FOL_Hero_Dodge | 4cd7716e, 3dd26954 | the dodge (HeroPerfectDodgeEvent) | [install] hero_aud_shared_spiderhero; already hosted by dodge.cpp |
+| Play_FOL_Player_Swoosh_Dodge, HERO_NV_JUMP_DODGE_MASTER | | the dodge clip | clip SoundEvents, already hosted |
+| Play_FOL_Hero_Dodge_TimeScale (the slow motion's start) | | | **not found** in any Conduit; probably the time scale system's. Open. |
+Host before: **none of the warning's sounds** (HostThreats' events went nowhere: "no MSM2 sounds"); the dodge's own sounds yes. Now (rig, 60 Hz): activate 61 (the Register at 60), red 104, lp_STOP
+131 (the shot's frame), with a dodge at 118: Dodge_Perfect / Dodge 121, TimeScale_Return and lp_STOP 122 [run]. The take's timeline is the same order (activate, red, TimeScale_Return, lp_STOP).
+
+### 5. Tests [run, tools/capped.sh ctest, exact names]
+20 of 20: hit_audio_host, webthrow_host, webwhip_host, webshooter_host, webfire_anim_host, takedown_press_host, enemy_host, threat_audio_host (new), combat_events_host, webstrike_host,
+melee_manager_host, impact_sound_host, dodge_host, jump_to_air_host, lockon_host, melee_range_host, into_collision_host, airmelee_host, air_melee_ped_host, combat_camera_host. The
+plugin's cross build compiles the seven changed sources (build-mingw: conduit, hero_audio, threat_host, wam, webblanket, webshooter, webwhip .cpp.obj). New: tests/host/audio_trace.h (the
+offline seam: HeroAudio's queues answered by the same Conduits, no Wwise), ped_world.h's Script gets audio, threatAt / threatHit / dodgeAt.
+**Mutants** (hand, each run, output read, restored with git checkout + touch): web throw: the hero's yank event dropped -> webthrow_host FAILS (2 checks: the throw and the vehicle); the
+victim's event sent to the hero instead of the ped -> FAILS (ped checks); web shot: TargetWebbedEvent dropped -> webshooter_host FAILS (3); BotWallStuckEvent to the wrong ped -> FAILS (1);
+WebBlanketActivateEvent dropped -> FAILS (1); takedown: the start's event dropped -> takedown_press_host FAILS; the finish sent with the start's hash -> FAILS; sense: the start dropped
+-> threat_audio_host FAILS (4); the stop dropped -> FAILS (4); the window summaries dropped -> FAILS (2, the red stage). **Not run: "a frame early"** (the checks compare frames to the state's
+own: 113 = 113, 153 = 153, 155 = 155, but I built no early-sending mutant). The dodge's own checks (Dodge_Perfect / Dodge) passed on the old code too: they guard, they do not discriminate.
+The new checks fail on the old code for everything else above (the old code sent none of those events).
+
+### 6. The lead's commands (each with --sound; combat_av.mkv / threat_av.mkv are the mux; rows of combat.csv / threat.csv, column audio_posts, ids as 8 hex digits)
+combat_check.py --sound works with --button RB, --button WHIP, --button Y --vehicle ... --peds 0 (the exit code ignores the missing peds) and --back by reading the code (the recorder does not
+depend on the button; the WHIP branch holds Y 0.6 + 0.4 + max(--hold, 0.3) s). Not run.
+- web shots: `combat_check.py --sound --button RB --peds 1 --presses 3 --gap 0.7 --dist 8.6 --heading 100 --tail 3`: no shot sound (open); at the third shot's effect b193a923 (ped's
+  object, the row where `enemy` shows the webbed reaction), with the wall f6401c08 two rows later, then b1324838 / 87b3b6ba (the blanket) and the clip's b1324838.
+- web throw of a person: `combat_check.py --sound --peds 1 --presses 1 --button WHIP --hold 2.5 --dist 6 --shot-gap 0.12 --tail 4`: e0e80e59 + c79bed68 twice at the line fire, then 0b02ac1c
+  (hero) with 598687bf + 61e4325b (ped) on the same row, the state's first.
+- web throw of a car: `combat_check.py --sound --peds 0 --vehicle blista --vehicle-dist 7 --button Y --presses 1 --hold 2.4 --tail 5 --shot-gap 0.15`: e0e80e59 / c79bed68, 0b02ac1c; nothing on the car.
+- stealth takedown: `combat_check.py --sound --peds 1 --presses 1 --back --dist 1.8 --tail 4`: 85814901 on the row melee_synced begins (and the finish's 22bbeaa5 at the hit window), then
+  the clips' (HAP_Melee_Takedown_*, 0abb8492 the slam, e574a368 the death voice, e50ba6e4 / b1324838 for v3).
+- bullet dodge: `threat_check.py --sound --peds 2 --dodge --dodge-at ranged_warning --dodge-delay 0.45 --dodge-skip 4 --seconds 14` (new flag, writes threat_av.mkv): faa1f157 at each warning,
+  deb4b101 / 0893302d at the window, then 4cd7716e + 3dd26954 on the dodge row, 6fb6a587 + 69213c67 at its end; the unanswered fourth: 69213c67 at the shot.
+
+### 7. Not done
+- The RB shot's own fire/impact sound (nothing found); the kick throw's and the web throw's victim sounds (BotReactStartedEvent / BotFlungStart / Stop / BotReactGroundSlammedEvent: the bot
+  host must send them with SpecialReactName / ReactSubState / ARName, a mechanism of its own); the slow motion's start sound; the victim's landing (CHR_gbl_BodyImpact_*).
+- The web strike's HeroWebFireEvent audio, Play_WPN_Web_Stealth_* and the Web Whip's armed-ped strike sounds (not looked at). "A frame early" mutants. Nothing was heard or run in a game.
+### 8. Not sure of
+- That WebBlanketSpawnedEvent (0x16cdc20) is sent with the blanket's creation and WebBlanketActivateEvent with its clip event: FullWrap may then play three times in a wall stick (two events and
+  the react clip) where MSM2 plays it fewer times; only the constants were read. TargetWebbedEvent at the effect's start: 0x16c62c0 holds the constant, 0x16c71a0 too (the second send is unread).
+- That every window summary (`nullPayload` messages to the hero) is an event of the hero's Conduits: unknown hashes answer nothing, known ones sound as MSM2's.
+- The lead's rows: the object column (hero or the ped) is the host's; the wall rows depend on the wall being within the stick's reach (--heading 100 near a wall).
+**Shared files touched**: threat_host.cpp (Send, Post), wam.cpp / wam.h (sendToTargets), webwhip.cpp (post), webshooter.cpp (one line), webblanket.cpp, wallstuck.h, hero_audio.*, conduit.*,
+actor_events.h; tests/host/CMakeLists.txt (conduit.cpp on the targets that include ped_world.h).
+
+## Lead review of round eight (claude, 2026-10-13)
+
+A Sonnet 5.5 round on the user's "do audio alongside all this, I want to judge audio too for these new things". Its commits after its
+merge of main cherry-picked on main (over the spider sense's look), built.
+- [run] 20 exact-name tests pass (threat_audio_host new). No mutant of my own this round (the round's ten are in the code I would
+  have picked from).
+- [run] Live, five sessions recorded with --sound (snd-rb, snd-ped, snd-car, snd-td, snd-dodge, all 20261013-143..): no fatal; every
+  `*_av.mkv` has an audio stream that is not silent (mean -36 .. -28 dB, peaks -12 .. -5 dB); the expected ids are in `audio_posts`:
+  RB b193a923 1, f6401c08 1, b1324838 3, 87b3b6ba 1; ped throw e0e80e59 3, c79bed68 2, 0b02ac1c 1, 598687bf 1, 61e4325b 1; car
+  e0e80e59 6, c79bed68 2, 0b02ac1c 1; takedown 85814901 1, 22bbeaa5 1; dodge faa1f157 14, deb4b101 9, 0893302d 9, 6fb6a587 9,
+  69213c67 15.
+- **I have not heard any of it** (no one has: the lead cannot listen): the counts say what was posted, not how it sounds.
+- To check by ear or in a take: Play_WPN_Web_FullWrap (b1324838) three times at one wall stick (the round's own doubt); the sense's
+  activate 14 times and its loop stop 15 times for 9 warnings; the dodge's 4cd7716e / 3dd26954 did not post (0): the dodges of that
+  run post 2b99dcb7 and a80b34fd (7 each), so those two ids are the perfect dodge's only, or the round's table is wrong there.
+- Not hosted, as the round says: the RB shot's own fire and impact sound (not found in the install's clips, VFX or Conduits), the
+  thrown / yanked enemy's react sounds, the slow motion's start, landing sounds, the car on the web (left silent by choice).

@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "audio_trace.h"
 #include "enemy.h"
 #include "webblanket.h"
 #include "msm2/assets.h"
@@ -18,6 +19,7 @@
 #include "mxcsr.h"
 #include "ported.h"
 #include "swing_anim_graph.h"
+#include "threat_host.h"
 #include "traversal.h"
 #include "webropes.h"
 #include "webshooter.h"
@@ -317,6 +319,10 @@ struct Script {
     std::vector<int> rbTaps;      // frames at which RB goes down for four frames
     int stickFrom = -1;           // the move stick forward from this frame on
     float dt = kDt;               // the step
+    AudioTrace* audio = nullptr;  // the sounds the host would post, per frame (audio_trace.h)
+    // A gunman's ranged attack on the hero as GtaThreats::frame posts it (ped 7 as the attacker, 6 m ahead): registered at threatAt, listed on screen every frame to
+    // threatHit, where its shot lands (Hit and End). dodgeAt: B (the dodge) down for four frames from this frame.
+    int threatAt = -1, threatHit = -1, dodgeAt = -1;
 };
 
 inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
@@ -329,6 +335,7 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
     Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
     seed.ground = true;
     traversal->enter(seed, world);
+    if (sc.audio) takeActorEvents(), takeImpactSounds(), takeEnemyClipSounds(), takeEnemyActorEvents();  // the earlier runs' leftovers
     Observed observed{seed.pos, seed.vel};
     std::string last;
     int wasFlying = 0;
@@ -340,6 +347,17 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
         for (const int at : sc.rbTaps)
             if (f >= at && f < at + 4) pad.buttons |= Pad::RB;
         if (sc.stickFrom >= 0 && f >= sc.stickFrom) pad.ly = 1.0f;
+        if (sc.dodgeAt >= 0 && f >= sc.dodgeAt && f < sc.dodgeAt + 4) pad.buttons |= Pad::B;
+        if (sc.threatAt >= 0 && f >= sc.threatAt && f <= sc.threatHit) {
+            ThreatInput in;
+            if (f == sc.threatAt) in.ops.push_back({ThreatOp::Kind::Register, 7, ThreatClass::Rifle, true, -1.0f});
+            in.actors.push_back({7, {0.0f, 1.2f, 6.0f}, true, ThreatClass::Rifle});
+            if (f == sc.threatHit) {
+                in.ops.push_back({ThreatOp::Kind::Hit, 7, ThreatClass::Rifle, true, -1.0f});
+                in.ops.push_back({ThreatOp::Kind::End, 7, ThreatClass::Rifle, true, -1.0f});
+            }
+            traversal->threat(in);
+        }
         if (f == sc.unlistAt)
             for (auto& [id, p] : world.ped) p.listed = false;
         if (f == sc.killAt)
@@ -348,6 +366,7 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
         try {
             out = traversal->step(sc.dt, sc.dt, pad, observed, world);
             enemies.frame(world, 0.0, sc.dt, out.enemy);
+            if (sc.audio) sc.audio->frame(f, &anim.events());
         } catch (const std::exception& e) {
             r.threw = true;
             r.what = e.what();

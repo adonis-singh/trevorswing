@@ -1,6 +1,8 @@
 // GTA's attacks as MSM2's attack warnings (threat_host.h).
 #include "threat_host.h"
 
+#include "actor_events.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -83,7 +85,10 @@ struct HostThreats::SenseEnv final : st::SpiderSenseEnv {
     std::deque<std::array<uint8_t, 0x200>> msgs;
     explicit SenseEnv(HostThreats& h) : o(h) {}
     uint32_t HeroId() override { return kHero; }
-    uint8_t* Post(uint32_t, uint32_t, uint32_t) override {
+    uint32_t postHash = 0;  // the hash of the message Post last handed out (SpiderSenseWarningStopEvent)
+    Event kind = Event::WarningStart;
+    uint8_t* Post(uint32_t hash, uint32_t, uint32_t) override {
+        postHash = hash;
         msgs.emplace_back();
         return msgs.back().data();
     }
@@ -93,12 +98,19 @@ struct HostThreats::SenseEnv final : st::SpiderSenseEnv {
         return 0;
     }
     void EffectParam(uint64_t, uint32_t, float) override { unreached("the halo FX parameter"); }
-    uint8_t* NewEvent(Event) override {
+    uint8_t* NewEvent(Event k) override {
+        kind = k;
         std::memset(event, 0, sizeof event);
         return event;
     }
+    // The hero's Conduits answer the events (actor_events.h): SpiderSenseWarningStartEvent 0x40a54a31 with chr_playable_spidey_sense_activate, the stop message
+    // SpiderSenseWarningStopEvent 0x199f7629 with chr_playable_spidey_sense_lp_STOP; the imminent-danger pair has Miles' VFX only.
     void Send(uint8_t* e, uint32_t) override {
-        if (e != event) return;  // the stop message
+        if (e != event) {  // the stop message
+            if (postHash) sendActorEvent(postHash);
+            return;
+        }
+        sendActorEvent(kind == Event::WarningStart ? 0x40a54a31u : kind == Event::ImminentStart ? 0x237f9c0au : 0xc5259434u);
     }
     void FreeEvent(uint8_t*, Event e) override {
         if (e == Event::WarningStart) ++o.out_.haloStarts;
@@ -200,6 +212,9 @@ struct HostThreats::Env final : st::ThreatSenseEnv, st::ThreatFinalizeEnv, st::T
     bool AttackImmune(uint32_t, float, uint32_t) override { return false; }  // 0x69d960: the attacker's HitReactGame
     uint8_t* Post(const st::ThreatMessage& m) override {
         ++o.out_.messages;
+        // The attack windows' summary events (HeroPerfectDodgeWindowOpenEvent, HeroRangedPerfectDodgeWindowOpenEvent, the counterable window's close ...) are the
+        // hero's: its Conduits answer them (actor_events.h).
+        if (m.nullPayload && m.target == kHero) sendActorEvent(m.hash);
         msgs.emplace_back();
         uint8_t* b = msgs.back().data();
         std::memset(b, 0, 0x200);
