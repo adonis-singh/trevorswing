@@ -14,6 +14,38 @@ dev/hitfx-2 (59 fps, 11035 frames, the motorpool fight; the combat tracker is in
   staying 1. The factor is also 1 with a CombatCameraMover whose distance (+0x568) is beyond the phase-out's begin distance (4.5 m), and the camera stands
   at 7.4 m. Which class the fight's mover is, is **not shown by any take yet**; the hooks of section 4 show it.
 
+## 1b. dev/hitfx-3 settles it: the combat mover frames the fight **[take]**
+
+dev/hitfx-3 (60 fps, 10660 frames, fight:150 then wait:22) has section 4's hooks.
+- `ccm_solve` (CombatCameraMover vf23 0x990870) fires from record frame 3410 to the last frame: 20297 calls, **two a frame** on 10028 frames, on one
+  object whose vtable is 0x5380020. `ccm_enter` (vf12) fires once, at the start of that stretch. On the 511 frames before it only `nav_cam2` fires: the
+  follow mover. So **MSM2's fight camera is the CombatCameraMover**, on the second camera actor (the camera manager's +0x1ac; +0x1a8 is the follow
+  camera's; both handles are constant because both actors always exist and the camera system is asked for one or the other).
+- `ccm_frame` (0x993100) and `ccm_ctx` (0x9c9760) fire once a frame; one blender.
+- The mover's +0x568 (the distance the hit effects' phase-out reads) is 5.0 on the first solves and 7.0 after: the 7.4 m of dev/hitfx-2.
+- The words of the mover that change over the take (every tenth frame's image before the solve compared): +0xa6 .. 0xb4, +0x102, +0x109 .. 0x114,
+  +0x25c .. 0x280, +0x298 .. 0x29e, +0x2c8 .. 0x2dc, +0x2ee, +0x368 .. 0x388, +0x3ca .. 0x3d0 (the FollowCameraMover part, 0x3d8 bytes), then +0x438 ..
+  0x458, +0x538, +0x548 .. 0x56c and nearly everything from +0x570 to +0x800: the dump's 0x800 bytes may be short of the object.
+- Why two solves a frame, and what happened at frame 3410, are not looked at.
+- The attitude: the combat tracker is in combat on every frame of this take too (attitude_replay: 10640 of 10658 frames exact, 18 a message's, 0 differ),
+  so there is still **no end of a fight in any take**: no 5 s, no 1.5 s, no LastEnemyKill context.
+
+## 1c. What makes the combat camera the hero's **[exe, read in part]**
+
+The camera manager's update 0x10665a0 (the hook cam_cm) calls **0x1065590** (375 lines of Hex-Rays), which asks the camera system for the follow camera
+(0x105f0e0(cm, blend time, mode): cm +0x1a8) or the combat camera (**0x105eb60(cm, blend time)**: cm +0x1ac) when the one it wants is not the active one
+(0x2985910 / 0x2985540 on the camera system 0x9efee10).
+- First a mask of reasons for the follow camera (cm +0x1310): the hero's macro flags ([cache+0xa8] +0x4c & 0x3d5004: bit 0; bit 1 with a state that is
+  not class 0xb23bcc0), a component at [cache+0x1c0] (0x10cb0d0), and the hero state's class (0xb2544a0, 0xb244ea0 past its time, 0xb235280, 0xb2550a0
+  and the web line fire 0xb23f190 only while the combat camera is not the active one, 0xb2407a0, seven classes 0xb25a3d0 .. 0xb25cda0: bits 2 .. 6).
+- Without such a reason, the combat camera is wanted when one of these holds: 0x10cb0d0; 0x9d8a90 on the combat camera actor's component 0xae76cb0;
+  0x9ca240 or 0x9ca220(blender, 4) on its context blender; cm +0x142c; the CombatCameraManager's mode (0x10395d0) is 2; the global 0xc1e5a60 is 1.
+  Else, when the combat camera is already active, a time since cm +0x12c8 keeps it; else 0x8b4a90 on the component cm +0x1314 decides (reason bit 7
+  when it says no).
+- Then the gates cm +0x1308 / +0x130c, the global 0x99e7658 (2 forces it, 1 follows the decision) and bit 5 of [cache+0x250] +0x76f.
+None of the predicates (0x9d8a90, 0x9ca240, 0x9ca220, 0x8b4a90, 0x10cb0d0, 0x10395d0) is read yet: **the rule is located, not known.** For the next
+take: `hook cm_select 1065590` with `pre cm rcx+0x12c0 0x180` and `post cm @rcx+0x12c0 0x180` (once a frame) has the reasons' mask and the gates.
+
 ## 2. The classes **[exe, install]**
 
 - `Camera2::CombatCameraMover` (vtable 0x5380020, 32 slots, ClassInfo 0xae73370) is a FollowCameraMover (the port has that one: msm2/camera_layout.h, the
@@ -34,6 +66,23 @@ dev/hitfx-2 (59 fps, 11035 frames, the motorpool fight; the combat tracker is in
   distance 3.5 m, FOV 65, 5 s (what claude-yankport saw as the camera coming in to 3.3 .. 3.7 m).
 - Not found yet: what makes the combat camera the hero's (the camera manager's choice between cm +0x1a8 and +0x1ac, `CombatCameraConfig.Activation`), and
   the base distance's source (7.4 m in the take).
+
+## 2b. Hand-over (the end of claude-hitfx round seven)
+
+Nothing of the combat camera is ported, nothing has an oracle, nothing is hosted: the follow camera stays. What exists:
+- This document; the take dev/hitfx-3 with the mover's image before and after every solve (0x800 bytes), the blended context per frame (0x320 bytes at
+  the blender's +0x228) and the framing call's registers.
+- Read (Hex-Rays in data/re/ida/decomp): the selection 0x1065590 and its two requests 0x105eb60 / 0x105f0e0 (section 1c); Hero::CombatCameraManager's
+  handle cache 0x10387f0 (on the combat camera actor: +0x58 the mover, +0x5c the context blender 0xae767a0, +0x60 0xae76ab0, +0x64 0xae76cb0,
+  +0x68 0xc1fe940).
+- Not read at all: the solve 0x990870, its helpers 0x993100 / 0x996a50, the enter 0x990180, the reset 0x9906a0, vf13 0x9907f0, vf20 0x990f30, the
+  blender's update (not located: its vtable slots are 0x9c3400 .. 0x9c3fb0, its component class 0xae767a0), CombatCameraFramingTarget, the configs'
+  loaders.
+- First steps for whoever continues: (1) diff consecutive ccm_ctx dumps of dev/hitfx-3 to see which of the context's fields move and when, and find the
+  blender's update by the writers of blender +0x228 (re/fieldrefs.py on 0x9c3000 .. 0x9cb000); (2) the mover's size from its allocation (ClassInfo
+  0xae73370) before trusting the 0x800 dump; (3) port 0x996a50 (54 lines) first: it is the smallest function with both the enter and the solve as
+  callers, a good first oracle; (4) a take in which the fight ends (every enemy down, then 20 s) for the attitude and the last-enemy-kill context, with
+  cm_select.
 
 ## 3. The plan (more than one round)
 

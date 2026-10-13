@@ -365,3 +365,24 @@ Live (GTA booted 04:58, this build), no fatal: h6-timed: "timed presses: 1 of 1;
 melee_synced; h6-kill: the alerted idle 301 frames, then aggrostand_to_stand.
 The combat camera is recon only this round (docs/re/combat-camera.md): which mover frames MSM2's fights is not
 shown by any take yet; the next take carries ccm_solve / ccm_frame / ccm_ctx.
+
+## Round seven (2026-10-13): the camera take read; hand-over
+
+**Asked**: from dev/hitfx-3 say which mover frames the fights and what activates it; confirm the track-event line; the attitude's end of combat; then port
+the combat camera. The coordinator's note: stop at a committed point and hand over if the context is near its end. It is: this round reads the take and
+hands over; **no part of the combat camera is ported**.
+
+**Done**
+- **Which mover**: `ccm_solve` fires from record frame 3410 to the end (20297 calls, two a frame, one object with vtable 0x5380020), `ccm_enter` once;
+  before that only the follow mover's update. MSM2's fight camera is the CombatCameraMover on the camera manager's second camera actor. Its +0x568 is 5.0
+  at first, then 7.0. docs/re/combat-camera.md 1b.
+- **What activates it**: located, not known. The manager's update calls 0x1065590, which asks the camera system for the follow camera (0x105f0e0) or the
+  combat camera (0x105eb60). Its conditions and the six predicates still to read are in the doc's 1c, with a hook for the next take (cm_select).
+- **hit_effects_replay** on dev/hitfx-2 with the new graph data: "7 found a track joint event (7 equal the baked event, 0 of a clip whose track event the
+  graph data does not carry), 91 found an impact event (91 equal the clip's first)". Confirmed.
+- **attitude_replay** runs both takes now: dev/hitfx-3 10640 of 10658 frames exact, 18 a message's, 0 differ. The tracker is in combat on every frame of
+  dev/hitfx-3 too, the last 22 s included: **no take has a fight's end**, so the 5 s, the halo count's 1.5 s and the last-enemy-kill context are still
+  unseen in MSM2.
+
+**Not done**: every port of item 2, and so items 2 and 3 whole. The hand-over is docs/re/combat-camera.md 2b (what is read, what is not, the first four
+steps).
