@@ -1893,6 +1893,7 @@ extern "C" __declspec(dllexport) int core_tick() {
         // hand-back loop.
         const long long now = time(nullptr);
         g_recoverPause = msm2host::RecoverPause(g_fatalTimes, now);
+        const bool giveUp = msm2host::GiveUp(g_fatalTimes);
         bool recovered = false;
         std::string again;
         try {
@@ -1906,6 +1907,11 @@ extern "C" __declspec(dllexport) int core_tick() {
             again = "an exception that is not a std::exception";
         }
         g_jumpArmed = false;
+        if (recovered && giveUp) {
+            reply(0, "evt", fmt("fatal_handback frame=%d six failures within two minutes (the mod is off until the game restarts)", MISC::GET_FRAME_COUNT()));
+            guarded(+[] { emergencyHandBack(); });
+            g_jumpArmed = false;
+        }
         if (!recovered) {
             reply(0, "evt", fmt("fatal_handback frame=%d recover failed (the mod is off until the game restarts): %s", MISC::GET_FRAME_COUNT(), again.c_str()));
             guarded(+[] { emergencyHandBack(); });
@@ -1917,7 +1923,7 @@ extern "C" __declspec(dllexport) int core_tick() {
             fclose(f);
         }
         if (g_settings.notices)
-            showNotice(recovered ? fmt("TrevorSwing error in %s (GTA has control, swinging is back in %.0f s): %s", state, g_recoverPause, what.substr(0, 200).c_str())
+            showNotice(giveUp ? fmt("TrevorSwing failed six times in two minutes and is off until the game restarts (GTA has control). Last: %s", what.substr(0, 200).c_str()) : recovered ? fmt("TrevorSwing error in %s (GTA has control, swinging is back in %.0f s): %s", state, g_recoverPause, what.substr(0, 200).c_str())
                                  : fmt("TrevorSwing error in %s and its recovery failed: the mod is off until the game restarts. %s", state, what.substr(0, 200).c_str()));
     }
     return g_reload;
