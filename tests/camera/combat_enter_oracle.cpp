@@ -69,14 +69,24 @@ Mat4 g_ownNow;  // the camera actor's matrix: the enter's set replaces it
 struct Event {
   int what;
   float f[16];
-  uint64_t a, b;
-  bool operator==(const Event& o) const { return what == o.what && std::memcmp(f, o.f, sizeof f) == 0 && a == o.a && b == o.b; }
+  uint64_t a, b, sum;
+  bool operator==(const Event& o) const { return what == o.what && std::memcmp(f, o.f, sizeof f) == 0 && a == o.a && b == o.b && sum == o.sum; }
 };
 std::vector<Event> g_logExe, g_logPort;
 enum { kEvBlender = 1, kEvDistance, kEvZoom, kEvSource, kEvPivot, kEvSet, kEvHit, kEvPoints, kEvTail, kEvBaseInit, kEvLookInit, kEvBase, kEvFramer, kEvOffset, kEvAuto };
+// A logged call carries a sum of its side's mover and blender as they are at the call: a write moved across a call shows.
+bool g_noSum;  // the init: its two logged calls come between its writes, which the port does at once
+uint64_t Sum(const Side& s) {
+  if (g_noSum) return 0;
+  uint64_t h = 0xcbf29ce484222325ull;
+  for (size_t i = 0; i + 8 <= kMoverSize; i += 8) h = (h ^ get<uint64_t>(s.mover, i)) * 0x100000001b3ull;
+  for (size_t i = 0; i + 8 <= 0x400; i += 8) h = (h ^ get<uint64_t>(s.blender, i)) * 0x100000001b3ull;
+  return h;
+}
 void Log(std::vector<Event>& log, int what, uint64_t a = 0, uint64_t b = 0, const float* f = nullptr, int n = 0) {
   Event e{};
   e.what = what, e.a = a, e.b = b;
+  e.sum = Sum(&log == &g_logExe ? g_exe : g_port);
   if (f) std::memcpy(e.f, f, sizeof(float) * size_t(n));
   log.push_back(e);
 }
@@ -358,7 +368,7 @@ int main(int argc, char** argv) {
   for (int i = 0; i < 7; i++) put<uint32_t>(g_made[i], 0x1c, 0x00a00000u + uint32_t(i) * 0x101);
 
   uint64_t blendingCases = 0, clamped = 0, fromView = 0, nodeView = 0, ownView = 0, noHero = 0, activeCases = 0;
-  for (int c = 0; c < n && k.failed < 20; c++) {
+  for (int c = 0; c < n; c++) {
     const bool marks = c % 2 == 1;
     g_err = 0, g_logExe.clear(), g_logPort.clear();
     Fill(g_exe.mover, kMoverSize), Fill(g_exe.blender, sizeof g_exe.blender), Fill(g_exe.framer, sizeof g_exe.framer), Fill(g_exe.pre, sizeof g_exe.pre);
@@ -387,6 +397,7 @@ int main(int argc, char** argv) {
       k.eq_bytes({g_exe.mover + 0x3d8, kMoverSize - 0x3d8}, {g_port.mover + 0x3d8, kMoverSize - 0x3d8}, "0x991a30 the mover from +0x3d8", c);
     } else if (which == 1) {  // ---- the init, on a constructed mover whose assets are not there
       Construct(g_exe.mover);
+      Fill(g_exe.mover + 0x438, kMoverSize - 0x438);  // every word but the asset references random again: the init's own writes show
       Same(g_exe, g_port);
       std::memset(g_prius, 0, sizeof g_prius);
       put<uint64_t>(g_initArgs, 0, r.next());
@@ -399,10 +410,12 @@ int main(int argc, char** argv) {
                                 get<uint32_t>(g_made[4], 0x1c), get<uint32_t>(g_made[5], 0x1c), get<uint32_t>(g_made[6], 0x1c)};
       in.blender = made[0], in.autoRotate = made[1], in.preRotate = made[2], in.pivotBlend = made[3], in.offsetComponent = made[4], in.framer = made[5],
       in.hitEffects = made[6];
+      g_noSum = true;
       oInit(g_exe.mover, g_initArgs);
       Log(g_logPort, kEvBaseInit);
       Log(g_logPort, kEvLookInit, get<uint64_t>(g_initArgs, 0));
       Init(g_port.mover, in);
+      g_noSum = false;
       k.eq_bytes({g_exe.mover + 0x3d8, kMoverSize - 0x3d8}, {g_port.mover + 0x3d8, kMoverSize - 0x3d8}, "0x98f8c0 the mover from +0x3d8", c);
     } else if (which == 2 || which == 3) {  // ---- the frame start
       g_w.active = r.chance(60);
