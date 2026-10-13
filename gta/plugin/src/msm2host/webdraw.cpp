@@ -9,7 +9,7 @@ namespace {
 constexpr float kAlpha = 168.0f;  // 0.66 * 255: the web material's cm[4].w
 constexpr const char* kDict = "trevorswing_fx";  // gta/plugin/tools/spidersense_fx.py --web-dump: web_shape is the shell material's shape texture
 constexpr const char* kShape = "web_shape";
-constexpr uint32_t kTexturedMax = 1000;
+constexpr uint32_t kTexturedMax = 500;
 
 }  // namespace
 
