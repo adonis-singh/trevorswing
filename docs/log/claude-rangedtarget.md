@@ -1538,3 +1538,21 @@ A fatal with "is not hosted" names the path the host does not have (the weapon's
    0x107db70: its class and the install's file; the event 0xf1e15095's time in the fire animation), CheckTransitions 0x1471710; then the take constants go.
 2. 0x4bfa40 / 0x4bc740 (when the reaction asks the wall check) and the component kept across the window, so the default seed can be hosted; 0x28c7f70.
 3. The hand pick 0x115bae0; TapMaxHoldTime's source; 0x187cc70.
+
+## Lead review of round seventeen (claude, 2026-10-13)
+
+Cherry-picked on main d31a3614b in data/worktrees/claude-phase1 with claude-yankport round twenty-one; one build.
+- [run] state_weapon_poll_oracle, botstate_wall_window_oracle, botstate_wall_default_seed_oracle, state_weapon_config, webshooter_host,
+  airfire_host, webstrike_host, webwhip_host, melee_weblines_host, status_tracker_oracle: pass. state_weapon_poll_replay is not a ctest
+  name on this tree; I did not run it.
+- Lead mutants: `WallWindowStep`'s `left >= dt` for `left > dt`: botstate_wall_window_oracle fails; the poll's frame test
+  `hero >= modeFrame` for `>`: state_weapon_poll_oracle fails. Restored, both pass.
+- Live (GTA, plaza), no fatal line:
+  - r17-rb4-20261013-060407 `--button RB --peds 1 --presses 4 --gap 0.7 --dist 6`: stationary_fire, the ped dead at 3.25 s.
+  - r17-tap `--presses 1 --hold 0.15 --survive`: fires. r17-hold `--hold 0.4 --survive`: no shot, the hero stays idle (MSM2's rule: a
+    press longer than the tap's hold time does not fire; before this round it fired).
+  - r17-wall `--presses 4 --gap 0.7 --dist 8.6 --heading 100`: the ped is pinned upright in the net on the tall wall (sheet looked at);
+    the script's rc=1 is its "ALIVE" line, as in every earlier wall run (a pinned ped is not dead).
+  - r17-live `--presses 4 --survive`: alive.
+- A player-visible change to know: holding RB for more than 0.25 s no longer shoots a web.
+- Next: HeroWeaponStateFiring (the last take constants of the shot's timing) with a fresh worker.

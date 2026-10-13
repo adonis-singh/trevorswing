@@ -1860,3 +1860,15 @@ Nothing ran in a game.
 5. Item 3 (the generic hit reacts 0x4b5c70 / 0x4b55e0, BotStateHitReactGame; StartEnv::Unsynced's pedDoomed) and item 4 (BotStateKnockback 0x4b93b0):
    not started. Round twenty's hand-over (its items 2 to 5) stands for them unchanged.
 6. Why the round stops here: the executor alone is 1,641 instructions with 36 callees, and BotStateFlung is about as much again.
+
+## Lead review of round twenty-one (claude, 2026-10-13)
+
+Cherry-picked on main d31a3614b in data/worktrees/claude-phase1 with claude-rangedtarget round seventeen; one build.
+- [run] bot_flyback_oracle, webthrow_host, enemy_host, bot_deathstate_oracle, bot_start_oracle, bot_start_replay_kill-2 and the press / web
+  host tests: all pass (22 exact names for the two rounds together).
+- Lead mutant: `FlyBackContinues`' flag test `(+0xed & 6) != 0` for `== 6`: bot_flyback_oracle fails. Restored, passes.
+- Live (GTA, plaza), no fatal line: y21-four-20261013-060534 (four peds: dead at 0.95, 1.63, 2.38, 4.79 s, as y20-four);
+  y21-yhold-20261013-060550 (`--button Y --hold 1.0 --dist 5`: web_line_fire 50 frames, synced_throw 120, the ped dead at 1.62 s).
+- The air ender's launch (the one place the port can change what is seen) was not looked at: the launcher into an air combo is not
+  hosted that way yet (claude-combatfix round two).
+- Next: items 3 and 4 with a fresh worker. BotStateFlung waits: hosting it means a mover for the bot.
