@@ -518,3 +518,20 @@ made strict: the oracle fails; the replay notices neither, as the worker says of
 one spring layer on FOV).
 Nothing hosted; the plugin's behaviour is unchanged. None of dev/camera-1 .. 3 has a fight's end (the worker's
 reading of each), so the switch back with the mover whole is still unrecorded.
+
+## Round eleven (2026-10-13): the next take's hooks; BoomMod's mix ported
+
+**Asked**: first the hooks of 4c as loadable spec lines and the plans; then down the hand-over: the two holes of 0x9d1180, the config, the put and the state steps,
+vf13's callees, the enter and reset, the selection; host only when the whole update replays.
+
+**Done**
+1. **The specs** (commits aff88c088, 7de12b3de): vf13's three callees in combat_camera.spec; the config's image, the clocks with the frame number, the put, the
+   lookup, BoomMod's mix and the hero's flags in combat_camera_blend.spec; both merge with the usual set (86 / 91 hooks). The plans and the fight's-end question
+   answered from the takes' hero positions (docs/re/combat-camera.md 4c): a step to the start perch rather than a longer leave.
+2. **BoomMod's mix 0x9c8da0** read from the disassembly and ported (BoomMix; the scene its side's choice reads and the pitch framing's two calls are BlenderWorld's).
+   Oracle: 100320 cases on its own and inside 0x9d1180, 0 mismatches of 1,000,000 cases (3,599,000 checks); nine mutants, eight caught, one not reachable (an
+   eased offset of exactly 0.05). The replay runs it inside the update on dev/camera-2 (3492 of 3492, the BoomMod parts now checked); the take has only a spring's
+   gain and no dynamic framing, so three of the mutants survive the replay.
+
+**Not done yet**: CollisionSource's channel, the rest of the config image, the put and the two state steps, vf13's callees, the enter, the reset, the selection.
+**Nothing is hosted and nothing in the plugin's behaviour changes. Nothing of this round ran in a game.**
