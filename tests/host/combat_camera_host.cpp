@@ -26,6 +26,7 @@
 #include <cstdio>
 #include <vector>
 
+#include "combat_camera_host.h"
 #include "coords.h"
 #include "ped_world.h"
 
@@ -212,7 +213,12 @@ int main(int argc, char** argv) {
         return 2;
     }
     GameMxcsr game;
-    const std::vector<Shot> follow = Run(argv, false), combat = Run(argv, true);
+    const std::vector<Shot> follow = Run(argv, false);
+    g_combatCameraTest = {};
+    g_combatCameraTest.record = true;  // every blend the host starts: its time, type and flags (from the request functions 0x105eb60 / 0x105f0e0)
+    const std::vector<Shot> combat = Run(argv, true);
+    const std::vector<CombatCameraTestSeam::Switch> switches = g_combatCameraTest.switches;
+    g_combatCameraTest = {};
     if (argc > 5) {
         std::printf("      frame, the flag, GTA's camera (x y z, pitch roll yaw, lens), the hero's root from it: m, m below the camera, m ahead\n");
         for (size_t f = 0; f < combat.size(); f += (f > 830 && f < 890) ? 4 : 40) {
@@ -348,6 +354,40 @@ int main(int argc, char** argv) {
     }
     Check(back != combat.size() && same != combat.size() && std::abs(int(same) - int(back) - 45) <= 1,
           "the blend back to the follow camera runs 0.75 s (" + std::to_string(int(same) - int(back)) + " frames)");
+
+    // The requests' own words (msm2/combat_request.h): the host takes each blend's time, type and flags from the request functions, so the blend in is type 1 with flags
+    // 0x81 and the blend back is type 1 too (MSM2's 0x105f0e0 in mode 0 with the combat camera shown; the follow camera's other requests are type 0).
+    // Note on the blend back's type: the check is of what the host hands out (CombatCameraOut::blendType); HostCamera::push still builds the blend with type 0.
+    {
+        const bool two = switches.size() == 2 && switches[0].camera == 2 && switches[1].camera == 1;
+        char l[260];
+        std::snprintf(l, sizeof l, "the blend in is the request's: 2.0 s, type %u, flags 0x%x (%zu blends started)", two ? switches[0].type : 9u, two ? switches[0].flags : 0u, switches.size());
+        Check(two && switches[0].time == 2.0f && switches[0].type == 1 && switches[0].flags == 0x81, l);
+        std::snprintf(l, sizeof l, "the blend back is type 1, as MSM2's request 0x105f0e0 makes it from the combat camera (the host's own was 0): %.2f s, type %u, flags 0x%x", two ? switches[1].time : -1.0f,
+                      two ? switches[1].type : 9u, two ? switches[1].flags : 0u);
+        Check(two && switches[1].time == 0.75f && switches[1].type == 1 && switches[1].flags == 0x81, l);
+    }
+    {
+        // With the combat mover's past-limit byte set when the fight ends, the switch back is a cut: time 0 (type 1 still). Its flags are 0x81: the request takes flag 2
+        // from the time it was ASKED with (the selection's -1, which is 0.75 s) before it cuts, so a cut after a request for 0.75 s does not carry flag 2 (only a request
+        // whose own time is under 0.0001 s does).
+        g_combatCameraTest = {};
+        g_combatCameraTest.record = g_combatCameraTest.pastLimit = true;
+        const std::vector<Shot> cut = Run(argv, true);
+        const std::vector<CombatCameraTestSeam::Switch> cutSwitches = g_combatCameraTest.switches;
+        g_combatCameraTest = {};
+        size_t cutBack = cut.size(), cutSame = cut.size();
+        for (size_t f = 0; f < cut.size(); ++f) {
+            if (cutBack == cut.size() && f > size_t(kGone) && cut[f].combat == 0 && cut[f - 1].combat != 0) cutBack = f;
+            if (cutBack != cut.size() && f >= cutBack && cutSame == cut.size() && std::sqrt(Dot(Row(cut[f].camera, 3) - Row(cut[f].follow, 3), Row(cut[f].camera, 3) - Row(cut[f].follow, 3))) < 1e-4f)
+                cutSame = f;
+        }
+        char l[260];
+        const bool two = cutSwitches.size() == 2 && cutSwitches[1].camera == 1;
+        std::snprintf(l, sizeof l, "past the limit, the switch back is a cut: %.2f s, type %u, flags 0x%x (the follow camera's own again %d frames after)", two ? cutSwitches[1].time : -1.0f,
+                      two ? cutSwitches[1].type : 9u, two ? cutSwitches[1].flags : 0u, int(cutSame) - int(cutBack));
+        Check(two && cutSwitches[1].time == 0.0f && cutSwitches[1].type == 1 && cutSwitches[1].flags == 0x81, l);
+    }
     std::printf("%s (%d failed)\n", g_fails ? "FAIL" : "PASS", g_fails);
     return g_fails ? 1 : 0;
 }
