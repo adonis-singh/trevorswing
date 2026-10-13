@@ -1417,3 +1417,60 @@ What the round says about my take: dev/kill-1 has no kill (the motorpool's hunte
 17, and Peter dies 11.9 s in), so MSM2's enemy killed by an ordinary hit is still unseen; kill.spec's out byte dump
 was wrong. The ender's flight is the install clip's root motion by the worker's inference (the executor 0x4b30c0 is
 read, not ported).
+
+## Round seventeen (2026-10-13): the kill take's specs, the obstacle ray's test; the hand-over. Items 1 to 3 NOT started
+
+One commit on claude-yankport (on main 226158d7f) with the specs and the test, and the commit with this log. Changed: re/specs/enemyreact/kill.spec, new
+re/specs/enemyreact/kill_health.spec, tests/host/webthrow_host.cpp. No port or host code changed. Nothing ran in a game. The worker's context ended here: the three
+ports of the brief (the fly back executor and BotStateFlung, the generic hit reacts, BotStateKnockback) are not started.
+
+### The take that can show a kill by an ordinary hit (brief item 4)
+- The out byte: `post out entry:[rsp+0x28] 1` (the hook README's `entry:` keeps the pointer read at the entry; `[@rsp+0x28]` re-read the stack slot at the return,
+  after the callee's frame had overwritten it). Not validated in a game; `msm2.merge_specs` takes it.
+- Peter: re/specs/enemyreact/health.spec already holds his health at 200 (dev/kill-1 was recorded without it). harness/ctl.py has no poke and needs none.
+- The hunter: the hook's `copy` action (the one way a spec changes the game) in the new kill_health.spec: at 0x4b1a50 as 0x4ba8e0 calls it (return address
+  0x4bad10, after the state change to BotStateSyncedHitReact) the bot's Health +0xd0 is set to 1.0 (.rdata 0x52f5cb8). So a hunter's first synced reaction leaves
+  it one punch from death, and the second punch's damage (17, applied before the start as dev/kill-1's Health dump shows) kills it before its synced start runs.
+  A start that fails does not reach the site, so the dead bot is not revived before 0x69dae0's dead test.
+  Risks, unseen: what else MSM2 does with a hunter at 1 Health (a finisher prompt, a different AI state); the shield hunter never starts a synced reaction, so it
+  stays at 437.5 and can only be walked away from.
+- The plan and the specs, for the lead to record:
+  `harness/fight.py dev/kill-2 --plan x@1.2*6,x@1.2*6,x@1.2*6,x@1.2*6,x@1.2*6,x@1.2*6,x@1.2*6,x@1.2*6 --save peter_motorpool --spec re/specs/enemyreact/kill.spec
+  --spec re/specs/enemyreact/kill_health.spec --spec re/specs/enemyreact/health.spec --video`
+  (single taps 1.2 s apart so every hit is ComboGround1; eight steps so the walk to the nearest target happens again every six taps). No fight.py step is missing
+  for this. If the taps keep landing on the shield hunter, a step that picks the nearest target WITHOUT a shield would be the missing one (fight.py's nearest()
+  has no such test; the shield hunter is the one whose hits give hp_apply without bot_syncstart).
+- To read from dev/kill-2 (the take's notes must name kill_health.spec): on the second punch on a hunter, bot_syncstart's result 0 with out 1, bot_deathanim 0,
+  bot_death with dl and result 1, re_ragdollgame on the same frame with its params' velocity (3 .. 6 m/s along the hit direction), no re_syncedhitreact;
+  hp_apply's place against sam_solve on that frame; sam_solve's anchor on the frames after. tests/bot/start_replay.cpp takes a session directory: run it on
+  dev/kill-2 as it is (`build/tests/bot/bot_start_replay data/recordings/dev/kill-2 data/gta/tuning/react_hunter.twam`); it handles a failed start (the result
+  only) and a due death (counted, not checked: the launch needs the random word, which the spec does not record).
+
+### The obstacle ray's test (brief item 1, its last sentence)
+- webthrow_host's world has an optional wall (a plane across z). 2d runs again with the wall at z -7 (the fourth hit finds the ped at z -2.76 with the hero
+  beyond it, so the flight goes toward -z): the ragdoll takes the ped in frame 223 at z -6.99 with (0.08, -0.70, -10.02) m/s, 29 frames after the hit instead of
+  126. Two new checks; webthrow_host: PASS, 57 checks. This agrees with the lead's y16-four (limp at the plaza wall about 8 m off).
+
+### Tests
+- Rebased on main 226158d7f, whole tree built. Through tools/capped.sh ctest, 8 of 8: webthrow_host (57 checks), enemy_host, melee_manager_host,
+  webstrike_host, webshooter_host, bot_death_oracle, bot_start_oracle, bot_start_replay.
+
+### Hand-over: what is NOT done, and where to start
+1. The fly back executor 0x4b30c0 (1,641 instructions) and BotStateFlung 0x8341b0: not ported, no oracle. "No data: zero launch, the synced clip's root
+   motion is the flight" is still read for the executor's half and inferred for the state's half. The fly backs with data (25 of 42 nodes) still get the host's
+   stand-ins (speed based: flyBackVelocity; the others: the clip or GTA's ragdoll).
+   Where to start: `tools/capped.sh python3 re/disasm.py 4b30c0` (Hex-Rays, data/re/ida/decomp/4b30c0.c, is mostly `__asm` blocks there). Landmarks: rsi the node
+   def, rdi the behavior, r15 / a2 the slot, r14 the mover ([behavior +8] +0xf8, +0x6dc the ground distance); 0x832d70 the params' constructor; 0x4afdd0 the base
+   direction by BaseDirectionType (node +0xc4; decomp in data/re/ida/decomp/4afdd0.c, 406 lines); the dispatch on the data's type at 0x4b35e3 (speed based
+   0x4b3dfa or 0x4b3a85 or 0x4b3812 or the fall-through: which hash is which kind is not matched yet: crc32_name the four FlybackModifiedDirection* names);
+   0x4b40be where a node without data lands; +0xf0 the retained velocity; 0x4af390 the target bias (node +0xe0); the flight driver choice near 0x4b1b70's result;
+   the state change 0x327c590 with class 0x3f5600's; 0x3126910 / 0x3126af0 are atan2 / cos-like math already disassembled under data/re/disasm. An oracle in
+   the style of tests/bot/start_oracle.cpp needs stubs for about forty callees; the kinetic multiplier comes from the component 0xb2624b0 (+0x48, +0x4c).
+2. The generic hit reacts 0x4b5c70 / 0x4b55e0: 0x4b5c70 is read (round sixteen's NOT DONE 1 and docs/re/enemy-react.md), 0x4b55e0 is decompiled
+   (data/re/ida/decomp/4b55e0.c, 355 lines) and not read. On the host the place is HostEnemies::frame's join: a living bot for which StartEnv::Unsynced would
+   answer yes (today it answers only for a doomed ped: drop the pedDoomed test there once the generic react exists) falls to the `r.attack` branch or the
+   unreacted path; the generic react would start a HitReact phase with React_Knockback / React_Knockdown. enemy_host has no real WAM move, so the prone and
+   airborne scenes belong in webthrow_host's rig (it has the whole traversal; `w.oneHit = false`).
+3. BotStateKnockback's Distance and impact direction (0x4b93b0 the executor, data/re/ida/decomp/4b93b0.c, 245 lines, not read beyond its first test): both
+   callers go through startClipReaction today with the clip's own root motion (1.17 m for React_ImpactWeb against the config's 1.5).
+4. Nothing ran in a game; dev/kill-2 is not recorded.
