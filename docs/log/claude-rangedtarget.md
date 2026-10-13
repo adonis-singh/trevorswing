@@ -1776,7 +1776,7 @@ ctest by exact names on the final tree, 28 tests, all pass: webshooter_host, air
 ranged_target_host, enemy_host, finisher_feel_host, melee_manager_host, melee_range_host, kick_host, swingkick_host, finisher_press_host, takedown_press_host,
 state_weapon_config, state_air_fire_oracle, state_air_fire_replay, timescale_oracle, timescale_replay, hero_timescale_oracle (new), state_weapon_firing_oracle,
 state_weapon_firing_replay, state_weapon_poll_oracle, state_weapon_poll_replay, state_stationary_fire_oracle, state_weapon_manager_oracle,
-state_weapon_try_fire_oracle. air_host: see the hand-over's last line. The whole tree builds (ninja -C build). The plugin's cross build and the rest of ctest were
+state_weapon_try_fire_oracle; and air_host alone (CAPPED_GB=12, 136 s): passes. The whole tree builds (ninja -C build). The plugin's cross build and the rest of ctest were
 not run.
 
 ### Shared files touched
