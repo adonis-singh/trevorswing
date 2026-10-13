@@ -218,6 +218,8 @@ struct HostEnemies::Bot {
     MeleeGuests::SyncJoin managerJoin;  // the move's manager: its Join, the class request it is given, its Start of this guest (called at the synced reaction's start)
     std::vector<uint32_t> heldSounds;  // clip SoundEvents (Wwise ids) that wait for the bot's next step (frame's posts)
     bool driven = false;  // Synced: the manager's placed transform is the bot's world (syncPlace), not the anchor formula
+    Mat4 placedBefore{};  // the world before the manager's last syncPlace (the frame of the release gives that placement back)
+    bool rooted = false;  // Synced after the manager let a driven guest go with no follow-up: the reaction's clip moves the bot by its own root motion from where it is
     bool rateBack = false;  // the manager let the guest go with the rate its CopyRates gave the clip: the bot takes it back to 1 (BotStateSyncedHitReact vf12)
     // Carried: where the web holds the bot (its pelvis; carryPlace), the hero's clip phase, and whether the bot plays its own class of the hero's clip (then at that phase).
     Mat4 hold{};
@@ -556,7 +558,7 @@ void HostEnemies::knockUpEnter(Bot& b, const EnemyHero& hero, const uint8_t* par
     b.knockUp = std::make_unique<Bot::KnockUp>();
     b.death.reset();
     b.joined = false;
-    b.driven = false;
+    b.driven = b.rooted = false;
     b.pinned = false;
     b.flung = false;
     b.ragdollDue = false;
@@ -1177,7 +1179,7 @@ bool HostEnemies::genericReact(Bot& b, const EnemyHero& hero, const msm2::bot::R
     if (!msm2::bot::GenericReact(env.behavior, slot, 0, env)) return false;
     b.reactName = 0;
     b.joined = false;
-    b.driven = false;
+    b.driven = b.rooted = false;
     b.death.reset();
     b.pinned = false;
     b.flung = false;
@@ -1336,6 +1338,7 @@ void HostEnemies::syncPlace(int ped, const Mat4& world) {
     const auto it = bots_.find(ped);
     if (it == bots_.end() || !(it->second->phase == Bot::Phase::Managed || (it->second->driven && it->second->phase == Bot::Phase::Synced))) return;
     Bot& b = *it->second;
+    b.placedBefore = b.world;
     b.world = world;
     b.actor->setActorMatrix(world);
     b.actor->setObject(world, {1.0f, 1.0f, 1.0f});
@@ -1824,7 +1827,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                     b.graph.request(b.guestClass, 0.0f);
                     b.graph.advance(0.0f);
                 };
-                b.driven = false;
+                b.driven = b.rooted = false;
                 if (b.managerJoin && b.previewActor) {
                     b.actor = std::make_unique<GraphActor>(uint32_t(b.ped), b.graph.graph(), anim_.clips, anim_.rig);
                     b.actor->setActorMatrix(b.world);
@@ -1978,13 +1981,18 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             case Bot::Phase::Synced: {
                 // The guest anchored: its root follows the anchor through its clip's sync joint.
                 // The anchor formula is the host's stand-in for the manager's placement; a driven bot's world is the manager's (syncPlace).
-                if (!b.driven) b.world = Upright(msm2::Mul(msm2::InverseRigid(b.graph.sync(*in, in->Time())), b.anchor));
+                // A guest the manager let go stays where the manager had it and moves by its clip's root motion, as a reaction's driver clip does
+                // (the user, 2026-10-13, on the stealth takedown: "the ped just teleports once the takedown is done": the anchor formula put it 3.5 m
+                // off at the release; the manager's own guest locator jumps as far there, so its values after the release are not a place either).
+                if (b.rooted) SetPos(b.world, RootStep(b.world, b.graph.frameRoot()));
+                else if (!b.driven) b.world = Upright(msm2::Mul(msm2::InverseRigid(b.graph.sync(*in, in->Time())), b.anchor));
                 // A pending move (a new hit) holds the reaction until its join.
                 const bool released = !b.pending && ((b.release >= 0.0f && hero.attack && guest && hero.time >= b.release) ||
                                                      in->phase >= 1.0f || !guest);
                 if (!released) break;
                 b.joined = false;
                 b.rateBack = b.driven;
+                const bool wasDriven = b.driven;
                 b.driven = false;  // the manager lets the guest go with the reaction's follow-up
                 // The synced node's OnRelease (at the release) or OnDone (the clip ended first) run (0x4c88f0) on the
                 // context as it is now picks what follows.
@@ -2004,7 +2012,18 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                     b.phase = Bot::Phase::Ragdoll;  // an air reaction without a follow-up: the fall is GTA's
                 } else {
                     b.phase = in->phase >= 1.0f ? Bot::Phase::Done : Bot::Phase::Synced;
-                    if (b.phase == Bot::Phase::Synced) b.release = -1.0f;
+                    if (b.phase == Bot::Phase::Synced) {
+                        b.release = -1.0f;
+                        // Let go with nothing to follow (the takedowns' kills): the reaction's clip plays on and moves the bot by its own root motion
+                        // from where it was. The manager placed the guest once more this frame, at the release's own time, where its guest locator
+                        // has already jumped (3.2 m in v3, 1.2 m in v4, in one step): that placement is given back. (A release WITH a follow-up
+                        // keeps it: the launcher's knock up starts from it, to 0.015 m of the take, tests/host/jump_to_air_host.cpp.)
+                        if (wasDriven) {
+                            b.rooted = true;
+                            b.world = b.placedBefore;
+                            SetPos(b.world, RootStep(b.world, b.graph.frameRoot()));
+                        }
+                    }
                 }
                 break;
             }
