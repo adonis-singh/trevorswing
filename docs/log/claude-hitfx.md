@@ -307,3 +307,49 @@ Live (GTA of 02:10, the stacked build), no fatal:
 - s5-prop (X at prop_bin_01a 1.2 m ahead, no ped): the bin moved 21.2 m.
 - s5-aircar (A, then X in the air, a blista 3 m ahead): jump 31, melee_air 44; the car moved 48.7 m, engine health 0.
 The swing kick's strike was not run live (it needs a swing point overhead).
+
+## Round six (2026-10-13): the take's three replays, the railing ender found, the combat camera's recon
+
+**Asked**: (1) from the re-recorded dev/hitfx-2: the just-frame tracker's replay and its place in the update order, Hero::Attitude's replay, the railing
+ender's lookups; (2) MSM2's combat camera, planned as ports with oracles.
+
+**Done**
+1. **just_frame_replay** (new ctest): 0xfac120 113 of 113 starts, 0xfac310 **11034 of 11034 updates**, bit for bit (283 presses pushed, 74 windows opened,
+   36 judged timed and 30 missed); 0xfac790: the 36 timed ticks are the same frame's judgements and the sweetener's post follows each by one frame (36 of
+   36, no post without its tick). Searched because the take does not dump them: which buttons were pressed (8 ways), each button's last consume, whether
+   the move is active; the real frame time is the recording's frame time on every update.
+   **The order** (the records' order in the file; `Call::seq` counts per hook and is no order): the update runs after the frame's state enters, the move
+   start and the attitude, and **before the impact manager's batch** (78 of 83 impacts' 0xaf6f70 come after it, 5 before); the tick runs after everything.
+   So MSM2 opens the window the frame after the impact fires. The host had the update after the batch: moved before it (wam.cpp), the tick stays last;
+   just_frame_host's "held from before the impact" case is timed on impact + 1 now.
+2. **attitude_replay** (new ctest): each frame's words from the frame before's through the port's phase A and B: **11025 of 11033 exact, 8 frames a message
+   changed (+0x7c set), 0 differ**. Searched: six inputs the take does not dump (the melee state, the rage and stealth components, the TM's flag 0x100, its
+   vf258, the halo count); the others are read from the frame's own flags. 0xc10e6e8 and phase B's dt are the frame's, phase A's dt the frame before's on
+   10929 frames (the host gives both the same dt: not changed).
+   **The take has no 5 s and no 1.5 s**: the mode is 1 and the tracker in combat on every frame, the last wait included (+0x70 is 5.0 on the last frame).
+   The melee state resets +0x68 on 3679 frames; it never passes 3.01 s.
+3. **The railing ender: found.** Its clip has a MeleeCameraTrackJointEvent at 0 s (no payload), and 0x9d36c0 takes a track event before the impact event:
+   docs/re/hit-effects.md 10.1. No railing ender is in this take, so the take does not show it; what it shows is the rule on Air_To_Ground_Attack (a track
+   event found on 7 of 98 starts, the impact event on 91, all 91 equal the clip's first baked impact event: hit_effects_replay). The host's start read the
+   track event already; the graph data did not carry it. `anim/graph_data.py`: 0x9EA2EC8C moved from ASKED_NOT_CARRIED into EVENT_TYPES (one entry).
+   **The data needs a bake** (not mine to run); until then the host is unchanged and hit_effects_replay prints "7 of a clip whose track event the graph
+   data does not carry". HostWam::hitFxStart gives a payload-less track event its defaults (ImpactLevel kImpact_Light).
+4. hit_effects_replay on the new take: the sample 7000 calls, 0 differ.
+5. **The combat camera: recon only** (docs/re/combat-camera.md). Nothing ported, nothing hosted. The take: the camera stands a median 7.36 m from the
+   hero with an 80 degree lens. `nav_cam2` cannot tell the follow mover from the combat one (CombatCameraMover's vf14 jumps to FollowCameraMover's).
+   The classes, the solve (vf23 0x990870, 349 lines, with 0x993100 and 0x996a50), the context blender (its blended context at +0x228), the configs and
+   a port order are in the doc; five hooks for the next take are in the spec (ccm_solve, ccm_frame, ccm_ctx, ccm_enter, ccm_reset).
+
+**Wrong before, corrected here**
+- Round three: "Air_To_Ground_Attack plays scaled" (it has a track event at 0.433 s) and "the hero camera has no CombatCameraMover" (the phase-out factor
+  1 does not show that).
+- Round four's item 2 excluded the right things and missed the cause because the baked data had no track events and I did not look at the raw clip.
+
+**Edits outside my own files**: anim/graph_data.py (one entry moved, with its comment), wam.cpp / wam.h (the tracker's update moved; the track event's
+default level), tests/host/CMakeLists.txt.
+
+**Not done, and why**
+- The 5 s and the halo count's 1.5 s against MSM2: not in the take (combat never ends in it).
+- The combat camera's ports: this round found what there is to port; the first oracle needs the next take's dumps to aim at.
+- The graph data's bake, and so the host's railing ender and air-to-ground lens timing live.
+- Nothing of this round ran in a game.

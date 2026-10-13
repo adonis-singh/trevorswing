@@ -298,7 +298,9 @@ the take.
 | 0x9d4930 update | 6006 | 6006 | 0 | the clip's time (the synced manager's, sam_solve), the clock in a blend out (the state's time plus the calls' dt: 27 of 136 frames 1 or 2 ulp from that sum), the custom context (8 calls cancel the kick) |
 | 0x9d3e00 turn with 0x9d28e0 | 17341 (474 solved a step) | 17341 | 0 | the hero's matrix (nav_hero of the next frame 368 times, of the frame 103, of the frame before 3) |
 
-- **Phase-out**: +0xfc is 1 at all 75 starts. Settled: the hero camera has no CombatCameraMover, the lens is never phased out near the hero.
+- **Phase-out**: +0xfc is 1 at all 75 starts, so the lens was never phased out in the take. (Rounds two and three read that as "the hero camera has no
+  CombatCameraMover". It does not follow: the factor is also 1 with one whose distance is beyond the begin distance of 4.5 m, and the camera stands 7.4 m
+  out in a fight. docs/re/combat-camera.md.)
 - **The impact time** (+0xdc). 0x3256dd0 is `0x28d7820(instance, &out, model, 0, FLT_MAX, type, 0, 0, 1)`: the query over the whole instance with **one
   output**, so the first event of the type in instance time **[exe]** (not the last, as rounds one and two had it: Combo_Wall_2's "two impacts" were two hit
   pauses, its clip has one event at 0.3353 s). Against the install's clips (the class from the synced manager's first record): 61 of 75 starts are the
@@ -315,6 +317,14 @@ the take.
     Left: 0x2938e10's output stage and the instance's state at that start (a cross-fade is the suspect, by that bit 1). No other clip of the take has the
     +8 word 3 on its impact event; which other moves share it is a scan of the install's clips that was not run. The next take's hooks: `hfx_find` /
     `hfx_find_track` (the lookup's result with the clip record).
+  - **Found in round six.** The clip (aggro_melee_combo_lowwall_hit2_spiderman.animclip) has a `MeleeCameraTrackJointEvent` at 0 s, without a payload
+    (the event's defaults, vf10 0x20f4fd0: UseNamedEntry 0, no Name, ImpactLevel kImpact_Light). 0x9d36c0 takes a track event before the impact event,
+    so the impact time is 0 and the kick starts with the move. The same explains Air_To_Ground_Attack (aggro_airattack_groundpunch_spiderman.animclip:
+    a track event at 0.433 s with ImpactLevel kImpact_Heavy, its impact at 0.5 s): it is not a scaled clip, as the lines above have it. dev/hitfx-2's
+    `hfx_find_track` finds a track event on 7 of 98 starts (all Air_To_Ground_Attack) and `hfx_find` an impact event on the other 91, each equal to the
+    clip's first baked impact event (hit_effects_replay). The host read the right event already (HostWam::hitFxStart) but the graph data did not carry the
+    type (anim/graph_data.py listed 0x9ea2ec8c as asked and not carried): it is in EVENT_TYPES now and **the data has to be baked again** for the host
+    to follow. Parkour_Attack's times (0.1199 / 0.2575) were not looked at again.
 - **The AnimController's transforms** (+0x5b4 / +0x5d4). **Settled by dev/hitfx-2 (round five)**: the take's `hfx_ctl` has the block; the first transform is
   the hero graph's root from the clip's start (a 16-bit quaternion near the identity most frames, turned on 93 of 1597 samples, with the root's
   displacement), the second the identity. The sample then replays bit for bit and the host passes `anim_.rootFromStart()`. What dev/hitfx-1 alone showed:

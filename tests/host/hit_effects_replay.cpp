@@ -167,7 +167,7 @@ int main(int argc, char** argv) {
         for (const auto& [t, k] : impactTimes) std::printf(" %.4f x%d", t, k);
         std::printf("\n");
         Check(n > 0 && bad == 0, "0x9d36c0: every start's component image (" + std::to_string(n) + ", " + std::to_string(bad) + " differ)");
-        Check(phased == 0, "no start is phased out: the hero camera has no CombatCameraMover");
+        Check(phased == 0, "no start is phased out (+0xfc is 1): the camera stands beyond the phase-out's begin distance, or has no CombatCameraMover");
     }
     // ---- the impact time 0x9d36c0 takes (+0xdc): the instance time of the first MeleeCameraTrackJointEvent, else of the first SyncedAnimImpactEvent, that
     // 0x3256dd0 finds in the hero's clip (0x28d7820 over the whole instance, one output), else 0. Here against the install's clip events: the class is the
