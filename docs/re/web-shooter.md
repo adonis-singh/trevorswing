@@ -820,3 +820,52 @@ With the sticks' mask 0xe1: kind 7 first (block E met a surface facing down), th
 a plain tall wall A, B and C all hit; C at the same distance makes the low test refuse (C's hit is 1.2 or more over the ground), and the high test takes block C: the wall point
 is C's hit, h + 1.1 over the feet. On an obstacle C passes over, B's hit at 1.0 over the feet is the point (the takes: 1.002).
 
+## Round fourteen of claude-rangedtarget (2026-10-13): the wall stick's request builder, what BotStateWallStuck asks of the graph, the tall classes' tags
+
+### The request builder, BehaviorBotReactGraph 0x4bd5f0(behavior, feature) (ported: port/botstate/wall_request.cpp, msm2/wall_hit.h)
+In order: the bot's StatusEffectTrackerWebbed (class 0xb87d740 on the actor of behavior +0x48) gets 0x16e7b70 (its effect, handle +0x48, gets 0x16c6f70 unless its
++0x8b; not read further). The request is constructed on the stack by 0x895ea0: TransitionData_InitBase, the entity handle at +0x24 (0x34d2b30), +0x2c 0, +0 the
+state class's id (0x3f65f0() +0xc), point and normal -1048576, +4 the size 0x7c, up (0, 1, 0), joint -1, second joint -1, kind 6, **+0x6c 1.5** (the probe length is
+this constant), flags' bits 1 .. 4 cleared and bit 0 set. Then: the feature's entity (0x28a8970 of feature +0x24) into the handle (0x34d2ea0), its 32-bit form at
++0x2c when the 64-bit handle does not resolve (0x34d2c40). The bot's up (object row +0x10 over the scale +0x74) and forward (row +0x20 over +0x78; 0 when the scale
+is not above 0; (0, 1, 0) / (0, 0, 1) without an object); for kinds 7 and 8 the forward, else the up, is projected onto the wall plane and normalised unless
+0x4c1640(normal, vector, 1e-4) says they are parallel (the cross product of the two unit vectors no longer than 1e-4): then the up stays (0, 1, 0). With an entity
+(a resolving handle or the 32-bit form): the joint's matrix (the entity object's +0xd8 array times its matrix) for a joint >= 0, else the object's (the identity
+0xa019980 without one); the point and the normal carried by the entity's moving surface (0x3535590: vf11 for the normal, vf10 for the point); a matrix that
+0x3119160(m, 0.01) refuses (an element not finite, a rotation row's fourth element not 0, rows not unit or not at right angles within 0.01) drops the joint to -1 and
+takes the object's matrix; the three vectors go through Mat4_InverseAffine of it (the point with the translation). Without an entity they are copied.
+Then +0x68 = feature +0x28, +0x64 the kind, +0x30 = behavior +0x320 (the damager), +0x34 and +0x70 = behavior +0x254 (the damage hash); the second joint +0x60: 2
+when the bot has the component 0xb87a000, else 1 for kinds 7 / 8, else 0; the attach mode +0x74: the reaction's byte parameter 0x73874e82 (0x3426610 on behavior
++0x88) gives 1 or 2, else a tracker with an effect gives 1 or 2 by its byte +0x43a, else 1 when 0x606700 of the +0x6c component answers and the reaction's kind
++0x34 is 0xe; flag 8 when the +0x68 component has bit 2 of +0x168. 0x9fa520(bot actor, 2, 0); the request goes to 0x327c590(behavior, class, request), or, when
+0x30838d0() is false, the byte 0xc1e3da0 set and the owner's +0x78 slot there, into the parallel update's queue (counter 0xc1e3d98, capacity 0xc1e3d9c, requests
+0xc1e3d88, entries 0xc1e3d80 through 0x3277e50, classes 0xc1e3d90, behaviors 0xc1e3d78); 0x4b1ad0(behavior, 0x15, 0, 6); returns true.
+The takes' two requests (replayed, 0 differ): kind 5, second joint 0 (so the hunter has no 0xb87a000 component there, though 0x4b2810 asks for one), attach mode 1,
+flags 1, joint -1, the up the bot's (0, 1, 0) projected onto the wall plane by bits.
+
+### What BotStateWallStuck asks of the animation graph (read from the disassembly / Hex-Rays; hosted in gta/plugin/src/msm2host/wallstuck.h)
+- 0x28cc750(graph, 0): the playing instance's time, its duration (+0x400) times its phase (+0x3f4); 0 without one.
+- 0x28cb900(graph, t, 0): false while the playing instance's flag 4 is set; else rate (+0x404) * t >= duration - duration * phase (Hex-Rays shows "return 1": the
+  disassembly has vcomiss / setae).
+- 0x28ce590(graph, r, 0): the playing instance's rate, clamped (finite values only); so StartWarp slows the intro by hold / (distance / speed) and the peel-off
+  sets 1 again.
+- 0x3256ed0(actor, 0x0faac5e2, 0): the time of the event AnimMotionStoppedEvent in the playing instance of the actor's anim component (-1 without): the warp's hold
+  is that time in the intro clip (0.1007 s in React_Webbed_ToWall_Low's South variant), at least 0.033.
+- slot 26, 0x32e8b20(state, class, 0, blend): carries two variables of the playing instance (0xdeb9aff, 0x33655533) into the graph and requests the class
+  (0x28c7080); with it the "release" of round seven is a request: StartWarp requests the intro, the peel-off the held class.
+- The state's +0x148 (the mover's vf16) is a velocity: (0, 0, 0) for the take's standing hunter; the warp speed is max(17, its part along the way).
+dev/webshot-5's state by frame (hook wallstuck_update, the state before each update): the enter 4119; the gap pivot to target 0.886 at the update of 4120, then
+0.741, 0.585, 0.286, 0.004 (so the body moves 0.145, 0.157, 0.299, 0.282 m in the updates 4120 .. 4123); the patch byte +0x115 set during 4120; the partial clip
+requested (+0x1dc) during 4121; phase 1 during 4130 (the intro within 0.05 s of its end).
+
+### The tall classes' tags (a probe of the ported graph with the hunter's data, not a take)
+React_Webbed_ToWall 0xcbdf4a0c has six variants, React_Webbed_Wall 0xa8b8dd7f seven. With kDirection 0x4548da6 unset they resolve clips 5e2eef65 (0.267 s) and
+ccd6a90d (5.433 s), with kDirectionUp e6f8f86d (0.433) and 68e7e640 (5.867), with kDirectionDown 5e2eef65 and 9a65db18 (6.0); with South, North, East or West no
+clip at all, also with the tags 0xbe7c310b and 0x6352d6c7 added. The other variants (ToWall 2784bfee, b7a382e8, d07e31d0, 675dfc44; Wall c7770515, a5bd4927,
+308d8b2b, 7543378b) need tags the probe did not set: BotStateWallStuck::OnEnter calls the bot's hit react component (class 0xadf08f0) before it picks the clips,
+0x69cb80(component, 0x69acb0(component), 1) and 0x69cfd0(component, wall normal, 0), and by Hex-Rays (not checked in the disassembly, not ported) 0x69cfd0 sets
+kDirection (Up 0xfc9d388b, South 0xa97bead5, North 0x3444af63, Down 0xc5de725a) and the tag 0xbe7c310b (0xdfd4a4b0 or 0xcfb5a269), 0x69cb80 the tags 0x6352d6c7
+(0xaf7494f1 or 0xeb10515f), 0x70f2c5d8 and 0xf4550cee from a joint of the bot. The host sets kDirection South / North by the ped's facing and none of the others:
+a kind 6 stick's classes resolve nothing there and the bake's variant match (`BakedClips::corners`, vacuously true without a resolved clip) shows the first baked
+variant of each.
+

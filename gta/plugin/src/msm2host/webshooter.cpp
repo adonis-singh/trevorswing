@@ -690,8 +690,8 @@ struct HostWebShooter::Impl {
             return w.effect;
         }
         // The webbed bot's wall check: MSM2's BehaviorBotReactGraph 0x4b2810 (msm2/wall_hit.h) decides from the reaction's wall types, the webbed state, the bot's
-        // config and what its collision finder reports; the wall stick request it ends in (0x4bd5f0) is the bot host's (MeleeGuests::webWall, where the pinned ped,
-        // the wall point and its normal are known: the web drawn there hooks in at that call). The host's answers, each a STAND-IN:
+        // config and what its collision finder reports; the wall stick request it ends in is built by the ported 0x4bd5f0 (`WallStick` below) and entered on the bot
+        // host (MeleeGuests::webWall: BotStateWallStuck's port). The host's answers, each a STAND-IN:
         //  - the reaction's kind +0x34 8 and special react +0x328 5 (StatusWebbedImpact) are the takes' (dev/webshot-4 frame 3998, dev/webshot-5 frame 4119, the hook
         //    webbed_try); its wall words come from the ported setup on a light type that allows the stick and authors nothing else (the takes: +0x3b0 1, +0x3b1 0,
         //    +0x3b2 1, delay 0, 0.083 s of the 0.1 s window left at the call; the hunter's react node authors no type, which object MSM2 passes is not read);

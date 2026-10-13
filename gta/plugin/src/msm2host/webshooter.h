@@ -34,11 +34,12 @@
 //   knock-back React_ImpactWeb), and inside that reaction's wall window the bot's wall check decides
 //   (BehaviorBotReactGraph 0x4b2810, msm2/wall_hit.h) on what the bot's WallHitTrajectoryCheck reports
 //   (msm2/wall_trajectory.h: seed, IssueCollision, results and query ported; its sweeps are World::sweep): a wall
-//   on the shot's line sticks the ped there as kind 5 (a low obstacle) or 6 (a wall) with MSM2's clips and pivot
-//   (MeleeGuests::webWall). The host's own in it: what seeds the check (0x4aefe0 is not read), the reaction's wall
-//   type (the takes' words), the mover's and the chest joint's values of a GTA ped; the request builder 0x4bd5f0 is
-//   not ported (the host passes the feature's point, normal and kind). Without a bot host the ped is handed to
-//   World::webbed; a hit goes to World::webImpact (the stand-ins in world.cpp).
+//   on the shot's line sticks the ped there as kind 5 (a low obstacle) or 6 (a wall): the check's builder 0x4bd5f0
+//   (msm2/wall_hit.h, ported) makes BotStateWallStuck's request and the bot host enters the ported state with it
+//   (MeleeGuests::webWall, wallstuck.h). The host's own in it: the reaction's wall type (the takes' words), the
+//   mover's and the chest joint's values of a GTA ped, the builder's answers for a GTA ped (webshooter.cpp
+//   `WallStick`). Without a bot host the ped is handed to World::webbed; a hit goes to World::webImpact (the
+//   stand-ins in world.cpp).
 // - HeroWeaponStateFiring on the ground: its length and the firing-over time are the takes' (kGroundFiringSeconds,
 //   kGroundOverSeconds). HeroStateStationaryFire itself has no end of its own, in MSM2 as here.
 // OURS: under the one-hit rule a ped webbed without a wall takes its final blow there (webbed down is the knock-out).
@@ -144,9 +145,10 @@ public:
     void shots(const WebShooterFrame& f);
     bool active() const;
     const std::vector<WebShot>& flying() const;
-    // The peds the shots stuck to a wall since the last call, each with the wall's normal and point (the web-to-wall's blanket, webblanket.h). The point is the wall
-    // stick request's: where the body's pivot is pinned (kind 5: the bot's root + 1.0 along its up, 0.165 off the wall). MSM2's web patch (BotStateWallStuck's late
-    // update, 0x16cd010) is not centred there but on the root object's bound: its local centre (+0x40) in world space, the radius its largest extent times its scale.
+    // The peds the shots stuck to a wall whose wall state created its web patch since the last call (BotStateWallStuck's late update 0x16cd010: the frame after the
+    // state's enter in the takes; here the shooter hears of it one frame later), each with the request's wall normal and point (the web-to-wall's blanket,
+    // webblanket.h). The point is where the body's pivot is pinned (kind 5: the bot's root + 1.0 along its up, 0.165 off the wall). MSM2's web patch is not centred
+    // there but on the root object's bound: its local centre (+0x40) in world space, the radius its largest extent times its scale.
     struct WallStick {
         int ped;
         Vec3 normal;

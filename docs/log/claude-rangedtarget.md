@@ -1114,3 +1114,97 @@ What cost time in the oracles of round twelve, so it need not again: a stub that
 bytes; 0x40 of 0xff overwrote the caller's locals); a CRT import is stubbed by writing its import slot (0x529b8b0 behind the thunk 0x506fcb3), not the thunk; the paths that
 take a thread-safe static (the owner without an object) cannot run under the oracle, so the images always have an object; inputs must reach every branch a mutant can touch
 (one survived until the mover offsets were widened).
+
+## 10-13 (Round fourteen, claude: a new worker) The request builder 0x4bd5f0 ported; the wall stick hosted on BotStateWallStuck's port
+
+Rebased on main fcc7d05f7 (clean). No game was started; nothing here was seen live. Of the three items given, item 1 is done; **items 2 (the seven frames per
+shot: the try-fire's callees and the Firing state) and 3 (the wall window's countdown 0x4a84d0 and the default seed 0x62d5d0) are NOT started**: this worker's
+context went into item 1 and into one finding about the tall wall's clips (below). Addresses and layouts: docs/re/web-shooter.md "Round fourteen of claude-rangedtarget".
+
+### 1a. 0x4bd5f0 ported (4e8868677)
+port/botstate/wall_request.cpp `WallStickRequest` (declared in msm2/wall_hit.h with its Env, one virtual per callee): the request's constructor 0x895ea0, the up vector
+(the bot's up, its forward for kinds 7 / 8, projected onto the wall plane; (0, 1, 0) when parallel within 1e-4, 0x4c1640), the wall entity's space (its joint's
+matrix, or its object's when that is not orthonormal within 0.01, 0x3119160; carried by its moving surface first), the second joint, the attach mode, flag 8, and the
+queue (the parallel update's deferred queue too).
+- botstate_wall_request_oracle: 1,000,000 cases, 0 mismatches (seeds 1 and 7; seed 1: 285,612 requests on kinds 7 / 8, 119,138 with the up left (0, 1, 0), 485,254
+  in a wall entity's space (the joint kept 82,115 times), 194,276 carried by a surface, 112,411 deferred; attach mode 0 / 1 / 2: 217,839 / 289,260 / 268,938). The
+  original's own 0x4c1640, Normalize, 0x3119160, Mat4_Mul and Mat4_InverseAffine run; the request's base stub fills the 0x7c bytes with the case's pattern, so every
+  byte of the queued request is compared.
+- Code mutants at 300,000 cases: 14 of 14 caught: the edge kinds taking the up 77,477; parallel within 2e-4 1,375; the second joint without the edge kinds 47,482;
+  orthonormal within 0.012 1,901; the normal with the translation 105,411; the tracker's byte inverted 91,514; flag 8 from bit 1 81,810; the third row's fourth
+  element not tested 18; attach mode 1 for any reaction kind 17,324; the carried normal dropped 45,219; deferred without the slot 25,217; a scale of 0 dividing
+  13,052; the tracker's effect not tested 51,068; a dropped joint keeping the joint matrix 26,084.
+- botstate_wall_request_replay (dev/webshot-5 frame 4119, dev/webshot-4 frame 3998; hooks wallstuck_request and wallstuck_enter): 2 requests, 12 checks, 0 differ.
+  The port's own work in it: the point, the normal, the up vector by bits (with the bot upright, which the take does not record), the joint, the kind, the damager
+  and the damage hash from the behavior, the constructor's words. Answered back from the recorded request, so not checks: the base's bytes, the second joint's
+  component, the attach mode's parameter, flag 8. Both takes: kind 5, second joint 0, attach mode 1, flags 1, probe length 1.5 (the constructor's constant: it is
+  not WallStickDistance times anything).
+- One oracle pitfall more: the static identity 0xa019980 is filled at run time in the game; the image has zeros there (the first run had 496 of 20,000 off by it).
+
+### 1b. Hosted (cab2cd970): the builder in webshooter.cpp, BotStateWallStuck's port on the bot host
+- webshooter.cpp `WallStick`: the wall check's stick answer runs `WallStickRequest` and queues its 0x7c bytes to `MeleeGuests::webWall(ped, request)` (the
+  three- and four-argument webWall are gone). The host's answers for a GTA ped, named in the code: upright at the ped's matrix, its web tracker with its effect, no
+  webbed status component (the takes' second joint is 0), the static world, no reaction parameter, the +0x6c / +0x68 components absent, 0x16c6f70 / 0x9fa520 /
+  0x4b1ad0 not read (no-ops).
+- gta/plugin/src/msm2host/wallstuck.h (new, header only so the seven test targets that compile enemy.cpp need no change): `HostWallStuck`, the ported state's
+  OnEnter / Update / LateUpdate over the bot's graph, body and World. HostEnemies::webWall enters it; the pinned branch of frame() runs it. Gone from enemy.cpp: the
+  hand-set basis, the pinTo / pinning move, the two-clip list, the unconditional kill. MSM2's now: the pivot and its target, the body's forward and up (Directions),
+  the hold time (the intro's AnimMotionStoppedEvent, from the graph data), the speed, the intro's rate, the held class when the intro is within 0.05 s of its end,
+  the arm probes, the kill event (handed to World::hitPed), the web patch's frame.
+- The blanket's record (HostWebShooter::takeWallSticks, read by claude-weblines' blankets in ported.cpp) is now due when the state creates its web patch
+  (`MeleeGuests::takeWebPatches`, polled by the shooter's status frame): seen by a temporary trace in webshooter_host, the request at 2.5167 s and the record at
+  2.5500 s (two frames; MSM2: the patch the frame after the enter, the shooter hears of it one frame late by the call order). No kept check covers that hand-over:
+  the rig's traversal shows no blanket sheets.
+- STAND-INS left in wallstuck.h, each named there: the graph's warp query 0x28c7f70 (a straight move at the state's speed until the hold time; the take eases in),
+  the mover's move (the body is put, no collision), slot 26's two carried graph variables, React_Webbed_Partial (requested, not shown), the push-off cast (no
+  actor), the hit react component (none: see the finding), AnimWallStuckOffsetEvent (0.165 / 0.1 stay), the patch (a flag for the blanket). Kind 7 is still refused
+  in webshooter.cpp (untested, no hosted case).
+- What was read on the way (docs): 0x28cc750 is the playing instance's time, 0x28cb900 "ends within the threshold at its rate" (Hex-Rays drops the compare: setae
+  in the disassembly), 0x28ce590 sets the playing instance's rate, 0x3256ed0(actor, 0x0faac5e2) is the time of AnimMotionStoppedEvent in the playing instance; the
+  state's +0x148 is a velocity (0 in the take).
+
+### Finding: the tall wall's clips need tags the host does not set (the head-down hang is not established as MSM2's choice)
+OnEnter calls the hit react component before it picks the clips: 0x69cb80(component, 0x69acb0(component), 1) and 0x69cfd0(component, the wall normal, 0). Read
+from Hex-Rays only: 0x69cfd0 sets kDirection 0x4548da6 (Up, South, North or Down) and a tag 0xbe7c310b (0xdfd4a4b0 / 0xcfb5a269); 0x69cb80 sets tags 0x6352d6c7
+(0xaf7494f1 / 0xeb10515f), 0x70f2c5d8 and 0xf4550cee. The host has no such component: it sets kDirection South or North from the ped's facing (since round seven).
+Under South or North the tall classes resolve NO clip in the ported graph (the instance's duration is the 0.033 s default; probed for React_Webbed_ToWall and
+React_Webbed_Wall: real clips only with kDirection unset, Up or Down), and `BakedClips::corners` then matches its first baked variant vacuously: the plugin shows
+react_webbed_towall_vbc5c138d / react_webbed_wall_v82cee5da (clips 2784bfee / c7770515: two of the class's variants keyed by the unported tags). So the pose the
+lead saw on the plaza's wall is one of MSM2's tall variants picked by the bake's fallback, not by MSM2's rule, and the state sees a one-frame intro: the body is
+placed when 0.033 s have passed and the held class starts at once (webshooter_host: 2 frames after the stick; the low stick's warp takes 3 .. 4). The low classes are
+keyed by kDirection alone and resolve (the takes' South variant). Next: port 0x69cfd0 and 0x69cb80 (they also replace the facing rule), then the tall stick has
+MSM2's variant and its real intro.
+
+### Tests (tools/capped.sh, ulimit -c 0; load 6 .. 14)
+- enemy_host: the wall scenario on the port, against dev/webshot-5's frames: the web patch 1 frame after the enter (the take: 4119 -> 4120), the body within 1 cm of
+  its place 4 frames after it over the take's 0.886 m (the take: 4123), the held class 11 and 13 frames after it for the two facings (the take: phase 1 in the 11th
+  update; intros 0.23 and 0.27 s), one kill, the body 0.165 off the wall point with the pivot 1.0 over the root, back or face to the wall; a kind 6 request: the tall
+  classes, the root 0.30 over the ground. Mutants of wallstuck.h: 4 of 4 caught (the enter's frame updating 4 checks, the intro never done 7, the warp at 170 m/s 2,
+  the kill not handed on 3).
+- webshooter_host: all checks ok; changed: the tall wall's move after the stick (1 .. 4 frames, with the finding's reason), new: the low obstacle's warp over 3 .. 4 frames.
+- ctest after the last code change, 19 tests, all pass: enemy_host, webshooter_host, webstrike_host, webwhip_host, webthrow_host, airfire_host, melee_weblines_host,
+  ranged_target_host, melee_manager_host, melee_range_host, kick_host, finisher_press_host, takedown_press_host, and the six botstate wall oracles. enemy.cpp,
+  webshooter.cpp and wall_request.cpp pass the mingw compiler's syntax check with claude-weblines' build-mingw flags; the plugin's cross build and the rest of ctest
+  were not run.
+
+### Shared files touched
+traversal.h (`MeleeGuests::webWall(int, const uint8_t* request)` replaces the two older overloads; `takeWebPatches`), enemy.h (the same two, `webPatches_`),
+enemy.cpp (the Bot's `wall` in place of pinTo / pinning, webWall, the pinned branch, one include), webshooter.cpp / .h (`WallStick`, the behavior's damager, damage
+hash and owner, the bot object's up row, pendingSticks, the status frame's poll; comments), tests/host/webwhip_host.cpp (its fake's signature), tests/host/enemy_host.cpp,
+tests/host/webshooter_host.cpp, tests/botstate/CMakeLists.txt, port/botstate/CMakeLists.txt, msm2/wall_hit.h, PENDING.md (row 32). wallSticks / takeWebHits /
+takeWebbedOpen keep their records; only the wall record's frame moved.
+
+### What the lead should look at in GTA
+1. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 8.6 --heading 100` (the plaza's tall wall): pinned, `enemy_bots=<ped>:3`, the same tall clip as before
+   (v82cee5da); the body now snaps to the wall one or two frames after the flinch (no three-frame carry: the finding), the net two frames after the stick. A fatal
+   or a ped left standing is a failure.
+2. The same before something 0.8 .. 1.1 m high (round thirteen's two rays): the low stick: the ped is carried to the obstacle over 3 .. 4 frames, the lean
+   React_Webbed_Wall_Low from about 0.2 s after the stick, its back to the obstacle when it faced Trevor.
+3. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 6` and the same with `--survive`: unchanged (knock-back; dead at about 3.1 s / alive).
+
+### For the next worker
+1. 0x69cfd0 and 0x69cb80 (the finding): with them the tall stick's variant and intro are MSM2's and the facing rule in HostEnemies::webWall goes.
+2. Item 2 as the lead gave it (the weapon: 0x1859a30, 0x3676910, 0x3984880, the Firing state 0x146ec80 / 0x146f900 / 0x1471710): not started.
+3. Item 3: 0x4a84d0 and 0x62d5d0: not started. The window's countdown is still webshooter.cpp's kWallCheckAfter / kWallWindowFrom.
+4. The graph's warp query 0x28c7f70 (the ease of the carry), the mover's move 0x32e8710 / 0x3514690.
+
