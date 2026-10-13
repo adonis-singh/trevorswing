@@ -11,10 +11,15 @@ State on 2026-10-13 evening (sections (38) .. (42) are the afternoon; main 2c64e
   verdict yet: 05 v2, 06 v2, 09 v3. In wip/: 10 (the fire animation shows, smaller than MSM2's), the air combo, the fight camera.
 - Running: claude-rangedtarget twenty-three (the fire animation's amplitude, the air burst, the hand pick; it has GTA),
   claude-yankport thirty (BotStateWallFlop's 0x895380 and 0x891f90; ports only).
-- **The user's open requests, 2026-10-13 late evening (do these first, in this order):** (i) sound on every clip of the new things
-  and MSM2's sounds hosted for them (web shots, web throw, takedown, spider sense, dodge): FA; (ii) the web shot's projectile seen,
-  and the web on the body after each hit readable: F10b / F10c; (iii) gunmen that move between their shots (answer 2 of the evening);
-  (iv) the spider sense's look (claude-spidersense, running). docs/feedback/2026-10-13-phase1-clips-05-10.md has his words.
+- **The user's open requests, 2026-10-13 late night (do these first):** his words are in
+  docs/feedback/2026-10-13-phase1-clips-05-10.md (the last block). Accepted so far: 05 v2, 06 v3, 07 v2, 08, 09 v3; "All current
+  sound videos look good!" (with_sound/, re-cut). Open: (i) F10e the web shot leaves from the wrist, F10g the body web's look:
+  claude-weblines thirteen (running, may take GTA); (ii) F10f the webbed ped curls up as MSM2's: claude-yankport thirty-three
+  (running, may take GTA); (iii) FA09 "I can't seem to hear the spider sense warning": take **dev/senseaudio-1** (lead: a 16 s fight
+  with MSM2's own audio.wav, hit_audio.spec, video) is recorded for it and NOT analysed (my quick look for the sense's event ids in
+  ak_post_event's registers found none: the ids are behind the posts' pointers, as the audio rounds decode them). Next audio round:
+  in that take, is there a sound at each warning in MSM2's own audio (spectrum around the activates against the same fight without
+  one), what posts it, and host it; if MSM2 has none, say so with the spectrum, and decide with the user whether to add one of ours.
 - Next after those: (1) whatever the user says about the clips; (2) the air combo: Trevor's side of the sink, the second
   hit's lift, the end phase, the ped's pause check (docs/log/claude-combatfix.md "Lead review of round nine"); (3) the vehicle
   line's offline test (docs/log/claude-weblines.md, the last entry) and props; (4) the camera: the reset at the hand-back, FrameA /
@@ -1188,3 +1193,19 @@ Main 8849557cc; PROGRESS.md has the day's list. Each round's "Lead review" is in
 - F10d (the ped stands normally after web hits one and two) was passed to claude-weblines twelve by message, as recon or a small fix.
 - My mistake: I launched the MSM2 take twice without the lock owner in the unit's environment (`--setenv=MSM2_OWNER=claude`) and once
   over a failed unit of the same name (`systemctl --user reset-failed` first).
+
+## 2026-10-13 (46): the late night: sound clips accepted; the hit react and the wall state hosted; what is open
+
+- Merged as ef3bed112 with lead reviews in the workers' logs: claude-audio-combat nine and ten (the web shot's own sounds; the clips'
+  cut was 0.2 s early: my harness, fixed; the sense's focus mix), claude-weblines twelve (the shots drawn, the web's build-up),
+  claude-spidersense (the look; the gunmen that move), claude-yankport thirty-one and thirty-two (the unaware enemy's turn at a web
+  hit; BotStateHitReactGame and BotStateWallFlop on the bot host: live r-wall, the ped is pinned on the wall and goes down at its
+  foot), the sense's ring at two thirds.
+- The user: "All current sound videos look good! But: in web shots, the web shots don't come from his wrists it seems? They come
+  from his chest or smt? Also the ped still doesn't curl up like they do in msm. Also the webbed up web texture looks low quality.
+  I can't seem to hear the spider sense warning too". The four are in the hand-off above.
+- fight.py --video records MSM2's audio.wav now.
+- My mistakes of the night: I reported the first two shots' sounds as "not heard" from a full-band measurement lined up by file
+  lengths (they were heard; the clips were cut early); I measured the cut's offset twice before it was right (+25 ms, then -25 ms,
+  and a wav that starts after the video must be delayed, not cut at 0).
+
