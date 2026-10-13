@@ -4,6 +4,7 @@
 #include "msm2/combat_context_blender.h"
 
 #include <cstring>
+#include <iterator>
 
 #include "msm2/math.h"
 
@@ -116,10 +117,10 @@ void CollisionSourceCopy(uint8_t* out, const uint8_t* from, BlenderWorld& world)
 }
 }  // namespace
 
-const ContextPart kCollisionSourcePart = {0x60, 0x40, 4, false, false, CollisionSourceLerp, CollisionSourceCopy};
-const ContextPart kNumberPart = {0x40, 0x2c, 2, true, false, NumberLerp, NumberCopy};
-const ContextPart kPivotPart = {0x70, 0x5c, 4, false, false, PivotLerp, PivotCopy};
-const ContextPart kPitchLimitsPart = {0x50, 0x3d, 0x40, true, true, PitchLimitsLerp, PitchLimitsCopy};
+const ContextPart kCollisionSourcePart = {0x60, 0x40, 4, false, false, CollisionSourceLerp, CollisionSourceCopy, 0x44, 0x4c, 0x50, 8, 0x20, 0x40};
+const ContextPart kNumberPart = {0x40, 0x2c, 2, true, false, NumberLerp, NumberCopy, 0x30, 0x34, 0x38, 4, 8, 0x10};
+const ContextPart kPivotPart = {0x70, 0x5c, 4, false, false, PivotLerp, PivotCopy, 0x60, 0x64, 0x68, 8, 0x10, 0x20};
+const ContextPart kPitchLimitsPart = {0x50, 0x3d, 0x40, true, true, PitchLimitsLerp, PitchLimitsCopy, 0x40, 0x44, 0x48, 0x80, 0x100, 0x200};
 
 void FadeSpring(uint8_t* fade, float gain) {
   sf g = gain;
@@ -285,6 +286,9 @@ bool Pick(uint8_t* channel, uint8_t* result, uint8_t* set, size_t v, size_t modi
 }
 }  // namespace
 
+const ContextPart kBoomPart = {kBoomSize, kBoomModified, 0x100, false, false, nullptr, BoomCopy, 0x4c, 0x50, 0x54, 0x200, 0x400, 0x800};
+const ContextPart kZoomPart = {kZoomSize, kZoomModified, 2, false, false, nullptr, ZoomCopy, 0x3c, 0x40, 0x44, 4, 8, 0x10};
+
 void BoomMix(uint8_t* blender, float offsetDist, float framingOffset, float setFramingOffset, float unscaledDt, uint32_t frame, BlenderWorld& world) {
   uint8_t* const set = blender + kBlenderSet + kCtxBoom;
   // The newest layer among those from the top down to the first with a weight gives the gain.
@@ -419,6 +423,312 @@ void CeilingMix(uint8_t* blender, const uint8_t* config, bool found, float dista
   number(kCtxDistance);
   if (ceiling[kCtxPitchLimits - 8]) PitchLimitsLerp(result + kCtxPitchLimits, result + kCtxPitchLimits, ceiling + kCtxPitchLimits, weight, world);
   number(kCtxDynamicPitch);
+}
+
+// ---- the puts ---------------------------------------------------------------------------------------------------------------------------------
+namespace {
+// The eight parts in the put's order: the context's Modify byte and part, the part's channel in the blender.
+struct PutPart {
+  size_t modify, part, channel;
+  const ContextPart* layout;
+};
+const PutPart kPutParts[] = {{0x4c, kCtxPivot, kChPivot, &kPivotPart},
+                             {0xc0, kCtxCollisionSource, kChCollisionSource, &kCollisionSourcePart},
+                             {0x188, kCtxFov, kChFov, &kNumberPart},
+                             {0x1d0, kCtxDistance, kChDistance, &kNumberPart},
+                             {0x218, kCtxPitchLimits, kChPitchLimits, &kPitchLimitsPart},
+                             {0x270, kCtxDynamicPitch, kChDynamicPitch, &kNumberPart},
+                             {0x128, kCtxBoom, kChBoomWhole, &kBoomPart},
+                             {0x2b8, kCtxZoom, kChZoomWhole, &kZoomPart}};
+
+// 0x9ce780: a fade starts in: by the spring of the context's GainIn, or over its TimeIn.
+void FadeIn(uint8_t* fade) {
+  if (fade[kFadeSpring]) {
+    FadeSpring(fade, rd<float>(fade, kFadeGainIn));
+    wr<float>(fade, kFadeTimer, -1.0f);
+  } else {
+    wr<uint32_t>(fade, kFadeTimer, rd<uint32_t>(fade, kFadeIn));
+  }
+  wr<float>(fade, kFadeTarget, 1.0f);
+}
+// 0x9c4840(fade, context, kind): the fade a put of the context leaves waiting.
+void FadeOf(uint8_t* fade, const uint8_t* ctx, uint32_t kind) {
+  std::memset(fade, 0, 0x48);
+  wr<uint32_t>(fade, kFadeKind, kind);
+  wr<uint32_t>(fade, kFadeClock, rd<uint32_t>(ctx, kCtxDurationType));
+  wr<uint32_t>(fade, kFadeDuration, rd<uint32_t>(ctx, kCtxDuration));
+  fade[kFadeSpring] = rd<uint32_t>(ctx, kCtxBlendType) == 0;
+  wr<uint32_t>(fade, kFadeGainIn, rd<uint32_t>(ctx, kCtxGainIn));
+  wr<uint32_t>(fade, kFadeGain, rd<uint32_t>(ctx, kCtxGainOut));
+  wr<uint32_t>(fade, kFadeIn, rd<uint32_t>(ctx, kCtxTimeIn));
+  wr<uint32_t>(fade, kFadeOut, rd<uint32_t>(ctx, kCtxTimeOut)), wr<uint32_t>(fade, kFadeOutTime, rd<uint32_t>(ctx, kCtxTimeOut));
+  if (kind == 0) {
+    FadeIn(fade);
+    wr<uint32_t>(fade, kFadeHold, rd<uint32_t>(fade, kFadeDuration));
+  } else if (kind == 1) {
+    FadeIn(fade);
+    wr<float>(fade, kFadeHold, -1.0f);
+  } else {
+    if (fade[kFadeSpring]) {
+      FadeSpring(fade, rd<float>(ctx, kCtxGainOut));
+      wr<float>(fade, kFadeTimer, -1.0f);
+    } else {
+      wr<uint32_t>(fade, kFadeTimer, rd<uint32_t>(ctx, kCtxTimeOut));
+    }
+    wr<uint32_t>(fade, kFadeTarget, 0);
+  }
+}
+// 0x9cd730 (BaseCameraDistance; the same code for the other seven parts: 0x9cd8d0, 0x9cdc20, 0x9cdf60, 0x9ce100, 0x9cddc0, 0x9cda70, 0x9ce2b0)
+// (channel, name, layer, priority, requestor, part, fade, add, byName, byRequestor, two texts): leaves a put waiting in the channel's layer unless
+// the layer refuses it. add: the part's value is taken (a put on); else the request is a take-off.
+bool PartPut(uint8_t* channel, const ContextPart& p, uint32_t name, int layer, int priority, uint32_t requestor, const uint8_t* part, const uint8_t* fade, bool add, bool byName,
+             bool byRequestor, BlenderWorld& world) {
+  const size_t v = p.size;
+  uint8_t* const waiting = channel + v * size_t(layer);
+  const uint8_t* const asked = channel + ChannelAsked(v, layer);
+  const bool isWaiting = waiting[p.modified] != 0;
+  const float target = rd<float>(channel, ChannelFade(v, layer) + kFadeTarget);
+  const bool held = asked[p.modified] != 0 && !(target < 1.0f || target > 1.0f);  // vucomiss / jne
+  if (!add) {
+    if (byName && name != 0) {
+      if (isWaiting && rd<uint32_t>(waiting, p.name) == name) channel[ChannelWaiting(v)] = 0;
+      if (!held || rd<uint32_t>(asked, p.name) != name) return false;
+    }
+    if (byRequestor) {
+      if (isWaiting && rd<uint32_t>(waiting, p.requestor) != 0 && rd<uint32_t>(waiting, p.requestor) == requestor) channel[ChannelWaiting(v)] = 0;
+      if (held && rd<uint32_t>(asked, p.requestor) != 0 && rd<uint32_t>(asked, p.requestor) != requestor) return false;
+    }
+  }
+  if (isWaiting && requestor != rd<uint32_t>(waiting, p.requestor) && priority < rd<int32_t>(waiting, p.priority)) return false;
+  if (held && requestor != rd<uint32_t>(asked, p.requestor) && priority < rd<int32_t>(asked, p.priority)) return false;
+  channel[ChannelWaiting(v)] = 1;
+  if (add) p.copy(waiting, part, world);
+  wr<int32_t>(waiting, p.priority, add ? priority : 0);
+  waiting[p.modified] = 1;
+  wr<uint32_t>(waiting, p.name, name), wr<uint32_t>(waiting, p.requestor, requestor);
+  Mark(waiting, p.priorityBit | p.modifiedBit | p.nameBit | p.requestorBit);
+  std::memcpy(channel + ChannelWaitingFade(v, layer), fade, 0x48);
+  return true;
+}
+// 0x9c7090(fade, waiting fade): a layer takes a take-off's fade but keeps where it is (its weight, peak, hold time, timer and spring velocity);
+// a take-off that came without a fade of its own leaves the layer's alone.
+void FadeTake(uint8_t* fade, const uint8_t* waiting) {
+  if (waiting[kFadeKeep]) return;
+  uint32_t kept[5];
+  const size_t at[5] = {kFadeWeight, kFadePeak, kFadeHold, kFadeTimer, kFadeSpringVel};
+  for (int q = 0; q < 5; q++) kept[q] = rd<uint32_t>(fade, at[q]);
+  std::memcpy(fade, waiting, 0x48);
+  for (int q = 0; q < 5; q++) wr<uint32_t>(fade, at[q], kept[q]);
+}
+// 0x9c58e0 (BaseCameraDistance; the same code at 0x9c5b70 BasePivot, 0x9c5e00 CollisionSource, 0x9c6320 FOV, 0x9c65b0 PitchLimits, 0x9c6090
+// DynamicPitch)(channel, the blended part or null, blender): starts a blended part's waiting puts, from the top layer down.
+void PartStart(uint8_t* channel, const ContextPart& p, const uint8_t* result, bool active, bool snap, uint32_t frame, BlenderWorld& world) {
+  const size_t v = p.size;
+  if (!channel[ChannelWaiting(v)]) return;
+  channel[ChannelWaiting(v)] = 0;
+  bool top = true;  // no layer above has a weight
+  for (int layer = 4; layer >= 0; layer--) {
+    uint8_t* const waiting = channel + v * size_t(layer);
+    if (!waiting[p.modified]) continue;
+    if (layer == 4 && !active) {
+      waiting[p.modified] = 0, Mark(waiting, p.modifiedBit);
+      continue;
+    }
+    uint8_t* const asked = channel + ChannelAsked(v, layer);
+    uint8_t* const fade = channel + ChannelFade(v, layer);
+    const uint8_t* const waitingFade = channel + ChannelWaitingFade(v, layer);
+    const size_t weightAt = ChannelWeight(v, layer);
+    if (rd<uint32_t>(waitingFade, kFadeKind) <= 1) {
+      wr<uint32_t>(channel, ChannelStamp(v, layer), frame);
+      p.copy(asked, waiting, world);
+      asked[p.modified] = 1, Mark(asked, p.modifiedBit);
+      const uint32_t velocity = rd<uint32_t>(fade, kFadeSpringVel);
+      std::memcpy(fade, waitingFade, 0x48);
+      if (!top && !(sf(0.0f) >= rd<float>(channel, weightAt))) {  // the layer goes on from where it is
+        p.copy(channel + ChannelFrom(v, layer), channel + ChannelNow(v, layer), world);
+        wr<uint32_t>(fade, kFadeSpringVel, velocity);
+      } else {
+        if (result) p.copy(channel + ChannelFrom(v, layer), result, world);
+        else wr<float>(fade, kFadeWeight, 1.0f);
+        wr<float>(channel, weightAt, 1.0f);
+      }
+      if (layer == 0 && snap) wr<uint32_t>(fade, kFadeTimer, 0), wr<float>(fade, kFadeWeight, 1.0f);
+    } else if (asked[p.modified]) {
+      FadeTake(fade, waitingFade);
+      if (fade[kFadeSpring]) {
+        FadeSpring(fade, rd<float>(fade, kFadeGain));
+        wr<float>(fade, kFadeTimer, -1.0f);
+      } else {
+        const sf out = sf(rd<float>(fade, kFadePeak)) * rd<float>(fade, kFadeOutTime);
+        wr<float>(fade, kFadeOut, float(out)), wr<float>(fade, kFadeTimer, float(out));
+      }
+      wr<uint32_t>(fade, kFadeTarget, 0);
+    }
+    waiting[p.modified] = 0, Mark(waiting, p.modifiedBit);
+    if (!(sf(0.0f) >= rd<float>(channel, weightAt))) top = false;  // vcomiss / cmovb: a NaN weight counts
+  }
+}
+// The same for BoomMod and ZoomToFitEnemiesByName (inline in 0x9c6c40), from layer 0 up: a layer put on is at once the waiting part, a layer taken
+// off is free at once.
+void PickStart(uint8_t* channel, const ContextPart& p, bool active, uint32_t frame, BlenderWorld& world) {
+  const size_t v = p.size;
+  if (!channel[ChannelWaiting(v)]) return;
+  channel[ChannelWaiting(v)] = 0;
+  for (int layer = 0; layer < 5; layer++) {
+    uint8_t* const waiting = channel + v * size_t(layer);
+    if (!waiting[p.modified]) continue;
+    if (layer == 4 && !active) {
+      waiting[p.modified] = 0, Mark(waiting, p.modifiedBit);
+      break;
+    }
+    uint8_t* const asked = channel + ChannelAsked(v, layer);
+    uint8_t* const fade = channel + ChannelFade(v, layer);
+    const uint8_t* const waitingFade = channel + ChannelWaitingFade(v, layer);
+    if (rd<uint32_t>(waitingFade, kFadeKind) <= 1) {
+      wr<uint32_t>(channel, ChannelStamp(v, layer), frame);
+      asked[p.modified] = 1, Mark(asked, p.modifiedBit);
+      std::memcpy(fade, waitingFade, 0x48);
+      p.copy(channel + ChannelFrom(v, layer), waiting, world), p.copy(asked, waiting, world);
+      wr<float>(fade, kFadeWeight, 1.0f), wr<float>(fade, kFadePeak, 1.0f);
+    } else if (asked[p.modified]) {
+      FadeTake(fade, waitingFade);
+      if (fade[kFadeSpring]) {
+        FadeSpring(fade, rd<float>(fade, kFadeGain));
+        wr<float>(fade, kFadeTimer, -1.0f);
+      } else {
+        const uint32_t out = rd<uint32_t>(fade, kFadeOutTime);
+        wr<uint32_t>(fade, kFadeOut, out), wr<uint32_t>(fade, kFadeTimer, out);
+      }
+      wr<uint32_t>(fade, kFadeTarget, 0);
+      asked[p.modified] = 0, Mark(asked, p.modifiedBit);
+      wr<uint32_t>(fade, kFadeWeight, 0);
+    }
+    waiting[p.modified] = 0, Mark(waiting, p.modifiedBit);
+  }
+}
+}  // namespace
+
+const uint8_t* FindContext(const uint8_t* blender, const uint8_t* config, uint32_t name, bool custom, BlenderWorld& world) {
+  if (name == 0) return nullptr;
+  if (custom)
+    for (uint64_t mask = rd<uint64_t>(blender, kBlenderCustomMask); mask; mask &= mask - 1) {
+      const size_t entry = kBlenderCustom + 0x328 * size_t(__builtin_ctzll(mask));
+      if (rd<uint32_t>(blender, entry) == name) return blender + entry + 8;
+    }
+  const uint32_t base[] = {kBaseGround, kBaseGroundWithAirBias, kBaseAir, kBaseAirWithGroundBias, kBasePerch, kBaseBeam};
+  for (size_t q = 0; q < std::size(base); q++)
+    if (name == base[q]) return config + 0x30 + kContextSize * q;
+  return world.NamedContext(name);
+}
+
+void ContextPut(uint8_t* blender, const ContextRequest& r, uint32_t hero, BlenderWorld& world) {
+  const uint8_t* const ctx = r.context;
+  if (r.layer >= 5 || r.layer < 0) return;  // the exe tests -1 alone: no caller passes another negative layer
+  const uint32_t modify = rd<uint32_t>(ctx, kCtxModifyType);
+  if (modify == 4) return;
+  int priority = r.priority > 0 ? r.priority : rd<int32_t>(ctx, kCtxPriority);
+  if (!(priority < 6)) priority = 0;
+  if (priority == 0) priority = hero == r.requestor ? 4 : 2;
+  const uint32_t kind = r.takeOff ? 2 : modify;
+  const bool add = !r.takeOff && modify <= 1;
+  const bool every = r.every || kind == 3;
+  uint8_t fade[0x48];
+  FadeOf(fade, ctx, kind);
+  // The fade of a part the context does not modify, taken off because `every` says so: the layer keeps its own (kFadeKeep).
+  uint8_t keep[0x48];
+  std::memset(keep, 0, sizeof keep);
+  wr<uint32_t>(keep, kFadeKind, 3);
+  wr<uint32_t>(keep, kFadeClock, rd<uint32_t>(ctx, kCtxDurationType)), wr<uint32_t>(keep, kFadeDuration, rd<uint32_t>(ctx, kCtxDuration));
+  wr<uint32_t>(keep, kFadeIn, rd<uint32_t>(ctx, kCtxTimeIn)), wr<uint32_t>(keep, kFadeOut, rd<uint32_t>(ctx, kCtxTimeOut)), wr<uint32_t>(keep, kFadeOutTime, rd<uint32_t>(ctx, kCtxTimeOut));
+  wr<uint32_t>(keep, kFadeGainIn, rd<uint32_t>(ctx, kCtxGainIn)), wr<uint32_t>(keep, kFadeGain, rd<uint32_t>(ctx, kCtxGainOut));
+  keep[kFadeSpring] = rd<uint32_t>(ctx, kCtxBlendType) == 0, keep[kFadeKeep] = 1;
+  if (keep[kFadeSpring]) {
+    FadeSpring(keep, rd<float>(ctx, kCtxGainOut));
+    wr<float>(keep, kFadeTimer, -1.0f);
+  } else {
+    wr<uint32_t>(keep, kFadeTimer, rd<uint32_t>(ctx, kCtxTimeOut));
+  }
+  if (kind == 0) {  // a put on for no time
+    const float hold = rd<float>(fade, kFadeHold);
+    if (!(hold < 0.0f || hold > 0.0f)) return;
+  }
+  bool put = false;
+  for (const PutPart& q : kPutParts) {
+    const bool zoom = q.layout == &kZoomPart;  // the two bytes change places in the last call
+    const bool byName = zoom ? r.byRequestor : r.byName, byRequestor = zoom ? r.byName : r.byRequestor;
+    if (ctx[q.modify]) {
+      if (PartPut(blender + q.channel, *q.layout, r.name, r.layer, priority, r.requestor, ctx + q.part, fade, add, byName, byRequestor, world)) put = put || add;
+    } else if (every) {
+      PartPut(blender + q.channel, *q.layout, r.name, r.layer, priority, r.requestor, ctx + q.part, keep, false, byName, byRequestor, world);
+    }
+  }
+  wr<uint32_t>(blender, kBlenderPutLayers, rd<uint32_t>(blender, kBlenderPutLayers) | uint32_t(put) << r.layer);
+}
+
+void PutsStart(uint8_t* blender, uint32_t frame, BlenderWorld& world) {
+  const bool active = blender[kBlenderActive] != 0, snap = blender[kBlenderSnap] != 0;
+  const uint8_t* const result = blender + kBlenderResult;
+  // The first three start from the blended part only when the blended context modifies it (its Modify byte).
+  PartStart(blender + kChPivot, kPivotPart, result[kCtxPivot - 4] ? result + kCtxPivot : nullptr, active, snap, frame, world);
+  PartStart(blender + kChCollisionSource, kCollisionSourcePart, result[kCtxCollisionSource - 8] ? result + kCtxCollisionSource : nullptr, active, snap, frame, world);
+  PartStart(blender + kChFov, kNumberPart, result[kCtxFov - 8] ? result + kCtxFov : nullptr, active, snap, frame, world);
+  PartStart(blender + kChDistance, kNumberPart, result + kCtxDistance, active, snap, frame, world);
+  PartStart(blender + kChPitchLimits, kPitchLimitsPart, result + kCtxPitchLimits, active, snap, frame, world);
+  PartStart(blender + kChDynamicPitch, kNumberPart, result + kCtxDynamicPitch, active, snap, frame, world);
+  PickStart(blender + kChBoomWhole, kBoomPart, active, frame, world);
+  PickStart(blender + kChZoomWhole, kZoomPart, active, frame, world);
+  wr<uint32_t>(blender, kBlenderPutLayers, 0);
+}
+
+void BaseContextStep(uint8_t* blender, const uint8_t* config, const UpdateInput& in, BlenderWorld& world) {
+  const uint32_t before = rd<uint32_t>(blender, kBlenderBase);
+  const uint32_t airborne = rd<uint32_t>(in.mover, 0xcc0), count = rd<uint32_t>(in.mover, 0xcb8);
+  uint32_t flagged = 0;
+  for (uint32_t q = 0; q < count; q++) flagged += (rd<uint32_t>(in.mover, 0x580 + 0x24 * size_t(q) + 0x1c) & 0x800) != 0;
+  uint32_t base = before;
+  if (in.flag400) {
+    base = kBasePerch;
+  } else if (in.flag200) {
+    base = kBaseBeam;
+  } else if (in.flag2 || (in.flag8 && !(in.stateY >= 0.0f))) {
+    if (in.clock - rd<double>(blender, kBlenderBaseClock) > 0.5) base = airborne > 0 ? kBaseAir : kBaseGround;  // .rdata 0x5326520
+  } else if (!(in.clock - rd<double>(in.mover, 0xcb0) > double(0.2f))) {  // .rdata 0x5367220
+    base = airborne > 0 || flagged == count ? kBaseAirWithGroundBias : kBaseGroundWithAirBias;
+  }
+  if (before == base && !blender[kBlenderBaseAgain]) return;
+  for (uint32_t name : {before, base})
+    if (const uint8_t* ctx = FindContext(blender, config, name, true, world)) ContextPut(blender, {ctx, name, 0, 2, in.requestor, false, false, false, false}, in.hero, world);
+  wr<uint32_t>(blender, kBlenderBase, base);
+  wr<double>(blender, kBlenderBaseClock, in.clock);
+  blender[kBlenderBaseAgain] = 0;
+}
+
+void ExternalStateStep(uint8_t* blender, const uint8_t* config, const UpdateInput& in, BlenderWorld& world) {
+  if (rd<uint32_t>(blender, kBlenderExternal) == kExternalTimed && in.clock - rd<double>(blender, kBlenderExternalClock) > 0.5 && !(in.externalScale < 1.0f || in.externalScale > 1.0f))
+    wr<uint32_t>(blender, kBlenderExternalAsked, 0);
+  const uint32_t on = rd<uint32_t>(blender, kBlenderExternal);
+  if (rd<uint32_t>(blender, kBlenderExternalAsked) == on && !blender[kBlenderExternalAgain]) return;
+  if (on != 0)
+    if (const uint8_t* ctx = FindContext(blender, config, on, true, world)) ContextPut(blender, {ctx, on, 2, 1, in.requestor, true, false, true, true}, in.hero, world);
+  const uint32_t asked = rd<uint32_t>(blender, kBlenderExternalAsked);
+  wr<uint32_t>(blender, kBlenderExternal, asked);
+  if (asked != 0)
+    if (const uint8_t* ctx = FindContext(blender, config, asked, true, world)) ContextPut(blender, {ctx, asked, 2, 0, in.requestor, false, false, false, false}, in.hero, world);
+  wr<double>(blender, kBlenderExternalClock, in.clock);
+  blender[kBlenderExternalAgain] = 0;
+}
+
+void BlenderUpdate(uint8_t* blender, const uint8_t* config, const UpdateInput& in, BlenderWorld& world) {
+  blender[kBlenderActive] = in.active;
+  const float scale = float(in.timeScale);
+  const float unscaled = scale > 0.0f ? float(sf(float(in.frameTime)) / scale) : 0.0f;
+  if (in.active) {
+    BaseContextStep(blender, config, in, world);
+    ExternalStateStep(blender, config, in, world);
+  }
+  PutsStart(blender, in.frame, world);
+  ContextsBlend(blender, rd<float>(in.mover, 0x55c), unscaled, in.dt, in.frame, world);
+  if (blender[kBlenderActive]) CeilingMix(blender, config, in.ceiling, in.ceilingDistance, unscaled, world);
 }
 
 }  // namespace msm2::combatcam
