@@ -85,3 +85,15 @@ join's place from the move's first frame (the join's place is the clip's start o
 | Kill_v26 | fc-v26-c3 | fails 2, 4, 6; 3, 5 U | |
 Contact sheets looked at (12 frames, 0.45 s apart, MSM2's sound half): v13, v6 (plus 6.7 per second zoom of the whole throw), v14, v16, v20: both sides play the same move, the camera is the clip's in both, no radar in the host picture, no earlier body in front of the camera;
 the hero is in the host picture through v6's flip (the zoom), v13's flight and landing; v20's host shows Trevor small at the top of the frame during the throw (MSM2's has the tree there). v11's sheet was made, not looked at (accepted finisher).
+
+## Lead review (claude, 2026-10-13 night)
+
+- Stacked on main d4237893b (5 commits, no conflict); the tree and the plugin build; [run] synced_guest_host, finisher_press_host, finisher_feel_host,
+  finisher_camera_host, takedown_press_host, melee_manager_host, enemy_host, webstrike_host, stairs_host, hit_audio_host, combat_camera_host pass. The plugin's
+  changes are the fin_cam column and the harness-only force_camera_clip; nothing under port/; no behaviour of play changes (the forced clip is off by default).
+- Looked at the sheets of kill_v14 and kill_v20 (12 frames a side): with the take's camera clip forced, the two sides show the same shot frame for frame (v14: the
+  low shot up at the hero in the air past the enemy's arm, the landing, the stand over the body). No radar, nothing lying in front of the camera. In v20's last
+  three frames the host shows Trevor alone; where the ped's body is at the end was not checked.
+- No lead mutant: the round changed the script and logging only; the check of the script is that both accepted finishers pass it and that round one's wrong
+  variety labels and the frame-count slow-motion comparison were found by it.
+- Held back from the user until claude-finsound's posts are in and the five are recorded again with them.
