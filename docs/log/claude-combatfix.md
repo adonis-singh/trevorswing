@@ -363,3 +363,129 @@ Cherry-picked on main 88bb800a6 in data/worktrees/claude-phase1; whole tree buil
   the takes (hitaudio-3) show the hero staying on the ground after X taps, and the real way up is HeroStateJumpToAirTarget (A while the
   launched target has WAMTarget bit 3), not ported. No take has HeroStateMeleeAir with a target, so nothing here is compared with MSM2.
 - Next (fresh worker): HeroStateMeleeIntoCollision (B), then HeroStateJumpToAirTarget with a take (launcher held, A, then X).
+
+## Round three (2026-10-13): the WAMCollisionFinder ported and hosted behind a switch; HeroStateMeleeIntoCollision read, not ported; HeroStateJumpToAirTarget: takes and what they show, not ported
+
+No game was started by the worker (the lead recorded three takes). Marks: [exe] read in the disassembly, [run] run here, [take] read in a take, [inferred].
+Wall-clock: the finder's disassembly about 25 min, its port and oracle 15 min, the mutant runs 12 min (35 builds of 1,000,000 cases), the host and its test 15 min.
+
+### A1. The WAMCollisionFinder (ClassInfo 0xb216340, 0xde0 bytes, the picker's +0x50 component) [exe]
+What feeds the picker's query +0x18 .. +0x7f. Layouts in `port/include/msm2/wam_collision_finder.h`. Per target the picker asks for (0xfbec00, flags 3) the
+finder keeps a record (8 of 0x1b0 bytes) and runs two passes, each split over two frames:
+- **the batch update 0xfbe400** (the component's, ClassInfo +0x20) issues: BehindTarget 0xfbfc60 for bit 0, ClearSpaceAroundTarget 0xfc0410 for bit 1, for
+  every record whose target resolves; asked bits (+4) move to issued (+8).
+- **0xfbeac0**, called by the hero's early update 0xf07e30 right after TM_UpdateInput, reads: a record with nothing asked and nothing issued is freed; else its
+  result is reset (+0xa0, +0xa4, +0xa8, +0x104 to 0, +0x190 / +0x194 to -1) and the issued passes are read (0xfbed60, 0xfbf8a0).
+- **BehindTarget's issue 0xfbfc60**: range +0x9c = HeroMeleeConfig.MaxWallCollisionRange (the install: 1.5 m; or the asker's +0x1a4) plus the target's body
+  radius (component 0xc1e93c0's [+0x48] +0x70); direction = hero to target (the hero's own record: his forward; or the asker's +0x198), made level against the
+  target's up (its mover's +0x1cc when +0x6dc > 0, else the basis' up), pitch limited to 45 deg; five directions fanned over +- MaxWallCollisionAngle (78 deg)
+  in steps of half of it; per direction four sphere sweeps of radius 0.2 from a request that excludes the target (preset 1, mask | 0x80): at 1 m above the
+  target's position along the direction, at 1.5 m, straight down 2 m at the range's end (from 1 m above), and back from 1 m beyond the range to the target.
+- **BehindTarget's read 0xfbed60**: per direction a location type: 1 (wall) when the 1 m and the 1.5 m sweeps both hit, not more than 0.35 m apart in
+  depth as far as "hit at the start" goes; 3 (low obstacle) when only the 1 m sweep hits, 0.8 m or more above the target's position; 2 (drop) when only the
+  sweep back hits (nothing ahead, no ground at the range's end); the hit's flat normal has to face back within the fan's half angle and (types 1, 3) the hit to
+  lie within MaxWallAngleFromAttackDirection (50 deg) of the centre direction, both unless the asker's bit 3. The best direction by
+  ((1 - distance ramp over 0.5 m .. range) + angle ramp) / 2 wins; its position and normal are stored in the frame of what the target stands on
+  (0x35135e0(mover): that object's transform at +0xac and handle at +0xa4), with the hit body's handle and material.
+- ClearSpaceAroundTarget (0xfc0410 / 0xfbf8a0 / 0xfbfb80; writes +0x108 .. +0x197): **read only as far as its outputs, not ported**.
+
+**Ported** (port/wam/collision_finder.cpp) [run]: `wam_collision_finder_oracle` runs the four functions of the exe next to the port on identical finder images,
+with the handle / component lookups, the CollRequest calls, Coll_IssueSweep, Coll_GetResult and the hit accessors as logging stubs and the engine's math in the
+exe: **1,000,000 cases, 4,000,000 checks, 0 mismatches** (reads: type 0 372,332, wall 189,609, drop 202,465, low 135,549, target gone 100,045, standing on an
+object 287,670; issues: 119,958 for the hero's own record; frames: 3,240,898 records read, 2,076,585 issued, 2,723,186 freed).
+| function | RVA |
+|---|---|
+| BehindTargetIssue | 0xfbfc60 |
+| BehindTargetRead | 0xfbed60 |
+| CollisionFinderRead | 0xfbeac0 |
+| CollisionFinderIssue (one finder of the batch) | 0xfbe400 |
+**Mutants** (in the port, each alone, 1,000,000 cases, mismatches of 4,000,000 checks): 35 made, 35 caught. Issue: mover up taken at 0: 76,794; range not
+from the record: 592,289; body radius not added: 1,164,855; hero forward not scaled: 25,200; asker's direction ignored: 592,253; always the mover's up:
+487,891; pitch limit 60 deg: 210,516; fan step a third: 1,721,043; second sweep at 1.4 m: 1,817,758; drop sweep from 0.5 m: 1,787,752; back sweep from the
+range: 1,779,408; radius 0.25: 1,827,575. Read: angle limits with bit 3: 145,187; a hit at the start counts as away: 661,018; drop with the 1.5 m sweep
+hitting: 648,655; drop with ground ahead: 648,044; low obstacle from 0.7 m: 182,589; wall with sweeps 0.5 m apart: 93,644; wall position always the upper
+sweep's: 25,719; normal not flattened: 720,142; facing test dropped: 517,542; low obstacle without the attack angle: 189,797; wall without it: 262,973; score
+without the distance: 100,013; without the angle: 81,889; distance ramp from 0: 22,702; ties take the later direction: 213,737; position not in the ground's
+frame: 605,988; ground handle not written: 700,487; material default 0: 1,115,899; ramp middle value 0: 98. Frame: record kept when nothing asked: 856,763;
+result not reset: 998,997; a gone target still issues: the oracle aborts (the exe never calls the issue then); component flags not tested: 112,285.
+**No replay**: no take hooks the finder. `re/specs/enemyreact/melee_into_collision.spec` (committed, merged with fight_min.spec by harness/msm2.py's
+merge_specs, never loaded in a game) hooks the issue and the read with every answer the read takes (Coll_GetResult, fraction, position, normal, body,
+material, the target's position, the ground and its inverse) and the state's virtuals: a take with it gives the replay and the bots' body radius (+0x9c less 1.5).
+
+### A2. The finder on the host [run]
+`HostWam::finderRead` (before the picker's update) and `finderIssue` (after it) over the port, in `HostWam::update`; `HostWam::FinderEngine` answers.
+**It is off in the plugin**: `Traversal::setCollisionFinder(false)` is the default and nothing in the plugin turns it on, because with records the picker takes
+WAMHeroStateType_IntoCollision moves and TM +0x168 asks for HeroStateMeleeIntoCollision, which the host does not have (it throws). Turn it on in
+gta/plugin when the state is hosted. The host's answers:
+- **[ours]** a sweep is answered when it is issued, by `World::sweep` (the map and whatever else the World's sweeps hit; never a ped), and read by the next
+  frame's read; a hit's fraction is its distance over the sweep's length; a hit body has no MSM2 handle (+0xa8 0).
+- **[ours]** a ped stands on nothing that moves (0x35135e0 answers none: the result is in world space), the ground under it is level (its mover image's
+  +0x1cc = (0, 1, 0)), its body radius is 0.45 m (webshooter.cpp's kBodyRadius; MSM2: the bot's mover config, not read from a take yet).
+- **[inferred]** the issue runs after the picker's update in the same frame (the batch's place among the component updates is not known from a take).
+- ClearSpaceAroundTarget is not hosted: +0x190 / +0x194 keep the read's -1 (with the finder off they are 0, as before).
+**Test** tests/host/into_collision_host.cpp, 8 checks: a ped 1.6 m ahead; no wall, finder on: the ground combo's hit (HeroStateMeleeSynced); a wall 1 m behind
+the ped, finder off: the same; the wall, finder on: "TM +0x168 requested HeroStateMeleeIntoCollision" at the press's frame (63): the picker took an
+IntoCollision move at the first press; the wall 1.8 m behind: the same (inside 1.5 + 0.45); 2.2 m behind: the ground combo.
+**Host mutants** (each alone): the read not run, the issue not run, a sweep never hits, the hit's normal turned round, no ped radius (the 1.8 m case), the jobs
+dropped before the read: each fails the test (2 checks). **One survives**: every fraction 0 (in the rig both sweeps hit a flat wall at the same depth).
+[run] lockon_host, air_melee_ped_host, takedown_press_host, melee_land_host, ground_host, aim_host pass with the finder compiled in and off.
+
+### A3. HeroStateMeleeIntoCollision (ClassInfo 0xb23b2c0, 0x4f8 bytes, vtable 0x5449758; driver 0xb23b3c0, 0x1a0, vtable 0x54498d8) [exe], NOT PORTED
+HeroStateMeleeBase (0x458) with its own +0x458 .. +0x4f7. Against the base it overrides vf11, vf13, vf20, vf25, vf30, vf42 and has its own batch update;
+vf10, vf21, vf26, vf32, vf38, vf40, vf41 are the **base's** (HeroStateMeleeSynced overrides all of those: port/state/melee_synced.cpp has the base's vf21
+apart, the base's vf25 / vf26 / vf32 inside Synced's). The driver is HeroStateMeleeBaseLocal with vf11 0x124da20 (the base's vf11 0x1249bb0, then its own vf20
+0x124a6f0 when the class is exactly 0xb23b3c0), as Synced's.
+- **vf11 0x124c280(state, data)**: from the 0x67-byte MeleeIntoCollisionData (the query's record): +0x45c location type, +0x460 the ground's handle, +0x464
+  the body's, +0x4d0 the point and +0x4dc the normal in the ground's frame, +0x4e8 = -normal, +0x48c the material; +0x490 = the ground's transform (identity
+  without); 0x124d6a0; the base's vf11 0x1247170; 0xfbbbc0([cache +0x1f0], {type, ground, body, point, normal, material}) (the WAM user's +0x68 .. +0x8f);
+  vf29 0x1248060 when the class is exactly 0xb23b2c0; 0xfc2a60: the hero's WAMComboTagHelperWallThrash component (0xb216820) replaced by a new one.
+- **0x124d6a0**: +0x468 the point, +0x474 the normal, +0x480 the direction in the world (the three of +0x4d0 / +0x4dc / +0x4e8 through +0x490).
+- **vf25 0x124c4c0**: the base's vf25 0x1247bd0; an old SyncedAnimManagerGame removed; the direction +0x480 = the flat hero-to-target direction (the move's
+  heading +0x144 without a target) turned toward -normal by at most 10 deg (QuatFromTo, the angle clamped to +- 0.1745), made flat; reversed when the move's
+  clip (0x28ce180(graph, +0x150, 1) -> 0x28b6720 -> 0x28d79e0) gives a positive value at its +0x3c; the anchor = BasisFromDirectionPos((point.x, the target's
+  (else the hero's) y, point.z), direction, up); a manager from a prius with anim class [move +0x98] +0x14, +0x20 = 1, +0x24 = 4, mode +0x2c 1 with a synced
+  damage application else 7, +0x30 = a target resolves, +0x50 = 1, the target as its guest (0x369cf80(prius, target, [move +0x98] +0x24, sub-location));
+  0x16ed1a0, 0xfb9900(user, manager, 0, 0); **the anchor written to the manager's +0xc08 (0x40 bytes)**; the start 0x369cc80; then +0x4d0 / +0x4dc / +0x4e8
+  again from the world values through the ground's inverse.
+- **the batch update 0x124d140 / 0x124d8e0**: the base's batch (0x29ba030(state, 0xb23b2c0, 2)), the ground's transform again, 0x124d6a0, and the manager's
+  +0xc08 rebuilt by BasisFromDirectionPos from its own position and +0x480: the anchor follows what the target stood on.
+- **vf30 0x124cc00**: with a manager its motion 0x369f210 and the flag 1; without: the graph's root motion (anim +0x538 ..) turned by
+  BasisFromDirectionY(the hero's scaled up row, +0x480), the facing by 0x3129720(the hero's forward row, the root rotation).
+- vf13 0x124c480 / vf20 0x124c4a0: the base's, then the manager's handle released; vf42 0x124cfb0: the base's, then 0x36a10e0(manager, target) per target.
+So it is a synced melee whose anchor is pinned to the wall point instead of solved between the two: the target's side is the manager's guest (the move's
+guest clip), as in HeroStateMeleeSynced. **What hosting needs**: (1) the base split out of melee_synced.cpp's Vf25 / Vf26 / Vf32 and a second state struct
+(Synced's +0x458 .. +0x46f are other fields here); (2) the host's MeleeManager taking a pinned anchor (tests/syncanim/init_replay.cpp already notes that this
+state "sets the anchor itself"); (3) HostMeleeSynced's engine with the state's own vf11 / vf25 / vf30 / batch; (4) the guests' reactions through
+MeleeGuests::moveStart as the ground melee's (enemy.cpp untouched so far); then `setCollisionFinder(true)` in the plugin.
+[take] MSM2 enters the state 5 times in dev/jumptoair-1, 6 in -2, 2 in -3 (besides the lead's counts for the hitfx / camera / hitaudio takes).
+
+### B. HeroStateJumpToAirTarget: takes and facts, NOT PORTED
+`harness/fight.py` has the step **`airlaunch@S/D*N`** (X held S s; A tapped D s into the hold and every 0.2 s until the hero is 0.6 m up or 1.6 s passed;
+then N-1 taps of X). `re/specs/enemyreact/jump_to_air_target.spec` hooks every function of the two classes, TM +0x138 and the WAMTarget's runtime flags.
+[take] (the lead's dev/jumptoair-1 / -2 / -3, read with `harness/take_calls.py`):
+- **HeroStateJumpToAirTarget is entered three times**: jumptoair-1 frames 5901 and 9820, jumptoair-3 frame 5748, each with TM +0x138 0x1107fd0 that frame.
+  Before each the target's WAMTarget runtime flags +0x10c get **bit 3** (0xfdd410(component, 8)) at 5879, 9790 and 5694: 22, 30 and 54 frames earlier.
+  jumptoair-2 has none: bit 3 is never set there (no launcher lifted an enemy; the hero was hit 31 times).
+- jumptoair-1 5901: the state lasts 26 frames, HeroStateFall 2 frames (5927), then on the X taps HeroStateMeleeAir with a target at 5929, 5955 and 5983,
+  each with its hit (0x1246980 at 5944, 5970, 5998): **the three-hit air combo round two hosted, here with MSM2's inputs** (the hooks of
+  air_melee_target.spec are in the take: the replay of port/state/melee_air.cpp's manager branches is now possible; not written). After 9820: MeleeAir 9890,
+  hit 9907. jumptoair-3's entry is followed by Fall, no air hit. HeroStateJumpOffTarget is entered twice in jumptoair-1 and once in -3.
+- per frame of the state: the processor's 0x1241d10, the driver's batch 0x1241ed0 -> 0x1242560 -> 0x1242c70; at entry the processor's 0x12418d0 and the
+  driver's 0x1242c70; at exit 0x1241cd0 and 0x1241e90. TM +0x140 0x1108130 is asked every frame of this state and of MeleeAir.
+[exe] sizes: the processor 0x118 bytes (ClassInfo 0xb23ab90), the driver 0x1a8 (0xb23ac90, batch 0x1241ed0). 0x1242c70 travels toward the target +0x144:
+its position, or its 0xae3caf0 component's +0x6c while that one's +0x5c is set and the target has bit 3. **Bit 3 is set by BotStateKnockUp's vf2 0x8484f0**
+(vtable 0x5303538; 0xfdd430(actor, bits) tests +0x108 | +0x10c). The other callers of 0xfdd410 set 0x40 (0x843cf0, 0x888980), 4 and 2 (0x86a100), 0x20
+(0x898f10), 0x1000000 (0x878390). On the host a ped's WAMTarget flags come from `WorldPed::botFlags` (World::pedBotState, PedTargetFlags): bit 3 belongs
+there while the ped's MSM2 reaction is the launcher's knock-up; where it is cleared again is not read.
+
+### Not done
+- A: the state's port, its oracle, its hosting, the bots' side; ClearSpaceAroundTarget; a replay of the finder (needs the take above).
+- B: everything but the takes, the spec and the facts above. HeroStateJumpOffTarget: not looked at.
+- Not run in a game (nothing of this round changes the plugin's behaviour: the finder is off).
+
+### Shared files touched in round three
+gta/plugin/src/msm2host/wam.cpp, wam.h (the finder: `FinderEngine`, `finderRead`, `finderIssue`, `finderLocation`, `setFinderWorld`; `update()` two calls;
+`reset()` the finder's size and active flag; `frame()` the peds' mover +0x1cc; nothing in `impactSound`), ported.cpp (three lines: `setCollisionFinder`, its
+member, `setFinderWorld` before `wam_->frame`; nothing in `animAdvance`), traversal.h (`Traversal::setCollisionFinder`, a default no-op),
+tests/host/pad_run.h (`PadScript::collisionFinder`), tests/host/CMakeLists.txt, tests/wam/CMakeLists.txt, port/wam/CMakeLists.txt, harness/fight.py (the
+step). enemy.cpp, webshooter.cpp, the camera's files: not touched.
