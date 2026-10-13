@@ -34,12 +34,12 @@ class EventResolver {
 public:
     struct Result {
         bool inLookup = false, eventFound = false;
-        int sounds = 0, withMedia = 0;  // sounds reached; with their media
+        int sounds = 0, withMedia = 0, synth = 0;  // sounds reached; with their media; speaker sounds synthesized by a source plugin (SoundSeed Woosh: no media exists)
         int inBank = 0, streamed = 0, prefetched = 0;  // by the source's stream type (0 in the bank, 1 streamed from the install, 2 prefetched: the bank holds the start)
         float loudestDb = -200;  // the loudest sound's Volume + MakeUpGain with the states (before the RTPC curves and the buses)
         float gainDb = -200, bestDb = -200;  // the loudest sound's whole chain at the host's values / at the most favourable curve and state values
         std::vector<std::string> unset;      // what the loudest sound's gain depends on that the host never sets (an RTPC, a state group, a switch group)
-        bool audible() const { return withMedia && gainDb > -60.0f; }  // the loudest sound's whole chain at the host's values
+        bool audible() const { return (withMedia || synth) && gainDb > -60.0f; }  // the loudest sound's whole chain at the host's values
         std::string why;  // empty: it resolves
         bool noPlay = false;  // the event holds no Play action: nothing to resolve
         bool ok() const { return why.empty(); }
@@ -80,13 +80,16 @@ public:
         for (const msm2::wwise::Voice& v : msm2::wwise::EventVoices(h, event, gs)) {
             ++r.sounds;
             const msm2::wwise::Source& s = v.sound->source;
-            bool media = (s.plugin & 0xf) != 1 && (s.plugin & 0xf) != 2;  // a source plugin (synth): nothing to find
-            if ((s.plugin & 0xf) == 1 || (s.plugin & 0xf) == 2)
-                media = s.stream == 0 ? mediaInBank(s.media) : archives_.Has(0xE000000000000000ull | s.media);
+            // The source's plugin type (low nibble): 1 a codec (Vorbis, Opus: media in the bank or streamed), 2 a source plugin (no media). SoundSeed Woosh 0x00780002 synthesizes
+            // for the speakers (registered at exe 0xaaaf718 among the SDK's plugin initializers the host runs); the others (Seismix haptics) go to the controller.
+            const bool codec = (s.plugin & 0xf) == 1, woosh = s.plugin == 0x00780002;
+            bool media = !codec && !(s.plugin & 0xf);
+            if (codec) media = s.stream == 0 ? mediaInBank(s.media) : archives_.Has(0xE000000000000000ull | s.media);
             r.withMedia += media;
-            if ((s.plugin & 0xf) == 1 || (s.plugin & 0xf) == 2) (s.stream == 0 ? r.inBank : s.stream == 1 ? r.streamed : r.prefetched)++;
+            r.synth += woosh;
+            if (codec) (s.stream == 0 ? r.inBank : s.stream == 1 ? r.streamed : r.prefetched)++;
             if (media) r.loudestDb = std::max(r.loudestDb, v.volume);
-            if (media) {
+            if (media || woosh) {
                 const float g = chain(h, v, hs, false, nullptr);
                 r.bestDb = std::max(r.bestDb, chain(h, v, hs, true, nullptr));
                 if (g > bestGain) {
@@ -117,7 +120,7 @@ public:
                          : "no Play action: only stop / state / switch / parameter actions (" + types + ")";
             r.noPlay = !play;
         }
-        else if (!r.withMedia) r.why = "its sounds have no media in the bank or the install";
+        else if (!r.withMedia && !r.synth) r.why = "its sounds have no media in the bank or the install";
         else if (!r.audible()) r.why = "the loudest sound is below -60 dB through its whole chain (best case " + std::to_string(int(r.bestDb)) + " dB)";
         return r;
     }
