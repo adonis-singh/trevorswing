@@ -1413,9 +1413,8 @@ private:
         h.glide = h.glideState ? reinterpret_cast<const uint8_t*>(&wings_.driver()) : nullptr;
         h.tracker = tun_->trk;
         h.swingState = state == Move::Swing;
-        // (JumpToAirTarget: [ours], see cameraFrame: without it the camera keeps the ground's height through the jump)
         h.jumpState = state == Move::Jump || state == Move::Fall || state == Move::SwingRelease ||
-                      state == Move::SwingJump || state == Move::LaunchAir || state == Move::JumpToAirTarget;
+                      state == Move::SwingJump || state == Move::LaunchAir;
         h.landing = h.jumpState && (air_.procFlags() & 8);
         h.fallDive = state == Move::Fall && air_.image()[0x3a8] != 0;
         h.swing = h.swingState ? &d() : nullptr;
@@ -1448,14 +1447,13 @@ private:
         activateExternalCamera();
         // A landing frame is JumpLand's by the camera update, which registers no callback; HeroStateAirDiveLocal's
         // vf10 0x119f2a0 registers none either (AirTrick2 0x12c3b60 and MeleeAir run the Jump's 0x12e7c20).
-        if (h.jumpState && !grounded_ && !air_.diving() && move_ != Move::JumpToAirTarget)
+        if (h.jumpState && !grounded_ && !air_.diving())
             air_.cameraCallback(dt, xyz(moved.r[3]), mover_, camTarget_);
-        // [ours] HeroStateJumpToAirTarget's OnEnter hands the camera its target (0x103b120 / 0x103b1a0 on [cache+0x110]: the launched enemy; not
-        // ported, the host's env answers nothing), and with no target fed the camera stood still for the whole jump: the hero left the picture
-        // (the user, 2026-10-13: "trevor just goes full out of view"; aircombo10: the camera's height unchanged for 27 frames while he rose
-        // 2.9 m, 30 degrees above a lens of 41). Until that is ported the jump gives the camera the hero's place each frame, as the web zip's
-        // callback does (0x1061090(cm, 0, actor position, 0)); the Jump's own callback 0x12e7c20 needs the fall driver's view, which this
-        // state has not got (it threw in jump_to_air_host).
+        // [ours] HeroStateJumpToAirTarget's OnEnter hands the combat camera its target (0x103b120 / 0x103b1a0 on [cache+0x110], the launched
+        // enemy), and MSM2's combat camera frames the jump. The fight camera is off here by the user's choice, and the follow camera's target
+        // kept the ground's height: the hero left the picture (the user, 2026-10-13: "trevor just goes full out of view"; aircombo10: the
+        // camera's height unchanged for 27 frames while he rose 2.9 m, 30 degrees above a lens of 41). So the follow camera's target point
+        // (mode 3 from jumpAirEnter) goes with the hero, as the web zip's callback moves it (0x1061090(cm, 0, actor position, 0)).
         if (move_ == Move::JumpToAirTarget) camTarget_.at(xyz(moved.r[3]), 0);
         // The web-zip driver OnEnter 0x1394260 (zip and AutoLaunchSling) registers 0x1396a10 -> vf20 0x1395320:
         // with +0x314 (the entry effects set camera mode 3), 0x1061090(cm, 0, actor position, 0).
@@ -5169,6 +5167,10 @@ private:
         afterZip_ = false;
         air_.stateChanged(now_);
         camTarget_.stateChange();
+        // [ours] the camera target follows a point from here (mode 3, as the web zip's entry sets it), which cameraFrame moves with the hero:
+        // in the ground's mode 0 the target is the mover's smoothed point, which keeps the ground's height through the jump.
+        camera_.targetMode(3, 2);
+        camTarget_.at(actorPos(), 0);
         hostMover_.actor = xf_;
         jumpAir_.begin(jumpAirFrameIn(), jumpAirReq_);
         jumpAirMotion();
