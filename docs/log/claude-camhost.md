@@ -254,3 +254,57 @@ gta/plugin/src/msm2host/host.cpp (Host::step's four camera natives take gtaCamer
 from gtaCamera: 3 lines for 5; the csv's header, format and argument: the last column `combat_camera`); tests/host/ped_world.h (`solidFloor`, 2 lines).
 ported.cpp: only inside combatCameraFrame (the clock, the four flags, the velocity). The mingw compiler's syntax check with the last headcheck's flags
 passes on ported.cpp, host.cpp and main.cpp [run]; the plugin is not built here.
+
+### Round three, stopped early (the lead's stop: the workers were cut; item 1 is done and committed, item 2 is half done and NOT committed, items 3 and 4 are not started)
+
+**The wrong live picture: what is known** (all of it in "Item 1" above; in short)
+- The path [read, and run on the rig]: HostCombatCamera::frame -> CombatCameraOut::view / fov -> ported.cpp cameraFrame (`cam_`, then the hit effects and the
+  shakes, `viewFov_`) -> Output::camera / Output::cameraFov (verticalFov) -> Host::step: toGta of the matrix's rows, camRotation, SET_CAM_COORD /
+  SET_CAM_ROT (order 2) / SET_CAM_FOV. The csv: `host_cam_*` (87 .. 93) is that same Output::camera, `cam_*` (38 .. 44) is GTA's rendered camera one frame
+  later, `hcam_*` (70 .. 74) is Output::cameraFollow.
+- Ruled out [run]: the apply code (the session's host_cam_* equals cam_* a row later; the rig's check through the same function passes), the axes, the
+  lens conversion, a look-at or an offset field, the blend node's weight. `hcam_*` was not the combat camera, and column 110 `combat` is not its flag.
+- The cause [run: main's behaviour on the rig gives the session's numbers, 1.03 m / 1.00 m below / 0.25 m boom / lens 39.43 against 0.97 / 0.94 / 0.25 /
+  39.43]: the blender had no base context, because its flag 2 was `grounded_`. **Not confirmed live**: the fix has only run on the rig. What confirms it:
+  the live lines below, with host_cam about 5 m behind and 1.2 .. 1.5 m above his root and host_cam_fov 50.53.
+
+**Committed** (on main 0bcdf744c after the rebase the lead asked for; the tree builds; `kTurned` is combat_camera.h's): 2913462eb (the fix, the seam, the
+check, the csv column) and 4b38d6763 (the log). Tests run on that tree after the rebase [run]: combat_camera_host, combat_enter_oracle,
+combat_enter_replay, combat_selection_oracle, combat_selection_replay, combat_context_blender_replay, camera_activate_oracle, camera_blend_oracle,
+webthrow_host, webwhip_host: 10 of 10. Before the rebase, on the same code: those and combat_camera_oracle, combat_camera_rules_oracle,
+combat_camera_sources_oracle, combat_camera_replay, jump_to_air_host, hit_audio_host, enemy_host, into_collision_host, finisher_press_host,
+takedown_press_host, airfire_host: 21 of 21. **Not rerun after the rebase**: those eleven. camera_host was not run (the follow camera's path is not
+touched). The plugin is not cross-built here (the mingw syntax check passes on ported.cpp, host.cpp, main.cpp).
+
+**Half done, uncommitted in the worktree data/worktrees/claude-camhost (`git diff`: four files)**: item 2, only fighters count.
+- gta/plugin/src/msm2host/ported.cpp, combatCameraFrame: **[ours]** the manager's enemy list is `fight`: World::enemies' peds with
+  `WorldEnemy::fighting`, and the peds of the melee move the hero is in (`synced_.guests()` while the synced move runs, else `air_.meleeGuests()`). The
+  weigh (`in.enemies`), the sources, MainTarget and Place read that list only. combat_camera_host.h: one comment.
+- What `fighting` is on the host [read: GtaWorld::enemies, world.cpp]: a ped enters with GTA's combat AI on the player (IS_PED_IN_COMBAT), or from the
+  frame the hero's hit lands on it (hitPed -> struck_) while it is listed and not fleeing, or as a cop / swat / army ped while the wanted level is above 0.
+  It leaves at GTA's death (a ped his hit killed: when its MSM2 reaction hands it back and GTA's death comes), out of 50 m, when it flees, when GTA's
+  combat on him ends, when the wanted level is gone. The rig had no such thing (PedWorld::enemies gave fighting = false for all).
+- tests/host/ped_world.h: `Ped::fighting` (a test sets it) and `PedWorld::struckFight` (off: a struck ped fights, as GtaWorld). tests/host/
+  combat_camera_host.cpp: the peds of the runs fight (Run's fourth argument) and one new check, "peds that are not in the fight: no combat camera".
+- **Its state [run once]: builds; the new check passes (0 frames shown); 20 of 21 pass and ONE FAILS**: "no step of the camera's position above the
+  follow camera's own (0.0942 m at frame 732, limit 0.0942)": the largest step moved from frame 731 to 732 and is a hair above the follow run's. With the
+  peds fighting the CombatTracker is in combat in both runs and the hero's run differs by a frame between them; not looked into. **Not written**: the
+  test "from his first hit it comes on" (a ped at 1.6 m, X at frame 60 as combat_events_host does, `struckFight` on: the camera asked for between the
+  move's start and the hit's frame, kept until 4 s after the ped's reaction ends).
+
+**The exact next step**: (1) the lead's live look at item 1 (below); (2) item 2: find why the step at frame 732 is above the follow run's (print both
+runs' steps at 729 .. 734; if it is the combat state's run and not the camera, compare within a tolerance of 1e-4 m or take the limit from a run with the
+same combat state), write the first-hit test, host mutants (the rule left out; guests left out), commit; (3) the lead's note of this round: `TargetPlace`
+(0x9952d0, on main) in place of the `Place` stand-in: it needs the bot's knock up velocity, rise and gravity from HostEnemies (no accessor on MeleeGuests
+yet: one is needed in enemy.h / enemy.cpp, another worker's files) and a predict::PredictEnv (a flung ped is GTA's ragdoll here: its own place);
+`FrameBatch` (0x9914d0) for the frame's entry; `Turn` stays the stand-in for FrameA / FrameB; (4) item 3 (the first seconds: the enter's continuity, a
+wall, an enemy behind): not started. One thing seen for it: the collision stand-in `Free` drops the boom at once to the hit (floor 0.05), so a wall
+inside the boom is a cut of the camera's place; (5) item 4: not started.
+
+**Live lines for item 1** (the enemy rule on the committed tree is still every living ped in range):
+`gtactl.py combat_camera 1`, then `combat_check.py --peds 2 --presses 4 --gap 0.6 --dist 2 --tail 7`. Expected: from the frame the peds are there
+`combat_camera` (the csv's last column, 131) is 1 for about 120 rows (2.0 s) while the camera eases from the follow camera to about 5 m behind Trevor,
+then 2; while 2 and standing host_cam_fov is 50.53 (the hit effects pull it down during hits), host_cam_z - z is 0.3 + 5 sin(the camera's pitch down)
+(+1.45 at 13 deg, +1.17 at 10), the flat distance 5 cos(pitch) (4.9 m); it turns only with the stick. With no living ped within about 24 m:
+`combat_camera` 0 four seconds later and host_cam back on hcam in 0.75 s (45 rows), the lens back to 39.4.
+Scratch (data/scratch/claude-camhost) is deleted.
