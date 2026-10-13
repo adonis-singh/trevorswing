@@ -2,7 +2,9 @@
 // one-number parts, 0x9d0150 (FOV), 0x9ce830 (BaseCameraDistance) and 0x9cfb00 (DynamicPitch), for BasePivot 0x9cee80 and PitchLimits 0x9d07a0, and
 // the fade's spring setup 0x9d2410, the ceiling context's mix 0x9d18c0 (stubs: the handle resolve 0x29bd7b0, the hero 0x994180, the component lookups
 // 0x29bd860 / 0x29bea20, CollisionSource's lerp 0x9c7210, logged), the update's blend 0x9d1180 whole (stubs: CollisionSource's channel 0x9cf4c0, which
-// answers 0 or 1 at random, BoomMod's mix 0x9c8da0 and the string's text 0x3098730, crc 0x307b620 and assign 0x30c9440, all logged). The originals run on random channel images (NaN, infinities and signed zeros included) with their callees as they
+// answers 0 or 1 at random, and the string's text 0x3098730, crc 0x307b620 and assign 0x30c9440, all logged), BoomMod's mix 0x9c8da0 on its own and
+// inside 0x9d1180 (stubs: the hero's matrix (its vf11), the mover's components 0x994a40 / 0x9d8a90, the target actor 0x28a8970, the positions
+// 0x378800, the pitch framing's 0x9d6d30 / 0x9d6cd0, logged; the frame number 0xc10e6f4 set). The originals run on random channel images (NaN, infinities and signed zeros included) with their callees as they
 // are (SpringStep 0x3113210, 0x9d2410, the parts' lerps 0x9c7130 / 0x9c73d0 and copies 0x1ed9010 / 0x1ed89c0 / 0x1ed8f90 / 0x1ed8a40 / 0x1ed94e0). Compared: the channel, the two parts written, the result.
 // Usage: combat_context_blender_oracle <recordings dir> <test set file> [cases]
 #include <cstdio>
@@ -24,7 +26,10 @@ using namespace melee_test;
 namespace {
 constexpr size_t kMaxChannel = 0xc00, kMaxPart = 0x80;
 alignas(16) uint8_t g_channel[2][kMaxChannel], g_result[2][kMaxPart], g_set[2][kMaxPart], g_blender[2][kBlenderSize], g_config[kBlenderConfigSize];
-alignas(16) uint8_t g_mover[0x600], g_hero[0x20], g_heroActor[0x100], g_ceiling[0x500];
+alignas(16) uint8_t g_mover[0x1130], g_hero[0x20], g_heroActor[0x100], g_ceiling[0x500], g_dirComp[0x100], g_pitchComp[0x20], g_target[0x20], g_cameraActor[0x20];
+alignas(16) float g_heroMatrix[16], g_actorPos[4], g_targetPos[4], g_cameraPos[4];
+bool g_haveMover = true, g_havePitchComp, g_haveTarget, g_haveHeroActor;
+uint8_t g_directed;
 uint64_t g_vtable[32];
 char g_text[16] = "Zoom";
 uint64_t g_base;
@@ -37,9 +42,11 @@ struct Mix {
 };
 std::vector<Mix> g_mixes[2];
 
-MSABI uint8_t* s_resolve(uint32_t* handle) {  // 0x29bd7b0 on the blender's handle +0x48 (the mover)
-  if (reinterpret_cast<uint8_t*>(handle) != g_blender[0] + 0x48) ERR;
-  return g_mover;
+MSABI uint8_t* s_resolve(uint32_t* handle) {  // 0x29bd7b0 on the blender's handle +0x48 (the mover) and the mover's +0xff8
+  if (reinterpret_cast<uint8_t*>(handle) == g_blender[0] + 0x48) return g_haveMover ? g_mover : nullptr;
+  if (reinterpret_cast<uint8_t*>(handle) == g_mover + 0xff8) return g_havePitchComp ? g_pitchComp : nullptr;
+  ERR;
+  return nullptr;
 }
 MSABI uint8_t* s_hero(uint8_t* mover) {  // 0x994180
   if (mover != g_mover) ERR;
@@ -74,9 +81,37 @@ MSABI uint8_t s_blendCollisionSource(uint8_t* channel, uint8_t* result, uint8_t*
   g_calls[0].push_back({1, {size_t(channel - blender), size_t(result - blender), size_t(set - blender)}, {unscaled, dt, 0, 0}});
   return g_collisionSourceUsed;
 }
-MSABI void s_mixBoom(uint8_t* blender, float a, float b, float c, float unscaled) {  // 0x9c8da0
-  if (blender != g_blender[0]) ERR;
-  g_calls[0].push_back({2, {0, 0, 0}, {a, b, c, unscaled}});
+// BoomMix's world: the hero's matrix (vf11), the mover's direction component, the target actor, the positions, the pitch framing's two calls (logged).
+MSABI float* s_heroMatrix(uint8_t* hero, void*) {
+  if (hero != g_hero) ERR;
+  return g_heroMatrix;
+}
+MSABI uint8_t* s_dirComp(uint8_t* mover) {  // 0x994a40
+  if (mover != g_mover) ERR;
+  return g_dirComp;
+}
+MSABI uint8_t s_directed(uint8_t* comp) {  // 0x9d8a90
+  if (comp != g_dirComp) ERR;
+  return g_directed;
+}
+MSABI uint8_t* s_actorOf(uint32_t* handle) {  // 0x28a8970 on a copy of the mover's handle +0xcc8
+  if (*handle != get<uint32_t>(g_mover, 0xcc8)) ERR;
+  return g_haveTarget ? g_target : nullptr;
+}
+MSABI float* s_position(uint8_t* actor) {  // 0x378800
+  if (actor == g_heroActor) return g_actorPos;
+  if (actor == g_target) return g_targetPos;
+  if (actor == g_cameraActor) return g_cameraPos;
+  ERR;
+  return g_actorPos;
+}
+MSABI void s_pitchOn(uint8_t* comp, uint32_t bits) {  // 0x9d6d30
+  if (comp != g_pitchComp || bits != ((get<uint32_t>(g_target, 0xc) & 0xfffff) | (uint32_t(get<uint16_t>(g_target, 8)) & 0x7ff) << 20)) ERR;
+  g_calls[0].push_back({2, {1, 0, 0}, {0, 0, 0, 0}});
+}
+MSABI void s_pitchOff(uint8_t* comp) {  // 0x9d6cd0
+  if (comp != g_pitchComp) ERR;
+  g_calls[0].push_back({2, {0, 0, 0}, {0, 0, 0, 0}});
 }
 MSABI const char* s_text(const uint8_t* string) { return get<const char*>(string, 0); }  // 0x3098730: the string's text
 MSABI uint32_t s_crc(const char*, uint32_t) { return 0x1234; }                             // 0x307b620
@@ -90,7 +125,20 @@ struct PortWorld final : BlenderWorld {
     g_calls[1].push_back({1, {size_t(channel - g_blender[1]), size_t(result - g_blender[1]), size_t(set - g_blender[1])}, {unscaled, dt, 0, 0}});
     return g_collisionSourceUsed != 0;
   }
-  void MixBoom(uint8_t*, float a, float b, float c, float unscaled) override { g_calls[1].push_back({2, {0, 0, 0}, {a, b, c, unscaled}}); }
+  FramingScene Framing() override {
+    FramingScene f;
+    f.hero = g_haveMover && g_haveHero && g_haveHeroActor;
+    f.heroForward = {g_heroMatrix[8], g_heroMatrix[9], g_heroMatrix[10]}, f.heroPosition = {g_heroMatrix[12], g_heroMatrix[13], g_heroMatrix[14]};
+    f.directed = g_directed >= 1, f.direction = get<msm2::Vec3>(g_dirComp, 0x88);
+    f.target = g_haveTarget;
+    f.actorPosition = {g_actorPos[0], g_actorPos[1], g_actorPos[2]}, f.targetPosition = {g_targetPos[0], g_targetPos[1], g_targetPos[2]};
+    f.cameraPosition = {g_cameraPos[0], g_cameraPos[1], g_cameraPos[2]};
+    return f;
+  }
+  void PitchFraming(bool on) override {
+    if (!g_haveMover || !g_havePitchComp) return;
+    g_calls[1].push_back({2, {size_t(on && g_haveTarget), 0, 0}, {0, 0, 0, 0}});
+  }
   void CopyName(uint8_t* part, const uint8_t* from) override {
     if (get<uint64_t>(from, 0x28) != 0) g_calls[1].push_back({3, {size_t(part + 0x28 - g_blender[1]), 0, 0}, {0, 0, 0, 0}});
   }
@@ -188,14 +236,63 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x9c7210, (const void*)&s_mixCollisionSource);
   const auto oContexts = o.fn<MSABI void (*)(void*, float, float)>(0x9d1180);
   o.exe.patch_jump(0x9cf4c0, (const void*)&s_blendCollisionSource);
-  o.exe.patch_jump(0x9c8da0, (const void*)&s_mixBoom);
+  o.exe.patch_jump(0x994a40, (const void*)&s_dirComp);
+  o.exe.patch_jump(0x9d8a90, (const void*)&s_directed);
+  o.exe.patch_jump(0x28a8970, (const void*)&s_actorOf);
+  o.exe.patch_jump(0x378800, (const void*)&s_position);
+  o.exe.patch_jump(0x9d6d30, (const void*)&s_pitchOn);
+  o.exe.patch_jump(0x9d6cd0, (const void*)&s_pitchOff);
+  static uint64_t heroVtable[32];
+  for (auto& slot : heroVtable) slot = uint64_t(&s_zero);
+  heroVtable[11] = uint64_t(&s_heroMatrix);
+  uint32_t& frameNumber = o.exe.ref<uint32_t>(0xc10e6f4);
+  const auto oBoom = o.fn<MSABI void (*)(void*, float, float, float, float)>(0x9c8da0);
+  // BoomMod's layers, the second context's BoomMod and the scene BoomMix reads. plain: numbers a fight has, else any bits where the bytes are random.
+  const auto randomBoom = [&](uint8_t* b, bool special) {
+    const auto f = [&](float lo, float hi, float scale) { return special ? F(scale) : r.uni(lo, hi); };
+    frameNumber = r.chance(90) ? 1000 + uint32_t(r.next() % 100000) : uint32_t(r.next());
+    for (int layer = 0; layer < 5; layer++) {
+      put<uint32_t>(b, kBoomStamp + 4 * size_t(layer), r.chance(25) ? 0 : r.chance(40) ? frameNumber - 1 : r.chance(30) ? frameNumber : frameNumber - uint32_t(r.next() % 50));
+      put<float>(b, kChBoom + PickWeight(kBoomSize, layer), r.chance(50) ? 0.0f : r.chance(80) ? 1.0f : F(1.0f));
+      uint8_t* fade = b + kChBoom + PickFade(kBoomSize, layer);
+      fade[kFadeSpring] = uint8_t(r.chance(50) ? 0 : r.chance(85) ? 1 : r.next());
+      put<float>(fade, kFadeSpringGain, r.chance(85) ? r.uni(-15.0f, -0.5f) : F(10.0f));
+      put<float>(fade, kFadeTarget, r.chance(45) ? 1.0f : r.chance(80) ? 0.0f : F(1.0f));
+      for (size_t off : {kFadeIn, kFadeOut}) put<float>(fade, off, r.chance(20) ? Pick({0.0f, 0.1f, 0.05f, 0.15f, 0.1535f}) : r.chance(85) ? r.uni(0.0f, 1.5f) : F(1.0f));
+    }
+    uint8_t* set = b + kBlenderSet + kCtxBoom;
+    b[kBlenderSet + kCtxBoom - 8] = uint8_t(r.chance(25) ? 0 : r.chance(85) ? 1 : r.next());
+    put<float>(b, kBlenderSet + kCtxDistance + 0x28, f(2.0f, 10.0f, 10.0f));
+    put<float>(set, 0x28, r.chance(25) ? Pick({0.0f, -0.0f}) : f(-4.0f, 4.0f, 4.0f)), put<float>(set, 0x2c, f(1.0f, 5.0f, 5.0f)), put<float>(set, 0x30, f(4.0f, 12.0f, 12.0f));
+    set[0x34] = uint8_t(r.chance(25) ? 0 : r.chance(85) ? 1 : r.next()), set[0x40] = uint8_t(r.chance(50) ? 0 : r.chance(85) ? 1 : r.next());
+    put<float>(set, 0x38, r.chance(25) ? Pick({0.0f, -0.0f}) : f(-1.5f, 1.5f, 1.5f)), put<float>(set, 0x3c, r.chance(25) ? Pick({0.0f, -0.0f}) : f(-1.5f, 1.5f, 1.5f));
+    put<float>(set, 0x44, f(-1.5f, 1.5f, 1.5f));
+    put<uint32_t>(b, kBlenderSideAsked, r.chance(70) ? 0 : r.chance(80) ? 1 + uint32_t(r.next() % 2) : uint32_t(r.next()));
+    b[kBlenderSide] = uint8_t(r.chance(90) ? r.next() % 3 : r.next());
+    b[kBlenderSideRetry] = uint8_t(r.chance(75) ? 0 : r.chance(85) ? 1 : r.next());
+    for (int q = 0; q < 3; q++) put<float>(b, kBlenderSideDir + 4 * size_t(q), r.chance(70) ? 0.0f : r.chance(10) ? -0.0f : f(-1.0f, 1.0f, 1.0f));
+    put<uint64_t>(b, 0x10, reinterpret_cast<uint64_t>(g_cameraActor));
+    RandomBytes(g_mover + 0xcc8, 4), RandomBytes(g_target, sizeof g_target), RandomBytes(g_dirComp, sizeof g_dirComp);
+    put<uint64_t>(g_hero, 0, reinterpret_cast<uint64_t>(heroVtable));
+    g_haveMover = r.chance(95), g_haveHero = r.chance(93), g_haveHeroActor = r.chance(93), g_havePitchComp = r.chance(90), g_haveTarget = r.chance(75);
+    put<uint64_t>(g_hero, 0x10, g_haveHeroActor ? reinterpret_cast<uint64_t>(g_heroActor) : 0);
+    g_directed = uint8_t(r.chance(50) ? 0 : r.chance(85) ? 1 : r.next());
+    for (int q = 0; q < 16; q++) g_heroMatrix[q] = f(-1.0f, 1.0f, 1.0f);
+    for (int q = 0; q < 3; q++) {
+      const float at = r.uni(-700.0f, 700.0f);
+      g_heroMatrix[12 + q] = special ? F(700.0f) : at, g_actorPos[q] = special ? F(700.0f) : at + r.uni(-0.1f, 0.1f);
+      g_targetPos[q] = special ? F(700.0f) : at + r.uni(-8.0f, 8.0f), g_cameraPos[q] = special ? F(700.0f) : at + r.uni(-8.0f, 8.0f);
+      put<float>(g_dirComp, 0x88 + 4 * size_t(q), r.chance(30) ? Pick({0.0f, 0.00005f, -0.0002f}) : f(-1.0f, 1.0f, 1.0f));
+    }
+  };
+  int sides[4] = {}, retries = 0, scenes = 0;
   o.exe.patch_jump(0x3098730, (const void*)&s_text);
   o.exe.patch_jump(0x307b620, (const void*)&s_crc);
   o.exe.patch_jump(0x30c9440, (const void*)&s_assign);
   for (auto& slot : g_vtable) slot = uint64_t(&s_zero);
   int ceilings = 0, ceilingOn = 0, ceilingMixes = 0, heldTaken = 0, boomTaken = 0, zoomTaken = 0, names = 0;
   const float dts[] = {0.0f, -0.0f, 0.0164f, 0.0167f, 0.0179f, 1.0f / 60, 0.001f, -0.01f, 0.1f};
-  int counts[8] = {}, used = 0, layersUsed = 0, mixed = 0, sets = 0, freed = 0, springs = 0, holdsEnded = 0, tops[6] = {};
+  int counts[9] = {}, used = 0, layersUsed = 0, mixed = 0, sets = 0, freed = 0, springs = 0, holdsEnded = 0, tops[6] = {};
   for (int i = 0; i < n; ++i) {
     const bool special = r.chance(15);
     const float dt = r.chance(70) ? dts[r.next() % 9] : special ? F(0.05f) : r.uni(0.0f, 0.05f);
@@ -230,7 +327,7 @@ int main(int argc, char** argv) {
       put<uint64_t>(b, 0x50, reinterpret_cast<uint64_t>(g_config));
       put<uint64_t>(g_hero, 0x10, reinterpret_cast<uint64_t>(g_heroActor));
       put<uint16_t>(g_heroActor, 0x88, r.chance(50) ? uint16_t(1 + r.next() % 5) : uint16_t(0));
-      g_haveHero = r.chance(92), g_haveCeiling = r.chance(90);
+      g_haveMover = true, g_haveHero = r.chance(92), g_haveCeiling = r.chance(90);
       g_ceiling[0x2bc + 0x1a5] = uint8_t(r.chance(30) ? 0 : r.chance(85) ? 1 : r.next());
       put<float>(g_ceiling, 0x2bc + 0x18c, r.chance(20) ? Pick({3.0f, 5.0f, 4.0f}) : f(0.0f, 9.0f, 9.0f));
       std::memcpy(g_blender[1], b, 0x400);
@@ -243,6 +340,34 @@ int main(int argc, char** argv) {
       ceilings += found, ceilingOn += get<float>(g_blender[1], kBlenderCeiling) > 0.0f, ceilingMixes += int(g_mixes[1].size());
       k.eq_bytes({g_blender[1], 0x400}, {b, 0x400}, "0x9d18c0", uint64_t(i));
       k.eq_u32(sameMixes, 1, "0x9d18c0's CollisionSource lerp", uint64_t(i));
+      if (g_err) std::fprintf(stderr, "case %d: stub check at line %d\n", i, g_errLine);
+      k.eq_u32(uint32_t(g_err), 0, "stub argument checks", uint64_t(i));
+      g_err = 0;
+      continue;
+    }
+    if (kind == 4 || kind == 5) {  // 0x9c8da0
+      counts[8]++;
+      uint8_t* b = g_blender[0];
+      FastBytes(b, 0x6e0), FastBytes(b + kChBoom, 0x4c0), FastBytes(b + 0x8ec0, 0x18);
+      for (auto& l : g_calls) l.clear();
+      randomBoom(b, special);
+      const float before[3] = {special ? F(4.0f) : r.uni(-4.0f, 4.0f), r.chance(30) ? 0.0f : special ? F(1.5f) : r.uni(-1.5f, 1.5f), special ? F(1.5f) : r.uni(-1.5f, 1.5f)};
+      std::memcpy(g_blender[1], b, kBlenderSize);
+      oBoom(b, before[0], before[1], before[2], unscaled);
+      struct Counting final : BlenderWorld {
+        PortWorld inner;
+        int scenes = 0;
+        void MixCollisionSource(uint8_t*, const uint8_t*, float) override {}
+        bool BlendCollisionSource(uint8_t*, uint8_t*, uint8_t*, float, float) override { return false; }
+        void CopyName(uint8_t*, const uint8_t*) override {}
+        FramingScene Framing() override { return ++scenes, inner.Framing(); }
+        void PitchFraming(bool on) override { inner.PitchFraming(on); }
+      } world;
+      BoomMix(g_blender[1], before[0], before[1], before[2], unscaled, frameNumber, world);
+      scenes += world.scenes, retries += g_blender[1][kBlenderSideRetry] != 0;
+      sides[g_blender[1][kBlenderSide] < 3 ? g_blender[1][kBlenderSide] : 3]++;
+      k.eq_bytes({g_blender[1], kBlenderSize}, {b, kBlenderSize}, "0x9c8da0", uint64_t(i));
+      k.eq_u32(SameCalls(), 1, "0x9c8da0's pitch framing calls", uint64_t(i));
       if (g_err) std::fprintf(stderr, "case %d: stub check at line %d\n", i, g_errLine);
       k.eq_u32(uint32_t(g_err), 0, "stub argument checks", uint64_t(i));
       g_err = 0;
@@ -266,16 +391,18 @@ int main(int argc, char** argv) {
       RandomPick(b + kChBoom, kBoomSize, kBoomModified, unscaled), RandomPick(b + kChZoom, kZoomSize, kZoomModified, unscaled);
       for (int layer = 0; layer < 5; layer++) put<uint64_t>(b, kChZoom + kZoomSize * size_t(layer) + 0x28, r.chance(70) ? reinterpret_cast<uint64_t>(g_text) : 0);
       put<uint64_t>(b, kBlenderResult + kCtxZoom, reinterpret_cast<uint64_t>(g_vtable)), put<uint64_t>(b, kBlenderSet + kCtxZoom, reinterpret_cast<uint64_t>(g_vtable));
+      randomBoom(b, special);
+      g_haveMover = true;  // 0x9d1180 reads the mover's held distance without a test
       put<float>(g_mover, 0x55c, r.chance(85) ? r.uni(2.0f, 10.0f) : F(10.0f));
       g_collisionSourceUsed = uint8_t(r.chance(40) ? 0 : 1);  // 0x9cf4c0 answers 0 or 1
       std::memcpy(g_blender[1], b, kBlenderSize);
       oContexts(b, unscaled, dt);
       PortWorld world;
-      ContextsBlend(g_blender[1], get<float>(g_mover, 0x55c), unscaled, dt, world);
+      ContextsBlend(g_blender[1], get<float>(g_mover, 0x55c), unscaled, dt, frameNumber, world);
       heldTaken += !g_blender[1][kBlenderSet + kCtxDistance + 0x2c], boomTaken += g_blender[1][kBlenderResult + kCtxBoom - 8] != 0, zoomTaken += g_blender[1][kBlenderResult + kCtxZoom - 8] != 0;
       for (const auto& call : g_calls[1]) names += call.id == 3;
       k.eq_bytes({g_blender[1], kBlenderSize}, {b, kBlenderSize}, "0x9d1180", uint64_t(i));
-      k.eq_u32(SameCalls(), 1, "0x9d1180's calls of 0x9cf4c0, 0x9c8da0 and the name's assign", uint64_t(i));
+      k.eq_u32(SameCalls(), 1, "0x9d1180's calls of 0x9cf4c0, the pitch framing and the name's assign", uint64_t(i));
       if (g_err) std::fprintf(stderr, "case %d: stub check at line %d\n", i, g_errLine);
       k.eq_u32(uint32_t(g_err), 0, "stub argument checks", uint64_t(i));
       g_err = 0;
@@ -314,5 +441,6 @@ int main(int argc, char** argv) {
                n, counts[0], counts[1], counts[2], counts[3], counts[4], counts[5], used, layersUsed, springs, mixed, sets, freed, holdsEnded, tops[0], tops[1], tops[2], tops[3], tops[4], tops[5]);
   std::fprintf(stderr, "%d cases of 0x9d18c0: a ceiling found in %d, the weight above 0 after in %d, the CollisionSource lerp called in %d\n", counts[6], ceilings, ceilingOn, ceilingMixes);
   std::fprintf(stderr, "%d cases of 0x9d1180: the mover's held distance taken in %d, a BoomMod layer picked in %d, a ZoomToFit layer in %d, %d names assigned\n", counts[7], heldTaken, boomTaken, zoomTaken, names);
+  std::fprintf(stderr, "%d cases of 0x9c8da0: the scene asked for in %d, the side after 0 / 1 / 2 / other %d/%d/%d/%d, a retry left in %d\n", counts[8], scenes, sides[0], sides[1], sides[2], sides[3], retries);
   return k.report();
 }

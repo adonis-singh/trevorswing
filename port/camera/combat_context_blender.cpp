@@ -265,7 +265,92 @@ bool Pick(uint8_t* channel, uint8_t* result, uint8_t* set, size_t v, size_t modi
 }
 }  // namespace
 
-void ContextsBlend(uint8_t* blender, float heldDistance, float unscaledDt, float dt, BlenderWorld& world) {
+void BoomMix(uint8_t* blender, float offsetDist, float framingOffset, float setFramingOffset, float unscaledDt, uint32_t frame, BlenderWorld& world) {
+  uint8_t* const set = blender + kBlenderSet + kCtxBoom;
+  // The newest layer among those from the top down to the first with a weight gives the gain.
+  uint32_t stamp = 0;
+  int newest = 0;
+  for (int layer = 4; layer >= 0; layer--) {
+    const uint32_t at = rd<uint32_t>(blender, kBoomStamp + 4 * size_t(layer));
+    if (at > stamp) stamp = at, newest = layer;
+    if (!(sf(0.0f) >= rd<float>(blender, kChBoom + PickWeight(kBoomSize, layer)))) break;  // vcomiss / jb: a NaN weight ends the search too
+  }
+  const uint8_t* const fade = blender + kChBoom + PickFade(kBoomSize, newest);
+  sf gain;
+  if (fade[kFadeSpring]) {
+    gain = rd<float>(fade, kFadeSpringGain);
+  } else {
+    const float time = rd<float>(fade, sf(0.0f) >= rd<float>(fade, kFadeTarget) ? kFadeOut : kFadeIn);
+    gain = fmax_sse(sf(FloatFromBits(0xc0135d8du)) / fmax_sse(sf(time), sf(0.1f)), sf(-15.0f));  // .rdata 0x5380360 -2.3025849, 0x52f7de8, 0x536b75c
+  }
+  const bool retry = blender[kBlenderSideRetry] != 0;
+  blender[kBlenderSideRetry] = 0;
+  sf offsetTarget = 0.0f, framingTarget = 0.0f;
+  if (blender[kBlenderSet + kCtxBoom - 8]) {
+    const sf offset = rd<float>(set, 0x28), distance = rd<float>(blender, kBlenderSet + kCtxDistance + 0x28);
+    offsetTarget = fmin_sse(fmax_sse(distance + offset, sf(rd<float>(set, 0x2c))), sf(rd<float>(set, 0x30))) - distance;
+    if (!(offset >= 0.0f)) offsetTarget = fmin_sse(offsetTarget, sf(0.0f));
+    else if (offset > 0.0f) offsetTarget = fmax_sse(offsetTarget, sf(0.0f));
+    if (set[0x34] && stamp != frame) {  // ApplyDynamicFraming; nothing on the frame the newest layer is put on
+      bool kept = false;  // the framing target keeps the second context's offset of before
+      if (retry || stamp == frame - 1) {
+        const uint32_t asked = rd<uint32_t>(blender, kBlenderSideAsked);
+        const FramingScene scene = asked == 2 || asked == 1 ? FramingScene{} : world.Framing();
+        if (asked == 2) blender[kBlenderSide] = 1;
+        else if (asked == 1) blender[kBlenderSide] = 2;
+        else if (scene.hero) {
+          Vec3 dir = scene.heroForward;
+          const Vec3 own = rd<Vec3>(blender, kBlenderSideDir);
+          const auto zero = [](float v) { return !(v < 0.0f || v > 0.0f); };
+          if (!(zero(own.x) && zero(own.y) && zero(own.z))) {
+            dir = {own.x, 0.0f, own.z};
+          } else if (scene.directed && (Abs(scene.direction.x) > kEps || Abs(scene.direction.z) > kEps)) {
+            dir = {scene.direction.x, 0.0f, scene.direction.z};
+          } else if (scene.target) {
+            dir = {float(sf(scene.targetPosition.x) - scene.actorPosition.x), 0.0f, float(sf(scene.targetPosition.z) - scene.actorPosition.z)};
+          }
+          const uint8_t side = blender[kBlenderSide];
+          if (side == 1 || side == 2) {  // 0x3129560: three degrees about the up axis, toward the side held (.rdata 0x5383cbc, 0x5383cc0)
+            float s, c;
+            SinCos(&s, &c, FloatFromBits(side == 2 ? 0xbd567750u : 0x3d567750u));
+            dir = {float(sf(dir.x) * c + sf(dir.z) * s), dir.y, float(sf(dir.z) * c - sf(dir.x) * s)};
+          }
+          const sf dz = sf(scene.heroPosition.z) - scene.cameraPosition.z, dx = sf(scene.heroPosition.x) - scene.cameraPosition.x;
+          const sf cross = dz * dir.x - dx * dir.z;
+          const sf dy = sf(scene.heroPosition.y) - scene.cameraPosition.y;
+          const sf dot = (dy * dir.y + dx * dir.x) + dz * dir.z;
+          if (!(dot >= 0.0f)) {  // the hero behind the camera along the direction
+            framingTarget = setFramingOffset;
+            blender[kBlenderSideRetry] = 1;
+            kept = true;
+          } else {
+            const float right = rd<float>(set, 0x3c);
+            blender[kBlenderSide] = 0;
+            if (right < 0.0f || right > 0.0f || !zero(rd<float>(set, 0x38))) blender[kBlenderSide] = sf(0.0f) <= cross || zero(right) ? 1 : 2;
+          }
+        }
+      }
+      if (!kept) {
+        const uint8_t side = blender[kBlenderSide];
+        framingTarget = side == 1 ? Abs(sf(rd<float>(set, 0x38))) : side == 2 ? -Abs(sf(rd<float>(set, 0x3c))) : sf(0.0f);
+      }
+    }
+    world.PitchFraming(set[0x40] != 0);  // ApplyPitchFraming
+  } else {
+    world.PitchFraming(false);
+  }
+  const float eased = ExpDecay(offsetDist, float(offsetTarget), float(gain), unscaledDt);
+  const float framing = ExpDecay(framingOffset, float(framingTarget), float(gain), unscaledDt);
+  if (blender[kBlenderSide] && !(Abs(sf(framing)) >= 0.05f) && !(framingTarget < 0.0f || framingTarget > 0.0f)) blender[kBlenderSide] = 0;  // .rdata 0x52f9954
+  uint8_t* const result = blender + kBlenderResult + kCtxBoom;
+  wr<float>(result, 0x28, eased), wr<float>(result, 0x44, framing);
+  result[kBoomModified] = 1;
+  Mark(result, 0x181);
+  wr<float>(set, 0x28, float(offsetTarget)), wr<float>(set, 0x44, float(framingTarget));
+  Mark(set, 0x81);
+}
+
+void ContextsBlend(uint8_t* blender, float heldDistance, float unscaledDt, float dt, uint32_t frame, BlenderWorld& world) {
   uint8_t* const result = blender + kBlenderResult;
   uint8_t* const set = blender + kBlenderSet;
   // A part's result: the Modify byte before the blended part, the second context's part's IsModified in the byte before that one, a bit in the contexts' masks.
@@ -292,7 +377,7 @@ void ContextsBlend(uint8_t* blender, float heldDistance, float unscaledDt, float
   done(kCtxDynamicPitch, 8, kNumberPart.modified, 0x200000, blend(kChDynamicPitch, kCtxDynamicPitch, kNumberPart));
   const float offsetDist = rd<float>(result, kCtxBoom + 0x28), framingOffset = rd<float>(result, kCtxBoom + 0x44), setFramingOffset = rd<float>(set, kCtxBoom + 0x44);
   done(kCtxBoom, 8, kBoomModified, 0x2000, Pick(blender + kChBoom, result + kCtxBoom, set + kCtxBoom, kBoomSize, kBoomModified, 0x100, unscaledDt, dt, world, BoomCopy));
-  world.MixBoom(blender, offsetDist, framingOffset, setFramingOffset, unscaledDt);
+  BoomMix(blender, offsetDist, framingOffset, setFramingOffset, unscaledDt, frame, world);
   done(kCtxZoom, 8, kZoomModified, 0x800000, Pick(blender + kChZoom, result + kCtxZoom, set + kCtxZoom, kZoomSize, kZoomModified, 2, unscaledDt, dt, world, ZoomCopy));
 }
 

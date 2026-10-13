@@ -1,11 +1,13 @@
 // Camera2::CombatCameraContextBlender (ClassInfo 0xae767a0, 0x8ed8 bytes): the component of the combat camera actor that blends the
 // CombatCameraContexts a fight asks for (ground, air, perch, ..., the named ones of moves) into the one the mover reads (docs/re/combat-camera.md).
 // The functions work on the blender's image by offset. Ported so far: a channel's blend for five of the six blended parts (0x9cee80 BasePivot, 0x9d0150 FOV, 0x9ce830 BaseCameraDistance, 0x9d07a0
-// PitchLimits, 0x9cfb00 DynamicPitch; not CollisionSource's 0x9cf4c0), the update's blend 0x9d1180 round them (BoomMod's mix 0x9c8da0 and
-// CollisionSource behind BlenderWorld), the ceiling context's mix 0x9d18c0.
+// PitchLimits, 0x9cfb00 DynamicPitch; not CollisionSource's 0x9cf4c0), the update's blend 0x9d1180 round them with BoomMod's mix 0x9c8da0
+// (CollisionSource behind BlenderWorld), the ceiling context's mix 0x9d18c0.
 #pragma once
 #include <cstddef>
 #include <cstdint>
+
+#include "msm2/math.h"
 
 namespace msm2::combatcam {
 
@@ -90,14 +92,34 @@ constexpr size_t PickFade(size_t v, int layer) { return 5 * v + 0x168 + 0x48 * s
 constexpr size_t PickWeight(size_t v, int layer) { return 5 * v + 0x2d0 + 4 * size_t(layer); }
 constexpr size_t PickTop(size_t v) { return 5 * v + 0x300; }
 
+// The blender's words BoomMix keeps, and the stamps of BoomMod's layers.
+constexpr size_t kBlenderSideAsked = 0x6d8,  // u32 behind the second context: 2 asks for the framing side 1, 1 for the side 2
+                 kBoomStamp = 0x7b0c,        // five u32: the frame number at which each BoomMod layer was put on
+                 kBlenderSide = 0x8ec0,      // u8: the dynamic framing's side: 0 none, 1 (DynamicFramingOffsetLeft), 2 (DynamicFramingOffsetRight)
+                 kBlenderSideDir = 0x8ec4,   // Vec3: a direction to choose the side by, used when not zero
+                 kBlenderSideRetry = 0x8ed0; // u8: the side could not be chosen (the hero behind the camera): choose again the next update
+struct FramingScene {
+  bool hero = false;      // the mover (handle +0x48) and its hero's actor ([0x994180(mover) +0x10]) exist; else the side stays
+  Vec3 heroForward{};     // the matrix the hero's vf11 returns: row 2,
+  Vec3 heroPosition{};    // row 3
+  bool directed = false;  // 0x9d8a90(the mover's component 0x994a40) answers at least 1
+  Vec3 direction{};       // that component's +0x88
+  bool target = false;    // the mover's target actor (0x28a8970 of the handle mover +0xcc8) exists
+  Vec3 actorPosition{};   // 0x378800(the hero's actor)
+  Vec3 targetPosition{};  // 0x378800(the target actor)
+  Vec3 cameraPosition{};  // 0x378800([blender +0x10]): the blender's own actor, the camera's
+};
+
 struct BlenderWorld {
   virtual ~BlenderWorld() = default;
   // 0x9cf4c0(channel, result, set, blender, unscaled dt, dt): CollisionSource's channel blend (not ported: its lerp is 0x9c7210, its copy 0x1ed8e70
   // assigns a string); returns whether a layer was in use.
   virtual bool BlendCollisionSource(uint8_t* channel, uint8_t* result, uint8_t* set, float unscaledDt, float dt) = 0;
-  // 0x9c8da0(blender, the blended BoomMod's OffsetDist and DynamicFramingOffset and the second context's DynamicFramingOffset as they were before
-  // this update's pick, unscaled dt): BoomMod's mix (not ported).
-  virtual void MixBoom(uint8_t* blender, float offsetDist, float framingOffset, float setFramingOffset, float unscaledDt) = 0;
+  // What BoomMix's choice of a framing side reads of the scene.
+  virtual FramingScene Framing() = 0;
+  // BoomMix's pitch framing on the mover's component at its handle +0xff8: on, 0x9d6d30(component, the handle bits of the mover's target actor,
+  // handle mover +0xcc8) when the mover, that actor and the component exist; else, and for off, 0x9d6cd0(component).
+  virtual void PitchFraming(bool on) = 0;
   // The string of 0x1ed95d0: the part's Name (+0x28) takes the text of `from`'s when that one has a text (0x30c9440).
   virtual void CopyName(uint8_t* part, const uint8_t* from) = 0;
   // 0x9c7210(out, out, to, weight, blender): CollisionSource's lerp (not ported: with the global byte 0x9937450 set it reads a joint of the hero).
@@ -108,8 +130,17 @@ struct BlenderWorld {
 // DynamicPitch, each leaving its result in the Modify byte before the blended part and the second context's IsModified in the one before that part;
 // while no layer sets the second context's distance, the blended distance goes to the mover's held copy (mover +0x55c) by the weight the channel left
 // short of 1, and the second context's takes it; then BoomMod and ZoomToFitEnemiesByName, which are not blended: the top layer in use is copied to
-// both contexts, a layer whose hold time ends is taken off (its fade set up as ChannelBlend's, weight 0); 0x9c8da0 between the two.
-void ContextsBlend(uint8_t* blender, float heldDistance, float unscaledDt, float dt, BlenderWorld& world);
+// both contexts, a layer whose hold time ends is taken off (its fade set up as ChannelBlend's, weight 0); BoomMix between the two. frame: the frame
+// number 0xc10e6f4.
+void ContextsBlend(uint8_t* blender, float heldDistance, float unscaledDt, float dt, uint32_t frame, BlenderWorld& world);
+
+// 0x9c8da0(blender, the blended BoomMod's OffsetDist and DynamicFramingOffset and the second context's DynamicFramingOffset as they were before the
+// update's pick, unscaled dt): the blended BoomMod is not the picked layer's but eased to it. The gain is that of the newest layer down to the first
+// with a weight (its spring's gain, or max(-2.30258 / max(fade time, 0.1), -15)). The offset's target: the second context's OffsetDist within DistMin /
+// DistMax of its distance, never past 0 against the offset's sign. The framing offset's target: |DynamicFramingOffsetLeft| or -|...Right| by the
+// side the blender holds; the side is chosen the update after a layer with ApplyDynamicFraming is put on (asked for at +0x6d8, else by where the
+// hero stands against a direction: docs/re/combat-camera.md 6). Without a modified BoomMod both targets are 0.
+void BoomMix(uint8_t* blender, float offsetDist, float framingOffset, float setFramingOffset, float unscaledDt, uint32_t frame, BlenderWorld& world);
 
 // 0x9d18c0(blender, unscaled dt), the update's last step while the combat camera is the active one: the ceiling context's weight eases
 // (ExpDecay, the config's gain in when rising, else out) to Ramp(the ceiling's distance, BeginDist, EndDist), 0 without a ceiling; above 0 it

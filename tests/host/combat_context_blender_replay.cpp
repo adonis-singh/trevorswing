@@ -8,9 +8,10 @@
 // after the mix from the parts the channels left. The hero's ceiling distance is in no dump: searched (none; 3 m, which is the weight's target 1; the
 // distances within 24 ulps of the one the step's inverse gives). The config's ceiling context and blending come from the install.
 // And the update whole from its blend on (0x9d1180 ContextsBlend, then the ceiling mix): the blender's bytes after from +0x90 on. What is not ported
-// takes its bytes from the image after (CollisionSource's channel and two parts, the two BoomMod parts 0x9c8da0 writes, the ZoomToFit parts' string
-// words); the mover's held distance (+0x55c) is the mover's after the last solve before the update (before the first solve: the second context's
-// distance after).
+// takes its bytes from the image after (CollisionSource's channel and two parts, the ZoomToFit parts' string words); the mover's held distance
+// (+0x55c) is the mover's after the last solve before the update (before the first solve: the second context's distance after). BoomMix (0x9c8da0)
+// runs inside: the frame number 0xc10e6f4 is the recording's frame index plus an offset found once; the scene its side's choice reads is searched
+// among four outcomes when it asks.
 // Read from the take: the blender before; the update's dt (xmm1). Searched: the unscaled frame time (the update divides the frame time 0xc10e6e8 by
 // the time scale 0xc10e6a0, neither in a dump): the recording's frame dt, else dt.
 // An update that puts a context on a channel or takes one off before the blend (0x9d1e80, 0x9d1b30, 0x9c6c40: not ported) changes the channel's
@@ -59,8 +60,8 @@ int main(int argc, char** argv) {
     Check(ceiling[cc::kCtxPivot - 4] && ceiling[cc::kCtxPitchLimits - 8] && !ceiling[cc::kCtxFov - 8] && !ceiling[cc::kCtxDistance - 8] && !ceiling[cc::kCtxDynamicPitch - 8] &&
               !ceiling[cc::kCtxCollisionSource - 8] && ts::at<float>(config, cc::kCfgCeilingBegin) == 5.0f && ts::at<float>(config, cc::kCfgCeilingGainIn) == -3.0f,
           "the install's CombatCameraContextBlenderConfig: the ceiling context modifies BasePivot and PitchLimits alone, from 5 m, the gain in the class default");
-    // The parts of the update that are not ported take their bytes from the take's image after: CollisionSource's channel and two parts, the two
-    // BoomMod parts 0x9c8da0 writes, the ZoomToFit parts' string.
+    // The parts of the update that are not ported take their bytes from the take's image after: CollisionSource's channel and two parts, the
+    // ZoomToFit parts' string.
     struct TakeWorld final : cc::BlenderWorld {
         int calls = 0;
         uint8_t* image = nullptr;
@@ -71,7 +72,16 @@ int main(int argc, char** argv) {
             Take(cc::kChCollisionSource, cc::kChFov - cc::kChCollisionSource), Take(cc::kBlenderResult + cc::kCtxCollisionSource, 0x60), Take(cc::kBlenderSet + cc::kCtxCollisionSource, 0x60);
             return post[cc::kBlenderResult + cc::kCtxCollisionSource - 8] != 0;
         }
-        void MixBoom(uint8_t*, float, float, float, float) override { Take(cc::kBlenderResult + cc::kCtxBoom, cc::kBoomSize), Take(cc::kBlenderSet + cc::kCtxBoom, cc::kBoomSize); }
+        // BoomMix's scene is in no dump: one that leaves the side as it is, or gives side 1, side 2, or the retry (the hero behind the camera).
+        int scene = 0, scenesAsked = 0;
+        cc::FramingScene Framing() override {
+            ++scenesAsked;
+            cc::FramingScene f;
+            f.hero = scene != 0, f.heroForward = {0.0f, 0.0f, 1.0f};
+            f.heroPosition = scene == 1 ? msm2::Vec3{-1.0f, 0.0f, 1.0f} : scene == 2 ? msm2::Vec3{1.0f, 0.0f, 1.0f} : msm2::Vec3{0.0f, 0.0f, -1.0f};
+            return f;
+        }
+        void PitchFraming(bool) override {}
         void CopyName(uint8_t* part, const uint8_t*) override { Take(size_t(part - image) + 0x28, 0x10); }
     } world;
     std::vector<std::string> sessions;
@@ -82,7 +92,19 @@ int main(int argc, char** argv) {
         // The mover's held distance (+0x55c) at an update: the mover after the last solve before it (the mover's step is the only writer).
         std::vector<std::pair<uint64_t, float>> held;
         for (const auto& c : rec.calls("ccm_solve")) held.push_back({c.post->qpc, ts::at<float>(c.post_dump("self"), 0x55c)});
-        int wholes = 0, wholeSame = 0, wholePut = 0, heldSearched = 0, wholeShown = 0;
+        int wholes = 0, wholeSame = 0, wholePut = 0, heldSearched = 0, wholeShown = 0, scenes[4] = {}, boomSet = 0, framingOn = 0;
+        // The frame number 0xc10e6f4 is in no dump: the recording's frame index plus one offset for the take, the one that makes the first stamp a
+        // BoomMod layer gets inside an update the update's frame.
+        int64_t frameOffset = 0;
+        bool haveOffset = false;
+        for (const auto& c : rec.calls("ccm_blend")) {
+            const auto pre = c.pre_dump("self"), post = c.post_dump("self");
+            for (int layer = 0; layer < 5 && !haveOffset; layer++) {
+                const uint32_t before = ts::at<uint32_t>(pre, cc::kBoomStamp + 4 * size_t(layer)), after = ts::at<uint32_t>(post, cc::kBoomStamp + 4 * size_t(layer));
+                if (after != before) frameOffset = int64_t(after) - int64_t(c.frame), haveOffset = true;
+            }
+            if (haveOffset) break;
+        }
         int updates = 0, ceilings = 0, ceilingWeights = 0, ceilingNone = 0, ceilingFull = 0, ceilingPart = 0, ceilingMixes = 0, ceilingOn = 0, ceilingIdle = 0;
         struct Count {
             int exact = 0, differ = 0, inUse = 0, moved = 0, scaledClock = 0, shown = 0, put = 0, results = 0, sets = 0, ceiling = 0, ceilingResults = 0;
@@ -146,16 +168,24 @@ int main(int argc, char** argv) {
                     for (int ulps = -24; ulps <= 24; ulps++) probes.push_back({true, __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, d) + uint32_t(ulps))});
                     bool same = false;
                     size_t first = 0;
-                    for (size_t k = 0; k < (post[0x7e] ? probes.size() : 1) && !same; k++) {
-                        std::vector<uint8_t> image(pre.begin(), pre.end());
-                        world.image = image.data(), world.post = post.data();
-                        cc::ContextsBlend(image.data(), heldNow, unscaled[0], dt, world);
-                        if (post[0x7e]) cc::CeilingMix(image.data(), config.data(), probes[k].first, probes[k].second, unscaled[0], world);
-                        same = Same(image.data() + 0x90, post.data() + 0x90, cc::kBlenderSize - 0x90);
-                        if (!same && k == 0)
-                            for (first = 0x90; image[first] == post[first];) first++;
+                    const uint32_t frame = uint32_t(int64_t(c.frame) + frameOffset);
+                    int asked = 0;
+                    for (world.scene = 0; world.scene < 4 && !same; world.scene++) {
+                        for (size_t k = 0; k < (post[0x7e] ? probes.size() : 1) && !same; k++) {
+                            std::vector<uint8_t> image(pre.begin(), pre.end());
+                            world.image = image.data(), world.post = post.data(), world.scenesAsked = 0;
+                            cc::ContextsBlend(image.data(), heldNow, unscaled[0], dt, frame, world);
+                            asked = world.scenesAsked;
+                            if (post[0x7e]) cc::CeilingMix(image.data(), config.data(), probes[k].first, probes[k].second, unscaled[0], world);
+                            same = Same(image.data() + 0x90, post.data() + 0x90, cc::kBlenderSize - 0x90);
+                            if (!same && k == 0 && world.scene == 0)
+                                for (first = 0x90; image[first] == post[first];) first++;
+                        }
+                        if (same && asked) scenes[world.scene]++;
+                        if (!asked) break;
                     }
                     wholeSame += same;
+                    boomSet += post[cc::kBlenderSet + cc::kCtxBoom - 8] != 0, framingOn += post[cc::kBlenderSide] != 0;
                     if (!same && wholeShown++ < 6) std::printf("   frame %llu: the update differs first at blender +0x%zx\n", (unsigned long long)c.frame, first);
                 }
             }
@@ -191,7 +221,10 @@ int main(int argc, char** argv) {
                                                                  std::to_string(ceilingOn) + ")");
         Check(world.calls == 0, session + " the ceiling context does not mix CollisionSource");
         Check(wholes > 1000 && wholeSame == wholes, session + " 0x9d1180 and 0x9d18c0 together: the blender's bytes from +0x90 on after every update that puts no context on (" + std::to_string(wholeSame) +
-                                                        " of " + std::to_string(wholes) + "; " + std::to_string(wholePut) + " left out; the mover's held distance not yet seen on " + std::to_string(heldSearched) + ")");
+                                                        " of " + std::to_string(wholes) + "; " + std::to_string(wholePut) + " left out; the mover's held distance not yet seen on " + std::to_string(heldSearched) + "; the second context's BoomMod modified on " + std::to_string(boomSet) +
+                                                        ", a framing side held on " + std::to_string(framingOn) + "; BoomMix asked for the scene and it was searched: side kept / 1 / 2 / retry " +
+                                                        std::to_string(scenes[0]) + "/" + std::to_string(scenes[1]) + "/" + std::to_string(scenes[2]) + "/" + std::to_string(scenes[3]) + "; the frame number's offset " +
+                                                        (haveOffset ? std::to_string(frameOffset) : std::string("not found")) + ", read only with dynamic framing)");
         for (size_t q = 0; q < std::size(kChannels); q++) {
             const Count& n = counts[q];
             const int ran = updates - n.put;

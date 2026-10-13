@@ -8,13 +8,13 @@
 # the hero's ceiling distance by search (1357 of 1357 updates of dev/camera-2).
 
 # The update 0x9d2360(blender, dt xmm1): once a frame from the class's batch update 0x9c4340, and from the mover's enter through 0x9cac70. The component
-# whole before and after; the config's image ([blender +0x50], CombatCameraContextBlenderConfig); the clocks 0xc10e6a0 .. 0xc10e6f0 (the time scale
-# +0, the game clock +0x40, the frame time +0x48: the update's unscaled time is the frame time over the time scale).
+# whole before and after; the config's image ([blender +0x50], CombatCameraContextBlenderConfig); the clocks 0xc10e6a0 .. 0xc10e6f8 (the time scale
+# +0, the game clock +0x40, the frame time +0x48, the frame number +0x54: the unscaled time is the frame time over the time scale).
 hook ccm_blend 9d2360
   pre  regs
   pre  self   rcx 0x8ed8
   pre  cfg    [rcx+0x50] 0x1638
-  pre  clock  img+0xc10e6a0 0x50
+  pre  clock  img+0xc10e6a0 0x58
   post self   @rcx 0x8ed8
 # The put 0x9cc9f0(blender, context rdx, name hash r8d, layer r9d, operation [rsp+0x28], requestor [rsp+0x30], four flags [rsp+0x38 .. 0x50], [rsp+0x58],
 # the owner's name [rsp+0x60]): a context put on a layer or taken off, by the update's two state steps (0x9d1e80 "Internal", 0x9d1b30 "External State")
