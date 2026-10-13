@@ -205,7 +205,8 @@ def controllable() -> dict:
         res["blockers"] = {"last_exit": sw.get("last_exit"), "weapon": g.send(f"native GET_SELECTED_PED_WEAPON i i:{ped}").strip(),
                            "wanted": g.parse(g.send("state")).get("wanted"), "script_task": g.send(f"native GET_SCRIPT_TASK_STATUS i i:{ped} u:2780375134").strip()}
     res["mod_back"] = back
-    res["ok"] = res["alive"] and res["control"] == "1" and res["ragdoll"] == "0" and res["in_vehicle"] == "0" and back
+    # MSM2 mode keeps GTA's player control off (control=0 while hosted): controllable is control on, or the mod hosting him
+    res["ok"] = res["alive"] and (res["control"] == "1" or back) and res["ragdoll"] == "0" and res["in_vehicle"] == "0" and back
     return res
 
 
