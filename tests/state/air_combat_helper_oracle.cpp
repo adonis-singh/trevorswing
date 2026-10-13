@@ -324,6 +324,7 @@ void MakeCase(Rng& r, uint8_t* helper) {
   c.compExists = r.chance(60), c.targetExists = r.chance(70), c.hasChar = r.chance(70), c.hasFlags = r.chance(75), c.hasTargetMotion = r.chance(60);
   c.recordExists = r.chance(90);
   c.recordHandle = uint32_t(r.next()) | 1;
+  if (r.chance(85)) Put(helper + 0x5c, c.recordHandle);  // the held hit's record (0x1053560 reads it from the helper)
   c.newHandle = uint32_t(r.next());
   c.f108 = r.chance(40) ? 0 : uint32_t(r.next()), c.f10c = r.chance(40) ? 0 : uint32_t(r.next());
   if (r.chance(30)) c.f108 = 1u << 29;
