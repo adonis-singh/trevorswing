@@ -918,3 +918,31 @@ Offline: tests/host/enemy_host.cpp "tense" (the five picks, the turn against the
 3.25, the other side 48 against 59.6 in 33 frames, ends facing the shooter within 0.04 degrees, released after 74 frames, the third's hand-over); tests/host/webshooter_host.cpp 1b / 1c (the
 RB taps at an unaware ped: StandToTense, nothing at the second, React_ImpactWeb at the third; no third: GTA has it back facing him; an aware ped untouched).
 The webopen-1 side lags the take's turn by about 3 frames (the l180 clips agree; the r180's start is later in the host: not found).
+
+### Round thirty-three: the webbed bot's pose (2026-10-13)
+
+The user's note on the web shots' clips: "Also the ped still doesn't curl up like they do in msm." What MSM2 holds on a webbed bot, from dev/webopen-1 (frames are the
+recording's FRAME records from its first, n = frame index - 2861; the video's frame n is at n / 60 s), dev/webwall-1 (video; no bot hooks) and the hooks `bot_setstate`,
+`anim_request_bot`, `effect_enter`, `webbed_add`:
+
+| moment | MSM2's bot (webopen-1 bot 22994c00, the unaware hunter at 15 m; the same in the stills of webwall-1 at 7.6 m) | layer 0 (the body) | layer 3 |
+|---|---|---|---|
+| hit 1 (n 548) | the web shell grows on his torso; he is walking; the turn starts 2 frames on | BotStatePlayAnim StandToTense (550) | none |
+| hit 2 (566) | the same turn; shell larger | the same | none |
+| hit 3 (583, the effect) | web burst; HitReactGame x2; the heading snaps to the shooter | HitReactGame's React_ImpactWeb | `anim_request_bot` 0x5ebf400e at 583 (the effect's start 0x16c702c), blend -1 |
+| away from a wall, +62 (645) | BotStateWebStruggle for 205 frames (3.4 s; 645 .. 850; a second bot 6837 .. 6912): he stands with a web shell on his chest and arms in front of it, head back, the torso swaying and one arm swinging out (760, 800); no crouch | React_WebStun_Intro / React_WebStun / React_WebStun_Outro (the state's params +0x2c .. +0x34; baked, layer 0; loop duration in the params +0x58: 1.5 s and 3.0 s in the two) | the partial goes on |
+| after it (850) | BotStatePlayAnim StandToAggro | | |
+| at a wall (webwall-1) | thrown to the crate, legs splayed, the web mesh over the whole torso and arms (the arms are not visible) | the wall classes (hosted since round thirty-one) | the partial goes on |
+
+React_Webbed_Partial is **not additive** (clip flags 0x800281: no 0x40): `react_dazed_armpartial_thug` (61 frames at 30 fps, 2 s) or its rifle variant, 68 joints, the
+clavicles, upper arms, forearms, wrists and fingers. It is a replace partial, so it can be baked as a full pose (the other joints at the rest pose) and played through a bone
+mask. React_TwitchIdle / React_WebImpactPartial (layer 1) are additive 17-18 frame twitches on spine, chest, head and arms (flags 0x8002c1) and are not hosted. The class loops
+while the effect holds it (the host's graph loops it at the 2 s clip). 0x8a0600 / 0x8a0a50 / 0x8a0c40 are BotStateWebStruggle's (vtable 0x5303cc0: vf4, a state function, vf28
+0x8a0900) callers of 0x16c6fb0, which turn the partial on or off with the struggle's phase (which phase passes which not read).
+
+The host (round thirty-three): `HostEnemies::webImpact` requests React_Webbed_Partial on the bot's graph at the effect's start; `BotGraph::partials()` reads layer 3's baked
+instances (weight: the graph's blend; phase: the clip's); the pose code plays the body's clip on priority 0 and the partial on priorities 1 and 2 through BONEMASK_ARMONLY_R / _L
+(the hero fire animation's AnimDriver path), with the layer weights and phases set every frame. [ours]: the choice of the arm masks (the partial holds both arms and the
+clavicles), the one overlay on a body that is one clip, the heading snap to the shooter at the third hit for a bot in its StandToTense (the takes: within 5 degrees at the
+HitReactGame; the mechanism not read). Not hosted: BotStateWebStruggle (a ped webbed in the open is knocked out at the effect's wall window, the user's rule of the one-hit
+web), React_TwitchIdle, the partial's end by the effect's 4 s (the host's bot leaves long before).
