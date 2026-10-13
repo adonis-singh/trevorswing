@@ -892,3 +892,23 @@ re/specs/gadgets/weapon_input.spec; the spec needed `img+0x...` and its own labe
 Running: claude-animdata three (since 03:10); claude-combatfix one (defects 18, 21, 20, 22); a fresh worker on
 claude-yankport (the four reaction ports), on claude-rangedtarget (the shot's timing), claude-hitfx eleven (the
 camera's blender and vf13). GTA and MSM2 stopped, locks free.
+
+## 2026-10-13 (34): three rounds merged (air combo data, lock-on, the blender's ports); takes camera-4..6; five workers
+
+Main d94bedc16. Each round has its "Lead review" in its own log.
+- **claude-animdata round three**: the air combo, the swing kick's target, FinalizeMotionEvent / AllowFiringEvent, the dodge manager's
+  recovery. Graph files regenerated and installed (TSAG0006). Live: X in a jump with nobody and at a ped at 1.6 m; four ground starts and
+  a turn-around (combat_check's new `--sticks`). PENDING row 15: no reproduction; the user's look decides.
+- **claude-combatfix round one**: the buffered press is dropped while the aim trigger is held (row 21), the aim variables (row 22, was
+  stale), X in a jump at a ped on the ground (row 18, narrowed). **The passive lock's host stayed out** (my call): without the emotes it
+  only made X a dead button near people out of view. The port and its oracle are on main.
+- **claude-hitfx round eleven**: BoomMix 0x9c8da0 and the collision source's channel 0x9cf4c0; the blender's blend replays through the
+  port alone on three takes. Nothing of the combat camera is hosted yet.
+- Takes recorded (lead): dev/camera-4 and dev/camera-6 (launchers, air combos, finishers; 60 fps), dev/camera-5 (the hero leaves the yard:
+  the combat camera's wanted byte drops at frame 5001; the fight itself does not end there either: the spider sense still flashes in the
+  video's last 20 s).
+- Workers running: enemy reactions (claude-yankport round twenty), the web shooter's shot timing (claude-rangedtarget round seventeen),
+  the combat camera's put, selection and host (claude-hitfx round twelve, fresh), the air melee into a ped in the air and
+  HeroStateMeleeIntoCollision (claude-combatfix round two, fresh), the knock-out's sound and rumble against MSM2
+  (claude-audio-combat, fresh).
+- Machine after the merge: GTA and MSM2 stopped, both locks free, scratch c5 / r3 deleted.
