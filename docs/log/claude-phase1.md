@@ -828,3 +828,21 @@ Running: claude-animdata three (defect 15, the swing kick's target, FinalizeMoti
 (throw leftovers, defects 8 and 45), claude-rangedtarget eleven (the wall finder, the stick's order), claude-weblines
 six (the web on a ped webbed in the open, the blanket's hints, defects 27 and 28), claude-hitfx four (the just-frame
 tracker, the ender's early kick, AlertedIdle: defect 12). GTA and MSM2 stopped, locks free.
+
+## 2026-10-13 (31) 03:20 .. 04:50: the third wave; feedback clip 09
+
+Merged with lead reviews in the workers' logs: claude-hitfx four and five (AlertedIdle: defect 12 fixed on the host,
+live 5.0 s of the alert stance then aggrostand_to_stand; the just-frame tracker, its sweetener live on a timed press;
+the swing kick's and air melee's strikes; dev/hitfx-2 recorded twice, the second time with all 24 hooks),
+claude-rangedtarget eleven (the web-to-wall in MSM2's order), claude-weblines six (the web shell and the net on a ped
+webbed in the open), claude-yankport fourteen (round thirteen's kill path corrected: only a reaction without a
+follow-up is skipped at a kill; defects 8 and 45 decided as MSM2's own).
+Feedback folder: 09_bullet_dodge__gta_only.mp4 (bdodge-20261013-022319: two gunmen, B 0.45 s after each ranged
+warning, 7 of 8 shots dodged, health 1100 -> 1013; threat_check.py records video now).
+Harness: combat_check has --tail, --timed, --object / --object-dist, --vehicle-dist, --whip-rb and empties the scene
+itself.
+Running: claude-animdata three (defect 15, the swing kick's target, FinalizeMotionEvent), claude-rangedtarget twelve
+(the wall finder ported, the try-fire hosted), claude-hitfx six (replays of dev/hitfx-2, then MSM2's combat camera
+mover: more than one round), claude-yankport fifteen (the kill gate's oracle, the generic hit reacts), claude-weblines
+seven (the shells' own rules and skinning, the blanket's hints and surface entity).
+GTA and MSM2 stopped, locks free.
