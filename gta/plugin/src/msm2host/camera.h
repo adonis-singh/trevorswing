@@ -186,7 +186,15 @@ public:
     // 0x105f0e0 returning from an external camera with no MSM2 LookCameraMover: componentBlend is the own
     // camera's 0x29838f0 result, previous is the camera-system top node. Negative time selects native 0.75 s.
     // The activation is queued before any self-cut and consumed by systemUpdate (0x35df670 -> 0x2986790).
-    void activateFrom(const cam::CameraNode& previous, float componentBlend, float time, CameraWorld& w);
+    // request: the blend's type and flags as the caller's request function made them (0x105f0e0 for the combat camera's hand-back: type 1, flags
+    // 0x81; msm2/combat_request.h); null: the system's own for a camera handed back (type 0; flags 0x81, with 2 for a cut).
+    // With a request the push (0x2986790) runs at once, not at systemUpdate: the combat camera's request is applied inside the selection, before this camera's own
+    // frame (activateFrom, then the frame, then systemUpdate).
+    struct BlendRequest {
+        uint32_t type, flags;
+    };
+    const cam::CameraNode& blendNode() const { return blend_; }  // the blend the last push started (its type, flags and duration)
+    void activateFrom(const cam::CameraNode& previous, float componentBlend, float time, CameraWorld& w, const BlendRequest* request = nullptr);
     // The camera system's activation (0x2986790) of this camera with no previous camera, as when a level starts
     // on it: the mover activation vf12 0x3344360 with no previous camera component (behind the target at the
     // Follower's default pitch, the reset vf 0xf0 0x999f60 and the snap) and the node at the camera, no blend node.
@@ -359,7 +367,7 @@ private:
     };
 
     void bind(cam::MoverPosGame& g);
-    void push(float time, CameraWorld& w, const cam::CameraNode* previous = nullptr, float componentBlend = 0);
+    void push(float time, CameraWorld& w, const cam::CameraNode* previous = nullptr, float componentBlend = 0, const BlendRequest* request = nullptr);
     void blendUpdate(float dt);
     void controllerUpdate(bool snap, CameraWorld& w);
     void select(CameraWorld& w);
@@ -407,6 +415,8 @@ private:
     bool externalPending_ = false;
     cam::CameraNode externalFrom_{};
     float externalBlend_ = 0, externalTime_ = 0;
+    bool externalRequested_ = false;  // externalRequest_ is the caller's (activateFrom's request)
+    BlendRequest externalRequest_{};
 };
 
 // The hero states' calls of the hero camera target during the hero update (docs/re/swing-camera.md 5d), with the

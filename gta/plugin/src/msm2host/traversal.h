@@ -452,6 +452,9 @@ public:
     virtual bool pedBone(int, uint32_t, Vec3*) { return false; }
     // A moving entity's (a vehicle's) matrix in MSM2's axes, rows right, up, back, position; false when it is gone (webblanket.h: the surface entity).
     virtual bool entityMatrix(int /*entity*/, Mat4* /*m*/) { return false; }
+    // How far the entity moves between entityMatrix's answer and the frame's picture (GTA: its velocity times the frame; a world that moves
+    // entities at once: nothing).
+    virtual Vec3 entityLead(int /*entity*/) { return {}; }
     virtual void placePed(int, const Mat4&) { throw std::logic_error("this World has no peds"); }
     // The clips the driven ped plays (its baked MSM2 clips).
     virtual std::unique_ptr<ClipSink> pedClips(int) { throw std::logic_error("this World has no peds"); }

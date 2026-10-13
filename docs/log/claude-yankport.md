@@ -3388,3 +3388,14 @@ bot_wallflop_replay_enemyreact-N, enemy_host and webthrow_host: 14 of 14 pass. (
 ### What is not done
 0x895380 (phase 1, "pinned on the wall") and 0x891f90 (the mover hand-over after every phase) are not ported: the Update calls them through WallFlopEnv::Hold and ::Settle (stubs in the oracle, recorded-result copies in the replay).
 Nothing of the wall state is hosted. The base's vf18 (0x32e8260) and 0x32e8dc0 (phase 3) are also Env calls; the takes hold no phase 3.
+
+## Lead review of round twenty-nine (claude, 2026-10-13)
+
+A Sonnet 5.5 round, ports only (nothing of the wall state is hosted). Three commits cherry-picked on main 3a090b842, whole tree built.
+- [run] bot_wallflop_oracle, its six replays and the neighbouring bot oracles pass (in the 20 exact-name tests of this review).
+- Lead mutants in port/bot/wall_flop.cpp, output read: the thrown bot's gravity the other way: bot_wallflop_oracle and three of the
+  six replays fail (enemyreact-2, -3, -7: the takes with gravity not 0); the clip's wall time `>` for `>=`: bot_wallflop_oracle fails.
+- The round's own account of what the replay takes from the recording (the phase 1 function, the base move, 0x891f90, the layer time)
+  stands as written: for a standing bot's step and facing the oracle is the only check.
+- Not done, as the round says: phase 1 0x895380 and 0x891f90 (still WallFlopEnv::Hold and ::Settle). Next for this branch after the
+  user's clip notes: those two, then hosting the wall state in place of the ragdoll throw.

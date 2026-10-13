@@ -716,6 +716,13 @@ Mat4 GtaWorld::pedMatrix(int ped) {
     return {{{f.z, 0.0f, -f.x, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {f.x, 0.0f, f.z, 0.0f}, {pos.x, pos.y, pos.z, 1.0f}}};
 }
 
+// The script runs before the frame's physics step: the entity is drawn one step of its velocity on.
+Vec3 GtaWorld::entityLead(int entity) {
+    if (!ENTITY::DOES_ENTITY_EXIST(entity)) return {};
+    const Vec3 v = toMsm2(g(ENTITY::GET_ENTITY_VELOCITY(entity)));
+    return v * MISC::GET_FRAME_TIME();
+}
+
 bool GtaWorld::entityMatrix(int entity, Mat4* m) {
     if (!ENTITY::DOES_ENTITY_EXIST(entity)) return false;
     // Entity frame: x right, y forward, z up (GTA). MSM2's rows: right, up, back = right x up.

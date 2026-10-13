@@ -90,6 +90,11 @@ public:
     ~HostMeleeWebLines();
     // A new traversal: no component, no events; lines of the last one are stopped and die 2 s after.
     void reset(const MeleeWebFrame& f);
+    // The manager's `single` flag (+0x54: a start does nothing while its hand already has a line; the lines run to a stop event or the component's end): one line a
+    // hand, whatever the clips start. OURS for the yank states' manager (the web throw of a vehicle): MSM2's own lines there are the state's, not the clips' events, and
+    // the clips' start events (WebSling, the prepare clip, the heavy yank: five of them) stopped the older line of the hand to let it die for two seconds beside the
+    // new one. Set before start().
+    void onePerHand(bool single);
     // The melee manager's WebLineEvents(targets, count) (0x1031e60): the component exists until end().
     void start(const MeleeWebFrame& f, const uint32_t (&targets)[2], int32_t count);
     // Its removal (vf3 0x1031fd0): every line of the rings is stopped.

@@ -26,6 +26,7 @@
 #include <cstdio>
 #include <vector>
 
+#include "combat_camera_host.h"
 #include "coords.h"
 #include "ped_world.h"
 
@@ -61,18 +62,19 @@ Vec3 Row(const Mat4& m, int i) { return {m.r[i].x, m.r[i].y, m.r[i].z}; }
 float Dot(const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 
 // The hero runs forward for half a second from frame 30 and the player turns the camera from frame 150 for a second: the follow camera's own motion.
-Pad PadAt(int f) {
+Pad PadAt(int f, bool runAtHandBack) {
     Pad pad;
     if (f >= 30 && f < 60) pad.ly = 1.0f;
     if (f >= 150 && f < 210) pad.rx = 0.6f;
     if (f >= 620 && f < 740) pad.ly = 1.0f;  // and a run of two seconds while the combat camera is kept
+    if (runAtHandBack && f >= 800 && f < 960) pad.ly = 1.0f;  // runAtHandBack: another across the frame the follow camera is asked for (kGone + 240): the hero moves on it
     return pad;
 }
 void Peds(PedWorld& world) {
     world.ped[1].m = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {1.5f, 0, 7.0f, 1}}};
     world.ped[2].m = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {-2.0f, 0, 9.0f, 1}}};
 }
-std::vector<Shot> Run(const char* const* argv, bool combat, int come = kCome, bool fighting = true) {
+std::vector<Shot> Run(const char* const* argv, bool combat, int come = kCome, bool fighting = true, bool runAtHandBack = false) {
     PedWorld world;
     world.solidFloor = true;
     Peds(world);
@@ -91,7 +93,7 @@ std::vector<Shot> Run(const char* const* argv, bool combat, int come = kCome, bo
         for (auto& [id, p] : world.ped) p.listed = f >= come, p.fighting = fighting;  // fighting: GTA's combat AI has them on the hero
         if (f == kGone)
             for (auto& [id, p] : world.ped) p.dead = true;
-        const Output out = traversal->step(kDt, kDt, PadAt(f), observed, world);
+        const Output out = traversal->step(kDt, kDt, PadAt(f, runAtHandBack), observed, world);
         enemies.frame(world, 0.0, kDt, out.enemy);
         observed = {out.pos, out.vel};
         shots.push_back({out.camera, out.cameraFollow, out.cameraFov, out.combatCamera, out.pos, gtaCamera(out.camera, out.cameraFov), toGta(out.pos)});
@@ -212,7 +214,12 @@ int main(int argc, char** argv) {
         return 2;
     }
     GameMxcsr game;
-    const std::vector<Shot> follow = Run(argv, false), combat = Run(argv, true);
+    const std::vector<Shot> follow = Run(argv, false);
+    g_combatCameraTest = {};
+    g_combatCameraTest.record = true;  // every blend the host starts: its time, type and flags (from the request functions 0x105eb60 / 0x105f0e0)
+    const std::vector<Shot> combat = Run(argv, true);
+    const std::vector<CombatCameraTestSeam::Switch> switches = g_combatCameraTest.switches, got = g_combatCameraTest.followBlends;
+    g_combatCameraTest = {};
     if (argc > 5) {
         std::printf("      frame, the flag, GTA's camera (x y z, pitch roll yaw, lens), the hero's root from it: m, m below the camera, m ahead\n");
         for (size_t f = 0; f < combat.size(); f += (f > 830 && f < 890) ? 4 : 40) {
@@ -348,6 +355,91 @@ int main(int argc, char** argv) {
     }
     Check(back != combat.size() && same != combat.size() && std::abs(int(same) - int(back) - 45) <= 1,
           "the blend back to the follow camera runs 0.75 s (" + std::to_string(int(same) - int(back)) + " frames)");
+
+    // The requests' own words (msm2/combat_request.h): the host takes each blend's time, type and flags from the request functions, so the blend in is type 1 with flags
+    // 0x81 and the blend back is type 1 too (MSM2's 0x105f0e0 in mode 0 with the combat camera shown; the follow camera's other requests are type 0).
+    // Note on the blend back's type: the check is of what the host hands out (CombatCameraOut::blendType); HostCamera::push still builds the blend with type 0.
+    {
+        const bool two = switches.size() == 2 && switches[0].camera == 2 && switches[1].camera == 1;
+        char l[260];
+        std::snprintf(l, sizeof l, "the blend in is the request's: 2.0 s, type %u, flags 0x%x (%zu blends started)", two ? switches[0].type : 9u, two ? switches[0].flags : 0u, switches.size());
+        Check(two && switches[0].time == 2.0f && switches[0].type == 1 && switches[0].flags == 0x81, l);
+        std::snprintf(l, sizeof l, "the blend back is type 1, as MSM2's request 0x105f0e0 makes it from the combat camera (the host's own was 0): %.2f s, type %u, flags 0x%x", two ? switches[1].time : -1.0f,
+                      two ? switches[1].type : 9u, two ? switches[1].flags : 0u);
+        Check(two && switches[1].time == 0.75f && switches[1].type == 1 && switches[1].flags == 0x81, l);
+        // What the follow camera's own blend node got (HostCamera::push through activateFrom's request), not only what the host asked for.
+        std::snprintf(l, sizeof l, "the follow camera's blend node has the request's type and flags on the way back: %.2f s, type %u, flags 0x%x (%zu hand-backs)",
+                      got.size() == 1 ? got[0].time : -1.0f, got.size() == 1 ? got[0].type : 9u, got.size() == 1 ? got[0].flags : 0u, got.size());
+        Check(got.size() == 1 && got[0].time == 0.75f && got[0].type == 1 && got[0].flags == 0x81, l);
+    }
+    {
+        // With the combat mover's past-limit byte set when the fight ends, the switch back is a cut: time 0 (type 1 still). Its flags are 0x81: the request takes flag 2
+        // from the time it was ASKED with (the selection's -1, which is 0.75 s) before it cuts, so a cut after a request for 0.75 s does not carry flag 2 (only a request
+        // whose own time is under 0.0001 s does).
+        g_combatCameraTest = {};
+        g_combatCameraTest.record = g_combatCameraTest.pastLimit = true;
+        const std::vector<Shot> cut = Run(argv, true);
+        const std::vector<CombatCameraTestSeam::Switch> cutSwitches = g_combatCameraTest.switches;
+        g_combatCameraTest = {};
+        size_t cutBack = cut.size(), cutSame = cut.size();
+        for (size_t f = 0; f < cut.size(); ++f) {
+            if (cutBack == cut.size() && f > size_t(kGone) && cut[f].combat == 0 && cut[f - 1].combat != 0) cutBack = f;
+            if (cutBack != cut.size() && f >= cutBack && cutSame == cut.size() && std::sqrt(Dot(Row(cut[f].camera, 3) - Row(cut[f].follow, 3), Row(cut[f].camera, 3) - Row(cut[f].follow, 3))) < 1e-4f)
+                cutSame = f;
+        }
+        char l[260];
+        const bool two = cutSwitches.size() == 2 && cutSwitches[1].camera == 1;
+        std::snprintf(l, sizeof l, "past the limit, the switch back is a cut: %.2f s, type %u, flags 0x%x (the follow camera's own again %d frames after)", two ? cutSwitches[1].time : -1.0f,
+                      two ? cutSwitches[1].type : 9u, two ? cutSwitches[1].flags : 0u, int(cutSame) - int(cutBack));
+        Check(two && cutSwitches[1].time == 0.0f && cutSwitches[1].type == 1 && cutSwitches[1].flags == 0x81, l);
+    }
+    {
+        // The frame the follow camera is asked for, with the hero running (the pad keeps the stick forward from frame 800; the request is at kGone + 240). MSM2 pushes
+        // the blend inside the selection (0x35df670 -> 0x2986790, before the follow camera's frame): the from node is the combat camera as the last frame showed it and its
+        // local pose is measured against the follow camera's actor as the activation left it; the actor's frame then runs and the system update puts the to node on it, so
+        // the shown camera moves on the request's frame with the follow camera's step. A camera that stands still on that frame (the pose measured after the follow
+        // camera's frame, as the first version of the host did) is a one-frame hold: the live run cam6-run-20261013-105010 had 0.000 m against 0.095 m on both sides.
+        const std::vector<Shot> run = Run(argv, true, kCome, true, true);
+        size_t at = run.size();
+        for (size_t f = size_t(kGone) + 1; f < run.size() && at == run.size(); ++f)
+            if (run[f].combat == 0 && run[f - 1].combat != 0) at = f;
+        const auto camStep = [&](size_t f) {
+            const Vec3 d = Row(run[f].camera, 3) - Row(run[f - 1].camera, 3);
+            return std::sqrt(Dot(d, d));
+        };
+        const auto heroStep = [&](size_t f) {
+            const Vec3 d = run[f].hero - run[f - 1].hero;
+            return std::sqrt(Dot(d, d));
+        };
+        float lo = 1e9f, hi = 0.0f;
+        for (size_t f = at - 3; f < at + 4; ++f)
+            if (f != at) lo = std::min(lo, camStep(f)), hi = std::max(hi, camStep(f));
+        char l[260];
+        std::snprintf(l, sizeof l, "the hero runs on the request's frame %zu (%.4f m a frame)", at, at < run.size() ? heroStep(at) : 0.0f);
+        Check(at < run.size() && heroStep(at) > 0.05f, l);
+        std::snprintf(l, sizeof l, "the camera's step on the request's frame is its neighbours' (%.4f m; the three frames each side %.4f .. %.4f)", camStep(at), lo, hi);
+        Check(at < run.size() && camStep(at) >= 0.9f * lo && camStep(at) <= 1.1f * hi, l);
+    }
+    {
+        // The same for the request for the combat camera, with the hero running on its frame (the peds are listed from frame 40, the pad's first run is frames 30 .. 60).
+        const std::vector<Shot> run = Run(argv, true, 40);
+        size_t at = run.size();
+        for (size_t f = 1; f < run.size() && at == run.size(); ++f)
+            if (run[f].combat != 0 && run[f - 1].combat == 0) at = f;
+        const auto camStep = [&](size_t f) {
+            const Vec3 d = Row(run[f].camera, 3) - Row(run[f - 1].camera, 3);
+            return std::sqrt(Dot(d, d));
+        };
+        // The blend in starts from the follow camera of this frame (HostCombatCamera::enter: its from node is the follow camera's matrix after its frame), so the
+        // shown camera goes on with the follow camera's step; no hold here.
+        float lo = 1e9f, hi = 0.0f;
+        for (size_t f = at - 3; f < at + 4; ++f)
+            if (f != at) lo = std::min(lo, camStep(f)), hi = std::max(hi, camStep(f));
+        char l[260];
+        std::snprintf(l, sizeof l, "the camera's step on the request's first frame %zu (the blend in) is its neighbours' (%.4f m; the three frames each side %.4f .. %.4f; the hero %.4f m a frame)", at,
+                      camStep(at), lo, hi, std::sqrt(Dot(run[at].hero - run[at - 1].hero, run[at].hero - run[at - 1].hero)));
+        Check(at < run.size() && camStep(at) >= 0.9f * lo && camStep(at) <= 1.1f * hi, l);
+    }
     std::printf("%s (%d failed)\n", g_fails ? "FAIL" : "PASS", g_fails);
     return g_fails ? 1 : 0;
 }

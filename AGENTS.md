@@ -203,6 +203,21 @@ Answers to four questions of the scope audit: "1. real spin, ours on msm animati
 Also that day: feedback clip 04 "lmao the clip is great. passed."; the ground stealth takedown stays ("Keep takedown"); the
 rule for a ped being aware of the hero (in a fight with him or fleeing, hit before, or seeing him in front) "Thats good."
 
+## Phase 1 decisions (user, 2026-10-13)
+Answers to four questions: "1. todays behaviour is good 2. yes its good 3. yes 4. yep the default is good."
+1. A ped webbed up with no wall near dies at the third RB tap (not kept alive and wrapped as in MSM2): stays.
+2. MSM2's RB tap rule stays (a hold longer than 0.25 s does not shoot).
+3. MSM2's out-of-combat X lock near civilians stays left out: anyone can be attacked at any time.
+4. The fight camera's rule (on at the first swing or when attacked, back about 4 s after the fight) is right. Asked with the
+   recommendation "keep it off by default for now", the answer was "the default is good": the switch stays off by default until the
+   camera is finished (the lead's reading; the user was told so).
+Feedback on clips 05 .. 10 of that day: docs/feedback/2026-10-13-phase1-clips-05-10.md (08 and 07 accepted; the rest are each clip's next task).
+Later that day, on the bullet dodge: "do warnings not show up when its in mid dodge or smt?? improve this logic. also don't make it
+too easy. since we have msm shooting AI, maybe make health lower?" Since then: no ranged attack is offered while the hero is in a
+dodge (ours), and his health pool is 500 (four times a ped's; was 1100; the number is the lead's pick, the user asked for lower).
+Web lines (user, same day): "the webs must go with the car dude, thats the whole point" and "why not one per hand?": a web's end stays
+on what it hit, and a move shows at most one web a hand.
+
 ## Release-friendly work (user, 2026-10-10)
 The mod will later ship as a compiled plugin plus scripts that read the user's own installs. New work keeps to this:
 1. New MSM2 config values are read from the install at run time through assets::ConfigNode, as dodge_config.cpp,
