@@ -1255,3 +1255,17 @@ Main 8849557cc; PROGRESS.md has the day's list. Each round's "Lead review" is in
   not seen. Closed with wineserver -k; the lock came free. docs/play.md tells the player to choose STORY.
 - The pad: a DualSense appeared on USB at 20:27 (js1, event24) while this ran. Not checked in the game. /dev/input/js0 is "libvirtualhid
   Mouse (Absolute)", a virtual mouse that the kernel also lists as a joystick: if GTA does not react to the pad, that is the first suspect.
+
+## 2026-10-13 (49): the user's play session, its notes, and five more finishers
+
+- The user played (item 5) and sent notes; each is verbatim with its triage and state in docs/feedback/2026-10-13-play-session.md. Done and on main: the game
+  standing still without focus (play.sh, not checked on the desktop), stairs (claude-stairs), a held Triangle throws a person (the lead), the gunman in a move
+  and the settings menu's closing press (the lead), a ped's lost clip is replayed (claude-fincover). play.sh now claims the lock before test sessions
+  (`gtalock.py want play`) and releases its own stale lock.
+- His request during the session, five more finishers at the bars of the accepted ones: claude-finbatch (the script finisher_bar.py, takes finb-1..11),
+  claude-fincam (the camera clip logged, forced and gated; five pass), claude-finsound (the finisher's start / end, the time scale's sound ported with an
+  oracle, the landing stand-in, the Conduit walk by kind). Each has a lead review in its log. Clips 12 .. 16 delivered with the measured numbers.
+- Seen twice and not explained: after a boot and `gta.sh reload`, `swing` shows active=0, state=gta, last_exit=scripted (once at the hospital's respawn point,
+  once at the test spot); a teleport puts him back. The harness runs now teleport before each run.
+- Open for the next session: the user's verdicts on clips 11 .. 16; v17 / v15 / v26 / v24; the camera clips not yet passing (v6 camera3, v13 cam02 / cam03,
+  v20 camera2); the web shot sounds and the ground slam in finishers; data/gta/sessions is 44 GB (the day's sessions; to clear once the verdicts are in).

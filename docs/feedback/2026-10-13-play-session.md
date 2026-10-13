@@ -77,3 +77,11 @@ From clips 03 v1 .. v4 (Kill_v23), 04 (Kill_v11), 07 (the takedown) and tonight'
 - P3 the throw on a held Triangle, P5 the gunman in a move, P6 the menu: merged and checked live (above).
 - P4 the finisher's ped standing: one cause fixed (P5's), a watchdog added (docs/log/claude-fincover.md); the "thighs" case itself not reproduced on an unarmed ped.
 - Five more finishers: worker claude-finbatch, running.
+
+## Five more finishers delivered for a verdict (lead, 2026-10-13 night; main 5dab0de38)
+Kill_v6, v13, v14, v16, v20 as side by sides with sound (12_ .. 16_ in the feedback folder), each run with the take's camera clip forced and checked by
+gta/harness/finisher_bar.py (8 of 8; the runs fin-v6 .. fin-v20 -20261013-2340..2342; logs claude-finbatch, claude-fincam, claude-finsound with the lead's reviews).
+Told to the user with the numbers: v20's placement is at the 1.0 m limit; v6's later hit sounds are 0.09 .. 0.12 s late; in play the camera clip is the host's own
+pick and not every clip of every finisher passes (v6 camera3's 0.2 s direction blip is undiagnosed); the landing sound is about 0.2 s before the take's; the web
+shot sounds inside finishers and the hard ground slam are not posted; single sounds' loudness was not measured. Not among the five: v17 (the 2.1 m jump at the
+join), v15 / v26 / v24 (no clean reference). No verdict yet.
