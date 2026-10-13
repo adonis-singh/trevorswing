@@ -1138,7 +1138,8 @@ private:
     void animAdvance() {
         if (animAdvanced_) return;
         const bool held = wam_ && wam_->heroHitPaused();
-        anim_.frameStart(held ? 0.0f : dt_);
+        if (held) anim_.frameHeld();  // no clip event again: the audio reads the graph's frame events every frame (host.cpp)
+        else anim_.frameStart(dt_);
         animAdvanced_ = true;
         eventsPending_ = !held;
     }

@@ -310,13 +310,60 @@ int main(int argc, char** argv) {
              kickHit, kickKill},
             {"Combo_Ender_Ground_v1", 0x5fbfa82e, 0xfa5b1d05, "4 hits",
              {{"hero", "Play_Hero_Melee_Whoosh_Kick_Heavy", -8}, {"hero", "Play_Hero_Foley_Swoosh_Light", -6}, {"hero", "HERO_NV_ATTACK_LARGE_MASTER", -2}}, kickHit, kickKill},
+            // The launcher: 8 impacts with its own impact sound in dev/hitaudio-1 .. 3 (3 lift the enemy, 4 are tanked, kTanked). The lifted enemy's
+            // ENM_NV_PAIN_LAUNCH_MASTER (+3 .. +6) is not among the rig's victim posts: open, not checked here.
+            {"KnockUp_Attack", 0xbe4293d7, 0x71203efc, "8 hits of dev/hitaudio-1 .. 3",
+             {{"hero", "Play_Hero_Melee_Whoosh_Punch_Heavy", -7}, {"hero", "HERO_NV_ATTACK_LARGE_MASTER", -6}},
+             {"CHR_ENM_Hunter_Dmg_Med", "CHR_SPIH_Melee_Impact_Punch_Launcher", "HAP_Hero_melee_impact_punch"}, punchKill},
         };
         for (const Case& k : cases) RunCase(enemies, conduits, argv, k, now, verbose);
-        // The launcher and the air combo: no take has one that lands (the held X whiffed in dev/hitfx-1, camera-4 and camera-6), so the host's posts are
-        // printed for the next take and only the install's Conduit answer is checked (the uppercut's own impact sound: docs/re/hit-effects.md section 7).
+        // ---- the hit pause's frames: a step of 0 selects the last step's clip events again, which is what the game posted on every paused frame when the
+        // impact fell on the frame of the hero's effort voice (sessions aud-kill-20261013-055020, aud-kill2: 6b07027c;8f91b385 four times). A held frame
+        // (frameHeld, what Ported::animAdvance runs in the pause) delivers none, and the step after it does not bring them back.
+        {
+            GraphSwingAnim swing(argv[1], argv[2], "peter");
+            const auto sounds = [&] {
+                std::vector<uint32_t> ids;
+                for (const auto& e : swing.heroGraph().Events()) {
+                    if (e.ev->type != kSoundEvent || !e.ev->authored) continue;
+                    const auto b = msm2::audio::BindAuthoredSoundEvent(*e.ev->authored);
+                    if (b && b->id) ids.push_back(b->id);
+                }
+                return ids;
+            };
+            swing.heroGraph().Request(0x017bc414, -1.0f);  // Combo_Ground_1
+            swing.frameStart(0.0f);
+            const uint32_t voice = Id("HERO_NV_ATTACK_MASTER");
+            int at = -1;
+            for (int fr = 0; fr < 60 && at < 0; ++fr) {
+                swing.frameStart(kDt);
+                for (uint32_t id : sounds()) at = id == voice ? fr : at;
+            }
+            Check(at >= 0, "Combo_Ground_1's HERO_NV_ATTACK_MASTER comes on a frame of its clip");
+            const std::vector<uint32_t> first = sounds();
+            int held = 0;
+            for (int i = 0; i < 4; ++i) {  // the pause: 0.068 s
+                swing.frameHeld();
+                held += int(sounds().size());
+            }
+            Check(held == 0, "the four held frames of the hit pause deliver no clip SoundEvent (" + std::to_string(held) + " delivered)");
+            swing.frameStart(kDt);
+            bool again = false;
+            for (uint32_t id : sounds()) again |= id == voice;
+            Check(!again, "and the first step after the pause does not deliver the voice again");
+            // The cause, shown: the same clip one step further with a plain step of 0.
+            GraphSwingAnim plain(argv[1], argv[2], "peter");
+            plain.heroGraph().Request(0x017bc414, -1.0f);
+            plain.frameStart(0.0f);
+            for (int fr = 0; fr <= at; ++fr) plain.frameStart(kDt);
+            plain.frameStart(0.0f);
+            size_t repeated = 0;
+            for (const auto& e : plain.heroGraph().Events()) repeated += e.ev->type == kSoundEvent;
+            std::printf("   a step of 0 on that frame delivers %zu SoundEvent(s) again (the last step's: %zu)\n", repeated, first.size());
+            Check(repeated == first.size() && repeated > 0, "a plain step of 0 repeats the last step's SoundEvents (why the pause needs its own frame)");
+        }
+        // The air combo: no take has one (dev/hitaudio-1 .. 3: the hero never follows a lifted enemy up), so the host's posts are printed for a take to come.
         const std::vector<Case> open = {
-            {"KnockUp_Attack", 0xbe4293d7, 0x71203efc, "no take: the host's posts, for the take to come", {},
-             {"CHR_ENM_Hunter_Dmg_Med", "CHR_SPIH_Melee_Impact_Punch_Launcher", "HAP_Hero_melee_impact_punch"}, punchKill},
             {"Combo_Air_1", 0xa8703c07, 0x84346e2f, "no take", {}, {}, {}},
             {"Combo_Air_2", 0x31796dbd, 0x1d3d3f95, "no take", {}, {}, {}},
             {"Combo_Air_3", 0x467e5d2b, 0x6a3a0f03, "no take", {}, {}, {}},
