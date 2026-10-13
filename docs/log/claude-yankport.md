@@ -1655,3 +1655,15 @@ ran in a game. Wall-clock: about 15 min. The round stops after items 1, 2 and 4:
 2. The oracle pattern that worked for 0x4b4fa0 (tests/bot/deathanim_oracle.cpp): one fake vtable for every object the function calls through, the leaf math
    left to the exe, stubs that log; read the disassembly with `re/disasm.py -a <rva>` (all chunks; without -a a chunked function is cut short).
 3. Which side zeroes the damage on the 437.5-Health hunter at 1 Health.
+
+## Lead review of round nineteen, merged (2026-10-13 12:50)
+
+Rebased on main 209825dce, whole tree built; 14 tests pass (webthrow_host 63 checks with row() and status() called
+every frame, enemy_host, the host tests round them). A mutant of mine (the share's retry switched off):
+webthrow_host fails.
+Live (GTA booted 12:35, this build), no fatal: y19-surv (one X on a ped that lives): melee_synced 130; y19-two:
+0.89 s and 1.86 s, enemy_deathanims 2; y19-four: 0.96, 1.54, 2.39 and the ender's ped at 4.79 s; y19-fin (Y+B): dead
+at 4.98 s. The guest's three held frames were not looked at frame by frame.
+The worker's context is spent. Left, with the hand-overs of rounds seventeen to nineteen: the fly back executor
+0x4b30c0 and BotStateFlung, the generic hit reacts 0x4b5c70 / 0x4b55e0, BotStateKnockback 0x4b93b0,
+BotStateDeathAnimGame as a port.
