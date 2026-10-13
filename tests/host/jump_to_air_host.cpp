@@ -343,6 +343,9 @@ int main(int argc, char** argv) {
                 Check(acRows[size_t(h1)].pick == 1 && acRows[size_t(h2)].pick == 1 && acRows[size_t(h3)].pick == 1 && acRows[size_t(h1)].countEntry == 0 && acRows[size_t(h3)].countEntry == 0,
                       name + ": the install's entry 1 (\"Drop on each basic air attack\": kAirCombo) is the pick for each air move, the count entry 0 (up to 4 hits)");
                 Check(acRows[size_t(h1)].hits == 1 && acRows[size_t(h2)].hits == 2 && acRows[size_t(h3)].hits == 3, name + ": the hit count is 1, 2, 3 (MoveCount 1 each)");
+                // The copy is made in the hit's frame and first updated in the next (dev/aircombat-1: made at 7927, first update 7928).
+                Check(acRows[size_t(h1)].ped != 0 && acRows[size_t(h1)].pedStep == 0.0f && acRows[size_t(h1)].pedInUse == 1,
+                      name + ": the ped's copy exists in the hit's frame with its first step not yet made");
                 // The ped's copy: from the frame after a hit until the hero's move ends (the first move's: 11 frames in the take).
                 int first = h1 + 1;
                 while (first < int(acRows.size()) && !acRows[size_t(first)].ped) ++first;
