@@ -135,3 +135,21 @@ HERO_NV_ATTACK_MASTER (+0 against +4), which is the pause and the frame's phase,
 says so and allows 4 frames, which also means it would not catch a 3 frame slip. My first reading of jf_failed used the wrong enum order.
 **Build**: the whole tree does not build here (tests/render's shader step runs an empty compiler path: `--target-env=vulkan1.3: command not found`); the
 targets named above were built one by one.
+
+## Lead review of round one (claude, 2026-10-13)
+
+Cherry-picked on main 241874d9e in data/worktrees/claude-phase1; whole tree built.
+- [run] hit_audio_host (27 checks), enemy_host, melee_manager_host, impact_sound_host, hit_effects_host, just_frame_host and six press /
+  web host tests: 12 of 12 pass.
+- Lead host mutant: the clip SoundEvent posted only for an action other than 0 (enemy.cpp): hit_audio_host fails. Restored, passes.
+- Live (GTA, plaza, `--peds 1 --presses 1 --button X --tail 3`, combat.csv's audio_posts): the pain voice 072fe4b0 is new and shows 5 to
+  9 frames after the impact's row in all five runs of the stack (aud-kill-20261013-055020, aud-live-055032 with `--survive`,
+  aud-kill1..3-0554xx); it is in none of main's runs (main-kill-20261013-0552xx, y20-*, r3-final).
+- **Found live, older than this round (main has it: main-kill-20261013-055244)**: about one kill in three (aud-kill-055020, aud-kill2,
+  main-kill run 1) the impact's row is on the SAME frame as the hero's effort voice and carries the non-kill set
+  (f6a08e48;bc1ed18c;ac887b1a, no death voice f96e4388, no 09a2c0fe / c8a744da), and the hero's 6b07027c;8f91b385 repeat on the three
+  following rows; the ped still dies at about 0.9 s. The other runs have the hero's voice one row before the impact and the kill set
+  (f96e4388;f6a08e48;09a2c0fe;c8a744da). Not explained yet: handed to round two.
+- Takes for the launcher and air combo (lead, fight.py's new `xhold@S` and `launch@S*N`): dev/hitaudio-1 (launcher held 1.2 s: lands
+  twice, frames 4449 and 5340, left motor about 1.1 for six frames; no Combo_Air: the step walked before its taps), dev/hitaudio-2 (no
+  Combo_Air either: a step's own 1.2 s pause came before the taps), dev/hitaudio-3 (launch@S*5: the taps follow the hold at once).
