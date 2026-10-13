@@ -17,6 +17,7 @@
 
 namespace msm2host::throwaim {
 
+constexpr float kSkipStep = 6.0f;  // metres past the carried vehicle's near face the ray goes on from
 constexpr float kMinDistance = 15.0f, kDefaultDistance = 30.0f, kChestHeight = 1.3f, kRayLength = 250.0f;
 constexpr float kPersonDrag = 0.47f, kVehicleDrag = 0.0f;  // 1/s, measured live (docs/log/claude-webthrow.md round two)
 constexpr float kGravity = 9.8f;  // GTA's and MSM2's (the fly back's gravity 9.8, docs/log/claude-yankport.md)
@@ -48,7 +49,7 @@ inline Point point(World& world, const Mat4& camera, const Vec3& hero, int skip)
         RayHit h{};
         if (!world.ray(from, to, h)) break;
         if (skip && h.entity == skip) {  // the thing he carries: look through it
-            from = {h.pos.x + f.x * 0.3f, h.pos.y + f.y * 0.3f, h.pos.z + f.z * 0.3f};
+            from = {h.pos.x + f.x * kSkipStep, h.pos.y + f.y * kSkipStep, h.pos.z + f.z * kSkipStep};  // past its body: a ray that starts inside a box may find it again
             continue;
         }
         if (std::hypot(h.pos.x - hero.x, h.pos.z - hero.z) >= kMinDistance) p.at = h.pos, p.hit = true;
