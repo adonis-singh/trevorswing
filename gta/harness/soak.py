@@ -216,6 +216,7 @@ def main() -> int:
     ap.add_argument("--minutes", type=float, default=5.0)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--places", default=",".join(PLACES))
+    ap.add_argument("--shots", action="store_true", help="a screenshot every 40 s into <out> (a contact sheet is made from them)")
     ap.add_argument("--segment", type=float, default=300.0, help="seconds of game time a pad script plays")
     a = ap.parse_args()
     out = Path(a.out).resolve()
@@ -252,8 +253,12 @@ def main() -> int:
         sampler_stop = threading.Event()
 
         def sample() -> None:
+            k = 0
             while not sampler_stop.wait(20):
                 rss.append((round(time.time() - t_end + a.minutes * 60), rss_mb(game_pid())))
+                k += 1
+                if a.shots and k % 2 == 0:  # a screenshot every 40 s for the contact sheet (soak_shots.sh montage)
+                    subprocess.run([str(ROOT / "gta/harness/gta.sh"), "shot", str(out / f"shot_{seed}_{k // 2:02d}.png")], capture_output=True)
 
         sth = threading.Thread(target=sample, daemon=True)
         sth.start()
