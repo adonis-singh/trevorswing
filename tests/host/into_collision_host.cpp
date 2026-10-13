@@ -37,6 +37,8 @@ int main(int argc, char** argv) {
         PadScript s;
         s.verbose = verbose, s.frames = c.intoCollision ? 420 : 200, s.collisionFinder = c.finder;
         s.spans = {{60, 4, Pad::X}};
+        std::vector<int> phase(1000, -2);  // BotStateWallFlop's phase (+0x78) of the ped by frame; -1 not in it
+        s.bots = [&](int f, const HostEnemies& e) { phase[size_t(f)] = e.wallFlopPhase(7); };
         const PadRun r = RunPad(argv, w, s);
         Show(c.what, r);
         const std::string name = c.what;
@@ -72,6 +74,8 @@ int main(int argc, char** argv) {
         // 0.493 / 0.531 against the state's reach 0.485; 10 updates on 0.471 / 0.504). The hit's frame + 6 is the state's first Update; its clip is at the impact event
         // (0.35 s) and reaches the wall time 0.567 s 13 frames later, with the host's one frame of join: the bot is at its reach at the 21st frame after the hit, within 0.06 m,
         // and 18 frames later (the take: +10 updates) 0.35 .. 0.6 m from the wall, by the clip's own pull-back (it goes out again later, as the takes' long entries do: 0.5 -> 0.9).
+        Check(phase[size_t(hit + 10)] == 0 && phase[size_t(hit + 40)] == 1 && phase[size_t(hit + 2)] == -1, name + ": the state is in its phase 0 (carried) 10 frames after the hit and in its phase 1 (on the wall) 40 frames after it (phases "
+                  + std::to_string(phase[size_t(hit + 10)]) + ", " + std::to_string(phase[size_t(hit + 40)]) + ")");
         const auto away = [&](int k) { return face - p.placedAt.upper_bound(hit + k)->second.r[3].z; };
         Check(std::fabs(away(21) - reach) < 0.06f && away(39) > 0.35f && away(39) < 0.6f, name + ": at the wall point's reach 21 frames after the hit (" + std::to_string(away(21)).substr(0, 5) + " against " + std::to_string(reach).substr(0, 5) + "), " + std::to_string(away(39)).substr(0, 5) + " m from the wall 18 frames on");
         Check(heroMax > 0.5f && heroMax < p.m.r[3].z, name + ": the hero follows and stays on his side of the ped");
