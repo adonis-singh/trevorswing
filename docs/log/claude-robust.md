@@ -13,7 +13,7 @@ Item 4 of the final Phase 1 scope: when the mod meets something it cannot handle
 | a fuller recovery: peds MSM2 drove, bots, gunmen, time scale, rumble | `Host::recover`, `GtaWorld::releaseAll`, `HostEnemies::forget` |
 | escalating pause after repeated failures (3, 10, 30, 60 s within two minutes) | `msm2host/handback.h` `RecoverPause` |
 | the recovery failing too: `emergencyHandBack` (control, thaw, cameras, time scale 1; the mod stays off until the game restarts) | `main.cpp` |
-| ctl `inject <throw\|logic\|unknown\|abort\|assert\|segv\|ud2\|divzero\|recover>`: the next tick fails that way | `main.cpp` `injectNow` |
+| ctl `inject <throw\|logic\|unknown\|abort\|assert\|segv\|ud2\|recover>`: the next tick fails that way | `main.cpp` `injectNow` |
 | `gta/harness/handback_check.py`, `handback_peds_check.py`, `soak.py` | harness |
 | the web log has a `textured` column | `main.cpp`, `WebDrawer::texturedPolys` |
 
@@ -98,3 +98,28 @@ Events the player-like thread made in the runs: about 40 deaths (Wasted and the 
 - `__builtin_longjmp` out of a fault under Wine is proven for the injected null write and `ud2`, not for every fault kind (a fault inside a frame that holds an AVX spill, or inside an SEH-aware CRT call, was not tried).
 - The soak's random pad has not met the phone hand-back plus a held clip that fails to start often enough to say the fix removes every cause: it removes the loop, not the reason GTA did not play the clip after the phone.
 - The textured-poly limit itself (500) is the measured one from round thirteen; the sum with the sense's drops is capped by the same number but was not measured live with both on screen.
+
+## Lead review (claude, 2026-10-13 night)
+
+- Stacked on main d5722e3a5 in data/worktrees/claude-phase1 (16 commits, no conflict); the tree and the plugin build. [run] webdraw_host, enemy_host,
+  handback_host, webshooter_host, hit_audio_host, takedown_press_host, jump_to_air_host, airmelee_host, into_collision_host, combat_camera_host,
+  threat tests: all pass.
+- Lead mutants [run]: `GiveUp` at seven failures: handback_host FAILS (caught). The drawer's `texturedLeft.take(frame, texturedNow)` removed (the
+  shells no longer take from the frame's budget): webdraw_host PASSES. The drops' `break` at an empty budget removed in threats.cpp: webdraw_host
+  and the threat tests PASS. So the offline tests cover `CapTextured` and `FrameBudget` as functions, not the two places that draw (both call
+  natives): the sharing itself is checked live only, below.
+- For that the web log got the frame's total (kind -9 rows, column textured_frame = texturedBudget().used) and threat_check.py `--web N` (RB taps
+  that web a gunman up while the others warn). Live [guard1-20261013-193852, 3 gunmen at 8 m, 4 RB taps, 14 s]: 800 frames with textured
+  drawing; the frame's total at most 493 (cap 500); the shells at most 397; on 429 frames the shells and the spider sense drew together, the
+  sense's part at most 260 there, 136 alone. No crash, no fatal. Order in a frame [read]: host.cpp draws the webs before threats_.apply, so one
+  shell (397) keeps every triangle and the sense's drops are the ones thinned.
+- The injected failures live [handback1-*, handback_check.py on the stacked build, `play 1`]: throw, logic, unknown, abort, assert, segv, ud2
+  each: the event, Trevor with control, the mod off, health unchanged (422), and the mod back after its pause. `recover` (the recovery itself
+  fails): the mod off for the session, Trevor with control, health 422 -> 200 (GTA's own pool). The script called that a FAIL and counted
+  `divzero` (which never faulted) as one too: `divzero` is removed from the plugin and the script, and `recover` now expects what the design
+  says. handback_peds_check.py was not rerun by the lead.
+- Read, not tested: the fault path (a vectored handler that moves the thread to a __builtin_longjmp back into `guarded`) runs no destructor of
+  the failed frames; a lock held there (the Wwise mixer's) stays held. Only in play mode, and only where the game would otherwise end.
+- Open, the worker's own list: memory grew 0.4 to 1.7 GB a run and was not told apart from GTA's streaming; a fault on the mixer thread, a
+  stack overflow, heap corruption and a hang still end the game; why GTA does not play the held clip after the phone is unknown (it is no
+  longer a failure).

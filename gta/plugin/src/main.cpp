@@ -1042,7 +1042,7 @@ void handle(long id, const std::vector<std::string>& a) {
         Ped target = a.size() > 3 ? n(a, 3) : p;
         reply(id, "ok", fmt("playing=%d", ENTITY::IS_ENTITY_PLAYING_ANIM(target, a.at(1).c_str(), a.at(2).c_str(), 3)));
     } else if (c == "inject") {
-        // inject <throw|logic|unknown|abort|assert|segv|ud2|divzero|recover>: the next tick fails that way before the host runs (crash safety test; live play and `play 1` hand back)
+        // inject <throw|logic|unknown|abort|assert|segv|ud2|recover>: the next tick fails that way before the host runs (crash safety test; live play and `play 1` hand back)
         g_faultKind = a.at(1);
         reply(id, "ok", "inject=" + g_faultKind);
     } else if (c == "play") {
@@ -1814,10 +1814,6 @@ void injectNow() {
     if (kind == "assert") assert(kind.empty() && "injected assert");
     if (kind == "segv") *g_nullPtr = 1;
     if (kind == "ud2") __builtin_trap();
-    if (kind == "divzero") {
-        volatile int zero = 0;
-        g_nullPtr = reinterpret_cast<volatile int*>(static_cast<intptr_t>(1 / zero));
-    }
     if (kind == "recover") g_failRecover = true, throw std::runtime_error("injected exception, and its recovery fails");
 }
 

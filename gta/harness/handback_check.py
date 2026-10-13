@@ -11,7 +11,8 @@ import time
 
 import gtactl as g
 
-KINDS = ["throw", "logic", "unknown", "abort", "assert", "segv", "ud2", "divzero", "recover"]
+# "recover" last: its recovery fails by design, and the mod is then off until the game restarts.
+KINDS = ["throw", "logic", "unknown", "abort", "assert", "segv", "ud2", "recover"]
 
 
 def fatals(since: int) -> list[str]:
@@ -41,19 +42,21 @@ def main() -> int:
         ev = fatals(since)
         after = g.parse(g.send("state"))
         sw = swing()
-        ok = len(ev) >= 1 and after.get("control") == "1" and sw.get("active") == "0" and after.get("health") == before.get("health") and after.get("ragdoll") == "0"
+        # (a failed recovery leaves the mod off: Trevor's health is then GTA's own pool, at most 200)
+        health_ok = after.get("health") == before.get("health") or (kind == "recover" and int(after.get("health", "0")) == min(int(before.get("health", "0")), 200))
+        ok = len(ev) >= 1 and after.get("control") == "1" and sw.get("active") == "0" and health_ok and after.get("ragdoll") == "0"
         # the mod takes over again after its pause (3 s for the first, longer for repeats within two minutes)
         back = False
-        for _ in range(80):
+        for _ in range(8 if kind == "recover" else 80):
             time.sleep(1.0)
             if swing().get("active") == "1":
                 back = True
                 break
         print(f"{kind:8s} hosted_before={hosted} events={len(ev)} control={after.get('control')} active_after={sw.get('active')} health {before.get('health')}->{after.get('health')} "
-              f"back={back} {'OK' if ok and back else 'FAIL'}")
+              f"back={back} {'OK' if ok and back == (kind != 'recover') else 'FAIL'}")
         for e in ev[:2]:
             print("    ", e[:230])
-        bad += not (ok and back)
+        bad += not (ok and back == (kind != "recover"))
         print("     ping:", g.send("ping")[:40])
     return 1 if bad else 0
 
