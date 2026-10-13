@@ -11,7 +11,8 @@
 //     the pose's web end sweeps through the throw clip). The pose's web end is NOT followed: it wanders through the spin clip (the hero turns 47 degrees a loop on his
 //     root, the arm swings the rest) and a target on it jitters and hangs on one side (the user's notes on the clip, 2026-10-13). In the spin phase (3) the bearing advances one
 //     turn per loop of the spin clip, by the clip's own phase (so the speed gains with the loops as MSM2's spin rate does); in the throw phase (4) it goes on to the
-//     release at the throw clip's time to +0x348, ending where the tangent of the circle is the throw's heading: the target leaves along the aim, from the hero's side;
+//     release at the throw clip's time to +0x348, ending where the tangent of the circle is the heading from the release place to the aim point (throwaim.h; the heading depends
+//     on the place, which depends on the heading: releaseHeading iterates), so the target leaves toward what the player looks at, from the hero's side;
 //   - Thrown: the state's release (the throw clip's time past +0x348): HostWebWhip lets it go.
 // The world moves a vehicle to that place by velocity (World::carryMove), so what it meets on the way is hit by the world's physics; `turn` is the place's angular
 // speed about the hero, which the world gives the vehicle as its own spin (it keeps the same side to him). MSM2 space; no state beyond the stage.
@@ -19,6 +20,7 @@
 #include <cmath>
 
 #include "msm2/math.h"
+#include "throwaim.h"
 #include "traversal.h"
 
 namespace msm2host {
@@ -50,6 +52,8 @@ struct WhipCarry {
     float prevClip = 0.0f;                 // layer 0's clip phase last frame
     bool throwing = false;                 // the throw phase's plan is made
     float remaining = 0.0f, goalPrev = 0.0f;  // the angle still to go to the release (in the sense of the circle), and the goal bearing last frame
+    int aimIterations = 0;                 // releaseHeading's iterations and the angle (rad) the last one still changed the heading by, for the log
+    float aimResidual = 0.0f;
 
     struct In {
         float dt = 0.0f;
@@ -60,6 +64,8 @@ struct WhipCarry {
         float clipPhase = 0.0f;        // layer 0's clip time / its duration
         float releaseIn = -1.0f;       // phase 4: seconds of play until the clip reaches the release (+0x348), < 0 unknown
         Vec3 aim{};                    // the throw's heading (horizontal, unit; zero: the hero's facing)
+        Vec3 aimPoint{};               // the throw's aim point (throwaim.h); with hasAimPoint the release heading is from the circle's release place to it, else `aim`
+        bool hasAimPoint = false;
     };
 
     // The web is on the target (the state's request).
@@ -90,6 +96,34 @@ struct WhipCarry {
 
     // The bearing at which the circle's tangent, in its sense, is `aim`: a target let go there flies along it.
     static float releaseBearing(const Vec3& aim) { return std::atan2(-kSense * aim.z, kSense * aim.x); }
+    // OURS: the horizontal heading (unit) a target let go on the circle about `o` (radius `radius`) at the bearing whose tangent is that heading has toward the aim point.
+    // The heading is from the release place to the point; the place is where the heading's tangent is: iterated from the heading seen from the hero (the circle is
+    // small against the distance, so each pass shrinks the change by about radius / distance); stops when a pass changes it by less than 1e-5 rad or after 16.
+    static Vec3 releaseHeading(const Vec3& o, float radius, const Vec3& point, int* iterations = nullptr, float* residual = nullptr) {
+        const auto toward = [&](const Vec3& from) {
+            const float dx = point.x - from.x, dz = point.z - from.z, l = std::sqrt(dx * dx + dz * dz);
+            return l > 1e-3f ? Vec3{dx / l, 0.0f, dz / l} : Vec3{0.0f, 0.0f, 0.0f};
+        };
+        Vec3 h = toward(o);
+        float change = 0.0f;
+        int n = 0;
+        if (h.x != 0.0f || h.z != 0.0f) {
+            for (; n < 16; ++n) {
+                const float a = releaseBearing(h);
+                const Vec3 next = toward({o.x + radius * std::sin(a), o.y, o.z + radius * std::cos(a)});
+                if (next.x == 0.0f && next.z == 0.0f) break;
+                change = std::acos(std::fmin(std::fmax(next.x * h.x + next.z * h.z, -1.0f), 1.0f));
+                h = next;
+                if (change < 1e-5f) {
+                    ++n;
+                    break;
+                }
+            }
+        }
+        if (iterations) *iterations = n;
+        if (residual) *residual = change;
+        return h;
+    }
     static float wrapPi(float a) { return a - kTwoPi * std::floor((a + 3.14159265f) / kTwoPi); }
     static float wrap2Pi(float a) { return a - kTwoPi * std::floor(a / kTwoPi); }
 
@@ -133,7 +167,12 @@ struct WhipCarry {
                     adv = kTwoPi * dp;
                 }
             } else if (in.phase >= 4) {
-                const float goal = releaseBearing(aim);
+                Vec3 rel = aim;
+                if (in.hasAimPoint) {
+                    const Vec3 h = releaseHeading(o, radius, in.aimPoint, &aimIterations, &aimResidual);
+                    if (h.x != 0.0f || h.z != 0.0f) rel = h;
+                }
+                const float goal = releaseBearing(rel);
                 if (!throwing) {  // the plan: the turns to make so the mean speed goes on as it was
                     throwing = true;
                     const float w = omega > 0.5f ? omega : kTwoPi;
@@ -170,11 +209,9 @@ struct WhipCarry {
         return m;
     }
 
-    // A vehicle's velocity at the release: along the horizontal direction `dir` (unit), kThrowPitch above it, kThrowSpeed times the kinetic multiplier.
-    static Vec3 throwVelocity(const Vec3& dir, float kinetic) {
-        const float s = kThrowSpeed * kinetic, c = std::cos(kThrowPitch);
-        return {dir.x * s * c, s * std::sin(kThrowPitch), dir.z * s * c};
-    }
+    // A vehicle's velocity at the release: along the horizontal direction `dir` (unit), `pitch` above it (throwaim.h's for the aim point; kThrowPitch without one),
+    // kThrowSpeed times the kinetic multiplier.
+    static Vec3 throwVelocity(const Vec3& dir, float kinetic, float pitch = kThrowPitch) { return throwaim::velocity(dir, pitch, kThrowSpeed * kinetic); }
 };
 
 }  // namespace msm2host

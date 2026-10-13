@@ -20,6 +20,7 @@
 #include "msm2/sound_event.h"
 #include "msm2/status_config.h"
 #include "msm2/wam_graph.h"
+#include "throwaim.h"
 #include "wallstuck.h"
 #include "wam.h"
 
@@ -2251,9 +2252,9 @@ static Mat4 CarriedWorld(const Mat4& hold, const Vec3& pelvis) {
     return m;
 }
 
-void HostEnemies::carryThrow(int ped, const Vec3& dir) {
+Vec3 HostEnemies::carryThrow(int ped, const Vec3& dir, float aimDist, float aimRise) {
     const auto it = bots_.find(ped);
-    if (it == bots_.end() || it->second->phase != Bot::Phase::Carried) return;
+    if (it == bots_.end() || it->second->phase != Bot::Phase::Carried) return {};
     Bot& b = *it->second;
     b.vel = {};
     const msm2::wam::GraphNode* node = attachedToWeb();
@@ -2262,8 +2263,15 @@ void HostEnemies::carryThrow(int ped, const Vec3& dir) {
     // clip with that launch: "almost perfect but can we throw them with a bit more power?"
     constexpr float kWebThrowPower = 1.5f;
     b.vel = b.vel * kWebThrowPower;
+    // OURS (throwaim.h): the speed stays, the pitch is the one that reaches the player's aim point.
+    if (aimDist > 0.0f) {
+        const float speed = std::sqrt(b.vel.x * b.vel.x + b.vel.y * b.vel.y + b.vel.z * b.vel.z);
+        const float l = std::sqrt(dir.x * dir.x + dir.z * dir.z);
+        if (speed > 1e-3f && l > 1e-4f) b.vel = throwaim::velocity({dir.x / l, 0.0f, dir.z / l}, throwaim::pitch(speed, aimDist, aimRise), speed);
+    }
     b.phase = Bot::Phase::Ragdoll;
     world_->hitPed({ped, 100.0f, 0, 0.0f});
+    return b.vel;
 }
 
 void HostEnemies::carryAbort(int ped) {

@@ -1,0 +1,76 @@
+// Where the web throw sends its thing (webwhip.h): OURS, MSM2 has no original (its whip throws the weapon at the ped it came from; a person or a vehicle on the web is ours).
+// The user, playing with a pad (2026-10-14): "the target doesn't get thrown where I am looking". The rule:
+//   1. The aim point: the first thing the ray from the camera through the screen's centre hits beyond the hero (World::ray: the map and the vehicle boxes; a ped is not in it),
+//      when that is at least kMinDistance from him horizontally; otherwise the point kDefaultDistance ahead along the camera's heading at the height of his chest.
+//      Recomputed each frame from the state's yank on; the release uses the frame's.
+//      kMinDistance: the street under the camera is what the centre ray meets in the usual view (the camera looks down about 16 degrees: the ground 9 m ahead of the camera, 5 m ahead
+//      of him); a throw at that point would be a lob at his feet. 15 m is what a person's launch (30 m/s) flies in a second before the ground, a bit under the hero's lateral reach
+//      to a thing he looks at. kDefaultDistance 40 m: flat and far, the throw that was.
+//   2. The launch: from the thing's place at the release to the aim point, horizontally; the pitch solved for the launch speed and gravity so that it arrives at the aim point
+//      (the flatter of the two ballistic solutions; out of reach: the pitch of the longest throw).
+#pragma once
+#include <algorithm>
+#include <cmath>
+
+#include "traversal.h"
+
+namespace msm2host::throwaim {
+
+constexpr float kMinDistance = 15.0f, kDefaultDistance = 40.0f, kChestHeight = 1.3f, kRayLength = 250.0f;
+constexpr float kGravity = 9.8f;  // GTA's and MSM2's (the fly back's gravity 9.8, docs/log/claude-yankport.md)
+
+struct Point {
+    Vec3 at{};
+    bool hit = false;  // the ray's, not the default
+};
+
+inline Vec3 flat(const Vec3& v) {
+    const float l = std::sqrt(v.x * v.x + v.z * v.z);
+    return l > 1e-5f ? Vec3{v.x / l, 0.0f, v.z / l} : Vec3{0.0f, 0.0f, 1.0f};
+}
+
+// `camera`: the shown camera's matrix (rows X, Y, Z = forward, translation); `hero`: his feet; `skip`: an entity the ray goes through (the vehicle on his web).
+inline Point point(World& world, const Mat4& camera, const Vec3& hero, int skip) {
+    const Vec3 c{camera.r[3].x, camera.r[3].y, camera.r[3].z};
+    Vec3 f{camera.r[2].x, camera.r[2].y, camera.r[2].z};
+    const float fl = std::sqrt(f.x * f.x + f.y * f.y + f.z * f.z);
+    f = fl > 1e-5f ? Vec3{f.x / fl, f.y / fl, f.z / fl} : Vec3{0.0f, 0.0f, 1.0f};
+    const Vec3 ahead = flat(f);
+    Point p;
+    p.at = {hero.x + ahead.x * kDefaultDistance, hero.y + kChestHeight, hero.z + ahead.z * kDefaultDistance};
+    // Beyond the hero: from where the ray passes his chest's plane, not from the camera behind him.
+    const float t0 = std::fmax((hero.x - c.x) * f.x + (hero.y + kChestHeight - c.y) * f.y + (hero.z - c.z) * f.z, 0.0f);
+    Vec3 from{c.x + f.x * t0, c.y + f.y * t0, c.z + f.z * t0};
+    const Vec3 to{c.x + f.x * kRayLength, c.y + f.y * kRayLength, c.z + f.z * kRayLength};
+    for (int i = 0; i < 4; ++i) {
+        RayHit h{};
+        if (!world.ray(from, to, h)) break;
+        if (skip && h.entity == skip) {  // the thing he carries: look through it
+            from = {h.pos.x + f.x * 0.3f, h.pos.y + f.y * 0.3f, h.pos.z + f.z * 0.3f};
+            continue;
+        }
+        if (std::hypot(h.pos.x - hero.x, h.pos.z - hero.z) >= kMinDistance) p.at = h.pos, p.hit = true;
+        break;
+    }
+    return p;
+}
+
+// The upward angle (rad) at which a launch of `speed` m/s from a point reaches the point `dist` metres away horizontally and `rise` metres higher: the flatter of the two
+// solutions of the ballistic arc. Out of reach: the angle of the longest throw to that height (`reached` false).
+inline float pitch(float speed, float dist, float rise, bool* reached = nullptr) {
+    const float v2 = speed * speed, g = kGravity;
+    const float disc = v2 * v2 - g * (g * dist * dist + 2.0f * rise * v2);
+    const bool ok = disc >= 0.0f && dist > 1e-3f;
+    if (reached) *reached = ok;
+    float a;
+    if (ok) a = std::atan2(v2 - std::sqrt(disc), g * dist);
+    else a = std::atan2(speed, std::sqrt(std::fmax(v2 - 2.0f * g * rise, 0.0f)));
+    return std::fmin(std::fmax(a, -1.0f), 1.3f);
+}
+
+inline Vec3 velocity(const Vec3& heading, float pitchRad, float speed) {
+    const float c = std::cos(pitchRad);
+    return {heading.x * speed * c, speed * std::sin(pitchRad), heading.z * speed * c};
+}
+
+}  // namespace msm2host::throwaim

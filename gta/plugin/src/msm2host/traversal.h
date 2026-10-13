@@ -259,12 +259,13 @@ struct MeleeGuests {
     // hero's clip class, on its own graph (the node's MatchSourceAnim); carryClass: the hero's clip class changed; carryPlace every frame: `hold`, where the web holds
     // it (the position its pelvis is put at, as the clip pair has it; the forward toward the hero), and the hero's clip phase (0 .. 1), which its class of the same
     // clip follows. carryThrow:
-    // the throw's release, the node's OnThrowAway: flung along `dir` (horizontal, unit) as the react graph's fly back of that plug says, the move's final blow.
+    // the throw's release, the node's OnThrowAway: flung along `dir` (horizontal, unit) as the react graph's fly back of that plug says, the move's final blow. OURS: with
+    // aimDist > 0 the launch is pitched (the speed kept) to reach the point aimDist metres away horizontally and aimRise metres higher (throwaim.h); returns the launch velocity.
     // carryAbort: the state ended without its throw (the node's OnAbort): GTA takes the ped back.
     virtual void carryBegin(int /*ped*/, uint32_t /*cls*/) {}
     virtual void carryClass(int /*ped*/, uint32_t /*cls*/) {}
     virtual void carryPlace(int /*ped*/, const Mat4& /*hold*/, float /*phase*/) {}
-    virtual void carryThrow(int /*ped*/, const Vec3& /*dir*/) {}
+    virtual Vec3 carryThrow(int /*ped*/, const Vec3& /*dir*/, float /*aimDist*/, float /*aimRise*/) { return {}; }
     virtual void carryAbort(int /*ped*/) {}
     // The BotStateKnockUpCommunicator of the ped's bot (msm2/bot_knockup_comm.h), the hero's side: knockUpHero is one of its three setters (Arrival:
     // 0x848f50 with the time the hero still needs, HeroStateJumpToAirTarget's message; Reached: 0x848f20, HeroStateMeleeAir's processor OnEnter; both
