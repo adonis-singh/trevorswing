@@ -119,6 +119,7 @@ int main(int argc, char** argv) {
         std::map<uint32_t, std::vector<std::pair<int, std::string>>> seen;
         const Vec3 eye{0.0f, 2.5f, -4.0f};
         std::map<uint32_t, int> balls, trails, bursts;
+        std::map<uint32_t, std::vector<float>> ballLength;
         std::map<uint32_t, uint32_t> ballTris, bigBurst;
         size_t at = 0;
         for (int frame = 0; frame < 600; ++frame) {
@@ -126,7 +127,7 @@ int main(int argc, char** argv) {
             while (at < r.shotLog.size() && r.shotLog[at].first == frame) now.push_back(r.shotLog[at++].second);
             fx.frame(now, 1.0f / 60.0f, eye);
             for (const WebShotRow& row : fx.rows()) {
-                if (row.kind == kBallKind) ++balls[row.id], ballTris[row.id] = std::max(ballTris[row.id], row.tris);
+                if (row.kind == kBallKind) ++balls[row.id], ballTris[row.id] = std::max(ballTris[row.id], row.tris), ballLength[row.id].push_back(row.size);
                 if (row.kind == kTrailKind) ++trails[row.id];
                 if (row.kind == kBurstKind) ++bursts[row.id], bigBurst[row.id] = std::max(bigBurst[row.id], row.tris);
             }
@@ -140,6 +141,10 @@ int main(int argc, char** argv) {
             Check(trails[id] >= 8 + 17, "shot " + std::to_string(id) + ": the trail is drawn from the hand to the hit (not on the creation frame, where the ball sits at the hand) and for 0.3 s after it (" + std::to_string(trails[id]) + " frames)");
             Check(bursts[id] >= 17, "shot " + std::to_string(id) + ": a burst follows the hit (" + std::to_string(bursts[id]) + " frames)");
         }
+        for (const auto& [id, len] : ballLength)
+            Check(len.size() == 8 && std::fabs(len[0] - 0.25f * kBallLength) < 0.01f && std::fabs(len[1] - kBallLength) < 0.01f && std::fabs(len[7] - kBallLength) < 0.01f,
+                  "shot " + std::to_string(id) + ": the ball is a small round ball at the hand on its first frame (" + std::to_string(len[0]) + " m) and the whole 0.42 m capsule from the next on");
+        Check(bigBurst[std::next(by.begin(), 1)->first] < 12, "the second hit's burst is the small one (" + std::to_string(bigBurst[std::next(by.begin(), 1)->first]) + " triangles)");
         const auto it = by.begin();
         Check(bigBurst[it->first] < 12 && bigBurst[std::next(it, 2)->first] > 40, "the burst of the third hit is the big one with the mist (" + std::to_string(bigBurst[it->first]) + " triangles at the first hit, " +
               std::to_string(bigBurst[std::next(it, 2)->first]) + " at the third)");
