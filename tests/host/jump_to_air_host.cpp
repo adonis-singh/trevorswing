@@ -438,7 +438,7 @@ int main(int argc, char** argv) {
                     }
                 std::printf("        heights from each air hit to the next against the take's (rows 65 / 91 / 119): the ped's largest difference %.3f m (%.3f with one frame either way), "
                             "the hero's %.3f m (%.3f)\n", worstPed, worstPedShift, worstHero, worstHeroShift);
-                Check(worstPed < 0.25f && worstHero < 0.25f, name + ": through the three air hits the ped and the hero stay within 0.25 m of the take's heights (today's host: 0.74 and 0.87 m)");
+                Check(worstPed < 0.25f && worstHero < 0.25f, name + ": through the three air hits the ped and the hero stay within 0.25 m of the take's heights (the host before round ten: 0.56 and 0.70 m)");
                 // The hero's height above the ped at each hit, and its largest through the combo.
                 float maxOffset = -1e9f, takeMaxOffset = -1e9f;
                 for (int row = 65; row < kTakeRows; ++row) takeMaxOffset = std::max(takeMaxOffset, kTakeHero[row] - kTakeBot[row]);
@@ -451,12 +451,12 @@ int main(int argc, char** argv) {
                 std::printf("        the hero above the ped: at the hits within %.3f m of the take's (+0.173, -0.154, +0.478 m); at most %.3f m through the combo (the take's rows 65 .. 131: %.3f m)\n",
                             offsetErr, maxOffset, takeMaxOffset);
                 Check(offsetErr < 0.15f, name + ": at each air hit the hero is as far above the ped as the take's hero is (within 0.15 m)");
-                Check(maxOffset < takeMaxOffset + 0.03f, name + ": the hero is never more above the ped than the take's (today's host: 0.20 m more)");
+                Check(maxOffset < takeMaxOffset + 0.03f, name + ": the hero is never more above the ped than the take's (the host before round ten: 0.18 m more)");
                 // After the last hit he does not climb: the take's hero stays within 0.01 m of his height at the hit.
                 float climb = 0.0f;
                 for (int f = hf[3]; f < exit; ++f) climb = std::max(climb, heroFeet(f) - heroFeet(hf[3]));
                 std::printf("        after the last hit he climbs at most %.3f m (the take: 0.010 m)\n", climb);
-                Check(climb < 0.05f, name + ": after the last air hit the hero does not climb (today's host: 0.19 m)");
+                Check(climb < 0.05f, name + ": after the last air hit the hero does not climb (the host before round ten: 0.19 m)");
                 // The state's end: 33 frames after the last hit in dev/jumptoair-1 (the move's clip), then the fall.
                 std::printf("        HeroStateMeleeAir ends %d frames after the last hit (the take: 33), into the %s\n", exit - hf[3], r.frame[size_t(exit)].state.c_str());
                 Check(exit - hf[3] >= 32 && exit - hf[3] <= 34 && r.frame[size_t(exit)].state == "fall", name + ": the air state ends 33 frames after the last hit, into the fall");
@@ -468,7 +468,7 @@ int main(int argc, char** argv) {
                             "%.3f m)\n", worstFallErr, r.frame[size_t(exit)].pos.y - r.frame[size_t(exit + 10)].pos.y, kTakeFall[0] - kTakeFall[10],
                             r.frame[size_t(exit)].pos.y - r.frame[size_t(exit + 29)].pos.y, kTakeFall[0] - kTakeFall[29], r.frame[size_t(exit)].pos.y - r.frame[size_t(exit + 39)].pos.y,
                             kTakeFall[0] - kTakeFall[39]);
-                Check(worstFallErr < 0.06f, name + ": the fall eases in over the end phase as the take's: its drop within 0.06 m of the take's for 50 frames (today's host: 3.7 m)");
+                Check(worstFallErr < 0.06f, name + ": the fall eases in over the end phase as the take's: its drop within 0.06 m of the take's for 50 frames (the host before round ten: 3.3 m)");
             }
         }
     }
