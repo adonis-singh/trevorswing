@@ -14,6 +14,10 @@ python3 gta/harness/gtalock.py lock play
 trap 'python3 "$ROOT/gta/harness/gtalock.py" unlock' EXIT
 eval "$(python3 gta/harness/gtalock.py paths)"
 python3 -c 'import sys; sys.path.insert(0, "gta/harness"); import boot; boot.install()'
+# GTA pauses when its window loses focus (settings.xml PauseOnFocusLoss 1, its default): on a desktop with workspaces the game then
+# stands still whenever the player looks at another one. Off for play; the harness's headless display never loses focus.
+SETTINGS="$GTA_PREFIX/drive_c/users/steamuser/Documents/Rockstar Games/GTAV Enhanced/settings.xml"
+[ -f "$SETTINGS" ] && sed -i 's|<PauseOnFocusLoss value="1" />|<PauseOnFocusLoss value="0" />|' "$SETTINGS"
 mkdir -p "$GTA_CTL"
 : > "$GTA_CTL/in.txt"
 : > "$GTA_CTL/out.txt"
