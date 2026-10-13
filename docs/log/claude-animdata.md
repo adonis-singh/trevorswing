@@ -947,7 +947,7 @@ Not run: the mingw build; the whole ctest; the `animgraph` test-set replay of ro
 
 Stacked in data/worktrees/claude-phase1 on main 7bf3b82b0 with claude-combatfix round one; one build.
 - Graph files regenerated and installed in data/anim/graph before the merge (peter 19280 events, miles 24588, hunter 3120 events; the
-  worker's log expected 3114 for the hunter: the six more are the death animation's classes baked since). Format TSAG0006 unchanged.
+  worker's log expected 3114 for the hunter; main has moved since its count and I did not trace the six). Format TSAG0006 unchanged.
 - [run] 20 exact-name tests on the installed files, all pass: swingkick_motion_oracle, state_dodge_manager_oracle, airmelee_host,
   combat_events_host, wallrun_root_host, beam_host and the neighbours (enemy_host, kick_host, webshooter_host, webthrow_host, ...).
 - Lead mutants, in the port's code: `DodgeManagerRecovery` clears no bit of +0x1d98: state_dodge_manager_oracle fails; its time test `>`
