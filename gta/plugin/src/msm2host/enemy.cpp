@@ -349,11 +349,16 @@ void HostEnemies::startReaction(Bot& b, const msm2::wam::GraphNode& node, const 
         b.phase = Bot::Phase::KnockUp;
     } else if (node.cls == msm2::wam::Crc32Name("BotReactFlyBackNodeDef") ||
                node.cls == msm2::wam::Crc32Name("BotReactFlyBackOverRailingNodeDef")) {
-        // A final blow: GTA's ragdoll flies the ped, launched with the playing guest clip's motion over its next
-        // 0.1 s (the fly back's flight driver, FlightDriverAlreadyPlaying) on the guest anchor.
+        // A final blow: GTA's ragdoll flies the ped, launched as the node's ModifyDirectionData says (flyBackVelocity, as a throw's fly back: away from the
+        // hero); for a node with another kind of data, with the playing guest clip's motion over its next 0.1 s (the fly back's flight driver,
+        // FlightDriverAlreadyPlaying) on the guest anchor.
+        Vec3 away = Pos(b.world) - Pos(hero.world);
+        const float l = std::sqrt(away.x * away.x + away.z * away.z);
+        away = l > 1e-4f ? Vec3{away.x / l, 0.0f, away.z / l} : Vec3{b.world.r[2].x, 0.0f, b.world.r[2].z};
         const ag::Instance* in = b.graph.current();
-        const float t0 = in->Time(), t1 = std::fmin(t0 + 0.1f, in->duration);
-        if (t1 > t0) {
+        const float t0 = in ? in->Time() : 0.0f, t1 = in ? std::fmin(t0 + 0.1f, in->duration) : 0.0f;
+        if (flyBackVelocity(node, away, &b.vel)) {
+        } else if (t1 > t0) {
             const Vec3 p0 = Pos(Upright(msm2::Mul(msm2::InverseRigid(b.graph.sync(*in, t0)), b.anchor)));
             const Vec3 p1 = Pos(Upright(msm2::Mul(msm2::InverseRigid(b.graph.sync(*in, t1)), b.anchor)));
             b.vel = (p1 - p0) * (1.0f / (t1 - t0));
@@ -714,12 +719,17 @@ const msm2::wam::GraphNode* HostEnemies::flyBackOf(uint64_t plug) const {
 
 // A fly back node's launch along dir (horizontal, unit): its ModifyDirectionData when that is a FlybackModifiedDirectionSpeedBased, OutgoingSpeed (+0x28) at
 // OutgoingPitch (+0x30, degrees). False for another kind of data (the bot's velocity is left).
-bool HostEnemies::flyBackLaunch(Bot& b, const msm2::wam::GraphNode& fly, const Vec3& dir) {
+bool HostEnemies::flyBackVelocity(const msm2::wam::GraphNode& fly, const Vec3& dir, Vec3* velocity) const {
     const uint8_t* mod = DefGet<const uint8_t*>(fly.def, 0xd0);
     const uint8_t* type = DefGet<const uint8_t*>(fly.def, 0xd8);
     if (!mod || !type || DefGet<uint32_t>(type, 8) != msm2::wam::Crc32Name("FlybackModifiedDirectionSpeedBased")) return false;
     const float speed = DefGet<float>(mod, 0x28), pitch = DefGet<float>(mod, 0x30) * 0.017453292f;
-    b.vel = dir * (speed * std::cos(pitch)) + Vec3{0.0f, speed * std::sin(pitch), 0.0f};
+    *velocity = dir * (speed * std::cos(pitch)) + Vec3{0.0f, speed * std::sin(pitch), 0.0f};
+    return true;
+}
+
+bool HostEnemies::flyBackLaunch(Bot& b, const msm2::wam::GraphNode& fly, const Vec3& dir) {
+    if (!flyBackVelocity(fly, dir, &b.vel)) return false;
     ++picks_[fly.cls];
     b.reactName = NodeName(fly);
     return true;

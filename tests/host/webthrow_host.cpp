@@ -52,6 +52,7 @@ struct FloorWorld final : World {
     Mat4 pedM{{{-1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, -1, 0}, {0, 0, 5, 1}}};  // facing the hero at the origin
     bool taken = false, released = false, ragdoll = false, dead = false;
     bool oneHit = true, doomed = false;  // the plugin's one-hit rule (GtaWorld::hitPed): a hit takes a driven ped's health
+    int lives = 1;                       // with the rule: the hit that takes it (a ped that survives lives - 1 hits)
     int hits = 0, frame = 0, releasedFrame = -1;
     std::vector<std::string> clips;
     Carryable vehicle{Carryable::Kind::Vehicle, 2.3f, 0.7f, {0.0f, 0.7f, 8.0f}};
@@ -93,7 +94,7 @@ struct FloorWorld final : World {
         out.clear();
         if (hasPed && !dead && !released) out.push_back({kPed, {pedM.r[3].x, pedM.r[3].y, pedM.r[3].z}, false, false});
     }
-    void hitPed(const PedHit&) override { ++hits, doomed = oneHit; }
+    void hitPed(const PedHit&) override { ++hits, doomed = oneHit && hits >= lives; }
     bool pedDoomed(int) override { return doomed; }
     void webImpact(int, const Vec3&) override {}
     void webbed(int, const Vec3&, float) override {}
@@ -178,6 +179,8 @@ struct Script {
     int frames = 600;
     float dt = kDt;    // the frame time
     int xFrames = 0;   // X down for xFrames frames from frame 60
+    int xTaps = 1;     // that often,
+    int xEvery = 24;   // one press every xEvery frames
 };
 
 struct Result {
@@ -231,7 +234,8 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             pad.buttons = Pad::Y;
             if (sc.rbAfter >= 0 && f >= 60 + sc.rbAfter) pad.buttons |= Pad::RB;
         }
-        if (f >= 60 && f < 60 + sc.xFrames) pad.buttons |= Pad::X;
+        for (int t = 0; t < sc.xTaps; ++t)
+            if (f >= 60 + t * sc.xEvery && f < 60 + t * sc.xEvery + sc.xFrames) pad.buttons |= Pad::X;
         world.frame = f;
         world.tick(sc.dt);
         Output out{};
@@ -447,6 +451,26 @@ int main(int argc, char** argv) {
         std::printf("\n");
         Check(!l.threw && up.released && up.ragdoll && !up.clips.empty() && up.releasedFrame - lbegan > 60,
               "X held, one hit: a synced reaction with a follow-up (the launcher's) plays on the killed ped");
+    }
+    {  // 2d. X four times, half a second apart, at a ped the fourth hit kills: the ground combo and its ender. The ender's synced reaction has a follow-up (its
+        // OnRelease leads to a fly back), so the start plays it on the killed ped (no generic death), and the fly back takes the ped at the clip's release event.
+        FloorWorld w;
+        w.hasPed = true;
+        w.pedM.r[3].z = 1.5f;
+        w.lives = 4;
+        Script sc{0, -1, 600};
+        sc.xFrames = 4, sc.xTaps = 4, sc.xEvery = 30;
+        const Result r = Run(argv, w, sc);
+        const float speed = std::sqrt(w.releaseVelocity.x * w.releaseVelocity.x + w.releaseVelocity.y * w.releaseVelocity.y + w.releaseVelocity.z * w.releaseVelocity.z);
+        std::printf("      X four times, the fourth kills: %s\n        hits %d, released in frame %d (ragdoll %d) with (%.2f %.2f %.2f) m/s = %.1f m/s; the ped showed", r.sequence().c_str(),
+                    w.hits, w.releasedFrame, int(w.ragdoll), w.releaseVelocity.x, w.releaseVelocity.y, w.releaseVelocity.z, speed);
+        for (const std::string& c : w.clips) std::printf(" %s", c.c_str());
+        std::printf("\n");
+        Check(!r.threw && w.hits == 4, "X x4: four hits, the ground combo to its ender");
+        Check(!w.clips.empty() && w.clips.back().rfind("react_combo_ender_ground", 0) == 0, "X x4: the killed ped plays the ender's synced reaction (it has a follow-up)");
+        Check(w.released && w.ragdoll, "X x4: the fly back takes the ped as a ragdoll");
+        // NOT checked: the launch. The ender's fly back node has no ModifyDirectionData, so the host launches with the guest clip's motion over 0.1 s on its
+        // anchor, which gives 52 m/s here, partly toward the hero (docs/log/claude-yankport.md round fifteen: open).
     }
     {  // 2b. Y held at an armed ped (with or without RB): the whip, with its yank phase.
         FloorWorld w;

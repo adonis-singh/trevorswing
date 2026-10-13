@@ -142,6 +142,7 @@ private:
     const msm2::wam::GraphNode* throwFlyBack(uint32_t guestClass) const;
     const msm2::wam::GraphNode* attachedToWeb() const;
     const msm2::wam::GraphNode* flyBackOf(uint64_t plug) const;
+    bool flyBackVelocity(const msm2::wam::GraphNode& fly, const Vec3& dir, Vec3* velocity) const;
     bool flyBackLaunch(Bot& b, const msm2::wam::GraphNode& fly, const Vec3& dir);
     EnemyAnim anim_;
     msm2::wam::Graph reactData_;
