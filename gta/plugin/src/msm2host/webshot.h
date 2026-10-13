@@ -36,7 +36,7 @@ constexpr int32_t kBallKind = -3, kTrailKind = -4, kBurstKind = -5;
 struct WebShotRow {
     uint32_t id;
     int32_t kind;
-    GVec near, far;
+    GVec nearEnd, farEnd;
     float size;      // the ball: its length; the trail: its alpha; the burst: its age
     uint32_t tris;   // triangles built (before the eye's facing test the ball's are all of them)
 };

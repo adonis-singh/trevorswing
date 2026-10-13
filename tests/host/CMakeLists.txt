@@ -78,7 +78,7 @@ if(NOT CMAKE_CROSSCOMPILING)
   add_test(NAME combat_events_host COMMAND combat_events_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
                                            ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   # The RB web shooter through the whole traversal on the same rig (ped_world.h): the gadget pick, the web status, the wall stick, the one-hit rule for webs.
-  add_executable(webshooter_host webshooter_host.cpp ${MSM2HOST}/enemy.cpp)
+  add_executable(webshooter_host webshooter_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/webshot.cpp)
   target_include_directories(webshooter_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(webshooter_host PRIVATE tse_traversal)
   add_test(NAME webshooter_host COMMAND webshooter_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
