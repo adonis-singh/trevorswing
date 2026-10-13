@@ -346,6 +346,9 @@ struct ClipSink {
     // and forgets: a priority with a filter lays its clip over the ones below on those bones only.
     virtual void setFilters(const uint32_t (&)[3]) {}
     virtual void setWeights(const float (&weights)[3]) = 0;  // the playing blend's weights
+    // The playing blend's weights as the priorities have them, each laid over the ones below by its own weight (the first is 1): a priority
+    // with a bone filter is a clip over the arm, not a grid clip of a barycentric mix.
+    virtual void setLayers(const float (&)[3]) {}
     virtual void setTimes(const float (&phases)[3]) = 0;     // the playing blend's phases, 0..1
     virtual void setRate(float rate) = 0;
     virtual void stop(float blendOut) = 0;
