@@ -51,8 +51,8 @@ hook ccm_zoom 997ea0
   post self   @rcx 0x1130
 # Round thirteen's hooks (loaded in dev/camera-7): what 0x9975b0 and 0x997ea0 read outside the mover. `node` and `heroxf` above: the object 0x3346a20
 # returns and its actor's matrix. The node's vf11 0x985f70 copies the node's own +0x78 .. +0xb8, so since round fourteen `node` and ccm_pitch's
-# `target` are 0xc0 bytes (0x80 in dev/camera-7: the copy's first 8 bytes only). If the frame rate falls drop ccm_tpos first (0x378800 is called from everywhere; the range still costs a
-# detour a call), then ccm_pstep / ccm_pease (math helpers).
+# `target` are 0xc0 bytes (0x80 in dev/camera-7: the copy's first 8 bytes only). If the frame rate falls drop ccm_pease, then ccm_pstep (math helpers whose
+# `callers` range still costs a detour on every call in the game).
 # 0x9975b0: the three components that name the main target. 0x9d8ab0(lock, out) is `mov eax, [rcx+0x74]` / `mov [rdx], eax` / `mov rax, rdx` / ret
 # (nine bytes; 0x9d8a90 before it is a five-byte leaf: not hooked, the dump has its byte +0x54); 0x9d6e30(framer, out); 0xf271a0(attack component).
 hook ccm_tlock 9d8ab0
@@ -75,12 +75,9 @@ hook ccm_tmain 9952d0
   pre  hero   r9 12
   post self   @rcx 0x1130
   post out    rax 12
-# 0x378800(actor): the hero's position (the first call) and every other source's (the sources the distances drop are in no image).
-hook ccm_tpos 378800
-  callers 9975b0-997d31
-  max_calls_per_frame 40
-  pre  regs
-  post p      rax 12
+# ccm_tpos (0x378800 as 0x9975b0 calls it: the hero's and every source's place, about 29 calls a frame) was here for dev/camera-7, whose replay
+# of 0x9975b0 it made whole; dropped in round fourteen (0x378800 is called from everywhere and the take's frame rate dipped). Without it a take's
+# 0x9975b0 is replayed with searched places, as dev/camera-4 .. 6.
 # 0x997ea0: the camera actor's place 0x3333780(out, actor), the offset component's 0x3333910(comp, out) (`mov eax, [rcx+0x5c]` first: 19 bytes, no
 # rip-relative), the pivot blend 0x9d5ea0(comp, out, pivot r8) with its config, ProfileStep 0x31126d0 (current xmm0, the ground's height xmm1) and
 # ExpDecay 0x3113120 (start xmm0, goal xmm1) as it calls them. The blended BasePivot is in ccm_blend's image (combat_camera_blend.spec).
@@ -123,6 +120,42 @@ hook ccm_limit 993460
   pre  regs
   post regs
   post probe  rdx 0x1b0
+# Round fourteen, NOT yet loaded in a game: the zoom-to-fit rules and the source list's filler, on a worker thread (the batch 0x9912d0) and in
+# Camera2::CombatCamera's update. 0x998350(mover): the only writer of the fit distance +0x554. 0x996760(mover, rule rdx, node r8) answers whether
+# a rule's conditions hold (al); 0x993500(mover, &fit rdx, rule r8, node r9) is its action (al; the fit distance before and after). The install's
+# entry has 1 + 2 + 11 rules: at most 14 ccm_rule_on and a few ccm_rule a frame. 0x9972e0(mover): the filler (nothing while +0x1080 is 0);
+# 0x992490(mover, handle edx): one source's entry (al). 0x9914d0 and 0x991370 (movers rcx, count edx): the other two batch functions.
+hook ccm_fit 998350
+  pre  self   rcx 0x1130
+  pre  entry  [rcx+0x540] 0x88
+  post self   @rcx 0x1130
+hook ccm_rule_on 996760
+  callers 998350-99883c
+  pre  regs
+  post regs
+hook ccm_rule 993500
+  callers 998350-99883c
+  pre  regs
+  pre  fit    rdx 4
+  pre  rule   r8 0x78
+  post regs
+  post fit    @rdx 4
+hook ccm_fill 9972e0
+  pre  self   rcx 0x1130
+  post self   @rcx 0x1130
+hook ccm_add 992490
+  callers 9972e0-997470
+  max_calls_per_frame 48
+  pre  regs
+  post regs
+hook ccm_batch1 9914d0
+  pre  regs
+  pre  self   [rcx] 0x1130
+  post self   [@rcx] 0x1130
+hook ccm_batch0 991370
+  pre  regs
+  pre  self   [rcx] 0x1130
+  post self   [@rcx] 0x1130
 # 0x993100(mover, out rdx, pivot r8, dt xmm3): the framing push; its only caller is the solve. Returns out in rax.
 hook ccm_frame 993100
   pre  regs

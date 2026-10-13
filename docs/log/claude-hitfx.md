@@ -666,3 +666,79 @@ replays only: nothing hosted.
   source list's filler 0x9972e0 / 0x992490; the main target's place 0x9952d0). So the host is further off than "steps 1 and 2".
 - 0x9975b0's replay is weak by the worker's own account (the pick searched among three paths; 10 of its 15 mutants seen by the oracle
   alone). The take it asks for (ten new hooks) is the lead's to record next.
+
+## Round fourteen (2026-10-13): vf13's steps replay with their inputs read (dev/camera-7); the zoom-to-fit rules' frame ported
+
+**Asked**: (1) with dev/camera-7 the values of 0x997ea0 and 0x996b40 and 0x9975b0 with its inputs read; (2) the rest of the mover's frame (the zoom rules
+0x998350, 0x9952d0, the source list's filler, 0x9914d0, 0x9999c0); (3) the enter, the reset, the selection; (4) the puts; (5) the host. A new worker.
+
+**Said early: steps 2 to 4 do not fit in one round, and the host is not started.** The zoom rules alone are 0x998350 (267 instructions) over a rule
+system read from the config: 0x996760 (100) with the conditions' evaluator 0x995bf0 (424 lines of listing, 20 calls out: components, actors), the actions
+0x993500 (344, 16 calls) and 0x993c20 (69). In the order the host needs them: (a) the actions 0x993500 for the three kinds the install's default and close
+rules use (ScaleByEnemyCount, CloseMode, ClampMinimum / MaximumDistance) and the conditions BaseContext and CloseMode of 0x995bf0: with those a hosted mover
+zooms as MSM2's does in a fight of plain enemies; the eleven AlwaysEnforcedRules conditions ask for MSM2's enemy classes (heavies, giants, fliers, symbiote
+shades, rage mode, grabbed), which GTA has none of: **[ours]**, answered no; (b) the source list's filler 0x9972e0 / 0x992490 (which peds are sources and in
+what order: in the host GTA's peds); (c) 0x9952d0 (the main target's place); (d) the enter and the reset; (e) the selection; (f) 0x9914d0, 0x9999c0, the puts.
+
+**Done** (docs/re/combat-camera.md 2c has the table)
+1. **vf13's three steps replay on dev/camera-7 with their inputs read** [run] (tests/host/combat_camera_replay.cpp; the take is in the test's list):
+   - 0x997ea0 (PivotTrack): **2832 of 2832 calls, the mover's 0x1130 bytes** (2 snaps). Read: the hero's matrix, the camera actor's place, the blended
+     BasePivot (the blender's image), the ground's height as ProfileStep got it, the offset component's y, the pivot component and its config, the lens the
+     last solve set, 0x993460's answer. Searched: found-or-not when the ground's height is the base's own (1690 calls), the viewport's aspect (another than
+     the last solve's on 33). 0x9d5ea0 on its own 2832 of 2832, but **the pivot blend is never on in the take** (its component's +0xb0 is 0 throughout).
+   - 0x9975b0 (TrackTargets): **2830 of 2830**, 53776 targets built, 1036 main targets placed by 0x9952d0 (its answer and its writes in the mover are read
+     from ccm_tmain), no source within the distances left out, no place missing. Read: the three components' words, every source's place, the clocks.
+     Searched: 0x9d9300's answer (it may have been asked on 230 calls; "no" was needed on 6) and 0xf27050's target. **The round-thirteen replay with
+     searched inputs fails 6 of these calls** (the lock not valid and the attack component naming the target is none of its three paths): it now runs only
+     on the takes without the hooks (dev/camera-4 .. 6).
+   - 0x996b40 (CollisionSourceStep): **2820 of 2832; 2 without a dump, 10 NOT replayed.** On 375 calls (frames 4451 .. 4869, a finisher) the source's x and z
+     are not the actor's: 365 of them replay with an offset in x and z taken from the image after (so only their height is checked), 10 differ in the
+     height by one or two ulps, all with a hero whose up is not exactly 1. Read in the disassembly: the node's vf11 (0x985f70) copies the node's own
+     +0x78 .. +0xb8, and 0x378800 is the actor's matrix position; the take's `node` dump ends at +0x80, so whether the node's copy has another position
+     than the actor's on those frames (which explains both) or the offset component 0xc22b320 is at work is **not seen**. The spec dumps the node to +0xc0
+     now. The other 2455 calls replay with the actor's matrix (322 only as "free", 2133 either way: held or not is the same there).
+   - 0x993460 (LimitHeight) is **not replayed**: its answer is read (ccm_limit) and it never changes the height in this take (no ceiling over the fight);
+     the ground component's ceiling and floor are in no dump (the spec has `probe` on ccm_limit and `ground` on ccm_pstep for the next take).
+   - Mutants in the port against this replay (33 made, each a build and a run on dev/camera-7): caught 14 (track-lock-valid-ignored 6 calls, track-last-edge
+     112, track-hold-always 5, track-stamp-now 922, track-entry-distance and track-both-distances by the sources then built, track-max-half 2809,
+     pivot-gain 1586, pivot-ground-eps 1, pivot-shift-sign 305, pivot-lens-whole 530, source-near-from 75, source-joint-far 687, source-joint-edge 399).
+     Survive it (the oracle catches each: round thirteen's counts): track-framer-edge, track-lock-nan, track-attack-lockmode, track-vertical-unit, track-vertical-none,
+     track-cap, track-pitch-most-swap, track-max-distance (the config's 50 m never drops what the entry's 35 m keeps), track-main-filtered, track-attack-max,
+     pivot-reach-floor, pivot-floor-4, pivot-sum-order, pivot-sidehold-never, pivot-ground-unfound, pivot-clamp-unfound, pivot-no-limit, blend-fraction,
+     source-no-along: the take has no main target beyond the distances, no 33rd target, no pivot blend, no ceiling, no side hold, a ground never 4 m below.
+2. **0x998350 ported as far as the rules' own code goes, with 0x994b50** [run] (ZoomFit, PlaneFit; port/camera/combat_camera.cpp): the three rule lists'
+   order (the first DefaultModeRules rule that applies, the first CloseModeRules rule, every AlwaysEnforcedRules rule), the close mode's byte and clocks
+   (+0x1090 / +0x1098 / +0x10a0), +0x1088, the speed's choice (+0x548), DefaultDistance for a fit distance below 0, and the bonus for the targets off the
+   screen (each framing target within EnemyOffScreenMaxIgnoreDist of the pivot, 1 m up, against the framing frustum's planes at the pivot; the nearest
+   distance above the rules' is taken by at most MaxBonusDistIfNoOnScreenEnemies). **The conditions 0x996760 and the actions 0x993500 are the caller's
+   (msm2::combatcam::FitWorld): not ported.** Oracle: the exe's 0x998350 with both as stubs that answer from the case and log their calls, and 0x994b50 on
+   its own; 200,000 cases after the others in the default run (6,221,839 checks in all, 0 mismatches) and 1,000,000 in a 5,000,000-case run (31,101,041
+   checks, 0 mismatches). 30 mutants in the port's code, each on the default run: 26 caught (39 .. 206,613 mismatches; section 2c has each), 4 at 0 and
+   equivalent (the position row's w, which 0x9945e0 does not read; the min's operand order, since 0x994b50 never returns a NaN; a point exactly on a
+   plane; the order of two products in the first plane's sum, which shows only between two NaNs of different payloads). One was at 0 for want of cases
+   (a target at exactly EnemyOffScreenMaxIgnoreDist): the oracle has such cases now and catches it (3693). No replay: 0x998350 is hooked in no take.
+   The install's numbers for it load at run time (LoadCombatCameraFitEntries, gta/plugin/src/msm2host/combat_camera.h: 1 + 2 + 11 rules, three with a
+   speed of their own, DefaultDistance 5, EnemyOffScreenMaxIgnoreDist 20, the bonus the class default 3: checked by the replay test; under a second).
+3. **The spec for the next take** (re/specs/enemyreact/combat_camera.spec, not loaded in a game): `node` / `target` to 0xc0, `probe` on ccm_limit, `ground`
+   on ccm_pstep, and seven hooks: ccm_fit (0x998350, the mover whole and the entry), ccm_rule_on (0x996760), ccm_rule (0x993500 with the rule and the fit
+   distance before and after), ccm_fill (0x9972e0), ccm_add (0x992490), ccm_batch1 (0x9914d0), ccm_batch0 (0x991370). ccm_tpos is dropped (its work is
+   done, and 0x378800 is the likeliest cause of dev/camera-7's dips: 29 calls a frame through a detour every caller in the game pays).
+
+**Read only, for the next round** [exe: disassembly, reflection]: `re/reflect.py 'ZoomToFitAction_|ZoomToFitCondition_'` prints every rule class with its
+fields and offsets (ScaleByEnemyCount 0x58, CloseMode 0x18, ScaleByEnemyDistance 0x60, ClampMinimum / MaximumDistance, SetDistance; fourteen conditions).
+The rule's +0x68 and a condition's +0xc are DebugState words (0 not asked, 1 yes, 2 no): the port returns them, nothing reads them. 0x996760 hands every
+condition a list of the target indices 0 .. +0xcb8 (a condition may take targets out for the next ones: ExcludeEnemiesInShapeFromNextConditions).
+0x9972e0(mover) does nothing while the mover's +0x1080 is 0, else stamps +0xa00 with the frame number, clears +0xc84 .. +0xc90 and walks a list at
++0xcd0 (0x36ac620) calling 0x992490(mover, handle) for each. The batch functions take (movers, count) and skip a mover whose byte +0x25 has bit 1 or lacks
+bit 0. The install's camera_standard_combat.config has **no PivotHeightLimiting** (the class defaults apply: not read) and its zoom entry carries fields the
+class no longer has (CamMinDistForGiantEnemy, GrabbedCamDist, MinEnemyVerticalDist, PrioritizedRules: ignored by the game).
+
+**Not done**: everything of steps 2 to 5 beyond the above: the conditions and actions, 0x9952d0, the filler, 0x9914d0, 0x9999c0, the enter, the reset, the
+selection, the puts, **the host**. Nothing is hosted; fights still use the follow camera.
+
+**Ours / inferred**: nothing of ours. Inferred: that the 375 calls' x and z come from the node's own matrix rather than the offset component.
+**Edits outside my own files**: none (the loader header gta/plugin/src/msm2host/combat_camera.h is this branch's and only the tests include it).
+Scratch (data/scratch/claude-hitfx: listings, two take readers, a config printer, the mutant runner and its outputs) is deleted.
+**Tests run on the final tree** [run]: combat_camera_oracle, combat_context_blender_oracle, combat_camera_replay (twelve takes), combat_context_blender_replay:
+4 of 4 pass.
+**Nothing is hosted and nothing in the plugin's behaviour changes. Nothing of this round ran in a game.**
