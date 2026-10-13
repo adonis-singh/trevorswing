@@ -57,9 +57,10 @@ Offline tests: `handback_host` (the pause escalation: 3, 10, 30, 60 s, back to 3
 | soak4 14000 | Vespucci beach and sea | 5.8 | 0 | 0 (66) | 7941 -> 9058 | ok (contact sheet below) |
 | soak5 15000 | plaza, pad only (no events) | 5.5 | 0 | 0 (66) | 7373 -> 9078 | ok |
 | soak6 16000 | freeway (traffic) | 4.5 | **1,420** | 0 (66) | 7341 -> 9166 | NOT ok: see below |
-| soak7 (after the fix) | see the last section | | | | | |
+| soak7 17000 (after the fix) | freeway (traffic) | 5.8 | 0 | 0 (66) | 8831 -> 10378 | ok |
+| soak8 18000 | hills | 5.6 | 0 | 0 (66) | 10378 -> 10748 | ok |
 
-The 66 ms is the worst frame of every run: a fixed hitch (the first frame of a script), not growth. Memory: every run ends at 8.7 - 9.2 GB whatever it started at (7.3 - 8.3), also the pad-only run that spawns and teleports nothing (+1.7 GB): GTA's own streaming filling to a plateau, not a plugin leak that grows with play time; a longer run (an hour) would settle it and was not done.
+The 66 ms is the worst frame of every run: a fixed hitch (the first frame of a script), not growth. Memory: NOT settled. Runs end between 8.7 and 10.7 GB of resident memory; per run +0.4 to +1.7 GB (the pad-only run, with no spawns or teleports, +1.7 GB right after a boot: GTA fills its streaming pools in the first minutes), and two further runs in the same boot (soak7, soak8) still added +1.5 and +0.4 GB. That is GTA's streaming plus the plugin and the soak's spawned peds and cars together; whether the plugin adds a leak that matters over hours was not measured (it needs an hour-long run and the same run with the mod off). Listed under "Not sure of".
 
 Contact sheet of soak4 (screenshots every 40 s, looked at; `data/scratch/claude-robust/keep_sheet.jpg` was removed with the scratch, the frames are described): Trevor running along the beach; swimming off the pier; a black frame (the teleport's fade); swinging under a road bridge with a web line, hosted; the Wasted screen (a `die` event); a sports car at the kerb; Trevor crouched, bloodied, at a wall after fighting; a taxi lying on its roof (GTA's physics). Nothing stuck, nothing floating, no frozen frames.
 
@@ -68,5 +69,32 @@ Contact sheet of soak4 (screenshots every 40 s, looked at; `data/scratch/claude-
 1,420 consecutive `fatal_handback` "the hand-back's held clip did not start playing" (frame 20516 .. 21935, state gta): after a hand-back for the phone (`last_exit=phone`) GTA never played the held clip (the phone's own task had the ped), `Host::tick` threw after 5 ticks of waiting, `recover()` rebuilt the traversal but did NOT clear `handBackRelease_`, so the wait threw again on the next frame and on every frame after: the pause only gates entries, not this check. Trevor stayed GTA's (controllable) but the mod never took him again, the notice and the log were written 23 times a second, and the `padscript` reply of the harness was lost. In live play this would have been the rest of the session.
 Fix (host.cpp): the held clip not playing is no failure (nothing to blend out: `anim_.stop()`, flag cleared), `restart()` clears the flag and the wait, and a loop of any kind ends the mod for the session after six failures within two minutes with a notice (`GiveUp`, tested in handback_host; live: see below).
 
-### What the soak did not find
-0 crashes of GTA in 28.6 + 4.5 min of game time (six runs, all places except hills, Alamo shore and Sandy Shores), 0 frames over 100 ms, 0 hand-backs but the loop above.
+### Totals
+
+Eight runs, 44.5 minutes of game time (60 Hz frames: 160,000; soak6 counted 4.5 min of its 5.8 because the loop swallowed its end): plaza x2, street, rooftop, beach and sea, freeway x2, hills (not run: the Alamo shore and Sandy Shores). 1,420 hand-backs, all one loop (fixed; soak7 after the fix: 0), 0 crashes of GTA, 0 frames over 100 ms (the worst is the 66 ms first frame of each script), Trevor controllable at the end of every run but soak1 (a pistol the harness had not holstered, soak.py) and soak6 (the loop).
+Events the player-like thread made in the runs: about 40 deaths (Wasted and the hospital respawn), 40 car spawns with getting in and out, 40 draws of a pistol, 20 ragdolls, 15 teleports, 15 wanted levels; the pad script included RB shots, Y+RB throws, the phone's D-pad up, LB wheel with the stick.
+
+## Live results of the injected failures (handback_check.py, handback_peds_check.py)
+
+| inject | result |
+|---|---|
+| throw, logic, unknown, abort, assert, segv, ud2 | one `fatal_handback` (and a `fault_handback` line for the fault kinds), play_fatals.txt line, Trevor controllable, health unchanged, hosted again after the pause: OK each |
+| a failure while three peds react to hits (`handback_peds_check.py throw`) | the plugin drove 1 ped; after it `taken=0` (all given back to GTA), Trevor hosted again |
+| recover (the recovery fails too) | mod off for the session, Trevor GTA's with control, `enabled=0` |
+| six failures within seconds | the sixth gives up: mod off for the session, notice, Trevor GTA's |
+| divzero | the compiler removed the division: not exercised |
+| a strlen fault in the C runtime called by our code (found by chance: `status` with a bad format string) | before: GTA hung for good (the vectored handler reported `fault_outside` and let GTA's handler have it); fixed to count as ours (`ucrtbase`, `msvcrt`, `libstdc++`, `libgcc` under a core frame): not re-run live (the format error was fixed) |
+
+## What the user could still hit
+
+- A fault on the Wwise mixer thread, a stack overflow, a fault inside GTA's own code under one of our natives, heap corruption: GTA ends as before.
+- An infinite loop in the host: GTA's hang watchdog ends the game (PENDING 69). A recoverable watchdog (suspend the script thread, redirect it to `faultJump` when its Rip is in our code) was not written.
+- A fault that leaves the mod's own mutex held (the Wwise engine's) could deadlock the audio.
+- After the mod gives up (six failures in two minutes) or its recovery fails, Trevor's health reverts to GTA's normal pool (200 max) as for any "mod disabled".
+- The memory question above.
+
+## Not sure of
+
+- `__builtin_longjmp` out of a fault under Wine is proven for the injected null write and `ud2`, not for every fault kind (a fault inside a frame that holds an AVX spill, or inside an SEH-aware CRT call, was not tried).
+- The soak's random pad has not met the phone hand-back plus a held clip that fails to start often enough to say the fix removes every cause: it removes the loop, not the reason GTA did not play the clip after the phone.
+- The textured-poly limit itself (500) is the measured one from round thirteen; the sum with the sense's drops is capped by the same number but was not measured live with both on screen.
