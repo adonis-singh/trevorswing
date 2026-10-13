@@ -1843,7 +1843,18 @@ Vec3 HostAirMotionEnv::MoverDisp() {
 
 Vec3 HostAirMotionEnv::TrackerFacing() { unhosted("0xf30380 tracker facing"); }
 
-bool HostAirMotionEnv::Vertical(float, float, float, float*) { unhosted("0xfaa7b0 vertical override"); }
+// HeroStateFallLocal vf60 0x12d34a0: the hero's AirCombatMotion component (the handle the fall's enter kept, driver +0x3bc) while it lives; 0xfaa7b0 is its end phase: the
+// component's own step during the hold, then blended toward the fall's ballistic step (air_combat_host.h endStep).
+bool HostAirMotionEnv::HasVertical(uint32_t handle) {
+    AirCombatHost* a = AirCombat(f_);
+    vertical_ = a && a->image(handle) ? handle : 0;
+    return vertical_ != 0;
+}
+
+bool HostAirMotionEnv::Vertical(float gravity, float vy, float dt, float* h) {
+    AirCombatHost* a = AirCombatAt(f_);
+    return a && a->endStep(vertical_, gravity, vy, dt, h);
+}
 
 float HostAirMotionEnv::TmTurnScale() { return TmGet<float>(tm_, 0xaf8); }
 
@@ -3547,7 +3558,14 @@ public:
         Vec3 disp{0.0f, 0.0f, 0.0f}, fc = row(mf_.xf, 2);
         mgr_.motion({mf_.xf, mf_.dt, &manim_, mf_.hooks->meleeGuests()}, &disp, &fc);
         if (face) *face = fc;
+        if (!face) disp.y += AirStep();  // [ours] the hero's AirCombatMotion step is in the manager's motion of the take (jump_to_air_host)
         return disp;
+    }
+    // [ours] The hero's AirCombatMotion step of this frame (0 without the component): in dev/aircombat-1 and dev/jumptoair-1 the manager's motion for the hero is
+    // the clip's travel plus this step (the hero sinks 0.055 m a frame after a hit where the clip alone gives 0.033); what in the exe adds it is not found.
+    float AirStep() const {
+        AirCombatHost* a = AirCombatAt(mf_);
+        return a ? a->step() : 0.0f;
     }
     float ManagerRate() override { return msm2::syncanim::Rate(mgr_.sync().manager(), int(MeleeManager::kHeroId), 0); }
     bool ParticipantTime(float* t) override {
@@ -3758,7 +3776,7 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f, AirHooks& hooks) {
         env.meleeVf39 = &melee;
         // The manager component's tick comes before the state's batches (as HostMeleeSynced::step): the guests whose reaction
         // started join, the manager updates, each guest it drives is placed.
-        meleeMgr_.frame({f.xf, f.dt, &anim_, hooks.meleeGuests()});
+        meleeMgr_.frame({f.xf, f.dt, &anim_, hooks.meleeGuests(), AirCombatAt(f) ? AirCombatAt(f)->step() : 0.0f});
     }
     // The dodges' motion calls: the floor clamp 0x145a970 on the hero mover, the camera hint, the hunter's velocity
     // override, the hero graph's root block and facing request.

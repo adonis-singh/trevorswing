@@ -242,6 +242,9 @@ struct MeleeGuests {
     virtual void syncRefresh(int ped) = 0;
     virtual bool syncDriven(int ped) const = 0;
     virtual void syncPreviewEnd(int ped) = 0;
+    // [ours] The hero's AirCombatMotion step of this frame (negative: down) reaches the manager's guest before the manager solves: the guest's actor moves with it, so that
+    // the anchor of the pair and the hero follow (jump_to_air_host; the takes' guests and the hero sink and lift by the sum of the steps). Only the driven guest of a manager.
+    virtual void syncShift(int /*ped*/, float /*dy*/) {}
     // The web whip took the ped's weapon (webwhip.h): MSM2's AI of the ped stops and it stands where it is until weaponStrike or weaponRelease.
     virtual void weaponHold(int /*ped*/) {}
     // The whip's weapon reached the ped, coming along `dir` (horizontal, unit): the move's final blow (one hit per enemy), the ped flung along dir and dead; `kinetic` scales the

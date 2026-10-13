@@ -436,7 +436,7 @@ public:
     Vec3 TrackerFacing() override;
     bool TmNoCeiling() override { return false; }
     float Terminal() override { return f_.terminal; }
-    bool HasVertical(uint32_t) override { return false; }
+    bool HasVertical(uint32_t handle) override;
     bool Vertical(float, float, float, float*) override;
     float TmTurnScale() override;
 
@@ -445,6 +445,7 @@ protected:
         return *reinterpret_cast<const msm2::mover::MoverStandard*>(f_.mover);
     }
 
+    uint32_t vertical_ = 0;  // the AirCombatMotion handle HasVertical last found (the fall driver's +0x3bc)
     const AirTuning& t_;
     const AirTuning::Kind& k_;
     const AirFrame& f_;

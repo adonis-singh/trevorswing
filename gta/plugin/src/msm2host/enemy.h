@@ -113,6 +113,7 @@ public:
     SyncedActor* syncPreview(int ped, uint32_t guestClass, SyncJoin join) override;
     void syncRefresh(int ped) override;
     bool syncDriven(int ped) const override;
+    void syncShift(int ped, float dy) override;
     void syncPreviewEnd(int ped) override;
     // The web whip's weapon (webwhip.h): the ped is held where it stands from the weapon's take, then hit by it (the final blow, flung along dir) or given back to GTA.
     void weaponHold(int ped) override;

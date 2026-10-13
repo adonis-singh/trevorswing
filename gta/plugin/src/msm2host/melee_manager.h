@@ -31,6 +31,7 @@ public:
         float dt;
         SwingAnim* anim;         // the hero graph and its clips' root motion
         MeleeGuests* guests;     // the GTA peds' reactions (HostEnemies)
+        float airStep = 0.0f;    // [ours] the hero's AirCombatMotion step of this frame (HeroStateMeleeAir's air combo): MeleeGuests::syncShift
     };
     // pedOf: a WAM target handle's ped (0: it is none); tagCount: HeroStateType +0xd0 (the tags the weapon user's link leaves out); anchor: the
     // anchor the state pins itself before the hero's Start (HeroStateMeleeIntoCollision), null for the creation's own.
