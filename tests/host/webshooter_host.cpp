@@ -8,6 +8,7 @@
 // shot before the tracker's limit), a ped webbed with a wall behind it is pinned and killed by the wall state, a ped webbed without one plays the react graph's knock-back (React_ImpactWeb) and takes its final blow as it is webbed
 // (webbed down is the knock-out; with one_hit 0 it is webbed for the effect's 4 s and lives).
 // Scenes: RB tapped four times at a ped 6 m ahead (open ground, with a wall 1 m behind it, with one 3 m behind it); at a ped behind a 2.5 m wall; at a ped 8 m to the side; at nobody.
+#include "fire_overlay.h"
 #include "ped_world.h"
 #include "webshot.h"
 
@@ -236,6 +237,9 @@ int main(int argc, char** argv) {
         Check(p.takenAt >= firstHit - 2 && p.takenAt <= firstHit + 2, "the bot has the ped from the first hit (frame " + std::to_string(p.takenAt) + ", the hit on " + std::to_string(firstHit) + ")");
         Check(p.clips.size() >= 2 && p.clips[1].rfind("react_impactweb", 0) == 0, "the second hit starts nothing; the third's knock-back follows the StandToTense (" + clips + ")");
         Check(p.clips.size() == 2, "and no other clip (" + std::to_string(p.clips.size()) + ")");
+        // The effect's React_Webbed_Partial (docs/re/enemy-react.md "Round thirty-three"): the body's React_ImpactWeb with the arm partial over it on both arms' masks, from the third hit only.
+        Check(p.overlays.size() == 1 && p.overlays[0].rfind("react_webbed_partial_v", 0) == 0 && p.overlays[0].find("@" + std::to_string(msm2host::kArmOnlyRight) + "/" + std::to_string(msm2host::kArmOnlyLeft)) != std::string::npos,
+              "the third hit's body (React_ImpactWeb) carries the arm partial on the right and left arm masks, the first two hits none (" + std::to_string(p.overlays.size()) + " overlay starts)");
     }
     {  // 1c. The same two taps without a third: the clip plays out and GTA has the ped back facing the hero; an aware ped is left to GTA as before.
         for (const bool aware : {false, true}) {

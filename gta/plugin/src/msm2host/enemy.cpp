@@ -13,6 +13,7 @@
 
 #include "actor_events.h"
 #include "air_combat_host.h"
+#include "fire_overlay.h"
 #include "msm2/anim_impact.h"
 #include "msm2/bot_knockup_comm.h"
 #include "msm2/hit_pause.h"
@@ -30,6 +31,7 @@ using msm2::Quat;
 namespace {
 
 constexpr uint32_t kClipSoundEvent = 0x3609711f;  // the SoundEvent clip event's type (hero_audio.cpp)
+constexpr int kPartialLayer = 3;  // React_Webbed_Partial's layer in the hunter's animset
 constexpr uint32_t kSyncJoint = 0xbc899af4;  // crc32_name("sync"): 0x369cad0's joint (table 0xa34db58) for guests 0, 1
 
 Vec3 Pos(const Mat4& m) { return {m.r[3].x, m.r[3].y, m.r[3].z}; }
@@ -98,6 +100,8 @@ void BotGraph::advance(float dt) {
     g_.Advance(dt, &emit);
     advanced_.clear();
     for (const ag::Instance* in : g_.Layer(0)) advanced_.push_back(in->handle);
+    advancedPartials_.clear();
+    for (const ag::Instance* in : g_.Layer(kPartialLayer)) advancedPartials_.push_back(in->handle);
     cmds.Finish();
     const auto roots = msm2::pose::FrameRoots(cmds);
     frameRoot_ = roots.frame;
@@ -129,6 +133,19 @@ bool BotGraph::hasShown() const {
     for (const ag::Instance* i : g_.Layer(0))
         if (std::find(advanced_.begin(), advanced_.end(), i->handle) != advanced_.end() && i->weight > 0 && !(i->flags & 0x80000000u)) return true;
     return false;
+}
+
+std::vector<ClipPlay> BotGraph::partials() const {
+    std::vector<ClipPlay> out;
+    for (const ag::Instance* in : g_.Layer(kPartialLayer)) {
+        if (std::find(advancedPartials_.begin(), advancedPartials_.end(), in->handle) == advancedPartials_.end()) continue;
+        const bool blending = in->flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld);
+        if (!a_.baked.all().count(in->cls->hash()) || (blending && !(in->weight > 0.0f))) continue;
+        ClipPlay c = a_.baked.play(g_, *in);
+        c.weight = blending ? in->weight : 1.0f;
+        out.push_back(std::move(c));
+    }
+    return out;
 }
 
 ClipPlay BotGraph::shown() const {
@@ -205,6 +222,9 @@ struct HostEnemies::Bot {
     bool airborne = false;
     // The clip shown on the ped.
     uint32_t shownHandle = 0, shownVariant = 0;
+    uint32_t shownPartial = 0, shownPartialVariant = 0;  // the layer-3 partial lying over the clip (its instance handle and baked variant; 0: none)
+    float overlayWeight = 0.0f;                           // its weight on the arms' priorities
+    std::string overlayClip;                              // its clip, with the weight the log's clip column carries ("+<clip>@<weight>")
     float sentPhase = -1.0f;  // the phase the last frame sent the ped's clip (the log's column next to GTA's own time of it)
     bool taken = false;
     bool pending = false;  // a move hit it and has not joined it yet
@@ -1774,6 +1794,10 @@ bool HostEnemies::webImpact(int ped, const Vec3&) {
     b.move = nullptr;
     EndTense(b);  // the third hit's reaction takes the bot from its StandToTense (dev/webopen-1 3444: HitReactGame 33 frames into the clip)
     startReaction(b, *r.attack, hero_);
+    // The effect's start (StatusEffectWebbed OnEnter 0x16c62c0, at 0x16c702c) requests React_Webbed_Partial, the layer-3 arm pose the webbed bot holds (dev/webopen-1 583: the
+    // request in the frame of the HitReactGame; the third hit of dev/webshot-4 / 5 likewise, at the wall too). It stays on the graph while the bot is the host's.
+    b.graph.request(ClassHash(*anim_.data, "React_Webbed_Partial"), -1.0f);
+    ++picks_[msm2::wam::Crc32Name("React_Webbed_Partial")];
     return true;
 }
 
@@ -2288,13 +2312,15 @@ std::string HostEnemies::status() const {
 std::string HostEnemies::row() const {
     std::string s;
     for (const auto& [p, b] : bots_) {
-        char buf[200];
+        char buf[300];
         // no clip while a reaction requested under the hit pause has no weight yet (the death animation's first frames)
         const ClipPlay c = b->phase == Bot::Phase::Waiting || !b->graph.hasShown() ? ClipPlay{} : b->graph.shown();
+        char over[160] = "";
+        if (!b->overlayClip.empty()) std::snprintf(over, sizeof over, "+%s@%.2f", b->overlayClip.c_str(), b->overlayWeight);
         const Mat4 g = world_->pedMatrix(p);  // where GTA has the ped
         // the last two: the phase the host sent the clip last frame and the time GTA reports for it now (-1: none playing); they differ by a frame's step
-        std::snprintf(buf, sizeof buf, "%s%d:%d:%s:%.2f/%.2f/%.2f:%.2f/%.2f/%.2f:%.3f/%.3f", s.empty() ? "" : ";", p, int(b->phase),
-                      c.clips[0].c_str(), b->world.r[3].x, b->world.r[3].y, b->world.r[3].z, g.r[3].x, g.r[3].y, g.r[3].z, b->sentPhase,
+        std::snprintf(buf, sizeof buf, "%s%d:%d:%s%s:%.2f/%.2f/%.2f:%.2f/%.2f/%.2f:%.3f/%.3f", s.empty() ? "" : ";", p, int(b->phase),
+                      c.clips[0].c_str(), over, b->world.r[3].x, b->world.r[3].y, b->world.r[3].z, g.r[3].x, g.r[3].y, g.r[3].z, b->sentPhase,
                       b->sink ? b->sink->playTime() : -1.0f);
         s += buf;
     }
@@ -2701,14 +2727,42 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         }
         // The pose: the shown instance as baked clips on the ped, then its matrix.
         const ClipPlay c = b.graph.shown();
-        if (c.handle != b.shownHandle || c.variant != b.shownVariant) {
-            const std::string dicts[3]{c.dict, c.dict, c.dict};
-            const float phases[3]{c.phase, c.phase, c.phase};
-            b.sink->playBlend(dicts, c.clips, c.weights, phases, c.blendIn, 0.1f, kAnimHoldLast);
+        // The layer-3 arm partial (React_Webbed_Partial) lies over the body's clip on the arms' bone masks, at the graph's phase and weight (the hero's fire animations'
+        // way, AnimDriver::update): the body keeps the first priority, the partial the other two, one per arm. A body that is a blend of grid clips has no free priority: no partial.
+        const std::vector<ClipPlay> parts = b.graph.partials();
+        const bool over = !parts.empty() && !(c.weights[1] > 0.0f) && !(c.weights[2] > 0.0f);
+        const ClipPlay* part = over ? &parts.back() : nullptr;
+        const uint32_t partKey = part ? part->handle : 0, partVariant = part ? part->variant : 0;
+        b.overlayWeight = part ? part->weight : 0.0f;
+        b.overlayClip = part ? part->clips[0] : std::string();
+        if (c.handle != b.shownHandle || c.variant != b.shownVariant || partKey != b.shownPartial || partVariant != b.shownPartialVariant) {
+            std::string dicts[3]{c.dict, c.dict, c.dict};
+            float phases[3]{c.phase, c.phase, c.phase};
+            float weights[3]{c.weights[0], c.weights[1], c.weights[2]};
+            if (part) {
+                dicts[1] = dicts[2] = part->dict;
+                phases[1] = phases[2] = part->phase;
+                weights[0] = 1.0f, weights[1] = weights[2] = 0.0f;
+                const std::string clips[3]{c.clips[0], part->clips[0], part->clips[0]};
+                const uint32_t filters[3]{0u, kArmOnlyRight, kArmOnlyLeft};
+                b.sink->setFilters(filters);
+                b.sink->playBlend(dicts, clips, weights, phases, c.blendIn, 0.1f, kAnimHoldLast);
+                const float layers[3]{1.0f, part->weight, part->weight};
+                b.sink->setLayers(layers);
+            } else {
+                b.sink->playBlend(dicts, c.clips, c.weights, phases, c.blendIn, 0.1f, kAnimHoldLast);
+            }
             b.shownHandle = c.handle;
             b.shownVariant = c.variant;
+            b.shownPartial = partKey;
+            b.shownPartialVariant = partVariant;
         } else {
-            const float phases[3]{c.phase, c.phase, c.phase};
+            float phases[3]{c.phase, c.phase, c.phase};
+            if (part) {
+                phases[1] = phases[2] = part->phase;
+                const float layers[3]{1.0f, part->weight, part->weight};
+                b.sink->setLayers(layers);
+            }
             b.sink->setTimes(phases);
         }
         b.sentPhase = c.phase;
