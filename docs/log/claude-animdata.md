@@ -709,3 +709,18 @@ The whole tree builds with clang (`ninja -C build`). Not built: mingw.
 - `melee_range_host` reaches Combo_Ground_2, DodgeUnder and BackAttack by their tags, not through the picker (the rig's fake hero has
   no clip clock, so no combo window and no dodge).
 - MeleeAnticipationEndEvent is carried and read, and its consumer (the anim rate request 0x3b5da0) is not hosted.
+
+## Lead review of round two, merged (2026-10-13 03:10)
+
+Rebased on main df201d7c2, whole tree built. The three graphs regenerated as TSAG0006 with the worker's counts (peter
+19144 events, 92 types carried, 199 not carried, 25 asked for; about a second each) and installed in data/anim/graph
+at 03:00 (the TSAG0005 three are in data/scratch/claude/graph5b for a day). 16 tests pass: melee_range_host,
+state_melee_synced_oracle, graph_query / graph_select oracles, clip_events_test, ground_host and the host tests of
+the other workers' areas. Mutants of mine: the state handing no target to the attack tags: state_melee_synced_oracle
+and melee_range_host fail; the user's facing left unset in HostWam::reset: melee_range_host fails.
+Live (GTA of 01:44, this build), no fatal:
+- a2-front (X, a ped 1.2 m ahead): combo_ground_1_v32faf816 on all 129 frames (the forward intro; the left-turn
+  v84033e11 before), dead at 0.42 s.
+- a2-far (4.0 m): combo_ground_1_v254d194c, 95 frames, dead at 0.64 s (the long lunge).
+- a2-combo (four X, one_hit 0): combo_ground_1_v32faf816 34, combo_ground_2_vbdd93696 37, combo_ground_3 36,
+  combo_ender_ground_v2 112. a2-two, a2-fin (Kill_v16), a2-td (Stealth_Kill_v1): as before.
