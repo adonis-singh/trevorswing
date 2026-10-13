@@ -14,6 +14,9 @@
 //    no timed section; the Combo_Ground_1 before it has (0.673 on the host, 0.0109 s a frame in the take's 5836 .. 5846) and its rate must not come back
 //    after the launcher's impact. On the host's 1/60 s frames the clip is 0.8167 s at F+53, under the event's 0.8178 s by 0.0011 s, so the event comes in
 //    F+54 and the state at F+55 (the take's frames are 0.0168 s on average: the event in F+53, the state at F+54);
+//  - the three air moves' clocks are MSM2's (dev/jumptoair-1, the moves from 5929, 5955 and 5983, the hits at 5944, 5970 and 5998, 15 frames in each):
+//    a8703c07 0.267 s 13 frames after its first, 0.304 at 14, the impact's 0.3333 at 15, one frame standing, 0.506 at 25; 31796dbd 0.234, 0.253, 0.2667, two
+//    frames standing, 0.504 at 26; 467e5d2b 0.332, 0.352, 0.3667, one frame standing, 0.505 at 28; a rate of 1 after;
 //  - the entry's arc from the host's jump config (AirTuning::standMotion for 0xf3c0d0(actor, 3)) on the numbers of dev/jumptoair-1's entry
 //    at frame 5901 (the point after 0x1242c70 and the hero's position in, the driver's acceleration, speed and time out), bit for bit.
 #include "air.h"
@@ -174,6 +177,31 @@ int main(int argc, char** argv) {
         Check(air == 3 && withTarget == 3, name + ": three HeroStateMeleeAir moves, each with the ped as its target");
         Check(r.hits(7) == 4, name + ": the ped is hit once by each");
         if (r.hits(7) == 4) std::printf("        the air hits in frames %d, %d, %d\n", r.hitFrames.at(7)[1], r.hitFrames.at(7)[2], r.hitFrames.at(7)[3]);
+        // The air moves' clocks (the hero's AnimRateWindowController through HeroStateMeleeAir): the clip's time k frames after the move's first.
+        struct AirClip {
+            uint32_t cls;
+            int pause;                   // frames standing at the impact
+            float t13, t14, impact, end;  // the take's clip time at k = 13, 14, 15 and at the last frame of the section after the impact
+            int endAt;
+        };
+        // dev/jumptoair-1 5929 / 5955 / 5983 (sam_solve's hero clip): the request's sections 1.161, 2.084, 1.145 / 1.000, 1.111, 1.580 / 1.422, 1.164, 0.692.
+        const AirClip clips[3] = {{0xa8703c07, 1, 0.267f, 0.304f, 0.3333f, 0.506f, 25}, {0x31796dbd, 2, 0.234f, 0.253f, 0.2667f, 0.504f, 26},
+                                  {0x467e5d2b, 1, 0.332f, 0.352f, 0.3667f, 0.505f, 28}};
+        bool clocks = r.hits(7) == 4 && r.moves.size() == 5;
+        for (int k = 0; clocks && k < 3; ++k) {
+            const int f0 = r.moves[size_t(k + 2)].frame;
+            const AirClip& c2 = clips[k];
+            auto at = [&](int i) { return r.frame.at(size_t(f0 + i)); };
+            bool ok = r.hitFrames.at(7)[size_t(k + 1)] == f0 + 15;
+            for (int i = 0; i <= c2.endAt; ++i) ok = ok && at(i).clip == c2.cls;
+            ok = ok && std::fabs(at(13).clipTime - c2.t13) < 0.004f && std::fabs(at(14).clipTime - c2.t14) < 0.004f && std::fabs(at(15).clipTime - c2.impact) < 1e-4f;
+            for (int i = 1; i <= c2.pause; ++i) ok = ok && at(15 + i).clipTime == at(15).clipTime;
+            ok = ok && at(16 + c2.pause).clipTime > at(15).clipTime && std::fabs(at(c2.endAt).clipTime - c2.end) < 0.004f && at(c2.endAt + 2).clipRate == 1.0f;
+            std::printf("        air move %d (%08x) from frame %d: the hit %d frames in; the clip %.4f, %.4f, %.4f s at 13, 14, 15; %.4f s at %d\n", k + 1, c2.cls, f0,
+                        r.hitFrames.at(7)[size_t(k + 1)] - f0, at(13).clipTime, at(14).clipTime, at(15).clipTime, at(c2.endAt).clipTime, c2.endAt);
+            clocks = ok;
+        }
+        Check(clocks, name + ": each air move's clip runs on MSM2's clock (the impact 15 frames after the move's first; the sections' ends within 0.004 s of the take's)");
     }
     std::printf("%s\n", g_fails ? "FAIL" : "PASS");
     return g_fails ? 1 : 0;

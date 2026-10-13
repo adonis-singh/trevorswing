@@ -754,9 +754,8 @@ struct HostWam::Engine final : wam::WamPickerEngine {
     void AnimConfigBegin(uint64_t asset) override { cfgHandle = uint32_t(asset); }
     float AnimConfigFloat(uint32_t hash) override { return o.hero_.animEvent(cfgHandle, hash); }
     float AnimConfigRange(uint64_t asset, uint32_t hash) override { return o.hero_.animEvent(uint32_t(asset), hash); }
-    // 0x3b5da0 / 0x3b5ec0 go to the actor's AnimRateWindowController 0xad68900 (msm2/anim_rate_window.h): the move's timed sections. The melee state that plays
-    // the move takes the request (takeRateRequest, HostMeleeSynced); 0x3b5ec0's sections come from the clip's DebugAnimRateWindow events, which no combat clip of
-    // the hero has: a request without sections.
+    // 0x3b5da0 / 0x3b5ec0 go to the actor's AnimRateWindowController 0xad68900 (rateWindowStep takes the request); 0x3b5ec0's sections come from the clip's
+    // DebugAnimRateWindow events, which no combat clip of the hero has: a request without sections.
     void AnimRequest(const uint8_t* request) override {
         std::memcpy(o.rateRequest_.data(), request, o.rateRequest_.size());
         o.rateRequested_ = true;
@@ -1452,8 +1451,67 @@ HostWam::HostWam(const std::string& twam, const std::string& meleeCfg, WamHero& 
 
 HostWam::~HostWam() = default;
 
+// AnimRateWindowController's frame. A request waits until the graph plays its class (MSM2's move start requests with the class playing: dev/clipclock-1 4477,
+// the request's update sets a rate), then 0x3b5da0's writes and its update with dt 0; that frame has no other update (MSM2's system update of the frame ran
+// before the move's start). OURS: the wait; the component's +0x48 bit 12 (not read: what sets it) is taken as clear; the actor's dt is the frame's.
+void HostWam::rateWindowStep(msm2::animgraph::Graph& graph, float dt) {
+    struct Env final : msm2::anim::RateWindowEnv {
+        HostWam& o;
+        msm2::animgraph::Graph& graph;
+        float dt;
+        Env(HostWam& w, msm2::animgraph::Graph& g, float d) : o(w), graph(g), dt(d) {}
+        bool Instance(uint32_t* anim) override {
+            const msm2::animgraph::Instance* c = graph.Current(0);
+            if (!c) return false;
+            *anim = c->cls->hash();
+            return true;
+        }
+        bool Frozen() override { return false; }
+        float AnimTime() override { return graph.LayerTime(0); }
+        float AnimRate() override {
+            const msm2::animgraph::Instance* c = graph.Current(0);
+            return c ? c->rate : 1.0f;
+        }
+        float ActorDt() override { return dt; }
+        void SetRate(float rate) override { graph.SetRate(rate, 0); }
+        void Remove() override {  // 0x29ba570: the component leaves the actor (its vf8 0x3b59d0 drops the sections)
+            o.rateOn_ = false;
+            o.rateWin_.count = 0;
+        }
+    } env(*this, graph, dt);
+    if (rateRequested_) {
+        uint32_t anim, playing;
+        std::memcpy(&anim, rateRequest_.data(), 4);
+        if (env.Instance(&playing) && playing == anim) {
+            // A made component starts with its vf0 0x3b59a0: no section, the rate 1, hold.
+            if (!rateOn_) {
+                rateWin_.count = 0;
+                rateWin_.rate = 1.0f;
+                rateWin_.hold = 1;
+            }
+            rateOn_ = true;
+            msm2::anim::RateWindowSet(rateWin_, rateRequest_.data(), env);
+            rateRequested_ = false;
+            return;
+        }
+    }
+    if (rateOn_) msm2::anim::RateWindowUpdate(rateWin_, dt, env);
+}
+
+float HostWam::rateWindowHold() {
+    if (!rateOn_) return 1.0f;
+    rateWin_.hold = 1;
+    return rateWin_.rate;
+}
+
+bool HostWam::rateWindowUnhold() {
+    if (rateOn_) rateWin_.hold = 0;
+    return rateOn_;
+}
+
 void HostWam::reset(double now) {
     now_ = now;
+    rateOn_ = rateRequested_ = false;
     msm2::justframe::Init(justFrame_.data());
     timedImpacts_ = 0;
     takedown_ = false;
