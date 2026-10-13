@@ -1308,3 +1308,96 @@ Live (GTA booted 04:58, this build), no fatal:
 - y15-launch (X held): melee_synced 110, dead at 1.76 s.
 The worker's context is spent: items 3 and 4 of the brief (the generic hit reacts of a living bot kept out of a
 synced reaction, BotStateKnockback's motion) and the ender's fly back go to a fresh worker on this branch.
+
+## Round sixteen (2026-10-13): dev/kill-1 read (it has no kill), the replay, the ender's fly back. Items 3 and 4 NOT done
+
+Commits on claude-yankport (on main 4e7c0b65b): b218bd942 (the take's replay, the dead test and the manager's two readers with the oracle), the ender's fly back
+(enemy.{h,cpp}, webthrow_host), and the commit with this log and the doc. New file: tests/bot/start_replay.cpp. Changed: port/bot/react_graph.cpp, msm2/bot_react.h,
+tests/bot/{CMakeLists.txt,death_oracle.cpp}, gta/plugin/src/msm2host/enemy.{h,cpp} (StartEnv's action test, startReaction's fly back branch, the HitReact phase's wall
+ray, an unused variable in frame()), tests/host/webthrow_host.cpp, docs/re/enemy-react.md. Not touched: enemy.cpp's webWall / webImpact, world.{h,cpp}, ported.cpp,
+melee*.cpp, webshooter.*. Nothing ran in a game. Wall-clock: about 40 min.
+
+### 1. dev/kill-1: what the take holds
+- **It has no kill.** Record frames 3000 .. 6756; Peter is in HeroStateDeath at frame 4142 (11.9 s after the plan's first press) and respawns on a beam at 4466, away
+  from the fight; the last 35 presses hit nothing. Before that: seven HeroStateMeleeSynced, five impacts, on two hunters.
+  - The hunters have 437.5 Health in this save (Health +0xa0 / +0xd8; the doc's 50 is the actor's base value): one punch takes 17 (420.5 left). A kill by plain
+    punches needs 26 hits on one hunter, and Peter has to live through them. kill.spec's plan cannot give a kill; a take needs either the harness to write the
+    target's Health (+0xd0) down, or a plan that survives (hitfx-2's `fight:` steps) and keeps to one unshielded hunter.
+  - One line per impact, from the video (two sheets of 20 frames looked at: 14.95 .. 16.45 s and 18.45 .. 19.85 s) and the hooks:
+    - 3712 and 3780 (video 15.15 s, 16.28 s), 4005, 4141: Peter's punches land on a hunter with a riot shield, who holds the shield up and does not move; no
+      bot_syncstart, none of the hooked bot states. The pause order differs there: the hunter's own Apply first (0.06 s, no source), then Peter's (source the hunter).
+    - 3924 (video 18.68 s): the punch on the second hunter (no shield): bot_syncstart answers 1, BotStateSyncedHitReact on the same frame, the hunter doubles over
+      and staggers back 0.5 m over the next half second (WAMTarget +0x10c 0x40), alive.
+    - 3941: bot_death (0x4bc180) IS called on that hunter, with dl 0, and answers 0: the function's own dead test (not forced, Health not dead, no Health +0x100
+      bit 1). No BotStateRagdollGame. So 0x4bc180 is also a probe that BehaviorBotReactGraph makes on living bots; "bot_death 1 call" alone says nothing.
+    - 3957: the shield hunter hits Peter into HeroStateAirHitReact; 4142 he is dead.
+- What the take settles and what it does not:
+  - bot_syncstart on a killing hit (0 with the out byte 1), bot_deathanim, the ragdoll with 3 .. 6 m/s: **not in the take**. Still from the exe and the oracles only.
+    The spec's `[@rsp+0x28]` did not read the out byte either (it read 0x22a5a400, not the pointer the pre dump shows at rsp+0x28): a next take needs
+    `post out [[@rsp+0x20]] 1` checked against the pre pointer, or the byte read through the saved pointer.
+  - The gate of round fourteen, on a living bot: the take's node (Name crc 0xe4200593, no driver name, +0xb9 set) has no connection on OnRelease and OnDone in
+    react_hunter.twam, so the port asks the stay-out test there, and for this bot (on the ground, not down, alive, participant flags 0x228801) it answers no:
+    the start returns 1 as the exe did, with the manager's class 0xce19693f and air mode 1 in the params.
+  - The hero's hit pause order on a synced hit the bot survives: in frame 3924 the manager's solve (sam_solve pre and post) comes first, then Peter's Apply (0.06 s,
+    source the hunter), then the bot's synced start, BotStateSyncedHitReact's OnEnter and inside it the hunter's share (0.06 s). Peter's place repeats on 3926 ..
+    3928 (three repeated frames), as the host's check has it. On a kill by an unsynced death: not in the take.
+  - The manager's +0xc08 matrix: at the guest's place on every solve before the join and for the pause's frames after it (3925 .. 3928), at the hero's place from
+    3929 on. With a guest that never starts: not in the take.
+  - New from the take's manager image, ported: the manager holds the move's damage hash at +0xc98 (0xe93fa9a0, the slot's +0x1cc), which is what 0x16ed4d0
+    compares (none or equal); the guest class is the participant's +0x3c (0x369f1c0).
+- The replay: tests/bot/start_replay.cpp, ctest `bot_start_replay` on dev/kill-1: 1 start (started, the stay-out test asked, no follow-up), 1 generic death call
+  (not due): 7 checks, 0 mismatches. What it answers from the take and what it cannot (the move, the packet's custom data, the class test) is in its header.
+- Ported with it: GenericDeathDue (0x4bc180's dead test with Health vf10 0x43e030), ManagerAction (0x16ed4d0), ManagerClass (0x369f1c0). bot_death_oracle now runs
+  0x4bc180 with dl, a random Health and +0x100 (a bot that is not due: result 0, no state change) and the two manager readers beside the exe: 1,000,000 cases,
+  5,572,983 checks, 0 mismatches. Four hand mutants, all caught: the dead test made strict (0 > health): 19,948 mismatches; the Health flag's bit 0 for bit 1:
+  164,888; the action test without its "none" case: 222,165; the class read at +0x38: 316,590.
+- The host: StartEnv's action test is the ported one on an image without a hash (passes, as MSM2's does with the move's own hash). Nothing else differed.
+
+### 2. The ender's fly back
+- MSM2, read in the disassembly of BotReactFlyBackNodeDef's executor 0x4b30c0 (1,641 instructions; NOT ported, no oracle): the launch is built by the type of the
+  node's ModifyDirectionData (0x4b35e3: 0x27a01fab, 0x2926d795, 0x719da14d, 0xfec8a114). Without the data (17 of the hunter's 42 fly back nodes, the nodes the
+  combo enders lead to among them; all `kImpactDirection`, no FlightDriver) the dispatch is skipped (je 0x4b40be) and the launch velocity stays zero, with gravity
+  |-9.8| and drag -0.5 (0x531efd0, 0x53059c4) and RestoreDefaultGravityTime 1.0 unless the node's is >= 0. A fly back that continues the bot's synced reaction
+  (0x4b1b70: the bot is in BotStateSyncedHitReact and the slot names the node's ContinueSyncedReact plug) gets no flight driver. So the ender's reaction clip
+  plays on and its root motion is the flight; the state (BotStateFlung 0x8341b0, not read) adds gravity, wall flop and landing.
+- The host launched GTA's ragdoll at the release with the "sync" joint's travel over 0.1 s on the join's anchor: 51.9 m/s offline, a drop beside Trevor live
+  (y15-four). That formula is deleted. Now: a fly back without the data that follows the synced reaction plays the synced clip to its end with its root motion on
+  the bot's own basis, then GTA's ragdoll takes the ped with the motion it has. OURS: a ray along each frame's travel at pelvis height hands the ped to the ragdoll
+  where it meets the world (MSM2: BotStateFlung's wall flop). A fly back with speed based data is unchanged (flyBackVelocity).
+- webthrow_host 2d (X four times, the fourth kills): the ender's hit in frame 194, the ragdoll in frame 320: 126 frames of react_combo_ender_ground_v2's own
+  motion, 10.90 m away from the hero along the hero-to-ped line, 0.29 m aside, top 0.53 m, never nearer than 1.21 m; the hand-over at 0 m/s (the clip ends lying).
+  Three new checks (the clip plays on after the hero's release; it carries the ped away; the hand-over is not toward the hero).
+- No take was found that shows MSM2's ground ender's flight on a hunter (hitfx-2's four-press groups looked at through wt_upd: none conclusive). The 10.9 m is the
+  clip's own root motion in the install's animation, not a measured flight.
+
+### Tests and numbers
+- bot_death_oracle 5,572,983 checks, bot_start_oracle (unchanged), bot_start_replay 7 checks: 0 mismatches. webthrow_host: PASS, 55 checks.
+- Host tree and mingw plugin (TrevorSwing, TrevorSwingCore) build with 0 errors. Through tools/capped.sh ctest, 15 of 15: webthrow_host, enemy_host,
+  melee_manager_host, webstrike_host, webwhip_host, webshooter_host, takedown_press_host, finisher_press_host, hit_pause_host, melee_weblines_host,
+  melee_land_host, kick_host, bot_death_oracle, bot_start_oracle, bot_start_replay.
+
+### MSM2's and ours (what changed)
+| | MSM2's | ours / stand-in |
+|---|---|---|
+| the generic death's dead test, the manager's action test and guest class | ported, oracle-checked | - |
+| a fly back without ModifyDirectionData after a synced reaction | the executor's zero launch and no flight driver, read (not ported); the clip's root motion from the install | the clip's motion applied by the host's HitReact phase, not BotStateFlung; the wall ray; GTA's ragdoll at the clip's end |
+| a fly back with other data kinds (distance based, speed from pitch, impact biased) | read: the four type hashes | not hosted: such a node after a synced reaction now also plays the clip on; without a clip, GTA's ragdoll where it is |
+
+### For the lead in GTA (never run)
+- `gta/harness/combat_check.py --peds 4 --presses 4 --gap 0.5 --dist 2 --button X --tail 4`: the first three peds as y15-four (dead at about 0.4, 1.1, 1.7 s,
+  limp at the contact). The fourth: Trevor's flying kick sends it back along the ground-hugging arc of MSM2's ender clip, about 11 m straight away from him over
+  two seconds, sliding to a stop on its back; it is still the animated ped while it flies and goes limp (dead) where it stops, so its death time is about 2 s
+  later than y15-four's 2.54 s. It must not drop at his feet. Look at: a ped kicked toward a wall or a car (it should go limp at the obstacle, not pass through),
+  and sloped ground (the clip keeps the hit's height: it may float or sink until the ragdoll takes it).
+- `--peds 2 --presses 2 --gap 0.8 --button X`: unchanged from k13-two (0.41 s, 1.26 s). `--peds 1 --presses 1 --button X --hold 0.5`: unchanged (the launcher).
+
+### NOT DONE
+1. Item 3 (the generic hit reacts 0x4b5c70 / 0x4b55e0 for a living bot kept out of a synced reaction; the prone and airborne scenarios): not started as a port.
+   Read of 0x4b5c70 for the next round: it fills BotStateHitReactGame's params (0x843850, 0x33002b0 from the actor and the slot), class 0x30815958, for the slot's
+   level (+0x2a4) 5 class 0x41b08c94, or the move's own react class ([move +0x98] +0x24) when the move's def has no +0x1f2, the level is <= 3, the target is not
+   down and the bot's graph has it; flag bits 8 (level <= 4 or the move's class), 1 (slot +0x140 == 1), 0x100 (level 0 or > 2) and a 1.0 for levels 1, 2; the
+   horizontal unit vector from the damager to the bot; then the wall reaction, Heavy for levels 4, 5, 7, Light for 3 and 6 and above, none below 3.
+2. Item 4 (BotStateKnockback's Distance and impact direction): not started.
+3. The fly back executor 0x4b30c0 is not ported and has no oracle; BotStateFlung is not read. The host's rule for a node without data rests on the disassembly's
+   no-data path and the clip.
+4. A take with a kill. Nothing ran in a game.

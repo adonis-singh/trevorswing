@@ -1016,7 +1016,6 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         for (const std::string& d : dicts) dictsLoaded_ &= loader->load(d.c_str());
     }
     if (!bots_.empty() && !dictsLoaded_) throw std::runtime_error("enemy: a ped hit before the enemy clips streamed in");
-    const ag::Data& d = *anim_.data;
     for (auto it = bots_.begin(); it != bots_.end();) {
         Bot& b = *it->second;
         const bool guest = std::find(hero.guests.begin(), hero.guests.end(), b.ped) != hero.guests.end();
