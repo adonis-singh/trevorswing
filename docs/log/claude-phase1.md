@@ -1117,3 +1117,37 @@ Main 8849557cc; PROGRESS.md has the day's list. Each round's "Lead review" is in
   that did nothing because the ground dodge is called "roll"; an offline scene for the vehicle's lines that passed with the fix
   switched off (kept, and labelled as proving nothing about the pin); a cherry-pick that missed a commit made before a branch's merge.
 
+
+## 2026-10-13 (43): the evening: verdicts, the throw's power, recordings cleared
+
+- The user: "5 is perfect." / "6 is almost perfect but can we throw them with a bit more power?" / "9 also looks perfect. maybe just work
+  on the UI of the spider sense being same as msm?" and four answers (AGENTS.md "Evening answers"). 06 v3 (f06c-20261013-135035: the ped
+  lands 31.9 m away, was 19.6; the launch 1.5 times the fly back's 20 m/s, ours) and 10 v2 (f10b-20261013-135020) are in the folder.
+- Recordings cleared on the user's word ("Sure. ensure nothing relies on them."). Rule: a take under data/recordings/dev goes when it is
+  older than 2026-10-11, named in no code, test, build file, harness script or spec (with its folder or bare) and mentioned at most
+  twice in any log or doc: 184 takes, 84 GB (238 -> 154 GB). Kept: 184 takes that code or tests name (124 GB), everything from 10-11
+  on, and 37 older ones the logs discuss. GTA sessions of 10-10 .. 10-12 deleted (262; no code reads a session); today's stay.
+  The takes' names, deleted: air-tricks-midtown audio-rays anim-blend-req2 anim-blend-ev1 anim-blend-root1 peter_ground_stairs_ref post0005-wallrun miles_retained_graph_1004 port-
+  abilities-wings1 zip-graph-inputs air_tricks_route peter_air_combo_ref anim1-swing_jump_chain wings_climb_d225 camera-set1 wings_climb_d000 camera-set
+  2 peter_fall_present_1004 peter_roll_alerted_ref peter_fall_view_1004 peter_fall_jump_gate_1005 perch-issue-3 peter_fall_reference_1004 post0005-wallc
+  rawl audio-ray-boundaries camera-dev9 hitref-4 peter_ground_roll_back_ref enemyreact-1 hitref-6 port-state-fproc2 ledge-grab-1 hitref-trav port-state-
+  fproc4 peter_swing_intro_launch hitref-5 scaled-ledge-3 port-state-phys1 port-state-fdrv1 attach-port-sm1 port-state-phys2 port-state-fproc5 port-abil
+  ities-tsground2 port-abilities-tsground3 port-state-dive1 hitref-2 post0005-peterground wallprobe-2 port-state-ar1 spidersense-2 port-zip-3 port-state
+  -fproc1 wallprobe-4 port-abilities-ground1 enemyreact-10 port-zip-2 airdive-1 port-state-dev1 scaledledge_bulk_swing_jump_chain port-state-dev4 port-a
+  bilities-tsground1 anim-survey-falls_landings harness-callers tracker-tim-1 wamtgt-2 spidersense-3 port-state-dev3 anim-survey-swing_jump_chain wam-4 
+  wam-1 wam-3 port-abilities-explore1 wamtgt-live2 webline-2 wampick-tgt1 port-swing-hang2 anim-survey-point_launch gadgets-ground1 dodge-boundaries cla
+  ude_polish_rum_peter_zip_wings port-swing-hang1 port-state-dev2 anim-survey-web_zip wamtgt-1 standalone-req3 wampick-tricks3 port-swing-hang3 wampick-
+  tricks wampick-tricks2 standalone-req2 port-swing-dive3 port-swing-dive4 wallrun-survey1 port-state-sexit2 airmelee-ct3 airmelee-ct2 rumble_bake lock-
+  tricks airmelee-ct5 airmelee-ct4 claude_polish_rumble_sling2 harness-input3 airmelee-ct claude_polish_rumble_sling animimpact-2 wamuser-5 standalone-o
+  rder1 webline-1 crawl-size anim3-zip_wall standalone-loadstack2 airmelee-wk claude_polish_rum_air_combo scaledledge_bulk_fall_rt100 harness-fall150n a
+  nim3-swing_dive harness-fall125n claude_polish_rum_peter_air_tricks port-zip-1 abilities-ik3 rumble_swing anim3-point_launch anim3-web_zip claude_poli
+  sh_rum_peter_charge_jump air-tricks5 air-tricks4 air-tricks2 standalone-wload1 claude_polish_rum_peter_swing_launch air-tricks3 standalone-users-snap1
+   claude-fixes-wall-crawl-corner surface-street-1 claude-fixes-wall-gap5-jump rec_test claude-fixes-wall-thin10-jump claude-fixes-wall-in10-jump claude
+  -fixes-wall-in13-jump claude-fixes-wall-crawl-crawl claude-qa-corner_t3500R claude-qa-corner_t2600L claude-qa-corner_t2600R claude-qa-corner_t900L cam
+  watch-mode claude-qa-corner_t0R airmelee-cfg claude-qa-corner_t3500L claude-qa-corner_t900R harness-watch1 claude-qa-corner_fr anim3-fall_rt130 claude
+  _polish_bake_drop trick-probe claude-qa-corner_rrt claude-qa-corner_t0L peter_wall_dodge_jd claude-qa-corner_fl claude-qa-corner_r claude-qa-corner_l 
+  a7c-watch-2 claude-qa-corner_lrt a7c-watch-1 animimpact-5 claude_ground_watch_allowidle standalone-cont2 standalone-readback1 standalone-loadwatch1 st
+  andalone-push1 standalone-loadstack1 peter_land_probe standalone-lobby1 standalone-loadreq1 standalone-loadstate1 standalone-users-init1 standalone-wa
+  tch1 hitches.union.spec anim-blend-root2 standalone-engine-init1 standalone-world1 standalone-sys1 abilities-run1.union.spec standalone-ins1 abilities
+  -perch2 standalone-desc1 claude_polish_probe dev_attach-1.log standalone-cont1 
+- Running: claude-spidersense (the look as MSM2's; it has GTA), claude-yankport thirty. Next: gunmen that move between their shots.
