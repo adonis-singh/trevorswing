@@ -871,3 +871,24 @@ Running: claude-animdata three; the combat camera (claude-hitfx nine: the take's
 claude-rangedtarget fifteen (the wall's variant tags, the try-fire, the window); claude-yankport eighteen (dev/kill-2,
 the fly back executor, the generic hit reacts); claude-weblines ten (the web status' decay, the deactivate event,
 Kill_v6). GTA and MSM2 stopped, locks free.
+
+## 2026-10-13 (33) 09:30 .. 13:00: two things I had told the user were wrong; feedback clips 08 again and 10
+
+- A kill by an ordinary hit: dev/kill-2 (kill_health.spec) has one, record frame 3718: MSM2 runs the death animation
+  (React_Knockdown: the enemy thrown back about 3 m, the ragdoll at the clip's event 30 frames on), not "limp at the
+  hit, pushed 3 .. 6 m/s", which I had merged in claude-yankport thirteen and shown the user as clip 08. Ported and
+  hosted (round eighteen); the first live run was a fatal in the plugin's log line (HostEnemies::row), fixed; the
+  offline rig calls row() and status() every frame since round nineteen. Clip 08 replaced, with the correction in the
+  README.
+- The tall wall's pin: MSM2's pose tags (0x69cb80 / 0x69cfd0, ported in claude-rangedtarget fifteen) pick the Upright
+  variants for a standing ped; the head-down hang I had called MSM2's was the bake's fallback. Live the ped is held
+  upright in the net, back or face to the wall by how he stood. Clip 10 (web to wall, side by side with dev/webwall-1,
+  lined up by the first tap) is in the feedback folder with what differs written out.
+Also merged: claude-weblines ten (the wrap's 3.5 s after one hit), claude-hitfx nine and ten (the camera specs, the
+attitude's phase A time, the context blender's blend and Solve whole replayed on dev/camera-1 .. 3), claude-yankport
+nineteen (the synced guest's hit pause share).
+Takes: dev/camera-1 .. 3 (the mover's whole 0x1130 bytes; none has a fight's end), dev/webtap-1 (the RB tap's read:
+re/specs/gadgets/weapon_input.spec; the spec needed `img+0x...` and its own label beside shot_target3.spec).
+Running: claude-animdata three (since 03:10); claude-combatfix one (defects 18, 21, 20, 22); a fresh worker on
+claude-yankport (the four reaction ports), on claude-rangedtarget (the shot's timing), claude-hitfx eleven (the
+camera's blender and vf13). GTA and MSM2 stopped, locks free.
