@@ -1999,9 +1999,10 @@ Cherry-picked on main 5d82542ee in data/worktrees/claude-phase1; whole tree buil
   BotStateKnockback.
 
 
-## Round twenty-three (2026-10-13): the synced guest's start (item 1: the lifted bot's voice, and two things found on the way). Items 2, 3, 4: see the hand-over
+## Round twenty-three (2026-10-13): the synced guest's start (item 1: the lifted bot's voice, and two things found on the way); a rig scene for the generic react (item 2). Items 3 and 4 NOT started
 
-Commit on claude-yankport (on main 9ce1836bb): 04c9c6bc1 (the host and its tests) and the commit with this log. Changed: gta/plugin/src/msm2host/enemy.{h,cpp}
+Commits on claude-yankport (on main 9ce1836bb): 04c9c6bc1 (item 1: the host and its tests), 4fe3fec21 (its log), bb6392010 (item 2: the scene) and the
+commit with this log. Changed: gta/plugin/src/msm2host/enemy.{h,cpp}
 (the join, the knock up's start, the clip sounds), **shared files**: gta/plugin/src/msm2host/melee_manager.{h,cpp} (the guest's join moved from frame()'s poll
 to a function the bot calls), gta/plugin/src/msm2host/traversal.h (MeleeGuests: syncPreview takes that function, syncJoin is gone, `#include <functional>`);
 tests/host/{hit_audio_host,melee_manager_host,webthrow_host,webwhip_host}.cpp; docs/re/enemy-react.md ("Round twenty-three"). Not touched: webshooter.*,
@@ -2087,3 +2088,50 @@ wam.*, ported.cpp, air.cpp, the camera, hero_audio.cpp, the audio posts' receive
 - `--peds 1 --presses 4 --gap 0.5 --dist 1.6 --button X --survive --sound --tail 3`: Trevor advances with every hit and the ped is pushed away from him
   (before: the pair backed up, the ped coming toward him); the ped does not twitch toward him on the frame each reaction starts; the pain voices as before.
 - `--peds 2 --presses 2 --gap 0.8 --dist 2 --button X --tail 3`: the kills as y22-two (enemy_deathanims=2, enemy_generic=0/0); a fatal line would be mine.
+
+### 3. Item 2: a scene that reaches HostEnemies::genericReact [run]
+- **No input reaches it on the host, and one of its two branches cannot be reached at all.** A living ped is "off the ground" for the react context only
+  while the bot host has it in a knock up or an air reaction (Bot::airborne), and only above 1 m (wam.cpp PedTargetFlags: within 1 m the WAMTarget keeps
+  its ground flag 0x1000). For such a target the hero's picker starts air moves (IsAirTargeter: the synced air reaction), and the launcher (112 frames)
+  outlasts the lift (the ragdoll takes the ped 63 frames after it leaves the ground, still 2.9 m up), so no ground move of his lands on it: round
+  twenty-two's four offline probes and the lead's four live runs stayed 0/0 for that reason. The ground generic react (React_Knockback through 0x4b5c70)
+  needs 0x69dae0 to keep the bot out (above 1 m) AND 0x4b1060 to call it near the ground (within 1 m, this frame's fall counted): only a bot falling
+  through 1 m in that frame has both, and the host's flights hand the ped to GTA's ragdoll far above it. `enemy_generic=<ground>/<air>`: the first number
+  cannot move on the host as it is.
+- A first try on the bot host alone (melee_manager_host's rig, a bare move image) could not lift the ped: the react graph's default synced reaction for a
+  bare packet has no knock up behind it, the ped rises by the launcher clip's own motion while still in its synced reaction and counts as on the ground
+  (probe removed).
+- The scene (tests/host/webthrow_host.cpp, Script::groundHitAt): the real traversal's launcher on a ped that survives (X held; the react graph's own
+  reaction and knock up), then on a chosen frame the rig gives the bot host a ground move's start and impact directly (a move image whose damage
+  application is a synced one without IsAirTargeter, knockback 3, the hero as he is). Frame 116 (the ped 1.25 m up) and 130 (2.72 m): enemy_generic=0/1,
+  the ped shows react_airdefault, rises 0.436 m from where it is (0x4b55e0's PeakHeight 0.4 times the draw), travels 0.512 m away from the hero, and the
+  ragdoll takes it 40 frames later. Frame 113 (0.83 m up): 0/0, the move's synced ground reaction starts (the host's ground flag within 1 m) and the ped
+  plays react_combo_ground_1 0.83 m above the ground until the ragdoll at frame 175: what a hit on a ped just leaving the ground would look like; not
+  compared with MSM2.
+- Host mutants (webthrow_host, 84 checks): GenericReact's answer dropped: FAILS (8 checks); the air react keeps the old flight's peak: FAILS (2: 3.0 m);
+  keeps its travel: FAILS (2: 1.28 m); does not request its class: FAILS (2); a living bot kept out gets the death animation's branch: FAILS (10);
+  0x69dae0 not asked for a living bot (round twenty-one's rule): FAILS (8); `b.y0 = Pos(b.world).y` left out of the air react: **NOT caught** (the pop
+  comes out the same; why is not followed).
+- The injected hit is **[ours]** as a test device only; nothing in the plugin changed for item 2.
+
+### Hand-over: NOT DONE
+1. Item 3, BotStateHitReactGame (OnEnter 0x843cf0, vf28 0x843fe0, vf21 0x843ef0, Update 0x3300690, 0x33003a0, 0x3300360) and BotStateKnockUp as ports:
+   not started. Corrections and landmarks for BotStateKnockUp: its OnEnter is **0x8484f0** (502 lines; the brief's 0x8497e0 is its Update, with 0x84a6b0
+   the phase, 0x849a60 the motion, 0x8494b0). Read of the OnEnter so far: the base start, the params copied to +0x78 (so params +0x88, the flags, is state
+   +0x100); graph tag 0xd2af81f0 = 0xcb6bc5db or 0x85e3862c by the sign of a dot product (0x8487b5); **0x8487d8: flags bit 0 clear: vf26(class params
+   +0x38, blend params +0x84), then 0x28ce660 start time from the clip's 0x5c8c0ec0 event when > 0 and from params +0x80 when > 0; bit 0 set: only the
+   playing instance's handle to +0x60**; the hit pause share 0xaf6010 at 0x848885. The takes' re_knockup records (dev/enemyreact-2: 3752, 5579, 7580 the
+   launcher's: class 0x71203efc, peak 3.00, time to peak 0.60 / 0.54 / 0.68, flags 0x0b; 3809, 5635, 7656: class 0x16884cc6, peak 0, flags 0x0d; 5664:
+   0x1d3d3f95, flags 0x4d) are the replay's inputs. The host's flight for comparison: the lifted ped tops 3.36 m 42 frames after it leaves the ground and
+   the ragdoll takes it at 2.93 m, 63 frames after.
+2. The executor 0x4b89b0 (602 lines) builds those params and is not ported either; only its head is read (the continue test, flags bit 0, params +0x6c from
+   the synced state's +0xdc, the playing class). Its draw (Xorshift at 0x4b8c09) and the rest are round twelve's stand-in in startReaction.
+3. Item 4, BotStateKnockback 0x4b93b0: not started; round twenty's and twenty-two's hand-overs stand.
+4. From item 1, left open: which function stops MSM2's hero clip exactly on its impact time on the impact's frame (the host's hero is not checked for it;
+   the guest handles a late hero, table above); OnEnter's unhosted work (table); the blend for a bot that gets no share; a rig case with a guest clip
+   that has a SoundEvent before its impact (the uncaught mutant); the guest's catch-up rate after the pause (the takes' first steps after the hold are
+   0.017 .. 0.051 s a frame: CopyRates / Rate, the manager's; not looked at).
+5. Within 1 m of the ground the host starts a ground move's synced reaction on a ped that is in the air (item 2's frame 113): MSM2's WAMTarget ground
+   flag for a bot in BotStateKnockUp is not read from a take.
+6. Why the round stops here: items 1 and 2 with their tests, mutants and this log took the worker's context; a port of either state would not have had
+   an oracle.

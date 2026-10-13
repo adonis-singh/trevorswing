@@ -429,3 +429,8 @@ hunter's baked reaction classes on the bot graph, 772 SoundEvents, 52 such, remo
 0.033), React_Combo_Ender_Wall_v1 (+0.021), React_WebStrike(_Ground) (+0.02), React_Knockback's six clips (+0.011 .. 0.021). Only pairs whose two impact
 times differ were hit by the old jump (the launcher 0.4000 / 0.2000 against 0.6667; Combo_Ground_1 0.3021 against 0.3000 / 0.3393 / 0.5333;
 Combo_Ground_2 0.3000 against 0.3349 / 0.3589); a pair with equal times started right by accident.
+
+The generic react on the host (round twenty-three, tests/host/webthrow_host.cpp): reached only by a ground move's hit the rig gives the bot host on a ped
+the real launcher lifted; the air react starts above 1 m (the host's WAMTarget ground flag is kept within 1 m, wam.cpp PedTargetFlags), so the ground
+generic react (0x4b5c70 through GenericReact, which needs "near the ground" within the same 1 m) is not reachable on the host as built. No input of the
+hero's reaches either: his picker starts air moves at a lifted ped and the launcher outlasts the lift.
