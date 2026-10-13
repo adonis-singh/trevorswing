@@ -3,6 +3,8 @@
 #pragma once
 #include <cstdint>
 
+#include "msm2/math.h"
+
 namespace msm2::botstate {
 
 // The behavior's fields the check reads (offsets in the BehaviorBotReactGraph object): +0x34 u8 the reaction's kind (0xc and 0x1f let the finder take webbed bots),
@@ -29,5 +31,37 @@ struct WallHitEnv {
 
 // 0x4b2810: true when a wall reaction was started.
 bool WallHitCheck(const uint8_t* behavior, bool checkEntity, WallHitEnv& env);
+
+// ---- what sets the check up when a reaction starts
+struct WallSetupEnv {
+  virtual ~WallSetupEnv() = default;
+  // The bot's BotConfigHitReactGame through its hit react component ([[behavior + 8] + 0xe8] + 0x1c -> 0x29bd7b0, a 0xadf08f0; 0x69ade0), null without: +0x70
+  // CanWallFlop, +0xac ImpactWebDistToWallStuck, +0xb8 LightWallHitDetectionDistance.
+  virtual const uint8_t* HitReactConfig() = 0;
+  virtual uint32_t TypeHash(const uint8_t* type) = 0;                     // the wall type object's vf1: 0x241361a6 light, 0x3538470e heavy, 0x594f7d2d the base
+  virtual const uint8_t* ComponentFromHandle(uint32_t handle) = 0;        // 0x29bd7b0(behavior + 0x70): +0x108 | +0x10c bit 0, the bot is webbed
+  virtual bool EventWallStickDistance(const uint8_t* event, float* out) = 0;  // 0xbe0a00: the event's custom data 0xe4844dab
+  // ---- 0x4aefe0's
+  // 0x28a42c0(Actor(behavior + 0x48), ClassInfo 0xad99ab0, 0): the bot's WallHitTrajectoryCheck; its handle (+0x1c) goes to behavior +0x64.
+  virtual const uint8_t* TrajectoryComponent() = 0;
+  virtual const uint8_t* Capsule() = 0;                                   // [[[behavior + 8] + 0x98] + 0x48], null without: +0x70 the radius added to the distance
+  virtual const uint8_t* BotObject() = 0;                                 // the bot actor's object, null without: +0x20 its forward, +0x78 its scale
+  // The event's damager (the handle at event +0x138): false without its actor; else the bot's and the damager's positions (0x378800).
+  virtual bool DamagerPosition(const uint8_t* event, Vec3* bot, Vec3* damager) = 0;
+  virtual Vec3 HitDirection(const uint8_t* event) = 0;                    // 0x2ffe480(event + 0x1e8)
+  virtual void SeedDistance(const Vec3& displacement) = 0;                // 0x62d420(component, displacement)
+  virtual void SeedVelocity(const Vec3& velocity, float gravity) = 0;     // 0x62d880(component, velocity, gravity)
+};
+
+// 0x4aefe0(behavior, event, distance, direction, velocity, gravity): the trajectory check's seeds for a reaction. A distance above 0 seeds by distance along the given
+// direction, else along the event's hit direction flattened (when it has one), else from the damager to the bot, else the bot's backward, over the distance plus the
+// capsule's radius (0.4 without a capsule); a velocity or a gravity seeds by velocity.
+void WallSeedForReaction(uint8_t* b, const uint8_t* event, float distance, const Vec3* direction, const Vec3* velocity, float gravity, WallSetupEnv& env);
+// 0x4aecf0(behavior, event, type, fallback, direction, velocity, gravity): a reaction's wall type into the behavior's words (+0x3b0 .. +0x3c0) and the seed's distance.
+// Light (WallHitReactionTypeLight: +0x28 AllowWallStick, +0x2c InitialCheckDistance, +0x30 Delay, +0x34 MaxDuration): the distance is InitialCheckDistance, or without
+// one the config's ImpactWebDistToWallStuck raised to the event's WallStickDistance for a webbed bot whose type allows the stick, else LightWallHitDetectionDistance;
+// the window +0x3b8 MaxDuration or 0.1. Heavy (+0x28 ImpactDamage, +0x2c ImpactHitPause, +0x30 InitialCheckDistance, +0x34 Delay, +0x38 MaxDuration): window -1
+// without a MaxDuration. The base type takes the fallback once, without direction, velocity and gravity. Nothing without the config's CanWallFlop.
+void WallTypeSetup(uint8_t* b, const uint8_t* event, const uint8_t* type, const uint8_t* fallback, const Vec3* direction, const Vec3* velocity, float gravity, WallSetupEnv& env);
 
 }  // namespace msm2::botstate
