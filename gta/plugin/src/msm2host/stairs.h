@@ -1,0 +1,71 @@
+// [ours] Smooth stairs for the hosted hero on foot. MSM2's mover follows every tread of a staircase (the ported mover eases a rise to the
+// ground at its settle rate and takes a drop at once, port/mover/standard.cpp GroundState): at walking speed the body climbs 0.22 m in
+// 0.2 s, stands for 0.4 s, climbs again, and a descent does the same; the follow camera's target takes the same pulses. MSM2's own maps
+// have ramps where GTA has real steps, so MSM2 never showed it, and GTA smooths its own peds. The user, 2026-10-13: "stairs have trevor
+// snap up and down on them, it is not smooth go up or down like either game".
+//
+// The placement (and the camera's view of the hero) is lifted by `lift()` metres along up: the mover's own position is untouched (the
+// next frame starts from it, Ported subtracts the lift from the ped it observes). While the hero stands on the mover's ground and
+// moves, the height he is drawn at is the ground height smoothed over his path: the first-hit heights of rays dropped at 11 points
+// within half a metre ahead of and behind him along his motion, weighted by a triangle, those that are walkable, outward from the one under him
+// while neighbours differ by no more than a riser. A staircase's smoothed height is a ramp through the middle of its treads (feet within half a rise of a tread), a
+// ramp or flat ground its own height (the window is symmetric, so the lift is zero), and a ledge or a drop leaves the rays beyond it out
+// (a rise of more than a riser ends the window). Standing still, in the air or in any other state the lift decays to nothing, so a stop settles the feet on the
+// tread and a jump or a fall starts from the mover's height.
+#pragma once
+
+#include "traversal.h"
+
+namespace msm2host {
+
+class StairSmoother {
+public:
+    // The rays: this many points each side of the hero's, kSpacing apart, from kReachUp above his feet to kReachDown below them.
+    static constexpr int kSide = 20;
+    static constexpr float kSpacing = 0.03f;
+    // The triangle's half width (weight 1 - |s| / kTriangle): the outermost points count a sixth.
+    static constexpr float kTriangle = 0.65f;
+    static constexpr float kReachUp = 0.7f, kReachDown = 0.7f;
+    // A ray counts when its surface is walkable (normal y), no more than kMaxRiser from its neighbour towards him (a stair's rise, GTA's
+    // are 0.15-0.25 m) and no more than kMaxStep from the ground under him (a staircase's slope over the window).
+    static constexpr float kMinNormalY = 0.6f;
+    static constexpr float kMaxRiser = 0.28f, kMaxStep = 0.5f;
+    static constexpr int kMissed = 3;  // rays without a hit in a row that end the window
+    // A staircase in the window: kMinRisers rises of one direction of at least kMinRiser each (adjacent rays closer than kFlat are level),
+    // and for kHold seconds after the last frame that saw one (the window's end at a staircase's first and last tread).
+    static constexpr int kMinRisers = 3;
+    static constexpr float kMinRiser = 0.08f, kFlat = 0.02f, kHold = 0.3f;
+    // The smoothing's weight comes in and goes out over these (s).
+    static constexpr float kBlendIn = 0.25f, kBlendOut = 0.25f;
+    // The lift never exceeds this (half a stair plus the settle of the mover's ease).
+    static constexpr float kMaxLift = 0.3f;
+    // The drawn height follows the window's mean over this distance of travel (m; the time is that over his speed, within kFollowMin ..
+    // kFollowMax s): it smooths the steps the rays' crossing of a riser makes without lagging on a slope by more than 5 cm. The lift
+    // decays with kDecay (s) when it does not apply.
+    static constexpr float kFollowDistance = 0.06f, kFollowMin = 0.017f, kFollowMax = 0.12f, kDecay = 0.06f;
+    // The weight of the smoothed height by horizontal speed (m/s): none below kStill, all from kMoving.
+    static constexpr float kStill = 0.1f, kMoving = 0.3f;
+
+    struct Frame {
+        float dt;
+        Vec3 feet;      // the mover's position (the feet), MSM2 space
+        bool standing;  // Ground state, the mover on its ground
+    };
+    // The lift of this frame (m along up).
+    float frame(const Frame& f, World& world);
+    float lift() const { return lift_; }
+    void reset() { *this = StairSmoother{}; }
+
+private:
+    float decay(float dt);
+
+    float lift_ = 0.0f;
+    Vec3 prev_{};
+    bool havePrev_ = false;
+    Vec3 dir_{};
+    bool haveDir_ = false;
+    float sinceStairs_ = 1e9f;
+    float blend_ = 0.0f;  // 0 .. 1: how much of the stairs' smoothing is on
+};
+
+}  // namespace msm2host

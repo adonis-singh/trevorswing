@@ -1,0 +1,159 @@
+// The hosted hero's stairs smoothing (gta/plugin/src/msm2host/stairs.{h,cpp}, [ours]) over synthetic ground, with a model of the mover
+// that eases onto the ground under it at 1.1 m/s either way, as the ported mover does at walking speed on GTA's staircase at 285,-300
+// (offline tse_game, 60 Hz: the body climbs 0.22 m in about 0.2 s and stands for 0.4 s, both ways).
+//
+// Checked, at 0.5, 1.5, 3 and 6 m/s on a staircase (tread 0.3 m, rise 0.22 m) up and down:
+//   the drawn height (mover + lift) changes by at most 1.5 times the staircase's mean slope per frame plus 2 mm, and never against
+//   the direction of travel once the climb has started (the mover alone stalls and jumps by far more);
+//   the drawn height stays within 0.16 m of the tread under the hero (half a rise plus the follow lag);
+//   the lift is zero on flat ground and on a smooth ramp, on a single curb, on a 0.6 m ledge, and on two steps;
+//   the lift decays to nothing within 0.5 s when he stops or is not on the ground;
+//   the same run twice gives the same lifts.
+// Usage: stairs_host
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <vector>
+
+#include "stairs.h"
+
+using namespace msm2host;
+
+namespace {
+
+int fails = 0;
+void check(bool ok, const char* what, double got) {
+    if (!ok) {
+        ++fails;
+        std::printf("FAIL %s (%g)\n", what, got);
+    }
+}
+
+// Ground height by position; every ray is vertical.
+class Ground final : public World {
+public:
+    std::function<float(float, float)> height;
+    bool ray(Vec3 a, Vec3 b, RayHit& hit) override {
+        const float h = height(a.x, a.z);
+        hit = {};
+        if (h > a.y || h < b.y) return false;
+        hit.pos = {a.x, h, a.z};
+        hit.normal = {0.0f, 1.0f, 0.0f};
+        hit.dist = a.y - h;
+        return true;
+    }
+    void gather(Vec3, float, std::vector<Volume>&) override {}
+    bool sweep(Vec3, Vec3, float, RayHit&) override { return false; }
+    bool capsuleCast(Vec3, Vec3, float, Vec3, RayHit&) override { return false; }
+    void overlap(Vec3, float, std::vector<RayHit>&) override {}
+    Mat4 entityTransform(int) override { return {}; }
+    void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override {}
+};
+
+constexpr float kDt = 1.0f / 60.0f;
+constexpr float kTread = 0.3f, kRise = 0.22f;
+
+float stairs(float z) { return kRise * std::floor(z / kTread); }
+
+struct Trace {
+    std::vector<float> drawn, lift, ground, z;
+};
+
+// Walks along +z (or -z) over `height` at `speed` for `seconds`, the mover easing onto the ground at 1.1 m/s. standing(t) says whether the
+// hero is on the ground at time t (Frame::standing); speedAt(t) overrides the speed.
+Trace walk(const std::function<float(float, float)>& height, float z0, float speed, float seconds, bool standingAfter = true,
+           float stopAt = -1.0f) {
+    Ground world;
+    world.height = height;
+    StairSmoother smoother;
+    Trace t;
+    float z = z0, y = height(0, z0);
+    for (float time = 0; time < seconds; time += kDt) {
+        const bool stopped = stopAt >= 0 && time >= stopAt;
+        z += (stopped ? 0.0f : speed) * kDt;
+        const float g = height(0, z);
+        const float rate = std::max(1.1f, 1.3f * kRise / kTread * std::fabs(speed));  // faster at a run: it keeps up with the stairs
+        y += std::clamp(g - y, -rate * kDt, rate * kDt);
+        const float lift = smoother.frame({kDt, {0, y, z}, standingAfter || time < seconds - 1.0f}, world);
+        t.drawn.push_back(y + lift);
+        t.lift.push_back(lift);
+        t.ground.push_back(g);
+        t.z.push_back(z);
+    }
+    return t;
+}
+
+void stairRun(float speed, bool up) {
+    const float sign = up ? 1.0f : -1.0f;
+    const float z0 = up ? 0.0f : 20.0f * kTread;  // 20 steps
+    const float seconds = 18.0f * kTread / speed;
+    const auto height = [&](float, float z) { return stairs(std::clamp(z, 0.0f, 20.0f * kTread)); };
+    // The direction of travel is +z going up; descending walks the same staircase backward (speed negative).
+    const Trace t = walk(height, z0, sign * speed, seconds);
+    const float slope = kRise / kTread * speed * kDt;
+    float most = 0.0f, against = 0.0f, far = 0.0f, stall = 1.0f;
+    // Past the first four treads (and 1 m before the end): the first riser is the mover's own, the window needs three to see a staircase.
+    size_t from = 0;
+    while (from < t.z.size() && std::fabs(t.z[from] - z0) < 4 * kTread) ++from;
+    for (size_t i = from + 1; i < t.drawn.size(); ++i) {
+        const float d = (t.drawn[i] - t.drawn[i - 1]) * sign;
+        most = std::max(most, std::fabs(d));
+        against = std::min(against, d);
+        far = std::max(far, std::fabs(t.drawn[i] - t.ground[i]));
+        stall = std::min(stall, std::fabs((t.drawn[i] - t.lift[i] - (t.drawn[i - 1] - t.lift[i - 1])) * sign));
+    }
+    char what[96];
+    std::snprintf(what, sizeof what, "%s at %.1f m/s: per-frame step <= 1.5 x the slope + 2 mm (slope %.4f)", up ? "up" : "down", speed, slope);
+    check(most <= 1.5f * slope + 0.002f, what, most);
+    std::snprintf(what, sizeof what, "%s at %.1f m/s: never against the travel", up ? "up" : "down", speed);
+    check(against >= -0.002f, what, against);
+    std::snprintf(what, sizeof what, "%s at %.1f m/s: within 0.16 m of the tread", up ? "up" : "down", speed);
+    check(far <= 0.16f, what, far);
+    std::snprintf(what, sizeof what, "%s at %.1f m/s: the mover alone stalls (the test is a test)", up ? "up" : "down", speed);
+    check(speed > 1.5f || stall < 0.2f * slope, what, stall);
+}
+
+float maxLift(const Trace& t) {
+    float m = 0.0f;
+    for (float l : t.lift) m = std::max(m, std::fabs(l));
+    return m;
+}
+
+}  // namespace
+
+int main() {
+    for (float speed : {0.5f, 1.5f, 3.0f, 6.0f})
+        for (bool up : {true, false}) stairRun(speed, up);
+
+    // Flat ground, a smooth ramp (30 degrees), one curb, two steps, a 0.6 m ledge: the mover's own.
+    check(maxLift(walk([](float, float) { return 2.0f; }, 0.0f, 3.0f, 4.0f)) == 0.0f, "flat: no lift", 0);
+    check(maxLift(walk([](float, float z) { return 0.577f * z; }, 0.0f, 3.0f, 4.0f)) < 1e-4f, "ramp: no lift", 0);
+    check(maxLift(walk([](float, float z) { return z < 6.0f ? 0.0f : 0.15f; }, 0.0f, 1.5f, 8.0f)) == 0.0f, "curb: no lift", 0);
+    check(maxLift(walk([](float, float z) { return z < 6.0f ? 0.0f : z < 6.4f ? 0.2f : 0.4f; }, 0.0f, 1.5f, 8.0f)) == 0.0f, "two steps: no lift", 0);
+    check(maxLift(walk([](float, float z) { return z < 6.0f ? 0.0f : -0.6f; }, 0.0f, 1.5f, 8.0f)) == 0.0f, "ledge down: no lift", 0);
+    check(maxLift(walk([](float, float z) { return z < 6.0f ? 0.0f : -3.0f; }, 0.0f, 1.5f, 8.0f)) == 0.0f, "drop below the reach: no lift", 0);
+
+    // Stopping on the staircase, and leaving the ground on it: the lift decays.
+    {
+        const auto height = [](float, float z) { return stairs(std::clamp(z, 0.0f, 20.0f * kTread)); };
+        const Trace stop = walk(height, 0.0f, 1.5f, 6.0f, true, 3.0f);
+        check(std::fabs(stop.lift.back()) < 1e-3f, "stop on the stairs: the lift is gone after 3 s", stop.lift.back());
+        const size_t half = size_t(3.5f / kDt);
+        check(std::fabs(stop.lift[half]) < 0.01f, "stop on the stairs: under 1 cm half a second later", stop.lift[half]);
+        const Trace air = walk(height, 0.0f, 1.5f, 6.0f, false);
+        check(std::fabs(air.lift.back()) < 1e-3f, "off the ground: the lift is gone", air.lift.back());
+        float most = 0.0f;
+        for (size_t i = 1; i < air.lift.size(); ++i) most = std::max(most, std::fabs(air.lift[i] - air.lift[i - 1]));
+        check(most < 0.05f, "off the ground: the lift ends without a jump", most);
+    }
+
+    // Deterministic.
+    {
+        const auto height = [](float, float z) { return stairs(std::clamp(z, 0.0f, 20.0f * kTread)); };
+        const Trace a = walk(height, 0.0f, 1.5f, 4.0f), b = walk(height, 0.0f, 1.5f, 4.0f);
+        check(a.lift == b.lift, "two runs give the same lifts", 0);
+    }
+    std::printf("%s\n", fails ? "stairs_host FAILED" : "stairs_host passed");
+    return fails ? 1 : 0;
+}

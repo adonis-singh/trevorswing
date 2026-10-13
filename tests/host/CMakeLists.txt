@@ -15,6 +15,11 @@ add_test(NAME threat_look_host COMMAND threat_look_host)
 add_test(NAME spidersense_fx_check COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/spidersense_fx_check.py)
 add_test(NAME webshot_origin_check COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/webshot_origin_check.py)
 if(NOT CMAKE_CROSSCOMPILING)
+  # The hosted hero's stairs smoothing (stairs.cpp) over synthetic ground, with a mover model that eases onto the ground.
+  add_executable(stairs_host stairs_host.cpp)
+  target_include_directories(stairs_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
+  target_link_libraries(stairs_host PRIVATE tse_traversal)
+  add_test(NAME stairs_host COMMAND stairs_host)
   # The bot host without a game: the wall stick and a thrown synced guest (enemy_host.cpp).
   add_executable(enemy_host enemy_host.cpp ${MSM2HOST}/enemy.cpp)
   target_include_directories(enemy_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)

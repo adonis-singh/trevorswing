@@ -29,6 +29,7 @@ struct CameraHero {
     bool collision = true;
     msm2::Mat4 actor{};  // hero actor transform after the hero update (SwingCam actor_mat, [[cm+0x10]])
     const msm2::mover::MoverStandard* mover = nullptr;  // the hero's mover [[cm+0x78]+0xf8]
+    float lift = 0;  // [ours] stairs.h: the hero's height above the mover's, added to its smoothed target (mode 0 of the target source)
     // The hero rides a moving surface (0x35357e0 resolves its rider's surface): the camera's collision query then
     // also sweeps the surface alone (CameraCollision_Query, from the pivot: the hero's CameraTarget vf 0x98 offset
     // is zero). The host does not set it yet (no World filter).
