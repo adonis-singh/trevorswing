@@ -940,3 +940,34 @@ Main 2174bd103. Each round has its "Lead review" (rerun tests, my own mutants, l
 - Workers running: enemy hit reacts and knock-back (yankport twenty-two), HeroWeaponStateFiring (rangedtarget eighteen),
   MeleeIntoCollision and JumpToAirTarget (combatfix three), the combat mover's update, selection and host (hitfx thirteen), the hit
   sounds' frame offset and leftovers (audio-combat three).
+
+## 2026-10-13 (36): five more rounds merged, one held back twice; the takes; feedback clip 08 with sound
+
+Main b8e2ce848. Each round has its "Lead review" in its own log.
+- **Merged**: claude-yankport twenty-two (the generic react executors; their host branch reached by no input) and twenty-three (the
+  guest joins the synced move in MSM2's order: the lifted enemy's ENM_NV_PAIN_LAUNCH_MASTER is posted once, five rows after the
+  launcher's impact; an X x4 combo on a survivor pushes him away with the hero following); claude-rangedtarget eighteen
+  (HeroWeaponStateFiring: the shot at HeroGadgetConfig.DefaultFireTime 0.0333 s from the install); claude-hitfx thirteen (three more of
+  the combat mover's steps; the corrected map of its frame: the host is further off than rounds eleven and twelve wrote);
+  claude-combatfix three (WAMCollisionFinder and HeroStateMeleeIntoCollision's own virtuals as ports; the finder off in the plugin).
+- **Not merged**: claude-audio-combat three and four (the impact batch after the frame's advance; the synced manager's impact rate
+  0x36a3fd0, which is what puts MSM2's hero clip exactly on the impact time). Round three alone broke webthrow_host (the dying ped
+  held two frames of the pause for three); round four fixed that on its own base, but on main with yankport twenty-three one check
+  fails: a SURVIVING guest shows its reaction clip on frame 83 for a fire in frame 80 (after the pause instead of on the hit). The
+  resolved stack is the tag audio-r4-stacked; a fresh worker integrates (round five).
+- **Settled by reading, not by a take**: X on the ground at a lifted ped is the graph's own action "GroundToAir" (node 113,
+  WAMHeroStateType_Air); the launched bot carries the Air target flags in MSM2 too (jumptoair-1). dev/groundtoair-1's one MeleeAir
+  came after the hero's own AirHitReact, so the press itself is still unseen.
+- **Takes (lead)**: dev/jumptoair-2 (no lift), jumptoair-3 (one JumpToAirTarget, with the audio hooks, no air hit), groundtoair-1,
+  clipclock-1, intocollision-1 (786 finder reads, no state entry), intocollision-2 (one HeroStateMeleeIntoCollision with the mic hooks,
+  46 fps), camera-7 (round thirteen's ten new hooks; about 56 fps on average with dips to 20).
+- **Feedback folder**: 08_one_hit_three_enemies__gta_only.mp4 replaced by today's build WITH SOUND (combat_check's new `--sound`:
+  audio.Recorder with the video, lined up by the recording's clocks plus demo_video's 0.18 s lag; not checked by ear). README entry
+  rewritten with what is new and what is open.
+- **A wrong statement of mine, corrected the same hour**: I told the sound worker dev/jumptoair-2 had air combo hits before anyone had
+  read it; it has none.
+- Dev recordings: 229 GB. To prune when their rows are done (30-minute notice as the rules say): the superseded camera-1 .. -3,
+  webshot-1 .. -3, hitfx duplicates.
+- Workers running: the web shooter's air slow motion, hand pick, tap hold source (rangedtarget nineteen); the combat mover's zoom,
+  main target, source list, selection (hitfx fourteen); hosting MeleeIntoCollision, then JumpToAirTarget (combatfix four); the
+  hit-pause order's integration (audio-combat five); BotStateKnockUp / HitReactGame / Knockback as ports only (yankport twenty-four).
