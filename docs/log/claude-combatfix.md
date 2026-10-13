@@ -478,6 +478,14 @@ its position, or its 0xae3caf0 component's +0x6c while that one's +0x5c is set a
 (0x898f10), 0x1000000 (0x878390). On the host a ped's WAMTarget flags come from `WorldPed::botFlags` (World::pedBotState, PedTargetFlags): bit 3 belongs
 there while the ped's MSM2 reaction is the launcher's knock-up; where it is cleared again is not read.
 
+### X on the ground after a launcher that lifted (the lead's live y22-lift sessions: melee_air straight from the ground)
+[run, the session's log] the pick's path ends 229 HeroLocationType -> 29 TargetLocationType -> 113 Action: node 113 of wam_peter.twam is the action
+**GroundToAir**, HeroStateType WAMHeroStateType_Air (hero on the Ground slot, target on the Air slot). So the move is one MSM2's graph authors. The target's
+slot is the ported node 0xfd89b0's reading of its WAMTarget flags: Air = bit 11 (0x800) without 0x3000; the launched bit 3 is not read there (it only gates TM
++0x138). The host's PedTargetFlags gives 0x800 for a ped in the air and drops 0x1000 above 1 m (the 1 m is ours). [take] MSM2 sets the same on a launched
+bot: dev/jumptoair-1's bot has +0x108 = 0x243000 when bit 3 is set (5879, on the ground), 0x240800 at 5944 .. 6002 (up), 0x243000 at 6081. **Not seen in a
+take**: an X press on the ground during those frames (X was held and A took the jump). A take for it: `launch@0.6*3` on plain hunters.
+
 ### Not done
 - A: the state's port, its oracle, its hosting, the bots' side; ClearSpaceAroundTarget; a replay of the finder (needs the take above).
 - B: everything but the takes, the spec and the facts above. HeroStateJumpOffTarget: not looked at.
