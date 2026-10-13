@@ -124,7 +124,8 @@ hook ccm_limit 993460
 # Camera2::CombatCamera's update. 0x998350(mover): the only writer of the fit distance +0x554. 0x996760(mover, rule rdx, node r8) answers whether
 # a rule's conditions hold (al); 0x993500(mover, &fit rdx, rule r8, node r9) is its action (al; the fit distance before and after). The install's
 # entry has 1 + 2 + 11 rules: at most 14 ccm_rule_on and a few ccm_rule a frame. 0x9972e0(mover): the filler (nothing while +0x1080 is 0);
-# 0x992490(mover, handle edx): one source's entry (al). 0x9914d0 and 0x991370 (movers rcx, count edx): the other two batch functions.
+# 0x992490(mover, handle edx): one source's entry (al). 0x9914d0 and 0x991370 (movers rcx, count edx): the other two batch functions; both begin
+# `test edx, edx` / `jle rel32`, as ccm_solve begins `test rdx, rdx` / `je rel32` (which hooks). The others begin with pushes and moves.
 hook ccm_fit 998350
   pre  self   rcx 0x1130
   pre  entry  [rcx+0x540] 0x88
