@@ -171,13 +171,13 @@ int main(int argc, char** argv) {
         audio.print("wall behind");
         Check(audio.count("WPN_Web_FullyWebbed", "ped 7") == 1 && audio.first("WPN_Web_FullyWebbed", "ped 7") == w.ped[7].takenAt, "wall behind: WPN_Web_FullyWebbed on the frame the webbed effect starts");
         // BotStateWallStuck's OnEnter 0x896610 posts BotWallStuckEvent: enm_aud_shared answers Stop_OBJ_Yanked_Flewby (dev/camera-10 and the stealth kills: the same stop
-        // after a yanked or thrown bot's landing). It comes on the frame of the stick, and the blanket over the pinned ped (WebBlanketActivateEvent / SpawnedEvent: Play_WPN_Web_FullWrap,
-        // WPN_gdgt_webShooter_bullet_impact) after it.
+        // after a yanked or thrown bot's landing). It comes on the frame of the stick; dev/rbaudio-1's stick (5520 -> 5523 and 5534) has no Play_WPN_Web_FullWrap and no
+        // WPN_gdgt_webShooter_bullet_impact on the enemy: the blanket over the pinned ped makes no sound of its own.
         Check(audio.count("Stop_OBJ_Yanked_Flewby", "ped 7") == 1 && audio.first("Stop_OBJ_Yanked_Flewby", "ped 7") == w.ped[7].hitAt, "wall behind: Stop_OBJ_Yanked_Flewby sounds once on the frame of the stick (" +
               std::to_string(audio.first("Stop_OBJ_Yanked_Flewby", "ped 7")) + " against " + std::to_string(w.ped[7].hitAt) + ")");
-        const int blanket = audio.first("WPN_gdgt_webShooter_bullet_impact", "ped 7");
-        Check(blanket > w.ped[7].hitAt && blanket <= w.ped[7].hitAt + 10 && audio.count("Play_WPN_Web_FullWrap", "ped 7") >= 3, "wall behind: the blanket over the pinned ped sounds after the stick (" +
-              std::to_string(blanket) + "; " + std::to_string(audio.count("Play_WPN_Web_FullWrap", "ped 7")) + " Play_WPN_Web_FullWrap with the react clip's own)");
+        Check(audio.count("WPN_gdgt_webShooter_bullet_impact", "ped 7") == 0 && audio.count("Play_WPN_Web_FullWrap", "ped 7") <= 1,
+              "wall behind: no blanket sound over the pinned ped (the impact " + std::to_string(audio.count("WPN_gdgt_webShooter_bullet_impact", "ped 7")) + " times, Play_WPN_Web_FullWrap " +
+                  std::to_string(audio.count("Play_WPN_Web_FullWrap", "ped 7")) + " times, the react clip's own at most once; the take: none)");
         const PedWorld::Ped& p = w.ped[7];
         Check(!r.threw, "wall behind: no exception");
         Check(p.webImpacts == 3, "wall behind: three shots reach the ped (the third fills the tracker; the fourth has no live target)");

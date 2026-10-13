@@ -19,7 +19,7 @@ namespace as = msm2::assets;
 
 namespace {
 
-constexpr uint32_t kWebBlanketActivateEvent = 0xa1b36bc4, kWebBlanketSpawnedEvent = 0x6b24f1f6;
+constexpr uint32_t kWebBlanketActivateEvent = 0xa1b36bc4;
 // 0x16cd110's actor for Coverage 0.
 constexpr const char* kBlanketActor = "visualeffect/characters/enemy/enm_webblanket_attachedtowall_rigged/enm_webblanket_attachedtowall_rigged.actor";
 // The material's slot of the shape texture (webblanket_fullshape_02.texture: the net is its green channel), by the slot's name hash.
@@ -506,10 +506,8 @@ struct HostWebBlankets::Impl {
         if (s.surface && world.entity(int(s.surface), &surface)) in.surface = &surface;
         msm2::blanket::Setup(s, in);
         s.actor = s.frame;
-        // The victim's Conduits answer the blanket's start (actor_events.h): WebBlanketActivateEvent (the clip event this blanket was started by or its wall's) with
-        // Play_WPN_Web_FullWrap and WPN_gdgt_webShooter_bullet_impact, WebBlanketSpawnedEvent (the component's creation, 0x16cdc20) with Play_WPN_Web_FullWrap.
-        sendEnemyActorEvent(l.ped, centre.x, centre.y, centre.z, kWebBlanketActivateEvent);
-        sendEnemyActorEvent(l.ped, centre.x, centre.y, centre.z, kWebBlanketSpawnedEvent);
+        // No sound is sent for the blanket's start: the wall stick in dev/rbaudio-1 (frames 5520 .. 5700, the pinned enemy killed at the stick) has no
+        // Play_WPN_Web_FullWrap and no WPN_gdgt_webShooter_bullet_impact on the enemy at all, where the host sent both events' answers (three FullWrap and an impact).
         return true;
     }
 
