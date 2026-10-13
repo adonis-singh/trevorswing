@@ -5,7 +5,7 @@
 //    a hit: the hit pause) or with the owner gone (and then the engine's header must say removed) is counted apart and printed. The mover's height is not in the take: an update that asks for it stops the test (no take has the rate ramp on).
 //  - acm_init (vf0 0xfaa1b0): the params in, the component's +0x48 .. +0xe8 after.
 //  - acm_copy (0xfaa600): the hero's component (his acm_init before it in the frame) and the flags (r8d) against the params of the target's
-//    acm_init that follows.
+//    acm_init that follows. (The take cannot tell whether flag 1 clears the rate ramp: the hero's ramp is "none" at every hit. Read only.)
 //  - acm_curve / acm_ramp (0xfaaa00 / 0xfaa960): the node's bytes in, the curve / ramp out. The node's type is its vf1's answer, which is not in
 //    the take: the type is the one of the three (two) whose output matches, and one vtable must always give the same type.
 //  - acm_blend (0xfaa7b0): the component, gravity (xmm2), speed (xmm3), dt (the fifth argument), the result (al) and the step. Without a mover
