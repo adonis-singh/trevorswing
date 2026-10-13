@@ -2661,3 +2661,68 @@ both sides kept); whole tree built. Ports only.
 - Open as the worker says: 49 of its 137 mutants did not run (names in its section 2); the PENDING row is not updated;
   BotStateWallFlop is read, not ported (the takes enemyreact-2, -3, -5 .. -8 hold 35 entries with full inputs); BotStateKnockback not
   read; PopUp_Flail / React_Flail are dropped by one of bake_classes.py's three tests.
+
+## Round twenty-seven (Sonnet): the remaining mutants
+
+### 1. The 49 mutants of round twenty-six that did not run [run; 2026-10-13; one script, detached unit claude-yankport-mut27; each mutant: the one change in port/bot/hit_react.cpp, `ninja bot_hitreact_oracle`, the oracle through tools/capped.sh with 1,000,000 cases, then the file restored from git]
+
+The worktree branch held a copy of the round's first commit (7fd4bbe75) that main already has as ce593e8c2; `git rebase main` conflicted on the two CMakeLists and the copy was skipped, so the branch is main. Baseline on that tree: bot_hitreact_oracle 100% passed (11 s), "48000000 checks, 0 mismatches".
+
+The log of round twenty-six names the mutants by a phrase only (the sources of its mutants were not kept), so the change made for each is written out in the table: it is MY reading of the phrase. Readings that needed a choice: "a frame late" is read as the strict comparison (`>=` becomes `>`: the flag comes one frame after the equal case); "over only after the clock" has two readings, both run (a `>` and b `<=`), so the table has 50 rows for the 49 names; "the paused bot moved by the clip" is the paused branch moving by the root block's translation (+0x14) instead of zero; "the arc's step scaled like the clip's" is the arc's step multiplied by +0x94 / +0x90 inside the window; "the direction's y dropped" is hy = 0 in both uses. A different reading of such a phrase is a different mutant; none was left out for being unclear.
+
+| mutant | change made in hit_react.cpp | mismatching checks of 48,000,000 |
+|---|---|---|
+| update: the paused bot moved by the clip | the paused branch moves by the clip's root translation (block +0x14, unscaled) instead of zero | 199,545 |
+| update: a row's scale of 0 divides | the actor row scale test `scale > 0` becomes `>= 0` (1/0 for a scale of 0) | 25,843 |
+| update: the clock is the frame's | the clock is set to dt instead of dt + clock | 744,640 |
+| update: the tail's rate a frame late | `length * rate >= end` becomes `>` (the tail's rate starts a frame later) | 34,447 |
+| update: the tail's rate for a tail of 0 | `tail > 0` becomes `>= 0` | 621 |
+| update: a rest of 0 divides | `rest > 0` becomes `>= 0` | 6,741 |
+| update: the tail's rate over the whole clip | SetRate(rest, tail) becomes SetRate(length, tail) | 57,654 |
+| window: the no-window test dropped | the no-window `if` gets `false &&` | 14,246 |
+| window: a NaN end is a window | the end's no-window test `Same(1e30, end)` becomes `==` (a NaN end then is a real window) | 5,442 |
+| window: a NaN start is a window | the start's test `Same(-1, start)` becomes `==` | 3,151 |
+| window: outside without an instance | `if (!inst) return true` becomes `return false` | 168,724 |
+| window: inside at the start's time | `!(t > start)` becomes `!(t >= start)` | 24,556 |
+| window: inside at the end's time | `!(t >= end)` becomes `!(t > end)` | 13,717 |
+| window: a NaN end is outside | `return !(t >= end)` becomes `return t < end` | 2,812 |
+| update: the scale outside the window too | the scale `if (in)` becomes `if (true)` | 85,582 |
+| update: the horizontal scale on y | y is scaled by the horizontal scale (+0x94) instead of +0x90 | 62,233 |
+| update: the travel without the actor's scale | the actor's scale factor `t[i] *= s[i]` becomes `*= 1` | 163,389 |
+| update: the rows transposed | delta[j] built from r[j][i] instead of r[i][j] | 142,675 |
+| update: the facing from row 0 | the facing is rotated from row 0 instead of row 2 | 667,733 |
+| update: the facing not turned by the root rotation | the facing is the row 2 without the root rotation | 792,018 |
+| update: along the direction outside the window | `st[kHrAlong] && in` becomes `st[kHrAlong]` | 83,810 |
+| update: no direction: no travel | no direction: delta x is 0 instead of the length | 6,557 |
+| update: no direction below 1e-14 | the no-direction threshold 1e-15 becomes 1e-14 | 1,407 |
+| update: the ground length the plain way | len = sqrt(x*x + z*z) instead of Len2 | 49,226 |
+| update: the direction's y dropped | hy (the direction's y) is 0 | 60,399 |
+| length: the larger magnitude from x first | Len2: Mx(Abs(x), Abs(z)) instead of Mx(Abs(z), Abs(x)) | 27,059 |
+| update: the arc's step scaled like the clip's | after an arc step the delta is scaled by +0x94 / +0x90 inside the window | 40,885 |
+| update: the face only inside the window | `if (st[kHrFace])` becomes `&& in` | 192,675 |
+| update: the face's times swapped | Face(..., TurnOn, TurnOff) becomes (TurnOff, TurnOn) | 435,569 |
+| update: a still bot moved | Move(delta) always, without the still flag | 424,376 |
+| update: the speed's 0.01 always | the speed +0.01 added outside the window too | 177,647 |
+| update: the speed's 0.02 | the speed step 0.01 becomes 0.02 | 227,768 |
+| tick: an abort time of 0 not counted | `at >= 0` becomes `at > 0` | 489 |
+| tick: over only after the clock (a: strictly after, >) | `delay + at >= clock` becomes `>` (reading a) | 28,570 |
+| tick: over only after the clock (b: <=) | `delay + at >= clock` becomes `<=` (reading b) | 177,361 |
+| tick: without the delay | `delay + at` becomes `at` | 30,151 |
+| tick: a NaN early time compared | `!Same(early, -1)` becomes `early != -1` | 0 |
+| tick: the early time a frame late | `t >= early` becomes `t > early` | 18,387 |
+| tick: the early test for an over state too | the early test loses `!st[kHrOver] &&` | 195,249 |
+| tick: the re-react's flag without the movable | the re-reacted flag is set without the movable's test | 12,170 |
+| tick: the re-react every frame | the re-react test loses `!st[kHrReReacted] &&` | 145,294 |
+| tick: the re-react a frame late | `t >= reReact` becomes `t > reReact` | 47,682 |
+| tick: the push for a negative count | `push > 0` becomes `push != 0` | 269,998 |
+| abort: a time of 0 taken again | `0 > at` becomes `0 >= at` | 139,412 |
+| abort: a NaN time taken | `0 > at` becomes `!(0 <= at)` | 84,026 |
+| over: a NaN play time not asked | `!(0 >= end)` becomes `end > 0` | 18,894 |
+| over: the play time a frame late | `float(now - start) >= end` becomes `>` | 215,558 |
+| over: +0x78 not counted | `st[kHrEnded]` dropped from the result | 137,620 |
+| over: the breakout asked after the flags | the breakout asked after the over/ended flags | 401,852 |
+| over: the elapsed time in f64 | `float(now - start) >= end` becomes `(now - start) >= double(end)` | 0 |
+
+Result: 48 of the 50 caught (49 names; "over only after the clock" ran twice, both caught). Two were NOT caught (0 mismatches):
+- **tick: a NaN early time compared** (`!Same(early, -1.0f)` -> `early != -1.0f`): equivalent. Same() counts an unordered pair as equal, so the original skips a NaN early time; the mutant compares it, `t >= NaN` is false, and the assignment `st[kHrOver] = false` is made only under `!st[kHrOver]`, that is over a 0. Nothing changes.
+- **over: the elapsed time in f64** (`float(now - start) >= end` -> `(now - start) >= double(end)`): OPEN, a gap of the oracle. The two differ only when the double difference lies just below `end` by less than half a float step (it rounds up to `end` as a float, but is below it as a double). The oracle's `now` is a whole number from 1 to 999 and `start` is `now - end` (50%) or `now - r`, so `now - start` is `end` exactly or far from it; no case sits in that window. Inputs needed: `now - start` = `end` minus about a quarter of the float step at `end` (for example start = now - double(end) + 1e-9 for an end of 0.25 .. 2). The oracle was not changed (this part forbids it); which of the two the exe does was not looked at again here (the port's float() is the previous worker's reading, and this gap means the oracle cannot confirm it for that window).
