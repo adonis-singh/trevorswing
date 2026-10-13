@@ -781,3 +781,42 @@ Vtable 0x5335dc0 (ClassInfo 0xad99ab0; slots 0x62ae20, 0x62ae00, 0x62ae10, 0x62a
 helpers 0x62b430 / 0x62b590 / 0x62b730 / 0x62bf40 and 0x62cb50 (451 instructions, 20 calls: by size the update that issues the probes; not read). The feature's +0x18 vector
 ((17.6, 0, 13.1) in the take, 22 m/s) is the finder's +0x6a8: a velocity, so the blocks are probes along the bot's trajectory. Besides 0x4b2810 the query has one caller, 0x58f1d0.
 
+## Round twelve of claude-rangedtarget (2026-10-13): WallHitTrajectoryCheck, ported
+
+Ported with exe oracles (port/botstate/wall_trajectory.cpp, msm2/wall_trajectory.h has the component's layout): the query 0x62c030, the stick tests 0x62bcb0 / 0x62ba30, the
+feature writer 0x62b210, the helpers 0x62c820 (the ground's height under a block's hit) and 0x62de60 (the time test); the seeds 0x62d500 / 0x62d420 / 0x62d880, IssueCollision
+0x62cb00, the behavior's per-frame call 0x62d9a0 and the result reader 0x62dbc0 (the component's batch update, ClassInfo 0xad99ab0 +0: 0x62af60 loops it; 0x62da30 per block).
+Round eleven's guess that 0x62cb50 is "the update" was the inside of 0x62cb00, which is IssueCollision (its own name string is in the binary); the function has no direct
+caller but 0x62d9a0.
+
+### The probes (IssueCollision(displacement, velocity, gravity))
+All are sphere sweeps (Coll_IssueSweep 0x2c00900, mode 2) with a query description that ignores the owner (group word | 0x80). With the actor's position p, the mover's radius
+word h (mover +0x78), its probe offset o (mover +0x4c, rotated into the world unless +0x89) and e = the chest joint igLoc_chest (0x33e832a0) plus the displacement:
+| block | from | to | radius |
+|---|---|---|---|
+| A +0x48 | (p + o).xz at p.y + h + 0.2 | e.xz, same height | h |
+| B +0x94 | (p + o).xz at p.y + 1.0 | e.xz, same height | 0.25 |
+| C +0xe0 | (p + o).xz at max(p.y + h + 1.1, (p + o).y) | e.xz, same height | h |
+| D +0x12c | (p + o).xz, 0.4 over C | e + h * unit(displacement), 0.4 over C | h |
+| E +0x178 (only when the displacement's direction has y > 0.707) | p.xz at min(p.y + h + 0.2, chest y) | e | h |
+Issued only when the displacement is longer than 1e-4. Then the ground records: n = ceil((length + 1) / r) clamped to 3 .. 16 with r = max(mover +0xa4, 0.1), each a 5 m down
+sweep of radius r from C's height at Driver_ActorPosition + unit(displacement) * i * (length + 1) / (n - 1). The heights the query compares are the chest joint's: +0x6f4 its y,
++0x6e8 its y plus the displacement's.
+The results (0x62dbc0, the frame after): per block valid, fraction, the entity's handle, normal, hit position, two words, and the distance from the probe's start to the hit; a
+miss is fraction 1, distance 1e30.
+
+### The seeds
+0x62d500 keeps the longer displacement of the frame's seeds. 0x62d420 (by distance): velocity = displacement / look-ahead, gravity from the mover (+0x61c when +0x716), the time
+test off. 0x62d880 (by velocity): displacement = velocity * T, y plus gravity * 0.5 * T * T, the time test on. T is +0x6cc, set every frame from the f32 global 0x991f9c8 (0.066).
+0x62d9a0 without a seed calls 0x62d5d0 (the bot's own motion; NOT ported).
+Who seeds for a reaction (read, NOT ported): 0x4aecf0 picks the wall type by its class hash (0x241361a6 light, 0x3538470e heavy; the base 0x594f7d2d falls back to a second
+type its caller passes) and needs the bot config's CanWallFlop; its distance goes to 0x4aefe0(behavior, event, distance, direction, velocity, gravity), which creates the
+component (0x28a42c0 with ClassInfo 0xad99ab0; its handle to behavior +0x64) and, for a distance above 0, seeds by distance along: the given direction, else the event's hit
+direction (0x2ffe480 of event +0x1e8) flattened, else the line from the damager to the bot, else the bot's backward; times distance + the capsule's +0x70 (0.4 without one).
+The takes' feature velocity 21.97 m/s is 1.45 m over 0.066 s: the distance 1.0 plus a radius 0.45. A velocity or gravity given seeds by velocity as well.
+
+### What the kinds are (the query, ported; rules in "The finder's stick tests" above)
+With the sticks' mask 0xe1: kind 7 first (block E met a surface facing down), then the low stick (kind 5: block B, else A), then the high stick (kind 6: block C or B). On
+a plain tall wall A, B and C all hit; C at the same distance makes the low test refuse (C's hit is 1.2 or more over the ground), and the high test takes block C: the wall point
+is C's hit, h + 1.1 over the feet. On an obstacle C passes over, B's hit at 1.0 over the feet is the point (the takes: 1.002).
+

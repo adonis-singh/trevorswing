@@ -1003,3 +1003,61 @@ My "0.7 s sooner" of round ten's review was wrong, as the worker shows: I lined 
 video time, which is 0.79 s before the first tap.
 The web-to-wall stays out of the feedback folder until the wall's kind is MSM2's (the plaza's tall wall would not be
 a low pin in MSM2).
+
+## 10-13 (twelfth round, claude) WallHitTrajectoryCheck ported and hosted: kind 5 or 6 by MSM2's rule
+
+Rebased on main d8883fa62 (the lead's b2a1681bb). No game was started; nothing here was seen live. Notes: docs/re/web-shooter.md "Round twelve of claude-rangedtarget".
+
+### 1. The finder: ported with oracles, hosted
+- Confirmed from the ClassInfo's registration (0x52180) and re/ida.sh xrefs: the component's batch update is 0x62af60 -> 0x62dbc0, which reads the probes' results; the probes
+  are issued by 0x62cb00 (WallHitTrajectoryCheck::IssueCollision by its own string; round eleven's "0x62cb50" is inside it), called from the behavior's per-frame 0x62d9a0.
+- Ported (port/botstate/wall_trajectory.cpp, msm2/wall_trajectory.h), every callee outside the component behind an Env (the sweeps and their results among them):
+  the query 0x62c030, the stick tests 0x62bcb0 / 0x62ba30, the feature writer 0x62b210, the helpers 0x62c820 / 0x62de60; the seeds 0x62d500 / 0x62d420 / 0x62d880,
+  IssueCollision 0x62cb00, the per-frame call 0x62d9a0, the result reader 0x62dbc0 (0x62da30).
+- botstate_wall_trajectory_oracle (the query side): 1,000,000 cases, 0 mismatches (seed 1: the query 600,120 times, features of every kind 0 .. 7: 35,220 / 7,364 / 4,497 /
+  486 / 1,838 / 12,448 / 22,836 / 21,885; each function also called by itself about 80,000 times). Compared: the return, the whole 0x748-byte component, the call logs.
+  Code mutants at 300,000: 15 of 15 caught (the weakest: the high stick's block on a fraction tie 7 mismatches, the low stick's flat top at 1.25 instead of 1.2: 48).
+- botstate_wall_trajectory_probe_oracle (the probe side): 1,000,000 cases, 0 mismatches (seed 1: IssueCollision 541,537 times, 8.4 million sweeps compared by start, end and
+  radius bits; 308,095 hits read). Code mutants at 300,000: 20 of 20 caught, after one survived the first inputs (block C's height without its floor at the mover offset: the
+  oracle's offsets never rose above it; widened, then 18,245 mismatches).
+- Hosted (webshooter.cpp `wallStick`): at the wall check the ped gets a component image, seeded by distance along the shot, issued and read through the ports, its sweeps
+  answered by `World::sweep` (map geometry only), and BehaviorBotReactGraph's check 0x4b2810 (round nine's port) asks the ported query. The feature's point, normal and kind go
+  to `MeleeGuests::webWall(ped, point, normal, kind)`; HostEnemies plays React_Webbed_ToWall_Low / Wall_Low for kind 5 and React_Webbed_ToWall / React_Webbed_Wall for kind 6
+  (both baked: nothing to bake) and puts the body's pivot under the wall point by BotStateWallStuck's scale (1.0 for kind 5, 1.25 for kind 6).
+- The host's own answers in it, named in the code: the seed (0x4aefe0, read this round, not ported: the hit direction flattened times the distance plus the capsule radius;
+  the host uses the shot's direction and 1.0 + 0.45, the takes' 1.45 m), the mover's values of a GTA ped (radius word 0.45, no probe offset, ground probes of 0.1), the chest
+  joint (the ped's igLoc_chest bone through World::pedBone, else 1.2 over the feet), no refused entity, the point test 0x6191d0 passing, the results read in the same frame.
+- webshooter_host (45 checks, all ok): a tall wall 1 m behind the ped: kind 6, the classes react_webbed_towall then react_webbed_wall, the root 0.30 over the ground (block
+  C's hit at 1.55 less the pivot 1.25); an obstacle 1.05 high: kind 5, the low classes, the root on the ground (block B's hit at 1.0 less 1.0; the takes: 1.002). The test
+  world meets a sweep's axis, not its sphere; GTA's sweeps are spheres, so there a wall is met up to the probe radius farther (0.25 for block B).
+
+### 2. The request builder 0x4bd5f0, 0x4aecf0: NOT ported
+0x4aecf0 and 0x4aefe0 are read in full (the notes): the window is the wall type's MaxDuration or 0.1 s, the distance the config's ImpactWebDistToWallStuck raised to the event's
+WallStickDistance, the seed that distance plus the capsule radius along the hit direction. The host's window and seed follow that reading with the values the install lacks
+taken from the takes; they are still host code, not ports. 0x4bd5f0 was not touched.
+
+### 3. The seven frames per shot: NOT done
+The try-fire's input read, slot states and fire modes are not ported; the host still fires two frames after the press.
+
+### 4. The take
+With item 1 hosted I need from dev/webwall-2 only the hooks of re/specs/gadgets/wall_kind.spec (finder_feature gives the blocks at the stick, walltype_setup the type object
+0x4aecf0 gets); nothing else. A tall wall in peter_motorpool: I cannot name coordinates. The takes hold three hunters near the generator ((-694.3, 1.2, -2369.5), (-690.75, 1.2,
+-2369.25) and one at y 3.97 on something), and the only wall point they ever met is the generator's; no recorded position has a wall of the map behind it that I can show. A
+step that walks the hero would have to be found by trying: the hunter at (-690.75, 1.21, -2369.25) stands 2.7 m from the generator's wall point and never moved in three takes;
+shooting it from the generator's side (the hero near (-696, 1.2, -2371)) would push it away from the generator towards whatever is behind it, which the takes do not show.
+
+### Tests (tools/capped.sh, ulimit -c 0; load 7 .. 12)
+ctest after the last code change, 12 tests, all pass: webshooter_host, enemy_host, webstrike_host, webwhip_host, webthrow_host, airfire_host, melee_weblines_host,
+ranged_target_host, botstate_wall_oracle, botstate_wall_hit_oracle, botstate_wall_trajectory_oracle, botstate_wall_trajectory_probe_oracle. webshooter.cpp, enemy.cpp and
+wall_trajectory.cpp pass the mingw compiler's syntax check with the head build's flags; the plugin's cross build and the rest of ctest were not run.
+
+### Shared files touched
+enemy.cpp / enemy.h (webWall takes the kind: its pivot height and classes), traversal.h (`MeleeGuests::webWall` with a kind, defaulting to the three-argument one),
+tests/botstate/CMakeLists.txt, port/botstate/CMakeLists.txt. wallSticks and its hook are as they were (the point is now the query's feature point).
+
+### What the lead should look at in GTA
+1. The plaza wall line (`--button RB --peds 1 --presses 4 --gap 0.7 --dist 8.6 --heading 100`): the ped is pinned with its feet about 0.3 m off the ground in the tall
+   class (arms spread on the wall), not the low one; the net's point is about 1.5 m up.
+2. The same against something under about 1.1 m (a bonnet does not count: vehicles are not walls; a low wall or a planter): the low pin as before.
+3. A wall 1.5 .. 1.9 m behind the ped now sticks too (the probes are spheres); beyond that the knock-back in the open.
+
