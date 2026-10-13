@@ -219,6 +219,56 @@ void CopyRates(SyncedAnimManager& m, SyncedEnv& env) {
   }
 }
 
+// 0x36a3fd0 (m, dt): a frame whose step reaches one of the host clip's SyncedAnimImpactEvents (the list of 0x369ee00) within 1.25 steps lands every playing
+// participant's clip on the event: its rate for this frame is (the event's time, moved by the participant's start offset against the first participant's,
+// minus the clip's time) / dt. The participant's flag 4 has the update 0x36a3d60 set the rate back to 1; the event is used once. Not while the first
+// participant's component is held (+0x48 bit 2, the hit pause's flag). Read from the disassembly.
+void ImpactRate(SyncedAnimManager& m, float dt, SyncedEnv& env) {
+  if ((m.flags & 1) == 0) return;
+  if ((m.part[0].flags & 2) == 0) return;
+  const sf zero(0.0f);
+  if (!(sf(dt) > zero)) return;  // vcomiss dt, 0; jbe
+  void* const c0 = env.Resolve(&m.part[0].handle);
+  if (c0 == nullptr) return;
+  uint32_t c0flags;
+  __builtin_memcpy(&c0flags, static_cast<const uint8_t*>(c0) + 0x48, 4);
+  if ((c0flags >> 2 & 1) != 0) return;
+  const sf t = env.LayerTime(c0, 0);
+  const sf ahead = sf(env.LayerRate(c0, 0)) * sf(dt) * sf(1.25f) + t;  // .rdata 0x5326b10
+  ClipEventTime* e = m.events;
+  ClipEventTime* const end = m.events + int32_t(m.eventCount);
+  for (;; ++e) {
+    if (e == end) return;
+    if ((e->flags & 1) != 0) continue;
+    const sf x(e->time);
+    if (!(x >= t)) continue;   // vcomiss x, t; jb
+    if (!(x > ahead)) break;   // vcomiss x, ahead; jbe
+  }
+  const sf x(e->time);
+  for (Participant* p = m.part; p != m.part + m.count; ++p) {
+    if ((p->flags & 2) == 0) continue;
+    void* const c = env.Resolve(&p->handle);
+    if (c == nullptr) continue;
+    const sf cur = env.LayerTime(c, 0);
+    sf target = x;
+    const sf a(m.part[0].startOffset), b(p->startOffset);
+    // vcomiss x, 0; jb. Then each offset: vucomiss with 1e30; je (equal or a NaN), vcomiss with 0; jb
+    if (x >= zero && (a < sf(k1e30) || a > sf(k1e30)) && a >= zero && (b < sf(k1e30) || b > sf(k1e30)) && b >= zero)
+      target = fmax_sse(x - a + b, zero);
+    env.SetClipRate(c, float(fmax_sse((target - cur) / sf(dt), zero)));
+    p->flags |= 4;
+  }
+  e->flags |= 1;
+}
+
+// 0x36a1120 (m, dt): the manager's step before the frame's graph advance (SyncedAnimSystem 0x36a5c60, for every manager, dt the sim's 0xc10e6e8).
+void PreUpdate(SyncedAnimManager& m, float dt, SyncedEnv& env) {
+  m.kindOverride = -1;
+  m.modeOverride = -1;
+  CopyRates(m, env);
+  ImpactRate(m, dt, env);
+}
+
 void SelectAnchor(SyncedAnimManager& m, SyncedEnv& env) {
   int kind = m.kindOverride == -1 ? m.reqKind : m.kindOverride;
   m.kind = kind;
