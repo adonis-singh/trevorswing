@@ -1082,3 +1082,35 @@ wall_kind6_frames.jpg). Checked that this is the clip and not the placement: rea
 TASK_PLAY_ANIM on a plain upright ped is the same head-down pose; react_webbed_wall_low_v43ea1178 is an upright lean.
 So MSM2's tall-wall stick hangs the enemy upside down. s6-open and s6-two as before.
 No MSM2 take shows a kind 6 stick: the pose's place on the wall (the pivot 1.25) is from the port alone.
+
+## 10-13 (thirteenth round, claude) Stopped at the merged state: hand-over, and the low wall check
+
+This worker's context has carried rounds seven to twelve and is near its end. As the lead allowed, no port of round thirteen was started: the branch is main 4e7c0b65b with
+nothing on top but this section. Nothing was built or run this round.
+
+### 4. A low wall the lead can find (no spot named: I cannot see the map)
+A spawned prop does not work: the host's probes take map geometry only (`RayHit::entity == 0`; the engine's cached collision has no spawned objects). The class is decided by
+two of the trajectory check's sweeps, so two ctl rays tell it before any shot. With the ped's feet at (x, y, z) in GTA coordinates and (dx, dy) the unit direction from Trevor
+to the ped:
+- `ray x y z+1.0 x+1.7*dx y+1.7*dy z+1.0` (block B, the chest probe): must hit.
+- `ray x y z+1.55 x+1.9*dx y+1.9*dy z+1.55` (block C, the upper probe): must miss, or hit more than 0.25 m farther than the first.
+Both true: kind 5, the upright lean (react_webbed_wall_low). Both hit at about the same distance: kind 6, the hang. So any map wall, kerb wall or planter between about 0.8 and
+1.1 m high with the ped up to 1.4 m in front of it; combat_check's `--heading` and `--dist` place the ped once Trevor stands facing such a wall (`--dist` = Trevor's distance
+to the wall less about 1 m). The rays are GTA's shape test, the host's sweeps the cached collision: for map geometry they agree, a fence or a hedge may not.
+
+### For the next worker (the order the lead gave)
+1. **0x4bd5f0** (492 instructions, 35 calls; caller 0x4b2810; it ends in the queue 0x327c590 and 0x4b1ad0(this, 0x15, 0, 6)). Read in part in round nine (the feature record
+   in: +0 point, +0xc normal, +0x24 target, +0x34 kind; the up vector is the bot's up, or its forward for kinds 7 / 8, projected onto the wall plane unless parallel within 1e-4
+   by 0x4c1640). The request it builds is BotStateWallStuck's (docs/re/web-shooter.md "Round seven: Layout"). dev/webshot-4 / 5 have both ends recorded (hooks wallstuck_request:
+   the behavior's 0x500 bytes and the feature; wallstuck_enter: the request's 0x100 bytes), so a replay can stand beside the oracle. Then BotStateWallStuck's port
+   (port/botstate/wall_stuck.cpp, 86 million oracle checks) can replace HostEnemies::webWall's rules; its Env list is tests/botstate/wall_oracle.cpp.
+2. **The weapon**: the try-fire (ported: msm2/weapon_web_shooter.h) needs the input read 0x1859a30 (structure in the notes, "Round ten"), the slot states (0x3676910 behind
+   0x3738420) and the fire modes (0x3984880); the Firing state is 0x146ec80 (OnEnter), 0x146f900 (its timers, from the fire animation's record), 0x1471710 (the Local's
+   CheckTransitions) with 0x146e350 / 0x146e150 and the batches 0x14702a0 / 0x1470990. The takes' numbers to meet: press to Firing 3 .. 5 frames, Firing to the shot 2 .. 3,
+   third press to the effect 15, Firing 39 frames long, +0x17c 0.1333.
+3. **0x4a84d0** (the behavior's vf4, 567 instructions: the wall window's countdown and the call of 0x4b2810) and **0x62d5d0** (the default seed: the mover's vf +0x80, the
+   bot's states through 0x3675a90, 0x8333d0 / 0x833130).
+What cost time in the oracles of round twelve, so it need not again: a stub that fills a caller's stack object must stay inside it (the query description is at most 0x20
+bytes; 0x40 of 0xff overwrote the caller's locals); a CRT import is stubbed by writing its import slot (0x529b8b0 behind the thunk 0x506fcb3), not the thunk; the paths that
+take a thread-safe static (the owner without an object) cannot run under the oracle, so the images always have an object; inputs must reach every branch a mutant can touch
+(one survived until the mover offsets were widened).
