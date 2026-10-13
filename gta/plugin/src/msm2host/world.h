@@ -105,6 +105,7 @@ public:
     void takePed(int ped) override;
     Mat4 pedMatrix(int ped) override;
     bool entityMatrix(int entity, Mat4* m) override;
+    Vec3 entityLead(int entity) override;
     bool pedBone(int ped, uint32_t locator, Vec3* pos) override;
     void placePed(int ped, const Mat4& m) override;
     std::unique_ptr<ClipSink> pedClips(int ped) override;

@@ -168,6 +168,20 @@ int HostWam::pedOf(uint32_t handle) const {
     const Actor* a = actor(handle);
     return a ? a->ped : 0;
 }
+void HostWam::sendToTargets(const uint8_t* list, uint32_t hash) const {
+    int32_t n = 0;
+    std::memcpy(&n, list + 8, 4);
+    for (int32_t i = 0; i < n; ++i) {
+        uint32_t handle = 0;
+        std::memcpy(&handle, list + 4 * size_t(i), 4);
+        const int ped = pedOf(handle);
+        if (!ped) continue;
+        const uint8_t* t = reinterpret_cast<const uint8_t*>(transformOf(actorOf(handle)));
+        float p[3] = {};
+        if (t) std::memcpy(p, t + 0x30, 12);
+        sendEnemyActorEvent(ped, p[0], p[1], p[2], hash);
+    }
+}
 const wt::Transform* HostWam::transformOf(uint64_t a) const { return reinterpret_cast<const Actor*>(a)->xf; }
 float HostWam::boundsCenterHeight(uint64_t a) const {
     const Actor& x = *reinterpret_cast<const Actor*>(a);
@@ -1218,14 +1232,15 @@ struct HostWam::Melee final : ml::MeleeEnv {
     //  - the HeroWAMUser flag kStealthTakedown 0x40000 (0xfb8c80): MSM2's, set here;
     //  - the hero is invulnerable ([cache+0x160]+0x94 = 1; 0x34717c0 on HeroHitReact [cache+0x90]; [cache+0x188]+0xd8 bit 0): takedownActive()
     //    says so and the host refunds GTA's damage to the hero and starts no MSM2 hit reaction (host.cpp, OURS: the damage is GTA's);
-    //  - the target's two events (0xeba99188 StealthTakedownStartedVictimSideEvent, 0x4d3b426b) and the StealthMarker component
+    //  - the target's two events (0xeba99188, then 0x4d3b426b StealthTakedownStartedVictimSideEvent: the victim's Conduits answer it, hosted) and the StealthMarker component
     //    (0xae986a0) on the victim, the hero ability lock [cache+0x60] vf+0x50(1, 3, 0), the camera and AI components ([cache+0x150],
     //    [cache+0x128], [cache+0x230]), the spider-assault manager's +0xd8 bit 0, the random word +0x1588: not hosted (their listeners are
     //    the HUD, the audio and the bots' AI; the ped is the bot host's from the move's start packet, where its GTA tasks are cleared).
-    void StealthTakedownStart(const uint8_t*, uint32_t, bool) override {
+    void StealthTakedownStart(const uint8_t* targets, uint32_t, bool) override {
         if (o.takedown_) return;
         o.takedown_ = true;
         wu::SetFlags(o.user_, wu::kStealthTakedown);
+        o.sendToTargets(targets, 0x4d3b426b);  // StealthTakedownStartedVictimSideEvent: the victim's Conduits (CHR_ENM_StealthTakedownTarget_On)
     }
     // 0x10b96b0(mgr): the involved attack's start sets +0x140 bit 0; the rest (the hero's AI and camera flags, the
     // targets' involved-attack components in +0x11c.., 0x10baf60 on [cache+0xf0], [cache+0x220] +0x7c) the host has not.
@@ -1311,10 +1326,11 @@ struct HostWam::Melee final : ml::MeleeEnv {
     // 0x10f83c0([cache+0x1a0], targets, kept): the takedown component's end, from the hit window's start (data/re/decomp/10f83c0.c). Does
     // nothing unless it began. Undoes the start: kStealthTakedown cleared (0xfbb010), the hero vulnerable again; the rest is not hosted
     // (see StealthTakedownStart): the events 0x1cbdecf8 / 0xd4a37b61 per target, the victim's StealthMarker and component reset.
-    void StealthTakedownEnd(const uint8_t*, bool) override {
+    void StealthTakedownEnd(const uint8_t* targets, bool) override {
         if (!o.takedown_) return;
         o.takedown_ = false;
         wu::ClearFlags(o.user_, wu::kStealthTakedown);
+        o.sendToTargets(targets, 0xd4a37b61);  // StealthTakedownFinishedVictimSideEvent (CHR_ENM_IsStealthTakedownTarget_Off)
     }
     bool HasUser() override { return true; }
     void PickerHitStamp() override {}  // 0xfca1d0: the picker's lock-on component (+0x5c) does not resolve

@@ -35,6 +35,7 @@
 #include "traversal.h"
 #include "voice.h"
 #include "webdraw.h"
+#include "webshot.h"
 #include "wingsmodel.h"
 #include "world.h"
 
@@ -141,6 +142,7 @@ public:
     std::vector<std::string> takeThreatEvents() { return threats_.takeEvents(); }
     const Voice& voice() const { return voice_; }
     const WebDrawer& webs() const { return *web_; }
+    const WebShotFx& shotFx() const { return *shotFx_; }
     bool websDrawn() const { return websDrawn_; }  // the drawer ran this tick (webs().lines() are this frame's)
 
 private:
@@ -218,6 +220,7 @@ private:
     std::unique_ptr<Traversal> trav_;
     std::unique_ptr<HostEnemies> enemies_;  // the GTA peds' MSM2 reactions (every frame, MSM2 mode or not)
     std::unique_ptr<WebDrawer> web_;
+    std::unique_ptr<WebShotFx> shotFx_;  // the RB shots' balls, trails and bursts (webshot.h)
     WingsModel wings_;
     bool active_ = false;
     bool websDrawn_ = false;

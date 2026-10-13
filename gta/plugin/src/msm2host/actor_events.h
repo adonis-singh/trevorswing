@@ -19,6 +19,7 @@ struct ActorEvent {
     std::array<uint8_t, kActorEventSize> payload;
     bool positioned = false;  // sent to a place (a web line's far end), not to the hero
     float pos[3] = {};        // MSM2 space
+    uint32_t shot = 0;        // > 0: sent to that web shot's own actor (conduit.h ShotConduits), on the shot's sound object at pos
 };
 
 inline std::deque<ActorEvent> g_actorEvents;  // a deque keeps each payload in place while later events are queued
@@ -29,6 +30,20 @@ inline uint8_t* sendActorEventAt(uint32_t hash, float x, float y, float z) {
     ActorEvent& e = g_actorEvents.emplace_back(ActorEvent{hash, {}, true, {x, y, z}});
     return e.payload.data();
 }
+// An event to a web shot's own actor (ProjectileFlyingStartEvent at its creation, WebProjectileHitEvent / WebShooterSplashZoneEvent at its hit): `shot` names its sound object.
+inline uint8_t* sendShotEvent(uint32_t shot, uint32_t hash, float x, float y, float z) {
+    ActorEvent& e = g_actorEvents.emplace_back(ActorEvent{hash, {}, true, {x, y, z}});
+    e.shot = shot;
+    return e.payload.data();
+}
+// Where a flying shot's sound object is this frame (the object follows the shot).
+struct ShotMove {
+    uint32_t shot;
+    float pos[3];
+};
+inline std::deque<ShotMove> g_shotMoves;
+inline void moveShotSound(uint32_t shot, float x, float y, float z) { g_shotMoves.push_back({shot, {x, y, z}}); }
+inline std::deque<ShotMove> takeShotMoves() { return std::exchange(g_shotMoves, {}); }
 inline std::deque<ActorEvent> takeActorEvents() { return std::exchange(g_actorEvents, {}); }  // in send order
 
 // The parameters the hosted states set on the hero's sound component (SoundSource 0x2d38870 SetParameter,
@@ -80,5 +95,20 @@ struct EnemyClipSound {
 inline std::deque<EnemyClipSound> g_enemyClipSounds;
 inline void sendEnemyClipSound(EnemyClipSound s) { g_enemyClipSounds.push_back(std::move(s)); }
 inline std::deque<EnemyClipSound> takeEnemyClipSounds() { return std::exchange(g_enemyClipSounds, {}); }
+
+// An MSM2 actor event sent to a struck or handled enemy (the ped's actor, not the hero's: WebYankAndThrowVictimYankedEvent, TargetWebbedEvent, WebBlanketActivateEvent,
+// BotWallStuckEvent, StealthTakedown*VictimSideEvent ...): the enemy's own Conduits answer it on the ped's sound object (HeroAudio::enemyActorEvent,
+// enm_aud_shared / enm_I20_Thug_Combat). Same payload layout as ActorEvent; valid until takeEnemyActorEvents.
+struct EnemyActorEvent {
+    int ped;       // World::peds entity
+    float pos[3];  // its root, MSM2 space
+    uint32_t hash;
+    std::array<uint8_t, kActorEventSize> payload;
+};
+inline std::deque<EnemyActorEvent> g_enemyActorEvents;
+inline uint8_t* sendEnemyActorEvent(int ped, float x, float y, float z, uint32_t hash) {
+    return g_enemyActorEvents.emplace_back(EnemyActorEvent{ped, {x, y, z}, hash, {}}).payload.data();
+}
+inline std::deque<EnemyActorEvent> takeEnemyActorEvents() { return std::exchange(g_enemyActorEvents, {}); }
 
 }  // namespace msm2host

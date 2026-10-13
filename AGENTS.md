@@ -211,7 +211,37 @@ Answers to four questions: "1. todays behaviour is good 2. yes its good 3. yes 4
 4. The fight camera's rule (on at the first swing or when attacked, back about 4 s after the fight) is right. Asked with the
    recommendation "keep it off by default for now", the answer was "the default is good": the switch stays off by default until the
    camera is finished (the lead's reading; the user was told so).
-Feedback on clips 05 .. 10 of that day: docs/feedback/2026-10-13-phase1-clips-05-10.md (08 accepted; the rest are each clip's next task).
+Feedback on clips 05 .. 10 of that day: docs/feedback/2026-10-13-phase1-clips-05-10.md (08 and 07 accepted; the rest are each clip's next task).
+Later that day, on the bullet dodge: "do warnings not show up when its in mid dodge or smt?? improve this logic. also don't make it
+too easy. since we have msm shooting AI, maybe make health lower?" Since then: no ranged attack is offered while the hero is in a
+dodge (ours), and his health pool is 500 (four times a ped's; was 1100; the number is the lead's pick, the user asked for lower).
+Evening answers (user, same day): "1. health 500 is good 2. moving is better. 3. the current one, msms own setting, is fine 4. Sure.
+ensure nothing relies on them." 1: the hero's health pool stays 500. 2: gunmen move between their shots (they stood still: ours)
+and still fire only the warned, timed shots. 3: a dodge with no stick goes the way he faces, MSM2's own setting. 4: recordings older
+than the day may be deleted once nothing relies on them (tests, open rows). Also: "5 is perfect." "9 also looks perfect. maybe just
+work on the UI of the spider sense being same as msm?" "6 is almost perfect but can we throw them with a bit more power?" (the web
+throw of a person launches 1.5 times the fly back's speed since).
+Spider sense sound (user, 2026-10-13 night): "We dont need a msm 2 danger sound." No warning sound is to be found or added; the
+mix focus that is hosted stays. The same message: "Lets try to cut scope now? What is left till phase 1?" (the cut is the user's to
+make). The lead listed twelve items; the user's answer: "I agree with 5. Honestly lets just do 1,2,3,4, then set me up for a 5 on
+this machine. Also see if you can do 7, thats one thing that would be nice. But we try that once I've done 5."
+
+## Phase 1 final scope (user, 2026-10-13 night)
+Phase 1 is now exactly this, in this order:
+1. The web shots leave from the wrist, and the web on the body looks like MSM2's.
+2. The webbed ped curls up as MSM2's does.
+3. The air combo: Trevor no longer rises above the enemy by the third hit or hangs at the end. Nothing more in the air.
+4. Crash safety: when the mod meets something it cannot handle it hands Trevor back to GTA cleanly, and one long free-roam soak run.
+5. A play session by the user on this machine, on one build; only what he notices there becomes a task. ("I will be playing on the
+   machine with a ps5 controller": a launcher with a normal window and sound, not the harness's headless, muted one.)
+After 5, and only then: 7, more finishers and takedowns (air, wall, perch) beyond the ones accepted: "one thing that would be nice".
+CUT from Phase 1 (do not start; do not spend worker rounds on them): the fight camera (stays off), the remaining enemy-reaction
+exactness (MSM2's own flight after a throw or kick, the pop-up and flail layers, the jump off an enemy), the remaining sounds (the
+thrown enemy's grunts and landings; no spider sense warning sound), the small exactness items (which hand fires first, webs on
+thrown props, gunmen stepping back), the old traversal defect list except what the user notices in 5, and the full test-set
+re-verification as a gate (run once at the end as a report).
+Web lines (user, same day): "the webs must go with the car dude, thats the whole point" and "why not one per hand?": a web's end stays
+on what it hit, and a move shows at most one web a hand.
 
 ## Release-friendly work (user, 2026-10-10)
 The mod will later ship as a compiled plugin plus scripts that read the user's own installs. New work keeps to this:

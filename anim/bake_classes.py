@@ -587,12 +587,13 @@ def write_clips_tsv(out, rows, built, clips):
 # The GTA peds' MSM2 enemy (--actor hunter): its reaction classes, every class named React_* plus these (the hit
 # react config's drivers and states outside that prefix: stun, float, pop up, get up, death; and the bot's own classes
 # of the hero's web throw clips, which a bot on the web plays by its react node's MatchSourceAnim: enemy.cpp
-# carryClass, docs/re/web-yank.md "Round twelve").
+# carryClass, docs/re/web-yank.md "Round twelve"; StandToTense, the turn to the shooter an unaware bot's first web hit
+# starts: docs/re/enemy-react.md "Round thirty-one"). React_Webbed_Partial is layer 3 (an arm partial), not baked.
 ENEMY_DICT = "trevorswing@enemy"
 ENEMY_CLASSES = """Stunned Stunned_Stumble DazedStanding_Idle GetUp_Back_Idle PopUp_Flail FullBodyPopUpFlail Float_Idle
 Float_Prone_Idle ProneGround_Knockback Dodge_Under_Slam WebZipVictim KnockedOut_Breathe ShootoutGetUp Death
 Parry_HeavyKnockback Idle Poison_Intro Poison_Loop Poison_Outro WebSling_Spin_Yank
-WebSling_Spin_Spin""".split()  # + the react graph's drivers
+WebSling_Spin_Spin StandToTense""".split()  # + the react graph's drivers
 
 
 def bake_enemy(data, rt, stack, animset, label, group_of, exported, playable):
@@ -602,8 +603,14 @@ def bake_enemy(data, rt, stack, animset, label, group_of, exported, playable):
         g = Graph(animset(n), n, rt.src)
         picks = clip_variants(g, group_of)[0]
         return ClassGraph(animset(n), n, rt.src, picks, label, inv).eval(g.root, variables(g, {}, n) | {"time": 0.0}).additive
-    layer0 = [n for n in names if animset(n).by_name[n][0][12] == 0 and playable(n) and not additive(n)]
+    def reason(n):  # why a class is left out: its layer, a clip node without a clip, or an additive root pose
+        if animset(n).by_name[n][0][12] != 0:
+            return f"layer {animset(n).by_name[n][0][12]}"
+        return "not playable (a clip node has no clip)" if not playable(n) else "additive" if additive(n) else ""
+    why = {n: reason(n) for n in names}
+    layer0 = [n for n in names if not why[n]]
     print(f"{len(layer0)} of {len(names)} enemy classes are layer 0, playable and not additive")
+    print("left out: " + "; ".join(f"{n} ({why[n]})" for n in names if why[n]))
     rows, built, clips = bake_dicts(rt, ENEMY_DICT, layer0, animset, label, group_of, inv, exported)
     write_clips_tsv(os.path.join(data, "anim/graph/hunter_clips.tsv"), rows, built, clips)
     import_clips(data)

@@ -102,6 +102,7 @@ public:
     void webWall(int ped, const uint8_t* request) override;
     std::vector<int> takeWebPatches() override { return std::exchange(webPatches_, {}); }
     bool webImpact(int ped, const Vec3& dir) override;
+    bool webTense(int ped, const Vec3& shooter) override;
     SyncedActor* syncBegin(int ped, uint32_t guestClass, uint32_t direction) override;
     void syncPlace(int ped, const Mat4& world) override;
     void syncEnd(int ped, bool thrown) override;
@@ -129,6 +130,8 @@ public:
     void setAirCombat(AirCombatHost* air) override;
     // The state (+0x4c) of the ped's bot's communicator: 0 none yet, 2 the hero on his way, 3 there, 4 let go; -1: no component (a test's view).
     int knockUpCommState(int ped) const;
+    // The phase (+0x78) of the ped's BotStateWallFlop: 0 carried to the wall, 1 on it, 3 coming off, 4 over; -1: the ped is not in one.
+    int wallFlopPhase(int ped) const;
     // A pause only this ped has (docs/re/hit-pause.md: the target's second pause in dev/hitpause-1 is a bot state's own Apply, BotStateWallFlop 0x894ab0, not hosted):
     // counted down from the next frame() on (call it before the frame whose advance the pause should hold); its clips and motion hold while it runs.
     void pause(int ped, float duration);
@@ -149,6 +152,8 @@ public:
     struct DeathEnv;
     struct DeathGate;
     struct KnockUpState;
+    struct HitReactState;
+    struct WallFlopState;
     struct Preview;
 
 private:
@@ -175,6 +180,13 @@ private:
     void flyBack(Bot& b, const msm2::wam::GraphNode& fly, const Vec3& dir, bool continues, uint8_t* params);
     void flyBackLaunch(Bot& b, const msm2::wam::GraphNode& fly, const Vec3& dir);
     void knockUpEnter(Bot& b, const EnemyHero& hero, const uint8_t* params);
+    // The bot enters BotStateHitReactGame (msm2/bot_react.h, ported: HitReactEnter .. HitReactOver) with these params (0x94 bytes).
+    void hitReactEnter(Bot& b, const EnemyHero& hero, const uint8_t* params);
+    // A BotReactKnockbackNodeDef (the hit react config's AR_Knockback: React_ImpactWeb, Distance 1.5, ...) starts that state; its executor 0x4b93b0 is not ported: [ours] params.
+    bool knockbackReact(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero);
+    // A BotReactMeleeWallFlopNodeDef (the wall combo's reaction) starts BotStateWallFlop (msm2/bot_react.h, ported) from the executor 0x4b9ab0 on the wall the hero's move
+    // was aimed at (the packet's copy of HeroWAMUser +0x68). False: no wall in the packet (the stand-in's ragdoll throw).
+    bool wallFlopReact(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero);
     bool groundBelow(const Bot& b, float* height) const;
     float heightOff(const Bot& b) const;
     AirCombatHost* airCombat_ = nullptr;  // setAirCombat
@@ -191,6 +203,7 @@ private:
     std::map<uint32_t, int> picks_;  // the react nodes started, by class (status)
     int starts_ = 0, joins_ = 0, misses_ = 0, unreacted_ = 0, ragdolls_ = 0;  // unreacted: joins the react graph picked nothing for
     int deathAnims_ = 0;  // death animations started (deathAnim)
+    int wallFlops_ = 0;   // BotStateWallFlop entered (wallFlopReact)
     int genericGround_ = 0, genericAir_ = 0;  // generic hit reacts started (genericReact)
     // The baked enemy dictionaries are streamed in (requested every frame from the first until all are loaded).
     bool dictsLoaded_ = false;

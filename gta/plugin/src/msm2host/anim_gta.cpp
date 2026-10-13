@@ -1,8 +1,10 @@
 #include "anim_gta.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <stdexcept>
 
 #include "natives.h"
@@ -67,11 +69,13 @@ void GtaClipSink::playBlend(const std::string (&dicts)[3], const std::string (&c
         d.f(3, phases[c]);
         d.f(4, 0.0f);
         d.f(5, pw[c]);
+        d.i(16, int(filters_[c]));
         d.f(17, blend);
         d.f(18, blendOut);
         d.i(19, -1);
         d.i(20, flags);
     }
+    std::fill(std::begin(filters_), std::end(filters_), 0u);
     TASK::TASK_SCRIPTED_ANIMATION(ped, reinterpret_cast<int*>(data[0].slot), reinterpret_cast<int*>(data[1].slot),
                                   reinterpret_cast<int*>(data[2].slot), blend, blendOut);
     startNow(ped);
@@ -80,10 +84,16 @@ void GtaClipSink::playBlend(const std::string (&dicts)[3], const std::string (&c
     blend_ = true;
 }
 
+void GtaClipSink::setFilters(const uint32_t (&filters)[3]) { std::copy(std::begin(filters), std::end(filters), filters_); }
+
 void GtaClipSink::setWeights(const float (&weights)[3]) {
     float pw[3];
     priorityWeights(weights, pw);
     for (int c = 0; c < 3; c++) TASK::SET_ANIM_WEIGHT(ped, pw[c], c, 0, true);
+}
+
+void GtaClipSink::setLayers(const float (&layers)[3]) {
+    for (int c = 0; c < 3; c++) TASK::SET_ANIM_WEIGHT(ped, layers[c], c, 0, true);
 }
 
 // The scripted animation is the player's secondary task and an AI ped's primary one (TASK_SCRIPTED_ANIMATION on a taken

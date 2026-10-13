@@ -193,6 +193,7 @@ WebShooterConfig LoadWebShooterConfig(const assets::Archives& archives) {
     str(s.comment, item, "Comment");
     const Node& shot = obj(req(req(item, "Shot"), "Obj").find("ShotPrius") ? req(req(item, "Shot"), "Obj") : req(item, "Shot"));
     const Node& prius2 = obj(req(shot, "ShotPrius"));
+    str(s.shotAsset, shot, "ShotAsset");
     str(s.shotType, req(shot, "ShotPrius"), "Type");
     if (s.shotType == "ShotWebShooterPrius") s.wallStickDistance = 1.0f;  // the class's SetDefaults (vf10 0x1c2e910, +0xd4)
     num(s.wallStickDistance, prius2, "WallStickDistance");

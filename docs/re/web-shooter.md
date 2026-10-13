@@ -1160,3 +1160,43 @@ E + 1 makes a new component (another address than E's) and seeds it by distance 
 reads those probes. Every later frame's probes are the default seed's: in the take the mover's velocity 0.87 .. 1.43 m/s (about 0.87 of the bot's move per frame
 over the frame's dt), no gravity, a displacement of 6 .. 10 cm, the time test on. The window: 0.1 s less each update's dt from E + 2, six checks with a query
 (3446 .. 3451, 0.000431 s left at the last), none on 3452.
+
+## Round twenty-one of claude-rangedtarget (2026-10-13): HeroWeaponStateFiring's animation side (the user's note on clip 10)
+
+Ported: port/state/weapon_firing_anim.cpp (msm2/weapon_firing.h FiringAnimEnv); hosted: gta/plugin/src/msm2host/webshooter.cpp `AnimEnv`. IDA decompiles (re/ida.sh decomp) and the
+disassembly of 0x1470990 agree with the port.
+
+### What the state asks of the hero's graph (stance 3, the install's triggers)
+- **OnEnter's timers 0x146f900 call 0x146f1c0(state, graph)**: `AnimGraph_Request 0x28c7080(graph, &h, +0x138, 0, -1.0, 0)`, the handle to +0x114, and +0x184 = the time of the
+  AllowEarlyTransitionEvent (0x3bff28c9) in the new entity (0x3257000), 1e30 when it is not above 0. **+0x138** (the trigger's FireAnimName is empty in the install): the right hand
+  **Dual_Fire_Right 0x7da387ea** (animset layer 4), the left **Dual_Fire_Left 0x10dfef3d** (layer 3); 0x146f0e0 does the same for the additive +0x13c, which the install's triggers do
+  not name (+0x94 empty: Dual_Fire_Add_Right 0x6f82e31d / _Left 0x86524864 exist, layers 4 / 3, and are never asked for). Both fire classes: class flags 0x303 (bit 1: **additive**,
+  0x100 all events, 0x200 no sync), blend words 14 .. 17 = 0.1 / 0.1 / 0.25 / 0.2 s (in / out), 0.4 s long, a 1-D blend of five Aggro_Dual_Aim_Fire_<hand>_{L180,L090,C000,R090,R180}
+  clips on Aim_Horizontal (7 and 10 clip-group variants); no fire event 0xf1e15095 and no AllowEarlyTransitionEvent in them (the fire event is in the stance 0 classes: Fire_Right_Full
+  0.1 s, Fire_Right_Turn 0.1333, Fire_Left_Turn 0.1667). 0x146f340 pins the new entity's kElevation, kSpeed, kAwareness, kCombatLocation, kIndex and kGadgetAimLayer tags and sets the
+  variable 0xbcb74ebf.
+- **The rate**: the timers set the entity's rate to (the fire event's time in the clip, DefaultFireAnimTime 0.0333 without) / the fire time (0.0333): **1.0**. From the fire time on,
+  **every batch (0x1470990, after the base animation 0x14702a0) sets the rate to (length - length * phase) / PostFireDuration (0.3)**, so the clip's rest plays out ever slower
+  (1.2 at the shot's time, 0.5 after 0.3 s, 0.15 at the state's end) and the phase approaches 1 without a lap. The batch also moves the aim driver's weight +0x158 toward 1 (to 0 after
+  the pitch hold, -1 in the install: never) and sets the graph's variable 0x2f5fb96e to it; it releases an animation at its AllowEarlyTransition time (none here).
+- **OnExit 0x146ea70**: the manager's hand weights (+0x840 + 4 * hand, +0x84c) and aim weight; for the next state of its own class (a re-entry: the next tap) the animations are
+  **kept** (released only when looping); else the base animation, the fire and the additive animation are released (`0x28cadb0`: a blend out over the class's word 16, 0.25 s).
+  So in a burst the old hand's animation stays on its layer until the next request of that hand replaces it or the last state's exit releases it; **a hand's animation that is
+  neither (L in R L R) stays at the end of its clip** (the port's reading of the exit; no take records the graph).
+- **The base animation 0x14702a0** requests the aim driver for the main driver's class from AimAnimNames (Move_Intro, Move_Outro, Move_Turn180, Move_Intro_ToOutro, Crawl_Dual_Aim_Full)
+  or AimDefaultAnimName, which the install does not author (hash 0): nothing is requested while the hero is in HeroStateStationaryFire's Dual_Aim_Full. Not ported for the other cases
+  beyond the code in weapon_firing_anim.cpp (no oracle).
+- **The takes** (state_weapon_firing_replay, 37 exit dumps of dev/webshot-5, webshot-4, airfire-1): +0x138 is the right or the left clip, +0x13c is 0, +0x184 is 1e30, +0x114 is set in
+  all 37. The hands in order (entry frame): webshot-5 R3414 L3422 R3440 | L4071 R4088 L4106 | L4626 R4643 L4661 | L5139 R5157 L5175 | R5647 L5664 R5682; webshot-4 L3408 R3422 L3440 |
+  L3950 R3966 L3984 | R5386 | L6202 R6218 L6236; airfire-1 R3803 L3820 | R4254 L4271 R4289 | L4723 | L5157 R5174 | R6059 L6076 | R6384 L6400. Inside a burst the hands alternate; the first
+  hand of a burst is not the opposite of the last one's (R L L, L L, L L, L R, ...): the hand pick 0x115bae0 (SwitchHandTime 2, the hand angles 60 / 180) is not ported, the host starts
+  a burst with the right hand and alternates.
+
+### What the graph shows on the host (webfire_anim_host, RB x 3 at a ped 7 m ahead by a wall)
+The fire animation is requested on the Firing entry's frame (press + 5 .. 6), blends in over 6 frames (0.1 s) to weight 1, the hand locator moves 0.15 .. 0.55 m relative to the chest
+(additive, over Dual_Aim_Full), the last animation blends out over 15 frames (0.25 s) after the state's end (38 frames after the entry). Fire_anim= in the plugin's status line.
+
+### What the GTA player does not show yet
+anim.cpp plays layer 0's baked clips only (three priorities of TASK_SCRIPTED_ANIMATION). The fire classes are **additive layer 3 / 4 classes**: they are not in the bake (anim/bake_classes.py bakes
+layer 0, `assert b[12] == 0`), and a baked copy of them would be additive deltas (identity where untouched, anim/bake_swing.py Pose.additive), which GTA cannot play as a clip. See docs/log/claude-rangedtarget.md
+"Round twenty-one" for what a GTA playback needs.

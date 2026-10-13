@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "actor_events.h"
 #include "coords.h"
 #include "msm2/assets.h"
 #include "msm2/animgraph.h"
@@ -320,6 +321,15 @@ struct HostWebWhip::Impl {
         weapon = {};
         weaponHandle = 0;
     }
+    // MSM2's event posts of the state (0x2a3eea0: HeroWebYankAndThrowEvent, HeroWebYankEvent to the hero, WebYankAndThrowVictimYankedEvent to the target) go to the
+    // Conduits of the actor they are posted to (actor_events.h): the hero's, or a ped's. The caller fills the returned payload. A vehicle has no Conduits (MSM2 has no
+    // vehicle on a web), so its events are dropped into a scratch buffer.
+    uint8_t* post(uint32_t key, uint32_t to) {
+        if (to == kHeroId) return sendActorEvent(key);
+        if (what == Target::Person && to == pedId()) return sendEnemyActorEvent(ped, pedPos.x, pedPos.y, pedPos.z, key);
+        std::memset(posted, 0, sizeof posted);
+        return posted;
+    }
     // ---- the web throw's target (whipcarry.h)
     // The state's hit test reached the target: a vehicle's MiStart, a ped's reaction of kind 0x1d (0xbe0df0) with its BotWebAttachedMarker. It is on the web from here.
     void attach() {
@@ -371,6 +381,10 @@ struct HostWebWhip::Impl {
         in.hero = f->hero;
         in.phase = p.b[0x2fc];
         in.pullTime = ld<float>(p.b, 0x344);
+        const float duration = g().LayerDuration(0), clock = g().LayerTime(0), rate = layerRate();
+        in.clipPhase = duration > 0.0f ? clock / duration : 0.0f;
+        if (in.phase >= 4 && rate > 1e-4f) in.releaseIn = (ld<float>(p.b, 0x348) - clock) / rate;  // the Local's own remain / rate (0x12a3070)
+        in.aim = throwDir();
         Mat4 end{};
         if (const auto loc = f->anim->posedLocator(msm2::assets::NameHash("igLoc_RT_webEnd"))) {
             end = msm2::Mul(*loc, f->hero);
@@ -520,10 +534,7 @@ struct VirtEnv final : st::NullVirtualsEnv {
     void Call_be0df0(uint32_t, uint32_t, uint32_t) override { o.attach(); }
     uint8_t* AddComponent(const uint8_t*, uint32_t, const uint32_t*, int) override { return o.scratch; }
     uint8_t* EventBegin() override { return o.scratch; }
-    uint8_t* PostMsg(const st::AtPost&) override {
-        std::memset(o.posted, 0, sizeof o.posted);
-        return o.posted;
-    }
+    uint8_t* PostMsg(const st::AtPost& a) override { return o.post(a.key, a.hero); }
     void* HandleObject(uint32_t h) override {
         auto it = o.handles.find(h);
         return it == o.handles.end() ? nullptr : it->second;
@@ -539,10 +550,7 @@ template <class Base> struct Common : Base {
     const uint8_t* FindComp(const uint8_t* a, uint32_t cls) override { return o.findComp(a, cls); }
     const uint8_t* HeroConfig() override { return o.heroConfig; }
     uint8_t* Graph() override { return o.graphRec; }
-    uint8_t* PostMessage(uint32_t, uint32_t) override {
-        std::memset(o.posted, 0, sizeof o.posted);
-        return o.posted;
-    }
+    uint8_t* PostMessage(uint32_t key, uint32_t hero) override { return o.post(key, hero); }
     bool HasMover() override { return true; }
     void MoverClearBits(uint32_t keep) override { o.f->hooks->moverAnd(keep); }
     uint64_t MessageClass(const char*) override { return 1; }
@@ -594,10 +602,7 @@ struct PhaseEnv final : st::NullPhaseEnv {
     // The spin's "again" press (kWebYankBot and its alternate): the button down. The perk's fast throw press (kMelee, 0x129aa50's PerkOverride) is not hosted.
     bool Pressed(uint32_t hash, float, uint8_t) override { return hash != kMeleeButton && o.f->hooks->whipButtonDown(); }
     uint32_t ButtonHash(uint32_t slot) override { return 0xb513d2d6u + slot; }
-    uint8_t* PostMsg(const st::AtPost&) override {
-        std::memset(o.posted, 0, sizeof o.posted);
-        return o.posted;
-    }
+    uint8_t* PostMsg(const st::AtPost& a) override { return o.post(a.key, a.hero); }
     bool HasPose() override { return false; }
     uint32_t PerkClip(const uint8_t*, uint8_t) override { return o.perkData.lateThrow; }
     float PerkRate(const uint8_t*) override { return o.perkData.rateScale; }
@@ -670,10 +675,7 @@ struct ProcEnv final : Common<st::NullProcEnv> {
     bool HasObj1f8() override { return false; }
     void SelfVf148(uint32_t i, uint8_t v) override;
     void SelfVf158(const void* line) override;
-    uint8_t* PostBaseMessage(uint32_t, uint32_t) override {
-        std::memset(o.posted, 0, sizeof o.posted);
-        return o.posted;
-    }
+    uint8_t* PostBaseMessage(uint32_t key, uint32_t hero) override { return o.post(key, hero); }
     bool HandleResolves(uint32_t h) override { return o.handles.count(h) != 0; }
     const void* HandleObject(uint32_t h) override {
         auto it = o.handles.find(h);
@@ -718,7 +720,9 @@ struct RunEnv final : Common<st::NullRunEnv> {
     // to the hero's mover. UNVERIFIED: that 0x119fa30 turns the hero by this vector as the mover's facing is not recorded (no take holds the hero's heading).
     void BaseUpdate(st::AndThrowLocal&, st::AtMsg*, const Vec3&, const Vec3& facing) override {
         o.fillWindow();
-        o.f->hooks->face(facing);
+        // The throw clip's turn to the aim (phase 4 of a web throw) is the Local's fraction of the angle left each frame: it ends on the aim at the release only when the
+        // mover applies each facing as given (the mover's spring left the hero 34 degrees short of it in the session k13-spin).
+        o.f->hooks->face(facing, o.what != Impl::Target::Weapon && o.p.b[0x2fc] == 4);
     }
     void MoveActor(const Vec3& v) override { o.f->hooks->move(v); }
     Vec3 Cushion(const uint8_t*, const Vec3& in, float, const Vec3&) override { return in; }
@@ -965,6 +969,8 @@ bool HostWebWhip::webPoint(Vec3* at, bool* attached) const {
 }
 
 int HostWebWhip::carriedPed() const { return (m_->active || m_->requested) && m_->what == Impl::Target::Person ? m_->ped : 0; }
+
+int HostWebWhip::carriedObject() const { return (m_->active || m_->requested) && m_->what == Impl::Target::Object ? m_->ped : 0; }
 
 bool HostWebWhip::requestObject(const WebWhipFrame& fr, int entity) {
     Impl& m = *m_;

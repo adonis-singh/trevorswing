@@ -16,16 +16,21 @@
 //  - X tapped at an unarmed ped 1.5 m ahead (round thirteen): the punch that kills sends the ped to the ragdoll at its impact, pushed at 3 .. 6 m/s, no stagger; with
 //    the one-hit rule off the synced reaction plays to its end.
 // When claude-rangedtarget's tests/host/webstrike_host.cpp is on main its rig (the same floor and peds) can take these scenarios; the line fire's length is not checked here.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "actor_events.h"
+#include "audio_trace.h"
 #include "enemy.h"
+#include "msm2/assets.h"
+#include "msm2/web_look.h"
 #include "msm2/webline.h"
 #include "mxcsr.h"
 #include "ported.h"
@@ -39,9 +44,10 @@ using namespace msm2host;
 namespace {
 
 int g_fails = 0;
-void Check(bool ok, const std::string& what) {
+bool Check(bool ok, const std::string& what) {
     std::printf("%s  %s\n", ok ? "ok  " : "FAIL", what.c_str());
     g_fails += !ok;
+    return ok;
 }
 
 constexpr float kDt = 1.0f / 60.0f;
@@ -55,13 +61,15 @@ struct FloorWorld final : World {
     bool taken = false, released = false, ragdoll = false, dead = false;
     bool oneHit = true, doomed = false;  // the plugin's one-hit rule (GtaWorld::hitPed): a hit takes a driven ped's health
     int lives = 1;                       // with the rule: the hit that takes it (a ped that survives lives - 1 hits)
-    int hits = 0, frame = 0, releasedFrame = -1;
+    int hits = 0, frame = 0, releasedFrame = -1, thrownFrame = -1;
     std::vector<std::string> clips;
     std::vector<int> clipFrames;  // the frame each of them first played in
     std::vector<std::pair<int, float>> clipPhases;  // the frame and the phase of every pose the bot host sent
     Carryable vehicle{Carryable::Kind::Vehicle, 2.3f, 0.7f, {0.0f, 0.7f, 8.0f}};
     int carryTakes = 0, carryThrows = 0, carryDrops = 0, carryMoves = 0;
     Vec3 thrown{};
+    bool vehicleFlying = false;  // the vehicle was thrown: it flies on with `thrown` (GTA's physics, as far as the lines need it)
+    int goneAfter = -1;          // frames after the ped's release from which GTA no longer lists it (HostWam loses the actor) though its ragdoll still lies in the world
     uint32_t weapon = 0;  // the ped's weapon (the whip takes it)
     int weaponTakes = 0;
 
@@ -86,6 +94,7 @@ struct FloorWorld final : World {
     void peds(Vec3, float, std::vector<WorldPed>& out) override {
         out.clear();
         if (!hasPed) return;
+        if (goneAfter >= 0 && released && frame - releasedFrame > goneAfter) return;
         // A released ped stays in the world as GtaWorld::peds lists it: GTA's ragdoll, dead when the hero's hit had taken its health.
         WorldPed w;
         w.entity = kPed;
@@ -108,6 +117,12 @@ struct FloorWorld final : World {
     void webbed(int, const Vec3&, float) override {}
     void takePed(int) override { taken = true; }
     Mat4 pedMatrix(int) override { return pedM; }
+    bool entityMatrix(int e, Mat4* m) override {
+        if (e == kPed && hasPed) *m = pedM;
+        else if (e == kVehicle && hasVehicle) *m = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {vehicle.pos.x, vehicle.pos.y, vehicle.pos.z, 1}}};
+        else return false;
+        return true;
+    }
     bool pedBone(int, uint32_t, Vec3* pos) override {  // every locator: the neck's height
         *pos = {pedM.r[3].x, pedM.r[3].y + 1.5f, pedM.r[3].z};
         return true;
@@ -118,6 +133,7 @@ struct FloorWorld final : World {
     Vec3 releaseVelocity{}, releasedAt{};
     // GTA's ragdoll of a released ped, as far as the lines need it: it flies on with its release velocity.
     void tick(float dt) {
+        if (vehicleFlying) vehicle.pos = {vehicle.pos.x + thrown.x * dt, vehicle.pos.y + thrown.y * dt, vehicle.pos.z + thrown.z * dt};
         if (!released || !ragdoll) return;
         pedM.r[3].x += releaseVelocity.x * dt, pedM.r[3].y = std::fmax(pedM.r[3].y + releaseVelocity.y * dt, 0.0f), pedM.r[3].z += releaseVelocity.z * dt;
     }
@@ -144,12 +160,36 @@ struct FloorWorld final : World {
     }
     void carryTake(int) override { ++carryTakes; }
     void carryMove(int, const Vec3& to, float, float) override { ++carryMoves, vehicle.pos = to; }
-    void carryThrow(int, const Vec3& v) override { ++carryThrows, thrown = v; }
+    void carryThrow(int, const Vec3& v) override { ++carryThrows, thrown = v, vehicleFlying = true, thrownFrame = frame; }
     void carryDrop(int) override { ++carryDrops; }
     void gather(Vec3, float, std::vector<Volume>& out) override { out.clear(); }
     float wallZ = 0.0f;  // a wall across the floor at this z (0: none): a ray that crosses it hits it
     float ledgeZ = 0.0f, ledgeY = 0.0f;  // beyond this z (0: nowhere) the floor a ray or a sweep finds is at ledgeY
+    bool solidVehicle = false;  // the vehicle has a body a ray hits (GTA's does: a web line's end ray meets it and reports the entity)
     bool ray(Vec3 a, Vec3 b, RayHit& hit) override {
+        if (solidVehicle && hasVehicle) {  // a box about its origin, 1.8 x 1.4 x 4.6 m
+            const float o[3] = {a.x, a.y, a.z}, d[3] = {b.x - a.x, b.y - a.y, b.z - a.z}, c[3] = {vehicle.pos.x, vehicle.pos.y, vehicle.pos.z}, h[3] = {0.9f, 0.7f, 2.3f};
+            float t0 = 0.0f, t1 = 1.0f;
+            bool miss = false;
+            for (int i = 0; i < 3 && !miss; ++i) {
+                if (std::fabs(d[i]) < 1e-9f) {
+                    miss = std::fabs(o[i] - c[i]) > h[i];
+                    continue;
+                }
+                float ta = (c[i] - h[i] - o[i]) / d[i], tb = (c[i] + h[i] - o[i]) / d[i];
+                if (ta > tb) std::swap(ta, tb);
+                t0 = std::max(t0, ta), t1 = std::min(t1, tb);
+                miss = t0 > t1;
+            }
+            if (!miss) {
+                hit = {};
+                hit.pos = {a.x + d[0] * t0, a.y + d[1] * t0, a.z + d[2] * t0};
+                hit.normal = {0, 0, -1};
+                hit.dist = t0 * std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                hit.entity = kVehicle, hit.vehicle = true;
+                return true;
+            }
+        }
         if (wallZ != 0.0f && (a.z < wallZ) != (b.z < wallZ)) {
             const float t = (wallZ - a.z) / (b.z - a.z);
             hit = {};
@@ -207,6 +247,8 @@ struct Script {
     // at it), so the move's start and its impact come from the rig: a move whose damage application is a synced one without IsAirTargeter.
     int groundHitAt = -1;
     uint32_t reactSeed = 0;  // the bot host's generator starts from this seed (0: its own): a take's draw
+    float camYaw = 0.0f;     // the gameplay camera's heading at the start (radians about up, from +z towards +x): where the player looks
+    AudioTrace* audio = nullptr;  // the sounds the host would post, per frame (audio_trace.h)
 };
 
 struct Result {
@@ -229,6 +271,12 @@ struct Result {
     float fireTime = -1.0f, fireImpact = -1.0f;  // the hero clip's time after the first of those frames, and the clip's impact time
     std::vector<std::pair<int, float>> heroClip;  // the hero's attack clip time after each frame of a move
     std::vector<int> voiceFrames;                // the frames whose advance crossed a SoundEvent of the hero's clip while a synced move ran
+    // The web throw's lines through the throw and after it, every live rope held or released (the user's notes on clips 05 and 06): the most at once and the most on one
+    // hand, the farthest any of them ended from its target (a ped's body span, a vehicle's origin) from the first web_whip frame on, and the frames they were out.
+    int ropesAtOnce = 0, ropesOnHand = 0, ropeFramesAll = 0;
+    float ropeWorst = 0.0f;
+    int ropeLast = -1;                 // the last frame with a rope after the first web_whip frame
+    std::vector<Vec3> heroFwd, camFwd;  // the hero's facing and the camera's forward after each frame (Output::forward, Output::camera)
     int looseOnPed = 99;  // the fewest released ropes whose far end is on the thrown ped, over frames 2 .. 40 after its release in synced_throw
     // The camera (Output::camera) against the hero through web_line_fire and synced_throw: the nearest and farthest it is, its largest step in a frame.
     float camNear = 1e9f, camFar = 0.0f, camStep = 0.0f;
@@ -254,12 +302,19 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
     GraphSwingAnim anim(argv[2], argv[3], "peter");
     HostEnemies enemies(argv[2], argv[3], argv[4]);
     auto traversal = makePorted(argv[1], anim);
+    // The web drawer's assets (Host::init): the knot list and end cone, and the World the ropes' rays hit. Without them a rope casts no end ray
+    // and a line can never meet a body, as it does in GTA.
+    static const msm2::WebLook look = msm2::LoadWebLook(msm2::assets::Archives(argv[3]));
+    traversal->webs().assets(look, world);
     traversal->setGuests(&enemies);
     if (sc.reactSeed) enemies.reseed(sc.reactSeed);
-    Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
+    Mat4 camera = kCamera;
+    camera.r[0] = {std::cos(sc.camYaw), 0, -std::sin(sc.camYaw), 0}, camera.r[2] = {std::sin(sc.camYaw), 0, std::cos(sc.camYaw), 0};
+    Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, camera, 0.0f, 0.0f};
     seed.ground = true;
     traversal->enter(seed, world);
     takeEnemyClipSounds();
+    if (sc.audio) takeActorEvents(), takeImpactSounds(), takeEnemyActorEvents();  // the earlier runs' leftovers
     Observed observed{seed.pos, seed.vel};
     std::string last;
     Vec3 lastCam{};
@@ -273,6 +328,7 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             if (f >= 60 + t * sc.xEvery && f < 60 + t * sc.xEvery + sc.xFrames) pad.buttons |= Pad::X;
         world.frame = f;
         world.tick(sc.dt);
+        std::deque<EnemyClipSound> pedClipSounds;
         Output out{};
         try {
             out = traversal->step(sc.dt, sc.dt, pad, observed, world);
@@ -304,7 +360,8 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             }
             // The plugin's per-frame log line and its status reply (Host::enemyRow, Host::status): a throw in them is a fatal there, so it is one here.
             (void)enemies.row(), (void)enemies.status();
-            for (const EnemyClipSound& s : takeEnemyClipSounds()) r.pedSounds.emplace_back(f, s.id);
+            pedClipSounds = takeEnemyClipSounds();
+            for (const EnemyClipSound& s : pedClipSounds) r.pedSounds.emplace_back(f, s.id);
             r.status = enemies.status();
         } catch (const std::exception& e) {
             r.threw = true;
@@ -320,11 +377,17 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
         if (out.enemy.attack)
             for (const auto& e : anim.events())
                 if (e.ev->type == 0x3609711f && e.ev->authored && (r.voiceFrames.empty() || r.voiceFrames.back() != f)) r.voiceFrames.push_back(f);  // SoundEvent
+        if (sc.audio) {  // the sounds the host would post this frame (audio_trace.h): the queues this loop read stay in them
+            for (const EnemyClipSound& c : pedClipSounds) sendEnemyClipSound(c);
+            sc.audio->frame(f, &anim.events());
+        }
         g_impactSounds.clear();
         observed = {out.pos, out.vel};
         // The hero's hit pause (docs/re/hit-pause.md): frames of melee_synced on which he does not move at all.
         if (last == "melee_synced" && out.pos.x == r.lastPos.x && out.pos.y == r.lastPos.y && out.pos.z == r.lastPos.z) r.heldFrames.push_back(f);
         r.lastPos = out.pos;
+        r.heroFwd.push_back(out.forward);
+        r.camFwd.push_back({out.camera.r[2].x, out.camera.r[2].y, out.camera.r[2].z});
         r.heroPath.push_back(out.pos), r.pedPath.push_back({world.pedM.r[3].x, world.pedM.r[3].y, world.pedM.r[3].z});
         {
             const Vec3 c{out.camera.r[3].x, out.camera.r[3].y, out.camera.r[3].z};
@@ -350,7 +413,17 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
         out.webs->update(hands, sc.dt);
         int held = 0, loose = 0;
         const bool whip = last == "web_whip";
+        int total = 0, onHand[11]{};
         out.webs->forEachLive([&](const msm2::webline::Rope& rope) {
+            if (r.whipFrames > 0 || last == "web_whip") {
+                ++total, ++onHand[std::min(std::max(rope.slot, 0), 10)];
+                const bool zero = rope.far_world.x == 0.0f && rope.far_world.y == 0.0f && rope.far_world.z == 0.0f;  // a rope made this frame, not yet updated
+                if (!zero) {
+                    const Vec3 t = world.hasVehicle ? world.vehicle.pos : Vec3{world.pedM.r[3].x, world.pedM.r[3].y, world.pedM.r[3].z};
+                    const float dy = world.hasVehicle ? rope.far_world.y - t.y : std::fmax(std::fmax(rope.far_world.y - t.y - 1.55f, t.y - 0.55f - rope.far_world.y), 0.0f);
+                    r.ropeWorst = std::max(r.ropeWorst, std::sqrt((rope.far_world.x - t.x) * (rope.far_world.x - t.x) + dy * dy + (rope.far_world.z - t.z) * (rope.far_world.z - t.z)));
+                }
+            }
             if ((rope.flags & 2) && world.released) {
                 const Vec3 t{world.pedM.r[3].x, world.pedM.r[3].y + 0.88f, world.pedM.r[3].z};  // the thrown ped's bounds centre
                 loose += std::sqrt((rope.far_world.x - t.x) * (rope.far_world.x - t.x) + (rope.far_world.y - t.y) * (rope.far_world.y - t.y) +
@@ -363,6 +436,12 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             const float dy = world.hasVehicle ? rope.far_world.y - t.y : std::fmax(std::fmax(rope.far_world.y - t.y - 1.55f, t.y - 0.55f - rope.far_world.y), 0.0f);
             r.worstFar = std::max(r.worstFar, std::sqrt((rope.far_world.x - t.x) * (rope.far_world.x - t.x) + dy * dy + (rope.far_world.z - t.z) * (rope.far_world.z - t.z)));
         });
+        if (total) {
+            r.ropesAtOnce = std::max(r.ropesAtOnce, total);
+            r.ropesOnHand = std::max(r.ropesOnHand, *std::max_element(onHand, onHand + 11));
+            ++r.ropeFramesAll;
+            r.ropeLast = f;
+        }
         if (whip) {
             if (held && r.firstRope < 0) r.firstRope = r.whipFrames;
             r.ropeFrames += held > 0;
@@ -400,8 +479,22 @@ int main(int argc, char** argv) {
     {  // 1. Y held, RB down with it from 0.15 s in, an unarmed ped: the web throw.
         FloorWorld w;
         w.hasPed = true;
-        const Result r = Run(argv, w, {300, 9, 620});
+        Script sc{300, 9, 620};
+        AudioTrace audio(argv[3]);
+        sc.audio = &audio;
+        const Result r = Run(argv, w, sc);
         show("Y held 5 s with RB from 0.15 s, unarmed ped 5 m ahead", r, w);
+        audio.print("the web throw of a ped");
+        // The sounds (docs/log/claude-audio-combat.md round eight; MSM2's dev/camera-10 9094 .. 9095, a yank into a throw: the take hooks the audio, it has no HeroStateWebYankAndThrow of
+        // kind 0x13 but the same events): the state's yank phase posts HeroWebYankEvent to the hero (HAP_Hero_Weapon_yank_gen_wDLY) and WebYankAndThrowVictimYankedEvent to the
+        // target, whose Conduits answer HAP_CHR_Playable_Throwable_Whoosh_LP_gen and Play_OBJ_Yanked_FlewbyMedium on the ped's object, all on the state's first frame; the line fire's
+        // two lines sound at the shot (HeroRopeFiredEvent: WPN_gdgt_webShooter_traversal_shoot with the haptic, once per line).
+        const int whipFrom = r.states.size() > 1 ? r.states[0].second + r.states[1].second : -1;
+        Check(audio.count("WPN_gdgt_webShooter_traversal_shoot") >= 2 && audio.count("HAP_Hero_Web_Swing_Traversal_Shoot") == 2, "Y + RB, unarmed: both lines sound at the shot (HeroRopeFiredEvent twice)");
+        Check(audio.count("HAP_Hero_Weapon_yank_gen_wDLY") >= 1 && audio.first("HAP_Hero_Weapon_yank_gen_wDLY") == whipFrom, "Y + RB, unarmed: the hero's yank haptic (HeroWebYankEvent) sounds on the web throw's first frame (" +
+              std::to_string(audio.first("HAP_Hero_Weapon_yank_gen_wDLY")) + " against " + std::to_string(whipFrom) + ")");
+        Check(audio.firstOn("HAP_CHR_Playable_Throwable_Whoosh_LP_gen", "ped") == whipFrom && audio.firstOn("Play_OBJ_Yanked_FlewbyMedium", "ped") == whipFrom,
+              "Y + RB, unarmed: the ped's whoosh and fly-by (WebYankAndThrowVictimYankedEvent) sound on the same frame, on the ped's object");
         std::printf("        the ped showed");
         for (const std::string& c : w.clips) std::printf(" %s", c.c_str());
         std::printf("\n");
@@ -419,6 +512,34 @@ int main(int argc, char** argv) {
         Check(r.ropeFrames > 80, "Y + RB, unarmed: they are held through the yank and the spin: " + std::to_string(r.ropeFrames) + " frames");
         Check(r.worstFar < 0.3f, "Y + RB, unarmed: they end on the ped");
         Check(r.heldAfter == 0, "Y + RB, unarmed: no web is held once the ped is thrown");
+        std::printf("        lines at once (held and released) %d, on one hand %d; farthest a line ended from the ped %.2f m, lines out until frame %d\n", r.ropesAtOnce, r.ropesOnHand, r.ropeWorst, r.ropeLast);
+        Check(r.ropesAtOnce <= 2 && r.ropesOnHand <= 1, "Y + RB, unarmed: one line per hand, two in all, held and let go together (" + std::to_string(r.ropesAtOnce) + ", " + std::to_string(r.ropesOnHand) + ")");
+        Check(r.ropeWorst < 0.3f, "Y + RB, unarmed: every line, let go ones too, ends on the ped through the throw and after it");
+        {  // The swing is a circle round him (the user: "not a clean round motion around him and then throw (theres jitter)", "the ped just moves around in a short area left of
+           // the trevor for like 5 seconds"): from the lift to the release the ped's bearing about the hero goes on in one sense by small steps, at a steady distance.
+            int first = -1;
+            for (size_t f = 0, k = 0; f < r.heroPath.size() && int(f) < w.releasedFrame; ++f) {
+                (void)k;
+                if (first < 0 && r.pedPath[f].y > 0.3f) first = int(f);
+            }
+            float rMin = 1e9f, rMax = 0.0f, stepMax = 0.0f, total = 0.0f;
+            int back = 0, frames = 0;
+            for (int f = first + 20; f > 20 && f < w.releasedFrame; ++f) {
+                const Vec3 a = {r.pedPath[size_t(f - 1)].x - r.heroPath[size_t(f - 1)].x, 0.0f, r.pedPath[size_t(f - 1)].z - r.heroPath[size_t(f - 1)].z};
+                const Vec3 b = {r.pedPath[size_t(f)].x - r.heroPath[size_t(f)].x, 0.0f, r.pedPath[size_t(f)].z - r.heroPath[size_t(f)].z};
+                const float step = std::remainder(std::atan2(b.x, b.z) - std::atan2(a.x, a.z), 6.2831853f) * -1.0f;  // positive: in the circle's sense (WhipCarry::kSense)
+                rMin = std::min(rMin, std::sqrt(b.x * b.x + b.z * b.z)), rMax = std::max(rMax, std::sqrt(b.x * b.x + b.z * b.z));
+                stepMax = std::max(stepMax, std::fabs(step)), total += step, back += step < -1e-3f, ++frames;
+            }
+            std::printf("        the swing: lifted in frame %d, released in %d (%d frames); from 20 frames after the lift: %d frames, distance from the hero %.2f .. %.2f m, %d step(s) of the bearing "
+                        "against its sense, the largest step %.3f rad, %.2f turns\n", first, w.releasedFrame, w.releasedFrame - first, frames, rMin, rMax, back, stepMax, total / 6.2831853f);
+            Check(first > 0 && frames > 60, "Y + RB, unarmed: the ped is lifted and swung for more than a second");
+            Check(back == 0, "Y + RB, unarmed: its bearing about the hero never goes back (no jitter)");
+            Check(stepMax < 0.45f, "Y + RB, unarmed: its bearing makes no jump (the largest step in a frame)");
+            Check(rMax - rMin < 0.35f, "Y + RB, unarmed: it keeps its distance from the hero through the swing (the origin of a ped lying along the web is within a few decimetres of the hold)");
+            Check(total > 6.2831853f, "Y + RB, unarmed: it goes round him at least once");
+        }
+
         Check(!r.states.empty() && r.states.back().first == "idle", "Y + RB, unarmed: back in the ground idle");
     }
     {  // 2. Y held alone: the kick throw.
@@ -1004,7 +1125,16 @@ int main(int argc, char** argv) {
     {  // 3. Y held, a vehicle in view, no ped: the web throw of the vehicle.
         FloorWorld w;
         w.hasVehicle = true;
-        const Result r = Run(argv, w, {300, -1, 620});
+        Script vsc{300, -1, 620};
+        AudioTrace vaudio(argv[3]);
+        vsc.audio = &vaudio;
+        const Result r = Run(argv, w, vsc);
+        vaudio.print("the web throw of a vehicle");
+        // MSM2 has no vehicle on a web: the hero's side is the state's (the yank haptic on its first frame, the clips' sounds); the vehicle has no Conduits, so nothing sounds on it.
+        Check(vaudio.count("HAP_Hero_Weapon_yank_gen_wDLY") >= 1, "a vehicle: the hero's yank haptic sounds (HeroWebYankEvent)");
+        bool onPed = false;
+        for (const AudioTrace::Post& p : vaudio.posts) onPed |= p.who.rfind("ped", 0) == 0;
+        Check(!onPed, "a vehicle: nothing sounds on a ped's object (the vehicle has no sound source of its own: OURS, MSM2 has no vehicle on a web)");
         show("Y held 5 s, a vehicle 8 m ahead", r, w);
         Check(!r.threw, "Y, vehicle: no exception");
         Check(r.after("idle", "web_whip") && r.frames("web_line_fire") == 0, "Y, vehicle: the ground idle takes the web throw (no line fire: the state fires its own line)");
@@ -1015,7 +1145,62 @@ int main(int argc, char** argv) {
         Check(r.maxRopes == 2, "Y, vehicle: the clips' web lines, a left and a right one, are held on it");
         Check(r.ropeFrames > 150, "Y, vehicle: the web is held from the first clip's line to the throw: " + std::to_string(r.ropeFrames) + " frames");
         Check(r.heldAfter == 0, "Y, vehicle: no web is held once it is thrown");
+        std::printf("        lines at once (held and released) %d, on one hand %d; farthest a line ended from the vehicle %.2f m, lines out until frame %d; the vehicle flew to z %.1f\n", r.ropesAtOnce,
+                    r.ropesOnHand, r.ropeWorst, r.ropeLast, w.vehicle.pos.z);
+        Check(r.ropesAtOnce <= 2 && r.ropesOnHand <= 1, "Y, vehicle: one line per hand, two in all, held and let go together (" + std::to_string(r.ropesAtOnce) + ", " + std::to_string(r.ropesOnHand) + ")");
+        Check(r.ropeWorst < 0.3f, "Y, vehicle: every line, let go ones too, ends on the vehicle through the throw and after it, however far it flies");
         Check(!r.states.empty() && r.states.back().first == "idle", "Y, vehicle: back in the ground idle");
+    }
+    {  // 3b. The same with a vehicle that has a body in the World's rays. NOT a test of the pinned line: in GTA a clip event's line that follows the
+       // hand's web end (rope flags 0x01) cast its end ray, met the car and was pinned to the world there (live f05-20261013-120601: 10.6 m from the
+       // car on the web, 74 m after the throw), which webropes.cpp's entity for a vehicle hit ended (live f05c-20261013-121542). In this rig no
+       // line casts that ray (the scene passes with the entity switched off too): it only shows the body in the world changes nothing else.
+        FloorWorld w;
+        w.hasVehicle = true;
+        w.solidVehicle = true;
+        const Result r = Run(argv, w, {300, -1, 620});
+        std::printf("        a vehicle with a body: farthest a line ended from its origin %.2f m; it flew to z %.1f\n", r.ropeWorst, w.vehicle.pos.z);
+        Check(!r.threw, "Y, a vehicle with a body: no exception");
+        Check(w.carryTakes == 1 && w.carryThrows == 1 && w.vehicle.pos.z > 100.0f, "Y, a vehicle with a body: taken once, thrown once, far");
+        Check(r.ropeWorst < 2.7f, "Y, a vehicle with a body: the lines still end on the vehicle through the swing, the throw and after it");
+    }
+    {  // 6. The lines when GTA no longer lists the thrown ped (it died; HostWam loses the actor) while its ragdoll flies on: they still end on it, not where it was.
+        FloorWorld w;
+        w.hasPed = true;
+        w.goneAfter = 12;
+        const Result r = Run(argv, w, {300, 9, 620});
+        std::printf("      ped thrown, GTA stops listing it %d frames after the release: lines until frame %d (the release in %d), farthest a line ended from the ped %.2f m\n", w.goneAfter, r.ropeLast,
+                    w.releasedFrame, r.ropeWorst);
+        Check(!r.threw && w.released, "ped gone from the list: thrown");
+        Check(r.ropeLast > w.releasedFrame + w.goneAfter + 20, "ped gone from the list: the let-go lines are still out after it (until frame " + std::to_string(r.ropeLast) + ")");
+        Check(r.ropeWorst < 0.5f, "ped gone from the list: the lines go on ending on it, none stays where it was");
+    }
+    {  // 7. The throw goes where the camera looks (the user, 2026-10-13: "the throw of the peds direction did not match the way trevor was looking"): the ped's and the
+       //    vehicle's initial velocity and the hero's facing at the release are within 5 degrees of the camera's heading, for several headings.
+        const float yaws[] = {0.0f, 0.6f, -0.9f, 2.2f, -2.9f};
+        const auto angle = [](const Vec3& a, const Vec3& b) {
+            const float la = std::sqrt(a.x * a.x + a.z * a.z), lb = std::sqrt(b.x * b.x + b.z * b.z);
+            return la > 1e-4f && lb > 1e-4f ? std::acos(std::fmin(std::fmax((a.x * b.x + a.z * b.z) / (la * lb), -1.0f), 1.0f)) * 57.29578f : 180.0f;
+        };
+        for (const float yaw : yaws) {
+            for (int kind = 0; kind < 2; ++kind) {
+                if (!kind && std::fabs(yaw) > 1.2f) continue;  // a ped behind the camera is not in its view: the line fire does not pick it
+                FloorWorld w;
+                (kind ? w.hasVehicle : w.hasPed) = true;
+                Script sc{300, kind ? -1 : 9, 620};
+                sc.camYaw = yaw;
+                const Result r = Run(argv, w, sc);
+                const int at = kind ? w.thrownFrame : w.releasedFrame;
+                const std::string n = std::string(kind ? "vehicle" : "ped") + ", camera at " + std::to_string(int(yaw * 57.29578f)) + " degrees";
+                if (!Check(!r.threw && at > 0 && size_t(at) < r.heroFwd.size(), n + ": thrown")) continue;
+                const Vec3 cam = r.camFwd[size_t(at)], v = kind ? w.thrown : w.releaseVelocity, face = r.heroFwd[size_t(at)];
+                const float toCam = angle(v, cam), faceOff = angle(face, cam), camOff = angle(cam, {std::sin(yaw), 0.0f, std::cos(yaw)});
+                std::printf("      %s: thrown with (%.1f %.1f %.1f) m/s, %.1f degrees off the camera's heading, the hero faces %.1f degrees off it (the camera itself %.1f off the start's)\n", n.c_str(),
+                            v.x, v.y, v.z, toCam, faceOff, camOff);
+                Check(toCam < 5.0f, n + ": the throw's velocity is within 5 degrees of the camera's heading");
+                Check(faceOff < 5.0f, n + ": the hero faces the camera's heading at the release (within 5 degrees)");
+            }
+        }
     }
     {  // 4. Y tapped at the vehicle: the hold is cut short.
         FloorWorld w;

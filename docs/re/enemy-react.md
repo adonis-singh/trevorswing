@@ -785,3 +785,136 @@ reach = +0x1e4. In order:
 7. `[[st] +0xa8](st, step, face, dt, 1)` = BotStateBase's vf21 0x32e85d0: the bot is moved by the step and turned to the facing.
 What the bot does: while thrown it flies on its velocity with gravity; while it stands, it is moved by the clip's own root motion toward the wall point (or along it once the clip's wall time
 has passed), and its facing is turned toward the wall's normal as it arrives.
+
+### Round thirty: BotStateWallFlop's Settle and Hold (2026-10-13)
+[read whole: re/disasm.py 0x891f90 (243 lines) and -a 0x895380 (538 lines, 9 chunks), with 0x28cba80 (36 lines), 0x3f8060 (128), 0x342a180, 0x35206b0, 0x351fc80, 0x2b7f7d0, 0x354cbb0, 0x2b843d0;
+run: tests/bot/wallflop_oracle.cpp, tests/bot/wallflop_replay.cpp. Constants checked with re/fconst.py.]
+
+**The Settle 0x891f90** (called by the Update after every phase; rcx the state `st`, no result; port: WallFlopSettle; it writes NO state field, only calls). What it makes the mover manager do:
+it lifts the bot's capsule and probe feet by what is left of the lift the manager had when the state began (`st +0x1e0`, saved by OnEnter), the lift being reduced by how far the clip's root has
+moved along its own up axis. Constants: 1e-15 (0x26901d7d), 0.02 (0x3ca3d70a), 0.8 (0x3f4ccccd), 0.05 (0x3d4ccccd), 20.0 (0x41a00000), -1.0.
+1. `0x28cba80(anim, pose)`: the clip's root pose: first transform quat (x y z w) at +4 and vec3 at +0x14 (the pose at the clip's time, the layer-0 instance's), second transform quat at +0x24
+   and vec3 at +0x34 (the clip's start pose). Notation: q0 = (a b c d) the first quat, q1 = (e f g h) the second, t0, t1 the vec3s.
+2. P = t1 + Rotate(t0, q1) (0x31297d0 RotateVector, per component t1 first).
+3. The product q1 q0 (Hamilton): X = (((a h + d e) - b g) + c f); Y' = ((g a + f d) + b h) and c e kept apart; Z = (((g d - f a) + b e) + c h); W = (((h d - a e) - f b) - c g). Its conjugate (-X, c e - Y', -Z, W)
+   over its squared norm ((W^2 + Z'^2) + (Y'^2 + X'^2)) is qi, the inverse of the product (inv = 1 / norm2; (x y z w) = (inv X', Y' inv, inv Z', W inv)).
+4. The up axis D = (0, 0, 1) when t1.z > 0, else (-0, -0, -1). s = (D . P) / (D . D) when 1e-15 < |D . D| (D . D is always 1: that test always holds), else 0.
+5. along = Rotate(D s, qi); w = (scale.x along.x, scale.y along.y, scale.z along.z) with the actor's transform scale (+0x70 .. +0x78; 1 without a transform). Its length len: m = max(max(|w.y|, |w.z|), |w.x|),
+   sqrt((y^2 + x^2) + z^2) x m of the components over m, 0 for an m that is not above 0 (the y/z order of the max matters for a NaN).
+6. lift = st +0x1e0. v = min(max(lift - max(len - 0.02, 0), 0), lift x 0.8): the clip may move 0.02 m for free, the lift is what is left, at most 0.8 of it.
+7. E = Rotate(D, qi); m2 = (E.x^2 + E.y^2) + E.z^2; L = E x (v / sqrt(m2)), or (v, 0, 0) for an m2 below 1e-15 (E is the third column of the rotation of qi: it vanishes when qi = (-0.5, -0.5, 0, 0)).
+8. `0x3f8060(cache, lift, &L, -1.0, 0.05, 0.05)`: sets the manager's radius (+0xd98 .. +0xdac: radius target = lift when above 0) and the capsule feet (0x350d190 inside it). Then `0x350d2f0([cache +0x98], &L, 0, v x 20, 1)`: the probe
+   feet at the same vector in actor space (world 0), rate v x 20 (mover_lift.h SetLift's snap below 1e-4).
+
+**The Hold 0x895380** (the Update's phase 1, "the bot is on the wall"; rcx `st`, xmm1 = dt, no result; port: WallFlopHold). What it makes the bot do: its step is the clip's frame root motion (turned by the actor's matrix)
+blended with the bot's own velocity; while the clip's time is past `+0x1dc` it also keeps a contact object on the wall and follows its point at the speed that brings the bot there by `+0x1d8`; when the step covers the way
+it gives the contact up (`+0x1dc = -1`) and goes to the centre of the contact's triangle. vf21 moves the bot with that step and the facing. In order:
+1. `anim` = [cache +0x50]; `0x425ee0(anim, block)` the frame root block (the port's FrameRoot); M = the actor's matrix ([[st+0x18]], 0xa019980 without a transform); turned = Rotate(M row 2, block quat at +4), facing = Normalize(turned) (0x38a3d0).
+2. T = block +0x14 .. +0x1c; R = T through M: Rx = ((Ty M1x + Tx M0x) + Tz M2x), likewise y, z. v = dt x (st +0x1a4, +0x1a8, +0x1ac). t = `0x28cc750(anim, 0)` (the layer-0 time).
+3. The share f: 1 for flag bit 0 (st +0x1f0); else span = +0x1d0 - +0x1cc, |span| > 1e-4 (0x38d1b717): f = min(max((t - c) / span, 0), 1); else t >= c: (c < t ? 1 : 0.5); else 0.
+   A = ((R - v) f + v) per component: the step if nothing below changes it. paused = `0x342a180(actor)` (the actor's HitPause component 0xc219b00 +0x60 > 0).
+4. t >= +0x1d0 (ordered) and +0x1f0 bit 7 clear: the mover ([cache +0xf8], 0x32e90c0) +0x154 |= 0x1800 and +0x1f0 |= 0x80.
+5. Z = +0x1dc. A paused actor: step = 0 and straight to the move (no clean-up). Otherwise, if not (Z >= 0 and t > Z): step = A and step 6 (the clean-up). Otherwise (B):
+   a. The contact object [+0xd0] (a pooled engine object: word at +8 its kind; the pool frees with 0x2b7f7d0): when there is one and its kind is not 1 and +0x1f1 bit 1 is clear: with kind 4 it hands over its point:
+      16 bytes from contact +0x3c to st +0xd8 and the dwords +0x4c .. +0x58 to st +0xe8, +0xec, +0xf0, +0xf4, +0x1f1 |= 1; then it is freed (`0x2b7f7d0`) and +0xd0 = 0. A kind 1 object, or +0x1f1 bit 1 set, leaves it alone.
+   b. With +0x1f1 bit 1 clear (and the object not skipped in a) and a physics component [cache +0x108]: `0x354cbb0(comp, &body)` gives the body handle, and `0x2b7e610("BotStateWallFlop::UpdateWallContact", id, body, &pos, 0.7, 1, 0)`
+      makes a new contact object at the actor's position (id = actor +8 & 0x7ff << 20 | actor +0xc & 0xfffff); +0xd0 = it.
+   c. +0x1f1 bit 0 clear: nothing else (step 6). Set: the point p0 = (+0xec, +0xf0, +0xf4) through the matrix `0x2b843d0([st +0xd8])` of the body (with its translation row) is P, the contact point in the world. The way d = P - actor position
+      is flattened by the mover's surface normal n (the mover's vf17 [vtable +0x88] = MoverStandard 0x350f180, a leaf that copies mover +0x2f8 .. +0x300; the takes' mover has the vtable 0x83cb718): d - (d . n) n, and made a unit vector u with the length len (Normalize idiom: m = max(max(|z|, |y|), |x|); u = x/m scaled by 1/sqrt((y^2 + x^2) + z^2); len = sqrt(..) m; a vector with m not above 0 stays, len 0).
+   d. k = 0.7 / (+0x1d8 - +0x1dc) when 1e-10 < |that|, else 0; s = max(k dt, (u . A)); un = u . (st +0x18c, +0x190, +0x194) (the wall's normal in the world).
+   e. un not >= 0 (against the wall): +0x1dc = -1, the object freed, +0xd0 = 0; the step stays A.
+   f. else s < len (not >=): step = u s; `0x35206b0(actor, 1)` (the actor's CVCMoveData 0xc22b770 +0xa0 |= 1) and +0x1f0 |= 8 if bit 3 was clear.
+   g. else (the step reaches the end): with +0x1f1 bit 1 clear: `0x2b7ace0(st +0xd8, v1, v2, v3)` the contact's triangle; when it answers: centre c = ((v1 + v2) + v3) x 0.333333343 (0x3eaaaaab); the way c - P flattened as in c gives (u2, len2); Q = P + u2 min(len2, 0.07);
+      the way from the actor's position to Q is made a unit vector (u3, len3, no flattening) and replaces u and len; Q through the inverse of the body's matrix (0x3117860, its 3x3 part only, no translation) is the new +0xec .. +0xf4; aim = not (len3 > s).
+      Then (answer or none): +0x1f1 |= 2, the object freed, +0xd0 = 0. Then bit 3 of +0x1f0 is set as in f. With aim (also when no triangle was asked for): +0x1dc = -1, and the step = u len (the clean-up skipped this frame); else step = u s.
+6. Clean-up: when +0x1f0 bit 3 is set, 0 > +0x1dc and the contact was not given up by g in this Update: `0x351fc80(actor, 1)` (+0xa0 &= ~1) and +0x1f0 &= ~8.
+7. `[[st] +0xa8](st, step, facing, dt, 1)` (vf21): the bot is moved by the step and turned to the facing.
+Recorded sequence (enemyreact-7 frames 3563 .. 3638, then others): bit 7 set; the object made (frame 3618); +0x1f1 bit 0 set by the first hand-over and +0xd8 .. refreshed every frame (the freed slot is made again at the same address); bit 3 set; a frame in
+which the triangle's aim ran (+0x1f1 bit 1 set, +0xd0 = 0); a frame with +0x1dc = -1 (the step reaches the end, bit 3 stays); the next frame clears bit 3.
+
+### Round thirty-one: what MSM2 does to the enemy at web hits one and two (2026-10-13)
+
+The user's note on the RB web shots: "the ped just stands normally when webbed up?" Takes read with a scratch reader over `rec.bin` (not kept: the three
+facts it prints are below): dev/webopen-1 (10 volleys of `rb*3` at hunters of a fight), dev/webshot-4 and dev/webshot-5 (`bot_setstate` 0x3675f10 with the
+state's params, `webbed_add`, `tracker_effect`, `anim_request_bot`; `wt_upd`'s actor matrices for the heading; `nav_hero` for the hero). The lead's
+dev/rbaudio-1 has no bot hook (its `state_enter` 0x3673ab0 saw only the hero's machine; its `wt_upd` shows the two nearest targets (4.3 and 7.9 m) standing still, the nearest at yaw 90, for 3343 .. 3470 [run]): nothing of this table is from it; its video (frames at 8.3 .. 11.6 s) shows the "?" marker over the target
+after the hit.
+
+#### What MSM2 does, per hit [run, from the takes]
+
+The bot of the three clean cases (an unaware hunter standing, facing away: 144, 144 and 136 degrees off the shooter, 7.65 m / 7.67 m / 17.4 m away):
+
+| | frame (from the hit) | state | class | holds | the heading |
+|---|---|---|---|---|---|
+| hit 1 (`webbed_add`) | 0 (webshot-4 3962, webshot-5 4083); +2 (webopen-1: hit 3409, `bot_setstate` 3411) | **BotStatePlayAnim**, params 0x90 bytes: the bot's position at +5, the state's class crc at +0x1d, a u16, **class 0xcf81507a StandToTense at +0x24**, two floats 100000.0, **speed at +0x30** (0.905 / 1.164 / 1.158: `0.9 + 0.3 u`), blend -1.0 | StandToTense (the group `StandToTense_Group`: five clips of the thug set picked by kDirection, below) | until the clip ends, or the third hit's reaction takes the bot: 34, 34 and 35 frames after hit 1 | turns to the shooter: the yaw starts to change 2 frames after the request (l180: webshot-4 / 5) or 9 frames (webopen-1's 180 to the other side), 0.2 .. 3.3 degrees a frame at speed 1.16 (3.25 steady), 74 degrees 34 frames on |
+| hit 2 | 15 / 17 / 18 frames after hit 1 | nothing (no `bot_setstate` of the bot between the hits) | | the PlayAnim goes on | the same turn |
+| hit 3 (the effect: `tracker_effect`, `effect_enter` 0x16c62c0) | 34, 34, 35 after hit 1 | **BotStateHitReactGame** twice (frames +0 and +1), then **BotStateWallStuck** at +2 with a wall (webshot-4 / 5) or **BotStateWebStruggle** at +62 away from one (webopen-1 3506; the second case 9698: +63) | `React_Webbed_Partial` 0x5ebf400e requested at the effect's start (see below) | WallStuck: to the take's end; WebStruggle: until the effect ends (4 s) | the heading snaps to the shooter on the HitReactGame frames: off by 0.0 .. 4.8 degrees at +1 .. +2 (webshot-4 3998: -0.4; webshot-5 4118: 0.0; webopen-1 3446: 4.8) |
+
+Heading traces (the actor matrix's yaw `atan2(row2.x, row2.z)`, 60 Hz; cumulative degrees toward the shooter after the request): webshot-4 (speed 1.164):
+0:0 4:2 8:6 12:12 16:21 20:31 24:42 28:54 32:67, snapping at 36; webshot-5 (1.158) the same to a degree; webopen-1 (0.905, the other side): 12:-2 16:-7 20:-16
+24:-27 28:-41 32:-56. The same state without a web hit (the bots' own alerts: eight further StandToTense in the three takes; the angle to the hero, then the heading change): the three that turn
+end **facing the hero**: needed 80 degrees, turned 79; needed 83, turned 83; needed 80, turned 72 (0, 1 and -8 degrees off the hero 99 frames on). The others: needed 0, turned 0 (twice);
+needed -86, turned 0 (a bot that was walking); needed 12, turned -16 (twice: the c000 clip, which does not turn, is not warped). The turn clips (r090 / l090 nominally 90 degrees)
+turned 79, 83 and 72 for angles of 80, 83 and 80, so MSM2 scales the clip's turn to the angle (a warp of the root rotation; no function of it was read).
+
+**Between hit 2 and hit 3 and after**: the PlayAnim goes on (the clip is 0.87 .. 1.4 s long, 52 .. 84 frames at speed 1, so it is still playing at the third
+hit 34 frames in). **With no third shot**: no take has an unaware hunter hit once or twice and left alone (the takes' two-shot cases are the BotStateStand type,
+below). Read for the nearest thing, a bot's own StandToTense (webshot-4 5071 / 5083 / 5167, webshot-5 5220 .. 5316): after it comes `BotStatePlayAnim StandToAggro`
+20 .. 93 frames after the StandToTense's request (the speeds 0.92 .. 1.06), then `Goto` / `Aim` / `Shuffle`. Whether a web-hit bot does the same is not recorded.
+
+**Which bots**: of the 25 web-hit clusters in the three takes, 3 got StandToTense (the three standing, unaware hunters); 17 were bots already in the AI's combat states
+(Aim, MeleeGame, Goto, Shuffle, Vault, PlayAnim Aggro_Fidget / Taunt) and got nothing at hits 1 and 2; 4 were the other bot type (`BotStateStand` every frame, tracker
+limit 20) which has no reaction to the shots at all (docs/re/web-shooter.md "A webbed bot away from a wall"); 1 had no state in the window. So the condition the host uses
+([ours: observed]) is the bot has not noticed the hero.
+
+#### Who requests StandToTense [read: IDA `re/image_find.py imm cf81507a`, `re/ida.sh decomp`]
+
+The constant is built by eight functions: `0x501e90` (BehaviorConfirming's vf1, its start; 0x503f90 and 0x504660 are its other two builders), `0x4fc780` (BehaviorCallFriends, from 0x4fbba0),
+`0x5133e0` (BehaviorFalconInvestigateDistraction, from 0x512340), `0x52b630` (BehaviorInvestigate, from 0x5281d0), `0x5a69c0` (BehaviorStandAndInvestigate, from 0x5a5db0), `0x6b2d60`. Each
+builds a BotStatePlayAnim request (class StandToTense, +0x14 a flag word 0x343, blend -1) and queues it through `0x14041f830` / `0x3277e50`. The web-hit bots' speeds (0.905,
+1.164, 1.158) are **BehaviorConfirming's**: `0x501e90`, `0x503f90` and `0x504660` draw `Random24() * 1.7881393e-8 + 0.9` (the constants 0x3299999d and 0x3f666666 at 0x145326514 /
+0x1453059a8, which is 0.9 + 0.3 u); the other five set no random speed (the natural StandToTense's of the takes have 1.000, 1.030, 0.954 as well: those come from either family).
+BotStatePlayAnim's own OnEnter (0x330c920) sets no tag and no facing: the class request, the rate (`0x1428ce590`) and an optional random start (`0x1428ce770`, flag 0x100).
+**Not read**: why the web hit puts an unaware bot into BehaviorConfirming (the perception side: the hit's event reaches the behavior selection; no hook of the takes sees it), what
+sets kDirection for the group, and the warp.
+
+#### Who requests React_Webbed_Partial [read: 0x16c6fb0]
+
+`0x16c6fb0(effect, on)`, called from the effect's OnEnter 0x16c62c0 (at 0x16c63da) and from 0x6b0aa0 (twice), 0x8a0600, 0x8a0a50 and 0x8a0c40 (which of the callers pass on or off was not read; the effect's start is the one the takes show): with `on`
+and no handle held (+0x80 <= 0) it requests the class 0x5ebf400e on the effect's actor's anim controller (`0x1428c7080`, blend -1, the handle stored at +0x80); with `off` and a
+handle held it stops it (`0x1428cadb0`) and clears the handle. No hit count or webbed amount is read: it is the **effect's start**, i.e. the tracker's limit (hit 3), for every webbed
+bot (the takes: webshot-5 4117 twice, 4676, 5171; webopen-1 3444, 9635 for four bots at once). The class is a **layer-3** class (`React_Webbed_Partial_Group`: react_dazed_armpartial_thug
+(2.0 s) or its rifle variant, picked by kGripStyle): an arm partial over the body, held while the effect is. The enemy bake's filter is layer 0 and a layer-3 class is not
+baked; the host has no partial layer for a ped (`wallstuck.h` notes it as "requested, not shown").
+
+#### kDirection, the five clips [read: the animset's group, hunter.tsag]
+
+`StandToTense_Group` (enm_thug.animset): entries by kDirection (0x4548da6) with kGripStyle (0x2b3256bf) kGripStyleNeutral (0x56cd1468, the unarmed ones): North 0x3444af63
+alerted_c000_unarmed_thug 0.867 s; East 0xeef2044b alerted_turn_r090 1.167 s; SouthEast 0x609b31a4 alerted_turn_r180 1.4 s; West 0x13eb3383 alerted_turn_l090 0.933 s;
+SouthWest 0x9d82066c alerted_turn_l180 1.3 s. MSM2's axes are right handed: facing +z with y up, +x is on the bot's left, so the WEST clips turn toward the matrix' first row r[0].
+In dev/webshot-4 / 5 the bot turned toward r[0]: the l180 clip (the baked and scaled turn reproduces the take's cumulative turns to 0.7 degrees at the same speed, below).
+
+#### The host [ours where marked]
+
+`MeleeGuests::webTense` (traversal.h), `HostEnemies::webTense` (enemy.cpp), phase `Tense`; `HostWebShooter::hitPed` asks it for a ped whose `WorldPed::aware` is false
+(`GtaWorld::pedAwareOfHero`: not in combat with the hero or fleeing, not hit before, no clear line of sight in front: the user's rule of 2026-10-12), before the World marks the ped struck
+(then it is aware: the second hit does not ask again, as the takes' second taps do nothing). The bot host takes the ped, picks the direction by the shooter's angle off the ped's front
+([ours: observed] the nearest of 0, 90, 180 degrees, boundaries 45 and 135: the takes' three cases are 144, 144 and 136 degrees, all the 180s), sets kDirection and kGripStyle on the bot's
+graph, requests StandToTense (blend -1) at the requester's rate `0.9 + 0.3 u`, and plays it with the clip's root motion on the ped's matrix (RootStep, as the other clip reactions),
+the turn scaled to the shooter's angle (`tenseWarp`: the clip's whole turn is measured over 16 pieces of its root motion; scale = angle / turn when the variant turns at all (> 20 degrees)
+the same way; [ours: observed] the natural turns end facing the hero). The state ends with the clip (GTA's AI has the ped, which is aware: in the fight as the World has it) or at
+the third hit: `webImpact` (the knock-back, unchanged) takes the bot from it and `EndTense` gives the two tags back (the next class picks its clips by its own; a synced guest's
+class is keyed by kDirection too). `moveStart`, the synced join, `webWall`, `syncBegin` and `carryBegin` end it the same way.
+
+Per hit: **MSM2 / host before / host now**
+- hit 1: BotStatePlayAnim StandToTense, turn to the shooter / nothing (GTA's idle with web on him; `World::webImpact` only) / StandToTense's baked clip of the shooter's side, the turn.
+- hit 2: nothing / nothing / nothing (the clip goes on).
+- hit 3: HitReactGame x2, WallStuck or WebStruggle, React_Webbed_Partial, heading snap / the knock-back (React_ImpactWeb) and the wall state, no heading snap, no partial layer / the same, **unchanged**,
+  after the Tense clip (34 frames in at 7.65 m, as the takes).
+- not hosted: React_Webbed_Partial (layer 3), BotStateWebStruggle's struggle away from a wall (webopen-1 3506: the host's knock-back ends in GTA's AI), the heading snap at hit 3,
+  the PlayAnim to StandToAggro after the clip.
+
+Offline: tests/host/enemy_host.cpp "tense" (the five picks, the turn against the takes' traces: 72.7 degrees at 34 frames against 73.7 and 69.9, at most 3.17 degrees a frame against
+3.25, the other side 48 against 59.6 in 33 frames, ends facing the shooter within 0.04 degrees, released after 74 frames, the third's hand-over); tests/host/webshooter_host.cpp 1b / 1c (the
+RB taps at an unaware ped: StandToTense, nothing at the second, React_ImpactWeb at the third; no third: GTA has it back facing him; an aware ped untouched).
+The webopen-1 side lags the take's turn by about 3 frames (the l180 clips agree; the r180's start is later in the host: not found).

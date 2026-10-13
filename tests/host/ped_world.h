@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "audio_trace.h"
 #include "enemy.h"
 #include "webblanket.h"
 #include "msm2/assets.h"
@@ -18,6 +19,7 @@
 #include "mxcsr.h"
 #include "ported.h"
 #include "swing_anim_graph.h"
+#include "threat_host.h"
 #include "traversal.h"
 #include "webropes.h"
 #include "webshooter.h"
@@ -42,6 +44,7 @@ struct PedWorld final : World {
         bool taken = false, released = false;
         bool ragdolled = false;  // the last releasePed handed it to GTA's ragdoll, with releaseVel
         Vec3 releaseVel{};
+        std::map<int, Mat4> placedAt;  // every placePed by the run's frame
         bool dead = false;    // GTA's death (pedDead)
         bool doomed = false;  // hit under the one-hit rule while the host drives it: dead to MSM2 (peds()), GTA's death at the hand-back (GtaWorld::hitPed / releasePed)
         int carryTakes = 0, carryThrows = 0;
@@ -108,7 +111,7 @@ struct PedWorld final : World {
         if (!g_oneHit) return;
         (p.taken && !p.released ? p.doomed : p.dead) = true;
     }
-    void webImpact(int p, const Vec3&) override { ++ped.at(p).webImpacts; }
+    void webImpact(int p, const Vec3&) override { ++ped.at(p).webImpacts, ped.at(p).aware = true; }  // GtaWorld::webImpact: the ped is struck, so aware (pedAwareOfHero)
     void webbed(int p, const Vec3&, float seconds) override { ++ped.at(p).webbedCalls, ped.at(p).webbedSeconds = seconds; }
     void takePed(int p) override {
         if (ped.at(p).takenAt < 0) ped.at(p).takenAt = now;
@@ -133,6 +136,7 @@ struct PedWorld final : World {
         const Mat4& was = ped.at(p).m;
         if (std::fabs(was.r[3].x - m.r[3].x) + std::fabs(was.r[3].y - m.r[3].y) + std::fabs(was.r[3].z - m.r[3].z) > 1e-3f) ped.at(p).movedAt = now;
         ped.at(p).m = m;
+        ped.at(p).placedAt[now] = m;
     }
     Ped loader;  // HostEnemies loads its clips through ped 0's sink
     std::unique_ptr<ClipSink> pedClips(int p) override { return std::make_unique<Sink>(p ? ped.at(p) : loader); }
@@ -252,10 +256,45 @@ struct Result {
     int deathFrame = -1;
     bool deadAtEnd = false;
     int carryTakes = 0, carryThrows = 0;
+    std::vector<float> shellGrow;  // per frame: the share of the web shell's pieces drawn (webblanket.h), 0 without a shell
+    std::vector<std::pair<int, WebShot>> shotLog;  // every entry of the flying list, with its frame
     int shots = 0;            // web shots created (the flying list grew)
     std::vector<int> shotFrames;  // the frames they were created on
     bool taken = false;
     int weaponTakes = 0;
+    // The hero graph after each frame's step: every instance of the layers 0 .. 7 (class, layer, weight, phase, rate, flags) and the hero pose's hands (igLoc_RT_webEnd,
+    // igLoc_LF_webEnd) and chest (igLoc_chest) in the entity's space.
+    struct AnimFrame {
+        struct Inst {
+            uint32_t cls, handle;
+            int layer;
+            float weight, phase, rate;
+            uint32_t flags;
+        };
+        std::vector<Inst> inst;
+        bool pose = false;
+        std::string fireStatus;  // fireAnimStatus(): the plugin's fire_anim= field
+        Vec3 handR{}, handL{}, chest{};
+        Vec3 wristR{}, wristL{};  // the hand joints (RT_wrist / LF_wrist) in the chest joint's frame
+        Vec3 wristRBody{}, wristLBody{};  // the same joints in model space relative to the pelvis joint (what a viewer sees: the torso's motion included)
+        bool has(uint32_t cls, float* weight = nullptr) const {
+            for (const Inst& i : inst)
+                if (i.cls == cls && !(i.flags & 0x200000u)) return (weight ? *weight = i.weight : 0.0f), true;
+            return false;
+        }
+        bool hasAny(uint32_t cls) const {
+            for (const Inst& i : inst)
+                if (i.cls == cls) return true;
+            return false;
+        }
+        float weightOf(uint32_t cls) const {
+            float w = 0;
+            for (const Inst& i : inst)
+                if (i.cls == cls) w += i.weight;
+            return w;
+        }
+    };
+    std::vector<AnimFrame> animFrames;
     std::string sequence() const {
         std::string s;
         for (const auto& [n, f] : states) s += (s.empty() ? "" : ", ") + n + " " + std::to_string(f);
@@ -284,6 +323,10 @@ struct Script {
     std::vector<int> rbTaps;      // frames at which RB goes down for four frames
     int stickFrom = -1;           // the move stick forward from this frame on
     float dt = kDt;               // the step
+    AudioTrace* audio = nullptr;  // the sounds the host would post, per frame (audio_trace.h)
+    // A gunman's ranged attack on the hero as GtaThreats::frame posts it (ped 7 as the attacker, 6 m ahead): registered at threatAt, listed on screen every frame to
+    // threatHit, where its shot lands (Hit and End). dodgeAt: B (the dodge) down for four frames from this frame.
+    int threatAt = -1, threatHit = -1, dodgeAt = -1;
 };
 
 inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
@@ -296,6 +339,7 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
     Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
     seed.ground = true;
     traversal->enter(seed, world);
+    if (sc.audio) takeActorEvents(), takeImpactSounds(), takeEnemyClipSounds(), takeEnemyActorEvents();  // the earlier runs' leftovers
     Observed observed{seed.pos, seed.vel};
     std::string last;
     int wasFlying = 0;
@@ -307,6 +351,17 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
         for (const int at : sc.rbTaps)
             if (f >= at && f < at + 4) pad.buttons |= Pad::RB;
         if (sc.stickFrom >= 0 && f >= sc.stickFrom) pad.ly = 1.0f;
+        if (sc.dodgeAt >= 0 && f >= sc.dodgeAt && f < sc.dodgeAt + 4) pad.buttons |= Pad::B;
+        if (sc.threatAt >= 0 && f >= sc.threatAt && f <= sc.threatHit) {
+            ThreatInput in;
+            if (f == sc.threatAt) in.ops.push_back({ThreatOp::Kind::Register, 7, ThreatClass::Rifle, true, -1.0f});
+            in.actors.push_back({7, {0.0f, 1.2f, 6.0f}, true, ThreatClass::Rifle});
+            if (f == sc.threatHit) {
+                in.ops.push_back({ThreatOp::Kind::Hit, 7, ThreatClass::Rifle, true, -1.0f});
+                in.ops.push_back({ThreatOp::Kind::End, 7, ThreatClass::Rifle, true, -1.0f});
+            }
+            traversal->threat(in);
+        }
         if (f == sc.unlistAt)
             for (auto& [id, p] : world.ped) p.listed = false;
         if (f == sc.killAt)
@@ -315,16 +370,47 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
         try {
             out = traversal->step(sc.dt, sc.dt, pad, observed, world);
             enemies.frame(world, 0.0, sc.dt, out.enemy);
+            if (sc.audio) sc.audio->frame(f, &anim.events());
         } catch (const std::exception& e) {
             r.threw = true;
             r.what = e.what();
             std::printf("      frame %d (state %s) threw: %s\n", f, last.c_str(), e.what());
             break;
         }
+        r.shellGrow.push_back(0.0f);
         if (out.blankets)
             for (const WebBlanketSheet& sheet : *out.blankets)
-                if (sheet.cut == 1 && sheet.dissolve == 0.0f) r.shellFirst = r.shellFirst < 0 ? f : r.shellFirst, r.shellLast = f;
+                if (sheet.cut == 1 && sheet.dissolve == 0.0f) r.shellFirst = r.shellFirst < 0 ? f : r.shellFirst, r.shellLast = f, r.shellGrow.back() = sheet.grow;
         observed = {out.pos, out.vel};
+        {
+            Result::AnimFrame af;
+            af.fireStatus = fireAnimStatus(anim.hero());
+            for (int l = 0; l < 8; ++l)
+                for (const msm2::animgraph::Instance* in : anim.hero().Layer(l)) af.inst.push_back({in->cls->hash(), in->handle, l, in->weight, in->phase, in->rate, in->flags});
+            if (const msm2::pose::Pose* pose = anim.nativePose()) {
+                const auto loc = [&](const char* name) {
+                    const Mat4 m = pose->Locator(anim.nativeRig(), msm2::assets::NameHash(name));
+                    return Vec3{m.r[3].x, m.r[3].y, m.r[3].z};
+                };
+                af.pose = true;
+                af.handR = loc("igLoc_RT_webEnd"), af.handL = loc("igLoc_LF_webEnd"), af.chest = loc("igLoc_chest");
+                const Mat4 c = pose->Joint(msm2::assets::NameHash("chest"));
+                const auto inChest = [&](const char* name) {
+                    const Mat4 m = pose->Joint(msm2::assets::NameHash(name));
+                    const Vec3 d{m.r[3].x - c.r[3].x, m.r[3].y - c.r[3].y, m.r[3].z - c.r[3].z};
+                    return Vec3{d.x * c.r[0].x + d.y * c.r[0].y + d.z * c.r[0].z, d.x * c.r[1].x + d.y * c.r[1].y + d.z * c.r[1].z,
+                                d.x * c.r[2].x + d.y * c.r[2].y + d.z * c.r[2].z};
+                };
+                af.wristR = inChest("RT_wrist"), af.wristL = inChest("LF_wrist");
+                const Mat4 pv = pose->Joint(msm2::assets::NameHash("pelvis"));
+                const auto inBody = [&](const char* name) {
+                    const Mat4 m = pose->Joint(msm2::assets::NameHash(name));
+                    return Vec3{m.r[3].x - pv.r[3].x, m.r[3].y - pv.r[3].y, m.r[3].z - pv.r[3].z};
+                };
+                af.wristRBody = inBody("RT_wrist"), af.wristLBody = inBody("LF_wrist");
+            }
+            r.animFrames.push_back(std::move(af));
+        }
         if (last != out.state) {
             last = out.state;
             r.states.emplace_back(last, 0);
@@ -332,6 +418,8 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
         ++r.states.back().second;
         {
             const int flying = out.shots ? int(out.shots->size()) : 0;
+            if (out.shots)
+                for (const WebShot& w : *out.shots) r.shotLog.emplace_back(f, w);
             if (flying > wasFlying) r.shots += flying - wasFlying, r.shotFrames.push_back(f);
             wasFlying = flying;
         }

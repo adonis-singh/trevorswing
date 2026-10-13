@@ -12,6 +12,7 @@ namespace msm2::weapon {
 
 struct WebShooterShot {
   std::string comment, shotType, motionType, damageType, knockbackLevel, reactType;
+  std::string shotAsset;                        // the shot's actor (its ConduitComponent holds the shot's own sounds)
   float statusAmount = 0, knockbackAmount = 0;  // DamageData.StatusAmount and its first knockback tier
   float shotStatusAmount = 0;                   // the shot object's own StatusAmount (the charged blast's 100), 0 when not authored
   float flightSpeed = 0, flightTime = 0, minSpeed = 0, maxSpeed = 0, range = 0, collRadius = 0, collRadiusImpact = 0;

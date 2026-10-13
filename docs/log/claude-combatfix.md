@@ -1398,3 +1398,20 @@ the ped; the hero's manager-branch sink (-0.033 against -0.055 a frame); the rea
 `gta/harness/combat_check.py --peds 1 --survive --launch 0.9 --launch-jump 1.05 --launch-wait 0.15 --presses 4 --gap 0.35 --tail 4` (the c6-jta line: launcher, A twice, X x4; the third press lands the third hit).
 To read in combat.csv: `host` = melee_air for the hits, `melee_move` / `melee_targets`, `y` (the hero), and the `enemy` column: `ped:phase:clip:x/y/z(MSM2 world):x/y/z(GTA)...` - the **second number of the first x/y/z is the ped's
 height**. Expected: after the first air hit the ped's height falls about 0.3 m over the next 25 rows (before: level), the first 10 rows -0.03 .. -0.012 m a row, then -0.012 m a row; the hero's `y` as before.
+
+## Lead review of round nine (claude, 2026-10-13)
+
+A Sonnet 5.5 round. Its five commits after its merge of main cherry-picked on main 820f83d5e, whole tree built.
+- [run] 21 exact-name tests pass (jump_to_air_host with the new case, the air and enemy hosts, the five state_air_combat_* tests).
+- Lead mutants, output read: the bot's component at half the frame time: jump_to_air_host fails. **The bot's component not paused in
+  the bot's own hit pause (`updateBot(..., false)`): every check passes.** The round's pause check is the hero's; nothing checks the
+  ped's height standing through its own hit pause. Open for the next round.
+- What the round reached, in its own numbers: the ped now sinks 0.346 m between the first and second air hit (was 0.03; the take
+  0.471), its steps the -2 m/s, 8 m/s2 curve to 0.5 mm. Not reached, and said so: the hero's side (vf56's synced branch reads no
+  component on the host: his sink is 0.033 m a frame against the take's 0.055), three curve steps lost to the reaction's start
+  timing, the second hit's lift (+0.98 against +0.78 m), the end phase in his fall.
+- [run] Live aircombo9-20261013-132215 (launcher, jump, four X): no fatal. Between the first and second air hit the ped now sinks with
+  Trevor (ped 3.01 -> 2.48 m above the floor over 43 rows, Trevor 2.89 -> 2.34): they stay within 0.15 m; before the round the ped
+  hung level. After the second hit the ped is lifted to 3.45 m and Trevor climbs past it to 3.93 m (0.7 m above it at the third hit),
+  and at the end he hangs at 3.31 m for 30 rows before he falls: the round's open items (the second hit's lift, his side of the sink,
+  the end phase), seen live. Merged as an improvement; the air combo stays in wip/.

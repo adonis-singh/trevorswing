@@ -22,6 +22,13 @@ import gtactl as g
 HARNESS = Path(__file__).resolve().parent
 
 
+# The hosted MSM2 sounds (the plugin's own Wwise engine) are in the recording about 25 ms BEFORE the stamp of the csv row that logs
+# their post (p-rb-20261013-154..: the three shoots' bursts start 0.04 s before their rows in a wav cut for a 25 ms lag; the post is
+# made earlier in the frame than the row is stamped). GTA's own sounds lag its frames by 180 ms (demo_video.AUDIO_LAG_US), and with
+# that figure the hosted sounds sat about 0.2 s early in every clip with sound (the user, 2026-10-13: "audio seems desynced with his
+# actions"). These clips are cut for the hosted sounds; GTA's ambience is then about 0.2 s late in them.
+HOSTED_AUDIO_LAG_US = -25_000
+
 def joaat(name: str) -> int:
     """GTA's hash of a model name (Jenkins one-at-a-time over the lower-case name)."""
     h = 0
@@ -133,14 +140,14 @@ def main() -> None:
         time.sleep(0.5)
         o0 = g.vec(g.parse(g.send(f"entity {obj}"))["pos"])
     time.sleep(1.5)
-    since = g.out_size()
-    g.send("log combat")
     gs = subprocess.run([str(HARNESS / "gta.sh"), "pid"], check=True, capture_output=True, text=True).stdout.strip()
     cap = subprocess.Popen([sys.executable, str(HARNESS.parent.parent / "harness/capture.py"), gs, str(out / "combat.mkv"),
                             str(out / "combat_frames.csv")], stdout=subprocess.PIPE, text=True)
     if cap.stdout.readline().strip() != "capturing":
         raise RuntimeError("combat_check: the video capture did not start")
     snd = audio.Recorder(out / "combat.wav").start() if a.sound else None
+    since = g.out_size()  # the csv starts when the loop does, not before the capture and the recorder (threat_check.py: ten seconds of rows nobody watched)
+    g.send("log combat")
     t0 = time.time()
     hit_at, dead_at = {}, {}
 
@@ -236,10 +243,10 @@ def main() -> None:
     cap.wait(timeout=30)
     if snd:
         snd.stop()
-        # The wav's second at the video's first frame (the lag: demo_video.AUDIO_LAG_US).
+        # The wav's second at the video's first frame, by the lag of the HOSTED sounds (HOSTED_AUDIO_LAG_US).
         raw0 = int(next(csv.DictReader(open(out / "combat_frames.csv")))["raw_ns"]) // 1000
-        at = (raw0 - snd.start_raw_us + 180_000) / 1e6
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(out / "combat.mkv"), "-ss", f"{max(at, 0):.3f}", "-i", str(out / "combat.wav"),
+        at = (raw0 - snd.start_raw_us + HOSTED_AUDIO_LAG_US) / 1e6
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(out / "combat.mkv"), *(["-ss", f"{at:.3f}"] if at >= 0 else ["-itsoffset", f"{-at:.3f}"]), "-i", str(out / "combat.wav"),
                         "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(out / "combat_av.mkv")], check=True)
     swing = g.send("swing")
     rows = list(csv.DictReader(open(g.CTL / "combat.csv")))

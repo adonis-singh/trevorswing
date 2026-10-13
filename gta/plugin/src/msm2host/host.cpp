@@ -1,5 +1,6 @@
 #include "host.h"
 
+#include <cstring>
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
@@ -155,6 +156,7 @@ void Host::init(const std::string& volumesPath, const std::string& ledgePathsPat
     swingAnim_ = std::make_unique<GraphSwingAnim>(animGraphDir, msm2Dir, "peter");
     swingAnim_->checkBaked();
     web_ = std::make_unique<WebDrawer>(msm2Dir);
+    shotFx_ = std::make_unique<WebShotFx>(msm2::assets::Archives(msm2Dir));
     trav_ = makePorted(tuningPath, ledgePathsPath, *swingAnim_);
     trav_->webs().assets(web_->look(), world_);
     anim_.load(*swingAnim_);
@@ -171,6 +173,7 @@ void Host::restart() {
     trav_->setGuests(enemies_.get());
     trav_->setCollisionFinder(true);  // HeroStateMeleeIntoCollision is hosted (HostMeleeSynced)
     swingAnim_->reset();
+    shotFx_->reset();
     endEase();
     cross_.reset();
     anim_.stop();
@@ -194,9 +197,11 @@ constexpr float kFatalPause = 3.0f;
 // SET_PLAYER_CONTROL flags (eSetPlayerControlFlag): SPC_LEAVE_CAMERA_CONTROL_ON, SPC_ALLOW_PLAYER_DAMAGE,
 // SPC_DONT_STOP_OTHER_CARS_AROUND_PLAYER, SPC_PREVENT_EVERYBODY_BACKOFF, SPC_ALLOW_PAD_SHAKE.
 constexpr int kHostedControlFlags = 1 << 8 | 1 << 9 | 1 << 10 | 1 << 11 | 1 << 12;
-// He is Spider-Man (user, AGENTS.md "Phase 1 finishing scope": "way more than normal health"): GTA's health with ten
-// times a ped's pool (a ped has 100 above the 100 it dies at). Damage stays GTA's.
-constexpr int kPedMaxHealth = 200, kHeroMaxHealth = 100 + 10 * 100;
+// He is Spider-Man (user, AGENTS.md "Phase 1 finishing scope": "way more than normal health"): GTA's health with four
+// times a ped's pool (a ped has 100 above the 100 it dies at). Damage stays GTA's. It was ten times until gunmen fired
+// on MSM2's timing, one warned shot at a time (user, 2026-10-13: "don't make it too easy. since we have msm shooting
+// AI, maybe make health lower?"); four is the lead's pick: about 44 undodged pistol hits, 13 from a rifle.
+constexpr int kPedMaxHealth = 200, kHeroMaxHealth = 100 + 4 * 100;
 }  // namespace
 
 bool Host::covered(int p) const {
@@ -436,12 +441,11 @@ void Host::webFrame(int p, WebRopes& webs, const std::vector<CineWebStrand>* cin
     const WebView view = MakeWebView(camera, fov, GRAPHICS::GET_ASPECT_RATIO(false));
     web_->draw(webs, view, cineWebs, blankets);
     websDrawn_ = true;
-    // STAND-IN for the web shot's own model and trail (webshooter.h): this frame's segment of each shot as a line.
-    if (last_.out.shots)
-        for (const WebShot& s : *last_.out.shots) {
-            const GVec a = toGta(s.from), b = toGta(s.pos);
-            GRAPHICS::DRAW_LINE(a.x, a.y, a.z, b.x, b.y, b.z, 235, 235, 235, 255);
-        }
+    // The RB shots' balls, trails and bursts (webshot.h): the shooter's flying list of this frame, polygons coloured and alpha-blended.
+    static const std::vector<WebShot> none;
+    shotFx_->frame(last_.out.shots ? *last_.out.shots : none, dt, row(camera, 3));
+    for (const FxTri& t : shotFx_->tris())
+        GRAPHICS::DRAW_POLY(t.a.x, t.a.y, t.a.z, t.b.x, t.b.y, t.b.z, t.c.x, t.c.y, t.c.z, t.r, t.g, t.bl, t.alpha);
 }
 
 void Host::handedBackWebs(int p, float dt) {
@@ -717,7 +721,9 @@ void Host::tick() {
             heroHitLog_.push_back({*hit, h, last_.out.state ? last_.out.state : "?"});
         }
     }
-    trav_->threat(threats_.frame(p, dt, last_.out.camera));
+    // (the hosted dodges by their state names: the ground dodge is HostGround's "roll", the others "..._dodge...")
+    const bool dodging = last_.out.state && (std::strstr(last_.out.state, "dodge") || !std::strcmp(last_.out.state, "roll"));
+    trav_->threat(threats_.frame(p, dt, last_.out.camera, dodging));
     Output o;
     try {
         GameMxcsr game;
@@ -839,20 +845,20 @@ void Host::shutdown() {
 std::string Host::enemyRow() const { return enemies_->row(); }
 
 std::string Host::status() const {
-    char buf[2200];
+    char buf[2300];
     const Output& o = last_.out;
     GVec a = toGta(o.lineAnchor);
     const PerchLock pl = perchLock();
     snprintf(buf, sizeof buf,
              "enabled=%d active=%d cover=%.0f,%.0f,%.0f,%.0f traversal=%s state=%s enters=%d exits=%d last_exit=%s line=%d anchor=%.3f,%.3f,%.3f "
              "rt=%.3f lt=%.3f lx=%.3f ly=%.3f buttons=0x%04X perch_lock=%d perch_lock_ready=%d perch_found=%d perch_count=%u volumes=%zu vehicles=%zu impulses=%d impulse_vehicle=%d "
-             "impulse=%.1f,%.1f,%.1f impulse_at=%.2f,%.2f,%.2f hero_hit=\"%s\" threats=\"%s\" %s %s %s %s",
+             "impulse=%.1f,%.1f,%.1f impulse_at=%.2f,%.2f,%.2f hero_hit=\"%s\" threats=\"%s\" fire_anim=%s %s %s %s %s",
              enabled, active_, world_.cover()[0], world_.cover()[1], world_.cover()[2], world_.cover()[3], trav_->name(), active_ ? o.state : "gta", enters_, exits_, lastExit_.c_str(), o.line,
              a.x, a.y, a.z, last_.pad.rt, last_.pad.lt, last_.pad.lx, last_.pad.ly, last_.pad.buttons, pl.lock,
              pl.lockReady, pl.found, pl.count, world_.staticCount(),
              world_.vehicleCount(), cross_.impulses, cross_.lastVehicle, cross_.lastImpulse.x, cross_.lastImpulse.y,
              cross_.lastImpulse.z, cross_.lastOffset.x, cross_.lastOffset.y, cross_.lastOffset.z,
-             heroHits_.last.c_str(), threats_.status().c_str(), anim_.status().c_str(), clips_.status().c_str(), voice_.status().c_str(), enemies_->status().c_str());
+             heroHits_.last.c_str(), threats_.status().c_str(), fireAnimStatus(heroGraph()).c_str(), anim_.status().c_str(), clips_.status().c_str(), voice_.status().c_str(), enemies_->status().c_str());
     return buf;
 }
 

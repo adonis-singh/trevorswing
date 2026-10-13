@@ -88,7 +88,8 @@ struct WebWhipHooks {
     virtual void moverOr(uint32_t bits) = 0;    // MoverStandard +0x77c |= bits
     virtual void moverAnd(uint32_t keep) = 0;   // MoverStandard +0x77c &= keep
     virtual void move(const Vec3& disp) = 0;    // 0xf0cb50(actor, &v): the state's motion of the hero this frame (the clip's root motion, rotated into the world)
-    virtual void face(const Vec3& facing) = 0;  // the heading the Local's update hands the driver (0x119fa30): the mover's facing
+    // The heading the Local's update hands the driver (0x119fa30): the mover's facing. exact: the mover turns to it in this frame (the web throw's turn to the aim).
+    virtual void face(const Vec3& facing, bool exact) = 0;
     // The Web Whip's button (Y) is down.
     virtual bool whipButtonDown() = 0;
     // The web throw's aim (horizontal, unit; zero: none): what the host has for the throw targeting MSM2's TargetAction message carries.
@@ -122,6 +123,8 @@ public:
     bool webPoint(Vec3* at, bool* attached) const;
     // The ped of the requested or running web throw (the line fire's exit asks before the state is entered); 0: none.
     int carriedPed() const;
+    // The vehicle of the requested or running web throw of an object; 0: none.
+    int carriedObject() const;
     void enter(const WebWhipFrame& f);
     // CheckTransitions 0x12a2a90: true when it took a transition (through the hooks).
     bool check(const WebWhipFrame& f);

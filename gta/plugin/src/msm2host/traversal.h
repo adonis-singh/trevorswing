@@ -211,6 +211,13 @@ struct MeleeGuests {
         (void)ped, (void)dir;
         return false;
     }
+    // A web shot hit a ped that has not noticed the hero (WorldPed::aware false): MSM2's bot confirms the hit and plays BotStatePlayAnim StandToTense, the turn to
+    // the shooter (docs/re/enemy-react.md "Round thirty-one"). shooter: the hero's position, MSM2 space. False: the ped is not taken (a reaction of the hero's
+    // holds it, or no bot host); the shots after the first find the ped aware and do not ask.
+    virtual bool webTense(int ped, const Vec3& shooter) {
+        (void)ped, (void)shooter;
+        return false;
+    }
     // A synced move of the hero's SyncedAnimManager takes the ped as its guest: the bot's graph plays guestClass and
     // the bot is the manager's from here; the actor (for HostSyncedAnim) is valid until syncEnd. syncPlace every
     // frame: the manager's placed transform of the guest. syncEnd: the move let it go, the hero's final blow, and GTA's
@@ -346,7 +353,13 @@ struct ClipSink {
     // playing clip or blend.
     virtual void playBlend(const std::string (&dicts)[3], const std::string (&clips)[3], const float (&weights)[3],
                            const float (&phases)[3], float blendIn, float blendOut, int flags) = 0;
+    // The bone filters (GTA's BONEMASK_* hashes, 0 = the whole body) of the next playBlend()'s three priorities, which it uses
+    // and forgets: a priority with a filter lays its clip over the ones below on those bones only.
+    virtual void setFilters(const uint32_t (&)[3]) {}
     virtual void setWeights(const float (&weights)[3]) = 0;  // the playing blend's weights
+    // The playing blend's weights as the priorities have them, each laid over the ones below by its own weight (the first is 1): a priority
+    // with a bone filter is a clip over the arm, not a grid clip of a barycentric mix.
+    virtual void setLayers(const float (&)[3]) {}
     virtual void setTimes(const float (&phases)[3]) = 0;     // the playing blend's phases, 0..1
     virtual void setRate(float rate) = 0;
     virtual void stop(float blendOut) = 0;
@@ -456,6 +469,9 @@ public:
     virtual bool pedBone(int, uint32_t, Vec3*) { return false; }
     // A moving entity's (a vehicle's) matrix in MSM2's axes, rows right, up, back, position; false when it is gone (webblanket.h: the surface entity).
     virtual bool entityMatrix(int /*entity*/, Mat4* /*m*/) { return false; }
+    // How far the entity moves between entityMatrix's answer and the frame's picture (GTA: its velocity times the frame; a world that moves
+    // entities at once: nothing).
+    virtual Vec3 entityLead(int /*entity*/) { return {}; }
     virtual void placePed(int, const Mat4&) { throw std::logic_error("this World has no peds"); }
     // The clips the driven ped plays (its baked MSM2 clips).
     virtual std::unique_ptr<ClipSink> pedClips(int) { throw std::logic_error("this World has no peds"); }
