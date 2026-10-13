@@ -12,11 +12,13 @@ public:
     }
     void phaseA(float dt, msm2::hero::AttitudeInputs input) {
         input.profileMode = anim_.heroDefaultAttitude();
+        input.frameTime = frameTime_.PhaseA(input.frameTime);
         msm2::hero::AttitudePhaseA(state_, dt, input);
     }
     void phaseB(float dt, const msm2::hero::AttitudeInputs& input) {
         graphTag();  // f0a370 writes the graph before updating timers/flags.
         msm2::hero::AttitudePhaseB(state_, dt, input);
+        frameTime_.PhaseB(input.frameTime);
     }
     int32_t mode() const { return state_.mode; }  // Attitude +0x50
 
@@ -28,5 +30,6 @@ private:
     }
     SwingAnim& anim_;
     msm2::hero::Attitude state_{};
+    msm2::hero::AttitudeFrameTime frameTime_;
 };
 }  // namespace msm2host

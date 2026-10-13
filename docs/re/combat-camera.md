@@ -113,9 +113,19 @@ advanced by the recording's frame dt; every later change checks it (233 of 233, 
 (0x9d7190 / 0x9d7160 on the handle +0xff8, 0x9a7540 on +0xff0 (425 lines), 0x9c2850 / 0x9c2dc0 on +0xff4, 0x9d8e70 on +0x1010); the selection's six
 predicates; the config classes' loaders beyond the zoom speeds and FrustumSize.
 
+**State at the end of round nine** (a short round: the worker's context ended): the specs of 4b are committed and the lead records the take; the host's
+Hero::Attitude gives phase A the frame before's frame time (msm2::hero::AttitudeFrameTime), checked against dev/hitfx-6 over the 5 s (360 of 360
+frames); no new camera port. Everything below is still to do.
+
 **Next steps, in order**
-1. A take with the hooks of section 4b (the mover's whole 0x1130 bytes, the framing push's vectors, the collision's arguments). Then extend
-   combat_camera_replay to run `Solve` whole: the position against the collision's arguments and nav_cam2.
+1. The take with combat_camera.spec is the lead's (plan fight:40,walk:25,wait:25; a short second one with combat_camera_blend.spec). When it exists:
+   combat_camera_replay has to take the mover's dump at either size (the label `self` is 0x800 in dev/hitfx-3 .. 7 and 0x1130 in the new take: compare
+   `min(size)` bytes for the distance step, and run `Solve` whole only on 0x1130 dumps). `Solve`'s inputs in the new take: the image; dt and snap from
+   the regs, collide from `stk`; the lens before from cam_lens or the frustum from ccm_planes' `stk` (left = tan * LeftMult, so FramingFrustum's
+   lens need not be known: pass the frustum through); the pitch offset from ccm_dir's first call (xmm2 = pitch - offset); the camera actor's position
+   from nav_cam2 of the frame before (the node's row 3); the collision's answer from ccm_collide (`out`, `scale`), its arguments (`from`, `off`,
+   `out0`, `scale0`) are the check, with ccm_frame's `in` / `out` and the position (nav_cam2's row 3 after FrameB). The offset component's +0x48
+   (0xc1fe940) is in no dump: its change is the framing push's difference, checked through ccm_frame.
 2. What sets +0xcc4 (vf20's byte: the stick 2.5 times as fast while it is 0) is not read.
 3. The blender's update 0x9d2360 (the layout notes of section 1d), then vf13's 0x997ea0 (the zoom rules: conditions on enemies; needs the framing
    targets), 0x9975b0, 0x996b40.

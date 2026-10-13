@@ -441,3 +441,26 @@ What the takes settled: MSM2's fights are framed by the combat mover from the mo
 camera; dev/hitfx-6 (fight, leave, wait) has the switch back and, for the first time, the attitude's 5 s in MSM2 (the
 tracker leaves combat at frame 6700, the mode drops at 7000). The mover is 0x1130 bytes, so every take so far dumps
 less than the solve reads.
+
+## Round nine (2026-10-13): the next take's specs, the host's attitude frame time; hand-over
+
+**Asked**: the spec for the next take first; then the blender's update, vf13's callees, the enter, the reset, the selection; the host's attitude to give
+phase A the frame before's frame time with a host-side check; host the camera only when the whole update replays.
+
+**Done**
+1. **re/specs/enemyreact/combat_camera.spec** (ccm_solve / ccm_enter / ccm_reset / ccm_vf13 with the mover's whole 0x1130 bytes, ccm_frame's two
+   vectors, ccm_planes, ccm_collide and ccm_dir behind `callers 990870-990ee3`, ccm_ctx, cm_select) and **combat_camera_blend.spec** (ccm_blend,
+   73 KB a frame, on its own). The ccm_* hooks left hit_effects.spec (the same labels at another size do not merge). msm2.merge_specs takes the union
+   with hit_effects, finisher_feel, hit_pause, health and data/scratch/claude/fight_min.spec: 83 hooks, 84 with the blender. **Not loaded in a game.**
+2. **The host's Hero::Attitude**: HostAttitude gives phase A the frame time of the frame before (msm2::hero::AttitudeFrameTime, in the port's header so
+   the replay runs the same rule). attitude_replay's new check on dev/hitfx-6: from the frame the tracker leaves combat (6700), both phases in a
+   closed loop with the host's frame times: the mode and +0x70 equal MSM2's on **360 of 360 frames**, mode 0 after 300 frames as in MSM2. With the old
+   rule (phase A reading the frame's own time) 62 of 360. ground_host and run_host pass unchanged. Phase A's scaled dt is still the frame's own in
+   the host (MSM2's is the frame before's on most frames; it moves +0x84 and the mode's own time, not the 5 s): not changed.
+
+**Not done**: every port of item 2 (the blender's update 0x9d2360, 0x997ea0, 0x9975b0, 0x996b40, the enter, the reset, the selection and its
+predicates), Solve's whole replay (the take is the lead's to record), the host. The worker's context ended here; docs/re/combat-camera.md 2c has the
+state and how the new take's dumps feed `Solve`.
+
+**Edits outside my own files**: gta/plugin/src/msm2host/attitude.h (three lines), port/include/msm2/hero_attitude.h (AttitudeFrameTime),
+re/specs/enemyreact/hit_effects.spec (the ccm_* block moved out). **Nothing of this round ran in a game**; the attitude change is live-untested.

@@ -113,6 +113,37 @@ int main(int argc, char** argv) {
     for (int w = 0; w < 625; w++)
         if (usedTime[w]) std::printf(" %d/%d/%d/%d x%d", w % 5, w / 5 % 5, w / 25 % 5, w / 125, usedTime[w]);
     std::printf("\n");
+    // The host's rule over the fight's end (dev/hitfx-6): from the frame the tracker leaves combat, the two phases in a closed loop with the frame time as
+    // HostAttitude gives it (AttitudeFrameTime) and one dt for both phases, nothing else changing: +0x70's countdown and the mode against MSM2's, frame by frame.
+    if (std::string(session) == "dev/hitfx-6") {
+        uint64_t left = 0;
+        for (const auto& [frame, after] : at) {
+            const auto prev = at.find(frame - 1);
+            if (prev != at.end() && !(prev->second.flags88 & 0x10) && (after.flags88 & 0x10)) left = frame;
+        }
+        int frames = 0, same = 0, hostOff = -1, gameOff = -1;
+        if (left && at.count(left)) {
+            Attitude a = at[left];
+            msm2::hero::AttitudeFrameTime clock;
+            clock.PhaseB(frameDt[left]);
+            for (uint64_t f = left + 1; at.count(f) && frameDt.count(f) && frames < 360; ++f, ++frames) {
+                AttitudeInputs in{};
+                in.tmPresent = true, in.mode148 = int8_t(1), in.profileMode = a.baseMode;
+                in.frameTime = clock.PhaseA(frameDt[f]);
+                msm2::hero::AttitudePhaseA(a, float(frameDt[f]), in);
+                in.frameTime = frameDt[f];
+                msm2::hero::AttitudePhaseB(a, float(frameDt[f]), in);
+                clock.PhaseB(frameDt[f]);
+                const Attitude& want = at[f];
+                same += a.mode == want.mode && std::memcmp(&a.time70, &want.time70, 4) == 0;
+                if (hostOff < 0 && a.mode == 0) hostOff = frames + 1;
+                if (gameOff < 0 && want.mode == 0) gameOff = frames + 1;
+            }
+        }
+        std::printf("   the host's rule from frame %llu (the tracker out of combat): %d frames, the mode and +0x70 equal MSM2's on %d; the mode 0 after %d frames (MSM2 after %d)\n",
+                    (unsigned long long)left, frames, same, hostOff, gameOff);
+        Check(frames == 360 && same == frames && hostOff == gameOff && gameOff == 300, "dev/hitfx-6 the host's frame times over the 5 s: the countdown and the mode's return, frame for frame (300 frames)");
+    }
     Check(n > 1000 && bad == 0, std::string(session) + " Hero::Attitude: every frame's words from the frame before's (" + std::to_string(exact) + " of " + std::to_string(n) + ", " +
                                     std::to_string(messages) + " frames a message changed)");
   }
