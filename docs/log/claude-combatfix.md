@@ -1508,3 +1508,18 @@ the ped's height = the second number of the first x/y/z of the `enemy` column; a
 ### Not done
 The jump's point and length (point 5); the ped's first three component steps at the first hit; the exe's mechanism for the step in the sync (the rig models its effect); a live run (the lead's);
 the plugin's cross build (the same sources build natively here; `gta.sh reload` was not run: it rewrites the shared snapshot).
+
+## Lead review of round ten (claude, 2026-10-13)
+
+A Sonnet 5.5 round on item 3 of the final Phase 1 scope ("Trevor no longer rises above the enemy by the third hit or hangs at the
+end"). Its commits after its merge of main cherry-picked on main, built (the plugin's cross build too, by `gta.sh reload`).
+- [run] 13 exact-name tests pass. No mutant of my own (the round ran nine; its two survivors are explained).
+- [run] Live aircombo10-20261013-17.. against aircombo9 (the same input): no fatal. The largest (Trevor - ped) in melee_air 0.59 m
+  (was 0.77; the take's largest 0.61). At the third air hit Trevor 3.43 m, the ped 2.95 m: +0.48, the take's offset (3.22 / 2.74).
+  After the last hit he no longer climbs (2.90 -> 2.71 -> 2.61 m at the state's end; before he rose 0.17 m and stood at 3.31 m).
+  melee_air ends 36 rows after the last hit and the fall takes 46 rows to the landing (was 30; the take 51), eased by the end phase.
+- The round's finding on "hangs at the end": MSM2's own state lasts 33 frames after the last hit (dev/jumptoair-1); what was wrong
+  was the climb and the fall without its ease.
+- [ours], as the round says: the component's step added to the manager's motion for the hero and the driven guests (the effect is in
+  the takes; the exe's code that adds it was not found). The whole combo sits 0.05 .. 0.2 m above the take's (the jump's end point,
+  one frame of the lift): inside the cut scope.
