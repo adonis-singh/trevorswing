@@ -66,6 +66,7 @@ struct HostSyncedThrow::Impl {
     uint8_t data[0x50]{};
     const SyncedThrowFrame* f = nullptr;
     bool active = false, requested = false, managed = false, begun = false;
+    bool left = false;  // the guest was the manager's and is GTA's again (thrown, or dead under the manager)
     int ped = 0;
     double entered = 0;
     HostSyncedAnim sync;
@@ -97,6 +98,7 @@ struct HostSyncedThrow::Impl {
     void letGo(bool thrown) {
         if (!managed) return;
         managed = false;
+        left = true;
         guest.real = nullptr;
         f->guests->syncEnd(ped, thrown);
     }
@@ -298,16 +300,18 @@ HostSyncedThrow::~HostSyncedThrow() = default;
 
 void HostSyncedThrow::reset() {
     Impl& m = *m_;
-    m.active = m.requested = m.managed = m.begun = false;
+    m.active = m.requested = m.managed = m.begun = m.left = false;
     m.ped = 0;
     m.guest.real = nullptr;
     m.hero.reset();
 }
 
-bool HostSyncedThrow::webPoint(Vec3* at) const {
+bool HostSyncedThrow::webPoint(Vec3* at, World& world) const {
     const Impl& m = *m_;
-    if (!m.active || !m.managed) return false;
-    *at = {m.guestPos.x, m.guestPos.y + kGuestCentre, m.guestPos.z};
+    if (!m.active || !(m.managed || m.left)) return false;
+    // A thrown guest is GTA's ragdoll: the lines' far end stays on it, as on MSM2's enemy (the actor outlives its reaction).
+    const Vec3 p = m.managed ? m.guestPos : row(world.pedMatrix(m.ped), 3);
+    *at = {p.x, p.y + kGuestCentre, p.z};
     return true;
 }
 
@@ -337,6 +341,7 @@ bool HostSyncedThrow::request(const SyncedThrowFrame& f, int ped, const Mat4& pe
     std::memcpy(m.data + st::kStdF44, &kF44, 4);
     std::memcpy(m.data + st::kStdF48, &kF48, 4);
     m.ped = ped;
+    m.left = false;
     m.requested = true;
     return true;
 }
@@ -371,6 +376,7 @@ void HostSyncedThrow::step(const SyncedThrowFrame& f) {
     if (m.managed && !f.guests->syncActive(m.ped)) {
         // the ped died or left under the manager: its actor is gone
         m.managed = false;
+        m.left = true;
         m.guest.real = nullptr;
     }
     if (m.begun) {

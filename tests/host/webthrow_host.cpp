@@ -105,6 +105,11 @@ struct FloorWorld final : World {
     std::unique_ptr<ClipSink> pedClips(int p) override { return std::make_unique<Sink>(p ? this : nullptr); }
     bool pedDead(int) override { return dead; }
     Vec3 releaseVelocity{}, releasedAt{};
+    // GTA's ragdoll of a released ped, as far as the lines need it: it flies on with its release velocity.
+    void tick(float dt) {
+        if (!released || !ragdoll) return;
+        pedM.r[3].x += releaseVelocity.x * dt, pedM.r[3].y = std::fmax(pedM.r[3].y + releaseVelocity.y * dt, 0.0f), pedM.r[3].z += releaseVelocity.z * dt;
+    }
     void releasePed(int, bool rag, const Vec3& v) override {
         released = true, ragdoll = rag, releaseVelocity = v, releasedAt = {pedM.r[3].x, pedM.r[3].y, pedM.r[3].z}, releasedFrame = frame;
     }
@@ -184,6 +189,7 @@ struct Result {
                               // vertical from 0.55 m under it to the neck 1.5 m over it: the lines end at its bounds centre and its neck)
     int heldAfter = 0;        // held ropes in the last frame
     int throwRopeFrames = 0, throwMaxRopes = 0, throwFirstRope = -1, throwLastRope = -1;  // the same for synced_throw (the kick throw's own web line manager)
+    int looseOnPed = 99;  // the fewest released ropes whose far end is on the thrown ped, over frames 2 .. 40 after its release in synced_throw
     // The camera (Output::camera) against the hero through web_line_fire and synced_throw: the nearest and farthest it is, its largest step in a frame.
     float camNear = 1e9f, camFar = 0.0f, camStep = 0.0f;
     std::string sequence() const {
@@ -223,6 +229,7 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
         }
         if (f >= 60 && f < 60 + sc.xFrames) pad.buttons |= Pad::X;
         world.frame = f;
+        world.tick(sc.dt);
         Output out{};
         try {
             out = traversal->step(sc.dt, sc.dt, pad, observed, world);
@@ -255,9 +262,14 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             hands[i] = {h, h, h, h};
         }
         out.webs->update(hands, sc.dt);
-        int held = 0;
+        int held = 0, loose = 0;
         const bool whip = last == "web_whip";
         out.webs->forEachLive([&](const msm2::webline::Rope& rope) {
+            if ((rope.flags & 2) && world.released) {
+                const Vec3 t{world.pedM.r[3].x, world.pedM.r[3].y + 0.88f, world.pedM.r[3].z};  // the thrown ped's bounds centre
+                loose += std::sqrt((rope.far_world.x - t.x) * (rope.far_world.x - t.x) + (rope.far_world.y - t.y) * (rope.far_world.y - t.y) +
+                                   (rope.far_world.z - t.z) * (rope.far_world.z - t.z)) < 0.5f;
+            }
             if (rope.flags & 2) return;
             ++held;
             if (!whip) return;
@@ -277,6 +289,8 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             if (held) r.throwLastRope = k;
             r.throwRopeFrames += held > 0;
             r.throwMaxRopes = std::max(r.throwMaxRopes, held);
+            const int since = world.released ? f - world.releasedFrame : 0;
+            if (since >= 2 && since <= 40) r.looseOnPed = std::min(r.looseOnPed, loose);
         }
         r.heldAfter = held;
     }
@@ -341,6 +355,10 @@ int main(int argc, char** argv) {
         // The state's own WebLineEventManager: the clip starts both hands' lines at its time 0 and stops them at 0.467 s (28 frames).
         Check(r.throwMaxRopes == 2 && r.throwFirstRope <= 2, "Y alone, unarmed: the kick throw's two web lines are out from its first frames");
         Check(r.throwLastRope >= 26 && r.throwLastRope <= 31, "Y alone, unarmed: they are held to the clip's StopWebLineEvents at 0.467 s: frame " + std::to_string(r.throwLastRope));
+        // Let go, the two lines' far ends stay on the ped as it is kicked away (MSM2's released lines trail from the flying enemy: dev/enemyreact-3, video 48.6 ..
+        // 49.0 s); they do not stay behind as short pieces where the ped stood (session k13-yhold-20261013-014650).
+        std::printf("        the ped is kicked away in frame %d of the throw; released lines that end on it while it flies: %d\n", w.releasedFrame - (63 + r.frames("web_line_fire")), r.looseOnPed);
+        Check(r.looseOnPed == 2, "Y alone, unarmed: the throw's two released lines follow the thrown ped");
         // The same at the takes' own frame time (dev/yank-1's throw: 2.0113 s in 120 frames).
         FloorWorld w2;
         w2.hasPed = true;

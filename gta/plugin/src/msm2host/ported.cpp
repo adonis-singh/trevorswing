@@ -7499,7 +7499,7 @@ private:
     bool yankWebPoint(Vec3* at, bool* attached) {
         if (move_ == Move::WebWhip) return webWhip_.webPoint(at, attached);
         *attached = false;
-        return move_ == Move::SyncedThrow && syncedThrow_.webPoint(at);
+        return move_ == Move::SyncedThrow && world_ && syncedThrow_.webPoint(at, *world_);
     }
     struct YankWebFight final : MeleeWebFight {
         Ported* o = nullptr;

@@ -68,8 +68,9 @@ public:
     void drop(const SyncedThrowFrame& f);
     bool active() const;
     // The state's WebLineEventManager (its OnEnter makes one on the target, 0x1032080 / 0x28a42c0 class 0xb21e980; its OnExit releases it): where its lines end
-    // now, the guest's bounds centre; false while the state has none.
-    bool webPoint(Vec3* at) const;
+    // now, the guest's bounds centre (the manager's guest, then the thrown ped in the world: a released line's far end stays on its entity); false while the
+    // state has none.
+    bool webPoint(Vec3* at, World& world) const;
 
 private:
     struct Impl;
