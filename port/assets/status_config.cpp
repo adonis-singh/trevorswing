@@ -48,11 +48,13 @@ WebbedConfig LoadEnemyWebConfig(const assets::Archives& archives, std::string_vi
     const assets::ConfigNode* n = config.content.find(name);
     return n ? float(n->number) : 0.0f;
   };
+  c.canWallFlop = number("CanWallFlop") != 0.0f;
   c.canStickToWalls = number("CanStickToWalls") != 0.0f;
   c.canCarHoodFlip = number("CanCarHoodFlip") != 0.0f;
   c.minHighChestAboveGround = number("MinHighChestAboveGround");
   c.minLowChestAboveGround = number("MinLowChestAboveGround");
   c.wallStuckDistance = number("ImpactWebDistToWallStuck");
+  c.lightWallDistance = number("LightWallHitDetectionDistance");
   return c;
 }
 

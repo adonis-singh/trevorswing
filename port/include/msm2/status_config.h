@@ -23,11 +23,13 @@ struct WebbedConfig {
   // The bot's BotConfigHitReactGame values the webbed bot's wall check reads (BehaviorBotReactGraph 0x4b2810, msm2/wall_hit.h), from the config its actor names
   // (ThugBot > BotBaseData.HitReactConfig, e.g. configs/BaseODHitReactConfig/StandardEnemyHitReactConfig.config), filled by LoadEnemyWebConfig. The class
   // defaults are not in the install's data (the constructor 0x1d55f10 sets no scalar): an unauthored value is 0 here.
+  bool canWallFlop = false;               // CanWallFlop (+0x70): authored 1 by the standard enemy's config; without it no reaction sets a wall check up (0x4aecf0)
   bool canStickToWalls = false;           // CanStickToWalls (+0x88): authored 1 by the standard enemy's config
   bool canCarHoodFlip = false;            // CanCarHoodFlip (+0x89)
   float minHighChestAboveGround = 0;      // MinHighChestAboveGround (+0x8c)
   float minLowChestAboveGround = 0;       // MinLowChestAboveGround (+0x90)
   float wallStuckDistance = 0;            // ImpactWebDistToWallStuck (+0xac): "Base distance at which we can stick to walls", without the body radius
+  float lightWallDistance = 0;            // LightWallHitDetectionDistance (+0xb8)
 };
 
 // The StatusEffectsConfig path the actor's ThugBot component names (empty when it names none).
