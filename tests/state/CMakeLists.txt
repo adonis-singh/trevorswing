@@ -399,3 +399,5 @@ add_test(NAME state_air_combat_helper_oracle COMMAND state_air_combat_helper_ora
 add_executable(state_air_combat_helper_replay air_combat_helper_replay.cpp)
 target_link_libraries(state_air_combat_helper_replay PRIVATE msm2port tsrec)
 add_test(NAME state_air_combat_helper_replay COMMAND state_air_combat_helper_replay ${TS_RECORDINGS_DIR})
+# The same replay with the config read from the install (port/assets/air_combat_config.cpp): the entries, the count entries and the params from the install's values.
+add_test(NAME state_air_combat_config_replay COMMAND state_air_combat_helper_replay ${TS_RECORDINGS_DIR} --install)
