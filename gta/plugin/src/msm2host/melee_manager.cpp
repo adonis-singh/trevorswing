@@ -27,6 +27,7 @@ void MeleeManager::heroFrame(const Frame& f) {
 void MeleeManager::create(const Frame& f, const msm2::state::MeleeSyncedEngine::ManagerDesc& d, const std::function<uint32_t(uint32_t)>& pedOf,
                           uint32_t tagSkipCount, const Mat4* anchor) {
     end(&f);
+    guests_ = f.guests;
     if (d.guestCount > 0 && !f.guests) unhosted("a synced move's guests without a MeleeGuests");
     if (tagSkipCount != 0) unhosted("a HeroStateType that leaves tags off the manager");
     hero_ = std::make_unique<HeroActor>(kHeroId, *f.anim, [a = f.anim](const msm2::animgraph::Instance& in, float t0, float t1) {
@@ -93,17 +94,19 @@ bool MeleeManager::join(size_t i, SyncedActor* actor, const std::function<void()
 }
 
 // One frame of the manager component (before the state's batches).
+void MeleeManager::dropGone() {
+    if (!guests_) return;
+    for (size_t i = 0; i < slotCount_; ++i)
+        if (slots_[i].joined && slots_[i].proxy.real && !guests_->syncDriven(slots_[i].ped)) slots_[i].proxy.real = nullptr;  // the reaction ended
+}
+
 void MeleeManager::frame(const Frame& f) {
     if (!live_) return;
+    guests_ = f.guests;
     heroFrame(f);
-    for (size_t i = 0; i < slotCount_; ++i) {
-        Slot& sl = slots_[i];
-        if (!sl.joined) {
-            f.guests->syncRefresh(sl.ped);
-        } else if (!f.guests->syncDriven(sl.ped)) {
-            sl.proxy.real = nullptr;  // the reaction ended: the bot is gone from the manager
-        }
-    }
+    for (size_t i = 0; i < slotCount_; ++i)
+        if (!slots_[i].joined) f.guests->syncRefresh(slots_[i].ped);
+    dropGone();
     sync_.update(f.dt);
     for (size_t i = 0; i < slotCount_; ++i) {
         if (!(slots_[i].joined && slots_[i].proxy.real)) continue;

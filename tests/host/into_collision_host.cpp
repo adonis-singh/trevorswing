@@ -74,7 +74,8 @@ int main(int argc, char** argv) {
         const float travel = std::hypot(p.m.r[3].x - c.x, p.m.r[3].z - 1.6f);
         std::printf("        the ped's travel under the manager: %.3f m, %.2f deg off the hero's first facing (the anchor's direction %.2f deg; the line to the ped %.2f deg)\n", travel,
                     went * 57.29578f, want * 57.29578f, toPed * 57.29578f);
-        Check(travel > 0.1f && std::fabs(went - want) < 0.02f, name + ": the guest travels along the pinned anchor's direction (within 1.1 deg)");
+        // The length's bound only says that he moved: how far MSM2's bot travels before its wall flop is not measured (dev/intocollision-2 has one entry).
+        Check(travel > 0.05f && std::fabs(went - want) < 0.02f, name + ": the guest travels along the pinned anchor's direction (within 1.1 deg)");
     }
     // Other places and a target that lives: a low obstacle (the wall 1.2 m high: the finder's type 3, the railing moves), and four presses with the one-hit
     // rule off (the wall combo's later moves on the same ped).

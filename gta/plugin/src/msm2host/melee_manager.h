@@ -40,7 +40,9 @@ public:
     bool live() const { return live_; }
     // Right before the hero's graph advances by dt (HostSyncedAnim::preUpdate).
     void preAdvance(float dt) {
-        if (live_) sync_.preUpdate(dt);
+        if (!live_) return;
+        dropGone();  // a guest whose reaction ended since the last frame (its bot may be gone: the wall flop's throw) before the layer refreshes it
+        sync_.preUpdate(dt);
     }
     void end(const Frame* f);
     void motion(const Frame& f, Vec3* disp, Vec3* face);
@@ -75,6 +77,8 @@ private:
     std::array<Slot, 2> slots_;
     size_t slotCount_ = 0;
     ProxyActor absent_;  // the empty second participant of a move without a target
+    MeleeGuests* guests_ = nullptr;  // the last frame's (create, frame): preAdvance has no frame of its own
+    void dropGone();                 // the joined guests the bot host no longer drives leave the manager
     std::shared_ptr<MeleeManager*> self_;  // what the guests' join functions hold weakly: gone with the move (end) and with the manager
 };
 
