@@ -1,12 +1,14 @@
 // Oracle test of port/camera/combat_context_blender.cpp against Spider-Man2.exe (docs/re/combat-camera.md): the context blender's channel blend for the
 // one-number parts, 0x9d0150 (FOV), 0x9ce830 (BaseCameraDistance) and 0x9cfb00 (DynamicPitch), for BasePivot 0x9cee80 and PitchLimits 0x9d07a0, and
-// the fade's spring setup 0x9d2410. The originals run on random channel images (NaN, infinities and signed zeros included) with their callees as they
+// the fade's spring setup 0x9d2410, the ceiling context's mix 0x9d18c0 (stubs: the handle resolve 0x29bd7b0, the hero 0x994180, the component lookups
+// 0x29bd860 / 0x29bea20, CollisionSource's lerp 0x9c7210, logged). The originals run on random channel images (NaN, infinities and signed zeros included) with their callees as they
 // are (SpringStep 0x3113210, 0x9d2410, the parts' lerps 0x9c7130 / 0x9c73d0 and copies 0x1ed9010 / 0x1ed89c0 / 0x1ed8f90 / 0x1ed8a40 / 0x1ed94e0). Compared: the channel, the two parts written, the result.
 // Usage: combat_context_blender_oracle <recordings dir> <test set file> [cases]
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "../melee/common.h"
 #include "msm2/combat_context_blender.h"
@@ -20,7 +22,39 @@ using namespace melee_test;
 
 namespace {
 constexpr size_t kMaxChannel = 0xc00, kMaxPart = 0x80;
-alignas(16) uint8_t g_channel[2][kMaxChannel], g_result[2][kMaxPart], g_set[2][kMaxPart], g_blender[0x100];
+alignas(16) uint8_t g_channel[2][kMaxChannel], g_result[2][kMaxPart], g_set[2][kMaxPart], g_blender[2][kBlenderSize], g_config[kBlenderConfigSize];
+alignas(16) uint8_t g_mover[0x20], g_hero[0x20], g_heroActor[0x100], g_ceiling[0x500];
+uint64_t g_base;
+int g_err, g_errLine;
+#define ERR (g_err++, g_errLine = __LINE__)
+bool g_haveHero, g_haveCeiling;
+struct Mix {
+  size_t out, to;
+  float weight;
+};
+std::vector<Mix> g_mixes[2];
+
+MSABI uint8_t* s_resolve(uint32_t* handle) {  // 0x29bd7b0 on the blender's handle +0x48 (the mover)
+  if (reinterpret_cast<uint8_t*>(handle) != g_blender[0] + 0x48) ERR;
+  return g_mover;
+}
+MSABI uint8_t* s_hero(uint8_t* mover) {  // 0x994180
+  if (mover != g_mover) ERR;
+  return g_haveHero ? g_hero : nullptr;
+}
+uint8_t* LookupOf(uint8_t* table, const void* cls, int delta) {
+  if (table - delta != g_heroActor || (get<uint16_t>(g_heroActor, 0x88) != 0) != (delta == 0x80) || reinterpret_cast<uint64_t>(cls) - g_base != 0xc22b320) ERR;
+  return g_haveCeiling ? g_ceiling : nullptr;
+}
+MSABI uint8_t* s_look80(uint8_t* table, const void* cls) { return LookupOf(table, cls, 0x80); }
+MSABI uint8_t* s_look58(uint8_t* table, const void* cls) { return LookupOf(table, cls, 0x58); }
+MSABI void s_mixCollisionSource(uint8_t* out, uint8_t* a, uint8_t* to, float weight, uint8_t* blender) {  // 0x9c7210 (logged; rcx, rdx, r8, xmm3, the blender on the stack)
+  if (a != out || blender != g_blender[0]) ERR;
+  g_mixes[0].push_back({size_t(out - g_blender[0]), size_t(to - g_config), weight});
+}
+struct PortWorld final : BlenderWorld {
+  void MixCollisionSource(uint8_t* out, const uint8_t* to, float weight) override { g_mixes[1].push_back({size_t(out - g_blender[1]), size_t(to - g_config), weight}); }
+};
 MSABI uint64_t s_zero() { return 0; }
 MSABI void s_void() {}
 alignas(16) uint8_t g_threadData[0x2000];
@@ -88,8 +122,16 @@ int main(int argc, char** argv) {
                               {"0x9cee80 BasePivot", o.fn<Blend>(0x9cee80), &kPivotPart},
                               {"0x9d07a0 PitchLimits", o.fn<Blend>(0x9d07a0), &kPitchLimitsPart}};
   const auto oSpring = o.fn<MSABI void (*)(void*, float)>(0x9d2410);
+  const auto oCeiling = o.fn<MSABI void (*)(void*, float)>(0x9d18c0);
+  g_base = o.exe.base;
+  o.exe.patch_jump(0x29bd7b0, (const void*)&s_resolve);
+  o.exe.patch_jump(0x994180, (const void*)&s_hero);
+  o.exe.patch_jump(0x29bd860, (const void*)&s_look80);
+  o.exe.patch_jump(0x29bea20, (const void*)&s_look58);
+  o.exe.patch_jump(0x9c7210, (const void*)&s_mixCollisionSource);
+  int ceilings = 0, ceilingOn = 0, ceilingMixes = 0;
   const float dts[] = {0.0f, -0.0f, 0.0164f, 0.0167f, 0.0179f, 1.0f / 60, 0.001f, -0.01f, 0.1f};
-  int counts[6] = {}, used = 0, layersUsed = 0, mixed = 0, sets = 0, freed = 0, springs = 0, holdsEnded = 0, tops[6] = {};
+  int counts[7] = {}, used = 0, layersUsed = 0, mixed = 0, sets = 0, freed = 0, springs = 0, holdsEnded = 0, tops[6] = {};
   for (int i = 0; i < n; ++i) {
     const bool special = r.chance(15);
     const float dt = r.chance(70) ? dts[r.next() % 9] : special ? F(0.05f) : r.uni(0.0f, 0.05f);
@@ -106,6 +148,42 @@ int main(int argc, char** argv) {
       k.eq_bytes({fade[1], 0x48}, {fade[0], 0x48}, "0x9d2410", uint64_t(i));
       continue;
     }
+    if (kind == 1) {  // 0x9d18c0
+      counts[6]++;
+      uint8_t* b = g_blender[0];
+      RandomBytes(b, 0x400), RandomBytes(g_config, sizeof g_config), RandomBytes(g_ceiling, sizeof g_ceiling), RandomBytes(g_heroActor, sizeof g_heroActor);
+      for (auto& m : g_mixes) m.clear();
+      const auto f = [&](float lo, float hi, float scale) { return special ? F(scale) : r.uni(lo, hi); };
+      put<float>(b, kBlenderCeiling, r.chance(40) ? 0.0f : r.chance(15) ? Pick({1.0f, -0.0f, 0.5f}) : f(0.0f, 1.0f, 1.0f));
+      for (size_t part : {kCtxPivot, kCtxPitchLimits, kCtxFov, kCtxDistance, kCtxDynamicPitch}) {
+        for (size_t off = 0x28; off < 0x60; off += 4) put<float>(b, kBlenderResult + part + off, f(-50.0f, 50.0f, 50.0f)), put<float>(g_config, kCfgCeilingContext + part + off, f(-50.0f, 50.0f, 50.0f));
+      }
+      for (size_t modify : {kCtxPivot - 4, kCtxCollisionSource - 8, kCtxFov - 8, kCtxDistance - 8, kCtxPitchLimits - 8, kCtxDynamicPitch - 8})
+        g_config[kCfgCeilingContext + modify] = uint8_t(r.chance(45) ? 0 : r.chance(85) ? 1 : r.next());
+      put<float>(g_config, kCfgCeilingBegin, r.chance(60) ? 5.0f : f(0.0f, 8.0f, 8.0f));
+      put<float>(g_config, kCfgCeilingEnd, r.chance(60) ? 3.0f : r.chance(30) ? get<float>(g_config, kCfgCeilingBegin) + Pick({0.0f, 0.00005f, -0.00005f, 0.0002f}) : f(0.0f, 8.0f, 8.0f));
+      put<float>(g_config, kCfgCeilingGainIn, r.chance(85) ? r.uni(-6.0f, 0.0f) : F(6.0f)), put<float>(g_config, kCfgCeilingGainOut, r.chance(85) ? r.uni(-6.0f, 0.0f) : F(6.0f));
+      put<uint64_t>(b, 0x50, reinterpret_cast<uint64_t>(g_config));
+      put<uint64_t>(g_hero, 0x10, reinterpret_cast<uint64_t>(g_heroActor));
+      put<uint16_t>(g_heroActor, 0x88, r.chance(50) ? uint16_t(1 + r.next() % 5) : uint16_t(0));
+      g_haveHero = r.chance(92), g_haveCeiling = r.chance(90);
+      g_ceiling[0x2bc + 0x1a5] = uint8_t(r.chance(30) ? 0 : r.chance(85) ? 1 : r.next());
+      put<float>(g_ceiling, 0x2bc + 0x18c, r.chance(20) ? Pick({3.0f, 5.0f, 4.0f}) : f(0.0f, 9.0f, 9.0f));
+      std::memcpy(g_blender[1], b, 0x400);
+      oCeiling(b, unscaled);
+      const bool found = g_haveHero && g_haveCeiling && g_ceiling[0x2bc + 0x1a5] != 0;
+      PortWorld world;
+      CeilingMix(g_blender[1], g_config, found, get<float>(g_ceiling, 0x2bc + 0x18c), unscaled, world);
+      bool sameMixes = g_mixes[0].size() == g_mixes[1].size();
+      for (size_t q = 0; sameMixes && q < g_mixes[0].size(); q++) sameMixes = g_mixes[0][q].out == g_mixes[1][q].out && g_mixes[0][q].to == g_mixes[1][q].to && std::memcmp(&g_mixes[0][q].weight, &g_mixes[1][q].weight, 4) == 0;
+      ceilings += found, ceilingOn += get<float>(g_blender[1], kBlenderCeiling) > 0.0f, ceilingMixes += int(g_mixes[1].size());
+      k.eq_bytes({g_blender[1], 0x400}, {b, 0x400}, "0x9d18c0", uint64_t(i));
+      k.eq_u32(sameMixes, 1, "0x9d18c0's CollisionSource lerp", uint64_t(i));
+      if (g_err) std::fprintf(stderr, "case %d: stub check at line %d\n", i, g_errLine);
+      k.eq_u32(uint32_t(g_err), 0, "stub argument checks", uint64_t(i));
+      g_err = 0;
+      continue;
+    }
     const Channel& c = channels[size_t(kind) % std::size(channels)];
     counts[size_t(kind) % std::size(channels)]++;
     const ContextPart& part = *c.part;
@@ -113,13 +191,12 @@ int main(int argc, char** argv) {
     RandomChannel(g_channel[0], part, unscaled);
     RandomBytes(g_result[0], part.size), RandomBytes(g_set[0], part.size);
     std::memcpy(g_channel[1], g_channel[0], size), std::memcpy(g_result[1], g_result[0], part.size), std::memcpy(g_set[1], g_set[0], part.size);
-    const uint8_t any = c.exe(g_channel[0], g_result[0], g_set[0], g_blender, unscaled, dt);
-    int springsBefore = 0, heldBefore = 0;
+    const uint8_t any = c.exe(g_channel[0], g_result[0], g_set[0], g_blender[0], unscaled, dt);
+    int springsBefore = 0;
     for (int layer = 0; layer < 5; layer++) {
       const uint8_t* ch = g_channel[1];
       const bool on = ch[ChannelAsked(part.size, layer) + part.modified] != 0;
       layersUsed += on, springsBefore += on && ch[ChannelFade(part.size, layer) + kFadeSpring];
-      heldBefore += on && get<float>(ch, ChannelFade(part.size, layer) + kFadeHold) > 0;
     }
     const bool got = ChannelBlend(g_channel[1], g_result[1], g_set[1], unscaled, dt, part);
     used += got, mixed += g_result[1][part.modified] != 0, sets += g_set[1][part.modified] != 0, springs += springsBefore;
@@ -138,5 +215,6 @@ int main(int argc, char** argv) {
   std::fprintf(stderr, "%d cases: %d FOV, %d BaseCameraDistance, %d DynamicPitch, %d BasePivot, %d PitchLimits, %d 0x9d2410; a layer in use in %d (%d layers, %d on the spring), the result mixed in %d, the set part taken in %d, "
                        "layers free after %d, hold times ended (or none) %d, the top layer 0..4 / none %d/%d/%d/%d/%d/%d\n",
                n, counts[0], counts[1], counts[2], counts[3], counts[4], counts[5], used, layersUsed, springs, mixed, sets, freed, holdsEnded, tops[0], tops[1], tops[2], tops[3], tops[4], tops[5]);
+  std::fprintf(stderr, "%d cases of 0x9d18c0: a ceiling found in %d, the weight above 0 after in %d, the CollisionSource lerp called in %d\n", counts[6], ceilings, ceilingOn, ceilingMixes);
   return k.report();
 }

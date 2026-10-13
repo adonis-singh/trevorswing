@@ -204,4 +204,24 @@ bool ChannelBlend(uint8_t* channel, uint8_t* result, uint8_t* set, float unscale
   return any;
 }
 
+void CeilingMix(uint8_t* blender, const uint8_t* config, bool found, float distance, float unscaledDt, BlenderWorld& world) {
+  const float want = found ? Ramp(distance, rd<float>(config, kCfgCeilingBegin), rd<float>(config, kCfgCeilingEnd)) : 0.0f;
+  const float before = rd<float>(blender, kBlenderCeiling);
+  const float weight = ExpDecay(before, want, rd<float>(config, want > before ? kCfgCeilingGainIn : kCfgCeilingGainOut), unscaledDt);
+  wr<float>(blender, kBlenderCeiling, weight);
+  if (!(weight > 0.0f)) return;
+  uint8_t* const result = blender + kBlenderResult;
+  const uint8_t* const ceiling = config + kCfgCeilingContext;
+  const auto number = [&](size_t part) {
+    if (!ceiling[part - 8]) return;
+    NumberLerp(result + part, result + part, ceiling + part, weight);
+  };
+  if (ceiling[kCtxPivot - 4]) PivotLerp(result + kCtxPivot, result + kCtxPivot, ceiling + kCtxPivot, weight);
+  if (ceiling[kCtxCollisionSource - 8]) world.MixCollisionSource(result + kCtxCollisionSource, ceiling + kCtxCollisionSource, weight);
+  number(kCtxFov);
+  number(kCtxDistance);
+  if (ceiling[kCtxPitchLimits - 8]) PitchLimitsLerp(result + kCtxPitchLimits, result + kCtxPitchLimits, ceiling + kCtxPitchLimits, weight);
+  number(kCtxDynamicPitch);
+}
+
 }  // namespace msm2::combatcam

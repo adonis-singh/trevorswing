@@ -1,7 +1,7 @@
 // Camera2::CombatCameraContextBlender (ClassInfo 0xae767a0, 0x8ed8 bytes): the component of the combat camera actor that blends the
 // CombatCameraContexts a fight asks for (ground, air, perch, ..., the named ones of moves) into the one the mover reads (docs/re/combat-camera.md).
 // The functions work on the blender's image by offset. Ported so far: a channel's blend for five of the six blended parts (0x9cee80 BasePivot, 0x9d0150 FOV, 0x9ce830 BaseCameraDistance, 0x9d07a0
-// PitchLimits, 0x9cfb00 DynamicPitch; not CollisionSource's 0x9cf4c0).
+// PitchLimits, 0x9cfb00 DynamicPitch; not CollisionSource's 0x9cf4c0), the ceiling context's mix 0x9d18c0.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -65,5 +65,30 @@ void FadeSpring(uint8_t* fade, float gain);
 // 6u^5 - 15u^4 + 10u^3 (in over kFadeIn; out from the peak over kFadeOut) or the spring; a layer fading in is `from` + (`asked` - `from`) weight;
 // a layer that fades out to 0.01 is taken off. Returns whether any layer was in use.
 bool ChannelBlend(uint8_t* channel, uint8_t* result, uint8_t* set, float unscaledDt, float dt, const ContextPart& part);
+
+// ---- the blender's own words, and the contexts ------------------------------------------------------------------------------------------------
+// A CombatCameraContext is 0x320 bytes: a header (priority, ModifyType, blend gains and times), then the parts, each behind its Modify byte:
+// BasePivot +0x50 (Modify +0x4c), CollisionSource +0xc8 (+0xc0), BoomMod +0x130, FOV +0x190 (+0x188), BaseCameraDistance +0x1d8 (+0x1d0),
+// PitchLimits +0x220 (+0x218), DynamicPitch +0x278 (+0x270), ZoomToFitEnemiesByName +0x2c0 (+0x2b8).
+constexpr size_t kContextSize = 0x320, kCtxPivot = 0x50, kCtxCollisionSource = 0xc8, kCtxFov = 0x190, kCtxDistance = 0x1d8, kCtxPitchLimits = 0x220, kCtxDynamicPitch = 0x278;
+constexpr size_t kBlenderSize = 0x8ed8,     // ClassInfo 0xae767a0 +0x78
+                 kBlenderCeiling = 0x90,    // f32: the ceiling context's weight, eased
+                 kBlenderResult = 0x98,     // the blended context, the one the mover reads
+                 kBlenderSet = 0x3b8;       // a second context: each part the top held layer asked for
+// CombatCameraContextBlenderConfig (0x1638 bytes, [blender +0x50]): six base contexts from +0x30 (Ground, GroundWithAirBias, Air, AirWithGroundBias,
+// Perch, Beam), CeilingContext +0x12f0, CeilingContextBlending +0x1610 (BeginDist +8, EndDist +0xc, the gains in and out +0x10 / +0x14).
+constexpr size_t kBlenderConfigSize = 0x1638, kCfgCeilingContext = 0x12f0, kCfgCeilingBegin = 0x1618, kCfgCeilingEnd = 0x161c, kCfgCeilingGainIn = 0x1620, kCfgCeilingGainOut = 0x1624;
+
+struct BlenderWorld {
+  virtual ~BlenderWorld() = default;
+  // 0x9c7210(out, out, to, weight, blender): CollisionSource's lerp (not ported: with the global byte 0x9937450 set it reads a joint of the hero).
+  virtual void MixCollisionSource(uint8_t* out, const uint8_t* to, float weight) = 0;
+};
+
+// 0x9d18c0(blender, unscaled dt), the update's last step while the combat camera is the active one: the ceiling context's weight eases
+// (ExpDecay, the config's gain in when rising, else out) to Ramp(the ceiling's distance, BeginDist, EndDist), 0 without a ceiling; above 0 it
+// mixes the parts the ceiling context modifies into the blended context. found / distance: the hero's component 0xc22b320, +0x2bc +0x1a5 (u8) and
+// +0x2bc +0x18c.
+void CeilingMix(uint8_t* blender, const uint8_t* config, bool found, float distance, float unscaledDt, BlenderWorld& world);
 
 }  // namespace msm2::combatcam
