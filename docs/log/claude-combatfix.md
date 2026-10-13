@@ -1410,3 +1410,8 @@ A Sonnet 5.5 round. Its five commits after its merge of main cherry-picked on ma
   0.471), its steps the -2 m/s, 8 m/s2 curve to 0.5 mm. Not reached, and said so: the hero's side (vf56's synced branch reads no
   component on the host: his sink is 0.033 m a frame against the take's 0.055), three curve steps lost to the reaction's start
   timing, the second hit's lift (+0.98 against +0.78 m), the end phase in his fall.
+- [run] Live aircombo9-20261013-132215 (launcher, jump, four X): no fatal. Between the first and second air hit the ped now sinks with
+  Trevor (ped 3.01 -> 2.48 m above the floor over 43 rows, Trevor 2.89 -> 2.34): they stay within 0.15 m; before the round the ped
+  hung level. After the second hit the ped is lifted to 3.45 m and Trevor climbs past it to 3.93 m (0.7 m above it at the third hit),
+  and at the end he hangs at 3.31 m for 30 rows before he falls: the round's open items (the second hit's lift, his side of the sink,
+  the end phase), seen live. Merged as an improvement; the air combo stays in wip/.

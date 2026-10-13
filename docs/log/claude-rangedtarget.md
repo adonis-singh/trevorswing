@@ -2115,3 +2115,20 @@ No fatal in either session's script.log; the ped ends webbed to the wall as befo
   overlay assumes the nominal rate curve (a time-scaled air shot differs: the arm then drifts at most by what Dual_Aim_Full sways, up to 7 deg); Aim_Horizontal (step 0.25: up to 45 deg) and Aim_Vertical (0.1) are nearest vertices, not interpolated (the tests aimed at 0.5 / 0.5 and 0.6);
   the families aggro_idle / inair / walk / jog only: perch, beam, ledge and wall variants have no overlay (`fire_why` says so).
 - Open: the arm is replaced on the filtered bones, so a hand's overlay and a base animation that moves the same arm (a swing, a landing roll) do not mix: the overlay ends with the fire instance or when the base class has no overlay row; the air burst's later presses; the hand pick 0x115bae0.
+
+## Lead review of rounds twenty-one and twenty-two (claude, 2026-10-13)
+
+Two Sonnet 5.5 rounds on the user's note on clip 10 ("trevors hadn don't do the animation of webbing them up ... one movement and its a
+snap"). The branch's commits cherry-picked on main (0e9ded0eb, the first round's WIP commit, sits BEFORE the branch's merge of main and
+has to be picked by hand: without it webshooter.cpp does not build).
+- [run] 20 exact-name tests pass on the stacked tree. Lead mutant: the overlay's phase held at 0 (one pose): animdriver_host fails.
+- [run] Live f10-20261013-132200 (three RB taps, the r17-wall recipe; the fire dictionary is loaded at a cold boot): `fire_anim` R, L, R,
+  each from press + 5 frames, weight 0.17 .. 1.00 over six frames, out over 15; no fatal; the ped is webbed to the wall as before.
+  Sheet looked at (data/scratch, zoomed on Trevor): the firing arm goes out toward the ped and back on a tap; between taps he holds the
+  aim stance.
+- **Not yet MSM2's:** the hand travels 0.23 m and 0.31 m on taps 2 and 3 (the round's numbers) where the baked animation has 0.41 m, and
+  tap 1 runs into the aim-in. Side by side with MSM2's half of clip 10 the thrust is there and smaller. In the air the first tap shows
+  (0.30 m added) and most later presses start no new fire animation on the graph. So the clip goes to the feedback folder's wip/ and
+  the row stays open: the overlay's share at its peak (the weight is the instance's times the base's share of layer 0: why it does not
+  reach the bake's travel), the air burst, the hand pick 0x115bae0, perch / beam / wall variants (no overlay baked).
+- Ours: the composite bake (the additive clip on a base pose per aim grid point) and its playback through an arm bone mask.
