@@ -36,6 +36,7 @@ struct PairResult {
     std::vector<std::string> clips;
     std::vector<float> phases;  // what the bot host sent the ped's clip, per frame
     float maxHeight = 0.0f;     // the highest the ped was placed above its start
+    int plays = 0;              // the times a clip was started on the ped
     std::string what;
 };
 
@@ -44,7 +45,7 @@ struct PairResult {
 // object's AnchorPosType / AnchorRotType.
 // range: the hero graph's kRange tag (0x7e41973b) as HeroWAMUser's attack tags set it before the move (0xfbb590, port/wamuser/attack.cpp); 0 leaves it unset.
 inline PairResult RunPair(const char* const* argv, uint32_t heroClass, uint32_t guestClass, const msm2::melee::DamagePacket& packet, const uint8_t* move,
-                   int32_t kind, int32_t mode, uint32_t range = 0, uint32_t hitDirection = 0, AudioTrace* audio = nullptr, float impact = -1.0f) {
+                   int32_t kind, int32_t mode, uint32_t range = 0, uint32_t hitDirection = 0, AudioTrace* audio = nullptr, float impact = -1.0f, int dropAfter = -1, bool dropRepeats = false) {
     PairResult r;
     FakeWorld w;
     HostEnemies enemies(argv[5], argv[1], argv[6]);
@@ -55,6 +56,8 @@ inline PairResult RunPair(const char* const* argv, uint32_t heroClass, uint32_t 
     Mat4 hero{};
     hero.r[0] = {1, 0, 0, 0}, hero.r[1] = {0, 1, 0, 0}, hero.r[2] = {0, 0, 1, 0}, hero.r[3] = {0, 0, 0, 1};
     w.ped[ped].m = Ped(2.0f, true, false).m;
+    w.ped[ped].dropAfter = dropAfter;
+    w.ped[ped].dropRepeats = dropRepeats;
     EnemyHero eh;
     eh.world = hero;
     double now = 0.0;
@@ -116,7 +119,7 @@ inline PairResult RunPair(const char* const* argv, uint32_t heroClass, uint32_t 
     mgr.end(&mf);
     const FakeWorld::Ped& fp = w.ped[ped];
     r.endDistance = Dist(hero, fp.m);
-    r.taken = fp.taken, r.released = fp.released, r.hits = fp.hits, r.clips = fp.clips, r.phases = fp.phases, r.maxHeight = fp.maxHeight;
+    r.taken = fp.taken, r.released = fp.released, r.hits = fp.hits, r.clips = fp.clips, r.phases = fp.phases, r.maxHeight = fp.maxHeight, r.plays = fp.plays;
     return r;
 }
 

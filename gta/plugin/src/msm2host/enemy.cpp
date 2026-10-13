@@ -31,6 +31,8 @@ using msm2::Quat;
 namespace {
 
 constexpr uint32_t kClipSoundEvent = 0x3609711f;  // the SoundEvent clip event's type (hero_audio.cpp)
+constexpr int kMaxReplays = 4;
+constexpr int kReplayAfterFrames = 2;  // [ours] frames a ped's clip may be reported not playing before it is started again
 constexpr int kPartialLayer = 3;  // React_Webbed_Partial's layer in the hunter's animset
 constexpr uint32_t kSyncJoint = 0xbc899af4;  // crc32_name("sync"): 0x369cad0's joint (table 0xa34db58) for guests 0, 1
 
@@ -225,6 +227,8 @@ struct HostEnemies::Bot {
     uint32_t shownPartial = 0, shownPartialVariant = 0;  // the layer-3 partial lying over the clip (its instance handle and baked variant; 0: none)
     float overlayWeight = 0.0f;                           // its weight on the arms' priorities
     std::string overlayClip;                              // its clip, with the weight the log's clip column carries ("+<clip>@<weight>")
+    int replays = 0;     // clips started again for this bot (kMaxReplays)
+    int lostFrames = 0;  // frames in a row the engine reported the ped's clip not playing (replayClip)
     float sentPhase = -1.0f;  // the phase the last frame sent the ped's clip (the log's column next to GTA's own time of it)
     bool taken = false;
     bool pending = false;  // a move hit it and has not joined it yet
@@ -2074,6 +2078,8 @@ bool HostEnemies::syncActive(int ped) const {
     return it != bots_.end() && it->second->phase == Bot::Phase::Managed;
 }
 
+bool HostEnemies::canPlay(uint32_t guestClass) const { return anim_.data->classes.count(guestClass) != 0 && anim_.baked.all().count(guestClass) != 0; }
+
 // STAND-IN: the preview graph (the guest instance the engine's manager finds at the hero's Start) is a private graph with its own variant history, the
 // ped's matrix its actor matrix. The bot stays Waiting: nothing of it is shown until its synced reaction joins.
 SyncedActor* HostEnemies::syncPreview(int ped, uint32_t guestClass, SyncJoin join) {
@@ -2322,8 +2328,8 @@ void HostEnemies::pause(int ped, float duration) {
 
 std::string HostEnemies::status() const {
     char head[200];
-    std::snprintf(head, sizeof head, "enemy_starts=%d enemy_joins=%d enemy_misses=%d enemy_unreacted=%d enemy_ragdolls=%d enemy_hero=%d/%.3f/%.3f/%.3f/0x%08X/%zu",
-                  starts_, joins_, misses_, unreacted_, ragdolls_, int(hero_.attack), hero_.time, hero_.impact, hero_.release, hero_.guestClass,
+    std::snprintf(head, sizeof head, "enemy_starts=%d enemy_joins=%d enemy_misses=%d enemy_unreacted=%d enemy_ragdolls=%d enemy_replays=%d enemy_hero=%d/%.3f/%.3f/%.3f/0x%08X/%zu",
+                  starts_, joins_, misses_, unreacted_, ragdolls_, clipReplays_, int(hero_.attack), hero_.time, hero_.impact, hero_.release, hero_.guestClass,
                   hero_.guests.size());
     std::string s = " enemy_deathanims=" + std::to_string(deathAnims_) + " enemy_generic=" + std::to_string(genericGround_) + "/" + std::to_string(genericAir_) + " enemy_wallflops=" + std::to_string(wallFlops_) + " enemy_picks=";
     for (const auto& [cls, n] : picks_) {
@@ -2766,7 +2772,17 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         const uint32_t partKey = part ? part->handle : 0, partVariant = part ? part->variant : 0;
         b.overlayWeight = part ? part->weight : 0.0f;
         b.overlayClip = part ? part->clips[0] : std::string();
-        if (c.handle != b.shownHandle || c.variant != b.shownVariant || partKey != b.shownPartial || partVariant != b.shownPartialVariant) {
+        // [ours] The ped's clip task is GTA's, and GTA's own AI can replace it (a gunman's aim task, a flee from the fight): the ped then stands in whatever GTA gives him while the
+        // host believes its reaction plays (the user, 2026-10-13: a finisher's ped "just stays standing"). A clip the engine reports gone for two frames in a row is played
+        // again at the phase it has reached, without a blend; at most kMaxReplays times for a bot (a task that is taken from him again at once is not won by asking again).
+        b.lostFrames = b.shownHandle != 0 && b.sink->lost() ? b.lostFrames + 1 : 0;
+        const bool replay = b.lostFrames >= kReplayAfterFrames && b.replays < kMaxReplays;
+        if (replay) {
+            b.lostFrames = 0;
+            ++b.replays;
+            ++clipReplays_;
+        }
+        if (replay || c.handle != b.shownHandle || c.variant != b.shownVariant || partKey != b.shownPartial || partVariant != b.shownPartialVariant) {
             std::string dicts[3]{c.dict, c.dict, c.dict};
             float phases[3]{c.phase, c.phase, c.phase};
             float weights[3]{c.weights[0], c.weights[1], c.weights[2]};
@@ -2778,11 +2794,11 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 const std::string clips[3]{c.clips[0], part->clips[0], part->clips[0]};
                 const uint32_t filters[3]{0u, kArmOnlyRight, kArmOnlyLeft};
                 b.sink->setFilters(filters);
-                b.sink->playBlend(dicts, clips, weights, phases, c.blendIn, 0.1f, kAnimHoldLast);
+                b.sink->playBlend(dicts, clips, weights, phases, replay ? 0.0f : c.blendIn, 0.1f, kAnimHoldLast);
                 const float layers[3]{1.0f, part->weight, part->weight};
                 b.sink->setLayers(layers);
             } else {
-                b.sink->playBlend(dicts, c.clips, c.weights, phases, c.blendIn, 0.1f, kAnimHoldLast);
+                b.sink->playBlend(dicts, c.clips, c.weights, phases, replay ? 0.0f : c.blendIn, 0.1f, kAnimHoldLast);
             }
             b.shownHandle = c.handle;
             b.shownVariant = c.variant;

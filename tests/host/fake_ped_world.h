@@ -21,7 +21,10 @@ struct FakeWorld final : World {
         std::vector<std::string> clips;  // the clips the bot host sent, in order
         std::vector<float> phases;       // the phases it sent the clip (a new play's, then one per frame)
         float maxHeight = 0.0f;          // the highest the ped was placed above its start
-        float startHeight = 0.0f;
+        int dropAfter = -1;              // a test's fault: after this many phases were sent another task replaces the clip (Sink::lost) until the clip is played again
+        bool dropRepeats = false;        // ... and again after every replay
+        bool lost = false;
+        int plays = 0;                   // the times the bot host started a clip (a replay of a lost one counts)
     };
     std::map<int, Ped> ped;
     struct Sink final : ClipSink {
@@ -31,9 +34,15 @@ struct FakeWorld final : World {
         void playBlend(const std::string (&)[3], const std::string (&clips)[3], const float (&)[3], const float (&ph)[3], float, float, int) override {
             if (p.clips.empty() || p.clips.back() != clips[0]) p.clips.push_back(clips[0]);
             p.phases.push_back(ph[0]);
+            p.lost = false;
+            ++p.plays;
         }
         void setWeights(const float (&)[3]) override {}
-        void setTimes(const float (&ph)[3]) override { p.phases.push_back(ph[0]); }
+        void setTimes(const float (&ph)[3]) override {
+            p.phases.push_back(ph[0]);
+            if (p.dropAfter >= 0 && (int(p.phases.size()) == p.dropAfter || (p.dropRepeats && int(p.phases.size()) > p.dropAfter))) p.lost = true;
+        }
+        bool lost() const override { return p.lost; }
         void setRate(float) override {}
         void stop(float) override {}
         bool load(const char*) override { return true; }

@@ -23,6 +23,7 @@ public:
     bool load(const char* dict) override;
     float playTime() const override;
     std::string status() const;
+    bool lost() const override { return clip_ && !playing(); }
     bool playing() const;  // the clip play() started is playing (IS_ENTITY_PLAYING_ANIM)
 
 private:

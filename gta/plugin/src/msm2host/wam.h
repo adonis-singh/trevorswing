@@ -19,6 +19,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -184,6 +185,10 @@ public:
 
     // The ranged target (HostRangedTarget) the target context asks; without one the picks are empty (the offline tests).
     void setRanged(WamRanged* ranged) { ranged_ = ranged; }
+    // [ours] Whether a ped can play a react class (MeleeGuests::canPlay): a move whose react class the answer refuses is not picked (every anim plug asks, wam.cpp's constructor).
+    // Every (hero class, react class) pair of the graph's actions and varieties with a react class (the anim plugs at an action's +0x110 and a variety node's +0x40).
+    std::vector<std::pair<uint32_t, uint32_t>> animPairs() const;
+    void setGuestPlayable(std::function<bool(uint32_t)> playable) { guestPlayable_ = std::move(playable); }
     // The WAMCollisionFinder's world (what its sweeps hit). Without one the finder does not run and every target's record keeps
     // location type 0 (no wall or drop behind it), so no WAMHeroStateType_IntoCollision move is picked.
     void setFinderWorld(World* world) { finderWorld_ = world; }
@@ -308,6 +313,7 @@ private:
     msm2::anim::RateWindows rateWin_{};
     bool rateOn_ = false;  // the actor has the component
     WamRanged* ranged_ = nullptr;
+    std::function<bool(uint32_t)> guestPlayable_;
     msm2::wam::Graph graph_;
     std::vector<uint8_t> meleeCfg_;                  // the HeroMeleeConfig image the context's +0x18 points at
     msm2::wamtarget::MeleeConfig meleeConfig_{};     // its ranges and input accuracy for the target picker
