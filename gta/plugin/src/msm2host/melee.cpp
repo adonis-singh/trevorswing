@@ -91,10 +91,13 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     st::MeleeStateTypeSynced typeSynced{};
 
     // The hero's AnimRateWindowController (msm2/anim_rate_window.h): the timed sections of the move's clip, from the WAM's request at the move's start. It sets
-    // the clip's rate every frame before the advance (system 0x3b6d10). rateMade: the component exists (the first request makes it); rateOn: enabled (a request
-    // enables it, an update that finds no section or another class playing disables it, 0x29ba570).
+    // the clip's rate every frame before the advance (system 0x3b6d10). rateOn: the actor has the component. A request makes it (0x3b5da0: 0x28a42c0 when
+    // Actor_FindComponent 0x29bd860 finds none); an update that finds no section or another class playing removes it from the actor and frees it (0x29ba570:
+    // vf8, 0x28a5bb0(actor, component), the handle 0x2ce80c0), so the melee state's lookups then find none: a move without sections (KnockUp_Attack) gets
+    // the rate 1 at its hold, not an earlier move's stored rate (dev/jumptoair-1 5847 .. 5900: the launcher's clip steps 0.0167 s a frame on both sides of its
+    // impact, straight after a Combo_Ground_1 with sections).
     msm2::anim::RateWindows rateWin{};
-    bool rateMade = false, rateOn = false;
+    bool rateOn = false;
     HostWam* rateWam = nullptr;
     SwingAnim* rateAnim = nullptr;
     void rateWindowStep(float dt);
@@ -302,8 +305,8 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
             Impl& m;
             explicit Env(Impl& i) : m(i) {}
             bool RateWindow() override {
-                if (m.rateMade) m.rateWin.hold = 0;
-                return m.rateMade;
+                if (m.rateOn) m.rateWin.hold = 0;
+                return m.rateOn;
             }
             Vec3 MoverVelocity() override { return m.MoverVelocity(); }
             Vec3 TargetPosition() override { return m.targetPos(); }
@@ -394,12 +397,12 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     void ManagerFinisher() override { mgr.finisher(); }
     // ---- batch B
     float RateWindowHold() override {
-        if (!rateMade) return 1.0f;
+        if (!rateOn) return 1.0f;
         rateWin.hold = 1;
         return rateWin.rate;
     }
     void RateWindowRelease() override {
-        if (rateMade) rateWin.hold = 0;
+        if (rateOn) rateWin.hold = 0;
     }
     void Cache98F6c() override {}  // [cache+0x98]: the hero's look-at component, not hosted
     bool WebComp() override { return false; }  // [cache+0x310]: no web attach component on the host hero
@@ -789,7 +792,7 @@ void HostMeleeSynced::Impl::rateWindowStep(float dt) {
         }
         float ActorDt() override { return dt; }
         void SetRate(float rate) override { graph.SetRate(rate, 0); }
-        void Remove() override {  // the component disabled: its vf8 0x3b59d0 drops the sections
+        void Remove() override {  // 0x29ba570: the component leaves the actor (its vf8 0x3b59d0 drops the sections)
             m.rateOn = false;
             m.rateWin.count = 0;
         }
@@ -798,15 +801,13 @@ void HostMeleeSynced::Impl::rateWindowStep(float dt) {
         uint32_t anim, playing;
         std::memcpy(&anim, request, 4);
         if (env.Instance(&playing) && playing == anim) {
-            // A component made or enabled again starts with its vf0 0x3b59a0: no section, the rate 1, hold. INFERRED: that a request after the update
-            // disabled the component runs vf0 again (0x3b5da0 makes one through 0x28a42c0 when its lookup finds none; whether the lookup finds a disabled
-            // one is not read). With it a move without sections leaves the stored rate 1.
+            // A made component starts with its vf0 0x3b59a0: no section, the rate 1, hold.
             if (!rateOn) {
                 rateWin.count = 0;
                 rateWin.rate = 1.0f;
                 rateWin.hold = 1;
             }
-            rateMade = rateOn = true;
+            rateOn = true;
             msm2::anim::RateWindowSet(rateWin, request, env);
             rateWam->rateRequestTaken();
             return;

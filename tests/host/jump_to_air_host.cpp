@@ -1,12 +1,19 @@
 // HeroStateJumpToAirTarget on the host (HostJumpToAirTarget, docs/log/claude-combatfix.md "Round five") through the whole traversal without a
 // game: the hero on a flat floor at the origin facing +z, a ped 1.6 m ahead (ped_world.h), X held (the launcher: the second move of the hold,
-// whose clip has EnableJumpToAirTargetEvent at 0.82 s), A tapped, X tapped up there.
+// whose clip has EnableJumpToAirTargetEvent at 0.8178 s), A tapped, X tapped up there.
 //   jump_to_air_host <high_swings.tst> <anim graph dir> <MSM2 install> <react_hunter.twam> [-v]
 //  - the launcher alone: the ped goes up and comes down, the hero stays on the ground;
 //  - A before the clip's event: nothing (the press is 0.2 s old before the event comes);
 //  - A after it, the ped in its knock up (WAMTarget bit 3): HeroStateJumpToAirTarget for about 0.4 s, up to 1 m short of the ped and level with
 //    it, then the fall; with X taps HeroStateMeleeAir three times with the ped as its target, a hit each (the ped lives: the one-hit rule off);
 //  - the same with the one-hit rule (the plugin's): the launcher kills the ped, the jump goes up to the flying body, X up there has no target;
+//  - the launcher's clock is MSM2's, from sam_solve's records of the hero's clip (KnockUp_Attack be4293d7) in dev/jumptoair-1, F = the move's first frame
+//    5847: 0.0169 s at F, the impact's 0.4000 s at F+23 = 5870 and standing there through F+28 (the hit pause), 0.4166 s at F+29, 0.8195 s at F+53,
+//    HeroStateJumpToAirTarget entered at F+54 = 5901 (A down 5894 .. 5898); the clip steps 0.0163 .. 0.0170 s a frame on both sides of the impact, a rate
+//    of 1 (the same in jumptoair-1 9758 with the jump at 9820 and in hitaudio-1 4426: 0.0158 .. 0.0177 s over 42 frames after the pause). The launcher has
+//    no timed section; the Combo_Ground_1 before it has (0.673 on the host, 0.0109 s a frame in the take's 5836 .. 5846) and its rate must not come back
+//    after the launcher's impact. On the host's 1/60 s frames the clip is 0.8167 s at F+53, under the event's 0.8178 s by 0.0011 s, so the event comes in
+//    F+54 and the state at F+55 (the take's frames are 0.0168 s on average: the event in F+53, the state at F+54);
 //  - the entry's arc from the host's jump config (AirTuning::standMotion for 0xf3c0d0(actor, 3)) on the numbers of dev/jumptoair-1's entry
 //    at frame 5901 (the point after 0x1242c70 and the hero's position in, the driver's acceleration, speed and time out), bit for bit.
 #include "air.h"
@@ -118,11 +125,28 @@ int main(int argc, char** argv) {
         if (r.threw) continue;
         Check(r.moves.size() >= 2 && r.moves[1].frame == 77 && r.hits(7) >= 1 && r.hitFrames.at(7)[0] == 100 && bitOn > 100,
               name + ": the hold's second move is the launcher, its hit at frame 100, the ped's bit 3 after it");
+        // The launcher's clip between its first frame and the event: a step of 1/60 s every frame but the hit pause's five, where it stands at the impact.
+        {
+            int paused = 0, off = 0;
+            float before = 0, after = 0;
+            for (int i = 78; i <= 130 && i < int(r.frame.size()); ++i) {
+                const PadRun::Frame &a = r.frame[size_t(i - 1)], &b = r.frame[size_t(i)];
+                const float step = b.clipTime - a.clipTime;
+                if (a.clip != 0xbe4293d7 || b.clip != 0xbe4293d7) ++off;
+                else if (i > 100 && i <= 105) paused += step == 0.0f && b.clipRate == 1.0f;
+                else if (std::fabs(step - 1.0f / 60) > 1e-5f || b.clipRate != 1.0f) ++off;
+                (i <= 100 ? before : after) = step;
+            }
+            const float hit = r.frame.size() > 130 ? r.frame[100].clipTime : 0, last = r.frame.size() > 130 ? r.frame[130].clipTime : 0;
+            std::printf("        the launcher's clip: %.4f s at the hit's frame 100, %d frames standing, %.4f s at frame 130 (the take: 0.4000, 5, 0.8195 at F+53)\n", hit, paused, last);
+            Check(off == 0 && paused == 5 && std::fabs(hit - 0.4f) < 1e-5f && std::fabs(last - 49.0f / 60) < 1e-4f && before > 0 && after > 0,
+                  name + ": the launcher's clip runs at a rate of 1 on both sides of its impact (0.4 s, 23 frames in; 5 frames of pause; 0.8167 s 53 frames in)");
+        }
         if (c.jumpAt < 120) {
             Check(jta < 0 && r.states == std::vector<std::string>{"idle", "melee_synced", "idle"}, name + ": the hero stays in the launcher, then idle");
             continue;
         }
-        Check(jta >= 126 && jta <= 136, name + ": HeroStateJumpToAirTarget is entered out of the launcher after its event (0.82 s into the move)");
+        Check(jta == 77 + 55, name + ": HeroStateJumpToAirTarget is entered the frame after the launcher clip's event (0.8178 s), 55 frames after the move's first");
         if (jta < 0) continue;
         int end = jta;
         while (end < int(r.frame.size()) && r.frame[size_t(end)].state == "jump_to_air_target") ++end;
