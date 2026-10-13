@@ -136,6 +136,8 @@ int main(int argc, char** argv) {
             ped.push_back({p.m.r[3].x, p.m.r[3].y, p.m.r[3].z});
             bits.push_back(p.botFlags);
         };
+        std::vector<int> comm;  // the bot's communicator state after each frame (-1: none)
+        s.bots = [&](int, const HostEnemies& e) { comm.push_back(e.knockUpCommState(7)); };
         const PadRun r = RunPad(argv, w, s);
         const std::string name = c.what;
         Show(c.what, r);
@@ -183,6 +185,9 @@ int main(int argc, char** argv) {
             Check(jta < 0 && r.states == std::vector<std::string>{"idle", "melee_synced", "idle"}, name + ": the hero stays in the launcher, then idle");
             // No hero on his way: the communicator stays 0 and the rise is the plan's own (the take's bot would have topped at about row 28).
             std::printf("        frame 157: the ped at %.3f m (the take's bot, held up for the hero: %.3f m)\n", ped[157].y, kTakeBot[47]);
+            bool none = true;
+            for (int i = 110; i < bitOff - 1; ++i) none = none && comm[size_t(i)] == 0;
+            Check(none, name + ": the bot's communicator stays at state 0 through the knock up");
             Check(top >= 136 && top <= 141 && std::fabs(ped[size_t(top)].y - 3.0f) < 0.005f && ped[157].y < kTakeBot[47] - 0.2f && bitOff > 0 && bitOff < 170,
                   name + ": without the jump the ped tops at 3.0 m about 0.5 s after the entry and has come down 0.2 m or more, soon out of its knock up, when the hero would have arrived");
             continue;
@@ -212,6 +217,12 @@ int main(int argc, char** argv) {
         std::printf("\n");
         Check(jta == 132 && up && worst(22, 50) < 0.03f && std::fabs(ped[size_t(end)].y - 3.0f) < 0.005f && top >= end - 1,
               name + ": while the hero jumps the ped keeps rising, slower, to its top of 3.0 m when he arrives, as the take's bot (within 0.03 m a frame)");
+        // The communicator's state: 2 from the jump's first message to its last; then 4 (the jump's exit lets go: the fall is no air melee).
+        bool coming = comm[size_t(jta - 1)] == 0;
+        for (int i = jta; i < end; ++i) coming = coming && comm[size_t(i)] == 2;
+        std::printf("        the communicator's state: %d before the jump, %d in its last frame, %d after its exit, %d a frame later\n", comm[size_t(jta - 1)], comm[size_t(end - 1)],
+                    comm[size_t(end)], comm[size_t(end + 1)]);
+        Check(coming && comm[size_t(end)] == 4, name + ": the communicator is at 2 (0x848f50) in every frame of the jump and at 4 (0x848ef0) after its exit into the fall");
         if (verbose)
             for (int i = 109; i < 250; ++i)
                 std::printf("          %d ped %.3f (take %.3f) hero %.3f (take %.3f) bits %x %s\n", i, ped[size_t(i)].y, i >= 110 && i - 110 < kTakeRows ? kTakeBot[i - 110] : 0.0f,
@@ -227,6 +238,19 @@ int main(int argc, char** argv) {
             continue;
         }
         Check(air == 3 && withTarget == 3, name + ": three HeroStateMeleeAir moves, each with the ped as its target");
+        {
+            // HeroStateMeleeAir's processor OnEnter: 0x848f20 (3); its exit: 0x848ef0 (4), where the bot is in a knock up to take it.
+            std::vector<int> enters;
+            for (const PadRun::Move& m : r.moves)
+                if (m.state == "melee_air" || m.state == "fall") enters.push_back(m.frame);
+            int last = enters.back();
+            while (last < int(r.frame.size()) && r.frame[size_t(last)].state == "melee_air") ++last;
+            std::printf("        the communicator's state after the air moves' entries (frames %d, %d, %d): %d, %d, %d; after the last one's exit (frame %d): %d (bits %x)\n", enters[0],
+                        enters[1], enters[2], comm[size_t(enters[0])], comm[size_t(enters[1])], comm[size_t(enters[2])], last, comm[size_t(last)], bits[size_t(last)]);
+            Check(comm[size_t(enters[0])] == 3 && comm[size_t(enters[1])] == 3 && comm[size_t(enters[2])] == 3,
+                  name + ": the communicator is at 3 (0x848f20) after each air move's entry");
+            Check(comm[size_t(last)] == 4, name + ": and at 4 (0x848ef0) after the last air move's exit");
+        }
         Check(r.hits(7) == 4, name + ": the ped is hit once by each");
         if (r.hits(7) == 4) std::printf("        the air hits in frames %d, %d, %d\n", r.hitFrames.at(7)[1], r.hitFrames.at(7)[2], r.hitFrames.at(7)[3]);
         // The air moves' clocks (the hero's AnimRateWindowController through HeroStateMeleeAir): the clip's time k frames after the move's first.

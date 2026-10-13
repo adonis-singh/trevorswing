@@ -125,6 +125,8 @@ public:
     // The knock up's communicator (the hero's jump to a launched bot holds it up for him): the ported setters on the bot's image.
     void knockUpHero(int ped, KnockUpCall call, float time) override;
     bool knockUpPoint(int ped, uint8_t* active, Vec3* point) const override;
+    // The state (+0x4c) of the ped's bot's communicator: 0 none yet, 2 the hero on his way, 3 there, 4 let go; -1: no component (a test's view).
+    int knockUpCommState(int ped) const;
     // A pause only this ped has (docs/re/hit-pause.md: the target's second pause in dev/hitpause-1 is a bot state's own Apply, BotStateWallFlop 0x894ab0, not hosted):
     // counted down from the next frame() on (call it before the frame whose advance the pause should hold); its clips and motion hold while it runs.
     void pause(int ped, float duration);

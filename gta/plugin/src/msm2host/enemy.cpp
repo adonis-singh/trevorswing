@@ -1704,6 +1704,12 @@ bool HostEnemies::knockUpPoint(int ped, uint8_t* active, Vec3* point) const {
     return true;
 }
 
+int HostEnemies::knockUpCommState(int ped) const {
+    const auto it = bots_.find(ped);
+    const uint8_t* comm = it == bots_.end() ? nullptr : KnockUpComm(*it->second, false);
+    return comm ? int(comm[0x4c]) : -1;
+}
+
 void HostEnemies::pause(int ped, float duration) {
     const auto it = bots_.find(ped);
     if (it != bots_.end() && duration > it->second->queuedShare) it->second->queuedShare = duration;
