@@ -73,18 +73,22 @@ FILE* g_csv = nullptr;
 FILE* g_bones = nullptr;
 FILE* g_world = nullptr;
 FILE* g_webs = nullptr;
+FILE* g_pedBones = nullptr;  // <name>_pedbones.csv: the bone tags of kPedBones for the ped the bot host drives (the first of enemyRow), world x y z
 int g_boneCount = 0;
+// SKEL_Pelvis, SKEL_Spine3 (the chest), SKEL_Head, and the right and left upper arm, forearm and hand: GTA's bone tags.
+constexpr int kPedBones[] = {11816, 24818, 31086, 40269, 28252, 57005, 45509, 61163, 18905};
+constexpr const char* kPedBoneNames[] = {"pelvis", "chest", "head", "r_upper", "r_fore", "r_hand", "l_upper", "l_fore", "l_hand"};
 constexpr float kWorldRadius = 80.0f;
 
 void flushLog() {
-    for (FILE* f : {g_csv, g_bones, g_world, g_webs})
+    for (FILE* f : {g_csv, g_bones, g_world, g_webs, g_pedBones})
         if (f) fflush(f);
 }
 
 void closeLog() {
-    for (FILE* f : {g_csv, g_bones, g_world, g_webs})
+    for (FILE* f : {g_csv, g_bones, g_world, g_webs, g_pedBones})
         if (f) fclose(f);
-    g_csv = g_bones = g_world = g_webs = nullptr;
+    g_csv = g_bones = g_world = g_webs = g_pedBones = nullptr;
     msm2host::answers::close();
 }
 
@@ -431,6 +435,19 @@ void logTick() {
         fprintf(g_bones, ",%.4f,%.4f,%.4f,%.3f,%.3f,%.3f", bp.x, bp.y, bp.z, br.x, br.y, br.z);
     }
     fprintf(g_bones, "\n");
+
+    if (g_pedBones) {
+        // The first ped of the bot host's row ("<ped>:<phase>:..."): its chest and arm bones, to see the pose the host puts on it.
+        const std::string row = g_host.enemyRow();
+        if (const int bot = row[0] == '-' ? 0 : std::atoi(row.c_str()); bot > 0) {
+            fprintf(g_pedBones, "%d,%d", frame, bot);
+            for (int tag : kPedBones) {
+                const V3 bp = v3(PED::GET_PED_BONE_COORDS(bot, tag, 0.0f, 0.0f, 0.0f));
+                fprintf(g_pedBones, ",%.4f,%.4f,%.4f", bp.x, bp.y, bp.z);
+            }
+            fprintf(g_pedBones, "\n");
+        }
+    }
 
     if (g_host.websDrawn())
         for (const msm2host::WebLineBuilt& w : g_host.webs().lines())
@@ -795,6 +812,10 @@ void handle(long id, const std::vector<std::string>& a) {
             g_bones = open("_bones");
             g_world = open("_world");
             g_webs = open("_webs");
+            g_pedBones = open("_pedbones");
+            fprintf(g_pedBones, "frame,ped");
+            for (const char* n : kPedBoneNames) fprintf(g_pedBones, ",%s_x,%s_y,%s_z", n, n, n);
+            fprintf(g_pedBones, "\n");
             msm2host::answers::open(g_dir + "\\" + a[1] + "_answers.bin");
             // Host::tick retains the actual pad read and its dt even while GTA owns locomotion.
             fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov,clock_h,clock_m,clock_s,weather_from,weather_to,weather_mix,drift_x,drift_y,drift_z,host_fall,anchor_x,anchor_y,anchor_z,lt,perch_lock,perch_lock_ready,perch_found,perch_count,graph_class,graph_swing_angle,graph_lean,graph_twist,graph_flop,graph_swing_time,graph_direction_pitch,hcam_x,hcam_y,hcam_z,hcam_rx,hcam_rz,host_dt,interior,room,collided,hit_material,hit_nx,hit_ny,hit_nz,input_dt,pad_rx,pad_ry,camera_written,host_cam_x,host_cam_y,host_cam_z,host_cam_rx,host_cam_ry,host_cam_rz,host_cam_fov,anim_release,sq_build,sq_free,sq_us,sq_swaps,wings,wings_drawable,health,weapon,phone,settled,last_exit,aiming,control,tm801,tm802,combat,melee_move,melee_targets,melee_state,pick_calls,pick_type,pick_kind,pick_halo,pick_handle,wam_peds,weapon_current,weapon_object,weapon_switching,wheel,wheel_pick,anim_task_blend,graph_blend,audio_posts,rumble_left,rumble_right,enemy,combat_camera,fire_anim\n");
