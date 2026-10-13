@@ -231,3 +231,98 @@ Cherry-picked on main c649be879 in data/worktrees/claude-phase1 with claude-hitf
   the sixteen, so that case itself was not seen live after the fix: sixteen right runs at an earlier rate of about one wrong in three.
 - Open from the report: the launcher's missing pain voice on a lifted ped (handed to claude-yankport round twenty-two with the lifted
   bot's reaction), the 1 to 3 frame offset, the ender's extra pain voice, the body-impact sound, RTPC values.
+
+## Knock-out sound and rumble, round three (2026-10-13)
+
+**Asked**: (1) the 1 to 3 frames between the hero clip's sounds and the impact, on one frame axis for the same clip on both sides, fixed where it is wrong;
+(2) the ender's extra pain voice; (3) the victim's body-impact sound; (4) RTPCs at a hit; (5) a finisher's reference. Done: 1 as far as below (one of its
+two causes fixed, the other located in the take and not found in the exe); 4 listed, not compared per move; 2, 3, 5 and the air hits not started.
+
+### 1. One clip on one frame axis [take, install, host]
+
+The clip is `aggro_melee_intro_fwd_spinleftkick_spiderman` (Combo_Ground_1's clip key c22835bc, the host's `combo_ground_1_v32faf816`; 2.1 s) [install]:
+Play_Hero_Melee_Whoosh_Kick_Heavy 0.1304 s, SyncedAnimImpactEvent 0.3021 s (HitPauseDuration 0.06), HERO_NV_ATTACK_MASTER 0.3036 s (1.5 ms after the
+impact), SyncedAnimReleaseEvent 0.3354 s. MSM2's side is dev/hitaudio-1's hit of frame 4154 (the manager's participant record: impact time 0.3021, the
+same clip or one of its three siblings with the same events); the host's is a2-kill1-20261013-061510 (combat.csv; its anim_time is the GTA task's and
+shows the graph's time one row late, which the posts' rows confirm).
+
+| | MSM2, frame from the impact (clip time after the frame's solve) | host on main, row from the impact (graph time after the row's advance) |
+|---|---|---|
+| whoosh 0.1304 | -11 (0.1250 -> 0.1365) | -12 (0.1167 -> 0.1334) |
+| the frame before | -1: 0.2765, no post | -1: 0.3001 -> 0.3167: **crosses the impact (0.3021) and the voice (0.3036): HERO_NV_ATTACK_MASTER posted** |
+| the impact's frame | 0: 0.2765 -> **0.302078, the impact time to the bit**; after the solve and the hero's update: the Conduit's damage sounds, hp_apply 0.06 (hero, 0xaf64e0), imp_vib, imp_sounds, hp_apply (the guest's share), HAP / CHR kick | 0: the fire sees 0.3167, the kill's set posted; then the row's advance steps again to 0.3335 (the pause is staged) |
+| the pause | +1 .. +3 held at 0.302078 (ticks 0.0435, 0.0266, 0.0095) | +1 .. +3 held at 0.3335 |
+| after | +4: the tick ends the pause, 0.3021 -> 0.3302: **HERO_NV_ATTACK_MASTER** | +4: 0.3501 |
+
+Where they part, two things:
+1. **The fire's frame [take, host; fixed]**. MSM2's frame is: HitPause ticks, the graph's advance and the manager's solve, the hero's update, the impact batch
+   (0xaf4b70: the fire 0xaf8cb0 and the target's answer). The fire of frame N reads the clip time of frame N's own advance: the solve of 4154 shows the
+   impact time and the solve of 4153 is 0.026 s short of it, more than the fire's lead (at most 0.01 s). On the host `HostWam::update` ran the batch at
+   the frame's start, before `Ported::animAdvance`: the fire saw the previous row's advance, so a synced impact was confirmed one row after the advance that
+   reached it, and that row's own advance then stepped once more before the staged pause held the clip. A target that is no synced guest was right
+   already (MSM2 answers those before the next frame's solve: dev/hitpause-1 3571, and dev/hitaudio-1's "apply before the solve" rows).
+2. **The clip stands at exactly the impact time [take; not found in the exe, not hosted]**. In dev/hitaudio-1 the hero's clip time equals the participant's
+   impact time on the fire's frame in 13 of the 14 hero pauses applied after the frame's solve (Combo_Ground_1 x3, _2, _3, KnockUp_Attack x2, Combo_Wall_1 x2,
+   Combo_Wall_2, Combo_Railing_1 x2, an ender: 12 to the bit, 4665 within 5e-5; the fourteenth, Combo_Wall_3's 6758, is the move's second apply and is 0.0034
+   past it), the step of that frame cut short (KnockUp_Attack at rate 1: 0.0171 then 0.0137). The commit 17a7595c8 says "9 of 9": miscounted. A whiff
+   (dev/camera-6 3801: no guest) and the targets that are no guest step over it. So every clip event later than the impact, even by 1.5 ms, comes after
+   the pause in MSM2; on the host the advance oversteps by up to one step and posts them with the impact. What cuts the step is **not found**: read and
+   ruled out [read]: the manager's ClampGuestTime 0x36a2140 (moves the guest to the host; its other caller 0x36a2220 is BotStatePlaySyncedAnimHost's vf33
+   0x858560, a bot-hosted move), every hero-state caller of the layer time setter 0x28ce660 (the start times of vf25 / vf26), the melee state's rate
+   (RateScaleToMatchIncomingSpeed clamps to 0.66 .. 3 and cannot land on a time), the graph's synced flag (bit 9: RefreshBindings; the instances' bit 29 has
+   no reader I could find by pattern). `re/specs/enemyreact/clip_clock.spec` records what settles it (section 3).
+   Also seen, not followed: MSM2's hero clip runs at RateScale's rate through the move (0.68 at the start of the approach, 1.5 to 2.4 into the impact, 1.2
+   to 1.8 after it; hitaudio-1 4136 .. 4162), the host's session at 1.0 from the first frame to the last. That is the melee state's vf28 on the host
+   (`TargetHold`), not looked at; it moves the whoosh's distance from the impact by a frame or two either way.
+
+### 2. Fixed: the impact batch after the advance [run]
+
+- `HostWam::impactBatch()` (wam.cpp / wam.h): the AnimImpactEventManager batch and the just-frame tick, called by `Ported::step` once a frame after
+  `animAdvance()` (ported.cpp, 3 lines); `HostWam::update` keeps the pause's tick, the tracker's update, the user's updates and the picker. A synced
+  guest answers in the batch (its pause staged for the next frame's tick, as before); any other target's answer (effects, sounds, pause) is kept for the
+  next frame's update, where the batch used to stand, so its timing is what it was.
+- tests/host/hit_pause_host.cpp, rewritten on the frame's order (the rig runs update, the advance, the batch; `Rig::advance`): a synced impact fires in the
+  frame whose advance reached the impact time; the next 4 advances are held; the clip stands at the time the fire saw; a target that is no guest: fires
+  in the same frame, the next 4 advances held, the same clip time, its share. 10 checks. **With main's order (the batch back in update) four fail** (fired
+  a frame late, stands one step late): run. Host mutants, each caught: every target answers at once (2 checks fail), the late answer dropped (3).
+- tests/host/just_frame_host.cpp: its ped is now the move's synced guest (as the takes' Combo_Ground_1 targets are); a target that is no guest has its
+  timed impact on the answer's frame, not the frame after, since the answer is a frame after the fire.
+- Run: hit_pause_host, hit_audio_host, hit_effects_host, just_frame_host, finisher_press_host, takedown_press_host, melee_range_host, melee_manager_host,
+  impact_sound_host, enemy_host: 10 of 10 by exact name. wam.cpp and ported.cpp compile with the Windows toolchain. No function ported: no oracle.
+- **Not run in a game, and no offline rig runs `Ported`**: the three lines in ported.cpp are covered by the compile only. What to expect live for the kick
+  (combat.csv audio_posts): the whoosh b3ebd661 11 rows before the impact's set (was 12), the effort voice 6b07027c on the impact's row (was one row
+  before; MSM2 has it 4 rows after, which needs cause 2), the hold starting the row after the impact at the impact row's time. To check live because
+  nothing offline shows it: the ped's reaction and its share of the pause were timed against the old order (HostEnemies runs one frame ahead of the
+  hero's pause, docs/re/hit-pause.md section 5); the hero's pause now starts one row earlier against the ped's.
+
+### 3. The take that finds cause 2
+
+`re/specs/enemyreact/clip_clock.spec` (4 hooks; merges with hit_audio, hit_effects, hit_pause, finisher_feel, health and fight.spec: 197 hooks,
+msm2.merge_specs ran; **not loaded in a game**): `ai_clip` (anim_impact.spec's hook, line for line: the clip instance the fire reads each frame, with the
+last advance's step +0x3e8, phase, duration, rate and flags) and the graph's rate and time setters 0x28ce590 / 0x28ce660 / 0x28ce770 with their return
+addresses. Plan: `fight:12,x@0.4*4,wait:3,x@0.4*4,wait:3,x@0.4*4,wait:3,x@0.4*4,wait:3`. A step word above the time's change on the impact's frame says the
+advance was cut (then the reader is in the graph's clock); an equal one says a rate or a time was set, and the setters' callers name who.
+The existing takes with ai_clip (dev/animimpact-1 .. 4) are finishers without a hit pause: the only short steps in them are the clips' ends.
+
+### 4. RTPCs and states at an impact [take]
+
+dev/hitaudio-1 .. 3, 44 impacts with sounds (imp_sounds): the only setter tied to the impact is the global `Hero_Combo_Depth` on the impact's frame: 1 (19
+impacts), 2 (8), 3 (5), 0 (4); 8 impacts set none (not the component's first sound). No state (ak_set_state) changes at an impact. Changing around it but
+set every frame anyway: Breath_Intensity, Hero_Momentum (the hero's object), Hero_Flow, SpiderSenseGlobalFocus / InstigatorFocus. **Not compared with the
+host per move** (the host sets Hero_Combo_Depth from the move's def +0x1dc on the component's first sound; the values per clip class are not tabulated).
+
+### 5. Not done
+
+- Cause 2 of item 1 (the clip at exactly the impact time): needs the take of section 3, then the function's port with its oracle.
+- The hero clip's rate on the host (1.0 where MSM2 has RateScale's): seen, not looked at.
+- Items 2, 3 and 5 (the ender's extra pain voice, the body-impact sound, a second finisher): not started. With cause 1 fixed the ender's row should be read
+  again before anything is concluded from it.
+- The air hits' reference: no take has an air combo hit with the audio hooks (dev/jumptoair-2 has none, dev/jumptoair-3 a lifted enemy at 5694 and no air
+  hit; dev/jumptoair-1 has the hits and no audio hooks). The lifted victim's sounds in dev/jumptoair-3 are not read.
+- Nothing of this round ran in a game.
+
+**Shared files touched**: wam.cpp (update split, impactBatch, answer, requestSent's branch, reset: about 25 lines), wam.h (two declarations, one member),
+ported.cpp (3 lines: the call after animAdvance and its once-a-frame flag), tests/host/wam_press_rig.h (the frame's order, `advance`),
+tests/host/hit_pause_host.cpp, tests/host/just_frame_host.cpp (one line).
+**Mistakes of mine on the way**: I took the participant record's time for a clamp in the manager and read the manager's port for it before the whiff showed
+it needs a guest; the first version of the new test counted the crossing by the impact time itself, not by the fire's lead of a tenth of a step.
