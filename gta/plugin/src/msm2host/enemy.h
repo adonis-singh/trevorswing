@@ -131,7 +131,7 @@ private:
     // host's bot and hero state; impact: the DamageImpact run's, 0x4c58c0's last argument).
     void context(msm2::bot::ReactContext& c, const Bot& b, const EnemyHero& hero, bool impact) const;
     // A follow-up reaction node (the react graph's BotReactFullBodyNodeBaseDef pick) starts on b.
-    void startReaction(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero);
+    void startReaction(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero, bool continues = false);
     void startClipReaction(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero);
     // The generic death 0x4bc180 of a bot a hit killed and its synced reaction's start kept out (docs/re/enemy-react.md "A hit that kills"); height: the bot's
     // height off the ground.

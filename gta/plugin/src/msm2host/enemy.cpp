@@ -158,6 +158,7 @@ struct HostEnemies::Bot {
     float clipT = 0.0f;
     bool endRagdoll = false;
     bool pinned = false;  // stuck to a wall: the clips play in place and the reaction does not end
+    bool flung = false;   // a fly back that continues the synced clip: the clip's root motion is the flight (startReaction)
     Vec3 pinTo{};         // where the wall state puts the body, and whether its warp is still on the way there
     bool pinning = false;
     std::unique_ptr<GraphActor> actor;  // Managed / driven: the bot as the manager's participant
@@ -320,7 +321,8 @@ void HostEnemies::context(msm2::bot::ReactContext& c, const Bot& b, const EnemyH
     c.b[C::kFlags8d4] = uint8_t(3u | (impact ? 4u : 0u));
 }
 
-void HostEnemies::startReaction(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero) {
+// continues: the reaction follows the bot's synced reaction, whose clip is still playing (the synced node's OnRelease).
+void HostEnemies::startReaction(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero, bool continues) {
     ++picks_[node.cls];
     const ag::Data& d = *anim_.data;
     const uint8_t* def = node.def;
@@ -349,21 +351,27 @@ void HostEnemies::startReaction(Bot& b, const msm2::wam::GraphNode& node, const 
         b.phase = Bot::Phase::KnockUp;
     } else if (node.cls == msm2::wam::Crc32Name("BotReactFlyBackNodeDef") ||
                node.cls == msm2::wam::Crc32Name("BotReactFlyBackOverRailingNodeDef")) {
-        // A final blow: GTA's ragdoll flies the ped, launched as the node's ModifyDirectionData says (flyBackVelocity, as a throw's fly back: away from the
-        // hero); for a node with another kind of data, with the playing guest clip's motion over its next 0.1 s (the fly back's flight driver,
-        // FlightDriverAlreadyPlaying) on the guest anchor.
+        // A final blow. BotReactFlyBackNodeDef's executor 0x4b30c0 builds BotStateFlung's launch from the node's ModifyDirectionData by its type (0x4b35e3: speed based,
+        // distance based, speed from pitch, impact biased). STAND-IN for a node with speed based data: GTA's ragdoll flies the ped, launched as the data says
+        // (flyBackVelocity, as a throw's fly back: away from the hero).
+        // A node WITHOUT the data (17 of the hunter's 42, the combo enders' among them): the executor leaves the launch velocity zero, with gravity 9.8 and drag -0.5,
+        // and for a fly back that continues the bot's synced reaction (0x4b1b70) it names no flight driver: the synced clip plays on and carries the bot. Here: the
+        // clip plays to its end with its root motion on the bot's own basis (the HitReact phase), then GTA's ragdoll takes the ped with the motion it has (STAND-IN
+        // for BotStateFlung 0x8341b0, not ported: its gravity, wall flop and landing). Without a playing synced clip: GTA's ragdoll where it is.
         Vec3 away = Pos(b.world) - Pos(hero.world);
         const float l = std::sqrt(away.x * away.x + away.z * away.z);
         away = l > 1e-4f ? Vec3{away.x / l, 0.0f, away.z / l} : Vec3{b.world.r[2].x, 0.0f, b.world.r[2].z};
         const ag::Instance* in = b.graph.current();
-        const float t0 = in ? in->Time() : 0.0f, t1 = in ? std::fmin(t0 + 0.1f, in->duration) : 0.0f;
-        if (flyBackVelocity(node, away, &b.vel)) {
-        } else if (t1 > t0) {
-            const Vec3 p0 = Pos(Upright(msm2::Mul(msm2::InverseRigid(b.graph.sync(*in, t0)), b.anchor)));
-            const Vec3 p1 = Pos(Upright(msm2::Mul(msm2::InverseRigid(b.graph.sync(*in, t1)), b.anchor)));
-            b.vel = (p1 - p0) * (1.0f / (t1 - t0));
-        }
         b.phase = Bot::Phase::Ragdoll;
+        if (!flyBackVelocity(node, away, &b.vel) && !DefGet<const uint8_t*>(def, 0xd0) && continues && in && in->phase < 1.0f) {
+            b.clips = {{b.guestClass, -1.0f}};
+            b.clipIdx = 0;
+            b.clipT = 0.0f;
+            b.endRagdoll = true;
+            b.pinned = false;
+            b.flung = true;
+            b.phase = Bot::Phase::HitReact;
+        }
     } else {
         startClipReaction(b, node, hero);
     }
@@ -432,6 +440,7 @@ void HostEnemies::startClipReaction(Bot& b, const msm2::wam::GraphNode& node, co
         b.clips.push_back({ClassHash(d, "Stunned"), hold});
     }
     b.endRagdoll = k->ragdoll;
+    b.flung = false;
     if (node.cls == C("BotReactAirKnockDownNodeDef")) {
         // The slam: the node's VerticalSpeed down, its HorizontalMomentumFactor of the bot's motion.
         const float vy = DefGet<float>(def, 0xc4), hk = DefGet<float>(def, 0xe4);
@@ -1150,7 +1159,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                     b.fight = true;
                     b.phase = Bot::Phase::Done;
                 } else if (after.attack) {
-                    startReaction(b, *after.attack, hero);
+                    startReaction(b, *after.attack, hero, atRelease);
                 } else if (b.airborne) {
                     b.phase = Bot::Phase::Ragdoll;  // an air reaction without a follow-up: the fall is GTA's
                 } else {
@@ -1177,6 +1186,14 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                                    t.x * b.world.r[0].z + t.y * b.world.r[1].z + t.z * b.world.r[2].z};
                     }
                     for (int i = 0; i < 3; ++i) b.world.r[i] = {rows[i].x, rows[i].y, rows[i].z, 0.0f};
+                    // A flung bot that meets the world (OURS: a ray along the frame's travel at the pelvis' height; MSM2's BotStateFlung has its wall flop): GTA's
+                    // ragdoll takes it there with the motion it has.
+                    RayHit wall{};
+                    const Vec3 from = Pos(b.world) + Vec3{0.0f, kStandingPelvis, 0.0f}, to = p + Vec3{0.0f, kStandingPelvis, 0.0f};
+                    if (b.flung && (to.x != from.x || to.z != from.z) && w.ray(from, to, wall)) {
+                        b.phase = Bot::Phase::Ragdoll;
+                        break;
+                    }
                     SetPos(b.world, p);
                 } else if (b.pinning) {
                     constexpr float kWarpSpeed = 17.0f;  // BotStateWallStuck's warp speed floor (+0x1d4)

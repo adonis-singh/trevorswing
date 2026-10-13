@@ -94,7 +94,8 @@ struct FloorWorld final : World {
         out.clear();
         if (hasPed && !dead && !released) out.push_back({kPed, {pedM.r[3].x, pedM.r[3].y, pedM.r[3].z}, false, false});
     }
-    void hitPed(const PedHit&) override { ++hits, doomed = oneHit && hits >= lives; }
+    std::vector<int> hitFrames;  // the frame of each hit
+    void hitPed(const PedHit&) override { ++hits, doomed = oneHit && hits >= lives, hitFrames.push_back(frame); }
     bool pedDoomed(int) override { return doomed; }
     void webImpact(int, const Vec3&) override {}
     void webbed(int, const Vec3&, float) override {}
@@ -195,6 +196,7 @@ struct Result {
     int heldAfter = 0;        // held ropes in the last frame
     int throwRopeFrames = 0, throwMaxRopes = 0, throwFirstRope = -1, throwLastRope = -1;  // the same for synced_throw (the kick throw's own web line manager)
     Vec3 lastPos{};
+    std::vector<Vec3> heroPath, pedPath;  // the hero's and the ped's place after each frame
     std::vector<int> heldFrames;  // the frames of melee_synced on which the hero's position did not change
     int looseOnPed = 99;  // the fewest released ropes whose far end is on the thrown ped, over frames 2 .. 40 after its release in synced_throw
     // The camera (Output::camera) against the hero through web_line_fire and synced_throw: the nearest and farthest it is, its largest step in a frame.
@@ -251,6 +253,7 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
         // The hero's hit pause (docs/re/hit-pause.md): frames of melee_synced on which he does not move at all.
         if (last == "melee_synced" && out.pos.x == r.lastPos.x && out.pos.y == r.lastPos.y && out.pos.z == r.lastPos.z) r.heldFrames.push_back(f);
         r.lastPos = out.pos;
+        r.heroPath.push_back(out.pos), r.pedPath.push_back({world.pedM.r[3].x, world.pedM.r[3].y, world.pedM.r[3].z});
         {
             const Vec3 c{out.camera.r[3].x, out.camera.r[3].y, out.camera.r[3].z};
             if (std::strcmp(out.state, "web_line_fire") == 0 || std::strcmp(out.state, "synced_throw") == 0) {
@@ -469,8 +472,29 @@ int main(int argc, char** argv) {
         Check(!r.threw && w.hits == 4, "X x4: four hits, the ground combo to its ender");
         Check(!w.clips.empty() && w.clips.back().rfind("react_combo_ender_ground", 0) == 0, "X x4: the killed ped plays the ender's synced reaction (it has a follow-up)");
         Check(w.released && w.ragdoll, "X x4: the fly back takes the ped as a ragdoll");
-        // NOT checked: the launch. The ender's fly back node has no ModifyDirectionData, so the host launches with the guest clip's motion over 0.1 s on its
-        // anchor, which gives 52 m/s here, partly toward the hero (docs/log/claude-yankport.md round fifteen: open).
+        // The ender's fly back node has no ModifyDirectionData: MSM2's executor (0x4b30c0) gives BotStateFlung no launch velocity and no flight driver, the synced
+        // clip plays on and carries the bot. The host: the clip to its end with its root motion, then the ragdoll with the motion the ped has.
+        if (w.hitFrames.size() == 4 && w.released) {
+            const int hit = w.hitFrames[3];
+            const Vec3 h = r.heroPath[size_t(hit)], p0 = r.pedPath[size_t(hit)], p1 = w.releasedAt;
+            Vec3 away{p0.x - h.x, 0.0f, p0.z - h.z};
+            const float al = std::sqrt(away.x * away.x + away.z * away.z);
+            away = {away.x / al, 0.0f, away.z / al};
+            const float travel = (p1.x - p0.x) * away.x + (p1.z - p0.z) * away.z, side = std::fabs((p1.x - p0.x) * away.z - (p1.z - p0.z) * away.x);
+            float top = 0.0f, nearest = 1e9f;
+            for (int f = hit; f <= w.releasedFrame; ++f) {
+                const Vec3 q = r.pedPath[size_t(f)], g = r.heroPath[size_t(f)];
+                top = std::fmax(top, q.y);
+                nearest = std::fmin(nearest, std::sqrt((q.x - g.x) * (q.x - g.x) + (q.z - g.z) * (q.z - g.z)));
+            }
+            const float out = w.releaseVelocity.x * away.x + w.releaseVelocity.z * away.z;
+            std::printf("        the ender: hit in frame %d, the ragdoll in frame %d (%d frames of the clip's own motion): %.2f m away from the hero, %.2f m aside, top %.2f m, never nearer than %.2f m; "
+                        "the hand-over at %.2f m/s outward, %.2f m/s up\n",
+                        hit, w.releasedFrame, w.releasedFrame - hit, travel, side, top, nearest, out, w.releaseVelocity.y);
+            Check(w.releasedFrame - hit > 20, "X x4: the ender's reaction clip plays on after the hero's release (no launch velocity, no flight driver)");
+            Check(travel > 1.0f && side < travel, "X x4: the clip carries the ped away from the hero");
+            Check(speed < 15.0f && out > -1.0f, "X x4: the ragdoll takes the ped with the clip's motion, not toward the hero");
+        }
     }
     {  // 2b. Y held at an armed ped (with or without RB): the whip, with its yank phase.
         FloorWorld w;
