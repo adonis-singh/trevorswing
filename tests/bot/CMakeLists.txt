@@ -52,3 +52,9 @@ endforeach()
 # Oracle test of BotStateHitReactGame (port/bot/hit_react.cpp): OnEnter 0x843cf0, vf28 0x843fe0, the markers 0x32e9220, vf31 0x843960, Update 0x3300690, vf12 0x8441b0, vf7 0x843c20.
 difftest(bot_hitreact_oracle hitreact_oracle.cpp)
 target_link_libraries(bot_hitreact_oracle PRIVATE swingoracle)
+# Replay of BotStateHitReactGame's OnEnter and Update on the takes that hold re_hitreactgame / ru_hitreactgame (fight.spec).
+add_executable(bot_hitreact_replay hitreact_replay.cpp)
+target_link_libraries(bot_hitreact_replay PRIVATE msm2port tsrec)
+foreach(take enemyreact-2 enemyreact-3 enemyreact-5 enemyreact-6 enemyreact-7 enemyreact-8)
+  add_test(NAME bot_hitreact_replay_${take} COMMAND bot_hitreact_replay ${TS_RECORDINGS_DIR}/dev/${take})
+endforeach()
