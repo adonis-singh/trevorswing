@@ -1479,13 +1479,16 @@ private:
             if (combatCam_->active()) combatCam_->reset();  // switched off in a fight: the follow camera at once
             return {};
         }
-        struct Inputs final : CombatMoverInputs, msm2::combatcam::RuleFacts {
+        struct Inputs final : CombatMoverInputs {
             Ported* o;
             float yaw, pitch;
-            uint32_t base = 0;
             void Sources(std::vector<Source>& out) override {
-                const Vec3 hero = o->pos_;
-                for (const WorldEnemy& e : o->enemies_) out.push_back({e.entity, e.pos});
+                const Vec3 hero = o->pos_, chest = hero + kUp * 1.0f;
+                for (const WorldEnemy& e : o->enemies_) {
+                    RayHit hit;
+                    const bool blocked = o->world_->ray(chest, e.pos + kUp * 1.0f, hit) && hit.entity != e.entity;
+                    out.push_back({e.entity, e.pos, e.rider, !blocked});
+                }
                 std::stable_sort(out.begin(), out.end(), [&](const Source& a, const Source& b) { return length(a.position - hero) < length(b.position - hero); });
             }
             int MainTarget() override {
@@ -1500,25 +1503,12 @@ private:
                     if (e.entity == entity) return e.pos;
                 return o->pos_;
             }
-            msm2::combatcam::RuleFacts& Facts(uint32_t baseContext) override {
-                base = baseContext;
-                return *this;
-            }
             void Turn(float, float* y, float* p) override { *y = yaw, *p = pitch; }
             float Free(const Vec3& from, const Vec3& offset) override {
                 RayHit hit;
                 const float reach = length(offset);
                 return reach > 0.0f && o->world_->sweep(from, from + offset, 0.2f, hit) ? std::max(0.05f, hit.dist / reach) : 1.0f;
             }
-            bool InShape(const msm2::combatcam::FitShape&, uint32_t) override { return false; }
-            bool Component(uint32_t, uint8_t&, bool&, uint32_t&) override { return false; }
-            bool RangedBias(uint32_t, uint32_t) override { return false; }
-            bool SymbioteShade(uint32_t) override { return false; }
-            bool AerialMove(uint32_t) override { return false; }
-            bool RageMode() override { return false; }
-            bool Grabbed() override { return false; }
-            uint32_t BaseContext() override { return base; }
-            bool CloseMode(uint8_t*, const msm2::combatcam::FitCondition&, uint32_t*, int32_t&) override { return false; }
         } inputs;
         inputs.o = this, inputs.yaw = followYaw, inputs.pitch = followPitch;
         using namespace msm2::combatcam;

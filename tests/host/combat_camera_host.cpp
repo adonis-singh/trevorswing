@@ -1,7 +1,8 @@
 // MSM2's combat camera hosted (gta/plugin/src/msm2host/combat_camera_host.h, docs/re/combat-camera.md section 7e) through the whole traversal: the
 // hero on a flat floor with two peds ahead (ped_world.h), the switch g_combatCamera on. The same pad script runs twice, with the switch off and on:
 //   - off: the follow camera alone; its largest step of position and of aim in a frame are the limits for the run with the switch on;
-//   - on: the combat camera is asked for on the first frame (two enemies within the Activation distances, no reason for the follow camera) and the
+//   - on: the combat camera is asked for on the first frame the peds are there (frame 20: two enemies within the Activation distances, no reason
+//     for the follow camera), the stick turns it as it turns the follow camera, and the
 //     camera system's blend to it runs 2.0 s; no step of the shown camera is larger than the follow camera's own largest in the same script (a cut at
 //     a change of camera would be) and no step stands alone among its neighbours; the hero and both peds are inside the shown frustum while the combat camera is the view; with the peds gone
 //     (GTA's death in the test's world) it is kept for Activation.DeactivationDelaySecs (4 s in the install) and the follow camera is back 0.75 s
@@ -18,7 +19,7 @@ using namespace msm2host;
 using namespace msm2host::pedrig;
 
 namespace {
-constexpr int kFrames = 1080, kGone = 600;  // 18 s at 60 fps; the peds die at 10 s
+constexpr int kFrames = 1080, kCome = 20, kGone = 600;  // 18 s at 60 fps; the peds are there from frame 20 and die at 10 s
 struct Shot {
     Mat4 camera, follow;
     float fov;
@@ -55,6 +56,7 @@ std::vector<Shot> Run(const char* const* argv, bool combat) {
     std::vector<Shot> shots;
     for (int f = 0; f < kFrames; ++f) {
         world.now = f;
+        for (auto& [id, p] : world.ped) p.listed = f >= kCome;
         if (f == kGone)
             for (auto& [id, p] : world.ped) p.dead = true;
         const Output out = traversal->step(kDt, kDt, PadAt(f), observed, world);
@@ -114,7 +116,7 @@ int main(int argc, char** argv) {
         if (whole == combat.size() && combat[f].combat == 2) whole = f;
         if (whole != combat.size() && back == combat.size() && combat[f].combat == 0) back = f;
     }
-    Check(asked == 0, "the combat camera is asked for on the first frame (frame " + std::to_string(asked) + ")");
+    Check(asked == size_t(kCome), "the combat camera is asked for on the first frame with the enemies (frame " + std::to_string(asked) + ")");
     Check(whole != combat.size() && std::abs(int(whole) - int(asked) - 120) <= 1,
           "the blend to it runs 2.0 s (" + std::to_string(int(whole) - int(asked)) + " frames at 60 fps)");
     Check(back != combat.size() && std::abs(int(back) - kGone - 240) <= 2,
@@ -128,6 +130,12 @@ int main(int argc, char** argv) {
     Check(move <= moveLimit, line);
     std::snprintf(line, sizeof line, "no step of the camera's aim above the follow camera's own (%.3f deg at frame %zu, limit %.3f)", turn, at2, turnLimit);
     Check(turn <= turnLimit, line);
+
+    // The stick (frames 150 .. 210) turns the combat camera as far as it turns the follow camera in the same script.
+    const auto yawOf = [](const Shot& s) { return std::atan2(s.camera.r[2].x, s.camera.r[2].z) * 57.29578f; };
+    const float turnedFollow = yawOf(follow[260]) - yawOf(follow[140]), turnedCombat = yawOf(combat[260]) - yawOf(combat[140]);
+    std::snprintf(line, sizeof line, "the stick turns the combat camera as the follow camera (%.2f deg, the follow camera %.2f)", turnedCombat, turnedFollow);
+    Check(std::fabs(turnedFollow) > 1.0f && std::fabs(turnedCombat - turnedFollow) < 0.5f, line);
 
     // No cut: a step of more than a centimetre is never more than three times the larger of its neighbours (a cut is one frame's step alone).
     int cuts = 0;

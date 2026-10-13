@@ -39,26 +39,24 @@ inline msm2::combatcam::Activation LoadCombatCameraActivation(const msm2::assets
 }
 
 // ---- the hosted combat camera -------------------------------------------------------------------------------------------------------------------------
-// What the hosted mover reads of the fight that is not a port yet. Each answer is a STAND-IN for the function named with it, behind this one interface so
-// that a port replaces it without the host changing (docs/log/claude-camhost.md, round two, has the list with what MSM2 does there).
+// What the hosted mover reads of the fight that is not a port yet, and the fight's own answers. Each STAND-IN is for the function named with it, behind
+// this one interface so that a port replaces it without the host changing (docs/log/claude-camhost.md, round two, has the list).
 struct CombatMoverInputs {
     virtual ~CombatMoverInputs() = default;
     struct Source {
         int entity = 0;          // the host's ped
         msm2::Vec3 position{};   // its feet
+        bool rider = false;      // in or on a vehicle (MSM2's RidableRider: counted, not listed)
+        bool seen = false;       // [ours] the hero has a clear line to it (MSM2: the hero's ranged target collider's slot for it)
     };
-    // STAND-IN for the source list's filler 0x9972e0 / 0x992490 (Camera2::CombatCamera's 0x986f20 / 0x987190): the actors the mover may frame, in the
-    // list's order. The host: the camera manager's enemy list (the living peds), nearest first, at most 32.
+    // [ours] The actors the source list's filler is handed (MSM2: a deferred actor query's result, 0x36ac620): the camera manager's enemy list, nearest
+    // first.
     virtual void Sources(std::vector<Source>& out) = 0;
     // STAND-IN for the three components 0x9975b0 asks for a main target (the lock +0x1010, the framer +0xff8, the attack component +0x1000): the ped
     // the hero's last started melee move aims at, 0 for none.
     virtual int MainTarget() = 0;
-    // STAND-IN for the main target's place 0x9952d0 and a source's 0x378800: the ped's feet.
+    // STAND-IN for the main target's place 0x9952d0 (a source's own place is 0x378800: the ped's feet, the same answer here).
     virtual msm2::Vec3 Place(int entity) = 0;
-    // STAND-IN for the rules' facts that are not ports (the shape test 0x993c20 / 0x2af2560, the CloseMode condition 0x9962a0) and for MSM2's enemy
-    // classes, which GTA's peds are none of: no target is in a shape, the close mode never begins, no bot type, shooter, distance type, bias, shade,
-    // aerial move, rage mode or grab. So of the install's rules the default one (5 .. 7 m for 4 .. 10 targets) and the bonus for targets off the screen act.
-    virtual msm2::combatcam::RuleFacts& Facts(uint32_t baseContext) = 0;
     // STAND-IN for FollowCameraMover's 0x9999c0 / 0x999a50 on the combat mover's image (the stick's turn with the combat camera's own CameraStickConfig,
     // and the camera actor's auto-rotation component 0xae76690, which is not read): the change of yaw and pitch (rad) this frame.
     virtual void Turn(float dt, float* yaw, float* pitch) = 0;
@@ -239,7 +237,7 @@ private:
         s.height = rd<float>(blender_.data(), 0x160 + 0x28), s.heightOfJoint = rd<float>(blender_.data(), 0x160 + 0x48);
         s.actorPosition = xyz(in_->hero.r[3]);
         s.floor = in_->groundFound, s.floorY = in_->groundY;  // [ours] no ceiling is looked for
-        s.groundLimit = s.ceilingLimit = 0.5f;                // PivotHeightLimiting's class defaults (vf10 0x1ec9ab0); the install gives neither
+        s.groundLimit = config_.groundLimit, s.ceilingLimit = config_.ceilingLimit;
         return s;
     }
     void pivot(float dt, bool snap) {
@@ -373,7 +371,7 @@ private:
     }
 
     // The mover's frame while the combat camera is the hero's: the frame start vf10, the blender's update, the zoom rules' batch, vf13's steps, the
-    // frame points' batch, the solve. On the enter's frame the snapped solve has run and only the sources are filled.
+    // frame points' batch, the solve. On the enter's frame the snapped solve has run and only the sources are filled (the enter set +0x1080).
     void step(float dt) {
         const CombatCameraIn& in = *in_;
         sources();
@@ -395,7 +393,26 @@ private:
         // 0x9912d0: the zoom-to-fit rules.
         if (zoom_ >= 0) {
             const cc::FitEntry& entry = fit_[size_t(zoom_)];
-            cc::RuleWorld rules(mover_, entry, inputs_->Facts(rd<uint32_t>(blender_.data(), 0x70)));
+            // The rules' facts: the shape test and the CloseMode condition by the port; [ours] a GTA ped is none of MSM2's enemy classes: no framing
+            // target component's bot type, shooter bit or distance type, no ranged bias, symbiote shade or aerial move, no rage mode, never grabbed.
+            struct Facts final : cc::ShapeFacts {
+                HostCombatCamera* o;
+                bool Stamp(uint32_t target, double& stamp) override {
+                    const auto t = o->targets_.find(int(rd<uint32_t>(o->mover_, cc::kTargets + size_t(target) * 0x24 + 8)));
+                    if (t == o->targets_.end()) return false;
+                    stamp = t->second.stamp;
+                    return true;
+                }
+                bool Component(uint32_t, uint8_t&, bool&, uint32_t&) override { return false; }
+                bool RangedBias(uint32_t, uint32_t) override { return false; }
+                bool SymbioteShade(uint32_t) override { return false; }
+                bool AerialMove(uint32_t) override { return false; }
+                bool RageMode() override { return false; }
+                bool Grabbed() override { return false; }
+                uint32_t BaseContext() override { return rd<uint32_t>(o->blender_.data(), 0x70); }
+            } facts;
+            facts.o = this, facts.mover = mover_, facts.place = xyz(in.hero.r[3]), facts.now = in.now;
+            cc::RuleWorld rules(mover_, entry, facts);
             cc::FitIn f;
             f.entry = &entry, f.now = in.now, f.frustum = cc::FramingFrustum(lens_, kAspect, config_.frustum);
             const cc::FitOut fit = cc::ZoomFit(mover_, f, rules);
@@ -425,27 +442,34 @@ private:
         solve(dt, false);
     }
 
+    // 0x9972e0, the source list's filler (Camera2::CombatCamera's update calls it): one SourceActor a ped. [ours] on screen: its chest inside the combat
+    // camera's frustum (MSM2: its BotOnScreenTracker); no ped is in the air, a giant or carries a ranged bias component; no pre-rotate lock's target.
     void sources() {
         list_.clear();
         inputs_->Sources(list_);
-        if (list_.size() > 32) list_.resize(32);
-        wr<uint32_t>(mover_, cc::kSourceFrame, in_->frame);
-        std::memset(mover_ + cc::kSources, 0, 32 * 0x14);
-        for (size_t i = 0; i < list_.size(); i++) {
-            wr<uint32_t>(mover_, cc::kSources + i * 0x14, uint32_t(list_[i].entity));      // the framing target component's handle: the ped
-            wr<uint32_t>(mover_, cc::kSources + i * 0x14 + 8, uint32_t(list_[i].entity));  // the actor's handle
+        std::vector<cc::SourceActor> actors;
+        const float tv = std::tan(lens_ * 0.5f / kAspect), th = std::tan(lens_ * 0.5f);
+        for (const CombatMoverInputs::Source& s : list_) {
+            cc::SourceActor a;
+            a.actor = a.framing = uint32_t(s.entity);
+            a.valid = true, a.excluded = s.rider, a.seen = s.seen;
+            const msm2::Vec3 d{s.position.x - actor_.r[3].x, s.position.y + 1.0f - actor_.r[3].y, s.position.z - actor_.r[3].z};
+            const auto along = [&](int row) { return d.x * actor_.r[row].x + d.y * actor_.r[row].y + d.z * actor_.r[row].z; };
+            a.onScreen = along(2) > 0.0f && std::fabs(along(0)) <= along(2) * th && std::fabs(along(1)) <= along(2) * tv;
+            actors.push_back(a);
         }
-        wr<uint32_t>(mover_, cc::kSourceCount, uint32_t(list_.size()));
-        wr<uint32_t>(mover_, cc::kSourceWord, 0), wr<uint32_t>(mover_, cc::kSourceAir, 0);
-        mover_[cc::kSourcePlain] = 0;
+        cc::FillIn fill;
+        fill.frame = in_->frame, fill.list = actors;
+        cc::FillSources(mover_, fill);
     }
     void track() {
         struct World final : cc::TrackWorld {
             HostCombatCamera* o;
             explicit World(HostCombatCamera* c) : o(c) {}
-            msm2::Vec3 Position(uint8_t*, uint32_t source, bool, const msm2::Vec3&) override { return o->inputs_->Place(o->list_.at(source).entity); }
-            cc::FramingTarget& Target(uint32_t source) override { return o->targets_[o->list_.at(source).entity]; }
-            uint32_t ActorId(uint32_t source) override { return uint32_t(o->list_.at(source).entity); }
+            int ped(uint32_t source) const { return int(rd<uint32_t>(o->mover_, cc::kSources + size_t(source) * 0x14 + 8)); }  // the source's actor handle
+            msm2::Vec3 Position(uint8_t*, uint32_t source, bool, const msm2::Vec3&) override { return o->inputs_->Place(ped(source)); }
+            cc::FramingTarget& Target(uint32_t source) override { return o->targets_[ped(source)]; }
+            uint32_t ActorId(uint32_t source) override { return uint32_t(ped(source)); }
         } world(this);
         cc::TrackIn t;
         const int target = inputs_->MainTarget();

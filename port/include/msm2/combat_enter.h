@@ -25,8 +25,9 @@ constexpr size_t kHeroComponentA = 0xcd4,   // u32: the hero's component 0xc2208
                  kPreRotate = 0x1010,       // u32: the camera actor's CombatCameraPreRotate 0xae76cb0
                  kHitEffects = 0x1014,      // u32: the camera actor's CombatCameraHitEffects 0xae768b0
                  kTurned = 0x106c,          // Vec3: a vector the frame start turns by the node's rotation (zero at the init; its reader is not read)
-                 kSourcesOn = 0x1080,       // u8: the source list's filler 0x9972e0 runs; the frame start's three component updates run
                  kTrackOffset = 0xfa4;      // Vec3: zero at the init (its reader is not read)
+// kSourcesOn (+0x1080, msm2/combat_camera.h): set by the enter; the frame start sets it to "this camera is the active one" and runs its three
+// component updates while it is set.
 
 // 0x991a30, the C++ constructor (ClassInfo 0xae73370 +0xc0 / +0xd0 jump to it): the words from +0x3d8 on. The part below +0x3d8 is LookCameraMover's
 // and FollowCameraMover's (the component's handle +0x1c, the two CameraStickConfig at +0x70 / +0x140, +0x3d4): not written here.
