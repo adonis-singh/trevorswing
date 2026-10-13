@@ -5048,7 +5048,6 @@ private:
         }
         if (kickNext_ == KickNext::None) throw std::logic_error("jump to air target: a transition without a hosted request");
         jumpAir_.exit(jumpAirFrameIn(), kickNext_ == KickNext::Windup);  // Windup: HeroStateMeleeAir
-        anim_.heroGraph().SetRate(1.0f, 0);  // [ours] the clip's rate does not outlive the state (MSM2's next state sets its own)
         air_.stateChanged(now_);
         meleeNext();
     }
