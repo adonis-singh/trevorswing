@@ -115,8 +115,11 @@ def movement_report(lines: list, rows: list, world: list, peds: list) -> int:
         if sp:
             per_s = len(sp) / span  # frames per second over the window
             late = sp[len(sp) // 3:]
+            moving = sum(sp) / span > 0.5  # a gunman on the move through the warning (or shoved by the hero's roll: read the line)
+            fails += moving
             print(f"(4) shot {s[0]} attacker {ped}: warning to shot {span:.2f} s, mean speed {sum(sp) / span:.2f} m/s, last two thirds max "
-                  f"{max(late) * per_s:.2f} m/s, heading off the hero up to {max(ang):.0f} deg (median {sorted(ang)[len(ang) // 2]:.0f})")
+                  f"{max(late) * per_s:.2f} m/s, heading off the hero up to {max(ang):.0f} deg (median {sorted(ang)[len(ang) // 2]:.0f})"
+                  f"{'  <-- MOVING' if moving else ''}")
     return fails
 
 
