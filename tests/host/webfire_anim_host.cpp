@@ -79,6 +79,7 @@ void Scene(const char* const* argv, const char* name, int gap, int taps) {
             {
                 const Result::AnimFrame& a = r.animFrames[f];
                 std::printf(" | WR(%.4f %.4f %.4f) WL(%.4f %.4f %.4f)", a.wristR.x, a.wristR.y, a.wristR.z, a.wristL.x, a.wristL.y, a.wristL.z);
+                std::printf(" | BR(%.4f %.4f %.4f) BL(%.4f %.4f %.4f)", a.wristRBody.x, a.wristRBody.y, a.wristRBody.z, a.wristLBody.x, a.wristLBody.y, a.wristLBody.z);
             }
             std::printf("\n");
         }

@@ -270,6 +270,7 @@ struct Result {
         std::string fireStatus;  // fireAnimStatus(): the plugin's fire_anim= field
         Vec3 handR{}, handL{}, chest{};
         Vec3 wristR{}, wristL{};  // the hand joints (RT_wrist / LF_wrist) in the chest joint's frame
+        Vec3 wristRBody{}, wristLBody{};  // the same joints in model space relative to the pelvis joint (what a viewer sees: the torso's motion included)
         bool has(uint32_t cls, float* weight = nullptr) const {
             for (const Inst& i : inst)
                 if (i.cls == cls && !(i.flags & 0x200000u)) return (weight ? *weight = i.weight : 0.0f), true;
@@ -377,6 +378,12 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
                                 d.x * c.r[2].x + d.y * c.r[2].y + d.z * c.r[2].z};
                 };
                 af.wristR = inChest("RT_wrist"), af.wristL = inChest("LF_wrist");
+                const Mat4 pv = pose->Joint(msm2::assets::NameHash("pelvis"));
+                const auto inBody = [&](const char* name) {
+                    const Mat4 m = pose->Joint(msm2::assets::NameHash(name));
+                    return Vec3{m.r[3].x - pv.r[3].x, m.r[3].y - pv.r[3].y, m.r[3].z - pv.r[3].z};
+                };
+                af.wristRBody = inBody("RT_wrist"), af.wristLBody = inBody("LF_wrist");
             }
             r.animFrames.push_back(std::move(af));
         }
