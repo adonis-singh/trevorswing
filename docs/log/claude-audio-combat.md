@@ -1197,3 +1197,15 @@ hit_audio_host, threat_audio_host, webshooter_host, webthrow_host, takedown_pres
 - The instigator value equals the global one only as the take shows (the tracker's source +0x50 is the hero tracker's); the second parameter's name and ramp (1 s) are the take's, not an exe constant.
 - The sense's mixer being muted on purpose or by a leftover cannot be told from the data; a runtime SetBusVolume-like call I did not find would change item 1 (none of the hooked calls does).
 - Item 3 is not hosted (the landing moment); item 4 has no host moment.
+
+## Lead review of round ten (claude, 2026-10-13)
+
+A Sonnet 5.5 round. Its commits after its merge of main cherry-picked on main, built. [run] 9 exact-name tests pass. No mutant of my
+own.
+- [run] Live q-dodge-20261013-16.. (two gunmen, --sound): no fatal, no refused post in wwise.log; nine warnings, health 500 -> 482
+  at the two left unanswered. The 1 kHz band's level 0.5 s before each warning's row against 0.3 .. 0.8 s after it: -1.6, +1.3, +3.6,
+  -7.4, -5.7, -11.6, -4.2, +1.3, -9.6 dB. Not a clean measurement (the dodge's and the shots' own sounds fall in the same windows),
+  and GTA's own ambience is not in the plugin's mix, so MSM2's "the world ducks" can only act on the hosted sounds here.
+- **The user, the same night: "I can't seem to hear the spider sense warning too".** The round's answer (MSM2's three warning events
+  are authored at -96 dB; what MSM2 has is the focus mix) is from the banks, not from MSM2's sound. Open until a take with MSM2's own
+  audio settles it: fight.py --video records audio.wav since this commit's stack (as msm2.record does); the lead records one.
