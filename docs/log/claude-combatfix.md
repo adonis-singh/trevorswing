@@ -889,3 +889,92 @@ Cherry-picked on main 0124c5bce in data/worktrees/claude-phase1; whole tree buil
   claude-yankport round twenty-five); the hero drifts back about 0.5 m after an air hit (MSM2: under 0.05 m).
 - Next: the communicator on both sides (with yankport), the air melee's function replay on the ma_* dumps, HeroStateJumpOffTarget,
   BotStateWallFlop.
+
+## Round six (2026-10-13): the knock up's communicator on the host, both ends (item 1); the air combo's shape read in the take, its replay and AirCombatMotion NOT done (item 2); HeroStateJumpOffTarget and BotStateWallFlop NOT started
+
+No game was started. Marks: [exe] read in the disassembly, [run] run here, [take] read in a take, [inferred]. Rebased on main 28dec00af (BotStateKnockUp's host).
+Wall-clock: reading the two logs and the code 25 min, the setters' port and oracle 10 min, the host wiring 20 min, the take's rows and the test 35 min, the
+mutants 15 min (detached units claude-combatfix-mut1 / -mut3).
+
+### 1. The communicator's three setters, ported [exe, run]
+port/bot/knock_up_comm.cpp, msm2/bot_knockup_comm.h (new files; nothing of claude-yankport's knock_up.cpp changed).
+| function | RVA | oracle |
+|---|---|---|
+| KnockUpCommArrival | 0x848f50 | bot_knockupcomm_oracle: **1,000,000 cases, 3,000,000 checks, 0 mismatches** (first run) |
+| KnockUpCommReached | 0x848f20 | same |
+| KnockUpCommRelease | 0x848ef0 | same |
+Each on a random 0x90-byte component (the state of every value, 0 .. 5 often; the value's flag bits 0 and 2), a random hero handle, time (NaN and 0 among
+them) and clocks written to the exe's .data 0xc10e6e0 / 0xc10e6f8; 0x3676910 runs in the exe; every byte compared. Counts: the arrival taken 426,848 times,
+refused 573,152 (a state above 2); the reached call changing the state 857,716 times. Not covered: 0x3676910's clocks of flag bits 1 and 3 (as
+bot_knockup_oracle). **Mutants** (in the port, each alone, 1,000,000 cases; mismatches of 3,000,000 checks): **12 made, 12 caught**: arrival also at state 3:
+142,284; only below 2: 142,148; the state compared signed: 74,718; without the hero: 426,848; its time not written: 426,848; reached keeps the time:
+1,000,000; reached state 2: 1,000,000; release time -1e29: 1,000,000; release state 0: 1,000,000; the value before always kept: 424,713; flag bit 0 not set:
+1,212,267; the set's time not written: 2,426,848. One in the test's env (clock B ignored): 970,536. **No replay**: the three functions are hooked in no
+take (their effect is in the take's bot heights, below).
+
+### 2. The call sites, each: ported or not [exe]
+| setter | caller | where | on the host |
+|---|---|---|---|
+| 0x848f50 | 0x124173a | HeroStateJumpToAirTarget's message 0x1241650: ported (`JumpToAirTargetProcEnv::CommunicatorArrival`); finds or adds the component (0x28a42c0) | `HostJumpToAirTarget::Impl::CommunicatorArrival` -> `MeleeGuests::knockUpHero(ped, Arrival, T)` |
+| 0x848ef0 | 0x1241580 | its processor OnExit: ported (`CommunicatorRelease`, unless the next state is a HeroStateMeleeAir) | -> `knockUpHero(ped, Release)` |
+| 0x848f20 | 0x12434b4 | HeroStateMeleeAir's processor OnEnter 0x1242f30: ported (`MeleeAirEnterEnv::TargetKnockUp`, the first target; finds or adds) | air.cpp `MeleeAirEnterHost::TargetKnockUp` -> `knockUpHero(ped, Reached)` |
+| 0x848ef0 | 0x1243b4d | HeroStateMeleeAir's processor OnExit 0x12439e0: **not ported** (every target of +0x49c that has the component) | the host's own lines of that exit: air.cpp `MeleeAirReleaseTargets`, called where the host runs that exit and at the air melee's exit into the fall |
+| 0x848ef0 | 0x1244e10 | HeroStateMeleeAirLocal's OnExit vf13 0x1244da0: **not ported** (its first target +0x3ac, found only) | not called separately: the processor's loop above releases the same target |
+| 0x848f20 / 0x848ef0 | 0x1225f12 / 0x12250bb | 0x1225670 / 0x1225050: **another class, not identified, not ported** (an object of 0x2637 bytes or more with a list of communicators at +0x1e0; it adds the component and writes its +0x7c = 0x82f5c141) | not hosted |
+The component's life is BotStateKnockUp's OnExit 0x848ff0 [exe, read]: it stays (its +0x60 value 2, its point cleared) only when the next state is a
+BotStateKnockUp, the next params exist, **the component's +0x7c is not 0** and equals the next params' +0x3c, and its state is not 4; else it is removed.
+Neither the bot's OnEnter nor the three hero call sites above write +0x7c (only 0x1225670 does), so for the jump and the air melee the component always
+goes with the knock up. The host does that: the image is the knock up's (`Bot::KnockUp::comm`, new with every entry); a component the hero adds to a bot
+that is in no knock up (`Bot::heroComm`) is found by the next entry (`KnockUpState::AddCommunicator`).
+
+### 3. Hosted [run]
+- `MeleeGuests::knockUpHero(ped, KnockUpCall, time)` and `knockUpPoint(ped, &active, &point)` (traversal.h): the one interface; `HostEnemies` runs the
+  ported setters on the bot's image and gives the component's +0x5c / +0x6c. The bot's reads are the ported knock up's own (nothing of the state's env
+  changed but `AddCommunicator`).
+- `HostJumpToAirTarget`: the point is the component's (the port's 0x1242c70 reads +0x6c, where the bot will be at the top of its rise: round five's
+  stand-in point "the ped's position raised by 1 m less its bounds centre" is deleted); the arrival time every message; the release at the exit.
+  `JumpAirFrame::guests` (ported.cpp gives its `guests_`).
+- air.cpp: `TargetKnockUp`, `MeleeAirReleaseTargets`.
+The host's answers in MSM2's place, **[ours]**:
+- **[ours]** the hero's handle in the component (+0x48) is 1 (read by nothing ported).
+- **[ours]** the frame's order: the hero's writes come before the bot's Update of the same frame (the host's order: the traversal's step, then
+  `HostEnemies::frame`). MSM2's order of the two is not read; on the rig the bot's rise is slower from the frame the jump is entered, as in the take (row 22).
+- **[ours]** a ped the bot host does not hold (no reaction running) has no components: a write to it does nothing, the jump's point falls to the ped's own
+  position (the port's branch without a component).
+- **[ours]** the bounds centre of the launched ped stays 0.88 m above its feet (HostWam, as before): in the take the term (the target's bounds centre - its
+  place - 1 m) grows from -0.083 to +0.13 m while the bot turns over in its clip (the driver's point y 4.129 -> 4.343 with the bot's top at 4.213), so
+  MSM2's hero ends 0.13 m above the bot's feet and the host's 0.12 m below them.
+- **[ours]** of HeroStateMeleeAir's processor OnExit at the exit into the fall only the targets' release runs (the host's fall keeps the processor image
+  and ran none of that exit there before either: the manager's and the move's end come with the next move or the landing, as before this round).
+- The setting of the value's clock (+0x50) is the bot host's game clock of its last frame.
+
+**Test** [run] tests/host/jump_to_air_host.cpp, **58 checks** (35 before). The bot host draws from seed 2927 (`PadScript::reactSeed`, new): its launcher's
+TimeToPeak is then the take's (0.507 s by the take's rise; found by a scan of 3,000 seeds). The take's rows are in the test (dev/jumptoair-1 5879 .. 6010,
+heights above the ground 1.2126: wt_upd's and nav_hero's transforms; row 0 = host frame 110, the frame after the knock up's entry on both sides).
+
+| | host | dev/jumptoair-1 |
+|---|---|---|
+| the hit to the knock up's entry | 9 frames (100 -> 109) | 9 (5870 -> 5879) |
+| the entry to the hero's jump | 22 frames (jump_to_air_target@132) | 22 (5901) |
+| rows 0 .. 21 (before the jump), largest difference | 0.0101 m | |
+| rows 22 .. 49 (the jump, to the air melee's entry), largest difference | 0.0262 m | |
+| height at frame 110 / 118 / 126 / 130 / 134 / 138 / 142 / 146 / 150 / 154 / 158 | 0.362 / 1.628 / 2.483 / 2.758 / 2.879 / 2.918 / 2.950 / 2.974 / 2.990 / 2.999 / 2.999 | 0.365 / 1.636 / 2.491 / 2.764 / 2.856 / 2.903 / 2.941 / 2.969 / 2.988 / 2.998 / 2.999 |
+| the top | 3.000 m in frame 157, the state's last | 3.000 m, rows 46 .. 47 (the jump ends at row 47) |
+| without A (the launcher alone) | the top 3.000 m in frame 139; 2.706 m at 157; bit 3 off at 161 | (no such launcher in this take) |
+| the air hits | frames 177 / 205 / 244: the ped at **2.637 / 2.579 / 3.467 m** | rows 65 / 91 / 119: the bot at 2.714 / 2.243 / 2.743 m |
+| the communicator's state | 0 before the jump, 2 in each of its frames, 4 after its exit into the fall, 3 after each air move's entry (158, 190, 223), 4 after the last one's exit (273) | not in the take (no hook on the component) |
+So **with A the ped is held up for the hero as MSM2's bot** (within 0.026 m a frame to the air melee's entry) **and is up at each of the three air hits**;
+without A the knock up is the plan's own (webthrow_host's launcher checks unchanged, 105). After the first air hit the host's ped is NOT MSM2's: it hangs
+at 2.579 m for 26 frames where the take's bot sinks 0.35 m, and the second hit's reaction lifts it 0.99 m (the take: 0.78 m): item 2.
+**Host mutants** (each alone, the test rebuilt and run): **14 made, 11 caught**: the arrival time goes nowhere (7 checks fail); no point from the
+component (6); the jump's exit does not release (3); the air melee's enter does not write (1); its exits do not release (1); its exit into the fall does
+not (1); the arrival written as a release (7); the writes never reach the knock up's image (7); the point never active (6); half the arrival time (4);
+the release for every call (1). **3 survive**: the jump's exit releases before an air melee too (on the rig the fall always comes between the jump and the
+air melee, so the release is right there); a component the hero added not found by the next knock up, and a release that adds a component (no scene has
+a hero write to a bot that is in no knock up).
+
+### Found on the way [run]
+- On the rig the hero stands 0.18 m above the floor from the launcher's first frames (melee_synced@63: y 0.137 at 64, 0.180 from 70) to the end of the
+  run, idle included (frame 340: y 0.180). jump_to_air_host's "ground" is his height in the frame before the jump for that reason (round five's test).
+  The synced move's alignment lifts him and nothing puts him back on the rig's floor. Not looked into (the melee manager's files are another worker's this
+  round); to check live: Trevor's feet after a launcher.
