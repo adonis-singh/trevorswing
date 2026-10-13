@@ -547,3 +547,154 @@ conflict; whole tree built; the plugin's cross build passes (gta.sh reload).
   the take's guest stands at 0.299986 s: another clip); the survivor's travel after the pause (host 2.6, 2.6, 12.2, 6.7 ... cm a frame,
   MSM2 15.7, 7.6, 2.6, 1.1, 0.9); the hero clip's rate through a move (0x3b70d3 / 0x3b6cce; the host runs 1.0); OnEnter's tag
   0x4548da6; the ender's extra pain voice; the body-impact sound; a second finisher; the air hits.
+
+## Knock-out sound and rumble, round six (2026-10-13)
+
+**Asked**: (1) which clip the guest plays, (2) the survivor's travel after the pause, (3) the hero clip's rate through a move, (4) the ender's pain voice and the
+body-impact sound. Done: 1 (no host change needed: the take was another enemy), 3 (ported, oracle, hosted for the ground melee state), 2 measured again against
+the right takes and partly closed by 3; 4 not started. Commits on claude-audio-combat (on main 660ddcd80): ac712ed6f, c04aa95e7, ec5521cb9 and the commit with
+this log. Nothing ran in a game.
+
+### 1. Which clip the guest plays [install read by scratch scripts; takes read: sam_solve's manager records]
+
+- **The group's keys.** React_Combo_Ground_1's clip node has the key 0x40d525e5, a clip group in enm_thug.animset (the second animset of the hunter's list). Its
+  eleven entries are keyed by three tags: **kRange** 0x7e41973b (Short 0xbe49abbe / Long 0x3b482ae0), **kHealth** 0xa23e1a43 (Alive 0x85eb01d9 / Dead 0x8d5e31ca)
+  and **kDirection** 0x4548da6 (North, SouthEast, SouthWest, East, West). Short + Alive + any of the five directions: clip 8417f651 (the bake's v15d5f5da, 2.2 s,
+  impact 0.333315 s). Short + Dead: 660cc57a (vfdca3172, 3.33 s, impact 0.199486 s). Long + a direction, any health: 38689527 (v2740b6ce, 2.33 s, impact
+  0.533318 s). Default entry 0 (the first). round five read "40d525e5" in hunter_clips.tsv as the group's tag; it is the group's own key.
+- **kHealth** [exe read]: the class request of BotStateSyncedHitReact's OnEnter, 0x889450, calls 0x28daca0(instance, kHealth, 1) on the instance it requested: the
+  instance keeps the graph's kHealth value of that moment in its own list (+0x370, eight pairs), so the clip does not change when the bot's health tag does. The
+  setters of the tag (0x3413e90 Dead, 0x34141b0 Alive, 0x3e5f00, 0x3ea1a0) are not read. **Not hosted**: the host's bot graph has no kHealth; with kRange Short
+  no entry matches and the default entry gives the Alive clip, with Long the entries match without it. A living guest gets MSM2's clip either way; the Dead clip
+  is never played on the host (a dying ped takes the death animation, as dev/kill-2's bot).
+- **The take's guest was another enemy type.** The manager's records give every guest's class, impact time and the linked tags (kDirection North, kRange Short,
+  kMeleeTarget, kBodyScale, kHitDirection Front, kMeleeButtonHold, kCombatLocation, kPitchLevel in dev/hitaudio-1 4132). For the hero's Combo_Ground_1 (short
+  clip, impact 0.302078 s) the guests of the motorpool fights have four different impact times, one per enemy type [install: the class's clip in each animset]:
+
+  | guest impact | clip (animset) | guests in the takes |
+  |---|---|---|
+  | 0.333315 s | 8417f651, 2.2 s (enm_thug: the unarmed hunter, the host's enemy) | hitaudio-1 0011a22c; hitfx-2 5443, 5572, 12509; hitfx-3 10243, 11198; hitfx-4 5436, 5589; hitfx-5 6874, 13277, 15673; camera-8 3176, 5258; jumptoair-2 5013 |
+  | 0.299986 s | 37eded71, 1.43 s (enm_kraven_beast) | hitaudio-1 4132 (0011a297), hitaudio-3 5391 |
+  | 0.339278 s | f81d2c2b, 1.63 s (enm_kraven_berserker) | hitaudio-1 4598, 5106; hitaudio-2 6078, 8045; kill-2 5541 |
+  | 0.293413 s | 4eb4f149, 2.4 s (enm_thug_street_shield) | hitaudio-1 4643, 4887, 7101; hitaudio-3 6198, 6570 |
+
+  The same hunter gets 0.533318 s when the hero's kRange is Long (hero impact 0.502080 s: clipclock-1 4880, hitaudio-2 4891, kill-2 7598). So **the host picks
+  MSM2's clip**: jumptoair-2 5036 and camera-8 5281 have the guest at 0.333315 s for the hero's 0.302078 s, the host's two numbers. dev/hitaudio-1 4154 (rounds
+  four and five's reference for the survivor) is the "beast" type with a clip 0.77 s shorter.
+- Round twenty-three's 0.22 m pair distance before the join (melee_manager_host Kill_v23): **not the same thing as far as read**: nothing keys the group that the
+  host lacks. Whether that take's target is the unarmed hunter was not looked at.
+
+### 2. The survivor's travel after the pause [takes: the guest's place in the manager's records; run: webthrow_host]
+
+The right reference, the unarmed hunter with the host's clip. I = the fire's frame.
+- dev/jumptoair-2 (I = 5035, one hit, the manager lives to 5111): the pair 0.80 m apart at I, 0.86 m at the join, 1.89 m at most, 1.84 m at the end; the guest
+  travels 1.44 m along the hit (host: 1.45 m, the pair 1.01 m at the hit and 1.91 m at the end). A frame from I+3: 3.07, 4.26, 9.15, 6.40, 6.75, 6.18, 5.31,
+  5.16, 4.95, 4.72 cm, the guest's clip stepping 0.0279, 0.0281 (I+4, I+5), then 0.0168 s.
+- dev/camera-8 (I = 5280; the next hit comes at 5292): from I+4: 2.57, 7.46, 6.09, 6.50, 6.75, 5.48, 5.31, 4.98 cm; clip steps 0.0168, 0.0299, 0.0166 s.
+- **What MSM2 does** [take, exe read]: the guest's clip follows the hero's rate on the frames I+4 and I+5 (the manager's CopyRates 0x36a3be0 while the hero's clip
+  is short of the sync window's end, times[2] = 0.335404 s, the same number on the host), and from I+6 it runs at 1: BotStateSyncedHitReact vf12 0x889c70 sets
+  min(rate + 8 dt, 1) every frame once the manager is gone, the hero's participant does not play or the guest's window is open (0x36a1040) (dev/clipclock-1
+  4910: 2.829 from 0x36a3d0e, then 1.0 from 0x889cfe). There is no catch-up step in MSM2: the three frames after the pause are the clip's own motion over 0.063 s.
+- **The host**: before this round 2.55, 2.63, 12.20, 6.74, 6.74, 5.28, 5.27, 4.88 cm from I+3 (the clip at 1.0, one step of about 5.5 cm at the release). Now
+  2.55, 8.49, 15.32, 6.25, 5.27, 5.14, 4.88, 4.72, 4.39, 4.33 cm: the guest's clip takes the hero's rate (1.78 on I+3, 1.667 on I+4 and I+5) and its own from
+  I+6 (webthrow_host: 0.0278 s on the frame after its first step, 0.0167 s from the fourth). **Left, ours**: (a) the guest's first step is in I+3, a frame before
+  MSM2's, so it has three fast steps for MSM2's two; (b) the release's step of about 5.5 cm (in 15.32) stays: the host lets the guest go at the reaction's
+  release (hero clip time >= the release, I+5) and continues on the anchor formula, MSM2 keeps the bot the manager's guest to the hero's move's end (the record
+  has it to 5111). Both need the bot kept under the manager to the move's end and the manager solving after the bots' advance; not started.
+
+### 3. The hero clip's rate: AnimRateWindowController [exe read from the disassembly; oracle; take; host]
+
+- **What sets it.** 0x3b70d3 is in 0x3b6e00, the update of the actor component AnimRateWindowController (ClassInfo 0xad68900, 0x160 bytes); 0x3b6cce is in
+  0x3b6bd0, the same system's second pass. The component holds one anim class (+0x4c), a count (+0x50) and eight sections of 0x20 bytes from +0x54 {tag, active,
+  from, to, duration, rate, remaining, last time}, the last rate (+0x154) and hold (+0x158). The sections come from the WAM picker's move start: LockOnRequest
+  0xfc5a00 (ported long ago, port/wam/picker.cpp) builds them from the move's AttackTiming (anticipation, action, to combo, recovery, in seconds) and the clip's
+  events (MeleeAnticipationEndEvent, SyncedAnimImpactEvent, 0x7eff416, 0x3bff28c9 or the clip's end) and hands them to 0x3b5da0. **The host dropped that request**
+  (wam.cpp: "the pose info component, which the host does not have").
+- **0x3b6e00 (controller, dt)**: no section, no playing instance or another class playing: the component is disabled (0x29ba570; its vf8 0x3b59d0 sets the
+  count 0). Else, with t and r the clip's time and rate, dt taken as 0 when the anim component's +0x48 bit 12 is set, adt = 0x28a5370(owner) (the sim step times
+  the actor's time scale), for every section with duration > 0 and both ends set: inside when from - 0.5 dt r <= t < to. Entering: remaining = duration -
+  max(t - from, 0) / r (not divided when r <= 0). Staying: remaining -= dt, only when t differs from the last update's. With remaining > 0: rate = max(((to - t)
+  / remaining - 1) * blend + 1, 0.05), blend = clamp(remaining / adt, 0, 1) when |adt| > 0.0001, else 1. The last such section's rate is stored (+0x154) and, with
+  hold, set on the graph (0x28ce590).
+- **0x3b6d10**: the system's update: every controller, dt = 0x28a5370(owner), unless 0x2dad160 answers true. **0x3b6bd0**: the second pass: with hold and the
+  class playing, the stored rate is set again (the synced manager's update put 1.0 back in between). **0x3b5da0 (actor, request)**: finds or makes the component,
+  copies the request's 0x108 bytes to +0x4c, hold = 1, and runs the update with dt 0. vf0 0x3b59a0 (a made component): count 0, rate 1, hold 1. 0x3b5ec0 /
+  0x3b5fd0 / 0x3b6130 (sections from the clip's DebugAnimRateWindowStart / End events) are read, not ported: none of the 5358 clips of the hero's graph data has
+  such an event [run: scratch scan of the install], so the request they make has no section.
+- **Port**: `msm2::anim::RateWindowUpdate`, `RateWindowApply`, `RateWindowSet` (port/anim/rate_window.cpp, msm2/anim_rate_window.h). **Oracle**
+  tests/anim/rate_window_oracle.cpp (anim_rate_window_oracle): the update called directly, the two system passes over a list of 0 to 2 controllers, the request
+  (found, made, or none): 1,000,000 cases each, 7,000,000 checks, **0 mismatches at the first run**; times on a 1/120 s grid with one-float-step offsets, NaN,
+  +-inf, +-0, +-1e30, +-0.0001 and 0.05, the clip placed on a section's from / to / last time and on from - 0.5 dt r (sections entered 182,757, continued
+  458,021, removed 348,307 in the update's million). **25 hand mutants of the port, all caught** (300,000 cases each; the checker stops at 20 mismatches): the
+  lead a whole step; the end inclusive; the start test reversed for a NaN; the time inside not divided by the rate; divided by a rate of 0; remaining counted on
+  a standing clip; a frozen component's dt counted; no blend; the dt test without the absolute value; the floor 0; remaining 0 giving a rate; the last time not
+  written; a NaN start accepted; the rate set without hold; the rate stored only with hold; another class kept; the rate not carried over the sections; the
+  second pass for another class; the second pass without hold; the request leaving hold; the request copying the stored rate; the time inside not floored;
+  active not written; the step without the clip's rate; an unset duration passing.
+- **dev/clipclock-1 against the port's formula** [run, scratch; no hook of the take gives the controller, so this is a fit, not a replay]: with the rate from
+  0x3b70d3 and the clip's time before the frame's advance, to - t = rate * remaining with remaining falling by the frame's own dt: frames 4440 .. 4460 fit to =
+  0.453368 s, remaining 0.383098 s at 4440 with a largest residual of 3.2e-8 s; 4468 .. 4475 fit to = 0.899996 s with 3.3e-8 s (the dt of the frame before or
+  after: 1e-3). The four sections of the long Combo_Ground_1 are then [0, 0.4534), [0.4534, 0.5021), [0.5021, 0.9), [0.9, ...].
+- **The frame's order in MSM2** (clipclock-1 4463, 4904): the controller's update (0x3b70d3), the manager's impact rate (0x36a417c), the advance, the manager's
+  update (1.0 from 0x36a3de2 on a frame it retimed), the solve, the fire, the second pass (0x3b6cce). A move's start: the system update with the old move's
+  sections, then the request's update with dt 0 (4477: 1.021, then 1.067), then the advance.
+- **Host**: `HostWam` keeps the request (wam.cpp AnimRequest / AnimPlay, wam.h rateRequest); `HostMeleeSynced::preAdvance` steps the controller
+  (`Impl::rateWindowStep`) right before the manager's pre-update; the melee state's `RateWindowHold` / `RateWindowRelease` and RateScaleToMatchIncomingSpeed's
+  `RateWindow` now reach it. Combo_Ground_1's request on the host [run]: [0, 0.2354) in 0.35 s, [0.2354, 0.3021) in 0.03 s, [0.3021, 0.5021) in 0.12 s,
+  [0.5021, 0.8687) in 0.20 s: the clip runs at 0.673 through the approach (the take: 0.64 .. 0.72), 2.22 and 1.78 into the impact (the last is the manager's),
+  1.667 from the pause's end (jumptoair-2 5039: 1.67), 1.86 from 0.5021 s.
+- **The impact's frame from the move's first frame, 60 Hz**: Combo_Ground_1 short **22 on the host, 22 in MSM2** (hitaudio-1 4132 -> 4154, jumptoair-2 5013 ->
+  5035, camera-8 5258 -> 5280, hitfx-4 5436 -> 5458 and 5589 -> 5611, hitfx-3 three times, hitfx-5 three times; 23 once, hitfx-2 5443; 20 once, camera-8 3176);
+  before this round 17. The host's X x4 [run, webthrow_host prints it]: **22, 16, 16** and the ender 23 (the ender is not compared). MSM2: Combo_Ground_1 long 24 (clipclock-1 4439, 4880; kill-2 3840; 23 and 25 once
+  each), Combo_Ground_2 16 (clipclock-1 4477, 4917; hitaudio-1 5140; 15 in hitaudio-2 4928), Combo_Ground_3 15 and 16 (clipclock-1 4510, 4952).
+- **Every answer the host gives in MSM2's place [ours]**:
+  - the controller is stepped only while the ground melee state (HostMeleeSynced, also its IntoCollision form) is live; the air melee, the swing kick and every
+    other state keep 1.0 and their own "no controller" answers (air.cpp, swingkick.cpp untouched);
+  - a request waits until the hero's graph plays its class (on the host it does at the state's first pre-advance in every scene of the tests; the wait is a
+    guard, see the uncaught mutant);
+  - the anim component's +0x48 bit 12 is taken as clear (what sets it is not read); the actor's dt is the frame's dt (no actor time scale);
+  - the second pass 0x3b6bd0 is not called: the host's manager updates at the next frame's start and the controller sets its rate after it, before the advance;
+  - **[inferred]** a request that finds the component disabled starts it with vf0's values (rate 1): 0x3b5da0 makes a component when its lookup finds none;
+    whether the lookup finds a disabled one is not read. Without it a move with no section (KnockUp_Attack, the web strike's kick: count 0 on the host) would
+    get the stored rate of an earlier move through the state's RateWindowHold;
+  - the guest's rate back to 1: BotStateSyncedHitReact vf12 0x889c70 is **read, not oracle-checked**; its line is in `MeleeManager::guestRates` (a driven guest
+    whose window is open) and in enemy.cpp (a guest the host's manager has let go), min(rate + 8 dt, 1).
+- **Tests**. webthrow_host (94 checks): the hero clip's rates, the impact 22 frames after the move's first, 1.67 after the pause; the guest's steps at the hero's
+  rate and at its own; the survivor's reaction length follows from them (113 frames after the hit, 135 into the move; was 115 and 132). Changed expectations, and
+  why: the reaction's length check counted advances at rate 1 from the impact; combat_events_host's press inside the combo window moved from 0.95 s to 0.87 s
+  after the first press (the window is on the clip's time, 1.0363 s: with the sections the clip passes it about 0.92 s after the move's first frame, at a rate of
+  1 it was 1.09 s).
+- **Host mutants** (build, then webthrow_host, combat_events_host, webstrike_host, hit_pause_host, melee_manager_host, hit_audio_host): the controller not
+  stepped: webthrow_host FAILS; the WAM's request dropped: webthrow_host FAILS; the made component starting with the rate 0: webstrike_host FAILS (the kick's
+  clip stands still); the released guest keeping the copied rate: webthrow_host FAILS; its rate not capped at 1: webthrow_host FAILS; the actor dt 0 (no blend at
+  a section's end): combat_events_host FAILS. **NOT caught**: the request taken whatever class plays (the guard is never needed in the rigs); an update also in
+  the request's frame (the clip has not moved since the request's own update, so nothing is counted down: the same result); the state's RateWindowHold answering
+  1 (no rig move has a speed-match window that ends while a section's rate differs from 1); the manager's guest rate branch left out (the host's manager lets
+  the guest go before its window opens, so only enemy.cpp's branch runs).
+
+### 4. Tests on the final tree [run, tools/capped.sh ctest, exact names, 38 of 38]
+
+webthrow_host, enemy_host, hit_pause_host, hit_audio_host, hit_effects_host, just_frame_host, air_melee_ped_host, melee_manager_host, takedown_press_host,
+finisher_press_host, kick_host, webstrike_host, webwhip_host, webshooter_host, melee_weblines_host, melee_land_host, lockon_host, airmelee_host, airfire_host,
+swingkick_host, impact_sound_host, melee_range_host, into_collision_host, finisher_feel_host, combat_events_host, syncanim_participants_oracle,
+syncanim_anchor_solve_oracle, syncanim_game_oracle, state_melee_synced_oracle, state_melee_into_collision_base_oracle, bot_genericreact_oracle,
+bot_deathstate_oracle, wam_picker_replay, and anim_rate_window_oracle, state_rate_scale_oracle, ground_host, run_host, dodge_host. air.cpp is not changed, so
+air_host / airdive_host / state_air_motion were not run. The whole host tree builds; the mingw plugin build was not run (no build-mingw in this worktree).
+
+### 5. Not done, and for the lead
+
+- Item 2's (a) and (b): the guest's first step a frame early, the release's 5.5 cm step. Item 4 (the ender's extra pain voice, the body-impact sound): not started.
+- The air melee, the swing kick and the web strike's states do not step the controller: their clips stay at 1.0 (air.cpp and swingkick.cpp answer "no
+  controller"). The request reaches HostWam for every move; an owner of air.cpp can step the same controller from `AirDriver::meleePreAdvance`.
+- Not read: what sets the anim component's +0x48 bit 12; 0x2dad160 (the systems' gate); whether 0x3b5da0's lookup finds a disabled component; kHealth's setters.
+- BotStateSyncedHitReact vf12 has no oracle (three instructions of arithmetic, hosted in two places); it belongs with that state's port (port/bot).
+- Every punch now lands later: Combo_Ground_1's impact is 22 frames after the move's first frame, was 17; the approach is slower (0.67) and the follow-through
+  faster (1.67, 1.86). Anything timed in wall time from a press against a ground combo (combat_check's `--gap`, a rig's frame numbers) sees it.
+- **Mistakes of mine on the way**: the oracle first read its section name from argv[1], which ctest fills with the recordings directory (0 checks, a FAIL under
+  ctest while the direct run passed; fixed before the commit of the host); the first hosted form left the controller's stored rate at 0 for a move without
+  sections (the web strike's kick stood still; webstrike_host caught it); one build was started at a 1-minute load of 18.5 (a build, not a test run).
+
+**Shared files touched** (lines of the final tree): enemy.cpp 213, 1291, 1660-1668, 1701 (the join's request and `b.managerJoin` are untouched); wam.cpp 757-768;
+wam.h 232-235, 296-297; melee.cpp 12, 93-101, 298-299, 304-307, 396-403, 601-602, 752-804; melee_manager.cpp 103-117; melee_manager.h 46, 83;
+tests/host/webthrow_host.cpp, tests/host/combat_events_host.cpp 4-7, 131. New: port/anim/rate_window.cpp, port/include/msm2/anim_rate_window.h,
+tests/anim/rate_window_oracle.cpp (port/anim/CMakeLists.txt, tests/anim/CMakeLists.txt one line each). Not touched: air.cpp, ported.cpp, port/bot/*, the camera.

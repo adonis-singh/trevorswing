@@ -921,6 +921,20 @@ int main(int argc, char** argv) {
         for (const std::string& c : w.clips) std::printf(" %s", c.c_str());
         std::printf("\n");
         Check(!r.threw && w.hits == 4, "X x4: four hits, the ground combo to its ender");
+        {
+            // Each move's impact from its first frame (the clip's time starts again). MSM2 at 60 Hz: Combo_Ground_1 22 (short clip), Combo_Ground_2 16
+            // (dev/clipclock-1 4477 -> 4493, 4917 -> 4933; hitaudio-1 5140 -> 5156), Combo_Ground_3 15 and 16 (clipclock-1 4510 -> 4525, 4952 -> 4968).
+            std::printf("        the impacts from each move's first frame:");
+            int first = -1;
+            float prev = 1e9f;
+            size_t k = 0;
+            for (const auto& [f, t] : r.heroClip) {
+                if (t < prev) first = f;
+                prev = t;
+                if (k < r.impactFrames.size() && r.impactFrames[k] == f) std::printf(" %d", f - first), ++k;
+            }
+            std::printf(" frames\n");
+        }
         if (w.hitFrames.size() == 4) {
             // MSM2's ground combo carries the pair forward: each hit moves the enemy away from the hero and he follows (dev/hitaudio-1 frames 5108 .. 5198: the
             // guest 0.91, 1.13, 1.55, 2.53 m ahead of the hero's start along his facing, the hero 0.2, 0.95, 1.62 m). The ped does not move on the frame its
