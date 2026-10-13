@@ -1081,3 +1081,24 @@ Main 8849557cc; PROGRESS.md has the day's list. Each round's "Lead review" is in
   of a neutral-stick dodge under fire; the old open item "the dodge roll's direction toward shooters" stays until one is.
 - Ours, by choice: the gunmen stand and aim between their shots. MSM2's own move about between attacks; GTA's combat AI cannot be
   left to move them without also firing.
+
+## 2026-10-13 (41): the user's second round: 07 accepted; 09 again; 05 and 06 redelivered
+
+- The user: "07 is good now." / "09 he still gets hit at 6 seconds in dude, without warning. do warnings not show up when its in mid
+  dodge or smt?? improve this logic. also don't make it too easy. since we have msm shooting AI, maybe make health lower?"
+- What the v2 run showed at 6 s [run: f09-20261013-114627's events, csv and frames]: the shot at 5.95 s had its warning from 5.10 s
+  (halo and line, red from 5.82 s), but the warning began while the dodge of the shot before was still playing (dodge_ground to
+  5.52 s), and threat_check.py pressed B 0.87 s after the warning for --dodge-delay 0.45, after the bullet (its loop slept and ran a
+  screenshot subprocess between polls). So the viewer saw: he lands a dodge, stands, is shot.
+- Changes: (a) [ours] no ranged job is offered while the hero is in a dodge state (the hosted dodges by state name: "roll" is the
+  ground dodge, the others contain "dodge"); the job timing was already the host's stand-in for MSM2's ranged job manager;
+  (b) the hero's health pool four times a ped's, 500, was 1100 (the number is my pick; the user asked for lower, not for a value);
+  (c) threat_check.py's presses by the clock, its screenshots not blocking, and --dodge-skip N to leave warnings unanswered.
+- My first version of (a) tested the state name for "dodge" only and did nothing: the ground dodge's state is "roll" (f09b: five
+  warnings still began in dodge_ground). Found by printing the state at each warning, fixed, run again.
+- [run] Live f09c-20261013-122139 (every warning answered at +0.45 s): 8 shots, each warned 0.85 .. 1.20 s before with the hero idle
+  at the warning, 8 dodged, no health drop. f09e-20261013-122256 (--dodge-skip 4): 7 shots, 6 dodged, the one left unanswered hits at
+  7.67 s, health 474 -> 465 at 7.68 s and nowhere else. In f09b one `retask` line: the aim task GTA dropped was given back (the path
+  of (40) that had not run before); `filtered ... untimed` still has not run live.
+- Clips 05 and 06: claude-weblines eleven with the lead's webropes fix (docs/log/claude-weblines.md "Lead review of round eleven");
+  05_..._v2 from f05c / f05-rhino / f05-maverick, 06_..._v2 from f06b.
