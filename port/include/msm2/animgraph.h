@@ -428,6 +428,9 @@ class Graph final : public anim::AnimGraph {
   // An instance's clock set directly (HeroStateBeamMove 0x120c860): loops +0x3fc, phase +0x3f4 and previous phase
   // +0x3f0. STAND-IN: +0x8 bit 0, as SetLayerTime. Aborts on a handle that is not live.
   void SetInstancePhase(uint32_t handle, uint16_t loops, float phase);
+  // An instance's rate +0x404 set by handle (HeroWeaponStateFiring's fire animation, 0x14702a0 / 0x1470990); the caller has clamped it to -20 .. 20. Nothing for a
+  // handle that is not live.
+  void SetInstanceRate(uint32_t handle, float rate);
   // 0x28f3b50 on a probe's own tag set (value 0 removes the tag), then 0x28d7b40: its clip groups re-resolved with
   // it and its durations re-evaluated at its phase (no advance). Aborts on an instance that is not a live probe.
   void SetInstanceTag(const Instance& probe, uint32_t key, uint32_t value);
