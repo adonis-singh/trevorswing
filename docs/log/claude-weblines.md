@@ -796,3 +796,21 @@ MSM2's: the model, its uv, the shape texture, the material's slots and constants
 
 (3) Tests (tools/capped.sh, ulimit -c 0): webshooter_host (new: the first point of the ball and trail is the firing hand's point on every frame, also after the hit; the first ball is at it, not at the flight's origin; the last ball is on the flight's line), webdraw_host (new: the shell's triangles all whole with uv, lit colours within the ramp, the sun side lighter; 150 < tris <= 480), webshot_origin_check (new, offline: the emitter joints within 5 mm of webStart, one constants table, mirrored hands, the bone ids, web_fx's source), webshell_material_host (new: the shell's material and slots from the install), webfire_anim_host, airfire_host, webthrow_host, melee_weblines_host, enemy_host, the six webline_blanket oracles: all 15 pass. Hand mutants (built, run, read, restored): trail from the flight's origin (fails: a polygon faces away); the hand not followed after the first frame (3: 0.075 .. 0.1 m); no lead (3: the ball first at 0.27 .. 0.75 m from the hand); the other hand's point (3); the sun inverted (1: the sun side not lighter); a fine clustering 3 cm (1); not textured (3); cover threshold 0.9 (3); hands not mirrored in webshot.h (origin check). 
 (4) Open: MSM2's torso density and sparkle; a second or third hunter webbed at once shares 500 polys; the wall blanket and the takedown's blanket still the cut-piece look (white, unlit); the leave-frame stills of shots 2 and 3 are +-4 frames; the ped's pose after hits 1 and 2 (round twelve (5)) untouched. Sessions: p-rb-20261013-154716 (before), w13a (origin), w13k (look); w13b-j include the crashes (w13c, w13e) and a ped that died at 0.14 s (w13b, w13d: GTA, not the plugin).
+
+## Lead review of round thirteen (claude, 2026-10-13)
+
+A Sonnet 5.5 round on the user's "the web shots don't come from his wrists ... They come from his chest" and "the webbed up web texture
+looks low quality" (items 1 of the final Phase 1 scope). Nine commits cherry-picked on main, built.
+- [run] 18 exact-name tests pass (webshot_origin_check and webshell_material_host new).
+- Stills looked at (w13a-20261013-163958/stills_shot_origin.png, w13k-20261013-165910/stills_sbs_body.png): the ball sits on his
+  fist on the frame it leaves and both trails run from the firing hand; the web on the arms and chest is MSM2's net texture, shaded
+  blue-white, growing with the hits. The round's own numbers: the shot's first point 0.032 m from GTA's wrist bone on every frame
+  (was 0.16 .. 0.34 m, and 0.24 .. 0.56 m from his chest).
+- **Lead mutant, not caught: `kTexturedMax` 5000 for 500.** The cap is what keeps GTA from crashing (the round saw two crashes with
+  789 .. 1514 textured polys in a frame), and no test checks that the drawer never submits more. For item 4 (crash safety): a check
+  of the cap in webdraw_host with two shells, and a live run with two or three peds webbed at once.
+- Merged on the round's own live runs and stills; my live run of the merged tree waits for GTA (claude-yankport thirty-three has it).
+- For the play build: `web_shape` lives in the shared `data/gta/spidersense/trevorswing_fx.ytd`; a rebuild without `--web-dump` drops
+  it and then no shell is drawn. The play launcher must build the ytd with it.
+- Open, as the round says and inside the cut scope only where the user notices: the torso's density, the wall and takedown blankets'
+  old white look, the arm's 2 to 4 frame lag on the first tap.
