@@ -9,6 +9,7 @@
 // (webbed down is the knock-out; with one_hit 0 it is webbed for the effect's 4 s and lives).
 // Scenes: RB tapped four times at a ped 6 m ahead (open ground, with a wall 1 m behind it, with one 3 m behind it); at a ped behind a 2.5 m wall; at a ped 8 m to the side; at nobody.
 #include "ped_world.h"
+#include "webshot.h"
 
 using namespace msm2host;
 using namespace msm2host::pedrig;
@@ -97,6 +98,69 @@ int main(int argc, char** argv) {
               "the takes' taps at 60 Hz: the shots leave 7, 6 and 6 frames after their presses, each two frames after Firing's entry: when the phase's time has reached "
               "DefaultFireTime 0.0333 s (dev/webshot-5's 8 / 6 / 6 are its frame times': state_weapon_firing_replay)");
         Check(p.takenAt - third == 15, "the takes' taps: the third press reaches the effect in " + std::to_string(p.takenAt - third) + " frames (MSM2: 15, 4102 -> 4117)");
+        // The renderer's side (webshot.h): each tap is one shot with its own number, from the hand it fired with to the ped, flying as long as MSM2's (dev/webshot-5: created on 4108, its
+        // first move on 4109, the hit on the eighth move 4116: nine frames of the list) and ending on its last frame at the ped.
+        std::map<uint32_t, std::vector<std::pair<int, WebShot>>> by;
+        for (const auto& [frame, shot] : r.shotLog) by[shot.id].push_back({frame, shot});
+        Check(by.size() == 3, "the shots: one number per tap (" + std::to_string(by.size()) + ")");
+        Vec3 lastOrigin{};
+        int tap = 0;
+        for (const auto& [id, list] : by) {
+            const WebShot& first = list.front().second;
+            const WebShot& end = list.back().second;
+            bool onlyLastEnded = end.ended;
+            for (size_t i = 0; i + 1 < list.size(); ++i) onlyLastEnded = onlyLastEnded && !list[i].second.ended;
+            const Vec3 chest{p.m.r[3].x, p.m.r[3].y, p.m.r[3].z};  // the ped's feet; the body is 0 .. 1.7 m over them
+            std::printf("      shot %u: frames %d .. %d (%zu), from %.2f %.2f %.2f to %.2f %.2f %.2f, hit ped %d\n", id, list.front().first, list.back().first, list.size(), first.origin.x, first.origin.y,
+                        first.origin.z, end.pos.x, end.pos.y, end.pos.z, end.hitPed);
+            Check(list.size() == 9 && onlyLastEnded, "shot " + std::to_string(id) + ": nine frames in the list (MSM2's creation and eight moves), only the last one ended (" + std::to_string(list.size()) + ")");
+            Check(list.front().first == r.shotFrames[size_t(tap)], "shot " + std::to_string(id) + ": listed from its creation frame");
+            Check(end.hitPed == 7 && std::fabs(end.pos.z - chest.z) < 0.5f && end.pos.y > 0.2f && end.pos.y < 2.0f, "shot " + std::to_string(id) + ": it ends on the ped's body");
+            Check(first.origin.y > 0.8f && first.origin.y < 1.8f && std::fabs(first.origin.x) > 0.05f && first.origin.z < 1.0f && length(first.pos - first.origin) < 1e-4f,
+                  "shot " + std::to_string(id) + ": it leaves the hero's hand (chest height, to a side of him) and sits at it on its first frame");
+            Check(length(first.dir) > 0.99f && first.dir.z > 0.95f, "shot " + std::to_string(id) + ": its direction is the unit vector towards the ped");
+            if (tap > 0) Check(length(first.origin - lastOrigin) > 0.1f, "shot " + std::to_string(id) + ": the hands take turns (it leaves the other hand than the shot before)");
+            lastOrigin = first.origin;
+            ++tap;
+        }
+        // The same list fed to the drawer, as the plugin does each frame.
+        WebShotFx fx{msm2::assets::Archives(argv[3])};
+        std::map<uint32_t, std::vector<std::pair<int, std::string>>> seen;
+        const Vec3 eye{0.0f, 2.5f, -4.0f};
+        std::map<uint32_t, int> balls, trails, bursts;
+        std::map<uint32_t, uint32_t> ballTris, bigBurst;
+        size_t at = 0;
+        for (int frame = 0; frame < 600; ++frame) {
+            std::vector<WebShot> now;
+            while (at < r.shotLog.size() && r.shotLog[at].first == frame) now.push_back(r.shotLog[at++].second);
+            fx.frame(now, 1.0f / 60.0f, eye);
+            for (const WebShotRow& row : fx.rows()) {
+                if (row.kind == kBallKind) ++balls[row.id], ballTris[row.id] = std::max(ballTris[row.id], row.tris);
+                if (row.kind == kTrailKind) ++trails[row.id];
+                if (row.kind == kBurstKind) ++bursts[row.id], bigBurst[row.id] = std::max(bigBurst[row.id], row.tris);
+            }
+            for (const FxTri& t : fx.tris()) {
+                const Vec3 a = toMsm2(t.a), b = toMsm2(t.b), c = toMsm2(t.c);
+                if (!(dot(cross(b - a, c - a), eye - a) > 0.0f)) Check(false, "a drawn polygon faces away from the eye");
+            }
+        }
+        for (const auto& [id, list] : by) {
+            Check(balls[id] == 8 && ballTris[id] > 800, "shot " + std::to_string(id) + ": the ball is drawn on the eight frames before the hit (" + std::to_string(balls[id]) + ", up to " + std::to_string(ballTris[id]) + " triangles)");
+            Check(trails[id] >= 9 + 17, "shot " + std::to_string(id) + ": the trail is drawn from the hand to the hit and for 0.3 s after it (" + std::to_string(trails[id]) + " frames)");
+            Check(bursts[id] >= 17, "shot " + std::to_string(id) + ": a burst follows the hit (" + std::to_string(bursts[id]) + " frames)");
+        }
+        const auto it = by.begin();
+        Check(bigBurst[it->first] < 12 && bigBurst[std::next(it, 2)->first] > 40, "the burst of the third hit is the big one with the mist (" + std::to_string(bigBurst[it->first]) + " triangles at the first hit, " +
+              std::to_string(bigBurst[std::next(it, 2)->first]) + " at the third)");
+        // The shell's build-up over the hits (webblanket.h): a share of its pieces, more after each hit.
+        const auto grow = [&](int frame) { return frame < int(r.shellGrow.size()) ? r.shellGrow[size_t(frame)] : 0.0f; };
+        const int hit1 = by.begin()->second.back().first, hit2 = std::next(by.begin(), 1)->second.back().first, hit3 = std::next(by.begin(), 2)->second.back().first;
+        std::printf("      the shell's share of pieces: %.2f at the first hit's frame %d, %.2f 5 frames later, %.2f before the second hit (frame %d), %.2f at it, %.2f 20 frames after it, %.2f at the third\n", grow(hit1 + 1), hit1,
+                    grow(hit1 + 6), grow(hit2 - 1), hit2, grow(hit2 + 1), grow(hit2 + 21), grow(hit3 + 1));
+        Check(grow(hit1 + 1) > 0.1f && grow(hit1 + 1) < 0.35f, "the shell begins thin after the first hit (" + std::to_string(grow(hit1 + 1)) + ")");
+        Check(grow(hit1 + 6) > grow(hit1 + 1) + 0.1f && grow(hit2 - 1) < 0.7f, "it builds up towards the first stage's ceiling, " + std::to_string(grow(hit2 - 1)));
+        Check(grow(hit2 + 21) > grow(hit2 - 1) + 0.1f, "the second hit thickens it (" + std::to_string(grow(hit2 + 21)) + ")");
+        Check(grow(hit3 + 20) > 0.85f, "it is dense after the third (" + std::to_string(grow(hit3 + 20)) + ")");
     }
     {  // 1b. One tap at a ped that lives: the web shell lasts as long as the web status' build-up. The hunter's config (the install): a shot's 10 of
        //     WebbedThreshold 30, WebbedDecayDelay 2 s, WebbedDecayRate 10 a second (the takes' trackers hold these: status_webbed_config_replay on

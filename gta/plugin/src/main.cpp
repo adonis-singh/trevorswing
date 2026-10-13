@@ -441,8 +441,8 @@ void logTick() {
     // The RB shots' balls (kind -3), trails (-4) and bursts (-5), webshot.h: rope = the shot's number, radius = the ball's length, the trail's alpha or the burst's age.
     if (g_host.websDrawn())
         for (const msm2host::WebShotRow& r : g_host.shotFx().rows())
-            fprintf(g_webs, "%d,%u,%d,0,0x01,2,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.5f,0.0000,%u,0,0,0,%u,0\n", frame, r.id, r.kind, r.near.x, r.near.y, r.near.z, r.far.x, r.far.y,
-                r.far.z, r.size, r.tris, r.tris);
+            fprintf(g_webs, "%d,%u,%d,0,0x01,2,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.5f,0.0000,%u,0,0,0,%u,0\n", frame, r.id, r.kind, r.nearEnd.x, r.nearEnd.y, r.nearEnd.z, r.farEnd.x, r.farEnd.y,
+                r.farEnd.z, r.size, r.tris, r.tris);
 
     int arr[1024];
     for (char kind : {'v', 'p'}) {
