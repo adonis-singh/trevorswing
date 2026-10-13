@@ -10,9 +10,11 @@
 namespace msm2::status {
 
 struct WebbedConfig {
-  float threshold = 0;                    // WebbedThreshold: the amount at which the enemy is webbed (Prius Threshhold, tracker +0x350). Unauthored: not known (0)
+  // The defaults are the class's: BotConfigStatusEffects vf10 0x1d261c0 (SetDefaults; vtable 0x572b430) writes +0x57c 100, +0x580 0, +0x584 0, +0x588 20,
+  // +0x58c 10, +0x590 1, +0x594 0, +0x598 1, +0x59c 0, and of the shell's flags only WebbedCanBeIncapacitated (+0x5a7) 1.
+  float threshold = 100;                  // WebbedThreshold: the amount at which the enemy is webbed (Prius Threshhold, tracker +0x350)
   float decayRate = 10;                   // WebbedDecayRate: amount per second once the delay is over (+0x354)
-  float decayDelay = 0;                   // WebbedDecayDelay: seconds after the last hit before it decays, negative: never (+0x358). Unauthored: not known (0)
+  float decayDelay = 1;                   // WebbedDecayDelay: seconds after the last hit before it decays, negative: never (+0x358)
   float durationMod = 1;                  // WebbedDurationMod: factor on the effect's duration (+0x360)
   float blockoutTime = 0;                 // WebbedBlockoutTime: seconds after the effect ended in which no hit counts (+0x3ac)
   float resistanceGain = 0;               // WebbedRepeatedlyResistanceGain: the share of the next hit refused after each webbing (+0x3b0), up to

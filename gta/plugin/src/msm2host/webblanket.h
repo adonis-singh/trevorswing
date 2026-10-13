@@ -115,7 +115,7 @@ public:
     // OnlyUseFullShellForFullStatus) its FullShell; at the full status "_webImpact_full" / FullShell. The Kraven hunter's config has only FullShell
     // (enm_male_webwrap_anim.model, 107 joints, the web blanket's material), so that is the shell from the first hit. It is matched joint by joint to the
     // bot (0x16e8160) and removed by 0x16e79e0: (a) by the tracker's own update 0x16e7c60 when the build-up is 0 and the StatusEffectWebbed no longer
-    // applied (hosted: WebBlanketWorld::webbed; a dead ped's tracker is dropped by the host, so his shell stays with the body); (b) at an
+    // applied (hosted: WebBlanketWorld::webbed, counted once the status has taken the hit; a dead ped's tracker is dropped by the host, so his shell stays with the body); (b) at an
     // ActiveFinisherStartedVictimSideEvent when the config has DestroyWebShellOnFinisher (handler 0x16e7660); (c) at a
     // StatusEffectTrackerWebbedBlockWebShellEvent, a clip event that blocks the shell for its Duration (0x16e7740); with DissolveWebShellOnDeath the
     // update ends the effect of a bot that is no longer alive. (b), (c) and the config's three flags are not hosted.

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "enemy.h"
+#include "webblanket.h"
 #include "msm2/assets.h"
 #include "msm2/webline.h"
 #include "mxcsr.h"
@@ -106,10 +107,18 @@ struct PedWorld final : World {
     }
     Mat4 pedMatrix(int p) override { return ped.at(p).m; }
     bool pedBone(int p, uint32_t locator, Vec3* pos) override {
-        if (locator != msm2::assets::NameHash("igLoc_neck")) return false;
         const Mat4& m = ped.at(p).m;
-        *pos = {m.r[3].x, m.r[3].y + kNeckHeight, m.r[3].z};
-        return true;
+        // The neck, and the torso a web shell goes on (webblanket.h): the chest, the lower spine and the shoulders, upright.
+        const struct {
+            const char* name;
+            float side, up;
+        } bones[] = {{"igLoc_neck", 0.0f, kNeckHeight}, {"igLoc_chest", 0.0f, 1.3f}, {"igLoc_spine_B", 0.0f, 1.0f}, {"igLoc_LF_uparm", -0.2f, 1.45f}, {"igLoc_RT_uparm", 0.2f, 1.45f}};
+        for (const auto& b : bones) {
+            if (locator != msm2::assets::NameHash(b.name)) continue;
+            *pos = {m.r[3].x + b.side * m.r[0].x, m.r[3].y + b.up, m.r[3].z + b.side * m.r[0].z};
+            return true;
+        }
+        return false;
     }
     void placePed(int p, const Mat4& m) override {
         const Mat4& was = ped.at(p).m;
@@ -222,6 +231,7 @@ struct Result {
         uint32_t entity, joint;
         Vec3 far;
     };
+    int shellFirst = -1, shellLast = -1;  // the first and the last frame a web shell is drawn whole (webblanket.h: a sheet drawn uncut)
     int maxLines = 0;         // ropes held at once during the line fire
     std::vector<Line> lines;  // the ropes held in the line fire's last frame
     int pedHits = 0;
@@ -297,6 +307,9 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
             std::printf("      frame %d (state %s) threw: %s\n", f, last.c_str(), e.what());
             break;
         }
+        if (out.blankets)
+            for (const WebBlanketSheet& sheet : *out.blankets)
+                if (sheet.cut == 1 && sheet.dissolve == 0.0f) r.shellFirst = r.shellFirst < 0 ? f : r.shellFirst, r.shellLast = f;
         observed = {out.pos, out.vel};
         if (last != out.state) {
             last = out.state;

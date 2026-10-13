@@ -846,6 +846,25 @@ void BlanketChecks(const msm2::assets::Archives& archives) {
         }
         Check(worn && std::fabs(float(gone + 1) * kDt - 0.5f) < 0.04f,
               "the web shell stays while the web status holds it and is gone " + std::to_string(float(gone + 1) * kDt) + " s after the status ran out");
+        // The host's tracker has the hit's build-up an update after the hit: a shell the status has not taken yet stays; one it never takes goes.
+        HostWebBlankets late(archives);
+        Victim ped4;
+        ped4.held = false;
+        late.shell(7);
+        for (int fr = 0; fr < 2; ++fr) late.frame(false, 0.0f, kDt, heroAt, ped4);
+        ped4.held = true;
+        for (int fr = 0; fr < 180; ++fr) late.frame(false, 0.0f, kDt, heroAt, ped4);
+        const bool stays = late.sheets().size() == 1 && late.sheets()[0].dissolve == 0.0f;
+        HostWebBlankets never(archives);
+        never.shell(7);
+        ped4.held = false;
+        int last = -1;
+        for (int fr = 0; fr < 90; ++fr) {
+            never.frame(false, 0.0f, kDt, heroAt, ped4);
+            if (!never.sheets().empty()) last = fr;
+        }
+        Check(stays && std::fabs(float(last + 1) * kDt - 0.6f) < 0.05f,
+              "a shell whose status takes the hit two updates late is whole 3 s on; one the status never takes is gone after " + std::to_string(float(last + 1) * kDt) + " s");
     }
     // The Prius' JointHints (0x16cbd70): each hint the victim has goes to the grid joint nearest to it while the frame follows him (0.25 s); the
     // fake victim has three of the eight (igLoc_head, igLoc_RT_uparm, igLoc_LF_uparm). A hinted joint's ray is thrown at the hint's place.
