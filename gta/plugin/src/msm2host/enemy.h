@@ -144,6 +144,8 @@ public:
     // The frame: every reacting bot's state machine, motion and pose, the GTA ped placed and posed; bots back on
     // their feet or dead go back to GTA.
     void frame(World& w, double now, float dt, const EnemyHero& hero);
+    // Crash safety: every bot and preview dropped without touching the World (Host::recover releases the peds through GtaWorld::releaseAll).
+    void forget();
     // The peds MSM2 drives now and their bot states (the plugin's log).
     std::string status() const;
     // The plugin log's per-frame column: each bot as ped:phase:clip:x/y/z (its MSM2 world):x/y/z (GTA's ped,

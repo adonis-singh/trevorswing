@@ -98,10 +98,9 @@ public:
     // another swing point).
     void restart();
 
-    // Live play (main.cpp g_play): after an exception left tick(), hands the ped back to GTA if the traversal was
-    // active, rebuilds the traversal as restart() does and keeps the host's own entries off for kFatalPause seconds
-    // (a throw that repeats every frame then costs one rebuild per pause, and GTA stays playable).
-    void recover();
+    // Crash safety (main.cpp core_tick): after an exception or a fault in the host. Trevor goes back to GTA (control, camera, no held clip, velocity kept), every ped MSM2 drove
+    // goes back to GTA's AI, the gunmen's guns and the time scale 1 too, the traversal is rebuilt; the host's entries stay off for pauseSeconds. Health is untouched.
+    void recover(float pauseSeconds = 3.0f);
     // A line for the player, set by a hand-back he did not ask for; main.cpp shows it and clears it.
     std::string notice;
 

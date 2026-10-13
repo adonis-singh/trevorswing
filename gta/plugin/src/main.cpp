@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cassert>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -144,6 +146,11 @@ bool g_hud = true;
 // ped back to GTA and is shown on screen instead of ending the game, so the player keeps playing and can say what
 // happened. Harness sessions keep the hard fatal.
 bool g_play = false;
+std::string g_faultKind;           // ctl `inject`: the failure the next tick makes
+volatile int* volatile g_nullPtr = nullptr;
+bool g_failRecover = false;        // ctl `inject recover`: the next recovery fails too
+std::vector<time_t> g_fatalTimes;  // wall clock of the recent fatals (core_tick)
+float g_recoverPause = 3.0f;       // seconds the host's entries stay off after the fatal being handled
 std::string g_notice;    // shown top-left while g_noticeLeft > 0
 float g_noticeLeft = 0;  // seconds
 
@@ -1030,6 +1037,10 @@ void handle(long id, const std::vector<std::string>& a) {
     } else if (c == "anim_playing") {
         Ped target = a.size() > 3 ? n(a, 3) : p;
         reply(id, "ok", fmt("playing=%d", ENTITY::IS_ENTITY_PLAYING_ANIM(target, a.at(1).c_str(), a.at(2).c_str(), 3)));
+    } else if (c == "inject") {
+        // inject <throw|logic|unknown|abort|assert|segv|ud2|divzero|recover>: the next tick fails that way before the host runs (crash safety test; live play and `play 1` hand back)
+        g_faultKind = a.at(1);
+        reply(id, "ok", "inject=" + g_faultKind);
     } else if (c == "play") {
         // play [0|1]: live play's fatal hand-back (g_play) off/on; replies the setting
         if (a.size() > 1) g_play = n(a, 1);
@@ -1610,10 +1621,21 @@ void initChannel() {
 
 // A hardware fault in the script fiber ends GTA with no message. This writes the fault and the unwound stack as
 // offsets into this DLL (gta/harness/fault_sym.py names them) before GTA's own handling ends the process.
+// Live play (g_play) survives a fault in this DLL's code on the script thread and an abort() / assert (the ported code's "not hosted" paths) the same way an exception does
+// (docs/log/claude-robust.md): the handler redirects the thread to faultJump, which jumps back into guarded() below the tick (no destructor of the failed frames runs; the
+// host rebuilds everything the failed frame could have left half done, Host::recover), and core_tick hands Trevor back to GTA.
 uintptr_t g_coreBase = 0, g_coreEnd = 0;
 PVOID g_faultHandler = nullptr;
+void* g_jump[5];                       // __builtin_setjmp buffer of guarded()
+volatile bool g_jumpArmed = false;     // guarded() is on the stack
+DWORD g_scriptThread = 0;              // the thread guarded() runs on: faults on other threads (audio) are not recoverable
+char g_faultWhat[480] = "";            // what left the tick (set by the handlers)
 
 bool inCore(DWORD64 a) { return a >= g_coreBase && a < g_coreEnd; }
+
+[[noreturn]] __attribute__((noinline)) void faultJump() { __builtin_longjmp(g_jump, 1); }
+
+bool recoverableHere() { return g_play && g_jumpArmed && GetCurrentThreadId() == g_scriptThread; }
 
 LONG CALLBACK onFault(EXCEPTION_POINTERS* ep) {
     DWORD code = ep->ExceptionRecord->ExceptionCode;
@@ -1655,11 +1677,40 @@ LONG CALLBACK onFault(EXCEPTION_POINTERS* ep) {
         snprintf(rip, sizeof rip, "core+0x%llx", ep->ContextRecord->Rip - g_coreBase);
     else
         hangwatch::name(ep->ContextRecord->Rip, rip, sizeof rip);
-    fprintf(g_out, "0 evt %s code=0x%08lX rip=%s addr=0x%llx stack=%s\n", fatal ? "fatal fault" : "fault_outside", code, rip,
+    const bool recover = fatal && code != EXCEPTION_STACK_OVERFLOW && inCore(ep->ContextRecord->Rip) && recoverableHere();
+    fprintf(g_out, "0 evt %s code=0x%08lX rip=%s addr=0x%llx stack=%s\n", recover ? "fault_handback" : fatal ? "fatal fault" : "fault_outside", code, rip,
             ep->ExceptionRecord->NumberParameters > 1 ? ep->ExceptionRecord->ExceptionInformation[1] : 0ull, stack);
     fflush(g_out);
     flushLog();
-    return EXCEPTION_CONTINUE_SEARCH;
+    if (!recover) return EXCEPTION_CONTINUE_SEARCH;
+    snprintf(g_faultWhat, sizeof g_faultWhat, "hardware fault code=0x%08lX rip=%s addr=0x%llx stack=%s", code, rip,
+             ep->ExceptionRecord->NumberParameters > 1 ? ep->ExceptionRecord->ExceptionInformation[1] : 0ull, stack);
+    g_jumpArmed = false;
+    ep->ContextRecord->Rsp = ((ep->ContextRecord->Rsp - 0x1000) & ~0xFull) - 8;  // below anything the faulting frames use, as at a function's entry
+    ep->ContextRecord->Rip = reinterpret_cast<DWORD64>(&faultJump);
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+// abort(), assert() and the CRT's fatal paths (the ported code's unreached cases: std::abort in port/) raise SIGABRT on the calling thread: in live play that leaves the tick
+// like a fault; otherwise the default (the process ends).
+void onAbort(int) {
+    if (recoverableHere()) {
+        void* frames[16];
+        const USHORT count = CaptureStackBackTrace(0, 16, frames, nullptr);
+        int n = snprintf(g_faultWhat, sizeof g_faultWhat, "abort() or a failed assert, stack=");
+        for (USHORT i = 0; i < count && n < static_cast<int>(sizeof g_faultWhat) - 24; ++i) {
+            const auto a = reinterpret_cast<uintptr_t>(frames[i]);
+            n += a >= g_coreBase && a < g_coreEnd ? snprintf(g_faultWhat + n, sizeof g_faultWhat - n, "%llx,", static_cast<unsigned long long>(a - g_coreBase))
+                                                  : snprintf(g_faultWhat + n, sizeof g_faultWhat - n, "?,");
+        }
+        fprintf(g_out, "0 evt fault_handback abort %s\n", g_faultWhat);
+        fflush(g_out);
+        flushLog();
+        g_jumpArmed = false;
+        faultJump();
+    }
+    signal(SIGABRT, SIG_DFL);
+    raise(SIGABRT);
 }
 
 void installFaultHandler() {
@@ -1671,6 +1722,10 @@ void installFaultHandler() {
     g_coreBase = reinterpret_cast<uintptr_t>(m);
     g_coreEnd = g_coreBase + nt->OptionalHeader.SizeOfImage;
     g_faultHandler = AddVectoredExceptionHandler(1, onFault);
+    // A failed assert or abort() must not open a message box (it would freeze the script thread): the CRT writes to stderr and raises SIGABRT.
+    _set_error_mode(_OUT_TO_STDERR);
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+    signal(SIGABRT, onAbort);
 }
 
 }  // namespace
@@ -1720,58 +1775,151 @@ extern "C" __declspec(dllexport) void core_init() {
     reply(0, "evt", fmt("started frame=%d version=%d play=%d", MISC::GET_FRAME_COUNT(), shv::getGameVersion(), g_play));
 }
 
+namespace {
+
+// Test hook (ctl `inject <kind>`, docs/log/claude-robust.md): makes the next tick fail the way real failures do, just before the host runs.
+void injectNow() {
+    const std::string kind = std::exchange(g_faultKind, {});
+    if (kind.empty()) return;
+    if (kind == "throw") throw std::runtime_error("injected exception");
+    if (kind == "logic") throw std::logic_error("injected logic_error (a case the host does not host)");
+    if (kind == "unknown") throw 7;
+    if (kind == "abort") std::abort();
+    if (kind == "assert") assert(kind.empty() && "injected assert");
+    if (kind == "segv") *g_nullPtr = 1;
+    if (kind == "ud2") __builtin_trap();
+    if (kind == "divzero") {
+        volatile int zero = 0;
+        g_nullPtr = reinterpret_cast<volatile int*>(static_cast<intptr_t>(1 / zero));
+    }
+    if (kind == "recover") g_failRecover = true, throw std::runtime_error("injected exception, and its recovery fails");
+}
+
+// One frame of the plugin. An exception must not leave the script fiber (core_tick catches it).
+void tickBody() {
+    traceBones("start");
+    pollCommands();
+    for (size_t i = 0; i < g_tasks.size();) {
+        if (g_tasks[i].poll())
+            g_tasks.erase(g_tasks.begin() + static_cast<long>(i));
+        else
+            ++i;
+    }
+    msm2host::answers::frame(static_cast<uint32_t>(MISC::GET_FRAME_COUNT()));
+    menuTick();
+    injectNow();
+    g_host.tick();
+    squareTick();
+    hitTick();
+    for (const std::string& e : g_host.takeThreatEvents()) reply(0, "evt", "threat " + e);
+    for (const std::string& e : msm2host::takeWamStarts()) reply(0, "evt", fmt("wam_start frame=%d %s", MISC::GET_FRAME_COUNT(), e.c_str()));
+    if (!g_host.notice.empty()) {
+        reply(0, "evt", fmt("notice frame=%d %s", MISC::GET_FRAME_COUNT(), g_host.notice.c_str()));
+        if (g_play && g_settings.notices) showNotice(g_host.notice);
+        g_host.notice.clear();
+    }
+    noticeTick();
+    drawTick();
+    if (!g_hud) {
+        HUD::HIDE_HUD_AND_RADAR_THIS_FRAME();
+        HUD::THEFEED_HIDE_THIS_FRAME();
+        HUD::HIDE_HELP_TEXT_THIS_FRAME();
+    }
+    freezeTick();
+    camOrbitTick();
+    logTick();
+    traceBones("end");
+}
+
+// Runs fn below a __builtin_setjmp: true when a hardware fault or an abort() in this DLL's code left it (g_faultWhat), false when it returned. Exceptions pass through.
+__attribute__((noinline)) bool guarded(void (*fn)()) {
+    g_scriptThread = GetCurrentThreadId();
+    const unsigned csr = simd::getcsr();
+    if (__builtin_setjmp(g_jump) == 0) {
+        g_jumpArmed = true;
+        fn();
+        g_jumpArmed = false;
+        return false;
+    }
+    g_jumpArmed = false;
+    simd::setcsr(csr);  // the failed frame may have been inside GameMxcsr
+    return true;
+}
+
+// The state the failed tick leaves for the log: the host's last hosted state, or "gta".
+const char* hostedState() { return g_host.active() && g_host.last().out.state ? g_host.last().out.state : "gta"; }
+
+// Trevor back to GTA when the host itself cannot do it (its recovery failed): control on, thawed, script cameras off, time scale 1; the mod stays off for the session.
+void emergencyHandBack() {
+    const Ped p = PLAYER::PLAYER_PED_ID();
+    g_host.enabled = false;
+    ENTITY::FREEZE_ENTITY_POSITION(p, false);
+    PLAYER::SET_PLAYER_CONTROL(PLAYER::PLAYER_ID(), true, 0);
+    PED::SET_PED_CAN_RAGDOLL(p, true);
+    CAMERA::RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0);
+    MISC::SET_TIME_SCALE(1.0f);
+    PAD::STOP_CONTROL_SHAKE(0);
+}
+
+void recoverBody() {
+    if (std::exchange(g_failRecover, false)) throw std::runtime_error("injected failure of the recovery");
+    g_host.recover(g_recoverPause);
+}
+
+}  // namespace
+
 // An exception must not leave the script fiber: it would abort GTA with no message.
 extern "C" __declspec(dllexport) int core_tick() {
     hangwatch::beat();
+    bool failed = false;
+    std::string what;
+    const char* state = "gta";
     try {
-        traceBones("start");
-        pollCommands();
-        for (size_t i = 0; i < g_tasks.size();) {
-            if (g_tasks[i].poll())
-                g_tasks.erase(g_tasks.begin() + static_cast<long>(i));
-            else
-                ++i;
-        }
-        msm2host::answers::frame(static_cast<uint32_t>(MISC::GET_FRAME_COUNT()));
-        menuTick();
-        g_host.tick();
-        squareTick();
-        hitTick();
-        for (const std::string& e : g_host.takeThreatEvents()) reply(0, "evt", "threat " + e);
-        for (const std::string& e : msm2host::takeWamStarts()) reply(0, "evt", fmt("wam_start frame=%d %s", MISC::GET_FRAME_COUNT(), e.c_str()));
-        if (!g_host.notice.empty()) {
-            reply(0, "evt", fmt("notice frame=%d %s", MISC::GET_FRAME_COUNT(), g_host.notice.c_str()));
-            if (g_play && g_settings.notices) showNotice(g_host.notice);
-            g_host.notice.clear();
-        }
-        noticeTick();
-        drawTick();
-        if (!g_hud) {
-            HUD::HIDE_HUD_AND_RADAR_THIS_FRAME();
-            HUD::THEFEED_HIDE_THIS_FRAME();
-            HUD::HIDE_HELP_TEXT_THIS_FRAME();
-        }
-        freezeTick();
-        camOrbitTick();
-        logTick();
-        traceBones("end");
+        if (guarded(tickBody)) failed = true, what = g_faultWhat;
     } catch (const std::exception& e) {
-        const char* state = g_host.active() && g_host.last().out.state ? g_host.last().out.state : "gta";
-        reply(0, "evt", fmt("%s frame=%d state=%s %s", g_play ? "fatal_handback" : "fatal", MISC::GET_FRAME_COUNT(), state, e.what()));
+        failed = true, what = e.what();
+    } catch (...) {
+        failed = true, what = "an exception that is not a std::exception";
+    }
+    g_jumpArmed = false;
+    if (failed) {
+        state = hostedState();
+        reply(0, "evt", fmt("%s frame=%d state=%s %s", g_play ? "fatal_handback" : "fatal", MISC::GET_FRAME_COUNT(), state, what.c_str()));
         flushLog();
         if (!g_play) std::abort();
+        // Fatals within two minutes of each other make the pause longer (3, 10, 30, 60 s): a failure that repeats on every entry costs the player a rebuild now and then, not a
+        // hand-back loop.
+        const time_t now = time(nullptr);
+        while (!g_fatalTimes.empty() && now - g_fatalTimes.front() > 120) g_fatalTimes.erase(g_fatalTimes.begin());
+        g_fatalTimes.push_back(now);
+        static const float kPause[] = {3.0f, 10.0f, 30.0f, 60.0f};
+        g_recoverPause = kPause[std::min<size_t>(g_fatalTimes.size(), 4) - 1];
+        bool recovered = false;
+        std::string again;
         try {
-            g_host.recover();
-        } catch (const std::exception& again) {
-            reply(0, "evt", fmt("fatal frame=%d recover: %s", MISC::GET_FRAME_COUNT(), again.what()));
-            std::abort();
+            if (guarded(recoverBody))
+                again = g_faultWhat;
+            else
+                recovered = true;
+        } catch (const std::exception& e) {
+            again = e.what();
+        } catch (...) {
+            again = "an exception that is not a std::exception";
+        }
+        g_jumpArmed = false;
+        if (!recovered) {
+            reply(0, "evt", fmt("fatal_handback frame=%d recover failed (the mod is off until the game restarts): %s", MISC::GET_FRAME_COUNT(), again.c_str()));
+            guarded(+[] { emergencyHandBack(); });
+            g_jumpArmed = false;
         }
         // The session's fatals outlive the next launch (play.sh empties out.txt).
         if (FILE* f = fopen((g_dir + "\\play_fatals.txt").c_str(), "ab")) {
-            fprintf(f, "%lld frame=%d state=%s %s\n", static_cast<long long>(time(nullptr)), MISC::GET_FRAME_COUNT(), state, e.what());
+            fprintf(f, "%lld frame=%d state=%s %s%s%s\n", static_cast<long long>(now), MISC::GET_FRAME_COUNT(), state, what.c_str(), recovered ? "" : " | recover failed: ", recovered ? "" : again.c_str());
             fclose(f);
         }
-        if (g_settings.notices) showNotice(fmt("TrevorSwing error in %s (GTA has control, swinging is back in 3 s): %s", state, e.what()));
+        if (g_settings.notices)
+            showNotice(recovered ? fmt("TrevorSwing error in %s (GTA has control, swinging is back in %.0f s): %s", state, g_recoverPause, what.substr(0, 200).c_str())
+                                 : fmt("TrevorSwing error in %s and its recovery failed: the mod is off until the game restarts. %s", state, what.substr(0, 200).c_str()));
     }
     return g_reload;
 }

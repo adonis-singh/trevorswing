@@ -326,6 +326,13 @@ HostEnemies::HostEnemies(const std::string& dir, const std::string& msm2Dir, con
     : anim_(dir, msm2Dir), reactData_(ReadFile(reactGraph), kHunterReactGraph), react_(reactData_) {}
 HostEnemies::~HostEnemies() = default;
 
+void HostEnemies::forget() {
+    bots_.clear();
+    previews_.clear();
+    webPatches_.clear();
+    hero_ = {};
+}
+
 namespace {
 uint32_t ClassHash(const ag::Data& d, const char* name) {
     const uint32_t h = msm2::wam::Crc32Name(name);
