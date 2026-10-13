@@ -23,58 +23,6 @@ void Put(uint8_t* p, size_t off, T v) {
   std::memcpy(p + off, &v, sizeof v);
 }
 
-// The arc from where the hero is (0x1242340, inlined in the driver's OnEnter): up to the point's height (at least
-// the jump's own) in the jump's time scaled with the height.
-void Trajectory(JumpToAirTargetDriver& d, JumpToAirTargetDriverEnv& env) {
-  const JumpMotionConfig cfg = env.MotionConfig();
-  sf h = cfg.jumpHeight;
-  if (!Zero(d.point)) {
-    const sf py = d.point.y;
-    const Vec3 pos = env.Position();
-    h = fmax_sse(py - sf(pos.y), sf(cfg.jumpHeight));
-  }
-  const sf tt = sf(cfg.timeToPeak) * sf(cfg.timeToPeak);
-  const sf up = h * sf(-2.0f);
-  const sf t2 = fmax_sse((tt * h) / sf(cfg.jumpHeight), sf(0.0f));
-  const sf a = up / t2;
-  const sf t = sqrt_ss(t2);
-  d.vel = {0.0f, float(FlipSign(a * t)), 0.0f};
-  d.accel = float(a);
-  d.time = float(t + sf(d.start));
-}
-
-// 0x1242b00, inlined in 0x1242560: the arc re-aimed at the point from where the hero is now, in the time left.
-void Retarget(JumpToAirTargetDriver& d, JumpToAirTargetDriverEnv& env) {
-  if (Zero(d.point)) return;
-  const sf T = d.time;
-  const Vec3 pos = env.Position();
-  sf dz = sf(d.point.z) - sf(pos.z);
-  sf dx = sf(d.point.x) - sf(pos.x);
-  const sf dy = sf(d.point.y) - sf(pos.y);
-  if (T > sf(0.0f)) {
-    const sf a = (dy * sf(-2.0f)) / (T * T);
-    d.vel.y = float(FlipSign(T * a));
-    const sf m = fmax_sse(fmax_sse(fabs_bits(dz), sf(0.0f)), fabs_bits(dx));
-    d.accel = float(a);
-    sf dist = 0.0f;
-    if (m > sf(0.0f)) {
-      const sf s = sf(1.0f) / m;
-      dx = dx * s;
-      dz = dz * s;
-      const sf len = sqrt_ss(dx * dx + dz * dz);
-      const sf inv = sf(1.0f) / len;
-      dz = dz * inv;
-      dx = dx * inv;
-      dist = len * m;
-    }
-    const sf speed = dist / T;
-    d.vel.x = float(dx * speed);
-    d.vel.z = float(dz * speed);
-  } else {
-    d.vel.y = float(FlipSign(T * sf(d.accel)));
-  }
-}
-
 }  // namespace
 
 JumpToAirTargetRequest JumpToAirTargetRequestBase(uint32_t typeId) {
@@ -120,6 +68,59 @@ void JumpToAirTargetProcMessage(JumpToAirTargetProcEnv& env) {
 }
 
 // ---- driver --------------------------------------------------------------------------------------------------------
+
+// 0x1242340, inlined in the driver's OnEnter: the arc from where the hero is: up to the point's height (at least
+// the jump's own) in the jump's time scaled with the height.
+void JumpToAirTargetTrajectory(JumpToAirTargetDriver& d, JumpToAirTargetDriverEnv& env) {
+  const JumpMotionConfig cfg = env.MotionConfig();
+  sf h = cfg.jumpHeight;
+  if (!Zero(d.point)) {
+    const sf py = d.point.y;
+    const Vec3 pos = env.Position();
+    h = fmax_sse(py - sf(pos.y), sf(cfg.jumpHeight));
+  }
+  const sf tt = sf(cfg.timeToPeak) * sf(cfg.timeToPeak);
+  const sf up = h * sf(-2.0f);
+  const sf t2 = fmax_sse((tt * h) / sf(cfg.jumpHeight), sf(0.0f));
+  const sf a = up / t2;
+  const sf t = sqrt_ss(t2);
+  d.vel = {0.0f, float(FlipSign(a * t)), 0.0f};
+  d.accel = float(a);
+  d.time = float(t + sf(d.start));
+}
+
+// 0x1242b00, inlined in 0x1242560: the arc re-aimed at the point from where the hero is now, in the time left.
+void JumpToAirTargetRetarget(JumpToAirTargetDriver& d, JumpToAirTargetDriverEnv& env) {
+  env.Target();  // resolved, not used
+  if (Zero(d.point)) return;
+  const sf T = d.time;
+  const Vec3 pos = env.Position();
+  sf dz = sf(d.point.z) - sf(pos.z);
+  sf dx = sf(d.point.x) - sf(pos.x);
+  const sf dy = sf(d.point.y) - sf(pos.y);
+  if (T > sf(0.0f)) {
+    const sf a = (dy * sf(-2.0f)) / (T * T);
+    d.vel.y = float(FlipSign(T * a));
+    const sf m = fmax_sse(fmax_sse(fabs_bits(dz), sf(0.0f)), fabs_bits(dx));
+    d.accel = float(a);
+    sf dist = 0.0f;
+    if (m > sf(0.0f)) {
+      const sf s = sf(1.0f) / m;
+      dx = dx * s;
+      dz = dz * s;
+      const sf len = sqrt_ss(dx * dx + dz * dz);
+      const sf inv = sf(1.0f) / len;
+      dz = dz * inv;
+      dx = dx * inv;
+      dist = len * m;
+    }
+    const sf speed = dist / T;
+    d.vel.x = float(dx * speed);
+    d.vel.z = float(dz * speed);
+  } else {
+    d.vel.y = float(FlipSign(T * sf(d.accel)));
+  }
+}
 
 void JumpToAirTargetPoint(JumpToAirTargetDriver& d, JumpToAirTargetDriverEnv& env) {
   if (!env.Target()) return;
@@ -179,7 +180,7 @@ void JumpToAirTargetDriverOnEnter(JumpToAirTargetDriver& d, const JumpToAirTarge
   env.Cache108();
   env.CameraTargetId();
   JumpToAirTargetPoint(d, env);
-  Trajectory(d, env);
+  JumpToAirTargetTrajectory(d, env);
   env.ActorFb8ca0();
   env.CameraTarget();
   env.JumpEvent();
@@ -207,8 +208,7 @@ void JumpToAirTargetDriverOnExit(JumpToAirTargetDriverEnv& env) {
 
 void JumpToAirTargetUpdate(JumpToAirTargetDriver& d, float dt, JumpToAirTargetDriverEnv& env) {
   JumpToAirTargetPoint(d, env);
-  env.Target();
-  Retarget(d, env);
+  JumpToAirTargetRetarget(d, env);
   JumpToAirTargetAction a{};
   // Before the clip's travel time the hero moves by the clip; after it along the arc.
   const sf before = sf(d.start) - sf(env.GraphTime());

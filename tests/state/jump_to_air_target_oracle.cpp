@@ -1,5 +1,5 @@
 // Oracle test of HeroStateJumpToAirTarget (port/state/jump_to_air_target.cpp) against Spider-Man2.exe: the driver's
-// target point 0x1242c70, OnEnter 0x12418d0, CheckTransitions 0x1241d10, OnExit 0x1241cd0 and update 0x1242560, the
+// target point 0x1242c70, arc 0x1242340, re-aim 0x1242b00, OnEnter 0x12418d0, CheckTransitions 0x1241d10, OnExit 0x1241cd0 and update 0x1242560, the
 // processor's OnEnter 0x1241480, OnExit 0x1241580 and message 0x1241650, and TM +0x138 0x1107fd0. The engine's callees
 // are logging stubs whose answers change with every call (a port that asks in another order or another number of
 // times reads other values); 0x1456b20, 0x12417a0 with its base constructors, the sqrt and the arithmetic run in the
@@ -512,6 +512,8 @@ int main(int argc, char** argv) {
   put<uint64_t>(c.c658 + 0x1e8, uint64_t(c.c108));
   put<uint64_t>(c.msg, uint64_t(c.msgDef));
   auto o_point = o.fn<MSABI void (*)(void*)>(0x1242c70);
+  auto o_arc = o.fn<MSABI void (*)(void*)>(0x1242340);
+  auto o_reaim = o.fn<MSABI void (*)(void*)>(0x1242b00);
   auto o_enter = o.fn<MSABI void (*)(void*, const void*)>(0x12418d0);
   auto o_check = o.fn<MSABI bool (*)(void*)>(0x1241d10);
   auto o_exit = o.fn<MSABI void (*)(void*)>(0x1241cd0);
@@ -614,6 +616,19 @@ int main(int argc, char** argv) {
       nExact += knock && kp.x == g_tinyX && kp.z == g_tinyZ && c.pos.x == 0.0f && c.pos.z == 0.0f;
     }
     put<uint64_t>(c.tgt, uint64_t(c.tgtXf));
+    // ---- 0x1242340 and 0x1242b00, the out-of-line copies of the arc and its re-aim
+    std::memcpy(c.drv, start, sizeof start);
+    c.reset(), o_arc(c.drv);
+    std::memcpy(want, c.drv, sizeof want), wantLog = c.log;
+    std::memcpy(c.drv, start, sizeof start);
+    c.reset(), JumpToAirTargetTrajectory(d, env);
+    cmpDrv("0x1242340 driver", i), cmpLog("0x1242340 calls", i);
+    std::memcpy(c.drv, start, sizeof start);
+    c.reset(), o_reaim(c.drv);
+    std::memcpy(want, c.drv, sizeof want), wantLog = c.log;
+    std::memcpy(c.drv, start, sizeof start);
+    c.reset(), JumpToAirTargetRetarget(d, env);
+    cmpDrv("0x1242b00 driver", i), cmpLog("0x1242b00 calls", i);
     // ---- 0x1242560
     const float dt = pick(r, d.time, 0.001f, 0.05f);
     std::memcpy(c.drv, start, sizeof start);

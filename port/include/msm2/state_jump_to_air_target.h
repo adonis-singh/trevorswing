@@ -11,7 +11,8 @@
 //              vf10 / vf20 / vf21 are HeroStateJumpBase's (0x12dfad0, 0x12dfb60, 0x12dfbc0). No batch.
 //   driver:    OnEnter vf11 0x12418d0, CheckTransitions vf12 0x1241d10, OnExit vf13 0x1241cd0, batch +0x00 0x1241ed0
 //              -> 0x1242560 (the action message), the target point 0x1242c70. 0x1241f40, 0x1241fd0, 0x1242160,
-//              0x1242340, 0x1242440 and 0x1242b00 are out-of-line copies of pieces inlined in these (no caller).
+//              0x1242340, 0x1242440 and 0x1242b00 are out-of-line copies of pieces inlined in these (no caller); the
+//              arc 0x1242340 and its re-aim 0x1242b00 are functions of the port too.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -146,6 +147,8 @@ struct JumpToAirTargetDriverEnv {
 };
 
 void JumpToAirTargetPoint(JumpToAirTargetDriver& d, JumpToAirTargetDriverEnv& env);                       // 0x1242c70
+void JumpToAirTargetTrajectory(JumpToAirTargetDriver& d, JumpToAirTargetDriverEnv& env);                  // 0x1242340
+void JumpToAirTargetRetarget(JumpToAirTargetDriver& d, JumpToAirTargetDriverEnv& env);                    // 0x1242b00
 void JumpToAirTargetDriverOnEnter(JumpToAirTargetDriver& d, const JumpToAirTargetRequest& r,
                                   JumpToAirTargetDriverEnv& env);                                          // vf11 0x12418d0
 // f7a94: .data 0x99e7a94 (2.2), the mover +0x448 limit HeroStateJumpLocal's CheckTransitions shares.
