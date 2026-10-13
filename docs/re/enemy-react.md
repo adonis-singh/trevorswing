@@ -273,3 +273,53 @@ DeathAnimUpdate, DeathLocalEnter / Update / Gate); tests/bot/deathstate_oracle.c
 - NOT ported: BotStateBase's vf18 0x32e8260 and vf21 0x32e85d0 (the moves themselves), the direction tags 0x32ceed0 beyond kHitDirection, the turns
   0x32cf730 / 0x32cf790, the state's handlers 0x32f13f0 (a new damage event restarts the animation as class 0x5eb70501) and 0x32f1530, OnExit 0x32f1600,
   vf29 0x32f1040, BotStateRagdollGame.
+
+### Round twenty-one: the fly back's executor 0x4b30c0, ported (2026-10-13)
+BotReactFlyBackNodeDef's executor (and BotReactFlyBackOverRailingNodeDef's: the same function, the node's vf1 tells them apart) is ported whole in
+port/bot/fly_back.cpp (msm2::bot::FlyBack, FlungParamsInit, FlyBackContinues); tests/bot/flyback_oracle.cpp runs the exe's beside it (1,000,000 cases, 0
+mismatches). Read from the disassembly (Hex-Rays gives `__asm` blocks for most of it). What it does, in its order:
+- The continue test 0x4b1b70(behavior, slot, the node's +0x88): the bot is in BotStateSyncedHitReact, and the slot's +0x2d0 (the plug the node was reached
+  through) is the node's ContinueSyncedReact plug id with the slot's +0x2dc set, or the state's +0xed has (& 6) == 6.
+- BotStateFlung's params (0x832d70; 0xa0 bytes, class crc of "BotStateFlung", gravity +0x54 9.8, drag +0x58 0, restore time +0x5c -1, driver +0x78
+  0xac0b39e9, +0x7c 0x9835014c, +0x80 0xe7ef5a86, flags +0x9c 0x92, +0x9d bit 0). The fields are named in msm2/bot_react.h (kFp*).
+- The repeat count: the behavior's +0x3cc + 1 when its +0x3d0 (the last fly back's DamageHash) is the slot's, else 0; both are written back at the end.
+- The kinetic multiplier k: the bot's component 0xb2624b0 (+0x48; +0x4c goes to the params times the node's +0x128) times the packet's KineticMultiplier
+  when that member is set (vf15(0x11)), clamped to 0 .. 1; 0 without either.
+- The base direction 0x4afdd0 by BaseDirectionType (+0xc4; type 0 also puts the damager's handle in the params' +0x30). Then the hit react component's
+  impact record (0x29bd7b0 of its +0x358): with a target (its +0x74 set and a handle +0x48) the target's place, else its point (0x609940); its direction
+  (0x6097f0); its +0x70 bit 0. A point that is not zero replaces the base direction by the unit vector from the bot to it; else a direction that is not
+  zero replaces it.
+- The launch by the kind of ModifyDirectionData (+0xd0; its type object +0xd8, hash +8). No data or an unknown kind: velocity zero, gravity -9.8, drag -0.5.
+  - FlybackModifiedDirectionSpeedBased 0x27a01fab: OutgoingSpeed (lerped to OutgoingSpeedMax by k when that is >= 0; scaled by the damager's component
+    0xb6b33c0 for a move with def flag bit 11) along the base direction's ground part, pitched by clamp(-elevation(base) - OutgoingPitch, -pi, pi) about
+    (v.z, 0, -v.x): the launch's pitch is the hit's own plus OutgoingPitch. Gravity -|FlightGravity|, drag -|FlightDrag|, ApplyDragToY to the flags' bit 2.
+  - FlybackModifiedDirectionDistanceBased 0xfec8a114: d = HorizontalDistance (lerped, scaled, times the bot's component 0xae12cc0's +0xf8 for a packet of
+    Type 0x2e, times a draw between Min / MaxHorizontalRandomMultiplier, at least 1e-4), the height and the time by a draw between Min /
+    MaxVerticalRandomMultiplier (the time by its square root); T = max(FlightTime, 0.1); speed = d drag / (exp(T drag) - 1) under a drag below 0, else
+    d / T; gravity = -8 height / T^2; the launch is the base direction's ground part at that speed with y = -0.5 T gravity. The default restore time is T.
+  - FlybackModifiedDirectionSpeedFromPitch 0x2926d795: the hit's pitch in degrees (its absolute value with UseSameValuesForPitchUpAndDown) picks the two
+    PitchEntries around it (the nearest at or below, the nearest at or above), lerps Speed, PitchOffset, FlightGravity, FlightDrag between them, and pitches
+    by -(pitch + PitchOffset) clamped to +-90 (the sign of the hit's pitch with the flag).
+  - FlybackModifiedDirectionImpactBiased 0x719da14d: BasePitch inside PitchMin .. PitchMax, eased toward the hit's pitch by 1 - cos(the overshoot) outside.
+  The three speed kinds also give the flight's reach: twice the ground speed times the time to the top (v.y / |gravity|; 0.25 s for a launch that does not rise).
+- RestoreDefaultGravityTime (+0xc8) when >= 0, else 1 (the distance kind: T).
+- RetainPreviousVelocityOnRepeatedDamage (+0xf0) on a bot that is in BotStateFlung: the launch is lerped toward the state's velocity (+0xc0) by a factor
+  between the node's +0x108 and +0x10c, by where the repeat count lies between its +0x100 and +0x104.
+- The target bias 0x4af390 (the node's TargetBias +0xe0, the bot in the air, the reach + 2 m; 8 m without one): asked only without an impact point and
+  direction (or with the impact's flag), and for a move whose def +0x2c9 is set. When it answers yes it gives a direction and the impact point is dropped.
+  Then: a direction turns the launch to its yaw, keeping speed and pitch; a point aims the launch straight at it (params +0x44 = 1, the target's handle or
+  the point in the params) when the launch's ground direction is within MaxRedirectToTargetAngle of the point's (always at 180 and above).
+- The flight driver (params +0x78): 0 for a fly back that continues the synced reaction; else the packet's custom data 0x9af9d386, the node's FlightDriver
+  (+0xac), the move's react class ([move +0x98] +0x24).
+- FlyBackOverRailing with the behavior's +0x388 == 3: params +0x70 = the railing point's height over the bot + 0.25, in 0 .. 1.5; the behavior's +0x3b4 = 0.2.
+- The state change, the behavior's phase (the function's fifth argument), 0x4b1810, the effect 0x4aeac0, the wall reaction 0x4aecf0 with
+  WallHitReactionTypeHeavy, the launch and -|gravity|; the behavior's +0x3bc, +0x3c0, +0x3d4, +0x498 bit 7 for a slot type 0x26 or 0x1d, six flag bits
+  (+0x370; the indices at 0x991f460) and a seventh for the node's +0x171.
+- NOT ported (the port asks its env): the base direction 0x4afdd0, the target bias 0x4af390, the impact record's accessors, the wall reaction 0x4aecf0,
+  0x4aeac0, 0x833490 (the params' fill from the bot's actor), 0x832ff0.
+
+BotStateFlung itself is NOT ported. Its functions (vtable 0x53030f8; BotStateFlungLocal 0x534d6e8), sized from the disassembly, not read: OnEnter 0x8341b0
+(324 instructions), vf28 the animation's start 0x834c40 (238), Update 0x835a70 (185), OnExit 0x833f80, vf7 0x833cf0, vf16 0x833d20; the local state's
+OnEnter 0x835db0 (152), Update 0x8360e0 (394), vf11 0x836880, vf12 0x836a50 (365), vf17 0x8370f0, vf18 0x837100. The state's velocity is its +0xc0
+(0x8333d0). The takes recorded with fight.spec hold the params at every OnEnter (`re_flung`: pre p rdx 0x100, post st, xf, mv): a replay of the ported
+executor's params against them needs the node and the base direction of each entry, which the takes do not name.

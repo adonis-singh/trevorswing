@@ -1765,3 +1765,71 @@ Cherry-picked on main ecdac2dd7 in data/worktrees/claude-phase1; one build.
   - y20-live `--peds 1 --presses 1 --survive`: the ped lives, no death animation started.
   - y20-four `--peds 4 --presses 4 --gap 0.5 --dist 2`: dead at 0.95, 1.54, 2.29 and 4.76 s (the fourth is the ender's follow-up).
 - Items 2 to 4 (the fly back's executor and BotStateFlung, the generic hit reacts, BotStateKnockback) go to a fresh worker.
+
+## Round twenty-one (2026-10-13): the fly back's executor 0x4b30c0 ported and hosted (item 2, its first half). BotStateFlung, items 3 and 4 NOT started
+
+Commits on claude-yankport (on main 241874d9e): fe64a192f (the port and its oracle), 0b36f8764 (the host), and the commit with this log. New files:
+port/bot/fly_back.cpp, tests/bot/flyback_oracle.cpp. Changed: port/include/msm2/bot_react.h, port/bot/CMakeLists.txt, tests/bot/CMakeLists.txt,
+gta/plugin/src/msm2host/enemy.{h,cpp} (Bot::behavior, startReaction's fly back branch, flyBack, flyBackLaunch, heightOff; flyBackVelocity deleted),
+docs/re/enemy-react.md. No shared file of another worker touched (not webshooter.*, rangedtarget*, wam.*, ported.cpp, hit_effects.h, the audio posts).
+Nothing ran in a game.
+
+### 1. The port (docs/re/enemy-react.md "Round twenty-one" has what the function does)
+- [run] 0x4b30c0 (1,641 instructions) as msm2::bot::FlyBack, with BotStateFlung's params 0x832d70 (FlungParamsInit) and the continue test 0x4b1b70
+  (FlyBackContinues). tests/bot/flyback_oracle.cpp: 1,000,000 cases of 0x4b30c0 (a sixth each: the four data kinds, no data, an unknown kind) and 1,000 of
+  0x832d70, 2,001,000 checks, 0 mismatches (2 s). 36 stubs; the math, the draw, expf and seven small accessors are the exe's own. First run: 7
+  mismatches in 2,000 cases, from two causes: 0x609a20 (the impact record has a target) also needs the record's +0x74, which I had not read; and a NaN's
+  sign (see below).
+- A limit of the oracle, stated: a NaN the function COMPUTED is compared as "a NaN", not by its sign and payload. The exe's instruction order decides which
+  of two NaN operands comes out (and an invalid operation gives the negative one); clang commutes the port's multiplications and additions. Every branch on
+  an unordered value is compared (the cases put NaN in 3 % of every float input), and so is every number that is not a NaN, bit for bit.
+- Not checked against the exe: the class crc in the params' +0 (the oracle's stub of BotStateFlung's class info 0x3f5600 gives crc32_name("BotStateFlung"),
+  by the pattern of the other states); the deferred state change (the list 0xc1e3d78; the oracle takes the change at once).
+- Mutants of the port, 1,000,000 cases each (mismatching checks): the continue flag bits (& 6) != 0: 126,404; the plug match without +0x2dc: 81,571; the
+  params' +0x9d bit not set: 497 (of the 1,000 params cases); an unordered ground distance as "on the ground": 6,184; the kinetic multiplier not clamped
+  at 1: 51,331; the repeat count without its +1: 551,010; the impact's target without +0x74: 105,591; the impact direction not taken as the base:
+  77,379; distance kind: d / T under drag: 113,507; gravity over T, not T^2: 118,237; the time times the draw, not its root: 41,571; the default restore
+  time left 1: 45,841; impact biased: no ease: 67,989; pitch entries: the lower entry at d <= best: 2,480; the same-values sign: 23,750; speed based:
+  no clamp at pi: 4,262; ApplyDragToY dropped: 83,429; the reach's 0.25 s for a rising launch: 62,374; the retained share from +0x108 alone: 119,224; the
+  bias asked with an impact point: 183,062; the move's def flag ignored: 189,362; the default reach of 8 m dropped: 133,851; the aim's cone test >=:
+  20,774; a 180 degree cone still tested: 20,003; the target's handle without the 0x7ff mask: 33,473; the node's driver before the packet's: 88,962; a
+  driver for a continuing fly back: 410,186; the gravity stored signed: 960,068; flags bit 7 not set with bit 1: 501,955; the railing height without
+  0.25: 61,458; the behavior's +0x3bc without the max: 254,958; the +0x498 bit for type 0x1d dropped: 80,650; the seventh flag bit always: 250,648.
+  One mutant is NOT caught and is equivalent: impact biased "pitch >= PitchMax" for ">" (at pitch == PitchMax the overshoot is 0 either way).
+- No replay: no take hooks 0x4b30c0. The takes recorded with fight.spec hold BotStateFlung's params at each OnEnter (`re_flung`); comparing them needs each
+  entry's node and base direction, which the takes do not name. Not done.
+
+### 2. Hosted
+- HostEnemies::flyBack runs the ported executor for every fly back the host starts (the ender's and the air ender's through startReaction, a synced
+  throw's through syncEnd, a web throw's through carryThrow) and takes BotStateFlung's params from its state change. The launch velocity is the params'.
+  The host's own formula for the speed based kind (flyBackVelocity) is deleted; the other three kinds, which got no launch before, now have theirs.
+- Seen by a player: nothing new at the ground combo's ender (its node has no data: no launch, the synced clip carries the ped, as before) and at the
+  throws (the same 22 m/s at 7 degrees and 20 m/s at 5 degrees as before, now from the port). A fly back whose node has distance based, pitch entry or
+  impact biased data now launches the ragdoll with MSM2's velocity where it dropped limp on the spot before; which of the hunter's 25 nodes with data
+  are of which kind was not counted.
+- The flight itself is NOT MSM2's: BotStateFlung is not ported. The params' gravity, drag, restore time, flight driver and flags have no reader on the
+  host: GTA's ragdoll flies the launched ped, and the continuing fly back without data plays the synced clip's root motion (round sixteen's stand-in).
+- Host tests (existing checks, now on the port): enemy_host's throw (speed 22, pitch 7 degrees, away from the hero) and web throw (20 at 5 degrees, along
+  the throw), webthrow_host 2d (the ender's clip plays on: no launch, no driver). Host mutants: the base direction reversed: enemy_host FAILS; the
+  continue plug not written to the slot: webthrow_host FAILS; the params' velocity not taken: enemy_host FAILS. A fourth (the params not run through
+  the ported constructor) is NOT seen by any host test: nothing on the host reads the constructor's defaults.
+
+### MSM2's and ours
+| | MSM2's (ported, oracle-checked, values from the install's react graph) | the host's answer in MSM2's place |
+|---|---|---|
+| the params, the launch by kind, the restore time, the driver choice, the flags | 0x4b30c0, 0x832d70, 0x4b1b70 | - |
+| the base direction | when it is asked, with which type | **[ours]** 0x4afdd0 not ported: away from the hero on the ground plane (a web throw: its throw direction) |
+| "continues the synced reaction" | 0x4b1b70's test | **[ours]** the slot's plug (+0x2d0, +0x2dc) is written as the node's ContinueSyncedReact plug whenever the fly back follows a synced reaction's OnRelease; the react graph's run does not keep the plug it reached the node through |
+| the impact record (point, direction, target) | how they turn the launch | **[ours]** none: the launch is never aimed at an impact's target |
+| the target bias | when it is asked, what a yes does | **[ours]** 0x4af390 not ported: always no (no redirect toward another enemy) |
+| the kinetic multiplier | the lerp to OutgoingSpeedMax | **[ours]** no component 0xb2624b0, no KineticMultiplier in the host's packet (a packet with the member set throws): k = 0 |
+| the damager's and the bot's components | the speed scales | **[ours]** none (0xb6b33c0, 0xb1e7120, 0xae12cc0), the config's flag 0x3eeea0 no |
+| the retained velocity | the lerp | **[ours]** no BotStateFlung on the host: nothing retained; the repeat count is kept per bot |
+| the draws | min + (max - min) u | **[ours]** the host's generator for MSM2's Xorshift128 |
+| the hit react data's +0xa2, the slot's +0x2a0 | the flags | **[ours]** 0 |
+| the wall reaction, the effect, 0x833490, 0x832ff0, the phase, the flag bits | when, with what | not hosted (no-ops) |
+| the flight | - | **[ours]** GTA's ragdoll, or the synced clip's root motion; BotStateFlung not ported |
+
+### Tests
+- Through tools/capped.sh, exact names: bot_flyback_oracle, enemy_host, webthrow_host pass (the machine's load was 20 .. 35 from other workers' runs
+  while they ran; each takes under 5 s).
