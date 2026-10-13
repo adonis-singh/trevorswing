@@ -153,3 +153,66 @@ Cherry-picked on main 241874d9e in data/worktrees/claude-phase1; whole tree buil
 - Takes for the launcher and air combo (lead, fight.py's new `xhold@S` and `launch@S*N`): dev/hitaudio-1 (launcher held 1.2 s: lands
   twice, frames 4449 and 5340, left motor about 1.1 for six frames; no Combo_Air: the step walked before its taps), dev/hitaudio-2 (no
   Combo_Air either: a step's own 1.2 s pause came before the taps), dev/hitaudio-3 (launch@S*5: the taps follow the hold at once).
+
+## Knock-out sound and rumble, round two (2026-10-13)
+
+**Asked**: (1) the kill voiced as a hit that does not kill one time in three, with the hero's effort voice four times; (2) what the hero plays after a landed
+launcher in dev/hitaudio-1 .. 3, the launcher's, air hits' and second finisher's reference; (3) round one's open items. Done: 1 whole, 2 as far as the takes
+go, 3 not started (context spent).
+
+### 1. The wrong sounds at a kill: two causes [host, run]
+
+The sessions (combat.csv: aud-kill2-20261013-055451 against aud-kill1-055438, both combo_ground_1_v32faf816): the hero's clip sounds and the impact fall
+on one step in the wrong runs and on two consecutive steps in the right ones; the impact's time lies at a frame boundary, so the frame's phase decides.
+- **The kill voiced as a hit**: `HostWam::impactSound` took IsDead from the world's snapshot of the ped. The ped's death on the host is the state's release
+  of the move's start packets (`HostMeleeSynced` releaseHits -> World::hitPed -> doomed), which the snapshot shows from the next frame on. Released a frame
+  before the impact: dead, the kill's set. Released on the impact's own frame: alive, the non-kill set. MSM2's IsDead is the target after the impact's own
+  damage request (0xaf55e0 comes before ApplySounds). Fix (wam.cpp, 3 lines): IsDead is also set when the move's packet for this ped kills it, by the rule
+  `DamageIncoming` already uses (`g_oneHit`, else health - amount <= kPedDeadHealth).
+  Test: hit_effects_host, two new checks over the press rig (the ped alive in every snapshot): IsDead set under the one-hit rule, clear without the rule
+  and with health to spare. **With main's wam.cpp the first fails** (run). Mutant (the health test dropped): the second fails.
+- **The effort voice four times**: in the hero's hit pause `Ported::animAdvance` ran `frameStart(0)`, and a step of 0 selects the last step's clip events
+  again; the gameplay handlers were guarded (`eventsPending_ = !held`) but the audio reads the graph's frame events every frame (host.cpp). Harmless when
+  the last step before the pause had no SoundEvent (the right runs), four posts when it had. MSM2 posts a clip's SoundEvent once across a pause (the
+  takes: one HERO_NV_ATTACK_LARGE_MASTER per Combo_Ground_3 whose voice falls on the impact's frame). Fix: `SwingAnim::frameHeld()` (ported.h; GraphSwingAnim
+  holds as frameStart(0) and delivers no event), called by `Ported::animAdvance` when held (ported.cpp, 2 lines).
+  Test: hit_audio_host: the cause shown offline (a plain step of 0 on the voice's frame delivers it again), four held frames deliver none, the step after
+  does not bring it back. Mutant (frameHeld without the clear): "4 delivered", fails. **No offline rig runs `Ported`**, so the two lines in
+  animAdvance are covered by the Windows-toolchain compile and the live line only: this part of the fix has no test that fails on main.
+- The same step of 0 held the bots' graphs (round one's enemy clip sounds): `HostEnemies::frame` now posts a bot's SoundEvents only on a frame with a step.
+  Not covered by a test (the rigs' bots are never held on a frame after a SoundEvent).
+
+### 2. After a landed launcher [take]
+
+dev/hitaudio-1 .. 3: 10 KnockUp_Attack impacts. 2 are blocked by a shield, 4 are **tanked** (AttackFailedEvent kTanked: the launcher's own impact sound and
+punch haptic play, the enemy is not lifted), and 3 **lift the enemy** (the victim posts ENM_NV_PAIN_LAUNCH_MASTER 3 to 6 frames later: hitaudio-1 5340,
+hitaudio-2 7096 and 8343). In none of them does the hero go into an air combo:
+- No Combo_Air_* class plays anywhere in the three takes, and the hero never enters an air melee state after a launcher.
+- After the lift the hero stays in HeroStateMeleeSynced on KnockUp_Attack to the clip's end (hitaudio-1: 5329 .. 5414, then HeroStateAlertedIdle), with X
+  held 49 frames past the impact (hitaudio-1) or 13 (hitaudio-2 7096): **holding X does not make him follow the enemy up**.
+- What the video shows going up is the hero himself: HeroStateHitReact / HeroStateAirHitReact / HeroStateWallFlop from the enemies' hits (hitaudio-3
+  5157 .. 5300: his root 1.7 m, then 2.8 m up; hitaudio-2 7159: 2.4 m). hitaudio-2's taps at 8406 .. 8427 start Air_To_Ground_Attack
+  (HeroStateMeleeTweakSync) from such a flight, not an air combo.
+- In hitaudio-3 (the taps at once) no launcher lifts anyone, so the one take with the right presses has no lifted enemy.
+So the air combo needs the hero put in the air next to the lifted enemy by something the plans do not press (the jump after the launcher is the obvious
+candidate [inferred, not seen]) and an enemy that can be lifted (3 of 10 here).
+
+**The launcher's reference** (8 impacts with its sound; frames from the impact): hero: Play_Hero_Melee_Whoosh_Punch_Heavy -7 (-9 .. -4),
+HERO_NV_ATTACK_LARGE_MASTER -6 (-7 .. -3), Play_Hero_Foley_Swoosh_Light -7 (2 of 8); at +0 on the victim: RTPC Hero_Combo_Depth = 1 (global, 8 of 8),
+Enemy_Impact_Intensity = kImpact_Heavy, HAP_Hero_melee_impact_punch, CHR_SPIH_Melee_Impact_Punch_Launcher (Conduit; the fist pan switch on 2 of 8); the lifted
+enemy: ENM_NV_PAIN_LAUNCH_MASTER +3 .. +6 with Stop_ENM_NV_PAIN_SONIC_LOOP_MASTER, ENM_NV_PAIN_MEDIUM_MASTER +11; motors: one motor at 1.0 to 1.2 for 5 to 6
+frames. Host (hit_audio_host, now checked): Whoosh_Punch_Heavy -9, HERO_NV_ATTACK_LARGE_MASTER -7, the same Conduit set without a pan switch.
+**Difference, open**: the rig's ped posts no ENM_NV_PAIN_LAUNCH_MASTER after the launcher (which of the bot's clips carries it, and whether the bot plays
+it, is not read).
+**A second finisher**: none; no finisher starts in the three takes (the hero is being hit at both finisher steps).
+
+### 3. Not done
+
+- Round one's open items, untouched: the 1 to 3 frames between the hero clip's sounds and the impact (item 1 shows the impact's time sits on a frame
+  boundary against the effort voice, which is where to start); the ender's extra pain voice; the victim's body-impact sound; the RTPCs (seen so far:
+  Hero_Combo_Depth = 1 at each launcher impact, global; the host sets it from the move's def on the component's first sound: values not compared).
+- The air combo's and a second finisher's reference: no take.
+- Nothing of this round ran in a game.
+
+**Shared files touched**: wam.cpp (impactSound, 3 lines), ported.cpp (animAdvance, 2 lines), ported.h (SwingAnim::frameHeld), swing_anim_graph.h
+(its override), enemy.cpp (the step's name and one condition in round one's loop), tests/host/hit_effects_host.cpp (one function, two checks).
