@@ -80,3 +80,6 @@ target_link_libraries(combat_context_blender_oracle PRIVATE swingoracle)
 # (port/camera/combat_selection.cpp, docs/re/combat-camera.md section 7) from Spider-Man2.exe vs the port (needs the game files).
 difftest(combat_selection_oracle combat_selection_oracle.cpp)
 target_link_libraries(combat_selection_oracle PRIVATE swingoracle)
+# Oracle: the combat mover's source list filler 0x9972e0 / 0x992490 (FillSources, AddSource) against the exe's on actors built by the test.
+difftest(combat_camera_sources_oracle combat_camera_sources_oracle.cpp)
+target_link_libraries(combat_camera_sources_oracle PRIVATE swingoracle)

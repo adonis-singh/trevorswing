@@ -336,6 +336,36 @@ void TrackTargets(uint8_t* m, const TrackIn& in, TrackWorld& world) {
   }
 }
 
+bool AddSource(uint8_t* m, const SourceActor& a) {
+  if (!a.valid) return false;
+  if (a.air) wr<uint32_t>(m, kSourceAir, rd<uint32_t>(m, kSourceAir) + 1);
+  m[kSourcePlain] = m[kSourcePlain] != 0 || a.plain;
+  wr<uint32_t>(m, kSourceWord, rd<uint32_t>(m, kSourceWord) + 1);
+  if (a.excluded) return false;
+  const uint32_t n = rd<uint32_t>(m, kSourceCount);
+  if (n >= 0x20) return false;
+  const size_t e = kSources + 0x14 * size_t(n);
+  wr<uint32_t>(m, e + 8, a.actor);
+  wr<uint32_t>(m, e + 0xc, a.word);
+  wr<uint32_t>(m, e, a.framing);
+  wr<uint32_t>(m, e + 4, a.other);
+  m[e + 0x11] = a.plain, m[e + 0x12] = a.seen, m[e + 0x10] = a.air;
+  wr<uint32_t>(m, kSourceCount, n + 1);
+  return true;
+}
+
+void FillSources(uint8_t* m, const FillIn& in) {
+  if (!m[kSourcesOn]) return;
+  wr<uint32_t>(m, kSourceCount, 0), wr<uint32_t>(m, kSourceWord, 0), wr<uint32_t>(m, kSourceAir, 0), m[kSourcePlain] = 0;
+  wr<uint32_t>(m, kSourceFrame, in.frame);
+  bool listed = false;  // the lock's target was in the list (listed or not)
+  for (const SourceActor& a : in.list) {
+    AddSource(m, a);
+    if (a.actor == in.lockTarget) listed = true;
+  }
+  if (!listed && in.lockActor) AddSource(m, in.lock);
+}
+
 Vec3 PivotBlend(const PivotBlendIn& in, const Vec3& p) {
   if (!in.on || !(in.fraction >= 0.0f)) return p;
   const sf t = fmin_sse(fmax_sse(sf(in.fraction), sf(0.0f)), sf(1.0f));

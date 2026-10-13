@@ -6,6 +6,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 #include "msm2/math.h"
@@ -188,7 +189,7 @@ float LimitHeight(float y, const SourceIn& in);
 void CollisionSourceStep(uint8_t* mover, const SourceIn& in);
 
 // ---- the framing targets (vf13's 0x9975b0) --------------------------------------------------------------------------------------------------
-// The source list is filled by 0x9972e0 / 0x992490 (Camera2::CombatCamera's 0x986f20 / 0x987190: not ported) with the frame number.
+// The source list is filled by 0x9972e0 / 0x992490 (FillSources below) with the frame number.
 constexpr size_t kSourceFrame = 0xa00,    // u32: the frame number (0xc10e6f4) the source list was filled on
                  kSources = 0xa04,        // 0x14 bytes each: +0 the framing target component's handle, +4 u32, +8 the actor's handle, +0xc u32,
                                           // +0x10 u8, +0x11 u8 (the component's +0x58 counts while set), +0x12 u8 (the component's +0x48 is stamped)
@@ -245,6 +246,39 @@ struct TrackWorld {
 // than +0xca8, else the attack component's, else the last one kept), clears the framing targets and, when the source list is this frame's, builds
 // them: every source within the config's and the entry's distances (the main target always), up to 32.
 void TrackTargets(uint8_t* mover, const TrackIn& in, TrackWorld& world);
+
+// ---- the source list's filler (0x9972e0 with 0x992490) ---------------------------------------------------------------------------------------
+// Camera2::CombatCamera's 0x986f20 / 0x987190 call it. The list is the result of a deferred actor query (the handle +0xcd0: 0x36ac620 gives its
+// actors); at its end the filler asks for the next one (0x36ad460(the manager 0xa34dc10, out, 0x40 actors at most, 0x36a5fe0(0x36a5f00(the node's
+// actor)), 2, 0) into +0xcd0: the caller's here).
+constexpr size_t kSourcesOn = 0x1080,   // u8: the filler runs
+                 kSourceQuery = 0xcd0;  // u32: the query whose result the next fill reads
+// One actor the filler is handed: what 0x992490 reads of it.
+struct SourceActor {
+  uint32_t actor = 0;     // its handle
+  bool valid = false;     // 0x34711b0(handle): the actor exists, 0x3471e50 holds and it has a Health component (0xc21e6b0) that passes
+  bool air = false;       // 0x3f95b0(actor): bit 29 of its WAMTarget component's (0xb2173d0) +0x108 | +0x10c
+  bool plain = false;     // its component 0xad96550's +0x50 when it has one, else 0x28a6d00(actor)
+  bool excluded = false;  // it has a RidableRider component (0xad98d80): counted, not listed
+  uint32_t word = 0;      // 0xfdd8a0(actor): its WAMTarget component's +0x108 | +0x10c (bit 26: a giant)
+  uint32_t framing = 0;   // its Camera2::CombatCameraFramingTarget component's +0x1c, its handle (0 without one)
+  uint32_t other = 0;     // its HeroRangedTargetBiasComponent's (0xb1f6500) +0x1c (0 without one)
+  bool seen = false;      // the hero's HeroRangedTargetCollider (the mover's handle +0xffc) has a slot for it (0x10d2f20(collider, id, -1)) with a clear
+                          // line: one of the slot's bytes +0x75, +0xb5, +0xd5, +0x115, +0x135
+};
+// 0x992490(closure, handle): one actor into the source list (+0xa04, 0x14 bytes each, at most 32). A valid one counts (+0xc88; +0xc8c in the air;
+// +0xc90 once one is plain) even when it is excluded or the list is full. True when it was listed.
+bool AddSource(uint8_t* mover, const SourceActor& actor);
+struct FillIn {
+  uint32_t frame = 0;                 // 0xc10e6f4
+  std::span<const SourceActor> list;  // the query's result in its order (each entry's handle through 0x36ae6f0)
+  uint32_t lockTarget = 0;            // 0x9d8ab0 of the component at the mover's handle +0x1010
+  bool lockActor = false;             // that handle is an actor's (0x28a8970)
+  SourceActor lock;                   // the actor, added last when the list did not have its handle
+};
+// 0x9972e0(mover): nothing while +0x1080 is 0; else the frame number to +0xa00, the counts cleared, every actor of the list and then the lock's
+// target. Not here: the next query's request.
+void FillSources(uint8_t* mover, const FillIn& in);
 
 // ---- the pivot (vf13's 0x997ea0) -------------------------------------------------------------------------------------------------------------
 constexpr size_t kPivot = 0xfbc,         // Vec3: the pivot before it is copied to +0xfb0

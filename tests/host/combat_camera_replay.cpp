@@ -15,7 +15,7 @@
 // or modified with the goal the image shows); the pitch offset of the component at the handle +0xff0 (0, else the pitch less ccm_dir's xmm2; either
 // has to give ccm_dir's xmm2); the camera actor's position at a solve with no solve the frame before (an enter: the frame matrix's position, else the
 // last one known); the scale limit of the camera actor's component 0xc200c50 (+0x2bc: taken from the byte +0x1079 after; one limit has to fit the
-// take); the viewport's +0x41c (the aspect: the float within 8 ulps of 16 / 9 that gives the top and bottom ccm_planes got; it moves by an ulp
+// take's solves but those with the byte set under a scale below 1: seven of dev/camera-9, where the component's limit is another); the viewport's +0x41c (the aspect: the float within 8 ulps of 16 / 9 that gives the top and bottom ccm_planes got; it moves by an ulp
 // from frame to frame). Assumed: the target has an actor without the flag that skips the solve.
 // Not checked: the offset the framing push leaves in the camera actor's component 0xc1fe940 (+0x48, in no dump).
 // The game clock 0xc10e6e0 is not dumped: it is taken from the first change the take shows (+0x570 after) and then advanced by the recording's frame
@@ -33,6 +33,7 @@
 #include <cstring>
 #include <limits>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -141,9 +142,9 @@ int main(int argc, char** argv) {
     const float kAspect = 16.0f / 9.0f;
     std::vector<std::string> sessions;
     for (int i = 3; i < argc; i++) sessions.push_back(argv[i]);
-    if (sessions.empty()) sessions = {"dev/hitfx-3", "dev/hitfx-4", "dev/hitfx-5", "dev/hitfx-6", "dev/hitfx-7", "dev/camera-1", "dev/camera-2", "dev/camera-3", "dev/camera-4", "dev/camera-5", "dev/camera-6", "dev/camera-7", "dev/camera-8"};
+    if (sessions.empty()) sessions = {"dev/hitfx-3", "dev/hitfx-4", "dev/hitfx-5", "dev/hitfx-6", "dev/hitfx-7", "dev/camera-1", "dev/camera-2", "dev/camera-3", "dev/camera-4", "dev/camera-5", "dev/camera-6", "dev/camera-7", "dev/camera-8", "dev/camera-9"};
     for (const std::string& session : sessions) {
-        const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"ccm_solve", "ccm_ctx", "ccm_frame", "ccm_planes", "ccm_collide", "ccm_dir", "nav_cam2", "hfx_turn", "ccm_pitch", "ccm_track", "nav_hero", "ccm_zoom", "ccm_tlock", "ccm_tframer", "ccm_tattack", "ccm_tmain", "ccm_tpos", "ccm_pbase", "ccm_poff", "ccm_pblend", "ccm_pstep", "ccm_pease", "ccm_limit", "ccm_blend", "ccm_fit", "ccm_rule_on", "ccm_rule"});
+        const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"ccm_solve", "ccm_ctx", "ccm_frame", "ccm_planes", "ccm_collide", "ccm_dir", "nav_cam2", "hfx_turn", "ccm_pitch", "ccm_track", "nav_hero", "ccm_zoom", "ccm_tlock", "ccm_tframer", "ccm_tattack", "ccm_tmain", "ccm_tpos", "ccm_pbase", "ccm_poff", "ccm_pblend", "ccm_pstep", "ccm_pease", "ccm_limit", "ccm_blend", "ccm_fit", "ccm_rule_on", "ccm_rule", "ccm_cond", "ccm_close"});
         // vf13's last step 0x996b40 (CollisionSourceStep): what it reads of the hero (matrix, components, position) is in no dump, so only its write
         // set is checked: the mover after the call is the mover before but for the collision source +0xfd4 .. +0xfdf.
         if (rec.hook_by_name("ccm_pitch") && !rec.hook_by_name("ccm_limit")) {
@@ -264,7 +265,7 @@ int main(int argc, char** argv) {
         int calls = 0, idle = 0, idleChanged = 0, ran = 0, exact = 0, bad = 0, noCtx = 0, changes = 0, clockChecks = 0, clockExact = 0, setModified = 0, ruleCalls = 0, defaultCalls = 0,
             boomModified = 0, blendedModified = 0, moved = 0, picks = 0, pickNamed = 0;
         int skipped = 0, snaps = 0, argsSame = 0, collided = 0, positions = 0, positionsSame = 0, frusta = 0, frustaSame = 0, planesSame = 0, pushes = 0, pushesSame = 0, pushesMoved = 0,
-            pitchOffsets = 0, pitchUnknown = 0, aspectUnknown = 0, aspectLow = 0, aspectHigh = 0, actorFromFrame = 0, actorKept = 0, shortened = 0, pastLimit = 0, framingOff = 0;
+            pitchOffsets = 0, pitchUnknown = 0, aspectUnknown = 0, aspectLow = 0, aspectHigh = 0, actorFromFrame = 0, actorKept = 0, shortened = 0, pastLimit = 0, pastBelow = 0, framingOff = 0;
         float limitLow = -std::numeric_limits<float>::infinity(), limitHigh = std::numeric_limits<float>::infinity();  // the scale limit is in [low, high)
         std::map<uint64_t, uint32_t> ruleOf;  // a rule pointer -> the rule speeds that reproduce every call so far (a bit each)
         struct LensAt { uint64_t qpc; float lens, aspect; };
@@ -419,7 +420,8 @@ int main(int argc, char** argv) {
             if (okRules) {
                 actorFromFrame += okFrame, actorKept += snap && !okFrame;
                 const float scale = ts::at<float>(post, cc::kCollisionScale);
-                if (post[cc::kPastLimit]) ++pastLimit, limitHigh = std::min(limitHigh, scale);
+                if (post[cc::kPastLimit] && scale < 1.0f) ++pastBelow;  // the component's limit is another on these solves (dev/camera-9: frames 4603 .. 4609, the camera pressed to 0.03 of its length)
+                else if (post[cc::kPastLimit]) ++pastLimit, limitHigh = std::min(limitHigh, scale);
                 else limitLow = std::max(limitLow, scale);
                 shortened += post[cc::kShortened] != 0;
             }
@@ -570,7 +572,7 @@ int main(int argc, char** argv) {
         // node's own (read), which is not the actor's on 320 calls of a finisher, and the offset is searched only where the source still leaves that
         // matrix's x and z (80 calls of a launch: the offset component, in no dump).
         if (rec.hook_by_name("ccm_limit") && rec.hook_by_name("ccm_pitch") && whole) {
-            int calls = 0, same = 0, noInput = 0, free = 0, held = 0, either = 0, limited = 0, toJoint = 0, offsets = 0, open = 0, nodeRead = 0, nodeMoved = 0;
+            int calls = 0, same = 0, noInput = 0, free = 0, held = 0, either = 0, limited = 0, toJoint = 0, offsets = 0, open = 0, nodeRead = 0, nodeMoved = 0, nodeOffsets = 0;
             std::string first;
             for (const auto& c : rec.calls("ccm_pitch")) {
                 const auto pre = c.pre_dump("self"), post = c.post_dump("self");
@@ -588,26 +590,30 @@ int main(int argc, char** argv) {
                 if (node.size() >= 0xb8) in.hero = ts::at<msm2::Mat4>(node, 0x78), ++nodeRead, nodeMoved += !Same(node.data() + 0x78, xf.data(), 0x40);
                 const auto image = blend->post_dump("self");
                 in.height = ts::at<float>(image, 0x188), in.heightOfJoint = ts::at<float>(image, 0x1a8);
-                bool ok[3] = {};
-                const int offsetsBefore = offsets;
-                for (int h = 0; h < 3; h++) {
+                // The offset component's offset (0xc22b320 +0x4c, in no dump) is SEARCHED: none; else an offset in x and z, the one the image after
+                // shows, given in the world's axes (its y is not used); else, with the node's own matrix (dev/camera-8 on), the node's place less the
+                // actor's in the world's axes (a knock-down of dev/camera-9, the hero's up tilted: the source is as far beyond the node as the node is
+                // from the actor).
+                const Vec3 nodeOffset{float(msm2::sf(in.hero.r[3].x) - in.actorPosition.x), float(msm2::sf(in.hero.r[3].y) - in.actorPosition.y), float(msm2::sf(in.hero.r[3].z) - in.actorPosition.z)};
+                bool ok[4] = {};
+                for (int h = 0; h < (node.size() >= 0xb8 ? 4 : 3); h++) {
                     in.held = h == 1;
-                    if (h == 2) {  // an offset in x and z: the one the image after shows, given in the world's axes (its y is not used)
-                        if (ok[0] || ok[1]) break;
+                    if (h >= 2) {
+                        if (ok[0] || ok[1] || ok[2]) break;
                         in.offsetComponent = in.offsetInWorld = true;
-                        in.offset = {ts::at<float>(post, cc::kCollisionSource) - in.hero.r[3].x, 1.0f, ts::at<float>(post, cc::kCollisionSource + 8) - in.hero.r[3].z};
+                        in.offset = h == 3 ? nodeOffset : Vec3{ts::at<float>(post, cc::kCollisionSource) - in.hero.r[3].x, 1.0f, ts::at<float>(post, cc::kCollisionSource + 8) - in.hero.r[3].z};
                     }
                     std::vector<uint8_t> m(pre.begin(), pre.end());
                     cc::CollisionSourceStep(m.data(), in);
                     ok[h] = Same(m.data(), post.data(), cc::kMoverSize);
-                    offsets += h == 2 && ok[2];
-                    if (h == 2 && !ok[2]) {  // the height alone differs, by an ulp or two, with a hero whose up is not exactly 1: the node's matrix is not the actor's then
+                    offsets += h == 2 && ok[2], nodeOffsets += h == 3 && ok[3];
+                    if (h == 2 && !ok[2] && node.size() < 0xb8) {  // the height alone differs, by an ulp or two, with a hero whose up is not exactly 1: the node's matrix is not the actor's then
                         const float gotY = Get<float>(m.data(), cc::kCollisionSource + 4), wantY = ts::at<float>(post, cc::kCollisionSource + 4);
                         std::memcpy(m.data() + cc::kCollisionSource + 4, &wantY, 4);
                         const int32_t ulps = int32_t(__builtin_bit_cast(uint32_t, gotY) - __builtin_bit_cast(uint32_t, wantY));
                         open += Same(m.data(), post.data(), cc::kMoverSize) && ulps >= -2 && ulps <= 2 && in.hero.r[1].y != 1.0f;
                     }
-                    if (h == 2 && !ok[2] && first.empty())
+                    if (h >= 2 && !ok[h] && (h == 3 || node.size() < 0xb8) && first.empty())
                         for (size_t at = 0; at < cc::kMoverSize; at++)
                             if (m[at] != post[at]) {
                                 char b[64];
@@ -616,12 +622,12 @@ int main(int argc, char** argv) {
                                 break;
                             }
                 }
-                same += ok[0] || ok[1] || offsets != offsetsBefore, either += ok[0] && ok[1], free += ok[0] && !ok[1], held += ok[1] && !ok[0];
+                same += ok[0] || ok[1] || ok[2] || ok[3], either += ok[0] && ok[1], free += ok[0] && !ok[1], held += ok[1] && !ok[0];
                 toJoint += in.heightOfJoint > 0.0f && ts::at<float>(pre, cc::kCollisionScale) * ts::at<float>(pre, cc::kDistance) < 2.5f;
             }
             Check(calls > 0 && same + open + noInput == calls && noInput <= 4 && open * 100 < calls, session + " 0x996b40 whole with its inputs read: the mover's 0x1130 bytes after on " + std::to_string(same) + " of " + std::to_string(calls) + " calls (" + std::to_string(noInput) +
                                                            " without an input's dump; NOT replayed: " + std::to_string(open) + ", where the height is an ulp or two off under a hero whose up is not 1: the node's own matrix, vf11's +0x78, is in the dump for 8 bytes)" + first +
-                                                           "; the source free on " + std::to_string(free) + ", held at the hero on " + std::to_string(held) + ", either on " + std::to_string(either) + ", with a place in x and z that is not the actor's (searched: the image's own) on " + std::to_string(offsets) + ", the node's own matrix read on " + std::to_string(nodeRead) + " (not the actor's on " + std::to_string(nodeMoved) + ")" +
+                                                           "; the source free on " + std::to_string(free) + ", held at the hero on " + std::to_string(held) + ", either on " + std::to_string(either) + ", with a place in x and z that is not the actor's (searched: the image's own) on " + std::to_string(offsets) + ", with the node's place less the actor's for the offset (searched) on " + std::to_string(nodeOffsets) + ", the node's own matrix read on " + std::to_string(nodeRead) + " (not the actor's on " + std::to_string(nodeMoved) + ")" +
                                                            "; the boom within 2.5 m with a joint height on " + std::to_string(toJoint) + ", the height limited on " + std::to_string(limited));
         }
         // 0x993460 (LimitHeight) with the ground component's probe read (dev/camera-8: `probe`, its +0x2bc: the ceiling +0x1a5 / +0xf4 and the floor
@@ -654,7 +660,7 @@ int main(int argc, char** argv) {
         // the aspect are not searched). Not read: the game clock (the close mode never changes in the take, so no clock is written: checked by the
         // image). The speed's address +0x548 is the caller's to store: the entry's +0x58 or the rule's +0x40. Taken from the image after: the words
         // the CloseMode condition leaves in the mover (+0x10a8 .. +0x112f: the close targets, their count, the distance).
-        if (rec.hook_by_name("ccm_fit")) {
+        if (rec.hook_by_name("ccm_fit") && !rec.hook_by_name("ccm_cond")) {
             const Timeline ruleOns(rec, "ccm_rule_on"), ruleActs(rec, "ccm_rule"), fitPlanes(rec, "ccm_planes");
             const auto fitEntries = msm2host::LoadCombatCameraFitEntries(archives);
             // The rules themselves. The port's RuleAct gives every action's distance and answer (checked against ccm_rule's). The port's RuleApplies
@@ -787,6 +793,242 @@ int main(int argc, char** argv) {
                   session + " the rules by the port: every action's distance and answer from RuleAct (" + std::to_string(acted[0] + acted[1] + acted[2]) + " actions, " + std::to_string(actsWrong) + " differ); RuleApplies answers " + std::to_string(byPort) +
                       " rule calls with its facts read (no conditions, or BaseContext failing: the blender's base context of the last update before, missing on " + std::to_string(noBlend) + "), " + std::to_string(derived) +
                       " with the CloseMode condition's answer DERIVED from the rule's (0x9962a0 is not ported); " + std::to_string(readAnswers) + " answers of the always-enforced rules are read (their facts are in no dump)");
+        }
+        // 0x998350 (ZoomFit) by the port ALONE: its rules' conditions (RuleApplies with the shape test and the CloseMode condition: ShapeFacts) and
+        // actions (RuleAct) run on the mover; the take's answers are the check (dev/camera-9: round fifteen's hooks ccm_cond and ccm_close). Read: the
+        // mover before; the entry's bytes; the framing frustum (ccm_planes inside the call); the blender's base context name (the last ccm_blend
+        // before); the game clock (ccm_blend's clock dump). Searched: the node's place, which is its own matrix's (vf10 0x985f50 returns +0xa8): the
+        // node as the last vf13 before the call had it (ccm_zoom's dump), else as the next one has it; and the clock among the call's frame, the one
+        // before and the one after. The pair is the first with which the CloseMode condition's own call (ccm_close: the mover before and after, the
+        // list, the answer) replays. DERIVED: the framing target components' stamps (+0x48, in no dump), from what 0x9975b0 writes them: the clock of
+        // the last ccm_track call that built the target as the main one or from a source with its byte +0x12. DERIVED, the enemy-class facts (the
+        // components' bot type and distance type, the ranged bias, the shade, the aerial move; in no dump): an actor is of a rule's class unless a
+        // call of that rule's condition answered no with the actor in its shape (by the port's shape test), over the whole take; so a yes of the
+        // take needs an actor in the shape that no call ruled out. Rage mode and grabbed are the condition's own answer (read).
+        if (rec.hook_by_name("ccm_fit") && rec.hook_by_name("ccm_cond") && rec.hook_by_name("ccm_close")) {
+            const Timeline ruleOns(rec, "ccm_rule_on"), ruleActs(rec, "ccm_rule"), fitPlanes(rec, "ccm_planes"), conds(rec, "ccm_cond"), closes(rec, "ccm_close"), tracks(rec, "ccm_track");
+            const auto fitEntries = msm2host::LoadCombatCameraFitEntries(archives);
+            std::map<uint64_t, double> gameClock;
+            for (const auto& c : blendCalls) gameClock[c.frame] = ts::at<double>(c.pre_dump("clock"), 0x40);
+            std::map<uint32_t, std::vector<std::pair<uint64_t, double>>> stamps;  // by the component's handle: when 0x9975b0 stamped it, and the clock then
+            for (const ts::Call& c : tracks.calls) {
+                const auto clock = gameClock.find(c.frame);
+                if (!c.post || clock == gameClock.end()) continue;
+                const auto pre = c.pre_dump("self"), post = c.post_dump("self");
+                const uint32_t n = std::min(Get<uint32_t>(post.data(), cc::kTargetCount), 32u), sources = std::min(Get<uint32_t>(pre.data(), cc::kSourceCount), 32u);
+                for (uint32_t t = 0; t < n; t++) {
+                    const size_t at = cc::kTargets + 0x24 * size_t(t);
+                    bool fresh = post[at + 0x21] != 0;
+                    for (uint32_t q = 0; q < sources; q++) fresh |= Get<uint32_t>(pre.data(), cc::kSources + 0x14 * size_t(q) + 8) == Get<uint32_t>(post.data(), at + 8) && pre[cc::kSources + 0x14 * size_t(q) + 0x12] != 0;
+                    if (fresh) stamps[Get<uint32_t>(post.data(), at)].push_back({c.post->qpc, clock->second});
+                }
+            }
+            struct PortFacts final : cc::ShapeFacts {
+                const std::map<uint32_t, std::vector<std::pair<uint64_t, double>>>* stamps = nullptr;
+                uint64_t when = 0;
+                uint32_t base = 0;
+                int pass = 0, rule = -1;                   // the always-enforced rule being asked (its one condition is `cond`)
+                const cc::FitCondition* cond = nullptr;
+                bool answer = false;                       // that rule's answer in the take (rage mode and grabbed)
+                std::map<int, std::set<uint32_t>>* ruledOut = nullptr;
+                int stale = 0, never = 0;
+                bool Stamp(uint32_t t, double& stamp) override {
+                    const auto it = stamps->find(Get<uint32_t>(mover, cc::kTargets + 0x24 * size_t(t)));
+                    stamp = -1.0e9;
+                    if (it != stamps->end()) {
+                        const auto last = std::upper_bound(it->second.begin(), it->second.end(), when, [](uint64_t q, const auto& e) { return q < e.first; });
+                        if (last != it->second.begin()) stamp = std::prev(last)->second;
+                    }
+                    never += stamp < 0.0, stale += stamp >= 0.0 && now - stamp > double(0.1f);
+                    return true;
+                }
+                bool Class(uint32_t t) const { return pass == 0 || !(*ruledOut)[rule].count(Get<uint32_t>(mover, cc::kTargets + 0x24 * size_t(t) + 8)); }
+                bool Component(uint32_t t, uint8_t& botType, bool& shooter, uint32_t& distanceType) override {
+                    const bool is = Class(t);
+                    const uint32_t mask = cond ? cond->botTypes : 0;
+                    botType = 0;
+                    while (botType < 31 && ((mask >> botType) & 1) != (is ? 1u : 0u)) ++botType;
+                    shooter = is, distanceType = cond ? (is ? cond->distanceType : cond->distanceType ^ 1u) : 0u;
+                    return true;
+                }
+                bool RangedBias(uint32_t t, uint32_t) override { return Class(t); }
+                bool SymbioteShade(uint32_t t) override { return Class(t); }
+                bool AerialMove(uint32_t t) override { return Class(t); }
+                bool RageMode() override { return answer; }
+                bool Grabbed() override { return answer; }
+                uint32_t BaseContext() override { return base; }
+            };
+            struct PortRules final : cc::FitWorld {
+                const Timeline* conds = nullptr;
+                const Timeline* closes = nullptr;
+                std::vector<const ts::Call*> ons, acts;
+                size_t on = 0, act = 0;
+                uint64_t lists[3] = {};
+                uint8_t* mover = nullptr;
+                const cc::FitEntry* entry = nullptr;
+                PortFacts facts;
+                int order = 0, answers = 0, answersWrong = 0, condsAsked = 0, condsWrong = 0, closeAsked = 0, closeWrong = 0, actsWrong = 0, applied[3] = {}, yesOf[3][16] = {}, derivedYes = 0, readFacts = 0;
+                bool Applies(int list, int index) override {
+                    if (on >= ons.size()) return ++order, false;
+                    const ts::Call& c = *ons[on++];
+                    order += c.pre_regs().rdx != lists[list] + 0x78 * uint64_t(index);
+                    const bool yes = (c.post_regs().rax & 0xff) != 0;
+                    const cc::FitRule& rule = entry->rules[list][size_t(index)];
+                    const auto inside = conds->Inside(c);
+                    facts.rule = list == 2 ? index : -1, facts.cond = rule.conditions.size() == 1 ? &rule.conditions[0] : nullptr, facts.answer = yes;
+                    const bool classRule = facts.cond && (facts.cond->kind == cc::kCondDistanceType || facts.cond->kind == cc::kCondRangedBias || facts.cond->kind == cc::kCondSymbioteShade || facts.cond->kind == cc::kCondAerialMove ||
+                                                          (facts.cond->kind == cc::kCondSomeWithinShape && (facts.cond->onlyShooters || facts.cond->botTypes != 0)));
+                    if (facts.pass == 0) {  // the first pass: who a no rules out
+                        if (classRule && !yes && inside.size() == 1) {
+                            const uint32_t n = std::min(Get<uint32_t>(mover, cc::kTargetCount), 32u);
+                            for (uint32_t t = 0; t < n; t++)
+                                if (facts.InShape(facts.cond->shape, t)) (*facts.ruledOut)[index].insert(Get<uint32_t>(mover, cc::kTargets + 0x24 * size_t(t) + 8));
+                        }
+                        if (std::any_of(rule.conditions.begin(), rule.conditions.end(), [](const cc::FitCondition& k) { return k.kind == cc::kCondCloseMode; }) && yes) {  // the close words the action reads
+                            std::vector<uint32_t> states;
+                            cc::RuleApplies(mover, rule, facts, &states);
+                        }
+                        return yes;
+                    }
+                    std::vector<uint32_t> states;
+                    const bool got = cc::RuleApplies(mover, rule, facts, &states);
+                    ++answers, answersWrong += got != yes;
+                    derivedYes += classRule && yes, readFacts += facts.cond && (facts.cond->kind == cc::kCondRageMode || facts.cond->kind == cc::kCondGrabbed);
+                    const size_t asked = size_t(std::count_if(states.begin(), states.end(), [](uint32_t v) { return v != 0; }));
+                    condsWrong += asked != inside.size();
+                    for (size_t i = 0; i < asked && i < inside.size(); i++) {
+                        ++condsAsked, condsWrong += (states[i] == 1) != ((inside[i]->post_regs().rax & 0xff) != 0);
+                        if (rule.conditions[i].kind == cc::kCondCloseMode) {  // the CloseMode condition's words in the mover, against its own call's image after
+                            const auto in = closes->Inside(*inside[i]);
+                            ++closeAsked, closeWrong += in.size() != 1 || !Same(mover + cc::kCloseList, in[0]->post_dump("self").data() + cc::kCloseList, cc::kMoverSize - cc::kCloseList);
+                        }
+                    }
+                    applied[list] += got, yesOf[list][index & 15] += got;
+                    return got;
+                }
+                bool Act(int list, int index, float& fit) override {
+                    const bool yes = cc::RuleAct(mover, entry->rules[list][size_t(index)], fit, facts);
+                    if (act >= acts.size()) return ++order, yes;
+                    const ts::Call& c = *acts[act++];
+                    order += c.pre_regs().r8 != lists[list] + 0x78 * uint64_t(index);
+                    actsWrong += facts.pass == 1 && (!Same(&fit, c.post_dump("fit").data(), 4) || yes != ((c.post_regs().rax & 0xff) != 0));
+                    return yes;
+                }
+            };
+            const auto nodePlace = [&](size_t i, Vec3& out) {
+                if (i >= zooms.calls.size()) return false;
+                const auto node = Opt(zooms.calls[i], false, "node");
+                if (node.size() < 0xb4) return false;
+                out = ts::at<Vec3>(node, 0xa8);
+                return true;
+            };
+            std::map<int, std::set<uint32_t>> ruledOut;
+            int calls = 0, same = 0, idle = 0, noInput = 0, closeCalls = 0, closeSame = 0, closeYes = 0, closeListed = 0, pairOf[6] = {}, noPair = 0, condSame = 0, order = 0, answers = 0, answersWrong = 0, condsAsked = 0, condsWrong = 0, closeAsked = 0, closeWrong = 0, actsWrong = 0,
+                applied[3] = {}, yesOf[3][16] = {}, derivedYes = 0, readFacts = 0, closeOn = 0, ruleSpeed = 0, raised = 0, stale = 0, never = 0, clocksWritten = 0;
+            std::string first;
+            for (int pass = 0; pass < 2; pass++)
+                for (const auto& c : rec.calls("ccm_fit")) {
+                    if (!c.pre || !c.post) continue;
+                    const auto pre = c.pre_dump("self"), post = c.post_dump("self");
+                    const uint64_t entryAt = ts::at<uint64_t>(pre, cc::kZoomEntry);
+                    if (!entryAt) {
+                        idle += pass;
+                        continue;
+                    }
+                    calls += pass;
+                    const auto entry = Opt(c, false, "entry");
+                    const auto inPlanes = fitPlanes.Inside(c);
+                    const auto inClose = closes.Inside(c);
+                    if (entry.size() < 0x88 || fitEntries.empty() || inPlanes.size() != 1 || inClose.size() != 1 || !inClose[0]->post) {
+                        noInput += pass;
+                        continue;
+                    }
+                    const cc::FitEntry& e = fitEntries[0];
+                    PortRules world;
+                    PortFacts& facts = world.facts;
+                    facts.stamps = &stamps, facts.when = c.pre->qpc, facts.pass = pass, facts.ruledOut = &ruledOut;
+                    const ts::Call* blend = blendBefore(c.pre->qpc);
+                    facts.base = blend ? ts::at<uint32_t>(blend->post_dump("self"), 0x70) : 0;
+                    // The node's place and the clock: the first pair with which the CloseMode condition's own call replays.
+                    const ts::Call& cl = *inClose[0];
+                    const auto clPre = cl.pre_dump("self"), clPost = cl.post_dump("self"), clCond = cl.pre_dump("cond"), clList = cl.pre_dump("list");
+                    cc::FitCondition closeCond;
+                    closeCond.kind = cc::kCondCloseMode, closeCond.requireAttack = clCond[0x10] != 0, closeCond.maxCloseEnemies = ts::at<int32_t>(clCond, 0x14);
+                    for (int q = 0; q < 7; q++) closeCond.close[q] = ts::at<float>(clCond, 0x18 + 4 * size_t(q));
+                    const size_t next = zooms.FirstFrom(c.pre->qpc);
+                    int pair = -1;
+                    for (int attempt = 0; attempt < 6 && pair < 0; attempt++) {
+                        const auto clock = gameClock.find(c.frame + uint64_t(attempt / 2 == 0 ? 0 : attempt / 2 == 1 ? -1 : 1));
+                        Vec3 place;
+                        if (clock == gameClock.end() || !nodePlace(attempt % 2 == 0 ? next - 1 : next, place)) continue;
+                        std::vector<uint8_t> m(clPre.begin(), clPre.end());
+                        PortFacts f = facts;
+                        f.mover = m.data(), f.place = place, f.now = clock->second;
+                        const bool yes = cc::CloseModeHolds(m.data(), closeCond, reinterpret_cast<const uint32_t*>(clList.data()), ts::at<int32_t>(clList, 0x80), place, clock->second, f);
+                        if (yes == ((cl.post_regs().rax & 0xff) != 0) && Same(m.data(), clPost.data(), cc::kMoverSize)) pair = attempt, facts.place = place, facts.now = clock->second;
+                    }
+                    if (pass) {
+                        ++closeCalls, closeSame += pair >= 0, closeYes += (cl.post_regs().rax & 0xff) != 0, closeListed += ts::at<uint32_t>(clPost, cc::kCloseCount) != 0;
+                        if (pair >= 0) pairOf[pair]++;
+                        else ++noPair;
+                        condSame += std::any_of(e.rules[1].begin(), e.rules[1].end(), [&](const cc::FitRule& r) {
+                            return r.conditions.size() == 2 && r.conditions[1].kind == cc::kCondCloseMode && r.conditions[1].requireAttack == closeCond.requireAttack && r.conditions[1].maxCloseEnemies == closeCond.maxCloseEnemies &&
+                                   Same(r.conditions[1].close, closeCond.close, sizeof closeCond.close);
+                        });
+                    }
+                    if (pair < 0) {  // not replayed: the pair of the last vf13 before and the frame's clock
+                        const auto clock = gameClock.find(c.frame);
+                        if (clock == gameClock.end() || !nodePlace(next - 1, facts.place)) continue;
+                        facts.now = clock->second;
+                    }
+                    std::vector<uint8_t> m(pre.begin(), pre.end());
+                    facts.mover = m.data();
+                    world.conds = &conds, world.closes = &closes, world.ons = ruleOns.Inside(c), world.acts = ruleActs.Inside(c), world.mover = m.data(), world.entry = &e;
+                    for (int l = 0; l < 3; l++) world.lists[l] = ts::at<uint64_t>(entry, 0x28 + 0x10 * size_t(l));
+                    cc::FitIn in;
+                    in.entry = &e, in.now = facts.now;
+                    const ts::Call& pl = *inPlanes[0];
+                    const auto stk = pl.pre_dump("stk");
+                    in.frustum.nearDist = pl.pre_regs().xmm_f(1), in.frustum.farDist = pl.pre_regs().xmm_f(2), in.frustum.left = pl.pre_regs().xmm_f(3);
+                    in.frustum.right = float(-msm2::sf(ts::at<float>(stk, 0))), in.frustum.top = ts::at<float>(stk, 8), in.frustum.bottom = float(-msm2::sf(ts::at<float>(stk, 0x10)));
+                    const cc::FitOut out = cc::ZoomFit(m.data(), in, world);
+                    if (!pass) continue;
+                    const uint64_t speedAt = out.speedList < 0 ? entryAt + 0x58 : world.lists[out.speedList] + 0x78 * uint64_t(out.speedIndex) + 0x40;
+                    std::memcpy(m.data() + cc::kZoomSpeed, &speedAt, 8);
+                    const bool ok = Same(m.data(), post.data(), cc::kMoverSize) && world.on == world.ons.size() && world.act == world.acts.size();
+                    same += ok, order += world.order, answers += world.answers, answersWrong += world.answersWrong, condsAsked += world.condsAsked, condsWrong += world.condsWrong, closeAsked += world.closeAsked, closeWrong += world.closeWrong;
+                    actsWrong += world.actsWrong, derivedYes += world.derivedYes, readFacts += world.readFacts, closeOn += post[cc::kCloseMode] != 0, ruleSpeed += out.speedList >= 0, stale += facts.stale, never += facts.never;
+                    clocksWritten += !Same(pre.data() + cc::kCloseModeStart, post.data() + cc::kCloseModeStart, 16);
+                    const float rules = world.act ? ts::at<float>(world.acts[world.act - 1]->post_dump("fit"), 0) : -1.0f, fit = ts::at<float>(post, cc::kFitDistance);
+                    raised += fit > rules && rules >= 0.0f;
+                    for (int l = 0; l < 3; l++) {
+                        applied[l] += world.applied[l];
+                        for (int q = 0; q < 16; q++) yesOf[l][q] += world.yesOf[l][q];
+                    }
+                    if (!ok && first.empty())
+                        for (size_t at = 0; at < cc::kMoverSize; at++)
+                            if (m[at] != post[at]) {
+                                char b[64];
+                                std::snprintf(b, sizeof b, " (first: frame %llu +0x%zx)", (unsigned long long)c.frame, at);
+                                first = b;
+                                break;
+                            }
+                }
+            const int ran = calls - noInput;
+            Check(closeCalls > 0 && closeSame == closeCalls && condSame == closeCalls,
+                  session + " 0x9962a0 (the CloseMode condition) on its own, from the mover before: the answer and the mover's 0x1130 bytes after on " + std::to_string(closeSame) + " of " + std::to_string(closeCalls) + " calls (yes on " + std::to_string(closeYes) +
+                      ", a close target listed on " + std::to_string(closeListed) + "); the condition's numbers are those of a close rule of the install on " + std::to_string(condSame) + "; the searched pair (the node's place at the last vf13 before / at the next; the clock of the frame, the one before, the one after) fits first as " +
+                      std::to_string(pairOf[0]) + " / " + std::to_string(pairOf[1]) + ", " + std::to_string(pairOf[2]) + " / " + std::to_string(pairOf[3]) + ", " + std::to_string(pairOf[4]) + " / " + std::to_string(pairOf[5]) + ", none " + std::to_string(noPair));
+            std::string yes;
+            for (int q = 0; q < 11; q++) yes += (q ? " " : "") + std::to_string(yesOf[2][q]);
+            Check(calls > 0 && same == ran && noInput <= 4 && order == 0 && answersWrong == 0 && condsWrong == 0 && closeWrong == 0 && actsWrong == 0,
+                  session + " 0x998350 by the port alone (RuleApplies with the port's shape test and CloseMode condition, RuleAct; nothing taken from the image after): the mover's 0x1130 bytes after on " + std::to_string(same) + " of " + std::to_string(ran) +
+                      " calls with an entry (" + std::to_string(noInput) + " without an input's dump, " + std::to_string(idle) + " without an entry)" + first + "; the take's 0x996760 answers " + std::to_string(answers - answersWrong) + " of " + std::to_string(answers) +
+                      ", its 0x995bf0 answers " + std::to_string(condsAsked - condsWrong) + " of " + std::to_string(condsAsked) + " (and no condition asked that the take did not ask), the close words after the CloseMode condition " + std::to_string(closeAsked - closeWrong) + " of " +
+                      std::to_string(closeAsked) + ", every action's distance and answer (" + std::to_string(actsWrong) + " differ), the calls in the port's order (" + std::to_string(order) + " out of it); a default / close rule applied on " + std::to_string(applied[0]) + " / " +
+                      std::to_string(applied[1]) + ", the always-enforced rules on " + yes + "; the close mode on after on " + std::to_string(closeOn) + " (its clocks written on " + std::to_string(clocksWritten) + "), a rule's speed on " + std::to_string(ruleSpeed) +
+                      ", the bonus for targets off the screen on " + std::to_string(raised) + "; DERIVED: the stamps (a listed target's more than 0.1 s old on " + std::to_string(stale) + " lookups, never stamped on " + std::to_string(never) +
+                      "), the enemy-class facts (a yes with an actor in the shape that no call ruled out: " + std::to_string(derivedYes) + "); read: rage mode and grabbed (" + std::to_string(readFacts) + " answers)");
         }
         // 0x9975b0 (TrackTargets) whole with its inputs read. Read: the mover before; the lock component's mode, target and clock (ccm_tlock +0x54,
         // +0x74, +0x60); the framer's target (ccm_tframer's out); the attack component's answer and clock (ccm_tattack's al, +0x88); the hero's
@@ -929,8 +1171,8 @@ int main(int argc, char** argv) {
         const std::string of = " of " + std::to_string(ran) + ")";
         if (whole) {
             std::printf("   %s the solve whole: %d snapped (the actor at the frame matrix's position on %d, where it was on %d), %d skipped without a target; the pitch offset not 0 on %d, "
-                        "unknown on %d; the viewport's aspect %d .. %d ulps from 16 / 9, unknown on %d; the framing off on %d, the push moved the pivot on %d of %d; the scale below 1 after on %d, past the limit on %d (the limit in [%g, %g))\n",
-                        session.c_str(), snaps, actorFromFrame, actorKept, skipped, pitchOffsets, pitchUnknown, aspectLow, aspectHigh, aspectUnknown, framingOff, pushesMoved, pushes, shortened, pastLimit, limitLow, limitHigh);
+                        "unknown on %d; the viewport's aspect %d .. %d ulps from 16 / 9, unknown on %d; the framing off on %d, the push moved the pivot on %d of %d; the scale below 1 after on %d, past the limit on %d (the limit in [%g, %g)) and, under a scale below 1 (another limit there: in no dump), on %d\n",
+                        session.c_str(), snaps, actorFromFrame, actorKept, skipped, pitchOffsets, pitchUnknown, aspectLow, aspectHigh, aspectUnknown, framingOff, pushesMoved, pushes, shortened, pastLimit, limitLow, limitHigh, pastBelow);
             Check(ran > 1000 && bad == 0 && idleChanged == 0 && noCtx == 0, session + " vf23 0x990870 in every solve that ran: the mover's 0x1130 bytes after, from the bytes before (" + std::to_string(exact) + of);
             Check(collided == ran && argsSame == collided, session + " the collision's arguments: the source, the offset, the offset scaled, the scale, dt (" + std::to_string(argsSame) + " of " + std::to_string(collided) + ")");
             Check(positions > 1000 && positionsSame == positions, session + " the position the camera actor's node has after FrameB (" + std::to_string(positionsSame) + " of " + std::to_string(positions) + ")");
@@ -938,7 +1180,7 @@ int main(int argc, char** argv) {
             Check(planesSame == frusta, session + " 0x9945e0's six planes (" + std::to_string(planesSame) + " of " + std::to_string(frusta) + ")");
             Check(pushes >= ran - framingOff && pushesSame == pushes, session + " 0x993100's pivot out from the pivot in (" + std::to_string(pushesSame) + " of " + std::to_string(pushes) + ")");
             Check(pitchUnknown == 0 && aspectUnknown == 0 && limitLow < limitHigh,
-                  session + " the searched inputs are consistent: the pitch offset gives ccm_dir's pitch, an aspect within 8 ulps of 16 / 9 the frustum's top and bottom, one scale limit fits every solve");
+                  session + " the searched inputs are consistent: the pitch offset gives ccm_dir's pitch, an aspect within 8 ulps of 16 / 9 the frustum's top and bottom, one scale limit fits every solve whose byte +0x1079 is not set under a scale below 1");
         } else {
             Check(ran > 1000 && bad == 0 && idleChanged == 0 && noCtx == 0, session + " 0x996a50 in every solve that ran: the mover's 0x800 bytes after, from the bytes before (" + std::to_string(exact) + of);
         }
