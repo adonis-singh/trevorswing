@@ -1075,7 +1075,9 @@ Main 8849557cc; PROGRESS.md has the day's list. Each round's "Lead review" is in
   --seconds 14`): 9 shots, each with its ranged warning 0.85 .. 1.20 s before it; 7 dodged; 2 health drops, each within one frame of an
   undodged shot; the gunmen moved at most 1.32 m from their starts. No `retask` and no `filtered` line: the blocked events alone held
   them, so **the re-task and the damage guard did not run in this session** (not exercised live; threats.cpp has no offline test).
-- Seen in the sheet and not new: with no stick held, Trevor's dodge flips forward, through the gunmen and into the fountain (the open
-  item "the dodge roll's direction toward shooters").
+- Seen in the sheet: with no stick held, Trevor's dodge flips forward, through the gunmen and into the fountain. [read] That is the
+  ported rule on the install's values: port/state/transition_jump.cpp takes `noInputGoesBackward ? -facing : facing`, and
+  hero_dodgeconfig.config has NoInputGoesBackward False for DodgeGround (True only for DodgeJumpOffTarget). Not checked against a take
+  of a neutral-stick dodge under fire; the old open item "the dodge roll's direction toward shooters" stays until one is.
 - Ours, by choice: the gunmen stand and aim between their shots. MSM2's own move about between attacks; GTA's combat AI cannot be
   left to move them without also firing.
