@@ -1214,3 +1214,18 @@ docs/re/{enemy-react,web-yank}.md, PENDING.md. No game ran, no take, no bake. Wa
 2. The gate in 0x4ba8e0 has no oracle; it is read from the pseudocode and agrees with dev/hitfx-1's one kill.
 3. The combat camera. The hero's pause timing and the anchor on an unsynced kill.
 4. Defects 8 and 45 are decided from MSM2's takes and the ports, not from a new side by side.
+
+## Lead review of round fourteen, merged with claude-hitfx five (2026-10-13 04:40)
+
+Picked onto main ad54fe001 in the lead's tree with claude-hitfx round five, no conflict; whole tree built; 23 tests
+pass (webthrow_host 49 checks, enemy_host, bot_death_oracle, the host tests round them, swingkick_host_testset). No
+port changed. The round corrects round thirteen's kill path, which I had merged: only a reaction without a follow-up
+is skipped at a kill; my live check of thirteen (two X on open ground) could not have shown the difference.
+Live (GTA of 02:10, the stacked build), no fatal:
+- s5-launch (X held 0.5 s on a ped, one-hit on): melee_synced 110 frames, dead at 1.90 s (the synced clip, then the
+  knock up; on main since thirteen it rose at once).
+- s5-two (two X on two peds): dead at 0.41 s and 1.26 s, as k13-two.
+- s5-yhold (Y held, 5 m): web_line_fire 50, synced_throw 121, dead at 1.66 s. The released lines were not looked at
+  frame by frame.
+Defects 8 and 45: decided as MSM2's own from the test set's takes and the ports; the rows say so. They go to the
+user as that, not as fixes.

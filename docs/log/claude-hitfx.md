@@ -292,3 +292,18 @@ gta/harness/combat_check.py (two options), PENDING.md (the strikes' row).
 - A swing kick has no start without a target on the host as far as kick_host shows (it comes out of the air melee with X held under a swing point), so
   "no ped target" is tested for the kick only as the whiff of the test world; live it needs a spot with a swing point overhead.
 - Nothing of this round ran in a game.
+
+## Lead review of round five, merged with claude-yankport fourteen (2026-10-13 04:40)
+
+Picked onto main ad54fe001 with claude-yankport round fourteen; whole tree built; 23 tests pass (kick_host with the
+strike checks, hit_effects_replay, ground_host, just_frame_host and the host tests round them).
+The worker found dev/hitfx-2 recorded without round four's seven hooks (I read its spec from the worktree before its
+commit was in the tree). Recorded again from main's spec at 04:15: 24 hooks, 59 fps, 11035 record frames, plan
+fight:60, x@0.45*4, wait:3, x@0.55*4, wait:3, fight:90, wait:16; fight:60 ends at frame 6751 (video 63.79 s),
+x@0.45*4 at 6928 (66.75), x@0.55*4 at 7365 (74.05), fight:90 ends at 12883 (171.76); union.spec has jf_update,
+att_phase_b, hfx_find, hfx_find_track. hit_effects_replay passes on it.
+Live (GTA of 02:10, the stacked build), no fatal:
+- s5-timed (--timed 2 --survive): "timed presses: 1 of 1; perfect-hit sweetener posts (8d071f4b): 1".
+- s5-prop (X at prop_bin_01a 1.2 m ahead, no ped): the bin moved 21.2 m.
+- s5-aircar (A, then X in the air, a blista 3 m ahead): jump 31, melee_air 44; the car moved 48.7 m, engine health 0.
+The swing kick's strike was not run live (it needs a swing point overhead).
