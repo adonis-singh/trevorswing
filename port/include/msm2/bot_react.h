@@ -177,5 +177,12 @@ bool SyncedStart(const uint8_t* slot, uint32_t hit, const uint8_t* node, bool* g
 // between 12 and 16 for 4 and above (0x38b4f0: min + (max - min) u, u = float(Xorshift128 >> 8) * 0x33800001; draw: the
 // generator's word, read only when a speed is drawn). False without a launch.
 bool GenericDeathLaunch(int32_t knockback, float groundDistance, bool blocked, const Vec3& hitDirection, uint32_t (*draw)(void*), void* rng, Vec3* velocity);
+// 0x4bc180's dead test: asked without force (dl 0), a bot whose Health is not dead (vf10 0x43e030: 0 >= its health +0xd0) and has no +0x100 bit 1 keeps its state
+// and the function answers 0 (BehaviorBotReactGraph's per-frame probes: dev/kill-1 frame 3941, a hunter at 420.5 of 437.5).
+bool GenericDeathDue(bool forced, float health, uint8_t healthFlags);
+// 0x16ed4d0(manager, hash): the SyncedAnimManagerGame's damage hash (+0xc98) is none or the slot's.
+bool ManagerAction(const uint8_t* manager, uint32_t hash);
+// 0x369f1c0(manager, handle): the guest class (+0x3c) of the manager's participant (0x344 each from +0x4c, their count +0xa18) with that handle; 0 without it.
+uint32_t ManagerClass(const uint8_t* manager, uint32_t handle);
 
 }  // namespace msm2::bot

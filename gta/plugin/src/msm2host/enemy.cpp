@@ -468,7 +468,8 @@ void HostEnemies::keepPreview(Bot& b) {
 
 // BotReactSyncedNodeDef's start 0x4ba8e0 (msm2::bot::SyncedStart, oracle-checked) on the host's bot: what it asks of the game.
 //  - The damager's manager: the hero's, which holds the bot as a guest (the join's condition). STAND-IN: an image with the mode 1 (+0xbc0) that every hosted melee
-//    move's manager has, and its action test 0x16ed4d0 answered yes (not read).
+//    move's manager has and no damage hash (+0xc98), which its action test 0x16ed4d0 (msm2::bot::ManagerAction) passes; MSM2's holds the move's hash, the packet's
+//    own (dev/kill-1 frame 3924).
 //  - A plug's connection: the react graph's connections (the graph's source map).
 //  - 0x69dae0 (msm2::bot::Unsynced, oracle-checked): the move's damage application (0x699ec0: [def +0x268 +0x28], or the move's own +0x138 +0x28 with +0x1b8 bit 2,
 //    when it IsA WAMDamageApplicationType_Synced 0x65f62a4b), the WAMTarget's state flags as the react context carries them, the manager's participant flags 0
@@ -481,7 +482,7 @@ struct HostEnemies::StartEnv final : msm2::bot::SyncedStartEnv {
     const Bot& b;
     const EnemyHero& hero;
     uint32_t targetFlags;
-    uint8_t manager[0xbc4] = {};
+    uint8_t manager[0xc9c] = {};
     uint32_t cls = 0;  // the class of the reaction that started
     StartEnv(const HostEnemies& host, const Bot& bot, const EnemyHero& h, uint32_t flags) : o(host), b(bot), hero(h), targetFlags(flags) {
         const int32_t mode = 1;
@@ -489,7 +490,7 @@ struct HostEnemies::StartEnv final : msm2::bot::SyncedStartEnv {
     }
     const uint8_t* DamagerManager(const uint8_t*) override { return manager; }
     bool Guest(const uint8_t*) override { return true; }
-    bool ManagerAction(const uint8_t*, uint32_t) override { return true; }
+    bool ManagerAction(const uint8_t* m, uint32_t hash) override { return msm2::bot::ManagerAction(m, hash); }
     bool Connected(const uint8_t* plug) override {
         const uint64_t id = DefGet<uint64_t>(plug, 8);
         if (!id) return false;

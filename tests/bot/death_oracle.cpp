@@ -4,8 +4,10 @@
 //    the IsA); the move lookup 0xfbe2c0, the components 0x29bd7b0 / 0x29bd860 / 0x29becd0, the actor 0x28a8970, the bot's handle 0x29ba730, the dead test 0x34712c0
 //    and the manager's guest tests 0x36a0db0 / 0x36a0d70 are stubs answering from the case.
 //  - 0x4bc180 (the generic death) beside msm2::bot::GenericDeathLaunch: the BotStateRagdollGame params it hands the state change 0x327c590 (the velocity +0x24 and the
-//    flags +0x30 / +0x32). 0x2ffe480 and 0x38b4f0 run real over a stubbed Xorshift128 (0x307ec20); the function's early outs are not taken (the bot is dead, not
-//    attached), the params' constructor 0x868cb0 is a stub writing its zeros, 0x327c210 answers none (no fixed velocity).
+//    flags +0x30 / +0x32). 0x2ffe480 and 0x38b4f0 run real over a stubbed Xorshift128 (0x307ec20); the dead test (the dl argument, the Health's real vf10 0x43e030
+//    on a random health, its +0x100) beside msm2::bot::GenericDeathDue: a bot that is not due keeps its state and the function answers 0. The other early outs are
+//    not taken (not attached), the params' constructor 0x868cb0 is a stub writing its zeros, 0x327c210 answers none (no fixed velocity).
+//  - 0x16ed4d0 and 0x369f1c0 (the manager's action test and guest class) beside msm2::bot::ManagerAction / ManagerClass on random manager images.
 // Needs the game files. Usage: bot_death_oracle <recordings> <test set> [cases]
 #include <bit>
 #include <cstdio>
@@ -43,7 +45,7 @@ template <class T> void put(uint8_t* at, const T& v) { std::memcpy(at, &v, sizeo
 
 // One case: the fake game objects and the callees' answers.
 struct Ctx {
-  alignas(16) uint8_t move[0x200] = {}, def[0x300] = {}, app[0x40] = {}, appVt[0x80] = {}, target[0x200] = {}, manager[0xc00] = {}, actor[0x100] = {};
+  alignas(16) uint8_t move[0x200] = {}, def[0x300] = {}, app[0x40] = {}, appVt[0x80] = {}, target[0x200] = {}, manager[0xcb0] = {}, actor[0x100] = {};
   alignas(16) uint8_t bot[0x400] = {}, behavior[0x500] = {}, owner[0x100] = {}, health[0x110] = {}, healthVt[0x80] = {}, mover[0x700] = {}, body[0x400] = {};
   bool hasMove = true, isSynced = true, hasTarget = true, dead = false, hasActor = true, hasManager = true, guest = false, flag20 = false;
   uint32_t word = 0;  // Xorshift128's next word
@@ -73,7 +75,6 @@ MSABI uint8_t s_true() { return 1; }                          // 0x30838d0: the 
 MSABI const void* s_class() { return nullptr; }               // 0x4b1de0
 MSABI void s_setState(const void*, const void*, const uint8_t* params) { std::memcpy(c.params, params, sizeof c.params), ++c.sets; }
 MSABI void s_phase(const void*, uint32_t, uint32_t) {}        // 0x4b1ad0
-MSABI uint8_t s_healthDead(const void*) { return 1; }
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -94,7 +95,9 @@ int main(int argc, char** argv) {
   auto o_unsynced = o.fn<MSABI uint8_t (*)(const void*, uint32_t, const void*)>(0x69dae0);
   auto o_death = o.fn<MSABI uint8_t (*)(void*, uint8_t)>(0x4bc180);
   put<const void*>(c.appVt + 8 * 8, (const void*)&s_isA);
-  put<const void*>(c.healthVt + 10 * 8, (const void*)&s_healthDead);
+  put<const void*>(c.healthVt + 10 * 8, (const void*)o.fn<void (*)()>(0x43e030));
+  auto o_action = o.fn<MSABI uint8_t (*)(const void*, uint32_t)>(0x16ed4d0);
+  auto o_class = o.fn<MSABI uint32_t (*)(const void*, uint32_t)>(0x369f1c0);
   for (int i = 0; i < n; ++i) {
     {  // 0x69dae0
       for (size_t off = 0; off + 8 <= sizeof c.move; off += 8) put<uint64_t>(c.move + off, r.next());
@@ -145,9 +148,15 @@ int main(int argc, char** argv) {
       put<Vec3>(c.behavior + 0x270 + 0x20, dir);
       c.word = uint32_t(r.next());
       c.sets = 0;
-      const uint8_t ret = o_death(c.behavior, uint8_t(r.next() % 2));
-      k.eq_u32(ret, 1, "0x4bc180 returns 1", i);
-      k.eq_u32(uint32_t(c.sets), 1, "0x4bc180 changes the state once", i);
+      const uint8_t forced = r.chance(40) ? uint8_t(r.next()) : 0;
+      const float health = r.chance(50) ? pick(r) : r.uni(-1.0f, 500.0f);
+      put<float>(c.health + 0xd0, health);
+      c.health[0x100] = r.chance(70) ? 0 : uint8_t(r.next());
+      const bool due = bot::GenericDeathDue(forced != 0, health, c.health[0x100]);
+      const uint8_t ret = o_death(c.behavior, forced);
+      k.eq_u32(ret, due, "0x4bc180's result", i);
+      k.eq_u32(uint32_t(c.sets), due, "0x4bc180's state changes", i);
+      if (!due) continue;
       const bool blocked = !hasMover || !hasBody || (c.body[0x3dd] & 2) || (c.behavior[0x498] & 0x10) || c.behavior[0x34] == 0x13;
       Vec3 v{};
       const auto draw = [](void* w) { return *static_cast<uint32_t*>(w); };
@@ -157,6 +166,18 @@ int main(int argc, char** argv) {
       mine[0xc] = mine[0xe] = launched;
       k.eq_bytes({mine, 0x10}, {c.params + 0x24, 0x10}, "0x4bc180 params +0x24 (velocity, flags)", i);
     }
+  }
+  for (int i = 0; i < n; ++i) {  // the manager's readers
+    const int32_t count = int32_t(r.next() % 4);
+    put<int32_t>(c.manager + 0xa18, count);
+    for (int j = 0; j < 3; ++j) {
+      put<uint32_t>(c.manager + 0x4c + 0x344 * j, uint32_t(r.next() % 4));
+      put<uint32_t>(c.manager + 0x4c + 0x344 * j + 0x3c, uint32_t(r.next()));
+    }
+    const uint32_t hash = uint32_t(r.next() % 3), handle = uint32_t(r.next() % 4);
+    put<uint32_t>(c.manager + 0xc98, uint32_t(r.next() % 3));
+    k.eq_u32(bot::ManagerAction(c.manager, hash), o_action(c.manager, hash), "0x16ed4d0", i);
+    k.eq_u32(bot::ManagerClass(c.manager, handle), o_class(c.manager, handle), "0x369f1c0", i);
   }
   std::fprintf(stderr, "%d cases\n", n);
   return k.report();

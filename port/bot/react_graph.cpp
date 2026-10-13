@@ -718,4 +718,20 @@ bool GenericDeathLaunch(int32_t knockback, float groundDistance, bool blocked, c
   return true;
 }
 
+bool GenericDeathDue(bool forced, float health, uint8_t healthFlags) {
+  return forced || 0.0f >= health || (healthFlags & 2) != 0;  // vcomiss 0, [+0xd0]; setae: a NaN health is not dead
+}
+
+bool ManagerAction(const uint8_t* manager, uint32_t hash) {
+  const uint32_t h = Get<uint32_t>(manager, 0xc98);
+  return h == 0 || h == hash;
+}
+
+uint32_t ManagerClass(const uint8_t* manager, uint32_t handle) {
+  const int32_t n = Get<int32_t>(manager, 0xa18);
+  for (int32_t i = 0; i < n; ++i)
+    if (Get<uint32_t>(manager, 0x4c + 0x344 * size_t(i)) == handle) return Get<uint32_t>(manager, 0x4c + 0x344 * size_t(i) + 0x3c);
+  return 0;
+}
+
 }  // namespace msm2::bot

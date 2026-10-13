@@ -11,3 +11,7 @@ target_link_libraries(bot_death_oracle PRIVATE swingoracle)
 # Oracle test of the synced reaction's start 0x4ba8e0 (msm2::bot::SyncedStart).
 difftest(bot_start_oracle start_oracle.cpp)
 target_link_libraries(bot_start_oracle PRIVATE swingoracle)
+# Replay of the synced start and the generic death's dead test on the take of re/specs/enemyreact/kill.spec.
+add_executable(bot_start_replay start_replay.cpp)
+target_link_libraries(bot_start_replay PRIVATE msm2port tsrec)
+add_test(NAME bot_start_replay COMMAND bot_start_replay ${TS_RECORDINGS_DIR}/dev/kill-1 ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
