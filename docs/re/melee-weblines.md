@@ -477,6 +477,14 @@ on the host's tracker (OURS: half a second to go; a dead ped's tracker is droppe
 SyncedAnimPropAlign, so it is not the cine web's mechanism: the prop is a named slot of the hero (the handlers of the event's type are 0x33b4ed0 and 0x33b7700, not
 read), and where `Prop_WebLine1` is defined and what plays `aggro_kill_hit_webwhip_webl / _webr` on it was not found. Open.
 
+Round nine, recon only (reflection data and one decompile; nothing opened in the install, nothing ported): `AnimPropSpawnByAssetEvent.PropName`'s own description
+says a prop name there is "NOT meant to match a name in the master prop config", so `AnimPropActionEvent.PropName` (+0x138; ActionType +0x148, ActionText +0x150,
+AutoRemove +0x160, SpawnForShot +0x161, MatchAnimType +0x164, MatchAnimVars +0x168, AttachOrientation +0x16c) does name one: a `PropConfig` asset (`PropList` of
+`PropItem { PropName, PropAsset }`), which `SharedHeroConfig.PropConfig` (+0x3a8) gives the hero. That is where `Prop_WebLine1 / 2` should be found, with
+`prop_web_syncedanim.actor` as their PropAsset. Handler 0x33b4ed0 (183 lines of Hex-Rays) looks the prop up (0x28cc1a0, 0x28ce180, the handle table 0xba9da60) and
+goes on through 0x33b71d0, 0x33b6ff0 and 0x33b7ea0; 0x33b7700 is 118 lines. Next: open the hero's shared config in the install and its PropConfig, then read
+those three callees for kAttachLocator.
+
 ## Recipes
 
 Round two: `re/ida.sh data 83e62c0 14` / `52fb838 14` / `52fbd98 10` (the three vtables), `decomp 32664b0 3265520 36a5560 36a5710 3bbff0 3bb8c0 3bc820 3bd130

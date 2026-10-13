@@ -461,7 +461,8 @@ status has decayed to nothing (a ped who was hit and not webbed down); every she
 OURS, each named in webblanket.h / webmesh.h: which entity is the surface (a ray from the centre, 1.5 m); a hint's place (GTA's bone); the limit's bounds'
 centre (the pose joints' box); the wrap's half second and that a dead ped keeps his (the host drops a dead ped's tracker; what MSM2 does at death without
 DissolveWebShellOnDeath was not read); the drawer's rule (MSM2 has no budget).
-(7) NOT done: item 3 (Kill_v6's AnimPropActionEvent webs: not looked at); the effect of message 0x6b24f1f6 at the blanket's centre; WebBlanketDeactivateEvent
+(7) NOT done: item 3 (Kill_v6's AnimPropActionEvent webs: a recon note only, docs/re/melee-weblines.md 10.3: the slots are PropItems of the PropConfig that
+SharedHeroConfig names, by the reflection data; not opened in the install, nothing read of the handlers' callees, nothing ported or hosted); the effect of message 0x6b24f1f6 at the blanket's centre; WebBlanketDeactivateEvent
 (which bot clips carry it; the host does not send it); the unsticking of a blanket's stuck bots; the shell's finisher and block events and the config's three
 shell flags; six of the tracker's eight handlers; 0x7805f0 / 0x7817e0 / 0xae2800; the bounds 0x292c210. The oracle of 0x16cbd70 keeps matrices finite (timers
 and hints' places are also infinite and not a number).
