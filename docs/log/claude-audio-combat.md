@@ -1121,3 +1121,91 @@ Table (offline, [run] wwise_resolve_host; "sounds/with media/audible" = reached 
   refused data/gta/ctl/wwise.log` is 0 after the live runs. Its `wwise_resolve_host` passes; its table's doubts stay open: the spider
   sense's three warning events have a static gain of -98 .. -93 dB set by a game parameter the host may never set (are they heard at
   all?), and Play_FOL_Player_Swoosh_Dodge has media for one of its three sounds.
+
+## Round ten (Sonnet): the sense's sounds, the dodge swoosh, the react sounds, the slow motion's start (2026-10-13)
+
+Commits on claude-audio-combat (merge of main 31a5ced2e = 430695196): ccbbf9f82 (spider sense audio focus, the resolver's gain chain), the next commit (Swoosh / source plugins), this log.
+Tags: [run] a test or program run, [read] read from code or data, [take] a recording with the audio hooks (dev/rbaudio-1; dev/claude_audio_combat has MSM2's own audio.wav).
+
+### 1. Are the spider sense's warning sounds audible at all?
+**Three lines.** [read] No, not in MSM2 either: chr_playable_spidey_sense_activate / _red / _red_ranged play sounds under actor-mixer 817011906 whose own Volume is authored at -96 dB (the sounds themselves
+-3 .. 0 dB), total -93 .. -101 dB; no game parameter (RTPC) curve on the chain has a positive value, the only state on the mixer (group 708b5f31, state Venom) is -108 dB, and no event of any of the 3,334
+banks I scanned (all banks the events.wwiselookup names) has an action on the mixer or its sub-mixers (no Set Volume, no unmute): **the best case over every curve and state value is -84 .. -95 dB**. The
+"parameter" of round nine did not exist: those curves are ducking curves on the mixer (TimeScaleGame, two meters); none can lift it. [take, run] MSM2's own audio.wav of dev/claude_audio_combat (activate x8,
+red x5) shows no matched-filter peak of the sounds' decoded media (5 red posts, pitch 0: |ncc| <= 0.039 at random lags); the test has no power (the same filter does not find the audible web shot or the
+damage voice there either), so this line is weak; the evidence is the chain.
+**What MSM2 does set, and the host did not: the audio focus** [take, exe]: while the warning is up MSM2 ramps two global parameters and every attacker's own: SpiderSenseGlobalFocus (bef15bbb) and
+SpiderSenseInstigatorFocus (ba142cb8, on each enemy with a SpiderSenseAudioFocusTracker; the same value) from 0 to 1 in 15 frames at 60 Hz, starting the frame after the activate (dev/rbaudio-1 3280 -> 3281),
+holding while the warning is up and falling in 15 frames after the stop (3297 -> 3298 .. 3313); and a second global (hash 18ae24f5, name unknown) at a quarter of that speed (60 frames; it peaks at 0.28 in
+that warning). The exe: HeroSpiderSenseManager 0x10f5d80 (target 1 when the focus flag 0xb223522 is on, ramps both with 0.25 / 0.25 from .data 0x99e7998 / 0x99e799c whose runtime values the take says are 0.25
+and 1.0, `fn_3112660` = move toward), ApplyAudioFocusRTPC 0x10f4aa0, the tracker 0xab7540 (InstigatorFocus) / 0xab74c0 (off); the port already calls SetAudioFocusOn / AudioFocus (spider_sense.cpp), the host's
+env answered false / nothing. The curves: SpiderSenseGlobalFocus ducks 9 buses by -2 .. -12 dB and lifts two by +5 dB (one layer node +10); the second parameter ducks two buses by 4 / 6 dB and lifts one by 6 dB;
+the instigator's lifts six buses by +2 .. +12 dB (curve values at 1.0). **This is the audible spider sense: the world dips and the attackers come forward.**
+**What changed:** sense_focus.h (the flag and the ramp: 0.25 s fast, 1.0 s slow, linear in real time), threat_host.cpp (AudioFocusOn / SetAudioFocusOn / AudioFocusEnabled = true: the port's start sets the flag,
+its stop clears it), hero_audio.cpp `senseFocus` (the ramp from the flag the last frame left, so it starts the frame after the warning as the take; sets the globals on change, the instigator on the enemy pool's
+objects and on an enemy object when it is activated; `idle()` clears the flag and ramps down), audio_globals.h (the boot states / parameters and the names of the run-time parameters, moved out of hero_audio.cpp,
+for the resolver). [run] threat_audio_host (new checks: the ramp starts one frame after the activate at 0.0667, reaches 1 in 15 frames, falls from the frame after the stop, 0 within 20 frames, the slow one
+at a quarter of the speed): AudioTrace mirrors HeroAudio's ordering with the same SenseFocus type, so **HeroAudio::senseFocus itself (the Wwise calls) is not run offline**; the plugin's cross build compiles it.
+Mutants [run, read]: ramp 0.5 s -> 6 FAILED (start value, 15 frames, back to 0); focus disabled in the env -> 6 FAILED. Not built: a frame early in HeroAudio (not covered).
+Not hosted: the attackers' trackers exist only where the host has a pool enemy object (the Wwise object of a struck ped, 8 of them); an attacker the hero has not struck has no object, so no instigator boost.
+**The resolver** (`wwise_resolve_host`, tests/host/wwise_resolve.h): the gain is the whole chain (sounds' and parents' Volume, MakeUpGain, OutputBusVolume with states and RTPC curves, the bus chain), at the
+states / parameters the host sets (audio_globals.h, the source switches from the install), and at the best case (every curve at its highest, every state group at its highest). New columns: audible yes / no
+(gain > -60 dB with media or a synthesizing plugin), gain, best; and the list of what each event's loudest sound depends on that the host never sets (the mix buses' shared items once, then each event's own). The
+three sense events are expected `Silent, never` (best < -60 dB). [run] all 25 events ok; mutants: the chain without the sounds' own volume -> the sense events turn audible -> 3 FAILED.
+Audible table: unchanged "yes" for the shots, splash, burst, webbed, wrap, sweet, traversal shoot / impact, yank, flewby, dodge x3; "no" (haptic or stop-only) as before; the sense x3 "no (-112 / -102 / -104 dB,
+best -95 / -87 / -84)" (round nine's -98 .. -93 was the sounds' own part without the buses). The "best" for Play_FOL_Hero_Dodge* is 98 .. 109 dB: some state in their chain unmutes by +96; a best-case column is
+only meaningful for the "never" claims.
+**Depends on something the host never sets** [run, the test prints it]: every hosted event goes through the mix buses 3587590657 / 2675328178 / 3205032327 / 510111767 whose RTPCs (6e281052, e7bf77b0, 10069112,
+8d793cd4, 0650e7ab, af35c728: defaults -48 are bus meters the engine feeds) and states (0d3ff3b2, 44ad3cb2, 99a3280b -108 dB; 64914465 -12; 3265d65c, 218cc5b6, 427b8be3, 43fc081c ...) the host leaves at their
+defaults / None; RTPC 37893e49 is set twice in dev/rbaudio-1 and by nobody in the host (its default 1 gives 0 dB, the curve goes to -764 dB: a mute); the shoot has state groups 08733569 (-80 dB), a8851028 and the
+container 653281414's b1bebadb (the global state MSM2 leaves None until its bulk reset); Play_FOL_Hero_Dodge: RTPC 5a4d87c7 (-30 .. 0) and state 1b7c08b4 (-108 .. 0); the flewby's bus has 11 more state
+groups. None of them is a known cause of silence; the take sets none of these RTPCs but 37893e49 / 8d793cd4, so MSM2 runs with the defaults too.
+**For the lead to measure** (threat_check.py --sound --peds 2 --dodge --dodge-at ranged_warning --dodge-delay 0.45 --dodge-skip 4 --seconds 14): the warning sounds will NOT show (nothing is audible at -100 dB;
+m-dodge-20261013-152853's threat.wav has no rise at its activate rows either: 100 .. 12000 Hz bands, 0.25 s before / after rows 1, 103, 203, 304, 395, 499, 599, 701, 793). The focus mix shows as a dip of the
+ambience / traffic bed (the buses of the world, mostly 100 Hz .. 5 kHz) of 3 .. 12 dB, reached 0.25 s after each `faa1f157` row (1, 103, 203, 304, 395, 499, 599, 701, 793), held until the `69213c67` row
+(about +34 rows) and back 0.25 s after it; the shot / dodge rows (2b99dcb7, a80b34fd) are the attacker-related. Measure the 25 ms RMS of the 100 Hz .. 5 kHz band over the 0.5 s before the row vs 0.5 s after the row
++0.3 s in a quiet scene (the MSM2 take dev/claude_audio_combat is a fight: its ratio during / before is +0.3 .. +11 dB, unreadable). Check `grep refused data/gta/ctl/wwise.log` for the new RTPC ids.
+
+### 2. Play_FOL_Player_Swoosh_Dodge: media for one of its three sounds
+[read, run] Nothing is missing. The three sounds are one Vorbis sound (bank 38923e00, with media) and two **SoundSeed Woosh** syntheses (source plugin 0x00780002, plugin type 2): no media exists for them; they
+are generated by the engine (registered at exe 0xaaaf718 among the SDK plugin initializers the host runs: wwise_engine.cpp wwiseInitializers 43890 .. 44207). The resolver counted a source plugin as a missing media
+file; it now counts media only for codecs (type 1) and lists `synth`; Swoosh = 3 sounds, 1 media, 2 synth, gain -10 .. -18 dB, audible. [read] Not verified that the host's Wwise runtime has the Woosh plugin registered
+(no recording was examined for it; a dodge's wav at the swoosh row would show a 2 .. 5 kHz burst if it does).
+Test: wwise_resolve_host fails when Swoosh stops being 3 / 1 / 2.
+
+### 3. The react sounds of a thrown, yanked or kicked enemy (analysis only; not hosted)
+[read] The enemy Conduit (enm_aud_shared) answers: **BotFlungStartEvent** (no selector): an empty first response and HAP_CHR_Playable_Throwable_Whoosh_LP_gen_STOP (a haptic stop: inaudible);
+**BotFlungStopEvent** (no selector): Stop_OBJ_Yanked_Flewby + WPN_web_yank_STOP (stops the flewby the yank started: that sound is a Vorbis loop of 2 plays, 0 dB, so a missing stop lets it run to its end,
+about the media's length, not forever); **BotReactGroundSlammedEvent** (no selector): CHR_GBL_BodyImpact_ObjectMaterial_Xtreme (+10 dB, material from the sender's ground type `kGroundMaterialType`: the host's
+enemy globals throw "not hosted" for that field, so it needs a value first); **BotReactStartedEvent**: filters on SpecialReactName / ReactSubState / ARName (YankTowards + kYankFly -> WPN_web_yank_enemy_default,
+YankAirSlam + kAirKnockdown -> WPN_web_yank_enemy_yankAirSlam, ...), whose fields conduit_reflect.inc does not have. The host's moments: the throw's release (webwhip.cpp carryStep(released), tr.releaseFrame:
+BotFlungStart would go there; its only audible effect is none); the landing / first ground contact of the released ped: **the host has no such moment** in the code I read (the ped is GTA's ragdoll after
+the release; guests->carryBegin exists, no carry end / landing callback) -> Stop, GroundSlammed cannot be placed without a ground-contact test on the ragdoll. Not started: nothing sent. The yank's start sounds are
+hosted since round eight (WPN_web_yank_enemy_default is not: it needs BotReactStartedEvent's fields).
+
+### 4. Play_FOL_Hero_Dodge_TimeScale (the slow motion's start sound)
+[read, exe] Its sender is in hero_aud_shared_spiderhero.conduit: event **AnimHeroPullTimeSlowStartEvent** (e18e6032) -> Play_FOL_Hero_Dodge_TimeScale, and AnimHeroPullTimeSlowEndEvent (dd14cc32) ->
+Play_FOL_Hero_Dodge_TimeScale_Return (the dodge window's close sends dccb20a6 to the same sound). The event is a clip event of the **heavy enemies' pull clips**: the byte scan finds e18e6032 in the animsets of
+enm_kraven_berserker, enm_kraven_berserker_lite and enm_slayer (not in the hunter's), and the exe builds it from the clip event HeroPullTimeSlowHeroStartEvent (vtable 0x58b3050, slot 18 = 0x2110a90, which sends
+it; constants at 0x2110bba, 0x2111911, 0x2111dca). The dodge's own slow motion (ThreatRecoveryTimeScale) has no start sound in MSM2: the takes post only the Return, at the window's close
+(dev/claude_audio_combat 4994 beside the red stage at 4984). So the host has no matching moment (no heavy enemy pull) and nothing to host. Round eight's "not found in any Conduit" was a scan of two Conduits.
+
+### Tests [run, tools/capped.sh ctest, exact names]
+hit_audio_host, threat_audio_host, webshooter_host, webthrow_host, takedown_press_host, enemy_host, wwise_resolve_host: 7 of 7 pass. Plugin cross build (build-mingw): hero_audio.cpp.obj, threat_host.cpp.obj compile.
+### Open / not sure of
+- That `AudioFocusEnabled` (the component's vf6) is true for Peter: read from the take (the ramps happen at every warning).
+- The instigator value equals the global one only as the take shows (the tracker's source +0x50 is the hero tracker's); the second parameter's name and ramp (1 s) are the take's, not an exe constant.
+- The sense's mixer being muted on purpose or by a leftover cannot be told from the data; a runtime SetBusVolume-like call I did not find would change item 1 (none of the hooked calls does).
+- Item 3 is not hosted (the landing moment); item 4 has no host moment.
+
+## Lead review of round ten (claude, 2026-10-13)
+
+A Sonnet 5.5 round. Its commits after its merge of main cherry-picked on main, built. [run] 9 exact-name tests pass. No mutant of my
+own.
+- [run] Live q-dodge-20261013-16.. (two gunmen, --sound): no fatal, no refused post in wwise.log; nine warnings, health 500 -> 482
+  at the two left unanswered. The 1 kHz band's level 0.5 s before each warning's row against 0.3 .. 0.8 s after it: -1.6, +1.3, +3.6,
+  -7.4, -5.7, -11.6, -4.2, +1.3, -9.6 dB. Not a clean measurement (the dodge's and the shots' own sounds fall in the same windows),
+  and GTA's own ambience is not in the plugin's mix, so MSM2's "the world ducks" can only act on the hosted sounds here.
+- **The user, the same night: "I can't seem to hear the spider sense warning too".** The round's answer (MSM2's three warning events
+  are authored at -96 dB; what MSM2 has is the focus mix) is from the banks, not from MSM2's sound. Open until a take with MSM2's own
+  audio settles it: fight.py --video records audio.wav since this commit's stack (as msm2.record does); the lead records one.

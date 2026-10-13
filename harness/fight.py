@@ -154,12 +154,15 @@ def main() -> None:
     boot_s = time.time() - t0
     c = Ctl(timeout=60)
     say("load", c.cmd(f"load {winpath(out / 'union.spec')}"))
-    cap, cap_t0 = None, 0.0
+    cap, cap_t0, aud = None, 0.0, None
     if a.video:
         cap = subprocess.Popen([sys.executable, str(msm2.REPO / "harness/capture.py"), str(msm2.gamescope_pid()),
                                 str(out / "video.mkv"), str(out / "video_frames.csv")], stdout=subprocess.PIPE, text=True)
         assert cap.stdout.readline().strip() == "capturing", "video capture did not start"
         cap_t0 = time.time()
+        # the game's sound beside the video, as msm2.record takes it (audio.wav with its clock sidecar): what MSM2 itself plays
+        import game_audio
+        aud = game_audio.Recorder(out / "audio.wav", msm2.PREFIX).start()
     c.cmd("rec_start " + a.session.replace("/", "\\"))
     shots = 0
     tail = None
@@ -505,6 +508,8 @@ def main() -> None:
         time.sleep(2.0)
     finally:
         live()
+        if aud:
+            aud.stop()
         if cap and cap.poll() is None:
             cap.send_signal(signal.SIGINT)
             cap.wait(60)

@@ -15,6 +15,7 @@
 
 #include "actor_events.h"
 #include "conduit.h"
+#include "sense_focus.h"
 #include "msm2/animgraph.h"
 #include "msm2/assets.h"
 #include "msm2/sound_event.h"
@@ -32,6 +33,8 @@ public:
         uint32_t id;
     };
     std::vector<Post> posts;
+    // The spider sense's focus parameters as HeroAudio::frame sets them, by frame: fast = SpiderSenseGlobalFocus.
+    std::vector<float> focusFast, focusSlow;
     struct Switch {
         int frame;
         uint32_t group, value;  // a hero Conduit's kWWise switch response (not a post)
@@ -58,6 +61,10 @@ public:
     // One frame: heroEvents the hero graph's events of this frame's step (GraphSwingAnim::events(), nullptr: none); the queues are drained.
     void frame(int f, const std::vector<msm2::animgraph::Graph::Event>* heroEvents) {
         now_ += 1.0 / 60.0;
+        focus_.step(1.0f / 60, focusWas_);  // as HeroAudio::frame: the flag the last frame left
+        focusWas_ = g_senseFocusOn;
+        focusFast.resize(f + 1), focusSlow.resize(f + 1);
+        focusFast[f] = focus_.fast, focusSlow[f] = focus_.slow;
         if (heroEvents)
             for (const auto& e : *heroEvents) clip(f, *e.ev);
         for (const ActorEvent& a : takeActorEvents()) {
@@ -139,6 +146,8 @@ private:
     std::unique_ptr<Conduits> hero_, enemy_, shot_;
     std::map<uint32_t, std::string> names_;
     double now_ = 10.0;
+    SenseFocus focus_;
+    bool focusWas_ = false;
 };
 
 }  // namespace msm2host

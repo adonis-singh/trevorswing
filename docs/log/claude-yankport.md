@@ -3873,3 +3873,17 @@ Commits on claude-yankport (after the merge of main 31a5ced2e, 07db535ca): b1311
 
 ### Tests on the final tree [run; tools/capped.sh, ulimit -c 0, exact names]
 enemy_host, into_collision_host, webthrow_host, webshooter_host, hit_audio_host, jump_to_air_host, takedown_press_host, bot_hitreact_oracle, bot_wallflop_oracle, bot_wallflopnode_oracle, bot_knockup_oracle, bot_genericreact_oracle, bot_wallflop_replay_enemyreact-2/-3/-5/-6/-7/-8, bot_hitreact_replay_enemyreact-2/-3/-5/-6/-7/-8: 24 of 24 pass. The whole tree builds (`ninja -C build`).
+
+## Lead review of round thirty-two (claude, 2026-10-13)
+
+A Sonnet 5.5 round: BotStateHitReactGame and BotStateWallFlop on the bot host. Commits cherry-picked on main (over audio-combat ten),
+built. [run] 24 exact-name tests pass. No mutant of my own this round (the round ran 21; its survivors are listed and explained).
+- [run] Live r-wall-20261013-16.. (X at a ped with a wall behind him): `enemy` shows phase 3 `react_combo_wall_1` for 96 rows, the
+  status `enemy_wallflops=1`, no fatal; the ped ends 0.68 m from where he stood. Sheet looked at: the punch drives him back first
+  into the wall, he is held against it in the reaction's pose, then goes down at its foot; before this round he was thrown as a
+  ragdoll.
+- [run] Live r-rbback-20261013-16.. (three RB taps, his back turned): phase 8 `standtotense` from row 21, then at the third hit
+  `react_impactweb`, `react_webbed_towall`, `react_webbed_wall`; he ends 0.80 m from his start; no fatal.
+- The round's own list of what is [ours] in both states stands (the knockback executor 0x4b93b0 and the solve 0x28c9600 not ported;
+  the phase 0 -> 1 switch, the contact and the state's end by observation). Not live-checked: the four-press variant, a wall that
+  is a GTA entity, the generic ground react.
