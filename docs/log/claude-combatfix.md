@@ -1064,3 +1064,14 @@ instead of sinking with him, and Trevor ends about 0.1 m below the ped's feet at
 Branch claude-combatfix on main 28dec00af, worktree clean, scratch cleared, nothing running. Next, in this order: (1) the live check; (2) the rest of the
 function replay of section 4 (0x1246ca0, 0x1246980, the moves without a manager); (3) the hero's
 [cache+0x228] component with the AirCombatMotion (the take above first); (4) HeroStateJumpOffTarget: spec and plan; (5) BotStateWallFlop.
+
+### Tests run on the final tree [run; tools/capped.sh, exact names, ulimit -c 0; whole tree built]
+- 37 of 37 pass: bot_knockupcomm_oracle (new), state_melee_air_replay (new), jump_to_air_host (56 checks), state_jump_to_air_target_oracle,
+  state_jump_to_air_target_replay, air_melee_ped_host, airmelee_host, into_collision_host, state_melee_air_oracle, state_melee_air_enter_oracle,
+  state_melee_synced_oracle, bot_knockup_oracle, bot_knockupnode_oracle, bot_knockup_replay_enemyreact-2 / -5 / -7 / knockupenv-2, webthrow_host,
+  enemy_host, hit_audio_host, hit_pause_host, hit_effects_host, just_frame_host, melee_manager_host, melee_land_host, takedown_press_host,
+  finisher_press_host, kick_host, webstrike_host, webshooter_host, airfire_host, swingkick_host, lockon_host, ground_host, aim_host,
+  combat_events_host, wam_picker_replay.
+- The heavy three, one at a time (CAPPED_GB=12, started at a load under 10), on the tree with the final air.cpp (after them only tests/ and docs
+  changed; port/state/melee_air.cpp was changed by the replay's mutants and put back): air_host 189 s, airdive_host 115 s, state_air_motion 134 s: pass.
+- Not run: the plugin's mingw cross build; anything in a game.
