@@ -44,6 +44,7 @@ struct PedWorld final : World {
         int carryTakes = 0, carryThrows = 0;
         int webImpacts = 0, webbedCalls = 0;  // World::webImpact / webbed (the web shooter's stand-ins for a hit and the webbed state)
         int impactsAtHit = -1, webbedAtHit = -1;  // their counts at the first World::hitPed
+        int takenAt = -1, hitAt = -1, movedAt = -1;  // the run's frame (PedWorld::now) of the first takePed, the first hitPed and the last placePed that moved it
         float webbedSeconds = 0;              // the last webbed call's time
         bool aware = true;  // WorldPed::aware (the traversal strike's pick, type 2, takes only an unaware ped: 0x10dce10)
         uint32_t weapon = 0;
@@ -51,6 +52,7 @@ struct PedWorld final : World {
         std::vector<std::string> clips;
     };
     std::map<int, Ped> ped;
+    int now = 0;  // the run's frame
     struct Box {
         Vec3 lo, hi;
     };
@@ -91,14 +93,17 @@ struct PedWorld final : World {
     }
     void hitPed(const PedHit& h) override {
         Ped& p = ped.at(h.entity);
-        if (!p.hits) p.impactsAtHit = p.webImpacts, p.webbedAtHit = p.webbedCalls;
+        if (!p.hits) p.impactsAtHit = p.webImpacts, p.webbedAtHit = p.webbedCalls, p.hitAt = now;
         ++p.hits;
         if (!g_oneHit) return;
         (p.taken && !p.released ? p.doomed : p.dead) = true;
     }
     void webImpact(int p, const Vec3&) override { ++ped.at(p).webImpacts; }
     void webbed(int p, const Vec3&, float seconds) override { ++ped.at(p).webbedCalls, ped.at(p).webbedSeconds = seconds; }
-    void takePed(int p) override { ped.at(p).taken = true, ped.at(p).released = false; }
+    void takePed(int p) override {
+        if (ped.at(p).takenAt < 0) ped.at(p).takenAt = now;
+        ped.at(p).taken = true, ped.at(p).released = false;
+    }
     Mat4 pedMatrix(int p) override { return ped.at(p).m; }
     bool pedBone(int p, uint32_t locator, Vec3* pos) override {
         if (locator != msm2::assets::NameHash("igLoc_neck")) return false;
@@ -106,7 +111,11 @@ struct PedWorld final : World {
         *pos = {m.r[3].x, m.r[3].y + kNeckHeight, m.r[3].z};
         return true;
     }
-    void placePed(int p, const Mat4& m) override { ped.at(p).m = m; }
+    void placePed(int p, const Mat4& m) override {
+        const Mat4& was = ped.at(p).m;
+        if (std::fabs(was.r[3].x - m.r[3].x) + std::fabs(was.r[3].y - m.r[3].y) + std::fabs(was.r[3].z - m.r[3].z) > 1e-3f) ped.at(p).movedAt = now;
+        ped.at(p).m = m;
+    }
     Ped loader;  // HostEnemies loads its clips through ped 0's sink
     std::unique_ptr<ClipSink> pedClips(int p) override { return std::make_unique<Sink>(p ? ped.at(p) : loader); }
     bool pedDead(int p) override { return ped.at(p).dead; }
@@ -267,6 +276,7 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
     std::string last;
     int wasFlying = 0;
     for (int f = 0; f < sc.frames; ++f) {
+        world.now = f;
         Pad pad;
         if (f >= sc.yFrom && f < sc.yFrom + sc.yFrames) pad.buttons = Pad::Y, pad.lx = sc.lx;
         if (f >= sc.rbFrom && f < sc.rbFrom + sc.rbFrames) pad.buttons |= Pad::RB;

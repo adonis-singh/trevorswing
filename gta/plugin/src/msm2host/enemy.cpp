@@ -158,6 +158,8 @@ struct HostEnemies::Bot {
     float clipT = 0.0f;
     bool endRagdoll = false;
     bool pinned = false;  // stuck to a wall: the clips play in place and the reaction does not end
+    Vec3 pinTo{};         // where the wall state puts the body, and whether its warp is still on the way there
+    bool pinning = false;
     std::unique_ptr<GraphActor> actor;  // Managed / driven: the bot as the manager's participant
     // The melee move's preview (syncPreview): a private graph playing the guest class and its actor, until the bot's synced reaction joins the move.
     std::unique_ptr<BotGraph> preview;
@@ -582,7 +584,10 @@ void HostEnemies::webWall(int ped, const Vec3& point, const Vec3& normal) {
     b->world.r[0] = {fwd.z, 0.0f, -fwd.x, 0.0f};  // right = up x forward
     b->world.r[1] = {0.0f, 1.0f, 0.0f, 0.0f};
     b->world.r[2] = {fwd.x, 0.0f, fwd.z, 0.0f};
-    SetPos(b->world, {point.x + out.x * 0.165f, y, point.z + out.z * 0.165f});
+    // The placement's warp (BotStateWallStuck phase 0): the body travels to its place at the state's warp speed (17 m/s; the takes' hunter covers its 0.89 m in four
+    // frames: dev/webshot-5 4120 .. 4123, dev/webwall-1 4029 .. 4032). STAND-IN for the graph's warp query 0x28c7f70: a straight move at that speed (frame()).
+    b->pinTo = {point.x + out.x * 0.165f, y, point.z + out.z * 0.165f};
+    b->pinning = true;
     const ag::Data& d = *anim_.data;
     b->clips = {{ClassHash(d, "React_Webbed_ToWall_Low"), -1.0f}, {ClassHash(d, "React_Webbed_Wall_Low"), 1e30f}};
     b->clipIdx = 0;
@@ -1136,6 +1141,12 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                     }
                     for (int i = 0; i < 3; ++i) b.world.r[i] = {rows[i].x, rows[i].y, rows[i].z, 0.0f};
                     SetPos(b.world, p);
+                } else if (b.pinning) {
+                    constexpr float kWarpSpeed = 17.0f;  // BotStateWallStuck's warp speed floor (+0x1d4)
+                    const Vec3 p = Pos(b.world), to = b.pinTo - p;
+                    const float l = std::sqrt(to.x * to.x + to.y * to.y + to.z * to.z), step = kWarpSpeed * bdt;
+                    b.pinning = l > step;
+                    SetPos(b.world, b.pinning ? p + to * (step / l) : b.pinTo);
                 }
                 b.clipT += bdt;
                 const float hold = b.clips[b.clipIdx].hold;

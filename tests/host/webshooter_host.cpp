@@ -32,6 +32,8 @@ void Show(const char* what, const Result& r, const PedWorld& w) {
         for (const std::string& c : p.clips) clips += (clips.empty() ? "" : " ") + c;
         if (!clips.empty()) std::printf("; clips: %s", clips.c_str());
     }
+    for (const auto& [id, p] : w.ped)
+        if (p.takenAt >= 0) std::printf("; taken at %d, hit at %d, last moved at %d", p.takenAt, p.hitAt, p.movedAt);
     if (!r.deathState.empty()) std::printf("; dead from frame %d of %s", r.deathFrame, r.deathState.c_str());
     std::printf("\n");
 }
@@ -63,6 +65,7 @@ int main(int argc, char** argv) {
         Check(p.m.r[3].z > 6.5f && p.m.r[3].z < 8.0f, name + ": the knock-back moves it back along the shot (z " + std::to_string(p.m.r[3].z).substr(0, 4) + " from 6.00; MSM2's Distance is 1.5)");
         Check(p.released, name + ": the ped goes back to GTA when the reaction ends");
         if (oneHit) {
+            Check(p.hitAt - p.takenAt == 7, name + ": the final blow comes when the reaction's wall window is spent without a wall (" + std::to_string(p.hitAt - p.takenAt) + " frames after its start)");
             Check(p.hits == 1 && p.dead, name + ": webbed down is the knock-out (one final blow, GTA's death when the reaction lets the ped go)");
             Check(p.impactsAtHit == 3, name + ": the final blow comes with the webbed state at the third shot (" + std::to_string(p.impactsAtHit) + " web impacts before it), not with the first web");
         } else {
@@ -82,6 +85,22 @@ int main(int argc, char** argv) {
         Check(p.hits == 1 && r.deathState == "stationary_fire" && p.impactsAtHit == 3, "wall behind: the one hit is the wall state's kill, after the third shot and after the ped was taken");
         Check(p.m.r[3].z > 6.2f && p.m.r[3].z < 7.0f, "wall behind: the ped is moved to the wall (z " + std::to_string(p.m.r[3].z).substr(0, 4) + ", the wall at 7.0)");
         Check(p.dead || p.doomed, "wall behind: the wall state's own kill takes the ped out");
+        // MSM2's order and frames (dev/webshot-4 3996 / 3998, dev/webshot-5 4117 / 4119 .. 4123, dev/webwall-1 4029 .. 4032): the reaction on the effect's frame, the
+        // stick two frames later, the body at the wall after the state's warp (four frames for the takes' 0.89 m; 0.84 m here).
+        Check(p.clips.size() >= 2 && p.clips[0].rfind("react_impactweb", 0) == 0 && p.clips[1].rfind("react_webbed_towall_low", 0) == 0, "wall behind: the knock-back first, then the wall state's clip");
+        Check(p.hitAt - p.takenAt == 2, "wall behind: the stick comes two frames after the reaction's start (" + std::to_string(p.hitAt - p.takenAt) + "), as in the takes");
+        Check(p.movedAt - p.hitAt >= 2 && p.movedAt - p.hitAt <= 4, "wall behind: the body is warped to the wall over frames (" + std::to_string(p.movedAt - p.hitAt) + " after the stick; the takes: four), not put there");
+    }
+    {  // 2a. A wall 1.6 m behind the ped: out of the check's reach when the reaction starts; the knock-back carries the ped towards it while the window is open.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 6);
+        w.walls = {{{-3, 0, 7.6f}, {3, 4, 8.0f}}};
+        const Result r = Run(argv, w, taps);
+        Show("RB x 4 at a ped 6 m ahead with a wall 1.6 m behind it", r, w);
+        const PedWorld::Ped& p = w.ped[7];
+        // No take has this distance. The host: the wall is out of the check's 1.5 m while the 0.083 s window is open (the clip moves the ped 1.17 m in 40 frames), so
+        // the ped is not stuck and ends short of the wall.
+        Check(!r.threw && p.clips.size() == 1 && p.hits == 1 && p.m.r[3].z < 7.6f, "wall 1.6 m behind: knocked back, not stuck (z " + std::to_string(p.m.r[3].z).substr(0, 4) + ", the wall at 7.6)");
     }
     {  // 2b. The wall 3 m behind the ped, beyond the stick's reach: webbed where it stands, as on open ground.
         PedWorld w;

@@ -85,6 +85,11 @@ constexpr float kNeverWebbed = -100.0f;    // the tracker's +0x428 before its fi
 // The wall stick's reach behind the target along the shot when the bot's config authors no ImpactWebDistToWallStuck (the standard enemy's does not, and the class default
 // is not in the install's data): dev/webshot-4's request had the wall 1.3 to 1.5 m behind the hit and a length of 1.5 at +0x6c.
 constexpr float kWallProbe = 1.5f;
+// The wall check inside the web impact's reaction (dev/webshot-4 frames 3996 -> 3998, dev/webshot-5 4117 -> 4119, dev/webwall-1's hunter moving from frame 4029): the
+// reaction (BotStateHitReactGame) starts on the effect's frame, the one recorded call of 0x4b2810 comes two frames later with 0.083 s of the reaction's wall window left,
+// and its wall stick request moves the bot to BotStateWallStuck on that frame. Two frames of the takes' 60 fps; whether MSM2 asks again later in the window is not recorded.
+constexpr double kWallCheckAfter = 2.0 / 60.0;
+constexpr float kWallWindowLeft = 0.083f;
 constexpr float kBodyRadius = 0.35f;  // STAND-IN for the bot's body radius MSM2 adds to ImpactWebDistToWallStuck: the radius of BotStateWallStuck's own push-off sweep
 // OURS (the one-hit rule, AGENTS.md; the lead, 2026-10-13): a web shot is never the hit that kills, MSM2's shot only webs (no damage, the status amount). A web's knock-out is
 // the webbed state, at the tracker's effect start: a ped webbed with a wall behind it is BotStateWallStuck's, whose OnEnter queues MSM2's own kill (0x896610); a ped webbed
@@ -112,6 +117,7 @@ struct WebTarget {
     // STAND-IN: the effect's own code (vf16 0x16e6510 and the effect) is not ported; the host keeps its end.
     alignas(8) uint8_t effect[0x60]{};
     double effectEnd = -1.0;
+    double reactStart = -1.0;         // the web impact's reaction started then and its wall window is open (-1: no window)
     int ped = 0;
     Vec3 dir{};                       // the last shot's direction
 };
@@ -651,18 +657,16 @@ struct HostWebShooter::Impl {
             std::memcpy(w.effect + 0x1c, &handle, 4);
             std::memcpy(w.effect + 0x48, &source, 4);
             const float seconds = DurationFactor(t) * t.at<float>(ws::Tracker::kDuration);
-            if (o.f->guests && wallStick(w)) {
-                // stuck to the wall: the effect is the tracker's, the ped the wall state's from here
-                std::memcpy(w.effect + 0x50, &seconds, 4);
-                std::memcpy(w.effect + 0x54, &seconds, 4);
-                w.effectEnd = o.f->now + seconds;
-            } else {
-                // No wall: the bot's reaction to the StatusWebbedImpact event (MeleeGuests::webImpact: the react graph's knock-back React_ImpactWeb), else the World's
-                // stand-in (World::webbed, which a ped the bot host took does not get).
-                if (!o.f->guests || !o.f->guests->webImpact(w.ped, w.dir)) o.f->world->webbed(w.ped, w.dir, seconds);
-                std::memcpy(w.effect + 0x50, &seconds, 4);
-                std::memcpy(w.effect + 0x54, &seconds, 4);
-                w.effectEnd = o.f->now + seconds;
+            std::memcpy(w.effect + 0x50, &seconds, 4);
+            std::memcpy(w.effect + 0x54, &seconds, 4);
+            w.effectEnd = o.f->now + seconds;
+            // MSM2's order: the effect's start sends the bot the StatusWebbedImpact event, the react graph answers with the knock-back (MeleeGuests::webImpact:
+            // React_ImpactWeb), and that reaction's wall window decides the stick (Impl::wallWindow, each frame). A ped the bot host cannot give the reaction (it
+            // is in a reaction of the hero's, or no bot host) is decided here at once: the wall, else the World's stand-in.
+            if (o.f->guests && o.f->guests->webImpact(w.ped, w.dir)) {
+                w.reactStart = o.f->now;
+            } else if (!o.f->guests || !wallStick(w)) {
+                o.f->world->webbed(w.ped, w.dir, seconds);
                 if (g_oneHit) o.f->world->hitPed({w.ped, 100.0f, 0, 0.0f});  // OURS: webbed down is the knock-out
             }
             return w.effect;
@@ -681,7 +685,7 @@ struct HostWebShooter::Impl {
         //    tests (0x62bcb0 / 0x62ba30); its kind is 5 (the low stick), as HostEnemies::webWall plays it. The takes' stick has the wall point 1.002 m above the
         //    bot's feet and 1.05 m from it, which is this ray's height. MSM2's finder keeps three probe blocks around the bot and gives kind 6 (the high stick)
         //    when the low test refuses, i.e. when its upper probe meets the wall too (docs/re/web-shooter.md "The finder's stick tests"): not hosted.
-        bool wallStick(WebTarget& w) {
+        bool wallStick(WebTarget& w, float left = kWallWindowLeft) {
             struct Env final : msm2::botstate::WallHitEnv {
                 StatusEnv& s;
                 WebTarget& w;
@@ -720,7 +724,7 @@ struct HostWebShooter::Impl {
             } env(*this, w);
             alignas(8) uint8_t behavior[0x4a0] = {};
             const uint32_t finderHandle = 1, wamHandle = 2;
-            const float delay = 0.0f, left = 0.083f;
+            const float delay = 0.0f;
             const uint32_t special = 5;
             std::memcpy(behavior + 0x64, &finderHandle, 4);
             std::memcpy(behavior + 0x70, &wamHandle, 4);
@@ -813,6 +817,19 @@ struct HostWebShooter::Impl {
                 continue;
             }
             w.object = p->m;
+            if (w.reactStart >= 0.0) {
+                // The reaction's wall window: the check from kWallCheckAfter on, from where the knock-back has the ped, until the window is spent.
+                const double since = f->now - w.reactStart - kWallCheckAfter;
+                if (since > -1e-4) {
+                    const float open = kWallWindowLeft - float(std::fmax(since, 0.0));
+                    if (open > 0.0f && env.wallStick(w, open)) {
+                        w.reactStart = -1.0;  // stuck: the ped is the wall state's (its own kill)
+                    } else if (!(open > 0.0f)) {
+                        w.reactStart = -1.0;
+                        if (g_oneHit) f->world->hitPed({w.ped, 100.0f, 0, 0.0f});  // OURS: webbed down is the knock-out
+                    }
+                }
+            }
             const float left = float(w.effectEnd - f->now);
             std::memcpy(w.effect + 0x50, &left, 4);
             list.push_back(&w.t);
