@@ -303,14 +303,14 @@ void ShapeCases(ts::Oracle& o, ts::Checker& k, int n) {
   }
   std::fprintf(stderr, "0x993c20: %d cases (a sphere %d, a cylinder %d, an unknown class %d, none %d); the frame's place not the node's on %d\n", n / 4, kinds[0], kinds[1], kinds[2], kinds[3], moved);
   // (3) 0x9962a0.
-  int yes = 0, withClose = 0, capped = 0, exact = 0, stale = 0, modeOn = 0, yesOn = 0, attackNo = 0;
+  int yes = 0, withClose = 0, capped = 0, exact = 0, stale = 0, modeOn = 0, yesOn = 0, attackNo = 0, full = 0;
   for (int i = 0; i < n; ++i) {
     uint8_t* m = g_mover[0];
     for (size_t at = 0; at < kMoverSize; at += 8) put<uint64_t>(m, at, r.next());
     uint8_t* c = g_cond[0];
     for (size_t at = 0; at < 0x60; at += 8) put<uint64_t>(c, at, r.next());
     for (auto& l : g_log) l.clear();
-    const bool edge = r.chance(15), benign = r.chance(50);
+    const bool edge = r.chance(15), crowd = !edge && r.chance(4), benign = crowd || r.chance(50);  // crowd: all 32 targets in the start sector
     FitCondition pc;
     pc.kind = kCondCloseMode;
     const auto v = [&](float lo, float hi) { return r.chance(4) ? r.f(hi) : r.uni(lo, hi); };
@@ -318,7 +318,7 @@ void ShapeCases(ts::Oracle& o, ts::Checker& k, int n) {
     pc.close[4] = v(0.0f, 6.0f), pc.close[5] = v(0.0f, 4.0f), pc.close[6] = v(-4.0f, 4.0f);
     if (benign) pc.close[4] = r.uni(0.0f, 0.3f);
     pc.requireAttack = (c[0x10] = uint8_t(r.chance(50) ? 0 : r.chance(85) ? 1 : r.next())) != 0;
-    pc.maxCloseEnemies = benign && r.chance(80) ? int32_t(r.next() % 2) - 1 : r.chance(10) ? int32_t(r.next()) : int32_t(r.next() % 8) - 1;
+    pc.maxCloseEnemies = crowd || (benign && r.chance(80)) ? int32_t(r.next() % 2) - 1 : r.chance(10) ? int32_t(r.next()) : int32_t(r.next() % 8) - 1;
     put<int32_t>(c, 0x14, pc.maxCloseEnemies);
     for (int q = 0; q < 7; q++) put<float>(c, 0x18 + 4 * size_t(q), pc.close[q]);
     m[kCloseMode] = uint8_t(r.chance(50) ? 0 : r.chance(85) ? 1 : r.next());
@@ -346,7 +346,7 @@ void ShapeCases(ts::Oracle& o, ts::Checker& k, int n) {
     for (uint32_t t = 0; t < 32; t++) {
       const size_t at = kTargets + 0x24 * size_t(t);
       Vec3 p;
-      const int kind = benign ? int(r.next() % 55) : int(r.next() % 100);
+      const int kind = crowd ? 0 : benign ? int(r.next() % 55) : int(r.next() % 100);
       float far = r.uni(2.65f, pc.close[0]), a = r.uni(-0.6f, 0.6f), h = r.uni(down, pc.close[2]);
       if (kind >= 35 && kind < 45) far = r.uni(0.0f, 2.65f);
       if (kind >= 45 && kind < 55) (r.chance(50) ? far = r.uni(pc.close[0], pc.close[1]) : a = r.uni(0.611f, 0.663f) * (r.chance(50) ? 1.0f : -1.0f));
@@ -373,14 +373,14 @@ void ShapeCases(ts::Oracle& o, ts::Checker& k, int n) {
       }
       std::memcpy(m + at + 0xc, &p, 12);
       Z.comp[t] = r.chance(85);
-      const double age = r.chance(70) ? r.uni(0.0f, 0.1f) : r.uni(0.0f, 0.3f);
+      const double age = crowd ? 0.0 : r.chance(70) ? r.uni(0.0f, 0.1f) : r.uni(0.0f, 0.3f);
       put<double>(g_comp[t], 0x48, exactAge && r.chance(60) ? double(int(now)) + (r.chance(30) ? 1.0e-9 : 0.0) : clock - age);
       if (r.chance(20)) put<uint32_t>(m, at + 8, uint32_t(r.next() % 4));
     }
     alignas(16) uint32_t list[2][33];
-    const int32_t count = r.chance(3) ? -int32_t(r.next() % 3) : r.chance(25) ? int32_t(r.next() % 4) : int32_t(r.next() % 33);
+    const int32_t count = crowd ? 32 : r.chance(3) ? -int32_t(r.next() % 3) : r.chance(25) ? int32_t(r.next() % 4) : int32_t(r.next() % 33);
     for (int q = 0; q < 32; q++) list[0][q] = uint32_t(r.next() % 32);
-    if (r.chance(85))  // no target twice
+    if (crowd || r.chance(85))  // no target twice
       for (int q = 0; q < 32; q++) list[0][q] = uint32_t(q);
     for (int q = 31; q > 0; q--) std::swap(list[0][q], list[0][r.next() % uint64_t(q + 1)]);
     list[0][32] = uint32_t(count);
@@ -391,6 +391,7 @@ void ShapeCases(ts::Oracle& o, ts::Checker& k, int n) {
     CloseFacts facts;
     facts.mover = g_mover[1], facts.place = g_place, facts.now = clock;
     const bool got = CloseModeHolds(g_mover[1], pc, list[1], count, g_place, clock, facts);
+    full += get<uint32_t>(m, kCloseCount) == 32;
     yes += want != 0, withClose += get<uint32_t>(m, kCloseCount) != 0, capped += pc.maxCloseEnemies > 0 && get<int32_t>(m, kCloseCount) > pc.maxCloseEnemies;
     modeOn += m[kCloseMode] != 0, yesOn += want && m[kCloseMode], attackNo += !want && pc.requireAttack && !m[kCloseMode] && get<uint32_t>(m, kCloseCount) != 0;
     stale += int(g_log[0].size());
@@ -402,8 +403,8 @@ void ShapeCases(ts::Oracle& o, ts::Checker& k, int n) {
     k.eq_u32(uint32_t(g_err), 0, "stub argument checks", uint64_t(i));
     g_err = 0;
   }
-  std::fprintf(stderr, "0x9962a0: %d cases, yes in %d (with the close mode's byte set %d of %d); a close target listed in %d, more than MaxCloseEnemies in %d, no with close targets under RequireAttackToStart %d; the clock exactly 0.1 s past stamps in %d; %d component lookups\n",
-               n, yes, yesOn, modeOn, withClose, capped, attackNo, exact, stale);
+  std::fprintf(stderr, "0x9962a0: %d cases, yes in %d (with the close mode's byte set %d of %d); a close target listed in %d (32 of them in %d), more than MaxCloseEnemies in %d, no with close targets under RequireAttackToStart %d; the clock exactly 0.1 s past stamps in %d; %d component lookups\n",
+               n, yes, yesOn, modeOn, withClose, full, capped, attackNo, exact, stale);
 }
 
 }  // namespace
