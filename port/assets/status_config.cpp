@@ -28,6 +28,13 @@ WebbedConfig LoadWebbedConfig(const assets::Archives& archives, std::string_view
   number(c.resistanceResetTime, "WebbedRepeatedlyResetTime");
   number(c.refreshMinTime, "WebbedRefreshMinTime");
   if (const assets::ConfigNode* n = config.content.find("WebbedRefreshMode")) c.refreshMode = n->text;
+  const auto flag = [&](bool& field, std::string_view name) {
+    if (const assets::ConfigNode* n = config.content.find(name)) field = n->number != 0.0;
+  };
+  flag(c.dissolveShellOnDeath, "DissolveWebShellOnDeath");
+  flag(c.destroyShellOnRagdoll, "DestroyWebShellOnRagdoll");
+  flag(c.destroyShellOnFinisher, "DestroyWebShellOnFinisher");
+  flag(c.canBeIncapacitated, "WebbedCanBeIncapacitated");
   return c;
 }
 
