@@ -1,6 +1,7 @@
 // BotStateWallFlop (vtable of class info 0x3f6500, 0x1f8 bytes): the state BotReactMeleeWallFlopNodeDef's executor 0x4b9ab0 starts. OnEnter (vf2)
-// 0x892850 on the params 0x891ec0 built (port/bot/wall_flop_node.cpp), with 0x893080 inside it. msm2/bot_react.h; docs/re/enemy-react.md
-// "Round twenty-eight: BotStateWallFlop's OnEnter". tests/bot/wallflop_oracle.cpp runs the exe's beside this.
+// 0x892850 on the params 0x891ec0 built (port/bot/wall_flop_node.cpp), with 0x893080 and the start 0x893ce0 inside it. msm2/bot_react.h;
+// docs/re/enemy-react.md "Round twenty-eight: BotStateWallFlop's OnEnter", "Round twenty-nine: BotStateWallFlop's start and update".
+// tests/bot/wallflop_oracle.cpp runs the exe's beside this.
 #include <cmath>
 #include <cstring>
 
@@ -26,6 +27,7 @@ float Abs(float a) {
   return Bits(b & 0x7fffffffu);
 }
 float Mx(float a, float b) { return a > b ? a : b; }  // vmaxss a, b
+float Mn(float a, float b) { return a < b ? a : b; }  // vminss a, b
 
 // The actor's forward: its transform's (the actor's first qword) +0x20 over the scale +0x78 (0 for a scale that is not above 0), (0, 0, 1) without one.
 void Forward(const uint8_t* actor, float f[3]) {
@@ -50,6 +52,29 @@ void Point(const Mat4& m, const float v[3], uint8_t* st, size_t off) {
   Put<float>(st, off + 4, (v[1] * m.r[1].y + v[0] * m.r[0].y) + (v[2] * m.r[2].y + m.r[3].y));
   Put<float>(st, off + 8, (v[1] * m.r[1].z + v[0] * m.r[0].z) + (v[2] * m.r[2].z + m.r[3].z));
 }
+// The actor's position: its transform's translation row (+0x30), without a transform the thread's default vector 0x404400 forms (-1048576 three times).
+void Position(const uint8_t* actor, float p[3]) {
+  const uint8_t* xf = Get<const uint8_t*>(actor, 0);
+  if (!xf) {
+    p[0] = p[1] = p[2] = Bits(0xc9800000u);
+    return;
+  }
+  p[0] = Get<float>(xf, 0x30), p[1] = Get<float>(xf, 0x34), p[2] = Get<float>(xf, 0x38);
+}
+// The transform's scale (+0x70, +0x74, +0x78), ones without a transform (0x837c650).
+void Scale(const uint8_t* actor, float s[3]) {
+  const uint8_t* xf = Get<const uint8_t*>(actor, 0);
+  for (size_t i = 0; i < 3; ++i) s[i] = xf ? Get<float>(xf, 0x70 + 4 * i) : 1.0f;
+}
+// 0x3676910(v, x): the value before kept when it changes, flag bit 0, the set's time (the clock by the value's flags: the byte at +2).
+void SetValue(uint8_t* v, uint8_t x, WallFlopEnv& env) {
+  const float t = env.Clock(v[2]);
+  if (v[0] != x) v[1] = v[0];
+  v[2] |= 1;
+  Put<float>(v, 4, t);
+  v[0] = x;
+}
+const float kMinTime = Bits(0x3d072b02) /* 0.033 */, kTenth = Bits(0x3dcccccd) /* 0.1 */, kFar = Bits(0x7149f2ca) /* 1e30 */;
 }  // namespace
 
 // 0x893080(state, all): the wall's inverse transform (0x3117860 of the matrix at +0xf8) takes the velocity (+0x1a4) to +0x168; with `all` also the
@@ -69,6 +94,133 @@ void WallFlopToLocal(uint8_t* st, bool all) {
   Vector(inv, load(0x198), st, 0x150);
   Vector(inv, load(0x1bc), st, 0x15c);
   Vector(inv, load(0x1b0), st, 0x174);
+}
+
+// 0x893ce0(state): the start, called last by OnEnter. It makes sure the class is on the bot's anim (the state's vf26 asks for it when no instance of it plays) and
+// takes the clip's events through the entity config (the clip's times in +0x1cc .. +0x1dc), how far the bot is from the wall (+0x1e4 the clip's travel along
+// the wall's normal, +0x1e8 the bot's distance from the wall point), and sets the clip's rate so that the clip's remaining ground travel brings the bot to the
+// wall point in the time left; the phase +0x78 is 0.
+void WallFlopStart(uint8_t* st, WallFlopEnv& env) {
+  const uint8_t* actor = Get<const uint8_t*>(st, kWsActor);
+  const uint8_t* anim = Get<const uint8_t*>(Get<const uint8_t*>(st, kWsCache), 0x50);  // 0x32e9030
+  const uint32_t cls = Get<uint32_t>(st, kWsClass);
+  const bool playing = env.ClassPlaying(cls);  // 0x28cc1a0(anim, class): the graph's instance of it
+  bool fresh = false;
+  if (cls != 0 && !playing) {
+    if (!env.RequestClass(st, cls)) return;  // the state's vf26 [vtable +0xd0](state, class, 0, -1.0f); it sets +0x60
+    fresh = true;
+  } else {
+    // Handle_Get 0x28d2480(anim +0x70, &h, 0): the first handle of the graph's list (+0x150), 0x80000007 when it is 0 or negative.
+    const uint32_t h = Get<uint32_t>(Get<const uint8_t*>(anim, 0x150), 0);
+    Put<uint32_t>(st, 0x60, int32_t(h) > 0 ? h : 0x80000007u);
+  }
+  const int32_t handle = int32_t(Get<uint32_t>(st, 0x60));
+  env.ConfigBegin(actor, env.Instance(handle));  // 0x3256630(cfg, actor, instance, 0.0, 1e30)
+  if (fresh) {
+    const float v = env.ConfigFloat(0x5c8c0ec0);
+    if (v > 0.0f) env.SetClipTime(v);  // 0x28ce660(anim, v, 0)
+  }
+  // +0x1cc: the time the bot is at the wall: the config's, else 0.1 s from now, at least 0.033, and at least a frame from now.
+  const float c2 = env.ConfigFloat(0xbbdfd32d);
+  Put<float>(st, 0x1cc, c2);
+  float x = c2;
+  if (!(c2 >= 0.0f)) x = env.LayerTime() + kTenth;  // 0x28cc750(anim, 0)
+  Put<float>(st, 0x1cc, Mx(x, kMinTime));
+  const float now = env.LayerTime();
+  float left = Get<float>(st, 0x1cc) - now;
+  const float dt = env.ActorDt();  // 0x28a5370(actor)
+  if (!(left > dt)) {
+    Put<float>(st, 0x1cc, env.LayerTime() + dt);
+    left = dt;
+  }
+  const float c3 = env.ConfigFloat(0xfaac5e2);
+  float end = c3;
+  if (!(c3 >= 0.0f)) end = Get<float>(st, 0x1cc) + Bits(0x3e19999a) /* 0.15 */;
+  Put<float>(st, 0x1d0, Mx(kMinTime + Get<float>(st, 0x1cc), end));
+  Put<float>(st, 0x1d4, env.ConfigFloat(0xc0e8036d));
+  const float c4 = env.ConfigFloat(0x3bff28c9);
+  Put<float>(st, 0x1d8, c4);
+  if (!(c4 >= 0.0f))
+    if (const uint8_t* inst = env.Instance(handle)) Put<uint32_t>(st, 0x1d8, Get<uint32_t>(inst, 0x400));
+  float rate = -1.0f;
+  if (Get<uint32_t>(st, kWsMode) < 2) rate = Mx(env.ConfigFloat(0x28053412), Get<float>(st, 0x1d0));
+  Put<float>(st, 0x1dc, rate);
+  // +0x1e4: |scale z x (the root block's +0x3c + its translation turned by its rotation, z)| of the clip's travel from 0 to +0x1cc.
+  uint8_t block[0x78];
+  env.RootTravel(0.0f, Get<float>(st, 0x1cc), block);  // 0x28cbd60(anim, block, 0, +0x1cc)
+  Vec3 turned = Rotate(Vec3{Get<float>(block, 0x14), Get<float>(block, 0x18), Get<float>(block, 0x1c)},
+                       Quat{Get<float>(block, 0x24), Get<float>(block, 0x28), Get<float>(block, 0x2c), Get<float>(block, 0x30)});  // 0x31297d0
+  float scale[3];
+  Scale(actor, scale);
+  Put<float>(st, 0x1e4, Abs((Get<float>(block, 0x3c) + turned.z) * scale[2]));
+  // +0x1e8: the bot's signed distance from the wall point along the horizontal normal.
+  const float nx = Get<float>(st, 0x1b0), ny = Get<float>(st, 0x1b4), nz = Get<float>(st, 0x1b8);
+  const float wx = Get<float>(st, 0x180), wy = Get<float>(st, 0x184), wz = Get<float>(st, 0x188);
+  float pos[3];
+  Position(actor, pos);  // 0x404400
+  Put<float>(st, 0x1e8, ((pos[1] - wy) * ny + (pos[0] - wx) * nx) + (pos[2] - wz) * nz);
+  // The ground length L of the clip's travel from now to +0x1cc.
+  uint8_t rest[0x78];
+  env.RootTravel(env.LayerTime(), Get<float>(st, 0x1cc), rest);
+  const float tx = Get<float>(rest, 0x14) * scale[0], tz = Get<float>(rest, 0x1c) * scale[2];
+  float L = 0.0f;
+  {
+    const float big = Mx(Abs(tz), Abs(tx));
+    const float inv = 1.0f / big;
+    const float a = inv * tx, b = inv * tz;
+    const float len = std::sqrt(b * b + a * a) * big;
+    if (0.0f < big) L = len;
+  }
+  // Where the bot has to go: dx, dz from the bot to the point 1e4 out from the wall point along the normal.
+  const float reach = Get<float>(st, 0x1e4);
+  Position(actor, pos);
+  const float aimY = reach * ny + pos[1];
+  Position(actor, pos);
+  const float dx = (reach * nx + wx) - pos[0], dz = (reach * nz + wz) - pos[2];
+  float r6, cap, lo;  // the time left over the time the travel takes (the rate wanted), the rate's cap, its floor
+  const auto share = [&](float r) { return Mn(((1.0f - r) * 0.5f + r) + kTenth, 1.0f); };
+  if (st[kWsFlags] & 1) {
+    float D = 0.0f;  // the ground distance
+    {
+      const float big = Mx(Abs(dz), Abs(dx));
+      const float inv = 1.0f / big;
+      const float a = inv * dz, b = inv * dx;
+      const float len = std::sqrt(a * a + b * b) * big;
+      if (0.0f < big) D = len;
+    }
+    if (L >= 0.5f) {
+      r6 = D > 0.0f ? L / D : kFar;
+      cap = 2.0f;
+      lo = share(r6);
+    } else {
+      lo = Bits(0x3a83126f);  // 0.001
+      r6 = ((Mn(Mx(D * Bits(0x3f2aaaab), 0.0f), 1.0f) * 6.0f + 2.0f) * left) / D;
+      cap = kFar;
+    }
+  } else {
+    const float vx = Get<float>(st, 0x198), vy = Get<float>(st, 0x19c), vz = Get<float>(st, 0x1a0);
+    float speed = 0.0f;
+    {
+      const float big = Mx(Mx(Abs(vz), Abs(vy)), Abs(vx));
+      const float inv = 1.0f / big;
+      const float a = inv * vx, b = inv * vy, c = inv * vz;
+      const float len = std::sqrt((b * b + a * a) + c * c) * big;
+      if (0.0f < big) speed = len;
+    }
+    float q = kFar;
+    bool ahead = true;
+    if (speed > 0.0f) {
+      q = (((pos[1] - aimY) * ny - nx * dx) - dz * nz) / speed;
+      ahead = q > 0.0f;
+    }
+    r6 = (ahead && left > 0.0f) ? left / q : kFar;
+    cap = kFar;
+    lo = share(r6);
+  }
+  const float perFrame = left / env.ActorDt();
+  if (perFrame > 0.0f) lo = Mn(Mn(Mx(lo, r6), cap), perFrame);
+  env.SetRate(lo);  // 0x28ce590(anim, rate, 0)
+  SetValue(st + 0x78, 0, env);
 }
 
 void WallFlopEnter(uint8_t* st, const uint8_t* p, WallFlopEnv& env) {
@@ -177,7 +329,7 @@ void WallFlopEnter(uint8_t* st, const uint8_t* p, WallFlopEnv& env) {
   st[kWsFlags] &= 0x7f;
   Put<uint32_t>(st, 0x1e0, Get<uint32_t>(Get<const uint8_t*>(cache, 0x98), 0xd98));  // 0x32e90b0: the mover manager's +0xd98
   env.TargetFlag(0x40);
-  env.Note(WallFlopEnv::kStart, 0);  // 0x893ce0(state)
+  WallFlopStart(st, env);  // 0x893ce0(state)
 }
 
 }  // namespace msm2::bot
