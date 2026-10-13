@@ -540,5 +540,9 @@ vf13's callees, the enter and reset, the selection; host only when the whole upd
 4. **dev/camera-5 read** (the lead's take of the go-to plan): the camera manager's wanted byte drops at frame 5001 and stays 0, the mover's last solve is at 4946:
    the first take of the series with the combat camera switched off for good; the combat tracker stays in combat (the snipers).
 
-**Not done yet**: the rest of the config image, the put and the two state steps, vf13's callees, the enter, the reset, the selection.
+5. **dev/camera-4 and dev/camera-6** (the blender plan, the lead's takes with this round's hooks) join the replays: the solve whole on 7833 more solves with
+   camera-5's, the blender's update from its blend on after 6141 + 5955 more updates, 0 differ. The puts of both takes are listed in combat-camera.md 1g.
+
+**Not done, and why**: the put 0x9cc9f0 with the two state steps (349 lines; the takes for it exist now), the rest of the config image, vf13's callees, the enter,
+the reset, the selection: the worker's context is spent here, at a committed, oracle-clean point. Scratch is deleted.
 **Nothing is hosted and nothing in the plugin's behaviour changes. Nothing of this round ran in a game.**
