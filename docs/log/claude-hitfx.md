@@ -494,12 +494,16 @@ when vf13 + the solve + the blender replay a take whole. A new worker.
 3. **The context blender** (new: port/camera/combat_context_blender.cpp, msm2/combat_context_blender.h, tests/camera/combat_context_blender_oracle.cpp,
    tests/host/combat_context_blender_replay.cpp). The update 0x9d2360 and its five steps read; ported with oracle: the **channel blend** (the six parts' copies of one
    code: 0x9ce830 = 0x9d0150 = 0x9cfb00 byte for byte but the copy's address; 0x9cee80 and 0x9d07a0 with their own lerp, copy and two operand orders), the fade's
-   spring 0x9d2410, the **ceiling mix** 0x9d18c0. Oracle 1,000,000 cases, 3,800,016 checks, 0 mismatches; 17 mutants, 16 caught, one equivalent. Replay on
-   dev/camera-2: the five channels after every update that puts no context on. The take exercises little of it (2c's table says what).
+   spring 0x9d2410, the **ceiling mix** 0x9d18c0, and the **blend 0x9d1180 whole** round the channels (CollisionSource's channel, BoomMod's mix 0x9c8da0 and the
+   ZoomToFit name's string are calls on msm2::combatcam::BlenderWorld). Oracle 1,000,000 cases, 3,700,280 checks, 0 mismatches; 24 mutants in the port's code, 23
+   caught, one equivalent. LoadCombatCameraContextBlenderConfig builds the config's image from the install over the classes' vf10 defaults (the words the ported
+   functions read). Replay on dev/camera-2: the five channels after every update that puts no context on; the ceiling weight (1357 of 1357) and its mix (1347 of
+   1347); and 0x9d1180 with 0x9d18c0 together: **the blender's bytes from +0x90 on after 3492 of 3492 updates** (16 left out: a context is put on before the blend).
+   The take exercises little of the fades (2c's table says what).
 
-**Not done, and why**: 0x9d1180 whole (CollisionSource's channel needs a joint of the hero and a string assign; BoomMod's mix 0x9c8da0 is 388 lines, unread),
-0x9c6c40, the put 0x9cc9f0 and the two state steps, the blender's config as an image (the classes' defaults are not read), everything of vf13, the enter, the
-reset, the selection. **Nothing is hosted and nothing in the plugin's behaviour changes**: the blender's port is linked into msm2port and called by tests only.
+**Not done, and why**: the two holes of 0x9d1180 (CollisionSource's channel needs a joint of the hero and a string assign; BoomMod's mix 0x9c8da0 is 388 lines,
+unread), 0x9c6c40 (it changed nothing from +0x90 on in the 3492 updates), the put 0x9cc9f0 and the two state steps, the rest of the blender's config (enums,
+CollisionSource, BoomMod, the named contexts), everything of vf13, the enter, the reset, the selection. **Nothing is hosted and nothing in the plugin's behaviour changes**: the blender's port is linked into msm2port and called by tests only.
 
 **Edits outside my own files**: tests/host/CMakeLists.txt and tests/camera/CMakeLists.txt (a test each, combat_camera_replay's three new sessions),
-port/camera/CMakeLists.txt (one source). **Nothing of this round ran in a game.**
+port/camera/CMakeLists.txt (one source). Scratch (data/scratch/claude-hitfx: contact sheets, the takes' scan scripts, disassembly listings) is deleted. **Nothing of this round ran in a game.**
