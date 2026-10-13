@@ -1825,3 +1825,124 @@ and the plugin starts with the new read of Spider-Man2.exe's embedded settings (
   the threats' frame and the web status timers run on the hero's dt while it lasts.
 - Next: the hand pick 0x115bae0 and 0x187cc70, 0x4bfa40 / 0x4bc740, 0x28c7f70, the Firing state's animation side; the place of
   FinisherFeel's block in the frame against MSM2's order (it would remove the one-frame lag for the finisher's events too).
+
+## 10-13 (Round twenty, claude: a new worker) The wall check's timing and seed are MSM2's; the time scale resolves after the hero's states
+
+Rebased on main fb98263bc at the start (clean). No game was started; nothing here was seen live. Two takes were asked of the lead and recorded: dev/airslow-1 and
+dev/webopen-1. Of the five items **item 1 is done but for the warp query 0x28c7f70 (not read)**, **item 4 is done**, **items 2, 3 and 5 are NOT started** (for
+item 5 the take is there). Addresses and layouts: docs/re/web-shooter.md "Round twenty".
+
+### 1. When MSM2 asks the wall check, and on which seed (35ef9cbd6 the spec, the port, three host commits, the replay)
+- **Read from the disassembly, then seen in two takes.** The wall check 0x4b2810 is the second step of the reaction kind's update (0x4a84d0 -> 0x4bfa40 -> the
+  behavior's vf12 0x4a8e00), after vf14 (the pending reaction) and only when that started none: **every update of the reaction**, not once. The takes' "one call,
+  two frames after the start" was the frame order: E the effect and the shot's own hit react, E + 1 the update whose vf14 starts the StatusWebbedImpact reaction
+  (no wall check), E + 2 the first check, which stuck in webshot-4 / -5. dev/webopen-1 has what no take had, a webbed hunter with no wall: 0x4b2810 on every frame
+  from E + 2 (3446 ..), its query on the six frames the 0.1 s window is open.
+- **Ported with an oracle** (port/botstate/react_update.cpp `ReactKindUpdate`, `ReactSteps`, `ReactStamped`; msm2/wall_hit.h; botstate_react_update_oracle):
+  0x4bfa40, 0x4a8e00 and 0x4bc740 with 0x4bc4b0, three parts of 1,000,000 cases, **0 mismatches on seeds 1 and 7** (seed 1: the wall check asked 880,346; the
+  timed step 237,586; the stamped reaction 217,209; 0x4b2b00 121,398; the reaction ended 230,232; 0x4a8e00 alone: 0x4b2eb0 asked 340,036, the timed step
+  with a direction 105,566; 0x4bc740: a time difference that is not a number 99,917). The first run had 0 mismatches. **Code mutants at 300,000: 22 of 22**
+  (the pending reaction not ending the steps 71,628; the wall check first 600,000; 0x4b2eb0 on bit 1 101,877; the timed step on bit 1 134,575; the direction
+  with bit 0 103,088; the time first 134,447; the second result after 0x4b2750 367,980; the plummet rescue not asked 464,660; a NaN difference not reacting
+  43,111; an earlier stamp reacting 171,571; the 0.25 as 0.5 215,558; the class 215,558; a time of 0 given 15,921; a NaN time given 8,003; the time flagged and
+  not given 71,218; 0x4b2b00's answer not taken 14,530; a done hit react not ending 6,430; the end on bit 0 20,255; the end's byte bit 0 34,388; the state's
+  end not asked with the bit 44,593; the stamped reaction before the steps 300,000; the hit react done without 0x843c90 72,872).
+- **The trajectory check's frame (dev/webopen-1)**: results 0x62dbc0, then the behavior's update with the check's query, then the per-frame call 0x62d9a0 (the
+  default seed 0x62d5d0 when nothing seeded, IssueCollision). The setup on E + 1 seeds a new component by distance (1.45 m); only the check on E + 2 runs on it.
+  **Every later check of the window runs on the default seed: the mover's velocity (0.87 .. 1.43 m/s in the take) over 0.066 s, 6 .. 10 cm**, with the time test on.
+- **Replayed** (botstate_wall_window_replay, in ctest; dev/webopen-1, **3,725 checks, 0 mismatches**): the countdown on 1,972 recorded updates with the call's own
+  dt (56 with the window above the dt; 17 updates that started a reaction left out); the kinds' update on all 125 recorded calls (the wall check asked exactly
+  when the take calls it: 123, and not in the 2 that started a reaction); the default seed on 501 recorded calls (the velocity and gravity are the recorded
+  result's: the checks are the displacement, the flags and the bytes before them). Mutants against the replay: 6 of 7 (the pending reaction not ending the
+  steps 2; the wall check first 2; the seed's x halved 457; the time test's flag 11; the delay left 12; the window by half the dt 56; survived: the plummet
+  rescue not asked, which the take does not record).
+- **Hosted** (webshooter.cpp). Per webbed ped the host runs the ported countdown and `ReactKindUpdate` each frame, and keeps the bot's trajectory check
+  (0x748 bytes) across the window in MSM2's order: read, update with the check, issue (the ported default seed when nothing seeded).
+  **Gone: kWallCheckAfter** (the first check is the reaction's second update, a frame count and not 2 / 60 s: at GTA's frame times the old rule could come a
+  frame late or early) **and kWallWindow** (the at-once path uses the ported setup's window). **Player-visible**: a ped whose wall is just out of the first
+  check's reach is no longer pulled to it by the knock-back's first centimetres (the old host seeded 1.45 m again on each of the six checks).
+  | | MSM2 | host before | host now |
+  |---|---|---|---|
+  | first wall check after the effect E | E + 2 (webshot-4 / -5, webopen-1) | 2 / 60 s after E | E + 2, any step |
+  | checks with a query in a 0.1 s window | 6 (webopen-1 3446 .. 3451) | 6 | 6 |
+  | the checks' seed | E + 2: 1.45 m along the shot; later: the bot's motion, 6 .. 10 cm | 1.45 m on every check | E + 2: 1.45 m; later: the ported default seed |
+  | a wall 1.40 m / 1.45 m behind (the rig) | no take | stuck on frame 2 / on frame 4 | stuck on frame 2 / not stuck |
+- **webshooter_host: all ok** (two scenarios new: the wall at 30 steps a second, the wall 1.45 m behind). **Host mutants: 13 of 21.** Caught: the starting
+  update counting the window down; the wall check not asked; the countdown not run; the kind's update not run; the reaction staying "starting"; a seed by
+  distance on every frame (the 1.45 m scenario); the setup's probes not issued; the results not read; the wall types not kept; and, before the component was
+  kept, the first update asking the check and the old time rule (both by the 30 Hz scenario). **Survived**: those two again on the final code (equivalent
+  there: on the starting update the component has no results yet); a stick leaving the window open (the ped is dead and dropped the next frame); **the default
+  seed's velocity times twenty, no probes after the first, the default seed not made: no host scenario has a stick on a default seed** (its time test only
+  takes a wall the ped reaches within the frame; none of the rig's peds moves fast enough towards a wall the first check missed).
+- **STAND-IN, each in the code**: the reaction's start is the bot host's, at E (MSM2: a hit react on E from the shot's event, the StatusWebbedImpact one on
+  E + 1); the mover's velocity is the ped's move over the last step (MSM2's vf16: about 0.87 of that in the take); no gravity word, none of the seed's three
+  states; the update's other steps answer no (the plummet rescue 0x4bd070, 0x4b6110, 0x4b2750, the stamped reaction 0x4bc740, the hit react state's end,
+  vf13: the bot host ends its reaction itself) and +0x3c8 is 0 (the take's -1; vf17 is not asked either way); a later reaction of the bot is not seen as pending;
+  the window's countdown and the check's `Dt` take the hero's dt (the bot is the world's actor: wrong by 1.7 under an air shot's slow motion; not changed for
+  want of a host scenario with a ped webbed from the air).
+- **NOT done**: the warp query 0x28c7f70 (not read). What stamps the hit react component's +0x3b0 (not read).
+
+### 4. The slow motion's frame (one commit; ported.cpp, threat_host.h / .cpp, airfire_host.cpp)
+- **MSM2's order, from two takes**: dev/airslow-1 4006 .. 4015: the match components' updates at the frame's start, the hero's CheckTransitions and batches
+  (the shot, its event, hts_assist, hts_start), then HeroTimeScaleManager's update, then the system's resolve 0x2dafaf0 **last**. The event's frame 4007 leaves
+  the global scale 0.9174; frame 4008 runs on it, its match component sets the actor's scale 1.063 before the states and that frame's vf60 reads both.
+  dev/finisher-feel-1 3983 ..: the hero's update, the time scale component's update, the resolve last.
+- **Moved**: `Ported::timeScaleFrame` (the clips' TimeScale events, the manager's update, the resolve) runs after `webShooter_->shots`, the match component at
+  the step's start under the scale the last resolve left, and `ThreatHost::setExternalTimeScale` puts the scale into the step's output at once (the output was
+  only written by the threats' frame, before the states: without it the move changes nothing for GTA).
+- **airfire_host**: the world's scale the shot's own step leaves and the five after it are the take's within 0.004 (0.9167 | 0.9156, 0.8333 | 0.8334,
+  0.7500 | 0.7479, 0.6667 | 0.6637, 0.5833 | 0.5798, 0.5); before, the same values one step late. The vertical speed through the blend in (E + 3 .. E + 8) is now
+  within 0.006 of the take (the tolerance was 0.02 for the late start). Host mutants: 4 of 4 (the time scale's frame before the shots; the match component
+  after the actor's scale is taken; not run; the external scale waiting for the threats' next frame).
+- **The finisher's slow motion starts one step earlier too** (the same resolve): finisher_feel_host, finisher_press_host, takedown_press_host,
+  timescale_replay, hit_pause_host and into_collision_host pass unchanged, so none of them sees the step. Not looked at live.
+- The threats' frame still reads the scale at the next step's start, as before.
+
+### Items 2, 3 and 5: NOT started
+The hand pick 0x115bae0 and 0x187cc70; the Firing state's animation side; the slow motion's frame-exact replay. For item 5 dev/airslow-1 is recorded (plan
+`jumprb@1*1,wait:3,jumprb@2*1,wait:3,jumprb@3*1,wait:3`, every hook of hero_timescale.spec placed, hts_stop too): two air chains (afl_enter 4004 and 4456), five
+hts_start, two hts_stop; the first step fired on the ground. The per-frame values above (gscale, the actor's scale) are read with a scratch script, not a test.
+
+### Found wrong on main
+- The host's slow motion was late by the place of the resolve AND by the threats' output (above): moving the block alone would not have changed GTA's scale.
+- webshooter.cpp's comment said MSM2's wall check was recorded once and "whether MSM2 asks again later in the window is not recorded": it asks every update.
+
+### Tests (tools/capped.sh, ulimit -c 0; load 3 .. 13)
+ctest by exact names on the final tree, 40 tests, all pass: webshooter_host, airfire_host, webstrike_host, webwhip_host, webthrow_host, melee_weblines_host,
+ranged_target_host, enemy_host, finisher_feel_host, finisher_press_host, takedown_press_host, melee_manager_host, melee_range_host, kick_host, swingkick_host,
+hit_audio_host, hit_pause_host, into_collision_host, jump_to_air_host, state_weapon_config, state_air_fire_oracle, state_air_fire_replay, timescale_oracle,
+timescale_replay, hero_timescale_oracle, state_weapon_firing_oracle, state_weapon_firing_replay, state_weapon_poll_oracle, state_weapon_poll_replay,
+botstate_wall_oracle, botstate_wall_hit_oracle, botstate_wall_trajectory_oracle, botstate_wall_trajectory_probe_oracle, botstate_wall_default_seed_oracle,
+botstate_wall_window_oracle, botstate_wall_setup_oracle, botstate_wall_request_oracle, botstate_hit_react_tags_oracle, botstate_react_update_oracle (new),
+botstate_wall_window_replay (new). The whole tree builds (ninja -C build). air_host was not run (air.cpp is untouched). The plugin's cross build was not run.
+
+### Shared files touched
+- gta/plugin/src/msm2host/ported.cpp: the block "The slow motion of the clips' own TimeScale events" in `step` is now the method `timeScaleFrame` above `step`
+  (the same lines but `meleeWebFrameStep` / `yankWebFrameStep`, which stay where the block was, in a four-line block); one call after `webShooter_->shots`;
+  the match component's line before `dt *= webShooter_->heroActorScale()` at the step's top. `animAdvance` is untouched.
+- gta/plugin/src/msm2host/threat_host.h (`setExternalTimeScale`, `own_`) and threat_host.cpp (two lines: `own_` kept in the frame, reset).
+- tests/host/ped_world.h (`Script::dt`, used by the step and the enemies' frame: three lines), tests/host/webshooter_host.cpp, tests/host/airfire_host.cpp.
+- port/include/msm2/wall_hit.h, port/botstate/CMakeLists.txt, tests/botstate/CMakeLists.txt. New: port/botstate/react_update.cpp,
+  tests/botstate/react_update_oracle.cpp, tests/botstate/wall_window_replay.cpp, re/specs/gadgets/wall_window.spec.
+- webshooter.{h,cpp} are this branch's. enemy.cpp, melee.cpp, wam.cpp, air.cpp, host.cpp and main.cpp are untouched. No bake or import step is new.
+
+### What the lead should look at in GTA (gta/harness/combat_check.py)
+1. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 8.6 --heading 100` and with `--back`: pinned upright in the net as r17-wall (the stick two frames after
+   the third web's effect). A ped left standing webbed at this spot would mean the first check's probes are a frame off.
+2. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 6`: as r19-rb4 (three webs, the knock-back, dead at about 3.25 s: the final blow when the 0.1 s window is
+   spent, 8 frames after the effect at 60 fps). `--survive`: alive, webbed.
+3. The same wall with the ped farther from it (`--dist 8.6 --heading 100 --advance M` or a smaller `--dist`, so that the wall is about 1.5 m or more behind the
+   ped): **not pinned** now, knocked back and webbed where it stands; before this round the knock-back could still pull it to the wall within the window.
+4. `--button RB --peds 1 --presses 2 --gap 0.3 --jump 0.3 --dist 6 --survive`: the air shot as r19-air2 with the slow motion **one frame earlier at both ends**:
+   combat.csv's dt falls on the row after the first shot's (was two rows after), 0.0084 s for about 55 rows, back at 0.0167 before the fall.
+   `--presses 1 --jump 0.3`: the shorter one, as r19-air1.
+5. A finisher and a takedown as the last accepted clips: their slow motion starts and ends one frame earlier than before; nothing else of them should change.
+   If the knock-out's feel is off, the move is the one commit "ported: the frame's time scale after the hero's states".
+A fatal with "is not hosted" names the path.
+
+### For the next worker
+1. Item 2 (0x115bae0, 0x187cc70), item 3 (the Firing state's animation side), item 5 (the replay on dev/airslow-1: hts_update's dumps have the manager, the
+   system, the clocks; hts_match the component; the resolve's post the global scale), the warp query 0x28c7f70.
+2. A host scenario with a ped webbed from the air (then the window's dt and the trackers' can be the world's) and one with a ped moving into a wall inside the
+   window (the default seed's stick). The bot host's own velocity for the default seed (MeleeGuests, enemy.cpp's `Bot::vel`) in place of the finite difference.
+3. The reaction's start on E + 1 (the StatusWebbedImpact event is queued a frame) and the hit react of E from the shot's own event.
