@@ -697,6 +697,16 @@ std::vector<FirePlay> GraphSwingAnim::fire() const {
     const ag::Instance* base = nullptr;
     for (const ag::Instance* in : graph_.Layer(0))
         if ((in->flags & ag::kPushed) && in->weight > 0 && !(in->flags & 0x80000000u)) base = in;
+    // The base's share of layer 0 (layer() has it so: its entry weight over the running sum): while it blends in, the arm the overlay
+    // replaces is only that much the base's, so the overlay comes in as much, not at once over the instances it is replacing.
+    float share = 1.0f;
+    {
+        float sum = 0.0f;
+        for (const ag::Instance* in : graph_.Layer(0)) {
+            sum += in->flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld) ? in->weight : 1.0f;
+            if (in == base) share = (in->flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld) ? in->weight : 1.0f) / std::max(sum, FLT_MIN);
+        }
+    }
     std::unordered_map<uint32_t, FirePlay> live;
     for (int layer : {3, 4}) {
         // One overlay per hand: while a hand's old animation blends out under the next tap's, the newest (the last in the layer's
@@ -724,7 +734,7 @@ std::vector<FirePlay> GraphSwingAnim::fire() const {
             if (!fire_.pick(graph_, *in, *base, b.variant, b.phase, p, fireWhy_)) continue;
         }
         p.phase = std::clamp(in->phase, 0.0f, 1.0f);
-        p.weight = in->flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld) ? in->weight : 1.0f;
+        p.weight = (in->flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld) ? in->weight : 1.0f) * share;
         live[in->handle] = p;
         out.push_back(p);
     }
