@@ -221,6 +221,7 @@ public:
     uint32_t request(uint32_t clip) override { return graph_.Request(clip, -1.0f); }  // blend -1: graph +0x68
     uint64_t entity(uint32_t handle) override { return graph_.HandleInstance(handle) ? handle : 0; }
     float range(uint64_t entity, uint32_t key) override;
+    float eventRange(const msm2::animgraph::Instance& in, uint32_t key) override;
     bool clipDone() override { return graph_.NearEnd(0.0f, 0); }
     bool clipValid(uint32_t clip) override { return graph_.data().classes.count(clip) != 0; }
     // STAND-IN: AirTrickTransitionOverride 0x12c2d80 (the hero entity config's combination clips) is not ported.
