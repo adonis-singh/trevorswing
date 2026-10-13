@@ -346,6 +346,9 @@ struct ClipSink {
     // playing clip or blend.
     virtual void playBlend(const std::string (&dicts)[3], const std::string (&clips)[3], const float (&weights)[3],
                            const float (&phases)[3], float blendIn, float blendOut, int flags) = 0;
+    // The bone filters (GTA's BONEMASK_* hashes, 0 = the whole body) of the next playBlend()'s three priorities, which it uses
+    // and forgets: a priority with a filter lays its clip over the ones below on those bones only.
+    virtual void setFilters(const uint32_t (&)[3]) {}
     virtual void setWeights(const float (&weights)[3]) = 0;  // the playing blend's weights
     virtual void setTimes(const float (&phases)[3]) = 0;     // the playing blend's phases, 0..1
     virtual void setRate(float rate) = 0;

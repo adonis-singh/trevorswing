@@ -813,8 +813,9 @@ void handle(long id, const std::vector<std::string>& a) {
         }
         reply(id, "ok", "");
     } else if (c == "anim_blend") {
-        // anim_blend dict c0 c1 c2 w0 w1 w2 phase blend_in blend_out | anim_blend off: weights and phase are
-        // re-applied every frame; other clips start a new blend over the running one, as AnimDriver does
+        // anim_blend dict c0 c1 c2 w0 w1 w2 phase blend_in blend_out [filter0 filter1 filter2] | anim_blend off: weights and phase are
+        // re-applied every frame; other clips start a new blend over the running one, as AnimDriver does; the filters are
+        // GTA bone mask names (BONEMASK_ARMONLY_R), 0 for none
         if (a.at(1) == "off") {
             g_blendProbe.stop(0.0f);
             g_blendProbe.ped = 0;
@@ -826,13 +827,16 @@ void handle(long id, const std::vector<std::string>& a) {
         std::string dict = a.at(1);
         std::string clips[3] = {a.at(2), a.at(3), a.at(4)};
         float blendIn = f(a, 9), blendOut = f(a, 10);
+        uint32_t filters[3] = {};
+        for (size_t i = 0; i < 3 && a.size() > 11 + i; ++i)
+            filters[i] = a[11 + i] == "0" ? 0u : static_cast<uint32_t>(MISC::GET_HASH_KEY(a[11 + i].c_str()));
         if (g_blendProbe.ped && std::equal(clips, clips + 3, g_blendClips)) {
             reply(id, "ok", "updated");
             return;
         }
         std::copy(clips, clips + 3, g_blendClips);
         int start = MISC::GET_FRAME_COUNT();
-        g_tasks.push_back({id, [id, dict, clips, start, blendIn, blendOut]() {
+        g_tasks.push_back({id, [id, dict, clips, start, blendIn, blendOut, filters]() {
                                g_blendProbe.ped = player();
                                bool loaded = g_blendProbe.load(dict.c_str());
                                if (!loaded && MISC::GET_FRAME_COUNT() - start < 300) {
@@ -846,6 +850,7 @@ void handle(long id, const std::vector<std::string>& a) {
                                }
                                const float phases[3] = {g_blendPhase, g_blendPhase, g_blendPhase};
                                const std::string dicts[3] = {dict, dict, dict};
+                               g_blendProbe.setFilters(filters);
                                g_blendProbe.playBlend(dicts, clips, g_blendWeights, phases, blendIn, blendOut,
                                                       msm2host::kAnimHoldLast | msm2host::kAnimSecondary);
                                reply(id, "ok", "playing");
