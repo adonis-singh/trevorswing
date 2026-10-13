@@ -68,6 +68,7 @@ private:
         float dwell = 0;      // Hold between two moves: seconds left before the next move may start
         float moveLeft = 0;   // Move: seconds left before a new destination is chosen
         float moveAge = 0;    // Move: seconds since the destination was given; Stop: seconds since the stand-still
+        float taskAge = 1e9f; // seconds since the host gave him a task (GTA's status of a task just given is not read before it has started)
         int strafe = 1;       // the side he last circled to (+1 / -1)
     };
     std::unordered_map<int, Attacker> attackers_;
