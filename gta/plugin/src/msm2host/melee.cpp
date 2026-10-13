@@ -9,6 +9,7 @@
 #include <string>
 
 #include "graph_facing.h"
+#include "msm2/anim_rate_window.h"
 #include "msm2/anim_facing.h"
 #include "msm2/ground_motion.h"
 #include "msm2/landing_predictor.h"
@@ -88,6 +89,15 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     st::MeleeMoveAction action{};
     st::MeleeStateTypeBase typeBase{};
     st::MeleeStateTypeSynced typeSynced{};
+
+    // The hero's AnimRateWindowController (msm2/anim_rate_window.h): the timed sections of the move's clip, from the WAM's request at the move's start. It sets
+    // the clip's rate every frame before the advance (system 0x3b6d10). rateMade: the component exists (the first request makes it); rateOn: enabled (a request
+    // enables it, an update that finds no section or another class playing disables it, 0x29ba570).
+    msm2::anim::RateWindows rateWin{};
+    bool rateMade = false, rateOn = false;
+    HostWam* rateWam = nullptr;
+    SwingAnim* rateAnim = nullptr;
+    void rateWindowStep(float dt);
 
     msm2::animgraph::Graph& g() { return f->anim->heroGraph(); }
     msm2::mover::MoverStandard& mv() { return *reinterpret_cast<msm2::mover::MoverStandard*>(f->mover); }
@@ -285,13 +295,16 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     void SetTargetDistance(float dist) override { f->wam->user().targetDistance = dist; }
     void CombatTarget() override {}  // HeroSuggestedCombatTarget 0xf272a0: its suggestions only
     // ---- vf28
-    // 0x1248fc0(actor, target actor, t, &+0x160): RateScaleToMatchIncomingSpeed (msm2/state_rate_scale.h). The host
-    // hero has no AnimRateWindowController; its SyncedAnimManager is the real one (+0xbb4 its anchor kind).
+    // 0x1248fc0(actor, target actor, t, &+0x160): RateScaleToMatchIncomingSpeed (msm2/state_rate_scale.h): it takes the rate from the hero's
+    // AnimRateWindowController (hold 0). The SyncedAnimManager is the real one (+0xbb4 its anchor kind).
     void TargetHold(float t) override {
         struct Env final : st::RateScaleEnv {
             Impl& m;
             explicit Env(Impl& i) : m(i) {}
-            bool RateWindow() override { return false; }
+            bool RateWindow() override {
+                if (m.rateMade) m.rateWin.hold = 0;
+                return m.rateMade;
+            }
             Vec3 MoverVelocity() override { return m.MoverVelocity(); }
             Vec3 TargetPosition() override { return m.targetPos(); }
             Vec3 LocationPos() override { return m.LocationPos(m.s.location); }
@@ -380,8 +393,14 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     void MoverF6f4Zero() override { unhosted("mover +0x6f4 (character kind 4)"); }
     void ManagerFinisher() override { mgr.finisher(); }
     // ---- batch B
-    float RateWindowHold() override { return 1.0f; }  // no AnimRateWindowController on the hero
-    void RateWindowRelease() override {}
+    float RateWindowHold() override {
+        if (!rateMade) return 1.0f;
+        rateWin.hold = 1;
+        return rateWin.rate;
+    }
+    void RateWindowRelease() override {
+        if (rateMade) rateWin.hold = 0;
+    }
     void Cache98F6c() override {}  // [cache+0x98]: the hero's look-at component, not hosted
     bool WebComp() override { return false; }  // [cache+0x310]: no web attach component on the host hero
     void WebHold(float) override { unhosted("0xf194a0"); }
@@ -578,6 +597,8 @@ void HostMeleeSynced::Impl::begin(const MeleeFrame& f, const st::MeleeData& data
     Impl& m = *this;
     if (m.live) throw std::logic_error("HostMeleeSynced::begin while a melee state is active");
     m.f = &f;
+    m.rateWam = f.wam;
+    m.rateAnim = f.anim;
     m.data = &data;
     m.image = {};
     m.into = intoData != nullptr;
@@ -739,7 +760,59 @@ bool HostMeleeSynced::struck(const MeleeFrame& f) {
 
 bool HostMeleeSynced::active() const { return m_->live; }
 void HostMeleeSynced::preAdvance(float dt) {
-    if (m_->live) m_->mgr.preAdvance(dt);
+    if (!m_->live) return;
+    m_->rateWindowStep(dt);  // MSM2: 0x3b6d10 before SyncedAnimSystem's 0x36a5c60 (dev/clipclock-1 4463: the rate from 0x3b70d3, then the manager's from 0x36a417c)
+    m_->mgr.preAdvance(dt);
+}
+
+// AnimRateWindowController's frame. A request waits until the graph plays its class (MSM2's move start requests with the class playing: dev/clipclock-1 4477,
+// the request's update sets a rate), then 0x3b5da0's writes and its update with dt 0; that frame has no other update (MSM2's system update of the frame ran
+// before the move's start). OURS: the wait; the component's +0x48 bit 12 (not read: what sets it) is taken as clear; the actor's dt is the frame's.
+void HostMeleeSynced::Impl::rateWindowStep(float dt) {
+    if (!rateWam || !rateAnim) return;
+    struct Env final : msm2::anim::RateWindowEnv {
+        Impl& m;
+        msm2::animgraph::Graph& graph;
+        float dt;
+        Env(Impl& i, float d) : m(i), graph(i.rateAnim->heroGraph()), dt(d) {}
+        bool Instance(uint32_t* anim) override {
+            const msm2::animgraph::Instance* c = graph.Current(0);
+            if (!c) return false;
+            *anim = c->cls->hash();
+            return true;
+        }
+        bool Frozen() override { return false; }
+        float AnimTime() override { return graph.LayerTime(0); }
+        float AnimRate() override {
+            const msm2::animgraph::Instance* c = graph.Current(0);
+            return c ? c->rate : 1.0f;
+        }
+        float ActorDt() override { return dt; }
+        void SetRate(float rate) override { graph.SetRate(rate, 0); }
+        void Remove() override {  // the component disabled: its vf8 0x3b59d0 drops the sections
+            m.rateOn = false;
+            m.rateWin.count = 0;
+        }
+    } env(*this, dt);
+    if (const uint8_t* request = rateWam->rateRequest()) {
+        uint32_t anim, playing;
+        std::memcpy(&anim, request, 4);
+        if (env.Instance(&playing) && playing == anim) {
+            // A component made or enabled again starts with its vf0 0x3b59a0: no section, the rate 1, hold. INFERRED: that a request after the update
+            // disabled the component runs vf0 again (0x3b5da0 makes one through 0x28a42c0 when its lookup finds none; whether the lookup finds a disabled
+            // one is not read). With it a move without sections leaves the stored rate 1.
+            if (!rateOn) {
+                rateWin.count = 0;
+                rateWin.rate = 1.0f;
+                rateWin.hold = 1;
+            }
+            rateMade = rateOn = true;
+            msm2::anim::RateWindowSet(rateWin, request, env);
+            rateWam->rateRequestTaken();
+            return;
+        }
+    }
+    if (rateOn) msm2::anim::RateWindowUpdate(rateWin, dt, env);
 }
 
 bool HostMeleeSynced::managerAnchor(Mat4* out, const Mat4& hero) const {

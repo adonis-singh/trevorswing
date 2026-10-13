@@ -231,8 +231,9 @@ int main(int argc, char** argv) {
   const auto systemUpdate = o.fn<MSABI void (*)()>(0x3b6d10);
   const auto systemApply = o.fn<MSABI void (*)()>(0x3b6bd0);
   const auto request = o.fn<MSABI void* (*)(void*, const uint8_t*)>(0x3b5da0);
-  const std::string only = argc > 1 ? argv[1] : "";
-  const uint64_t cases = argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 1000000;
+  // After difftest's two arguments: one of update / system / request alone, and the cases of each.
+  const std::string only = argc > 3 ? argv[3] : "";
+  const uint64_t cases = argc > 4 ? std::strtoull(argv[4], nullptr, 10) : 1000000;
   ts::Checker check{"anim_rate_window_oracle"};
   Env e;
   const auto compare = [&](const Controller want[2], uint64_t i, const char* what) {

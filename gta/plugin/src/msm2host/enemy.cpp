@@ -214,6 +214,7 @@ struct HostEnemies::Bot {
     MeleeGuests::SyncJoin managerJoin;  // the move's manager: its Join, the class request it is given, its Start of this guest (called at the synced reaction's start)
     std::vector<uint32_t> heldSounds;  // clip SoundEvents (Wwise ids) that wait for the bot's next step (frame's posts)
     bool driven = false;  // Synced: the manager's placed transform is the bot's world (syncPlace), not the anchor formula
+    bool rateBack = false;  // the manager let the guest go with the rate its CopyRates gave the clip: the bot takes it back to 1 (BotStateSyncedHitReact vf12)
     // Carried: where the web holds the bot (its pelvis; carryPlace), the hero's clip phase, and whether the bot plays its own class of the hero's clip (then at that phase).
     Mat4 hold{};
     float heroPhase = 0.0f;
@@ -1526,6 +1527,7 @@ void HostEnemies::syncPreviewEnd(int ped) {
     b.managerJoin = nullptr;
     if (b.driven) {
         b.driven = false;
+        b.rateBack = true;
         b.actor.reset();
     }
 }
@@ -1894,6 +1896,15 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         const float bdt = held ? 0.0f : dt;
         const bool heroClock = guest && hero.dt > 0.0f && (b.phase == Bot::Phase::Synced || b.phase == Bot::Phase::Managed);
         const float step = held ? 0.0f : heroClock ? hero.dt : dt;
+        // BotStateSyncedHitReact vf12 0x889c70 (read, no oracle) on a bot whose manager is gone: the clip's rate goes back to 1, min(rate + 8 dt, 1) a frame. In MSM2
+        // the bot stays the manager's guest to the hero's move's end and the same line runs once its sync window is open (MeleeManager::guestRates). OURS: the
+        // host's manager lets the guest go at the reaction's release, earlier than MSM2's.
+        if (b.rateBack && !b.driven && !held) {
+            const ag::Instance* c = b.graph.current();
+            const float rate = msm2::fmin_sse(float(msm2::sf(c ? c->rate : 1.0f) + msm2::sf(dt) * msm2::sf(8.0f)), 1.0f);
+            b.graph.graph().SetRate(rate, 0);
+            b.rateBack = rate < 1.0f;
+        }
         b.graph.advance(step);
         // The bot's clip SoundEvents (its pain and death voice, docs/log/claude-audio-combat.md) go to its sound source, as the hero's do (HeroAudio::clipEvent).
         // Not on a held frame: a step of 0 selects the last step's events again (SwingAnim::frameHeld).
@@ -1926,6 +1937,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                                                      in->phase >= 1.0f || !guest);
                 if (!released) break;
                 b.joined = false;
+                b.rateBack = b.driven;
                 b.driven = false;  // the manager lets the guest go with the reaction's follow-up
                 // The synced node's OnRelease (at the release) or OnDone (the clip ended first) run (0x4c88f0) on the
                 // context as it is now picks what follows.
