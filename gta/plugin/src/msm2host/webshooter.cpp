@@ -893,12 +893,10 @@ struct HostWebShooter::Impl {
     };
 
     // HeroWeaponStateFiring's engine calls (msm2/weapon_firing.h). The phase's clock is the hero actor's: the host's time. STAND-INs, each the host's answer in
-    // MSM2's place: the fire animation is not requested on the graph (0x146f1c0 / 0x146f0e0, the batches 0x1470990 / 0x14702a0 and the entity's variables are not
-    // ported): its entity exists from the request on, so the fire time is HeroGadgetConfig's and not 0; the fire event's time in that animation (0x32570a0, only the
-    // animation's rate) is not read from the install; the weapon's own fire time (+0x6bc) is none (-1, as the takes' 0.0333 s shows); the weapon's vf48 is the
-    // trigger's RoundsPerSecond; the hip fire's test 0x115c6e0, the weapon config's byte +0x221, the animation component's flags and 0x1453e20 answer false; the
-    // manager's handle map 0x115cfe0 is the identity; no other weapon of the class 0xba19920; the calls of the entry that are not read (0x185a700, the actor
-    // component's flag, the manager's slot selection, the entry's message) do nothing.
+    // MSM2's place: the weapon's own fire time (+0x6bc) is none (-1, as the takes' 0.0333 s shows); the weapon's vf48 is the trigger's RoundsPerSecond; the hip fire's test
+    // 0x115c6e0, the weapon config's byte +0x221, the animation component's flags and 0x1453e20 answer false; the manager's handle map 0x115cfe0 is the identity; no other
+    // weapon of the class 0xba19920; the calls of the entry that are not read (0x185a700, the actor component's flag, the manager's slot selection, the entry's message) do
+    // nothing. The animation calls (0x146f1c0, 0x146f0e0, 0x146f340, the batch) are the ported code on AnimEnv.
     struct FiringEnvImpl final : wp::FiringEnv {
         Impl& o;
         explicit FiringEnvImpl(Impl& i) : o(i) {}
