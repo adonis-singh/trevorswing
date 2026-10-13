@@ -390,3 +390,13 @@ Tests: melee_weblines_host all ok (the web shell: one shell of the FullShell mod
 him, gone with him); webdraw_host passes (web shell: 7,228 of 8,934 pieces; the left arm held out to the side: the forearm's joint on the
 ped's elbow, the wrist's on the line to his hand, pieces out to x -0.98; the right arm down); TrevorSwingCore.dll links in build-mingw. No port,
 no oracle, no mutants. Nothing ran in a game.
+
+## Lead review of round seven, merged (2026-10-13 05:15)
+
+Rebased on main d40a8039c and later, whole tree built; melee_weblines_host, webdraw_host, webshooter_host and the
+host tests round them pass. No port, no oracle, no mutants.
+Live (GTA booted 04:58, stacked with claude-rangedtarget twelve in the lead's tree), no fatal: s6-open (four RB at a
+ped 6 m ahead): from the first hit a web wrap lies over the ped's torso and both arms and stays on them through the
+knock-back; a net over him once he is down; dead at 3.10 s. s6-wall: the wrap and the net on the pinned ped.
+Not done by the round and still open: the blanket's JointHints, pose write and surface entity (a net on a moving
+car does not follow it), the shot's splat, Kill_v6's prop webs, what ends a shell.
