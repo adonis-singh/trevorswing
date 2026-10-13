@@ -157,6 +157,8 @@ void fire(const char* graph) {
     Sink sink;
     AnimDriver driver(sink);
     const AnimState ground{Move::Ground, 0.0f, false, false};
+    const std::vector<std::string> dicts = anim.bakedDicts();
+    check(std::find(dicts.begin(), dicts.end(), "trevorswing@fire") != dicts.end(), "the fire overlays' dictionary is loaded with the baked ones");
     anim.heroGraph().SetVar(kAimHorizontal, 0.5f);
     anim.heroGraph().SetVar(kAimVertical, 0.5f);
     anim.heroGraph().Request(kDualAimFull, -1.0f);
