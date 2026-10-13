@@ -3943,3 +3943,18 @@ The user's note (2026-10-13): "Also the ped still doesn't curl up like they do i
   75 frames (the one-hit rule) where MSM2's bot goes on to React_WebStun for 3.4 s with the partial; the GTA wall mesh covers the whole body, MSM2's leaves the legs and head visible; the ped models differ (random GTA peds).
 - Not done: BotStateWebStruggle (React_WebStun_Intro / loop / Outro) is not played; the partial's end by the effect's 4 s (the ped leaves bot control first); React_TwitchIdle / React_WebImpactPartial (additive layer 1); the overlay on a body that is a grid blend.
 - Mutants after the live fix: none new (the weights' slots are GTA's, not checkable offline; animdriver_host passes with the hero's setLayers path: both slots set).
+
+## Lead review of round thirty-three (claude, 2026-10-13)
+
+A Sonnet 5.5 round on the user's "the ped still doesn't curl up like they do in msm" (item 2 of the final Phase 1 scope). Its commits
+cherry-picked on main (over claude-weblines thirteen), built; the pack was installed by the round and GTA cold booted.
+- [run] 10 exact-name tests pass. No mutant of my own (the round's seven are in the code I would have picked from).
+- [run] Live on the merged tree, each three RB taps with --sound: t-wall (a wall behind), t-back (his back turned), t-open (no wall
+  near): no fatal; the `enemy` column carries the partial (`+react...@weight`) on 211 / 213 / 76 rows from the third hit; three shoot
+  posts each. Sheet of t-open looked at: at the third hit he hunches with both arms pulled in front of his chest and staggers back
+  before he goes down; before the round one arm was flung out.
+- What the round found in MSM2 and the user should know: the webbed pose comes at the THIRD hit (with the effect); after hits one
+  and two MSM2 shows the web growing on a ped who is still standing or walking, which is what GTA shows. MSM2's longer struggle (from
+  62 frames after the third hit) cannot show in GTA while a ped webbed in the open dies at the third tap (the user's own rule).
+- The fix that mattered live: overlay weights went to the secondary task slot only; an AI ped's scripted animation is its primary
+  task (anim_gta.cpp). No test covers that path (it is GTA's).
