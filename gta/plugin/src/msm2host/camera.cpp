@@ -175,6 +175,16 @@ void HostCamera::activateFrom(const cam::CameraNode& previous, float componentBl
     if (request) externalRequest_ = *request;
     externalBlend_ = componentBlend;
     externalTime_ = time < 0 ? std::bit_cast<float>(0x3f400000u) : time; // 0x105f219, .rdata 0x52f91cc.
+    // The combat camera's request is applied where it is made (0x35df670 calls the push 0x2986790 inside the selection, before this camera's mover runs its frame:
+    // cm_select comes before nav_cam2 on the request's frame in dev/camera-10): the activation and the blend's local pose are measured against the actor as the
+    // activation left it, and the frame that follows moves the actor (and with it the blend's from node, which is a fixed offset from it). The other callers' push is
+    // queued for systemUpdate, after their frame.
+    if (request) {
+        externalPending_ = false;
+        reset(w);
+        push(externalTime_, w, &externalFrom_, externalBlend_, &externalRequest_);
+        return;
+    }
     externalPending_ = true;
     reset(w);
 }
