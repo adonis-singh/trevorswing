@@ -275,11 +275,11 @@ target_link_libraries(combat_camera_replay PRIVATE msm2port tsrec)
 add_test(NAME combat_camera_replay COMMAND combat_camera_replay ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2 dev/hitfx-3 dev/hitfx-4 dev/hitfx-5 dev/hitfx-6 dev/hitfx-7 dev/camera-1 dev/camera-2 dev/camera-3)
 
 # Replay of Camera2::CombatCameraContextBlender's channel blends (port/camera/combat_context_blender.cpp) on dev/camera-2, the take with the blender's whole image
-# before and after every update (docs/re/combat-camera.md). Needs the take.
+# before and after every update, and of the ceiling mix with the install's ceiling context (docs/re/combat-camera.md). Needs the install and the take.
 add_executable(combat_context_blender_replay combat_context_blender_replay.cpp)
-target_include_directories(combat_context_blender_replay PRIVATE ${CMAKE_SOURCE_DIR}/tests/common)
+target_include_directories(combat_context_blender_replay PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/tests/common)
 target_link_libraries(combat_context_blender_replay PRIVATE msm2port tsrec)
-add_test(NAME combat_context_blender_replay COMMAND combat_context_blender_replay ${TS_RECORDINGS_DIR} dev/camera-2)
+add_test(NAME combat_context_blender_replay COMMAND combat_context_blender_replay ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2 dev/camera-2)
 
 # A melee hit's camera and vibration words (gta/plugin/src/msm2host/hit_effects.h, HostWam's hit-effect ops): the install's CameraHitEffectsConfig, a finisher's lens
 # kick and vibration level over the press rig, and the wall combo's lens of dev/hitpause-1 against the take (docs/re/hit-effects.md). Needs the install and the take.
