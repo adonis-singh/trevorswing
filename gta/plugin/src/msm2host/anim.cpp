@@ -194,6 +194,13 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing, float d
     handle_ = layer.back().handle;
     variant_ = layer.back().variant;
     overlays_ = int(over.size());
+    overlayWeights_.clear();
+    for (const FirePlay& o : over) {
+        char one[24];
+        std::snprintf(one, sizeof one, "%c%.3f:", o.hand, o.weight);
+        overlayWeights_ += (overlayWeights_.empty() ? "" : ";") + std::string(one) + o.clip;
+    }
+    if (overlayWeights_.empty()) overlayWeights_ = "-";
     overlayClip_ = over.empty() ? "-" : over.front().clip;
     overlayWhy_ = swing.fireWhy().empty() ? "-" : swing.fireWhy();
     std::replace(overlayWhy_.begin(), overlayWhy_.end(), ' ', '_');

@@ -693,18 +693,29 @@ std::vector<FirePlay> GraphSwingAnim::fire() const {
     std::vector<FirePlay> out;
     fireWhy_.clear();
     if (!fireOn_) return out;
-    // The base the hero shows: the newest layer-0 instance the last advance clocked with weight (as current() has it).
-    const ag::Instance* base = nullptr;
-    for (const ag::Instance* in : graph_.Layer(0))
-        if ((in->flags & ag::kPushed) && in->weight > 0 && !(in->flags & 0x80000000u)) base = in;
-    // The base's share of layer 0 (layer() has it so: its entry weight over the running sum): while it blends in, the arm the overlay
-    // replaces is only that much the base's, so the overlay comes in as much, not at once over the instances it is replacing.
-    float share = 1.0f;
+    // The base the overlays are laid over, and how much of layer 0 it stands for. Layer 0 is a chain of crossfades (layer() has it so: each
+    // instance's entry weight over the running sum), so an instance's share of the composed pose is its fraction times what the newer ones
+    // leave. An overlay replaces the arm with the base it was baked over plus the fire animation, so it stands for as much of the arm as the
+    // bases it was baked over (the aim hold and its entry from Stand_ToAimMode: the same stance) are of the mix; an idle or a jump pose
+    // under a blend into the stance is not, and the overlay comes in as the stance does (no snap from the old pose). The base is the heaviest
+    // of those (the newest on a tie): the one of a stance entry still showing when the hold has begun to blend in.
+    const ag::Instance* heaviest = nullptr;
+    float share = 0.0f;
+    std::vector<std::pair<const ag::Instance*, float>> frac;
     {
         float sum = 0.0f;
         for (const ag::Instance* in : graph_.Layer(0)) {
             sum += in->flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld) ? in->weight : 1.0f;
-            if (in == base) share = (in->flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld) ? in->weight : 1.0f) / std::max(sum, FLT_MIN);
+            if (!(in->flags & ag::kPushed) || !(in->weight > 0) || (in->flags & 0x80000000u)) continue;
+            frac.emplace_back(in, (in->flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld) ? in->weight : 1.0f) / std::max(sum, FLT_MIN));
+        }
+        float left = 1.0f, best = 0.0f;
+        for (size_t k = frac.size(); k-- > 0;) {
+            const float mine = frac[k].second * left;
+            left *= 1.0f - frac[k].second;
+            if (!fire_.isBase(frac[k].first->cls->hash())) continue;
+            share += mine;
+            if (mine > best) best = mine, heaviest = frac[k].first;
         }
     }
     std::unordered_map<uint32_t, FirePlay> live;
@@ -716,6 +727,11 @@ std::vector<FirePlay> GraphSwingAnim::fire() const {
             if (fire_.isFire(in->cls->hash())) newest = in;
         if (!newest) continue;
         const ag::Instance* in = newest;
+        // A fire animation keeps the base its clip was picked over while that base is still in the mix.
+        const ag::Instance* base = heaviest;
+        if (auto kept = firePicks_.find(in->handle); kept != firePicks_.end())
+            for (const auto& [l0, f] : frac)
+                if (l0->cls->hash() == kept->second.base) base = l0;
         if (!base) {
             fireWhy_ = "no base:";
             for (const ag::Instance* l0 : graph_.Layer(0)) {
@@ -877,6 +893,11 @@ std::vector<std::string> FireClips::dicts() const {
     std::set<std::string> out;
     for (const Row& r : rows_) out.insert(r.dict);
     return {out.begin(), out.end()};
+}
+
+bool FireClips::isBase(uint32_t cls) const {
+    load();
+    return std::any_of(rows_.begin(), rows_.end(), [&](const Row& r) { return r.base == cls; });
 }
 
 bool FireClips::isFire(uint32_t cls) const {

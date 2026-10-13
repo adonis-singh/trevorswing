@@ -2132,3 +2132,61 @@ has to be picked by hand: without it webshooter.cpp does not build).
   the row stays open: the overlay's share at its peak (the weight is the instance's times the base's share of layer 0: why it does not
   reach the bake's travel), the air burst, the hand pick 0x115bae0, perch / beam / wall variants (no overlay baked).
 - Ours: the composite bake (the additive clip on a base pose per aim grid point) and its playback through an arm bone mask.
+
+## 10-13 (Round twenty-three, Sonnet) Where the fire animation's thrust was lost in GTA (the lead's review: 0.23 / 0.31 m where the bake has 0.41)
+
+Branch claude-rangedtarget, commits 063878724, c21e7b6f2, 13c470b7c, 2105e9483, f71cabc62 (d17a71b09 is a mask experiment, reverted by 13c470b7c). The game was used (boot 80 s, one lock, stopped and unlocked at the end).
+Evidence marks: [run] a command or a live session of mine. No bake was run (no wall-clock to record).
+
+### The cause, in two lines
+1. **The overlay's weight was the instance's weight times the share of the NEWEST layer-0 instance.** During the stance entry Stand_ToAimMode -> Dual_Aim_Full cross-fades in layer 0 (12 frames), and a tap that falls inside it
+   (ground tap 2) got the share 0.17 .. 0.5 of the hold that was just blending in, although both are the same stance the overlays are baked over: the left hand's overlay weight was 0.06 .. 0.5 at the stroke's peak, the hand travelled 0.195 m (chest frame) where the graph's composed pose travels 0.31 m. Fixed: the share is the stance bases' (an idle or a jump pose in the mix still keeps the overlay out as before), the base is the heaviest of them.
+2. **The 0.41 m was measured in a different frame.** The baked clip's hand travel is 0.405 m (body frame, from frame 0) / 0.344 m (chest frame, from frame 0) for Dual_Fire_Left and 0.363 / 0.295 for the right; relative to the first tap row (what hand_travel.py and the graph numbers below use: from the Firing entry, weight 0.33, phase 0.08) it is 0.22 / 0.25. The fire animation turns the torso too (the arm mask does not carry it), so a number taken against the pelvis is larger than one against the chest.
+
+### Numbers [run], per stage (metres; the ground recipe `--button RB --peds 1 --presses 3 --gap 0.7 --dist 8.6 --heading 100`; the host is webfire_anim_host at 40 frames per tap on the same wall rig, its hands R L R where GTA's were R L R in the last runs)
+Travel = the largest distance of the hand from where it was on the Firing entry's row (press + 6 frames), over 0.65 s; chest frame / body frame (`hand_travel.py --frame chest|body`; the host's trace: the wrist joint in the chest joint's frame / relative to the pelvis).
+| tap (hand) | graph's composed pose (pose VM, host) chest / body | the bake (peak, from entry row) chest / body | GTA before (r23-ground1) chest / body | GTA after (r23-share1) chest / body |
+|---|---|---|---|---|
+| 1 (R), into the aim-in | 0.77 / 0.53 (at +38 frames; the stance entry's own rise) | 0.21 / 0.25 | 0.736 / 0.510 | 0.746 / 0.521 |
+| 2 (L) | **0.308 / 0.352** | 0.22 / 0.25 | **0.194 / 0.195** | **0.305 / 0.306** |
+| 3 (R) | 0.184 / 0.214 (0.257 / 0.276 at 18 frames) | 0.21 / 0.25 | 0.256 / 0.254 | 0.256 / 0.254 |
+Air (`--presses 3 --gap 0.3 --jump 0.3 --dist 6 --survive`, r23-air1): hand R tap 2 travels 0.120 m in GTA; the air clips (variant e1da8ed5 / 824bc346, Aim_Vertical 0.6) are smaller in MSM2 itself: chest-frame peak from frame 0 0.135 (R) and 0.190 (L) in the bake, so the air thrust is MSM2's own and GTA follows it (0.12 vs 0.144 from the entry row).
+The curve of tap 2 (distance from the entry row, per 60 fps frame, VM | GTA after): VM 0 .04 .09 .17 .26 **.31** .30 .27 .22 .16 .10 .05, GTA 0 0 .01 .05 .11 .20 .28 **.30 .30** .29 .26 .21 .12: the same amplitude, GTA two frames later (one of them is the log's: the bones of row N are the pose of frame N-1).
+Tap 1 (VM | GTA): VM .00 .05 .11 .19 .27 .35 .39 .43 .47 .52, GTA .00 .00 .00 .03 .06 .11 .18 .27 .33 .40 then .46 .52 .54: the same amplitude, 3-4 frames later (the overlay comes in as much as the stance does, the share of idle).
+
+### What I tried and what it showed [run]
+- The retarget is not the loss: bake source (MSM2 composite, data/anim/retarget/fr_*.npz src_pos) vs target (GTA skeleton) hand travel 0.370 / 0.398 (the right clip): +7 %. The bake's composition against the pose VM: the wrist's chest-frame travel at weight 1 in the host (0.32) and in the bake (0.34 from frame 0) agree.
+- GTA at the stroke against the bake clip at the same phase, per joint (anim stages): once the overlay weight is 1 and the phase is past 0.5 the hand is within 0.01-0.05 m of the bake; at the peak GTA's shoulder (SKEL_R_UpperArm) is 0.1 m from the bake's because the bake's chest rotates under the arm (the mask has no spine). A different mask (BONEMASK_HEAD_NECK_AND_R_ARM / _L_ARM) gave the same numbers (tap 3: 0.256 -> 0.270, 0.254 -> 0.269 body): the torso part of the thrust (VM body 0.352 vs chest 0.308: 0.044 m) is not carried; reverted.
+- The csv's fire_anim column had a comma between the two hands, so csv.DictReader dropped the second hand (hand_travel.py read only the first): this is why round twenty-two reported "no new fire animation" for air taps 2 and 3. The separator is ';' now and the column carries `weight@phase` per hand and `|` the overlays' own weight and clip (`R0.33@0.083;L1.00@0.97|L0.056:fl_d_...`).
+
+### Item 3 (the air burst): MSM2 re-enters per tap, and so does the host
+dev/airfire-1 (state_weapon_firing_replay prints it): HeroWeaponStateFiring is entered once per tap, hands R L R alternating 17-18 frames apart (3803/3820, 4254/4271/4289, 4723, 5157/5174, ...). The host does the same: airfire_host with a third tap (AIRFIRE_THIRD=1, AIRFIRE_TRACE=1) holds one Dual_Fire instance per tap (R L R), and the live air run r23-air1 has L, R, L from press+5 each (`fire_anim` rows). The "no new fire animation" of round twenty-two was the csv parse above plus the third press landing after the landing. airfire_host checks it now (two taps, two fire animations).
+
+### Tests [run, tools/capped.sh, ulimit -c 0]
+Exact names, all pass: webfire_anim_host, airfire_host, webshooter_host, animdriver_host, webthrow_host, enemy_host, state_weapon_firing_anim_oracle (7 of 7).
+New in animdriver_host (`fireDuringStance`): a right tap during the Stand_ToAimMode -> Dual_Aim_Full cross-fade: overlay weight = the instance's on 6 frames; while the stance still blends in from idle it is more than 0.05 below it on 5 frames. Mutants (3 of 3 caught, each read): only the newest instance's share (frame 20: overlay 0.1667, graph 1.0), every layer-0 instance counts as a base (frame 3: overlay 0.667 = the instance's, expected lower), no share at all (frame 2: 0.333 = the instance's). Restored with `git checkout` + touch after the commit.
+airfire_host: a mutant on the count (3 fire animations expected) aborts the run as it should.
+
+### Contact sheets (looked at)
+- data/gta/sessions/r23-share1-20261013-134053/tap2_sheet.png (zoomed on Trevor, 15 fps, 6x2, from 1.95 s): the left arm goes out forward-left and up in frames 2-4 (three frames at 15 fps), the hand well away from the chest, and is back at the chest by frame 5 while the web hits the ped; the legs stay in the aim crouch.
+- data/gta/sessions/r23-air1-20261013-134225/air_sheet.png: in the air he is tucked and the camera is behind him: the arms are behind the torso in the first rows (the bone numbers above are the proof); on landing the left arm swings out (row 3, first frame) and back.
+No fatal in script.log of either session; the ped ends webbed to the wall (ground).
+
+### Ours / Not sure of / Open
+- Ours: the share rule and the base pick (the stance bases as one), the fire_anim column's format, hand_travel.py's body frame. Everything else of the overlay path is round twenty-two's.
+- Not sure of: the GTA two-frame delay is the log's and GTA's pipeline (I did not separate them; the base layers have the same); the VM's tap 3 (0.18 m) is smaller than GTA's 0.256: the VM starts the third tap from the end of the first right animation, GTA's overlay replaces the arm with base + the newest fire (history of old instances is not composed); a hand-order match (GTA's R L R vs the host's R L R) was by position only.
+- Open: tap 1 runs 3-4 frames behind the graph (the idle -> stance mix: an overlay over idle would need its own base rows in bake_fire.py); the torso's share of the thrust (0.04 m; the mask is the arm's); perch / beam / ledge / wall variants have no overlay; **item 4, the hand pick 0x115bae0, is not ported**: re-read this round (IDA decomp, data/re/ida/decomp/115bae0.c, Hex-Rays warns of a local allocation failure): it reads the manager's +0x858 / +0x85c, the target's offset in the hero's frame, the angle between the hero's facing and the target (acos of a dot product, scaled), the config's three limits at +0xc0 / +0xc4 / +0xc8 and the manager's +0x890 (last fire time): a rule on the angle of the target to the left or right of the facing, with a time hold, not a plain alternation; it needs an oracle on the exe (1,000,000 cases) and the take's first hands (R3414 / L3408 / R3803 ...) to check; the host still starts every burst with the right hand.
+
+## Lead review of round twenty-three (claude, 2026-10-13)
+
+A Sonnet 5.5 round. Its commits after its merge of main cherry-picked on main (with the lead's throw-power commit under them), built.
+- [run] 10 exact-name tests pass. The round's three mutants are in the share rule I would have mutated; I ran none of my own.
+- [run] Live f10b-20261013-135020 (the same three taps): `fire_anim` R at row 32, L at 80, R at 136; no fatal; the ped webbed to the
+  wall. Sheet at 15 fps, zoomed (looked at): on the third tap the right arm is out toward the ped for three frames and back; the
+  left arm's tap is on the far side of his body from this camera.
+- The round's finding on round twenty-two's "0.41 m": it was measured from another frame of the clip; from the entry row the bake has
+  0.22 / 0.25 m and GTA now reaches the graph's own travel on tap 2 (0.305 against 0.308 m). My review of twenty-two repeated that
+  number without checking its frame.
+- Open, as the round says: the hand pick 0x115bae0 (the host starts a burst on the right hand), tap 1 three to four frames behind the
+  graph, the torso's share, no overlay on perch / beam / ledge / wall.
+

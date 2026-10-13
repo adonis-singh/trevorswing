@@ -54,6 +54,8 @@ public:
     std::vector<std::string> dicts() const;
     // Whether class `cls` is a fire animation with overlays.
     bool isFire(uint32_t cls) const;
+    // Whether class `cls` is a base the overlays were baked over (the aim hold and its entry).
+    bool isBase(uint32_t cls) const;
     // The overlay clip of fire instance `fire` over the layer-0 instance `base` (variant: the baked variant of its clips
     // as ClipPlay::variant has it, phase: the clip phase it shows), or false when there is none for that pair of classes
     // and clip variants. `why` gets the reason.

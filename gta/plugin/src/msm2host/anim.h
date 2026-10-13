@@ -46,6 +46,8 @@ public:
     const std::string* blendDicts() const { return blendClips() ? blendDicts_ : nullptr; }
     const float* blendWeights() const { return blendWeights_; }
     float taskBlend() const { return taskBlend_; }  // the blend time the last task started with
+    // The overlays of the last update: "R0.150:fr_d_..;L0.020:fl_d_.." (hand, the weight the priority holds, the clip), "-" without (the csv's fire_anim after the graph's).
+    const std::string& overlayWeights() const { return overlayWeights_; }
 
 private:
     void play(const char* dict, const char* clip, float blend, int flags, float phase = 0.0f);
@@ -61,6 +63,7 @@ private:
     uint32_t blendFilters_[3] = {};  // each priority's bone filter: the fire animations' overlays hold the top priorities (fire_overlay.h)
     const char* note_ = "-";  // what the last update() did (status())
     int overlays_ = 0;               // the overlays in the playing task
+    std::string overlayWeights_ = "-";
     std::string overlayClip_ = "-", overlayWhy_ = "-";  // the first overlay's clip, and why a fire animation has none (status())
     float blendWeights_[3] = {}, blendPhases_[3] = {};
     float blendRates_[3] = {};  // each priority's instance clock rate (ClipPlay::rate)

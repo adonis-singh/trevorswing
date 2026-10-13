@@ -215,6 +215,12 @@ Feedback on clips 05 .. 10 of that day: docs/feedback/2026-10-13-phase1-clips-05
 Later that day, on the bullet dodge: "do warnings not show up when its in mid dodge or smt?? improve this logic. also don't make it
 too easy. since we have msm shooting AI, maybe make health lower?" Since then: no ranged attack is offered while the hero is in a
 dodge (ours), and his health pool is 500 (four times a ped's; was 1100; the number is the lead's pick, the user asked for lower).
+Evening answers (user, same day): "1. health 500 is good 2. moving is better. 3. the current one, msms own setting, is fine 4. Sure.
+ensure nothing relies on them." 1: the hero's health pool stays 500. 2: gunmen move between their shots (they stood still: ours)
+and still fire only the warned, timed shots. 3: a dodge with no stick goes the way he faces, MSM2's own setting. 4: recordings older
+than the day may be deleted once nothing relies on them (tests, open rows). Also: "5 is perfect." "9 also looks perfect. maybe just
+work on the UI of the spider sense being same as msm?" "6 is almost perfect but can we throw them with a bit more power?" (the web
+throw of a person launches 1.5 times the fly back's speed since).
 Web lines (user, same day): "the webs must go with the car dude, thats the whole point" and "why not one per hand?": a web's end stays
 on what it hit, and a move shows at most one web a hand.
 

@@ -235,6 +235,61 @@ void fire(const char* graph) {
     std::printf("fire: Dual_Fire_Right over Dual_Aim_Full for %d frames at the graph's phase and weight, then both hands, then none\n", frames);
 }
 
+// A fire animation during the stance entry's crossfade into the aim hold (Stand_ToAimMode 0x1622dd14 -> Dual_Aim_Full): both are the stance the overlays are baked
+// over, so the overlay is at the instance's weight (the share of the bases is 1); while the entry still blends in from idle, it comes in only as much as the stance does.
+void fireDuringStance(const char* graph) {
+    constexpr uint32_t kDualAimFull = 0x21fdeac3, kStandToAim = 0x1622dd14, kAimHorizontal = 0xb9381d66, kAimVertical = 0x9de5bef1;
+    GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
+    Sink sink;
+    AnimDriver driver(sink);
+    const AnimState ground{Move::Ground, 0.0f, false, false};
+    anim.heroGraph().SetVar(kAimHorizontal, 0.5f);
+    anim.heroGraph().SetVar(kAimVertical, 0.5f);
+    anim.heroGraph().Request(0xecb475a5, -1.0f);  // the ground idle
+    for (int f = 0; f < 20; f++) {
+        anim.frameStart(kDt);
+        driver.update(ground, anim, kDt);
+    }
+    anim.heroGraph().Request(kStandToAim, -1.0f);
+    auto overlayAt = [&]() {
+        for (int i = 0; i < 3; i++)
+            if (sink.filters[i] == kArmOnlyRight) return i;
+        return -1;
+    };
+    int fromIdle = 0, inStance = 0;
+    for (int k = 0; k < 90; k++) {
+        if (k == 2) anim.heroGraph().Request(kFireRight, -1.0f);
+        if (k == 20) anim.heroGraph().Request(kDualAimFull, -1.0f);
+        anim.frameStart(kDt);
+        driver.update(ground, anim, kDt);
+        const auto& fl = anim.hero().Layer(4);
+        const int c = overlayAt();
+        if (std::getenv("ANIMDRIVER_TRACE")) {
+            std::printf("   k%d overlay %d L0:", k, c);
+            for (const ag::Instance* l0 : anim.hero().Layer(0)) std::printf(" %08x/%.2f/%x", l0->cls->hash(), l0->weight, l0->flags);
+            std::printf(" why=%s\n", anim.fireWhy().c_str());
+        }
+        if (fl.empty() || c < 0) continue;
+        const ag::Instance& in = *fl.back();
+        const float w = in.flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld) ? in.weight : 1.0f;
+        bool stanceOnly = true;
+        for (const ag::Instance* l0 : anim.hero().Layer(0))
+            stanceOnly &= (l0->cls->hash() == kStandToAim || l0->cls->hash() == kDualAimFull) && l0->weight > 0;
+        char m[200];
+        if (stanceOnly && anim.hero().Layer(0).size() >= 2) {
+            ++inStance;
+            std::snprintf(m, sizeof m, "frame %d: both stance bases in layer 0, overlay weight %.4f, graph %.4f", k, sink.layers[c], w);
+            check(std::fabs(sink.layers[c] - w) < 1e-6f, m);
+        } else if (anim.hero().Layer(0).size() >= 2) {
+            ++fromIdle;
+            std::snprintf(m, sizeof m, "frame %d: the stance still blends in from idle, overlay weight %.4f, graph %.4f", k, sink.layers[c], w);
+            check(sink.layers[c] < w - 0.05f, m);
+        }
+    }
+    check(inStance >= 3 && fromIdle >= 3, "the scenario has frames of both kinds (" + std::to_string(fromIdle) + " from idle, " + std::to_string(inStance) + " in the stance)");
+    std::printf("fire during the stance entry: %d frames from idle (overlay below the instance), %d frames in the stance crossfade (overlay = instance)\n", fromIdle, inStance);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -247,6 +302,7 @@ int main(int argc, char** argv) {
         cut(argv[1]);
         entry(argv[1]);
         fire(argv[1]);
+        fireDuringStance(argv[1]);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "animdriver_host: %s\n", e.what());
         return 1;

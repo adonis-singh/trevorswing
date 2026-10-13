@@ -22,6 +22,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <set>
 #include <vector>
 
 #include "planes_world.h"
@@ -153,6 +154,7 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
   float lastY = 0.0f;
   size_t wasFlying = 0;
   int jumpedAt = -1;
+  std::set<uint32_t> fireHandles;  // the fire animations' instances: each tap's Firing entry requests its own (dev/airfire-1: R L R, one entry per tap)
   int fireAnimFrames = 0, firstFireAnim = -1;  // the frames the hero graph holds a Dual_Fire_Left / Right animation (layers 3 / 4), and the first of them
   // The world's time scale, as the plugin's tick applies it: a step's dt is the frame's time by the scale the step before left (host.cpp).
   float worldScale = 1.0f;
@@ -163,7 +165,7 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
     if (jump && f == kJumpFrame) pad.buttons = Pad::A;
     if (jump && jumpedAt >= 0 && pressAt < 0 && f - jumpedAt >= kPressAfter) pressAt = f;
     if (!jump && pressAt < 0 && f >= pressFrame) pressAt = f;
-    if (pressAt >= 0 && ((f - pressAt >= 0 && f - pressAt < 4) || (f - pressAt >= 18 && f - pressAt < 22))) pad.buttons |= Pad::RB;
+    if (pressAt >= 0 && ((f - pressAt >= 0 && f - pressAt < 4) || (f - pressAt >= 18 && f - pressAt < 22) || (std::getenv("AIRFIRE_THIRD") && f - pressAt >= 36 && f - pressAt < 40))) pad.buttons |= Pad::RB;
     Output out{};
     try {
       out = traversal->step(kDt * worldScale, kDt, pad, observed, world);
@@ -174,8 +176,18 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
     {
       bool held = false;
       for (const int layer : {3, 4})
-        for (const msm2::animgraph::Instance* in : anim.hero().Layer(layer)) held |= in->cls->hash() == 0x10dfef3d || in->cls->hash() == 0x7da387ea;
+        for (const msm2::animgraph::Instance* in : anim.hero().Layer(layer)) {
+          const bool fireClass = in->cls->hash() == 0x10dfef3d || in->cls->hash() == 0x7da387ea;
+          held |= fireClass;
+          if (fireClass) fireHandles.insert(in->handle);
+        }
       fireAnimFrames += held;
+      if (std::getenv("AIRFIRE_TRACE") && f >= pressAt && pressAt >= 0 && f < pressAt + 70) {
+        std::printf("      %s f%d (press %d) %s:", name, f, pressAt, last.c_str());
+        for (int layer : {3, 4})
+          for (const msm2::animgraph::Instance* in : anim.hero().Layer(layer)) std::printf(" [L%d %08x w%.2f ph%.2f]", layer, in->cls->hash(), in->weight, in->phase);
+        std::printf("\n");
+      }
       if (held && firstFireAnim < 0) firstFireAnim = f;
     }
     if (last != out.state) {
@@ -216,6 +228,7 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
   if (firstShot != 2) fail(entry, std::string(name) + ": the first shot left " + std::to_string(firstShot) + " frames after the entry, not 2 (the take: 4 of 5 entries)");
   // HeroWeaponStateFiring requests the hand's fire animation (port/state/weapon_firing_anim.cpp) on the hero graph: within a few frames of the state's entry, for several frames.
   std::printf("  the fire animation on the hero graph: first on frame %d (the entry %d), %d frames\n", firstFireAnim, entry, fireAnimFrames);
+  if (fireHandles.size() != 2) fail(entry, std::string(name) + ": two taps, " + std::to_string(fireHandles.size()) + " fire animations on the hero graph (one per tap)");
   if (firstFireAnim < entry || firstFireAnim > entry + 4 || fireAnimFrames < 20) fail(entry, std::string(name) + ": the hero graph does not hold the fire animation (first on " + std::to_string(firstFireAnim) + ", " + std::to_string(fireAnimFrames) + " frames)");
   if (shots != 2) fail(entry, std::string(name) + ": " + std::to_string(shots) + " shots from two taps");
   // The fire time is 0.0333 s of the hero's clock (the ported HeroWeaponStateFiring). The later tap's Firing re-entry is inside the first shot's slow motion,
