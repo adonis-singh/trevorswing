@@ -81,3 +81,18 @@ Scratch (data/scratch/claude-camhost: listings, the take reader, the mutant runn
 hit_pause.spec, health.spec, data/scratch/claude/fight_min.spec) plus re/specs/enemyreact/combat_selection.spec and a scratch spec with kill.spec's wt_upd
 alone; plan `fight:25,goto:-689.1/33.5/-2444.0,wait:35` (dev/camera-5's). It gives 0x105ba80's replay (the enemies' places, the hero's, the speed
 object) and turns the selection's searched inputs into read ones.
+
+## Lead review of round one (claude, 2026-10-13)
+
+Cherry-picked on main e659317c4 in data/worktrees/claude-phase1; whole tree built. A port, a loader and a replay; no host.
+- [run] combat_selection_oracle, combat_selection_replay, and the camera's other four (combat_camera_oracle, _rules_oracle, _replay,
+  combat_context_blender_replay): 6 of 6 pass.
+- Lead mutants in port/camera/combat_selection.cpp, each failing combat_selection_oracle: the wanted byte from `total > threshold`
+  for `>=`; the behind-the-hero test `along >= -0.7` for `>`. The first passes the replay (no take's total sits on the threshold), as
+  the worker says of its replay: the oracle checks the code, the replay shows the rule on real frames. Restored.
+- The rule in a player's words, for the host's check: one enemy within about 24 m turns the combat camera on (2 s blend), it stays
+  while one is within about 38 m and for 4 s after, and a swing jump, a fall of more than a second, a wall crawl or a zip puts the
+  follow camera back (0.75 s blend). A knocked-out GTA ped leaving the enemy list is ours to define when the host exists.
+- Take dev/selection-1 (camera-5's plan with combat_selection.spec) recorded by the lead for 0x105ba80's replay.
+- Next (fresh worker): the mover's constructor defaults and the enter 0x990180 (ccm_enter has the image before and after in every
+  take), the two request functions (0x105eb60 / 0x105f0e0: the blend times), then the host object behind a switch.
