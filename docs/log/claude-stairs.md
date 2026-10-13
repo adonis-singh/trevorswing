@@ -34,7 +34,12 @@ and he moves (> 0.1 m/s, full weight from 0.3 m/s):
    after the last and goes out over 0.25 s.
 4. The drawn height follows that mean with a time constant of 6 cm of travel / speed (1 frame .. 0.12 s), so it does not lag a slope by
    more than about 5 cm.
-5. Standing still, off the ground, in any other state: the lift decays with a 0.06 s constant.
+5. Off the ground or in any other state: the lift decays with a 0.06 s constant. Standing still on the ground: the lift keeps while
+   the mover's own height still moves (> 0.05 m/s), then settles at 0.35 m/s. (First version decayed it at once: the live stop on
+   the stairs showed a 0.043 m/frame step as the mover finished its rise, twice the mover's own; stopped by the new settle, the
+   offline stop at four phases of a tread now has body max steps 0.0066 / 0.0188 / 0.0097 / 0.0061 against main's 0 / 0.0193 / 0.0002 / 0
+   (main: the mover finished its rise or was already still); the settle's total after a stop is 0.09 .. 0.25 m over 0.3 .. 0.5 s,
+   main's 0 .. 0.17.)
 
 The lift goes to: `Output::pos` (the ped's placement) and `Output::actor` / `previousActor` (hand locators), the camera's actor
 matrix and the camera target's smoothed target (camera_world.cpp `in.smooth_target.y += h_.lift`; mode 0 reads it). The mover's state is
@@ -95,7 +100,7 @@ test set recordings; untouched code). `padscript_host` and `threat_look_host` pa
 ## Tests
 
 `tests/host/stairs_host.cpp` (ctest stairs_host): synthetic stairs (0.3 m treads, 0.22 m rises) with a mover model that eases onto the
-ground at 1.1 m/s or faster, up and down at 0.5, 1.5, 3 and 6 m/s: the drawn per-frame step stays within 1.5 x the mean slope + 2 mm,
+ground 0.15 m ahead of it (live the mover stands up to 0.22 m above the tread) at 1.1 m/s or faster, up and down at 0.5, 1.5, 3 and 6 m/s: the drawn per-frame step stays within 1.5 x the mean slope + 2 mm,
 never against the travel, within 16 cm of the tread, the entry is no faster than the mover alone; zero lift on flat ground, a 30 degree
 ramp, a curb, two steps, a 0.6 m ledge and a drop below the reach; the lift decays after a stop and off the ground; two runs are equal.
 Hand mutants [run], each rebuilt and run, then restored with `git checkout`:
@@ -109,13 +114,37 @@ Hand mutants [run], each rebuilt and run, then restored with `git checkout`:
 | no riser / step limit and kMinRisers 1 | FAIL curb, two steps, ledge down |
 | follow distance 1 m | FAIL deviation (3 m/s down, 6 m/s) |
 | blend-in 0.001 s | FAIL entry no faster than the mover (1.5, 3 m/s) |
+| the lift decays at once when he stands still (the first version) | FAIL stop on the stairs: no step beyond the mover's own (0.035 against the mover's 0.024) |
 
 The camera line (`in.smooth_target.y += h_.lift`) has no unit test; offline tse_game shows it (camera z before/after above). Without
 that line the camera keeps the pulses (first build, upA: cz unchanged).
 
+## Live check [run] (GTA, claude-stairs boot 21:32, plugin commit d805c0f96 = the first version, without the stop settle)
+
+Session 21:32 .. 21:45 (boot 3 min; main's plugin restored in the main checkout afterwards with its build.sh). `data/scratch/claude-stairs/stairs_live.py`
+(tp to 285,-300 or the top, `padscript`, a screenshot a second, the plugin's per-frame csv) and `stairs_live_report.py`. The first attempt
+sent the pad with a relative path (the game resolves it from its own directory: Trevor stood still); the baseline run on main was
+lost with it, so there are no live "before" numbers: the before numbers are the offline ones above.
+
+Frames on the staircase, ped z (the plugin's csv z) and the host camera z, per frame:
+
+| scenario | frames | body max step | body step range | camera max step | camera step range |
+|---|---|---|---|---|---|
+| up walk (stick 14000) | 544 | 0.0431 (the stop, below) | 0.0000 .. +0.0431 | 0.0329 | -0.0003 .. +0.0329 |
+| up run (32767) | 65 | 0.0827 | +0.0264 .. +0.0827 | 0.0830 | +0.0123 .. +0.0830 |
+| down walk (14000) | 520 | 0.0240 | -0.0226 .. +0.0240 | 0.0478 | -0.0478 .. +0.0139 |
+
+The 0.0431 of up walk is the pad ending in the middle of the staircase: after the stop the body rose 0.22 m in 15 frames, first step 0.043
+(drawn lift decayed while the mover finished its rise). That is the defect the stop settle fixes (offline numbers above); it was not
+re-run live. Down walk's body step range includes positive 0.024 frames (the stop at the bottom) and its camera -0.0478 is the
+camera collision pop described above (or the stop). Contact sheets I looked at: `data/scratch/claude-stairs/live/after/sheet_up_walk.png`
+(Trevor climbs in the walk cycle, feet on the treads, the camera steady behind and above him, no visible hitch from frame to frame of the
+screenshots) and `sheet_down_walk.png` (down along a wall: close camera, feet on the steps, body upright, no float). They are one frame a second,
+so a single-frame snap would not show in them: the csv numbers carry that.
+
 ## Not done
 
-- The live GTA check (walk and run, up and down, per-frame height, contact sheet): see the hand-back; the lock was held by others.
+- The live re-run with the stop settle (the live numbers above are the first version), and live "before" numbers on main.
 - The camera collision pops on the walk down (above).
 - The Mission Row PD steps and Legion Square's steps were not looked at one by one (Legion's three shown in the flat pad changed).
 - No MSM2 reference exists for stairs; the smoothing is ours.

@@ -1,5 +1,5 @@
 // The hosted hero's stairs smoothing (gta/plugin/src/msm2host/stairs.{h,cpp}, [ours]) over synthetic ground, with a model of the mover
-// that eases onto the ground under it at 1.1 m/s either way, as the ported mover does at walking speed on GTA's staircase at 285,-300
+// that eases onto the ground 0.15 m ahead of it at 1.1 m/s either way, as the ported mover does at walking speed on GTA's staircase at 285,-300
 // (offline tse_game, 60 Hz: the body climbs 0.22 m in about 0.2 s and stands for 0.4 s, both ways).
 //
 // Checked, at 0.5, 1.5, 3 and 6 m/s on a staircase (tread 0.3 m, rise 0.22 m) up and down:
@@ -74,8 +74,9 @@ Trace walk(const std::function<float(float, float)>& height, float z0, float spe
         const bool stopped = stopAt >= 0 && time >= stopAt;
         z += (stopped ? 0.0f : speed) * kDt;
         const float g = height(0, z);
+        const float lead = height(0, z + (speed > 0 ? 0.15f : -0.15f));  // the mover's probes reach ahead of its feet (live: it stands up to 0.22 m above the tread)
         const float rate = std::max(1.1f, 1.3f * kRise / kTread * std::fabs(speed));  // faster at a run: it keeps up with the stairs
-        y += std::clamp(g - y, -rate * kDt, rate * kDt);
+        y += std::clamp(lead - y, -rate * kDt, rate * kDt);
         const float lift = smoother.frame({kDt, {0, y, z}, standingAfter || time < seconds - 1.0f}, world);
         t.drawn.push_back(y + lift);
         t.lift.push_back(lift);
@@ -149,6 +150,16 @@ int main() {
         check(std::fabs(stop.lift.back()) < 1e-3f, "stop on the stairs: the lift is gone after 3 s", stop.lift.back());
         const size_t half = size_t(3.5f / kDt);
         check(std::fabs(stop.lift[half]) < 0.01f, "stop on the stairs: under 1 cm half a second later", stop.lift[half]);
+        // The settle after a stop at any phase of the treads is no faster than the mover's own ease (plus 1 mm).
+        float after = 0.0f, mover = 0.0f;
+        for (float at = 3.0f; at < 3.7f; at += 0.05f) {
+            const Trace s = walk(height, 0.0f, 1.5f, 7.0f, true, at);
+            for (size_t i = size_t(at / kDt) + 4; i < s.drawn.size(); ++i) {  // the first frames still see his last move
+                after = std::max(after, std::fabs(s.drawn[i] - s.drawn[i - 1]));
+                mover = std::max(mover, std::fabs((s.drawn[i] - s.lift[i]) - (s.drawn[i - 1] - s.lift[i - 1])));
+            }
+        }
+        check(after <= mover + 0.001f, "stop on the stairs: no step beyond the mover's own (1 mm)", after);
         const Trace air = walk(height, 0.0f, 1.5f, 6.0f, false);
         check(std::fabs(air.lift.back()) < 1e-3f, "off the ground: the lift is gone", air.lift.back());
         float most = 0.0f;
