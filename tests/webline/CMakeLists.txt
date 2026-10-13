@@ -26,3 +26,7 @@ target_link_libraries(webline_blanket_issue_oracle PRIVATE swingoracle)
 # Oracle: WebBlanket's collection 0x16ce770, the joints' part (msm2::blanket::CollectResults) vs the original on random components (needs the game files).
 difftest(webline_blanket_collect_oracle blanket_collect_oracle.cpp)
 target_link_libraries(webline_blanket_collect_oracle PRIVATE swingoracle)
+# Oracle: WebBlanket's 0x16cbd70, the frame with the victim and the surface entity and the hints (msm2::blanket::Follow) vs the original on random
+# components (needs the game files).
+difftest(webline_blanket_follow_oracle blanket_follow_oracle.cpp)
+target_link_libraries(webline_blanket_follow_oracle PRIVATE swingoracle)

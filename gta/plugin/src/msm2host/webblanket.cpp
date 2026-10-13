@@ -486,7 +486,10 @@ struct HostWebBlankets::Impl {
         const std::vector<Ball> balls = body(l.ped, world);
         Env env(world, l, balls);
         msm2::blanket::CollectResults(s, env);
-        msm2::blanket::Follow(s, dt, &centre);
+        msm2::blanket::FollowIn in;
+        in.actor = s.frame;  // 0x16d1380 sets the actor's transform to the frame after each update
+        in.victim = &centre;
+        msm2::blanket::Follow(s, dt, in);
         msm2::blanket::IssueCollision(s, dt, env);
         if (msm2::blanket::Update(s, dt, env) && l.fade < 0.0f) l.fade = s.dissolveTime;
         s.actor = s.frame;

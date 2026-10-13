@@ -23,6 +23,7 @@ constexpr uint32_t kCollectedState = 1, kPlaced = 2;
 constexpr uint32_t kOnWorld = 0, kOnEntity = 1, kOnJoint = 2;
 
 struct Hint;
+struct Query;
 
 #pragma pack(push, 4)
 // One joint of the grid, 0xd8 bytes at component +0xe48 + 0xd8 * (row * 6 + column).
@@ -33,7 +34,7 @@ struct Joint {
   Vec3 localIdeal;      // +0x1c in the sheet's frame: (along row 0, 0, along row 2)
   Vec3 local;           // +0x28 the ideal place in the frame (0x16ced50 rewrites it when the ideal place moves)
   uint32_t f34;         // +0x34
-  const Hint* hint;     // +0x38 0 at the setup
+  const Hint* hint;     // +0x38 0 at the setup; 0x16cbd70 gives each hint to the joint nearest to it
   uint32_t f40;         // +0x40
   float nudge;          // +0x44 CenterJointNudge at the middle to OuterJointNudge at the rim
   float maxInitial;     // +0x48 MaxDistFromIdealInitial
@@ -76,19 +77,23 @@ static_assert(sizeof(Query) == 0x58 && offsetof(Query, entity) == 0x1c && offset
 // A joint or locator of the victim the Prius' JointHints name, 0x20 bytes at component +0x2f00 (count +0x3100).
 struct Hint {
   uint32_t name;        // +0x00
-  uint8_t pad_04[0x14];
+  uint8_t pad_04[4];
+  Joint* at;            // +0x08 the joint that has the hint (0x16cbd70), 0 without one
+  Query* query;         // +0x10 that joint's query
   float nudge;          // +0x18 the hint's CollisionNudge
   uint8_t joint;        // +0x1c the victim's model has it as a joint
   uint8_t locator;      // +0x1d as a locator
   uint8_t pad_1e[2];
 };
-static_assert(sizeof(Hint) == 0x20);
+static_assert(sizeof(Hint) == 0x20 && offsetof(Hint, at) == 8 && offsetof(Hint, nudge) == 0x18);
 #pragma pack(pop)
 
 // The component's fields the setup and the update read and write.
 struct Blanket {
   uint32_t attacker;    // +0x54
   uint32_t victim;      // +0x58
+  uint32_t surface;     // +0x5c the surface entity, set once by the spawners: the victim's moving surface (0x35357e0: his MovingSurfaceRider's surface, else the
+                        // MovingSurface on him or one of his eight nearest parents), or the entity 0x16cd010 is given (BotStateWallStuck's wall)
   uint32_t centreEntity;  // +0x60 what the centre's sweep met first (0: the world)
   Mat4 surfaceFrame;    // +0x64 the sheet's frame in the surface entity's space (0x16cda80)
   Mat4 frame;           // +0xa4 the sheet's frame at the centre: rows side, direction, across
@@ -99,14 +104,16 @@ struct Blanket {
   Vec3 direction;       // +0x164 the blanket's normal, towards the eye
   Vec3 localDirection;  // +0x170 the direction in the frame's space
   Vec3 surfacePoint;    // +0x17c where the centre's sweep met it: in its joint's space, through its object's inverse rotation, or the world's point
+                        // (0x16cd7b0 turns +0x60, +0x19c and this into the place of the centre's effect, message 0x6b24f1f6 of 0x16d1380)
   Vec3 centre;          // +0x188 at the setup the victim's centre; then the mean of the placed joints' targets
+  uint32_t surfaceName; // +0x198 the surface entity's joint or locator the frame goes with, 0 for its object
   int32_t surfaceJoint; // +0x19c the joint of it the centre's sweep met, negative without one
   float idealLength;    // +0x1a4 Prius +0xc
   float jointSkew;      // +0x1a8 Prius +0x10
   float centerNudge;    // +0x1ac Prius +0x18 CenterJointNudge
   float outerNudge;     // +0x1b0 Prius +0x14 OuterJointNudge
   float reissue;        // +0x1b4 0.25 at the start (0x16ca2e0): every query is issued again each update while it runs
-  float follow;         // +0x1b8 0.25: 0x16cbd70 moves the frame with the surface entity while it runs
+  float follow;         // +0x1b8 0.25: 0x16cbd70 moves the frame to the victim's centre while it runs
   float retry;          // +0x1bc 0.175: a joint whose ray hit nothing gets its second and third ray once it has run out
   float maxLineCheck;   // +0x1c0 Prius +0x38
   float maxInitial;     // +0x1c4 Prius +0x3c
@@ -175,11 +182,24 @@ struct Env {
   virtual void touched(uint32_t /*id*/) {}
 };
 
-// 0x16cbd70 for a blanket without a surface entity, as read from the disassembly (no oracle): `retry` and `follow` run down; while `follow` runs and the
-// victim is there the frame is moved to his centre (`victim`: the centre joint's place, else his bounds' centre; null without a victim) and every joint's
-// ideal place and ray go with it and are asked again. Not ported: the frame following a surface entity (component +0x5c) and the hints given to the
-// joints nearest to them (cc571..cc942), so no joint has a hint.
-void Follow(Blanket& b, float dt, const Vec3* victim);
+// What 0x16cbd70 asks of the scene.
+struct FollowIn {
+  Mat4 actor;                     // the blanket's own actor's object matrix (the identity without an object): 0x16d1380 sets it to the frame after each update
+  const Vec3* victim = nullptr;   // the victim's centre as the setup finds it (the centre joint's or locator's place, else 0x39c130); null without a victim
+  const Mat4* surface = nullptr;  // the surface entity's matrix as SetupIn's; null when +0x5c is 0 or names nothing
+  // Each hint's place, by its index in Blanket::hints: its locator's (0x2b15fe0; the locator first when the hint has both) or joint's (0x2b15dc0) model
+  // matrix times the victim's object matrix, the translation. Read only when the frame went to the victim.
+  std::span<const Vec3> hints;
+};
+// 0x16cbd70: `retry` and `follow` run down. While `follow` runs and the victim is there the frame goes to his centre (the actor's matrix with that
+// translation), its place in the surface's space is taken again (0x16cda80), every joint's ray is turned to the new frame and asked again, and each
+// hint is given to the joint nearest to it that has none: that joint's ideal place becomes the hint's. With a surface entity the frame is then its
+// place in the surface's space through the surface's matrix (flags2 bit 0: the joints still flying go with it in 0x16ced50), and every joint's ideal
+// place moves with the frame; its ray and its query stay unless the frame also went to the victim.
+void Follow(Blanket& b, float dt, const FollowIn& in);
+// 0x16ced50's end (d0fb0..d1312): the model's pose. out[row * 6 + column] is the matrix of the model's joint named by the table 0xb87acf0 at that index
+// ("r%d_c%d" of column + 1, row + 1; 0x16ca510): the joint's matrix in the frame's space.
+void Pose(const Blanket& b, std::span<Mat4, kJoints> out);
 // 0x16cb860 (WebBlanket::AsyncIssueCollision): `reissue` runs down; every joint's sweep and the centre's while it runs or the setup is new, afterwards
 // the joints' asked for. The filter's set-up (the attacker and the victim, 0x2bd6cd0 .. 0x2bd7490) is the Env's.
 void IssueCollision(Blanket& b, float dt, Env& env);
@@ -188,8 +208,7 @@ void IssueCollision(Blanket& b, float dt, Env& env);
 void CollectResults(Blanket& b, Env& env);
 // 0x16ced50 past its calls of 0x16cbd70 and 0x16cb860: hits within MaxDistFromIdealInitial are taken; a joint without one gets a second ray along the
 // sheet towards the middle and a third straight to the centre, or lies where a placed neighbour does; targets, MaxDistFromIdealStretch, the centre; the
-// joints' matrices moved to their targets. Returns true when the blanket starts to dissolve (no placed joint lies on the victim). The model's pose, which
-// the original writes from the joints' matrices and the frame's inverse, is the caller's.
+// joints' matrices moved to their targets. Returns true when the blanket starts to dissolve (no placed joint lies on the victim). The model's pose: Pose.
 bool Update(Blanket& b, float dt, Env& env);
 
 }  // namespace msm2::blanket
