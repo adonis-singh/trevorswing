@@ -194,6 +194,7 @@ struct EnemyHero {
 
 // The guests' side of the hero's synced attacks (HostEnemies, enemy.h).
 struct SyncedActor;  // syncanim_host.h
+class AirCombatHost;  // air_combat_host.h
 
 struct MeleeGuests {
     virtual ~MeleeGuests() = default;
@@ -260,6 +261,9 @@ struct MeleeGuests {
     enum class KnockUpCall { Arrival, Reached, Release };
     virtual void knockUpHero(int /*ped*/, KnockUpCall, float /*time*/) {}
     virtual bool knockUpPoint(int /*ped*/, uint8_t* /*active*/, Vec3* /*point*/) const { return false; }
+    // The hero's air combat helper and its AirCombatMotion components (air_combat_host.h): a bot in an air combo takes its copy's height step
+    // (BotStateKnockUp, 0xfaa950) and updates it in its own frame. Set by the traversal that owns them (Traversal::setGuests).
+    virtual void setAirCombat(AirCombatHost* /*air*/) {}
 };
 
 struct Output {
@@ -621,6 +625,8 @@ public:
     // The WAMCollisionFinder (what stands behind a melee target: HostWam::setFinderWorld) on or off. Off until
     // HeroStateMeleeIntoCollision, which its records make the picker ask for, is hosted (PENDING row 18).
     virtual void setCollisionFinder(bool) {}
+    // The hero's air combat helper and its AirCombatMotion components (air_combat_host.h); null for a traversal without them (a test reads them).
+    virtual AirCombatHost* airCombat() { return nullptr; }
 };
 
 }  // namespace msm2host

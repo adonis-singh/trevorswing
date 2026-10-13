@@ -180,6 +180,7 @@ msm2::state::FallRequest airDiveFallRequest(const msm2::abilities::AirDiveFall& 
 
 class AirHooks;
 class HostWam;
+class AirCombatHost;
 
 // The weapon side of HeroStateAirFire and its Local: the calls the state makes on the hero's weapon manager
 // ([cache+0xd0] / [cache+0xd8], msm2/weapon_manager.h) and the WAM user. HostWebShooter implements it.
@@ -315,6 +316,8 @@ public:
     virtual const MeleeRequest& meleeRequest() = 0;
     virtual HostWam& wam() = 0;  // the hero's WAM components
     virtual MeleeGuests* meleeGuests() = 0;  // the GTA peds' reactions (HostEnemies): the guests of HeroStateMeleeAir's manager
+    // The hero's air combat helper [cache+0x228] and the AirCombatMotion components (air_combat_host.h); null: none (the offline tests that build no hero).
+    virtual AirCombatHost* airCombat() { return nullptr; }
     // HeroStateMeleeAirLocal's anim transition windows (0x11a0420 on the ground, 0x119fb80 in the air), its vf28 TM
     // +0x68 TransitionIdle(0, 0, 0, 0, -1, null, 1, ...) and TM +0x2a8(0, 4, 0, 0, 0.2): the requests the kick's
     // CheckTransitions makes too (Ported's KickHost), entered after the air driver's exit (Result::MeleeExit).
@@ -554,6 +557,7 @@ public:
     bool overLedge() const { return overLedge_; }
     bool dismount() const { return dismountLock_ != nullptr; }
     bool windup() const { return windup_; }
+    bool driverLive() const { return driverLive_; }  // a Jump-derived driver is entered and not exited (the air combat components' owner)
     // HeroStateMeleeAir with targets (its processor's SyncedAnimManagerGame, melee_manager.h): the synced attack its guests follow (as
     // HostMeleeSynced::enemy), its guest peds, and the move's hit on a ped as the melee manager delivered it (the driver's handler 0x1246980).
     EnemyHero meleeEnemy(const AirFrame& f) const;

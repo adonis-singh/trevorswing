@@ -17,9 +17,14 @@
 //  - the three air moves' clocks are MSM2's (dev/jumptoair-1, the moves from 5929, 5955 and 5983, the hits at 5944, 5970 and 5998, 15 frames in each):
 //    a8703c07 0.267 s 13 frames after its first, 0.304 at 14, the impact's 0.3333 at 15, one frame standing, 0.506 at 25; 31796dbd 0.234, 0.253, 0.2667, two
 //    frames standing, 0.504 at 26; 467e5d2b 0.332, 0.352, 0.3667, one frame standing, 0.505 at 28; a rate of 1 after;
+//  - the air combo's height motion (docs/log/claude-combatfix.md "Round nine"): the hero's air combat helper picks the install's entry for each air hit and
+//    adds an AirCombatMotion to him and to the ped (air_combat_host.h); with the taps the take's hero made (the second move 11 frames after the first hit, the
+//    hits 26 and 28 frames apart) the ped sinks between the hits as the take's bot does: its steps are the component's (dev/aircombat-1's target copy: -2 m/s,
+//    8 m/s^2, the copy removed when the hero's move ends), then it falls on at the last step's speed;
 //  - the entry's arc from the host's jump config (AirTuning::standMotion for 0xf3c0d0(actor, 3)) on the numbers of dev/jumptoair-1's entry
 //    at frame 5901 (the point after 0x1242c70 and the hero's position in, the driver's acceleration, speed and time out), bit for bit.
 #include "air.h"
+#include "air_combat_host.h"
 #include "msm2/state_jump_to_air_target.h"
 #include "pad_run.h"
 
@@ -116,25 +121,50 @@ int main(int argc, char** argv) {
     struct Case {
         const char* what;
         int jumpAt;   // A tapped here (0: never)
-        bool taps;    // X at 150, 185 and 215
+        bool taps;    // X at 150, 185 and 215 (take: at 150, 176 and 208, the buffered presses of dev/jumptoair-1's hero)
         bool oneHit;
+        bool takeTaps = false;
     };
     for (const Case& c : {Case{"the launcher alone", 0, false, false}, Case{"A before the clip's event", 100, false, false},
                           Case{"A after the event", 124, false, false}, Case{"A after the event, X up there", 124, true, false},
-                          Case{"A after the event, X up there, the one-hit rule", 124, true, true}}) {
+                          Case{"A after the event, X up there, the one-hit rule", 124, true, true},
+                          Case{"A after the event, X up there as the take's hero", 124, true, false, true}}) {
         PedWorld w;
         w.ped[7].m = PedAt(0, 1.6f);
         PadScript s;
         s.verbose = verbose, s.frames = 360, s.oneHit = c.oneHit, s.reactSeed = kTakeSeed;
         s.spans = {{60, 54, Pad::X}};
         if (c.jumpAt) s.spans.push_back({c.jumpAt, 4, Pad::A});
-        if (c.taps) s.spans.push_back({150, 4, Pad::X}), s.spans.push_back({185, 4, Pad::X}), s.spans.push_back({215, 4, Pad::X});
+        if (c.taps)
+            s.spans.push_back({150, 4, Pad::X}), s.spans.push_back({c.takeTaps ? 176 : 185, 4, Pad::X}), s.spans.push_back({c.takeTaps ? 208 : 215, 4, Pad::X});
         std::vector<Vec3> ped;
         std::vector<uint32_t> bits;
         s.before = [&](int, PedWorld& pw) {
             const PedWorld::Ped& p = pw.ped.at(7);
             ped.push_back({p.m.r[3].x, p.m.r[3].y, p.m.r[3].z});
             bits.push_back(p.botFlags);
+        };
+        // The air combat components after each frame (air_combat_host.h): the hero's and the ped's handle, step (+0xd8) and curve B (+0x74: acceleration, +0x94 in use,
+        // +0x95 held), the helper's pick (+0x70), count entry (+0x74) and hit count (+0x68).
+        struct AirRow {
+            uint32_t hero = 0, ped = 0;
+            float heroStep = 0, pedStep = 0, pedAccel = 0;
+            uint8_t pedInUse = 0, pedHeld = 0, pedOwnerFree = 0;
+            int32_t pick = 0, countEntry = 0, hits = 0;
+        };
+        std::vector<AirRow> acRows;
+        s.hero = [&](int, Traversal& t) {
+            AirRow r;
+            if (AirCombatHost* ac = t.airCombat()) {
+                const uint8_t* h = ac->helperImage();
+                std::memcpy(&r.pick, h + 0x70, 4), std::memcpy(&r.countEntry, h + 0x74, 4), std::memcpy(&r.hits, h + 0x68, 4);
+                r.hero = ac->heroHandle();
+                if (const uint8_t* hc = ac->image(r.hero)) std::memcpy(&r.heroStep, hc + 0xd8, 4);
+                r.ped = ac->componentOf(7);
+                if (const uint8_t* pc = ac->image(r.ped))
+                    std::memcpy(&r.pedStep, pc + 0xd8, 4), std::memcpy(&r.pedAccel, pc + 0x74, 4), r.pedInUse = pc[0x94], r.pedHeld = pc[0x95], r.pedOwnerFree = pc[0xe4];
+            }
+            acRows.push_back(r);
         };
         std::vector<int> comm;  // the bot's communicator state after each frame (-1: none)
         s.bots = [&](int, const HostEnemies& e) { comm.push_back(e.knockUpCommState(7)); };
@@ -277,7 +307,8 @@ int main(int argc, char** argv) {
                         r.hitFrames.at(7)[size_t(k + 1)] - f0, at(13).clipTime, at(14).clipTime, at(15).clipTime, at(c2.endAt).clipTime, c2.endAt);
             clocks = ok;
         }
-        Check(clocks, name + ": each air move's clip runs on MSM2's clock (the impact 15 frames after the move's first; the sections' ends within 0.004 s of the take's)");
+        // (With the take's taps the next move comes 11 frames after a hit, before the clips' ends this checks.)
+        if (!c.takeTaps) Check(clocks, name + ": each air move's clip runs on MSM2's clock (the impact 15 frames after the move's first; the sections' ends within 0.004 s of the take's)");
         if (r.hits(7) == 4) {
             const std::vector<int>& hf = r.hitFrames.at(7);
             std::printf("        the air hits in frames %d, %d, %d (the take's rows 65, 91, 119); the ped then at %.3f, %.3f, %.3f m (the take's bot at 2.714, 2.243, 2.743 m)\n",
@@ -299,6 +330,77 @@ int main(int argc, char** argv) {
                         fwd, back, apart0, apart1, ped[size_t(hf[2])].z - r.frame[size_t(hf[2])].pos.z);
             Check(back < 0.15f && fwd < 0.35f, name + ": after the first air hit the hero stays (under 0.15 m back; 0.5 m before the ped was held up)");
             Check(apart1 > 0.8f && apart1 < 1.25f, name + ": and the ped drifts to about 1 m ahead of him, as the take's bot");
+            if (c.takeTaps) {
+                // The air combo's height motion. The take: dev/jumptoair-1 rows 65 / 91 / 119 are the hits (26 and 28 rows apart); dev/aircombat-1 5927 .. 5939 is
+                // the component's life (the hit, the first update paused, the copy's steps -0.0333 .. -0.0125 at 0.0165 s, gone 11 frames after the hit with the hero's
+                // move). On the 1/60 s frames the curve (-2 m/s, 8 m/s^2: HeightEaseOut -0.25 m in 0.25 s of entry #1) steps -0.03222, -0.03, -0.02778, ... -0.00222 m.
+                const int h1 = hf[1], h2 = hf[2], h3 = hf[3];
+                std::printf("        the air hits in frames %d, %d, %d: %d and %d frames apart (the take: 26, 28)\n", h1, h2, h3, h2 - h1, h3 - h2);
+                Check(h2 - h1 >= 25 && h2 - h1 <= 27 && h3 - h2 >= 27 && h3 - h2 <= 30, name + ": the taps make the take's air combo: the hits 26 and 28 frames apart (within 1 frame)");
+                std::printf("        the helper's pick at the hits: entry %d / %d / %d, count entry %d / %d / %d, hit count after %d / %d / %d\n", acRows[size_t(h1)].pick, acRows[size_t(h2)].pick,
+                            acRows[size_t(h3)].pick, acRows[size_t(h1)].countEntry, acRows[size_t(h2)].countEntry, acRows[size_t(h3)].countEntry, acRows[size_t(h1)].hits, acRows[size_t(h2)].hits,
+                            acRows[size_t(h3)].hits);
+                Check(acRows[size_t(h1)].pick == 1 && acRows[size_t(h2)].pick == 1 && acRows[size_t(h3)].pick == 1 && acRows[size_t(h1)].countEntry == 0 && acRows[size_t(h3)].countEntry == 0,
+                      name + ": the install's entry 1 (\"Drop on each basic air attack\": kAirCombo) is the pick for each air move, the count entry 0 (up to 4 hits)");
+                Check(acRows[size_t(h1)].hits == 1 && acRows[size_t(h2)].hits == 2 && acRows[size_t(h3)].hits == 3, name + ": the hit count is 1, 2, 3 (MoveCount 1 each)");
+                // The ped's copy: from the frame after a hit until the hero's move ends (the first move's: 11 frames in the take).
+                int first = h1 + 1;
+                while (first < int(acRows.size()) && !acRows[size_t(first)].ped) ++first;
+                int last = first;
+                while (last + 1 < int(acRows.size()) && acRows[size_t(last + 1)].ped == acRows[size_t(first)].ped) ++last;
+                std::printf("        the ped's component: frames %d .. %d (%d frames after the hit; the take's 11), curve B in use %d held %d, acceleration %.3f, owner not checked %d\n", first, last,
+                            last - h1, acRows[size_t(first)].pedInUse, acRows[size_t(first)].pedHeld, acRows[size_t(first)].pedAccel, acRows[size_t(first)].pedOwnerFree);
+                Check(first == h1 + 1 && last - h1 >= 10 && last - h1 <= 13 && acRows[size_t(first)].pedInUse == 1 && acRows[size_t(first)].pedHeld == 0 &&
+                          std::fabs(acRows[size_t(first)].pedAccel - 8.0f) < 1e-4f && acRows[size_t(first)].pedOwnerFree == 1,
+                      name + ": the ped has the hero's component from the frame after the hit until his move ends (about 11 frames), curve B in use (8 m/s^2), owner not checked");
+                // The hero's own component steps the same curve from his first unpaused update (the take's two components step alike, frame for frame; the host's hero
+                // pause runs a frame longer than the ped's).
+                int heroFrom = first;
+                while (heroFrom <= last && acRows[size_t(heroFrom)].heroStep == 0.0f) ++heroFrom;
+                bool same = heroFrom + 6 <= last;
+                for (int n = 0; same && n < 6; ++n) {
+                    const float v0 = -2.0f + 8.0f / 60.0f * float(n), v1 = v0 + 8.0f / 60.0f;
+                    same = std::fabs(acRows[size_t(heroFrom + n)].heroStep - (v0 + v1) * 0.5f / 60.0f) < 1e-5f;
+                }
+                Check(same, name + ": the hero's component steps the same curve from his first unpaused update (-0.03222, -0.03, ... m)");
+                // The ped's steps are the component's: some offset j (the frames before its state takes them: the join, the hit pause) from which 8 frames of its
+                // height change equal the curve's steps.
+                std::vector<float> dy;
+                for (int i = h1; i < h2; ++i) dy.push_back(ped[size_t(i + 1)].y - ped[size_t(i)].y);
+                if (verbose) {
+                    std::printf("          ped dy after the first hit:");
+                    for (const float d : dy) std::printf(" %.5f", d);
+                    std::printf("\n");
+                }
+                int offset = -1;
+                float worstStep = 1e9f;
+                for (int j = 0; j < 12 && offset < 0; ++j)
+                    for (int start = 0; start + 6 <= int(dy.size()) && offset < 0; ++start) {
+                        float worst = 0.0f;
+                        for (int n = 0; n < 6; ++n) {
+                            const float v0 = -2.0f + 8.0f / 60.0f * float(j + n), v1 = v0 + 8.0f / 60.0f;
+                            worst = std::max(worst, std::fabs(dy[size_t(start + n)] - (v0 + v1) * 0.5f / 60.0f));
+                        }
+                        if (worst < 5e-4f) offset = j, worstStep = worst;
+                    }
+                std::printf("        the ped's height change after the first hit matches the curve's steps (6 frames within 0.5 mm) from curve step %d on (largest difference %.5f m; the take's "
+                            "bot consumes from step 2 in aircombat-1)\n", offset, worstStep);
+                Check(offset >= 0 && offset <= 5, name + ": the ped's height change after the first hit is the curve's steps (-0.0322, -0.03, -0.0278 ... m)");
+                // The window between the hits: the ped sinks as the take's bot (rows 65 .. 91: 2.714 -> 2.243 m, -0.471 m; today's host: -0.03 m).
+                const float sink = ped[size_t(h2)].y - ped[size_t(h1)].y, takeSink = kTakeBot[91] - kTakeBot[65];
+                std::printf("        the ped between the first and second hit: %.3f -> %.3f m (%.3f m; the take's bot %.3f -> %.3f m, %.3f m)\n", ped[size_t(h1)].y, ped[size_t(h2)].y, sink,
+                            kTakeBot[65], kTakeBot[91], takeSink);
+                Check(sink < takeSink * 0.65f && sink > takeSink * 1.25f, name + ": it sinks between the first and second hit (the take's 0.47 m: within 0.15 m)");
+                // After the component is gone (the hero's move ended) the ped falls on at the last step's speed (BotStateKnockUp's vy), dy constant to a few mm.
+                float fall = 0.0f, worstFall = 0.0f;
+                for (int i = last + 3; i < last + 11 && i + 1 <= h2; ++i) {
+                    const float d = ped[size_t(i + 1)].y - ped[size_t(i)].y;
+                    if (i == last + 3) fall = d;
+                    worstFall = std::max(worstFall, std::fabs(d - fall));
+                }
+                std::printf("        after the component: %.4f m a frame (%.2f m/s) for 8 frames, largest change %.5f m (the take: constant: dev/aircombat-1 vy -0.74 m/s)\n", fall, fall * 60.0f, worstFall);
+                Check(fall < -0.008f && fall > -0.02f && worstFall < 5e-4f, name + ": and then falls on at that speed (0.6 .. 1.2 m/s, constant)");
+            }
         }
     }
     std::printf("%s\n", g_fails ? "FAIL" : "PASS");

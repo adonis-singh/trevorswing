@@ -15,6 +15,7 @@
 #include "aim.h"
 #include "aimmanager.h"
 #include "air.h"
+#include "air_combat_host.h"
 #include "answers.h"
 #include "attitude.h"
 #include "camera_shake.h"
@@ -373,6 +374,7 @@ public:
         wamHero_.o = this;
         wam_ = std::make_unique<HostWam>(tuningDir + "wam_peter.twam", tuningDir + "hero_meleeconfig.bin", wamHero_,
                                           dynamic_cast<FinisherAnim&>(anim).finisherInstall());
+        airCombat_ = std::make_unique<AirCombatHost>(dynamic_cast<FinisherAnim&>(anim).installArchives(), *wam_);
         ranged_ = std::make_unique<HostRangedTarget>(dynamic_cast<FinisherAnim&>(anim).installArchives());
         wam_->setRanged(ranged_.get());
         feel_ = std::make_unique<FinisherFeel>();
@@ -461,7 +463,10 @@ public:
 
     const char* name() const override { return "msm2swing+msm2air"; }
     WebRopes& webs() override { return webs_; }
-    void setGuests(MeleeGuests* guests) override { guests_ = guests; }
+    void setGuests(MeleeGuests* guests) override {
+        guests_ = guests;
+        if (guests_) guests_->setAirCombat(airCombat_.get());
+    }
     void setCollisionFinder(bool on) override { collisionFinder_ = on; }
     WebRopes* handedBack(float dt, const Vec3& pos, const Vec3& move) override {
         if (!kickWeb_.dying() && !meleeWeb_.dying() && !yankWeb_.dying() && !webs_.releasing()) return nullptr;
@@ -767,6 +772,7 @@ public:
         webWhip_.reset();
         whipNext_ = false;
         wam_->reset(now_);
+        airCombat_->reset();
         ranged_->reset();
         // CombatTracker vf0 0xa585a0 with the prius defaults: state 0 until its first update.
         combat_ = {};
@@ -969,6 +975,8 @@ public:
             wam_->setFinderWorld(collisionFinder_ ? &world : nullptr);
             wam_->frame(inputNow_, now_, dt_, std::move(peds));
             wam_->update();
+            // The AirCombatMotion system batch 0xfaa310 (the hero's component), before the states read its step.
+            airCombat_->frame(dt_, air_.driverLive(), wam_->heroHitPaused(), trkF(0x154), mover_);
             tmInput();
             rangedFrame(listed);
             attitude_.phaseA(dt_, attitudeInputs());
@@ -2175,6 +2183,7 @@ private:
 
     // AirHooks
     MeleeGuests* meleeGuests() override { return guests_; }
+    AirCombatHost* airCombat() override { return airCombat_.get(); }
     bool hunterPoint() override { return hunter_.attachPoint(actorPos(), &point_); }
     bool grounded() override { return air_.vy() <= 0 && groundAbove_ < 0.3f; }
     float groundHeight() override { return groundAbove_; }
@@ -7856,6 +7865,7 @@ private:
     float realStepDt_ = 1.0f / 60.0f;     // and the real frame time under it (dt over the time scale it carries)
     std::optional<std::chrono::steady_clock::time_point> animCamLast_;  // the anim camera's wall clock
     std::unique_ptr<HostWam> wam_;  // the hero's WAM components (picker, user, target picker, melee manager)
+    std::unique_ptr<AirCombatHost> airCombat_;  // the hero's air combat helper [cache+0x228] and the AirCombatMotion components (air_combat_host.h)
     std::unique_ptr<HostRangedTarget> ranged_;  // the hero's ranged target (HeroRangedTargetProcessor, the aim manager's pick)
     MeleeRequest meleeReq_;         // HTM +0x168's last request (HeroStateMeleeAir or the swing kick)
     bool kickStart_ = false;
