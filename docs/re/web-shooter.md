@@ -920,3 +920,100 @@ HeroWeaponStateFiring component 0xb2639b0 or its component 0xb224210 has bit 4 o
 f is 0.2 on all 21,870 calls of dev/webshot-5. 0xc27a008 is 0 in the image; IDA has twelve reads and no write; it lies in a block 0xc27a000 that the debug record
 at 0xa890128 names "Weapon" (0xc27a004 is the charge test's switch). The install's triggers are kSingleShotTap = 8 of enum 0x402910d0, the value of
 WeaponTriggerDataGame.TriggerType (+0xc of the mode definition, what vf62 returns): the base try-fire's kind 8 asks for the shot on byte 3.
+
+## Round seventeen of claude-rangedtarget (2026-10-13): from the RB button to HeroWeaponStateFiring
+
+### What dev/webtap-1 shows (hooks weapon_input 0x1859a30, websh_input 0x1886a60, weapon_fire 0x1886dd0, weapon_canfire, weapon_chargetest; 60 fps)
+- **WeaponSettings.TapMaxHoldTime is 0.25** on every read of the take (every weapon's). The block 0xc27a000 is the DDL class WeaponSettings (descriptor 0xa88ffe0, hash 0x9f14920e, 0x10 bytes):
+  +0 OneHitKill, +4 InfiniteAmmo (the charge test's switch 0xc27a004), +8 TapMaxHoldTime ("For trigger type kSingleShotTap, the maximum depress time before release
+  to count as a tap"), +0xc DrawDebugImguiWindow. Its SetDefaults 0x3b20170 writes 0.3, the take's block holds {0, 0, 0.25, 0}; no code writes the block by address,
+  no config of the install has the type and the level asset does not name the member (hash 0x956d7fe6): where the 0.25 comes from is NOT found.
+- **The rule for an RB press**: the web shooter's triggers are asked for the shot on the first frame RB is up again (the pad's release frame or the next), and the tap
+  byte answers when the hold was at most 0.25 s. RB down 3 or 4 frames (the harness's tap): fires. Held 0.15 s (9 frames, 5082 .. 5090): fires (read 5091, fire 5093).
+  Held 0.25 s (15 frames, 5425 .. 5439): byte 2 only (a tap of any hold) on 13 frames, no byte 3, no fire. Held 0.5 s: nothing. While RB is down the weapon is
+  not read at all (87 pad frames, 0 reads): the manager's gadget bit (below) sends the poll to the four gadget weapons, which are read instead (2 triggers each,
+  kind 1, the buttons 0x2fd40183 / 0xc54b889b / 0x36800c53 / 0xd76a5ad6).
+- **The four bytes** (19,079 reads of the weapon, f = 0.2 on every one): 00 00 00 00 on 18,994; 01 00 01 01 (pressed, tapped, tapped within the hold) on 29: from the
+  first read after the release until the Firing state's entry consumes the press (one frame for a tap inside the fire state, two when the hero's state must start, eleven
+  on each take's first tap: 3375 .. 3385); 01 00 00 00 on 4 (the release frame of a tap inside the fire state: pressed since it went down); 00 00 01 00 on 52 (the
+  0.25 s hold). Can-fire answers 1 on all 19,079 calls.
+- **The trigger definitions** (the six `mode` dumps, equal to the install's TriggerList with the class defaults, 19,079 of 19,079): Button 0 / 0 / 0 / 0 / 10 / 10
+  (kInputFire; kNone for the perfect dodge shots), TriggerType 8 x 4 (kSingleShotTap), 1 x 2 (kSingleShot), ResponseType 1 (kFire), TriggerFlags 0, EmitterIndex
+  0 / 1 alternating, AmmoIndex 0, ShotIndex 0 / 0 / 1 / 1 / 2 / 2, AccuracyIndex 16, UserStateIndex 16, FireSoundRange 10, RoundsPerSecond 15. The definitions lie
+  0xc0 apart (0x30-byte list entries in front of each).
+- **At a fire** (ten fires): +0x6d8 (the burst counter) 0 before and after, +0x6dc 1, +0x6e0 3 (the perk's burst), +0x6d0 an f64, the game time of the fire
+  (57.454, 57.603, 57.886, 68.214 ..); the fired trigger's slot state is 3 during the call and 1 again at the next frame's poll; r8 = r9 = the emitter (0, 1, 0, 1 ..:
+  the hands take turns in the take). When the left hand's turn comes, trigger 0 (right) is read first, answers, and trigger 1 is read and taken (reads [0, 1]); on the
+  right hand's turn only trigger 0 is read.
+- Frames (webtap-1 has no Firing hooks; dev/webshot-5 has): press P, RB up P+3 or P+4, the tap read on that frame or the next; inside the fire state Firing is
+  re-entered on the read's frame and the shot leaves 2 frames later (4084 -> 4088 -> 4090, 4102 -> 4106 -> 4108); from idle the hero's state and Firing start on the
+  frame after the read and the shot leaves 3 later (4066 -> 4070 read -> 4071 -> 4074). On each take's first tap the hero's state starts only 10 frames after the
+  first read (3404 .. 3414; webtap-1 3375 .. 3385), the trigger answering every frame until then: which of the hero's states did not ask for the weapon transition
+  there is not looked at. A shot is created on its fire's frame and first moved the frame after (homing_update from 4109 for the fire of 4108); it hits on its eighth
+  update (4116) and the Webbed effect starts the frame after (4117): 15 frames from the third press at 7.65 m.
+
+### The weapon states' poll, HeroWeaponStateDriverLocal 0x146dd50(driver) (ported: port/state/weapon_poll.cpp `WeaponPoll`, msm2/weapon_poll.h)
+The driver (the Local of HeroWeaponStateIdleReady and of HeroWeaponStateFiring): +0x10 the hero, +0x110 the cache, +0x120 the manager, +0x128 the weapon's handle of
+the state, +0x130 the trigger index, +0x134 the fire result, +0x138 the weapon's handle (-1), +0x140 / +0x144 the Firing request's trigger and its kind. The poll
+builds a table of eleven 0x18-byte button entries on its stack ({the device [[cache + 0x70] + 0x48] + 8, 0, 0, the action}), the actions the u32s at .data
+0x99e9f38: 0x9d43c80f (kUseGadget), 0x29fa2b69, 0xce5cf705, 0x5a1ef6a4, 0xa2558c45, 0, 0x04453c00, 0x73420c96, 0xa120fda2, 0x07674961, 0 (a trigger's Button
+indexes it: kInputFire is kUseGadget, kNone is 0). In order: the words cleared; a request handed in (manager +0x928 with +0x92c == 1 and its weapon, 0x115dd90 /
+0x115dc50 / 0x115d990) taken; **while the manager's +0x934 has bit 4** and 0x1451dc0(hero) does not forbid it: the weapons of the manager's slots 6 .. 9, each with its
+gadget button written into the table's first entry, until one answers (then 0x115e0a0); **else** slot 3's weapon and, when that did not answer and 0x1451e00(hero)
+does not forbid it, slot 0's. 0x115bac0(manager, slot) is the slot's weapon (0x3746d10; with bit 4 of manager +0x8f1: slot 0 is manager +0x8d0 and the others none).
+The two hero tests are volume queries (0x1454640: a byte of the volumes the hero stands in, +0x23 / +0x24). With an answer: the manager's stored request cleared
+(0x115d980), and the answer dropped when a Firing state with a pending shot exists (0x115dfb0) and the result is 1; without one: the manager's stored request comes
+back when it is usable (0x115dd50 / 0x115db00). Last: an answer the manager may not fire (its vf33 0x115ab10) is dropped, with the stored request, unless the trigger
+has kPassiveFire (TriggerFlags bit 1) and the manager's +0x744 has none of 0x300.
+- **0x146daf0(driver, weapon, table, action)**: the weapon's words for the shot (+0xac and +0x111 0; +0x68 |= 0x80 | 0x20000 | 0x2000 | 0x4000 | 0x40000; +0xec the
+  hero's velocity, (mover +0x2d4 - mover +0x3c4) / mover +0x44c, 0 for a dt not above 0; +0xf8 = mover +0x304 over the dt; +0x114 = mover +0x2f8 (12 bytes); +0x130
+  the handle of 0x35135e0(mover) with flag 0x200000, or 0 without), then the weapon's vf21(table, 0.2, &driver +0x130); an answer stores the weapon's +0x5bc as the
+  handle and, for the results 1 and 9, calls its vf130 (+0x410)(0, 0, 0, 0).
+- **The gadget bit, 0x115e770(manager)**: +0x934 bits 4 and 5 cleared; nothing more unless the byte 0x99e7bf4 is set (1 in the image) and one of the slots 6 .. 9 has
+  a weapon (0x3747310). Then bit 4 = (the action 0x7c2bc4e7 (the u32 0x99e7ce0) is down, or held for the hero config's +0x44, or the toggle bit 6, or a gadget
+  button was pressed) and the manager may fire and 0x115b0a0. Read, NOT ported: a hero without gadget weapons never has the bit, and the web shooter is then asked
+  on every frame.
+
+### The trigger loop, WeaponGame vf21 0x1858060(w, table, f, out) (ported: `WeaponGameTryFireAll`)
+The hand: 2, or with a user (0x3737cb0) and its HeroWeaponManager (0xb2240a0) 0x115bae0(manager, vf131(w, buffer, 0, &the user's position)). Nothing is asked while
+a trigger of a kind other than 4, 11 and 12 is in slot state 3, or (config +0x140) in a state above 2. Then every trigger in order through vf22 with a zeroed
+answer: the first that answers and whose definition (list entry +0x18, of class 0x18b5f6c5 at entry +0x20) has HandType (+0x60) equal to the hand is the result and
+ends the loop; an answer of another hand is kept while out[1] is 0. After a loop without a hand match: a kind 12 definition with the result 1 asks vf106 (+0x350)(w,
+[w + 0x624] == 2, index, 0) for the charged trigger's index and, when the byte is 2, posts the message 0xbfa51f62.
+0x115bae0 (read, NOT ported): with an aim target (manager +0x8d8's +0x128 object), the hand on the side of the target unless both arms reach; else by the angle
+between the hero's forward and the aim direction against the hero config's +0xc4 / +0xc8 and, within its +0xc0 seconds of the last fire (manager +0x890), the
+other hand than the last (manager +0x88c).
+
+### The slot state, 0x3738420(w, index, state) and the timed state 0x3676910 (ported: `WeaponSetSlotState`, `TimedStateSet`)
+A slot (0x38 bytes from w +0x188): +0 the state, +1 the state before the last change, +2 flags (bit 0 set by every set; bit 1: the clock 0x34588b0; bit 2: the input
+time 0xc10e6f8; bit 3: the object of the handle at +8 through 0x28a5340; else the game time 0xc10e6e0), +4 the f32 time of the set, +0x28 the u32 0xc10e6f4.
+The fire mode accessor 0x3984880(config, index) is the list's data (0x3098730(config + 0xd0)) + 0x30 * index; the count is config +0xd8.
+
+### The Firing request, 0x146e350(driver) (ported: `WeaponFiringRequest`), and the manager's side
+HeroWeaponStateIdleReadyLocal's CheckTransitions 0x1472050 is 0x146e350 || 0x146e150 (the latter asks for HeroWeaponStateIdleReady again on a weapon change; read,
+not ported). 0x146e350 by the result: 8: the weapon's vf78 when the manager may fire, words cleared; 2: its vf26 (cancel), words cleared; 1 and 9: without the weapon
+the words are cleared; a kPassiveFire trigger (and manager +0x744 without 0x300) fires through vf24 with no state; nothing when the manager may not fire; **when
+0x115df30(manager) or a Firing state with a pending shot (0x115dfb0): 0x115e100 stores the words in the manager** (+0x910 the trigger, +0x914 the result, +0x918
+the handle; +0x920 the time unless a usable request with its weapon was there), which is what the hero's weapon transition HTM +0x688 reads; **else the manager's
+vf58 (+0x1d0) is asked for HeroWeaponStateFiring** (0xb2639b0) with a request of 0x146f0a0's base: +0x23 u16 the handle, +0x25 the manager's +0x874, +0x26 the
+result, +0x2a the trigger index (before it, a trigger whose UserStateIndex is under the config's +0xc8 announces that state through 0x113a320).
+0x115df30: the manager's mode (0x115c140) 3: true; 1: false; 2: true unless the hero's weapon transition ran after the mode's change and this frame (TM +0xb70,
+which HTM +0x688 writes, above manager +0x880 and not under the frame counter). So in the fire states (mode 1) a tap re-enters Firing on its frame, and from idle
+(mode 3) the hero's state comes first.
+HeroWeaponStateFiringLocal's OnEnter 0x14713b0 (read; its two effects hosted): driver +0x140 = the request's trigger; **0x115d980: the manager's stored request
+cleared**; for a trigger of a kind other than 4, 11 and 12 with Button 0, 1, 4, 8 or 9: **the button's press consumed** (0x146da50: HeroButtonCache_Consume of the
+table's action with window 0; a gadget slot's own button too), which is why a tap answers the poll for one Firing entry.
+HeroWeaponStateFiringLocal's CheckTransitions 0x1471710 (read, NOT ported): with the result 1 (or 2) it is 0x146e350 again (+0x149 set on a re-entry); for the
+charge-up kinds the weapon's vf25 / vf26 by the phase; it asks for HeroWeaponStateIdleReady when the weapon is gone, when the state's phase (+0x108 of the
+processor, a timed state) is 4, or through 0x146e150 when the trigger's slot is back in state 1.
+
+### HeroWeaponStateFiring's timers, 0x146f900(state, definition, result) (read in part, NOT ported)
+OnEnter 0x146ec80: +0x120 the trigger (request +0x2a), +0x18c the stance 0x115bf00(manager) (3 in the takes), +0x170 the interval 1 / vf48(w, 0) (the rounds per
+second), +0x124 the trigger's kind, +0x190 its HandType, manager +0x874 = request +0x25, then 0x146f900. There: +0x138 the fire animation (the definition's
+FireAnimName hash, +0x44; empty in the install, so by the stance: 3: 0x7da387ea, or 0x10dfef3d for the left hand; other stances other names), +0x13c the additive
+one (+0x94); +0x160 the base delay and the playback rate from the time of the event 0xf1e15095 in that animation (0x32570a0(actor, animation, event)) against
+the weapon's +0x6bc or the hero config's +0xd0; for the stances 3 and 4: +0x164 = base + config +0x88 (-1 when that is negative), +0x168 = that + config +0x8c,
+**+0x17c = base + config +0xe0** (the firing-over time: 0.1333 in the takes), +0x16c = base + config +0x84, +0x180 = config +0x80 (0.3 in the takes); then the
+state's phase +0x108 by the kind (1, 2, 7 .. 10: phase 3 with its flag bit 0 cleared). The config is 0x107db70 of the hero's component 0xb1f26d0's +0x80 (its class
+and the install's file are not looked up). What makes the shot leave 2 or 3 frames after the entry and the state end 39 frames after it is in the batches
+0x14702a0 / 0x1470990, not read.
