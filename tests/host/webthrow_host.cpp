@@ -161,7 +161,31 @@ struct FloorWorld final : World {
     void gather(Vec3, float, std::vector<Volume>& out) override { out.clear(); }
     float wallZ = 0.0f;  // a wall across the floor at this z (0: none): a ray that crosses it hits it
     float ledgeZ = 0.0f, ledgeY = 0.0f;  // beyond this z (0: nowhere) the floor a ray or a sweep finds is at ledgeY
+    bool solidVehicle = false;  // the vehicle has a body a ray hits (GTA's does: a web line's end ray meets it and reports the entity)
     bool ray(Vec3 a, Vec3 b, RayHit& hit) override {
+        if (solidVehicle && hasVehicle) {  // a box about its origin, 1.8 x 1.4 x 4.6 m
+            const float o[3] = {a.x, a.y, a.z}, d[3] = {b.x - a.x, b.y - a.y, b.z - a.z}, c[3] = {vehicle.pos.x, vehicle.pos.y, vehicle.pos.z}, h[3] = {0.9f, 0.7f, 2.3f};
+            float t0 = 0.0f, t1 = 1.0f;
+            bool miss = false;
+            for (int i = 0; i < 3 && !miss; ++i) {
+                if (std::fabs(d[i]) < 1e-9f) {
+                    miss = std::fabs(o[i] - c[i]) > h[i];
+                    continue;
+                }
+                float ta = (c[i] - h[i] - o[i]) / d[i], tb = (c[i] + h[i] - o[i]) / d[i];
+                if (ta > tb) std::swap(ta, tb);
+                t0 = std::max(t0, ta), t1 = std::min(t1, tb);
+                miss = t0 > t1;
+            }
+            if (!miss) {
+                hit = {};
+                hit.pos = {a.x + d[0] * t0, a.y + d[1] * t0, a.z + d[2] * t0};
+                hit.normal = {0, 0, -1};
+                hit.dist = t0 * std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                hit.entity = kVehicle, hit.vehicle = true;
+                return true;
+            }
+        }
         if (wallZ != 0.0f && (a.z < wallZ) != (b.z < wallZ)) {
             const float t = (wallZ - a.z) / (b.z - a.z);
             hit = {};
@@ -1087,6 +1111,18 @@ int main(int argc, char** argv) {
         Check(r.ropesAtOnce <= 2 && r.ropesOnHand <= 1, "Y, vehicle: one line per hand, two in all, held and let go together (" + std::to_string(r.ropesAtOnce) + ", " + std::to_string(r.ropesOnHand) + ")");
         Check(r.ropeWorst < 0.3f, "Y, vehicle: every line, let go ones too, ends on the vehicle through the throw and after it, however far it flies");
         Check(!r.states.empty() && r.states.back().first == "idle", "Y, vehicle: back in the ground idle");
+    }
+    {  // 3b. The same with a vehicle whose body the lines' end rays hit, as GTA's is: MSM2's rope takes the hit's entity and keeps its end in that
+       // entity's frame; a hit without one pinned the line to the world where its tip met the car (live f05-20261013-120601: 10.6 m from the car on
+       // the web, 74 m after the throw; the user: "the webs must go with the car").
+        FloorWorld w;
+        w.hasVehicle = true;
+        w.solidVehicle = true;
+        const Result r = Run(argv, w, {300, -1, 620});
+        std::printf("        a vehicle with a body: farthest a line ended from its origin %.2f m; it flew to z %.1f\n", r.ropeWorst, w.vehicle.pos.z);
+        Check(!r.threw, "Y, a vehicle with a body: no exception");
+        Check(w.carryTakes == 1 && w.carryThrows == 1 && w.vehicle.pos.z > 100.0f, "Y, a vehicle with a body: taken once, thrown once, far");
+        Check(r.ropeWorst < 2.7f, "Y, a vehicle with a body: every line ends on the body (within the box's 2.6 m of its origin) through the swing, the throw and after it");
     }
     {  // 6. The lines when GTA no longer lists the thrown ped (it died; HostWam loses the actor) while its ragdoll flies on: they still end on it, not where it was.
         FloorWorld w;
