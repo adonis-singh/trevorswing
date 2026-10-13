@@ -1449,6 +1449,11 @@ private:
         // vf10 0x119f2a0 registers none either (AirTrick2 0x12c3b60 and MeleeAir run the Jump's 0x12e7c20).
         if (h.jumpState && !grounded_ && !air_.diving())
             air_.cameraCallback(dt, xyz(moved.r[3]), mover_, camTarget_);
+        // [ours] HeroStateJumpToAirTarget's OnEnter hands the camera its target (0x103b120 / 0x103b1a0 on [cache+0x110]: the launched enemy; not
+        // ported, the host's env answers nothing), and with no target fed the camera stood still for the whole jump: the hero left the picture
+        // (the user, 2026-10-13: "trevor just goes full out of view"; aircombo10: the camera's height unchanged for 27 frames while he rose
+        // 2.9 m, 30 degrees above a lens of 41). Until that is ported the jump feeds the camera as a Jump does (the callback 0x12e7c20).
+        if (move_ == Move::JumpToAirTarget) air_.cameraCallback(dt, xyz(moved.r[3]), mover_, camTarget_);
         // The web-zip driver OnEnter 0x1394260 (zip and AutoLaunchSling) registers 0x1396a10 -> vf20 0x1395320:
         // with +0x314 (the entry effects set camera mode 3), 0x1061090(cm, 0, actor position, 0).
         if (move_ == Move::Zip && zip_.driver().f314) camTarget_.at(xyz(moved.r[3]), 0);
