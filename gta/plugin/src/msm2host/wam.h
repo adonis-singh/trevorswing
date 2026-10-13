@@ -139,6 +139,8 @@ public:
     void clearBuffered();
     uint32_t pedHandle(int ped) const;              // a listed ped's handle, 0 for one the WAM does not hold
     const WorldPed* pedInfo(uint64_t actor) const;  // a ped actor's WorldPed, null for the hero
+    // 0x347fab0 on the enemies' halo (HeroEnemyHalo A, as the target picker's Halo(0)): a living ped with a clear line from the hero within radius.
+    bool enemyHaloAny(float radius) const;
     const uint8_t* meleeConfig() const { return meleeCfg_.data(); }  // the HeroMeleeConfig image (0x10b7370)
     // 0xfbe2c0: the move of a handle, null for a stale or 0 handle.
     msm2::wam::WamMove* move(uint32_t handle);

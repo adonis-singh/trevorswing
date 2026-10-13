@@ -10,7 +10,7 @@ namespace msm2host::pedrig {
 struct PadSpan {
     int from, frames;
     uint32_t buttons;
-    float lx = 0, ly = 0, lt = 0;
+    float lx = 0, ly = 0, lt = 0, rt = 0;
 };
 
 struct PadScript {
@@ -18,6 +18,7 @@ struct PadScript {
     int frames = 360;
     bool oneHit = true;
     bool verbose = false;
+    float height = 0;  // the hero starts this far above the floor, falling (0: standing on it)
     // Called before each frame's step (the test moves peds, changes the world).
     std::function<void(int frame, PedWorld&)> before;
 };
@@ -59,8 +60,8 @@ inline PadRun RunPad(const char* const* argv, PedWorld& world, const PadScript& 
     auto traversal = makePorted(argv[1], anim);
     traversal->setGuests(&enemies);
     g_oneHit = sc.oneHit;
-    Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
-    seed.ground = true;
+    Seed seed{{0, kPedOrigin + sc.height, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
+    seed.ground = sc.height == 0;
     traversal->enter(seed, world);
     Observed observed{seed.pos, seed.vel};
     std::string last;
@@ -75,6 +76,7 @@ inline PadRun RunPad(const char* const* argv, PedWorld& world, const PadScript& 
                 pad.buttons |= s.buttons;
                 if (s.lx != 0 || s.ly != 0) pad.lx = s.lx, pad.ly = s.ly;
                 if (s.lt != 0) pad.lt = s.lt;
+                if (s.rt != 0) pad.rt = s.rt;
             }
         Output out{};
         try {
