@@ -135,9 +135,9 @@ ClipPlay BotGraph::shown() const {
 
 // A hit bot: the react graph (msm2/bot_react.h) picks its reactions; the synced reaction follows the hero's synced
 // attack (the move's guest class on the guest anchor), its follow-up (the graph's full body pick) starts at the hero
-// clip's release. STAND-IN (enemy.h): the follow-up states are host motions with their node's values, not MSM2's
-// BotState* code (KnockUp 0x8497e0 / 0x849a60, BotStateHitReactGame are not ported yet); a fly back and a knock up's
-// fall are GTA's ragdoll (Phase).
+// clip's release. A knock up is MSM2's BotStateKnockUp (msm2/bot_react.h, ported: Bot::KnockUp). STAND-IN (enemy.h): the
+// other follow-up states are host motions with their node's values, not MSM2's BotState* code (BotStateHitReactGame's
+// is not hosted yet); a fly back and the fall after a knock up are GTA's ragdoll (Phase).
 struct HostEnemies::Bot {
     // The exchange boundary (the user's design): MSM2 drives the ped inside a combat exchange (synced reactions,
     // staggers, launches, air juggles); GTA's physics (euphoria ragdoll) takes it at the end of one: Ragdoll on a
@@ -162,12 +162,16 @@ struct HostEnemies::Bot {
     const msm2::wam::GraphNode* synced = nullptr;  // the synced reaction's node
     // The current reaction's name (the react context's +0x2cc: its node's Name crc, 0x4cb4a0), 0 when not reacting.
     uint32_t reactName = 0;
-    // KnockUp: BotReactKnockUpNodeDef's PeakHeight / TimeToPeak (the rise), DescendHeight / TimeToDescend (the slow
-    // descent after it), TravelDistance (away from the hero over both), Drag.
-    float peak = 0.0f, tPeak = 0.0f, descend = 0.0f, tDescend = 0.0f, travel = 0.0f, drag = 0.0f;
-    Vec3 dir{};
+    // KnockUp: BotStateKnockUp's image (msm2/bot_react.h, ported) and the images of what it writes to and reads from (KnockUpState lists the host's
+    // answers): the mover (its flag words; its clock and height each frame), the BotStateKnockUpCommunicator, the WAMTarget (+0x10c: the current
+    // state's bits, the state's entry sets bit 3: BotTargetFlags). clock: the mover's +0x6dc, seconds on the ground (above 0) or in the air (below).
+    struct KnockUp {
+        uint8_t st[msm2::bot::kKnockUpStateSize] = {};
+        uint8_t mover[0x780] = {}, comm[0x90] = {}, target[0x110] = {};
+        float clock = 0.0f;
+    };
+    std::unique_ptr<KnockUp> knockUp;
     Vec3 vel{};  // m/s, the bot's motion (GTA's ragdoll starts with it)
-    float t = 0.0f, y0 = 0.0f;
     bool airborne = false;
     // The clip shown on the ped.
     uint32_t shownHandle = 0, shownVariant = 0;
@@ -316,23 +320,40 @@ struct HostEnemies::ReactWorldOf final : msm2::bot::ReactWorld {
 // state, the height off the ground, the WAMTarget flags and pose (0x4ca7f0), the run flags (+0x8d4: bit 0 / 1 as the
 // recorded hunters', bit 2 the impact run). Left 0: movement / move phase, combo names and tags, angles, the hit and
 // special histories, the meters.
-// The WAMTarget state bits of a reacting bot as the hunters' carry them in the takes' react contexts (+0x4d8):
-// 0x8 launched into the air (0x240808 in a knock up), 0x40 hit reacting on the ground (0x243040).
+// The WAMTarget's word of the CURRENT STATE's bits (+0x10c; docs/re/enemy-react.md "The WAMTarget's knocked up bit"): a state's OnEnter sets its
+// bits and the bot's state change (0x3282dc0 -> the bot's vf49 0x3e6d50 -> 0xfddfa0) writes the word 0 before the next state's OnEnter. So the
+// word is a function of the state the bot is in, and here of Bot::phase, in this one function: a change of the phase away from a state drops its
+// bits. KnockUp: what BotStateKnockUp's ported OnEnter wrote to the WAMTarget's image (0xfdd410(target, 8): bit 3, "knocked up"; on from the
+// state's entry through its last frame). Synced, HitReact: 0x40 (BotStateSyncedHitReact's OnEnter 0x888b1f; in the air too: MSM2 has 0x40 alone in
+// the synced reaction of an air hit, dev/jumptoair-1 5944 .. 5947). "In the air" is the lasting word's 0x800 (PedTargetFlags).
 uint32_t HostEnemies::BotTargetFlags(const Bot& b) {
     // Bit 3 (launched) only in the knock up: BotStateKnockUp's OnEnter sets it (0xfdd410 at 0x84878f) and the bot's state change clears the word (0xfddfa0); a synced
     // reaction in the air has 0x40 as on the ground (dev/jumptoair-1: +0x10c 0x40 at 5945 .. 5947 and 5971 .. 5981 between the knock ups' 8).
-    if (b.phase == Bot::Phase::KnockUp) return 0x8;
+    if (b.phase == Bot::Phase::KnockUp) return b.knockUp ? DefGet<uint32_t>(b.knockUp->target, 0x10c) : 0u;
     if (b.phase == Bot::Phase::Synced || b.phase == Bot::Phase::HitReact) return 0x40;
     return 0;
+}
+
+// The ground below the bot's feet (the host's ray, 50 m down): its distance, false without one.
+bool HostEnemies::groundBelow(const Bot& b, float* height) const {
+    const Vec3 p = Pos(b.world);
+    RayHit hit{};
+    if (!world_->ray({p.x, p.y + 0.05f, p.z}, {p.x, p.y - 50.0f, p.z}, hit)) return false;
+    *height = p.y - hit.pos.y;
+    return true;
 }
 
 // The mover's height above the ground (+0x6e0) below the bot's feet: 0 for a bot that is not airborne.
 float HostEnemies::heightOff(const Bot& b) const {
     if (!b.airborne) return 0.0f;
-    const Vec3 p = Pos(b.world);
-    RayHit hit{};
-    if (!world_->ray({p.x, p.y + 0.05f, p.z}, {p.x, p.y - 50.0f, p.z}, hit)) throw std::runtime_error("enemy: no ground below an airborne bot");
-    return p.y - hit.pos.y;
+    float height;
+    if (!groundBelow(b, &height)) throw std::runtime_error("enemy: no ground below an airborne bot");
+    return height;
+}
+
+void BotMoverGround(uint8_t* mover, bool airborne, float height) {
+    const float clock = airborne ? -1.0f / 60.0f : 1.0f;
+    std::memcpy(mover + 0x6dc, &clock, 4), std::memcpy(mover + 0x6e0, &height, 4), std::memcpy(mover + 0x440, &height, 4);
 }
 
 void HostEnemies::context(msm2::bot::ReactContext& c, const Bot& b, const EnemyHero& hero, bool impact) const {
@@ -369,38 +390,261 @@ void HostEnemies::context(msm2::bot::ReactContext& c, const Bot& b, const EnemyH
     c.b[C::kFlags8d4] = uint8_t(3u | (impact ? 4u : 0u));
 }
 
+// BotStateKnockUp (msm2::bot::KnockUpEnter and KnockUpUpdate with the plan, the phase, the motion, the rate and the communicator's point: oracle-checked,
+// docs/re/enemy-react.md "Round twenty-four") on the host's bot. What the state asks of the game is answered here; an answer that is not MSM2's is [ours].
+//  - The anim graph: the bot's (the class request with the params' blend, the playing instance, a clip's events, its time and end, its root travel
+//    between two times, the frame's root block, the rate, the graph tag kHitDirection, the loop class at the descent with its drawn place).
+//  - The bot's place and forward: its world matrix, scale 1. The hit pause: the bot's own component and its share of the hero's (0xaf6010).
+//  - The WAMTarget: an image the entry ORs bit 3 into (BotTargetFlags reads it). The game clock: the host's.
+//  - [ours] the communicator (0xae3caf0, added at the entry): an image whose state (+0x4c) stays 0 and whose time (+0x58) 0: no hero is on his way.
+//    MSM2's hero writes them through 0x848f50 (state 2, the time, his handle: HeroStateJumpToAirTarget's vf15 0x1241650 on a clip event's Time),
+//    0x848f20 (state 3, time 0) and 0x848ef0 (state 4: his state's end); the hero's jump to an air target is not hosted. So phase 1 (the rise planned
+//    again while he needs longer) and the pull to his height are never entered here.
+//  - [ours] the mover: Move (vf21) adds the step to the bot's place, a step that passes the ground under the bot ends on it (the host's ray), and
+//    turns the bot to the facing (upright); its clock (+0x6dc) counts the frames the ray finds the ground within 1 cm of the feet (above 0) or not
+//    (below 0); its height (+0x440, +0x6e0) is that ray's, before the frame's step; its velocity (vf16) is the step just asked over the frame time;
+//    it touches nothing and stands on nothing (+0x40c, +0x400, the carrier: no impact in the air, no landing message).
+//  - [ours] 0x32cf230, the facing from the clip: against the travel's direction on the ground plane (the state's own fallback without an instance;
+//    the takes' entries have exactly that: dev/enemyreact-2 3752, 3809).
+//  - [ours] 0x849190, the state's impact (not ported): GTA's ragdoll takes the bot (frame()'s KnockUp phase), as at the state's own end.
+//  - [ours] the setting 0x2daf300(0x9f97420, 0xb) is 1: the descent's step is the whole frame's (the takes': every frame).
+//  - [ours] none of: an AirCombatMotion (0xfaa950's height step, the air combo hits' flag bit 6: the parabola alone), an AirLauncherDamageModifier, a
+//    FloatInAirReactMarker, a CeilingCushioner, an ActorApplyShader, a HitReactGame component to tell the damager, an object the mover stands on.
+//  - Not hosted (no-ops): BotStateBase's entry and vf19, the mover's vf46 and limits, 0xa27300, 0x351f9a0, 0xf6cc40, 0x3520520 / 0x351fd90, the
+//    messages. A node with flag 0x10 or 0x20 (the damager's time 0xae1dd0): the hunter's graph has none, and the answer throws.
+struct HostEnemies::KnockUpState final : msm2::bot::KnockUpEnv {
+    HostEnemies& o;
+    Bot& b;
+    const EnemyHero& hero;
+    Bot::KnockUp& k;
+    uint8_t inst[0x410] = {}, xf[0x80] = {}, root[0x78] = {};
+    uint32_t instHandle = 0;
+    Vec3 stepVel{};       // the step last handed to Move over its frame time
+    bool impact = false;  // 0x849190 was called
+    KnockUpState(HostEnemies& host, Bot& bot, const EnemyHero& h) : o(host), b(bot), hero(h), k(*bot.knockUp) {
+        const msm2::pose::Root r = b.graph.frameRoot();
+        std::memcpy(root + 4, &r.q, 16), std::memcpy(root + 0x14, &r.t, 12);
+    }
+    // The mover's answers of this frame, before the state's Update.
+    void frame(float dt) {
+        float height = 50.0f;
+        o.groundBelow(b, &height);
+        k.clock = height > 0.01f ? (k.clock < 0.0f ? k.clock - dt : -dt) : (k.clock > 0.0f ? k.clock + dt : dt);
+        std::memcpy(k.mover + 0x6dc, &k.clock, 4), std::memcpy(k.mover + 0x6e0, &height, 4), std::memcpy(k.mover + 0x440, &height, 4);
+    }
+    // The place the phase drew for a looping instance (written to the image Instance gave) goes to the graph.
+    void flush() {
+        if (instHandle && (inst[8] & 1)) b.graph.graph().SetInstancePhase(instHandle, DefGet<uint16_t>(inst, 0x3fc), DefGet<float>(inst, 0x3f4));
+        instHandle = 0;
+    }
+    const ag::Instance* current() const { return b.graph.current(); }
+    void Note(uint32_t what, uint32_t) override {
+        if (what == kBaseEnter) std::memcpy(k.st + msm2::bot::kKuStart, &o.now_, 8);
+    }
+    float Clock(uint8_t) override { return float(o.now_); }
+    void BotPosition(float out[3]) override { out[0] = b.world.r[3].x, out[1] = b.world.r[3].y, out[2] = b.world.r[3].z; }
+    const uint8_t* Transform() override {
+        std::memcpy(xf, &b.world, 0x40);
+        const float one[3] = {1.0f, 1.0f, 1.0f};
+        std::memcpy(xf + 0x70, one, sizeof one);
+        return xf;
+    }
+    uint32_t AirMotionHandle() override { return 0; }
+    uint8_t* AirMotion() override { return nullptr; }
+    const uint8_t* LauncherModifier() override { return nullptr; }
+    uint8_t* AddCommunicator() override {
+        const uint32_t handle = 1;
+        std::memcpy(k.comm + 0x1c, &handle, 4);
+        return k.comm;
+    }
+    uint8_t* Communicator() override { return k.comm; }
+    uint8_t* Target() override { return k.target; }
+    void SetTag(uint32_t tag, uint32_t value) override { b.graph.graph().SetTag(tag, value); }
+    int32_t Request(uint32_t cls, float blend) override {
+        if (!o.anim_.data->classes.count(cls)) return 0;
+        b.graph.request(cls, blend);
+        b.graph.advance(0.0f);
+        return int32_t(current()->handle);
+    }
+    float EventTime(uint32_t event) override { return current() ? b.graph.eventTime(*current(), event) : -1.0f; }
+    void SetTime(float time) override { b.graph.graph().SetLayerTime(0, time); }
+    int32_t Playing() override { return current() ? int32_t(current()->handle) : 0; }
+    void PauseShare() override {
+        if (hero.share) b.queuedShare = std::max(b.queuedShare, hero.share->take(b.ped));
+    }
+    uint8_t* Instance(int32_t handle) override {
+        flush();
+        for (const ag::Instance* in : b.graph.graph().Layer(0)) {
+            if (handle <= 0 || in->handle != uint32_t(handle)) continue;
+            std::memset(inst, 0, sizeof inst);
+            std::memcpy(inst + 4, &in->flags, 4), std::memcpy(inst + 0x3f0, &in->prevPhase, 4), std::memcpy(inst + 0x3f4, &in->phase, 4);
+            std::memcpy(inst + 0x3fc, &in->loops, 2), std::memcpy(inst + 0x400, &in->duration, 4);
+            instHandle = in->handle;
+            return inst;
+        }
+        return nullptr;
+    }
+    void ClipFacing(const float dir[3], const uint8_t*, float out[3]) override {
+        const float l = std::sqrt(dir[0] * dir[0] + dir[2] * dir[2]);
+        if (l > 1e-5f) out[0] = -dir[0] / l, out[1] = 0.0f, out[2] = -dir[2] / l;
+        else out[0] = b.world.r[2].x, out[1] = b.world.r[2].y, out[2] = b.world.r[2].z;
+    }
+    bool Movable() override { return true; }
+    bool HitReact() override { return false; }
+    uint32_t DamagerId() override { return b.packet.damager; }
+    uint8_t* Mover() override { return k.mover; }
+    float AnimTime() override { return current() ? current()->Time() : 0.0f; }
+    float AnimEnd() override { return current() ? current()->duration : 0.0f; }
+    void RootBetween(float t0, float t1, float t[3]) override {
+        const Vec3 v = current() ? b.graph.rootMotion(*current(), t0, t1).t : Vec3{};
+        t[0] = v.x, t[1] = v.y, t[2] = v.z;
+    }
+    bool Shader() override { return false; }
+    void ApplyShader(uint64_t, float, float) override {}
+    bool MoverBase(uint32_t*) override { return false; }
+    bool Machine() override { return true; }
+    bool HitPaused() override { return msm2::hitpause::IsPaused(b.pause) || b.queuedShare > 0.0f || b.awaitShare; }
+    void Paused(float) override {}
+    float DamagerTime() override { throw std::logic_error("enemy: a knock up that asks the damager's time (node flags 0x10 / 0x20) is not hosted"); }
+    int32_t RequestLoop(uint32_t cls) override {
+        if (!o.anim_.data->classes.count(cls)) return 0;
+        b.graph.request(cls, -1.0f);
+        b.graph.advance(0.0f);
+        return int32_t(current()->handle);
+    }
+    uint32_t Xorshift() override { return uint32_t(o.rng_()); }
+    float Setting() override { return 1.0f; }
+    bool Floating() override { return false; }
+    bool AirMotionStep(float*) override { return false; }
+    const uint8_t* RootBlock() override { return root; }
+    bool Damager() override { return true; }
+    void DamagerPosition(float out[3]) override { out[0] = hero.world.r[3].x, out[1] = hero.world.r[3].y, out[2] = hero.world.r[3].z; }
+    bool Cushion(float[3], float) override { return false; }
+    float Speed() override { return 0.0f; }
+    void Move(const float delta[3], const float facing[3], float dt, bool) override {
+        const Vec3 from = Pos(b.world);
+        Vec3 p = from + Vec3{delta[0], delta[1], delta[2]};
+        RayHit hit{};
+        if (delta[1] < 0.0f && o.world_->ray({from.x, from.y + 0.05f, from.z}, p, hit)) p.y = hit.pos.y;
+        Mat4 m = b.world;
+        m.r[2] = {facing[0], facing[1], facing[2], 0.0f};
+        b.world = Upright(m);
+        SetPos(b.world, p);
+        if (dt > 0.0f) stepVel = Vec3{delta[0], delta[1], delta[2]} * (1.0f / dt);
+    }
+    const uint8_t* Other(uint32_t) override { return nullptr; }
+    bool Carrier(uint32_t*) override { return false; }
+    void MoverVelocity(float out[3]) override { out[0] = stepVel.x, out[1] = stepVel.y, out[2] = stepVel.z; }
+    void Impact(const uint8_t*, const float[3], uint32_t) override { impact = true; }
+    double Now() override { return o.now_; }
+    void SetRate(float rate) override { b.graph.graph().SetRate(rate, 0); }
+};
+
+// The bot enters BotStateKnockUp with the params its executor (startReaction) or the generic air react (genericReact) built.
+void HostEnemies::knockUpEnter(Bot& b, const EnemyHero& hero, const uint8_t* params) {
+    b.knockUp = std::make_unique<Bot::KnockUp>();
+    b.death.reset();
+    b.joined = false;
+    b.driven = false;
+    b.pinned = false;
+    b.flung = false;
+    b.ragdollDue = false;
+    b.airborne = true;
+    KnockUpState state(*this, b, hero);
+    msm2::bot::KnockUpEnter(b.knockUp->st, params, state);
+    b.phase = Bot::Phase::KnockUp;
+}
+
 // continues: the reaction follows the bot's synced reaction, whose clip is still playing (the synced node's OnRelease).
 void HostEnemies::startReaction(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero, bool continues) {
     ++picks_[node.cls];
-    const ag::Data& d = *anim_.data;
     const uint8_t* def = node.def;
     b.reactName = NodeName(node);
     b.joined = false;
     if (node.cls == msm2::wam::Crc32Name("BotReactKnockUpNodeDef")) {
-        // The node's PeakHeight / TimeToPeak (times 1 + a percent variance, one draw u for both as the executor
-        // 0x4b89b0 makes it: min + (max - min) u from +0xe0 / +0xe4 and +0xe8 / +0xec; u from the host's generator,
-        // MSM2's is its global Xorshift128), DescendHeight / TimeToDescend / TravelDistance / Drag (-|Drag|) and its
-        // driver clip (ReactDriverName; none keeps the playing clip).
-        const float u = float(rng_() >> 8) * 5.960465e-08f;
-        b.peak = DefGet<float>(def, 0xd0) *
-                 ((DefGet<float>(def, 0xe4) - DefGet<float>(def, 0xe0)) * u + DefGet<float>(def, 0xe0) + 1.0f);
-        b.tPeak = DefGet<float>(def, 0xd4) *
-                  ((DefGet<float>(def, 0xec) - DefGet<float>(def, 0xe8)) * u + DefGet<float>(def, 0xe8) + 1.0f);
-        b.descend = DefGet<float>(def, 0xd8), b.tDescend = DefGet<float>(def, 0xdc);
-        b.travel = DefGet<float>(def, 0xf4), b.drag = -std::fabs(DefGet<float>(def, 0xfc));
-        // A knock up that continues the bot's synced reaction keeps the playing clip: the executor's head (0x4b8a57, read) runs the continue test 0x4b1b70
-        // (the fly back's) and then sets the params' flag bit 0 and takes the playing instance's class; BotStateKnockUp's OnEnter (0x8487d8, read) requests
-        // the class only without that bit. The takes: every knock up after a synced reaction has the bit and the reaction's class (dev/enemyreact-2: nine,
-        // the launcher's 0x0b with React_KnockUp_Attack), and the lifted enemy's clip voice is heard once (dev/hitaudio-1 5346).
-        const std::string driver = DefString(def, 0xa8);
-        if (!continues && !driver.empty()) b.graph.request(ClassHash(d, driver.c_str()), -1.0f);
-        const Vec3 away = Pos(b.world) - Pos(hero.world);
-        const float l = std::sqrt(away.x * away.x + away.z * away.z);
-        b.dir = l > 1e-4f ? Vec3{away.x / l, 0.0f, away.z / l} : Vec3{b.world.r[2].x, 0.0f, b.world.r[2].z};
-        b.t = 0.0f;
-        b.y0 = Pos(b.world).y;
-        b.airborne = true;
-        b.phase = Bot::Phase::KnockUp;
+        // BotStateKnockUp's params from the node's ported executor 0x4b89b0 (msm2::bot::KnockUpNode, oracle-checked), then the state's entry.
+        //  - The slot: the packet's damage hash, damager and move handle; for a knock up that continues the bot's synced reaction the node's
+        //    ContinueSyncedReact plug as the reaction's (the continue test 0x4b1b70 then sets the params' flag bit 0: the playing clip is kept and its
+        //    class taken; the takes: every knock up after a synced reaction, dev/enemyreact-2's nine; the lifted enemy's voice once, dev/hitaudio-1 5346).
+        //  - [ours] the synced state's +0xdc, the height its clip already rose (0.35 .. 0.37 m at the launcher's release in the takes; the state
+        //    shortens its rise by it): the bot's height over the ground under it (the host's ray) for a bot the synced reaction lifted off the ground,
+        //    0 for one that was in the air before it (MSM2's air hits: 0.04 m).
+        //  - [ours] the base direction 0x4afdd0 (not ported): away from the hero on the ground plane, the bot's forward when he stands in it. No impact
+        //    record of the hit react component (the direction stays the base's; a node with +0x113 takes the bot's velocity as the push). The config's
+        //    flag 0x3eeea0 no. The draw is the host's generator (MSM2's is its global Xorshift128).
+        //  - Not hosted (no-ops): the interrupt of the playing clip (the node's +0x110: none of the hunter's has it), the behavior's phase, 0x4b1810,
+        //    0x4b25a0, 0x4b1350, the effect 0x4aeac0, the wall reaction 0x4aecf0. A packet with a KineticMultiplier throws (the host's packet does not
+        //    carry its value), as the fly back's.
+        struct Env final : msm2::bot::KnockUpNodeEnv {
+            HostEnemies& o;
+            const Bot& b;
+            const EnemyHero& hero;
+            bool continues;
+            uint8_t synced[0x100] = {}, move[0xd8] = {}, noClass[0x28] = {}, inst[0x404] = {};
+            uint8_t params[msm2::bot::kKnockUpParamsSize] = {};
+            Env(HostEnemies& host, const Bot& bot, const EnemyHero& h, bool c) : o(host), b(bot), hero(h), continues(c) {
+                float risen = 0.0f;
+                if (!b.airborne && o.groundBelow(b, &risen)) std::memcpy(synced + 0xdc, &risen, 4);
+                if (b.move) {
+                    std::memcpy(move, b.move, sizeof move);
+                    if (!DefGet<const uint8_t*>(move, 0x98)) {
+                        const uint8_t* none = noClass;
+                        std::memcpy(move + 0x98, &none, 8);
+                    }
+                }
+            }
+            void ParamsInit(uint8_t* p) override {
+                std::memset(p, 0, msm2::bot::kKnockUpParamsSize);
+                msm2::bot::KnockUpParamsInit(p);
+            }
+            uint64_t Handle(uint32_t handle) override { return handle; }
+            const uint8_t* Move(uint32_t) override { return b.move ? move : nullptr; }
+            const uint8_t* SyncedState() override { return continues ? synced : nullptr; }
+            bool SyncedClass(uint32_t* cls) override { return b.graph.current() ? (*cls = b.guestClass, true) : false; }
+            bool PacketFlag(const uint8_t*, uint32_t member) override {
+                if (member == 0x11 && ((b.packet.set >> member) & 1)) throw std::logic_error("enemy: a packet with a KineticMultiplier (the host's packet does not carry its value)");
+                return (b.packet.set >> member) & 1;
+            }
+            uint32_t Xorshift() override { return uint32_t(o.rng_()); }
+            const uint8_t* Damager(uint32_t) override { return synced; }
+            void BaseDirection(uint32_t, const uint8_t*, const uint8_t*, float d[3]) override {
+                const Vec3 away = Pos(b.world) - Pos(hero.world);
+                const float l = std::sqrt(away.x * away.x + away.z * away.z);
+                const Vec3 dir = l > 1e-4f ? Vec3{away.x / l, 0.0f, away.z / l} : Vec3{b.world.r[2].x, 0.0f, b.world.r[2].z};
+                d[0] = dir.x, d[1] = dir.y, d[2] = dir.z;
+            }
+            bool ImpactDirection(float[3]) override { return false; }
+            void MoverVelocity(float out[3]) override { out[0] = b.vel.x, out[1] = b.vel.y, out[2] = b.vel.z; }
+            void BotPosition(float p[3]) override { p[0] = b.world.r[3].x, p[1] = b.world.r[3].y, p[2] = b.world.r[3].z; }
+            void Position(const uint8_t*, float p[3]) override { p[0] = hero.world.r[3].x, p[1] = hero.world.r[3].y, p[2] = hero.world.r[3].z; }
+            bool ConfigFlag() override { return false; }
+            const uint8_t* PlayingInstance() override {
+                const ag::Instance* in = b.graph.current();
+                if (!in) return nullptr;
+                std::memcpy(inst + 0x3f4, &in->phase, 4), std::memcpy(inst + 0x400, &in->duration, 4);
+                return inst;
+            }
+            void Interrupt(uint32_t) override {}
+            void SetState(const uint8_t* p) override { std::memcpy(params, p, sizeof params); }
+            void Started(const uint8_t*, uint32_t, uint8_t) override {}
+            void Effect(const uint8_t*, uint32_t, uint32_t) override {}
+            void WallReaction(const uint8_t*, bool, uint64_t) override {}
+            int32_t FlagIndex(uint32_t i) override {
+                static const int32_t kBits[6] = {1, 16, 32, 110, 101, 140};  // the exe's file image, 0x991f460
+                return kBits[i];
+            }
+        } env(*this, b, hero, continues);
+        uint8_t slot[0x2e8] = {};
+        std::memcpy(slot + 0x1cc, &b.packet.damageHash, 4);
+        std::memcpy(slot + 0x298, &b.packet.damager, 4);
+        const uint32_t moveHandle = b.move ? 1u : 0u;
+        std::memcpy(slot + 0x29c, &moveHandle, 4);
+        if (continues) {
+            std::memcpy(slot + 0x2d0, def + 0x88, 8);
+            slot[0x2dc] = 1;
+        }
+        msm2::bot::KnockUpNode(b.behavior, slot, 0, def, env);
+        knockUpEnter(b, hero, env.params);
     } else if (node.cls == msm2::wam::Crc32Name("BotReactFlyBackNodeDef") ||
                node.cls == msm2::wam::Crc32Name("BotReactFlyBackOverRailingNodeDef")) {
         // A final blow: BotStateFlung's params from the ported executor (flyBack). STAND-IN for BotStateFlung (0x8341b0, not ported: its gravity, drag, flight
@@ -834,15 +1078,15 @@ bool HostEnemies::deathAnim(Bot& b, const EnemyHero& hero, const msm2::bot::Reac
 //  - The slot: the packet's words, the damager, a move handle. OURS: its level (+0x2a4) is the packet's KnockbackLevel, its type (+0x2a0), +0x13c and
 //    hit type (+0x140) 0, no custom HitPauseTime or anim class beyond the host packet's custom data, no parry data.
 //  - The move: the host's image; "has a synced application" as StartEnv asks it. OURS: an image without a class block (+0x98) has no react class.
-//  - OURS: the packet's direction block (0x32cf5c0) is left as constructed; the mover's two ground distances are the one ray of heightOff, its velocity
+//  - OURS: the packet's direction block (0x32cf5c0) is left as constructed; the mover's height is the ray of heightOff and its clock BotMoverGround's
+//    (below 0 for a bot in the air: the air react's direction is flattened only for a bot that has stood on the ground for 0.1 s), its velocity
 //    the bot's; the actor's rate 1; the WAMTarget has no object of its own to answer "near the ground"; the config's flag 0x3eeea0 no; the draw is the
 //    host's generator.
 //  - Not hosted (no-ops): the wall reaction 0x4aecf0, the behavior's phase, 0x4b1810, 0x4b1350, the held object.
-// STAND-INS for the two states, which are not ported: BotStateHitReactGame (OnEnter 0x843cf0, vf28 0x843fe0, Update 0x3300690) is the host's clip
+// STAND-IN for the ground react's state, which is not hosted: BotStateHitReactGame (OnEnter 0x843cf0, vf28 0x843fe0, Update 0x3300690) is the host's clip
 // reaction: the params' class (the packet's custom class first) with the two-way or four-way kHitDirection tag of the params' direction, requested
 // without a blend when the bot holds for the hit pause (vf28 asks the share first, read), the clip put at its SyncedAnimImpactEvent when it has one after
-// 0 (vf28, read), moved by the clip's root, ending with the ped back in GTA's AI. BotStateKnockUp (0x8497e0, 0x849a60) is the host's knock up flight
-// (frame()'s KnockUp phase) with the params' heights, times, travel and direction.
+// 0 (vf28, read), moved by the clip's root, ending with the ped back in GTA's AI. BotStateKnockUp is the ported state (knockUpEnter, KnockUpState).
 bool HostEnemies::genericReact(Bot& b, const EnemyHero& hero, const msm2::bot::ReactContext& ctx, float dt) {
     struct Env final : msm2::bot::GenericReactEnv {
         HostEnemies& o;
@@ -854,8 +1098,7 @@ bool HostEnemies::genericReact(Bot& b, const EnemyHero& hero, const msm2::bot::R
         bool knockUp = false;
         Env(HostEnemies& host, const Bot& bot, const EnemyHero& h, float frameDt, uint32_t flags) : o(host), b(bot), hero(h), dt(frameDt) {
             std::memcpy(target + 0x108, &flags, 4);
-            const float height = o.heightOff(b);
-            std::memcpy(mover + 0x6dc, &height, 4), std::memcpy(mover + 0x6e0, &height, 4);
+            BotMoverGround(mover, b.airborne, o.heightOff(b));
             std::memcpy(xf + 0x20, &hero.world.r[2], 12);
             const float one = 1.0f;
             std::memcpy(xf + 0x78, &one, 4);
@@ -931,15 +1174,7 @@ bool HostEnemies::genericReact(Bot& b, const EnemyHero& hero, const msm2::bot::R
     const uint8_t* p = env.params;
     if (env.knockUp) {
         ++genericAir_;
-        b.peak = DefGet<float>(p, msm2::bot::kKpPeak), b.tPeak = DefGet<float>(p, msm2::bot::kKpTimeToPeak);
-        b.descend = DefGet<float>(p, msm2::bot::kKpDescend), b.tDescend = DefGet<float>(p, msm2::bot::kKpTimeToDescend);
-        b.travel = DefGet<float>(p, msm2::bot::kKpTravel), b.drag = DefGet<float>(p, msm2::bot::kKpDrag);
-        b.dir = DefGet<Vec3>(p, msm2::bot::kKpDir);
-        b.graph.request(DefGet<uint32_t>(p, msm2::bot::kKpClass), -1.0f);
-        b.t = 0.0f;
-        b.y0 = Pos(b.world).y;
-        b.airborne = true;
-        b.phase = Bot::Phase::KnockUp;
+        knockUpEnter(b, hero, p);
         return true;
     }
     ++genericGround_;
@@ -1194,7 +1429,7 @@ void HostEnemies::flyBack(Bot& b, const msm2::wam::GraphNode& fly, const Vec3& d
         }
     } env(*this, b, dir, continues, params);
     const float height = heightOff(b);
-    std::memcpy(env.mover + 0x6dc, &height, 4);
+    BotMoverGround(env.mover, b.airborne, height);
     const float ground = Pos(b.world).y - height;
     std::memcpy(env.mover + 0x6b0, &ground, 4);
     uint8_t slot[0x2e8] = {};
@@ -1759,33 +1994,17 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 b.world = CarriedWorld(b.hold, Pos(b.graph.joint(*in, in->Time(), kPelvisJoint)));
                 break;
             case Bot::Phase::KnockUp: {
-                // STAND-IN flight (see Bot): the rise to PeakHeight at TimeToPeak (constant deceleration), then the
-                // descent of DescendHeight over TimeToDescend, then a fall; the travel away from the hero over both.
-                const float t0 = b.t;
-                b.t += dt;
-                auto height = [&](float t) {
-                    if (t <= b.tPeak) {
-                        const float u = b.tPeak > 0.0f ? t / b.tPeak : 1.0f;
-                        return b.peak * (2.0f * u - u * u);
-                    }
-                    const float d = t - b.tPeak, g = 2.0f * b.descend / (b.tDescend * b.tDescend);
-                    return b.peak - 0.5f * g * d * d;
-                };
-                const float span = std::fmax(b.tPeak + b.tDescend, 1e-3f);
-                const float speed = b.travel / span * std::exp(b.drag * b.t);
-                Vec3 p = Pos(b.world);
-                p.x += b.dir.x * speed * dt;
-                p.z += b.dir.z * speed * dt;
-                p.y += height(b.t) - height(t0);
-                // The knockdown: past the slow descent (no air hit joined the bot) the fall is GTA's ragdoll, as is a
-                // landing before it.
-                RayHit hit{};
-                if (b.t > b.tPeak + b.tDescend ||
-                    (b.t > b.tPeak && w.ray({p.x, p.y + 1.0f, p.z}, {p.x, p.y - 0.05f, p.z}, hit))) {
-                    if (dt > 0.0f) b.vel = (p - Pos(b.world)) * (1.0f / dt);
+                // BotStateKnockUp's Update (KnockUpState: the env's answers). The state ends itself: over (its phase 3: the descent's time is out, or the
+                // mover is on the ground in the descent) or its impact 0x849190 at a landing; [ours] GTA's ragdoll takes the bot there, with the motion
+                // it has (what MSM2's machine does after phase 3 is not read).
+                KnockUpState state(*this, b, hero);
+                state.frame(bdt);
+                msm2::bot::KnockUpUpdate(b.knockUp->st, dt, state);
+                state.flush();
+                if (state.impact || msm2::bot::KnockUpOver(b.knockUp->st)) {
+                    if (dt > 0.0f) b.vel = (Pos(b.world) - prevPos) * (1.0f / dt);
                     b.phase = Bot::Phase::Ragdoll;
                 }
-                SetPos(b.world, p);
                 break;
             }
             default:

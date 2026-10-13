@@ -124,7 +124,8 @@ struct FloorWorld final : World {
     void releasePed(int, bool rag, const Vec3& v) override {
         released = true, ragdoll = rag, releaseVelocity = v, releasedAt = {pedM.r[3].x, pedM.r[3].y, pedM.r[3].z}, releasedFrame = frame;
     }
-    void pedBotState(int, bool, uint32_t) override {}
+    std::vector<std::pair<int, uint32_t>> botFlags;  // the frame and the WAMTarget state bits the bot host gave for the ped
+    void pedBotState(int, bool, uint32_t flags) override { botFlags.emplace_back(frame, flags); }
     void pedFight(int) override {}
     uint32_t pedWeapon(int) override { return hasPed ? weapon : 0; }
     WeaponTaken takeWeapon(int) override {
@@ -147,6 +148,7 @@ struct FloorWorld final : World {
     void carryDrop(int) override { ++carryDrops; }
     void gather(Vec3, float, std::vector<Volume>& out) override { out.clear(); }
     float wallZ = 0.0f;  // a wall across the floor at this z (0: none): a ray that crosses it hits it
+    float ledgeZ = 0.0f, ledgeY = 0.0f;  // beyond this z (0: nowhere) the floor a ray or a sweep finds is at ledgeY
     bool ray(Vec3 a, Vec3 b, RayHit& hit) override {
         if (wallZ != 0.0f && (a.z < wallZ) != (b.z < wallZ)) {
             const float t = (wallZ - a.z) / (b.z - a.z);
@@ -159,11 +161,12 @@ struct FloorWorld final : World {
         return sweep(a, b, 0.0f, hit);
     }
     bool sweep(Vec3 a, Vec3 b, float r, RayHit& hit) override {
-        const float da = a.y - r, db = b.y - r;
+        const float floor = ledgeZ != 0.0f && b.z > ledgeZ ? ledgeY : 0.0f;
+        const float da = a.y - floor - r, db = b.y - floor - r;
         if (!(da >= 0.0f) || !(db <= 0.0f) || da == db) return false;
         const float t = da / (da - db);
         hit = {};
-        hit.pos = {a.x + (b.x - a.x) * t, 0.0f, a.z + (b.z - a.z) * t};
+        hit.pos = {a.x + (b.x - a.x) * t, floor, a.z + (b.z - a.z) * t};
         hit.normal = {0, 1, 0};
         hit.dist = t * std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y) + (b.z - a.z) * (b.z - a.z));
         return true;
@@ -203,6 +206,7 @@ struct Script {
     // A ground move's hit given to the bot host directly on this frame (-1: none): no input makes the hero land one on a lifted ped (he starts air moves
     // at it), so the move's start and its impact come from the rig: a move whose damage application is a synced one without IsAirTargeter.
     int groundHitAt = -1;
+    uint32_t reactSeed = 0;  // the bot host's generator starts from this seed (0: its own): a take's draw
 };
 
 struct Result {
@@ -250,6 +254,7 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
     HostEnemies enemies(argv[2], argv[3], argv[4]);
     auto traversal = makePorted(argv[1], anim);
     traversal->setGuests(&enemies);
+    if (sc.reactSeed) enemies.reseed(sc.reactSeed);
     Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
     seed.ground = true;
     traversal->enter(seed, world);
@@ -463,13 +468,14 @@ int main(int argc, char** argv) {
         // dead bot is kept out of the synced reaction (0x69dae0), the re-pick has no attack reaction, and the death animation 0x4b4fa0 starts
         // BotStateDeathAnimGame with React_Knockdown (a hit by a move raises the knockback level to 5), its Front clips for a hit from the front. The bot
         // holds for the hit pause, is thrown back by the clip's root motion and goes to the ragdoll a frame after the clip's AnimRagdollEvent.
-        const auto punch = [&](bool oneHit, FloorWorld& w, int xFrames = 4, float dt = kDt) {
+        const auto punch = [&](bool oneHit, FloorWorld& w, int xFrames = 4, float dt = kDt, uint32_t reactSeed = 0) {
             w.hasPed = true;
             w.oneHit = oneHit;
             w.pedM.r[3].z = 1.5f;
             Script sc{0, -1, 420};
             sc.xFrames = xFrames;
             sc.dt = dt;
+            sc.reactSeed = reactSeed;
             return Run(argv, w, sc);
         };
         const auto start = [](const Result& r, const char* state) {
@@ -709,6 +715,107 @@ int main(int argc, char** argv) {
         Check(voices == 1 && voice - vhit >= 3 && voice - vhit <= 6,
               "X held, the ped survives: the voice comes 3 to 6 frames after the hit, as MSM2's (" + std::to_string(voice - vhit) + ")");
         Check(voices == 1 && voice > heldAfter(vhit) - 2, "X held, the ped survives: and not before the hit pause (the ped's hold ends a frame before the hero's)");
+        // ---- the lifted ped's flight is MSM2's BotStateKnockUp (ported; HostEnemies::KnockUpState) against dev/enemyreact-2 3752 .. 3792: the take's launcher
+        // (ru_knockup's mover and transform rows: seconds since the state's entry, the bot's height over the ground, its ground travel). The take's
+        // knock up: PeakHeight 3.0 m, TimeToPeak 0.6031 s (the node's 0.6 s with its draw; the host's generator from seed 4792 draws the same), entered
+        // 0.3703 m up (the synced clip's rise), so the state rises the other 2.63 m in 0.5647 s; DescendHeight 0.4 m in 0.35 s; TravelDistance 1.25 m.
+        // The hero's jump to the lifted enemy pushes the take's bot from row 35 on (0.1 m a frame): the travel is compared over the rise.
+        {
+            static const float kTake[][3] = {
+                {0.00000f, 0.3703f, 0.0000f}, {0.01679f, 0.5244f, 0.0231f}, {0.03303f, 0.6690f, 0.0453f}, {0.04948f, 0.8110f, 0.0679f}, {0.06593f, 0.9486f, 0.0904f},
+                {0.08279f, 1.0849f, 0.1135f}, {0.09968f, 1.2168f, 0.1366f}, {0.11646f, 1.3432f, 0.1596f}, {0.13337f, 1.4658f, 0.1827f}, {0.15017f, 1.5830f, 0.2057f},
+                {0.16717f, 1.6968f, 0.2290f}, {0.18364f, 1.8027f, 0.2516f}, {0.20019f, 1.9044f, 0.2741f}, {0.21695f, 2.0028f, 0.2969f}, {0.23364f, 2.0962f, 0.3197f},
+                {0.25035f, 2.1852f, 0.3425f}, {0.26675f, 2.2680f, 0.3648f}, {0.28332f, 2.3471f, 0.3874f}, {0.29984f, 2.4216f, 0.4100f}, {0.31651f, 2.4921f, 0.4328f},
+                {0.33333f, 2.5586f, 0.4558f}, {0.34995f, 2.6198f, 0.4786f}, {0.36678f, 2.6770f, 0.5017f}, {0.38344f, 2.7291f, 0.5245f}, {0.40011f, 2.7766f, 0.5473f},
+                {0.41685f, 2.8198f, 0.5701f}, {0.43318f, 2.8574f, 0.5924f}, {0.44978f, 2.8911f, 0.6152f}, {0.46643f, 2.9204f, 0.6380f}, {0.48310f, 2.9451f, 0.6608f},
+                {0.49981f, 2.9653f, 0.6836f}, {0.51655f, 2.9809f, 0.7064f}, {0.53355f, 2.9920f, 0.7297f}, {0.55037f, 2.9983f, 0.7527f}, {0.56719f, 3.0000f, 0.7758f},
+                {0.58386f, 2.9991f, 0.8819f}, {0.60071f, 2.9963f, 0.9892f}, {0.61748f, 2.9917f, 1.0121f}, {0.63472f, 2.9851f, 1.0356f}, {0.65166f, 2.9767f, 1.0587f}};
+            constexpr int kRows = int(sizeof kTake / sizeof kTake[0]), kRise = 34;  // the take's rows; the last of the rise
+            const auto take = [&](float t, int column) {
+                int i = 0;
+                while (i + 2 < kRows && kTake[i + 1][0] < t) ++i;
+                const float u = (t - kTake[i][0]) / (kTake[i + 1][0] - kTake[i][0]);
+                return kTake[i][column] + (kTake[i + 1][column] - kTake[i][column]) * u;
+            };
+            // The frames the ped's WAMTarget has bit 3 ("knocked up": what the hero's jump to an air target asks), and what it has before them.
+            const auto bit3 = [](const FloorWorld& w, int* first, int* last, bool* whole, uint32_t* before) {
+                *first = *last = -1, *whole = true, *before = 0;
+                for (const auto& [f, flags] : w.botFlags) {
+                    if (!(flags & 8)) {
+                        *whole &= *first < 0;
+                        if (*first < 0) *before |= flags;
+                        continue;
+                    }
+                    *whole &= *first < 0 || f == *last + 1;
+                    *first = *first < 0 ? f : *first, *last = f;
+                }
+            };
+            FloorWorld kw;
+            const Result k = punch(false, kw, 40, kDt, 4792);
+            int first, last;
+            bool whole;
+            uint32_t before;
+            bit3(kw, &first, &last, &whole, &before);
+            const bool ran = !k.threw && first > 0 && kw.released && last + 1 < int(k.pedPath.size());
+            Check(ran, "X held, the ped survives, the take's draw: the ped is lifted and released");
+            if (ran) {
+                const Vec3 p0 = k.pedPath[size_t(first)];
+                float worstH = 0.0f, worstTravel = 0.0f, top = 0.0f;
+                int topFrame = first;
+                for (int f = first; f <= last; ++f) {
+                    const Vec3 p = k.pedPath[size_t(f)];
+                    if (p.y > top) top = p.y, topFrame = f;
+                    const float t = float(f - first) * kDt;
+                    if (t > kTake[kRows - 1][0]) continue;
+                    worstH = std::max(worstH, std::fabs(p.y - take(t, 1)));
+                    if (t <= kTake[kRise][0]) worstTravel = std::max(worstTravel, std::fabs(std::sqrt((p.x - p0.x) * (p.x - p0.x) + (p.z - p0.z) * (p.z - p0.z)) - take(t, 2)));
+                }
+                const Vec3 end = k.pedPath[size_t(last)];
+                std::printf("        the knock up: entered in frame %d at %.4f m (the take: 0.3703), the top %.4f m in frame %d (+%d), its last frame %d (+%d) at %.3f m, released in frame %d with (%.2f %.2f %.2f) m/s;\n"
+                            "        against the take's rows: the height differs by at most %.4f m, the travel over the rise by %.4f m; bits before it %#x; the ped showed",
+                            first, p0.y, top, topFrame, topFrame - first, last, last - first, end.y, kw.releasedFrame, kw.releaseVelocity.x, kw.releaseVelocity.y, kw.releaseVelocity.z, worstH,
+                            worstTravel, before);
+                for (const std::string& c : kw.clips) std::printf(" %s", c.c_str());
+                std::printf("\n        frame: height (the take's)");
+                for (int f = first; f <= last; f += 4) std::printf("  %d: %.3f (%.3f)", f - first, k.pedPath[size_t(f)].y, float(f - first) * kDt <= kTake[kRows - 1][0] ? take(float(f - first) * kDt, 1) : 0.0f);
+                std::printf("\n");
+                Check(std::fabs(p0.y - 0.3703f) < 0.03f, "the knock up starts where the synced clip lifted the ped to, as the take's (0.37 m)");
+                Check(worstH < 0.02f, "the lifted ped's height follows the take's, frame by frame through its 40 rows (" + std::to_string(worstH) + " m)");
+                Check(worstTravel < 0.01f, "its travel away from the hero follows the take's over the rise (" + std::to_string(worstTravel) + " m)");
+                Check(std::fabs(top - 3.0f) < 0.005f, "the top is PeakHeight, 3.0 m, above where the reaction started (" + std::to_string(top) + " m)");
+                // The rise the state has left, 0.5647 s, is 34 frames (the last a part of one); the descent's 0.35 s is 21; the state is over in the next.
+                Check(topFrame - first == 34 && last - first == 55 && kw.releasedFrame == last + 1,
+                      "the rise takes its 34 frames, the descent its 21, and the ragdoll takes the ped the frame the state is over (+" + std::to_string(topFrame - first) + ", +" +
+                          std::to_string(last - first) + ")");
+                Check(std::fabs(end.y - 2.6f) < 0.06f && kw.releaseVelocity.y < -2.0f && kw.releaseVelocity.y > -2.7f && kw.releaseVelocity.z > 1.2f && kw.releaseVelocity.z < 1.5f,
+                      "the descent lowers it DescendHeight, 0.4 m, and the ragdoll takes it with the state's motion (the descent's 2.3 m/s down, the travel's 1.37 m/s)");
+                Check(whole && before == 0x40, "the WAMTarget's knocked up bit: on from the state's entry through its last frame, off in the synced reaction before it (0x40 alone)");
+                Check(kw.clips == std::vector<std::string>{"react_knockup_attack"}, "the knock up keeps the synced reaction's clip (no second clip, no restart)");
+                // The clip's rate (the node's flag: the rate follows the phase): React_KnockUp_Attack's clip (1.6 s) has the event 0x4ca735f3 at 1.2666 s (the
+                // take's state has the same time, +0x120); it stands there when the rise ends and at its end when the descent does (at rate 1: 5 frames early).
+                const auto phase = [&](int f) {
+                    float ph = -1.0f;
+                    for (const auto& [frame, p] : kw.clipPhases) ph = frame == f ? p : ph;
+                    return ph;
+                };
+                std::printf("        the clip's phase: %.4f at the top (the peak event: %.4f), %.4f three frames before the state's last, %.4f in it\n", phase(topFrame), 1.2666f / 1.6f, phase(last - 3),
+                            phase(last));
+                Check(std::fabs(phase(topFrame) - 1.2666f / 1.6f) < 0.01f && phase(last - 3) < 0.99f && phase(last) > 0.999f,
+                      "the clip is at its peak event when the rise ends and at its end when the descent ends (the state sets its rate)");
+                Check(kw.pedM.r[2].z < -0.99f, "the lifted ped faces against its travel, toward the hero (the take's entries: the facing is minus the direction)");
+            }
+            // A ledge 2.8 m up under the descent (beyond z = 2.2; the ped passes its edge 2.98 m up): the mover's step ends on it and the state's impact
+            // hands the ped to the ragdoll there.
+            FloorWorld lw;
+            lw.ledgeZ = 2.2f, lw.ledgeY = 2.8f;
+            const Result l2 = punch(false, lw, 40, kDt, 4792);
+            bit3(lw, &first, &last, &whole, &before);
+            const bool landed = !l2.threw && first > 0 && lw.released && lw.ragdoll;
+            std::printf("        a ledge 2.8 m up under the descent: the knock up from frame %d to %d, released in frame %d at %.3f m\n", first, last, lw.releasedFrame, lw.releasedAt.y);
+            Check(landed && std::fabs(lw.releasedAt.y - 2.8f) < 1e-4f && lw.releasedFrame == last + 1 && last - first < 55 && last - first > 34 && whole &&
+                      l2.pedPath[size_t(last)].y > 2.8f,
+                  "a ledge under the descent: the ped's step ends on it and the state's impact gives it to the ragdoll in that frame, the bit on to the one before");
+        }
         // ---- a ground move's hit on the lifted, living ped (HostEnemies::genericReact; MSM2's 0x69dae0 keeps a bot off the ground out of the synced reaction
         // of a move without IsAirTargeter, and the bot takes the generic react 0x4b7620: the air react above 1 m, the ground react within).
         const auto generic = [](const std::string& status) {
@@ -746,6 +853,13 @@ int main(int argc, char** argv) {
             } else {
                 // Within 1 m the host's WAMTarget still has its ground flag: 0x69dae0 does not keep the bot out and the move's synced reaction starts.
                 Check(generic(g.status) == "0/0" && gw.clips.back().rfind("react_combo_ground_1", 0) == 0, name + "within 1 m of the ground the synced reaction starts, no generic react");
+                // The lifted ped's knock up ends at that hit: its bit goes with the state (MSM2: 0x40 alone in the synced reaction of a hit in the air,
+                // dev/jumptoair-1 5944).
+                bool bit = false;
+                uint32_t bits = 0;
+                for (const auto& [f, flags] : gw.botFlags)
+                    if (f >= at) bit |= (flags & 8) != 0, bits |= flags;
+                Check(!bit && bits == 0x40, name + "the knocked up bit is off from the hit on: the synced reaction's 0x40 alone, in the air too");
             }
         }
     }

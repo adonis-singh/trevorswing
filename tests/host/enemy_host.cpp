@@ -332,6 +332,24 @@ void Carry(char** argv, bool verbose) {
     Check(r.w.ped[other].released && r.w.ped[other].hits == 0, "carryAbort gives the ped back without a hit");
 }
 
+// The mover's ground words the generic react's and the fly back's ported executors read (BotMoverGround): +0x6dc is a clock, not a height (dev/enemyreact-2's
+// mover: 17.42 s on the ground at a knock up's entry, then -0.017, -0.033, .. in the air, while +0x6e0 goes 0.37, 0.52, .. 3.0 m). The executors test
+// !(0.1 >= +0x6dc): "has stood on the ground for more than 0.1 s" (0x4b55e0 flattens the air react's direction then; 0x4b30c0 hands it to the target bias).
+void MoverWords() {
+    std::printf("the mover's ground words:\n");
+    const auto get = [](const uint8_t* m, size_t off) {
+        float v;
+        std::memcpy(&v, m + off, 4);
+        return v;
+    };
+    uint8_t air[0x700] = {}, ground[0x700] = {};
+    BotMoverGround(air, true, 2.5f);
+    BotMoverGround(ground, false, 0.0f);
+    Check(get(air, 0x6dc) < 0.0f && (0.1f >= get(air, 0x6dc)), "a bot 2.5 m up: its clock is below 0, so it has not stood on the ground for 0.1 s");
+    Check(get(air, 0x6e0) == 2.5f && get(air, 0x440) == 2.5f, "its height is in +0x6e0 and +0x440");
+    Check(!(0.1f >= get(ground, 0x6dc)) && get(ground, 0x6e0) == 0.0f, "a bot on the ground: it has stood there for more than 0.1 s, at height 0");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -342,6 +360,7 @@ int main(int argc, char** argv) {
     const bool verbose = argc > 4 && std::strcmp(argv[4], "-v") == 0;
     GameMxcsr game;
     try {
+        MoverWords();
         Wall(argv, verbose, -1.0f, "react_webbed_towall_low_v0800f3cd", "react_webbed_wall_low_v43ea1178");
         Wall(argv, verbose, 1.0f, "react_webbed_towall_low_vd15c6e91", "react_webbed_wall_low_v39cb863e");
         // the tall classes (react_webbed_towall / react_webbed_wall): South + Upright 675dfc44 / 7543378b, North + Upright b7a382e8 / a5bd4927

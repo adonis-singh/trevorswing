@@ -87,6 +87,12 @@ private:
     std::vector<uint8_t> eventScratch_ = std::vector<uint8_t>(1u << 18);
 };
 
+// The ground words of a bot's mover as the ported executors read them (the generic react's 0x4b1060 / 0x4b55e0, the fly back's 0x4b30c0): +0x6dc its
+// clock, seconds on the ground (above 0) or in the air (below 0: dev/enemyreact-2's knock up, -0.017 a frame); +0x6e0 and +0x440 its height above the
+// ground. OURS: the host keeps no such clock outside a knock up: a bot on the ground counts as standing there for a second (the executors ask "more
+// than 0.1 s"), an airborne one as a frame in the air.
+void BotMoverGround(uint8_t* mover, bool airborne, float height);
+
 class HostEnemies final : public MeleeGuests {
 public:
     // reactGraph: the hunter's react graph snapshot (react_hunter.twam, gta/plugin/tools/wam_graph.py).
@@ -119,6 +125,8 @@ public:
     // A pause only this ped has (docs/re/hit-pause.md: the target's second pause in dev/hitpause-1 is a bot state's own Apply, BotStateWallFlop 0x894ab0, not hosted):
     // counted down from the next frame() on (call it before the frame whose advance the pause should hold); its clips and motion hold while it runs.
     void pause(int ped, float duration);
+    // The reactions' draws start from this seed (a test: the draw of a take's knock up).
+    void reseed(uint32_t seed) { rng_.seed(seed); }
     // The frame: every reacting bot's state machine, motion and pose, the GTA ped placed and posed; bots back on
     // their feet or dead go back to GTA.
     void frame(World& w, double now, float dt, const EnemyHero& hero);
@@ -133,6 +141,7 @@ public:
     struct StartEnv;
     struct DeathEnv;
     struct DeathGate;
+    struct KnockUpState;
     struct Preview;
 
 private:
@@ -158,6 +167,8 @@ private:
     const msm2::wam::GraphNode* flyBackOf(uint64_t plug) const;
     void flyBack(Bot& b, const msm2::wam::GraphNode& fly, const Vec3& dir, bool continues, uint8_t* params);
     void flyBackLaunch(Bot& b, const msm2::wam::GraphNode& fly, const Vec3& dir);
+    void knockUpEnter(Bot& b, const EnemyHero& hero, const uint8_t* params);
+    bool groundBelow(const Bot& b, float* height) const;
     float heightOff(const Bot& b) const;
     EnemyAnim anim_;
     msm2::wam::Graph reactData_;

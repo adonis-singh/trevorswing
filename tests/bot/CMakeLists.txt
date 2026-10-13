@@ -40,9 +40,9 @@ target_link_libraries(bot_knockup_oracle PRIVATE swingoracle)
 # Oracle test of BotReactKnockUpNodeDef's executor 0x4b89b0 (msm2::bot::KnockUpNode).
 difftest(bot_knockupnode_oracle knockupnode_oracle.cpp)
 target_link_libraries(bot_knockupnode_oracle PRIVATE swingoracle)
-# Replay of BotStateKnockUp's OnEnter and Update on the takes that hold re_knockup / ru_knockup (fight.spec).
+# Replay of BotStateKnockUp's OnEnter and Update on the takes that hold re_knockup / ru_knockup (fight.spec; knockup_env.spec for knockupenv-2).
 add_executable(bot_knockup_replay knockup_replay.cpp)
 target_link_libraries(bot_knockup_replay PRIVATE msm2port tsrec)
-foreach(take enemyreact-2 enemyreact-5 enemyreact-7)
+foreach(take enemyreact-2 enemyreact-5 enemyreact-7 knockupenv-2)
   add_test(NAME bot_knockup_replay_${take} COMMAND bot_knockup_replay ${TS_RECORDINGS_DIR}/dev/${take})
 endforeach()
