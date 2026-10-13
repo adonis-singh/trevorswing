@@ -106,7 +106,7 @@ and the sink's port and oracle; neither changes what the pad does.
 
 ### 5. The spec and the plan for the missing cases
 
-`re/specs/enemyreact/hit_audio.spec` (11 hooks; merges with hit_effects.spec and testset/hero_audio.spec: msm2.merge_specs ran; **not loaded in the
+`re/specs/enemyreact/hit_audio.spec` (12 hooks; merges with hit_effects.spec and testset/hero_audio.spec: msm2.merge_specs ran; **not loaded in the
 game**): the seven hooks as recorded so far line for line, and ak_set_state, ak_set_rtpc, ak_register_obj (testset/hero_audio.spec's), `imp_sounds`
 0xaf6ac0 (the manager's target, move, clip, flags) and `src_post` 0x2d37b10 (the SoundSource post: tells a clip's SoundEvent from code's). 0xaf6ac0 is
 read from hit-effects.md, 0x2d37b10 decompiled (a function start, six arguments); their dumps are not tried.
