@@ -250,6 +250,10 @@ target_link_libraries(state_melee_air_enter_oracle PRIVATE swingoracle)
 add_executable(state_melee_into_collision_oracle melee_into_collision_oracle.cpp)
 target_link_libraries(state_melee_into_collision_oracle PRIVATE msm2port swingoracle)
 add_test(NAME state_melee_into_collision_oracle COMMAND state_melee_into_collision_oracle 1000000)
+# HeroStateJumpToAirTarget (port/state/jump_to_air_target.cpp) against Spider-Man2.exe.
+add_executable(state_jump_to_air_target_oracle jump_to_air_target_oracle.cpp)
+target_link_libraries(state_jump_to_air_target_oracle PRIVATE msm2port swingoracle)
+add_test(NAME state_jump_to_air_target_oracle COMMAND state_jump_to_air_target_oracle 1000000)
 # Replay of the same on the takes of re/specs/enemyreact/melee_into_collision.spec (the mic_* hooks).
 add_executable(state_melee_into_collision_replay melee_into_collision_replay.cpp)
 target_link_libraries(state_melee_into_collision_replay PRIVATE msm2port tsrec)
