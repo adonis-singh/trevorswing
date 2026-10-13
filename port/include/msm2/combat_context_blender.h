@@ -1,6 +1,7 @@
 // Camera2::CombatCameraContextBlender (ClassInfo 0xae767a0, 0x8ed8 bytes): the component of the combat camera actor that blends the
 // CombatCameraContexts a fight asks for (ground, air, perch, ..., the named ones of moves) into the one the mover reads (docs/re/combat-camera.md).
-// The functions work on the blender's image by offset. Ported so far: a channel's blend 0x9ce830 / 0x9d0150 / 0x9cfb00 for the three one-number parts.
+// The functions work on the blender's image by offset. Ported so far: a channel's blend for five of the six blended parts (0x9cee80 BasePivot, 0x9d0150 FOV, 0x9ce830 BaseCameraDistance, 0x9d07a0
+// PitchLimits, 0x9cfb00 DynamicPitch; not CollisionSource's 0x9cf4c0).
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -13,12 +14,20 @@ struct ContextPart {
   size_t size;           // the object's bytes
   size_t modified;       // IsModified, a byte
   uint64_t modifiedBit;  // its bit in the two masks
+  // The operand order of two instructions differs between the parts' copies of the code (the results differ on a NaN and on -0 / +0):
+  bool peakFirst;   // the fade's peak is vmaxss(peak, weight), else vmaxss(weight, peak)
+  bool ratioFirst;  // a layer fading out has the weight vminss(weight / peak, its share), else vminss(its share, weight / peak)
   void (*lerp)(uint8_t* out, const uint8_t* a, const uint8_t* b, float t);  // out's value = a's + (b's - a's) t
   void (*copy)(uint8_t* out, const uint8_t* from);
 };
 // FOV, BaseCameraDistance and DynamicPitch: {f32 value +0x28, u8 IsModified +0x2c, three more words}, 0x40 bytes (copies 0x1ed9010, 0x1ed89c0,
 // 0x1ed8f90: one code).
 extern const ContextPart kNumberPart;
+// BasePivot: {a vector in an object of its own +0x28 (x y z at +0x48), f32 +0x58, u8 IsModified +0x5c, three words}, 0x70 bytes (lerp 0x9c7130, copy
+// 0x1ed8a40).
+extern const ContextPart kPivotPart;
+// PitchLimits: {five f32 from +0x28, u8 +0x3c, u8 IsModified +0x3d, three words}, 0x50 bytes (lerp 0x9c73d0, copy 0x1ed94e0).
+extern const ContextPart kPitchLimitsPart;
 
 // A part's channel in the blender: five layers, each with the value a context asked for (`asked`, with its IsModified: the layer is in use), the
 // value the layer started from (`from`), the value it has reached (`now`) and a fade. Layout for a part of V bytes: four arrays of five parts (a
@@ -49,7 +58,8 @@ constexpr size_t kFadeClock = 0x04,     // i32: 0: the hold time runs on the uns
 // rate -2 gain.
 void FadeSpring(uint8_t* fade, float gain);
 
-// 0x9ce830 (BaseCameraDistance; the same code at 0x9d0150 for FOV and 0x9cfb00 for DynamicPitch)(channel, result, set, blender, unscaled dt, dt):
+// 0x9ce830 (BaseCameraDistance; the same code at 0x9d0150 for FOV and 0x9cfb00 for DynamicPitch; 0x9cee80 for BasePivot and 0x9d07a0 for PitchLimits
+// with the part's own lerp and copy)(channel, result, set, blender, unscaled dt, dt):
 // steps the five layers' fades from the top one down, mixes the layers in use into `result` (the blended context's part) by their weights until
 // the weights reach 0.99, and copies the top held layer's asked value into `set` (the second context's part). A weight follows the timed curve
 // 6u^5 - 15u^4 + 10u^3 (in over kFadeIn; out from the peak over kFadeOut) or the spring; a layer fading in is `from` + (`asked` - `from`) weight;

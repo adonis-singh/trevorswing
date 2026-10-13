@@ -58,9 +58,48 @@ void NumberCopy(uint8_t* out, const uint8_t* from) {
   for (size_t off : {size_t(0x30), size_t(0x34), size_t(0x38)}) wr<uint32_t>(out, off, rd<uint32_t>(from, off));
   Mark(out, 0x1f);
 }
+
+// BasePivot: a vector in an object of its own at +0x28 (masks at +0 and +0x10, x y z at +0x20), a number +0x58.
+void PivotLerp(uint8_t* out, const uint8_t* a, const uint8_t* b, float t) {  // 0x9c7130
+  float v[3];
+  for (int q = 0; q < 3; q++) {
+    const sf from = rd<float>(a, 0x48 + 4 * size_t(q));
+    v[q] = float((sf(rd<float>(b, 0x48 + 4 * size_t(q))) - from) * t + from);
+  }
+  std::memcpy(out + 0x48, v, sizeof v);  // 0x2ffddb0
+  wr<uint64_t>(out, 0x28, rd<uint64_t>(out, 0x28) | 7), wr<uint64_t>(out, 0x38, rd<uint64_t>(out, 0x38) | 7);
+  const sf from = rd<float>(a, 0x58);
+  wr<float>(out, 0x58, float((sf(rd<float>(b, 0x58)) - from) * t + from));
+  Mark(out, 2);
+}
+void PivotCopy(uint8_t* out, const uint8_t* from) {  // 0x1ed8a40, the vector by 0x3047850
+  std::memcpy(out + 0x48, from + 0x48, 12);
+  wr<uint64_t>(out, 0x28, rd<uint64_t>(out, 0x28) | 7), wr<uint64_t>(out, 0x38, rd<uint64_t>(out, 0x38) | 7);
+  wr<uint32_t>(out, 0x58, rd<uint32_t>(from, 0x58));
+  out[0x5c] = from[0x5c];
+  for (size_t off : {size_t(0x60), size_t(0x64), size_t(0x68)}) wr<uint32_t>(out, off, rd<uint32_t>(from, off));
+  wr<uint64_t>(out, 8, rd<uint64_t>(out, 8) | 0x3f), wr<uint64_t>(out, 0x18, rd<uint64_t>(out, 0x18) | 0x3e);  // the second mask without the vector's bit
+}
+// PitchLimits: five numbers from +0x28, a flag +0x3c the mix takes from the later value.
+void PitchLimitsLerp(uint8_t* out, const uint8_t* a, const uint8_t* b, float t) {  // 0x9c73d0
+  for (size_t off : {size_t(0x2c), size_t(0x34), size_t(0x30), size_t(0x28), size_t(0x38)}) {
+    const sf from = rd<float>(a, off);
+    wr<float>(out, off, float((sf(rd<float>(b, off)) - from) * t + from));
+  }
+  out[0x3c] = b[0x3c];
+  Mark(out, 0x3f);
+}
+void PitchLimitsCopy(uint8_t* out, const uint8_t* from) {  // 0x1ed94e0
+  std::memcpy(out + 0x28, from + 0x28, 0x14);
+  out[0x3c] = from[0x3c], out[0x3d] = from[0x3d];
+  std::memcpy(out + 0x40, from + 0x40, 0xc);
+  Mark(out, 0x3ff);
+}
 }  // namespace
 
-const ContextPart kNumberPart = {0x40, 0x2c, 2, NumberLerp, NumberCopy};
+const ContextPart kNumberPart = {0x40, 0x2c, 2, true, false, NumberLerp, NumberCopy};
+const ContextPart kPivotPart = {0x70, 0x5c, 4, false, false, PivotLerp, PivotCopy};
+const ContextPart kPitchLimitsPart = {0x50, 0x3d, 0x40, true, true, PitchLimitsLerp, PitchLimitsCopy};
 
 void FadeSpring(uint8_t* fade, float gain) {
   sf g = gain;
@@ -104,7 +143,8 @@ bool ChannelBlend(uint8_t* channel, uint8_t* result, uint8_t* set, float unscale
       x = (sf(1.0f) - Curve(Countdown(fade, unscaledDt, rd<float>(fade, kFadeOut)))) * rd<float>(fade, kFadePeak);
     }
     x = Sat(x);
-    const sf peak = fmax_sse(sf(rd<float>(fade, kFadePeak)), x);
+    const sf peakBefore = rd<float>(fade, kFadePeak);
+    const sf peak = part.peakFirst ? fmax_sse(peakBefore, x) : fmax_sse(x, peakBefore);
     wr<float>(fade, kFadePeak, float(peak));
     wr<float>(fade, kFadeWeight, float(x));
     sf weight;  // the layer's share of the mix
@@ -135,7 +175,8 @@ bool ChannelBlend(uint8_t* channel, uint8_t* result, uint8_t* set, float unscale
       weight = fmin_sse((sf(rd<float>(fade, kFadeWeight)) - before) + rd<float>(channel, weightAt), sf(1.0f));
       wr<float>(channel, weightAt, float(weight));
     } else {  // fading out
-      weight = fmin_sse(sf(rd<float>(channel, weightAt)), Ratio(x, peak));
+      const sf share = rd<float>(channel, weightAt), left = Ratio(x, peak);
+      weight = part.ratioFirst ? fmin_sse(left, share) : fmin_sse(share, left);
       wr<float>(channel, weightAt, float(weight));
       if (sf(0.01f) >= x) {  // .rdata 0x5301270: faded out, the layer is free
         asked[part.modified] = 0, Mark(asked, part.modifiedBit);

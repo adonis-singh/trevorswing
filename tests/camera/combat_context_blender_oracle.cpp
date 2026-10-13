@@ -1,7 +1,7 @@
 // Oracle test of port/camera/combat_context_blender.cpp against Spider-Man2.exe (docs/re/combat-camera.md): the context blender's channel blend for the
-// one-number parts, 0x9d0150 (FOV), 0x9ce830 (BaseCameraDistance) and 0x9cfb00 (DynamicPitch), and the fade's spring setup 0x9d2410. The originals run
-// on random channel images (NaN, infinities and signed zeros included) with their callees as they are (SpringStep 0x3113210, 0x9d2410, the parts'
-// copies 0x1ed9010 / 0x1ed89c0 / 0x1ed8f90). Compared: the channel, the two parts written, the result.
+// one-number parts, 0x9d0150 (FOV), 0x9ce830 (BaseCameraDistance) and 0x9cfb00 (DynamicPitch), for BasePivot 0x9cee80 and PitchLimits 0x9d07a0, and
+// the fade's spring setup 0x9d2410. The originals run on random channel images (NaN, infinities and signed zeros included) with their callees as they
+// are (SpringStep 0x3113210, 0x9d2410, the parts' lerps 0x9c7130 / 0x9c73d0 and copies 0x1ed9010 / 0x1ed89c0 / 0x1ed8f90 / 0x1ed8a40 / 0x1ed94e0). Compared: the channel, the two parts written, the result.
 // Usage: combat_context_blender_oracle <recordings dir> <test set file> [cases]
 #include <cstdio>
 #include <cstdlib>
@@ -84,17 +84,19 @@ int main(int argc, char** argv) {
   };
   const Channel channels[] = {{"0x9d0150 FOV", o.fn<Blend>(0x9d0150), &kNumberPart},
                               {"0x9ce830 BaseCameraDistance", o.fn<Blend>(0x9ce830), &kNumberPart},
-                              {"0x9cfb00 DynamicPitch", o.fn<Blend>(0x9cfb00), &kNumberPart}};
+                              {"0x9cfb00 DynamicPitch", o.fn<Blend>(0x9cfb00), &kNumberPart},
+                              {"0x9cee80 BasePivot", o.fn<Blend>(0x9cee80), &kPivotPart},
+                              {"0x9d07a0 PitchLimits", o.fn<Blend>(0x9d07a0), &kPitchLimitsPart}};
   const auto oSpring = o.fn<MSABI void (*)(void*, float)>(0x9d2410);
   const float dts[] = {0.0f, -0.0f, 0.0164f, 0.0167f, 0.0179f, 1.0f / 60, 0.001f, -0.01f, 0.1f};
-  int counts[4] = {}, used = 0, layersUsed = 0, mixed = 0, sets = 0, freed = 0, springs = 0, holdsEnded = 0, tops[6] = {};
+  int counts[6] = {}, used = 0, layersUsed = 0, mixed = 0, sets = 0, freed = 0, springs = 0, holdsEnded = 0, tops[6] = {};
   for (int i = 0; i < n; ++i) {
     const bool special = r.chance(15);
     const float dt = r.chance(70) ? dts[r.next() % 9] : special ? F(0.05f) : r.uni(0.0f, 0.05f);
     const float unscaled = r.chance(60) ? dt : r.chance(70) ? dts[r.next() % 9] : special ? F(0.05f) : r.uni(0.0f, 0.05f);
     const int kind = int(r.next() % 20);
     if (kind == 0) {  // 0x9d2410
-      counts[3]++;
+      counts[5]++;
       uint8_t fade[2][0x48];
       RandomBytes(fade[0], 0x48);
       std::memcpy(fade[1], fade[0], 0x48);
@@ -133,8 +135,8 @@ int main(int argc, char** argv) {
     k.eq_bytes({g_result[1], part.size}, {g_result[0], part.size}, c.name, uint64_t(i));
     k.eq_bytes({g_set[1], part.size}, {g_set[0], part.size}, c.name, uint64_t(i));
   }
-  std::fprintf(stderr, "%d cases: %d FOV, %d BaseCameraDistance, %d DynamicPitch, %d 0x9d2410; a layer in use in %d (%d layers, %d on the spring), the result mixed in %d, the set part taken in %d, "
+  std::fprintf(stderr, "%d cases: %d FOV, %d BaseCameraDistance, %d DynamicPitch, %d BasePivot, %d PitchLimits, %d 0x9d2410; a layer in use in %d (%d layers, %d on the spring), the result mixed in %d, the set part taken in %d, "
                        "layers free after %d, hold times ended (or none) %d, the top layer 0..4 / none %d/%d/%d/%d/%d/%d\n",
-               n, counts[0], counts[1], counts[2], counts[3], used, layersUsed, springs, mixed, sets, freed, holdsEnded, tops[0], tops[1], tops[2], tops[3], tops[4], tops[5]);
+               n, counts[0], counts[1], counts[2], counts[3], counts[4], counts[5], used, layersUsed, springs, mixed, sets, freed, holdsEnded, tops[0], tops[1], tops[2], tops[3], tops[4], tops[5]);
   return k.report();
 }
