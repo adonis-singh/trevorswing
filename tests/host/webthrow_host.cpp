@@ -40,6 +40,7 @@
 #include "traversal.h"
 #include "webropes.h"
 #include "webwhip.h"
+#include "whipcarry.h"
 #include "wwise_engine.h"
 
 using namespace msm2host;
@@ -1324,6 +1325,38 @@ int main(int argc, char** argv) {
                 Check(step < 40.0f, n + ": the hero's facing never steps more than 40 degrees in a frame");
             }
         }
+    }
+    if (std::getenv("WEBTHROW_FOREARM")) {  // the arm against the line it holds, by phase: forearm (shoulder to hand) against hand to thing, and the thing's bearing against the web end's
+        g_whipFollowEnd = std::getenv("WEBTHROW_FOLLOW") != nullptr;
+        for (int kind = 0; kind < 2; ++kind) {
+            FloorWorld w;
+            (kind ? w.hasVehicle : w.hasPed) = true;
+            Script sc{300, kind ? -1 : 9, 620};
+            const Result r = Run(argv, w, sc);
+            const int at = kind ? w.thrownFrame : w.releasedFrame;
+            const auto ang3 = [](const Vec3& a, const Vec3& b) {
+                const float la = std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z), lb = std::sqrt(b.x * b.x + b.y * b.y + b.z * b.z);
+                return la > 1e-5f && lb > 1e-5f ? std::acos(std::fmin(std::fmax((a.x * b.x + a.y * b.y + a.z * b.z) / (la * lb), -1.0f), 1.0f)) * 57.29578f : 180.0f;
+            };
+            const auto bearing = [](const Vec3& a, const Vec3& b) { return std::atan2(b.x - a.x, b.z - a.z) * 57.29578f; };
+            const auto wrap = [](float a) { return std::fabs(a - 360.0f * std::floor((a + 180.0f) / 360.0f)); };
+            struct Acc { float sum = 0, worst = 0, bsum = 0, bworst = 0; int n = 0; } spin, thr;
+            float stepMax = 0, thingStep = 0;
+            for (size_t i = 1; i < r.arm.size(); ++i) {
+                const auto& a = r.arm[i];
+                stepMax = std::fmax(stepMax, wrap(std::atan2(a.fwd.x, a.fwd.z) * 57.29578f - std::atan2(r.arm[i - 1].fwd.x, r.arm[i - 1].fwd.z) * 57.29578f));
+                if (a.frame >= at - 95 && a.frame <= at) thingStep = std::fmax(thingStep, wrap(bearing(a.hero, a.thing) - bearing(r.arm[i - 1].hero, r.arm[i - 1].thing)));
+                Acc* acc = a.frame >= at - 95 && a.frame < at - 36 ? &spin : a.frame >= at - 36 && a.frame <= at ? &thr : nullptr;
+                if (!acc) continue;
+                const float f = ang3({a.hand.x - a.shoulder.x, a.hand.y - a.shoulder.y, a.hand.z - a.shoulder.z}, {a.thing.x - a.hand.x, a.thing.y - a.hand.y, a.thing.z - a.hand.z});
+                const float b = wrap(bearing(a.hero, a.thing) - bearing(a.hero, a.webEnd));
+                ++acc->n, acc->sum += f, acc->worst = std::fmax(acc->worst, f), acc->bsum += b, acc->bworst = std::fmax(acc->bworst, b);
+            }
+            std::printf("  FOREARM %s%s: spin %d frames forearm-to-line mean %.1f max %.1f, thing-to-web-end bearing mean %.1f max %.1f; throw %d frames forearm-to-line mean %.1f max %.1f, bearing mean %.1f max %.1f; "
+                        "the hero's facing steps at most %.1f deg a frame, the thing's bearing %.1f\n", kind ? "vehicle" : "ped", g_whipFollowEnd ? " (follows the web end in the throw)" : "", spin.n, spin.sum / std::max(spin.n, 1), spin.worst,
+                        spin.bsum / std::max(spin.n, 1), spin.bworst, thr.n, thr.sum / std::max(thr.n, 1), thr.worst, thr.bsum / std::max(thr.n, 1), thr.bworst, stepMax, thingStep);
+        }
+        g_whipFollowEnd = false;
     }
     if (std::getenv("WEBTHROW_ARM")) {  // the arm against the carried thing, per frame (a measurement)
         for (int kind = 0; kind < 2; ++kind) {

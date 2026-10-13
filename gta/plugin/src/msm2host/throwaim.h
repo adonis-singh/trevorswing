@@ -17,7 +17,7 @@
 namespace msm2host::throwaim {
 
 constexpr float kMinDistance = 15.0f, kDefaultDistance = 40.0f, kChestHeight = 1.3f, kRayLength = 250.0f;
-constexpr float kPersonDrag = 0.42f, kVehicleDrag = 0.0f;  // 1/s, measured live (docs/log/claude-webthrow.md round two)
+constexpr float kPersonDrag = 0.47f, kVehicleDrag = 0.0f;  // 1/s, measured live (docs/log/claude-webthrow.md round two)
 constexpr float kGravity = 9.8f;  // GTA's and MSM2's (the fly back's gravity 9.8, docs/log/claude-yankport.md)
 
 struct Point {

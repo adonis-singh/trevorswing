@@ -70,6 +70,8 @@ def main() -> None:
     ap.add_argument("--launch-jump-taps", type=int, default=2)
     ap.add_argument("--look", default="", help="the right stick during each hold of --button: RX/FROM/TO steps, comma separated, seconds from the press (0.7/0.3/1.5: "
                     "rx 0.7 from 0.3 s to 1.5 s; the camera turns right). The web throw's aim follows the camera, so this turns the camera during the carry")
+    ap.add_argument("--at", help="X/Y/Z: Trevor is put here first (a session starts on the plaza at 195,-933)")
+    ap.add_argument("--cam-yaw", type=float, help="turn Trevor until the shown camera's yaw (cam_rz) is this many degrees (GTA's heading convention), within 1.5")
     ap.add_argument("--web-rule", type=int, help="HARNESS ONLY, ctl web_throw: the web throw's aim rule, 0 the camera's heading (round one), 1 the aim point at the screen centre's ray")
     ap.add_argument("--vehicle-side", type=float, default=0.0, help="metres the spawned vehicle stands to Trevor's right of straight ahead")
     ap.add_argument("--aim-car", help="MODEL/DIST/SIDE: a second vehicle, frozen, DIST metres ahead of Trevor and SIDE metres to his right: something far for the throw to aim at")
@@ -105,6 +107,26 @@ def main() -> None:
         g.send("tp " + st["pos"].replace(",", " ") + f" {a.heading}", 60)
         g.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
         time.sleep(1.0)
+    if a.at:
+        g.send("tp " + " ".join(a.at.split("/")) + " 0", 60)
+        time.sleep(1.0)
+    if a.cam_yaw is not None:
+        # the camera settles at an offset from the heading that depends on where it was: turn Trevor until the shown camera's yaw is a.cam_yaw (cam_rz, degrees)
+        heading = a.cam_yaw
+        for _ in range(4):
+            st = g.parse(g.send("state"))
+            g.send("tp " + st["pos"].replace(",", " ") + f" {heading % 360:.1f}", 60)
+            g.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
+            time.sleep(1.5)
+            g.send("log combat")
+            time.sleep(0.4)
+            g.send("log off")
+            rz = float(list(csv.DictReader(open(g.CTL / "combat.csv")))[-1]["cam_rz"])
+            err = (a.cam_yaw - rz + 540) % 360 - 180
+            print(f"camera yaw {rz:.1f} (wanted {a.cam_yaw}) with Trevor at {heading % 360:.1f}")
+            if abs(err) < 1.5:
+                break
+            heading += err
     if a.advance:
         st = g.parse(g.send("state"))
         x, y, z = map(float, st["pos"].split(","))

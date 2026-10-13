@@ -59,16 +59,16 @@ def miss_report(session: Path, rows: list, release: int, pos, world: dict, thing
     v0 = None
     if "vel" in info:
         v0 = math.hypot(*info["vel"])
-    # the flight: from the release until it comes down (its speed falls under 40 % of the launch speed, or 2.5 s)
+    # the flight: from the release until it meets something (its speed over 3 rows falls under half of the 3 rows before: the ground, a wall, a car) or 3.5 s
     path = []
-    for k in range(0, 150):
+    for k in range(0, 210):
         q = pos(release + k) if release + k < len(rows) else None
         if q is None:
             break
         path.append(q)
-        if k > 4:
-            sp = math.dist(q, path[-2]) * 60.0
-            if v0 and sp < 0.4 * v0:
+        if k > 9:
+            now, before = math.dist(path[-1], path[-4]), math.dist(path[-4], path[-7])
+            if before > 0.3 and now < 0.5 * before:
                 break
     if len(path) < 6:
         print("MISS: no flight rows")
@@ -88,7 +88,7 @@ def miss_report(session: Path, rows: list, release: int, pos, world: dict, thing
         return abs((q[0] - cx) * fwd[1] / fh - (q[1] - cy) * fwd[0] / fh)
 
     land = path[-1]
-    print(f"FLIGHT: {len(path) - 1} rows ({(len(path) - 1) / 60:.2f} s) to coming down at ({land[0]:.1f} {land[1]:.1f} {land[2]:.1f}), {math.dist(p0[:2], land[:2]):.1f} m horizontally from the release place")
+    print(f"FLIGHT: {len(path) - 1} rows ({(len(path) - 1) / 60:.2f} s) to where it meets something (or 3.5 s) at ({land[0]:.1f} {land[1]:.1f} {land[2]:.1f}), {math.dist(p0[:2], land[:2]):.1f} m horizontally from the release place")
     print(f"CENTRE: release place {plane_dist(p0):.1f} m beside the screen centre's vertical plane; the flight passes it at {min(plane_dist(q) for q in path):.1f} m at nearest "
           f"({min(plane_dist(q) for q in path[len(path) // 3:]):.1f} m after the first third), nearest to the 3D centre ray {min(ray_dist(q) for q in path):.1f} m; it comes down {plane_dist(land):.1f} m beside the plane; "
           f"camera pitch {float(r['cam_rx']):.1f} deg")
