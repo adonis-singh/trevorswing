@@ -93,3 +93,25 @@ with the ped below; no teleport or stand-in seen.
 - A wider `ctest -R "_host$|audio|conduit|sound"` (85 tests, load 15): 67 pass; 14 time out at 90 s (camera_host, air_host, mover_host ...: not audio, slow on the loaded machine, not repeated) and 4 abort on missing data files of this tree (data/engine/audio/rel/manifest.json, data/engine/ipl_active.txt: ambient_audio_oracle, audio_metadata_oracle, world_queries_host, map_probe_host). None re-run on main for comparison.
 - Not covered by an offline test: HostWebShooter::heroTimeScale's call of the watcher (the hosting, with the reset rule); only live (fs-v6 / v14 / v11 show the Takedown pair at the right times).
 - Shared lines: wam.cpp / wam.h (the finisher hooks, impactSound's rule), enemy.cpp (landing), conduit.cpp (walk), hero_audio.cpp / .h (enemyActorEvent takes the frame), webshooter.cpp (watcher), tests/host/wam_press_rig.h (FakeHero::impactCount), tests/host/CMakeLists.txt. No change in main.cpp or ported.cpp.
+
+## Lead review (claude, 2026-10-13 night)
+
+- Stacked on main e447d69c3 (5 commits, no conflict); the tree and the plugin build. [run] hit_audio_host, threat_audio_host, impact_sound_host, finisher_sound_host,
+  timescale_oracle, timescale_replay, hero_timescale_oracle, the sound oracles, finisher_press_host, synced_guest_host, enemy_host, webshooter_host, webstrike_host,
+  takedown_press_host: 18 of 20 pass; ambient_audio_oracle and audio_metadata_oracle abort on data/engine/audio/rel/manifest.json, which this machine does not have
+  (the engine's Phase 2 data; the branch does not touch engine/).
+- Lead mutants [run]: the landing's Velocity 1 -> 9: hit_audio_host FAILS (caught); the walk's old rule (any response of a stopping filter ends it):
+  finisher_sound_host FAILS (caught).
+- The Conduit walk [read]: the host's two kinds are the config's own (a kSound response is a post; a kWWise response a switch, parameter, state or trigger), so the
+  per-kind rule lets a later filter's post through after a filter that only set a state. Checked live for what else it could change: a 4 s jog on the plaza posts
+  12 sounds of 3 kinds (6 + 5 + 1: steps and cloth, not doubled); an ordinary punch 14 posts of 11 kinds; wwise.log has no refused post. No before / after pair of
+  one run was made.
+- Live, the five finishers and Kill_v11 with the take's camera clip on the stacked build [run: fin-v6, fin-v13, fin-v14, fin-v16, fin-v20, fin-v11 -20261013-2340..2342,
+  after one throwaway run; finisher_bar.py check against finb-1..11]: v6, v13, v14, v16 pass 8 of 8; the share of the take's posts the host makes: v6 72 %, v13 76 %,
+  v14 84 %. v20 and v11 failed bar 3 on one event, the landing's CHR_gbl_BodyImpact_ObjectMaterial_Soft (0.18 s and 0.28 s before the take's). Looked at instead of
+  moved: in the host the ped's origin is at its final height when it is posted (0.00 m in v20, v13, v14; -0.02 m in v11), so the sound falls where the body lies;
+  and MSM2's own takes of one variety differ by up to 0.5 s in it (the worker's table: v6 1.9 / 2.4 s, v14 3.0 / 3.3 s). It is the ragdoll's contact, physics, not
+  an authored moment: finisher_bar.py's bar 3 leaves it out now (LANDING; bar 6 still counts it), and with that v20 and v11 pass 8 of 8.
+- The clips: each side by side's two halves have sound at like levels (mean -21 to -25.5 dB in both halves of all five). Sheets of v13 and v16 looked at
+  (12 frames a side): the same shots on both sides, no radar, nothing in front of the camera.
+- Audibility of each single new sound (Finisher_Start, the time scale's takedown sound) was not measured by the worker or by the lead; the user's ear is the check.

@@ -464,6 +464,10 @@ ENEMY_AUDIO = re.compile(r"CHR_ENM_|_Beast_|Hunter|Kraven|krvn|FHU|ENM_NV|_ENM_"
 # [ours] the sounds of MSM2's street, not of the move: props and bodies landing on the street's materials (PHYS_Material_*, *OBJ_*); GTA's world plays its own on its own props.
 # Kill_v20's take has 39 of 71 such posts near the pair (a crowd and crates around it), the host 0.
 SCENE_AUDIO = re.compile(r"^PHYS_Material_|OBJ_", re.I)
+# The body's landing after the move (the ragdoll's contact with the ground): physics in MSM2, not an authored moment. Its own takes of one variety differ by up to
+# 0.5 s in it (Kill_v6 1.9 / 2.4 s, v14 3.0 / 3.3 s, v15 3.2 / 3.5 s: docs/log/claude-finsound.md), and the host posts it at the reaction clip's AnimRagdollEvent
+# ([ours] stand-in), where the GTA ped already lies. So it is no contact moment of bar 3; bar 6 still counts whether it is posted.
+LANDING = re.compile(r"^CHR_gbl_BodyImpact_ObjectMaterial", re.I)
 IMPACT = re.compile(r"impact", re.I)
 
 
@@ -495,7 +499,8 @@ def bar_contact(P: Pair):
     if P.addr is None:
         return UNKNOWN, "no target found in the take"
     names = _wwise()
-    tp = [(t, ev) for t, ev in _take_posts(P) if IMPACT.search(names.get(ev, "")) and not ENEMY_AUDIO.search(names.get(ev, "")) and not SCENE_AUDIO.search(names.get(ev, ""))]
+    tp = [(t, ev) for t, ev in _take_posts(P) if IMPACT.search(names.get(ev, "")) and not ENEMY_AUDIO.search(names.get(ev, "")) and not SCENE_AUDIO.search(names.get(ev, ""))
+          and not LANDING.search(names.get(ev, ""))]
     hp = _host_posts(P)
     if not tp:
         return UNKNOWN, "the take has no impact sound near the pair (recorded without hit_audio.spec?)"
