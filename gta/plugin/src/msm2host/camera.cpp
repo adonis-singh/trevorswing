@@ -84,10 +84,10 @@ void HostCamera::ActivateCalls::snap() {
     cam::FollowCameraMover_Snap(c->mv_, c->matrix_, c->lens_, g);
 }
 
-void HostCamera::push(float time, CameraWorld& w, const cam::CameraNode* previous, float componentBlend) {
+void HostCamera::push(float time, CameraWorld& w, const cam::CameraNode* previous, float componentBlend, const BlendRequest* request) {
     const cam::CameraNode& top = previous ? *previous : blending_ ? blend_ : node_;
     cam::MoverActivateGame g{};
-    g.flags = previous ? 0x81u | (time < std::bit_cast<float>(0x38d1b717u) ? 2u : 0u) : 0x2181u;
+    g.flags = request ? request->flags : previous ? 0x81u | (time < std::bit_cast<float>(0x38d1b717u) ? 2u : 0u) : 0x2181u;
     g.time = time;
     g.blend = componentBlend;
     g.prev = true;
@@ -116,7 +116,7 @@ void HostCamera::push(float time, CameraWorld& w, const cam::CameraNode* previou
     b.farZ = top.farZ;
     b.fov = top.fov;
     b.duration = time;
-    b.type = previous ? 0 : 1;
+    b.type = request ? request->type : previous ? 0 : 1;
     b.flags = g.flags;
     b.easeIn = b.easeOut = std::bit_cast<float>(0x40a00000u) * std::bit_cast<float>(0x3e4ccccdu);
     blendFrom_ = from;
@@ -137,7 +137,7 @@ void HostCamera::blendUpdate(float dt) {
 void HostCamera::systemUpdate(float dt, CameraWorld& w) {
     if (externalPending_) {
         externalPending_ = false;
-        push(externalTime_, w, &externalFrom_, externalBlend_);
+        push(externalTime_, w, &externalFrom_, externalBlend_, externalRequested_ ? &externalRequest_ : nullptr);
     }
     if (pushPending_) {
         pushPending_ = false;
@@ -168,9 +168,11 @@ void HostCamera::resetInactive(bool snap, CameraWorld& w) {
     reset(w);
 }
 
-void HostCamera::activateFrom(const cam::CameraNode& previous, float componentBlend, float time, CameraWorld& w) {
+void HostCamera::activateFrom(const cam::CameraNode& previous, float componentBlend, float time, CameraWorld& w, const BlendRequest* request) {
     controllerUpdate(componentBlend == 0, w);
     externalFrom_ = previous;
+    externalRequested_ = request != nullptr;
+    if (request) externalRequest_ = *request;
     externalBlend_ = componentBlend;
     externalTime_ = time < 0 ? std::bit_cast<float>(0x3f400000u) : time; // 0x105f219, .rdata 0x52f91cc.
     externalPending_ = true;

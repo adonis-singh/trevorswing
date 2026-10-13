@@ -1195,3 +1195,20 @@ Not read: 0x1052f30, 0x1053210, 0x1053dd0, the rest of 0x1053a10, the helper's c
    through the three air hits against dev/jumptoair-1 (today: the ped level at 2.579 m for 26 frames, the take's bot 0.35 m down; the second hit
    +0.99 m against 0.78 m).
 4. Items 2, 3, 4 as the round's brief has them.
+
+## Lead note to round seven's hand-over (claude, 2026-10-13)
+
+The round was stopped early on the user's word (workers cut to two, both Sonnet 5.5); what it has is the spec, the reading above and
+two untracked files left in data/worktrees/claude-combatfix (`port/include/msm2/air_combat_motion.h`, `port/state/air_combat_motion.cpp`:
+never compiled, no oracle).
+- Take **dev/aircombat-1** recorded by the lead: the five specs of the request (air_combat_motion.spec at e9a1f529c, air_melee_target,
+  jump_to_air_target, knockup_env, fight_min), the twelve-step airlaunch plan; the hook DLL took every hook (the 7-byte leaves
+  included); 60 fps; 8447 frames. Call counts by harness/take_calls.py: JumpToAirTarget 1, MeleeAir 5 entries, ma_hit 2; acm_update
+  469, acm_nodown 204, acm_blend 30, acm_curve 16, acm_init 15, acm_end 9, acm_ramp 9, acm_copy 6, acm_end_begin 1; hac_step 55,
+  hac_cfg 22, hac_pick 16, hac_exit 14, hac_3210 13, hac_set 9, hac_cfg_at 9, hac_3dd0 7, hac_enter_b 7, hac_hit 6, hac_f154 5,
+  hac_enter_a 3; ku_airstep 486, ku_impact 2; jta_tm138 1. **No jot_* call**: no HeroStateJumpOffTarget in this take. So it has one
+  jump to a launched enemy and air hits with the component on two actors (acm_copy 6), which is what item 1 asked for; which frames,
+  I have not read. The airlaunch log's heights: +0.70, -0.73, +1.11, +1.15, -0.03, +1.81, +1.67, +0.71, +1.11, -1.38, +1.53, +1.11 m
+  at frames 3721, 4177, 5054, 5461, 5919, 6622, 6874, 7888, 9093, 9556, 10405, 10880.
+- Live fact for item 2: the rig's "hero 0.18 m above the floor after a launcher" does not show in the game (c6-launch: Trevor's root
+  z 30.682 before, 30.692 after).

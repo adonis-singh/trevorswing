@@ -1459,8 +1459,15 @@ private:
         camera_.targetEnd();
         camFx_ = true;
         const CombatCameraOut combat = combatCameraFrame(dt, moved, camera_.mover().yaw - followYaw, camera_.mover().pitch - followPitch);
-        if (combat.toFollow) camera_.activateFrom(combat.last, 0.0f, combat.blendTime, camWorld_);
+        if (combat.toFollow) {  // the follow request's own type and flags (0x105f0e0: type 1 out of the combat camera)
+            const HostCamera::BlendRequest request{combat.blendType, combat.blendFlags};
+            camera_.activateFrom(combat.last, 0.0f, combat.blendTime, camWorld_, &request);
+        }
         camera_.systemUpdate(dt, camWorld_);
+        if (combat.toFollow && g_combatCameraTest.record) {
+            const msm2::camera::CameraNode& b = camera_.blendNode();
+            g_combatCameraTest.followBlends.push_back({HostCombatCamera::kFollow, b.duration, uint32_t(b.type), uint32_t(b.flags)});
+        }
         cam_ = combat.shown ? combat.view : camera_.view();
         combatShown_ = !combat.shown ? 0 : combatCam_->blendDuration() > 0.0f ? 1 : 2;
         const float lensFov = combat.shown ? combat.fov : camera_.viewFov();
@@ -1488,12 +1495,23 @@ private:
             if (combatCam_->active()) combatCam_->reset();  // switched off in a fight: the follow camera at once
             return {};
         }
+        // [ours] The camera manager's enemy list (+0x1320) is the fight, not the street (the user, 2026-10-06: "in combat should only begin once fight
+        // begins"): the enemies in the fight with the hero (WorldEnemy::fighting: GTA's combat AI on him, a ped his hit struck that does not flee, the
+        // police while he is wanted) and the peds of the melee move he is in (the synced move's guests, the air melee's). A ped he knocked out
+        // stays until its MSM2 reaction ends and GTA's death takes it off World::enemies. The weigh, the sources and the main target see no other ped.
+        std::vector<WorldEnemy> fight;
+        {
+            const std::vector<int> struck = synced_.active() ? synced_.guests() : air_.meleeGuests();
+            for (const WorldEnemy& e : enemies_)
+                if (e.fighting || std::find(struck.begin(), struck.end(), e.entity) != struck.end()) fight.push_back(e);
+        }
         struct Inputs final : CombatMoverInputs {
             Ported* o;
+            const std::vector<WorldEnemy>* fight;
             float yaw, pitch;
             void Sources(std::vector<Source>& out) override {
                 const Vec3 hero = o->pos_, chest = hero + kUp * 1.0f;
-                for (const WorldEnemy& e : o->enemies_) {
+                for (const WorldEnemy& e : *fight) {
                     RayHit hit;
                     const bool blocked = o->world_->ray(chest, e.pos + kUp * 1.0f, hit) && hit.entity != e.entity;
                     out.push_back({e.entity, e.pos, e.rider, !blocked});
@@ -1503,12 +1521,12 @@ private:
             int MainTarget() override {
                 const msm2::wamuser::HeroWAMUser& u = o->wam_->user();
                 const int ped = u.moveTargetCount > 0 ? o->wam_->pedOf(u.moveTargets[0]) : 0;
-                for (const WorldEnemy& e : o->enemies_)
+                for (const WorldEnemy& e : *fight)
                     if (e.entity == ped) return ped;
                 return 0;
             }
             Vec3 Place(int entity) override {
-                for (const WorldEnemy& e : o->enemies_)
+                for (const WorldEnemy& e : *fight)
                     if (e.entity == entity) return e.pos;
                 return o->pos_;
             }
@@ -1519,13 +1537,21 @@ private:
                 return reach > 0.0f && o->world_->sweep(from, from + offset, 0.2f, hit) ? std::max(0.05f, hit.dist / reach) : 1.0f;
             }
         } inputs;
-        inputs.o = this, inputs.yaw = followYaw, inputs.pitch = followPitch;
+        inputs.o = this, inputs.fight = &fight, inputs.yaw = followYaw, inputs.pitch = followPitch;
         using namespace msm2::combatcam;
         CombatCameraIn in;
-        in.dt = dt, in.now = now_, in.frame = frame_;
+        // [ours] The clock: MSM2's game clock is minutes old at any fight and a built mover's and blender's own clocks are 0; the traversal's starts
+        // at 0 with every hand-over, so it is given ten minutes on (within 0.5 s of 0 the blender puts no Ground context on: 0x9d1e80).
+        in.dt = dt, in.now = now_ + 600.0, in.frame = frame_;
         in.hero = moved;
         in.heroVelocity = (carry_ + disp_) * (1.0f / dt);
-        in.grounded = grounded_;
+        // The hero's WAMUserStateFlags as the blender's base context reads them (0x9d1e80): kOnGround and kNearGround are the hosted user's own
+        // (LocationUpdate, every frame); kPerch and kBeam are the macro bits 19 and 20 HeroMacroState's vf10 0xf1b350 gives the user (the host's user
+        // is not handed them). The velocity is the mover's GetVelocity as the user's location pass asks it (vf16's argument here is not read).
+        const msm2::wamuser::HeroWAMUser& user = wam_->user();
+        in.onGround = msm2::wamuser::HasFlags(user, msm2::wamuser::kOnGround), in.nearGround = msm2::wamuser::HasFlags(user, msm2::wamuser::kNearGround);
+        in.perch = (macro() & 0x80000) != 0, in.beam = (macro() & 0x100000) != 0;
+        in.moverVelocityY = moverVel(true).y;
         RayHit floor;
         const Vec3 feet = xyz(moved.r[3]);
         in.groundFound = world_->ray(feet + kUp * 0.5f, feet - kUp * 30.0f, floor);
@@ -1537,7 +1563,7 @@ private:
         in.timeInState = timeInState();
         combatStickIdle_ = cameraIdleAfter(combatStickIdle_, pad_, dt);
         in.stickIdle = combatStickIdle_;
-        in.enemies = &enemies_;
+        in.enemies = &fight;
         in.follow = camera_.node();
         in.follow.m = in.follow.pose = camera_.matrix(), in.follow.fov = camera_.lensFov();
         in.pivotBase = camera_.blender().pos;
