@@ -243,4 +243,137 @@ inline constexpr uint32_t kTagHitDirection = 0xd2af81f0, kHitDirectionFront = 0x
                           kHitDirectionRight = 0xcfd291ce;
 uint32_t HitDirection(const float dir[3], const float facing[3], bool twoWay, bool sides, bool mirror);
 
+// ---- BotStateDeathAnimGame (vtable 0x5302ce8, 0x120 bytes) and BotStateDeathAnimLocal (0x5367e70): the state 0x4b4fa0 starts ----
+// docs/re/enemy-react.md "Round twenty". The ports work on the state's image (MSM2's offsets) and ask the engine through DeathStateEnv.
+inline constexpr size_t kDeathStateSize = 0x120;
+enum : size_t {
+  kDsAnim = 0x60,       // i32 the anim instance's handle (<= 0: none)
+  kDsScaleFrom = 0x64,  // f32, f32 +0x68: the clip times a knock-back distance is scaled between (0x823410)
+  kDsParams = 0x78,     // the params' first 0x68 bytes (state +0x78 + n = params +n)
+  kDsRagdoll = 0xe0,    // u32 the handle of the actor's component 0xc1e7f60 (the ragdoll's; the local state's gate asks it)
+  kDsScaler = 0xe4,     // u32 the handle of the root motion scaling component (params +0x63)
+  kDsPause = 0xe8,      // u32 the hit pause's handle
+  kDsImpacted = 0xf0,   // u8 set by the state's impact handler
+  kDsScaled = 0xf1,     // u8 the root motion is scaled by +0xf4 (y) and +0xf8 (x, z)
+  kDsScaleY = 0xf4,
+  kDsScaleXZ = 0xf8,
+  kDsScaleOff = 0xfc,   // f32 the clip's AnimScaleTranslationOffEvent (-1: none): past it the scaling ends
+  kDsBlend = 0x100,     // f32 the class request's blend time
+  kDsPop = 0x104,       // u8 PopMotionToHitDirection
+  kDsDeleteOnImpact = 0x105,
+  kDsStill = 0x106,     // u8: the Update moves the bot by nothing
+  kDsDamager = 0x108,   // u32
+  kDsBlanketA = 0x114,  // u32 (-1: none), u32 +0x118: the WebBlanketActivateEvent's words; +0x11c u8 sent
+};
+inline constexpr uint32_t kEventAnimRagdoll = 0x8b8bf08f, kEventScaleTranslationOff = 0xa2db0e32, kEventSyncedAnimImpact = 0x5c8c0ec0,
+                          kTagHitLocation = 0xd7569c2c, kHitLocationTorso = 0x7553f95f, kTagIndex = 0x6db5aa73;
+class DeathStateEnv {
+ public:
+  virtual ~DeathStateEnv() = default;
+  // Engine calls the ports make in MSM2's order without reading a result.
+  enum What : uint32_t {
+    kBaseEnter = 1,    // BotStateBase's OnEnter 0x32e8060
+    kMoverVf46,        // [cache +0x98] vf46(0), for params +0x5c
+    kAnimSetVf10,      // [cache +0x130] vf10 (the env's: when there is one)
+    kConfigVf65,       // the death config ([cache +0x78]) vf65; kConfigVf71: its vf71(-1.0), for params +0x62
+    kConfigVf71,
+    kVf29,             // the state's vf29 0x32f1040, for params +0x61
+    kActor351fd40,     // 0x351fd40(actor), for params +0x5f; kObj118: 0x354e070 of [cache +0x118] (the env's: when there is one)
+    kObj118,
+    kRegisterRagdoll,  // 0x367ac10: the handler 0x32f1530 on the event of 0xc26b830 (the ragdoll component arrived)
+    kRegisterDamageA,  // the handler 0x32f13f0 on the events of 0xc26b818 and (kRegisterDamageB) 0xc26b858, for params +0x60
+    kRegisterDamageB,
+    kDeathStart,       // the messages BotDeathStartEvent, DeathFinishedEvent (params +0x5d), BotDeathCompleteEvent
+    kDeathFinished,
+    kDeathComplete,
+    kDestroy,          // 0x28a4cf0(actor): the bot is deleted
+    kFlag100,          // [cache +0x100] +0x98 |= 1, for params +0x79
+    kAttacker,         // 0xa27300(actor, the damager's actor)
+    kMover3534390,     // 0x3534390(0x35139d0(mover), params +0x70, 1, 0)
+  };
+  virtual void Note(uint32_t what, uint32_t arg) = 0;
+  virtual bool Machine() = 0;                          // 0x36751d0: the state machine's component (the events' and messages' target)
+  virtual bool HitPaused() = 0;                        // 0x342a180(actor)
+  virtual uint32_t Xorshift() = 0;                     // 0x307ec20
+  virtual bool Config() = 0;                           // the bot's BotConfigDeath [cache +0x78] is there
+  // Its DeathReactionMods (vf38: the entries of +0x60, 0x40 bytes each, their count +0x68); null without the list.
+  virtual const uint8_t* DeathMods(uint32_t* count) = 0;
+  virtual uint8_t* Mover() = 0;                        // [cache +0xf8]: its flags +0x154 and +0x77c are written
+  virtual bool Movable() = 0;                          // [cache +0xe8] is not null (0x32f1720 stops before the mover without it)
+  virtual void AnimStart() = 0;                        // the state's vf28 (DeathAnimStart)
+  virtual uint32_t DamagerId(const uint8_t* handle) = 0;  // 0x34d2e50 of the params' +0x68
+  // The hit react component (0xadf08f0): 0x69cb80(c, 0x69acb0(c), 1), 0x69cfd0(c, direction, 0), 0x69caf0(c, damager).
+  virtual void HitReactPose(const float direction[3], uint32_t damager) = 0;
+  virtual const uint8_t* Component(uint32_t keyRva) = 0;  // 0x29bd860 / 0x29bea20 on the bot's actor
+  virtual const uint8_t* Instance(int32_t handle) = 0;    // 0x28b6720(0xba9da60, handle): +0 its class, +0x3f4 its phase, +0x400 its duration
+  virtual float EventRange(const uint8_t* instance, uint32_t event) = 0;  // 0x3257000(actor, instance, event): -1 without the event
+  virtual float EventTime(uint32_t event) = 0;            // 0x3256ed0(actor, event, 0)
+  // 0x28cbdd0(anim, instance, out, t0, t1): the root's motion between two clip times; out +0x14 the translation.
+  virtual void RootBetween(const uint8_t* instance, float t0, float t1, float translation[3]) = 0;
+  virtual const uint8_t* Transform() = 0;                 // [actor]: 3 rows and the position (0x40), the scale +0x70; null without one
+  virtual bool CanScale(const uint8_t* instance) = 0;     // 0x336d760(actor, instance)
+  virtual uint32_t AddScaler(int32_t handle, float xz, float y, float rate) = 0;  // 0x28a42c0(actor, 0xc204020, {handle, xz, y, rate, 0}) +0x1c
+  virtual uint32_t HitPause(float duration, const float shake[3]) = 0;  // 0x342a450(&h, actor, duration, shake, 0)
+  virtual void PauseShare() = 0;                          // 0xaf6010(the damager's actor, the bot's handle): the bot's share of the damager's hit pause
+  virtual void DirectionTags() = 0;                       // 0x32ceed0(state +0x9c, anim, the actor's component 0xc1e8aa0)
+  virtual void SetTag(uint32_t tag, uint32_t value) = 0;  // 0x28ce990
+  virtual uint32_t Tag(uint32_t tag) = 0;                 // 0x28f3ac0(anim +0x158, tag)
+  virtual int32_t Request(uint32_t cls, float blend) = 0; // 0x28c7080(anim, &h, cls, 0, blend, 0)
+  virtual void SetRate(float rate) = 0;                   // 0x28ce590(anim, rate, 0)
+  virtual void SetTime(float time) = 0;                   // 0x28ce660(anim, time, 0)
+  virtual bool NearEnd(float time) = 0;                   // 0x28cb900(anim, time, 0)
+  virtual void PopToMotion(const uint8_t* instance) = 0;  // 0x32cf790(actor, state +0x9c, instance)
+  virtual void Turn(uint32_t tag) = 0;                    // 0x32cf730(actor, state +0x9c, tag, 0)
+  virtual void SetTransform(const Mat4& m) = 0;           // 0x2cf6980([actor], m)
+  virtual void WebBlanket(uint32_t a, uint32_t b) = 0;    // the message WebBlanketActivateEvent with +0x160 a, +0x164 b
+  virtual bool Scaler() = 0;                              // 0x29bd7b0(state +0xe4): the scaling component is there
+  virtual void ScalerDelta(float delta[3]) = 0;           // 0x336d540(the scaling component, delta, state +0x60)
+  virtual void RootDelta(float quat[4], float translation[3]) = 0;  // 0x425ee0(anim, block): the frame's root delta (block +4 the rotation, +0x14 the translation)
+  virtual void Move(const float delta[3], const float facing[3], float dt) = 0;  // the state's vf21 0x32e85d0(state, delta, facing, dt, 1)
+  virtual void DefaultMove(float dt) = 0;                 // the state's vf18 0x32e8260(state, dt)
+};
+// 0x823380 (with 0x32f0ea0 and the TransitionData base 0x3674cd0): BotStateDeathAnimGame's params. Bytes +0x1d .. +0x23 are not written.
+void DeathParamsInit(uint8_t* params);
+// 0x823410 with BotStateDeathAnim's 0x32f1720: OnEnter. The params are copied to +0x78; the blend is 0.05 s (0 with a hit pause time, params +0x54); the
+// config's DeathReactionModifier of the class (else its last entry without a name) draws the translation scales and, for a rate of 1, the rate; the mover's
+// flags; vf28; the hit pause of params +0x54 with the shake 0.05 x the direction; and for a knock-back distance (params +0x74 > 0) on a playing
+// instance the x, z scale that makes the clip's travel up to its AnimScaleTranslationOffEvent that distance.
+void DeathAnimEnter(uint8_t* st, const uint8_t* params, DeathStateEnv& env);
+// 0x8238a0 with 0x32f1e70 and 0x823c20: vf28, the animation's start. The bot's share of the damager's hit pause first: a bot that is paused then requests
+// its class without a blend. The direction tags, kHitLocation Torso for type 1 or 4, kIndex for params +0x5e; the class of params +0x48, else +0x44, else
+// (params +0x5b) Death; the rate; the turn (PopMotionToHitDirection, else with params +0x58 by the kHitDirection tag; mover: [cache +0xe8]) and, for
+// params +0x58 with the tag Back on React_Knockdown and the component 0xae511e0, the actor turned about; the clip starts at its SyncedAnimImpactEvent.
+void DeathAnimStart(uint8_t* st, bool mover, DeathStateEnv& env);
+// 0x823d50 with 0x32f20e0: Update. A paused bot moves by nothing and nothing else happens. Else by +0x106, the scaling component, +0xf1 (the root delta
+// on the actor's rows, y times +0xf4, x and z times +0xf8, until the clip passes +0xfc) or vf18; then the bot is deleted when params +0x5a and the
+// clip is within two frames of its end, or DeleteOnImpact and an impact.
+void DeathAnimUpdate(uint8_t* st, float dt, DeathStateEnv& env);
+
+// BotStateDeathAnimLocal: what holds the next state (BotStateRagdollGame, asked at once by the phase 9 handler) until the clip's AnimRagdollEvent.
+struct DeathLocal {
+  float delay = 0.0f;       // +0xe0: 0.05 .. 0.15 s, drawn at the entry
+  float eventTime = -1.0f;  // +0xe4: the clip's AnimRagdollEvent, 1e30 without one, -1 until read
+};
+class DeathLocalEnv {
+ public:
+  virtual ~DeathLocalEnv() = default;
+  virtual bool Component(uint32_t keyRva) = 0;  // the actor has it (0xbae3b20)
+  virtual const uint8_t* Game() = 0;            // 0x3675a30: the game state (its +0xf0 is read); null without one
+  virtual bool Gone() = 0;                      // the game state's vf8 0x32e8240: its anim instance is gone
+  virtual const uint8_t* Health() = 0;          // [cache +0xd8]: its +0x100 bit 1
+  virtual bool Dead() = 0;                      // its vf10
+  virtual float AnimTime() = 0;                 // 0x28cc750(anim, 0)
+  virtual bool NearEnd(float time) = 0;         // 0x28cb900(anim, time, 0)
+  virtual bool Ragdoll() = 0;                   // 0x29bd7b0(game +0xe0): the ragdoll component
+  virtual const uint8_t* Transform() = 0;       // [actor]: +0x5f, +0x8e bit 0
+  virtual bool RagdollReady() = 0;              // 0x32bef40(component), then 0x32beec0(component)
+};
+void DeathLocalEnter(DeathLocal& l, uint32_t draw);  // 0x32f24e0 (after the base 0x367dbb0): draw = Xorshift128
+void DeathLocalUpdate(DeathLocal& l, float (*eventTime)(void*), void* ctx);  // 0x32f2530: eventTime = 0x3256ed0(actor, AnimRagdollEvent, 0), asked once
+// 0x32f2590, the local state's vf16: the next state may start. At once for an actor with component 0xbae3b20, without a game state, with its instance
+// gone, or for a bot that is not dead. Else when the clip's time has reached the AnimRagdollEvent; before it (or without the event) when the clip is
+// within the delay of its end or the game state saw an impact; and then only with a ragdoll component that is ready, on an actor whose transform has
+// not +0x8e bit 0 (with +0x5f clear).
+bool DeathLocalGate(const DeathLocal& l, DeathLocalEnv& env);
+
 }  // namespace msm2::bot

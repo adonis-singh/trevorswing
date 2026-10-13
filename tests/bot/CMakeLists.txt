@@ -21,3 +21,6 @@ endforeach()
 # Oracle test of the death animation's start 0x4b4fa0 (msm2::bot::DeathAnim) and the hit direction tag 0x32cf830 (msm2::bot::HitDirection).
 difftest(bot_deathanim_oracle deathanim_oracle.cpp)
 target_link_libraries(bot_deathanim_oracle PRIVATE swingoracle)
+# Oracle test of BotStateDeathAnimGame and BotStateDeathAnimLocal (port/bot/death_state.cpp): the params, OnEnter, vf28, Update, the local state's gate.
+difftest(bot_deathstate_oracle deathstate_oracle.cpp)
+target_link_libraries(bot_deathstate_oracle PRIVATE swingoracle)
