@@ -1415,3 +1415,96 @@ A Sonnet 5.5 round. Its five commits after its merge of main cherry-picked on ma
   hung level. After the second hit the ped is lifted to 3.45 m and Trevor climbs past it to 3.93 m (0.7 m above it at the third hit),
   and at the end he hangs at 3.31 m for 30 rows before he falls: the round's open items (the second hit's lift, his side of the sink,
   the end phase), seen live. Merged as an improvement; the air combo stays in wip/.
+
+## Round ten (Sonnet): the hero's height through the air combo and its end
+
+Marks: [run] run here, [read] read in code or in a take's dump, [take] a recording's value, [ours] the host answers what MSM2 computes elsewhere. Merged main first (one conflict, this
+log: main's side). Commits: 874e4fdb5 (air.cpp, air.h, air_combat_host.h, enemy.cpp, enemy.h, melee_manager.cpp, melee_manager.h, traversal.h), then tests/host/jump_to_air_host.cpp
+(647a50abd, 890044ff1, afe939881) and the header's comment (545945ba5). Nothing in port/ changed: no new port, so no new oracle; the end phase's function (0xfaa7b0) and the fall's
+vf60 that calls it were ported and verified in rounds seven to nine, and only their host answers were missing.
+
+### What the takes say [take]
+The rig's hero stands with his transform's feet at 0.18 m where the ped's origin is 0 (the manager's view: hero y = pos.y - 1.0, ped y = its origin); the take's hero and enemies share one
+origin convention (nav_hero / wt_upd y - 1.2126). Compared in the manager's convention (`heroFeet = pos.y - 1.0`) the host's hero-above-ped offsets at the hits 2 and 3 were already the
+take's within 0.01 m (-0.144 / +0.488 against -0.154 / +0.478): what was wrong was the pair's heights (0.5 .. 0.7 m too high at the third hit) and what the hero does after it.
+1. **The AirCombatMotion's step reaches both sync participants in the take.** dev/aircombat-1 7929 .. 7938 (after the first hit), the hero's manager motion y (ma_motion post, equal to
+   ma_vf56's out): -0.0508, -0.0509, -0.0574, -0.0574, -0.0601, -0.0556, -0.0523, -0.0482 ...; the host's, with the same clip at the same clip times: -0.0451, -0.0214, -0.0302,
+   -0.0331, -0.0359 ...; take - host = -0.0295, -0.0272, -0.0243, -0.0242, -0.0195 ... = the hero's component steps (-0.0296, -0.0276, -0.0251, -0.0237 ...) from the second frame on.
+   After the second hit (dev/jumptoair-1, sam_solve, the same clip class 1d3d3f95 for the guest, same clip times): the guest's lift over the sync is 0.778 m, the host's 0.979 m, and
+   the difference grows with the cumulative sum of the steps (-0.032, -0.062, -0.090, -0.116, -0.139, -0.160, -0.179, -0.196, -0.210) to within 0.01 m from the third frame on.
+   The host had put the step on the ped's motion in the knock up only, and on the hero's in the vf56 else-branch, which the take's hero (flags 0x24 / 0x25: branch 1 or 3, the manager's
+   motion) never takes (hac_step, 0x1053150, has no call in aircombat-1 7929 .. 7995). **What in the exe adds the step is not found**: faa950's four direct callers are
+   BotStateKnockUp's motion, BotStateSyncedHitReact vf10 (in its path without the manager), 0x8a6a60 (a bot state) and 0x1053150; the hero's component is read once a frame in 7929 .. 7938
+   by none of those I could place. The host models the effect, [ours]: `MeleeAirManagerAnswers::AirStep` adds the hero's step to the manager's motion (the vf56 calls with no `face`), and
+   `MeleeManager::Frame::airStep` moves each driven guest's actor by it before the manager solves (`MeleeGuests::syncShift`, HostEnemies): the anchor of the pair and so the hero follow.
+   Each alone is not enough (hero only: seg 2 largest difference 0.56 m; guest only: 0.35 m; both: 0.18 m).
+2. **The fall's end phase was not hosted** (`HasVertical` false, `Vertical` threw): 0xfaa7b0 has one caller, HeroStateFallLocal vf60 0x12d34a0 (re/xref.py callers). dev/aircombat-1 shows
+   the hero's component updated and blended for 30 frames after the exit (acm_end_begin, then acm_update + acm_blend 7996 .. 8025). The port's fall reads it through `Vertical(gravity,
+   vy, dt)` (FallOnEnter keeps the handle and restarts the timer): hosted as `HostAirMotionEnv::HasVertical` (the handle still resolves) and `Vertical` (`AirCombatHost::endStep`).
+3. **The hang is MSM2's.** In dev/jumptoair-1 the hero stays in HeroStateMeleeAir 33 frames after the last hit (5998 -> exit 6031) at 3.22 -> 3.06 m, then falls with the eased start
+   (3.06 -> 3.00 m in 15 frames, 2.70 m in 29, 0.00 at the landing 51 frames after the exit); in dev/aircombat-1 42 frames (the move's clip). The host's state already ended 33 frames
+   after the last hit (the processor's exit conditions are the take's); what differed was the 0.19 m climb after the last hit (point 1) and the fall without the ease (point 2).
+4. **Ruled out**: the pull (kKpFlagsB bit 0 is clear in the take's re_knockup params, 0xa0, and in the host's, 0x20: neither pulls); the helper's pick and counts (entry 1 / count entry 0 / hit counts
+   1, 2, 3 at the hits, as the take); the entry params of the bot's knock up (class, peak, descend, travel, drag, flags 0x4d equal; `risen` is 0 on the host and -0.092 / 0.770 in the
+   take: it only matters with a peak above 0); the manager's c9c / ca4 / ca8 (the height blend is 0 in every frame of the take); the flag bits 6 and 7 of the driver's tail (stale: preserved
+   across enters, 0xe4 / 0x64 / 0x24 in one take). The hang of the ped after the second hit's lift was a race: the bot's knock up resumes at hit + 12 and reads the component's last
+   step (-0.0122 .. -0.0144) as its fall speed, while the hero's next move (and so the component's removal) came at hit + 12 on the host and hit + 13 in the take (the take's third tap
+   209 against 208 in the rig: the hits are 26 and 28 frames apart, as the take's, where they were 26 and 27).
+5. Not changed, found on the way: the jump to the launched enemy ends 0.12 m below the ped's origin on the host, 0.13 m above it in the take. The point is the communicator's apex plus the
+   target's centre height minus 1 (JumpToAirTargetPoint); the host's centre is kPedBoundsStanding 0.88 (a GTA ped), the take's follows from 0.92 to 1.11 (assuming the apex 3.0). The state also
+   ends a frame early (25 against 26 updates). Both move the combo's start by 0.05 .. 0.13 m and one frame; the centre height is used by other hosts (hit position), so it is left.
+
+### Heights [run] (jump_to_air_host, the case "X up there as the take's hero": taps 150 / 176 / 209, the hits at 173 / 199 / 227, 26 and 28 frames apart; ped / hero (feet) / hero - ped, m)
+| | take (dev/jumptoair-1 rows) | host before | host now |
+|---|---|---|---|
+| first air hit (row 65) | 2.714 / 2.887 / +0.173 | 2.768 / 2.813 / +0.045 | 2.768 / 2.813 / +0.045 |
+| second air hit (row 91) | 2.243 / 2.089 / -0.154 | 2.422 / 2.278 / -0.144 | 2.358 / 2.213 / -0.145 |
+| second hit + 8 (the lift's top) | 2.972 / 2.665 / -0.307 | 3.193 / 2.969 / -0.224 | 2.990 / 2.723 / -0.267 |
+| third air hit (row 119) | 2.743 / 3.221 / +0.478 | 3.187 / 3.675 / +0.488 | 2.913 / 3.401 / +0.488 |
+| third hit + 6 | 2.614 / 3.192 / +0.578 | 3.184 / 3.797 / +0.613 | 2.817 / 3.354 / +0.537 |
+| third hit + 12 | 2.522 / 3.135 / +0.613 | 3.091 / 3.841 / +0.750 | 2.724 / 3.304 / +0.580 |
+| second hit's lift over 14 frames | 0.778 / 0.576 | 0.98 / 0.74 | 0.775 / 0.566 |
+| largest hero - ped from the first hit to the state's end | 0.636 (rows 65 .. 140) | 0.795 | 0.608 |
+| climb after the last hit | +0.010 | +0.193 | 0.000 |
+| HeroStateMeleeAir ends after the last hit | 33 frames | 33 | 33 |
+| fall: drop from the end frame at +10 / +20 / +29 / +39 frames | 0.023 / 0.116 / 0.362 / 1.178 | 0.682 / 2.1 / 3.58 / 3.58 (landed) | 0.022 / 0.115 / 0.355 / 1.159 |
+| the exit to the landing | 51 frames | 29 | 51 |
+**Tolerance reached**: the ped's and the hero's heights from each hit to the next against the take's rows from the hit's row: largest difference 0.205 m (ped) and 0.207 m (hero)
+(0.170 with one frame either way for the hero), before 0.559 and 0.700; the hero above the ped at the three hits within 0.13 m of the take's (first hit; 0.01 m at the other two); never
+above it by more than the take's largest (0.608 against 0.613 m); the second hit's lift within 0.01 m of the take's; the fall's drop within 0.042 m of the take's over 50 frames.
+**Why not tighter**: the whole combo sits 0.05 (first hit) .. 0.2 m (third hit) above the take's, by the three causes of point 5 and the first hit (the ped's first three component steps
+go to the old parabola while the guest joins, -0.088 m: round nine's open item, untouched) and 1/60 s frames against the take's 0.0168 s: the steep parts (the lift's third frame, 0.2 m a frame)
+differ by up to 0.2 m for a one-frame difference of the guest's first step (the ped's lift starts at the fourth frame after the hit on the host, the third in the take).
+
+### Tests [run]
+Exact-name ctest on the final tree: jump_to_air_host (the new checks below), airmelee_host, air_melee_ped_host, enemy_host, hit_audio_host, into_collision_host, takedown_press_host,
+webthrow_host, state_air_combat_motion_oracle, _motion_replay, _helper_oracle, _helper_replay, _config_replay, air_host (170 s): all Passed.
+New checks in "X up there as the take's hero" (7): heights from each hit to the next within 0.25 m of the take's; the hero above the ped at each hit within 0.15 m of the take's; never above it
+by more than the take's largest + 0.03 m; no climb after the last hit (< 0.05 m); the state ends 33 +- 1 frames after the last hit, into the fall; the second hit's lift of the ped and the
+hero within 0.08 m of the take's; the fall's drop from the end frame within 0.06 m of the take's (kTakeFall, dev/jumptoair-1 6031 .. 6082) for 50 frames. **On the host before round ten
+(the eight files of 874e4fdb5 checked out from 4ed690f4b, the test as now) it FAILS 4 of them** (heights 0.559 / 0.700 m, hero above the ped 0.795 m, climb 0.193 m, fall 3.3 m; the lift
+check was added after) [run, output read]. `-v` prints the per-frame rows (ped, hero, take, state) to frame 300 and the component rows.
+### Mutants [run, each output read] (jump_to_air_host, one alone, the sources restored by git checkout + touch)
+- end phase never hosted (HasVertical false): caught (the fall). Gravity and speed swapped in the end step: caught (the fall).
+- hero step not in the manager's motion: caught (3: heights, offset, climb). Guest not shifted: caught (3: heights, lift, climb). Guest shift sign flipped: caught (3). Hero step doubled: caught (heights).
+- guest shifted twice: **survived the first run** (all checks pass: the 0.25 m bounds are wider than the 0.2 m the second shift costs); the lift check (0.08 m) was added for it; caught now.
+- **Survivors**: shift also for guests the manager does not drive (the `Managed` / driven test in `HostEnemies::syncShift` made false-proof): equivalent here, `MeleeManager::dropGone` clears
+  a guest that is not driven before the shift and no scene has another; the end step without the mover (`HasMover` false): the mover's height only changes the blend below 2 m while the
+  speed is negative, and the end phase's 30 frames are over before the hero is that low in this scene (the port's oracle covers MoverHeight).
+
+### Ours
+The hero's step in the manager's motion; the guest's actor moved by the step before the solve (both modelled from the takes, mechanism not found); the end phase's component is the hero's
+(`vertical_` = the handle HasVertical found); the third tap of the rig at 209.
+
+### Live check for the lead
+`gta/harness/combat_check.py --sound --peds 1 --survive --launch 0.9 --launch-jump 1.05 --launch-wait 0.15 --presses 4 --gap 0.35 --tail 4`. In combat.csv (the hero's `z` over the floor,
+the ped's height = the second number of the first x/y/z of the `enemy` column; aircombo9-20261013-132215 as the baseline, rows from the first `melee_air` row):
+- After the second air hit (the first `react_combo_air_2` row) the ped rises about +0.78 m in 8 rows (baseline +0.98: 32.16 -> 33.14) and the hero's z about +0.57 m (baseline +0.75: 33.01 -> 33.76);
+  the ped then sinks about 0.012 .. 0.015 m a row (baseline 0.0094 or flat, by the timing of the next press).
+- After the third and fourth hit the hero's z does not rise more than 0.05 m above its value at the hit's row (baseline +0.17 after the third: 34.45 -> 34.62); his largest z of the combo
+  is about 0.2 m lower than the baseline's 34.62.
+- `melee_air` ends about 33 .. 36 rows after the last hit (baseline 36: unchanged), then `fall` lasts about 50 rows to `jump_land_idle` (baseline 30) with z falling < 0.01 m in 5 rows,
+  0.02 in 10, 0.06 in 15, 0.12 in 20, 0.36 in 29, 1.2 in 39 (baseline 0.13 / 0.45 / 0.96 in 5 / 10 / 15 rows).
+### Not done
+The jump's point and length (point 5); the ped's first three component steps at the first hit; the exe's mechanism for the step in the sync (the rig models its effect); a live run (the lead's);
+the plugin's cross build (the same sources build natively here; `gta.sh reload` was not run: it rewrites the shared snapshot).
