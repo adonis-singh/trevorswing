@@ -246,3 +246,49 @@ the ready stance through second 6, upright from second 8. PENDING defect 12 is f
 user's eye on a clip.
 Not looked at live: the perfect-hit sweetener (it needs a press within a few frames of the impact: the next round
 gives the harness a way to time one).
+
+## Round five (2026-10-13): the take dev/hitfx-2, a timed press for the harness, the strikes
+
+**Asked**: (1) from dev/hitfx-2: replay the just-frame tracker and Hero::Attitude, settle the tracker's place in the update order, the railing ender's
+lookup and the AnimController's transforms; (2) combat_check presses X again N frames after the hero's impact; (3) the swing kick's and the air melee's
+impacts strike vehicles and props.
+
+**The take does not have what item 1 needs.** dev/hitfx-2 was started before the seven hooks of round four were in the spec file: its union.spec has 68
+hooks, with `hfx_ctl` and without jf_start / jf_update / jf_tick / jf_failed, att_phase_b, hfx_find and hfx_find_track (session.json: recorded 02:18:14;
+the spec's commit is 02:16:14). So there is no replay of the tracker or of the attitude, no answer on the update order and no lookup result for the
+railing ender. It needs one more take with the spec as committed (24 hooks).
+
+**Done**
+1. **The AnimController's transforms: settled, and the sample's replay bar is met.** `hfx_ctl` (1597 calls) has the block. The first transform
+   (+0x5b4 quaternion, +0x5c4 position) is the hero graph's root from the clip's start (pose::ControllerRoots::fromStart): near the identity on most
+   samples, turned on 93, with the root's displacement on all. The second (+0x5d4 / +0x5e4) is the identity on all 1597. hit_effects_replay now replays
+   0x9d43b0 on dev/hitfx-2: 3589 calls, 0 differ. The host's track takes `anim_.rootFromStart()` (hit_effects.h, one call in ported.cpp); the guessed
+   `kControllerIdentity` and the dev/hitfx-1 sample section (5529 exact of 6006) are deleted. The controller's hold flag (+0x48 bit 12, set on 115
+   samples) is still not read.
+2. What else the take shows: 54 starts, **Combo_Ender_Railing_v1 once, again with +0xdc 0** (4 of 4 over two takes); 39 impacts, 13 perfect-hit
+   sweeteners 2 to 6 frames after their impact (one in the x@0.45 step: impact 7716, sweetener 7718). In both 15 s waits living enemies keep hitting the
+   hero (HitReact, AirHitReact, AlertedIdle at 7107, 7445, 7616, 8418, 8802, 9252): the alert stance never ends in it, so it has no 5 s to measure.
+3. **combat_check --timed N**: after each X press it reads the status word `enemy_hero=attack/time/impact/..` (the `swing` ctl: the hero's synced
+   attack, its clip time and its SyncedAnimImpactEvent's time), sleeps to impact + N / 60 s and presses X again (`pad buttons=X`, `pad off`). At the end
+   it prints the presses made and the count of 8d071f4b (Play_FOL_Hero_Combat_PerfectHit_Swtnr) in the csv's `audio_posts`. The window is 0.1 s either
+   side of the impact (JustFrameWindowTime 0.2 x 0.5). **--object MODEL / --object-dist**: a prop through the natives (REQUEST_MODEL, CREATE_OBJECT),
+   its travel printed. Neither has run: no game here.
+4. **The strikes (ours)**: `Output::strike` was set by HostMeleeSynced::struck alone. Now the frame's clip events also set it when the swing kick's or the
+   air melee's clip crosses its SyncedAnimImpactEvent (ported.cpp: three small hunks marked OURS: `strikeEvent_` in deliverEvents, the Output, the
+   member). crossgame.cpp is untouched: its strike already throws the vehicles whose box is within 1.5 m of the point 1 m ahead and the unattached objects
+   within 2 m. MSM2's move, impact frame and camera are not touched. kick_host: the three kicks strike once (frame 31, the kick from frame 9 at 30 Hz), the
+   kick that leaves for the wall dodge before its impact does not, and the new air_tap scenario (X tapped in a fall, no target) strikes once in melee_air
+   (frame 12, entered at 2).
+
+**Edits outside my own files**: ported.cpp (the track's argument; the strike: three hunks), tests/host/kick_host.cpp (the strike's count and air_tap),
+gta/harness/combat_check.py (two options), PENDING.md (the strikes' row).
+
+**Not done, and why**
+- The tracker's and the attitude's replays, the update order, the railing ender's lookup: not in the take (above). Item 2 of round four stays open as
+  "needs hfx_find in a take"; the motorpool fight gives a railing ender about once a minute (1 in this take's fight:60, 3 in dev/hitfx-1's 95 s).
+- The halo count's 1.5 s: no att_phase_b, and no calm end in the take.
+- `--timed` reads the synced attack's word, which needs a guest: with the one-hit rule and the unsynced death at a kill the word may stay 0; `--survive`
+  keeps the ped alive and synced. If it prints "timed presses: 0", that is why.
+- A swing kick has no start without a target on the host as far as kick_host shows (it comes out of the air melee with X held under a swing point), so
+  "no ped target" is tested for the kick only as the whiff of the test world; live it needs a spot with a swing point overhead.
+- Nothing of this round ran in a game.

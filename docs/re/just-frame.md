@@ -77,6 +77,7 @@ Stand-ins and what is left out, named:
 4. The order: the tracker updates after the impact manager's batch in `HostWam::update()`, so an impact fired this frame opens the window this frame; the
    place of 0xfac310 / 0xfabf40 in MSM2's update lists is not read. The button cache is updated before it and the states consume presses after it.
 5. **Not replayed against the take**: dev/hitfx-1 has neither the pad nor the tracker. What it shows (18 sweeteners 2 to 6 frames after 49 impacts, 8 of them
-   after a blocked hit) agrees with the rule but does not test it. The next take's hooks are in re/specs/enemyreact/hit_effects.spec (jf_start, jf_update,
-   jf_tick, jf_failed: the tracker's image with its rings).
+   after a blocked hit) agrees with the rule but does not test it. The hooks are in re/specs/enemyreact/hit_effects.spec (jf_start, jf_update,
+   jf_tick, jf_failed: the tracker's image with its rings); dev/hitfx-2 was started before they were in the file and does not have them (13 more
+   sweeteners, 2 to 6 frames after their impacts, in the same shape).
 6. Nothing ran in a game.

@@ -274,9 +274,9 @@ Stand-ins and what is ours (also in hit_effects.h):
    (Parkour_Attack, Air_To_Ground_Attack), and Combo_Ender_Railing_v1 finds no event at all (the kick starts with the move).
 6. The vibration flag (mgr +0x1188 bit 5) is set and the owner is the local hero (dev/hitfx-1: +0x1188 bit 5 set and bit 4, the shake, clear at all 49 impacts; +0x1189 bit 2 set at all 49).
 7. A payload's CameraShakeOverride is not spawned. The four level shakes are in the baked set since the lead's rebake (42 shakes).
-8. The tracked actor's AnimController transforms are taken as the identity MSM2 stores (kControllerIdentity: two 16-bit quaternions, the sample is the
-   joint times 0.999878) and its hold flag as clear. dev/hitfx-1: 5529 of 6006 samples are that bit for bit, 413 within 0.1 mm, 64 (three moves) go through
-   a quarter turn about Y that the take has no dump of (section 10). The turn is applied to the rendered camera only (MSM2 writes it to the camera actor,
+8. The tracked actor's AnimController transforms: the first (+0x5b4 / +0x5c4) is the graph's root from the clip's start (pose::ControllerRoots::fromStart;
+   the host passes `anim_.rootFromStart()`), the second (+0x5d4 / +0x5e4) the identity on all 1597 samples of dev/hitfx-2. With them the sample replays
+   bit for bit (3589 calls of dev/hitfx-2, 0 differ). The controller's hold flag (+0x48 bit 12, set on 115 of those samples) is not read: clear on the host. The turn is applied to the rendered camera only (MSM2 writes it to the camera actor,
    whose matrix the hero's controls read). The turn's hero matrix is the one after the frame's hero update (the take: nav_hero of the next frame on 368 of
    474 solved steps); which frame's pose the sample reads is still not known.
 9. The impact camera context (0xaf5510) and the hit events of 0xaf8640 are not ported.
@@ -294,7 +294,7 @@ the take.
 |---|---|---|---|---|
 | the config (+0x48) | 75 dumps | 75 | 0 | nothing: the live config is the install's asset over the classes' vf10 defaults, 12 numbers and both entry counts |
 | 0x9d36c0 start | 75 | 75 | 0 | the clip's impact level (tried -1 .. 4); the StateValues' clock (copied) |
-| 0x9d43b0 sample | 6006 (1922 sampled) | 5529 | 413 within 9.7e-5, 64 rotated | the AnimController's two transforms |
+| 0x9d43b0 sample | dev/hitfx-2: 3589 (1597 reached the controller) | 3589 | 0 | the joint as read (the image's +0x94); the controller's block is the take's hfx_ctl |
 | 0x9d4930 update | 6006 | 6006 | 0 | the clip's time (the synced manager's, sam_solve), the clock in a blend out (the state's time plus the calls' dt: 27 of 136 frames 1 or 2 ulp from that sum), the custom context (8 calls cancel the kick) |
 | 0x9d3e00 turn with 0x9d28e0 | 17341 (474 solved a step) | 17341 | 0 | the hero's matrix (nav_hero of the next frame 368 times, of the frame 103, of the frame before 3) |
 
@@ -315,8 +315,10 @@ the take.
     Left: 0x2938e10's output stage and the instance's state at that start (a cross-fade is the suspect, by that bit 1). No other clip of the take has the
     +8 word 3 on its impact event; which other moves share it is a scan of the install's clips that was not run. The next take's hooks: `hfx_find` /
     `hfx_find_track` (the lookup's result with the clip record).
-- **The AnimController's transforms** (+0x5b4 / +0x5d4). Identity in most frames, stored as 16-bit quaternions (the sample is the joint times 0.999878 =
-  (32766 / 32767)^4): kControllerIdentity replaces the plain identity in the host. In three moves of the take (frames 4329 .. 4340, 5114 .. 5125, 6865 .. 6882,
+- **The AnimController's transforms** (+0x5b4 / +0x5d4). **Settled by dev/hitfx-2 (round five)**: the take's `hfx_ctl` has the block; the first transform is
+  the hero graph's root from the clip's start (a 16-bit quaternion near the identity most frames, turned on 93 of 1597 samples, with the root's
+  displacement), the second the identity. The sample then replays bit for bit and the host passes `anim_.rootFromStart()`. What dev/hitfx-1 alone showed:
+  identity in most frames, stored as 16-bit quaternions (the sample is the joint times 0.999878 = (32766 / 32767)^4). In three moves of the take (frames 4329 .. 4340, 5114 .. 5125, 6865 .. 6882,
   all Combo_Ground_1 after a wall move) the joint's x arrives as the sample's z: a quarter turn about Y; 413 more samples are 1 ulp to 0.1 mm off (a small
   translation or a quantum of rotation). What the two transforms are is not read and the take has no dump of them. The next take's hook is in the spec:
   `hfx_ctl 9d4450` (mid-function, right after the controller resolves: its flags +0x48 and +0x5b0 .. +0x628), reached only while a joint is tracked.
