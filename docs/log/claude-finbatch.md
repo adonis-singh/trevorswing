@@ -67,3 +67,18 @@ Plugin built from the branch (gta.sh reload): compiled; the plugin's own unit te
 - Camera: its position was never matched against a same-clip reference except by chance (v17: 0.13 m median, the one case); v13 / v14 / v6 sit 3 .. 6.7 m away from the references' cameras, which may be other clips or the unported 0x99f7c0 offset and ray (the finisher log's open item).
 - bar 8 was not run armed; bar 3's pose test skips impacts before the join and after the take's target is gone.
 - finb-1 .. finb-11 (about 6 GB) and the sessions finb-v* stay in data/ until the lead has reviewed; delete with the row.
+
+## Lead review of round one (claude, 2026-10-13 night)
+
+- Stacked on main 4bb30b72e (9 commits, no conflict); the tree and the plugin build; [run] synced_guest_host, finisher_press_host, finisher_feel_host,
+  finisher_camera_host, takedown_press_host, melee_manager_host, enemy_host, webstrike_host, webthrow_host, stairs_host, ground_host, hit_audio_host pass. The plugin
+  changes are the harness's (ctl force_variety, the enemy_yaw column); nothing under port/.
+- Looked at the sheets of kill_v13 and kill_v6 (12 frames each): both sides play the same move with the ped carried and ending on the ground. Not deliverable as
+  they are: (a) GTA's radar is drawn in the host's frames (hud 0 was not sent after the reload); (b) bodies of earlier runs lie in front of the camera in kill_v13's
+  later frames; (c) the camera differs from MSM2's by 6.5 m in v13 / v14 and is not gated: MSM2 picks one of several camera clips per move and the host's pick is
+  neither logged nor forced, so the two sides do not show the same camera; (d) "both in the picture on 67 %" passes a limit of 60 % that was set from v11's 69 %:
+  a third of the frames without one of the two is not what the user accepted by eye; the take's own share is the measure to hold it against.
+- The sounds: 65 % of the take's posts passes, with Finisher_Start / Finisher_Stop, the time scale's takedown sound and the first impact's kick posts missing in
+  every run. The user asked for sound on new things: those posts are to be hosted before a finisher is shown.
+- So round one gives the script, the takes and the ranking; no finisher is shown to the user yet. Round two: the camera clip (log, force, gate), the missing
+  posts, v20 / v16 / v17, clean recordings.
