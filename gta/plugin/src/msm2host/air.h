@@ -560,9 +560,8 @@ public:
     std::vector<int> meleeGuests() const { return windup_ && meleeMgr_.live() ? meleeGuestPeds_ : std::vector<int>{}; }
     void meleeHit(const AirFrame& f, int ped);
     // The move's start packets once its clip reaches the first impact: GTA's damage of them (World::hitPed), as HostMeleeSynced's.
-    void meleePreAdvance(float dt) {  // right before the hero's graph advances by dt (MeleeManager::preAdvance)
-        if (windup_) meleeMgr_.preAdvance(dt);
-    }
+    // Right before the hero's graph advances by dt: the rate controller's frame (system 0x3b6d10), then the manager's (MeleeManager::preAdvance), MSM2's order.
+    void meleePreAdvance(HostWam& wam, float dt);
     std::vector<WamHit> meleeHitsDue(float dt);  // dt: the frame's step (the fire's lead, wam.h ImpactFireLead)
     float ceilMargin() const { return t_.ceilMargin; }  // .data 0x99e81d0
     bool dodging() const { return dodge_ != Dodge::None; }
