@@ -74,4 +74,28 @@ bool WeaponGameCanFire(const uint8_t* mode, WeaponGameEnv& env);
 // vf50 0x1857c40 (the charge test): true without an ammo object, with bit 0 of w +0x6cc or with the global set; else the mode's charge is at least max(needed, 0).
 bool WeaponGameChargeTest(const uint8_t* w, float amount, uint32_t index, WeaponGameEnv& env);
 
+// WeaponGame's read of the trigger's four input bytes, vf92 0x1859a30(w, out, input, f, mode) (WeaponWebShooter's own vf92 hands to it when no tap is held). w: the
+// weapon (+0x10 its owner word, +0x5c8 the weapon manager's handle, +0x67c u32 the mode's button, written here); input: the user's button table, 0x18-byte entries
+// with the action's hash at +0x14, indexed by the mode's +8; f: the press and tap window (0.2 in dev/webshot-5, every call).
+struct WeaponInputEnv {
+  virtual ~WeaponInputEnv() = default;
+  virtual const uint8_t* User() = 0;                                                // 0x3737cb0(w): the weapon's user actor, null without
+  // The user's component of a class (0x29bd860(user + 0x80) when the u16 at user +0x88 is not 0, else 0x29bea20(user + 0x58)), null without: the button cache
+  // 0xb21fc70, 0xb224210 (+0x934 bit 4 read) and HeroWeaponStateFiring 0xb2639b0.
+  virtual const uint8_t* FindComponent(const uint8_t* user, uint32_t classRva) = 0;
+  virtual const uint8_t* ManagerComponent(const uint8_t* handle) = 0;               // 0x29bd7b0(w + 0x5c8); +0xd8 the manager
+  virtual uint32_t ManagerSlot(const uint8_t* manager, uint64_t owner) = 0;         // 0x1896da0(manager, [w + 0x10])
+  virtual bool ManagerFiresA(const uint8_t* manager, uint32_t slot) = 0;            // 0x115df10
+  virtual bool ManagerFiresB(const uint8_t* manager, uint32_t slot) = 0;            // 0x115de80: both true: input byte 0 is set without the button
+  virtual bool Pressed(const uint8_t* cache, uint32_t button, float window, bool sinceDown) = 0;  // HeroButtonCache_Pressed 0x1056720(cache, button, window, 0, sinceDown)
+  virtual bool Held(const uint8_t* cache, uint32_t button, float minHold, float maxAge) = 0;      // 0x1056430(cache, button, minHold, maxAge, 0, 0)
+  virtual bool Tapped(const uint8_t* cache, uint32_t button, float window, float maxHold) = 0;    // 0x10569d0(cache, button, window, maxHold, 0, 0)
+  virtual float TapMaxHold() = 0;                                                   // the f32 global 0xc27a008 (the "Weapon" debug block 0xc27a000; 0 in the image)
+  virtual void BaseReadInputs(uint8_t out[4], const uint8_t* input, float f, const uint8_t* mode) = 0;  // WeaponBase vf92 0x3734fa0
+};
+// The bytes: [0] the button pressed within f (since it went down when the user has the component 0xb224210 with bit 4 of +0x934, or a Firing component), or the
+// manager's two answers; [1] held for 0.2 s; [2] tapped within f after a hold of any length; [3] tapped within f after a hold of at most TapMaxHold. Without a user,
+// its button cache, an input table or a button for the mode: the base's read.
+void WeaponGameReadInputs(uint8_t* w, uint8_t out[4], const uint8_t* input, float f, const uint8_t* mode, WeaponInputEnv& env);
+
 }  // namespace msm2::weapon
