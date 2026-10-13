@@ -55,3 +55,18 @@ You can let them start the game, I'll play when all is fixed, game is closed rn
 - P5 [run: coptake3-20261013-210858, threat_check.py --peds 1 --dist 1.8 --strike Y,B on a clean boot]: the gunman's warned shot at frame 4314, the finisher (move 676)
   from 4337, `taken attacker=274975` at 4338, no register and no shot of his after it; the hit at 4453. Contact sheet looked at: he is carried through the move and ends
   on the ground, not in an aim pose. (Two earlier runs, coptake1 / 2, hit a stray melee ped left from the runs before instead of the gunman: not evidence.)
+
+## Verbatim (the user, 2026-10-13 late night)
+Can you also add more finishers with the same bars I set for the already existing finishers, say like 5 more? It should more automatable now since you now the quality bars I want the issues I pointed out with the existing ones
+
+## The bars, as the lead reads them from the user's notes on the existing finishers (not the user's words unless quoted)
+From clips 03 v1 .. v4 (Kill_v23), 04 (Kill_v11), 07 (the takedown) and tonight's play:
+1. The enemy plays his side for the whole move and is moved by his own clip ("the finished ped was just still"; tonight: "The ped just stays standing").
+2. The pair is placed as MSM2's ("the ped is placed wrong ... he should be on trevors feet"): the enemy's place relative to the hero, frame by frame, against the MSM2 take.
+3. The contact moments match ("the moment the kick lands looks different. spider mans lands on their chest"): the hero's height and place at each hit against the take.
+4. The slow motion is the move's own, as MSM2 authored it (04).
+5. The finisher's camera is in and shows both ("you asked for the finisher once its camera was in").
+6. With sound ("Also do audio alongside all this"): the move's MSM2 sounds posted at the take's clip times, and the clip delivered with sound.
+7. Nothing teleports: no entity steps more than about 0.3 m in a frame, also at the move's end ("the ped just teleports once the takedown is done").
+8. A gunman in the move does not aim or shoot (tonight: "the cop was still shooting me/ in his shooting pose").
+9. Delivered as a side by side with MSM2, one version, with what was measured.

@@ -237,6 +237,10 @@ Phase 1 is now exactly this, in this order:
 5. A play session by the user on this machine, on one build; only what he notices there becomes a task. ("I will be playing on the
    machine with a ps5 controller": a launcher with a normal window and sound, not the harness's headless, muted one.)
 After 5, and only then: 7, more finishers and takedowns (air, wall, perch) beyond the ones accepted: "one thing that would be nice".
+Pulled forward by the user during his play session (2026-10-13 late night): "Can you also add more finishers with the same bars I set for
+the already existing finishers, say like 5 more? It should more automatable now since you now the quality bars I want the issues I pointed
+out with the existing ones". Five more finishers, each checked by a script against the bars of the accepted ones (the list:
+docs/feedback/2026-10-13-play-session.md "The bars") before it is shown. The play session's notes (the same file) are tasks too.
 CUT from Phase 1 (do not start; do not spend worker rounds on them): the fight camera (stays off), the remaining enemy-reaction
 exactness (MSM2's own flight after a throw or kick, the pop-up and flail layers, the jump off an enemy), the remaining sounds (the
 thrown enemy's grunts and landings; no spider sense warning sound), the small exactness items (which hand fires first, webs on
