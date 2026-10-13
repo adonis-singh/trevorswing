@@ -701,7 +701,15 @@ std::vector<FirePlay> GraphSwingAnim::fire() const {
     for (int layer : {3, 4})
         for (const ag::Instance* in : graph_.Layer(layer)) {
             if (!fire_.isFire(in->cls->hash())) continue;
-            if (!base) continue;
+            if (!base) {
+                fireWhy_ = "no base:";
+                for (const ag::Instance* l0 : graph_.Layer(0)) {
+                    char b[64];
+                    std::snprintf(b, sizeof b, " %08x/%x/%.2f", l0->cls->hash(), l0->flags, l0->weight);
+                    fireWhy_ += b;
+                }
+                continue;
+            }
             auto kept = firePicks_.find(in->handle);
             FirePlay p;
             if (kept != firePicks_.end() && kept->second.base == base->cls->hash()) {
