@@ -284,3 +284,17 @@ victim is whole 0.28 s and gone after 0.77 s; the wall's corners on the wall, it
 flat: 15,672 of 57,600 pieces, within 1.32 m, 0.021 .. 0.084 m over the floor, longest edge 0.046 m; 0.060 m with the model's joints exchanged);
 enemy_host, melee_manager_host, webropes_host, finisher_feel_host, prop_align_oracle pass; TrevorSwingCore.dll links in build-mingw. Nothing ran in a game.
 Not done: Kill_v6's prop webs (item 4); the drawing (the pieces' alpha and size against MSM2's thin strands) is as round four left it.
+
+## Lead review of round five, merged (2026-10-13 02:50)
+
+Rebased on main 5805f4712, whole tree built; the four blanket oracles (12,000,000 / 5,842,618 / 3,000,000 /
+7,000,000 checks, 0 mismatches), melee_weblines_host, webdraw_host and the six host tests round them pass.
+The worker's mutants changed inputs, so four of mine in the port's code: the hinted joint's half lead dropped:
+1,195,362 mismatches in the issue oracle; the excluded hit accepted: 622,990 in the collect oracle; the fly speed
+without its -1 and the arrival test made >=: 896,564 in the update oracle; the eye at 9 m: 987,211 in the setup's.
+Live (GTA of 01:44, this build), no fatal:
+- n5td3-20261013-020035 (Stealth_Kill_v3; v4 and v1 came up first, each with its net): 147 rows of kind -2, 15,639
+  triangles. On the frames the net is a tight wrap about a metre across over the downed ped's upper body, thin
+  strands with the body showing through: MSM2's look at thin-1 145.0 / 146.0 s, where round four had a dome.
+- n5wall-20261013 (four RB at the plaza's wall): the ped pinned, 327 rows; the net wraps the pinned ped against the
+  wall from head to feet, two corner strands up the wall.
