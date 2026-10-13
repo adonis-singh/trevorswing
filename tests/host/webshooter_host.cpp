@@ -168,6 +168,18 @@ int main(int argc, char** argv) {
         // into reach while the 0.1 s window is open: not stuck, short of the wall.
         Check(!r.threw && p.clips.size() == 1 && p.hits == 1 && p.m.r[3].z < 7.6f, "wall 1.6 m behind: knocked back, not stuck (z " + std::to_string(p.m.r[3].z).substr(0, 4) + ", the wall at 7.6)");
     }
+    {  // 2a'. A wall 1.45 m behind the ped, just out of the first check's reach (1.40 m sticks). MSM2 seeds the trajectory check with the event's distance once, at the
+       //      reaction's start; the window's later checks run on the default seed, the bot's own motion over the look-ahead of 0.066 s (dev/webopen-1: 6 .. 14 cm),
+       //      so the knock-back's first centimetres do not bring the wall into reach. (A seed by distance on every frame sticks it on the reaction's fourth frame.)
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 6);
+        w.walls = {{{-3, 0, 7.45f}, {3, 4, 7.85f}}};
+        const Result r = Run(argv, w, taps);
+        Show("RB x 4 at a ped 6 m ahead with a wall 1.45 m behind it", r, w);
+        const PedWorld::Ped& p = w.ped[7];
+        Check(!r.threw && p.clips.size() == 1 && p.hits == 1 && p.hitAt - p.takenAt == 8,
+              "wall 1.45 m behind: not stuck, the final blow when the window is spent (" + std::to_string(p.hitAt - p.takenAt) + " frames after the reaction's start)");
+    }
     {  // 2b. The wall 3 m behind the ped, beyond the stick's reach: webbed where it stands, as on open ground.
         PedWorld w;
         w.ped[7].m = PedAt(0, 6);
