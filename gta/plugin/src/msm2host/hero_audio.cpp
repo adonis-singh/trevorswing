@@ -103,6 +103,8 @@ HeroAudio::HeroAudio(const std::string& msm2Dir, const std::string& tlsDllPath, 
     for (const auto& sw : msm2::assets::ActorComponent(archives_, kEnemyConduitsActor, "SoundSourceComponent").at("SwitchGroupList").items)
         enemySwitches_[uint32_t(sw.at("SwitchGroupId").number)] = uint32_t(sw.at("SwitchId").number);
     for (uint32_t e : enemyConduits_->soundEvents()) engine_.loadBankOf(e);
+    shotConduits_ = ShotConduits(archives_);
+    for (uint32_t e : shotConduits_->soundEvents()) engine_.loadBankOf(e);
 
     engine_.registerObject(kListener, "Listener");
     engine_.registerObject(kMotionListener, "Controller Listener");
@@ -239,6 +241,30 @@ void HeroAudio::enemyClipSound(const EnemyClipSound& s) {
 }
 
 // An actor event sent to a ped (actor_events.h EnemyActorEvent): the ped's Conduits answer it on its object.
+// An event to a web shot's own actor: its Conduits answer on the shot's sound object, a Conduit Sound Proxy that stays with the shot while it flies (moveShotSound).
+void HeroAudio::shotEvent(const ActorEvent& a, const ConduitEvent& e) {
+    std::vector<ConduitResponse> rs;
+    shotConduits_->respond(e, now_, rs);
+    uint32_t slot = kProxies;
+    for (uint32_t i = 0; i < kProxies; ++i)
+        if (proxyShot_[i] == a.shot) slot = i;
+    for (const ConduitResponse& r : rs) {
+        if (r.type != ConduitResponse::Type::Sound) continue;
+        if (slot == kProxies) {
+            slot = nextProxy_++ % kProxies;
+            proxyShot_[slot] = a.shot;
+        }
+        proxyActive_[slot] = true;
+        proxyPos_[slot] = {a.pos[0], a.pos[1], a.pos[2]};
+        if (!r.material.empty()) engine_.setSwitch(kMaterialGroup, WwiseId(r.material.c_str()), kProxyBase + slot);
+        if (!r.id) continue;
+        engine_.post(r.id, kProxyBase + slot);
+        char id[16];
+        std::snprintf(id, sizeof id, "%s%08x", posts_.empty() ? "" : ";", r.id);
+        posts_ += id;
+    }
+}
+
 void HeroAudio::enemyActorEvent(const EnemyActorEvent& e) {
     enemyRespond(DecodeActorEvent(e.hash, e.payload.data()), enemyObject(e.ped, {e.pos[0], e.pos[1], e.pos[2]}));
 }
@@ -424,6 +450,10 @@ void HeroAudio::frame(const HeroAudioFrame& f) {
     if (f.out.wings != f.prev.wings) sendActorEvent(f.out.wings ? kWingsuitStart : kWingsuitStop);
     for (const ActorEvent& a : takeActorEvents()) {
         ConduitEvent e = DecodeActorEvent(a.hash, a.payload.data());
+        if (a.shot) {
+            shotEvent(a, e);
+            continue;
+        }
         if (!a.positioned) {
             respond(e);
             continue;
@@ -434,11 +464,15 @@ void HeroAudio::frame(const HeroAudioFrame& f) {
         for (const ConduitResponse& r : rs) {
             if (r.type != ConduitResponse::Type::Sound) continue;
             const uint32_t i = nextProxy_++ % kProxies;
+            proxyShot_[i] = 0;
             proxyActive_[i] = true;
             proxyPos_[i] = {a.pos[0], a.pos[1], a.pos[2]};
             engine_.post(r.id, kProxyBase + i);
         }
     }
+    for (const ShotMove& m : takeShotMoves())
+        for (uint32_t i = 0; i < kProxies; ++i)
+            if (proxyShot_[i] == m.shot) proxyPos_[i] = {m.pos[0], m.pos[1], m.pos[2]};
     for (const auto& e : f.clipEvents) clipEvent(*e.ev, f);
     for (const ImpactSound& i : takeImpactSounds()) impactSound(i);
     for (const EnemyClipSound& s : takeEnemyClipSounds()) enemyClipSound(s);
@@ -472,6 +506,7 @@ void HeroAudio::idle() {
     takeImpactSounds();
     takeEnemyClipSounds();
     takeEnemyActorEvents();
+    takeShotMoves();
     takeSoundParameters();
     takeTraversalAudio();
     engine_.render();

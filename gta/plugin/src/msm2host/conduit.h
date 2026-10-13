@@ -121,5 +121,10 @@ std::unique_ptr<Conduits> HeroConduits(const msm2::assets::Archives& archives, s
 // game's globals (its asset, the hero's name and modes). kEnemyConduitsActor is its actor asset.
 std::unique_ptr<Conduits> EnemyConduits(const msm2::assets::Archives& archives);
 constexpr const char* kEnemyConduitsActor = "characters/enemy/enm_kraven_unarmed/actors/enm_kraven_melee.actor";
+// The web shooter's shot (the RB tap's projectile): the Conduits of the shot actor's ConduitComponent, the actor being the weapon config's default ShotAsset
+// (configs/equipment/wpn_web_shooter_weapon.config ShotList[0], wpn_web_shooter_projectile.actor: ProjectileFlyingStartEvent -> WPN_gdgt_webShooter_bullet_shoot,
+// WebProjectileHitEvent -> WPN_gdgt_webShooter_bullet_impact with the hit's Material, WebShooterSplashZoneEvent -> Wpn_Gdgt_Web_Shooter_Splash and _Burst; dev/rbaudio-1).
+// The shot's sound object is its own: sounds sent to it play there (ActorEvent::shot).
+std::unique_ptr<Conduits> ShotConduits(const msm2::assets::Archives& archives);
 
 }  // namespace msm2host
