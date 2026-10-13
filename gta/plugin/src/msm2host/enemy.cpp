@@ -2249,6 +2249,11 @@ bool HostEnemies::knockUpPoint(int ped, uint8_t* active, Vec3* point) const {
     return true;
 }
 
+int HostEnemies::wallFlopPhase(int ped) const {
+    const auto it = bots_.find(ped);
+    return it == bots_.end() || !it->second->wallFlop ? -1 : int(int8_t(it->second->wallFlop->st[0x78]));
+}
+
 int HostEnemies::knockUpCommState(int ped) const {
     const auto it = bots_.find(ped);
     const uint8_t* comm = it == bots_.end() ? nullptr : KnockUpComm(*it->second, false);
