@@ -45,7 +45,7 @@ constexpr float kProneHeight = 0.5f, kProneWait = 2.0f;
 // grows towards after the first, second and later hits, its time constant in seconds, and the least a later hit lifts it to (a share of the ceiling before).
 constexpr float kPatchStart = 0.05f, kPatchGrow = 1.3f, kPatchPower = 1.3f;  // the patch's radius in metres: kPatchStart + kPatchGrow * grow ^ kPatchPower
 constexpr float kGrowFirst = 0.2f, kGrowTau = 0.15f, kGrowBump = 0.8f;
-constexpr float kGrowCeiling[3] = {0.7f, 0.92f, 1.0f};
+constexpr float kGrowCeiling[3] = {0.6f, 0.92f, 1.0f};
 // OURS (frame()): how long a shell waits for the web status to take its hit.
 constexpr float kShellTake = 0.1f;
 // OURS (start()): how far from the victim's centre his surface entity is looked for.

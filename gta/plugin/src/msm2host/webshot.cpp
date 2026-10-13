@@ -181,11 +181,15 @@ void WebShotFx::frame(const std::vector<WebShot>& shots, float dt, const Vec3& e
                 const Vec3 o = mul(rng.sphere(), 0.12f * rng.one());
                 const Vec3 c = add(b.at, add(o, mul(r, 0.5f * (rng.one() - 0.5f) * b.age)));
                 const float R = 0.1f + 0.45f * b.age / kPuffLife * (0.7f + 0.6f * rng.one());
-                const uint8_t alpha = uint8_t(80.0f * (1.0f - b.age / kPuffLife));
-                const Vec3 p0 = sub(sub(c, mul(r, R)), mul(u, R)), p1 = sub(add(c, mul(r, R)), mul(u, R)), p2 = add(add(c, mul(r, R)), mul(u, R)), p3 = add(sub(c, mul(r, R)), mul(u, R));
-                push(p0, p1, p2, 238, 238, 240, alpha);
-                push(p0, p2, p3, 238, 238, 240, alpha);
-                n += 2;
+                const uint8_t alpha = uint8_t(60.0f * (1.0f - b.age / kPuffLife));
+                // A round puff: an octagon fanned from its centre.
+                constexpr int kSides = 8;
+                for (int i = 0; i < kSides; ++i) {
+                    const float a0 = 6.2831853f * float(i) / kSides, a1 = 6.2831853f * float(i + 1) / kSides;
+                    const Vec3 e0 = add(c, add(mul(r, R * std::cos(a0)), mul(u, R * std::sin(a0)))), e1 = add(c, add(mul(r, R * std::cos(a1)), mul(u, R * std::sin(a1))));
+                    push(c, e0, e1, 238, 238, 240, alpha);
+                }
+                n += kSides;
             }
         }
         rows_.push_back({b.id, kBurstKind, toGta(b.at), toGta(b.at), b.age, n});
