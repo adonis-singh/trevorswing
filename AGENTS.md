@@ -221,6 +221,9 @@ and still fire only the warned, timed shots. 3: a dodge with no stick goes the w
 than the day may be deleted once nothing relies on them (tests, open rows). Also: "5 is perfect." "9 also looks perfect. maybe just
 work on the UI of the spider sense being same as msm?" "6 is almost perfect but can we throw them with a bit more power?" (the web
 throw of a person launches 1.5 times the fly back's speed since).
+Spider sense sound (user, 2026-10-13 night): "We dont need a msm 2 danger sound." No warning sound is to be found or added; the
+mix focus that is hosted stays. The same message: "Lets try to cut scope now? What is left till phase 1?" (the cut is the user's to
+make: the lead's list and the user's answer go here when given).
 Web lines (user, same day): "the webs must go with the car dude, thats the whole point" and "why not one per hand?": a web's end stays
 on what it hit, and a move shows at most one web a hand.
 
