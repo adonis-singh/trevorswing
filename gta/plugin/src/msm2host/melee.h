@@ -114,6 +114,8 @@ public:
     bool propAlign(int index, Mat4* target, Mat4* guest, bool* fromGuest) const;
     std::string anchorNote() const;  // the manager's anchor settings and the move's anchor modifier, for the finisher camera's log line
     bool active() const;
+    // Right before the hero's graph advances by dt: the manager's step there (MeleeManager::preAdvance).
+    void preAdvance(float dt);
     const msm2::state::MeleeSynced& state() const;
 
 private:

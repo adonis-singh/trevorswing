@@ -38,6 +38,10 @@ public:
                 uint32_t tagSkipCount, const Mat4* anchor = nullptr);
     void frame(const Frame& f);
     bool live() const { return live_; }
+    // Right before the hero's graph advances by dt (HostSyncedAnim::preUpdate).
+    void preAdvance(float dt) {
+        if (live_) sync_.preUpdate(dt);
+    }
     void end(const Frame* f);
     void motion(const Frame& f, Vec3* disp, Vec3* face);
     bool aligned() { return sync_.windowOpen(kHeroId); }                                          // 0x36a1040

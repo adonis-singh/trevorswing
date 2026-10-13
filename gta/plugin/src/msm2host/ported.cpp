@@ -1146,8 +1146,16 @@ private:
     void animAdvance() {
         if (animAdvanced_) return;
         const bool held = wam_ && wam_->heroHitPaused();
-        if (held) anim_.frameHeld();  // no clip event again: the audio reads the graph's frame events every frame (host.cpp)
-        else anim_.frameStart(dt_);
+        if (held) {
+            anim_.frameHeld();  // no clip event again: the audio reads the graph's frame events every frame (host.cpp)
+        } else {
+            // SyncedAnimSystem 0x36a5c60 before the graphs advance: a synced move's manager lands the clips on an impact event the step reaches (dev/clipclock-1:
+            // the rate set from 0x36a417c on each of the six impact frames; the hero's clip stands at the impact's time to the bit when the fire reads it).
+            // Not on a held frame (MSM2: the component's +0x48 bit 2, which the host's component image does not carry).
+            if (synced_.active()) synced_.preAdvance(dt_);
+            else if (air_.windup()) air_.meleePreAdvance(dt_);
+            anim_.frameStart(dt_);
+        }
         animAdvanced_ = true;
         eventsPending_ = !held;
     }

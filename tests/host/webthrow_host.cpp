@@ -218,6 +218,8 @@ struct Result {
     std::vector<std::pair<int, uint32_t>> pedSounds;  // the bot host's clip SoundEvents: the frame and the Wwise event
     std::string status;  // the bot host's status after the last frame
     std::vector<int> impactFrames;  // the frames in which the impact manager's fire reached a ped
+    float fireTime = -1.0f, fireImpact = -1.0f;  // the hero clip's time after the first of those frames, and the clip's impact time
+    std::vector<int> voiceFrames;                // the frames whose advance crossed a SoundEvent of the hero's clip while a synced move ran
     int looseOnPed = 99;  // the fewest released ropes whose far end is on the thrown ped, over frames 2 .. 40 after its release in synced_throw
     // The camera (Output::camera) against the hero through web_line_fire and synced_throw: the nearest and farthest it is, its largest step in a frame.
     float camNear = 1e9f, camFar = 0.0f, camStep = 0.0f;
@@ -300,7 +302,13 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             break;
         }
         // The impact manager's fire reached a ped this frame (its sounds, HostWam::impactSound).
-        if (!g_impactSounds.empty()) r.impactFrames.push_back(f);
+        if (!g_impactSounds.empty()) {
+            if (r.impactFrames.empty()) r.fireTime = out.enemy.time, r.fireImpact = out.enemy.impact;
+            r.impactFrames.push_back(f);
+        }
+        if (out.enemy.attack)
+            for (const auto& e : anim.events())
+                if (e.ev->type == 0x3609711f && e.ev->authored && (r.voiceFrames.empty() || r.voiceFrames.back() != f)) r.voiceFrames.push_back(f);  // SoundEvent
         g_impactSounds.clear();
         observed = {out.pos, out.vel};
         // The hero's hit pause (docs/re/hit-pause.md): frames of melee_synced on which he does not move at all.
@@ -498,6 +506,14 @@ int main(int argc, char** argv) {
             std::printf("; %.2f m away (z), %.2f m aside (x), %.2f m off the ground\n", p1.z - p0.z, p1.x - p0.x, top);
             // dev/kill-2: the hit in frame 3718, the bot's place unchanged to 3721, BotStateRagdollGame's OnEnter in 3748, 2.9 m from where it stood, 3.9 m/s.
             Check(hold == 3, "X, one hit: the ped holds for the hit pause's three frames, as the hero");
+            // The manager's impact rate (0x36a3fd0) lands the step that reaches the impact on it: the fire reads the clip at the impact's time to the bit (dev/kill-2
+            // 3718: 0.302078) and the pause holds it there, so the clip's effort voice 1.5 ms after the impact comes with the frame that ends the pause (the take:
+            // HERO_NV_ATTACK_MASTER four frames after the impact), not with the impact.
+            int voice = -1;
+            for (int f : r.voiceFrames)
+                if (voice < 0 && f >= hit) voice = f;
+            std::printf("        the hero's clip at the fire: %.6f s (the impact %.6f s); its next SoundEvent in frame %d\n", r.fireTime, r.fireImpact, voice);
+            Check(r.fireTime == r.fireImpact && voice == hit + 4, "X, one hit: the hero's clip stands at the impact's time through the pause and its effort voice follows the pause");
             // The same frames as the hero: MSM2's impact fires in 3718, the hero's clip stands through 3721 and the bot's place with it, both move in 3722.
             Check(r.impactFrames == std::vector<int>{hit} && r.heldFrames.size() >= 4 && r.heldFrames[0] == hit + 1 && r.heldFrames[2] == hit + 3 && r.heldFrames[3] > hit + 4,
                   "X, one hit: the impact fires in the frame of the hit and the hero is held on the ped's three frames: the fire in frame " +
@@ -596,19 +612,20 @@ int main(int argc, char** argv) {
             for (int f : x.heldFrames) n += f > from && f <= from + 8;
             return n;
         };
-        std::printf("        the hero's hit pause after the impact: %d frames with the kill, %d with the ped surviving\n", held(r, began + 18), held(a, abegan + 18));
-        Check(held(r, began + 18) == 3 && held(a, abegan + 18) == 3, "X: the hero's hit pause holds him after the impact, kill or not");
-        // A frame time on which the clip stands just short of its impact (0.3021 s) inside the fire's lead (18 frames of 0.01675 s = 0.3015 s; the lead is a tenth of
-        // the step): the fire comes in that frame and the hero's pause holds the clip there, short of the impact. The hit and the ped's reaction come with the fire,
-        // not when the clip passes the impact after the pause.
+        std::printf("        the hero's hit pause after the impact: %d frames with the kill, %d with the ped surviving\n", held(r, began + 17), held(a, abegan + 17));
+        Check(held(r, began + 17) == 3 && held(a, abegan + 17) == 3, "X: the hero's hit pause holds him after the impact, kill or not");
+        // A frame time at which the manager's impact rate lands the clip one float step short of the impact (0.302078217 s for 0.302078247 s: the rate is a
+        // quotient, the step its product): the fire comes by its lead and the pause holds the clip there. The hit and the ped's reaction come with the fire by
+        // the same lead (wam.h ImpactFireLead), not when the clip passes the impact after the pause. (Without the rate the 18th step stops at 0.3015 s, inside
+        // the lead too: run before the rate was hosted.)
         for (const bool kill : {true, false}) {
             FloorWorld lw;
             const Result lr = punch(kill, lw, 4, 0.01675f);
             const int fire = lr.impactFrames.empty() ? -1 : lr.impactFrames[0], hit = lw.hitFrames.empty() ? -1 : lw.hitFrames[0];
             int still = 0;  // the frames after the fire's on which the ped stays where the fire's frame left it
             while (fire >= 0 && size_t(fire + still + 1) < lr.pedPath.size() && lr.pedPath[size_t(fire + still + 1)].z == lr.pedPath[size_t(fire)].z) ++still;
-            std::printf("        frame time 0.01675 s, %s: the fire in frame %d, the hit in %d, the ped's clip from %d, the ped still for %d frames after, the hero held in", kill ? "kill" : "the ped survives",
-                        fire, hit, lw.clipFrames.empty() ? -1 : lw.clipFrames[0], still);
+            std::printf("        frame time 0.01675 s, %s: the fire in frame %d with the clip at %.9g s (the impact %.9g s), the hit in %d, the ped's clip from %d, the ped still for %d frames after, the hero held in",
+                        kill ? "kill" : "the ped survives", fire, lr.fireTime, lr.fireImpact, hit, lw.clipFrames.empty() ? -1 : lw.clipFrames[0], still);
             for (int f : lr.heldFrames)
                 if (f <= fire + 8) std::printf(" %d", f);
             std::printf("\n");

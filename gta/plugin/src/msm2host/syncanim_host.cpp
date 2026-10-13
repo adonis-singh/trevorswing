@@ -302,6 +302,11 @@ void HostSyncedAnim::update(float dt) {
     sa::Update(*m_, dt, *this);
 }
 
+void HostSyncedAnim::preUpdate(float dt) {
+    refresh();
+    sa::PreUpdate(*m_, dt, *this);
+}
+
 Mat4 HostSyncedAnim::syncAnchor(uint32_t id, bool flagA, bool flagB) {
     refresh();
     return sa::SyncAnchor(*m_, id, flagA, flagB, *this);

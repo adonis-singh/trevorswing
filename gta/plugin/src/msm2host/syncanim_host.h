@@ -267,6 +267,9 @@ public:
     void join(size_t index);
     // One frame of the hero state (before the hero's own graph advance): Update(m, dt).
     void update(float dt);
+    // SyncedAnimSystem 0x36a5c60's step of the manager right before the frame's graph advance (0x36a1120): the guests' rates follow the hero's, and a step that
+    // reaches an impact event of the hero's clip lands the participants' clips on it (ImpactRate; the next update sets the rates back).
+    void preUpdate(float dt);
     // Adopts a manager image (for the tests): the bytes are copied, the owner pointer and every participant's id and handle are set
     // to this layer's (members[i] is participant i); `count` participants. Nothing is called.
     void adopt(std::span<const uint8_t> image, std::span<const Member> members);

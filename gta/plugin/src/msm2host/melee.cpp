@@ -727,6 +727,9 @@ bool HostMeleeSynced::struck(const MeleeFrame& f) {
 }
 
 bool HostMeleeSynced::active() const { return m_->live; }
+void HostMeleeSynced::preAdvance(float dt) {
+    if (m_->live) m_->mgr.preAdvance(dt);
+}
 
 bool HostMeleeSynced::managerAnchor(Mat4* out, const Mat4& hero) const {
     if (!m_->live || !m_->mgr.live()) return false;
