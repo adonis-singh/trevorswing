@@ -295,6 +295,30 @@ void TrajectorySeedDistance(uint8_t* c, const Vec3& displacement, TrajectoryProb
   c[0x6c9] = 0;
 }
 
+void TrajectoryDefaultSeed(uint8_t* c, const uint8_t* mover, DefaultSeedEnv& env) {
+  Vec3 velocity = env.MoverVelocity();
+  const float moverGravity = mover[0x716] ? F(mover, 0x61c) : 0.0f;
+  float gravity, own;
+  if (env.FlungState(&velocity, &own)) gravity = -own;                 // vxorps with the sign mask
+  else if (env.KnockUpState(&velocity, &own)) gravity = -std::fabs(own);  // vandps, vxorps
+  else gravity = env.ThirdState() ? 0.0f : moverGravity;
+  const float t = F(c, 0x6cc);
+  Vec3 d;
+  d.y = ((t * t) * gravity) * 0.5f + velocity.y * t;
+  d.x = velocity.x * t;
+  d.z = t * velocity.z;
+  if (c[0x684]) {
+    const Vec3 old = At<Vec3>(c, 0x688);
+    const float fresh = (d.y * d.y + d.x * d.x) + d.z * d.z, kept = (old.x * old.x + old.y * old.y) + old.z * old.z;
+    if (!(fresh > kept)) d = old;  // vcomiss fresh, kept; jbe: an unordered pair keeps the old one
+  }
+  Put<Vec3>(c, 0x688, d);
+  Put<Vec3>(c, 0x694, velocity);
+  Put<float>(c, 0x6a0, gravity);
+  c[0x684] = 1;
+  c[0x6c9] = 1;
+}
+
 void TrajectorySeedVelocity(uint8_t* c, const Vec3& velocity, float gravity) {
   const float t = F(c, 0x6cc);
   Vec3 d;

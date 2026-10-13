@@ -112,7 +112,7 @@ constexpr float kLookAhead = 0.066f;   // the f32 global 0x991f9c8 (its value in
 constexpr float kChestHeight = 1.2f;   // STAND-IN where the World has no igLoc_chest bone for the ped
 const uint32_t kChestLocator = msm2::assets::NameHash("igLoc_chest");  // 0x33e832a0
 constexpr float kWallWindow = 0.1f;
-constexpr double kWallCheckAfter = 2.0 / 60.0, kWallWindowFrom = 1.0 / 60.0;
+constexpr double kWallCheckAfter = 2.0 / 60.0;
 // OURS (the one-hit rule, AGENTS.md; the lead, 2026-10-13): a web shot is never the hit that kills, MSM2's shot only webs (no damage, the status amount). A web's knock-out is
 // the webbed state, at the tracker's effect start: a ped webbed with a wall behind it is BotStateWallStuck's, whose OnEnter queues MSM2's own kill (0x896610); a ped webbed
 // with no wall is webbed down and takes the final blow there (World::hitPed after World::webbed: GTA has no knocked-out ped; in MSM2 it struggles free when the effect's
@@ -140,7 +140,7 @@ struct WebTarget {
     alignas(8) uint8_t effect[0x60]{};
     double effectEnd = -1.0;
     double reactStart = -1.0;         // the web impact's reaction started then and its wall window is open (-1: no window)
-    float wallWindow = 0.0f;          // that window's length (behavior +0x3b8 as 0x4aecf0 sets it)
+    float wallDelay = 0.0f, wallWindow = 0.0f;  // the reaction's wall words (behavior +0x3b4 / +0x3b8) as 0x4aecf0 sets them and the update's head counts them down
     int ped = 0;
     Vec3 dir{};                       // the last shot's direction
 };
@@ -886,9 +886,9 @@ struct HostWebShooter::Impl {
             // is in a reaction of the hero's, or no bot host) is decided here at once: the wall, else the World's stand-in.
             if (o.f->guests && o.f->guests->webImpact(w.ped, w.dir)) {
                 w.reactStart = o.f->now;
-                w.wallWindow = 0.0f;
-                wallStick(w, 0.0f, &w.wallWindow);  // the window the reaction's wall type sets up (0 without one: no check)
-            } else if (!o.f->guests || !wallStick(w, kWallWindow)) {
+                w.wallDelay = w.wallWindow = 0.0f;
+                wallStick(w, 0.0f, 0.0f, &w);  // the delay and the window the reaction's wall type sets up (no window without one: no check)
+            } else if (!o.f->guests || !wallStick(w, 0.0f, kWallWindow)) {
                 o.f->world->webbed(w.ped, w.dir, seconds);
                 o.webbedOpen.push_back(w.ped);
                 if (g_oneHit) o.f->world->hitPed({w.ped, 100.0f, 0, 0.0f});  // OURS: webbed down is the knock-out
@@ -910,7 +910,7 @@ struct HostWebShooter::Impl {
         //    answers for the bot: the capsule's and the mover's radius kBodyRadius, no probe offset, its ground probes' radius the floor 0.1, the chest joint the ped's
         //    igLoc_chest bone or kChestHeight over its feet, upright, on the ground; no entity is refused and the point test 0x6191d0 passes.
         //    The kind is the query's: 5 for an obstacle the upper probe does not meet (or meets as a flat top under 1.2 m), 6 for a wall it meets too.
-        bool wallStick(WebTarget& w, float left, float* window = nullptr) {
+        bool wallStick(WebTarget& w, float delay, float left, WebTarget* setup = nullptr) {
             namespace tb = msm2::botstate;
             struct Env final : tb::WallHitEnv, tb::WallSetupEnv, tb::TrajectoryEnv, tb::TrajectoryProbeEnv {
                 StatusEnv& s;
@@ -1093,13 +1093,15 @@ struct HostWebShooter::Impl {
             type[0x28] = 1;
             std::memcpy(type + 0x2c, &noDistance, 4);
             tb::WallTypeSetup(behavior, nullptr, type, nullptr, nullptr, nullptr, 0.0f, env);
-            if (window) {
-                std::memcpy(window, behavior + 0x3b8, 4);
+            if (setup) {
+                std::memcpy(&setup->wallDelay, behavior + 0x3b4, 4);
+                std::memcpy(&setup->wallWindow, behavior + 0x3b8, 4);
                 return behavior[0x3b0] != 0;
             }
             if (!behavior[0x3b0]) return false;
             (void)finderHandle;  // behavior +0x64 is the component's handle (0x4aefe0)
-            std::memcpy(behavior + 0x3b8, &left, 4);  // the window's countdown is the host's (0x4a84d0 is not ported)
+            std::memcpy(behavior + 0x3b4, &delay, 4);  // the words as the update's countdown left them (statusFrame: WallWindowStep)
+            std::memcpy(behavior + 0x3b8, &left, 4);
             tb::TrajectoryUpdate(env.comp, env);
             tb::TrajectoryReadResults(env.comp, env);
             return tb::WallHitCheck(behavior, false, env);
@@ -1196,13 +1198,21 @@ struct HostWebShooter::Impl {
             }
             w.object = p->m;
             if (w.reactStart >= 0.0) {
-                // The reaction's wall window: the check from kWallCheckAfter on, from where the knock-back has the ped, until the window is spent.
+                // The reaction's wall window: the behavior's update counts its delay and then the window down (0x4a84d0's head, ported) and the reaction asks the
+                // wall check while the window is open, from where the knock-back has the ped. STAND-IN: the first update comes kWallCheckAfter after the
+                // reaction's start (the takes' one call: two frames after, one dt of the window spent); the reaction kind's own update 0x4bfa40, which decides
+                // when 0x4b2810 is asked, is not ported: the host asks on every update.
                 const double since = f->now - w.reactStart;
                 if (since > kWallCheckAfter - 1e-4) {
-                    const float open = w.wallWindow - float(since - kWallWindowFrom);
-                    if (open > 0.0f && env.wallStick(w, open)) {
+                    alignas(4) uint8_t words[0x3bc];
+                    std::memcpy(words + 0x3b4, &w.wallDelay, 4), std::memcpy(words + 0x3b8, &w.wallWindow, 4);
+                    msm2::botstate::WallWindowStep(words, f->dt);
+                    std::memcpy(&w.wallDelay, words + 0x3b4, 4), std::memcpy(&w.wallWindow, words + 0x3b8, 4);
+                    const bool waiting = w.wallDelay > 0.0f;
+                    const float open = w.wallWindow;
+                    if (!waiting && open > 0.0f && env.wallStick(w, w.wallDelay, open)) {
                         w.reactStart = -1.0;  // stuck: the ped is the wall state's (its own kill)
-                    } else if (!(open > 0.0f)) {
+                    } else if (!waiting && !(open > 0.0f)) {
                         w.reactStart = -1.0;
                         webbedOpen.push_back(w.ped);  // no wall in the window: webbed in the open (the blanket's hook)
                         if (g_oneHit) f->world->hitPed({w.ped, 100.0f, 0, 0.0f});  // OURS: webbed down is the knock-out

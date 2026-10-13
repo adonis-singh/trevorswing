@@ -60,6 +60,19 @@ void WallSeedForReaction(uint8_t* b, const uint8_t* event, float distance, const
   if (velocity || (gravity < 0.0f || gravity > 0.0f)) env.SeedVelocity(velocity ? *velocity : Vec3{0.0f, 0.0f, 0.0f}, gravity);
 }
 
+void WallWindowStep(uint8_t* b, float dt) {
+  const float delay = F(b, 0x3b4);
+  if (delay > dt || !(dt >= 0.0f)) {  // vcomiss delay, dt; ja: then vcomiss dt, 0; jb (an unordered dt takes it too)
+    Put<float>(b, 0x3b4, delay - dt);
+    return;
+  }
+  Put<uint32_t>(b, 0x3b4, 0);
+  const float left = F(b, 0x3b8);
+  if (!(left > 0.0f)) return;
+  if (left > dt) Put<float>(b, 0x3b8, left - dt);
+  else Put<uint32_t>(b, 0x3b8, 0);
+}
+
 void WallTypeSetup(uint8_t* b, const uint8_t* event, const uint8_t* type, const uint8_t* fallback, const Vec3* direction, const Vec3* velocity, float gravity, WallSetupEnv& env) {
   if (!type) return;
   for (;;) {

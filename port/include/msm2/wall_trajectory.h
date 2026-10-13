@@ -60,7 +60,7 @@ struct TrajectoryProbeEnv {
   virtual void QueryEnd() = 0;                   // 0x2bd6b90(desc)
   virtual uint32_t Sweep(const uint8_t* start, const uint8_t* end, float radius) = 0;  // Coll_IssueSweep 0x2c00900(.., start, end, radius, mode 2): the query's handle
   virtual float LookAhead() = 0;                 // the f32 global 0x991f9c8 (0.066)
-  virtual void DefaultSeed() = 0;                // 0x62d5d0(component): the seed from the bot's own motion (not ported)
+  virtual void DefaultSeed() = 0;                // 0x62d5d0(component): the seed from the bot's own motion (TrajectoryDefaultSeed)
   // The results: Coll_GetResult 0x2beea10(block), 0 without a hit; of a result 0x2bf1a80 (the fraction), 0x2bf1720 (the entity's record or null: +8 u16 and +0xc
   // u32 make its handle), 0x2bf1960 (the normal), 0x2bf1a40 (the position), 0x2bf18c0 and 0x2bf1920.
   virtual uint64_t Result(const uint8_t* block) = 0;
@@ -78,6 +78,19 @@ void TrajectorySeed(uint8_t* c, const Vec3& displacement, const Vec3& velocity, 
 void TrajectorySeedDistance(uint8_t* c, const Vec3& displacement, TrajectoryProbeEnv& env);
 // 0x62d880(component, velocity, gravity): a seed by velocity: the displacement of the look-ahead time under gravity, the time test goes on.
 void TrajectorySeedVelocity(uint8_t* c, const Vec3& velocity, float gravity);
+// 0x62d5d0(component): the seed 0x62d9a0 makes when nothing seeded the frame, from the bot's own motion: the mover's velocity (its vf16) under the mover's gravity
+// (+0x61c when +0x716); in the state of class 0x3f5600() (0x3675a90 on the bot's state component 0xc247f40) that state's velocity (0x8333d0) and the negative of its
+// 0x833130; in the state of class 0x3f5ba0() its 0x848400 and minus the size of its 0x8483f0; in the state of class 0x3f68c0() no gravity. The displacement is
+// the look-ahead's (+0x6cc) under that gravity, the longer of it and an earlier seed's stays; the velocity and the gravity are the new ones, the time test goes on.
+// The two state classes are named after the functions beside their getters (BotStateFlung's enter 0x8341b0, BotStateKnockUp's 0x8484f0): not checked by RTTI.
+struct DefaultSeedEnv {
+  virtual ~DefaultSeedEnv() = default;
+  virtual Vec3 MoverVelocity() = 0;                        // the mover's vf16 (+0x80)(&out, 1)
+  virtual bool FlungState(Vec3* velocity, float* gravity) = 0;    // false without the state
+  virtual bool KnockUpState(Vec3* velocity, float* gravity) = 0;
+  virtual bool ThirdState() = 0;
+};
+void TrajectoryDefaultSeed(uint8_t* c, const uint8_t* mover, DefaultSeedEnv& env);
 // 0x62cb00 WallHitTrajectoryCheck::IssueCollision(displacement, velocity, gravity): the five blocks' sphere sweeps from the bot towards the side joint's place after
 // the displacement (A at the mover radius + 0.2 over the feet, B at 1.0 with radius 0.25, C at the radius + 1.1, D 0.4 higher and a radius farther, E from the bot's
 // own position when the displacement points up) and 3 to 16 down sweeps of 5 m along it from C's height (the ground records).
