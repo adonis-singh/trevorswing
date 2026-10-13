@@ -533,5 +533,12 @@ vf13's callees, the enter and reset, the selection; host only when the whole upd
    eased offset of exactly 0.05). The replay runs it inside the update on dev/camera-2 (3492 of 3492, the BoomMod parts now checked); the take has only a spring's
    gain and no dynamic framing, so three of the mutants survive the replay.
 
-**Not done yet**: CollisionSource's channel, the rest of the config image, the put and the two state steps, vf13's callees, the enter, the reset, the selection.
+3. **CollisionSource's channel 0x9cf4c0** (BasePivot's copy of the channel code, identical but for the offsets), with its lerp 0x9c7210 (the hero's joint: the
+   global byte that gates it is 1 in the image and has no writer) and copy 0x1ed8e70: 0x9d1180 has no hole left. Oracle 1,000,000 cases, 5,000,571 checks, 0
+   mismatches; six mutants caught. The replay runs the update from 0x9d1180 on through the port alone on dev/camera-2 (3492 of 3492), the strings' words and
+   the joint's height excepted.
+4. **dev/camera-5 read** (the lead's take of the go-to plan): the camera manager's wanted byte drops at frame 5001 and stays 0, the mover's last solve is at 4946:
+   the first take of the series with the combat camera switched off for good; the combat tracker stays in combat (the snipers).
+
+**Not done yet**: the rest of the config image, the put and the two state steps, vf13's callees, the enter, the reset, the selection.
 **Nothing is hosted and nothing in the plugin's behaviour changes. Nothing of this round ran in a game.**

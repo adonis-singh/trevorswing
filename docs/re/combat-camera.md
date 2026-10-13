@@ -1,7 +1,7 @@
 # MSM2's combat camera: recon, ports and plan (claude-hitfx rounds six to ten)
 
 What frames a fight in MSM2 and what hosting it takes. Ported so far: of the mover (section 5) the distance step, framing push, solve, zoom entry pick and vf20; of the
-context blender (section 6) the channel blend of five parts, the blend 0x9d1180 round them and the ceiling mix. Not hosted: the follow camera still frames the host's fights. Tags: **[exe]**,
+context blender (section 6) the update from its blend on: the six channels, BoomMod's mix, the blend 0x9d1180 round them and the ceiling mix. Not hosted: the follow camera still frames the host's fights. Tags: **[exe]**,
 **[install]**, **[take]**, **[inferred]**. The state and the next steps: section 2c.
 
 ## 1. What the take shows **[take]**
@@ -73,7 +73,7 @@ take: `hook cm_select 1065590` with `pre cm rcx+0x12c0 0x180` and `post cm @rcx+
 
 **Ported, oracle clean.** The mover: port/camera/combat_camera.cpp, msm2/combat_camera.h, tests/camera/combat_camera_oracle.cpp (1,000,000 cases, 0 mismatches; the
 case counts are each function's share). The blender: port/camera/combat_context_blender.cpp, msm2/combat_context_blender.h,
-tests/camera/combat_context_blender_oracle.cpp (1,000,000 cases, 3,599,000 checks, 0 mismatches). Replays: tests/host/combat_camera_replay.cpp (eight takes) and
+tests/camera/combat_context_blender_oracle.cpp (1,000,000 cases, 5,000,571 checks, 0 mismatches; the shares below are those of the runs in which each function was added). Replays: tests/host/combat_camera_replay.cpp (eight takes) and
 tests/host/combat_context_blender_replay.cpp (dev/camera-2).
 
 | function | what | oracle cases | code mutants (mismatches) | replay |
@@ -85,8 +85,9 @@ tests/host/combat_context_blender_replay.cpp (dev/camera-2).
 | 0x990870 (vf23) | the solve whole | 350237 (254053 ran) | flag-bit 408957, pitch-sign 230625, boom-offset 469915, moved-nan 50832, right-sign 188198, past-limit 652, shortened-nan 974, lens-ungated 70452, unscaled-start 117043; against the replay (camera-3): shortened-strict 13, pitch-sign 2508, push-gain 13 solves differ | **whole on dev/camera-1 .. 3: 4060, 1357, 3222 solves, 0 differ**: the mover's 0x1130 bytes after, the collision's five arguments, the position the camera actor's node has after FrameB |
 | 0x9ce830 = 0x9d0150 = 0x9cfb00 (one code), 0x9cee80, 0x9d07a0, with 0x9d2410 | the blender's channel blend for BaseCameraDistance, FOV, DynamicPitch, BasePivot (lerp 0x9c7130, copy 0x1ed8a40) and PitchLimits (0x9c73d0, 0x1ed94e0); the fade's spring | 150569 + 149871 + 150410 + 148847 + 200445, 49931 | held-edge 36365, ratio-half 119, clock-swap 233632, hold-negstep 1849, total-edge 3287, spring-damp 107039, free-edge 35271, countdown-nan 0 (equivalent: the countdown runs only on a timer >= 0), pivot-mask2 172639, pivot-lerp-num 332176, pitch-flag 351373, pitch-ratio-order 1321, pivot-peak-order 3267; against the replay: free-edge 16 updates, mix-share 41 | dev/camera-2: the channel's bytes after **every update that puts no context on** (3492 .. 3495 of 3508 a channel; 13 .. 16 left out), the second context's part, the blended part while the ceiling weight is 0 (1789 of 1789). The take shows little: the base layer at rest, one spring layer in and out on FOV (84 layer-frames); **no timed fade, no hold time, no 0x9d2410** (curve, clock and spring-rate mutants survive the replay) |
 | 0x9d18c0 | the ceiling context's weight and mix | 50054 | ceiling-gain 391, ceiling-gate 23172, ceiling-modify 26041, ceiling-unfound 15511; against the replay: ceiling-gain-swap 989 updates, ceiling-pitch-skip 982, and the loader's IdealSettleDegs default 982 | dev/camera-2, with the install's ceiling context (LoadCombatCameraContextBlenderConfig): the weight after **1357 of 1357** updates of the active camera (the hero's ceiling distance searched: none 721, 3 m or nearer 32, between 604), the mixed BasePivot and PitchLimits **1347 of 1347** |
-| 0x9d1180 | the update's blend whole: the six channels with their Modify bytes and mask bits, the mover's held distance into the distance parts, BoomMod's and ZoomToFit's top layer (copies 0x1ed8d50, 0x1ed95d0) | 99873 (the blender's whole 0x8ed8 bytes and the calls of the three stubs) | held-gate 82, pick-weight-kept 48875, zoom-bit 99486, boom-arg-swap 99873, pick-every-layer 156598, held-set-always 51484, pick-hold-clock 37117; against the replay: held-weight 18 updates, zoom-bit 3492, pick-weight 41 | dev/camera-2, 0x9d1180 then 0x9d18c0: **the blender's bytes from +0x90 on after 3492 of 3492 updates that put no context on** (16 left out). Taken from the image after, because not ported: CollisionSource's channel and two parts, the ZoomToFit parts' string words |
+| 0x9d1180 | the update's blend whole: the six channels with their Modify bytes and mask bits, the mover's held distance into the distance parts, BoomMod's and ZoomToFit's top layer (copies 0x1ed8d50, 0x1ed95d0) | 99873 (the blender's whole 0x8ed8 bytes and the calls of the three stubs) | held-gate 82, pick-weight-kept 48875, zoom-bit 99486, boom-arg-swap 99873, pick-every-layer 156598, held-set-always 51484, pick-hold-clock 37117; against the replay: held-weight 18 updates, zoom-bit 3492, pick-weight 41 | dev/camera-2, 0x9d1180 then 0x9d18c0: **the blender's bytes from +0x90 on after 3492 of 3492 updates that put no context on** (16 left out). The strings' words (the joint's name, ZoomToFit's name) are taken from the image after |
 | 0x9c8da0 | BoomMod's mix (BoomMix; section 6): the gain of the newest layer, the offset's target, the dynamic framing's side, both eased | 100320 on its own, and inside 0x9d1180's 100007 | stamp-later-equal 41466, gain-time-swap 73186, offset-sign 3990, asked-swap 8479, turn-sign 1322, cross-edge 5572, no-retry 9974, put-frame 24680; rest-edge 0 (an eased framing offset of exactly 0.05: not reached by the cases); against the replay: spring-gain-word 717 updates, offset-target-zero 41; gain-time-swap, offset-clamp-min and stamp-later-equal survive it | dev/camera-2, inside the update's replay (3492 of 3492; the two BoomMod parts are checked now). The take has BoomMod on 41 updates, all by a spring's gain and without a clamp; **no dynamic framing** (the side is never held, the scene never asked, the frame number never read) |
+| 0x9cf4c0, with 0x9c7210 and 0x1ed8e70 | CollisionSource's channel: BasePivot's copy of the channel code (identical but for the offsets); the lerp eases the height and, for a named joint the hero has, HeightOfJoint to max(the joint's height, 1); the copy | about 100000 on its own, and inside 0x9d1180 and 0x9d18c0 | joint-from-edge 844, joint-floor-order 950, joint-unnamed 69325, source-copy-mask 198992, source-name-always 177614, source-peak-order 2483; against the replay: source-height 2068 updates; source-copy-mask and a wrong `from` survive it | dev/camera-2, inside the update's replay (3492 of 3492): the joint's height is asked on 2068 updates and searched: it is the blended HeightOfJoint the image after shows (the layer is at weight 1) |
 
 **What combat_camera_replay reads and searches** is in its header. In short, read: the mover before, dt, snap, collide, the blended FOV / distance and the second
 context's BoomMod.IsModified (ccm_ctx inside the solve), the hit effects component (hfx_turn before the solve), the camera actor's position (nav_cam2 of the solve
@@ -96,7 +97,7 @@ matrix's position, on all 12); the scale limit (never passed: the limit is >= 1)
 frame**: the float that gives ccm_planes' top and bottom). Not checked: the offset the push leaves in the component 0xc1fe940.
 
 **Read only** (Hex-Rays in data/re/ida/decomp; the disassembly read where noted in section 6): the blender's update 0x9d2360 and its steps 0x9d1e80 (the base
-context by the hero's state) and 0x9d1b30 (the external state), CollisionSource's channel 0x9cf4c0 with its lerp 0x9c7210 and copy 0x1ed8e70; the mover's enter vf12 0x990180, reset vf10 0x9906a0, vf13 0x9907f0, 0x997470; the selection 0x1065590 and its requests.
+context by the hero's state) and 0x9d1b30 (the external state); the mover's enter vf12 0x990180, reset vf10 0x9906a0, vf13 0x9907f0, 0x997470; the selection 0x1065590 and its requests.
 
 **Untouched**: the blender's 0x9c6c40 (185 lines), the put 0x9cc9f0 (349) and the lookup 0x9c93b0, and whoever asks for a named context
 from outside; vf13's 0x9975b0 (351), 0x997ea0 (252: the zoom rules), 0x996b40 (185), 0x992d10; a second caller of 0x9945e0 on a worker thread once a frame (the
@@ -106,13 +107,10 @@ call; the selection's six predicates; the configs' loaders beyond the zoom speed
 **Nothing is hosted and nothing in the plugin's behaviour changes.**
 
 **Next steps, in order**
-1. **The hole left in 0x9d1180** (behind msm2::combatcam::BlenderWorld): CollisionSource's channel 0x9cf4c0: ChannelBlend with the peak's vmaxss weight-first (as
-   BasePivot's; the ratio's order is the one-number parts'), the part {0x60, IsModified +0x40, bit 4}, the lerp 0x9c7210 (the height; with the global byte
-   0x9937450 set, the string through 0x1edcbb0 and, for a joint (+0x3c), the height of that joint of the hero by 0x2b16f20 / 0x2b15dc0: max(the joint's y, 1)
-   from the earlier HeightOfJoint (+0x48) when that is >= 0, else from the height) and the copy 0x1ed8e70 (the height, the joint's string by 0x30c9440,
-   IsModified, three words; masks 0x7f). The class default joint is "head" (vf10 0x1edaaf0), the default height 1.3. BoomMix's world calls (FramingScene: the
-   hero's matrix, the mover's component 0x994a40, the target actor; PitchFraming: 0x9d6d30 / 0x9d6cd0 on the mover's component at +0xff8, both unread) are for
-   the host to answer.
+1. **0x9d1180 has no hole left.** What it and the ceiling mix read of the scene is msm2::combatcam::BlenderWorld's to answer in the host: the joint's name
+   (a string: the port copies nothing, the host keeps the hash +0x3c) and the hero's joint height (0x2b16f20 / 0x2b15dc0; the class default joint is "head",
+   the default height 1.3), BoomMix's FramingScene (the hero's matrix, the mover's component 0x994a40, the target actor) and PitchFraming (0x9d6d30 / 0x9d6cd0
+   on the mover's component at +0xff8, both unread), ZoomToFit's name.
 2. **The blender's config whole.** LoadCombatCameraContextBlenderConfig (gta/plugin/src/msm2host/combat_camera.h) fills the words the ported functions read; the put
    will copy whole 0x320-byte contexts: add the header's enums (ModifyType, BlendType, DurationType: re/enums.py), DefaultPriority, CollisionSource, BoomMod (vf10
    0x1edaa50), ZoomToFitEnemiesByName (0x1edb210), and the 97 named contexts with the map at blender +0x8490. The asset's CeilingContextBlending says `Gain`; the
