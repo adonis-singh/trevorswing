@@ -46,3 +46,50 @@ Full tables per variety: data/scratch/claude-finsound/table_v*.md (re-made by th
 | the target's landing: CHR_gbl_BodyImpact_ObjectMaterial_Soft + CHR_ENM_Hunter_cloth_moveMedNorm (RagdollBodyDropEvent, Velocity 1, Material from a ground ray), Stop_OBJ_Yanked_Flewby (DeathFinishedEvent) | the reaction clip's `AnimRagdollEvent` (0x8b8bf08f, the bot graph's frame events, Kill_v13 at clip 2.217 s; the take's Soft at 2.27 s and Stop_Yanked at 2.24 s) in a Synced bot (enemy.cpp) | **ours** (MSM2's own ragdoll contact is not on the host; which of its contacts MSM2 sends is not read) | hit_audio_host: the two events once, on one frame, at 2.217 +- 0.1 s, Velocity <= 3; mutants (no DeathFinished, a fast velocity) fail |
 
 Measured, not hosted (why): see section 4.
+
+## 3. Live: the share of the take's posts the host makes, before and after [run]
+Plugin built from branch HEAD 520e0b7fd (before the rebase on main e447d69c3; the rebase had no conflict, the offline tests below were re-run after it, the game was not).
+Sessions fs-v13 / v6 / v14 / v11 / v20 (data/gta/sessions/fs-*), `combat_check.py --sound --peds 1 --presses 1 --button Y,B --hold 0.15 --dist 1.8 --shot-gap 0.2 --tail 4 --variety <class>`;
+"before" = round one's finb-v* session of the variety. The share is finisher_bar.py's bar-6 function (data/scratch/claude-finsound/share.py) against ONE fixed reference take move,
+so before and after count the same posts (finisher_bar.py's own best-reference pick changed between the runs; it is on main before claude-fincam's filter of `PHYS_|OBJ_`, which I did not re-run):
+| variety | reference | before | after | left in the missing list (besides props, other enemies and the dropped spider sense) |
+|---|---|---|---|---|
+| Kill_v6 | finb-5#7 | 68 % | 77 % | CHR_GBL_BodyImpact_ObjectMaterial_Xtreme, Stop_WPN_Player_Venom_Stun_Loop, HAP_Finisher_Swtnr_Sub_bass_01, a cloth walk |
+| Kill_v11 | finb-2#2 | 75 % | 89 % | HAP_Finishers_Web_Yank, HERO_NV_ATTACK_FINISHER_MASTER (0.5 s), Stop_WPN_Player_Venom_Stun_Loop, Soft landing 0.25 s early (outside 0.15), HAP_UI_FinisherAvailibility |
+| Kill_v13 | finb-3#3 | 65 % | 71 % | HAP_UI_FinisherAvailibility, Stop_WPN_Player_Venom_Stun_Loop, the web shots (traversal_shoot, HAP shoot, traversal_impact) |
+| Kill_v14 | finb-1#17 | 74 % | 86 % | Stop_WPN_Player_Venom_Stun_Loop, CHR_gbl_bodyimpact_objectmaterial (the harder first drop), HAP_UI_FinisherAvailibility |
+| Kill_v20 | finb-10#0 | 34 % | 38 % | the reference's crates, barrels and bounces (props of the street: 27 of 71 posts are the host's), WPN_Baton_*; v20 has no slow motion and no finisher sound of its own left in the list |
+Times, host against take (move-relative seconds): Finisher_Start 0.00 / 0.00; IsFinisherTarget_On 0.00 / 0.00; v13 Finisher_Stop 2.50 / 2.54, Stop_OBJ_Yanked_Flewby 2.13 / 2.24, Soft 2.13 / 2.27; v14 Takedown 1.09 / 1.10, Stop_Takedown 1.98 / 1.99,
+Finisher_Stop 3.27 / 3.29, Soft + Yanked 3.18 / 3.24 .. 3.28; v6 Takedown 0.88 / 0.92, Stop 1.14 / 1.17; v11 first kick 0.43 / 0.40, killing set 3.09 .. 3.13 / 3.04 .. 3.08, Takedown 0.19 / 0.22, Stop 0.98 / 1.01, Finisher_Stop 3.56 / 3.52.
+Run-wide the host's rows are 0.03 .. 0.06 s earlier than the take's (round one: 0.01 .. 0.03), so a few posts sit near the 0.15 s edge.
+
+**Audible?** The Wwise engine accepted every new post: data/gta/ctl/wwise.log of the runs has 0 "refused the post" lines and its two "not in Events.wwiselookup" ids (46cfb54e, 2994aea4) are none of mine
+(my ids: Finisher_Start 3930340260, Finisher_Stop 2079554008, Takedown 1179784541 / 2448098271, Soft 612161739, Stop_OBJ_Yanked_Flewby 4131396616). I did NOT measure the sound's energy in the clips against the
+takes' audio.wav: my attempt (onset ratio of a 0.25 s window after each post, data/scratch/claude-finsound/audible.py) could not be aligned (the offset found from the finisher's impact differed by 3.5 s between two runs) and
+the mix is busy, so the ratios (1.0 .. 1.2) say nothing. The clips with sound are data/gta/sessions/fs-v{6,11,13,14,20}-*/combat_av.mkv for the user to judge.
+Contact sheet looked at (fs-v14: combat_sheet.jpg covers only the run's first seconds; frames of combat.mkv at 7 .. 11.2 s): Trevor stands facing the ped for 9 s, then the finisher camera shows him flipping over the ped's head (Kill_v14)
+with the ped below; no teleport or stand-in seen.
+
+## 4. Measured, not hosted, and why
+- HAP_UI_FinisherAvailibility: a Wwise Motion (DualSense haptic) event, no motor output on the pad (docs/re/hit-effects.md 10.2): inaudible. The hook (LockUpdate's `PostSelf(0xf1d2f487)`) sends it, but the host's lock-on never gains a lock in these runs (no post in 5 runs), so the take's 6 of 8 moves at 0.0 s and 4 of 4 of v11 at the end are missing. Not investigated (LockQuery / LockGate are host stand-ins).
+- Stop_WPN_Player_Venom_Stun_Loop: a stop of a loop that is not playing, inaudible; its sender (VenomStatusEndEvent 80b56b2d: 0x16c4200, 0x248d180, 0x2490030) was not read.
+- The web shots of v13 (traversal_shoot + HAP shoot, 2 per move at 0.15 .. 1.9 s; the line arrival traversal_impact), v15, v16, v17: the hero clips carry StartWebLineEvent / StopWebLineEvent (v13 at clip 0.100, 1.750, 1.783; stops 0.383, 2.300, 2.333). HostMeleeWebLines runs them on the host's ropes (WebRopes::Effects sends HeroRopeFiredEvent for a rope with flags 0x40, Arrived HeroRopeImpactEvent) and the traversal's and the throw's ropes do sound that way, but the finisher's lines post nothing in the host. Cause not found (not read: whether the melee lines' ropes reach Effects / Arrived or are skipped).
+- v11's HAP_Finishers_Web_Yank (HeroWebYankAirSlamEvent -> hero_aud_shared_spiderhero): who sends it in a finisher not read. v11's HERO_NV_ATTACK_FINISHER_MASTER at 0.5 s (a clip SoundEvent of one of the take's clip variants).
+- BotReactGroundSlammedEvent (CHR_GBL_BodyImpact_ObjectMaterial_Xtreme; v6, v13, v20) and the harder first drop of v14, v15, v16, v17: which of MSM2's ragdoll contacts it is not read; only the soft landing is hosted ([ours] timing).
+- The spider sense's lp_STOP / red: dropped on the user's word. The Beast's pulse (BlockConduitResponsesBelow, HAP_Hero_Damage_Beast_Pulse_AntiCamo): an enemy of the take. Props' bounces, crates, barrels, batons: the street.
+- Kill_v15's web zip start, v16, v17 and v23 (no audio take): hosted by the same hooks, not live-run this round.
+
+## 5. What finisher_bar.py's sound bar should change (not edited: claude-fincam's; main now has its `PHYS_|OBJ_` filter)
+- Count only posts on the hero's objects and the target's (within 0.35 m of the target's actor, or within 1.7 m of the hero for a locator object) like finisher_sound_table.py; other enemies' foley, weapons dropped by them (WPN_Hunter_*, WPN_Baton_*, WPN_proj_*), bullets and the Beast's pulse are the fight's, not the move's, and the host will never post them.
+- Leave out the user's dropped spider sense (`chr_playable_spidey_sense`).
+- `CHR_ENM_` is in ENEMY_AUDIO, which hides CHR_ENM_IsFinisherTarget_On / _Off (now hosted): either drop those two from the regex or say they are excluded.
+- The tolerance of 0.15 s fits the hosted posts (0.01 .. 0.06 s early, v11's landing 0.25 s early is the one outside); the share of a variety moves 5 .. 10 points with the reference picked (v6 64 % against another reference at 70 posts, 77 % against finb-5#7), so name the reference with the number.
+
+## 6. Tests and mutants (all [run], after the rebase on e447d69c3: finisher_press_host, finisher_sound_host, hit_audio_host, impact_sound_host, hero_timescale_oracle: 5 of 5 pass)
+- tests/timescale/hero_timescale_oracle.cpp part 5 (the watcher 0x11009b0): 1,000,000 cases, 0 mismatches; 11 hand mutants fail. 
+- tests/host/finisher_press_host.cpp: 4 checks (the four messages) + scenario 8 (impacts per kill); 4 + 2 mutants fail.
+- tests/host/finisher_sound_host.cpp (new, ctest finisher_sound_host): the Conduits' answers to the seven events of section 2 and the landing; mutants: the old walk rule and a kind-blind rule fail it.
+- tests/host/hit_audio_host.cpp: the landing's two events once, together, at 2.217 s, with Velocity <= 3; 2 mutants fail (no DeathFinished; a fast velocity).
+- A wider `ctest -R "_host$|audio|conduit|sound"` (85 tests, load 15): 67 pass; 14 time out at 90 s (camera_host, air_host, mover_host ...: not audio, slow on the loaded machine, not repeated) and 4 abort on missing data files of this tree (data/engine/audio/rel/manifest.json, data/engine/ipl_active.txt: ambient_audio_oracle, audio_metadata_oracle, world_queries_host, map_probe_host). None re-run on main for comparison.
+- Not covered by an offline test: HostWebShooter::heroTimeScale's call of the watcher (the hosting, with the reset rule); only live (fs-v6 / v14 / v11 show the Takedown pair at the right times).
+- Shared lines: wam.cpp / wam.h (the finisher hooks, impactSound's rule), enemy.cpp (landing), conduit.cpp (walk), hero_audio.cpp / .h (enemyActorEvent takes the frame), webshooter.cpp (watcher), tests/host/wam_press_rig.h (FakeHero::impactCount), tests/host/CMakeLists.txt. No change in main.cpp or ported.cpp.
