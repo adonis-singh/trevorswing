@@ -971,3 +971,24 @@ Main b8e2ce848. Each round has its "Lead review" in its own log.
 - Workers running: the web shooter's air slow motion, hand pick, tap hold source (rangedtarget nineteen); the combat mover's zoom,
   main target, source list, selection (hitfx fourteen); hosting MeleeIntoCollision, then JumpToAirTarget (combatfix four); the
   hit-pause order's integration (audio-combat five); BotStateKnockUp / HitReactGame / Knockback as ports only (yankport twenty-four).
+
+## 2026-10-13 (37): the day's second half: twelve more rounds reviewed; what was held and why
+
+Main 8849557cc; PROGRESS.md has the day's list. Each round's "Lead review" is in its worker's log.
+- Merged since (36): claude-combatfix four (wall punch hosted) and five (jump to a launched enemy); claude-rangedtarget nineteen (air
+  shot slow motion); claude-audio-combat three to five (the impact's frame, hit pause order, impact rate; with a seam crash I fixed in
+  MeleeManager::preAdvance); claude-hitfx fourteen to sixteen; claude-camhost one (selection); claude-yankport twenty-four (knock up
+  ports) and twenty-five (knock up hosted).
+- Held: claude-audio-combat six (the hero clip's rate): with the jump round, jump_to_air_host's A at frame 124 no longer takes the
+  jump (A at 140 does): the launcher's event arms 33 to 43 frames after the impact where dev/jumptoair-1 bounds it at 31. Tag
+  audio-r6-stacked; round seven integrates.
+- Pattern of the day, for the next lead session: two workers in one function (enemy.cpp's join; `BotTargetFlags`; the camera's
+  CMakeLists) cost a round each time. What worked: one worker per region with the regions named in both briefs, "ports only" rounds
+  while a file is contended, and stacking a returning round on main at once to find the seam before the next worker builds on it.
+- Seen live and logged, not fixed: in jump_to_air_target the follow camera loses hero and ped for about 0.75 s (the combat camera's
+  lane); the ped falls during the air combo (the communicator: claude-combatfix six).
+- Workers running: claude-camhost two (the mover's enter, the requests, the host object behind `combat_camera 1`), claude-hitfx
+  seventeen (0x9952d0, the whole frame's replay), claude-audio-combat seven, claude-rangedtarget twenty (wall check's update, hand
+  pick, firing animation), claude-combatfix six (the communicator, the air combo's shape).
+- Waiting for a slot: claude-yankport twenty-six (BotStateHitReactGame, BotStateKnockback, BotStateWallFlop as ports; PopUp_Flail /
+  React_Flail to bake).
