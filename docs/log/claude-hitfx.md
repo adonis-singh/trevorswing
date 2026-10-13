@@ -556,3 +556,37 @@ Stacked in data/worktrees/claude-phase1 on main 7bf3b82b0 with two other rounds;
 - The takes dev/camera-4, -5, -6 are the lead's (fight.py with the worker's spec files); camera-5 is the one with the combat camera's
   switch-off (wanted byte 1 -> 0 at frame 5001), camera-6 the one with the 0x58 clock dump.
 - Round twelve goes to a fresh worker from combat-camera.md 2c: the put 0x9cc9f0 first.
+
+## Round twelve (2026-10-13): the context blender's update whole; its config from the install
+
+**Asked**: the put 0x9cc9f0 with the two state steps, the lookup and 0x9c6c40, so that the blender's update replays whole; the rest of the config image from the
+install; vf13's callees, the enter, the reset, the selection; host only when the mover's whole update and the selection replay. A new worker.
+
+**Done** (docs/re/combat-camera.md 2c's table has every number; section 6 what the functions do)
+1. **The update 0x9d2360 is ported whole** [run]: ContextPut (0x9cc9f0 with the fade 0x9c4840 / 0x9ce780 and the eight parts' puts, one code), PutsStart (0x9c6c40
+   with the six parts' starts, one code, and 0x9c7090), FindContext (0x9c93b0), BaseContextStep (0x9d1e80), ExternalStateStep (0x9d1b30), BlenderUpdate. All read
+   from the disassembly (Hex-Rays drops the put's fade, its early return and half the callees' arguments). Oracle: **2,000,000 cases, 8,566,306 checks, 0
+   mismatches** (the test's default is 2,000,000 now; 28 s). 34 mutants in the port's code, each on 1,000,000 cases: 33 caught, one not reachable (a product's
+   operand order, which shows only with two NaNs of different payloads).
+2. **The replay runs the update whole on every update** [run]: dev/camera-2 3508 of 3508, dev/camera-4 6194 of 6194, dev/camera-6 6008 of 6008 (the blender's
+   0x8ed8 bytes after), where round eleven left 16 / 53 / 53 out. Beside it the put on its own on every ccm_put call (59 of 59, 61 of 61) and the lookup on every
+   ccm_find call (14 of 14, 18 of 18). Of 16 of the port's mutants run against the replay 9 fail it; put-hero-swap, part-priority-le, start-velocity-lost,
+   start-snap-every-layer, base-air-and, base-half-edge and update-scale-edge survive it (the takes have no contest of priorities, no layer put on again under
+   another, no enter with a layer above 0, no base context decided by the air count or at the 0.5 s edge, no time scale of 0): the oracle alone sees those.
+3. **Two errors of earlier rounds found by the whole replay** [run]: (a) CollisionSource's lerp marks the joint name's bit; the mark is inside 0x1edcbb0, which
+   the oracle stubbed, so oracle and port agreed on a wrong image. The oracle runs the real function now (its string assign is the stub), and without the mark
+   the port fails it (24926 mismatches of 200,000 cases) and the replay (the first lerp of a layer: 3 checks). (b) Three of the six base contexts carried the
+   wrong names since round ten (0xb085c380 is AirWithGroundBias, 0x7310f4c8 GroundWithAirBias, 0x96359132 Air), and the loader filled the config's contexts in
+   the names' order of the old table instead of the class's. Nothing read the five base contexts until this round, so no earlier result changes.
+4. **The config whole from the install** [run]: LoadCombatCameraContextBlenderConfig builds every field of a context over the classes' SetDefaults (read: the
+   context's, the eight parts', the offset vector's) and the 97 named contexts. Against the takes: the six base contexts and the ceiling context by field (7 of
+   7), CeilingContextBlending, the count; the 17 / 19 config contexts the takes' puts carry and the 4 / 2 named contexts their lookups return, by field. The
+   replay uses the install's config alone. Wall-clock: the config loads with the test in under a second.
+
+**What the takes do not show** (the oracle's alone): the external state (no take uses it), a context of BlendType kTime or with a Duration put on by the update, a
+priority contest, the hero's handle, layers 1 .. 3. dev/camera-2 has neither the clocks nor the hero's flags: its hero state is searched among four, its game
+clock rebuilt from the base context's stamps and the frames' dt (on the takes that have the clock the rebuilt one equals it on 5395 of 6194 and 4370 of 6008
+updates: not exact, used only where no dump exists).
+
+**Edits outside my own files**: none (the loader's header gta/plugin/src/msm2host/combat_camera.h is this branch's; no plugin code calls the blender).
+**Nothing is hosted and nothing in the plugin's behaviour changes. Nothing of this round ran in a game.**
