@@ -3765,14 +3765,14 @@ Evidence marks: [run] a command's output read, [read] code or data read.
 - [run] A scratch reader over dev/webopen-1, dev/webshot-4, dev/webshot-5 (`bot_setstate` with the params, `webbed_add`, `tracker_effect`, `anim_request_bot`, `wt_upd`'s
   matrices, `nav_hero`). dev/rbaudio-1 holds no bot hook (its `state_enter` is the hero machine's; `wt_upd` shows its nearest target, 4.3 m away, standing still at yaw 90
   for 3343 .. 3470): used for nothing but its video's "?" marker. The three unaware hunters' hit 1: BotStatePlayAnim class StandToTense on the same frame (webshot-4 3962,
-  webshot-5 4083) or +2 (webopen-1 3411), speed 0.905 / 1.164 / 1.158; hit 2: nothing; hit 3 (34 / 35 / 33 frames after hit 1): HitReactGame x2, then WallStuck (+2) or WebStruggle
-  (+62, away from a wall). The heading: turns toward the shooter by the clip's root motion, scaled so that it ends facing him (the bot's own StandToTense turns end 0, 1, -8 and 0
+  webshot-5 4083) or +2 (webopen-1 3411), speed 0.905 / 1.164 / 1.158; hit 2: nothing; hit 3 (34 / 34 / 35 frames after hit 1): HitReactGame x2, then WallStuck (+2) or WebStruggle
+  (+62, away from a wall). The heading: turns toward the shooter by the clip's root motion, scaled so that it ends facing him (the three of the bots' own StandToTense turns that turn end 0, 1 and -8
   degrees off the hero); at the third hit it snaps to the shooter within 5 degrees. 3 of 25 web-hit bots got the clip: the three standing unaware ones; 17 were in combat states,
   4 the BotStateStand type (no reaction to the shots), 1 unseen. A web-hit bot with no third shot: **not in any take**; the nearest, a bot's own StandToTense, is followed by
   PlayAnim StandToAggro 20 .. 93 frames after the request.
 - [read] The requesters (IDA): eight Behavior functions build the PlayAnim request with the class 0xcf81507a; the three with the random speed 0.9 + 0.3 u (0x3299999d, 0x3f666666) are
   BehaviorConfirming's (0x501e90 / 0x503f90 / 0x504660): the speeds of the three web hits fit it. Why the hit starts BehaviorConfirming (the perception side) and what sets kDirection
-  are not read. React_Webbed_Partial: `0x16c6fb0(effect, on)` from the effect's OnEnter (on) and five state functions (off): requests the class at the effect's start for every webbed
+  are not read. React_Webbed_Partial: `0x16c6fb0(effect, on)` from the effect's OnEnter and four state functions (which pass on or off not read): requests the class at the effect's start for every webbed
   bot, no hit count or amount read; it is a layer-3 arm partial.
 - The lead's expected hit 3 conditions ("hit count, webbed amount"): the effect only exists at the tracker's limit, so hit 3; the function itself reads neither.
 
@@ -3792,8 +3792,7 @@ Evidence marks: [run] a command's output read, [read] code or data read.
 - `MeleeGuests::webTense`, `HostEnemies::webTense`, phase `Tense` (enemy.cpp), `HostWebShooter::hitPed` asks it for an unaware ped before the World marks it struck. Described in the
   doc. [ours: observed in dev/webshot-4 3962, dev/webshot-5 4083, dev/webopen-1 3411]: the condition (not aware), the direction pick by the shooter's side (the takes are three 180s:
   l180 twice by the host's labels, r180 once), the neutral grip style tag, the turn warp (the clip's turn scaled to the shooter's angle), the end of the state with the clip.
-  The requester's speed `0.9 + 0.3 u` is the exe's constants. Not ported (no function oracle): the requester was only located (BehaviorConfirming reads 40 callee functions of the perception
-  side); no ported function means no oracle; stated plainly.
+  The requester's speed `0.9 + 0.3 u` is the exe's constants. Not ported, so no function oracle: the requester was located (BehaviorConfirming's start and its builders), not read down to the perception conditions that make a web hit start it.
 - The one-hit rule, the fight's bookkeeping, the third hit's knock-back and the wall state are unchanged (webImpact accepts a Tense bot; `EndTense` clears the two tags before any
   other class is requested: moveStart, the synced join, webWall, syncBegin, carryBegin).
 
