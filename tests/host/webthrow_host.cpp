@@ -77,14 +77,16 @@ struct FloorWorld final : World {
     };
     void peds(Vec3, float, std::vector<WorldPed>& out) override {
         out.clear();
-        if (!hasPed || released) return;
+        if (!hasPed) return;
+        // A released ped stays in the world as GtaWorld::peds lists it: GTA's ragdoll, dead when the hero's hit had taken its health.
         WorldPed w;
         w.entity = kPed;
         w.m = pedM;
         w.visible = true;
         w.groundTime = 2.0f;
-        w.dead = w.ragdoll = dead;
-        w.health = dead ? 0.0f : 150.0f;
+        w.dead = dead || (released && doomed);
+        w.ragdoll = dead || (released && ragdoll);
+        w.health = w.dead ? 0.0f : 150.0f;
         out.push_back(w);
     }
     void enemies(Vec3, float, std::vector<WorldEnemy>& out) override {
@@ -189,6 +191,8 @@ struct Result {
                               // vertical from 0.55 m under it to the neck 1.5 m over it: the lines end at its bounds centre and its neck)
     int heldAfter = 0;        // held ropes in the last frame
     int throwRopeFrames = 0, throwMaxRopes = 0, throwFirstRope = -1, throwLastRope = -1;  // the same for synced_throw (the kick throw's own web line manager)
+    Vec3 lastPos{};
+    std::vector<int> heldFrames;  // the frames of melee_synced on which the hero's position did not change
     int looseOnPed = 99;  // the fewest released ropes whose far end is on the thrown ped, over frames 2 .. 40 after its release in synced_throw
     // The camera (Output::camera) against the hero through web_line_fire and synced_throw: the nearest and farthest it is, its largest step in a frame.
     float camNear = 1e9f, camFar = 0.0f, camStep = 0.0f;
@@ -240,6 +244,9 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             break;
         }
         observed = {out.pos, out.vel};
+        // The hero's hit pause (docs/re/hit-pause.md): frames of melee_synced on which he does not move at all.
+        if (last == "melee_synced" && out.pos.x == r.lastPos.x && out.pos.y == r.lastPos.y && out.pos.z == r.lastPos.z) r.heldFrames.push_back(f);
+        r.lastPos = out.pos;
         {
             const Vec3 c{out.camera.r[3].x, out.camera.r[3].y, out.camera.r[3].z};
             if (std::strcmp(out.state, "web_line_fire") == 0 || std::strcmp(out.state, "synced_throw") == 0) {
@@ -421,6 +428,15 @@ int main(int argc, char** argv) {
         for (const std::string& c : alive.clips) stagger &= c.rfind("react_combo_ground_1", 0) == 0;
         Check(!a.threw && alive.released && !alive.ragdoll && stagger && alive.releasedFrame - abegan > 100,
               "X, the ped survives: the synced reaction plays to its end and the ped stands");
+        // The hero's side of the kill is the same as of a hit the ped survives: his impact's damage request goes out (it is what kills), and the hit pause of the
+        // impact's payload (0.06 s: 4 solves, so 3 frames on which his position repeats the frame before) holds him, although his guest never joins.
+        const auto held = [](const Result& x, int from) {
+            int n = 0;
+            for (int f : x.heldFrames) n += f > from && f <= from + 8;
+            return n;
+        };
+        std::printf("        the hero's hit pause after the impact: %d frames with the kill, %d with the ped surviving\n", held(r, began + 18), held(a, abegan + 18));
+        Check(held(r, began + 18) == 3 && held(a, abegan + 18) == 3, "X: the hero's hit pause holds him after the impact, kill or not");
         // X held (the launcher) kills too, but its synced reaction has a follow-up in the react graph (the knock up): 0x4ba8e0 does not ask 0x69dae0 for such a
         // node, so the dead ped plays the synced reaction and the knock up, as a living one (MSM2's Combo_Wall_1 kill in dev/hitfx-1, frame 11283, does the like).
         FloorWorld up;
