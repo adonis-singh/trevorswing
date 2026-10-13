@@ -15,6 +15,7 @@
 #include "aim.h"
 #include "aimmanager.h"
 #include "air.h"
+#include "air_combat_host.h"
 #include "answers.h"
 #include "attitude.h"
 #include "camera_shake.h"
@@ -373,6 +374,7 @@ public:
         wamHero_.o = this;
         wam_ = std::make_unique<HostWam>(tuningDir + "wam_peter.twam", tuningDir + "hero_meleeconfig.bin", wamHero_,
                                           dynamic_cast<FinisherAnim&>(anim).finisherInstall());
+        airCombat_ = std::make_unique<AirCombatHost>(dynamic_cast<FinisherAnim&>(anim).installArchives(), *wam_);
         ranged_ = std::make_unique<HostRangedTarget>(dynamic_cast<FinisherAnim&>(anim).installArchives());
         wam_->setRanged(ranged_.get());
         feel_ = std::make_unique<FinisherFeel>();
@@ -384,6 +386,7 @@ public:
         blanketWorld_.o = this;
         meleeWebFight_.o = this;
         yankWebFight_.o = this;
+        yankWeb_.onePerHand(true);
         camClips_ = FinisherCameraClips(dynamic_cast<FinisherAnim&>(anim).installArchives().dir());
         hitTun_ = loadHitReactTuning(tuningDir + "hitreact.tshr");
         bodyTun_ = loadHeroBodyTuning(tuningDir + "herobody.tshb");
@@ -460,7 +463,10 @@ public:
 
     const char* name() const override { return "msm2swing+msm2air"; }
     WebRopes& webs() override { return webs_; }
-    void setGuests(MeleeGuests* guests) override { guests_ = guests; }
+    void setGuests(MeleeGuests* guests) override {
+        guests_ = guests;
+        if (guests_) guests_->setAirCombat(airCombat_.get());
+    }
     void setCollisionFinder(bool on) override { collisionFinder_ = on; }
     WebRopes* handedBack(float dt, const Vec3& pos, const Vec3& move) override {
         if (!kickWeb_.dying() && !meleeWeb_.dying() && !yankWeb_.dying() && !webs_.releasing()) return nullptr;
@@ -756,6 +762,8 @@ public:
         cineWebs_->reset();
         yankWeb_.reset(yankWebFrame(xf_));
         yankWebAssets_.clear();
+        yankTrail_ = 0;
+        ropePeds_.clear();
         strikeLinesKept_ = false;
         blankets_->reset();
         webStrike_.reset();
@@ -764,6 +772,7 @@ public:
         webWhip_.reset();
         whipNext_ = false;
         wam_->reset(now_);
+        airCombat_->reset();
         ranged_->reset();
         // CombatTracker vf0 0xa585a0 with the prius defaults: state 0 until its first update.
         combat_ = {};
@@ -966,6 +975,8 @@ public:
             wam_->setFinderWorld(collisionFinder_ ? &world : nullptr);
             wam_->frame(inputNow_, now_, dt_, std::move(peds));
             wam_->update();
+            // The AirCombatMotion system batch 0xfaa310 (the hero's component), before the states read its step.
+            airCombat_->frame(dt_, air_.driverLive(), wam_->heroHitPaused(), trkF(0x154), mover_);
             tmInput();
             rangedFrame(listed);
             attitude_.phaseA(dt_, attitudeInputs());
@@ -2172,6 +2183,7 @@ private:
 
     // AirHooks
     MeleeGuests* meleeGuests() override { return guests_; }
+    AirCombatHost* airCombat() override { return airCombat_.get(); }
     bool hunterPoint() override { return hunter_.attachPoint(actorPos(), &point_); }
     bool grounded() override { return air_.vy() <= 0 && groundAbove_ < 0.3f; }
     float groundHeight() override { return groundAbove_; }
@@ -2729,13 +2741,16 @@ private:
 
     // MoverStandard_Move 0x35145b0's facing part: `turn` sets +0x77c bit 0 (the facing at once), the facing, then its
     // turn (else by the spring +0x5c8).
-    void moverFacing(const Vec3& facing, bool turn) {
+    // exact: for this call only the mover takes the facing as given (flags2 bit 0) instead of springing towards it.
+    void moverFacing(const Vec3& facing, bool turn, bool exact = false) {
         msm2::mover::MoverStandard& m = moverFull();
         hostMover_.actor = xf_;
         hostMover_.frameDt(dt_);
-        if (turn) m.flags2 |= 1;
+        const uint32_t was = m.flags2 & 1;
+        if (turn || exact) m.flags2 |= 1;
         msm2::mover::SetFacing(m, facing);
         msm2::mover::FacingTurn(m, false, hostMover_);
+        if (exact && !turn) m.flags2 = (m.flags2 & ~1u) | was;
         for (int i = 0; i < 3; ++i) xf_.r[i] = hostMover_.actor.r[i];
         forward_ = pedForward(xf_);
     }
@@ -7680,10 +7695,35 @@ private:
             return true;
         }
         bool bone(uint32_t handle, uint32_t joint, Vec3* pos) override {
-            const int ped = o->wam_->pedOf(handle);
+            int ped = o->wam_->pedOf(handle);
+            if (!ped) {
+                const auto it = o->ropePeds_.find(handle);
+                ped = it == o->ropePeds_.end() ? 0 : it->second.ped;
+            }
             return ped != 0 && o->world_ != nullptr && o->world_->pedBone(ped, joint, pos);
         }
     } meleeWebFight_;
+    // A ped's end of a web line by the line's handle (HostWam's): HostWam drops a ped that died or left its list, GTA's ragdoll lying or still flying, and the lines on it
+    // must go on ending on it until they die (the user, 2026-10-13: the web left standing where the target had been). The last ped and bounds centre a handle named stand in.
+    struct RopePed {
+        int ped = 0;
+        float centre = 0.0f;
+    };
+    std::map<uint32_t, RopePed> ropePeds_;
+    bool ropePed(uint32_t handle, Mat4* m, float* centre) {
+        if (const uint64_t a = wam_->actorOf(handle)) {
+            *m = wam_->transformOf(a)->m;
+            *centre = wam_->boundsCenterHeight(a);
+            if (const int ped = wam_->pedOf(handle)) ropePeds_[handle] = {ped, *centre};
+            return true;
+        }
+        const auto it = ropePeds_.find(handle);
+        Mat4 e;
+        if (it == ropePeds_.end() || !world_ || !world_->entityMatrix(it->second.ped, &e)) return false;
+        *m = world_->pedMatrix(it->second.ped);
+        *centre = it->second.centre;
+        return true;
+    }
     HostMeleeWebLines meleeWeb_;
     std::unique_ptr<ClipMeleeWebEvents> meleeWebEvents_;
     std::vector<uint64_t> meleeWebAssets_;  // the hero clips meleeWeb_ holds the events of
@@ -7741,9 +7781,17 @@ private:
         Ported* o = nullptr;
         uint32_t heroHandle() override { return o->wam_->heroHandle(); }
         bool actor(uint32_t handle, Mat4* m, float* center) override {
+            if (handle != kYankWebTarget) return false;
             Vec3 at;
             bool attached;
-            if (handle != kYankWebTarget || !o->yankWebPoint(&at, &attached)) return false;
+            // A vehicle's lines end on the vehicle itself, wherever GTA has it (the user, 2026-10-13: "the webs must go with the car"): on the web it follows
+            // its place by velocity and trails it by metres at the swing's speed (live f05-20261013-120601: line ends up to 10.6 m from the car), and
+            // after the throw the state is over. A ped's lines end on the state's point.
+            const bool point = o->yankWebPoint(&at, &attached);
+            Mat4 e;
+            if (o->yankTrail_ && (!point || o->webWhip_.carriedObject()) && o->world_ && o->world_->entityMatrix(o->yankTrail_, &e))
+                at = xyz(e.r[3]) + o->world_->entityLead(o->yankTrail_);  // where it is when this frame is drawn
+            else if (!point) return false;
             *m = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {at.x, at.y, at.z, 1}}};
             *center = 0.0f;
             return true;
@@ -7753,12 +7801,15 @@ private:
     HostMeleeWebLines yankWeb_;
     std::vector<uint64_t> yankWebAssets_;  // the hero clips yankWeb_ holds the events of
     bool strikeLinesKept_ = false;         // the line fire's manager lives on in the web throw of a ped (HostWebStrike::exit's intoYankBase)
+    int yankTrail_ = 0;                    // the vehicle the yank state's lines end on (kYankWebTarget), on the web and after the state let it go, while they die
     MeleeWebFrame yankWebFrame(const Mat4& hero) { return {uint32_t(frame_), hero, &yankWebFight_, &kickWebWorld_}; }
     void yankWebFrameStep() {
         const MeleeWebFrame f = yankWebFrame(xf_);
         Vec3 at;
         bool attached = false;
         const bool web = yankWebPoint(&at, &attached);
+        if (const int vehicle = move_ == Move::WebWhip ? webWhip_.carriedObject() : 0) yankTrail_ = vehicle;
+        else if (!yankWeb_.live() && !yankWeb_.dying()) yankTrail_ = 0;
         if (strikeLinesKept_ && !(web && attached)) {  // the state let the ped go, or ended
             webStrike_.linesEnd(webStrikeFrameIn());
             strikeLinesKept_ = false;
@@ -7814,6 +7865,7 @@ private:
     float realStepDt_ = 1.0f / 60.0f;     // and the real frame time under it (dt over the time scale it carries)
     std::optional<std::chrono::steady_clock::time_point> animCamLast_;  // the anim camera's wall clock
     std::unique_ptr<HostWam> wam_;  // the hero's WAM components (picker, user, target picker, melee manager)
+    std::unique_ptr<AirCombatHost> airCombat_;  // the hero's air combat helper [cache+0x228] and the AirCombatMotion components (air_combat_host.h)
     std::unique_ptr<HostRangedTarget> ranged_;  // the hero's ranged target (HeroRangedTargetProcessor, the aim manager's pick)
     MeleeRequest meleeReq_;         // HTM +0x168's last request (HeroStateMeleeAir or the swing kick)
     bool kickStart_ = false;
@@ -7905,10 +7957,12 @@ private:
                 *joint = {0.0f, 0.0f, 0.0f};
                 return &x;
             }
-            if (const uint64_t a = o->wam_->actorOf(uint32_t(h))) {
+            Mat4 m;
+            float center;
+            if (o->ropePed(uint32_t(h), &m, &center)) {
                 x = {};
-                x.m = o->wam_->transformOf(a)->m;
-                x.center = {0.0f, o->wam_->boundsCenterHeight(a), 0.0f};
+                x.m = m;
+                x.center = {0.0f, center, 0.0f};
                 x.entity = uint32_t(h);
                 *joint = {0.0f, 0.0f, 0.0f};
                 return &x;
@@ -7917,10 +7971,9 @@ private:
         }
         // A ped's joint (the melee web lines' far end): GTA's bone, as a translation in the ped's frame and the ped's matrix.
         bool joint(uint64_t h, uint32_t hash, Mat4* model, Mat4* object) override {
-            const uint64_t a = o->wam_->actorOf(uint32_t(h));
+            float center;
             Vec3 b;
-            if (!a || !o->meleeWebFight_.bone(uint32_t(h), hash, &b)) return false;
-            *object = o->wam_->transformOf(a)->m;
+            if (!o->ropePed(uint32_t(h), object, &center) || !o->meleeWebFight_.bone(uint32_t(h), hash, &b)) return false;
             *model = PedLocatorMatrix(*object, b);
             return true;
         }
@@ -8034,7 +8087,7 @@ private:
         void moverOr(uint32_t bits) override { o->moverFull().flags2 |= bits; }
         void moverAnd(uint32_t keep) override { o->moverFull().flags2 &= keep; }
         void move(const Vec3& disp) override { o->disp_ = disp; }
-        void face(const Vec3& facing) override { o->moverFacing(facing, false); }
+        void face(const Vec3& facing, bool exact) override { o->moverFacing(facing, false, exact); }
         bool whipButtonDown() override { return o->input_->down(kActDash, true); }
         Vec3 throwAim() override {
             const Vec3 d{o->cam_.r[2].x, 0.0f, o->cam_.r[2].z};

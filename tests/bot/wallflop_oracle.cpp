@@ -2,11 +2,18 @@
 //  - 0x891ec0 (the params constructor, WallFlopParamsInit) on buffers of garbage: every byte it defines is compared (its class crc is asked of the exe's own
 //    0x307b620 with the name, the way 0x3f6500 forms it).
 //  - 0x892850 (OnEnter, WallFlopEnter) and 0x893080 (WallFlopToLocal) on random states, params, actors, wall matrices and callee answers.
-//  REAL (the exe's own code runs): 0x891ec0 with 0x3674cd0 and 0x34d2b30; 0x892850's own code; 0x893080 with 0x3117860 (Mat4 InverseAffine); 0x32e9030,
-//  0x32e90c0, 0x32e90b0 (the cache's anim, mover, manager); 0x69acb0 (the hit react component's config value); 0x307b620 (the crc).
-//  STUBS (engine services; the same answers for both sides, logging their arguments): 0x32e8060, 0x28a8970, 0x28ce180, 0x28b6720, 0x28f3b50, 0x28d7b40,
-//  0x28cc150, 0x29bd7b0, 0x29ba530, 0x69cb80, 0x69cfd0, 0x69ac80, 0x29bd860, 0x29bea20, 0xfde140, 0x28ce990, 0xfdd360, 0x893ce0 (the start: not ported),
-//  0x3f6500 (the class info), and the hit react component's vf9.
+//  - 0x894a30 (WallFlopUpdate) on states of its own: each phase value, the callees' answers, the wall matrix and velocity.
+//  - 0x893ce0 (WallFlopStart, the OnEnter's last call) on states of its own (the clip's config times, the root blocks, the actor's position and scale, the wall
+//    point and normal, the velocity), and inside every OnEnter case.
+//  REAL (the exe's own code runs): 0x891ec0 with 0x3674cd0 and 0x34d2b30; 0x892850's own code; 0x893080 with 0x3117860 (Mat4 InverseAffine); 0x893ce0's own
+//  code with 0x28d2480 (the anim's first handle), 0x404400 (the actor's position), 0x31297d0 / 0x311e450 (RotateVector), 0x3676910 (the phase set) with 0x28a5340
+//  (the actor's clock); 0x32e9030, 0x32e90c0, 0x32e90b0 (the cache's anim, mover, manager); 0x69acb0 (the hit react component's config value); 0x307b620 (the crc).
+//  STUBS (engine services; the same answers for both sides, logging their arguments): for the Update 0x894d30, 0x895380, the state's vf18 (0x32e8260), 0x32e8dc0 and
+//  0x891f90, each leaving a velocity of its own (and 0x891f90 a matrix element) where the tail 0x893080 reads it; 0x32e8060, 0x28a8970, 0x28ce180, 0x28b6720, 0x28f3b50, 0x28d7b40,
+//  0x28cc150, 0x29bd7b0, 0x29ba530, 0x69cb80, 0x69cfd0, 0x69ac80, 0x29bd860, 0x29bea20, 0xfde140, 0x28ce990, 0xfdd360, 0x3f6500 (the class info), the hit react
+//  component's vf9; and for the start 0x28cc1a0 (the graph's instance of a class), the state's vf26 (it writes +0x60 as the real one does), 0x3256630 / 0x3256e90
+//  (the entity config and its floats by hash), 0x28ce660 (it sets the layer time the stub of 0x28cc750 then answers), 0x28cc750, 0x28a5370, 0x28cbd60 (writes the
+//  root block's +0x14, +0x24, +0x3c where the caller reads them), 0x28ce590.
 //  - Compared: the logs, and every byte of the state and of the mover; a NaN is compared as "a NaN".
 //  - Not covered: a bot without the hit react component or with a null mover (the exe faults on them).
 // Needs the game files. Usage: bot_wallflop_oracle <recordings> <test set> [cases]
@@ -14,6 +21,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <sys/mman.h>
+
 #include <vector>
 
 #include "msm2/bot_react.h"
@@ -53,6 +62,7 @@ struct Rng {
 };
 enum Id : uint32_t {
   kNote = 1, kActor, kRequest, kInstance, kInstTag, kInstState, kApply, kHrSet, kHrNormal, kHrSlot, kFind, kTargetTags, kSetTag, kTargetFlag,
+  kClassPlaying, kRequestClass, kConfigBegin, kConfigFloat, kSetTime, kLayerTime, kDt, kRoot, kRate, kHold, kBaseMove, kClipOver, kSettle, kInstanceB, kSolve, kMove,
 };
 using W = bot::WallFlopEnv;
 constexpr int32_t kLive = 0x1234;
@@ -63,7 +73,7 @@ struct Mut {
 struct Ctx {
   std::vector<uint8_t> log[2];
   Mut m;
-  alignas(16) uint8_t actor[0x100] = {}, xf[0x90] = {}, wall[0x40] = {}, wallXf[0x40] = {}, cache[0x140] = {}, anim[0x100] = {}, manager[0xe00] = {};
+  alignas(16) uint8_t actor[0x100] = {}, xf[0x90] = {}, wall[0xb0] = {}, wallXf[0x40] = {}, cache[0x140] = {}, anim[0x600] = {}, manager[0xe00] = {};
   alignas(16) uint8_t inst[0x400] = {}, tagObj[0x40] = {}, hitReact[0x360] = {}, config[0x100] = {}, slotRec[0x2f0] = {}, target[0x20] = {};
   alignas(16) uint8_t obj8[0x40] = {}, vt[0x280] = {}, classInfo[0x20] = {}, params[0x90] = {};
   bool hasWall = true, hasInst = true, hasSlot = true, hasTarget = true;
@@ -71,6 +81,17 @@ struct Ctx {
   uint32_t state[2] = {}, stateCalls[2] = {}, baseWord = 0;
   uint8_t baseByte = 0;
   uint64_t base0 = 0;
+  // The start's world: the entity config floats by hash, the anim's layer time (the start's value and the running one), the step, the graph's answers and the
+  // two root blocks the 0x28cbd60 stubs hand out in turn.
+  alignas(16) uint8_t stVt[0x200] = {}, blocks[2][0x78] = {};
+  alignas(16) uint32_t handles[4] = {};
+  float cfg[6] = {}, layerTime0 = 0.0f, layerTime = 0.0f, dt = 0.0f;
+  bool playing = false, requestOk = true;
+  // The Update's callees leave the velocity (+0x1a4) the tail 0x893080 converts, and 0x891f90 also the wall matrix's first element, as the real ones change them.
+  float sv[4][3] = {}, swm = 0.0f, solveOut[3] = {};
+  bool over = false;
+  uint32_t reqHandle = 0, rootCalls[2] = {};
+  uint64_t ranges = 0, setTimes = 0, refused = 0;  // the exe side's: rates set, clip times set, class requests refused
 } c;
 uint32_t canon(float f) {
   uint32_t b;
@@ -92,6 +113,7 @@ uint8_t ident(const uint8_t* p) {
   if (p == c.anim) return 5;
   if (p == c.actor) return 6;
   if (p == c.target) return 7;
+  if (p == c.m.st) return 10;
   return 9;
 }
 // ---- the callees' answers, shared by the original's stubs (who 1) and the port's env (who 0) ----
@@ -119,9 +141,71 @@ void b_targetTags(int w, const uint8_t* target, uint32_t z) { val(w, uint32_t(kT
 void b_setTag(int w, bool anim, uint32_t group, uint32_t value) { val(w, uint32_t(kSetTag)), val(w, uint8_t(anim)), val(w, group), val(w, value); }
 void b_targetFlag(int w, bool actor, uint32_t flag) { val(w, uint32_t(kTargetFlag)), val(w, uint8_t(actor)), val(w, flag); }
 
+// The start's callees.
+bool b_classPlaying(int w, bool anim, uint32_t cls) { return val(w, uint32_t(kClassPlaying)), val(w, uint8_t(anim)), val(w, cls), c.playing; }
+bool b_requestClass(int w, const uint8_t* st, uint32_t cls, uint32_t z, float f) {
+  val(w, uint32_t(kRequestClass)), val(w, ident(st)), val(w, cls), val(w, z), valf(w, f);
+  put<uint32_t>(c.m.st + 0x60, c.reqHandle);  // the real one writes the instance's handle
+  if (w == 1 && !c.requestOk) ++c.refused;
+  return c.requestOk;
+}
+void b_configBegin(int w, bool actor, const uint8_t* inst, float a, float b) { val(w, uint32_t(kConfigBegin)), val(w, uint8_t(actor)), val(w, ident(inst)), valf(w, a), valf(w, b); }
+constexpr uint32_t kCfgHash[6] = {0x5c8c0ec0, 0xbbdfd32d, 0x0faac5e2, 0xc0e8036d, 0x3bff28c9, 0x28053412};
+float b_configFloat(int w, uint32_t hash) {
+  val(w, uint32_t(kConfigFloat)), val(w, hash);
+  float v = 12345.0f;
+  for (int i = 0; i < 6; ++i)
+    if (kCfgHash[i] == hash) v = c.cfg[i];
+  valf(w, v);
+  return v;
+}
+void b_setTime(int w, bool anim, float t, uint32_t z) { val(w, uint32_t(kSetTime)), val(w, uint8_t(anim)), valf(w, t), val(w, z), c.layerTime = t, c.setTimes += w == 1; }
+float b_layerTime(int w, bool anim, uint32_t z) { return val(w, uint32_t(kLayerTime)), val(w, uint8_t(anim)), val(w, z), valf(w, c.layerTime), c.layerTime; }
+float b_dt(int w, bool actor) { return val(w, uint32_t(kDt)), val(w, uint8_t(actor)), valf(w, c.dt), c.dt; }
+void b_root(int w, bool anim, uint8_t* out, float from, float to) {
+  val(w, uint32_t(kRoot)), val(w, uint8_t(anim)), valf(w, from), valf(w, to);
+  std::memcpy(out, c.blocks[c.rootCalls[w]++ & 1], 0x78);
+}
+void b_rate(int w, bool anim, float rate, uint32_t z) { val(w, uint32_t(kRate)), val(w, uint8_t(anim)), valf(w, rate), val(w, z), c.ranges += w == 1; }
+
+// The Update's callees: each marks the state where the tail reads it (its own velocity), so that the order of the calls matters.
+void mark(int k) {
+  for (int j = 0; j < 3; ++j) put<float>(c.m.st + 0x1a4 + 4 * j, c.sv[k][j]);
+}
+void b_phase(int w, uint32_t id, const uint8_t* st, float dt, int k) { val(w, id), val(w, ident(st)), valf(w, dt), mark(k); }
+void b_solve(int w, bool anim, float* out, uint32_t z, const float* params, uint16_t flags) {
+  val(w, uint32_t(kSolve)), val(w, uint8_t(anim)), val(w, z), val(w, flags);
+  for (int j = 0; j < 6; ++j) valf(w, params[j]);
+  for (int j = 0; j < 3; ++j) out[j] = c.solveOut[j];
+}
+void b_move(int w, const uint8_t* st, const float* step, const float* facing, float dt, uint8_t flag) {
+  val(w, uint32_t(kMove)), val(w, ident(st)), valf(w, dt), val(w, flag);
+  for (int j = 0; j < 3; ++j) valf(w, step[j]);
+  for (int j = 0; j < 3; ++j) valf(w, facing[j]);
+}
+bool b_clipOver(int w, const uint8_t* st, uint8_t flag, uint32_t n) { return val(w, uint32_t(kClipOver)), val(w, ident(st)), val(w, flag), val(w, n), c.over; }
+void b_settle(int w, const uint8_t* st) { val(w, uint32_t(kSettle)), val(w, ident(st)), mark(3), put<float>(c.m.st + 0xf8, c.swm); }
+
 // ---- the original's stubs ----
 MSABI void s_baseEnter(void*, void*) { b_note(1, W::kBaseEnter, 0); }
-MSABI void s_start(void*) { b_note(1, W::kStart, 0); }
+MSABI const uint8_t* s_classPlaying(const uint8_t* anim, uint32_t cls) { return b_classPlaying(1, anim == c.anim, cls) ? c.inst : nullptr; }
+MSABI uint8_t s_requestClass(const uint8_t* st, uint32_t cls, uint32_t z, float f) { return b_requestClass(1, st, cls, z, f); }
+MSABI void s_configBegin(void*, const uint8_t* actor, const uint8_t* inst, float a, float b) { b_configBegin(1, actor == c.actor, inst, a, b); }
+MSABI float s_configFloat(void*, uint32_t hash) { return b_configFloat(1, hash); }
+MSABI void s_setTime(const uint8_t* anim, float t, uint32_t z) { b_setTime(1, anim == c.anim, t, z); }
+MSABI float s_layerTime(const uint8_t* anim, uint32_t z) { return b_layerTime(1, anim == c.anim, z); }
+MSABI float s_dt(const uint8_t* actor) { return b_dt(1, actor == c.actor); }
+MSABI void s_root(const uint8_t* anim, uint8_t* out, float from, float to) { b_root(1, anim == c.anim, out, from, to); }
+MSABI void s_rate(const uint8_t* anim, float rate, uint32_t z) { b_rate(1, anim == c.anim, rate, z); }
+MSABI float s_instanceB(const uint8_t* anim) { return val(1, uint32_t(kInstanceB)), val(1, uint8_t(anim == c.anim)), 1.0f; }
+MSABI void s_solve(const uint8_t* anim, float* out, uint32_t z, const uint8_t* params) {
+  b_solve(1, anim == c.anim, out, z, reinterpret_cast<const float*>(params), get<uint16_t>(params + 0x18));
+}
+MSABI void s_move(const uint8_t* st, const float* step, const float* facing, float dt, uint8_t flag) { b_move(1, st, step, facing, dt, flag); }
+MSABI void s_hold(const uint8_t* st, float dt) { b_phase(1, kHold, st, dt, 1); }
+MSABI void s_baseMove(const uint8_t* st, float dt) { b_phase(1, kBaseMove, st, dt, 2); }
+MSABI uint8_t s_clipOver(const uint8_t* st, uint8_t flag, uint32_t n) { return b_clipOver(1, st, flag, n); }
+MSABI void s_settle(const uint8_t* st) { b_settle(1, st); }
 MSABI const uint8_t* s_actor(const uint32_t* h) { return b_actor(1, *h); }
 MSABI int32_t* s_request(const uint8_t* anim, int32_t* out, uint32_t cls, uint32_t z) { return *out = b_request(1, anim == c.anim, cls, z), out; }
 MSABI uint8_t* s_instance(void*, int32_t handle) { return b_instance(1, handle); }
@@ -162,6 +246,32 @@ struct Port final : bot::WallFlopEnv {
   void TargetTags(const uint8_t* target) override { b_targetTags(0, target, 0); }
   void SetTag(uint32_t group, uint32_t value) override { b_setTag(0, true, group, value); }
   void TargetFlag(uint32_t flag) override { b_targetFlag(0, true, flag); }
+  bool ClassPlaying(uint32_t cls) override { return b_classPlaying(0, true, cls); }
+  bool RequestClass(uint8_t* st, uint32_t cls) override { return b_requestClass(0, st, cls, 0, -1.0f); }
+  void ConfigBegin(const uint8_t* actor, const uint8_t* inst) override { b_configBegin(0, actor == c.actor, inst, 0.0f, 1e30f); }
+  float ConfigFloat(uint32_t hash) override { return b_configFloat(0, hash); }
+  void SetClipTime(float t) override { b_setTime(0, true, t, 0); }
+  float LayerTime() override { return b_layerTime(0, true, 0); }
+  float ActorDt() override { return b_dt(0, true); }
+  void RootTravel(float from, float to, uint8_t* block) override { b_root(0, true, block, from, to); }
+  void SetRate(float rate) override { b_rate(0, true, rate, 0); }
+  float InstanceB() override { return val(0, uint32_t(kInstanceB)), val(0, uint8_t(1)), 1.0f; }
+  void RootSolve(const float params[6], uint16_t flags, float out[3]) override { b_solve(0, true, out, 0, params, flags); }
+  void Move(const float step[3], const float facing[3], float dt, bool flag) override { b_move(0, c.m.st, step, facing, dt, flag); }
+  void Hold(uint8_t* st, float dt) override { b_phase(0, kHold, st, dt, 1); }
+  void BaseMove(uint8_t* st, float dt) override { b_phase(0, kBaseMove, st, dt, 2); }
+  bool ClipOver(uint8_t* st, bool flag, uint32_t n) override { return b_clipOver(0, st, flag, n); }
+  void Settle(uint8_t* st) override { b_settle(0, st); }
+  // 0x3676910's time by the value's flags (the exe's own code runs on the other side; bit 1 reads 0x34588b0's object, null here).
+  float Clock(uint8_t flags) override {
+    const auto global = [&](uint64_t rva) { return get<double>(o->fn<const uint8_t*>(rva)); };
+    if (flags & 2) return 0.0f;
+    if (flags & 4) return float(global(0xc10e6f8));
+    if (flags & 8)
+      if (const uint8_t* a = b_actor(0, get<uint32_t>(c.m.st + 0x80)))
+        return float((global(0xc10e6e0) - get<double>(a + 0x98)) * double(get<float>(a + 0x90)) + get<double>(a + 0xa0));
+    return float(global(0xc10e6e0));
+  }
 };
 
 void Fill(Rng& r, uint8_t* p, size_t n) {
@@ -194,26 +304,162 @@ int main(int argc, char** argv) {
     uint64_t rva;
     const void* stub;
   } patches[] = {
-      {0x32e8060, (const void*)&s_baseEnter}, {0x893ce0, (const void*)&s_start},    {0x28a8970, (const void*)&s_actor},     {0x28ce180, (const void*)&s_request},
+      {0x32e8060, (const void*)&s_baseEnter}, {0x28cc1a0, (const void*)&s_classPlaying}, {0x3256630, (const void*)&s_configBegin}, {0x3256e90, (const void*)&s_configFloat},
+      {0x28ce660, (const void*)&s_setTime}, {0x28cc750, (const void*)&s_layerTime}, {0x28a5370, (const void*)&s_dt}, {0x28cbd60, (const void*)&s_root}, {0x28ce590, (const void*)&s_rate},
+      {0x28cc700, (const void*)&s_instanceB}, {0x28c9600, (const void*)&s_solve}, {0x895380, (const void*)&s_hold}, {0x32e8dc0, (const void*)&s_clipOver}, {0x891f90, (const void*)&s_settle},    {0x28a8970, (const void*)&s_actor},     {0x28ce180, (const void*)&s_request},
       {0x28b6720, (const void*)&s_instance},  {0x28f3b50, (const void*)&s_instTag}, {0x28d7b40, (const void*)&s_instState}, {0x28cc150, (const void*)&s_apply},
       {0x29bd7b0, (const void*)&s_component}, {0x29ba530, (const void*)&s_isA},     {0x69cb80, (const void*)&s_hrSet},      {0x69cfd0, (const void*)&s_hrNormal},
       {0x69ac80, (const void*)&s_hrSlot},     {0x29bd860, (const void*)&s_findWide}, {0x29bea20, (const void*)&s_findNarrow}, {0xfde140, (const void*)&s_targetTags},
       {0x28ce990, (const void*)&s_setTag},    {0xfdd360, (const void*)&s_targetFlag}, {0x3f6500, (const void*)&s_classInfo}};
   for (const auto& p : patches) o.exe.patch_jump(p.rva, p.stub);
+  // 0x404400 (the actor's position) runs as the exe's code, except the path of an actor without a transform, which fills a thread-local default on first use (gs:[0x58]
+  // does not exist here): from 0x404419 it answers the address of a vector of the exe's default value (-1048576 three times, the f32 at .rdata 0x52f5aac).
+  static float defaultPos[3];
+  defaultPos[0] = defaultPos[1] = defaultPos[2] = get<float>(o.fn<const uint8_t*>(0x52f5aac));
+  k.eq_u32(canon(defaultPos[0]), 0xc9800000u, "the position of an actor without a transform", 0);
+  {
+    uint8_t* at = reinterpret_cast<uint8_t*>(o.exe.base) + 0x404419;
+    const uint64_t addr = reinterpret_cast<uint64_t>(defaultPos);
+    mprotect(reinterpret_cast<void*>(reinterpret_cast<uint64_t>(at) & ~0xfffull), 0x2000, PROT_READ | PROT_WRITE | PROT_EXEC);
+    const uint8_t code[] = {0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0x48, 0x83, 0xc4, 0x28, 0xc3};  // mov rax, addr; add rsp, 0x28; ret
+    std::memcpy(at, code, sizeof code), std::memcpy(at + 2, &addr, 8);
+  }
   auto o_ctor = o.fn<MSABI void (*)(uint8_t*)>(0x891ec0);
   auto o_enter = o.fn<MSABI void (*)(uint8_t*, const uint8_t*)>(0x892850);
   auto o_local = o.fn<MSABI void (*)(uint8_t*, uint8_t)>(0x893080);
   auto o_crc = o.fn<MSABI uint32_t (*)(const char*, uint32_t)>(0x307b620);
+  auto o_start = o.fn<MSABI void (*)(uint8_t*)>(0x893ce0);
+  auto o_update = o.fn<MSABI void (*)(uint8_t*, float)>(0x894a30);
+  auto o_carry = o.fn<MSABI void (*)(uint8_t*, float)>(0x894d30);
   static Port port;
   port.o = &o;
+  put<const void*>(c.stVt + 26 * 8, (const void*)&s_requestClass);  // the state's vf26 (offset 0xd0)
+  put<const void*>(c.stVt + 18 * 8, (const void*)&s_baseMove);      // vf18 (offset 0x90)
+  put<const void*>(c.stVt + 21 * 8, (const void*)&s_move);          // vf21 (offset 0xa8)
+  put<uint64_t>(o.fn<uint8_t*>(0xc21d330), 0);                      // 0x34588b0's object: none (a clock of flag bit 1 is 0)
   put<const void*>(c.vt + 9 * 8, (const void*)&v_classInfo);
   put<const void*>(c.hitReact, c.vt);
   put<const void*>(c.hitReact + 0x310, c.config);
   put<uint32_t>(c.classInfo + 0xc, o_crc("BotStateWallFlop", 0xedb88320u));
   k.eq_u32(wam::Crc32Name("BotStateWallFlop"), get<uint32_t>(c.classInfo + 0xc), "the class crc", 0);
   put<const void*>(c.cache + 0x50, c.anim), put<const void*>(c.cache + 0x98, c.manager), put<const void*>(c.cache + 0xf8, c.m.mover);
+  put<const void*>(c.anim + 0x150, c.handles);
   static Mut m0, mO;
-  uint64_t stillCases = 0, tagsDiffer = 0, wallCases = 0, defaultCases = 0, slotCases = 0, mode1 = 0, mode2 = 0, noTransform = 0, normalFlat = 0, dotZero = 0;
+  uint64_t stillCases = 0, tagsDiffer = 0, wallCases = 0, defaultCases = 0, slotCases = 0, mode1 = 0, mode2 = 0, noTransform = 0, normalFlat = 0, dotZero = 0, startStill = 0, updatePhase[4] = {}, updateOver = 0, carryStill = 0, carryAgainst = 0;
+
+  // ---- the start's world (0x893ce0): the config floats, the anim's clock, the root blocks, the actor's position and scale ----
+  const auto nextUp = [](float v) { return std::nextafter(v, INFINITY); };
+  const auto nextDown = [](float v) { return std::nextafter(v, -INFINITY); };
+  // A float for a comparison with `ref` (or with 0): NaN, the zeros and their neighbours, the reference and its neighbours, else a plain value.
+  const auto edge = [&](float ref, float lo, float hi) {
+    switch (r.next() % 16) {
+      case 0: return std::nanf("");
+      case 1: return 0.0f;
+      case 2: return -0.0f;
+      case 3: return nextUp(0.0f);
+      case 4: return nextDown(0.0f);
+      case 5: case 6: return ref;
+      case 7: return nextUp(ref);
+      case 8: return nextDown(ref);
+      case 9: return -1.0f;
+      default: return r.range(lo, hi);
+    }
+  };
+  const auto startWorld = [&](bool onEnter) {
+    // The clock: times in 1/64 s so that the clip time + the step is exact: the left time equals the step (and the floats next to it).
+    const float t = float(r.next() % 128) / 64.0f, step = float(1 + r.next() % 8) / 64.0f;
+    c.layerTime0 = r.chance(4) ? r.any(-1.0f, 2.0f) : t;
+    switch (r.next() % 10) {
+      case 0: c.dt = 0.0f; break;
+      case 1: c.dt = -0.0f; break;
+      case 2: c.dt = nextUp(0.0f); break;
+      case 3: c.dt = nextDown(0.0f); break;
+      case 4: c.dt = std::nanf(""); break;
+      case 5: c.dt = r.range(0.001f, 0.1f); break;
+      case 6: c.dt = r.range(-0.1f, 0.0f); break;
+      default: c.dt = step;
+    }
+    const float sum = t + step;
+    c.cfg[0] = edge(0.0f, 0.0f, 2.0f);
+    c.cfg[1] = r.chance(45) ? (r.chance(34) ? sum : r.chance(50) ? nextUp(sum) : nextDown(sum)) : edge(0.033f, 0.0f, 2.0f);
+    {
+      const float ref = 0.033f + c.cfg[1];
+      c.cfg[2] = r.chance(30) ? (r.chance(34) ? ref : r.chance(50) ? nextUp(ref) : nextDown(ref)) : edge(ref, 0.0f, 3.0f);
+      const float ref2 = r.chance(50) ? ref : c.cfg[2];
+      c.cfg[5] = r.chance(30) ? (r.chance(34) ? ref2 : r.chance(50) ? nextUp(ref2) : nextDown(ref2)) : edge(ref2, 0.0f, 3.0f);
+    }
+    if (r.chance(3)) c.cfg[1] = r.range(1e28f, 1e31f);  // a time left that is huge: the way-to-go quotients reach their 1e30 caps
+    c.cfg[3] = r.any(-1.0f, 3.0f);
+    c.cfg[4] = edge(0.0f, 0.0f, 3.0f);
+    c.playing = r.chance(50), c.requestOk = r.chance(88);
+    c.reqHandle = r.chance(80) ? uint32_t(kLive) : r.chance(50) ? 0u : uint32_t(r.next());
+    c.handles[0] = r.chance(75) ? uint32_t(kLive) : r.chance(50) ? 0x80000007u : r.chance(50) ? 0u : uint32_t(r.next());
+    put<float>(c.inst + 0x400, r.any(-2.0f, 2.0f));
+    // The root blocks: the translation (+0x14), rotation (+0x24) and the float at +0x3c; now and then the second one's ground length 0.5 and its neighbours.
+    const bool unit = r.chance(14);
+    for (auto& b : c.blocks) {
+      Fill(r, b, sizeof b);
+      for (size_t at : {0x14, 0x18, 0x1c, 0x3c}) put<float>(b + at, r.any(-3.0f, 3.0f));
+      if (r.chance(60)) {
+        float q[4] = {r.range(-1, 1), r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)};
+        const float len = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+        for (size_t k = 0; k < 4; ++k) put<float>(b + 0x24 + 4 * k, q[k] / len);
+      } else {
+        for (size_t at : {0x24, 0x28, 0x2c, 0x30}) put<float>(b + at, r.any(-1.5f, 1.5f));
+      }
+    }
+    if (unit) {
+      const float h = r.chance(34) ? 0.5f : r.chance(50) ? nextUp(0.5f) : nextDown(0.5f);
+      const bool onX = r.chance(50);
+      put<float>(c.blocks[1] + 0x14, onX ? (r.chance(50) ? h : -h) : (r.chance(50) ? 0.0f : -0.0f));
+      put<float>(c.blocks[1] + 0x1c, onX ? 0.0f : (r.chance(50) ? h : -h));
+    }
+    // The actor's position and scale (the forward's scale z is the OnEnter's own unless the unit case needs 1).
+    for (size_t at : {0x30, 0x34, 0x38}) put<float>(c.xf + at, r.any(-5.0f, 5.0f));
+    for (size_t at : {0x70, 0x74}) put<float>(c.xf + at, unit || r.chance(60) ? 1.0f : r.any(0.2f, 3.0f));
+    if (!onEnter || unit) put<float>(c.xf + 0x78, unit || r.chance(60) ? 1.0f : r.any(0.2f, 3.0f));
+    // The anim clock the real 0x28a5340 reads for the state's own actor handle, and the exe's two clocks.
+    put<float>(c.wall + 0x90, r.range(0.1f, 3.0f)), put<double>(c.wall + 0x98, double(r.range(0.0f, 100.0f))), put<double>(c.wall + 0xa0, double(r.range(0.0f, 100.0f)));
+    put<double>(o.fn<uint8_t*>(0xc10e6e0), double(r.range(0.0f, 1000.0f))), put<double>(o.fn<uint8_t*>(0xc10e6f8), double(r.range(0.0f, 1000.0f)));
+  };
+
+  // The phase 0's fields of a state: the wall point and normal, the facing, the clip times, the distances, the gravity, the velocity and the flags; the layer time and the clip's
+  // answers beside them. Values on both sides of every compare: the layer time against +0x1cc, +0x1cc against +0x1c8, +0x1e8 against +0x1e4, the bot on the target point.
+  const auto carryFields = [&](uint8_t* t) {
+    const auto three = [&](size_t off, float lo, float hi) {
+      for (size_t k = 0; k < 3; ++k) put<float>(t + off + 4 * k, r.chance(12) ? 0.0f : r.any(lo, hi));
+    };
+    three(0x180, -5.0f, 5.0f), three(0x1b0, -1.0f, 1.0f), three(0x1bc, -1.0f, 1.0f), three(0x198, -4.0f, 4.0f);
+    if (r.chance(70)) put<float>(t + 0x1b4, 0.0f);
+    for (size_t off : {0x1a4, 0x1a8, 0x1ac}) put<float>(t + off, r.chance(10) ? 0.0f : r.any(-6.0f, 6.0f));
+    put<float>(t + 0x9c, -std::fabs(r.range(0.0f, 20.0f)));
+    const float reach = r.chance(10) ? 0.0f : r.any(0.0f, 3.0f);
+    put<float>(t + 0x1e4, reach);
+    put<float>(t + 0x1e8, r.chance(40) ? (r.chance(34) ? reach : r.chance(50) ? nextUp(reach) : nextDown(reach)) : r.any(0.0f, 5.0f));
+    const float c1cc = r.chance(10) ? 0.0f : r.any(0.0f, 2.0f);
+    put<float>(t + 0x1cc, c1cc);
+    put<float>(t + 0x1c8, r.chance(40) ? (r.chance(34) ? c1cc : r.chance(50) ? nextUp(c1cc) : nextDown(c1cc)) : r.any(-1.0f, 2.0f));
+    c.layerTime0 = r.chance(40) ? (r.chance(34) ? c1cc : r.chance(50) ? nextUp(c1cc) : nextDown(c1cc)) : r.any(-0.5f, 2.5f);
+    c.dt = r.chance(5) ? 0.0f : r.range(0.005f, 0.1f);
+    t[bot::kWsFlags] = uint8_t(r.next());
+    for (float& f : c.solveOut) f = r.chance(10) ? 0.0f : r.any(-3.0f, 3.0f);
+    Fill(r, c.anim + 0x538, 0x78);
+    for (size_t off : {0x14, 0x18, 0x1c}) put<float>(c.anim + 0x538 + off, r.chance(10) ? 0.0f : r.any(-3.0f, 3.0f));
+    for (size_t off : {0x30, 0x34, 0x38}) put<float>(c.xf + off, r.any(-5.0f, 5.0f));
+    for (size_t off : {0x00, 0x04, 0x08, 0x10, 0x14, 0x18, 0x20, 0x24, 0x28}) put<float>(c.xf + off, r.range(-1.2f, 1.2f));
+    Matrix(r, o.fn<uint8_t*>(0xa019980));
+    if (r.chance(2)) {  // the facing and the normal the smallest floats: the slerp's result is one, whose scale 1 / big3 overflows
+      const float tiny = r.chance(50) ? 1.4e-45f : -1.4e-45f;
+      put<float>(t + 0x1bc, tiny), put<float>(t + 0x1c0, 0.0f), put<float>(t + 0x1c4, 0.0f);
+      put<float>(t + 0x1b0, r.chance(50) ? tiny : -tiny), put<float>(t + 0x1b4, 0.0f), put<float>(t + 0x1b8, 0.0f);
+    }
+    if (r.chance(8)) {  // the bot stands on the target point: the horizontal distance to it is 0
+      const float wx = get<float>(t + 0x180), wz = get<float>(t + 0x188);
+      const float tx = reach * get<float>(t + 0x1b0) + wx, tz = reach * get<float>(t + 0x1b8) + wz;
+      put<float>(c.xf + 0x30, tx), put<float>(c.xf + 0x38, tz);
+      put<float>(o.fn<uint8_t*>(0xa019980) + 0x30, tx), put<float>(o.fn<uint8_t*>(0xa019980) + 0x38, tz);
+    }
+  };
 
   // ---- 0x891ec0: the params constructor, on garbage (>= 100,000 cases) ----
   const int nCtor = n < 100000 ? n : 100000;
@@ -229,7 +475,9 @@ int main(int argc, char** argv) {
     k.eq_bytes({a, sizeof a}, {b, sizeof b}, "0x891ec0 params constructor", i);
   }
 
-  const auto reset = [&] { c.log[0].clear(), c.log[1].clear(), c.stateCalls[0] = c.stateCalls[1] = 0; };
+  const auto reset = [&] {
+    c.log[0].clear(), c.log[1].clear(), c.stateCalls[0] = c.stateCalls[1] = 0, c.rootCalls[0] = c.rootCalls[1] = 0, c.layerTime = c.layerTime0;
+  };
   const auto same = [&](const char* what, int i) {
     Mut a = c.m, b = mO;
     Canon(reinterpret_cast<uint8_t*>(&a), sizeof a), Canon(reinterpret_cast<uint8_t*>(&b), sizeof b);
@@ -265,6 +513,7 @@ int main(int argc, char** argv) {
     c.requestHandle = r.chance(85) ? kLive : r.chance(50) ? 0 : int32_t(r.next());
     c.baseByte = uint8_t(r.next()), c.baseWord = uint32_t(r.next());
     c.state[0] = uint32_t(r.next()), c.state[1] = r.chance(40) ? c.state[0] : uint32_t(r.next());
+    startWorld(true);
 
     // ---- 0x892850: OnEnter ----
     uint8_t* p = c.params;
@@ -285,7 +534,7 @@ int main(int argc, char** argv) {
     }
     put<float>(p + 0x60, r.any(-12.0f, 12.0f));
     uint8_t* s = c.m.st;
-    put<const void*>(s + bot::kWsActor, c.actor), put<const void*>(s + bot::kWsCache, c.cache);
+    put<const void*>(s + bot::kWsActor, c.actor), put<const void*>(s + bot::kWsCache, c.cache), put<const void*>(s, c.stVt);
     put<uint16_t>(c.actor + 8, uint16_t(r.next())), put<uint32_t>(c.actor + 0xc, uint32_t(r.next()));
     m0 = c.m;
     run("0x892850 OnEnter", i, [&] { o_enter(c.m.st, p); }, [&] { bot::WallFlopEnter(c.m.st, p, port); });
@@ -303,11 +552,84 @@ int main(int argc, char** argv) {
     m0 = c.m;
     const uint8_t all = uint8_t(r.chance(70));
     run("0x893080 to local", i, [&] { o_local(c.m.st, all); }, [&] { bot::WallFlopToLocal(c.m.st, all != 0); });
+
+    // ---- 0x893ce0: the start on a state of its own ----
+    startWorld(false);
+    Fill(r, c.m.st, sizeof c.m.st);
+    {
+      uint8_t* t = c.m.st;
+      put<const void*>(t, c.stVt), put<const void*>(t + bot::kWsActor, c.actor), put<const void*>(t + bot::kWsCache, c.cache);
+      put<uint32_t>(t + bot::kWsClass, r.chance(15) ? 0u : uint32_t(r.next()));
+      put<uint32_t>(t + bot::kWsMode, r.chance(25) ? 1u : r.chance(25) ? 0u : r.chance(30) ? 2u : r.chance(50) ? 3u : uint32_t(r.next()));
+      t[0x7a] = uint8_t(r.chance(50) ? 8 : r.chance(50) ? 0 : r.next());
+      for (size_t off : {0x180, 0x184, 0x188}) put<float>(t + off, r.any(-5.0f, 5.0f));
+      for (size_t off : {0x1b0, 0x1b8}) put<float>(t + off, r.any(-1.0f, 1.0f));
+      put<float>(t + 0x1b4, r.chance(75) ? 0.0f : r.any(-1.0f, 1.0f));
+      for (size_t off : {0x198, 0x19c, 0x1a0}) put<float>(t + off, r.chance(25) ? 0.0f : r.chance(10) ? 1e-40f : r.any(-8.0f, 8.0f));
+      t[bot::kWsFlags] = uint8_t(r.next());
+      if (r.chance(5)) {
+        // The way along the normal q = (-nx x dx) / speed at its threshold: a velocity of speed 1 along x (bit 0 of the flags clear), nz = ny = 0, nx the smallest
+        // floats of either sign, dx = -1 or 1 (the bot one metre from the point), so that q is +-1.4e-45, +-2.8e-45 or 0.
+        put<float>(t + 0x198, 1.0f), put<float>(t + 0x19c, 0.0f), put<float>(t + 0x1a0, 0.0f);
+        const float tiny = r.chance(50) ? 1.4e-45f : 2.8e-45f;
+        put<float>(t + 0x1b0, r.chance(50) ? tiny : -tiny), put<float>(t + 0x1b4, 0.0f), put<float>(t + 0x1b8, r.chance(50) ? 0.0f : -0.0f);
+        put<float>(c.xf + 0x30, get<float>(t + 0x180) + (r.chance(50) ? 1.0f : -1.0f)), put<float>(c.xf + 0x38, get<float>(t + 0x188));
+        t[bot::kWsFlags] &= 0xfe;
+      }
+      if (r.chance(8)) {  // the bot stands on the point the clip ends on: the way to go is 0
+        put<float>(t + 0x1b0, 0.0f), put<float>(t + 0x1b8, 0.0f);
+        put<float>(c.xf + 0x30, get<float>(t + 0x180)), put<float>(c.xf + 0x38, get<float>(t + 0x188));
+      }
+    }
+    m0 = c.m;
+    run("0x893ce0 start", i, [&] { o_start(c.m.st); }, [&] { bot::WallFlopStart(c.m.st, port); });
+    startStill += (mO.st[bot::kWsFlags] & 1) != 0;
+
+    // ---- 0x894a30: the Update ----
+    startWorld(false);
+    Fill(r, c.m.st, sizeof c.m.st);
+    {
+      uint8_t* t = c.m.st;
+      put<const void*>(t, c.stVt), put<const void*>(t + bot::kWsActor, c.actor), put<const void*>(t + bot::kWsCache, c.cache);
+      static const uint8_t kPhases[] = {0, 1, 2, 3, 4, 5, 0x7f, 0x80, 0xff, 0xfd};
+      t[0x78] = r.chance(85) ? kPhases[r.next() % 4 + (r.chance(30) ? r.next() % 6 : 0)] : uint8_t(r.next());
+      t[0x7a] = uint8_t(r.chance(50) ? 8 : r.chance(50) ? 0 : r.next());
+      Matrix(r, t + bot::kWsMatrix);
+      for (size_t off : {0x1a4, 0x1a8, 0x1ac}) put<float>(t + off, r.any(-5.0f, 5.0f));
+      carryFields(t);
+    }
+    for (auto& v : c.sv) for (float& f : v) f = r.any(-5.0f, 5.0f);
+    c.swm = r.any(-2.0f, 2.0f), c.over = r.chance(50);
+    const float step = r.any(0.0f, 0.1f);
+    m0 = c.m;
+    run("0x894a30 Update", i, [&] { o_update(c.m.st, step); }, [&] { bot::WallFlopUpdate(c.m.st, step, port); });
+    updatePhase[int8_t(m0.st[0x78]) == 0 ? 0 : int8_t(m0.st[0x78]) == 1 ? 1 : int8_t(m0.st[0x78]) == 3 ? 2 : 3] += 1;
+    updateOver += int8_t(m0.st[0x78]) == 3 && c.over;
+
+    // ---- 0x894d30: the phase 0 on a state of its own ----
+    startWorld(false);
+    Fill(r, c.m.st, sizeof c.m.st);
+    {
+      uint8_t* t = c.m.st;
+      put<const void*>(t, c.stVt), put<const void*>(t + bot::kWsActor, c.actor), put<const void*>(t + bot::kWsCache, c.cache);
+      put<const void*>(c.actor, r.chance(88) ? c.xf : nullptr);
+      carryFields(t);
+      put<const void*>(c.actor, r.chance(88) ? c.xf : nullptr);
+    }
+    m0 = c.m;
+    run("0x894d30 phase 0", i, [&] { o_carry(c.m.st, c.dt); }, [&] { bot::WallFlopCarry(c.m.st, c.dt, port); });
+    carryStill += (mO.st[bot::kWsFlags] & 1) != 0;
+    carryAgainst += (mO.st[bot::kWsFlags] & 4) != 0;
   }
   std::fprintf(stderr, "%d cases of OnEnter (%d of the constructor); in them: velocity still %llu, forward against the normal %llu, tags differ %llu, wall actor %llu "
                "(default matrix %llu), slot %llu, mode 1 %llu, mode 2 %llu, no transform %llu, flat normal %llu\n",
                n, nCtor, (unsigned long long)stillCases, (unsigned long long)dotZero, (unsigned long long)tagsDiffer, (unsigned long long)wallCases,
                (unsigned long long)defaultCases, (unsigned long long)slotCases, (unsigned long long)mode1, (unsigned long long)mode2, (unsigned long long)noTransform,
                (unsigned long long)normalFlat);
+  std::fprintf(stderr, "the start (OnEnter's and its own, %d + %d cases): rate set %llu, clip time set %llu, class request refused %llu, velocity still (own) %llu\n", n, n,
+               (unsigned long long)c.ranges, (unsigned long long)c.setTimes, (unsigned long long)c.refused, (unsigned long long)startStill);
+  std::fprintf(stderr, "the Update (%d cases): phase 0 %llu, 1 %llu, 3 %llu (clip over %llu), other %llu\n", n, (unsigned long long)updatePhase[0], (unsigned long long)updatePhase[1],
+               (unsigned long long)updatePhase[2], (unsigned long long)updateOver, (unsigned long long)updatePhase[3]);
+  std::fprintf(stderr, "the phase 0 (%d cases): velocity still %llu, facing against the normal %llu\n", n, (unsigned long long)carryStill, (unsigned long long)carryAgainst);
   return k.report();
 }

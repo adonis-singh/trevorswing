@@ -12,6 +12,7 @@
 #include <unordered_set>
 
 #include "actor_events.h"
+#include "air_combat_host.h"
 #include "msm2/anim_impact.h"
 #include "msm2/bot_knockup_comm.h"
 #include "msm2/hit_pause.h"
@@ -418,8 +419,9 @@ void HostEnemies::context(msm2::bot::ReactContext& c, const Bot& b, const EnemyH
 //    the takes' entries have exactly that: dev/enemyreact-2 3752, 3809).
 //  - [ours] 0x849190, the state's impact (not ported): GTA's ragdoll takes the bot (frame()'s KnockUp phase), as at the state's own end.
 //  - [ours] the setting 0x2daf300(0x9f97420, 0xb) is 1: the descent's step is the whole frame's (the takes': every frame).
-//  - [ours] none of: an AirCombatMotion (0xfaa950's height step, the air combo hits' flag bit 6: the parabola alone), an AirLauncherDamageModifier, a
-//    FloatInAirReactMarker, a CeilingCushioner, an ActorApplyShader, a HitReactGame component to tell the damager, an object the mover stands on.
+//  - The AirCombatMotion (flag 0x40, the air combo hits': 0xfaa950's height step) is the hero's copy on the bot (AirCombatHost, updated in the bot's frame).
+//  - [ours] none of: an AirLauncherDamageModifier, a FloatInAirReactMarker, a CeilingCushioner, an ActorApplyShader, a HitReactGame component to tell the
+//    damager, an object the mover stands on.
 //  - [ours] the class a node asks for at the descent (PopUp_Flail, React_Flail: seven of the hunter's node kinds) is requested only when the ped's
 //    bake has it; today's bake (hunter_clips.tsv) has neither, so the knock up's clip plays on through the descent.
 //  - Not hosted (no-ops): BotStateBase's entry and vf19, the mover's vf46 and limits, 0xa27300, 0x351f9a0, 0xf6cc40, 0x3520520 / 0x351fd90, the
@@ -461,8 +463,9 @@ struct HostEnemies::KnockUpState final : msm2::bot::KnockUpEnv {
         std::memcpy(xf + 0x70, one, sizeof one);
         return xf;
     }
-    uint32_t AirMotionHandle() override { return 0; }
-    uint8_t* AirMotion() override { return nullptr; }
+    // The AirCombatMotion on the bot (air_combat_host.h): the hero's air hit copied his component to it (0xfaa600); the state holds its handle from the entry.
+    uint32_t AirMotionHandle() override { return o.airCombat_ ? o.airCombat_->componentOf(b.ped) : 0; }
+    uint8_t* AirMotion() override { return o.airCombat_ ? o.airCombat_->image(DefGet<uint32_t>(k.st, msm2::bot::kKuAir)) : nullptr; }
     const uint8_t* LauncherModifier() override { return nullptr; }
     uint8_t* AddCommunicator() override {
         if (!b.heroComm.empty()) std::memcpy(k.comm, b.heroComm.data(), sizeof k.comm), b.heroComm.clear();
@@ -528,7 +531,7 @@ struct HostEnemies::KnockUpState final : msm2::bot::KnockUpEnv {
     uint32_t Xorshift() override { return uint32_t(o.rng_()); }
     float Setting() override { return 1.0f; }
     bool Floating() override { return false; }
-    bool AirMotionStep(float*) override { return false; }
+    bool AirMotionStep(float* dy) override { return o.airCombat_ && o.airCombat_->step(DefGet<uint32_t>(k.st, msm2::bot::kKuAir), dy); }
     const uint8_t* RootBlock() override { return root; }
     bool Damager() override { return true; }
     void DamagerPosition(float out[3]) override { out[0] = hero.world.r[3].x, out[1] = hero.world.r[3].y, out[2] = hero.world.r[3].z; }
@@ -1683,6 +1686,11 @@ static uint8_t* KnockUpComm(HostEnemies::Bot& b, bool add) {
     return b.heroComm.empty() ? nullptr : b.heroComm.data();
 }
 
+void HostEnemies::setAirCombat(AirCombatHost* air) {
+    airCombat_ = air;
+    if (air) air->setBotExists([this](int ped) { return bots_.count(ped) != 0; });
+}
+
 void HostEnemies::knockUpHero(int ped, KnockUpCall call, float time) {
     const auto it = bots_.find(ped);
     if (it == bots_.end()) return;
@@ -1944,6 +1952,8 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         if (!tickFirst && b.pause.alive) msm2::hitpause::Tick(b.pause, pauseDt, pauseEnv_);
         const bool held = msm2::hitpause::IsPaused(b.pause) || b.awaitShare;
         const float bdt = held ? 0.0f : dt;
+        // The AirCombatMotion system batch 0xfaa310 for this bot's component, before its states read the step (a hit pause holds it as it holds the bot).
+        if (airCombat_) airCombat_->updateBot(b.ped, dt, held);
         const bool heroClock = guest && hero.dt > 0.0f && (b.phase == Bot::Phase::Synced || b.phase == Bot::Phase::Managed);
         const float step = held ? 0.0f : heroClock ? hero.dt : dt;
         // BotStateSyncedHitReact vf12 0x889c70 (read, no oracle) on a bot whose manager is gone: the clip's rate goes back to 1, min(rate + 8 dt, 1) a frame. In MSM2

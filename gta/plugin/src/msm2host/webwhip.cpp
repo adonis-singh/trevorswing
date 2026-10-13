@@ -371,6 +371,10 @@ struct HostWebWhip::Impl {
         in.hero = f->hero;
         in.phase = p.b[0x2fc];
         in.pullTime = ld<float>(p.b, 0x344);
+        const float duration = g().LayerDuration(0), clock = g().LayerTime(0), rate = layerRate();
+        in.clipPhase = duration > 0.0f ? clock / duration : 0.0f;
+        if (in.phase >= 4 && rate > 1e-4f) in.releaseIn = (ld<float>(p.b, 0x348) - clock) / rate;  // the Local's own remain / rate (0x12a3070)
+        in.aim = throwDir();
         Mat4 end{};
         if (const auto loc = f->anim->posedLocator(msm2::assets::NameHash("igLoc_RT_webEnd"))) {
             end = msm2::Mul(*loc, f->hero);
@@ -718,7 +722,9 @@ struct RunEnv final : Common<st::NullRunEnv> {
     // to the hero's mover. UNVERIFIED: that 0x119fa30 turns the hero by this vector as the mover's facing is not recorded (no take holds the hero's heading).
     void BaseUpdate(st::AndThrowLocal&, st::AtMsg*, const Vec3&, const Vec3& facing) override {
         o.fillWindow();
-        o.f->hooks->face(facing);
+        // The throw clip's turn to the aim (phase 4 of a web throw) is the Local's fraction of the angle left each frame: it ends on the aim at the release only when the
+        // mover applies each facing as given (the mover's spring left the hero 34 degrees short of it in the session k13-spin).
+        o.f->hooks->face(facing, o.what != Impl::Target::Weapon && o.p.b[0x2fc] == 4);
     }
     void MoveActor(const Vec3& v) override { o.f->hooks->move(v); }
     Vec3 Cushion(const uint8_t*, const Vec3& in, float, const Vec3&) override { return in; }
@@ -965,6 +971,8 @@ bool HostWebWhip::webPoint(Vec3* at, bool* attached) const {
 }
 
 int HostWebWhip::carriedPed() const { return (m_->active || m_->requested) && m_->what == Impl::Target::Person ? m_->ped : 0; }
+
+int HostWebWhip::carriedObject() const { return (m_->active || m_->requested) && m_->what == Impl::Target::Object ? m_->ped : 0; }
 
 bool HostWebWhip::requestObject(const WebWhipFrame& fr, int entity) {
     Impl& m = *m_;

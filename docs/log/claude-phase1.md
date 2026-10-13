@@ -1056,3 +1056,49 @@ Main 8849557cc; PROGRESS.md has the day's list. Each round's "Lead review" is in
   staying at Trevor's feet from the slam through the net.
 - Not checked against a take: the bot's position per frame after the release in MSM2 (a takedown take with the bot's transform would
   settle whether its root moves at all there). What the video shows is that the body does not move.
+
+## 2026-10-13 (40): gunmen that GTA's AI took back (F09, the user's note on clip 09)
+
+- The user: "they shoot and hit him at 7 seconds in before which there was no spidey sense? u sure the peds are following the msm rule
+  here?" He was right, and the clip's own text was wrong: it called the extra damage "blows landed at close range" without my having
+  looked at what dealt it.
+- Measured in the clip's session (bdodge-20261013-022319): 10 health drops, 1 of them at a host shot (frame +254, the undodged one); the
+  other 9 (6.57 s .. 10.99 s, 8 or 9 points each) have no shot event near them. The gunmen were not holding the host's aim: one moved
+  20.2 m from his start and came to 0.4 m of Trevor, the other 19.5 m. The sheet at 6.2 .. 8 s shows the first at Trevor's back with his
+  pistol out. GTA's events (the player close, shots near) put a script-tasked ped back into its combat AI, which walks and fires at will;
+  the host's `tasked` flag stayed set, so nothing gave the aim back.
+- Fix (threats.cpp): SET_BLOCKING_OF_NON_TEMPORARY_EVENTS on a gunman while he is the host's (off again at the mode's end and when he
+  leaves the fight, where he also gets GTA's combat task back); the aim task's status is read every frame and the task given again if
+  GTA dropped it (`retask` in the event log); and damage of a held gunman that comes more than 0.5 s (kShotWindow, ours) after the
+  host's last shot of his is undone like a dodged attack's (`filtered ... untimed=1`).
+- [run] Live f09-20261013-114627, the clip's own command (`threat_check.py --peds 2 --dodge --dodge-at ranged_warning --dodge-delay 0.45
+  --seconds 14`): 9 shots, each with its ranged warning 0.85 .. 1.20 s before it; 7 dodged; 2 health drops, each within one frame of an
+  undodged shot; the gunmen moved at most 1.32 m from their starts. No `retask` and no `filtered` line: the blocked events alone held
+  them, so **the re-task and the damage guard did not run in this session** (not exercised live; threats.cpp has no offline test).
+- Seen in the sheet: with no stick held, Trevor's dodge flips forward, through the gunmen and into the fountain. [read] That is the
+  ported rule on the install's values: port/state/transition_jump.cpp takes `noInputGoesBackward ? -facing : facing`, and
+  hero_dodgeconfig.config has NoInputGoesBackward False for DodgeGround (True only for DodgeJumpOffTarget). Not checked against a take
+  of a neutral-stick dodge under fire; the old open item "the dodge roll's direction toward shooters" stays until one is.
+- Ours, by choice: the gunmen stand and aim between their shots. MSM2's own move about between attacks; GTA's combat AI cannot be
+  left to move them without also firing.
+
+## 2026-10-13 (41): the user's second round: 07 accepted; 09 again; 05 and 06 redelivered
+
+- The user: "07 is good now." / "09 he still gets hit at 6 seconds in dude, without warning. do warnings not show up when its in mid
+  dodge or smt?? improve this logic. also don't make it too easy. since we have msm shooting AI, maybe make health lower?"
+- What the v2 run showed at 6 s [run: f09-20261013-114627's events, csv and frames]: the shot at 5.95 s had its warning from 5.10 s
+  (halo and line, red from 5.82 s), but the warning began while the dodge of the shot before was still playing (dodge_ground to
+  5.52 s), and threat_check.py pressed B 0.87 s after the warning for --dodge-delay 0.45, after the bullet (its loop slept and ran a
+  screenshot subprocess between polls). So the viewer saw: he lands a dodge, stands, is shot.
+- Changes: (a) [ours] no ranged job is offered while the hero is in a dodge state (the hosted dodges by state name: "roll" is the
+  ground dodge, the others contain "dodge"); the job timing was already the host's stand-in for MSM2's ranged job manager;
+  (b) the hero's health pool four times a ped's, 500, was 1100 (the number is my pick; the user asked for lower, not for a value);
+  (c) threat_check.py's presses by the clock, its screenshots not blocking, and --dodge-skip N to leave warnings unanswered.
+- My first version of (a) tested the state name for "dodge" only and did nothing: the ground dodge's state is "roll" (f09b: five
+  warnings still began in dodge_ground). Found by printing the state at each warning, fixed, run again.
+- [run] Live f09c-20261013-122139 (every warning answered at +0.45 s): 8 shots, each warned 0.85 .. 1.20 s before with the hero idle
+  at the warning, 8 dodged, no health drop. f09e-20261013-122256 (--dodge-skip 4): 7 shots, 6 dodged, the one left unanswered hits at
+  7.67 s, health 474 -> 465 at 7.68 s and nowhere else. In f09b one `retask` line: the aim task GTA dropped was given back (the path
+  of (40) that had not run before); `filtered ... untimed` still has not run live.
+- Clips 05 and 06: claude-weblines eleven with the lead's webropes fix (docs/log/claude-weblines.md "Lead review of round eleven");
+  05_..._v2 from f05c / f05-rhino / f05-maverick, 06_..._v2 from f06b.
