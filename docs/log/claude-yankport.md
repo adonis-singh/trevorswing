@@ -2135,3 +2135,25 @@ wam.*, ported.cpp, air.cpp, the camera, hero_audio.cpp, the audio posts' receive
    flag for a bot in BotStateKnockUp is not read from a take.
 6. Why the round stops here: items 1 and 2 with their tests, mutants and this log took the worker's context; a port of either state would not have had
    an oracle.
+
+## Lead review of round twenty-three (claude, 2026-10-13)
+
+Cherry-picked on main afd76f6d8 in data/worktrees/claude-phase1; whole tree built; the plugin's cross build passes (gta.sh reload).
+- [run] hit_audio_host, melee_manager_host, webthrow_host, enemy_host, air_melee_ped_host, hit_pause_host, into_collision_host,
+  syncanim_participants_oracle, the bot oracles and sixteen neighbours: 28 of 28 exact names pass.
+- Lead host mutant: a knock up that continues the synced reaction requests its driver class again (enemy.cpp): webthrow_host fails
+  (hit_audio_host does not see it). Restored.
+- Live (GTA, plaza), no fatal line, enemy_generic=0/0 in all three:
+  - y23-launch-20261013-072438 (`--peds 1 --presses 1 --survive --launch 0.5 --launch-wait 3 --sound`): the launcher's impact row
+    `f6a08e48;ea079ca9;cbb31742` (ea079ca9 = CHR_SPIH_Melee_Impact_Punch_Launcher), then five rows later `202ce19b;566eb1e4`
+    (Stop_ENM_NV_PAIN_SONIC_LOOP_MASTER; ENM_NV_PAIN_LAUNCH_MASTER, ids checked by the names' hashes), once, not again in the flight.
+    MSM2: +6, +6, +3.
+  - y23-four-20261013-072504 (`--presses 4 --gap 0.5 --dist 1.6 --survive --sound`): in a 6-a-second strip Trevor advances with each
+    hit and the ped is pushed away from him across the plaza; the ender throws him far. Not compared side by side with MSM2.
+  - y23-two-20261013-072528: dead at 0.88 and 1.85 s, enemy_deathanims=2.
+- The changed check I was asked to look at (Kill_v23's pair distance bound 0.25 -> 0.26 m, row 18 at 0.252 m): accepted as a bound, not
+  as right: the 0.22 m error before the join is the open thing, and the finisher's pair distance should be looked at again when the
+  takedown / finisher clips are next rendered.
+- Next (fresh worker): BotStateHitReactGame and BotStateKnockUp as ports (OnEnter 0x8484f0, Update 0x8497e0, motion 0x849a60), the
+  knock up executor 0x4b89b0, BotStateKnockback 0x4b93b0; what sets WAMTarget bit 3 is in BotStateKnockUp's vf2 (needed by the jump to
+  an air target).
