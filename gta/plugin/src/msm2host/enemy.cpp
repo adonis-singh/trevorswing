@@ -1792,7 +1792,22 @@ bool HostEnemies::webImpact(int ped, const Vec3&) {
     }
     b.pending = b.joined = false;
     b.move = nullptr;
-    EndTense(b);  // the third hit's reaction takes the bot from its StandToTense (dev/webopen-1 3444: HitReactGame 33 frames into the clip)
+    // The third hit's reaction takes the bot from its StandToTense (dev/webopen-1 3444: HitReactGame 33 frames into the clip) and its heading snaps to the shooter: the
+    // three takes' bots (webshot-4 3998, webshot-5 4119, webopen-1 3444) are within 5 degrees of him on the HitReactGame's first frame, after 74, 70 and 60 degrees of the
+    // clip's turn. [ours] the snap is the remaining turn (no function of it was read; the clip's own turn scaled to the shooter's angle ends there as well).
+    if (b.phase == Bot::Phase::Tense) {
+        const Vec3 to = Pos(hero_.world) - Pos(b.world);
+        if (to.x * to.x + to.z * to.z > 1e-6f) {
+            const Vec3 pos = Pos(b.world);
+            b.world = Upright([&] {
+                Mat4 m = b.world;
+                m.r[2] = {to.x, 0.0f, to.z, 0.0f};
+                return m;
+            }());
+            SetPos(b.world, pos);
+        }
+    }
+    EndTense(b);
     startReaction(b, *r.attack, hero_);
     // The effect's start (StatusEffectWebbed OnEnter 0x16c62c0, at 0x16c702c) requests React_Webbed_Partial, the layer-3 arm pose the webbed bot holds (dev/webopen-1 583: the
     // request in the frame of the HitReactGame; the third hit of dev/webshot-4 / 5 likewise, at the wall too). It stays on the graph while the bot is the host's.

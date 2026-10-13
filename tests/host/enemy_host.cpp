@@ -277,8 +277,15 @@ void Tense(char** argv, bool verbose) {
         r.frame();
         Check(r.w.ped[id].plays.size() == plays, "and plays no other clip");
         // The third hit (the effect): the react graph's knock-back takes the bot from the clip, as dev/webopen-1 3444 (HostEnemies::webImpact).
+        r.hero.world = At(shooter.x, shooter.z);  // the shooter is the hero (the host knows him from the last frame)
+        r.frame();
+        const float beforeImpact = AngleTo(r.w.ped[id].m, shooter);
         Check(r.e.webImpact(id, {0.0f, 0.0f, 1.0f}), "the third hit's knock-back takes the ped from StandToTense");
-        for (int i = 0; i < 4; ++i) r.frame();
+        r.frame();
+        // The takes' heading at the HitReactGame's first frame: within 5 degrees of the shooter (webshot-4 3998, webshot-5 4119, webopen-1 3444).
+        Check(std::fabs(AngleTo(r.w.ped[id].m, shooter)) < 5.0f && std::fabs(beforeImpact) > 5.0f,
+              "the third hit snaps the heading to the shooter: " + std::to_string(beforeImpact).substr(0, 5) + " degrees off before, " + std::to_string(AngleTo(r.w.ped[id].m, shooter)).substr(0, 5) + " after");
+        for (int i = 0; i < 3; ++i) r.frame();
         Check(r.w.ped[id].plays.size() > plays && r.w.ped[id].plays.back().clip.rfind("react_impactweb", 0) == 0, "and plays React_ImpactWeb");
     }
     {  // dev/webopen-1 3411: the shooter 137 degrees off to the other side, speed 0.905, 59.6 degrees turned 33 frames on (the thug's 180 away from r[0], 1.4 s)
