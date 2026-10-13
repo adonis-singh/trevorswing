@@ -1,8 +1,10 @@
 #include "hero_audio.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <stdexcept>
 #include <variant>
 
@@ -27,6 +29,7 @@ constexpr uint64_t kListener = 0, kMotionListener = 1, kRoom = 0x10, kLocatorBas
 constexpr uint32_t kMaterialGroup = 0xe6640542, kGroundMaterialGroup = 0xd2fa5af8, kHandMaterialGroup = 0xad252446;
 constexpr uint32_t kFootstepEvent = 0xf786c9b6, kHandplantEvent = 0xe944bdd7, kClipSoundEvent = 0x3609711f;
 constexpr uint32_t kDialogEvent = 0xb3badb74;
+constexpr uint32_t kRagdollBodyDropEvent = 0xcbb1ebd7;  // enm_aud_shared's: the body hits the ground (Material, Velocity)
 constexpr uint32_t kOnLandEvent = 0x0b47a06a, kWingsuitStart = 0xe2d240ca, kWingsuitStop = 0x09e4ff0a;
 
 // The aux sends MSM2 gives the hero's objects outdoors, on the room object (the city's two reverbs, 0.5 each, on
@@ -242,8 +245,17 @@ void HeroAudio::shotEvent(const ActorEvent& a, const ConduitEvent& e) {
     }
 }
 
-void HeroAudio::enemyActorEvent(const EnemyActorEvent& e) {
-    enemyRespond(DecodeActorEvent(e.hash, e.payload.data()), enemyObject(e.ped, {e.pos[0], e.pos[1], e.pos[2]}));
+void HeroAudio::enemyActorEvent(const EnemyActorEvent& e, const HeroAudioFrame& f) {
+    std::array<uint8_t, kActorEventSize> payload = e.payload;
+    if (e.hash == kRagdollBodyDropEvent) {  // the Material field: the surface under the body (MSM2's contact gives it)
+        RayHit hit{};
+        const Vec3 at{e.pos[0], e.pos[1], e.pos[2]};
+        if (f.ray(add(at, scale(f.out.up, 0.3f)), sub(at, scale(f.out.up, 0.5f)), hit)) {
+            const int32_t material = hit.material;
+            std::memcpy(payload.data() + 0x138, &material, 4);
+        }
+    }
+    enemyRespond(DecodeActorEvent(e.hash, payload.data()), enemyObject(e.ped, {e.pos[0], e.pos[1], e.pos[2]}));
 }
 
 // The enemy's Conduit responses to an event on its object.
@@ -463,7 +475,7 @@ void HeroAudio::frame(const HeroAudioFrame& f) {
     for (const auto& e : f.clipEvents) clipEvent(*e.ev, f);
     for (const ImpactSound& i : takeImpactSounds()) impactSound(i);
     for (const EnemyClipSound& s : takeEnemyClipSounds()) enemyClipSound(s);
-    for (const EnemyActorEvent& e : takeEnemyActorEvents()) enemyActorEvent(e);
+    for (const EnemyActorEvent& e : takeEnemyActorEvents()) enemyActorEvent(e, f);
     for (const SoundParameter& p : takeSoundParameters()) {
         if (!p.reset) {
             sourceParameter(p.id, p.value);

@@ -31,6 +31,8 @@ using msm2::Quat;
 namespace {
 
 constexpr uint32_t kClipSoundEvent = 0x3609711f;  // the SoundEvent clip event's type (hero_audio.cpp)
+constexpr uint32_t kAnimRagdollEvent = 0x8b8bf08f;  // the clip event that hands a bot to its ragdoll
+constexpr uint32_t kRagdollBodyDropEvent = 0xcbb1ebd7, kDeathFinishedEvent = 0x33b7c4b7;  // enm_aud_shared's: the body hitting the ground, the death's end
 constexpr int kMaxReplays = 4;
 constexpr int kReplayAfterFrames = 2;  // [ours] frames a ped's clip may be reported not playing before it is started again
 constexpr int kPartialLayer = 3;  // React_Webbed_Partial's layer in the hunter's animset
@@ -2584,8 +2586,20 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         // The bot's clip SoundEvents (its pain and death voice, docs/log/claude-audio-combat.md) go to its sound source, as the hero's do (HeroAudio::clipEvent).
         // Not on a held frame: a step of 0 selects the last step's events again (SwingAnim::frameHeld).
         if (step > 0.0f) {
-            for (const ag::Graph::Event& e : b.graph.events())
+            for (const ag::Graph::Event& e : b.graph.events()) {
                 if (e.ev->type == kClipSoundEvent) keepSound(b, e);
+                // OURS: the synced reaction's landing sound. At the clip's AnimRagdollEvent (v13: clip 2.217 s, the take's CHR_gbl_BodyImpact_ObjectMaterial_Soft at 2.27 s
+                // and Stop_OBJ_Yanked_Flewby at 2.24 s of the move) MSM2's bot goes to its ragdoll, whose contact makes the Conduits' RagdollBodyDropEvent (Velocity
+                // 3 or less: the soft body impact) and the death's end (DeathFinishedEvent: Stop_OBJ_Yanked_Flewby). The host plays no MSM2 ragdoll; the event is the
+                // body's last frame of the clip. Which of the ragdoll's own contacts MSM2 sends (a harder first drop in v14, v15, v16, v17; BotReactGroundSlammedEvent
+                // in v13, v6) is not read.
+                if (e.ev->type == kAnimRagdollEvent && b.phase == Bot::Phase::Synced) {
+                    const Vec3 at{b.world.r[3].x, b.world.r[3].y, b.world.r[3].z};
+                    const float velocity = 1.0f;
+                    std::memcpy(sendEnemyActorEvent(b.ped, at.x, at.y, at.z, kRagdollBodyDropEvent) + 0x13c, &velocity, 4);
+                    sendEnemyActorEvent(b.ped, at.x, at.y, at.z, kDeathFinishedEvent);
+                }
+            }
             // OURS: MSM2's guest stands at its start time through its hit pause (the share is applied in its start) and the first step after the pause
             // crosses the clip's next events (dev/hitaudio-1 5340: the launch voice 6 frames after the impact). The host's guest steps once before its
             // hold (its share comes at the next frame's start, shareRetry): that step's SoundEvents wait for the first step after the hold.

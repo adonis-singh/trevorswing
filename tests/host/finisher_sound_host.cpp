@@ -83,6 +83,30 @@ int main(int argc, char** argv) {
         Check(Send(*hero, 0x898032ff, kHeroTimeScale, next()).sounds.empty(), "a rise on another channel: no takedown sound");
         Check(Only(Send(*enemy, 0xa8b23d43, 1, next()), "CHR_ENM_IsFinisherTarget_On"), "ActiveFinisherStartedVictimSideEvent: CHR_ENM_IsFinisherTarget_On");
         Check(Only(Send(*enemy, 0xe1f35ae4, 0, next()), "CHR_ENM_IsFinisherTarget_Off"), "ActiveFinisherFinishedVictimSideEvent: CHR_ENM_IsFinisherTarget_Off");
+        {  // The landing the bot host sends at the reaction clip's AnimRagdollEvent (enemy.cpp): the body drop at a velocity of 1 and the death's end.
+            ActorEvent a{0xcbb1ebd7, {}};
+            const float velocity = 1.0f;
+            std::memcpy(a.payload.data() + 0x13c, &velocity, 4);
+            std::vector<ConduitResponse> rs;
+            enemy->respond(DecodeActorEvent(a.hash, a.payload.data()), next(), rs);
+            const auto has = [&](const char* n) {
+                for (const ConduitResponse& r : rs)
+                    if (r.type == ConduitResponse::Type::Sound && r.id == WwiseId(n)) return true;
+                return false;
+            };
+            Check(has("CHR_gbl_BodyImpact_ObjectMaterial_Soft") && has("CHR_ENM_Hunter_cloth_moveMedNorm") && !has("CHR_gbl_bodyimpact_objectmaterial"),
+                  "RagdollBodyDropEvent at 1 m/s: CHR_gbl_BodyImpact_ObjectMaterial_Soft and the Hunter's cloth (the take's landing)");
+            a.payload.fill(0);
+            const float fast = 5.0f;
+            std::memcpy(a.payload.data() + 0x13c, &fast, 4);
+            rs.clear();
+            enemy->respond(DecodeActorEvent(a.hash, a.payload.data()), next(), rs);
+            Check(has("CHR_gbl_bodyimpact_objectmaterial") && !has("CHR_gbl_BodyImpact_ObjectMaterial_Soft"), "and at 5 m/s: the harder CHR_gbl_bodyimpact_objectmaterial");
+        }
+        {
+            const Answer a = Send(*enemy, 0x33b7c4b7, 0, next());
+            Check(Only(a, "Stop_OBJ_Yanked_Flewby"), "DeathFinishedEvent: Stop_OBJ_Yanked_Flewby");
+        }
     } catch (const std::exception& e) {
         std::printf("FAIL  exception: %s\n", e.what());
         return 1;
