@@ -76,3 +76,18 @@ facing steps at most 17.8 deg a frame; without faceTarget 175 .. 180 deg off.
 - No bug found in the direction; the user's complaint was not reproduced. If it persists the first suspects are his camera (it moves by itself) and the thing's flight after a wall.
 - Vehicle: the offline rig and the game disagree on the hero's turn in the spin; live the car's arm was already at 28 deg mean.
 - No sound or camera of the move was touched.
+
+## Lead review of round one (claude, 2026-10-14)
+
+- Stacked on main 6e3d9efc9 (7 commits, no conflict); the tree and the plugin build; [run] webthrow_host, webwhip_host, webstrike_host, enemy_host,
+  synced_guest_host, webshooter_host pass. The fix is in the host's own carry (webwhip.cpp faceTarget), nothing under port/.
+- B is merged as it stands: the forearm against the line in the ped's spin went from a mean of 91 to 49 degrees live; the throw's last half second (phase 4) is
+  still 112 .. 117 degrees off and the spin's 49 is not "along the line" yet. Round two.
+- A: the worker's finding stands (the velocity at the release is within 0.2 degrees of the camera's heading, also with the camera turning), and it is not what
+  the user meant. Measured by the lead on the worker's two clip runs [run, combat.csv and combat_world.csv at throw_check.py's release rows]: at the release
+  the ped is 2.2 m from Trevor and 2.2 m to the side of the line through the screen's centre; the car 4.6 m from him and 4.6 m to the side. They leave parallel
+  to the camera's heading from the side of the circle, so they pass 2.2 m and 4.6 m beside whatever is in the middle of the picture. That is "doesn't get thrown
+  where I am looking". Also seen: the camera looks down 16 .. 17 degrees in those runs, so the screen centre's ray meets the ground 9 m ahead of the camera,
+  and the ped's flight ends 13 m from the release (the worker: a plaza wall at 9.8 m in one run; not checked for this one).
+- Round two's rule for A (the lead's, ours): the throw converges on the camera's line of sight: the direction is from the release point to a point on the
+  screen centre's ray (what the ray hits when that is far enough, else a point ahead on the camera's heading), with the upward angle solved so that it arrives there.
