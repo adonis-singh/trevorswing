@@ -6,6 +6,8 @@
 //          frames of dev/webshot-5 (the web patch, the body at its place, the held class), the ped the bot's, on the wall, turned as MSM2 does, one final blow;
 //          the variants MSM2's hit react tags pick for kind 5 and kind 6 with the ped's back to the wall, facing it and side on, from standing and from the web
 //          impact's reaction, with the intro's length and the pivot.
+//   tense  webTense (docs/re/enemy-react.md "Round thirty-one": MSM2's BotStatePlayAnim StandToTense on an unaware bot's first web hit, dev/webopen-1 3411, dev/webshot-4
+//          3962, dev/webshot-5 4083): the baked turn of the shooter's side, the root motion that turns the ped toward him, nothing at the second hit, the third's React_ImpactWeb.
 //   throw  syncBegin .. syncEnd(thrown) with React_KickThrow: the ragdoll takes the ped at the release, launched with
 //          the speed and pitch of the react graph's fly back of the throw, away from the hero.
 //   carry  the web throw of an unarmed ped (carryBegin .. carryThrow): the ped the bot's, its pelvis where the hero's web holds it, the react graph's
@@ -105,6 +107,7 @@ void Check(bool ok, const char* what) {
     std::printf("%s  %s\n", ok ? "ok  " : "FAIL", what);
     fails += !ok;
 }
+void Check(bool ok, const std::string& what) { Check(ok, what.c_str()); }
 
 struct Run {
     FakeWorld w;
@@ -186,6 +189,131 @@ void Wall(char** argv, bool verbose, float facing, const char* intro, const char
     Check(Shown(p, "react_webbed_wall_low", r.w.frame) > 60, "the held class stays");
     Check(std::fabs(p.m.r[3].z - kPlace) < 1e-3f && std::fabs(p.m.r[3].x) < 1e-3f && std::fabs(p.m.r[3].y) < 1e-3f, "the body 0.165 m off the wall point, its pivot 1.0 over its root");
     Check(std::fabs(p.m.r[2].z - facing) < 1e-3f, facing < 0.0f ? "its back to the wall" : "its face to the wall");
+}
+
+// The angle from the ped's forward to the shooter, horizontally, in degrees: positive toward the matrix' first row r[0], which is the ped's LEFT (MSM2's axes are right
+// handed: facing +z with y up, +x is on the left).
+float AngleTo(const Mat4& m, const Vec3& shooter) {
+    const float tx = shooter.x - m.r[3].x, tz = shooter.z - m.r[3].z;
+    return std::atan2(tx * m.r[0].x + tz * m.r[0].z, tx * m.r[2].x + tz * m.r[2].z) * 57.29578f;
+}
+
+// MSM2's StandToTense on an unaware bot's first web hit. The takes' geometry (dev/webshot-4: the hunter at (-694.30, -2369.50) facing +x, the hero 7.67 m away at 126 degrees
+// to its back left): the shooter 143.6 degrees off the front toward r[0] (its left), whose turn is the thug's 180 to the left (the take: the yaw grows 3 degrees a frame at the
+// steadiest, 74 degrees by frame 34).
+void Tense(char** argv, bool verbose) {
+    std::printf("tense: web hits on an unaware ped\n");
+    const Vec3 shooter{-6.1f, 1.3f, -4.5f};
+    const auto ped = [](Run& r, int id) {
+        Mat4 m = At(0.0f, 0.0f);
+        m.r[0] = {0, 0, -1, 0};
+        m.r[2] = {1, 0, 0, 0};
+        r.w.ped[id].m = m;
+    };
+    {
+        Run r(argv, verbose);
+        r.quiet = !verbose;
+        r.e.reseed(5);  // the draw 0.9 + 0.3 u = 1.149: the takes' 1.164 and 1.158
+        const int id = 7;
+        ped(r, id);
+        r.frame();
+        const float before = AngleTo(r.w.ped[id].m, shooter);
+        Check(r.e.webTense(id, shooter), "the first web hit takes the unaware ped");
+        const int hit = r.w.frame;
+        float turnedAt40 = 0.0f, turnedAt34 = 0.0f, maxStep = 0.0f, last = before;
+        for (int i = 0; i < 40; ++i) {
+            r.frame();
+            const float now = AngleTo(r.w.ped[id].m, shooter);
+            float step = last - now;  // the ped's turn toward the shooter this frame (wrapped)
+            step -= 360.0f * std::round(step / 360.0f);
+            maxStep = std::fmax(maxStep, std::fabs(step));
+            turnedAt40 += step;
+            last = now;
+            if (i == 33) turnedAt34 = turnedAt40;
+            if (verbose || i % 4 == 3) std::printf("    frame %2d: turned %.1f\n", i + 1, turnedAt40);
+        }
+        const FakeWorld::Ped& p = r.w.ped[id];
+        std::printf("  plays:");
+        for (const Play& c : p.plays) std::printf(" %d:%s", c.frame - hit, c.clip.c_str());
+        std::printf("\n  the shooter's angle off the front: %.1f at the hit, %.1f after 40 frames (turned %.1f, at most %.2f a frame)\n", before, last, turnedAt40, maxStep);
+        Check(before > 140.0f && before < 148.0f, "the takes' geometry: the shooter 144 degrees off, on the r[0] side (" + std::to_string(before).substr(0, 5) + ")");
+        Check(!p.plays.empty() && p.plays[0].clip == "standtotense_vf16ed43f", "the clip is StandToTense's turn by 180 to that side (the baked 1.3 s l180)");
+        Check(p.taken && !p.released, "the ped is the bot's while the clip plays");
+        // dev/webshot-4: 74 degrees in the 34 frames to the third hit's reaction, 3.3 degrees a frame at most; the speed is a draw in 0.9 .. 1.2 (the takes: 0.905, 1.164, 1.158).
+        Check(turnedAt40 > 45.0f && turnedAt40 < 110.0f, "it turns toward the shooter: " + std::to_string(turnedAt40).substr(0, 4) + " degrees in 40 frames (the take: 74 in 34)");
+        // dev/webshot-4 (speed 1.164) turned 73.7 degrees 34 frames after the request and dev/webshot-5 (1.158) 69.9 after 33; this draw is 1.149
+        Check(turnedAt34 > 60.0f && turnedAt34 < 90.0f, "the turn after 34 frames: " + std::to_string(turnedAt34).substr(0, 4) + " degrees (the takes: 73.7 at 1.164, 69.9 in 33 at 1.158)");
+        Check(maxStep > 1.5f && maxStep < 4.5f, "at most " + std::to_string(maxStep).substr(0, 4) + " degrees a frame (the take: 3.3 at speed 1.16)");
+        // The second hit: the ped is aware by then (the World's struck set), the host is asked again only by a caller that does not know: nothing starts.
+        const size_t plays = p.plays.size();
+        Check(!r.e.webTense(id, shooter), "the second web hit does not start it again");
+        r.frame();
+        Check(r.w.ped[id].plays.size() == plays, "and plays no other clip");
+        // The third hit (the effect): the react graph's knock-back takes the bot from the clip, as dev/webopen-1 3444 (HostEnemies::webImpact).
+        Check(r.e.webImpact(id, {0.0f, 0.0f, 1.0f}), "the third hit's knock-back takes the ped from StandToTense");
+        for (int i = 0; i < 4; ++i) r.frame();
+        Check(r.w.ped[id].plays.size() > plays && r.w.ped[id].plays.back().clip.rfind("react_impactweb", 0) == 0, "and plays React_ImpactWeb");
+    }
+    {  // dev/webopen-1 3411: the shooter 137 degrees off to the other side, speed 0.905, 59.6 degrees turned 33 frames on (the thug's 180 away from r[0], 1.4 s)
+        Run r(argv, verbose);
+        r.quiet = true;
+        r.e.reseed(3);  // the draw 0.901
+        ped(r, 7);
+        r.frame();
+        const Vec3 mirror{-6.1f, 1.3f, 5.2f};
+        r.e.webTense(7, mirror);
+        float last = AngleTo(r.w.ped[7].m, mirror), turned = 0.0f;
+        for (int i = 0; i < 33; ++i) {
+            r.frame();
+            const float now = AngleTo(r.w.ped[7].m, mirror);
+            float step = now - last;  // toward the shooter on this side: the angle grows toward 0
+            step -= 360.0f * std::round(step / 360.0f);
+            turned += step;
+            last = now;
+        }
+        std::printf("  the other side: %s, turned %.1f degrees in 33 frames\n", r.w.ped[7].plays[0].clip.c_str(), turned);
+        Check(r.w.ped[7].plays[0].clip == "standtotense_v01d29c7e", "the shooter on the other side: the 180 away from r[0] (1.4 s)");
+        Check(turned > 35.0f && turned < 70.0f, "it turns toward him: " + std::to_string(turned).substr(0, 4) + " degrees in 33 frames (dev/webopen-1: 59.6; the host starts the turn 3 frames later)");
+    }
+    {  // no third hit: the clip plays to its end (1.4 s over the speed 0.9 .. 1.2) and GTA has the ped again, turned past the shooter by the rest of the 180
+        Run r(argv, verbose);
+        r.quiet = !verbose;
+        r.e.reseed(7);
+        const int id = 7;
+        ped(r, id);
+        r.frame();
+        r.e.webTense(id, shooter);
+        int released = -1;
+        for (int i = 0; i < 140 && released < 0; ++i) {
+            r.frame();
+            if (r.w.ped[id].released) released = r.w.frame;
+        }
+        const FakeWorld::Ped& p = r.w.ped[id];
+        std::printf("  released after %d frames, the shooter %.1f degrees off the front\n", released < 0 ? -1 : released - 1, AngleTo(p.m, shooter));
+        Check(released > 0 && released - 1 >= 70 && released - 1 <= 96, "no third hit: GTA has the ped back when the clip ends (1.4 s / 0.9 .. 1.2 = 70 .. 94 frames)");
+        Check(!p.ragdoll && p.hits == 0, "no ragdoll, no hit");
+        // The natural turns end facing the hero (dev/webshot-4 5167, 3679: 0 and 1 degrees off 99 frames on): the clip's turn is scaled to the shooter's angle.
+        Check(std::fabs(AngleTo(p.m, shooter)) < 3.0f, "the turn ends facing the shooter (" + std::to_string(AngleTo(p.m, shooter)).substr(0, 5) + " degrees off)");
+    }
+    // The five turns by the shooter's side (OURS: the nearest of 0, 90, 180 degrees; the takes show only the 180 toward r[0]: l180 1.3 s, l090 0.93 s, c000 0.87 s, r090 1.17 s, r180 1.4 s).
+    const struct {
+        const char* what;
+        Vec3 at;
+        const char* clip;
+    } turns[] = {{"in front", {5.0f, 1.3f, -0.3f}, "standtotense_v34c17510"},       {"90 degrees toward r[0] (-z)", {0.5f, 1.3f, -6.0f}, "standtotense_v76ff5885"},
+                 {"90 degrees away from r[0]", {0.5f, 1.3f, 6.0f}, "standtotense_va0cee46e"}, {"behind it, toward r[0]", {-5.0f, 1.3f, -2.0f}, "standtotense_vf16ed43f"},
+                 {"behind it, away from r[0]", {-5.0f, 1.3f, 2.0f}, "standtotense_v01d29c7e"}};
+    for (const auto& t : turns) {
+        Run r(argv, verbose);
+        r.quiet = true;
+        ped(r, 7);
+        r.frame();
+        r.e.webTense(7, t.at);
+        r.frame();
+        r.frame();
+        const FakeWorld::Ped& p = r.w.ped[7];
+        Check(!p.plays.empty() && p.plays[0].clip == t.clip, std::string("the shooter ") + t.what + ": " + t.clip + " (" + (p.plays.empty() ? "none" : p.plays[0].clip) + ")");
+    }
 }
 
 // The wall classes' variants by MSM2's own tags (the state's call of the bot's hit react component, msm2/hit_react_tags.h): kDirection South with the ped's back to
@@ -377,6 +505,7 @@ int main(int argc, char** argv) {
         // the low classes, keyed by kDirection alone
         WallVariant(argv, verbose, "side on", 5, {1.0f, 0.0f, 0.0f}, false, "react_webbed_towall_low_vd15c6e91", "react_webbed_wall_low_v39cb863e");
         WallVariant(argv, verbose, "back to the wall", 5, {0.0f, 0.0f, -1.0f}, true, "react_webbed_towall_low_v0800f3cd", "react_webbed_wall_low_v43ea1178");
+        Tense(argv, verbose);
         Throw(argv, verbose);
         Carry(argv, verbose);
     } catch (const std::exception& e) {
