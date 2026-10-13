@@ -809,3 +809,22 @@ claude-weblines four (the WebBlanket component: the takedown's net, the web-to-w
 web shooter on MSM2's targeting, the web-to-wall's decision), claude-yankport thirteen (the kick throw's 108 against
 119 frames, its close camera, the ped's reaction to a killing ordinary hit).
 GTA and MSM2 are stopped, both locks free.
+
+## 2026-10-13 (30) 01:00 .. 03:20: the second wave of reviews; feedback clips 07 and 08
+
+Merged, each with its lead review in the worker's log: claude-weblines four and five (the web blanket visible, then
+MSM2's own setup / issue / collect / update ported: the takedown's net and the wall's), claude-rangedtarget nine and
+ten (the RB shooter on MSM2's pick, the wall check 0x4b2810, the knock-back of a ped webbed in the open, the firing
+state), claude-hitfx three (the replay of dev/hitfx-1, the death voice at an ordinary kill), claude-yankport thirteen
+(the unsynced death at a killing ordinary hit, the kick throw's direction variant: 120 frames), claude-animdata two
+(the attack tags' target and the user's facing, clip event queries that throw, TSAG0006).
+Takes: dev/webwall-1 (the web-to-wall with video, 56 fps; the worker's spec list stalled at 24 fps and was refused).
+Feedback folder: 07_stealth_takedown_v3_sbs.mp4 (dev/thin-1 141.78 s against n5td3-20261013-020035, the ported net)
+and 08_one_hit_three_enemies__gta_only.mp4 (onehit3-20261013: dead at 0.50, 1.25, 2.10 s). The web-to-wall has a
+diagnostic side by side (n5wall3-*/webwall_sbs_diag.mp4) and stays out: ours sticks about 0.7 s sooner and the wall's
+kind is still always the low one.
+A question to the user: a ped webbed down without a wall dies at the third tap under the one-hit rule.
+Running: claude-animdata three (defect 15, the swing kick's target, FinalizeMotionEvent), claude-yankport fourteen
+(throw leftovers, defects 8 and 45), claude-rangedtarget eleven (the wall finder, the stick's order), claude-weblines
+six (the web on a ped webbed in the open, the blanket's hints, defects 27 and 28), claude-hitfx four (the just-frame
+tracker, the ender's early kick, AlertedIdle: defect 12). GTA and MSM2 stopped, locks free.
