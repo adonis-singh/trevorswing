@@ -1034,3 +1034,62 @@ and the install's file are not looked up). What makes the shot leave 2 or 3 fram
 - **The plain shot's WallStickDistance**: ShotWebShooterPrius's SetDefaults (vf10 0x1c2e910) writes +0xd4 = 1.0 (and +0xd0 = 3), the value the takes' event
   carries; the install authors 2.5 for the charged blast only.
 - The wall state's warp query 0x28c7f70: not read.
+
+## Round eighteen of claude-rangedtarget (2026-10-13): HeroWeaponStateFiring
+
+### The state (0x1a0 bytes; ported: port/state/weapon_firing.cpp, msm2/weapon_firing.h)
+Words: +0xf0 the manager, +0x100 the weapon's handle (the request's +0x23, base OnEnter 0x14721c0), +0x108 the phase (a timed state; +0x10a its flags, +0x10c the
+set's time, +0x110 the state's actor handle), +0x114 / +0x118 / +0x11c the fire, additive and base animations' handles, +0x120 the trigger, +0x124 its kind, +0x128
+(phase 2 ends without the animation; 1 at every exit of the takes, set by unported code), +0x129 (no fire animation needed: the definition's flag bit 10), +0x12c
+0x146f590's answer, +0x138 / +0x13c the fire and additive animations, +0x140 .. +0x148 three names of stance 1, +0x14c / +0x150 the two hands' weights (manager
++0x840 + 4 * hand), +0x158 the manager's +0x838, +0x160 the fire time, +0x164 / +0x168 the pitch hold and blend out, +0x16c the length, +0x170 the interval
+max(1 / vf48, 0.0333), +0x174 / +0x178 the wrist snap, +0x17c the firing-over time, +0x180 the post fire duration, +0x184 / +0x188 two animation times (1e30),
++0x18c the stance (the manager's +0x888 at the entry), +0x190 the hand, +0x194 a shot is pending, +0x195 the state animates, +0x196 (stance 4 taken), +0x197.
+- **The constructor 0x146f250** (ClassInfo 0xb2639b0 +0xc0 / +0xd0): the phase {0xff, 0xff, flags 0} set to 0xff, the three handles 0. **vf10 0x146e870**: the
+  phase's flags (& 0xf9) | 8 with the handle of 0x29ba730(state): the hero actor's clock; phase 0; +0x138 = 0xda3e8326, +0x194 = 1, +0x195 = 1, +0x15c = 1, every
+  timer -1, +0x184 / +0x188 = 1e30, the hand 0; three listeners (0x29b9ef0).
+- **OnEnter 0x146ec80(state, request)**: the trigger (request +0x2a), the stance, the component 0xb1f1e20's vf10(0x4000000); with the weapon: the definition
+  0x3737c80, 0x185a700, the interval; the result 9 calls the weapon's vf23 and clears +0x194; the kind and, for the class 0x18b5f6c5, the hand (unless 2); the
+  manager's +0x874 = request +0x25; 0x115b6c0 (bit 2 of +0x8f0 cleared, 0x115c7c0); the manager's slot of the weapon (0x115bee0: ten 0x28-byte slots, the handle at
+  +0x6c) selected through 0x115cac0 (left) or 0x115cb20(.., 1); **0x115ca80: manager +0x890 = the game time, +0x88c = the hand** (what the hand pick 0x115bae0
+  reads); the timers; the component 0xb21c650's 0x1013280, 0xae83570's 0x418b20(0x99, 0) unless the weapon's class is 0xba19e50 / 0xba19c40, the message 0xc38cf030.
+- **The timers 0x146f900(state, definition, result)**. The config is HeroGadgetConfig (0x107db70 of [cache + 0x80]; reflect.tsv; SetDefaults vf10 0x1f2a330):
+  +0x58 PartialTweenFireData (stance 1: +0x60 ExtensionHoldTime 0.2, +0x64 RetractTime 0.25, +0x68 RetractRelativeEndTime 0.05, +0x6c WristSnapStartTime 0.033,
+  +0x70 WristSnapExtensionTime 0.133, +0x74 InterruptTime 0.25), +0x78 AimDualFireData (stances 3 and 4: +0x80 PostFireDuration 0.3, +0x84 AimDuration 0.6, +0x88
+  PitchHoldTime -1, +0x8c PitchBlendOutTime 0.25), +0xc0 SwitchHandTime 2, +0xc4 / +0xc8 the hand angles 60 / 180, +0xcc DefaultFireAnimTime 0.1, +0xd0
+  DefaultFireTime 0.1, +0xd4 InitialHipFireTime 0, +0xd8 DefaultPitchHoldTime 0.1, +0xdc DefaultPitchBlendOutTime 0.1, +0xe0 DefaultPostFireInterruptTime 0.1, +0xe4
+  DefaultPostFireStopDriverTime -1, +0xe8 DefaultPostFireIdleTime 1. The install authors DefaultFireAnimTime 0.0333, DefaultFireTime 0.0333,
+  DefaultPostFireStopDriverTime 0.198 (and AirFireData, the recharge, QuickSelectData).
+  In order: a kPassiveFire definition (flag bit 1, the manager's +0x744 without 0x300) does not animate (+0x195 = 0); a definition with ShotIndex 16 or of kind 12
+  has no pending shot and does not animate; the animations from the definition (+0x44, or +0xa4 with aim type 0 and the weapon config's +0x221; +0x94), else by the
+  stance and hand (3: 0x7da387ea / 0x10dfef3d, or 0xb069c2ea / 0x6428fd35 with the actor component's flag 0x8000; 4 the first pair; 1: 0x23a80d26 / 0xc6acc5cb; 0:
+  0xda3e8326 / 0x29f12e80 or 0x17de6a2f). **The fire time**: the weapon's +0x6bc when it is not under 0, else DefaultFireTime (InitialHipFireTime on the hip fire's
+  path: [cache + 0xd8]'s 0x115c6e0 false, the weapon config's +0x221, aim type 0; stance 2: the fire event 0xf1e15095's time in the playing animation). The
+  animation's rate is that event's time in the fire animation (0x32570a0; DefaultFireAnimTime without) over the fire time. Stances 3 / 4: **+0x17c = the fire time +
+  DefaultPostFireInterruptTime, +0x16c = the fire time + AimDuration**, +0x164 / +0x168 from PitchHoldTime / PitchBlendOutTime when above 0, +0x180 =
+  PostFireDuration. Stance 0 (and 2): the Default pitch times, +0x17c the same, +0x16c = the fire time + DefaultPostFireStopDriverTime when that is above 0. The phase
+  by the kind: 1, 2, 7 .. 10: 3 (flag bit 0 cleared); 4: 3 for the result 1, else 1; 11, 12: 1; else 4. Then the animations' requests (0x146f1c0, 0x146f0e0), and
+  **without the fire animation's entity where one is needed the fire time is 0**; the entity's rate (+0x404, within -20 .. 20); 0x1470990(state, 0), 0x14702a0(state, 0).
+- **The batch 0x146eff0(list, n, dt)** (ClassInfo +0x18), per state whose +0x25 has bit 0 and not bit 1, with dt * +0x18: 0x1470ff0, 0x14702a0, 0x1470990 (the last
+  two: the stance's base animation and the animations' weights; read in part, NOT ported).
+- **The update 0x1470ff0**: phase 1 -> 2 unless the fire animation's slot is in the graph's mask +0xa0 and not in +0xa8; phase 2 -> 3 with +0x128 or when 0x8f3b90
+  says the animation is done; **phase 3: with a pending shot and a fire time not under 0, the shot (0x146f3d0) once 0x3676890(phase) >= the fire time, and nothing
+  more while a shot is pending; then phase 4 when the length is above 0 and the time has reached it**, or the manager's stance left the stance's group (3 / 4, or 3
+  itself), or became 2, or (other stances) the animation is gone or done.
+- **The fire 0x146f3d0**: +0x194 = 0; the weapon of 0x115cfe0(manager, handle), or the manager's weapon of the class 0xba19920 when its two tests hold or the aim
+  target's component 0xae9afe0 says so; the trigger, or 0x115bfe0's when the manager's +0x8f1 has bit 3 and the fire animation's variable 0x65df552d is not 0; the
+  weapon's vf24 (+0xc0).
+- **0x3676890(timed state)**: the clock by the flags (bit 1: 0x34588b0; bit 2: the input time; bit 3: the handle's object, 0x28a5340; else the game time), as an f32,
+  less the set's time, not under 0.
+- **The Local's CheckTransitions 0x1471710** (the driver's +0x140 the trigger, +0x144 its kind, +0x148, +0x149): IdleReady when the weapon is gone; when the manager
+  may not fire or the weapon has no slot (0x3746dc0): the kinds 3, 4 and 11 drop the poll's words, a pending shot or phase 4 asks for IdleReady, else nothing more
+  unless the manager may fire; the poll's result 0 handles the release once (kind 11: vf25 or vf26 by the slot's state; 3: vf25; 4: vf26 in phase 2); the result 1
+  of a kind 4 in phase 2 fires; else the results 1 and 2 go to 0x146e350 (+0x149 on a re-entry); a slot back in state 1 asks 0x146e150; **phase 4 asks for
+  IdleReady**. 0x146e150: IdleReady (request +0x26 |= 4) for a hero state of the class 0xb2503d0 with the manager's +0x934 bit 2; else when the slot's weapon key
+  (0x3747230: ((+8 & 0x7ff) << 20) | (+0xc & 0xfffff)) is not the driver's +0x12c and the manager's vf32 allows, with +0x26 |= 1 or 2 by its vf54 / vf35 / +0x8f0.
+- OnExit 0x146ea70 (read, NOT ported): the manager's 0x115ca50(hand, +0x14c, +0x168 - +0x164) and 0x115caa0(+0x158, ..), the animations' ends, manager +0x864 = 0.
+
+### What the takes show
+Every one of the 37 firing_exit dumps (webshot-5 15, webshot-4 10, airfire-1 12): stance 3, +0x160 0.0333, +0x164 / +0x168 -1, +0x16c 0.6333, +0x170 0.0667,
++0x17c 0.1333, +0x180 0.3, the phase's flags 8 (9 once phase 4 was set), the animation 0x7da387ea (right) or 0x10dfef3d (left). The entry-to-shot frames: 2 or 3 by
+the frames' recorded dt on the ground (the sum of two is 32.8 .. 34.2 ms against 33.3); in the air's slow motion the phase's clock advances 14.4 ms a frame.

@@ -26,8 +26,10 @@
 //   MaxAmmo, RechargeDelay and RechargeRate from the install; the ammo object and its recharge are not ported), the manager's forced fire 0x115df10 / 0x115de80
 //   (none), the base input read 0x3734fa0 of a trigger without a button (none: the perfect dodge shots), the tap's maximum hold (the take's 0.25 s), and how long
 //   a stored request no fire state took lives (the tap's 0.2 s window; MSM2: until the manager may not fire).
-// - HeroWeaponStateFiring itself (OnEnter 0x146ec80 with its timers 0x146f900, the batches, CheckTransitions 0x1471710 but for its re-fire branch) and the fire
-//   vf43 0x1886dd0: the shot leaves a take's count of frames after the Firing entry (kGroundFireFrames, kGroundReFireFrames, kFireFrames, kAirReFireFrames).
+// - HeroWeaponStateFiring is MSM2's (msm2/weapon_firing.h: the init, OnEnter with its timers, the update with the fire, the Local's CheckTransitions): the shot
+//   leaves when the phase's time has reached HeroGadgetConfig's DefaultFireTime and the state asks for IdleReady at its length, both from the install. The host's
+//   answers in it (webshooter.cpp FiringEnvImpl / CheckEnv): the state's animation side (the fire animation's request, the batches 0x14702a0 / 0x1470990, OnExit
+//   0x146ea70) is not ported and not played, the weapon's own fire time is none, the weapon's fire vf24 / vf43 0x1886dd0 is the host's shot.
 // - The shot between its creation and its hit: created at the firing hand toward the ranged target's aim point at
 //   FlightSpeed; HomingShotMotion vf53 steers it (ported); its move and the test of this frame's segment are the
 //   host's own ray (BasicShotMotion::IssueCollision is ported but its query results' handler is not).
@@ -45,13 +47,12 @@
 //   mover's and the chest joint's values of a GTA ped, the builder's answers for a GTA ped (webshooter.cpp
 //   `WallStick`). Without a bot host the ped is handed to World::webbed; a hit goes to World::webImpact (the
 //   stand-ins in world.cpp).
-// - HeroWeaponStateFiring on the ground: its length and the firing-over time are the takes' (kGroundFiringSeconds,
-//   kGroundOverSeconds). HeroStateStationaryFire itself has no end of its own, in MSM2 as here.
+// - HeroStateStationaryFire itself has no end of its own, in MSM2 as here.
 // OURS: under the one-hit rule a ped webbed without a wall takes its final blow there (webbed down is the knock-out).
 // Not MSM2 here in the air, named STAND-IN in webshooter.cpp (in addition to the above):
-// - HeroWeaponStateFiring's lifetime: the component lasts kAirFiringSeconds from its last entry (dev/airfire-1: 44 frames of the
-//   take's slowed time, 0.48 s of its sim dt); the manager's firing-over test 0x115e000 (kAirOverSeconds after the state's entry,
-//   or without the component) is read from where the take's CheckTransitions stops answering true.
+// - HeroWeaponStateFiring's end and the firing-over test in the air: MSM2's run on the hero actor's clock under the shot's slow motion (the world's scale and
+//   the hero's own, not hosted), so the host ends the state kAirFiringSeconds after its last entry (dev/airfire-1: 44 frames, 0.48 s of the simulation's time)
+//   and answers the manager's firing-over test 0x115e000 kAirOverSeconds after the hero state's entry.
 // - The counter HeroWAMUser +0x11c (its listener 0xfba320: +1 per Firing entry, the window 2 s restarted by each) picks the step row;
 //   the window's decay is the host's own.
 // - The shot's slow motion (the world's time scale ramped to 0.5 and the hero's own scale on top, [cache+0xb0] channel 4) is not

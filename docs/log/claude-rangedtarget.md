@@ -1556,3 +1556,119 @@ Cherry-picked on main d31a3614b in data/worktrees/claude-phase1 with claude-yank
   - r17-live `--presses 4 --survive`: alive.
 - A player-visible change to know: holding RB for more than 0.25 s no longer shoots a web.
 - Next: HeroWeaponStateFiring (the last take constants of the shot's timing) with a fresh worker.
+
+## 10-13 (Round eighteen, claude: a new worker) HeroWeaponStateFiring ported and hosted: the shot's timing is the install's
+
+Rebased on main c649be879 at the start (clean). No game was started; nothing here was seen live. Of the four items **item 1 is done** (the state ported with an
+oracle, replayed on three takes, hosted; the six take constants of the brief are gone; two air constants remain, with the reason) and **items 2, 3 and 4 are NOT
+started** (one lead for item 3 is written down below; nothing of it is established). Addresses and layouts: docs/re/web-shooter.md "Round eighteen".
+
+### 1. What the takes' "3 / 2 frames" were (read from dev/webshot-4, -5 and airfire-1; run: state_weapon_firing_replay)
+- **The shot leaves when the phase's time has reached 0.0333 s**, HeroGadgetConfig.DefaultFireTime (configs/hero/hero_gadgetconfig.config; the class default is
+  0.1). The phase (+0x108) is a timed state on the **hero actor's own clock** (flags bit 3, the handle at +0x110), set by OnEnter. The update 0x1470ff0 runs in the
+  batch 0x146eff0 on every frame from the entry's own (the take's order in a frame: the triggers' read, firing_enter, firing_batch).
+- Two frames of the takes are 32.8 .. 34.2 ms, so the shot leaves two or three frames after the entry by the frames' own times: 3414 -> 3417 (16.38 + 16.84 ms),
+  3422 -> 3424 (17.22 + 16.51 ms). It is **not** "three from idle, two on a re-entry": dev/webshot-5 has 4626 -> 4628 (an entry with the hero's state, two) and
+  4643 -> 4646, 4661 -> 4664, 5175 -> 5178 (re-entries, three). Rounds ten to seventeen read that rule out of too few chains; the constants built on it are gone.
+- **The state's length is 0.6333 s** (the fire time + HeroAimDualFireData.AimDuration, class default 0.6): the update sets phase 4 on the first frame at or past
+  it and the Local's CheckTransitions asks for HeroWeaponStateIdleReady on the next: the takes' 39 frames. **The firing-over time is 0.1333 s** (the fire time +
+  DefaultPostFireInterruptTime, class default 0.1). Every exit dump of the three takes (37) has these three values, stance 3 and the hand's animation.
+- In the air the same values hold; the clock is the hero's under the shot's slow motion (the take's phase times advance 14.4 ms a frame there, 0.85 of the frame's),
+  which is why a re-entry in the air took three frames in 5 of 5 and the state lives 44 frames.
+
+### 2. Ported with an oracle (d38da0aa4, 6f5e5bf59; port/state/weapon_firing.cpp, msm2/weapon_firing.h; state_weapon_firing_oracle)
+Six parts of 1,000,000 cases, **0 mismatches, seeds 1 and 7** (seed 1's reach):
+| part | reach |
+|---|---|
+| the timed state's time 0x3676890 | clock 0x34588b0 199,457, the input time 100,553, the object's 519,836, the game time 180,154; 0 for a set in the future 249,918 |
+| the init vf10 0x146e870 | every case |
+| the timers 0x146f900 | not animated 451,370; stance 0 54,640, 1 54,899, 2 54,714, 3 274,422, 4 55,006, other 54,949; the hip fire's path 65,222; phase 1 84,436, 3 737,166, 4 178,398; a fire time of 0 where the animation is needed 82,371 |
+| OnEnter 0x146ec80 (with 0x14721c0, 0x115bee0, 0x115b6c0, 0x115ca80 and the timers) | the result 9 220,814; the left hand 422,765; a manager slot selected 807,292; +0x8f0 bit 2 cleared 508,738; the least interval 756,983 |
+| the update 0x1470ff0 with the fire 0x146f3d0 | phase 1 50,220, 2 50,170, 3 749,505, other 150,105; the shot fired 198,520, by the other weapon 35,745, another trigger 22,979; still pending 158,360; phase 4 from 3 418,815; a fire time or length equal to the phase's time 299,773 |
+| the Local's CheckTransitions 0x1471710 with 0x146e150 | a state requested 401,998: HeroWeaponStateFiring again 195,463, IdleReady 206,535; the slot's key equal 361,150; a release handled 99,372 |
+- The first run of the whole oracle had 0 mismatches; the first build crashed in the exe (OnEnter reads the actor's component 0xb1f1e20 without a test: the cases have it).
+- **Code mutants at 300,000 cases: 40 of 42 caught.** Time: a set in the future not 0 75,081; the object's clock not used 195,064. Init: the clock's bit 3 not set
+  59,877; not animating 300,000. Timers: the passive flag without the manager's test 10,286; stance 2's fallback the hip time 1,270; the hip fire with the default
+  time 5,320; the rate for a fire time of 0 1,696; the length from PostFireDuration 98,343; the over time from the stop driver time 98,333; the blend out for a hold
+  not above 0 2,377; the tap's kind 8 not a fire kind 160,889; the phase's flag bit 0 kept 214,331; the charge-up's phases swapped 10,765; the fire time kept without
+  the animation 23,346; stance 3's hand weights swapped 98,903. Enter: hand 2 taken 53,449; the manager's last hand not written 300,000; the slot selected for the
+  other hand 240,283; the stance always 3 150,041. Update: the shot only after the fire time 18,805; a length of 0 ends the state 15,868; a negative fire time fires
+  14,830; the length's time before the pending shot 39,386; the manager's stance 2 ends stance 2 3,543; stance 3 ends with its animation 41,138; phase 2 always waits
+  for the animation 7,431. Fire: the other weapon on one test 9,228; the other trigger for a variable of 0 5,949; the manager's bit 2 for bit 3 5,613. Check: kind
+  12's words cleared 1,304; phase 4 not asked while the manager may not fire 2,503; the charge-up fires from phase 3 5,633; the weapon change asked for slot state 3
+  26,806; the re-entry not marked 57,868. Idle ready: the same key asks 10,212; the flags swapped 6,044; without the manager's bit 2 11,552.
+  The two survivors are equivalent: the rate not clamped at -20 (the rate is only set when it is not under 0) and the interval of a negative rate (the least interval
+  0.0333 hides it). Two more survived the first oracle (the shot only after the fire time, a length of 0) and showed its gap: no case had a time equal to a threshold;
+  the update's cases now have (299,773), and both are caught.
+- **Replayed** (state_weapon_firing_replay, in ctest; 603 checks, 0 mismatches): with the install's HeroGadgetConfig and triggers the port's init and OnEnter leave
+  the words and timers of all 37 exit dumps (dev/webshot-5 15, webshot-4 10, airfire-1 12); on the two ground takes, run frame by frame on the frames' recorded dt,
+  the port fires on the take's frame in **25 of 25** entries (15 two frames after the entry, 10 three) and reaches phase 4 one frame before the take's exit in 7 of
+  7 last entries that run their length (2 of webshot-4 end earlier: the manager's stance changed, which the takes do not record; counted, not checked). No entry was
+  within 2e-5 s of a threshold. Not compared: +0x128 (1 at every exit, 0 after 0x146f900: the unported animation code sets it) and the hands' weights. Mutants
+  against the replay: 7 of 8 (DefaultFireTime not read 136 mismatches; AimDuration's default 0.5: 44; DefaultPostFireInterruptTime's 0.2: 37; PitchHoldTime's 0.1:
+  74; the phase's time 4 ms short 15; the length from PostFireDuration 44; the hands' animations swapped 37; survived: the state ending with a pending shot, which no
+  take has and the oracle catches).
+- state_weapon_poll_replay is a ctest name now too (22,308 checks, 0 mismatches).
+
+### 3. Hosted (6f5e5bf59; webshooter.cpp)
+- HostWebShooter keeps the state's 0x1a0 bytes and the Local's words. An entry (the hero state's, or 0x146e350's request inside a fire state) runs the ported init and
+  OnEnter; each frame after the poll the ported CheckTransitions runs while the state exists (the re-entry, IdleReady at phase 4), then the ported update, whose
+  fire is the host's shot. **Gone: kFireFrames, kGroundFireFrames, kGroundReFireFrames, kAirReFireFrames, kGroundFiringSeconds, kGroundOverSeconds.** The values are
+  the install's through `WebShooterConfig::heroGadget` (HeroGadgetConfig's 0x108 bytes: the install's fields over the class defaults of SetDefaults 0x1f2a330,
+  0x1f2a560 and 0x1f2a1c0).
+- **Found wrong on main and fixed**: the host ended HeroWeaponStateFiring with the hero's fire state, and counted the shot down after it. MSM2's lives on until its
+  shot has left and the manager's stance is another. With the port the old line lost the shot of a tap with the stick held (webshooter_host "stick held").
+- **webshooter_host: 54 checks, all ok.** The table (the host steps 1 / 60 s):
+  | | MSM2 (dev/webshot-5) | host before | host now |
+  |---|---|---|---|
+  | press to HeroWeaponStateFiring (from idle) | 5 | 5 | 5 |
+  | Firing to the shot | 2 or 3 by the frames' times (0.0333 s): 10 and 5 of 15 | 3 first / 2 later (constants) | 2 (0.0333 s from the install; 2 / 60 s is past it) |
+  | press to the shot, first / later | 8 / 6 / 6 in the chain 4066 .. | 8 / 6 | 7 / 6 |
+  | third press to the effect at 7.65 m | 15 | 15 | 15 |
+  | Firing's length, the firing-over time | 39 frames (0.6333 s), 0.1333 s | constants | 0.6333 s and 0.1333 s from the install (not seen by a host test: below) |
+  The take's own frames are the replay's check, not the host test's: the rig has one step.
+- **Still the takes' in the air** (STAND-IN, with the reason in the code): kAirFiringSeconds 0.48 (MSM2's end is the ported 0.6333 s of the hero's clock, which
+  under the shot's slow motion is 0.48 s of the simulation's time, the clock the fall runs on; the host has one clock and no slow motion: with the ported end
+  airfire_host's ground jump lands before the state ends) and kAirOverSeconds 0.263. Both go when the shot's slow motion (the world's scale and the hero's own) is
+  hosted. The air shot itself is the port's: two 60 Hz frames after an entry or a re-entry (the take's re-entries, in slow motion, take three; airfire_host's
+  expectation changed to 2 with that sentence).
+- **The host's answers inside the state** (each STAND-IN in webshooter.cpp `FiringEnvImpl` / `CheckEnv`): the fire animation is not requested or played (0x146f1c0
+  / 0x146f0e0, the batches 0x14702a0 / 0x1470990 and OnExit 0x146ea70 are read in part and not ported) and its entity is said to exist, without which MSM2's fire time
+  is 0; the fire event's time in the animation (only the animation's rate) is not read; the weapon's own fire time +0x6bc is -1; vf48 is the trigger's
+  RoundsPerSecond; the hip fire's test, the weapon config's +0x221 and the animation component's flags answer false; 0x115cfe0 is the identity; no weapon of the
+  class 0xba19920; the hero's state is never of the class 0xb2503d0 and the slot never has another weapon (0x146e150 does not ask); the Local's OnEnter 0x14713b0
+  beyond its three hosted effects; the weapon's vf24 / vf43 (the shot's creation).
+- Host mutants against webshooter_host / airfire_host: 6 of 9. Caught: the weapon's own fire time 0; the animation's entity missing; the update not run; the entry
+  with the result 9; the Firing state ended with the hero's; the air's end not timed. Survived: the clock a frame ahead (equivalent: the set and the read move
+  together); IdleReady's request refused and the check not run while firing: **no host test sees the Firing state's end on the ground** (the hero's fire state does
+  not end with it and the rig cannot read the component); the oracle and the replay's 7 ends are what check it.
+
+### Tests (tools/capped.sh, ulimit -c 0; load 3 .. 12)
+ctest by exact names on the branch, 28 tests, all pass: webshooter_host, airfire_host, webstrike_host, webwhip_host, webthrow_host, melee_weblines_host,
+ranged_target_host, enemy_host, melee_manager_host, melee_range_host, kick_host, swingkick_host, finisher_press_host, takedown_press_host, air_host;
+state_weapon_firing_oracle (new), state_weapon_firing_replay (new), state_weapon_poll_replay (now registered), state_weapon_poll / manager / try_fire / input / game /
+fire_tm oracles, state_web_shooter_input_oracle, state_stationary_fire_oracle, state_air_fire_oracle, state_weapon_config. The whole tree builds (ninja -C build).
+The plugin's cross build and the rest of ctest were not run.
+
+### Shared files touched
+port/include/msm2/web_shooter_config.h and port/assets/web_shooter_config.cpp (`heroGadget`: every includer rebuilt), port/state/CMakeLists.txt,
+tests/state/CMakeLists.txt, tests/host/webshooter_host.cpp and airfire_host.cpp (the expectations above), PENDING.md (row 32). webshooter.{h,cpp} are this
+branch's. ported.cpp, enemy.cpp, air.cpp, wam.cpp and tests/host/ped_world.h are untouched. No bake or import step is new.
+
+### What the lead should look at in GTA (gta/harness/combat_check.py)
+1. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 6`: as r17-rb4 (stationary_fire, three webs, dead at about 3.25 s). Each shot leaves when 0.0333 s have
+   passed since its Firing entry: at GTA's frame times mostly two frames, as before or one frame earlier than the first shot was. A shot on the entry's own frame, or
+   none, would be a fault.
+2. `--button RB --peds 1 --presses 1 --hold 0.15 --dist 6 --survive` and `--hold 0.4`: one web, and no shot, as r17-tap and r17-hold.
+3. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 8.6 --heading 100`: pinned as r17-wall.
+4. `--button RB --peds 1 --presses 2 --gap 0.3 --jump 0.3 --dist 6 --survive`: the air shot as before (two webs in the air, the state ends 0.48 s after the last).
+A fatal with "is not hosted" names the path (stance 2, a prefire, another weapon).
+
+### For the next worker
+1. Item 2: the hand pick 0x115bae0 (read last round; the manager's +0x88c / +0x890 it reads are written by the ported OnEnter now, so the host can stop
+   alternating) and 0x187cc70.
+2. Item 3, a lead and no more: the install's hero_gadgetconfig.config authors `QuickSelectData.MaxButtonTapHoldTime = 0.25`, a member the exe's HeroQuickSelectData
+   (0x10 bytes: TimeScale, ButtonHoldTime) does not have; it is the only 0.25 named "tap hold" found. Whether anything copies it to WeaponSettings +8 is not read.
+3. Item 4: 0x4bfa40 / 0x4bc740, then 0x28c7f70.
+4. The state's animation side (0x146f1c0, 0x146f0e0, 0x146f340, 0x14702a0, 0x1470990, 0x1470e70, OnExit 0x146ea70 with the manager's 0x115ca50 / 0x115caa0),
+   what sets +0x128, and the shot's slow motion in the air (then kAirFiringSeconds and kAirOverSeconds go).
