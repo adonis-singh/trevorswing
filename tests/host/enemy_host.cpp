@@ -14,6 +14,7 @@
 //          BotReactAttachedToWebNodeDef picked, the classes it shows in order (its own classes of the hero's clips at the hero's phase when the bake
 //          has them, else the held pose), the ragdoll at the release launched as the fly back of the node's OnThrowAway says; carryAbort gives it back
 //          unhit. Both bakes pass; the output says which one the graph directory has.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -23,6 +24,7 @@
 #include <vector>
 
 #include "enemy.h"
+#include "fire_overlay.h"
 #include "mxcsr.h"
 #include "msm2/anim_impact.h"
 #include "syncanim_host.h"
@@ -44,6 +46,20 @@ struct FakeWorld final : World {
         int hits = 0;
         float phase = -1.0f;  // the phase the bot host sent the shown clip last
         std::vector<Play> plays;
+        // The arm partial's overlay (priorities 1 and 2 under a bone mask): each start (frame, the three filters, the clips), and the layer weights and phases of every frame since.
+        struct Overlay {
+            int frame;
+            uint32_t filters[3];
+            std::string clips[3];
+        };
+        std::vector<Overlay> overlays;
+        uint32_t pendingFilters[3] = {};
+        struct Step {
+            int frame;
+            float layer1, layer2, phase0, phase1;
+        };
+        std::vector<Step> steps;
+        float layers[3] = {1.0f, 0.0f, 0.0f};
     };
     std::map<int, Ped> ped;
     int frame = 0;
@@ -55,10 +71,20 @@ struct FakeWorld final : World {
         void play(const char*, const char* clip, float, float, int, float) override { w.ped[id].plays.push_back({w.frame, clip}); }
         void playBlend(const std::string (&)[3], const std::string (&clips)[3], const float (&)[3], const float (&)[3], float, float,
                        int) override {
-            w.ped[id].plays.push_back({w.frame, clips[0]});
+            FakeWorld::Ped& p = w.ped[id];
+            p.plays.push_back({w.frame, clips[0]});
+            if (p.pendingFilters[1] || p.pendingFilters[2]) p.overlays.push_back({w.frame, {p.pendingFilters[0], p.pendingFilters[1], p.pendingFilters[2]}, {clips[0], clips[1], clips[2]}});
+            std::fill(std::begin(p.pendingFilters), std::end(p.pendingFilters), 0u);
+            p.layers[0] = 1.0f, p.layers[1] = p.layers[2] = 0.0f;
         }
+        void setFilters(const uint32_t (&f)[3]) override { std::copy(std::begin(f), std::end(f), w.ped[id].pendingFilters); }
+        void setLayers(const float (&l)[3]) override { std::copy(std::begin(l), std::end(l), w.ped[id].layers); }
         void setWeights(const float (&)[3]) override {}
-        void setTimes(const float (&phases)[3]) override { w.ped[id].phase = phases[0]; }
+        void setTimes(const float (&phases)[3]) override {
+            FakeWorld::Ped& p = w.ped[id];
+            p.phase = phases[0];
+            p.steps.push_back({w.frame, p.layers[1], p.layers[2], phases[0], phases[1]});
+        }
         void setRate(float) override {}
         void stop(float) override {}
         bool load(const char*) override { return true; }
@@ -314,6 +340,96 @@ void Tense(char** argv, bool verbose) {
         r.frame();
         const FakeWorld::Ped& p = r.w.ped[7];
         Check(!p.plays.empty() && p.plays[0].clip == t.clip, std::string("the shooter ") + t.what + ": " + t.clip + " (" + (p.plays.empty() ? "none" : p.plays[0].clip) + ")");
+    }
+}
+
+
+// React_Webbed_Partial: the layer-3 arm pose the third web hit's effect requests (dev/webopen-1 583, dev/webshot-4 / 5: AnimGraph_Request at 0x16c702c, blend -1) lies over the
+// body's clip on the arms' bone masks (priorities 1 and 2: the right and the left arm), at the graph instance's weight and phase, until the bot is given back. Layer 0 is
+// the body's clip as before: priority 0, no filter.
+void Webbed(char** argv, bool verbose) {
+    std::printf("webbed: the arm partial over the third hit's reaction\n");
+    const auto stand = [](Run& r, int id) {
+        Mat4 m = At(0.0f, 0.0f);
+        m.r[0] = {-1, 0, 0, 0};
+        m.r[2] = {0, 0, -1, 0};  // facing the hero at -z
+        r.w.ped[id].m = m;
+    };
+    const auto isPartial = [](const std::string& clip) { return clip.rfind("react_webbed_partial_v", 0) == 0; };
+    {  // away from a wall: React_ImpactWeb is the body
+        Run r(argv, verbose);
+        r.quiet = true;
+        const int id = 7;
+        const Vec3 shooter{-6.1f, 1.3f, -4.5f};
+        stand(r, id);
+        r.frame();
+        Check(r.e.webTense(id, shooter), "the first hit starts the turn");
+        for (int i = 0; i < 20; ++i) r.frame();
+        Check(r.w.ped[id].overlays.empty(), "no arm partial at the first hit: the effect has not started");
+        Check(r.e.webImpact(id, {0.0f, 0.0f, 1.0f}), "the third hit's knock-back takes the ped");
+        const int hit = r.w.frame;
+        for (int i = 0; i < 70; ++i) r.frame();
+        const FakeWorld::Ped& p = r.w.ped[id];
+        for (const auto& o : p.overlays) std::printf("  overlay %3d filters %08x %08x %08x clips %s %s %s\n", o.frame - hit, o.filters[0], o.filters[1], o.filters[2], o.clips[0].c_str(), o.clips[1].c_str(), o.clips[2].c_str());
+        Check(p.overlays.size() == 1, "one overlay start");
+        if (p.overlays.size() == 1) {
+            const auto& o = p.overlays[0];
+            Check(o.filters[0] == 0 && o.filters[1] == kArmOnlyRight && o.filters[2] == kArmOnlyLeft, "the body whole, the partial on the right arm's and the left arm's masks");
+            Check(o.clips[0].rfind("react_impactweb", 0) == 0, "the body is React_ImpactWeb (layer 0 as before)");
+            Check(isPartial(o.clips[1]) && o.clips[1] == o.clips[2], "the partial's clip on both arms: " + o.clips[1]);
+            Check(o.frame - hit <= 3, "from the effect's frame: " + std::to_string(o.frame - hit) + " frames after the hit");
+        }
+        // The graph instance's weight: in over the layer's blend (0.27 s here), then 1; its phase runs the 2 s clip while the layer-0 clip has its own.
+        float first = -1.0f, full = -1.0f, last = 0.0f;
+        bool monotone = true, equal = true;
+        float phaseAt60 = -1.0f;
+        for (const auto& st : p.steps) {
+            if (st.frame <= hit) continue;
+            if (first < 0.0f) first = st.layer1;
+            if (full < 0.0f && st.layer1 >= 0.999f) full = float(st.frame - hit);
+            monotone &= st.layer1 >= last - 1e-6f;
+            equal &= st.layer1 == st.layer2;
+            last = st.layer1;
+            if (st.frame - hit == 60) phaseAt60 = st.phase1;
+        }
+        std::printf("  weight %.3f at the first frame, 1 from frame %.0f, the partial's phase %.3f at 60 frames\n", first, full, phaseAt60);
+        Check(first > 0.0f && first < 0.5f && monotone && equal, "the weight comes in from the graph's blend, equal on both arms");
+        Check(full >= 8.0f && full <= 30.0f, "and is 1 after the layer's blend time");
+        Check(std::fabs(phaseAt60 - 0.5f) < 0.04f, "the partial's phase follows its 2 s clip (60 frames: 0.5)");
+    }
+    {  // at a wall: the wall classes are the body, the partial stays over them
+        Run r(argv, verbose);
+        r.quiet = true;
+        const int id = 8;
+        stand(r, id);
+        r.frame();
+        Check(r.e.webImpact(id, {0.0f, 0.0f, 1.0f}), "the knock-back starts");
+        r.frame(), r.frame();
+        r.e.webWall(id, WallRequest({0.0f, 1.55f, 1.0f}, {0.0f, 0.0f, -1.0f}, 6).data());
+        const int hit = r.w.frame;
+        for (int i = 0; i < 100; ++i) r.frame();
+        const FakeWorld::Ped& p = r.w.ped[id];
+        for (int i = 0; i < 160; ++i) r.frame();
+        // The class loops (the effect holds it for its 4 s): the phase wraps from the end to the start, the weight stays 1.
+        int wraps = 0;
+        float lowest = 1.0f;
+        for (size_t i = 1; i < p.steps.size(); ++i) {
+            if (p.steps[i].frame - hit < 30) continue;
+            wraps += p.steps[i].phase1 < p.steps[i - 1].phase1 - 0.5f;
+            lowest = std::fmin(lowest, p.steps[i].layer1);
+        }
+        Check(wraps == 2 && lowest == 1.0f, "the partial loops through 260 frames: its phase wraps " + std::to_string(wraps) + " times, the weight stays 1");
+        for (const auto& o : p.overlays) std::printf("  overlay %3d clips %s %s\n", o.frame - hit, o.clips[0].c_str(), o.clips[1].c_str());
+        bool wall = false, held = false, over = true;
+        for (const auto& o : p.overlays) {
+            wall |= o.clips[0].rfind("react_webbed_towall", 0) == 0;
+            held |= o.clips[0].rfind("react_webbed_wall", 0) == 0;
+            over &= isPartial(o.clips[1]) && o.filters[1] == kArmOnlyRight && o.filters[2] == kArmOnlyLeft;
+        }
+        Check(wall && held, "the wall state's two classes are the body with the partial over them");
+        Check(over, "the partial is on both arms' masks in every start");
+        Check(p.taken && !p.released, "the ped stays the bot's on the wall");
+        Check(p.steps.back().layer1 == 1.0f, "the partial is at full weight on the wall");
     }
 }
 
@@ -672,6 +788,7 @@ int main(int argc, char** argv) {
         WallVariant(argv, verbose, "side on", 5, {1.0f, 0.0f, 0.0f}, false, "react_webbed_towall_low_vd15c6e91", "react_webbed_wall_low_v39cb863e");
         WallVariant(argv, verbose, "back to the wall", 5, {0.0f, 0.0f, -1.0f}, true, "react_webbed_towall_low_v0800f3cd", "react_webbed_wall_low_v43ea1178");
         Tense(argv, verbose);
+        Webbed(argv, verbose);
         HitReact(argv, verbose);
         Throw(argv, verbose);
         Carry(argv, verbose);

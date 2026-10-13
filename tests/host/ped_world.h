@@ -2,6 +2,7 @@
 // the guests, a fake World of peds (their neck bone, a weapon, walls that block rays and sweeps, the plugin's one-hit handling as GtaWorld does it), a pad script
 // and what a run records.
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -58,6 +59,8 @@ struct PedWorld final : World {
         uint32_t weapon = 0;
         int hits = 0, weaponTakes = 0;
         std::vector<std::string> clips;
+        std::vector<std::string> overlays;  // the clips laid over the body's through a bone mask (the webbed ped's arm partial), by start
+        uint32_t filters[3] = {};
     };
     std::map<int, Ped> ped;
     int now = 0;  // the run's frame
@@ -73,7 +76,10 @@ struct PedWorld final : World {
         void play(const char*, const char* clip, float, float, int, float) override { p.clips.push_back(clip); }
         void playBlend(const std::string (&)[3], const std::string (&clips)[3], const float (&)[3], const float (&)[3], float, float, int) override {
             if (p.clips.empty() || p.clips.back() != clips[0]) p.clips.push_back(clips[0]);
+            if (p.filters[1] || p.filters[2]) p.overlays.push_back(clips[1] + "@" + std::to_string(p.filters[1]) + "/" + std::to_string(p.filters[2]));
+            std::fill(std::begin(p.filters), std::end(p.filters), 0u);
         }
+        void setFilters(const uint32_t (&f)[3]) override { std::copy(std::begin(f), std::end(f), p.filters); }
         void setWeights(const float (&)[3]) override {}
         void setTimes(const float (&)[3]) override {}
         void setRate(float) override {}

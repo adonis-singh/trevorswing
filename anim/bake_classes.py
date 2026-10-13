@@ -535,7 +535,7 @@ def bake_dicts(rt, dict_name, names, animset, label, group_of, inv, exported):
     for name in names:
         bl = animset(name)
         b, _ = bl.blob(name)
-        assert b[12] == 0, f"{name}: layer {b[12]}"
+        assert b[12] == 0 or name in ENEMY_PARTIALS, f"{name}: layer {b[12]}"
         clip = name.lower()
         g = Graph(bl, name, rt.src)
         variants = clip_variants(g, group_of)
@@ -588,23 +588,26 @@ def write_clips_tsv(out, rows, built, clips):
 # react config's drivers and states outside that prefix: stun, float, pop up, get up, death; and the bot's own classes
 # of the hero's web throw clips, which a bot on the web plays by its react node's MatchSourceAnim: enemy.cpp
 # carryClass, docs/re/web-yank.md "Round twelve"; StandToTense, the turn to the shooter an unaware bot's first web hit
-# starts: docs/re/enemy-react.md "Round thirty-one"). React_Webbed_Partial is layer 3 (an arm partial), not baked.
+# starts: docs/re/enemy-react.md "Round thirty-one"). React_Webbed_Partial is layer 3 (an arm partial, not additive): ENEMY_PARTIALS.
 ENEMY_DICT = "trevorswing@enemy"
 ENEMY_CLASSES = """Stunned Stunned_Stumble DazedStanding_Idle GetUp_Back_Idle PopUp_Flail FullBodyPopUpFlail Float_Idle
 Float_Prone_Idle ProneGround_Knockback Dodge_Under_Slam WebZipVictim KnockedOut_Breathe ShootoutGetUp Death
 Parry_HeavyKnockback Idle Poison_Intro Poison_Loop Poison_Outro WebSling_Spin_Yank
 WebSling_Spin_Spin StandToTense""".split()  # + the react graph's drivers
+# Layer-3 classes that replace the joints they hold (not additive): baked like a layer-0 class (the joints they do not hold at the rest pose) and
+# played on the ped through a bone mask over the body's clip (enemy.cpp: the webbed bot's arms, docs/re/enemy-react.md "Round thirty-three").
+ENEMY_PARTIALS = ("React_Webbed_Partial",)
 
 
 def bake_enemy(data, rt, stack, animset, label, group_of, exported, playable):
     inv = {v: k for bl in reversed(stack) for k, v in bl.set.names.items()}
-    names = sorted({n for bl in stack for n in bl.by_name if n.startswith("React_")}) + ENEMY_CLASSES
+    names = sorted({n for bl in stack for n in bl.by_name if n.startswith("React_") and n not in ENEMY_PARTIALS}) + ENEMY_CLASSES + list(ENEMY_PARTIALS)
     def additive(n):  # a class whose root pose is additive (FullBodyPopUpFlail's flail): no pose of its own
         g = Graph(animset(n), n, rt.src)
         picks = clip_variants(g, group_of)[0]
         return ClassGraph(animset(n), n, rt.src, picks, label, inv).eval(g.root, variables(g, {}, n) | {"time": 0.0}).additive
     def reason(n):  # why a class is left out: its layer, a clip node without a clip, or an additive root pose
-        if animset(n).by_name[n][0][12] != 0:
+        if animset(n).by_name[n][0][12] != 0 and n not in ENEMY_PARTIALS:
             return f"layer {animset(n).by_name[n][0][12]}"
         return "not playable (a clip node has no clip)" if not playable(n) else "additive" if additive(n) else ""
     why = {n: reason(n) for n in names}

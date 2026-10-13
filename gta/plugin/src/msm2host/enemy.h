@@ -74,6 +74,9 @@ public:
     // What the ped shows: the newest layer-0 instance the last advance clocked, as baked clips.
     ClipPlay shown() const;
     bool hasShown() const;  // the last advance clocked an instance with weight
+    // The layer-3 partials the last advance clocked (React_Webbed_Partial: an arm pose the effect requests at the third web hit, docs/re/enemy-react.md "Round thirty-three"), as baked
+    // clips with their graph weight (ClipPlay::weight: the instance's layer entry weight, 1 when it is not blending) and phase.
+    std::vector<ClipPlay> partials() const;
     msm2::animgraph::Graph& graph() { return g_; }
 
 private:
@@ -81,7 +84,7 @@ private:
     msm2::animgraph::Graph g_;
     double clock_ = 0.0;
     msm2::pose::Root frameRoot_{{0, 0, 0, 1}, {0, 0, 0}}, fromStart_{{0, 0, 0, 1}, {0, 0, 0}};
-    std::vector<uint32_t> advanced_;
+    std::vector<uint32_t> advanced_, advancedPartials_;  // the instance handles of layer 0 / layer 3 the last advance clocked
     std::vector<uint8_t> scratch_ = std::vector<uint8_t>(1u << 18);
     std::vector<msm2::pose::CommandEvent> nativeEvents_;
     std::vector<uint8_t> eventScratch_ = std::vector<uint8_t>(1u << 18);
