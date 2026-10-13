@@ -1229,3 +1229,64 @@ Live (GTA of 02:10, the stacked build), no fatal:
   frame by frame.
 Defects 8 and 45: decided as MSM2's own from the test set's takes and the ports; the rows say so. They go to the
 user as that, not as fixes.
+
+## Round fifteen (2026-10-13): the synced start as code with its oracle; the take's spec. Items 3 and 4 NOT done
+
+Commits on claude-yankport (on main d40a8039c): e4b7a5e08 (SyncedStart and bot_start_oracle), the join on the ported start, the ender's kill in webthrow_host with
+flyBackVelocity, 357acf330 (kill.spec), and the commit with this log and the doc. New files: port/bot/react_start.cpp, tests/bot/start_oracle.cpp,
+re/specs/enemyreact/kill.spec. Changed: msm2/bot_react.h, port/bot/CMakeLists.txt, tests/bot/CMakeLists.txt, enemy.{h,cpp}, tests/host/webthrow_host.cpp,
+docs/re/enemy-react.md. Not touched: enemy.cpp's webWall / webImpact, world.{h,cpp}, ported.cpp. Nothing ran in a game. Wall-clock: about 15 min.
+This round stops after item 2: items 3 (the generic hit reacts of a living bot) and 4 (BotStateKnockback's distance) were not started.
+
+### 1. The kill path, provable
+- 0x4ba8e0 ported whole: msm2::bot::SyncedStart(slot, hit, node, &genericOnFail, env) in port/bot/react_start.cpp, read from the disassembly (the pseudocode drops
+  arguments). docs/re/enemy-react.md "Round fifteen" has the order of what it does.
+- bot_start_oracle: 1,000,000 cases, 3,000,001 checks, 0 mismatches on the first run (the result, the generic-react byte, and the log of every callee with the
+  params block handed to the state change). Three hand mutants at 300,000, all caught: the gate dropped, which is round thirteen's wrong reading (147,895
+  mismatches); the node's own class taken without its +0xb8 (44,937); the wall reaction's two types swapped (47,358).
+- HostEnemies::unsynced is gone. The join builds the slot's words and runs SyncedStart through an env (StartEnv): the connection lookup on the react graph's
+  data, 0x69dae0 as before (msm2::bot::Unsynced, only for a ped the hit killed), the class from the params. A failed start now falls through as vf15 does: the
+  generic death for a killed ped when the start allows the generic react, else the result's attack reaction, else the unreacted path (the first version of this
+  left such a bot waiting for ever; caught before the commit).
+- Two things the port brought that the hand reading did not have: the guest class is the node's own driver when it names one (the web strike's two nodes and
+  Dodge_Under_Slam on the hunter), and a start whose class the bot's graph lacks fails instead of throwing later. All tests that went through the join before give
+  the same results.
+- Stand-ins left in the env, each said in the code: the manager's mode is 1 and its action test 0x16ed4d0 is answered yes (not read); the wall reaction 0x4aecf0
+  is not hosted; a living bot that 0x69dae0 keeps out still gets its synced reaction (item 3).
+- KnockUp 0x4b89b0 and FlyBack 0x4b30c0: neither reads the bot's Health or calls the death animation or the generic death. There is no death test to port.
+- An ender's kill offline: in webthrow_host, not enemy_host (the react graph's pick of the ender needs the real WAM move, which that rig has). X four times half
+  a second apart at a ped the fourth hit kills: react_combo_ground_1, _2, _3, react_combo_ender_ground_v2 shown, four hits, released as a ragdoll at the clip's
+  release event.
+  **Open, found by it:** the launch is (-24.51, 5.31, 45.46) m/s = 51.9 m/s, partly toward the hero. The ender's fly back node has no ModifyDirectionData, so
+  the host takes the guest clip's motion over the next 0.1 s through the bot's anchor; for a bot the manager drives, that anchor is the one set at the join and
+  the ped was by then behind the hero in this rig. Not fixed: what MSM2's FlyBack executor builds for a node without that data is not read. Under the one-hit
+  rule an ender can still come up live (the fourth of four peds).
+  flyBackVelocity (split out of flyBackLaunch) is used at the join's fly back when the node does have speed-based data.
+
+### 2. The take
+- re/specs/enemyreact/kill.spec: 15 hooks. Per hit or rarer: bot_syncstart (0x4ba8e0 with the slot, the node, the bot's Health and the out byte), bot_death
+  (0x4bc180), bot_deathanim (0x4b4fa0), seven bot state entries, hp_apply, state_enter. Per frame: sam_solve twice while a synced move runs, nav_hero once,
+  wt_upd once per target (16 .. 40; it is in the takes that recorded, and is the one to drop first).
+- The plan: `harness/fight.py dev/kill-1 --plan x@1.2*40 --save peter_motorpool --spec re/specs/enemyreact/kill.spec --video`. Single taps 1.2 s apart so every
+  hit is ComboGround1; in the open yard.
+- NOT validated: the spec was not loaded by the hook (no game here). The out byte's dump `[@rsp+0x28]` is written by analogy with cc_anchor's `[@rsp+0x40]`.
+- What it settles is listed in the doc; the hero's pause order and the anchor stay open until it exists.
+
+### Tests and numbers
+- bot_start_oracle and bot_death_oracle: 1,000,000 cases each, 0 mismatches. webthrow_host: PASS, 52 checks.
+- Host tree and mingw plugin build with 0 errors. Through tools/capped.sh ctest: 19 of 19 on the final build (webthrow_host, webstrike_host, webwhip_host,
+  webshooter_host, enemy_host, melee_manager_host, melee_weblines_host, melee_land_host, takedown_press_host, finisher_press_host, hit_pause_host,
+  hit_effects_host, kick_host, airfire_host, ground_host, run_host, dodge_host, bot_death_oracle, bot_start_oracle); swingkick_host_testset passed (141 s) on the
+  build before the ender scenario and the flyBackVelocity split, and was not rerun.
+
+### For the lead in GTA (never run)
+- Nothing should look different from round fourteen: X tapped on open ground, X held, the kick throw. Worth one look: a Y tap (web strike) kick on a ped, since
+  its guest class now comes from the node's own driver name.
+- Four peds, X on each in turn within the combo's time: the fourth is the ender. Watch how far and which way that ped flies.
+
+### NOT DONE
+1. Item 3: the generic hit reacts (0x4b5c70 / 0x4b55e0) for a living bot kept out of a synced reaction, and the prone and airborne scenarios. Not started.
+2. Item 4: BotStateKnockback's Distance and impact direction. Not started.
+3. The ender's launch (above). The FlyBack executor's params for a node without ModifyDirectionData.
+4. The take; with it the hero's pause order and the anchor on an unsynced kill.
+5. Nothing ran in a game.

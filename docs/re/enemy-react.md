@@ -136,3 +136,22 @@ reaction chain (Flung, GroundFlop, WallFlop, a fall) with zero launch velocity, 
   railing combos' wall flop) and every finisher plays as on a living enemy, and the body goes limp where the chain ends (the eleven recorded RagdollGame entries).
 - Not read: whether the hit effect call 0x3409b40 is what writes the request's HitDirection (0xaf55e0 hands it the horizontal unit vector from the hero to the
   target, which the host uses); the other executors' own death tests; BotStateRagdollGame itself (0x868d50).
+
+### Round fifteen: the start as code, the other executors, the take to record (2026-10-13)
+- 0x4ba8e0 is ported whole (port/bot/react_start.cpp, msm2::bot::SyncedStart) and checked against the exe (tests/bot/start_oracle.cpp: 1,000,000 cases, the
+  callee log, the BotStateSyncedHitReact params and both results equal). The start, in order: the damager's SyncedAnimManagerGame must hold the bot as a guest
+  (0x36a0db0), be in mode 1 (+0xbc0) and answer 0x16ed4d0 for the slot's damage hash; the two connection lookups; 0x69dae0 for a node without a follow-up; the
+  params (0x887a50): the damager's handle +0x24, the guest class +0x30 (the node's own ReactDriverName crc +0xac unless it is 0 or the node's +0xb8 is set, then
+  the manager's 0x369f1c0), which the bot's graph must have (0x3258070) or the start fails; +0x46 = 1 and no wall reaction with the packet's custom data
+  0x96f689f2 holding 1 or 3; the wall reaction also off for a move with def +0x1f2 or without AllowWallReactions; +0x40 from the node's +0xb4 (1, 2) or the move's
+  IsAirTargeter + 1; +0x4a with the node's +0xba; the state change; 0x4b1a50(behavior, 1, slot, hit, node +0xb0); the wall reaction 0x4aecf0 with
+  WallHitReactionTypeNone for a node with a follow-up, ..Light without.
+- The hunter's synced nodes (react_hunter.twam): 42 BotReactSyncedNodeDef and 3 BotReactSyncedThrowNodeDef. Without any connection on OnRelease and OnDone: five
+  BotReactSyncedNodeDef (four without a driver name, and React_Webstrike_Ground) and React_Venom_Dash_Blocked; every other one has OnRelease connected, none has
+  OnDone connected. Three name their own driver (Dodge_Under_Slam, React_Webstrike_Air, React_Webstrike_Ground) and one more has a driver crc without a readable name; all 42 have +0xb9 (the generic react on fail) set.
+- KnockUp 0x4b89b0 and FlyBack 0x4b30c0 have no death test of their own: neither reads the bot's Health, nor calls the death animation or the generic death. A dead
+  bot is knocked up or flung as a living one and goes limp where the chain ends.
+- The take that would show the unsynced death: re/specs/enemyreact/kill.spec (15 hooks, none per frame but the manager's solve during a synced move, the hero's
+  transform and the targets' update) with `fight.py --plan x@1.2*40`: single punches 1.2 s apart in the open yard, so every hit is ComboGround1. To read from it:
+  bot_syncstart's result 0 with the out byte 1 on the killing hit, bot_deathanim 0, bot_death 1, re_ragdollgame on the same frame with a velocity of 3 .. 6 m/s
+  along the hit direction, no re_syncedhitreact; hp_apply's place against sam_solve on that frame (the hero's pause order); sam_solve's anchor on the frames after.
