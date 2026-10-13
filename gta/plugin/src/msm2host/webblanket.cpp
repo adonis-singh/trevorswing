@@ -34,7 +34,7 @@ constexpr Mat4 kIdentity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}
 // The GTA peds as MSM2's enemy (hero_audio.h): the unarmed Kraven hunter, whose status effects config names the web shell.
 constexpr const char* kEnemyActor = "characters/enemy/enm_kraven_unarmed/actors/enm_kraven_melee.actor";
 // OURS (shell()): the shell a little wider than the body, how many peds wear one, its pieces per triangle side (8,934 triangles of 1 to 2 cm, drawn whole).
-constexpr float kShellLoose = 1.08f;
+constexpr float kShellLoose = 1.0f;
 // OURS (wear()): the torso's front-to-back axis scaled further, so that its front pieces lie outside a GTA ped's chest (GTA's chest bone is behind the surface by more than
 // the model's does: w12a's frames had the arms webbed and the torso's pieces inside the shirt).
 constexpr float kShellDepth = 1.45f;
