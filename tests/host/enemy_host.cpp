@@ -2,8 +2,9 @@
 // change is checked in seconds instead of a plugin reload.
 //   enemy_host <anim graph dir> <MSM2 install> <react_hunter.twam> [-v]
 // Scenarios (each prints its bot row when it changes; -v every frame):
-//   wall   webWall on a ped 1 m off a wall, facing off it and facing it: the Low classes' variants of that facing, the
-//          intro before the held class, the ped the bot's, on the wall, turned as MSM2 does, one final blow.
+//   wall   webWall (BotStateWallStuck's port, wallstuck.h) on a ped before a wall, facing off it and facing it: the Low classes' variants of that facing, the
+//          frames of dev/webshot-5 (the web patch, the body at its place, the held class), the ped the bot's, on the wall, turned as MSM2 does, one final blow;
+//          a kind 6 stick's classes and pivot.
 //   throw  syncBegin .. syncEnd(thrown) with React_KickThrow: the ragdoll takes the ped at the release, launched with
 //          the speed and pitch of the react graph's fly back of the throw, away from the hero.
 //   carry  the web throw of an unarmed ped (carryBegin .. carryThrow): the ped the bot's, its pelvis where the hero's web holds it, the react graph's
@@ -130,30 +131,77 @@ int Shown(const FakeWorld::Ped& p, const char* prefix, int end) {
     return 0;
 }
 
-// facing: the ped's forward z (-1 toward the hero, off the wall; +1 at the wall).
+// BotStateWallStuck's request as BehaviorBotReactGraph 0x4bd5f0 builds it for a wall of the static world (msm2/wall_hit.h; the takes' words: the damage hash
+// StatusWebbedImpact, the second joint 0, the probe length 1.5, the attach mode 1, flags 1).
+std::vector<uint8_t> WallRequest(const Vec3& point, const Vec3& normal, uint32_t kind) {
+    std::vector<uint8_t> r(0x7c, 0);
+    const auto put = [&](size_t off, const void* v, size_t n) { std::memcpy(r.data() + off, v, n); };
+    const Vec3 up{0.0f, 1.0f, 0.0f};
+    const uint32_t hash = 0xda8cf860, damager = 1, mode = 1;
+    const int16_t joint = -1;
+    const float probe = 1.5f;
+    r[4] = 0x7c;
+    put(0x30, &damager, 4), put(0x34, &hash, 4), put(0x38, &point, 12), put(0x44, &normal, 12), put(0x50, &up, 12), put(0x5c, &joint, 2), put(0x64, &kind, 4);
+    put(0x6c, &probe, 4), put(0x70, &hash, 4), put(0x74, &mode, 4);
+    r[0x78] = 1;
+    return r;
+}
+
+// facing: the ped's forward z (-1 toward the hero, off the wall; +1 at the wall). The ped stands 0.886 m from its place at the wall, as dev/webshot-5's hunter.
 void Wall(char** argv, bool verbose, float facing, const char* intro, const char* held) {
     std::printf("wall, the ped facing %s\n", facing < 0.0f ? "the hero" : "the wall");
     Run r(argv, verbose);
     const int ped = 7;
-    Mat4 m = At(0.0f, 0.0f);
+    constexpr float kPlace = 1.0f - 0.165f, kGap = 0.886f;
+    Mat4 m = At(0.0f, kPlace - kGap);
     m.r[0].x = facing;
     m.r[2].z = facing;
     r.w.ped[ped].m = m;
     r.frame();
-    // a wall 1 m behind the ped (the hero stands at -z), its normal toward the hero
-    r.e.webWall(ped, {0.0f, 1.0f, 1.0f}, {0.0f, 0.0f, -1.0f});
-    for (int i = 0; i < 120; ++i) r.frame();
+    // a low obstacle's wall point 1 m up (kind 5), its normal toward the hero (who stands at -z)
+    r.e.webWall(ped, WallRequest({0.0f, 1.0f, 1.0f}, {0.0f, 0.0f, -1.0f}, 5).data());
+    const int enter = r.w.frame + 1;  // the request is made in the traversal's step of the frame the bot host runs next
+    int patch = -1, arrived = -1;
+    for (int i = 0; i < 120; ++i) {
+        r.frame();
+        if (!r.e.takeWebPatches().empty() && patch < 0) patch = r.w.frame - enter;
+        if (arrived < 0 && std::fabs(r.w.ped[ped].m.r[3].z - kPlace) < 0.01f) arrived = r.w.frame - enter;
+    }
     const FakeWorld::Ped& p = r.w.ped[ped];
     for (const Play& c : p.plays) std::printf("  play %4d %s\n", c.frame, c.clip.c_str());
+    std::printf("  frames after the enter: the web patch %d, the body at its place %d, the held class %d\n", patch, arrived, p.plays.size() > 1 ? p.plays[1].frame - enter : -1);
     Check(p.taken && !p.released, "the ped stays the bot's");
-    Check(p.hits == 1, "one final blow");
+    Check(p.hits == 1, "one final blow: the state's kill event");
     // dev/webshot-5's variants of the Low classes by the direction tag (front 0800f3cd / 43ea1178, North d15c6e91 /
     // 39cb863e): 0.23 s and 0.27 s intros
     Check(p.plays.size() == 2 && p.plays[0].clip == intro && p.plays[1].clip == held, "the Low classes' variants of the facing");
-    Check(Shown(p, "react_webbed_towall_low", r.w.frame) >= 13, "the intro plays its clip before the held class");
+    // dev/webshot-5 (56 fps): the enter 4119, the patch during 4120, the body at its place after the update of 4123, the held class (phase 1) from 4130's update when
+    // the intro is within 0.05 s of its end. At 60 fps: the same first two, and the held class 11 .. 14 frames in (the intros are 0.23 and 0.27 s long).
+    Check(patch == 1, "the web patch the frame after the enter (the take: 4119 -> 4120)");
+    Check(arrived == 4, "the body at its place four frames after the enter (the take: 4123)");
+    const int heldAt = p.plays.size() > 1 ? p.plays[1].frame - enter : -1;
+    Check(heldAt >= 11 && heldAt <= 14, "the held class when the intro is within 0.05 s of its end (the take: the 11th update)");
     Check(Shown(p, "react_webbed_wall_low", r.w.frame) > 60, "the held class stays");
-    Check(std::fabs(p.m.r[3].z - (1.0f - 0.165f)) < 1e-3f && std::fabs(p.m.r[3].x) < 1e-3f, "the body 0.165 m off the wall point");
+    Check(std::fabs(p.m.r[3].z - kPlace) < 1e-3f && std::fabs(p.m.r[3].x) < 1e-3f && std::fabs(p.m.r[3].y) < 1e-3f, "the body 0.165 m off the wall point, its pivot 1.0 over its root");
     Check(std::fabs(p.m.r[2].z - facing) < 1e-3f, facing < 0.0f ? "its back to the wall" : "its face to the wall");
+}
+
+// A tall wall's stick (kind 6): the tall classes, the pivot 1.25 over the root.
+void WallHigh(char** argv, bool verbose) {
+    std::printf("wall, kind 6\n");
+    Run r(argv, verbose);
+    const int ped = 8;
+    Mat4 m = At(0.0f, 0.0f);
+    m.r[0].x = m.r[2].z = -1.0f;
+    r.w.ped[ped].m = m;
+    r.frame();
+    r.e.webWall(ped, WallRequest({0.0f, 1.55f, 1.0f}, {0.0f, 0.0f, -1.0f}, 6).data());
+    for (int i = 0; i < 60; ++i) r.frame();
+    const FakeWorld::Ped& p = r.w.ped[ped];
+    for (const Play& c : p.plays) std::printf("  play %4d %s\n", c.frame, c.clip.c_str());
+    Check(p.plays.size() == 2 && p.plays[0].clip.rfind("react_webbed_towall_v", 0) == 0 && p.plays[1].clip.rfind("react_webbed_wall_v", 0) == 0, "the tall classes: the intro, then the held one");
+    Check(std::fabs(p.m.r[3].y - 0.30f) < 1e-3f && std::fabs(p.m.r[3].z - (1.0f - 0.165f)) < 1e-3f, "the pivot 1.25 over the root: the root 0.30 over the ground");
+    Check(p.hits == 1, "one final blow");
 }
 
 void Throw(char** argv, bool verbose) {
@@ -269,6 +317,7 @@ int main(int argc, char** argv) {
     try {
         Wall(argv, verbose, -1.0f, "react_webbed_towall_low_v0800f3cd", "react_webbed_wall_low_v43ea1178");
         Wall(argv, verbose, 1.0f, "react_webbed_towall_low_vd15c6e91", "react_webbed_wall_low_v39cb863e");
+        WallHigh(argv, verbose);
         Throw(argv, verbose);
         Carry(argv, verbose);
     } catch (const std::exception& e) {

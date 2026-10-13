@@ -13,6 +13,7 @@
 
 #include "msm2/hit_pause.h"
 #include "msm2/wam_graph.h"
+#include "wallstuck.h"
 #include "wam.h"
 
 namespace msm2host {
@@ -157,10 +158,9 @@ struct HostEnemies::Bot {
     size_t clipIdx = 0;
     float clipT = 0.0f;
     bool endRagdoll = false;
-    bool pinned = false;  // stuck to a wall: the clips play in place and the reaction does not end
+    bool pinned = false;  // stuck to a wall: the wall state has the body and its clips, and the reaction does not end
     bool flung = false;   // a fly back that continues the synced clip: the clip's root motion is the flight (startReaction)
-    Vec3 pinTo{};         // where the wall state puts the body, and whether its warp is still on the way there
-    bool pinning = false;
+    std::unique_ptr<HostWallStuck> wall;  // BotStateWallStuck (wallstuck.h), from webWall
     std::unique_ptr<GraphActor> actor;  // Managed / driven: the bot as the manager's participant
     // The melee move's preview (syncPreview): a private graph playing the guest class and its actor, until the bot's synced reaction joins the move.
     std::unique_ptr<BotGraph> preview;
@@ -580,17 +580,11 @@ void HostEnemies::moveStart(int ped, const msm2::melee::DamagePacket& packet, co
     }
 }
 
-// STAND-IN for BotStateWallStuck (ported in port/botstate/wall_stuck.cpp, not hosted yet: its Env is the bot's
-// components, the graph's warp and the collision queries) and for the request's builder (0x4bd5f0, not ported).
-// MSM2's, by the port and dev/webshot-4 / 5 (docs/re/web-shooter.md "Round seven"): kind 5, the clips
-// React_Webbed_ToWall_Low then React_Webbed_Wall_Low held, their variant by the graph's direction tag 0x4548da6 (the
-// takes' hunter, hit from the front: 0xa97bead5; kDirectionNorth 0x3444af63 is the variant facing the wall, and
-// Directions 0x8960f0 then turns the body's forward to the wall), the body 0.165 m off the wall point, the state
-// never ending, and the kill its OnEnter queues (World::hitPed's final blow: the ped stays the bot's until it
-// leaves the world). The tall classes (React_Webbed_ToWall / Wall) resolve to an empty clip under either tag: their
-// variants are the Up / Down tags of kinds 7 / 8. The host's own: the kind (always 5), the tag from the ped's facing
-// (MSM2's hit react sets it), the body's height (the ped's feet), the clips played in place without the warp.
-void HostEnemies::webWall(int ped, const Vec3& point, const Vec3& normal, uint32_t kind) {
+// The wall stick: MSM2's BotStateWallStuck (wallstuck.h: the ported state over this bot's graph, body and World) entered with the request BehaviorBotReactGraph's
+// builder made (0x4bd5f0, hosted in webshooter.cpp). The state's kill event (its OnEnter's: Type 22, kKill, IsWebBlanket) is World::hitPed's final blow: the ped stays
+// the bot's until it leaves the world. The host's own here: the graph's direction tag 0x4548da6 from the ped's facing (MSM2's hit react sets it; the takes' hunter,
+// hit from the front: 0xa97bead5; kDirectionNorth 0x3444af63 is the variant facing the wall, and the state's Directions 0x8960f0 then turns the body's forward to it).
+void HostEnemies::webWall(int ped, const uint8_t* request) {
     if (!world_) throw std::logic_error("enemy: a wall stick before the first enemy frame");
     auto& b = bots_[ped];
     if (!b) b = std::make_unique<Bot>(ped, anim_);
@@ -602,31 +596,18 @@ void HostEnemies::webWall(int ped, const Vec3& point, const Vec3& normal, uint32
     }
     b->pending = b->joined = false;
     b->move = nullptr;
-    const float l = std::sqrt(normal.x * normal.x + normal.z * normal.z);
-    const Vec3 out = l > 1e-3f ? Vec3{normal.x / l, 0.0f, normal.z / l} : Vec3{0.0f, 0.0f, 1.0f};
-    // The body's pivot is its root plus s along its up (s 1.0 for kind 5, 1.25 for the others: BotStateWallStuck's pivot scale) and goes 0.165 off the wall point.
-    const bool low = kind == 5;
-    const float y = point.y - (low ? 1.0f : 1.25f);
-    const bool toWall = b->world.r[2].x * out.x + b->world.r[2].z * out.z < 0.0f;
+    Vec3 normal;
+    std::memcpy(&normal, request + 0x44, sizeof normal);
+    const bool toWall = b->world.r[2].x * normal.x + b->world.r[2].z * normal.z < 0.0f;
     b->graph.graph().SetTag(0x4548da6, toWall ? 0x3444af63 : 0xa97bead5);
-    const Vec3 fwd = toWall ? Vec3{-out.x, 0.0f, -out.z} : out;
-    b->world.r[0] = {fwd.z, 0.0f, -fwd.x, 0.0f};  // right = up x forward
-    b->world.r[1] = {0.0f, 1.0f, 0.0f, 0.0f};
-    b->world.r[2] = {fwd.x, 0.0f, fwd.z, 0.0f};
-    // The placement's warp (BotStateWallStuck phase 0): the body travels to its place at the state's warp speed (17 m/s; the takes' hunter covers its 0.89 m in four
-    // frames: dev/webshot-5 4120 .. 4123, dev/webwall-1 4029 .. 4032). STAND-IN for the graph's warp query 0x28c7f70: a straight move at that speed (frame()).
-    b->pinTo = {point.x + out.x * 0.165f, y, point.z + out.z * 0.165f};
-    b->pinning = true;
-    const ag::Data& d = *anim_.data;
-    b->clips = {{ClassHash(d, low ? "React_Webbed_ToWall_Low" : "React_Webbed_ToWall"), -1.0f}, {ClassHash(d, low ? "React_Webbed_Wall_Low" : "React_Webbed_Wall"), 1e30f}};
-    b->clipIdx = 0;
-    b->clipT = 0.0f;
+    b->clips.clear();
     b->endRagdoll = false;
     b->pinned = true;
-    b->vel = {};
-    b->graph.request(b->clips[0].cls, -1.0f);
     b->phase = Bot::Phase::HitReact;
-    world_->hitPed({ped, 100.0f, 0, 0.0f});
+    b->wall = std::make_unique<HostWallStuck>(b->graph, *world_, ped, b->world);
+    b->wall->enter(request, b->vel);
+    b->vel = {};
+    if (b->wall->takeKill()) world_->hitPed({ped, 100.0f, 0, 0.0f});
 }
 
 // A ped webbed away from a wall: the web status sends the bot a StatusWebbedImpact event (react type 5, hash 0xda8cf860: dev/webshot-4 / 5, the hunter at the wall, where
@@ -1169,7 +1150,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             }
             case Bot::Phase::HitReact: {
                 // The reaction's driver clips with their root motion in the bot's basis.
-                if (!b.pinned) {
+                if (!b.pinned || !b.wall) {
                     const msm2::pose::Root r = b.graph.frameRoot();
                     Vec3 p = Pos(b.world);
                     p = p + Vec3{b.world.r[0].x, b.world.r[0].y, b.world.r[0].z} * r.t.x +
@@ -1194,12 +1175,11 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                         break;
                     }
                     SetPos(b.world, p);
-                } else if (b.pinning) {
-                    constexpr float kWarpSpeed = 17.0f;  // BotStateWallStuck's warp speed floor (+0x1d4)
-                    const Vec3 p = Pos(b.world), to = b.pinTo - p;
-                    const float l = std::sqrt(to.x * to.x + to.y * to.y + to.z * to.z), step = kWarpSpeed * bdt;
-                    b.pinning = l > step;
-                    SetPos(b.world, b.pinning ? p + to * (step / l) : b.pinTo);
+                } else {
+                    // The wall state has the body and requests its own clips; nothing in it ends the reaction.
+                    b.wall->frame(bdt);
+                    if (b.wall->takePatch()) webPatches_.push_back(b.ped);
+                    break;
                 }
                 b.clipT += bdt;
                 const float hold = b.clips[b.clipIdx].hold;

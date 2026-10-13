@@ -197,13 +197,10 @@ struct MeleeGuests {
     // The hero's move started with this target ped and its packet (0x10b87a0's 0x69bdc0); move: the packet's move
     // (its kCdMove handle's 0xfbe2c0 image, the react graph's selectors read it).
     virtual void moveStart(int ped, const msm2::melee::DamagePacket& packet, const uint8_t* move) = 0;
-    // A webbed ped is stuck to the wall behind it (BotStateWallStuck): the wall's point and normal, MSM2 space.
-    virtual void webWall(int ped, const Vec3& point, const Vec3& normal) = 0;
-    // The same with the stick's kind (5 the low wall stick, 6 the high one: msm2/wall_trajectory.h).
-    virtual void webWall(int ped, const Vec3& point, const Vec3& normal, uint32_t kind) {
-        (void)kind;
-        webWall(ped, point, normal);
-    }
+    // A webbed ped is stuck to the wall behind it: BotStateWallStuck's request as BehaviorBotReactGraph 0x4bd5f0 builds it (0x7c bytes, msm2/wall_hit.h), MSM2 space.
+    virtual void webWall(int ped, const uint8_t* request) = 0;
+    // The peds whose wall state created its web patch since the last call (BotStateWallStuck's late update, 0x16cd010): the blanket's start.
+    virtual std::vector<int> takeWebPatches() { return {}; }
     // A ped is webbed (the tracker's effect starts) with no wall behind it: the bot's reaction to the StatusWebbedImpact event. False: the react graph has none and the
     // ped stays the World's.
     virtual bool webImpact(int ped, const Vec3& dir) {

@@ -81,6 +81,7 @@ Vec3 point(const Mat4& m, Vec3 p) {
 }
 
 constexpr uint32_t kHeroSource = 1;      // the hero's HeroCharacter +0x1c: the source id of his hits
+constexpr uint32_t kStatusWebbedImpact = 0xda8cf860;  // the damage hash of the web status's impact event (the reaction the wall check belongs to)
 constexpr uint32_t kFirstEffect = 0x1000;  // the web effects' handles count from here
 constexpr float kNeverWebbed = -100.0f;    // the tracker's +0x428 before its first effect (dev/webshot-3)
 // The wall check of the web impact's reaction, as BehaviorBotReactGraph 0x4aecf0 sets it up for a light wall type (read; not ported):
@@ -154,6 +155,7 @@ struct Shot {
 
 struct HostWebShooter::Impl {
     std::vector<HostWebShooter::WallStick> wallSticks;  // HostWebShooter::takeWallSticks
+    std::map<int, HostWebShooter::WallStick> pendingSticks;  // requested; the blanket's record follows when the wall state creates its web patch
     std::vector<int> webbedOpen;                        // HostWebShooter::takeWebbedOpen
     std::vector<int> webHits;                           // HostWebShooter::takeWebHits
     wp::WebShooterConfig cfg;
@@ -708,6 +710,7 @@ struct HostWebShooter::Impl {
                 StatusEnv& s;
                 WebTarget& w;
                 alignas(8) uint8_t finder[8]{}, wam[0x110]{}, cfg[0xc0]{}, comp[0x748]{}, mover[0x720]{}, capsule[0x78]{}, object[0x80]{};
+                const uint8_t* behavior = nullptr;  // the behavior image of this check (the wall stick's request reads its damager and damage hash)
                 struct Probe {
                     bool hit;
                     float fraction;
@@ -723,8 +726,10 @@ struct HostWebShooter::Impl {
                     std::memcpy(cfg + 0xb8, &c.lightWallDistance, 4);
                     wam[0x108] = 1;  // the WAMTarget's webbed bit: this is the bot's webbing
                     std::memcpy(capsule + 0x70, &kBodyRadius, 4);
-                    const Vec3 fwd = row(w.object, 2);
+                    const Vec3 up = row(w.object, 1), fwd = row(w.object, 2);
+                    std::memcpy(object + 0x10, &up, 12);
                     std::memcpy(object + 0x20, &fwd, 12);
+                    std::memcpy(object + 0x74, &one, 4);
                     std::memcpy(object + 0x78, &one, 4);
                     const uint32_t handle = 1;
                     std::memcpy(comp + 0x1c, &handle, 4);
@@ -747,14 +752,51 @@ struct HostWebShooter::Impl {
                 const uint8_t* ComponentData(uint64_t) override { return cfg; }
                 bool WallStick(const uint8_t* feature) override {
                     uint32_t kind;
-                    Vec3 point, normal;
                     std::memcpy(&kind, feature + 0x34, 4);
-                    std::memcpy(&point, feature, 12);
-                    std::memcpy(&normal, feature + 0xc, 12);
-                    if (kind != 5 && kind != 6) return false;  // kind 7 (a surface overhead) has no hosted wall state
-                    s.o.f->guests->webWall(w.ped, point, normal, kind);
-                    s.o.wallSticks.push_back({w.ped, normal, point});
-                    return true;
+                    if (kind != 5 && kind != 6) return false;  // kind 7 (a surface overhead) is not hosted
+                    // BotStateWallStuck's request by MSM2's builder 0x4bd5f0 (msm2/wall_hit.h), queued to the bot host. The host's answers, each a STAND-IN: the bot
+                    // is upright at the ped's matrix and unscaled; it has its web tracker (this target's, with its effect) and no webbed status component (the
+                    // takes' request has the second joint 0, not 2); the wall is the static world (no entity, joint or moving surface); the reaction has no
+                    // parameter 0x73874e82 and the behavior's +0x6c / +0x68 components are not there (the takes' attach mode 1 is the tracker's byte +0x43a, 0
+                    // here too); the tracker's notice to its effect 0x16c6f70 and 0x9fa520 / 0x4b1ad0 are not read and do nothing.
+                    struct Builder final : tb::WallStickEnv {
+                        Env& e;
+                        alignas(8) uint8_t actor[0x90]{}, cls[0x10]{};
+                        bool queued = false;
+                        explicit Builder(Env& env) : e(env) {
+                            const uint8_t* object = e.object;
+                            std::memcpy(actor, &object, 8);
+                        }
+                        const uint8_t* BotActor() override { return actor; }
+                        const uint8_t* FindComponent(const uint8_t*, uint32_t classRva) override { return classRva == sh::kClsWebbedTracker ? e.w.t.b : nullptr; }
+                        void TrackerEffectStuck(const uint8_t*) override {}
+                        void InitBase(uint8_t* request) override { std::memset(request, 0, 0x7c); }
+                        void HandleInit(uint8_t*) override {}
+                        const uint8_t* StateClass() override { return cls; }
+                        const uint8_t* EntityActor(const uint8_t*) override { return nullptr; }
+                        void HandleFromEntity(uint8_t* handle, const uint8_t*) override { std::memset(handle, 0, 8); }
+                        bool HandleSet(const uint8_t*) override { return false; }
+                        const uint8_t* MovingSurface(const uint8_t*) override { return nullptr; }
+                        msm2::Vec3 CarryDir(const uint8_t*, const msm2::Vec3&, const msm2::Vec3& dir) override { return dir; }
+                        msm2::Vec3 CarryPoint(const uint8_t*, const msm2::Vec3& point) override { return point; }
+                        bool Parameter(uint8_t*, const uint8_t*) override { return false; }
+                        const uint8_t* ComponentFromHandle(const uint8_t*) override { return nullptr; }
+                        bool Component6cTest(const uint8_t*) override { return false; }
+                        void MarkActor(const uint8_t*, uint32_t, uint32_t) override {}
+                        bool SerialUpdate() override { return true; }
+                        bool DeferOpen() override { return false; }
+                        void DeferState(const uint8_t*, uint32_t) override {}
+                        void RequestState(const uint8_t*, const uint8_t* request) override {
+                            Vec3 point, normal;
+                            std::memcpy(&point, request + 0x38, 12);
+                            std::memcpy(&normal, request + 0x44, 12);
+                            e.s.o.f->guests->webWall(e.w.ped, request);
+                            e.s.o.pendingSticks[e.w.ped] = {e.w.ped, normal, point};
+                            queued = true;
+                        }
+                        void ReactionStarted(uint32_t, uint32_t, uint32_t) override {}
+                    } builder(*this);
+                    return tb::WallStickRequest(behavior, feature, builder) && builder.queued;
                 }
                 bool WallKind4(const uint8_t*) override { return false; }
                 bool WallHeavy(const uint8_t*) override { return false; }
@@ -833,11 +875,16 @@ struct HostWebShooter::Impl {
             // The reaction's wall type is set up and its check seeded by the ported 0x4aecf0 / 0x4aefe0 (the type: a light one that allows the stick, without a
             // check distance, delay or duration of its own, as the takes' words say the class's default is); the bot's WallHitTrajectoryCheck is then issued, its
             // sweeps answered at once by World::sweep (MSM2 reads them a frame later), and asked by the wall check. `window`: only the setup's window is wanted.
-            alignas(8) uint8_t behavior[0x4a0] = {}, type[0x38] = {};
-            const uint32_t finderHandle = 1, wamHandle = 2, special = 5;
+            alignas(8) uint8_t behavior[0x4a0] = {}, type[0x38] = {}, owner[0x80] = {};
+            const uint32_t finderHandle = 1, wamHandle = 2, special = 5, damager = kHeroSource, damageHash = kStatusWebbedImpact;
             const float noDistance = -1.0f;
+            const uint8_t* ownerPtr = owner;
+            std::memcpy(behavior + 8, &ownerPtr, 8);
             std::memcpy(behavior + 0x70, &wamHandle, 4);
+            std::memcpy(behavior + 0x254, &damageHash, 4);  // the reaction's damage hash and the damager, as the takes' request has them (0xda8cf860, Peter)
+            std::memcpy(behavior + 0x320, &damager, 4);
             std::memcpy(behavior + 0x328, &special, 4);
+            env.behavior = behavior;
             behavior[0x34] = 8;
             type[0x28] = 1;
             std::memcpy(type + 0x2c, &noDistance, 4);
@@ -921,6 +968,13 @@ struct HostWebShooter::Impl {
     // The frame's web status: the objects' transforms, last frame's events to the trackers (StatusEffectTrackerBase
     // vf10), then the trackers' batch 0x16ae690.
     void statusFrame() {
+        // The blanket's record of a wall stick is due when the wall state creates its web patch (BotStateWallStuck's late update: the frame after its enter in the takes).
+        if (f->guests)
+            for (int ped : f->guests->takeWebPatches())
+                if (const auto it = pendingSticks.find(ped); it != pendingSticks.end()) {
+                    wallSticks.push_back(it->second);
+                    pendingSticks.erase(it);
+                }
         heroObject = f->hero;
         actorRecord(heroActor, &heroObject, kHeroSource);
         const uint8_t* actor = heroActor;

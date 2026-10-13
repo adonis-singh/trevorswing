@@ -85,8 +85,8 @@ public:
     HostEnemies(const std::string& animGraphDir, const std::string& msm2Dir, const std::string& reactGraph);
     ~HostEnemies() override;
     void moveStart(int ped, const msm2::melee::DamagePacket& packet, const uint8_t* move) override;
-    void webWall(int ped, const Vec3& point, const Vec3& normal) override { webWall(ped, point, normal, 5); }
-    void webWall(int ped, const Vec3& point, const Vec3& normal, uint32_t kind) override;
+    void webWall(int ped, const uint8_t* request) override;
+    std::vector<int> takeWebPatches() override { return std::exchange(webPatches_, {}); }
     bool webImpact(int ped, const Vec3& dir) override;
     SyncedActor* syncBegin(int ped, uint32_t guestClass, uint32_t direction) override;
     void syncPlace(int ped, const Mat4& world) override;
@@ -148,6 +148,7 @@ private:
     msm2::wam::Graph reactData_;
     msm2::bot::ReactGraph react_;
     double now_ = 0.0;
+    std::vector<int> webPatches_;  // takeWebPatches
     std::mt19937 rng_{0x7e5u};  // the reactions' variances (MSM2 draws them from its global Xorshift128)  // the frame's game clock (the react graph's 0xc10e6e0)
     std::map<int, std::unique_ptr<Bot>> bots_;
     std::map<int, std::unique_ptr<Preview>> previews_;  // by ped: the previews of bots that left before their move ended
