@@ -347,3 +347,19 @@ else) and `--launch-wait S` (0.2). The move needs a living ped in the air while 
 `melee_air` with the ped as target and the ped hit in it, no fatal and no hand-back. If the hero states show `swing_kick` instead, the ped was less than
 1 m up at the press (the launcher's reaction did not lift it or it had come down): raise `--launch-wait` or lower `--jump`. With the one-hit rule (no
 `--survive`) the launcher kills the ped and X in the jump is the air melee without a target, as before.
+
+## Lead review of round two (claude, 2026-10-13)
+
+Cherry-picked on main 88bb800a6 in data/worktrees/claude-phase1; whole tree built.
+- [run] air_melee_ped_host (47 checks), state_melee_air_oracle, state_melee_air_enter_oracle, lockon_host, melee_manager_host, enemy_host,
+  swingkick_host, kick_host, airmelee_host, dodge_host, launch_host, webshooter_host, hit_audio_host and two more: 15 of 15 pass.
+- Lead mutant: vf56's stop at the target 0.26 m for 0.25 m: state_melee_air_oracle fails (the enter oracle and the host test do not
+  see it). Restored.
+- Live (GTA, plaza): c2-launch-20261013-060813 `--peds 1 --survive --launch 0.9 --jump 0.3 --presses 2 --gap 0.75 --tail 4` (the new
+  `--launch` works as written): idle, melee_synced 72 (the launcher: the ped goes up out of the frame), jump 26, **melee_air 53** with the
+  ped in the air in front of him, swing_kick 84 onto the ped on the ground, idle. No fatal line, no hand-back. In an 8-a-second strip the
+  hero and the ped meet in the air and part again; the ped sits on the ground at the end (`--survive`).
+- What this is and is not: the X press in a jump at a ped in the air no longer throws. It is NOT MSM2's follow-up after a launcher:
+  the takes (hitaudio-3) show the hero staying on the ground after X taps, and the real way up is HeroStateJumpToAirTarget (A while the
+  launched target has WAMTarget bit 3), not ported. No take has HeroStateMeleeAir with a target, so nothing here is compared with MSM2.
+- Next (fresh worker): HeroStateMeleeIntoCollision (B), then HeroStateJumpToAirTarget with a take (launcher held, A, then X).
