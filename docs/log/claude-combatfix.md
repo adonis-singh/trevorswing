@@ -519,12 +519,21 @@ there while the ped's MSM2 reaction is the launcher's knock-up; where it is clea
 slot is the ported node 0xfd89b0's reading of its WAMTarget flags: Air = bit 11 (0x800) without 0x3000; the launched bit 3 is not read there (it only gates TM
 +0x138). The host's PedTargetFlags gives 0x800 for a ped in the air and drops 0x1000 above 1 m (the 1 m is ours). [take] MSM2 sets the same on a launched
 bot: dev/jumptoair-1's bot has +0x108 = 0x243000 when bit 3 is set (5879, on the ground), 0x240800 at 5944 .. 6002 (up), 0x243000 at 6081. **Not seen in a
-take**: an X press on the ground during those frames (X was held and A took the jump). A take for it: `launch@0.6*3` on plain hunters.
+take**: an X press on the ground during those frames (X was held and A took the jump). The lead's dev/groundtoair-1 (twelve `launch@0.6*3`) does not show
+it either: its one HeroStateMeleeAir (4691, hit 4706) comes after the hero's own HeroStateAirHitReact at 4671, his height 1.21 -> 3.24 m by 4691: he was in
+the air himself. The host's behaviour stays as the graph authors it.
 
 ### Not done
 - A: the state on the base (the split above), its hosting, the bots' side; ClearSpaceAroundTarget; a replay of the finder's issue and of the state's virtuals (a take with entries).
 - B: everything but the takes, the spec and the facts above. HeroStateJumpOffTarget: not looked at.
 - Not run in a game (nothing of this round changes the plugin's behaviour: the finder is off).
+
+### Hand-over
+Branch claude-combatfix, worktree clean, scratch cleared (the take reader the lead used is `harness/take_calls.py`). Next, in this order: (1) the base of
+melee_synced.cpp split out and checked by melee_synced_oracle on vtable 0x5449758 with port/state/melee_into_collision.cpp's functions in the class's
+slots; (2) the pinned anchor in the host's MeleeManager and the state on HostMeleeSynced's engine; a take with entries for the state's replay
+(`melee_into_collision.spec`: fights hard against walls); (3) `setCollisionFinder(true)` in the plugin and the live check; (4) B from dev/jumptoair-1 / -3:
+the port of the two small classes (0x1241840 .. 0x1242c70), bit 3 from the peds' knock-up reaction through `WorldPed::botFlags`, TM +0x138 hosted.
 
 ### Shared files touched in round three
 gta/plugin/src/msm2host/wam.cpp, wam.h (the finder: `FinderEngine`, `finderRead`, `finderIssue`, `finderLocation`, `setFinderWorld`; `update()` two calls;
