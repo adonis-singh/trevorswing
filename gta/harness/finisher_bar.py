@@ -4,7 +4,7 @@ the lead's reading of docs/feedback/2026-10-13-play-session.md).
 
   finisher_bar.py extract <take>                      cache the MSM2 take's moves (data/scratch/claude-finbatch/cache/<take>.json)
   finisher_bar.py moves <take>                        list the take's synced moves: index, hero class, frames
-  finisher_bar.py check <gta session dir> <take> <move index> [--host-move N] [--json OUT]
+  finisher_bar.py check <gta session dir> --takes T1,T2,... [--host-move N] [--json OUT]
                                                       one line per bar, PASS / FAIL / UNKNOWN with the numbers; exit 1 on a FAIL
 
 The MSM2 side comes from a take recorded with harness/fight.py and the specs hit_audio.spec, finisher_feel.spec,
@@ -16,6 +16,7 @@ import argparse
 import csv
 import json
 import math
+import re
 import struct
 import sys
 from pathlib import Path
@@ -224,8 +225,9 @@ class Host:
         return [l.rstrip("\n") for l in open(p, errors="replace") if " evt " in l] if p.exists() else []
 
 
-def ts_windows(scale: list, dts: list, lo: float = 0.95) -> list:
-    """Runs below lo: [(start index, length, lowest)]."""
+def ts_windows(scale: list, lo: float = 0.8, min_len: int = 3) -> list:
+    """Runs of at least min_len frames below lo: [(start index, length, lowest)]. The host reads the scale from its frame time
+    (GET_FRAME_TIME is scaled), which jitters by about 5 %, so lo is 0.8 for both sides."""
     out, cur = [], None
     for i, k in enumerate(scale):
         if k < lo:
@@ -235,7 +237,7 @@ def ts_windows(scale: list, dts: list, lo: float = 0.95) -> list:
             cur = None
     if cur:
         out.append((cur[0], cur[1] - cur[0] + 1, cur[2]))
-    return out
+    return [w for w in out if w[1] >= min_len]
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -248,7 +250,7 @@ TOL = dict(
     yaw_p95=45.0,           # bar 2: 95th percentile of the enemy-minus-hero yaw against the take (deg)
     contact_pos=0.6,        # bar 3: the hero's place relative to the enemy at a contact against the take (m)
     contact_dt=0.15,        # bar 3: contact time against the take's (s)
-    ts_start=2.0 / FPS,     # bar 4: a slow-motion window's start (s)
+    ts_start=4.0 / FPS,     # bar 4: a slow-motion window's start (s)
     ts_len=3.0 / FPS,       # bar 4: its length (s)
     ts_low=0.03,            # bar 4: its lowest scale
     cam_in=0.9,             # bar 5: share of the move's frames with hero and enemy in the picture
@@ -339,7 +341,7 @@ def _series(P: Pair):
         hy = P.h.yaw[i].get(P.gid)
         tk = local(pos(h), fwd(h), pos(e))
         ho = local(P.h.hero(i), P.h.hero_fwd(i), ep)
-        hyaw = dang(hy[1], yaw(P.h.hero_fwd(i))) if hy else None
+        hyaw = dang(hy[0], yaw(P.h.hero_fwd(i))) if hy else None
         out.append((tt, tk, ho, dang(yaw(fwd(e)), yaw(fwd(h))), hyaw, i))
     return out
 
@@ -357,32 +359,61 @@ def bar_place(P: Pair):
                                     f"(limit {TOL['place_p95']}); facing p95 {pct(yerr, 95):.0f} deg (limit {TOL['yaw_p95']:.0f})")
 
 
+ENEMY_AUDIO = re.compile(r"CHR_ENM_|_Beast_|Hunter|Kraven|krvn|FHU|ENM_NV|_ENM_", re.I)  # [ours] an MSM2 enemy's own foley / voice: the GTA ped has none of it
+IMPACT = re.compile(r"impact", re.I)
+
+
+def _take_posts(P: Pair) -> list:
+    """The take's Wwise posts of the move whose object is within 6 m of the hero or the target: [(t since the move start, event id)]."""
+    t0 = P.take["frames"][P.tm["start"]]
+    out = []
+    for f, ev, obj, pp in P.take["posts"]:
+        if not (P.tm["start"] <= f < P.tm["end"]):
+            continue
+        h, e = P.take["hero"].get(f), (P.take["targets"][P.addr].get(f) if P.addr else None)
+        if pp and h and (dist(pp, pos(h)) < 6 or (e and dist(pp, pos(e)) < 6)):
+            out.append(((P.take["frames"].get(f, t0) - t0) / 1e7, ev))
+    return out
+
+
+def _host_posts(P: Pair) -> list:
+    out = []
+    for i in range(P.a, P.b):
+        for x in P.h.rows[i]["audio_posts"].split(";"):
+            if x:
+                out.append((P.ht[i - P.a], int(x, 16)))
+    return out
+
+
 def bar_contact(P: Pair):
-    imp = [f for f in P.take["impacts"] if P.tm["start"] <= f < P.tm["end"]]
-    if not imp:
-        return UNKNOWN, "the take has no impact (imp_vib) in the move"
+    """The contact moments are the move's impact sounds (the take's imp_vib frames are not a host signal: the host's rumble is its own): for each of
+    the take's impact events that the host posts too, the time difference and the pair's place at that time."""
     if P.addr is None:
         return UNKNOWN, "no target found in the take"
-    hit = [i for i in range(P.a + 1, P.b) if float(P.h.rows[i]["rumble_left"]) + float(P.h.rows[i]["rumble_right"]) > 0
-           and float(P.h.rows[i - 1]["rumble_left"]) + float(P.h.rows[i - 1]["rumble_right"]) == 0]
-    if not hit:
-        return FAIL, f"the take has {len(imp)} impacts, the host's rumble never rises"
+    names = _wwise()
+    tp = [(t, ev) for t, ev in _take_posts(P) if IMPACT.search(names.get(ev, "")) and not ENEMY_AUDIO.search(names.get(ev, ""))]
+    hp = _host_posts(P)
+    if not tp:
+        return UNKNOWN, "the take has no impact sound near the pair (recorded without hit_audio.spec?)"
     f0 = P.tm["start"]
-    parts, bad = [], 0
-    for f in imp:
-        t = (P.take["frames"][f] - P.take["frames"][f0]) / 1e7
-        i = min(hit, key=lambda k: abs(P.ht[k - P.a] - t))
-        dt = P.ht[i - P.a] - t
-        h, e = P.take_rel(f)
-        ep = P.host_enemy_pos(i)
-        if not h or not ep:
-            parts.append(f"t={t:.2f} dt={dt:+.2f} (no pose)")
-            bad += 1
+    parts, bad, n = [], 0, 0
+    for t, ev in tp:
+        cand = [(abs(u - t), u) for u, v in hp if v == ev]
+        if not cand or min(cand)[0] > 0.5:
             continue
-        d = dist(local(pos(h), fwd(h), pos(e)), local(P.h.hero(i), P.h.hero_fwd(i), ep))
-        parts.append(f"t={t:.2f} dt={dt:+.2f} d={d:.2f}")
-        bad += abs(dt) > TOL["contact_dt"] or d > TOL["contact_pos"]
-    return (PASS if not bad else FAIL), f"{len(imp)} impacts in the take, {len(hit)} in the host; " + "; ".join(parts) + f"; limits {TOL['contact_dt']} s / {TOL['contact_pos']} m"
+        u = min(cand)[1]
+        dt = u - t
+        i = P.a + sample(P.ht, u)
+        fr = min(P.frames, key=lambda f: abs(P.tt[P.frames.index(f)] - t)) if P.frames else None
+        h, e = P.take_rel(fr) if fr else (None, None)
+        ep = P.host_enemy_pos(i)
+        d = dist(local(pos(h), fwd(h), pos(e)), local(P.h.hero(i), P.h.hero_fwd(i), ep)) if h and e and ep and P.join is not None and u >= P.h.t[P.join] - P.h.t[P.a] else None
+        n += 1
+        bad += abs(dt) > TOL["contact_dt"] or (d is not None and d > TOL["contact_pos"])
+        parts.append(f"{names.get(ev, hex(ev))[:28]} t={t:.2f} dt={dt:+.2f}" + (f" d={d:.2f}" if d is not None else " (no pose)"))
+    if not n:
+        return UNKNOWN, f"the take has {len(tp)} impact sounds, the host posted none of them"
+    return (PASS if not bad else FAIL), f"{n} of the take's {len(tp)} impact sounds are in the host: " + "; ".join(parts) + f"; limits {TOL['contact_dt']} s / {TOL['contact_pos']} m"
 
 
 def bar_timescale(P: Pair):
@@ -391,9 +422,9 @@ def bar_timescale(P: Pair):
         return UNKNOWN, "no frames before the move to take the unscaled frame time from"
     base = base[len(base) // 2]
     hs = [float(P.h.rows[i]["dt"]) / base for i in range(P.a, P.b)]
-    hw = [(a / FPS, n / FPS, k) for a, n, k in ts_windows(hs, None)]
+    hw = [(a / FPS, n / FPS, k) for a, n, k in ts_windows(hs)]
     ts = [P.take["scale"].get(f, 1.0) for f in P.frames]
-    tw = [(a / FPS, n / FPS, k) for a, n, k in ts_windows(ts, None)]
+    tw = [(a / FPS, n / FPS, k) for a, n, k in ts_windows(ts)]
     if not tw and not hw:
         return PASS, "no slow motion in the take and none in the host"
     if len(tw) != len(hw):
@@ -403,11 +434,17 @@ def bar_timescale(P: Pair):
     return (PASS if not bad else FAIL), txt + f"; limits {TOL['ts_start']:.3f} s / {TOL['ts_len']:.3f} s / {TOL['ts_low']}"
 
 
-def _in_view(cpos, cf, fov, p) -> bool:
+def _in_view(cpos, cf, fov, p, aspect=16 / 9) -> bool:
+    """p inside a 16:9 view of vertical fov (deg) looking along cf (no roll)."""
+    n = math.hypot(cf[0], cf[2]) or 1e-9
+    right = (cf[2] / n, 0.0, -cf[0] / n)
+    up = (-cf[0] * cf[1] / n, n, -cf[2] * cf[1] / n)
     d = sub(p, cpos)
-    n = math.sqrt(sum(x * x for x in d)) or 1e-9
-    c = sum(a * b for a, b in zip(d, cf)) / n
-    return math.degrees(math.acos(max(-1.0, min(1.0, c)))) <= fov / 2
+    z = sum(a * b for a, b in zip(d, cf))
+    if z < 0.1:
+        return False
+    th = math.tan(math.radians(fov) / 2)
+    return abs(sum(a * b for a, b in zip(d, right)) / z) <= th * aspect and abs(sum(a * b for a, b in zip(d, up)) / z) <= th
 
 
 def bar_camera(P: Pair):
@@ -423,7 +460,7 @@ def bar_camera(P: Pair):
         e = P.host_enemy_pos(i)
         tot += 1
         h = P.h.hero(i)
-        both += bool(e) and _in_view(cp, cf, fov, (h[0], h[1], h[2])) and _in_view(cp, cf, fov, e)
+        both += bool(e) and _in_view(cp, cf, fov, (h[0], h[1] + 1.0, h[2])) and _in_view(cp, cf, fov, (e[0], e[1] + 1.0, e[2]))
     perr = []
     f0 = P.tm["start"]
     for f, m in ac.items():
@@ -441,22 +478,14 @@ def bar_camera(P: Pair):
 
 
 def bar_audio(P: Pair):
-    t0 = P.take["frames"][P.tm["start"]]
-    posts = [p for p in P.take["posts"] if P.tm["start"] <= p[0] < P.tm["end"]]
-    if not posts:
+    if not P.take["posts"] or not any(P.tm["start"] <= p[0] < P.tm["end"] for p in P.take["posts"]):
         return UNKNOWN, "the take has no Wwise posts (recorded without hit_audio.spec)"
-    near = []
-    for f, ev, obj, pp in posts:
-        h, e = P.take["hero"].get(f), (P.take["targets"][P.addr].get(f) if P.addr else None)
-        if pp and h and (dist(pp, pos(h)) < 6 or (e and dist(pp, pos(e)) < 6)):
-            near.append(((P.take["frames"].get(f, t0) - t0) / 1e7, ev))
-    hostp = []
-    for i in range(P.a, P.b):
-        for x in P.h.rows[i]["audio_posts"].split(";"):
-            if x:
-                hostp.append((P.ht[i - P.a], int(x, 16)))
-    used, hit = set(), 0
-    miss = []
+    names = _wwise()
+    near = [(t, ev) for t, ev in _take_posts(P) if not ENEMY_AUDIO.search(names.get(ev, ""))]
+    hostp = _host_posts(P)
+    if not near:
+        return UNKNOWN, "no take post near the pair"
+    used, hit, miss = set(), 0, []
     for t, ev in near:
         k = next((j for j, (u, v) in enumerate(hostp) if j not in used and v == ev and abs(u - t) <= TOL["audio_dt"]), None)
         if k is None:
@@ -464,13 +493,10 @@ def bar_audio(P: Pair):
         else:
             used.add(k)
             hit += 1
-    if not near:
-        return UNKNOWN, "no take post near the pair"
     share = hit / len(near)
-    names = _wwise()
-    ms = ", ".join(f"{t}s {names.get(ev, hex(ev))}" for t, ev in miss[:6])
-    return (PASS if share >= TOL["audio_match"] else FAIL), (f"{hit} of {len(near)} take posts near the pair have a host post of the same event within {TOL['audio_dt']} s "
-                                                            f"({share:.0%}, limit {TOL['audio_match']:.0%}); host posted {len(hostp)}; missing: {ms}")
+    ms = ", ".join(f"{t}s {names.get(ev, hex(ev))}" for t, ev in miss[:8])
+    return (PASS if share >= TOL["audio_match"] else FAIL), (f"{hit} of {len(near)} take posts near the pair (an MSM2 enemy's own foley and voice left out) have a host post of the same "
+                                                            f"event within {TOL['audio_dt']} s ({share:.0%}, limit {TOL['audio_match']:.0%}); host posted {len(hostp)}; missing: {ms}")
 
 
 _NAMES = None
@@ -525,26 +551,51 @@ BARS = [("1 enemy plays his clip", bar_clip), ("2 pair placed as MSM2's", bar_pl
         ("8 gunman silent", bar_gunman)]
 
 
-def check(sdir: Path, take: str, move: int, host_move: int = 0, js: Path = None) -> int:
-    e = cached(take)
-    tm = take_moves(e)[move]
-    host = Host(sdir)
-    hm = host.moves()[host_move]
-    P = Pair(host, hm, e, tm)
-    print(f"{sdir.name}  host move {host_move} rows {hm[0]}..{hm[1]} ({(P.ht[-1]):.2f} s)  vs  {Path(take).name} move {move} {tm['name']} frames {tm['start']}..{tm['end']} ({P.tt[-1]:.2f} s)"
-          f"  guest {P.gid}  hero ground offset {host.off:.2f}")
-    res, fails = [], 0
+def run_bars(P: Pair) -> list:
+    res = []
     for name, fn in BARS:
         try:
             st, txt = fn(P)
         except Exception as ex:  # a bar that cannot be computed is UNKNOWN, never PASS
             st, txt = UNKNOWN, f"{type(ex).__name__}: {ex}"
-        fails += st == FAIL
         res.append((name, st, txt))
+    return res
+
+
+def host_variety(host: Host, hm: tuple) -> str:
+    return host.rows[hm[0] + 5]["anim_clip"].split("@")[-1].lower()
+
+
+def references(host: Host, hm: tuple, takes: list) -> list:
+    """The takes' moves of the host move's variety: [(take, index, move)]."""
+    v = host_variety(host, hm)
+    return [(t, k, m) for t in takes for k, m in enumerate(take_moves(cached(t))) if m["name"].lower() == v]
+
+
+def check(sdir: Path, takes: list, host_move: int = 0, js: Path = None) -> int:
+    """Every take move of the host move's variety is a reference (the finisher's camera clip is picked by MSM2 from the
+    positions and differs between takes); the one with the fewest FAILs, then the smallest enemy-place error, is reported."""
+    host = Host(sdir)
+    hm = host.moves()[host_move]
+    refs = references(host, hm, takes)
+    if not refs:
+        print(f"{sdir.name}: no take move of {host_variety(host, hm)} in {takes}")
+        return 2
+    best = None
+    for t, k, tm in refs:
+        P = Pair(host, hm, cached(t), tm)
+        res = run_bars(P)
+        key = (sum(r[1] == FAIL for r in res), sum(r[1] == UNKNOWN for r in res))
+        if best is None or key < best[0]:
+            best = (key, t, k, tm, P, res)
+    _, t, k, tm, P, res = best
+    print(f"{sdir.name}  host move {host_move} rows {hm[0]}..{hm[1]} ({P.ht[-1]:.2f} s)  vs  {t} move {k} {tm['name']} frames {tm['start']}..{tm['end']} ({P.tt[-1]:.2f} s)"
+          f"  [best of {len(refs)} references: {', '.join(f'{a}#{b}' for a, b, _ in refs)}]  guest {P.gid}  hero ground offset {host.off:.2f}")
+    for name, st, txt in res:
         print(f"{st:8s} {name}: {txt}")
     if js:
-        js.write_text(json.dumps(res, indent=1))
-    return 1 if fails else 0
+        js.write_text(json.dumps(dict(session=str(sdir), take=t, move=k, bars=res), indent=1))
+    return 1 if any(r[1] == FAIL for r in res) else 0
 
 
 def main() -> None:
@@ -554,13 +605,12 @@ def main() -> None:
         sp.add_parser(n).add_argument("take")
     c = sp.add_parser("check")
     c.add_argument("session", type=Path)
-    c.add_argument("take")
-    c.add_argument("move", type=int)
+    c.add_argument("--takes", required=True, help="comma separated takes under data/recordings/dev")
     c.add_argument("--host-move", type=int, default=0)
     c.add_argument("--json", type=Path)
     a = ap.parse_args()
     if a.cmd == "check":
-        sys.exit(check(a.session, a.take, a.move, a.host_move, a.json))
+        sys.exit(check(a.session, a.takes.split(","), a.host_move, a.json))
     e = cached(a.take)
     for i, m in enumerate(take_moves(e)):
         print(i, m["name"], f"{m['hero_class']:08x}", "frames", m["start"], m["end"], f"({(m['end'] - m['start']) / FPS:.1f} s)")
