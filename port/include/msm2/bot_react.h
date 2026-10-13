@@ -437,8 +437,9 @@ class FlyBackEnv {
   virtual const uint8_t* Array(const uint8_t* field) = 0;    // 0x3098730: an array field's elements
   virtual bool FlungVelocity(float out[3]) = 0;              // 0x327c1c0(behavior, BotStateFlung's class, 0), then its velocity (+0xc0, 0x8333d0)
   virtual uint32_t Custom(const uint8_t* slot, uint32_t hash) = 0;  // 0x3426610(out, 4, slot, hash); 0 without the data
-  // 0x4af390(behavior, direction, damager, base, the node's TargetBias, inAir, distance): true with the direction written.
-  virtual bool TargetBias(float direction[3], const uint8_t* damager, const float base[3], const uint8_t* bias, bool inAir, float distance) = 0;
+  // 0x4af390(behavior, direction, damager, base, the node's TargetBias, grounded, distance): true with the direction written. grounded: the mover's
+  // clock +0x6dc above 0.1 s (rounds twenty-one to twenty-three named this flag "in the air", taking +0x6dc for a height).
+  virtual bool TargetBias(float direction[3], const uint8_t* damager, const float base[3], const uint8_t* bias, bool grounded, float distance) = 0;
   virtual uint64_t Handle(uint32_t handle) = 0;              // 0x34d2ae0
   virtual uint64_t Entity(const uint8_t* damager) = 0;       // 0x34d2ea0
   virtual bool ConfigFlag() = 0;                             // [[behavior +8] +0x78] is there and 0x3eeea0 of it

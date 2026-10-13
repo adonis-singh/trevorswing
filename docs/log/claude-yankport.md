@@ -2164,7 +2164,8 @@ Cherry-picked on main afd76f6d8 in data/worktrees/claude-phase1; whole tree buil
 Commits on claude-yankport (on main b8e2ce848): 33043d54a (the two ports, their oracles, the replay, docs/re) and the commit with this log, the take's
 spec and PENDING. New files: port/bot/knock_up.cpp, port/bot/knock_up_node.cpp, tests/bot/knockup_oracle.cpp, tests/bot/knockupnode_oracle.cpp,
 tests/bot/knockup_replay.cpp, re/specs/enemyreact/knockup_env.spec. Changed: port/include/msm2/bot_react.h (appended; three comments on the mover's
-+0x6dc corrected), port/bot/generic_react.cpp (a variable renamed and its comment: no behavior change, bot_genericreact_oracle passes), the two
++0x6dc corrected), port/bot/generic_react.cpp and port/bot/fly_back.cpp (in each one variable renamed with its comment, third commit: no behavior change, their
+oracles pass), the two
 CMakeLists, docs/re/enemy-react.md ("Round twenty-four": what every function does), PENDING.md (one sentence). Nothing under gta/plugin/ or
 tests/host/ touched. Nothing ran in a game; no game or lock was touched.
 
@@ -2230,8 +2231,10 @@ tests/host/ touched. Nothing ran in a game; no game or lock was touched.
   mover image gives both words the height (round twenty-two's table: "both mover distances are heightOff's one ray"). MSM2's 0x4b55e0 flattens the air
   react's direction for a bot that has stood on the ground more than 0.1 s; the host flattens it for a bot more than 0.1 m up. For the lead or the
   enemy.cpp worker: +0x6dc of that image (enemy.cpp line 847) must be below 0 for an airborne bot (the air react always is), +0x6e0 stays the
-  height. flyBack's mover image (line 1186) gives +0x6dc the height too: what the ported FlyBack does with that word (its "in the air" for the
-  target bias) should be read again with the clock's meaning; not done here.
+  height. flyBack's mover image (line 1186) gives +0x6dc the height too, and the ported FlyBack hands `!(0.1 >= +0x6dc)` to the target bias 0x4af390
+  as its sixth argument: that is "on the ground for more than 0.1 s", which the port named inAir (renamed grounded in fly_back.cpp and the env's
+  comment this round; no behavior change, bot_flyback_oracle passes). The host gives it the height, so its target bias sees a bot 0.1 m up as
+  grounded. 0x4af390 itself is not ported: what it does with the flag is not read.
 - **WAMTarget bit 3** [read: 0x8484f0, 0xfdd410, 0xfddfa0, 0x3e6d50, 0x3282dc0; run: dev/jumptoair-1's jta_wt_set records]. SET: BotStateKnockUp's
   OnEnter, at 0x84878f, an OR of 8 into the component's +0x10c, at every entry (also a knock up entered from a knock up), on the frame the state is
   entered: for a launcher that is the frame the knock up node continues the synced reaction (jumptoair-1: synced reaction 5870, knock up and bit
@@ -2288,7 +2291,9 @@ SyncedAnimImpactEvent, then GTA's AI); the plan belongs to the worker who reads 
   bot_start_replay_kill-1 / -2. The whole tree builds (`ninja -C build`, host tests and all).
 - **bot_react_replay FAILS: 9086 checks, 1 mismatch.** Not this round's: the lead's own build of main (data/worktrees/claude-phase1/build) gives the
   same line, and this round did not touch react_graph.cpp or react_replay.cpp. Rounds twenty to twenty-three did not run it. Not looked into.
-- No host test was run: no host file changed.
+- No host file changed. After the env comment's rename in bot_react.h (the header the host includes) the whole tree was built again and enemy_host
+  and webthrow_host run: both pass (with bot_flyback_oracle, bot_genericreact_oracle, bot_knockup_oracle, bot_knockupnode_oracle,
+  bot_knockup_replay_enemyreact-7 again).
 
 ### Hand-over: NOT DONE
 1. Item 2, BotStateHitReactGame (OnEnter 0x843cf0, vf28 0x843fe0, vf21 0x843ef0, Update 0x3300690, 0x33003a0, 0x3300360): not started; the

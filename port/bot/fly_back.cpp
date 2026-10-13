@@ -167,7 +167,8 @@ void FlyBack(uint8_t* bh, const uint8_t* slot, uint32_t hit, const uint8_t* node
   if (Get<uint32_t>(bh, 0x3d0) != 0 && Get<uint32_t>(bh, 0x3d0) == Get<uint32_t>(slot, 0x1cc)) repeat = Get<uint32_t>(bh, 0x3cc) + 1;
   float gravity = Bits(0xc11ccccd), drag = -0.5f;  // -9.8
   float restoreDefault = 1.0f, distance = -1.0f;
-  const bool inAir = !(Bits(0x3dcccccd) >= Get<float>(mover, 0x6dc));  // 0.1 m; an unordered distance: in the air
+  // The mover's clock (+0x6dc: seconds on the ground, below 0 in the air; round twenty-four): on the ground for more than 0.1 s, or unordered.
+  const bool grounded = !(Bits(0x3dcccccd) >= Get<float>(mover, 0x6dc));
   uint8_t dragToY = 0;
 
   // The kinetic multiplier: the bot's component 0xb2624b0 (+0x48, and +0x4c for the params) times the packet's KineticMultiplier when that member is set.
@@ -343,7 +344,7 @@ void FlyBack(uint8_t* bh, const uint8_t* slot, uint32_t hit, const uint8_t* node
   }
   if (bias) {
     const float reach = distance < 0.0f ? 8.0f : distance;
-    if (env.TargetBias(along, damager, base, Get<const uint8_t*>(node, 0xe0), inAir, reach + 2.0f)) {
+    if (env.TargetBias(along, damager, base, Get<const uint8_t*>(node, 0xe0), grounded, reach + 2.0f)) {
       point[0] = point[1] = point[2] = 0.0f;
       target = nullptr;
     }
