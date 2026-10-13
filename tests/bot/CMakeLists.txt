@@ -49,3 +49,6 @@ target_link_libraries(bot_knockup_replay PRIVATE msm2port tsrec)
 foreach(take enemyreact-2 enemyreact-5 enemyreact-7 knockupenv-2)
   add_test(NAME bot_knockup_replay_${take} COMMAND bot_knockup_replay ${TS_RECORDINGS_DIR}/dev/${take})
 endforeach()
+# Oracle test of BotStateHitReactGame (port/bot/hit_react.cpp): OnEnter 0x843cf0, vf28 0x843fe0, the markers 0x32e9220, vf31 0x843960, Update 0x3300690, vf12 0x8441b0, vf7 0x843c20.
+difftest(bot_hitreact_oracle hitreact_oracle.cpp)
+target_link_libraries(bot_hitreact_oracle PRIVATE swingoracle)
