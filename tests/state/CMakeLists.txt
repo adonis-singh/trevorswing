@@ -272,6 +272,8 @@ target_link_libraries(state_web_line_fire_oracle PRIVATE swingoracle)
 # Oracle: HeroStateMeleeSynced (port/state/melee_synced.cpp) vs Spider-Man2.exe on random states (needs the game files).
 difftest(state_melee_synced_oracle melee_synced_oracle.cpp)
 target_link_libraries(state_melee_synced_oracle PRIVATE swingoracle)
+# The same harness on HeroStateMeleeIntoCollision's vtable 0x5449758: the base's own virtuals with that class's in their slots (MeleeIntoCollisionOnBase).
+add_test(NAME state_melee_into_collision_base_oracle COMMAND state_melee_synced_oracle ${TS_RECORDINGS_DIR} ${TS_TESTSET} 1000000 into)
 difftest(state_combat_tracker_oracle combat_tracker_oracle.cpp)
 target_link_libraries(state_combat_tracker_oracle PRIVATE swingoracle)
 difftest(state_rate_scale_oracle rate_scale_oracle.cpp)
