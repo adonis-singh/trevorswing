@@ -1,6 +1,7 @@
 // A World of GTA peds on a flat floor for the offline melee tests (takedown_press_host, melee_range_host): the bot host (HostEnemies) takes, places
 // and releases the peds here, and the clips it sends them are kept by name.
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <memory>
@@ -18,17 +19,21 @@ struct FakeWorld final : World {
         Vec3 velocity{};
         int hits = 0;
         std::vector<std::string> clips;  // the clips the bot host sent, in order
+        std::vector<float> phases;       // the phases it sent the clip (a new play's, then one per frame)
+        float maxHeight = 0.0f;          // the highest the ped was placed above its start
+        float startHeight = 0.0f;
     };
     std::map<int, Ped> ped;
     struct Sink final : ClipSink {
         Ped& p;
         explicit Sink(Ped& pd) : p(pd) {}
-        void play(const char*, const char* clip, float, float, int, float) override { p.clips.push_back(clip); }
-        void playBlend(const std::string (&)[3], const std::string (&clips)[3], const float (&)[3], const float (&)[3], float, float, int) override {
+        void play(const char*, const char* clip, float, float, int, float ph) override { p.clips.push_back(clip), p.phases.push_back(ph); }
+        void playBlend(const std::string (&)[3], const std::string (&clips)[3], const float (&)[3], const float (&ph)[3], float, float, int) override {
             if (p.clips.empty() || p.clips.back() != clips[0]) p.clips.push_back(clips[0]);
+            p.phases.push_back(ph[0]);
         }
         void setWeights(const float (&)[3]) override {}
-        void setTimes(const float (&)[3]) override {}
+        void setTimes(const float (&ph)[3]) override { p.phases.push_back(ph[0]); }
         void setRate(float) override {}
         void stop(float) override {}
         bool load(const char*) override { return true; }
@@ -36,7 +41,10 @@ struct FakeWorld final : World {
     void hitPed(const PedHit& h) override { ++ped[h.entity].hits; }
     void takePed(int p) override { ped[p].taken = true; }
     Mat4 pedMatrix(int p) override { return ped[p].m; }
-    void placePed(int p, const Mat4& m) override { ped[p].m = m; }
+    void placePed(int p, const Mat4& m) override {
+        ped[p].m = m;
+        ped[p].maxHeight = std::max(ped[p].maxHeight, m.r[3].y);
+    }
     std::unique_ptr<ClipSink> pedClips(int p) override { return std::make_unique<Sink>(ped[p]); }
     bool pedDead(int) override { return false; }
     void releasePed(int p, bool ragdoll, const Vec3& v) override {

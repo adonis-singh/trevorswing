@@ -52,6 +52,13 @@ if(NOT CMAKE_CROSSCOMPILING)
   add_test(NAME takedown_press_host COMMAND takedown_press_host $ENV{HOME}/Games/MSM2 ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam
                             ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_meleeconfig.bin ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc
                             ${CMAKE_SOURCE_DIR}/data/anim/graph ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
+  # Every synced melee move the picker can start against a ped: the ped must play its side (synced_guest_host.cpp).
+  add_executable(synced_guest_host synced_guest_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp)
+  target_include_directories(synced_guest_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
+  target_link_libraries(synced_guest_host PRIVATE tse_traversal msm2port tsrec)
+  add_test(NAME synced_guest_host COMMAND synced_guest_host $ENV{HOME}/Games/MSM2 ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam
+                            ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_meleeconfig.bin ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc
+                            ${CMAKE_SOURCE_DIR}/data/anim/graph ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   # The clip a hosted melee move plays by its target's range and side (HostMeleeSynced's attack tags with the target), against MSM2's takes.
   add_executable(melee_range_host melee_range_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp)
   target_include_directories(melee_range_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
