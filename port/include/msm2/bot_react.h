@@ -464,4 +464,94 @@ bool FlyBackContinues(const uint8_t* slot, uint64_t plug, const uint8_t* syncedS
 // inside PitchMin .. PitchMax, eased to the hit's pitch outside. Then RetainPreviousVelocityOnRepeatedDamage, the target bias, the aim at the impact's target.
 void FlyBack(uint8_t* behavior, const uint8_t* slot, uint32_t hit, const uint8_t* node, uint32_t nodeCls, uint32_t phase, FlyBackEnv& env);
 
+// ---- The generic hit reacts (docs/re/enemy-react.md "Round twenty-two") ----
+// BehaviorBotReactGraph vf15 0x4a9080, after a synced start that failed with "generic react on fail" and an empty re-pick: a bot that is not dead (or
+// whose death animation and generic death both answered no) gets 0x4b5c70 when 0x4b1060(behavior, 1.0, 1) says it is near the ground, else 0x4b55e0.
+inline constexpr uint32_t kClassReactKnockback = 0x30812e58;  // React_Knockback
+inline constexpr uint32_t kClassAirHit = 0x346fbd90;          // the class 0x4b55e0 plays (its name is not in the hash list)
+// BotStateHitReactGame's params (0x94 bytes; constructor 0x843850 on BotStateHitReact's 0x32ff1d0).
+inline constexpr size_t kHitReactParamsSize = 0x94;
+enum : size_t {
+  kHpDir = 0x24,          // 3 f32: the hit direction block (0x32cf5c0 from the packet; the constructor: (0, 0, 1)); tags +0x34 .. +0x3c (kAny)
+  kHpDirFlags = 0x40,     // u8 the block's flags: bit 0 the two-way tag (set by the constructor, cleared by 0x4b5c70, set again for a hit of type 1)
+  kHpCustomClass = 0x44,  // u32 the packet's custom data 0x9af9d386
+  kHpClass = 0x48,        // u32 the class: React_Knockback, React_Knockdown at level 5, or the move's own react class
+  kHpType = 0x4c,         // u32 the slot's +0x13c
+  kHpLevel = 0x50,        // i32 the slot's level (+0x2a4)
+  kHpPause = 0x60,        // f32 the packet's custom HitPauseTime 0xa0fb18ac
+  kHpFlags = 0x64,        // u32 (the constructor: 0xc)
+  kHpShake = 0x68,        // f32 (the constructor: 0.05; 0 with a hit pause time; 1 for a light hit; 0.1 for a parried one)
+  kHpDamager = 0x7c,      // u64 the damager's handle
+  kHpFlags84 = 0x84,      // u32 bit 0: a parried hit with a hit pause time
+};
+// BotStateKnockUp's params (0x8c bytes; constructor 0x847d70). The node's executor 0x4b89b0 fills the same fields from BotReactKnockUpNodeDef.
+inline constexpr size_t kKnockUpParamsSize = 0x8c;
+enum : size_t {
+  kKpDamager = 0x24,        // u64 the damager's handle
+  kKpClass = 0x38,          // u32 the class played
+  kKpDamage = 0x3c,         // u32 the slot's damage hash (+0x1cc)
+  kKpDir = 0x40,            // 3 f32 the travel direction
+  kKpPeak = 0x58,           // f32 PeakHeight (the constructor: 4)
+  kKpTimeToPeak = 0x5c,     // f32 TimeToPeak (1)
+  kKpDescend = 0x60,        // f32 DescendHeight (0.25)
+  kKpTimeToDescend = 0x64,  // f32 TimeToDescend (0.2)
+  kKpTravel = 0x68,         // f32 TravelDistance (-1)
+  kKpDrag = 0x70,           // f32 -|Drag|
+  kKpFlags = 0x88,          // u8 (the constructor: 8)
+};
+class GenericReactEnv {
+ public:
+  virtual ~GenericReactEnv() = default;
+  enum Wall : uint32_t {
+    kWallHeavy,     // WallHitReactionTypeHeavy
+    kWallLight,     // WallHitReactionTypeLight
+    kWallLightAir,  // WallHitReactionTypeLight with its second member set to 0 (the object's +8 and +0x18 bit 1)
+  };
+  virtual void HitReactInit(uint8_t* params) = 0;  // 0x843850 (HitReactParamsInit)
+  virtual void KnockUpInit(uint8_t* params) = 0;   // 0x847d70 (KnockUpParamsInit)
+  virtual void PacketDirection(uint8_t* block, const uint8_t* slot) = 0;  // 0x32cf5c0(params +0x24, the bot's actor, slot)
+  // 0x3426610(out, 4, slot, hash): the packet's custom data of that hash, 4 bytes; out is left as it is without the data.
+  virtual void Custom(const uint8_t* slot, uint32_t hash, uint8_t* out) = 0;
+  virtual const uint8_t* Move(uint32_t handle) = 0;         // 0xfbe2c0(slot +0x29c)
+  virtual bool MoveSynced(const uint8_t* move) = 0;         // 0x4b0f80: the move's damage application is a WAMDamageApplicationType_Synced
+  virtual const uint8_t* Damager(uint32_t handle) = 0;      // 0x28a8970(slot +0x298)
+  virtual void Position(const uint8_t* actor, float out[3]) = 0;  // 0x378800
+  virtual void BotPosition(float out[3]) = 0;               // 0x378800 of the bot's actor, zero without one (0x401700)
+  virtual const uint8_t* Transform(const uint8_t* actor) = 0;     // [actor]: +0x20 its forward, +0x78 its scale
+  virtual const uint8_t* Target() = 0;                      // 0x29bd7b0(behavior +0x70), the WAMTarget: +0x108, +0x10c
+  virtual bool TargetNearGround(const uint8_t* target, float limit, bool* answer) = 0;  // 0x29bd7b0(target +0x70)'s vf11(limit); false without that object
+  virtual bool HasClass(uint32_t cls) = 0;                  // 0x3258070(the bot's actor, cls, 1)
+  virtual bool Parry(const uint8_t* slot, bool* flag) = 0;  // 0xbe0880(a CustomDamageHeroParry, slot); flag its +0x28
+  virtual uint64_t Handle(uint32_t handle) = 0;             // 0x34d2ae0
+  virtual const uint8_t* Mover() = 0;                       // [[behavior +8] +0xf8]: +0x6dc, +0x6e0 the ground distances
+  virtual void MoverVelocity(float out[3]) = 0;             // the mover's vf16(out, 1)
+  virtual float ActorRate() = 0;                            // the bot's actor +0x90 (read unchecked)
+  virtual double FrameTime() = 0;                           // the f64 at 0xc10e6e8
+  virtual uint32_t Xorshift() = 0;                          // 0x307ec20
+  virtual bool ConfigFlag() = 0;                            // [[behavior +8] +0x78] is there and 0x3eeea0 of it
+  virtual void SetState(bool knockUp, const uint8_t* params) = 0;  // BotStateHitReactGame (class 0x3f59c0) or BotStateKnockUp (0x3f5ba0)
+  // After the state change: the behavior's vf31(0, phase), 0x3676910(behavior +0x34, phase), 0x4b1810(behavior, slot, hit).
+  virtual void Started(const uint8_t* slot, uint32_t hit, uint32_t phase) = 0;
+  // For behavior +0x498 bit 5: 0x29bd7b0(behavior +0x7c); with that object 0x29ba570(it, 0) and 0x327c470(behavior, [0xc26b838]) and true.
+  virtual bool ReleaseHeld() = 0;
+  virtual void Settled() = 0;                               // 0x4b1350(behavior, 0)
+  virtual void WallReaction(const uint8_t* slot, Wall type) = 0;  // 0x4aecf0(behavior, slot, the type, 0, 0, 0, 0.0)
+  virtual int32_t FlagIndex(uint32_t i) = 0;                // the i32 at 0x991f460 + 4 i: a bit of behavior +0x370
+};
+void HitReactParamsInit(uint8_t* params);  // bytes +0x1d .. +0x23, +0x41 .. +0x43 and +0x91 .. +0x93 are not written
+void KnockUpParamsInit(uint8_t* params);
+// 0x4b1060(behavior, limit, withVelocity): the bot is within the limit of the ground. A negative limit: 2 m for a WAMTarget that is down, else 0.5 m.
+// The WAMTarget's own object answers when it has one; else the mover's ground distance (+0x6e0; false below 0) plus, with withVelocity, this frame's
+// fall (the mover's vertical velocity times the actor's rate and the frame time, when it is downward) is at most the limit.
+bool GenericReactNearGround(float limit, bool withVelocity, GenericReactEnv& env);
+// 0x4b5c70(behavior, slot, hit): BotStateHitReactGame. The class is React_Knockback (React_Knockdown at the slot's level 5), or, for a move with a
+// synced application (or a slot +0x13c of 1) without def +0x1f2 at level <= 3 on a target that is not down, the move's own react class when the bot's
+// graph has it; then the direction is from the damager to the bot on the ground plane. Wall reaction: Heavy at levels 4, 5, 7; Light at 3, 6 and above 7.
+bool GenericHitReact(uint8_t* behavior, const uint8_t* slot, uint32_t hit, GenericReactEnv& env);
+// 0x4b55e0(behavior, slot, hit): BotStateKnockUp with the class kClassAirHit (false, nothing done, when the bot's graph lacks it): a rise of 0.4 m in
+// 0.2 s (both times one draw in 0.85 .. 1.15), a descent of 0.4 m in 0.45 s, 0.5 m of travel away from the damager, no drag.
+bool GenericAirReact(uint8_t* behavior, const uint8_t* slot, uint32_t hit, GenericReactEnv& env);
+// vf15's choice between the two (read at 0x4a9277; not run against the exe as a whole).
+bool GenericReact(uint8_t* behavior, const uint8_t* slot, uint32_t hit, GenericReactEnv& env);
+
 }  // namespace msm2::bot

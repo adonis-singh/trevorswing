@@ -27,3 +27,6 @@ target_link_libraries(bot_deathstate_oracle PRIVATE swingoracle)
 # Oracle test of the fly back's executor 0x4b30c0 (msm2::bot::FlyBack), BotStateFlung's params 0x832d70 and the continue test 0x4b1b70.
 difftest(bot_flyback_oracle flyback_oracle.cpp)
 target_link_libraries(bot_flyback_oracle PRIVATE swingoracle)
+# Oracle test of the generic hit reacts 0x4b1060, 0x4b5c70, 0x4b55e0 and the params constructors 0x843850, 0x847d70 (port/bot/generic_react.cpp).
+difftest(bot_genericreact_oracle genericreact_oracle.cpp)
+target_link_libraries(bot_genericreact_oracle PRIVATE swingoracle)
