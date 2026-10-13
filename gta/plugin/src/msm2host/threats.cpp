@@ -242,6 +242,7 @@ void GtaThreats::steer(int ped, int self, Attacker& a, float dist, bool hold, fl
     static const Hash kAimTask = MISC::GET_HASH_KEY("SCRIPT_TASK_AIM_GUN_AT_ENTITY");
     static const Hash kMoveTask = MISC::GET_HASH_KEY("SCRIPT_TASK_GO_TO_COORD_WHILE_AIMING_AT_ENTITY");
     const auto running = [&](Hash task) {
+        if (a.taskAge < 0.25f) return true;
         const int status = TASK::GET_SCRIPT_TASK_STATUS(ped, task);
         return status == 0 || status == 1;
     };
@@ -249,10 +250,12 @@ void GtaThreats::steer(int ped, int self, Attacker& a, float dist, bool hold, fl
         PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true);
         TASK::TASK_AIM_GUN_AT_ENTITY(ped, self, -1, false);
         a.mode = Attacker::Mode::Hold;
+        a.taskAge = 0;
         a.tasked = true;
         note("%s attacker=%d range=%.2f", why, ped, dist);
     };
     a.dwell -= dt;
+    a.taskAge += dt;
     a.moveLeft -= dt;
     a.moveAge += dt;
     if (hold || a.mode == Attacker::Mode::None) {
@@ -263,6 +266,7 @@ void GtaThreats::steer(int ped, int self, Attacker& a, float dist, bool hold, fl
             if (a.mode == Attacker::Mode::Move) {
                 PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true);
                 TASK::TASK_STAND_STILL(ped, 3000);
+                a.taskAge = 0;
                 a.mode = Attacker::Mode::Stop;
                 a.moveAge = 0;
                 note("stop attacker=%d range=%.2f", ped, dist);
@@ -312,6 +316,7 @@ void GtaThreats::steer(int ped, int self, Attacker& a, float dist, bool hold, fl
                                                           false, 0.6f, 1.5f, true, 0, true, MISC::GET_HASH_KEY("FIRING_PATTERN_SINGLE_SHOT"),
                                                           kMoveMax);
             a.mode = Attacker::Mode::Move;
+            a.taskAge = 0;
             a.moveLeft = random(1.2f, 2.4f);
             a.moveAge = 0;
             note("move attacker=%d kind=%s range=%.2f to=%.2f,%.2f", ped, kind, dist, safe.x, safe.y);
