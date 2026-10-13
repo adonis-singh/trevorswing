@@ -68,6 +68,9 @@ def main() -> None:
                     "times 0.2 s apart (the jump up to the launched ped, HeroStateJumpToAirTarget: the launcher clip's event comes about 1.2 s after the "
                     "hold began, the press may be up to 0.2 s old then)")
     ap.add_argument("--launch-jump-taps", type=int, default=2)
+    ap.add_argument("--look", default="", help="the right stick during each hold of --button: RX/FROM/TO steps, comma separated, seconds from the press (0.7/0.3/1.5: "
+                    "rx 0.7 from 0.3 s to 1.5 s; the camera turns right). The web throw's aim follows the camera, so this turns the camera during the carry")
+    ap.add_argument("--pre-look", default="", help="RX/SECONDS: the right stick held this long before the first press (the camera is turned off the target first)")
     ap.add_argument("--whip-rb", type=float, default=0.6, help="WHIP: seconds into the Y hold at which RB goes down (held 0.4 s; the line fire asks at 0.83 s)")
     ap.add_argument("--sound", action="store_true", help="record the game's sound too and write combat_av.mkv (video with sound)")
     ap.add_argument("--tail", type=float, default=4.0, help="seconds recorded after the last press (the combat stance lasts 5 s after a fight)")
@@ -200,6 +203,25 @@ def main() -> None:
         while time.time() < end:
             poll()
             time.sleep(0.05)
+    looks = [tuple(float(v) for v in step.split("/")) for step in filter(None, a.look.split(","))]
+
+    def hold(buttons: str, secs: float) -> None:
+        """The buttons down for secs, the right stick on --look's steps (seconds from the press)."""
+        t_press, last = time.time(), None
+        while time.time() - t_press < secs:
+            t = time.time() - t_press
+            rx = sum(r for r, t0, t1 in looks if t0 <= t < t1)
+            if rx != last:
+                g.send(f"pad buttons={buttons} rx={rx}")
+                last = rx
+            time.sleep(0.01)
+
+    if a.pre_look:
+        rx, secs = (float(v) for v in a.pre_look.split("/"))
+        g.send(f"pad rx={rx}")
+        time.sleep(secs)
+        g.send("pad off")
+        time.sleep(0.5)
     for n in range(a.presses):
         if a.jump and n == 0:
             g.send("pad buttons=A")
@@ -215,8 +237,7 @@ def main() -> None:
             g.send("pad buttons=Y")
             time.sleep(max(a.hold, 0.3))
         else:
-            g.send(f"pad buttons={a.button}")
-            time.sleep(a.hold)
+            hold(a.button, a.hold)
         g.send("pad off")
         if a.timed is not None and a.button == "X":
             timed += timed_press()
