@@ -87,3 +87,6 @@ target_link_libraries(combat_camera_sources_oracle PRIVATE swingoracle)
 # docs/re/combat-camera.md section 7d) from Spider-Man2.exe vs the port (needs the game files).
 difftest(combat_enter_oracle combat_enter_oracle.cpp)
 target_link_libraries(combat_enter_oracle PRIVATE swingoracle)
+# Oracle: the combat mover's main target's place 0x9952d0 (TargetPlace) with the exe's landing predictor real, against the port's on actors built by the test.
+difftest(combat_camera_target_oracle combat_camera_target_oracle.cpp)
+target_link_libraries(combat_camera_target_oracle PRIVATE swingoracle)

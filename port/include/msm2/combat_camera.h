@@ -9,6 +9,7 @@
 #include <span>
 #include <vector>
 
+#include "msm2/landing_predictor.h"
 #include "msm2/math.h"
 
 namespace msm2::combatcam {
@@ -208,7 +209,9 @@ constexpr size_t kSourceFrame = 0xa00,    // u32: the frame number (0xc10e6f4) t
                  kTargetActor = 0xcc8,    // u32: the main target's actor handle bits (BoomMix reads it)
                  kTargets = 0x580,        // 32 of 0x24 bytes: +0 the component's +0x1c, +4 the source's +4, +8 the actor's handle bits, +0xc Vec3
                                           // position, +0x18 the pitch to it in the mover's basis, +0x1c the source's +0xc, +0x20 its +0x10, +0x21 main
-                 kTargetHold = 0xf80;     // u32: cleared when there is no main target (0x9952d0's word)
+                 kTargetHold = 0xf80,     // u32: the handle bits of the flung main target the landing predictor runs for (TargetPlace); cleared
+                                          // when there is no main target
+                 kLanding = 0xcd8;        // predict::TrajectoryResult (0x2a8 bytes, to +0xf80): the flung main target's landing (TargetPlace)
 
 // Camera2::CombatCameraFramingTarget (ClassInfo 0xae71e80), the component a framed actor carries: the words 0x9975b0 touches. One is added to an
 // actor without (0x28a42c0 with a CombatCameraFramingTargetPrius of defaults).
@@ -237,9 +240,43 @@ struct TrackIn {
   float maxDistance = 0;    // CombatCameraConfig +0xbc
   float entryMaxDistance = 0, entryMaxVertical = 0;  // the zoom entry's MaxEnemyDistWorthFitting +0x1c, MaxEnemyVerticalDist +0x20
 };
+// ---- the main target's place (0x9952d0) -------------------------------------------------------------------------------------------------------
+// What 0x9952d0 reads of the main target's actor. The three states are asked of the actor's StaticStateMachine (component 0xc247f40) by class:
+// 0x3675a90(machine, class, 0) is the state of layer 0 ([machine +0x78] while the byte +0x70 is set) when it is of that class or derives from it.
+struct PlaceIn {
+  Vec3 position{};         // 0x378800(actor): its node's +0x30
+  uint32_t id = 0;         // ((u16 [actor +8] & 0x7ff) << 20) | ([actor +0xc] & 0xfffff)
+  bool states = false;     // the actor has a StaticStateMachine
+  bool flung = false;      // its state is a BotStateFlung (class 0x3f5600)
+  Vec3 flungVelocity{};    // the state's +0xc0 (0x8333d0)
+  float flungGravity = 0;  // its +0xcc (0x833130); its size is taken
+  bool body = false;       // the actor has a MoverStandard (component 0xc22b320); asked only while flung
+  Vec3 bodyUp{};           // its +0x104
+  Vec3 bodyPoint{};        // its +0x190: the arc starts where the actor's place meets the plane through this point across bodyUp
+  float bodyRadius = 0;    // its +0x78: the arc's sweep radius
+  bool knockUp = false;    // its state is a BotStateKnockUp (class 0x3f5ba0)
+  Vec3 knockVelocity{};    // the state's +0x13c (0x848400 adds knockRise to its y)
+  float knockRise = 0;     // its +0x138
+  float knockGravity = 0;  // its +0x160 (0x8483f0); its size is taken
+  bool yank = false;       // its state is a BotStateWebYank (class 0x3f68c0; 0x8a3230 of it is always true)
+  Vec3 yankPlace{};        // the state's +0x314
+  Vec3 hero{};             // the fourth argument: 0x378800 of the camera node's actor
+};
+// 0x9952d0(mover, out, actor, &hero): where the camera frames the main target. His place, but:
+// - flung (BotStateFlung): where he will land. The landing predictor at +0xcd8 (predict::PredictTrajectory: reset whole when the word +0xf80 is
+//   another actor's) casts his arc from the body point's level under gravity for 1 s, swept with his radius, no steep-hit ray (flags 6). With a
+//   hit the place is the arc's landing point lowered by the body point's height over his place, taken back along the arc to where that height
+//   along the landing normal is the radius. Without a hit (the casts answer a frame late) it is his place plus his level velocity for 1 s, on
+//   the first call for this actor his place. Then +0xf80 is the actor's handle bits.
+// - knocked up (BotStateKnockUp): his place after the rise's time to its top, at most 0.35 s (velocity x t - |gravity| t^2 / 2 in y; nothing
+//   while he falls); the offset's part toward the hero is at most the distance to the hero (the whole offset is scaled).
+// - yanked (BotStateWebYank): the state's place +0x314.
+// A later state's answer replaces an earlier one's. `env` is the predictor's world for the actor (its MoverStandard's clamp, the casts).
+Vec3 TargetPlace(uint8_t* mover, const PlaceIn& in, predict::PredictEnv& env);
+
 struct TrackWorld {
   virtual ~TrackWorld() = default;
-  // A source's place: 0x378800(its actor), or for the main target 0x9952d0(mover, _, actor, &hero) (not ported; it reads and writes +0xf80).
+  // A source's place: 0x378800(its actor), or for the main target 0x9952d0(mover, _, actor, &hero) (TargetPlace; it reads and writes +0xcd8 .. +0xf83).
   virtual Vec3 Position(uint8_t* mover, uint32_t source, bool main, const Vec3& hero) = 0;
   virtual FramingTarget& Target(uint32_t source) = 0;  // the component at the source's handle, else the one added to its actor
   virtual uint32_t ActorId(uint32_t source) = 0;       // ((u16 [actor +8] & 0x7ff) << 20) | ([actor +0xc] & 0xfffff)
