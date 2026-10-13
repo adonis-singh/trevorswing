@@ -678,3 +678,24 @@ Branch claude-combatfix on main b8e2ce848, worktree clean, scratch cleared. Next
 0x894a30, the executor 0x4b9ab0) ported and the ragdoll throw deleted in the same commit; (3) B from dev/jumptoair-1 / -3 as round three's hand-over says: the two
 small classes (0x1241840 .. 0x1242c70), bit 3 in `WorldPed::botFlags` while the ped's reaction is the launcher's knock up, TM +0x138 hosted in melee.cpp's
 `CheckEnv::Tm138`; (4) a take with a type 1 entry on a ground object for the two replay survivors.
+
+## Lead review of round four (claude, 2026-10-13)
+
+Cherry-picked on main 2e152f958 in data/worktrees/claude-phase1; whole tree built; the plugin's cross build passes (gta.sh reload).
+- [run] the 33 names of the worker's list less one I mistyped: 32 of 32 pass (the three IntoCollision oracles, its replay,
+  into_collision_host, state_melee_synced_oracle, wam_picker_replay, the press, web, enemy and audio host tests).
+- Lead host mutants in melee.cpp: the state's enter not run: into_collision_host fails. The state's update run BEFORE batch A: **not
+  caught** (the host test's ground does not move, so the anchor's rebuild lands the same either way; the worker's own list has the
+  like). The frame order (manager tick, batch A, update, batch B) rests on the base oracle through the real vtable, not on a host test.
+- Live (GTA, plaza, the new `--advance`, which works as written), no fatal line:
+  - c4-wall-20261013-074307 `--peds 1 --presses 1 --button X --heading 100 --advance 6.8 --dist 1.6 --tail 4`: idle 29,
+    **melee_into_collision 84**, idle; the ped dead at 0.56 s. In an 8-a-second strip Trevor's kick drives the ped back into the tall
+    wall and he drops at its foot; Trevor stays upright in the combat stance.
+  - c4-wall4 (`--presses 4 --gap 0.67 --survive`): melee_into_collision 238 frames in a row; the ped is dead at 3.10 s although
+    `--survive` (the wall flop's stand-in is a ragdoll throw at the wall; what kills him there was not looked into).
+  - c4-open `--peds 2 --presses 4`: melee_synced as before, dead at 0.89 and 2.06 s: the finder finds nothing in the open.
+- What is ours in it, to be replaced: BotStateWallFlop (OnEnter 0x892850, Update 0x894a30) is a ragdoll throw at the wall point (10 m/s
+  flat, 2 m/s up); WAMComboTagHelperWallThrash is not hosted. No side-by-side with MSM2 yet: a clip for the feedback folder waits for
+  the wall flop's port.
+- Next (fresh worker): HeroStateJumpToAirTarget with WAMTarget bit 3 (BotStateKnockUp is being ported by claude-yankport round
+  twenty-four: take the bit's rule from there), HeroStateJumpOffTarget, then BotStateWallFlop.
