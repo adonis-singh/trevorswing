@@ -928,3 +928,65 @@ Live (GTA of 01:44, this build), no fatal:
 The web-to-wall take the worker's plan asked for stalled with its specs (24 fps, the harness refused: a hook on a
 hot function); dev/webwall-1 is recorded with hit_pause.spec and health.spec only (56 fps, video; rb*3 steps at
 frames 3255, 3931, 4495, 5008, video 7.51, 18.96, 28.44, 37.01 s). Not looked at yet.
+
+## 10-13 (eleventh round, claude) The web-to-wall in MSM2's order; what the wall check is set up with
+
+Rebased on main e9c10eb64 (clean; binaries rebuilt for TSAG0006). No game was started; nothing here was seen live. Not done: the finder's port (item 1's main part), the
+request builder, kind 6 on the bot host, item 4. Notes: docs/re/web-shooter.md "Round eleven of claude-rangedtarget".
+
+### The video's two seconds are one
+dev/webwall-1's pad records have the second step's presses at frames 3975, 3993, 4011, which is 44 frames (0.79 s) after the step line's frame 3931 and its video time 18.96 s.
+The hunter starts moving at 4029 and is at the wall at 4032: the stick is 54 frames, one second, after the first tap, as in dev/webshot-5 (53 frames). What looks like a knock-back
+to the truck is BotStateWallStuck's own warp: four frames at 17 m/s over the 0.89 m between where the hunter stood and its place at the wall. The knock-back reaction itself
+lasts two frames there (effect and reaction 4117, wall check and wall state 4119).
+
+### 2. The order is MSM2's now (dc7d6bfc3, fb93de93e)
+- The effect's start always starts the reaction first (the react graph's knock-back, as round ten hosts it); the wall check runs inside the reaction's window, from the second
+  frame after its start (both takes' one recorded call) while the window is open, from where the knock-back has the ped; the stick hands the ped to the wall state, which now
+  moves the body to its place at the state's warp speed instead of putting it there. Under the one-hit rule the final blow of a ped that finds no wall comes when the window is
+  spent (seven frames after the reaction's start), not at the effect.
+- The window and the distance are no longer my constants: 0x4aecf0 (read) gives the window as the wall type's MaxDuration or 0.1 s, and the distance as the bot config's
+  ImpactWebDistToWallStuck raised to the event's WallStickDistance, plus the body radius. The install authors neither for this case (the charged blast has 2.5, the plain shot
+  nothing; its event carries 1.0 in the takes), so the host uses 1.0 where nothing is authored and 0.5 for the radius (the takes' request length 1.5 less that 1.0): both named.
+- webshooter_host (41 checks): with the wall 1 m behind, the reaction's clip first, then the wall state's; the stick two frames after the reaction's start (the takes: 3996 /
+  3998, 4117 / 4119); the body at the wall two frames after that over a 0.84 m warp (the takes: four frames over 0.89 m, the first two slower than 17 m/s: the graph's warp
+  query is not ported, the host moves straight at the speed). A wall 1.6 m behind: no stick, the ped ends short of it (no take has that distance).
+- Still earlier than MSM2 by about seven frames per shot: MSM2's third press to the effect is 15 frames (4102 -> 4117), the host's 8, because the host's weapon fires two
+  frames after the press and MSM2's Firing state is entered three to five frames after it and fires two to three later. That is the try-fire and the weapon's states (item 4).
+
+### 1. What is read of the wall's own inputs, and what is not ported
+- The finder is the bot's WallHitTrajectoryCheck component (vtable 0x5335dc0): probes along the bot's trajectory. Its update, by size 0x62cb50 (451 instructions), is NOT read;
+  the query and both stick tests are read (round ten) and NOT ported. No oracle this round.
+- Kind 6 is not hosted: the probes' heights and directions are in the unread update, and no take has a kind 6 stick. Its clips are baked (react_webbed_towall 14 frames,
+  react_webbed_wall 177): nothing to bake. The plaza's wall stays a low pin until the finder is ported.
+- The react node's wall types: the nodegraph authors none on the StatusWebbedImpact knock-back node (its definition in react_hunter.twam: React_ImpactWeb, Distance 1.5,
+  DistanceMax 3, the WallHitReactionType holder null). Which object 0x4aecf0 is given then is not read; the take's words are what a default light type would give.
+- The request builder 0x4bd5f0: NOT ported.
+
+### 3. A take for kind 6 with cheap hooks: re/specs/gadgets/wall_kind.spec (9c58b938c)
+`harness/fight.py dev/webwall-2 --video --plan "rb*3,wait:5,rb*3,wait:5,rb*3,wait:5,rb*3,wait:5" --spec re/specs/gadgets/wall_kind.spec --spec
+harness/hook/specs/testset/state.spec`. Hooks and their rates: webbed_try 0x4b2810 and wallstuck_request 0x4bd5f0 (once per stick in dev/webshot-4 / 5), wallstuck_enter
+0x896610 (once per stick), wallstuck_update 0x897b80 (once a frame per stuck bot), bot_setstate 0x3675f10 (about three a frame there, capped at 16); not measured:
+walltype_setup 0x4aecf0 (once per reaction with a wall type), finder_feature 0x62b210 (once per query that finds a feature) and finder_query 0x62c030, whose second caller
+0x58f1d0 is not read: drop finder_query first if the rate falls. What stalled the last list was shot.spec (q_ray / q_sweep on every ray and sweep of the game, the component
+lookups h48_*). fight.py goes to the nearest enemy, so it cannot choose a tall wall: the second step's hunter is the generator's (kind 5); a kind 6 stick needs a hunter that
+happens to stand before a tall wall, or the hero walked to one by hand.
+
+### 4. Not started
+The input read 0x1859a30, the slot states and the fire modes.
+
+### Tests (tools/capped.sh, ulimit -c 0; load 8 .. 11)
+webshooter_host 41 checks ok. ctest after the last code change: webshooter_host, enemy_host, webstrike_host, webwhip_host, webthrow_host, airfire_host, melee_weblines_host,
+ranged_target_host pass (airfire_host aborted once on a binary from before the rebase: TSAG0006; rebuilt). No oracle was added or rerun; no mutants. The plugin's cross
+build was not run; enemy.cpp and webshooter.cpp pass the mingw compiler's syntax check with the head build's flags.
+
+### Shared files touched
+enemy.cpp (the Bot's `pinTo` / `pinning`, webWall's warp target, the pinned branch of frame()), tests/host/ped_world.h (frames of the take, the hit and the last move),
+re/specs/gadgets/wall_kind.spec (new).
+
+### What the lead should look at in GTA
+1. The plaza wall line (`--button RB --peds 1 --presses 4 --gap 0.7 --dist 8.6 --heading 100`): at the third tap the ped flinches for two frames and is then carried to the
+   wall in about three frames instead of appearing there; the kind is still the low pin.
+2. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 6` in the open: as in round ten; the death about 0.1 s later (the window).
+3. For the side by side: line the first taps up by the pad records (frame 3975 in dev/webwall-1), not by the step's video time.
+

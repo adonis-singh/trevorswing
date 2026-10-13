@@ -752,3 +752,32 @@ ApplyImpactDirection} and StatusWebbedEffect with AR_WebStruggle; the effect its
 react_impactweb (40 frames, two variants), react_webbed_toground, react_webbed_towall(_low), react_webbed_wall(_low) are there (every React_* class of the hunter's animsets is in
 the bake's list already); React_Webbed_Partial is not, because it is not a layer-0 full-body class (the bake's filter), so adding its name to ENEMY_CLASSES would not bake it.
 
+## Round eleven of claude-rangedtarget (2026-10-13): the stick's order and frames, the wall check's setup, the finder's class
+
+### The order and the frames (dev/webshot-4, dev/webshot-5, dev/webwall-1's nav hook wt_upd)
+| | third RB press | effect, reaction starts | 0x4b2810 and BotStateWallStuck | body at the wall | settled |
+|---|---|---|---|---|---|
+| webshot-4 | 3981 | 3996 | 3998 | | |
+| webshot-5 | 4102 | 4117 | 4119 | 4123 | 4127 |
+| webwall-1 (step 2) | 4011 | | (the hunter moves from 4029) | 4032 | 4035 |
+The hunter stands 1.05 .. 1.08 m from the wall point in all three. The body's travel is BotStateWallStuck's own warp (0.16, 0.18, 0.32, 0.23 m in webwall-1's four frames at
+56 fps; warp speed 17 m/s), not the knock-back reaction, which lasts two frames here. In webwall-1 the presses are at record frames 3975, 3993, 4011: **44 frames (0.79 s) after
+the step line's frame 3931 / video 18.96 s**, so on the video the first tap is at about 19.75 s and the stick at about 20.7 s, one second after the first tap.
+
+### The wall type setup, BehaviorBotReactGraph 0x4aecf0(behavior, event, wall type, ..) (read; not ported)
+Returns at once without a wall type object (r8). Light type (WallHitReactionTypeLight): the check distance is InitialCheckDistance (+0x2c) when it is not negative; else, when
+AllowWallStick (+0x28) and the bot is webbed (the +0x70 component's +0x108 / +0x10c bit 0) and the bot config's ImpactWebDistToWallStuck (+0xac) is not 0: that value, raised to
+the event's WallStickDistance when 0xbe0a00(&out, event) finds one (custom data 0xe4844dab); else the config's LightWallHitDetectionDistance (+0xb8). 0x4aefe0(behavior, event,
+distance, ..) seeds the trajectory check with it (not read). Then +0x3b0 = 1, +0x3b4 = the type's Delay (+0x30), +0x3b8 = its MaxDuration (+0x34) when above 0, else **0.1**
+(0x52f7de8), +0x3b2 |= AllowWallStick. The heavy type (4aee82 ..) sets +0x3b1, +0x3bc, +0x3c0 and its own delay and duration (default -1). 0x4a7dc0 and 0x4ab910 clear the words.
+The hunter's react graph (react_hunter.twam, built from the install's nodegraph) has for the StatusWebbedImpact answer a BotReactKnockbackNodeDef named 0xda8cf860: ReactDriverName
+React_ImpactWeb, FaceAttacker 1, Distance 1.5, DistanceMax 3, FallInterruptHeight -1, BustBreakables / ClampToNav / AllowGenericDeath 1, and **no WallHitReactionType** (the holder
+at +0xf0 is null). Where the type object the takes' reaction had comes from then (types 1 / 0 / 1, delay 0, window 0.1) is not read: walltype_setup in wall_kind.spec dumps it.
+The install authors WallStickDistance 2.5 for the charged web blast and nothing for the plain shot (the takes' event carries 1.0).
+
+### The finder is WallHitTrajectoryCheck
+Vtable 0x5335dc0 (ClassInfo 0xad99ab0; slots 0x62ae20, 0x62ae00, 0x62ae10, 0x62af20, 0x62adf0), a component of the bot. Its functions lie from 0x62ae20 to 0x62de60: the query
+0x62c030 (401 instructions), the stick tests 0x62bcb0 / 0x62ba30, the feature writer 0x62b210, 0x62c820 (133, no calls: the height under a block), 0x62de60 (26), the block
+helpers 0x62b430 / 0x62b590 / 0x62b730 / 0x62bf40 and 0x62cb50 (451 instructions, 20 calls: by size the update that issues the probes; not read). The feature's +0x18 vector
+((17.6, 0, 13.1) in the take, 22 m/s) is the finder's +0x6a8: a velocity, so the blocks are probes along the bot's trajectory. Besides 0x4b2810 the query has one caller, 0x58f1d0.
+
