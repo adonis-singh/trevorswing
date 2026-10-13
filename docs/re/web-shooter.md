@@ -869,3 +869,54 @@ kDirection (Up 0xfc9d388b, South 0xa97bead5, North 0x3444af63, Down 0xc5de725a) 
 a kind 6 stick's classes resolve nothing there and the bake's variant match (`BakedClips::corners`, vacuously true without a resolved clip) shows the first baked
 variant of each.
 
+
+## Round fifteen of claude-rangedtarget (2026-10-13): the bot hit react component's tags, the hit react config's defaults, the weapon's input read
+
+### The pose and direction tags (ported: port/botstate/hit_react_tags.cpp, msm2/hit_react_tags.h; from the disassembly)
+The component (class 0xadf08f0): +0x10 a pointer to the bot's object slot (the object: +0x20 the forward row, +0x5f u8 not posed, +0x78 the forward's scale, +0x80 the
+skeleton, +0xd8 the joints' model matrices), +0x48 the owner (+0x98 its mover), +0x310 the BotConfigHitReactGame, +0x354 the anim graph's handle.
+- **0x69acb0(component)**: config +0x84 (the name hash of ActorOrientationJoint), 0x4a5d0d0a "spine" without a config.
+- **0x69cb80(component, joint, withMotion)**: nothing without the joint (0x2b16f20; an object with +0x5f set counts as none). M = the joint's model matrix (0x2b15dc0:
+  the object's +0xd8 array, so the tags are about the pose in the model's own space, not the world). The chest vector is M's third row; with withMotion and a mover
+  it is turned about x (0x3129480) by 45 degrees times clamp((|s| - 3) / 9, 0, 1), to the side of s, where s = the mover's speed over the last 0.1 s (vf27
+  0x350b910(direction, 0.1, 1, 0): the velocity's length, the direction its unit vector or the object's forward when it is zero, vf23 0x350b700) times the
+  direction's part along the object's forward. **kChestFacing 0x6352ddc7** = kChestFacingUp 0xeb10549f when the vector's y is above 0, else kChestFacingDown
+  0xaf749ff1; an AnimChestFacingOverrideEvent 0x11506f5e of the graph's playing instance (Handle_Get of graph +0x70, registry 0xba9da60) at or before its time
+  (duration +0x400 times phase +0x3f4; the query's constructor 0x32566c0 moves the time by the instance's start offset +0x3d0: for a loop by duration * offset and
+  wrapped, else (duration - t) * offset + t) replaces it with the event's ChestFacing value (the DDL object's +0x138, an index of the tag value enum 0xfdd79442
+  looked up in [[0x9e9ba70] + 0x20]; index 0 kAny by its SetDefaults 0x20f4080) unless an AnimChestFacingClearOverrideEvent 0x94fb37c0 is at the same time or later
+  (0x32577b0 finds the latest event of a type within [0, t] from the end of the list). **kZAxisFacing 0x70f2b9d8** = kZAxisTowardsHead 0x34073604 when M's second
+  row has z above 0, else kZAxisTowardsFeet 0xad039457. With a head joint 0x37519912: **kUprightStyle 0xf455132e** = kUpsideDown 0xdf633a68 when the head is more
+  than 25 degrees under the joint (-Atan2(dy, the flat length) in degrees above 25), else kUpright 0xe3f3f57a.
+- **0x69cfd0(component, normal, instance)**: **kDirection 0x04548da6** = kDirectionDown 0xc5de725a for a normal's y above 0.9, kDirectionUp 0xfc9d388b under -0.9,
+  else kDirectionSouth 0xa97bead5 when the object's forward (0, 0, 1 without an object) has a part above 0 along the normal (the bot's back to the wall), else
+  kDirectionNorth 0x3444af63. **kImpactSpeed 0xbe7c190b** = kImpactSpeedFast 0xcfb58e69 from 10 m/s (the mover's vf27 over 0.066 s; no mover: slow), else
+  kImpactSpeedSlow 0xdfd4b670. With an instance both go to its own tag set (0x28f3b50 on instance +0x58 when its flags +4 have 0x2000000 or its pin count +0x36c
+  is not 0, else on [instance + 0x50]); without, to the graph (0x28ce990), with the graph's float Speed 0x16753237 = clamp((speed - 2) / 18, 0, 1) (0x28cebc0).
+BotStateWallStuck::OnEnter calls 0x69cb80(component, 0x69acb0(component), 1) and 0x69cfd0(component, the wall's world normal, 0) before it requests its clips.
+Six of the hunter's clips carry the override event (18f5f2ed, 6acc2360, be606ba6, ceac11f0, d3a92148: Up; c4bebc1f: Down), none the clear.
+
+### The wall classes' groups (data/anim/graph/hunter.tsag; corrects round fourteen's section "The tall classes' tags")
+| class (clip group) | entry tags | clip (length) |
+|---|---|---|
+| React_Webbed_ToWall (cbdf4a0c) | kDirectionSouth + kUpsideDown / North + UpsideDown / North + Upright / South + Upright / Up / Down | d07e31d0 / 2784bfee / b7a382e8 / 675dfc44 (0.233 s each) / e6f8f86d (0.433) / 5e2eef65 (0.267) |
+| React_Webbed_Wall (7893b4fd) | the same six, and Down with 0xd2af81f0 = 0x85e3862c | 308d8b2b (5.7) / c7770515 (4.567) / a5bd4927 (4.6) / 7543378b (5.733) / 68e7e640 (5.867) / 9a65db18 (6.0); ccd6a90d (5.433) |
+The hashes round fourteen named for the other tags (0xbe7c310b, 0x6352d6c7, 0x70f2c5d8 and their values) do not exist; the real ones are above.
+
+### BotConfigHitReactGame's defaults (SetDefaults, vf10 0x1d5a6f0)
++0x58 10, +0x5c 20, +0x60 20, +0x64 15, +0x68 15 (DamageBotOnBreakableBust .. ConcussiveStatusFriendOnFlung), ActiveFinisherBarsRequired 1, CanWallFlop 1,
+ActorOrientationJoint "spine" (0x4a5d0d0a), CanStickToWalls 1, CanCarHoodFlip 1, MinHighChestAboveGround 0.75, MinLowChestAboveGround 0.1, CanBeRangeStealthKilled 1,
+CanBeMeleeStealthKilled 1, StealthKillWallQueryOffset 1.0, +0x9c .. +0x9f 0 / 0 / 1 / 1, +0xa0 .. +0xa4 1 / 0 / 0 / 0 / 0, MaxIronRushDistancePostImpactPct -1,
+ImpactWebDistToWallStuck 1.0, MaxWebFinisherDelayTime 0.3, LimbPinnedStunnedTime 3.0, LightWallHitDetectionDistance 1.0, TimeBeforeFallRecover 1.0,
+MinFallRecoverTime 1.0. The hunter's StandardEnemyHitReactConfig authors of the wall check's values only CanStickToWalls 1 and CanWallFlop 1 (and
+MaxWebFinisherDelayTime 0.5, DamageBotOnWallImpact 20, DamageBotOnBreakableBust 0).
+
+### WeaponGame's input read, vf92 0x1859a30(w, out, input, f, mode) (ported: port/state/weapon_try_fire.cpp `WeaponGameReadInputs`)
+The base's read 0x3734fa0 answers without a user (0x3737cb0), without its button cache (component 0xb21fc70), without an input table, or when the mode's button is 0.
+The button: the u32 at input + 0x18 * mode[+8] + 0x14, kept at w +0x67c. Byte 0: both of the weapon manager's 0x115df10 / 0x115de80(manager, 0x1896da0(manager,
+[w + 0x10])) (the manager: [0x29bd7b0(w + 0x5c8) + 0xd8]), else HeroButtonCache_Pressed(cache, button, f, 0, sinceDown) with sinceDown when the user has a
+HeroWeaponStateFiring component 0xb2639b0 or its component 0xb224210 has bit 4 of +0x934. Byte 1: 0x1056430(cache, button, 0.2, -1, 0, 0), held for 0.2 s. Byte 2:
+0x10569d0(cache, button, f, 1e30, 0, 0), a tap after any hold. Byte 3: 0x10569d0(cache, button, f, the f32 global 0xc27a008, 0, 0).
+f is 0.2 on all 21,870 calls of dev/webshot-5. 0xc27a008 is 0 in the image; IDA has twelve reads and no write; it lies in a block 0xc27a000 that the debug record
+at 0xa890128 names "Weapon" (0xc27a004 is the charge test's switch). The install's triggers are kSingleShotTap = 8 of enum 0x402910d0, the value of
+WeaponTriggerDataGame.TriggerType (+0xc of the mode definition, what vf62 returns): the base try-fire's kind 8 asks for the shot on byte 3.

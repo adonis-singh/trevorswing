@@ -1256,7 +1256,7 @@ re-seed by distance are as they were. Addresses and layouts: docs/re/web-shooter
   kDirection and kUprightStyle only: South + Upright 675dfc44 / 7543378b, North + Upright b7a382e8 / a5bd4927, South + UpsideDown d07e31d0 / 308d8b2b, North +
   UpsideDown 2784bfee / c7770515 (the hang the plugin showed for every tall stick: the bake's first variant), Up e6f8f86d / 68e7e640, Down 5e2eef65 / 9a65db18.
   Every ToWall variant is 0.233 s long. The Low classes are keyed by kDirection alone. kChestFacing, kZAxisFacing and kImpactSpeed key none of the four classes.
-- enemy_host (86 checks, all ok) shows per case the clips and the frames; all intros run their length (the held class 11 .. 13 frames after the enter):
+- enemy_host (82 checks, all ok) shows per case the clips and the frames; all intros run their length (the held class 11 .. 13 frames after the enter):
   | case | intro | held |
   |---|---|---|
   | tall, back to the wall (standing; and after React_ImpactWeb) | react_webbed_towall_v8afe99a9 (675dfc44) | react_webbed_wall_v82d5d93f (7543378b) |
@@ -1306,8 +1306,9 @@ re-seed by distance are as they were. Addresses and layouts: docs/re/web-shooter
 
 ### Tests (tools/capped.sh, ulimit -c 0; load 8 .. 15)
 ctest after the last code change, 29 tests, all pass: enemy_host, webshooter_host, webstrike_host, webwhip_host, webthrow_host, airfire_host, melee_weblines_host,
-ranged_target_host, melee_manager_host, melee_range_host, kick_host, swingkick_host, finisher_press_host, takedown_press_host, the seven botstate oracles
-(botstate_hit_react_tags_oracle new), the weapon oracles under tests/state (state_weapon_input_oracle new), status_tracker. The whole tree builds (ninja -C build).
+ranged_target_host, melee_manager_host, melee_range_host, kick_host, swingkick_host and swingkick_host_testset, finisher_press_host, takedown_press_host, the
+seven botstate oracles (botstate_hit_react_tags_oracle new), state_weapon_fire_tm / try_fire / input (new) / game / manager oracles, state_weapon_config,
+status_tracker_oracle. The whole tree builds (ninja -C build).
 enemy.cpp, webshooter.cpp, status_config.cpp, wall_request.cpp and hit_react_tags.cpp pass the mingw compiler's syntax check with claude-weblines' build-mingw
 flags; the plugin's cross build and the rest of ctest were not run.
 
