@@ -1,6 +1,6 @@
 // Oracle test of port/camera/combat_camera.cpp against Spider-Man2.exe (docs/re/combat-camera.md): Camera2::CombatCameraMover's distance step 0x996a50
 // with the fit distance's hysteresis 0x996fc0; the solve's framing push 0x993100 with its frustum 0x994f50, planes 0x9945e0 and plane push 0x9941f0
-// (the last two also on their own); the solve vf23 0x990870 whole. The originals run on random mover, blender, config, camera, viewport, actor and
+// (the last two also on their own); the solve vf23 0x990870 whole; the zoom entry pick 0x996910; vf20 0x990f30 (its base 0x3343200 a stub). The originals run on random mover, blender, config, camera, viewport, actor and
 // component images (NaN, infinities, signed zeros included). Stubs: the handle resolve 0x29bd7b0 (the blender, the camera, the hit effects, the
 // component at +0xff0), the camera's node 0x2983930, the default viewport 0x2c97530, the actor's position 0x29ba760 and component lookups 0x29bd860 /
 // 0x29bea20, the camera collision 0x334ae60 (it answers a random length and scale and logs its arguments; CameraCollision_Update has its own oracle)
@@ -31,8 +31,9 @@ namespace {
 
 alignas(16) uint8_t g_mover[2][kMoverSize], g_blender[0x8ed8], g_entry[0x88], g_speed[0x20], g_camera[2][0x80], g_viewport[0x420], g_config[0x830];
 alignas(16) uint8_t g_hitfx[0x120], g_pitch[0x400], g_node[0x40], g_actor[0x100], g_xf[0x80], g_offset[2][0x60], g_limits[0x300], g_target[0x20], g_targetActor[0x20], g_zero[0x10];
+alignas(16) uint8_t g_entries[8][0x88];
 uint64_t g_base;
-int g_err, g_errLine;
+int g_err, g_errLine, g_baseCalls;
 #define ERR (g_err++, g_errLine = __LINE__)
 
 struct World {
@@ -87,6 +88,10 @@ MSABI void s_collide(uint8_t* actor, uint8_t snap, float dt, const float* offset
 MSABI void s_setPosition(uint8_t* node, const float* p) {  // 0x2cf6a30
   if (node != g_xf) ERR;
   g_log[0].push_back({kLPosition, {p[0], p[1], p[2]}});
+}
+MSABI void s_refreshStick(uint8_t* mover, float) {  // 0x3343200, FollowCameraMover's vf20 (FollowCameraMover_RefreshStickConfig: its own oracle)
+  if (mover != g_mover[0]) ERR;
+  g_baseCalls++;
 }
 MSABI uint64_t s_zero() { return 0; }
 MSABI void s_void() {}
@@ -235,10 +240,15 @@ int main(int argc, char** argv) {
   const auto oFrame = o.fn<MSABI float* (*)(void*, float*, const float*, float)>(0x993100);
   const auto oPlanes = o.fn<MSABI void (*)(const void*, float, float, float, float, float, float, void*)>(0x9945e0);
   const auto oPush = o.fn<MSABI float* (*)(float*, const void*, const float*)>(0x9941f0);
+  e.patch_jump(0x3343200, (const void*)&s_refreshStick);
+  const auto oPick = o.fn<MSABI void (*)(void*)>(0x996910);
+  const auto oStick = o.fn<MSABI void (*)(void*, float)>(0x990f30);
+  uint8_t& fixedStick = e.ref<uint8_t>(0x99e765c);
   const auto oSolve = o.fn<MSABI void (*)(void*, void*, float, uint8_t, uint8_t)>(0x990870);
   g_clock = &e.ref<double>(0xc10e6e0);
   const float dts[] = {0.0f, -0.0f, 0.0164f, 0.0167f, 0.0179f, 1.0f / 60, 0.001f, -0.01f, 0.1f};
-  int noSpeed = 0, changes = 0, arrivals = 0, skipped = 0, dirs[3] = {}, eased = 0, taken = 0, counts[5] = {}, points = 0, pivotsMoved = 0, behind[5] = {};
+  int noSpeed = 0, changes = 0, arrivals = 0, skipped = 0, dirs[3] = {}, eased = 0, taken = 0, counts[7] = {}, points = 0, pivotsMoved = 0, behind[5] = {};
+  int picked[3] = {}, held = 0;
   int solved = 0, lensSet = 0, framed = 0, offsets = 0, positions = 0, shortened = 0;
   for (int i = 0; i < n; ++i) {
     uint8_t* m = g_mover[0];
@@ -248,7 +258,43 @@ int main(int argc, char** argv) {
     const bool special = r.chance(20);  // NaN, infinities and signed zeros among the vectors
     const auto f = [&](float scale) { return special ? F(scale) : r.uni(-scale, scale); };
     const float dt = r.chance(60) ? dts[r.next() % 9] : f(0.05f);
-    if (kind < 25) {  // 0x996a50 with 0x996fc0
+    if (kind < 6) {  // 0x996910
+      counts[5]++;
+      RandomBytes(g_config, sizeof g_config);
+      for (auto& en : g_entries) RandomBytes(en, sizeof en);
+      const uint32_t names[6] = {0, 0x1111, 0x2222, 0x3333, 0x4444, uint32_t(r.next())};
+      Config config;
+      const uint32_t count = uint32_t(r.next() % 9);
+      for (uint32_t q = 0; q < 8; q++) {
+        put<uint32_t>(g_entries[q], 0x14, names[r.next() % 6]);
+        if (q < count) config.zoom.push_back({get<uint32_t>(g_entries[q], 0x14), {}, {}});
+      }
+      put<uint64_t>(g_config, 0xd8, reinterpret_cast<uint64_t>(g_entries));  // 0x3098730: a non-negative qword is the array's address
+      put<uint32_t>(g_config, 0xe0, count);
+      put<uint64_t>(m, kConfig, reinterpret_cast<uint64_t>(g_config));
+      RandomBytes(g_blender + 0x98, 0x320);
+      g_blender[0x98 + 0x2b8] = uint8_t(r.chance(30) ? 0 : r.chance(80) ? 1 : r.next());
+      put<uint32_t>(g_blender, 0x98 + 0x2f4, names[r.next() % 6]);
+      std::memcpy(g_mover[1], m, kMoverSize);
+      oPick(m);
+      const int index = PickZoomEntry(g_mover[1], g_blender[0x98 + 0x2b8] != 0, get<uint32_t>(g_blender, 0x98 + 0x2f4), config);
+      if (index >= 0) put<uint64_t>(g_mover[1], kZoomEntry, reinterpret_cast<uint64_t>(g_entries[index]));
+      picked[index < 0 ? 0 : index == 0 ? 1 : 2]++;
+      k.eq_bytes({g_mover[1], kMoverSize}, {m, kMoverSize}, "0x996910", uint64_t(i));
+    } else if (kind < 12) {  // 0x990f30
+      counts[6]++;
+      put<float>(m, kStickScale, r.chance(30) ? 1.0f : r.chance(85) ? r.uni(0.5f, 3.0f) : F(3.0f));
+      m[kStickPlain] = uint8_t(r.chance(45) ? 0 : r.chance(80) ? 1 : r.next());
+      for (size_t off = 0x30; off < 0xa0; off += 4) put<float>(m, kStickCopy + off, r.chance(90) ? r.uni(0.0f, 400.0f) : F(400.0f));
+      fixedStick = uint8_t(r.chance(85) ? 0 : r.chance(80) ? 1 : r.next());
+      std::memcpy(g_mover[1], m, kMoverSize);
+      g_baseCalls = 0;
+      oStick(m, dt);
+      ScaleStick(g_mover[1], dt, fixedStick != 0);
+      held += fixedStick != 0;
+      k.eq_u32(uint32_t(g_baseCalls), 1, "0x990f30 base call", uint64_t(i));
+      k.eq_bytes({g_mover[1], kMoverSize}, {m, kMoverSize}, "0x990f30", uint64_t(i));
+    } else if (kind < 25) {  // 0x996a50 with 0x996fc0
       counts[0]++;
       const DistanceIn in = RandomDistance(m);
       std::memcpy(g_mover[1], m, kMoverSize);
@@ -391,5 +437,6 @@ int main(int argc, char** argv) {
                counts[0], noSpeed, skipped, changes, arrivals, dirs[0], dirs[1], dirs[2], taken, eased);
   std::fprintf(stderr, "%d cases of 0x990870: %d ran (%d set the lens, %d framed, %d moved the offset component, %d set a position, %d left the scale below 1)\n", counts[4], solved, lensSet, framed, offsets,
                positions, shortened);
+  std::fprintf(stderr, "%d cases of 0x996910: none / the first entry / a later one %d/%d/%d; %d cases of 0x990f30 (%d with the scale held at 1)\n", counts[5], picked[0], picked[1], picked[2], counts[6], held);
   return k.report();
 }

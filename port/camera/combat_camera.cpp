@@ -64,6 +64,27 @@ void DistanceStep(uint8_t* m, float dt, const DistanceIn& in) {
   wr<float>(m, kHeldBlend, ease ? ExpDecay(rd<float>(m, kHeldBlend), rd<float>(m, kHeldDistance), rd<float>(m, kDistanceGain), dt) : rd<float>(m, kHeldDistance));
 }
 
+int PickZoomEntry(uint8_t* m, bool named, uint32_t name, const Config& config) {
+  wr<uint64_t>(m, kZoomEntry, 0);
+  wr<uint32_t>(m, kZoomName, named ? name : 0u);
+  for (size_t i = 0; i < config.zoom.size(); i++)
+    if (!named || name == 0 || config.zoom[i].name == name) return int(i);
+  return -1;
+}
+
+void ScaleStick(uint8_t* m, float dt, bool fixed) {
+  if (fixed) {
+    wr<float>(m, kStickScale, 1.0f);
+    return;
+  }
+  const bool wide = m[kStickPlain] == 0;
+  const sf scale = ExpDecay(rd<float>(m, kStickScale), wide ? 2.5f : 1.0f, wide ? -4.0f : -8.0f, dt);  // .rdata 0x530c298, 0x532a1f8, 0x531efcc
+  wr<float>(m, kStickScale, float(scale));
+  if (!(scale < 1.0f || scale > 1.0f)) return;  // vucomiss / je: an unordered scale leaves the copy
+  for (size_t off : {size_t(0x30), size_t(0x34), size_t(0x38), size_t(0x3c), size_t(0x40), size_t(0x90), size_t(0x98), size_t(0x9c)})
+    wr<float>(m, kStickCopy + off, float(scale * rd<float>(m, kStickCopy + off)));
+}
+
 Frustum FramingFrustum(float lens, float viewport41c, const float mult[4]) {
   const sf half = 0.5f;  // .rdata 0x52f7df0
   const sf t = crt_tanf(float(sf(lens) * half));

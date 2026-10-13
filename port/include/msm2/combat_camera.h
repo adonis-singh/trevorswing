@@ -30,6 +30,10 @@ constexpr size_t kZoomEntry = 0x540,     // the ZoomToFitEnemies entry in use (C
                  kConfig = 0x3d8,        // the CombatCameraConfig, a pointer
                  kFrameMatrix = 0x1018,  // Mat4: the frame the framing frustum is built in (the camera actor's matrix at the enter)
                  kYaw = 0x2cc, kPitch = 0x2d0, kBasis = 0x210,  // FollowCameraMover's: the angles (rad) and the Mat3 they turn in
+                 kStickCopy = 0x70,         // FollowCameraMover's copy of the CameraStickConfig (speeds +0x30 .. +0x40, turn accelerations +0x90 .. +0x9c)
+                 kZoomName = 0x550,         // u32: the blended context's ZoomToFitEnemiesByName name, 0 without one
+                 kStickPlain = 0xcc4,       // u8: zero: the stick's speeds ease to 2.5 times the config's; else to the config's
+                 kStickScale = 0xccc,       // f32: the factor the stick config copy is scaled by each frame
                  kTarget = 0xfb0,           // Vec3: the tracked target position the boom hangs from
                  kCollisionSource = 0xfd4,  // Vec3: where the collision check starts
                  kWanted = 0xfe0,           // Vec3: the camera position before the collision
@@ -60,13 +64,14 @@ struct Config {
   float frustum[4] = {0.9f, 0.9f, 0.9f, 0.9f};  // +0x198 FrustumSize: LeftMult, RightMult, TopMult, BottomMult (defaults: vf10 0x1ec9790)
 };
 
-// What the distance step reads outside the mover. The context blender (the component at the mover's handle +0x1008) keeps its blended channels from
-// +0x1c8 (BoomMod +0x1c8, FOV +0x228, BaseCameraDistance +0x270, ...) and a second set from +0x4e8 that 0x9c9c40 / 0x9c9b80 return for layer 0
-// (BoomMod +0x4e8, BaseCameraDistance +0x590); a channel is the reflected struct, its value at +0x28 and IsModified behind it.
+// What the distance step reads outside the mover. The context blender (the component at the mover's handle +0x1008) has the blended
+// CombatCameraContext at +0x98 (0x320 bytes in the config's layout: BoomMod +0x130 = blender +0x1c8, FOV +0x190 = +0x228, BaseCameraDistance +0x1d8 =
+// +0x270, ZoomToFitEnemiesByName +0x2c0) and a second CombatCameraContext at +0x3b8, whose parts 0x9c9c40 / 0x9c9b80 return for layer 0 (BoomMod
+// +0x4e8, BaseCameraDistance +0x590); a part has its value at +0x28 and IsModified behind it.
 struct DistanceIn {
   const ZoomSpeed* speed = nullptr;  // [mover +0x548], else [mover +0x540] +0x58 (the entry's DefaultZoomSpeed); null: the hysteresis does nothing
-  bool boomModified = false;         // blender +0x4e8 +0x48: BoomMod.IsModified of the second set
-  bool setDistanceModified = false;  // blender +0x590 +0x2c: BaseCameraDistance.IsModified of the second set
+  bool boomModified = false;         // blender +0x4e8 +0x48: BoomMod.IsModified of the second context
+  bool setDistanceModified = false;  // blender +0x590 +0x2c: BaseCameraDistance.IsModified of the second context
   float setDistance = 0;             // blender +0x590 +0x28
   bool distanceModified = false;     // blender +0x270 +0x2c: the blended BaseCameraDistance.IsModified
   float distance = 0;                // blender +0x270 +0x28
@@ -81,6 +86,16 @@ void ZoomHysteresis(uint8_t* mover, const DistanceIn& in);
 // 0x996a50(mover, dt), called by the enter (dt 0) and the solve: the hysteresis, then the goal (the second set's distance when modified, else the held
 // one), the boom's distance (the blended distance when modified, else eased to the goal) and the held distance's eased copy.
 void DistanceStep(uint8_t* mover, float dt, const DistanceIn& in);
+
+// 0x996910 (the enter and vf13): the ZoomToFitEnemies entry for the blended context's ZoomToFitEnemiesByName (blender +0x98: the Modify byte +0x2b8,
+// the name's hash +0x2f4): the first entry of that name, the first entry without a name, none when no entry has the name. Clears +0x540 and writes
+// the name; returns the entry's index or -1 (the caller stores the entry's address at +0x540).
+int PickZoomEntry(uint8_t* mover, bool named, uint32_t name, const Config& config);
+
+// vf20 0x990f30(mover, dt), after FollowCameraMover's own 0x3343200 (FollowCameraMover_RefreshStickConfig, which refills the stick config copy): the
+// stick's scale eased (to 2.5 at gain -4 while +0xcc4 is 0, else to 1 at -8), then the copy's four speeds, AccelTime, TurnAccel, TurnAccelAccel and
+// TurnAccelMin times it. fixed: the global byte 0x99e765c, which holds the scale at 1.
+void ScaleStick(uint8_t* mover, float dt, bool fixed);
 
 // ---- the framing push of the solve's pivot ---------------------------------------------------------------------------------------------------
 // 0x994f50: the framing frustum's six numbers. The half angle's tangent of the camera's lens (the camera component at the mover's handle +0x48, its

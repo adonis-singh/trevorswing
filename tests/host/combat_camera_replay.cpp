@@ -2,11 +2,12 @@
 // 0x800 bytes before and after every solve, ccm_ctx the context blender's +0x228 .. +0x548 once a frame). Ported so far and replayed here: the distance
 // step 0x996a50 inside the solve. A solve runs its body when it snaps (r9b) or collides (the fifth argument, on the stack and not dumped: FrameB's call,
 // the one whose dt is not FrameA's 0.001); the other solves must leave the image as it was.
-// Read from the take: the image before, dt (xmm2), the blender's blended BaseCameraDistance (+0x270) and its second set's BoomMod.IsModified (+0x4e8
+// Read from the take: the image before, dt (xmm2), the blender's blended BaseCameraDistance (+0x270) and its second context's BoomMod.IsModified (+0x4e8
 // +0x48), which of the entry's default speed or a rule's the mover points at (+0x540 / +0x548). From the install: the speeds. Searched: which rule's
-// speed a rule pointer is (kept per pointer), and the second set's BaseCameraDistance (+0x590, beyond the dump: not modified, or modified with the
+// speed a rule pointer is (kept per pointer), and the second context's BaseCameraDistance (+0x590, beyond the dump: not modified, or modified with the
 // goal the image shows). The game clock 0xc10e6e0 is not dumped: it is taken from the first change the take shows (+0x570 after) and then advanced by
-// the recording's frame dt; every later change's +0x570 checks it.
+// the recording's frame dt; every later change's +0x570 checks it. The zoom entry pick 0x996910 (it runs in vf13, before the solve) is checked through
+// the words it left in the image before the solve; no take's context names an entry, so only the unnamed case is seen.
 //   combat_camera_replay <recordings dir> <MSM2 install> [session ...]
 #include <cstdio>
 #include <cstring>
@@ -46,7 +47,7 @@ int main(int argc, char** argv) {
         std::map<uint64_t, std::span<const uint8_t>> ctxOf;
         for (const auto& c : rec.calls("ccm_ctx")) ctxOf[c.frame] = c.post_dump("ctx");
         int solves = 0, idle = 0, idleChanged = 0, ran = 0, exact = 0, bad = 0, noCtx = 0, changes = 0, clockChecks = 0, clockExact = 0, setModified = 0, ruleCalls = 0, defaultCalls = 0,
-            boomModified = 0, blendedModified = 0, moved = 0;
+            boomModified = 0, blendedModified = 0, moved = 0, picks = 0, pickNamed = 0;
         std::map<uint64_t, uint32_t> ruleOf;  // a rule pointer -> the rule speeds that reproduce every call so far (a bit each)
         bool haveClock = false;
         double now = 0;
@@ -66,6 +67,14 @@ int main(int argc, char** argv) {
             if (ctx == ctxOf.end()) {
                 ++noCtx;
                 continue;
+            }
+            {  // 0x996910 ran in vf13 before this solve: the words it left against the blended context's ZoomToFitEnemiesByName (blender +0x98 +0x2b8 / +0x2f4)
+                uint8_t image[kDump];
+                std::memcpy(image, pre.data(), kDump);
+                const bool named = ctx->second[0x98 + 0x2b8 - 0x228] != 0;
+                const int index = cc::PickZoomEntry(image, named, ts::at<uint32_t>(ctx->second, 0x98 + 0x2f4 - 0x228), config);
+                picks += ts::at<uint32_t>(image, cc::kZoomName) == ts::at<uint32_t>(pre, cc::kZoomName) && (index >= 0) == (ts::at<uint64_t>(pre, cc::kZoomEntry) != 0);
+                pickNamed += named;
             }
             if (haveClock)
                 for (; clockFrame < c.frame; ++clockFrame) now += rec.frame(clockFrame + 1).dt_f64();
@@ -117,10 +126,12 @@ int main(int argc, char** argv) {
         for (const auto& [ptr, mask] : ruleOf) pinned += " " + std::to_string(__builtin_popcount(mask)) + " of " + std::to_string(entry.ruleSpeeds.size());
         std::printf("   %s: %d solves: %d FrameA's (%d changed the image), %d ran the body (%d without a context dump): the distance step %d exact, %d differ; the image moved on %d; "
                     "the speed the entry's default on %d, a rule's on %d (rule pointers %zu, candidates left:%s); %d changes took the clock, the frame-dt clock checked on %d, exact on %d; "
-                    "the second set's distance had to be modified on %d; the blended distance modified on %d, the boom on %d\n",
+                    "the second context's distance had to be modified on %d; the blended distance modified on %d, the boom on %d\n",
                     session.c_str(), solves, idle, idleChanged, ran, noCtx, exact, bad, moved, defaultCalls, ruleCalls, ruleOf.size(), pinned.c_str(), changes, clockChecks, clockExact, setModified,
                     blendedModified, boomModified);
         Check(ran > 1000 && bad == 0 && idleChanged == 0 && noCtx == 0, session + " 0x996a50 in every solve that ran: the mover's 0x800 bytes after, from the bytes before (" + std::to_string(exact) + " of " + std::to_string(ran) + ")");
+        Check(picks == ran, session + " 0x996910's words before every solve that ran: the name and whether an entry is held (" + std::to_string(picks) + " of " + std::to_string(ran) + "; the context named an entry on " +
+                                std::to_string(pickNamed) + ")");
         Check(clockChecks > 50 && clockExact == clockChecks, session + " the game clock advanced by the recording's frame dt meets every change's time (" + std::to_string(clockExact) + " of " + std::to_string(clockChecks) + ")");
     }
     std::printf("combat_camera_replay: %s\n", fails ? "FAIL" : "PASS");
