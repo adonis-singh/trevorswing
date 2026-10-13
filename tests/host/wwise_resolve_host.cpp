@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <string>
 
 #include "wwise_resolve.h"
 
@@ -62,13 +63,16 @@ int main(int argc, char** argv) {
     for (const Case& c : cases) {
         const EventResolver::Result x = r.resolve(WwiseId(c.name), c.switches);
         // A Play action that reaches no sound, or sounds none of which has its media, is a failure whatever the expectation; the rest are classed.
-        const bool haptic = x.sounds && !x.withMedia, silent = x.withMedia && !x.audible();
+        const bool haptic = x.sounds && !x.withMedia && !x.synth, silent = (x.withMedia || x.synth) && !x.audible();
         const Want got = x.ok() ? Want::Plays : x.noPlay ? Want::NoPlay : haptic ? Want::Haptic : silent ? Want::Silent : Want::Plays;
         const bool fine = got == c.want && (x.ok() || x.noPlay || haptic || silent) && (!c.never || x.bestDb < -60.0f) && (c.want != Want::Plays || x.audible());
-        std::printf("%-4s %-44s sounds %2d media %2d audible %-3s (bank %d, streamed %d, prefetched %d) gain %6.1f best %6.1f dB %s\n", fine ? "ok" : "FAIL", c.name, x.sounds, x.withMedia,
+        std::printf("%-4s %-44s sounds %2d media %2d synth %d audible %-3s (bank %d, streamed %d, prefetched %d) gain %6.1f best %6.1f dB %s\n", fine ? "ok" : "FAIL", c.name, x.sounds, x.withMedia, x.synth,
                     x.audible() ? "yes" : "no", x.inBank, x.streamed, x.prefetched, x.gainDb, x.bestDb, x.why.c_str());
         if (!x.unset.empty()) depends.push_back({c.name, x.unset});
-        bad += !fine;
+        // round ten item 2: Play_FOL_Player_Swoosh_Dodge has one codec sound with media and two SoundSeed Woosh sounds that are synthesized (no media exists for them).
+        const bool swoosh = std::string(c.name) == "Play_FOL_Player_Swoosh_Dodge" && !(x.sounds == 3 && x.withMedia == 1 && x.synth == 2);
+        if (swoosh) std::printf("FAIL %s: expected 3 sounds, 1 with media, 2 synthesized\n", c.name);
+        bad += !fine + swoosh;
     }
     // What the host never sets and the loudest sound's chain depends on: the items most events share (the mix buses) once, then each event's own.
     std::map<std::string, int> shared;
