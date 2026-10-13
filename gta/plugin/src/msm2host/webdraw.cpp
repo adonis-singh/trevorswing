@@ -9,7 +9,6 @@ namespace {
 constexpr float kAlpha = 168.0f;  // 0.66 * 255: the web material's cm[4].w
 constexpr const char* kDict = "trevorswing_fx";  // gta/plugin/tools/spidersense_fx.py --web-dump: web_shape is the shell material's shape texture
 constexpr const char* kShape = "web_shape";
-constexpr uint32_t kTexturedMax = 500;
 
 }  // namespace
 
@@ -34,7 +33,7 @@ void WebDrawer::draw(const WebRopes& webs, const WebView& view, const std::vecto
     const bool textured = GRAPHICS::HAS_STREAMED_TEXTURE_DICT_LOADED(kDict);
     uint32_t polys = 0, texturedNow = 0, texturedSeen = 0;
     for (uint32_t i : drawn_) texturedSeen += tris_[i].textured;
-    const uint32_t every = (texturedSeen + kTexturedMax - 1) / kTexturedMax;  // EXPERIMENT: GTA crashed with 1514 textured polys in a frame
+    const uint32_t every = (texturedSeen + kTexturedMax - 1) / kTexturedMax;  // webmesh.h: GTA crashed above ~800 textured polys a frame; a second shell in view is thinned to the share
     uint32_t nth = 0;
     for (uint32_t i : drawn_) {
         const WebTri& t = tris_[i];

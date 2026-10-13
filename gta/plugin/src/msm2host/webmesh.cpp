@@ -1,6 +1,7 @@
 #include "webmesh.h"
 
 #include <algorithm>
+#include <set>
 #include <cmath>
 #include <cstring>
 #include <span>
@@ -254,6 +255,51 @@ WebLineBuilt WebMesh::buildStrand(const CineWebStrand& s, uint32_t index, const 
     return line;
 }
 
+const WebMesh::Coarse& WebMesh::coarse(const msm2::assets::ModelMesh& me) const {
+    const auto found = coarse_.find(&me);
+    if (found != coarse_.end()) return found->second;
+    Coarse out;
+    const uint32_t count = uint32_t(me.verts.size() / 16);
+    std::vector<GVec> bind(count);
+    std::vector<std::array<float, 2>> uvs(count);
+    std::map<std::array<int, 5>, uint32_t> cluster;
+    std::vector<uint32_t> of(count);
+    std::vector<GVec> sum;
+    std::vector<uint32_t> members;
+    for (uint32_t i = 0; i < count; ++i) {
+        bind[i] = decode(me.verts.data() + 16 * size_t(i), {0, 0, 0}, me.positionScale, nullptr).p;
+        int16_t uv[2];
+        std::memcpy(uv, me.verts.data() + 16 * size_t(i) + 12, 4);
+        uvs[i] = {float(uv[0]) / 16384.0f, float(uv[1]) / 16384.0f};
+        const std::array<int, 5> key{int(std::floor(bind[i].x / kShellCell)), int(std::floor(bind[i].y / kShellCell)), int(std::floor(bind[i].z / kShellCell)),
+                                     int(std::floor(uvs[i][0] / kShellUvCell)), int(std::floor(uvs[i][1] / kShellUvCell))};
+        const auto [it, fresh] = cluster.try_emplace(key, uint32_t(sum.size()));
+        if (fresh) sum.push_back({}), members.push_back(0);
+        of[i] = it->second;
+        GVec& c = sum[it->second];
+        c = {c.x + bind[i].x, c.y + bind[i].y, c.z + bind[i].z};
+        ++members[it->second];
+    }
+    // The representative of a cluster: the member nearest its centroid.
+    out.rep.assign(sum.size(), 0);
+    std::vector<float> best(sum.size(), 1e30f);
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint32_t k = of[i];
+        const float n = float(members[k]);
+        const GVec d = sub(bind[i], {sum[k].x / n, sum[k].y / n, sum[k].z / n});
+        if (const float d2 = dot(d, d); d2 < best[k]) best[k] = d2, out.rep[k] = i;
+    }
+    std::set<std::array<uint32_t, 3>> seen;
+    for (size_t i = 0; i + 2 < me.idx.size(); i += 3) {
+        std::array<uint32_t, 3> t{of[me.idx[i]], of[me.idx[i + 1]], of[me.idx[i + 2]]};
+        if (t[0] == t[1] || t[1] == t[2] || t[0] == t[2]) continue;
+        std::array<uint32_t, 3> sorted = t;
+        std::sort(sorted.begin(), sorted.end());
+        if (seen.insert(sorted).second) out.tris.push_back(t);
+    }
+    return coarse_.emplace(&me, std::move(out)).first->second;
+}
+
 WebLineBuilt WebMesh::buildBlanket(const WebBlanketSheet& s, uint32_t index, const WebView& view, std::vector<WebTri>& tris, std::vector<WebPart>& parts) const {
     const msm2::assets::Model& model = *s.model;
     struct Point {
@@ -304,8 +350,9 @@ WebLineBuilt WebMesh::buildBlanket(const WebBlanketSheet& s, uint32_t index, con
                 const float l = std::sqrt(kShellSun[0] * kShellSun[0] + kShellSun[1] * kShellSun[1] + kShellSun[2] * kShellSun[2]);
                 return GVec{kShellSun[0] / l, kShellSun[1] / l, kShellSun[2] / l};
             }();
-            for (size_t i = 0; i + 2 < me.idx.size(); i += 3) {
-                Point a = v[me.idx[i]], b = v[me.idx[i + 1]], c = v[me.idx[i + 2]];
+            const Coarse& cm = coarse(me);
+            for (const std::array<uint32_t, 3>& ct : cm.tris) {
+                Point a = v[cm.rep[ct[0]]], b = v[cm.rep[ct[1]]], c = v[cm.rep[ct[2]]];
                 GVec n = cross(sub(b.p, a.p), sub(c.p, a.p));
                 const float nl = std::sqrt(dot(n, n));
                 if (nl < 1e-12f) continue;
