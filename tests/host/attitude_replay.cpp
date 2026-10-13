@@ -1,9 +1,10 @@
-// Replay of Hero::Attitude (port/character/attitude.cpp: phase A 0xf0a0e0 / 0xf09cf0, phase B 0xf0a370) on the takes dev/hitfx-2 and dev/hitfx-3 (att_phase_b: the
+// Replay of Hero::Attitude (port/character/attitude.cpp: phase A 0xf0a0e0 / 0xf09cf0, phase B 0xf0a370) on the takes dev/hitfx-2, dev/hitfx-3 and dev/hitfx-6 (the one whose fight ends: the tracker out of combat, the 5 s, mode 0) (att_phase_b: the
 // component's words +0x50 .. +0x8c after each frame's phase B). Each frame's words are computed from the frame before's by the port's phase A and phase B and
 // compared byte for byte. The take has no dump of the phases' inputs: the ones phase B stores as flags are read from the frame's own flags (the weapon
 // states' two, the TM's two modes, the mover's actor component, the combat tracker's state as in or out of combat); the others are searched (the TM's
 // melee state or flag 0x400, the rage and stealth components, the TM's flag 0x100, its vf258, the halo count's shorter limit), the frame time is the
-// recording's (the frame's for 0xc10e6e8 and phase B, the frame before's for phase A). A frame whose message counts or message-set timers (+0x5c .. +0x64, +0x7c, +0x80) change is counted as a message's and restarts the chain.
+// recording's (the frame's for 0xc10e6e8 as phase B reads it and for phase B's dt; the frame before's for phase A's dt and for 0xc10e6e8 as phase A reads it: its 5 s
+// countdown, seen on dev/hitfx-6 only). A frame whose message counts or message-set timers (+0x5c .. +0x64, +0x7c, +0x80) change is counted as a message's and restarts the chain.
 //   attitude_replay <recordings dir>
 #include <cmath>
 #include <cstdio>
@@ -36,7 +37,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "usage: attitude_replay <recordings dir>\n");
         return 2;
     }
-  for (const char* session : {"dev/hitfx-2", "dev/hitfx-3"}) {
+  for (const char* session : {"dev/hitfx-2", "dev/hitfx-3", "dev/hitfx-6"}) {
     const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"att_phase_b"});
     std::map<uint64_t, double> frameDt;
     for (const auto& f : rec.frames) frameDt[f.index] = f.dt_f64();
@@ -45,7 +46,7 @@ int main(int argc, char** argv) {
         if (c.post) at[c.frame] = Of(c.post_dump("comp"));
     int n = 0, exact = 0, messages = 0, bad = 0, byMode[3] = {}, reset68 = 0, inCombat = 0, shortLimit = 0, vf258 = 0, flag100 = 0;
     float longest68 = 0;
-    int usedTime[125] = {};
+    int usedTime[625] = {};
     for (const auto& [frame, after] : at) {
         const auto prev = at.find(frame - 1);
         if (prev == at.end() || !frameDt.count(frame)) continue;
@@ -70,10 +71,10 @@ int main(int argc, char** argv) {
             times[k] = t == frameDt.end() ? 0.0 : t->second;
         }
         float dt = 0;
-        for (int which = 0; which < 125 && !ok; which++) {
-            in.frameTime = times[which % 5];
+        for (int which = 0; which < 625 && !ok; which++) {
+            const double frameTimeB = times[which % 5], frameTimeA = times[which / 125];  // 0xc10e6e8 as phase B reads it, and as phase A does (the 5 s countdown)
             dt = float(times[which / 5 % 5]);
-            const float dtB = float(times[which / 25]);  // phase B's own dt (its two message timers' countdown)
+            const float dtB = float(times[which / 25 % 5]);  // phase B's own dt (its two message timers' countdown)
             for (int combo = 0; combo < 64 && !ok; combo++) {
                 in.tmStateResets68 = combo & 1;
                 in.component220Bit0 = combo & 2;
@@ -82,7 +83,9 @@ int main(int argc, char** argv) {
                 in.tmVf258 = combo & 16;
                 in.component2c8Count = combo & 32 ? 1 : 0;
                 Attitude a = before;
+                in.frameTime = frameTimeA;
                 msm2::hero::AttitudePhaseA(a, dt, in);
+                in.frameTime = frameTimeB;
                 msm2::hero::AttitudePhaseB(a, dtB, in);
                 if (!Same(a, after)) continue;
                 ok = true;
@@ -106,9 +109,9 @@ int main(int argc, char** argv) {
     std::printf("   %s Hero::Attitude: %d frames (mode 0 / 1 / 2: %d / %d / %d; the combat tracker in combat on %d): %d exact, %d a message's, %d differ; in the exact ones the melee "
                 "state or flag reset +0x68 on %d, the TM's flag 0x100 on %d, its vf258 on %d, the halo count's limit was needed on %d; the longest +0x68 %.2f s\n", session, n, byMode[0], byMode[1],
                 byMode[2], inCombat, exact, messages, bad, reset68, flag100, vf258, shortLimit, longest68);
-    std::printf("   the frame time / phase A's dt / phase B's dt from the recording's frame (0 this, 1 the one before, 2 after, 3 two before, 4 two after):");
-    for (int w = 0; w < 125; w++)
-        if (usedTime[w]) std::printf(" %d/%d/%d x%d", w % 5, w / 5 % 5, w / 25, usedTime[w]);
+    std::printf("   phase B's frame time / phase A's dt / phase B's dt / phase A's frame time from the recording's frame (0 this, 1 the one before, 2 after, 3 two before, 4 two after):");
+    for (int w = 0; w < 625; w++)
+        if (usedTime[w]) std::printf(" %d/%d/%d/%d x%d", w % 5, w / 5 % 5, w / 25 % 5, w / 125, usedTime[w]);
     std::printf("\n");
     Check(n > 1000 && bad == 0, std::string(session) + " Hero::Attitude: every frame's words from the frame before's (" + std::to_string(exact) + " of " + std::to_string(n) + ", " +
                                     std::to_string(messages) + " frames a message changed)");

@@ -282,7 +282,8 @@ target_link_libraries(hit_effects_host PRIVATE msm2port tsrec)
 add_test(NAME hit_effects_host COMMAND hit_effects_host ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2 ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam
                              ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_meleeconfig.bin ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc)
 
-# Hero::Attitude's replay on the take dev/hitfx-2 (att_phase_b): each frame's words from the frame before's. Needs the take.
+# Hero::Attitude's replay on the takes dev/hitfx-2, dev/hitfx-3 and dev/hitfx-6 (att_phase_b; the last has a fight's end and the 5 s): each frame's words from the
+# frame before's. Needs the takes.
 add_executable(attitude_replay attitude_replay.cpp)
 target_include_directories(attitude_replay PRIVATE ${CMAKE_SOURCE_DIR}/tests/common)
 target_link_libraries(attitude_replay PRIVATE msm2port tsrec)
