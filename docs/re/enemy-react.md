@@ -831,3 +831,91 @@ it gives the contact up (`+0x1dc = -1`) and goes to the centre of the contact's 
 7. `[[st] +0xa8](st, step, facing, dt, 1)` (vf21): the bot is moved by the step and turned to the facing.
 Recorded sequence (enemyreact-7 frames 3563 .. 3638, then others): bit 7 set; the object made (frame 3618); +0x1f1 bit 0 set by the first hand-over and +0xd8 .. refreshed every frame (the freed slot is made again at the same address); bit 3 set; a frame in
 which the triangle's aim ran (+0x1f1 bit 1 set, +0xd0 = 0); a frame with +0x1dc = -1 (the step reaches the end, bit 3 stays); the next frame clears bit 3.
+
+### Round thirty-one: what MSM2 does to the enemy at web hits one and two (2026-10-13)
+
+The user's note on the RB web shots: "the ped just stands normally when webbed up?" Takes read with a scratch reader over `rec.bin` (not kept: the three
+facts it prints are below): dev/webopen-1 (10 volleys of `rb*3` at hunters of a fight), dev/webshot-4 and dev/webshot-5 (`bot_setstate` 0x3675f10 with the
+state's params, `webbed_add`, `tracker_effect`, `anim_request_bot`; `wt_upd`'s actor matrices for the heading; `nav_hero` for the hero). The lead's
+dev/rbaudio-1 has no bot hook (its `state_enter` 0x3673ab0 saw only the hero's machine; its `wt_upd` shows the targets standing still in the 60 m ring, the
+nearest 4.3 m away, at yaw 90 for 3343 .. 3470 [run]): nothing of this table is from it; its video (frames at 8.3 .. 11.6 s) shows the "?" marker over the target
+after the hit.
+
+#### What MSM2 does, per hit [run, from the takes]
+
+The bot of the three clean cases (an unaware hunter standing, facing away: 144, 144 and 136 degrees off the shooter, 7.65 m / 7.67 m / 17.4 m away):
+
+| | frame (from the hit) | state | class | holds | the heading |
+|---|---|---|---|---|---|
+| hit 1 (`webbed_add`) | 0 (webshot-4 3962, webshot-5 4083); +2 (webopen-1: hit 3409, `bot_setstate` 3411) | **BotStatePlayAnim**, params 0x90 bytes: the bot's position at +5, the state's class crc at +0x1d, a u16, **class 0xcf81507a StandToTense at +0x24**, two floats 100000.0, **speed at +0x30** (0.905 / 1.164 / 1.158: `0.9 + 0.3 u`), blend -1.0 | StandToTense (the group `StandToTense_Group`: five clips of the thug set picked by kDirection, below) | until the clip ends, or the third hit's reaction takes the bot: 34, 35 and 33 frames | turns to the shooter: the yaw starts to change 2 frames after the request (l180: webshot-4 / 5) or 9 frames (webopen-1's 180 to the other side), 0.2 .. 3.3 degrees a frame at speed 1.16 (3.25 steady), 74 degrees 34 frames on |
+| hit 2 | 17 / 14 / 18 frames after hit 1 | nothing (no `bot_setstate` of the bot between the hits) | | the PlayAnim goes on | the same turn |
+| hit 3 (the effect: `tracker_effect`, `effect_enter` 0x16c62c0) | 34, 33, 35 | **BotStateHitReactGame** twice (frames +0 and +1), then **BotStateWallStuck** at +2 with a wall (webshot-4 / 5) or **BotStateWebStruggle** at +62 away from one (webopen-1 3506; the second case 9698: +63) | `React_Webbed_Partial` 0x5ebf400e requested at the effect's start (see below) | WallStuck: to the take's end; WebStruggle: until the effect ends (4 s) | the heading snaps to the shooter on the HitReactGame frames: off by 0.0 .. 4.8 degrees at +1 .. +2 (webshot-4 3998: -0.4; webshot-5 4118: 0.0; webopen-1 3446: 4.8) |
+
+Heading traces (the actor matrix's yaw `atan2(row2.x, row2.z)`, 60 Hz; cumulative degrees toward the shooter after the request): webshot-4 (speed 1.164):
+0:0 4:2 8:6 12:12 16:21 20:31 24:42 28:54 32:67, snapping at 36; webshot-5 (1.158) the same to a degree; webopen-1 (0.905, the other side): 12:-2 16:-7 20:-16
+24:-27 28:-41 32:-56. The same state without a web hit (the bot's own alert, 7 more cases in webshot-4 / 5): the turn ends **facing the hero**: needed 80 degrees,
+turned 79; needed 83, turned 83; needed 80, turned 72; needed 0, turned 0 (heading 0, 1, -8 and 0 degrees off the hero 99 frames on). The clip's own turn is
+a fixed amount, so MSM2 scales it to the angle (a warp of the root rotation; no function of it was read). The "needed 12 degrees" case (the c000 clip) turned -16:
+a variant that does not turn is not warped.
+
+**Between hit 2 and hit 3 and after**: the PlayAnim goes on (the clip is 0.87 .. 1.4 s long, 52 .. 84 frames at speed 1, so it is still playing at the third
+hit 34 frames in). **With no third shot**: no take has an unaware hunter hit once or twice and left alone (the takes' two-shot cases are the BotStateStand type,
+below). Read for the nearest thing, a bot's own StandToTense (webshot-4 5071 / 5083 / 5167, webshot-5 5220 .. 5316): after it comes `BotStatePlayAnim StandToAggro`
+20 .. 93 frames after the StandToTense's request (the speeds 0.92 .. 1.06), then `Goto` / `Aim` / `Shuffle`. Whether a web-hit bot does the same is not recorded.
+
+**Which bots**: of the 25 web-hit clusters in the three takes, 3 got StandToTense (the three standing, unaware hunters); 17 were bots already in the AI's combat states
+(Aim, MeleeGame, Goto, Shuffle, Vault, PlayAnim Aggro_Fidget / Taunt) and got nothing at hits 1 and 2; 4 were the other bot type (`BotStateStand` every frame, tracker
+limit 20) which has no reaction to the shots at all (docs/re/web-shooter.md "A webbed bot away from a wall"); 1 had no state in the window. So the condition the host uses
+([ours: observed]) is the bot has not noticed the hero.
+
+#### Who requests StandToTense [read: IDA `re/image_find.py imm cf81507a`, `re/ida.sh decomp`]
+
+The constant is built by eight functions: `0x501e90` (BehaviorConfirming's vf1, its start; 0x503f90 and 0x504660 are its other two builders), `0x4fc780` (BehaviorCallFriends, from 0x4fbba0),
+`0x5133e0` (BehaviorFalconInvestigateDistraction, from 0x512340), `0x52b630` (BehaviorInvestigate, from 0x5281d0), `0x5a69c0` (BehaviorStandAndInvestigate, from 0x5a5db0), `0x6b2d60`. Each
+builds a BotStatePlayAnim request (class StandToTense, +0x14 a flag word 0x343, blend -1) and queues it through `0x14041f830` / `0x3277e50`. The web-hit bots' speeds (0.905,
+1.164, 1.158) are **BehaviorConfirming's**: `0x501e90`, `0x503f90` and `0x504660` draw `Random24() * 1.7881393e-8 + 0.9` (the constants 0x3299999d and 0x3f666666 at 0x145326514 /
+0x1453059a8, which is 0.9 + 0.3 u); the other five set no random speed (the natural StandToTense's of the takes have 1.000, 1.030, 0.954 as well: those come from either family).
+BotStatePlayAnim's own OnEnter (0x330c920) sets no tag and no facing: the class request, the rate (`0x1428ce590`) and an optional random start (`0x1428ce770`, flag 0x100).
+**Not read**: why the web hit puts an unaware bot into BehaviorConfirming (the perception side: the hit's event reaches the behavior selection; no hook of the takes sees it), what
+sets kDirection for the group, and the warp.
+
+#### Who requests React_Webbed_Partial [read: 0x16c6fb0]
+
+`0x16c6fb0(effect, on)`, called from the effect's OnEnter 0x16c62c0 (0x16c63da, on = 1) and from five state functions (0x6b0aa0, 0x8a0600, 0x8a0a50, 0x8a0c40: the off side): with `on`
+and no handle held (+0x80 <= 0) it requests the class 0x5ebf400e on the effect's actor's anim controller (`0x1428c7080`, blend -1, the handle stored at +0x80); with `off` and a
+handle held it stops it (`0x1428cadb0`) and clears the handle. No hit count or webbed amount is read: it is the **effect's start**, i.e. the tracker's limit (hit 3), for every webbed
+bot (the takes: webshot-5 4117 twice, 4676, 5171; webopen-1 3444, 9635 for four bots at once). The class is a **layer-3** class (`React_Webbed_Partial_Group`: react_dazed_armpartial_thug
+(2.0 s) or its rifle variant, picked by kGripStyle): an arm partial over the body, held while the effect is. The enemy bake's filter is layer 0 and a layer-3 class is not
+baked; the host has no partial layer for a ped (`wallstuck.h` notes it as "requested, not shown").
+
+#### kDirection, the five clips [read: the animset's group, hunter.tsag]
+
+`StandToTense_Group` (enm_thug.animset): entries by kDirection (0x4548da6) with kGripStyle (0x2b3256bf) kGripStyleNeutral (0x56cd1468, the unarmed ones): North 0x3444af63
+alerted_c000_unarmed_thug 0.867 s; East 0xeef2044b alerted_turn_r090 1.167 s; SouthEast 0x609b31a4 alerted_turn_r180 1.4 s; West 0x13eb3383 alerted_turn_l090 0.933 s;
+SouthWest 0x9d82066c alerted_turn_l180 1.3 s. MSM2's axes are right handed: facing +z with y up, +x is on the bot's left, so the WEST clips turn toward the matrix' first row r[0].
+In dev/webshot-4 / 5 the bot turned toward r[0]: the l180 clip (the baked and scaled turn reproduces the take's cumulative turns to 0.7 degrees at the same speed, below).
+
+#### The host [ours where marked]
+
+`MeleeGuests::webTense` (traversal.h), `HostEnemies::webTense` (enemy.cpp), phase `Tense`; `HostWebShooter::hitPed` asks it for a ped whose `WorldPed::aware` is false
+(`GtaWorld::pedAwareOfHero`: not in combat with the hero or fleeing, not hit before, no clear line of sight in front: the user's rule of 2026-10-12), before the World marks the ped struck
+(then it is aware: the second hit does not ask again, as the takes' second taps do nothing). The bot host takes the ped, picks the direction by the shooter's angle off the ped's front
+([ours: observed] the nearest of 0, 90, 180 degrees, boundaries 45 and 135: the takes' three cases are 144, 144 and 136 degrees, all the 180s), sets kDirection and kGripStyle on the bot's
+graph, requests StandToTense (blend -1) at the requester's rate `0.9 + 0.3 u`, and plays it with the clip's root motion on the ped's matrix (RootStep, as the other clip reactions),
+the turn scaled to the shooter's angle (`tenseWarp`: the clip's whole turn is measured over 16 pieces of its root motion; scale = angle / turn when the variant turns at all (> 20 degrees)
+the same way; [ours: observed] the natural turns end facing the hero). The state ends with the clip (GTA's AI has the ped, which is aware: in the fight as the World has it) or at
+the third hit: `webImpact` (the knock-back, unchanged) takes the bot from it and `EndTense` gives the two tags back (the next class picks its clips by its own; a synced guest's
+class is keyed by kDirection too). `moveStart`, the synced join, `webWall`, `syncBegin` and `carryBegin` end it the same way.
+
+Per hit: **MSM2 / host before / host now**
+- hit 1: BotStatePlayAnim StandToTense, turn to the shooter / nothing (GTA's idle with web on him; `World::webImpact` only) / StandToTense's baked clip of the shooter's side, the turn.
+- hit 2: nothing / nothing / nothing (the clip goes on).
+- hit 3: HitReactGame x2, WallStuck or WebStruggle, React_Webbed_Partial, heading snap / the knock-back (React_ImpactWeb) and the wall state, no heading snap, no partial layer / the same, **unchanged**,
+  after the Tense clip (34 frames in at 7.65 m, as the takes).
+- not hosted: React_Webbed_Partial (layer 3), BotStateWebStruggle's struggle away from a wall (webopen-1 3506: the host's knock-back ends in GTA's AI), the heading snap at hit 3,
+  the PlayAnim to StandToAggro after the clip.
+
+Offline: tests/host/enemy_host.cpp "tense" (the five picks, the turn against the takes' traces: 72.7 degrees at 34 frames against 73.7 and 69.9, at most 3.17 degrees a frame against
+3.25, the other side 48 against 59.6 in 33 frames, ends facing the shooter within 0.04 degrees, released after 74 frames, the third's hand-over); tests/host/webshooter_host.cpp 1b / 1c (the
+RB taps at an unaware ped: StandToTense, nothing at the second, React_ImpactWeb at the third; no third: GTA has it back facing him; an aware ped untouched).
+The webopen-1 side lags the take's turn by about 3 frames (the l180 clips agree; the r180's start is later in the host: not found).
