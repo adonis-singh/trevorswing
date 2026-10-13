@@ -23,10 +23,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "harness"))
-CACHE = ROOT / "data/scratch/claude-finbatch/cache"
+CACHE = ROOT / "data/scratch/claude-fincam/cache"
 FPS = 60.0
 HOOKS = {"nav_hero", "wt_upd", "state_enter", "hero_update", "ts_update", "cam_cm", "ak_post_event", "wam_mkmove",
-         "wam_start", "cc_pick", "imp_vib", "cc_mupd"}
+         "wam_start", "cc_pick", "imp_vib", "cc_mupd", "cc_animstate", "cc_pickclip", "cc_syncanchor"}
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -44,14 +44,17 @@ def _dump(rec, c):
 def extract(take: str) -> dict:
     """The take's per-frame data, whole recording: {frames: {frame: qpc}, hero: {frame: [16 floats]}, targets: {addr:
     {frame: [16 floats]}}, scale: {frame: global time scale}, cam: {frame: [16 floats]}, states: [(frame, class)],
-    posts: [(frame, event, obj, [x, y, z])], var: {frame: (hero class, react class)}, starts: [frame], pick: {frame: key}}."""
+    posts: [(frame, event, obj, [x, y, z])], var: {frame: (hero class, react class)}, starts: [frame], pick: {frame: key},
+    camclip: {frame: [camera clip basenames]} (the camera clip whose start pose the camera actor's clip state shows, see camera_index),
+    sync: {frame: [16 floats]} (the manager's sync anchor 0x36a0340, the mover's X), lens: {frame: rad} (the mover's +0x294)}."""
     import recording
     from states import class_names
 
     names = class_names()
     it = recording.stream(take_dir(take), HOOKS)
     rec = next(it)
-    out = dict(take=take, frames={}, hero={}, targets={}, scale={}, cam={}, states=[], posts=[], var={}, starts=[], pick={}, impacts=[], animcam={})
+    out = dict(take=take, frames={}, hero={}, targets={}, scale={}, cam={}, states=[], posts=[], var={}, starts=[], pick={}, impacts=[], animcam={}, camclip={}, sync={}, lens={})
+    index = camera_index()
     heroact = None
     for r in it:
         if isinstance(r, recording.Frame):
@@ -85,6 +88,16 @@ def extract(take: str) -> dict:
             out["impacts"].append(r.frame)
         elif h == "cc_mupd" and r.phase == 1 and "xf" in d:
             out["animcam"][r.frame] = list(struct.unpack("<16f", bytes(d["xf"].data)))
+            if "self" in d:
+                out["lens"][r.frame] = struct.unpack_from("<f", bytes(d["self"].data), 0x294)[0]
+        elif h == "cc_animstate" and r.phase == 1 and "st" in d:
+            st = bytes(d["st"].data)
+            hit = match_camera_clip(index, struct.unpack_from("<4f", st, 0x24), struct.unpack_from("<3f", st, 0x34))
+            if hit:
+                out["camclip"].setdefault(r.frame, [])
+                out["camclip"][r.frame] = sorted(set(out["camclip"][r.frame]) | set(hit))
+        elif h == "cc_syncanchor" and r.phase == 1 and "m" in d:
+            out["sync"][r.frame] = list(struct.unpack("<16f", bytes(d["m"].data)))
         elif h == "wam_start" and r.phase == 0:
             out["starts"].append(r.frame)
         elif h == "cc_pick" and r.phase == 1 and "def" in d:
@@ -92,17 +105,53 @@ def extract(take: str) -> dict:
     return out
 
 
+def camera_index() -> dict:
+    """The install's camera clips: {basename: (quat xyzw, translation)} of the clip's start pose, the header of its motion section 0xE08AA35F (quat at +4, translation
+    at +0x24: what the camera actor's clip state shows as its second transform, docs/re/finisher-feel.md section 12). Cached in the scratch cache."""
+    p = CACHE / "camera_index.json"
+    if p.exists():
+        return json.load(open(p))
+    sys.path[:0] = [str(ROOT / "assets"), str(ROOT / "anim")]
+    from msm2lib import animclip
+    from msm2lib.core import extract_by_name, read_dat1_sections
+    out = {}
+    for line in open(ROOT / "data/msm2/asset_list.txt"):
+        f = line.split("\t")
+        if len(f) < 2 or f[1] != "animclip" or not re.search(r"(aggro|kill|melee|stealth|takedown)", f[0], re.I):
+            continue
+        base = f[0].split("\\")[-1]
+        if not re.search(r"cam(era)?\d*(_export)?\.animclip$", base, re.I):
+            continue
+        asset = extract_by_name(f[0])
+        _, _, pairs, extra = struct.unpack_from("<IBBH", asset, 0)
+        body = asset[8 + pairs * 8 + extra:]
+        d = body[:struct.unpack_from("<I", body, 8)[0]]
+        secs = read_dat1_sections(d)[1]
+        if animclip.S_MOTION in secs:
+            o = secs[animclip.S_MOTION][0]
+            out[base[:-9]] = (struct.unpack_from("<4f", d, o + 4), struct.unpack_from("<3f", d, o + 0x24))
+    CACHE.mkdir(parents=True, exist_ok=True)
+    json.dump(out, open(p, "w"))
+    return out
+
+
+def match_camera_clip(index: dict, q, t, tol: float = 1e-5) -> list:
+    """The camera clips whose start pose is (q, t): the camera actor's clip state shows it bit for bit (error 0 in every recorded case), the other clip states
+    the hook sees (hero and enemy clips) match none."""
+    return [n for n, (cq, ct) in index.items() if sum(abs(a - b) for a, b in zip(q, cq)) + sum(abs(a - b) for a, b in zip(t, ct)) < tol]
+
+
 def cached(take: str) -> dict:
-    p = CACHE / (Path(take).name + ".v2.json")
+    p = CACHE / (Path(take).name + ".v3.json")
     if not p.exists():
         CACHE.mkdir(parents=True, exist_ok=True)
         e = extract(take)
-        for k in ("frames", "hero", "scale", "cam", "var", "pick", "animcam"):
+        for k in ("frames", "hero", "scale", "cam", "var", "pick", "animcam", "camclip", "sync", "lens"):
             e[k] = {str(a): b for a, b in e[k].items()}
         e["targets"] = {str(a): {str(f): m for f, m in t.items()} for a, t in e["targets"].items()}
         p.write_text(json.dumps(e))
     e = json.loads(p.read_text())
-    for k in ("frames", "hero", "scale", "cam", "var", "pick", "animcam"):
+    for k in ("frames", "hero", "scale", "cam", "var", "pick", "animcam", "camclip", "sync", "lens"):
         e[k] = {int(a): b for a, b in e[k].items()}
     e["targets"] = {a: {int(f): m for f, m in t.items()} for a, t in e["targets"].items()}
     return e
@@ -121,6 +170,22 @@ def class_ids() -> dict:
 KNOWN = {"finisher-feel-3": {4396: "WAM_NonKill_1", 5111: "Kill_Heavy_v1", 6789: "Kill_v25", 7718: "Kill_v13", 8483: "Kill_Air_To_Ground_v1", 9410: "Kill_v23"}}
 
 
+# The camera clips' stems of each variety (the install's names, read from the camera clip each take move played): the move's name when the variety hook is stale.
+# Kill_Heavy_v1 is not made by the picker's wam_mkmove at all (finb-5 move 10 reads Kill_v14 while the camera clip is aggro_kill_hit_webface_headslam_cam2, 5.7 s).
+CAMERA_STEMS = {"kill_beast_v1_cam": "Kill_Beast_v1", "aggro_kill_v25_camera": "Kill_v25", "aggro_kill_flyingknee_camera": "Kill_v17", "aggro_kill_kick_flip_webpull_camera": "Kill_v14",
+                "aggro_kill_launch_slam_cam": "Kill_v13", "aggro_kill_popup_spinkick_camera": "Kill_v11", "aggro_melee_killhit_webkick_cam": "Kill_Air_To_Ground_v1",
+                "aggro_kill_backflip_necktoss_camera": "Kill_v16", "aggro_kill_v20_camera": "Kill_v20", "aggro_kill_hit_webwhip_cam": "Kill_v6",
+                "aggro_kill_triangle_combo_camera": "Kill_v15", "aggro_kill_v28_camera": "Kill_v28", "aggro_finisher_26_camera": "Kill_v26",
+                "aggro_kill_hit_webface_headslam_cam": "Kill_Heavy_v1", "aggro_kill_hit_webslam02_spiderman_camera": "Kill_Heavy_v2",
+                "kill_v23_spiderman_cam": "Kill_v23", "aggro_kill_v24_camera": "Kill_v24"}
+
+
+def variety_of_camera(clip: str) -> str:
+    """The variety a camera clip belongs to ('' for none or several)."""
+    names = {v for c in clip.split("|") for k, v in CAMERA_STEMS.items() if c.startswith(k)}
+    return names.pop() if len(names) == 1 else ""
+
+
 def take_moves(e: dict) -> list:
     """The hero's HeroStateMeleeSynced stays: [{start, end, hero_class, name}]; the variety is the newest wam_mkmove
     in the 40 frames before the state's entry."""
@@ -131,8 +196,20 @@ def take_moves(e: dict) -> list:
         end = next((g for g, _ in st[i + 1:]), max(e["hero"]))
         before = [k for k in e["var"] if f - 40 <= k <= f]
         cls = e["var"][max(before)][0] if before else 0
-        out.append(dict(start=f, end=end, hero_class=cls, name=KNOWN.get(Path(e["take"]).name, {}).get(f) or ids.get(cls, f"{cls:08x}")))
+        m = dict(start=f, end=end, hero_class=cls, name=KNOWN.get(Path(e["take"]).name, {}).get(f) or ids.get(cls, f"{cls:08x}"))
+        m["camera_clip"] = take_camera_clip(e, m)
+        m["name"] = variety_of_camera(m["camera_clip"]) or m["name"]  # the picker's per-frame variety is stale when the move comes by another route
+        out.append(m)
     return out
+
+
+def take_camera_clip(e: dict, tm: dict) -> str:
+    """The camera clip a take move played, by its start pose (camera_index): the basename, 'a|b' when several clips share the pose, '' when the move has no
+    anim camera. The camera clip starts with the move and the match is exact, so the frames from 5 before the move to its end are enough."""
+    names = sorted({n for f, ns in e["camclip"].items() if tm["start"] - 5 <= f < tm["end"] for n in ns})
+    idx = camera_index()
+    specific = [n for n in names if sum(1 for v in idx.values() if v == idx[n]) < 3]  # the identity pose (18 clips) is also what other clip states show
+    return "|".join(specific)
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -625,7 +702,7 @@ def main() -> None:
         sys.exit(check(a.session, a.takes.split(","), a.host_move, a.json))
     e = cached(a.take)
     for i, m in enumerate(take_moves(e)):
-        print(i, m["name"], f"{m['hero_class']:08x}", "frames", m["start"], m["end"], f"({(m['end'] - m['start']) / FPS:.1f} s)")
+        print(i, m["name"], f"{m['hero_class']:08x}", "frames", m["start"], m["end"], f"({(m['end'] - m['start']) / FPS:.1f} s)", "camera clip", m["camera_clip"] or "-")
 
 
 if __name__ == "__main__":

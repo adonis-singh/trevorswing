@@ -408,7 +408,7 @@ void logTick() {
     int frame = MISC::GET_FRAME_COUNT();
     fprintf(g_csv, "%d,%d,%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%.3f,%s,%.3f,%.3f,%.3f,%u,%d,"
                    "%.4f,%s,%d,%.4f,%d,%d,%d,%d,%d,%lld,%s,%d,%s,%s,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,0x%08X,"
-                   "0x%08X,%.4f,%.4f,%.4f,%.4f,%d,%.4f,%.4f,%.4f,%.3f,%d,%d,%d,%u,0x%08X,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%s,%d,0x%08X,%d,0x%08X,%.3f,%.3f,%.3f,%.6f,%.6f,%.6f,%d,%s,%.3f,%d,%d,%lld,%d,%d,%d,%d,0x%08X,%d,%d,%s,%d,%d,%u,%u,%d,%u,%d,0x%08X,%u,%d,%d,%u,0x%08X,%u,0x%08X,%d,%d,%d,0x%08X,%.4f,%.4f,%s,%.3f,%.3f,%s,%d,%s,%s\n",
+                   "0x%08X,%.4f,%.4f,%.4f,%.4f,%d,%.4f,%.4f,%.4f,%.3f,%d,%d,%d,%u,0x%08X,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%s,%d,0x%08X,%d,0x%08X,%.3f,%.3f,%.3f,%.6f,%.6f,%.6f,%d,%s,%.3f,%d,%d,%lld,%d,%d,%d,%d,0x%08X,%d,%d,%s,%d,%d,%u,%u,%d,%u,%d,0x%08X,%u,%d,%d,%u,0x%08X,%u,0x%08X,%d,%d,%d,0x%08X,%.4f,%.4f,%s,%.3f,%.3f,%s,%d,%s,%s,%s\n",
             frame, MISC::GET_GAME_TIMER(), MISC::GET_FRAME_TIME(), pos.x, pos.y, pos.z, vel.x,
             vel.y, vel.z, ENTITY::GET_ENTITY_HEADING(p), rot.x, rot.y, rot.z, ENTITY::IS_ENTITY_IN_AIR(p),
             PED::IS_PED_RAGDOLL(p), PED::CAN_PED_RAGDOLL(p), ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p),
@@ -438,7 +438,7 @@ void logTick() {
             PED::IS_PED_SWITCHING_WEAPON(p), HUD::IS_HUD_COMPONENT_ACTIVE(19), HUD::HUD_GET_WEAPON_WHEEL_CURRENTLY_HIGHLIGHTED(),
             an.taskBlend(), layer0 ? layer0->blendSecs : -1.0f, hf.audioPosts.c_str(), hf.rumbleLeft, hf.rumbleRight,
             g_host.enemyRow().c_str(), g_host.active() ? hf.out.combatCamera : 0, (msm2host::fireAnimStatus(graph) + "|" + an.overlayWeights()).c_str(),
-            g_host.enemyYawRow().c_str());
+            g_host.enemyYawRow().c_str(), g_host.finisherCameraRow().c_str());
 
     int bones = ENTITY::GET_ENTITY_BONE_COUNT(p);
     if (bones != g_boneCount) throw std::runtime_error(fmt("ped has %d bones, the log has %d", bones, g_boneCount));
@@ -837,7 +837,7 @@ void handle(long id, const std::vector<std::string>& a) {
             fprintf(g_pedBones, "\n");
             msm2host::answers::open(g_dir + "\\" + a[1] + "_answers.bin");
             // Host::tick retains the actual pad read and its dt even while GTA owns locomotion.
-            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov,clock_h,clock_m,clock_s,weather_from,weather_to,weather_mix,drift_x,drift_y,drift_z,host_fall,anchor_x,anchor_y,anchor_z,lt,perch_lock,perch_lock_ready,perch_found,perch_count,graph_class,graph_swing_angle,graph_lean,graph_twist,graph_flop,graph_swing_time,graph_direction_pitch,hcam_x,hcam_y,hcam_z,hcam_rx,hcam_rz,host_dt,interior,room,collided,hit_material,hit_nx,hit_ny,hit_nz,input_dt,pad_rx,pad_ry,camera_written,host_cam_x,host_cam_y,host_cam_z,host_cam_rx,host_cam_ry,host_cam_rz,host_cam_fov,anim_release,sq_build,sq_free,sq_us,sq_swaps,wings,wings_drawable,health,weapon,phone,settled,last_exit,aiming,control,tm801,tm802,combat,melee_move,melee_targets,melee_state,pick_calls,pick_type,pick_kind,pick_halo,pick_handle,wam_peds,weapon_current,weapon_object,weapon_switching,wheel,wheel_pick,anim_task_blend,graph_blend,audio_posts,rumble_left,rumble_right,enemy,combat_camera,fire_anim,enemy_yaw\n");
+            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov,clock_h,clock_m,clock_s,weather_from,weather_to,weather_mix,drift_x,drift_y,drift_z,host_fall,anchor_x,anchor_y,anchor_z,lt,perch_lock,perch_lock_ready,perch_found,perch_count,graph_class,graph_swing_angle,graph_lean,graph_twist,graph_flop,graph_swing_time,graph_direction_pitch,hcam_x,hcam_y,hcam_z,hcam_rx,hcam_rz,host_dt,interior,room,collided,hit_material,hit_nx,hit_ny,hit_nz,input_dt,pad_rx,pad_ry,camera_written,host_cam_x,host_cam_y,host_cam_z,host_cam_rx,host_cam_ry,host_cam_rz,host_cam_fov,anim_release,sq_build,sq_free,sq_us,sq_swaps,wings,wings_drawable,health,weapon,phone,settled,last_exit,aiming,control,tm801,tm802,combat,melee_move,melee_targets,melee_state,pick_calls,pick_type,pick_kind,pick_halo,pick_handle,wam_peds,weapon_current,weapon_object,weapon_switching,wheel,wheel_pick,anim_task_blend,graph_blend,audio_posts,rumble_left,rumble_right,enemy,combat_camera,fire_anim,enemy_yaw,fin_cam\n");
             g_boneCount = ENTITY::GET_ENTITY_BONE_COUNT(p);
             fprintf(g_bones, "frame");
             for (int i = 0; i < g_boneCount; ++i) fprintf(g_bones, ",b%d_x,b%d_y,b%d_z,b%d_rx,b%d_ry,b%d_rz", i, i, i, i, i, i);
@@ -1071,6 +1071,10 @@ void handle(long id, const std::vector<std::string>& a) {
         // force_variety [hex hero class id]: HARNESS ONLY, the WAM picker's forced variety (msm2host::g_forcedVariety) set / off with 0; replies the setting
         if (a.size() > 1) msm2host::g_forcedVariety = uint32_t(std::stoul(a[1], nullptr, 16));
         reply(id, "ok", fmt("force_variety=%08x", msm2host::g_forcedVariety));
+    } else if (c == "force_camera_clip") {
+        // force_camera_clip [name|-]: HARNESS ONLY, the finisher's camera clip (msm2host::g_forcedCameraClip: a substring of the clip's file name) set / off with "-"; replies the setting
+        if (a.size() > 1) msm2host::g_forcedCameraClip = a[1] == "-" ? std::string() : a[1];
+        reply(id, "ok", fmt("force_camera_clip=%s", msm2host::g_forcedCameraClip.empty() ? "-" : msm2host::g_forcedCameraClip.c_str()));
     } else if (c == "combat_camera") {
         // combat_camera [0|1]: MSM2's combat camera in fights (msm2host::g_combatCamera, HostCombatCamera) off / on; replies the setting
         if (a.size() > 1) msm2host::g_combatCamera = n(a, 1) != 0;
