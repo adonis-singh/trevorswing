@@ -461,33 +461,62 @@ void HostEnemies::keepPreview(Bot& b) {
     previews_[b.ped] = std::move(p);
 }
 
-// Whether the bot stays out of the synced reaction r picked: BotReactSyncedNodeDef's start 0x4ba8e0 asks 0x69dae0 only for a node whose OnRelease and OnDone plugs
-// (def +0x60, +0x80) both have no connection in the graph (0x3091c80 on the graph's source map +0x108); a node with a follow-up always starts its reaction, on a
-// dead bot too (dev/hitfx-1 frame 11283: Combo_Wall_1's killing punch, the guest joins, wall flops, ragdoll 42 frames after the hit).
-// 0x69dae0 on the host's bot: the move's damage application (0x699ec0: [def +0x268 +0x28], or the move's own +0x138 +0x28 with +0x1b8 bit 2, when it IsA
-// WAMDamageApplicationType_Synced 0x65f62a4b), the WAMTarget's state flags as the react context carries them, the hero's manager holding the bot as a guest whose
-// participant flags are 0 (wam.cpp's image of the manager). STAND-IN: only a bot the hit killed is asked (World::pedDoomed: the one-hit rule's final blow). A living bot
-// 0x69dae0 keeps out (a ground move on a target in the air, a prone target) goes on to MSM2's generic hit reacts (0x4b5c70 / 0x4b55e0, not ported): the host leaves it
-// its synced reaction, as before.
-// What follows (BehaviorBotReactGraph vf15 0x4a9080): the re-pick 0x4c8b60 fires the node's two output signals, which have no connection here, so nothing is picked;
-// a dead bot then takes the death animation 0x4b4fa0 (seven fixed classes, none in the hunter's animsets: it fails) and the generic death.
-bool HostEnemies::unsynced(const Bot& b, const EnemyHero& hero, const msm2::wam::GraphNode& synced, uint32_t targetFlags) const {
-    if (!hero.objects || !b.move || !world_->pedDoomed(b.ped)) return false;
-    const uint64_t release = DefGet<uint64_t>(synced.def, msm2::bot::ReactGraph::kSyncedOnRelease + 8);
-    const uint64_t done = DefGet<uint64_t>(synced.def, msm2::bot::ReactGraph::kSyncedOnDone + 8);
-    for (const auto& [from, to] : reactData_.conns)
-        if (from && (from == release || from == done)) return false;
-    msm2::bot::UnsyncedIn in;
-    in.move = b.move;
-    const uint8_t* props = (b.move[0x1b8] & 4) ? b.move + 0x138 : DefGet<const uint8_t*>(b.move, 0x90) + 0x268;
-    const uint8_t* app = DefGet<const uint8_t*>(props, 0x28);
-    in.synced = app && hero.objects->isA(app, 0x65f62a4b) ? app : nullptr;
-    uint8_t target[0x110] = {};
-    std::memcpy(target + 0x108, &targetFlags, 4);
-    in.target = target;
-    in.dead = true;
-    return msm2::bot::Unsynced(in);
-}
+// BotReactSyncedNodeDef's start 0x4ba8e0 (msm2::bot::SyncedStart, oracle-checked) on the host's bot: what it asks of the game.
+//  - The damager's manager: the hero's, which holds the bot as a guest (the join's condition). STAND-IN: an image with the mode 1 (+0xbc0) that every hosted melee
+//    move's manager has, and its action test 0x16ed4d0 answered yes (not read).
+//  - A plug's connection: the react graph's connections (the graph's source map).
+//  - 0x69dae0 (msm2::bot::Unsynced, oracle-checked): the move's damage application (0x699ec0: [def +0x268 +0x28], or the move's own +0x138 +0x28 with +0x1b8 bit 2,
+//    when it IsA WAMDamageApplicationType_Synced 0x65f62a4b), the WAMTarget's state flags as the react context carries them, the manager's participant flags 0
+//    (wam.cpp's image). STAND-IN: only a bot the hit killed is asked (World::pedDoomed: the one-hit rule's final blow). A living bot 0x69dae0 keeps out (a ground
+//    move on a target in the air, a prone target) goes on to MSM2's generic hit reacts (0x4b5c70 / 0x4b55e0, not ported): the host leaves it its synced reaction.
+//  - The guest class the manager has for the bot (0x369f1c0): the hero's move's; the bot's graph has a class: the hunter's graph data.
+//  - The state change: the host's synced reaction with the params' class. The wall reaction 0x4aecf0 is not hosted (STAND-IN: none).
+struct HostEnemies::StartEnv final : msm2::bot::SyncedStartEnv {
+    const HostEnemies& o;
+    const Bot& b;
+    const EnemyHero& hero;
+    uint32_t targetFlags;
+    uint8_t manager[0xbc4] = {};
+    uint32_t cls = 0;  // the class of the reaction that started
+    StartEnv(const HostEnemies& host, const Bot& bot, const EnemyHero& h, uint32_t flags) : o(host), b(bot), hero(h), targetFlags(flags) {
+        const int32_t mode = 1;
+        std::memcpy(manager + 0xbc0, &mode, 4);
+    }
+    const uint8_t* DamagerManager(const uint8_t*) override { return manager; }
+    bool Guest(const uint8_t*) override { return true; }
+    bool ManagerAction(const uint8_t*, uint32_t) override { return true; }
+    bool Connected(const uint8_t* plug) override {
+        const uint64_t id = DefGet<uint64_t>(plug, 8);
+        if (!id) return false;
+        for (const auto& [from, to] : o.reactData_.conns)
+            if (from == id) return true;
+        return false;
+    }
+    bool Unsynced(uint32_t, const uint8_t* mgr) override {
+        if (!hero.objects || !b.move || !o.world_->pedDoomed(b.ped)) return false;
+        msm2::bot::UnsyncedIn in;
+        in.move = b.move;
+        const uint8_t* props = (b.move[0x1b8] & 4) ? b.move + 0x138 : DefGet<const uint8_t*>(b.move, 0x90) + 0x268;
+        const uint8_t* app = DefGet<const uint8_t*>(props, 0x28);
+        in.synced = app && hero.objects->isA(app, 0x65f62a4b) ? app : nullptr;
+        uint8_t target[0x110] = {};
+        std::memcpy(target + 0x108, &targetFlags, 4);
+        in.target = target;
+        in.dead = true;
+        in.manager = mgr;
+        in.guest = true;
+        return msm2::bot::Unsynced(in);
+    }
+    void ParamsInit(uint8_t* params) override { std::memset(params, 0, msm2::bot::kSyncedParamsSize); }
+    uint64_t DamagerHandle(const uint8_t*) override { return b.packet.damager; }
+    uint32_t ManagerClass(const uint8_t*) override { return hero.guestClass; }
+    bool HasClass(uint32_t c) override { return o.anim_.data->classes.count(c) != 0; }
+    bool Custom(const uint8_t*, uint32_t hash, uint8_t* out, uint32_t size) override { return b.packet.ReadCustom(hash, out, size); }
+    const uint8_t* Move(uint32_t) override { return b.move; }
+    void SetState(const uint8_t* params) override { cls = DefGet<uint32_t>(params, msm2::bot::kSpClass); }
+    void Started(const uint8_t*, uint32_t, uint8_t) override {}
+    void WallReaction(const uint8_t*, uint64_t, bool) override {}
+};
 
 // 0x4bc180, the generic death: BotStateRagdollGame at once (params of 0x868cb0), launched by the last packet's knockback level and HitDirection
 // (msm2::bot::GenericDeathLaunch) for a bot on the ground; a bot in the air gets no launch. The HitDirection is the impact's damage request's (0xaf55e0): the horizontal
@@ -993,15 +1022,23 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             context(ctx, b, hero, true);
             ReactWorldOf rw(b, now_, true);
             const msm2::bot::ReactResult r = react_.Impact(ctx, rw);
+            // The synced reaction's start (0x4ba8e0) on the result's synced slot: the packet's words it reads (+0x1cc the damage hash, +0x298 the damager).
+            uint32_t syncedClass = 0;
+            bool generic = false;
+            if (r.synced && !r.response) {
+                uint8_t slot[0x2a0] = {};
+                std::memcpy(slot + 0x1cc, &b.packet.damageHash, 4);
+                std::memcpy(slot + 0x298, &b.packet.damager, 4);
+                StartEnv start(*this, b, hero, ctx.at<uint32_t>(msm2::bot::ReactContext::kTargetFlags));
+                if (msm2::bot::SyncedStart(slot, 0, r.synced->def, &generic, start)) syncedClass = start.cls;
+            }
             if (r.response) {
                 // An attack response (BotReactComboNodeDef: the bot counters with a combo of its own): the exchange ends
                 // and GTA's AI takes the ped back attacking the hero (the bots' combat AI is not hosted).
                 b.fight = true;
                 b.phase = Bot::Phase::Done;
-            } else if (r.synced && unsynced(b, hero, *r.synced, ctx.at<uint32_t>(msm2::bot::ReactContext::kTargetFlags))) {
-                genericDeath(b, hero, ctx.at<float>(msm2::bot::ReactContext::kHeight));
-            } else if (r.synced) {
-                b.guestClass = hero.guestClass;
+            } else if (syncedClass) {
+                b.guestClass = syncedClass;
                 b.release = hero.release;
                 b.graph.request(b.guestClass, 0.0f, hero.time);
                 b.graph.advance(0.0f);
@@ -1016,6 +1053,10 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 // It is applied and counted down below, this frame: the manager reads a guest's clip one advance late (it updates before the bot host), so the ped's hold
                 // runs one frame ahead of the hero's (his pause applies at the next frame's start; the ped's advance of this frame is the one the manager sees then).
                 if (hero.share) b.queuedShare = hero.share->take(b.ped);
+            } else if (r.synced && generic && w.pedDoomed(b.ped)) {
+                // BehaviorBotReactGraph vf15 0x4a9080 after a failed start that allows the generic react: the re-pick 0x4c8b60 is empty (the node has no
+                // connections), a dead bot's death animation 0x4b4fa0 finds none of its seven classes on the hunter, and the generic death follows.
+                genericDeath(b, hero, ctx.at<float>(msm2::bot::ReactContext::kHeight));
             } else if (r.attack) {
                 startReaction(b, *r.attack, hero);
             } else {
