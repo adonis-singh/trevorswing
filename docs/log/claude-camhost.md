@@ -377,9 +377,17 @@ earlier. If the lead wants it on only from the hit's frame, drop `synced_.guests
   (the peak): caught (0.0947, 4.96e-04 m over of the 1e-05 allowed). **A small jump while the hero stands is a hole of the test**, old and not new; a check on the
   second difference of the position would close it (not done: outside the brief).
 
+**The hole closed (a later step of the round)**: a check on the change of the camera's step, the second difference of its position as vectors (`Jerk`; the aim the same on
+the forward axis, in degrees). Largest values [run]: the follow run 0.012014 m at frame 29 (the hero starts to run) and 0.1347776 deg at frame 150 (the stick); the combat run
+0.011762 m at frame 210 (the stick stops) and 0.1347776 deg at frame 150: the combat run is below the follow run on position everywhere, the blends included (0.0108 m at
+frame 21, the blend's second frame), so nothing is left out and the position has no slack; the aim is equal in both runs to 7 digits (the same stick turn), so it takes
+kStepSlackTurn (1e-4 deg, about 7 times the 4 ulp of a second difference). Mutant (c) again, 2 cm on x at frame 419 with the hero standing: **caught** (0.040000 m at frame 420,
+limit 0.012014). 5 mm: **not caught** (its out and back is 0.01 m, under the follow run's 0.012 m from the start of the run); to see that a check would have to compare against
+the standing frames' own value, not done.
+
 **Tests run on the final tree** [run]: combat_camera_host, combat_enter_oracle, combat_enter_replay, combat_selection_oracle, combat_selection_replay,
 combat_camera_replay, camera_activate_oracle, camera_blend_oracle, webthrow_host, webwhip_host, jump_to_air_host, hit_audio_host, enemy_host, into_collision_host,
-finisher_press_host, takedown_press_host, airfire_host: 17 of 17 pass. combat_camera_host: 24 checks, all ok (21 before, +3 of the first-hit scenario).
+finisher_press_host, takedown_press_host, airfire_host: 17 of 17 pass. combat_camera_host: 26 checks, all ok (21 before, +3 of the first-hit scenario, +2 of the step's change).
 
 **Not sure of / not done**: whether the guests rule (on from the swing) is what the user means; the 1.09e-6 is called rounding, not proven; the live behaviour (the list in
 a real street, the cops rule, the flee rule) was not run (no game); items 3 and 4 of round three are not started.
