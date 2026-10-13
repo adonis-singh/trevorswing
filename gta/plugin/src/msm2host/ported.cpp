@@ -8055,7 +8055,7 @@ private:
             // spin", and 2026-10-13 of the kick throw that a hold without RB gave: "theres no swing at all"). MSM2's own kick throw is what is left when the web throw
             // declines the ped.
             if (o->webWhip_.request(o->webWhipFrameIn(), ped)) return o->whipNext_ = true;
-            if (o->webWhip_.requestObject(o->webWhipFrameIn(), ped)) return o->whipNext_ = true;
+            if (g_holdSwingsPeople && o->webWhip_.requestObject(o->webWhipFrameIn(), ped)) return o->whipNext_ = true;
             return o->syncedThrow_.request(o->syncedThrowFrameIn(), ped, world);
         }
         bool animTransition(const st::TransitionWindow& w) override {

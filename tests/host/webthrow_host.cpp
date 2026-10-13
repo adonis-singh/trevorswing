@@ -542,7 +542,8 @@ int main(int argc, char** argv) {
 
         Check(!r.states.empty() && r.states.back().first == "idle", "Y + RB, unarmed: back in the ground idle");
     }
-    {  // 2. Y held alone: the kick throw.
+    {  // 2. Y held alone with the plugin's swing of people off (g_holdSwingsPeople): MSM2's own yank of an unarmed enemy, the kick throw.
+        g_holdSwingsPeople = false;
         FloorWorld w;
         w.hasPed = true;
         const Result r = Run(argv, w, {96, -1, 420});
@@ -586,6 +587,7 @@ int main(int argc, char** argv) {
         Check(r.camNear > 4.3f && c.camNear > 4.3f, "Y alone, unarmed: the camera never comes in closer than its follow distance (no close-up)");
         Check(r.camStep < 0.7f && c.camStep < 0.7f, "Y alone, unarmed: no camera jump (its largest step in a frame is the follow's)");
     }
+    g_holdSwingsPeople = true;
     {  // 2c. X tapped at an unarmed ped 1.5 m ahead: the ordinary punch (ComboGround1) that takes the ped's last health (the one-hit rule).
         // MSM2 (docs/re/enemy-react.md "Round eighteen", dev/kill-2 frame 3718): the move's synced damage application has AllowUnsyncedDeathReaction, so the
         // dead bot is kept out of the synced reaction (0x69dae0), the re-pick has no attack reaction, and the death animation 0x4b4fa0 starts

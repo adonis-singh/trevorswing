@@ -401,6 +401,9 @@ constexpr int kLethalDamage = 10000;
 // The one-hit rule; the ctl command `one_hit 0` turns it off for comparisons with MSM2 references, whose enemies
 // survive a hit (then a hit does the packet's damage and the kill check asks GTA's health).
 inline bool g_oneHit = true;
+// A held web strike button swings an unarmed ped round on the web and throws him (ours; the user, 2026-10-13: "theres no swing at all"). Off: MSM2's own yank of
+// an unarmed enemy, the kick throw (HeroStateSyncedThrow), which the tests against MSM2's takes run (webthrow_host).
+inline bool g_holdSwingsPeople = true;
 // The hero's focus bars kept full (user, 2026-10-12: "always full"); the ctl command `focus_full 0` turns it off for
 // comparisons with MSM2 references (the bars then stay as the save leaves them, without a source of focus).
 inline bool g_focusFull = true;
