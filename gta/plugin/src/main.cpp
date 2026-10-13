@@ -202,6 +202,7 @@ struct Menu {
     int row = 0;
     uint32_t prev = 0;  // pad buttons last frame
     bool keyPrev = false;  // F8 last frame
+    bool settle = false;   // closed, and a button of the closing press is still down: the pad stays the menu's until all are up
 } g_menu;
 constexpr int kMenuRows = 7;
 
@@ -253,11 +254,15 @@ void menuTick() {
     const bool keyPressed = key && !g_menu.keyPrev;
     g_menu.keyPrev = key;
     const bool combo = (pad.buttons & (Pad::LS | Pad::RS)) == (Pad::LS | Pad::RS) && (pressed & (Pad::LS | Pad::RS));
+    const bool wasOpen = g_menu.open;
     if (combo || keyPressed) g_menu.open = !g_menu.open;
-    g_host.menuOpen = g_menu.open;
-    if (!g_menu.open) return;
+    // The press that closes the menu (B, A on Close, the combo) is not the game's: the user, 2026-10-13, "b to close the menu just has him dodge".
+    if (wasOpen && !g_menu.open) g_menu.settle = true;
+    if (g_menu.settle && pad.buttons == 0) g_menu.settle = false;
+    g_host.menuOpen = g_menu.open || g_menu.settle;
     // GTA's own use of the pad stops while the menu has it (the D-pad is GTA's phone, wheel and radio).
-    PAD::DISABLE_ALL_CONTROL_ACTIONS(0);
+    if (g_host.menuOpen) PAD::DISABLE_ALL_CONTROL_ACTIONS(0);
+    if (!g_menu.open) return;
     if (pressed & Pad::Up) g_menu.row = (g_menu.row + kMenuRows - 1) % kMenuRows;
     if (pressed & Pad::Down) g_menu.row = (g_menu.row + 1) % kMenuRows;
     if (pressed & (Pad::Left | Pad::Right | Pad::A)) {
@@ -268,7 +273,7 @@ void menuTick() {
         }
     }
     if (pressed & Pad::B) g_menu.open = false;
-    g_host.menuOpen = g_menu.open;
+    if (!g_menu.open) g_menu.settle = true;
 
     static const char* kControl[] = {"MSM2 on foot with fists", "MSM2 for traversal only", "Off (GTA only)"};
     const std::string rows[kMenuRows] = {
