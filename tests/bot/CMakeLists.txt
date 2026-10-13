@@ -8,3 +8,6 @@ add_test(NAME bot_react_replay COMMAND bot_react_replay ${TS_RECORDINGS_DIR} ${C
 # Oracle test of a hit that kills (0x69dae0, 0x4bc180's launch): the original code from Spider-Man2.exe beside the port.
 difftest(bot_death_oracle death_oracle.cpp)
 target_link_libraries(bot_death_oracle PRIVATE swingoracle)
+# Oracle test of the synced reaction's start 0x4ba8e0 (msm2::bot::SyncedStart).
+difftest(bot_start_oracle start_oracle.cpp)
+target_link_libraries(bot_start_oracle PRIVATE swingoracle)
