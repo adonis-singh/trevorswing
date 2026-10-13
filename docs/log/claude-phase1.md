@@ -11,7 +11,11 @@ State on 2026-10-13 evening (sections (38) .. (42) are the afternoon; main 2c64e
   verdict yet: 05 v2, 06 v2, 09 v3. In wip/: 10 (the fire animation shows, smaller than MSM2's), the air combo, the fight camera.
 - Running: claude-rangedtarget twenty-three (the fire animation's amplitude, the air burst, the hand pick; it has GTA),
   claude-yankport thirty (BotStateWallFlop's 0x895380 and 0x891f90; ports only).
-- Next, in this order: (1) whatever the user says about 05 / 06 / 09; (2) the air combo: Trevor's side of the sink, the second
+- **The user's open requests, 2026-10-13 late evening (do these first, in this order):** (i) sound on every clip of the new things
+  and MSM2's sounds hosted for them (web shots, web throw, takedown, spider sense, dodge): FA; (ii) the web shot's projectile seen,
+  and the web on the body after each hit readable: F10b / F10c; (iii) gunmen that move between their shots (answer 2 of the evening);
+  (iv) the spider sense's look (claude-spidersense, running). docs/feedback/2026-10-13-phase1-clips-05-10.md has his words.
+- Next after those: (1) whatever the user says about the clips; (2) the air combo: Trevor's side of the sink, the second
   hit's lift, the end phase, the ped's pause check (docs/log/claude-combatfix.md "Lead review of round nine"); (3) the vehicle
   line's offline test (docs/log/claude-weblines.md, the last entry) and props; (4) the camera: the reset at the hand-back, FrameA /
   FrameB; (5) hosting BotStateHitReactGame and the wall state.
