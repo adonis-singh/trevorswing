@@ -8136,11 +8136,7 @@ private:
         void move(const Vec3& disp) override { o->disp_ = disp; }
         void face(const Vec3& facing, bool exact) override { o->moverFacing(facing, false, exact); }
         bool whipButtonDown() override { return o->input_->down(kActDash, true); }
-        Vec3 throwAim() override {
-            const Vec3 d{o->cam_.r[2].x, 0.0f, o->cam_.r[2].z};
-            const float l = std::sqrt(d.x * d.x + d.z * d.z);
-            return l > 1e-4f ? Vec3{d.x / l, 0.0f, d.z / l} : Vec3{};
-        }
+        Mat4 camera() override { return o->cam_; }
     } webWhipHooks_;
     WebWhipPerk webWhipPerk_;  // configs/equipment/skill_web_whip_pitch.config
     HostWebWhip webWhip_;  // HeroStateWebYankAndThrow: the web whip on an armed ped (kind 0x13), the web throw of an unarmed ped or a vehicle

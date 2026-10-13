@@ -141,10 +141,14 @@ struct FakeHooks final : WebWhipHooks {
     float drift = 0.0f, turned = 0.0f;  // the camera turns by `drift` radians (about up) every time the state asks for the aim after the first `driftFrom` asks
     int asks = 0, driftFrom = 0;
     Vec3 lastAim{};
-    Vec3 throwAim() override {
+    // The camera, looking along `aim` turned by `turned` about up, standing 4 m behind the origin. The state asks once a frame from its yank on.
+    Mat4 camera() override {
         turned += asks++ >= driftFrom ? drift : 0.0f;
         lastAim = {aim.x * std::cos(turned) + aim.z * std::sin(turned), 0.0f, -aim.x * std::sin(turned) + aim.z * std::cos(turned)};
-        return lastAim;
+        Mat4 m{};
+        m.r[0] = {lastAim.z, 0.0f, -lastAim.x, 0.0f}, m.r[1] = {0.0f, 1.0f, 0.0f, 0.0f}, m.r[2] = {lastAim.x, 0.0f, lastAim.z, 0.0f};
+        m.r[3] = {-4.0f * lastAim.x, 1.7f, -4.0f * lastAim.z, 1.0f};
+        return m;
     }
 };
 
@@ -165,7 +169,11 @@ struct FakeGuests final : MeleeGuests {
     void carryBegin(int, uint32_t cls) override { carryClasses.push_back(cls); }
     void carryClass(int, uint32_t cls) override { carryClasses.push_back(cls); }
     void carryPlace(int, const Mat4& m, float phase) override { carryPlaces.push_back(m), carryPhases.push_back(phase); }
-    void carryThrow(int, const Vec3& d) override { ++carryThrows, carryDir = d; }
+    float carryDist = 0, carryRise = 0;
+    Vec3 carryThrow(int, const Vec3& d, float dist, float rise) override {
+        ++carryThrows, carryDir = d, carryDist = dist, carryRise = rise;
+        return {};
+    }
     void carryAbort(int) override { ++carryAborts; }
     void moveStart(int, const msm2::melee::DamagePacket&, const uint8_t*) override {}
     void webWall(int, const uint8_t*) override {}

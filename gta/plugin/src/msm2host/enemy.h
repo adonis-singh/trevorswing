@@ -126,7 +126,7 @@ public:
     void carryBegin(int ped, uint32_t cls) override;
     void carryClass(int ped, uint32_t cls) override;
     void carryPlace(int ped, const Mat4& hold, float phase) override;
-    void carryThrow(int ped, const Vec3& dir) override;
+    Vec3 carryThrow(int ped, const Vec3& dir, float aimDist, float aimRise) override;
     void carryAbort(int ped) override;
     // The knock up's communicator (the hero's jump to a launched bot holds it up for him): the ported setters on the bot's image.
     void knockUpHero(int ped, KnockUpCall call, float time) override;

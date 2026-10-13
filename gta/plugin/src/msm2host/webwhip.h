@@ -22,7 +22,7 @@
 //   The spin (0x129b420, ported): the spin clip loops at a rate that goes to the config's spin rate and gains PerSpinIncrease per loop; it ends after one loop unless the
 //   button is down (MSM2: pressed again within MaxTimeBetweenPresses), at MaxSpins loops at the latest; the throw's FlybackReactionMod takes the PerSpinData entry of the
 //   loops done. The throw direction is the state's word +0x314, which MSM2's HeroStateWebYankAndThrowTargetAction message sets (its sender, the hero's throw targeting, is
-//   not ported): the host writes WebWhipHooks::throwAim there (the camera's heading).
+//   not ported): the host writes the heading to the throw's aim point there (throwaim.h: where the player looks, OURS).
 //
 // Every Env answer is either the host's (the hero's and the ped's matrices from the frame and the World; the hero's anim graph for the clip classes, times, rates,
 // events, root motion and the transition window; the ported state machine's own bytes) or named STAND-IN in webwhip.cpp; the list (what MSM2 answers that the host
@@ -92,9 +92,23 @@ struct WebWhipHooks {
     virtual void face(const Vec3& facing, bool exact) = 0;
     // The Web Whip's button (Y) is down.
     virtual bool whipButtonDown() = 0;
-    // The web throw's aim (horizontal, unit; zero: none): what the host has for the throw targeting MSM2's TargetAction message carries.
-    virtual Vec3 throwAim() = 0;
+    // The shown camera (rows X, Y, Z = forward, translation): the web throw aims at what its centre looks at (throwaim.h).
+    virtual Mat4 camera() = 0;
 };
+
+// The harness's readout of the web throw (ctl web_throw): the last throw's aim point, the place it left from and its launch, and the last frame's aim.
+// g_webThrowRule: 0 = the round-one rule (along the camera's heading, the fixed pitch; the aim point is still worked out and logged), 1 = throwaim.h. HARNESS ONLY, for the
+// before / after measurement.
+struct WebThrowLog {
+    int throws = 0;
+    Vec3 aim{}, from{}, velocity{};
+    bool aimHit = false, reached = true;
+    float pitchDeg = 0.0f, aimResidualDeg = 0.0f;
+    int aimIterations = 0;
+    bool person = false;
+};
+extern WebThrowLog g_webThrowLog;
+extern int g_webThrowRule;
 
 struct WebWhipFrame {
     double now = 0;

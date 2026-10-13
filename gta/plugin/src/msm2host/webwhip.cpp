@@ -38,6 +38,9 @@ struct AtMsg {
 
 namespace msm2host {
 
+WebThrowLog g_webThrowLog;
+int g_webThrowRule = 1;
+
 namespace st = msm2::state;
 
 namespace {
@@ -121,6 +124,7 @@ struct HostWebWhip::Impl {
     uint32_t lastRequested = 0;  // the handle of the last class requested: the clip 0x3256ed0 (ConfigValue) reads
     std::vector<uint32_t> before;  // the layer-0 instances of the state before (graphRecord)
     Vec3 pedPos{}, heroPos{};
+    throwaim::Point aim;  // the web throw's aim point of the last frame (throwaim.h)
     float relSmooth = 0.0f, relWeight = 0.0f;  // faceTarget: the web end's bearing in the hero's frame, smoothed, and its weight
     // The objects the state reaches through its cache, the ped and the lines: blocks the ports read and write (zero unless named).
     alignas(16) uint8_t cache[0x330]{}, graphRec[0x100]{}, swingObj[0x100]{}, mgrRec[0x100]{}, mi[0x300]{}, wamT[0x200]{}, hitReact[0x100]{}, heroConfig[0x1000]{};
@@ -341,6 +345,16 @@ struct HostWebWhip::Impl {
         if (what == Target::Object) f->world->carryTake(ped);
         else if (f->guests) f->guests->carryBegin(ped, carryClass = tr.classes.empty() ? 0 : tr.classes.back());
     }
+    // OURS (throwaim.h): the aim point from the shown camera, every frame from the yank to the release; the state's throw vector +0x314 is the heading from the hero to it.
+    void updateAim() {
+        const Vec3 hero = row(f->hero, 3);
+        const Mat4 cam = f->hooks->camera();
+        aim = throwaim::point(*f->world, cam, hero, what == Target::Object ? ped : 0);
+        g_webThrowLog.aim = aim.at, g_webThrowLog.aimHit = aim.hit;
+        const Vec3 d = g_webThrowRule ? Vec3{aim.at.x - hero.x, 0.0f, aim.at.z - hero.z} : Vec3{cam.r[2].x, 0.0f, cam.r[2].z};
+        const float l = std::sqrt(d.x * d.x + d.z * d.z);
+        if (l > 1.0f || (!g_webThrowRule && l > 1e-4f)) put<float>(p.b, 0x314, d.x / l), put<float>(p.b, 0x318, 0.0f), put<float>(p.b, 0x31c, d.z / l);
+    }
     // The throw vector's heading (+0x314, +0x31c), the hero's facing without one.
     Vec3 throwDir() const {
         Vec3 d{ld<float>(p.b, 0x314), 0.0f, ld<float>(p.b, 0x31c)};
@@ -399,16 +413,30 @@ struct HostWebWhip::Impl {
         }
         if (what == Target::Person && f->guests && !tr.classes.empty() && tr.classes.back() != carryClass) f->guests->carryClass(ped, carryClass = tr.classes.back());
         if (released) {
-            const Vec3 dir = throwDir();
+            // OURS (throwaim.h): from the place it leaves from to the aim point, horizontally; the pitch reaches it at the launch speed.
+            Vec3 dir = throwDir();
+            float dist = 0.0f, rise = 0.0f;
+            if (g_webThrowRule) {
+                const Vec3 to{aim.at.x - carry.pos.x, 0.0f, aim.at.z - carry.pos.z};
+                const float l = std::sqrt(to.x * to.x + to.z * to.z);
+                if (l > 1.0f) dir = to * (1.0f / l), dist = l, rise = aim.at.y - carry.pos.y;
+            }
             carry.stage = WhipCarry::Stage::Thrown;
             tr.releaseFrame = tr.frames;
+            WebThrowLog& log = g_webThrowLog;
+            log.from = carry.pos, log.person = what != Target::Object;
+            ++log.throws;
             if (what == Target::Object) {
-                tr.throwVelocity = WhipCarry::throwVelocity(dir, hasFlybackMod ? ld<float>(flybackMod, 0x48) : 1.0f);
+                const float kinetic = hasFlybackMod ? ld<float>(flybackMod, 0x48) : 1.0f;
+                const float pitch = dist > 0.0f ? throwaim::pitch(WhipCarry::kThrowSpeed * kinetic, dist, rise, &log.reached) : WhipCarry::kThrowPitch;
+                tr.throwVelocity = WhipCarry::throwVelocity(dir, kinetic, pitch);
                 f->world->carryThrow(ped, tr.throwVelocity);
+                log.velocity = tr.throwVelocity;
             } else {
                 tr.throwVelocity = dir;
-                if (f->guests) f->guests->carryThrow(ped, dir);
+                if (f->guests) log.velocity = f->guests->carryThrow(ped, dir, dist, rise);
             }
+            log.pitchDeg = std::atan2(log.velocity.y, std::hypot(log.velocity.x, log.velocity.z)) * 57.29578f;
             return;
         }
         WhipCarry::In in;
@@ -420,12 +448,14 @@ struct HostWebWhip::Impl {
         in.clipPhase = duration > 0.0f ? clock / duration : 0.0f;
         if (in.phase >= 4 && rate > 1e-4f) in.releaseIn = (ld<float>(p.b, 0x348) - clock) / rate;  // the Local's own remain / rate (0x12a3070)
         in.aim = throwDir();
+        if (g_webThrowRule) in.aimPoint = aim.at, in.hasAimPoint = true;
         Mat4 end{};
         if (const auto loc = f->anim->posedLocator(msm2::assets::NameHash("igLoc_RT_webEnd"))) {
             end = msm2::Mul(*loc, f->hero);
             in.webEnd = &end;
         }
         carry.step(in);
+        g_webThrowLog.aimIterations = carry.aimIterations, g_webThrowLog.aimResidualDeg = carry.aimResidual * 57.29578f;
         faceTarget(false);
         if (what == Target::Object) f->world->carryMove(ped, carry.pos, f->dt, carry.turn);
         else if (f->guests) f->guests->carryPlace(ped, carry.holdMatrix(f->hero), g().LayerDuration(0) > 0.0f ? g().LayerTime(0) / g().LayerDuration(0) : 0.0f);
@@ -1118,10 +1148,7 @@ void HostWebWhip::step(const WebWhipFrame& fr) {
     st::AndThrowLocal* locals[1] = {&m.l};
     st::AndThrowProc* procs[1] = {&m.p};
     // The web throw's aim: the throw vector the TargetAction message would set (webwhip.h).
-    if (m.what != Impl::Target::Weapon && m.p.b[0x2fc] >= 2 && !(m.p.b[st::kAtFlags] & 1)) {
-        const Vec3 aim = fr.hooks->throwAim();
-        if (aim.x != 0.0f || aim.z != 0.0f) put<float>(m.p.b, 0x314, aim.x), put<float>(m.p.b, 0x318, 0.0f), put<float>(m.p.b, 0x31c, aim.z);
-    }
+    if (m.what != Impl::Target::Weapon && m.p.b[0x2fc] >= 2 && !(m.p.b[st::kAtFlags] & 1)) m.updateAim();
     // STAND-IN for the message that hands the Local its throw facing (+0x388) and the clip time the turn to it ends (+0x37c; neither writer is read): the
     // processor's throw vector and its release time. The Local's own update (0x12a3070, ported) then turns the hero by 0x129a670's angle and holds the facing.
     if (m.what != Impl::Target::Weapon && m.p.b[0x2fc] == 4) {
