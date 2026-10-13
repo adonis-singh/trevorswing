@@ -36,9 +36,9 @@ hook ccm_vf13 9907f0
   pre  regs
   pre  self   rcx 0x1130
   post self   @rcx 0x1130
-# vf13's callees after the zoom entry pick, each with the mover whole before and after: 0x9975b0(mover), 0x997ea0(mover, rdx, the camera's node r8, 0;
-# dt xmm1: the zoom-to-fit rules; the framing targets it reads are the mover's own +0x580 .. +0xcb8, 36 bytes each, their count +0xcb8) and
-# 0x996b40(mover, the camera's node rdx, 0).
+# vf13's callees after the zoom entry pick, each with the mover whole before and after: 0x9975b0(mover) (the framing targets +0x580 .. +0xcb8 from
+# the source list +0xa04), 0x997ea0(mover, dt xmm1, the camera's node r8, snap r9b: the pivot +0xfb0; not the zoom rules, which are the job 0x9912d0's
+# 0x998350) and 0x996b40(mover, the camera's node rdx, 0).
 hook ccm_track 9975b0
   pre  regs
   pre  self   rcx 0x1130
@@ -46,7 +46,66 @@ hook ccm_track 9975b0
 hook ccm_zoom 997ea0
   pre  regs
   pre  self   rcx 0x1130
+  pre  node   r8 0x80
+  pre  heroxf [[r8+0x10]] 0x40
   post self   @rcx 0x1130
+# Round thirteen, NOT yet loaded in a game: what 0x9975b0 and 0x997ea0 read outside the mover (tests/host/combat_camera_replay.cpp replays the first
+# with searched inputs and cannot replay the second's values at all). `node` and `heroxf` above: the object 0x3346a20 returns and its actor's node
+# matrix (is the node's vf11 that matrix?). If the frame rate falls drop ccm_tpos first (0x378800 is called from everywhere; the range still costs a
+# detour a call), then ccm_pstep / ccm_pease (math helpers).
+# 0x9975b0: the three components that name the main target. 0x9d8ab0(lock, out) is `mov eax, [rcx+0x74]` / `mov [rdx], eax` / `mov rax, rdx` / ret
+# (nine bytes; 0x9d8a90 before it is a five-byte leaf: not hooked, the dump has its byte +0x54); 0x9d6e30(framer, out); 0xf271a0(attack component).
+hook ccm_tlock 9d8ab0
+  callers 9975b0-997d31
+  pre  comp   rcx 0xc0
+hook ccm_tframer 9d6e30
+  callers 9975b0-997d31
+  pre  comp   rcx 0x100
+  post regs
+  post out    rax 4
+hook ccm_tattack f271a0
+  callers 9975b0-997d31
+  pre  comp   rcx 0xa0
+  post regs
+# 0x9952d0(mover, out, actor r8, &hero r9): the main target's place (not ported: 432 instructions; it reads and writes the mover's +0xf80).
+hook ccm_tmain 9952d0
+  callers 9975b0-997d31
+  pre  regs
+  pre  self   rcx 0x1130
+  pre  hero   r9 12
+  post self   @rcx 0x1130
+  post out    rax 12
+# 0x378800(actor): the hero's position (the first call) and every other source's (the sources the distances drop are in no image).
+hook ccm_tpos 378800
+  callers 9975b0-997d31
+  max_calls_per_frame 40
+  pre  regs
+  post p      rax 12
+# 0x997ea0: the camera actor's place 0x3333780(out, actor), the offset component's 0x3333910(comp, out) (`mov eax, [rcx+0x5c]` first: 19 bytes, no
+# rip-relative), the pivot blend 0x9d5ea0(comp, out, pivot r8) with its config, ProfileStep 0x31126d0 (current xmm0, the ground's height xmm1) and
+# ExpDecay 0x3113120 (start xmm0, goal xmm1) as it calls them. The blended BasePivot is in ccm_blend's image (combat_camera_blend.spec).
+hook ccm_pbase 3333780
+  callers 997ea0-9982b6
+  pre  regs
+  post out    rax 12
+hook ccm_poff 3333910
+  callers 997ea0-9982b6
+  pre  comp   rcx 0x60
+hook ccm_pblend 9d5ea0
+  callers 997ea0-9982b6
+  pre  regs
+  pre  comp   rcx 0xc0
+  pre  cfg    [rcx+0xa8] 0x60
+  pre  pivot  r8 12
+  post out    rax 12
+hook ccm_pstep 31126d0
+  callers 997ea0-9982b6
+  pre  regs
+  post regs
+hook ccm_pease 3113120
+  callers 997ea0-9982b6
+  pre  regs
+  post regs
 hook ccm_pitch 996b40
   pre  regs
   pre  self   rcx 0x1130

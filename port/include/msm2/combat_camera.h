@@ -56,6 +56,8 @@ struct ZoomSpeed {
 // CombatCameraConfig (0x830 bytes, configs/camera/camera_standard_combat.config): the parts the ported functions read.
 struct ZoomEntry {             // ZoomToFitEnemies (0x88), an element of ZoomToFitEnemiesEntries (+0xd8)
   uint32_t name = 0;           // ContextName's crc32
+  float maxDistance = 35.0f;   // +0x1c MaxEnemyDistWorthFitting (the defaults: vf10 0x1ecaa60)
+  float maxVertical = 30.0f;   // +0x20 MaxEnemyVerticalDist
   ZoomSpeed defaultSpeed;      // +0x58 DefaultZoomSpeed
   std::vector<ZoomSpeed> ruleSpeeds;  // the ZoomSpeed (+0x40) of each ZoomToFitRuleContainer with OverrideSpeed (+0x38), in the order
                                       // DefaultModeRules, CloseModeRules, AlwaysEnforcedRules
@@ -63,6 +65,7 @@ struct ZoomEntry {             // ZoomToFitEnemies (0x88), an element of ZoomToF
 struct Config {
   std::vector<ZoomEntry> zoom;
   float frustum[4] = {0.9f, 0.9f, 0.9f, 0.9f};  // +0x198 FrustumSize: LeftMult, RightMult, TopMult, BottomMult (defaults: vf10 0x1ec9790)
+  float targetMaxDistance = 30.0f;  // +0xbc Activation.CombatCameraAlreadyOn.PerEnemyMaxDist (ActivationDists' default: vf10 0x1ec8a40; Activation's own not read)
 };
 
 // What the distance step reads outside the mover. The context blender (the component at the mover's handle +0x1008) has the blended

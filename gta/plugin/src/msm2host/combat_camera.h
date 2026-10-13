@@ -32,10 +32,12 @@ inline msm2::combatcam::Config LoadCombatCameraConfig(const msm2::assets::Archiv
         number(f, "LeftMult", &c.frustum[0]), number(f, "RightMult", &c.frustum[1]);
         number(f, "TopMult", &c.frustum[2]), number(f, "BottomMult", &c.frustum[3]);
     }
+    if (const ConfigNode* a = config.content.find("Activation")) number(a->find("CombatCameraAlreadyOn"), "PerEnemyMaxDist", &c.targetMaxDistance);
     if (const ConfigNode* list = config.content.find("ZoomToFitEnemiesEntries"))
         for (const ConfigNode& e : list->items) {
             cc::ZoomEntry z;
             if (const ConfigNode* n = e.find("ContextName")) z.name = msm2::wam::Crc32Name(n->text);
+            number(&e, "MaxEnemyDistWorthFitting", &z.maxDistance), number(&e, "MaxEnemyVerticalDist", &z.maxVertical);
             z.defaultSpeed = speed(e.find("DefaultZoomSpeed"));
             for (const char* rules : {"DefaultModeRules", "CloseModeRules", "AlwaysEnforcedRules"})
                 if (const ConfigNode* r = e.find(rules))

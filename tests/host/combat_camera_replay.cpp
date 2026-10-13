@@ -44,6 +44,11 @@ void Check(bool ok, const std::string& what) {
     fails += !ok;
 }
 bool Same(const void* a, const void* b, size_t n) { return std::memcmp(a, b, n) == 0; }
+template <class T> T Get(const uint8_t* p, size_t at) {
+    T v;
+    std::memcpy(&v, p + at, sizeof v);
+    return v;
+}
 
 // One hook's calls in the order they began, to find the ones inside (or round) another call on its thread.
 struct Timeline {
@@ -111,7 +116,7 @@ int main(int argc, char** argv) {
     for (int i = 3; i < argc; i++) sessions.push_back(argv[i]);
     if (sessions.empty()) sessions = {"dev/hitfx-3", "dev/hitfx-4", "dev/hitfx-5", "dev/hitfx-6", "dev/hitfx-7", "dev/camera-1", "dev/camera-2", "dev/camera-3", "dev/camera-4", "dev/camera-5", "dev/camera-6"};
     for (const std::string& session : sessions) {
-        const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"ccm_solve", "ccm_ctx", "ccm_frame", "ccm_planes", "ccm_collide", "ccm_dir", "nav_cam2", "hfx_turn", "ccm_pitch"});
+        const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"ccm_solve", "ccm_ctx", "ccm_frame", "ccm_planes", "ccm_collide", "ccm_dir", "nav_cam2", "hfx_turn", "ccm_pitch", "ccm_track", "nav_hero"});
         // vf13's last step 0x996b40 (CollisionSourceStep): what it reads of the hero (matrix, components, position) is in no dump, so only its write
         // set is checked: the mover after the call is the mover before but for the collision source +0xfd4 .. +0xfdf.
         if (rec.hook_by_name("ccm_pitch")) {
@@ -125,6 +130,88 @@ int main(int argc, char** argv) {
             }
             Check(calls > 0 && onlySource == calls, session + " 0x996b40 writes the collision source +0xfd4 alone (" + std::to_string(onlySource) + " of " + std::to_string(calls) + " calls; it moved on " + std::to_string(moved) +
                                                         "; the values are not replayed: the hero's matrix, components and position are in no dump)");
+        }
+        // vf13's 0x9975b0 (TrackTargets): the mover whole after every call. Read: the mover before; the hero's position (nav_hero's node matrix of
+        // the frame: the framed place is the hero's node position on every call that builds a target); the install's three distances. Taken from
+        // the image after: the frame number (the list counts as this frame's when the words +0xcbc / +0xcc0 / +0xcc4 were copied), each built
+        // target's position and component word (+0xc, +0), and the main target with its clock (+0xcc8, +0xca8): the three components that name a
+        // main target and the game clock are in no dump, so the pick is searched among "kept or none" (the mover's own words), "named at the
+        // clock +0xca8 has after" and "named by the attack component" (the stamp +0xcb0 is then the later of that clock and the kept target's);
+        // the hero's position among nav_hero's of the frame, the frame before and the frame after (nav_hero is taken before the hero's update,
+        // the camera runs after it). A source that is not among the targets after is given a place beyond the distances: whether the exe dropped it by
+        // distance or by its component's skip byte is not seen. So this checks the order, the cap, the copies, the pitch and the kept target's rules.
+        if (rec.hook_by_name("ccm_track") && rec.hook_by_name("nav_hero")) {
+            std::map<uint64_t, Vec3> heroAt;
+            for (const auto& c : rec.calls("nav_hero"))
+                if (const auto xf = c.pre_dump("xf"); xf.size() >= 0x40) heroAt[c.frame] = Get<Vec3>(xf.data(), 0x30);
+            struct TakeWorld final : cc::TrackWorld {
+                const uint8_t* before = nullptr;
+                const uint8_t* after = nullptr;
+                cc::FramingTarget targets[40];
+                int Built(uint32_t source) const {
+                    const uint32_t id = Get<uint32_t>(before, cc::kSources + 0x14 * size_t(source) + 8), n = std::min(Get<uint32_t>(after, cc::kTargetCount), 32u);
+                    for (uint32_t t = 0; t < n; t++)
+                        if (Get<uint32_t>(after, cc::kTargets + 0x24 * size_t(t) + 8) == id) return int(t);
+                    return -1;
+                }
+                Vec3 Position(uint8_t*, uint32_t source, bool, const Vec3& hero) override {
+                    const int t = Built(source);
+                    return t < 0 ? Vec3{hero.x + 1.0e6f, hero.y, hero.z} : Get<Vec3>(after, cc::kTargets + 0x24 * size_t(t) + 0xc);
+                }
+                cc::FramingTarget& Target(uint32_t source) override {
+                    const int t = Built(source);
+                    targets[source] = {};
+                    if (t >= 0) targets[source].kind = Get<uint32_t>(after, cc::kTargets + 0x24 * size_t(t));
+                    return targets[source];
+                }
+                uint32_t ActorId(uint32_t source) override { return Get<uint32_t>(before, cc::kSources + 0x14 * size_t(source) + 8); }
+            } world;
+            int calls = 0, same = 0, kept = 0, named = 0, attacked = 0, heroFrame[3] = {}, butPitch = 0, built = 0, mains = 0, dropped = 0, pitched = 0;
+            std::string first;
+            for (const auto& c : rec.calls("ccm_track")) {
+                const auto pre = c.pre_dump("self"), post = c.post_dump("self");
+                if (pre.size() != cc::kMoverSize || post.size() != cc::kMoverSize) continue;
+                ++calls;
+                world.before = pre.data(), world.after = post.data();
+                cc::TrackIn in;
+                const bool fresh = Get<uint32_t>(post.data(), cc::kTargetCount) != 0 || (Same(post.data() + cc::kTargetWord, pre.data() + cc::kSourceWord, 4) && Same(post.data() + cc::kTargetAir, pre.data() + cc::kSourceAir, 4) && post[cc::kStickPlain] == pre[cc::kSourcePlain] && Get<uint32_t>(pre.data(), cc::kSourceWord) != 0);
+                in.frame = Get<uint32_t>(pre.data(), cc::kSourceFrame) + (fresh ? 0 : 1);
+                in.maxDistance = config.targetMaxDistance, in.entryMaxDistance = entry.maxDistance, in.entryMaxVertical = entry.maxVertical;
+                bool ok = false;
+                for (int attempt = 0; attempt < 9 && !ok; attempt++) {
+                    const int back = attempt / 3;  // the hero's position of this frame, the one before, the one after
+                    const auto h = heroAt.find(back == 2 ? c.frame + 1 : c.frame - uint64_t(back));
+                    if (h == heroAt.end()) continue;
+                    in.hero = h->second;
+                    std::vector<uint8_t> m(pre.begin(), pre.end());
+                    in.lockTarget = 0, in.lockValid = false, in.attack = false;
+                    const uint32_t name = Get<uint32_t>(post.data(), cc::kTargetActor) ? Get<uint32_t>(post.data(), cc::kTargetActor) : 0xffffffffu;
+                    if (attempt % 3 == 1) in.lockTarget = name, in.lockTime = Get<double>(post.data(), cc::kTargetTime), in.lockValid = true;  // named at the clock the image has after
+                    if (attempt % 3 == 2) in.attack = true, in.attackTarget = name, in.attackTime = Get<double>(post.data(), cc::kTargetTime);  // by the attack component: the kept target's later clock stamps it
+                    cc::TrackTargets(m.data(), in, world);
+                    ok = Same(m.data(), post.data(), cc::kMoverSize);
+                    if (ok) (attempt % 3 == 0 ? kept : attempt % 3 == 1 ? named : attacked)++, heroFrame[back]++;
+                    if (!ok && attempt == 8) {  // the hero's position at the camera's time is none of the three: all but the pitches
+                        for (uint32_t t = 0; t < std::min(Get<uint32_t>(post.data(), cc::kTargetCount), 32u); t++) std::memcpy(m.data() + cc::kTargets + 0x24 * size_t(t) + 0x18, post.data() + cc::kTargets + 0x24 * size_t(t) + 0x18, 4);
+                        butPitch += Same(m.data(), post.data(), cc::kMoverSize);
+                    }
+                    if (!ok && attempt == 8 && first.empty())
+                        for (size_t at = 0; at < cc::kMoverSize; at++)
+                            if (m[at] != post[at]) {
+                                first = " (first: frame " + std::to_string(c.frame) + " +0x" + ([](size_t v) { char b[16]; std::snprintf(b, sizeof b, "%zx", v); return std::string(b); })(at) + ")";
+                                break;
+                            }
+                }
+                same += ok;
+                const uint32_t n = std::min(Get<uint32_t>(post.data(), cc::kTargetCount), 32u);
+                built += int(n), dropped += fresh ? int(std::min(Get<uint32_t>(pre.data(), cc::kSourceCount), 32u)) - int(n) : 0;
+                for (uint32_t t = 0; t < n; t++) mains += post[cc::kTargets + 0x24 * size_t(t) + 0x21], pitched += Get<float>(post.data(), cc::kTargets + 0x24 * size_t(t) + 0x18) != 0.0f;
+            }
+            Check(calls > 0 && same + butPitch == calls, session + " 0x9975b0 leaves the mover's 0x1130 bytes on " + std::to_string(same) + " of " + std::to_string(calls) + " calls and all but the targets' pitches on " +
+                                                              std::to_string(butPitch) + " more (the hero's position then is none of the three)" + first + ": the main target kept or none on " + std::to_string(kept) +
+                                                  ", named by a component on " + std::to_string(named) + ", by the attack component with the kept target's clock on " + std::to_string(attacked) + "; " + std::to_string(built) + " targets built (" + std::to_string(mains) + " main, " + std::to_string(pitched) +
+                                                  " with a pitch), " + std::to_string(dropped) + " sources not among them; the hero's position is nav_hero's of the frame / the frame before / the frame after on " + std::to_string(heroFrame[0]) + " / " +
+                                                  std::to_string(heroFrame[1]) + " / " + std::to_string(heroFrame[2]));
         }
         const Timeline ctxs(rec, "ccm_ctx"), frames(rec, "ccm_frame"), planes(rec, "ccm_planes"), collides(rec, "ccm_collide"), dirs(rec, "ccm_dir"), nodes(rec, "nav_cam2"), turns(rec, "hfx_turn");
         std::map<uint64_t, std::span<const uint8_t>> ctxOf;
