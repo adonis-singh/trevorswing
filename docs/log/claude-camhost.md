@@ -165,3 +165,26 @@ names the dumps); dev/selection-1 is still unused.
 **Tests run on the final tree** [run]: combat_enter_oracle, combat_enter_replay, combat_camera_host, combat_selection_oracle, combat_selection_replay, and round sixteen's and the follow camera's that the host leans on: combat_camera_oracle, combat_camera_rules_oracle, combat_camera_sources_oracle, combat_camera_replay, combat_context_blender_replay, camera_activate_oracle, camera_blend_oracle; and two host tests through ported.cpp with the switch off: webthrow_host, webwhip_host: 14 of 14 pass.
 Scratch (data/scratch/claude-camhost) is deleted.
 
+
+## Lead review of round two (claude, 2026-10-13)
+
+Cherry-picked on main 0aca38e73 (on top of claude-audio-combat's rounds six and seven) in data/worktrees/claude-phase1; no conflict;
+whole tree built; the plugin's cross build passes.
+- [run] combat_enter_oracle, combat_enter_replay, combat_camera_host, the selection's two, the camera's five, camera_activate_oracle,
+  camera_blend_oracle, webthrow_host, webwhip_host and six neighbours: 20 of 20 pass.
+- Lead mutant: the init's distance gain -2 for -3 (port/camera/combat_enter.cpp): combat_enter_oracle fails; combat_enter_replay and
+  combat_camera_host pass with it. Restored.
+- With the switch OFF (the default) nothing changes live: the whole of a7-* (the other round's live lines) ran on this stack, and
+  cam-off-20261013 has the follow camera 4.56 m from the hero, 1.97 m above his root, lens 34 to 39 deg.
+- **With the switch ON the picture is wrong: NOT ready, the switch stays off.** `gtactl.py combat_camera 1`, then cam-two-20261013-091731
+  (`--peds 2 --presses 4 --gap 0.6 --dist 2 --tail 7`): no fatal line, the fight itself as always (dead at 0.92 and 1.67 s), but the
+  rendered camera sits at ground level about 1 m from Trevor looking at his foot for the whole run, with a grey band over the lower
+  third of the picture (contact sheet looked at). combat.csv: GTA's camera (cam_x..z) = (195.33, -932.42, 29.98) with the hero at
+  (195.00, -933.00, 30.68): 0.97 m away, 0.70 m BELOW his root, from row 1 to the end; lens 39.4 -> 34.3 -> 39.4 (never the 50.5 the
+  rig has); the largest step 0.255 m (row 190). The host's own camera columns (hcam_x..z) in the same rows read (197.16, -929.24,
+  32.09): 4.5 m away and 1.4 m above, a sensible place. So what the host computes and what is given to GTA part ways when the combat
+  camera is shown: the rig checks Output::camera, the plugin applies something else (or the same through another convention).
+- The enemy list's rule (every living ped within 50 m, fighting or not, so the camera would come on in any street): to be changed to
+  the fighters (the user: "in combat should only begin once fight begins") in the next round, before anything is shown.
+- Next (fresh worker): find the plugin's path from Output::camera to GTA's camera natives and why the combat camera's goes wrong there
+  (the numbers above), weigh only fighting peds, then the two request functions, the selection's replay on dev/selection-1.

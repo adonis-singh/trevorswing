@@ -830,3 +830,23 @@ builds; the mingw plugin build was not run (no build-mingw in this worktree).
 defined before `meleeHitsDue`); air.h 563-564; ported.cpp 1159 (one argument); tests/host/pad_run.h 45-46, 110-111, 115-117 (the clip per frame, in `-v`
 too); tests/host/jump_to_air_host.cpp. New: re/specs/enemyreact/rate_window.spec. Not touched: enemy.cpp, melee_manager.*, jump_to_air.{h,cpp}, swingkick.cpp,
 port/*, the camera.
+
+## Lead review of rounds six and seven (claude, 2026-10-13)
+
+Ten commits cherry-picked on main 0aca38e73 in data/worktrees/claude-phase1 (with claude-camhost round two on top for one live
+session); no conflict; whole tree built; the plugin's cross build passes (gta.sh reload).
+- [run] the round's 44 exact names: 44 of 44 pass (jump_to_air_host with the jump exactly at F+55, anim_rate_window_oracle,
+  webthrow_host, combat_events_host, the syncanim and melee oracles ...).
+- Lead mutant: the rate's floor 0.06 for 0.05 (port/anim/rate_window.cpp): anim_rate_window_oracle fails. Restored. The host's fault
+  of round six (the hold answering a stored rate with no component) is the worker's own mutant, failing jump_to_air_host.
+- Live (GTA, plaza), no fatal line:
+  - a7-kill1..3-20261013-0914xx (`--peds 1 --presses 1 --button X --tail 2`): the kill set's row is 23 rows after melee_synced
+    begins (idle 29, impact row 52; idle 27, 50; idle 30, 53) where a5-kill* had 17: Combo_Ground_1's impact on MSM2's frame (22 in
+    the rig). The effort voice four rows later, the pain voice after; melee_synced 119 rows (was 129); dead at 0.92 to 0.99 s.
+  - a7-four (`--presses 4 --gap 0.5 --survive --sound`): the combo chains, melee_synced 232, alive. a7-jta: melee_synced 68,
+    jump_to_air_target 23, melee_air 56, swing_kick 42 (the launcher is at rate 1: the jump is taken as on main). a7-three: dead at
+    0.94, 2.08, 2.95 s. a7-wall: melee_into_collision 80, dead at 0.63 s. a7-web (four RB taps): dead at 3.26 s.
+- A one-off of the machine, not of the round: GTA's first boot of this session sat on the story-mode menu for seven minutes (the
+  harness's Enter did not take it); stopped and booted again, fine.
+- Open as the worker lists: no replay of the controller (re/specs/enemyreact/rate_window.spec written for a take), the guest's first
+  step a frame early and the release's 5.5 cm step, the ender's extra pain voice, the body-impact sound.
