@@ -1482,3 +1482,102 @@ or port code): rebuilt on main 226158d7f, webthrow_host (57 checks), enemy_host 
 is. The worker's context is spent; its hand-over (the fly back executor 0x4b30c0, the generic hit reacts, the
 knock-back) goes to a fresh worker. The lead records dev/kill-2 with kill_health.spec, which changes the game (a
 hunter's Health is set to 1 after its first synced reaction): the take is for the kill path only.
+
+## Round eighteen (2026-10-13): dev/kill-2 read: MSM2 plays a death animation on a kill; ported and hosted. Items 2 to 4 NOT started
+
+Commits on claude-yankport (on main 499ca88b9): 485bca210 (the death animation's start and the hit direction tag with their oracle), 88eb2a7f7 (the host, the
+replay on dev/kill-2, webthrow_host) and the commit with this log and the doc. New files: port/bot/death_anim.cpp, tests/bot/deathanim_oracle.cpp. Changed:
+port/include/msm2/bot_react.h, port/bot/CMakeLists.txt, tests/bot/{CMakeLists.txt,start_replay.cpp}, gta/plugin/src/msm2host/enemy.{h,cpp} (deathAnim, the join's
+kill branch, the HitReact phase's ragdoll event, BotGraph::hasShown, the status word enemy_deathanims), tests/host/webthrow_host.cpp, docs/re/enemy-react.md. Not
+touched: enemy.cpp's webWall / webImpact and wall branch, world.{h,cpp}, ported.cpp, wam.cpp, melee*.cpp, webshooter.*. Nothing ran in a game. Wall-clock: about 35 min.
+The whole round went to brief item 1: the take overturns what rounds thirteen to seventeen hosted for a kill. Items 2 (the fly back executor and BotStateFlung),
+3 (the generic hit reacts) and 4 (BotStateKnockback) are NOT started.
+
+### 0. What was wrong on main since round thirteen
+- "A dead hunter's death animation 0x4b4fa0 finds none of its seven classes, so the generic death follows: limp at the hit, pushed 3 .. 6 m/s." The seven
+  class hashes in docs/re/enemy-react.md were mis-converted from the pseudocode's decimals (0xfe1418ef for 0xfe1419ef Death, 0x41b08c94 for 0x41b07f54
+  React_Knockdown, ...), so the check against the hunter's 565 classes found none. The hunter has four of them. MSM2 plays React_Knockdown on such a kill.
+- The lead's live k13-two / y16-two ("goes limp at the kick's contact and lies beside Trevor within half a second") is therefore not MSM2's.
+
+### 1. dev/kill-2, kill by kill (docs/re/enemy-react.md "Round eighteen" has the frames)
+- One kill: record frame 3718, video 14.93 s, a 100-Health enemy on its second punch (kill_health.spec had put it to 1.0 at its first synced reaction).
+  bot_syncstart 0 with out byte 1; bot_deathanim 1 (NOT 0); no re_syncedhitreact; bot_death is not called on that frame: it comes at 3719, forced (dl 1),
+  from the death animation's phase handler, answers 1, and BotStateRagdollGame's OnEnter is 29 frames later (3748), after the clip's AnimRagdollEvent.
+  The bot: held 3 frames, then thrown back 2.92 m in 26 frames by React_Knockdown's first Front clip (root motion matched frame by frame), ragdoll at 3.9 m/s.
+  Seen: the kick lands, the enemy bends back, flies backward off its feet along the ground and tumbles limp, on its back about 3 m off.
+- hp_apply against sam_solve on the kill frame: the solve first, then the hero's Apply (0.06 s, source the bot), the failed start, the death animation,
+  then two Applies of 0.06 s on the bot. The dead bot takes its share (round fourteen read "takes no share").
+- The anchor after: at the guest's place through the pause, then following the unstarted guest's place one frame late. The hero is not dragged.
+- No other kill: the plan's later taps went to the 437.5-Health hunter 0x11a295, whose Health stayed at 1.0 through three more punches (5563, 6600, 7475:
+  each started a synced reaction; the punch took nothing). Not read why. A kill of that enemy type by an ordinary hit is in no take.
+
+### 2. Ported (exe oracle tests/bot/deathanim_oracle.cpp: 1,000,000 cases, 3,000,000 checks, 0 mismatches on the first run)
+- msm2::bot::DeathAnim = 0x4b4fa0 whole, from the disassembly (Hex-Rays shows the 0x8ee0a6de branch as a success; the code fails there). Fourteen stubs.
+- msm2::bot::HitDirection = 0x32cf830 (the kHitDirection tag: two-way, four-way, sides, mirror).
+- Nine mutants of the port's code at 1,000,000 cases, all caught: a melee hit does not raise the level to 5: 99,253 mismatches; the 0x8ee0a6de class starts
+  the state: 80,758; the direction's y cleared instead of the length: 337,795; the ground flag 0x2000: 645,747; Death without the level test: 43,457; the
+  two-way tag's sense turned: 368,128; the 0.707 limit at 0.7: 10,869; the mirror ignored: 128,654; the knock-back time without the packet's flag: 110,655.
+- A trap for the next mutant run: restoring a file by moving a backup over it keeps the backup's old mtime, and ninja then keeps the mutant's object. The
+  oracle "failed" with the last mutant's count until the file was touched.
+
+### 3. Hosted
+- HostEnemies::frame's join, a ped the hit killed whose start failed with the generic react allowed: deathAnim (the ported start on the react context's
+  packet; the ported tag; the class with a 0.05 s blend; the HitReact phase with the clip's root motion; GTA's ragdoll one frame after the advance that
+  passed the clip's AnimRagdollEvent). Only without a class (a ped in the air) the generic death of round thirteen runs.
+- The hit pause: the ped holds as MSM2's bot does. In the traversal the join comes one step BEFORE HostWam::hitPause lists the ped (see "Found on main"),
+  so the share is asked again at the next frame's start and the ped holds until then: four frames without motion (the take: 3718 .. 3721).
+- While its clock is held a newly requested class has no weight: the ped keeps GTA's pose for those frames (BotGraph::hasShown).
+
+### Tests and numbers
+- bot_deathanim_oracle 3,000,000 checks, 0 mismatches. bot_start_replay_kill-2: 8 starts (7 started), 1 death animation (started), 8 generic death calls
+  (1 due): 50 checks, 0 mismatches. bot_start_replay_kill-1: 6 checks, 0 mismatches. The replay's +0x46 check is gone: the take holds a pointer to the
+  packet's custom data, not the data (frame 5497, a wall combo, has it); the byte is carried from the take and counted.
+- webthrow_host: PASS, 62 checks. 2c (X tapped, one hit): the ped shows react_knockdown_vcb1ae43c (the Front group's third clip, event at 0.37 s), hit in
+  frame 81, held 3 frames, the ragdoll in frame 107 (26 after the hit: 3 + 22 advances + 1), 1.84 m back along the ground, released at 5.0 m/s. The take's
+  clip on the bot's graph: event at 0.419 s, 2.855 m in 26 frames (the take 2.857 m), largest speed difference in a frame 0.33 m/s (the take's frame times
+  are the game's own). MSM2's 30 frames from the hit to the ragdoll are that clip's 3 + 26 + 1.
+- Host tree builds; mingw TrevorSwing and TrevorSwingCore build with 0 errors (the whole mingw tree stops at port/wine/nls/wine_sort.c, not mine).
+  Through tools/capped.sh ctest, 22 of 22: webthrow_host, enemy_host, melee_manager_host, webstrike_host, webwhip_host, webshooter_host, takedown_press_host,
+  finisher_press_host, hit_pause_host, melee_weblines_host, melee_land_host, kick_host, hit_effects_host, airfire_host, ground_host, run_host, dodge_host,
+  bot_death_oracle, bot_start_oracle, bot_deathanim_oracle, bot_start_replay_kill-1, bot_start_replay_kill-2.
+
+### MSM2's and ours
+| | MSM2's (ported or read, from the install) | ours / stand-in |
+|---|---|---|
+| which class a killed bot plays | 0x4b4fa0, ported, oracle-checked; the graph's classes from the install | the lock, the components, the packet's vf15 answered no; the HitDirection zero as the take's |
+| the clip of the class | the kHitDirection tag 0x32cf830, ported, oracle-checked; the group's own draw | - |
+| the motion | the clip's root motion on the bot's basis (the take's path matched) | the HitReact phase, not BotStateHitReact's Update 0x32f20e0; its scale table not hosted |
+| the hand-over | the clip's AnimRagdollEvent, one frame after it passed (the take) | GTA's ragdoll with the clip's velocity for BotStateRagdollGame |
+| the hit pause on the bot | the bot's share, the take's four still frames | asked a frame late (the traversal's order); GTA's pose while held |
+
+### Found on main (not fixed)
+- A synced guest never gets its share of the hero's hit pause in the traversal. HostEnemies::frame's join asks HitPauseShare::take in the step in which
+  the hero's clip passes the impact; HostWam::hitPause, which puts the ped on the pending list, runs in the NEXT step (webthrow_host's rig, the plugin's
+  order: traversal->step, then enemies.frame; seen with prints: "take: pending 0", then "hitPause: pending 1"). take answers 0 and is not asked again, so
+  the ped's synced reaction clip does not hold for the three frames the hero's does. hit_pause_host and melee_manager_host hand the share over at the join
+  and do not see it. Asking again a frame later (as the death animation now does) fixes it here but moves melee_manager_host's Kill_v23 distance check
+  from under to over its 25 cm (0.2524 m), so I left the synced path alone: it is the hit pause's owner's call.
+- docs/re/enemy-react.md's seven death classes (above), corrected.
+- The whole mingw build fails in port/wine/nls/wine_sort.c (static wcsncmp); the plugin targets build.
+
+### For the lead in GTA (never run)
+- `gta/harness/combat_check.py --peds 2 --presses 2 --gap 0.8 --dist 2 --button X --tail 3`: each ped, at the punch's contact, stands still for four frames,
+  is then thrown backward off its feet along the ground by MSM2's knockdown clip (1.4 .. 2.9 m by the clip drawn, in about 0.4 s) and goes limp there,
+  0.45 .. 0.55 s after the contact (dead about 0.4 s later than k13-two's 0.41 s / 1.26 s). It must not drop limp where it stood. The status has
+  enemy_deathanims=2. Look at: the hand-over from the clip to GTA's ragdoll (the body should keep moving back at 4 .. 5 m/s, not stop or pop), the four still
+  frames (the ped keeps GTA's own pose there), and a ped hit from behind (the Back clips: thrown forward, away from Trevor).
+- `--peds 1 --presses 1 --button X --hold 0.5 --tail 3` (the launcher) and `--peds 4 --presses 4 --gap 0.5 --dist 2 --button X --tail 4` (the ender on the
+  fourth): the launcher and the ender unchanged (their nodes have follow-ups); the first three peds of the four as above.
+- A ped killed in the air (X after the launcher with one_hit 0 first): the generic death as before, no push.
+
+### NOT DONE
+1. Brief items 2, 3 and 4: not started. Nothing of the fly back executor 0x4b30c0, BotStateFlung, the generic hit reacts 0x4b5c70 / 0x4b55e0 or
+   BotStateKnockback 0x4b93b0 is ported; the host's stand-ins for them are as round seventeen left them, and StartEnv::Unsynced still asks only for a
+   doomed ped. Landmarks gained for them: BotStateHitReactGame and BotStateDeathAnimGame share BotStateHitReact's OnEnter 0x32f1720, anim start 0x32f1e70
+   (the direction tags through 0x32ceed0, then the class request) and Update 0x32f20e0 (the root motion and the per-class scale table), read this round;
+   BotStateFlung reads the kHitDirection tag too (immediates at 0x834639, 0x83486b, 0x834f5c, 0x835150).
+2. BotStateDeathAnimGame is hosted from a reading and the take, not ported: its Update's scale table, its turn for a hit from behind (0x8238a0), the other
+   direction tags. What holds BotStateRagdollGame's entry until the event (the state machine's side) is taken from the take's frames, not read.
+3. Why the 437.5-Health hunter did not die at 1.0 Health; a kill of that type.
+4. The hero's side: what the manager's solve does while its unstarted guest is thrown away (the anchor follows the guest; the host leaves it).
+5. The synced guest's missing pause share (above). Nothing ran in a game.

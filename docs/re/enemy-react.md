@@ -125,15 +125,18 @@ reaction chain (Flung, GroundFlop, WallFlop, a fall) with zero launch velocity, 
   have no connection (the gate above), so the re-pick is empty: not ported.
 - Without one, and for a BotReactKnockbackNodeDef with AllowGenericDeath (+0xca; all 16 of the hunter's) on a dead bot (0x4b93b0's first test): the death animation
   0x4b4fa0, then the generic death 0x4bc180.
-  - 0x4b4fa0 looks for one of seven fixed anim classes on the bot's graph (0x5b47c00 for a downed bot, 0x8ee0e19e, 0x5eb70b41, 0x23a89e38, 0x756eceb3, 0x41b08c94 for
-    knockback level 5, 0xfe1418ef above 1) and needs the bot on the ground. None of the seven is among the 565 classes of the hunter's two animsets (and its react
-    graph has no BotReactDeathAnimNodeDef): it fails for the hunter.
+  - 0x4b4fa0: WRONG as first written here (rounds thirteen to seventeen: "none of its seven classes is among the hunter's, it fails"). The seven hashes were
+    converted wrongly from the pseudocode's decimals. They are 0x05b47e80 ProneGround_Knockback, 0x8ee0a6de, 0x5eb70501, 0x23a898f8 React_WebZap_Death,
+    0x756eae73, 0x41b07f54 React_Knockdown and 0xfe1419ef Death; the hunter's graph has ProneGround_Knockback, React_WebZap_Death, React_Knockdown and Death.
+    It succeeds for a hunter on the ground: see "Round eighteen".
   - 0x4bc180: SetState(BotStateRagdollGame, params of 0x868cb0) at once, reaction phase 24. For a bot within 0.1 m of the ground (mover +0x6dc), not wall flopping
     (phase 0x13), the params get a velocity: the behavior's last packet's HitDirection (+0x270 = packet +0x1e8) times a speed drawn by 0x38b4f0 between 3 and 6 m/s
     for the packet's knockback level (+0x1d8 = packet +0x150) 2 or 3, between 12 and 16 m/s for 4 and above; none below 2 or in the air.
-- So an open-ground combo punch or kick that kills (React_Combo_Ground_n: no follow-up; knockback level 3): no stagger. The enemy goes limp at the hit and is
-  pushed 3 .. 6 m/s away along the ground. Every synced reaction with a follow-up (the launcher's and the air hits' knock up, the enders' fly back, the wall and
-  railing combos' wall flop) and every finisher plays as on a living enemy, and the body goes limp where the chain ends (the eleven recorded RagdollGame entries).
+- So an open-ground combo punch or kick that kills (React_Combo_Ground_n: no follow-up): no stagger, and NOT limp at the hit either (corrected in round
+  eighteen from dev/kill-2): the death animation plays, React_Knockdown thrown back by its clip, and the ragdoll takes the body at the clip's
+  AnimRagdollEvent. The generic death's push (3 .. 6 m/s) is left for a bot the death animation has no class for; a bot in the air gets the generic death
+  without a push. Every synced reaction with a follow-up (the launcher's and the air hits' knock up, the enders' fly back, the wall and railing combos' wall
+  flop) and every finisher plays as on a living enemy, and the body goes limp where the chain ends (the eleven recorded RagdollGame entries).
 - Not read: whether the hit effect call 0x3409b40 is what writes the request's HitDirection (0xaf55e0 hands it the horizontal unit vector from the hero to the
   target, which the host uses); the other executors' own death tests; BotStateRagdollGame itself (0x868d50).
 
@@ -181,3 +184,51 @@ reaction chain (Flung, GroundFlop, WallFlop, a fall) with zero launch velocity, 
   level (+0x2a4) 5, or the move's own react class ([move +0x98] +0x24) for a move without def +0x1f2 at level <= 3 on a target that is not down; the horizontal
   unit vector from the damager to the bot; the wall reaction Heavy for levels 4, 5, 7, Light for 3, 6 and above 7, none below 3. 0x4b55e0 is not read.
 
+
+### Round eighteen: dev/kill-2 has the kill; the death animation (2026-10-13)
+dev/kill-2 (kill.spec + kill_health.spec + health.spec; record frames 2830 .. 8121) has ONE kill by an ordinary hit, at record frame 3718 (video 14.93 s).
+- The bots: 0x11a2a5 and 0x11a22b have 100 Health (a punch takes 17: 83 left), 0x11a295 has 437.5. kill_health.spec's copy worked: after its first synced
+  reaction (frame 3655) 0x11a2a5 is at 1.0, and the next punch (3718) finds its Health at 0.0 before the start. 0x11a295 was put to 1.0 at frame 5497 and
+  three later punches (5563, 6600, 7475) each started a synced reaction with its Health still 1.0 before and after: those punches took nothing from it (why
+  is not read; the copy puts 1.0 back at every start, so a damage applied after the start would have shown at the next one).
+- The kill, frame 3718, in call order: the manager's solve (guest flags 0x260ca801: not started; the anchor +0xc08 at the guest's place); the hero's hit pause
+  Apply (0.06 s, source the bot); bot_syncstart answers 0 with the out byte 1 (the node, Name crc 0xd4013a49, has no follow-up; the bot is dead); the death
+  animation 0x4b4fa0 answers 1; two Applies on the BOT (0.06 s each: a dead bot does take its share of the pause). No BotStateSyncedHitReact.
+  Frame 3719: the generic death 0x4bc180 is called FORCED (dl 1) with the behavior in reaction phase 9 and answers 1: the phase 9 handler of vf4 0x4a84d0
+  (the death animation state is "done" at once: its slot 7 0x32f15f0 is params +0x5d == 0). BotStateRagdollGame's OnEnter comes at frame 3748 with the
+  params built at 3719 (their place is the bot's of 3719): the state machine holds the change until the animation's AnimRagdollEvent has passed.
+- The bot's place (wt_upd): unchanged 3718 .. 3721 (the hit pause), then 26 frames along one line, 7.9 -> 10.3 -> 3.9 m/s, 2.92 m in all at constant
+  height, the ragdoll from 3749. That path is the root motion of ONE clip of the install, frame by frame: React_Knockdown's first Front clip (0x36e29b75,
+  8.4 s, AnimRagdollEvent at 0.42 s = 25.2 frames; tests/host/webthrow_host.cpp plays it on the bot's graph: 2.855 m against the take's 2.857 m in 26
+  frames, no frame's speed more than 0.33 m/s off). The bot faced the hero; the clip throws it back and 33 deg aside.
+- The hero: his place repeats on 3720 .. 3722 (three frames, as on a hit the bot survives). The manager keeps the guest unstarted to the move's end; from
+  3723 its anchor FOLLOWS the guest's place one frame late (the bot's 3722 place at 3723's solve). The hero is not dragged with it: he moves 0.46 m toward
+  the bot over the same 25 frames. What the solve does with an unstarted guest is not read.
+- Video (two sheets looked at, 14.75 .. 15.75 s and 15.7 .. 17.3 s): Peter's kick lands; the enemy bends back, is thrown backward off its feet along the
+  ground, feet up, and tumbles limp about 3 m from where it stood; it lies on its back, arms out, and does not get up.
+
+The death animation, read and ported (port/bot/death_anim.cpp; tests/bot/deathanim_oracle.cpp, 1,000,000 cases, 0 mismatches):
+- vf15 0x4a9080 after a failed start that allows the generic react, in the disassembly's order: the re-pick; for a LIVING bot the generic hit react
+  (0x4b5c70 or 0x4b55e0 by 0x4b1060); for a dead one 0x4b4fa0(behavior, slot, hit, 0, 0, 0), then 0x4bc180(behavior, 0), then the generic hit react.
+- 0x4b4fa0 (msm2::bot::DeathAnim): the class it gives is in bot_react.h. What matters for a melee kill: a valid slot that names a move raises the knockback
+  level to 5, so the class is React_Knockdown where the bot's graph has it (Death for a level above 1 otherwise); a target that is down gets
+  ProneGround_Knockback; a bot off the ground (no flag 0x1000) gets nothing and falls to the generic death. The params' direction is the packet's
+  HitDirection, or when that is zero the line from the damager to the bot (x, z normalized by 0x4c1850; the exe leaves the LENGTH in y). One quirk kept: for
+  a damager with component 0xaeadbc0 and a graph with class 0x8ee0a6de the function writes the class and then fails.
+- BotStateDeathAnimGame (class info 0x3f5330; OnEnter 0x823410 -> BotStateHitReact's 0x32f1720; anim start 0x32f1e70; Update 0x823d50 -> 0x32f20e0;
+  read, not ported): 0x32ceed0 sets the direction tags on the bot's graph (kHitDirection 0xd2af81f0 = 0x32cf830 of the params' direction against the
+  actor's forward; 0xd779080c, 0xd7569c2c, 0x7e41973b, 0x26cd0e89 from the block), then the class is requested with the blend 0.05 s (.rdata 0x52f9954;
+  0 with the packet's custom +0x54 set), falling back to Death when the request fails. The params' constructor 0x32f0ea0 sets the direction block's flag
+  bit 0: the tag is TWO-WAY for a death animation (Front when the hit direction is against the bot's forward, else Back; msm2::bot::HitDirection, in
+  the oracle with its four-way and sides forms). The local driver (0x32f2530) keeps the time of the clip's AnimRagdollEvent (0x8b8bf08f; 1e30 without).
+  The Update moves the bot by the clip's root motion; a per-class table (the state's vf38: +0x14 class, +0x18 .. +0x2c three ranges, +0x30 / +0x31 flags)
+  can scale it by two drawn factors (+0xf4, +0xf8): the take's hunter moves by the unscaled clip.
+- The groups in the install (hunter graph): React_Knockdown: Front 3 clips (ragdoll event at 0.42, 0.42, 0.37 s), Back 2 (0.52, 0.37 s), Left 2, Right 2;
+  Death: Back 1, Front 6, Left 1, Right 1 (22 .. 28 frame clips, event at 0.45 .. 0.73 s, 0.4 .. 2.3 m/s).
+
+The host (gta/plugin/src/msm2host/enemy.cpp deathAnim): a ped the hit killed whose synced start fails runs the ported DeathAnim; with a class it sets the
+ported tag, requests the class, holds for the hit pause, moves by the clip's root motion in its own basis and goes to GTA's ragdoll one frame after the
+advance that passed the AnimRagdollEvent, with the clip's velocity. Without a class: the generic death as before. STAND-INS: GTA's ragdoll for
+BotStateRagdollGame; the packet's HitDirection taken as zero (the take's is); the lock, the damager's and the bot's components, the packet's vf15(0x22)
+(the turn of a hit from behind, 0x8238a0) answered no; the other direction tags and the root motion scale table not hosted; while the pause holds the
+bot's clock the ped keeps GTA's pose (MSM2 freezes the pose it has).
