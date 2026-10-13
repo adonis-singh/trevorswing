@@ -5,6 +5,7 @@
 // Checked, at 0.5, 1.5, 3 and 6 m/s on a staircase (tread 0.3 m, rise 0.22 m) up and down:
 //   the drawn height (mover + lift) changes by at most 1.5 times the staircase's mean slope per frame plus 2 mm, and never against
 //   the direction of travel once the climb has started (the mover alone stalls and jumps by far more);
+//   at the stairs' entry (the first four treads) the drawn height never moves faster than the mover alone (plus 20 %);
 //   the drawn height stays within 0.16 m of the tread under the hero (half a rise plus the follow lag);
 //   the lift is zero on flat ground and on a smooth ramp, on a single curb, on a 0.6 m ledge, and on two steps;
 //   the lift decays to nothing within 0.5 s when he stops or is not on the ground;
@@ -96,6 +97,11 @@ void stairRun(float speed, bool up) {
     // Past the first four treads (and 1 m before the end): the first riser is the mover's own, the window needs three to see a staircase.
     size_t from = 0;
     while (from < t.z.size() && std::fabs(t.z[from] - z0) < 4 * kTread) ++from;
+    float entry = 0.0f, moverMost = 0.0f;
+    for (size_t i = 1; i < from; ++i) {
+        entry = std::max(entry, std::fabs(t.drawn[i] - t.drawn[i - 1]));
+        moverMost = std::max(moverMost, std::fabs((t.drawn[i] - t.lift[i]) - (t.drawn[i - 1] - t.lift[i - 1])));
+    }
     for (size_t i = from + 1; i < t.drawn.size(); ++i) {
         const float d = (t.drawn[i] - t.drawn[i - 1]) * sign;
         most = std::max(most, std::fabs(d));
@@ -104,6 +110,8 @@ void stairRun(float speed, bool up) {
         stall = std::min(stall, std::fabs((t.drawn[i] - t.lift[i] - (t.drawn[i - 1] - t.lift[i - 1])) * sign));
     }
     char what[96];
+    std::snprintf(what, sizeof what, "%s at %.1f m/s: the entry is no faster than the mover alone", up ? "up" : "down", speed);
+    check(entry <= 1.2f * moverMost + 0.001f, what, entry);
     std::snprintf(what, sizeof what, "%s at %.1f m/s: per-frame step <= 1.5 x the slope + 2 mm (slope %.4f)", up ? "up" : "down", speed, slope);
     check(most <= 1.5f * slope + 0.002f, what, most);
     std::snprintf(what, sizeof what, "%s at %.1f m/s: never against the travel", up ? "up" : "down", speed);
@@ -136,7 +144,7 @@ int main() {
 
     // Stopping on the staircase, and leaving the ground on it: the lift decays.
     {
-        const auto height = [](float, float z) { return stairs(std::clamp(z, 0.0f, 20.0f * kTread)); };
+        const auto height = [](float, float z) { return stairs(std::clamp(z, 0.0f, 60.0f * kTread)); };
         const Trace stop = walk(height, 0.0f, 1.5f, 6.0f, true, 3.0f);
         check(std::fabs(stop.lift.back()) < 1e-3f, "stop on the stairs: the lift is gone after 3 s", stop.lift.back());
         const size_t half = size_t(3.5f / kDt);
@@ -150,7 +158,7 @@ int main() {
 
     // Deterministic.
     {
-        const auto height = [](float, float z) { return stairs(std::clamp(z, 0.0f, 20.0f * kTread)); };
+        const auto height = [](float, float z) { return stairs(std::clamp(z, 0.0f, 60.0f * kTread)); };
         const Trace a = walk(height, 0.0f, 1.5f, 4.0f), b = walk(height, 0.0f, 1.5f, 4.0f);
         check(a.lift == b.lift, "two runs give the same lifts", 0);
     }
