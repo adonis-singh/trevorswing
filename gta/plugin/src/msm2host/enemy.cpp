@@ -2364,6 +2364,18 @@ std::string HostEnemies::row() const {
     return s.empty() ? "-" : s;
 }
 
+std::string HostEnemies::yawRow() const {
+    std::string s;
+    for (const auto& [p, b] : bots_) {
+        const Mat4 g = world_->pedMatrix(p);
+        char buf[64];
+        std::snprintf(buf, sizeof buf, "%s%d:%.1f/%.1f", s.empty() ? "" : ";", p, std::atan2(b->world.r[2].x, b->world.r[2].z) * 57.2957795f,
+                      std::atan2(g.r[2].x, g.r[2].z) * 57.2957795f);
+        s += buf;
+    }
+    return s.empty() ? "-" : s;
+}
+
 // A clip SoundEvent of the bot's graph that posts (action 0) is kept for the frame's posts.
 void HostEnemies::keepSound(Bot& b, const msm2::animgraph::Graph::Event& e) {
     if (!e.ev->authored) return;

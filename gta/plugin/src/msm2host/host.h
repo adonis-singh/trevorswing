@@ -123,6 +123,7 @@ public:
     const Frame& last() const { return last_; }
     std::string status() const;
     std::string enemyRow() const;  // HostEnemies::row
+    std::string enemyYawRow() const;  // HostEnemies::yawRow
     PerchLock perchLock() const { return trav_->perchLock(); }
     std::string hitNote() { return trav_ ? trav_->hitNote() : std::string(); }  // Traversal::hitNote
     // The perched start's position for the ped where it stands (Traversal::perchPoint), GTA space.
