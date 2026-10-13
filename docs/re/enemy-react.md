@@ -384,3 +384,48 @@ third each, 0 mismatches). Read from the disassembly.
   manager's set. MSM2's "3 to 6 frames after the impact" fits a guest clip that stands at its own impact time through the hit pause and passes the event
   on its first advances; where MSM2's BotStateSyncedHitReact starts the clip (its OnEnter) is not read.
 
+
+### Round twenty-three: BotStateSyncedHitReact's start and the guest clip's start time (2026-10-13)
+
+OnEnter 0x888980 (581 lines of disassembly, read from `re/disasm.py -a`; not ported as a function, see below), in its order:
+- the base's start 0x32e8060; the state's own words cleared (+0x78, +0xd0, +0xdc .. +0xe8, bits of +0xec / +0xed); the params (0x4c bytes) copied to
+  +0x7c; the mover's flags by the params' kind (+0xbc: 2 calls the bot's vf +0x170 and sets mover +0x77c bit 17; 1 calls vf +0x168).
+- the damager's manager (the params' handle +0xa0 -> its SyncedAnimManagerGame component 0xb87e080, kept when 0x36a0db0(manager, bot id, 4) allows the
+  bot). With a manager: a params class of 0 is replaced by the manager's (0x369f1c0), then **Join 0x369d2e0(manager, actor, the bot's anim component)**.
+- the bot's share of the hit pause: 0xaf6010(damager, bot id) (round nineteen).
+- the blend of the request: 0 when the bot is paused (0x342a180, which the share just made true); else, with the params' byte +0x3c and a manager, from
+  0x36a0090(manager, bot id) (1e30: -1; <= 0: 0; else min(that, 0.25) over 0x28d29a0 of the playing and the new instance); else -1.
+- the params' direction tag (+0x38) as graph tag 0x4548da6 (kDirection), then **the class request 0x889450 -> BotStateBase vf26 0x32e8b20 ->
+  AnimGraph_Request(component, class, 0, blend)**: from the clip's start, no start time.
+- **Start 0x369cc80(manager, bot id)** (after 0x351f9a0 and, for a manager request kind 1, 0x35206b0): the guest's clip ranges, and with the hero started
+  **ClampGuestTime 0x36a2140**: the guest's layer time = min(its clip's length, Retime(the hero's layer time, the hero's start offset, the guest's)). With
+  two participants each start offset is its clip's SyncedAnimImpactEvent time (ClipRanges). Both are port/syncanim's (syncanim_participants_oracle:
+  1,218,734 checks, 0 mismatches).
+- after the Start: a layer time past the clip's event 0xc6dd865e fills +0xe4 / +0xe8 and a flag bit from that event's object; +0xd4 is the clip's range
+  of 0x10bcee35 (-1 without); two queued callbacks unless the bot's vf +0x50 object says no. Not hosted.
+
+What the takes show [run: scratch readers on sam_solve's manager records, pre-solve]:
+- At every guest start the guest's clip time is that Retime: bit-equal in 33 of 35 starts (dev/hitaudio-1, -2, -3, jumptoair-1); one is 1 ulp off
+  (hitaudio-1 6759), one guest without start offsets differs (jumptoair-1 10268, not a hit reaction).
+- The guest's record first shows the time on the frame AFTER the impact's (the start is after that frame's solve) and holds it through the hit pause.
+  The lifted enemies: hitaudio-1 5340 (hero 0.2000 s, guest 0.6667 s, held 5 solves, 0.6834 at 5346, ENM_NV_PAIN_LAUNCH_MASTER and
+  Stop_ENM_NV_PAIN_SONIC_LOOP_MASTER posted at 5346, +6), hitaudio-2 7096 (0.4000 / 0.6667, voice at 7102, +6) and 8343 (0.4000 / 0.6667, voice 8346, +3).
+- MSM2's hero clip stands exactly on its impact time on the impact's frame in 18 of the 19 hit-reaction starts of hitaudio-1 / -2 (also where the frame's
+  step is 0.04 s: 8342 0.3865 -> 8343 0.4000), so the guest's clip starts on its own impact time. Which function stops the hero's clip there is not read.
+- The pair's travel in a ground combo (hitaudio-1 5108 .. 5198, along the hero's facing at 5108): the guest 0.91, 1.13, 1.55, 2.53 m ahead, the hero 0.2,
+  0.95, 1.62 m: each hit moves the enemy away and the hero follows.
+
+BotStateKnockUp after a synced reaction keeps the playing clip [read, takes]: the executor 0x4b89b0 runs the continue test 0x4b1b70 first (0x4b8a57); when
+true it sets the params' flags bit 0 (+0x88), copies the synced state's +0xdc to params +0x6c and takes the playing instance's class as the params' class
+(0x32e9060 -> the instance -> its class). BotStateKnockUp's OnEnter 0x8484f0 (0x8487d8): without bit 0 it requests the class (vf26, blend params +0x84)
+and sets the clip's start time (the clip's 0x5c8c0ec0 event when > 0, then params +0x80 when > 0); with bit 0 it only takes the playing instance's handle
+(+0x60). dev/enemyreact-2's nine re_knockup records after a synced reaction all have bit 0 (flags 0x0b, 0x0d, 0x4d) and the reaction's own class (the
+launcher's: 0x71203efc React_KnockUp_Attack, peak 3.0, time to peak 0.54 .. 0.68).
+
+The guest clips whose SoundEvent lies within two frames after their SyncedAnimImpactEvent (the window the host's old start could pass; a scan of the
+hunter's baked reaction classes on the bot graph, 772 SoundEvents, 52 such, removed after the run), the in-scope ones: React_KnockUp_Attack (launch voice
++0.012 s), React_Ground_To_Air_Attack (+0.004), React_Combo_Air_1 (+0.010), React_Combo_Air_3 (+0.009), React_BackAttack (+0.001), React_WebStrike_Air
+(+0.000), React_Combo_Ender_Railing_v1 (+0.013), React_Combo_Ground_1's 0.5333 s variant (+0.029), React_Combo_Wall_1 / _2 and _Railing_1 .. 3 (+0.027 ..
+0.033), React_Combo_Ender_Wall_v1 (+0.021), React_WebStrike(_Ground) (+0.02), React_Knockback's six clips (+0.011 .. 0.021). Only pairs whose two impact
+times differ were hit by the old jump (the launcher 0.4000 / 0.2000 against 0.6667; Combo_Ground_1 0.3021 against 0.3000 / 0.3393 / 0.5333;
+Combo_Ground_2 0.3000 against 0.3349 / 0.3589); a pair with equal times started right by accident.

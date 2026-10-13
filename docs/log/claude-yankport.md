@@ -1997,3 +1997,93 @@ Cherry-picked on main 5d82542ee in data/worktrees/claude-phase1; whole tree buil
 - So this round is on main as ports with their oracle, and a host branch nothing has exercised yet. Next worker: a host scene that
   reaches it, BotStateHitReactGame and BotStateKnockUp as ports, the lifted bot's lost SoundEvent (the guest clip's start time),
   BotStateKnockback.
+
+
+## Round twenty-three (2026-10-13): the synced guest's start (item 1: the lifted bot's voice, and two things found on the way). Items 2, 3, 4: see the hand-over
+
+Commit on claude-yankport (on main 9ce1836bb): 04c9c6bc1 (the host and its tests) and the commit with this log. Changed: gta/plugin/src/msm2host/enemy.{h,cpp}
+(the join, the knock up's start, the clip sounds), **shared files**: gta/plugin/src/msm2host/melee_manager.{h,cpp} (the guest's join moved from frame()'s poll
+to a function the bot calls), gta/plugin/src/msm2host/traversal.h (MeleeGuests: syncPreview takes that function, syncJoin is gone, `#include <functional>`);
+tests/host/{hit_audio_host,melee_manager_host,webthrow_host,webwhip_host}.cpp; docs/re/enemy-react.md ("Round twenty-three"). Not touched: webshooter.*,
+wam.*, ported.cpp, air.cpp, the camera, hero_audio.cpp, the audio posts' receiver. Nothing ran in a game. No new port: what sets the start time was ported.
+
+### 1. What MSM2 does [read: 0x888980, 0x889450, 0x32e8b20, 0x4b89b0's head, 0x8484f0's request; run: the takes]
+- BotStateSyncedHitReact's OnEnter 0x888980, in order: the manager's Join 0x369d2e0, the share of the hit pause 0xaf6010, the class requested from its start
+  (BotStateBase vf26 -> AnimGraph_Request, blend 0 for a paused bot), then the manager's Start 0x369cc80 of the guest, whose ClampGuestTime 0x36a2140 sets
+  the guest's clip time to Retime(the hero clip's time, the hero's start offset, the guest's); the offsets are the two clips' SyncedAnimImpactEvent times.
+  Start, ClipRanges, ClampGuestTime and Retime are claude-syncanim's ports (syncanim_participants_oracle, 1,218,734 checks, 0 mismatches, run again here).
+- The takes (scratch readers of sam_solve's manager records; deleted with the scratch): 33 of 35 guest starts of dev/hitaudio-1 .. 3 and jumptoair-1 have
+  the guest's clip time bit-equal to that Retime (one 1 ulp off, one guest without offsets). The lead's check: hitaudio-1 frame 5340, the guest's clip is at
+  **0.6667 s** (its impact time) from the next solve on, held five solves by the hit pause, 0.6834 at 5346, and ENM_NV_PAIN_LAUNCH_MASTER is posted at 5346
+  (+6); hitaudio-2 7096 +6, 8343 +3. MSM2's hero clip stands exactly on its impact time on the impact's frame (18 of 19 starts).
+- The knock up after the launcher's synced reaction does not request a class: the executor 0x4b89b0 sets the params' flag bit 0 when the reaction continues
+  the synced one (0x4b1b70) and BotStateKnockUp's OnEnter then keeps the playing instance (dev/enemyreact-2: nine of nine knock ups after a synced reaction
+  have the bit and the reaction's class).
+
+### 2. What the host did wrong, and now does
+- **The start time.** frame()'s join requested the guest's class at the HERO clip's time and the manager joined the guest one frame later, at its own
+  next tick, where ClampGuestTime moved the clip. On the join's frame the ped showed the wrong part of its clip (the launcher's guest at 0.4167 s for
+  0.6833 s), the anchor formula moved it with that pose, and every clip event between the guest's impact time and the late set was never crossed.
+  Now the bot does MSM2's order in its own frame: the class from its start, then the manager's Join and Start through a function the manager gives with the
+  preview (MeleeGuests::syncPreview's third argument; MeleeManager::join). The bot is the manager's from that frame; the manager places it from its next tick.
+- **The voice.** hit_audio_host's launcher case: ENM_NV_PAIN_LAUNCH_MASTER and Stop_ENM_NV_PAIN_SONIC_LOOP_MASTER are now among the victim's posts, on the
+  guest's first step (the take's +5 median with the rig's four pause frames added: +4).
+- **The ped's pop and the combo's direction** (found by the tests that broke). melee_manager_host: the ped jumped 0.121 m toward the hero on the join's
+  frame and the hero stepped back 0.09 m over the next two (largest step of a frame 0.047 m; now 0.024 m and the ped does not move, 0.000 m).
+  webthrow_host's X x4: with the old join the pair travelled BACKWARDS (ped z 1.32, 0.37, -0.94, -2.66 at the four hits, the hero 0.50, -0.19, -0.21,
+  -0.64: he backed up and the ped came after him); now ped 1.50, 2.59, 3.86, 5.37 and the hero 0.50, 2.04, 3.14, 3.58: each hit moves the ped away and he
+  follows, which is the direction of MSM2's take (dev/hitaudio-1 5108 .. 5198: guest 0.91, 1.13, 1.55, 2.53 m, hero 0.2, 0.95, 1.62 m). The plugin runs the
+  same order as that rig, so the game should show the same change; not seen live.
+- **The knock up restarted the clip.** startReaction requested the knock up node's driver class (React_KnockUp_Attack again) at the launcher's release:
+  the lifted ped's reaction clip began again from its first frame during the flight, and the launch voice came a second time 50 frames after the hit (in
+  the old order that late one was the only one). Now a knock up that continues the synced reaction keeps the playing clip.
+- **When the voice is heard.** In the traversal's order the guest's share of the pause comes a frame after its start (round nineteen), so its clip steps
+  once before its hold; MSM2's stands still first. The SoundEvents of that one step now wait for the first step after the hold: webthrow_host's surviving
+  launcher posts the voice once, 6 frames after the hit (MSM2 +6, +6, +3).
+
+### MSM2's and ours
+| | MSM2's (ported, oracle-checked) | the host's answer in MSM2's place |
+|---|---|---|
+| the guest's start: order, clip time | OnEnter's order (read); Join, Start, ClipRanges, ClampGuestTime, Retime (port/syncanim) | **[ours]** the blend is 0 always (MSM2: 0 for a paused bot, which its share makes it; -1 or the manager's time otherwise) |
+| the hero clip's time at the start | stands on its impact time (takes) | **[ours]** the host's hero may be up to a frame past it: the guest's SoundEvents between its impact time and its start are posted with its first step |
+| the events of the step before the hold | none: the clip is held from its start | **[ours]** the host's guest steps once before its hold (its share comes a frame late): that step's SoundEvents are posted with the first step after the hold |
+| a move whose manager is gone at the guest's start | - | **[ours]** the same Retime on the hero clip's time and the two clips' impact times; the bot stays on the anchor formula |
+| the knock up after a synced reaction | the continue test 0x4b1b70 (ported), the flag and the kept clip (read) | **[ours]** "continues" is the host's release of the synced reaction (as the fly back's); the rest of BotStateKnockUp is round twelve's flight |
+| OnEnter's other work | read | not hosted: the mover flag words, the interrupt event 0xc6dd865e's fields, +0xd4, the two callbacks |
+
+### Tests [run; all through tools/capped.sh, exact names]
+- 32 of 32: hit_audio_host (39 checks), melee_manager_host (61), webthrow_host (70), enemy_host, air_melee_ped_host, hit_pause_host, melee_range_host,
+  webstrike_host, webwhip_host, webshooter_host, takedown_press_host, finisher_press_host, melee_weblines_host, melee_land_host, kick_host,
+  hit_effects_host, airfire_host, swingkick_host, airmelee_host, ground_host, run_host, dodge_host, syncanim_participants_oracle, bot_genericreact_oracle,
+  bot_start_oracle, bot_flyback_oracle, bot_deathanim_oracle, bot_deathstate_oracle, bot_death_oracle, bot_start_replay_kill-1 / -2,
+  bot_genericreact_replay_enemyreact-3. Host tree and mingw TrevorSwing / TrevorSwingCore build.
+- New checks. hit_audio_host: the launcher's voice on the victim (+4 against +5); the same voice once when the hero's clip is 0.0125 s past its impact at
+  the start (the guest starts at 0.6792 s, after the voice's 0.6784 s) with the plain start's posts in order; the same when the manager is removed ten
+  frames in. melee_manager_host: the join is on the first frame the hero's clip is at the impact time; the ped does not move on that frame.
+  webthrow_host: X x4 moves the ped further away at every hit, the hero follows and stays on his side, the ped stands still on the first join's frame; X
+  held on a ped that survives: the voice once, 3 to 6 frames after the hit, not before the hero's hold.
+- Changed checks, and why. melee_manager_host: "the ped the world holds is the manager's placed transform" starts the frame after the join (the manager
+  places from its next tick, as MSM2's first solve with the guest); Kill_v23's pair distance bound 0.25 -> 0.26 m: only row 18 moved (0.226 -> 0.252 m);
+  the host's pair is 0.22 m wider than the take's from row 12 on, before the join, and the old join's 0.12 m jump toward the hero hid 0.03 m of it (the
+  take's target does not jump: z 0.67, 0.71, 0.79 at rows 12, 18, 24). webthrow_host: the wall of "X x4, a wall in the flight" moved from z -7 to z 9.7,
+  on the side the combo now travels to.
+- Host mutants (each: build, the five tests around the join):
+  the manager's join not called at the bot's start: melee_manager_host, webthrow_host FAIL (22 checks);
+  the manager's join at its next tick (the old order): melee_manager_host, hit_audio_host, webthrow_host FAIL (11);
+  the SoundEvents a late start passed not kept: hit_audio_host FAILS (2);
+  the join frame's SoundEvents do not wait for the pause: webthrow_host FAILS (2: the voice 0 frames after the hit);
+  a held frame's events posted too: webthrow_host FAILS (3: six voices);
+  a continuing knock up requests its driver class: webthrow_host FAILS (3: two voices);
+  the manager-less start at the hero clip's time: hit_audio_host FAILS (1);
+  the late start keeps events up to a frame further: hit_audio_host, webthrow_host FAIL (5);
+  the late start keeps the events from the clip's START: **NOT caught**: no rig case has a guest clip with a posting SoundEvent before its impact (three
+  of the hunter's reaction classes have one: React_Air_To_Ground_Attack, React_Melee_WallAttack, React_WebLine_Pull_Air).
+
+### For the lead in GTA (never run)
+- `gta/harness/combat_check.py --peds 1 --presses 0 --survive --launch 0.5 --sound --tail 4` (if --presses 0 is refused: `--presses 1 --launch-wait 3`):
+  the lifted ped grunts once (ENM_NV_PAIN_LAUNCH_MASTER, with Stop_ENM_NV_PAIN_SONIC_LOOP_MASTER on the same frame, in combat.csv's audio_posts 4 to 7
+  frames after the launcher's impact posts CHR_SPIH_Melee_Impact_Punch_Launcher), not a second time during the flight; its reaction clip runs on through
+  the lift instead of starting again at the launcher's release.
+- `--peds 1 --presses 4 --gap 0.5 --dist 1.6 --button X --survive --sound --tail 3`: Trevor advances with every hit and the ped is pushed away from him
+  (before: the pair backed up, the ped coming toward him); the ped does not twitch toward him on the frame each reaction starts; the pain voices as before.
+- `--peds 2 --presses 2 --gap 0.8 --dist 2 --button X --tail 3`: the kills as y22-two (enemy_deathanims=2, enemy_generic=0/0); a fatal line would be mine.
