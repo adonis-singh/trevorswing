@@ -1,14 +1,19 @@
 # A hit that kills (docs/re/enemy-react.md "A hit that kills"; docs/log/claude-yankport.md round fifteen): what an enemy
 # does when an open-ground combo punch takes its last health, and the hero's side of it. Cheap hooks only: every one
 # is called at a hit, a reaction's start or a death, except the four marked with their calls per frame.
-#   harness/fight.py dev/kill-1 --plan x@1.2*40 --save peter_motorpool --spec re/specs/enemyreact/kill.spec --video
-# x@1.2: single taps 1.2 s apart, so every hit is ComboGround1 (the combo has lapsed); 40 of them kill two or three
-# hunters. The yard, away from walls and railings (a wall combo keeps its synced reaction).
+#   harness/fight.py dev/kill-2 --plan x@1.2*6,x@1.2*6,x@1.2*6,x@1.2*6,x@1.2*6,x@1.2*6,x@1.2*6,x@1.2*6 --save peter_motorpool \
+#     --spec re/specs/enemyreact/kill.spec --spec re/specs/enemyreact/kill_health.spec --spec re/specs/enemyreact/health.spec --video
+# x@1.2: single taps 1.2 s apart, so every hit is ComboGround1 (the combo has lapsed); each step walks to the nearest
+# target again. The yard, away from walls and railings (a wall combo keeps its synced reaction).
+# dev/kill-1 (this spec alone, x@1.2*40) has no kill: the hunters have 437.5 Health and a punch takes 17, Peter died
+# after five impacts (docs/log/claude-yankport.md round sixteen). kill_health.spec puts a hunter one punch from death
+# at its first synced reaction; health.spec keeps Peter alive.
 
 # The synced reaction's start (BotReactSyncedNodeDef): once per synced hit. rcx the behavior, rdx the result's synced
 # slot (the packet image, +0x298 the damager, +0x29c the move), r8d the hit, r9 the node def, [rsp+0x28] the out byte.
-# Post: al (started) and the out byte (the generic react allowed). health: the bot's Health component after the
-# damage (+0x100 flags; its vf10 is the dead test).
+# Post: al (started) and the out byte (the generic react allowed; entry: keeps the pointer of the entry's stack
+# slot, which the callee's frame overwrites). health: the bot's Health component after the damage (+0xd0 the
+# health, +0x100 flags; its vf10 0x43e030 is the dead test).
 hook bot_syncstart 4ba8e0
   pre  regs
   pre  beh    rcx 0x4a0
@@ -17,7 +22,7 @@ hook bot_syncstart 4ba8e0
   pre  health [[rcx+8]+0xd8] 0x110
   pre  outp   rsp+0x28 8
   post regs
-  post out    [@rsp+0x28] 1
+  post out    entry:[rsp+0x28] 1
 # The generic death: once per death that no reaction chain took. rcx the behavior (+0x1d8 the packet's knockback
 # level, +0x270 +0x20 its HitDirection, +0x34 the reaction phase, +0x498 flags), dl the "not asked" flag.
 hook bot_death 4bc180

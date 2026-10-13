@@ -139,7 +139,18 @@ struct FloorWorld final : World {
     void carryThrow(int, const Vec3& v) override { ++carryThrows, thrown = v; }
     void carryDrop(int) override { ++carryDrops; }
     void gather(Vec3, float, std::vector<Volume>& out) override { out.clear(); }
-    bool ray(Vec3 a, Vec3 b, RayHit& hit) override { return sweep(a, b, 0.0f, hit); }
+    float wallZ = 0.0f;  // a wall across the floor at this z (0: none): a ray that crosses it hits it
+    bool ray(Vec3 a, Vec3 b, RayHit& hit) override {
+        if (wallZ != 0.0f && (a.z < wallZ) != (b.z < wallZ)) {
+            const float t = (wallZ - a.z) / (b.z - a.z);
+            hit = {};
+            hit.pos = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, wallZ};
+            hit.normal = {0, 0, a.z < wallZ ? -1.0f : 1.0f};
+            hit.dist = t * std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y) + (b.z - a.z) * (b.z - a.z));
+            return true;
+        }
+        return sweep(a, b, 0.0f, hit);
+    }
     bool sweep(Vec3 a, Vec3 b, float r, RayHit& hit) override {
         const float da = a.y - r, db = b.y - r;
         if (!(da >= 0.0f) || !(db <= 0.0f) || da == db) return false;
@@ -494,6 +505,23 @@ int main(int argc, char** argv) {
             Check(w.releasedFrame - hit > 20, "X x4: the ender's reaction clip plays on after the hero's release (no launch velocity, no flight driver)");
             Check(travel > 1.0f && side < travel, "X x4: the clip carries the ped away from the hero");
             Check(speed < 15.0f && out > -1.0f, "X x4: the ragdoll takes the ped with the clip's motion, not toward the hero");
+        }
+        // The same with a wall across the ped's flight (OURS: the host's ray along each frame's travel; MSM2 has BotStateFlung's wall flop): the ragdoll takes
+        // the ped at the wall, on this side of it, with the motion it has.
+        FloorWorld ww;
+        ww.hasPed = true;
+        ww.pedM.r[3].z = 1.5f;
+        ww.lives = 4;
+        ww.wallZ = -7.0f;  // the fourth hit finds the ped at z -2.8, the hero beyond it: the flight goes toward -z
+        const Result rw = Run(argv, ww, sc);
+        if (ww.hitFrames.size() == 4 && ww.released) {
+            std::printf("        the ender with a wall at z -7: hit in frame %d at z %.2f, the ragdoll in frame %d at z %.2f with (%.2f %.2f %.2f) m/s\n", ww.hitFrames[3],
+                        rw.pedPath[size_t(ww.hitFrames[3])].z, ww.releasedFrame, ww.releasedAt.z, ww.releaseVelocity.x, ww.releaseVelocity.y, ww.releaseVelocity.z);
+            Check(!rw.threw && ww.ragdoll && ww.releasedAt.z > -7.0f && ww.releasedAt.z < -6.0f && ww.releasedFrame < w.releasedFrame,
+                  "X x4, a wall in the flight: the ragdoll takes the ped at the wall, before the clip's end");
+            Check(ww.releaseVelocity.z < -1.0f, "X x4, a wall in the flight: the ped goes to the ragdoll with the clip's motion toward the wall");
+        } else {
+            Check(false, "X x4, a wall in the flight: four hits and a release");
         }
     }
     {  // 2b. Y held at an armed ped (with or without RB): the whip, with its yank phase.
