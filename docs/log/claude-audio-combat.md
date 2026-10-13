@@ -446,7 +446,7 @@ b8e2ce848 with the same prints (its own scene at 60 Hz: the join is frame 81 the
 
 | frame | MSM2 | main alone (b8e2ce848) | the stack before | the stack now |
 |---|---|---|---|---|
-| I | the fire; the guest's clip at its retimed time (0.299986 s for the hero's 0.302078 s) | the join a step late (the hero's clip at 0.316667 s); the guest's share not there yet, so its clip steps once (v15d5f5da, 0.3280 -> 0.3447 s) and is shown | the join; the share at once: held. The clip requested (v2740b6ce, set to 0.333315 s) is replaced at the same frame's advance by v15d5f5da at 0.314268 s with weight 0: **no pose** | the join; held; **v15d5f5da shown at 0.333315 s, its own impact time** |
+| I | the fire; the guest's clip at its retimed time (0.299986 s for the hero's 0.302078 s) | the join a step late (the hero's clip at 0.316667 s); the guest's share not there yet, so its clip steps once (v15d5f5da, 0.3280 -> 0.3447 s) and is shown | the join; the share at once: held. The clip requested (set to 0.333315 s; v2740b6ce by the phase the next one starts at: inferred) is replaced at the same frame's advance by v15d5f5da at 0.314268 s with weight 0: **no pose** | the join; held; **v15d5f5da shown at 0.333315 s, its own impact time** |
 | I+1, I+2 | hero and guest stand | the clip stands at 0.3447 s; the ped's place drifts 2.1 cm a frame from I+2 | no pose (weight 0: a held clock runs no blend) | the clip stands |
 | I+3 | both stand | stands | **the first pose** (0.331018 s, weight 1) | the guest's clip steps (0.350065 s); its place stands |
 | I+4 | both step; the guest has moved 15.70 cm | the clip steps; the hero's a frame later | the place moves 1.1 cm; the hero's clip steps | the hero's clip steps (0.318828 s); the place moves 2.6 cm |
