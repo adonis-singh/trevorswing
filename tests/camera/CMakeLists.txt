@@ -93,3 +93,7 @@ target_link_libraries(combat_camera_target_oracle PRIVATE swingoracle)
 # Oracle: the combat mover's frame batch 0x9914d0 with LookCameraMover's 0x3344100 (FrameBatch) against the exe's on movers built by the test.
 difftest(combat_camera_frame_oracle combat_camera_frame_oracle.cpp)
 target_link_libraries(combat_camera_frame_oracle PRIVATE swingoracle)
+# Oracle: the hero camera manager's requests for the combat camera 0x105eb60 and the follow camera 0x105f0e0 (port/camera/combat_request.cpp,
+# docs/log/claude-camhost.md round five) from Spider-Man2.exe vs the port (needs the game files).
+difftest(combat_request_oracle combat_request_oracle.cpp)
+target_link_libraries(combat_request_oracle PRIVATE swingoracle)
