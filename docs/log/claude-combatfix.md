@@ -212,3 +212,130 @@ Stacked in data/worktrees/claude-phase1 on main 7bf3b82b0 with claude-animdata r
 - Live: r3-air1-20261013-051737 is this round's AirToGround press too (X in a jump at a ped on the ground at 1.6 m: hit once, dead).
 - Open as the hand-over says: the air melee into a ped in the air still throws; HeroStateMeleeIntoCollision; the aim manager's place in
   the frame.
+
+## Round two (2026-10-13): the air melee into a ped in the air (defect A); MeleeIntoCollision not started (defect B)
+
+No game was started. Marks as above. Wall-clock: reading the takes and the disassembly about 15 min, the port and its two oracles about 15 min, the
+mutant runs 4 min (31 builds), the host and its test about 20 min.
+
+### What the takes have [take]
+dev/camera-4 and dev/camera-6 do **not** contain the move (the lead's later correction says the same). Read with st.py and a per-frame script (X button,
+state entries, the solving manager's action): camera-6's `xhold` holds X frames 3785 .. 3814; HeroStateMeleeSynced enters at 3788 (action e93fa9a0) and
+3801 (c6738eee, the launcher, 80 frames), AlertedIdle at 3881; the `x@0.3*4` presses come from 3955 on, on the ground (three MeleeSynced entries 30 frames
+apart). fight.py sleeps 1.2 s after a step and walks to the nearest enemy before the next. HeroStateMeleeAir is entered in no fight take (camera-4 / -5 / -6,
+hitfx-1 .. 7, kill-2: 0); the takes that enter it (peter_air_combo_ref 12, air_combo_ref 16, wam-combo-1 18, combo-cadence-2 2) have no enemy. So
+everything below is the exe on the oracle rig and the host offline; **nothing of the move with a target is compared with an MSM2 run.**
+
+**dev/hitaudio-3** (the lead's take of the same morning, `launch@1.2*5`: X held 1.2 s, then four taps) [take]: HeroStateMeleeAir is entered 0 times
+again. After each landed launcher the hero stays on the ground: his height is constant (1.21 m at the launchers of frames 4571, 4839, 5127, 5404; 2.72 m
+at 6771 and 7042) through the launcher (action c6738eee, HeroStateMeleeSynced) and the taps, which play HeroStateMeleeIntoCollision (4626, action bb8d258e)
+or the ground combo's second hit (7036f81a at 5452, 6821, 7107: the action camera-6's ground combo plays second, e93fa9a0 -> 7036f81a -> 0731c88c), or are
+cut by a HitReact. The only melee in the air there is HeroStateMeleeTweakSync (the air attack on an enemy on the ground, 4249 .. 4334 and 7133, after the
+hero was knocked up himself). So **X after a launcher is not what takes the hero up.** [exe, read in the host's ported checks, melee.cpp] HeroStateMeleeSynced's
+CheckTransitions asks TM +0x138 (TransitionJumpToAirTarget, HeroStateJumpToAirTarget 0xb23ab90) when **jump** is pressed and the target's WAMTarget has bit
+3 (0xfdd430(target, 8); the hero clip's EnableJumpToAirTargetEvent arms it): the way into the air combo is the jump button during the launcher, then X.
+HeroStateJumpToAirTarget is not ported and the host's peds never carry bit 3 (wam.cpp), so on the host the same buttons give a plain jump and then X in
+the jump at the ped still in the air: the case below.
+
+### What the state is with a target [exe]
+HeroStateMeleeAirLocal (driver 0x488) and HeroStateMeleeAir (processor) keep, with a target, a SyncedAnimManagerGame on the processor (+0x498):
+- **OnEnter 0x12444a0**: at most two of the move's targets (+0x60, count +0x68) to +0x3a0, the first to +0x3ac; KeepMomentumWithNoTarget (bit 4) only
+  without a first target; with exactly one target its location +0x3b0 (0x2afae80 on its transform, 0x2afa600 with a sub-location), else no sub-location.
+  After the jump's enter: the combat camera's 0x103b1a0 and HeroJumpToAirTargetEvent (0x6bfa3f0c) for an IsJumpToAir type, the tracker [cache+0x118]
+  (0xf69950 / 0xf698d0 on the first target), two subscriptions (0x29b9ef0: 0x12468c0 on message 0xc26b838, 0x1246890 on 0xba86f28), then a tail jump
+  to 0x1246ca0 with force.
+- **0x1246ca0(drv, force)**: heading +0x458, facing +0x144 and stick direction +0x150 = the flat direction to the target's location. Also run after every
+  HeroStateJumpLocal_Update (0x1246c80, batch 0x1246190) without force: then only while +0x480 bit 3 is clear and (with a manager) the hero is not
+  aligned, or (without one) the time in phase has not passed +0x474.
+- **vf56 0x1245250** (the frame's travel), three manager branches before the no-target path: bit 2 (a synced damage application): the manager's motion
+  0x369f210 scaled toward its rate 0x36a0970 over the 0.134 s after 0.266 s before the hero participant's +0x4c, through 0x12462d0; bits 0 and 3 clear and
+  the hero not aligned: the manager's motion limited by MaxAirSnapDistanceXZ / Y of the travel so far (+0x464), through 0x12462d0; bit 0 without bit 3: the
+  manager's motion as it is. Then, without bit 2 and with one target, the travel toward the target stops 0.25 m short of it.
+- **0x12462d0**: a push of at most 2.5 m/s toward where the hero's **TargetSpaceChecker** (component 0xae97840) entry of the target wants him (manager
+  mode 2, 0x36a0f10 false, the entry's +0x10 < 1.5 and |+0x18| < 0.1), then the checker's 0xb59070. Without a checker: the input.
+- **vf57 0x1245be0**: with a manager the facing 0x369f210 returns. **vf48 0x1245d30**: its out byte is 1 with a manager.
+- **0x1246980(drv, target)** (what both subscriptions call when the hit's answer names this move): the first time [cache+0x228]'s 0x10533b0, the clip's
+  HeroAirAssistTimeScaleStartEvent time to the slow motion channel 2 (0x10b9400) and bit 0; for the move's own target the extra velocity +0x180 and both
+  speed records are cleared (unless the action's +0x451), a Bot target is locked (0xf272a0).
+- The processor: OnEnter 0x1242f30 (ported before, with the manager's creation as an env call); its update 0x12442e0 / batch 0x1243c90 (for a type with
+  +0x40 and the user's stance 0x28320e0e: the stance tag on the manager, manager +0xc8c bit 1, +0xbbc 0, processor bit 6; and 0x1244230, the character
+  controller's ignores back once aligned); OnExit 0x12439e0 (0x29bd730 on +0x498, 0x1244230, the event 0x791ccfa8, the anim's reset, the melee manager's
+  move end, the targets' 0x848ef0, [cache+0x228]'s 0x10537b0).
+- **TM +0x140 0x1108130** requests HeroStateJumpOffTarget (0xb2472b0), not HeroStateJumpToAirTarget as round one and melee.cpp's comment say: with
+  the jump button, or forced (TM +0x148, port/state/melee_transition.cpp `TmMeleeTarget`, calls it with force 1 once the move's combo window is past and
+  the target still resolves), when the target's 0xadf08f0 component takes a DamagePacket of type 0x1e (0x69a3d0). Not ported.
+
+### Ported (port/state/melee_air.cpp, port/include/msm2/state_melee_air.h; air_motion.cpp calls them)
+| function | RVA | oracle | cases / checks / mismatches |
+|---|---|---|---|
+| MeleeAirVf56 (whole, the three manager branches and the target stop added) | 0x1245250 | state_melee_air_oracle | 1,000,000 / 32,000,000 (all functions of the test) / 0 |
+| MeleeAirSpace | 0x12462d0 | same | same run |
+| MeleeAirVf57 (with a manager) | 0x1245be0 | same | same run |
+| MeleeAirVf48 | 0x1245d30 | same | same run |
+| MeleeAirFaceTarget | 0x1246ca0 | same | same run |
+| MeleeAirOnHit | 0x1246980 | same | same run |
+| MeleeAirEnterPre (targets, location) | 0x12444a0 | state_melee_air_enter_oracle | 1,000,000 / 3,000,000 / 0 |
+The oracle's counts at 1,000,000 cases: vf56 277,820 synced (6,842 inside the rate ramp), 52,181 snapping (30,333 at a snap limit), 69,308 reached, 216,915
+ending on the target's stop; 0x12462d0 243,145 with a checker (40,594 pushed); vf57 556,252 from the manager; 0x1246ca0 437,926 turned; 0x1246980 499,703
+first hits; OnEnter 456,060 with one target (227,741 with a sub-location, 68,360 not resolving), 71,732 with two, 358,924 jump-to-air types. The engine
+callees are logging stubs (the manager's 0x369f210 / 0x36a0970 / 0x369e370 / 0x36a1040 / 0x36a0f10 / 0x36a0c00, 0x28a8970, 0x378800, 0x29ba760, 0x2afa310,
+the checker's 0xb582f0 / 0xb59070, 0x10533b0, 0x3256ed0, 0x10b9400, 0xf272a0; in the enter oracle 0x2afae80 / 0x2afa600, 0x103b1a0, 0x2a3eea0, 0xf69850 /
+0xf69950 / 0xf698d0 and 0x1246ca0 itself); Normalize and BasisFromDirection run in the exe. The stub of 0x369f210 checks that the facing going in is the
+actor's row 2 and the travel zero.
+Read, not ported: 0x36a0f10 (a participant's instance time inside its record's +0x48 .. +0x54; reached only with a TargetSpaceChecker), the two
+subscriptions' filters and 0x12468c0's 0xfdc360 for the action 0xabd9f777, the processor's update and OnExit, TM +0x140.
+
+**Mutants** (in the port, each alone, 1,000,000 cases, by a scratch script; mismatches of 32,000,000 or 3,000,000 checks): 31 made, 30 caught.
+vf56: ramp start 0.25 for 0.266: 14,059; rate not floored at 0: 43,081; synced motion not through 0x12462d0: 298,513; Y limit not scaling: 32,553; snap
+branch with bit 3 set: 172,403; reached branch with bit 3 set: 206,263; stop 0.5 m short: 14,340; stop with bit 2: 242,115; stop with two targets: 60,981;
+travel so far not kept: 48,275. 0x12462d0: 2 m/s: 54,487; 0x36a0f10 not asked: 341,443; unordered +0x18 stops: 757; basis along the direction: 53,162;
+mark only with an entry: 57,884; aligned hero pushed: 721,722. vf57 heading with a manager: 1,900,220. 0x1246ca0: unaligned hero not forced: 284,578; time
+test >=: 173; stick direction kept: 437,926; bit 3 ignored: 648,304. 0x1246980: slow motion only after 0: 2,414; another target stops the speed: 294,465;
+vertical record kept: 515,471; bit 0 not set: 499,703. vf48 inverted: 1,000,000. OnEnter: KeepMomentum with a target: 284,994; first target only of one:
+71,732; location with two targets: 132,668; sub-location kept without a target: 307,438.
+**One survivor, equivalent**: "an unordered XZ snap limit limits" (`!(lim < 0)` for `lim >= 0`): 0 mismatches, because the next test (`total > lim`) is
+false for an unordered limit anyway. The port keeps the exe's own test.
+
+### Hosted (gta/plugin/src/msm2host/air.cpp, air.h, ported.cpp)
+The processor's manager is MSM2's own (`MeleeManager`, the class the ground melee runs on), created by the ported OnEnter's `SyncedAnimCreate` from its
+Prius; the move's start packets go to the target peds' MSM2 reactions (`MeleeGuests::moveStart`); the manager ticks before the state's motion
+(`AirDriver::motion`); vf56 / vf57 / vf48 / 0x12462d0 / 0x1246ca0 ask it through `MeleeAirManagerAnswers`; the processor's exit and a next MeleeAir move
+end it; `Ported` publishes the synced attack to the enemies (`AirDriver::meleeEnemy`, as `HostMeleeSynced::enemy`) and the guests to the hit pause.
+The host's own answers:
+- **[ours]** GTA's damage of the start packets is `World::hitPed` when the clip reaches its first AnimImpactEvent (`meleeHitsDue`), as HostMeleeSynced
+  does; with the one-hit rule the ped is dead then. The guests' reactions start at that time too (or at the impact manager's NoTargetTime).
+- **[ours]** the hit's answer to the state (0x1246980) is given at that same moment for each ped hit (`AirDriver::meleeHit`): MSM2 sends it from the
+  target's HitReact; its place in the frame is not known from a take.
+- **[ours]** TM +0x140 (the jump off the target) answers no: the move plays on to its own windows. With the one-hit rule the target is dead by the time
+  it is asked (checked with the rule off: asked, no exception).
+- no TargetSpaceChecker on the host hero (as the swing kick's): 0x12462d0 returns its input; the slow motion channel 2, [cache+0x228]'s calls, the Bot
+  lock, the combat camera's 0x103b1a0, HeroJumpToAirTargetEvent, the tracker's 0xf69950, the processor's update (stance 0x28320e0e) and the rest of its
+  exit are not hosted. The Prius' +0x28 is 1 unless the enter clears it and +0x38 is 1 (the class defaults the ground melee's descriptor uses).
+- a target that is no ped, a sub-location, a HeroStateType that leaves tags off the manager, a finisher move in the air: still throw (named).
+
+**Test [run]** tests/host/air_melee_ped_host.cpp, 47 checks (22 before): the hero jumps (A at 30), X at 50, 2 m up.
+- a ped held 2 m or 3 m up, 2.5 m ahead: one move, HeroStateMeleeAir with the ped as its target; the hero flies to it (at the hit, frame 74: 1.03 m from it
+  flat, 0.33 m in height); the ped is hit once in that state; fall at 110, landing, Idle. No exception.
+- the same with the one-hit rule off: hit at frame 72, 0.50 m flat, 0.04 m in height; the ped lives; no exception.
+- two peds 2 m up side by side, X at 50 and at 96: a second HeroStateMeleeAir at 110 on the other ped, hit at 125: each ped hit once. X at 85 instead:
+  one move (the press is not kept; printed only).
+What the run shows and no take confirms: after the hit the manager's anchor goes (1, 2) -> (1, 1) -> (0, 0) (its solve's own fallback, as in the
+finisher takes) and the hero travels back 1.3 m over 0.45 s to near where the move began while the dead ped flies off; with a living enemy in MSM2 the pair
+stays together. Whether MSM2's hero does the same after a hit that kills is the first thing to read in the new take.
+**Host mutants** (each alone, the test rebuilt): the start packets' damage never due: fails (5 checks); the motion without the manager: fails (4); the
+manager not ticked: fails (4). **Three survive**: the guests not told the move started (the rig sees World::hitPed, not the ped's MSM2 reaction); the hit
+not handed to the state (with a synced damage application vf56 takes the same branch with or without bit 0); the old manager not ended before the next
+move (`MeleeManager::create` ends it itself; the explicit end is for a next move without a target, which no scenario has).
+
+### Not done
+- **B, HeroStateMeleeIntoCollision: not started.** What round one wrote stands (the picker takes it only with a WAMCollisionFinder record; vtable
+  0x5449758; entries in dev/hitfx-1 / -2 / -3 / -5 and camera-4: 33, 17, 23, 121, 6).
+- TM +0x140 / HeroStateJumpOffTarget; the processor's update and the unhosted half of its exit; 0x36a0f10; the TargetSpaceChecker.
+- A replay: re/specs/enemyreact/air_melee_target.spec (committed) hooks the driver's OnEnter, vf56, vf57, 0x12462d0, 0x1246ca0, 0x1246980, the processor's
+  OnEnter / update / exit, the manager's motion as the driver asks it, 0x36a1040 and TM +0x140, for a take with an air combo that lands.
+- Not run in a game.
+
+### Shared files touched in round two
+gta/plugin/src/msm2host/air.cpp, air.h (the MeleeAir parts; `AirHooks::meleeGuests`), ported.cpp (four places: `setGuests`, `o.enemy`, `airMotion`'s
+hit hand-over, `meleeGuests()`); port/state/air_motion.cpp (three call sites); tests/host/CMakeLists.txt (air_host and airdive_host link
+melee_manager.cpp and syncanim_host.cpp), tests/host/dodge_binding.cpp (the new hook). enemy.cpp and webshooter.cpp: not touched.
