@@ -212,6 +212,7 @@ uint64_t HeroAudio::enemyObject(int ped, const Vec3& pos) {
     }
     e.pos = pos;
     e.used = now_;
+    if (placed_) placeNow(obj, pos);
     return obj;
 }
 
@@ -256,6 +257,7 @@ void HeroAudio::shotEvent(const ActorEvent& a, const ConduitEvent& e) {
         }
         proxyActive_[slot] = true;
         proxyPos_[slot] = {a.pos[0], a.pos[1], a.pos[2]};
+        placeNow(kProxyBase + slot, proxyPos_[slot]);
         if (!r.material.empty()) engine_.setSwitch(kMaterialGroup, WwiseId(r.material.c_str()), kProxyBase + slot);
         if (!r.id) continue;
         engine_.post(r.id, kProxyBase + slot);
@@ -409,6 +411,20 @@ void HeroAudio::groundDistance(const HeroAudioFrame& f) {
     if (f.water(at, surface) && at.y - surface < groundRay_) groundHit_ = std::min(groundHit_, at.y - surface);
 }
 
+// An emitter e at P + (e - P) |e - A| / |e - P| (0x2d4e1d0; at e itself within 1e-15 of P), P the listener, A the boom point of the last placement.
+Vec3 HeroAudio::remapEmitter(Vec3 e) const {
+    const Vec3 pe = sub(e, listenerP_);
+    const float d2 = pe.x * pe.x + pe.y * pe.y + pe.z * pe.z;
+    if (d2 < 1e-15f) return e;
+    return add(listenerP_, scale(pe, len(sub(e, boomA_)) / std::sqrt(d2)));
+}
+
+// A new emitter is placed before its first post: Wwise gives a game object no position until SetPosition, and a voice that starts at (0, 0, 0) is attenuated to nothing
+// (MSM2 places an object when it creates it); the frame's place() moves it on afterwards.
+void HeroAudio::placeNow(uint64_t obj, Vec3 e) {
+    if (placed_) engine_.setPosition(obj, ak(remapEmitter(e)), {0, 0, 1}, {0, 1, 0});
+}
+
 void HeroAudio::place(const HeroAudioFrame& f) {
     // Listener record (0x2d40cae): the Wwise listener at the camera P (record +0x30), facing the camera's forward, up
     // its up; the boom point A (+0xc) on the line from the target T (TargetLocator, raised by TargetUpOffset along the
@@ -421,13 +437,8 @@ void HeroAudio::place(const HeroAudioFrame& f) {
     engine_.setPosition(kListener, ak(P), ak(fw), ak(upv));
     engine_.setPosition(kMotionListener, ak(P), ak(fw), ak(upv));
     engine_.setPosition(kRoom, ak(P), {0, 0, -1}, {0, 1, 0});
-    // An emitter e at P + (e - P) |e - A| / |e - P| (0x2d4e1d0; at e itself within 1e-15 of P).
-    auto remap = [&](Vec3 e) {
-        const Vec3 pe = sub(e, P);
-        const float d2 = pe.x * pe.x + pe.y * pe.y + pe.z * pe.z;
-        if (d2 < 1e-15f) return e;
-        return add(P, scale(pe, len(sub(e, A)) / std::sqrt(d2)));
-    };
+    listenerP_ = P, boomA_ = A, placed_ = true;
+    auto remap = [&](Vec3 e) { return remapEmitter(e); };
     for (const Locator& l : locators_) {
         const Mat4 m = l.hash && f.pose ? msm2::Mul(f.pose->Locator(f.rig, l.hash), f.out.actor) : f.out.actor;
         engine_.setPosition(l.obj, ak(remap(row(m, 3))), ak(row(m, 2)), ak(row(m, 1)));
@@ -467,6 +478,7 @@ void HeroAudio::frame(const HeroAudioFrame& f) {
             proxyShot_[i] = 0;
             proxyActive_[i] = true;
             proxyPos_[i] = {a.pos[0], a.pos[1], a.pos[2]};
+            placeNow(kProxyBase + i, proxyPos_[i]);
             engine_.post(r.id, kProxyBase + i);
         }
     }

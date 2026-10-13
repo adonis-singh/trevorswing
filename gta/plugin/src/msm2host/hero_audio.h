@@ -66,6 +66,8 @@ private:
     void clipEvent(const msm2::animgraph::ClipEvent& ev, const HeroAudioFrame& f);
     Vec3 locatorPos(uint32_t hash, const HeroAudioFrame& f) const;
     void place(const HeroAudioFrame& f);
+    Vec3 remapEmitter(Vec3 e) const;
+    void placeNow(uint64_t obj, Vec3 e);
     void movementParameters(const HeroAudioFrame& f);
     std::string material(const RayHit& hit) const;
 
@@ -115,6 +117,8 @@ private:
     Vec3 proxyPos_[kProxies] = {};
     uint32_t nextProxy_ = 0;
     Enemy enemies_[kEnemies];
+    Vec3 listenerP_{}, boomA_{};  // the last placement's listener and boom point (remapEmitter)
+    bool placed_ = false;
     std::string posts_;
     bool active_ = false;
 };
