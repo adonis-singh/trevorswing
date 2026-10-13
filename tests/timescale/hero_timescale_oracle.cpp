@@ -205,7 +205,7 @@ int main(int argc, char** argv) {
   alignas(16) System ps;
   PortEnv env;
   size_t expired = 0, ended = 0, blendingOut = 0, external = 0, last = 0, created = 0, removed = 0, sets = 0, clears = 0, target3 = 0, atEdge = 0;
-  size_t assistStarts = 0, assistOff = 0, matchDisable = 0, matchBlend = 0, actorSet = 0;
+  size_t assistStarts = 0, assistOff = 0, matchDisable = 0, matchBlend = 0, actorSet = 0, actorEdge = 0;
 
   for (int part = 0; part < 5; part++) {
     for (int i = 0; i < n; i++) {
@@ -356,6 +356,15 @@ int main(int argc, char** argv) {
           float dt = r.chance(50) ? 1.0f / 60 : Time(r);
           if (r.chance(15)) dt = get<float>(g_match, r.chance(50) ? Match::kMaxTime : Match::kBlendLeft);
           float requested = r.chance(40) ? 1.0f : Scale(r);
+          if (r.chance(25)) {  // the actor's scale 0.0001 from the new one, the set's threshold, and its neighbours
+            alignas(16) Match probe = pc;
+            bool d;
+            const float v = MatchUpdate(probe, gd, dt, &d);
+            const float e1 = __builtin_bit_cast(float, 0x38d1b717u);
+            requested = r.chance(50) ? v + e1 : v - e1;
+            if (r.chance(40)) requested = std::nextafter(requested, r.chance(50) ? INFINITY : -INFINITY);
+            actorEdge += std::fabs(requested - v) == e1;
+          }
           put<float>(g_actor, 0x94, requested);
           const uint32_t flags = uint32_t(r.next());
           put<uint32_t>(g_actor, 0x10, flags);
@@ -391,7 +400,7 @@ int main(int argc, char** argv) {
   std::fprintf(stderr,
                "%d cases a part. update: a duration ended %zu, a record ended %zu, blending out %zu, the external scale allowed %zu, record 5 running %zu, a dt at a "
                "threshold %zu, component created %zu, removed %zu, channel set %zu, cleared %zu, record 3's target asked %zu; air assist started %zu, ended %zu; "
-               "match: blending out %zu, disabled %zu, the actor's scale changed %zu\n",
-               n, expired, ended, blendingOut, external, last, atEdge, created, removed, sets, clears, target3, assistStarts, assistOff, matchBlend, matchDisable, actorSet);
+               "match: blending out %zu, disabled %zu, the actor's scale changed %zu, 0.0001 from the new one %zu\n",
+               n, expired, ended, blendingOut, external, last, atEdge, created, removed, sets, clears, target3, assistStarts, assistOff, matchBlend, matchDisable, actorSet, actorEdge);
   return k.report();
 }
