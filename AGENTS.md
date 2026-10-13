@@ -228,8 +228,8 @@ this machine. Also see if you can do 7, thats one thing that would be nice. But 
 
 ## Phase 1 final scope (user, 2026-10-13 night)
 Phase 1 is now exactly this, in this order:
-1. The web shots leave from the wrist, and the web on the body looks like MSM2's.
-2. The webbed ped curls up as MSM2's does.
+1. The web shots leave from the wrist, and the web on the body looks like MSM2's. ACCEPTED 2026-10-13 ("Those 3 videos are perfect").
+2. The webbed ped curls up as MSM2's does. ACCEPTED 2026-10-13 (the same words).
 3. The air combo: Trevor no longer rises above the enemy by the third hit or hangs at the end. Nothing more in the air.
 4. Crash safety: when the mod meets something it cannot handle it hands Trevor back to GTA cleanly, and one long free-roam soak run.
 5. A play session by the user on this machine, on one build; only what he notices there becomes a task. ("I will be playing on the
