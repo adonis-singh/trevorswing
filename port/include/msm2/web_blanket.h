@@ -11,7 +11,9 @@
 
 namespace msm2::blanket {
 
-constexpr int kGrid = 6, kJoints = kGrid * kGrid, kMaxHints = 16;
+constexpr int kGrid = 6, kJoints = kGrid * kGrid, kMaxHints = 16, kMaxStuck = 5;
+// Component +0x1a0: what 0x16d1380 is asked to do at the next late update (0x16cd5d0).
+constexpr uint32_t kDissolve = 1, kDissolveAndUnstick = 2;
 
 // Component +0x2cc4.
 constexpr uint8_t kNeedsSetup = 1, kSetUp = 2, kReissue = 2, kPending = 4, kCollected = 8, kTimed = 0x10, kSettled = 0x20;
@@ -108,6 +110,7 @@ struct Blanket {
   Vec3 centre;          // +0x188 at the setup the victim's centre; then the mean of the placed joints' targets
   uint32_t surfaceName; // +0x198 the surface entity's joint or locator the frame goes with, 0 for its object
   int32_t surfaceJoint; // +0x19c the joint of it the centre's sweep met, negative without one
+  uint32_t request;     // +0x1a0 0, kDissolve or kDissolveAndUnstick: set by 0x16cc990, applied by 0x16d1380
   float idealLength;    // +0x1a4 Prius +0xc
   float jointSkew;      // +0x1a8 Prius +0x10
   float centerNudge;    // +0x1ac Prius +0x18 CenterJointNudge
@@ -122,11 +125,15 @@ struct Blanket {
   float lead;           // +0x1d0 how far before the ideal place a first ray starts: 1 (0 for Coverage 1, 0.15 for 3 and 4; 0x16ca4b0)
   float dissolve;       // +0x1d4 -1; the time left once the blanket dissolves
   float dissolveTime;   // +0x1d8 Prius +0x30
+  double time;          // +0x1e0 the clock at the init 0x16ca2e0: the later of two blankets is the newer
   Query queries[kJoints];  // +0x1e8
   Joint joints[kJoints];   // +0xe48
   uint32_t centreQuery; // +0x2ca8 the centre's sweep, from 0.2 over the frame's place along the direction to MaxLineCheckLength under it
+  uint32_t stuck[kMaxStuck];  // +0x2cac the bots this blanket holds besides its victim (0x16cb7c0, 0x16cc990); 0x16cd5d0 frees them when asked to unstick
+  uint32_t stuckCount;  // +0x2cc0
   uint8_t flags;        // +0x2cc4
   uint8_t flags2;       // +0x2cc5 bit 0: the surface moved this update (0x16cbd70); bit 1: the centre's sweep is answered (0x16ce770)
+  uint32_t coverage;    // +0x2cc8 the spawn's Coverage (0x16cd110)
   Hint hints[kMaxHints];   // +0x2f00
   int32_t hintCount;    // +0x3100
 };
@@ -200,6 +207,19 @@ void Follow(Blanket& b, float dt, const FollowIn& in);
 // 0x16ced50's end (d0fb0..d1312): the model's pose. out[row * 6 + column] is the matrix of the model's joint named by the table 0xb87acf0 at that index
 // ("r%d_c%d" of column + 1, row + 1; 0x16ca510): the joint's matrix in the frame's space.
 void Pose(const Blanket& b, std::span<Mat4, kJoints> out);
+// One blanket of the list 0xb87ad88 (count 0xb87ad90), in the list's order.
+struct Lying {
+  Blanket* blanket = nullptr;    // null when the list's handle names nothing
+  const Mat4* object = nullptr;  // its actor's object matrix, null without an object
+  Vec3 bound;                    // that object's bounds' centre in its own space (object +0x40)
+};
+// 0x16cc990, the blankets' own limit: 0x16ced50 of the blanket that is first in the list runs it once an update. Of the blankets that are whole (not
+// dissolving), have no request and are not of Coverage 2, by their bounds' centres:
+//  - the first two in the list's order that lie within 0.5 m of each other become one: when the newer one's direction is steep (|y| >= 0.9, a blanket
+//    on the ground) it stays and the older goes, else the older stays and the newer goes; the one that stays takes the other's victim into its stuck
+//    list and the other is asked to dissolve, or, when that list is full (5), to dissolve and unstick. Nothing else happens that update;
+//  - else the first blanket that has two later ones within 1.5 m of it, or four within 2.5 m, is asked to dissolve and unstick.
+void Crowd(std::span<const Lying> list);
 // 0x16cb860 (WebBlanket::AsyncIssueCollision): `reissue` runs down; every joint's sweep and the centre's while it runs or the setup is new, afterwards
 // the joints' asked for. The filter's set-up (the attacker and the victim, 0x2bd6cd0 .. 0x2bd7490) is the Env's.
 void IssueCollision(Blanket& b, float dt, Env& env);

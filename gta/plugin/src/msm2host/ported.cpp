@@ -7569,6 +7569,7 @@ private:
             return true;
         }
         bool entity(int id, Mat4* m) override { return o->world_ && o->world_->entityMatrix(id, m); }
+        bool webbed(int ped) override { return !o->webShooter_ || o->webShooter_->shellHeld(ped); }
     } blanketWorld_;
     std::unique_ptr<FinisherFeel> feel_;  // the knock-out's time scale (finisher_feel.h)
     std::unique_ptr<ClipTimeScaleEvents> feelEvents_;  // the hero clips' TimeScale events, read from the install

@@ -494,6 +494,16 @@ struct Victim final : WebBlanketWorld {
     bool there = true, standing = false, bones = true;
     int wallEntity = 0;
     Vec3 wallAt{};
+    bool held = true;        // the web status holds the shell (webbed())
+    bool twin = false;       // a second victim, ped 8, at `twinAt`
+    Vec3 twinAt{};
+    bool webbed(int) override { return held; }
+    template <class F> bool asTwin(F&& f) {
+        std::swap(at, twinAt);
+        const bool ok = f();
+        std::swap(at, twinAt);
+        return ok;
+    }
     Vec3 at{5.0f, 2.0f, 3.0f};
     const float yaw = 0.6f;
     Vec3 along(float side, float up) const {
@@ -501,11 +511,13 @@ struct Victim final : WebBlanketWorld {
         return {at.x + std::cos(yaw) * side, at.y + up, at.z + std::sin(yaw) * side};
     }
     bool actor(int ped, Mat4* m) override {
+        if (twin && ped == 8) return asTwin([&] { return actor(7, m); });
         if (!there || ped != 7) return false;
         if (m) *m = Mat4{{{std::cos(yaw), 0, std::sin(yaw), 0}, {0, 1, 0, 0}, {-std::sin(yaw), 0, std::cos(yaw), 0}, {at.x, at.y, at.z, 1}}};
         return true;
     }
     bool bone(int ped, uint32_t locator, Vec3* pos) override {
+        if (twin && ped == 8) return asTwin([&] { return bone(7, locator, pos); });
         if (!there || !bones || ped != 7) return false;
         const struct {
             const char* name;
@@ -793,6 +805,47 @@ void BlanketChecks(const msm2::assets::Archives& archives) {
         else
             Check(onWall >= 4 && wentAlong == 0 && rootMoved > 1.0f,
                   "against the map's wall the frame stays and none of the " + std::to_string(onWall) + " joints on the wall goes along (" + std::to_string(stayed) + " stay where they lay)");
+    }
+    // The blankets' own limit (0x16cc990): two blankets within 0.5 m become one. Two victims lying 0.3 m apart, the second webbed half a second after
+    // the first, both from above (a steep direction: the newer blanket stays, the older dissolves over DissolveTime 0.5 s); 2 m apart both stay.
+    for (const float gap : {0.3f, 2.0f}) {
+        HostWebBlankets w(archives);
+        Victim two;
+        two.twin = true, two.twinAt = {two.at.x + gap * std::cos(two.yaw + 1.5708f), two.at.y, two.at.z + gap * std::sin(two.yaw + 1.5708f)};
+        w.wall(7, {0.0f, 1.0f, 0.0f}, heroAt, two);
+        for (int fr = 0; fr < 30; ++fr) w.frame(false, 0.0f, kDt, heroAt, two);
+        w.wall(8, {0.0f, 1.0f, 0.0f}, heroAt, two);
+        w.frame(false, 0.0f, kDt, heroAt, two);
+        const bool both = w.sheets().size() == 2;
+        int olderGone = -1;
+        for (int fr = 1; fr < 90; ++fr) {
+            w.frame(false, 0.0f, kDt, heroAt, two);
+            bool older = false;
+            for (const WebBlanketSheet& sheet : w.sheets()) older = older || sheet.ped == 7;
+            if (!older && olderGone < 0) olderGone = fr;
+        }
+        const bool newerWhole = !w.sheets().empty() && w.sheets().back().ped == 8 && w.sheets().back().dissolve == 0.0f;
+        if (gap < 0.5f)
+            Check(both && newerWhole && w.sheets().size() == 1 && std::fabs(float(olderGone + 1) * kDt - 0.5f) < 0.06f,
+                  "two blankets 0.3 m apart become one: the older is gone " + std::to_string(float(olderGone + 1) * kDt) + " s after the newer came, the newer lies whole");
+        else
+            Check(both && newerWhole && w.sheets().size() == 2 && olderGone < 0, "two blankets 2 m apart both lie");
+    }
+    // The web shell's end (0x16e7c60): it goes when the ped's web status has no build-up and no effect left.
+    {
+        HostWebBlankets w(archives);
+        Victim ped3;
+        w.shell(7);
+        for (int fr = 0; fr < 60; ++fr) w.frame(false, 0.0f, kDt, heroAt, ped3);
+        const bool worn = w.sheets().size() == 1 && w.sheets()[0].dissolve == 0.0f;
+        ped3.held = false;
+        int gone = -1;
+        for (int fr = 0; fr < 60 && gone < 0; ++fr) {
+            w.frame(false, 0.0f, kDt, heroAt, ped3);
+            if (w.sheets().empty()) gone = fr;
+        }
+        Check(worn && std::fabs(float(gone + 1) * kDt - 0.5f) < 0.04f,
+              "the web shell stays while the web status holds it and is gone " + std::to_string(float(gone + 1) * kDt) + " s after the status ran out");
     }
     // The Prius' JointHints (0x16cbd70): each hint the victim has goes to the grid joint nearest to it while the frame follows him (0.25 s); the
     // fake victim has three of the eight (igLoc_head, igLoc_RT_uparm, igLoc_LF_uparm). A hinted joint's ray is thrown at the hint's place.

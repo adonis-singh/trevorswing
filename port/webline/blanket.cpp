@@ -20,6 +20,8 @@ constexpr float kCentreLead = 0.2f;                   // .rdata 0x53059a0
 constexpr float kMoved = 0.0001f;                     // .rdata 0x52f7dd4
 constexpr float kTuck = 0.33f;                        // .rdata 0x530c284
 constexpr float kFar = 1e30f;                         // .rdata 0x52f96c0
+constexpr float kNoBound = -1048576.0f;               // .rdata 0x52f5aac
+constexpr float kOne = 0.25f, kNear = 2.25f, kFarSquare = 6.25f;  // .rdata 0x52f8510, 0x5326b18, 0x5325690: 0.5, 1.5 and 2.5 m squared
 constexpr float kFlySpeed = 18.0f, kHeldSpeed = 10000.0f;  // .rdata 0x53599e4, 0x530b3d4
 constexpr float kArrived = 0.0025f;                   // .rdata 0x52f9be4
 const float kNoRow = FloatFromBits(0x26901d7d);       // .rdata 0x52f8500, 1e-15
@@ -254,6 +256,65 @@ void Follow(Blanket& b, float dt, const FollowIn& in) {
 void Pose(const Blanket& b, std::span<Mat4, kJoints> out) {
   const Mat4 inverse = InverseAffine(b.frame);
   for (int k = 0; k < kJoints; ++k) out[size_t(k)] = Mul(b.joints[k].from, inverse);
+}
+
+// 0x16cc990
+void Crowd(std::span<const Lying> list) {
+  const auto counts = [](const Lying& l) { return l.blanket && 0.0f > l.blanket->dissolve && l.blanket->request == 0 && l.blanket->coverage != 2; };
+  // The bounds' centre in the world; (0, -2^20, 0) without an object (.rdata 0x52f5aac).
+  struct At {
+    sf x, y, z;
+  };
+  const auto centre = [](const Lying& l) -> At {
+    if (!l.object) return {sf(0.0f), sf(kNoBound), sf(0.0f)};
+    const Mat4& m = *l.object;
+    const sf lx = l.bound.x, ly = l.bound.y, lz = l.bound.z;
+    return {((ly * m.r[1].x + lx * m.r[0].x) + lz * m.r[2].x) + m.r[3].x, ((ly * m.r[1].y + lx * m.r[0].y) + lz * m.r[2].y) + m.r[3].y,
+            ((ly * m.r[1].z + lx * m.r[0].z) + lz * m.r[2].z) + m.r[3].z};
+  };
+  const auto apart = [](const At& a, const At& b) {
+    const sf dy = a.y - b.y, dx = a.x - b.x, dz = a.z - b.z;
+    return (dy * dy + dx * dx) + dz * dz;
+  };
+  // cc9e8..ccdba: two within 0.5 m become one.
+  for (size_t i = 0; i < list.size(); ++i) {
+    if (!counts(list[i])) continue;
+    const At a = centre(list[i]);
+    for (size_t j = i + 1; j < list.size(); ++j) {
+      if (!counts(list[j])) continue;
+      if (apart(a, centre(list[j])) > sf(kOne)) continue;
+      Blanket& first = *list[i].blanket;
+      Blanket& second = *list[j].blanket;
+      Blanket& newer = second.time > first.time ? second : first;
+      Blanket& older = &newer == &first ? second : first;
+      const bool steep = fabs_bits(newer.direction.y) >= kSteep;
+      Blanket& stays = steep ? newer : older;
+      Blanket& goes = steep ? older : newer;
+      if (stays.stuckCount < uint32_t(kMaxStuck)) {
+        stays.stuck[stays.stuckCount++] = goes.victim;
+        goes.request = kDissolve;
+      } else {
+        goes.request = kDissolveAndUnstick;
+      }
+      return;
+    }
+  }
+  // ccbdc..ccf42: the first with two more within 1.5 m, or four more within 2.5 m.
+  for (size_t i = 0; i < list.size(); ++i) {
+    if (!counts(list[i])) continue;
+    const At a = centre(list[i]);
+    uint32_t near = 1, far = 1;
+    for (size_t j = i + 1; j < list.size(); ++j) {
+      if (!counts(list[j])) continue;
+      const sf d = apart(a, centre(list[j]));
+      if (!(d > sf(kNear))) ++near, ++far;
+      else if (!(d > sf(kFarSquare))) ++far;
+    }
+    if (near >= 3 || far >= 5) {
+      list[i].blanket->request = kDissolveAndUnstick;
+      return;
+    }
+  }
 }
 
 // 0x16cb860

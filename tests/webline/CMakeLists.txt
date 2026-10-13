@@ -30,3 +30,6 @@ target_link_libraries(webline_blanket_collect_oracle PRIVATE swingoracle)
 # components (needs the game files).
 difftest(webline_blanket_follow_oracle blanket_follow_oracle.cpp)
 target_link_libraries(webline_blanket_follow_oracle PRIVATE swingoracle)
+# Oracle: the web blankets' own limit 0x16cc990 (msm2::blanket::Crowd) vs the original on random lists of blankets (needs the game files).
+difftest(webline_blanket_crowd_oracle blanket_crowd_oracle.cpp)
+target_link_libraries(webline_blanket_crowd_oracle PRIVATE swingoracle)
