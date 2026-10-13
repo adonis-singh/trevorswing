@@ -24,6 +24,7 @@
 
 #include "enemy.h"
 #include "mxcsr.h"
+#include "msm2/anim_impact.h"
 #include "syncanim_host.h"
 
 using namespace msm2host;
@@ -482,6 +483,130 @@ void MoverWords() {
 
 }  // namespace
 
+
+// BotStateHitReactGame (msm2/bot_react.h, ported; docs/re/enemy-react.md "Round twenty-six") on the host's bot: the generic ground react of a hit whose synced
+// reaction did not start (HostEnemies::genericReact), and the knockback node's React_ImpactWeb of a webbed ped's third hit (HostEnemies::knockbackReact, [ours]
+// params). The expected clip data come from the bake itself (a BotGraph of the test's own), the travel from dev/enemyreact-5 (ru_hitreactgame's transform
+// rows: the bot's place before each Update, 3852 hit from the front, 6658 from behind, React_Knockback, level 3, flags 0xd).
+float Dist(const Mat4& a, const Mat4& b) { return std::hypot(a.r[3].x - b.r[3].x, a.r[3].z - b.r[3].z); }
+struct Objects final : WamObjects {
+    const void* synced = nullptr;
+    bool isA(const void* object, uint32_t type) const override { return object == synced && type == 0x65f62a4b; }
+};
+// A ground move's hit on the ped at the origin whose guest class the bake lacks: the synced start fails and the react graph's generic react takes the bot.
+// forward: the ped's facing (z: its back to the hero at z = -3 is +z). Returns the ped's positions per frame (the frame after the hit first), the release frame.
+struct HitRun {
+    std::vector<Mat4> at;
+    std::vector<std::string> rows;
+    int released = -1;
+    bool ragdoll = false;
+    std::string status;
+};
+HitRun GenericHit(char** argv, float forwardZ, int frames) {
+    Run r(argv, false);
+    r.quiet = true;
+    Mat4 m = At(0.0f, 0.0f);
+    m.r[0] = {-forwardZ, 0, 0, 0};
+    m.r[2] = {0, 0, forwardZ, 0};
+    r.w.ped[7].m = m;
+    r.frame();
+    static Objects objects;
+    alignas(16) static uint8_t app[0x40], def[0x400], move[0x200];
+    std::memset(app, 0, sizeof app), std::memset(def, 0, sizeof def), std::memset(move, 0, sizeof move);
+    const uint8_t *d = def, *a = app;
+    std::memcpy(move + 0x90, &d, 8), std::memcpy(def + 0x268 + 0x28, &a, 8);
+    objects.synced = app;
+    msm2::melee::DamagePacket packet;
+    packet.damager = 1;
+    packet.knockback = 3;
+    r.e.moveStart(7, packet, move);
+    EnemyHero hit = r.hero;
+    hit.attack = true;
+    hit.impact = 0.3f, hit.time = 0.3f, hit.release = -1.0f;
+    hit.guestClass = 0x12345678;  // a class the hunter's graph does not have
+    hit.guests = {7};
+    hit.objects = &objects;
+    HitRun out;
+    for (int i = 0; i < frames; ++i) {
+        ++r.w.frame;
+        r.now += 1.0 / 60.0;
+        r.e.frame(r.w, r.now, 1.0f / 60.0f, i == 0 ? hit : r.hero);
+        if (i == 0) out.status = r.e.status();
+        out.at.push_back(r.w.ped[7].m);
+        out.rows.push_back(r.e.row());
+        if (r.w.ped[7].released && out.released < 0) out.released = i + 1, out.ragdoll = r.w.ped[7].ragdoll;
+        if (out.released >= 0) break;
+    }
+    return out;
+}
+
+void HitReact(char** argv, bool verbose) {
+    std::printf("hitreact: BotStateHitReactGame on the host's bot\n");
+    EnemyAnim ea(argv[1], argv[2]);
+    const auto clipOf = [&](const char* name, double& impact, double& length) {
+        BotGraph g(ea);
+        g.request(msm2::wam::Crc32Name(name), 0.0f);
+        g.advance(0.0f);
+        impact = g.eventTime(*g.current(), msm2::animimpact::kImpactEvent);
+        length = g.current()->duration;
+    };
+    // dev/enemyreact-5, the bot's place along the hit direction (m) when the state's clock (+0xb8, seconds updated: a hit pause does not count) is 0.25, 0.5, 1, 1.5
+    // and 2 s, interpolated between the Update rows (the take's frames are not 1/60 s): the front hit 3852 (clip 3.0 s, over at clock 2.64), the back hit 6658
+    // (2.667 s, a 0.06 s hit pause, over at clock 2.307, the exit not explained by any of vf7's tests). The host has no pause: its clock is the frame count / 60.
+    struct Take {
+        const char* what;
+        float forwardZ;
+        float over;
+        float along[5];
+        float tolerance;  // m; the back hit's own end is not explained and its early speed is 0.13 m ahead of the clip's (not found), so it is checked to the first 1.5 s at 0.3 m
+        int compared;
+    };
+    const Take takes[] = {{"from behind (dev/enemyreact-5 6658)", 1.0f, 2.307f, {0.402f, 0.977f, 2.27f, 3.176f, 3.584f}, 0.3f, 4},
+                          {"from the front (dev/enemyreact-5 3852)", -1.0f, 2.64f, {0.276f, 0.625f, 1.627f, 2.214f, 2.075f}, 0.2f, 5}};
+    for (const Take& t : takes) {
+        const HitRun g = GenericHit(argv, t.forwardZ, 400);
+        Check(g.status.find("enemy_generic=1/0") != std::string::npos, std::string("a ground move's hit whose synced start fails: the generic ground react ") + t.what + " (" +
+                                                                         g.status.substr(g.status.find("enemy_generic=") == std::string::npos ? 0 : g.status.find("enemy_generic="), 20) + ")");
+        if (g.at.empty()) continue;
+        Check(!g.rows.empty() && g.rows[0].find(":3:react_knockback") != std::string::npos, std::string("the bot is in the reaction and plays React_Knockback: ") + (g.rows.empty() ? "" : g.rows[0]));
+        const int at[5] = {15, 30, 60, 90, 120};
+        float along[5];
+        for (int i = 0; i < 5; ++i) along[i] = size_t(at[i]) < g.at.size() ? std::fabs(g.at[size_t(at[i])].r[3].z) : -99.0f;
+        std::printf("  %s: released after %d frames (%.2f s); travel at clock 0.25, 0.5, 1, 1.5, 2 s: %.3f %.3f %.3f %.3f %.3f (the take %.3f %.3f %.3f %.3f %.3f; over at %.2f s)\n", t.what,
+                    g.released, g.released / 60.0f, along[0], along[1], along[2], along[3], along[4], t.along[0], t.along[1], t.along[2], t.along[3], t.along[4], t.over);
+        bool near = true;
+        for (int i = 0; i < t.compared; ++i) near &= std::fabs(along[i] - t.along[i]) < t.tolerance;
+        Check(near, std::string("the travel along the hit direction follows the take's within ") + std::to_string(t.tolerance).substr(0, 3) + " m at " + std::to_string(t.compared) + " clocks " + t.what);
+        Check(g.released > 0 && !g.ragdoll, std::string("GTA's AI has the ped back, no ragdoll ") + t.what);
+        Check(g.released / 60.0f > t.over - 0.3f && g.released / 60.0f < t.over + 0.45f, "left at " + std::to_string(g.released / 60.0f).substr(0, 4) + " s (the take: clock " + std::to_string(t.over).substr(0, 4) + ")");
+    }
+    {  // the knockback node of a webbed ped's third hit ([ours] params from the node: Distance, ApplyImpactDirection): React_ImpactWeb carried along the hit direction
+        Run r(argv, verbose);
+        r.quiet = true;
+        Mat4 m = At(0.0f, 0.0f);
+        m.r[0] = {1, 0, 0, 0};
+        m.r[2] = {0, 0, -1, 0};  // facing the hero at z = -3
+        r.w.ped[7].m = m;
+        r.frame();
+        Check(r.e.webImpact(7, {0.0f, 0.0f, 1.0f}), "a web hit's knockback takes the ped");
+        std::vector<float> z;
+        std::string first;
+        for (int i = 0; i < 200 && !r.w.ped[7].released; ++i) {
+            r.frame();
+            z.push_back(r.w.ped[7].m.r[3].z);
+            if (i == 0) first = r.e.row();
+        }
+        double impact = 0, length = 0;
+        clipOf("React_ImpactWeb", impact, length);
+        const FakeWorld::Ped& p = r.w.ped[7];
+        std::printf("  React_ImpactWeb %.3f s (impact event %.3f): %s; the ped %.3f m from where it stood after %zu frames, released %d, ragdoll %d\n", length, impact, first.c_str(),
+                    z.empty() ? 0.0f : z.back(), z.size(), int(p.released), int(p.ragdoll));
+        Check(first.find(":3:react_impactweb") != std::string::npos, "the bot is in the reaction and plays React_ImpactWeb");
+        Check(p.released && !p.ragdoll && z.size() * (1.0 / 60.0) < length + 0.1 && z.size() * (1.0 / 60.0) > length * 0.5, "the clip plays to its early transition or end, then GTA's AI has the ped");
+        Check(z.back() > 1.2f && z.back() < 1.8f, "carried along the hit direction by the node's Distance 1.5 m (" + std::to_string(z.back()).substr(0, 4) + ")");
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc < 4) {
         std::fprintf(stderr, "usage: enemy_host <anim graph dir> <MSM2 install> <react_hunter.twam> [-v]\n");
@@ -506,6 +631,7 @@ int main(int argc, char** argv) {
         WallVariant(argv, verbose, "side on", 5, {1.0f, 0.0f, 0.0f}, false, "react_webbed_towall_low_vd15c6e91", "react_webbed_wall_low_v39cb863e");
         WallVariant(argv, verbose, "back to the wall", 5, {0.0f, 0.0f, -1.0f}, true, "react_webbed_towall_low_v0800f3cd", "react_webbed_wall_low_v43ea1178");
         Tense(argv, verbose);
+        HitReact(argv, verbose);
         Throw(argv, verbose);
         Carry(argv, verbose);
     } catch (const std::exception& e) {
