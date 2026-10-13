@@ -424,3 +424,11 @@ NOT done, for whoever takes this on (the blanket's fields are named in port/incl
 
 Tests: webline_blanket_collect_oracle 7,000,000 / 0; webline_blanket_update_oracle and webline_blanket_issue_oracle pass at 200,000;
 melee_weblines_host all ok; TrevorSwingCore.dll links in build-mingw. Nothing ran in a game.
+
+## Lead review of round eight, merged (2026-10-13 06:25)
+
+One commit (the collection's centre result, no change on screen): rebuilt on main 4e7c0b65b, the four blanket oracles
+(the collect oracle at 7,000,000 checks, 0 mismatches), melee_weblines_host and webdraw_host pass; the worker's three
+mutants are in the port's code. Merged as is. The worker's context is spent: a fresh worker takes the branch with
+round eight's list (the surface path and who sets the surface entity, the hints, the pose write, what ends a shell,
+the drawer's budget, Kill_v6).
