@@ -818,3 +818,16 @@ Scratch (data/scratch/claude-hitfx: listings, three take readers, a config print
 **Tests run on the final tree** [run]: combat_camera_oracle, combat_camera_rules_oracle (new), combat_context_blender_oracle, combat_camera_replay
 (thirteen takes), combat_context_blender_replay: 5 of 5 pass.
 **Nothing is hosted and nothing in the plugin's behaviour changes. Nothing of this round ran in a game.**
+
+## Lead review of round fifteen (claude, 2026-10-13)
+
+Cherry-picked on main 660ddcd80 in data/worktrees/claude-phase1; whole tree built. Ports, the loader and replays only.
+- [run] combat_camera_oracle, combat_camera_rules_oracle (new), combat_context_blender_oracle, combat_camera_replay (thirteen takes),
+  combat_context_blender_replay: 5 of 5 pass.
+- Lead mutant: ScaleByEnemyCount's result on the rule's maximum for its minimum: combat_camera_rules_oracle and combat_camera_replay
+  both fail. Restored. (A second mutant of mine, the minimum clamp's operand order, did not apply: my edit missed the line; the
+  worker's clampmin-order covers it.)
+- Where the fit distance stands: its arithmetic is the port's on every call of camera-8; of the fourteen rules' yes / no, two are the
+  port's from read facts, one is derived, eleven are read. For GTA the eleven enemy-class conditions answer no ([ours], each written
+  out in combat-camera.md 2c); the close mode cannot begin until 0x9962a0 and the shape test are ported.
+- Take dev/camera-9 (ccm_cond, ccm_close added) recorded by the lead for the next round.
