@@ -89,6 +89,9 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     st::MeleeStateTypeBase typeBase{};
     st::MeleeStateTypeSynced typeSynced{};
 
+    HostWam* rateWam = nullptr;  // the hero's AnimRateWindowController (HostWam::rateWindowStep), stepped before the advance
+    SwingAnim* rateAnim = nullptr;
+
     msm2::animgraph::Graph& g() { return f->anim->heroGraph(); }
     msm2::mover::MoverStandard& mv() { return *reinterpret_cast<msm2::mover::MoverStandard*>(f->mover); }
     const msm2::wam::WamMove& wamMove() {
@@ -285,13 +288,15 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     void SetTargetDistance(float dist) override { f->wam->user().targetDistance = dist; }
     void CombatTarget() override {}  // HeroSuggestedCombatTarget 0xf272a0: its suggestions only
     // ---- vf28
-    // 0x1248fc0(actor, target actor, t, &+0x160): RateScaleToMatchIncomingSpeed (msm2/state_rate_scale.h). The host
-    // hero has no AnimRateWindowController; its SyncedAnimManager is the real one (+0xbb4 its anchor kind).
+    // 0x1248fc0(actor, target actor, t, &+0x160): RateScaleToMatchIncomingSpeed (msm2/state_rate_scale.h): it takes the rate from the hero's
+    // AnimRateWindowController (hold 0). The SyncedAnimManager is the real one (+0xbb4 its anchor kind).
     void TargetHold(float t) override {
         struct Env final : st::RateScaleEnv {
             Impl& m;
             explicit Env(Impl& i) : m(i) {}
-            bool RateWindow() override { return false; }
+            bool RateWindow() override {
+                return m.f->wam->rateWindowUnhold();
+            }
             Vec3 MoverVelocity() override { return m.MoverVelocity(); }
             Vec3 TargetPosition() override { return m.targetPos(); }
             Vec3 LocationPos() override { return m.LocationPos(m.s.location); }
@@ -380,8 +385,12 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     void MoverF6f4Zero() override { unhosted("mover +0x6f4 (character kind 4)"); }
     void ManagerFinisher() override { mgr.finisher(); }
     // ---- batch B
-    float RateWindowHold() override { return 1.0f; }  // no AnimRateWindowController on the hero
-    void RateWindowRelease() override {}
+    float RateWindowHold() override {
+        return f->wam->rateWindowHold();
+    }
+    void RateWindowRelease() override {
+        f->wam->rateWindowUnhold();
+    }
     void Cache98F6c() override {}  // [cache+0x98]: the hero's look-at component, not hosted
     bool WebComp() override { return false; }  // [cache+0x310]: no web attach component on the host hero
     void WebHold(float) override { unhosted("0xf194a0"); }
@@ -578,6 +587,8 @@ void HostMeleeSynced::Impl::begin(const MeleeFrame& f, const st::MeleeData& data
     Impl& m = *this;
     if (m.live) throw std::logic_error("HostMeleeSynced::begin while a melee state is active");
     m.f = &f;
+    m.rateWam = f.wam;
+    m.rateAnim = f.anim;
     m.data = &data;
     m.image = {};
     m.into = intoData != nullptr;
@@ -739,7 +750,9 @@ bool HostMeleeSynced::struck(const MeleeFrame& f) {
 
 bool HostMeleeSynced::active() const { return m_->live; }
 void HostMeleeSynced::preAdvance(float dt) {
-    if (m_->live) m_->mgr.preAdvance(dt);
+    if (!m_->live) return;
+    if (m_->rateWam) m_->rateWam->rateWindowStep(m_->rateAnim->heroGraph(), dt);  // MSM2: 0x3b6d10 before SyncedAnimSystem's 0x36a5c60 (dev/clipclock-1 4463: the rate from 0x3b70d3, then the manager's from 0x36a417c)
+    m_->mgr.preAdvance(dt);
 }
 
 bool HostMeleeSynced::managerAnchor(Mat4* out, const Mat4& hero) const {

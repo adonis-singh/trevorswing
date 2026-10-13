@@ -274,6 +274,7 @@ struct Output {
     Mat4 cameraFollow;  // the follow camera after FollowCameraMover frame B, before the roll / pitch effects and the
                         // shakes: what MSM2 recordings give as its camera (mover_frame_b post 'cam')
     float cameraFov;    // the MSM2 camera system's FOV as GTA's vertical FOV in degrees (SET_CAM_FOV)
+    int combatCamera;   // MSM2's combat camera (g_combatCamera): 0 the follow camera is the hero's, 1 the blend into the combat camera, 2 the combat camera
     // The hero is in HeroStateIdle or HeroStateRun on the ground and the hero graph's layer 0 holds that class alone
     // (MSM2's crossfade out of a landing or roll is over): a hand-back to GTA locomotion now carries the pose over
     // without a snap (docs/log/claude-freeplay.md "kinematic hosted ped").
@@ -379,6 +380,9 @@ inline bool g_oneHit = true;
 // The hero's focus bars kept full (user, 2026-10-12: "always full"); the ctl command `focus_full 0` turns it off for
 // comparisons with MSM2 references (the bars then stay as the save leaves them, without a source of focus).
 inline bool g_focusFull = true;
+// MSM2's combat camera hosted in fights (combat_camera_host.h): off until its stand-ins are ports and a live look accepts it; the ctl command
+// `combat_camera 1` turns it on.
+inline bool g_combatCamera = false;
 
 // A ped near the hero (MSM2 space) as MSM2's avoid list [cache+0x2c0] reads it (fn_1095540): Run steers around and
 // slows for the ones within 2 m ahead (RunAvoid).

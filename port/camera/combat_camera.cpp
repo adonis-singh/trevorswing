@@ -7,7 +7,9 @@
 
 #include "msm2/camera.h"
 #include "msm2/hit_effects.h"
+#include "msm2/launch_wall.h"
 #include "msm2/math.h"
+#include "msm2/ranged_target.h"
 
 namespace msm2::combatcam {
 
@@ -239,6 +241,123 @@ void CollisionSourceStep(uint8_t* m, const SourceIn& in) {
   wr<float>(m, kCollisionSource + 8, float(sf(up.z) * h + z));
 }
 
+void FrameBatch(uint8_t* m, const FrameIn& in, FrameWorld& world) {
+  if ((m[0x25] & 2) != 0 || (m[0x25] & 1) == 0) return;
+  m[kSourcesOn] = in.active;
+  if (in.node) wr<Vec3>(m, kTurned, Rotate(rd<Vec3>(m, kTurned), in.turn));
+  wr<float>(m, kBoomOffset, in.boomOffset), wr<float>(m, kSideOffset, in.sideOffset), wr<float>(m, kBoomExtra, in.boomExtra), wr<float>(m, kSideHold, in.sideHold);
+  // 0x3344100
+  const bool alt = m[kAltClock] != 0;
+  const uint32_t frame = alt ? in.frameAlt : in.frame;
+  if (!in.camera || !in.active) {
+    wr<uint32_t>(m, kFrameNumber, frame);
+    m[0x2fd] = 0;
+    return;
+  }
+  sf dt = 0.0f;
+  if (alt) dt = narrow(sd(in.frameTimeAlt));
+  else if (const sf scale = narrow(sd(in.timeScale)); scale > 0.0f) dt = narrow(sd(in.frameTime)) / scale;
+  dt = dt * in.scale;
+  if (rd<uint32_t>(m, kFrameNumber) != frame) {
+    world.FrameA(float(dt));
+    world.FrameB(float(dt));
+  }
+  wr<uint64_t>(m, 0x37c, 0), wr<uint32_t>(m, 0x384, 0);
+  if (m[0x2fc] != 0 && sf(kEps) > rd<float>(m, 0x298) && !(fmax_sse(fabs_bits(sf(rd<float>(m, 0x2d8))), fabs_bits(sf(rd<float>(m, 0x2d4)))) >= sf(0.001f))) m[0x2fc] = 0;
+  m[0x281] = 0, m[0x2fd] = 0;
+}
+
+Vec3 TargetPlace(uint8_t* m, const PlaceIn& in, predict::PredictEnv& env) {
+  const sf px = in.position.x, py = in.position.y, pz = in.position.z;
+  sf ox = 0.0f, oy = 0.0f, oz = 0.0f;
+  const auto zero = [](sf v) { return !(v < 0.0f || v > 0.0f); };  // vucomiss / jne: a NaN counts as zero
+  if (in.states && in.flung) {
+    if (in.id != rd<uint32_t>(m, kTargetHold)) {
+      predict::TrajectoryResult r;
+      std::memcpy(&r, m + kLanding, sizeof r);
+      predict::ResetTrajectory(r, true);
+      std::memcpy(m + kLanding, &r, sizeof r);
+      wr<uint32_t>(m, kTargetHold, 0);
+    }
+    if (in.body) {
+      const sf nx = in.bodyUp.x, ny = in.bodyUp.y, nz = in.bodyUp.z;
+      const sf vx = in.flungVelocity.x, vy = in.flungVelocity.y, vz = in.flungVelocity.z;
+      const sf g = -fabs_bits(sf(in.flungGravity));
+      const sf ax = nx * g, ay = ny * g, az = nz * g;
+      const sf rise = ((sf(in.bodyPoint.y) - py) * ny + (sf(in.bodyPoint.x) - px) * nx) + (sf(in.bodyPoint.z) - pz) * nz;
+      predict::PredictArgs a{};
+      a.pos = {float(rise * nx + px), float(rise * ny + py), float(rise * nz + pz)};
+      a.vel = in.flungVelocity;
+      a.accel = float(g), a.maxTime = 1.0f, a.radius = in.bodyRadius, a.up = nullptr, a.offset = 0.0f, a.flags = 6;
+      predict::TrajectoryResult r;
+      std::memcpy(&r, m + kLanding, sizeof r);
+      predict::PredictTrajectory(r, a, env);
+      std::memcpy(m + kLanding, &r, sizeof r);
+      if (r.hit != 0) {
+        const sf dx = nx * rise, dy = ny * rise, dz = nz * rise;
+        const sf over = fabs_bits((dy * r.normal.y + dx * r.normal.x) + dz * r.normal.z) - in.bodyRadius;
+        sf cx = 0.0f, cy = 0.0f, cz = 0.0f;
+        if (over > kEps) {
+          // The time before the landing at which the arc is `over` higher along the body's up: the inline roots of a x^2 + b x + over.
+          const sf t = r.timeToLand;
+          const sf wx = t * ax + vx, wy = t * ay + vy, wz = t * az + vz;  // the velocity at the landing
+          const sf b = (wy * ny + wx * nx) + wz * nz;
+          const sf half = sf(-0.5f) * g;
+          constexpr float kMost = 3.40282347e+38f;
+          sf x;
+          bool both = true;
+          sf x0 = 0.0f, x1 = 0.0f;
+          if (zero(half)) {
+            if (zero(b)) both = false, x = kMost;
+            else x0 = x1 = -(over / b);
+          } else {
+            const sf disc = b * b - (half * sf(4.0f)) * over;
+            if (!(disc >= 0.0f)) both = false, x = kMost;
+            else if (zero(disc)) x0 = x1 = (b * sf(-0.5f)) / half;
+            else {
+              const sf root = sqrt_ss(fmax_sse(disc, sf(0.0f)));
+              const sf q = b < 0.0f ? (b - root) * sf(-0.5f) : b * sf(-0.5f) - root * sf(0.5f);
+              x1 = q / half, x0 = over / q;
+            }
+          }
+          if (both) x = x1 >= 0.0f && x0 >= 0.0f ? fmin_sse(x0, x1) : fmax_sse(fmax_sse(x0, x1), sf(0.0f));
+          if (x > 0.0f && !(x > t)) {
+            cx = ((sf(0.5f) * ax) * x - wx) * x;
+            cy = ((sf(0.5f) * ay) * x - wy) * x;
+            cz = ((x * az) * sf(0.5f) - wz) * x;
+          }
+        }
+        ox = ((sf(r.landArc.x) - dx) + cx) - px;
+        oy = ((sf(r.landArc.y) - dy) + cy) - py;
+        oz = ((sf(r.landArc.z) - dz) + cz) - pz;
+      } else if (rd<uint32_t>(m, kTargetHold) != 0) {
+        const sf along = (ny * vy + nx * vx) + nz * vz;
+        ox = vx - nx * along, oz = vz - nz * along, oy = vy - ny * along;
+      }
+      wr<uint32_t>(m, kTargetHold, in.id);
+    }
+  }
+  if (in.states && in.knockUp) {
+    const sf ux = in.knockVelocity.x, uy = sf(in.knockRise) + in.knockVelocity.y, uz = in.knockVelocity.z;
+    const sf most = sf(0.0f) <= uy ? 0.35f : 0.0f;
+    const sf pull = fabs_bits(sf(in.knockGravity));
+    const sf t = uy >= 0.0f && pull > 0.0f ? fmin_sse(uy / pull, most) : most;
+    ox = ux * t, oz = uz * t;
+    oy = t * uy - (t * t) * (pull * sf(0.5f));
+    float distance;
+    const Vec3 to = rt::NormalizeLength({float(sf(in.hero.x) - px), float(sf(in.hero.y) - py), float(sf(in.hero.z) - pz)}, &distance);
+    const sf toward = (ox * to.x + oy * to.y) + oz * to.z;
+    const sf past = toward - distance;
+    if (past > 0.0f) {
+      const sf cut = fabs_bits(toward) > kEps ? fmin_sse(fmax_sse(past / toward, sf(0.0f)), sf(1.0f)) : sf(1.0f);
+      const sf keep = sf(1.0f) - cut;
+      ox = ox * keep, oy = oy * keep, oz = oz * keep;
+    }
+  }
+  if (in.states && in.yank) oy = sf(in.yankPlace.y) - py, oz = sf(in.yankPlace.z) - pz, ox = sf(in.yankPlace.x) - px;
+  return {float(px + ox), float(py + oy), float(pz + oz)};
+}
+
 void TrackTargets(uint8_t* m, const TrackIn& in, TrackWorld& world) {
   if (rd<uint64_t>(m, kZoomEntry) == 0) return;
   uint32_t target = 0;
@@ -333,6 +452,36 @@ void TrackTargets(uint8_t* m, const TrackIn& in, TrackWorld& world) {
     }
     wr<uint32_t>(m, kTargetCount, rd<uint32_t>(m, kTargetCount) + 1);
   }
+}
+
+bool AddSource(uint8_t* m, const SourceActor& a) {
+  if (!a.valid) return false;
+  if (a.air) wr<uint32_t>(m, kSourceAir, rd<uint32_t>(m, kSourceAir) + 1);
+  m[kSourcePlain] = m[kSourcePlain] != 0 || a.onScreen;
+  wr<uint32_t>(m, kSourceWord, rd<uint32_t>(m, kSourceWord) + 1);
+  if (a.excluded) return false;
+  const uint32_t n = rd<uint32_t>(m, kSourceCount);
+  if (n >= 0x20) return false;
+  const size_t e = kSources + 0x14 * size_t(n);
+  wr<uint32_t>(m, e + 8, a.actor);
+  wr<uint32_t>(m, e + 0xc, a.word);
+  wr<uint32_t>(m, e, a.framing);
+  wr<uint32_t>(m, e + 4, a.other);
+  m[e + 0x11] = a.onScreen, m[e + 0x12] = a.seen, m[e + 0x10] = a.air;
+  wr<uint32_t>(m, kSourceCount, n + 1);
+  return true;
+}
+
+void FillSources(uint8_t* m, const FillIn& in) {
+  if (!m[kSourcesOn]) return;
+  wr<uint32_t>(m, kSourceCount, 0), wr<uint32_t>(m, kSourceWord, 0), wr<uint32_t>(m, kSourceAir, 0), m[kSourcePlain] = 0;
+  wr<uint32_t>(m, kSourceFrame, in.frame);
+  bool listed = false;  // the lock's target was in the list (listed or not)
+  for (const SourceActor& a : in.list) {
+    AddSource(m, a);
+    if (a.actor == in.lockTarget) listed = true;
+  }
+  if (!listed) AddSource(m, in.lock);
 }
 
 Vec3 PivotBlend(const PivotBlendIn& in, const Vec3& p) {
@@ -435,6 +584,110 @@ void FramePoints(uint8_t* m, const PointsIn& in) {
   const bool single = 4.0f > rd<float>(m, kDistance) || !in.stateComponent;  // .rdata 0x52f959c
   wr<int32_t>(m, kFramePointCount, 0);
   FramePointsOf(m, in.position, 1.0f, single, in);
+}
+
+bool ShapeHolds(const Shape& s, const Mat4& m, const Vec3& p) {
+  switch (s.type) {
+    case 0: {  // 0x2af2606
+      const sf dx = sf(m.r[3].x) - p.x, dy = sf(m.r[3].y) - p.y, dz = sf(m.r[3].z) - p.z;
+      const sf reach = sf(kEps) + s.v[0];
+      return reach * reach >= (dy * dy + dx * dx) + dz * dz;  // vcomiss / setae
+    }
+    case 4: {  // 0x2af2886, the branch of a tolerance not above 0.0002 (0x2af2abd)
+      const Mat3 i = Inverse(Mat3{{{m.r[0].x, m.r[0].y, m.r[0].z}, {m.r[1].x, m.r[1].y, m.r[1].z}, {m.r[2].x, m.r[2].y, m.r[2].z}}});
+      const sf dx = sf(p.x) - m.r[3].x, dy = sf(p.y) - m.r[3].y, dz = sf(p.z) - m.r[3].z;
+      const sf x = (sf(i.r[1].x) * dy + sf(i.r[0].x) * dx) + sf(i.r[2].x) * dz;
+      const sf y = (sf(i.r[1].y) * dy + sf(i.r[0].y) * dx) + dz * i.r[2].y;
+      const sf z = (dy * i.r[1].z + dx * i.r[0].z) + dz * i.r[2].z;
+      if (y > s.v[2] || !(y >= s.v[3])) return false;       // ja; jb: a NaN height is outside
+      if (z * z + x * x > sf(s.v[0]) * s.v[0]) return false;  // ja
+      return !(fabs_bits(Atan2(float(x), float(z))) >= s.v[1]);  // vcomiss / setb: a NaN angle is inside
+    }
+    case 6: {  // 0x2af2b84
+      const sf half = fabs_bits(sf(s.v[2]) - s.v[3]) * 0.5f, mid = (sf(s.v[2]) + s.v[3]) * 0.5f;
+      Mat4 c = m;
+      c.r[3] = {float(mid * m.r[1].x + m.r[3].x), float(mid * m.r[1].y + m.r[3].y), float(mid * m.r[1].z + m.r[3].z), 1.0f};
+      const Mat4 i = InverseAffine(c);
+      const sf x = (sf(p.y) * i.r[1].x + sf(p.x) * i.r[0].x) + (sf(p.z) * i.r[2].x + i.r[3].x);
+      const sf z = (sf(p.y) * i.r[1].z + sf(p.x) * i.r[0].z) + (sf(p.z) * i.r[2].z + i.r[3].z);
+      const sf tolerance = Len(Vec3{float(sf(kEps) * i.r[0].x), float(sf(kEps) * i.r[0].y), float(sf(kEps) * i.r[0].z)});  // the tolerance in the shape's own scale
+      const sf y = fabs_bits((sf(p.y) * i.r[1].y + sf(p.x) * i.r[0].y) + (sf(p.z) * i.r[2].y + i.r[3].y));
+      const sf over = y > half ? y - half : sf(0.0f);  // vcomiss / jbe
+      if (over > tolerance) return false;
+      const sf reach = sqrt_ss(fmax_sse(tolerance * tolerance - over * over, sf(0.0f))) + s.v[0];
+      return !(x * x + z * z > reach * reach);  // ja: a NaN is inside
+    }
+    default:  // the types 1, 2, 3, 5, 7, 8 are not ported; above 8 the exe answers no
+      return false;
+  }
+}
+
+Shape FitShapeAt(const uint8_t* m, const FitShape& f, const Vec3& place, Mat4& frame) {
+  Shape s;
+  if (f.kind == 0x8d3ae645u) s.type = 0, s.v[0] = f.radius;                                                                // TargetShapeSphere
+  if (f.kind == 0xcea9a73au) s.type = 6, s.v[0] = s.v[1] = f.radius, s.v[2] = f.heightUp, s.v[3] = f.heightDown;           // TargetShapeCylinder
+  frame = launch::BasisFromUpRef({place.x, float(sf(f.heightOffset) + place.y), place.z}, {0.0f, 1.0f, 0.0f}, rd<Vec3>(m, kFrameMatrix + 0x20));
+  if (f.forwardOffset < 0.0f || f.forwardOffset > 0.0f)  // vucomiss / je: a NaN offset moves nothing
+    frame.r[3] = {float(sf(f.forwardOffset) * frame.r[2].x + frame.r[3].x), float(sf(f.forwardOffset) * frame.r[2].y + frame.r[3].y), float(sf(f.forwardOffset) * frame.r[2].z + frame.r[3].z), 1.0f};
+  return s;
+}
+
+bool ShapeFacts::InShape(const FitShape& shape, uint32_t target) {
+  Mat4 frame;
+  const Shape s = FitShapeAt(mover, shape, place, frame);
+  return ShapeHolds(s, frame, rd<Vec3>(mover, kTargets + 0x24 * size_t(target) + 0xc));
+}
+bool ShapeFacts::CloseMode(uint8_t* m, const FitCondition& condition, uint32_t* list, int32_t& count) { return CloseModeHolds(m, condition, list, count, place, now, *this); }
+
+bool CloseModeHolds(uint8_t* m, const FitCondition& c, const uint32_t* list, int32_t count, const Vec3& place, double now, ShapeFacts& facts) {
+  // The frame matrix's forward row on the level, as a unit vector (the inline Normalize of (x, 0, z)).
+  sf x = rd<float>(m, kFrameMatrix + 0x20), y = 0.0f, z = rd<float>(m, kFrameMatrix + 0x28);
+  if (const sf most = fmax_sse(fmax_sse(sf(0.0f), fabs_bits(z)), fabs_bits(x)); most > 0.0f) {  // vcomiss / jbe
+    const sf scale = sf(1.0f) / most;
+    const sf sy = scale * 0.0f, sz = scale * z, sx = scale * x;
+    const sf unit = sf(1.0f) / sqrt_ss((sy * sy + sx * sx) + sz * sz);
+    x = unit * sx, y = unit * sy, z = unit * sz;
+  }
+  const Vec3 apex{float(sf(place.x) - x * 3.0f), float(sf(place.y) - y * 3.0f), float(sf(place.z) - z * 3.0f)};
+  const float up = c.close[2], down = float(-fabs_bits(sf(c.close[3])));
+  constexpr float kStartAngle = __builtin_bit_cast(float, 0x3f1c61aau), kEndAngle = __builtin_bit_cast(float, 0x3f29c91fu);  // .rdata 0x5380350 / 0x5380354: 0.610865, 0.663225
+  constexpr float kStartInner = __builtin_bit_cast(float, 0x4029999au);                                                      // .rdata 0x538035c: 2.65
+  const Shape start{{c.close[0], kStartAngle, up, down}, 4}, startInner{{kStartInner, kStartAngle, up, down}, 4};
+  const Shape end{{c.close[1], kEndAngle, up, down}, 4}, endInner{{1.5f, kEndAngle, up, down}, 4};
+  const Mat4 frame = BasisFromDirPos(apex, {float(x), float(y), float(z)}, {0.0f, 1.0f, 0.0f});
+  const Shape danger{{c.close[4], c.close[4], c.close[5], float(-fabs_bits(sf(c.close[6])))}, 6};
+  const Mat4 here{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {place.x, place.y, place.z, 1.0f}}};  // the static identity 0xa019980 at the node's place
+  wr<float>(m, kCloseDistance, 1.0e30f);
+  wr<uint32_t>(m, kCloseCount, 0);
+  sf nearest = 1.0e30f;
+  int32_t starts = 0;
+  bool main = false;
+  for (int32_t i = 0; i < count; i++) {
+    const uint32_t t = list[i];
+    const size_t at = kTargets + 0x24 * size_t(t);
+    const Vec3 p = rd<Vec3>(m, at + 0xc);
+    if (double stamp = 0; facts.Stamp(t, stamp) && sd(now) - stamp > sd(double(0.1f))) continue;  // vcomisd / ja; .rdata 0x532b4b0
+    bool close = false;
+    if (ShapeHolds(start, frame, p) && !ShapeHolds(startInner, frame, p))
+      ++starts, close = true;
+    else if (ShapeHolds(end, frame, p) && !ShapeHolds(endInner, frame, p))
+      close = true;
+    if (!close) {
+      if (ShapeHolds(danger, here, p)) return false;
+      continue;
+    }
+    if (const int32_t n = rd<int32_t>(m, kCloseCount); n < 32) wr<uint32_t>(m, kCloseList + 4 * size_t(n), t), wr<int32_t>(m, kCloseCount, n + 1);
+    if (c.maxCloseEnemies > 0 && rd<int32_t>(m, kCloseCount) > c.maxCloseEnemies) return false;
+    const sf dx = sf(p.x) - place.x, dy = sf(p.y) - place.y, dz = sf(p.z) - place.z;
+    nearest = fmin_sse((dy * dy + dx * dx) + dz * dz, nearest);
+    if (rd<uint32_t>(m, at + 8) == rd<uint32_t>(m, kTargetActor)) main = true;
+  }
+  const bool on = m[kCloseMode] != 0;
+  if (on) starts = rd<int32_t>(m, kCloseCount);
+  if (starts == 0) return false;
+  if (c.requireAttack && !on && !main) return false;
+  wr<float>(m, kCloseDistance, nearest > 0.0f ? float(sqrt_ss(fmax_sse(nearest, sf(0.0f)))) : 0.0f);  // vcomiss / jbe
+  return true;
 }
 
 const FitShape* ConditionShape(const FitCondition& c) {

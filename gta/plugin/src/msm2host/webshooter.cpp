@@ -88,15 +88,16 @@ constexpr float kNeverWebbed = -100.0f;    // the tracker's +0x428 before its fi
 // - the window +0x3b8: the type's MaxDuration, or 0.1 s (the constant 0x52f7de8) when it has none; its Delay +0x3b4 (0). The hunter's react graph authors no
 //   WallHitReactionType on its StatusWebbedImpact knock-back node (the holder at +0xf0 of the node's definition is null), so the type is the class's own: light, the
 //   stick allowed, no delay, the 0.1 s window (the takes: types 1 / 0 / 1, delay 0, 0.083 s left at the call).
-// - the call: dev/webshot-4 frames 3996 -> 3998 and dev/webshot-5 4117 -> 4119 (dev/webwall-1's hunter moves from 4029): the reaction (BotStateHitReactGame) starts on the
-//   effect's frame, the one recorded call of 0x4b2810 comes two frames later with one frame of the window spent, and its wall stick request moves the bot to
-//   BotStateWallStuck on that frame. Two frames of the takes' 60 fps; whether MSM2 asks again later in the window is not recorded.
+// - the call: the wall check 0x4b2810 is the second step of the reaction kind's update (0x4bfa40 -> the behavior's vf12 0x4a8e00, ported: msm2/wall_hit.h
+//   ReactKindUpdate) on every update of the behavior, after the step that starts a pending reaction (vf14) and only when that started none. dev/webshot-4 frames
+//   3996 -> 3998 and dev/webshot-5 4117 -> 4119: on the effect's frame E the shot's own event starts a BotStateHitReactGame; on E + 1 the update's vf14 starts
+//   the StatusWebbedImpact reaction (react_pick -> react_exec answers 1: the wall words' setup), so that update asks no wall check; on E + 2 vf14 starts nothing
+//   and the check comes with one dt of the window spent, and its wall stick request moves the bot to BotStateWallStuck on that frame. The takes have no
+//   reaction whose first check finds no wall: that MSM2 asks again on every later update of the window is the disassembly's, not a take's.
 constexpr float kBodyRadius = 0.45f;
 constexpr float kLookAhead = 0.066f;   // the f32 global 0x991f9c8 (its value in the image): the trajectory check's look-ahead time
 constexpr float kChestHeight = 1.2f;   // STAND-IN where the World has no igLoc_chest bone for the ped
 const uint32_t kChestLocator = msm2::assets::NameHash("igLoc_chest");  // 0x33e832a0
-constexpr float kWallWindow = 0.1f;
-constexpr double kWallCheckAfter = 2.0 / 60.0;
 // OURS (the one-hit rule, AGENTS.md; the lead, 2026-10-13): a web shot is never the hit that kills, MSM2's shot only webs (no damage, the status amount). A web's knock-out is
 // the webbed state, at the tracker's effect start: a ped webbed with a wall behind it is BotStateWallStuck's, whose OnEnter queues MSM2's own kill (0x896610); a ped webbed
 // with no wall is webbed down and takes the final blow there (World::hitPed after World::webbed: GTA has no knocked-out ped; in MSM2 it struggles free when the effect's
@@ -123,8 +124,24 @@ struct WebTarget {
     // STAND-IN: the effect's own code (vf16 0x16e6510 and the effect) is not ported; the host keeps its end.
     alignas(8) uint8_t effect[0x60]{};
     double effectEnd = -1.0;
-    double reactStart = -1.0;         // the web impact's reaction started then and its wall window is open (-1: no window)
+    // The web impact's reaction on the bot (BehaviorBotReactGraph's kind 8) while its wall window is open. kStarting: the bot host started it with the effect;
+    // MSM2's behavior starts it in its next update (vf14 runs the result the StatusWebbedImpact event's react graph run left), the update that asks no wall check.
+    enum class React : uint8_t { kNone, kStarting, kRunning } react = React::kNone;
     float wallDelay = 0.0f, wallWindow = 0.0f;  // the reaction's wall words (behavior +0x3b4 / +0x3b8) as 0x4aecf0 sets them and the update's head counts them down
+    uint8_t wallTypes[3]{};           // behavior +0x3b0 .. +0x3b2 of that setup (light, heavy, the light type's AllowWallStick)
+    // The bot's WallHitTrajectoryCheck (msm2/wall_trajectory.h), kept while the wall window is open as MSM2 keeps the component: the reaction's setup seeds it by
+    // distance, the behavior's per-frame call after its update issues the probes (with the default seed, the bot's own motion, on a frame nothing seeded), and
+    // the probes' answers are read at the start of the next frame (dev/webopen-1: traj_results, the behavior's update with the query, traj_update with
+    // traj_default and traj_issue, in that order on every frame of a window).
+    alignas(8) uint8_t finder[0x748]{};
+    struct Probe {
+        bool hit;
+        float fraction;
+        Vec3 normal, pos;
+    };
+    std::vector<Probe> probes;        // a collision query's handle is its index + 1
+    Vec3 lastPos{}, vel{};            // the ped's place on the last status frame and its move since, per second (the default seed's velocity)
+    bool placed = false;
     int ped = 0;
     Vec3 dir{};                       // the last shot's direction
 };
@@ -1052,10 +1069,9 @@ struct HostWebShooter::Impl {
             // React_ImpactWeb), and that reaction's wall window decides the stick (Impl::wallWindow, each frame). A ped the bot host cannot give the reaction (it
             // is in a reaction of the hero's, or no bot host) is decided here at once: the wall, else the World's stand-in.
             if (o.f->guests && o.f->guests->webImpact(w.ped, w.dir)) {
-                w.reactStart = o.f->now;
-                w.wallDelay = w.wallWindow = 0.0f;
-                wallStick(w, 0.0f, 0.0f, &w);  // the delay and the window the reaction's wall type sets up (no window without one: no check)
-            } else if (!o.f->guests || !wallStick(w, 0.0f, kWallWindow)) {
+                w.react = WebTarget::React::kStarting;
+                wall(w, WallStep::kSetup);  // the words the reaction's wall type sets up (no window without one: no check) and the check's seed
+            } else if (!o.f->guests || !wallStickNow(w)) {
                 o.f->world->webbed(w.ped, w.dir, seconds);
                 o.webbedOpen.push_back(w.ped);
                 if (g_oneHit) o.f->world->hitPed({w.ped, 100.0f, 0, 0.0f});  // OURS: webbed down is the knock-out
@@ -1077,20 +1093,18 @@ struct HostWebShooter::Impl {
         //    answers for the bot: the capsule's and the mover's radius kBodyRadius, no probe offset, its ground probes' radius the floor 0.1, the chest joint the ped's
         //    igLoc_chest bone or kChestHeight over its feet, upright, on the ground; no entity is refused and the point test 0x6191d0 passes.
         //    The kind is the query's: 5 for an obstacle the upper probe does not meet (or meets as a flat top under 1.2 m), 6 for a wall it meets too.
-        bool wallStick(WebTarget& w, float delay, float left, WebTarget* setup = nullptr) {
+        enum class WallStep { kSetup, kIssue, kRead, kCheck };
+        bool wall(WebTarget& w, WallStep step) {
             namespace tb = msm2::botstate;
             struct Env final : tb::WallHitEnv, tb::WallSetupEnv, tb::TrajectoryEnv, tb::TrajectoryProbeEnv {
                 StatusEnv& s;
                 WebTarget& w;
-                alignas(8) uint8_t finder[8]{}, wam[0x110]{}, cfg[0xc0]{}, comp[0x748]{}, mover[0x720]{}, capsule[0x78]{}, object[0x80]{};
+                alignas(8) uint8_t finder[8]{}, wam[0x110]{}, cfg[0xc0]{}, mover[0x720]{}, capsule[0x78]{}, object[0x80]{};
+                uint8_t* const comp;                // the bot's trajectory check (WebTarget::finder)
                 const uint8_t* behavior = nullptr;  // the behavior image of this check (the wall stick's request reads its damager and damage hash)
-                struct Probe {
-                    bool hit;
-                    float fraction;
-                    Vec3 normal, pos;
-                };
-                std::vector<Probe> probes;  // a query's handle is its index + 1
-                Env(StatusEnv& env, WebTarget& t) : s(env), w(t) {
+                using Probe = WebTarget::Probe;
+                std::vector<Probe>& probes;
+                Env(StatusEnv& env, WebTarget& t) : s(env), w(t), comp(t.finder), probes(t.probes) {
                     const ws::WebbedConfig& c = s.o.webbedCfg;
                     cfg[0x70] = c.canWallFlop, cfg[0x88] = c.canStickToWalls, cfg[0x89] = c.canCarHoodFlip;
                     const float one = 1.0f;
@@ -1103,9 +1117,6 @@ struct HostWebShooter::Impl {
                     std::memcpy(object + 0x20, &fwd, 12);
                     std::memcpy(object + 0x74, &one, 4);
                     std::memcpy(object + 0x78, &one, 4);
-                    const uint32_t handle = 1;
-                    std::memcpy(comp + 0x1c, &handle, 4);
-                    std::memcpy(comp + 0x6cc, &kLookAhead, 4);
                     std::memcpy(cfg + 0x8c, &c.minHighChestAboveGround, 4);
                     std::memcpy(cfg + 0x90, &c.minLowChestAboveGround, 4);
                     mover[0x89] = 1;  // the probes' origin offset (+0x4c) is a world vector: none
@@ -1229,7 +1240,19 @@ struct HostWebShooter::Impl {
                     return uint32_t(probes.size());
                 }
                 float LookAhead() override { return kLookAhead; }
-                void DefaultSeed() override {}
+                // 0x62d5d0 (ported). STAND-INs: the mover's velocity (its vf16) is the ped's move over the last step; the mover has no gravity word (dev/webopen-1's
+                // seeds in the knock-back have none) and the bot is in none of the three states the seed asks for (BotStateFlung, BotStateKnockUp, 0x3f68c0).
+                void DefaultSeed() override {
+                    struct Seed final : tb::DefaultSeedEnv {
+                        const Vec3 v;
+                        explicit Seed(const Vec3& vel) : v(vel) {}
+                        msm2::Vec3 MoverVelocity() override { return {v.x, v.y, v.z}; }
+                        bool FlungState(msm2::Vec3*, float*) override { return false; }
+                        bool KnockUpState(msm2::Vec3*, float*) override { return false; }
+                        bool ThirdState() override { return false; }
+                    } seed(w.vel);
+                    tb::TrajectoryDefaultSeed(comp, mover, seed);
+                }
                 uint64_t Result(const uint8_t* block) override {
                     uint32_t handle;
                     std::memcpy(&handle, block, 4);
@@ -1243,11 +1266,13 @@ struct HostWebShooter::Impl {
                 uint32_t Word18c0(uint64_t) override { return 0; }
                 uint32_t Word1920(uint64_t) override { return 0; }
             } env(*this, w);
-            // The reaction's wall type is set up and its check seeded by the ported 0x4aecf0 / 0x4aefe0 (the type: a light one that allows the stick, without a
-            // check distance, delay or duration of its own, as the takes' words say the class's default is); the bot's WallHitTrajectoryCheck is then issued, its
-            // sweeps answered at once by World::sweep (MSM2 reads them a frame later), and asked by the wall check. `window`: only the setup's window is wanted.
+            // The four steps of a window, MSM2's (dev/webopen-1). kSetup: the reaction's wall type into the behavior's words and the check's seed by distance, the
+            // ported 0x4aecf0 / 0x4aefe0 (the type: a light one that allows the stick, without a check distance, delay or duration of its own, as the takes'
+            // words say the class's default is) on a new component (0x4aefe0 makes one). kIssue: the behavior's per-frame call 0x62d9a0 after its update: the
+            // default seed when nothing seeded the frame, then IssueCollision, its sweeps answered at once by World::sweep. kRead: the component's batch update
+            // 0x62dbc0 at the start of the next frame. kCheck: the wall check 0x4b2810 on the words the countdown left.
             alignas(8) uint8_t behavior[0x4a0] = {}, type[0x38] = {}, owner[0x80] = {};
-            const uint32_t finderHandle = 1, wamHandle = 2, special = 5, damager = kHeroSource, damageHash = kStatusWebbedImpact;
+            const uint32_t wamHandle = 2, special = 5, damager = kHeroSource, damageHash = kStatusWebbedImpact;
             const float noDistance = -1.0f;
             const uint8_t* ownerPtr = owner;
             std::memcpy(behavior + 8, &ownerPtr, 8);
@@ -1257,21 +1282,38 @@ struct HostWebShooter::Impl {
             std::memcpy(behavior + 0x328, &special, 4);
             env.behavior = behavior;
             behavior[0x34] = 8;
-            type[0x28] = 1;
-            std::memcpy(type + 0x2c, &noDistance, 4);
-            tb::WallTypeSetup(behavior, nullptr, type, nullptr, nullptr, nullptr, 0.0f, env);
-            if (setup) {
-                std::memcpy(&setup->wallDelay, behavior + 0x3b4, 4);
-                std::memcpy(&setup->wallWindow, behavior + 0x3b8, 4);
-                return behavior[0x3b0] != 0;
+            switch (step) {
+                case WallStep::kSetup: {
+                    std::memset(w.finder, 0, sizeof w.finder);
+                    w.probes.clear();
+                    const uint32_t handle = 1;  // behavior +0x64 is the component's handle (0x4aefe0)
+                    std::memcpy(w.finder + 0x1c, &handle, 4);
+                    std::memcpy(w.finder + 0x6cc, &kLookAhead, 4);
+                    type[0x28] = 1;
+                    std::memcpy(type + 0x2c, &noDistance, 4);
+                    tb::WallTypeSetup(behavior, nullptr, type, nullptr, nullptr, nullptr, 0.0f, env);
+                    std::memcpy(&w.wallDelay, behavior + 0x3b4, 4);
+                    std::memcpy(&w.wallWindow, behavior + 0x3b8, 4);
+                    std::memcpy(w.wallTypes, behavior + 0x3b0, 3);
+                    return behavior[0x3b0] != 0;
+                }
+                case WallStep::kIssue:
+                    tb::TrajectoryUpdate(w.finder, env);
+                    return true;
+                case WallStep::kRead:
+                    tb::TrajectoryReadResults(w.finder, env);
+                    return true;
+                case WallStep::kCheck:
+                    std::memcpy(behavior + 0x3b0, w.wallTypes, 3);
+                    std::memcpy(behavior + 0x3b4, &w.wallDelay, 4);
+                    std::memcpy(behavior + 0x3b8, &w.wallWindow, 4);
+                    return tb::WallHitCheck(behavior, false, env);
             }
-            if (!behavior[0x3b0]) return false;
-            (void)finderHandle;  // behavior +0x64 is the component's handle (0x4aefe0)
-            std::memcpy(behavior + 0x3b4, &delay, 4);  // the words as the update's countdown left them (statusFrame: WallWindowStep)
-            std::memcpy(behavior + 0x3b8, &left, 4);
-            tb::TrajectoryUpdate(env.comp, env);
-            tb::TrajectoryReadResults(env.comp, env);
-            return tb::WallHitCheck(behavior, false, env);
+            return false;
+        }
+        // A ped the bot host cannot give the reaction: the stick decided at once on the setup's seed and window (not MSM2's frames).
+        bool wallStickNow(WebTarget& w) {
+            return wall(w, WallStep::kSetup) && wall(w, WallStep::kIssue) && wall(w, WallStep::kRead) && wall(w, WallStep::kCheck);
         }
         void setDuration(WebTarget& w, float seconds) {
             std::memcpy(w.effect + 0x50, &seconds, 4);
@@ -1364,26 +1406,68 @@ struct HostWebShooter::Impl {
                 continue;
             }
             w.object = p->m;
-            if (w.reactStart >= 0.0) {
-                // The reaction's wall window: the behavior's update counts its delay and then the window down (0x4a84d0's head, ported) and the reaction asks the
-                // wall check while the window is open, from where the knock-back has the ped. STAND-IN: the first update comes kWallCheckAfter after the
-                // reaction's start (the takes' one call: two frames after, one dt of the window spent); the reaction kind's own update 0x4bfa40, which decides
-                // when 0x4b2810 is asked, is not ported: the host asks on every update.
-                const double since = f->now - w.reactStart;
-                if (since > kWallCheckAfter - 1e-4) {
-                    alignas(4) uint8_t words[0x3bc];
-                    std::memcpy(words + 0x3b4, &w.wallDelay, 4), std::memcpy(words + 0x3b8, &w.wallWindow, 4);
-                    msm2::botstate::WallWindowStep(words, f->dt);
-                    std::memcpy(&w.wallDelay, words + 0x3b4, 4), std::memcpy(&w.wallWindow, words + 0x3b8, 4);
-                    const bool waiting = w.wallDelay > 0.0f;
-                    const float open = w.wallWindow;
-                    if (!waiting && open > 0.0f && env.wallStick(w, w.wallDelay, open)) {
-                        w.reactStart = -1.0;  // stuck: the ped is the wall state's (its own kill)
-                    } else if (!waiting && !(open > 0.0f)) {
-                        w.reactStart = -1.0;
-                        webbedOpen.push_back(w.ped);  // no wall in the window: webbed in the open (the blanket's hook)
-                        if (g_oneHit) f->world->hitPed({w.ped, 100.0f, 0, 0.0f});  // OURS: webbed down is the knock-out
+            {
+                const Vec3 at = row(p->m, 3);
+                const float per = w.placed && f->dt > 0.0f ? 1.0f / f->dt : 0.0f;
+                w.vel = {(at.x - w.lastPos.x) * per, (at.y - w.lastPos.y) * per, (at.z - w.lastPos.z) * per};
+                w.lastPos = at, w.placed = true;
+            }
+            if (w.react != WebTarget::React::kNone) {
+                // BehaviorBotReactGraph's update for the web impact's reaction, MSM2's: the head's countdown of the wall words (0x4a84d0, ported WallWindowStep),
+                // then the kind's update 0x4bfa40 (ported ReactKindUpdate): the pending reaction, else the wall check from where the knock-back has the ped, on
+                // every update. The first update after the effect's frame is the one that starts the reaction: MSM2's countdown ran there on the words before
+                // the reaction's setup, so the new window loses nothing on it.
+                // The host's answers in the update, each a STAND-IN: the reaction's start is the bot host's, a frame earlier (MeleeGuests::webImpact at the
+                // effect); a later reaction of the bot (a hit of the hero's) is not seen here as a pending one; the bot's BotStateHitReactGame is not asked
+                // (the bot host ends its reaction itself: 0x843c90, 0x4b2b00 and the reaction's end vf13 do nothing here); no plummet rescue 0x4bd070, no second
+                // result 0x4b6110, no 0x4b2750; the reaction's time +0x3c8 is 0 (vf17 0x4a9d10 is not asked; what sets it is not read); the hit react
+                // component stamped nothing this frame (0x4bc740: its +0x3b0, whose writer is not read).
+                struct ReactEnv final : msm2::botstate::ReactUpdateEnv {
+                    StatusEnv& s;
+                    WebTarget& w;
+                    const bool starts;
+                    bool stuck = false;
+                    alignas(8) uint8_t component[0x3b8]{};
+                    ReactEnv(StatusEnv& env, WebTarget& t) : s(env), w(t), starts(t.react == WebTarget::React::kStarting) {
+                        const double never = -1.0;
+                        std::memcpy(component + 0x3b0, &never, 8);
                     }
+                    const uint8_t* HitReactState() override { return nullptr; }
+                    bool PendingReaction() override { return starts; }
+                    bool WallCheck() override { return stuck = s.wall(w, StatusEnv::WallStep::kCheck); }
+                    bool PlummetRescue() override { return false; }
+                    bool Step4b2eb0(float) override { return false; }
+                    bool SecondResult() override { return false; }
+                    bool Step4b2750() override { return false; }
+                    bool TimedStep(float, float, float, const msm2::Vec3*) override { return false; }
+                    const uint8_t* HitReactComponent() override { return component; }
+                    double Now() override { return s.o.f->now; }
+                    const uint8_t* ActorComponent(uint32_t) override { return nullptr; }
+                    bool StampedReaction(uint32_t, const uint8_t*, float) override { return false; }
+                    bool HitReactDone(const uint8_t*) override { return false; }
+                    bool AfterHitReact() override { return false; }
+                    bool StateOver() override { return false; }
+                    void End(bool) override {}
+                } react(env, w);
+                alignas(8) uint8_t behavior[0x4a0] = {};
+                if (!react.starts) {
+                    env.wall(w, StatusEnv::WallStep::kRead);  // the probes the last frame issued
+                    std::memcpy(behavior + 0x3b4, &w.wallDelay, 4), std::memcpy(behavior + 0x3b8, &w.wallWindow, 4);
+                    msm2::botstate::WallWindowStep(behavior, f->dt);
+                    std::memcpy(&w.wallDelay, behavior + 0x3b4, 4), std::memcpy(&w.wallWindow, behavior + 0x3b8, 4);
+                }
+                msm2::botstate::ReactKindUpdate(behavior, react);
+                if (react.stuck) {
+                    w.react = WebTarget::React::kNone;  // stuck: the ped is the wall state's (its own kill)
+                } else if (react.starts) {
+                    w.react = WebTarget::React::kRunning;
+                    env.wall(w, StatusEnv::WallStep::kIssue);  // the setup's seed by distance, from where the ped is now
+                } else if (!(w.wallDelay > 0.0f) && !(w.wallWindow > 0.0f)) {
+                    w.react = WebTarget::React::kNone;
+                    webbedOpen.push_back(w.ped);  // no wall in the window: webbed in the open (the blanket's hook)
+                    if (g_oneHit) f->world->hitPed({w.ped, 100.0f, 0, 0.0f});  // OURS: webbed down is the knock-out
+                } else {
+                    env.wall(w, StatusEnv::WallStep::kIssue);  // nothing seeded this frame: the default seed, the ped's own motion over the look-ahead
                 }
             }
             const float left = float(w.effectEnd - f->now);

@@ -1,8 +1,10 @@
 // Two clip events of round two's graph data (TSAG0006) read through the whole traversal (msm2host::makePorted), each in a scenario that fails without it:
 //  1. The combo's window. The WAM picker's lock-on entry (port/wam/picker.cpp LockOnEntry 0xfca200) ends at the playing move's ComboWindowEndEvent: 1.0363 s into
 //     Combo_Ground_1's 2.1 s clip (MSM2's own answer in dev/wampick-2; without the event the entry ended at 0.8687 s). A ped that survives the first hit stands 1.6 m
-//     ahead (the ped rig, one_hit off); X, then X again 0.95 s into the first hit: the second hit of the combo (class Combo_Ground_2) follows. 1.10 s into it: it does
-//     not (the press starts a new first hit when the move is over).
+//     ahead (the ped rig, one_hit off); X, then X again 0.87 s into the first hit: the second hit of the combo (class Combo_Ground_2) follows. 1.10 s into it: it does
+//     not (the press starts a new first hit when the move is over). The window is on the clip's time: with the clip's rate from the move's timed sections
+//     (AnimRateWindowController: 0.8687 s of clip in 0.70 s, and the hit pause's three frames) the clip passes 1.0363 s about 0.92 s after the move's first
+//     frame, where a clip at rate 1 passed it 1.09 s after (the gap was 0.95 s then).
 //  2. The dodge's time scale start. HeroDodgeManager_Start 0x1088d40 keeps the dodge clip's HeroDodgeTimeScaleStartEvent time in +0x1cfc (0x3256ed0(actor, 0xa1d4a502,
 //     0)); the manager update 0x108dde0 starts the recovery time scale 0x108a940 once the hero graph's layer 0 time reaches it (DodgeManagerRecovery). Without the
 //     event (+0x1cfc -1) Start starts it at once.
@@ -126,7 +128,7 @@ int main(int argc, char** argv) {
     }
     GameMxcsr game;
     // 1. The combo window.
-    for (const auto& [gap, continues] : {std::pair{57, true}, std::pair{66, false}}) {
+    for (const auto& [gap, continues] : {std::pair{52, true}, std::pair{66, false}}) {
         bool threw = false;
         const std::vector<uint32_t> c = Combo(argv, gap, &threw);
         char n[96];

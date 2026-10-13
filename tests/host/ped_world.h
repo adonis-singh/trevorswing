@@ -279,6 +279,7 @@ struct Script {
     int killAt = -1;              // the ped dies of something else at this frame (GTA's death)
     std::vector<int> rbTaps;      // frames at which RB goes down for four frames
     int stickFrom = -1;           // the move stick forward from this frame on
+    float dt = kDt;               // the step
 };
 
 inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
@@ -308,8 +309,8 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
             for (auto& [id, p] : world.ped) p.dead = true;
         Output out{};
         try {
-            out = traversal->step(kDt, kDt, pad, observed, world);
-            enemies.frame(world, 0.0, kDt, out.enemy);
+            out = traversal->step(sc.dt, sc.dt, pad, observed, world);
+            enemies.frame(world, 0.0, sc.dt, out.enemy);
         } catch (const std::exception& e) {
             r.threw = true;
             r.what = e.what();

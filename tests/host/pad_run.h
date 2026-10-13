@@ -44,6 +44,8 @@ struct PadRun {
         int8_t combat;
         Vec3 pos;
         std::vector<float> vars;
+        uint32_t clip = 0;  // the hero graph's layer 0 after the frame: the clip's class, time and rate
+        float clipTime = 0, clipRate = 0;
     };
     std::vector<Frame> frame;
     std::map<int, std::vector<int>> hitFrames;  // each ped's hits
@@ -109,11 +111,14 @@ inline PadRun RunPad(const char* const* argv, PedWorld& world, const PadScript& 
         }
         r.frame.push_back({last, out.transitionFlags802, out.combatState, out.pos, {}});
         for (const uint32_t v : sc.vars) r.frame.back().vars.push_back(anim.heroGraph().Var(v));
+        const msm2::animgraph::Instance* clip = anim.heroGraph().Current(0);
+        if (clip) r.frame.back().clip = clip->cls->hash(), r.frame.back().clipTime = clip->Time(), r.frame.back().clipRate = clip->rate;
         for (const auto& [id, p] : world.ped)
             if (p.hits != hitsBefore[id]) hitsBefore[id] = p.hits, r.hitFrames[id].push_back(f);
         if (sc.verbose)
-            std::printf("        %3d %-18s y %.3f z %.3f 802 %02x combat %d move %x targets %d pick %u/%x bots %s\n", f, out.state, out.pos.y - kPedOrigin, out.pos.z,
-                        out.transitionFlags802, out.combatState, out.meleeMove, out.meleeTargets, out.pickCalls, out.pickHandle, enemies.row().c_str());
+            std::printf("        %3d %-18s y %.3f z %.3f 802 %02x combat %d move %x targets %d pick %u/%x clip %08x %.4f s rate %.3f bots %s\n", f, out.state,
+                        out.pos.y - kPedOrigin, out.pos.z, out.transitionFlags802, out.combatState, out.meleeMove, out.meleeTargets, out.pickCalls, out.pickHandle,
+                        r.frame.back().clip, r.frame.back().clipTime, r.frame.back().clipRate, enemies.row().c_str());
     }
     if (sc.verbose) std::printf("        %s\n", enemies.status().c_str());
     return r;

@@ -1075,3 +1075,26 @@ function replay of section 4 (0x1246ca0, 0x1246980, the moves without a manager)
 - The heavy three, one at a time (CAPPED_GB=12, started at a load under 10), on the tree with the final air.cpp (after them only tests/ and docs
   changed; port/state/melee_air.cpp was changed by the replay's mutants and put back): air_host 189 s, airdive_host 115 s, state_air_motion 134 s: pass.
 - Not run: the plugin's mingw cross build; anything in a game.
+
+## Lead review of round six (claude, 2026-10-13)
+
+Cherry-picked on main 05b6d8ba6 in data/worktrees/claude-phase1, where claude-audio-combat's rate controller had rewritten
+jump_to_air_host's air checks meanwhile: one conflict in that test, both sets of checks kept (the air moves' clocks AND the ped's
+height at each air hit); they pass together. Whole tree built; the plugin's cross build passes (gta.sh reload).
+- [run] 36 of 36 exact names: bot_knockupcomm_oracle, state_melee_air_replay, jump_to_air_host, the jump's and the knock up's oracles
+  and replays, webthrow_host, enemy_host, the press, web, melee and audio host tests, combat_camera_host, anim_rate_window_oracle.
+  The heavy three were the worker's runs (air.cpp changed): not repeated by me.
+- Lead mutant: `KnockUpCommArrival` refusing a state of 2 (`>= 2` for `> 2`): bot_knockupcomm_oracle fails; jump_to_air_host passes
+  with it (the rig's first arrival finds state 0). Restored.
+- Live (GTA, plaza), no fatal line:
+  - c6-jta-20261013-092943 (`--peds 1 --survive --launch 0.9 --launch-jump 1.05 --launch-wait 0.15 --presses 4 --gap 0.35 --tail 4`):
+    melee_synced 68, jump_to_air_target 26, fall 1, **melee_air 137** (a7-jta on main: 56; c5: 32 to 65), fall 32, jump_land_idle.
+    In an 8-a-second strip: Trevor goes up, meets the ped at the top, the two stay up together through the hits, the last one sends
+    the ped far off, Trevor lands on his feet. The follow camera still shows the empty plaza for three frames of the strip while he
+    rises (the combat camera's lane).
+  - c6-launch (a launcher alone on a survivor): as y25-launch. c6-two: dead at 1.09 and 1.87 s.
+- Known and the worker's: between air hits the host's ped hangs level where MSM2's sinks 0.35 m with the hero (the hero's
+  [cache+0x228] component and the bot's AirCombatMotion: eight functions, not ported, needs a take); 0.2 m more forward travel after
+  a hit than MSM2. "The hero stands 0.18 m above the floor from the launcher's first frames to the end of the run" on the rig: to
+  look at live (Trevor's feet after a launcher) before anything of the launcher is shown.
+- Next: the air combat component (the take's spec first), HeroStateJumpOffTarget, the 0.18 m.

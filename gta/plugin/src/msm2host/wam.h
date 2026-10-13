@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "msm2/anim_impact.h"
+#include "msm2/anim_rate_window.h"
 #include "msm2/buttons.h"
 #include "msm2/hit_effects.h"
 #include "msm2/hit_pause.h"
@@ -229,6 +230,16 @@ public:
     void setRealDt(float realDt) { realDt_ = realDt; }
     void setGuests(std::vector<int> guests) { guests_ = std::move(guests); }
     bool heroHitPaused() const { return msm2::hitpause::IsPaused(heroPause_); }
+    // The hero's AnimRateWindowController (msm2/anim_rate_window.h): the timed sections of a move's clip, from the move start's request (0x3b5da0's 0x108
+    // bytes: the anim class, the count, eight sections). It sets the clip's rate every frame before the advance (system 0x3b6d10); the state that plays the
+    // move steps it (HostMeleeSynced, the air melee), right before the synced manager's pre-update. The actor has the component from a request (0x3b5da0:
+    // 0x28a42c0 when Actor_FindComponent 0x29bd860 finds none) until an update finds no section or another class playing and removes it (0x29ba570: vf8,
+    // 0x28a5bb0(actor, component), the handle 0x2ce80c0); the states' lookups then find none, so a move without sections (KnockUp_Attack) gets the rate 1 at
+    // its hold, not an earlier move's stored rate (dev/jumptoair-1 5847 .. 5900: the launcher's clip steps 0.0167 s a frame on both sides of its impact,
+    // straight after a Combo_Ground_1 with sections).
+    void rateWindowStep(msm2::animgraph::Graph& graph, float dt);
+    float rateWindowHold();     // the lookup of HeroStateMeleeBase's batch B 0x12497f0: hold = 1 and the stored rate; 1 without the component
+    bool rateWindowUnhold();    // the lookups of 0x1248fc0 and vf34 0x1248310: hold = 0; false without the component
     HitPauseShare* pauseShare() { return &share_; }
     bool impact(msm2::state::MeleeImpact* out);
     const uint8_t* impactComponent() const { return impact_ ? impact_->data() : nullptr; }
@@ -289,6 +300,10 @@ private:
     struct Actor;
     Actor* actor(uint32_t handle) const;
     WamHero& hero_;
+    std::array<uint8_t, 0x108> rateRequest_{};  // the move start's request, until the controller takes it
+    bool rateRequested_ = false;
+    msm2::anim::RateWindows rateWin_{};
+    bool rateOn_ = false;  // the actor has the component
     WamRanged* ranged_ = nullptr;
     msm2::wam::Graph graph_;
     std::vector<uint8_t> meleeCfg_;                  // the HeroMeleeConfig image the context's +0x18 points at

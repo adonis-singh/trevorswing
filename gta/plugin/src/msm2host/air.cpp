@@ -2665,15 +2665,15 @@ public:
     }
     void JumpOnEnter() override { jump_(); }
     bool FromWebRush() override { return false; }  // the host has no HeroStateWebRushToMelee
-    // 0x1248fc0(hero, target, time, space) (msm2/state_rate_scale.h): no AnimRateWindowController and no
-    // SyncedAnimManager on the host hero in a MeleeAir enter.
+    // 0x1248fc0(hero, target, time, space) (msm2/state_rate_scale.h): the hero's AnimRateWindowController is HostWam's; no SyncedAnimManager on the
+    // host hero in a MeleeAir enter.
     bool RateScale(uint64_t target, float time, const uint8_t* space) override {
         struct Env final : msm2::state::RateScaleEnv {
             MeleeAirEnterHost& m;
             uint64_t target;
             const uint8_t* space;
             Env(MeleeAirEnterHost& h, uint64_t t, const uint8_t* s) : m(h), target(t), space(s) {}
-            bool RateWindow() override { return false; }
+            bool RateWindow() override { return m.h_.wam().rateWindowUnhold(); }
             Vec3 MoverVelocity() override {
                 return msm2::state::MoverVelocity(*reinterpret_cast<const msm2::state::MoverStandard*>(m.f_.mover), true);
             }
@@ -3663,6 +3663,12 @@ void AirDriver::meleeHit(const AirFrame& f, int ped) {
     uint32_t f1c;
     std::memcpy(&f1c, drv_ + 0x1c, 4);
     msm2::state::MeleeAirOnHit(*reinterpret_cast<msm2::state::AirMotionDriver*>(drv_), tail, f1c, target, calls);
+}
+
+void AirDriver::meleePreAdvance(HostWam& wam, float dt) {
+    if (!windup_) return;
+    wam.rateWindowStep(anim_.heroGraph(), dt);
+    meleeMgr_.preAdvance(dt);
 }
 
 std::vector<WamHit> AirDriver::meleeHitsDue(float dt) {

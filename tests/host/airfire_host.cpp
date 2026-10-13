@@ -96,8 +96,8 @@ Take readTake(const std::string& dir) {
 // The shot's slow motion against the take's first chain. `scales`: the world's scale each step left from the first shot's step; `gap`: the steps between the
 // two shots. MSM2's global scale is not in the take; the hero actor's own scale is (the Local's +0x18 on every frame), which the match component sets to
 // hero / global: with the install's AirAssistFireGadget (the hero 0.85, the world 0.5, blended together) global = 1 - 0.5 t for actor = (1 - 0.15 t) / (1 - 0.5 t).
-// takeGlobal(k) is the scale frame E + k - 1 left (E the fire's frame; the batch of E + k reads it): MSM2's manager updates in the event's own frame. The host's
-// runs its first update one step after the event (webshooter.h): scales[k], what step S + k left, is compared with it, one step late.
+// takeGlobal(k) is the scale frame E + k - 1 left (E the fire's frame; the batch of E + k reads it): MSM2's manager updates and the system resolves in the
+// event's own frame, after the hero's states (dev/airslow-1: 0.9174 left by the event's frame), and so does the host: scales[k - 1], what step S + k - 1 left.
 void slowMotion(const char* name, int entry, const std::vector<float>& scales, int gap, const Take& take, bool cut) {
   if (take.actorScale.size() < 60 || take.shotGap <= 0) fail(entry, "the take's first chain has no time scale series");
   const auto takeGlobal = [&take](size_t k) {
@@ -106,13 +106,13 @@ void slowMotion(const char* name, int entry, const std::vector<float>& scales, i
     return 1.0f - 0.5f * t;
   };
   if (scales.size() < 9) fail(entry, std::string(name) + ": the run ended before the slow motion's blend in");
-  std::printf("  the world's scale from the shot's step (host, one step late | the take's from the actor's scale):");
-  for (size_t k = 1; k <= 7; ++k) std::printf(" %.4f|%.4f", scales[k], takeGlobal(k));
+  std::printf("  the world's scale from the shot's step (host | the take's from the actor's scale):");
+  for (size_t k = 1; k <= 7; ++k) std::printf(" %.4f|%.4f", scales[k - 1], takeGlobal(k));
   std::printf("\n");
   std::fflush(stdout);
-  if (scales[0] != 1.0f) fail(entry, std::string(name) + ": the world slowed before the manager's first update");
+  if (!(scales[0] < 1.0f)) fail(entry, std::string(name) + ": the shot's own step did not start the slow motion (MSM2 resolves the time scale after the hero's states)");
   for (size_t k = 1; k <= 7; ++k)
-    if (!(std::fabs(scales[k] - takeGlobal(k)) < 0.012f)) fail(entry + int(k), std::string(name) + ": the blend in differs from the take's by 0.012 or more at step " + std::to_string(k));
+    if (!(std::fabs(scales[k - 1] - takeGlobal(k)) < 0.006f)) fail(entry + int(k), std::string(name) + ": the blend in differs from the take's by 0.006 or more at step " + std::to_string(k));
   // The frames below 1: the take's two shots are 18 frames apart and 48 frames are slowed (3806 .. 3853: the second event restarts the 0.35 s, which end 25
   // updates later; six frames of blend out); the host's taps are `gap` apart.
   size_t slow = 0, half = 0, takeSlow = 0;
@@ -220,9 +220,9 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
       if (k < 14 || k == 16 || k == 20 || k == 33) std::printf("  frame E+%zu: host %.5f, take %.5f\n", k, vyRate[k], want[k]);
       if (k >= 17 && k < 20) continue;  // the second step row's start: the take's change at E+17 is the host's at E+18 (the first row ran a step longer)
       std::fflush(stdout);
-      // E .. E+2: before the shot's event. E+3 .. E+8: the slow motion's blend in, which the host starts one step late (webshooter.h). From E+9: the world at
+      // E .. E+2: before the shot's event. E+3 .. E+8: the slow motion's blend in. From E+9: the world at
       // 0.5 and the hero at 0.85 of real time, vf60's undo of the time scale on the vertical move (the first step row to E+16, the second from E+20).
-      const float tolerance = k < 3 ? 0.01f : k < 9 ? 0.02f : 0.003f;
+      const float tolerance = k < 3 ? 0.01f : k < 9 ? 0.006f : 0.003f;
       if (!(std::fabs(vyRate[k] - want[k]) < tolerance)) fail(entry + int(k), "the vertical speed differs from the take's by more than " + std::to_string(tolerance));
     }
   } else {

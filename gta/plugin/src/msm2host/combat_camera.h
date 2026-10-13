@@ -33,6 +33,7 @@ inline msm2::combatcam::Config LoadCombatCameraConfig(const msm2::assets::Archiv
         number(f, "TopMult", &c.frustum[2]), number(f, "BottomMult", &c.frustum[3]);
     }
     if (const ConfigNode* a = config.content.find("Activation")) number(a->find("CombatCameraAlreadyOn"), "PerEnemyMaxDist", &c.targetMaxDistance);
+    if (const ConfigNode* p = config.content.find("PivotHeightLimiting")) number(p, "GroundLimit", &c.groundLimit), number(p, "CeilingLimit", &c.ceilingLimit);
     if (const ConfigNode* list = config.content.find("ZoomToFitEnemiesEntries"))
         for (const ConfigNode& e : list->items) {
             cc::ZoomEntry z;

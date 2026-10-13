@@ -227,6 +227,7 @@ struct Result {
     std::string status;  // the bot host's status after the last frame
     std::vector<int> impactFrames;  // the frames in which the impact manager's fire reached a ped
     float fireTime = -1.0f, fireImpact = -1.0f;  // the hero clip's time after the first of those frames, and the clip's impact time
+    std::vector<std::pair<int, float>> heroClip;  // the hero's attack clip time after each frame of a move
     std::vector<int> voiceFrames;                // the frames whose advance crossed a SoundEvent of the hero's clip while a synced move ran
     int looseOnPed = 99;  // the fewest released ropes whose far end is on the thrown ped, over frames 2 .. 40 after its release in synced_throw
     // The camera (Output::camera) against the hero through web_line_fire and synced_throw: the nearest and farthest it is, its largest step in a frame.
@@ -315,6 +316,7 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             if (r.impactFrames.empty()) r.fireTime = out.enemy.time, r.fireImpact = out.enemy.impact;
             r.impactFrames.push_back(f);
         }
+        if (out.enemy.attack) r.heroClip.emplace_back(f, out.enemy.time);
         if (out.enemy.attack)
             for (const auto& e : anim.events())
                 if (e.ev->type == 0x3609711f && e.ev->authored && (r.voiceFrames.empty() || r.voiceFrames.back() != f)) r.voiceFrames.push_back(f);  // SoundEvent
@@ -524,6 +526,35 @@ int main(int argc, char** argv) {
                 if (voice < 0 && f >= hit) voice = f;
             std::printf("        the hero's clip at the fire: %.6f s (the impact %.6f s); its next SoundEvent in frame %d\n", r.fireTime, r.fireImpact, voice);
             Check(r.fireTime == r.fireImpact && voice == hit + 4, "X, one hit: the hero's clip stands at the impact's time through the pause and its effort voice follows the pause");
+            // The hero clip's rate through the move: AnimRateWindowController's sections (the WAM's request at the move's start: anticipation to the clip's
+            // MeleeAnticipationEndEvent, action to its SyncedAnimImpactEvent, then to the combo window and the recovery, each in the seconds the move's
+            // AttackTiming gives). The clip's step a frame over the frame time, from the move's first frame.
+            {
+                std::printf("        the hero clip's rate a frame, from the move's first (frame %d):", began);
+                float prev = 0.0f;
+                for (const auto& [f, t] : r.heroClip) {
+                    if (f > hit + 12) break;
+                    std::printf(" %.3f", (t - prev) / kDt);
+                    prev = t;
+                }
+                std::printf("; the impact %d frames after the move's first\n", hit - began);
+                const auto rate = [&](int f) {  // the clip's step over the frame time in frame f
+                    float before = 0.0f, at = -1.0f;
+                    for (const auto& [frame, t] : r.heroClip) {
+                        if (frame == f - 1) before = t;
+                        if (frame == f) at = t;
+                    }
+                    return (at - before) / kDt;
+                };
+                bool approach = true;
+                for (int f = began; f < hit - 1; ++f) approach &= rate(f) > 0.66f && rate(f) < 0.69f;
+                // MSM2, Combo_Ground_1's short clip on the unarmed hunter at 60 Hz: the impact 22 frames after the move's first in dev/jumptoair-2 5013 -> 5035,
+                // camera-8 5258 -> 5280, hitfx-4 5436 -> 5458 and hitaudio-1 4132 -> 4154; the clip steps 0.0107 .. 0.0121 s a frame through the approach (0.64 ..
+                // 0.72 of the frame), 0.039 and 0.026 s into the impact, and 0.0279 s (1.67) from the pause's end (jumptoair-2 5039). At a rate of 1 the impact
+                // is 17 frames after the move's first.
+                Check(hit - began == 22 && approach && rate(hit - 1) > 1.5f && rate(hit) > 1.5f && std::fabs(rate(hit + 4) - 1.667f) < 0.01f,
+                      "X, one hit: the hero clip's rate is the move's timed sections': the approach slowed, the impact 22 frames after the move's first, 1.67 after the pause");
+            }
             // The same frames as the hero: MSM2's impact fires in 3718, the hero's clip stands through 3721 and the bot's place with it, both move in 3722.
             Check(r.impactFrames == std::vector<int>{hit} && r.heldFrames.size() >= 4 && r.heldFrames[0] == hit + 1 && r.heldFrames[2] == hit + 3 && r.heldFrames[3] > hit + 4,
                   "X, one hit: the impact fires in the frame of the hit and the hero is held on the ped's three frames: the fire in frame " +
@@ -638,9 +669,11 @@ int main(int argc, char** argv) {
             std::printf("        the guest's clip %s (%.3f s, its impact at %.6f s): shown from frame %d (the hit in %d) at %.6f s, first step in frame %d; %d advances from the impact to "
                         "its end; the hero's clip at the fire %.6f s (his impact %.6f s)\n",
                         clip.c_str(), duration, impact, alive.clipFrames.empty() ? -1 : alive.clipFrames[0], hit, phase(hit) * duration, stepped, toEnd, a.fireTime, a.fireImpact);
-            // The ped's travel along the hit (z, away from the hero) a frame, from the hit pause's end. MSM2's surviving guest (dev/hitaudio-1 4158 ..):
-            // 15.70, 7.55, 2.62, 1.14, 0.90 cm. Printed, not checked: the host's guest plays another clip of the class than the take's (its impact at 0.3333 s,
-            // the take's guest stands at 0.299986 s), docs/log/claude-audio-combat.md round five.
+            // The ped's travel along the hit (z, away from the hero) a frame, from the hit pause's end. MSM2's unarmed hunter, the same clip (its impact at
+            // 0.333315 s; dev/camera-8 5284 ..: 2.57, 7.46, 6.09, 6.50, 6.75, 5.48, 5.31, 4.98 cm with the guest's clip stepping 0.0168, 0.0299, 0.0166 s: the
+            // hero's rate for two frames, then its own; dev/jumptoair-2 5036 .. 5111, the whole reaction: the pair 0.86 m apart at the join, 1.84 m at the end).
+            // Printed, not checked: the host's hero clip runs at 1.0, so the guest's first steps are shorter and the manager's release adds one step of about
+            // 5.5 cm (docs/log/claude-audio-combat.md round six). dev/hitaudio-1 4154's guest (0.299986 s) is another enemy type with its own clip.
             std::printf("        the ped's travel a frame from the pause's end (cm):");
             for (int f = hit + 3; f < hit + 13 && size_t(f + 1) < a.pedPath.size(); ++f) std::printf(" %.2f", (a.pedPath[size_t(f + 1)].z - a.pedPath[size_t(f)].z) * 100.0f);
             std::printf("; %.2f m in all, the hero %.2f m behind it at the hit and %.2f m at its end\n", a.pedPath[size_t(alive.releasedFrame - 1)].z - a.pedPath[size_t(hit)].z,
@@ -650,9 +683,19 @@ int main(int argc, char** argv) {
             // OURS: the host's guest clip steps a frame before the hero's (hit + 3; MSM2's steps with it, hit + 4): the manager reads a guest's clip one advance
             // late, and the guest's place moves with the hero (the lead scene below).
             Check(phase(hit + 1) == phase(hit) && phase(hit + 2) == phase(hit) && (stepped == hit + 3 || stepped == hit + 4), "X, the ped survives: the clip holds there through the hit pause");
-            // The reaction plays from there to the clip's end: the hold's frames and the advances.
-            Check(alive.releasedFrame - hit == stepped - hit - 1 + toEnd, "X, the ped survives: its synced reaction is its clip from the impact's time to the end, after the hold: " +
-                                                                              std::to_string(alive.releasedFrame - hit) + " frames after the hit (" + std::to_string(alive.releasedFrame - abegan) + " into the move)");
+            // The reaction plays from there to the clip's end: the hold's frames, the steps at the hero's rate (the manager's CopyRates while his clip is
+            // short of the sync window's end, 0.335404 s: MSM2's guest steps 0.0279, 0.0281 s on the two frames after the pause and 0.0168 s from the third,
+            // dev/jumptoair-2 5039 .. 5041, BotStateSyncedHitReact vf12 taking the rate back to 1) and the advances at its own rate. OURS: three such steps,
+            // the first a frame early (above).
+            const float t3 = phase(stepped + 2) * duration;
+            g.graph().SetLayerTime(0, t3);
+            int toEnd3 = 0;
+            while (g.current()->phase < 1.0f && toEnd3 < 600) g.advance(kDt), ++toEnd3;
+            const float own = (phase(stepped + 3) - phase(stepped + 2)) * duration, copied = (phase(stepped + 1) - phase(stepped)) * duration;
+            std::printf("        the guest's clip steps %.4f s on the frame after its first and %.4f s from the fourth (the frame time %.4f s); %d advances from there to its end\n", copied, own, kDt, toEnd3);
+            Check(std::fabs(own - kDt) < 1e-5f && copied > 1.5f * kDt, "X, the ped survives: the guest's clip steps at the hero's rate after the pause and at its own from the fourth step");
+            Check(alive.releasedFrame - hit == stepped - hit + 2 + toEnd3, "X, the ped survives: its synced reaction is its clip from the impact's time to the end, after the hold: " +
+                                                                               std::to_string(alive.releasedFrame - hit) + " frames after the hit (" + std::to_string(alive.releasedFrame - abegan) + " into the move)");
         }
         // The hero's side of the kill is the same as of a hit the ped survives: his impact's damage request goes out (it is what kills), and the hit pause of the
         // impact's payload (0.06 s: 4 solves, so 3 frames on which his position repeats the frame before) holds him, although his guest never joins.
@@ -878,6 +921,20 @@ int main(int argc, char** argv) {
         for (const std::string& c : w.clips) std::printf(" %s", c.c_str());
         std::printf("\n");
         Check(!r.threw && w.hits == 4, "X x4: four hits, the ground combo to its ender");
+        {
+            // Each move's impact from its first frame (the clip's time starts again). MSM2 at 60 Hz: Combo_Ground_1 22 (short clip), Combo_Ground_2 16
+            // (dev/clipclock-1 4477 -> 4493, 4917 -> 4933; hitaudio-1 5140 -> 5156), Combo_Ground_3 15 and 16 (clipclock-1 4510 -> 4525, 4952 -> 4968).
+            std::printf("        the impacts from each move's first frame:");
+            int first = -1;
+            float prev = 1e9f;
+            size_t k = 0;
+            for (const auto& [f, t] : r.heroClip) {
+                if (t < prev) first = f;
+                prev = t;
+                if (k < r.impactFrames.size() && r.impactFrames[k] == f) std::printf(" %d", f - first), ++k;
+            }
+            std::printf(" frames\n");
+        }
         if (w.hitFrames.size() == 4) {
             // MSM2's ground combo carries the pair forward: each hit moves the enemy away from the hero and he follows (dev/hitaudio-1 frames 5108 .. 5198: the
             // guest 0.91, 1.13, 1.55, 2.53 m ahead of the hero's start along his facing, the hero 0.2, 0.95, 1.62 m). The ped does not move on the frame its

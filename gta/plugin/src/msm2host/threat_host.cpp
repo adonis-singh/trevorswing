@@ -376,7 +376,7 @@ void HostThreats::reset() {
     env_->warnings.clear();
     in_ = {};
     slow_ = {};
-    external_ = 1.0f;
+    external_ = own_ = 1.0f;
     out_ = {};
 }
 
@@ -470,6 +470,7 @@ void HostThreats::frame(double now, float dt, uint32_t frame, const Vec3& heroPo
     } else {
         out_.timeScale = 1.0f;
     }
+    own_ = out_.timeScale;
     if (external_ < out_.timeScale) out_.timeScale = external_;
     out_.immune.clear();
     for (const auto& [h, n] : e.immune) out_.immune.push_back(int(h));
