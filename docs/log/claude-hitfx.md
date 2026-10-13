@@ -386,3 +386,12 @@ hands over; **no part of the combat camera is ported**.
 
 **Not done**: every port of item 2, and so items 2 and 3 whole. The hand-over is docs/re/combat-camera.md 2b (what is read, what is not, the first four
 steps).
+
+## Lead review of round seven, merged (2026-10-13 06:50)
+
+One commit (the take's reading, attitude_replay on both takes, the hand-over; no port or host code): rebuilt on main
+fcc7d05f7, the three replays and the two host tests pass. Merged as is. The finding that matters: MSM2 frames its
+fights with the CombatCameraMover (ccm_solve fires from record frame 3410 of dev/hitfx-3 to the end, two calls a
+frame, vtable 0x5380020, on the second camera actor), so the host's follow camera in a fight is not MSM2's. Nothing
+of that mover is ported. The worker's context is spent: a fresh worker takes the branch with docs/re/combat-camera.md
+1b, 1c, 2b; the lead records a take in which the fight ends, with cm_select.
