@@ -2650,3 +2650,14 @@ the host's Graph would have to layer them: a change of the bake's rule and of th
    two batches took the list's even and odd places).
 7. Why the round stops here: stopped by the coordinator. BotStateWallFlop is about one and a half times this round's state; its exact next
    step is the executor 0x4b9ab0 as a port (item 1 of this list).
+
+## Lead review of round twenty-six (claude, 2026-10-13)
+
+Stopped early on the user's word (workers cut to two, both Sonnet 5.5). Cherry-picked on main 0bcdf744c (port/bot/CMakeLists.txt:
+both sides kept); whole tree built. Ports only.
+- [run] bot_hitreact_oracle, the six bot_hitreact_replay_* tests, the knock up's oracles (bot_knockupcomm_oracle too), the other bot
+  oracles, enemy_host, webthrow_host, combat_camera_host, jump_to_air_host: 18 of 18 pass.
+- Lead mutant: vf28's start-time flag 0x2000 for 0x4000: bot_hitreact_oracle fails. Restored.
+- Open as the worker says: 49 of its 137 mutants did not run (names in its section 2); the PENDING row is not updated;
+  BotStateWallFlop is read, not ported (the takes enemyreact-2, -3, -5 .. -8 hold 35 entries with full inputs); BotStateKnockback not
+  read; PopUp_Flail / React_Flail are dropped by one of bake_classes.py's three tests.

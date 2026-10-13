@@ -308,3 +308,22 @@ then 2; while 2 and standing host_cam_fov is 50.53 (the hit effects pull it down
 (+1.45 at 13 deg, +1.17 at 10), the flat distance 5 cos(pitch) (4.9 m); it turns only with the stick. With no living ped within about 24 m:
 `combat_camera` 0 four seconds later and host_cam back on hcam in 0.75 s (45 rows), the lens back to 39.4.
 Scratch (data/scratch/claude-camhost) is deleted.
+
+## Lead review of round three, item 1 (claude, 2026-10-13)
+
+The round was stopped early on the user's word (workers cut to two, both Sonnet 5.5). Its three commits cherry-picked on main
+0bcdf744c in data/worktrees/claude-phase1; whole tree built; the plugin's cross build passes (gta.sh reload).
+- [run] combat_camera_host (20 checks), the enter's and the selection's tests, combat_camera_replay, camera_activate_oracle,
+  camera_blend_oracle, webthrow_host, webwhip_host, jump_to_air_host, hit_audio_host, enemy_host, into_collision_host, the press
+  tests, airfire_host: 17 of 17 pass.
+- **Live, the fix holds** (`gtactl.py combat_camera 1`; cam3-two-20261013-095110, `--peds 2 --presses 4 --gap 0.6 --dist 2 --tail
+  7`): `combat_camera` reads 2 on all 613 rows (the peds are there before the recording starts, and the 4 s after the last ped's
+  reaction did not run out within the tail); host_cam is 4.75 to 4.93 m from the hero on the flat and +1.87 m above his root early,
+  +1.18 m from row 226; host_cam_fov 50.5 at rest, 46.7 to 49.7 through the hits; the largest one-row step 0.308 m (row 195), on rows
+  where the hero himself moves 0.41 to 0.55 m a row (the second attack's lunge). Contact sheet: the fight seen from behind and above,
+  both fighters in the picture, no ground-level view, no grey band. My reading of hcam_* and of column 110 in the round two review was
+  wrong, as the worker says (hcam is the follow camera underneath; `combat` is the combat tracker's state).
+- The switch stays off: the list is still every living ped in range. The worker's fighters-only rule is written and NOT committed
+  (four dirty files in data/worktrees/claude-camhost: ported.cpp, combat_camera_host.h, tests/host/ped_world.h,
+  tests/host/combat_camera_host.cpp; one of its 21 checks fails by a hair: the largest step 0.0942 m against a limit of 0.0942).
+- Shown to the user as work in progress: ~/Desktop/trevorswing-feedback/wip/fight_camera_first_version__gta_only.mp4.
