@@ -250,6 +250,7 @@ struct Script {
     uint32_t reactSeed = 0;  // the bot host's generator starts from this seed (0: its own): a take's draw
     float lookRx = 0.0f;     // the right stick (the camera turns) from lookFrom to lookTo frames after the press (frame 60)
     int lookFrom = 0, lookTo = 0;
+    float heroYaw = 0.0f;    // the hero's facing at the start (radians about up, from +z towards +x)
     float camYaw = 0.0f;     // the gameplay camera's heading at the start (radians about up, from +z towards +x): where the player looks
     AudioTrace* audio = nullptr;  // the sounds the host would post, per frame (audio_trace.h)
 };
@@ -321,7 +322,7 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
     if (sc.reactSeed) enemies.reseed(sc.reactSeed);
     Mat4 camera = kCamera;
     camera.r[0] = {std::cos(sc.camYaw), 0, -std::sin(sc.camYaw), 0}, camera.r[2] = {std::sin(sc.camYaw), 0, std::cos(sc.camYaw), 0};
-    Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, camera, 0.0f, 0.0f};
+    Seed seed{{0, kPedOrigin, 0}, {}, {std::sin(sc.heroYaw), 0, std::cos(sc.heroYaw)}, camera, 0.0f, 0.0f};
     seed.ground = true;
     traversal->enter(seed, world);
     takeEnemyClipSounds();
@@ -1267,6 +1268,7 @@ int main(int argc, char** argv) {
             FloorWorld w;
             (kind ? w.hasVehicle : w.hasPed) = true;
             Script sc{300, kind ? -1 : 9, 620};
+            sc.heroYaw = std::getenv("WEBTHROW_HERO") ? float(std::atof(std::getenv("WEBTHROW_HERO"))) : 0.0f;
             sc.camYaw = std::getenv("WEBTHROW_YAW") ? float(std::atof(std::getenv("WEBTHROW_YAW"))) : 0.0f;
             const Result r = Run(argv, w, sc);
             std::printf("  ARM %s (frame, hero yaw, bearing of the thing / the web end / the hand from the hero [deg], distance thing / web end, hand-to-thing minus hand-to-web-end angle)\n", kind ? "vehicle" : "ped");
