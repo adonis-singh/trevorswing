@@ -91,3 +91,15 @@ two things:
 
 * the swing to throw things like vehicles, people etc animation is a bit unbaked and his hands sometimes move weird depending on where he was looking and where the target was. And the target doesn't get thrown where I am looking too, which is a bit unsatisfying
 * closing gta doesn't close it fully? I tried closing it just now and its just stuck on exiting, force kill it and fix this
+
+## Triage of the two notes of 2026-10-14 (lead's reading; not the user's words)
+- P7 the web throw's aim and hands: worker claude-webthrow (docs/log/claude-webthrow.md). The accepted clip of the person throw was a run with the camera still and
+  the ped straight ahead; in play the camera turns and the target stands at any angle.
+- P8 the game stuck on exiting. The stuck game [run, read from /proc]: its main thread had ended (zombie) with 10 threads left, one a Wine thread in a wait, the
+  rest the graphics driver's; killed with `wineserver -k`, the launcher and the lock ended with it. Reproduced headless on main de783b5f6 [run]: boot, Alt+F4,
+  Enter at GTA's "quit" prompt: the same state for the 40 s watched. Cause [read, then shown by the fix]: at ExitProcess every other thread is ended and the
+  DLLs' detach runs on the one left; the plugin core's static destructors wait for the sound engine's and the workers' threads, which no longer exist. Fix
+  (aafd121c0): the core's DllMain ends the process at DLL_PROCESS_DETACH with the process exiting (reserved != nullptr), before the destructors; a hot reload
+  (FreeLibrary) still runs them. After the fix [run, the same steps]: no process of the game left 5 s after Enter, watched 30 s; the hot reload before it
+  worked (active=1 after it). The harness never showed this because it ends the game by killing gamescope and the Wine server.
+  The first play session's stale lock ("held by play" with no game) was probably the same hang ended by hand; not shown.
