@@ -337,3 +337,50 @@ What was read of BotStateFlung on the way (the disassembly of OnEnter 0x8341b0 a
   (not read), and the actor's component 0xad97f70 is told whether the bot rises or falls (the state's +0xfc, the sign of the velocity's y).
 - Where gravity and drag are applied was not found in these two; BotStateFlungLocal's Update 0x8360e0 and vf12 0x836a50 are the next to read. The bot's
   flight runs on its mover (a MoverStandard as the hero's, cache +0xf8): hosting BotStateFlung means hosting that mover for the bot.
+
+### Round twenty-two: the generic hit reacts 0x4b1060, 0x4b5c70, 0x4b55e0, ported (2026-10-13)
+What a bot plays when its synced reaction's start kept it out and it does not die. Ported whole in port/bot/generic_react.cpp (msm2::bot::GenericReactNearGround,
+GenericHitReact, GenericAirReact, HitReactParamsInit, KnockUpParamsInit); tests/bot/genericreact_oracle.cpp runs the exe's beside them (3,000,000 cases, a
+third each, 0 mismatches). Read from the disassembly.
+- The choice (vf15 0x4a9080 at 0x4a9277, read; not run against the exe as a whole): after the failed start with "generic react on fail" and the empty re-pick,
+  a bot whose Health is not dead (vf10) and has no +0x100 bit 1 skips the death animation and the generic death; then 0x4b1060(behavior, 1.0, 1) picks
+  0x4b5c70 (yes) or 0x4b55e0 (no). A dead bot gets there only when both the death animation and the generic death answered no.
+- 0x4b1060(behavior, limit, withVelocity), "the bot is within the limit of the ground". A limit below 0 (or NaN): 2 m for a WAMTarget (behavior +0x70) that
+  is down (bit 2 of +0x108 / +0x10c), else 0.5 m. When the WAMTarget has an object of its own (its +0x70) that object's vf11(limit) answers. Else the
+  mover's ground distance +0x6e0 (below 0 or NaN: no), plus, with withVelocity, this frame's fall: min(0, vertical velocity x the actor's +0x90 x the
+  frame time 0xc10e6e8); at most the limit: yes.
+- 0x4b5c70(behavior, slot, hit), the ground react: BotStateHitReactGame (class info 0x3f59c0; params 0x94 bytes, constructor 0x843850 on BotStateHitReact's
+  0x32ff1d0; the fields are named in msm2/bot_react.h, kHp*). The fill 0x33002b0: the packet's direction block (0x32cf5c0, not ported), +0x4c the slot's
+  +0x13c, the custom class 0x9af9d386 and HitPauseTime 0xa0fb18ac (a pause time above 0 or NaN zeroes the shake +0x68), flag 8 cleared for a slot hit type
+  (+0x140) of 1 or 4. Then: the two-way tag bit off; level = the slot's +0x2a4; class React_Knockback, React_Knockdown at level 5. For a move with a
+  synced damage application (0x4b0f80) or a slot +0x13c of 1 the direction is the unit vector from the damager to the bot on the ground plane, and, for
+  a move without def +0x1f2 at level <= 3 on a WAMTarget that is not down, the class is the move's own react class ([move +0x98] +0x24) when it is not 0
+  and the bot's graph has it. Flags +0x64: 8 for the own class or level <= 4; hit type 1: bit 0, the two-way tag bit on again, shake 1.0 at level <= 2;
+  else level 0: 0x100 and shake 1.0; levels 1, 2: shake 1.0; above 2: 0x100. A slot type (+0x2a0) 0x78 runs the parry fill 0x843f40 (with the packet's
+  CustomDamageHeroParry, a pause time and the data's +0x28: +0x84 bit 0, shake 0.1). The damager's handle, the state change, the behavior's phase 0,
+  0x4b1810, the held object let go (behavior +0x498 bit 5, +0x7c), 0x4b1350, and the wall reaction: Heavy at levels 4, 5, 7, Light at 3, 6 and above 7.
+- 0x4b55e0(behavior, slot, hit), the air react: BotStateKnockUp (class info 0x3f5ba0; params 0x8c bytes, constructor 0x847d70, the same state the
+  BotReactKnockUpNodeDef executor 0x4b89b0 starts; kKp*) with the class 0x346fbd90 = React_AirDefault (it answers no and does nothing when the bot's graph
+  lacks it; the hunter's has it: react_airdefault, 39 frames). PeakHeight 0.4 and TimeToPeak 0.2, both times one draw 0.85 + u 0.3; DescendHeight 0.4,
+  TimeToDescend 0.45, TravelDistance 0.5, Drag 0; flags +0x88 |= 0xc, 0x40 for a move with +0xd0 bit 2, 0x80 with the config's 0x3eeea0. The direction:
+  from the damager to the bot on the ground plane, normalized, the damager's forward when they stand on one spot (the packet's +0x208 without a damager);
+  for a bot more than 0.1 m off the ground (mover +0x6dc) its x, z renormalized and y 0; when it is still zero, from the damager again. Phase 3, the wall
+  reaction Light with its second member 0, six flag bits (+0x370; the indices at 0x991f460).
+- Take: dev/enemyreact-3 frame 5260 is the one 0x4b5c70 call in the takes (fight.spec's rq_4b5c70 with re_hitreactgame's params on the same frame):
+  React_Knockback, level 3, slot +0x13c 1, HitPauseTime 0.06, flags 0xd, shake 0, the two-way tag bit set, a unit direction with y 0. The port gives
+  those 0x94 bytes for a slot hit type of 1 (tests/bot/genericreact_replay.cpp). The class crc 0x05032174 is crc32_name("BotStateHitReactGame").
+  +5 .. +0x10 of the params as OnEnter gets them are the state change's own (a place), not the executor's. No take has a 0x4b55e0 call.
+- BotStateHitReactGame itself is NOT ported. Read of it (pseudocode data/re/ida/decomp/843fe0.c only, not the disassembly): vf28 0x843fe0 first asks the
+  bot's share of the damager's hit pause (0xaf6010), a bot that is then paused gets its blend (+0xa4) 0, the base's animation start is 0x33003a0 (not
+  0x32f1e70, the death state's), and unless flags +0x64 has 0x4000 the clip is put at its SyncedAnimImpactEvent (0x5c8c0ec0) when that is after 0. Its
+  functions: OnEnter 0x843cf0 (122 instructions), vf28 0x843fe0 (87), vf21 0x843ef0 (18), Update 0x3300690 (376), the base's start 0x33003a0, the fill
+  0x3300360. BotStateKnockUp (OnEnter 0x8497e0, Update 0x849a60) is not ported either.
+- The lifted bot's voice (the brief's question; install and one host run, no take read). ENM_NV_PAIN_LAUNCH_MASTER is a SoundEvent of the launcher's
+  SYNCED guest clips, not of a generic react: aggro_react_comboc3_kickup_thug_a / _b / _shield at 0.678 / 0.709 / 0.697 s (clips of 1.6 / 1.37 / 1.63 s;
+  the host's class react_knockup_attack). The host starts that clip. In tests/host/hit_audio_host's launcher case the bot's graph is requested at the HERO
+  clip's time (0.400 s, then 0.4167 after one advance) and the manager's first time set for the guest moves it to 0.7000 s on the next frame; from there
+  the clip's events come as they are passed (the graph reported one at 0.700 s on the next advance). The SoundEvent at 0.672 .. 0.709 s lies in the jump and is never crossed. So the
+  reaction is started and the event is lost between the host's start time (OURS: `b.graph.request(guestClass, 0, hero.time)` in frame()'s join) and the
+  manager's set. MSM2's "3 to 6 frames after the impact" fits a guest clip that stands at its own impact time through the hit pause and passes the event
+  on its first advances; where MSM2's BotStateSyncedHitReact starts the clip (its OnEnter) is not read.
+

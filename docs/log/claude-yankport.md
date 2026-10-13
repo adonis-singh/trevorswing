@@ -1872,3 +1872,110 @@ Cherry-picked on main d31a3614b in data/worktrees/claude-phase1 with claude-rang
 - The air ender's launch (the one place the port can change what is seen) was not looked at: the launcher into an air combo is not
   hosted that way yet (claude-combatfix round two).
 - Next: items 3 and 4 with a fresh worker. BotStateFlung waits: hosting it means a mover for the bot.
+
+## Round twenty-two (2026-10-13): the generic hit reacts 0x4b1060 / 0x4b5c70 / 0x4b55e0 ported and hosted (item 1, its executors). BotStateHitReactGame, items 2 and 3 NOT started
+
+Commits on claude-yankport (on main c649be879): 8145a010e (the port and its oracle), 463aa973c (the replay), 148a2850c (the host), and the commit with
+this log. New files: port/bot/generic_react.cpp, tests/bot/genericreact_oracle.cpp, tests/bot/genericreact_replay.cpp. Changed: port/include/msm2/bot_react.h,
+port/bot/CMakeLists.txt, tests/bot/CMakeLists.txt, gta/plugin/src/msm2host/enemy.{h,cpp} (StartEnv::Unsynced, frame()'s join, genericReact, status()),
+docs/re/enemy-react.md. No file of another worker touched (not webshooter.*, wam.*, ported.cpp, air.cpp, the camera, hero_audio.cpp; in enemy.cpp not the
+audio posts). Nothing ran in a game.
+
+### 1. The port (docs/re/enemy-react.md "Round twenty-two" has what each function does)
+- [run] 0x4b1060 (95 instructions) as GenericReactNearGround, 0x4b5c70 (290, with the fill 0x33002b0 and the parry fill 0x843f40) as GenericHitReact,
+  0x4b55e0 (396) as GenericAirReact, the params constructors 0x843850 (on 0x32ff1d0) and 0x847d70. tests/bot/genericreact_oracle.cpp: 3,000,000 cases
+  (1,000,000 of each function) and 2,000 of the constructors, 9,002,000 checks, 0 mismatches (2 s); 0 on the first run. 28 stubs; 0x33002b0, 0x843f40,
+  0x401700, 0x2ffe480 and the math 0x38a3d0, 0x4c1790 are the exe's own. As in round twenty-one a NaN the function computed is compared as "a NaN".
+- Not checked against the exe: the three class crcs in the constructors (stubs of the class infos; the take confirms BotStateHitReactGame's, below); the
+  deferred state change; vf15's choice between the two functions (GenericReact: read at 0x4a9277).
+- Hex-Rays had it wrong or unreadable in three places the disassembly settled: 0x4b55e0's class is 0x346fbd90 (I first mis-converted the pseudocode's
+  decimal; it is React_AirDefault); the air react's direction logic is `__asm` blocks; 0x4b1060 has no pseudocode.
+- [run] Mutants of the port, 3,000,000 cases each (mismatching checks). Near the ground: a NaN limit kept: 10,654; 2 m and 0.5 m swapped: 88,529; an
+  unordered ground distance goes on: 20,614; a rising velocity counted: 33,033; the fall without the flag: 12,523; without the actor's rate: 9,673.
+  Ground react: Knockdown from level 5 up: 377,540; the own class with def +0x1f2: 43,567; at level 4: 14,447; on a target that is down: 45,826; no
+  direction for a slot +0x13c of 1: 250,707; hit type 1's shake below level 2 only: 12,695; level 0 without flag 0x100: 34,075; the fill clears flag 8
+  for type 1 only: 38,398; the fill keeps the shake for a NaN pause: 7,502; the parry without its flag: 25,913; without the pause time: 112,709; Heavy at
+  level 6: 81,972; no Light at level 3: 81,851; the two-way bit kept: 416,332; the direction with its height: 531,972; the level from the packet:
+  1,000,000. Air react: flag 0x40 from bit 3: 179,524; the height not drawn: 899,518; an unordered ground distance on the ground: 4,218; off the ground
+  keeps the height: 91,827; the zero test without y: 176; the forward without its scale: 86,410; a negative scale divides: 34,141; the config flag
+  dropped: 190,688; five flag bits: 449,734; goes on without the class: 300,665; the descent left at the default: 899,519; phase 0: 899,519; the plain
+  Light wall type: 899,519; the packet direction from +0x1e8: 134,407. Shared: +0x7c cleared without the object: 380,836; bit 5 kept: 951,962; an
+  unordered z leaves x unscaled: 33,765. Constructors: 0x843850's shake 0: 1,000; 0x847d70's +0x89 overwritten: 486.
+  Two mutants are NOT caught and are equivalent: "near the ground" returning `sum <= limit` for `!(sum > limit)` (the sum is never a NaN: a NaN distance
+  returned before, a NaN fall is 0 by the min); flag 8 "by the level alone" (the own class needs level <= 3).
+- [run] Replay: tests/bot/genericreact_replay.cpp on dev/enemyreact-3, the one 0x4b5c70 call of the takes (frame 5260): the port gives the 0x94 bytes
+  BotStateHitReactGame's OnEnter got, for a slot hit type of 1 (3 checks). The slot is not in the take, so level, +0x13c, HitPauseTime, the tags and the
+  handle are taken back from the recorded params and the direction is checked as a unit ground vector only: this pins the constructor, the class crc,
+  the flags and the shake of that call, not the function (the oracle does). Port mutants on it: the constructor's +0x5c 0: FAIL; hit type 1 without bit
+  0: FAIL; the fill's shake kept: FAIL; flag 8 not cleared for hit type 1: passes (level 3 sets it again; the oracle catches it).
+
+### 2. Hosted
+- StartEnv::Unsynced no longer returns "no" for a living ped: 0x69dae0 is asked for every bot, as MSM2 does, and World::pedDoomed is only its "dead"
+  input. frame()'s join after a failed start with the generic flag: a doomed ped as before (death animation, generic death); a living one runs the
+  ported GenericReact (genericReact).
+- What a player would see. A ground move (no IsAirTargeter) that lands on a ped the host has in the air more than 1 m up: before, the ped snapped into
+  the move's synced ground reaction in mid air; now it is popped up 0.34 .. 0.46 m playing React_AirDefault, drifts 0.5 m away from Trevor and comes down
+  (then GTA's ragdoll, as after any knock up). The same hit within 1 m of the ground (this frame's fall counted): React_Knockback, facing by the hit's
+  direction, then GTA's AI has the ped back. Everything else is unchanged: on the host a living ped is "off the ground" only in a knock up or an air
+  reaction, and never "down".
+- NOT covered by a host test: no existing rig lands a ground move on a lifted ped (in webthrow_host the launcher's own move lasts 112 frames and the ped
+  is GTA's ragdoll from frame 168; a second press starts at 175: probed with X held twice 70 .. 150 frames apart, enemy_generic stayed 0/0, probe
+  deleted). Host mutants: every bot counted as dead in Unsynced: webthrow_host FAILS; no generic react for a living bot: NOT seen by webthrow_host,
+  enemy_host, hit_audio_host, air_melee_ped_host, melee_manager_host. The start of genericReact is so far checked by the compiler and the oracle only.
+
+### MSM2's and ours
+| | MSM2's (ported, oracle-checked) | the host's answer in MSM2's place |
+|---|---|---|
+| who is asked, the choice | 0x69dae0 for every bot; 0x4b1060(1.0, with velocity) | **[ours]** "dead" is World::pedDoomed (the one-hit rule) |
+| the two params | 0x4b5c70, 0x4b55e0, 0x843850, 0x847d70 | - |
+| the slot | which words are read | **[ours]** level (+0x2a4) = the packet's KnockbackLevel; type (+0x2a0), +0x13c, hit type (+0x140) 0; no parry data |
+| the packet's direction block 0x32cf5c0 | when | **[ours]** not ported: left as constructed (tags kAny) |
+| the move's react class | the rule | **[ours]** a move image without a class block (+0x98) has none |
+| near the ground | the rule | **[ours]** both mover distances are heightOff's one ray, the velocity the bot's last frame's, the actor's rate 1, no WAMTarget object |
+| the draw (0.85 .. 1.15) | the formula | **[ours]** the host's generator for Xorshift128 |
+| the config's 0x3eeea0 | the flag bit | **[ours]** no |
+| the wall reaction, the phase, 0x4b1810, 0x4b1350, the held object | when, which type | not hosted (no-ops) |
+| BotStateHitReactGame | - | **[ours]** not ported: the host's clip reaction with the params' class (custom class first), the ported kHitDirection tag, no blend under the hit pause and the clip put at its SyncedAnimImpactEvent (both read in vf28's pseudocode), the clip's root motion, then GTA's AI |
+| BotStateKnockUp | - | **[ours]** not ported: the host's knock up flight (round twelve's stand-in) with the params' heights, times, travel, direction |
+
+### The lifted bot's ENM_NV_PAIN_LAUNCH_MASTER (the brief's question) [install, one host run; no take read]
+It is not a generic react's. The SoundEvent is in the launcher's synced guest clips (aggro_react_comboc3_kickup_thug_a / _b / _shield at 0.678 / 0.709 /
+0.697 s), which the host does start (react_knockup_attack). In hit_audio_host's launcher case, traced with a temporary print (removed): the join requests
+the bot's clip at the hero clip's time (0.4167 s after the first advance) and the manager's first time set puts it at 0.7000 s a frame later; the events
+between are never crossed, the first SoundEvent of the drawn clip (0.672 s) among them. The start time `hero.time` in frame()'s join is ours; MSM2's
+BotStateSyncedHitReact OnEnter is not read. Not fixed: the audio posts and the manager's side are other workers' files, and the right start time needs
+that OnEnter. A check the lead can make on a take: in dev/hitaudio-1 at 5340 the guest's clip time on the impact frame against 0.667 .. 0.709 s.
+
+### Tests
+- Through tools/capped.sh, exact names, 30 of 30: bot_genericreact_oracle, bot_genericreact_replay_enemyreact-3, bot_flyback_oracle, webthrow_host,
+  enemy_host, hit_audio_host, air_melee_ped_host, melee_manager_host, melee_range_host, webstrike_host, webwhip_host, webshooter_host,
+  takedown_press_host, finisher_press_host, hit_pause_host, melee_weblines_host, melee_land_host, kick_host, hit_effects_host, airfire_host, ground_host,
+  run_host, dodge_host, swingkick_host, bot_death_oracle, bot_start_oracle, bot_deathanim_oracle, bot_deathstate_oracle, bot_start_replay_kill-1,
+  bot_start_replay_kill-2; airmelee_host too after the last build. Host tree and mingw TrevorSwing / TrevorSwingCore build.
+
+### For the lead in GTA (never run)
+- `gta/harness/combat_check.py --peds 2 --presses 2 --gap 0.8 --dist 2 --button X --tail 3` and `--peds 1 --presses 1 --button X --survive --tail 3`:
+  as y20-two / y20-live (dead at about 0.89 s and 1.85 s with enemy_deathanims=2; the survivor plays its synced reaction). The status line now has
+  `enemy_generic=0/0` and it should stay 0/0 in both: a living ped on the ground must still get the synced reaction. A survivor that pops up or plays
+  React_Knockback here would be the new Unsynced rule misfiring.
+- `--peds 1 --presses 2 --gap 0.3 --button X --survive --launch 0.5 --launch-wait 0.4 --tail 4` (the launcher, then X from the ground while the ped is
+  up; vary --launch-wait 0.2 .. 0.8): the one place the generic react can show. If a ground punch reaches the lifted ped, `enemy_generic=0/1`, the ped
+  gets a small pop upward in React_AirDefault and drifts half a metre away instead of snapping into a standing reaction in mid air. If the count stays
+  0/0 the hero's launcher move outlasted the lift (as in the offline rig) and nothing changed.
+
+### Hand-over: NOT DONE
+1. Item 1's second half, BotStateHitReactGame as a port (OnEnter 0x843cf0, vf28 0x843fe0, vf21 0x843ef0, Update 0x3300690 with the base's start
+   0x33003a0 and fill 0x3300360), and BotStateKnockUp (0x8497e0, 0x849a60): not started; only vf28's pseudocode was read. Start from
+   port/bot/death_state.cpp: the family is built the same way (share of the pause first, blend 0 when paused, the clip to its impact event), but none of
+   its functions is shared. The params' layout is in bot_react.h (kHp*, kKp*); fight.spec's re_hitreactgame / ru_hitreactgame are in dev/enemyreact-2,
+   -3, -5 .. -8 (12 OnEnter records with params, state and mover).
+2. A host scene that lands a ground move on a lifted living ped (so genericReact's start is run by a test): not written. It needs either a rig with two
+   attackers or a direct HostEnemies rig with a fake WamObjects and a move image with a synced application (tests/host/enemy_host.cpp's Run is the
+   place); which synced node the react graph picks for a bare packet on an airborne bot has to be looked at first.
+3. Item 2, BotStateKnockback 0x4b93b0: not started. It builds the same BotStateHitReactGame params (0x843850), so HitReactParamsInit and the kHp*
+   names are ready for it; round twenty's hand-over (its item 5) stands.
+4. Item 3 (0x4afdd0, 0x4af390): not started.
+5. The lifted bot's SoundEvent (above): found, not fixed.
+6. Why the round stops here: the three executors, their oracle, replay and host took the worker's context; a half port of the state would not have had
+   an oracle.
+
