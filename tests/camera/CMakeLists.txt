@@ -68,7 +68,7 @@ add_test(NAME anim_mover_update_oracle COMMAND anim_mover_update_oracle)
 difftest(combat_camera_oracle combat_camera_oracle.cpp)
 target_link_libraries(combat_camera_oracle PRIVATE swingoracle)
 
-# Oracle: Camera2::CombatCameraContextBlender's channel blends (port/camera/combat_context_blender.cpp, docs/re/combat-camera.md) from Spider-Man2.exe vs
+# Oracle: Camera2::CombatCameraContextBlender's update and its steps (port/camera/combat_context_blender.cpp, docs/re/combat-camera.md) from Spider-Man2.exe vs
 # the port (needs the game files).
 difftest(combat_context_blender_oracle combat_context_blender_oracle.cpp)
 target_link_libraries(combat_context_blender_oracle PRIVATE swingoracle)

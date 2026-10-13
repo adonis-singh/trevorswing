@@ -308,8 +308,8 @@ target_include_directories(combat_camera_replay PRIVATE ${MSM2HOST} ${CMAKE_SOUR
 target_link_libraries(combat_camera_replay PRIVATE msm2port tsrec)
 add_test(NAME combat_camera_replay COMMAND combat_camera_replay ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2 dev/hitfx-3 dev/hitfx-4 dev/hitfx-5 dev/hitfx-6 dev/hitfx-7 dev/camera-1 dev/camera-2 dev/camera-3 dev/camera-4 dev/camera-5 dev/camera-6)
 
-# Replay of Camera2::CombatCameraContextBlender's update from its blend on (port/camera/combat_context_blender.cpp) on dev/camera-2, 4 and 6, the takes with the blender's whole image
-# before and after every update, and of the ceiling mix with the install's ceiling context (docs/re/combat-camera.md). Needs the install and the take.
+# Replay of Camera2::CombatCameraContextBlender's update whole (port/camera/combat_context_blender.cpp) on dev/camera-2, 4 and 6, the takes with the blender's whole image
+# before and after every update, with the install's config; the put and the lookup on their own (docs/re/combat-camera.md). Needs the install and the takes.
 add_executable(combat_context_blender_replay combat_context_blender_replay.cpp)
 target_include_directories(combat_context_blender_replay PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/tests/common)
 target_link_libraries(combat_context_blender_replay PRIVATE msm2port tsrec)

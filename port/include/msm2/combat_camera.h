@@ -1,6 +1,7 @@
 // Camera2::CombatCameraMover (vtable 0x5380020, ClassInfo 0xae73370, 0x1130 bytes: a FollowCameraMover with its own words from +0x3d8), the mover that
 // frames MSM2's fights on the camera manager's second camera actor (docs/re/combat-camera.md). The functions work on the mover's image by offset, as the
-// hit effects port does on its component; what a function reads outside the mover comes in a struct. Ported so far: the boom distance's step.
+// hit effects port does on its component; what a function reads outside the mover comes in a struct. Ported so far: the distance step, the zoom entry pick,
+// vf20, the framing push, the solve vf23, vf13's last step (the collision source).
 #pragma once
 #include <cstddef>
 #include <cstdint>
