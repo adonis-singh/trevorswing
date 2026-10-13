@@ -461,6 +461,9 @@ def bar_place(P: Pair):
 
 
 ENEMY_AUDIO = re.compile(r"CHR_ENM_|_Beast_|Hunter|Kraven|krvn|FHU|ENM_NV|_ENM_", re.I)  # [ours] an MSM2 enemy's own foley / voice: the GTA ped has none of it
+# [ours] the sounds of MSM2's street, not of the move: props and bodies landing on the street's materials (PHYS_Material_*, *OBJ_*); GTA's world plays its own on its own props.
+# Kill_v20's take has 39 of 71 such posts near the pair (a crowd and crates around it), the host 0.
+SCENE_AUDIO = re.compile(r"^PHYS_Material_|OBJ_", re.I)
 IMPACT = re.compile(r"impact", re.I)
 
 
@@ -492,7 +495,7 @@ def bar_contact(P: Pair):
     if P.addr is None:
         return UNKNOWN, "no target found in the take"
     names = _wwise()
-    tp = [(t, ev) for t, ev in _take_posts(P) if IMPACT.search(names.get(ev, "")) and not ENEMY_AUDIO.search(names.get(ev, ""))]
+    tp = [(t, ev) for t, ev in _take_posts(P) if IMPACT.search(names.get(ev, "")) and not ENEMY_AUDIO.search(names.get(ev, "")) and not SCENE_AUDIO.search(names.get(ev, ""))]
     hp = _host_posts(P)
     if not tp:
         return UNKNOWN, "the take has no impact sound near the pair (recorded without hit_audio.spec?)"
@@ -627,7 +630,7 @@ def bar_audio(P: Pair):
     if not P.take["posts"] or not any(P.tm["start"] <= p[0] < P.tm["end"] for p in P.take["posts"]):
         return UNKNOWN, "the take has no Wwise posts (recorded without hit_audio.spec)"
     names = _wwise()
-    near = [(t, ev) for t, ev in _take_posts(P) if not ENEMY_AUDIO.search(names.get(ev, ""))]
+    near = [(t, ev) for t, ev in _take_posts(P) if not ENEMY_AUDIO.search(names.get(ev, "")) and not SCENE_AUDIO.search(names.get(ev, ""))]
     hostp = _host_posts(P)
     if not near:
         return UNKNOWN, "no take post near the pair"
@@ -641,7 +644,7 @@ def bar_audio(P: Pair):
             hit += 1
     share = hit / len(near)
     ms = ", ".join(f"{t}s {names.get(ev, hex(ev))}" for t, ev in miss[:8])
-    return (PASS if share >= TOL["audio_match"] else FAIL), (f"{hit} of {len(near)} take posts near the pair (an MSM2 enemy's own foley and voice left out) have a host post of the same "
+    return (PASS if share >= TOL["audio_match"] else FAIL), (f"{hit} of {len(near)} take posts near the pair (an MSM2 enemy's own foley and voice and the street's props left out) have a host post of the same "
                                                             f"event within {TOL['audio_dt']} s ({share:.0%}, limit {TOL['audio_match']:.0%}); host posted {len(hostp)}; missing: {ms}")
 
 
