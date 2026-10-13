@@ -2726,3 +2726,91 @@ The log of round twenty-six names the mutants by a phrase only (the sources of i
 Result: 48 of the 50 caught (49 names; "over only after the clock" ran twice, both caught). Two were NOT caught (0 mismatches):
 - **tick: a NaN early time compared** (`!Same(early, -1.0f)` -> `early != -1.0f`): equivalent. Same() counts an unordered pair as equal, so the original skips a NaN early time; the mutant compares it, `t >= NaN` is false, and the assignment `st[kHrOver] = false` is made only under `!st[kHrOver]`, that is over a 0. Nothing changes.
 - **over: the elapsed time in f64** (`float(now - start) >= end` -> `(now - start) >= double(end)`): OPEN, a gap of the oracle. The two differ only when the double difference lies just below `end` by less than half a float step (it rounds up to `end` as a float, but is below it as a double). The oracle's `now` is a whole number from 1 to 999 and `start` is `now - end` (50%) or `now - r`, so `now - start` is `end` exactly or far from it; no case sits in that window. Inputs needed: `now - start` = `end` minus about a quarter of the float step at `end` (for example start = now - double(end) + 1e-9 for an end of 0.25 .. 2). The oracle was not changed (this part forbids it); which of the two the exe does was not looked at again here (the port's float() is the previous worker's reading, and this gap means the oracle cannot confirm it for that window).
+
+### 2. BotReactMeleeWallFlopNodeDef's executor 0x4b9ab0 ported (item 2 of round twenty-six) [run; port/bot/wall_flop_node.cpp, tests/bot/wallflopnode_oracle.cpp; declared by appending to msm2/bot_react.h]
+
+What the function does, from the disassembly (data/scratch disasm of `re/disasm.py -a 0x4b9ab0`, 185 lines), in order:
+1. `[behavior +0x388] - 1` with the mask 0xfffffffd: only a wall record of 1 or 3 goes on; else the result is false and nothing else is touched.
+2. The bot's hit react component: `[[behavior +8] +0xe8]` (null: none) +0x1c through 0x29bd7b0, its vf9 class tested against 0xadf08f0 (0x29ba530); no component gives null. Then 0x69ade0 of it (`[comp +0x310]`, the config) is called even with null (a fault in the exe; the oracle stubs it). The flag `node +0xa0` is read into a local.
+3. The params (0x90 bytes) on the stack: constructor 0x891ec0 (InitBase 0x3674cd0; class hash crc of BotStateWallFlop from 0x3f6500; the defaults listed in WallFlopParamsInit), then: +0x24 = node +0x8c; +0x28 = node +0x9c; +0x38 = behavior +0x38c; +0x3c .. +0x47 = behavior +0x394 (qword + dword); +0x48 .. +0x53 = behavior +0x3a0 (qword + dword); +0x54 .. +0x63 = 0; +0x34 = behavior +0x3ac; +0x88 = 1; +0x2c = 0x34d2ae0(behavior +0x390) (a u64 handle).
+4. With the flag: +0x6c = max(config +0x5c, 0) (vmaxss: a NaN or a -0 gives +0), +0x80 = config +0x60 (bits copied); without it +0x6c = 0 (+0x80 stays 0 from the constructor).
+5. A class of 0 in +0x24: the move 0xfbe2c0(slot +0x29c); when there is one, +0x24 = `[[move +0x98] +0x24]`.
+6. The state change: 0x30838d0 answers yes (or the global 0xc1e3da0 is 0, or the cache's +0x78 is null) -> 0x327c590(behavior, 0x3f6500's class info, params) at once; else the deferred list (0xc1e3d78..d9c, the copy by params +4 = the size 0x90). Then the behavior's vf31(0, 0x13), 0x3676910(behavior +0x34, 0x13), 0x4b1810(behavior, slot, hit), 0x4b25a0(behavior, 1), 0x4b1350(behavior, 0).
+7. With the flag: a WallHitReactionTypeHeavy object on the stack (vtable 0x531eb30, +8 .. +0x27 zero, +0x40 = 1, constructor vf10 0x18b1790), 0x4aecf0(behavior, slot, THE OBJECT, 0, 0, 0, 0.0f), behavior +0x3bc = 0 (u32), the object's vf12 0x18b1890. Result true.
+
+Port: WallFlopNode with WallFlopNodeEnv (one virtual per callee: ParamsInit, HitReactConfig, Handle, Move, SetState, Phase, Started, Held, Settled, WallReaction) and WallFlopParamsInit (0x891ec0), in port/bot/wall_flop_node.cpp; constants and the Env appended to bot_react.h in a new `namespace msm2::bot` block at its end; one entry in port/bot/CMakeLists.txt (on the second target_sources line, the one that carries hit_react.cpp) and one in tests/bot/CMakeLists.txt.
+
+Oracle (bot_wallflopnode_oracle, `ctest -R '^bot_wallflopnode_oracle$'`, 0.6 s): 1,000,000 cases, 3,000,000 checks (result, behavior bytes, call log with the params as the state change gets them), **0 mismatches**. Coverage printed by the run: 653,476 cases took the gate (the record 1 or 3), 326,250 of those had node +0xa0 set, 228,767 had a class of 0 in the node (171,465 of those with a move present). Cases exactly at every comparison of the function: the wall record takes 0 .. 5, 7, 0x10001, 0x10003, 0x80000001, 0xffffffff, 0xfffffffe besides 1 and 3 (the gate's mask); config +0x5c / +0x60 take +0 and -0, +-1e-30, the smallest denormals of either sign, NaNs of both signs and a signalling NaN, +-inf, +-1, 20 and 30 (vmaxss(x, 0)), 30 percent random; node +0x8c and the move's class are 0 in 35 / 25 percent (the class test); node +0xa0 is 0, 1 or a random byte. Stubs as the knock up's oracle (0x30838d0 answers yes: the DEFERRED state change is not exercised; a bot without the hit react component is not exercised: the exe faults in 0x69ade0, so the stub answers the case's config for both sides and the call log records whether the component was there). The Heavy object the exe builds is checked inside the 0x4aecf0 stub (vtable, the four zero qwords, +0x40 = 1), and the stub logs the arguments after the object (they are 0, 0, 0, 0.0f).
+
+Mutants of the port, 1,000,000 cases each (mismatching checks of 3,000,000; every mutant is the port's file with one change, the file restored after the run; `resultsB` of the detached unit claude-yankport-mutB27):
+
+| mutant | mismatching checks |
+|---|---|
+| gate: mask 0xfffffffc (accepts 1 .. 4) | 132,289 |
+| gate: mask 0xffffffff (accepts only 1) | 816,832 |
+| gate: without the decrement | 1,766,016 |
+| gate: wrong record offset 0x38c | 1,633,202 |
+| gate: result true when refused | 346,524 |
+| node +0xa0 tested by bit 0 | 65,032 |
+| class from node +0x9c | 653,476 |
+| +0x28 from node +0x8c | 653,476 |
+| +0x38 from behavior +0x388 | 653,476 |
+| wall point from behavior +0x398 | 653,476 |
+| normal from behavior +0x3a4 | 653,476 |
+| normal 8 bytes | 653,476 |
+| velocity and gravity 12 bytes cleared | 653,476 |
+| velocity and gravity 20 bytes cleared | 653,476 |
+| +0x34 from behavior +0x3a8 | 653,476 |
+| +0x88 = 0 | 653,476 |
+| wall handle of behavior +0x394 | 653,476 |
+| +0x6c: no max with 0 | 177,276 |
+| +0x6c: max with >= | 14,181 |
+| +0x6c: max with the operands swapped | 71,224 |
+| +0x6c from config +0x60 | 210,158 |
+| +0x80 from config +0x5c | 316,193 |
+| +0x80 also written without node +0xa0 | 312,972 |
+| +0x6c left at the constructor's value without node +0xa0 | 327,226 |
+| class: move looked up even with a class | 424,709 |
+| class: move class at [+0x98] +0x28 | 171,465 |
+| class: move handle of slot +0x298 | 228,767 |
+| phase 0x12 | 653,476 |
+| held 0 | 653,476 |
+| held and settled swapped | 653,476 |
+| Started before Phase | 653,476 |
+| wall reaction without node +0xa0 | 654,452 |
+| behavior +0x3bc not cleared | 326,250 |
+| behavior +0x3bc cleared without node +0xa0 | 327,226 |
+| behavior +0x3bc cleared as a byte | 326,250 |
+| result false | 653,476 |
+| ctor: +0x64 4.0 | 653,476 |
+| ctor: +0x68 4.0 | 653,476 |
+| ctor: +0x6c 9.0 | 0 |
+| ctor: +0x70 non-zero | 653,476 |
+| ctor: +0x74 = 1 | 653,476 |
+| ctor: +0x78 = 2 | 653,476 |
+| ctor: +0x7c = 1 | 653,476 |
+| ctor: +0x80 = 1 | 327,226 |
+| ctor: +0x84 = 0 | 653,476 |
+| ctor: +4 = 0x8c | 653,476 |
+| ctor: crc of another name | 653,476 |
+| ctor: +0x8c left (| 3) | 653,476 |
+| ctor: +0x21 = 1 | 653,476 |
+| ctor: +0x19 = 1 | 653,476 |
+| ctor: +0x11 = 1 | 653,476 |
+| ctor: +0x5 = 1 | 653,476 |
+| ctor: +0xd = 1 | 653,476 |
+| ctor: +0x24 hash (overwritten by the executor) | 0 |
+| ctor: +0x60 value (zeroed by the executor) | 0 |
+| ctor: +0x3c .. +0x50 value (overwritten by the executor) | 0 |
+| ctor: +0x2c = 1 (overwritten by the executor) | 0 |
+| ctor: +0x34 = 1 (overwritten by the executor) | 0 |
+| ctor: +0x38 = 1 (overwritten by the executor) | 0 |
+| ctor: +0x88 = 0 (overwritten by the executor) | 0 |
+
+60 mutants: 52 caught, 8 not caught (0 mismatches), all 8 equivalent: "ctor: +0x6c 9.0", "ctor: +0x24 hash", "ctor: +0x60 value", "ctor: +0x3c .. +0x50 value", "ctor: +0x2c = 1", "ctor: +0x34 = 1", "ctor: +0x38 = 1" and "ctor: +0x88 = 0". They change the constructor's value of a field the executor overwrites in every path (+0x24 and +0x28 by the node; +0x2c by the handle; +0x34 and +0x38 from the behavior; +0x3c .. +0x53 from the behavior; +0x54 .. +0x63 zeroed, which covers +0x60; +0x6c by either branch of step 4; +0x88 = 1), so the state never sees the constructor's value and no test of the executor can. Those constructor values are as read in 0x891ec0's disassembly and are NOT checked by the oracle. The constructor values the executor does not overwrite (+0x4, the base's +0x5 .. +0x22, +0x64, +0x68, +0x70, +0x74, +0x78, +0x7c, +0x80 without the flag, +0x84, +0x8c bits 0 .. 1, the class crc) are checked: a mutant of each is caught.
+
+Disagreements between docs/re/enemy-react.md "BotReactMeleeWallFlopNodeDef's executor 0x4b9ab0" and the disassembly: none in a value or an offset. Left out or imprecise in the doc: (a) the config is the bot's hit react component's `[+0x310]` found through cache +0xe8 / +0x1c / the class test (the doc says "the HitReactGame's config (0x69ade0)"), and the exe asks for it before anything else, unchecked; (b) 0x4aecf0 gets the Heavy object as its THIRD argument and 0 as its fourth, where the knock up's executor (0x4b89b0) passes the node's +0x148 third and the object fourth: the two executors fill 0x4aecf0's arguments differently, and the oracle's stub reads the object where it is; (c) the order is vf31(0, 0x13) before 0x3676910(behavior +0x34, 0x13); (d) the deferred state change (same as the knock up's) is not in the doc; (e) the doc's three takes with a velocity (7, 16, 22 m/s) cannot come from this executor, which writes 0 to +0x54 .. +0x63: they come from a wall hit (0x4aecf0's reaction types) or another path.
+
+### Tests on the final tree [run; tools/capped.sh, exact names, ulimit -c 0]
+Whole tree built (ninja, 1292 steps, exit 0). `ctest -R '^(bot_wallflopnode_oracle|bot_hitreact_oracle|bot_knockupnode_oracle|bot_knockupcomm_oracle|bot_hitreact_replay_enemyreact-2|bot_hitreact_replay_enemyreact-3)$'`: 6 of 6 pass. `ctest -R '^bot_'`: all pass but `bot_react_replay` (1 mismatch, "frame 5899 rg_imp: replay: 0x36a0db0 is not recorded"); it fails the same way in main's head build data/build-head/3578fe922.../build, so it is not from this change (not looked into).
+Not done: nothing hosted; no game run; the deferred state change and a bot without the hit react component are not covered by the oracle (see above); the oracle gap of section 1 ("over: the elapsed time in f64") is not closed (part A forbade editing hit_react's oracle).

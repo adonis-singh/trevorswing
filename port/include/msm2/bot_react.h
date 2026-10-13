@@ -903,3 +903,48 @@ void HitReactAbort(uint8_t* st, HitReactEnv& env);
 bool HitReactOver(const uint8_t* st, HitReactEnv& env);
 
 }  // namespace msm2::bot
+
+namespace msm2::bot {
+
+// ---- BotReactMeleeWallFlopNodeDef's executor 0x4b9ab0(behavior, the reaction's slot, hit, node def) ----
+// BotStateWallFlop's params (0x90 bytes; constructor 0x891ec0). The executor takes the bot's wall record (behavior +0x388 of 1 or 3, else false):
+// the class is the node's +0x8c, else the move's react class; +0x28 = node +0x9c; the wall object's handle (behavior +0x390), +0x34 = behavior +0x3ac,
+// +0x38 = behavior +0x38c, the wall point (+0x394) and its normal (+0x3a0); velocity and gravity 0; with node +0xa0 the HitReactGame config's +0x5c
+// (not below 0) and +0x60 in params +0x6c and +0x80, and a WallHitReactionTypeHeavy through 0x4aecf0 at the end (behavior +0x3bc = 0).
+inline constexpr size_t kWallFlopParamsSize = 0x90;
+enum : size_t {
+  kWfClass = 0x24,        // u32 the class played
+  kWfNode9c = 0x28,       // u32 node +0x9c
+  kWfWall = 0x2c,         // u64 the wall object's handle (0x34d2ae0 of behavior +0x390)
+  kWfBehavior3ac = 0x34,  // u32
+  kWfBehavior38c = 0x38,  // u32
+  kWfPoint = 0x3c,        // 3 f32 the wall point (behavior +0x394)
+  kWfNormal = 0x48,       // 3 f32 its normal (behavior +0x3a0)
+  kWfVelocity = 0x54,     // 4 f32 the velocity and the gravity: 0 here
+  kWfConfigA = 0x6c,      // f32 max(0, the config's +0x5c) with node +0xa0, else 0
+  kWfConfigB = 0x80,      // f32 the config's +0x60 with node +0xa0
+  kWfOne = 0x88,          // u32 1
+};
+void WallFlopParamsInit(uint8_t* params);  // 0x891ec0
+class WallFlopNodeEnv {
+ public:
+  virtual ~WallFlopNodeEnv() = default;
+  virtual void ParamsInit(uint8_t* params) = 0;  // 0x891ec0 (WallFlopParamsInit)
+  // The config of the bot's hit react component: [[behavior +8] +0xe8] +0x1c through 0x29bd7b0, its class tested against 0xadf08f0, then 0x69ade0 ([+0x310]).
+  // The exe asks 0x69ade0 even without the component (a null this: a fault), and reads the config's +0x5c / +0x60 unchecked.
+  virtual const uint8_t* HitReactConfig() = 0;
+  virtual uint64_t Handle(uint32_t handle) = 0;      // 0x34d2ae0(behavior +0x390)
+  virtual const uint8_t* Move(uint32_t handle) = 0;  // 0xfbe2c0(slot +0x29c): [+0x98] +0x24 its react class
+  virtual void SetState(const uint8_t* params) = 0;  // BotStateWallFlop (class 0x3f6500): 0x327c590 at once or the deferred list 0xc1e3d78
+  virtual void Phase(uint8_t phase) = 0;             // the behavior's vf31(0, phase), 0x3676910(behavior +0x34, phase)
+  virtual void Started(const uint8_t* slot, uint32_t hit) = 0;  // 0x4b1810(behavior, slot, hit)
+  virtual void Held(uint8_t held) = 0;               // 0x4b25a0(behavior, held)
+  virtual void Settled() = 0;                        // 0x4b1350(behavior, 0)
+  // 0x4aecf0(behavior, slot, &WallHitReactionTypeHeavy (+0x40 = 1, the rest zero), 0, 0, 0, 0.0): the object is the third argument and the fourth is 0
+  // (the knock up's executor passes the node's +0x148 third and the object fourth).
+  virtual void WallReaction(const uint8_t* slot) = 0;
+};
+// 0x4b9ab0. Returns false, nothing done, without a wall record of 1 or 3; else true.
+bool WallFlopNode(uint8_t* behavior, const uint8_t* slot, uint32_t hit, const uint8_t* node, WallFlopNodeEnv& env);
+
+}  // namespace msm2::bot
