@@ -101,12 +101,12 @@ int main(int argc, char** argv) {
             const WebShot& end = list.back().second;
             bool onlyLastEnded = end.ended;
             for (size_t i = 0; i + 1 < list.size(); ++i) onlyLastEnded = onlyLastEnded && !list[i].second.ended;
-            const Vec3 chest{p.m.r[3].x, p.m.r[3].y, p.m.r[3].z};  // the ped's feet; the body is 0 .. 1.7 m over them
+            const float pedZ = 7.65f;  // where the ped stood when the shot reached it (it is knocked back later)
             std::printf("      shot %u: frames %d .. %d (%zu), from %.2f %.2f %.2f to %.2f %.2f %.2f, hit ped %d\n", id, list.front().first, list.back().first, list.size(), first.origin.x, first.origin.y,
                         first.origin.z, end.pos.x, end.pos.y, end.pos.z, end.hitPed);
             Check(list.size() == 9 && onlyLastEnded, "shot " + std::to_string(id) + ": nine frames in the list (MSM2's creation and eight moves), only the last one ended (" + std::to_string(list.size()) + ")");
             Check(list.front().first == r.shotFrames[size_t(tap)], "shot " + std::to_string(id) + ": listed from its creation frame");
-            Check(end.hitPed == 7 && std::fabs(end.pos.z - chest.z) < 0.5f && end.pos.y > 0.2f && end.pos.y < 2.0f, "shot " + std::to_string(id) + ": it ends on the ped's body");
+            Check(end.hitPed == 7 && std::fabs(end.pos.z - pedZ) < 0.5f && end.pos.y > 0.2f && end.pos.y < 2.0f, "shot " + std::to_string(id) + ": it ends on the ped's body");
             Check(first.origin.y > 0.8f && first.origin.y < 1.8f && std::fabs(first.origin.x) > 0.05f && first.origin.z < 1.0f && length(first.pos - first.origin) < 1e-4f,
                   "shot " + std::to_string(id) + ": it leaves the hero's hand (chest height, to a side of him) and sits at it on its first frame");
             Check(length(first.dir) > 0.99f && first.dir.z > 0.95f, "shot " + std::to_string(id) + ": its direction is the unit vector towards the ped");
@@ -137,7 +137,7 @@ int main(int argc, char** argv) {
         }
         for (const auto& [id, list] : by) {
             Check(balls[id] == 8 && ballTris[id] > 800, "shot " + std::to_string(id) + ": the ball is drawn on the eight frames before the hit (" + std::to_string(balls[id]) + ", up to " + std::to_string(ballTris[id]) + " triangles)");
-            Check(trails[id] >= 9 + 17, "shot " + std::to_string(id) + ": the trail is drawn from the hand to the hit and for 0.3 s after it (" + std::to_string(trails[id]) + " frames)");
+            Check(trails[id] >= 8 + 17, "shot " + std::to_string(id) + ": the trail is drawn from the hand to the hit (not on the creation frame, where the ball sits at the hand) and for 0.3 s after it (" + std::to_string(trails[id]) + " frames)");
             Check(bursts[id] >= 17, "shot " + std::to_string(id) + ": a burst follows the hit (" + std::to_string(bursts[id]) + " frames)");
         }
         const auto it = by.begin();
