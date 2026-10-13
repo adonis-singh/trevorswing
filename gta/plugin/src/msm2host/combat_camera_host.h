@@ -92,7 +92,7 @@ struct CombatCameraOut {
     bool shown = false;             // the combat camera (or the blend into it) is the view
     msm2::Mat4 view{};
     float fov = 0;                  // the lens, radians, as HostCamera::viewFov
-    bool toFollow = false;          // this frame the follow camera was asked for: HostCamera::activateFrom(last, 0, blendTime)
+    bool toFollow = false;          // HostCombatCamera::request: the follow camera was asked for this frame: HostCamera::activateFrom(last, 0, blendTime), before its frame
     msm2::camera::CameraNode last{};
     // The request 0x105f0e0 built (msm2/combat_request.h): the blend's time (s; already 0.75 for the selection's -1, already 0 for a cut), type and flags.
     // NOT YET USED by the follow camera's blend: HostCamera::push (camera.cpp) builds it with type 0 and the flags from the time, for the hand-back from
@@ -140,6 +140,7 @@ public:
         cm_.follow = kFollow, cm_.combat = kCombat, cm_.chosen = kFollow;
         active_ = kFollow;
         built_ = blending_ = false;
+        combatRequested_ = false;
         leftAt_ = -1e9;
         targets_.clear();
     }
@@ -148,9 +149,12 @@ public:
     const uint8_t* mover() const { return mover_; }
     float blendDuration() const { return blending_ ? blend_.duration : 0.0f; }
 
-    CombatCameraOut frame(const CombatCameraIn& in, CombatMoverInputs& inputs) {
+    // The manager's update, first half: the batch update's wanted byte, the selection and the request it makes (the camera system's apply of a request for the
+    // follow camera, 0x35df670 -> 0x2986790, is a push that runs right here: the traversal's HostCamera::activateFrom, on `toFollow`, BEFORE the follow camera's
+    // frame, as MSM2's cm_select comes before the follow mover's vf14 on the same frame). The request for the combat camera is kept for frame(): its enter reads
+    // the follow camera's node of this frame.
+    CombatCameraOut request(const CombatCameraIn& in) {
         CombatCameraOut out;
-        in_ = &in, inputs_ = &inputs;
         const msm2::Vec3 heroPos = xyz(in.hero.r[3]);
         // 0x105ba80, the manager's batch update: the wanted byte from the enemies near the hero.
         std::vector<cc::ActivationEnemy> list;
@@ -182,10 +186,11 @@ public:
         s.deactivationDelay = activation_.deactivationDelay;
         const cc::SelectOut asked = cc::Select(cm_, s);
         Requests env(this);
+        combatAsked_ = -1.0f;
         if (asked.request == cc::SelectOut::kCombat) {
-            // 0x105eb60: the time (the selection's -1 becomes 2.0 s, 0.5 s with a full timed entry in the blender), type and flags are the request's; its
-            // ApplyCamera runs enter().
-            cc::RequestCombat(manager(), asked.blendTime, env);
+            // 0x105eb60 runs in frame() (its enter needs the follow camera's node of this frame).
+            combatAsked_ = asked.blendTime;
+            combatRequested_ = true;
         } else if (asked.request == cc::SelectOut::kFollow) {
             // 0x105f0e0 in mode 0 (the selection's). The camera system's apply of a request for the follow camera is the traversal's HostCamera::activateFrom
             // (ported.cpp), so ApplyCamera only keeps the request for `out`: 0.75 s for -1, type 1 and a cut when the combat mover is past its limit.
@@ -200,6 +205,21 @@ public:
                 leftAt_ = in.now, leftFor_ = out.blendTime;
                 if (g_combatCameraTest.record) g_combatCameraTest.switches.push_back({kFollow, out.blendTime, out.blendType, out.blendFlags});
             }
+        }
+        return out;
+    }
+
+    // The manager's update, second half, after the follow camera's frame: the request for the combat camera that request() kept (the mover built and entered, the
+    // blend in), then the combat camera's own frame while it is the hero's.
+    CombatCameraOut frame(const CombatCameraIn& in, CombatMoverInputs& inputs) {
+        CombatCameraOut out;
+        in_ = &in, inputs_ = &inputs;
+        if (combatRequested_) {
+            combatRequested_ = false;
+            Requests env(this);
+            // 0x105eb60: the time (the selection's -1 becomes 2.0 s, 0.5 s with a full timed entry in the blender), type and flags are the request's; its
+            // ApplyCamera runs enter().
+            cc::RequestCombat(manager(), combatAsked_, env);
         }
         if (active_ != kCombat) return out;
 
@@ -619,6 +639,8 @@ private:
     msm2::camera::CameraNode node_{}, blend_{}, blendFrom_{};
     double leftAt_ = -1e9;
     float leftFor_ = 0;
+    bool combatRequested_ = false;  // request() kept the selection's request for the combat camera for frame()
+    float combatAsked_ = -1.0f;
     std::vector<CombatMoverInputs::Source> list_;
     std::map<int, cc::FramingTarget> targets_;
     const CombatCameraIn* in_ = nullptr;

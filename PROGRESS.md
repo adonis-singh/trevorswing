@@ -4,6 +4,22 @@ Start time: **2026-09-30 15:33:47 +02:00**. No deadline: the work is done when G
 
 Entries are dated and list evidence: test names and pass counts, recording sessions, files changed, screenshots.
 
+## 2026-10-13 (afternoon) — the user's verdicts on clips 05 .. 10; takedown and gunmen fixed; the air combo's height motion ported
+Main 6781bc196. The user's words: docs/feedback/2026-10-13-phase1-clips-05-10.md; his four answers: AGENTS.md "Phase 1 decisions (user, 2026-10-13)".
+- ACCEPTED 08 (one hit, three enemies, with sound): "8 is good".
+- NOT YET 07, fixed and redelivered (07_stealth_takedown_v3_sbs_v2.mp4, no verdict yet): the ped jumped 3.49 m at the synced move's
+  release; now its largest step is 0.12 m (live f07b-20261013-114159; takedown_press_host bounds it for all four variants).
+- NOT YET 09, fixed and redelivered (09_bullet_dodge__gta_only_v2.mp4, no verdict yet): nine unwarned hits came from a gunman GTA's
+  AI had taken back; gunmen are held now (live f09-20261013-114627: 9 shots, each warned 0.85 .. 1.20 s before, 2 health drops at the
+  2 undodged shots).
+- NOT YET 05, 06 (web lines must stay on the target, one per hand; the throw's direction; a clean circle) and 10 (the hero's fire
+  animation): with claude-weblines eleven and claude-rangedtarget twenty-one, running.
+- Combat camera: the blend back's type and flags reach the follow camera; the one-frame hold at the hand-back is gone (cam7-run:
+  0.095 m on that frame, was 0.000). Off by default, as the user confirmed.
+- Ports with oracle and replay, nothing hosted yet: AirCombatMotion (1,000,000 cases; dev/aircombat-1: 435 of 469 updates bit for
+  bit, the rest explained), the air combat helper and its config from the install (params equal the take's 9 of 9), BotStateWallFlop's
+  start, Update and phase 0.
+
 ## 2026-10-13 (day) — death state, knock up, wall punch, jump to a launched enemy, hit order and sounds, air shot slow motion; the combat camera's ports
 Main 8849557cc. Every item: exe oracle at 0 mismatches where a function was ported, the lead's own mutants, a live GTA session
 named in the worker's log under "Lead review". Nothing here has the user's verdict.

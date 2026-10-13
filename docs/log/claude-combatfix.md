@@ -1314,3 +1314,16 @@ Calls from the states (the port's envs already name them; all "not hosted" today
 - The helper image (0x90 bytes) needs +0x10 (hero actor), +0x1c (handle), +0x78 = 1 (the take's value), +0x70/+0x74/+0x80 start as the exe's constructor leaves them (+0x70 0x80000000, +0x74 -1, +0x80 0 in the take's first call; the constructor was not read).
 - The bot side: enemy.cpp `KnockUpState::AirCombatMotion()` (~line 419-434, the stand-in at 419) returns the bot's image (`AirCombatMotionBytes*`); it exists only after CopyToTarget.
 Check on the host: the ped and hero heights per frame through the three air hits against dev/jumptoair-1 (ped level at 2.579 m for 26 frames today; the take's bot 0.35 m down).
+
+## Lead review of round eight (claude, 2026-10-13)
+
+A Sonnet 5.5 round, ports only. The branch's seven commits after its merge of main cherry-picked on main 3a090b842 (the branch
+itself still carries round six under other hashes: pick by `git rev-list --no-merges <its last merge>..claude-combatfix`).
+- [run] state_air_combat_helper_oracle (1,000,000 cases), state_air_combat_helper_replay, state_air_combat_config_replay (the params
+  built from the INSTALL's hero_air_combat.config equal the take's, 9 of 9) and the motion's oracle and replay pass.
+- Lead mutants, output read: the count entry by `<` its MaxHitCount and curve C on flag 2: the oracle fails each (the replays do not:
+  the take uses only count entry 0, as the round says); the end phase's blend read from MaxDuration: state_air_combat_config_replay
+  fails.
+- Open for hosting (the round's list is the plan): the helper's Env on the host, the component's update once a frame before the states
+  read their steps, the four call sites in air.cpp, the hosted BotStateKnockUp's env answer; the helper image's constructor is not
+  read; 0x1053a10 and the by-name pick are not ported (not reached in the take).

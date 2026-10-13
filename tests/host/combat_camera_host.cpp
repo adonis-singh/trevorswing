@@ -62,18 +62,19 @@ Vec3 Row(const Mat4& m, int i) { return {m.r[i].x, m.r[i].y, m.r[i].z}; }
 float Dot(const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 
 // The hero runs forward for half a second from frame 30 and the player turns the camera from frame 150 for a second: the follow camera's own motion.
-Pad PadAt(int f) {
+Pad PadAt(int f, bool runAtHandBack) {
     Pad pad;
     if (f >= 30 && f < 60) pad.ly = 1.0f;
     if (f >= 150 && f < 210) pad.rx = 0.6f;
     if (f >= 620 && f < 740) pad.ly = 1.0f;  // and a run of two seconds while the combat camera is kept
+    if (runAtHandBack && f >= 800 && f < 960) pad.ly = 1.0f;  // runAtHandBack: another across the frame the follow camera is asked for (kGone + 240): the hero moves on it
     return pad;
 }
 void Peds(PedWorld& world) {
     world.ped[1].m = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {1.5f, 0, 7.0f, 1}}};
     world.ped[2].m = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {-2.0f, 0, 9.0f, 1}}};
 }
-std::vector<Shot> Run(const char* const* argv, bool combat, int come = kCome, bool fighting = true) {
+std::vector<Shot> Run(const char* const* argv, bool combat, int come = kCome, bool fighting = true, bool runAtHandBack = false) {
     PedWorld world;
     world.solidFloor = true;
     Peds(world);
@@ -92,7 +93,7 @@ std::vector<Shot> Run(const char* const* argv, bool combat, int come = kCome, bo
         for (auto& [id, p] : world.ped) p.listed = f >= come, p.fighting = fighting;  // fighting: GTA's combat AI has them on the hero
         if (f == kGone)
             for (auto& [id, p] : world.ped) p.dead = true;
-        const Output out = traversal->step(kDt, kDt, PadAt(f), observed, world);
+        const Output out = traversal->step(kDt, kDt, PadAt(f, runAtHandBack), observed, world);
         enemies.frame(world, 0.0, kDt, out.enemy);
         observed = {out.pos, out.vel};
         shots.push_back({out.camera, out.cameraFollow, out.cameraFov, out.combatCamera, out.pos, gtaCamera(out.camera, out.cameraFov), toGta(out.pos)});
@@ -391,6 +392,53 @@ int main(int argc, char** argv) {
         std::snprintf(l, sizeof l, "past the limit, the switch back is a cut: %.2f s, type %u, flags 0x%x (the follow camera's own again %d frames after)", two ? cutSwitches[1].time : -1.0f,
                       two ? cutSwitches[1].type : 9u, two ? cutSwitches[1].flags : 0u, int(cutSame) - int(cutBack));
         Check(two && cutSwitches[1].time == 0.0f && cutSwitches[1].type == 1 && cutSwitches[1].flags == 0x81, l);
+    }
+    {
+        // The frame the follow camera is asked for, with the hero running (the pad keeps the stick forward from frame 800; the request is at kGone + 240). MSM2 pushes
+        // the blend inside the selection (0x35df670 -> 0x2986790, before the follow camera's frame): the from node is the combat camera as the last frame showed it and its
+        // local pose is measured against the follow camera's actor as the activation left it; the actor's frame then runs and the system update puts the to node on it, so
+        // the shown camera moves on the request's frame with the follow camera's step. A camera that stands still on that frame (the pose measured after the follow
+        // camera's frame, as the first version of the host did) is a one-frame hold: the live run cam6-run-20261013-105010 had 0.000 m against 0.095 m on both sides.
+        const std::vector<Shot> run = Run(argv, true, kCome, true, true);
+        size_t at = run.size();
+        for (size_t f = size_t(kGone) + 1; f < run.size() && at == run.size(); ++f)
+            if (run[f].combat == 0 && run[f - 1].combat != 0) at = f;
+        const auto camStep = [&](size_t f) {
+            const Vec3 d = Row(run[f].camera, 3) - Row(run[f - 1].camera, 3);
+            return std::sqrt(Dot(d, d));
+        };
+        const auto heroStep = [&](size_t f) {
+            const Vec3 d = run[f].hero - run[f - 1].hero;
+            return std::sqrt(Dot(d, d));
+        };
+        float lo = 1e9f, hi = 0.0f;
+        for (size_t f = at - 3; f < at + 4; ++f)
+            if (f != at) lo = std::min(lo, camStep(f)), hi = std::max(hi, camStep(f));
+        char l[260];
+        std::snprintf(l, sizeof l, "the hero runs on the request's frame %zu (%.4f m a frame)", at, at < run.size() ? heroStep(at) : 0.0f);
+        Check(at < run.size() && heroStep(at) > 0.05f, l);
+        std::snprintf(l, sizeof l, "the camera's step on the request's frame is its neighbours' (%.4f m; the three frames each side %.4f .. %.4f)", camStep(at), lo, hi);
+        Check(at < run.size() && camStep(at) >= 0.9f * lo && camStep(at) <= 1.1f * hi, l);
+    }
+    {
+        // The same for the request for the combat camera, with the hero running on its frame (the peds are listed from frame 40, the pad's first run is frames 30 .. 60).
+        const std::vector<Shot> run = Run(argv, true, 40);
+        size_t at = run.size();
+        for (size_t f = 1; f < run.size() && at == run.size(); ++f)
+            if (run[f].combat != 0 && run[f - 1].combat == 0) at = f;
+        const auto camStep = [&](size_t f) {
+            const Vec3 d = Row(run[f].camera, 3) - Row(run[f - 1].camera, 3);
+            return std::sqrt(Dot(d, d));
+        };
+        // The blend in starts from the follow camera of this frame (HostCombatCamera::enter: its from node is the follow camera's matrix after its frame), so the
+        // shown camera goes on with the follow camera's step; no hold here.
+        float lo = 1e9f, hi = 0.0f;
+        for (size_t f = at - 3; f < at + 4; ++f)
+            if (f != at) lo = std::min(lo, camStep(f)), hi = std::max(hi, camStep(f));
+        char l[260];
+        std::snprintf(l, sizeof l, "the camera's step on the request's first frame %zu (the blend in) is its neighbours' (%.4f m; the three frames each side %.4f .. %.4f; the hero %.4f m a frame)", at,
+                      camStep(at), lo, hi, std::sqrt(Dot(run[at].hero - run[at - 1].hero, run[at].hero - run[at - 1].hero)));
+        Check(at < run.size() && camStep(at) >= 0.9f * lo && camStep(at) <= 1.1f * hi, l);
     }
     std::printf("%s (%d failed)\n", g_fails ? "FAIL" : "PASS", g_fails);
     return g_fails ? 1 : 0;
