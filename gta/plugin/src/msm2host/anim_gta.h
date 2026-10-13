@@ -16,6 +16,7 @@ public:
                    const float (&phases)[3], float blendIn, float blendOut, int flags) override;
     void setFilters(const uint32_t (&filters)[3]) override;
     void setWeights(const float (&weights)[3]) override;
+    void setLayers(const float (&layers)[3]) override;
     void setTimes(const float (&phases)[3]) override;
     void setRate(float rate) override;
     void stop(float blendOut) override;
