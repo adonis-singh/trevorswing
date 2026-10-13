@@ -391,8 +391,8 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
         f->graph->SetTag(0x3b8958d4, hash);
         std::memcpy(reinterpret_cast<uint8_t*>(&f->wam->user()) + 0x124, &hash, 4);
     }
-    void UserTarget(const Vec3& heading, uint32_t move, bool noStance) override {
-        f->wam->userAttack(*f->graph, 0, reinterpret_cast<const uint8_t*>(&heading), move, noStance);
+    void UserTarget(uint32_t target, const Vec3& heading, uint32_t move, bool noStance) override {
+        f->wam->userAttack(*f->graph, f->wam->actorOf(target), reinterpret_cast<const uint8_t*>(&heading), move, noStance);
     }
     float MeleePredict(float, Vec3*) override { unhosted("the melee component's prediction (vf27)"); }
     void SetAnimTag(uint32_t name, uint32_t v) override { f->graph->SetTag(name, v); }
