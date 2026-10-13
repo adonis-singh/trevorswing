@@ -8,11 +8,13 @@
 namespace msm2host::look {
 
 constexpr float kFrame = 1.0f / 60.0f;
-// The halo (hero_danger_rings_marvel around the head): the outer ring's radius (the halo with its blades is 0.78 m across: 3.0 head
-// heights in dev/spidersense-1 n=1085 from the side, 4.8 head widths in n=3358 from behind), the textures' half sizes in ring radii, the ring's centre against the head bone (OURS: fitted by eye).
-constexpr float kHaloRadius = 0.36f;
+// The halo (hero_danger_rings_marvel around the head): across it is 1.45 of Peter's shoulder widths and 4.5 of his head widths
+// (dev/spidersense-1 n=3344 from behind), 3.0 head heights from the side (n=1085); the same ratio to Trevor's shoulders gives 0.95
+// m with the blades' tips (1.08 ring radii). The ring's centre against the head bone is OURS, fitted so that it sits half a head
+// above the head's middle as in n=3344.
+constexpr float kHaloRadius = 0.44f;
 constexpr float kHaloEdge = 1.12f, kGlowEdge = 2.2f;
-constexpr float kHaloLift = 0.10f, kHaloBack = 0.12f;
+constexpr float kHaloLift = 0.15f, kHaloBack = 0.12f;
 // Round 1 of the take (registration at game frame 6247): the ring first shows at 6250, 3 frames on, as a small ring that is full
 // size at 6258. The event (halo_start) is the frame after the registration, so the ring shows 2 frames after it.
 constexpr float kHaloDelay = 2 * kFrame, kHaloIn = 3 * kFrame, kHaloGrow = 8 * kFrame, kHaloFrom = 0.38f;

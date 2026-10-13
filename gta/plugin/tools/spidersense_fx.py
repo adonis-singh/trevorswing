@@ -3,8 +3,8 @@
 colours are measured in MSM2's own footage (dev/spidersense-1, docs/log/claude-spidersense.md "The look as MSM2's"),
 the install's VFX being procedural material graphs:
 
-- ss_halo: the rings around the head (hero_danger_rings_marvel): a dark frosted disc, thin rings and a band of slanted
-  radial blades, white; outer ring at 0.89 of the texture's half size (the draw scales it, threats.cpp kHaloRadius).
+- ss_halo: the rings around the head (hero_danger_rings_marvel): a dark frosted disc, a ring and a band of slanted radial
+  blades, white; the blades' tips at 0.89 of the texture's half size (the draw scales it, threat_look.h kHaloRadius).
 - ss_glow: the red glow of the imminent danger, the profile sampled from the footage (alpha against the ring radius).
 - ss_bead / ss_beadr: one drop of the ranged warning's chain (SpiderSenseRangedWarning), tip up (toward the shooter),
   rim down (toward the hero): white clear and red filled.
@@ -60,29 +60,27 @@ def over(layers):
 
 
 def halo():
-    """White rings around the head as MSM2 draws them (dev/spidersense-1 n=3358 from behind, n=1062 from the side): a
-    dark frosted disc to 0.43, thin rings at 0.46 / 0.67 / 1.0 and a band of 56 radial blades slanted 0.7 of a pitch
-    over the band, ragged in length and brightness, widening and brightening outward."""
+    """White rings around the head as MSM2 draws them (dev/spidersense-1 n=3334..3358 from behind, n=1062 from the side): a
+    dark frosted disc to 0.43 with a thin rim, a bright ring at 0.70 and a band of 64 short radial blades from 0.74 out to 0.98
+    (some reaching 1.08), slanted, ragged in length and brightness, with the outer edge only faintly lined."""
     n = HALO_SIZE
     y, x = np.mgrid[0:n, 0:n].astype(np.float64)
     c = (n - 1) / 2
     r = np.hypot(x - c, y - c) / c * HALO_EDGE
     th = np.arctan2(y - c, x - c)
-    disc = 0.22 * (1 - smooth(r, 0.40, 0.44))
+    disc = 0.24 * (1 - smooth(r, 0.40, 0.44))
     line = lambda at, w, a: a * np.exp(-((r - at) / w) ** 2)
-    rings = np.maximum.reduce([line(0.455, 0.008, 0.55), line(0.67, 0.009, 0.55), line(0.995, 0.011, 0.95)])
-    count = 56
-    pos = th * count / (2 * np.pi) + 0.7 * (r - 0.5) / 0.5
-    phase = pos % 1.0
-    across = np.abs(phase - 0.5)
+    rings = np.maximum.reduce([line(0.46, 0.008, 0.55), line(0.70, 0.016, 0.80), line(0.985, 0.010, 0.35)])
+    count = 64
+    pos = th * count / (2 * np.pi) + 0.6 * (r - 0.74) / 0.24
+    across = np.abs(pos % 1.0 - 0.5)
     idx = np.floor(pos).astype(int) % count
-    rng = np.random.default_rng(7)   # per blade: its length and brightness (MSM2's blades are ragged, dev/spidersense-1 n=3358)
+    rng = np.random.default_rng(7)   # per blade: its length and brightness (MSM2's blades are ragged)
     length = rng.uniform(0.93, 1.08, count)[idx]
-    bright = rng.uniform(0.65, 1.0, count)[idx]
-    half = 0.30 + 0.14 * np.clip((r - 0.5) / 0.5, 0, 1)
-    blade = (1 - smooth(across, half * 0.75, half)) * smooth(r, 0.55, 0.62) * (1 - smooth(r, length - 0.03, length))
-    blade *= (0.35 + 0.50 * np.clip((r - 0.55) / 0.42, 0, 1)) * bright * 1.15
-    blade = np.clip(blade, 0, 0.95)
+    bright = rng.uniform(0.7, 1.0, count)[idx]
+    half = 0.36 + 0.10 * np.clip((r - 0.74) / 0.24, 0, 1)
+    blade = (1 - smooth(across, half * 0.7, half)) * smooth(r, 0.735, 0.77) * (1 - smooth(r, length - 0.03, length))
+    blade *= (0.55 + 0.45 * np.clip((r - 0.74) / 0.24, 0, 1)) * bright
     blade *= 0.85 + 0.15 * np.cos(th - 0.6)
     edge = 1 - smooth(r, 1.08, HALO_EDGE)
     white = np.maximum(rings, blade) * edge
