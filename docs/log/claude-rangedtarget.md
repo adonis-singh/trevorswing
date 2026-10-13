@@ -1915,6 +1915,9 @@ timescale_replay, hero_timescale_oracle, state_weapon_firing_oracle, state_weapo
 botstate_wall_oracle, botstate_wall_hit_oracle, botstate_wall_trajectory_oracle, botstate_wall_trajectory_probe_oracle, botstate_wall_default_seed_oracle,
 botstate_wall_window_oracle, botstate_wall_setup_oracle, botstate_wall_request_oracle, botstate_hit_react_tags_oracle, botstate_react_update_oracle (new),
 botstate_wall_window_replay (new). The whole tree builds (ninja -C build). air_host was not run (air.cpp is untouched). The plugin's cross build was not run.
+For the move of the time scale's frame and threat_host, a second run by exact names, 36 tests, all pass (379 s; more than the change needs: my list took every
+dodge, threat, finisher and synced name): combat_events_host, dodge_binding, dodge_host, finisher_camera_host, finisher_config_check, finisher_feel_host,
+finisher_press_host, takedown_press_host, the finisher focus / impact / tracker oracles and replays, and the state dodge, threat, spider sense and synced oracles.
 
 ### Shared files touched
 - gta/plugin/src/msm2host/ported.cpp: the block "The slow motion of the clips' own TimeScale events" in `step` is now the method `timeScaleFrame` above `step`
