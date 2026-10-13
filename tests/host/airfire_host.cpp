@@ -163,7 +163,7 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
     if (jump && f == kJumpFrame) pad.buttons = Pad::A;
     if (jump && jumpedAt >= 0 && pressAt < 0 && f - jumpedAt >= kPressAfter) pressAt = f;
     if (!jump && pressAt < 0 && f >= pressFrame) pressAt = f;
-    if (pressAt >= 0 && ((f - pressAt >= 0 && f - pressAt < 4) || (f - pressAt >= 18 && f - pressAt < 22))) pad.buttons |= Pad::RB;
+    if (pressAt >= 0 && ((f - pressAt >= 0 && f - pressAt < 4) || (f - pressAt >= 18 && f - pressAt < 22) || (std::getenv("AIRFIRE_THIRD") && f - pressAt >= 36 && f - pressAt < 40))) pad.buttons |= Pad::RB;
     Output out{};
     try {
       out = traversal->step(kDt * worldScale, kDt, pad, observed, world);
@@ -176,6 +176,12 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
       for (const int layer : {3, 4})
         for (const msm2::animgraph::Instance* in : anim.hero().Layer(layer)) held |= in->cls->hash() == 0x10dfef3d || in->cls->hash() == 0x7da387ea;
       fireAnimFrames += held;
+      if (std::getenv("AIRFIRE_TRACE") && f >= pressAt && pressAt >= 0 && f < pressAt + 70) {
+        std::printf("      %s f%d (press %d) %s:", name, f, pressAt, last.c_str());
+        for (int layer : {3, 4})
+          for (const msm2::animgraph::Instance* in : anim.hero().Layer(layer)) std::printf(" [L%d %08x w%.2f ph%.2f]", layer, in->cls->hash(), in->weight, in->phase);
+        std::printf("\n");
+      }
       if (held && firstFireAnim < 0) firstFireAnim = f;
     }
     if (last != out.state) {
