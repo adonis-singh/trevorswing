@@ -94,6 +94,11 @@ if(NOT CMAKE_CROSSCOMPILING)
   target_link_libraries(webshooter_host PRIVATE tse_traversal)
   add_test(NAME webshooter_host COMMAND webshooter_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
                                         ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
+  # Every event the web moves, the takedown, the sense and the dodge post resolves to playable media (wwise_resolve.h; docs/log/claude-audio-combat.md round nine).
+  add_executable(wwise_resolve_host wwise_resolve_host.cpp ${MSM2HOST}/conduit.cpp)
+  target_include_directories(wwise_resolve_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include)
+  target_link_libraries(wwise_resolve_host PRIVATE tse_traversal)
+  add_test(NAME wwise_resolve_host COMMAND wwise_resolve_host $ENV{HOME}/Games/MSM2)
   # The fire animation of the RB web shooter on the hero graph (HeroWeaponStateFiring's requests, the layers 3 / 4, the hand's motion).
   add_executable(webfire_anim_host webfire_anim_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp)
   target_include_directories(webfire_anim_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
