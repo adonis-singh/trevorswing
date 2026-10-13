@@ -217,6 +217,7 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--places", default=",".join(PLACES))
     ap.add_argument("--shots", action="store_true", help="a screenshot every 40 s into <out> (a contact sheet is made from them)")
+    ap.add_argument("--no-events", action="store_true", help="the pad script only (a memory control: no spawns, teleports, deaths)")
     ap.add_argument("--segment", type=float, default=300.0, help="seconds of game time a pad script plays")
     a = ap.parse_args()
     out = Path(a.out).resolve()
@@ -249,7 +250,8 @@ def main() -> int:
         mark = ctl_out.stat().st_size
         stop, evlog = threading.Event(), []
         th = threading.Thread(target=events, args=(stop, rng, evlog), daemon=True)
-        th.start()
+        if not a.no_events:
+            th.start()
         sampler_stop = threading.Event()
 
         def sample() -> None:
@@ -272,7 +274,8 @@ def main() -> int:
         finally:
             stop.set()
             sampler_stop.set()
-            th.join(timeout=60)
+            if th.is_alive():
+                th.join(timeout=60)
         s["events"] = dict(Counter(evlog))
         s["reply"] = reply[:100]
         new = ctl_out.read_bytes()[mark:].decode(errors="replace")
