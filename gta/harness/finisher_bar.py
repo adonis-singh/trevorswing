@@ -32,6 +32,10 @@ HOOKS = {"nav_hero", "wt_upd", "state_enter", "hero_update", "ts_update", "cam_c
 # ----------------------------------------------------------------------------------------------------------------------
 # the MSM2 take
 
+def take_dir(take: str) -> Path:
+    return Path(take) if Path(take).is_dir() else ROOT / "data/recordings/dev" / take
+
+
 def _dump(rec, c):
     ids = {q.id: (q.label, q.phase) for q in rec.hooks[c.hook].dumps}
     return {ids[x.id][0]: x for x in c.dumps if ids[x.id][1] == c.phase and x.ok}
@@ -45,7 +49,7 @@ def extract(take: str) -> dict:
     from states import class_names
 
     names = class_names()
-    it = recording.stream(f"data/recordings/dev/{take}/rec.bin" if "/" not in take else take, HOOKS)
+    it = recording.stream(take_dir(take), HOOKS)
     rec = next(it)
     out = dict(take=take, frames={}, hero={}, targets={}, scale={}, cam={}, states=[], posts=[], var={}, starts=[], pick={}, impacts=[], animcam={})
     heroact = None
