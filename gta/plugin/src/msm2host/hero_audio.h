@@ -110,7 +110,7 @@ private:
     };
     void impactSound(const ImpactSound& s);
     void enemyClipSound(const EnemyClipSound& s);
-    void enemyActorEvent(const EnemyActorEvent& e);
+    void enemyActorEvent(const EnemyActorEvent& e, const HeroAudioFrame& f);
     void enemyRespond(const ConduitEvent& e, uint64_t obj);
     void shotEvent(const ActorEvent& a, const ConduitEvent& e);
     uint64_t enemyObject(int ped, const Vec3& pos);

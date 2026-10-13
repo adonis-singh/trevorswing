@@ -99,7 +99,8 @@ struct Post {
 struct Run {
     int impact = -1;  // the frame the hero's clip crossed its first SyncedAnimImpactEvent
     std::vector<std::pair<uint32_t, uint32_t>> payload;
-    std::vector<Post> hero, victim;
+    std::vector<float> dropVelocity;  // the RagdollBodyDropEvents' Velocity
+    std::vector<Post> hero, victim, events;  // events: the actor events sent to the ped (hash)
     int frames = 0;
 };
 
@@ -170,6 +171,13 @@ Run RunMove(HostEnemies& enemies, const char* graphDir, const char* install, int
         enemies.frame(w, now += double(kDt), kDt, eh);
         for (const EnemyClipSound& s : takeEnemyClipSounds())
             if (s.ped == ped) r.victim.push_back({fr, s.id});
+        for (const EnemyActorEvent& a : takeEnemyActorEvents())
+            if (a.ped == ped) {
+                r.events.push_back({fr, a.hash});
+                float v = 0;
+                std::memcpy(&v, a.payload.data() + 0x13c, 4);
+                if (a.hash == 0xcbb1ebd7) r.dropVelocity.push_back(v);
+            }
         r.frames = fr + 1;
     }
     mgr.end(&mf);
@@ -180,6 +188,13 @@ Run RunMove(HostEnemies& enemies, const char* graphDir, const char* install, int
         enemies.frame(w, now += double(kDt), kDt, eh);
         for (const EnemyClipSound& s : takeEnemyClipSounds())
             if (s.ped == ped) r.victim.push_back({fr, s.id});
+        for (const EnemyActorEvent& a : takeEnemyActorEvents())
+            if (a.ped == ped) {
+                r.events.push_back({fr, a.hash});
+                float v = 0;
+                std::memcpy(&v, a.payload.data() + 0x13c, 4);
+                if (a.hash == 0xcbb1ebd7) r.dropVelocity.push_back(v);
+            }
     }
     return r;
 }
@@ -421,6 +436,20 @@ int main(int argc, char** argv) {
             }
             for (const Post& p : r.victim) std::printf("   victim %+4d  %s\n", p.frame - r.impact, NameOf(p.id).c_str());
             Check(r.impact >= 0, std::string(k.name) + ": the hero's clip crosses its SyncedAnimImpactEvent");
+        }
+        // ---- the finisher's landing (docs/log/claude-finsound.md): the synced reaction's AnimRagdollEvent sends the ped RagdollBodyDropEvent and DeathFinishedEvent
+        // (the take's CHR_gbl_BodyImpact_ObjectMaterial_Soft and Stop_OBJ_Yanked_Flewby), once each, together, at the clip's event time (React_Kill_v13: 2.217 s).
+        {
+            const Run r = RunMove(enemies, argv[1], argv[2], 7, 0x95e7ef1d, 0x4004028f);
+            int drops = 0, finished = 0, dropAt = -1, finishedAt = -1;
+            for (const Post& p : r.events) {
+                if (p.id == 0xcbb1ebd7) ++drops, dropAt = p.frame;
+                if (p.id == 0x33b7c4b7) ++finished, finishedAt = p.frame;
+            }
+            std::printf("\nKill_v13: RagdollBodyDropEvent %d time(s) at frame %d, DeathFinishedEvent %d at %d\n", drops, dropAt, finished, finishedAt);
+            Check(drops == 1 && finished == 1 && dropAt == finishedAt, "Kill_v13: the landing's two events once, on one frame");
+            Check(std::abs(float(dropAt) * kDt - 2.217f) < 0.1f, "at the reaction clip's AnimRagdollEvent time (2.217 s)");
+            Check(r.dropVelocity.size() == 1 && r.dropVelocity[0] > 0 && r.dropVelocity[0] <= 3.0f, "with a Velocity of 3 m/s or less: the soft body impact");
         }
     } catch (const std::exception& e) {
         std::printf("FAIL  exception: %s\n", e.what());
