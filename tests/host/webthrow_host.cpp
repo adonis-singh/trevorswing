@@ -1254,6 +1254,20 @@ int main(int argc, char** argv) {
         {"ped standing 3 m to the side, a wall 30 m ahead", 0, 0.0f, 0, 0, 0, 30.0f, false, 3.0f},
         {"ped, camera turned right by 27 degrees during the spin, a wall 22 m ahead", 0, 0.0f, 1.0f, 100, 118, 22.0f, false, 0.0f},
     };
+    {  // throwaim::point: the vehicle the hero carries is looked through; another one in the line, and a wall, are the aim point
+        FloorWorld w;
+        w.hasVehicle = true, w.solidVehicle = true, w.wallZ = 60.0f;
+        w.vehicle.pos = {0.0f, 1.2f, 20.0f};
+        const Vec3 hero{0.0f, 0.0f, 0.0f};
+        const throwaim::Point carried = throwaim::point(w, kCamera, hero, kVehicle), other = throwaim::point(w, kCamera, hero, 0);
+        std::printf("      aim point looking through the carried vehicle: (%.1f %.1f %.1f) %d; with it solid: (%.1f %.1f %.1f) %d\n", carried.at.x, carried.at.y, carried.at.z, int(carried.hit), other.at.x, other.at.y, other.at.z,
+                    int(other.hit));
+        Check(carried.hit && std::fabs(carried.at.z - 60.0f) < 0.1f, "throwaim::point looks through the carried vehicle to the wall at 60 m");
+        Check(other.hit && other.at.z > 17.0f && other.at.z < 18.5f, "throwaim::point stops at a vehicle that is not the carried one (its nearest face at 17.7 m)");
+        w.vehicle.pos = {0.0f, 1.2f, 9.0f};  // nearer than the minimum distance: not an aim point; the default
+        const throwaim::Point near = throwaim::point(w, kCamera, hero, 0);
+        Check(!near.hit && std::fabs(near.at.z - throwaim::kDefaultDistance) < 0.1f, "throwaim::point: a vehicle 9 m ahead is nearer than the minimum distance: the default point");
+    }
     {  // WhipCarry::releaseHeading: the heading from the circle's release place to the aim point, where the place is the one whose tangent is that heading (OURS, whipcarry.h)
         const Vec3 o{1.0f, 0.0f, -2.0f};
         const Vec3 points[] = {{1.0f, 1.3f, 38.0f}, {31.0f, 1.3f, 20.0f}, {-40.0f, 1.3f, -30.0f}, {1.0f, 1.3f, -60.0f}, {-9.0f, 1.3f, 5.0f}};
