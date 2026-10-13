@@ -364,7 +364,7 @@ Cherry-picked on main 88bb800a6 in data/worktrees/claude-phase1; whole tree buil
   launched target has WAMTarget bit 3), not ported. No take has HeroStateMeleeAir with a target, so nothing here is compared with MSM2.
 - Next (fresh worker): HeroStateMeleeIntoCollision (B), then HeroStateJumpToAirTarget with a take (launcher held, A, then X).
 
-## Round three (2026-10-13): the WAMCollisionFinder ported and hosted behind a switch; HeroStateMeleeIntoCollision read, not ported; HeroStateJumpToAirTarget: takes and what they show, not ported
+## Round three (2026-10-13): the WAMCollisionFinder ported and hosted behind a switch; HeroStateMeleeIntoCollision's own virtuals ported, the state not hosted; HeroStateJumpToAirTarget: takes and what they show, not ported
 
 No game was started by the worker (the lead recorded three takes). Marks: [exe] read in the disassembly, [run] run here, [take] read in a take, [inferred].
 Wall-clock: the finder's disassembly about 25 min, its port and oracle 15 min, the mutant runs 12 min (35 builds of 1,000,000 cases), the host and its test 15 min.
@@ -430,7 +430,7 @@ IntoCollision move at the first press; the wall 1.8 m behind: the same (inside 1
 dropped before the read: each fails the test (2 checks). **One survives**: every fraction 0 (in the rig both sweeps hit a flat wall at the same depth).
 [run] lockon_host, air_melee_ped_host, takedown_press_host, melee_land_host, ground_host, aim_host pass with the finder compiled in and off.
 
-### A3. HeroStateMeleeIntoCollision (ClassInfo 0xb23b2c0, 0x4f8 bytes, vtable 0x5449758; driver 0xb23b3c0, 0x1a0, vtable 0x54498d8) [exe], NOT PORTED
+### A3. HeroStateMeleeIntoCollision (ClassInfo 0xb23b2c0, 0x4f8 bytes, vtable 0x5449758; driver 0xb23b3c0, 0x1a0, vtable 0x54498d8) [exe]; its own virtuals ported, NOT HOSTED
 HeroStateMeleeBase (0x458) with its own +0x458 .. +0x4f7. Against the base it overrides vf11, vf13, vf20, vf25, vf30, vf42 and has its own batch update;
 vf10, vf21, vf26, vf32, vf38, vf40, vf41 are the **base's** (HeroStateMeleeSynced overrides all of those: port/state/melee_synced.cpp has the base's vf21
 apart, the base's vf25 / vf26 / vf32 inside Synced's). The driver is HeroStateMeleeBaseLocal with vf11 0x124da20 (the base's vf11 0x1249bb0, then its own vf20
@@ -452,10 +452,38 @@ apart, the base's vf25 / vf26 / vf32 inside Synced's). The driver is HeroStateMe
 - **vf30 0x124cc00**: with a manager its motion 0x369f210 and the flag 1; without: the graph's root motion (anim +0x538 ..) turned by
   BasisFromDirectionY(the hero's scaled up row, +0x480), the facing by 0x3129720(the hero's forward row, the root rotation).
 - vf13 0x124c480 / vf20 0x124c4a0: the base's, then the manager's handle released; vf42 0x124cfb0: the base's, then 0x36a10e0(manager, target) per target.
+**Ported** (port/state/melee_into_collision.cpp, msm2/state_melee_into_collision.h; the base's virtuals and the engine are calls of
+`MeleeIntoCollisionEngine`) [run]: `state_melee_into_collision_oracle` runs the exe's functions next to the port on identical 0x4f8-byte processor images
+and manager images, the base's functions (0x1247170, 0x1247bd0, 0x29ba030, 0x12474f0, 0x1247640, 0x1248a60, vf9 / vf29 through a fake vtable) and the engine's
+(handles, the clip's sample, the prius, the component's add and start, the manager's motion, the user's place) as logging stubs, the math in the exe:
+**1,000,000 cases, 6,000,000 checks, 0 mismatches** (vf11: 382,897 with a ground object's transform; vf25: 150,313 without a target, 372,455 turns limited
+to 10 deg, 365,480 reversed by the clip; update: 750,348 anchors rebuilt; vf30: 249,652 from the root motion).
+| function | RVA |
+|---|---|
+| MeleeIntoCollisionWorld | 0x124d6a0 |
+| MeleeIntoCollisionEnter (vf11) | 0x124c280 |
+| MeleeIntoCollisionVf25 | 0x124c4c0 |
+| MeleeIntoCollisionUpdate (the batch 0x124d140 inlines it) | 0x124d8e0 |
+| MeleeIntoCollisionVf30 | 0x124cc00 |
+| MeleeIntoCollisionExit / Vf20 / Vf42 | 0x124c480 / 0x124c4a0 / 0x124cfb0 |
+**Mutants** (in the port, each alone, 1,000,000 cases, mismatches of 6,000,000 checks): 32 made, 32 caught. 0x124d6a0: point without the translation:
+1,214,131; normal with it: 1,221,143; direction's z from row 1: 1,942,656. vf11: direction not minus the normal: 1,000,000; ground transform not reset:
+308,594; world values not made: 1,000,000; vf29 for any class: 200,459; the place without the material: 999,948. vf25: the height kept: 922,224; the heading
+with a target: 849,687; turn limit 20 deg: 616,432; no turn limit: 871,574; direction not flattened: 269,207; reversed at 0 travel: 105,390; never reversed:
+365,480; anchor at the point's own height: 999,971; anchor height the hero's: 849,687; mode 7 always: 499,812; local point not rewritten: 999,754; local
+direction from the normal: 967,649. Update: ground transform not refreshed: 415,893; a transformless ground keeps the old: 33,708; anchor not rebuilt:
+579,063; anchor moved to the point: 750,344. vf30: flag not set with a manager: 750,348; up row not scaled: 46,918; facing by the rotation: 234,616; root
+motion not turned: 249,652; basis from the forward row: 244,243. vf42: targets released without a manager: 166,333; only the first target: 250,864. vf20:
+manager not released: 1,000,000.
+**Not covered**: the whole state through the real vtable (the base's vf10 / vf21 / vf26 / vf32 / vf40 / vf41 with this class's vf25 / vf30 inside the
+base's vf29 and batch A): tests/state/melee_synced_oracle.cpp does that for HeroStateMeleeSynced with vtable 0x54499f0 and is the harness to run with
+0x5449758 once melee_synced.cpp's base is split out. No replay (no take hooks these; the spec above does).
+
 So it is a synced melee whose anchor is pinned to the wall point instead of solved between the two: the target's side is the manager's guest (the move's
-guest clip), as in HeroStateMeleeSynced. **What hosting needs**: (1) the base split out of melee_synced.cpp's Vf25 / Vf26 / Vf32 and a second state struct
-(Synced's +0x458 .. +0x46f are other fields here); (2) the host's MeleeManager taking a pinned anchor (tests/syncanim/init_replay.cpp already notes that this
-state "sets the anchor itself"); (3) HostMeleeSynced's engine with the state's own vf11 / vf25 / vf30 / batch; (4) the guests' reactions through
+guest clip), as in HeroStateMeleeSynced. **What hosting still needs**: (1) the base split out of melee_synced.cpp's Vf25 / Vf26 / Vf32 (and its vf10 / vf40 / vf41) so that a second class
+runs on it (Synced's +0x458 .. +0x46f are this state's manager handle, type and handles), checked by melee_synced_oracle on vtable 0x5449758; (2) the host's
+MeleeManager taking a pinned anchor at its +0xc08 and the prius' +0x20 = 1 / +0x24 = 4 (tests/syncanim/init_replay.cpp already notes that this state "sets
+the anchor itself"); (3) HostMeleeSynced's engine answering `MeleeIntoCollisionEngine` (its calls are named after MeleeSyncedEngine's where they are the same); (4) the guests' reactions through
 MeleeGuests::moveStart as the ground melee's (enemy.cpp untouched so far); then `setCollisionFinder(true)` in the plugin.
 [take] MSM2 enters the state 5 times in dev/jumptoair-1, 6 in -2, 2 in -3 (besides the lead's counts for the hitfx / camera / hitaudio takes).
 
@@ -487,7 +515,7 @@ bot: dev/jumptoair-1's bot has +0x108 = 0x243000 when bit 3 is set (5879, on the
 take**: an X press on the ground during those frames (X was held and A took the jump). A take for it: `launch@0.6*3` on plain hunters.
 
 ### Not done
-- A: the state's port, its oracle, its hosting, the bots' side; ClearSpaceAroundTarget; a replay of the finder (needs the take above).
+- A: the state on the base (the split above), its hosting, the bots' side; ClearSpaceAroundTarget; replays of the finder and of the state's virtuals.
 - B: everything but the takes, the spec and the facts above. HeroStateJumpOffTarget: not looked at.
 - Not run in a game (nothing of this round changes the plugin's behaviour: the finder is off).
 
