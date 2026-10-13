@@ -274,6 +274,7 @@ WebLineBuilt WebMesh::buildBlanket(const WebBlanketSheet& s, uint32_t index, con
     const GVec eye = toGta(view.eye);
     std::vector<Point> v;
     uint32_t sequence = 0;
+    const GVec centre = toGta(s.centre);
     for (const msm2::assets::ModelMesh& me : model.meshes) {
         const uint32_t count = uint32_t(me.verts.size() / 16);
         v.resize(count);
@@ -313,8 +314,12 @@ WebLineBuilt WebMesh::buildBlanket(const WebBlanketSheet& s, uint32_t index, con
                              a.v * am + b.v * bm + c.v * cn};
             };
             const auto piece = [&](const Point& p, const Point& q, const Point& r) {
-                // A web that is still building up draws a share of its pieces, picked by a hash of the piece's number.
-                if (s.grow < 1.0f && float((++sequence * 2654435761u) >> 8) / 16777216.0f >= s.grow) return;
+                // A web that is still building up draws the pieces within its radius of the first hit; the edge is ragged by a hash of the piece's number.
+                if (s.radius > 0.0f) {
+                    const GVec m{(p.p.x + q.p.x + r.p.x) / 3.0f, (p.p.y + q.p.y + r.p.y) / 3.0f, (p.p.z + q.p.z + r.p.z) / 3.0f};
+                    const float d = std::sqrt(dot(sub(m, centre), sub(m, centre))), ragged = 0.75f + 0.5f * (float((++sequence * 2654435761u) >> 8) / 16777216.0f);
+                    if (d > s.radius * ragged) return;
+                }
                 const float cover = s.mask->at((p.u + q.u + r.u) / 3.0f, (p.v + q.v + r.v) / 3.0f, reach);
                 if (cover < kBlanketCover) return;
                 tris.push_back({p.p, q.p, r.p, 1.0f - std::min(1.0f, cover * kBlanketGain) * (1.0f - s.dissolve)});

@@ -44,6 +44,7 @@ constexpr int kShellCut = 1;
 constexpr float kProneHeight = 0.5f, kProneWait = 2.0f;
 // OURS (frame(), shell()): the shell's build-up, read off dev/webwall-1's footage (webblanket.h): the share of its pieces drawn at the first hit, the ceiling it
 // grows towards after the first, second and later hits, its time constant in seconds, and the least a later hit lifts it to (a share of the ceiling before).
+constexpr float kPatchStart = 0.05f, kPatchGrow = 1.3f, kPatchPower = 1.3f;  // the patch's radius in metres: kPatchStart + kPatchGrow * grow ^ kPatchPower
 constexpr float kGrowFirst = 0.2f, kGrowTau = 0.15f, kGrowBump = 0.8f;
 constexpr float kGrowCeiling[3] = {0.7f, 0.92f, 1.0f};
 // OURS (frame()): how long a shell waits for the web status to take its hit.
@@ -378,8 +379,11 @@ struct HostWebBlankets::Impl {
         int ped;
         float fade = -1.0f;  // as Live's
         std::vector<Mat4> joints;
+        Vec3 centre{};        // the first hit's point now
         float waited = 0.0f;  // seconds since the hit while the web status has not yet taken it
         bool taken = false;   // the status has had the hit's build-up
+        Vec3 hit{};           // the first hit's point (MSM2 world) until it is placed in the torso's frame, then that place (hitLocal)
+        bool placed = false;
         int hits = 1;         // the web shots that hit him since the shell began
         float grow = kGrowFirst;  // the share of the shell's pieces drawn
     };
@@ -432,6 +436,13 @@ struct HostWebBlankets::Impl {
             m.r[3] = {from.x - at.x, from.y - at.y, from.z - at.z, 1.0f};
             limb[l] = m, turned[l] = true;
         }
+        // The first hit's point goes into the torso's frame at the first frame and with it afterwards.
+        const auto through = [](const Vec3& p, const Mat4& m) {
+            return Vec3{p.x * m.r[0].x + p.y * m.r[1].x + p.z * m.r[2].x + m.r[3].x, p.x * m.r[0].y + p.y * m.r[1].y + p.z * m.r[2].y + m.r[3].y,
+                        p.x * m.r[0].z + p.y * m.r[1].z + p.z * m.r[2].z + m.r[3].z};
+        };
+        if (!w.placed) w.hit = through(w.hit, msm2::InverseAffine(frame)), w.placed = true;
+        w.centre = through(w.hit, frame);
         w.joints.resize(shell->bindModel.size());
         for (size_t i = 0; i < w.joints.size(); ++i) {
             const int l = shell->limbOf[i];
@@ -626,7 +637,7 @@ void HostWebBlankets::setGuest(uint32_t guestClass, int ped) {
 }
 
 void HostWebBlankets::wall(int ped, const Vec3& normal, const Vec3& hero, WebBlanketWorld& world) { m_->add(ped, normal, true, hero, world); }
-void HostWebBlankets::shell(int ped) {
+void HostWebBlankets::shell(int ped, const Vec3& at) {
     Impl& m = *m_;
     if (!m.shell && !m.shellFailed) {
         try {
@@ -644,7 +655,8 @@ void HostWebBlankets::shell(int ped) {
             ++w.hits;
             return;
         }
-    m.worn.push_back({ped, -1.0f, {}, 0.0f, false});
+    m.worn.push_back({ped, -1.0f, {}, {}, 0.0f, false});
+    m.worn.back().hit = at;
     for (size_t i = 0; i + kMostShells < m.worn.size(); ++i)
         if (m.worn[i].fade < 0.0f) m.worn[i].fade = 0.5f;
 }
@@ -705,7 +717,8 @@ void HostWebBlankets::frame(bool playing, float clipTime, float dt, const Vec3& 
         if (w.fade >= 0.0f && (w.fade -= dt) <= 0.0f) return true;
         if (!m.wear(w, world)) return true;
         w.grow += (kGrowCeiling[std::min(w.hits, 3) - 1] - w.grow) * (1.0f - std::exp(-dt / kGrowTau));
-        m.sheets.push_back({&m.shell->model, &m.shell->mask, w.joints, w.fade >= 0.0f ? 1.0f - w.fade / 0.5f : 0.0f, w.ped, kShellCut, w.grow});
+        m.sheets.push_back({&m.shell->model, &m.shell->mask, w.joints, w.fade >= 0.0f ? 1.0f - w.fade / 0.5f : 0.0f, w.ped, kShellCut, w.grow, w.centre,
+                            kPatchStart + kPatchGrow * std::pow(w.grow, kPatchPower)});
         return false;
     });
 }
