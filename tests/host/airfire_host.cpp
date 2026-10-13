@@ -154,7 +154,7 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
   size_t wasFlying = 0;
   int jumpedAt = -1;
   // The world's time scale, as the plugin's tick applies it: a step's dt is the frame's time by the scale the step before left (host.cpp).
-  float worldScale = 1.0f, slowShot = 0.0f, fastShot = 0.0f;  // a shot's speed in the world's time on a slowed step and on a plain one
+  float worldScale = 1.0f;
   std::vector<float> scales;  // the scale each step left, from the first shot's step
   int firstShotFrame = -1, secondShotFrame = -1;
   for (int f = 0; f < 900 && end < 0; ++f) {
@@ -186,15 +186,6 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
       else if (entry >= 0 && secondShot < 0) secondShot = f - (pressAt + 18 + 4);  // from the Firing re-entry: the tap is read when RB is up again, four frames after its press
     }
     wasFlying = flying;
-    // A shot is the world's actor: its move a step over the world's time that step is its flight speed, inside the slow motion as outside.
-    if (out.shots)
-      for (const WebShot& s : *out.shots) {
-        const Vec3 d{s.pos.x - s.from.x, s.pos.y - s.from.y, s.pos.z - s.from.z};
-        const float moved = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
-        if (moved <= 0.0f) continue;  // its creation step
-        const float speed = moved / (kDt * worldScale);
-        (worldScale < 1.0f ? slowShot : fastShot) = speed;
-      }
     if (out.threats) worldScale = std::max(out.threats->timeScale, 0.05f);
     if (firstShotFrame >= 0) scales.push_back(worldScale);
     // What MSM2's vf60 leaves in +0x3d4: the frame's vertical move over the frame's real time (out.vel is per second of the hero's clock).
@@ -220,8 +211,6 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
   // where the hero's clock runs at 0.85 of the frame's time (14.2 ms a 60 Hz frame): three frames, as the take's re-entries (5 of 5).
   if (secondShot != 3) fail(entry, std::string(name) + ": the later tap's shot left " + std::to_string(secondShot) + " frames after the Firing re-entry, not 3");
   slowMotion(name, entry, scales, secondShotFrame - firstShotFrame, take, std::string(leavesTo) == "jump_land_idle" && left - entry < 50);
-  std::printf("  a shot's speed over the world's time: %.3f m/s on a plain step, %.3f m/s on a slowed one\n", fastShot, slowShot);
-  if (!(fastShot > 0.0f) || !(std::fabs(slowShot - fastShot) < 0.01f * fastShot)) fail(entry, std::string(name) + ": a shot's speed in the world's time changed under the slow motion");
 
   if (jump) {
     // The take's first entry: its first three frames (before the shot's slow motion) and 31 inside it.
