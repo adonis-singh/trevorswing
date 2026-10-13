@@ -2814,3 +2814,17 @@ Disagreements between docs/re/enemy-react.md "BotReactMeleeWallFlopNodeDef's exe
 ### Tests on the final tree [run; tools/capped.sh, exact names, ulimit -c 0]
 Whole tree built (ninja, 1292 steps, exit 0). `ctest -R '^(bot_wallflopnode_oracle|bot_hitreact_oracle|bot_knockupnode_oracle|bot_knockupcomm_oracle|bot_hitreact_replay_enemyreact-2|bot_hitreact_replay_enemyreact-3)$'`: 6 of 6 pass. `ctest -R '^bot_'`: all pass but `bot_react_replay` (1 mismatch, "frame 5899 rg_imp: replay: 0x36a0db0 is not recorded"); it fails the same way in main's head build data/build-head/3578fe922.../build, so it is not from this change (not looked into).
 Not done: nothing hosted; no game run; the deferred state change and a bot without the hit react component are not covered by the oracle (see above); the oracle gap of section 1 ("over: the elapsed time in f64") is not closed (part A forbade editing hit_react's oracle).
+
+## Lead review of round twenty-seven (claude, 2026-10-13)
+
+A Sonnet 5.5 round (the user's rule since today). Two commits cherry-picked on main 56641c2c3; whole tree built.
+- [run] bot_wallflopnode_oracle (new), bot_hitreact_oracle, two of its replays, the knock up's three oracles, bot_genericreact_oracle,
+  bot_flyback_oracle, bot_deathstate_oracle, enemy_host, webthrow_host: 12 of 12 pass.
+- Lead mutant in port/bot/wall_flop_node.cpp: the clamp's operands swapped (`max(0, x)` for `max(x, 0)`: differs for a NaN and for
+  -0): bot_wallflopnode_oracle fails. Restored. The port's body read against the worker's seven steps: agrees.
+- port/bot/CMakeLists.txt had two overlapping `target_sources` lines from two merges (the worker flagged it): made one (my commit).
+- Part A's one open survivor is a real gap, not closed yet: "over: the elapsed time in f64" gives 0 mismatches because no oracle case
+  has `now - start` within half a float step under `end`; so whether the exe compares in float or in double there is not shown, and
+  the port's `float()` is the earlier worker's reading. To close next: cases in that window, then the mutant again.
+- The eight wall flop survivors are constructor values the executor overwrites on every path (equivalent for the executor; they are
+  the state's to check when BotStateWallFlop's own functions are ported).
