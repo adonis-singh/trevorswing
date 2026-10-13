@@ -61,10 +61,9 @@
 // hero / world (1.7): Ported::step multiplies the hero's dt by it, so HeroWeaponStateFiring's clock, the firing-over test 0x115e000 and the air fire's vertical
 // motion (vf60's undo) run as in MSM2 and the state ends by its own ported length.
 // Not MSM2 here in the air, named STAND-IN in webshooter.cpp (in addition to the above):
-// - The slow motion's place in the frame: MSM2 runs the manager's update, the resolve and the match component after the shot's event in the same frame
-//   (dev/airfire-1: the frame after the event is already scaled); the host's resolve comes before the hero's states in a step, so the manager's first update is
-//   the next step's and the whole slow motion is one frame later, start and end. Record 3's target, HeroWAMUser's +0x16c bit 2 (record 5's rule) and a delayed
-//   start (0x10b9400 with a time of 0 or more: the melee air states') are not hosted; the other states' 0x10b6c30 at their exits do not end the air assist.
+// - Record 3's target, HeroWAMUser's +0x16c bit 2 (record 5's rule) and a delayed start (0x10b9400 with a time of 0 or more: the melee air states') are not
+//   hosted; the other states' 0x10b6c30 at their exits do not end the air assist. (The slow motion's place in the frame is MSM2's: the manager's update and
+//   the system's resolve after the hero's states, the match component at the next frame's start: Ported::timeScaleFrame, dev/airslow-1.)
 // - Of what Ported::step runs, only the shots' flight takes the world's dt while the hero's scale is not 1; the threats' frame and the web status' timers take
 //   the hero's (0.5 s at 1.7 times the world's).
 // - The counter HeroWAMUser +0x11c (its listener 0xfba320: +1 per Firing entry, the window 2 s restarted by each) picks the step row;

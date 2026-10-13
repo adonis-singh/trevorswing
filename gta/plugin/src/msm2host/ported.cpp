@@ -832,6 +832,30 @@ public:
         st::TmSet<float>(tm(), 0xa8c, 1e30f);  // seconds since the last TransitionGroundJump: none
     }
 
+    // The frame's time scale, after the hero's states as in MSM2 (dev/airslow-1 and dev/finisher-feel-1: the hero's update, the time scale components' and
+    // HeroTimeScaleManager's updates, then the system's resolve 0x2dafaf0 last; the scale it leaves is the next frame's): the slow motion of the clips' own
+    // TimeScale events (finisher_feel.h: the hero clip of a melee move and the anim camera's clip start components when their clocks pass the events) and the
+    // hero's time scale manager (webshooter.h: the air shot's), whose start in this frame's states is in this frame's resolve.
+    void timeScaleFrame(float dt) {
+        const msm2::animgraph::Instance* heroClip = move_ == Move::MeleeSynced ? anim_.heroGraph().Current(0) : nullptr;
+        if (heroClip) {
+            const std::vector<uint64_t> assets = dynamic_cast<FinisherAnim&>(anim_).currentHeroClipAssets();
+            if (assets != feelHeroAssets_) {
+                feelHeroAssets_ = assets;
+                feel_->setHeroEvents(feelEvents_->ofHeroClips(assets));
+            }
+        } else if (!feelHeroAssets_.empty()) {
+            feelHeroAssets_.clear();
+            feel_->setHeroEvents({});
+        }
+        const float heroTime = heroClip ? heroClip->duration * heroClip->phase : 0.0f;
+        for (const uint32_t channel : wam_->takeTimeScaleClears()) feel_->cancel(channel);
+        feel_->setKillMove(heroClip != nullptr && wam_->moveKills());
+        // The components count real time (realStepDt_); the hero clip's and the camera clip's clocks are the scaled game time.
+        webShooter_->heroTimeScale(dt, rawStepDt_, *feel_);  // HeroTimeScaleManager's update: its channel's scale, before the resolve
+        threats_->setExternalTimeScale(feel_->frame(heroClip != nullptr, heroTime, animCam_.active(), animCam_.clipTime(), realStepDt_));
+    }
+
     Output step(float dt, double inputDt, const Pad& pad, const Observed& obs, World& world) override {
         // A clip's slow motion slows GTA's world (SET_TIME_SCALE, which scales GET_FRAME_TIME) and the hero with it: MSM2's hero clip runs on the
         // scaled game time (dev/finisher-feel-2, Kill_v11: the clip's second TimeScaleStartEvent, at 1.440 s of the clip, comes 127 real frames after
@@ -840,7 +864,10 @@ public:
         // the feel's update, the host sets it on GTA after the step).
         rawStepDt_ = dt;  // the world's (scaled) frame time, the anim camera's clip clock
         realStepDt_ = dt / std::max(feel_->scale(), 0.05f);
-        // The hero actor's own time scale (webshooter.h: 1.7 under the air shot's slow motion, else 1): his components' dt is the world's times it.
+        // The hero actor's own time scale (webshooter.h: 1.7 under the air shot's slow motion, else 1): his components' dt is the world's times it. The match
+        // component that sets it updates at the frame's start, under the global scale the last frame's resolve left (dev/airslow-1: hts_match before the
+        // hero's states, the actor's scale 1.063 on the frame after the shot's, in that frame's own vf60).
+        webShooter_->heroTimeScaleMatch(dt * webShooter_->heroActorScale(), feel_->scale());
         dt *= webShooter_->heroActorScale();
         const Mat4 previousActor = xf_;
         world_ = &world;
@@ -870,29 +897,10 @@ public:
         dodge_.update(dt, {move_ == Move::Fall && air_.fall(),
                            move_ == Move::SwingKick || move_ == Move::MeleeSynced || air_.windup(),
                            move_ == Move::Swing});
-        // The slow motion of the clips' own TimeScale events (finisher_feel.h): the hero clip of a melee move and the anim camera's clip start components when
-        // their clocks pass the events.
         {
             const msm2::animgraph::Instance* heroClip = move_ == Move::MeleeSynced ? anim_.heroGraph().Current(0) : nullptr;
-            if (heroClip) {
-                const std::vector<uint64_t> assets = dynamic_cast<FinisherAnim&>(anim_).currentHeroClipAssets();
-                if (assets != feelHeroAssets_) {
-                    feelHeroAssets_ = assets;
-                    feel_->setHeroEvents(feelEvents_->ofHeroClips(assets));
-                }
-            } else if (!feelHeroAssets_.empty()) {
-                feelHeroAssets_.clear();
-                feel_->setHeroEvents({});
-            }
-            const float heroTime = heroClip ? heroClip->duration * heroClip->phase : 0.0f;
-            meleeWebFrameStep(heroClip, heroTime, dt);
+            meleeWebFrameStep(heroClip, heroClip ? heroClip->duration * heroClip->phase : 0.0f, dt);
             yankWebFrameStep();
-            for (const uint32_t channel : wam_->takeTimeScaleClears()) feel_->cancel(channel);
-            feel_->setKillMove(heroClip != nullptr && wam_->moveKills());
-            // The components count real time (realStepDt_); the hero clip's and the camera clip's clocks are the scaled game time.
-            webShooter_->heroTimeScale(dt, rawStepDt_, *feel_);  // HeroTimeScaleManager's update: its channel's scale, before the resolve
-            threats_->setExternalTimeScale(feel_->frame(heroClip != nullptr, heroTime, animCam_.active(), animCam_.clipTime(), realStepDt_));
-            webShooter_->heroTimeScaleMatch(dt, feel_->scale());  // the match component: the actor's scale under the resolved global scale
         }
         // The attack records' component batches (HeroDodgeManager's drain and attack blocks, HeroSpiderSenseManager).
         threats_->frame(now_, dt, uint32_t(frame_), pos_, xyz(tm().cam.r[3]),
@@ -1012,6 +1020,7 @@ public:
         animAdvance();
         if (!std::exchange(impactBatched_, true)) wam_->impactBatch();  // after the advance: the fire reads this frame's clip time
         webShooter_->shots(webShooterFrameIn());
+        timeScaleFrame(dt);
         attitude_.phaseB(dt_, attitudeInputs());
         if (move_ != Move::WallCrawl) crawl_->hunterFrame(crawlFrameIn());
         msm2::wallprobe::WallBasis crawlBasis;
