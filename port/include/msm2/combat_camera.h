@@ -28,7 +28,16 @@ constexpr size_t kZoomEntry = 0x540,     // the ZoomToFitEnemies entry in use (C
                  kFramePointCount = 0x538,  // i32
                  kFraming = 0x53c,       // u8: the solve pushes its pivot by the frame points (0x993100)
                  kConfig = 0x3d8,        // the CombatCameraConfig, a pointer
-                 kFrameMatrix = 0x1018;  // Mat4: the frame the framing frustum is built in (the camera actor's matrix at the enter)
+                 kFrameMatrix = 0x1018,  // Mat4: the frame the framing frustum is built in (the camera actor's matrix at the enter)
+                 kYaw = 0x2cc, kPitch = 0x2d0, kBasis = 0x210,  // FollowCameraMover's: the angles (rad) and the Mat3 they turn in
+                 kTarget = 0xfb0,           // Vec3: the tracked target position the boom hangs from
+                 kCollisionSource = 0xfd4,  // Vec3: where the collision check starts
+                 kWanted = 0xfe0,           // Vec3: the camera position before the collision
+                 kBoomOffset = 0x1058,      // the blended BoomMod.OffsetDist (the reset copies it), added to the distance
+                 kSideOffset = 0x105c,      // the blended BoomMod.DynamicFramingOffset: a shift along the view's right
+                 kShortened = 0x1078,       // u8: the collision scale is below 1
+                 kPastLimit = 0x1079,       // u8: the collision scale is above the limit of the camera actor's component 0xc200c50 (+0x2bc)
+                 kCollisionScale = 0x107c;  // f32: the collision's length scale, kept from frame to frame
 
 // ZoomToFitSpeed (0x20 bytes, the fields from +8). A field an asset leaves out keeps the class default (SetDefaults vf10 0x1ecac70), given here.
 struct ZoomSpeed {
@@ -94,5 +103,42 @@ Vec3 PlanePush(const Vec4 planes[6], const Vec3& point);
 // (its position relative to the pivot so far, against the planes, times twice its weight capped at 0.5) is taken by ExpDecay(0, length, -10 - 30 *
 // Sat(length * 4/3), dt).
 Vec3 FramePivot(const uint8_t* mover, const Vec3& pivot, float dt, const Frustum& frustum);
+
+// ---- the solve -------------------------------------------------------------------------------------------------------------------------------
+// vf23 0x990870(mover, target, dt, snap, collide): the position chain's slot (FollowCameraMover's is 0x3343510). FrameA calls it with dt 0.001 and
+// neither flag and it returns at once; FrameB calls it with the frame's dt and collide; the activation with snap.
+struct SolveIn {
+  bool target = false;            // the second argument is not null
+  bool targetActor = false;       // [target +0x10] is not null
+  uint32_t targetActorFlags = 0;  // [[target +0x10] +0x10]: bit 10 skips the solve
+  bool snap = false, collide = false;
+  bool node = false;              // 0x3346a20(mover) (the camera component's node, 0x2983930) and its +0x10 are not null: the lens is set
+  float fovDegrees = 0;           // the blender's blended FOV (+0x228 +0x28)
+  const uint8_t* hitEffects = nullptr;  // the CombatCameraHitEffects component (handle +0x1014): its lens 0x9d3df0 rides on the FOV
+  float* cameraLens = nullptr;    // the camera component's +0x74 (handle +0x48), set through 0x2983b20 and read back by the framing frustum
+  float viewport41c = 0;          // the framing frustum's divisor (FramingFrustum)
+  const float* frustumMult = nullptr;   // the config's FrustumSize
+  DistanceIn distance;
+  float pitchOffset = 0;          // +0x360 of the component at the handle +0xff0, taken off the pitch
+  Vec3 actorPosition{};           // 0x29ba760(mover): the camera actor's node position (zero without a node)
+  bool offsetComponent = false;   // the camera actor has the component 0xc1fe940
+  Vec3 offset{};                  // its +0x48 (0x3333a70)
+  float scaleLimit = 0;           // +0x2bc of the camera actor's component 0xc200c50
+  bool actorNode = false;         // [[mover +0x10]] is not null: the position is set (0x2cf6a30)
+};
+struct SolveWorld {
+  virtual ~SolveWorld() = default;
+  // 0x334ae60(camera actor, 0, dt, &offset, &out, &scale, node, &from, 0.0f): the camera collision (CameraCollision_Update on the actor's component
+  // 0xc200a60; without one out = offset and scale = 1). `out` comes in as offset * scale.
+  virtual void Collide(const Vec3& from, const Vec3& offset, float dt, Vec3& out, float& scale) = 0;
+};
+struct SolveOut {
+  bool ran = false;
+  bool offsetSet = false;    // the framing push moved the pivot: the component 0xc1fe940's +0x48 takes `offset` (0x3333fc0)
+  Vec3 offset{};
+  bool positionSet = false;  // the camera actor's node takes `position`
+  Vec3 position{};
+};
+SolveOut Solve(uint8_t* mover, float dt, const SolveIn& in, SolveWorld& world);
 
 }  // namespace msm2::combatcam

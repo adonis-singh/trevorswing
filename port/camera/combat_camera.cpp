@@ -4,6 +4,8 @@
 
 #include <cstring>
 
+#include "msm2/camera.h"
+#include "msm2/hit_effects.h"
 #include "msm2/math.h"
 
 namespace msm2::combatcam {
@@ -128,6 +130,51 @@ Vec3 FramePivot(const uint8_t* m, const Vec3& pivot, float dt, const Frustum& fr
     const bool tiny = sq < FloatFromBits(0x26901d7du);  // .rdata 0x52f8500: 1e-15
     const sf dx = tiny ? taken : scale * x, dy = tiny ? sf(0.0f) : scale * y, dz = tiny ? sf(0.0f) : scale * z;
     out = {float(dx + out.x), float(dy + out.y), float(dz + out.z)};
+  }
+  return out;
+}
+
+SolveOut Solve(uint8_t* m, float dt, const SolveIn& in, SolveWorld& world) {
+  SolveOut out;
+  if (!in.target || rd<uint64_t>(m, kConfig) == 0 || !(in.snap || in.collide) || !in.targetActor || (in.targetActorFlags >> 10 & 1)) return out;
+  out.ran = true;
+  if (in.node) camera::Camera_SetFov(*in.cameraLens, hitfx::Lens(in.hitEffects, float(sf(in.fovDegrees) * FloatFromBits(0x3c8efa35u))));  // .rdata 0x52f850c
+  DistanceStep(m, dt, in.distance);
+  const float yaw = rd<float>(m, kYaw);
+  const Vec3 d = FromYawNegPitch(yaw, float(sf(rd<float>(m, kPitch)) - in.pitchOffset), 1.0f);
+  const Mat3 b = rd<Mat3>(m, kBasis);
+  const sf boom = sf(rd<float>(m, kBoomOffset)) + rd<float>(m, kDistance);
+  const Vec3 target = rd<Vec3>(m, kTarget), actor = in.actorPosition;
+  // The camera's place relative to its actor: the target less the boom along the view.
+  const sf px = (sf(target.x) - ((sf(d.y) * b.r[1].x + sf(d.x) * b.r[0].x) + sf(d.z) * b.r[2].x) * boom) - actor.x;
+  const sf py = (sf(target.y) - ((sf(d.y) * b.r[1].y + sf(d.x) * b.r[0].y) + sf(d.z) * b.r[2].y) * boom) - actor.y;
+  const sf pz = (sf(target.z) - ((sf(d.x) * b.r[0].z + sf(d.y) * b.r[1].z) + sf(d.z) * b.r[2].z) * boom) - actor.z;
+  const Vec3 place{float(px), float(py), float(pz)};
+  const Vec3 framed = m[kFraming] ? FramePivot(m, place, dt, FramingFrustum(*in.cameraLens, in.viewport41c, in.frustumMult)) : place;
+  const sf dx = sf(framed.x) - px, dy = sf(framed.y) - py, dz = sf(framed.z) - pz;
+  const Vec3 level = FromYawNegPitch(yaw, 0.0f, 1.0f);
+  const sf ux = level.z, uy = 0.0f, uz = -sf(level.x);  // 0x3128d80: the level view's right
+  const sf side = rd<float>(m, kSideOffset);
+  const sf wy = ((ux * b.r[0].y + uy * b.r[1].y) + uz * b.r[2].y) * side + (sf(framed.y) + actor.y);
+  const sf wz = ((ux * b.r[0].z + uy * b.r[1].z) + uz * b.r[2].z) * side + (sf(framed.z) + actor.z);
+  const sf wx = ((uy * b.r[1].x + ux * b.r[0].x) + uz * b.r[2].x) * side + (sf(framed.x) + actor.x);
+  wr<float>(m, kWanted, float(wx)), wr<float>(m, kWanted + 4, float(wy)), wr<float>(m, kWanted + 8, float(wz));
+  const auto moved = [](sf v) { return v < 0.0f || v > 0.0f; };  // vucomiss / jne: an unordered difference counts as none
+  if ((moved(dx) || moved(dy) || moved(dz)) && in.offsetComponent) {
+    out.offsetSet = true;
+    out.offset = {float(dx + in.offset.x), float(dy + in.offset.y), float(dz + in.offset.z)};
+  }
+  const Vec3 from = rd<Vec3>(m, kCollisionSource);
+  const Vec3 offset{float(wx - from.x), float(wy - from.y), float(wz - from.z)};
+  float scale = rd<float>(m, kCollisionScale);
+  Vec3 placed{float(sf(scale) * offset.x), float(sf(scale) * offset.y), float(sf(scale) * offset.z)};
+  world.Collide(from, offset, dt, placed, scale);
+  wr<float>(m, kCollisionScale, scale);
+  m[kPastLimit] = scale > in.scaleLimit;
+  m[kShortened] = !(scale >= 1.0f);
+  if (in.actorNode) {
+    out.positionSet = true;
+    out.position = {float(sf(placed.x) + from.x), float(sf(placed.y) + from.y), float(sf(placed.z) + from.z)};
   }
   return out;
 }
