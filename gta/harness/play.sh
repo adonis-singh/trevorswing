@@ -17,7 +17,10 @@ python3 -c 'import sys; sys.path.insert(0, "gta/harness"); import boot; boot.ins
 mkdir -p "$GTA_CTL"
 : > "$GTA_CTL/in.txt"
 : > "$GTA_CTL/out.txt"
-export XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 DISPLAY=:0
+export XDG_RUNTIME_DIR=/run/user/1000 DISPLAY=:0
+# The desktop's Wayland socket (wayland-0 or wayland-1 by login; the harness's gamescopes are gamescope-N).
+WAYLAND_DISPLAY="$(basename "$(ls "$XDG_RUNTIME_DIR"/wayland-[0-9] | head -n1)")"
+export WAYLAND_DISPLAY
 # Wine draws through the desktop's Xwayland. KWin starts it with an auth file of its own; Hyprland's needs none.
 if pgrep -x kwin_wayland >/dev/null; then
   XAUTHORITY="$(ps -C kwin_wayland -o args= | grep -oP -- '--xwayland-xauthority \K\S+')"
@@ -25,7 +28,7 @@ if pgrep -x kwin_wayland >/dev/null; then
 fi
 # The player hears the game: the speakers, not the harness sessions' silent sink (which the sound server may have
 # remembered for the game's stream).
-PULSE_SINK="$(pactl get-default-sink)"
+PULSE_SINK="${TREVORSWING_PLAY_SINK:-$(pactl get-default-sink)}"  # TREVORSWING_PLAY_SINK=trevorswing_games: a silent check of this script
 export PULSE_SINK
 export GAMEID=umu-3240220 PROTONPATH="$HOME/.local/share/Steam/compatibilitytools.d/GE-Proton11-3"
 export WINEPREFIX="$GTA_PREFIX" WINEDLLOVERRIDES="dinput8=n,b;xinput1_4=n,b;version=n,b"

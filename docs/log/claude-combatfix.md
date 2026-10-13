@@ -1537,7 +1537,7 @@ The user on the air combo's clip: "trevor just goes full out of view in air comb
 - Three attempts that changed nothing live, kept in the history (916ddeb41, 185746072, fd7b1a55e): the Jump's callback needs the fall driver's
   view and threw in jump_to_air_host; `camTarget_.at(position, 0)` alone writes point A, which mode 0 does not read (aircombo11: +30.8 degrees
   again); counting the state as a jump state for the camera settings did not move the target either (aircombo12: the same).
-- Fix [ours], 5256bc6cc, ported.cpp: `jumpAirEnter` puts the target in its point mode (`targetMode(3, 2)`, as the web zip's entry does) and
+- Fix [ours], a7a2d411d on main, ported.cpp: `jumpAirEnter` puts the target in its point mode (`targetMode(3, 2)`, as the web zip's entry does) and
   cameraFrame moves the point with the hero each frame (the zip's callback rule, 0x1061090(cm, 0, actor position, 0)). The mode change blends
   from the last output (0x1064e60), so there is no cut; the next state's `stateChange` releases it as after a zip.
 - Live [aircombo13-*, run and measured with data/scratch/claude/camview.py]: through the jump, the air hits and the fall Trevor is at most 9.7
