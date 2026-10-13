@@ -295,8 +295,9 @@ class Pair:
         return (h, e) if h and e else (None, None)
 
     def host_enemy_pos(self, i: int):
+        """The bot's MSM2 actor (what the take's WAMTarget transform is); the GTA ped follows it by the clip's own root."""
         e = self.h.enemy[i].get(self.gid)
-        return e["ped"] if e else None
+        return e["bot"] if e else None
 
 
 def bar_clip(P: Pair):
