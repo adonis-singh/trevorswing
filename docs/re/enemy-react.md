@@ -540,3 +540,13 @@ velocity becomes the push); a direction still zero: from the damager to the bot 
 node's +0x110: the playing clip is interrupted (0x2991bd0, 0x28caf40, the message 0xae5b1092), +0x89 bit 1 is set and the start time is the playing
 clip's time. +0x89 bit 4 for the node's +0x114 or a slot type 0x4e. The state change, the behavior's phase 3, 0x4b1810, 0x4b25a0(the node's +0x140),
 0x4b1350, the effect 0x4aeac0, the wall reaction (Heavy for a travel of 4 m or more, else Light with its second member off), six flag bits.
+
+What the takes show of BotStateKnockUp [run: tests/bot/knockup_replay.cpp on dev/enemyreact-2, -5, -7; 18 entries, 710 updates]:
+- The launcher's knock up (class 0x71203efc React_KnockUp_Attack, flags 0x0b / +0x89 0x20): PeakHeight 3.00 in 0.52 .. 0.69 s (the node's time with its
+  draw), DescendHeight 0.40 in 0.35 s, TravelDistance 1.25, risen 0.35 .. 0.37 (the synced clip's own rise; 0 when the knock up does not continue a
+  synced reaction: flags 0x0a at enemyreact-5 3726): the state rises the remaining 2.63 m in 0.49 .. 0.64 s from a vertical velocity of 8.3 .. 11.2 m/s.
+- An air combo hit on the lifted bot enters BotStateKnockUp again: class 0x16884cc6, flags 0x0d, PeakHeight 0 (up for 0.033 s), DescendHeight 0.25
+  in 0.50 s, TravelDistance 1.50; and classes 0x1d3d3f95 / 0x6a3a0f03 with flags 0x4d (the AirCombatMotion gives the height; travel 1.0 / 2.5).
+- Params +0x89 bit 7 is 0 or 1 from entry to entry (0xa0, 0x20): nothing writes it (the constructor keeps it), it is what the stack held.
+- Every knock up of the takes that reaches phase 3 does so by the descent's time; none lands inside the state (the mover's clock stays below 0).
+  The descent's step is the whole frame's in every frame (0x2daf300(0x9f97420, 0xb) at 0.5 or more).

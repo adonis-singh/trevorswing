@@ -2157,3 +2157,150 @@ Cherry-picked on main afd76f6d8 in data/worktrees/claude-phase1; whole tree buil
 - Next (fresh worker): BotStateHitReactGame and BotStateKnockUp as ports (OnEnter 0x8484f0, Update 0x8497e0, motion 0x849a60), the
   knock up executor 0x4b89b0, BotStateKnockback 0x4b93b0; what sets WAMTarget bit 3 is in BotStateKnockUp's vf2 (needed by the jump to
   an air target).
+
+
+## Round twenty-four (2026-10-13): BotStateKnockUp and its executor 0x4b89b0 ported (item 1), with the hosting plan. Items 2 (BotStateHitReactGame) and 3 (BotStateKnockback) NOT started
+
+Commits on claude-yankport (on main b8e2ce848): 33043d54a (the two ports, their oracles, the replay, docs/re) and the commit with this log, the take's
+spec and PENDING. New files: port/bot/knock_up.cpp, port/bot/knock_up_node.cpp, tests/bot/knockup_oracle.cpp, tests/bot/knockupnode_oracle.cpp,
+tests/bot/knockup_replay.cpp, re/specs/enemyreact/knockup_env.spec. Changed: port/include/msm2/bot_react.h (appended; three comments on the mover's
++0x6dc corrected), port/bot/generic_react.cpp (a variable renamed and its comment: no behavior change, bot_genericreact_oracle passes), the two
+CMakeLists, docs/re/enemy-react.md ("Round twenty-four": what every function does), PENDING.md (one sentence). Nothing under gta/plugin/ or
+tests/host/ touched. Nothing ran in a game; no game or lock was touched.
+
+### 1. The ports [run]
+| function | address | oracle cases | checks | mismatches |
+|---|---|---|---|---|
+| OnEnter (vf2) | 0x8484f0 | 1,000,000 | 7,000,000 | 0 |
+| the plan (vf28) | 0x847f00 | 1,000,000 | 7,000,000 | 0 |
+| the communicator's point | 0x8496e0 | 1,000,000 | 7,000,000 | 0 |
+| the phase | 0x84a6b0 | 1,000,000 | 7,000,000 | 0 |
+| the motion | 0x849a60 | 1,000,000 | 7,000,000 | 0 |
+| the clip's rate | 0x8494b0 | 1,000,000 | 7,000,000 | 0 |
+| Update (vf10) | 0x8497e0 | 1,000,000 | 7,000,000 | 0 |
+| the knock up node's executor | 0x4b89b0 | 1,000,000 | 3,000,000 | 0 |
+- tests/bot/knockup_oracle.cpp (bot_knockup_oracle: 49,000,000 checks, 9 s): every case runs all seven functions, each on its own random state,
+  params, mover, communicator and callee answers. 51 engine callees are stubs with the same answers for both sides, logging their calls; the exe's
+  own run: 0x3676910 (the timed value), 0xfdd410 (the WAMTarget's bit), vf28 inside OnEnter and the motion (through the fake vtable), 0x8496e0 inside
+  OnEnter and Update, 0x31297d0, 0x3113b60, 0x3113120 and ucrtbase's expf. Compared: the logs and every byte of the state, the mover, the
+  communicator, the AirCombatMotion, the WAMTarget and the two anim instances; a NaN as "a NaN". 0 mismatches on the first run.
+- tests/bot/knockupnode_oracle.cpp (bot_knockupnode_oracle, 1 s): the exe's own constructor 0x847d70 and continue test 0x4b1b70; 35 stubs; the state
+  change taken at once. First run: every case differed in the params' first word: the constructor reads the state class's crc from the class info
+  0x3f5ba0, which the oracle stubs with an empty one. With the stub's info given crc32_name("BotStateKnockUp"): 0 mismatches. So the crc is NOT
+  checked by the oracle; the takes' 18 recorded params have it (the replay checks it).
+- Oracle limits, said plainly: 0x3676910's clocks of flag bits 1 and 3 are not drawn; a null communicator in the phase and the motion is not drawn
+  (the exe reads it unchecked); the floats are kept small (ucrtbase's expf, mapped without its kernel32, aborts on an overflow or underflow report:
+  the first run died there); the deferred state change list of the executor is not run; 0x849190 (the state's impact), 0x32cf230 (the clip's
+  facing), 0xfaa950 (the AirCombatMotion's step), 0xafa230 (the CeilingCushioner), vf21, vf26, vf19 are stubs (not ported: the env's).
+- Read, not ported: OnExit 0x848ff0, vf5 0x848470, vf8 0x848450, vf11 0x8498c0 (docs/re has what they do).
+
+### 2. Mutants, made in the port's code, 1,000,000 cases each (mismatching checks) [run; detached units claude-yankport-mutants / -mutants2]
+- knock_up.cpp, 72 of 72 caught. enter: a zero direction kept: 514,319; enter: Back at a dot of 0: 88,417; enter: flag bit 0 requests the class too: 558,815; enter: the impact time at 0 set: 20,924; enter: the start time at 0 set: 20,571; enter: the WAMTarget's bit 2 for bit 3: 635,113; enter: the rise's time not kept at 0: 32,125; enter: the risen height's time by g for 2g: 366,867; enter: the event's estimate over the descent alone: 204,519; enter: an unordered event time kept: 117,779; enter: the shader for any high word: 200,161; enter: mover +0x77c bit 17 not set: 466,160; enter: the forward facing by bit 2: 695,235; enter: the fallback facing's y +0: 252,848; enter: the hit react told without the class test: 373,730; enter: the mover's limits with bit 5: 375,457; enter: bit 3 also with bit 2: 155,898; plan: the time to the peak may be 0: 979,726; plan: the descent's gravity halved: 1,877,785; plan: a travel of 0 returns: 84,600; plan: flag 4 still reads the clip: 550,386; plan: the clip's travel always flat: 202,270; plan: a clip travel above 0 scales: 16,561; plan: the drag's speed without the -1: 561,252; plan: the drag only below 0: 175,259; plan: the y velocity with flag 8: 476,989; plan: the vertical velocity's sign: 2,790,880; point: also in phase 2: 314,806; point: without the vertical velocity: 1,431,757; phase: 0 -> 1 for a communicator state 4: 83,863; phase: 1 stays 1 at state 4: 65,302; phase: an unordered time left ends the rise: 97,463; phase: over at a mover +0x6dc of 0: 12,045; phase: the loop class every frame: 202,668; phase: an unordered damager time goes on: 49,345; phase: the changed bit kept: 76,281; phase: the loop's place without the instance's bit: 21,276; motion: the hold at an equal time: 52,791; motion: the hold's time times 2: 52,392; motion: the hold at 0.033: 1,512; motion: the descent's step is the frame's: 820,717; motion: gravity in a float marker: 279,687; motion: the height by the end velocity: 902,797; motion: the clip's travel at a scale of 0: 1,970,354; motion: the travel's y with flag 8: 321,705; motion: the facing turned by bit 2: 1,352,240; motion: flag 0x80 not kept up: 286,383; motion: the push not capped: 965,626; motion: the push by its end value: 654,326; motion: the push's decay -6: 2,856,534; motion: the pull's height at a communicator state 4: 90,738; motion: the pull's lerp 1 at an equal time: 2; motion: the pull's lerp for any time: 71,786; motion: the pull's height not used up: 403,428; motion: the drag's step linear: 751,826; motion: fast at a squared speed of 4: 271; motion: the speed test at 1: 16,468; motion: the mid-air impact at a squared speed of 1: 403; motion: never passing the mover's +0x440: 110,970; motion: still below a squared speed of 0.3: 1,561; motion: down only when passing: 244,237; motion: the impact for a still bot too: 49,174; motion: a rising bot lands: 552,661; rate: the held rate's floor 0.5: 173; rate: at most 1.5: 41,641; rate: the descent's rate at an equal time: 7,996; rate: the descent's cap dropped: 51,674; rate: the damager's time at 0: 597; rate: phase 1 as phase 0: 38,785; update: the rate before the motion: 408,302; value: the value before always written: 282,576; left: a negative step keeps 0: 39,203.
+- knock_up_node.cpp, 31 of 31 caught. node: the class from +0xb0: 729,667; node: flag 0x40 from the move's bit 3: 425,432; node: a continuing knock up without flag bit 0: 398,001; node: the risen height from the synced state's +0xd8: 397,919; node: the synced reaction's class not taken: 270,333; node: the constructor's flag bit 3 kept: 656,413; node: flags bits 4 and 5 swapped: 495,461; node: the constructor's +0x89 bit 5 kept: 549,098; node: +0x100 as a bool: 611,957; node: the drag with its sign: 636,574; node: the time's draw without the 1: 773,326; node: the height's draw from 0: 716,453; node: a travel of 0 not lerped: 34,948; node: an unordered +0xf8 not lerped: 39,617; node: the multiplier not clamped: 92,944; node: the lerp without the packet's member: 340,128; node: the move's class for a continuing knock up: 30,474; node: the impact direction not used: 253,600; node: the push without +0x113: 373,025; node: the fallback direction keeps its y: 45,358; node: the fallback direction not normalized: 188,267; node: the config's flag as bit 6: 319,724; node: the start time is the clip's phase: 243,203; node: +0x110 without +0x89 bit 1: 274,101; node: the slot type 0x4f: 131,045; node: Heavy above 4 m only: 147,323; node: five flag bits: 500,111; node: 0x4b25a0's argument 1: 598,994; node: the damage hash from +0x1c8: 1,000,000; node: the fallback for a zero x and z: 9,827; node: the pull's time negated: 637,348.
+- Not written because they are equivalent: the push's cap at exactly 400 (the factor is then 1); "never moved down" as max(dy, 0) alone (the exe's
+  min(|dy|, max(dy, 0)) gives the same for every value, a NaN and -0 included); the risen test's unordered side (both operands are above 0 there).
+- Four caught by few cases (thresholds met by an exact draw only): the pull's lerp at an equal time 2, the held rate's floor 173, fast at a squared
+  speed of 4 271, the mid-air impact at 1 403.
+
+### 3. Replay on the takes [run; tests/bot/knockup_replay.cpp; fight.spec's re_knockup / ru_knockup]
+| take | OnEnter | Update replayed | of them hit-paused / communicator none / 2 / 4 | phase 3 reached | not explained | set apart |
+|---|---|---|---|---|---|---|
+| dev/enemyreact-2 | 7 | 198 | 0 / 193 / 5 / 0 | 0 | 0 | 33 |
+| dev/enemyreact-5 | 4 | 231 | 5 / 226 / 0 / 0 | 4 | 0 | 0 |
+| dev/enemyreact-7 | 7 | 281 | 0 / 277 / 3 / 1 | 3 | 0 | 49 |
+- OnEnter: inputs READ from the dumps (the params, the actor's forward row and place); the port gives the recorded state's +0x60 .. +0x16c and the
+  mover's two flag words in 18 of 18. Read back from the recorded state because the take does not hold them (so compared with themselves): the anim
+  instance, three handles, the peak event's time, the phase's clock, the facing (params +0x89 bit 1 is clear in every entry), and the actor's
+  scale is taken as 1 (the dump is the transform's first 0x40 bytes).
+- Update: the state and the mover before and dt are READ; three answers that are in no dump are SEARCHED over their few values (paused or not; the
+  communicator's state none, 2, 4; the setting's two ends) and the first that gives the recorded state is counted. 710 of 710 explained. Compared:
+  the params (the push, a rise planned again), the phase with its changed bit, the times left, the gravities, the root scale, the velocities, the
+  last gravity, the pull's time. Not compared: the phase's clock, the loop's instance, the facing, the pull's height. Set apart, not replayed: 82
+  frames where params flag bit 6 and an AirCombatMotion may give the height (0xfaa950's answer is in no take; spec below).
+- Port mutants on the replay (mismatches in -2 / -5 / -7): the vertical velocity's sign 7 / 4 / 7; the risen height by g for 2g 3 / 2 / 3; the
+  descent never over by its time 0 / 4 / 3; the descent's step half the frame's 86 / 88 / 136; the rise ends a frame late 1 / 4 / 3; the drag's
+  decay dropped 58 / 0 / 18; the rise's time at least 0.05 s 4 / 0 / 3. **Three are NOT seen by the replay** (the oracle catches all three): the
+  descent never over by the mover's clock (no knock up of the takes lands inside the state), the height by the end velocity (the frame's step
+  goes to vf21, not into the state), the forward facing by another bit (no entry has +0x89 bit 1).
+
+### 4. What was learned on the way
+- **The mover's +0x6dc is a clock, not a height** [run: the takes' mover dumps]: 17.42 on a knock up's first frame, then -0.017, -0.033, .. (seconds
+  in the air, negative; above 0: seconds on the ground). Its height above the ground is +0x6e0 (and +0x440). Rounds twenty-one and twenty-two called
+  +0x6dc "the ground distance". The ports are right (the oracles never cared what the float means) but ONE HOST ANSWER IS WRONG: genericReact's
+  mover image gives both words the height (round twenty-two's table: "both mover distances are heightOff's one ray"). MSM2's 0x4b55e0 flattens the air
+  react's direction for a bot that has stood on the ground more than 0.1 s; the host flattens it for a bot more than 0.1 m up. For the lead or the
+  enemy.cpp worker: +0x6dc of that image (enemy.cpp line 847) must be below 0 for an airborne bot (the air react always is), +0x6e0 stays the
+  height. flyBack's mover image (line 1186) gives +0x6dc the height too: what the ported FlyBack does with that word (its "in the air" for the
+  target bias) should be read again with the clock's meaning; not done here.
+- **WAMTarget bit 3** [read: 0x8484f0, 0xfdd410, 0xfddfa0, 0x3e6d50, 0x3282dc0; run: dev/jumptoair-1's jta_wt_set records]. SET: BotStateKnockUp's
+  OnEnter, at 0x84878f, an OR of 8 into the component's +0x10c, at every entry (also a knock up entered from a knock up), on the frame the state is
+  entered: for a launcher that is the frame the knock up node continues the synced reaction (jumptoair-1: synced reaction 5870, knock up and bit
+  5879, the test 0xfdd430 true from 5880, the hero's jump 5901). CLEARED: not by the state. The bot's state change callback (0x3282dc0 -> the bot's
+  vf49 0x3e6d50 -> 0xfddfa0) writes +0x10c = 0 before the next state's OnEnter: every state's bits go at every change. So the bit is on exactly while
+  the bot is in BotStateKnockUp: until the state machine leaves it (phase 3: the rise's and the descent's time are out, or the mover is on the
+  ground; a landing's message; a new reaction). In the take every later set (0x40 at 5944, 8 at 5947, ..) finds +0x10c at 0. An air combo hit on
+  the lifted bot is a synced reaction first (0x40, bit 3 off for those frames: 3 at 5944, 11 at 5970, 4 at 5998) and then a knock up again (8).
+  For the host: BotTargetFlags answers 0x8 for Phase::KnockUp and for an airborne Synced / HitReact phase; MSM2 has 0x40 alone in the synced
+  reaction of an air hit, so the hero's jump test would be false for those 3 to 11 frames. +0x108 (the lasting word) has 0x800 for "in the air".
+- The knock up after a launcher does not start at the ground: params +0x6c is the height the synced clip already rose (0.35 .. 0.37 m in the takes)
+  and the rise's time is shortened by the time the same parabola takes for it. The host's stand-in flight starts from zero.
+- In phase 1 (the hero on his way) the bot's rise is planned again every frame the hero needs longer than the rise has left: this is what holds a
+  launched enemy up for him. It needs the communicator's +0x4c and +0x58, which the hero's side writes (not read: who).
+
+### 5. The hosting plan (no host code this round)
+**BotStateKnockUp.** Replaces in gta/plugin/src/msm2host/enemy.cpp: HostEnemies::startReaction's BotReactKnockUpNodeDef branch (the node's heights
+and times read and drawn there: KnockUpNode does it), frame()'s `case Bot::Phase::KnockUp` (round twelve's flight: KnockUpUpdate on a 0x170-byte
+state image a bot, the step given to the env's Move), genericReact's knock up branch (it has the params already: KnockUpEnter on them), and the
+hand to GTA's ragdoll by a frame count (KnockUpOver, or the landing's Impact, decides). BotTargetFlags and heightOff stay as readers.
+- Answers the host must give ([ours] candidates): (a) the communicator: +0x4c 2 / 3 while the hero's jump to this bot is on its way, 4 when it
+  ends, +0x58 the time he still needs: [ours] until the hero's side that writes it is read (the communicator's vtable 0x5365660; the jump to air
+  target is claude-combatfix's); (b) the mover: Move (vf21: the ped placed with the host's wall and ground test), its clock +0x6dc (above 0 when the
+  feet are on the ground), its height +0x440 / +0x6e0 (heightOff), its velocity vf16 (the frame's real one), what it touches +0x40c / +0x400:
+  [ours] from the host's ray; (c) the anim graph: the class request, the clip's SyncedAnimImpactEvent and its event 0x4ca735f3 (whether the baked
+  hunter clips have 0x4ca735f3 is not looked at; without it the estimate is ported), the clip's time and end, the frame's root block, the rate: the
+  host's Graph answers these for the death state already (DeathEnv); 0x32cf230 (the facing from the clip): [ours] the direction's ground heading
+  until it is read; (d) 0x849190, the impact: [ours] GTA's ragdoll with the state's velocity, as today's end; (e) the setting 0x2daf300(.., 0xb):
+  [ours] 1 (the takes' value: whole steps); (f) the AirCombatMotion (flag bit 6, the air combo hits' classes 0x1d3d3f95 / 0x6a3a0f03): [ours] none
+  (the parabola alone) until 0xfaa950 is read; (g) no AirLauncherDamageModifier, FloatInAirReactMarker, CeilingCushioner, shader; (h) the hit
+  pause: the host's bot pause and share (round nineteen); (i) the WAMTarget word: one function for every Bot::phase change that clears the state's
+  bits first (MSM2's 0xfddfa0), KnockUpEnter sets 8; (j) the executor's base direction 0x4afdd0 and impact record: as flyBack's env answers them.
+- The host test scene: tests/host/webthrow_host.cpp's launcher on a ped that survives (X held). Checks: the ped's height each frame against the
+  take's (dev/enemyreact-2 3752 .. 3808: ru_knockup's xf rows hold the bot's place every frame; the launcher's draw fixed to the take's 0.60 s), the
+  peak 3.0 m above the start of the reaction, bit 3 from the knock up's first frame to its last and 0 on the frame after, the clip not restarted
+  (round twenty-three's check stays), and with groundHitAt (round twenty-three's device) the air react's 0.4 m pop from the ported state instead of
+  the stand-in. Mutant to plant: the risen height ignored (the peak comes out 0.37 m too high).
+**BotStateHitReactGame, BotStateKnockback 0x4b93b0.** Not ported, so no plan of mine beyond what rounds twenty-two and twenty-three wrote: the
+stand-ins are genericReact's ground branch and startClipReaction (the clip reaction with the params' class, blend 0 under the pause, the clip at its
+SyncedAnimImpactEvent, then GTA's AI); the plan belongs to the worker who reads the two.
+
+### 6. A take for the lead (inputs in no take)
+- re/specs/enemyreact/knockup_env.spec (committed; alone, not with fight.spec): re_knockup / ru_knockup as fight.spec has them, plus ku_airstep
+  (0xfaa950: the AirCombatMotion's height step each frame, with the component's bytes) and ku_impact (0x849190: the state, the mover and the
+  velocity at a landing or a touched object).
+- `harness/fight.py dev/knockupenv-1 --spec re/specs/enemyreact/knockup_env.spec --plan "fight:4,launch@1.0*8,airlaunch@1.2/0.5*6,x@0.4*6,wait:4"`
+  (the launcher first, as it lifts about one try in eight; then air hits on the lifted enemy, which enter the knock up with flag 0x40; the wait
+  lets one fall to the ground inside the state if the game allows it: no take has a knock up that lands). A second session with jta_wt_set
+  (jump_to_air_target.spec) is not needed: jumptoair-1 has the bit's frames.
+
+### Tests on the final tree [run; tools/capped.sh, exact names, ulimit -c 0]
+- 14 of 15 pass: bot_knockup_oracle, bot_knockupnode_oracle, bot_knockup_replay_enemyreact-2 / -5 / -7, bot_genericreact_oracle,
+  bot_genericreact_replay_enemyreact-3, bot_flyback_oracle, bot_deathstate_oracle, bot_deathanim_oracle, bot_death_oracle, bot_start_oracle,
+  bot_start_replay_kill-1 / -2. The whole tree builds (`ninja -C build`, host tests and all).
+- **bot_react_replay FAILS: 9086 checks, 1 mismatch.** Not this round's: the lead's own build of main (data/worktrees/claude-phase1/build) gives the
+  same line, and this round did not touch react_graph.cpp or react_replay.cpp. Rounds twenty to twenty-three did not run it. Not looked into.
+- No host test was run: no host file changed.
+
+### Hand-over: NOT DONE
+1. Item 2, BotStateHitReactGame (OnEnter 0x843cf0, vf28 0x843fe0, vf21 0x843ef0, Update 0x3300690, 0x33003a0, 0x3300360): not started; the
+   disassembly was not read. Its OnEnter also calls 0xfdd410 (0x843d9a: which bits is the first thing to read). The takes' re_hitreactgame /
+   ru_hitreactgame are in dev/enemyreact-2, -3, -5 .. -8. tests/bot/knockup_oracle.cpp is the model (one Mut block saved, restored and compared; a
+   NaN as a NaN; small floats for expf); knockup_replay.cpp the model for the replay.
+2. Item 3, BotStateKnockback 0x4b93b0: not started. knockupnode_oracle.cpp is the model (the executor family: the same stubs, 0x30838d0 answering
+   yes for the state change at once, the class info's crc given to the stub).
+3. Of BotStateKnockUp: 0x849190 (the impact), OnExit, vf11, 0x32cf230, 0xfaa950 (AirCombatMotion), 0xafa230 are not ported; who writes the
+   communicator's +0x4c / +0x58 is not read (the hero's side: needed before the hold in phase 1 can be hosted); which state the machine takes after
+   phase 3 is not read.
+4. The host: nothing. The wrong +0x6dc answer of genericReact's mover image (above) is found, not fixed (enemy.cpp is two other workers' today).
+5. bot_react_replay's one mismatch on main (above).
+6. Why the round stops here: the state (seven functions), its executor, two oracles, 103 mutants and the replay took the worker's context; item 2
+   would have been a half port without an oracle.
