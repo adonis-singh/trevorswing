@@ -88,6 +88,63 @@ void FiringFire(uint8_t* s, const WeaponManager& m, FiringEnv& env);
 // 0x1470ff0(state), the batch 0x146eff0's first call per state and frame.
 void FiringUpdate(uint8_t* s, const WeaponManager& m, FiringEnv& env);
 
+// ---- the state's animation side (port/state/weapon_firing_anim.cpp; docs/re/web-shooter.md "Round twenty-one")
+// An animation's entity is the graph instance's image: [0] its class, +4 flags (bit 1 additive, bit 2 looping, bit 21 on its way out), +8 (bit 0: the rate was
+// set), +0x1e its layer, +0x3c8 the identity of its resolved clips, +0x3f4 the phase, +0x400 the duration, +0x404 the rate, +0x42c its handle.
+constexpr uint32_t kAllowEarlyTransition = 0x3bff28c9;  // AllowEarlyTransitionEvent: the fire animation is let go at its time
+constexpr uint32_t kAimWeightVar = 0x2f5fb96e;          // the graph's float the aim driver's weight goes to (+0x158)
+struct FiringAnimEnv {
+  virtual ~FiringAnimEnv() = default;
+  virtual uint32_t Request(uint32_t cls) = 0;                    // AnimGraph_Request 0x28c7080(graph, &h, cls, 0, -1.0, 0): the new instance's handle
+  virtual uint8_t* Entity(uint32_t handle) = 0;                  // EntityRegistry_Lookup 0x28b6720, null without
+  virtual float EventTime(uint8_t* entity, uint32_t event) = 0;  // 0x3257000(actor, entity, event): the event's time in the animation, not above 0 without
+  virtual void NotAdditive() = 0;                                // the warning "Non-Additive animation played for Additivie Fire Anim" (0x28a52e0, 0x3c6900)
+  virtual float TimeInState() = 0;                               // State_TimeInState 0x3673d70(state)
+  virtual void SetVar(uint32_t name, float v) = 0;               // 0x28cebc0(graph, name, v)
+  virtual void Release(uint32_t handle, float scale) = 0;        // 0x28cadb0(graph, handle, scale, 0)
+  virtual float LayerRate() = 0;                                 // 0x28cc700(graph, 0)
+  virtual float LayerPhase() = 0;                                // 0x28cc7a0(graph, 0)
+  virtual void SetPhase(uint8_t* entity, float phase) = 0;       // 0x3bc7c0(entity, phase)
+  virtual uint8_t* CurrentOf(uint32_t cls) = 0;                  // 0x28cc1a0(graph, cls)
+  virtual uint32_t Tag(uint32_t key) = 0;                        // 0x28cc260(graph, key)
+  virtual uint32_t Playing() = 0;                                // Handle_Get 0x28d2480(graph + 0x70): the main driver's handle
+  virtual const uint8_t* Config() = 0;                           // HeroGadgetConfig (+0x90 CustomPerchBlendOutScale, +0xa4 AimDefaultAnimName's hash, +0xb0 the count of AimAnimNames)
+  virtual const uint8_t* AimAnim(uint32_t i) = 0;                // 0x1f29920(config + 0x78, i): +0x14 MainDriverName, +0x24 AimDriverName, +0x28 MatchTime
+  virtual bool ActorFlag(uint32_t mask) = 0;                     // the actor's component 0xb1f1e20: vf12 (+0x60)(mask)
+  virtual uint32_t Probe(uint32_t cls) = 0;                      // 0x28ce180(graph, &h, cls, 1)
+  virtual uint32_t Ready(uint8_t* entity) = 0;                   // 0x28d7b40(entity, 0)
+  virtual void ProbeFree(uint32_t handle) = 0;                   // 0x28cc150(graph, handle)
+  virtual void EntityFlag(uint8_t* entity, uint32_t name, bool on) = 0;       // 0x28db0d0(entity, name, on)
+  virtual void EntityPin(uint8_t* entity, uint32_t name) = 0;                 // 0x28daca0(entity, name, 1)
+  virtual bool EntityInt(uint8_t* entity, uint32_t name, int32_t* v) = 0;     // 0x28d8bf0(entity, &v, name)
+  virtual bool EntityBound(uint8_t* entity, uint32_t name) = 0;               // 0x28d8c50(entity, name)
+  virtual void EntitySetInt(uint8_t* entity, int32_t v, uint32_t name) = 0;   // 0x28dafe0(entity, v, name)
+  virtual void EntitySetFloat(uint8_t* entity, uint32_t name, float v) = 0;   // 0x28db050(entity, name, v)
+  virtual void GraphFloat(uint32_t name, float* v) = 0;          // 0x28d2a10(graph + 0x70, &v, name, 1)
+  // ---- OnExit
+  virtual void BaseExit() = 0;                                   // 0x3674a80(state)
+  virtual uint8_t* Weapon(uint32_t handle) = 0;                  // 0x3747290(manager, handle)
+  virtual void WeaponExit(uint8_t* w) = 0;                       // 0x185a6f0(w)
+  virtual bool HandWeaponFlag() = 0;                             // 0x185abc0 of 0x115bac0(manager, 0)'s weapon, false without one
+};
+// 0x146f1c0(state, graph): the fire animation +0x138 requested (its handle to +0x114); +0x184 the time of its AllowEarlyTransitionEvent, 1e30 without.
+void FiringFireAnim(uint8_t* s, FiringAnimEnv& env);
+// 0x146f0e0(state, graph): the same for the additive animation +0x13c (+0x118, +0x188).
+void FiringAdditiveAnim(uint8_t* s, FiringAnimEnv& env);
+// 0x146f340(state, entity): the new animation keeps its Direction and the tags kElevation, kSpeed, kAwareness, kCombatLocation, kIndex and kGadgetAimLayer.
+void FiringEntityPrepare(uint8_t* entity, FiringAnimEnv& env);
+// 0x1470e70(state, entity): with the manager's +0x8f1 bit 3 the animation takes the main driver's Mirror, and a mirrored one the other side's Aim_Horizontal.
+void FiringMirror(const WeaponManager& m, uint8_t* entity, FiringAnimEnv& env);
+// 0x14702a0(state, dt), the batch's second call: in stance 3 the aim driver (the base animation +0x12c: the AimAnimNames entry of the main driver's class, else
+// AimDefaultAnimName) is kept requested (+0x11c, the manager's +0x864), outside it released; its rate follows layer 0's. `debug`: the three bytes at 0xb263aa1.
+void FiringBaseAnim(uint8_t* s, WeaponManager& m, const uint8_t* debug, FiringAnimEnv& env);
+// 0x1470990(state, dt), the batch's third call: from the fire time on the fire animation's rate plays its rest in PostFireDuration; the animations are released at
+// their AllowEarlyTransitionEvent; the aim driver's weight +0x158 moves to 1 over the fire time (to 0 after the pitch hold) and goes to the graph.
+void FiringWeights(uint8_t* s, const WeaponManager& m, float dt, FiringAnimEnv& env);
+// OnExit 0x146ea70(state, the next state's class): the hand's weight and the aim weight go back to the manager (0x115ca50, 0x115caa0); `again` (the next state is
+// HeroWeaponStateFiring 0xb2639b0) keeps the animations, else they are released.
+void FiringExit(uint8_t* s, WeaponManager& m, bool again, FiringAnimEnv& env);
+
 // HeroWeaponStateFiringLocal's words from +0x128: the weapon's handle, +0x12c the slot's key, +0x130 the poll's words, +0x140 the request's trigger, +0x144 its kind,
 // +0x148 (the release was handled), +0x149 (the state re-entered itself).
 #pragma pack(push, 1)
