@@ -181,6 +181,10 @@ if(NOT CMAKE_CROSSCOMPILING)
   add_executable(cliptags_host cliptags_host.cpp)
   target_link_libraries(cliptags_host PRIVATE tse_traversal tsrec)
   add_test(NAME cliptags_host COMMAND cliptags_host ${CMAKE_SOURCE_DIR}/data/anim/graph)
+  # The wall run's root-motion phase: the clip's FinalizeMotionEvent and the graph's frame motion on the host against MSM2's answers in the test set.
+  add_executable(wallrun_root_host wallrun_root_host.cpp)
+  target_link_libraries(wallrun_root_host PRIVATE tse_traversal tsrec)
+  add_test(NAME wallrun_root_host COMMAND wallrun_root_host ${CMAKE_SOURCE_DIR}/data/recordings ${CMAKE_SOURCE_DIR}/tests/testset.txt ${CMAKE_SOURCE_DIR}/data/anim/graph)
   # The GTA clip player's priorities against the graph's layer blend (crossfade and cut).
   add_executable(animdriver_host animdriver_host.cpp)
   target_link_libraries(animdriver_host PRIVATE tse_traversal tsrec)

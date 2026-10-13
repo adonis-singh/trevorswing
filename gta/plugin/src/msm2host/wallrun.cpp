@@ -284,7 +284,9 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         return msm2::anim::RequestFacing(r, facing, w);
     }
     float StateDt() override { return f->dt; }
-    Vec3 RootMotion() override { unreachable("root motion 0x425ee0"); }
+    // 0x425ee0([cache+0x50], buf) copies the graph's frame motion record +0x538 (0x68 bytes); buf +0x14 is its
+    // translation +0x54c (graph_facing.h Layer0FrameRoot, as the top mount's RootStep and Run's graphSide).
+    Vec3 RootMotion() override { return Layer0FrameRoot(anim, graph).t; }
     float TimeInPhase() override { return graph.LayerTime(0); }
     const msm2::WallRunAngleConfig& AngleConfig(uint8_t sel) override { return angle(sel); }
     const msm2::WallRunAngleConfig& LaneAngleConfig(uint8_t sel) override { return angle(sel); }
