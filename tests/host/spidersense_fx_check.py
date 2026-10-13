@@ -18,7 +18,7 @@ def check(ok, what):
         print("FAIL", what)
 
 
-# the halo: outer ring (alpha peak on the axis between blades' gaps) at 1.0 ring radii, rings at 0.67 and 0.455, the disc dark inside 0.40
+# the halo: the ring at 0.70 and its rim at 0.46, the blade band 0.74 .. 0.98, the disc dark inside 0.40
 h = fx.halo()
 n = fx.HALO_SIZE
 c = (n - 1) / 2
@@ -31,11 +31,11 @@ def at(rho, ang=0.0):
 
 check(at(0.2)[3] > 0.2 and at(0.2)[:3].max() < 0.05, "halo disc is dark and translucent inside 0.4 ring radii")
 check(at(0.2)[3] < 0.35, "halo disc alpha under 0.35")
-check(at(1.0, 0)[3] > 0.6, "halo outer ring at 1.0 ring radii is bright")
+check(at(0.70, 0)[3] > 0.6, "halo ring at 0.70 ring radii is bright")
 check(at(1.10)[3] < 0.05, "halo is clear beyond 1.10 ring radii")
 # blade band: alpha above 0.4 at some angle for rho 0.8 and gaps below 0.2 at another
-vals = np.array([at(0.8, a)[3] for a in np.linspace(0, 2 * np.pi, 400)])
-check(vals.max() > 0.55 and vals.min() < 0.25, "blade band alternates between blades and gaps (56 blades)")
+vals = np.array([at(0.88, a)[3] for a in np.linspace(0, 2 * np.pi, 400)])
+check(vals.max() > 0.55 and vals.min() < 0.25, "blade band alternates between blades and gaps (64 blades)")
 # the glow: the measured alpha profile at its sample radii, the colour
 g = fx.glow()
 gn = fx.GLOW_SIZE
