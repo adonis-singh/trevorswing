@@ -7,24 +7,32 @@
 #include "msm2/air_combat_config.h"
 
 #include <cstring>
+#include <set>
 #include <stdexcept>
 #include <string>
 
 namespace msm2 {
 namespace {
 using Node = assets::ConfigNode;
+// The fields the reader looked at, while AirCombatConfigUnread runs it.
+std::set<const Node*>* g_read = nullptr;
+const Node* Find(const Node& node, const char* name) {
+  const Node* v = node.find(name);
+  if (v && g_read) g_read->insert(v);
+  return v;
+}
 
 void Object(const Node& node, const char* what) {
   if (node.kind != Node::Kind::Object) throw std::runtime_error(std::string("HeroAirCombatConfig: ") + what + " is not an object");
 }
 template <class T> void Number(T& field, const Node& node, const char* name) {
-  if (const Node* v = node.find(name)) {
+  if (const Node* v = Find(node, name)) {
     if (v->kind != Node::Kind::Number) throw std::runtime_error(std::string("HeroAirCombatConfig: ") + name + " is not a number");
     field = T(v->number);
   }
 }
 void Flag(bool& field, const Node& node, const char* name) {
-  if (const Node* v = node.find(name)) {
+  if (const Node* v = Find(node, name)) {
     if (v->kind != Node::Kind::Number) throw std::runtime_error(std::string("HeroAirCombatConfig: ") + name + " is not a number");
     field = v->number != 0;
   }
@@ -41,14 +49,14 @@ struct Slot {
   std::string name;
 };
 bool ReadSlot(Slot& out, const Node& parent, const char* member) {
-  const Node* slot = parent.find(member);
+  const Node* slot = Find(parent, member);
   if (!slot) return false;
   Object(*slot, member);
-  const Node* type = slot->find("Type");
+  const Node* type = Find(*slot, "Type");
   if (!type || type->kind != Node::Kind::String) throw std::runtime_error(std::string("HeroAirCombatConfig: ") + member + " has no Type");
   out.name = type->text;
   out.type = assets::NameHash(type->text);
-  out.obj = slot->find("Obj");
+  out.obj = Find(*slot, "Obj");
   if (out.obj) Object(*out.obj, member);
   return true;
 }
@@ -101,7 +109,7 @@ AirCombatMoveEntry Entry(const Node& node) {
   Flag(e.ignoreVsFlyers, node, "IgnoreVsFlyers");
   Number(e.moveCount, node, "MoveCount");
   Number(e.maxFallSpeed, node, "MaxFallSpeed");
-  if (const Node* fso = node.find("FallStateOverride")) {
+  if (const Node* fso = Find(node, "FallStateOverride")) {
     Object(*fso, "FallStateOverride");
     Flag(e.fallOverride, *fso, "ApplyDuringStandardFallState");
     Number(e.fallHold, *fso, "MaxDuration");
@@ -111,7 +119,7 @@ AirCombatMoveEntry Entry(const Node& node) {
   if (ReadSlot(move, node, "Move")) {
     AirCombatMoveNode m{move.type};
     if (move.obj) {
-      if (const Node* name = move.obj->find("MoveName"))
+      if (const Node* name = Find(*move.obj, "MoveName"))
         m.key = name->kind == Node::Kind::String ? assets::NameHash(name->text) : uint32_t(name->number);
     }
     e.move = m;
@@ -132,11 +140,11 @@ AirCombatConfig AirCombatConfigFromNode(const Node& content) {
   AirCombatConfig out;
   Flag(out.resetMoveCountForFlyers, content, "ResetMoveCountForFlyers");
   Number(out.noMeleeResetTime, content, "NoMeleeTargetMoveCountResetTime");
-  if (const Node* rows = content.find("MoveMotionData")) {
+  if (const Node* rows = Find(content, "MoveMotionData")) {
     if (rows->kind != Node::Kind::Array) throw std::runtime_error("HeroAirCombatConfig: MoveMotionData is not an array");
     for (const Node& row : rows->items) out.moves.push_back(Entry(row));
   }
-  if (const Node* rows = content.find("MoveCountData")) {
+  if (const Node* rows = Find(content, "MoveCountData")) {
     if (rows->kind != Node::Kind::Array) throw std::runtime_error("HeroAirCombatConfig: MoveCountData is not an array");
     for (const Node& row : rows->items) {
       Object(row, "MoveCountData entry");
@@ -156,5 +164,37 @@ AirCombatConfig LoadAirCombatConfig(const assets::Archives& archives) {
   const auto config = assets::LoadConfig(archives, "configs/hero/hero_air_combat.config");
   if (config.type != "HeroAirCombatConfig") throw std::runtime_error("HeroAirCombatConfig: unexpected asset type");
   return AirCombatConfigFromNode(config.content);
+}
+
+namespace {
+void Unread(const Node& node, const std::set<const Node*>& read, const std::string& path, std::vector<std::string>& out) {
+  // (the strings the engine keeps for editing; the WAM selector is the host's: 0xfbd800 reads it)
+  static const std::set<std::string> kNotNeeded = {"Description", "Comment", "ID", "ResetMoveCountForAccurateDodge", "WAM"};
+  if (node.kind == Node::Kind::Object) {
+    for (size_t i = 0; i < node.items.size(); ++i) {
+      const std::string& name = node.names[i];
+      if (kNotNeeded.count(name)) continue;
+      if (!read.count(&node.items[i])) out.push_back(path + "/" + name);
+      else Unread(node.items[i], read, path + "/" + name, out);
+    }
+  } else if (node.kind == Node::Kind::Array) {
+    for (size_t i = 0; i < node.items.size(); ++i) Unread(node.items[i], read, path + "/" + std::to_string(i), out);
+  }
+}
+}  // namespace
+
+std::vector<std::string> AirCombatConfigUnread(const Node& content) {
+  std::set<const Node*> read;
+  g_read = &read;
+  try {
+    AirCombatConfigFromNode(content);
+  } catch (...) {
+    g_read = nullptr;
+    throw;
+  }
+  g_read = nullptr;
+  std::vector<std::string> out;
+  Unread(content, read, "", out);
+  return out;
 }
 }  // namespace msm2
