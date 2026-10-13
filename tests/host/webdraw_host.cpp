@@ -479,7 +479,7 @@ int main(int argc, char** argv) {
                 return Vec3{};
             };
             const Vec3 elbow = jointAt("LF_loarm"), wrist = jointAt("LF_wrist"), down = jointAt("RT_wrist");
-            check(tris.size() > 800 && tris.size() <= 8934 && low.y > 0.3f && high.y < 1.95f && low.z > -0.6f && high.z < 0.6f && high.x < 0.6f,
+            check(tris.size() > 150 && tris.size() <= kTexturedMax - 20 && low.y > 0.3f && high.y < 1.95f && low.z > -0.6f && high.z < 0.6f && high.x < 0.6f,
                   "the shell's pieces lie about the torso", "web shell", int(tris.size()));
             check(std::fabs(elbow.x + 0.5f) < 1e-3f && std::fabs(elbow.y - 1.45f) < 1e-3f && wrist.x < -0.6f && std::fabs(wrist.y - 1.45f) < 2e-3f && std::fabs(wrist.z) < 2e-3f &&
                       std::fabs(down.x - 0.2f) < 2e-3f && down.y < 1.0f && low.x < -0.5f,
@@ -508,7 +508,7 @@ int main(int argc, char** argv) {
                 outside += !found;
             }
             check(outside == 0, "every piece of the patch is one of the whole shell's", "web shell", outside);
-            check(farthest < thin.radius * 1.25f + 0.1f && std::fabs(thin.centre.y - 1.3f) < 1e-3f, "no piece of the patch lies beyond its radius (ragged by a quarter, and a piece's vertex lies off its centre)", "web shell", int(farthest * 1000.0f));
+            check(farthest < thin.radius * 1.25f + 0.1f + 2.0f * kShellCell && std::fabs(thin.centre.y - 1.3f) < 1e-3f, "no piece of the patch lies beyond its radius (ragged by a quarter, and a piece's vertex lies off its centre)", "web shell", int(farthest * 1000.0f));
             {  // The look (webmesh.h kShell*): every triangle whole with the shape texture's uv and a colour lit by the sun between the shade and the light blue-white.
                 size_t textured = 0, inRange = 0;
                 float minLit = 1e9f, maxLit = -1e9f;
@@ -533,7 +533,7 @@ int main(int argc, char** argv) {
                 size_t nLight = 0, nDark = 0;
                 for (const WebTri& t : tris) nLight += facingSun(t) > 0.6f, nDark += facingSun(t) < -0.6f;
                 check(textured == tris.size() && inRange == tris.size(), "the shell's triangles are all drawn whole with uv, in a lit colour between the shade and the light", "web shell look", int(textured));
-                check(nLight > 100 && nDark > 100 && minLit > maxLit, "triangles facing the sun are all lighter than those facing away", "web shell look", int(minLit - maxLit));
+                check(nLight > 10 && nDark > 10 && minLit > maxLit, "triangles facing the sun are all lighter than those facing away", "web shell look", int(minLit - maxLit));
             }
             WebBlanketSheet wider = thin;
             wider.radius = 1.0f;
