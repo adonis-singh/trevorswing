@@ -20,12 +20,20 @@ constexpr float kMeleeImpact = 0.45f;
 // hold after its shot), MaxOnScreenAttackersA1 / MaxOffScreenAttackersA1 by difficulty.
 constexpr float kOfferDelay = 1.5f, kRepostDelay = 1.0f, kCooldown = 1.0f;
 constexpr float kShotWindow = 0.5f;  // OURS: how long after the host's shot a gunman's damage counts as that shot's
+// OURS (MSM2's takes have no moving gunman: their ranged attackers stand on rooftops 30 .. 40 m away; docs/log/claude-spidersense.md): the gunmen's
+// movement between their shots. They keep a band of range to the hero, circle in it, close in when far and step back when he comes close.
+constexpr float kBandLo = 6.5f, kBandHi = 12.0f, kPreferred = 9.0f;  // m: the range band they strafe in; where they go back to
+constexpr float kCloseIn = 5.0f, kFar = 14.0f;                       // m: nearer than this he steps back, farther he closes in
+constexpr float kSettle = 0.6f;                                      // s: he starts to stop this long before a job is offered
+constexpr float kStill = 0.25f;                                      // m/s: slower than this he is standing
+constexpr int kMoveMax = 6000;                                       // ms: the move task's own limit
 constexpr int kMaxOnScreen[5] = {1, 1, 2, 3, 4}, kMaxOffScreen[5] = {0, 1, 1, 2, 3};
 constexpr int kBoneHead = 31086, kBoneChest = 24818, kBoneRightHand = 57005;
 constexpr Hash kGroupSniper = 0xB7BBD827, kGroupShotgun = 0x33431399, kGroupPistol = 0x18D5FA97;
 constexpr const char* kDict = "trevorswing_fx";
 using namespace look;
 
+constexpr float kPi = 3.14159265f;
 GVec g(Vector3 v) { return {v.x, v.y, v.z}; }
 GVec sub(GVec a, GVec b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 float len(GVec a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z); }
@@ -157,19 +165,13 @@ ThreatInput GtaThreats::frame(int self, float dt, const Mat4&, bool heroDodging)
             a.melee = swing;
             continue;
         }
-        // The gun: MSM2's attack jobs. The gunman holds his aim from here on and fires only the host's shots: GTA's events (a shot near him, the
+        // The gun: MSM2's attack jobs. The gunman is the host's from here on and fires only the host's shots: GTA's events (a shot near him, the
         // player coming close) put him back in its combat AI, which walks up and fires at will with no warning (the user, 2026-10-13, on the
         // bullet dodge clip: "they shoot and hit him at 7 seconds in before which there was no spidey sense"; that run: nine unwarned hits).
-        // So the events are blocked while he is the host's, and an aim task GTA dropped all the same is given again.
-        static const Hash kAimTask = MISC::GET_HASH_KEY("SCRIPT_TASK_AIM_GUN_AT_ENTITY");
-        const int task = a.tasked ? TASK::GET_SCRIPT_TASK_STATUS(ped, kAimTask) : -1;
-        if (!a.tasked || (task != 0 && task != 1)) {
-            if (a.tasked) note("retask attacker=%d status=%d", ped, task);
-            PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true);
-            TASK::TASK_AIM_GUN_AT_ENTITY(ped, self, -1, false);
-            a.tasked = true;
-        }
+        // So the events are blocked while he is the host's. His task is steer()'s below: the aim hold from the job's start to the shot, a move
+        // that keeps the gun on the hero and does not fire in between (the user, 2026-10-13: "moving is better").
         a.sinceShot += dt;
+        bool hold = a.phase == Attacker::Phase::Aim;
         switch (a.phase) {
             case Attacker::Phase::Idle: {
                 a.wait -= dt;
@@ -188,6 +190,9 @@ ThreatInput GtaThreats::frame(int self, float dt, const Mat4&, bool heroDodging)
                     a.aimed = 0;
                     ++jobs;
                     offer_ = kOfferDelay;
+                    hold = true;
+                } else if (a.wait <= kSettle && offer_ <= kSettle && los && jobs < cap) {
+                    hold = true;  // the offer is due: he stands before the warning, not in it
                 }
                 break;
             }
@@ -201,6 +206,7 @@ ThreatInput GtaThreats::frame(int self, float dt, const Mat4&, bool heroDodging)
                 }
                 break;
         }
+        steer(ped, self, a, std::hypot(chest.x - at.x, chest.y - at.y), hold, dt);
     }
     for (const ThreatOp& op : in.ops)
         note("%s attacker=%d class=%s ranged=%d tti=%.3f",
@@ -223,6 +229,104 @@ ThreatInput GtaThreats::frame(int self, float dt, const Mat4&, bool heroDodging)
         it = attackers_.erase(it);
     }
     return in;
+}
+
+float GtaThreats::random(float lo, float hi) {
+    rng_ ^= rng_ << 13;
+    rng_ ^= rng_ >> 17;
+    rng_ ^= rng_ << 5;
+    return lo + (hi - lo) * float(rng_ & 0xFFFFFF) / float(0x1000000);
+}
+
+void GtaThreats::steer(int ped, int self, Attacker& a, float dist, bool hold, float dt) {
+    static const Hash kAimTask = MISC::GET_HASH_KEY("SCRIPT_TASK_AIM_GUN_AT_ENTITY");
+    static const Hash kMoveTask = MISC::GET_HASH_KEY("SCRIPT_TASK_GO_TO_COORD_WHILE_AIMING_AT_ENTITY");
+    const auto running = [&](Hash task) {
+        if (a.taskAge < 0.6f) return true;
+        const int status = TASK::GET_SCRIPT_TASK_STATUS(ped, task);
+        return status == 0 || status == 1;
+    };
+    const auto aim = [&](const char* why) {
+        PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true);
+        TASK::TASK_AIM_GUN_AT_ENTITY(ped, self, -1, false);
+        a.mode = Attacker::Mode::Hold;
+        a.taskAge = 0;
+        a.tasked = true;
+        note("%s attacker=%d range=%.2f", why, ped, dist);
+    };
+    a.dwell -= dt;
+    a.taskAge += dt;
+    a.moveLeft -= dt;
+    a.moveAge += dt;
+    if (hold || a.mode == Attacker::Mode::None) {
+        // From a walk the aim task takes about a second to bring him to a stop (measured: 1.5 m/s at the switch, 0.25 m/s a second later), the
+        // stand-still task 0.35 s: he stops first and takes up the aim at a stand, so he is still from the warning to the shot.
+        const bool walking = (a.mode == Attacker::Mode::Move || a.mode == Attacker::Mode::Stop) && ENTITY::GET_ENTITY_SPEED(ped) > kStill;
+        if (walking && (a.mode == Attacker::Mode::Move || a.moveAge < 1.0f)) {
+            if (a.mode == Attacker::Mode::Move) {
+                PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true);
+                TASK::TASK_STAND_STILL(ped, 3000);
+                a.taskAge = 0;
+                a.mode = Attacker::Mode::Stop;
+                a.moveAge = 0;
+                note("stop attacker=%d range=%.2f", ped, dist);
+            }
+            return;
+        }
+        // A task GTA dropped is given again ("retask")
+        if (a.mode != Attacker::Mode::Hold || !running(kAimTask)) {
+            const bool dropped = a.mode == Attacker::Mode::Hold;
+            aim(dropped ? "retask" : hold ? "hold" : "start");
+            a.dwell = random(0.5f, 1.2f);
+        }
+        return;
+    }
+    const bool arrived = a.mode == Attacker::Mode::Move && !running(kMoveTask);
+    const bool outOfBand = dist < kCloseIn || dist > kFar;
+    if (a.mode == Attacker::Mode::Hold && !running(kAimTask)) return aim("retask");  // GTA dropped the hold between his moves
+    if (a.mode == Attacker::Mode::Move && !arrived && a.moveLeft > 0 && (!outOfBand || a.moveAge < 1.0f)) return;
+    if (arrived) {
+        // he stops a moment where he is, as a shooter does, before the next move
+        aim("arrive");
+        a.dwell = random(0.5f, 1.2f);
+        return;
+    }
+    if (a.mode == Attacker::Mode::Hold && a.dwell > 0 && !outOfBand) return;
+    // choose the next destination on a ring around the hero (the horizontal plane), reached by the navmesh
+    const GVec me = g(ENTITY::GET_ENTITY_COORDS(self, true)), from = g(ENTITY::GET_ENTITY_COORDS(ped, true));
+    const float bearing = std::atan2(from.y - me.y, from.x - me.x);
+    const char* kind = outOfBand ? (dist < kCloseIn ? "back" : "close") : "strafe";
+    for (int attempt = 0; attempt < 6; ++attempt) {
+        float radius, angle;
+        if (outOfBand) {
+            // the ring's point nearest him, then others round the ring and nearer / farther from it when that one is off the navmesh
+            radius = kPreferred + (attempt == 0 ? 0.0f : random(-1.5f, 3.0f));
+            angle = bearing + random(-0.35f, 0.35f) * float(1 + 2 * attempt);
+        } else {
+            radius = std::clamp(dist + random(-1.5f, 1.5f) + 0.3f * (kPreferred - dist), kBandLo, kBandHi);  // a pull to the preferred range
+            angle = bearing + float(a.strafe) * random(0.45f, 1.0f);  // 26 .. 57 deg round him: the chord stays 5.9 m from him at least
+        }
+        const GVec want = {me.x + std::cos(angle) * radius, me.y + std::sin(angle) * radius, from.z};
+        Vector3 safe{};
+        if (PATH::GET_SAFE_COORD_FOR_PED(want.x, want.y, want.z, false, &safe, 16) &&
+            std::hypot(safe.x - want.x, safe.y - want.y) < 2.5f && std::fabs(safe.z - from.z) < 3.0f &&
+            std::hypot(safe.x - me.x, safe.y - me.y) >= kBandLo - 1.0f) {
+            // strafing walks; stepping back and closing in run (a hero who rolls 2.5 m every half second outruns a walk)
+            // shooting off: the gun stays on the hero and the shots are the host's (SET_PED_SHOOTS_AT_COORD at the job's end)
+            TASK::TASK_GO_TO_COORD_WHILE_AIMING_AT_ENTITY(ped, safe.x, safe.y, safe.z, self, std::string(kind) == "strafe" ? 1.0f : 2.0f,
+                                                          false, 0.6f, 1.5f, true, 0, true, MISC::GET_HASH_KEY("FIRING_PATTERN_SINGLE_SHOT"),
+                                                          kMoveMax);
+            a.mode = Attacker::Mode::Move;
+            a.taskAge = 0;
+            a.moveLeft = random(1.2f, 2.4f);
+            a.moveAge = 0;
+            note("move attacker=%d kind=%s range=%.2f to=%.2f,%.2f", ped, kind, dist, safe.x, safe.y);
+            return;
+        }
+        a.strafe = -a.strafe;  // that side is blocked: the other
+    }
+    a.dwell = random(0.4f, 0.8f);  // nowhere to go: he stands and tries again
+    if (a.mode != Attacker::Mode::Hold) aim("blocked");
 }
 
 void GtaThreats::apply(int self, const ThreatOutput& out, const Mat4& camera, float dt) {
