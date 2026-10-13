@@ -1667,3 +1667,78 @@ at 4.98 s. The guest's three held frames were not looked at frame by frame.
 The worker's context is spent. Left, with the hand-overs of rounds seventeen to nineteen: the fly back executor
 0x4b30c0 and BotStateFlung, the generic hit reacts 0x4b5c70 / 0x4b55e0, BotStateKnockback 0x4b93b0,
 BotStateDeathAnimGame as a port.
+
+## Round twenty (2026-10-13): BotStateDeathAnimGame ported and hosted (item 1). Items 2, 3, 4 NOT started
+
+Commits on claude-yankport (on main 26093be84): 0d46ac46e (the port and its oracle), 57ba0871e (the host and webthrow_host) and the commit with this log. New files:
+port/bot/death_state.cpp, tests/bot/deathstate_oracle.cpp. Changed: port/include/msm2/bot_react.h, port/bot/CMakeLists.txt, tests/bot/CMakeLists.txt,
+gta/plugin/src/msm2host/enemy.{h,cpp} (EnemyAnim's constructor body, Bot::Death, RootStep, DeathEnv, DeathGate, deathAnim, the HitReact phase), tests/host/webthrow_host.cpp,
+docs/re/enemy-react.md. Not touched: webWall / webImpact, the orientation joint, BotGraph::pose, wam.*, melee.cpp, webshooter.*. Nothing ran in a game.
+
+### 1. The port (docs/re/enemy-react.md "Round twenty" has what each function does)
+- Seven exe functions as five ports: the params 0x823380, OnEnter 0x823410 (with 0x32f1720), vf28 0x8238a0 (with 0x32f1e70, 0x823c20), Update 0x823d50 (with
+  0x32f20e0), and BotStateDeathAnimLocal's entry 0x32f24e0, update 0x32f2530 and gate 0x32f2590. Read from the disassembly; Hex-Rays had dropped the
+  NaN side of three comparisons and the knock-back distance block's condition.
+- tests/bot/deathstate_oracle.cpp: 1,000,000 cases, 28,000,000 checks, 0 mismatches (3 s). 51 stubs, one fake vtable; the rotation 0x31297d0, the basis
+  0x311dad0 and the params' base 0x3674cd0 are the exe's own. First run: 410 mismatches in 2,000 cases from two causes, both mine: the engine's identity
+  transform 0xa019980 is written at start-up (the oracle now writes it), and a NaN knock-back distance takes the scaling branch (vcomiss / jae).
+- Sixteen mutants of the port at 1,000,000 cases, all caught: the default modifier the first unnamed entry: 86,966 mismatches; a named match does not end
+  the search: 257,244; the rate drawn whatever the params' rate: 398,401; the blend 0.05 with a hit pause time: 483,631; a paused bot keeps its blend:
+  400,090; no Death fallback: 132,523; the turn about for a Front tag: 143,213; the start time taken for an event at 0: 83,325; a paused bot runs the
+  end checks: 251,912; the y scale on x and z: 94,486; the scaling ends AT the off event: 78; the knock-back scale without the part's length: 130,844;
+  the gate passes before the ragdoll event: 71,644; the gate ignores the impact flag: 76,734; a living bot is held: 77,066; the delay's factor: 1,413,149.
+
+### 2. What the reading had wrong or did not know
+- The class is requested WITHOUT a blend when the bot is paused, and vf28 asks for the bot's pause share before the request: MSM2's dying bot freezes in
+  the death clip's first pose. The host had requested with 0.05 s under a held clock, so the ped kept GTA's pose for the hold ("the four still frames").
+- The scale table is BotConfigDeath.DeathReactionMods, and no config of the install authors it: nothing to host, and the take's unscaled clip follows.
+- The turn of a hit from behind needs a HitDirection in the packet (vf15(0x22) is "the member is set"): never for a melee packet. The host now answers
+  the packet's member bits instead of a constant.
+- The ragdoll is held by BotStateDeathAnimLocal's gate (the clip's time against its AnimRagdollEvent), not by the state machine as such; a clip
+  without the event goes to the ragdoll 0.05 .. 0.15 s before its end (the host had played it out).
+- A knock-back node's Distance reaches the death animation (params +0x74) and scales the clip's x, z travel to it: this is how a kill through
+  BotReactKnockbackNodeDef (0x4b93b0's first test, item 4) is thrown. Ported and in the oracle; not reachable on the host until item 4 routes it.
+
+### 3. Hosted
+- deathAnim builds the params with the ported constructor, runs the ported OnEnter (which runs the ported vf28) on the bot's graph, and frame()'s
+  HitReact phase runs the ported Update and the ported gate each frame; GTA's ragdoll the frame after the gate passed, as before.
+- Seen by a player: at the punch that kills, the ped snaps into the knockdown's first pose and holds it for the hit pause (before: it stood in
+  whatever GTA pose it had for those four frames, then blended in over 0.05 s), then is thrown back and goes limp as before. Timing unchanged.
+- webthrow_host 2c, new checks: the knockdown clip shows from the hit's frame (81; with the old blend, a mutant of the host, from 85: FAIL); the ragdoll
+  exactly hold + advances to the shown clip's AnimRagdollEvent + 1 frames after the hit (26 for the drawn clip; a port mutant gives 1: FAIL; a host
+  mutant without the default move: FAIL); on the take's clip the event is reached by the 26th advance, the take's 3722 .. 3747 with the entry in 3748.
+  A fourth mutant (a paused bot moved by the default move) is NOT seen by the scene (the held graph's root is zero); the oracle sees it.
+
+### MSM2's and ours
+| | MSM2's (ported, oracle-checked, values from the install) | the host's stand-in |
+|---|---|---|
+| the state's params | 0x823380 | their fill from the packet 0x32f1da0 not run (direction zero, as the take) |
+| the entry, the start, the update, the gate | 0x823410, 0x8238a0, 0x823d50, 0x32f2590 | - |
+| the pause share | asked by vf28 | HitPauseShare::take, asked again a frame late; "awaited" counts as paused |
+| the moves | which move, with what delta | vf18: RootStep (the clip's root on the bot's basis); vf21: delta added, turned to the facing |
+| the tags | kHitDirection 0x32cf830 | kHitMeleeDirection, kRange, kHitWeakspot not set |
+| the turns | when (flags, tag, class) | 0x32cf730, 0x32cf790 not hosted (no-ops); no component 0xae511e0 |
+| the ragdoll | the gate | GTA's ragdoll, always ready; BotStateRagdollGame not ported |
+| DeathReactionMods | the pick and the draws | none in the install; an install with them is refused at load |
+
+### Tests
+- Host tree builds; mingw TrevorSwing and TrevorSwingCore build. Through tools/capped.sh ctest, 25 of 25: webthrow_host (65 checks), enemy_host,
+  melee_manager_host, melee_range_host, webstrike_host, webwhip_host, webshooter_host, takedown_press_host, finisher_press_host, hit_pause_host,
+  melee_weblines_host, melee_land_host, kick_host, hit_effects_host, airfire_host, ground_host, run_host, dodge_host, swingkick_host, bot_death_oracle,
+  bot_start_oracle, bot_deathanim_oracle, bot_deathstate_oracle, bot_start_replay_kill-1, bot_start_replay_kill-2.
+
+### For the lead in GTA (never run)
+- `gta/harness/combat_check.py --peds 2 --presses 2 --gap 0.8 --dist 2 --button X --tail 3`: at each punch's contact the ped should snap into the
+  knockdown's first pose (bent back) and hold it for the pause's frames, instead of standing in its GTA pose; then thrown back and limp as in y19-two
+  (dead at about 0.89 s and 1.86 s, enemy_deathanims=2). Look for a pop at the snap: MSM2 has it too (blend 0), but GTA's blend-in of the task is the host's.
+- `--peds 1 --presses 1 --button X --survive --tail 3` and `--peds 4 --presses 4 --gap 0.5 --dist 2 --button X --tail 4`: unchanged (no death animation
+  on a survivor; the launcher's and ender's nodes have follow-ups).
+
+### Hand-over: NOT DONE
+1. Item 2, the fly back executor 0x4b30c0 and BotStateFlung 0x8341b0: not started. Round seventeen's landmarks stand.
+2. Item 3, the generic hit reacts 0x4b5c70 / 0x4b55e0: not started. BotStateHitReactGame is its own class (OnEnter 0x843cf0, vf28 0x843fe0, Update
+   0x3300690 of BotStateHitReact, vf21 0x843ef0): none of this round's functions is shared with it, only the pattern. StartEnv::Unsynced keeps pedDoomed.
+3. Item 4, BotStateKnockback 0x4b93b0: not started. Its dead-bot branch ends in this round's port: route a doomed ped whose attack reaction is a
+   BotReactKnockbackNodeDef with AllowGenericDeath (+0xca) to deathAnim with the node in the slot's +0x2c8 (DeathAnim then writes params +0x74 from the
+   node's +0xb4 .. +0xb8 and the packet's KineticMultiplier; DeathEnv::RootBetween and EventRange already answer from the bot's graph).
+4. In the death state: vf18 / vf21 themselves (0x32e8260, 0x32e85d0), the turns, the handlers 0x32f13f0 / 0x32f1530, the params' fill 0x32f1da0.

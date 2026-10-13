@@ -232,3 +232,44 @@ advance that passed the AnimRagdollEvent, with the clip's velocity. Without a cl
 BotStateRagdollGame; the packet's HitDirection taken as zero (the take's is); the lock, the damager's and the bot's components, the packet's vf15(0x22)
 (the turn of a hit from behind, 0x8238a0) answered no; the other direction tags and the root motion scale table not hosted; while the pause holds the
 bot's clock the ped keeps GTA's pose (MSM2 freezes the pose it has).
+
+
+### Round twenty: BotStateDeathAnimGame and BotStateDeathAnimLocal, ported (2026-10-13)
+Two classes play a death animation: BotStateDeathAnimGame (vtable 0x5302ce8, 0x120 bytes; base BotStateDeathAnim) on the bot's game state machine and
+BotStateDeathAnimLocal (0x5367e70) on its local one. Ported whole in port/bot/death_state.cpp (msm2::bot::DeathParamsInit, DeathAnimEnter, DeathAnimStart,
+DeathAnimUpdate, DeathLocalEnter / Update / Gate); tests/bot/deathstate_oracle.cpp runs the exe's functions beside them (1,000,000 cases, 28,000,000 checks,
+0 mismatches). BotStateHitReactGame is another class (OnEnter 0x843cf0, Update 0x3300690): round eighteen's "shared with BotStateHitReact" was wrong.
+- The params (0x823380 on 0x32f0ea0 and the TransitionData base): direction block +0x24 = (0, 0, 1) with its flags +0x40 bit 0 (two-way tag), the three
+  tags kAny, class Death, rate +0x50 1.0, hit pause time +0x54 0, +0x5b 1 (fall back to Death), +0x5e 0xff (no kIndex), +0x5f 1, +0x61 1, knock-back
+  distance +0x74 -1, +0x78 1, +0x80 -1 (no web blanket event). The packet's vf15(n) is "member n of the event is set": 0x22 = HitDirection (the params'
+  +0x58, the turn flag), 0x11 = KineticMultiplier. A melee packet has no HitDirection, so a melee kill never turns the bot.
+- OnEnter (0x823410 around 0x32f1720). The params' first 0x68 bytes go to state +0x78. Blend +0x100 = 0.05 s, 0 with a hit pause time. The scale table
+  is the bot's BotConfigDeath.DeathReactionMods (config [cache +0x78] vf38; DeathReactionModifier, 0x40 bytes: DeathDriverName +0x8 with its crc +0x14,
+  Min / MaxYTranslationScale +0x18, Min / MaxXZTranslationScale +0x20, Min / MaxTimeScale +0x28, PopMotionToHitDirection +0x30, DeleteOnImpact +0x31):
+  the entry named as the class, else the LAST entry without a name; it draws the y scale +0xf4 and the x, z scale +0xf8 (min + (max - min) u, u =
+  float(Xorshift128 >> 8) * 0x33800001) and, only for a params rate of exactly 1, the rate. NO config of the install authors DeathReactionMods (the two
+  BotConfigDeath configs, the hunter's configs/baseoddeathconfig among them, hold CorpseCleanup / DeleteOnDeath / BloodPool only): no bot's death
+  animation is scaled by the table, which is why the take's hunter moves by the unscaled clip. Then the mover's flags (+0x154 &= ~0x11c00, bit 0 from
+  params +0x64, bit 6 DeleteOnImpact; +0x77c |= 0x10000000), vf28, the ragdoll component's handle (0xc1e7f60 -> +0xe0), the state's own hit pause for
+  params +0x54 (the packet's custom HitPauseTime 0xa0fb18ac, with a shake of 0.05 x the direction), BotDeathStartEvent. Last, for a knock-back distance
+  (params +0x74 > 0: 0x4b4fa0 writes it from a BotReactKnockbackNodeDef's +0xb4 .. +0xb8) on a playing instance: +0xf1 and the x, z scale
+  max(0, (distance - whole + part) / part), whole = the clip's travel from now to its 0xff3aaef6 event, part = of that the span between the 0x3425fd39
+  event and the AnimScaleTranslationOffEvent. So a kill through a knock-back node is thrown the node's Distance by the same clip.
+- vf28 (0x8238a0 around 0x32f1e70), the animation's start. FIRST the bot's share of the damager's hit pause (0xaf6010), and a bot that is then paused
+  (0x342a180) requests its class with blend 0: the bot freezes in the death clip's first pose, not in the pose it had. Then the direction tags
+  (0x32ceed0), kHitLocation Torso for type 1 / 4, kIndex for params +0x5e; the class of params +0x48, else +0x44, else Death (params +0x5b); the rate;
+  the turn: PopMotionToHitDirection 0x32cf790, else with params +0x58 0x32cf730 by the kHitDirection tag; and for params +0x58 with the tag Back on
+  React_Knockdown and the actor's component 0xae511e0 the actor is turned about (its forward negated, 0x311dad0). Then the clip is put at its
+  SyncedAnimImpactEvent when it has one after 0 (the hunter's React_Knockdown clips have none), and the web blanket event of params +0x80 once.
+- Update (0x823d50 around 0x32f20e0). A hit-paused bot: vf21 with a zero delta, nothing else. Else by state: +0x106 no motion; the scaling component;
+  +0xf1: the frame's root delta on the actor's rows with y times +0xf4 and x, z times +0xf8, until the clip passes its AnimScaleTranslationOffEvent
+  (+0xfc; then the rate back to 1); else vf18 (BotStateBase's root motion). The bot is DELETED (0x28a4cf0, BotDeathCompleteEvent) when params +0x5a
+  and the clip is within two frames of its end, or DeleteOnImpact with an impact (+0xf0).
+- What holds the ragdoll (the brief's question). The phase 9 handler asks 0x4bc180 on the first frame, and the state machine takes
+  BotStateRagdollGame only when BotStateDeathAnimLocal's vf16 0x32f2590 answers yes: at once for a bot that is not dead, or whose game state's instance
+  is gone; else when the clip's time has reached its AnimRagdollEvent (read once into +0xe4; 1e30 without one), or, before it or without the event,
+  when the clip is within +0xe0 of its end (0.05 .. 0.15 s, drawn at the entry) or the game state saw an impact; and then only with a ready ragdoll
+  component. On the take's clip (event 0.419 s) the 26th advance passes it (frame 3747) and RagdollGame enters in 3748: the take.
+- NOT ported: BotStateBase's vf18 0x32e8260 and vf21 0x32e85d0 (the moves themselves), the direction tags 0x32ceed0 beyond kHitDirection, the turns
+  0x32cf730 / 0x32cf790, the state's handlers 0x32f13f0 (a new damage event restarts the animation as class 0x5eb70501) and 0x32f1530, OnExit 0x32f1600,
+  vf29 0x32f1040, BotStateRagdollGame.
