@@ -1047,7 +1047,7 @@ public:
         o.enemy.realDt = inputDt_;
         o.enemy.share = wam_->pauseShare();
         o.enemy.objects = wam_.get();
-        o.strike = synced_.active() && synced_.struck(meleeFrameIn());
+        o.strike = (synced_.active() && synced_.struck(meleeFrameIn())) || std::exchange(strikeEvent_, false);
         o.pickCalls = wam_->pickLog().calls;
         o.pickHalo = wam_->pickLog().halo;
         o.pickHandle = wam_->pickLog().handle;
@@ -1163,6 +1163,9 @@ private:
         if (!eventsPending_) return;
         eventsPending_ = false;
         for (const msm2::animgraph::Graph::Event& e : anim_.events()) {
+            // OURS (the strike on vehicles and props, Output::strike): the swing kick's or the air melee's clip crossed its SyncedAnimImpactEvent, the
+            // moment MSM2's impact manager would hit a target. The ground combo's strike is HostMeleeSynced::struck.
+            if (e.ev->type == msm2::animimpact::kImpactEvent && (move_ == Move::SwingKick || air_.windup())) strikeEvent_ = true;
             if (e.ev->type == 0xc9305508)  // EnableSwingEvent, the tracker's handler
                 msm2::tracker::OnEnableSwingEvent(tun_->trk, timersHost_, int32_t(EnableTypeOf(*e.ev)));
             else if (move_ == Move::LedgeCrest && (e.ev->type == 0xc2b52c3b || e.ev->type == 0x430d2232))
@@ -7348,6 +7351,7 @@ private:
     std::vector<WorldEnemy> enemies_;           // this frame's enemies (World::enemies within kEnemyRadius): all attackable
     std::vector<WorldEnemy> fighters_;          // the ones in the fight: MSM2's TargetData set (the combat words, CombatTracker)
     msm2::combat::CombatTracker combat_{};      // the hero's CombatTracker [cache+0x148]
+    bool strikeEvent_ = false;                  // a swing kick's or air melee's impact event this frame (deliverEvents): the next Output's strike
     MeleeHooksImpl meleeHooks_;
     HostKickCheck kickCheck_;
     KickNext kickNext_ = KickNext::None;  // the state the kick's CheckTransitions requested
