@@ -132,7 +132,7 @@ def main() -> None:
     if arm:
         print(f"ARM: {len(arm)} rows with a rope on the right hand before the release: forearm-to-line angle mean {sum(x[1] for x in arm) / len(arm):.1f} max {max(x[1] for x in arm):.1f} deg; "
               f"line-to-thing (horizontal) mean {sum(x[2] for x in arm) / len(arm):.1f} max {max(x[2] for x in arm):.1f} deg")
-        for i, f1, f2 in arm[:: max(1, len(arm) // 14)]:
+        for i, f1, f2 in arm[:: 3]:
             h = float(rows[i]["heading"])
             print(f"   row {i - w0:3d} heading {h:7.1f} forearm-line {f1:6.1f} line-thing {f2:6.1f}")
     else:

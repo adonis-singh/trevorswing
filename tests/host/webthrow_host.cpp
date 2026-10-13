@@ -1263,6 +1263,36 @@ int main(int argc, char** argv) {
             Check(toCam < 5.0f, std::string(c.name) + ": the throw's velocity is within 5 degrees of the camera's heading at the release");
         }
     }
+    {  // 9. The hands (the user, 2026-10-14: "his hands sometimes move weird depending on where he was looking and where the target was"): in the spin the pose's right web end, the
+       //    hand that holds the line, is on the thing's bearing about the hero, whichever way he faced when the move began; his facing never steps more than a turn a loop allows.
+        const auto bearing = [](const Vec3& a, const Vec3& b) { return std::atan2(b.x - a.x, b.z - a.z) * 57.29578f; };
+        const auto wrap = [](float a) { return std::fabs(a - 360.0f * std::floor((a + 180.0f) / 360.0f)); };
+        const float heroYaws[] = {0.0f, 1.57f, 3.14f, -1.57f};
+        for (const float hy : heroYaws) {
+            for (int kind = 0; kind < 2; ++kind) {
+                FloorWorld w;
+                (kind ? w.hasVehicle : w.hasPed) = true;
+                Script sc{300, kind ? -1 : 9, 620};
+                sc.heroYaw = hy;
+                const Result r = Run(argv, w, sc);
+                const int at = kind ? w.thrownFrame : w.releasedFrame;
+                const std::string n = std::string(kind ? "vehicle" : "ped") + ", the hero faces " + std::to_string(int(hy * 57.29578f)) + " degrees off the target at the start";
+                if (!Check(!r.threw && at > 0, n + ": thrown")) continue;
+                float worst = 0.0f, step = 0.0f;
+                int rows = 0;
+                for (size_t i = 1; i < r.arm.size(); ++i) {
+                    const auto& a = r.arm[i];
+                    step = std::fmax(step, wrap(std::atan2(a.fwd.x, a.fwd.z) * 57.29578f - std::atan2(r.arm[i - 1].fwd.x, r.arm[i - 1].fwd.z) * 57.29578f));
+                    if (a.frame < at - 95 || a.frame > at - 40) continue;  // the spin: from the pull's end to the throw clip's start
+                    ++rows;
+                    worst = std::fmax(worst, wrap(bearing(a.hero, a.webEnd) - bearing(a.hero, a.thing)));
+                }
+                std::printf("      %s: the web end is at most %.1f degrees off the thing's bearing over %d spin frames; the hero's facing steps at most %.1f degrees a frame\n", n.c_str(), worst, rows, step);
+                Check(rows > 20 && worst < 30.0f, n + ": the web end is on the thing's bearing through the spin (within 30 degrees)");
+                Check(step < 40.0f, n + ": the hero's facing never steps more than 40 degrees in a frame");
+            }
+        }
+    }
     if (std::getenv("WEBTHROW_ARM")) {  // the arm against the carried thing, per frame (a measurement)
         for (int kind = 0; kind < 2; ++kind) {
             FloorWorld w;
