@@ -11,10 +11,13 @@ target_link_libraries(bot_death_oracle PRIVATE swingoracle)
 # Oracle test of the synced reaction's start 0x4ba8e0 (msm2::bot::SyncedStart).
 difftest(bot_start_oracle start_oracle.cpp)
 target_link_libraries(bot_start_oracle PRIVATE swingoracle)
-# Replay of the synced start and the generic death's dead test on the take of re/specs/enemyreact/kill.spec.
+# Replay of the synced start, the death animation's start and the generic death's dead test on the takes of re/specs/enemyreact/kill.spec (dev/kill-2 has a kill).
 add_executable(bot_start_replay start_replay.cpp)
 target_link_libraries(bot_start_replay PRIVATE msm2port tsrec)
-add_test(NAME bot_start_replay COMMAND bot_start_replay ${TS_RECORDINGS_DIR}/dev/kill-1 ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
+foreach(take kill-1 kill-2)
+  add_test(NAME bot_start_replay_${take} COMMAND bot_start_replay ${TS_RECORDINGS_DIR}/dev/${take} ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam
+           ${CMAKE_SOURCE_DIR}/data/anim/graph/hunter_classes.tsv)
+endforeach()
 # Oracle test of the death animation's start 0x4b4fa0 (msm2::bot::DeathAnim) and the hit direction tag 0x32cf830 (msm2::bot::HitDirection).
 difftest(bot_deathanim_oracle deathanim_oracle.cpp)
 target_link_libraries(bot_deathanim_oracle PRIVATE swingoracle)

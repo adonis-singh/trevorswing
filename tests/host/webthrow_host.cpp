@@ -405,9 +405,10 @@ int main(int argc, char** argv) {
         Check(r.camStep < 0.7f && c.camStep < 0.7f, "Y alone, unarmed: no camera jump (its largest step in a frame is the follow's)");
     }
     {  // 2c. X tapped at an unarmed ped 1.5 m ahead: the ordinary punch (ComboGround1) that takes the ped's last health (the one-hit rule).
-        // MSM2 (docs/re/enemy-react.md "A hit that kills"): the move's synced damage application has AllowUnsyncedDeathReaction, so the dead bot is kept out of the
-        // synced reaction (0x69dae0), the re-pick has no attack reaction and the generic death (0x4bc180) puts it in BotStateRagdollGame at the hit, pushed along the
-        // hit direction at a speed drawn from 3 .. 6 m/s (the packet's knockback level 3). No stagger clip plays.
+        // MSM2 (docs/re/enemy-react.md "Round eighteen", dev/kill-2 frame 3718): the move's synced damage application has AllowUnsyncedDeathReaction, so the
+        // dead bot is kept out of the synced reaction (0x69dae0), the re-pick has no attack reaction, and the death animation 0x4b4fa0 starts
+        // BotStateDeathAnimGame with React_Knockdown (a hit by a move raises the knockback level to 5), its Front clips for a hit from the front. The bot
+        // holds for the hit pause, is thrown back by the clip's root motion and goes to the ragdoll a frame after the clip's AnimRagdollEvent.
         const auto punch = [&](bool oneHit, FloorWorld& w, int xFrames = 4) {
             w.hasPed = true;
             w.oneHit = oneHit;
@@ -429,12 +430,67 @@ int main(int argc, char** argv) {
         show("X tapped, unarmed ped 1.5 m ahead, the one-hit rule", r, w);
         const int began = start(r, "melee_synced");
         const float speed = std::sqrt(w.releaseVelocity.x * w.releaseVelocity.x + w.releaseVelocity.z * w.releaseVelocity.z);
-        std::printf("        melee_synced from frame %d; the ped released in frame %d (%d frames into the move) with (%.2f %.2f %.2f) m/s; it showed %zu clips\n", began, w.releasedFrame,
-                    w.releasedFrame - began, w.releaseVelocity.x, w.releaseVelocity.y, w.releaseVelocity.z, w.clips.size());
-        Check(!r.threw && began >= 0 && w.hits == 1, "X, one hit: the punch is the synced melee move, one hit");
-        Check(w.released && w.ragdoll && w.clips.empty(), "X, one hit: the killed ped goes to the ragdoll without playing the synced stagger");
-        Check(w.releasedFrame - began >= 10 && w.releasedFrame - began <= 24, "X, one hit: the ragdoll takes it at the punch's impact: " + std::to_string(w.releasedFrame - began) + " frames into the move");
-        Check(speed >= 3.0f && speed <= 6.0f && w.releaseVelocity.y == 0.0f && w.releaseVelocity.z > 0.0f, "X, one hit: pushed away from the hero along the ground at 3 .. 6 m/s");
+        std::printf("        melee_synced from frame %d; the ped released in frame %d (%d frames into the move) with (%.2f %.2f %.2f) m/s; it showed", began, w.releasedFrame,
+                    w.releasedFrame - began, w.releaseVelocity.x, w.releaseVelocity.y, w.releaseVelocity.z);
+        for (const std::string& c : w.clips) std::printf(" %s", c.c_str());
+        std::printf("\n");
+        Check(!r.threw && began >= 0 && w.hits == 1 && w.hitFrames.size() == 1, "X, one hit: the punch is the synced melee move, one hit");
+        bool knockdown = !w.clips.empty();
+        for (const std::string& c : w.clips) knockdown &= c.rfind("react_knockdown", 0) == 0;
+        Check(w.released && w.ragdoll && knockdown, "X, one hit: the killed ped plays React_Knockdown (the death animation), not the synced stagger, and goes to the ragdoll");
+        if (w.hitFrames.size() == 1 && w.released) {
+            // The ped's path from the hit: the frames it holds (the hit pause), then the clip's travel away from the hero to the hand-over.
+            const int hit = w.hitFrames[0];
+            const Vec3 p0 = r.pedPath[size_t(hit)];
+            int hold = 0;
+            while (hit + hold + 1 < w.releasedFrame && r.pedPath[size_t(hit + hold + 1)].z == p0.z && r.pedPath[size_t(hit + hold + 1)].x == p0.x) ++hold;
+            float top = 0.0f;
+            std::printf("        hit in frame %d, held %d frames, the ragdoll in frame %d (%d after the hit); travel per two frames:", hit, hold, w.releasedFrame, w.releasedFrame - hit);
+            for (int f = hit + hold; f + 2 < w.releasedFrame; f += 2) {
+                const Vec3 a = r.pedPath[size_t(f)], b = r.pedPath[size_t(f + 2)];
+                std::printf(" %.3f", std::sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z)));
+            }
+            for (int f = hit; f < w.releasedFrame; ++f) top = std::fmax(top, std::fabs(r.pedPath[size_t(f)].y - p0.y));
+            const Vec3 p1 = r.pedPath[size_t(w.releasedFrame - 1)];
+            std::printf("; %.2f m away (z), %.2f m aside (x), %.2f m off the ground\n", p1.z - p0.z, p1.x - p0.x, top);
+            // dev/kill-2: the hit in frame 3718, the bot's place unchanged to 3721, BotStateRagdollGame's OnEnter in 3748, 2.9 m from where it stood, 3.9 m/s.
+            Check(hold == 3, "X, one hit: the ped holds for the hit pause's three frames, as the hero");
+            Check(w.releasedFrame - hit >= 24 && w.releasedFrame - hit <= 36, "X, one hit: the ragdoll takes it after the clip's AnimRagdollEvent: " + std::to_string(w.releasedFrame - hit) + " frames after the hit (MSM2's take: 30)");
+            Check(p1.z - p0.z > 1.2f && p1.z - p0.z < 3.2f && top < 0.05f, "X, one hit: the clip throws the ped back along the ground, away from the hero");
+            Check(speed >= 2.0f && speed <= 8.0f && w.releaseVelocity.z > 0.0f, "X, one hit: the ragdoll takes the ped with the clip's motion");
+        }
+        // MSM2's own bot on that clip: dev/kill-2's kill (the hit in frame 3718) played React_Knockdown's first Front clip (the bake's vd596d8bc: the install's
+        // 0x36e29b75, AnimRagdollEvent at 0.42 s). The hunter's travel per frame from the take's wt_upd places, frames 3722 .. 3747 (m/s), against the same
+        // clip's root motion in the bot's graph here: the same class and tag, requested until the group's draw gives that clip.
+        {
+            static const float kTake[] = {7.87f, 7.54f, 9.39f, 9.17f, 10.17f, 10.26f, 9.92f, 10.12f, 8.71f, 8.54f, 6.65f, 6.45f, 5.19f,
+                                          5.12f, 5.15f, 5.12f, 4.98f,  4.95f,  4.79f, 4.84f,  4.61f, 4.63f, 4.56f, 4.46f, 4.20f, 4.02f};
+            EnemyAnim ea(argv[2], argv[3]);
+            bool found = false;
+            for (int tries = 0; tries < 8 && !found; ++tries) {
+                BotGraph g(ea);
+                g.graph().SetTag(msm2::bot::kTagHitDirection, msm2::bot::kHitDirectionFront);
+                g.request(msm2::bot::kClassReactKnockdown, 0.05f);
+                g.advance(1.0f / 60.0f);
+                if (g.shown().clips[0] != "react_knockdown_vd596d8bc") continue;
+                found = true;
+                const float event = g.eventTime(*g.current(), msm2::wam::Crc32Name("AnimRagdollEvent"));
+                float worst = 0.0f, total = 0.0f;
+                for (size_t f = 0; f < sizeof kTake / sizeof kTake[0]; ++f) {
+                    if (f) g.advance(1.0f / 60.0f);
+                    const msm2::pose::Root root = g.frameRoot();
+                    const float step = std::sqrt(root.t.x * root.t.x + root.t.z * root.t.z);
+                    total += step;
+                    worst = std::fmax(worst, std::fabs(step * 60.0f - kTake[f]));
+                }
+                std::printf("        the take's clip (react_knockdown_vd596d8bc): AnimRagdollEvent at %.3f s; %.3f m in its first 26 frames (the take: 2.857 m); the largest difference "
+                            "from the take's speed in a frame %.3f m/s\n", event, total, worst);
+                Check(std::fabs(event - 0.42f) < 0.005f, "the take's clip: the ragdoll event at 0.42 s (the take: BotStateRagdollGame 26 advances and a frame after the hold)");
+                // The take runs on the game's own frame times (about 1 / 60 s each, not exactly), which moves a frame's share of a 30 fps key by a few millimetres.
+                Check(std::fabs(total - 2.857f) < 0.02f && worst < 0.4f, "the take's clip: its root motion is the path MSM2's dying hunter took, frame by frame");
+            }
+            Check(found, "the take's clip is among React_Knockdown's Front variants");
+        }
         // Without the rule the ped lives through the hit: MSM2's synced reaction, as before (the ped stands at its end).
         FloorWorld alive;
         const Result a = punch(false, alive);
