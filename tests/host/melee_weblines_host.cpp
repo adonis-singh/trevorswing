@@ -697,14 +697,14 @@ void BlanketChecks(const msm2::assets::Archives& archives) {
               "a ped webbed in the open: no blanket while he stands, thrown over him from above once he lies (" + std::to_string(onTop) + " joints on the body, " + std::to_string(onFloor) +
                   " on the floor, out to " + std::to_string(reach) + " m); after " + std::to_string(float(first + 1) * kDt) + " s on one who stays up");
     }
-    // The impact web (shell()): on the ped from the hit on, the install's 63-joint model about his chest, going with him; one per ped.
+    // The web shell (shell()): on the ped from the hit on, the install's FullShell model about his chest, going with him; one per ped.
     {
         HostWebBlankets hit(archives);
         Victim ped2;
         hit.shell(7);
         hit.shell(7);
         hit.frame(false, 0.0f, kDt, heroAt, ped2);
-        const bool one = hit.sheets().size() == 1 && hit.sheets()[0].joints.size() == 63 && hit.sheets()[0].cut == 1 && hit.sheets()[0].mask && hit.sheets()[0].mask->size == 512;
+        const bool one = hit.sheets().size() == 1 && hit.sheets()[0].joints.size() == 107 && hit.sheets()[0].cut == 1 && hit.sheets()[0].mask && hit.sheets()[0].mask->size == 512;
         Vec3 chest0{}, chest1{};
         if (one) chest0 = jointOf(hit.sheets()[0], "chest");
         const Vec3 real0 = ped2.along(0.0f, 0.25f);
@@ -715,7 +715,7 @@ void BlanketChecks(const msm2::assets::Archives& archives) {
         gone2.there = false;
         hit.frame(false, 0.0f, kDt, heroAt, gone2);
         Check(one && std::hypot(chest0.x - real0.x, chest0.y - real0.y, chest0.z - real0.z) < 1e-3f && Near(chest1.x - chest0.x, 0.4f, 1e-3f) && hit.sheets().empty(),
-              "the impact web: one shell of the install's model (63 joints) with its chest joint on the ped's chest, moving with him, gone with him");
+              "the web shell: one shell of the install's FullShell model (107 joints) with its chest joint on the ped's chest, moving with him, gone with him");
     }
     // The web-to-wall: a ped pinned 0.165 m in front of a wall, the blanket's direction the wall's normal.
     {

@@ -433,14 +433,18 @@ int main(int argc, char** argv) {
             std::printf("cine web strand %08x: %zu triangles, %.2f m long, radius %.4f m, farthest vertex %.4f m from the joints' line\n", st.driver, tris.size(), length, st.radius, worst);
         }
     }
-    {  // The impact web (HostWebBlankets::shell) on a standing ped: the install's shell about his torso, cut by the shape texture.
+    {  // The web shell (HostWebBlankets::shell) on a standing ped: the install's FullShell about his torso and arms, cut by the shape texture.
         struct Standing final : WebBlanketWorld {
             bool actor(int, Mat4* m) override {
                 if (m) *m = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
                 return true;
             }
             bool bone(int, uint32_t locator, Vec3* pos) override {
-                const std::pair<const char*, Vec3> bones[] = {{"igLoc_chest", {0, 1.3f, 0}}, {"igLoc_spine_B", {0, 1.0f, 0}}, {"igLoc_LF_uparm", {-0.2f, 1.45f, 0}}, {"igLoc_RT_uparm", {0.2f, 1.45f, 0}}};
+                // The left arm straight out to the side, the right one down.
+                const std::pair<const char*, Vec3> bones[] = {{"igLoc_chest", {0, 1.3f, 0}},          {"igLoc_spine_B", {0, 1.0f, 0}},
+                                                              {"igLoc_LF_uparm", {-0.2f, 1.45f, 0}},   {"igLoc_RT_uparm", {0.2f, 1.45f, 0}},
+                                                              {"igLoc_LF_loarm", {-0.5f, 1.45f, 0}},   {"igLoc_LF_Hand_Center", {-0.8f, 1.45f, 0}},
+                                                              {"igLoc_RT_loarm", {0.2f, 1.15f, 0}},    {"igLoc_RT_Hand_Center", {0.2f, 0.85f, 0}}};
                 for (const auto& b : bones)
                     if (locator == msm2::assets::NameHash(b.first)) return *pos = b.second, true;
                 return false;
@@ -464,10 +468,21 @@ int main(int argc, char** argv) {
                     const Vec3 p = toMsm2(g);
                     low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)}, high = {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
                 }
-            // The shell's 5,178 triangles, each one piece; about the torso: within arm's reach of the chest, between the hips and the head.
-            check(tris.size() > 800 && tris.size() <= 5178 && low.x > -0.6f && high.x < 0.6f && low.y > 0.6f && high.y < 1.9f && low.z > -0.6f && high.z < 0.6f,
+            // The shell's 8,934 triangles, each one piece; about the torso, and out along the raised left arm: the forearm's joint is on the ped's elbow
+            // and the wrist's on the line to his hand.
+            const auto jointAt = [&](const char* name) {
+                const WebBlanketSheet& sh = shells.sheets()[0];
+                for (size_t i = 0; i < sh.model->joints.size(); ++i)
+                    if (sh.model->joints[i].name == name) return Vec3{sh.joints[i].r[3].x, sh.joints[i].r[3].y, sh.joints[i].r[3].z};
+                return Vec3{};
+            };
+            const Vec3 elbow = jointAt("LF_loarm"), wrist = jointAt("LF_wrist"), down = jointAt("RT_wrist");
+            check(tris.size() > 800 && tris.size() <= 8934 && low.y > 0.3f && high.y < 1.95f && low.z > -0.6f && high.z < 0.6f && high.x < 0.6f,
                   "the shell's pieces lie about the torso", "web shell", int(tris.size()));
-            std::printf("web shell: %zu of 5178 pieces drawn, x %.2f .. %.2f, y %.2f .. %.2f, z %.2f .. %.2f (chest at 0, 1.3, 0)\n", tris.size(), low.x, high.x, low.y, high.y, low.z, high.z);
+            check(std::fabs(elbow.x + 0.5f) < 1e-3f && std::fabs(elbow.y - 1.45f) < 1e-3f && wrist.x < -0.6f && std::fabs(wrist.y - 1.45f) < 2e-3f && std::fabs(wrist.z) < 2e-3f &&
+                      std::fabs(down.x - 0.2f) < 2e-3f && down.y < 1.0f && low.x < -0.5f,
+                  "the shell's arms go with the ped's: the left out to the side, the right down", "web shell", int(low.x * -1000.0f));
+            std::printf("web shell: %zu of 8934 pieces drawn, x %.2f .. %.2f, y %.2f .. %.2f, z %.2f .. %.2f (chest at 0, 1.3, 0)\n", tris.size(), low.x, high.x, low.y, high.y, low.z, high.z);
         }
     }
     {  // A web blanket (webblanket.h) on a victim lying on a flat floor: the sheet's pieces the net covers.

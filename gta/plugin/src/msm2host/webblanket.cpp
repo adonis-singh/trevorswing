@@ -31,9 +31,9 @@ constexpr int kGrid = 6;  // the model's joints r1_c1 .. r6_c6
 constexpr float kTorso = 0.17f, kLimb = 0.09f, kLift = 0.02f;
 constexpr Mat4 kIdentity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
 constexpr size_t kMostBlankets = 2;
-// The GTA peds as MSM2's enemy (hero_audio.h): the unarmed Kraven hunter, whose status effects config names the impact web.
+// The GTA peds as MSM2's enemy (hero_audio.h): the unarmed Kraven hunter, whose status effects config names the web shell.
 constexpr const char* kEnemyActor = "characters/enemy/enm_kraven_unarmed/actors/enm_kraven_melee.actor";
-// OURS (shell()): the shell a little wider than the body, how many peds wear one, its pieces per triangle side (5,178 triangles of 1 to 2 cm, drawn whole).
+// OURS (shell()): the shell a little wider than the body, how many peds wear one, its pieces per triangle side (8,934 triangles of 1 to 2 cm, drawn whole).
 constexpr float kShellLoose = 1.08f;
 constexpr size_t kMostShells = 3;
 constexpr int kShellCut = 1;
@@ -141,32 +141,67 @@ bool TorsoFrame(const Vec3& chest, const Vec3& spineB, const Vec3& left, const V
     return true;
 }
 
-// The impact web of the install (shell()): the model the enemy's status effects config names, its shape mask, its torso's frame in the bind pose.
+// The web shell of the install (shell()): the model the enemy's status effects config names (InitialShell when it has one, else FullShell: the tracker's
+// choice at the first add, 0x16e5d60), its shape mask, its torso's frame in the bind pose and its joints by the limb they go with.
 struct Shell {
     as::Model model;
     WebBlanketMask mask;
     std::vector<Mat4> bindModel;
-    Mat4 fromBind;      // the inverse of the bind pose's torso frame
+    Mat4 fromBind;       // the inverse of the bind pose's torso frame
     float width = 0.0f;  // the bind pose's shoulder width
+    // The limbs: upper arm, forearm, thigh, shin on each side. A limb's joints turn about its first joint so that it points to its end joint.
+    struct Limb {
+        const char* from;     // the joint the limb turns about, and GTA's bone of it ("igLoc_" + from)
+        const char* to;       // the joint it points to
+        const char* toBone;   // GTA's bone of that
+        Vec3 a{}, b{};        // their bind places
+        bool there = false;
+    };
+    Limb limbs[8] = {{"LF_uparm", "LF_loarm", "igLoc_LF_loarm"}, {"LF_loarm", "LF_wrist", "igLoc_LF_Hand_Center"}, {"RT_uparm", "RT_loarm", "igLoc_RT_loarm"},
+                     {"RT_loarm", "RT_wrist", "igLoc_RT_Hand_Center"}, {"LF_upleg", "LF_loleg", "igLoc_LF_loleg"}, {"LF_loleg", "LF_foot", "igLoc_LF_foot"},
+                     {"RT_upleg", "RT_loleg", "igLoc_RT_loleg"}, {"RT_loleg", "RT_foot", "igLoc_RT_foot"}};
+    std::vector<int8_t> limbOf;  // per joint: its limb, -1 for the torso's
 
-    static std::string actorOf(const as::Archives& archives) {
+    static std::string modelOf(const as::Archives& archives) {
         const as::Config config = as::LoadConfig(archives, msm2::status::StatusEffectsConfigOf(archives, kEnemyActor));
-        const as::ConfigNode* n = config.content.find("CocoonImpactWebTorso");
-        if (!n || n->text.empty()) throw std::runtime_error("web shell: the enemy's status effects config names no CocoonImpactWebTorso");
-        return n->text;
+        const as::ConfigNode* n = config.content.find("InitialShell");
+        if (!n || n->text.empty()) n = config.content.find("FullShell");
+        if (!n || n->text.empty()) throw std::runtime_error("web shell: the enemy's status effects config names no shell");
+        return n->text.ends_with(".actor") ? as::ActorModel(archives, n->text) : n->text;
     }
-    explicit Shell(const as::Archives& archives) : model(as::LoadModel(archives, as::ActorModel(archives, actorOf(archives)))) {
+    // The limb a joint goes with, by its name: the limb's own joint and its twist joints; a forearm takes the hand, a shin the foot.
+    static int limbOfName(const std::string& name) {
+        const int side = name.starts_with("LF_") ? 0 : name.starts_with("RT_") ? 1 : -1;
+        if (side < 0) return -1;
+        const std::string rest = name.substr(3);
+        if (rest.starts_with("uparm")) return side * 2;
+        if (rest.starts_with("loarm") || rest.starts_with("wrist") || rest.starts_with("finger") || rest.starts_with("thumb") || rest.starts_with("gunAttach")) return side * 2 + 1;
+        if (rest.starts_with("upleg")) return 4 + side * 2;
+        if (rest.starts_with("loleg") || rest.starts_with("foot") || rest.starts_with("ball")) return 5 + side * 2;
+        return -1;
+    }
+    explicit Shell(const as::Archives& archives) : model(as::LoadModel(archives, modelOf(archives))) {
         bindModel.resize(model.joints.size());
+        limbOf.resize(model.joints.size());
         Vec3 at[4];
         bool found[4] = {};
         const char* names[4] = {"chest", "spine_B", "LF_uparm", "RT_uparm"};
+        std::vector<bool> ends(std::size(limbs), false), starts(std::size(limbs), false);
         for (size_t i = 0; i < model.joints.size(); ++i) {
             Mat4 inverse;
             std::memcpy(&inverse, model.joints[i].inverseBind.data(), sizeof inverse);
             bindModel[i] = msm2::InverseAffine(inverse);
+            const Vec3 place{bindModel[i].r[3].x, bindModel[i].r[3].y, bindModel[i].r[3].z};
+            const std::string& name = model.joints[i].name;
+            limbOf[i] = int8_t(limbOfName(name));
             for (int k = 0; k < 4; ++k)
-                if (model.joints[i].name == names[k]) at[k] = {bindModel[i].r[3].x, bindModel[i].r[3].y, bindModel[i].r[3].z}, found[k] = true;
+                if (name == names[k]) at[k] = place, found[k] = true;
+            for (size_t l = 0; l < std::size(limbs); ++l) {
+                if (name == limbs[l].from) limbs[l].a = place, starts[l] = true;
+                if (name == limbs[l].to) limbs[l].b = place, ends[l] = true;
+            }
         }
+        for (size_t l = 0; l < std::size(limbs); ++l) limbs[l].there = starts[l] && ends[l];
         Mat4 frame;
         if (!found[0] || !found[1] || !found[2] || !found[3] || !TorsoFrame(at[0], at[1], at[2], at[3], &frame, &width)) throw std::runtime_error("web shell: the model has no torso");
         fromBind = msm2::InverseAffine(frame);
@@ -319,7 +354,9 @@ struct HostWebBlankets::Impl {
     };
     std::vector<Worn> worn;  // shell(): the peds with an impact web
 
-    // The shell's joints on the ped: the bind pose taken rigidly from the bind's torso frame to the ped's. False when the ped or a bone is gone.
+    // The shell's joints on the ped: the torso's go rigidly from the bind's torso frame to the ped's; a limb's joints (where GTA has both its bones)
+    // are turned on from there about the limb's first joint, so that the limb points from the one bone to the other. False when the ped or a torso
+    // bone is gone.
     bool wear(Worn& w, WebBlanketWorld& world) {
         Vec3 chest, spineB, left, right;
         Mat4 frame;
@@ -330,9 +367,42 @@ struct HostWebBlankets::Impl {
             return false;
         const float scale = std::clamp(width / shell->width, 0.8f, 1.3f) * kShellLoose;
         for (int r = 0; r < 3; ++r) frame.r[r] = {frame.r[r].x * scale, frame.r[r].y * scale, frame.r[r].z * scale, 0.0f};
-        const Mat4 place = msm2::Mul(shell->fromBind, frame);
+        const Mat4 torso = msm2::Mul(shell->fromBind, frame);
+        Mat4 limb[8];
+        bool turned[8] = {};
+        for (size_t l = 0; l < std::size(shell->limbs); ++l) {
+            const Shell::Limb& b = shell->limbs[l];
+            Vec3 from, to;
+            if (!b.there || !world.bone(w.ped, as::NameHash(std::string("igLoc_") + b.from), &from) || !world.bone(w.ped, as::NameHash(b.toBone), &to)) continue;
+            // The bind's direction through the torso's placement, and the ped's.
+            const auto through = [&](const Vec3& p) {
+                return Vec3{p.x * torso.r[0].x + p.y * torso.r[1].x + p.z * torso.r[2].x, p.x * torso.r[0].y + p.y * torso.r[1].y + p.z * torso.r[2].y,
+                            p.x * torso.r[0].z + p.y * torso.r[1].z + p.z * torso.r[2].z};
+            };
+            Vec3 d0 = through({b.b.x - b.a.x, b.b.y - b.a.y, b.b.z - b.a.z}), d1{to.x - from.x, to.y - from.y, to.z - from.z};
+            const float l0 = std::sqrt(d0.x * d0.x + d0.y * d0.y + d0.z * d0.z), l1 = std::sqrt(d1.x * d1.x + d1.y * d1.y + d1.z * d1.z);
+            if (l0 < 1e-4f || l1 < 1e-4f) continue;
+            d0 = {d0.x / l0, d0.y / l0, d0.z / l0}, d1 = {d1.x / l1, d1.y / l1, d1.z / l1};
+            // The turn from d0 to d1 about their cross (Rodrigues), as rows.
+            const Vec3 axis{d0.y * d1.z - d0.z * d1.y, d0.z * d1.x - d0.x * d1.z, d0.x * d1.y - d0.y * d1.x};
+            const float c = d0.x * d1.x + d0.y * d1.y + d0.z * d1.z, k = c > -0.9999f ? 1.0f / (1.0f + c) : 0.0f;
+            const Mat4 turn{{{c + k * axis.x * axis.x, k * axis.x * axis.y + axis.z, k * axis.x * axis.z - axis.y, 0},
+                             {k * axis.x * axis.y - axis.z, c + k * axis.y * axis.y, k * axis.y * axis.z + axis.x, 0},
+                             {k * axis.x * axis.z + axis.y, k * axis.y * axis.z - axis.x, c + k * axis.z * axis.z, 0},
+                             {0, 0, 0, 1}}};
+            Mat4 m = msm2::Mul(torso, turn);
+            // About the limb's first joint: its bind place goes to the ped's bone.
+            const Vec3 a = through(b.a);
+            const Vec3 at{a.x * turn.r[0].x + a.y * turn.r[1].x + a.z * turn.r[2].x, a.x * turn.r[0].y + a.y * turn.r[1].y + a.z * turn.r[2].y,
+                          a.x * turn.r[0].z + a.y * turn.r[1].z + a.z * turn.r[2].z};
+            m.r[3] = {from.x - at.x, from.y - at.y, from.z - at.z, 1.0f};
+            limb[l] = m, turned[l] = true;
+        }
         w.joints.resize(shell->bindModel.size());
-        for (size_t i = 0; i < w.joints.size(); ++i) w.joints[i] = msm2::Mul(shell->bindModel[i], place);
+        for (size_t i = 0; i < w.joints.size(); ++i) {
+            const int l = shell->limbOf[i];
+            w.joints[i] = msm2::Mul(shell->bindModel[i], l >= 0 && turned[l] ? limb[l] : torso);
+        }
         return true;
     }
     std::vector<WebBlanketSheet> sheets;

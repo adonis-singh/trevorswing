@@ -31,7 +31,7 @@
 //  - A LIFT of 0.02 m of each joint along its own up, against GTA's depth fighting.
 //  - THE DRAWING (webmesh.h): the skinned sheet cut into small triangles, each drawn by the shape texture's cover of it, unlit white. MSM2's material adds
 //    noise, normals and the hero's web colour; the muzzle flashes at the hero's hands (the hero clip's webBlanket_MuzzleFlash_L / R) are not drawn.
-//  - THE IMPACT WEB on a ped a web shot hit: shell().
+//  - THE WEB SHELL on a ped a web shot hit: shell().
 //  - A PED WEBBED DOWN IN THE OPEN gets the blanket when he lies, thrown from above (floor()).
 //  - Coverage 0 (the full blanket) only; an event with a SpawnJoint, a CenteredJoint or another Coverage is skipped and counted.
 // MSM2 space; call inside GameMxcsr.
@@ -98,12 +98,15 @@ public:
     // 0x3ee560 as a takedown's. OURS: the moment (his chest within kProneHeight of the ground under it, or kProneWait after the call) and the direction
     // (up: the clip's event and its SpawnOrientationType are not read).
     void floor(int ped);
-    // A web shot hit the ped: the impact web on his body. In MSM2 the enemy's status effects config names it (CocoonImpactWebTorso:
-    // objects/fx/i20/ig_webshell_impactweb.actor, the model ig_webshell_sculptedtopose with the web blanket's material) and it is matched joint by joint to
-    // the bot's skeleton; it is on the bot after the first hit (dev/webwall-1 20.2 s). OURS: the placement (GTA gives bone places, not matrices: the whole
-    // shell goes rigidly with the torso, by the chest, spine_B and the two upper arms, at the ped's shoulder width and kShellLoose wider), that it stays
-    // while the ped is there, kMostShells at most. What applies and removes it in the exe is not read; the full shell of a webbed bot (FullShell,
-    // enm_male_webwrap_anim.model, 107 joints) is not hosted.
+    // A web shot hit the ped: the web shell on his body. MSM2's StatusEffectTrackerWebbed applies it at the first add of a build-up (0x16e5d60 ->
+    // 0x16e7120 "_webImpact_initial"): a look variant of the bot's own model by that name, else the config's InitialShell, else (without
+    // OnlyUseFullShellForFullStatus) its FullShell; at the full status "_webImpact_full" / FullShell. The Kraven hunter's config has only FullShell
+    // (enm_male_webwrap_anim.model, 107 joints, the web blanket's material), so that is the shell from the first hit. It is matched joint by joint to the
+    // bot (0x16e8160) and removed by 0x16e79e0 (two handlers the tracker registers and 0x16e7c60: not traced to their events).
+    // OURS: the pose (GTA gives bone places: the torso's joints go rigidly with the torso frame of the chest, spine_B and the upper arms, at the ped's
+    // shoulder width and kShellLoose wider; an upper arm, forearm, thigh and shin are turned to point along GTA's bones; no twist, no hands), that it
+    // stays while the ped is there, kMostShells at most. Not hosted: the model's look variants, the front / back material mappings (the hunter's
+    // config has none), the web colour (0x16e8010).
     void shell(int ped);
     // The frame: the move's clock while its clip plays (a clock that went back rearms the events), and every blanket's age. hero: the attacker's
     // position (the shot comes from his side).

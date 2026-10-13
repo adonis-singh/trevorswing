@@ -727,7 +727,9 @@ bool GtaWorld::pedBone(int ped, uint32_t locator, Vec3* pos) {
             {"igLoc_shoulder_r", 40269}, {"igLoc_RT_uparm", 40269}, {"RT_clavicle", 10706},
             {"igLoc_LF_Hand_Center", 18905}, {"igLoc_RT_Hand_Center", 57005},
             {"igLoc_LF_foot", 14201}, {"igLoc_ankle_l", 14201}, {"LF_foot", 14201}, {"LF_heel", 14201},
-            {"igLoc_RT_foot", 52301}, {"igLoc_ankle_r", 52301}, {"igLoc_RT_loleg", 36864}};
+            {"igLoc_RT_foot", 52301}, {"igLoc_ankle_r", 52301}, {"igLoc_RT_loleg", 36864}, {"igLoc_LF_loleg", 63931},
+            // The web shell's limbs (webblanket.h): the elbows and the hips.
+            {"igLoc_LF_loarm", 61163}, {"igLoc_RT_loarm", 28252}, {"igLoc_LF_upleg", 58271}, {"igLoc_RT_upleg", 51826}};
         std::unordered_map<uint32_t, int> m;
         for (const auto& n : names) m[msm2::assets::NameHash(n.first)] = n.second;
         return m;
