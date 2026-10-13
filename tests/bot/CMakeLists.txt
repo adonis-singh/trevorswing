@@ -37,6 +37,9 @@ add_test(NAME bot_genericreact_replay_enemyreact-3 COMMAND bot_genericreact_repl
 # Oracle test of BotStateKnockUp (port/bot/knock_up.cpp): OnEnter 0x8484f0, vf28 0x847f00, the phase 0x84a6b0, the motion 0x849a60, the rate 0x8494b0, Update 0x8497e0.
 difftest(bot_knockup_oracle knockup_oracle.cpp)
 target_link_libraries(bot_knockup_oracle PRIVATE swingoracle)
+# Oracle test of BotStateKnockUpCommunicator's setters 0x848f50, 0x848f20, 0x848ef0 (port/bot/knock_up_comm.cpp).
+difftest(bot_knockupcomm_oracle knockupcomm_oracle.cpp)
+target_link_libraries(bot_knockupcomm_oracle PRIVATE swingoracle)
 # Oracle test of BotReactKnockUpNodeDef's executor 0x4b89b0 (msm2::bot::KnockUpNode).
 difftest(bot_knockupnode_oracle knockupnode_oracle.cpp)
 target_link_libraries(bot_knockupnode_oracle PRIVATE swingoracle)

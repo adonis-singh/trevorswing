@@ -13,6 +13,7 @@
 
 #include "actor_events.h"
 #include "msm2/anim_impact.h"
+#include "msm2/bot_knockup_comm.h"
 #include "msm2/hit_pause.h"
 #include "msm2/sound_event.h"
 #include "msm2/status_config.h"
@@ -171,6 +172,9 @@ struct HostEnemies::Bot {
         float clock = 0.0f;
     };
     std::unique_ptr<KnockUp> knockUp;
+    // A BotStateKnockUpCommunicator the hero's state added to a bot that is in no knock up (0x28a42c0 at his call sites, knockUpHero): the bot's next
+    // knock up finds it (KnockUpState::AddCommunicator). Empty: none.
+    std::vector<uint8_t> heroComm;
     Vec3 vel{};  // m/s, the bot's motion (GTA's ragdoll starts with it)
     bool airborne = false;
     // The clip shown on the ped.
@@ -396,10 +400,13 @@ void HostEnemies::context(msm2::bot::ReactContext& c, const Bot& b, const EnemyH
 //    between two times, the frame's root block, the rate, the graph tag kHitDirection, the loop class at the descent with its drawn place).
 //  - The bot's place and forward: its world matrix, scale 1. The hit pause: the bot's own component and its share of the hero's (0xaf6010).
 //  - The WAMTarget: an image the entry ORs bit 3 into (BotTargetFlags reads it). The game clock: the host's.
-//  - [ours] the communicator (0xae3caf0, added at the entry): an image whose state (+0x4c) stays 0 and whose time (+0x58) 0: no hero is on his way.
-//    MSM2's hero writes them through 0x848f50 (state 2, the time, his handle: HeroStateJumpToAirTarget's vf15 0x1241650 on a clip event's Time),
-//    0x848f20 (state 3, time 0) and 0x848ef0 (state 4: his state's end); the hero's jump to an air target is not hosted. So phase 1 (the rise planned
-//    again while he needs longer) and the pull to his height are never entered here.
+//  - The communicator (0xae3caf0, found or added at the entry): an image of the knock up; the hero's hosted states write its state (+0x4c) and time
+//    (+0x58) through the ported setters (knockUpHero: 0x848f50 from HeroStateJumpToAirTarget's message with the time he still needs, 0x848f20 from
+//    HeroStateMeleeAir's processor OnEnter, 0x848ef0 from their exits), and the state's phase 1 (the rise planned again while he needs longer) and the
+//    pull to his height read them. Its life is OnExit 0x848ff0's (read, not ported): removed with the state (kept only for a next knock up whose
+//    damage hash is the component's +0x7c, which neither the bot nor these hero states write: 0); one the hero added to a bot in no knock up
+//    (Bot::heroComm) is found by the next entry. [ours]: the hero's handle (+0x48) is 1; the hero's writes of a frame come before the bot's Update of
+//    that frame (the host's order; MSM2's order of the two is not read).
 //  - [ours] the mover: Move (vf21) adds the step to the bot's place, a step that passes the ground under the bot ends on it (the host's ray), and
 //    turns the bot to the facing (upright); its clock (+0x6dc) counts the frames the ray finds the ground within 1 cm of the feet (above 0) or not
 //    (below 0); its height (+0x440, +0x6e0) is that ray's, before the frame's step; its velocity (vf16) is the step just asked over the frame time;
@@ -455,6 +462,7 @@ struct HostEnemies::KnockUpState final : msm2::bot::KnockUpEnv {
     uint8_t* AirMotion() override { return nullptr; }
     const uint8_t* LauncherModifier() override { return nullptr; }
     uint8_t* AddCommunicator() override {
+        if (!b.heroComm.empty()) std::memcpy(k.comm, b.heroComm.data(), sizeof k.comm), b.heroComm.clear();
         const uint32_t handle = 1;
         std::memcpy(k.comm + 0x1c, &handle, 4);
         return k.comm;
@@ -1659,6 +1667,39 @@ void HostEnemies::carryAbort(int ped) {
     world_->placePed(ped, it->second->world);
     world_->releasePed(ped, true, Vec3{});  // let go in the air: the fall is GTA's
     bots_.erase(it);
+}
+
+// The hero's side of the bot's BotStateKnockUpCommunicator (KnockUpState's list has its life): the knock up's image while the bot is in the state, else
+// the one the hero added (0x848f50's and 0x848f20's call sites add a missing component, 0x28a42c0; 0x848ef0's only find it). [ours] a ped the bot
+// host does not hold has no components: nothing.
+static uint8_t* KnockUpComm(HostEnemies::Bot& b, bool add) {
+    if (b.phase == HostEnemies::Bot::Phase::KnockUp && b.knockUp) return b.knockUp->comm;
+    if (b.heroComm.empty() && add) b.heroComm.assign(sizeof b.knockUp->comm, 0);
+    return b.heroComm.empty() ? nullptr : b.heroComm.data();
+}
+
+void HostEnemies::knockUpHero(int ped, KnockUpCall call, float time) {
+    const auto it = bots_.find(ped);
+    if (it == bots_.end()) return;
+    uint8_t* comm = KnockUpComm(*it->second, call != KnockUpCall::Release);
+    if (!comm) return;
+    struct Env final : msm2::bot::KnockUpCommEnv {
+        double now;
+        float Clock(uint8_t) override { return float(now); }
+    } env;
+    env.now = now_;
+    if (call == KnockUpCall::Arrival) msm2::bot::KnockUpCommArrival(comm, 1, time, env);
+    else if (call == KnockUpCall::Reached) msm2::bot::KnockUpCommReached(comm, env);
+    else msm2::bot::KnockUpCommRelease(comm, env);
+}
+
+bool HostEnemies::knockUpPoint(int ped, uint8_t* active, Vec3* point) const {
+    const auto it = bots_.find(ped);
+    const uint8_t* comm = it == bots_.end() ? nullptr : KnockUpComm(*it->second, false);
+    if (!comm) return false;
+    *active = comm[0x5c];
+    std::memcpy(point, comm + 0x6c, 12);
+    return true;
 }
 
 void HostEnemies::pause(int ped, float duration) {

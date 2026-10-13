@@ -253,6 +253,13 @@ struct MeleeGuests {
     virtual void carryPlace(int /*ped*/, const Mat4& /*hold*/, float /*phase*/) {}
     virtual void carryThrow(int /*ped*/, const Vec3& /*dir*/) {}
     virtual void carryAbort(int /*ped*/) {}
+    // The BotStateKnockUpCommunicator of the ped's bot (msm2/bot_knockup_comm.h), the hero's side: knockUpHero is one of its three setters (Arrival:
+    // 0x848f50 with the time the hero still needs, HeroStateJumpToAirTarget's message; Reached: 0x848f20, HeroStateMeleeAir's processor OnEnter; both
+    // add the component when the bot has none; Release: 0x848ef0, those states' exits, only on a bot that has one). knockUpPoint: the component's
+    // +0x5c and +0x6c (where BotStateKnockUp will be at the top of its rise), as HeroStateJumpToAirTarget's 0x1242c70 reads them; false: no component.
+    enum class KnockUpCall { Arrival, Reached, Release };
+    virtual void knockUpHero(int /*ped*/, KnockUpCall, float /*time*/) {}
+    virtual bool knockUpPoint(int /*ped*/, uint8_t* /*active*/, Vec3* /*point*/) const { return false; }
 };
 
 struct Output {

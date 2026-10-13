@@ -52,14 +52,9 @@ struct HostJumpToAirTarget::Impl final : st::JumpToAirTargetDriverEnv, st::JumpT
         const uint8_t* wt = f->wam->wamTargetOf(actor());
         return wt && ((get<uint32_t>(wt, 0x108) | get<uint32_t>(wt, 0x10c)) & 8) != 0;
     }
-    // [ours] (jump_to_air.h): no communicator on a ped; its point from the ped's own position while it has bit 3.
-    bool Communicator(uint8_t* active, Vec3* point) override {
-        const uint64_t a = actor();
-        const Vec3 at = TargetPosition();
-        *active = 1;
-        *point = {at.x, at.y + (1.0f - f->wam->boundsCenterHeight(a)), at.z};
-        return true;
-    }
+    // The target's BotStateKnockUpCommunicator: the bot host's (jump_to_air.h).
+    int ped() { return f->wam->pedOf(uint32_t(d.target)); }
+    bool Communicator(uint8_t* active, Vec3* point) override { return f->guests && f->guests->knockUpPoint(ped(), active, point); }
     // HostWam's transform block has the bounds centre's height at +0x44 (+0x40 and +0x48 are 0).
     const float* TargetTransform() override { return reinterpret_cast<const float*>(f->wam->transformOf(actor())); }
     bool TargetPlatform(const Vec3&, const Vec3&, Vec3*) override { return false; }  // a ped has no 0xc22cdf0 component
@@ -127,13 +122,21 @@ struct HostJumpToAirTarget::Impl final : st::JumpToAirTargetDriverEnv, st::JumpT
     void EnterEvent() override {}
     void JumpBaseDeactivate() override {}  // HeroStateJumpBase 0x12dfb20: the jump's camera group, not hosted here
     bool NextIsMeleeAir() override { return nextMeleeAir; }
-    bool CommunicatorRelease() override { return false; }  // [ours]: no communicator on a ped
+    bool CommunicatorRelease() override {
+        uint8_t active;
+        Vec3 point;
+        if (!actor() || !Communicator(&active, &point)) return false;
+        f->guests->knockUpHero(ped(), MeleeGuests::KnockUpCall::Release, 0.0f);
+        return true;
+    }
     bool MessageFloat(uint32_t hash, float* v) override {
         *v = hash == 0xef7cff89 ? msg.rate : msg.time;
         return true;
     }
     void SetGraphRate(float r) override { rate = r, g().SetRate(r, 0); }
-    void CommunicatorArrival(float) override {}  // [ours]: no communicator on a ped
+    void CommunicatorArrival(float time) override {
+        if (actor() && f->guests) f->guests->knockUpHero(ped(), MeleeGuests::KnockUpCall::Arrival, time);
+    }
     // HeroStateBase vf15 0x119dfd0: the message's move and facing, no turn field.
     void BaseMessage() override { f->hooks->move(msg.move, msg.facing, false); }
 

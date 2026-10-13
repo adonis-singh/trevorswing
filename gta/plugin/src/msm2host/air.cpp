@@ -2119,13 +2119,23 @@ void AirDriver::leaveFall(uint32_t next, const FallData* nextData, const AirFram
                     break;
                 }
                 baseExit();
-                // HeroStateMeleeAir's processor OnExit 0x12439e0 after HeroStateJump_OnExit: its manager removed (0x29bd730 on
-                // +0x498), the melee manager's move end 0x10b81f0. Not hosted: 0x1244230 (the character controller's ignores),
-                // the event 0x791ccfa8, the anim's reset 0x28cb150, the targets' 0x848ef0, [cache+0x228]'s 0x10537b0.
+                // HeroStateMeleeAir's processor OnExit 0x12439e0 (not ported: the host's lines) after HeroStateJump_OnExit: its manager
+                // removed (0x29bd730 on +0x498), the melee manager's move end 0x10b81f0, each target's BotStateKnockUpCommunicator let go
+                // (0x848ef0 on the targets of +0x49c that have one; the driver's OnExit 0x1244da0 does the same for its first target +0x3ac).
+                // Not hosted: 0x1244230 (the character controller's ignores), the event 0x791ccfa8, the anim's reset 0x28cb150,
+                // [cache+0x228]'s 0x10537b0.
                 if (windup_) {
                     const MeleeManager::Frame mf{f.xf, f.dt, &anim_, f.hooks->meleeGuests()};
                     meleeMgr_.end(&mf);
                     f.hooks->wam().endMove();
+                    if (MeleeGuests* gs = f.hooks->meleeGuests()) {
+                        const int32_t n = *reinterpret_cast<const int32_t*>(proc_ + 0x4a4);
+                        for (int32_t i = 0; i < n; ++i) {
+                            const uint32_t target = *reinterpret_cast<const uint32_t*>(proc_ + 0x49c + 4 * size_t(i));
+                            if (f.hooks->wam().actorOf(target))
+                                gs->knockUpHero(f.hooks->wam().pedOf(target), MeleeGuests::KnockUpCall::Release, 0.0f);
+                        }
+                    }
                 }
                 break;
         }
@@ -2689,8 +2699,10 @@ public:
     void CollisionScale(float) override {}
     void IgnoreTarget(uint64_t) override {}
     void IgnoreTargetAll(uint64_t) override {}
-    // BotStateKnockUpCommunicator on the target: a bot state (the peds' reaction is GTA's, World::hitPed).
-    void TargetKnockUp(uint64_t) override {}
+    // BotStateKnockUpCommunicator on the target (found or added, 0x848f20): the bot host's (MeleeGuests::knockUpHero).
+    void TargetKnockUp(uint64_t) override {
+        if (MeleeGuests* gs = h_.meleeGuests()) gs->knockUpHero(h_.wam().pedOf(target_), MeleeGuests::KnockUpCall::Reached, 0.0f);
+    }
     void PostJumpToAir() override {}  // 0xdefc3ae9 event: camera and AI listeners only
     // [cache+0x228] the vertical offset component (as the kick's VerticalOffset: answers 0, not hosted).
     void Cache228Move(uint32_t, uint32_t) override {}
