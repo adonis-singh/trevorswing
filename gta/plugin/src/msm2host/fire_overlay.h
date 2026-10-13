@@ -38,7 +38,7 @@ struct FirePlay {
     std::string dict, clip;  // the overlay clip
     uint32_t filter = 0;     // the bone mask of the hand's arm
     float phase = 0.0f;      // the fire instance's phase, 0..1 (the clip is the fire animation's 13 frames)
-    float weight = 0.0f;     // its share of the pose: the instance's layer entry weight (1 when it is not blending)
+    float weight = 0.0f;     // its share of the pose: the instance's layer entry weight (1 when it is not blending) times the base's share of layer 0
     uint32_t base = 0;       // the class of the layer-0 instance the clip was baked over
 };
 
