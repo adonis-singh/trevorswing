@@ -24,7 +24,6 @@ constexpr size_t kHeroComponentA = 0xcd4,   // u32: the hero's component 0xc2208
                  kPivotBlend = 0x100c,      // u32: the camera actor's component 0xae76ab0 (PivotBlend)
                  kPreRotate = 0x1010,       // u32: the camera actor's CombatCameraPreRotate 0xae76cb0
                  kHitEffects = 0x1014,      // u32: the camera actor's CombatCameraHitEffects 0xae768b0
-                 kTurned = 0x106c,          // Vec3: a vector the frame start turns by the node's rotation (zero at the init; its reader is not read)
                  kTrackOffset = 0xfa4;      // Vec3: zero at the init (its reader is not read)
 // kSourcesOn (+0x1080, msm2/combat_camera.h): set by the enter; the frame start sets it to "this camera is the active one" and runs its three
 // component updates while it is set.
