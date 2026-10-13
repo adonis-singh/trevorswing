@@ -1404,7 +1404,7 @@ pose and an oracle of 0x32566c0. kFireFrames, kGroundFiringSeconds, kGroundOverS
 
 ## 10-13 (Round seventeen, claude: a new worker) The RB tap by MSM2's rule: the weapon states' poll ported and hosted; the wall window's countdown
 
-Rebased on main 26093be84 (clean; the branch's commits were on main). No game was started; nothing here was seen live. Of the three items: **item 1 is done** (what
+Rebased on main 26093be84 at the start (clean; the branch's commits were on main) and on main 241874d9e at the end (clean; old tip tagged `r17-tip`). No game was started; nothing here was seen live. Of the three items: **item 1 is done** (what
 dev/webtap-1 shows; one value's source is not found); **item 2 is done up to HeroWeaponStateFiring's entry and NOT done from there**: the path from the button to the
 Firing request is ported with oracles and hosted, the Firing state itself is read in part and not ported, so the frames from its entry to the shot, its length and its
 firing-over time are still the takes' constants; **item 3 is done in part**: the window's countdown is ported and hosted, the default seed is ported and NOT hosted,
@@ -1421,7 +1421,7 @@ Addresses, layouts and the take's numbers: docs/re/web-shooter.md "Round sevente
 - The four bytes per trigger and frame, the six trigger definitions (equal to the install's with the class defaults on all 19,079 reads), the burst counter at a fire
   (0 before and after, its limits 1 and 3: a burst of one) and the frames are in the doc.
 
-### 2. The shot's path (1f453b529, bcc7e1020, f3fd263ef)
+### 2. The shot's path (c86e71955, e45d20fac, 6a765a12f)
 - **The try-fire's caller is the weapon states' poll.** WeaponGame vf21 0x1858060 loops the triggers through vf22; it is called by 0x146daf0, six times in
   HeroWeaponStateDriverLocal's poll 0x146dd50 (the Local of IdleReady and of Firing); CheckTransitions' 0x146e350 turns the poll's answer into the Firing request or
   hands it to the manager for the hero's weapon transition. Of the callers the hand-over named: 0x1897010 / 0x1897050 are accessors (a manager weapon's trigger
@@ -1480,7 +1480,7 @@ Addresses, layouts and the take's numbers: docs/re/web-shooter.md "Round sevente
   in part (where +0x17c and +0x180 come from: the hero's weapon config and the time of an event in the fire animation); the batches 0x14702a0 / 0x1470990 and the
   fire vf43 are not read. kFireFrames (now with kGroundFireFrames 3, kGroundReFireFrames 2, kAirReFireFrames 3), kGroundFiringSeconds and kGroundOverSeconds remain.
 
-### 3. The wall check's timing (ff9037241, 2f740fde1)
+### 3. The wall check's timing (b0ab17882, afbb1545c)
 - **The countdown** (`WallWindowStep`, the head of 0x4a84d0): botstate_wall_window_oracle, 1,000,000 cases, 0 mismatches (seeds 1 and 7; seed 1: the delay running
   611,134, the window counted down 192,689, spent 103,804, nothing left 92,373). Its first run had 12,410 mismatches: my port ended the delay on a dt that is not
   a number, the original takes from it. Mutants at 300,000: 5 of 5 (that one 3,779; a delay equal to the dt 4,685; an unordered window cleared 7,307; a window equal
@@ -1503,8 +1503,15 @@ Addresses, layouts and the take's numbers: docs/re/web-shooter.md "Round sevente
 - msm2/web_shooter_config.h left the triggers' unauthored fields 0 (RoundsPerSecond, ChargeTime; ResponseType and the indexes were not read): nothing used them.
 - msm2/weapon_web_shooter.h still described +0x6d0 / +0x6d8 as a tap's hold (round sixteen found the burst counter): the comments say so now.
 
-### Tests (tools/capped.sh, ulimit -c 0; load 0.4 .. 14)
-After the last code change, on the branch rebased on main: see the lead's lines below; the lists are in the final commit's message of this section.
+### Tests (tools/capped.sh, ulimit -c 0; load 0.4 .. 14; a wait at the end while others' jobs had it at 27)
+ctest on the branch rebased on main 241874d9e, 32 tests, all pass: enemy_host, webshooter_host (54 checks), webstrike_host, webwhip_host, webthrow_host,
+airfire_host, melee_weblines_host, ranged_target_host, melee_manager_host, melee_range_host, kick_host, swingkick_host, finisher_press_host, takedown_press_host;
+state_weapon_poll_oracle (new), state_weapon_try_fire / input / game / manager / fire_tm oracles, state_web_shooter_input_oracle, state_weapon_config; the
+botstate oracles wall_window (new), wall_default_seed (new), wall_setup, wall_trajectory, wall_trajectory_probe, wall_hit, wall_request, wall, hit_react_tags;
+status_tracker_oracle. state_weapon_poll_replay on dev/webtap-1 (not in ctest, as the other dev take replays): 22,308 checks, 0 mismatches.
+swingkick_host_testset passed before the rebase (134 s), not rerun after it. The whole tree builds (ninja -C build). webshooter.cpp, ported.cpp,
+web_shooter_config.cpp, wall_setup.cpp, wall_trajectory.cpp and the new weapon_poll.cpp pass the mingw compiler's syntax check with claude-weblines'
+build-mingw flags; the plugin's cross build and the rest of ctest were not run.
 
 ### Shared files touched
 gta/plugin/src/msm2host/ported.cpp (one line in webShooterFrameIn: the button cache in place of the RB bit), webshooter.h (WebShooterFrame::input for fireDown; the
