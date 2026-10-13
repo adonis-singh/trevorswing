@@ -15,3 +15,6 @@ target_link_libraries(bot_start_oracle PRIVATE swingoracle)
 add_executable(bot_start_replay start_replay.cpp)
 target_link_libraries(bot_start_replay PRIVATE msm2port tsrec)
 add_test(NAME bot_start_replay COMMAND bot_start_replay ${TS_RECORDINGS_DIR}/dev/kill-1 ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
+# Oracle test of the death animation's start 0x4b4fa0 (msm2::bot::DeathAnim) and the hit direction tag 0x32cf830 (msm2::bot::HitDirection).
+difftest(bot_deathanim_oracle deathanim_oracle.cpp)
+target_link_libraries(bot_deathanim_oracle PRIVATE swingoracle)

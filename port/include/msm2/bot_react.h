@@ -185,4 +185,62 @@ bool ManagerAction(const uint8_t* manager, uint32_t hash);
 // 0x369f1c0(manager, handle): the guest class (+0x3c) of the manager's participant (0x344 each from +0x4c, their count +0xa18) with that handle; 0 without it.
 uint32_t ManagerClass(const uint8_t* manager, uint32_t handle);
 
+// ---- the death animation 0x4b4fa0(behavior, the reaction's slot, hit, class, forced, wait) ----
+// What BehaviorBotReactGraph vf15 0x4a9080 tries first for a dead bot whose synced reaction did not start (then the generic death 0x4bc180), and
+// BotReactDeathAnimNodeDef's executor. It picks an anim class the bot's graph has and changes the state to BotStateDeathAnimGame (class 0x3f5330, params of
+// 0x823380, 0x84 bytes), reaction phase 9.
+inline constexpr size_t kDeathParamsSize = 0x84;
+enum : size_t {
+  kDpDir = 0x24,       // 3 f32: the hit direction block of 0x32cf5c0 (the packet's HitDirection); +0x40 its flags (the constructor 0x32f0ea0: bit 0)
+  kDpClass = 0x44,     // u32 the anim class (the constructor's default: Death)
+  kDpTurn = 0x58,      // u8 the packet's vf15(0x22)
+  kDpFlag5c = 0x5c,    // u8
+  kDpWait = 0x5d,      // u8 the function's last argument (the state is not done until its animation is: slot 7 0x32f15f0)
+  kDpFlag60 = 0x60,    // u8
+  kDpDamager = 0x68,   // u64 0x34d2ae0 of the damager's handle
+  kDpTime = 0x74,      // f32 a knock-back node's +0xb4 .. +0xb8 by the packet's +0x158; +0x78 u8 0 with it
+  kDpFlag7a = 0x7a,    // u8 1 for a behavior in reaction phase 2
+};
+inline constexpr uint32_t kClassProneGroundKnockback = 0x05b47e80, kClassReactKnockdown = 0x41b07f54, kClassDeath = 0xfe1419ef,
+                          kClassReactWebZapDeath = 0x23a898f8;
+class DeathAnimEnv {
+ public:
+  virtual ~DeathAnimEnv() = default;
+  virtual const uint8_t* Lock() = 0;                    // 0x29bd7b0(behavior +0x80): its +0x29a bit 0 stops the function
+  virtual const uint8_t* Health() = 0;                  // [[behavior +8] +0xd8]
+  virtual bool Dead(const uint8_t* health) = 0;         // its vf10 (0x43e030)
+  virtual void ParamsInit(uint8_t* params) = 0;         // 0x823380
+  virtual bool HasClass(uint32_t cls) = 0;              // 0x3258070(the bot's actor, cls, 1)
+  // The bot's last packet: the HitReactGame's component ([[behavior +8] +0xe8] +0x1c, IsA 0xadf08f0) +0x70. Used when the slot is not valid.
+  virtual const uint8_t* LastPacket() = 0;
+  virtual bool Valid(const uint8_t* slot) = 0;          // 0x696ea0
+  virtual void ParamsPacket(uint8_t* params, const uint8_t* packet) = 0;  // 0x32f1da0(params, the bot's actor, packet)
+  virtual uint32_t TargetFlags() = 0;                   // the WAMTarget (0x29bd7b0(behavior +0x70)): +0x108 | +0x10c
+  virtual const uint8_t* Damager(const uint8_t* slot) = 0;  // 0x28a8970(slot +0x298)
+  virtual void BotPosition(float out[3]) = 0;           // 0x378800 of the bot's actor (zero without one)
+  virtual void Position(const uint8_t* actor, float out[3]) = 0;  // 0x378800
+  virtual bool IsKnockback(const uint8_t* node) = 0;    // the slot's attack reaction node (+0x2c8): its vf8(0x1e0ba6c3 BotReactKnockbackNodeDef)
+  virtual bool PacketFlag(const uint8_t* packet, uint32_t n) = 0;  // the packet's vf15(n)
+  virtual const uint8_t* Actor(uint32_t handle) = 0;    // 0x28a8970 of the damager's handle
+  virtual bool ActorHas(const uint8_t* actor, uint32_t componentRva) = 0;  // 0x29bd860 / 0x29bea20 on an actor (null: the bot's) with the key at that rva
+  virtual uint64_t Handle(uint32_t handle) = 0;         // 0x34d2ae0
+  virtual void SetState(const uint8_t* params) = 0;     // 0x4ac790(behavior, params): BotStateDeathAnimGame
+  virtual void Phase() = 0;                             // 0x4b1ad0(behavior, 9, 1, 6)
+};
+// 0x4b4fa0. False without a state change: the lock; a bot that is not forced, not dead and without the Health's +0x100 bit 1; no class. The class, first
+// that holds: cls when the graph has it; with a valid slot that names a move (+0x29c) and a target that is down (flag 4), ProneGround_Knockback; then only
+// for a target on the ground (flag 0x1000): 0x8ee0a6de for a damager with component 0xaeadbc0 (the function then FAILS all the same, as the exe does),
+// 0x5eb70501 for the packet's +0x13c == 4, React_WebZap_Death for a bot with component 0xb8792d0 or 0xb87a210, 0x756eae73 with component 0xb877d70,
+// React_Knockdown for knockback level 5, Death for a level above 1. A valid slot with a move raises the level to 5: a melee hit that kills gives
+// React_Knockdown where the graph has it. phase: the behavior's +0x34.
+bool DeathAnim(const uint8_t* slot, uint32_t cls, bool forced, uint8_t wait, uint8_t phase, DeathAnimEnv& env);
+
+// 0x32cf830: the kHitDirection tag (0xd2af81f0) of a hit direction against the bot's forward, both taken in the ground plane (x, z) and normalized. A
+// direction shorter than 1e-4 on both axes: Front. twoWay (the direction block's flag bit 0, set by the death animation's params): Front when the dot
+// product is below 0, else Back. Otherwise Front below -0.707 and Back above 0.707 unless sides (bit 1), else Left / Right by the cross product's sign
+// (mirror turns it). BotStateHitReact's anim start 0x32f1e70 sets it through 0x32ceed0 before it requests the class.
+inline constexpr uint32_t kTagHitDirection = 0xd2af81f0, kHitDirectionFront = 0x85e3862c, kHitDirectionBack = 0xcb6bc5db, kHitDirectionLeft = 0xdcc2e384,
+                          kHitDirectionRight = 0xcfd291ce;
+uint32_t HitDirection(const float dir[3], const float facing[3], bool twoWay, bool sides, bool mirror);
+
 }  // namespace msm2::bot
