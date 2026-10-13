@@ -326,3 +326,108 @@ ported.cpp (3 lines: the call after animAdvance and its once-a-frame flag), test
 tests/host/hit_pause_host.cpp, tests/host/just_frame_host.cpp (one line).
 **Mistakes of mine on the way**: I took the participant record's time for a clamp in the manager and read the manager's port for it before the whiff showed
 it needs a guest; the first version of the new test counted the crossing by the impact time itself, not by the fire's lead of a tenth of a step.
+
+## Knock-out sound and rumble, round four (2026-10-13)
+
+**Asked**: (1) the per-frame table of webthrow_host's one-hit scene against dev/kill-2; (2) the ped's side right in round three's frame order; (3) the eighteen named tests;
+(4) cause 2 of round three (what puts the hero's clip at exactly the impact time) with dev/clipclock-1, ported and hosted; (5) the hero clip's rate through a move.
+Done: 1 to 4. 5 not started. Commits on claude-audio-combat (rebased on main 60312cf02): 2d42683d0 (items 1 to 3), a7f5ccc2c (the port and its oracle),
+9fedb8f3f (the host), and the commit with this log. Nothing ran in a game.
+
+### 1. The one-hit scene, frame by frame [take, run]
+
+MSM2, two kinds of hit, read with a scratch reader (sam_solve, hp_apply, wt_upd, nav_hero, the bot hooks):
+- dev/kill-2, the kill (the bot's synced reaction is refused, its death animation starts): 3717 the hero's clip at 0.274495; **3718** at 0.302078 (the impact's time), and
+  after the solve: the hero's Apply 0.06, bot_syncstart, bot_deathanim, two Applies of 0.06 on the bot; 3719 .. 3721 the clip stands at 0.302078 and the bot's place
+  (wt_upd) does not change; **3722** the clip steps to 0.318877 and the bot has moved 13.11 cm.
+- dev/hitaudio-1, a hit the hunter survives (4154, a synced guest): 4154 the clip at 0.302078, the hero's Apply and the guest's share; 4155 .. 4157 both clips stand (the
+  hero's at 0.302078, the guest's at 0.299986); **4158** both step and the guest has moved 15.70 cm, away from the hero (then 7.55, 2.62, 1.14, 0.90 cm a frame).
+So in both: the fire in frame I, hero and target held I+1 .. I+3, both move in I+4.
+
+The host, webthrow_host's "X, one hit" (60 Hz, the hero clip's impact at 0.302078 s), printed per frame with temporary lines (not committed):
+
+| | the fire (the impact's sounds) | the hero's clip | the ped |
+|---|---|---|---|
+| main (the batch before the advance) | 82 | crosses in 81 (0.316667), steps again in 82 (0.333333), stands 83 .. 85, steps in 86 | the knockdown's first pose from 81, share 0 at the join (awaited), 0.06 s in 82; stands 81 .. 84, moves in 85: a frame before the hero |
+| round three (the batch after the advance) | 81 | 0.316667 in 81, stands 82 .. 84, steps in 85 | share 0.06 s at once in 81 and counted down in the same frame: stands 81 .. 83, **moves in 84**, a frame before the hero (the failing check: "held 2 frames") |
+| 2d42683d0 | 81 | as round three | pose and share in 81, the first tick in 82: stands 81 .. 84, moves in 85 with the hero (held 3 frames, the ragdoll 26 frames after the hit) |
+| 9fedb8f3f (the impact rate hosted) | 80 | **0.302078 in 80** (the step from 0.283333 lengthened to land on the impact), stands 81 .. 83, steps in 84; the effort voice 6b07027c in 84 (was the fire's frame; MSM2 +4) | pose and share in 80, stands 80 .. 83, moves in 84 |
+
+The previous worker's account was right: the wait frame (`awaitShare`) had been what kept the ped a frame longer. A hit the ped survives (`--survive`): the guest's clip
+and place hold and release with the hero in both orders (place unchanged 81 .. 84, moving in 85; its graph's hold runs a frame ahead as before, hit-pause.md section 5);
+the reaction's length is unchanged (133 frames into the move).
+
+### 2. Fixed [run]
+
+- **The dying bot's share** (enemy.cpp, HostEnemies::frame): a bot that moves by its own state (the death animation, a generic hit react: `joinedNow` and Phase::HitReact)
+  ticks its HitPause before this frame's share is applied, as MSM2's system does (the tick before the bot states' starts): the first countdown is the next frame's. A synced
+  guest's is still counted down at once. `awaitShare` / `shareRetry` stay for an order in which the answer comes after the join (the offline rigs, a fire waiting for its gate).
+- **The fire's lead, found on the way** [run]: the fire 0xaf8cb0 fires once the impact's time <= the clip's time + min(0.1 dt rate, 0.01). In round three's order a clip that
+  stops inside that lead short of the impact is frozen there by the pause, and the host's own clocks of the hit (`HostMeleeSynced::releaseHits`, the guests' join, the air
+  melee's twins) waited for the clip to pass the impact: the ped was hit and reacted four frames after the impact's sounds, without a pause share. At a steady frame time and
+  rate that is one hit in ten; webthrow_host at 0.01675 s a frame showed it (fire in 80, hit and reaction in 84). Now `ImpactFireLead` (wam.h, the fire's own formula,
+  used by HostWam's ClipTime too) is allowed by the packets' release (melee.cpp, air.cpp) and by the join (`EnemyHero::lead`, enemy.cpp). With the impact rate hosted the
+  case is rarer but still real: at 0.01675 s the retimed step ends at 0.302078217 s for an impact at 0.302078247 s (the rate is a quotient, the step its product), and the
+  lead is what fires and joins there. The air melee's two lines have no scene of their own.
+- tests/host/webthrow_host.cpp: the fire's frame is the hit's; the hero's held frames are the ped's three; the clip at the fire equals the impact's time and the clip's
+  next SoundEvent comes four frames later; both scenes (kill, the ped survives) again at 0.01675 s a frame. 70 checks.
+- Host mutants, each failing webthrow_host: the bot's share ticked in the apply's frame; every joined bot ticks first (the survivor's reaction 134 frames); the join by the clip
+  time alone; the packets released by the clip time alone; the guests told no lead; no manager step before the advance; the manager step after the advance. The first three
+  were run again with the impact rate hosted and still fail.
+
+### 3. Cause 2: the synced manager's impact rate, 0x36a3fd0 [take, exe, oracle, host]
+
+dev/clipclock-1 (six impacts with a hero pause: 4463, 4493, 4525, 4904, 4933, 4968): on each of those frames, and on no other of the take, the rate setter 0x28ce590 is
+called on the hero's anim component from 0x36a417c, and from 0x36a3de2 with 1.0 right after; the step word (+0x3e8) equals the time's change, so the advance was not cut: a
+rate was set for it. 4463: the hero state's rate 1.486221 (from 0x3b70d3), then 1.352610 from 0x36a417c, the advance (0.481134 -> 0.502080, the impact's time), 1.0 from
+0x36a3de2 inside the manager's update, the solve, the fire, the Applies, and the state's rate again (0x3b6cce).
+- **0x36a3fd0 (manager, dt)**, read from the disassembly: needs the manager's flag bit 0 (+0xc8c), the first participant playing, dt > 0, its component not held (+0x48 bit 2,
+  the hit pause's flag). With t and rate of the first participant's clip: the first unused entry of the manager's impact event list (+0xa1c, built by 0x369ee00 from the host
+  clip's SyncedAnimImpactEvents) with t <= time <= t + 1.25 rate dt. Then for every playing participant: target = the event's time, moved by the participant's start offset
+  (+0x40) against the first participant's when both are set (not 1e30, >= 0) and the time is >= 0, floored at 0; rate = max((target - its clip time) / dt, 0), set with
+  0x28ce590; the participant's flag 4 (the update 0x36a3d60's first loop sets such a rate back to 1: already ported); the entry's bit 0. So a step may also be lengthened, by up
+  to a quarter.
+- **0x36a1120 (manager, dt)**: the anchor overrides (+0xbac, +0xbb0) to -1, CopyRates 0x36a3be0, then 0x36a3fd0. Its only caller is SyncedAnimSystem's 0x36a5c60: every
+  manager component, dt the sim's (f64 0xc10e6e8), unless 0x2af60f0 of the global 0xbd53ce0 answers true (not read). In the take it runs before the frame's graph advance.
+- Port: `msm2::syncanim::ImpactRate` and `PreUpdate` (port/syncanim/participants.cpp). Oracle: two functions added to tests/syncanim/participants_oracle.cpp (which now
+  takes a function's name to run that one alone): 1,000,000 cases each, 4,000,000 checks each, 0 mismatches at the first run; an event was used in 494,260 of ImpactRate's
+  cases (262,116 rates newly flagged, 107,152 of them through the start offsets). Fourteen hand mutants of the port at 300,000 cases, all caught: the window one step
+  (87,357 mismatches), a NaN event time passing (3,785), a NaN window end finding none (69), the retimed target not floored (525), an offset of 1e30 used (7,873), the rate
+  not floored (82,110), the event left unused (148,423), a held component given a rate (29,475), a participant that is not playing given one (37,116), a step of 0 passing
+  (15,444), a negative event time retimed (4,078), the offsets the other way (18,600), PreUpdate keeping the mode override (150,582), PreUpdate without CopyRates (356,296).
+- Host: `HostSyncedAnim::preUpdate` -> `MeleeManager::preAdvance` -> `HostMeleeSynced::preAdvance` / `AirDriver::meleePreAdvance`, called by `Ported::animAdvance` right
+  before `frameStart` when the frame is not held (the host's component image does not carry +0x48 bit 2). The update that sets the rate back runs at the next frame's start
+  (the host's manager updates before the advance, MSM2's after it). Seen by a player: nothing moves differently by more than a quarter of a frame's step at the impact; the
+  kick's effort voice comes when the pause ends, not with the impact.
+- **Ours / not exact**: the hero's clip runs at 1.0 on the host where MSM2's state sets a rate every frame (below), so the frame on which the impact is reached still
+  differs from MSM2's by the approach; CopyRates now runs every frame (the guests' rate follows the hero's: 1.0).
+
+### 4. Seen and not followed
+
+- **A surviving guest's travel after its release goes the wrong way** [run, take]: on main and here the ped moves toward the hero after the release (6.6 cm a frame from frame
+  +6: z 1.32 -> 1.13 with the hero at 0.56), MSM2's is knocked away (4158 above). The join's anchor (`b.anchor`, of the pose before the manager took the pair) and the
+  manager's placement disagree by 0.22 m at the release: a jump in one frame (in main's order the same 0.18 m came at the join, on hero and ped together). Re-anchoring at
+  the release on the manager's placement turns the travel away from the hero and removes the jump, but two checks of the ender's wall scene then fail (their geometry is
+  built on the present travel): tried, **not committed**. The guest's clip also changes its variant at the first real advance (v2740b6ce -> v15d5f5da) with an empty clip
+  name on the held frames. This is the synced guest's lane (claude-yankport round twenty-three).
+- For that round: the guest's clip time is set at the join by ClampGuestTime (0x28ce660 from 0x36a220a: 0.533318, 0.334893, 0.338811 in dev/clipclock-1's 4904, 4933, 4968).
+- **The hero clip's rate** (item 5): the rate is set on the hero's component every frame of a move from 0x3b70d3 before the solve and from 0x3b6cce (in 0x3b6bd0) after it,
+  with the same value (1.107 .. 1.643 into the impact, 2.65 after it in 4459 .. 4468). Neither function is read.
+
+### 5. Not done
+
+- Item 5. The ender's extra pain voice, the body-impact sound, Hero_Combo_Depth per move, a second finisher, the air hits (round three's list): not started.
+- 0x36a5c60's gate 0x2af60f0 (when the system skips the step) is not read; the host runs the step on every frame that is not held.
+- The air melee's lead and pre-advance lines are covered by the compile and by airmelee_host / air_melee_ped_host passing, not by a scene that needs them.
+- Nothing ran in a game.
+
+**Tests on the final tree** (tools/capped.sh ctest, exact names, 19 of 19): webthrow_host, enemy_host, hit_pause_host, hit_audio_host, hit_effects_host, just_frame_host,
+air_melee_ped_host, melee_manager_host, takedown_press_host, finisher_press_host, kick_host, webstrike_host, webshooter_host, melee_weblines_host, lockon_host, airmelee_host,
+impact_sound_host, melee_range_host, syncanim_participants_oracle. Also passing: melee_land_host, webwhip_host, swingkick_host, ground_host, run_host, dodge_host,
+airfire_host, syncanim_anchor_solve_oracle, syncanim_game_oracle. The whole tree builds here (tests/render included); mingw TrevorSwing and TrevorSwingCore build.
+**Shared files touched** (lines of the final tree): enemy.cpp 202-203, 622-624, 1496 (the join's condition; the request line 1521 is untouched), 1534-1535, 1548-1549,
+1602-1612 (the tick's order); wam.cpp 231; wam.h 104-110; ported.cpp 1143-1152 (animAdvance), 2037; melee.cpp 415-416, 616, 641-643; melee.h 108-109; air.cpp 3642-3644,
+3658; air.h 556-559; traversal.h 181 (EnemyHero::lead); melee_manager.h 40-43; syncanim_host.cpp 304-308; syncanim_host.h 267-269; port/syncanim/participants.cpp,
+port/include/msm2/synced_anim.h; tests/host/webthrow_host.cpp, tests/syncanim/participants_oracle.cpp.
+**Mistakes of mine on the way**: the re-anchoring trial above went in before I had looked at what else stands on the travel; my first form of the new held-frames check
+counted the hero's later still frames of the move.
