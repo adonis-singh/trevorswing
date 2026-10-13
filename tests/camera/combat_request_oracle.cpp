@@ -37,6 +37,7 @@ struct Side {
 };
 Side g_exe, g_port;
 alignas(16) uint8_t g_cache[0x100], g_cacheObject[0x40], g_userConfig[0x90];
+alignas(16) uint8_t g_dummy[0x8ed8];
 alignas(16) uint8_t g_overrideActor[0x90], g_combatActor[0x90], g_followActor[0x90];
 alignas(16) uint8_t g_pre[0x70], g_blender[0x8ed8], g_pivotCombat[0x20], g_pivotFollow[0x20], g_moverCombat[0x1100], g_cameraComponent[0x60], g_moverFollow[0x20];
 uint8_t* g_exeConfig;
@@ -119,7 +120,7 @@ uint8_t* FindFor(uint8_t* actor, uint64_t cls) {
     }
   }
   ERR;
-  return nullptr;
+  return g_dummy;  // not a pair the world has: the exe never asks (the exe's stubs then end the run); a port that does is a mismatch
 }
 
 // ---- the exe's stubs
@@ -351,12 +352,17 @@ int main(int argc, char** argv) {
     put<uint8_t*>(g_port.cm, kCmOwner, g_port.owner);
     g_exeConfig = g_portConfig = nullptr;
     PortEnv env;
-    if (!follow) {
-      oCombat(g_exe.cm, time);
-      RequestCombat(g_port.cm, time, env);
-    } else {
-      oFollow(g_exe.cm, time, mode);
-      RequestFollow(g_port.cm, time, mode, env);
+    if (!follow) oCombat(g_exe.cm, time);
+    else oFollow(g_exe.cm, time, mode);
+    if (g_err) {
+      std::printf("case %d: %d stub errors (line %d)\n", c, g_err, g_errLine);
+      return 1;
+    }
+    if (!follow) RequestCombat(g_port.cm, time, env);
+    else RequestFollow(g_port.cm, time, mode, env);
+    if (g_err) {  // the port asked the world something the exe never does
+      k.eq_u32(1, 0, "the port's call has no answer in the world", c);
+      g_err = 0;
     }
     // The pointer in the manager is the side's own.
     put<uint8_t*>(g_port.cm, kCmOwner, g_exe.owner);
@@ -370,10 +376,6 @@ int main(int argc, char** argv) {
                    "a logged call's arguments", c);
         break;
       }
-    if (g_err) {
-      std::printf("case %d: %d stub errors (line %d)\n", c, g_err, g_errLine);
-      return 1;
-    }
 
     // Coverage, from the exe's log.
     const int f = follow;

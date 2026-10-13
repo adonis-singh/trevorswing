@@ -418,3 +418,216 @@ data/worktrees/claude-phase1; whole tree built; the plugin's cross build passes 
 - The switch stays OFF by default: the camera does not yet turn by itself to frame enemies (FollowCameraMover's FrameA / FrameB on
   the combat mover are not ported: the `Turn` stand-in), a wall inside the boom pulls it in at once (the collision stand-in), and the
   user has not seen it beyond the work-in-progress clip.
+
+## Round five (Sonnet): the two request functions
+
+Worktree data/worktrees/claude-camhost, branch claude-camhost. Task: port 0x105eb60 (request combat) and 0x105f0e0 (request follow) with an oracle against the exe;
+the host is NOT changed. Tags: [run] a test run here, [read] read in the listing and not checked by a test.
+**Files**: port/camera/combat_request.cpp, port/include/msm2/combat_request.h, tests/camera/combat_request_oracle.cpp, one appended line each in
+port/camera/CMakeLists.txt and tests/camera/CMakeLists.txt. Commits: the port and the oracle in one, then the oracle's error handling and this log.
+
+### The steps, in the order the exe does them [read from `disasm.py -a`, then checked by the oracle]
+
+Both take the hero camera manager `cm` (rcx) and a blend time (xmm1); the follow request a mode (r8d). Words of `cm`: follow camera handle +0x1a8, combat camera
+handle +0x1ac, override camera handle +0x200, owner object pointer +0x48 (the camera system's record of the manager's player: first word +0, the camera of layer 7
+at +0x20, the layers byte +0x24, the player index s8 +0x25). "Shown" below = the camera system's answer for the player: 0x2985910 (current) is asked, then
+0x2985540 (pending); the pending camera replaces the current one when it is not 0. Both are asked every time, in this order.
+
+**0x105eb60 `RequestCombat(cm, time)`**
+1. Nothing if the override camera's handle +0x200 resolves (0x28a8970) AND the owner's camera [owner+0x20] is that handle.
+2. Nothing if the combat handle is not 0 and the combat camera is shown.
+3. Resolve the combat camera's actor (not tested: the exe faults on null) and look up its components 0xae76cb0 (pre-rotate) and 0xae767a0 (context blender).
+4. A request is built (0x2984ae0: +0x40 .. +0x73 zeroed, +0x5c and +0x60 = 0.2, flags +0x70 = 1).
+5. If `!(time >= 0)` (a negative time and a NaN): 0.25 s when the pre-rotate component's byte +0x54 is not 0; else 0.5 s when the blender holds a full timed
+   entry (0x9ca240 = BlenderHoldsCamera); else 2.0 s.
+6. flags |= 0x80; type (+0x40) = 1; time (+0x54) = the time; flag bit 0 set (0x29873f0 with 1) -> flags 0x81.
+7. Manager byte +0x1270 not 0: time = 0 (and bit 0 set again). Manager byte +0x12de not 0: time = 0.
+8. With a follow handle (+0x1a8) that is shown: resolve the follow actor; if it resolves, its component 0xc1fe940 is copied onto the combat actor's
+   (0x33336f0(to = combat's, from = follow's)), only if both exist.
+9. +0x6c = 8.0f. Then the owner is posted: 0x35ddea0(system 0xa196530, owner, 7, 0): owner byte +0x24 |= 0x80, and if the system's word +0x2b4 equals the
+   owner's first word the system applies the owner (0x35ddd00 with no request); then 0x35df670(system, owner, 7, combat handle, request): owner +0x20 =
+   the handle, same test, the system applies with the request. **The mover's enter is not called here**; the camera system's apply (not read) is what runs it.
+
+**0x105f0e0 `RequestFollow(cm, time, mode)`**
+1. Same override test as above.
+2. Resolve the follow actor (may be null only while the follow camera is shown); manager byte +0x1303 = 0.
+3. With a follow handle that is shown, jump to the tail (step 11); without a follow handle or when it is not shown:
+4. Look up the follow actor's component 0xbae3190 (its camera component, not tested), ask its weight in the camera system (0x29838f0), and call
+   0xf7ee30 FollowController_Update(cm + 0x3a8, 0.01, snap, 0) with snap = (weight == 0 or NaN).
+5. A request is built as above. time < 0 (not NaN): 0.75 s. time stored at +0x54. flags |= 0x80, plus 2 when `!(time >= 0.0001)` (so NaN too), taken from the
+   time AFTER the 0.75 replacement and BEFORE any cut below. Type = 0.
+6. Manager byte +0x1270 not 0: time = 0, bit 0 set (redundant, see the survivors). (+0x12de is NOT looked at here.)
+7. Mode 0: with a combat handle that is shown: resolve the combat actor; if it resolves copy its component 0xc1fe940 onto the follow actor's (to = follow's,
+   from = combat's; both must exist); type = 1; resolve the combat actor AGAIN (not tested), look up its component 0xae73370 (the combat mover, not tested)
+   and if its byte +0x1079 is not 0 (0x995030) time = 0. Whatever way out of mode 0, bit 0 is set.
+8. Mode not 0: bit 0 is set for mode 1 and 2 (`(mode - 1) <= 1` unsigned) and cleared for any other; mode 2 also sets flags 0x20.
+9. The owner is posted exactly as in the combat request (layer 7), with the follow handle.
+10. (nothing else)
+11. The tail (also when the follow camera was already shown): only with a follow actor that has a component 0xae73660 (FollowCameraMover): a temporary
+    FollowCameraUserConfig on the stack (0x1dc61a0 construct, 0x1dc7f30 defaults), the config picked by 0x107d9e0([[cm+0x78]+0x80], byte cm+0x3a0), copied in
+    (0x1dc73f0), its byte +0x80 cleared when manager byte +0x1262 is not 0; the aim target = the first non-zero of the qwords cm+0x2d0, +0x2c8, +0x2c0, else
+    cm+0x398; 0x105def0(cm, target) (yaw / pitch +0x12d4 / +0x12d8 onto the follow mover), 0x99a5c0(follow mover, 1), 0x1062c30(cm) (the follow rig),
+    0x1dc6310 (destroy the config).
+
+### Differences from the earlier description (7b, the host's constants)
+1. **The mover's enter does not run inside either function.** Neither calls 0x990180 or 0x999960; both end in the camera system's 0x35ddd00 [read: jumped to
+   from 0x35ddea0 / 0x35df670, stubbed in the oracle]. The takes' ccm_enter on the request's frame is that apply's doing.
+2. The 8.0 is at the request's **+0x6c** (not +0x58), only in the combat request.
+3. The pre-rotate branch (0.25 s) takes precedence over the blender's (0.5 s); the host's `enter(...)` has only 0.5 / 2.0 (no pre-rotate in the host: ours).
+4. The combat request's test is `!(time >= 0)`: a NaN also picks the time. The follow request's is `time < 0`: a NaN passes through and sets flag 2.
+5. **Follow request, type**: 1 (not 0) when mode is 0 and the combat camera is shown, i.e. the blend back from the combat camera. The host's blend back
+   (HostCamera::activateFrom(last, 0, ...)) uses type 0. Also new: flag 2 when the time is under 0.0001 s (so a cut has flags 0x82 / 0x83), flag 0x20 in
+   mode 2, bit 0 cleared for modes above 2.
+6. The cut (time 0) from the combat mover's +0x1079 is only in mode 0 with the combat camera shown (the host cuts whenever it asks for the follow camera;
+   same in the selection's use). +0x12de cuts only the combat request; +0x1270 both.
+7. The 0.4 s of a script's camera is the selection's argument, not in these functions (as 7b said; it is not a difference, only a reminder).
+8. New: the follow request also runs when the follow camera is already shown (only its tail), always clears manager byte +0x1303, runs the FollowController
+   (dt 0.01, snap when the camera weight is 0), and has the tail of step 11.
+9. The combat request's pivot copy happens only when the follow camera is shown (7b said so); the follow request's copy is the other way and only in mode 0.
+
+### The port
+`RequestCombat(uint8_t* cm, float time, RequestEnv&)`, `RequestFollow(uint8_t* cm, float time, uint32_t mode, RequestEnv&)`, the manager, the owner and the request as
+byte images with named offsets, `BlendRequestDefaults` (0x2984ae0), `BlendRequestFlagBit0` (0x29873f0), the owner's layer writes (0x35ddea0 / 0x35df670 are
+inside the port; the system's apply is `RequestEnv::ApplyCamera`), `BlenderHoldsCamera` (existing, combat_selection) and the byte tests 0x9d8a90 / 0x995030 read
+by offset. RequestEnv has 19 methods, one per exe function the requests call (listed in the host section below).
+
+### The oracle [run]
+tests/camera/combat_request_oracle.cpp. The exe's own code runs: both requests, 0x2984ae0, 0x29873f0, 0x9d8a90, 0x9ca240, 0x995030, 0x35ddea0, 0x35df670 (on an
+owner object and the system word 0xa196530 + 0x2b4). Stubbed and logged (call, arguments): 0x28a8970, 0x2985910, 0x2985540, 0x29bd860 / 0x29bea20, 0x29838f0,
+0x33336f0, 0x35ddd00 (with the request's defined bytes: +0x40 .. +0x64 and +0x68 .. +0x73), 0xf7ee30, 0x1dc61a0 (writes a sentinel into the config's +0x80),
+0x1dc7f30, 0x107d9e0, 0x1dc73f0, 0x105def0, 0x99a5c0, 0x1062c30, 0x1dc6310 (logs the config's +0x80). The port's RequestEnv logs the same. Compared per case: the
+manager's 0x1440 bytes, the owner's 0x40 bytes, the logged calls with arguments in order (counts and every event).
+- **1,000,000 cases for each function (2,000,000, 6,000,000 checks), 0 mismatches** (2 s). Half the cases draw their time from the thresholds (0, 0.0001 and
+  the neighbours, with -1, a NaN, -0 in the mix); modes 0, 1, 2, 3, 4, 0xffffffff, random; the cameras' handles, the shown / pending answers, the owner's
+  words, the system word (equal to the owner's or one bit off), the weight (0, -0, NaN, 1e-30, -1, other), the presence of the pivot components and the follow mover,
+  and the manager's bytes +0x1270 / +0x12de / +0x1262 each zero or not.
+- Coverage of the 1,000,000: combat request: 305,734 left at the override camera, 280,249 reached the system's apply with the request (times 0.25 s 55,226, 0.5 s
+  42,701, 2 s 24,997, 0 124,953), 117,594 pivot copies. Follow request: 305,375 left at the override camera, 280,682 applied (0.75 s 111,489, 0 89,688, NaN 23,130),
+  type 1 20,239, flag 2 89,018, flag 0x20 28,218, bit 0 off 168,325, pivot copies 18,801, tails 543,049, snap 203,695, config byte cleared 216,676, follow camera already
+  shown with a tail 109,427, mode 0 with the combat camera shown 36,724.
+- **What the stubs answer, honestly**: the resolve (0x28a8970) is answered by the call's place in the sequence (override, then the camera the request is for, ...),
+  and the oracle checks that the handle it is asked for is the one that place should ask; so the exe's second resolve of the combat actor in the follow request
+  (step 7) can be given null the first time and not the second, which the real engine cannot do (the branch `resolve is null` of step 7 is tested with that
+  artificial answer; the exe would fault on a null second resolve, so the oracle never gives one). The pre-rotate, blender, camera component and combat mover are always present
+  (the exe does not test them). The follow actor is null only when the follow camera is shown (else the exe faults). 0xf7ee30, 0x35ddd00 and the tail's functions are
+  not run: only their calls and arguments are compared. The temporary config's object is not run either; only its byte +0x80 is followed (set by the construct,
+  cleared by step 11, logged at the destroy).
+
+### Mutants [run]: 85 in the port's code (81 distinct after removing 4 that I wrote wrongly, see below); each: change, rebuild the oracle target, run all 2,000,000 cases, restore
+(`git checkout`, `touch`). Mismatches of 6,000,000 checks (the first run of the 56 was before the oracle counted a port's unanswerable call as a mismatch; two of them
+(override-unresolved-ignored, shown-pending-ignored) printed the first mismatches but ended in "stub errors" with no count: run again with that change, counts below).
+
+| mutant | mismatches |
+|---|---|
+| combat time 2.0 -> 1.5 | 24,997 |
+| combat timed 0.5 -> 0.6 | 42,701 |
+| combat pre-rotate 0.25 -> 0.3 | 55,226 |
+| follow 0.75 -> 0.7 | 111,489 |
+| no-time threshold 0.0001 -> 0.001 | 22,271 |
+| follow controller dt 0.01 -> 0.02 | 510,492 |
+| request +0x6c 8.0 -> 9.0 | 280,249 |
+| combat time test `time < 0` for `!(time >= 0)` (NaN) | 20,939 |
+| combat pre-rotate and blender checked in the other order | 34,853 |
+| combat flag 0x80 -> 0x40 | 280,249 |
+| combat type 1 -> 0 | 280,249 |
+| combat cut byte +0x1270 ignored | 26,602 |
+| combat hold byte +0x12de ignored | 26,669 |
+| combat hold byte read from +0x1270 | 26,669 |
+| combat cut does not set bit 0 | 33,616 |
+| combat bit 0 off | 246,633 |
+| combat +0x6c not written | 280,249 |
+| combat +0x6c written at +0x5c | 280,249 |
+| combat pivot copy direction swapped | 117,594 |
+| combat pivot copy without the follow camera being shown | 1,416,213 |
+| combat pivot copy from the wrong class | 212,489 |
+| combat pivot copy needs only `from` | 61,307 |
+| override test without the owner's camera | 398,028 |
+| override test without the resolve | 2,348,698 |
+| combat shown test without the handle != 0 | 178,957 |
+| shown: pending ignored | 706,184 |
+| shown: current ignored | 720,172 |
+| shown: pending asked first | 2,681,236 |
+| shown: pending only when current is not shown | 263,489 |
+| shown: player index unsigned | 937,942 |
+| posting: layer bit 7 -> 6 | 765,712 |
+| posting: handle stored at +0x24 | 1,020,988 |
+| posting: system word ignored (request) | 919,677 |
+| posting: system word ignored (no request) | 919,677 |
+| posting: layer first, then the request swapped | 280,249 |
+| posting: follow request posts the combat handle | 784,582 |
+| request default +0x5c 0.2 -> off by one bit | 560,931 |
+| request default +0x60 -> 0 | 560,931 |
+| bit 0 clear does nothing (0x29873f0 with 0) | 168,325 |
+| follow snap `weight == 0` for `!(w < 0 or w > 0)` (NaN) | 68,109 |
+| follow snap inverted | 510,492 |
+| follow weight asked of the wrong class | 510,492 |
+| follow controller pointer +8 | 510,492 |
+| follow controller hold = 1 | 510,492 |
+| follow time test `time <= 0` | 55,553 |
+| follow no-time flag with `time < 0.0001` (NaN) | 27,324 |
+| follow no-time flag with `>` | 15,994 |
+| follow no-time flag from the time before the 0.75 replacement | 131,488 |
+| follow cut byte +0x1270 ignored | 30,553 |
+| follow mode bit 0 for modes 1 .. 3 (`mode - 1 <= 2`) | 28,214 |
+| follow mode bit 0 for mode 1 only | 28,218 |
+| follow mode 2 flag taken for mode 1 | 56,254 |
+| follow mode 0 type 1 -> 0 | 20,239 |
+| follow past-limit cut dropped | 8,379 |
+| follow past-limit byte read at +0x107a | 8,379 |
+| follow combat mover class -> follow mover class | 73,448 |
+| follow pivot copy direction swapped | 18,801 |
+| follow pivot copy needs only `from` | 13,944 |
+| follow shown test asked of the combat handle | 1,079,145 |
+| follow tail without a follow handle | 53,955 |
+| follow tail without the null-actor test | 110,724 |
+| follow tail without the null-mover test | 96,214 |
+| follow tail: aim target slots in the other order | 311,980 |
+| follow tail: fallback target at +0x3a0 | 49,517 |
+| follow tail: aim gets the fallback target | 493,532 |
+| follow tail: config byte not cleared | 216,676 |
+| follow tail: config byte +0x81 cleared | 216,676 |
+| follow tail: clear tested on the byte +0x1263 | 325,967 |
+| follow tail: config flag read from +0x1270 | 302,981 |
+| follow tail: config copy skipped | 1,629,147 |
+| follow tail: arm and rig swapped | 1,086,098 |
+| follow tail: arm(false) | 543,049 |
+| follow byte +0x1303 not cleared | 692,016 |
+| request defaults flags without bit 0 AND mode 0's bit 0 only for a combat handle 0 | 45,706 |
+
+**Survivors, at 0 mismatches, all equivalent (the oracle cannot see them because the exe has no difference)**: follow mode bit 0 as `mode <= 2` and as the signed
+range 1 .. 2 (bit 0 is only used for mode != 0, where they are the same); follow cut's `bit 0 set` dropped (every path after it sets or clears bit 0 explicitly);
+request defaults' bit 0 dropped (every path calls 0x29873f0 later; with the next one together the mutant above is caught); mode 0's bit 0 set only for a combat
+handle of 0 (the default bit 0 is already set). **Mutants I wrote wrongly (no-ops, 0, discarded)**: shown-pending-always (the same logic twice), follow-notime-before-replace
+(first version, unused variable; the second is in the table), follow-shown-skips-tail (`&& false`). So the table has 81 mutants, 76 caught and 5 equivalent survivors
+(follow mode bit 0 two forms, follow cut bit 0, request defaults bit 0, mode 0 bit 0).
+No mutant survived that is not equivalent. Weakness noted: the mutants of mode 0's second resolve (`void* again`) were not made (null there faults in the exe).
+
+### What the host would have to answer to call these two (not done; combat_camera_host.h is unchanged)
+The host's `SelectState cm_` (flat struct) would have to become the manager's image (or be mirrored into one): handles +0x1a8 = 1 and +0x1ac = 2 (it has them),
++0x12de (SelectState::byte12de, it has it), +0x1270 (nothing yet: 0), +0x200 override (nothing: 0), +0x48 an owner object (nothing yet: 0x40 bytes, first word
+= the system word below, player byte 0), +0x78 / +0x2c0 .. +0x2d0 / +0x398 / +0x3a0 / +0x1262 (nothing yet: zero; the tail would not be hosted).
+- `ResolveActor(handle)`: nothing yet; opaque non-null tokens for handle 1 (follow) and 2 (combat), null for 0.
+- `CurrentCamera(player)`: has `active_` (kFollow / kCombat). `PendingCamera(player)`: nothing; 0 (the host switches `active_` at once and blends visually).
+- `FindComponent(actor, cls)`: kBlender: has `blender_` (already used for BlenderHoldsCamera). kPreRotate: nothing yet (a zero 0x70-byte image: ours, no pre-rotate hosted).
+  kCombatMover: has `mover_` (its +0x1079 is read today). kPivot (both actors), kCameraComponent, kFollowMover: nothing yet (dummy images; the host has one shared
+  `pivotBase`, so the pivot copy would be a no-op).
+- `CameraWeight(camera component)`: nothing yet; to be the follow camera's remaining weight (the host has `leftAt_` / `leftFor_` for the blend back).
+- `CopyPivotComponent`: nothing yet (no-op over the shared pivotBase). `SystemSlot()`: nothing (any constant equal to the owner's first word).
+- `ApplyCamera(owner, request, handle)`: the host's `enter(time)` block (build the mover, run the mover's enter, build `blend_`) is this function's job for
+  handle 2, reading time, type and flags from the request instead of the constants (its `blend_.duration`, `blend_.type = 1`, `blend_.flags = e.flags`); for handle 1
+  the host's `out.toFollow` / `out.blendTime` / `leftAt_` / `leftFor_` / `HostCamera::activateFrom` (that call has type 0; the exe's is type 1 from the combat
+  camera and flags with 2 for a cut: see difference 5).
+- `FollowControllerUpdate`, `ConfigConstruct`, `ConfigDefaults`, `UserConfig`, `ConfigCopy`, `AimFollowCamera`, `FollowMoverArm`, `SelectFollowRig`, `ConfigDestroy`: nothing yet
+  (the follow camera's own pipeline is the traversal's HostCamera, not this class); no-ops, or later the follow camera's update.
+Also: the selection's `-1` is passed straight in; `enter(asked.blendTime < 0 ? ...)` and `out.blendTime = mover_[kPastLimit] ? 0 : ...` in `frame()` are the code these two functions replace.
+
+### Tests run [run]
+`ctest --test-dir build -R '^(combat_request_oracle|combat_enter_oracle|combat_enter_replay|combat_selection_oracle|combat_selection_replay|combat_camera_host|combat_camera_oracle|combat_camera_replay)$'`: 8 of 8 passed
+(combat_request_oracle 2.1 s). Whole tree built (`ninja -C build`).
+
+### What I am not sure of
+- What 0x35ddd00 does (the blend, and whether it runs the mover's enter): read only as a jump target. The oracle compares what goes into it, not what it does.
+- The temporary user config of step 11 may have effects through globals I did not read (it is a "DDLScoped" object); the oracle follows only its +0x80 byte.
+- The names of 0x105def0 (`AimFollowCamera`), 0x99a5c0 (`FollowMoverArm`), 0x1062c30 (`SelectFollowRig`) are mine from a short look at their code.
+- The owner's layer 7 and the system word +0x2b4 are as read; I did not look at what else the system does for the owner's other layers.
+- Nothing ran in a game.
