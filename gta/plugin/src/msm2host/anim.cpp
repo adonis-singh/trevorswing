@@ -118,15 +118,16 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing, float d
         }
         rest *= 1.0f - f;
     }
-    if (slots.size() > 3) {
+    // The fire animations' overlays take the top priorities (at most two: one per hand); the base keeps its heaviest clips on the
+    // priorities left, at shares that sum to 1 again (also across a crossfade between two grid blends, which stack() would play
+    // as a task of its own without the overlays).
+    std::vector<FirePlay> over = swing.fire();
+    if (over.size() > 2) over.resize(2);
+    if (slots.size() > 3 && over.empty()) {
         note_ = "stack";
         return stack(swing);
     }
     note_ = "layered";
-    // The fire animations' overlays take the top priorities (at most two: one per hand); the base keeps its heaviest clips on the
-    // priorities left, at shares that sum to 1 again.
-    std::vector<FirePlay> over = swing.fire();
-    if (over.size() > 2) over.resize(2);
     const size_t nb = 3 - over.size();
     if (slots.size() > nb) {
         std::stable_sort(slots.begin(), slots.end(), [](const Slot& x, const Slot& y) { return x.weight > y.weight; });
