@@ -584,3 +584,92 @@ What the take dev/knockupenv-2 adds [run: bot_knockup_replay]: 8 entries and 275
 0x849190 are all in the air, in the launchers' descents (3539 / 3540, 5270 / 5271, 6627 / 6628; the mover's clock is below 0): a touched object at
 speed, not a landing. At 3539 / 3540 the bot moves 0.1 m a frame instead of 0.022 and the state goes on (its Updates of 3541 and 3542 follow). No knock up of any take
 lands inside the state.
+
+### Round twenty-six: BotStateHitReactGame, ported; what the takes hold of BotStateWallFlop (2026-10-13)
+
+**BotStateHitReactGame** (vtable 0x5303418, 0xf8 bytes; port/bot/hit_react.cpp, the offsets' names in port/include/msm2/bot_react.h kHr* / kHp*)
+[read whole from the disassembly; run: bot_hitreact_oracle, bot_hitreact_replay]. The class adds little to its base BotStateHitReact: its own are
+OnEnter 0x843cf0, vf28 0x843fe0, vf31 0x843960, vf21 0x843ef0, vf7 0x843c20, vf12 0x8441b0, vf4 0x844150; Update 0x3300690, the base OnEnter
+0x32ffac0, 0x33003a0, vf12's 0x3300e00, vf7's 0x32ff8a0, OnExit 0x32ff920, vf29 0x3300480, vf30 0x32ff3e0 are the base's.
+- What it is, in plain words: the bot plays ONE clip (the params' class) from its start or from its SyncedAnimImpactEvent and is moved by that
+  clip's root motion until the clip is over. Nothing in the state flies, falls or sticks. The takes' three kinds (13 entries): React_Knockback
+  from the generic react 0x4b5c70 (level 3, flags 0xd, hit pause 0.06 s so blend 0: a 2.667 s or 3.0 s clip, left after 2.3 .. 2.7 s or cut by the
+  next hit after 28 frames), and react_webstrike_incoming 0x1827be3b / react_webyank_incoming 0x282c691e (level 0, flags 0x10c, blend 1.0: the
+  bot braces while the hero's web strike or yank is on its way: 0.5 .. 0.6 s clips, left after 9 .. 30 frames when the strike lands).
+- OnEnter 0x843cf0: the actor's HitReactGame is told (0x69cb80, 0x69caf0 with the damager); **the WAMTarget's +0x10c gets bit 6 (0x40)**;
+  +0xd0 = 0; the base's OnEnter; then +0xd4 = the damager's handle, +0xe8 = -1.0, +0xe0 = params +0x88; with params +0x90 the abort event
+  (params +0x8c) is registered with the handler 0x843bb0 (EventBase is refused with a message); 0xa27300(actor, the damager); +0xf0 bit 0 =
+  params +0x84 bit 1, and with it the mover manager's vf46(0).
+- The base's OnEnter 0x32ffac0: BotStateBase's; +0x78 = 0; +0xa0 / +0xa1 = flag bits 7 / 15; the blend +0xa4 = params +0x68; +0xc4 = 0x351feb0.
+  Without the anim component it returns here; then the direction block's tags (0x32ceed0); without [cache +0xe8] it returns; its vf10(the level);
+  the anim's Distance = params +0x58; **vf28**; +0x98 = the anim's kHitDirection tag; the direction to +0x84; +0x9e / +0x9f = bits 4 / 6;
+  +0xc8 = params +0x54; the facing's turn (with an instance: bit 9 away from the direction, else bit 8 to it, 0x32cf790; else bit 0 by the tag,
+  0x32cf730); +0xb0 / +0xb4 = params +0x74 / +0x78; with an instance: the start time (params +0x6c above 0: 0x32564a0, 0x28ce660), the rate
+  ((length - start) / params +0x70 for a play time above 0, else +0x68 / +0xb0 for a +0xb0 above 0; within -20 .. 20; a quotient that is not
+  finite sets nothing), +0xa8 / +0xac the clip's AllowEarlyTransitionEvent / AnimReReactEvent (the length without one); +0xa2 = +0x9d = 0,
+  +0x90 = +0x94 = 1; the travel's scale +0x94: for a Distance that is not <= 0, max(0, (Distance - whole + part) / part) with whole the clip's
+  ground travel from now to its AnimScaleTranslationToDistanceEndMarkerEvent and part the share of it inside the scale window (both times the
+  actor's scale; only for a part above 0), else params +0x5c when it is not 1; 0x28cb150; +0x9c = bit 12; without bit 3 the mover's +0x154 loses
+  bits 10 .. 12 (and without a mover the entry ENDS here); **vf31**; bit 10: [cache +0x78] vf71(-1); +0xbc = the bot's height; bit 6:
+  0x32cfef0([cache +0x130]); the mover's +0x154 loses bit 16, +0x77c gets bit 28; bit 11 and 0x336d760: an AnimArcFollower is added (+0x7c);
+  a hit pause time above 0: 0x342a450 with the shake 0.05 x the direction on the ground (+0x80); +0xb8 = 0; the message
+  BotStateHitReactStartEvent.
+- vf28 0x843fe0, the animation's start: the bot's share of the hit pause of the damager in +0xd4, which at this point still holds the damager
+  of the state's LAST use (OnEnter writes it after the base); the blend: max(blend, 0.01) for params +0x84 bit 0 (a parried hit), else 0 for a
+  bot that is hit-paused or a hit pause time that is not <= 0; the base's 0x33003a0: with flag bit 14 the playing instance is taken with its
+  markers (0x32e9220), else vf26 requests the custom class (params +0x44, when not 0), then the class (+0x48), then with bit 2 React_Knockback,
+  each only while no instance has started (handle <= 0); without bit 14 the clip is put at its SyncedAnimImpactEvent (above 0); a play time
+  (params +0x70) above 0 and not >= the clip's length sets the rate 1 and +0xd0 (the state's end); 0x3b5fd0; +0xdc = the clip's
+  ReactBreakoutAvailableEvent.
+- The markers 0x32e9220 (and inside vf26): +0x64 / +0x68 = the clip's AnimScaleTranslationOnEvent (0 without) / OffEvent (the length without),
+  +0x6c / +0x70 = AnimScaleRotationOnEvent / OffEvent the same way.
+- vf31 0x843960 (the entry's shove; its params argument is not used): d = the playing clip's whole root travel (0x28cbf10(-1)), normalized (left
+  raw when its largest component is not above 0); the mover manager ([cache +0x98]) +0xd98 goes to 1.2 times itself (+0xd9c = +0xda0, +0xda4 =
+  4.0, +0xdac = 0; skipped when the value and the 4.0 are there already), +0xc0 keeps the old value; 0x29ba9f0; 0x350d190(manager, (0.2 dx,
+  0.2 x old +0xd98 + 0.2 dy, 0.2 dz), 0, 0.25, 1, 0). What +0xd98 and 0x350d190 are in the bot's mover manager is NOT read (0x350d190 is the
+  function the hero's side calls HeroMoverManager_LiftFeet).
+- Update 0x3300690: a hit-paused bot: vf21((0, 0, 0), the actor's forward, dt) and nothing else (the clock stands). Else +0xb8 += dt; for a
+  +0xb4 above 0, once the clip's time is at or past +0x68, the rate becomes (length - +0x68) / +0xb4 (1 when nothing is left); "in the window"
+  (0x32e8ec0): no window (+0x64 -1 and +0x68 1e30), no instance, or +0x64 < time and not time >= +0x68; the frame's root translation (anim
+  +0x54c) times the actor's scale, inside the window times +0x94 (x, z) and +0x90 (y), turned by the actor's rows over their scales; or, with an
+  AnimArcFollower (+0x7c), its 0x336d540; with +0x9e inside the window the step becomes its ground length along the hit direction (+0x84; for a
+  direction shorter than 1e-15 squared: (length, 0, 0)); the facing = the actor's forward row turned by the frame's root rotation (0x31297d0),
+  and with +0x9c through 0x28c8f30 toward the bot's target point (0x32d6d60, kind 6) between +0x6c and +0x70; vf21(step, or zero with +0xa0,
+  facing, dt, 1) = BotStateBase's 0x32e85d0; with +0xa1: 0x3520520(actor, +0xc4, plus 0.01 inside the window).
+- vf12 0x8441b0 (after the Update): +0xa2 = (delay +0xe0 + abort time +0xe8 >= the clock 0xc10e6e0) once the abort event came (its handler
+  0x843bb0 writes the clock to +0xe8 once); the base's 0x3300e00: +0xa2 = (clip time >= +0xa8) when +0xa8 is not -1; at +0xac (not -1), once:
+  0x28cba40(anim, 0) and [cache +0xe8] vf11() (the re-react: a new hit may restart the reaction); a push count above 0 (+0xc8): vf29 0x3300480
+  (the bot pushes the bots it runs into: read in passing, not ported).
+- vf7 0x843c20, "over": the play time +0xd0 is out (now - start >= it), or [cache +0xd8]'s +0x48 object says so, or +0xa2 or +0x78, or
+  BotStateBase's vf7 0x32e81e0 (no anim or no instance: over; else 0x28cb900(anim, max(instance +0x41c, 0), instance +0x1e): the clip is over).
+  Who writes +0x78 is not read.
+- Not ported: vf26 0x32e8b20 (the class request and what it does to the playing instance's tags 0xdeb9e3f / 0x33655333 first), vf21's
+  0x32e85d0, OnExit 0x32ff920, vf4 0x844150 (the mover manager's vf45 for +0xf0 bit 0), vf29 0x3300480, vf30 0x32ff3e0, 0x32ceed0, 0x32cf790 /
+  0x32cf730 (the facing's turns), the AnimArcFollower, 0x28c8f30.
+
+**BotReactMeleeWallFlopNodeDef's executor 0x4b9ab0** [read whole, NOT ported]. Only for a behavior +0x388 of 1 or 3 (the bot's wall record;
+else false). Params by 0x891ec0; class (params +0x24) = node +0x8c, and when that is 0 the move's react class ([move +0x98] +0x24); +0x28 =
+node +0x9c; +0x2c = the handle of behavior +0x390 (the wall's object); +0x34 = behavior +0x3ac; +0x38 = behavior +0x38c; the wall point +0x3c
+= behavior +0x394 (3 f32); its normal +0x48 = behavior +0x3a0; +0x54 .. +0x63 = 0 (velocity and gravity); +0x88 = 1; with node +0xa0: +0x6c =
+max(0, the HitReactGame's config (0x69ade0) +0x5c) and +0x80 = its +0x60, else +0x6c = 0. SetState(BotStateWallFlop, class 0x3f6500); the
+reaction's phase 0x13; 0x4b1810, 0x4b25a0(behavior, 1), 0x4b1350; with node +0xa0 a WallHitReactionTypeHeavy through 0x4aecf0 and behavior
++0x3bc = 0. True.
+
+**BotStateWallFlop in the takes** [run: fight.spec's re_wallflop / ru_wallflop; the state's functions NOT read]. dev/enemyreact-2, -3, -5 .. -8
+hold 35 entries and 2,153 Updates (kill-2 one entry). The Update 0x894a30 dispatches on the phase +0x78 (a value of 0x3676910): 0 -> 0x894d30,
+1 -> 0x895380, 3 -> vf18 and, when 0x32e8dc0 says so, +0x1f0 bit 1 and phase 4; then 0x891f90 and 0x893080(state, 0). OnEnter 0x892850 (433
+instructions) calls 0x893080 and 0x893ce0 and sets the tags kDirection (North / South) and kElevation (Stand / Flying).
+- The class it plays is the params' (+0x24): 29 of 35 are the wall combo's own synced reaction class again (React_Combo_Wall_1 / _2 / _3 7 / 8 /
+  7, React_Combo_Railing_1 / _2 / _3 4 / 2 / 1: the node's class is 0, so the move's react class), 6 are React_Knockback_WallHit (3) /
+  _WallHitLight (3) (bots thrown at a wall: not this executor's).
+- After a wall punch (velocity 0 in the params): the wall point is 0.4 .. 2.2 m from the bot on the ground plane and 1.0 .. 1.6 m above its
+  feet. Phase 0 lasts 1 .. 14 frames (13 for 2 m: the bot is carried to the wall, 0.1 .. 1.8 m of ground travel, no change of height); phase 1
+  (on the wall) lasts until the next hit of the combo takes the bot (9 .. 18 frames after hits 1 and 2, the hits come about 30 frames apart) or,
+  after the combo's last hit, 82 .. 139 frames (1.4 .. 2.3 s); then phase 4 for 1 .. 3 frames and the state is left. Phases 2 and 3 are in no
+  Update's record.
+- Thrown at a wall (params velocity 15 .. 22 m/s, gravity -9.8, +0x6c 20 / 30; 3 entries): phase 0 for 1 .. 2 frames, phase 1 for 28 .. 29
+  frames, the bot 0.2 .. 0.6 m lower at the end.
+- The web shooter's wall reaction (port/botstate/, BotStateWebImpact's wall kind 0x13 "WallFlop" 0x4c0860 of the react graph's watch list) is
+  another class: it is the WATCH that sends a webbed bot's reaction on when the bot's trajectory check finds a wall; BotStateWallFlop is the
+  state a wall flop NODE's executor (0x4b9ab0) or a wall hit (0x4aecf0's reaction types) puts the bot in. They meet in the reaction phase 0x13
+  that 0x4b9ab0 sets; whether the watch's own continuation ends in 0x4b9ab0 is not read.
