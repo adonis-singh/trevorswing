@@ -391,3 +391,7 @@ add_test(NAME state_air_combat_motion_oracle COMMAND state_air_combat_motion_ora
 add_executable(state_air_combat_motion_replay air_combat_motion_replay.cpp)
 target_link_libraries(state_air_combat_motion_replay PRIVATE msm2port tsrec)
 add_test(NAME state_air_combat_motion_replay COMMAND state_air_combat_motion_replay ${TS_RECORDINGS_DIR})
+# The hero's air combat helper (port/state/air_combat_helper.cpp) against Spider-Man2.exe.
+add_executable(state_air_combat_helper_oracle air_combat_helper_oracle.cpp)
+target_link_libraries(state_air_combat_helper_oracle PRIVATE msm2port swingoracle)
+add_test(NAME state_air_combat_helper_oracle COMMAND state_air_combat_helper_oracle 1000000)
