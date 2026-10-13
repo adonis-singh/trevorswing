@@ -395,3 +395,33 @@ fights with the CombatCameraMover (ccm_solve fires from record frame 3410 of dev
 frame, vtable 0x5380020, on the second camera actor), so the host's follow camera in a fight is not MSM2's. Nothing
 of that mover is ported. The worker's context is spent: a fresh worker takes the branch with docs/re/combat-camera.md
 1b, 1c, 2b; the lead records a take in which the fight ends, with cm_select.
+
+## Round eight (2026-10-13): the combat mover's distance step, framing push and solve ported; the takes' ground work
+
+**Asked**: take over the combat camera: ground work from the takes, then port function by function with exe oracles, replay each against the takes,
+host only when the whole per-frame update replays. A new worker (the round seven context was spent).
+
+**Done** (docs/re/combat-camera.md 1d, 1e, 2c, 4b, 5)
+1. **Ground work.** The mover is 0x1130 bytes, so the takes' 0x800 dumps miss everything the solve reads above +0xfb0. Two solves a frame are FrameA's
+   (dt 0.001, returns at once) and FrameB's. The blended context is a row of channels (FOV, distance, pitch limits, ...), not a config-layout context.
+   The blender's update is 0x9d2360 (batch 0x9c4340). The switch at dev/hitfx-3's frame 3410 is no state's.
+2. **0x996a50 + 0x996fc0** (the boom distance): port, oracle 0 mismatches, five mutants caught, **replayed in every solve of five takes** (49035
+   solves, 0 differ; the whole 0x800 dump after each). The install's zoom speeds through LoadCombatCameraConfig, with the class defaults.
+3. **0x993100 + 0x994f50 / 0x9945e0 / 0x9941f0** (the framing push): port, oracle 0 mismatches, eight mutants caught. No replay: the takes have
+   neither its vectors nor the matrix +0x1018.
+4. **0x990870, the solve whole**: port, oracle 0 mismatches (350237 cases, 254053 ran), nine mutants caught. Replayed only through its distance step.
+5. **The takes' ends.** dev/hitfx-4, 5, 7: the combat camera to the last frame, no fight's end (7: Peter on a roof over the yard, the HUD still in
+   combat). **dev/hitfx-6 has it**: the follow camera for good from frame 6023 (reasons 0x81), the tracker out of combat at 6700, the attitude's mode
+   1 -> 0 at 7000: MSM2's 5 s, seen for the first time. attitude_replay runs it: 5887 of 5889 exact, 0 differ, after its search gave phase A a frame
+   time of its own (the frame before's: phase A's countdown reads 0xc10e6e8 before the frame's update). **The port is unchanged**; the host's
+   attitude gives both phases one frame time (a one-frame-time difference in when the 5 s end: not changed, the lead's call).
+
+**Not done, and why**: the enter, the reset, vf13 and its three large callees, vf20, the blender's update, the selection and its predicates, the
+configs beyond the zoom speeds and FrustumSize. The solve is one of several functions of the frame; vf13's callees (the zoom rules, the target and
+pivot tracking, the auto rotation) and the blender are most of the code and were not opened. **Nothing is hosted and nothing in the plugin's
+behaviour changes**: gta/plugin/src/msm2host/combat_camera.h is a config loader only the replay uses.
+
+**Edits outside my own files**: tests/host/attitude_replay.cpp (a third take, phase A's frame time searched), tests/host/CMakeLists.txt and
+tests/camera/CMakeLists.txt (two tests), port/camera/CMakeLists.txt (one source). The oracle includes tests/melee/common.h for the random source.
+
+**Nothing of this round ran in a game.**

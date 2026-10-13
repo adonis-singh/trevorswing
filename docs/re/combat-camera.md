@@ -1,6 +1,7 @@
-# MSM2's combat camera: recon and plan (claude-hitfx round six)
+# MSM2's combat camera: recon, ports and plan (claude-hitfx rounds six to eight)
 
-What frames a fight in MSM2 and what hosting it takes. Nothing here is ported yet. Tags: **[exe]**, **[install]**, **[take]** dev/hitfx-2, **[inferred]**.
+What frames a fight in MSM2 and what hosting it takes. Ported so far (section 5): the mover's distance step, framing push and solve. Not hosted: the follow
+camera still frames the host's fights. Tags: **[exe]**, **[install]**, **[take]**, **[inferred]**. The state and the next steps: section 2c.
 
 ## 1. What the take shows **[take]**
 
@@ -83,6 +84,112 @@ Nothing of the combat camera is ported, nothing has an oracle, nothing is hosted
   0xae73370) before trusting the 0x800 dump; (3) port 0x996a50 (54 lines) first: it is the smallest function with both the enter and the solve as
   callers, a good first oracle; (4) a take in which the fight ends (every enemy down, then 20 s) for the attitude and the last-enemy-kill context, with
   cm_select.
+
+## 2c. Hand-over (the end of round eight)
+
+**Ported, oracle clean** (port/camera/combat_camera.cpp, msm2/combat_camera.h; tests/camera/combat_camera_oracle.cpp, 1,000,000 cases, 0 mismatches):
+
+| function | what | oracle cases | code mutants (mismatches) | replay |
+|---|---|---|---|---|
+| 0x996a50 + 0x996fc0 | the boom distance's step and the fit distance's hysteresis | 250130 | out-strict 4518, nan-band 835, gain-swap 488637, ease-always 117011, no-snap 11153 (run when the oracle had only this function) | **every solve that ran** of dev/hitfx-3 .. 7: 10149, 12057, 21726, 2116, 2987 exact, 0 differ (the mover's whole 0x800 dump after) |
+| 0x993100 + 0x994f50 / 0x9945e0 / 0x9941f0 | the framing push of the solve's pivot: frustum, planes, plane push | 199947 + 99692 + 99994 | plane3-sign 307873, far-plane-used 89625, push-nan 31549, weight-cap 171313, gain-30 188459, tiny-x 17, aspect 183451, sum-order 362 | none: its inputs are not in the takes |
+| 0x990870 (vf23) | the solve whole | 350237 (254053 ran) | flag-bit 408957, pitch-sign 230625, boom-offset 469915, moved-nan 50832, right-sign 188198, past-limit 652, shortened-nan 974, lens-ungated 70452, unscaled-start 117043 | its distance step only (above); the rest reads the mover beyond +0x800 |
+
+What combat_camera_replay reads from a take: the mover's 0x800 bytes before each solve, dt (xmm2), the snap flag (r9b), the blender's blended
+BaseCameraDistance and its second set's BoomMod.IsModified (ccm_ctx), which speed the mover points at. From the install: the ZoomToFitSpeed values
+(gta/plugin/src/msm2host/combat_camera.h, LoadCombatCameraConfig). Searched: which of the three rule speeds a rule pointer is (one pointer per take,
+pinned to one rule), the second set's BaseCameraDistance (+0x590: never needed modified). The game clock: taken from the first change's +0x570, then
+advanced by the recording's frame dt; every later change checks it (233 of 233, 169, 199, 90, 258).
+
+**Read only** (Hex-Rays in data/re/ida/decomp, not ported): the enter vf12 0x990180, the reset vf10 0x9906a0, vf13 0x9907f0, vf20 0x990f30, the zoom entry
+pick 0x996910 (35 lines: the blender's ZoomToFitEnemiesByName name against the config's entries, entry 0 without a name), 0x997470, the selection
+0x1065590, the two requests 0x105eb60 / 0x105f0e0, the blender's batch 0x9c4340 and enter 0x9cac70 (both call the update 0x9d2360).
+
+**Untouched**: vf13's three large callees 0x9975b0 (351 lines), 0x997ea0 (252: the zoom-to-fit, writes the fit distance +0x554 and the speed pointer
++0x548) and 0x996b40 (185); 0x992d10 (from 0x997470); the blender's update 0x9d2360 and everything under it; the components the enter and reset call
+(0x9d7190 / 0x9d7160 on the handle +0xff8, 0x9a7540 on +0xff0 (425 lines), 0x9c2850 / 0x9c2dc0 on +0xff4, 0x9d8e70 on +0x1010); the selection's six
+predicates; the config classes' loaders beyond the zoom speeds and FrustumSize.
+
+**Next steps, in order**
+1. A take with the hooks of section 4b (the mover's whole 0x1130 bytes, the framing push's vectors, the collision's arguments). Then extend
+   combat_camera_replay to run `Solve` whole: the position against the collision's arguments and nav_cam2.
+2. vf20 0x990f30 (67 lines: FollowCameraMover's 0x3343200, then +0xccc eased by ExpDecay and five stick speeds scaled) and 0x996910: small, oracle first.
+3. The blender's update 0x9d2360 (the layout notes of section 1d), then vf13's 0x997ea0 (the zoom rules: conditions on enemies; needs the framing
+   targets), 0x9975b0, 0x996b40.
+4. The enter and the reset (glue over the above), the selection 0x1065590 with its predicates (section 1e has what the takes show of it).
+5. Host only when vf13 + the solve + the blender replay a take whole.
+
+## 1d. The ground work of round eight **[take, exe]**
+
+- **The mover's size is 0x1130** (ClassInfo 0xae73370 +0x78), not 0x800: the dumps of dev/hitfx-3 .. 7 are short by 0x930 bytes. The solve reads
+  +0xfb0 .. +0x107c (the target, the collision source, the wanted position, the boom and side offsets, the collision scale), the framing push the
+  matrix +0x1018, the handles are at +0xff0 .. +0x1014. The blender is 0x8ed8 bytes (ClassInfo 0xae767a0), the hit effects 0x120.
+- **Why two solves a frame**: the mover's FrameA (vf13: FollowCameraMover's 0x9999c0 first) runs the position chain vf23 with dt 0.001, no snap, no
+  collision, and FrameB (vf14 0x999a50) with the frame's dt and collision. The combat solve returns at once unless it snaps or collides: FrameA's
+  call changes nothing (10148 of 10148 in dev/hitfx-3; 0 changed the image in all five takes). The activation adds a snapped call with dt 0.
+- **The blended context** (ccm_ctx, the blender's +0x228 .. +0x548) is not a CombatCameraContext in the config's layout: it is a row of channels,
+  each the reflected struct of one context part plus 8 bytes (value at +0x28, IsModified behind it): FOV at ctx +0x000 (blender +0x228), BaseCameraDistance
+  +0x048 (blender +0x270), PitchLimits +0x090, DynamicPitch +0x0e8, then +0x130, +0x190, +0x1e0, +0x258 and a BoomMod-shaped one at +0x2c0 (blender
+  +0x4e8, the "second set" 0x9c9c40 returns for layer 0; its BaseCameraDistance is at blender +0x590, beyond the dump). Before it, blender +0x1c8, is
+  the blended BoomMod (0x9c9730). Words that move in dev/hitfx-3: the FOV (80 .. 89.9, 1476 changes), the distance (4 .. 8.9, 81 changes: it follows
+  the mover's held distance a frame behind), the five pitch limits (4790 changes from frame 5114), DynamicPitch (0.25 .. 0.5), a few flags.
+- **The blender's update is 0x9d2360**: the component's batch update 0x9c4340 (ClassInfo +0x10) calls it with dt times the component's +0x18, and the
+  mover's enter through 0x9cac70 (dt 0, the blender's +0x7f set for the call).
+- **The frame points** (+0x438, the framing push's): one point of weight 1.0 on every solve of dev/hitfx-3, a second of weight 0.9 on 196; +0x53c
+  (framing on) is 1 on all 20297.
+- **The zoom speeds**: the mover points at the entry's DefaultZoomSpeed (0.2 / 0.2 / -1.6 / -1.6 / 0.5 s) or at a rule's (dev/hitfx-3: 160 solves on
+  "Close Mode - Ground": GainIn -1.3, cooldown 0). ZoomToFitSpeed's class defaults (vf10 0x1ecac70): 1, 1, -3, -3, 0.6; FrustumSize's (0x1ec9790): 0.9
+  each. The game clock 0xc10e6e0 advances by exactly the recording's frame dt.
+
+## 1e. The switch to the combat mover and back **[take]** (cm_select, the camera manager's +0x12c0 .. +0x1440 after 0x1065590)
+
+- cm +0x1b8 is the active camera's handle: the follow camera's (cm +0x1a8) or the combat camera's (cm +0x1ac). cm +0x1310 is the mask of reasons for
+  the follow camera, +0x142c a byte that is 1 while the combat camera is wanted, +0x12c8 (f64) the clock when it last was.
+- dev/hitfx-3: the switch at record frame 3410 is no hero state's (the last state enter is 43 frames before, the first attack 19 frames after).
+- dev/hitfx-6 (fight:40, leave:25, wait:25): reasons 0x81 / 0x80 / 0x90 / 0x08 before the fight; at 3860 the mask is 0, +0x142c 1, the combat camera
+  active. The leave (stick away, RT, jumps) switches back and forth: follow at 5664 (reasons 0x81: bit 0, the hero's macro flags, and bit 7, 0x8b4a90
+  saying no), combat 5694, follow 5729, combat 5845, follow 5906, combat 5977, follow 5978, combat 5983, **follow at 6023 for good**; +0x142c drops
+  at 6024 and the mask is never 0 again. The combat mover's solve goes on for 44 frames after its camera stops being the active one (to 6067: the
+  blend out of it), and its enter fires at each switch to it (five in this take). On the video Peter is swimming in the river with no combat HUD at
+  the end. **The attitude**: the combat tracker leaves combat at frame 6700, Hero::Attitude's +0x70 counts 5 s down and the mode goes 1 -> 0 at frame
+  7000 (300 frames): attitude_replay 5887 of 5889 exact, 0 differ, once phase A's frame time is the frame before's (its countdown reads 0xc10e6e8
+  before the frame's update; phase B reads the frame's).
+- dev/hitfx-7 (fight:40, leave:7, wait:25): combat camera from 4440, follow 5510, combat 5635, follow 5720, combat again from 5796 **to the last
+  frame**: the fight does not end. On the video Peter stands on a roof over the yard, the combat HUD and the minimap's red dots still there.
+- dev/hitfx-4 and dev/hitfx-5: the combat camera to the last frame; no fight's end (the lead's reading of the videos; the solves replay).
+- Not seen in any take: the deactivation by the delay alone (Activation.DeactivationDelaySecs 4 with the enemies gone and the hero on the ground),
+  the LastEnemyKill context.
+
+## 4b. Hooks for the next take (each at most twice a frame)
+
+| hook | address | calls a frame | dumps |
+|---|---|---|---|
+| ccm_solve | 0x990870 | 2 (3 at an enter) | `pre self rcx 0x1130`, `post self @rcx 0x1130`, `pre stk rsp+0x28 8` (the fifth argument), regs |
+| ccm_enter / ccm_reset | 0x990180 / 0x9906a0 | at a camera change | `pre self rcx 0x1130`, `post self @rcx 0x1130` |
+| ccm_vf13 | 0x9907f0 | 1 | `pre self rcx 0x1130`, `post self @rcx 0x1130` |
+| ccm_frame | 0x993100 | 1 | `pre in r8 12`, `post out rax 12`, regs |
+| ccm_planes | 0x9945e0 | 1 | regs (near, far, left in xmm1 .. 3), `pre m rcx 0x40`, `pre stk rsp+0x28 0x20`, `post planes [@rsp+0x40] 0x60` |
+| ccm_collide | 0x334ae60 | 1 or 2 (the follow mover's place calls it too) | regs, `pre off r9 12`, `pre from [rsp+0x40] 12`, `pre stk rsp+0x28 0x28`, `post out [@rsp+0x28] 12`, `post scale [@rsp+0x30] 4` |
+| ccm_dir | 0x3128ae0, callers 990870-990ee3 | 2 | regs (yaw, the pitch less the +0xff0 component's offset, in xmm1 / xmm2) |
+| ccm_blend | 0x9d2360 | 1 | regs, `pre self rcx 0x8ed8`, `post self @rcx 0x8ed8`: 73 KB a frame, so a short take (60 s) or its own take |
+| ccm_ctx, cm_select, cam_cm, cam_lens, nav_cam2, att_phase_b | as now | | |
+
+A plan that ends a fight on the ground would show the deactivation delay: fight until the yard is empty is not reachable (it keeps sending
+enemies), so `leave` on foot (no jumps, no RT) to beyond Activation's distances (30 / 50 m), then wait.
+
+## 5. What the ported functions are **[exe]**
+
+- **The distance** (0x996fc0, 0x996a50): the zoom-to-fit rules write a fit distance (+0x554); a difference of HysteresisOut (or -HysteresisIn) to the
+  held distance (+0x558), after the cooldown since the last change, starts a change that takes the fit distance with the direction's gain; the boom's
+  base distance (+0x564) eases to the goal (+0x568: the held distance, or the blender's second-set distance when modified) by ExpDecay, or takes the
+  blended distance when that one is modified. The enter's snap byte (+0x57c) removes the bands for one step.
+- **The framing push** (0x993100): a frustum of the camera's lens narrowed by the config's FrustumSize, in the frame +0x1018; each frame point outside
+  it pushes the pivot by ExpDecay(0, length, -10 - 30 Sat(length 4/3), dt) of twice its weight (capped at 0.5) times its plane distances.
+- **The solve** (0x990870): the lens = the blended FOV in radians plus the hit effects' offset (0x9d3df0), through the camera's setter; the distance
+  step; the place = target (+0xfb0) - view(yaw, pitch - the +0xff0 component's +0x360) in the mover's basis x (distance + the BoomMod offset +0x1058),
+  relative to the camera actor; the framing push (its change goes into the camera actor's component 0xc1fe940 +0x48); a shift along the level view's
+  right by +0x105c; the wanted position (+0xfe0); the camera collision from the source +0xfd4 (0x334ae60, scale kept at +0x107c, the two bytes +0x1078
+  / +0x1079); the camera actor's node takes source + collided offset.
 
 ## 3. The plan (more than one round)
 
