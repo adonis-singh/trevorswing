@@ -890,7 +890,7 @@ Cherry-picked on main 0124c5bce in data/worktrees/claude-phase1; whole tree buil
 - Next: the communicator on both sides (with yankport), the air melee's function replay on the ma_* dumps, HeroStateJumpOffTarget,
   BotStateWallFlop.
 
-## Round six (2026-10-13): the knock up's communicator on the host, both ends (item 1); the air combo's shape read in the take, its replay and AirCombatMotion NOT done (item 2); HeroStateJumpOffTarget and BotStateWallFlop NOT started
+## Round six (2026-10-13): the knock up's communicator on the host, both ends (item 1); the air combo's shape read in the take, vf56's synced branch replayed, AirCombatMotion NOT ported (item 2); HeroStateJumpOffTarget and BotStateWallFlop NOT started
 
 No game was started. Marks: [exe] read in the disassembly, [run] run here, [take] read in a take, [inferred]. Rebased on main 28dec00af (BotStateKnockUp's host).
 Wall-clock: reading the two logs and the code 25 min, the setters' port and oracle 10 min, the host wiring 20 min, the take's rows and the test 35 min, the
@@ -1006,12 +1006,19 @@ has 0xe4.
 the millimetre, in its knock up (+0x10c 8 throughout); from 5939 he closes in to 0.45 m. The knock up's own travel is 0.025 m a frame. What moves the bot
 there is not found ([inferred]: the two character controllers pushing apart; the move's processor ignores its targets only with +0x4e4 bit 0). On the host
 nothing carries the ped: the hero flies in to it (0.47 m at the hit).
-**NOT done: the function replay** of vf56 / 0x1246ca0 / 0x1246980 on the ma_* dumps. What it has to read, found this round: vf56: the driver before
-(0x488: the records at +0x410 / +0x434, +0x480), dt and the magnitude (regs, the stack dump), the manager's motion (ma_motion's post, the first of the
-two calls in the frame is vf56's, the second vf57's), 0x36a1040's answer (ma_aligned, three calls a frame: which is vf56's is to be read off the callers),
-0x12462d0's input and answer (ma_space: a check of the port's own input), the hit pause (a frame without ma_motion); **not in the take**: the manager's
-rate 0x36a0970 and the hero participant's +0x4c (ma_motion's pre dump has the manager's 0xcb0 bytes: the participant's time may be read there), the
-clip's time, the target's place (wt_upd of the frame; only without bit 2). Compared: the answer (ma_vf56's post out) and the driver after.
+**The function replay, vf56's synced branch only** [run] tests/state/melee_air_replay.cpp, ctest `state_melee_air_replay`, on dev/jumptoair-1: **162
+frames of vf56 with +0x480 bit 2 and a manager, 488 checks, 0 mismatches**: 154 frames give the take's answer bit for bit with the manager's motion
+unscaled (the frames before the hits too: no frame of the take needs the manager's rate), 8 are the hit pause (zero). READ per frame: the driver's
+0x488 bytes before, dt (the stack dump's +0x18), the magnitude (xmm3), the manager's motion (ma_motion's post of that frame; a hook's calls are
+numbered by themselves, so the pairing is by the frame). Compared: the answer, the driver's tail after (+0x3a0 .. +0x488) and the vertical velocity
++0x25c. Also checked: 0x12462d0 returns its input in every call of the take (308). **Not replayed**: 153 vf56 frames of moves without a manager (the
+last branch: the base displacement 0x12ed990 is not hooked), the snapping branch (no frame has bits 0, 2 and 3 clear with a manager), the scale by the
+manager's rate (0x36a0970, the participant's time and the clip's time are not in the take: a frame that needed it would be counted "scaled" when one
+scale explains its three components; none does), 0x1246ca0 and 0x1246980 (their dumps are in the take: not written). Replay mutants (in the port,
+each alone): 6 made, **3 caught** (the horizontal record's travel not added: 25 mismatches, after the test's "scaled" path stopped accepting a scale of
+1: it passed before; the vertical velocity not taken from the answer: 149; the vertical record's speed not kept: 11), **3 survive on this data** (the
+rate's ramp from 0 s: no frame is scaled; the synced branch only without bit 0: the third branch gives the same without a push; a hit-paused frame
+moving by the records: they are zero in the pauses, which follow a hit); round two's oracle catches the first, the other two were not run on it.
 **NOT done: the bot between two air hits.** After the first air hit the host's ped hangs level (2.579 m for 26 frames: a knock up of PeakHeight 0 with
 no AirCombatMotion) where the take's bot sinks 0.35 m with the hero, and the second hit's reaction lifts it 0.99 m (the take: 0.78 m).
 **AirCombatMotion, what it would take** [exe]: 0xfaa950 is a getter (`*out = component +0xd8; return 1`). The component's own code (0xfaa180 ..
@@ -1054,6 +1061,6 @@ presses become a swing kick onto the ped on the ground; `swing_kick` may no long
 instead of sinking with him, and Trevor ends about 0.1 m below the ped's feet at his arrival (MSM2: 0.13 m above).
 
 ### Hand-over
-Branch claude-combatfix on main 28dec00af, worktree clean, scratch cleared, nothing running. Next, in this order: (1) the live check; (2) the function
-replay of section 4 (the plan is there; a first version needs no new take: the frames after a hit are the manager's motion alone); (3) the hero's
+Branch claude-combatfix on main 28dec00af, worktree clean, scratch cleared, nothing running. Next, in this order: (1) the live check; (2) the rest of the
+function replay of section 4 (0x1246ca0, 0x1246980, the moves without a manager); (3) the hero's
 [cache+0x228] component with the AirCombatMotion (the take above first); (4) HeroStateJumpOffTarget: spec and plan; (5) BotStateWallFlop.
