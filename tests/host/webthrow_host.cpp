@@ -632,6 +632,13 @@ int main(int argc, char** argv) {
             std::printf("        the guest's clip %s (%.3f s, its impact at %.6f s): shown from frame %d (the hit in %d) at %.6f s, first step in frame %d; %d advances from the impact to "
                         "its end; the hero's clip at the fire %.6f s (his impact %.6f s)\n",
                         clip.c_str(), duration, impact, alive.clipFrames.empty() ? -1 : alive.clipFrames[0], hit, phase(hit) * duration, stepped, toEnd, a.fireTime, a.fireImpact);
+            // The ped's travel along the hit (z, away from the hero) a frame, from the hit pause's end. MSM2's surviving guest (dev/hitaudio-1 4158 ..):
+            // 15.70, 7.55, 2.62, 1.14, 0.90 cm. Printed, not checked: the host's guest plays another clip of the class than the take's (its impact at 0.3333 s,
+            // the take's guest stands at 0.299986 s), docs/log/claude-audio-combat.md round five.
+            std::printf("        the ped's travel a frame from the pause's end (cm):");
+            for (int f = hit + 3; f < hit + 13 && size_t(f + 1) < a.pedPath.size(); ++f) std::printf(" %.2f", (a.pedPath[size_t(f + 1)].z - a.pedPath[size_t(f)].z) * 100.0f);
+            std::printf("; %.2f m in all, the hero %.2f m behind it at the hit and %.2f m at its end\n", a.pedPath[size_t(alive.releasedFrame - 1)].z - a.pedPath[size_t(hit)].z,
+                        a.pedPath[size_t(hit)].z - a.heroPath[size_t(hit)].z, a.pedPath[size_t(alive.releasedFrame - 1)].z - a.heroPath[size_t(alive.releasedFrame - 1)].z);
             Check(!alive.clips.empty() && alive.clips[0] == clip && alive.clipFrames[0] == hit && a.fireTime == a.fireImpact && std::fabs(phase(hit) * duration - impact) < 1e-5f,
                   "X, the ped survives: its reaction's clip shows on the hit's frame, standing at its own impact time");
             // OURS: the host's guest clip steps a frame before the hero's (hit + 3; MSM2's steps with it, hit + 4): the manager reads a guest's clip one advance

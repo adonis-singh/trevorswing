@@ -279,10 +279,7 @@ void HostSyncedAnim::join(size_t index, const std::function<void()>& request) {
     if (index == 0 || index >= parts_.size()) NotHosted("a join of participant " + std::to_string(index));
     refresh();
     sa::Join(*m_, parts_[index]->ent, nullptr, *this);
-    if (request) {
-        request();
-        refresh();
-    }
+    if (request) request();  // the instance records are looked up lazily (image()): the new instance needs no refresh
     sa::Start(*m_, m_->part[index].id, *this);
 }
 
