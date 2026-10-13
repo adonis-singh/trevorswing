@@ -111,7 +111,21 @@ int main(int argc, char** argv) {
     for (int i = 3; i < argc; i++) sessions.push_back(argv[i]);
     if (sessions.empty()) sessions = {"dev/hitfx-3", "dev/hitfx-4", "dev/hitfx-5", "dev/hitfx-6", "dev/hitfx-7", "dev/camera-1", "dev/camera-2", "dev/camera-3", "dev/camera-4", "dev/camera-5", "dev/camera-6"};
     for (const std::string& session : sessions) {
-        const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"ccm_solve", "ccm_ctx", "ccm_frame", "ccm_planes", "ccm_collide", "ccm_dir", "nav_cam2", "hfx_turn"});
+        const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"ccm_solve", "ccm_ctx", "ccm_frame", "ccm_planes", "ccm_collide", "ccm_dir", "nav_cam2", "hfx_turn", "ccm_pitch"});
+        // vf13's last step 0x996b40 (CollisionSourceStep): what it reads of the hero (matrix, components, position) is in no dump, so only its write
+        // set is checked: the mover after the call is the mover before but for the collision source +0xfd4 .. +0xfdf.
+        if (rec.hook_by_name("ccm_pitch")) {
+            int calls = 0, onlySource = 0, moved = 0;
+            for (const auto& c : rec.calls("ccm_pitch")) {
+                const auto pre = c.pre_dump("self"), post = c.post_dump("self");
+                ++calls;
+                onlySource += std::memcmp(pre.data(), post.data(), cc::kCollisionSource) == 0 &&
+                              std::memcmp(pre.data() + cc::kCollisionSource + 12, post.data() + cc::kCollisionSource + 12, cc::kMoverSize - cc::kCollisionSource - 12) == 0;
+                moved += std::memcmp(pre.data() + cc::kCollisionSource, post.data() + cc::kCollisionSource, 12) != 0;
+            }
+            Check(calls > 0 && onlySource == calls, session + " 0x996b40 writes the collision source +0xfd4 alone (" + std::to_string(onlySource) + " of " + std::to_string(calls) + " calls; it moved on " + std::to_string(moved) +
+                                                        "; the values are not replayed: the hero's matrix, components and position are in no dump)");
+        }
         const Timeline ctxs(rec, "ccm_ctx"), frames(rec, "ccm_frame"), planes(rec, "ccm_planes"), collides(rec, "ccm_collide"), dirs(rec, "ccm_dir"), nodes(rec, "nav_cam2"), turns(rec, "hfx_turn");
         std::map<uint64_t, std::span<const uint8_t>> ctxOf;
         for (const auto& c : ctxs.calls) ctxOf[c.frame] = c.post_dump("ctx");

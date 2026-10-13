@@ -200,4 +200,42 @@ SolveOut Solve(uint8_t* m, float dt, const SolveIn& in, SolveWorld& world) {
   return out;
 }
 
+float LimitHeight(float y, const SourceIn& in) {
+  if (!in.ceiling) return y;
+  const sf low = sf(in.floor ? in.floorY : -1000.0f) + in.groundLimit;  // .rdata 0x5380364
+  const sf high = sf(in.ceilingY) - in.ceilingLimit;
+  return float(fmin_sse(fmax_sse(high, low), sf(y)));
+}
+
+void CollisionSourceStep(uint8_t* m, const SourceIn& in) {
+  const Vec4& right = in.hero.r[0];
+  const Vec4& up = in.hero.r[1];
+  const Vec4& forward = in.hero.r[2];
+  const Vec4& position = in.hero.r[3];
+  sf x = position.x, z = position.z;
+  if (in.offsetComponent) {
+    Vec3 v = in.offset;
+    if (!in.offsetInWorld) {
+      const sf lx = in.offset.x, ly = in.offset.y, lz = in.offset.z;
+      v.x = float((lx * right.x + ly * up.x) + lz * forward.x);
+      v.y = float((lx * right.y + ly * up.y) + lz * forward.y);
+      v.z = float((lx * right.z + ly * up.z) + lz * forward.z);
+    }
+    const auto zero = [](float f) { return !(f < 0.0f || f > 0.0f); };  // vucomiss / jne
+    if (!(zero(v.x) && zero(v.y) && zero(v.z))) x = sf(v.x) + position.x, z = sf(v.z) + position.z;
+  }
+  sf height = in.height, along = 0.0f;
+  if (!in.held) {
+    if (in.heightOfJoint > 0.0f) {
+      const sf near = Sat((sf(rd<float>(m, kCollisionScale)) * rd<float>(m, kDistance) - 2.5f) * FloatFromBits(0xbf2aaaabu));  // .rdata 0x530c298, 0x532ce9c -2/3
+      height = height + (sf(in.heightOfJoint) - height) * near;
+    }
+    along = ((sf(in.actorPosition.y) - position.y) * up.y + (sf(in.actorPosition.x) - position.x) * up.x) + (sf(in.actorPosition.z) - position.z) * up.z;
+  }
+  const sf h = along + height;
+  wr<float>(m, kCollisionSource, float(sf(up.x) * h + x));
+  wr<float>(m, kCollisionSource + 4, LimitHeight(float(sf(up.y) * h + position.y), in));
+  wr<float>(m, kCollisionSource + 8, float(sf(up.z) * h + z));
+}
+
 }  // namespace msm2::combatcam

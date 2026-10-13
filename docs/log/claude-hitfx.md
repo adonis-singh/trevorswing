@@ -583,10 +583,22 @@ install; vf13's callees, the enter, the reset, the selection; host only when the
    7), CeilingContextBlending, the count; the 17 / 19 config contexts the takes' puts carry and the 4 / 2 named contexts their lookups return, by field. The
    replay uses the install's config alone. Wall-clock: the config loads with the test in under a second.
 
+5. **vf13's last step 0x996b40 with the height limit 0x993460** [run]: CollisionSourceStep / LimitHeight (the collision source from the hero's matrix, the
+   offset component, the blended CollisionSource with its way to HeightOfJoint as the boom comes within 2.5 m, the ceiling's limit from the config's
+   PivotHeightLimiting). Oracle: 200,000 cases after the mover's 1,000,000, 3,911,473 checks, 0 mismatches; ten mutants, all caught. Replay: only that the call
+   writes +0xfd4 .. +0xfdf alone (4627 / 1062 / 2142 calls of dev/camera-4 / 5 / 6); **its values are not replayed** (the hero's matrix, components and
+   position are in no dump). combat_camera.spec has a hook and two dumps more for that (not loaded in a game; the files merge).
+
+**Not done, and why**: vf13's 0x9975b0 (388 instructions, fourteen calls out) and 0x997ea0 (the zoom rules), 0x992d10, the enter, the reset, the selection
+0x1065590 with its predicates, the blender's requests from outside (the put's nine other callers), the host. The worker's context is spent at this point; every
+function above is committed with its oracle. **The combat camera is still not hosted**: the mover's update does not replay whole (vf13's two large callees are
+unported), so by the lead's rule nothing went into gta/plugin/src/msm2host's frame.
+
 **What the takes do not show** (the oracle's alone): the external state (no take uses it), a context of BlendType kTime or with a Duration put on by the update, a
 priority contest, the hero's handle, layers 1 .. 3. dev/camera-2 has neither the clocks nor the hero's flags: its hero state is searched among four, its game
 clock rebuilt from the base context's stamps and the frames' dt (on the takes that have the clock the rebuilt one equals it on 5395 of 6194 and 4370 of 6008
 updates: not exact, used only where no dump exists).
 
 **Edits outside my own files**: none (the loader's header gta/plugin/src/msm2host/combat_camera.h is this branch's; no plugin code calls the blender).
+Scratch (data/scratch/claude-hitfx: disassembly listings, the mutant runner and its outputs, a config tree printer, three dumps of dev/camera-6) is deleted.
 **Nothing is hosted and nothing in the plugin's behaviour changes. Nothing of this round ran in a game.**

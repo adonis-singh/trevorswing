@@ -156,4 +156,30 @@ struct SolveOut {
 };
 SolveOut Solve(uint8_t* mover, float dt, const SolveIn& in, SolveWorld& world);
 
+// ---- the collision source --------------------------------------------------------------------------------------------------------------------
+// What vf13's last step reads outside the mover (and its config's PivotHeightLimiting).
+struct SourceIn {
+  Mat4 hero{};                   // the matrix the target's vf11 fills: rows right, up, forward, position
+  bool offsetComponent = false;  // the target's actor has the component 0xc22b320
+  bool offsetInWorld = false;    // its +0x89: the offset is in the world's axes, else in the hero's
+  Vec3 offset{};                 // its +0x4c
+  bool held = false;             // the actor's component 0xb1f1e20 answers its vf12(0x180800): the source is the hero's position plus the height, no more
+  float height = 0;              // the blended CollisionSource (0x9c9740: blender +0x160): CollisionSourceHeight +0x28
+  float heightOfJoint = 0;       // and CollisionSourceHeightOfJoint +0x48
+  Vec3 actorPosition{};          // 0x378800(the target's actor)
+  bool ceiling = false;          // the component at the mover's handle +0xfec exists and its +0x2bc +0x1a5 is set (a ceiling was found)
+  float ceilingY = 0;            // its +0x2bc +0xf4
+  bool floor = false;            // its +0x2bc +0x1a3
+  float floorY = 0;              // its +0x2bc +0xc4
+  float groundLimit = 0, ceilingLimit = 0;  // CombatCameraConfig +0x1b0 / +0x1b4 (PivotHeightLimiting.GroundLimit / CeilingLimit)
+};
+// 0x993460(mover, y): under a ceiling the height is at most the ceiling's less CeilingLimit, that bound itself not below the floor's (-1000
+// without one) plus GroundLimit.
+float LimitHeight(float y, const SourceIn& in);
+// 0x996b40(mover, target, 0), vf13's last step: the collision source (mover +0xfd4) = the hero's position, moved by the offset component's offset
+// in x and z when that is not zero, plus the hero's up times (the blended height + the actor's position along the up, measured from the hero's
+// position); the height goes to HeightOfJoint (when above 0) as the boom's scaled distance (+0x107c x +0x564) falls from 2.5 to 1 m; y through
+// LimitHeight.
+void CollisionSourceStep(uint8_t* mover, const SourceIn& in);
+
 }  // namespace msm2::combatcam

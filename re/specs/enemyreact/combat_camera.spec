@@ -50,7 +50,15 @@ hook ccm_zoom 997ea0
 hook ccm_pitch 996b40
   pre  regs
   pre  self   rcx 0x1130
+  pre  target rdx 0x80
+  pre  actor  [rdx+0x10] 0x100
   post self   @rcx 0x1130
+# 0x993460(mover, y xmm1) from 0x996b40, once a frame: the collision source's height before the ceiling's limit, and the answer (xmm0). Added in round
+# twelve with ccm_pitch's target and actor dumps (the object 0x3346a20 returns and its actor: where the hero's matrix and position may lie): NOT yet
+# loaded in a game. 0x993460 begins push rbx / sub rsp, 0x30 / mov rbx, rcx.
+hook ccm_limit 993460
+  pre  regs
+  post regs
 # 0x993100(mover, out rdx, pivot r8, dt xmm3): the framing push; its only caller is the solve. Returns out in rax.
 hook ccm_frame 993100
   pre  regs
