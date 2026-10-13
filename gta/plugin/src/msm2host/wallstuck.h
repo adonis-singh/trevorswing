@@ -30,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "actor_events.h"
 #include "enemy.h"
 #include "msm2/hit_react_tags.h"
 #include "msm2/wall_stuck.h"
@@ -184,7 +185,13 @@ private:
         return reinterpret_cast<const msm2::Mat4*>(buffer);
     }
     // ---- events: no listener on the host; the kill is the bot host's
-    uint8_t* PostBus(const msm2::botstate::BusPost&) override { return std::memset(event_, 0, sizeof event_), event_; }
+    // BotWallStuckEvent (OnEnter's post) goes to the ped's Conduits (actor_events.h: enm_aud_shared answers it with Stop_OBJ_Yanked_Flewby); the other posts (the partial,
+    // contact and push-off events) have no listener on the host.
+    uint8_t* PostBus(const msm2::botstate::BusPost& post) override {
+        constexpr uint32_t kBotWallStuckEvent = 0x05534a09;
+        if (post.hash == kBotWallStuckEvent) return sendEnemyActorEvent(ped_, body_.r[3].x, body_.r[3].y, body_.r[3].z, post.hash);
+        return std::memset(event_, 0, sizeof event_), event_;
+    }
     void* EventBuilder() override { return nullptr; }
     void FillContactEvent(void*, uint8_t*, const Vec3m*, const Vec3m*, const Vec3m*, uint32_t) override {}
     uint8_t* AllocEvent(uint64_t, const uint32_t*) override {

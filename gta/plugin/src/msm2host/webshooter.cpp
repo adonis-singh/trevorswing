@@ -13,6 +13,7 @@
 #include <string>
 #include <unordered_map>
 
+#include "actor_events.h"
 #include "air.h"
 #include "coords.h"
 #include "finisher_feel.h"
@@ -52,6 +53,7 @@ namespace ws = msm2::status;
 namespace {
 // The stand-in's range (the WAM's ped radius, Ported kWamPedRadius) and the cosine of its half angle around the camera's forward.
 
+constexpr uint32_t kTargetWebbedEvent = 0x83b14904;  // TargetWebbedEvent (enm_aud_shared: WPN_Web_FullyWebbed)
 constexpr uint32_t kStationaryTypeId = 0x9e52a28e;  // u32 global 0xb25242c, as dev/webshot-3's requests have it
 constexpr uint32_t kCombatLocation = 0x3b8958d4;    // the graph tag 0xfbb0a0 sets
 constexpr uint32_t kWeaponHandle = 1;               // the host's one weapon (the web shooter) and its object
@@ -1194,6 +1196,8 @@ struct HostWebShooter::Impl {
             std::memcpy(w.effect + 0x50, &seconds, 4);
             std::memcpy(w.effect + 0x54, &seconds, 4);
             w.effectEnd = o.f->now + seconds;
+            // The effect's start (StatusEffectWebbed vf0 0x16c62c0) sends the ped TargetWebbedEvent: the enemy's Conduits answer it with WPN_Web_FullyWebbed (actor_events.h).
+            sendEnemyActorEvent(w.ped, w.object.r[3].x, w.object.r[3].y, w.object.r[3].z, kTargetWebbedEvent);
             // MSM2's order: the effect's start sends the bot the StatusWebbedImpact event, the react graph answers with the knock-back (MeleeGuests::webImpact:
             // React_ImpactWeb), and that reaction's wall window decides the stick (Impl::wallWindow, each frame). A ped the bot host cannot give the reaction (it
             // is in a reaction of the hero's, or no bot host) is decided here at once: the wall, else the World's stand-in.
