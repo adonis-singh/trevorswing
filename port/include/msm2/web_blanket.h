@@ -89,6 +89,7 @@ static_assert(sizeof(Hint) == 0x20);
 struct Blanket {
   uint32_t attacker;    // +0x54
   uint32_t victim;      // +0x58
+  uint32_t centreEntity;  // +0x60 what the centre's sweep met first (0: the world)
   Mat4 surfaceFrame;    // +0x64 the sheet's frame in the surface entity's space (0x16cda80)
   Mat4 frame;           // +0xa4 the sheet's frame at the centre: rows side, direction, across
   Mat4 actor;           // +0xe4 the blanket actor's matrix as 0x16cbd70 last saw it
@@ -97,7 +98,9 @@ struct Blanket {
   Vec3 shot;            // +0x158 from the spawn point to the centre
   Vec3 direction;       // +0x164 the blanket's normal, towards the eye
   Vec3 localDirection;  // +0x170 the direction in the frame's space
+  Vec3 surfacePoint;    // +0x17c where the centre's sweep met it: in its joint's space, through its object's inverse rotation, or the world's point
   Vec3 centre;          // +0x188 at the setup the victim's centre; then the mean of the placed joints' targets
+  int32_t surfaceJoint; // +0x19c the joint of it the centre's sweep met, negative without one
   float idealLength;    // +0x1a4 Prius +0xc
   float jointSkew;      // +0x1a8 Prius +0x10
   float centerNudge;    // +0x1ac Prius +0x18 CenterJointNudge
@@ -116,7 +119,7 @@ struct Blanket {
   Joint joints[kJoints];   // +0xe48
   uint32_t centreQuery; // +0x2ca8 the centre's sweep, from 0.2 over the frame's place along the direction to MaxLineCheckLength under it
   uint8_t flags;        // +0x2cc4
-  uint8_t flags2;       // +0x2cc5 bit 0: the surface moved this update (0x16cbd70)
+  uint8_t flags2;       // +0x2cc5 bit 0: the surface moved this update (0x16cbd70); bit 1: the centre's sweep is answered (0x16ce770)
   Hint hints[kMaxHints];   // +0x2f00
   int32_t hintCount;    // +0x3100
 };
@@ -166,6 +169,8 @@ struct Env {
   virtual uint32_t sweep(int index, const Vec3& from, const Vec3& to, float radius) = 0;
   // 0x2beea10: the results of query `index`.
   virtual std::span<const Hit> hits(int index) = 0;
+  // 0x2beea10 of the centre's query and its first hit (0x2bf1720, 0x2bf18c0, 0x2bf1a40, 0x2bf1ac0); false without a result.
+  virtual bool centre(Hit* /*first*/) { return false; }
   // 0x3093b20 / 0x3093350: an entity the blanket lies on (0x16d1380 listens to it).
   virtual void touched(uint32_t /*id*/) {}
 };
@@ -178,8 +183,8 @@ void Follow(Blanket& b, float dt, const Vec3* victim);
 // 0x16cb860 (WebBlanket::AsyncIssueCollision): `reissue` runs down; every joint's sweep and the centre's while it runs or the setup is new, afterwards
 // the joints' asked for. The filter's set-up (the attacker and the victim, 0x2bd6cd0 .. 0x2bd7490) is the Env's.
 void IssueCollision(Blanket& b, float dt, Env& env);
-// 0x16ce770's joints: each issued query's first hit that counts (the world, the victim, an entity that is no character and no weapon), its normal
-// turned against the joint's ray. Not ported: the centre query's result (the surface entity and joint).
+// 0x16ce770: each issued query's first hit that counts (the world, the victim, an entity that is no character and no weapon), its normal turned
+// against the joint's ray; then the centre's sweep: what it met, that thing's joint and the point in its space.
 void CollectResults(Blanket& b, Env& env);
 // 0x16ced50 past its calls of 0x16cbd70 and 0x16cb860: hits within MaxDistFromIdealInitial are taken; a joint without one gets a second ray along the
 // sheet towards the middle and a third straight to the centre, or lies where a placed neighbour does; targets, MaxDistFromIdealStretch, the centre; the

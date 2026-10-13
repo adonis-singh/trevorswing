@@ -371,7 +371,7 @@ spokes), unlit white. An offline picture of the pieces from a camera like the ta
 | 0x16cdc90 the setup | `Setup` | exe oracle, 1,000,000 setups, 0 mismatches |
 | 0x16cb860 AsyncIssueCollision | `IssueCollision` | exe oracle, 1,000,000 issues (25,283,338 sweeps), 0 mismatches |
 | 0x16ced50 the update past its two calls | `Update` | exe oracle, 1,000,000 updates, 0 mismatches |
-| 0x16ce770 the collection, the joints' part | `CollectResults` | exe oracle, 1,000,000 collections, 0 mismatches |
+| 0x16ce770 the collection, with the centre's result (round eight) | `CollectResults` | exe oracle, 1,000,000 collections, 0 mismatches |
 | 0x16cbd70 without a surface entity | `Follow` | read from the disassembly, no oracle |
 
 Not ported: the centre query's result and the surface entity (0x16ce770's tail, 0x16cbd70's surface path, 0x16cda80 is), the hints' assignment to joints

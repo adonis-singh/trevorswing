@@ -400,3 +400,27 @@ ped 6 m ahead): from the first hit a web wrap lies over the ped's torso and both
 knock-back; a net over him once he is down; dead at 3.10 s. s6-wall: the wrap and the net on the pinned ped.
 Not done by the round and still open: the blanket's JointHints, pose write and surface entity (a net on a moving
 car does not follow it), the shot's splat, Kill_v6's prop webs, what ends a shell.
+
+## Round eight (2026-10-13): the centre query's result ported; the worker's context ends here
+
+Rebased on main 4e7c0b65b. One piece of item 1 only, as the lead allowed for a worker near the end of its context.
+
+0x16ce770's tail, the centre's sweep (msm2::blanket::CollectResults; Env::centre; tests/webline/blanket_collect_oracle.cpp): it runs whenever the
+setup is done, with or without pending joint queries; with a result, flags +0x2cc5 |= 2, +0x19c = the first hit's joint, +0x60 = its entity (0 for
+the world) and +0x17c = the point: the world's for the world, the hit's local point for an entity's joint, and for an entity without a joint the
+world point through the inverse of its object matrix's ROTATION only (no translation; the identity without an object). Oracle: 1,000,000
+collections, 7,000,000 checks, 0 mismatches at the first run. Mutants in the port's code at 300,000: the point moved as well as turned 52,731, the
+centre only with pending queries 123,684, joint 0 taken as none 20,650.
+The host's Env answers no centre result, so nothing changes on screen yet.
+
+NOT done, for whoever takes this on (the blanket's fields are named in port/include/msm2/web_blanket.h):
+- 0x16cbd70's surface path (cbf6a..cc095: the entity +0x5c, its joint +0x198 / +0x19c, the frame through 0x16cda80's surfaceFrame, flags2 bit 0)
+  and who copies the centre's entity +0x60 to the surface entity +0x5c (not found in the five functions read); msm2::blanket::Follow has no oracle
+  at all. The setup oracle's stubs (0x39c130, 0x2b16f20, 0x2b16f60, 0x2b15dc0, 0x2b15fe0) are what an oracle of 0x16cbd70 needs.
+- the hints' assignment (0x16cbd70 cc571..cc942: per hint the nearest joint within 1e30, joint +0x38), the pose write (0x16ced50 d0fb0..d1312),
+  the moving-surface scene in melee_weblines_host.
+- item 2 (what ends a shell: 0x16e7660 / 0x16e7740 registered by 0x16e5890, 0x16e7c60 from 0x7d9250 and 0x16dc270; the drawer's choice over
+  its 40,000 triangles) and item 3 (Kill_v6) are untouched.
+
+Tests: webline_blanket_collect_oracle 7,000,000 / 0; webline_blanket_update_oracle and webline_blanket_issue_oracle pass at 200,000;
+melee_weblines_host all ok; TrevorSwingCore.dll links in build-mingw. Nothing ran in a game.

@@ -237,9 +237,10 @@ void IssueCollision(Blanket& b, float dt, Env& env) {
 
 // 0x16ce770
 void CollectResults(Blanket& b, Env& env) {
-  if ((b.flags & kNeedsSetup) || !(b.flags & kPending)) return;
+  if (b.flags & kNeedsSetup) return;
+  const bool pending = b.flags & kPending;
   b.flags &= uint8_t(~kPending);
-  for (int k = 0; k < kJoints; ++k) {
+  for (int k = 0; pending && k < kJoints; ++k) {
     Query& q = b.queries[k];
     Joint& j = b.joints[k];
     if (!(q.flags & kIssued)) continue;
@@ -260,6 +261,21 @@ void CollectResults(Blanket& b, Env& env) {
         break;
       }
     }
+  }
+  // ce9f0..cebb0: the centre's sweep.
+  Hit first;
+  if (!env.centre(&first)) return;
+  b.flags2 |= 2;
+  b.surfaceJoint = first.joint;
+  b.centreEntity = first.entity;
+  if (!first.entity) {
+    b.surfacePoint = first.point;
+  } else if (first.joint < 0) {
+    Mat4 object;
+    if (!env.entity(first.entity, &object)) object = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+    b.surfacePoint = Rotated(first.point, Inverse(object));
+  } else {
+    b.surfacePoint = first.local;
   }
 }
 
