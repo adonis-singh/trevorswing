@@ -2309,3 +2309,22 @@ SyncedAnimImpactEvent, then GTA's AI); the plan belongs to the worker who reads 
 5. bot_react_replay's one mismatch on main (above).
 6. Why the round stops here: the state (seven functions), its executor, two oracles, 103 mutants and the replay took the worker's context; item 2
    would have been a half port without an oracle.
+
+## Lead review of round twenty-four (claude, 2026-10-13)
+
+Cherry-picked on main afe4471f6 in data/worktrees/claude-phase1; whole tree built. Ports, oracles and replays only; nothing under
+gta/plugin or tests/host changed.
+- [run] bot_knockup_oracle, bot_knockupnode_oracle, bot_knockup_replay_enemyreact-2 / -5 / -7, the other bot oracles and replays,
+  enemy_host, webthrow_host, hit_audio_host, into_collision_host: 18 of 18 exact names pass. bot_react_replay's one mismatch of 9,086
+  is the old known one on main; not this round's.
+- Lead mutants in port/bot/knock_up.cpp: the WAMTarget bit written as 4 for 8 (alone): bot_knockup_oracle and
+  bot_knockup_replay_enemyreact-7 both fail; with the descent's end test `0 > left` for `0 >= left` as well: both fail. Restored.
+- The bit 3 rule (set at BotStateKnockUp's OnEnter, cleared by the bot's state-change callback before the next state's OnEnter: on
+  exactly while the bot is in the state) went to claude-combatfix round five by message, with the host's present difference (0x8 for
+  an airborne Synced / HitReact phase too).
+- Two host answers the round found wrong and did not touch (ports only): enemy.cpp's mover images in `genericReact` and `flyBack` put
+  a height in +0x6dc, which is a clock (seconds on the ground, negative in the air); the height is +0x6e0. They go to the next round
+  with the hosting.
+- Take dev/knockupenv-1 (knockup_env.spec alone: re_knockup, ru_knockup, ku_airstep, ku_impact) recorded by the lead.
+- Next (fresh worker): host BotStateKnockUp (the hosting plan of section 5), fix the two +0x6dc answers, then BotStateHitReactGame and
+  BotStateKnockback as ports.
