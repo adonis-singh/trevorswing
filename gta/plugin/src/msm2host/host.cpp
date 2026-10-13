@@ -1,5 +1,6 @@
 #include "host.h"
 
+#include <cstring>
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
@@ -194,9 +195,11 @@ constexpr float kFatalPause = 3.0f;
 // SET_PLAYER_CONTROL flags (eSetPlayerControlFlag): SPC_LEAVE_CAMERA_CONTROL_ON, SPC_ALLOW_PLAYER_DAMAGE,
 // SPC_DONT_STOP_OTHER_CARS_AROUND_PLAYER, SPC_PREVENT_EVERYBODY_BACKOFF, SPC_ALLOW_PAD_SHAKE.
 constexpr int kHostedControlFlags = 1 << 8 | 1 << 9 | 1 << 10 | 1 << 11 | 1 << 12;
-// He is Spider-Man (user, AGENTS.md "Phase 1 finishing scope": "way more than normal health"): GTA's health with ten
-// times a ped's pool (a ped has 100 above the 100 it dies at). Damage stays GTA's.
-constexpr int kPedMaxHealth = 200, kHeroMaxHealth = 100 + 10 * 100;
+// He is Spider-Man (user, AGENTS.md "Phase 1 finishing scope": "way more than normal health"): GTA's health with four
+// times a ped's pool (a ped has 100 above the 100 it dies at). Damage stays GTA's. It was ten times until gunmen fired
+// on MSM2's timing, one warned shot at a time (user, 2026-10-13: "don't make it too easy. since we have msm shooting
+// AI, maybe make health lower?"); four is the lead's pick: about 44 undodged pistol hits, 13 from a rifle.
+constexpr int kPedMaxHealth = 200, kHeroMaxHealth = 100 + 4 * 100;
 }  // namespace
 
 bool Host::covered(int p) const {
@@ -717,7 +720,9 @@ void Host::tick() {
             heroHitLog_.push_back({*hit, h, last_.out.state ? last_.out.state : "?"});
         }
     }
-    trav_->threat(threats_.frame(p, dt, last_.out.camera));
+    // (the hosted dodges by their state names: the ground dodge is HostGround's "roll", the others "..._dodge...")
+    const bool dodging = last_.out.state && (std::strstr(last_.out.state, "dodge") || !std::strcmp(last_.out.state, "roll"));
+    trav_->threat(threats_.frame(p, dt, last_.out.camera, dodging));
     Output o;
     try {
         GameMxcsr game;
@@ -839,20 +844,20 @@ void Host::shutdown() {
 std::string Host::enemyRow() const { return enemies_->row(); }
 
 std::string Host::status() const {
-    char buf[2200];
+    char buf[2300];
     const Output& o = last_.out;
     GVec a = toGta(o.lineAnchor);
     const PerchLock pl = perchLock();
     snprintf(buf, sizeof buf,
              "enabled=%d active=%d cover=%.0f,%.0f,%.0f,%.0f traversal=%s state=%s enters=%d exits=%d last_exit=%s line=%d anchor=%.3f,%.3f,%.3f "
              "rt=%.3f lt=%.3f lx=%.3f ly=%.3f buttons=0x%04X perch_lock=%d perch_lock_ready=%d perch_found=%d perch_count=%u volumes=%zu vehicles=%zu impulses=%d impulse_vehicle=%d "
-             "impulse=%.1f,%.1f,%.1f impulse_at=%.2f,%.2f,%.2f hero_hit=\"%s\" threats=\"%s\" %s %s %s %s",
+             "impulse=%.1f,%.1f,%.1f impulse_at=%.2f,%.2f,%.2f hero_hit=\"%s\" threats=\"%s\" fire_anim=%s %s %s %s %s",
              enabled, active_, world_.cover()[0], world_.cover()[1], world_.cover()[2], world_.cover()[3], trav_->name(), active_ ? o.state : "gta", enters_, exits_, lastExit_.c_str(), o.line,
              a.x, a.y, a.z, last_.pad.rt, last_.pad.lt, last_.pad.lx, last_.pad.ly, last_.pad.buttons, pl.lock,
              pl.lockReady, pl.found, pl.count, world_.staticCount(),
              world_.vehicleCount(), cross_.impulses, cross_.lastVehicle, cross_.lastImpulse.x, cross_.lastImpulse.y,
              cross_.lastImpulse.z, cross_.lastOffset.x, cross_.lastOffset.y, cross_.lastOffset.z,
-             heroHits_.last.c_str(), threats_.status().c_str(), anim_.status().c_str(), clips_.status().c_str(), voice_.status().c_str(), enemies_->status().c_str());
+             heroHits_.last.c_str(), threats_.status().c_str(), fireAnimStatus(heroGraph()).c_str(), anim_.status().c_str(), clips_.status().c_str(), voice_.status().c_str(), enemies_->status().c_str());
     return buf;
 }
 

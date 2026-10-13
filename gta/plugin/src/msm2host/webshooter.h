@@ -28,8 +28,9 @@
 //   a stored request no fire state took lives (the tap's 0.2 s window; MSM2: until the manager may not fire).
 // - HeroWeaponStateFiring is MSM2's (msm2/weapon_firing.h: the init, OnEnter with its timers, the update with the fire, the Local's CheckTransitions): the shot
 //   leaves when the phase's time has reached HeroGadgetConfig's DefaultFireTime and the state asks for IdleReady at its length, both from the install. The host's
-//   answers in it (webshooter.cpp FiringEnvImpl / CheckEnv): the state's animation side (the fire animation's request, the batches 0x14702a0 / 0x1470990, OnExit
-//   0x146ea70) is not ported and not played, the weapon's own fire time is none, the weapon's fire vf24 / vf43 0x1886dd0 is the host's shot.
+//   answers in it (webshooter.cpp FiringEnvImpl / CheckEnv): the weapon's own fire time is none, the weapon's fire vf24 / vf43 0x1886dd0 is the host's shot. The state's
+//   animation side is MSM2's (msm2/weapon_firing.h FiringAnim*, AnimEnv): the fire animation of the hand (Dual_Fire_Right layer 4, _Left layer 3, additive) is requested on the hero
+//   graph, kept by the batches and let go by OnExit; GTA's player plays layer 0's clips only (anim.h), so it does not show it (fireAnimStatus: the status line's fire_anim).
 // - The shot between its creation and its hit: created at the firing hand toward the ranged target's aim point at
 //   FlightSpeed; HomingShotMotion vf53 steers it (ported); its move and the test of this frame's segment are the
 //   host's own ray (BasicShotMotion::IssueCollision is ported but its query results' handler is not).
@@ -72,6 +73,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "msm2/state_idle.h"
@@ -86,7 +88,14 @@ namespace msm2::status {
 struct WebbedConfig;
 }
 
+namespace msm2::animgraph {
+class Graph;
+}
 namespace msm2host {
+
+// The web shooter's fire animations on the hero graph (HeroWeaponStateFiring: Dual_Fire_Left on layer 3, Dual_Fire_Right on layer 4) with their blend weights: "L0.83,R0.12", "-"
+// without. The graph holds them whatever GTA plays (anim.h plays layer 0's clips only): the plugin's status line shows it as fire_anim=.
+std::string fireAnimStatus(const msm2::animgraph::Graph& graph);
 
 class AirFireWeapon;
 class HostRangedTarget;

@@ -188,6 +188,8 @@ public:
     // The activation is queued before any self-cut and consumed by systemUpdate (0x35df670 -> 0x2986790).
     // request: the blend's type and flags as the caller's request function made them (0x105f0e0 for the combat camera's hand-back: type 1, flags
     // 0x81; msm2/combat_request.h); null: the system's own for a camera handed back (type 0; flags 0x81, with 2 for a cut).
+    // With a request the push (0x2986790) runs at once, not at systemUpdate: the combat camera's request is applied inside the selection, before this camera's own
+    // frame (activateFrom, then the frame, then systemUpdate).
     struct BlendRequest {
         uint32_t type, flags;
     };

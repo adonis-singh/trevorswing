@@ -15,6 +15,7 @@
 #include "aim.h"
 #include "aimmanager.h"
 #include "air.h"
+#include "air_combat_host.h"
 #include "answers.h"
 #include "attitude.h"
 #include "camera_shake.h"
@@ -373,6 +374,7 @@ public:
         wamHero_.o = this;
         wam_ = std::make_unique<HostWam>(tuningDir + "wam_peter.twam", tuningDir + "hero_meleeconfig.bin", wamHero_,
                                           dynamic_cast<FinisherAnim&>(anim).finisherInstall());
+        airCombat_ = std::make_unique<AirCombatHost>(dynamic_cast<FinisherAnim&>(anim).installArchives(), *wam_);
         ranged_ = std::make_unique<HostRangedTarget>(dynamic_cast<FinisherAnim&>(anim).installArchives());
         wam_->setRanged(ranged_.get());
         feel_ = std::make_unique<FinisherFeel>();
@@ -461,7 +463,10 @@ public:
 
     const char* name() const override { return "msm2swing+msm2air"; }
     WebRopes& webs() override { return webs_; }
-    void setGuests(MeleeGuests* guests) override { guests_ = guests; }
+    void setGuests(MeleeGuests* guests) override {
+        guests_ = guests;
+        if (guests_) guests_->setAirCombat(airCombat_.get());
+    }
     void setCollisionFinder(bool on) override { collisionFinder_ = on; }
     WebRopes* handedBack(float dt, const Vec3& pos, const Vec3& move) override {
         if (!kickWeb_.dying() && !meleeWeb_.dying() && !yankWeb_.dying() && !webs_.releasing()) return nullptr;
@@ -767,6 +772,7 @@ public:
         webWhip_.reset();
         whipNext_ = false;
         wam_->reset(now_);
+        airCombat_->reset();
         ranged_->reset();
         // CombatTracker vf0 0xa585a0 with the prius defaults: state 0 until its first update.
         combat_ = {};
@@ -969,6 +975,8 @@ public:
             wam_->setFinderWorld(collisionFinder_ ? &world : nullptr);
             wam_->frame(inputNow_, now_, dt_, std::move(peds));
             wam_->update();
+            // The AirCombatMotion system batch 0xfaa310 (the hero's component), before the states read its step.
+            airCombat_->frame(dt_, air_.driverLive(), wam_->heroHitPaused(), trkF(0x154), mover_);
             tmInput();
             rangedFrame(listed);
             attitude_.phaseA(dt_, attitudeInputs());
@@ -1450,6 +1458,12 @@ private:
             launch_.camera(f, launchHost_, *world_);
         }
         if (move_ == Move::WallCrawl) crawl_->cameraCallback(crawlFrameIn());
+        // The manager's selection, before the follow camera's frame (cm_select comes before nav_cam2 on a frame): a request for the follow camera is applied here.
+        const CombatCameraOut handBack = combatCameraRequest(dt, moved);
+        if (handBack.toFollow) {  // the follow request's own type and flags (0x105f0e0: type 1 out of the combat camera)
+            const HostCamera::BlendRequest request{handBack.blendType, handBack.blendFlags};
+            camera_.activateFrom(handBack.last, 0.0f, handBack.blendTime, camWorld_, &request);
+        }
         const float followYaw = camera_.mover().yaw, followPitch = camera_.mover().pitch;
         camera_.targetFrame(dt, camWorld_);
         camera_.update(false, camWorld_);
@@ -1461,13 +1475,9 @@ private:
         camera_.applyPitch(dt, true);
         camera_.targetEnd();
         camFx_ = true;
-        const CombatCameraOut combat = combatCameraFrame(dt, moved, camera_.mover().yaw - followYaw, camera_.mover().pitch - followPitch);
-        if (combat.toFollow) {  // the follow request's own type and flags (0x105f0e0: type 1 out of the combat camera)
-            const HostCamera::BlendRequest request{combat.blendType, combat.blendFlags};
-            camera_.activateFrom(combat.last, 0.0f, combat.blendTime, camWorld_, &request);
-        }
+        const CombatCameraOut combat = combatCameraFrame(camera_.mover().yaw - followYaw, camera_.mover().pitch - followPitch);
         camera_.systemUpdate(dt, camWorld_);
-        if (combat.toFollow && g_combatCameraTest.record) {
+        if (handBack.toFollow && g_combatCameraTest.record) {
             const msm2::camera::CameraNode& b = camera_.blendNode();
             g_combatCameraTest.followBlends.push_back({HostCombatCamera::kFollow, b.duration, uint32_t(b.type), uint32_t(b.flags)});
         }
@@ -1491,23 +1501,55 @@ private:
         animCameraFrame(dt, moved);
     }
 
-    // MSM2's combat camera (HostCombatCamera) after the follow camera's frame, while the switch g_combatCamera is on: what it reads of the hosted hero,
-    // and the mover's stand-ins (CombatMoverInputs). followYaw / followPitch: how far the follow camera's mover turned this frame.
-    CombatCameraOut combatCameraFrame(float dt, const Mat4& moved, float followYaw, float followPitch) {
+    // MSM2's combat camera (HostCombatCamera) in two halves, while the switch g_combatCamera is on: the manager's selection before the follow camera's frame
+    // (combatCameraRequest) and the combat camera's own frame after it (combatCameraFrame). What they read of the hosted hero is built once, in the first.
+    // The camera manager's enemy list (+0x1320) is the fight, not the street (the user, 2026-10-06: "in combat should only begin once fight begins"): the enemies in the fight with the hero (WorldEnemy::fighting: GTA's
+    // combat AI on him, a ped his hit struck that does not flee, the police while he is wanted) and the peds of the melee move he is in (the synced move's
+    // guests, the air melee's). A ped he knocked out stays until its MSM2 reaction ends and GTA's death takes it off World::enemies. The weigh, the sources
+    // and the main target see no other ped. [ours]
+    CombatCameraOut combatCameraRequest(float dt, const Mat4& moved) {
         if (!g_combatCamera) {
             if (combatCam_->active()) combatCam_->reset();  // switched off in a fight: the follow camera at once
             return {};
         }
-        // [ours] The camera manager's enemy list (+0x1320) is the fight, not the street (the user, 2026-10-06: "in combat should only begin once fight
-        // begins"): the enemies in the fight with the hero (WorldEnemy::fighting: GTA's combat AI on him, a ped his hit struck that does not flee, the
-        // police while he is wanted) and the peds of the melee move he is in (the synced move's guests, the air melee's). A ped he knocked out
-        // stays until its MSM2 reaction ends and GTA's death takes it off World::enemies. The weigh, the sources and the main target see no other ped.
-        std::vector<WorldEnemy> fight;
+        combatFight_.clear();
         {
             const std::vector<int> struck = synced_.active() ? synced_.guests() : air_.meleeGuests();
             for (const WorldEnemy& e : enemies_)
-                if (e.fighting || std::find(struck.begin(), struck.end(), e.entity) != struck.end()) fight.push_back(e);
+                if (e.fighting || std::find(struck.begin(), struck.end(), e.entity) != struck.end()) combatFight_.push_back(e);
         }
+        using namespace msm2::combatcam;
+        CombatCameraIn& in = combatIn_;
+        in = CombatCameraIn{};
+        // [ours] The clock: MSM2's game clock is minutes old at any fight and a built mover's and blender's own clocks are 0; the traversal's starts
+        // at 0 with every hand-over, so it is given ten minutes on (within 0.5 s of 0 the blender puts no Ground context on: 0x9d1e80).
+        in.dt = dt, in.now = now_ + 600.0, in.frame = frame_;
+        in.hero = moved;
+        in.heroVelocity = (carry_ + disp_) * (1.0f / dt);
+        // The hero's WAMUserStateFlags as the blender's base context reads them (0x9d1e80): kOnGround and kNearGround are the hosted user's own
+        // (LocationUpdate, every frame); kPerch and kBeam are the macro bits 19 and 20 HeroMacroState's vf10 0xf1b350 gives the user (the host's user
+        // is not handed them). The velocity is the mover's GetVelocity as the user's location pass asks it (vf16's argument here is not read).
+        const msm2::wamuser::HeroWAMUser& user = wam_->user();
+        in.onGround = msm2::wamuser::HasFlags(user, msm2::wamuser::kOnGround), in.nearGround = msm2::wamuser::HasFlags(user, msm2::wamuser::kNearGround);
+        in.perch = (macro() & 0x80000) != 0, in.beam = (macro() & 0x100000) != 0;
+        in.moverVelocityY = moverVel(true).y;
+        RayHit floor;
+        const Vec3 feet = xyz(moved.r[3]);
+        in.groundFound = world_->ray(feet + kUp * 0.5f, feet - kUp * 30.0f, floor);
+        in.groundY = floor.pos.y;
+        in.macro = macro();
+        // The hosted moves as the selection's hero state classes: SwingJump, Fall, the web zip, the web strike's line fire, the wall crawl whole.
+        in.stateClasses = move_ == Move::SwingJump ? kStateSwingJump : move_ == Move::Fall ? kStateFall : move_ == Move::Zip ? kStateWebZip
+                          : move_ == Move::WebStrike ? kStateWebLineFire : move_ == Move::WallCrawl ? kStateWallCrawl : 0u;
+        in.timeInState = timeInState();
+        combatStickIdle_ = cameraIdleAfter(combatStickIdle_, pad_, dt);
+        in.stickIdle = combatStickIdle_;
+        in.enemies = &combatFight_;
+        return combatCam_->request(in);
+    }
+    // The combat camera's frame after the follow camera's: followYaw / followPitch: how far the follow camera's mover turned this frame.
+    CombatCameraOut combatCameraFrame(float followYaw, float followPitch) {
+        if (!g_combatCamera) return {};
         struct Inputs final : CombatMoverInputs {
             Ported* o;
             const std::vector<WorldEnemy>* fight;
@@ -1540,33 +1582,8 @@ private:
                 return reach > 0.0f && o->world_->sweep(from, from + offset, 0.2f, hit) ? std::max(0.05f, hit.dist / reach) : 1.0f;
             }
         } inputs;
-        inputs.o = this, inputs.fight = &fight, inputs.yaw = followYaw, inputs.pitch = followPitch;
-        using namespace msm2::combatcam;
-        CombatCameraIn in;
-        // [ours] The clock: MSM2's game clock is minutes old at any fight and a built mover's and blender's own clocks are 0; the traversal's starts
-        // at 0 with every hand-over, so it is given ten minutes on (within 0.5 s of 0 the blender puts no Ground context on: 0x9d1e80).
-        in.dt = dt, in.now = now_ + 600.0, in.frame = frame_;
-        in.hero = moved;
-        in.heroVelocity = (carry_ + disp_) * (1.0f / dt);
-        // The hero's WAMUserStateFlags as the blender's base context reads them (0x9d1e80): kOnGround and kNearGround are the hosted user's own
-        // (LocationUpdate, every frame); kPerch and kBeam are the macro bits 19 and 20 HeroMacroState's vf10 0xf1b350 gives the user (the host's user
-        // is not handed them). The velocity is the mover's GetVelocity as the user's location pass asks it (vf16's argument here is not read).
-        const msm2::wamuser::HeroWAMUser& user = wam_->user();
-        in.onGround = msm2::wamuser::HasFlags(user, msm2::wamuser::kOnGround), in.nearGround = msm2::wamuser::HasFlags(user, msm2::wamuser::kNearGround);
-        in.perch = (macro() & 0x80000) != 0, in.beam = (macro() & 0x100000) != 0;
-        in.moverVelocityY = moverVel(true).y;
-        RayHit floor;
-        const Vec3 feet = xyz(moved.r[3]);
-        in.groundFound = world_->ray(feet + kUp * 0.5f, feet - kUp * 30.0f, floor);
-        in.groundY = floor.pos.y;
-        in.macro = macro();
-        // The hosted moves as the selection's hero state classes: SwingJump, Fall, the web zip, the web strike's line fire, the wall crawl whole.
-        in.stateClasses = move_ == Move::SwingJump ? kStateSwingJump : move_ == Move::Fall ? kStateFall : move_ == Move::Zip ? kStateWebZip
-                          : move_ == Move::WebStrike ? kStateWebLineFire : move_ == Move::WallCrawl ? kStateWallCrawl : 0u;
-        in.timeInState = timeInState();
-        combatStickIdle_ = cameraIdleAfter(combatStickIdle_, pad_, dt);
-        in.stickIdle = combatStickIdle_;
-        in.enemies = &fight;
+        inputs.o = this, inputs.fight = &combatFight_, inputs.yaw = followYaw, inputs.pitch = followPitch;
+        CombatCameraIn& in = combatIn_;
         in.follow = camera_.node();
         in.follow.m = in.follow.pose = camera_.matrix(), in.follow.fov = camera_.lensFov();
         in.pivotBase = camera_.blender().pos;
@@ -2166,6 +2183,7 @@ private:
 
     // AirHooks
     MeleeGuests* meleeGuests() override { return guests_; }
+    AirCombatHost* airCombat() override { return airCombat_.get(); }
     bool hunterPoint() override { return hunter_.attachPoint(actorPos(), &point_); }
     bool grounded() override { return air_.vy() <= 0 && groundAbove_ < 0.3f; }
     float groundHeight() override { return groundAbove_; }
@@ -7572,6 +7590,8 @@ private:
     MeleeGuests* guests_ = nullptr;  // the host's HostEnemies (setGuests)
     bool collisionFinder_ = false;   // the WAMCollisionFinder runs (setCollisionFinder)
     std::unique_ptr<HostCombatCamera> combatCam_;  // MSM2's combat camera in fights (g_combatCamera)
+    CombatCameraIn combatIn_;                      // what combatCameraRequest read of the hero this frame, for combatCameraFrame
+    std::vector<WorldEnemy> combatFight_;          // combatIn_.enemies: the enemies in the fight
     float combatStickIdle_ = 0.0f;                 // seconds since the player turned the camera, for its enter
     int combatShown_ = 0;                          // Output::combatCamera
     uint32_t wamPeds_ = 0;                      // the peds HostWam got this frame (the plugin log)
@@ -7764,15 +7784,15 @@ private:
             if (handle != kYankWebTarget) return false;
             Vec3 at;
             bool attached;
-            if (o->yankWebPoint(&at, &attached)) {
-                *m = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {at.x, at.y, at.z, 1}}};
-            } else {
-                // The lines let go with the thrown vehicle die on it, wherever it flies (the user, 2026-10-13: "the webs must go with the car"); the state is over by
-                // then, so GTA's own position of the entity is the end.
-                Mat4 e;
-                if (!o->yankTrail_ || !o->world_ || !o->world_->entityMatrix(o->yankTrail_, &e)) return false;
-                *m = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {e.r[3].x, e.r[3].y, e.r[3].z, 1}}};
-            }
+            // A vehicle's lines end on the vehicle itself, wherever GTA has it (the user, 2026-10-13: "the webs must go with the car"): on the web it follows
+            // its place by velocity and trails it by metres at the swing's speed (live f05-20261013-120601: line ends up to 10.6 m from the car), and
+            // after the throw the state is over. A ped's lines end on the state's point.
+            const bool point = o->yankWebPoint(&at, &attached);
+            Mat4 e;
+            if (o->yankTrail_ && (!point || o->webWhip_.carriedObject()) && o->world_ && o->world_->entityMatrix(o->yankTrail_, &e))
+                at = xyz(e.r[3]) + o->world_->entityLead(o->yankTrail_);  // where it is when this frame is drawn
+            else if (!point) return false;
+            *m = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {at.x, at.y, at.z, 1}}};
             *center = 0.0f;
             return true;
         }
@@ -7781,14 +7801,14 @@ private:
     HostMeleeWebLines yankWeb_;
     std::vector<uint64_t> yankWebAssets_;  // the hero clips yankWeb_ holds the events of
     bool strikeLinesKept_ = false;         // the line fire's manager lives on in the web throw of a ped (HostWebStrike::exit's intoYankBase)
-    int yankTrail_ = 0;                    // the vehicle the yank state's lines end on (kYankWebTarget), after the state let it go, while they die
+    int yankTrail_ = 0;                    // the vehicle the yank state's lines end on (kYankWebTarget), on the web and after the state let it go, while they die
     MeleeWebFrame yankWebFrame(const Mat4& hero) { return {uint32_t(frame_), hero, &yankWebFight_, &kickWebWorld_}; }
     void yankWebFrameStep() {
         const MeleeWebFrame f = yankWebFrame(xf_);
         Vec3 at;
         bool attached = false;
         const bool web = yankWebPoint(&at, &attached);
-        if (web && !attached && move_ == Move::WebWhip) yankTrail_ = webWhip_.carriedObject();
+        if (const int vehicle = move_ == Move::WebWhip ? webWhip_.carriedObject() : 0) yankTrail_ = vehicle;
         else if (!yankWeb_.live() && !yankWeb_.dying()) yankTrail_ = 0;
         if (strikeLinesKept_ && !(web && attached)) {  // the state let the ped go, or ended
             webStrike_.linesEnd(webStrikeFrameIn());
@@ -7845,6 +7865,7 @@ private:
     float realStepDt_ = 1.0f / 60.0f;     // and the real frame time under it (dt over the time scale it carries)
     std::optional<std::chrono::steady_clock::time_point> animCamLast_;  // the anim camera's wall clock
     std::unique_ptr<HostWam> wam_;  // the hero's WAM components (picker, user, target picker, melee manager)
+    std::unique_ptr<AirCombatHost> airCombat_;  // the hero's air combat helper [cache+0x228] and the AirCombatMotion components (air_combat_host.h)
     std::unique_ptr<HostRangedTarget> ranged_;  // the hero's ranged target (HeroRangedTargetProcessor, the aim manager's pick)
     MeleeRequest meleeReq_;         // HTM +0x168's last request (HeroStateMeleeAir or the swing kick)
     bool kickStart_ = false;

@@ -755,3 +755,84 @@ A Sonnet 5.5 round. Three commits cherry-picked on main 4c34ccedf, whole tree bu
   frame of the request instead of a node of that frame. Whether MSM2's own camera holds for that frame is not known: the check is
   the final camera's step at the hand-back in dev/camera-10. The next camera round's first item.
 - The RequestEnv answers that are stand-ins (the round's list) stay stand-ins. The switch stays off by default.
+
+## Round seven (Sonnet): the hand-back frame
+
+Worktree data/worktrees/claude-camhost, branch claude-camhost, on main f4cc58097. Task: the camera held still for one frame at the hand-back (live session
+cam6-run-20261013-105010, row 379: host_cam step 0.000 m, the hero 0.080 m, the rows around 0.095 m). Tags: [run] a run here, [read] read in the code, [take] a
+recording. Commits: 1a8aad06f (the fix and its check), a6ce4343d (the blend-in check).
+
+### 1. What MSM2 does on that frame
+**[take] dev/camera-10 cannot show the camera that is rendered**, and I did not guess it. No hook of the take records the camera system's final node (hooks: the
+combat mover's solve, nav_cam2 = each camera actor's matrix after its mover's vf14, cam_cm = the manager's level frame, not the rendered camera: hit-effects.md
+section 5). The take's video has no clock_sync in session.json (it was recorded by fight.py), so video frames do not map to game frames. What the take does show:
+- [take] The hand-backs, from cam_cm's chosen camera (+0x1b8, the follow handle 0x11a15d / combat 0x11a15e): frames 5642, 7693 and 11065 (and the enters 5487, 5773, 7966,
+  12198). Each coincides with a hero state: 5642 WallCrawlEnter, 7693 BeamMove, 11065 WallRunMove (take_calls.py).
+- [take] The combat mover keeps being solved after the request, for the blend's whole length: the last ccm_solve is at 5673 (31 frames: the crawl Enter's own 0.5333 s
+  push replaced the request), 7737 (44 frames) and 11109 (44 frames = 0.75 s at 59 fps). The combat actor's matrix (nav_cam2 on 0x99679c0) steps normally ON the request
+  frame: 7693: 0.0558 / 0.0523 / 0.0580 m (frames before / on / after) with the hero at 0.088 m a frame; 11065: 0.347 / 0.231 / 0.148. At 5642 it jumps 6.94 m (the
+  crawl Enter). The follow actor (0x9967880) is first updated ON the request frame (nav_cam2 on it from E; none before) and steps 0.053, 0.051, 0.048 m after.
+- [take] The order inside frame 7693 (qpc of the hooks): cm_select 0.874 ms (the request), nav_cam2 of the follow actor 0.969, the combat solves 1.19 .. 1.28, cam_lens
+  1.79. So the request comes BEFORE the follow mover's frame on the same frame, and the combat mover is solved after it.
+- [read] The camera system applies a request at once, inside the selection: 0x35df670 (decomp 35df670.c) calls the push 0x2986790 itself. The push copies the top node (the
+  shown view of the last system update) as the blend's from node, and for a type 1 blend measures the from node's local pose against the NEW camera's actor matrix AS THE
+  ACTIVATION LEFT IT: local = from.pose * inverse(matrix of plVar10's actor) (2986790.c, the Mat4_Mul with the inverse, written to from+0x8c). The system update (0x2987820.c) later
+  in the frame does not refresh a from node whose flags have bit 0 (0x81: it does not), refreshes the to node from the follow actor AFTER its frame, and runs the blend
+  update, whose type 1 branch gives from.m = local * to.m (port/camera/blend.cpp, oracle-checked). So the shown camera of the request frame is the last shown view carried by the
+  follow actor's motion from the activation to that frame's update: a step of about the follow camera's own, not a hold. The combat actor's later solves do not matter to it.
+- Not measured, therefore [inferred]: the size of that step in MSM2 (the actor's matrix right after the activation is in no record), and the blend's weight on the frame (~1 % at 59 fps).
+- The take plan that would measure it: a spec with a hook on the camera system's blend update 0x2987f60 (post: the blend node's +0xc 0x40 bytes = the shown matrix, +0x8c local,
+  +0x158 elapsed, +0x148 / +0x150) and on 0x2985240's return (the top node's +0xc), and fight.py `fight:12,leave:20` (leave: RT held and a jump every 1.2 s, the hero running at the
+  hand-back) so that the hero moves on the request frame; here all three hand-backs of camera-10 are at a hero state change.
+
+### 2. What was wrong in the host and what changed
+The host did the opposite order: the follow camera's frame ran, THEN the selection and its request, THEN `activateFrom` queued the push for `systemUpdate`, which measured the
+local pose against the actor after this frame's update, and the blend update put `to` on that same matrix: from.m = pose exactly, a hold of one frame by construction
+([run] the new check on the old code: step 0.0004 m on the request frame, the neighbours 0.0735 .. 0.0872 m, the hero 0.0842 m).
+- `HostCombatCamera::frame()` is split: `request(in)` (the weigh, the selection, the follow request: `toFollow`, `last`, blend time/type/flags; the combat request is kept) and
+  `frame(in, inputs)` (the kept combat request, then the combat camera's frame). ported.cpp: `combatCameraRequest` (builds `combatIn_` and the fight list, members now) runs right
+  before the follow camera's frame (`targetFrame` ..), and on `toFollow` calls `activateFrom(last, 0, time, world, &request)`; `combatCameraFrame(followYaw, followPitch)` is the second half.
+- `HostCamera::activateFrom` with a request pushes at once (after the reset it already did; the callers without a request, the anim camera's hand-backs, stay queued for systemUpdate).
+  Order now: [selection, controller update, reset, push (activation, local pose)] -> follow camera's frame -> combat camera's frame -> systemUpdate (to node on the actor, blend update).
+- [run] Result on the new check: the step on the request frame 0.0808 m against 0.0735 .. 0.0867 m (before 0.0004).
+STAND-INs / differences left: the combat mover is not solved during the blend back (MSM2 solves it for the 44 frames; the view does not depend on it); the order reset-then-push is the
+host's (camera.h says the exe's tail, the reset, comes after the apply: a mutant that swaps them was NOT caught, see below).
+
+### 3. The blend in (combat_camera 0 -> 1)
+[run] No hold: with a running hero the step on the request's first frame is 0.0161 m against 0.0112 .. 0.0213 m. `enter()` starts the blend from the follow camera's matrix of the
+same frame, so the shown camera carries on with the follow camera. MSM2 [read]: the same push, from = the last shown view, local against the combat actor after the enter's snapped
+solve; the shown camera then moves with the combat actor. Both continue; the difference (which actor's step) is not measured. Kept as a check (it passed before the change).
+
+### Tests [run]
+combat_camera_host 32 checks, all ok (30 before + the two). Exact-name ctest, all pass: combat_camera_host, combat_request_oracle, combat_enter_oracle, combat_enter_replay,
+combat_selection_oracle, combat_selection_replay, combat_camera_replay, camera_activate_oracle, camera_blend_oracle, webthrow_host, webwhip_host, jump_to_air_host, hit_audio_host,
+enemy_host, into_collision_host, finisher_press_host, takedown_press_host, airfire_host. camera_host (heavy, detached, tree at a6ce4343d): passes (845 s).
+Mutants (each built and run, the output read; restored with git checkout + touch after the edits were committed):
+- push queued again (`if (false && request)` in activateFrom): **caught**: "step on the request's frame ... 0.0004 m; neighbours 0.0735 .. 0.0872".
+- the hand-back applied after the follow camera's frame, in ported.cpp (the old place): **caught**, the same check, 0.0004 m.
+- the combat request not kept for frame() (`combatRequested_ = true` -> false): **caught**, 8+ checks (never asked, no blend in, frustum, lens ...).
+- the push before the reset in activateFrom: **NOT caught** (all 32 ok): nothing observable in the test depends on that order.
+
+### Not sure of
+- The size of MSM2's step on the request frame (above): [read] says movement with the follow actor, no record shows it.
+- Whether the activation's own matrix (the host's `matrix_` after `push`) equals the exe's actor matrix after 0x3344360 on a hand-back; the host's activation (HostCamera::push) was
+  checked on the crawl Enter's cut (dev/camera-cut1), not on a combat hand-back.
+- The reset/push order (above). The pre-chain moment of the host's `camWorld_` (target frames) at the push is now earlier in the frame than before; only the hand-back frame changes.
+- 5642 (crawl Enter): the take's combat actor jumps 6.9 m on the request; the host has no wall crawl in this test, so that case is not checked.
+- Not run live (the lead does): the effect on cam6-run's row 379.
+
+## Lead review of round seven (claude, 2026-10-13)
+
+A Sonnet 5.5 round. Three commits cherry-picked on main 2164f9d77, whole tree built.
+- The fix is in the right place: the manager's selection (and with it the follow request's push) runs before the follow camera's frame,
+  as the round read it in 0x35df670 / 0x2986790 and in dev/camera-10's call order; the combat camera's own frame stays after it.
+- [run] 18 exact-name tests pass (combat_camera_host with its two new checks among them); camera_host (heavy) passes.
+- Lead mutants: half the blend time handed to `activateFrom`: combat_camera_host fails. **The request's `reset(w)` removed before the
+  push: every test passes.** Nothing checks what the follow camera's reset does at the hand-back (the round's own survivor was the
+  order of the two; mine is the reset itself). Open, with the round's "whether the activation matrix equals the exe's after
+  0x3344360 on a combat hand-back is unchecked": the next camera round's first item is a check of the follow camera's state on the
+  hand-back frame (dev/camera-10 at 7693 has the follow actor's first update).
+- [run] Live, `combat_camera 1`, session cam7-run-20261013-112831 (the scene of cam6-run): at the hand-back (row 380) host_cam steps
+  0.095 m, as the rows before (0.094) and after (0.095); in cam6-run that row stepped 0.000. No fatal in script.log.
+- Not measured: MSM2's own step on the request's frame (the round's take plan: hooks on the blend update 0x2987f60 and the top node
+  0x2985240, `fight:12,leave:20`). The switch stays off by default (the user, 2026-10-13: "the default is good").

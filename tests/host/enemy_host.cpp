@@ -316,9 +316,11 @@ void Carry(char** argv, bool verbose) {
     const float speed = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
     std::printf("  released with (%.2f %.2f %.2f) m/s, hits %d\n", v.x, v.y, v.z, p.hits);
     Check(p.released && p.ragdoll, "the ragdoll takes the ped at the release");
-    // the fly back of the node's OnThrowAway ("YankedWhileWebbed": OutgoingSpeed 20 at OutgoingPitch 5 degrees)
+    // the fly back of the node's OnThrowAway ("YankedWhileWebbed": OutgoingSpeed 20 at OutgoingPitch 5 degrees), times the web throw's power 1.5
+    // (ours: the user, 2026-10-13, "can we throw them with a bit more power?")
     Check(HasPick(r.e.status(), "BotReactFlyBackNodeDef"), "the fly back of the node's OnThrowAway");
-    Check(std::fabs(speed - 20.0f) < 1e-3f && std::fabs(v.y - 20.0f * std::sin(5.0f * 0.017453292f)) < 1e-3f, "launched at the fly back's OutgoingSpeed and OutgoingPitch");
+    Check(std::fabs(speed - 30.0f) < 1e-3f && std::fabs(v.y - 30.0f * std::sin(5.0f * 0.017453292f)) < 1e-3f,
+          "launched at 1.5 times the fly back's OutgoingSpeed, at its OutgoingPitch");
     Check(v.x > 19.0f && std::fabs(v.z) < 1e-3f, "along the throw direction");
     Check(p.hits == 1, "one final blow");
 

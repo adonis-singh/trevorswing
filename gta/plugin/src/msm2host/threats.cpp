@@ -18,6 +18,7 @@ constexpr float kMeleeImpact = 0.45f;
 // MSM2's FightRing RangedAndMelee (configs/other/fightring.config): OfferDelay, RepostDelay, AttackTime (the job's
 // hold after its shot), MaxOnScreenAttackersA1 / MaxOffScreenAttackersA1 by difficulty.
 constexpr float kOfferDelay = 1.5f, kRepostDelay = 1.0f, kCooldown = 1.0f;
+constexpr float kShotWindow = 0.5f;  // OURS: how long after the host's shot a gunman's damage counts as that shot's
 constexpr int kMaxOnScreen[5] = {1, 1, 2, 3, 4}, kMaxOffScreen[5] = {0, 1, 1, 2, 3};
 constexpr int kBoneHead = 31086, kBoneChest = 24818, kBoneRightHand = 57005;
 constexpr Hash kGroupSniper = 0xB7BBD827, kGroupShotgun = 0x33431399, kGroupPistol = 0x18D5FA97;
@@ -90,6 +91,7 @@ void GtaThreats::end(int) {
     for (auto& [ped, a] : attackers_) {
         if (!a.tasked || !ENTITY::DOES_ENTITY_EXIST(ped) || PED::IS_PED_DEAD_OR_DYING(ped, true)) continue;
         // the gun back to GTA's combat AI on the player
+        PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, false);
         TASK::TASK_COMBAT_PED(ped, PLAYER::PLAYER_PED_ID(), 0, 16);
     }
     attackers_.clear();
@@ -98,7 +100,7 @@ void GtaThreats::end(int) {
     timeScale_ = 1.0f;
 }
 
-ThreatInput GtaThreats::frame(int self, float dt, const Mat4&) {
+ThreatInput GtaThreats::frame(int self, float dt, const Mat4&, bool heroDodging) {
     ThreatInput in;
     const GVec at = g(ENTITY::GET_ENTITY_COORDS(self, true));
     int arr[1024];
@@ -145,18 +147,30 @@ ThreatInput GtaThreats::frame(int self, float dt, const Mat4&) {
             a.melee = swing;
             continue;
         }
-        // The gun: MSM2's attack jobs.
-        if (!a.tasked) {
+        // The gun: MSM2's attack jobs. The gunman holds his aim from here on and fires only the host's shots: GTA's events (a shot near him, the
+        // player coming close) put him back in its combat AI, which walks up and fires at will with no warning (the user, 2026-10-13, on the
+        // bullet dodge clip: "they shoot and hit him at 7 seconds in before which there was no spidey sense"; that run: nine unwarned hits).
+        // So the events are blocked while he is the host's, and an aim task GTA dropped all the same is given again.
+        static const Hash kAimTask = MISC::GET_HASH_KEY("SCRIPT_TASK_AIM_GUN_AT_ENTITY");
+        const int task = a.tasked ? TASK::GET_SCRIPT_TASK_STATUS(ped, kAimTask) : -1;
+        if (!a.tasked || (task != 0 && task != 1)) {
+            if (a.tasked) note("retask attacker=%d status=%d", ped, task);
+            PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true);
             TASK::TASK_AIM_GUN_AT_ENTITY(ped, self, -1, false);
             a.tasked = true;
         }
+        a.sinceShot += dt;
         switch (a.phase) {
             case Attacker::Phase::Idle: {
                 a.wait -= dt;
                 const bool los = ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(ped, self, 17);
                 const int cap = visible ? kMaxOnScreen[4] : kMaxOffScreen[4];
                 int& jobs = visible ? onScreenJobs : offScreenJobs;
-                if (a.wait <= 0 && offer_ <= 0 && los && jobs < cap) {
+                // OURS (the job timing is the host's stand-in for MSM2's ranged job manager): no job is offered while the hero is in a dodge, so a
+                // warning never starts where he cannot answer it; the offer waits for the dodge's end (the user, 2026-10-13: "do warnings not show
+                // up when its in mid dodge or smt?? improve this logic": the warning of f09-20261013-114627's shot at 5.95 s began 0.42 s before
+                // the dodge before it ended).
+                if (a.wait <= 0 && offer_ <= 0 && los && jobs < cap && !heroDodging) {
                     in.ops.push_back({ThreatOp::Kind::Register, ped, a.cls, true, -1.0f});
                     a.phase = Attacker::Phase::Aim;
                     a.registered = true;
@@ -191,6 +205,11 @@ ThreatInput GtaThreats::frame(int self, float dt, const Mat4&) {
             in.ops.push_back({ThreatOp::Kind::End, it->first, it->second.cls, it->second.gun, -1.0f});
             note("end attacker=%d gone=1", it->first);
         }
+        // out of reach or out of the fight: a gunman the host held goes back to GTA's combat AI, as at the mode's end
+        if (it->second.tasked && ENTITY::DOES_ENTITY_EXIST(it->first) && !PED::IS_PED_DEAD_OR_DYING(it->first, true)) {
+            PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(it->first, false);
+            TASK::TASK_COMBAT_PED(it->first, self, 0, 16);
+        }
         it = attackers_.erase(it);
     }
     return in;
@@ -224,6 +243,7 @@ void GtaThreats::apply(int self, const ThreatOutput& out, const Mat4& camera, fl
         note("shot attacker=%d class=%s dodged=%d lead=%.3f", im.attacker, className(a.cls), int(a.dodged || im.dodged),
              im.lead);
         ++a.shots;
+        a.sinceShot = 0;
         a.phase = Attacker::Phase::Cooldown;
         a.wait = kCooldown;
         a.pendingHit = true;
@@ -297,9 +317,14 @@ void GtaThreats::apply(int self, const ThreatOutput& out, const Mat4& camera, fl
 }
 
 bool GtaThreats::filtered(int ped, const GtaHit& hit, const ThreatOutput& out) {
-    if (!hit.attacker || std::find(out.immune.begin(), out.immune.end(), hit.attacker) == out.immune.end()) return false;
+    if (!hit.attacker) return false;
+    // A gunman of the host's hurts the hero with the host's shots only (the attack's impact, warned by MSM2's sense): damage of his that comes
+    // more than kShotWindow after his last shot is a bullet or a blow GTA's AI got in by itself, and is undone like a dodged attack's.
+    const auto known = attackers_.find(hit.attacker);
+    const bool untimed = known != attackers_.end() && known->second.gun && known->second.tasked && known->second.sinceShot > kShotWindow;
+    if (!untimed && std::find(out.immune.begin(), out.immune.end(), hit.attacker) == out.immune.end()) return false;
     ENTITY::SET_ENTITY_HEALTH(ped, ENTITY::GET_ENTITY_HEALTH(ped) + hit.amount, 0, 0);  // armour loss stays (GTA's)
-    note("filtered attacker=%d amount=%d", hit.attacker, hit.amount);
+    note("filtered attacker=%d amount=%d untimed=%d", hit.attacker, hit.amount, int(untimed));
     return true;
 }
 

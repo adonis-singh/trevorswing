@@ -3,11 +3,15 @@
 
 #include <utility>
 
+#include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <map>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 
 #include "air.h"
 #include "coords.h"
@@ -55,8 +59,6 @@ constexpr uint64_t kWeapon = 1;
 constexpr uint64_t kFiring = 1;                     // the HeroWeaponStateFiring component while a fire runs
 constexpr uint32_t kButtonCacheClass = 0xb21fc70, kManagerLocalClass = 0xb224210, kFiringClass = 0xb2639b0;
 constexpr uint32_t kAirFireTypeId = 0x2d98316e;  // u32 global 0xb23935c, as dev/airfire-1's requests have it
-// The handle the host gives the fire animation's entity (HeroWeaponStateFiring +0x114): the animation is not played on the graph.
-constexpr uint32_t kFireAnimHandle = 1;
 // HeroWAMUser +0x120: the window of the Firing-start counter +0x11c (listener 0xfba320).
 constexpr double kChargeWindow = 2.0;
 // HomingShotMotion's values on the first web shot of dev/webshot-2 (the motion's +0x358 and +0x37c at vf51): the
@@ -195,7 +197,8 @@ struct HostWebShooter::Impl {
     double firingEntered = 0;
     wp::FiringLocal firingLocal{};
     wp::PollWords& poll = firingLocal.words;
-    alignas(8) uint8_t fireEntity[0x440]{};
+    // The animations' entities the ported animation code reads and writes (msm2/weapon_firing.h FiringAnimEnv), as images of the hero graph's instances by handle.
+    std::unordered_map<uint32_t, std::array<uint8_t, 0x440>> entities;
     bool rightHand = true;
     std::vector<Shot> shots;
     std::vector<WebShot> flying;
@@ -500,6 +503,111 @@ struct HostWebShooter::Impl {
             return true;
         }
     };
+    // HeroWeaponStateFiring's animation side on the hero graph (msm2/weapon_firing.h FiringAnimEnv; docs/re/web-shooter.md "Round twenty-one"): the requests, the
+    // entity words and the graph's calls are the graph's own (port/animgraph). STAND-INs: the stance's aim driver table (AimAnimNames: the aim driver of a main
+    // driver other than the stationary fire's Dual_Aim_Full, which the hero is in here) and AimDefaultAnimName (not authored in the install: hash 0, no base
+    // request), the actor component's flags (false), the mirror (the manager's +0x8f1 bit 3 is never set) and the probes; each aborts the host if reached.
+    struct AnimEnv final : wp::FiringAnimEnv {
+        Impl& o;
+        explicit AnimEnv(Impl& i) : o(i) {}
+        ~AnimEnv() override { flush(); }
+        // The rate the ported code wrote into an entity's image (+8 bit 0 set, +0x404) goes to the instance.
+        void flush() {
+            for (auto& [handle, b] : o.entities) {
+                uint32_t bits;
+                std::memcpy(&bits, b.data() + 8, 4);
+                const ag::Instance* in = o.g().ByHandle(handle);
+                float rate;
+                std::memcpy(&rate, b.data() + 0x404, 4);
+                if ((bits & 1) != 0 && in && in->rate != rate) o.g().SetInstanceRate(handle, rate);
+            }
+        }
+        uint8_t* image(const ag::Instance* in) {
+            if (!in) return nullptr;
+            auto [it, fresh] = o.entities.try_emplace(in->handle);
+            uint8_t* b = it->second.data();
+            if (fresh) {
+                std::memset(b, 0, it->second.size());
+                std::memcpy(b + 0x404, &in->rate, 4);
+            }
+            const uint32_t cls = in->cls->hash(), flags = in->flags, identity = in->identity;
+            std::memcpy(b, &cls, 4);
+            std::memcpy(b + 4, &flags, 4);
+            b[0x1e] = uint8_t(in->layer);
+            std::memcpy(b + 0x3c8, &identity, 4);
+            std::memcpy(b + 0x3f4, &in->phase, 4);
+            std::memcpy(b + 0x400, &in->duration, 4);
+            std::memcpy(b + 0x42c, &in->handle, 4);
+            return b;
+        }
+        const ag::Instance* instance(const uint8_t* entity) {
+            uint32_t handle;
+            std::memcpy(&handle, entity + 0x42c, 4);
+            return o.g().ByHandle(handle);
+        }
+        uint32_t Request(uint32_t cls) override {
+            if (!o.g().data().classes.count(cls)) return 0;  // a class the animset does not have gives no handle
+            flush();
+            return o.g().Request(cls, -1.0f);
+        }
+        uint8_t* Entity(uint32_t handle) override {
+            flush();
+            return handle ? image(o.g().ByHandle(handle)) : nullptr;
+        }
+        float EventTime(uint8_t* entity, uint32_t event) override {
+            const ag::Instance* in = instance(entity);
+            return in ? o.f->anim->eventRange(*in, event) : -1.0f;
+        }
+        void NotAdditive() override {}  // the warning "Non-Additive animation played for Additivie Fire Anim" (a data fault)
+        float TimeInState() override { return float(o.f->now - o.firingEntered); }
+        void SetVar(uint32_t name, float v) override { o.g().SetVar(name, v); }
+        void Release(uint32_t handle, float scale) override {
+            if (scale != 1.0f) unhosted("a scaled blend out of the fire states' animations");
+            if (handle) o.g().Release(handle);
+        }
+        float LayerRate() override {
+            const ag::Instance* in = o.g().Current(0);
+            return in ? in->rate : 1.0f;
+        }
+        float LayerPhase() override { return o.g().LayerPhase(0); }
+        void SetPhase(uint8_t* entity, float phase) override {
+            uint32_t handle;
+            std::memcpy(&handle, entity + 0x42c, 4);
+            o.g().SetInstancePhase(handle, 0, phase);
+        }
+        uint8_t* CurrentOf(uint32_t cls) override { return image(o.g().CurrentOf(cls)); }
+        uint32_t Tag(uint32_t key) override { return o.g().Tag(key); }
+        uint32_t Playing() override {
+            const ag::Instance* in = o.g().Current(0);
+            return in ? in->handle : 0;
+        }
+        const uint8_t* Config() override { return o.cfg.heroGadget.data(); }
+        const uint8_t* AimAnim(uint32_t) override { unhosted("the aim driver table of HeroWeaponStateFiring"); }
+        bool ActorFlag(uint32_t) override { return false; }
+        uint32_t Probe(uint32_t) override { unhosted("HeroWeaponStateFiring's probe of the base animation"); }
+        uint32_t Ready(uint8_t*) override { unhosted("HeroWeaponStateFiring's probe of the base animation"); }
+        void ProbeFree(uint32_t) override { unhosted("HeroWeaponStateFiring's probe of the base animation"); }
+        void EntityFlag(uint8_t* entity, uint32_t name, bool on) override {
+            uint32_t handle;
+            std::memcpy(&handle, entity + 0x42c, 4);
+            if (o.g().HandleInstance(handle)) o.g().SetInstanceFlag(name, on);
+        }
+        void EntityPin(uint8_t* entity, uint32_t name) override {
+            uint32_t handle;
+            std::memcpy(&handle, entity + 0x42c, 4);
+            if (o.g().HandleInstance(handle)) o.g().PinTag(name, true);
+        }
+        bool EntityInt(uint8_t*, uint32_t, int32_t*) override { unhosted("the fire animation's mirror"); }
+        bool EntityBound(uint8_t*, uint32_t) override { unhosted("the fire animation's mirror"); }
+        void EntitySetInt(uint8_t*, int32_t, uint32_t) override { unhosted("the fire animation's mirror"); }
+        void EntitySetFloat(uint8_t*, uint32_t, float) override { unhosted("the fire animation's mirror"); }
+        void GraphFloat(uint32_t, float*) override { unhosted("the fire animation's mirror"); }
+        void BaseExit() override {}
+        uint8_t* Weapon(uint32_t handle) override { return handle == kWeaponHandle ? o.weaponObj : nullptr; }
+        void WeaponExit(uint8_t*) override {}  // 0x185a6f0: not read
+        bool HandWeaponFlag() override { return false; }
+    };
+
     // HeroWeaponStateFiringLocal's CheckTransitions 0x1471710 on the host. STAND-INs: the hero's state is never of the class 0xb2503d0 and the slot has no other
     // weapon (0x146e150 never asks); the charge-up kinds' releases and fire are not hosted.
     struct CheckEnv final : wp::FiringCheckEnv {
@@ -508,9 +616,10 @@ struct HostWebShooter::Impl {
         ManagerEnv& me;
         CheckEnv(Impl& i, PollEnv& p, ManagerEnv& m) : o(i), pe(p), me(m) {}
         uint8_t* Weapon(uint32_t handle) override { return handle == kWeaponHandle ? o.weaponObj : nullptr; }
-        // The manager's vf58 with HeroWeaponStateIdleReady: the Firing state is gone (its OnExit 0x146ea70, the animations' end and the manager's hand words, is not
-        // ported).
+        // The manager's vf58 with HeroWeaponStateIdleReady: the Firing state is gone (its OnExit 0x146ea70).
         bool RequestIdleReady(uint8_t) override {
+            AnimEnv ae(o);
+            wp::FiringExit(o.firingState, o.mgr, false, ae);  // OnExit 0x146ea70: the animations let go, the manager's hand weights
             o.firing = false;
             return true;
         }
@@ -784,12 +893,10 @@ struct HostWebShooter::Impl {
     };
 
     // HeroWeaponStateFiring's engine calls (msm2/weapon_firing.h). The phase's clock is the hero actor's: the host's time. STAND-INs, each the host's answer in
-    // MSM2's place: the fire animation is not requested on the graph (0x146f1c0 / 0x146f0e0, the batches 0x1470990 / 0x14702a0 and the entity's variables are not
-    // ported): its entity exists from the request on, so the fire time is HeroGadgetConfig's and not 0; the fire event's time in that animation (0x32570a0, only the
-    // animation's rate) is not read from the install; the weapon's own fire time (+0x6bc) is none (-1, as the takes' 0.0333 s shows); the weapon's vf48 is the
-    // trigger's RoundsPerSecond; the hip fire's test 0x115c6e0, the weapon config's byte +0x221, the animation component's flags and 0x1453e20 answer false; the
-    // manager's handle map 0x115cfe0 is the identity; no other weapon of the class 0xba19920; the calls of the entry that are not read (0x185a700, the actor
-    // component's flag, the manager's slot selection, the entry's message) do nothing.
+    // MSM2's place: the weapon's own fire time (+0x6bc) is none (-1, as the takes' 0.0333 s shows); the weapon's vf48 is the trigger's RoundsPerSecond; the hip fire's test
+    // 0x115c6e0, the weapon config's byte +0x221, the animation component's flags and 0x1453e20 answer false; the manager's handle map 0x115cfe0 is the identity; no other
+    // weapon of the class 0xba19920; the calls of the entry that are not read (0x185a700, the actor component's flag, the manager's slot selection, the entry's message) do
+    // nothing. The animation calls (0x146f1c0, 0x146f0e0, 0x146f340, the batch) are the ported code on AnimEnv.
     struct FiringEnvImpl final : wp::FiringEnv {
         Impl& o;
         explicit FiringEnvImpl(Impl& i) : o(i) {}
@@ -821,21 +928,38 @@ struct HostWebShooter::Impl {
         bool Hero1453e20() override { return false; }
         float PlayingEventTime() override { unhosted("HeroWeaponStateFiring's stance 2"); }
         bool HipFire() override { return false; }
-        float AnimEventTime(uint32_t) override { return -1.0f; }
+        // 0x32570a0(actor, class, event): the event's time in the class's clips, on a probe of it
+        float AnimEventTime(uint32_t cls) override { return o.g().data().classes.count(cls) ? o.f->anim->eventRange(o.g().Probe(cls), 0xf1e15095) : -1.0f; }
         uint32_t GraphWord() override { return 0; }
         uint32_t WeaponVf14(uint8_t*) override { return 0; }
         uint32_t PlayingHandle() override { unhosted("HeroWeaponStateFiring's stance 2"); }
         void WamPrepare() override {}
         void FireAnim() override {
-            const uint32_t handle = kFireAnimHandle;
-            std::memcpy(o.firingState + 0x114, &handle, 4);
-            std::memset(o.fireEntity, 0, sizeof o.fireEntity);
+            AnimEnv ae(o);
+            wp::FiringFireAnim(o.firingState, ae);
         }
-        void AdditiveAnim() override {}
-        uint8_t* AnimEntity(uint32_t handle) override { return handle == kFireAnimHandle ? o.fireEntity : nullptr; }
-        void EntityPrepare(uint8_t*) override {}
-        void AnimBatches() override {}
-        void GraphClear(uint32_t) override {}
+        void AdditiveAnim() override {
+            AnimEnv ae(o);
+            wp::FiringAdditiveAnim(o.firingState, ae);
+        }
+        uint8_t* AnimEntity(uint32_t handle) override {
+            AnimEnv ae(o);
+            return ae.Entity(handle);
+        }
+        void EntityPrepare(uint8_t* entity) override {
+            AnimEnv ae(o);
+            wp::FiringEntityPrepare(entity, ae);
+        }
+        // 0x1470990(state, 0), then 0x14702a0(state, 0)
+        void AnimBatches() override {
+            AnimEnv ae(o);
+            wp::FiringWeights(o.firingState, o.mgr, 0.0f, ae);
+            const uint8_t debug[3]{};
+            wp::FiringBaseAnim(o.firingState, o.mgr, debug, ae);
+        }
+        void GraphClear(uint32_t cls) override {
+            if (cls) o.g().Remove(cls);
+        }
         uint64_t GraphMask(int) override { unhosted("HeroWeaponStateFiring's phase 1"); }
         bool GraphDone(uint8_t) override { unhosted("HeroWeaponStateFiring's phase 2"); }
         uint32_t FireHandle(uint32_t handle) override { return handle; }
@@ -870,12 +994,17 @@ struct HostWebShooter::Impl {
         std::memcpy(&kind, mode + 0xc, 4);
         firingLocal.kind = kind;
         if (kind != 4 && kind != 11 && kind != 12 && button <= 9 && (787u >> button & 1) != 0) f->input->consume(wp::kPollActions[button], 0.0f, 0, false);
+        if (firing) {  // a re-entry: the old state's OnExit with the next state of its own class keeps its animations (0x146ea70)
+            AnimEnv ae(*this);
+            wp::FiringExit(firingState, mgr, true, ae);
+        }
         FiringEnvImpl fe(*this);
         std::memset(firingState, 0, sizeof firingState);
         firingState[0x108] = firingState[0x109] = 0xff;  // the constructor 0x146f250
         wp::FiringInit(firingState, kHeroSource, fe);
         firing = true;
         wp::FiringEnter(firingState, mgr, request, fe);
+        AnimEnv(*this);  // the rate OnEnter wrote into the fire animation's entity goes to the graph
         if (f->now >= chargeUntil) chargeCount = 0;
         ++chargeCount;
         chargeUntil = f->now + kChargeWindow;
@@ -1527,7 +1656,7 @@ void HostWebShooter::reset() {
     m.tmWords = {};
     m.proc = {};
     m.local = {};
-    m.active = m.requested = m.firing = false;
+    m.active = m.requested = m.firing = false, m.entities.clear();
     m.airRequested = m.airAllowed = m.airActive = false;
     m.resetHeroTime();
     m.chargeCount = 0;
@@ -1627,7 +1756,7 @@ void HostWebShooter::exit(const WebShooterFrame& f) {
 
 void HostWebShooter::drop() {
     Impl& m = *m_;
-    m.active = m.requested = m.firing = false;
+    m.active = m.requested = m.firing = false, m.entities.clear();
     m.airRequested = m.airAllowed = m.airActive = false;
     m.resetHeroTime();
     m.resetWeapon();
@@ -1656,6 +1785,23 @@ void HostWebShooter::heroTimeScaleMatch(float heroDt, float global) {
     m.actorScale = m.actorRequested;
 }
 
+std::string fireAnimStatus(const ag::Graph& graph) {
+    struct Hand {
+        int layer;
+        uint32_t cls;
+        char tag;
+    };
+    std::string out;
+    for (const Hand& h : {Hand{3, 0x10dfef3d, 'L'}, Hand{4, 0x7da387ea, 'R'}})
+        for (const ag::Instance* in : graph.Layer(h.layer)) {
+            if (in->cls->hash() != h.cls) continue;
+            char one[24];
+            std::snprintf(one, sizeof one, "%c%.2f@%.3f", h.tag, in->weight, in->phase);
+            out += (out.empty() ? "" : ";") + std::string(one);
+        }
+    return out.empty() ? "-" : out;
+}
+
 float HostWebShooter::heroActorScale() const { return m_->actorScale; }
 
 void HostWebShooter::shots(const WebShooterFrame& f) {
@@ -1665,9 +1811,15 @@ void HostWebShooter::shots(const WebShooterFrame& f) {
     // The weapon states' frame comes after the hero's transitions (dev/webshot-5: a frame's hero state changes, then the triggers' read, then the weapon state's):
     // the poll and the Firing request, then the Firing state's shot.
     m.pollFrame();
-    if (m.firing) {  // the batch 0x146eff0's update (its two animation calls 0x14702a0 / 0x1470990 are not ported)
+    if (m.firing) {  // the batch 0x146eff0: the update 0x1470ff0, the base animation 0x14702a0 and the animations' weights 0x1470990, on the hero actor's dt
         Impl::FiringEnvImpl fe(m);
         wp::FiringUpdate(m.firingState, m.mgr, fe);
+        if (m.firing) {
+            Impl::AnimEnv ae(m);
+            const uint8_t debug[3]{};  // the three bytes at 0xb263aa1 (a debug switch)
+            wp::FiringBaseAnim(m.firingState, m.mgr, debug, ae);
+            wp::FiringWeights(m.firingState, m.mgr, f.dt, ae);
+        }
     }
     m.statusFrame();
     m.flying.clear();

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cctype>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -16,6 +17,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -108,6 +110,8 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Di
     : data_(ag::Data::Load(dir + "/" + hero + ".tsag")),
       graph_(data_, history_),
       baked_(dir + "/" + hero + "_clips.tsv"),
+      fire_(dir + "/" + hero + "_fire_clips.tsv"),
+      fireOn_(hero == "peter"),
       archives_(msm2Dir),
       trickConfig_(msm2::abilities::LoadHeroTrickConfig(archives_, hero)),
       defaultAttitude_(defaultAttitude(archives_, hero)),
@@ -177,6 +181,8 @@ const BakedClips::Class& BakedClips::at(uint32_t cls) const {
 
 void GraphSwingAnim::reset() {
     graph_ = ag::Graph(data_, history_);
+    firePicks_.clear();
+    fireWhy_.clear();
     graph_.BindEvents(clips_, rig_, eventScratch_);
     nativeEvents_.clear();
     pose_.reset();
@@ -375,6 +381,11 @@ float GraphSwingAnim::range(uint64_t entity, uint32_t key) {
     return events.empty() ? -1.f : events.front().time;
 }
 
+float GraphSwingAnim::eventRange(const ag::Instance& in, uint32_t key) {
+    const auto events = graph_.InstanceEvents(in, key, clips_, rig_, eventScratch_, 1);
+    return events.empty() ? -1.f : events.front().time;
+}
+
 void GraphSwingAnim::initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in,
                               const InitAnimHero& hero) {
     if (!rngStates_.empty()) {
@@ -432,18 +443,7 @@ void BakedClips::corners(const ag::Graph& graph_, const ag::Instance& in, const 
         // the instance's tags, +0x58 when it is frozen or pinned): the variant baked with the same picks. Only the
         // nodes the instance's last clock reached count: a 1-D blend or a select reaches its current children, the
         // others keep the clip of the tags of their last visit and are not in the pose.
-        auto same = [&](const Class::Variant& v) {
-            for (size_t w = 0; w < in.clipOf.size(); ++w) {
-                const ag::ClipDef* c = in.clipOf[w];
-                if (!c || !in.Reached(w)) continue;
-                uint32_t node;
-                std::memcpy(&node, in.blob.data() + w * 4 + 0x2c, 4);
-                if (node == c->id) continue;  // a plain clip node
-                auto p = std::find_if(v.picks.begin(), v.picks.end(), [&](const auto& g) { return g.first == node; });
-                if (p == v.picks.end() || p->second != c->id) return false;
-            }
-            return true;
-        };
+        auto same = [&](const Class::Variant& v) { return ClipPickMisses(v.picks, in) == 0; };
         auto v = std::find_if(b.variants.begin(), b.variants.end(), same);
         if (v == b.variants.end()) {
             std::string m = "baked clips: " + b.clip + " has no baked variant for its resolved clips";
@@ -507,6 +507,8 @@ const std::vector<std::pair<uint32_t, uint32_t>>& GraphSwingAnim::bakedPicks(uin
 std::vector<std::string> GraphSwingAnim::bakedDicts() const {
     std::set<std::string> dicts;
     for (const auto& [cls, b] : baked_.all()) dicts.insert(b.dict);
+    if (fireOn_)
+        for (const std::string& d : fire_.dicts()) dicts.insert(d);
     return {dicts.begin(), dicts.end()};
 }
 
@@ -687,6 +689,75 @@ ClipPlay BakedClips::play(const ag::Graph& g, const ag::Instance& in) const {
     return c;
 }
 
+std::vector<FirePlay> GraphSwingAnim::fire() const {
+    std::vector<FirePlay> out;
+    fireWhy_.clear();
+    if (!fireOn_) return out;
+    // The base the overlays are laid over, and how much of layer 0 it stands for. Layer 0 is a chain of crossfades (layer() has it so: each
+    // instance's entry weight over the running sum), so an instance's share of the composed pose is its fraction times what the newer ones
+    // leave. An overlay replaces the arm with the base it was baked over plus the fire animation, so it stands for as much of the arm as the
+    // bases it was baked over (the aim hold and its entry from Stand_ToAimMode: the same stance) are of the mix; an idle or a jump pose
+    // under a blend into the stance is not, and the overlay comes in as the stance does (no snap from the old pose). The base is the heaviest
+    // of those (the newest on a tie): the one of a stance entry still showing when the hold has begun to blend in.
+    const ag::Instance* heaviest = nullptr;
+    float share = 0.0f;
+    std::vector<std::pair<const ag::Instance*, float>> frac;
+    {
+        float sum = 0.0f;
+        for (const ag::Instance* in : graph_.Layer(0)) {
+            sum += in->flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld) ? in->weight : 1.0f;
+            if (!(in->flags & ag::kPushed) || !(in->weight > 0) || (in->flags & 0x80000000u)) continue;
+            frac.emplace_back(in, (in->flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld) ? in->weight : 1.0f) / std::max(sum, FLT_MIN));
+        }
+        float left = 1.0f, best = 0.0f;
+        for (size_t k = frac.size(); k-- > 0;) {
+            const float mine = frac[k].second * left;
+            left *= 1.0f - frac[k].second;
+            if (!fire_.isBase(frac[k].first->cls->hash())) continue;
+            share += mine;
+            if (mine > best) best = mine, heaviest = frac[k].first;
+        }
+    }
+    std::unordered_map<uint32_t, FirePlay> live;
+    for (int layer : {3, 4}) {
+        // One overlay per hand: while a hand's old animation blends out under the next tap's, the newest (the last in the layer's
+        // slots) is shown at its own weight, so the new strike is not hidden behind the old one's fade (the old one's end pose is the rest).
+        const ag::Instance* newest = nullptr;
+        for (const ag::Instance* in : graph_.Layer(layer))
+            if (fire_.isFire(in->cls->hash())) newest = in;
+        if (!newest) continue;
+        const ag::Instance* in = newest;
+        // A fire animation keeps the base its clip was picked over while that base is still in the mix.
+        const ag::Instance* base = heaviest;
+        if (auto kept = firePicks_.find(in->handle); kept != firePicks_.end())
+            for (const auto& [l0, f] : frac)
+                if (l0->cls->hash() == kept->second.base) base = l0;
+        if (!base) {
+            fireWhy_ = "no base:";
+            for (const ag::Instance* l0 : graph_.Layer(0)) {
+                char b[64];
+                std::snprintf(b, sizeof b, " %08x/%x/%.2f", l0->cls->hash(), l0->flags, l0->weight);
+                fireWhy_ += b;
+            }
+            continue;
+        }
+        auto kept = firePicks_.find(in->handle);
+        FirePlay p;
+        if (kept != firePicks_.end() && kept->second.base == base->cls->hash()) {
+            p = kept->second;
+        } else {
+            const ClipPlay b = play(*base);
+            if (!fire_.pick(graph_, *in, *base, b.variant, b.phase, p, fireWhy_)) continue;
+        }
+        p.phase = std::clamp(in->phase, 0.0f, 1.0f);
+        p.weight = (in->flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld) ? in->weight : 1.0f) * share;
+        live[in->handle] = p;
+        out.push_back(p);
+    }
+    firePicks_ = std::move(live);
+    return out;
+}
+
 ClipPlay GraphSwingAnim::current() const {
     const std::vector<ag::Instance*>& list = graph_.Layer(0);
     // What MSM2 composed at the frame's advance: the instances frameStart clocked. A request made after it (in the
@@ -737,6 +808,158 @@ std::vector<ClipPlay> GraphSwingAnim::layer() const {
         throw std::runtime_error(what + ")");
     }
     return out;
+}
+
+// ---- fire_overlay.h
+
+// The clips 0x28dbef0 resolved the instance's group nodes to (node +0x2c the group key, clipOf its clip): only the nodes the
+// instance's last clock reached count, a plain clip node (its +0x2c is its own clip) is in every variant.
+int ClipPickMisses(const std::vector<std::pair<uint32_t, uint32_t>>& picks, const ag::Instance& in) {
+    int misses = 0;
+    for (size_t w = 0; w < in.clipOf.size(); ++w) {
+        const ag::ClipDef* c = in.clipOf[w];
+        if (!c || !in.Reached(w)) continue;
+        uint32_t node;
+        std::memcpy(&node, in.blob.data() + w * 4 + 0x2c, 4);
+        if (node == c->id) continue;
+        auto p = std::find_if(picks.begin(), picks.end(), [&](const auto& g) { return g.first == node; });
+        if (p == picks.end() || p->second != c->id) ++misses;
+    }
+    return misses;
+}
+
+namespace {
+
+
+size_t nearest(const std::vector<float>& grid, float v) {
+    size_t best = 0;
+    for (size_t i = 1; i < grid.size(); ++i)
+        if (std::fabs(grid[i] - v) < std::fabs(grid[best] - v)) best = i;
+    return best;
+}
+
+std::string hex8(uint32_t v) {
+    char b[12];
+    std::snprintf(b, sizeof b, "%08x", v);
+    return b;
+}
+
+}  // namespace
+
+void FireClips::load() const {
+    if (loaded_) return;
+    std::ifstream f(path_);
+    if (!f) throw std::runtime_error("cannot read " + path_ + " (anim/bake_fire.py)");
+    auto hex = [](const std::string& v) { return uint32_t(std::stoul(v, nullptr, 16)); };
+    auto floats = [](const std::string& v) {
+        std::vector<float> out;
+        if (v == "-") return out;
+        std::istringstream s(v);
+        for (std::string x; std::getline(s, x, ',');) out.push_back(std::stof(x));
+        return out;
+    };
+    auto split = [](const std::string& v, char sep) {
+        std::vector<std::string> out;
+        std::istringstream s(v);
+        for (std::string x; std::getline(s, x, sep);) out.push_back(x);
+        return out;
+    };
+    std::string line;
+    while (std::getline(f, line)) {
+        std::istringstream s(line);
+        std::string hand, base, tag, dict, frames, ahVar, ahs, avVar, avs, starts, fireVariants, baseVariants, pairs;
+        s >> hand >> base >> tag >> dict >> frames >> ahVar >> ahs >> avVar >> avs >> starts >> fireVariants >> baseVariants >> pairs;
+        if (pairs.empty()) throw std::runtime_error(path_ + ": short row, rerun anim/bake_fire.py");
+        Row r;
+        r.hand = hex(hand), r.base = hex(base), r.baseTag = tag.at(0), r.dict = dict;
+        r.ahVar = hex(ahVar), r.avVar = hex(avVar);
+        r.ahs = floats(ahs), r.avs = floats(avs), r.starts = floats(starts);
+        for (const std::string& v : split(fireVariants, ';')) {
+            const size_t colon = v.find(':');
+            Variant var{hex(v.substr(0, colon)), {}};
+            for (const std::string& pick : split(v.substr(colon + 1), ','))
+                var.picks.emplace_back(hex(pick.substr(0, pick.find('='))), hex(pick.substr(pick.find('=') + 1)));
+            r.fireVariants.push_back(std::move(var));
+        }
+        for (const std::string& p : split(pairs, ','))
+            r.pairs.emplace(hex(p.substr(0, p.find('/'))), hex(p.substr(p.find('/') + 1)));
+        rows_.push_back(std::move(r));
+    }
+    loaded_ = true;
+}
+
+std::vector<std::string> FireClips::dicts() const {
+    load();
+    std::set<std::string> out;
+    for (const Row& r : rows_) out.insert(r.dict);
+    return {out.begin(), out.end()};
+}
+
+bool FireClips::isBase(uint32_t cls) const {
+    load();
+    return std::any_of(rows_.begin(), rows_.end(), [&](const Row& r) { return r.base == cls; });
+}
+
+bool FireClips::isFire(uint32_t cls) const {
+    load();
+    return std::any_of(rows_.begin(), rows_.end(), [&](const Row& r) { return r.hand == cls; });
+}
+
+bool FireClips::pick(const ag::Graph& g, const ag::Instance& fire, const ag::Instance& base, uint32_t baseVariant, float basePhase,
+                     FirePlay& out, std::string& why) const {
+    load();
+    const Row* row = nullptr;
+    for (const Row& r : rows_)
+        if (r.hand == fire.cls->hash() && r.base == base.cls->hash()) row = &r;
+    if (!row) {
+        why = "no overlay over base class " + hex8(base.cls->hash());
+        return false;
+    }
+    // The fire instance's clip variant: the one whose picks its reached clip nodes resolved to.
+    const Variant* variant = nullptr;
+    int best = 1 << 30;
+    for (const Variant& v : row->fireVariants) {
+        const int m = ClipPickMisses(v.picks, fire);
+        if (m < best) best = m, variant = &v;
+    }
+    if (!variant || best > 0) {
+        why = "no fire variant for its clips";
+        return false;
+    }
+    const uint32_t bv = baseVariant;
+    if (!row->pairs.count({variant->suffix, bv})) {
+        why = "no overlay for fire variant " + hex8(variant->suffix) + " over base variant " + hex8(bv);
+        return false;
+    }
+    const float ah = std::bit_cast<float>(g.BoundBits(fire, row->ahVar));
+    size_t y = 0;
+    std::string av = "0";
+    if (row->avVar) {
+        const std::optional<uint32_t> bits = g.InstanceParam(base, row->avVar);
+        if (!bits) {
+            why = "the base does not bind Aim_Vertical";
+            return false;
+        }
+        y = nearest(row->avs, std::bit_cast<float>(*bits));
+        av = bp(row->avs[y]);
+    }
+    // The base's start phase: the nearest baked one (the loop of the aim hold wraps; its entry does not).
+    const bool cyclic = row->starts.size() > 1 && row->starts.back() < 1.0f;
+    size_t s = 0;
+    float bestDist = 1e9f;
+    for (size_t i = 0; i < row->starts.size(); ++i) {
+        float d = std::fabs(row->starts[i] - basePhase);
+        if (cyclic) d = std::min(d, 1.0f - d);
+        if (d < bestDist) bestDist = d, s = i;
+    }
+    out.handle = fire.handle;
+    out.hand = fire.cls->hash() == kFireRight ? 'R' : 'L';
+    out.dict = row->dict;
+    out.clip = std::string("f") + char(std::tolower(out.hand)) + "_" + row->baseTag + "_" + hex8(variant->suffix) + "_" +
+               (bv ? hex8(bv) : "0") + "_x" + bp(row->ahs[nearest(row->ahs, ah)]) + "_l" + av + "_b" + std::to_string(s);
+    out.filter = out.hand == 'R' ? kArmOnlyRight : kArmOnlyLeft;
+    out.base = base.cls->hash();
+    return true;
 }
 
 }  // namespace msm2host

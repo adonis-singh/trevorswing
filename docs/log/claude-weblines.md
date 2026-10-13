@@ -664,3 +664,38 @@ What each number should be:
 - The first frame of a rope in the offline rig has its far end at the origin (made before its first update); the live csv has no such row, so the test skips it.
 - The live camera drifts 2.5 deg during the throw (k13-spin); the aim is the camera at the release, so the hero faces the camera at that frame and the camera moves after it.
 - The "5 seconds" of the note I could not pin on one cause beyond the lengths above (the move is 4.4 s, the swing 1.8 s).
+
+## Lead review of round eleven (claude, 2026-10-13)
+
+A Sonnet 5.5 round on the user's notes on clips 05 and 06. Its three commits after its merge of main cherry-picked on main
+0fa1a5e43; two commits of mine on top (eb013d905, 52cf49000).
+- [run] 11 host tests by exact name pass. Lead mutant: the circle's sense reversed: webthrow_host fails.
+- **Live, the ped (clip 06's input, f06b-20261013-120734): fixed as the round says.** Two lines at once, one a hand; the lines' ends
+  0.78 .. 0.93 m from the ped's root through the swing and the flight; the swing 2.06 .. 2.18 m from Trevor at a constant 0.77 m,
+  the bearing advancing one way, about 2.3 turns in 108 frames; thrown along the camera's heading (Trevor's heading 152.2 = the
+  camera's at the release). The round's own live command had `--whip-rb 0.15`, which is before the line is out and gives the kick
+  throw; the clip's command has no --whip-rb.
+- **Live, the vehicle (f05-20261013-120601): NOT fixed by the round.** Two lines, one a hand (was five): yes. But both lines' far ends
+  stayed at one world point (192.1, -938.0, 30.5: where they first met the car) for the whole swing and after the throw: up to 10.6 m
+  from the car on the web, 74 m after. The round's offline check said 0.00 m.
+  Cause [read: port/webline/manager.cpp at the end cone's hit, webropes.cpp `Hit`]: when a rope's end ray hits something, the port
+  takes the hit's entity (`r.entity = hit.entity`) and with none the end becomes a world point. The host's hit never carried an entity
+  ("the World's hits have no entity"), so the moment a line's tip met the car's body the line was pinned to the world there. The test's
+  fake vehicle has no collision for the ropes' rays, so offline the line kept its target and followed it.
+  Fix (52cf49000, webropes.cpp): a ray's hit on a GTA vehicle is a rope entity (handle 0x7e000000 | slot, resolved through
+  World::entityMatrix and the new World::entityLead, GTA's velocity times the frame); the port then keeps the end in the vehicle's
+  frame, so it goes and turns with it. eb013d905 (the lines' target as the vehicle's own place rather than the carry's place) is what
+  holds before the tip arrives; alone it changed nothing live.
+- [run] Live after it: blista f05c-20261013-121542: line ends 1.24 .. 2.35 m from the car's origin through the swing and the flight
+  (the hit point on its body), two lines; rhino f05-rhino-20261013-121615: 1.1 .. 4.0 m; maverick f05-maverick-20261013-121634:
+  1.1 .. 3.6 m. Sheets looked at: the lines run from his hands to the vehicle in every frame, and trail to it after the throw.
+- Open: **no offline test has a vehicle the ropes' rays can hit** (the fix is checked live only); props are not given an entity
+  (a web on a carried prop will still pin to the world where its tip meets it); the lead's `entityLead` is one frame of GTA's
+  velocity and is not measured against the picture.
+- Ours, as the round says: the circle (whipcarry.h), the throw's speed, the wrecking.
+- Later the same day (lead): tried to close the offline hole and did not. webthrow_host's ropes now get the drawer's assets and the
+  World (they had neither), and scene 3b gives the vehicle a body in the World's rays; the scene passes with the vehicle entity
+  switched off too, because in the rig no line casts the end ray (in GTA the pinned lines were the rows with rope flags 0x01, the
+  ones that follow the hand's web end; the rig's keep their target). So the fix's only evidence is still the three live runs. Next:
+  find why the rig's event ropes keep flags 0x03 where GTA's fall to 0x01, then make 3b fail without the entity.
+
