@@ -638,9 +638,11 @@ int main(int argc, char** argv) {
             std::printf("        the guest's clip %s (%.3f s, its impact at %.6f s): shown from frame %d (the hit in %d) at %.6f s, first step in frame %d; %d advances from the impact to "
                         "its end; the hero's clip at the fire %.6f s (his impact %.6f s)\n",
                         clip.c_str(), duration, impact, alive.clipFrames.empty() ? -1 : alive.clipFrames[0], hit, phase(hit) * duration, stepped, toEnd, a.fireTime, a.fireImpact);
-            // The ped's travel along the hit (z, away from the hero) a frame, from the hit pause's end. MSM2's surviving guest (dev/hitaudio-1 4158 ..):
-            // 15.70, 7.55, 2.62, 1.14, 0.90 cm. Printed, not checked: the host's guest plays another clip of the class than the take's (its impact at 0.3333 s,
-            // the take's guest stands at 0.299986 s), docs/log/claude-audio-combat.md round five.
+            // The ped's travel along the hit (z, away from the hero) a frame, from the hit pause's end. MSM2's unarmed hunter, the same clip (its impact at
+            // 0.333315 s; dev/camera-8 5284 ..: 2.57, 7.46, 6.09, 6.50, 6.75, 5.48, 5.31, 4.98 cm with the guest's clip stepping 0.0168, 0.0299, 0.0166 s: the
+            // hero's rate for two frames, then its own; dev/jumptoair-2 5036 .. 5111, the whole reaction: the pair 0.86 m apart at the join, 1.84 m at the end).
+            // Printed, not checked: the host's hero clip runs at 1.0, so the guest's first steps are shorter and the manager's release adds one step of about
+            // 5.5 cm (docs/log/claude-audio-combat.md round six). dev/hitaudio-1 4154's guest (0.299986 s) is another enemy type with its own clip.
             std::printf("        the ped's travel a frame from the pause's end (cm):");
             for (int f = hit + 3; f < hit + 13 && size_t(f + 1) < a.pedPath.size(); ++f) std::printf(" %.2f", (a.pedPath[size_t(f + 1)].z - a.pedPath[size_t(f)].z) * 100.0f);
             std::printf("; %.2f m in all, the hero %.2f m behind it at the hit and %.2f m at its end\n", a.pedPath[size_t(alive.releasedFrame - 1)].z - a.pedPath[size_t(hit)].z,
