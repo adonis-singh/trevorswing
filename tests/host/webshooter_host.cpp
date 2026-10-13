@@ -72,6 +72,20 @@ int main(int argc, char** argv) {
             Check(p.hits == 0 && !p.dead && !p.doomed, name + ": no shot is a hit of GTA's, the ped lives");
         }
     }
+    {  // 1b. One tap at a ped that lives: the web shell lasts as long as the web status' build-up. The hunter's config (the install): a shot's 10 of
+       //     WebbedThreshold 30, WebbedDecayDelay 2 s, WebbedDecayRate 10 a second (the takes' trackers hold these: status_webbed_config_replay on
+       //     dev/webshot-3 .. 5), so the build-up is gone 3 s after the hit: 180 updates at 60 a second.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 6);
+        Script sc = Taps(1, 40);
+        sc.oneHit = false;
+        const Result r = Run(argv, w, sc);
+        const int held = r.shellFirst < 0 ? 0 : r.shellLast - r.shellFirst + 1;
+        std::printf("      one RB tap at a ped that lives: the web shell whole on frames %d .. %d (%d frames)\n", r.shellFirst, r.shellLast, held);
+        Check(!r.threw && w.ped[7].webImpacts == 1 && !w.ped[7].dead, "one tap: one web impact, the ped lives");
+        Check(held >= 178 && held <= 184, "one tap: the web shell is whole for " + std::to_string(held) + " frames (MSM2: 2 s of delay and 1 s of decay, 180), then goes");
+        Check(r.shellLast < sc.frames - 60, "one tap: the shell is gone before the run ends");
+    }
     {  // 2. A tall wall 1 m behind the ped: the web sticks it to the wall (BotStateWallStuck on the bot host), which kills it. The trajectory check's upper probe
        //    meets the wall too: the high stick, kind 6 (React_Webbed_ToWall / React_Webbed_Wall, the body's pivot 1.25 under the wall point).
         PedWorld w;

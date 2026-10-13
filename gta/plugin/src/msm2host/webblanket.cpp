@@ -38,6 +38,8 @@ constexpr size_t kMostShells = 3;
 constexpr int kShellCut = 1;
 // OURS (floor()): a ped webbed in the open lies when his chest is this near the ground under it; the blanket comes then, or after the wait.
 constexpr float kProneHeight = 0.5f, kProneWait = 2.0f;
+// OURS (frame()): how long a shell waits for the web status to take its hit.
+constexpr float kShellTake = 0.1f;
 // OURS (start()): how far from the victim's centre his surface entity is looked for.
 constexpr float kSurfaceReach = 1.5f;
 
@@ -368,6 +370,8 @@ struct HostWebBlankets::Impl {
         int ped;
         float fade = -1.0f;  // as Live's
         std::vector<Mat4> joints;
+        float waited = 0.0f;  // seconds since the hit while the web status has not yet taken it
+        bool taken = false;   // the status has had the hit's build-up
     };
     std::vector<Worn> worn;  // shell(): the peds with an impact web
 
@@ -618,7 +622,7 @@ void HostWebBlankets::shell(int ped) {
     if (!m.shell) return void(++m.skipped);
     for (const Impl::Worn& w : m.worn)
         if (w.ped == ped && w.fade < 0.0f) return;
-    m.worn.push_back({ped, -1.0f, {}});
+    m.worn.push_back({ped, -1.0f, {}, 0.0f, false});
     for (size_t i = 0; i + kMostShells < m.worn.size(); ++i)
         if (m.worn[i].fade < 0.0f) m.worn[i].fade = 0.5f;
 }
@@ -668,8 +672,14 @@ void HostWebBlankets::frame(bool playing, float clipTime, float dt, const Vec3& 
         return false;
     });
     std::erase_if(m.worn, [&](Impl::Worn& w) {
-        // 0x16e7c60: the shell is removed when the web status has no build-up left and its effect has ended. OURS: over half a second.
-        if (w.fade < 0.0f && !world.webbed(w.ped)) w.fade = 0.5f;
+        // 0x16e7c60: the shell is removed when the web status has no build-up left and its effect has ended. OURS: over half a second; and, since the
+        // host puts the shell on at the shot's hit while its tracker has the hit's amount an update later (MSM2 puts it on in the tracker's add), the
+        // test counts only once the status has taken the hit; a hit the status has not taken within kShellTake (a blockout) leaves no shell.
+        if (w.fade < 0.0f) {
+            const bool held = world.webbed(w.ped);
+            if (held) w.taken = true;
+            else if (w.taken || (w.waited += dt) > kShellTake) w.fade = 0.5f;
+        }
         if (w.fade >= 0.0f && (w.fade -= dt) <= 0.0f) return true;
         if (!m.wear(w, world)) return true;
         m.sheets.push_back({&m.shell->model, &m.shell->mask, w.joints, w.fade >= 0.0f ? 1.0f - w.fade / 0.5f : 0.0f, w.ped, kShellCut});
