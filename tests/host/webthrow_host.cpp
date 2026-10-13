@@ -20,12 +20,14 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "actor_events.h"
+#include "audio_trace.h"
 #include "enemy.h"
 #include "msm2/assets.h"
 #include "msm2/web_look.h"
@@ -246,6 +248,7 @@ struct Script {
     int groundHitAt = -1;
     uint32_t reactSeed = 0;  // the bot host's generator starts from this seed (0: its own): a take's draw
     float camYaw = 0.0f;     // the gameplay camera's heading at the start (radians about up, from +z towards +x): where the player looks
+    AudioTrace* audio = nullptr;  // the sounds the host would post, per frame (audio_trace.h)
 };
 
 struct Result {
@@ -311,6 +314,7 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
     seed.ground = true;
     traversal->enter(seed, world);
     takeEnemyClipSounds();
+    if (sc.audio) takeActorEvents(), takeImpactSounds(), takeEnemyActorEvents();  // the earlier runs' leftovers
     Observed observed{seed.pos, seed.vel};
     std::string last;
     Vec3 lastCam{};
@@ -324,6 +328,7 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             if (f >= 60 + t * sc.xEvery && f < 60 + t * sc.xEvery + sc.xFrames) pad.buttons |= Pad::X;
         world.frame = f;
         world.tick(sc.dt);
+        std::deque<EnemyClipSound> pedClipSounds;
         Output out{};
         try {
             out = traversal->step(sc.dt, sc.dt, pad, observed, world);
@@ -355,7 +360,8 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             }
             // The plugin's per-frame log line and its status reply (Host::enemyRow, Host::status): a throw in them is a fatal there, so it is one here.
             (void)enemies.row(), (void)enemies.status();
-            for (const EnemyClipSound& s : takeEnemyClipSounds()) r.pedSounds.emplace_back(f, s.id);
+            pedClipSounds = takeEnemyClipSounds();
+            for (const EnemyClipSound& s : pedClipSounds) r.pedSounds.emplace_back(f, s.id);
             r.status = enemies.status();
         } catch (const std::exception& e) {
             r.threw = true;
@@ -371,6 +377,10 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
         if (out.enemy.attack)
             for (const auto& e : anim.events())
                 if (e.ev->type == 0x3609711f && e.ev->authored && (r.voiceFrames.empty() || r.voiceFrames.back() != f)) r.voiceFrames.push_back(f);  // SoundEvent
+        if (sc.audio) {  // the sounds the host would post this frame (audio_trace.h): the queues this loop read stay in them
+            for (const EnemyClipSound& c : pedClipSounds) sendEnemyClipSound(c);
+            sc.audio->frame(f, &anim.events());
+        }
         g_impactSounds.clear();
         observed = {out.pos, out.vel};
         // The hero's hit pause (docs/re/hit-pause.md): frames of melee_synced on which he does not move at all.
@@ -469,8 +479,22 @@ int main(int argc, char** argv) {
     {  // 1. Y held, RB down with it from 0.15 s in, an unarmed ped: the web throw.
         FloorWorld w;
         w.hasPed = true;
-        const Result r = Run(argv, w, {300, 9, 620});
+        Script sc{300, 9, 620};
+        AudioTrace audio(argv[3]);
+        sc.audio = &audio;
+        const Result r = Run(argv, w, sc);
         show("Y held 5 s with RB from 0.15 s, unarmed ped 5 m ahead", r, w);
+        audio.print("the web throw of a ped");
+        // The sounds (docs/log/claude-audio-combat.md round eight; MSM2's dev/camera-10 9094 .. 9095, a yank into a throw: the take hooks the audio, it has no HeroStateWebYankAndThrow of
+        // kind 0x13 but the same events): the state's yank phase posts HeroWebYankEvent to the hero (HAP_Hero_Weapon_yank_gen_wDLY) and WebYankAndThrowVictimYankedEvent to the
+        // target, whose Conduits answer HAP_CHR_Playable_Throwable_Whoosh_LP_gen and Play_OBJ_Yanked_FlewbyMedium on the ped's object, all on the state's first frame; the line fire's
+        // two lines sound at the shot (HeroRopeFiredEvent: WPN_gdgt_webShooter_traversal_shoot with the haptic, once per line).
+        const int whipFrom = r.states.size() > 1 ? r.states[0].second + r.states[1].second : -1;
+        Check(audio.count("WPN_gdgt_webShooter_traversal_shoot") >= 2 && audio.count("HAP_Hero_Web_Swing_Traversal_Shoot") == 2, "Y + RB, unarmed: both lines sound at the shot (HeroRopeFiredEvent twice)");
+        Check(audio.count("HAP_Hero_Weapon_yank_gen_wDLY") >= 1 && audio.first("HAP_Hero_Weapon_yank_gen_wDLY") == whipFrom, "Y + RB, unarmed: the hero's yank haptic (HeroWebYankEvent) sounds on the web throw's first frame (" +
+              std::to_string(audio.first("HAP_Hero_Weapon_yank_gen_wDLY")) + " against " + std::to_string(whipFrom) + ")");
+        Check(audio.firstOn("HAP_CHR_Playable_Throwable_Whoosh_LP_gen", "ped") == whipFrom && audio.firstOn("Play_OBJ_Yanked_FlewbyMedium", "ped") == whipFrom,
+              "Y + RB, unarmed: the ped's whoosh and fly-by (WebYankAndThrowVictimYankedEvent) sound on the same frame, on the ped's object");
         std::printf("        the ped showed");
         for (const std::string& c : w.clips) std::printf(" %s", c.c_str());
         std::printf("\n");
@@ -1101,7 +1125,16 @@ int main(int argc, char** argv) {
     {  // 3. Y held, a vehicle in view, no ped: the web throw of the vehicle.
         FloorWorld w;
         w.hasVehicle = true;
-        const Result r = Run(argv, w, {300, -1, 620});
+        Script vsc{300, -1, 620};
+        AudioTrace vaudio(argv[3]);
+        vsc.audio = &vaudio;
+        const Result r = Run(argv, w, vsc);
+        vaudio.print("the web throw of a vehicle");
+        // MSM2 has no vehicle on a web: the hero's side is the state's (the yank haptic on its first frame, the clips' sounds); the vehicle has no Conduits, so nothing sounds on it.
+        Check(vaudio.count("HAP_Hero_Weapon_yank_gen_wDLY") >= 1, "a vehicle: the hero's yank haptic sounds (HeroWebYankEvent)");
+        bool onPed = false;
+        for (const AudioTrace::Post& p : vaudio.posts) onPed |= p.who.rfind("ped", 0) == 0;
+        Check(!onPed, "a vehicle: nothing sounds on a ped's object (the vehicle has no sound source of its own: OURS, MSM2 has no vehicle on a web)");
         show("Y held 5 s, a vehicle 8 m ahead", r, w);
         Check(!r.threw, "Y, vehicle: no exception");
         Check(r.after("idle", "web_whip") && r.frames("web_line_fire") == 0, "Y, vehicle: the ground idle takes the web throw (no line fire: the state fires its own line)");
