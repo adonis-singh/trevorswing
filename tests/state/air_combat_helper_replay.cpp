@@ -10,7 +10,11 @@
 //    record's fields are those the helper's output implies (flag 3 for the hit means bit 0 set; the target and the no-target byte of the enter);
 //    the WAM selector match is "the entry the exe picked"; the entries before it are placeholders (disabled), so the pick's index and its filters are
 //    checked for the picked entry only; the entries after it, and every entry the exe did NOT pick, are not in the take.
-// Usage: state_air_combat_helper_replay <recordings dir> [session ...]
+// With --install (state_air_combat_config_replay) the config is not rebuilt from the take's dumps but read from the install (port/assets/air_combat_config.cpp,
+// configs/hero/hero_air_combat.config) and the entry the pick takes is the install's entry at the index the exe left in the helper (+0x70); the entry must equal
+// the take's dump of the exe's, the visited count entries likewise, and the params built from the install's entry and count entry must equal the hero's
+// acm_init params bit for bit. The count entry is the ported walk's, over the install's counts. Needs the game files (MSM2_DIR, or ~/Games/MSM2).
+// Usage: state_air_combat_helper_replay <recordings dir> [--install] [session ...]
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -19,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "msm2/air_combat_config.h"
 #include "msm2/air_combat_helper.h"
 #include "recording.h"
 
@@ -30,6 +35,11 @@ namespace {
   std::exit(2);
 }
 // The classes of the nodes' vtables (re/rtti.py vt, image RVAs).
+uint32_t Bits(float v) {
+  uint32_t b;
+  std::memcpy(&b, &v, 4);
+  return b;
+}
 uint32_t CurveType(uint64_t vt) {
   switch (vt) {
     case 0x57bfe60: return 0x7c95d2b7;  // AirCombatMotionHeightEaseIn
@@ -71,7 +81,20 @@ enum Kind { kHit, kEnterA, kEnterB, kExit, kAdd, kFlag, kPick, kSet, kCfg, kCfgA
 int main(int argc, char** argv) {
   ts::Checker k{"state_air_combat_helper_replay"};
   std::vector<std::string> sessions;
-  for (int i = 2; i < argc; i++) sessions.push_back(argv[i]);
+  bool install = false;
+  for (int i = 2; i < argc; i++) {
+    if (std::string(argv[i]) == "--install") install = true;
+    else sessions.push_back(argv[i]);
+  }
+  if (install) k.name = "state_air_combat_config_replay";
+  AirCombatConfig inst;
+  if (install) {
+    const char* game = std::getenv("MSM2_DIR");
+    const assets::Archives archives(game ? std::string(game) : std::string(std::getenv("HOME")) + "/Games/MSM2");
+    inst = LoadAirCombatConfig(archives);
+    std::fprintf(stderr, "the install's config: %zu entries, %zu count entries, flyers reset %d, no-melee reset time %g\n", inst.moves.size(), inst.counts.size(),
+                 int(inst.resetMoveCountForFlyers), inst.noMeleeResetTime);
+  }
   if (sessions.empty()) sessions = {"dev/aircombat-1"};
   size_t nHit = 0, nEnterA = 0, nEnterB = 0, nExit = 0, nAdd = 0, nBuilt = 0, nParamsOk = 0, nCopies = 0, nSteps = 0, nStepsChecked = 0, nNoOps = 0, nPickIndex = 0, nCounts = 0;
   for (const auto& name : sessions) {
@@ -83,7 +106,7 @@ int main(int argc, char** argv) {
     const std::pair<const char*, int> hooks[] = {{"hac_hit", kHit}, {"hac_enter_a", kEnterA}, {"hac_enter_b", kEnterB}, {"hac_exit", kExit}, {"hac_3dd0", kAdd},
                                                  {"hac_3210", kFlag}, {"hac_pick", kPick}, {"hac_set", kSet}, {"hac_cfg", kCfg}, {"hac_cfg_at", kCfgAt},
                                                  {"hac_f154", kF154}, {"hac_step", kStep}, {"acm_init", kInit}, {"acm_copy", kCopy}, {"acm_update", kUpdate}};
-    static std::vector<ts::Call> store[16];
+    static std::vector<ts::Call> store[16];  // (the calls point into rec)
     for (const auto& [hook, kind] : hooks) {
       store[kind] = rec.calls(hook);
       for (const ts::Call& c : store[kind]) evs.push_back({&c, kind, c.pre ? c.pre->qpc : c.post->qpc, c.post ? c.post->qpc : c.pre->qpc});
@@ -109,6 +132,21 @@ int main(int argc, char** argv) {
     }
     if (!haveCfg) Die("no config read in the take");
     const uint32_t countTotal = At<uint32_t>(std::span<const uint8_t>(cfgBytes), 0x50);
+    if (install) {
+      k.eq_u32(inst.resetMoveCountForFlyers, base.resetMoveCountForFlyers, "the install's ResetMoveCountForFlyers is the take's config's (+0x30)", 0);
+      k.eq_f32(inst.noMeleeResetTime, base.noMeleeResetTime, "the install's NoMeleeTargetMoveCountResetTime is the take's (+0x34)", 0);
+      k.eq_u32(uint32_t(inst.counts.size()), countTotal, "the install's count entries are the take's config's (+0x50)", 0);
+      k.eq_u32(inst.defaultCushion && inst.defaultCushion->type == base.defaultCushion->type, 1, "the install's default cushion is the take's type", 0);
+    }
+    const auto sameCurve = [&](const std::optional<AirCombatCurveNode>& a, const std::optional<AirCombatCurveNode>& b, const char* what, uint64_t frame) {
+      // (a null pointer and a node of the base class both give no curve: the dump of a null pointer is none)
+      const bool ia = a && a->type != kAirCombatMotionBase, ib = b && b->type != kAirCombatMotionBase;
+      k.eq_u32(ia, ib, what, frame);
+      if (!ia || !ib) return;
+      k.eq_u32(a->type, b->type, what, frame), k.eq_u32(a->enabled, b->enabled, what, frame);
+      k.eq_f32(a->f10, b->f10, what, frame), k.eq_f32(a->f14, b->f14, what, frame);
+      if (a->type == 0xafb071d8) k.eq_f32(a->f18, b->f18, what, frame), k.eq_u32(a->f1c, b->f1c, what, frame), k.eq_f32(a->f20, b->f20, what, frame);
+    };
 
     struct Env final : AirCombatHelperEnv {
       AirCombatConfig cfg;
@@ -220,16 +258,54 @@ int main(int argc, char** argv) {
           env.cfg.moves.push_back(e);
           env.pickedEntry = &env.cfg.moves.back();
           ++nPickIndex;
+          if (install) {
+            if (top.kind == kEnterB) {  // no index slot: the install's first entry that equals the exe's
+              pickIndex = -1;
+              for (size_t j = 0; j < inst.moves.size() && pickIndex < 0; ++j) {
+                const AirCombatMoveEntry& c = inst.moves[j];
+                if (c.enabled == e.enabled && c.moveCount == e.moveCount && Bits(c.maxFallSpeed) == Bits(e.maxFallSpeed) && c.count1c == e.count1c &&
+                    c.count20 == e.count20 && c.fallOverride == e.fallOverride && Bits(c.fallBlend) == Bits(e.fallBlend) && c.applyMoveCount == e.applyMoveCount &&
+                    (c.moveMotion.has_value() == e.moveMotion.has_value()) && (c.impactMotion.has_value() == e.impactMotion.has_value()))
+                  pickIndex = int(j);
+              }
+              k.eq_u32(pickIndex >= 0, 1, "the exe's picked entry is in the install", call.frame);
+            }
+            if (pickIndex < 0 || size_t(pickIndex) >= inst.moves.size()) Die("the picked entry's index is not in the install's list");
+            const AirCombatMoveEntry& c = inst.moves[size_t(pickIndex)];
+            const uint64_t f = call.frame;
+            k.eq_u32(c.enabled, e.enabled, "the install's entry: Enabled", f), k.eq_u32(c.applyMoveCount, e.applyMoveCount, "the install's entry: ApplyMoveCountMotion", f);
+            k.eq_u32(uint32_t(c.count1c), uint32_t(e.count1c), "the install's entry: +0x1c", f), k.eq_u32(uint32_t(c.count20), uint32_t(e.count20), "the install's entry: +0x20", f);
+            k.eq_u32(c.ignoreVsFlyers, e.ignoreVsFlyers, "the install's entry: IgnoreVsFlyers", f), k.eq_u32(uint32_t(c.moveCount), uint32_t(e.moveCount), "the install's entry: MoveCount", f);
+            k.eq_f32(c.maxFallSpeed, e.maxFallSpeed, "the install's entry: MaxFallSpeed", f);
+            k.eq_u32(c.fallOverride, e.fallOverride, "the install's entry: ApplyDuringStandardFallState", f);
+            k.eq_f32(c.fallHold, e.fallHold, "the install's entry: MaxDuration", f), k.eq_f32(c.fallBlend, e.fallBlend, "the install's entry: BlendOutDuration", f);
+            k.eq_u32(c.move && c.move->type == kAirCombatMoveWAM, 1, "the install's entry: the Move is a WAM selector (the class hash by name)", f);
+            sameCurve(c.moveMotion, e.moveMotion, "the install's entry: MoveMotion", f), sameCurve(c.impactMotion, e.impactMotion, "the install's entry: ImpactMotion", f);
+            k.eq_u32(c.cushionType, e.cushionType, "the install's entry: the cushion's type", f);
+            if (c.cushionType == 0x52e7b3dd) k.eq_u32(c.cushion && e.cushion && c.cushion->f8 == e.cushion->f8 && c.cushion->fc == e.cushion->fc, 1, "the install's entry: the cushion", f);
+            env.cfg = inst;
+            env.pickedEntry = &env.cfg.moves[size_t(pickIndex)];
+          }
+        } else if (install) {
+          env.cfg = inst;
+          env.pickedEntry = nullptr;
         }
       }
+      if (install && !env.pickedEntry) env.cfg = inst;
       // the count entries the walk visited, as many as the config holds
-      env.cfg.counts.assign(countTotal, AirCombatCountEntry{INT32_MAX, std::nullopt});
+      if (!install) env.cfg.counts.assign(countTotal, AirCombatCountEntry{INT32_MAX, std::nullopt});
       for (const Ev* ce : inWindow(kCfgAt)) {
         const uint32_t index = uint32_t(ce->call->pre_regs().rdx);
         if (index >= countTotal) Die("a count entry past the config's end");
         const auto eb = *Dump(*ce->call, 1, "e");
-        env.cfg.counts[index].maxHitCount = At<int32_t>(eb, 0x18);
-        env.cfg.counts[index].moveMotion = At<uint64_t>(eb, 0x20) ? curveOf(Dump(*ce->call, 1, "e20")) : std::nullopt;
+        const std::optional<AirCombatCurveNode> node = At<uint64_t>(eb, 0x20) ? curveOf(Dump(*ce->call, 1, "e20")) : std::nullopt;
+        if (install) {
+          k.eq_u32(uint32_t(inst.counts[index].maxHitCount), At<uint32_t>(eb, 0x18), "the install's count entry: MaxHitCount", call.frame);
+          sameCurve(inst.counts[index].moveMotion, node, "the install's count entry: MoveMotion", call.frame);
+        } else {
+          env.cfg.counts[index].maxHitCount = At<int32_t>(eb, 0x18);
+          env.cfg.counts[index].moveMotion = node;
+        }
         ++nCounts;
       }
       // the record, as far as the helper's output implies it
