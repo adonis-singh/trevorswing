@@ -363,6 +363,9 @@ int main(int argc, char** argv) {
                     same = std::fabs(acRows[size_t(heroFrom + n)].heroStep - (v0 + v1) * 0.5f / 60.0f) < 1e-5f;
                 }
                 Check(same, name + ": the hero's component steps the same curve from his first unpaused update (-0.03222, -0.03, ... m)");
+                // The frame after the hit is the hero's hit pause: his component stands (dev/aircombat-1 7928: both components' updates are paused, step 0).
+                Check(acRows[size_t(h1 + 1)].hero && acRows[size_t(h1 + 1)].heroStep == 0.0f && acRows[size_t(h1 + 2)].heroStep < -0.03f,
+                      name + ": the hero's component stands in the frame after the hit (his hit pause) and steps from the next");
                 // The ped's steps are the component's: some offset j (the frames before its state takes them: the join, the hit pause) from which 8 frames of its
                 // height change equal the curve's steps.
                 std::vector<float> dy;
