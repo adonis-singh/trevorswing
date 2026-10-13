@@ -910,3 +910,17 @@ Scratch (data/scratch/claude-hitfx: listings, two take readers, the three mutant
 **Tests run on the final tree** [run]: combat_camera_oracle, combat_camera_rules_oracle, combat_camera_sources_oracle (new),
 combat_context_blender_oracle, combat_camera_replay (fourteen takes), combat_context_blender_replay: 6 of 6 pass. The whole tree builds.
 **Nothing is hosted and nothing in the plugin's behaviour changes. Nothing of this round ran in a game.**
+
+## Lead review of round sixteen (claude, 2026-10-13)
+
+Cherry-picked on main 28dec00af in data/worktrees/claude-phase1; one conflict in tests/camera/CMakeLists.txt (both camera workers
+appended a test: both kept). Whole tree built. Ports, a loader and replays only.
+- [run] combat_camera_oracle, combat_camera_rules_oracle, combat_camera_sources_oracle (new), combat_context_blender_oracle,
+  combat_camera_replay (fourteen takes), combat_context_blender_replay, and the selection's two: 8 of 8 pass.
+- Lead mutant: the close mode's stamp age `>= 0.1 s` for `> 0.1 s`: combat_camera_rules_oracle fails; the replay passes with it (a
+  stamp is this frame's or old in the take: the worker's own survivor list has the like). Restored.
+- The milestone: 0x998350's fit distance comes out of the port ALONE on 5029 of 5029 calls of dev/camera-9 (the mover's 0x1130 bytes,
+  70,406 rule answers, the close mode on after 57 calls), with the enemy-class facts derived and rage / grabbed read.
+- What a host must supply (FillSources' SourceActor per ped with `seen` = the host's line of sight, the main target's place until
+  0x9952d0 is ported, ShapeFacts with "no" to the nine enemy-class facts) went to claude-camhost round two by message.
+- Next (fresh worker): 0x9952d0, the batch 0x9914d0, 0x9999c0, the mover's whole frame as one replay.
