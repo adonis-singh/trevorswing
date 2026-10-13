@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -62,27 +62,33 @@ def over(layers):
 def halo():
     """White rings around the head as MSM2 draws them (dev/spidersense-1 n=3358 from behind, n=1062 from the side): a
     dark frosted disc to 0.43, thin rings at 0.46 / 0.67 / 1.0 and a band of 56 radial blades slanted 0.7 of a pitch
-    over the band, every other one reaching past the outer ring, widening and brightening outward."""
+    over the band, ragged in length and brightness, widening and brightening outward."""
     n = HALO_SIZE
     y, x = np.mgrid[0:n, 0:n].astype(np.float64)
     c = (n - 1) / 2
     r = np.hypot(x - c, y - c) / c * HALO_EDGE
     th = np.arctan2(y - c, x - c)
-    disc = 0.30 * (1 - smooth(r, 0.40, 0.44))
+    disc = 0.22 * (1 - smooth(r, 0.40, 0.44))
     line = lambda at, w, a: a * np.exp(-((r - at) / w) ** 2)
     rings = np.maximum.reduce([line(0.455, 0.008, 0.55), line(0.67, 0.009, 0.55), line(0.995, 0.011, 0.95)])
     count = 56
-    phase = (th * count / (2 * np.pi) + 0.7 * (r - 0.5) / 0.5) % 1.0
+    pos = th * count / (2 * np.pi) + 0.7 * (r - 0.5) / 0.5
+    phase = pos % 1.0
     across = np.abs(phase - 0.5)
-    odd = (np.floor(th * count / (2 * np.pi) + 0.7 * (r - 0.5) / 0.5) % 2) == 1
-    half = 0.24 + 0.16 * np.clip((r - 0.5) / 0.5, 0, 1)
-    end = np.where(odd, 1.08, 0.97)
-    blade = (1 - smooth(across, half * 0.7, half)) * smooth(r, 0.49, 0.56) * (1 - smooth(r, end - 0.03, end))
-    blade *= 0.45 + 0.55 * np.clip((r - 0.5) / 0.47, 0, 1)
+    idx = np.floor(pos).astype(int) % count
+    rng = np.random.default_rng(7)   # per blade: its length and brightness (MSM2's blades are ragged, dev/spidersense-1 n=3358)
+    length = rng.uniform(0.93, 1.08, count)[idx]
+    bright = rng.uniform(0.65, 1.0, count)[idx]
+    half = 0.30 + 0.14 * np.clip((r - 0.5) / 0.5, 0, 1)
+    blade = (1 - smooth(across, half * 0.75, half)) * smooth(r, 0.55, 0.62) * (1 - smooth(r, length - 0.03, length))
+    blade *= (0.35 + 0.50 * np.clip((r - 0.55) / 0.42, 0, 1)) * bright * 1.15
+    blade = np.clip(blade, 0, 0.95)
     blade *= 0.85 + 0.15 * np.cos(th - 0.6)
     edge = 1 - smooth(r, 1.08, HALO_EDGE)
     white = np.maximum(rings, blade) * edge
-    return over([((0, 0, 0), disc), ((1, 1, 1), white)])
+    out = over([((0, 0, 0), disc), ((1, 1, 1), white)])
+    out[..., 3] = np.asarray(Image.fromarray(np.round(out[..., 3] * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.1))) / 255.0
+    return out
 
 
 def glow():
@@ -108,7 +114,7 @@ def bead(red):
     edge_dist = np.where(cap, (1 - e) * 0.88, h - np.abs(u))   # across-the-edge distance in half-widths
     thick = np.where(cap, 0.16, 0.055)
     outline = np.exp(-(np.maximum(edge_dist, 0) / thick) ** 2) * inside
-    fill = np.where(inside, (0.62 if red else 0.12) + (0.0 if red else 0.10) * v, 0.0)
+    fill = np.where(inside, (0.62 if red else 0.20) + (0.0 if red else 0.12) * v, 0.0)
     soft = 1 - smooth(-edge_dist, 0.0, 0.03)  # anti-aliased silhouette
     alpha = np.maximum(outline * 0.95, fill) * np.clip(soft, 0, 1) * inside
     if red:

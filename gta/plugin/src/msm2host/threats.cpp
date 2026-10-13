@@ -299,7 +299,8 @@ void GtaThreats::apply(int self, const ThreatOutput& out, const Mat4& camera, fl
             const float r = kHaloRadius * kHaloEdge * scale;
             const GVec corner[4] = {add(add(centre, camRight, -r), camUp, r), add(add(centre, camRight, r), camUp, r),
                                     add(add(centre, camRight, r), camUp, -r), add(add(centre, camRight, -r), camUp, -r)};
-            texturedQuad("ss_halo", corner, 255, 255, 255, int(255 * shown));
+            const int tint = int(255 - 60 * red_);  // the rings turn pink in the red stage (dev/spidersense-1 n=3397)
+            texturedQuad("ss_halo", corner, 255, tint, tint, int(255 * shown));
         }
     }
     // The ranged warnings: MSM2's chain of drops (SpiderSenseRangedWarning) from each warned shooter's gun hand to the hero's head,
