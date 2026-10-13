@@ -1,7 +1,7 @@
 // Replay of Camera2::CombatCameraMover (port/camera/combat_camera.cpp) on the takes with the ccm_* hooks. Two kinds of take:
 // - dev/hitfx-3 .. 7: ccm_solve has the mover's first 0x800 bytes before and after every solve, ccm_ctx the context blender's +0x228 .. +0x548. Only the
 //   distance step 0x996a50 inside the solve can run (the solve reads the mover above +0x800): the 0x800 bytes after, from the bytes before.
-// - dev/camera-1 .. 6 (re/specs/enemyreact/combat_camera.spec): the mover's whole 0x1130 bytes, and the solve's callees. The solve vf23 0x990870 runs
+// - dev/camera-1 .. 7 (re/specs/enemyreact/combat_camera.spec): the mover's whole 0x1130 bytes, and the solve's callees. The solve vf23 0x990870 runs
 //   whole: the 0x1130 bytes after, the collision's arguments (ccm_collide), the position the camera actor's node takes (nav_cam2 after FrameB); and
 //   beside it the framing frustum 0x994f50 (ccm_planes' arguments), its planes 0x9945e0 (ccm_planes' result) and the framing push 0x993100
 //   (ccm_frame's pivot in and out).
@@ -21,8 +21,9 @@
 // The game clock 0xc10e6e0 is not dumped: it is taken from the first change the take shows (+0x570 after) and then advanced by the recording's frame
 // dt; every later change's +0x570 checks it. The zoom entry pick 0x996910 (it runs in vf13, before the solve) is checked through the words it left in
 // the image before the solve; no take's context names an entry, so only the unnamed case is seen.
-// vf13's steps (dev/camera-4 .. 6: ccm_track, ccm_zoom, ccm_pitch with the mover whole): 0x9975b0 runs whole with searched inputs (below, at its
-// loop); 0x997ea0 and 0x996b40 are checked for their write sets only (their inputs are in no dump).
+// vf13's steps. dev/camera-4 .. 6 (ccm_track, ccm_zoom, ccm_pitch with the mover whole): 0x9975b0 runs whole with searched inputs (at its loop);
+// 0x997ea0 and 0x996b40 are checked for their write sets only. dev/camera-7 (round thirteen's hooks: what the three read outside the mover): all
+// three run whole with their inputs read; what is still searched or not replayed is said at each loop (after the solves).
 //   combat_camera_replay <recordings dir> <MSM2 install> [session ...]
 #include <algorithm>
 #include <cmath>
@@ -83,6 +84,18 @@ struct Timeline {
     }
 };
 
+// A dump's bytes, or nothing where the game could not read it (a null pointer in the expression).
+std::span<const uint8_t> Opt(const ts::Call& c, bool post, const char* label) {
+    const ts::CallRecord* r = post ? c.post : c.pre;
+    if (!r) return {};
+    for (const auto& def : c.hook->dumps)
+        if ((def.phase != 0) == post && def.label == label)
+            for (const auto& d : r->dumps)
+                if (d.id == def.id) return d.ok ? d.data : std::span<const uint8_t>{};
+    return {};
+}
+bool SameF(float a, float b) { return Same(&a, &b, 4); }
+
 // The solve's collision from the take: ccm_collide's arguments are the check, its results the answer.
 struct TakeWorld final : cc::SolveWorld {
     const ts::Call* call = nullptr;
@@ -116,12 +129,12 @@ int main(int argc, char** argv) {
     const float kAspect = 16.0f / 9.0f;
     std::vector<std::string> sessions;
     for (int i = 3; i < argc; i++) sessions.push_back(argv[i]);
-    if (sessions.empty()) sessions = {"dev/hitfx-3", "dev/hitfx-4", "dev/hitfx-5", "dev/hitfx-6", "dev/hitfx-7", "dev/camera-1", "dev/camera-2", "dev/camera-3", "dev/camera-4", "dev/camera-5", "dev/camera-6"};
+    if (sessions.empty()) sessions = {"dev/hitfx-3", "dev/hitfx-4", "dev/hitfx-5", "dev/hitfx-6", "dev/hitfx-7", "dev/camera-1", "dev/camera-2", "dev/camera-3", "dev/camera-4", "dev/camera-5", "dev/camera-6", "dev/camera-7"};
     for (const std::string& session : sessions) {
-        const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"ccm_solve", "ccm_ctx", "ccm_frame", "ccm_planes", "ccm_collide", "ccm_dir", "nav_cam2", "hfx_turn", "ccm_pitch", "ccm_track", "nav_hero", "ccm_zoom"});
+        const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"ccm_solve", "ccm_ctx", "ccm_frame", "ccm_planes", "ccm_collide", "ccm_dir", "nav_cam2", "hfx_turn", "ccm_pitch", "ccm_track", "nav_hero", "ccm_zoom", "ccm_tlock", "ccm_tframer", "ccm_tattack", "ccm_tmain", "ccm_tpos", "ccm_pbase", "ccm_poff", "ccm_pblend", "ccm_pstep", "ccm_pease", "ccm_limit", "ccm_blend"});
         // vf13's last step 0x996b40 (CollisionSourceStep): what it reads of the hero (matrix, components, position) is in no dump, so only its write
         // set is checked: the mover after the call is the mover before but for the collision source +0xfd4 .. +0xfdf.
-        if (rec.hook_by_name("ccm_pitch")) {
+        if (rec.hook_by_name("ccm_pitch") && !rec.hook_by_name("ccm_limit")) {
             int calls = 0, onlySource = 0, moved = 0;
             for (const auto& c : rec.calls("ccm_pitch")) {
                 const auto pre = c.pre_dump("self"), post = c.post_dump("self");
@@ -142,7 +155,7 @@ int main(int argc, char** argv) {
         // the hero's position among nav_hero's of the frame, the frame before and the frame after (nav_hero is taken before the hero's update,
         // the camera runs after it). A source that is not among the targets after is given a place beyond the distances: whether the exe dropped it by
         // distance or by its component's skip byte is not seen. So this checks the order, the cap, the copies, the pitch and the kept target's rules.
-        if (rec.hook_by_name("ccm_track") && rec.hook_by_name("nav_hero")) {
+        if (rec.hook_by_name("ccm_track") && rec.hook_by_name("nav_hero") && !rec.hook_by_name("ccm_tpos")) {
             std::map<uint64_t, Vec3> heroAt;
             for (const auto& c : rec.calls("nav_hero"))
                 if (const auto xf = c.pre_dump("xf"); xf.size() >= 0x40) heroAt[c.frame] = Get<Vec3>(xf.data(), 0x30);
@@ -218,7 +231,7 @@ int main(int argc, char** argv) {
         // vf13's 0x997ea0 (PivotTrack): the hero's matrix, the camera actor's place, the ground and pivot components are in no dump (the spec has
         // hooks for them since round thirteen: no take yet), so only its write set is checked: the target +0xfb0, the pivot +0xfbc, the ground's
         // three words +0xfc8 .. +0xfd3, and nothing else.
-        if (rec.hook_by_name("ccm_zoom")) {
+        if (rec.hook_by_name("ccm_zoom") && !rec.hook_by_name("ccm_pbase")) {
             int calls = 0, only = 0, copied = 0;
             for (const auto& c : rec.calls("ccm_zoom")) {
                 const auto pre = c.pre_dump("self"), post = c.post_dump("self");
@@ -242,6 +255,8 @@ int main(int argc, char** argv) {
             pitchOffsets = 0, pitchUnknown = 0, aspectUnknown = 0, aspectLow = 0, aspectHigh = 0, actorFromFrame = 0, actorKept = 0, shortened = 0, pastLimit = 0, framingOff = 0;
         float limitLow = -std::numeric_limits<float>::infinity(), limitHigh = std::numeric_limits<float>::infinity();  // the scale limit is in [low, high)
         std::map<uint64_t, uint32_t> ruleOf;  // a rule pointer -> the rule speeds that reproduce every call so far (a bit each)
+        struct LensAt { uint64_t qpc; float lens, aspect; };
+        std::vector<LensAt> lenses;  // the camera's lens and the viewport's aspect after every solve that ran
         bool haveClock = false, havePosition = false;
         double now = 0;
         uint64_t clockFrame = 0;
@@ -385,6 +400,7 @@ int main(int argc, char** argv) {
                 haveClock = true, now = timeAfter, clockFrame = c.frame;
             }
             if (!whole) continue;
+            if (okRules && !std::isnan(lens)) lenses.push_back({c.post->qpc, lens, in.viewport41c});
 
             // The solve's other results, and its callees on their own.
             if (collideCall) ++collided, argsSame += okRules && okArgs;
@@ -423,6 +439,285 @@ int main(int argc, char** argv) {
                 pushesSame += Same(&got, fc->post_dump("out").data(), 12);
                 pushesMoved += !Same(&pivot, fc->post_dump("out").data(), 12);
             }
+        }
+        // ---- vf13's steps with their inputs read (dev/camera-7: round thirteen's hooks) ------------------------------------------------------
+        // The blender's image at a time: the last ccm_blend that ended before it (the update runs once a frame, before the camera's FrameA).
+        std::vector<std::pair<uint64_t, const ts::Call*>> blendAt;
+        std::vector<ts::Call> blendCalls;
+        if (rec.hook_by_name("ccm_blend")) blendCalls = rec.calls("ccm_blend");
+        for (const auto& c : blendCalls) blendAt.push_back({c.post->qpc, &c});
+        std::sort(blendAt.begin(), blendAt.end());
+        const auto blendBefore = [&](uint64_t qpc) -> const ts::Call* {
+            const auto it = std::lower_bound(blendAt.begin(), blendAt.end(), qpc, [](const auto& a, uint64_t q) { return a.first < q; });
+            return it == blendAt.begin() ? nullptr : std::prev(it)->second;
+        };
+        const Timeline limits(rec, "ccm_limit"), zooms(rec, "ccm_zoom");
+        // 0x993460's answer is read (ccm_limit: the height in xmm1, the answer in xmm0): the ground component's ceiling and floor are in no dump,
+        // so LimitHeight itself is not replayed, only its place in its two callers. A changed height is given as a ceiling at that height.
+        const auto limitOf = [&](const ts::Call& outer, cc::SourceIn& in, int& changed) {
+            const auto inside = limits.Inside(outer);
+            if (inside.size() != 1) return false;
+            const float y = inside[0]->pre_regs().xmm_f(1), out = inside[0]->post_regs().xmm_f(0);
+            in.ceiling = !SameF(y, out), in.ceilingY = out, in.floor = false, in.groundLimit = 0, in.ceilingLimit = 0;
+            changed += in.ceiling;
+            return true;
+        };
+        // 0x997ea0 (PivotTrack) whole. Read: the mover before, dt (xmm1), snap (r9b), the hero's matrix (`heroxf`: the node's actor's; the node's
+        // own copy +0x78, which its vf11 returns, is in the dump for its first 8 bytes only: compared), the camera actor's place (ccm_pbase), the
+        // blended BasePivot's offset and MaxGroundInfluenceScreenPct (the blender's image: +0x130, +0x140), the ground's height as ProfileStep got it
+        // (ccm_pstep's xmm1), the offset component's y (ccm_poff +0x58), the pivot component and its config (ccm_pblend), the camera's lens (what the
+        // last solve set), 0x993460's answer. Searched: whether the ground was found when its height is the base's (the clamp alone differs), the
+        // viewport's aspect (within 8 ulps of 16 / 9, as the solve's), the ground's height on a snap (the eased height the image has after).
+        if (rec.hook_by_name("ccm_pbase") && whole) {
+            const Timeline bases(rec, "ccm_pbase"), offs(rec, "ccm_poff"), pblends(rec, "ccm_pblend"), steps(rec, "ccm_pstep"), eases(rec, "ccm_pease");
+            int calls = 0, same = 0, snaps = 0, noInput = 0, nodeSame = 0, foundRead = 0, foundEither = 0, blendOn = 0, blendSame = 0, blendMoved = 0, limited = 0, lowered = 0, noGround = 0, aspectOff = 0;
+            std::string first;
+            for (const auto& c : zooms.calls) {
+                const auto pre = c.pre_dump("self"), post = c.post_dump("self");
+                const auto xf = Opt(c, false, "heroxf"), node = Opt(c, false, "node");
+                const auto inBase = bases.Inside(c), inOff = offs.Inside(c), inBlend = pblends.Inside(c), inStep = steps.Inside(c), inEase = eases.Inside(c);
+                const ts::Call* blend = blendBefore(c.pre->qpc);
+                ++calls;
+                cc::PivotIn in;
+                cc::SourceIn limit;
+                in.snap = (c.pre_regs().r9 & 0xff) != 0;
+                snaps += in.snap;
+                const auto lensIt = std::lower_bound(lenses.begin(), lenses.end(), c.pre->qpc, [](const LensAt& a, uint64_t q) { return a.qpc < q; });
+                if (xf.size() < 0x40 || inBase.size() != 1 || inBlend.size() != 1 || !blend || !limitOf(c, limit, limited) || (lensIt == lenses.begin() && !inEase.empty() && !in.snap)) {
+                    ++noInput;
+                    continue;
+                }
+                const float dt = c.pre_regs().xmm_f(1);
+                in.hero = ts::at<msm2::Mat4>(xf, 0);
+                nodeSame += node.size() >= 0x80 && Same(node.data() + 0x78, xf.data(), 8);
+                in.base = ts::at<Vec3>(inBase[0]->post_dump("out"), 0);
+                const auto image = blend->post_dump("self");
+                in.pivotOffset = ts::at<Vec3>(image, 0x130), in.groundInfluence = ts::at<float>(image, 0x140);
+                in.ground = !inEase.empty();  // ExpDecay runs in the ground component's branch alone
+                noGround += !in.ground;
+                in.lens = lensIt == lenses.begin() ? 1.0f : std::prev(lensIt)->lens;
+                const float aspect0 = lensIt == lenses.begin() ? kAspect : std::prev(lensIt)->aspect;
+                in.offsetComponent = !inOff.empty();
+                if (in.offsetComponent) in.offsetY = ts::at<float>(inOff[0]->pre_dump("comp"), 0x58);
+                {
+                    const auto comp = inBlend[0]->pre_dump("comp");
+                    const auto cfg = Opt(*inBlend[0], false, "cfg");
+                    in.blend.on = comp[0xb0] != 0, in.blend.weight = ts::at<float>(comp, 0xbc), in.blend.from = ts::at<Vec3>(comp, 0x7c), in.blend.to = ts::at<Vec3>(comp, 0x90);
+                    if (cfg.size() >= 0x60) in.blend.fraction = ts::at<float>(cfg, 0x58), in.blend.limit = ts::at<float>(cfg, 0x5c);
+                    else in.blend.on = false;
+                    const Vec3 pivot = ts::at<Vec3>(inBlend[0]->pre_dump("pivot"), 0), got = cc::PivotBlend(in.blend, pivot);
+                    blendOn += in.blend.on, blendSame += Same(&got, inBlend[0]->post_dump("out").data(), 12), blendMoved += !Same(&pivot, inBlend[0]->post_dump("out").data(), 12);
+                }
+                float heights[2];
+                int found[2], tries = 0;
+                if (!in.ground) heights[0] = 0, found[0] = 0, tries = 1;
+                else if (inStep.empty()) heights[0] = heights[1] = ts::at<float>(post, cc::kGroundY), found[0] = 1, found[1] = 0, tries = 2;  // a snap: the height is the image's after
+                else if (const float y = inStep[0]->pre_regs().xmm_f(1); !SameF(y, in.base.y)) heights[0] = y, found[0] = 1, tries = 1, ++foundRead;
+                else heights[0] = heights[1] = y, found[0] = 0, found[1] = 1, tries = 2, ++foundEither;
+                bool ok = false;
+                int okUlps = 0;
+                for (int t = 0; t < tries && !ok; t++)
+                    for (int ulps = 0; ulps <= 16 && !ok; ulps++)
+                        for (int sign : {1, -1}) {
+                            if (ok || (ulps == 0 && sign < 0)) continue;
+                            in.viewport41c = __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, aspect0) + uint32_t(sign * ulps));
+                            in.groundFound = found[t] != 0, in.groundY = heights[t];
+                            std::vector<uint8_t> m(pre.begin(), pre.end());
+                            cc::PivotTrack(m.data(), dt, in, limit);
+                            ok = Same(m.data(), post.data(), cc::kMoverSize);
+                            okUlps = ulps;
+                            if (!ok && first.empty() && t == tries - 1 && ulps == 16 && sign < 0)
+                                for (size_t at = 0; at < cc::kMoverSize; at++)
+                                    if (m[at] != post[at]) {
+                                        char b[64];
+                                        std::snprintf(b, sizeof b, " (first: frame %llu +0x%zx)", (unsigned long long)c.frame, at);
+                                        first = b;
+                                        break;
+                                    }
+                        }
+                same += ok, aspectOff += ok && okUlps != 0;
+                lowered += ts::at<float>(post, cc::kGroundOffset) != 0.0f;
+            }
+            Check(calls > 0 && same + noInput == calls && noInput <= 4, session + " 0x997ea0 whole with its inputs read: the mover's 0x1130 bytes after on " + std::to_string(same) + " of " + std::to_string(calls) + " calls (" + std::to_string(noInput) +
+                                                           " without an input's dump)" + first + "; " + std::to_string(snaps) + " snaps, the node's copy of the hero's matrix begins as the actor's on " + std::to_string(nodeSame) +
+                                                           ", no ground component on " + std::to_string(noGround) + ", the ground's height read on " + std::to_string(foundRead) + " and the base's own (found or not: searched) on " +
+                                                           std::to_string(foundEither) + ", the pivot lowered toward the ground after on " + std::to_string(lowered) + ", the aspect another than the last solve's on " + std::to_string(aspectOff) +
+                                                           ", the height limited on " + std::to_string(limited));
+            Check(blendSame == calls - noInput, session + " 0x9d5ea0's pivot out from the pivot in, the component and its config (" + std::to_string(blendSame) + " of " + std::to_string(calls - noInput) + "; the blend on on " +
+                                                    std::to_string(blendOn) + ", it moved the pivot on " + std::to_string(blendMoved) + ")");
+        }
+        // 0x996b40 (CollisionSourceStep) whole. Read: the mover before, the hero's matrix and position (ccm_zoom's `heroxf` of the same FrameA: the
+        // same node; 0x378800 of the node's actor is that matrix's position), the blended CollisionSource's two heights (the blender's image +0x188,
+        // +0x1a8), 0x993460's answer. Searched: whether the actor's component 0xb1f1e20 holds the source at the hero (two outcomes); the offset
+        // component 0xc22b320 (in no dump): absent or zero, else the x and z the image after has less the hero's, so on those calls only the
+        // height is checked. Whether those calls have an offset component at all is not seen: the node's matrix (its vf11 copies its +0x78 .. +0xb8;
+        // the dump ends at +0x80) may have another position than its actor's, which gives the same x and z and, under an up that is not exactly 1, a
+        // height an ulp or two lower: those calls are counted as not replayed. The next take dumps the node to +0xc0.
+        if (rec.hook_by_name("ccm_limit") && rec.hook_by_name("ccm_pitch") && whole) {
+            int calls = 0, same = 0, noInput = 0, free = 0, held = 0, either = 0, limited = 0, toJoint = 0, offsets = 0, open = 0;
+            std::string first;
+            for (const auto& c : rec.calls("ccm_pitch")) {
+                const auto pre = c.pre_dump("self"), post = c.post_dump("self");
+                ++calls;
+                const ts::Call* zoom = zooms.LastBefore(c);
+                const ts::Call* blend = blendBefore(c.pre->qpc);
+                cc::SourceIn in;
+                const auto xf = zoom && zoom->pre_regs().r8 == c.pre_regs().rdx && zoom->frame == c.frame ? Opt(*zoom, false, "heroxf") : std::span<const uint8_t>{};
+                if (xf.size() < 0x40 || !blend || !limitOf(c, in, limited)) {
+                    ++noInput;
+                    continue;
+                }
+                in.hero = ts::at<msm2::Mat4>(xf, 0), in.actorPosition = ts::at<Vec3>(xf, 0x30);
+                const auto image = blend->post_dump("self");
+                in.height = ts::at<float>(image, 0x188), in.heightOfJoint = ts::at<float>(image, 0x1a8);
+                bool ok[3] = {};
+                const int offsetsBefore = offsets;
+                for (int h = 0; h < 3; h++) {
+                    in.held = h == 1;
+                    if (h == 2) {  // an offset in x and z: the one the image after shows, given in the world's axes (its y is not used)
+                        if (ok[0] || ok[1]) break;
+                        in.offsetComponent = in.offsetInWorld = true;
+                        in.offset = {ts::at<float>(post, cc::kCollisionSource) - in.actorPosition.x, 1.0f, ts::at<float>(post, cc::kCollisionSource + 8) - in.actorPosition.z};
+                    }
+                    std::vector<uint8_t> m(pre.begin(), pre.end());
+                    cc::CollisionSourceStep(m.data(), in);
+                    ok[h] = Same(m.data(), post.data(), cc::kMoverSize);
+                    offsets += h == 2 && ok[2];
+                    if (h == 2 && !ok[2]) {  // the height alone differs, by an ulp or two, with a hero whose up is not exactly 1: the node's matrix is not the actor's then
+                        const float gotY = Get<float>(m.data(), cc::kCollisionSource + 4), wantY = ts::at<float>(post, cc::kCollisionSource + 4);
+                        std::memcpy(m.data() + cc::kCollisionSource + 4, &wantY, 4);
+                        const int32_t ulps = int32_t(__builtin_bit_cast(uint32_t, gotY) - __builtin_bit_cast(uint32_t, wantY));
+                        open += Same(m.data(), post.data(), cc::kMoverSize) && ulps >= -2 && ulps <= 2 && in.hero.r[1].y != 1.0f;
+                    }
+                    if (h == 2 && !ok[2] && first.empty())
+                        for (size_t at = 0; at < cc::kMoverSize; at++)
+                            if (m[at] != post[at]) {
+                                char b[64];
+                                std::snprintf(b, sizeof b, " (first: frame %llu +0x%zx)", (unsigned long long)c.frame, at);
+                                first = b;
+                                break;
+                            }
+                }
+                same += ok[0] || ok[1] || offsets != offsetsBefore, either += ok[0] && ok[1], free += ok[0] && !ok[1], held += ok[1] && !ok[0];
+                toJoint += in.heightOfJoint > 0.0f && ts::at<float>(pre, cc::kCollisionScale) * ts::at<float>(pre, cc::kDistance) < 2.5f;
+            }
+            Check(calls > 0 && same + open + noInput == calls && noInput <= 4 && open * 100 < calls, session + " 0x996b40 whole with its inputs read: the mover's 0x1130 bytes after on " + std::to_string(same) + " of " + std::to_string(calls) + " calls (" + std::to_string(noInput) +
+                                                           " without an input's dump; NOT replayed: " + std::to_string(open) + ", where the height is an ulp or two off under a hero whose up is not 1: the node's own matrix, vf11's +0x78, is in the dump for 8 bytes)" + first +
+                                                           "; the source free on " + std::to_string(free) + ", held at the hero on " + std::to_string(held) + ", either on " + std::to_string(either) + ", with a place in x and z that is not the actor's (searched: the image's own) on " + std::to_string(offsets) +
+                                                           "; the boom within 2.5 m with a joint height on " + std::to_string(toJoint) + ", the height limited on " + std::to_string(limited));
+        }
+        // 0x9975b0 (TrackTargets) whole with its inputs read. Read: the mover before; the lock component's mode, target and clock (ccm_tlock +0x54,
+        // +0x74, +0x60); the framer's target (ccm_tframer's out); the attack component's answer and clock (ccm_tattack's al, +0x88); the hero's
+        // position and every other source's (ccm_tpos in order); the main target's place and what 0x9952d0 wrote in the mover (ccm_tmain); the game
+        // clock, the frame time and the frame number (ccm_blend's clock dump of the frame). Searched: 0x9d9300's answer (two outcomes, asked only with
+        // a lock target not older than +0xca8) and 0xf27050's target (the main target the image has after, or none). Not in a dump: the framing
+        // target components (the kind is the image's after; a source within the distances that is not built counts as skipped by its byte +0x5c).
+        if (rec.hook_by_name("ccm_tpos") && rec.hook_by_name("ccm_blend")) {
+            const Timeline locks(rec, "ccm_tlock"), framers(rec, "ccm_tframer"), attacks(rec, "ccm_tattack"), mains(rec, "ccm_tmain"), poss(rec, "ccm_tpos");
+            std::map<uint64_t, std::span<const uint8_t>> clockOf;
+            for (const auto& c : blendCalls) clockOf[c.frame] = c.pre_dump("clock");
+            struct ReadWorld final : cc::TrackWorld {
+                const uint8_t* before = nullptr;
+                const uint8_t* after = nullptr;
+                std::vector<const ts::Call*> pos, main;
+                size_t nextPos = 0, nextMain = 0;
+                int skipped = 0, missing = 0;
+                cc::FramingTarget targets[40];
+                int Built(uint32_t source) const {
+                    const uint32_t id = Get<uint32_t>(before, cc::kSources + 0x14 * size_t(source) + 8), n = std::min(Get<uint32_t>(after, cc::kTargetCount), 32u);
+                    for (uint32_t t = 0; t < n; t++)
+                        if (Get<uint32_t>(after, cc::kTargets + 0x24 * size_t(t) + 8) == id) return int(t);
+                    return -1;
+                }
+                Vec3 Position(uint8_t* m, uint32_t, bool isMain, const Vec3& hero) override {
+                    if (isMain && nextMain < main.size()) {  // 0x9952d0: its answer, and the words it wrote in the mover
+                        const ts::Call& c = *main[nextMain++];
+                        const auto pre = c.pre_dump("self"), post = c.post_dump("self");
+                        for (size_t at = 0; at < cc::kMoverSize; at++)
+                            if (pre[at] != post[at]) m[at] = post[at];
+                        return ts::at<Vec3>(c.post_dump("out"), 0);
+                    }
+                    if (!isMain && nextPos < pos.size()) return ts::at<Vec3>(pos[nextPos++]->post_dump("p"), 0);
+                    ++missing;
+                    return Vec3{hero.x + 1.0e6f, hero.y, hero.z};
+                }
+                cc::FramingTarget& Target(uint32_t source) override {
+                    const int t = Built(source);
+                    targets[source] = {};
+                    if (t >= 0) targets[source].kind = Get<uint32_t>(after, cc::kTargets + 0x24 * size_t(t));
+                    else targets[source].skip = 1, ++skipped;
+                    return targets[source];
+                }
+                uint32_t ActorId(uint32_t source) override { return Get<uint32_t>(before, cc::kSources + 0x14 * size_t(source) + 8); }
+            } world;
+            int calls = 0, same = 0, noInput = 0, framer = 0, lockNamed = 0, validAsked = 0, attackYes = 0, mainsPlaced = 0, built = 0, skipped = 0, missing = 0, withMain = 0, stale = 0, fromLock = 0, fromAttack = 0, fromFramer = 0, keptOrNone = 0, tries[4] = {};
+            std::string first;
+            for (const auto& c : rec.calls("ccm_track")) {
+                const auto pre = c.pre_dump("self"), post = c.post_dump("self");
+                ++calls;
+                if (Get<uint64_t>(pre.data(), cc::kZoomEntry) == 0) {  // nothing runs without a zoom entry
+                    same += Same(pre.data(), post.data(), cc::kMoverSize);
+                    continue;
+                }
+                const auto inLock = locks.Inside(c), inFramer = framers.Inside(c), inAttack = attacks.Inside(c), inMain = mains.Inside(c);
+                auto inPos = poss.Inside(c);
+                const auto clock = clockOf.find(c.frame);
+                if (inLock.size() != 1 || inPos.empty() || clock == clockOf.end()) {
+                    ++noInput;
+                    continue;
+                }
+                cc::TrackIn in;
+                const auto lock = inLock[0]->pre_dump("comp");
+                in.lockMode = lock[0x54], in.lockTarget = ts::at<uint32_t>(lock, 0x74), in.lockTime = ts::at<double>(lock, 0x60);
+                if (!inFramer.empty()) in.framerTarget = ts::at<uint32_t>(inFramer[0]->post_dump("out"), 0);
+                if (!inAttack.empty()) in.attack = (inAttack[0]->post_regs().rax & 0xff) != 0, in.attackTime = ts::at<double>(inAttack[0]->pre_dump("comp"), 0x88);
+                in.hero = ts::at<Vec3>(inPos[0]->post_dump("p"), 0);
+                inPos.erase(inPos.begin());
+                in.now = ts::at<double>(clock->second, 0x40), in.frameTime = float(ts::at<double>(clock->second, 0x48)), in.frame = ts::at<uint32_t>(clock->second, 0x54);
+                in.maxDistance = config.targetMaxDistance, in.entryMaxDistance = entry.maxDistance, in.entryMaxVertical = entry.maxVertical;
+                framer += in.framerTarget != 0, lockNamed += in.lockTarget != 0, attackYes += in.attack;
+                stale += Get<uint32_t>(pre.data(), cc::kSourceFrame) != in.frame;
+                const uint32_t after = Get<uint32_t>(post.data(), cc::kTargetActor);
+                bool ok = false;
+                int okTry = 0;
+                for (int attempt = 0; attempt < 4 && !ok; attempt++) {
+                    in.lockValid = (attempt & 1) == 0;
+                    in.attackTarget = (attempt & 2) == 0 ? after : 0u;
+                    world.before = pre.data(), world.after = post.data(), world.pos = inPos, world.main = inMain, world.nextPos = world.nextMain = 0, world.skipped = world.missing = 0;
+                    std::vector<uint8_t> m(pre.begin(), pre.end());
+                    cc::TrackTargets(m.data(), in, world);
+                    ok = Same(m.data(), post.data(), cc::kMoverSize) && world.nextPos == inPos.size() && world.nextMain == inMain.size();
+                    okTry = attempt;
+                    if (!ok && attempt == 3 && first.empty())
+                        for (size_t at = 0; at < cc::kMoverSize; at++)
+                            if (m[at] != post[at] || at + 1 == cc::kMoverSize) {
+                                char b[96];
+                                std::snprintf(b, sizeof b, " (first: frame %llu +0x%zx; positions used %zu of %zu, mains %zu of %zu)", (unsigned long long)c.frame, at, world.nextPos, inPos.size(), world.nextMain, inMain.size());
+                                first = b;
+                                break;
+                            }
+                }
+                same += ok, tries[okTry] += ok;
+                if (ok) {
+                    mainsPlaced += int(inMain.size()), skipped += world.skipped, missing += world.missing;
+                    const uint32_t n = std::min(Get<uint32_t>(post.data(), cc::kTargetCount), 32u);
+                    built += int(n), withMain += after != 0;
+                    validAsked += in.framerTarget == 0 && in.lockTarget != 0 && !(Get<double>(pre.data(), cc::kTargetTime) > in.lockTime);
+                    // which rule named the main target: the clock +0xca8 the call left
+                    const double t = Get<double>(post.data(), cc::kTargetTime), t0 = Get<double>(pre.data(), cc::kTargetTime);
+                    if (in.framerTarget != 0 && t == in.now && in.now >= t0) ++fromFramer;
+                    else if (in.lockTarget != 0 && t == in.lockTime && !Same(&t, &t0, 8)) ++fromLock;
+                    else if (in.attack && t == in.attackTime && !Same(&t, &t0, 8)) ++fromAttack;
+                    else ++keptOrNone;
+                }
+            }
+            Check(calls > 0 && same + noInput == calls && noInput <= 4 && missing == 0 && skipped == 0,
+                  session + " 0x9975b0 whole with its inputs read: the mover's 0x1130 bytes after on " + std::to_string(same) + " of " + std::to_string(calls) + " calls (" + std::to_string(noInput) + " without an input's dump)" + first + "; " +
+                      std::to_string(built) + " targets built, a main target after on " + std::to_string(withMain) + " (0x9952d0 placed " + std::to_string(mainsPlaced) + "); the framer named one on " + std::to_string(framer) + ", the lock on " +
+                      std::to_string(lockNamed) + ", the attack component said yes on " + std::to_string(attackYes) + "; the clock +0xca8 moved to the framer's on " + std::to_string(fromFramer) + ", the lock's on " + std::to_string(fromLock) +
+                      ", the attack's on " + std::to_string(fromAttack) + ", not on " + std::to_string(keptOrNone) + "; 0x9d9300 may have been asked on " + std::to_string(validAsked) + "; the searched pair (valid, the attack's target the main after) fits as (yes, yes) / (no, yes) / (yes, none) / (no, none) first on " +
+                      std::to_string(tries[0]) + " / " + std::to_string(tries[1]) + " / " + std::to_string(tries[2]) + " / " + std::to_string(tries[3]) + "; the list not this frame's on " + std::to_string(stale) + "; sources within the distances and not built (skipped by the component's byte: not seen) " +
+                      std::to_string(skipped) + ", positions missing " + std::to_string(missing));
         }
         std::string pinned;
         for (const auto& [ptr, mask] : ruleOf) pinned += " " + std::to_string(__builtin_popcount(mask)) + " of " + std::to_string(entry.ruleSpeeds.size());

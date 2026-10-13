@@ -46,12 +46,12 @@ hook ccm_track 9975b0
 hook ccm_zoom 997ea0
   pre  regs
   pre  self   rcx 0x1130
-  pre  node   r8 0x80
+  pre  node   r8 0xc0
   pre  heroxf [[r8+0x10]] 0x40
   post self   @rcx 0x1130
-# Round thirteen, NOT yet loaded in a game: what 0x9975b0 and 0x997ea0 read outside the mover (tests/host/combat_camera_replay.cpp replays the first
-# with searched inputs and cannot replay the second's values at all). `node` and `heroxf` above: the object 0x3346a20 returns and its actor's node
-# matrix (is the node's vf11 that matrix?). If the frame rate falls drop ccm_tpos first (0x378800 is called from everywhere; the range still costs a
+# Round thirteen's hooks (loaded in dev/camera-7): what 0x9975b0 and 0x997ea0 read outside the mover. `node` and `heroxf` above: the object 0x3346a20
+# returns and its actor's matrix. The node's vf11 0x985f70 copies the node's own +0x78 .. +0xb8, so since round fourteen `node` and ccm_pitch's
+# `target` are 0xc0 bytes (0x80 in dev/camera-7: the copy's first 8 bytes only). If the frame rate falls drop ccm_tpos first (0x378800 is called from everywhere; the range still costs a
 # detour a call), then ccm_pstep / ccm_pease (math helpers).
 # 0x9975b0: the three components that name the main target. 0x9d8ab0(lock, out) is `mov eax, [rcx+0x74]` / `mov [rdx], eax` / `mov rax, rdx` / ret
 # (nine bytes; 0x9d8a90 before it is a five-byte leaf: not hooked, the dump has its byte +0x54); 0x9d6e30(framer, out); 0xf271a0(attack component).
@@ -98,9 +98,11 @@ hook ccm_pblend 9d5ea0
   pre  cfg    [rcx+0xa8] 0x60
   pre  pivot  r8 12
   post out    rax 12
+# `ground` (round fourteen, not yet loaded): the ground component (rsi in 0x997ea0 from 0x997fd3 on): found +0x24c, the height +0x1b8.
 hook ccm_pstep 31126d0
   callers 997ea0-9982b6
   pre  regs
+  pre  ground rsi 0x250
   post regs
 hook ccm_pease 3113120
   callers 997ea0-9982b6
@@ -109,15 +111,18 @@ hook ccm_pease 3113120
 hook ccm_pitch 996b40
   pre  regs
   pre  self   rcx 0x1130
-  pre  target rdx 0x80
+  pre  target rdx 0xc0
   pre  actor  [rdx+0x10] 0x100
   post self   @rcx 0x1130
 # 0x993460(mover, y xmm1) from 0x996b40, once a frame: the collision source's height before the ceiling's limit, and the answer (xmm0). Added in round
 # twelve with ccm_pitch's target and actor dumps (the object 0x3346a20 returns and its actor: where the hero's matrix and position may lie): NOT yet
 # loaded in a game. 0x993460 begins push rbx / sub rsp, 0x30 / mov rbx, rcx.
+# Round fourteen, NOT yet loaded in a game: `probe` is the ground component's +0x2bc (rdx at the return when the component exists, else 0 and the dump
+# fails): the ceiling +0x1a5 / +0xf4 and the floor +0x1a3 / +0xc4 that 0x993460 reads.
 hook ccm_limit 993460
   pre  regs
   post regs
+  post probe  rdx 0x1b0
 # 0x993100(mover, out rdx, pivot r8, dt xmm3): the framing push; its only caller is the solve. Returns out in rax.
 hook ccm_frame 993100
   pre  regs
