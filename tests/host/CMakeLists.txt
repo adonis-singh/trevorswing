@@ -372,3 +372,10 @@ target_include_directories(finisher_camera_host PRIVATE ${MSM2HOST})
 target_link_libraries(finisher_camera_host PRIVATE msm2port tsrec)
 add_test(NAME finisher_camera_host COMMAND finisher_camera_host ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2)
 
+
+# Replay of the hero camera manager's selection 0x1065590 (port/camera/combat_selection.cpp, docs/re/combat-camera.md section 7) on every cm_select call of
+# dev/camera-5 (the take in which the combat camera is switched off for good) and of the fight takes. Needs the install and the takes.
+add_executable(combat_selection_replay combat_selection_replay.cpp)
+target_include_directories(combat_selection_replay PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/tests/common)
+target_link_libraries(combat_selection_replay PRIVATE msm2port tsrec)
+add_test(NAME combat_selection_replay COMMAND combat_selection_replay ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2 dev/camera-5 dev/camera-2 dev/camera-3 dev/camera-4 dev/camera-6 dev/camera-7 dev/camera-8 dev/hitfx-6)

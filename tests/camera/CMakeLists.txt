@@ -75,3 +75,8 @@ target_link_libraries(combat_camera_rules_oracle PRIVATE swingoracle)
 # the port (needs the game files).
 difftest(combat_context_blender_oracle combat_context_blender_oracle.cpp)
 target_link_libraries(combat_context_blender_oracle PRIVATE swingoracle)
+
+# Oracle: the hero camera manager's selection 0x1065590 between the follow camera and the combat camera and its batch update 0x105ba80
+# (port/camera/combat_selection.cpp, docs/re/combat-camera.md section 7) from Spider-Man2.exe vs the port (needs the game files).
+difftest(combat_selection_oracle combat_selection_oracle.cpp)
+target_link_libraries(combat_selection_oracle PRIVATE swingoracle)
