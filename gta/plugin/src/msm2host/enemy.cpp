@@ -1060,7 +1060,8 @@ std::string HostEnemies::row() const {
     std::string s;
     for (const auto& [p, b] : bots_) {
         char buf[200];
-        const ClipPlay c = b->phase == Bot::Phase::Waiting ? ClipPlay{} : b->graph.shown();
+        // no clip while a reaction requested under the hit pause has no weight yet (the death animation's first frames)
+        const ClipPlay c = b->phase == Bot::Phase::Waiting || !b->graph.hasShown() ? ClipPlay{} : b->graph.shown();
         const Mat4 g = world_->pedMatrix(p);  // where GTA has the ped
         // the last two: the phase the host sent the clip last frame and the time GTA reports for it now (-1: none playing); they differ by a frame's step
         std::snprintf(buf, sizeof buf, "%s%d:%d:%s:%.2f/%.2f/%.2f:%.2f/%.2f/%.2f:%.3f/%.3f", s.empty() ? "" : ";", p, int(b->phase),
