@@ -2042,3 +2042,76 @@ bake something GTA cannot use. The bake itself was not run (no wall-clock to rec
 ### For the next worker
 1. The composite bake and the AnimDriver crossfade above (the user's note needs it), or the live experiment with the additive flag.
 2. The hand pick 0x115bae0 (the takes' first hands of bursts), then 0x187cc70.
+
+## 10-13 (Round twenty-two, Sonnet) The fire animation shown in GTA (the user's note on clip 10: "they don't even move ... one movement and its a snap")
+
+Built on 6729cd02a (round twenty-one). The game was used this round (kept instance, lock mine, stopped and unlocked at the end). Commits: adad0c1d5 (bake, overlay, driver, test), a67721f4c, 112725eb6,
+and the ones after it (`git log 6729cd02a..`). Evidence marks: [run] a command or a live session of mine.
+
+### What plays now
+The fire classes are additive layer 3 / 4 classes, which GTA cannot play as a delta, so each is baked as a **full-pose overlay**: `anim/bake_fire.py` evaluates the base the hero shows in layer 0 (the aim hold Dual_Aim_Full, or its entry
+Stand_ToAimMode) with the fire animation added in MSM2's own composition (bake_swing.py's additive node: q = nlerp(qb, qa * qb, 1), t = tb + ta), retargets it like any class (trevorswing@fire.ycd, 3575 clips of 13 frames) and writes
+data/anim/graph/peter_fire_clips.tsv. `GraphSwingAnim::fire()` (swing_anim_graph.cpp, `FireClips`) picks the clip of each fire instance on layers 3 / 4 (one per hand, the newest instance) by its class, its clip variant, the base's class and
+variant, Aim_Horizontal / Aim_Vertical (nearest grid vertex) and the base's phase when the instance is first seen. `AnimDriver::update` (anim.cpp) lays it on the top priority of the scripted animation through the bone mask of the arm
+(`BONEMASK_ARMONLY_R` / `_L` in the ANIM_DATA's filter slot, `ClipSink::setFilters`), with its priority weight (`setLayers`) and its phase set every frame from the instance's: the **graph's phase and weight**, times the base's share of layer 0
+(while the base blends in, the overlay comes in as much). The base keeps the priorities left: its heaviest clips (an overlay in a crossfade between two grid blends does not drop to AnimDriver::stack). Layer 0 is what it was: the body's clips,
+phases and weights are unchanged when no fire animation exists (animdriver_host's crossfade, cut and entry checks pass as before).
+- Overlay grid: per variant pair (fire class's and base's clip picks under one tag set) of the families aggro_idle / inair / walk / jog: Aim_Horizontal 5 x Aim_Vertical 11 x 4 base start phases over Dual_Aim_Full; Aim_Horizontal 5 x 13 start frames
+  over Stand_ToAimMode. The base advances inside the overlay as the fire animation plays (the rate curve of round twenty-one: 1 until the shot, then (1 - phase) / 0.3 per second, the last frame at 1.5 s).
+- Status words (plugin status line / `swing`): `anim_note=`, `fire_overlays=`, `fire_clip=`, `fire_why=` (why a fire animation has no overlay: no clip variant or base class baked).
+- **Bake wall-clock** (python3 anim/bake_fire.py, no GTA): 127 s and 137 s for two full runs (10 s evaluating 3575 clips, the rest retargeting, the ycd build and the clips.tsc import of all 16 dictionaries); trevorswing@fire.ycd is 31.7 MB.
+  No new hard-coded path (the import is bake_classes.import_clips). The dictionary needs a game restart to be installed (boot.py installs data/anim/ycd/*): `gta.sh reload` does not.
+
+### What I tried and what failed [run]
+- TASK_PLAY_ANIM with the upper-body + secondary flags (48) on the player in MSM2 mode: it **replaces** layer 0's scripted task (the idle clip stopped playing, the right foot moved 0.12 m: the legs fell back to GTA's own). Flags 16 / 18 (a primary
+  partial animation) coexist, but under the secondary full-body layer: the hand moved 0.03 m. So the overlay cannot be a second task.
+- A **filter on a priority** of the one TASK_SCRIPTED_ANIMATION works (the `anim_blend` probe, trevorswing@swingvar clips: priority 2 with BONEMASK_ARMONLY_R brought the right hand to the other clip's position (0.78, 0.03, 0.23) and left everything
+  else the base's; _L the left arm; UPPERONLY the upper body). That is what the driver uses. Per-priority weights and phases (SET_ANIM_WEIGHT / SET_ANIM_PHASE per priority) follow the graph every frame.
+- First plugin: the plugin faulted at boot (`bakedDicts` built a set from iterators of two temporaries: fixed, animdriver_host checks the dictionary is listed). Clip names with capital letters hash differently in ycdtool and ycdxml (lower-case now).
+- First live ground run: the overlay appeared 14 frames after the entry and snapped 0.26 m: the graph's idle -> Stand_ToAimMode crossfade holds more than three clips and went to AnimDriver::stack, which plays no overlay. Fixed (the base is cut to its
+  heaviest clips while an overlay plays). First air run: 0.28 m snap at the overlay's first frame (the base was still the jump pose, crossfading): the overlay now comes in with the base's share of layer 0 (step 0.153 m after). Two instances of one hand
+  (the old tap's fade under the next tap's) took two overlay priorities and hid the new strike: one overlay per hand, the newest instance.
+
+### The hand's travel in the chest's frame [run: gta/harness/hand_travel.py, from combat.csv / combat_bones.csv; `--baseline` = the same recipe before]
+Recipes: ground `--button RB --peds 1 --presses 3 --gap 0.7 --dist 8.6 --heading 100`; air `--button RB --peds 1 --presses 3 --gap 0.3 --jump 0.3 --dist 6 --survive`. The firing hand is the one whose fire_anim starts (hands alternate across bursts: R L R before,
+L R L in the last ground run). The first ground tap includes the aim hold's entry (the hand rises 0.8 m with or without the fire animation: `added` takes it out against the before run).
+| run | tap (hand) | travel m | return m | max frame step m | added by the change m |
+|---|---|---|---|---|---|
+| ground BEFORE before-ground-20261013-123042 | 1 (R) | 0.797 (aim-in) | 0.797 | 0.082 | - |
+| | 2 (L) | **0.025** | 0.025 | 0.001 | - |
+| | 3 (R) | **0.045** | 0.038 | 0.025 | - |
+| ground AFTER final-ground-20261013-131018 | 1 (L) | 0.611 (aim-in) | 0.539 | 0.094 | 0.204 |
+| | 2 (R) | **0.230** | 0.054 | 0.072 | 0.236 |
+| | 3 (L) | **0.314** | 0.032 | 0.091 | 0.309 |
+| air BEFORE before-air-20261013-123157 | 1 (L) | 0.901 (jump pose -> aim) | 0.901 | 0.242 | - |
+| | 2 (no new fire animation) | 0.054 | 0.053 | 0.002 | - |
+| | 3 (no new fire animation) | 0.587 (the landing) | 0.587 | 0.286 | - |
+| air AFTER final-air-20261013-130951 | 1 (R) | 0.905 (jump pose -> aim + flick) | 0.890 | **0.153** | 0.297 |
+| | 2 (L) | **0.173** | 0.072 | 0.041 | 0.173 |
+| | 3 (no new fire animation) | 0.569 (the landing) | 0.569 | 0.298 | 0.082 |
+An earlier ground run with the same overlays before the per-hand / base-share changes (hands R L R): 0.744 / 0.339 / 0.255 m, steps 0.133 / 0.123 / 0.076. Ground taps 2 and 3 pass (more than 0.15 m and back; no step over 0.10 m in the last run, 0.123 once in the
+earlier one). **Not met as asked**: ground tap 1 and air tap 1 are dominated by the body going into the aim hold (the aim-in's own steps are 0.08 / 0.24 m before the change; after: 0.094 / 0.153); the air burst's 2nd and 3rd presses start no fire animation on the
+graph (AirFire's steps: it is the graph's, not shown), so there is none to show there. The fire animation's own data steps 0.100 m per 60 fps frame at its fastest (the hand goes 0.4 m out in 0.1 s: along the graph's phase curve, from the baked clips), so a limit of 0.10 m is
+the animation's own speed; the live 0.122 m in the earlier run was the return stroke.
+No fatal in either session's script.log; the ped ends webbed to the wall as before (`react_webbed_wall`, ALIVE) in the ground run.
+
+### Contact sheets (looked at) [run: data/scratch tapsheet.py, kept in each session dir as taps_sheet.png]
+- data/gta/sessions/before-ground-20261013-123042/taps_sheet.png: BEFORE, 6 frames per tap at press + 8 .. 21 rows: after the aim-in the arms hold the same pose for all three taps; nothing moves.
+- data/gta/sessions/final-ground-20261013-131018/taps_sheet.png: AFTER, same frames: tap 1 (row 1) the left arm swings out and forward as he goes into the stance; tap 2 (row 2) the right arm flicks out to the right and back inside 0.15 s (last frame); tap 3 (row 3) the
+  left arm flicks up and out (5th frame) and returns; the legs and back are the aim hold's as before.
+- data/gta/sessions/final-air-20261013-130951/taps_sheet.png: AFTER in the air, from the game camera behind him: row 1 (first tap) the arms spread in the jump pose, then the right arm flicks forward (5th / 6th frames) as the aim hold takes over; rows 2 and 3
+  show him tucked in the air with the arms forward in front of his body (the hands are behind the torso from this camera: the bone numbers above are the proof there, not the picture).
+
+### Tests [run, tools/capped.sh, ulimit -c 0]
+- ctest by exact name, all pass: webfire_anim_host, airfire_host, webshooter_host, webthrow_host, enemy_host, animdriver_host, state_weapon_firing_anim_oracle (7 of 7).
+- animdriver_host `fire` (new): the aim hold with Dual_Fire_Right requested: the overlay clip (fr_d_...) is on the right arm's mask with its priority weight and phase equal to the instance's on all 30 frames, one task for the whole animation, the base on the lowest
+  priority; both hands: the base is one priority; a second right tap while the old one fades: one overlay per hand at the newest instance's weight; the instances released: no overlay and `fire_overlays=0`; the fire dictionary is in bakedDicts().
+  Mutants (4 of 4 caught): the overlay weight at 1, the phase at 0, the filter dropped, one overlay at most.
+- Not run: the rest of ctest, tools/headcheck.sh (the plugin's cross build is what `gta.sh reload` builds: it built on every commit above).
+
+### Ours / Not sure of / Open
+- Ours: the whole overlay path (the composite bake, the grids, the start phases, the nominal base advance, nearest-vertex picks, one overlay per hand, the base share, the base cut to its heaviest clips while an overlay plays); the status words; hand_travel.py.
+- Not sure of: the composition formula against the native pose VM (taken from bake_swing.py's additive node, not compared with nativePose(); the hand's travel in the bake (0.41 m out) is in the 0.15 .. 0.55 m of webfire_anim_host); the base's advance inside the
+  overlay assumes the nominal rate curve (a time-scaled air shot differs: the arm then drifts at most by what Dual_Aim_Full sways, up to 7 deg); Aim_Horizontal (step 0.25: up to 45 deg) and Aim_Vertical (0.1) are nearest vertices, not interpolated (the tests aimed at 0.5 / 0.5 and 0.6);
+  the families aggro_idle / inair / walk / jog only: perch, beam, ledge and wall variants have no overlay (`fire_why` says so).
+- Open: the arm is replaced on the filtered bones, so a hand's overlay and a base animation that moves the same arm (a swing, a landing roll) do not mix: the overlay ends with the fire instance or when the base class has no overlay row; the air burst's later presses; the hand pick 0x115bae0.
