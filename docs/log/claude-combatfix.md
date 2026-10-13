@@ -1261,8 +1261,7 @@ no ramp. Type hashes are NameHash of the "Type" strings (equal to re/hashname.py
   A 162,462, C 114,917; end phase 227,424), picks found 283,543 (24,007 in the override list). Stubs, not the exe: 0x107d240, 0xfe1060, 0x29bd7b0, 0x29ba570, 0x28a42c0,
   0x28a8970, 0x29bd860 / 0x29bea20, 0xfbe2c0, 0xfbd800, 0xf2fd50, 0xfaa600, 0xfaac80, 0xfaaca0; the exe's own: 0xfaaa00, 0xfaa960, 0x1ee2fc0, 0x3098730 and the vf1 stub of the nodes.
   Not covered: a null config in the builder / enter B / add moves (the exe dereferences it; the port too), the engines's handle tables.
-- **Mutants** in air_combat_helper.cpp: 34, each built, run on 200,000 cases and the output read (the first run's 3 survivors and 2 in the enter A became caught after the
-  oracle's held-hit handle fix): 31 caught (the oracle's first mismatch printed for each; e.g. count1c `>=` as `>` 182,024 mismatches, hero fall not negated 158,576,
+- **Mutants** in air_combat_helper.cpp: 34, each built, run on 200,000 cases and the output read (the first run had 5 survivors: 2 in enter A, which the oracle did not reach because the held record's handle was random: fixed, now caught; 3 equivalent, below): 31 caught (the oracle's first mismatch printed for each; e.g. count1c `>=` as `>` 182,024 mismatches, hero fall not negated 158,576,
   default fall +1e30 170,149, enter A byte shift 4 as 3 5,476, flag bit 29 as 28 54,771). **3 survivors, all equivalent:** `hits > 0` as `>= 0` and `moves > 0` as `>= 0`
   in 0x1053dd0 (a 0 either way), and the missing -1 write before the second list in the pick (overwritten by the found index or the final -1; only a memory observer in
   between could see it).
@@ -1277,7 +1276,7 @@ no ramp. Type hashes are NameHash of the "Type" strings (equal to re/hashname.py
   index the exe left in helper +0x70 (enter B: the first equal one), equal field by field to the take's dump of the exe's entry (MoveCount 1 and 2 entries, the Base
   cushion type, the nodes' types and values, FallStateOverride defaults), the count entries visited equal to the install's, and the params built from the INSTALL's
   entry and count entry (the count entry from the ported walk over the install's counts) equal acm_init, 9 of 9. 0 fields unread. Config mutants (key names and
-  defaults, 8 + 8 runs read): caught: curve Enabled default, MaxHitCount key, BlendOutDuration / MaxDuration swap, ResetMoveCountForFlyers, NoMeleeTarget time, MoveCount
+  defaults, 12 + 8 runs read): caught: curve Enabled default, MaxHitCount key, BlendOutDuration / MaxDuration swap, ResetMoveCountForFlyers, NoMeleeTarget time, MoveCount
   key (the pick died), and by the unread-field check: InitialGravity, ApplyMoveCountMotion, MaxFallSpeed, MinDistanceToGround, Height, BlendOutDuration, Enabled keys.
   Survivors: **a default the take does not use**: TimeToHeight 0.5, Simple cushion's 1.5 (the picked entries set their own), the key "MinMoveCount" (absent in the file).
 - Exact ctest runs on the final tree: state_air_combat_helper_oracle, state_air_combat_helper_replay, state_air_combat_config_replay, state_air_combat_motion_oracle
