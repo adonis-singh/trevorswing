@@ -1968,7 +1968,7 @@ that OnEnter. A check the lead can make on a take: in dev/hitaudio-1 at 5340 the
    0x33003a0 and fill 0x3300360), and BotStateKnockUp (0x8497e0, 0x849a60): not started; only vf28's pseudocode was read. Start from
    port/bot/death_state.cpp: the family is built the same way (share of the pause first, blend 0 when paused, the clip to its impact event), but none of
    its functions is shared. The params' layout is in bot_react.h (kHp*, kKp*); fight.spec's re_hitreactgame / ru_hitreactgame are in dev/enemyreact-2,
-   -3, -5 .. -8 (12 OnEnter records with params, state and mover).
+   -3, -5 .. -8 (13 OnEnter records with params, state and mover).
 2. A host scene that lands a ground move on a lifted living ped (so genericReact's start is run by a test): not written. It needs either a rig with two
    attackers or a direct HostEnemies rig with a fake WamObjects and a move image with a synced application (tests/host/enemy_host.cpp's Run is the
    place); which synced node the react graph picks for a bare packet on an airborne bot has to be looked at first.
