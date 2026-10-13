@@ -28,8 +28,8 @@ BEAD_W, BEAD_H = 128, 256
 HALO_EDGE = 1.12   # the halo texture's half size in ring radii (the outer ring is 1.0)
 GLOW_EDGE = 2.2    # the glow texture's half size in ring radii
 # the red glow's alpha against the radius in ring radii (measured: the ground's green channel in dev/spidersense-1 n=1090
-# against the same ground without it: 0.56 inside, 0.50 at 1.15, 0.37 at 1.4, 0.16 at 1.65, 0.03 at 2.05)
-GLOW_PROFILE = ((0.0, 0.56), (0.9, 0.56), (1.15, 0.50), (1.4, 0.37), (1.65, 0.16), (2.05, 0.03), (GLOW_EDGE, 0.0))
+# against the same ground without it: 0.66 inside (the head's red suit at n=1090 reads 0.74), 0.56 at 0.9, 0.50 at 1.15, 0.37 at 1.4, 0.16 at 1.65, 0.03 at 2.05)
+GLOW_PROFILE = ((0.0, 0.66), (0.5, 0.66), (0.9, 0.56), (1.15, 0.50), (1.4, 0.37), (1.65, 0.16), (2.05, 0.03), (GLOW_EDGE, 0.0))
 GLOW_RGB = (200, 18, 8)
 
 
@@ -68,7 +68,8 @@ def halo():
     c = (n - 1) / 2
     r = np.hypot(x - c, y - c) / c * HALO_EDGE
     th = np.arctan2(y - c, x - c)
-    disc = 0.24 * (1 - smooth(r, 0.40, 0.44))
+    # MSM2's halo sits on a darker translucent disc: the gaps between the blades and the band between the rings are darker than the ground
+    disc = np.maximum(0.36 * (1 - smooth(r, 0.40, 0.44)), 0.22 * (1 - smooth(r, 0.98, 1.04)))
     line = lambda at, w, a: a * np.exp(-((r - at) / w) ** 2)
     rings = np.maximum.reduce([line(0.46, 0.008, 0.55), line(0.70, 0.016, 0.80), line(0.985, 0.010, 0.35)])
     count = 64
@@ -105,7 +106,7 @@ def bead(red):
     u = (x + 0.5) / BEAD_W * 2 - 1
     v = (y + 0.5) / BEAD_H
     v0 = 0.86
-    h = 0.18 + 0.70 * (np.minimum(v, v0) / v0) ** 1.25
+    h = 0.18 + 0.70 * smooth(np.minimum(v, v0), 0.30, v0)   # a neck, then the bowl widening to the rim
     cap = v > v0
     e = np.sqrt(((v - v0) / (1 - v0)) ** 2 + (u / 0.88) ** 2)
     inside = np.where(cap, e < 1, np.abs(u) < h)
