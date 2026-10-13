@@ -27,6 +27,8 @@
 
 #include "actor_events.h"
 #include "enemy.h"
+#include "msm2/assets.h"
+#include "msm2/web_look.h"
 #include "msm2/webline.h"
 #include "mxcsr.h"
 #include "ported.h"
@@ -297,6 +299,10 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
     GraphSwingAnim anim(argv[2], argv[3], "peter");
     HostEnemies enemies(argv[2], argv[3], argv[4]);
     auto traversal = makePorted(argv[1], anim);
+    // The web drawer's assets (Host::init): the knot list and end cone, and the World the ropes' rays hit. Without them a rope casts no end ray
+    // and a line can never meet a body, as it does in GTA.
+    static const msm2::WebLook look = msm2::LoadWebLook(msm2::assets::Archives(argv[3]));
+    traversal->webs().assets(look, world);
     traversal->setGuests(&enemies);
     if (sc.reactSeed) enemies.reseed(sc.reactSeed);
     Mat4 camera = kCamera;
@@ -1112,9 +1118,10 @@ int main(int argc, char** argv) {
         Check(r.ropeWorst < 0.3f, "Y, vehicle: every line, let go ones too, ends on the vehicle through the throw and after it, however far it flies");
         Check(!r.states.empty() && r.states.back().first == "idle", "Y, vehicle: back in the ground idle");
     }
-    {  // 3b. The same with a vehicle whose body the lines' end rays hit, as GTA's is: MSM2's rope takes the hit's entity and keeps its end in that
-       // entity's frame; a hit without one pinned the line to the world where its tip met the car (live f05-20261013-120601: 10.6 m from the car on
-       // the web, 74 m after the throw; the user: "the webs must go with the car").
+    {  // 3b. The same with a vehicle that has a body in the World's rays. NOT a test of the pinned line: in GTA a clip event's line that follows the
+       // hand's web end (rope flags 0x01) cast its end ray, met the car and was pinned to the world there (live f05-20261013-120601: 10.6 m from the
+       // car on the web, 74 m after the throw), which webropes.cpp's entity for a vehicle hit ended (live f05c-20261013-121542). In this rig no
+       // line casts that ray (the scene passes with the entity switched off too): it only shows the body in the world changes nothing else.
         FloorWorld w;
         w.hasVehicle = true;
         w.solidVehicle = true;
@@ -1122,7 +1129,7 @@ int main(int argc, char** argv) {
         std::printf("        a vehicle with a body: farthest a line ended from its origin %.2f m; it flew to z %.1f\n", r.ropeWorst, w.vehicle.pos.z);
         Check(!r.threw, "Y, a vehicle with a body: no exception");
         Check(w.carryTakes == 1 && w.carryThrows == 1 && w.vehicle.pos.z > 100.0f, "Y, a vehicle with a body: taken once, thrown once, far");
-        Check(r.ropeWorst < 2.7f, "Y, a vehicle with a body: every line ends on the body (within the box's 2.6 m of its origin) through the swing, the throw and after it");
+        Check(r.ropeWorst < 2.7f, "Y, a vehicle with a body: the lines still end on the vehicle through the swing, the throw and after it");
     }
     {  // 6. The lines when GTA no longer lists the thrown ped (it died; HostWam loses the actor) while its ragdoll flies on: they still end on it, not where it was.
         FloorWorld w;
