@@ -693,3 +693,9 @@ A Sonnet 5.5 round on the user's notes on clips 05 and 06. Its three commits aft
   (a web on a carried prop will still pin to the world where its tip meets it); the lead's `entityLead` is one frame of GTA's
   velocity and is not measured against the picture.
 - Ours, as the round says: the circle (whipcarry.h), the throw's speed, the wrecking.
+- Later the same day (lead): tried to close the offline hole and did not. webthrow_host's ropes now get the drawer's assets and the
+  World (they had neither), and scene 3b gives the vehicle a body in the World's rays; the scene passes with the vehicle entity
+  switched off too, because in the rig no line casts the end ray (in GTA the pinned lines were the rows with rope flags 0x01, the
+  ones that follow the hand's web end; the rig's keep their target). So the fix's only evidence is still the three live runs. Next:
+  find why the rig's event ropes keep flags 0x03 where GTA's fall to 0x01, then make 3b fail without the entity.
+
