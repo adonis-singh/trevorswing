@@ -194,6 +194,7 @@ struct EnemyHero {
 
 // The guests' side of the hero's synced attacks (HostEnemies, enemy.h).
 struct SyncedActor;  // syncanim_host.h
+class AirCombatHost;  // air_combat_host.h
 
 struct MeleeGuests {
     virtual ~MeleeGuests() = default;
@@ -260,6 +261,9 @@ struct MeleeGuests {
     enum class KnockUpCall { Arrival, Reached, Release };
     virtual void knockUpHero(int /*ped*/, KnockUpCall, float /*time*/) {}
     virtual bool knockUpPoint(int /*ped*/, uint8_t* /*active*/, Vec3* /*point*/) const { return false; }
+    // The hero's air combat helper and its AirCombatMotion components (air_combat_host.h): a bot in an air combo takes its copy's height step
+    // (BotStateKnockUp, 0xfaa950) and updates it in its own frame. Set by the traversal that owns them (Traversal::setGuests).
+    virtual void setAirCombat(AirCombatHost* /*air*/) {}
 };
 
 struct Output {
@@ -342,7 +346,13 @@ struct ClipSink {
     // playing clip or blend.
     virtual void playBlend(const std::string (&dicts)[3], const std::string (&clips)[3], const float (&weights)[3],
                            const float (&phases)[3], float blendIn, float blendOut, int flags) = 0;
+    // The bone filters (GTA's BONEMASK_* hashes, 0 = the whole body) of the next playBlend()'s three priorities, which it uses
+    // and forgets: a priority with a filter lays its clip over the ones below on those bones only.
+    virtual void setFilters(const uint32_t (&)[3]) {}
     virtual void setWeights(const float (&weights)[3]) = 0;  // the playing blend's weights
+    // The playing blend's weights as the priorities have them, each laid over the ones below by its own weight (the first is 1): a priority
+    // with a bone filter is a clip over the arm, not a grid clip of a barycentric mix.
+    virtual void setLayers(const float (&)[3]) {}
     virtual void setTimes(const float (&phases)[3]) = 0;     // the playing blend's phases, 0..1
     virtual void setRate(float rate) = 0;
     virtual void stop(float blendOut) = 0;
@@ -621,6 +631,8 @@ public:
     // The WAMCollisionFinder (what stands behind a melee target: HostWam::setFinderWorld) on or off. Off until
     // HeroStateMeleeIntoCollision, which its records make the picker ask for, is hosted (PENDING row 18).
     virtual void setCollisionFinder(bool) {}
+    // The hero's air combat helper and its AirCombatMotion components (air_combat_host.h); null for a traversal without them (a test reads them).
+    virtual AirCombatHost* airCombat() { return nullptr; }
 };
 
 }  // namespace msm2host

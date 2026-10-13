@@ -81,4 +81,19 @@ inline std::deque<EnemyClipSound> g_enemyClipSounds;
 inline void sendEnemyClipSound(EnemyClipSound s) { g_enemyClipSounds.push_back(std::move(s)); }
 inline std::deque<EnemyClipSound> takeEnemyClipSounds() { return std::exchange(g_enemyClipSounds, {}); }
 
+// An MSM2 actor event sent to a struck or handled enemy (the ped's actor, not the hero's: WebYankAndThrowVictimYankedEvent, TargetWebbedEvent, WebBlanketActivateEvent,
+// BotWallStuckEvent, StealthTakedown*VictimSideEvent ...): the enemy's own Conduits answer it on the ped's sound object (HeroAudio::enemyActorEvent,
+// enm_aud_shared / enm_I20_Thug_Combat). Same payload layout as ActorEvent; valid until takeEnemyActorEvents.
+struct EnemyActorEvent {
+    int ped;       // World::peds entity
+    float pos[3];  // its root, MSM2 space
+    uint32_t hash;
+    std::array<uint8_t, kActorEventSize> payload;
+};
+inline std::deque<EnemyActorEvent> g_enemyActorEvents;
+inline uint8_t* sendEnemyActorEvent(int ped, float x, float y, float z, uint32_t hash) {
+    return g_enemyActorEvents.emplace_back(EnemyActorEvent{ped, {x, y, z}, hash, {}}).payload.data();
+}
+inline std::deque<EnemyActorEvent> takeEnemyActorEvents() { return std::exchange(g_enemyActorEvents, {}); }
+
 }  // namespace msm2host

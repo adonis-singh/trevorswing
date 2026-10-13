@@ -4,7 +4,9 @@
 // baked grid clips (trevorswing@class<n>, anim/bake_classes.py) weighted by the graph's variables. When the instances'
 // clips with weight are at most three (GTA's scripted task has three priorities), each priority holds one of them at
 // its share of the graph's layer blend (the entry weights of 0x28d5050) and its own instance's phase, every frame:
-// crossfades and cuts are the graph's. More clips (a crossfade between two grid blends): the newest instance's grid
+// crossfades and cuts are the graph's. The web shooter's fire animations (layers 3 and 4, additive) play as overlay clips
+// (fire_overlay.h) on the top priorities, each through the bone mask of the arm that fires, at the instance's phase and weight;
+// the base then holds the priorities left, its heaviest clips. More clips (a crossfade between two grid blends): the newest instance's grid
 // clips crossfade in over its blend time as a new task over the playing one (GTA's task blend), held at its phase. Zip / launch pull / land clips are one-shots started on state changes, blended in over 0.25 s,
 // running on time (the ported states that request them do not drive the graph yet). The traversal moves the ped;
 // the clips have no mover tracks. No GTA natives here: the clips go to a ClipSink (GTA: anim_gta.h; engine:
@@ -44,11 +46,13 @@ public:
     const std::string* blendDicts() const { return blendClips() ? blendDicts_ : nullptr; }
     const float* blendWeights() const { return blendWeights_; }
     float taskBlend() const { return taskBlend_; }  // the blend time the last task started with
+    // The overlays of the last update: "R0.150:fr_d_..;L0.020:fl_d_.." (hand, the weight the priority holds, the clip), "-" without (the csv's fire_anim after the graph's).
+    const std::string& overlayWeights() const { return overlayWeights_; }
 
 private:
     void play(const char* dict, const char* clip, float blend, int flags, float phase = 0.0f);
     void playBlend(const std::string (&dicts)[3], const std::string (&clips)[3], const float (&weights)[3],
-                   const float (&phases)[3], float blend);
+                   const float (&phases)[3], float blend, const uint32_t (&filters)[3] = {});
     // swing.current() as a task over the playing one (GTA's task blend), more than three clips weighted.
     void stack(const GraphSwingAnim& swing);
 
@@ -56,6 +60,11 @@ private:
     const char* dict_ = nullptr;
     const char* clip_ = nullptr;
     std::string blendDicts_[3], blendClips_[3];  // the graph blend playing; dict_ / clip_ point at the first
+    uint32_t blendFilters_[3] = {};  // each priority's bone filter: the fire animations' overlays hold the top priorities (fire_overlay.h)
+    const char* note_ = "-";  // what the last update() did (status())
+    int overlays_ = 0;               // the overlays in the playing task
+    std::string overlayWeights_ = "-";
+    std::string overlayClip_ = "-", overlayWhy_ = "-";  // the first overlay's clip, and why a fire animation has none (status())
     float blendWeights_[3] = {}, blendPhases_[3] = {};
     float blendRates_[3] = {};  // each priority's instance clock rate (ClipPlay::rate)
     float releaseSecs_ = 0.0f;  // handBack(): release()'s blend-out

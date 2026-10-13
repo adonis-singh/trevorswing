@@ -3743,3 +3743,15 @@ Commits: 24cc40658 (the two functions, the oracle, the replay), 9d8825cb6 (the o
 - Nothing of the wall state is hosted (section 5 is the list). The base's vf18 (0x32e8260), 0x32e8dc0 (phase 3), 0x28c9600 (the engine's solve, phase 0) and the Env calls of OnEnter / the start remain Env calls; the takes hold no phase 3.
 - Not checkable from the takes: the Hold's step and facing (vf21 is not recorded), the engine's answers (the contact object, its body's matrix and triangle, the layer time), the Settle's feet calls and, after the triangle's aim, the point +0xec .. +0xf7 (13 Updates, taken). Partially NaN vectors into the unit-vector idiom are not reachable (H91).
 - bot_react_replay (known: 1 mismatch of 9,086 on main), bot_knockupnode_oracle and bot_knockupcomm_oracle were not run this round.
+
+## Lead review of round thirty (claude, 2026-10-13)
+
+A Sonnet 5.5 round, ports only, stopped on the lead's word after its fourth commit (the user's requests needed the slot). Its four
+commits after its merge of main cherry-picked on main, whole tree built.
+- [run] bot_wallflop_oracle, the six replays and the neighbours: 12 of 12 pass.
+- Lead mutants, output read: the settle's up axis by `>= 0`: bot_wallflop_oracle fails (the replays do not: no take has a start pose at
+  exactly 0); the hold's mover flags 0x800 for 0x1800: the oracle and all six replays fail.
+- With this the wall state's Update has no stub of its own left; what the replay takes from the recorded result (the contact object,
+  the body's matrix, the triangle, the layer time) is listed by the round and stands.
+- Not done: nothing of the wall state is hosted (the round's section 5 is the list of what the host lacks: the contact sensor, the
+  touched body's matrix and triangle, six config hashes, the engine solve 0x28c9600); phase 3 is in no take.

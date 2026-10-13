@@ -453,7 +453,7 @@ int main(int argc, char** argv) {
         } standing;
         const msm2::assets::Archives archives(argv[3]);
         HostWebBlankets shells(archives);
-        shells.shell(1);
+        shells.shell(1, {0.0f, 1.3f, 0.0f});
         shells.frame(false, 0.0f, 1.0f / 60.0f, {2.0f, 0.0f, 0.0f}, standing);
         check(shells.sheets().size() == 1, "an impact web on a ped a web shot hit", "web shell", int(shells.sheets().size()));
         if (shells.sheets().size() == 1) {
@@ -461,7 +461,9 @@ int main(int argc, char** argv) {
             const WebView view = MakeWebView(front, 50.0f, 16.0f / 9.0f);
             std::vector<WebTri> tris;
             std::vector<WebPart> parts;
-            mesh.buildBlanket(shells.sheets()[0], 0, view, tris, parts);
+            WebBlanketSheet geometry = shells.sheets()[0];
+            geometry.radius = 0.0f;  // every piece: the geometry checks below are of the whole shell
+            mesh.buildBlanket(geometry, 0, view, tris, parts);
             Vec3 low{1e9f, 1e9f, 1e9f}, high{-1e9f, -1e9f, -1e9f};
             for (const WebTri& t : tris)
                 for (const GVec& g : {t.a, t.b, t.c}) {
@@ -482,6 +484,37 @@ int main(int argc, char** argv) {
             check(std::fabs(elbow.x + 0.5f) < 1e-3f && std::fabs(elbow.y - 1.45f) < 1e-3f && wrist.x < -0.6f && std::fabs(wrist.y - 1.45f) < 2e-3f && std::fabs(wrist.z) < 2e-3f &&
                       std::fabs(down.x - 0.2f) < 2e-3f && down.y < 1.0f && low.x < -0.5f,
                   "the shell's arms go with the ped's: the left out to the side, the right down", "web shell", int(low.x * -1000.0f));
+            // The build-up (webblanket.h): a shell that is building up draws the pieces within its radius of the first hit's point (the chest here), the edge ragged; those are
+            // pieces of the whole shell, and a wider radius draws more.
+            const WebBlanketSheet& thin = shells.sheets()[0];
+            const std::vector<WebTri>& allTris = tris;
+            std::vector<WebTri> patch;
+            std::vector<WebPart> patchParts;
+            mesh.buildBlanket(thin, 0, view, patch, patchParts);
+            const float share = float(patch.size()) / float(allTris.size());
+            check(thin.grow > 0.2f && thin.grow < 0.27f && thin.radius > 0.2f && thin.radius < 0.4f && share > 0.05f && share < 0.5f,
+                  "the first hit's shell draws a patch about the first hit, a fraction of the whole shell's pieces", "web shell", int(share * 1000.0f));
+            float farthest = 0.0f;
+            int outside = 0;
+            for (const WebTri& t : patch) {
+                const Vec3 q = toMsm2(t.a);
+                farthest = std::max(farthest, std::sqrt((q.x - thin.centre.x) * (q.x - thin.centre.x) + (q.y - thin.centre.y) * (q.y - thin.centre.y) + (q.z - thin.centre.z) * (q.z - thin.centre.z)));
+                bool found = false;
+                for (const WebTri& a : allTris)
+                    if (a.a.x == t.a.x && a.a.y == t.a.y && a.a.z == t.a.z && a.b.x == t.b.x && a.c.z == t.c.z) {
+                        found = true;
+                        break;
+                    }
+                outside += !found;
+            }
+            check(outside == 0, "every piece of the patch is one of the whole shell's", "web shell", outside);
+            check(farthest < thin.radius * 1.25f + 0.1f && std::fabs(thin.centre.y - 1.3f) < 1e-3f, "no piece of the patch lies beyond its radius (ragged by a quarter, and a piece's vertex lies off its centre)", "web shell", int(farthest * 1000.0f));
+            WebBlanketSheet wider = thin;
+            wider.radius = 1.0f;
+            std::vector<WebTri> widerTris;
+            std::vector<WebPart> widerParts;
+            mesh.buildBlanket(wider, 0, view, widerTris, widerParts);
+            check(widerTris.size() > patch.size() * 2 && widerTris.size() < allTris.size(), "a wider patch draws more of the shell's pieces", "web shell", int(widerTris.size()));
             std::printf("web shell: %zu of 8934 pieces drawn, x %.2f .. %.2f, y %.2f .. %.2f, z %.2f .. %.2f (chest at 0, 1.3, 0)\n", tris.size(), low.x, high.x, low.y, high.y, low.z, high.z);
         }
     }

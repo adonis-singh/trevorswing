@@ -11,6 +11,7 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <random>
 #include <span>
 #include <string>
@@ -111,5 +112,14 @@ private:
     mutable std::minstd_rand rng_;  // kMapOpRandRange
     ConduitGlobals globals_;
 };
+
+// The hero's Conduits as the host builds them (Hero_SpiderMan.actor's ConduitComponent Mappings in order, then the default suit's audio Conduit: a suit's
+// vanity config ConduitOverrideList; MSM2's default suit sets SpiderHero_Vanity DEFAULT) with the globals they read: Peter in free roam (the actor
+// "Spider-Man"), no mission or objective, default suit, no symbiote or Anti-Venom abilities, the ground material the callback gives.
+std::unique_ptr<Conduits> HeroConduits(const msm2::assets::Archives& archives, std::function<std::string()> groundMaterial);
+// The GTA peds' MSM2 enemy (anim/graph_data.py "hunter", enm_kraven_melee.actor): its ConduitComponent Mappings in order, with the actor's and the
+// game's globals (its asset, the hero's name and modes). kEnemyConduitsActor is its actor asset.
+std::unique_ptr<Conduits> EnemyConduits(const msm2::assets::Archives& archives);
+constexpr const char* kEnemyConduitsActor = "characters/enemy/enm_kraven_unarmed/actors/enm_kraven_melee.actor";
 
 }  // namespace msm2host

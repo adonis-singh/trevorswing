@@ -20,13 +20,17 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "actor_events.h"
+#include "audio_trace.h"
 #include "enemy.h"
+#include "msm2/assets.h"
+#include "msm2/web_look.h"
 #include "msm2/webline.h"
 #include "mxcsr.h"
 #include "ported.h"
@@ -161,7 +165,31 @@ struct FloorWorld final : World {
     void gather(Vec3, float, std::vector<Volume>& out) override { out.clear(); }
     float wallZ = 0.0f;  // a wall across the floor at this z (0: none): a ray that crosses it hits it
     float ledgeZ = 0.0f, ledgeY = 0.0f;  // beyond this z (0: nowhere) the floor a ray or a sweep finds is at ledgeY
+    bool solidVehicle = false;  // the vehicle has a body a ray hits (GTA's does: a web line's end ray meets it and reports the entity)
     bool ray(Vec3 a, Vec3 b, RayHit& hit) override {
+        if (solidVehicle && hasVehicle) {  // a box about its origin, 1.8 x 1.4 x 4.6 m
+            const float o[3] = {a.x, a.y, a.z}, d[3] = {b.x - a.x, b.y - a.y, b.z - a.z}, c[3] = {vehicle.pos.x, vehicle.pos.y, vehicle.pos.z}, h[3] = {0.9f, 0.7f, 2.3f};
+            float t0 = 0.0f, t1 = 1.0f;
+            bool miss = false;
+            for (int i = 0; i < 3 && !miss; ++i) {
+                if (std::fabs(d[i]) < 1e-9f) {
+                    miss = std::fabs(o[i] - c[i]) > h[i];
+                    continue;
+                }
+                float ta = (c[i] - h[i] - o[i]) / d[i], tb = (c[i] + h[i] - o[i]) / d[i];
+                if (ta > tb) std::swap(ta, tb);
+                t0 = std::max(t0, ta), t1 = std::min(t1, tb);
+                miss = t0 > t1;
+            }
+            if (!miss) {
+                hit = {};
+                hit.pos = {a.x + d[0] * t0, a.y + d[1] * t0, a.z + d[2] * t0};
+                hit.normal = {0, 0, -1};
+                hit.dist = t0 * std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                hit.entity = kVehicle, hit.vehicle = true;
+                return true;
+            }
+        }
         if (wallZ != 0.0f && (a.z < wallZ) != (b.z < wallZ)) {
             const float t = (wallZ - a.z) / (b.z - a.z);
             hit = {};
@@ -220,6 +248,7 @@ struct Script {
     int groundHitAt = -1;
     uint32_t reactSeed = 0;  // the bot host's generator starts from this seed (0: its own): a take's draw
     float camYaw = 0.0f;     // the gameplay camera's heading at the start (radians about up, from +z towards +x): where the player looks
+    AudioTrace* audio = nullptr;  // the sounds the host would post, per frame (audio_trace.h)
 };
 
 struct Result {
@@ -273,6 +302,10 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
     GraphSwingAnim anim(argv[2], argv[3], "peter");
     HostEnemies enemies(argv[2], argv[3], argv[4]);
     auto traversal = makePorted(argv[1], anim);
+    // The web drawer's assets (Host::init): the knot list and end cone, and the World the ropes' rays hit. Without them a rope casts no end ray
+    // and a line can never meet a body, as it does in GTA.
+    static const msm2::WebLook look = msm2::LoadWebLook(msm2::assets::Archives(argv[3]));
+    traversal->webs().assets(look, world);
     traversal->setGuests(&enemies);
     if (sc.reactSeed) enemies.reseed(sc.reactSeed);
     Mat4 camera = kCamera;
@@ -281,6 +314,7 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
     seed.ground = true;
     traversal->enter(seed, world);
     takeEnemyClipSounds();
+    if (sc.audio) takeActorEvents(), takeImpactSounds(), takeEnemyActorEvents();  // the earlier runs' leftovers
     Observed observed{seed.pos, seed.vel};
     std::string last;
     Vec3 lastCam{};
@@ -294,6 +328,7 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             if (f >= 60 + t * sc.xEvery && f < 60 + t * sc.xEvery + sc.xFrames) pad.buttons |= Pad::X;
         world.frame = f;
         world.tick(sc.dt);
+        std::deque<EnemyClipSound> pedClipSounds;
         Output out{};
         try {
             out = traversal->step(sc.dt, sc.dt, pad, observed, world);
@@ -325,7 +360,8 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             }
             // The plugin's per-frame log line and its status reply (Host::enemyRow, Host::status): a throw in them is a fatal there, so it is one here.
             (void)enemies.row(), (void)enemies.status();
-            for (const EnemyClipSound& s : takeEnemyClipSounds()) r.pedSounds.emplace_back(f, s.id);
+            pedClipSounds = takeEnemyClipSounds();
+            for (const EnemyClipSound& s : pedClipSounds) r.pedSounds.emplace_back(f, s.id);
             r.status = enemies.status();
         } catch (const std::exception& e) {
             r.threw = true;
@@ -341,6 +377,10 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
         if (out.enemy.attack)
             for (const auto& e : anim.events())
                 if (e.ev->type == 0x3609711f && e.ev->authored && (r.voiceFrames.empty() || r.voiceFrames.back() != f)) r.voiceFrames.push_back(f);  // SoundEvent
+        if (sc.audio) {  // the sounds the host would post this frame (audio_trace.h): the queues this loop read stay in them
+            for (const EnemyClipSound& c : pedClipSounds) sendEnemyClipSound(c);
+            sc.audio->frame(f, &anim.events());
+        }
         g_impactSounds.clear();
         observed = {out.pos, out.vel};
         // The hero's hit pause (docs/re/hit-pause.md): frames of melee_synced on which he does not move at all.
@@ -439,8 +479,22 @@ int main(int argc, char** argv) {
     {  // 1. Y held, RB down with it from 0.15 s in, an unarmed ped: the web throw.
         FloorWorld w;
         w.hasPed = true;
-        const Result r = Run(argv, w, {300, 9, 620});
+        Script sc{300, 9, 620};
+        AudioTrace audio(argv[3]);
+        sc.audio = &audio;
+        const Result r = Run(argv, w, sc);
         show("Y held 5 s with RB from 0.15 s, unarmed ped 5 m ahead", r, w);
+        audio.print("the web throw of a ped");
+        // The sounds (docs/log/claude-audio-combat.md round eight; MSM2's dev/camera-10 9094 .. 9095, a yank into a throw: the take hooks the audio, it has no HeroStateWebYankAndThrow of
+        // kind 0x13 but the same events): the state's yank phase posts HeroWebYankEvent to the hero (HAP_Hero_Weapon_yank_gen_wDLY) and WebYankAndThrowVictimYankedEvent to the
+        // target, whose Conduits answer HAP_CHR_Playable_Throwable_Whoosh_LP_gen and Play_OBJ_Yanked_FlewbyMedium on the ped's object, all on the state's first frame; the line fire's
+        // two lines sound at the shot (HeroRopeFiredEvent: WPN_gdgt_webShooter_traversal_shoot with the haptic, once per line).
+        const int whipFrom = r.states.size() > 1 ? r.states[0].second + r.states[1].second : -1;
+        Check(audio.count("WPN_gdgt_webShooter_traversal_shoot") >= 2 && audio.count("HAP_Hero_Web_Swing_Traversal_Shoot") == 2, "Y + RB, unarmed: both lines sound at the shot (HeroRopeFiredEvent twice)");
+        Check(audio.count("HAP_Hero_Weapon_yank_gen_wDLY") >= 1 && audio.first("HAP_Hero_Weapon_yank_gen_wDLY") == whipFrom, "Y + RB, unarmed: the hero's yank haptic (HeroWebYankEvent) sounds on the web throw's first frame (" +
+              std::to_string(audio.first("HAP_Hero_Weapon_yank_gen_wDLY")) + " against " + std::to_string(whipFrom) + ")");
+        Check(audio.firstOn("HAP_CHR_Playable_Throwable_Whoosh_LP_gen", "ped") == whipFrom && audio.firstOn("Play_OBJ_Yanked_FlewbyMedium", "ped") == whipFrom,
+              "Y + RB, unarmed: the ped's whoosh and fly-by (WebYankAndThrowVictimYankedEvent) sound on the same frame, on the ped's object");
         std::printf("        the ped showed");
         for (const std::string& c : w.clips) std::printf(" %s", c.c_str());
         std::printf("\n");
@@ -1071,7 +1125,16 @@ int main(int argc, char** argv) {
     {  // 3. Y held, a vehicle in view, no ped: the web throw of the vehicle.
         FloorWorld w;
         w.hasVehicle = true;
-        const Result r = Run(argv, w, {300, -1, 620});
+        Script vsc{300, -1, 620};
+        AudioTrace vaudio(argv[3]);
+        vsc.audio = &vaudio;
+        const Result r = Run(argv, w, vsc);
+        vaudio.print("the web throw of a vehicle");
+        // MSM2 has no vehicle on a web: the hero's side is the state's (the yank haptic on its first frame, the clips' sounds); the vehicle has no Conduits, so nothing sounds on it.
+        Check(vaudio.count("HAP_Hero_Weapon_yank_gen_wDLY") >= 1, "a vehicle: the hero's yank haptic sounds (HeroWebYankEvent)");
+        bool onPed = false;
+        for (const AudioTrace::Post& p : vaudio.posts) onPed |= p.who.rfind("ped", 0) == 0;
+        Check(!onPed, "a vehicle: nothing sounds on a ped's object (the vehicle has no sound source of its own: OURS, MSM2 has no vehicle on a web)");
         show("Y held 5 s, a vehicle 8 m ahead", r, w);
         Check(!r.threw, "Y, vehicle: no exception");
         Check(r.after("idle", "web_whip") && r.frames("web_line_fire") == 0, "Y, vehicle: the ground idle takes the web throw (no line fire: the state fires its own line)");
@@ -1087,6 +1150,19 @@ int main(int argc, char** argv) {
         Check(r.ropesAtOnce <= 2 && r.ropesOnHand <= 1, "Y, vehicle: one line per hand, two in all, held and let go together (" + std::to_string(r.ropesAtOnce) + ", " + std::to_string(r.ropesOnHand) + ")");
         Check(r.ropeWorst < 0.3f, "Y, vehicle: every line, let go ones too, ends on the vehicle through the throw and after it, however far it flies");
         Check(!r.states.empty() && r.states.back().first == "idle", "Y, vehicle: back in the ground idle");
+    }
+    {  // 3b. The same with a vehicle that has a body in the World's rays. NOT a test of the pinned line: in GTA a clip event's line that follows the
+       // hand's web end (rope flags 0x01) cast its end ray, met the car and was pinned to the world there (live f05-20261013-120601: 10.6 m from the
+       // car on the web, 74 m after the throw), which webropes.cpp's entity for a vehicle hit ended (live f05c-20261013-121542). In this rig no
+       // line casts that ray (the scene passes with the entity switched off too): it only shows the body in the world changes nothing else.
+        FloorWorld w;
+        w.hasVehicle = true;
+        w.solidVehicle = true;
+        const Result r = Run(argv, w, {300, -1, 620});
+        std::printf("        a vehicle with a body: farthest a line ended from its origin %.2f m; it flew to z %.1f\n", r.ropeWorst, w.vehicle.pos.z);
+        Check(!r.threw, "Y, a vehicle with a body: no exception");
+        Check(w.carryTakes == 1 && w.carryThrows == 1 && w.vehicle.pos.z > 100.0f, "Y, a vehicle with a body: taken once, thrown once, far");
+        Check(r.ropeWorst < 2.7f, "Y, a vehicle with a body: the lines still end on the vehicle through the swing, the throw and after it");
     }
     {  // 6. The lines when GTA no longer lists the thrown ped (it died; HostWam loses the actor) while its ragdoll flies on: they still end on it, not where it was.
         FloorWorld w;

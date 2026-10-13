@@ -4,16 +4,23 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
 
 ## Handoff
 
-State on 2026-10-13 afternoon (sections (34) .. (38) are the day):
-- Rule since 2026-10-13: at most two workers, both Sonnet 5.5; a fresh worker a round, briefed from its log's hand-over.
-- Running: claude-yankport twenty-nine (BotStateWallFlop's 0x893ce0, Update 0x894a30 and phase functions; ports only), claude-camhost
-  seven (the one-frame camera hold at the combat camera's hand-back, against MSM2's own in dev/camera-10).
-- Next, in this order: (1) the air combat helper's builder on the host (section (38): the component is ported and replayed, the builder
-  0x1052b40 and its config are not); (2) the web shooter's fire animation (three dirty files in data/worktrees/claude-rangedtarget);
-  (3) the combat mover's FrameA / FrameB 0x9999c0 / 0x999a50 (the camera does not turn by itself: `Turn` is a stand-in);
-  (4) hosting BotStateHitReactGame and BotStateWallFlop once round twenty-nine's ports are in.
-- Waiting on the user: verdicts on clips 05 .. 10 and the four in wip/, and four questions (the webbed ped with no wall near; the RB
-  tap rule; the passive X lock near civilians; the fight camera on by default).
+State on 2026-10-13 evening (sections (38) .. (42) are the afternoon; main 2c64e8e48):
+- Rule since 2026-10-13: at most two workers, both Sonnet 5.5; a fresh worker a round, briefed from its log's hand-over. A worker
+  may be given GTA for a round (the lead stops its own instance and unlocks first); the lead does the live checks otherwise.
+- The user's verdicts of the day: docs/feedback/2026-10-13-phase1-clips-05-10.md. Accepted: 07 (v2), 08. In the folder with no
+  verdict yet: 05 v2, 06 v2, 09 v3. In wip/: 10 (the fire animation shows, smaller than MSM2's), the air combo, the fight camera.
+- Running: claude-rangedtarget twenty-three (the fire animation's amplitude, the air burst, the hand pick; it has GTA),
+  claude-yankport thirty (BotStateWallFlop's 0x895380 and 0x891f90; ports only).
+- **The user's open requests, 2026-10-13 late evening (do these first, in this order):** (i) sound on every clip of the new things
+  and MSM2's sounds hosted for them (web shots, web throw, takedown, spider sense, dodge): FA; (ii) the web shot's projectile seen,
+  and the web on the body after each hit readable: F10b / F10c; (iii) gunmen that move between their shots (answer 2 of the evening);
+  (iv) the spider sense's look (claude-spidersense, running). docs/feedback/2026-10-13-phase1-clips-05-10.md has his words.
+- Next after those: (1) whatever the user says about the clips; (2) the air combo: Trevor's side of the sink, the second
+  hit's lift, the end phase, the ped's pause check (docs/log/claude-combatfix.md "Lead review of round nine"); (3) the vehicle
+  line's offline test (docs/log/claude-weblines.md, the last entry) and props; (4) the camera: the reset at the hand-back, FrameA /
+  FrameB; (5) hosting BotStateHitReactGame and the wall state.
+- A branch's review pick: `git rev-list --reverse --no-merges <its last merge of main>..<branch>`, and look for commits made BEFORE
+  that merge (claude-rangedtarget's WIP commit was one).
 
 State on 2026-10-12 evening (the light-compute mode of that day is lifted; section (26) has the day's live results).
 - On main (9207c173c and later): the slow motion from the clips' TimeScale events with MSM2's channel and cancel
@@ -1102,3 +1109,82 @@ Main 8849557cc; PROGRESS.md has the day's list. Each round's "Lead review" is in
   of (40) that had not run before); `filtered ... untimed` still has not run live.
 - Clips 05 and 06: claude-weblines eleven with the lead's webropes fix (docs/log/claude-weblines.md "Lead review of round eleven");
   05_..._v2 from f05c / f05-rhino / f05-maverick, 06_..._v2 from f06b.
+
+## 2026-10-13 (42): the air combo's sink and the fire animation merged; what the day leaves
+
+- claude-combatfix nine (the air combo's height motion hosted) and claude-rangedtarget twenty-one / twenty-two (the fire animation on
+  the hero's graph, then shown in GTA) merged as 2c64e8e48 with their lead reviews (live aircombo9-20261013-132215 and
+  f10-20261013-132200). Both are improvements that are not yet MSM2's: the reviews say where.
+- Feedback folder: wip/10_web_to_wall_hands_sbs__wip.mp4 (MSM2's half taken from the delivered clip 10, GTA's from f10, lined up on
+  the first tap by eye; a second row zoomed on the two heroes).
+- My mistakes of the afternoon, for the next lead: a README that explained damage I had not looked at (clip 09); a state name test
+  that did nothing because the ground dodge is called "roll"; an offline scene for the vehicle's lines that passed with the fix
+  switched off (kept, and labelled as proving nothing about the pin); a cherry-pick that missed a commit made before a branch's merge.
+
+
+## 2026-10-13 (43): the evening: verdicts, the throw's power, recordings cleared
+
+- The user: "5 is perfect." / "6 is almost perfect but can we throw them with a bit more power?" / "9 also looks perfect. maybe just work
+  on the UI of the spider sense being same as msm?" and four answers (AGENTS.md "Evening answers"). 06 v3 (f06c-20261013-135035: the ped
+  lands 31.9 m away, was 19.6; the launch 1.5 times the fly back's 20 m/s, ours) and 10 v2 (f10b-20261013-135020) are in the folder.
+- Recordings cleared on the user's word ("Sure. ensure nothing relies on them."). Rule: a take under data/recordings/dev goes when it is
+  older than 2026-10-11, named in no code, test, build file, harness script or spec (with its folder or bare) and mentioned at most
+  twice in any log or doc: 184 takes, 84 GB (238 -> 154 GB). Kept: 184 takes that code or tests name (124 GB), everything from 10-11
+  on, and 37 older ones the logs discuss. GTA sessions of 10-10 .. 10-12 deleted (262; no code reads a session); today's stay.
+  The takes' names, deleted: air-tricks-midtown audio-rays anim-blend-req2 anim-blend-ev1 anim-blend-root1 peter_ground_stairs_ref post0005-wallrun miles_retained_graph_1004 port-
+  abilities-wings1 zip-graph-inputs air_tricks_route peter_air_combo_ref anim1-swing_jump_chain wings_climb_d225 camera-set1 wings_climb_d000 camera-set
+  2 peter_fall_present_1004 peter_roll_alerted_ref peter_fall_view_1004 peter_fall_jump_gate_1005 perch-issue-3 peter_fall_reference_1004 post0005-wallc
+  rawl audio-ray-boundaries camera-dev9 hitref-4 peter_ground_roll_back_ref enemyreact-1 hitref-6 port-state-fproc2 ledge-grab-1 hitref-trav port-state-
+  fproc4 peter_swing_intro_launch hitref-5 scaled-ledge-3 port-state-phys1 port-state-fdrv1 attach-port-sm1 port-state-phys2 port-state-fproc5 port-abil
+  ities-tsground2 port-abilities-tsground3 port-state-dive1 hitref-2 post0005-peterground wallprobe-2 port-state-ar1 spidersense-2 port-zip-3 port-state
+  -fproc1 wallprobe-4 port-abilities-ground1 enemyreact-10 port-zip-2 airdive-1 port-state-dev1 scaledledge_bulk_swing_jump_chain port-state-dev4 port-a
+  bilities-tsground1 anim-survey-falls_landings harness-callers tracker-tim-1 wamtgt-2 spidersense-3 port-state-dev3 anim-survey-swing_jump_chain wam-4 
+  wam-1 wam-3 port-abilities-explore1 wamtgt-live2 webline-2 wampick-tgt1 port-swing-hang2 anim-survey-point_launch gadgets-ground1 dodge-boundaries cla
+  ude_polish_rum_peter_zip_wings port-swing-hang1 port-state-dev2 anim-survey-web_zip wamtgt-1 standalone-req3 wampick-tricks3 port-swing-hang3 wampick-
+  tricks wampick-tricks2 standalone-req2 port-swing-dive3 port-swing-dive4 wallrun-survey1 port-state-sexit2 airmelee-ct3 airmelee-ct2 rumble_bake lock-
+  tricks airmelee-ct5 airmelee-ct4 claude_polish_rumble_sling2 harness-input3 airmelee-ct claude_polish_rumble_sling animimpact-2 wamuser-5 standalone-o
+  rder1 webline-1 crawl-size anim3-zip_wall standalone-loadstack2 airmelee-wk claude_polish_rum_air_combo scaledledge_bulk_fall_rt100 harness-fall150n a
+  nim3-swing_dive harness-fall125n claude_polish_rum_peter_air_tricks port-zip-1 abilities-ik3 rumble_swing anim3-point_launch anim3-web_zip claude_poli
+  sh_rum_peter_charge_jump air-tricks5 air-tricks4 air-tricks2 standalone-wload1 claude_polish_rum_peter_swing_launch air-tricks3 standalone-users-snap1
+   claude-fixes-wall-crawl-corner surface-street-1 claude-fixes-wall-gap5-jump rec_test claude-fixes-wall-thin10-jump claude-fixes-wall-in10-jump claude
+  -fixes-wall-in13-jump claude-fixes-wall-crawl-crawl claude-qa-corner_t3500R claude-qa-corner_t2600L claude-qa-corner_t2600R claude-qa-corner_t900L cam
+  watch-mode claude-qa-corner_t0R airmelee-cfg claude-qa-corner_t3500L claude-qa-corner_t900R harness-watch1 claude-qa-corner_fr anim3-fall_rt130 claude
+  _polish_bake_drop trick-probe claude-qa-corner_rrt claude-qa-corner_t0L peter_wall_dodge_jd claude-qa-corner_fl claude-qa-corner_r claude-qa-corner_l 
+  a7c-watch-2 claude-qa-corner_lrt a7c-watch-1 animimpact-5 claude_ground_watch_allowidle standalone-cont2 standalone-readback1 standalone-loadwatch1 st
+  andalone-push1 standalone-loadstack1 peter_land_probe standalone-lobby1 standalone-loadreq1 standalone-loadstate1 standalone-users-init1 standalone-wa
+  tch1 hitches.union.spec anim-blend-root2 standalone-engine-init1 standalone-world1 standalone-sys1 abilities-run1.union.spec standalone-ins1 abilities
+  -perch2 standalone-desc1 claude_polish_probe dev_attach-1.log standalone-cont1 
+- Running: claude-spidersense (the look as MSM2's; it has GTA), claude-yankport thirty. Next: gunmen that move between their shots.
+
+## 2026-10-13 (44): the night: sound on the clips, the spider sense's look, the wall state's ports
+
+- Merged as 6c4574cac with lead reviews in the workers' logs: claude-spidersense (the look as MSM2's), claude-audio-combat eight (the
+  sounds of the web shots, the web throw, the takedown, the sense and the dodge; threat_check.py --sound), claude-yankport thirty
+  (197dac337: the wall state's hold and settle), claude-rangedtarget twenty-three (e385e06f8: the fire animation's share), the web
+  throw's power 1.5 (the user: "6 is perect." on v3).
+- Feedback folder: with_sound/ (five clips from snd-rb, snd-ped, snd-car, snd-td, snd-dodge of 20261013-143..). None of it heard by
+  anyone yet: lead review of audio-combat eight has the posted ids and what to listen for.
+- **threat_check.py --sound starts its press loop about 9.9 s after the csv and the gunmen start**: in snd-dodge the first seven
+  warned shots hit a hero nobody dodges for (health 500 -> 439) before the first press. I saw it only because I checked the health
+  drops against the shots before leaving the clip in the folder; the delivered cut starts at 10.6 s. To fix in the harness: start the
+  recorder before the peds are armed, or arm them when the loop starts.
+- Running: claude-weblines twelve (the web shots drawn, the web on the body after each hit; it may take GTA). Next: gunmen that move
+  between their shots; the sounds not hosted yet (the RB shot's own, the thrown enemy's reacts, the slow motion's start).
+
+## 2026-10-13 (45): the user on the clips with sound; a take for the web shots' sounds
+
+- The user: "Rest of the videos look good." (the with_sound clips of the web throws, the takedown and the bullet dodge) / "Only other
+  issue is the bullet dodge UI looks a bit too big? It takes up too much of the screen imo." / on the web shots: "web 2 wall audio
+  seems desynced with his actions (or maybe just no audio for the first 2 web shots?) also the ped just stands normally when webbed
+  up?" (docs/feedback/2026-10-13-phase1-clips-05-10.md).
+- The sense's ring and chain at two thirds (threat_look.h: radius 0.46 -> 0.30 m, beads 0.16 / 0.36 -> 0.105 / 0.235 m; the red glow
+  scales with the radius); threat_look_host updated. **Not looked at live yet** (claude-weblines had GTA): the next live run shows it.
+- Take **dev/rbaudio-1** (lead; hit_audio.spec + fight_min.spec, video; plan rb*3, rb*3, rb*1 x3, rb*3 at frames 3343, 3696, 4055,
+  4314, 4954, 5428; 11 HeroWeaponStateFiring entries): it has `src_post` calls on the frames of the shots (3352, 3353, 3357, 3364,
+  3379, 3384 ...), `ak_post_event` and `cond_sound`. I did not decode the ids (they are behind the posts' pointers): for the next
+  audio round, which is: (1) what MSM2 posts at each RB shot and at its hit, from this take, and host it (the user hears nothing on
+  shots one and two); (2) threat_check.py --sound starts pressing 9.9 s late; (3) the web wrap three times, the sense's activate 14
+  times for 9 warnings, the dodge's ids; (4) the thrown enemy's react sounds.
+- F10d (the ped stands normally after web hits one and two) was passed to claude-weblines twelve by message, as recon or a small fix.
+- My mistake: I launched the MSM2 take twice without the lock owner in the unit's environment (`--setenv=MSM2_OWNER=claude`) and once
+  over a failed unit of the same name (`systemctl --user reset-failed` first).

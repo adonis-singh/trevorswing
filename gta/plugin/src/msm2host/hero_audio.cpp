@@ -14,27 +14,7 @@ namespace msm2host {
 
 namespace {
 
-// The hero's Conduits: Hero_SpiderMan.actor's ConduitComponent Mappings, in order, and the default suit's audio
-// Conduit (a suit's vanity config ConduitOverrideList; MSM2's default suit sets SpiderHero_Vanity DEFAULT).
-const std::vector<std::string> kConduits = {
-    "conduit/characters/hero/hero_aud_spider_pete/hero_aud_spiderPete.conduit",
-    "conduit/characters/hero/hero_aud_shared_spiderhero/hero_aud_shared_spiderhero.conduit",
-    "conduit/characters/hero/hero_aud_shared_generic/hero_aud_shared.conduit",
-    "conduit/characters/hero/hero_spider_shared_i30/hero_i30_shared_traversal.conduit",
-    "conduit/characters/hero/hero_Spider_Shared_i30/hero_i30_shared_combat.conduit",
-    "conduit/characters/hero/hero_spider_shared_i30/hero_i30_shared_generic.conduit",
-    "conduit/characters/hero/hero_negative_spider_man/hero_negative_spider_man.conduit",
-    "conduit/characters/hero/hero_spider_miles_i30/hero_i30_spider_peter.conduit",
-    "conduit/characters/hero/hero_aud_vanity_spim_default/hero_aud_vanity_spip_default.conduit",
-};
 constexpr const char* kHeroActor = "actors/HRM_BDY_firstHero/Hero_SpiderMan.actor";
-// The GTA peds' MSM2 enemy (anim/graph_data.py "hunter") and its ConduitComponent Mappings, in order.
-constexpr const char* kEnemyActor = "characters/enemy/enm_kraven_unarmed/actors/enm_kraven_melee.actor";
-const std::vector<std::string> kEnemyConduits = {
-    "conduit/characters/enemy/enm_aud_vanity_hunter_default/enm_aud_vanity_hunter_default.conduit",
-    "conduit/characters/enemy/enm_aud_thug_melee/enm_aud_shared.conduit",
-    "conduit/characters/enemy/enm_I20_Thug_Combat/enm_I20_Thug_Combat.conduit",
-};
 constexpr uint64_t kEnemyBase = 0x300;
 // Game objects: MSM2's listeners 0 "Primary Listener" (the default listeners, 0x2d41381) and 1 "Controller Listener"
 // (the Wwise Motion output's; the hero's objects add it, ak_listeners on dev/claude_audio_peter_swing_launch); the
@@ -118,28 +98,9 @@ HeroAudio::HeroAudio(const std::string& msm2Dir, const std::string& tlsDllPath, 
     groundSmoothing_ = ray.at("DistanceToGroundSmoothing").f32();
     groundHit_ = groundRay_;
 
-    // The globals the hero's Conduits read: Peter (the actor "Spider-Man", Hero_SpiderMan.actor) in free roam, no
-    // mission or objective, default suit, no symbiote or Anti-Venom abilities, his mover's ground material.
-    conduits_ = std::make_unique<Conduits>(archives_, kConduits, [this](const std::string& source, const std::string& name) {
-        if (name == "kIsLocalHero" || name == "kIsHeroPeter") return ConduitValue::Num(1);
-        if (name == "kWetHeight") return ConduitValue::Num(0);
-        if (name.rfind("kIs", 0) == 0 || name.rfind("kDoes", 0) == 0) return ConduitValue::Num(0);  // Miles, MJ, black webs, ...
-        if (name == "kMissionName" || name == "kObjectiveName" || name == "kAppearanceName") return ConduitValue::Str("");
-        if (name == "kName" || name == "kHeroCharacterName") return ConduitValue::Str("Spider-Man");
-        if (name == "kAssetName") return ConduitValue::Str("actors/hrm_bdy_firsthero/hero_spiderman.actor");
-        if (name == "MoversGroundMaterial") return ConduitValue::Str(groundMaterial_);
-        throw std::runtime_error("Conduit: " + source + " " + name + " is not hosted");
-    });
-
-    // The enemy's Conduits read the actor's (the enemy's) and the game's globals: its asset, the hero's name and
-    // modes (Peter in free roam: none of them).
-    enemyConduits_ = std::make_unique<Conduits>(archives_, kEnemyConduits, [](const std::string& source, const std::string& name) {
-        if (name == "kAssetName") return ConduitValue::Str(kEnemyActor);
-        if (name == "kHeroCharacterName") return ConduitValue::Str("Spider-Man");
-        if (name.rfind("kIs", 0) == 0 || name.rfind("kDoes", 0) == 0 || name.rfind("kHas", 0) == 0) return ConduitValue::Num(0);
-        throw std::runtime_error("enemy Conduit: " + source + " " + name + " is not hosted");
-    });
-    for (const auto& sw : msm2::assets::ActorComponent(archives_, kEnemyActor, "SoundSourceComponent").at("SwitchGroupList").items)
+    conduits_ = HeroConduits(archives_, [this] { return groundMaterial_; });
+    enemyConduits_ = EnemyConduits(archives_);
+    for (const auto& sw : msm2::assets::ActorComponent(archives_, kEnemyConduitsActor, "SoundSourceComponent").at("SwitchGroupList").items)
         enemySwitches_[uint32_t(sw.at("SwitchGroupId").number)] = uint32_t(sw.at("SwitchId").number);
     for (uint32_t e : enemyConduits_->soundEvents()) engine_.loadBankOf(e);
 
@@ -275,6 +236,11 @@ void HeroAudio::enemyClipSound(const EnemyClipSound& s) {
     char id[16];
     std::snprintf(id, sizeof id, "%s%08x", posts_.empty() ? "" : ";", s.id);
     posts_ += id;
+}
+
+// An actor event sent to a ped (actor_events.h EnemyActorEvent): the ped's Conduits answer it on its object.
+void HeroAudio::enemyActorEvent(const EnemyActorEvent& e) {
+    enemyRespond(DecodeActorEvent(e.hash, e.payload.data()), enemyObject(e.ped, {e.pos[0], e.pos[1], e.pos[2]}));
 }
 
 // The enemy's Conduit responses to an event on its object.
@@ -476,6 +442,7 @@ void HeroAudio::frame(const HeroAudioFrame& f) {
     for (const auto& e : f.clipEvents) clipEvent(*e.ev, f);
     for (const ImpactSound& i : takeImpactSounds()) impactSound(i);
     for (const EnemyClipSound& s : takeEnemyClipSounds()) enemyClipSound(s);
+    for (const EnemyActorEvent& e : takeEnemyActorEvents()) enemyActorEvent(e);
     for (const SoundParameter& p : takeSoundParameters()) {
         if (!p.reset) {
             sourceParameter(p.id, p.value);
@@ -504,6 +471,7 @@ void HeroAudio::idle() {
     takeActorEvents();
     takeImpactSounds();
     takeEnemyClipSounds();
+    takeEnemyActorEvents();
     takeSoundParameters();
     takeTraversalAudio();
     engine_.render();

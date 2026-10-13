@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "actor_events.h"
 #include "cineweb.h"
 #include "msm2/animgraph.h"
 #include "msm2/status_config.h"
@@ -18,7 +19,7 @@ namespace as = msm2::assets;
 
 namespace {
 
-constexpr uint32_t kWebBlanketActivateEvent = 0xa1b36bc4;
+constexpr uint32_t kWebBlanketActivateEvent = 0xa1b36bc4, kWebBlanketSpawnedEvent = 0x6b24f1f6;
 // 0x16cd110's actor for Coverage 0.
 constexpr const char* kBlanketActor = "visualeffect/characters/enemy/enm_webblanket_attachedtowall_rigged/enm_webblanket_attachedtowall_rigged.actor";
 // The material's slot of the shape texture (webblanket_fullshape_02.texture: the net is its green channel), by the slot's name hash.
@@ -34,10 +35,18 @@ constexpr Mat4 kIdentity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}
 constexpr const char* kEnemyActor = "characters/enemy/enm_kraven_unarmed/actors/enm_kraven_melee.actor";
 // OURS (shell()): the shell a little wider than the body, how many peds wear one, its pieces per triangle side (8,934 triangles of 1 to 2 cm, drawn whole).
 constexpr float kShellLoose = 1.08f;
+// OURS (wear()): the torso's front-to-back axis scaled further, so that its front pieces lie outside a GTA ped's chest (GTA's chest bone is behind the surface by more than
+// the model's does: w12a's frames had the arms webbed and the torso's pieces inside the shirt).
+constexpr float kShellDepth = 1.45f;
 constexpr size_t kMostShells = 3;
 constexpr int kShellCut = 1;
 // OURS (floor()): a ped webbed in the open lies when his chest is this near the ground under it; the blanket comes then, or after the wait.
 constexpr float kProneHeight = 0.5f, kProneWait = 2.0f;
+// OURS (frame(), shell()): the shell's build-up, read off dev/webwall-1's footage (webblanket.h): the share of its pieces drawn at the first hit, the ceiling it
+// grows towards after the first, second and later hits, its time constant in seconds, and the least a later hit lifts it to (a share of the ceiling before).
+constexpr float kPatchStart = 0.05f, kPatchGrow = 1.3f, kPatchPower = 1.3f;  // the patch's radius in metres: kPatchStart + kPatchGrow * grow ^ kPatchPower
+constexpr float kGrowFirst = 0.2f, kGrowTau = 0.15f, kGrowBump = 0.8f;
+constexpr float kGrowCeiling[3] = {0.6f, 0.92f, 1.0f};
 // OURS (frame()): how long a shell waits for the web status to take its hit.
 constexpr float kShellTake = 0.1f;
 // OURS (start()): how far from the victim's centre his surface entity is looked for.
@@ -370,8 +379,13 @@ struct HostWebBlankets::Impl {
         int ped;
         float fade = -1.0f;  // as Live's
         std::vector<Mat4> joints;
+        Vec3 centre{};        // the first hit's point now
         float waited = 0.0f;  // seconds since the hit while the web status has not yet taken it
         bool taken = false;   // the status has had the hit's build-up
+        Vec3 hit{};           // the first hit's point (MSM2 world) until it is placed in the torso's frame, then that place (hitLocal)
+        bool placed = false;
+        int hits = 1;         // the web shots that hit him since the shell began
+        float grow = kGrowFirst;  // the share of the shell's pieces drawn
     };
     std::vector<Worn> worn;  // shell(): the peds with an impact web
 
@@ -387,7 +401,10 @@ struct HostWebBlankets::Impl {
             !TorsoFrame(chest, spineB, left, right, &frame, &width))
             return false;
         const float scale = std::clamp(width / shell->width, 0.8f, 1.3f) * kShellLoose;
-        for (int r = 0; r < 3; ++r) frame.r[r] = {frame.r[r].x * scale, frame.r[r].y * scale, frame.r[r].z * scale, 0.0f};
+        for (int r = 0; r < 3; ++r) {
+            const float k = scale * (r == 2 ? kShellDepth : 1.0f);
+            frame.r[r] = {frame.r[r].x * k, frame.r[r].y * k, frame.r[r].z * k, 0.0f};
+        }
         const Mat4 torso = msm2::Mul(shell->fromBind, frame);
         Mat4 limb[8];
         bool turned[8] = {};
@@ -419,6 +436,13 @@ struct HostWebBlankets::Impl {
             m.r[3] = {from.x - at.x, from.y - at.y, from.z - at.z, 1.0f};
             limb[l] = m, turned[l] = true;
         }
+        // The first hit's point goes into the torso's frame at the first frame and with it afterwards.
+        const auto through = [](const Vec3& p, const Mat4& m) {
+            return Vec3{p.x * m.r[0].x + p.y * m.r[1].x + p.z * m.r[2].x + m.r[3].x, p.x * m.r[0].y + p.y * m.r[1].y + p.z * m.r[2].y + m.r[3].y,
+                        p.x * m.r[0].z + p.y * m.r[1].z + p.z * m.r[2].z + m.r[3].z};
+        };
+        if (!w.placed) w.hit = through(w.hit, msm2::InverseAffine(frame)), w.placed = true;
+        w.centre = through(w.hit, frame);
         w.joints.resize(shell->bindModel.size());
         for (size_t i = 0; i < w.joints.size(); ++i) {
             const int l = shell->limbOf[i];
@@ -505,6 +529,10 @@ struct HostWebBlankets::Impl {
         if (s.surface && world.entity(int(s.surface), &surface)) in.surface = &surface;
         msm2::blanket::Setup(s, in);
         s.actor = s.frame;
+        // The victim's Conduits answer the blanket's start (actor_events.h): WebBlanketActivateEvent (the clip event this blanket was started by or its wall's) with
+        // Play_WPN_Web_FullWrap and WPN_gdgt_webShooter_bullet_impact, WebBlanketSpawnedEvent (the component's creation, 0x16cdc20) with Play_WPN_Web_FullWrap.
+        sendEnemyActorEvent(l.ped, centre.x, centre.y, centre.z, kWebBlanketActivateEvent);
+        sendEnemyActorEvent(l.ped, centre.x, centre.y, centre.z, kWebBlanketSpawnedEvent);
         return true;
     }
 
@@ -609,7 +637,7 @@ void HostWebBlankets::setGuest(uint32_t guestClass, int ped) {
 }
 
 void HostWebBlankets::wall(int ped, const Vec3& normal, const Vec3& hero, WebBlanketWorld& world) { m_->add(ped, normal, true, hero, world); }
-void HostWebBlankets::shell(int ped) {
+void HostWebBlankets::shell(int ped, const Vec3& at) {
     Impl& m = *m_;
     if (!m.shell && !m.shellFailed) {
         try {
@@ -620,9 +648,15 @@ void HostWebBlankets::shell(int ped) {
         }
     }
     if (!m.shell) return void(++m.skipped);
-    for (const Impl::Worn& w : m.worn)
-        if (w.ped == ped && w.fade < 0.0f) return;
-    m.worn.push_back({ped, -1.0f, {}, 0.0f, false});
+    for (Impl::Worn& w : m.worn)
+        if (w.ped == ped && w.fade < 0.0f) {
+            // His next hit: the shell thickens at once to the least of its new stage.
+            w.grow = std::max(w.grow, kGrowCeiling[std::min(w.hits, 3) - 1] * kGrowBump);
+            ++w.hits;
+            return;
+        }
+    m.worn.push_back({ped, -1.0f, {}, {}, 0.0f, false});
+    m.worn.back().hit = at;
     for (size_t i = 0; i + kMostShells < m.worn.size(); ++i)
         if (m.worn[i].fade < 0.0f) m.worn[i].fade = 0.5f;
 }
@@ -682,7 +716,9 @@ void HostWebBlankets::frame(bool playing, float clipTime, float dt, const Vec3& 
         }
         if (w.fade >= 0.0f && (w.fade -= dt) <= 0.0f) return true;
         if (!m.wear(w, world)) return true;
-        m.sheets.push_back({&m.shell->model, &m.shell->mask, w.joints, w.fade >= 0.0f ? 1.0f - w.fade / 0.5f : 0.0f, w.ped, kShellCut});
+        w.grow += (kGrowCeiling[std::min(w.hits, 3) - 1] - w.grow) * (1.0f - std::exp(-dt / kGrowTau));
+        m.sheets.push_back({&m.shell->model, &m.shell->mask, w.joints, w.fade >= 0.0f ? 1.0f - w.fade / 0.5f : 0.0f, w.ped, kShellCut, w.grow, w.centre,
+                            kPatchStart + kPatchGrow * std::pow(w.grow, kPatchPower)});
         return false;
     });
 }

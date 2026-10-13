@@ -9,6 +9,10 @@ add_executable(padscript_host padscript_host.cpp ${MSM2HOST}/padscript.cpp ${MSM
 target_include_directories(padscript_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(padscript_host PRIVATE msm2port)
 add_test(NAME padscript_host COMMAND padscript_host ${CMAKE_SOURCE_DIR}/harness/pads/testset/peter_ground.pad)
+add_executable(threat_look_host threat_look_host.cpp)
+target_include_directories(threat_look_host PRIVATE ${MSM2HOST})
+add_test(NAME threat_look_host COMMAND threat_look_host)
+add_test(NAME spidersense_fx_check COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/spidersense_fx_check.py)
 if(NOT CMAKE_CROSSCOMPILING)
   # The bot host without a game: the wall stick and a thrown synced guest (enemy_host.cpp).
   add_executable(enemy_host enemy_host.cpp ${MSM2HOST}/enemy.cpp)
@@ -35,20 +39,20 @@ if(NOT CMAKE_CROSSCOMPILING)
   target_link_libraries(webwhip_host PRIVATE tse_traversal tsrec)
   add_test(NAME webwhip_host COMMAND webwhip_host ${TS_RECORDINGS_DIR} ${TS_TESTSET} ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2)
   # The web throw's input paths (Y + RB on an unarmed ped, Y on a vehicle) and its web lines through the whole traversal over a floor world (webthrow_host.cpp).
-  add_executable(webthrow_host webthrow_host.cpp ${MSM2HOST}/enemy.cpp)
+  add_executable(webthrow_host webthrow_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp)
   target_include_directories(webthrow_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(webthrow_host PRIVATE tse_traversal)
   add_test(NAME webthrow_host COMMAND webthrow_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
            ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   # The ground stealth takedown (X toward an unaware ped from behind): the graph's pick, the move's start and its run on the melee manager and the bot host.
-  add_executable(takedown_press_host takedown_press_host.cpp ${MSM2HOST}/enemy.cpp)
+  add_executable(takedown_press_host takedown_press_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp)
   target_include_directories(takedown_press_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(takedown_press_host PRIVATE tse_traversal msm2port tsrec)
   add_test(NAME takedown_press_host COMMAND takedown_press_host $ENV{HOME}/Games/MSM2 ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam
                             ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_meleeconfig.bin ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc
                             ${CMAKE_SOURCE_DIR}/data/anim/graph ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   # The clip a hosted melee move plays by its target's range and side (HostMeleeSynced's attack tags with the target), against MSM2's takes.
-  add_executable(melee_range_host melee_range_host.cpp ${MSM2HOST}/enemy.cpp)
+  add_executable(melee_range_host melee_range_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp)
   target_include_directories(melee_range_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(melee_range_host PRIVATE tse_traversal msm2port tsrec)
   add_test(NAME melee_range_host COMMAND melee_range_host $ENV{HOME}/Games/MSM2 ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam
@@ -60,49 +64,62 @@ if(NOT CMAKE_CROSSCOMPILING)
   target_link_libraries(ranged_target_host PRIVATE tse_traversal msm2port)
   add_test(NAME ranged_target_host COMMAND ranged_target_host $ENV{HOME}/Games/MSM2)
   # The Y web strike through the whole traversal over a fake world with peds and the real bot host: tapped, held (the yank's kick throw and the whip), no target.
-  add_executable(webstrike_host webstrike_host.cpp ${MSM2HOST}/enemy.cpp)
+  add_executable(webstrike_host webstrike_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp)
   target_include_directories(webstrike_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(webstrike_host PRIVATE tse_traversal)
   add_test(NAME webstrike_host COMMAND webstrike_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
                                        ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   # X in the air through the whole traversal on the same rig: the air combo's heading and clip, the air-to-ground attack's and the swing kick's attack tags with a target.
-  add_executable(airmelee_host airmelee_host.cpp ${MSM2HOST}/enemy.cpp)
+  add_executable(airmelee_host airmelee_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp)
   target_include_directories(airmelee_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(airmelee_host PRIVATE tse_traversal)
   add_test(NAME airmelee_host COMMAND airmelee_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
                                       ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   # The combo window's end and the dodge's time scale start (clip events of the graph data) through the whole traversal: the late second press, a perfect dodge's slow motion.
-  add_executable(combat_events_host combat_events_host.cpp ${MSM2HOST}/enemy.cpp)
+  add_executable(combat_events_host combat_events_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp)
   target_include_directories(combat_events_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(combat_events_host PRIVATE tse_traversal tsrec)
   add_test(NAME combat_events_host COMMAND combat_events_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
                                            ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
+  # The spider sense warning and the bullet dodge's sounds (the hero's Conduits' answers to the managers' events) through the whole traversal over the web shooter's rig
+  # (threat_audio_host.cpp; docs/log/claude-audio-combat.md round eight).
+  add_executable(threat_audio_host threat_audio_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp)
+  target_include_directories(threat_audio_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
+  target_link_libraries(threat_audio_host PRIVATE tse_traversal)
+  add_test(NAME threat_audio_host COMMAND threat_audio_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
+           ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   # The RB web shooter through the whole traversal on the same rig (ped_world.h): the gadget pick, the web status, the wall stick, the one-hit rule for webs.
-  add_executable(webshooter_host webshooter_host.cpp ${MSM2HOST}/enemy.cpp)
+  add_executable(webshooter_host webshooter_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp ${MSM2HOST}/webshot.cpp)
   target_include_directories(webshooter_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(webshooter_host PRIVATE tse_traversal)
   add_test(NAME webshooter_host COMMAND webshooter_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
                                         ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
+  # The fire animation of the RB web shooter on the hero graph (HeroWeaponStateFiring's requests, the layers 3 / 4, the hand's motion).
+  add_executable(webfire_anim_host webfire_anim_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp)
+  target_include_directories(webfire_anim_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
+  target_link_libraries(webfire_anim_host PRIVATE tse_traversal)
+  add_test(NAME webfire_anim_host COMMAND webfire_anim_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
+                                          ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   # X in the air with a ped in reach through the whole traversal on the same rig: what the air melee does into a target.
-  add_executable(air_melee_ped_host air_melee_ped_host.cpp ${MSM2HOST}/enemy.cpp)
+  add_executable(air_melee_ped_host air_melee_ped_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp)
   target_include_directories(air_melee_ped_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(air_melee_ped_host PRIVATE tse_traversal)
   add_test(NAME air_melee_ped_host COMMAND air_melee_ped_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
                                            ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   # HeroStateJumpToAirTarget: the launcher, A up to the launched ped, X up there.
-  add_executable(jump_to_air_host jump_to_air_host.cpp ${MSM2HOST}/enemy.cpp)
+  add_executable(jump_to_air_host jump_to_air_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp)
   target_include_directories(jump_to_air_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(jump_to_air_host PRIVATE tse_traversal)
   add_test(NAME jump_to_air_host COMMAND jump_to_air_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
                                          ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   # The attack picker's target (the combo keeps its enemy, the stick redirects it) and its buffered press (dropped while the aim trigger is held) on the same rig.
-  add_executable(lockon_host lockon_host.cpp ${MSM2HOST}/enemy.cpp)
+  add_executable(lockon_host lockon_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp)
   target_include_directories(lockon_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(lockon_host PRIVATE tse_traversal)
   add_test(NAME lockon_host COMMAND lockon_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
                                     ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   # The WAMCollisionFinder on the host: a ped in front of a wall makes the picker ask for HeroStateMeleeIntoCollision (not hosted yet: the finder is off in the plugin).
-  add_executable(into_collision_host into_collision_host.cpp ${MSM2HOST}/enemy.cpp)
+  add_executable(into_collision_host into_collision_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp)
   target_include_directories(into_collision_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(into_collision_host PRIVATE tse_traversal)
   add_test(NAME into_collision_host COMMAND into_collision_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
@@ -395,7 +412,7 @@ add_test(NAME combat_enter_replay COMMAND combat_enter_replay ${TS_RECORDINGS_DI
 # its 2.0 s blend, the camera's steps against the follow camera's own in the same script, the fighters inside the frustum, the 4 s it is kept after
 # the last enemy and the 0.75 s back (needs the game files).
 if(NOT CMAKE_CROSSCOMPILING)
-  add_executable(combat_camera_host combat_camera_host.cpp ${MSM2HOST}/enemy.cpp)
+  add_executable(combat_camera_host combat_camera_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp)
   target_include_directories(combat_camera_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(combat_camera_host PRIVATE tse_traversal)
   add_test(NAME combat_camera_host COMMAND combat_camera_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
