@@ -866,3 +866,26 @@ Branch claude-combatfix on main 0124c5bce, worktree clean, scratch cleared. Next
 claude-yankport's BotStateKnockUp (the hero's side is here: `JumpToAirTargetProcEnv::CommunicatorArrival` / `CommunicatorRelease` and round two's 0x848f20 at the air
 melee's enter are the three writers; `HostJumpToAirTarget::Impl::Communicator` is the reader), which also decides item 5's drift; (3) the air melee's replay on the ma_* dumps;
 (4) HeroStateJumpOffTarget (a take with its class's functions hooked: `harness/fight.py` plan as dev/jumptoair-1's, A pressed after ground hits); (5) BotStateWallFlop.
+
+## Lead review of round five (claude, 2026-10-13)
+
+Cherry-picked on main 0124c5bce in data/worktrees/claude-phase1; whole tree built; the plugin's cross build passes (gta.sh reload).
+- [run] 33 of 33 exact names: state_jump_to_air_target_oracle, its replay, jump_to_air_host, the melee oracles, air_melee_ped_host,
+  airmelee_host, into_collision_host, the press, web, enemy and audio host tests, bot_knockup_oracle, combat_selection_oracle. The
+  heavy three (air_host, airdive_host, state_air_motion) were the worker's runs; I did not repeat them (air.cpp is untouched).
+- Lead mutants: the point's tiny threshold one bit larger (0x26901d7e): state_jump_to_air_target_oracle fails. The host's old bit rule
+  back (`BotTargetFlags` 0x8 for an airborne Synced / HitReact phase): **not caught** by jump_to_air_host; that line rests on the
+  take's frames quoted in the worker's log.
+- Live (GTA, plaza; the new `--launch-jump` works as written), no fatal line, at three timings of the A tap (1.05, 1.2, 1.35 s into
+  the hold): c5-jta1.05 / 1.2 / 1.35-20261013-0835xx..0836xx `--peds 1 --survive --launch 0.9 --launch-jump J --launch-wait 0.15
+  --presses 4 --gap 0.35 --tail 4`: melee_synced 68 to 81, **jump_to_air_target 24 or 25** (the take: 26), fall 1 to 7, melee_air
+  32 to 65, swing_kick, idle. In an 8-a-second strip of the first: the launcher, the ped rising out of the frame, Trevor going up
+  after him, two of them together in the air with hits, then the kick down; the ped stands at the end (`--survive`).
+- **Seen in that strip, a defect for the camera's lane**: for about six frames of the strip (0.75 s) neither Trevor nor the ped is in
+  the picture: the follow camera looks at the empty plaza while both are above the frame. MSM2 calls its combat camera in this state
+  (not hosted). To check again when the combat camera's host exists; not shown to the user.
+- Known and the worker's: the host's ped falls on its knock up arc during the air combo where MSM2's hangs at about 4 m (the
+  communicator: the hero's side writes are found: 0x848f50 / 0x848f20 / 0x848ef0; the bot's side comes with BotStateKnockUp's host,
+  claude-yankport round twenty-five); the hero drifts back about 0.5 m after an air hit (MSM2: under 0.05 m).
+- Next: the communicator on both sides (with yankport), the air melee's function replay on the ma_* dumps, HeroStateJumpOffTarget,
+  BotStateWallFlop.
