@@ -306,8 +306,9 @@ void GtaThreats::steer(int ped, int self, Attacker& a, float dist, bool hold, fl
         if (PATH::GET_SAFE_COORD_FOR_PED(want.x, want.y, want.z, false, &safe, 16) &&
             std::hypot(safe.x - want.x, safe.y - want.y) < 2.5f && std::fabs(safe.z - from.z) < 3.0f &&
             std::hypot(safe.x - me.x, safe.y - me.y) >= kBandLo - 1.0f) {
+            // strafing walks; stepping back and closing in run (a hero who rolls 2.5 m every half second outruns a walk)
             // shooting off: the gun stays on the hero and the shots are the host's (SET_PED_SHOOTS_AT_COORD at the job's end)
-            TASK::TASK_GO_TO_COORD_WHILE_AIMING_AT_ENTITY(ped, safe.x, safe.y, safe.z, self, std::string(kind) == "back" ? 2.0f : 1.0f,
+            TASK::TASK_GO_TO_COORD_WHILE_AIMING_AT_ENTITY(ped, safe.x, safe.y, safe.z, self, std::string(kind) == "strafe" ? 1.0f : 2.0f,
                                                           false, 0.6f, 1.5f, true, 0, true, MISC::GET_HASH_KEY("FIRING_PATTERN_SINGLE_SHOT"),
                                                           kMoveMax);
             a.mode = Attacker::Mode::Move;
