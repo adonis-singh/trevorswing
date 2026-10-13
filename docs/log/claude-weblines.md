@@ -432,3 +432,45 @@ One commit (the collection's centre result, no change on screen): rebuilt on mai
 mutants are in the port's code. Merged as is. The worker's context is spent: a fresh worker takes the branch with
 round eight's list (the surface path and who sets the surface entity, the hints, the pose write, what ends a shell,
 the drawer's budget, Kill_v6).
+
+## Round nine (2026-10-13): a fresh worker: 0x16cbd70 whole, the pose write, the blankets' own limit, what ends a shell; hosted; Kill_v6 not reached
+
+Rebased on main fcc7d05f7. Details: docs/re/melee-weblines.md 10.2e.
+
+(1) 0x16cbd70 whole (msm2::blanket::Follow, from the disassembly; tests/webline/blanket_follow_oracle.cpp): 1,000,000 updates, 129,000,000 checks, 0
+mismatches at the first run (562,706 with the frame to the victim, 467,678 on a surface entity, 263,064 both, 6,764,111 hints on a joint afterwards). Mutants in
+the port's code at 300,000: the surface product's order exchanged 6,062,417; rays turned on a surface-only move 2,227,569; a hint also to a joint that has
+one 1,611,014; a taken-back hint's query keeps its tries 488,353; flags2 bit 0 not set 140,336.
+(2) The pose write (msm2::blanket::Pose; the update oracle now gives the blanket an object of its own in half the cases): 1,000,000 updates, 9,000,000 checks,
+0 mismatches (6,681,758 pose matrices written, and none other touched). Mutants at 300,000: the product's order 123,301; the actor's matrix in place of the
+frame 123,301; rows and columns exchanged 122,526.
+(3) Who copies the centre's entity +0x60 to +0x5c: nobody. +0x5c is set at the spawn from the victim's MovingSurface (0x35357e0) or the caller's wall
+entity; the centre's result places one effect (0x16cd7b0 -> message 0x6b24f1f6 of 0x16d1380). 0x16d1380 also sets the actor's transform to the frame.
+(4) The blankets' own limit 0x16cc990 (msm2::blanket::Crowd; tests/webline/blanket_crowd_oracle.cpp), found as the only writer of the dissolve request:
+1,000,000 lists of 0 .. 8 blankets, 11,994,246 checks, 0 mismatches at the first run (203,884 pairs made one, 90,309 asked to dissolve and unstick). Mutants at
+300,000: the 0.5 m limit exclusive 18,134; the steep rule reversed 382,640; three later ones in place of two 12,133; a near one not counted as far 1,282;
+the newer by >= 4,614; Coverage 2 counted 28,076. The update oracle's note on 0xb87ad90 ("the debug draw's switch") was wrong: it is that list's count.
+(5) The events named: WebBlanketDeactivateEvent (the victim's; dissolve), DestroyedStateEvent and TransformationCompleteEvent (a touched entity's; the joints on
+it are laid again, NOT a dissolve: round five's (8)(c) corrected); ActiveFinisherStartedVictimSideEvent and StatusEffectTrackerWebbedBlockWebShellEvent (the
+shell), and the tracker's update 0x16e7c60 (no build-up and no effect: the shell is removed).
+(6) Hosted. Before: a net on a moving thing stayed where it was thrown; nets and wraps stayed while the ped existed and the host dissolved the oldest net
+beyond two; with three wraps and two nets the farthest sheets were not drawn at all. After: a net whose victim is pinned to or lies on a vehicle keeps its
+frame in the vehicle's space and its joints on the vehicle go with it; the eight JointHints act (head, upper arms, spine, lower legs, feet: a grid joint is
+thrown at each); two nets within half a metre become one and a third within 1.5 m ends the oldest, as MSM2; a wrap goes half a second after the ped's web
+status has decayed to nothing (a ped who was hit and not webbed down); every sheet is drawn, the large ones thinned when the budget is short.
+OURS, each named in webblanket.h / webmesh.h: which entity is the surface (a ray from the centre, 1.5 m); a hint's place (GTA's bone); the limit's bounds'
+centre (the pose joints' box); the wrap's half second and that a dead ped keeps his (the host drops a dead ped's tracker; what MSM2 does at death without
+DissolveWebShellOnDeath was not read); the drawer's rule (MSM2 has no budget).
+(7) NOT done: item 3 (Kill_v6's AnimPropActionEvent webs: not looked at); the effect of message 0x6b24f1f6 at the blanket's centre; WebBlanketDeactivateEvent
+(which bot clips carry it; the host does not send it); the unsticking of a blanket's stuck bots; the shell's finisher and block events and the config's three
+shell flags; six of the tracker's eight handlers; 0x7805f0 / 0x7817e0 / 0xae2800; the bounds 0x292c210. The oracle of 0x16cbd70 keeps matrices finite (timers
+and hints' places are also infinite and not a number).
+
+Shared files: traversal.h (World::entityMatrix, 2 lines), world.{h,cpp} (GtaWorld::entityMatrix, 10 lines; three bone names), ported.cpp (the blanket world's
+adapter: the ray's vehicle, entity, webbed: 6 lines), webshooter.{h,cpp} (shellHeld, a const accessor, 9 lines).
+Tests (tools/capped.sh, ulimit -c 0): the six blanket oracles pass (setup 12,000,000 / 0, update 9,000,000 / 0, issue, collect 7,000,000 / 0, follow
+129,000,000 / 0, crowd 11,994,246 / 0); melee_weblines_host all ok (new: the moving surface 14 of 14 joints along and the frame 0.000001 m off, the map's
+wall none; two nets 0.3 m apart become one in 0.5 s, 2 m apart both lie; the wrap gone 0.5 s after the status; 3 hinted joints); webdraw_host passes (new:
+53,500 facing triangles into 40,000: rope 500, shells 7,000 each, blankets 7,500 each; six blankets 5,000 each); webshooter_host, enemy_host, kick_host,
+melee_manager_host, webropes_host, finisher_feel_host pass; TrevorSwingCore.dll links in build-mingw (the target alone: build-mingw's tse_winenls does
+not compile, port/wine/nls/wine_sort.c:47 `wcsncmp` against mingw's string.h, untouched by this branch). Nothing ran in a game.
