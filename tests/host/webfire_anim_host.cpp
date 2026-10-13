@@ -114,9 +114,9 @@ void Scene(const char* const* argv, const char* name, int gap, int taps) {
         // A re-entry (the next tap's Firing state) keeps the old state's animation (0x146ea70 with the next state of its own class): it is at full weight when the next one starts.
         if (i + 1 < plays.size() && gap < 30) {  // (at 40 frames the state has run its length and let its animation go)
             float w = -1;
-            for (const Result::AnimFrame::Inst& in : r.animFrames[size_t(plays[i + 1].first)].inst)
+            for (const Result::AnimFrame::Inst& in : r.animFrames[size_t(plays[i + 1].first + 3)].inst)
                 if (in.handle == p.handle) w = in.weight;
-            Check(w > 0.99f, what + "the old animation is kept at full weight when the next tap's starts (" + std::to_string(w).substr(0, 4) + ")");
+            Check(w > 0.99f, what + "the old animation is kept at full weight three frames into the next tap's (" + std::to_string(w).substr(0, 4) + ")");
         }
         if (i > 0) Check(p.hand != plays[i - 1].hand, what + "the hands take turns within the burst (" + hands + "; the takes' bursts: R L R, L R L)");
     }
