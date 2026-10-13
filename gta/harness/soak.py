@@ -193,11 +193,17 @@ def controllable() -> dict:
     st = g.parse(g.send("state"))
     res.update(alive=float(st["health"]) > 0, control=st["control"], ragdoll=st["ragdoll"], in_vehicle=st["in_vehicle"], health=st["health"])
     back = False
-    for _ in range(30):
+    for i in range(40):
         if g.parse(g.send("swing")).get("active") == "1":
             back = True
             break
+        if i % 4 == 0:  # GTA keeps a weapon in his hand after a fight: fists are what lets MSM2 mode take him
+            g.send(f"native SET_CURRENT_PED_WEAPON v i:{ped} u:{UNARMED} b:1")
         time.sleep(0.5)
+    if not back:
+        sw = g.parse(g.send("swing"))
+        res["blockers"] = {"last_exit": sw.get("last_exit"), "weapon": g.send(f"native GET_SELECTED_PED_WEAPON i i:{ped}").strip(),
+                           "wanted": g.parse(g.send("state")).get("wanted"), "script_task": g.send(f"native GET_SCRIPT_TASK_STATUS i i:{ped} u:2780375134").strip()}
     res["mod_back"] = back
     res["ok"] = res["alive"] and res["control"] == "1" and res["ragdoll"] == "0" and res["in_vehicle"] == "0" and back
     return res
