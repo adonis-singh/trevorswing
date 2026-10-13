@@ -8,7 +8,7 @@ Steps (each first walks to within its reach of the nearest target, facing it):
   x@G*N        N taps of X, G seconds apart (reach 1.6 m)       mash*N     N taps of X 0.1 s apart
   xalt@G*N     as x@G, the stick held toward the nearest and the second nearest target in turn (a new target per hit)
   sneak@S      walk round behind the nearest target that has not noticed the hero, tap X (the stealth takedown), wait S seconds (6)
-  xair@G*N     N taps of X, G seconds apart, with no walk first (the air combo after a held launcher)
+  launch@S*N   X held S (1.2) s (the launcher, held to follow the enemy up), then at once N-1 taps of X 0.3 s apart (the air combo)
   xhold@S      X held S (0.5) s (the launcher)                  y / yhold  Y tap (web strike) / held 1.5 s (yank), 8 m
   rb*N         N taps of RB 0.3 s apart (8 m)                   rbhold@S   RB held S (0.9) s (the charged shot), 8 m
   jumprb@K*N   N times: a jump (A), then K (2) taps of RB 0.3 s apart in the air (the air shot), 8 m
@@ -423,12 +423,11 @@ def main() -> None:
                 time.sleep(float(arg or 6.0))
                 shot("sneak_b")
                 continue
-            reach = {"x": 1.6, "xalt": 1.6, "mash": 1.6, "xhold": 1.6, "finisher": 3.0, "b": 3.0}.get(name, 8.0)
-            ok = name == "xair" or approach(reach)
+            reach = {"x": 1.6, "xalt": 1.6, "mash": 1.6, "xhold": 1.6, "launch": 1.6, "finisher": 3.0, "b": 3.0}.get(name, 8.0)
+            ok = approach(reach)
             tail.poll()
             say(f"step {step} frame {tail.frame} video={time.time() - cap_t0:.2f} reached={ok} nearest={nearest()}")
-            if name != "xair":
-                shot(step.replace("@", "_").replace("*", "x") + "_a")
+            shot(step.replace("@", "_").replace("*", "x") + "_a")
             for i in range(n):
                 if name == "xalt":
                     st = toward(i % 2) or (0, 0)
@@ -436,8 +435,13 @@ def main() -> None:
                     time.sleep(0.06)
                     live(lx=st[0], ly=st[1])
                     time.sleep(max(float(arg) - 0.06, 0.0))
-                elif name in ("x", "xair"):
+                elif name == "x":
                     tap(B["X"]); time.sleep(max(float(arg) - 0.06, 0.0))
+                elif name == "launch":
+                    if i == 0:
+                        tap(B["X"], float(arg or 1.2))
+                    else:
+                        time.sleep(0.24); tap(B["X"])
                 elif name == "mash":
                     tap(B["X"]); time.sleep(0.04)
                 elif name == "xhold":
