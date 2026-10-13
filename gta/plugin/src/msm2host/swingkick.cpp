@@ -394,7 +394,12 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
     void UserTarget(uint32_t target, const Vec3& heading, uint32_t move, bool noStance) override {
         f->wam->userAttack(*f->graph, f->wam->actorOf(target), reinterpret_cast<const uint8_t*>(&heading), move, noStance);
     }
-    float MeleePredict(float, Vec3*) override { unhosted("the melee component's prediction (vf27)"); }
+    // HeroMoverManager vf27 0x350b910(&p, t, 1, 0): the mover history's average speed off the platform over t and its direction (the hero's forward when it
+    // is 0), as the dodge to wall's OnEnter reads it.
+    float MeleePredict(float t, Vec3* p) override {
+        const Vec3 fwd = row(f->hero, 2);
+        return msm2::mover::AverageDirection(*f->history, t, true, &fwd, 1.0f, p);
+    }
     void SetAnimTag(uint32_t name, uint32_t v) override { f->graph->SetTag(name, v); }
     void SetAnimFloat(uint32_t name, float v) override { f->graph->SetVar(name, v); }
     int32_t AnimRequest(uint32_t cls, float blend) override {
