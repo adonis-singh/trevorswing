@@ -80,10 +80,10 @@ struct DistanceIn {
 
 // 0x996fc0: the fit distance's hysteresis. A difference of at least HysteresisOut (or at most -HysteresisIn) after the cooldown starts a change in that
 // direction; a change in progress follows the fit distance until the difference is within 0.0001 or turns round. A change takes the fit distance,
-// the direction's gain and the clock. Skipped while the second set's BoomMod is modified. Clears the snap byte.
+// the direction's gain and the clock. Skipped while the second context's BoomMod is modified. Clears the snap byte.
 void ZoomHysteresis(uint8_t* mover, const DistanceIn& in);
 
-// 0x996a50(mover, dt), called by the enter (dt 0) and the solve: the hysteresis, then the goal (the second set's distance when modified, else the held
+// 0x996a50(mover, dt), called by the enter (dt 0) and the solve: the hysteresis, then the goal (the second context's distance when modified, else the held
 // one), the boom's distance (the blended distance when modified, else eased to the goal) and the held distance's eased copy.
 void DistanceStep(uint8_t* mover, float dt, const DistanceIn& in);
 
