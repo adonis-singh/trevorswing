@@ -28,6 +28,8 @@
 // zoom-to-fit rules' frame 0x998350 runs whole with its rules' answers read (ccm_fit, ccm_rule_on, ccm_rule).
 // dev/camera-9 (round fifteen's hooks ccm_cond and ccm_close): 0x998350 runs by the port alone (the rules' conditions with the port's shape test and
 // CloseMode condition, the actions), the take's answers being the check; 0x9962a0 also on its own. dev/camera-8 / 9: the source list's filler 0x9972e0.
+// dev/camera-8 / 9 (ccm_batch1): the frame as one: the batch 0x9914d0 by FrameBatch from its image before to its image after, the seams between
+// the hooked steps, and which bytes FollowCameraMover's own FrameA / FrameB (not ported on this image) change (at its loop).
 //   combat_camera_replay <recordings dir> <MSM2 install> [session ...]
 #include <algorithm>
 #include <cmath>
