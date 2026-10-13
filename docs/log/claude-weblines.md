@@ -487,3 +487,46 @@ s7-wall: 566; s7-two (melee): none. s7-one (one RB hit on a ped that lives, 8 s 
 on 30 frames only, half a second: the worker's own warning (the host's web status decays at once; the config's decay
 delay is not known). Before the round the wrap stayed for good; MSM2's lasts as long as the build-up does. First
 item of the next round. A net on a moving vehicle is covered by the host test only.
+
+## Round ten (2026-10-13): the one-hit wrap's half second fixed; the hunter's shell flags read; items 2 and 3 handed over
+
+Rebased on main 499ca88b9. The worker's context ends here; the hand-over is at the end.
+
+(1) The regression (s7-one: the wrap drawn on 30 frames). The cause was NOT the config: the hunter's status effects config authors WebbedThreshold 30,
+WebbedDecayDelay 2 s, WebbedDecayRate 10 a second, and the takes' trackers hold exactly these (status_webbed_config_replay on dev/webshot-3 .. 5: 28, 28 and
+14 checks, 0 mismatches). It was round nine's own test: the host puts the shell on at the shot's hit (takeWebHits) while its tracker gets the hit's amount an
+update later (the queued event), so on the hit's frame the tracker had a record, no build-up and no effect, the shell began to go and never came back. Fixed
+in webblanket.cpp: the end test counts only once the web status has taken the hit; a shell whose hit the status has not taken within 0.1 s (a blockout)
+goes (OURS, named). A single hit's wrap now lasts as MSM2's build-up: 10 of 30, 2 s of delay, 1 s of decay.
+Also: status_config.h's "not known (0)" defaults replaced by the class's own, from BotConfigStatusEffects' SetDefaults (vf10 0x1d261c0, vtable 0x572b430):
+WebbedThreshold 100, the two resistances 0, WebbedRepeatedlyResetTime 20, WebbedDecayRate 10, WebbedDecayDelay 1, WebbedRefreshMinTime 0, WebbedDurationMod 1,
+WebbedBlockoutTime 0 (the hunter authors threshold and delay, so nothing changes for him).
+Frame count: webshooter_host scene 1b, one RB tap at a ped that lives: the shell is whole on frames 68 .. 247, 180 frames (the tap at 60), then goes;
+melee_weblines_host: a shell whose status takes the hit two updates late is whole 3 s on, one never taken is gone after 0.58 s. NOT done of the brief: no
+frame count from a take. The takes' plans are rb x 3 bursts (no single hit on a bot that stays unwebbed), and I did not cut dev/webwall-1's video.
+(2) The hunter's shell flags, read from the install and equal to the takes' tracker images (+0x3a2 .. +0x3a4, +0x3a8; the same replay):
+DissolveWebShellOnDeath 0, DestroyWebShellOnRagdoll 0, DestroyWebShellOnFinisher 0, WebbedCanBeIncapacitated 1 (class defaults 0, 0, 0, 1). So for the GTA
+peds' MSM2 enemy a finisher's start does not remove the wrap (handler 0x16e7660 does nothing) and the update 0x16e7c60 does not end a dead bot's effect: the
+wrap of a dead or finished hunter is NOT taken off by any of the three flags. Whether a dead bot's tracker still runs and decays (which would take the wrap
+off 3 s after the last hit unless the effect is applied) was not read; the host keeps "a dead ped keeps his wrap" (it drops a dead ped's tracker).
+(Tracker +0x3a7 is NeverDecayFullStatus, 0 in the takes; +0x3a8 is CanBeIncapacitated.)
+
+Shared files this round: tests/host/ped_world.h (the test world's ped has a chest, a lower spine and shoulders besides the neck, so a shell can be worn;
+Result::shellFirst / shellLast), port/include/msm2/status_config.h and port/assets/status_config.cpp (the defaults, four flags),
+tests/status/webbed_config_replay.cpp (the flags checked). webshooter.{h,cpp} untouched.
+Tests: webshooter_host, melee_weblines_host, webdraw_host, melee_range_host, takedown_press_host, webstrike_host, enemy_host, kick_host,
+status_tracker_oracle, the six blanket oracles pass; status_tracker_replay 180 checks, 0 mismatches; TrevorSwingCore.dll links. Nothing ran in a game.
+A mistake of mine to know of: a ctest filter `_host$` started the heavy host tests (camera_host, air_host); I stopped my own ctest after ten minutes.
+
+HAND-OVER (nothing below is started unless it says so):
+- Item 2, the net: WebBlanketDeactivateEvent (0x72636819; KillDecal +0x138, UnstickBot +0x139; handler 0x16cdc70 -> 0x16cd5d0). Which bot clips carry it:
+  data/anim/graph/hunter_clips.tsv lists the hunter's clips; a scan of each clip's events (assets::ClipEvents, as WebBlanketEventsOf in webblanket.cpp) for
+  that type and for StatusEffectTrackerWebbedBlockWebShellEvent 0x711a5c33 answers it. Hosting: where enemy.cpp plays such a clip on a ped, the ped's net
+  starts its dissolve (a HostWebBlankets call; Impl::crowd shows how a request is applied).
+- Item 2, the wrap on a dead bot: read who pauses or stops a dead bot's StatusEffectTrackerWebbed (flags +0x25: bit 0 running, bit 1 paused; the batches
+  0x16dc270 / 0x7d9250 skip a paused one), 0x34711b0, the other six handlers of 0x16e5890 (0x16e76f0 on 0xc26e438, 0x16e75e0 on 0xba4d818, 0x16e74e0 on
+  0xba4d830, 0x16e7560 on 0xba4d918, 0x16e77b0 on 0xba66858, 0x16e7780 on 0xba91e48: name each by the descriptor {id slot, base, name, fields} whose id
+  slot it is, see 10.2e), and WebbedCanBeIncapacitated's reader ("permanently webbed" at a finisher: the hunter has it set).
+- Item 2, the unstick: 0x16cd5d0 with its third argument frees the bots of the blanket's stuck list (their 0xad6ec60 component's +0x3dd bit 0 cleared,
+  0x3f4f30, 0x3f4d30); the host has no stuck bots to free.
+- Item 3, Kill_v6: docs/re/melee-weblines.md 10.3's recon note is all there is.

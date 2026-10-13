@@ -22,6 +22,11 @@ struct WebbedConfig {
   float resistanceResetTime = 20;         // WebbedRepeatedlyResetTime: seconds without webbing after which the resistance resets (+0x3b8)
   float refreshMinTime = 0;               // WebbedRefreshMinTime (+0x3bc)
   std::string refreshMode;                // WebbedRefreshMode: "kGradual" or empty (the default, 0)
+  // The web shell's flags (tracker +0x3a2 .. +0x3a4, +0x3a8): StatusEffectTrackerWebbed's update 0x16e7c60 and its handler 0x16e7660 read them (webblanket.h).
+  bool dissolveShellOnDeath = false;      // DissolveWebShellOnDeath: the update ends the effect of a bot that is no longer alive
+  bool destroyShellOnRagdoll = false;     // DestroyWebShellOnRagdoll: "needed for bots that explode when ragdolling"
+  bool destroyShellOnFinisher = false;    // DestroyWebShellOnFinisher: the shell is removed when a finisher starts on the bot
+  bool canBeIncapacitated = true;         // WebbedCanBeIncapacitated: a finisher on the webbed bot webs it for good
   // The bot's BotConfigHitReactGame values the webbed bot's wall check reads (BehaviorBotReactGraph 0x4b2810, msm2/wall_hit.h), from the config its actor names
   // (ThugBot > BotBaseData.HitReactConfig, e.g. configs/BaseODHitReactConfig/StandardEnemyHitReactConfig.config), filled by LoadEnemyWebConfig. The class
   // defaults are not in the install's data (the constructor 0x1d55f10 sets no scalar): an unauthored value is 0 here.

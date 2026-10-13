@@ -21,6 +21,8 @@ int main(int argc, char** argv) {
   const msm2::status::WebbedConfig cfg = msm2::status::LoadWebbedConfig(archives, path);
   std::printf("%s -> %s: threshold %g decay %g after %g s, duration mod %g, blockout %g, resistance %g..%g reset %g s, refresh min %g mode '%s'\n", actor.c_str(), path.c_str(), cfg.threshold, cfg.decayRate,
               cfg.decayDelay, cfg.durationMod, cfg.blockoutTime, cfg.resistanceGain, cfg.resistanceMax, cfg.resistanceResetTime, cfg.refreshMinTime, cfg.refreshMode.c_str());
+  std::printf("the web shell's flags: DissolveWebShellOnDeath %d, DestroyWebShellOnRagdoll %d, DestroyWebShellOnFinisher %d, WebbedCanBeIncapacitated %d\n", cfg.dissolveShellOnDeath,
+              cfg.destroyShellOnRagdoll, cfg.destroyShellOnFinisher, cfg.canBeIncapacitated);
   const ts::Recording rec = ts::Recording::load(dir, {"webbed_add"});
   std::set<uint64_t> seen;
   size_t matched = 0, other = 0;
@@ -44,6 +46,10 @@ int main(int argc, char** argv) {
     k.eq_f32(cfg.resistanceResetTime, f(0x3b8), "ResetTime +0x3b8", c.frame);
     k.eq_f32(cfg.refreshMinTime, f(0x3bc), "RefreshMinTime +0x3bc", c.frame);
     k.eq_u32(ts::at<uint32_t>(t, 0x3c0), cfg.refreshMode == "kGradual" ? 1u : 0u, "RefreshMode +0x3c0", c.frame);
+    k.eq_u32(ts::at<uint8_t>(t, 0x3a2), cfg.dissolveShellOnDeath, "DissolveWebShellOnDeath +0x3a2", c.frame);
+    k.eq_u32(ts::at<uint8_t>(t, 0x3a3), cfg.destroyShellOnRagdoll, "DestroyWebShellOnRagdoll +0x3a3", c.frame);
+    k.eq_u32(ts::at<uint8_t>(t, 0x3a4), cfg.destroyShellOnFinisher, "DestroyWebShellOnFinisher +0x3a4", c.frame);
+    k.eq_u32(ts::at<uint8_t>(t, 0x3a8), cfg.canBeIncapacitated, "CanBeIncapacitated +0x3a8", c.frame);
   }
   std::fprintf(stderr, "%zu trackers match the config, %zu do not\n", matched, other);
   return k.report();
