@@ -789,7 +789,7 @@ air hit the bot's +0x10c is 0x40 (5945 .. 5947, 5971 .. 5981) and 8 again after 
 - **The bit's host rule: a ped's WAMTarget has bit 3 exactly while its bot host phase is KnockUp** (`HostEnemies::BotTargetFlags` -> `World::pedBotState` ->
   `WorldPed::botFlags` -> `PedTargetFlags`): from the frame the knock up node starts (after a launcher: when it continues the synced reaction; frame 110 for a hit at frame 100
   in the test) to the frame the phase changes (169 there: the landing, or a new reaction). This is MSM2's rule as claude-yankport round twenty-four read it (BotStateKnockUp's
-  OnEnter sets it, the bot's state change clears the word); **[ours] only in that the host's knock up flight is a stand-in for the state**. enemy.cpp line 323 changed for it:
+  OnEnter sets it, the bot's state change clears the word); **[ours] only in that the host's knock up flight is a stand-in for the state**. enemy.cpp's `BotTargetFlags` changed for it:
   an airborne Synced / HitReact phase answered 0x8, now 0x40 as on the ground (the take's +0x10c through the air hits).
 - Frame order: CheckTransitions, then the graph's advance, the update and the processor's message (the takes: 0x1241d10, then 0x1242560, from the frame after the entry; the
   entry frame runs the update too). At the entry the processor's OnEnter runs before the driver's, so that the driver reads the class's clip on layer 0 **[inferred]** (MSM2
@@ -844,17 +844,18 @@ a replay of port/state/melee_air.cpp's vf56 / 0x1246ca0 / 0x1246980 on the take'
 ### Shared files touched in round five
 gta/plugin/src/msm2host/ported.cpp (12 places, by main 0124c5bce's lines: the include at 77; `jumpAir_.drop()` after `synced_.drop()` 721; the frame dispatch 993; the event
 routing 1209 .. 1211; the macro word 2486; `KickNext::JumpToAir` 4639 and its `meleeNext` case 4701; `KickHostImpl::jumpToAirTarget` 4821 .. 4823; the block after
-`syncedMotion` 5010 .. 5059; the state's name 5744; the leave switch 6725; two members after `synced_` 7458; nothing in `step`, `animAdvance`, `sendHits` or the impact
+`syncedMotion` 5010 .. 5059; the state's name 5743; the leave switch 6724; two members after `synced_` 7457 .. 7458; nothing in `step`, `animAdvance`, `sendHits` or the impact
 code), melee.cpp (`CheckEnv::Tm138` at 520, `HostMeleeSynced::jumpToAirEvent` before `gravityEvent` at 667; nothing in `releaseHits` or `preAdvance`), melee.h (one
-declaration), kickcheck.h (`KickHost::jumpToAirTarget`), traversal.h (`Move::JumpToAirTarget`), anim.cpp (`onGraph`), **enemy.cpp (lines 321 .. 325, `BotTargetFlags`: the
-airborne Synced / HitReact answer and a comment)**, engine/CMakeLists.txt (one source), tests/host/CMakeLists.txt, tests/host/ped_world.h (4 lines), tests/state/CMakeLists.txt,
+declaration), kickcheck.h (`KickHost::jumpToAirTarget`), traversal.h (`Move::JumpToAirTarget`), anim.cpp (`onGraph`), **enemy.cpp (`BotTargetFlags`: two comment lines added at 322 .. 323 and its
+Synced / HitReact line, now 325, `return b.airborne ? 0x8 : 0x40;` -> `return 0x40;`)**, engine/CMakeLists.txt (one source), tests/host/CMakeLists.txt, tests/host/ped_world.h (4 lines), tests/state/CMakeLists.txt,
 port/state/CMakeLists.txt, gta/harness/combat_check.py (`--launch-jump`, `--launch-jump-taps`: written and syntax-checked, never run), PENDING.md (row 18, one sentence).
 **air.cpp, air.h, wam.cpp, wam.h, port/state/air_motion.cpp: not touched.**
 
 ### The live check (not run: the lead's)
-`combat_check.py --peds 1 --survive --launch 0.9 --launch-jump 1.05 --launch-wait 0.45 --presses 3 --gap 0.55 --tail 4`: X held 0.9 s, A tapped 1.05 s and 1.25 s after
+`combat_check.py --peds 1 --survive --launch 0.9 --launch-jump 1.05 --launch-wait 0.15 --presses 4 --gap 0.35 --tail 4`: X held 0.9 s, A tapped 1.05 s and 1.25 s after
 the hold began (the launcher clip's event comes about 1.2 s after it on the rig: the move starts 0.28 s in, the event is 0.82 s into the move, the hit pause adds 0.1 s), then
-X three times. To see in the hero states: `melee_synced`, **`jump_to_air_target` for about 24 frames**, `fall` a frame or two, `melee_air` (three moves, the ped hit in each),
+X four times from 1.48 s, 0.35 s apart (on the rig the jump runs from 1.2 to 1.6 s and the ped's knock up to 1.8 s; a press is kept 0.2 s). To see in the hero states:
+`melee_synced`, **`jump_to_air_target` for about 24 frames**, `fall` a frame or two, `melee_air` (two or three moves, the ped hit in each),
 no fatal line, no hand-back; in a strip the hero goes up to the launched ped and ends in front of it at its height. If the states show `jump` for `jump_to_air_target`, A came
 before the event or after the ped's knock up ended (bit 3 gone): move `--launch-jump` by 0.1 s either way. Without `--survive` (the plugin's one-hit rule): the same jump up
 to the body, then `melee_air` without a target. What will differ from MSM2 and is known: the ped falls during the air combo (no communicator), and the hero drifts back
