@@ -1474,3 +1474,11 @@ ports of the brief (the fly back executor and BotStateFlung, the generic hit rea
 3. BotStateKnockback's Distance and impact direction (0x4b93b0 the executor, data/re/ida/decomp/4b93b0.c, 245 lines, not read beyond its first test): both
    callers go through startClipReaction today with the clip's own root motion (1.17 m for React_ImpactWeb against the config's 1.5).
 4. Nothing ran in a game; dev/kill-2 is not recorded.
+
+## Lead review of round seventeen, merged (2026-10-13 08:10)
+
+Two commits (kill.spec's out byte dump, the new kill_health.spec, a wall in webthrow_host's ender scene; no plugin
+or port code): rebuilt on main 226158d7f, webthrow_host (57 checks), enemy_host and bot_start_replay pass. Merged as
+is. The worker's context is spent; its hand-over (the fly back executor 0x4b30c0, the generic hit reacts, the
+knock-back) goes to a fresh worker. The lead records dev/kill-2 with kill_health.spec, which changes the game (a
+hunter's Health is set to 1 after its first synced reaction): the take is for the kill path only.
