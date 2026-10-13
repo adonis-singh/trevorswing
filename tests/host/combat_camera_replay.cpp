@@ -1,7 +1,7 @@
 // Replay of Camera2::CombatCameraMover (port/camera/combat_camera.cpp) on the takes with the ccm_* hooks. Two kinds of take:
 // - dev/hitfx-3 .. 7: ccm_solve has the mover's first 0x800 bytes before and after every solve, ccm_ctx the context blender's +0x228 .. +0x548. Only the
 //   distance step 0x996a50 inside the solve can run (the solve reads the mover above +0x800): the 0x800 bytes after, from the bytes before.
-// - dev/camera-1 .. 8 (re/specs/enemyreact/combat_camera.spec): the mover's whole 0x1130 bytes, and the solve's callees. The solve vf23 0x990870 runs
+// - dev/camera-1 .. 9 (re/specs/enemyreact/combat_camera.spec): the mover's whole 0x1130 bytes, and the solve's callees. The solve vf23 0x990870 runs
 //   whole: the 0x1130 bytes after, the collision's arguments (ccm_collide), the position the camera actor's node takes (nav_cam2 after FrameB); and
 //   beside it the framing frustum 0x994f50 (ccm_planes' arguments), its planes 0x9945e0 (ccm_planes' result) and the framing push 0x993100
 //   (ccm_frame's pivot in and out).
@@ -26,6 +26,8 @@
 // three run whole with their inputs read; what is still searched or not replayed is said at each loop (after the solves). dev/camera-8 (round
 // fourteen's hooks; no ccm_tpos): the node's own matrix and the ground component are read too, 0x993460 runs with the ground's probe, and the
 // zoom-to-fit rules' frame 0x998350 runs whole with its rules' answers read (ccm_fit, ccm_rule_on, ccm_rule).
+// dev/camera-9 (round fifteen's hooks ccm_cond and ccm_close): 0x998350 runs by the port alone (the rules' conditions with the port's shape test and
+// CloseMode condition, the actions), the take's answers being the check; 0x9962a0 also on its own. dev/camera-8 / 9: the source list's filler 0x9972e0.
 //   combat_camera_replay <recordings dir> <MSM2 install> [session ...]
 #include <algorithm>
 #include <cmath>
