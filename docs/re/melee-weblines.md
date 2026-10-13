@@ -414,6 +414,62 @@ victim, World::ray for the world).
   `HostWebBlankets::floor` (ours: when and from where).
 - **ShotWebFX** vf27 0x1690240 spawns a blanket on its hit (0x16cd0a0, direction up, Coverage by +0x188) but is not the RB shooter's shot class.
 
+### 10.2e Round nine: the surface entity, the hints, the pose, what ends a blanket and a shell **[exe: port, three oracles; read]**
+
+Addresses are RVAs of Spider-Man2.exe v1.131.0.0; the component's fields are named in `port/include/msm2/web_blanket.h`.
+
+**0x16cbd70, whole** (`msm2::blanket::Follow`; from the disassembly, Hex-Rays' output of it is unusable). Each update, before the sweeps are issued:
+- the frame starts as the blanket actor's own matrix (+0xe4 keeps it); `retry` and `follow` run down;
+- while `follow` (0.25 s) runs and the victim is there: the frame's translation becomes his centre (the centre joint or locator +0x194, else 0x39c130), the frame's
+  place in the surface's space (+0x64) is taken again (0x16cda80: frame x inverse(surface)); every hint is taken back (its joint's place in the frame is its own
+  again, its query's tries 0); every joint's ideal place goes with the frame, its ray is turned (from the eye for a first ray, towards the centre for a second and
+  third) and its query asked again; then each hint the victim's model has (a locator first, else a joint: its model matrix times his object's) goes to the grid joint
+  NEAREST to it that has no hint yet (squared distance under 1e30, joints in index order), and that joint's ideal place is the hint's place (its ray stays);
+- with a surface entity (+0x5c, resolved): the frame is `+0x64 x surface` (the entity's object matrix, its joint's or locator's times it when +0x198 names one, the
+  identity without an object), flags2 bit 0 is set (0x16ced50 then carries the joints still flying along), and every joint's ideal place goes with the frame. Rays
+  and queries stay unless the frame also went to the victim.
+- **Who sets the surface entity.** Not the centre's sweep: +0x60 / +0x19c / +0x17c (0x16ce770's result) have ONE reader, 0x16cd7b0, which makes of them the place
+  of the blanket's centre on what it met (the point through that entity's joint or object as it is now, 0.01 m along the direction, BasisFromDirectionPos with the
+  actor's third row); the late update 0x16d1380 sends message 0x6b24f1f6 there once (flags2 bit 2; with Coverage 3 / 4 and flags2 bit 4 as its bytes) and, while
+  `follow` runs, moves the child entity +0x50 there. +0x5c is written only at the spawn: 0x16cd0a0 and 0x16cd010 both take **0x35357e0(victim)**: the surface of his
+  `MovingSurfaceRider` component (0xc22cdf0, +0x8c), else the `MovingSurface` component (0xc22cbe0) on him or one of his eight nearest parents, with +0x198 = 0; and
+  0x16cd010 then takes the entity and joint name its caller gives when not 0 (BotStateWallStuck 0x897fc9: the state's wall entity and +0x1cc). A setter 0x16cec50
+  exists and has no caller IDA sees.
+- **0x16d1380 also sets the actor's transform to the frame** (0x2cf66b0) after every update: that is why the next update's "actor's matrix" is the last frame.
+
+**The pose write** (0x16ced50 d0fb0..d1312; `msm2::blanket::Pose`): for the 36 names of the table 0xb87acf0 (0x16ca510), the model's joint of that name (0x2afca90, its
+index under the joints' count 0x16cda60) gets `joint matrix x InverseAffine(frame)` in the pose's array (0x3098620); object flag bit 45 (+0x88) marks the pose as
+written; then the bounds are taken from the pose (0x292c210 into +0x124, not read).
+
+**What ends a blanket.** (a) the victim is gone (0x16ca970); (b) the update's own end, no joint on the victim (10.2c); (c) the request +0x1a0 (1: dissolve, 2: dissolve
+and unstick the bots of its stuck list +0x2cac), applied by 0x16d1380 -> 0x16cd5d0 and set ONLY by **0x16cc990, the blankets' own limit** (`msm2::blanket::Crowd`): the
+blanket that is first in the list 0xb87ad88 (count 0xb87ad90) runs it at its update's end over the blankets that are whole, have no request and are not of Coverage 2,
+by their bounds' centres (object matrix x object +0x40; (0, -2^20, 0) without an object):
+  - the first pair in list order within 0.5 m (squared 0.25, `<=`): the newer by the clock +0x1e0 stays when its direction is steep (|y| >= 0.9), else the older
+    stays; the one that stays takes the other's victim into its stuck list and the other gets request 1, or 2 when the list is full (5); nothing else that update;
+  - else the first blanket with two later ones within 1.5 m (2.25), or four within 2.5 m (6.25), gets request 2.
+(d) `WebBlanketDeactivateEvent` (0x72636819; KillDecal +0x138, UnstickBot +0x139) sent to the victim: handler 0x16cdc70, registered by the spawn 0x16cd110, calls
+0x16cd5d0 with the two bytes. It is a clip event of the bot's animations; which clips carry it was not looked up. (e) 0x7805f0, 0x7817e0, 0xae2800: not traced.
+Round five's reading of handler 0x16ce6b0 was wrong: it does not ask for a dissolve. It is registered on every entity a joint lies on for `DestroyedStateEvent`
+(0x76a90dcc) and `TransformationCompleteEvent` (0x52aaf0df) and gives each joint on that entity a query timer of 0.25 s (kTimed): the joint is laid again.
+(The event descriptors in .data are {id slot, base, name, fields}: the name FOLLOWS the id slot; reading them as {name, fields, id} gives the neighbour's name.)
+
+**What ends a web shell** (0x16e79e0's callers). The tracker's init 0x16e5890 registers eight handlers; two remove the shell:
+- 0x16e7660 on `ActiveFinisherStartedVictimSideEvent` (0xa8b23d43): with the Prius' DestroyWebShellOnFinisher (tracker +0x3a4) the effect handle is released, the
+  build-up set to 0 and the shell removed;
+- 0x16e7740 on `StatusEffectTrackerWebbedBlockWebShellEvent` (0x711a5c33, a clip event): +0x448 = its Duration, the shell switch +0x438 = 0, the shell removed.
+- 0x16e7c60, the tracker's own update (batches 0x16dc270 and 0x7d9250, for trackers that run and are not paused): with a build-up above 0 (+0x54) or an applied
+  effect (+0x48) the shell is updated (0x16e8160), and with DissolveWebShellOnDeath (+0x3a2) or +0x43b the effect of a bot for whom 0x34711b0 is false (not read: by
+  the flag's name, a bot no longer alive) is ended; with no build-up and no effect the shell is removed and the update unregistered.
+The other six handlers (0x16e76f0, 0x16e75e0, 0x16e74e0, 0x16e7560, 0x16e77b0, 0x16e7780) and DestroyWebShellOnRagdoll's path were not read.
+
+**Hosted** (webblanket.{h,cpp}): the surface entity (OURS: which one: the vehicle a ray from the victim's centre meets within 1.5 m, against the wall's normal or
+down), a sweep's hit on a vehicle as a hit on that entity, the hints (a hint's place is GTA's bone of its name; "spine", "igLoc_foot_l / _r" added to the bone
+table), the centre's sweep answered (its reader, the effect of message 0x6b24f1f6, is not hosted), the pose under the actor's transform, the limit 0x16cc990 in place
+of the host's "two blankets at most" (OURS: the bounds' centre is the middle of the pose joints' box; unstick does nothing), the shell's end by 0x16e7c60's test
+on the host's tracker (OURS: half a second to go; a dead ped's tracker is dropped by the host, so his shell stays with the body). The drawer's rule over its
+40,000 triangles is in webmesh.h (SelectWebTris): ropes and strands whole nearest first; the sheets share the rest, none dropped.
+
 ### 10.3 Kill_v6's prop webs **[install; not hosted]**
 
 `aggro_kill_hit_webwhip_spiderman` has two `AnimPropActionEvent`s (0x99442740: ActionType kAttachLocator, PropName Prop_WebLine1 at 0.153 s, Prop_WebLine2 at
