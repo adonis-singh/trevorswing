@@ -204,6 +204,98 @@ bool ChannelBlend(uint8_t* channel, uint8_t* result, uint8_t* set, float unscale
   return any;
 }
 
+namespace {
+void BoomCopy(uint8_t* out, const uint8_t* from, BlenderWorld&) {  // 0x1ed8d50
+  std::memcpy(out + 0x28, from + 0x28, 0xc);
+  out[0x34] = from[0x34];
+  std::memcpy(out + 0x38, from + 0x38, 8);
+  out[0x40] = from[0x40];
+  wr<uint32_t>(out, 0x44, rd<uint32_t>(from, 0x44));
+  out[0x48] = from[0x48];
+  std::memcpy(out + 0x4c, from + 0x4c, 0xc);
+  Mark(out, 0xfff);
+}
+void ZoomCopy(uint8_t* out, const uint8_t* from, BlenderWorld& world) {  // 0x1ed95d0
+  world.CopyName(out, from);
+  out[0x38] = from[0x38];
+  std::memcpy(out + 0x3c, from + 0x3c, 0xc);
+  Mark(out, 0x1f);
+}
+// The channel of a part that is not blended: the top layer in use goes to both contexts.
+bool Pick(uint8_t* channel, uint8_t* result, uint8_t* set, size_t v, size_t modified, uint64_t bit, float unscaledDt, float dt, BlenderWorld& world,
+          void (*copy)(uint8_t*, const uint8_t*, BlenderWorld&)) {
+  result[modified] = 0, Mark(result, bit);
+  set[modified] = 0, Mark(set, bit);
+  wr<int32_t>(channel, PickTop(v), -1);
+  bool taken = false;
+  for (int layer = 4; layer >= 0; layer--) {
+    uint8_t* const asked = channel + v * size_t(layer);
+    uint8_t* const fade = channel + PickFade(v, layer);
+    const size_t weightAt = PickWeight(v, layer);
+    if (!asked[modified]) {
+      wr<uint32_t>(channel, weightAt, 0);
+      continue;
+    }
+    wr<float>(channel, weightAt, 1.0f);
+    const float hold = rd<float>(fade, kFadeHold);
+    if (hold > 0.0f) {
+      const float step = rd<int32_t>(fade, kFadeClock) == 0 ? unscaledDt : dt;
+      if (!(hold > step) && step >= 0.0f) {  // the hold time is over: the layer is taken off at once
+        wr<uint32_t>(fade, kFadeHold, 0);
+        if (fade[kFadeSpring]) {
+          FadeSpring(fade, rd<float>(fade, kFadeGain));
+          wr<float>(fade, kFadeTimer, -1.0f);
+        } else {
+          const sf out = sf(rd<float>(fade, kFadePeak)) * rd<float>(fade, kFadeOutTime);
+          wr<float>(fade, kFadeOut, float(out)), wr<float>(fade, kFadeTimer, float(out));
+        }
+        wr<uint64_t>(fade, kFadeTarget, 0);  // the target and the weight
+        asked[modified] = 0, Mark(asked, bit);
+        wr<uint32_t>(channel, weightAt, 0);
+      } else {
+        wr<float>(fade, kFadeHold, float(sf(hold) - step));
+      }
+    }
+    if (taken || !asked[modified]) continue;
+    if (rd<int32_t>(channel, PickTop(v)) == -1) wr<int32_t>(channel, PickTop(v), layer);
+    taken = true;
+    copy(result, asked, world), copy(set, asked, world);
+  }
+  return taken;
+}
+}  // namespace
+
+void ContextsBlend(uint8_t* blender, float heldDistance, float unscaledDt, float dt, BlenderWorld& world) {
+  uint8_t* const result = blender + kBlenderResult;
+  uint8_t* const set = blender + kBlenderSet;
+  // A part's result: the Modify byte before the blended part, the second context's part's IsModified in the byte before that one, a bit in the contexts' masks.
+  const auto done = [&](size_t part, size_t modifyBack, size_t modified, uint64_t bit, bool any) {
+    result[part - modifyBack] = any, Mark(result, bit);
+    set[part - modifyBack] = set[part + modified], Mark(set, bit);
+  };
+  const auto blend = [&](size_t channel, size_t part, const ContextPart& p) { return ChannelBlend(blender + channel, result + part, set + part, unscaledDt, dt, p); };
+  done(kCtxPivot, 4, kPivotPart.modified, 0x200, blend(kChPivot, kCtxPivot, kPivotPart));
+  done(kCtxCollisionSource, 8, 0x40, 0x800, world.BlendCollisionSource(blender + kChCollisionSource, result + kCtxCollisionSource, set + kCtxCollisionSource, unscaledDt, dt));
+  done(kCtxFov, 8, kNumberPart.modified, 0x8000, blend(kChFov, kCtxFov, kNumberPart));
+  done(kCtxDistance, 8, kNumberPart.modified, 0x20000, blend(kChDistance, kCtxDistance, kNumberPart));
+  if (!set[kCtxDistance + kNumberPart.modified]) {
+    const float total = rd<float>(blender, kChDistance + ChannelTotal(kNumberPart.size));
+    if (sf(1.0f) > total) {
+      const sf now = rd<float>(result, kCtxDistance + 0x28);
+      wr<float>(result, kCtxDistance + 0x28, float((sf(heldDistance) - now) * (sf(1.0f) - total) + now));
+      Mark(result + kCtxDistance, 1);
+    }
+    wr<float>(set, kCtxDistance + 0x28, heldDistance);
+    Mark(set + kCtxDistance, 1);
+  }
+  done(kCtxPitchLimits, 8, kPitchLimitsPart.modified, 0x80000, blend(kChPitchLimits, kCtxPitchLimits, kPitchLimitsPart));
+  done(kCtxDynamicPitch, 8, kNumberPart.modified, 0x200000, blend(kChDynamicPitch, kCtxDynamicPitch, kNumberPart));
+  const float offsetDist = rd<float>(result, kCtxBoom + 0x28), framingOffset = rd<float>(result, kCtxBoom + 0x44), setFramingOffset = rd<float>(set, kCtxBoom + 0x44);
+  done(kCtxBoom, 8, kBoomModified, 0x2000, Pick(blender + kChBoom, result + kCtxBoom, set + kCtxBoom, kBoomSize, kBoomModified, 0x100, unscaledDt, dt, world, BoomCopy));
+  world.MixBoom(blender, offsetDist, framingOffset, setFramingOffset, unscaledDt);
+  done(kCtxZoom, 8, kZoomModified, 0x800000, Pick(blender + kChZoom, result + kCtxZoom, set + kCtxZoom, kZoomSize, kZoomModified, 2, unscaledDt, dt, world, ZoomCopy));
+}
+
 void CeilingMix(uint8_t* blender, const uint8_t* config, bool found, float distance, float unscaledDt, BlenderWorld& world) {
   const float want = found ? Ramp(distance, rd<float>(config, kCfgCeilingBegin), rd<float>(config, kCfgCeilingEnd)) : 0.0f;
   const float before = rd<float>(blender, kBlenderCeiling);

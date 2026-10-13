@@ -7,11 +7,16 @@
 // And the ceiling mix 0x9d18c0 on the updates of the active camera (+0x7e after): the ceiling weight's step, and the blended BasePivot and PitchLimits
 // after the mix from the parts the channels left. The hero's ceiling distance is in no dump: searched (none; 3 m, which is the weight's target 1; the
 // distances within 24 ulps of the one the step's inverse gives). The config's ceiling context and blending come from the install.
+// And the update whole from its blend on (0x9d1180 ContextsBlend, then the ceiling mix): the blender's bytes after from +0x90 on. What is not ported
+// takes its bytes from the image after (CollisionSource's channel and two parts, the two BoomMod parts 0x9c8da0 writes, the ZoomToFit parts' string
+// words); the mover's held distance (+0x55c) is the mover's after the last solve before the update (before the first solve: the second context's
+// distance after).
 // Read from the take: the blender before; the update's dt (xmm1). Searched: the unscaled frame time (the update divides the frame time 0xc10e6e8 by
 // the time scale 0xc10e6a0, neither in a dump): the recording's frame dt, else dt.
 // An update that puts a context on a channel or takes one off before the blend (0x9d1e80, 0x9d1b30, 0x9c6c40: not ported) changes the channel's
 // input: those updates are counted and left out (the layers' asked values or fades differ in a way no blend leaves).
 //   combat_context_blender_replay <recordings dir> <MSM2 install> [session ...]
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -54,15 +59,30 @@ int main(int argc, char** argv) {
     Check(ceiling[cc::kCtxPivot - 4] && ceiling[cc::kCtxPitchLimits - 8] && !ceiling[cc::kCtxFov - 8] && !ceiling[cc::kCtxDistance - 8] && !ceiling[cc::kCtxDynamicPitch - 8] &&
               !ceiling[cc::kCtxCollisionSource - 8] && ts::at<float>(config, cc::kCfgCeilingBegin) == 5.0f && ts::at<float>(config, cc::kCfgCeilingGainIn) == -3.0f,
           "the install's CombatCameraContextBlenderConfig: the ceiling context modifies BasePivot and PitchLimits alone, from 5 m, the gain in the class default");
-    struct NoCollisionSource final : cc::BlenderWorld {
+    // The parts of the update that are not ported take their bytes from the take's image after: CollisionSource's channel and two parts, the two
+    // BoomMod parts 0x9c8da0 writes, the ZoomToFit parts' string.
+    struct TakeWorld final : cc::BlenderWorld {
         int calls = 0;
+        uint8_t* image = nullptr;
+        const uint8_t* post = nullptr;
+        void Take(size_t at, size_t n) { std::memcpy(image + at, post + at, n); }
         void MixCollisionSource(uint8_t*, const uint8_t*, float) override { ++calls; }
+        bool BlendCollisionSource(uint8_t*, uint8_t*, uint8_t*, float, float) override {
+            Take(cc::kChCollisionSource, cc::kChFov - cc::kChCollisionSource), Take(cc::kBlenderResult + cc::kCtxCollisionSource, 0x60), Take(cc::kBlenderSet + cc::kCtxCollisionSource, 0x60);
+            return post[cc::kBlenderResult + cc::kCtxCollisionSource - 8] != 0;
+        }
+        void MixBoom(uint8_t*, float, float, float, float) override { Take(cc::kBlenderResult + cc::kCtxBoom, cc::kBoomSize), Take(cc::kBlenderSet + cc::kCtxBoom, cc::kBoomSize); }
+        void CopyName(uint8_t* part, const uint8_t*) override { Take(size_t(part - image) + 0x28, 0x10); }
     } world;
     std::vector<std::string> sessions;
     for (int i = 3; i < argc; i++) sessions.push_back(argv[i]);
     if (sessions.empty()) sessions = {"dev/camera-2"};
     for (const std::string& session : sessions) {
-        const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"ccm_blend"});
+        const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"ccm_blend", "ccm_solve"});
+        // The mover's held distance (+0x55c) at an update: the mover after the last solve before it (the mover's step is the only writer).
+        std::vector<std::pair<uint64_t, float>> held;
+        for (const auto& c : rec.calls("ccm_solve")) held.push_back({c.post->qpc, ts::at<float>(c.post_dump("self"), 0x55c)});
+        int wholes = 0, wholeSame = 0, wholePut = 0, heldSearched = 0, wholeShown = 0;
         int updates = 0, ceilings = 0, ceilingWeights = 0, ceilingNone = 0, ceilingFull = 0, ceilingPart = 0, ceilingMixes = 0, ceilingOn = 0, ceilingIdle = 0;
         struct Count {
             int exact = 0, differ = 0, inUse = 0, moved = 0, scaledClock = 0, shown = 0, put = 0, results = 0, sets = 0, ceiling = 0, ceilingResults = 0;
@@ -106,6 +126,39 @@ int main(int argc, char** argv) {
                 counts[q].exact += ok, counts[q].differ += !ok, counts[q].inUse += any;
                 counts[q].moved += !Same(pre.data() + ch.at, post.data() + ch.at, size);
             }
+            // The update whole from 0x9d1180 on (ContextsBlend, then CeilingMix): the blender's bytes after from +0x90 on. Left out: the updates that put a
+            // context on or take one off before the blend (0x9d1e80, 0x9d1b30, 0x9c6c40: the channels' first arrays or the named contexts move).
+            {
+                bool put = !Same(pre.data() + 0x6e0, post.data() + 0x6e0, cc::kChPivot - 0x6e0);
+                for (const Channel& ch : kChannels) put = put || !Same(pre.data() + ch.at, post.data() + ch.at, 5 * ch.part->size) || !Same(pre.data() + ch.at + 20 * ch.part->size, post.data() + ch.at + 20 * ch.part->size, 0x168);
+                for (const auto& [at, v] : {std::pair{cc::kChBoom, cc::kBoomSize}, std::pair{cc::kChZoom, cc::kZoomSize}}) put = put || !Same(pre.data() + at + 5 * v, post.data() + at + 5 * v, 0x168);
+                wholePut += put;
+                if (!put) {
+                    ++wholes;
+                    float heldNow = ts::at<float>(post, cc::kBlenderSet + cc::kCtxDistance + 0x28);  // before the first solve: what the second context shows after
+                    const auto it = std::upper_bound(held.begin(), held.end(), std::pair<uint64_t, float>{c.pre->qpc, 0.0f}, [](const auto& a, const auto& b) { return a.first < b.first; });
+                    if (it != held.begin()) heldNow = std::prev(it)->second;
+                    else ++heldSearched;
+                    const float after = ts::at<float>(post, cc::kBlenderCeiling), before = ts::at<float>(pre, cc::kBlenderCeiling);
+                    std::vector<std::pair<bool, float>> probes = {{false, 0.0f}, {true, 3.0f}};
+                    const float gain = ts::at<float>(config, after > before ? cc::kCfgCeilingGainIn : cc::kCfgCeilingGainOut), f = msm2::crt_expf(gain * unscaled[0]);
+                    const float d = 5.0f - 2.0f * ((after - f * before) / (1.0f - f));
+                    for (int ulps = -24; ulps <= 24; ulps++) probes.push_back({true, __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, d) + uint32_t(ulps))});
+                    bool same = false;
+                    size_t first = 0;
+                    for (size_t k = 0; k < (post[0x7e] ? probes.size() : 1) && !same; k++) {
+                        std::vector<uint8_t> image(pre.begin(), pre.end());
+                        world.image = image.data(), world.post = post.data();
+                        cc::ContextsBlend(image.data(), heldNow, unscaled[0], dt, world);
+                        if (post[0x7e]) cc::CeilingMix(image.data(), config.data(), probes[k].first, probes[k].second, unscaled[0], world);
+                        same = Same(image.data() + 0x90, post.data() + 0x90, cc::kBlenderSize - 0x90);
+                        if (!same && k == 0)
+                            for (first = 0x90; image[first] == post[first];) first++;
+                    }
+                    wholeSame += same;
+                    if (!same && wholeShown++ < 6) std::printf("   frame %llu: the update differs first at blender +0x%zx\n", (unsigned long long)c.frame, first);
+                }
+            }
             // 0x9d18c0 while the blender's camera is the active one (+0x7e after): the ceiling weight's step, then the mix into BasePivot and PitchLimits.
             if (!post[0x7e]) {
                 ceilingIdle += Same(pre.data() + cc::kBlenderCeiling, post.data() + cc::kBlenderCeiling, 4);
@@ -137,6 +190,8 @@ int main(int argc, char** argv) {
         Check(ceilingOn > 1000 && ceilingMixes == ceilingOn, session + " 0x9d18c0: the blended BasePivot and PitchLimits after the ceiling mix, from the channels' (" + std::to_string(ceilingMixes) + " of " +
                                                                  std::to_string(ceilingOn) + ")");
         Check(world.calls == 0, session + " the ceiling context does not mix CollisionSource");
+        Check(wholes > 1000 && wholeSame == wholes, session + " 0x9d1180 and 0x9d18c0 together: the blender's bytes from +0x90 on after every update that puts no context on (" + std::to_string(wholeSame) +
+                                                        " of " + std::to_string(wholes) + "; " + std::to_string(wholePut) + " left out; the mover's held distance not yet seen on " + std::to_string(heldSearched) + ")");
         for (size_t q = 0; q < std::size(kChannels); q++) {
             const Count& n = counts[q];
             const int ran = updates - n.put;

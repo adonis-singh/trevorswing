@@ -1,7 +1,8 @@
 // Camera2::CombatCameraContextBlender (ClassInfo 0xae767a0, 0x8ed8 bytes): the component of the combat camera actor that blends the
 // CombatCameraContexts a fight asks for (ground, air, perch, ..., the named ones of moves) into the one the mover reads (docs/re/combat-camera.md).
 // The functions work on the blender's image by offset. Ported so far: a channel's blend for five of the six blended parts (0x9cee80 BasePivot, 0x9d0150 FOV, 0x9ce830 BaseCameraDistance, 0x9d07a0
-// PitchLimits, 0x9cfb00 DynamicPitch; not CollisionSource's 0x9cf4c0), the ceiling context's mix 0x9d18c0.
+// PitchLimits, 0x9cfb00 DynamicPitch; not CollisionSource's 0x9cf4c0), the update's blend 0x9d1180 round them (BoomMod's mix 0x9c8da0 and
+// CollisionSource behind BlenderWorld), the ceiling context's mix 0x9d18c0.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -79,11 +80,36 @@ constexpr size_t kBlenderSize = 0x8ed8,     // ClassInfo 0xae767a0 +0x78
 // Perch, Beam), CeilingContext +0x12f0, CeilingContextBlending +0x1610 (BeginDist +8, EndDist +0xc, the gains in and out +0x10 / +0x14).
 constexpr size_t kBlenderConfigSize = 0x1638, kCfgCeilingContext = 0x12f0, kCfgCeilingBegin = 0x1618, kCfgCeilingEnd = 0x161c, kCfgCeilingGainIn = 0x1620, kCfgCeilingGainOut = 0x1624;
 
+// The blender's channels: the six blended parts' (ChannelBlend's layout) and the two parts that are not blended, BoomMod and ZoomToFitEnemiesByName
+// (five layers of the part, two arrays of five fades, five weights, the top layer in use).
+constexpr size_t kChPivot = 0x3968, kChCollisionSource = 0x4538, kChFov = 0x4fc8, kChDistance = 0x57d8, kChPitchLimits = 0x5fe8, kChDynamicPitch = 0x6938, kChBoom = 0x7670,
+                 kChZoom = 0x7fe8;
+constexpr size_t kCtxBoom = 0x130, kCtxZoom = 0x2c0;
+constexpr size_t kBoomSize = 0x58, kBoomModified = 0x48, kZoomSize = 0x50, kZoomModified = 0x38;
+constexpr size_t PickFade(size_t v, int layer) { return 5 * v + 0x168 + 0x48 * size_t(layer); }
+constexpr size_t PickWeight(size_t v, int layer) { return 5 * v + 0x2d0 + 4 * size_t(layer); }
+constexpr size_t PickTop(size_t v) { return 5 * v + 0x300; }
+
 struct BlenderWorld {
   virtual ~BlenderWorld() = default;
+  // 0x9cf4c0(channel, result, set, blender, unscaled dt, dt): CollisionSource's channel blend (not ported: its lerp is 0x9c7210, its copy 0x1ed8e70
+  // assigns a string); returns whether a layer was in use.
+  virtual bool BlendCollisionSource(uint8_t* channel, uint8_t* result, uint8_t* set, float unscaledDt, float dt) = 0;
+  // 0x9c8da0(blender, the blended BoomMod's OffsetDist and DynamicFramingOffset and the second context's DynamicFramingOffset as they were before
+  // this update's pick, unscaled dt): BoomMod's mix (not ported).
+  virtual void MixBoom(uint8_t* blender, float offsetDist, float framingOffset, float setFramingOffset, float unscaledDt) = 0;
+  // The string of 0x1ed95d0: the part's Name (+0x28) takes the text of `from`'s when that one has a text (0x30c9440).
+  virtual void CopyName(uint8_t* part, const uint8_t* from) = 0;
   // 0x9c7210(out, out, to, weight, blender): CollisionSource's lerp (not ported: with the global byte 0x9937450 set it reads a joint of the hero).
   virtual void MixCollisionSource(uint8_t* out, const uint8_t* to, float weight) = 0;
 };
+
+// 0x9d1180(blender, unscaled dt, dt), the update's blend: the six channels in the order BasePivot, CollisionSource, FOV, BaseCameraDistance, PitchLimits,
+// DynamicPitch, each leaving its result in the Modify byte before the blended part and the second context's IsModified in the one before that part;
+// while no layer sets the second context's distance, the blended distance goes to the mover's held copy (mover +0x55c) by the weight the channel left
+// short of 1, and the second context's takes it; then BoomMod and ZoomToFitEnemiesByName, which are not blended: the top layer in use is copied to
+// both contexts, a layer whose hold time ends is taken off (its fade set up as ChannelBlend's, weight 0); 0x9c8da0 between the two.
+void ContextsBlend(uint8_t* blender, float heldDistance, float unscaledDt, float dt, BlenderWorld& world);
 
 // 0x9d18c0(blender, unscaled dt), the update's last step while the combat camera is the active one: the ceiling context's weight eases
 // (ExpDecay, the config's gain in when rising, else out) to Ramp(the ceiling's distance, BeginDist, EndDist), 0 without a ceiling; above 0 it
