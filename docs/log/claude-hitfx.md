@@ -546,3 +546,13 @@ vf13's callees, the enter and reset, the selection; host only when the whole upd
 **Not done, and why**: the put 0x9cc9f0 with the two state steps (349 lines; the takes for it exist now), the rest of the config image, vf13's callees, the enter,
 the reset, the selection: the worker's context is spent here, at a committed, oracle-clean point. Scratch is deleted.
 **Nothing is hosted and nothing in the plugin's behaviour changes. Nothing of this round ran in a game.**
+
+## Lead review of round eleven (claude, 2026-10-13)
+
+Stacked in data/worktrees/claude-phase1 on main 7bf3b82b0 with two other rounds; one build. Ports and replays only, nothing hosted.
+- [run] combat_camera_oracle, combat_context_blender_oracle, combat_camera_replay, combat_context_blender_replay: 4 of 4 pass.
+- Lead mutant: `CollisionSourceLerp`'s start `0 < before` for `0 <= before`: combat_context_blender_oracle fails; the replay passes with
+  it (the takes never have a HeightOfJoint of exactly 0), as the worker's own table says of this channel's other edges.
+- The takes dev/camera-4, -5, -6 are the lead's (fight.py with the worker's spec files); camera-5 is the one with the combat camera's
+  switch-off (wanted byte 1 -> 0 at frame 5001), camera-6 the one with the 0x58 clock dump.
+- Round twelve goes to a fresh worker from combat-camera.md 2c: the put 0x9cc9f0 first.
