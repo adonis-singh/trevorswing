@@ -1066,6 +1066,10 @@ void handle(long id, const std::vector<std::string>& a) {
         // focus_full [0|1]: the hero's focus bars kept full (msm2host::g_focusFull) off / on; replies the setting
         if (a.size() > 1) msm2host::g_focusFull = n(a, 1) != 0;
         reply(id, "ok", fmt("focus_full=%d", int(msm2host::g_focusFull)));
+    } else if (c == "force_variety") {
+        // force_variety [hex hero class id]: HARNESS ONLY, the WAM picker's forced variety (msm2host::g_forcedVariety) set / off with 0; replies the setting
+        if (a.size() > 1) msm2host::g_forcedVariety = uint32_t(std::stoul(a[1], nullptr, 16));
+        reply(id, "ok", fmt("force_variety=%08x", msm2host::g_forcedVariety));
     } else if (c == "combat_camera") {
         // combat_camera [0|1]: MSM2's combat camera in fights (msm2host::g_combatCamera, HostCombatCamera) off / on; replies the setting
         if (a.size() > 1) msm2host::g_combatCamera = n(a, 1) != 0;

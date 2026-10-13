@@ -78,12 +78,14 @@ def main() -> None:
     ap.add_argument("--armed", action="store_true", help="the peds hold a pistol (the Web Whip takes it: Y held on an armed ped)")
     ap.add_argument("--back", action="store_true", help="the peds stand with their backs to Trevor (the stealth takedown's unaware target)")
     ap.add_argument("--shot-gap", type=float, default=0.3, help="seconds between the contact sheet's frames")
+    ap.add_argument("--variety", help="HARNESS ONLY, a finisher/takedown variety forced by its hero class id (hex, e.g. becabcde = Kill_v23): ctl force_variety, MSM2's own debug variable")
     ap.add_argument("--shot-from", type=float, default=0.0, help="seconds after the first press the sheet starts")
     a = ap.parse_args()
     out = Path(os.environ["TS_SESSION_DIR"])
     g.send("play 1")  # a fatal hands Trevor back (evt fatal_handback) instead of ending the game
     g.send("god 1")
     g.send(f"one_hit {0 if a.survive else 1}")
+    g.send(f"force_variety {a.variety or 0}")
     # an empty scene: a passer-by or a cop nearer than the spawned ped becomes the target (fin-full-20261012-232925)
     g.send("maxwanted 0")
     for row in g.send("peds 60").split(";"):
@@ -286,6 +288,7 @@ def main() -> None:
         g.send(f"delete {veh}")  # a kept game's next session starts without the wreck
     fatal = any("fatal" in e for e in events)
     g.send("one_hit 1")
+    g.send("force_variety 0")
     for e in peds + ([veh] if veh else []) + ([obj] if obj else []):
         g.send(f"delete {e}")
     sys.exit(1 if fatal or (not a.survive and len(dead_at) < min(len(peds), a.presses)) else 0)
