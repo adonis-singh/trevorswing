@@ -712,7 +712,7 @@ struct HostGround::Impl::AimDriverEnv final : st::AimModeIdleDriverEnv {
     void IdleOnEnter(const st::IdleData& d) override { st::IdleDriverOnEnter(m.d, d, base); }
     // [[cache+0xd0]+0x1c], the weapon manager's handle: only vf19 resolves it, and AimModeIdle's batches run no vf19.
     uint32_t CombatHandle() override { return 0; }
-    void TargetTick() override {}  // 0xfc6450: nothing without the lock-on's [cache+0x208] +0x320
+    void TargetTick() override { m.h->aimTargetTick(); }
     void IdleMotion(float) override { unhosted("AimModeIdle vf19 (its batches run no phase A)"); }
     bool CombatResolve(uint32_t) override { unhosted("AimModeIdle vf19"); }
     bool CombatAction() override { unhosted("AimModeIdle vf19"); }

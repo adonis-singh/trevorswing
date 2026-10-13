@@ -165,9 +165,8 @@ struct FakeGuests final : MeleeGuests {
     void syncPlace(int, const Mat4&) override {}
     void syncEnd(int, bool) override {}
     bool syncActive(int) const override { return false; }
-    SyncedActor* syncPreview(int, uint32_t) override { return nullptr; }
+    SyncedActor* syncPreview(int, uint32_t, SyncJoin) override { return nullptr; }
     void syncRefresh(int) override {}
-    SyncedActor* syncJoin(int) override { return nullptr; }
     bool syncDriven(int) const override { return false; }
     void syncPreviewEnd(int) override {}
 };

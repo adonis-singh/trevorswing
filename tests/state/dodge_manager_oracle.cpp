@@ -372,6 +372,73 @@ void cooldownCases(ts::Oracle& oracle, uint64_t& checked, uint64_t& failed) {
   std::printf("cooldown: %llu cases, %llu cleared, %llu kept\n", (unsigned long long)cc.cases,
               (unsigned long long)cc.cleared, (unsigned long long)cc.kept);
 }
+// 0x108dde0's counter recovery block: the native update as cooldownCases runs it (its callees no-ops, the other timers set so their blocks skip, no cooldown
+// running), the graph time 0x28cc750 answered from the case and the recovery time scale 0x108a940 recorded; +0x1cfc, +0x1d98 and the calls are compared.
+struct RecoveryCase {
+  float time;
+  DodgeManager* manager;
+  uint8_t cache[0x58]{}, graph;
+  std::vector<uint32_t> log[2];
+  uint64_t cases = 0, started = 0, waiting = 0, off = 0;
+} rc;
+MSABI float graphTime(void* graph, uint32_t layer) {
+  need(graph == &rc.graph && layer == 0);
+  rc.log[1].push_back(0x100);
+  return rc.time;
+}
+MSABI void recoveryStart(void* mgr, uint8_t mode) {
+  need(mgr == rc.manager);
+  rc.log[1].push_back(mode);
+}
+struct RecoveryEnv final : DodgeRecoveryEnv {
+  float GraphTime() override {
+    rc.log[0].push_back(0x100);
+    return rc.time;
+  }
+  void SetRecoveryMode(uint8_t mode) override { rc.log[0].push_back(mode); }
+};
+void recoveryCases(ts::Oracle& oracle, uint64_t& checked, uint64_t& failed) {
+  oracle.exe.patch_jump(0x29ba530, reinterpret_cast<const void*>(isA));
+  for (uint32_t f : {0x108cb90u, 0x108b1f0u, 0x108c620u, 0x108ceb0u})
+    oracle.exe.patch_jump(f, reinterpret_cast<const void*>(noop));
+  oracle.exe.patch_jump(0x28cc750, reinterpret_cast<const void*>(graphTime));
+  oracle.exe.patch_jump(0x108a940, reinterpret_cast<const void*>(recoveryStart));
+  put(rc.cache + 0x50, static_cast<void*>(&rc.graph));
+  cc.cls = 0;
+  put(oracle.exe.at(0xb223c48), static_cast<const void*>(nullptr));
+  using Update = void (MSABI *)(void*, float);
+  RecoveryEnv env;
+  for (uint32_t test = 0; test < 300000; ++test) {
+    DodgeManager m{};
+    for (size_t i = 0; i < sizeof m.b; i += 8) put(m.b + i, next());
+    put(m.b + 0x48, static_cast<void*>(rc.cache));
+    m.b[0x1d94] = 1;                        // as cooldownCases
+    m.b[0x1d98] = (m.b[0x1d98] & ~4) | 2;   // bit 0 (the recovery's chase mode) stays random
+    for (const size_t off : {0x1ce8u, 0x1cf0u, 0x1cf4u, 0x1d88u, 0x1d90u}) put(m.b + off, 0.0f);
+    const uint32_t kind = uint32_t(next() % 8);
+    const float at = kind == 0 ? -1.0f : kind == 1 ? value() : kind == 2 ? 0.0f : std::bit_cast<float>(uint32_t(next() % 0x40000000));
+    put(m.b + 0x1cfc, at);
+    const uint32_t tk = uint32_t(next() % 8);
+    rc.time = tk == 0 ? at : tk == 1 ? value() : tk == 2 ? std::nextafter(at, 1e30f) : tk == 3 ? std::nextafter(at, -1e30f)
+                                                                                  : std::bit_cast<float>(uint32_t(next() % 0x40000000));
+    const float dt = std::bit_cast<float>(uint32_t(next() % 0x3e800000));
+    DodgeManager port = m;
+    rc.log[0].clear(), rc.log[1].clear();
+    DodgeManagerRecovery(port, env);
+    rc.manager = &m;
+    oracle.fn<Update>(0x108dde0)(&m, dt);
+    ++checked, ++rc.cases;
+    if ((std::memcmp(port.b + 0x1cfc, m.b + 0x1cfc, 4) != 0 || port.b[0x1d98] != m.b[0x1d98] || rc.log[0] != rc.log[1]) && failed++ < 8)
+      std::printf("FAIL recovery case%u at %08x time %08x\n", test, std::bit_cast<uint32_t>(at), std::bit_cast<uint32_t>(rc.time));
+    if (rc.log[1].size() == 2) ++rc.started; else if (rc.log[1].size() == 1) ++rc.waiting; else ++rc.off;
+  }
+  std::printf("recovery: %llu cases, %llu start the time scale, %llu wait for the clip, %llu without a recovery time\n", (unsigned long long)rc.cases,
+              (unsigned long long)rc.started, (unsigned long long)rc.waiting, (unsigned long long)rc.off);
+  for (const uint64_t n : {rc.started, rc.waiting, rc.off}) {
+    ++checked;
+    if (!n && ++failed) std::printf("FAIL recovery coverage\n");
+  }
+}
 // HeroStateJump vf37 0x12de090 on a processor whose vf39 answers jumpType, its +0x430 direction and [+0xf0]+0x168 the
 // manager; Start and the chain run native (with this file's boundary stubs) against the port's.
 uint32_t jumpType;
@@ -527,6 +594,7 @@ int main() {
   decisionCases(oracle, nativeDecision, checked, failed);
   cooldownCases(oracle, checked, failed);
   jumpStartCases(oracle, checked, failed);
+  recoveryCases(oracle, checked, failed);
   std::printf("dodge_manager_oracle: %llu checks/%llu mismatches; continues%llu fxStops%llu targetQueries%llu starts%llu directionNotifies%llu cooldowns%llu\n",
       (unsigned long long)checked, (unsigned long long)failed, (unsigned long long)c.continues,
       (unsigned long long)c.fxStops, (unsigned long long)c.targetQueries, (unsigned long long)c.starts,

@@ -3,7 +3,7 @@
 // 0x369d610, 0x369e130, 0x36a3a10 and 0x36a2290 from Spider-Man2.exe next to the port on random managers. Engine calls are
 // logging stubs (sam_fixture.h); 0x369e430 (the clip ranges, not ported yet) is one of them. Compares the manager and the
 // fake objects byte for byte, the call logs and the returned values.
-// Usage: syncanim_participants_oracle <recordings> <test set> [cases]
+// Usage: syncanim_participants_oracle <recordings> <test set> [cases] [function: only that one, by its name below]
 #include <cmath>
 
 #include "recording.h"
@@ -15,17 +15,25 @@ namespace {
 
 enum Which { kFind, kDone, kJoin, kIdAt, kRate, kLocator, kXformCopy, kPlaying, kAllows, kWindow, kRelease, kQueue,
              kRetime, kSelect, kPending, kLocators, kAddTag, kUpdate, kGuestTime, kRates, kEventTime, kFindLast, kFindEvent, kFirstEvent, kQueueEvent,
-             kClipRanges, kHostPick, kStart, kAddGuest, kJoinTags, kUpdateParticipant, kPlaceGuest, kCount };
+             kClipRanges, kHostPick, kStart, kAddGuest, kJoinTags, kUpdateParticipant, kPlaceGuest, kImpactRate, kPreUpdate, kCount };
 const char* kNames[kCount] = {"FindParticipant", "MarkGuestDone", "MarkPendingJoin", "IdAt", "Rate", "Locator",
                               "XformCopyOf", "IsPlaying", "Allows", "WindowOpen", "Release", "QueueAnchor", "Retime",
                               "SelectAnchor", "ApplyPending", "UpdateLocators", "AddTag", "Update", "ClampGuestTime", "CopyRates", "EventTime", "FindLastEvent",
-                              "FindEvent", "FirstEventTime", "QueueAnchorEvent", "ClipRanges", "HostPick", "Start", "AddGuest", "Join", "UpdateParticipant", "PlaceGuest"};
+                              "FindEvent", "FirstEventTime", "QueueAnchorEvent", "ClipRanges", "HostPick", "Start", "AddGuest", "Join", "UpdateParticipant", "PlaceGuest",
+                              "ImpactRate", "PreUpdate"};
 
 }  // namespace
 
 int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   const int n = argc > 3 ? std::atoi(argv[3]) : 300000;
+  int only = -1;
+  for (int q = 0; argc > 4 && q < kCount; q++)
+    if (std::strcmp(argv[4], kNames[q]) == 0) only = q;
+  if (argc > 4 && only < 0) {
+    std::fprintf(stderr, "no function %s\n", argv[4]);
+    return 2;
+  }
   gDump = std::getenv("DBG") != nullptr;
   const bool trace = std::getenv("TRACE") != nullptr;
   auto& o = ts::Oracle::get();
@@ -62,11 +70,14 @@ int main(int argc, char** argv) {
   const auto o_jointags = o.fn<MSABI void (*)(void*, const uint8_t*, void*)>(0x369d2e0);
   const auto o_updp = o.fn<MSABI void (*)(void*, void*)>(0x369d6b0);
   const auto o_place = o.fn<MSABI void (*)(void*, void*)>(0x36a4db0);
+  const auto o_irate = o.fn<MSABI void (*)(void*, float)>(0x36a3fd0);
+  const auto o_pre = o.fn<MSABI void (*)(void*, float)>(0x36a1120);
   ts::Checker k{"syncanim_participants_oracle"};
   int counts[kCount] = {};
+  int eventsUsed = 0, ratesSet = 0, retimed = 0;  // ImpactRate / PreUpdate: cases that used an event, rates set in them, of those by the start offsets
   for (int i = 0; i < n; i++) {
     Rng r(uint64_t(i) + 1);
-    const int which = int(r.below(kCount));
+    const int which = only >= 0 ? only : int(r.below(kCount));
     counts[which]++;
     setup(r);
     World& w = gw;
@@ -167,6 +178,32 @@ int main(int argc, char** argv) {
       s.reset();
       FillEvent(w.evobj, 1);
     }
+    float stepDt = dtArg;
+    if (which == kImpactRate || which == kPreUpdate) {
+      // The frame's step, the manager's and the first participant's gates mostly open, the components mostly not held (+0x48 bit 2), and impact events around
+      // the window the function tests: from the first component's clip time (the script's first answer) to 1.25 steps ahead, at both ends exactly, used or not.
+      stepDt = r.chance(8) ? ext(r) : r.uni(0.001f, 0.05f);
+      if (r.chance(85)) m.flags |= 1;
+      if (r.chance(85)) m.part[0].flags |= 2;
+      if (r.chance(8)) m.part[0].handle |= 0x100;  // the first participant's component does not resolve
+      for (auto& c : w.comps)
+        if (r.chance(85)) c[0x48] &= ~4;
+      s.reset();
+      const float t0 = TimeAnswer();
+      const uint64_t ra = s.ans(kLayerRate);
+      const float rate0 = (ra & 15) == 0 ? __builtin_bit_cast(float, uint32_t(ra >> 8)) : 0.25f + float((ra >> 40) * 0x1p-24) * 2.0f;  // s_layerRate's answer
+      const float ahead = float(sf(rate0) * sf(stepDt) * sf(1.25f) + sf(t0));
+      m.eventCount = r.chance(20) ? uint32_t(r.below(5)) : uint32_t(r.below(17));
+      for (auto& e : m.events) {
+        const uint32_t k = r.below(100);
+        e.time = k < 35 ? r.uni(t0 - 0.02f, ahead + 0.02f) : k < 43 ? t0 : k < 51 ? ahead : k < 55 ? std::nextafterf(ahead, 1e30f) : k < 59 ? std::nextafterf(t0, -1e30f) : pick(r, -0.5f, 1.8f);
+        e.flags = r.chance(70) ? uint8_t(r.next() & 0xfe) : uint8_t(r.next());
+      }
+      for (auto& p : m.part) {
+        const uint32_t k = r.below(100);
+        p.startOffset = k < 20 ? 1e30f : k < 30 ? ext(r) : k < 45 ? r.uni(-0.5f, 0.0f) : k < 55 ? 0.0f : r.uni(0.0f, 0.5f);
+      }
+    }
     std::memcpy(&gpre, &w, sizeof w);
     alignas(16) Mat4 outM{};
     uint64_t want = 0, got = 0;
@@ -207,9 +244,26 @@ int main(int argc, char** argv) {
       case kJoinTags: o_jointags(w.mgr, joinEnt, joinComp); break;
       case kUpdateParticipant: o_updp(w.mgr, &m.part[pi]); break;
       case kPlaceGuest: o_place(w.mgr, &m.part[pi]); break;
+      case kImpactRate: o_irate(w.mgr, stepDt); break;
+      case kPreUpdate: o_pre(w.mgr, stepDt); break;
     }
     std::memcpy(&gpost, &w, sizeof w);
     const std::vector<uint8_t> wantLog = s.log;
+    if (which == kImpactRate || which == kPreUpdate) {
+      const SyncedAnimManager& pre = *reinterpret_cast<const SyncedAnimManager*>(gpre.mgr);
+      const SyncedAnimManager& post = *reinterpret_cast<const SyncedAnimManager*>(gpost.mgr);
+      for (int q = 0; q < kMaxEvents; q++) {
+        if (pre.events[q].flags == post.events[q].flags) continue;
+        ++eventsUsed;
+        const float x = pre.events[q].time, a = pre.part[0].startOffset;
+        for (int p = 0; p < kMaxParticipants; p++) {
+          if ((pre.part[p].flags & 4) != 0 || (post.part[p].flags & 4) == 0) continue;
+          ++ratesSet;
+          const float b = pre.part[p].startOffset;
+          retimed += x >= 0.0f && a != 1e30f && a >= 0.0f && b != 1e30f && b >= 0.0f;
+        }
+      }
+    }
     const Mat4 wantM = outM;
     std::memcpy(&w, &gpre, sizeof w);
 
@@ -249,6 +303,8 @@ int main(int argc, char** argv) {
       case kJoinTags: Join(m, joinEnt, joinComp, env); break;
       case kUpdateParticipant: UpdateParticipant(m, m.part[pi], env); break;
       case kPlaceGuest: PlaceGuest(m, m.part[pi], env); break;
+      case kImpactRate: ImpactRate(m, stepDt, env); break;
+      case kPreUpdate: PreUpdate(m, stepDt, env); break;
     }
     if (which == kPending || which == kPlaying || which == kAllows || which == kWindow) got &= 0xff, want &= 0xff;
     if (which == kEventTime || which == kFirstEvent) got &= 0xffffffff, want &= 0xffffffff;
@@ -276,5 +332,6 @@ int main(int argc, char** argv) {
     }
   }
   for (int q = 0; q < kCount; q++) std::fprintf(stderr, "%s: %d cases\n", kNames[q], counts[q]);
+  std::fprintf(stderr, "ImpactRate / PreUpdate: an event used in %d cases, %d rates newly flagged, %d of them by the start offsets\n", eventsUsed, ratesSet, retimed);
   return k.report();
 }

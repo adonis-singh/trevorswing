@@ -80,6 +80,8 @@ public:
     virtual bool airPerch() = 0;                                       // TM +0x6d0(0)
     virtual bool airJump(float window, const msm2::state::SwingJumpData& d) = 0;  // TM +0xe0(window, .., 0x800, &d)
     virtual bool airSwing(const msm2::state::SwingRequest& r) = 0;     // TM +0x3b8 TransitionSwing(&r)
+    // TM +0x138 0x1107fd0(target, 1, anim): HeroStateJumpToAirTarget on the melee driver's target (its WAM handle).
+    virtual bool jumpToAirTarget(uint32_t target, uint32_t anim) = 0;
 };
 
 // The anim transition windows of a melee driver over the host's states: 0x11a0420 (ground) and 0x119fb80 (air). The

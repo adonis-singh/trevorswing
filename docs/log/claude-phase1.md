@@ -4,6 +4,17 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
 
 ## Handoff
 
+State on 2026-10-13 afternoon (sections (34) .. (38) are the day):
+- Rule since 2026-10-13: at most two workers, both Sonnet 5.5; a fresh worker a round, briefed from its log's hand-over.
+- Running: claude-yankport twenty-nine (BotStateWallFlop's 0x893ce0, Update 0x894a30 and phase functions; ports only), claude-camhost
+  seven (the one-frame camera hold at the combat camera's hand-back, against MSM2's own in dev/camera-10).
+- Next, in this order: (1) the air combat helper's builder on the host (section (38): the component is ported and replayed, the builder
+  0x1052b40 and its config are not); (2) the web shooter's fire animation (three dirty files in data/worktrees/claude-rangedtarget);
+  (3) the combat mover's FrameA / FrameB 0x9999c0 / 0x999a50 (the camera does not turn by itself: `Turn` is a stand-in);
+  (4) hosting BotStateHitReactGame and BotStateWallFlop once round twenty-nine's ports are in.
+- Waiting on the user: verdicts on clips 05 .. 10 and the four in wip/, and four questions (the webbed ped with no wall near; the RB
+  tap rule; the passive X lock near civilians; the fight camera on by default).
+
 State on 2026-10-12 evening (the light-compute mode of that day is lifted; section (26) has the day's live results).
 - On main (9207c173c and later): the slow motion from the clips' TimeScale events with MSM2's channel and cancel
   rules, the hero on the scaled clock; the Web Whip (HostWebWhip on the real graph, its clips baked); the ground
@@ -871,3 +882,155 @@ Running: claude-animdata three; the combat camera (claude-hitfx nine: the take's
 claude-rangedtarget fifteen (the wall's variant tags, the try-fire, the window); claude-yankport eighteen (dev/kill-2,
 the fly back executor, the generic hit reacts); claude-weblines ten (the web status' decay, the deactivate event,
 Kill_v6). GTA and MSM2 stopped, locks free.
+
+## 2026-10-13 (33) 09:30 .. 13:00: two things I had told the user were wrong; feedback clips 08 again and 10
+
+- A kill by an ordinary hit: dev/kill-2 (kill_health.spec) has one, record frame 3718: MSM2 runs the death animation
+  (React_Knockdown: the enemy thrown back about 3 m, the ragdoll at the clip's event 30 frames on), not "limp at the
+  hit, pushed 3 .. 6 m/s", which I had merged in claude-yankport thirteen and shown the user as clip 08. Ported and
+  hosted (round eighteen); the first live run was a fatal in the plugin's log line (HostEnemies::row), fixed; the
+  offline rig calls row() and status() every frame since round nineteen. Clip 08 replaced, with the correction in the
+  README.
+- The tall wall's pin: MSM2's pose tags (0x69cb80 / 0x69cfd0, ported in claude-rangedtarget fifteen) pick the Upright
+  variants for a standing ped; the head-down hang I had called MSM2's was the bake's fallback. Live the ped is held
+  upright in the net, back or face to the wall by how he stood. Clip 10 (web to wall, side by side with dev/webwall-1,
+  lined up by the first tap) is in the feedback folder with what differs written out.
+Also merged: claude-weblines ten (the wrap's 3.5 s after one hit), claude-hitfx nine and ten (the camera specs, the
+attitude's phase A time, the context blender's blend and Solve whole replayed on dev/camera-1 .. 3), claude-yankport
+nineteen (the synced guest's hit pause share).
+Takes: dev/camera-1 .. 3 (the mover's whole 0x1130 bytes; none has a fight's end), dev/webtap-1 (the RB tap's read:
+re/specs/gadgets/weapon_input.spec; the spec needed `img+0x...` and its own label beside shot_target3.spec).
+Running: claude-animdata three (since 03:10); claude-combatfix one (defects 18, 21, 20, 22); a fresh worker on
+claude-yankport (the four reaction ports), on claude-rangedtarget (the shot's timing), claude-hitfx eleven (the
+camera's blender and vf13). GTA and MSM2 stopped, locks free.
+
+## 2026-10-13 (34): three rounds merged (air combo data, lock-on, the blender's ports); takes camera-4..6; five workers
+
+Main d94bedc16. Each round has its "Lead review" in its own log.
+- **claude-animdata round three**: the air combo, the swing kick's target, FinalizeMotionEvent / AllowFiringEvent, the dodge manager's
+  recovery. Graph files regenerated and installed (TSAG0006). Live: X in a jump with nobody and at a ped at 1.6 m; four ground starts and
+  a turn-around (combat_check's new `--sticks`). PENDING row 15: no reproduction; the user's look decides.
+- **claude-combatfix round one**: the buffered press is dropped while the aim trigger is held (row 21), the aim variables (row 22, was
+  stale), X in a jump at a ped on the ground (row 18, narrowed). **The passive lock's host stayed out** (my call): without the emotes it
+  only made X a dead button near people out of view. The port and its oracle are on main.
+- **claude-hitfx round eleven**: BoomMix 0x9c8da0 and the collision source's channel 0x9cf4c0; the blender's blend replays through the
+  port alone on three takes. Nothing of the combat camera is hosted yet.
+- Takes recorded (lead): dev/camera-4 and dev/camera-6 (launchers, air combos, finishers; 60 fps), dev/camera-5 (the hero leaves the yard:
+  the combat camera's wanted byte drops at frame 5001; the fight itself does not end there either: the spider sense still flashes in the
+  video's last 20 s).
+- Workers running: enemy reactions (claude-yankport round twenty), the web shooter's shot timing (claude-rangedtarget round seventeen),
+  the combat camera's put, selection and host (claude-hitfx round twelve, fresh), the air melee into a ped in the air and
+  HeroStateMeleeIntoCollision (claude-combatfix round two, fresh), the knock-out's sound and rumble against MSM2
+  (claude-audio-combat, fresh).
+- Machine after the merge: GTA and MSM2 stopped, both locks free, scratch c5 / r3 deleted.
+
+## 2026-10-13 (35): six more rounds merged; the takes hitaudio-1..3 and jumptoair-1; fight.py's launcher steps
+
+Main 2174bd103. Each round has its "Lead review" (rerun tests, my own mutants, live lines) in its own log.
+- **claude-yankport twenty and twenty-one**: BotStateDeathAnimGame ported and hosted (a killed ped takes the knock-down's first pose on
+  the contact frame, with blend 0 under the hit pause, and goes to the ragdoll at the clip's AnimRagdollEvent through the ported gate);
+  the fly back's executor 0x4b30c0 ported and hosted. Live y20-*, y21-*.
+- **claude-rangedtarget seventeen**: the weapon states' poll and MSM2's tap rule (RB fires when it is up again within 0.25 s; a longer
+  hold does not shoot), press to shot 8 / 6 frames as dev/webshot-5, the wall window's countdown. Live r17-*.
+- **claude-combatfix two**: X in a jump at a ped in the air is HeroStateMeleeAir with a target on MSM2's MeleeManager (no fatal any
+  more). Live c2-launch (combat_check's new `--launch`). It is not MSM2's follow-up after a launcher: that is HeroStateJumpToAirTarget
+  (A while the launched target has WAMTarget bit 3), in work.
+- **claude-audio-combat one and two** (new workstream: the knock-out's sound and rumble against MSM2): the struck ped's pain voice
+  (its reaction clip's SoundEvents) was missing and is posted now; a kill played the non-kill impact set with no death voice about one
+  time in three, and repeated the hero's effort voice through the hit pause: both causes fixed (IsDead from the move's own packet;
+  no clip events on a held frame). Sixteen live kills in a row right (a2-kill1..16).
+- **claude-hitfx twelve**: the combat camera's context blender ported whole (update 0x9d2360; replays every update of three takes with
+  the install's config), the config loader with the 97 named contexts. Still nothing of the combat camera hosted.
+- Takes (lead): dev/hitaudio-1..3 (the audio hooks; launchers that land), dev/jumptoair-1 (launcher, A during the hold, X taps: the hero
+  leaves the ground in most of ten tries; whether that is JumpToAirTarget is the worker's to read). What the takes taught: fight.py's
+  `xhold` held X for 0.5 s, shorter than the launcher's 0.62 s to impact; holding X does not take Peter up after a launcher; in the
+  motorpool yard a launcher lifts about three enemies in ten (shields and heavies tank or block it).
+- fight.py: `xhold@S`, `launch@S*N` (mine), `airlaunch@S/D*N` (the combatfix worker's, on its branch until merged).
+- One thing I told a worker wrong and corrected by message within the hour: that camera-4 / camera-6's `xhold,x@0.3*4` were launchers
+  with air combos. They were not (no launcher landed, no air class played).
+- Workers running: enemy hit reacts and knock-back (yankport twenty-two), HeroWeaponStateFiring (rangedtarget eighteen),
+  MeleeIntoCollision and JumpToAirTarget (combatfix three), the combat mover's update, selection and host (hitfx thirteen), the hit
+  sounds' frame offset and leftovers (audio-combat three).
+
+## 2026-10-13 (36): five more rounds merged, one held back twice; the takes; feedback clip 08 with sound
+
+Main b8e2ce848. Each round has its "Lead review" in its own log.
+- **Merged**: claude-yankport twenty-two (the generic react executors; their host branch reached by no input) and twenty-three (the
+  guest joins the synced move in MSM2's order: the lifted enemy's ENM_NV_PAIN_LAUNCH_MASTER is posted once, five rows after the
+  launcher's impact; an X x4 combo on a survivor pushes him away with the hero following); claude-rangedtarget eighteen
+  (HeroWeaponStateFiring: the shot at HeroGadgetConfig.DefaultFireTime 0.0333 s from the install); claude-hitfx thirteen (three more of
+  the combat mover's steps; the corrected map of its frame: the host is further off than rounds eleven and twelve wrote);
+  claude-combatfix three (WAMCollisionFinder and HeroStateMeleeIntoCollision's own virtuals as ports; the finder off in the plugin).
+- **Not merged**: claude-audio-combat three and four (the impact batch after the frame's advance; the synced manager's impact rate
+  0x36a3fd0, which is what puts MSM2's hero clip exactly on the impact time). Round three alone broke webthrow_host (the dying ped
+  held two frames of the pause for three); round four fixed that on its own base, but on main with yankport twenty-three one check
+  fails: a SURVIVING guest shows its reaction clip on frame 83 for a fire in frame 80 (after the pause instead of on the hit). The
+  resolved stack is the tag audio-r4-stacked; a fresh worker integrates (round five).
+- **Settled by reading, not by a take**: X on the ground at a lifted ped is the graph's own action "GroundToAir" (node 113,
+  WAMHeroStateType_Air); the launched bot carries the Air target flags in MSM2 too (jumptoair-1). dev/groundtoair-1's one MeleeAir
+  came after the hero's own AirHitReact, so the press itself is still unseen.
+- **Takes (lead)**: dev/jumptoair-2 (no lift), jumptoair-3 (one JumpToAirTarget, with the audio hooks, no air hit), groundtoair-1,
+  clipclock-1, intocollision-1 (786 finder reads, no state entry), intocollision-2 (one HeroStateMeleeIntoCollision with the mic hooks,
+  46 fps), camera-7 (round thirteen's ten new hooks; about 56 fps on average with dips to 20).
+- **Feedback folder**: 08_one_hit_three_enemies__gta_only.mp4 replaced by today's build WITH SOUND (combat_check's new `--sound`:
+  audio.Recorder with the video, lined up by the recording's clocks plus demo_video's 0.18 s lag; not checked by ear). README entry
+  rewritten with what is new and what is open.
+- **A wrong statement of mine, corrected the same hour**: I told the sound worker dev/jumptoair-2 had air combo hits before anyone had
+  read it; it has none.
+- Dev recordings: 229 GB. To prune when their rows are done (30-minute notice as the rules say): the superseded camera-1 .. -3,
+  webshot-1 .. -3, hitfx duplicates.
+- Workers running: the web shooter's air slow motion, hand pick, tap hold source (rangedtarget nineteen); the combat mover's zoom,
+  main target, source list, selection (hitfx fourteen); hosting MeleeIntoCollision, then JumpToAirTarget (combatfix four); the
+  hit-pause order's integration (audio-combat five); BotStateKnockUp / HitReactGame / Knockback as ports only (yankport twenty-four).
+
+## 2026-10-13 (37): the day's second half: twelve more rounds reviewed; what was held and why
+
+Main 8849557cc; PROGRESS.md has the day's list. Each round's "Lead review" is in its worker's log.
+- Merged since (36): claude-combatfix four (wall punch hosted) and five (jump to a launched enemy); claude-rangedtarget nineteen (air
+  shot slow motion); claude-audio-combat three to five (the impact's frame, hit pause order, impact rate; with a seam crash I fixed in
+  MeleeManager::preAdvance); claude-hitfx fourteen to sixteen; claude-camhost one (selection); claude-yankport twenty-four (knock up
+  ports) and twenty-five (knock up hosted).
+- Held: claude-audio-combat six (the hero clip's rate): with the jump round, jump_to_air_host's A at frame 124 no longer takes the
+  jump (A at 140 does): the launcher's event arms 33 to 43 frames after the impact where dev/jumptoair-1 bounds it at 31. Tag
+  audio-r6-stacked; round seven integrates.
+- Pattern of the day, for the next lead session: two workers in one function (enemy.cpp's join; `BotTargetFlags`; the camera's
+  CMakeLists) cost a round each time. What worked: one worker per region with the regions named in both briefs, "ports only" rounds
+  while a file is contended, and stacking a returning round on main at once to find the seam before the next worker builds on it.
+- Seen live and logged, not fixed: in jump_to_air_target the follow camera loses hero and ped for about 0.75 s (the combat camera's
+  lane); the ped falls during the air combo (the communicator: claude-combatfix six).
+- Workers running: claude-camhost two (the mover's enter, the requests, the host object behind `combat_camera 1`), claude-hitfx
+  seventeen (0x9952d0, the whole frame's replay), claude-audio-combat seven, claude-rangedtarget twenty (wall check's update, hand
+  pick, firing animation), claude-combatfix six (the communicator, the air combo's shape).
+- Waiting for a slot: claude-yankport twenty-six (BotStateHitReactGame, BotStateKnockback, BotStateWallFlop as ports; PopUp_Flail /
+  React_Flail to bake).
+
+## 2026-10-13 (38): camera round six merged; AirCombatMotion ported, oracle and replay (lead)
+
+- claude-camhost round six (Sonnet) merged as f4cc58097 with my wiring commit (the blend back's type 1 / flags 0x81 reach the follow
+  camera's blend node; review in docs/log/claude-camhost.md). Open from the live run: the camera holds still for one frame at the
+  hand-back (round seven).
+- **AirCombatMotion** (the component that moves hero and target up and down through an air combo; class info 0xb215ce0). The port was
+  claude-combatfix round seven's uncommitted work, never compiled; I read 0xfaacb0, 0xfaa440, 0xfaaa00, 0xfaa960 against it in the
+  disassembly, built it and wrote the two tests. Files: port/include/msm2/air_combat_motion.h, port/state/air_combat_motion.cpp,
+  tests/state/air_combat_motion_oracle.cpp, tests/state/air_combat_motion_replay.cpp.
+  - [run] state_air_combat_motion_oracle: 1,000,000 cases, 25,000,000 checks, 0 mismatches (0xfaa440, 0xfaacb0, 0xfaa380, 0xfaa7b0,
+    0xfaa920, 0xfaac60, 0xfaac80, 0xfaaca0, 0xfaa950, 0xfaaa00, 0xfaa960). Not covered: vf0 0xfaa1b0 and 0xfaa600's params.
+  - [run] 31 hand mutants in the port: 27 caught. The four that are not, by the arithmetic: the acceleration's `to >= stop` as `>` (the
+    mean is stored; the speed's is caught by a stop at the other zero, 143 mismatches), curve B's and A's steps added in the other
+    order, the no downward step as max(step, 0) alone, the rate ramp at a timer of exactly 0. One clause of the port was redundant
+    (a NaN stop) and is removed.
+  - [run] state_air_combat_motion_replay on dev/aircombat-1: 469 updates: 435 bit for bit, 28 matching only with the actor paused (the
+    frames after a hit: 3777, 7928, 7955, ...; the pause call is not in the take), 5 with the owner gone (the engine's header changed),
+    1 removed; 15 vf0, 6 copies to the target, 16 curve reads, 9 ramp reads, 1 end phase start, 30 end steps (4 of them with the
+    mover's height solved in 1.5 .. 2 m: 1.9956, 1.9431, 1.8621, 1.7380, each the last less the last step); 770 checks, 0 mismatches.
+    Replay mutants: vf0's timer 0 (15), the step by the new speed (52), the fall blend's height from 2.5 m (6) caught; the copy's
+    flag 1 keeping the ramp NOT caught: the hero's ramp is "none" at every hit of the take (0xfaa600's clearing is read only).
+  - My mistake on the way: I ordered calls of different hooks by their call numbers; a number counts its own hook's calls. The replay
+    orders by the records' clock.
+- **What the take says the component does** [read in the take's vf0 params]: at most hits every curve is zero (curve C in use with no
+  speed): the step is 0 and the component only holds the height. The hits at frames 7927 and 7954 (the later hits of one air combo)
+  have curve B "a height in a time to rest": speed -2 m/s, acceleration 8 (a 0.25 m sink in 0.25 s), an end phase (blend 0.566 s)
+  and the fall limit 55 m/s; the target gets the same params from the same frame. 0x3eeea0 was asked 204 times and never said yes.
+  The rate ramp was never on. So the 0.35 m the take's pair sinks between air hits is this curve; the host has neither side today.
+- Not done: the helper's builder 0x1052b40 (which config entry a hit takes: 0x1052f30, 0x1053210, the entries by the hit count), the
+  config's file in the install, the hero's and the bot's side on the host.

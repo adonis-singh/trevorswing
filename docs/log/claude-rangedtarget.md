@@ -1223,3 +1223,749 @@ A correction to my review of round twelve, which the worker found: I wrote that 
 tall-wall stick". It is one of MSM2's tall variants, but picked by the bake's fallback: the tall classes resolve no
 clip under the direction tag the host sets, and MSM2 sets four more tags there (0x69cb80 / 0x69cfd0, not ported).
 Which variant MSM2 would show on that wall is not known.
+
+## 10-13 (Round fifteen, claude: a new worker) The tall wall's variant is MSM2's pick; BotConfigHitReactGame's defaults; the weapon's input read
+
+Rebased on main 499ca88b9 (clean). No game was started; nothing here was seen live. Of the three items: **item 1 is done** (ported with an oracle, hosted, shown offline);
+**item 2 is NOT done**: one of its callees is ported (WeaponGame's input read 0x1859a30, not hosted) and what makes the seven frames is read (below), the try-fire is not
+hosted and the Firing state is not ported; **item 3 is NOT started** (0x4a84d0, 0x62d5d0, the warp query 0x28c7f70): kWallCheckAfter / kWallWindowFrom and the
+re-seed by distance are as they were. Addresses and layouts: docs/re/web-shooter.md "Round fifteen of claude-rangedtarget".
+
+### 1. The tall wall's variant (8a025ba44, 6fbf4d73a, 4fd4d018e)
+- Read from the disassembly, ported (port/botstate/hit_react_tags.cpp, msm2/hit_react_tags.h): 0x69cb80 (the pose tags), 0x69cfd0 (the direction tags), 0x69acb0 (the
+  joint: the config's ActorOrientationJoint, "spine" by default) and 0x32577b0 (the latest event of a type). The tag names (data/re/hashnames.tsv): kDirection
+  0x04548da6 {South, North, Up, Down}, kImpactSpeed 0xbe7c190b {Slow, Fast}, kChestFacing 0x6352ddc7 {Up, Down}, kZAxisFacing 0x70f2b9d8 {TowardsHead, TowardsFeet},
+  kUprightStyle 0xf455132e {UpsideDown, Upright}, and the graph's float Speed 0x16753237.
+- botstate_hit_react_tags_oracle: 1,000,000 cases, 0 mismatches (seeds 1 and 7; seed 1: the pose tags set 919,979 times, the chest facing overridden by an event
+  241,083 times, upright / upside down 513,934 / 295,360, South / North / Up / Down 327,801 / 531,310 / 89,244 / 51,645, 349,402 on an instance's own tags, the
+  latest event found 413,661 times). The original's own turn about x 0x3129480, EngineSinCos, EngineAtan2, Handle_Get, the registry lookup, 0x32577b0 and the event
+  object's destructors run; the joint lookups, the mover's vf27, the event query 0x32566c0, the event object's constructor / defaults / read and the tag writers
+  are logging stubs.
+- Code mutants at 300,000 cases: 23 of 24 caught: chest.y >= 0 9,067; the z axis from the third row 143,821; pitch >= 25 5,783; the max's operands swapped 3,873;
+  the speed's floor 3.5 420; the override on an equal time 28,722; normal.y >= 0.9 5,381; the Up test without NaN 11,235; South on a dot of 0 60,734; Slow without
+  NaN 30,049; Speed over 9 105,310; the instance's pin count not read 21,960; the latest event's upper bound 54,366; its lower bound without NaN 10,682; the pose
+  tags' window 0.066 144,053; a scale of 0 dividing 1,868; the turn's sign 13,354; the flat length without its gate 16,255; the payload's tag bit not read 23,839;
+  the object's +0x5f not read 22,413; the motion's forward from the filtered object 730; the joint from config +0x80 239,889; the clamp's order 3,369. The one that
+  survived is equivalent (`0 <= along` as `0 < along`: the sign only matters where |along| > 3; at 0 the turn is by 0).
+- Hosted (wallstuck.h): the state's own calls (OnEnter: 0x69cb80(component, 0x69acb0(component), 1), then 0x69cfd0(component, the wall normal, 0)) reach the port
+  through a component image; HostEnemies::webWall's facing rule is gone. The host's answers, each named in wallstuck.h: the joints are the pose of the bot graph's
+  newest layer-0 instance at its time (MSM2: the object's joint array, last frame's blended pose); a bot whose graph plays nothing stands (STAND-IN: spine 1.0 m,
+  head 1.65 m, upright); the mover's speed is the bot host's velocity of the bot; the chest facing events are the graph data's (the query's time moved by the
+  instance's start offset as 0x32566c0 does: read, not oracle-checked); the orientation joint is the install's (the hunter authors none: spine).
+- What decides the variant (the groups' entries, read from hunter.tsag): React_Webbed_ToWall cbdf4a0c and React_Webbed_Wall (group 7893b4fd) are keyed by
+  kDirection and kUprightStyle only: South + Upright 675dfc44 / 7543378b, North + Upright b7a382e8 / a5bd4927, South + UpsideDown d07e31d0 / 308d8b2b, North +
+  UpsideDown 2784bfee / c7770515 (the hang the plugin showed for every tall stick: the bake's first variant), Up e6f8f86d / 68e7e640, Down 5e2eef65 / 9a65db18.
+  Every ToWall variant is 0.233 s long. The Low classes are keyed by kDirection alone. kChestFacing, kZAxisFacing and kImpactSpeed key none of the four classes.
+- enemy_host (82 checks, all ok) shows per case the clips and the frames; all intros run their length (the held class 11 .. 13 frames after the enter):
+  | case | intro | held |
+  |---|---|---|
+  | tall, back to the wall (standing; and after React_ImpactWeb) | react_webbed_towall_v8afe99a9 (675dfc44) | react_webbed_wall_v82d5d93f (7543378b) |
+  | tall, facing the wall (standing; and after React_ImpactWeb) | react_webbed_towall_vaa042187 (b7a382e8) | react_webbed_wall_v37df830d (a5bd4927) |
+  | tall, side on (the forward across the normal: the dot is 0, not above it: North) | react_webbed_towall_vaa042187 | react_webbed_wall_v37df830d |
+  | tall, back to the wall, from a pose hanging head down (React_Webbed_Hang_Upside playing) | react_webbed_towall_v06cf4724 (d07e31d0) | react_webbed_wall_veecfa812 (308d8b2b) |
+  | low, back to the wall / facing it / side on | react_webbed_towall_low_v0800f3cd / vd15c6e91 / vd15c6e91 | react_webbed_wall_low_v43ea1178 / v39cb863e / v39cb863e |
+  **No bake is needed**: all six ToWall and seven Wall variants are in data/anim/graph/hunter_clips.tsv.
+- Host mutants against enemy_host: the pose tags not set 10 checks fail; the object's scale left 0 (every stick North) 8; the head joint from the standing
+  stand-in 1 (the head-down case).
+- webshooter_host (46 checks, all ok): the wall case now asks for the South / Upright variants by name and for the warp over 3 .. 4 frames (was 1 .. 4).
+- **Graph data**: six of the hunter's clips have an AnimChestFacingOverrideEvent (ChestFacing: a tag value's name), which hunter.tsag did not carry (a query
+  stopped the host, as it is meant to). anim/graph_data.py EVENT_TYPES has 0x11506F5E and its clear 0x94FB37C0 now, and **data/anim/graph/hunter.tsag is
+  regenerated** from this branch (`data/venv/bin/python anim/graph_data.py hunter`, 1.2 s wall clock; 3,120 events, was 3,114; main's script reproduced the old
+  file byte for byte first). A regeneration from a tree without this change drops the two types and the wall stick then throws.
+
+### Found wrong on main (fixed here)
+- **BotConfigHitReactGame's defaults.** msm2/status_config.h said the class sets no scalar and left unauthored values 0. Its SetDefaults (vf10 0x1d5a6f0) sets
+  CanWallFlop 1, CanStickToWalls 1, CanCarHoodFlip 1, MinHighChestAboveGround 0.75, MinLowChestAboveGround 0.1, ImpactWebDistToWallStuck 1.0,
+  LightWallHitDetectionDistance 1.0, ActorOrientationJoint "spine". The hunter's config (StandardEnemyHitReactConfig) authors only CanStickToWalls and CanWallFlop
+  of these, so the hosted wall check ran with chest heights 0 / 0 and without CanCarHoodFlip. The struct's defaults are SetDefaults' now and the loader keeps them
+  where the install authors nothing; webshooter.cpp's fallback for ImpactWebDistToWallStuck (kWallStickDefault) is gone. The finder's query gets the
+  minimum chest heights 0.75 / 0.1 now (were 0 / 0) and the car hood's kinds; the rig's cases did not change. NOT looked at: the same question for WebbedConfig's defaults (BotConfigStatusEffects'
+  SetDefaults; the header says they are a take's values) and for the plain shot's WallStickDistance (kWallStickDefault 1.0 is still the take's event value).
+- **The tags' hashes in the notes of round fourteen** were off (0xbe7c310b, 0x6352d6c7, 0x70f2c5d8, 0xdfd4a4b0, 0xcfb5a269, 0xaf7494f1, 0xeb10515f: no such
+  tags), so its probe "with the tags added" set keys nothing reads; the tall classes' key is kUprightStyle 0xf455132e, which the host never set.
+- wallstuck.h's object image had a scale of 0 (+0x70 .. +0x78); nothing read it until the tags' forward did. It is 1 now.
+
+### 2. The seven frames per shot: one callee ported, what makes them read; NOT hosted (8e7dd56ec)
+- WeaponGame vf92 0x1859a30 ported (port/state/weapon_try_fire.cpp `WeaponGameReadInputs`, msm2/weapon_web_shooter.h): byte 0 the button pressed within f (since
+  it went down when the user has a Firing component or component 0xb224210 with bit 4 of +0x934), or the weapon manager's two answers 0x115df10 / 0x115de80;
+  byte 1 held for 0.2 s (0x1056430); byte 2 tapped within f after any hold; byte 3 tapped within f after a hold of at most the f32 global 0xc27a008.
+  state_weapon_input_oracle: 1,000,000 cases, 0 mismatches (seeds 1 and 7; seed 1: its own read 731,542 times, the base's 268,458, byte 0 by the manager
+  168,750). Code mutants at 300,000: 11 of 11 caught (the weakest: the user state's bit 32,896). The button cache's three questions are already ported
+  (msm2/buttons.h) and hosted (HostTmInput::pressed / tapped).
+- f is 0.2 on every call of dev/webshot-5 (21,870 calls, hook weapon_input).
+- The install's triggers are kSingleShotTap, which is trigger kind 8 (enum 0x402910d0; WeaponTriggerDataGame.TriggerType is the mode definition's +0xc): the
+  ported base try-fire asks kind 8's shot of input byte 3, the tap. So **MSM2 decides a tap at the button's release** (round six: the trigger answers "about 4
+  frames after the press", the length of the harness's tap; press to Firing 3 .. 5) **and the host at its press**: that is the larger part of the seven frames.
+- The global 0xc27a008 is 0 in the image and no code writes it (IDA: twelve reads; it is in the "Weapon" debug block 0xc27a000, record 0xa890128), so WeaponGame's
+  byte 3 answers only a tap with a hold time of 0. Which read answers the take's taps is NOT established: WeaponWebShooter's own vf92 0x1886a60 (ported in round
+  six: 0x1000001, bytes 0 and 3, while its tap hold +0x6d8 is armed and 0.25 s have not passed since +0x6d0) or the cache's hold time being 0 for a short tap
+  (ButtonCacheUpdate's press delay +0x64). Who arms +0x6d8 is not read.
+- NOT done: the slot states 0x3676910 / 0x3738420, the fire modes 0x3984880 from the install's TriggerList, the try-fire's caller (which maps its answer to the
+  manager's slot / kind / mode: not found among the weapon's own virtuals), the Firing state (0x146ec80, 0x146f900, 0x1471710, 0x146e350 / 0x146e150, the batches).
+  kFireFrames, kGroundFiringSeconds and kGroundOverSeconds are still the take's constants; webshooter_host's numbers are unchanged.
+
+### Tests (tools/capped.sh, ulimit -c 0; load 8 .. 15)
+ctest after the last code change, 29 tests, all pass: enemy_host, webshooter_host, webstrike_host, webwhip_host, webthrow_host, airfire_host, melee_weblines_host,
+ranged_target_host, melee_manager_host, melee_range_host, kick_host, swingkick_host and swingkick_host_testset, finisher_press_host, takedown_press_host, the
+seven botstate oracles (botstate_hit_react_tags_oracle new), state_weapon_fire_tm / try_fire / input (new) / game / manager oracles, state_weapon_config,
+status_tracker_oracle. The whole tree builds (ninja -C build).
+enemy.cpp, webshooter.cpp, status_config.cpp, wall_request.cpp and hit_react_tags.cpp pass the mingw compiler's syntax check with claude-weblines' build-mingw
+flags; the plugin's cross build and the rest of ctest were not run.
+
+### Shared files touched
+enemy.cpp (webWall: the facing rule out, the wall state's constructor argument; EnemyAnim's constructor; BotGraph::pose beside BotGraph::joint; one include),
+enemy.h (EnemyAnim::orientationJoint, BotGraph::pose), wallstuck.h, webshooter.cpp (three lines: the config's distance without the fallback), msm2/status_config.h
+and port/assets/status_config.cpp (the hit react defaults, ActorOrientationJoint; the web status values are untouched), anim/graph_data.py (two event types),
+msm2/weapon_web_shooter.h, port/state/weapon_try_fire.cpp, tests/host/enemy_host.cpp, tests/host/webshooter_host.cpp, the CMakeLists of port/botstate,
+tests/botstate and tests/state, PENDING.md (row 32). HostWebShooter's wallSticks / takeWebHits / takeWebbedOpen records and shellHeld are untouched; nothing in
+the tracker changed.
+
+### What the lead should look at in GTA (after `data/venv/bin/python anim/graph_data.py hunter` on the merged tree; the plugin's hunter.tsag must be that file)
+1. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 8.6 --heading 100` (the plaza's tall wall, the ped facing Trevor): pinned, `enemy_bots=<ped>:3`; the ped is
+   carried to the wall over three to four frames and held **upright with its back to the wall** (react_webbed_towall_v8afe99a9 for about 11 frames, then
+   react_webbed_wall_v82d5d93f), its feet about 0.3 m off the ground, in the net. Head down as before, a snap in one frame, a fatal or a ped left standing is a failure.
+2. The same with `--back` (the ped's back to Trevor, so it faces the wall): upright with its **face to the wall** (react_webbed_towall_vaa042187, then
+   react_webbed_wall_v37df830d); the state turns the body to the wall.
+3. The low obstacle of round thirteen's two rays, with and without `--back`: as before the round (react_webbed_wall_low_v43ea1178 / v39cb863e).
+4. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 6` and the same with `--survive`: unchanged (knock-back; dead at about 3.1 s / alive).
+Whether the Upright variants' pose sits right on GTA's ped at the pivot 1.25 was not seen: the root 0.30 over the ground is the port's, no MSM2 take has a kind 6 stick.
+
+### For the next worker
+1. Item 2: find the try-fire's caller (the weapon's update is not a virtual of WeaponWebShooter's table; xrefs of 0x3984880 list 27 callers, 0x1897010 / 0x1897050
+   and 0x187cc70 unread) and who arms the web shooter's tap hold +0x6d8; a take that dumps the four bytes after 0x1859a30 and 0x1886a60 (shot_target3.spec's
+   weapon_input hook has `post regs` only: add the out pointer's bytes) settles which read answers a tap. Then the mode definitions from the TriggerList, the slot
+   states, and the Firing state's five functions.
+2. Item 3 as the lead gave it: 0x4a84d0 (567 instructions), 0x62d5d0, then the warp query 0x28c7f70.
+
+## Lead review of round fifteen, merged with claude-yankport eighteen (2026-10-13 11:30)
+
+Stacked with claude-yankport eighteen in the lead's tree, whole tree built; botstate_hit_react_tags_oracle,
+state_weapon_input_oracle, enemy_host (82 checks), webshooter_host and the other wall oracles pass. The shared
+data/anim/graph/hunter.tsag is this tree's (checked by regenerating: 3120 events, 95 types carried). A mutant of
+mine in the pose tags (the chest's up and down facings swapped): botstate_hit_react_tags_oracle fails.
+Live (GTA booted 11:05, the stacked build), no new fatal: s9-wall (three RB at a ped facing Trevor, back to the
+plaza's tall wall): pinned, enemy_bots=<ped>:3; on the frames the ped is carried to the wall and held UPRIGHT with
+its back to it, feet about 0.3 m off the ground, in the net. s9-wallback (the ped's back to Trevor): upright, face to
+the wall. The head-down hang of rounds twelve to fourteen is gone: it was the fallback variant, as round fourteen's
+worker found, and my "it is the clip, so it is MSM2's" of round twelve's review was wrong.
+Not hosted: the shot's timing (8 frames against MSM2's 15: the release, not the press, by the worker's reading).
+
+## 10-13 (Round sixteen, claude) Stopped at the merged state: what answers a tap, read from the exe; the take that decides it; hand-over
+
+This worker's context carried round fifteen and is at its end. The branch is main 209825dce (the lead's way: old tip tagged `r15-tip`, `git rebase --onto main`), with
+this section on top. Nothing was ported or hosted this round; the tree builds; no test was rerun after the rebase (no code changed).
+
+### 1. Which read answers the takes' taps (read from the disassembly; not ported)
+- **The web shooter's tap hold +0x6d8 is a burst counter, not a tap.** Its only writers in the class: vf0 0x1886790 (0, and +0x6dc / +0x6e0 from the config's
+  +0x20 / +0x24), vf67 0x1887110 and vf92 (0), and the fire vf43 0x1886dd0 at 0x1886f0a .. 0x1886f82: at every fire +0x6d0 = the game time; a counter of 0
+  becomes [+0x6dc] - 1 when that is above 1, else [+0x6e0] - 1 when that is above 1 and 0x3603cd0(0xb6c9270, 0x6b) answers (a perk test, not read), unless the
+  fire's flag r14b is set; a counter above 0 counts down. So WeaponWebShooter's vf92 0x1886a60 answers 0x1000001 (pressed and tapped) only to repeat a burst's
+  remaining shots within 0.25 s of the last fire. With a burst of 1 it never does: **the takes' taps are answered by WeaponGame's read 0x1859a30** (ported in
+  round fifteen).
+- **Byte 3 there is ButtonTapped(button, 0.2, maxHold = the f32 0xc27a008).** The cache's hold time (msm2/buttons.h, ported) is 0 on the press frame and grows by
+  the input dt on every later frame the button is down, the release frame included; a tap of the takes' 3 .. 5 frames has a hold of 0.05 .. 0.08 s. With the
+  image's 0 in 0xc27a008 byte 3 could never answer, so the global is not 0 at run time: it belongs to the "Weapon" debug block 0xc27a000 (record 0xa890128 with
+  the callback 0x3b20130), which no code writes by address. **Its run-time value is not in the exe's code: a take must give it.**
+- The spec for that take (the expression forms are those of re/specs/gadgets/*.spec and docs/log/msm2-harness.md's `img+`; I did not run it):
+  ```
+  hook weapon_input 1859a30
+    max_calls_per_frame 12
+    pre  regs
+    pre  this    rcx 0x700
+    pre  mode    [rsp+0x28] 0x40
+    pre  weapondbg img+c27a000 0x10
+    post regs
+    post out     @rdx 0x4
+  hook websh_input 1886a60
+    max_calls_per_frame 12
+    pre  regs
+    pre  this    rcx 0x700
+    post regs
+    post out     @rdx 0x4
+  hook weapon_fire 1886dd0
+    max_calls_per_frame 4
+    pre  regs
+    pre  this    rcx 0x700
+    post this    @rcx 0x700
+  ```
+  with shot_target3.spec's weapon_vf22, firing_enter / firing_exit and state hooks, and the plan `rb*3,wait:5` three times (taps), then one RB held 0.15 s, 0.25 s
+  and 0.5 s (which hold still fires tells the tap time; `weapondbg` +8 gives it directly). Read from it: the four bytes per trigger and frame, the mode's +8 /
+  +0xc / +0x10 / +0x14 / +0x1c of each trigger, this +0x6d8 / +0x6dc / +0x6e0 at a fire.
+- Until then the host's rule could not be made MSM2's with a known number; webshooter.cpp is unchanged.
+
+### 2 and 3. NOT started
+The slot states, the fire modes, the try-fire's caller, the Firing state; 0x4a84d0, 0x62d5d0, the plain shot's WallStickDistance default, 0x28c7f70; the blended
+pose and an oracle of 0x32566c0. kFireFrames, kGroundFiringSeconds, kGroundOverSeconds, kWallCheckAfter, kWallWindowFrom and kWallStickDefault are still the host's.
+
+### For the next worker
+1. The try-fire's caller: not a virtual of WeaponWebShooter's table; of 0x3984880's 27 callers 0x1897010, 0x1897050, 0x187cc70 and 0x1857780 / 0x1858060 are unread.
+   The fire vf43 0x1886dd0 is where a shot leaves (round six: 3 frames after firing_enter): reading it backwards from its caller gives the Firing state's part.
+2. Then the lead's order of round sixteen, items 1 to 3.
+
+## 10-13 (Round seventeen, claude: a new worker) The RB tap by MSM2's rule: the weapon states' poll ported and hosted; the wall window's countdown
+
+Rebased on main 26093be84 at the start (clean; the branch's commits were on main) and on main 241874d9e at the end (clean; old tip tagged `r17-tip`). No game was started; nothing here was seen live. Of the three items: **item 1 is done** (what
+dev/webtap-1 shows; one value's source is not found); **item 2 is done up to HeroWeaponStateFiring's entry and NOT done from there**: the path from the button to the
+Firing request is ported with oracles and hosted, the Firing state itself is read in part and not ported, so the frames from its entry to the shot, its length and its
+firing-over time are still the takes' constants; **item 3 is done in part**: the window's countdown is ported and hosted, the default seed is ported and NOT hosted,
+the plain shot's WallStickDistance default is the class's, the reaction kind's own update and the warp query 0x28c7f70 are not ported (the latter not read).
+Addresses, layouts and the take's numbers: docs/re/web-shooter.md "Round seventeen of claude-rangedtarget".
+
+### 1. What dev/webtap-1 shows
+- **MSM2's rule for an RB press: it is decided when RB is up again.** The web shooter's four fire triggers are kSingleShotTap; the try-fire asks them for the read's
+  byte 3, a tap within 0.2 s after a hold of at most WeaponSettings.TapMaxHoldTime. That value is **0.25** in the take (the block 0xc27a000, +8). The three holds: 0.15 s
+  fires; 0.25 s (15 frames down) does not (the tap of any hold answers for 13 frames, the tap within the hold never); 0.5 s does nothing. While RB is down the web
+  shooter is not asked at all (87 pad frames, 0 reads): the manager's gadget bit sends the poll to the four gadget weapons.
+- Where the 0.25 comes from is NOT found: the class's SetDefaults writes 0.3, nothing writes the block by address, no config of the install has the type. The host has
+  it as the take's value (kTapMaxHold).
+- The four bytes per trigger and frame, the six trigger definitions (equal to the install's with the class defaults on all 19,079 reads), the burst counter at a fire
+  (0 before and after, its limits 1 and 3: a burst of one) and the frames are in the doc.
+
+### 2. The shot's path (c86e71955, e45d20fac, 6a765a12f)
+- **The try-fire's caller is the weapon states' poll.** WeaponGame vf21 0x1858060 loops the triggers through vf22; it is called by 0x146daf0, six times in
+  HeroWeaponStateDriverLocal's poll 0x146dd50 (the Local of IdleReady and of Firing); CheckTransitions' 0x146e350 turns the poll's answer into the Firing request or
+  hands it to the manager for the hero's weapon transition. Of the callers the hand-over named: 0x1897010 / 0x1897050 are accessors (a manager weapon's trigger
+  definition), 0x1857780 finds a tap trigger by its charge flag and hand, 0x1858060 is the loop itself (all read); 0x187cc70 is NOT read.
+- **Ported with an oracle** (port/state/weapon_poll.cpp, msm2/weapon_poll.h; state_weapon_poll_oracle, four parts of 1,000,000 cases, 0 mismatches, seeds 1 and 7;
+  seed 1's reach):
+  | part | reach |
+  |---|---|
+  | the slot state 0x3738420 / 0x3676910 | clock 0x34588b0 300,781, the input time 149,910, the object's 45,214, the game time 504,095; the state changed 800,059 |
+  | the trigger loop 0x1858060 | a slot firing or busy 93,111, the hand's trigger answered 215,021, another answer kept or the tail's 273,491, no change 418,377; the charged index asked 164,692, its event 77,081 |
+  | the poll 0x146dd50 with 0x146daf0 and the manager's 0x115dd90 / 0x115dc50 / 0x115d990 / 0x115bac0 / 0x115d980 | a handed-in request 396,543, a gadget's answer 117,492; left with an answer 366,711, with the stored request 14,643, dropped for a pending shot 85,262, refused by the manager 207,742, nothing 325,642 |
+  | the Firing request 0x146e350 with 0x115df30 / 0x115e100 | HeroWeaponStateFiring asked 171,677 (taken 120,291), handed to the manager 186,829, fired without the state 86,388, cancelled or vf78 30,874, the shot announced 29,926, nothing 526,241 |
+- Code mutants at 300,000 cases: **33 of 34 caught**. Slot: the previous state always written 59,811; the input clock as the game time 45,083; bit 0 not set 150,368;
+  the stamp at +0x2c 300,000; the object's clock not used 13,356. Trigger loop: kind 12 counted as busy 1,884; busy from state 2 80,841; a later answer replaces the
+  kept one 49,396; the hand not compared 100,124; hand 2 folded 31,481; the tail for any result 55,718; charged index 0 refused 4,848; the event always 13,958. Poll:
+  a negative dt divides 13,946; the actor flag left 40,512; no aim call for result 9 12,752; the gadget's action in two entries 27,739; slot 1 for slot 0 86,728; a
+  pending shot drops any result 5,333; the stored kind kept 72,163; any handed-in result 80,244; a refused answer leaves the stored request 15,567; every gadget asked
+  30,007. Request: the mode frame's equal case 1,663; mode 1 needs the hero state 23,437; the fire time always taken 24,964; a pending shot not asked 68,947; the
+  manager's refusal ignored 72,053; the result as the trigger index 45,206; the shot count's bound 7,066; result 9 does nothing 54,195; result 8 leaves the words
+  6,591. The one that survived (the table's first entry not restored after a gadget's poll) cannot show inside the poll: the next gadget overwrites the entry and
+  nothing else reads the table.
+- **The install's triggers as MSM2's objects** (msm2/web_shooter_config.h `WebShooterTrigger::Image`): the authored fields by their enum values, the rest by the
+  classes' SetDefaults (0x3985960, 0x20bf550), which the loader left 0 before.
+- **Replayed on dev/webtap-1** (state_weapon_poll_replay, the only take with the reads' inputs): 22,308 checks, 0 mismatches. All 19,079 recorded trigger
+  definitions equal the install's (+8 .. +0x34); on each of the 3,197 frames with a read the ported loop and try-fire, given the recorded input bytes, can-fire
+  and charge test answers, ask exactly the recorded reads, can-fire calls and charge tests in order for one of the hands (3,175 frames fit any hand, 15 only the
+  right, 7 only the left); 22 frames answer, in 10 taps, and each of the 10 fires has the answered trigger's emitter. Mutants against it: 8 of 8 (ResponseType's
+  default 19,101; AccuracyIndex's 19,079; FireSoundRange's 19,079; the tap and release types swapped 12,742; the indexes one up 19,089; the hand not compared 13; the
+  loop ending at a trigger that does not answer 3,175; kind 8 on the tap of any hold 13).
+- **Hosted** (webshooter.cpp): the host's "an RB press with a charge left asks for the shot" is gone. Each frame, after the hero's transitions (HostWebShooter::shots),
+  the ported poll asks the web shooter's object through the ported trigger loop, try-fire (WeaponWebShooter's and the base's), input read (through the hero's button
+  cache: HostTmInput), can-fire and charge test on the install's triggers; the ported request then enters Firing inside a fire state or stores the request in the
+  manager, where the already hosted weapon transition reads it on the next frame. The Firing entry clears the stored request and consumes the button's press, as the
+  Firing Local's OnEnter 0x14713b0 does (read, not ported): without the consume a tap fired twice (the first host run: 8 shots from 4 taps).
+- **A new shot is not moved on its creation frame** (dev/webshot-5: the fire 4108, the first homing_update 4109, the hit on the eighth update 4116, the effect 4117);
+  the host moved it at once and was a frame short.
+- **webshooter_host: 54 checks, all ok** (was 46), with the numbers asked for, taps of four frames as the takes':
+  | | MSM2 (dev/webshot-5) | host before | host now |
+  |---|---|---|---|
+  | press to HeroWeaponStateFiring (from idle) | 5 (4066 -> 4071; "3 .. 5") | 0 | 5 |
+  | Firing to the shot, first / later | 3 / 2 | 2 / 2 | 3 / 2 (STAND-IN: the takes' counts) |
+  | press to the shot, first / later | 8 / 6 | 2 / 2 | 8 / 6 |
+  | third press to the effect at 7.65 m | 15 (4102 -> 4117) | 9 | 15 |
+  | Firing's length, the firing-over time | 39 frames, 0.1333 s | the takes' constants | the takes' constants (NOT ported) |
+- Host mutants against webshooter_host / airfire_host: 8 of 8 (the tap's maximum hold 0.05 s: 45 checks fail; no consume at the Firing entry 11; the first shot two
+  frames after the entry 2; the manager's idle mode 1: 45; the web shooter in a slot the poll does not ask 45; the poll after the Firing state's shot 3; a new shot
+  moved on its creation frame 1; half a charge 45).
+- **What is still the host's in this path** (each named STAND-IN in webshooter.cpp): the hand pick 0x115bae0 (the hands take turns); WeaponBase's can-fire
+  0x3734bc0 (true: 19,079 of 19,079 in the take); the charges (the host's counter through the ported charge test); the manager's forced fire 0x115df10 / 0x115de80
+  (none); the base input read 0x3734fa0 of the two triggers without a button (none: the perfect dodge shots); the trigger slots (always idle: the fire's own slot
+  state 3 is set and left between two polls in the take); TapMaxHoldTime (the take's 0.25); the web shooter's manager slot (0; the poll asks 3, then 0) and no gadget
+  weapons, so the web shooter is asked on every frame, RB down or not (MSM2 asks the gadgets while RB is down; a tap's bytes come after the release either way); and
+  **how long a stored request lives when no fire state takes it: the tap's 0.2 s window** (MSM2 keeps it until the manager may not fire, which the ability lock's veto
+  0x13, not hosted, decides; without that veto a tap in a state that has no weapon transition would fire whenever the next state asks).
+- **NOT done: HeroWeaponStateFiring.** OnEnter 0x146ec80, the Local's OnEnter 0x14713b0, CheckTransitions 0x1471710 and 0x146e150 are read; the timers 0x146f900
+  in part (where +0x17c and +0x180 come from: the hero's weapon config and the time of an event in the fire animation); the batches 0x14702a0 / 0x1470990 and the
+  fire vf43 are not read. kFireFrames (now with kGroundFireFrames 3, kGroundReFireFrames 2, kAirReFireFrames 3), kGroundFiringSeconds and kGroundOverSeconds remain.
+
+### 3. The wall check's timing (b0ab17882, afbb1545c)
+- **The countdown** (`WallWindowStep`, the head of 0x4a84d0): botstate_wall_window_oracle, 1,000,000 cases, 0 mismatches (seeds 1 and 7; seed 1: the delay running
+  611,134, the window counted down 192,689, spent 103,804, nothing left 92,373). Its first run had 12,410 mismatches: my port ended the delay on a dt that is not
+  a number, the original takes from it. Mutants at 300,000: 5 of 5 (that one 3,779; a delay equal to the dt 4,685; an unordered window cleared 7,307; a window equal
+  to the dt subtracted 106; the delay left 107,307). Hosted: the host's `window - (time since the start - one frame)` is gone with kWallWindowFrom; per webbed ped the
+  two words are counted down by the port. By MSM2's own floats a 0.1 s window at 1/60 s steps is spent one update later than the host had it (five steps leave
+  0.0166666731, above the dt): webshooter_host's open-ground blow is 8 frames after the reaction's start, was 7. Host mutants: 3 of 3.
+- **Still the host's**: kWallCheckAfter (the first update two frames after the reaction's start, the takes' one call) and asking the wall check on every update: the
+  reaction kind's own update 0x4bfa40 is read as far as its three calls and not ported.
+- **The default seed 0x62d5d0** (`TrajectoryDefaultSeed`): botstate_wall_default_seed_oracle, 1,000,000 cases, 0 mismatches (seeds 1 and 7; seed 1: the first
+  state 249,649, the second 225,220, the third 210,519, the mover's own 314,612; an earlier seed 500,047, its displacement kept 132,789). Mutants: 5 of 6 (the first
+  state's gravity by size 37,654; the second's by sign 34,298; the third's swapped 94,384; the mover's gravity without its flag 37,744; an unordered pair takes the
+  new displacement 4,453); the survivor is equivalent (the half taken before the product: a factor of 0.5 is exact). **NOT hosted**: the host still builds the
+  component anew and seeds by distance on every check; hosting the seed needs the component kept across the window's frames and 0x4bfa40's order.
+- **kWallStickDefault is gone**: the plain shot's 1.0 is ShotWebShooterPrius's SetDefaults value (vf10 0x1c2e910), now the loader's default for that class.
+- The warp query 0x28c7f70: NOT read.
+
+### Found wrong on main
+- The host moved a new shot on its creation frame (above).
+- tests/host/airfire_host.cpp compared the take's "Firing re-entry to the shot" with the host's "press to the shot" (equal only while the host fired at the press).
+- msm2/web_shooter_config.h left the triggers' unauthored fields 0 (RoundsPerSecond, ChargeTime; ResponseType and the indexes were not read): nothing used them.
+- msm2/weapon_web_shooter.h still described +0x6d0 / +0x6d8 as a tap's hold (round sixteen found the burst counter): the comments say so now.
+
+### Tests (tools/capped.sh, ulimit -c 0; load 0.4 .. 14; a wait at the end while others' jobs had it at 27)
+ctest on the branch rebased on main 241874d9e, 32 tests, all pass: enemy_host, webshooter_host (54 checks), webstrike_host, webwhip_host, webthrow_host,
+airfire_host, melee_weblines_host, ranged_target_host, melee_manager_host, melee_range_host, kick_host, swingkick_host, finisher_press_host, takedown_press_host;
+state_weapon_poll_oracle (new), state_weapon_try_fire / input / game / manager / fire_tm oracles, state_web_shooter_input_oracle, state_weapon_config; the
+botstate oracles wall_window (new), wall_default_seed (new), wall_setup, wall_trajectory, wall_trajectory_probe, wall_hit, wall_request, wall, hit_react_tags;
+status_tracker_oracle. state_weapon_poll_replay on dev/webtap-1 (not in ctest, as the other dev take replays): 22,308 checks, 0 mismatches.
+swingkick_host_testset passed before the rebase (134 s), not rerun after it. The whole tree builds (ninja -C build). webshooter.cpp, ported.cpp,
+web_shooter_config.cpp, wall_setup.cpp, wall_trajectory.cpp and the new weapon_poll.cpp pass the mingw compiler's syntax check with claude-weblines'
+build-mingw flags; the plugin's cross build and the rest of ctest were not run.
+
+### Shared files touched
+gta/plugin/src/msm2host/ported.cpp (one line in webShooterFrameIn: the button cache in place of the RB bit), webshooter.h (WebShooterFrame::input for fireDown; the
+header's account), tests/host/ped_world.h (Result::shotFrames: two lines), tests/host/airfire_host.cpp (the presses five frames earlier so the entries stay where
+they were; the later tap's shot measured from the tap's read), msm2/weapon_manager.h (four fields named in the padding: +0x8d0, +0x8f1, +0x930, +0x934),
+msm2/web_shooter_config.h and port/assets/web_shooter_config.cpp, tests/state/weapon_config_test.cpp, msm2/wall_hit.h, msm2/wall_trajectory.h,
+port/botstate/wall_setup.cpp and wall_trajectory.cpp, msm2/weapon_web_shooter.h (comments), the CMakeLists of port/state, tests/state and tests/botstate, PENDING.md
+(the web shooter row). enemy.cpp is untouched; HostWebShooter's wallSticks / takeWebHits / takeWebbedOpen records and shellHeld are untouched.
+No bake or import step is new.
+
+### What the lead should look at in GTA (gta/harness/combat_check.py)
+1. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 6`: as before the round (three webs, the knock-back, dead), each shot later: the first leaves about 0.13 s
+   after its press and the later ones about 0.1 s (was 0.03 s), so the ped is webbed about 0.1 s later than before. A run with no shot at all would mean the plugin's
+   button snapshot does not answer a tap of kUseGadget 0x9d43c80f on RB (the rig's does).
+2. `--button RB --peds 1 --presses 1 --hold 0.15 --dist 6 --survive`: one web (a hold under 0.25 s is a tap).
+3. `--button RB --peds 1 --presses 1 --hold 0.4 --dist 6 --survive`: **no shot** (MSM2's rule; before the round the press fired).
+4. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 8.6 --heading 100`, and with `--back`: pinned as before (upright, back or face to the wall, in the net).
+5. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 6 --survive`: alive, webbed for the effect's time.
+6. A jump with RB in the air (the air shot): the state starts when RB is up again, about five frames after the press, and shoots as before.
+A fatal with "is not hosted" names the path the host does not have (the weapon's unhosted answers throw).
+
+### For the next worker
+1. HeroWeaponStateFiring: the batches 0x14702a0 / 0x1470990 (what fires the shot and moves the phase +0x108), the rest of 0x146f900 (the config behind
+   0x107db70: its class and the install's file; the event 0xf1e15095's time in the fire animation), CheckTransitions 0x1471710; then the take constants go.
+2. 0x4bfa40 / 0x4bc740 (when the reaction asks the wall check) and the component kept across the window, so the default seed can be hosted; 0x28c7f70.
+3. The hand pick 0x115bae0; TapMaxHoldTime's source; 0x187cc70.
+
+## Lead review of round seventeen (claude, 2026-10-13)
+
+Cherry-picked on main d31a3614b in data/worktrees/claude-phase1 with claude-yankport round twenty-one; one build.
+- [run] state_weapon_poll_oracle, botstate_wall_window_oracle, botstate_wall_default_seed_oracle, state_weapon_config, webshooter_host,
+  airfire_host, webstrike_host, webwhip_host, melee_weblines_host, status_tracker_oracle: pass. state_weapon_poll_replay is not a ctest
+  name on this tree; I did not run it.
+- Lead mutants: `WallWindowStep`'s `left >= dt` for `left > dt`: botstate_wall_window_oracle fails; the poll's frame test
+  `hero >= modeFrame` for `>`: state_weapon_poll_oracle fails. Restored, both pass.
+- Live (GTA, plaza), no fatal line:
+  - r17-rb4-20261013-060407 `--button RB --peds 1 --presses 4 --gap 0.7 --dist 6`: stationary_fire, the ped dead at 3.25 s.
+  - r17-tap `--presses 1 --hold 0.15 --survive`: fires. r17-hold `--hold 0.4 --survive`: no shot, the hero stays idle (MSM2's rule: a
+    press longer than the tap's hold time does not fire; before this round it fired).
+  - r17-wall `--presses 4 --gap 0.7 --dist 8.6 --heading 100`: the ped is pinned upright in the net on the tall wall (sheet looked at);
+    the script's rc=1 is its "ALIVE" line, as in every earlier wall run (a pinned ped is not dead).
+  - r17-live `--presses 4 --survive`: alive.
+- A player-visible change to know: holding RB for more than 0.25 s no longer shoots a web.
+- Next: HeroWeaponStateFiring (the last take constants of the shot's timing) with a fresh worker.
+
+## 10-13 (Round eighteen, claude: a new worker) HeroWeaponStateFiring ported and hosted: the shot's timing is the install's
+
+Rebased on main c649be879 at the start (clean). No game was started; nothing here was seen live. Of the four items **item 1 is done** (the state ported with an
+oracle, replayed on three takes, hosted; the six take constants of the brief are gone; two air constants remain, with the reason) and **items 2, 3 and 4 are NOT
+started** (one lead for item 3 is written down below; nothing of it is established). Addresses and layouts: docs/re/web-shooter.md "Round eighteen".
+
+### 1. What the takes' "3 / 2 frames" were (read from dev/webshot-4, -5 and airfire-1; run: state_weapon_firing_replay)
+- **The shot leaves when the phase's time has reached 0.0333 s**, HeroGadgetConfig.DefaultFireTime (configs/hero/hero_gadgetconfig.config; the class default is
+  0.1). The phase (+0x108) is a timed state on the **hero actor's own clock** (flags bit 3, the handle at +0x110), set by OnEnter. The update 0x1470ff0 runs in the
+  batch 0x146eff0 on every frame from the entry's own (the take's order in a frame: the triggers' read, firing_enter, firing_batch).
+- Two frames of the takes are 32.8 .. 34.2 ms, so the shot leaves two or three frames after the entry by the frames' own times: 3414 -> 3417 (16.38 + 16.84 ms),
+  3422 -> 3424 (17.22 + 16.51 ms). It is **not** "three from idle, two on a re-entry": dev/webshot-5 has 4626 -> 4628 (an entry with the hero's state, two) and
+  4643 -> 4646, 4661 -> 4664, 5175 -> 5178 (re-entries, three). Rounds ten to seventeen read that rule out of too few chains; the constants built on it are gone.
+- **The state's length is 0.6333 s** (the fire time + HeroAimDualFireData.AimDuration, class default 0.6): the update sets phase 4 on the first frame at or past
+  it and the Local's CheckTransitions asks for HeroWeaponStateIdleReady on the next: the takes' 39 frames. **The firing-over time is 0.1333 s** (the fire time +
+  DefaultPostFireInterruptTime, class default 0.1). Every exit dump of the three takes (37) has these three values, stance 3 and the hand's animation.
+- In the air the same values hold; the clock is the hero's under the shot's slow motion (the take's phase times advance 14.4 ms a frame there, 0.85 of the frame's),
+  which is why a re-entry in the air took three frames in 5 of 5 and the state lives 44 frames.
+
+### 2. Ported with an oracle (d38da0aa4, 6f5e5bf59; port/state/weapon_firing.cpp, msm2/weapon_firing.h; state_weapon_firing_oracle)
+Six parts of 1,000,000 cases, **0 mismatches, seeds 1 and 7** (seed 1's reach):
+| part | reach |
+|---|---|
+| the timed state's time 0x3676890 | clock 0x34588b0 199,457, the input time 100,553, the object's 519,836, the game time 180,154; 0 for a set in the future 249,918 |
+| the init vf10 0x146e870 | every case |
+| the timers 0x146f900 | not animated 451,370; stance 0 54,640, 1 54,899, 2 54,714, 3 274,422, 4 55,006, other 54,949; the hip fire's path 65,222; phase 1 84,436, 3 737,166, 4 178,398; a fire time of 0 where the animation is needed 82,371 |
+| OnEnter 0x146ec80 (with 0x14721c0, 0x115bee0, 0x115b6c0, 0x115ca80 and the timers) | the result 9 220,814; the left hand 422,765; a manager slot selected 807,292; +0x8f0 bit 2 cleared 508,738; the least interval 756,983 |
+| the update 0x1470ff0 with the fire 0x146f3d0 | phase 1 50,220, 2 50,170, 3 749,505, other 150,105; the shot fired 198,520, by the other weapon 35,745, another trigger 22,979; still pending 158,360; phase 4 from 3 418,815; a fire time or length equal to the phase's time 299,773 |
+| the Local's CheckTransitions 0x1471710 with 0x146e150 | a state requested 401,998: HeroWeaponStateFiring again 195,463, IdleReady 206,535; the slot's key equal 361,150; a release handled 99,372 |
+- The first run of the whole oracle had 0 mismatches; the first build crashed in the exe (OnEnter reads the actor's component 0xb1f1e20 without a test: the cases have it).
+- **Code mutants at 300,000 cases: 40 of 42 caught.** Time: a set in the future not 0 75,081; the object's clock not used 195,064. Init: the clock's bit 3 not set
+  59,877; not animating 300,000. Timers: the passive flag without the manager's test 10,286; stance 2's fallback the hip time 1,270; the hip fire with the default
+  time 5,320; the rate for a fire time of 0 1,696; the length from PostFireDuration 98,343; the over time from the stop driver time 98,333; the blend out for a hold
+  not above 0 2,377; the tap's kind 8 not a fire kind 160,889; the phase's flag bit 0 kept 214,331; the charge-up's phases swapped 10,765; the fire time kept without
+  the animation 23,346; stance 3's hand weights swapped 98,903. Enter: hand 2 taken 53,449; the manager's last hand not written 300,000; the slot selected for the
+  other hand 240,283; the stance always 3 150,041. Update: the shot only after the fire time 18,805; a length of 0 ends the state 15,868; a negative fire time fires
+  14,830; the length's time before the pending shot 39,386; the manager's stance 2 ends stance 2 3,543; stance 3 ends with its animation 41,138; phase 2 always waits
+  for the animation 7,431. Fire: the other weapon on one test 9,228; the other trigger for a variable of 0 5,949; the manager's bit 2 for bit 3 5,613. Check: kind
+  12's words cleared 1,304; phase 4 not asked while the manager may not fire 2,503; the charge-up fires from phase 3 5,633; the weapon change asked for slot state 3
+  26,806; the re-entry not marked 57,868. Idle ready: the same key asks 10,212; the flags swapped 6,044; without the manager's bit 2 11,552.
+  The two survivors are equivalent: the rate not clamped at -20 (the rate is only set when it is not under 0) and the interval of a negative rate (the least interval
+  0.0333 hides it). Two more survived the first oracle (the shot only after the fire time, a length of 0) and showed its gap: no case had a time equal to a threshold;
+  the update's cases now have (299,773), and both are caught.
+- **Replayed** (state_weapon_firing_replay, in ctest; 603 checks, 0 mismatches): with the install's HeroGadgetConfig and triggers the port's init and OnEnter leave
+  the words and timers of all 37 exit dumps (dev/webshot-5 15, webshot-4 10, airfire-1 12); on the two ground takes, run frame by frame on the frames' recorded dt,
+  the port fires on the take's frame in **25 of 25** entries (15 two frames after the entry, 10 three) and reaches phase 4 one frame before the take's exit in 7 of
+  7 last entries that run their length (2 of webshot-4 end earlier: the manager's stance changed, which the takes do not record; counted, not checked). No entry was
+  within 2e-5 s of a threshold. Not compared: +0x128 (1 at every exit, 0 after 0x146f900: the unported animation code sets it) and the hands' weights. Mutants
+  against the replay: 7 of 8 (DefaultFireTime not read 136 mismatches; AimDuration's default 0.5: 44; DefaultPostFireInterruptTime's 0.2: 37; PitchHoldTime's 0.1:
+  74; the phase's time 4 ms short 15; the length from PostFireDuration 44; the hands' animations swapped 37; survived: the state ending with a pending shot, which no
+  take has and the oracle catches).
+- state_weapon_poll_replay is a ctest name now too (22,308 checks, 0 mismatches).
+
+### 3. Hosted (6f5e5bf59; webshooter.cpp)
+- HostWebShooter keeps the state's 0x1a0 bytes and the Local's words. An entry (the hero state's, or 0x146e350's request inside a fire state) runs the ported init and
+  OnEnter; each frame after the poll the ported CheckTransitions runs while the state exists (the re-entry, IdleReady at phase 4), then the ported update, whose
+  fire is the host's shot. **Gone: kFireFrames, kGroundFireFrames, kGroundReFireFrames, kAirReFireFrames, kGroundFiringSeconds, kGroundOverSeconds.** The values are
+  the install's through `WebShooterConfig::heroGadget` (HeroGadgetConfig's 0x108 bytes: the install's fields over the class defaults of SetDefaults 0x1f2a330,
+  0x1f2a560 and 0x1f2a1c0).
+- **Found wrong on main and fixed**: the host ended HeroWeaponStateFiring with the hero's fire state, and counted the shot down after it. MSM2's lives on until its
+  shot has left and the manager's stance is another. With the port the old line lost the shot of a tap with the stick held (webshooter_host "stick held").
+- **webshooter_host: 54 checks, all ok.** The table (the host steps 1 / 60 s):
+  | | MSM2 (dev/webshot-5) | host before | host now |
+  |---|---|---|---|
+  | press to HeroWeaponStateFiring (from idle) | 5 | 5 | 5 |
+  | Firing to the shot | 2 or 3 by the frames' times (0.0333 s): 10 and 5 of 15 | 3 first / 2 later (constants) | 2 (0.0333 s from the install; 2 / 60 s is past it) |
+  | press to the shot, first / later | 8 / 6 / 6 in the chain 4066 .. | 8 / 6 | 7 / 6 |
+  | third press to the effect at 7.65 m | 15 | 15 | 15 |
+  | Firing's length, the firing-over time | 39 frames (0.6333 s), 0.1333 s | constants | 0.6333 s and 0.1333 s from the install (not seen by a host test: below) |
+  The take's own frames are the replay's check, not the host test's: the rig has one step.
+- **Still the takes' in the air** (STAND-IN, with the reason in the code): kAirFiringSeconds 0.48 (MSM2's end is the ported 0.6333 s of the hero's clock, which
+  under the shot's slow motion is 0.48 s of the simulation's time, the clock the fall runs on; the host has one clock and no slow motion: with the ported end
+  airfire_host's ground jump lands before the state ends) and kAirOverSeconds 0.263. Both go when the shot's slow motion (the world's scale and the hero's own) is
+  hosted. The air shot itself is the port's: two 60 Hz frames after an entry or a re-entry (the take's re-entries, in slow motion, take three; airfire_host's
+  expectation changed to 2 with that sentence).
+- **The host's answers inside the state** (each STAND-IN in webshooter.cpp `FiringEnvImpl` / `CheckEnv`): the fire animation is not requested or played (0x146f1c0
+  / 0x146f0e0, the batches 0x14702a0 / 0x1470990 and OnExit 0x146ea70 are read in part and not ported) and its entity is said to exist, without which MSM2's fire time
+  is 0; the fire event's time in the animation (only the animation's rate) is not read; the weapon's own fire time +0x6bc is -1; vf48 is the trigger's
+  RoundsPerSecond; the hip fire's test, the weapon config's +0x221 and the animation component's flags answer false; 0x115cfe0 is the identity; no weapon of the
+  class 0xba19920; the hero's state is never of the class 0xb2503d0 and the slot never has another weapon (0x146e150 does not ask); the Local's OnEnter 0x14713b0
+  beyond its three hosted effects; the weapon's vf24 / vf43 (the shot's creation).
+- Host mutants against webshooter_host / airfire_host: 6 of 9. Caught: the weapon's own fire time 0; the animation's entity missing; the update not run; the entry
+  with the result 9; the Firing state ended with the hero's; the air's end not timed. Survived: the clock a frame ahead (equivalent: the set and the read move
+  together); IdleReady's request refused and the check not run while firing: **no host test sees the Firing state's end on the ground** (the hero's fire state does
+  not end with it and the rig cannot read the component); the oracle and the replay's 7 ends are what check it.
+
+### Tests (tools/capped.sh, ulimit -c 0; load 3 .. 12)
+ctest by exact names on the branch, 28 tests, all pass: webshooter_host, airfire_host, webstrike_host, webwhip_host, webthrow_host, melee_weblines_host,
+ranged_target_host, enemy_host, melee_manager_host, melee_range_host, kick_host, swingkick_host, finisher_press_host, takedown_press_host, air_host;
+state_weapon_firing_oracle (new), state_weapon_firing_replay (new), state_weapon_poll_replay (now registered), state_weapon_poll / manager / try_fire / input / game /
+fire_tm oracles, state_web_shooter_input_oracle, state_stationary_fire_oracle, state_air_fire_oracle, state_weapon_config. The whole tree builds (ninja -C build).
+The plugin's cross build and the rest of ctest were not run.
+
+### Shared files touched
+port/include/msm2/web_shooter_config.h and port/assets/web_shooter_config.cpp (`heroGadget`: every includer rebuilt), port/state/CMakeLists.txt,
+tests/state/CMakeLists.txt, tests/host/webshooter_host.cpp and airfire_host.cpp (the expectations above), PENDING.md (row 32). webshooter.{h,cpp} are this
+branch's. ported.cpp, enemy.cpp, air.cpp, wam.cpp and tests/host/ped_world.h are untouched. No bake or import step is new.
+
+### What the lead should look at in GTA (gta/harness/combat_check.py)
+1. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 6`: as r17-rb4 (stationary_fire, three webs, dead at about 3.25 s). Each shot leaves when 0.0333 s have
+   passed since its Firing entry: at GTA's frame times mostly two frames, as before or one frame earlier than the first shot was. A shot on the entry's own frame, or
+   none, would be a fault.
+2. `--button RB --peds 1 --presses 1 --hold 0.15 --dist 6 --survive` and `--hold 0.4`: one web, and no shot, as r17-tap and r17-hold.
+3. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 8.6 --heading 100`: pinned as r17-wall.
+4. `--button RB --peds 1 --presses 2 --gap 0.3 --jump 0.3 --dist 6 --survive`: the air shot as before (two webs in the air, the state ends 0.48 s after the last).
+A fatal with "is not hosted" names the path (stance 2, a prefire, another weapon).
+
+### For the next worker
+1. Item 2: the hand pick 0x115bae0 (read last round; the manager's +0x88c / +0x890 it reads are written by the ported OnEnter now, so the host can stop
+   alternating) and 0x187cc70.
+2. Item 3, a lead and no more: the install's hero_gadgetconfig.config authors `QuickSelectData.MaxButtonTapHoldTime = 0.25`, a member the exe's HeroQuickSelectData
+   (0x10 bytes: TimeScale, ButtonHoldTime) does not have; it is the only 0.25 named "tap hold" found. Whether anything copies it to WeaponSettings +8 is not read.
+3. Item 4: 0x4bfa40 / 0x4bc740, then 0x28c7f70.
+4. The state's animation side (0x146f1c0, 0x146f0e0, 0x146f340, 0x14702a0, 0x1470990, 0x1470e70, OnExit 0x146ea70 with the manager's 0x115ca50 / 0x115caa0),
+   what sets +0x128, and the shot's slow motion in the air (then kAirFiringSeconds and kAirOverSeconds go).
+
+## Lead review of round eighteen (claude, 2026-10-13)
+
+Cherry-picked on main 9ce1836bb in data/worktrees/claude-phase1 with claude-hitfx round thirteen; whole tree built.
+- [run] state_weapon_firing_oracle, state_weapon_firing_replay, state_weapon_poll_oracle, state_weapon_poll_replay (now ctest names),
+  state_weapon_config, webshooter_host, airfire_host, webstrike_host, webwhip_host, webthrow_host, melee_weblines_host and six
+  neighbours: 17 of 17 pass.
+- Lead mutant: the update's fire test `time > fireTime` for `>=`: state_weapon_firing_oracle fails (the replay passes with it: no
+  take has a time equal to the threshold, which is the gap the worker's boundary cases closed). Restored.
+- Live (GTA, plaza), no fatal line: r18-rb4-20261013-065352 (four taps at 6 m: stationary_fire, dead at 3.25 s, as r17-rb4);
+  r18-tap (`--hold 0.15 --survive`: fires); r18-hold (`--hold 0.4`: no shot, idle); r18-wall (`--dist 8.6 --heading 100`: the script's
+  ALIVE / rc=1 as every wall run; sheet not looked at this time, r17-wall's was); r18-air (`--presses 2 --gap 0.3 --jump 0.3
+  --survive`: jump 31, air_fire 57, fall, jump_land_idle).
+- Corrected by this round: the shot's "3 frames from idle, 2 on re-entry" was a reading of the takes' frame times; the rule is
+  HeroGadgetConfig.DefaultFireTime 0.0333 s on the hero's clock, from the install.
+- Next: the hand pick 0x115bae0 and 0x187cc70, TapMaxHoldTime's source (lead: QuickSelectData.MaxButtonTapHoldTime 0.25 in
+  hero_gadgetconfig.config), 0x4bfa40 / 0x4bc740, 0x28c7f70, the air shot's slow motion.
+
+## 10-13 (Round nineteen, claude: a new worker) The air shot's slow motion ported and hosted; TapMaxHoldTime is the exe's embedded settings text
+
+Rebased on main 60312cf02 at the start (clean). No game was started; nothing here was seen live. Of the five items **item 1 is done** (ported with an oracle, hosted,
+both air constants gone; one frame late on the host, below), **item 3 is done** (the source found and read at run time; kTapMaxHold gone), **items 2, 4 and 5 are NOT
+started**. Addresses and layouts: docs/re/web-shooter.md "Round nineteen".
+
+### 1. The air shot's slow motion (b289b52c5, a154f79e6, f6fc9f3c6)
+- **What sets it (read from the disassembly).** It is not a clip event. HeroStateAirFireLocal's listener 0x1222150 (the shot's message) calls the melee system's air
+  assist 0x10b9400([cache+0x178], 1, -1.0); 0x10b95e0 takes HeroMeleeConfig's MeleeAirAssistData of the kind (1: **AirAssistFireGadget**, +0x7e8) and starts record 4 of
+  **HeroTimeScaleManager** ([cache+0xb0], 0x1100b70) on channel 19 (kAirAssist). The install authors HeroTimeScale 0.85, WorldTimeScale 0.5, Duration 0.35, BlendInTime
+  0.1, BlendOutTime 0.1 (Enabled by the class default). The manager's update 0x1100c90 blends both scales linearly in real time, counts the duration on its own (the
+  hero's) dt, sets the world's scale on the channel (0x2db0190; the system's resolve moves the global scale) and gives the hero's to an **ActorTimeScaleMatchRealTime**
+  component on the hero actor, whose update sets the actor's time scale to hero / global: **1.7 at the plateau, so the hero runs at 0.85 of real time while the
+  world runs at 0.5**. The state's OnExit ends it (0x10b6c30: record 4 blends out). The take agrees to the frame: dev/airfire-1's hero scale after the first shot is
+  1.06457 = (1 - 0.15 t) / (1 - 0.5 t) at t = 0.01689 / 0.1, the frame's own time.
+- **Ported with an oracle** (port/timescale/hero_timescale.cpp, msm2/hero_timescale.h; hero_timescale_oracle, five parts of 1,000,000 cases, **0 mismatches on two
+  seeds**, 20,891,583 checks on seed 1). Seed 1's reach:
+  | part | reach |
+  |---|---|
+  | the update 0x1100c90 | a duration ended 119,836; a record ended 829,535; blending out 1,349,877; the external scale allowed 1,349,977; record 5 running 449,809; a dt equal to a duration or a blend's time left 302,408; the component created 178,969, removed 332,094; the channel set 562,056, cleared 590,659; record 3's target asked 224,457 |
+  | start 0x1100b70, stop 0x11006d0 (LinearStep real), test 0x1100990 | every case |
+  | the air assist 0x10b9400 with 0x10b95e0, its end 0x10b6c30 | started 292,801; ended 500,570 |
+  | the match component's scale 0x33682a0 | every case |
+  | its update 0x3367fc0 with the actor's 0x28a6230 | blending out 542,804; disabled 436,903; the actor's scale changed 616,507; 0.0001 from the new one 26,100 |
+  The first run (200,000 cases a part) had 26,877 mismatches, all one fault of mine: at a duration's end the blend's time left takes the blend out's time whether or
+  not that is above 0; I had it inside the test. My first "two seeds" were one: the generator's seed was multiplied by its own step, so seed 7 was seed 1's stream
+  six draws on and the cases realigned (the two runs' counts were equal but for one). Fixed; the counts above are of two streams.
+- **Code mutants at 300,000 cases a part: 47 of 47 caught.** Start: the hero's start scale without the actor's 92,587; the blend's time left clamped 69,148; bit 0
+  kept 83,168; AllowExternal into bit 1 83,246. Stop: a NaN time ends the record 308; a time of 0 blends out 93,590; the part taken without bit 0 21,968; the duration
+  left 0 61,409. Test: record 5 refused 6,912. Update: the real dt is the sim dt 61,326; record 3 stopped while blending out 115,410; channel 20 counted as external
+  1,421; the external scale the largest 97,226; a countdown ends at a dt that is not a number 13,662; a countdown equal to the dt goes on 75,004; the blend out not
+  cut by the blend in 14,972; the time left only for a blend out above 0 40,173; the hero's start kept at the duration's end 56,068; the world's target kept 27,240;
+  blending out, the hero's target not the global scale 225,994; the external scale without the flag 126,185; the external scale at 1 taken 116; the world's blend by
+  the blend in while blending out 88,526; a record with time left ends 258,397; a NaN duration does not end 19,197; record 5 decides with the user's bit 15,550;
+  record 5 joins with the user's bit 46,505; type 0 for record 5 alone 4,579; record 5's world the larger 12,449; record 5's bit 1 not joined 17,066; the component
+  kept for a hero scale of 0 99,729; the last channel cleared when it is the same 3,126; the channel word kept after a clear 79,099; 0.5 for a blend of no length
+  2,805; the threshold 0.0001 at 0 11,179. Air assist: kind 3 takes the default's data 15,177; kind 4 on channel 19 10,694; a delay of 0 starts 22,889; Enabled not
+  asked 30,346; the end's time 0 34,875; bit 5 kept 74,826. Match: at least 1 under a global scale of 0 111,546; the scale times the global 121,138; the blend out's
+  time not reset 20,429; the blend's part not capped 34,435; a NaN does not disable 2,413. Actor: a difference of exactly 0.0001 sets 15,417 (it survived until the
+  oracle had cases at the threshold).
+- **No frame-exact replay**: dev/airfire-1 records neither the global scale nor the manager. The hooks for a take that does are re/specs/gadgets/hero_timescale.spec
+  (below). What the take has is compared by airfire_host.
+- **Hosted** (webshooter.cpp, air.cpp, ported.cpp, finisher_feel.h). The air fire's listener and exit call the ported air assist; HostWebShooter keeps the manager,
+  the air assist's words and the match component; each step, before FinisherFeel's resolve, the ported update sets the channel on FinisherFeel's system, after it the
+  match component gives the actor's scale; **Ported::step multiplies the hero's dt by it** (the world's dt, rawStepDt_, stays for the anim camera, the time scale
+  components and the shots' flight). vf60's two answers (the record running, the actor's scale) are real. **Gone: kAirFiringSeconds (the Firing state ends by its
+  ported 0.6333 s of the hero's clock) and kAirOverSeconds (the firing-over test in the air is the ported 0x115e000).**
+- **airfire_host against dev/airfire-1** (the rig now steps by the scale the step before left, as host.cpp does):
+  | | MSM2 (dev/airfire-1, first chain) | host before | host now |
+  |---|---|---|---|
+  | the world's scale after the shot | 0.9156, 0.8334, 0.7479, 0.6637, 0.5798, 0.5 (from the hero's recorded scale) | 1 | 0.9167, 0.8333, 0.75, 0.6667, 0.5833, 0.5, **one step late** |
+  | slowed frames, two shots 18 apart | 48 (3806 .. 3853) | 0 | 48 |
+  | a later tap's shot after its Firing re-entry | 3 frames (5 of 5) | 2 | 3 |
+  | the vertical move per real second, E+9 .. E+16 and E+20 .. E+33 | 0.444, 0.193 .. 0.195 | not compared | 0.44374, 0.19375 (within 0.003 of the take on every frame) |
+  | HeroStateAirFire's length | 62 frames | 57 live (r18-air; the constant) | 64 in the rig |
+  New scenario "landing": a fall of 1.25 m lands 27 frames after the entry, inside the slow motion; the exit ends it (31 slowed steps).
+- **Host mutants against airfire_host: 9 of 14 caught.** Caught: the hero's dt not scaled; the manager's update not run; the match component not run; the listener
+  does not start the air assist; vf60 given an actor scale of 1; the manager's real dt the hero's; the manager's dt the world's; the air assist's kind 2; the exit
+  does not end the air assist (by the new scenario). **Survived, each a gap of the host tests**: vf60 told the record is off (it only matters at the slow motion's
+  end, where the vertical speed is near 0 in the scenarios); the channel not cleared at the end and the clear leaving the channel's scale (in the rig the last set is
+  already 1.0 by rounding: the blend out takes seven updates); the firing-over time 0 in the air (no scenario has a Jump transition between 0.3 s and the later tap's
+  0.1333 s); the shots' homing step and move on the hero's dt (airfire_host has no target and does not measure a shot; a check I wrote for the shot's speed did not
+  see the mutant, I did not find why, and removed it).
+- **What is not MSM2's in it (each STAND-IN in the code)**: **the slow motion is one frame late on the host, start and end** (MSM2 runs the manager's update, the
+  resolve and the match component after the shot's event in the same frame; the host's resolve, FinisherFeel::frame, is before the hero's states in a step. Moving
+  that block after the states would remove it, for the finisher's events too: not mine to move); the engine's pass that applies the actor's requested scale (taken as
+  "by the next update", as the take shows); HeroWAMUser +0x16c bit 2 (record 5's rule: clear); record 3 and a delayed start (0x10b9400 with a time of 0 or more, the
+  melee air states') are not hosted and the manager lives in HostWebShooter until they are; the other air states' 0x10b6c30 at their exits do nothing; the manager's
+  first image is zero with +0x220 = -1 (three functions write that; its constructor is not read). Of what Ported::step runs, only the shots' flight takes the world's
+  dt while the hero's scale is not 1: **the threats' frame and the web status' timers run on the hero's dt for those 0.5 s**, and Output::vel is per second of the
+  hero's clock. The vertical speed around the slow motion's end differs from the take's by about half a frame of gravity (0.2 m/s at E+58); not explained.
+
+### 3. TapMaxHoldTime's source (f6fc9f3c6)
+- **Found: the exe's own embedded settings text.** The "Weapon" block's record callback 0x3b20130 is its loader (0x30a38f0 with the descriptor 0xa88ffe0), and the
+  text every settings block is loaded from at start is in the image, encrypted (0xa0282f0, 0x16481 bytes, key 0xa0282d0: assets::SettingsSource, ported for the
+  standalone). Decoded, it has `Weapon { TapMaxHoldTime = 0.25 }`. The lead of last round (QuickSelectData.MaxButtonTapHoldTime) was a different value.
+- `WebShooterConfig::tapMaxHoldTime` reads it from the user's exe at run time over the class default 0.3; **kTapMaxHold is gone**. state_weapon_poll_replay now checks
+  dev/webtap-1's recorded value against it. Mutant (the class default): the replay fails; webshooter_host passes (no hold between 0.25 and 0.3 s in it).
+- The block is found by a plain scan of the text, not by the exe's settings parser; a conditional line in it is refused.
+- **For the plugin**: LoadWebShooterConfig now opens Spider-Man2.exe in the install directory (assets::InstalledImage). I did not run the plugin's cross build.
+
+### Tests (tools/capped.sh, ulimit -c 0; load 2 .. 21, the high values my own builds)
+ctest by exact names on the final tree, 28 tests, all pass: webshooter_host, airfire_host, webstrike_host, webwhip_host, webthrow_host, melee_weblines_host,
+ranged_target_host, enemy_host, finisher_feel_host, melee_manager_host, melee_range_host, kick_host, swingkick_host, finisher_press_host, takedown_press_host,
+state_weapon_config, state_air_fire_oracle, state_air_fire_replay, timescale_oracle, timescale_replay, hero_timescale_oracle (new), state_weapon_firing_oracle,
+state_weapon_firing_replay, state_weapon_poll_oracle, state_weapon_poll_replay, state_stationary_fire_oracle, state_weapon_manager_oracle,
+state_weapon_try_fire_oracle; and air_host alone (CAPPED_GB=12, 136 s): passes. The whole tree builds (ninja -C build). The plugin's cross build and the rest of ctest were
+not run.
+
+### Shared files touched
+gta/plugin/src/msm2host/ported.cpp (five lines: the hero's dt, the two time scale calls around feel_->frame, the frame's worldDt, the fire event's argument),
+air.cpp and air.h (AirFireWeapon's four slow motion calls; AirFireCalls' five answers; airFireEvent takes the weapon), finisher_feel.h (system(), channelSet,
+channelClear), port/include/msm2/web_shooter_config.h and port/assets/web_shooter_config.cpp (meleeAirAssist, tapMaxHoldTime), port/timescale/CMakeLists.txt,
+tests/timescale/CMakeLists.txt, tests/host/airfire_host.cpp, tests/state/weapon_config_test.cpp, tests/state/weapon_poll_replay.cpp, PENDING.md (row 32). New:
+msm2/hero_timescale.h, port/timescale/hero_timescale.cpp, tests/timescale/hero_timescale_oracle.cpp, re/specs/gadgets/hero_timescale.spec. No bake or import step
+is new; the config's load opens the exe once more at start (not timed).
+
+### The take that would make the slow motion's replay frame-exact
+`harness/fight.py` plan `jumprb@1*1,wait:3,jumprb@2*1,wait:3,jumprb@3*1,wait:3` with the spec files re/specs/gadgets/hero_timescale.spec and
+re/specs/gadgets/air_fire.spec (merged without a clash by harness/msm2.py merge_specs; not loaded in a game). hts_stop 0x11006d0 starts with a conditional jump:
+if the hook cannot be placed, leave it out.
+
+### What the lead should look at in GTA (gta/harness/combat_check.py)
+1. `--button RB --peds 1 --presses 2 --gap 0.3 --jump 0.3 --dist 6 --survive`: two webs in a jump, and **the world slows at the first shot**: GTA's time scale
+   goes to 0.5 over six frames, holds, and is back at 1 about 0.5 s after the second shot (the ped's motion and the fall are visibly slowed; before this round
+   nothing slowed). air_fire lasts about 64 frames (was 57). The hero must not hang or fall at double speed, and the scale must be back at 1 after the landing.
+2. `--button RB --peds 1 --presses 1 --jump 0.3 --dist 6 --survive`: one web, a shorter slow motion (about 30 frames).
+3. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 6`, `--presses 1 --hold 0.15 --dist 6 --survive`, `--presses 1 --hold 0.4 --dist 6 --survive` and
+   `--presses 4 --gap 0.7 --dist 8.6 --heading 100`: as r18-rb4, r18-tap, r18-hold and r18-wall (the ground shot is unchanged; the tap's 0.25 s is now read from
+   the exe: a hold of 0.4 s must still not fire).
+A fatal with "is not hosted" names the path; a fatal at start naming Spider-Man2.exe or "installed Settings" is the new read of the exe.
+
+### For the next worker
+1. Item 2: the hand pick 0x115bae0 and 0x187cc70. Item 4: 0x4bfa40 / 0x4bc740, then 0x28c7f70. Item 5: the Firing state's animation side.
+2. The slow motion's frame: with the lead, whether FinisherFeel's block in Ported::step moves after the hero's states (then the manager's update is in the event's
+   frame, as MSM2's). The new take for a replay. A host test with a target in the air (the shots' dt) and one that sees the channel's clear.
+3. The melee air states' air assist (0x10b9400 with kinds 2 .. 4 and a delay; air.cpp `SlowMotion`) can use the same port: what counts the delay down is not read.
+
+## Lead review of round nineteen (claude, 2026-10-13)
+
+Cherry-picked on main 26eb02d6a in data/worktrees/claude-phase1; whole tree built; the plugin's cross build passes (gta.sh reload),
+and the plugin starts with the new read of Spider-Man2.exe's embedded settings (no fatal).
+- [run] hero_timescale_oracle, timescale_oracle, timescale_replay, state_air_fire_oracle / _replay, the weapon oracles and replays,
+  webshooter_host, airfire_host, finisher_feel_host, into_collision_host, hit_audio_host and the neighbours: 31 of 31 pass.
+- Lead mutant: the manager's epsilon one bit larger (0x38d1b718): hero_timescale_oracle fails (airfire_host does not see it). Restored.
+- Live (GTA, plaza), no fatal line:
+  - r19-air2-20261013-074617 (`--button RB --presses 2 --gap 0.3 --jump 0.3 --survive`): jump 31, air_fire 76, fall, jump_land_idle.
+    combat.csv's dt: 0.0167 s through the jump, 0.0154 on the first air_fire row sampled, then 0.0084 s (the world at 0.5) for about 55
+    rows with one row of 0.0121 between the shots, 0.0098 at the way out and 0.0167 again 12 rows before the fall. Not looked at as
+    video; the hero's own speed in it was not measured.
+  - r19-air1 (one shot): air_fire 46. r19-rb4: dead at 3.25 s. r19-tap (0.15 s) fires; r19-hold (0.4 s) does not.
+- Known and the worker's: the slow motion is one frame late on the host (FinisherFeel's resolve sits before the hero's states);
+  the threats' frame and the web status timers run on the hero's dt while it lasts.
+- Next: the hand pick 0x115bae0 and 0x187cc70, 0x4bfa40 / 0x4bc740, 0x28c7f70, the Firing state's animation side; the place of
+  FinisherFeel's block in the frame against MSM2's order (it would remove the one-frame lag for the finisher's events too).
+
+## 10-13 (Round twenty, claude: a new worker) The wall check's timing and seed are MSM2's; the time scale resolves after the hero's states
+
+Rebased on main fb98263bc at the start (clean). No game was started; nothing here was seen live. Two takes were asked of the lead and recorded: dev/airslow-1 and
+dev/webopen-1. Of the five items **item 1 is done but for the warp query 0x28c7f70 (not read)**, **item 4 is done**, **items 2, 3 and 5 are NOT started** (for
+item 5 the take is there). Addresses and layouts: docs/re/web-shooter.md "Round twenty".
+
+### 1. When MSM2 asks the wall check, and on which seed (35ef9cbd6 the spec, the port, three host commits, the replay)
+- **Read from the disassembly, then seen in two takes.** The wall check 0x4b2810 is the second step of the reaction kind's update (0x4a84d0 -> 0x4bfa40 -> the
+  behavior's vf12 0x4a8e00), after vf14 (the pending reaction) and only when that started none: **every update of the reaction**, not once. The takes' "one call,
+  two frames after the start" was the frame order: E the effect and the shot's own hit react, E + 1 the update whose vf14 starts the StatusWebbedImpact reaction
+  (no wall check), E + 2 the first check, which stuck in webshot-4 / -5. dev/webopen-1 has what no take had, a webbed hunter with no wall: 0x4b2810 on every frame
+  from E + 2 (3446 ..), its query on the six frames the 0.1 s window is open.
+- **Ported with an oracle** (port/botstate/react_update.cpp `ReactKindUpdate`, `ReactSteps`, `ReactStamped`; msm2/wall_hit.h; botstate_react_update_oracle):
+  0x4bfa40, 0x4a8e00 and 0x4bc740 with 0x4bc4b0, three parts of 1,000,000 cases, **0 mismatches on seeds 1 and 7** (seed 1: the wall check asked 880,346; the
+  timed step 237,586; the stamped reaction 217,209; 0x4b2b00 121,398; the reaction ended 230,232; 0x4a8e00 alone: 0x4b2eb0 asked 340,036, the timed step
+  with a direction 105,566; 0x4bc740: a time difference that is not a number 99,917). The first run had 0 mismatches. **Code mutants at 300,000: 22 of 22**
+  (the pending reaction not ending the steps 71,628; the wall check first 600,000; 0x4b2eb0 on bit 1 101,877; the timed step on bit 1 134,575; the direction
+  with bit 0 103,088; the time first 134,447; the second result after 0x4b2750 367,980; the plummet rescue not asked 464,660; a NaN difference not reacting
+  43,111; an earlier stamp reacting 171,571; the 0.25 as 0.5 215,558; the class 215,558; a time of 0 given 15,921; a NaN time given 8,003; the time flagged and
+  not given 71,218; 0x4b2b00's answer not taken 14,530; a done hit react not ending 6,430; the end on bit 0 20,255; the end's byte bit 0 34,388; the state's
+  end not asked with the bit 44,593; the stamped reaction before the steps 300,000; the hit react done without 0x843c90 72,872).
+- **The trajectory check's frame (dev/webopen-1)**: results 0x62dbc0, then the behavior's update with the check's query, then the per-frame call 0x62d9a0 (the
+  default seed 0x62d5d0 when nothing seeded, IssueCollision). The setup on E + 1 seeds a new component by distance (1.45 m); only the check on E + 2 runs on it.
+  **Every later check of the window runs on the default seed: the mover's velocity (0.87 .. 1.43 m/s in the take) over 0.066 s, 6 .. 10 cm**, with the time test on.
+- **Replayed** (botstate_wall_window_replay, in ctest; dev/webopen-1, **3,725 checks, 0 mismatches**): the countdown on 1,972 recorded updates with the call's own
+  dt (56 with the window above the dt; 17 updates that started a reaction left out); the kinds' update on all 125 recorded calls (the wall check asked exactly
+  when the take calls it: 123, and not in the 2 that started a reaction); the default seed on 501 recorded calls (the velocity and gravity are the recorded
+  result's: the checks are the displacement, the flags and the bytes before them). Mutants against the replay: 6 of 7 (the pending reaction not ending the
+  steps 2; the wall check first 2; the seed's x halved 457; the time test's flag 11; the delay left 12; the window by half the dt 56; survived: the plummet
+  rescue not asked, which the take does not record).
+- **Hosted** (webshooter.cpp). Per webbed ped the host runs the ported countdown and `ReactKindUpdate` each frame, and keeps the bot's trajectory check
+  (0x748 bytes) across the window in MSM2's order: read, update with the check, issue (the ported default seed when nothing seeded).
+  **Gone: kWallCheckAfter** (the first check is the reaction's second update, a frame count and not 2 / 60 s: at GTA's frame times the old rule could come a
+  frame late or early) **and kWallWindow** (the at-once path uses the ported setup's window). **Player-visible**: a ped whose wall is just out of the first
+  check's reach is no longer pulled to it by the knock-back's first centimetres (the old host seeded 1.45 m again on each of the six checks).
+  | | MSM2 | host before | host now |
+  |---|---|---|---|
+  | first wall check after the effect E | E + 2 (webshot-4 / -5, webopen-1) | 2 / 60 s after E | E + 2, any step |
+  | checks with a query in a 0.1 s window | 6 (webopen-1 3446 .. 3451) | 6 | 6 |
+  | the checks' seed | E + 2: 1.45 m along the shot; later: the bot's motion, 6 .. 10 cm | 1.45 m on every check | E + 2: 1.45 m; later: the ported default seed |
+  | a wall 1.40 m / 1.45 m behind (the rig) | no take | stuck on frame 2 / on frame 4 | stuck on frame 2 / not stuck |
+- **webshooter_host: all ok** (two scenarios new: the wall at 30 steps a second, the wall 1.45 m behind). **Host mutants: 13 of 21.** Caught: the starting
+  update counting the window down; the wall check not asked; the countdown not run; the kind's update not run; the reaction staying "starting"; a seed by
+  distance on every frame (the 1.45 m scenario); the setup's probes not issued; the results not read; the wall types not kept; and, before the component was
+  kept, the first update asking the check and the old time rule (both by the 30 Hz scenario). **Survived**: those two again on the final code (equivalent
+  there: on the starting update the component has no results yet); a stick leaving the window open (the ped is dead and dropped the next frame); **the default
+  seed's velocity times twenty, no probes after the first, the default seed not made: no host scenario has a stick on a default seed** (its time test only
+  takes a wall the ped reaches within the frame; none of the rig's peds moves fast enough towards a wall the first check missed).
+- **STAND-IN, each in the code**: the reaction's start is the bot host's, at E (MSM2: a hit react on E from the shot's event, the StatusWebbedImpact one on
+  E + 1); the mover's velocity is the ped's move over the last step (MSM2's vf16: about 0.87 of that in the take); no gravity word, none of the seed's three
+  states; the update's other steps answer no (the plummet rescue 0x4bd070, 0x4b6110, 0x4b2750, the stamped reaction 0x4bc740, the hit react state's end,
+  vf13: the bot host ends its reaction itself) and +0x3c8 is 0 (the take's -1; vf17 is not asked either way); a later reaction of the bot is not seen as pending;
+  the window's countdown and the check's `Dt` take the hero's dt (the bot is the world's actor: wrong by 1.7 under an air shot's slow motion; not changed for
+  want of a host scenario with a ped webbed from the air).
+- **NOT done**: the warp query 0x28c7f70 (not read). What stamps the hit react component's +0x3b0 (not read).
+
+### 4. The slow motion's frame (one commit; ported.cpp, threat_host.h / .cpp, airfire_host.cpp)
+- **MSM2's order, from two takes**: dev/airslow-1 4006 .. 4015: the match components' updates at the frame's start, the hero's CheckTransitions and batches
+  (the shot, its event, hts_assist, hts_start), then HeroTimeScaleManager's update, then the system's resolve 0x2dafaf0 **last**. The event's frame 4007 leaves
+  the global scale 0.9174; frame 4008 runs on it, its match component sets the actor's scale 1.063 before the states and that frame's vf60 reads both.
+  dev/finisher-feel-1 3983 ..: the hero's update, the time scale component's update, the resolve last.
+- **Moved**: `Ported::timeScaleFrame` (the clips' TimeScale events, the manager's update, the resolve) runs after `webShooter_->shots`, the match component at
+  the step's start under the scale the last resolve left, and `ThreatHost::setExternalTimeScale` puts the scale into the step's output at once (the output was
+  only written by the threats' frame, before the states: without it the move changes nothing for GTA).
+- **airfire_host**: the world's scale the shot's own step leaves and the five after it are the take's within 0.004 (0.9167 | 0.9156, 0.8333 | 0.8334,
+  0.7500 | 0.7479, 0.6667 | 0.6637, 0.5833 | 0.5798, 0.5); before, the same values one step late. The vertical speed through the blend in (E + 3 .. E + 8) is now
+  within 0.006 of the take (the tolerance was 0.02 for the late start). Host mutants: 4 of 4 (the time scale's frame before the shots; the match component
+  after the actor's scale is taken; not run; the external scale waiting for the threats' next frame).
+- **The finisher's slow motion starts one step earlier too** (the same resolve): finisher_feel_host, finisher_press_host, takedown_press_host,
+  timescale_replay, hit_pause_host and into_collision_host pass unchanged, so none of them sees the step. Not looked at live.
+- The threats' frame still reads the scale at the next step's start, as before.
+
+### Items 2, 3 and 5: NOT started
+The hand pick 0x115bae0 and 0x187cc70; the Firing state's animation side; the slow motion's frame-exact replay. For item 5 dev/airslow-1 is recorded (plan
+`jumprb@1*1,wait:3,jumprb@2*1,wait:3,jumprb@3*1,wait:3`, every hook of hero_timescale.spec placed, hts_stop too): two air chains (afl_enter 4004 and 4456), five
+hts_start, two hts_stop; the first step fired on the ground. The per-frame values above (gscale, the actor's scale) are read with a scratch script, not a test.
+
+### Found wrong on main
+- The host's slow motion was late by the place of the resolve AND by the threats' output (above): moving the block alone would not have changed GTA's scale.
+- webshooter.cpp's comment said MSM2's wall check was recorded once and "whether MSM2 asks again later in the window is not recorded": it asks every update.
+
+### Tests (tools/capped.sh, ulimit -c 0; load 3 .. 13)
+ctest by exact names on the final tree, 40 tests, all pass: webshooter_host, airfire_host, webstrike_host, webwhip_host, webthrow_host, melee_weblines_host,
+ranged_target_host, enemy_host, finisher_feel_host, finisher_press_host, takedown_press_host, melee_manager_host, melee_range_host, kick_host, swingkick_host,
+hit_audio_host, hit_pause_host, into_collision_host, jump_to_air_host, state_weapon_config, state_air_fire_oracle, state_air_fire_replay, timescale_oracle,
+timescale_replay, hero_timescale_oracle, state_weapon_firing_oracle, state_weapon_firing_replay, state_weapon_poll_oracle, state_weapon_poll_replay,
+botstate_wall_oracle, botstate_wall_hit_oracle, botstate_wall_trajectory_oracle, botstate_wall_trajectory_probe_oracle, botstate_wall_default_seed_oracle,
+botstate_wall_window_oracle, botstate_wall_setup_oracle, botstate_wall_request_oracle, botstate_hit_react_tags_oracle, botstate_react_update_oracle (new),
+botstate_wall_window_replay (new). The whole tree builds (ninja -C build). air_host was not run (air.cpp is untouched). The plugin's cross build was not run.
+For the move of the time scale's frame and threat_host, a second run by exact names, 36 tests, all pass (379 s; more than the change needs: my list took every
+dodge, threat, finisher and synced name): combat_events_host, dodge_binding, dodge_host, finisher_camera_host, finisher_config_check, finisher_feel_host,
+finisher_press_host, takedown_press_host, the finisher focus / impact / tracker oracles and replays, and the state dodge, threat, spider sense and synced oracles.
+
+### Shared files touched
+- gta/plugin/src/msm2host/ported.cpp: the block "The slow motion of the clips' own TimeScale events" in `step` is now the method `timeScaleFrame` above `step`
+  (the same lines but `meleeWebFrameStep` / `yankWebFrameStep`, which stay where the block was, in a four-line block); one call after `webShooter_->shots`;
+  the match component's line before `dt *= webShooter_->heroActorScale()` at the step's top. `animAdvance` is untouched.
+- gta/plugin/src/msm2host/threat_host.h (`setExternalTimeScale`, `own_`) and threat_host.cpp (two lines: `own_` kept in the frame, reset).
+- tests/host/ped_world.h (`Script::dt`, used by the step and the enemies' frame: three lines), tests/host/webshooter_host.cpp, tests/host/airfire_host.cpp.
+- port/include/msm2/wall_hit.h, port/botstate/CMakeLists.txt, tests/botstate/CMakeLists.txt. New: port/botstate/react_update.cpp,
+  tests/botstate/react_update_oracle.cpp, tests/botstate/wall_window_replay.cpp, re/specs/gadgets/wall_window.spec.
+- webshooter.{h,cpp} are this branch's. enemy.cpp, melee.cpp, wam.cpp, air.cpp, host.cpp and main.cpp are untouched. No bake or import step is new.
+
+### What the lead should look at in GTA (gta/harness/combat_check.py)
+1. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 8.6 --heading 100` and with `--back`: pinned upright in the net as r17-wall (the stick two frames after
+   the third web's effect). A ped left standing webbed at this spot would mean the first check's probes are a frame off.
+2. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 6`: as r19-rb4 (three webs, the knock-back, dead at about 3.25 s: the final blow when the 0.1 s window is
+   spent, 8 frames after the effect at 60 fps). `--survive`: alive, webbed.
+3. The same wall with the ped farther from it (`--dist 8.6 --heading 100 --advance M` or a smaller `--dist`, so that the wall is about 1.5 m or more behind the
+   ped): **not pinned** now, knocked back and webbed where it stands; before this round the knock-back could still pull it to the wall within the window.
+4. `--button RB --peds 1 --presses 2 --gap 0.3 --jump 0.3 --dist 6 --survive`: the air shot as r19-air2 with the slow motion **one frame earlier at both ends**:
+   combat.csv's dt falls on the row after the first shot's (was two rows after), 0.0084 s for about 55 rows, back at 0.0167 before the fall.
+   `--presses 1 --jump 0.3`: the shorter one, as r19-air1.
+5. A finisher and a takedown as the last accepted clips: their slow motion starts and ends one frame earlier than before; nothing else of them should change.
+   If the knock-out's feel is off, the move is the one commit "ported: the frame's time scale after the hero's states".
+A fatal with "is not hosted" names the path.
+
+### For the next worker
+1. Item 2 (0x115bae0, 0x187cc70), item 3 (the Firing state's animation side), item 5 (the replay on dev/airslow-1: hts_update's dumps have the manager, the
+   system, the clocks; hts_match the component; the resolve's post the global scale), the warp query 0x28c7f70.
+2. A host scenario with a ped webbed from the air (then the window's dt and the trackers' can be the world's) and one with a ped moving into a wall inside the
+   window (the default seed's stick). The bot host's own velocity for the default seed (MeleeGuests, enemy.cpp's `Bot::vel`) in place of the finite difference.
+3. The reaction's start on E + 1 (the StatusWebbedImpact event is queued a frame) and the hit react of E from the shot's own event.
+
+## Lead review of round twenty (claude, 2026-10-13)
+
+Cherry-picked on main 4bbb1a1f2 in data/worktrees/claude-phase1; no conflict; whole tree built; the plugin's cross build passes.
+- [run] 34 of 34 exact names: botstate_react_update_oracle, botstate_wall_window_replay (new), the wall and weapon oracles and
+  replays, webshooter_host, airfire_host, finisher_feel_host, finisher_press_host, takedown_press_host, hit_pause_host,
+  into_collision_host, jump_to_air_host, combat_camera_host, combat_events_host, anim_rate_window_oracle and the neighbours.
+- Lead mutant: `ReactKindUpdate`'s time test `>= 0` for `> 0`: botstate_react_update_oracle fails (the replay passes with it: +0x3c8
+  is 0 in the take). Restored.
+- Live (GTA, plaza), no fatal line:
+  - r20-wall-20261013-092045 (`--button RB --presses 4 --gap 0.7 --dist 8.6 --heading 100`): the ped's last row is
+    react_webbed_wall at the wall's place, as r17 / r18-wall. r20-near (`--dist 6.6 --heading 100`: the ped about 2 m short of the
+    wall): NOT pinned, dead at 3.28 s like a ped in the open (r20-open: 3.25 s). That is the round's player-visible change.
+  - r20-air: air_fire 74; the slowed rows (dt under 0.015 s) are 57, from row 65 to 121 (r19-air2: from two rows later).
+  - The time scale's move after the hero's states, for the finisher: r20-fin (`--button Y,B`): melee_synced 219, 68 slowed rows, dead
+    at 5.12 s, no fatal. r20-take (`--button X --back`): melee_synced 256, no slowed row (the takedown has none), dead at 4.43 s.
+    Whether the finisher's slow motion is one frame earlier against MSM2 now was not measured live; the worker's evidence is
+    dev/airslow-1 and dev/finisher-feel-1's order.
+- Next: the hand pick 0x115bae0 and 0x187cc70, the Firing state's animation side, the slow motion's frame-exact replay on
+  dev/airslow-1, the warp query 0x28c7f70; host scenarios for the three surviving default-seed mutants.

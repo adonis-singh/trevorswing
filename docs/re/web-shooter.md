@@ -869,3 +869,294 @@ kDirection (Up 0xfc9d388b, South 0xa97bead5, North 0x3444af63, Down 0xc5de725a) 
 a kind 6 stick's classes resolve nothing there and the bake's variant match (`BakedClips::corners`, vacuously true without a resolved clip) shows the first baked
 variant of each.
 
+
+## Round fifteen of claude-rangedtarget (2026-10-13): the bot hit react component's tags, the hit react config's defaults, the weapon's input read
+
+### The pose and direction tags (ported: port/botstate/hit_react_tags.cpp, msm2/hit_react_tags.h; from the disassembly)
+The component (class 0xadf08f0): +0x10 a pointer to the bot's object slot (the object: +0x20 the forward row, +0x5f u8 not posed, +0x78 the forward's scale, +0x80 the
+skeleton, +0xd8 the joints' model matrices), +0x48 the owner (+0x98 its mover), +0x310 the BotConfigHitReactGame, +0x354 the anim graph's handle.
+- **0x69acb0(component)**: config +0x84 (the name hash of ActorOrientationJoint), 0x4a5d0d0a "spine" without a config.
+- **0x69cb80(component, joint, withMotion)**: nothing without the joint (0x2b16f20; an object with +0x5f set counts as none). M = the joint's model matrix (0x2b15dc0:
+  the object's +0xd8 array, so the tags are about the pose in the model's own space, not the world). The chest vector is M's third row; with withMotion and a mover
+  it is turned about x (0x3129480) by 45 degrees times clamp((|s| - 3) / 9, 0, 1), to the side of s, where s = the mover's speed over the last 0.1 s (vf27
+  0x350b910(direction, 0.1, 1, 0): the velocity's length, the direction its unit vector or the object's forward when it is zero, vf23 0x350b700) times the
+  direction's part along the object's forward. **kChestFacing 0x6352ddc7** = kChestFacingUp 0xeb10549f when the vector's y is above 0, else kChestFacingDown
+  0xaf749ff1; an AnimChestFacingOverrideEvent 0x11506f5e of the graph's playing instance (Handle_Get of graph +0x70, registry 0xba9da60) at or before its time
+  (duration +0x400 times phase +0x3f4; the query's constructor 0x32566c0 moves the time by the instance's start offset +0x3d0: for a loop by duration * offset and
+  wrapped, else (duration - t) * offset + t) replaces it with the event's ChestFacing value (the DDL object's +0x138, an index of the tag value enum 0xfdd79442
+  looked up in [[0x9e9ba70] + 0x20]; index 0 kAny by its SetDefaults 0x20f4080) unless an AnimChestFacingClearOverrideEvent 0x94fb37c0 is at the same time or later
+  (0x32577b0 finds the latest event of a type within [0, t] from the end of the list). **kZAxisFacing 0x70f2b9d8** = kZAxisTowardsHead 0x34073604 when M's second
+  row has z above 0, else kZAxisTowardsFeet 0xad039457. With a head joint 0x37519912: **kUprightStyle 0xf455132e** = kUpsideDown 0xdf633a68 when the head is more
+  than 25 degrees under the joint (-Atan2(dy, the flat length) in degrees above 25), else kUpright 0xe3f3f57a.
+- **0x69cfd0(component, normal, instance)**: **kDirection 0x04548da6** = kDirectionDown 0xc5de725a for a normal's y above 0.9, kDirectionUp 0xfc9d388b under -0.9,
+  else kDirectionSouth 0xa97bead5 when the object's forward (0, 0, 1 without an object) has a part above 0 along the normal (the bot's back to the wall), else
+  kDirectionNorth 0x3444af63. **kImpactSpeed 0xbe7c190b** = kImpactSpeedFast 0xcfb58e69 from 10 m/s (the mover's vf27 over 0.066 s; no mover: slow), else
+  kImpactSpeedSlow 0xdfd4b670. With an instance both go to its own tag set (0x28f3b50 on instance +0x58 when its flags +4 have 0x2000000 or its pin count +0x36c
+  is not 0, else on [instance + 0x50]); without, to the graph (0x28ce990), with the graph's float Speed 0x16753237 = clamp((speed - 2) / 18, 0, 1) (0x28cebc0).
+BotStateWallStuck::OnEnter calls 0x69cb80(component, 0x69acb0(component), 1) and 0x69cfd0(component, the wall's world normal, 0) before it requests its clips.
+Six of the hunter's clips carry the override event (18f5f2ed, 6acc2360, be606ba6, ceac11f0, d3a92148: Up; c4bebc1f: Down), none the clear.
+
+### The wall classes' groups (data/anim/graph/hunter.tsag; corrects round fourteen's section "The tall classes' tags")
+| class (clip group) | entry tags | clip (length) |
+|---|---|---|
+| React_Webbed_ToWall (cbdf4a0c) | kDirectionSouth + kUpsideDown / North + UpsideDown / North + Upright / South + Upright / Up / Down | d07e31d0 / 2784bfee / b7a382e8 / 675dfc44 (0.233 s each) / e6f8f86d (0.433) / 5e2eef65 (0.267) |
+| React_Webbed_Wall (7893b4fd) | the same six, and Down with 0xd2af81f0 = 0x85e3862c | 308d8b2b (5.7) / c7770515 (4.567) / a5bd4927 (4.6) / 7543378b (5.733) / 68e7e640 (5.867) / 9a65db18 (6.0); ccd6a90d (5.433) |
+The hashes round fourteen named for the other tags (0xbe7c310b, 0x6352d6c7, 0x70f2c5d8 and their values) do not exist; the real ones are above.
+
+### BotConfigHitReactGame's defaults (SetDefaults, vf10 0x1d5a6f0)
++0x58 10, +0x5c 20, +0x60 20, +0x64 15, +0x68 15 (DamageBotOnBreakableBust .. ConcussiveStatusFriendOnFlung), ActiveFinisherBarsRequired 1, CanWallFlop 1,
+ActorOrientationJoint "spine" (0x4a5d0d0a), CanStickToWalls 1, CanCarHoodFlip 1, MinHighChestAboveGround 0.75, MinLowChestAboveGround 0.1, CanBeRangeStealthKilled 1,
+CanBeMeleeStealthKilled 1, StealthKillWallQueryOffset 1.0, +0x9c .. +0x9f 0 / 0 / 1 / 1, +0xa0 .. +0xa4 1 / 0 / 0 / 0 / 0, MaxIronRushDistancePostImpactPct -1,
+ImpactWebDistToWallStuck 1.0, MaxWebFinisherDelayTime 0.3, LimbPinnedStunnedTime 3.0, LightWallHitDetectionDistance 1.0, TimeBeforeFallRecover 1.0,
+MinFallRecoverTime 1.0. The hunter's StandardEnemyHitReactConfig authors of the wall check's values only CanStickToWalls 1 and CanWallFlop 1 (and
+MaxWebFinisherDelayTime 0.5, DamageBotOnWallImpact 20, DamageBotOnBreakableBust 0).
+
+### WeaponGame's input read, vf92 0x1859a30(w, out, input, f, mode) (ported: port/state/weapon_try_fire.cpp `WeaponGameReadInputs`)
+The base's read 0x3734fa0 answers without a user (0x3737cb0), without its button cache (component 0xb21fc70), without an input table, or when the mode's button is 0.
+The button: the u32 at input + 0x18 * mode[+8] + 0x14, kept at w +0x67c. Byte 0: both of the weapon manager's 0x115df10 / 0x115de80(manager, 0x1896da0(manager,
+[w + 0x10])) (the manager: [0x29bd7b0(w + 0x5c8) + 0xd8]), else HeroButtonCache_Pressed(cache, button, f, 0, sinceDown) with sinceDown when the user has a
+HeroWeaponStateFiring component 0xb2639b0 or its component 0xb224210 has bit 4 of +0x934. Byte 1: 0x1056430(cache, button, 0.2, -1, 0, 0), held for 0.2 s. Byte 2:
+0x10569d0(cache, button, f, 1e30, 0, 0), a tap after any hold. Byte 3: 0x10569d0(cache, button, f, the f32 global 0xc27a008, 0, 0).
+f is 0.2 on all 21,870 calls of dev/webshot-5. 0xc27a008 is 0 in the image; IDA has twelve reads and no write; it lies in a block 0xc27a000 that the debug record
+at 0xa890128 names "Weapon" (0xc27a004 is the charge test's switch). The install's triggers are kSingleShotTap = 8 of enum 0x402910d0, the value of
+WeaponTriggerDataGame.TriggerType (+0xc of the mode definition, what vf62 returns): the base try-fire's kind 8 asks for the shot on byte 3.
+
+## Round seventeen of claude-rangedtarget (2026-10-13): from the RB button to HeroWeaponStateFiring
+
+### What dev/webtap-1 shows (hooks weapon_input 0x1859a30, websh_input 0x1886a60, weapon_fire 0x1886dd0, weapon_canfire, weapon_chargetest; 60 fps)
+- **WeaponSettings.TapMaxHoldTime is 0.25** on every read of the take (every weapon's). The block 0xc27a000 is the DDL class WeaponSettings (descriptor 0xa88ffe0, hash 0x9f14920e, 0x10 bytes):
+  +0 OneHitKill, +4 InfiniteAmmo (the charge test's switch 0xc27a004), +8 TapMaxHoldTime ("For trigger type kSingleShotTap, the maximum depress time before release
+  to count as a tap"), +0xc DrawDebugImguiWindow. Its SetDefaults 0x3b20170 writes 0.3, the take's block holds {0, 0, 0.25, 0}; no code writes the block by address,
+  no config of the install has the type and the level asset does not name the member (hash 0x956d7fe6): where the 0.25 comes from is NOT found.
+- **The rule for an RB press**: the web shooter's triggers are asked for the shot on the first frame RB is up again (the pad's release frame or the next), and the tap
+  byte answers when the hold was at most 0.25 s. RB down 3 or 4 frames (the harness's tap): fires. Held 0.15 s (9 frames, 5082 .. 5090): fires (read 5091, fire 5093).
+  Held 0.25 s (15 frames, 5425 .. 5439): byte 2 only (a tap of any hold) on 13 frames, no byte 3, no fire. Held 0.5 s: nothing. While RB is down the weapon is
+  not read at all (87 pad frames, 0 reads): the manager's gadget bit (below) sends the poll to the four gadget weapons, which are read instead (2 triggers each,
+  kind 1, the buttons 0x2fd40183 / 0xc54b889b / 0x36800c53 / 0xd76a5ad6).
+- **The four bytes** (19,079 reads of the weapon, f = 0.2 on every one): 00 00 00 00 on 18,994; 01 00 01 01 (pressed, tapped, tapped within the hold) on 29: from the
+  first read after the release until the Firing state's entry consumes the press (one frame for a tap inside the fire state, two when the hero's state must start, eleven
+  on each take's first tap: 3375 .. 3385); 01 00 00 00 on 4 (the release frame of a tap inside the fire state: pressed since it went down); 00 00 01 00 on 52 (the
+  0.25 s hold). Can-fire answers 1 on all 19,079 calls.
+- **The trigger definitions** (the six `mode` dumps, equal to the install's TriggerList with the class defaults, 19,079 of 19,079): Button 0 / 0 / 0 / 0 / 10 / 10
+  (kInputFire; kNone for the perfect dodge shots), TriggerType 8 x 4 (kSingleShotTap), 1 x 2 (kSingleShot), ResponseType 1 (kFire), TriggerFlags 0, EmitterIndex
+  0 / 1 alternating, AmmoIndex 0, ShotIndex 0 / 0 / 1 / 1 / 2 / 2, AccuracyIndex 16, UserStateIndex 16, FireSoundRange 10, RoundsPerSecond 15. The definitions lie
+  0xc0 apart (0x30-byte list entries in front of each).
+- **At a fire** (ten fires): +0x6d8 (the burst counter) 0 before and after, +0x6dc 1, +0x6e0 3 (the perk's burst), +0x6d0 an f64, the game time of the fire
+  (57.454, 57.603, 57.886, 68.214 ..); the fired trigger's slot state is 3 during the call and 1 again at the next frame's poll; r8 = r9 = the emitter (0, 1, 0, 1 ..:
+  the hands take turns in the take). When the left hand's turn comes, trigger 0 (right) is read first, answers, and trigger 1 is read and taken (reads [0, 1]); on the
+  right hand's turn only trigger 0 is read.
+- Frames (webtap-1 has no Firing hooks; dev/webshot-5 has): press P, RB up P+3 or P+4, the tap read on that frame or the next; inside the fire state Firing is
+  re-entered on the read's frame and the shot leaves 2 frames later (4084 -> 4088 -> 4090, 4102 -> 4106 -> 4108); from idle the hero's state and Firing start on the
+  frame after the read and the shot leaves 3 later (4066 -> 4070 read -> 4071 -> 4074). On each take's first tap the hero's state starts only 10 frames after the
+  first read (3404 .. 3414; webtap-1 3375 .. 3385), the trigger answering every frame until then: which of the hero's states did not ask for the weapon transition
+  there is not looked at. A shot is created on its fire's frame and first moved the frame after (homing_update from 4109 for the fire of 4108); it hits on its eighth
+  update (4116) and the Webbed effect starts the frame after (4117): 15 frames from the third press at 7.65 m.
+
+### The weapon states' poll, HeroWeaponStateDriverLocal 0x146dd50(driver) (ported: port/state/weapon_poll.cpp `WeaponPoll`, msm2/weapon_poll.h)
+The driver (the Local of HeroWeaponStateIdleReady and of HeroWeaponStateFiring): +0x10 the hero, +0x110 the cache, +0x120 the manager, +0x128 the weapon's handle of
+the state, +0x130 the trigger index, +0x134 the fire result, +0x138 the weapon's handle (-1), +0x140 / +0x144 the Firing request's trigger and its kind. The poll
+builds a table of eleven 0x18-byte button entries on its stack ({the device [[cache + 0x70] + 0x48] + 8, 0, 0, the action}), the actions the u32s at .data
+0x99e9f38: 0x9d43c80f (kUseGadget), 0x29fa2b69, 0xce5cf705, 0x5a1ef6a4, 0xa2558c45, 0, 0x04453c00, 0x73420c96, 0xa120fda2, 0x07674961, 0 (a trigger's Button
+indexes it: kInputFire is kUseGadget, kNone is 0). In order: the words cleared; a request handed in (manager +0x928 with +0x92c == 1 and its weapon, 0x115dd90 /
+0x115dc50 / 0x115d990) taken; **while the manager's +0x934 has bit 4** and 0x1451dc0(hero) does not forbid it: the weapons of the manager's slots 6 .. 9, each with its
+gadget button written into the table's first entry, until one answers (then 0x115e0a0); **else** slot 3's weapon and, when that did not answer and 0x1451e00(hero)
+does not forbid it, slot 0's. 0x115bac0(manager, slot) is the slot's weapon (0x3746d10; with bit 4 of manager +0x8f1: slot 0 is manager +0x8d0 and the others none).
+The two hero tests are volume queries (0x1454640: a byte of the volumes the hero stands in, +0x23 / +0x24). With an answer: the manager's stored request cleared
+(0x115d980), and the answer dropped when a Firing state with a pending shot exists (0x115dfb0) and the result is 1; without one: the manager's stored request comes
+back when it is usable (0x115dd50 / 0x115db00). Last: an answer the manager may not fire (its vf33 0x115ab10) is dropped, with the stored request, unless the trigger
+has kPassiveFire (TriggerFlags bit 1) and the manager's +0x744 has none of 0x300.
+- **0x146daf0(driver, weapon, table, action)**: the weapon's words for the shot (+0xac and +0x111 0; +0x68 |= 0x80 | 0x20000 | 0x2000 | 0x4000 | 0x40000; +0xec the
+  hero's velocity, (mover +0x2d4 - mover +0x3c4) / mover +0x44c, 0 for a dt not above 0; +0xf8 = mover +0x304 over the dt; +0x114 = mover +0x2f8 (12 bytes); +0x130
+  the handle of 0x35135e0(mover) with flag 0x200000, or 0 without), then the weapon's vf21(table, 0.2, &driver +0x130); an answer stores the weapon's +0x5bc as the
+  handle and, for the results 1 and 9, calls its vf130 (+0x410)(0, 0, 0, 0).
+- **The gadget bit, 0x115e770(manager)**: +0x934 bits 4 and 5 cleared; nothing more unless the byte 0x99e7bf4 is set (1 in the image) and one of the slots 6 .. 9 has
+  a weapon (0x3747310). Then bit 4 = (the action 0x7c2bc4e7 (the u32 0x99e7ce0) is down, or held for the hero config's +0x44, or the toggle bit 6, or a gadget
+  button was pressed) and the manager may fire and 0x115b0a0. Read, NOT ported: a hero without gadget weapons never has the bit, and the web shooter is then asked
+  on every frame.
+
+### The trigger loop, WeaponGame vf21 0x1858060(w, table, f, out) (ported: `WeaponGameTryFireAll`)
+The hand: 2, or with a user (0x3737cb0) and its HeroWeaponManager (0xb2240a0) 0x115bae0(manager, vf131(w, buffer, 0, &the user's position)). Nothing is asked while
+a trigger of a kind other than 4, 11 and 12 is in slot state 3, or (config +0x140) in a state above 2. Then every trigger in order through vf22 with a zeroed
+answer: the first that answers and whose definition (list entry +0x18, of class 0x18b5f6c5 at entry +0x20) has HandType (+0x60) equal to the hand is the result and
+ends the loop; an answer of another hand is kept while out[1] is 0. After a loop without a hand match: a kind 12 definition with the result 1 asks vf106 (+0x350)(w,
+[w + 0x624] == 2, index, 0) for the charged trigger's index and, when the byte is 2, posts the message 0xbfa51f62.
+0x115bae0 (read, NOT ported): with an aim target (manager +0x8d8's +0x128 object), the hand on the side of the target unless both arms reach; else by the angle
+between the hero's forward and the aim direction against the hero config's +0xc4 / +0xc8 and, within its +0xc0 seconds of the last fire (manager +0x890), the
+other hand than the last (manager +0x88c).
+
+### The slot state, 0x3738420(w, index, state) and the timed state 0x3676910 (ported: `WeaponSetSlotState`, `TimedStateSet`)
+A slot (0x38 bytes from w +0x188): +0 the state, +1 the state before the last change, +2 flags (bit 0 set by every set; bit 1: the clock 0x34588b0; bit 2: the input
+time 0xc10e6f8; bit 3: the object of the handle at +8 through 0x28a5340; else the game time 0xc10e6e0), +4 the f32 time of the set, +0x28 the u32 0xc10e6f4.
+The fire mode accessor 0x3984880(config, index) is the list's data (0x3098730(config + 0xd0)) + 0x30 * index; the count is config +0xd8.
+
+### The Firing request, 0x146e350(driver) (ported: `WeaponFiringRequest`), and the manager's side
+HeroWeaponStateIdleReadyLocal's CheckTransitions 0x1472050 is 0x146e350 || 0x146e150 (the latter asks for HeroWeaponStateIdleReady again on a weapon change; read,
+not ported). 0x146e350 by the result: 8: the weapon's vf78 when the manager may fire, words cleared; 2: its vf26 (cancel), words cleared; 1 and 9: without the weapon
+the words are cleared; a kPassiveFire trigger (and manager +0x744 without 0x300) fires through vf24 with no state; nothing when the manager may not fire; **when
+0x115df30(manager) or a Firing state with a pending shot (0x115dfb0): 0x115e100 stores the words in the manager** (+0x910 the trigger, +0x914 the result, +0x918
+the handle; +0x920 the time unless a usable request with its weapon was there), which is what the hero's weapon transition HTM +0x688 reads; **else the manager's
+vf58 (+0x1d0) is asked for HeroWeaponStateFiring** (0xb2639b0) with a request of 0x146f0a0's base: +0x23 u16 the handle, +0x25 the manager's +0x874, +0x26 the
+result, +0x2a the trigger index (before it, a trigger whose UserStateIndex is under the config's +0xc8 announces that state through 0x113a320).
+0x115df30: the manager's mode (0x115c140) 3: true; 1: false; 2: true unless the hero's weapon transition ran after the mode's change and this frame (TM +0xb70,
+which HTM +0x688 writes, above manager +0x880 and not under the frame counter). So in the fire states (mode 1) a tap re-enters Firing on its frame, and from idle
+(mode 3) the hero's state comes first.
+HeroWeaponStateFiringLocal's OnEnter 0x14713b0 (read; its two effects hosted): driver +0x140 = the request's trigger; **0x115d980: the manager's stored request
+cleared**; for a trigger of a kind other than 4, 11 and 12 with Button 0, 1, 4, 8 or 9: **the button's press consumed** (0x146da50: HeroButtonCache_Consume of the
+table's action with window 0; a gadget slot's own button too), which is why a tap answers the poll for one Firing entry.
+HeroWeaponStateFiringLocal's CheckTransitions 0x1471710 (read, NOT ported): with the result 1 (or 2) it is 0x146e350 again (+0x149 set on a re-entry); for the
+charge-up kinds the weapon's vf25 / vf26 by the phase; it asks for HeroWeaponStateIdleReady when the weapon is gone, when the state's phase (+0x108 of the
+processor, a timed state) is 4, or through 0x146e150 when the trigger's slot is back in state 1.
+
+### HeroWeaponStateFiring's timers, 0x146f900(state, definition, result) (read in part, NOT ported)
+OnEnter 0x146ec80: +0x120 the trigger (request +0x2a), +0x18c the stance 0x115bf00(manager) (3 in the takes), +0x170 the interval 1 / vf48(w, 0) (the rounds per
+second), +0x124 the trigger's kind, +0x190 its HandType, manager +0x874 = request +0x25, then 0x146f900. There: +0x138 the fire animation (the definition's
+FireAnimName hash, +0x44; empty in the install, so by the stance: 3: 0x7da387ea, or 0x10dfef3d for the left hand; other stances other names), +0x13c the additive
+one (+0x94); +0x160 the base delay and the playback rate from the time of the event 0xf1e15095 in that animation (0x32570a0(actor, animation, event)) against
+the weapon's +0x6bc or the hero config's +0xd0; for the stances 3 and 4: +0x164 = base + config +0x88 (-1 when that is negative), +0x168 = that + config +0x8c,
+**+0x17c = base + config +0xe0** (the firing-over time: 0.1333 in the takes), +0x16c = base + config +0x84, +0x180 = config +0x80 (0.3 in the takes); then the
+state's phase +0x108 by the kind (1, 2, 7 .. 10: phase 3 with its flag bit 0 cleared). The config is 0x107db70 of the hero's component 0xb1f26d0's +0x80 (its class
+and the install's file are not looked up). What makes the shot leave 2 or 3 frames after the entry and the state end 39 frames after it is in the batches
+0x14702a0 / 0x1470990, not read.
+
+### The wall check's timing and seeds (round seventeen, item 3: in part)
+- **The window's countdown** is the head of the behavior's update 0x4a84d0(behavior, dt) (ported: port/botstate/wall_setup.cpp `WallWindowStep`): the delay +0x3b4
+  loses the dt while it is above it (also for a dt under 0 or not a number); once it is not, it is 0 and the window +0x3b8, while above 0, loses the dt (0 when it is
+  not above the dt). Then the update switches on the reaction's kind (+0x34, 45 cases through the table at 0x4a8d18): kinds 0 and 8 (the takes' reaction) go to
+  **0x4bfa40**, which asks the virtual +0x60 with the time +0x3c8, then 0x4bc740 and, in a state 0x843c90 answers for, 0x4b2b00, and ends the reaction through
+  the virtual +0x68: read as far as that, NOT ported; which of these asks the wall check 0x4b2810 on which frame is not read (0x4a84d0 itself calls it only for
+  the kinds 0x1c and 0x1f). After the switch 0x327c3a0 tests the reaction's state ("State %s failed in BehaviorBotReactGraph").
+- **The default seed 0x62d5d0(component)** (ported: port/botstate/wall_trajectory.cpp `TrajectoryDefaultSeed`), made by 0x62d9a0 when nothing seeded the frame:
+  the velocity is the mover's (its vf16(&out, 1)) and the gravity the mover's +0x61c when its +0x716; with a state of the class 0x3f5600() on the bot's state
+  component 0xc247f40 (0x3675a90) that state's velocity 0x8333d0 and the negative of its 0x833130; else with one of the class 0x3f5ba0() its 0x848400 and minus the
+  size of its 0x8483f0; else no gravity while a state of the class 0x3f68c0() exists. The displacement is velocity x the look-ahead +0x6cc with y plus gravity x
+  look-ahead squared x 0.5; an earlier seed's displacement stays when the new one is not longer; +0x694 the velocity, +0x6a0 the gravity, +0x684 and the time
+  test +0x6c9 set. The classes' names are not read (their getters lie beside BotStateFlung's and BotStateKnockUp's enters 0x8341b0 / 0x8484f0).
+- **The plain shot's WallStickDistance**: ShotWebShooterPrius's SetDefaults (vf10 0x1c2e910) writes +0xd4 = 1.0 (and +0xd0 = 3), the value the takes' event
+  carries; the install authors 2.5 for the charged blast only.
+- The wall state's warp query 0x28c7f70: not read.
+
+## Round eighteen of claude-rangedtarget (2026-10-13): HeroWeaponStateFiring
+
+### The state (0x1a0 bytes; ported: port/state/weapon_firing.cpp, msm2/weapon_firing.h)
+Words: +0xf0 the manager, +0x100 the weapon's handle (the request's +0x23, base OnEnter 0x14721c0), +0x108 the phase (a timed state; +0x10a its flags, +0x10c the
+set's time, +0x110 the state's actor handle), +0x114 / +0x118 / +0x11c the fire, additive and base animations' handles, +0x120 the trigger, +0x124 its kind, +0x128
+(phase 2 ends without the animation; 1 at every exit of the takes, set by unported code), +0x129 (no fire animation needed: the definition's flag bit 10), +0x12c
+0x146f590's answer, +0x138 / +0x13c the fire and additive animations, +0x140 .. +0x148 three names of stance 1, +0x14c / +0x150 the two hands' weights (manager
++0x840 + 4 * hand), +0x158 the manager's +0x838, +0x160 the fire time, +0x164 / +0x168 the pitch hold and blend out, +0x16c the length, +0x170 the interval
+max(1 / vf48, 0.0333), +0x174 / +0x178 the wrist snap, +0x17c the firing-over time, +0x180 the post fire duration, +0x184 / +0x188 two animation times (1e30),
++0x18c the stance (the manager's +0x888 at the entry), +0x190 the hand, +0x194 a shot is pending, +0x195 the state animates, +0x196 (stance 4 taken), +0x197.
+- **The constructor 0x146f250** (ClassInfo 0xb2639b0 +0xc0 / +0xd0): the phase {0xff, 0xff, flags 0} set to 0xff, the three handles 0. **vf10 0x146e870**: the
+  phase's flags (& 0xf9) | 8 with the handle of 0x29ba730(state): the hero actor's clock; phase 0; +0x138 = 0xda3e8326, +0x194 = 1, +0x195 = 1, +0x15c = 1, every
+  timer -1, +0x184 / +0x188 = 1e30, the hand 0; three listeners (0x29b9ef0).
+- **OnEnter 0x146ec80(state, request)**: the trigger (request +0x2a), the stance, the component 0xb1f1e20's vf10(0x4000000); with the weapon: the definition
+  0x3737c80, 0x185a700, the interval; the result 9 calls the weapon's vf23 and clears +0x194; the kind and, for the class 0x18b5f6c5, the hand (unless 2); the
+  manager's +0x874 = request +0x25; 0x115b6c0 (bit 2 of +0x8f0 cleared, 0x115c7c0); the manager's slot of the weapon (0x115bee0: ten 0x28-byte slots, the handle at
+  +0x6c) selected through 0x115cac0 (left) or 0x115cb20(.., 1); **0x115ca80: manager +0x890 = the game time, +0x88c = the hand** (what the hand pick 0x115bae0
+  reads); the timers; the component 0xb21c650's 0x1013280, 0xae83570's 0x418b20(0x99, 0) unless the weapon's class is 0xba19e50 / 0xba19c40, the message 0xc38cf030.
+- **The timers 0x146f900(state, definition, result)**. The config is HeroGadgetConfig (0x107db70 of [cache + 0x80]; reflect.tsv; SetDefaults vf10 0x1f2a330):
+  +0x58 PartialTweenFireData (stance 1: +0x60 ExtensionHoldTime 0.2, +0x64 RetractTime 0.25, +0x68 RetractRelativeEndTime 0.05, +0x6c WristSnapStartTime 0.033,
+  +0x70 WristSnapExtensionTime 0.133, +0x74 InterruptTime 0.25), +0x78 AimDualFireData (stances 3 and 4: +0x80 PostFireDuration 0.3, +0x84 AimDuration 0.6, +0x88
+  PitchHoldTime -1, +0x8c PitchBlendOutTime 0.25), +0xc0 SwitchHandTime 2, +0xc4 / +0xc8 the hand angles 60 / 180, +0xcc DefaultFireAnimTime 0.1, +0xd0
+  DefaultFireTime 0.1, +0xd4 InitialHipFireTime 0, +0xd8 DefaultPitchHoldTime 0.1, +0xdc DefaultPitchBlendOutTime 0.1, +0xe0 DefaultPostFireInterruptTime 0.1, +0xe4
+  DefaultPostFireStopDriverTime -1, +0xe8 DefaultPostFireIdleTime 1. The install authors DefaultFireAnimTime 0.0333, DefaultFireTime 0.0333,
+  DefaultPostFireStopDriverTime 0.198 (and AirFireData, the recharge, QuickSelectData).
+  In order: a kPassiveFire definition (flag bit 1, the manager's +0x744 without 0x300) does not animate (+0x195 = 0); a definition with ShotIndex 16 or of kind 12
+  has no pending shot and does not animate; the animations from the definition (+0x44, or +0xa4 with aim type 0 and the weapon config's +0x221; +0x94), else by the
+  stance and hand (3: 0x7da387ea / 0x10dfef3d, or 0xb069c2ea / 0x6428fd35 with the actor component's flag 0x8000; 4 the first pair; 1: 0x23a80d26 / 0xc6acc5cb; 0:
+  0xda3e8326 / 0x29f12e80 or 0x17de6a2f). **The fire time**: the weapon's +0x6bc when it is not under 0, else DefaultFireTime (InitialHipFireTime on the hip fire's
+  path: [cache + 0xd8]'s 0x115c6e0 false, the weapon config's +0x221, aim type 0; stance 2: the fire event 0xf1e15095's time in the playing animation). The
+  animation's rate is that event's time in the fire animation (0x32570a0; DefaultFireAnimTime without) over the fire time. Stances 3 / 4: **+0x17c = the fire time +
+  DefaultPostFireInterruptTime, +0x16c = the fire time + AimDuration**, +0x164 / +0x168 from PitchHoldTime / PitchBlendOutTime when above 0, +0x180 =
+  PostFireDuration. Stance 0 (and 2): the Default pitch times, +0x17c the same, +0x16c = the fire time + DefaultPostFireStopDriverTime when that is above 0. The phase
+  by the kind: 1, 2, 7 .. 10: 3 (flag bit 0 cleared); 4: 3 for the result 1, else 1; 11, 12: 1; else 4. Then the animations' requests (0x146f1c0, 0x146f0e0), and
+  **without the fire animation's entity where one is needed the fire time is 0**; the entity's rate (+0x404, within -20 .. 20); 0x1470990(state, 0), 0x14702a0(state, 0).
+- **The batch 0x146eff0(list, n, dt)** (ClassInfo +0x18), per state whose +0x25 has bit 0 and not bit 1, with dt * +0x18: 0x1470ff0, 0x14702a0, 0x1470990 (the last
+  two: the stance's base animation and the animations' weights; read in part, NOT ported).
+- **The update 0x1470ff0**: phase 1 -> 2 unless the fire animation's slot is in the graph's mask +0xa0 and not in +0xa8; phase 2 -> 3 with +0x128 or when 0x8f3b90
+  says the animation is done; **phase 3: with a pending shot and a fire time not under 0, the shot (0x146f3d0) once 0x3676890(phase) >= the fire time, and nothing
+  more while a shot is pending; then phase 4 when the length is above 0 and the time has reached it**, or the manager's stance left the stance's group (3 / 4, or 3
+  itself), or became 2, or (other stances) the animation is gone or done.
+- **The fire 0x146f3d0**: +0x194 = 0; the weapon of 0x115cfe0(manager, handle), or the manager's weapon of the class 0xba19920 when its two tests hold or the aim
+  target's component 0xae9afe0 says so; the trigger, or 0x115bfe0's when the manager's +0x8f1 has bit 3 and the fire animation's variable 0x65df552d is not 0; the
+  weapon's vf24 (+0xc0).
+- **0x3676890(timed state)**: the clock by the flags (bit 1: 0x34588b0; bit 2: the input time; bit 3: the handle's object, 0x28a5340; else the game time), as an f32,
+  less the set's time, not under 0.
+- **The Local's CheckTransitions 0x1471710** (the driver's +0x140 the trigger, +0x144 its kind, +0x148, +0x149): IdleReady when the weapon is gone; when the manager
+  may not fire or the weapon has no slot (0x3746dc0): the kinds 3, 4 and 11 drop the poll's words, a pending shot or phase 4 asks for IdleReady, else nothing more
+  unless the manager may fire; the poll's result 0 handles the release once (kind 11: vf25 or vf26 by the slot's state; 3: vf25; 4: vf26 in phase 2); the result 1
+  of a kind 4 in phase 2 fires; else the results 1 and 2 go to 0x146e350 (+0x149 on a re-entry); a slot back in state 1 asks 0x146e150; **phase 4 asks for
+  IdleReady**. 0x146e150: IdleReady (request +0x26 |= 4) for a hero state of the class 0xb2503d0 with the manager's +0x934 bit 2; else when the slot's weapon key
+  (0x3747230: ((+8 & 0x7ff) << 20) | (+0xc & 0xfffff)) is not the driver's +0x12c and the manager's vf32 allows, with +0x26 |= 1 or 2 by its vf54 / vf35 / +0x8f0.
+- OnExit 0x146ea70 (read, NOT ported): the manager's 0x115ca50(hand, +0x14c, +0x168 - +0x164) and 0x115caa0(+0x158, ..), the animations' ends, manager +0x864 = 0.
+
+### What the takes show
+Every one of the 37 firing_exit dumps (webshot-5 15, webshot-4 10, airfire-1 12): stance 3, +0x160 0.0333, +0x164 / +0x168 -1, +0x16c 0.6333, +0x170 0.0667,
++0x17c 0.1333, +0x180 0.3, the phase's flags 8 (9 once phase 4 was set), the animation 0x7da387ea (right) or 0x10dfef3d (left). The entry-to-shot frames: 2 or 3 by
+the frames' recorded dt on the ground (the sum of two is 32.8 .. 34.2 ms against 33.3); in the air's slow motion the phase's clock advances 14.4 ms a frame.
+
+## Round nineteen of claude-rangedtarget (2026-10-13): the air shot's slow motion, TapMaxHoldTime's source
+
+### The hero's time scale (ported: port/timescale/hero_timescale.cpp, msm2/hero_timescale.h; from the disassembly)
+- **The air assist, the melee system [cache+0x178]** (+0x128 the kind, +0x12c a delay, +0x140 bit 5): 0x10b9400(melee, kind, delay) stores both and, for a delay
+  under 0, calls 0x10b95e0: bit 5 on, the delay -1, HeroMeleeConfig (0x107ddc0 of [cache+0x80]) + 0x7e8 (kind 1, AirAssistFireGadget), 0x7b8 (3,
+  AirAssistJumpOffTarget), 0x818 (4, AirAssistAirCounterDodge, channel 0x14) or 0x790 (any other, AirAssistDefault); a MeleeAirAssistData is 0x28 bytes (+8
+  Enabled, +0xc HeroTimeScale, +0x10 WorldTimeScale, +0x14 Duration, +0x18 BlendInTime, +0x1c BlendOutTime, +0x20 AllowExternalTimeScaleToAffectHero; SetDefaults
+  vf10 0x1f4af00: 1, 1, 1, -1, 0, 0, 0); when Enabled the request {record 4, the five floats, channel 0x13, +0x1c 0, +0x1d AllowExternal} goes to 0x1100b70. 0x10b6c30:
+  0x11006d0(manager, 4, -1.0), bit 5 off. 0x10b7f30: record 4 running. What counts a delay of 0 or more down is not read.
+- **HeroTimeScaleManager [cache+0xb0]** (ClassInfo 0xb223b40): six records of 0x28 bytes from +0x4c (the layout is in the header), +0x48 the match component's
+  handle, +0x21c record 3's target, +0x220 the channel last set. **0x1100b70 start**: the record's targets and times, its start values the global scale (0x9f97430)
+  and that times the actor's scale [actor+0x90]. **0x11006d0 stop(record, time)**: a time under 0 is the record's own BlendOutTime; not above 0 ends the record;
+  else the blend out's time (times how far a running blend out has to go, LinearStep 0x424bc0) and a duration of 0.001. **0x1100990**: bit 3. **0x1100c90 update(dt)**:
+  the real dt is the frame's sim dt 0xc10e6e8 over the global scale; record 3 stops when its target is gone; the least scale of the channels no record uses (the
+  external scale); per running record: the blend's time left counts down by the real dt, the duration by dt; at the duration's end bit 0, the blend out's time cut
+  to how far the blend in came, the start values the scales of now, the world's target 1; the hero's and the world's value by the blend (while blending out the hero's
+  target is the global scale: the actor's scale returns to 1); a record with no duration and no time left ends. The first running record gives the world's scale,
+  the hero's and the channel (record 5 not when HeroWAMUser's +0x16c has bit 2; else record 5 joins with the smaller of each). A hero scale above 0 goes to the
+  ActorTimeScaleMatchRealTime component (created when missing), else the component is removed; a world scale above 0 is set on the channel (0x2db0190, rate -1,
+  type 0, or 2 for record 5 alone), the channel before cleared (0x2daf240) when it differs; else the last channel is cleared and +0x220 = -1.
+- **0x2daf240(system, channel)**: the channel's TimeScale components removed, its request slot reset, then 0x2db0190(channel, 1.0, -1, null, 0).
+- **ActorTimeScaleMatchRealTime** (0x68 bytes; ClassInfo 0xc2039b0; the prius' defaults 0x3823f50: MaxTime -1, BlendOutTime 0): vf10 0x33682a0: +0x60 over the
+  double global scale 0xc10e6a0 (0 when that is not above 0), not under 1 with +0x64. The system's update 0x33685f0 calls 0x3367fc0(comp, dt) per component: MaxTime's
+  countdown starts a blend out toward 1; within 0.0001 of 1 while blending out the component removes itself; then 0x28a6230(actor, scale): the actor's +0x94 takes a
+  value that differs by more than 0.0001 and the actor is queued (+0x10 bit 14, the list 0xc0bec88) for the engine to apply it to +0x90 and the components' +0x18
+  (that pass is not read). vf3 0x3367dd0 (the release): 0x28a6230(actor, 1.0).
+
+### What dev/airfire-1 shows (first chain: afl_enter 3803, the shots 3805 and 3823, afl_exit 3865)
+The hero's scale (the Local's +0x18 at the batch) is 1.06457, 1.13997, 1.23597, 1.35463, 1.50726, 1.7 on 3806 .. 3811, 1.7 to 3848, then 1.35524, 1.14355,
+1.01130, 1; the frame's sim dt is 0.90 .. 0.49 of the real interval on 3806 .. 3811, about 0.5 to 3848, and back at 1 on 3854: the manager's first update is in the
+event's own frame, the duration (0.35 s of the hero's time, restarted by the second shot) ends 25 updates after it, the blend out takes six.
+
+### WeaponSettings.TapMaxHoldTime
+The settings block "Weapon" (.data 0xc27a000; its record 0xa890128) is loaded by its callback 0x3b20130 (0x30a38f0(block, source, descriptor 0xa88ffe0, ..)) from the
+exe's embedded settings text (image 0xa0282f0, 0x16481 bytes, encrypted with the 32-byte key at 0xa0282d0; port/settings `DecodeEmbedded`), which has
+`Weapon { TapMaxHoldTime = 0.25 }` over SetDefaults 0x3b20170's 0.3.
+
+## Round twenty of claude-rangedtarget (2026-10-13): when the wall check is asked, the trajectory check's frame
+
+### The update of the reaction kinds 0 and 8, 0x4bfa40(behavior) (ported: port/botstate/react_update.cpp `ReactKindUpdate`, msm2/wall_hit.h)
+BehaviorBotReactGraph's vtable 0x530eb38: vf1 0x4a7dc0 (the behavior's start: caches the components' handles, runs vf16 0x4a9c20, then the trajectory check's
+0x62d9a0), vf4 0x4a84d0 (the update: the wall words' countdown, then a switch on the kind +0x34), vf7 0x4a8dd0 (the component of the handle +0x64 -> 0x62d9a0: the
+per-frame call, after the update), vf12 0x4a8e00, vf13 0x4a8ef0 (the reaction's end), vf14 0x4a9030 (the react graph manager's current result to vf15), vf15
+0x4a9080, vf17 0x4a9d10.
+- 0x4bfa40: the behavior's BotStateHitReactGame (0x327c1c0 with the class 0x3f59c0, whose name string is in its getter); arguments {time -1, direction 0, flags}
+  with flag bit 0 and the time +0x3c8 when that is above 0; **vf12(behavior, &args)**; when it took nothing 0x4bc740; when that took nothing and the hit react
+  state is done (0x843c90: its +0xdc against the entity's +0x400 x +0x3f4, else the state's vf7) 0x4b2b00; when nothing took and the state is over (0x327c320),
+  +0x498 bit 1 is set or the hit react was done, vf13 with a record that is zero but two -1.0 and the bit.
+- **vf12 0x4a8e00**, each step ending the update when it takes: vf14 (the pending reaction: react_pick -> react_exec), **0x4b2810(behavior, 0) the wall check**,
+  0x4bd070 (reads system_PlummetRescuerConfig), with flag bit 2 0x4b2eb0(behavior, -1), 0x4b6110 (vf15 on the manager's result at +0xc48), 0x4b2750 (the manager's
+  +0x15c48 record, key 0xce972d0a), with flag bit 0 vf17(behavior, -1, -1, time, direction or null by bit 1).
+- 0x4bc740: the hit react component ([[behavior + 8] + 0xe8] + 0x1c, a 0xadf08f0; read through null without one) has a time +0x3b0 (f64); when the game's time
+  0xc10e6e0 less it is 0 (or not a number) 0x4bc4b0 -> 0x4bc510(behavior, 0, the actor's component 0xb8792d0, 0.25), which builds a DamagePacket and runs the
+  react graph. What stamps +0x3b0 is not read.
+- So **the wall check is asked on every update of the kind that starts no pending reaction**. dev/webshot-5 (4117 / 4118 / 4119) and dev/webopen-1 (3444 /
+  3445 / 3446): on the effect's frame E the behavior starts (vf1: react_pick from another stack depth) on the shot's own event; on E + 1 the update's vf14 starts
+  the StatusWebbedImpact reaction (react_exec answers 1; the wall words are set up: types 1 / 0 / 1, delay -1, window 0.1; +0x3c8 = -1, +0x498 = 0x20); from
+  E + 2 on vf14 answers 0 and 0x4b2810 is called every frame, also after the window is spent (it returns before the query then).
+
+### The trajectory check's frame (dev/webopen-1, hooks re/specs/gadgets/wall_window.spec)
+Per frame and bot, in this order: **0x62dbc0** (the component's batch update: the probes' results), **0x4a84d0** (the behavior's update: countdown, 0x4bfa40, the
+wall check's query 0x62c030), **0x62d9a0** (vf7: the default seed 0x62d5d0 when nothing seeded the frame, then IssueCollision 0x62cb00). The reaction's setup on
+E + 1 makes a new component (another address than E's) and seeds it by distance (1.45 m along the shot); that frame's 0x62d9a0 issues it. The check on E + 2
+reads those probes. Every later frame's probes are the default seed's: in the take the mover's velocity 0.87 .. 1.43 m/s (about 0.87 of the bot's move per frame
+over the frame's dt), no gravity, a displacement of 6 .. 10 cm, the time test on. The window: 0.1 s less each update's dt from E + 2, six checks with a query
+(3446 .. 3451, 0.000431 s left at the last), none on 3452.

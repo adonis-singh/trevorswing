@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -144,6 +145,7 @@ enum class Move {
     WebStrike,     // HeroStateWebLineFire / HeroStateTraversalStrikeFlight: the air web strike (HostWebStrike)
     WebFire,       // HeroStateStationaryFire: the RB web shooter on the ground (HostWebShooter)
     SyncedThrow,   // HeroStateSyncedThrow: the web yank's kick throw of a ped (HostSyncedThrow)
+    JumpToAirTarget,  // HeroStateJumpToAirTarget: the jump up to a launched ped (HostJumpToAirTarget)
     WebWhip,       // HeroStateWebYankAndThrow: the web whip on an armed ped (kind 0x13), the web throw of an unarmed ped or a vehicle (HostWebWhip)
 };
 
@@ -178,6 +180,7 @@ struct EnemyHero {
     Mat4 world{};  // the hero's matrix (feet, scale 1)
     bool attack = false;
     float time = 0.0f, impact = -1.0f, release = -1.0f;
+    float lead = 0.0f;  // the impact manager's fire lead this frame (wam.h ImpactFireLead): the guests join once impact <= time + lead, the fire's own test
     uint32_t guestClass = 0;
     std::vector<int> guests;
     uint32_t wamFlags = 0;  // the hero's HeroWAMUser +0xec WAMUserStateFlags (the react context's damager state)
@@ -220,12 +223,15 @@ struct MeleeGuests {
     virtual bool syncActive(int ped) const = 0;
     // A melee move's manager (HostMeleeSynced on the real SyncedAnimManager): the hero's Start comes before the guests' reactions, so the ped is a
     // participant first as a preview: a private graph that plays guestClass from time 0 (the engine's guest instance at the hero's Start), the ped itself
-    // untouched. syncRefresh (every frame) puts the ped's matrix on the preview; syncJoin returns the bot's own actor (over the graph its reaction
-    // plays) once its synced reaction started, null before; from then on the bot is driven: syncPlace(ped, the manager's placed transform) every frame.
+    // untouched. syncRefresh (every frame) puts the ped's matrix on the preview. join: the bot's synced reaction calls it from its own start, in the
+    // bot's frame, with its own actor (over the graph its reaction plays) and the request of its class: the manager's Join, that request, the manager's
+    // Start of the guest, in the order of BotStateSyncedHitReact's OnEnter 0x888980 (0x369d2e0, the class request, 0x369cc80: Join's tags are on the graph
+    // when the class picks its clip); false: the manager is gone and the request was not called. From then on the bot is driven: syncPlace(ped, the
+    // manager's placed transform) every frame.
     // syncDriven: still the manager's (false once the reaction ended or the ped left). syncPreviewEnd: the move ended, the preview and the drive go.
-    virtual SyncedActor* syncPreview(int ped, uint32_t guestClass) = 0;
+    using SyncJoin = std::function<bool(SyncedActor*, const std::function<void()>& request)>;
+    virtual SyncedActor* syncPreview(int ped, uint32_t guestClass, SyncJoin join) = 0;
     virtual void syncRefresh(int ped) = 0;
-    virtual SyncedActor* syncJoin(int ped) = 0;
     virtual bool syncDriven(int ped) const = 0;
     virtual void syncPreviewEnd(int ped) = 0;
     // The web whip took the ped's weapon (webwhip.h): MSM2's AI of the ped stops and it stands where it is until weaponStrike or weaponRelease.
@@ -247,6 +253,13 @@ struct MeleeGuests {
     virtual void carryPlace(int /*ped*/, const Mat4& /*hold*/, float /*phase*/) {}
     virtual void carryThrow(int /*ped*/, const Vec3& /*dir*/) {}
     virtual void carryAbort(int /*ped*/) {}
+    // The BotStateKnockUpCommunicator of the ped's bot (msm2/bot_knockup_comm.h), the hero's side: knockUpHero is one of its three setters (Arrival:
+    // 0x848f50 with the time the hero still needs, HeroStateJumpToAirTarget's message; Reached: 0x848f20, HeroStateMeleeAir's processor OnEnter; both
+    // add the component when the bot has none; Release: 0x848ef0, those states' exits, only on a bot that has one). knockUpPoint: the component's
+    // +0x5c and +0x6c (where BotStateKnockUp will be at the top of its rise), as HeroStateJumpToAirTarget's 0x1242c70 reads them; false: no component.
+    enum class KnockUpCall { Arrival, Reached, Release };
+    virtual void knockUpHero(int /*ped*/, KnockUpCall, float /*time*/) {}
+    virtual bool knockUpPoint(int /*ped*/, uint8_t* /*active*/, Vec3* /*point*/) const { return false; }
 };
 
 struct Output {
@@ -261,6 +274,7 @@ struct Output {
     Mat4 cameraFollow;  // the follow camera after FollowCameraMover frame B, before the roll / pitch effects and the
                         // shakes: what MSM2 recordings give as its camera (mover_frame_b post 'cam')
     float cameraFov;    // the MSM2 camera system's FOV as GTA's vertical FOV in degrees (SET_CAM_FOV)
+    int combatCamera;   // MSM2's combat camera (g_combatCamera): 0 the follow camera is the hero's, 1 the blend into the combat camera, 2 the combat camera
     // The hero is in HeroStateIdle or HeroStateRun on the ground and the hero graph's layer 0 holds that class alone
     // (MSM2's crossfade out of a landing or roll is over): a hand-back to GTA locomotion now carries the pose over
     // without a snap (docs/log/claude-freeplay.md "kinematic hosted ped").
@@ -366,6 +380,9 @@ inline bool g_oneHit = true;
 // The hero's focus bars kept full (user, 2026-10-12: "always full"); the ctl command `focus_full 0` turns it off for
 // comparisons with MSM2 references (the bars then stay as the save leaves them, without a source of focus).
 inline bool g_focusFull = true;
+// MSM2's combat camera hosted in fights (combat_camera_host.h): off until its stand-ins are ports and a live look accepts it; the ctl command
+// `combat_camera 1` turns it on.
+inline bool g_combatCamera = false;
 
 // A ped near the hero (MSM2 space) as MSM2's avoid list [cache+0x2c0] reads it (fn_1095540): Run steers around and
 // slows for the ones within 2 m ahead (RunAvoid).
@@ -598,6 +615,9 @@ public:
     virtual WebRopes* handedBack(float dt, const Vec3& pos, const Vec3& move) = 0;
     // The GTA peds' reactions the hero's synced attacks drive (the host's HostEnemies).
     virtual void setGuests(MeleeGuests* guests) = 0;
+    // The WAMCollisionFinder (what stands behind a melee target: HostWam::setFinderWorld) on or off. Off until
+    // HeroStateMeleeIntoCollision, which its records make the picker ask for, is hosted (PENDING row 18).
+    virtual void setCollisionFinder(bool) {}
 };
 
 }  // namespace msm2host

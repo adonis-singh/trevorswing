@@ -125,9 +125,19 @@ bool HostDodge::counterRecord(uint32_t target) const {
     const size_t r = st::ThreatRecordOf(m_, target);
     return r && ((at<uint32_t>(m_.b, r + 0x88) >> 3) & 1);
 }
-void HostDodge::attachThreats(HostThreats& threats, std::function<float()> recoveryTime) {
+void HostDodge::attachThreats(HostThreats& threats, std::function<float()> recoveryTime, std::function<float()> graphTime) {
     threats_ = &threats;
     recoveryTime_ = std::move(recoveryTime);
+    graphTime_ = std::move(graphTime);
+}
+void HostDodge::recovery() {
+    struct Env final : st::DodgeRecoveryEnv {
+        HostDodge& o;
+        explicit Env(HostDodge& d) : o(d) {}
+        float GraphTime() override { return o.graphTime_(); }
+        void SetRecoveryMode(uint8_t chase) override { st::ThreatRecoveryTimeScale(o.m_, chase != 0, o.threats_->timeScaleEnv()); }
+    } env(*this);
+    st::DodgeManagerRecovery(m_, env);
 }
 void HostDodge::decide() {
     ReactionEnv env(*this, *threats_);

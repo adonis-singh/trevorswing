@@ -226,6 +226,9 @@ struct SyncedDescriptor {
     int32_t f48 = 3;                             // +0x48
     uint32_t actionF34 = 0;                      // 0x16ed1a0's argument
     std::vector<std::array<uint32_t, 3>> guests; // the guest list: entity id, clip class, sub-location (at most two are added)
+    // The anchor a state writes to the new component's +0xc08 itself, after the tags and before the hero's Start (HeroStateMeleeIntoCollision vf25
+    // 0x124c4c0: the place behind its target). Null: the creation's own (the owner's matrix).
+    const msm2::Mat4* anchor = nullptr;
 };
 
 class HostSyncedAnim final : public msm2::syncanim::SyncedEnv {
@@ -260,10 +263,14 @@ public:
     // system hands it to the manager during play; the change it carries is queued and the next update applies it.
     void anchorEvent(const msm2::animgraph::ClipEvent& ev);
     // Join + Start of guest `index` (1 or 2) on a running move: the manager's Join (0x369d2e0) then Start(guest id). begin() does this for every guest
-    // unless SyncedSetup::joinGuests is false.
-    void join(size_t index);
+    // unless SyncedSetup::joinGuests is false. request: called between the two, where the guest's own state requests its class (BotStateSyncedHitReact's
+    // OnEnter 0x888980: Join, the class request, Start): Join's tags are on the guest's graph before the class picks its clip.
+    void join(size_t index, const std::function<void()>& request = {});
     // One frame of the hero state (before the hero's own graph advance): Update(m, dt).
     void update(float dt);
+    // SyncedAnimSystem 0x36a5c60's step of the manager right before the frame's graph advance (0x36a1120): the guests' rates follow the hero's, and a step that
+    // reaches an impact event of the hero's clip lands the participants' clips on it (ImpactRate; the next update sets the rates back).
+    void preUpdate(float dt);
     // Adopts a manager image (for the tests): the bytes are copied, the owner pointer and every participant's id and handle are set
     // to this layer's (members[i] is participant i); `count` participants. Nothing is called.
     void adopt(std::span<const uint8_t> image, std::span<const Member> members);
@@ -290,6 +297,8 @@ public:
     const std::deque<std::array<uint8_t, 0x18>>& guestList() const { return guestList_; }
     // The solved anchor (+0xc08).
     const msm2::Mat4& anchor() const { return m_->anchor; }
+    // The same words for a state that rewrites them every frame (HeroStateMeleeIntoCollision's update 0x124d8e0).
+    uint8_t* anchorWords() { return reinterpret_cast<uint8_t*>(&m_->anchor); }
     // 0x36a0340 (the sync anchor of participant `id`, what the finisher camera's mover asks the manager for): see msm2/synced_anim.h SyncAnchor. The participants'
     // actor matrices and object positions are the SyncedActors' (set them before the call).
     msm2::Mat4 syncAnchor(uint32_t id, bool flagA, bool flagB);

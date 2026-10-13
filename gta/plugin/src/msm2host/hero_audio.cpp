@@ -268,6 +268,15 @@ void HeroAudio::impactSound(const ImpactSound& s) {
     if (known) enemyRespond(e, obj);
 }
 
+// A SoundEvent of a clip the ped's bot graph played (HostEnemies::frame), on the ped's object: SoundSource 0x2d37b10, as HeroAudio::clipEvent posts the hero's.
+// The event's locator is not placed: the object stands at the ped's root.
+void HeroAudio::enemyClipSound(const EnemyClipSound& s) {
+    engine_.post(s.id, enemyObject(s.ped, {s.pos[0], s.pos[1], s.pos[2]}));
+    char id[16];
+    std::snprintf(id, sizeof id, "%s%08x", posts_.empty() ? "" : ";", s.id);
+    posts_ += id;
+}
+
 // The enemy's Conduit responses to an event on its object.
 void HeroAudio::enemyRespond(const ConduitEvent& e, uint64_t obj) {
     std::vector<ConduitResponse> rs;
@@ -466,6 +475,7 @@ void HeroAudio::frame(const HeroAudioFrame& f) {
     }
     for (const auto& e : f.clipEvents) clipEvent(*e.ev, f);
     for (const ImpactSound& i : takeImpactSounds()) impactSound(i);
+    for (const EnemyClipSound& s : takeEnemyClipSounds()) enemyClipSound(s);
     for (const SoundParameter& p : takeSoundParameters()) {
         if (!p.reset) {
             sourceParameter(p.id, p.value);
@@ -493,6 +503,7 @@ void HeroAudio::frame(const HeroAudioFrame& f) {
 void HeroAudio::idle() {
     takeActorEvents();
     takeImpactSounds();
+    takeEnemyClipSounds();
     takeSoundParameters();
     takeTraversalAudio();
     engine_.render();

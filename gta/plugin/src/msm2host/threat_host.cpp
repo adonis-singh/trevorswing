@@ -376,7 +376,7 @@ void HostThreats::reset() {
     env_->warnings.clear();
     in_ = {};
     slow_ = {};
-    external_ = 1.0f;
+    external_ = own_ = 1.0f;
     out_ = {};
 }
 
@@ -441,6 +441,7 @@ void HostThreats::frame(double now, float dt, uint32_t frame, const Vec3& heroPo
         const float t = at<float>(m.b, 0x1ce8);
         put<float>(m.b, 0x1ce8, (dt < t || dt < 0.0f) ? float(msm2::sf(t) - msm2::sf(dt)) : 0.0f);
     }
+    dodge_.recovery();
     st::ThreatSense(m, e);
     // HeroSpiderSenseManager's update batch 0x10f4820.
     const bool wasOn = sense_.b[0x3a0];
@@ -469,6 +470,7 @@ void HostThreats::frame(double now, float dt, uint32_t frame, const Vec3& heroPo
     } else {
         out_.timeScale = 1.0f;
     }
+    own_ = out_.timeScale;
     if (external_ < out_.timeScale) out_.timeScale = external_;
     out_.immune.clear();
     for (const auto& [h, n] : e.immune) out_.immune.push_back(int(h));

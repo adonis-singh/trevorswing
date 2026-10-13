@@ -129,6 +129,11 @@ public:
     msm2::anim::AnimGraph& graph() override { return graph_; }
     msm2::anim::SwingAnimEngine& engine() override { return engine_; }
     void frameStart(float dt) override;
+    void frameHeld() override {
+        frameStart(0.0f);
+        nativeEvents_.clear();
+        graph_.SetFrameEvents(nativeEvents_);
+    }
     const std::vector<msm2::animgraph::Graph::Event>& events() const override { return graph_.FrameEvents(); }
     // Actual native32B outputs; payloads borrow this character's Clips, without actor/source dispatch.
     std::span<const msm2::pose::CommandEvent> nativeEvents() const { return nativeEvents_; }

@@ -213,12 +213,13 @@ struct PairResult {
 // object's AnchorPosType / AnchorRotType.
 // range: the hero graph's kRange tag (0x7e41973b) as HeroWAMUser's attack tags set it before the move (0xfbb590, port/wamuser/attack.cpp); 0 leaves it unset.
 PairResult RunPair(const char* const* argv, uint32_t heroClass, uint32_t guestClass, const msm2::melee::DamagePacket& packet, const uint8_t* move,
-                   int32_t kind, int32_t mode, uint32_t range = 0) {
+                   int32_t kind, int32_t mode, uint32_t range = 0, uint32_t hitDirection = 0) {
     PairResult r;
     FakeWorld w;
     HostEnemies enemies(argv[5], argv[1], argv[6]);
     GraphSwingAnim swing(argv[5], argv[1], "peter");
     if (range != 0) swing.heroGraph().SetTag(0x7e41973b, range);
+    if (hitDirection != 0) swing.heroGraph().SetTag(0xd2af81f0, hitDirection);
     const int ped = 7;
     Mat4 hero{};
     hero.r[0] = {1, 0, 0, 0}, hero.r[1] = {0, 1, 0, 0}, hero.r[2] = {0, 0, 1, 0}, hero.r[3] = {0, 0, 0, 1};
@@ -349,19 +350,23 @@ void RunTakedown(const char* const* argv, int seed) {
 // spiderman_combat animset): without the tag the node resolves no clip and lasts 1/30 s (0x28dc900), in MSM2 as here. MSM2 always has it: the attack tags
 // 0xfbb590 set kRange from the target's distance against the action's AnimFilterShortRangeMax / AnimFilterLongRangeMin (both 2.5 m for BackAttack, so never
 // kRangeMedium); the host's melee state calls them through HostWam::userAttack. The pair therefore runs with the tag of each range.
+// React_Knockback and React_HeavyKnockback are keyed the same way by the hit direction 0xd2af81f0, which the same attack tags set on the hero's graph and the
+// manager links onto the guest's with its Join, before the guest's class is requested (BotStateSyncedHitReact's OnEnter 0x888980: Join, the request, Start): under
+// Join's participant tag and without a direction the class resolves no clip. Those two pairs run with the tag of a hit from the front.
 void OtherActions(const char* const* argv) {
-    constexpr uint32_t kRangeShort = 0xbe49abbe, kRangeLong = 0x3b482ae0;
+    constexpr uint32_t kRangeShort = 0xbe49abbe, kRangeLong = 0x3b482ae0, kHitFront = 0x85e3862c;
     struct Pair {
         const char* action;
         uint32_t hero, guest;
         const char* guestPrefix;
         uint32_t range;   // the hero graph's kRange tag, 0 unset
         float seconds;    // the hero clip's length in the install, 0 not checked
+        uint32_t hitDirection = 0;  // the hero graph's hit direction tag, 0 unset
     };
     const Pair pairs[] = {{"BackAttack (kRangeShort)", 0x80cd410c, 0x1d01e2b2, "react_backattack", kRangeShort, 62.0f / 30.0f},
                           {"BackAttack (kRangeLong)", 0x80cd410c, 0x1d01e2b2, "react_backattack", kRangeLong, 65.0f / 30.0f},
-                          {"ParryAttack (Venom)", 0xb8e1b2d4, 0x30812e58, "react_knockback", 0, 0.0f},
-                          {"BlockBreaker", 0xde051e4d, 0x87b5fd43, "react_heavyknockback", 0, 0.0f},
+                          {"ParryAttack (Venom)", 0xb8e1b2d4, 0x30812e58, "react_knockback", 0, 0.0f, kHitFront},
+                          {"BlockBreaker", 0xde051e4d, 0x87b5fd43, "react_heavyknockback", 0, 0.0f, kHitFront},
                           {"WebYankAttack (Combo_Ground_1)", 0x017bc414, 0xce19693f, "react_combo_ground_1", 0, 0.0f}};
     alignas(16) static uint8_t def[0x400] = {};
     alignas(16) static uint8_t move[0x200] = {};
@@ -371,7 +376,7 @@ void OtherActions(const char* const* argv) {
     packet.damager = 1;
     packet.knockback = 1;
     for (const Pair& pr : pairs) {
-        const PairResult m = RunPair(argv, pr.hero, pr.guest, packet, move, 1, 2, pr.range);
+        const PairResult m = RunPair(argv, pr.hero, pr.guest, packet, move, 1, 2, pr.range, pr.hitDirection);
         std::printf("      %s:", pr.action);
         if (m.threw) {
             std::printf(" exception: %s\n", m.what.c_str());

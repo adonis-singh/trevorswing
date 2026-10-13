@@ -3,8 +3,8 @@
 // tests/host/melee_manager_host.cpp drives it over a bot host without a game.
 //   create   vf25: the component from the Prius (the targets as guests, each guest's reaction clip previewed on a private graph), the weapon
 //            user's tag link, the hero's Start
-//   frame    the component's tick, before the state's batches: the guests whose synced reaction started join, the manager updates, the placed
-//            transform goes to each guest it drives
+//   frame    the component's tick, before the state's batches: the manager updates, the placed transform goes to each guest it drives
+//   (a guest joins from its own start, in the bot host's frame: the function create() gives HostEnemies::syncPreview)
 //   motion / aligned / guest4 / release / guestFlags / detach / finisher: the state's calls on it
 //   end      the state's exit / a new move's RemoveManager: the guests are theirs again
 // STAND-IN (each named where it is): the preview graph of a guest before its reaction joins (HostEnemies::syncPreview); the hero's tag link
@@ -32,11 +32,19 @@ public:
         SwingAnim* anim;         // the hero graph and its clips' root motion
         MeleeGuests* guests;     // the GTA peds' reactions (HostEnemies)
     };
-    // pedOf: a WAM target handle's ped (0: it is none); tagCount: HeroStateType +0xd0 (the tags the weapon user's link leaves out).
+    // pedOf: a WAM target handle's ped (0: it is none); tagCount: HeroStateType +0xd0 (the tags the weapon user's link leaves out); anchor: the
+    // anchor the state pins itself before the hero's Start (HeroStateMeleeIntoCollision), null for the creation's own.
     void create(const Frame& f, const msm2::state::MeleeSyncedEngine::ManagerDesc& d, const std::function<uint32_t(uint32_t)>& pedOf,
-                uint32_t tagSkipCount);
+                uint32_t tagSkipCount, const Mat4* anchor = nullptr);
     void frame(const Frame& f);
     bool live() const { return live_; }
+    // Right before the hero's graph advances by dt (HostSyncedAnim::preUpdate).
+    void preAdvance(float dt) {
+        if (!live_) return;
+        dropGone();  // a guest whose reaction ended since the last frame (its bot may be gone: the wall flop's throw) before the layer refreshes it
+        sync_.preUpdate(dt);
+        guestRates(dt);
+    }
     void end(const Frame* f);
     void motion(const Frame& f, Vec3* disp, Vec3* face);
     bool aligned() { return sync_.windowOpen(kHeroId); }                                          // 0x36a1040
@@ -56,6 +64,9 @@ public:
 
 private:
     void heroFrame(const Frame& f);
+    // Guest slot i's reaction started: the manager's Join (0x369d2e0), the bot's class request (`request`), and the manager's Start (0x369cc80) of
+    // participant i + 1 over the bot's own actor.
+    bool join(size_t i, SyncedActor* actor, const std::function<void()>& request);
     struct Slot {
         int ped = 0;
         ProxyActor proxy;
@@ -67,6 +78,10 @@ private:
     std::array<Slot, 2> slots_;
     size_t slotCount_ = 0;
     ProxyActor absent_;  // the empty second participant of a move without a target
+    MeleeGuests* guests_ = nullptr;  // the last frame's (create, frame): preAdvance has no frame of its own
+    void dropGone();                 // the joined guests the bot host no longer drives leave the manager
+    void guestRates(float dt);       // BotStateSyncedHitReact vf12's rate, after the manager's CopyRates
+    std::shared_ptr<MeleeManager*> self_;  // what the guests' join functions hold weakly: gone with the move (end) and with the manager
 };
 
 }  // namespace msm2host

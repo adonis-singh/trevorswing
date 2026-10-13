@@ -13,6 +13,7 @@
 #include <string_view>
 #include <utility>
 
+#include "msm2/wam_collision_finder.h"
 #include "msm2/state.h"
 
 namespace msm2host {
@@ -77,7 +78,10 @@ constexpr uint32_t kCacheHandle = 0x10;  // HeroPointerCache's component handle 
 constexpr uint32_t kFinderHandle = 0x11, kHunterHandle = 0x12, kGraphsHandle = 0x13;
 constexpr uint64_t kGraphManager = 0x13;  // the context's +0xf0: the manager (the port only tests it for 0)
 constexpr uint32_t kGraphInstance = 0x500011;  // move +0xc: the graph instance's handle (dev/wampick-2)
-constexpr size_t kFinderSize = 0xdd0;
+// The body radius the WAMCollisionFinder adds to its range for a ped. OURS: MSM2 reads the bot's own mover config
+// (component 0xc1e93c0's [+0x48] +0x70); the peds have none. 0.45 is what MSM2 adds for its hunters (dev/intocollision-1:
+// all 786 issues) and webshooter.cpp's kBodyRadius.
+constexpr float kFinderPedRadius = 0.45f;
 
 // Globals the picker reads (dev/wampick-2, -tgt2: every update and query): 0x99c9b84 the press-and-hold limit
 // 0.26667, 0x99c9b90 the lock-on facing dot limit -0.707, 0x9efc0e4 game mode -1, 0xba9d9b0 0, 0xba9ba1c 0 (no
@@ -228,9 +232,7 @@ struct HostWam::Impact final : msm2::animimpact::Env {
     bool ClipTime(uint32_t clip, float dt, float* t) override {
         const msm2::animgraph::Instance* in = o.hero_.currentOf(clip);
         if (!in) return false;
-        float a = dt * 0.1f * in->rate;  // [0x993a0c8] 0.1
-        a = a < 0.01f ? a : 0.01f;       // vminss 0x3c23d70a
-        *t = a + in->duration * in->phase;
+        *t = ImpactFireLead(dt, in->rate) + in->duration * in->phase;
         return true;
     }
     std::vector<float> ImpactTimes(uint32_t clip) override {
@@ -466,7 +468,12 @@ void HostWam::impactSound(uint32_t i) {
     const WorldPed* ped = pedInfo(actorOf(Get<uint32_t>(c, 0x1154)));
     if (!ped) throw std::logic_error("HostWam: a synced impact on the hero");
     const wam::WamMove* m = move(Get<uint32_t>(c, 0x1160));
-    ImpactSound s{ped->entity, {ped->m.r[3].x, ped->m.r[3].y, ped->m.r[3].z}, ped->dead, data, !(c[0x1189] & 8), 0, m && (m->selector & msm2::melee::kActiveFinisher)};
+    // IsDead is the target's state after the impact's own damage (the request 0xaf55e0 comes before the sounds). The host's damage of the move is the state's
+    // release of the start packets (World::hitPed), which the world's snapshot of the ped shows a frame later: when the release and the impact fall on one
+    // frame the snapshot still says alive. The move's packet for this ped kills it by DamageIncoming's rule (every hit under the one-hit rule).
+    bool dead = ped->dead;
+    for (const WamHit& h : moveHits_) dead = dead || (h.ped == ped->entity && (g_oneHit || ped->health - h.packet.amount <= kPedDeadHealth));
+    ImpactSound s{ped->entity, {ped->m.r[3].x, ped->m.r[3].y, ped->m.r[3].z}, dead, data, !(c[0x1189] & 8), 0, m && (m->selector & msm2::melee::kActiveFinisher)};
     if (s.comboDepthSet) {
         s.comboDepth = m && m->def[0x1d8] == 0 ? float(Get<int32_t>(m->def, 0x1dc)) : 0.0f;
         c[0x1189] |= 8;
@@ -485,11 +492,18 @@ void HostWam::requestSent(const uint8_t* req, int32_t code, int32_t impact, cons
     if (!a->ped) return;
     for (const WamHit& h : moveHits_)
         if (h.ped == a->ped) requestHits_.push_back({h.ped, h.packet, code, impact});
-    if (impact >= 0) {
-        impactFx(uint32_t(impact));
-        impactSound(uint32_t(impact));
-        hitPause(uint32_t(impact), *a);
-    }
+    if (impact < 0) return;
+    // A synced guest answers in the frame of the fire, after its anim solve (the hero's pause is staged for the next frame's tick); any other target at the
+    // next frame's start, before its solve (docs/re/hit-pause.md section 4).
+    if (std::find(guests_.begin(), guests_.end(), a->ped) != guests_.end()) answer(uint32_t(impact), *a);
+    else lateAnswers_.push_back({uint32_t(impact), pedHandle(a->ped)});
+}
+
+// The target's answer to impact i (MSM2's hit confirmation 0xaf67c0): the effects, the sounds, the hit pause.
+void HostWam::answer(uint32_t impact, const Actor& target) {
+    impactFx(impact);
+    impactSound(impact);
+    hitPause(impact, target);
 }
 
 namespace {
@@ -740,10 +754,17 @@ struct HostWam::Engine final : wam::WamPickerEngine {
     void AnimConfigBegin(uint64_t asset) override { cfgHandle = uint32_t(asset); }
     float AnimConfigFloat(uint32_t hash) override { return o.hero_.animEvent(cfgHandle, hash); }
     float AnimConfigRange(uint64_t asset, uint32_t hash) override { return o.hero_.animEvent(uint32_t(asset), hash); }
-    // 0x3b5da0 / 0x3b5ec0 go to the actor's pose info component 0xad68900, which the host does not have (as its
-    // landings, ground.cpp): nothing on the host reads them.
-    void AnimRequest(const uint8_t*) override {}
-    void AnimPlay(uint32_t) override {}
+    // 0x3b5da0 / 0x3b5ec0 go to the actor's AnimRateWindowController 0xad68900 (rateWindowStep takes the request); 0x3b5ec0's sections come from the clip's
+    // DebugAnimRateWindow events, which no combat clip of the hero has: a request without sections.
+    void AnimRequest(const uint8_t* request) override {
+        std::memcpy(o.rateRequest_.data(), request, o.rateRequest_.size());
+        o.rateRequested_ = true;
+    }
+    void AnimPlay(uint32_t anim) override {
+        o.rateRequest_.fill(0);
+        std::memcpy(o.rateRequest_.data(), &anim, 4);
+        o.rateRequested_ = true;
+    }
     float AnimParam(uint64_t, uint32_t hash) override { return o.hero_.animParam(hash); }
 };
 
@@ -1430,11 +1451,71 @@ HostWam::HostWam(const std::string& twam, const std::string& meleeCfg, WamHero& 
 
 HostWam::~HostWam() = default;
 
+// AnimRateWindowController's frame. A request waits until the graph plays its class (MSM2's move start requests with the class playing: dev/clipclock-1 4477,
+// the request's update sets a rate), then 0x3b5da0's writes and its update with dt 0; that frame has no other update (MSM2's system update of the frame ran
+// before the move's start). OURS: the wait; the component's +0x48 bit 12 (not read: what sets it) is taken as clear; the actor's dt is the frame's.
+void HostWam::rateWindowStep(msm2::animgraph::Graph& graph, float dt) {
+    struct Env final : msm2::anim::RateWindowEnv {
+        HostWam& o;
+        msm2::animgraph::Graph& graph;
+        float dt;
+        Env(HostWam& w, msm2::animgraph::Graph& g, float d) : o(w), graph(g), dt(d) {}
+        bool Instance(uint32_t* anim) override {
+            const msm2::animgraph::Instance* c = graph.Current(0);
+            if (!c) return false;
+            *anim = c->cls->hash();
+            return true;
+        }
+        bool Frozen() override { return false; }
+        float AnimTime() override { return graph.LayerTime(0); }
+        float AnimRate() override {
+            const msm2::animgraph::Instance* c = graph.Current(0);
+            return c ? c->rate : 1.0f;
+        }
+        float ActorDt() override { return dt; }
+        void SetRate(float rate) override { graph.SetRate(rate, 0); }
+        void Remove() override {  // 0x29ba570: the component leaves the actor (its vf8 0x3b59d0 drops the sections)
+            o.rateOn_ = false;
+            o.rateWin_.count = 0;
+        }
+    } env(*this, graph, dt);
+    if (rateRequested_) {
+        uint32_t anim, playing;
+        std::memcpy(&anim, rateRequest_.data(), 4);
+        if (env.Instance(&playing) && playing == anim) {
+            // A made component starts with its vf0 0x3b59a0: no section, the rate 1, hold.
+            if (!rateOn_) {
+                rateWin_.count = 0;
+                rateWin_.rate = 1.0f;
+                rateWin_.hold = 1;
+            }
+            rateOn_ = true;
+            msm2::anim::RateWindowSet(rateWin_, rateRequest_.data(), env);
+            rateRequested_ = false;
+            return;
+        }
+    }
+    if (rateOn_) msm2::anim::RateWindowUpdate(rateWin_, dt, env);
+}
+
+float HostWam::rateWindowHold() {
+    if (!rateOn_) return 1.0f;
+    rateWin_.hold = 1;
+    return rateWin_.rate;
+}
+
+bool HostWam::rateWindowUnhold() {
+    if (rateOn_) rateWin_.hold = 0;
+    return rateOn_;
+}
+
 void HostWam::reset(double now) {
     now_ = now;
+    rateOn_ = rateRequested_ = false;
     msm2::justframe::Init(justFrame_.data());
     timedImpacts_ = 0;
     takedown_ = false;
+    lateAnswers_.clear();
     actors_.clear();
     pedHandles_.clear();
     pedTags_.clear();
@@ -1502,7 +1583,9 @@ void HostWam::reset(double now) {
 
     std::memset(tpick_.get(), 0, sizeof *tpick_);
     wt::PickerActivate(*tpick_);  // its component's activation vf0 0xfacb00
-    finder_.assign(kFinderSize, 0);
+    finder_.assign(wam::kFinderSize, 0);
+    finder_[0x25] = 1;  // the component is active
+    finderJobs_.clear();
     mgr_ = {};
 }
 
@@ -1543,6 +1626,7 @@ void HostWam::frame(double inputNow, double now, float dt, std::vector<WorldPed>
         Put<uint32_t>(a->wamTarget, 0x108, f);
         Put<float>(a->mover, 0x6dc, p.groundTime);
         Put<float>(a->mover, 0x6e0, p.heightAbove);
+        Put<Vec3>(a->mover, 0x1cc, {0.0f, 1.0f, 0.0f});  // OURS: the ground under a ped is level (the WAMCollisionFinder's up)
         actors_.push_back(std::move(a));
     }
     for (auto it = pedTags_.begin(); it != pedTags_.end();)
@@ -1589,12 +1673,103 @@ void HostWam::update() {
         JustFrameEnv env(*this);
         msm2::justframe::Update(justFrame_.data(), env);
     }
-    if (impact_) impact_->Update(dt_, *impactEnv_);
+    // The answers of the targets that are no synced guest to the last frame's fire (no state ran since: the component is the fire's).
+    for (const auto& [impact, handle] : std::exchange(lateAnswers_, {}))
+        if (const Actor* a = reinterpret_cast<const Actor*>(actorOf(handle)); a && impact_) answer(impact, *a);
     wu::PreUpdate(user_, *userHost_, dt_ * user_.timeScale);
     wu::LocationUpdate(user_, *userHost_, dt_ * user_.timeScale);
     wu::Update(user_, *userHost_, dt_);
+    finderRead();
     wam::PickerUpdate(*picker_, *engine_);
+    finderIssue();
+}
+
+void HostWam::impactBatch() {
+    if (impact_) impact_->Update(dt_, *impactEnv_);
     justFrameTick();
+}
+
+// The WAMCollisionFinder's engine (port/wam/collision_finder.cpp). The host's own answers:
+// - OURS: a sweep is answered when it is issued, by World::sweep (the map and what else the World's sweeps hit; no ped), and read
+//   by the next frame's read as MSM2 reads its jobs; a hit's body has no MSM2 handle (the record's +0xa8 is 0); its fraction is the
+//   hit's distance over the sweep's length.
+// - OURS: a ped stands on nothing that moves (0x35135e0 answers none: the result is in world space, +0xa4 0), its ground is level
+//   (HostWam::frame) and its body radius is kFinderPedRadius. The hero's are his mover's.
+// - ClearSpaceAroundTarget (the pass of bit 1, 0xfc0410 / 0xfbf8a0) is not ported: its fields keep the -1 the read gives them.
+struct HostWam::FinderEngine : wam::CollisionFinderEngine {
+    HostWam& o;
+    explicit FinderEngine(HostWam& host) : o(host) {}
+    static const HostWam::Actor& A(uint64_t a) { return *reinterpret_cast<const HostWam::Actor*>(a); }
+    uint64_t Actor(uint32_t handle) override { return uint64_t(o.actor(handle)); }
+    uint64_t HeroActor() override { return uint64_t(o.actors_[0].get()); }
+    Vec3 HeroPosition() override { return xyz(o.actors_[0]->transform.m.r[3]); }
+    const uint8_t* ActorTransform(uint64_t a) override { return reinterpret_cast<const uint8_t*>(A(a).xf); }
+    Vec3 ActorPosition(uint64_t a) override { return xyz(A(a).transform.m.r[3]); }
+    const uint8_t* Mover(uint64_t a) override { return A(a).ped ? A(a).mover : o.hero_.mover(); }
+    bool BodyRadius(uint64_t a, float* radius) override {
+        if (!A(a).ped) return false;  // the hero's own record is asked with a range of its own (the picker's aim)
+        *radius = kFinderPedRadius;
+        return true;
+    }
+    const uint8_t* MoverGround(const uint8_t*) override { return nullptr; }
+    uint64_t Request(uint64_t) override { return 1; }
+    void ReleaseRequest(uint64_t) override {}
+    uint32_t IssueSweep(uint64_t, const Vec3& from, const Vec3& to, float radius) override {
+        FinderJob job{};
+        job.hit = o.finderWorld_->sweep(from, to, radius, job.at);
+        const float dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+        const float length = std::sqrt(dx * dx + dy * dy + dz * dz);
+        job.fraction = job.hit && length > 0.0f ? std::min(job.at.dist / length, 1.0f) : 0.0f;
+        const uint32_t handle = nextHandle();
+        o.finderJobs_[handle] = job;
+        return handle;
+    }
+    uint32_t nextHandle() {
+        if (!o.nextFinderJob_) ++o.nextFinderJob_;
+        return o.nextFinderJob_++;
+    }
+    uint64_t CollResult(uint8_t* handle) override {
+        const auto it = o.finderJobs_.find(Get<uint32_t>(handle, 0));
+        Put<uint32_t>(handle, 0, 0xffff);  // taken, as Coll_GetResult leaves the handle
+        return it != o.finderJobs_.end() && it->second.hit ? uint64_t(&it->second) : 0;
+    }
+    static const FinderJob& J(uint64_t r) { return *reinterpret_cast<const FinderJob*>(r); }
+    uint16_t CollHitCount(uint64_t) override { return 1; }
+    float CollHitFraction(uint64_t r) override { return J(r).fraction; }
+    Vec3 CollHitPosition(uint64_t r) override { return J(r).at.pos; }
+    Vec3 CollHitNormal(uint64_t r) override { return J(r).at.normal; }
+    const uint8_t* CollHitBody(uint64_t) override { return nullptr; }
+    uint32_t CollHitMaterial(uint64_t r) override { return uint32_t(J(r).at.material); }
+    const uint8_t* MeleeConfig() override { return o.meleeCfg_.data(); }
+    void ClearSpaceIssue(uint8_t*) override {}
+    void ClearSpaceRead(uint8_t*) override {}
+};
+
+// 0xfbeac0, in MSM2 from the hero's early update 0xf07e30 (after the TM's input, before the frame's transitions ask the picker).
+void HostWam::finderRead() {
+    if (!finderWorld_) return;
+    FinderEngine e(*this);
+    wam::CollisionFinderRead(finder_.data(), e);
+    finderJobs_.clear();
+}
+
+// The finder's batch update 0xfbe400. Its place among the frame's component updates is not known from a take: here it follows the
+// picker's update that asks for the records (0xfbec00), so a record asked this frame is read the next.
+void HostWam::finderIssue() {
+    if (!finderWorld_) return;
+    FinderEngine e(*this);
+    wam::CollisionFinderIssue(finder_.data(), e);
+}
+
+int32_t HostWam::finderLocation(int ped) const {
+    for (const auto& a : actors_) {
+        if (a->ped != ped) continue;
+        for (uint32_t i = 0; i < wam::kFinderRecordCount; ++i) {
+            const uint8_t* r = finder_.data() + wam::kFinderRecords + wam::kFinderRecord * i;
+            if (Get<uint32_t>(r, 0) == a->handle) return Get<int32_t>(r, 0xa0);
+        }
+    }
+    return 4;
 }
 
 // Hero::HeroJustFrameTracker's tick 0xfac790 (the batch 0xfabf40), after the frame's update and the impact batch (dev/hitfx-2: the last of the frame's
@@ -1629,6 +1804,8 @@ bool HostWam::queryTarget(st::WamAttack& q, int32_t kind, int32_t button, uint64
 }
 
 uint32_t HostWam::nextMove(uint32_t move) { return wam::NextMove(*picker_, move, *engine_); }
+
+void HostWam::clearBuffered() { wam::ClearBuffered(*picker_, 0.0f, inputNow_); }
 
 uint32_t HostWam::pedHandle(int ped) const {
     const auto it = pedHandles_.find(ped);

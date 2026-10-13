@@ -100,6 +100,7 @@ private:
         double used = -1;
     };
     void impactSound(const ImpactSound& s);
+    void enemyClipSound(const EnemyClipSound& s);
     void enemyRespond(const ConduitEvent& e, uint64_t obj);
     uint64_t enemyObject(int ped, const Vec3& pos);
 public:

@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "msm2/anim_impact.h"
+#include "msm2/anim_rate_window.h"
 #include "msm2/buttons.h"
 #include "msm2/hit_effects.h"
 #include "msm2/hit_pause.h"
@@ -101,6 +102,13 @@ struct WamRanged {
     virtual bool record(uint32_t handle, uint8_t b[4]) = 0;            // the slot's +0x95, +0xb5, +0xd5, +0xf5; false without a slot
 };
 
+// The lead of the impact manager's fire 0xaf8cb0: an impact at T fires in the frame whose clip time t has T <= t + lead ([0x993a0c8] 0.1 of the frame's step, at most
+// 0.01 s). The hosts' own clocks of a hit (the packets' release, the guests' join) allow the same lead, so they come in the fire's frame and not after the hit pause.
+inline float ImpactFireLead(float dt, float rate) {
+    const float a = dt * 0.1f * rate;
+    return a < 0.01f ? a : 0.01f;  // vminss 0x3c23d70a
+}
+
 // A hit the melee manager sent a ped (0x69bdc0's packet) this frame.
 // A ped's WAMTarget state flags (+0x108) as the host derives them from its WorldPed (in the air, on the ground, down).
 uint32_t PedTargetFlags(const WorldPed& p);
@@ -128,12 +136,18 @@ public:
     // The hero's component updates: HeroWAMUser 0xfbc640 / 0xfbc870 (dt * +0x18) and 0xfbade0, then the attack
     // picker's 0xfcb280.
     void update();
+    // The AnimImpactEventManager batch 0xaf4b70 and the just-frame tick, after the frame's graph advance: MSM2's fire reads the clip time of the frame's own
+    // advance (dev/hitaudio-1 4154: the solve of the impact's frame shows the clip at its impact time, the frame before 0.026 s short of it).
+    void impactBatch();
     // 0xfc5590(&q) and 0xfc7740([cache+0x208], &q, 0, 0, 0, 0, 0): true with a move in q.
     bool query(msm2::state::WamAttack& q);
     // The web strike's queries (HostWebStrike): 0xfc5590(&q) and 0xfc7740([cache+0x208], &q, kind, button, actor,
     // flags, 0) (TM +0x4f0's (1, 2, target, 0x20)); true with a move in q.
     bool queryTarget(msm2::state::WamAttack& q, int32_t kind, int32_t button, uint64_t actor, uint32_t flags);
     uint32_t nextMove(uint32_t move);               // 0xfc8c70([cache+0x208], &out, move): the move's follow-up
+    // 0xfc6450([cache+0x208], 0.0): the buffered press is dropped and its slot marked taken (the aim manager while the aim trigger is held and at
+    // an aim mode's entry, HeroStateAimModeIdle's OnEnter).
+    void clearBuffered();
     uint32_t pedHandle(int ped) const;              // a listed ped's handle, 0 for one the WAM does not hold
     const WorldPed* pedInfo(uint64_t actor) const;  // a ped actor's WorldPed, null for the hero
     const uint8_t* meleeConfig() const { return meleeCfg_.data(); }  // the HeroMeleeConfig image (0x10b7370)
@@ -170,6 +184,11 @@ public:
 
     // The ranged target (HostRangedTarget) the target context asks; without one the picks are empty (the offline tests).
     void setRanged(WamRanged* ranged) { ranged_ = ranged; }
+    // The WAMCollisionFinder's world (what its sweeps hit). Without one the finder does not run and every target's record keeps
+    // location type 0 (no wall or drop behind it), so no WAMHeroStateType_IntoCollision move is picked.
+    void setFinderWorld(World* world) { finderWorld_ = world; }
+    // The location type of the finder's record of a ped (0 none, 1 wall, 2 drop, 3 low obstacle; 4 without a record).
+    int32_t finderLocation(int ped) const;
 
     msm2::state::WamPicker& picker() { return *picker_; }
     msm2::wamuser::HeroWAMUser& user() { return user_; }
@@ -211,6 +230,16 @@ public:
     void setRealDt(float realDt) { realDt_ = realDt; }
     void setGuests(std::vector<int> guests) { guests_ = std::move(guests); }
     bool heroHitPaused() const { return msm2::hitpause::IsPaused(heroPause_); }
+    // The hero's AnimRateWindowController (msm2/anim_rate_window.h): the timed sections of a move's clip, from the move start's request (0x3b5da0's 0x108
+    // bytes: the anim class, the count, eight sections). It sets the clip's rate every frame before the advance (system 0x3b6d10); the state that plays the
+    // move steps it (HostMeleeSynced, the air melee), right before the synced manager's pre-update. The actor has the component from a request (0x3b5da0:
+    // 0x28a42c0 when Actor_FindComponent 0x29bd860 finds none) until an update finds no section or another class playing and removes it (0x29ba570: vf8,
+    // 0x28a5bb0(actor, component), the handle 0x2ce80c0); the states' lookups then find none, so a move without sections (KnockUp_Attack) gets the rate 1 at
+    // its hold, not an earlier move's stored rate (dev/jumptoair-1 5847 .. 5900: the launcher's clip steps 0.0167 s a frame on both sides of its impact,
+    // straight after a Combo_Ground_1 with sections).
+    void rateWindowStep(msm2::animgraph::Graph& graph, float dt);
+    float rateWindowHold();     // the lookup of HeroStateMeleeBase's batch B 0x12497f0: hold = 1 and the stored rate; 1 without the component
+    bool rateWindowUnhold();    // the lookups of 0x1248fc0 and vf34 0x1248310: hold = 0; false without the component
     HitPauseShare* pauseShare() { return &share_; }
     bool impact(msm2::state::MeleeImpact* out);
     const uint8_t* impactComponent() const { return impact_ ? impact_->data() : nullptr; }
@@ -271,6 +300,10 @@ private:
     struct Actor;
     Actor* actor(uint32_t handle) const;
     WamHero& hero_;
+    std::array<uint8_t, 0x108> rateRequest_{};  // the move start's request, until the controller takes it
+    bool rateRequested_ = false;
+    msm2::anim::RateWindows rateWin_{};
+    bool rateOn_ = false;  // the actor has the component
     WamRanged* ranged_ = nullptr;
     msm2::wam::Graph graph_;
     std::vector<uint8_t> meleeCfg_;                  // the HeroMeleeConfig image the context's +0x18 points at
@@ -298,6 +331,17 @@ private:
     std::unique_ptr<HostFinisher> fin_;              // the peds' finisher trackers and the hero's focus bars
     std::unique_ptr<msm2::wamtarget::Picker> tpick_;
     std::vector<uint8_t> finder_;                    // WAMCollisionFinder [picker +0x50] (records +0x50, 8 x 0x1b0)
+    World* finderWorld_ = nullptr;
+    struct FinderJob {
+        bool hit;
+        float fraction;
+        RayHit at;
+    };
+    std::unordered_map<uint32_t, FinderJob> finderJobs_;  // the finder's sweeps by handle, from their issue to the next frame's read
+    uint32_t nextFinderJob_ = 1;
+    struct FinderEngine;
+    void finderRead();
+    void finderIssue();
     msm2::melee::MeleeManager mgr_{};
     std::unique_ptr<Impact> impactEnv_;
     std::unique_ptr<msm2::animimpact::Component> impact_;  // added by a move start's 0x10b6d60, removed by the next
@@ -317,6 +361,10 @@ private:
     float dt_ = 0, realDt_ = 0;
     msm2::hitpause::Component heroPause_;  // 0x342a450's component of the hero
     msm2::hitpause::Component stagedPause_;  // the pause of a synced impact, applied to heroPause_ at the start of the next frame
+    // Impacts on targets that are no synced guest, answered at the next frame's update (the target's own state answers before that frame's anim solve,
+    // dev/hitpause-1 3571): the impact and the target's handle.
+    std::vector<std::pair<uint32_t, uint32_t>> lateAnswers_;
+    void answer(uint32_t impact, const Actor& target);
     msm2::hitpause::Pending pausePending_;   // the manager's list of hit targets waiting for their share (mgr +0x118c)
     std::vector<int> guests_;                // the running synced move's guest peds
     uint32_t pauseStamp_ = 0;                // the frame counter 0xc10e6f4 the pending list stamps

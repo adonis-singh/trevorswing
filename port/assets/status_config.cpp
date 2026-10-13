@@ -51,17 +51,20 @@ WebbedConfig LoadEnemyWebConfig(const assets::Archives& archives, std::string_vi
   if (path.empty()) return c;
   const auto config = assets::LoadConfig(archives, path);
   if (config.type != "BotConfigHitReactGame") throw std::runtime_error("hit react config: unexpected type " + config.type);
-  const auto number = [&](std::string_view name) {
-    const assets::ConfigNode* n = config.content.find(name);
-    return n ? float(n->number) : 0.0f;
+  const auto number = [&](float& field, std::string_view name) {
+    if (const assets::ConfigNode* n = config.content.find(name)) field = float(n->number);
   };
-  c.canWallFlop = number("CanWallFlop") != 0.0f;
-  c.canStickToWalls = number("CanStickToWalls") != 0.0f;
-  c.canCarHoodFlip = number("CanCarHoodFlip") != 0.0f;
-  c.minHighChestAboveGround = number("MinHighChestAboveGround");
-  c.minLowChestAboveGround = number("MinLowChestAboveGround");
-  c.wallStuckDistance = number("ImpactWebDistToWallStuck");
-  c.lightWallDistance = number("LightWallHitDetectionDistance");
+  const auto flag = [&](bool& field, std::string_view name) {
+    if (const assets::ConfigNode* n = config.content.find(name)) field = n->number != 0.0;
+  };
+  flag(c.canWallFlop, "CanWallFlop");
+  flag(c.canStickToWalls, "CanStickToWalls");
+  flag(c.canCarHoodFlip, "CanCarHoodFlip");
+  number(c.minHighChestAboveGround, "MinHighChestAboveGround");
+  number(c.minLowChestAboveGround, "MinLowChestAboveGround");
+  number(c.wallStuckDistance, "ImpactWebDistToWallStuck");
+  number(c.lightWallDistance, "LightWallHitDetectionDistance");
+  if (const assets::ConfigNode* n = config.content.find("ActorOrientationJoint")) c.orientationJoint = n->text;
   return c;
 }
 

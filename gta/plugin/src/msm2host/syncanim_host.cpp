@@ -245,6 +245,7 @@ void HostSyncedAnim::create(std::span<const Member> members, const SyncedDescrip
     sa::GameInit(m, sa::PriusView{prius}, *this);
     sa::SetActionF34(m, d.actionF34);
     for (const Tag& t : tags) sa::AddTag(m, t.hash, t.value, t.mode, *this);
+    if (d.anchor) m.anchor = *d.anchor;
     sa::Start(m, m.part[0].id, *this);
 }
 
@@ -274,10 +275,11 @@ void HostSyncedAnim::LocationJoint(uint8_t*, const uint8_t*, uint32_t) { NotHost
 void HostSyncedAnim::AddHandler(uint32_t, uint32_t, uint32_t) {}  // the engine's event registrations: the host delivers the events itself
 bool HostSyncedAnim::EventIgnored(const uint8_t*) { return false; }
 
-void HostSyncedAnim::join(size_t index) {
+void HostSyncedAnim::join(size_t index, const std::function<void()>& request) {
     if (index == 0 || index >= parts_.size()) NotHosted("a join of participant " + std::to_string(index));
     refresh();
     sa::Join(*m_, parts_[index]->ent, nullptr, *this);
+    if (request) request();  // the instance records are looked up lazily (image()): the new instance needs no refresh
     sa::Start(*m_, m_->part[index].id, *this);
 }
 
@@ -299,6 +301,11 @@ void HostSyncedAnim::update(float dt) {
     for (const auto& mod : mods_)
         if (!mod->dead && !sa::FixedDistanceUpdate(mod->b, dt, *this)) mod->dead = true;
     sa::Update(*m_, dt, *this);
+}
+
+void HostSyncedAnim::preUpdate(float dt) {
+    refresh();
+    sa::PreUpdate(*m_, dt, *this);
 }
 
 Mat4 HostSyncedAnim::syncAnchor(uint32_t id, bool flagA, bool flagB) {

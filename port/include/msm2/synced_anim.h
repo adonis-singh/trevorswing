@@ -483,6 +483,10 @@ void ClampGuestTime(SyncedAnimManager& m, Participant& guest, Participant& host,
 void CopyRates(SyncedAnimManager& m, SyncedEnv& env);                         // 0x36a3be0                                     // 0x369e130
 void SelectAnchor(SyncedAnimManager& m, SyncedEnv& env);                     // 0x36a3a10
 bool ApplyPending(SyncedAnimManager& m, bool restart, SyncedEnv& env);       // 0x36a2290
+// 0x36a3fd0 (m, dt): the participants' clip rates for a frame whose step reaches an impact event of the host clip: they land on the event's time.
+void ImpactRate(SyncedAnimManager& m, float dt, SyncedEnv& env);
+// 0x36a1120 (m, dt): before the frame's graph advance: the anchor overrides cleared, CopyRates, ImpactRate.
+void PreUpdate(SyncedAnimManager& m, float dt, SyncedEnv& env);
 // 0x36a3d60 (m, dt): the update, its steps in the original's order (the manager's vf +0x50 / +0x58 / +0x60 are SyncedAnimManagerGame's:
 // OnParticipant, ParticipantReady, AdjustParticipant; its push-apart tunables are env.push). 0x36a1160 is still an Env call.
 constexpr uint32_t kSyncedAnimComponent = 0xba9e3a0;  // the owner's component the tag query asks (0x14ba9e3a0)

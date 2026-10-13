@@ -51,6 +51,10 @@ public:
     // 0x28d4560: advances every graph layer clock by dt, once per frame after the hero state's CheckTransitions and
     // OnEnter and before its motion.
     virtual void frameStart(float dt) = 0;
+    // A frame of the hero's HitPause: the clocks, the roots and the pose hold as frameStart(0) holds them, and no clip event is delivered. A step of 0
+    // selects the last step's events again; MSM2 posts a clip's SoundEvent once across a pause (dev/hitfx-1 .. 7: one HERO_NV_ATTACK_LARGE_MASTER per
+    // Combo_Ground_3 on the impact's own frame, docs/log/claude-audio-combat.md round two).
+    virtual void frameHeld() { frameStart(0.0f); }
     // The clip events of frameStart's advance (Graph::Events), for this frame's handlers (the game delivers an
     // advance's events at the start of the next frame). Valid until the next frameStart.
     virtual const std::vector<msm2::animgraph::Graph::Event>& events() const = 0;

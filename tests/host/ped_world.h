@@ -40,6 +40,8 @@ struct PedWorld final : World {
         Mat4 m{};
         bool listed = true;  // in peds() / enemies()
         bool taken = false, released = false;
+        bool ragdolled = false;  // the last releasePed handed it to GTA's ragdoll, with releaseVel
+        Vec3 releaseVel{};
         bool dead = false;    // GTA's death (pedDead)
         bool doomed = false;  // hit under the one-hit rule while the host drives it: dead to MSM2 (peds()), GTA's death at the hand-back (GtaWorld::hitPed / releasePed)
         int carryTakes = 0, carryThrows = 0;
@@ -47,7 +49,9 @@ struct PedWorld final : World {
         int impactsAtHit = -1, webbedAtHit = -1;  // their counts at the first World::hitPed
         int takenAt = -1, hitAt = -1, movedAt = -1;  // the run's frame (PedWorld::now) of the first takePed, the first hitPed and the last placePed that moved it
         float webbedSeconds = 0;              // the last webbed call's time
+        uint32_t botFlags = 0;  // World::pedBotState's WAMTarget state bits (WorldPed::botFlags), cleared by releasePed as GtaWorld's
         bool aware = true;  // WorldPed::aware (the traversal strike's pick, type 2, takes only an unaware ped: 0x10dce10)
+        bool fighting = false;  // WorldEnemy::fighting: GTA's combat AI has the ped on the hero (a test sets it)
         uint32_t weapon = 0;
         int hits = 0, weaponTakes = 0;
         std::vector<std::string> clips;
@@ -58,6 +62,8 @@ struct PedWorld final : World {
         Vec3 lo, hi;
     };
     std::vector<Box> walls;  // block rays and sweeps (a sweep as its centre line)
+    bool struckFight = false;  // a ped the hero's hit struck is in the fight while it is listed, as GtaWorld::enemies has it; off: only Ped::fighting
+    bool solidFloor = false;  // a sphere sweep that starts into the floor is stopped at once (GtaWorld's sphere cast answers so); off: only a crossing hits
     struct Sink final : ClipSink {
         Ped& p;
         explicit Sink(Ped& pd) : p(pd) {}
@@ -79,7 +85,10 @@ struct PedWorld final : World {
             w.entity = id;
             w.m = p.m;
             w.visible = true;
-            w.groundTime = 2.0f;
+            w.inAir = p.m.r[3].y > 0.3f;  // a ped the test holds above the floor (a launched enemy)
+            w.heightAbove = p.m.r[3].y;
+            w.botFlags = p.botFlags;
+            w.groundTime = w.inAir ? -1.0f : 2.0f;
             w.dead = p.dead || p.doomed;
             w.ragdoll = p.dead;  // GTA's dead ped lies in its ragdoll
             w.aware = p.aware;
@@ -90,7 +99,7 @@ struct PedWorld final : World {
     void enemies(Vec3, float, std::vector<WorldEnemy>& out) override {
         out.clear();
         for (const auto& [id, p] : ped)
-            if (p.listed && !p.dead) out.push_back({id, {p.m.r[3].x, p.m.r[3].y, p.m.r[3].z}, false, false});
+            if (p.listed && !p.dead) out.push_back({id, {p.m.r[3].x, p.m.r[3].y, p.m.r[3].z}, false, p.fighting || (struckFight && p.hits > 0)});
     }
     void hitPed(const PedHit& h) override {
         Ped& p = ped.at(h.entity);
@@ -128,9 +137,11 @@ struct PedWorld final : World {
     Ped loader;  // HostEnemies loads its clips through ped 0's sink
     std::unique_ptr<ClipSink> pedClips(int p) override { return std::make_unique<Sink>(p ? ped.at(p) : loader); }
     bool pedDead(int p) override { return ped.at(p).dead; }
-    void releasePed(int p, bool, const Vec3&) override {
+    void releasePed(int p, bool ragdoll, const Vec3& vel) override {
         Ped& d = ped.at(p);
         d.released = true;
+        d.botFlags = 0;
+        d.ragdolled = ragdoll, d.releaseVel = vel;
         if (d.doomed) d.dead = true;
     }
     // The web throw's carry (HostWebWhip::requestObject): a ped can be carried.
@@ -143,7 +154,7 @@ struct PedWorld final : World {
     void carryTake(int p) override { ++ped.at(p).carryTakes; }
     void carryMove(int p, const Vec3& to, float, float) override { ped.at(p).m.r[3] = {to.x, to.y, to.z, 1}; }
     void carryThrow(int p, const Vec3&) override { ++ped.at(p).carryThrows; }
-    void pedBotState(int, bool, uint32_t) override {}
+    void pedBotState(int p, bool, uint32_t flags) override { ped.at(p).botFlags = flags; }
     void pedFight(int) override {}
     uint32_t pedWeapon(int p) override {
         const auto it = ped.find(p);
@@ -165,6 +176,7 @@ struct PedWorld final : World {
         Vec3 normal{};
         const float da = a.y - r, db = b.y - r;  // the floor
         if (da >= 0.0f && db <= 0.0f && da != db) best = da / (da - db), normal = {0, 1, 0};
+        if (solidFloor && r > 0.0f && da < 0.0f) best = 0.0f, normal = {0, 1, 0};
         for (const Box& w : walls) {
             float t0 = 0.0f, t1 = 1.0f;
             Vec3 n{};
@@ -241,6 +253,7 @@ struct Result {
     bool deadAtEnd = false;
     int carryTakes = 0, carryThrows = 0;
     int shots = 0;            // web shots created (the flying list grew)
+    std::vector<int> shotFrames;  // the frames they were created on
     bool taken = false;
     int weaponTakes = 0;
     std::string sequence() const {
@@ -270,6 +283,7 @@ struct Script {
     int killAt = -1;              // the ped dies of something else at this frame (GTA's death)
     std::vector<int> rbTaps;      // frames at which RB goes down for four frames
     int stickFrom = -1;           // the move stick forward from this frame on
+    float dt = kDt;               // the step
 };
 
 inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
@@ -299,8 +313,8 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
             for (auto& [id, p] : world.ped) p.dead = true;
         Output out{};
         try {
-            out = traversal->step(kDt, kDt, pad, observed, world);
-            enemies.frame(world, 0.0, kDt, out.enemy);
+            out = traversal->step(sc.dt, sc.dt, pad, observed, world);
+            enemies.frame(world, 0.0, sc.dt, out.enemy);
         } catch (const std::exception& e) {
             r.threw = true;
             r.what = e.what();
@@ -318,7 +332,7 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
         ++r.states.back().second;
         {
             const int flying = out.shots ? int(out.shots->size()) : 0;
-            if (flying > wasFlying) r.shots += flying - wasFlying;
+            if (flying > wasFlying) r.shots += flying - wasFlying, r.shotFrames.push_back(f);
             wasFlying = flying;
         }
         if (r.deathState.empty())

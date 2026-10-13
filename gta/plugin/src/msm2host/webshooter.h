@@ -6,7 +6,8 @@
 //                  processor and the Local], then step()
 //   later frames:  check() [HeroStateStationaryFireLocal vf12 0x13720e0], exit() when it took a transition, else
 //                  step() [batches 0x13717b0, 0x1372400, 0x13726d0 after the graph advance]
-//   every frame:   weapon() before the hero state's CheckTransitions, shots() after its motion.
+//   every frame:   weapon() before the hero state's CheckTransitions (the recharge, the Firing state's end); shots() after its motion: the weapon's poll and the
+//                  Firing request (MSM2's weapon states run after the hero's transitions), then the Firing state's shot and the shots' flight.
 // In the air the same weapon requests HeroStateAirFire (HTM +0x698 0x112d360, port/state/weapon_fire_tm.cpp), which runs in the air
 // driver (air.h: AirDriver::enterAirFire) as a HeroStateJump with the overrides of port/state/air_fire.cpp; this class is its weapon
 // side (AirFireWeapon: the manager words, the Firing entry, the charges counter). Frame order, as dev/airfire-1 has it: a Jump or Fall
@@ -15,14 +16,20 @@
 // runs the Local's step and the Jump motion with vf60. Later frames: CheckTransitions (vf25 first), batch A. The shot leaves two frames
 // after the Firing entry (three after a re-entry by a later tap), its WeaponFiredEvent reaches the Local's listener (weaponFired).
 //
+// The weapon between the button and the Firing state is MSM2's (msm2/weapon_poll.h, msm2/weapon_web_shooter.h; docs/re/web-shooter.md "Round seventeen"): each
+// frame the weapon states' poll 0x146dd50 asks the web shooter's triggers (WeaponGame vf21 0x1858060 over the try-fire vf22) on the install's trigger definitions;
+// the triggers are kSingleShotTap, read through the hero's button cache (WeaponGame vf92 0x1859a30): an RB press is a shot when RB is up again after at most
+// TapMaxHoldTime (0.25 s: the exe's embedded settings text, read from the install). 0x146e350 turns the answer into HeroWeaponStateFiring's request inside a fire state of the hero's, and else stores it in the manager
+// (+0x910 ..), where the hero's weapon transition reads it on the next frame. The Firing entry clears the stored request and consumes the button's press.
 // Not MSM2 here, named STAND-IN in webshooter.cpp:
-// - The weapon between the button and the hero state: the try-fire decision (WeaponWebShooter vf22 0x1886870 /
-//   WeaponBase vf22 0x3732fd0) is ported (msm2/weapon_web_shooter.h) but not hosted: what it asks (the mode
-//   definitions, the slot states, WeaponGame's input read 0x1859a30, can-fire 0x1857a80, the charge test 0x1857c40)
-//   is not, except can-fire and the charge test (ported, not hosted); HeroWeaponStateIdleReady / Firing, the fire
-//   vf43 0x1886dd0 and the ammo recharge are not ported. The
-//   host's weapon asks for a shot on an RB press while a charge is left (MaxAmmo, RechargeDelay and RechargeRate
-//   from the install) and fires it two frames into the hero state (dev/webshot-2).
+// - In that path: the hand pick 0x115bae0 (the hands take turns), WeaponBase's can-fire 0x3734bc0 (true), the charges (one per shot out of the host's counter:
+//   MaxAmmo, RechargeDelay and RechargeRate from the install; the ammo object and its recharge are not ported), the manager's forced fire 0x115df10 / 0x115de80
+//   (none), the base input read 0x3734fa0 of a trigger without a button (none: the perfect dodge shots), and how long
+//   a stored request no fire state took lives (the tap's 0.2 s window; MSM2: until the manager may not fire).
+// - HeroWeaponStateFiring is MSM2's (msm2/weapon_firing.h: the init, OnEnter with its timers, the update with the fire, the Local's CheckTransitions): the shot
+//   leaves when the phase's time has reached HeroGadgetConfig's DefaultFireTime and the state asks for IdleReady at its length, both from the install. The host's
+//   answers in it (webshooter.cpp FiringEnvImpl / CheckEnv): the state's animation side (the fire animation's request, the batches 0x14702a0 / 0x1470990, OnExit
+//   0x146ea70) is not ported and not played, the weapon's own fire time is none, the weapon's fire vf24 / vf43 0x1886dd0 is the host's shot.
 // - The shot between its creation and its hit: created at the firing hand toward the ranged target's aim point at
 //   FlightSpeed; HomingShotMotion vf53 steers it (ported); its move and the test of this frame's segment are the
 //   host's own ray (BasicShotMotion::IssueCollision is ported but its query results' handler is not).
@@ -36,21 +43,31 @@
 //   (msm2/wall_trajectory.h: seed, IssueCollision, results and query ported; its sweeps are World::sweep): a wall
 //   on the shot's line sticks the ped there as kind 5 (a low obstacle) or 6 (a wall): the check's builder 0x4bd5f0
 //   (msm2/wall_hit.h, ported) makes BotStateWallStuck's request and the bot host enters the ported state with it
-//   (MeleeGuests::webWall, wallstuck.h). The host's own in it: the reaction's wall type (the takes' words), the
-//   mover's and the chest joint's values of a GTA ped, the builder's answers for a GTA ped (webshooter.cpp
-//   `WallStick`). Without a bot host the ped is handed to World::webbed; a hit goes to World::webImpact (the
+//   (MeleeGuests::webWall, wallstuck.h). When the check is asked is MSM2's: the update of the reaction's kind
+//   (0x4bfa40, msm2/wall_hit.h ReactKindUpdate, ported) asks it on every update that starts no pending reaction,
+//   after the window's countdown; the trajectory check is kept across the window and seeded once by the event's
+//   distance, later frames take its default seed (the bot's own motion), and its probes are read the frame after
+//   their issue (dev/webopen-1's order). The host's own in it: the reaction's wall type (the takes' words), the
+//   mover's and the chest joint's values of a GTA ped, the mover's velocity (the ped's move over the last step),
+//   the update's steps other than the pending reaction and the wall check (none takes), the builder's answers for
+//   a GTA ped (webshooter.cpp `WallStick`). Without a bot host the ped is handed to World::webbed; a hit goes to World::webImpact (the
 //   stand-ins in world.cpp).
-// - HeroWeaponStateFiring on the ground: its length and the firing-over time are the takes' (kGroundFiringSeconds,
-//   kGroundOverSeconds). HeroStateStationaryFire itself has no end of its own, in MSM2 as here.
+// - HeroStateStationaryFire itself has no end of its own, in MSM2 as here.
 // OURS: under the one-hit rule a ped webbed without a wall takes its final blow there (webbed down is the knock-out).
+// The air shot's slow motion is MSM2's (msm2/hero_timescale.h, ported with an oracle): the air fire's listener asks the melee system's air assist
+// (0x10b9400(.., 1, -1)), which starts record 4 of the hero's time scale manager with HeroMeleeConfig.AirAssistFireGadget from the install (the world at 0.5 and
+// the hero at 0.85 of real time for 0.35 s of the hero's time, blends of 0.1 s of real time, channel 19). Each frame the manager's update sets the channel's scale
+// on the time scale system (FinisherFeel's: the resolve moves the global scale, the host gives it to GTA) and the match component sets the hero actor's own scale to
+// hero / world (1.7): Ported::step multiplies the hero's dt by it, so HeroWeaponStateFiring's clock, the firing-over test 0x115e000 and the air fire's vertical
+// motion (vf60's undo) run as in MSM2 and the state ends by its own ported length.
 // Not MSM2 here in the air, named STAND-IN in webshooter.cpp (in addition to the above):
-// - HeroWeaponStateFiring's lifetime: the component lasts kAirFiringSeconds from its last entry (dev/airfire-1: 44 frames of the
-//   take's slowed time, 0.48 s of its sim dt); the manager's firing-over test 0x115e000 (kAirOverSeconds after the state's entry,
-//   or without the component) is read from where the take's CheckTransitions stops answering true.
+// - Record 3's target, HeroWAMUser's +0x16c bit 2 (record 5's rule) and a delayed start (0x10b9400 with a time of 0 or more: the melee air states') are not
+//   hosted; the other states' 0x10b6c30 at their exits do not end the air assist. (The slow motion's place in the frame is MSM2's: the manager's update and
+//   the system's resolve after the hero's states, the match component at the next frame's start: Ported::timeScaleFrame, dev/airslow-1.)
+// - Of what Ported::step runs, only the shots' flight takes the world's dt while the hero's scale is not 1; the threats' frame and the web status' timers take
+//   the hero's (0.5 s at 1.7 times the world's).
 // - The counter HeroWAMUser +0x11c (its listener 0xfba320: +1 per Firing entry, the window 2 s restarted by each) picks the step row;
 //   the window's decay is the host's own.
-// - The shot's slow motion (the world's time scale ramped to 0.5 and the hero's own scale on top, [cache+0xb0] channel 4) is not
-//   hosted: the hero's air fire runs at full speed; air.cpp names the two answers it changes.
 // MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
@@ -73,6 +90,7 @@ namespace msm2host {
 
 class AirFireWeapon;
 class HostRangedTarget;
+class HostTmInput;
 class HostWam;
 class SwingAnim;
 
@@ -91,12 +109,13 @@ struct WebShooterHooks {
 
 struct WebShooterFrame {
     double now = 0;
-    float dt = 0;
+    float dt = 0;            // the hero actor's: the world's times the actor's time scale (heroActorScale)
+    float worldDt = 0;       // the world's (the shots are the world's actors)
     uint32_t frame = 0;      // 0xc10e708
     Mat4 hero{};             // the actor matrix (feet origin, scale 1)
     Mat4 camera{};           // rows X, Y (up), Z (forward), translation
     bool onGround = false;   // MoverStandard +0x6dc >= 0
-    bool fireDown = false;   // the fire button (RB) is down
+    HostTmInput* input = nullptr;  // the hero's button cache (after HostTmInput::frame): the weapon's input read
     uint32_t attitude = 0;   // the hero's Attitude +0x50 (its mode)
     uint8_t aimType = 0;     // HeroAimManager +0x68
     HostRangedTarget* ranged = nullptr;  // the aim manager's picks (rangedtarget.h)
@@ -116,6 +135,8 @@ struct WebShooterFrame {
 struct WebShot {
     Vec3 from{}, pos{};  // the last frame's segment
 };
+
+class FinisherFeel;
 
 class HostWebShooter {
 public:
@@ -143,6 +164,11 @@ public:
     void drop();
     // The shots' frame: flight, hits.
     void shots(const WebShooterFrame& f);
+    // The hero's time scale (msm2/hero_timescale.h): HeroTimeScaleManager's update on the time scale system before its resolve (`heroDt` the hero actor's dt,
+    // `worldDt` the world's), the match component's update after it under the resolved global scale, and the actor's time scale they leave (the next frame's).
+    void heroTimeScale(float heroDt, float worldDt, FinisherFeel& feel);
+    void heroTimeScaleMatch(float heroDt, float global);
+    float heroActorScale() const;
     bool active() const;
     const std::vector<WebShot>& flying() const;
     // The peds the shots stuck to a wall whose wall state created its web patch since the last call (BotStateWallStuck's late update 0x16cd010: the frame after the

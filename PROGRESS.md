@@ -4,6 +4,26 @@ Start time: **2026-09-30 15:33:47 +02:00**. No deadline: the work is done when G
 
 Entries are dated and list evidence: test names and pass counts, recording sessions, files changed, screenshots.
 
+## 2026-10-13 (day) — death state, knock up, wall punch, jump to a launched enemy, hit order and sounds, air shot slow motion; the combat camera's ports
+Main 8849557cc. Every item: exe oracle at 0 mismatches where a function was ported, the lead's own mutants, a live GTA session
+named in the worker's log under "Lead review". Nothing here has the user's verdict.
+- Enemy: BotStateDeathAnimGame hosted (knock-down's first pose on the contact frame, ragdoll at the clip's event); the fly back's
+  executor; the generic reacts; BotStateKnockUp hosted (launcher: 3.0 m in 0.57 s, within 8.3 mm of dev/enemyreact-2 on the rig;
+  WAMTarget bit 3 exactly while in the state); the guest joins the synced move in MSM2's order (lifted enemy's voice once, +5 rows).
+- Hero: HeroStateMeleeIntoCollision with WAMCollisionFinder (c4-wall: melee_into_collision 84, dead at 0.56 s; the bot's wall flop is a
+  ragdoll throw of ours); HeroStateMeleeAir with a target; HeroStateJumpToAirTarget (c5-jta*: 24 or 25 frames, the take 26; the ped
+  is not held up for him yet, the follow camera loses both for about 0.75 s).
+- Hit: the impact fires in the frame whose advance reached it; hit pause order; the synced manager's impact rate; a kill's sounds in
+  MSM2's order (kill set, effort voice +4 rows, pain voice; sixteen and six live runs); the struck ped's clip SoundEvents.
+- Web shooter: MSM2's tap rule (0.25 s from the exe's settings), HeroWeaponStateFiring (0.0333 s from the install), the air shot's
+  slow motion (world 0.5 for about 55 frames, r19-air2).
+- Combat camera (nothing hosted): the blender whole, the mover's vf13 steps, the zoom rules whole (the fit distance by the port alone
+  on 5029 of 5029 calls of dev/camera-9), the source list's filler, the selection (42,822 calls of eight takes, 0 differ).
+- Held, not on main: the hero clip's rate through a ground move (AnimRateWindowController; Combo_Ground_1's impact on frame 22 as
+  MSM2, was 17): it moves the launcher's jump window against the take; in integration.
+- Feedback folder: clip 08 re-rendered with sound. Takes: hitaudio-1..3, jumptoair-1..3, groundtoair-1, clipclock-1, intocollision-1/2,
+  camera-7..9, selection-1, knockupenv-1/2, airslow-1, webopen-1.
+
 ## 2026-10-12 / 13 — the user's four decisions; web throw of vehicles and people; ranged targeting hosted; hit effects; cine webs; graph data TSAG0005
 
 All on main b3c771004, each with its numbers under "Lead review" in the worker's log (docs/log/claude-<worker>.md) and in `docs/log/claude-phase1.md` (27), (28), (29).

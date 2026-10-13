@@ -161,6 +161,7 @@ void Host::init(const std::string& volumesPath, const std::string& ledgePathsPat
     enemies_ = std::make_unique<HostEnemies>(animGraphDir, msm2Dir,
                                              tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1) + "react_hunter.twam");
     trav_->setGuests(enemies_.get());
+    trav_->setCollisionFinder(true);  // HeroStateMeleeIntoCollision is hosted (HostMeleeSynced)
 }
 
 void Host::restart() {
@@ -168,6 +169,7 @@ void Host::restart() {
     trav_ = makePorted(tuningPath_, ledgePathsPath_, *swingAnim_);
     trav_->webs().assets(web_->look(), world_);
     trav_->setGuests(enemies_.get());
+    trav_->setCollisionFinder(true);  // HeroStateMeleeIntoCollision is hosted (HostMeleeSynced)
     swingAnim_->reset();
     endEase();
     cross_.reset();
@@ -752,11 +754,10 @@ void Host::tick() {
     const GQuat q = entityQuaternion(toGta(o.front), toGta(o.up));
     ENTITY::SET_ENTITY_QUATERNION(p, q.x, q.y, q.z, q.w);
 
-    GVec cp = toGta(row(o.camera, 3));
-    GVec cr = camRotation(toGta(row(o.camera, 2)), toGta(row(o.camera, 1)));
-    CAMERA::SET_CAM_COORD(cam_, cp.x, cp.y, cp.z);
-    CAMERA::SET_CAM_ROT(cam_, cr.x, cr.y, cr.z, 2);
-    CAMERA::SET_CAM_FOV(cam_, o.cameraFov);
+    const GtaCamera shown = gtaCamera(o.camera, o.cameraFov);
+    CAMERA::SET_CAM_COORD(cam_, shown.position.x, shown.position.y, shown.position.z);
+    CAMERA::SET_CAM_ROT(cam_, shown.rotation.x, shown.rotation.y, shown.rotation.z, 2);
+    CAMERA::SET_CAM_FOV(cam_, shown.fov);
     last_.cameraWritten = true;
 
     wings_.frame(p, o.wings && wingsMesh);

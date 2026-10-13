@@ -282,6 +282,15 @@ void DodgeManagerCooldown(DodgeManager& m, float dt, const DodgeCooldownState& s
   set<uint64_t>(m, 0x1cf4, 0);
 }
 
+void DodgeManagerRecovery(DodgeManager& m, DodgeRecoveryEnv& env) {
+  const sf at = get<float>(m, 0x1cfc);
+  if (sf(0.0f) > at) return;
+  if (!(sf(env.GraphTime()) >= at)) return;
+  env.SetRecoveryMode(m.b[0x1d98] & 1);
+  m.b[0x1d98] &= 0xfe;
+  set(m, 0x1cfc, -1.0f);
+}
+
 Vec3 DodgeManagerDirectionHint(const DodgeManager& m) { return get<Vec3>(m, 0x1d3c); }
 
 Vec3 DodgeManagerDirection(const DodgeManager& m, const Vec3& dir, DodgeManagerEnv& env) {

@@ -8,7 +8,11 @@ Steps (each first walks to within its reach of the nearest target, facing it):
   x@G*N        N taps of X, G seconds apart (reach 1.6 m)       mash*N     N taps of X 0.1 s apart
   xalt@G*N     as x@G, the stick held toward the nearest and the second nearest target in turn (a new target per hit)
   sneak@S      walk round behind the nearest target that has not noticed the hero, tap X (the stealth takedown), wait S seconds (6)
-  xhold        X held 0.5 s (the launcher)                      y / yhold  Y tap (web strike) / held 1.5 s (yank), 8 m
+  launch@S*N   X held S (1.2) s (the launcher, held to follow the enemy up), then at once N-1 taps of X 0.3 s apart (the air combo)
+  airlaunch@S/D*N  X held S (1.2) s (the launcher); A tapped D (0.5) s into the hold and every 0.2 s after it (X still held to S)
+               until the hero is 0.6 m up or 1.6 s have passed (HeroStateJumpToAirTarget: jump during the launcher); then,
+               0.3 s later, N-1 taps of X 0.3 s apart (the air combo)
+  xhold@S      X held S (0.5) s (the launcher)                  y / yhold  Y tap (web strike) / held 1.5 s (yank), 8 m
   rb*N         N taps of RB 0.3 s apart (8 m)                   rbhold@S   RB held S (0.9) s (the charged shot), 8 m
   jumprb@K*N   N times: a jump (A), then K (2) taps of RB 0.3 s apart in the air (the air shot), 8 m
   fight:S      S seconds of combos: walk to the nearest target (4 s at most), four X 0.4 s apart, again (fills the
@@ -17,6 +21,7 @@ Steps (each first walks to within its reach of the nearest target, facing it):
   finisher     Y+B (reach 3 m)                                   b          B tap           wait:S   S seconds, pad idle
   leave:S      S seconds away from the nearest target with RT held and a jump every 1.2 s (so that a fight ends)
   walk:S       S seconds away from the nearest target on foot (no RT, no jump)
+  goto:X/Y/Z   to the world point with RT held and jumps (40 s at most; slashes, since commas separate steps)
 The spec must hold the nav hooks of re/specs/enemyreact/fight.spec (nav_hero, nav_cam2, wt_upd); they are added when
 missing. Writes data/recordings/<session>/{rec.bin, union.spec, session.json, fight.log, shots/}; --video adds video.mkv
 (harness/capture.py) and the seconds into it of each step in fight.log.
@@ -344,6 +349,31 @@ def main() -> None:
                 say(f"step {step} frame {tail.frame} video={time.time() - cap_t0:.2f} rounds={rounds}")
                 shot(f"fight{rounds}")
                 continue
+            if name.startswith("goto:"):
+                # to a world point x/y/z (MSM2 space) with RT held and a jump every 1.2 s, 40 s at most: out of a fight to a known spot
+                gx, gy, gz = (float(v) for v in name[5:].split("/"))
+                end, hop = time.time() + 40.0, 0.0
+                while time.time() < end:
+                    tail.poll()
+                    if not tail.hero or not tail.cam:
+                        time.sleep(0.05)
+                        continue
+                    dx, dz = gx - tail.hero[12], gz - tail.hero[14]
+                    if math.hypot(dx, dz) < 4.0 and abs(gy - tail.hero[13]) < 6.0:
+                        break
+                    lx, ly = -(dx * tail.cam[0] + dz * tail.cam[2]), dx * tail.cam[8] + dz * tail.cam[10]
+                    k = 32000 / max(math.hypot(lx, ly), 1e-6)
+                    press = B["A"] if time.time() - hop > 1.2 else 0
+                    if press:
+                        hop = time.time()
+                    live(buttons=press, rt=255, lx=lx * k, ly=ly * k)
+                    time.sleep(0.08 if press else 0.03)
+                live()
+                tail.poll()
+                at = tail.hero[12:15] if tail.hero else None
+                say(f"step {step} frame {tail.frame} video={time.time() - cap_t0:.2f} hero={at}")
+                shot("goto")
+                continue
             if name.startswith("walk:"):
                 # away from the nearest target on foot (no RT, no jump), so that a fight ends with the hero on the ground
                 end = time.time() + float(name[5:])
@@ -396,7 +426,7 @@ def main() -> None:
                 time.sleep(float(arg or 6.0))
                 shot("sneak_b")
                 continue
-            reach = {"x": 1.6, "xalt": 1.6, "mash": 1.6, "xhold": 1.6, "finisher": 3.0, "b": 3.0}.get(name, 8.0)
+            reach = {"x": 1.6, "xalt": 1.6, "mash": 1.6, "xhold": 1.6, "launch": 1.6, "airlaunch": 1.6, "finisher": 3.0, "b": 3.0}.get(name, 8.0)
             ok = approach(reach)
             tail.poll()
             say(f"step {step} frame {tail.frame} video={time.time() - cap_t0:.2f} reached={ok} nearest={nearest()}")
@@ -410,10 +440,39 @@ def main() -> None:
                     time.sleep(max(float(arg) - 0.06, 0.0))
                 elif name == "x":
                     tap(B["X"]); time.sleep(max(float(arg) - 0.06, 0.0))
+                elif name == "launch":
+                    if i == 0:
+                        tap(B["X"], float(arg or 1.2))
+                    else:
+                        time.sleep(0.24); tap(B["X"])
+                elif name == "airlaunch":
+                    if i == 0:
+                        hold, _, first = (arg or "").partition("/")
+                        hold, first = float(hold or 1.2), float(first or 0.5)
+                        tail.poll()
+                        y0, t0 = tail.hero[13], time.time()
+                        live(buttons=B["X"]); time.sleep(first)
+                        taps = 0
+                        while time.time() - t0 < first + 1.6:
+                            x = B["X"] if time.time() - t0 < hold else 0
+                            live(buttons=x | B["A"]); time.sleep(0.08)
+                            live(buttons=x); time.sleep(0.12)
+                            taps += 1
+                            tail.poll()
+                            if tail.hero[13] - y0 > 0.6:
+                                break
+                        if time.time() - t0 < hold:
+                            time.sleep(hold - (time.time() - t0))
+                        live()
+                        tail.poll()
+                        say(f"airlaunch: {taps} taps of A, hero {tail.hero[13] - y0:+.2f} m, frame {tail.frame}")
+                        time.sleep(0.3)
+                    else:
+                        tap(B["X"]); time.sleep(0.24)
                 elif name == "mash":
                     tap(B["X"]); time.sleep(0.04)
                 elif name == "xhold":
-                    tap(B["X"], 0.5)
+                    tap(B["X"], float(arg or 0.5))
                 elif name == "y":
                     tap(B["Y"])
                 elif name == "yhold":

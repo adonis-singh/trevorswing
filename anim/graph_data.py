@@ -117,6 +117,10 @@ EVENT_TYPES = {
     # before the impact event (HostWam::hitFxStart). dev/hitfx-2: found on 7 of 98 starts (Air_To_Ground_Attack's at 0.433 s); Combo_Ender_Railing_v1 has
     # one at 0 s without a payload (docs/re/hit-effects.md section 10).
     0x9EA2EC8C,
+    # AnimChestFacingOverrideEvent (ChestFacing 0xfa3f5f36: a tag value's name) and its clear: the bot hit react's kChestFacing (0x69cb80, wallstuck.h). Six of the
+    # hunter's clips have the first, none the second.
+    0x11506F5E,
+    0x94FB37C0,
     0x34D4F71D,  # MeleeAirFallNoTargetEvent, vf39's fall time without a target
     # HeroStateMeleeSynced / HeroStateMeleeBase (port/state/melee_synced.cpp, HostMeleeSynced): vf26's ranges and the
     # clip's gravity events vf40 / vf41 take.
@@ -217,6 +221,12 @@ EVENT_TYPES = {
     0xF65B1F45,  # CameraStartBlendOutEvent (the anim camera's blend out, anim_camera.h)
     0x39F3330F,  # AllowWallRunSteeringEvent (the wall run's clip range 2, wallrun.h AnimClipInfo::range)
     0x305E5717,  # HeroSetBeamModeEvent (the beam move processor 0x120bec0: kinds 0 / 1 / 2 into landTime / turnFrom / turnTo)
+    # FinalizeMotionEvent: until this clip time the move goes by the clip's root motion. The wall run's clip range 1 (facing 0x1424d10 reads the graph's frame
+    # motion 0x425ee0), Run's start (+0x1fc startRootEnd, the graph's root record +0x5b0), the beam move's +0x1ec and the web wings' climb.
+    0x3889FB34,
+    # AllowFiringEvent: Run's +0x20c (phase B 0x13053c0): the graph time from which the clip lets TM +0x688 (the RB web shot from the ground) through
+    # (driver vf37 0x13054f0) and from which a start clip ends for combat.
+    0x12E34FA1,
 }
 # Payload-less config markers (kind 0, the event table's hash is the identity, no payload object): b4549942 is in five clips, the perked Web Whip throw clips' among them,
 # at 0.236861 s (dev/whip-4's +0x348, which the state reads as the clip's 0xA166AA82 event; the unperked throw clips carry that as a payload event).
@@ -238,15 +248,11 @@ RUN_TIME_EVENT_TYPES = {
 # is in neither set stops the host when a reader asks for it.
 ASKED_NOT_CARRIED = {
     0x4A199123,  # AirTrickTransitionOverrideOneTransitionEvent (abilities_air_tricks.h kOverrideOneKey)
-    0x12E34FA1,  # AllowFiringEvent (Run 0x1305560)
     0x669C4718,  # AllowWallRunTransitionEvent (launch_wall.h LeaveT)
     0xAF644BE4,  # AnimEnableGroundEvent (vault_dismount.cpp)
     0x7DCDC7DB,  # AnimLandEvent (wallcrawl/corner.cpp groundTime)
     0xAEB43C1F,  # AnimReReactEvent (hit_react_state.cpp immuneEnd)
     0x4A2D2047,  # AnimScaleDriverRateOffEvent (web_wings.cpp)
-    # FinalizeMotionEvent: the wall run's clip range 1 (also Run's, the beam move's and the web wings'). With it the wall run's facing 0x1427ce0
-    # takes the clip's root motion until that time (0x425ee0), which the host does not have (wallrun.cpp RootMotion): carry it with that.
-    0x3889FB34,
     0x7ADFBB7E,  # AnimScaleDriverRateOnEvent (web_wings.cpp)
     0x8197B7F2,  # BotImpactedEvent (botstate/wall_stuck.cpp)
     0x4584B172,  # BotThrowWeaponEvent (web_yank_generic_virtuals.cpp)

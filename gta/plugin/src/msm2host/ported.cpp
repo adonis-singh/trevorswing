@@ -35,6 +35,7 @@
 #include "finisher_feel.h"
 #include <chrono>
 #include "anim_camera.h"
+#include "combat_camera_host.h"
 #include "hit_effects.h"
 #include "threat_host.h"
 #include "msm2/abilities_swing_corner.h"
@@ -74,6 +75,7 @@
 #include "swing_anim_graph.h"
 #include "dodgewall.h"
 #include "kickcheck.h"
+#include "jump_to_air.h"
 #include "melee.h"
 #include "swingkick.h"
 #include "kickweb.h"
@@ -377,6 +379,7 @@ public:
         feelEvents_ = std::make_unique<ClipTimeScaleEvents>(dynamic_cast<FinisherAnim&>(anim).installArchives());
         meleeWebEvents_ = std::make_unique<ClipMeleeWebEvents>(dynamic_cast<FinisherAnim&>(anim).installArchives());
         cineWebs_ = std::make_unique<HostCineWebs>(dynamic_cast<FinisherAnim&>(anim).installArchives());
+        combatCam_ = std::make_unique<HostCombatCamera>(dynamic_cast<FinisherAnim&>(anim).installArchives());
         blankets_ = std::make_unique<HostWebBlankets>(dynamic_cast<FinisherAnim&>(anim).installArchives());
         blanketWorld_.o = this;
         meleeWebFight_.o = this;
@@ -387,14 +390,18 @@ public:
         loadThreatTuning(tuningDir + "threat.tsth", threatTun_);
         threats_ = std::make_unique<HostThreats>(dodge_, threatTun_,
                                                  [this](uint32_t i) { return msm2::abilitylock::Locked(lock_, i, now_); });
-        // Start's counter recovery: 0x3256ed0(actor, 0xa1d4a502, 0), layer 0's first event of the type, -1 without.
-        dodge_.attachThreats(*threats_, [this] {
-            const auto& g = anim_.heroGraph();
-            const auto* c = g.Current(0);
-            if (!c) return -1.0f;
-            const auto e = g.FirstEvent(*c, 0xa1d4a502);
-            return e ? e->time : -1.0f;
-        });
+        // Start's counter recovery: 0x3256ed0(actor, 0xa1d4a502, 0), layer 0's first event of the type, -1 without; the update's recovery block waits for the
+        // graph's layer 0 time 0x28cc750 to reach it.
+        dodge_.attachThreats(
+            *threats_,
+            [this] {
+                const auto& g = anim_.heroGraph();
+                const auto* c = g.Current(0);
+                if (!c) return -1.0f;
+                const auto e = g.FirstEvent(*c, 0xa1d4a502);
+                return e ? e->time : -1.0f;
+            },
+            [this] { return anim_.heroGraph().LayerTime(0); });
         swingEngine_.o = this;
         kickWebWorld_.o = this;
         ropeEntities_.o = this;
@@ -454,6 +461,7 @@ public:
     const char* name() const override { return "msm2swing+msm2air"; }
     WebRopes& webs() override { return webs_; }
     void setGuests(MeleeGuests* guests) override { guests_ = guests; }
+    void setCollisionFinder(bool on) override { collisionFinder_ = on; }
     WebRopes* handedBack(float dt, const Vec3& pos, const Vec3& move) override {
         if (!kickWeb_.dying() && !meleeWeb_.dying() && !yankWeb_.dying() && !webs_.releasing()) return nullptr;
         kickWeb_.lineBatch(dt);
@@ -712,6 +720,7 @@ public:
         macroTime_ = 100.0f;  // HeroMacroState's constructor value (0xf1b250)
         // HeroHealth as a fresh hero has it: no hit, no reaction, an empty stagger meter and no immunities.
         synced_.drop();  // a melee move the hand-back cut off (MSM2's hero states start fresh at the entry)
+        jumpAir_.drop();
         webShooter_->drop();
         if (syncedThrow_.active()) syncedThrow_.drop(syncedThrowFrameIn());
         if (webWhip_.active()) webWhip_.drop(webWhipFrameIn());
@@ -788,6 +797,7 @@ public:
         perch_.reset();
         shakes_.reset();
         hitFx_.reset(now_);
+        combatCam_->reset();
         shaker_ = {};
         shaker_.Mode.Value = shaker_.Mode.Prev = -1;  // constructor 0xf81020
         msm2::camerashake::Start(shaker_, float(now_));
@@ -822,6 +832,30 @@ public:
         st::TmSet<float>(tm(), 0xa8c, 1e30f);  // seconds since the last TransitionGroundJump: none
     }
 
+    // The frame's time scale, after the hero's states as in MSM2 (dev/airslow-1 and dev/finisher-feel-1: the hero's update, the time scale components' and
+    // HeroTimeScaleManager's updates, then the system's resolve 0x2dafaf0 last; the scale it leaves is the next frame's): the slow motion of the clips' own
+    // TimeScale events (finisher_feel.h: the hero clip of a melee move and the anim camera's clip start components when their clocks pass the events) and the
+    // hero's time scale manager (webshooter.h: the air shot's), whose start in this frame's states is in this frame's resolve.
+    void timeScaleFrame(float dt) {
+        const msm2::animgraph::Instance* heroClip = move_ == Move::MeleeSynced ? anim_.heroGraph().Current(0) : nullptr;
+        if (heroClip) {
+            const std::vector<uint64_t> assets = dynamic_cast<FinisherAnim&>(anim_).currentHeroClipAssets();
+            if (assets != feelHeroAssets_) {
+                feelHeroAssets_ = assets;
+                feel_->setHeroEvents(feelEvents_->ofHeroClips(assets));
+            }
+        } else if (!feelHeroAssets_.empty()) {
+            feelHeroAssets_.clear();
+            feel_->setHeroEvents({});
+        }
+        const float heroTime = heroClip ? heroClip->duration * heroClip->phase : 0.0f;
+        for (const uint32_t channel : wam_->takeTimeScaleClears()) feel_->cancel(channel);
+        feel_->setKillMove(heroClip != nullptr && wam_->moveKills());
+        // The components count real time (realStepDt_); the hero clip's and the camera clip's clocks are the scaled game time.
+        webShooter_->heroTimeScale(dt, rawStepDt_, *feel_);  // HeroTimeScaleManager's update: its channel's scale, before the resolve
+        threats_->setExternalTimeScale(feel_->frame(heroClip != nullptr, heroTime, animCam_.active(), animCam_.clipTime(), realStepDt_));
+    }
+
     Output step(float dt, double inputDt, const Pad& pad, const Observed& obs, World& world) override {
         // A clip's slow motion slows GTA's world (SET_TIME_SCALE, which scales GET_FRAME_TIME) and the hero with it: MSM2's hero clip runs on the
         // scaled game time (dev/finisher-feel-2, Kill_v11: the clip's second TimeScaleStartEvent, at 1.440 s of the clip, comes 127 real frames after
@@ -830,6 +864,11 @@ public:
         // the feel's update, the host sets it on GTA after the step).
         rawStepDt_ = dt;  // the world's (scaled) frame time, the anim camera's clip clock
         realStepDt_ = dt / std::max(feel_->scale(), 0.05f);
+        // The hero actor's own time scale (webshooter.h: 1.7 under the air shot's slow motion, else 1): his components' dt is the world's times it. The match
+        // component that sets it updates at the frame's start, under the global scale the last frame's resolve left (dev/airslow-1: hts_match before the
+        // hero's states, the actor's scale 1.063 on the frame after the shot's, in that frame's own vf60).
+        webShooter_->heroTimeScaleMatch(dt * webShooter_->heroActorScale(), feel_->scale());
+        dt *= webShooter_->heroActorScale();
         const Mat4 previousActor = xf_;
         world_ = &world;
         cq_.world = &world;
@@ -844,6 +883,7 @@ public:
             now_ += dt;
             ++frame_;
             animAdvanced_ = false;
+            impactBatched_ = false;
             prevPos_ = pos_;
             pos_ = obs.pos - drawnUp_ * kPedOrigin;
         }
@@ -857,27 +897,10 @@ public:
         dodge_.update(dt, {move_ == Move::Fall && air_.fall(),
                            move_ == Move::SwingKick || move_ == Move::MeleeSynced || air_.windup(),
                            move_ == Move::Swing});
-        // The slow motion of the clips' own TimeScale events (finisher_feel.h): the hero clip of a melee move and the anim camera's clip start components when
-        // their clocks pass the events.
         {
             const msm2::animgraph::Instance* heroClip = move_ == Move::MeleeSynced ? anim_.heroGraph().Current(0) : nullptr;
-            if (heroClip) {
-                const std::vector<uint64_t> assets = dynamic_cast<FinisherAnim&>(anim_).currentHeroClipAssets();
-                if (assets != feelHeroAssets_) {
-                    feelHeroAssets_ = assets;
-                    feel_->setHeroEvents(feelEvents_->ofHeroClips(assets));
-                }
-            } else if (!feelHeroAssets_.empty()) {
-                feelHeroAssets_.clear();
-                feel_->setHeroEvents({});
-            }
-            const float heroTime = heroClip ? heroClip->duration * heroClip->phase : 0.0f;
-            meleeWebFrameStep(heroClip, heroTime, dt);
+            meleeWebFrameStep(heroClip, heroClip ? heroClip->duration * heroClip->phase : 0.0f, dt);
             yankWebFrameStep();
-            for (const uint32_t channel : wam_->takeTimeScaleClears()) feel_->cancel(channel);
-            feel_->setKillMove(heroClip != nullptr && wam_->moveKills());
-            // The components count real time (realStepDt_); the hero clip's and the camera clip's clocks are the scaled game time.
-            threats_->setExternalTimeScale(feel_->frame(heroClip != nullptr, heroTime, animCam_.active(), animCam_.clipTime(), realStepDt_));
         }
         // The attack records' component batches (HeroDodgeManager's drain and attack blocks, HeroSpiderSenseManager).
         threats_->frame(now_, dt, uint32_t(frame_), pos_, xyz(tm().cam.r[3]),
@@ -938,8 +961,9 @@ public:
             world.peds(pos_, kWamPedRadius, peds);
             wamPeds_ = uint32_t(peds.size());
             wam_->setRealDt(inputDt_);
-            wam_->setGuests(synced_.guests());
+            wam_->setGuests(synced_.active() ? synced_.guests() : air_.meleeGuests());
             const std::vector<WorldPed> listed = peds;
+            wam_->setFinderWorld(collisionFinder_ ? &world : nullptr);
             wam_->frame(inputNow_, now_, dt_, std::move(peds));
             wam_->update();
             tmInput();
@@ -977,6 +1001,7 @@ public:
         else if (move_ == Move::WallCrawl) crawlFrame();
         else if (move_ == Move::SwingKick) kickFrame();
         else if (move_ == Move::MeleeSynced) syncedFrame();
+        else if (move_ == Move::JumpToAirTarget) jumpAirFrame();
         else if (move_ == Move::SprintMount) sprintMountFrame();
         else if (move_ == Move::PivotDismount) pivotFrame();
         else if (move_ == Move::Perch) perchFrame();
@@ -991,8 +1016,11 @@ public:
         else if (move_ == Move::SyncedThrow) syncedThrowFrame();
         else if (move_ == Move::WebWhip) webWhipFrame();
         else airFrame(dt);
+        if (std::exchange(aimTargetTick_, false)) wam_->clearBuffered();
         animAdvance();
+        if (!std::exchange(impactBatched_, true)) wam_->impactBatch();  // after the advance: the fire reads this frame's clip time
         webShooter_->shots(webShooterFrameIn());
+        timeScaleFrame(dt);
         attitude_.phaseB(dt_, attitudeInputs());
         if (move_ != Move::WallCrawl) crawl_->hunterFrame(crawlFrameIn());
         msm2::wallprobe::WallBasis crawlBasis;
@@ -1042,7 +1070,7 @@ public:
         o.transitionFlags802 = reinterpret_cast<const uint8_t*>(&tm())[0x802];
         o.combatState = combat_.state;
         o.meleeMove = meleeReq_.move;
-        o.enemy = synced_.active() ? synced_.enemy(meleeFrameIn()) : EnemyHero{xf_};
+        o.enemy = synced_.active() ? synced_.enemy(meleeFrameIn()) : air_.windup() ? air_.meleeEnemy(airFrame()) : EnemyHero{xf_};
         o.enemy.dt = dt;
         o.enemy.realDt = inputDt_;
         o.enemy.share = wam_->pauseShare();
@@ -1092,6 +1120,7 @@ public:
         o.camera = cam_;
         o.cameraFollow = camFollow_;
         o.cameraFov = verticalFov(viewFov_);
+        o.combatCamera = combatShown_;
         o.state = stateName();
         o.freeFall = freeFall();
         o.wings = wingsShown_;
@@ -1133,7 +1162,16 @@ private:
     void animAdvance() {
         if (animAdvanced_) return;
         const bool held = wam_ && wam_->heroHitPaused();
-        anim_.frameStart(held ? 0.0f : dt_);
+        if (held) {
+            anim_.frameHeld();  // no clip event again: the audio reads the graph's frame events every frame (host.cpp)
+        } else {
+            // SyncedAnimSystem 0x36a5c60 before the graphs advance: a synced move's manager lands the clips on an impact event the step reaches (dev/clipclock-1:
+            // the rate set from 0x36a417c on each of the six impact frames; the hero's clip stands at the impact's time to the bit when the fire reads it).
+            // Not on a held frame (MSM2: the component's +0x48 bit 2, which the host's component image does not carry).
+            if (synced_.active()) synced_.preAdvance(dt_);
+            else if (air_.windup()) air_.meleePreAdvance(*wam_, dt_);
+            anim_.frameStart(dt_);
+        }
         animAdvanced_ = true;
         eventsPending_ = !held;
     }
@@ -1181,6 +1219,9 @@ private:
             // 0x1248d90 / 0x1248d9c, registered by the melee base OnEnter).
             else if (move_ == Move::MeleeSynced && (e.ev->type == 0x022988d2 || e.ev->type == 0x8795799c))
                 synced_.gravityEvent(meleeFrameIn(), e);
+            // EnableJumpToAirTargetEvent: the melee driver's handler 0x124bad0 (TM +0x138 may be taken from here on).
+            else if (move_ == Move::MeleeSynced && e.ev->type == 0x6552220d)
+                synced_.jumpToAirEvent(e);
             // SyncedAnimSetAnchorTypeEvent: the synced manager's handler (0x36a0cf0, registered by its creation) queues the anchor change.
             else if (move_ == Move::MeleeSynced && e.ev->type == 0xc5c71e93)
                 synced_.anchorEvent(meleeFrameIn(), e);
@@ -1406,6 +1447,7 @@ private:
             launch_.camera(f, launchHost_, *world_);
         }
         if (move_ == Move::WallCrawl) crawl_->cameraCallback(crawlFrameIn());
+        const float followYaw = camera_.mover().yaw, followPitch = camera_.mover().pitch;
         camera_.targetFrame(dt, camWorld_);
         camera_.update(false, camWorld_);
         camera_.targetUpdate(camWorld_);
@@ -1416,8 +1458,19 @@ private:
         camera_.applyPitch(dt, true);
         camera_.targetEnd();
         camFx_ = true;
+        const CombatCameraOut combat = combatCameraFrame(dt, moved, camera_.mover().yaw - followYaw, camera_.mover().pitch - followPitch);
+        if (combat.toFollow) {  // the follow request's own type and flags (0x105f0e0: type 1 out of the combat camera)
+            const HostCamera::BlendRequest request{combat.blendType, combat.blendFlags};
+            camera_.activateFrom(combat.last, 0.0f, combat.blendTime, camWorld_, &request);
+        }
         camera_.systemUpdate(dt, camWorld_);
-        cam_ = camera_.view();
+        if (combat.toFollow && g_combatCameraTest.record) {
+            const msm2::camera::CameraNode& b = camera_.blendNode();
+            g_combatCameraTest.followBlends.push_back({HostCombatCamera::kFollow, b.duration, uint32_t(b.type), uint32_t(b.flags)});
+        }
+        cam_ = combat.shown ? combat.view : camera_.view();
+        combatShown_ = !combat.shown ? 0 : combatCam_->blendDuration() > 0.0f ? 1 : 2;
+        const float lensFov = combat.shown ? combat.fov : camera_.viewFov();
         shakerFrame(dt, h);
         // The hero camera's hit effects (hit_effects.h): the cameraTarget joint's sample, the component's update, this frame's move starts, impacts' shakes
         // and move ends, then the camera turned by the joint tracking and the roll.
@@ -1429,10 +1482,92 @@ private:
         hitFxOps();
         cam_ = hitFx_.turn(dt, cam_, xf_);
         // The shakes rotate the viewport camera only; the hero reads the camera actor's matrix.
-        shakes_.update(dt, frame_, cam_, camera_.viewFov());
+        shakes_.update(dt, frame_, cam_, lensFov);
         camRendered_ = cam_;
-        viewFov_ = hitFx_.lens(camera_.viewFov());  // the lens with the hit effects' offset (0x990870: 0x9d3df0)
+        viewFov_ = hitFx_.lens(lensFov);  // the lens with the hit effects' offset (0x990870: 0x9d3df0)
         animCameraFrame(dt, moved);
+    }
+
+    // MSM2's combat camera (HostCombatCamera) after the follow camera's frame, while the switch g_combatCamera is on: what it reads of the hosted hero,
+    // and the mover's stand-ins (CombatMoverInputs). followYaw / followPitch: how far the follow camera's mover turned this frame.
+    CombatCameraOut combatCameraFrame(float dt, const Mat4& moved, float followYaw, float followPitch) {
+        if (!g_combatCamera) {
+            if (combatCam_->active()) combatCam_->reset();  // switched off in a fight: the follow camera at once
+            return {};
+        }
+        // [ours] The camera manager's enemy list (+0x1320) is the fight, not the street (the user, 2026-10-06: "in combat should only begin once fight
+        // begins"): the enemies in the fight with the hero (WorldEnemy::fighting: GTA's combat AI on him, a ped his hit struck that does not flee, the
+        // police while he is wanted) and the peds of the melee move he is in (the synced move's guests, the air melee's). A ped he knocked out
+        // stays until its MSM2 reaction ends and GTA's death takes it off World::enemies. The weigh, the sources and the main target see no other ped.
+        std::vector<WorldEnemy> fight;
+        {
+            const std::vector<int> struck = synced_.active() ? synced_.guests() : air_.meleeGuests();
+            for (const WorldEnemy& e : enemies_)
+                if (e.fighting || std::find(struck.begin(), struck.end(), e.entity) != struck.end()) fight.push_back(e);
+        }
+        struct Inputs final : CombatMoverInputs {
+            Ported* o;
+            const std::vector<WorldEnemy>* fight;
+            float yaw, pitch;
+            void Sources(std::vector<Source>& out) override {
+                const Vec3 hero = o->pos_, chest = hero + kUp * 1.0f;
+                for (const WorldEnemy& e : *fight) {
+                    RayHit hit;
+                    const bool blocked = o->world_->ray(chest, e.pos + kUp * 1.0f, hit) && hit.entity != e.entity;
+                    out.push_back({e.entity, e.pos, e.rider, !blocked});
+                }
+                std::stable_sort(out.begin(), out.end(), [&](const Source& a, const Source& b) { return length(a.position - hero) < length(b.position - hero); });
+            }
+            int MainTarget() override {
+                const msm2::wamuser::HeroWAMUser& u = o->wam_->user();
+                const int ped = u.moveTargetCount > 0 ? o->wam_->pedOf(u.moveTargets[0]) : 0;
+                for (const WorldEnemy& e : *fight)
+                    if (e.entity == ped) return ped;
+                return 0;
+            }
+            Vec3 Place(int entity) override {
+                for (const WorldEnemy& e : *fight)
+                    if (e.entity == entity) return e.pos;
+                return o->pos_;
+            }
+            void Turn(float, float* y, float* p) override { *y = yaw, *p = pitch; }
+            float Free(const Vec3& from, const Vec3& offset) override {
+                RayHit hit;
+                const float reach = length(offset);
+                return reach > 0.0f && o->world_->sweep(from, from + offset, 0.2f, hit) ? std::max(0.05f, hit.dist / reach) : 1.0f;
+            }
+        } inputs;
+        inputs.o = this, inputs.fight = &fight, inputs.yaw = followYaw, inputs.pitch = followPitch;
+        using namespace msm2::combatcam;
+        CombatCameraIn in;
+        // [ours] The clock: MSM2's game clock is minutes old at any fight and a built mover's and blender's own clocks are 0; the traversal's starts
+        // at 0 with every hand-over, so it is given ten minutes on (within 0.5 s of 0 the blender puts no Ground context on: 0x9d1e80).
+        in.dt = dt, in.now = now_ + 600.0, in.frame = frame_;
+        in.hero = moved;
+        in.heroVelocity = (carry_ + disp_) * (1.0f / dt);
+        // The hero's WAMUserStateFlags as the blender's base context reads them (0x9d1e80): kOnGround and kNearGround are the hosted user's own
+        // (LocationUpdate, every frame); kPerch and kBeam are the macro bits 19 and 20 HeroMacroState's vf10 0xf1b350 gives the user (the host's user
+        // is not handed them). The velocity is the mover's GetVelocity as the user's location pass asks it (vf16's argument here is not read).
+        const msm2::wamuser::HeroWAMUser& user = wam_->user();
+        in.onGround = msm2::wamuser::HasFlags(user, msm2::wamuser::kOnGround), in.nearGround = msm2::wamuser::HasFlags(user, msm2::wamuser::kNearGround);
+        in.perch = (macro() & 0x80000) != 0, in.beam = (macro() & 0x100000) != 0;
+        in.moverVelocityY = moverVel(true).y;
+        RayHit floor;
+        const Vec3 feet = xyz(moved.r[3]);
+        in.groundFound = world_->ray(feet + kUp * 0.5f, feet - kUp * 30.0f, floor);
+        in.groundY = floor.pos.y;
+        in.macro = macro();
+        // The hosted moves as the selection's hero state classes: SwingJump, Fall, the web zip, the web strike's line fire, the wall crawl whole.
+        in.stateClasses = move_ == Move::SwingJump ? kStateSwingJump : move_ == Move::Fall ? kStateFall : move_ == Move::Zip ? kStateWebZip
+                          : move_ == Move::WebStrike ? kStateWebLineFire : move_ == Move::WallCrawl ? kStateWallCrawl : 0u;
+        in.timeInState = timeInState();
+        combatStickIdle_ = cameraIdleAfter(combatStickIdle_, pad_, dt);
+        in.stickIdle = combatStickIdle_;
+        in.enemies = &fight;
+        in.follow = camera_.node();
+        in.follow.m = in.follow.pose = camera_.matrix(), in.follow.fov = camera_.lensFov();
+        in.pivotBase = camera_.blender().pos;
+        return combatCam_->frame(in, inputs);
     }
 
     // A melee move's hit effects (hit_effects.h, docs/re/hit-effects.md): the manager's CombatCameraStart arms the lens kick, an impact's camera shake 0xaf6870
@@ -2016,9 +2151,18 @@ private:
         moverFull().facingRates = m.rates;
         moverFacing(m.facing, m.turn);
         setActor(pos_, forward_);
+        // HeroStateMeleeAir with a target: the melee manager's hits of this frame go to the peds, and to the state's own handler.
+        if (air_.windup()) {
+            const std::vector<WamHit> due = air_.meleeHitsDue(dt_);
+            for (const WamHit& h : due) air_.meleeHit(airFrame(), h.ped);
+            pedHits(due);
+            for (const WamHit& h : wam_->hits()) air_.meleeHit(airFrame(), h.ped);
+            sendHits();
+        }
     }
 
     // AirHooks
+    MeleeGuests* meleeGuests() override { return guests_; }
     bool hunterPoint() override { return hunter_.attachPoint(actorPos(), &point_); }
     bool grounded() override { return air_.vy() <= 0 && groundAbove_ < 0.3f; }
     float groundHeight() override { return groundAbove_; }
@@ -2208,8 +2352,13 @@ private:
             }
             bool RequestIronWhiplash(const st::MeleeData&) override { return unhosted("HeroStateMeleeIronWhiplash"); }
             bool RequestUnsynced(const st::MeleeData&) override { return unhosted("HeroStateMeleeUnsynced"); }
-            bool RequestIntoCollision(const st::MeleeIntoCollisionData&) override {
-                return unhosted("HeroStateMeleeIntoCollision");
+            bool RequestIntoCollision(const st::MeleeIntoCollisionData& d) override {  // on HostMeleeSynced, as RequestSynced
+                o.meleeReq_ = {};
+                o.meleeReq_.synced = o.meleeReq_.intoCollision = true;
+                o.meleeReq_.intoData = d;
+                o.meleeReq_.data = d.melee;
+                o.meleeReq_.move = d.melee.move;
+                return true;
             }
             bool RequestMeleeAir(const st::MeleeAirData& d) override {
                 o.meleeReq_ = {};
@@ -2441,6 +2590,7 @@ private:
             case Move::Slingshot: return 0x2000;  // the processor's MacroSet(0x2000) on a ground state's 0
             case Move::DodgeToWall: return 0x20000;  // the processor's MacroSet(0x20000) (OnEnter 0x12cf4b0)
             case Move::MeleeSynced: return 0x4000000;  // batch A's MacroSet(0x4000000)
+            case Move::JumpToAirTarget: return 0x20;  // the processor's MacroSet(0x20) (OnEnter 0x1241480)
             case Move::WallFlop: return 0x20000000;  // the processor's MacroSet(0x20000000) (OnEnter 0x133ea40)
             case Move::WebFire: return 0;  // HeroStateStationaryFire sets no macro bit: a ground state's 0
             case Move::SyncedThrow: return 0;  // the ported state sets none either
@@ -4465,11 +4615,12 @@ private:
         WebShooterFrame f;
         f.now = now_;
         f.dt = dt_;
+        f.worldDt = rawStepDt_;
         f.frame = uint32_t(frame_);
         f.hero = xf_;
         f.camera = cam_;
         f.onGround = !(moverFull().contactTime < 0.0f);
-        f.fireDown = (pad_.buttons & Pad::RB) != 0;
+        f.input = input_.get();
         f.attitude = uint32_t(attitude_.mode());
         f.aimType = uint8_t(aimMgr_.type());
         f.ranged = ranged_.get();
@@ -4592,7 +4743,7 @@ private:
     }
 
     enum class KickNext { None, Ground, GroundLeft, Windup, Kick, Dodge, Swing, Zip, PointLaunch, Perch, Grasp, WallRun,
-                          LedgeGrab, DodgeToWall, Synced, WebFire };
+                          LedgeGrab, DodgeToWall, Synced, WebFire, JumpToAir };
     // The melee state TM +0x168's last request names.
     KickNext meleeRequested() const {
         return meleeReq_.air ? KickNext::Windup : meleeReq_.synced ? KickNext::Synced : KickNext::Kick;
@@ -4654,6 +4805,7 @@ private:
                 return;
             case KickNext::Kick: kickEnter(); return;
             case KickNext::Synced: syncedEnter(); return;
+            case KickNext::JumpToAir: jumpAirEnter(); return;
             case KickNext::WebFire: webFireEnter(); return;
             case KickNext::Dodge: dodgeEnter(); return;
             case KickNext::Swing:
@@ -4772,6 +4924,9 @@ private:
         }
         bool melee(const st::WamAttack& q) override {
             return o->meleeTransition(q) && next(o->meleeRequested());
+        }
+        bool jumpToAirTarget(uint32_t target, uint32_t anim) override {
+            return o->transitionJumpToAirTarget(target, anim) && next(KickNext::JumpToAir);
         }
         bool airRoll(float window, uint32_t flags) override {
             const HostDodge::RollResult r = o->dodge_.roll(o->dodgeFrameIn(false, false), window, nullptr, flags, o->rollHost_);
@@ -4931,7 +5086,8 @@ private:
         air_.stateChanged(now_);
         camTarget_.stateChange();
         hostMover_.actor = xf_;
-        synced_.begin(meleeFrameIn(), meleeReq_.data);
+        if (meleeReq_.intoCollision) synced_.begin(meleeFrameIn(), meleeReq_.intoData);
+        else synced_.begin(meleeFrameIn(), meleeReq_.data);
         syncedMotion();
     }
     // CheckTransitions 0x1249e80 before the batches, as in MSM2; a transition leaves through vf13 for the requested
@@ -4956,6 +5112,56 @@ private:
         hostMover_.actor = xf_;
         synced_.step(meleeFrameIn());
         sendHits();
+    }
+
+    // ---- HeroStateJumpToAirTarget (HostJumpToAirTarget): TM +0x138 0x1107fd0 from the melee driver's CheckTransitions
+    // (jump pressed after the clip's EnableJumpToAirTargetEvent, the one target's WAMTarget bit 3); the request waits
+    // in jumpAirReq_ for the melee state's OnExit.
+    bool transitionJumpToAirTarget(uint32_t target, uint32_t anim) {
+        struct Env final : st::TmJumpToAirTargetEnv {
+            Ported& o;
+            explicit Env(Ported& p) : o(p) {}
+            bool JumpPressed(float window) override { return o.input_->pressed(kActJump, window); }
+            uint64_t PickedTarget() override { throw std::logic_error("TM +0x138 without a target"); }
+            bool Request(const st::JumpToAirTargetRequest& r) override { return o.jumpAirReq_ = r, true; }
+            bool F50E38() override { return false; }  // SyncStateMachine +0xe38, as JumpEnv::HeroE38
+            void JumpConsume() override { o.input_->consume(kActJump, 0.0f, 0, false); }
+        } env(*this);
+        return st::TmJumpToAirTarget(st::TmGet<uint32_t>(tm(), 0x7c0), target, true, anim, 0, env);
+    }
+    JumpAirFrame jumpAirFrameIn() {
+        return {now_, dt_, xf_, mover_, wam_.get(), &anim_, &meleeHooks_, guests_, airTun_->standMotion};
+    }
+    void jumpAirEnter() {
+        move_ = Move::JumpToAirTarget;
+        afterZip_ = false;
+        air_.stateChanged(now_);
+        camTarget_.stateChange();
+        hostMover_.actor = xf_;
+        jumpAir_.begin(jumpAirFrameIn(), jumpAirReq_);
+        jumpAirMotion();
+    }
+    // CheckTransitions 0x1241d10 before the batch, as the takes have it (dev/jumptoair-1: 0x1241d10, then 0x1242560, from
+    // the frame after the entry); a transition leaves through the two OnExits for the requested state.
+    void jumpAirFrame() {
+        kickNext_ = KickNext::None;
+        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = groundWebStrikeReq_ = groundWebWhipReq_ = false;
+        groundWall_ = GroundWall::None;
+        downNext_ = DownNext::None;
+        hostMover_.actor = xf_;
+        if (!jumpAir_.check(jumpAirFrameIn(), syncedCheckFrameIn(), kickHost_)) {
+            jumpAirMotion();
+            return;
+        }
+        if (kickNext_ == KickNext::None) throw std::logic_error("jump to air target: a transition without a hosted request");
+        jumpAir_.exit(jumpAirFrameIn(), kickNext_ == KickNext::Windup);  // Windup: HeroStateMeleeAir
+        air_.stateChanged(now_);
+        meleeNext();
+    }
+    void jumpAirMotion() {
+        animAdvance();
+        hostMover_.actor = xf_;
+        jumpAir_.step(jumpAirFrameIn());
     }
 
     // ---- dodge to wall (HostDodgeToWall: HeroStateDodgeToWall, requested by the swing kick's TM +0xd0)
@@ -5623,7 +5829,7 @@ private:
             case Move::WallRun: return wallRun_->jumping() ? "wall_run_jump" : "wall_run";
             case Move::WallCrawl: return "wall_crawl";
             case Move::SwingKick: return "swing_kick";
-            case Move::MeleeSynced: return "melee_synced";
+            case Move::MeleeSynced: return synced_.intoCollision() ? "melee_into_collision" : "melee_synced";
             case Move::SprintMount: return sprintMount_->toVault() ? "sprint_mount_vault" : "sprint_mount";
             case Move::PivotDismount: return "pivot_dismount";
             case Move::Perch:
@@ -5641,6 +5847,7 @@ private:
             case Move::VaultDismount: return "vault_dismount";
             case Move::DodgeToWall: return "dodge_to_wall";
             case Move::WallFlop: return "wall_flop";
+            case Move::JumpToAirTarget: return "jump_to_air_target";
             case Move::WebStrike: return webStrike_.stateName();
             case Move::WebFire: return "stationary_fire";
             case Move::SyncedThrow: return "synced_throw";
@@ -6261,6 +6468,7 @@ private:
 
     struct GroundHostImpl final : GroundHost {
         Ported* o = nullptr;
+        void aimTargetTick() override { o->wam_->clearBuffered(); }
         bool swim(uint32_t arg, bool forced, const uint8_t* data) override { return o->swim(arg, forced, data); }
         bool fall(const Vec3& vel, bool force, bool sprint) override {
             if (!force && !(-0.07f > o->moverFull().contactTime)) return false;
@@ -6620,6 +6828,7 @@ private:
                 break;
             case Move::DodgeToWall: dodgeWall_.exit(dodgeWallFrameIn(), dodgeWallHost_); break;
             case Move::MeleeSynced: synced_.exit(meleeFrameIn()); break;
+            case Move::JumpToAirTarget: jumpAir_.exit(jumpAirFrameIn(), false); break;
             case Move::WallFlop: wallFlopExit(); break;
             case Move::WebFire: webShooter_->exit(webShooterFrameIn()); break;
             case Move::SyncedThrow: syncedThrow_.exit(syncedThrowFrameIn()); break;
@@ -7228,6 +7437,7 @@ private:
     st::FallRequest groundFall_{};
     bool jumpState_ = false;  // the air driver is the hero state at this frame's batch (batchFrame)
     bool animAdvanced_ = false;  // animAdvance ran this frame (step() starts it)
+    bool impactBatched_ = false;  // the impact batch ran this frame (once, after the advance)
     bool eventsPending_ = false;  // the last advance's events are not delivered yet
     msm2::SwingAction action_{};
     int actions_ = 0;
@@ -7303,7 +7513,12 @@ private:
             o->camera_.cutPush(time);
         }
         void lookMoverGyro(uint8_t v) override { o->camera_.mover().gyro_on = v; }
+        void targetTick() override { o->aimTargetTick_ = true; }
     } aimMgrHost_;
+    // The aim manager asked for the attack picker's 0xfc6450 this frame. MSM2 runs the aim batch after the hero states' checks (testset/peter_slingshot:
+    // the button cache's update, the states' TM +0x170, then aimm_upd in all 123 frames with the three); the host updates the manager before the states, so
+    // the drop waits until they have had the frame's press.
+    bool aimTargetTick_ = false;
     msm2::camerashake::Shaker shaker_{};
     ShakerWorldImpl shakerWorld_;
     HostLaunch launch_;
@@ -7346,7 +7561,13 @@ private:
     } kickClip_;
     HostSwingKick kick_;
     HostMeleeSynced synced_;
+    HostJumpToAirTarget jumpAir_;
+    st::JumpToAirTargetRequest jumpAirReq_{};  // TM +0x138's request, entered after the melee state's OnExit
     MeleeGuests* guests_ = nullptr;  // the host's HostEnemies (setGuests)
+    bool collisionFinder_ = false;   // the WAMCollisionFinder runs (setCollisionFinder)
+    std::unique_ptr<HostCombatCamera> combatCam_;  // MSM2's combat camera in fights (g_combatCamera)
+    float combatStickIdle_ = 0.0f;                 // seconds since the player turned the camera, for its enter
+    int combatShown_ = 0;                          // Output::combatCamera
     uint32_t wamPeds_ = 0;                      // the peds HostWam got this frame (the plugin log)
     std::vector<WorldEnemy> enemies_;           // this frame's enemies (World::enemies within kEnemyRadius): all attackable
     std::vector<WorldEnemy> fighters_;          // the ones in the fight: MSM2's TargetData set (the combat words, CombatTracker)
@@ -7776,7 +7997,7 @@ private:
         bool idle(const st::TransitionIdleArgs& a) override { return o->kickHost_.idle(a); }
         bool moverActive() override { return o->moverFull().active; }
         void moverHold() override { msm2::mover::Hold(o->moverFull(), o->hostMover_); }
-        void weaponFired() override { o->air_.airFireEvent(); }
+        void weaponFired() override { o->air_.airFireEvent(o->webShooter_->airWeapon()); }
     } webShooterHooks_;
     std::unique_ptr<HostWebShooter> webShooter_;  // the RB web shooter: the weapon, HeroStateStationaryFire, the shots
     struct SyncedThrowHooksImpl final : SyncedThrowHooks {

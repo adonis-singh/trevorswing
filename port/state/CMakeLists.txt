@@ -18,11 +18,12 @@ target_sources(msm2port PRIVATE landing.cpp jump_land.cpp jump_land_idle.cpp ani
                                aim_mode_idle.cpp melee_land.cpp transition_window_air.cpp dodge_to_wall.cpp dodge_to_wall_state.cpp wam_picker.cpp melee_air.cpp
                                melee_transition.cpp melee_air_check.cpp swim.cpp threat.cpp spider_sense.cpp
                                web_line_fire_tm.cpp web_line_fire.cpp web_line_fire_local.cpp traversal_strike.cpp traversal_strike_tm.cpp)
-target_sources(msm2port PRIVATE hit_react_transition.cpp hit_react_state.cpp react_recover.cpp hit_react_health.cpp air_hit_react.cpp wall_flop.cpp)
-target_sources(msm2port PRIVATE melee_air_enter.cpp melee_synced.cpp combat_tracker.cpp rate_scale.cpp)
+target_sources(msm2port PRIVATE hit_react_transition.cpp hit_react_state.cpp react_recover.cpp hit_react_health.cpp air_hit_react.cpp wall_flop.cpp jump_to_air_target.cpp)
+target_sources(msm2port PRIVATE melee_air_enter.cpp melee_synced.cpp melee_into_collision.cpp combat_tracker.cpp rate_scale.cpp emote_passive.cpp)
 target_sources(msm2port PRIVATE weapon_fire_tm.cpp)
 target_sources(msm2port PRIVATE air_fire.cpp)
 target_sources(msm2port PRIVATE stationary_fire.cpp)
 target_sources(msm2port PRIVATE web_shooter_input.cpp weapon_try_fire.cpp)
-target_sources(msm2port PRIVATE weapon_manager.cpp)
+target_sources(msm2port PRIVATE weapon_manager.cpp weapon_poll.cpp weapon_firing.cpp)
 target_sources(msm2port PRIVATE web_yank_tm.cpp synced_throw_tm.cpp synced_throw.cpp synced_throw_move.cpp synced_throw_run.cpp web_yank_and_throw.cpp web_yank_and_throw_local.cpp web_yank_and_throw_proc.cpp web_yank_and_throw_phase.cpp web_yank_local_base.cpp web_yank_base_enter.cpp web_yank_virtuals.cpp web_yank_generic.cpp web_yank_generic_virtuals.cpp web_yank_flyback_mod.cpp)
+target_sources(msm2port PRIVATE air_combat_motion.cpp)

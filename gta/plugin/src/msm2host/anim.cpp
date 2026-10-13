@@ -24,7 +24,8 @@ bool onGraph(Move m) {
            m == Move::PivotDismount || m == Move::Perch || m == Move::ScaledLedge || m == Move::LedgeVault ||
            m == Move::Slingshot || m == Move::VaultDismount || m == Move::Ground || m == Move::SwingKick ||
            m == Move::Glide || m == Move::DodgeToWall || m == Move::MeleeSynced ||
-           m == Move::WallFlop || m == Move::WebStrike || m == Move::WebFire || m == Move::SyncedThrow || m == Move::WebWhip;
+           m == Move::WallFlop || m == Move::WebStrike || m == Move::WebFire || m == Move::SyncedThrow || m == Move::WebWhip ||
+           m == Move::JumpToAirTarget;
 }
 
 }  // namespace

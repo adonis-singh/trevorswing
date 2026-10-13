@@ -96,6 +96,7 @@ struct Host final : GroundHost {
   bool takeJump = false, jumped = false;
   bool fall(const Vec3&, bool, bool) override { return false; }
   bool jump() override { return false; }
+  void aimTargetTick() override {}  // no attack picker in this test
   bool groundJump(uint8_t, uint32_t, float) override { return takeJump && (jumped = true); }
   bool landingJump(uint8_t, uint32_t, const st::SwingJumpData&, float) override { return false; }
   int32_t cameraMode() override { return 0; }

@@ -62,9 +62,12 @@ public:
     bool counterRecord(uint32_t target) const;
     // The attack records' owner (HostThreats) and the hero's 0x3256ed0(actor, 0xa1d4a502, 0) (the current clip's
     // recovery event time, -1 without one): Start's counter recovery.
-    void attachThreats(HostThreats& threats, std::function<float()> recoveryTime);
+    // `graphTime`: the hero graph's layer 0 time 0x28cc750 (the update's recovery block).
+    void attachThreats(HostThreats& threats, std::function<float()> recoveryTime, std::function<float()> graphTime);
     // 0x108dde0's persist window block: the decision 0x1088a70(mgr, 0, 0).
     void decide();
+    // 0x108dde0's counter recovery block: the recovery time scale once the dodge clip reaches +0x1cfc.
+    void recovery();
     // HeroDodgeManager_Start 0x1088d40(mgr, type, 0, &dir, 1).
     void start(double now, uint32_t type, const Vec3& dir);
     // HeroStateJump vf37 0x12de090 with its dodge type.
@@ -127,7 +130,7 @@ private:
     msm2::state::DodgeManager m_{};
     std::unique_ptr<Env> env_;
     HostThreats* threats_ = nullptr;
-    std::function<float()> recoveryTime_;
+    std::function<float()> recoveryTime_, graphTime_;
 };
 
 }  // namespace msm2host

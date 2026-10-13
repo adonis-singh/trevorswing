@@ -16,6 +16,7 @@ import sys
 import time
 from pathlib import Path
 
+import audio
 import gtactl as g
 
 HARNESS = Path(__file__).resolve().parent
@@ -46,11 +47,22 @@ def main() -> None:
     ap.add_argument("--side", type=float, default=0.0, help="metres the peds stand to Trevor's right of straight ahead")
     ap.add_argument("--hold", type=float, default=0.08, help="seconds each press is held")
     ap.add_argument("--heading", type=float, help="turn Trevor to this heading first (degrees)")
+    ap.add_argument("--advance", type=float, default=0.0, help="move Trevor this many metres along his heading before the peds are spawned (a wall test: "
+                    "--heading 100 --advance 6.8 --dist 1.6 stands the ped 1.6 m ahead of him with the plaza's tall wall behind it)")
     ap.add_argument("--walk", type=float, default=0.0, help="seconds of stick forward after the presses")
+    ap.add_argument("--sticks", default="", help="after the presses: LX/LY/seconds steps, comma separated (0/1/1,0/0/0.5,0/-1/1)")
     ap.add_argument("--vehicle-dist", type=float, default=3.0, help="metres from Trevor to the spawned vehicle (the web throw: 7 a car, 13 a tank)")
     ap.add_argument("--weaken", action="store_true", help="the spawned vehicle's engine health is set to 300 first (it explodes at its landing)")
     ap.add_argument("--jump", type=float, default=0.0, help="jump (A) this many seconds before each press (the air shot)")
+    ap.add_argument("--launch", type=float, default=0.0, help="X held this many seconds before everything else (the launcher; with --survive the ped is "
+                    "in the air for --jump's jump and the presses: the air melee into a target)")
+    ap.add_argument("--launch-wait", type=float, default=0.2, help="seconds between the launcher's release and what follows")
+    ap.add_argument("--launch-jump", type=float, default=0.0, help="with --launch: A tapped this many seconds after the X hold began, --launch-jump-taps "
+                    "times 0.2 s apart (the jump up to the launched ped, HeroStateJumpToAirTarget: the launcher clip's event comes about 1.2 s after the "
+                    "hold began, the press may be up to 0.2 s old then)")
+    ap.add_argument("--launch-jump-taps", type=int, default=2)
     ap.add_argument("--whip-rb", type=float, default=0.6, help="WHIP: seconds into the Y hold at which RB goes down (held 0.4 s; the line fire asks at 0.83 s)")
+    ap.add_argument("--sound", action="store_true", help="record the game's sound too and write combat_av.mkv (video with sound)")
     ap.add_argument("--tail", type=float, default=4.0, help="seconds recorded after the last press (the combat stance lasts 5 s after a fight)")
     ap.add_argument("--timed", type=int, help="after each X press, X again this many frames after the hero's impact (negative: before it; the window is "
                     "6 frames either side): MSM2's timed impact, whose sweetener is 8d071f4b in the csv's audio_posts")
@@ -74,6 +86,12 @@ def main() -> None:
         st = g.parse(g.send("state"))
         g.send("tp " + st["pos"].replace(",", " ") + f" {a.heading}", 60)
         g.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
+        time.sleep(1.0)
+    if a.advance:
+        st = g.parse(g.send("state"))
+        x, y, z = map(float, st["pos"].split(","))
+        h = math.radians(float(st["heading"]))
+        g.send(f"tp {x - math.sin(h) * a.advance:.2f} {y + math.cos(h) * a.advance:.2f} {z:.2f} {st['heading']}", 60)
         time.sleep(1.0)
     st = g.parse(g.send("state"))
     x, y, z = map(float, st["pos"].split(","))
@@ -122,6 +140,7 @@ def main() -> None:
                             str(out / "combat_frames.csv")], stdout=subprocess.PIPE, text=True)
     if cap.stdout.readline().strip() != "capturing":
         raise RuntimeError("combat_check: the video capture did not start")
+    snd = audio.Recorder(out / "combat.wav").start() if a.sound else None
     t0 = time.time()
     hit_at, dead_at = {}, {}
 
@@ -151,6 +170,24 @@ def main() -> None:
                 return True
         return False
 
+    if a.launch:
+        t0 = time.time()
+        taps = [a.launch_jump + 0.2 * i for i in range(a.launch_jump_taps)] if a.launch_jump else []
+        last = None
+        while True:
+            t = time.time() - t0
+            if t >= a.launch and all(t >= s + 0.08 for s in taps):
+                break
+            held = (["X"] if t < a.launch else []) + (["A"] if any(s <= t < s + 0.08 for s in taps) else [])
+            if held != last:
+                g.send("pad buttons=" + ",".join(held) if held else "pad off")
+                last = held
+            time.sleep(0.01)
+        g.send("pad off")
+        end = time.time() + a.launch_wait
+        while time.time() < end:
+            poll()
+            time.sleep(0.05)
     for n in range(a.presses):
         if a.jump and n == 0:
             g.send("pad buttons=A")
@@ -182,6 +219,14 @@ def main() -> None:
             poll()
             time.sleep(0.05)
         g.send("pad off")
+    for step in filter(None, a.sticks.split(",")):
+        lx, ly, secs = (float(v) for v in step.split("/"))
+        g.send(f"pad lx={lx} ly={ly}" if lx or ly else "pad off")
+        end = time.time() + secs
+        while time.time() < end:
+            poll()
+            time.sleep(0.05)
+        g.send("pad off")
     end = time.time() + a.tail
     while time.time() < end:
         poll()
@@ -189,6 +234,13 @@ def main() -> None:
     g.send("log off")
     cap.send_signal(signal.SIGINT)
     cap.wait(timeout=30)
+    if snd:
+        snd.stop()
+        # The wav's second at the video's first frame (the lag: demo_video.AUDIO_LAG_US).
+        raw0 = int(next(csv.DictReader(open(out / "combat_frames.csv")))["raw_ns"]) // 1000
+        at = (raw0 - snd.start_raw_us + 180_000) / 1e6
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(out / "combat.mkv"), "-ss", f"{max(at, 0):.3f}", "-i", str(out / "combat.wav"),
+                        "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(out / "combat_av.mkv")], check=True)
     swing = g.send("swing")
     rows = list(csv.DictReader(open(g.CTL / "combat.csv")))
     states = []
