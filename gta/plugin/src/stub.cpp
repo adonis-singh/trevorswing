@@ -70,11 +70,12 @@ void scriptMain() {
 
 }  // namespace
 
-BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
         shv::load();
         shv::scriptRegister(module, scriptMain);
-    } else if (reason == DLL_PROCESS_DETACH) {
+    } else if (reason == DLL_PROCESS_DETACH && !reserved) {
+        // (not at the game's exit, reserved != nullptr: ScriptHookV's threads are gone by then, see the core's DllMain)
         shv::scriptUnregister(module);
     }
     return TRUE;

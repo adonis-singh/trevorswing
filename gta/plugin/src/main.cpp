@@ -1770,6 +1770,16 @@ void installFaultHandler() {
 
 extern "C" [[noreturn]] void __cdecl _assert(const char* expression, const char* file, unsigned line) { failAssert(expression, file, line); }
 
+// The game's exit. ExitProcess ends every other thread first (the sound engine's and the core's workers among them, wherever they stand) and then runs
+// each DLL's detach on the thread that is left. The core's static destructors wait for those threads (the sound engine's shutdown, the workers' joins), which
+// no longer exist: the wait never ends and the game stays "exiting" with its window open (the user, 2026-10-14: "closing gta doesn't close it fully ...
+// stuck on exiting"; reproduced headless: the main thread gone, one thread left in a wait). The process is ending: end it here, before the destructors.
+// A hot reload (FreeLibrary, reserved == nullptr) still runs them with every thread alive.
+extern "C" BOOL APIENTRY DllMain(HMODULE, DWORD reason, LPVOID reserved) {
+    if (reason == DLL_PROCESS_DETACH && reserved) TerminateProcess(GetCurrentProcess(), 0);
+    return TRUE;
+}
+
 // Called by the TrevorSwing.asi stub from its script fiber.
 extern "C" __declspec(dllexport) void core_init() {
     shv::load();
