@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """How far the firing hand travels per web-shooter tap, from a combat_check.py session's combat.csv / combat_bones.csv.
 
-  hand_travel.py SESSION_DIR [--window 0.65] [--baseline SESSION_DIR]
+  hand_travel.py SESSION_DIR [--window 0.65] [--baseline SESSION_DIR] [--frame chest|body]
 
 Per RB press (a rising edge of the buttons column's bit 512) the hand whose fire animation starts on the graph (the fire_anim
 column) is followed from the Firing entry (press + 6 frames) for --window seconds as a position in the chest's frame
-(SKEL_Spine3: the body turning does not count): its travel (the largest distance from its position at the entry), how far it is
+(SKEL_Spine3: the body turning does not count; --frame body: relative to SKEL_Pelvis in the ped's heading frame, so the torso's own motion
+counts, which is what a viewer sees): its travel (the largest distance from its position at the entry), how far it is
 from there at the end of the window (return), and the largest step between two frames. A tap whose hand travels more than
 TRAVEL_MIN and comes back to within half of its travel passes; a frame step over STEP_MAX is reported (MSM2's own fire animation
 returns the hand 0.2 m per 30 fps keyframe, so a step above it can be the animation's).
@@ -42,8 +43,12 @@ def load(session: Path) -> tuple[list[dict], dict[int, list[float]]]:
     return rows, bones
 
 
-def relative(bones: dict[int, list[float]], frame: int, idx: dict[str, int], name: str) -> tuple[float, float, float]:
+def relative(bones: dict[int, list[float]], frame: int, idx: dict[str, int], name: str, heading: float | None = None) -> tuple[float, float, float]:
     v = bones[frame]
+    if heading is not None:  # the body frame: from the pelvis, turned by the ped's heading about Z
+        h, p = v[idx[name] * 6:idx[name] * 6 + 3], v[idx["SKEL_Pelvis"] * 6:idx["SKEL_Pelvis"] * 6 + 3]
+        a, d = math.radians(heading), [h[i] - p[i] for i in range(3)]
+        return (d[0] * math.cos(a) + d[1] * math.sin(a), -d[0] * math.sin(a) + d[1] * math.cos(a), d[2])
     h, c = v[idx[name] * 6:idx[name] * 6 + 3], v[idx["SKEL_Spine3"] * 6:idx["SKEL_Spine3"] * 6 + 6]
     m = euler_matrix(c[3], c[4], c[5])
     d = [h[i] - c[i] for i in range(3)]
@@ -67,7 +72,7 @@ def firing_hand(rows: list[dict], i: int, last: str) -> tuple[str, bool]:
     return last, False
 
 
-def series(session: Path, window: float, hands: list[str] | None = None) -> list[dict]:
+def series(session: Path, window: float, hands: list[str] | None = None, body: bool = False) -> list[dict]:
     """Per press: its frame, the hand, and the hand's chest-frame position on every row of the window (`hands`: the hand of each
     press, instead of the one whose fire animation starts)."""
     rows, bones = load(session)
@@ -83,7 +88,7 @@ def series(session: Path, window: float, hands: list[str] | None = None) -> list
             win = [r for r in rows[i + ENTRY_ROWS:] if int(r["game_ms"]) - t0 <= window * 1000 and int(r["frame"]) in bones]
             out.append({"frame": int(row["frame"]), "hand": letter, "new_anim": started,
                         "fire_anim": rows[min(i + 8, len(rows) - 1)]["fire_anim"],
-                        "pos": [relative(bones, int(r["frame"]), idx, f"SKEL_{letter}_Hand") for r in win]})
+                        "pos": [relative(bones, int(r["frame"]), idx, f"SKEL_{letter}_Hand", float(r["heading"]) if body else None) for r in win]})
         prev = down
     return out
 
@@ -93,9 +98,10 @@ def main() -> int:
     ap.add_argument("session")
     ap.add_argument("--window", type=float, default=0.65)
     ap.add_argument("--baseline")
+    ap.add_argument("--frame", choices=["chest", "body"], default="chest")
     a = ap.parse_args()
-    taps = series(Path(a.session), a.window)
-    base = series(Path(a.baseline), a.window, [x["hand"] for x in taps]) if a.baseline else []
+    taps = series(Path(a.session), a.window, body=a.frame == "body")
+    base = series(Path(a.baseline), a.window, [x["hand"] for x in taps], a.frame == "body") if a.baseline else []
     ok = True
     for n, x in enumerate(taps):
         pos = x["pos"]

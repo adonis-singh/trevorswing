@@ -26,7 +26,7 @@ constexpr uint32_t BoneMaskHash(const char* name) {
     h ^= h >> 11;
     return h + (h << 15);
 }
-constexpr uint32_t kArmOnlyRight = BoneMaskHash("BONEMASK_HEAD_NECK_AND_R_ARM"), kArmOnlyLeft = BoneMaskHash("BONEMASK_HEAD_NECK_AND_L_ARM");
+constexpr uint32_t kArmOnlyRight = BoneMaskHash("BONEMASK_ARMONLY_R"), kArmOnlyLeft = BoneMaskHash("BONEMASK_ARMONLY_L");
 
 // The fire classes: Dual_Fire_Right (animset layer 4) and Dual_Fire_Left (layer 3), requested by HeroWeaponStateFiring.
 constexpr uint32_t kFireRight = 0x7da387ea, kFireLeft = 0x10dfef3d;
@@ -54,6 +54,8 @@ public:
     std::vector<std::string> dicts() const;
     // Whether class `cls` is a fire animation with overlays.
     bool isFire(uint32_t cls) const;
+    // Whether class `cls` is a base the overlays were baked over (the aim hold and its entry).
+    bool isBase(uint32_t cls) const;
     // The overlay clip of fire instance `fire` over the layer-0 instance `base` (variant: the baked variant of its clips
     // as ClipPlay::variant has it, phase: the clip phase it shows), or false when there is none for that pair of classes
     // and clip variants. `why` gets the reason.
