@@ -11,7 +11,13 @@
 // And vf13's last step 0x996b40 with the height limit 0x993460 (a fifth as many cases again, after the others): the collision source. Stubs: the
 // target's vf11 (the hero's matrix) and actor, the actor's components 0xc22b320 and 0xb1f1e20 (its vf12), the actor's position 0x378800, the
 // component at the mover's handle +0xfec; the blender's getter 0x9c9740 runs.
+// And vf13's other two steps and the frame points (round thirteen; each a fifth as many cases again): 0x9975b0 (the framing targets; stubs: the actor
+// of a handle 0x28a8970, the main target's place 0x9952d0, the framing target component's add 0x28a42c0; the three components' predicates 0x9d8a90 /
+// 0x9d8ab0 / 0x9d9300 / 0x9d6e30 / 0xf271a0 / 0xf27050 and the engine's atan2 run as they are, the port's inputs of them are the exe's own answers),
+// 0x997ea0 (the pivot; stubs: the node's vf11, the camera actor's place 0x3333780; ProfileStep, ExpDecay, tanf, the blender's getters, 0x3333910,
+// 0x9d5ea0 and 0x993460 run), 0x997470 and 0x992d10 (stubs: the joints' matrices 0x2b15fe0 / 0x2b15dc0 and Mat4_Mul, which answers the joint's).
 // Usage: combat_camera_oracle <recordings dir> <test set file> [cases]
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -59,6 +65,14 @@ struct Log {
 std::vector<Log> g_log[2];
 enum : uint32_t { kLCollide = 1, kLPosition };
 
+// ---- round thirteen's scenes: the framing targets, the pivot, the frame points ----
+alignas(16) uint8_t g_lock[0x100], g_framer[0x400], g_attack[0x100], g_targetComp[2][40][0x60], g_addedComp[2][8][0x60], g_actors[8][0x20];
+alignas(16) uint8_t g_pivotComp[0x100], g_pivotCfg[0x80], g_skel[0x80];
+alignas(16) float g_actorPos[8][4], g_mainPos[8][4], g_base3[4], g_joint[3][16];
+struct TrackScene {
+  bool framer, attack, lockActor, comp[40], state;
+  uint8_t* skel;
+} T;
 MSABI uint8_t* s_resolve(uint32_t* handle) {  // 0x29bd7b0 on the mover's handles
   const uint8_t* h = reinterpret_cast<uint8_t*>(handle);
   if (h == g_mover[0] + 0x1008) return g_blender;
@@ -66,6 +80,14 @@ MSABI uint8_t* s_resolve(uint32_t* handle) {  // 0x29bd7b0 on the mover's handle
   if (h == g_mover[0] + 0x1014) return g_hitfx;
   if (h == g_mover[0] + 0xff0) return g_pitch;
   if (h == g_mover[0] + 0xfec) return S.ground ? g_ground : nullptr;
+  if (h == g_mover[0] + 0x1010) return g_lock;
+  if (h == g_mover[0] + 0xff8) return T.framer ? g_framer : nullptr;
+  if (h == g_mover[0] + 0x1000) return T.attack ? g_attack : nullptr;
+  if (h == g_mover[0] + 0x100c) return g_pivotComp;
+  if (h >= g_mover[0] + kSources && h < g_mover[0] + kSources + 0x14 * 40 && (h - (g_mover[0] + kSources)) % 0x14 == 0) {
+    const size_t i = size_t(h - (g_mover[0] + kSources)) / 0x14;
+    return T.comp[i] ? g_targetComp[0][i] : nullptr;
+  }
   ERR;
   return nullptr;
 }
@@ -87,6 +109,7 @@ uint8_t* LookupOf(uint8_t* table, const void* cls, int delta) {
     if ((get<uint16_t>(g_heroActor, 0x88) != 0) != (delta == 0x80)) ERR;
     if (c == 0xc22b320) return S.offsetComp ? g_offsetComp : nullptr;
     if (c == 0xb1f1e20) return S.stateComp ? g_stateComp : nullptr;
+    if (c == 0xb244ea0) return T.state ? g_stateComp : nullptr;
     ERR;
     return nullptr;
   }
@@ -121,10 +144,68 @@ MSABI uint8_t s_stateAsk(uint8_t* comp, uint32_t flags) {  // the component 0xb1
   if (comp != g_stateComp || flags != 0x180800) ERR;
   return S.held;
 }
+float* ActorPositionOf(uint8_t* actor);
 MSABI float* s_heroPosition(uint8_t* actor) {  // 0x378800
-  if (actor != g_heroActor) ERR;
-  return g_heroPosition;
+  return actor == g_heroActor ? g_heroPosition : ActorPositionOf(actor);
 }
+MSABI uint8_t* s_actorOf(uint32_t* handle) {  // 0x28a8970
+  if (reinterpret_cast<uint8_t*>(handle) == g_lock + 0x74) return T.lockActor ? g_actors[0] : nullptr;
+  return g_actors[*handle & 7];
+}
+int ActorIndex(const uint8_t* actor) {
+  const ptrdiff_t d = actor - g_actors[0];
+  if (d < 0 || d >= ptrdiff_t(sizeof g_actors) || d % 0x20) {
+    ERR;
+    return 0;
+  }
+  return int(d / 0x20);
+}
+float* ActorPositionOf(uint8_t* actor) { return g_actorPos[ActorIndex(actor)]; }
+MSABI float* s_mainPosition(uint8_t* mover, float*, uint8_t* actor, const float* hero) {  // 0x9952d0
+  if (mover != g_mover[0] || std::memcmp(hero, g_heroPosition, 12) != 0) ERR;
+  return g_mainPos[ActorIndex(actor)];
+}
+MSABI uint8_t* s_addTarget(uint8_t* actor, const void* cls, const uint8_t* prius) {  // 0x28a42c0
+  if (reinterpret_cast<uint64_t>(cls) - g_base != 0xae71e80 || prius[0x10] != 1 || get<uint32_t>(prius, 8) != 0) ERR;
+  return g_addedComp[0][ActorIndex(actor)];
+}
+MSABI float* s_cameraBase(float* out, uint8_t* actor) {  // 0x3333780
+  if (actor != g_actor) ERR;
+  std::memcpy(out, g_base3, 12);
+  return out;
+}
+MSABI float* s_jointA(uint8_t* skel, float*, uint32_t hash) {  // 0x2b15fe0
+  if (skel != T.skel || (hash != 0x96811de1 && hash != 0x6c8e2082)) ERR;
+  return g_joint[hash == 0x6c8e2082];
+}
+MSABI float* s_jointB(uint8_t* skel, float*, uint32_t hash) {  // 0x2b15dc0
+  if (skel != T.skel || hash != 0x37519912) ERR;
+  return g_joint[2];
+}
+MSABI float* s_matMul(const float* a, float* out, const uint8_t* b) {  // 0x31151c0 as 0x992d10 calls it: the joint's matrix times the node's
+  if (b != T.skel) ERR;
+  std::memcpy(out, a, 64);
+  return out;
+}
+struct PortTrackWorld final : TrackWorld {
+  FramingTarget comp[40], added[8];
+  static FramingTarget Load(const uint8_t* c) {
+    FramingTarget t;
+    t.kind = get<uint32_t>(c, 0x1c), t.stamp = get<double>(c, 0x48), t.held = get<float>(c, 0x58), t.skip = c[0x5c];
+    return t;
+  }
+  static void Store(uint8_t* c, const FramingTarget& t) { put<uint32_t>(c, 0x1c, t.kind), put<double>(c, 0x48, t.stamp), put<float>(c, 0x58, t.held), c[0x5c] = t.skip; }
+  static int Actor(uint32_t source) { return int(get<uint32_t>(g_mover[1], kSources + 0x14 * size_t(source) + 8) & 7); }
+  Vec3 Position(uint8_t*, uint32_t source, bool main, const Vec3&) override {
+    const float* p = main ? g_mainPos[Actor(source)] : g_actorPos[Actor(source)];
+    return {p[0], p[1], p[2]};
+  }
+  FramingTarget& Target(uint32_t source) override { return T.comp[source] ? comp[source] : added[Actor(source)]; }
+  uint32_t ActorId(uint32_t source) override {
+    const uint8_t* a = g_actors[Actor(source)];
+    return (uint32_t(get<uint16_t>(a, 8)) & 0x7ffu) << 20 | (get<uint32_t>(a, 0xc) & 0xfffffu);
+  }
+};
 MSABI uint64_t s_zero() { return 0; }
 MSABI void s_void() {}
 alignas(16) uint8_t g_threadData[0x2000];
@@ -513,6 +594,251 @@ int main(int argc, char** argv) {
     g_err = 0;
   }
   std::fprintf(stderr, "%d cases of 0x996b40: the offset component's offset read in %d, held in %d, the height on its way to the joint's in %d, under a ceiling in %d\n", sources, offsetsUsed, heldCases, jointBlends, limited);
+
+  // 0x9975b0: the framing targets.
+  e.patch_jump(0x28a8970, (const void*)&s_actorOf);
+  e.patch_jump(0x9952d0, (const void*)&s_mainPosition);
+  e.patch_jump(0x28a42c0, (const void*)&s_addTarget);
+  const auto oTrack = o.fn<MSABI void (*)(void*)>(0x9975b0);
+  const auto oLockValid = o.fn<MSABI uint8_t (*)(void*)>(0x9d9300);
+  const auto oFramer = o.fn<MSABI uint32_t* (*)(void*, uint32_t*)>(0x9d6e30);
+  const auto oAttackOn = o.fn<MSABI uint8_t (*)(void*)>(0xf271a0);
+  const auto oAttackTarget = o.fn<MSABI uint32_t* (*)(void*, uint32_t*, uint8_t)>(0xf27050);
+  double& frameTime = e.ref<double>(0xc10e6e8);
+  uint32_t& frameNumber = e.ref<uint32_t>(0xc10e6f4);
+  uint8_t &lockGlobalA = e.ref<uint8_t>(0x99374d8), &lockGlobalB = e.ref<uint8_t>(0x99374b2);
+  int tracks = 0, noEntry = 0, staleList = 0, picks[5] = {}, targetsBuilt = 0, mains = 0, full = 0, pitches = 0, dropped = 0;
+  for (int i = 0; i < n / 5; ++i) {
+    ++tracks;
+    uint8_t* m = g_mover[0];
+    RandomBytes(m, kMoverSize);
+    const bool special = r.chance(12);
+    const auto f = [&](float scale) { return special ? F(scale) : r.uni(-scale, scale); };
+    RandomBytes(g_config, 0x200), RandomBytes(g_entry, sizeof g_entry), RandomBytes(g_lock, sizeof g_lock), RandomBytes(g_framer, sizeof g_framer), RandomBytes(g_attack, sizeof g_attack);
+    RandomBytes(g_actors[0], sizeof g_actors), RandomBytes(g_targetComp[0][0], sizeof g_targetComp[0]), RandomBytes(g_addedComp[0][0], sizeof g_addedComp[0]);
+    put<uint64_t>(m, kConfig, reinterpret_cast<uint64_t>(g_config));
+    put<uint64_t>(m, kZoomEntry, r.chance(96) ? reinterpret_cast<uint64_t>(g_entry) : 0);
+    put<float>(g_config, 0xbc, r.chance(88) ? r.uni(5.0f, 60.0f) : F(60.0f));
+    put<float>(g_entry, 0x1c, r.chance(88) ? r.uni(5.0f, 60.0f) : F(60.0f)), put<float>(g_entry, 0x20, r.chance(88) ? r.uni(1.0f, 30.0f) : F(30.0f));
+    uint32_t pool[8];
+    for (uint32_t q = 0; q < 8; q++) pool[q] = (uint32_t(r.next()) & ~7u) | q;
+    if (r.chance(30)) pool[0] = 0;
+    const auto handle = [&] { return pool[r.next() % 8]; };
+    *g_clock = 100.0 + double(r.next() % 100000) * 0.01;
+    const auto when = [&] { return r.chance(92) ? *g_clock + double(r.uni(-1.0f, 1.0f)) : r.chance(50) ? *g_clock : double(F(100.0f)); };
+    frameTime = r.chance(92) ? double(r.uni(0.0f, 0.05f)) : double(F(1.0f));
+    frameNumber = uint32_t(r.next());
+    put<uint32_t>(m, kSourceFrame, r.chance(88) ? frameNumber : uint32_t(r.next()));
+    const uint32_t count = r.chance(85) ? uint32_t(r.next() % 33) : uint32_t(r.next() % 41);
+    for (uint32_t q = 0; q < 32; q++) {
+      const size_t en = kSources + 0x14 * size_t(q);
+      put<uint32_t>(m, en + 8, handle());
+      for (size_t byte : {size_t(0x10), size_t(0x11), size_t(0x12)}) m[en + byte] = uint8_t(r.chance(45) ? 0 : r.chance(85) ? 1 : r.next());
+    }
+    put<uint32_t>(m, kSourceCount, count);
+    put<double>(m, kTargetTime, when()), put<double>(m, kLastTargetTime, when());
+    put<uint32_t>(m, kLastTarget, r.chance(45) ? 0 : handle());
+    // The three components that name a main target.
+    T.framer = r.chance(70), T.attack = r.chance(70), T.lockActor = r.chance(70);
+    g_lock[0x54] = uint8_t(r.chance(90) ? r.next() % 6 : r.next());
+    put<uint32_t>(g_lock, 0x74, r.chance(40) ? 0 : handle()), put<double>(g_lock, 0x60, when()), put<float>(g_lock, 0xbc, r.chance(80) ? r.uni(-1.0f, 1.0f) : F(1.0f));
+    lockGlobalA = r.chance(50), lockGlobalB = r.chance(50);
+    const int framerIndex = r.chance(30) ? -1 : r.chance(90) ? int(r.next() % 10) : 70;
+    put<int32_t>(g_framer, 0xb4, framerIndex);
+    if (framerIndex >= 0 && r.chance(80)) put<uint32_t>(g_framer, 0x7c + 12 * size_t(framerIndex), r.chance(20) ? 0 : handle());
+    if (framerIndex >= 0 && r.chance(70)) put<uint64_t>(g_framer, 0x70 + 8 * size_t(framerIndex >> 6), get<uint64_t>(g_framer, 0x70 + 8 * size_t(framerIndex >> 6)) | 1ull << (framerIndex & 63));
+    for (size_t q = 0; q < 3; q++) {
+      put<uint32_t>(g_attack, 0x58 + 4 * q, r.chance(50) ? uint32_t(r.next()) & ~0x1d0000u : uint32_t(r.next()));
+      put<float>(g_attack, 0x7c + 4 * q, r.chance(88) ? r.uni(-1.0f, 1.0f) : F(1.0f));
+      g_attack[0x98 + q] = uint8_t(r.chance(60) ? 0 : r.next());
+    }
+    put<uint32_t>(g_attack, 0x50, r.chance(20) ? 0 : handle()), put<double>(g_attack, 0x88, when());
+    // The hero, the actors, their framing target components, the basis the pitch is measured in.
+    W.node = true;
+    put<uint64_t>(g_node, 0x10, reinterpret_cast<uint64_t>(g_heroActor));
+    const float reach = Pick({3.0f, 30.0f, 30.0f, 80.0f});
+    for (int q = 0; q < 3; q++) g_heroPosition[q] = special ? F(700.0f) : r.uni(-700.0f, 700.0f);
+    for (int a = 0; a < 8; a++)
+      for (int q = 0; q < 3; q++) {
+        g_actorPos[a][q] = special && r.chance(30) ? F(700.0f) : g_heroPosition[q] + (r.chance(4) ? 0.0f : r.uni(-reach, reach));
+        g_mainPos[a][q] = special && r.chance(30) ? F(700.0f) : g_heroPosition[q] + (r.chance(4) ? 0.0f : r.uni(-reach, reach));
+      }
+    if (r.chance(6)) std::memcpy(g_actorPos[r.next() % 8], g_heroPosition, 12);
+    if (r.chance(70)) {
+      const float yaw = r.uni(-3.2f, 3.2f), cy = std::cos(yaw), sy = std::sin(yaw);
+      const float basis[9] = {cy, 0, -sy, 0, 1, 0, sy, 0, cy};
+      std::memcpy(m + kBasis, basis, sizeof basis);
+    } else if (r.chance(30)) {
+      std::memset(m + kBasis, 0, 36);
+    } else {
+      for (int q = 0; q < 9; q++) put<float>(m, kBasis + 4 * size_t(q), r.chance(30) ? Pick({0.0f, -0.0f, 1.0f}) : f(1.5f));
+    }
+    PortTrackWorld world;
+    for (int q = 0; q < 40; q++) {
+      T.comp[q] = r.chance(80);
+      uint8_t* c = g_targetComp[0][q];
+      c[0x5c] = uint8_t(r.chance(85) ? 0 : r.chance(70) ? 1 : r.next());
+      put<float>(c, 0x58, r.chance(88) ? r.uni(0.0f, 3.0f) : F(3.0f));
+      world.comp[q] = PortTrackWorld::Load(c);
+    }
+    for (int q = 0; q < 8; q++) {
+      uint8_t* c = g_addedComp[0][q];
+      c[0x5c] = uint8_t(r.chance(92) ? 0 : 1);
+      put<float>(c, 0x58, r.chance(88) ? 0.0f : F(3.0f));
+      world.added[q] = PortTrackWorld::Load(c);
+    }
+    std::memcpy(g_targetComp[1], g_targetComp[0], sizeof g_targetComp[0]), std::memcpy(g_addedComp[1], g_addedComp[0], sizeof g_addedComp[0]);
+    std::memcpy(g_mover[1], m, kMoverSize);
+    TrackIn in;
+    in.lockMode = g_lock[0x54], in.lockTarget = get<uint32_t>(g_lock, 0x74), in.lockTime = get<double>(g_lock, 0x60), in.lockValid = oLockValid(g_lock) != 0;
+    uint32_t answer = 0;
+    if (T.framer) in.framerTarget = *oFramer(g_framer, &answer);
+    in.attack = T.attack && oAttackOn(g_attack) != 0, in.attackTime = get<double>(g_attack, 0x88), in.attackTarget = *oAttackTarget(g_attack, &answer, 1);
+    in.hero = {g_heroPosition[0], g_heroPosition[1], g_heroPosition[2]};
+    in.now = *g_clock, in.frameTime = float(frameTime), in.frame = frameNumber;
+    in.maxDistance = get<float>(g_config, 0xbc), in.entryMaxDistance = get<float>(g_entry, 0x1c), in.entryMaxVertical = get<float>(g_entry, 0x20);
+    oTrack(m);
+    TrackTargets(g_mover[1], in, world);
+    for (int q = 0; q < 40; q++) PortTrackWorld::Store(g_targetComp[1][q], world.comp[q]);
+    for (int q = 0; q < 8; q++) PortTrackWorld::Store(g_addedComp[1][q], world.added[q]);
+    const bool entry = get<uint64_t>(m, kZoomEntry) != 0, fresh = entry && get<uint32_t>(m, kSourceFrame) == frameNumber;
+    const uint32_t built = fresh ? get<uint32_t>(m, kTargetCount) : 0;
+    noEntry += !entry, staleList += entry && !fresh, targetsBuilt += int(built), full += built == 0x20, dropped += fresh ? int(std::min(count, 40u)) - int(built) : 0;
+    if (entry) picks[in.framerTarget && get<double>(m, kTargetTime) == *g_clock ? 0 : in.lockTarget && in.lockValid && get<double>(m, kTargetTime) == in.lockTime ? 1 : in.attack && get<double>(m, kTargetTime) == in.attackTime ? 2 : get<uint32_t>(m, kLastTarget) ? 3 : 4]++;
+    for (uint32_t q = 0; q < built; q++) mains += m[kTargets + 0x24 * q + 0x21], pitches += get<float>(m, kTargets + 0x24 * q + 0x18) != 0.0f;
+    k.eq_bytes({g_mover[1], kMoverSize}, {m, kMoverSize}, "0x9975b0 mover", uint64_t(i));
+    k.eq_bytes({g_targetComp[1][0], sizeof g_targetComp[1]}, {g_targetComp[0][0], sizeof g_targetComp[0]}, "0x9975b0 framing target components", uint64_t(i));
+    k.eq_bytes({g_addedComp[1][0], sizeof g_addedComp[1]}, {g_addedComp[0][0], sizeof g_addedComp[0]}, "0x9975b0 added components", uint64_t(i));
+    if (g_err) std::fprintf(stderr, "case %d: stub check at line %d\n", i, g_errLine);
+    k.eq_u32(uint32_t(g_err), 0, "stub argument checks", uint64_t(i));
+    g_err = 0;
+  }
+  std::fprintf(stderr, "%d cases of 0x9975b0: %d without a zoom entry, %d with a stale source list; the main target by the framer / the lock / the attack component / kept or none / none kept roughly %d/%d/%d/%d/%d; %d targets built (%d main, %d with a pitch), %d sources dropped, the list full in %d\n",
+               tracks, noEntry, staleList, picks[0], picks[1], picks[2], picks[3], picks[4], targetsBuilt, mains, pitches, dropped, full);
+
+  // 0x997ea0: the pivot.
+  e.patch_jump(0x3333780, (const void*)&s_cameraBase);
+  const auto oPivot = o.fn<MSABI void (*)(void*, float, void*, uint8_t)>(0x997ea0);
+  int pivots = 0, grounded = 0, snapped = 0, lowered = 0, clampedToGround = 0, blends = 0, pivotLimited = 0, shifted = 0;
+  for (int i = 0; i < n / 5; ++i) {
+    ++pivots;
+    uint8_t* m = g_mover[0];
+    RandomBytes(m, kMoverSize);
+    const bool special = r.chance(15);
+    const auto f = [&](float scale) { return special ? F(scale) : r.uni(-scale, scale); };
+    RandomBytes(g_blender, 0x200), RandomBytes(g_ground, sizeof g_ground), RandomBytes(g_config, 0x200), RandomBytes(g_pivotComp, sizeof g_pivotComp), RandomBytes(g_pivotCfg, sizeof g_pivotCfg);
+    RandomBytes(g_offset[0], sizeof g_offset[0]), RandomBytes(g_camera[0], sizeof g_camera[0]), RandomBytes(g_actor, 0x20);
+    put<uint64_t>(m, kConfig, reinterpret_cast<uint64_t>(g_config)), put<uint64_t>(m, 0x10, reinterpret_cast<uint64_t>(g_actor));
+    put<uint16_t>(g_actor, 0x88, r.chance(50) ? uint16_t(1 + r.next() % 5) : uint16_t(0));
+    PivotIn in;
+    SourceIn limit;
+    for (int q = 0; q < 16; q++) g_heroMatrix[q] = q < 12 ? (r.chance(40) ? Pick({0.0f, 1.0f, -1.0f, -0.0f}) : f(1.0f)) : f(700.0f);
+    std::memcpy(&in.hero, g_heroMatrix, sizeof in.hero);
+    for (int q = 0; q < 3; q++) g_base3[q] = special ? F(700.0f) : r.uni(-700.0f, 700.0f);
+    in.base = {g_base3[0], g_base3[1], g_base3[2]};
+    for (int q = 0; q < 3; q++) put<float>(g_blender, 0x110 + 0x20 + 4 * size_t(q), r.chance(30) ? 0.0f : f(2.0f));
+    in.pivotOffset = get<Vec3>(g_blender, 0x130);
+    put<float>(g_blender, 0xe8 + 0x58, r.chance(20) ? 0.0f : r.chance(85) ? r.uni(0.0f, 0.6f) : F(1.0f));
+    in.groundInfluence = get<float>(g_blender, 0x140);
+    S.ground = r.chance(88);
+    g_ground[0x24c] = uint8_t(r.chance(30) ? 0 : r.chance(85) ? 1 : r.next());
+    put<float>(g_ground, 0x1b8, special ? F(700.0f) : g_base3[1] - r.uni(-0.5f, 8.0f));
+    in.ground = S.ground, in.groundFound = g_ground[0x24c] != 0, in.groundY = get<float>(g_ground, 0x1b8);
+    uint8_t* ground = g_ground + 0x2bc;
+    ground[0x1a5] = uint8_t(r.chance(55) ? 0 : r.chance(85) ? 1 : r.next()), ground[0x1a3] = uint8_t(r.chance(40) ? 0 : r.chance(85) ? 1 : r.next());
+    put<float>(ground, 0xf4, special ? F(700.0f) : g_base3[1] + r.uni(0.0f, 6.0f)), put<float>(ground, 0xc4, special ? F(700.0f) : g_base3[1] - r.uni(0.0f, 6.0f));
+    put<float>(g_config, 0x1b0, r.chance(85) ? r.uni(0.0f, 1.5f) : F(1.5f)), put<float>(g_config, 0x1b4, r.chance(85) ? r.uni(0.0f, 1.5f) : F(1.5f));
+    limit.ceiling = S.ground && ground[0x1a5] != 0, limit.ceilingY = get<float>(ground, 0xf4), limit.floor = ground[0x1a3] != 0, limit.floorY = get<float>(ground, 0xc4);
+    limit.groundLimit = get<float>(g_config, 0x1b0), limit.ceilingLimit = get<float>(g_config, 0x1b4);
+    put<uint64_t>(g_camera[0], 0x50, r.chance(50) ? reinterpret_cast<uint64_t>(g_viewport) : 0);
+    put<float>(g_camera[0], 0x74, r.chance(88) ? r.uni(0.5f, 2.0f) : F(2.0f)), put<float>(g_viewport, 0x41c, r.chance(88) ? r.uni(1.0f, 2.5f) : F(2.0f));
+    in.lens = get<float>(g_camera[0], 0x74), in.viewport41c = get<float>(g_viewport, 0x41c);
+    W.offsetComp = r.chance(85);
+    put<float>(g_offset[0], 0x58, r.chance(40) ? Pick({0.0f, -0.0f}) : r.chance(88) ? r.uni(-1.0f, 1.0f) : F(1.0f));
+    in.offsetComponent = W.offsetComp, in.offsetY = get<float>(g_offset[0], 0x58);
+    put<uint64_t>(g_pivotComp, 0xa8, reinterpret_cast<uint64_t>(g_pivotCfg));
+    g_pivotComp[0xb0] = uint8_t(r.chance(40) ? 0 : r.chance(85) ? 1 : r.next());
+    put<float>(g_pivotCfg, 0x58, r.chance(15) ? -1.0f : r.chance(85) ? r.uni(0.0f, 1.2f) : F(1.0f)), put<float>(g_pivotCfg, 0x5c, r.chance(30) ? -1.0f : r.chance(85) ? r.uni(0.0f, 3.0f) : F(3.0f));
+    put<float>(g_pivotComp, 0xbc, r.chance(88) ? r.uni(0.0f, 1.0f) : F(1.0f));
+    for (int q = 0; q < 3; q++) {
+      put<float>(g_pivotComp, 0x7c + 4 * size_t(q), special ? F(700.0f) : g_base3[q] + r.uni(-2.0f, 2.0f));
+      put<float>(g_pivotComp, 0x90 + 4 * size_t(q), special ? F(700.0f) : r.chance(8) ? get<float>(g_pivotComp, 0x7c + 4 * size_t(q)) : g_base3[q] + r.uni(-2.0f, 2.0f));
+    }
+    in.blend = {g_pivotComp[0xb0] != 0, get<float>(g_pivotCfg, 0x58), get<float>(g_pivotCfg, 0x5c), get<float>(g_pivotComp, 0xbc), get<Vec3>(g_pivotComp, 0x7c), get<Vec3>(g_pivotComp, 0x90)};
+    put<float>(m, kGroundY, special ? F(700.0f) : g_base3[1] - r.uni(-0.5f, 8.0f)), put<float>(m, kGroundSpeed, r.chance(88) ? r.uni(-5.0f, 5.0f) : F(5.0f));
+    put<float>(m, kGroundOffset, r.chance(88) ? r.uni(-3.0f, 0.5f) : F(3.0f)), put<float>(m, kBoomExtra, r.chance(88) ? r.uni(-1.0f, 3.0f) : F(3.0f));
+    put<float>(m, kDistanceGoal, r.chance(88) ? r.uni(0.0f, 10.0f) : F(10.0f)), put<float>(m, kSideHold, r.chance(60) ? Pick({0.0f, -0.0f}) : F(1.0f));
+    const uint8_t snap = uint8_t(r.chance(85) ? 0 : r.chance(80) ? 1 : r.next());
+    in.snap = snap != 0;
+    const float dt = r.chance(8) ? F(0.1f) : r.chance(10) ? 0.0f : r.uni(0.001f, 0.05f);
+    std::memcpy(g_mover[1], m, kMoverSize);
+    oPivot(m, dt, g_hero, snap);
+    PivotTrack(g_mover[1], dt, in, limit);
+    grounded += in.ground, snapped += in.ground && in.snap, lowered += in.ground && get<float>(m, kGroundOffset) < 0.0f, blends += in.blend.on && in.blend.fraction >= 0.0f, pivotLimited += limit.ceiling;
+    clampedToGround += in.ground && in.groundFound && get<float>(m, kGroundOffset) < 0.0f && std::fabs(get<float>(m, kPivot + 4) - (in.groundY + 0.0001f)) < 1e-5f;
+    shifted += in.ground && in.offsetComponent && in.offsetY != 0.0f;
+    k.eq_bytes({g_mover[1], kMoverSize}, {m, kMoverSize}, "0x997ea0 mover", uint64_t(i));
+    if (g_err) std::fprintf(stderr, "case %d: stub check at line %d\n", i, g_errLine);
+    k.eq_u32(uint32_t(g_err), 0, "stub argument checks", uint64_t(i));
+    g_err = 0;
+  }
+  std::fprintf(stderr, "%d cases of 0x997ea0: %d with a ground component (%d snapped, the pivot lowered in %d, held on the ground in %d, an offset component's shift in %d), the pivot blend on in %d, under a ceiling in %d\n",
+               pivots, grounded, snapped, lowered, clampedToGround, shifted, blends, pivotLimited);
+
+  // 0x997470 and 0x992d10: the frame points.
+  e.patch_jump(0x2b15fe0, (const void*)&s_jointA);
+  e.patch_jump(0x2b15dc0, (const void*)&s_jointB);
+  e.patch_jump(0x31151c0, (const void*)&s_matMul);
+  const auto oPoints = o.fn<MSABI void (*)(void*, void*, uint8_t)>(0x997470);
+  const auto oPointsOf = o.fn<MSABI void (*)(void*, void*, const float*, float, uint8_t, uint8_t)>(0x992d10);
+  int pointCases = 0, direct = 0, pointsAdded[3] = {}, jointCases = 0, singles = 0;
+  for (int i = 0; i < n / 5; ++i) {
+    ++pointCases;
+    uint8_t* m = g_mover[0];
+    RandomBytes(m, kMoverSize);
+    const bool special = r.chance(12);
+    RandomBytes(g_heroActor, sizeof g_heroActor), RandomBytes(g_skel, sizeof g_skel);
+    for (auto& joint : g_joint)
+      for (float& v : joint) v = special ? F(700.0f) : r.uni(-700.0f, 700.0f);
+    for (int q = 0; q < 3; q++) g_heroPosition[q] = special ? F(700.0f) : r.uni(-700.0f, 700.0f);
+    put<uint16_t>(g_heroActor, 0x88, r.chance(50) ? uint16_t(1 + r.next() % 5) : uint16_t(0));
+    g_skel[0x5f] = uint8_t(r.chance(85) ? 0 : r.next());
+    const bool skel = r.chance(92);
+    put<uint64_t>(g_heroActor, 0, skel ? reinterpret_cast<uint64_t>(g_skel) : 0);
+    T.skel = skel && g_skel[0x5f] == 0 ? g_skel : nullptr;
+    T.state = r.chance(60);
+    put<float>(m, kDistance, r.chance(15) ? Pick({4.0f, 0.0f, -0.0f}) : r.chance(88) ? r.uni(0.5f, 9.0f) : F(9.0f));
+    const uint8_t joints = uint8_t(r.chance(50) ? 0 : r.chance(85) ? 1 : r.next());
+    PointsIn in;
+    in.actor = r.chance(96), in.stateComponent = T.state, in.position = {g_heroPosition[0], g_heroPosition[1], g_heroPosition[2]}, in.joints = joints != 0;
+    for (int q = 0; q < 2; q++) in.mid[q] = {g_joint[q][12], g_joint[q][13], g_joint[q][14]};
+    in.top = {g_joint[2][12], g_joint[2][13], g_joint[2][14]};
+    const bool whole = r.chance(50);
+    if (!whole) put<int32_t>(m, kFramePointCount, r.chance(90) ? int32_t(r.next() % 21) - 2 : 16);
+    std::memcpy(g_mover[1], m, kMoverSize);
+    if (whole) {
+      oPoints(m, in.actor ? g_heroActor : nullptr, joints);
+      FramePoints(g_mover[1], in);
+    } else {
+      ++direct;
+      const float reach = get<float>(m, kDistance) * Pick({0.5f, 1.0f, 2.0f});
+      float at[3];
+      for (int q = 0; q < 3; q++) at[q] = special ? F(700.0f) : r.chance(6) ? g_heroPosition[q] : g_heroPosition[q] + r.uni(-reach, reach);
+      const float weight = r.chance(15) ? Pick({0.0f, -0.0f, 1.0f}) : r.chance(88) ? r.uni(-0.2f, 1.0f) : F(1.0f);
+      const uint8_t single = uint8_t(r.chance(50) ? 0 : r.chance(85) ? 1 : r.next());
+      oPointsOf(m, g_heroActor, at, weight, single, joints);
+      FramePointsOf(g_mover[1], {at[0], at[1], at[2]}, weight, single != 0, in);
+      singles += single != 0;
+    }
+    jointCases += in.joints;
+    if (whole && in.actor) pointsAdded[std::min(2, std::max(0, get<int32_t>(m, kFramePointCount)))]++;
+    k.eq_bytes({g_mover[1], kMoverSize}, {m, kMoverSize}, whole ? "0x997470 mover" : "0x992d10 mover", uint64_t(i));
+    if (g_err) std::fprintf(stderr, "case %d: stub check at line %d\n", i, g_errLine);
+    k.eq_u32(uint32_t(g_err), 0, "stub argument checks", uint64_t(i));
+    g_err = 0;
+  }
+  std::fprintf(stderr, "%d cases of the frame points: %d of 0x992d10 on its own (%d single), 0x997470 left 0/1/2 points %d/%d/%d; the joints asked in %d\n", pointCases, direct, singles, pointsAdded[0],
+               pointsAdded[1], pointsAdded[2], jointCases);
   std::fprintf(stderr, "%d cases: %d 0x9945e0, %d 0x9941f0 (the point behind 0/1/2/3/more planes %d/%d/%d/%d/%d), %d 0x993100 (%d points, the pivot moved in %d)\n", n, counts[1], counts[2], behind[0],
                behind[1], behind[2], behind[3], behind[4], counts[3], points, pivotsMoved);
   std::fprintf(stderr, "%d cases of 0x996a50: %d without a speed, %d with the boom modified (hysteresis skipped), %d took a change, %d arrived, direction after -1/0/1 %d/%d/%d; the blended distance taken %d, the held copy eased %d\n",

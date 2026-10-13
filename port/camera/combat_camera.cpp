@@ -2,6 +2,7 @@
 // jb / ja / jbe: an unordered compare sets CF and ZF); tests/camera/combat_camera_oracle.cpp checks the words against the exe.
 #include "msm2/combat_camera.h"
 
+#include <cstddef>
 #include <cstring>
 
 #include "msm2/camera.h"
@@ -236,6 +237,204 @@ void CollisionSourceStep(uint8_t* m, const SourceIn& in) {
   wr<float>(m, kCollisionSource, float(sf(up.x) * h + x));
   wr<float>(m, kCollisionSource + 4, LimitHeight(float(sf(up.y) * h + position.y), in));
   wr<float>(m, kCollisionSource + 8, float(sf(up.z) * h + z));
+}
+
+void TrackTargets(uint8_t* m, const TrackIn& in, TrackWorld& world) {
+  if (rd<uint64_t>(m, kZoomEntry) == 0) return;
+  uint32_t target = 0;
+  double time = in.now;
+  const auto pick = [&] {
+    if (in.framerTarget != 0 && in.now >= rd<double>(m, kTargetTime)) {
+      target = in.framerTarget;
+      wr<double>(m, kTargetTime, in.now);
+      return;
+    }
+    if (in.lockTarget != 0 && !(rd<double>(m, kTargetTime) > in.lockTime) && in.lockValid) {
+      target = in.lockTarget, time = in.lockTime;
+      wr<double>(m, kTargetTime, time);
+      return;
+    }
+    if (in.attack && !(rd<double>(m, kTargetTime) > in.attackTime) && (!in.lockMode || in.lockTarget == in.attackTarget)) {
+      target = in.attackTarget, time = in.attackTime;
+      wr<double>(m, kTargetTime, time);
+      if (rd<uint32_t>(m, kLastTarget) == target) {
+        const double last = rd<double>(m, kLastTargetTime);
+        time = last > time ? last : time;  // vmaxsd
+      }
+      if (target != 0) return;
+    }
+    const uint32_t last = rd<uint32_t>(m, kLastTarget);
+    if (last == 0) return;
+    const double lastTime = rd<double>(m, kLastTargetTime);
+    if (!(lastTime >= rd<double>(m, kTargetTime))) return;
+    if (in.lockMode && in.lockTarget != last) return;
+    target = last, time = lastTime;
+  };
+  pick();
+  if (target == 0) wr<uint32_t>(m, kTargetHold, 0);
+  wr<uint64_t>(m, kTargetCount, 0);
+  m[kStickPlain] = 0;
+  wr<uint32_t>(m, kTargetAir, 0);
+  wr<uint32_t>(m, kTargetActor, 0);
+  if (rd<uint32_t>(m, kSourceFrame) != in.frame) return;
+  wr<uint32_t>(m, kTargetWord, rd<uint32_t>(m, kSourceWord));
+  m[kStickPlain] = m[kSourcePlain];
+  wr<uint32_t>(m, kTargetAir, rd<uint32_t>(m, kSourceAir));
+  const Mat3 b = rd<Mat3>(m, kBasis);
+  for (uint32_t i = 0; i < rd<uint32_t>(m, kSourceCount); i++) {
+    const size_t e = kSources + 0x14 * size_t(i);
+    const bool main = target == rd<uint32_t>(m, e + 8);
+    const Vec3 pos = world.Position(m, i, main, in.hero);
+    sf dz = sf(pos.z) - in.hero.z, dy = sf(pos.y) - in.hero.y, dx = sf(pos.x) - in.hero.x;
+    const sf vertical = fabs_bits(dy);
+    const sf big = fmax_sse(fabs_bits(dx), fmax_sse(vertical, fabs_bits(dz)));
+    sf length = 0.0f;
+    if (big > 0.0f) {
+      const sf inv = sf(1.0f) / big;
+      const sf z = inv * dz, y = inv * dy, x = inv * dx;
+      const sf s = sqrt_ss((x * x + y * y) + z * z);
+      length = s * big;
+      const sf r = sf(1.0f) / s;
+      dz = z * r, dy = y * r, dx = x * r;
+    }
+    if (!main && (length > in.maxDistance || vertical > in.entryMaxVertical || length > in.entryMaxDistance)) continue;
+    FramingTarget& c = world.Target(i);
+    if (c.skip != 0 || rd<uint32_t>(m, kTargetCount) >= 0x20) continue;
+    // The pitch to the target in the mover's basis: -Atan2(up, the length along right and forward).
+    const sf right = (dx * b.r[0].x + dy * b.r[0].y) + dz * b.r[0].z;
+    const sf up = (dx * b.r[1].x + dy * b.r[1].y) + dz * b.r[1].z;
+    const sf forward = (dx * b.r[2].x + dy * b.r[2].y) + dz * b.r[2].z;
+    const auto zero = [](sf v) { return !(v < 0.0f || v > 0.0f); };  // vucomiss / jne
+    sf pitch = 0.0f;
+    if (!(zero(right) && zero(up) && zero(forward))) {
+      const sf most = fmax_sse(fabs_bits(forward), fabs_bits(right));
+      const sf inv = sf(1.0f) / most;
+      const sf x = right * inv, z = forward * inv;
+      const sf flat = sqrt_ss(z * z + x * x) * most;
+      pitch = -sf(Atan2(float(up), sf(0.0f) < most ? float(flat) : 0.0f));
+    }
+    const uint32_t id = world.ActorId(i);
+    const size_t t = kTargets + 0x24 * size_t(rd<uint32_t>(m, kTargetCount));
+    wr<uint32_t>(m, t + 8, id);
+    wr<Vec3>(m, t + 0xc, pos);
+    wr<float>(m, t + 0x18, float(pitch));
+    m[t + 0x21] = main;
+    m[t + 0x20] = m[e + 0x10];
+    wr<uint32_t>(m, t + 0x1c, rd<uint32_t>(m, e + 0xc));
+    wr<uint32_t>(m, t, c.kind);
+    wr<uint32_t>(m, t + 4, rd<uint32_t>(m, e + 4));
+    c.held = m[e + 0x11] ? float(sf(in.frameTime) + c.held) : 0.0f;
+    if (main) {
+      c.stamp = in.now;
+      wr<uint32_t>(m, kTargetActor, id);
+      wr<double>(m, kTargetStamp, time);
+    } else if (m[e + 0x12]) {
+      c.stamp = in.now;
+    }
+    wr<uint32_t>(m, kTargetCount, rd<uint32_t>(m, kTargetCount) + 1);
+  }
+}
+
+Vec3 PivotBlend(const PivotBlendIn& in, const Vec3& p) {
+  if (!in.on || !(in.fraction >= 0.0f)) return p;
+  const sf t = fmin_sse(fmax_sse(sf(in.fraction), sf(0.0f)), sf(1.0f));
+  sf ex = (sf(in.to.x) - in.from.x) * t, ey = (sf(in.to.y) - in.from.y) * t, ez = (sf(in.to.z) - in.from.z) * t;
+  sf gx = ex + in.from.x, gy = ey + in.from.y, gz = ez + in.from.z;
+  const sf big = fmax_sse(fmax_sse(fabs_bits(ey), fabs_bits(ez)), fabs_bits(ex));
+  sf length = 0.0f;
+  if (big > 0.0f) {
+    const sf inv = sf(1.0f) / big;
+    const sf y = inv * ey, z = inv * ez, x = inv * ex;
+    const sf s = sqrt_ss((y * y + x * x) + z * z);
+    const sf r = sf(1.0f) / s;
+    ex = x * r, ey = y * r, ez = z * r;
+    length = s * big;
+  }
+  if (in.limit >= 0.0f && length > in.limit) gx = ex * in.limit + in.from.x, gz = ez * in.limit + in.from.z, gy = ey * in.limit + in.from.y;
+  const sf k = in.weight;
+  return {float((gx - p.x) * k + p.x), float((gy - p.y) * k + p.y), float((gz - p.z) * k + p.z)};
+}
+
+void PivotTrack(uint8_t* m, float dt, const PivotIn& in, const SourceIn& limit) {
+  const Vec4 &r0 = in.hero.r[0], &r1 = in.hero.r[1], &r2 = in.hero.r[2];
+  const sf ox = in.pivotOffset.x, oy = in.pivotOffset.y, oz = in.pivotOffset.z;
+  wr<float>(m, kPivot, float((oy * r1.x + ox * r0.x) + (oz * r2.x + in.base.x)));
+  wr<float>(m, kPivot + 4, float((oy * r1.y + ox * r0.y) + (oz * r2.y + in.base.y)));
+  wr<float>(m, kPivot + 8, float((oy * r1.z + ox * r0.z) + (oz * r2.z + in.base.z)));
+  if (in.ground) {
+    const sf groundY = in.groundFound ? in.groundY : in.base.y;
+    float speed = rd<float>(m, kGroundSpeed);
+    const float eased = in.snap ? float(groundY) : ProfileStep(rd<float>(m, kGroundY), float(groundY), &speed, 10.0f, 10.0f, 10.0f, dt, 0.0f, nullptr);  // .rdata 0x52f9bec
+    wr<float>(m, kGroundSpeed, speed);
+    wr<float>(m, kGroundY, eased);
+    const sf t = crt_tanf(float((sf(in.lens) / in.viewport41c) * 0.5f));
+    const sf reach = fmax_sse(sf(rd<float>(m, kBoomExtra)) + rd<float>(m, kDistanceGoal), sf(1.0f));
+    const sf span = (reach * t) * in.groundInfluence;
+    const sf floor = fmax_sse(sf(in.base.y) - 5.0f, sf(eased));  // .rdata 0x52f9be8
+    const sf room = fmin_sse(fmax_sse(sf(in.base.y) - floor, sf(0.0f)), fmax_sse(span, sf(0.0f)));
+    const sf goal = !(rd<float>(m, kSideHold) == 0.0f) ? sf(0.0f) : fmin_sse(-room, sf(0.0f));  // vcmpneqss: a NaN holds too
+    const sf off = in.offsetComponent ? in.offsetY : 0.0f;
+    const sf held = rd<float>(m, kGroundOffset);
+    const sf gap = goal - held;
+    sf start = held;  // the framing push's shift of the frame is taken at once
+    if (!(gap >= 0.0f) && off > 0.0f) start = fmax_sse(-off, gap) + held;
+    else if (gap > 0.0f && !(off >= 0.0f)) start = fmin_sse(-off, gap) + held;
+    sf offset = ExpDecay(float(start), float(goal), -2.0f, dt);  // .rdata 0x530d7d0
+    if (in.groundFound && !(offset >= 0.0f)) {
+      const sf under = (offset + rd<float>(m, kPivot + 4)) - (groundY + kEps);
+      if (!(under >= 0.0f)) offset = offset - under;
+    }
+    wr<float>(m, kGroundOffset, float(offset));
+    wr<float>(m, kPivot + 4, float(offset + rd<float>(m, kPivot + 4)));
+  }
+  wr<Vec3>(m, kPivot, PivotBlend(in.blend, rd<Vec3>(m, kPivot)));
+  wr<float>(m, kPivot + 4, LimitHeight(rd<float>(m, kPivot + 4), limit));
+  std::memcpy(m + kTarget, m + kPivot, 12);
+}
+
+namespace {
+void AddFramePoint(uint8_t* m, sf weight, const Vec3& p) {
+  const int32_t count = rd<int32_t>(m, kFramePointCount);
+  if (count >= 0x10) return;
+  uint8_t* slot = m + ptrdiff_t(kFramePoints) + 0x10 * ptrdiff_t(count);
+  wr<int32_t>(m, kFramePointCount, count + 1);
+  wr<Vec3>(slot, 4, p);
+  wr<float>(slot, 0, float(weight));
+}
+}  // namespace
+
+void FramePointsOf(uint8_t* m, const Vec3& at, float weight, bool single, const PointsIn& in) {
+  const Vec3& a = in.position;
+  const sf dx = sf(at.x) - a.x, dy = sf(at.y) - a.y, dz = sf(at.z) - a.z;
+  const sf big = fmax_sse(fmax_sse(fabs_bits(dz), fabs_bits(dy)), fabs_bits(dx));
+  const sf inv = sf(1.0f) / big;
+  const sf y = inv * dy, x = inv * dx, z = inv * dz;
+  const sf distance = rd<float>(m, kDistance);
+  const sf from = distance * 0.75f, to = distance * 1.5f;  // .rdata 0x52f91cc, 0x53059b0
+  const sf s = sqrt_ss((y * y + x * x) + z * z);
+  const sf length = sf(0.0f) < big ? s * big : sf(0.0f);
+  const sf span = to - from;
+  sf t;
+  if (fabs_bits(span) > kEps) t = fmin_sse(fmax_sse((length - from) / span, sf(0.0f)), sf(1.0f));
+  else if (!(length >= from)) t = 0.0f;
+  else t = from < length ? 1.0f : 0.5f;
+  const sf w = (sf(1.0f) - t) * weight;
+  if (!(w < 0.0f || w > 0.0f)) return;  // vucomiss / je
+  if (!single) {
+    const sf half = 0.5f;
+    const Vec3 middle = in.joints ? Vec3{float((sf(in.mid[0].x) + in.mid[1].x) * half), float((sf(in.mid[0].y) + in.mid[1].y) * half), float((sf(in.mid[0].z) + in.mid[1].z) * half)} : a;
+    const sf less = w * 0.9f;  // .rdata 0x53059a8
+    if (less > 0.0f) AddFramePoint(m, less, middle);
+  }
+  const Vec3 top = in.joints ? in.top : Vec3{a.x, float(sf(a.y) + 1.2f), a.z};  // .rdata 0x52f995c
+  if (w > 0.0f) AddFramePoint(m, w, top);
+}
+
+void FramePoints(uint8_t* m, const PointsIn& in) {
+  if (!in.actor) return;
+  const bool single = 4.0f > rd<float>(m, kDistance) || !in.stateComponent;  // .rdata 0x52f959c
+  wr<int32_t>(m, kFramePointCount, 0);
+  FramePointsOf(m, in.position, 1.0f, single, in);
 }
 
 }  // namespace msm2::combatcam

@@ -1,7 +1,7 @@
 // Camera2::CombatCameraMover (vtable 0x5380020, ClassInfo 0xae73370, 0x1130 bytes: a FollowCameraMover with its own words from +0x3d8), the mover that
 // frames MSM2's fights on the camera manager's second camera actor (docs/re/combat-camera.md). The functions work on the mover's image by offset, as the
 // hit effects port does on its component; what a function reads outside the mover comes in a struct. Ported so far: the distance step, the zoom entry pick,
-// vf20, the framing push, the solve vf23, vf13's last step (the collision source).
+// vf20, the framing push, the solve vf23, vf13's three steps (the framing targets, the pivot, the collision source), the frame points.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -182,5 +182,116 @@ float LimitHeight(float y, const SourceIn& in);
 // position); the height goes to HeightOfJoint (when above 0) as the boom's scaled distance (+0x107c x +0x564) falls from 2.5 to 1 m; y through
 // LimitHeight.
 void CollisionSourceStep(uint8_t* mover, const SourceIn& in);
+
+// ---- the framing targets (vf13's 0x9975b0) --------------------------------------------------------------------------------------------------
+// The source list is filled by 0x9972e0 / 0x992490 (Camera2::CombatCamera's 0x986f20 / 0x987190: not ported) with the frame number.
+constexpr size_t kSourceFrame = 0xa00,    // u32: the frame number (0xc10e6f4) the source list was filled on
+                 kSources = 0xa04,        // 0x14 bytes each: +0 the framing target component's handle, +4 u32, +8 the actor's handle, +0xc u32,
+                                          // +0x10 u8, +0x11 u8 (the component's +0x58 counts while set), +0x12 u8 (the component's +0x48 is stamped)
+                 kSourceCount = 0xc84,    // u32
+                 kSourceWord = 0xc88,     // u32, copied to +0xcbc
+                 kSourceAir = 0xc8c,      // u32, copied to +0xcc0 (the base context's step reads it: above 0 picks an air context)
+                 kSourcePlain = 0xc90,    // u8, copied to +0xcc4 (vf20's byte)
+                 kLastTarget = 0xc94,     // u32: an actor handle that stays the main target while its clock +0xca0 is not behind +0xca8
+                 kLastTargetTime = 0xca0, // f64
+                 kTargetTime = 0xca8,     // f64: the clock of the last main target's choice
+                 kTargetStamp = 0xcb0,    // f64: the clock of the main target in the list (the base context's step: at most 0.2 s old)
+                 kTargetCount = 0xcb8,    // u32: the framing targets
+                 kTargetWord = 0xcbc, kTargetAir = 0xcc0,
+                 kTargetActor = 0xcc8,    // u32: the main target's actor handle bits (BoomMix reads it)
+                 kTargets = 0x580,        // 32 of 0x24 bytes: +0 the component's +0x1c, +4 the source's +4, +8 the actor's handle bits, +0xc Vec3
+                                          // position, +0x18 the pitch to it in the mover's basis, +0x1c the source's +0xc, +0x20 its +0x10, +0x21 main
+                 kTargetHold = 0xf80;     // u32: cleared when there is no main target (0x9952d0's word)
+
+// Camera2::CombatCameraFramingTarget (ClassInfo 0xae71e80), the component a framed actor carries: the words 0x9975b0 touches. One is added to an
+// actor without (0x28a42c0 with a CombatCameraFramingTargetPrius of defaults).
+struct FramingTarget {
+  uint32_t kind = 0;  // +0x1c
+  double stamp = 0;   // +0x48: the game clock when it was last the main target, or seen with the source's byte +0x12
+  float held = 0;     // +0x58: the frame times summed while the source's byte +0x11 is set
+  uint8_t skip = 0;   // +0x5c: not framed
+};
+struct TrackIn {
+  // The component at the mover's handle +0x1010 (0x9d8a90, 0x9d8ab0, 0x9d9300: not read further).
+  uint8_t lockMode = 0;     // +0x54
+  uint32_t lockTarget = 0;  // +0x74: an actor handle
+  double lockTime = 0;      // +0x60
+  bool lockValid = false;   // 0x9d9300
+  // The component at the handle +0xff8 (the one BoomMix asks for the pitch framing): 0x9d6e30's actor handle, 0 without the component.
+  uint32_t framerTarget = 0;
+  // The component at the handle +0x1000: exists and 0xf271a0 says yes; its clock +0x88; 0xf27050(c, _, 1)'s actor handle.
+  bool attack = false;
+  double attackTime = 0;
+  uint32_t attackTarget = 0;
+  Vec3 hero{};              // 0x378800 of the camera node's actor
+  double now = 0;           // the game clock 0xc10e6e0
+  float frameTime = 0;      // float(0xc10e6e8)
+  uint32_t frame = 0;       // 0xc10e6f4
+  float maxDistance = 0;    // CombatCameraConfig +0xbc
+  float entryMaxDistance = 0, entryMaxVertical = 0;  // the zoom entry's MaxEnemyDistWorthFitting +0x1c, MaxEnemyVerticalDist +0x20
+};
+struct TrackWorld {
+  virtual ~TrackWorld() = default;
+  // A source's place: 0x378800(its actor), or for the main target 0x9952d0(mover, _, actor, &hero) (not ported; it reads and writes +0xf80).
+  virtual Vec3 Position(uint8_t* mover, uint32_t source, bool main, const Vec3& hero) = 0;
+  virtual FramingTarget& Target(uint32_t source) = 0;  // the component at the source's handle, else the one added to its actor
+  virtual uint32_t ActorId(uint32_t source) = 0;       // ((u16 [actor +8] & 0x7ff) << 20) | ([actor +0xc] & 0xfffff)
+};
+// 0x9975b0(mover), vf13's second step (nothing without a zoom entry): picks the main target (the framer's, else the lock's when valid and not older
+// than +0xca8, else the attack component's, else the last one kept), clears the framing targets and, when the source list is this frame's, builds
+// them: every source within the config's and the entry's distances (the main target always), up to 32.
+void TrackTargets(uint8_t* mover, const TrackIn& in, TrackWorld& world);
+
+// ---- the pivot (vf13's 0x997ea0) -------------------------------------------------------------------------------------------------------------
+constexpr size_t kPivot = 0xfbc,         // Vec3: the pivot before it is copied to +0xfb0
+                 kGroundY = 0xfc8,       // f32: the ground's height under the hero, eased (ProfileStep 10 / 10 / 10)
+                 kGroundSpeed = 0xfcc,   // f32: its speed
+                 kGroundOffset = 0xfd0,  // f32: how far the pivot is lowered toward the ground, eased at gain -2
+                 kBoomExtra = 0x1060,    // f32: added to the distance goal for the ground's reach (the reset and three others write it)
+                 kSideHold = 0x1064;     // f32: not zero holds the ground offset's goal at 0
+// 0x9d5ea0(the component at the mover's handle +0x100c, out, pivot): the pivot drawn toward a point between two of the component's.
+struct PivotBlendIn {
+  bool on = false;      // +0xb0
+  float fraction = 0;   // [+0xa8] +0x58: below 0 (or NaN) leaves the pivot
+  float limit = 0;      // [+0xa8] +0x5c: when >= 0, the most the point lies from `from`
+  float weight = 0;     // +0xbc
+  Vec3 from{}, to{};    // +0x7c, +0x90
+};
+Vec3 PivotBlend(const PivotBlendIn& in, const Vec3& pivot);
+struct PivotIn {
+  Mat4 hero{};                   // the node's vf11 (rows right, up, forward; its position row is not used)
+  Vec3 base{};                   // 0x3333780(the camera actor): its component 0xc1fe940's +0x48 (else the node's position)
+  Vec3 pivotOffset{};            // the blended BasePivot's offset (0x9c9780: blender +0x110 +0x20), in the hero's axes
+  bool ground = false;           // the component at the mover's handle +0xfec exists
+  bool groundFound = false;      // its +0x24c
+  float groundY = 0;             // its +0x1b8
+  bool snap = false;             // the fourth argument (vf13: 0)
+  float lens = 0, viewport41c = 0;  // the camera's +0x74 and its viewport's +0x41c (as FramingFrustum)
+  float groundInfluence = 0;     // the blended BasePivot's MaxGroundInfluenceScreenPct (blender +0xe8 +0x58)
+  bool offsetComponent = false;  // the camera actor has the component 0xc1fe940
+  float offsetY = 0;             // its +0x58 (0x3333910's y)
+  PivotBlendIn blend;
+};
+// 0x997ea0(mover, dt, node, snap): the pivot = base + the blended offset in the hero's axes; with a ground component the pivot is lowered toward
+// the ground by at most the screen share the context allows (MaxGroundInfluenceScreenPct x tan(half the vertical lens) x max(goal distance + +0x1060,
+// 1)), never below the ground; then PivotBlend, LimitHeight (limit: SourceIn's ceiling fields), and the copy to the target +0xfb0.
+void PivotTrack(uint8_t* mover, float dt, const PivotIn& in, const SourceIn& limit);
+
+// ---- the frame points ------------------------------------------------------------------------------------------------------------------------
+struct PointsIn {
+  bool actor = false;           // the second argument is not null
+  bool stateComponent = false;  // the actor has the component 0xb244ea0 (asked only when the distance +0x564 is not below 4)
+  Vec3 position{};              // 0x378800(actor)
+  bool joints = false;          // the third argument: the points are the actor's joints
+  Vec3 mid[2]{};                // the world positions of the joints 0x96811de1 and 0x6c8e2082 (0x2b15fe0 times the actor's node)
+  Vec3 top{};                   // of the joint 0x37519912 (0x2b15dc0)
+};
+// 0x992d10(mover, actor, &at, weight, single, joints): up to two frame points for an actor: weight x (1 - Sat((|at - position| - 0.75 d) / 0.75 d))
+// (d the distance +0x564) for the top point (the joint, else position + 1.2 up), and 0.9 of it for the middle one (the two joints' mean, else the
+// position) unless `single`.
+void FramePointsOf(uint8_t* mover, const Vec3& at, float weight, bool single, const PointsIn& in);
+// 0x997470(mover, actor, joints) (the enter, the job 0x991370 and 0x997170): the frame points cleared and set from the actor at weight 1; single
+// while the distance is below 4 or the actor has no component 0xb244ea0.
+void FramePoints(uint8_t* mover, const PointsIn& in);
 
 }  // namespace msm2::combatcam
