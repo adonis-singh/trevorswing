@@ -37,8 +37,9 @@ int main() {
     // The chain: nothing for 8 frames after the event, full 3 frames later (first visible 6256 = event + 8).
     check(beamShown(8 * kFrame) == 0 && beamShown(9 * kFrame) > 0, "chain shows after 8 frames", beamShown(9 * kFrame));
     check(near(beamShown(11 * kFrame), 1.0, 1e-6), "chain opaque 3 frames later", beamShown(11 * kFrame));
-    // Sizes: the ring with its blades is 0.99 m across (0.46 m radius, blades to 1.08), the drops 0.16 m wide at 2.25 diameters.
-    check(near(kHaloRadius * 2 * 1.08, 0.99, 0.02), "ring with blades 0.99 m across", kHaloRadius * 2 * 1.08);
+    // Sizes: the ring with its blades is 0.65 m across (0.30 m radius, blades to 1.08; two thirds of the first version's 0.99 m, which the
+    // user found too big on screen), the drops 0.105 m wide at 2.25 diameters.
+    check(near(kHaloRadius * 2 * 1.08, 0.65, 0.02), "ring with blades 0.65 m across", kHaloRadius * 2 * 1.08);
     check(near(kBeadPitch / kBeadWidth, 2.25, 0.05), "drop pitch 2.25 diameters", kBeadPitch / kBeadWidth);
     // The red fade (0.05 s of the sense manager) is shorter than the 7 frames the red shows before the hit (6312 .. 6319).
     check(kRedFade < 7 * kFrame, "red fade shorter than the red stage", kRedFade);

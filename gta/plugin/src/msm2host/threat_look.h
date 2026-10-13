@@ -12,7 +12,9 @@ constexpr float kFrame = 1.0f / 60.0f;
 // (dev/spidersense-1 n=3344 from behind), 3.0 head heights from the side (n=1085); the same ratio to Trevor's shoulders gives 0.95
 // m with the blades' tips (1.08 ring radii). The ring's centre against the head bone is OURS, fitted so that it sits a third of a head
 // above the head's middle as in n=3344.
-constexpr float kHaloRadius = 0.46f;
+// (the user, 2026-10-13, on the first clip of this look with the radius at 0.46 m and the beads 0.16 / 0.36 m: "the bullet dodge UI looks a
+// bit too big? It takes up too much of the screen imo." Two thirds of it since: GTA's camera sits closer to the hero than MSM2's.)
+constexpr float kHaloRadius = 0.30f;
 constexpr float kHaloEdge = 1.12f, kGlowEdge = 2.2f;
 constexpr float kHaloLift = 0.07f, kHaloBack = 0.12f;
 // Round 1 of the take (registration at game frame 6247): the ring first shows at 6250, 3 frames on, as a small ring that is full
@@ -22,7 +24,7 @@ constexpr float kHaloDelay = 2 * kFrame, kHaloIn = 3 * kFrame, kHaloGrow = 8 * k
 constexpr float kRedFade = 0.05f, kHaloFadeOut = 0.1f;
 // The ranged warning's chain: rim diameter and rim to rim of one drop (the footage's drops 0.12 .. 0.2 m wide against Peter's head,
 // 2.25 diameters per drop: a neck and a bowl), first visible 9 frames after the registration (8 after the event) and full in 3.
-constexpr float kBeadWidth = 0.16f, kBeadPitch = 0.36f;
+constexpr float kBeadWidth = 0.105f, kBeadPitch = 0.235f;
 constexpr float kBeamDelay = 8 * kFrame, kBeamIn = 3 * kFrame;
 // OURS: the drops drift toward the shooter at this speed (read off 8 frames of the footage; the direction is uncertain).
 constexpr float kBeadDrift = 0.7f;
