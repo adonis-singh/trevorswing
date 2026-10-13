@@ -267,12 +267,12 @@ target_include_directories(hit_effects_replay PRIVATE ${MSM2HOST} ${CMAKE_SOURCE
 target_link_libraries(hit_effects_replay PRIVATE msm2port tsrec)
 add_test(NAME hit_effects_replay COMMAND hit_effects_replay ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2)
 
-# Replay of Camera2::CombatCameraMover (port/camera/combat_camera.cpp) on the takes dev/hitfx-3 .. dev/hitfx-7: the distance step inside every solve, the mover's dumped bytes
-# compared byte for byte (docs/re/combat-camera.md). Needs the install and the take.
+# Replay of Camera2::CombatCameraMover (port/camera/combat_camera.cpp): the distance step inside every solve of dev/hitfx-3 .. dev/hitfx-7 (the mover's first 0x800 bytes), the solve
+# whole with its framing push and collision arguments on dev/camera-1 .. 3 (the mover's 0x1130 bytes), byte for byte (docs/re/combat-camera.md). Needs the install and the takes.
 add_executable(combat_camera_replay combat_camera_replay.cpp)
 target_include_directories(combat_camera_replay PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/tests/common)
 target_link_libraries(combat_camera_replay PRIVATE msm2port tsrec)
-add_test(NAME combat_camera_replay COMMAND combat_camera_replay ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2 dev/hitfx-3 dev/hitfx-4 dev/hitfx-5 dev/hitfx-6 dev/hitfx-7)
+add_test(NAME combat_camera_replay COMMAND combat_camera_replay ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2 dev/hitfx-3 dev/hitfx-4 dev/hitfx-5 dev/hitfx-6 dev/hitfx-7 dev/camera-1 dev/camera-2 dev/camera-3)
 
 # A melee hit's camera and vibration words (gta/plugin/src/msm2host/hit_effects.h, HostWam's hit-effect ops): the install's CameraHitEffectsConfig, a finisher's lens
 # kick and vibration level over the press rig, and the wall combo's lens of dev/hitpause-1 against the take (docs/re/hit-effects.md). Needs the install and the take.

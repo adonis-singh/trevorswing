@@ -22,6 +22,10 @@ inline msm2::combatcam::Config LoadCombatCameraConfig(const msm2::assets::Archiv
         return s;
     };
     cc::Config c;
+    if (const ConfigNode* f = config.content.find("FrustumSize")) {
+        number(f, "LeftMult", &c.frustum[0]), number(f, "RightMult", &c.frustum[1]);
+        number(f, "TopMult", &c.frustum[2]), number(f, "BottomMult", &c.frustum[3]);
+    }
     if (const ConfigNode* list = config.content.find("ZoomToFitEnemiesEntries"))
         for (const ConfigNode& e : list->items) {
             cc::ZoomEntry z;
