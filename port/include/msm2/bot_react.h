@@ -740,4 +740,259 @@ class KnockUpNodeEnv {
 // damager to the bot on the ground plane. The wall reaction is Heavy for a travel of 4 m or more. Always true.
 bool KnockUpNode(uint8_t* behavior, const uint8_t* slot, uint32_t hit, const uint8_t* node, KnockUpNodeEnv& env);
 
+// ---- BotStateHitReactGame (vtable 0x5303418, class info 0x3f59c0, 0xf8 bytes): the state 0x4b5c70 and 0x4b93b0 start ----
+// docs/re/enemy-react.md "Round twenty-six". Its Update, vf12 and most of its OnEnter are the base class's (BotStateHitReact); the ports work on the
+// state's image (MSM2's offsets) and ask the engine through HitReactEnv.
+inline constexpr size_t kHitReactStateSize = 0xf8;
+enum : size_t {
+  kHrStart = 0x20,      // f64 the state's start time (BotStateBase)
+  kHrAnim = 0x60,       // i32 the anim instance's handle
+  kHrScaleOn = 0x64,    // f32 the clip's AnimScaleTranslationOnEvent (0 without), +0x68 its AnimScaleTranslationOffEvent (the clip's length without)
+  kHrScaleOff = 0x68,
+  kHrTurnOn = 0x6c,     // f32 AnimScaleRotationOnEvent (0), +0x70 AnimScaleRotationOffEvent (the length)
+  kHrTurnOff = 0x70,
+  kHrEnded = 0x78,      // u8 cleared at the entry; vf7 is true with it
+  kHrArc = 0x7c,        // u32 the handle of the AnimArcFollower the entry adds (params flag bit 11)
+  kHrPause = 0x80,      // u32 the hit pause the entry starts (params +0x60 above 0)
+  kHrDir = 0x84,        // 3 f32 the hit direction (params +0x24)
+  kHrScaleY = 0x90,     // f32 the root travel's vertical scale inside the scale window (1)
+  kHrScaleXZ = 0x94,    // f32 its horizontal scale: params +0x5c, or by Distance (params +0x58)
+  kHrDirTag = 0x98,     // u32 the anim's kHitDirection tag after the start
+  kHrFace = 0x9c,       // u8 params flag bit 12: the facing is turned to the bot's target point
+  kHrReReacted = 0x9d,  // u8 the AnimReReactEvent was passed
+  kHrAlong = 0x9e,      // u8 flag bit 4: inside the scale window the travel goes along the hit direction
+  kHrBit6 = 0x9f,       // u8 flag bit 6
+  kHrStill = 0xa0,      // u8 flag bit 7: the bot is moved by nothing
+  kHrSpeedUp = 0xa1,    // u8 flag bit 15: 0x3520520 with the entry's speed each frame
+  kHrOver = 0xa2,       // u8 the clip passed its AllowEarlyTransitionEvent, or the abort event's time came
+  kHrBlend = 0xa4,      // f32 the class request's blend (params +0x68)
+  kHrEarly = 0xa8,      // f32 the clip's AllowEarlyTransitionEvent (its length without), +0xac its AnimReReactEvent (the same)
+  kHrReReact = 0xac,
+  kHrLength = 0xb0,     // f32 params +0x74: the time the clip up to its scale window's end is played in (above 0)
+  kHrTail = 0xb4,       // f32 params +0x78: the time the clip after its scale window's end is played in (above 0)
+  kHrClock = 0xb8,      // f32 the seconds updated
+  kHrY = 0xbc,          // f32 the bot's height at the entry
+  kHrLift = 0xc0,       // f32 the mover manager's +0xd98 at the entry
+  kHrSpeed = 0xc4,      // f32 0x351feb0 at the entry
+  kHrPush = 0xc8,       // i32 params +0x54: above 0, vf12 runs vf29 0x3300480
+  kHrEnd = 0xd0,        // f32 params +0x70 when it cuts the clip short: vf7 is true that long after the start
+  kHrDamager = 0xd4,    // u64 the damager's handle (written AFTER the base's OnEnter: vf28's share of the hit pause reads the one before)
+  kHrBreakout = 0xdc,   // f32 the clip's ReactBreakoutAvailableEvent
+  kHrAbortDelay = 0xe0, // f32 params +0x88
+  kHrAbortAt = 0xe8,    // f64 -1; the abort event's time
+  kHrFlagsF0 = 0xf0,    // u8 bit 0 = params +0x84 bit 1
+};
+// More of BotStateHitReactGame's params (the first names are with the generic hit react's; kHpShake, +0x68, is the class request's blend).
+enum : size_t {
+  kHpPush = 0x54,        // i32 state +0xc8
+  kHpDistance = 0x58,    // f32 above 0: the anim's Distance, and the root travel to the clip's AnimScaleTranslationToDistanceEndMarkerEvent is scaled to it
+  kHpScale = 0x5c,       // f32 else the root travel's horizontal scale in the scale window (1: none)
+  kHpStartTime = 0x6c,   // f32 the clip's start time (above 0)
+  kHpPlayTime = 0x70,    // f32 above 0: the clip is played in this time
+  kHpLength = 0x74,      // f32, f32 +0x78: state +0xb0, +0xb4
+  kHpAbortDelay = 0x88,  // f32
+  kHpAbortEvent = 0x8c,  // u32 the abort event's hash
+  kHpAbort = 0x90,       // u8 the abort event is on
+};
+// kHpFlags (+0x64): bit 0 the facing turns by the kHitDirection tag, 2 React_Knockback when no class started, 3 the mover keeps +0x154 bits 10 .. 12,
+// 4 kHrAlong, 6 kHrBit6 (and 0x32cfef0 of [cache +0x130]), 7 kHrStill, 8 the facing turns to the hit direction, 9 away from it, 10 [cache +0x78]
+// vf71(-1), 11 the AnimArcFollower, 12 kHrFace, 14 the playing clip is kept (no class request, no SyncedAnimImpactEvent), 15 kHrSpeedUp.
+inline constexpr uint32_t kEventScaleTranslationOn = 0x3425fd39, kEventScaleRotationOn = 0x7452c742, kEventScaleRotationOff = 0x654cd1bc,
+                          kEventAllowEarlyTransition = 0x3bff28c9, kEventAnimReReact = 0xaeb43c1f, kEventScaleToDistanceEnd = 0xff3aaef6,
+                          kEventReactBreakout = 0x271fa183, kTagDistance = 0xe69327f1, kEventBase = 0xbedf127a;
+class HitReactEnv {
+ public:
+  virtual ~HitReactEnv() = default;
+  // Engine calls the ports make in MSM2's order without reading a result.
+  enum What : uint32_t {
+    kBaseEnter = 1,   // BotStateBase's OnEnter 0x32e8060
+    kReactBegin,      // 0x69cb80(the actor's HitReactGame, 0x69acb0(it), 1)
+    kReactDamager,    // 0x69caf0(the HitReactGame, arg: 0x34d2e50 of the damager)
+    kAbortRefused,    // the message "Hit React Abort Event is being used with EventBase" (0x3c6900)
+    kAttacker,        // 0xa27300(actor, the damager's actor)
+    kMoverVf46,       // [cache +0x98] vf46(0), when it is there
+    kDirTags,         // 0x32ceed0(params +0x24, anim, the actor's BodyPartToFilter): the hit direction block's tags
+    kLevel,           // [cache +0xe8] vf10(arg: the params' level)
+    kAnimSettle,      // 0x28cb150(anim, 0)
+    kVf71,            // [cache +0x78] vf71(-1.0), when it is there
+    kObj130,          // 0x32cfef0([cache +0x130], 0), when it is there
+    kStartEvent,      // the message BotStateHitReactStartEvent 0xe95628ac with the state machine's handle
+    kBreakoutSetup,   // 0x3b5fd0(actor, the instance; arg: it is there)
+    kManagerTouch,    // 0x29ba9f0([cache +0x98], 1)
+    kReReact,         // 0x28cba40(anim, 0)
+    kMovableVf11,     // [cache +0xe8] vf11()
+    kPush,            // the state's vf29 0x3300480 (not ported)
+  };
+  virtual void Note(uint32_t what, uint32_t arg) = 0;
+  virtual uint32_t DamagerId(uint64_t handle) = 0;        // 0x34d2e50(&handle)
+  virtual uint8_t* Target() = 0;                          // the actor's WAMTarget (0xb2173d0): +0x10c gets bit 6 (0xfdd410)
+  // 0x2a3d8f0(0xbb51c20, event) and 0x36751d0(state): with both, 0x367ae10(the machine, the event, the handler 0x843bb0 (HitReactAbort), state +0x10).
+  virtual void AbortOn(uint32_t event) = 0;
+  virtual float Speed() = 0;                              // 0x351feb0(actor)
+  virtual bool Anim() = 0;                                // [cache +0x50] is there
+  virtual bool Movable() = 0;                             // [cache +0xe8] is there
+  virtual void SetFloat(uint32_t tag, float v) = 0;       // 0x28cebc0(anim, tag, v)
+  virtual uint32_t Tag(uint32_t tag) = 0;                 // 0x28f3ac0(anim +0x158, tag)
+  virtual uint8_t* Instance(int32_t handle) = 0;          // 0x28b6720(0xba9da60, handle): +8 bit 0 with +0x404 its rate, +0x3f4 its phase, +0x400 its length
+  virtual void Turn(const float dir[3], const uint8_t* instance) = 0;  // 0x32cf790(actor, dir, instance)
+  virtual void TurnByTag(const float dir[3], uint32_t tag) = 0;        // 0x32cf730(actor, dir, tag, 0)
+  virtual void StartAt(const uint8_t* instance, float t) = 0;          // 0x32564a0(actor, instance, 0.0, t, 0), then 0x28ce660(anim, t, 0)
+  virtual float EventOf(const uint8_t* instance, uint32_t event) = 0;  // 0x3257000(actor, instance, event): -1 without (the instance may be null)
+  // 0x3256630(ctx, actor, instance, 0.0, 1e30) once, then 0x3256e90(ctx, event) for each: -1 without.
+  virtual float Marker(const uint8_t* instance, uint32_t event) = 0;
+  virtual void RootBetween(const uint8_t* instance, float t0, float t1, float translation[3]) = 0;  // 0x28cbdd0(anim, instance, out, t0, t1): out +0x14
+  virtual const uint8_t* Transform() = 0;                 // [actor]: its rows, +0x70 the scale; null without one
+  virtual uint8_t* Mover() = 0;                           // [cache +0xf8]: +0x154, +0x77c
+  virtual void BotPosition(float out[3]) = 0;             // 0x378800(actor)
+  virtual bool ArcWanted(const uint8_t* instance) = 0;    // 0x336d760(actor, instance)
+  // 0x28a42c0(actor, AnimArcFollower 0xc204020, {the instance's handle, scaleXZ, scaleY, the instance's rate, flag}): its +0x1c.
+  virtual uint32_t AddArc(int32_t handle, float scaleXZ, float scaleY, float rate, bool flag) = 0;
+  virtual uint32_t HitPause(float time, const float shake[3]) = 0;  // 0x342a450(out, actor, time, shake, 0): the pause's handle
+  virtual bool Machine() = 0;                             // 0x36751d0(state)
+  virtual void PauseShare(uint64_t damager) = 0;          // 0xaf6010(0x34d2d20 of the handle, the bot's handle)
+  virtual bool HitPaused() = 0;                           // 0x342a180(actor)
+  virtual float EventTime(uint32_t event) = 0;            // 0x3256ed0(actor, event, 0)
+  virtual void SetTime(float time) = 0;                   // 0x28ce660(anim, time, 0)
+  virtual int32_t Playing() = 0;                          // Handle_Get 0x28d2480(anim +0x70)
+  // The state's vf26 0x32e8b20(state, cls, 1, blend): the instance's handle to state +0x60 and, when it is there, its markers to +0x64 .. +0x70
+  // (HitReactRanges). Not ported: the request itself (AnimGraph_Request 0x28c7080) and what it does to the playing instance first.
+  virtual void Request(uint8_t* st, uint32_t cls, float blend) = 0;
+  virtual uint8_t* Manager() = 0;                         // [cache +0x98] (read unchecked): +0xd98 .. +0xdac
+  virtual void RootAll(float translation[3]) = 0;         // 0x28cbf10(anim, out, -1.0): out +0x14, the playing clip's whole root travel
+  virtual void LiftFeet(const float v[3]) = 0;            // 0x350d190([cache +0x98], v, 0, 0.25, 1, 0)
+  virtual const uint8_t* RootBlock() = 0;                 // anim +0x538: the frame's root delta (+4 the rotation, +0x14 the translation)
+  virtual bool ArcStep(float delta[3]) = 0;               // 0x29bd7b0(state +0x7c) and its 0x336d540(it, delta, state +0x60); false without the object
+  virtual void FaceTarget(const float facing[3], float out[3]) = 0;  // 0x32d6d60({0, kind 6}, out, actor, facing): the bot's target point
+  // 0x28c8f30(anim, facing, {target, +0xc 100000.0, +0x10 on, +0x14 off, +0x18 0, +0x19 0, +0x1a 1}): it may turn the facing.
+  virtual void Face(float facing[3], const float target[3], float on, float off) = 0;
+  virtual void Move(const float delta[3], const float facing[3], float dt) = 0;  // the state's vf21 0x843ef0: 0x32e85d0(state, delta, facing, dt, 1)
+  virtual void SetSpeed(float speed) = 0;                 // 0x3520520(actor, speed)
+  virtual double Now() = 0;                               // 0x28a5340(actor)
+  virtual bool Breakout() = 0;                            // [cache +0xd8] is there and its +0x48 object's vf0()
+  virtual bool ClipOver() = 0;                            // BotStateBase's vf7 0x32e81e0(state)
+  virtual double Clock() = 0;                             // the f64 at 0xc10e6e0
+};
+// 0x32e9220: the instance's four markers to state +0x64 .. +0x70; nothing without the instance.
+void HitReactRanges(uint8_t* st, HitReactEnv& env);
+// 0x843fe0, vf28, with the base's 0x33003a0: the animation's start. The share of the hit pause of the damager in state +0xd4; the blend: at least
+// 0.01 for a parried hit (params +0x84 bit 0), else 0 for a bot that is hit-paused or a hit pause time above 0; with flag bit 14 the playing instance is
+// taken, else the custom class (params +0x44), the class (+0x48) and, with flag bit 2, React_Knockback are requested, each while no instance started;
+// without flag bit 14 the clip is put at its SyncedAnimImpactEvent (above 0); a play time (params +0x70) below the clip's length sets the rate 1 and
+// the state's end (+0xd0); the ReactBreakoutAvailableEvent's time to +0xdc.
+void HitReactStart(uint8_t* st, const uint8_t* params, HitReactEnv& env);
+// 0x843960, vf31: the mover manager's +0xd98 goes to 1.2 times itself (in 4.0 of its +0xda4) and its feet are lifted (0x350d190) by 0.2 times the
+// playing clip's whole root travel, normalized, plus that rise.
+void HitReactShove(uint8_t* st, HitReactEnv& env);
+// 0x843cf0, OnEnter (vf2), with BotStateHitReact's 0x32ffac0. **The WAMTarget's +0x10c gets bit 6.** The base: the flags' bytes, the blend, the
+// direction block's tags, the level, the Distance tag, vf28, the facing's turn, the start time, the rate (the clip in params +0x70; else up to its
+// scale window's end in +0x74), the early transition's and the re-react's times, the travel's scale, the mover's flags, vf31, the AnimArcFollower,
+// the hit pause (params +0x60, shake 0.05 along the direction), the start event. Then the damager, the abort event, state +0xf0.
+void HitReactEnter(uint8_t* st, const uint8_t* params, HitReactEnv& env);
+// 0x3300690, Update (vf10). A hit-paused bot: vf21 with no step and the actor's forward. Else the clock; past the scale window's end the rate plays
+// the rest in +0xb4; the frame's root travel, scaled by the actor and (inside the scale window) by +0x94 / +0x90, turned by the actor's rows (or
+// the AnimArcFollower's step); with +0x9e inside the window its ground length goes along the hit direction; the facing is the actor's forward turned
+// by the frame's root rotation (and by 0x28c8f30 with +0x9c); vf21; the speed with +0xa1.
+void HitReactUpdate(uint8_t* st, float dt, HitReactEnv& env);
+// 0x8441b0, vf12 (each frame after the Update), with the base's 0x3300e00: over (+0xa2) when the abort event's time plus its delay is not before the
+// clock, or the clip is at its AllowEarlyTransitionEvent; at its AnimReReactEvent 0x28cba40 and the movable's vf11, once; vf29 for a push count.
+void HitReactTick(uint8_t* st, HitReactEnv& env);
+// 0x843bb0, the abort event's handler: its time (+0xe8) is the clock's, once.
+void HitReactAbort(uint8_t* st, HitReactEnv& env);
+// 0x843c20, vf7, with the base's 0x32ff8a0: the state is over. The play time (+0xd0) is out, the breakout object says so, +0xa2 or +0x78 is set, or
+// BotStateBase's vf7 (the clip is over).
+bool HitReactOver(const uint8_t* st, HitReactEnv& env);
+
+}  // namespace msm2::bot
+
+namespace msm2::bot {
+
+// ---- BotReactMeleeWallFlopNodeDef's executor 0x4b9ab0(behavior, the reaction's slot, hit, node def) ----
+// BotStateWallFlop's params (0x90 bytes; constructor 0x891ec0). The executor takes the bot's wall record (behavior +0x388 of 1 or 3, else false):
+// the class is the node's +0x8c, else the move's react class; +0x28 = node +0x9c; the wall object's handle (behavior +0x390), +0x34 = behavior +0x3ac,
+// +0x38 = behavior +0x38c, the wall point (+0x394) and its normal (+0x3a0); velocity and gravity 0; with node +0xa0 the HitReactGame config's +0x5c
+// (not below 0) and +0x60 in params +0x6c and +0x80, and a WallHitReactionTypeHeavy through 0x4aecf0 at the end (behavior +0x3bc = 0).
+inline constexpr size_t kWallFlopParamsSize = 0x90;
+enum : size_t {
+  kWfClass = 0x24,        // u32 the class played
+  kWfNode9c = 0x28,       // u32 node +0x9c
+  kWfWall = 0x2c,         // u64 the wall object's handle (0x34d2ae0 of behavior +0x390)
+  kWfBehavior3ac = 0x34,  // u32
+  kWfBehavior38c = 0x38,  // u32
+  kWfPoint = 0x3c,        // 3 f32 the wall point (behavior +0x394)
+  kWfNormal = 0x48,       // 3 f32 its normal (behavior +0x3a0)
+  kWfVelocity = 0x54,     // 4 f32 the velocity and the gravity: 0 here
+  kWfConfigA = 0x6c,      // f32 max(0, the config's +0x5c) with node +0xa0, else 0
+  kWfConfigB = 0x80,      // f32 the config's +0x60 with node +0xa0
+  kWfOne = 0x88,          // u32 1
+};
+void WallFlopParamsInit(uint8_t* params);  // 0x891ec0
+class WallFlopNodeEnv {
+ public:
+  virtual ~WallFlopNodeEnv() = default;
+  virtual void ParamsInit(uint8_t* params) = 0;  // 0x891ec0 (WallFlopParamsInit)
+  // The config of the bot's hit react component: [[behavior +8] +0xe8] +0x1c through 0x29bd7b0, its class tested against 0xadf08f0, then 0x69ade0 ([+0x310]).
+  // The exe asks 0x69ade0 even without the component (a null this: a fault), and reads the config's +0x5c / +0x60 unchecked.
+  virtual const uint8_t* HitReactConfig() = 0;
+  virtual uint64_t Handle(uint32_t handle) = 0;      // 0x34d2ae0(behavior +0x390)
+  virtual const uint8_t* Move(uint32_t handle) = 0;  // 0xfbe2c0(slot +0x29c): [+0x98] +0x24 its react class
+  virtual void SetState(const uint8_t* params) = 0;  // BotStateWallFlop (class 0x3f6500): 0x327c590 at once or the deferred list 0xc1e3d78
+  virtual void Phase(uint8_t phase) = 0;             // the behavior's vf31(0, phase), 0x3676910(behavior +0x34, phase)
+  virtual void Started(const uint8_t* slot, uint32_t hit) = 0;  // 0x4b1810(behavior, slot, hit)
+  virtual void Held(uint8_t held) = 0;               // 0x4b25a0(behavior, held)
+  virtual void Settled() = 0;                        // 0x4b1350(behavior, 0)
+  // 0x4aecf0(behavior, slot, &WallHitReactionTypeHeavy (+0x40 = 1, the rest zero), 0, 0, 0, 0.0): the object is the third argument and the fourth is 0
+  // (the knock up's executor passes the node's +0x148 third and the object fourth).
+  virtual void WallReaction(const uint8_t* slot) = 0;
+};
+// 0x4b9ab0. Returns false, nothing done, without a wall record of 1 or 3; else true.
+bool WallFlopNode(uint8_t* behavior, const uint8_t* slot, uint32_t hit, const uint8_t* node, WallFlopNodeEnv& env);
+
+}  // namespace msm2::bot
+
+namespace msm2::bot {
+// ---- BotStateWallFlop (0x1f8 bytes): OnEnter (vf2) 0x892850 on the params 0x891ec0 (WallFlopParamsInit) ----
+// docs/re/enemy-react.md "Round twenty-eight: BotStateWallFlop's OnEnter". The state's fields the entry reads or writes:
+inline constexpr size_t kWallFlopStateSize = 0x1f8;
+enum : size_t {
+  kWsActor = 0x18,      // ptr the bot's actor ([actor] = its transform, +8 / +0xc its id, +0x88 a count)
+  kWsCache = 0x40,      // ptr the bot's component cache (+0x50 the anim, +0x98 the mover manager, +0xe8 the hit react's holder, +0xf8 the mover)
+  kWsId = 0x80,         // u32 the actor's id (+8 & 0x7ff << 20 | +0xc & 0xfffff)
+  kWsClass = 0x84,      // u32 params +0x24: the class requested
+  kWsWallActor = 0x98,  // u32 params +0x38 (behavior +0x38c): a handle of the wall's actor
+  kWsMode = 0xc0,       // u32 params +0x88: 1 and 2 set a tag
+  kWsDamager = 0xc4,    // u32 the actor's id, or the hit react slot's +0x298
+  kWsDamage = 0xc8,     // u32 the slot's +0x1cc, else 0
+  kWsMatrix = 0xf8,     // 16 f32 the wall's transform: the identity, or the wall actor's (the default matrix 0xa019980 if it has none)
+  kWsFacing = 0x1bc,    // 3 f32 the actor's forward
+  kWsFlags = 0x1f0,     // u8 bit 0 the velocity is nearly 0, 2 the forward is against the horizontal normal, 4 and 6 params +0x8c bits 0 and 1
+};
+// 0x893080(state, all): the velocity (+0x1a4) and, with `all`, the point, normal, velocity, facing and horizontal normal through the inverse of +0xf8.
+void WallFlopToLocal(uint8_t* st, bool all);
+class WallFlopEnv {
+ public:
+  virtual ~WallFlopEnv() = default;
+  enum What : uint32_t {
+    kBaseEnter = 1,  // BotStateBase's OnEnter 0x32e8060(state, params)
+    kStart,          // 0x893ce0(state): the clip's events and the plan (not ported)
+  };
+  virtual void Note(uint32_t what, uint32_t arg) = 0;
+  virtual const uint8_t* Actor(uint32_t handle) = 0;          // 0x28a8970(state +0x98): the wall's actor; null without one
+  virtual const uint8_t* DefaultMatrix() = 0;                 // the 64 bytes at 0xa019980
+  virtual int32_t Request(uint32_t cls) = 0;                  // 0x28ce180(anim, &handle, cls, 0): the instance's handle
+  virtual uint8_t* Instance(int32_t handle) = 0;              // 0x28b6720(0xba9da60, handle): +4, +0x36c, +0x50, +0x58 are read
+  virtual void InstanceTag(const uint8_t* object, uint32_t group, uint32_t hash) = 0;  // 0x28f3b50(object, group, hash)
+  virtual uint32_t InstanceState(const uint8_t* inst) = 0;    // 0x28d7b40(inst, 0)
+  virtual void AnimApply(int32_t handle) = 0;                 // 0x28cc150(anim, handle)
+  virtual const uint8_t* HitReact() = 0;                      // [cache +0xe8] +0x1c through 0x29bd7b0, its class tested against 0xadf08f0; null without
+  virtual void HitReactSet(const uint8_t* comp, uint32_t value) = 0;                    // 0x69cb80(comp, value, 1)
+  virtual void HitReactNormal(const uint8_t* comp, const float normal[3]) = 0;           // 0x69cfd0(comp, &normal, 0)
+  virtual const uint8_t* HitReactSlot(const uint8_t* comp) = 0;                          // 0x69ac80(comp): the slot record (+0x298, +0x1cc)
+  virtual uint8_t* Target(bool wide) = 0;                     // the actor's WAMTarget (0xb2173d0): 0x29bd860(actor +0x80) when actor +0x88 > 0, else 0x29bea20(actor +0x58)
+  virtual void TargetTags(const uint8_t* target) = 0;         // 0xfde140(target, 0)
+  virtual void SetTag(uint32_t group, uint32_t value) = 0;    // 0x28ce990(anim, group, value)
+  virtual void TargetFlag(uint32_t flag) = 0;                 // 0xfdd360(actor, flag): the WAMTarget's +0x108 |= flag
+};
+// 0x892850. The params are the 0x90 bytes of WallFlopParamsInit / WallFlopNode. The pointers in the state (+0x18, +0x40) are followed as the exe does,
+// the mover, manager and the hit react component unchecked.
+void WallFlopEnter(uint8_t* st, const uint8_t* params, WallFlopEnv& env);
 }  // namespace msm2::bot

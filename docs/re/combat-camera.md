@@ -605,21 +605,28 @@ the other way (10). Never needed: another reason for the combat camera than the 
 still active. A searched replay absorbs mutants (the list in the log): against it fail only swingjump-flag (79 calls of dev/camera-5), herobyte-bit (134),
 stamp-combat-only and wanted-ignored (62 of dev/camera-4); the oracle is the check, the replay shows the rule on real frames.
 
-### 7b. The switch between the two cameras **[exe: read, not ported]**
+### 7b. The switch between the two cameras **[ported: port/camera/combat_request.cpp, combat_request_oracle 2 x 1,000,000 cases, 0 mismatches]**
 
 The camera system blends (0x35df670 on 0xa196530 with a request built by 0x2984ae0: +0x40 the blend type, +0x54 the time, +0x5c / +0x60 0.2 / 0.2, +0x70
-flags; the node blend itself is ported: port/camera/blend.cpp, 0x2987f60). The request functions choose the time:
-- **0x105eb60(cm, time), to the combat camera**: nothing if the override camera +0x200 is the owned one or the combat camera is already the active one.
-  A time below 0 (the selection's -1) becomes **0.25 s with the pre-rotate component in a mode, else 0.5 s when the blender holds a full timed entry
-  (0x9ca240), else 2.0 s**; 0 with the manager's byte +0x1270 or +0x12de set. Type 1 (the from pose follows the to node), flags 0x81, +0x58 = 8.0. With
-  the follow camera active the follow camera actor's component 0xc1fe940 is copied onto the combat camera actor's (0x33336f0): the combat camera
-  starts from the follow camera's angles.
-- **0x105f0e0(cm, time, mode), to the follow camera**: a time below 0 becomes **0.75 s** (the selection passes 0.4 s with a script's camera); 0 with
-  +0x1270; with mode 0 and the combat camera active the component 0xc1fe940 is copied the other way, and **the time is 0 (a cut) when the combat
-  mover's byte +0x1079 is set** (0x995030: the collision scale past its limit). Type 0. The rest of the function (the FollowController's update with
-  0.01 s, the user config, 0x105def0, 0x99a5c0, 0x1062c30) is not read.
-- The mover's enter vf12 0x990180 runs inside the request (the takes: ccm_enter on the request's frame, with a snapped solve of dt 0); the reset vf10
-  0x9906a0 fires in no take.
+flags; the node blend itself is ported: port/camera/blend.cpp, 0x2987f60). The request functions choose the time, type and flags; their steps in the
+exe's order are in docs/log/claude-camhost.md "Round five (Sonnet)". In short (the corrections of that round against this paragraph's earlier text are
+marked NEW):
+- **0x105eb60(cm, time), to the combat camera**: nothing if the override camera +0x200 is the owned one or the combat camera is already the one shown
+  (current 0x2985910, then pending 0x2985540, both asked). `!(time >= 0)` (a NaN too) becomes **0.25 s with the pre-rotate component's byte +0x54, else
+  0.5 s when the blender holds a full timed entry (0x9ca240), else 2.0 s**; 0 with the manager's byte +0x1270 or +0x12de. Type 1, flags 0x81; NEW: the
+  8.0 is at the request's +0x6c (not +0x58) and only this request writes it. With the follow camera shown the follow camera actor's component
+  0xc1fe940 is copied onto the combat camera actor's (0x33336f0): the combat camera starts from the follow camera's angles.
+- **0x105f0e0(cm, time, mode), to the follow camera**: `time < 0` becomes **0.75 s** (a NaN passes through; the 0.4 s of a script's camera is the
+  selection's argument); 0 with +0x1270 (NEW: +0x12de is not looked at here). NEW: flags 0x80 plus 2 when `!(time >= 0.0001)`; **in mode 0 with the
+  combat camera shown (the blend back from combat) the type is 1, not 0**, the component 0xc1fe940 is copied the other way, and the time is 0 (a cut)
+  when the combat mover's byte +0x1079 is set; mode 2 sets flag 0x20; bit 0 is set for modes 1 and 2 and cleared above. NEW: it also runs when the
+  follow camera is already shown (its tail only: the FollowController's update with 0.01 s, a temporary user config, 0x105def0, 0x99a5c0, 0x1062c30),
+  and always clears the manager's +0x1303.
+- NEW: **the mover's enter vf12 0x990180 does not run inside either request**: neither calls it; both end in the camera system's apply 0x35ddd00
+  (stubbed in the oracle; what it does, and whether the enter runs from it, is not read). The takes have ccm_enter on the request's frame with a
+  snapped solve of dt 0; the reset vf10 0x9906a0 fires in no take.
+- The host (combat_camera_host.h) still uses named constants for the times and type 0 for the blend back: to be moved onto the port (the list of
+  what the host must answer is in the log).
 Neither request function has an oracle or a port; the times above are read from the listing.
 
 ### 7c. Not done, and what a host needs **[plan of round one; 7d and 7e are what round two did of it]**

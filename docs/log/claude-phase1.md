@@ -4,6 +4,17 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
 
 ## Handoff
 
+State on 2026-10-13 afternoon (sections (34) .. (38) are the day):
+- Rule since 2026-10-13: at most two workers, both Sonnet 5.5; a fresh worker a round, briefed from its log's hand-over.
+- Running: claude-yankport twenty-nine (BotStateWallFlop's 0x893ce0, Update 0x894a30 and phase functions; ports only), claude-camhost
+  seven (the one-frame camera hold at the combat camera's hand-back, against MSM2's own in dev/camera-10).
+- Next, in this order: (1) the air combat helper's builder on the host (section (38): the component is ported and replayed, the builder
+  0x1052b40 and its config are not); (2) the web shooter's fire animation (three dirty files in data/worktrees/claude-rangedtarget);
+  (3) the combat mover's FrameA / FrameB 0x9999c0 / 0x999a50 (the camera does not turn by itself: `Turn` is a stand-in);
+  (4) hosting BotStateHitReactGame and BotStateWallFlop once round twenty-nine's ports are in.
+- Waiting on the user: verdicts on clips 05 .. 10 and the four in wip/, and four questions (the webbed ped with no wall near; the RB
+  tap rule; the passive X lock near civilians; the fight camera on by default).
+
 State on 2026-10-12 evening (the light-compute mode of that day is lifted; section (26) has the day's live results).
 - On main (9207c173c and later): the slow motion from the clips' TimeScale events with MSM2's channel and cancel
   rules, the hero on the scaled clock; the Web Whip (HostWebWhip on the real graph, its clips baked); the ground
@@ -992,3 +1003,56 @@ Main 8849557cc; PROGRESS.md has the day's list. Each round's "Lead review" is in
   pick, firing animation), claude-combatfix six (the communicator, the air combo's shape).
 - Waiting for a slot: claude-yankport twenty-six (BotStateHitReactGame, BotStateKnockback, BotStateWallFlop as ports; PopUp_Flail /
   React_Flail to bake).
+
+## 2026-10-13 (38): camera round six merged; AirCombatMotion ported, oracle and replay (lead)
+
+- claude-camhost round six (Sonnet) merged as f4cc58097 with my wiring commit (the blend back's type 1 / flags 0x81 reach the follow
+  camera's blend node; review in docs/log/claude-camhost.md). Open from the live run: the camera holds still for one frame at the
+  hand-back (round seven).
+- **AirCombatMotion** (the component that moves hero and target up and down through an air combo; class info 0xb215ce0). The port was
+  claude-combatfix round seven's uncommitted work, never compiled; I read 0xfaacb0, 0xfaa440, 0xfaaa00, 0xfaa960 against it in the
+  disassembly, built it and wrote the two tests. Files: port/include/msm2/air_combat_motion.h, port/state/air_combat_motion.cpp,
+  tests/state/air_combat_motion_oracle.cpp, tests/state/air_combat_motion_replay.cpp.
+  - [run] state_air_combat_motion_oracle: 1,000,000 cases, 25,000,000 checks, 0 mismatches (0xfaa440, 0xfaacb0, 0xfaa380, 0xfaa7b0,
+    0xfaa920, 0xfaac60, 0xfaac80, 0xfaaca0, 0xfaa950, 0xfaaa00, 0xfaa960). Not covered: vf0 0xfaa1b0 and 0xfaa600's params.
+  - [run] 31 hand mutants in the port: 27 caught. The four that are not, by the arithmetic: the acceleration's `to >= stop` as `>` (the
+    mean is stored; the speed's is caught by a stop at the other zero, 143 mismatches), curve B's and A's steps added in the other
+    order, the no downward step as max(step, 0) alone, the rate ramp at a timer of exactly 0. One clause of the port was redundant
+    (a NaN stop) and is removed.
+  - [run] state_air_combat_motion_replay on dev/aircombat-1: 469 updates: 435 bit for bit, 28 matching only with the actor paused (the
+    frames after a hit: 3777, 7928, 7955, ...; the pause call is not in the take), 5 with the owner gone (the engine's header changed),
+    1 removed; 15 vf0, 6 copies to the target, 16 curve reads, 9 ramp reads, 1 end phase start, 30 end steps (4 of them with the
+    mover's height solved in 1.5 .. 2 m: 1.9956, 1.9431, 1.8621, 1.7380, each the last less the last step); 770 checks, 0 mismatches.
+    Replay mutants: vf0's timer 0 (15), the step by the new speed (52), the fall blend's height from 2.5 m (6) caught; the copy's
+    flag 1 keeping the ramp NOT caught: the hero's ramp is "none" at every hit of the take (0xfaa600's clearing is read only).
+  - My mistake on the way: I ordered calls of different hooks by their call numbers; a number counts its own hook's calls. The replay
+    orders by the records' clock.
+- **What the take says the component does** [read in the take's vf0 params]: at most hits every curve is zero (curve C in use with no
+  speed): the step is 0 and the component only holds the height. The hits at frames 7927 and 7954 (the later hits of one air combo)
+  have curve B "a height in a time to rest": speed -2 m/s, acceleration 8 (a 0.25 m sink in 0.25 s), an end phase (blend 0.566 s)
+  and the fall limit 55 m/s; the target gets the same params from the same frame. 0x3eeea0 was asked 204 times and never said yes.
+  The rate ramp was never on. So the 0.35 m the take's pair sinks between air hits is this curve; the host has neither side today.
+- Not done: the helper's builder 0x1052b40 (which config entry a hit takes: 0x1052f30, 0x1053210, the entries by the hit count), the
+  config's file in the install, the hero's and the bot's side on the host.
+
+## 2026-10-13 (39): the user's notes on clips 05 .. 10; the takedown's ped no longer jumps (F07)
+
+- The user's verdicts and four answers of the day: docs/feedback/2026-10-13-phase1-clips-05-10.md and AGENTS.md "Phase 1 decisions (user,
+  2026-10-13)". 08 accepted; 05, 06, 07, 09, 10 each have a next task (F05a .. F10 in the feedback file).
+- **F07, "the ped just teleports once the takedown is done"**: measured in the clip's own session (n5td3-20261013-020035, React_Stealth_Kill_v3):
+  the ped's entity steps 3.49 m and turns 164 deg in one frame at 0.541 of its clip; in MSM2's half of the clip the body stays where it was
+  slammed. Cause [read: enemy.cpp, and run: takedown_press_host with the clip's real release time]: at the hero clip's
+  SyncedAnimReleaseEvent (2.400 s in v3) the synced move lets the guest go with nothing to follow, and the host then (a) kept the manager's
+  placement of that frame, where the manager's guest locator has already jumped (3.16 m in v3, 1.19 m in v4), and (b) from the next frame
+  placed the ped by the anchor formula, a stand-in that ignores the flip's travel. takedown_press_host did not see it: it never gave a
+  release time, and its note took the jump for the clip's own root.
+- Fix (enemy.cpp): a guest let go with no follow-up goes on from the manager's placement BEFORE the release frame and moves by its clip's
+  root motion (`Bot::rooted`, `Bot::placedBefore`). A release with a follow-up keeps the manager's placement of that frame: the launcher's
+  knock up starts from it to 0.015 m of the take (jump_to_air_host; my first version changed that too and failed that test).
+- [run] takedown_press_host now takes the release event from the hero's clip as HostMeleeSynced does and checks the ped's largest step:
+  v3 0.121 m, v4 0.088 m, v2 0.167 m, v1 0 (before: 3.158, 2.650 / 1.192, -, 1.328). 11 host tests by exact name pass. Mutants: the
+  manager's last placement kept; not rooted after the release: both fail the new check.
+- [run] Live f07b-20261013-114159 (v3): the ped's largest step 0.12 m (during the move), none at the release; the sheet shows the body
+  staying at Trevor's feet from the slam through the net.
+- Not checked against a take: the bot's position per frame after the release in MSM2 (a takedown take with the bot's transform would
+  settle whether its root moves at all there). What the video shows is that the body does not move.

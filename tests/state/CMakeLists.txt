@@ -383,3 +383,11 @@ difftest(state_emote_passive_oracle emote_passive_oracle.cpp)
 target_link_libraries(state_emote_passive_oracle PRIVATE swingoracle)
 difftest(state_weapon_firing_oracle weapon_firing_oracle.cpp)
 target_link_libraries(state_weapon_firing_oracle PRIVATE swingoracle)
+# AirCombatMotion (port/state/air_combat_motion.cpp) against Spider-Man2.exe.
+add_executable(state_air_combat_motion_oracle air_combat_motion_oracle.cpp)
+target_link_libraries(state_air_combat_motion_oracle PRIVATE msm2port swingoracle)
+add_test(NAME state_air_combat_motion_oracle COMMAND state_air_combat_motion_oracle 1000000)
+# Replay of its update, vf0, the copy to the target, the config readers and the end phase on the takes of re/specs/enemyreact/air_combat_motion.spec (the acm_* hooks).
+add_executable(state_air_combat_motion_replay air_combat_motion_replay.cpp)
+target_link_libraries(state_air_combat_motion_replay PRIVATE msm2port tsrec)
+add_test(NAME state_air_combat_motion_replay COMMAND state_air_combat_motion_replay ${TS_RECORDINGS_DIR})
