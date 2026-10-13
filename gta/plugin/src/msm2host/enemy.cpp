@@ -185,6 +185,8 @@ struct HostEnemies::Bot {
     bool endRagdoll = false;
     bool pinned = false;  // stuck to a wall: the wall state has the body and its clips, and the reaction does not end
     bool flung = false;   // a fly back that continues the synced clip: the clip's root motion is the flight (startReaction)
+    // BehaviorBotReactGraph's image for the fly back's executor (flyBack): it keeps the last fly back's damage hash (+0x3d0) and its repeat count (+0x3cc).
+    uint8_t behavior[0x4c0] = {};
     // The death animation (deathAnim): BotStateDeathAnimGame's image and BotStateDeathAnimLocal's two values (msm2/bot_react.h, ported), the mover image the
     // state writes its flags to (no host reader), the class it plays; ragdollDue: the local state's gate passed after the last advance (the ragdoll takes
     // the bot a frame later).
@@ -319,6 +321,15 @@ uint32_t HostEnemies::BotTargetFlags(const Bot& b) {
     return 0;
 }
 
+// The mover's height above the ground (+0x6e0) below the bot's feet: 0 for a bot that is not airborne.
+float HostEnemies::heightOff(const Bot& b) const {
+    if (!b.airborne) return 0.0f;
+    const Vec3 p = Pos(b.world);
+    RayHit hit{};
+    if (!world_->ray({p.x, p.y + 0.05f, p.z}, {p.x, p.y - 50.0f, p.z}, hit)) throw std::runtime_error("enemy: no ground below an airborne bot");
+    return p.y - hit.pos.y;
+}
+
 void HostEnemies::context(msm2::bot::ReactContext& c, const Bot& b, const EnemyHero& hero, bool impact) const {
     using C = msm2::bot::ReactContext;
     std::memset(c.b, 0, sizeof c.b);
@@ -330,14 +341,7 @@ void HostEnemies::context(msm2::bot::ReactContext& c, const Bot& b, const EnemyH
     c.at<uint32_t>(C::kFlags2c0) = 4u | (reacting ? 0x10u : 0u);
     c.at<uint32_t>(C::kReactName) = b.reactName;
     c.at<uint32_t>(C::kDamagerState) = hero.wamFlags;
-    // The mover's height above the ground (+0x6e0) below the bot's feet.
-    float height = 0.0f;
-    if (b.airborne) {
-        const Vec3 p = Pos(b.world);
-        RayHit hit{};
-        if (!world_->ray({p.x, p.y + 0.05f, p.z}, {p.x, p.y - 50.0f, p.z}, hit)) throw std::runtime_error("enemy: no ground below an airborne bot");
-        height = p.y - hit.pos.y;
-    }
+    const float height = heightOff(b);
     c.at<float>(C::kHeight) = height;
     WorldPed wp;
     wp.inAir = b.airborne;
@@ -390,19 +394,22 @@ void HostEnemies::startReaction(Bot& b, const msm2::wam::GraphNode& node, const 
         b.phase = Bot::Phase::KnockUp;
     } else if (node.cls == msm2::wam::Crc32Name("BotReactFlyBackNodeDef") ||
                node.cls == msm2::wam::Crc32Name("BotReactFlyBackOverRailingNodeDef")) {
-        // A final blow. BotReactFlyBackNodeDef's executor 0x4b30c0 builds BotStateFlung's launch from the node's ModifyDirectionData by its type (0x4b35e3: speed based,
-        // distance based, speed from pitch, impact biased). STAND-IN for a node with speed based data: GTA's ragdoll flies the ped, launched as the data says
-        // (flyBackVelocity, as a throw's fly back: away from the hero).
-        // A node WITHOUT the data (17 of the hunter's 42, the ground combo ender's among them): the executor leaves the launch velocity zero, with gravity 9.8 and drag -0.5,
-        // and for a fly back that continues the bot's synced reaction (0x4b1b70) it names no flight driver: the synced clip plays on and carries the bot. Here: the
-        // clip plays to its end with its root motion on the bot's own basis (the HitReact phase), then GTA's ragdoll takes the ped with the motion it has (STAND-IN
-        // for BotStateFlung 0x8341b0, not ported: its gravity, wall flop and landing). Without a playing synced clip: GTA's ragdoll where it is.
+        // A final blow: BotStateFlung's params from the ported executor (flyBack). STAND-IN for BotStateFlung (0x8341b0, not ported: its gravity, drag, flight
+        // driver, wall flop and landing): GTA's ragdoll flies the ped, launched with the params' velocity.
+        // A fly back that continues the bot's synced reaction with a node WITHOUT ModifyDirectionData (17 of the hunter's 42, the ground combo ender's among
+        // them) gets no launch velocity and no flight driver: the synced clip plays on and carries the bot. Here: the clip plays to its end with its root motion
+        // on the bot's own basis (the HitReact phase), then GTA's ragdoll takes the ped with the motion it has. Without a playing synced clip: GTA's ragdoll
+        // where it is.
         Vec3 away = Pos(b.world) - Pos(hero.world);
         const float l = std::sqrt(away.x * away.x + away.z * away.z);
         away = l > 1e-4f ? Vec3{away.x / l, 0.0f, away.z / l} : Vec3{b.world.r[2].x, 0.0f, b.world.r[2].z};
         const ag::Instance* in = b.graph.current();
+        uint8_t params[msm2::bot::kFlungParamsSize];
+        flyBack(b, node, away, continues, params);
+        b.vel = DefGet<Vec3>(params, msm2::bot::kFpVelocity);
         b.phase = Bot::Phase::Ragdoll;
-        if (!flyBackVelocity(node, away, &b.vel) && !DefGet<const uint8_t*>(def, 0xd0) && continues && in && in->phase < 1.0f) {
+        const bool launched = b.vel.x != 0.0f || b.vel.y != 0.0f || b.vel.z != 0.0f;
+        if (!launched && !DefGet<uint32_t>(params, msm2::bot::kFpDriver) && continues && in && in->phase < 1.0f) {
             b.clips = {{b.guestClass, -1.0f}};
             b.death.reset();
             b.clipIdx = 0;
@@ -956,22 +963,103 @@ const msm2::wam::GraphNode* HostEnemies::flyBackOf(uint64_t plug) const {
     return nullptr;
 }
 
-// A fly back node's launch along dir (horizontal, unit): its ModifyDirectionData when that is a FlybackModifiedDirectionSpeedBased, OutgoingSpeed (+0x28) at
-// OutgoingPitch (+0x30, degrees). False for another kind of data (the bot's velocity is left).
-bool HostEnemies::flyBackVelocity(const msm2::wam::GraphNode& fly, const Vec3& dir, Vec3* velocity) const {
-    const uint8_t* mod = DefGet<const uint8_t*>(fly.def, 0xd0);
-    const uint8_t* type = DefGet<const uint8_t*>(fly.def, 0xd8);
-    if (!mod || !type || DefGet<uint32_t>(type, 8) != msm2::wam::Crc32Name("FlybackModifiedDirectionSpeedBased")) return false;
-    const float speed = DefGet<float>(mod, 0x28), pitch = DefGet<float>(mod, 0x30) * 0.017453292f;
-    *velocity = dir * (speed * std::cos(pitch)) + Vec3{0.0f, speed * std::sin(pitch), 0.0f};
-    return true;
+// BotReactFlyBackNodeDef's executor 0x4b30c0 (msm2::bot::FlyBack, oracle-checked) on the host's bot: BotStateFlung's params for a fly back along dir.
+// What it asks of the game, and what the host answers:
+//  - The slot: the packet's Type, DamageHash and damager, a move handle; its +0x2d0 / +0x2dc (the plug the node was reached through) name the node's
+//    ContinueSyncedReact plug when the reaction follows the bot's synced reaction (OURS: the react graph's run does not keep the plug).
+//  - The params: the ported constructor 0x832d70. The node's data and arrays: the react graph's snapshot. The draws: the host's generator.
+//  - The base direction 0x4afdd0 by the node's BaseDirectionType: not ported. OURS: dir (the callers': away from the hero on the ground plane; a web throw's).
+//  - OURS, answered as "none": the hit react component's impact record (no impact point, direction or target: the launch is not aimed), the target bias
+//    0x4af390 (no redirect toward another enemy), the kinetic component 0xb2624b0 and the packet's KineticMultiplier (the launch is the node's OutgoingSpeed, not
+//    lerped to OutgoingSpeedMax), the damager's components (0xb6b33c0's speed scale, 0xb1e7120), the bot's component 0xae12cc0, the config's flag 0x3eeea0, a
+//    BotStateFlung already running (RetainPreviousVelocityOnRepeatedDamage keeps nothing), the hit react data's +0xa2 (0), the slot's +0x2a0.
+//  - Not hosted (no-ops): the wall reaction 0x4aecf0, the effect 0x4aeac0, the params' actor fill 0x833490, 0x832ff0, the behavior's phase and flag bits.
+void HostEnemies::flyBack(Bot& b, const msm2::wam::GraphNode& fly, const Vec3& dir, bool continues, uint8_t* params) {
+    struct Env final : msm2::bot::FlyBackEnv {
+        HostEnemies& o;
+        const Bot& b;
+        Vec3 dir;
+        bool continues;
+        uint8_t* out;
+        uint8_t synced[0x100] = {}, mover[0x700] = {}, hitReact[0x100] = {};
+        Env(HostEnemies& host, const Bot& bot, const Vec3& d, bool c, uint8_t* p) : o(host), b(bot), dir(d), continues(c), out(p) {}
+        void Note(uint32_t) override {}
+        void Started(const uint8_t*, uint32_t, uint32_t) override {}
+        const uint8_t* SyncedState() override { return continues ? synced : nullptr; }
+        const uint8_t* Damager(const uint8_t* slot) override { return slot; }
+        const uint8_t* Mover() override { return mover; }
+        const uint8_t* Move(uint32_t) override { return b.move; }
+        void ParamsInit(uint8_t* p) override {
+            std::memset(p, 0, msm2::bot::kFlungParamsSize);
+            msm2::bot::FlungParamsInit(p);
+        }
+        const uint8_t* HitReactData() override { return hitReact; }
+        const uint8_t* Component(uint32_t) override { return nullptr; }
+        const uint8_t* DamagerComponent(const uint8_t*, uint32_t) override { return nullptr; }
+        bool PacketFlag(const uint8_t*, uint32_t member) override {
+            if (member == 0x11 && ((b.packet.set >> member) & 1)) throw std::logic_error("enemy: a packet with a KineticMultiplier (the host's packet does not carry its value)");
+            return (b.packet.set >> member) & 1;
+        }
+        void BaseDirection(uint32_t, const uint8_t*, const uint8_t*, float d[3]) override { d[0] = dir.x, d[1] = dir.y, d[2] = dir.z; }
+        uint64_t DamagerHandle(const uint8_t*) override { return b.packet.damager; }
+        const uint8_t* Impact() override { return nullptr; }
+        const uint8_t* ImpactTarget(const uint8_t*) override { return nullptr; }
+        void Position(const uint8_t*, float p[3]) override { p[0] = p[1] = p[2] = 0.0f; }
+        void ImpactPoint(const uint8_t*, float p[3]) override { p[0] = p[1] = p[2] = 0.0f; }
+        void ImpactDirection(const uint8_t*, float p[3]) override { p[0] = p[1] = p[2] = 0.0f; }
+        void BotPosition(float p[3]) override { p[0] = b.world.r[3].x, p[1] = b.world.r[3].y, p[2] = b.world.r[3].z; }
+        const uint8_t* DamagerAbility(const uint8_t*) override { return nullptr; }
+        float AbilityScale(const uint8_t*) override { return 1.0f; }
+        uint32_t Xorshift() override { return uint32_t(o.rng_()); }
+        // 0x3098730: an array field's elements, a pointer or (negative) an offset from the field.
+        const uint8_t* Array(const uint8_t* field) override {
+            const int64_t v = DefGet<int64_t>(field, 0);
+            return v < 0 ? field + int32_t(v) : reinterpret_cast<const uint8_t*>(v);
+        }
+        bool FlungVelocity(float[3]) override { return false; }
+        uint32_t Custom(const uint8_t*, uint32_t hash) override {
+            uint32_t v = 0;
+            return b.packet.ReadCustom(hash, &v, 4) ? v : 0u;
+        }
+        bool TargetBias(float[3], const uint8_t*, const float[3], const uint8_t*, bool, float) override { return false; }
+        uint64_t Handle(uint32_t handle) override { return handle; }
+        uint64_t Entity(const uint8_t*) override { return b.packet.damager; }
+        bool ConfigFlag() override { return false; }
+        void ParamsActor(uint8_t*) override {}
+        void RailingPoint(float p[3]) override { p[0] = p[1] = p[2] = 0.0f; }
+        void SetState(const uint8_t* p) override { std::memcpy(out, p, msm2::bot::kFlungParamsSize); }
+        void Effect(const uint8_t*, uint32_t, uint32_t, uint32_t) override {}
+        void WallReaction(const uint8_t*, const float[3], float) override {}
+        void Predict(const uint8_t*, float) override {}
+        int32_t FlagIndex(uint32_t i) override {
+            static const int32_t kBits[7] = {1, 16, 32, 110, 101, 140, 3};  // the exe's file image, 0x991f460
+            return kBits[i];
+        }
+    } env(*this, b, dir, continues, params);
+    const float height = heightOff(b);
+    std::memcpy(env.mover + 0x6dc, &height, 4);
+    const float ground = Pos(b.world).y - height;
+    std::memcpy(env.mover + 0x6b0, &ground, 4);
+    uint8_t slot[0x2e8] = {};
+    std::memcpy(slot + 0x13c, &b.packet.type, 4);
+    std::memcpy(slot + 0x1cc, &b.packet.damageHash, 4);
+    std::memcpy(slot + 0x298, &b.packet.damager, 4);
+    const uint32_t moveHandle = b.move ? 1u : 0u;
+    std::memcpy(slot + 0x29c, &moveHandle, 4);
+    if (continues) {
+        std::memcpy(slot + 0x2d0, fly.def + 0x88, 8);
+        slot[0x2dc] = 1;
+    }
+    msm2::bot::FlyBack(b.behavior, slot, 0, fly.def, fly.cls, 0, env);
 }
 
-bool HostEnemies::flyBackLaunch(Bot& b, const msm2::wam::GraphNode& fly, const Vec3& dir) {
-    if (!flyBackVelocity(fly, dir, &b.vel)) return false;
+// A fly back that does not follow a synced reaction of the bot's (a throw's, a web throw's): the launch.
+void HostEnemies::flyBackLaunch(Bot& b, const msm2::wam::GraphNode& fly, const Vec3& dir) {
+    uint8_t params[msm2::bot::kFlungParamsSize];
+    flyBack(b, fly, dir, false, params);
+    b.vel = DefGet<Vec3>(params, msm2::bot::kFpVelocity);
     ++picks_[fly.cls];
     b.reactName = NodeName(fly);
-    return true;
 }
 
 // The bot after the manager let it go. MSM2 (dev/yank-3, frame 5366): BotStateSyncedHitReact ends and the react
