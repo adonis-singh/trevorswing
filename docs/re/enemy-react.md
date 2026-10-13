@@ -172,8 +172,8 @@ reaction chain (Flung, GroundFlop, WallFlop, a fall) with zero launch velocity, 
   0x2926d795, 0x719da14d, 0xfec8a114: the four FlybackModifiedDirection* kinds); with no data the launch velocity stays zero, gravity |-9.8|, drag -0.5,
   RestoreDefaultGravityTime (+0xc8) 1.0 when negative. Then RetainPreviousVelocityOnRepeatedDamage (+0xf0, +0x108 / +0x10c), the target bias 0x4af390 (+0xe0),
   the flight driver: none when the fly back continues the synced reaction (0x4b1b70: the bot is in BotStateSyncedHitReact and the slot's +0x2d0 is the node's
-  ContinueSyncedReact plug id with +0x2dc set, or the state's +0xed has bits 2 and 4), else the packet's custom driver, the node's FlightDriver (+0xac), the move's
-  react class. 17 of the hunter's 42 fly back nodes have no data (every one the combo enders lead to): there the synced clip plays on and carries the bot
+  ContinueSyncedReact plug id with +0x2dc set, or the state's +0xed has (& 6) == 6), else the packet's custom driver, the node's FlightDriver (+0xac), the move's
+  react class. 17 of the hunter's 42 fly back nodes have no data (the ground combo ender's among them): there the synced clip plays on and carries the bot
   (react_combo_ender_ground_v2: 10.9 m back over 2.1 s, top 0.53 m, ending on the ground).
   The host: such a fly back after a synced reaction plays the clip to its end with its root motion, then GTA's ragdoll (enemy.cpp startReaction); STAND-IN for
   BotStateFlung (0x8341b0, not read).

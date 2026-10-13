@@ -1355,8 +1355,8 @@ melee*.cpp, webshooter.*. Nothing ran in a game. Wall-clock: about 40 min.
 
 ### 2. The ender's fly back
 - MSM2, read in the disassembly of BotReactFlyBackNodeDef's executor 0x4b30c0 (1,641 instructions; NOT ported, no oracle): the launch is built by the type of the
-  node's ModifyDirectionData (0x4b35e3: 0x27a01fab, 0x2926d795, 0x719da14d, 0xfec8a114). Without the data (17 of the hunter's 42 fly back nodes, the nodes the
-  combo enders lead to among them; all `kImpactDirection`, no FlightDriver) the dispatch is skipped (je 0x4b40be) and the launch velocity stays zero, with gravity
+  node's ModifyDirectionData (0x4b35e3: 0x27a01fab, 0x2926d795, 0x719da14d, 0xfec8a114). Without the data (17 of the hunter's 42 fly back nodes, the ground
+  combo ender's among them; all `kImpactDirection`, no FlightDriver) the dispatch is skipped (je 0x4b40be) and the launch velocity stays zero, with gravity
   |-9.8| and drag -0.5 (0x531efd0, 0x53059c4) and RestoreDefaultGravityTime 1.0 unless the node's is >= 0. A fly back that continues the bot's synced reaction
   (0x4b1b70: the bot is in BotStateSyncedHitReact and the slot names the node's ContinueSyncedReact plug) gets no flight driver. So the ender's reaction clip
   plays on and its root motion is the flight; the state (BotStateFlung 0x8341b0, not read) adds gravity, wall flop and landing.

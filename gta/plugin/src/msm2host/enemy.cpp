@@ -354,7 +354,7 @@ void HostEnemies::startReaction(Bot& b, const msm2::wam::GraphNode& node, const 
         // A final blow. BotReactFlyBackNodeDef's executor 0x4b30c0 builds BotStateFlung's launch from the node's ModifyDirectionData by its type (0x4b35e3: speed based,
         // distance based, speed from pitch, impact biased). STAND-IN for a node with speed based data: GTA's ragdoll flies the ped, launched as the data says
         // (flyBackVelocity, as a throw's fly back: away from the hero).
-        // A node WITHOUT the data (17 of the hunter's 42, the combo enders' among them): the executor leaves the launch velocity zero, with gravity 9.8 and drag -0.5,
+        // A node WITHOUT the data (17 of the hunter's 42, the ground combo ender's among them): the executor leaves the launch velocity zero, with gravity 9.8 and drag -0.5,
         // and for a fly back that continues the bot's synced reaction (0x4b1b70) it names no flight driver: the synced clip plays on and carries the bot. Here: the
         // clip plays to its end with its root motion on the bot's own basis (the HitReact phase), then GTA's ragdoll takes the ped with the motion it has (STAND-IN
         // for BotStateFlung 0x8341b0, not ported: its gravity, wall flop and landing). Without a playing synced clip: GTA's ragdoll where it is.
