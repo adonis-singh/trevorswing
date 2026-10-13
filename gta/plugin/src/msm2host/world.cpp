@@ -1,6 +1,9 @@
 #include "world.h"
 
+#include "anim_gta.h"
+
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cfloat>
 #include <cmath>
@@ -11,6 +14,7 @@
 #include "coords.h"
 #include "crossgame.h"
 #include "engine_world.h"
+#include "msm2/assets.h"
 #include "mxcsr.h"
 #include "natives.h"
 #include "shv.h"
@@ -297,9 +301,26 @@ constexpr float kRestream = 300.0f;
 constexpr float kCoverMargin = 60.0f;
 }  // namespace
 
-void GtaWorld::loadCollision(const std::string& cacheDir, const std::string& iplActive) {
-    groups_ = tse::readIplGroups(iplActive);
+void GtaWorld::loadCollision(const std::string& cacheDir) {
     cache_ = std::make_unique<tse::Cache>(cacheDir);
+    // The names the engine's views ask for (tse::WorldView, tse::CollisionWorld): the map-data group of a ymap or a
+    // static bound, the name of a scripted root ymap; lower case.
+    auto lower = [](std::string s) {
+        for (char& ch : s) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+        return s;
+    };
+    std::unordered_set<std::string> gated;
+    const auto ymaps = cache_->world.get<tse::fmt::Ymap>("ymaps");
+    for (const tse::fmt::Ymap& m : ymaps) {
+        const bool parentScripted = m.parent != tse::fmt::kNone && (ymaps[m.parent].flags & tse::fmt::YmapScripted);
+        if (m.flags & tse::fmt::YmapMapGroup) gated.insert(lower(cache_->world.str(m.group)));
+        else if ((m.flags & tse::fmt::YmapScripted) && !parentScripted) gated.insert(lower(cache_->world.str(m.name)));
+    }
+    for (const tse::fmt::Bound& b : cache_->collision.get<tse::fmt::Bound>("bounds"))
+        if (b.flags & tse::fmt::BoundMapGroup) gated.insert(lower(cache_->collision.str(b.group)));
+    groups_.clear();
+    for (const std::string& name : gated)
+        if (STREAMING::IS_IPL_ACTIVE(name.c_str())) groups_.insert(name);
     view_ = std::make_unique<tse::WorldView>(*cache_, groups_);
     // The import region is the xy box of the loaded entities imported for their position (fmt::EntInRegion; the others
     // are LOD ancestors from outside it; a whole-map import also holds the IPL-gated islands, which are not loaded
@@ -313,6 +334,12 @@ void GtaWorld::loadCollision(const std::string& cacheDir, const std::string& ipl
     map_[2] = mx[0] - kCoverMargin, map_[3] = mx[1] - kCoverMargin;
     if (!(map_[0] < map_[2] && map_[1] < map_[3]))
         throw std::runtime_error("engine cache " + cacheDir + ": no in-region entities to take the covered area from");
+}
+
+std::vector<std::string> GtaWorld::iplActive() const {
+    std::vector<std::string> v(groups_.begin(), groups_.end());
+    std::sort(v.begin(), v.end());
+    return v;
 }
 
 void GtaWorld::stream(float x, float y) {
@@ -507,6 +534,17 @@ Vec3 GtaWorld::entityVelocity(int entity) {
     throw std::runtime_error("entity " + std::to_string(entity) + " has no volume this frame");
 }
 
+// OURS (docs/re/takedown.md section 4): MSM2 reads a bot's awareness (the awareness component's per-player mask or the bot's state byte
+// 3 / 4, WAMTarget::update 0xfde4b0) into WAMTarget's kAwareOfHero, which closes the stealth takedown (0xfd8450). GTA peds have neither,
+// so a ped is AWARE of the hero when GTA says it has noticed him: it is in combat with the player or fleeing, the hero hit it (or MSM2's
+// reactions drive it), or it has a clear line of sight to him inside its own view (GTA's native, no cone of ours). Otherwise it is
+// unaware, and a tap from behind within 3.1 m is the stealth kill. This function is the only place the rule lives.
+bool GtaWorld::pedAwareOfHero(int ped, int player) const {
+    if (PED::IS_PED_IN_COMBAT(ped, player) || PED::IS_PED_FLEEING(ped)) return true;
+    if (struck_.count(ped) || taken_.count(ped) || doomed_.count(ped)) return true;
+    return ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY_IN_FRONT(ped, player);
+}
+
 void GtaWorld::peds(Vec3 center, float radius, std::vector<WorldPed>& out) {
     out.clear();
     const Ped player = PLAYER::PLAYER_PED_ID();
@@ -533,9 +571,15 @@ void GtaWorld::peds(Vec3 center, float radius, std::vector<WorldPed>& out) {
         p.m.r[2] = {fwd.x, fwd.y, fwd.z, 0};
         p.m.r[3] = {pos.x, pos.y, pos.z, 1};
         p.velocity = m(ENTITY::GET_ENTITY_VELOCITY(e));
-        p.dead = PED::IS_PED_DEAD_OR_DYING(e, true);
+        // A ped the hero's hit killed is dead to MSM2 from the hit on (its health is gone), while its reaction plays.
+        p.dead = PED::IS_PED_DEAD_OR_DYING(e, true) || doomed_.count(e) > 0;
+        p.health = float(ENTITY::GET_ENTITY_HEALTH(e));
         p.ragdoll = PED::IS_PED_RAGDOLL(e);
         p.inAir = ENTITY::IS_ENTITY_IN_AIR(e);
+        if (const auto bot = botPeds_.find(e); bot != botPeds_.end()) {
+            p.inAir = bot->second.airborne;
+            p.botFlags = bot->second.flags;
+        }
         p.heightAbove = std::fmax(0.0f, ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(e) - kPedOrigin);
         auto it = pedGround_.find(e);
         float t = it == pedGround_.end() ? 0.0f : it->second;
@@ -548,6 +592,7 @@ void GtaWorld::peds(Vec3 center, float radius, std::vector<WorldPed>& out) {
         const GVec a = toGta(center + Vec3{0.0f, 1.2f, 0.0f}), b = toGta(pos + Vec3{0.0f, 1.2f, 0.0f});
         const LosHit h = los(a, b, 1 | 16, player);
         p.visible = !h.any || h.entity == e;
+        p.aware = pedAwareOfHero(e, player);
         out.push_back(p);
     }
     pedGround_ = std::move(ground);
@@ -580,6 +625,19 @@ void GtaWorld::crowd(Vec3 center, float radius, std::vector<CrowdPed>& out) {
 // with no attacker).
 void GtaWorld::enemies(Vec3 center, float radius, std::vector<WorldEnemy>& out) {
     out.clear();
+    // STAND-IN (webbed): a webbed ped's hold ends.
+    for (auto it = webbedUntil_.begin(); it != webbedUntil_.end();) {
+        const int ped = it->first;
+        if (ENTITY::DOES_ENTITY_EXIST(ped) && MISC::GET_GAME_TIMER() < it->second) {
+            ++it;
+            continue;
+        }
+        if (ENTITY::DOES_ENTITY_EXIST(ped) && !taken_.count(ped)) {
+            ENTITY::FREEZE_ENTITY_POSITION(ped, false);
+            PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, false);
+        }
+        it = webbedUntil_.erase(it);
+    }
     const Ped player = PLAYER::PLAYER_PED_ID();
     const bool wanted = PLAYER::GET_PLAYER_WANTED_LEVEL(PLAYER::PLAYER_ID()) > 0;
     int arr[1024];
@@ -587,6 +645,7 @@ void GtaWorld::enemies(Vec3 center, float radius, std::vector<WorldEnemy>& out) 
     std::unordered_set<int> struck;
     for (int i = 0; i < cnt; ++i) {
         const Ped e = arr[i];
+        // A ped the hero's hit killed stays in the fight while its reaction plays (GTA's death comes at its end).
         if (e == player || !PED::IS_PED_HUMAN(e) || PED::IS_PED_DEAD_OR_DYING(e, true)) continue;
         Vec3 pos = toMsm2(g(ENTITY::GET_ENTITY_COORDS(e, true)));
         pos.y -= kPedOrigin;
@@ -607,18 +666,227 @@ void GtaWorld::enemies(Vec3 center, float radius, std::vector<WorldEnemy>& out) 
               [&](const WorldEnemy& x, const WorldEnemy& y) { return length(x.pos - center) < length(y.pos - center); });
 }
 
-// The hit (MSM2's DamagePacket): GTA's damage of the packet's amount, and for a knockback (level 3 and up) GTA's
-// ragdoll with the hero's momentum into the ped as an impulse (kHeroMass * the hero's velocity, as CrossGame gives the
-// vehicles their jolt), 2 s for a knockdown and up (level 5+), 1 s below.
+// The hit (MSM2's DamagePacket). Every hit of the hero's is a final blow (AGENTS.md "Phase 1 finishing scope": one hit
+// per enemy): a ped MSM2 drives (HostEnemies) plays MSM2's reaction first and dies when the reaction hands it back
+// (releasePed); any other ped dies now. No GTA reaction (the ped's reaction is MSM2's).
 void GtaWorld::hitPed(const PedHit& h) {
     pedHits_.push_back(h);
     struck_.insert(h.entity);
-    PED::APPLY_DAMAGE_TO_PED(h.entity, int(std::lround(h.amount)), false, 0, 0);
-    if (h.knockback < 3) return;
-    const int ms = h.knockback >= 5 ? 2000 : 1000;
-    PED::SET_PED_TO_RAGDOLL(h.entity, ms, ms, 0, false, false, false);
-    const GVec j = toGta(h.heroVelocity * kHeroMass);
-    ENTITY::APPLY_FORCE_TO_ENTITY(h.entity, 1, j.x, j.y, j.z, 0.0f, 0.0f, 0.0f, 0, false, true, true, false, true);
+    if (!g_oneHit) PED::APPLY_DAMAGE_TO_PED(h.entity, int(std::lround(h.amount)), false, 0, 0);
+    else if (taken_.count(h.entity)) doomed_.insert(h.entity);
+    else PED::APPLY_DAMAGE_TO_PED(h.entity, kLethalDamage, false, 0, 0);
+}
+
+// STAND-IN for what a web hit shows on a ped the bot host has not taken (the wall stick and the knock-back of a webbed ped are HostWebShooter's and the bot host's:
+// MeleeGuests::webWall / webImpact). The web status itself is MSM2's tracker (HostWebShooter). A hit below the limit shows nothing (it puts the ped in the
+// fight); a webbed ped lies wrapped (GTA's ragdoll) for the effect's time.
+
+void GtaWorld::webImpact(int ped, const Vec3&) {
+    if (!ENTITY::DOES_ENTITY_EXIST(ped) || PED::IS_PED_DEAD_OR_DYING(ped, true) || taken_.count(ped)) return;
+    struck_.insert(ped);
+}
+
+void GtaWorld::webbed(int ped, const Vec3& dir, float seconds) {
+    if (!ENTITY::DOES_ENTITY_EXIST(ped) || PED::IS_PED_DEAD_OR_DYING(ped, true) || taken_.count(ped)) return;
+    struck_.insert(ped);
+    const int ms = int(std::lround(seconds * 1000.0f));
+    const bool again = webbedUntil_.count(ped) != 0;
+    webbedUntil_[ped] = MISC::GET_GAME_TIMER() + ms;
+    if (again) return;
+    PED::SET_PED_TO_RAGDOLL(ped, ms, ms, 0, false, false, false);
+    const GVec v = toGta(dir * 4.0f);
+    ENTITY::SET_ENTITY_VELOCITY(ped, v.x, v.y, v.z);
+}
+
+// MSM2 drives the ped: GTA's tasks cleared, its events blocked, no ragdoll, its position frozen and its collision off
+// (the bot's motion is MSM2's, placePed sets it every frame).
+void GtaWorld::takePed(int ped) {
+    taken_.insert(ped);
+    TASK::CLEAR_PED_TASKS_IMMEDIATELY(ped);
+    PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true);
+    PED::SET_PED_CAN_RAGDOLL(ped, false);
+    ENTITY::FREEZE_ENTITY_POSITION(ped, true);
+    ENTITY::SET_ENTITY_COLLISION(ped, false, false);
+}
+
+Mat4 GtaWorld::pedMatrix(int ped) {
+    Vec3 pos = toMsm2(g(ENTITY::GET_ENTITY_COORDS(ped, true)));
+    pos.y -= kPedOrigin;
+    const Vec3 f = toMsm2(forwardOfHeading(ENTITY::GET_ENTITY_HEADING(ped)));
+    return {{{f.z, 0.0f, -f.x, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {f.x, 0.0f, f.z, 0.0f}, {pos.x, pos.y, pos.z, 1.0f}}};
+}
+
+// The script runs before the frame's physics step: the entity is drawn one step of its velocity on.
+Vec3 GtaWorld::entityLead(int entity) {
+    if (!ENTITY::DOES_ENTITY_EXIST(entity)) return {};
+    const Vec3 v = toMsm2(g(ENTITY::GET_ENTITY_VELOCITY(entity)));
+    return v * MISC::GET_FRAME_TIME();
+}
+
+bool GtaWorld::entityMatrix(int entity, Mat4* m) {
+    if (!ENTITY::DOES_ENTITY_EXIST(entity)) return false;
+    // Entity frame: x right, y forward, z up (GTA). MSM2's rows: right, up, back = right x up.
+    const Vec3 pos = toMsm2(g(ENTITY::GET_ENTITY_COORDS(entity, true)));
+    const Vec3 right = toMsm2(g(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(entity, 1, 0, 0))) - pos;
+    const Vec3 up = toMsm2(g(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(entity, 0, 0, 1))) - pos;
+    const Vec3 back = cross(right, up);
+    *m = {{{right.x, right.y, right.z, 0.0f}, {up.x, up.y, up.z, 0.0f}, {back.x, back.y, back.z, 0.0f}, {pos.x, pos.y, pos.z, 1.0f}}};
+    return true;
+}
+
+// MSM2's igLoc_* locators the clips' web lines name (docs/re/melee-weblines.md) as GTA's skeleton bones (OURS: the nearest bone of the ped's rig).
+bool GtaWorld::pedBone(int ped, uint32_t locator, Vec3* pos) {
+    static const std::unordered_map<uint32_t, int> bones = [] {
+        const std::pair<const char*, int> names[] = {
+            {"igLoc_head", 31086}, {"igLoc_Head", 31086}, {"head", 31086}, {"igLoc_noseOffset", 31086},
+            {"igLoc_neck", 39317}, {"igLoc_Neck", 39317},
+            {"igLoc_chest", 24818}, {"igLoc_Chest", 24818}, {"igLoc_spine", 24817}, {"igLoc_spine_B", 24816},
+            {"igLoc_shoulder_l", 45509}, {"igLoc_LF_uparm", 45509}, {"LF_clavicle", 64729},
+            {"igLoc_shoulder_r", 40269}, {"igLoc_RT_uparm", 40269}, {"RT_clavicle", 10706},
+            {"igLoc_LF_Hand_Center", 18905}, {"igLoc_RT_Hand_Center", 57005},
+            {"igLoc_LF_foot", 14201}, {"igLoc_ankle_l", 14201}, {"LF_foot", 14201}, {"LF_heel", 14201},
+            {"igLoc_RT_foot", 52301}, {"igLoc_ankle_r", 52301}, {"igLoc_RT_loleg", 36864}, {"igLoc_LF_loleg", 63931},
+            // The web shell's limbs (webblanket.h): the elbows and the hips.
+            {"igLoc_LF_loarm", 61163}, {"igLoc_RT_loarm", 28252}, {"igLoc_LF_upleg", 58271}, {"igLoc_RT_upleg", 51826},
+            // The web blanket's JointHints that the names above lack.
+            {"spine", 24817}, {"igLoc_foot_l", 14201}, {"igLoc_foot_r", 52301}};
+        std::unordered_map<uint32_t, int> m;
+        for (const auto& n : names) m[msm2::assets::NameHash(n.first)] = n.second;
+        return m;
+    }();
+    const auto it = bones.find(locator);
+    if (it == bones.end()) return false;
+    *pos = toMsm2(g(PED::GET_PED_BONE_COORDS(ped, it->second, 0.0f, 0.0f, 0.0f)));
+    return true;
+}
+
+void GtaWorld::placePed(int ped, const Mat4& m) {
+    const Vec3 up{m.r[1].x, m.r[1].y, m.r[1].z}, front{m.r[2].x, m.r[2].y, m.r[2].z};
+    const GVec at = toGta(Vec3{m.r[3].x + up.x * kPedOrigin, m.r[3].y + up.y * kPedOrigin, m.r[3].z + up.z * kPedOrigin});
+    // keepTasks: the clip task stays (0 flushes it, host.cpp's ped set).
+    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, at.x, at.y, at.z, true, true, false);
+    const GQuat q = entityQuaternion(toGta(front), toGta(up));
+    ENTITY::SET_ENTITY_QUATERNION(ped, q.x, q.y, q.z, q.w);
+}
+
+std::unique_ptr<ClipSink> GtaWorld::pedClips(int ped) {
+    auto s = std::make_unique<GtaClipSink>();
+    s->ped = ped;
+    return s;
+}
+
+bool GtaWorld::pedDead(int ped) { return PED::IS_PED_DEAD_OR_DYING(ped, true); }
+bool GtaWorld::pedDoomed(int ped) { return doomed_.count(ped) > 0; }
+
+void GtaWorld::pedBotState(int ped, bool airborne, uint32_t flags) { botPeds_[ped] = {airborne, flags}; }
+
+void GtaWorld::pedFight(int ped) { TASK::TASK_COMBAT_PED(ped, PLAYER::PLAYER_PED_ID(), 0, 16); }
+
+constexpr Hash kWeaponUnarmed = 0xA2719263;  // WEAPON_UNARMED
+
+uint32_t GtaWorld::pedWeapon(int ped) {
+    Hash w = 0;
+    if (!WEAPON::GET_CURRENT_PED_WEAPON(ped, &w, true)) return 0;
+    return w == kWeaponUnarmed ? 0 : w;
+}
+
+// STAND-IN for MSM2's weapon grab (whipweapon.h): the weapon in the ped's hand is replaced by a free prop of its model that the host places each frame, collision
+// off, frozen (the real thing is a DroppedWeapon actor with a MeleeInteractable and a WebAttachedMotion, docs/re/web-yank.md "Round ten"). Without the model in
+// memory the weapon is gone from the hand and nothing is shown (handle 0).
+World::WeaponTaken GtaWorld::takeWeapon(int ped) {
+    const Hash w = pedWeapon(ped);
+    if (!w) return {};
+    const Hash model = WEAPON::GET_WEAPONTYPE_MODEL(w);
+    const Entity inHand = WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(ped, true);
+    // The hand's position: the weapon object's when GTA has one, else the ped's right hand height.
+    const GVec at = inHand ? g(ENTITY::GET_ENTITY_COORDS(inHand, true)) : g(ENTITY::GET_ENTITY_COORDS(ped, true));
+    WEAPON::REMOVE_ALL_PED_WEAPONS(ped, true);  // the ped has nothing else to draw
+    WeaponTaken out;
+    out.taken = true;
+    out.hand = toMsm2(at);
+    if (!model || !STREAMING::HAS_MODEL_LOADED(model)) return out;
+    Object prop = OBJECT::CREATE_OBJECT_NO_OFFSET(model, at.x, at.y, at.z, false, false, true, false);
+    if (!prop) return out;
+    ENTITY::SET_ENTITY_COLLISION(prop, false, false);
+    ENTITY::FREEZE_ENTITY_POSITION(prop, true);
+    out.handle = uint32_t(prop);
+    return out;
+}
+
+void GtaWorld::placeWeapon(uint32_t handle, const Mat4& m) {
+    const Object prop = Object(handle);
+    if (!handle || !ENTITY::DOES_ENTITY_EXIST(prop)) return;
+    const GVec at = toGta(Vec3{m.r[3].x, m.r[3].y, m.r[3].z});
+    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(prop, at.x, at.y, at.z, true, true, false);
+    const GQuat q = entityQuaternion(toGta(Vec3{m.r[2].x, m.r[2].y, m.r[2].z}), toGta(Vec3{m.r[1].x, m.r[1].y, m.r[1].z}));
+    ENTITY::SET_ENTITY_QUATERNION(prop, q.x, q.y, q.z, q.w);
+}
+
+void GtaWorld::dropWeapon(uint32_t handle, const Vec3& velocity) {
+    Object prop = Object(handle);
+    if (!handle || !ENTITY::DOES_ENTITY_EXIST(prop)) return;
+    ENTITY::FREEZE_ENTITY_POSITION(prop, false);
+    ENTITY::SET_ENTITY_DYNAMIC(prop, true);
+    ENTITY::SET_ENTITY_COLLISION(prop, true, true);
+    const GVec v = toGta(velocity);
+    ENTITY::SET_ENTITY_VELOCITY(prop, v.x, v.y, v.z);
+    ENTITY::SET_OBJECT_AS_NO_LONGER_NEEDED(&prop);
+}
+
+// ---- the web throw's vehicle and ped (webwhip.h): CrossGame's calls, ours
+int GtaWorld::aimedVehicle(const Mat4& camera) {
+    const GVec eye = toGta(Vec3{camera.r[3].x, camera.r[3].y, camera.r[3].z}), dir = toGta(Vec3{camera.r[2].x, camera.r[2].y, camera.r[2].z});
+    return CrossGame::aimedVehicle(PLAYER::PLAYER_PED_ID(), eye, dir);
+}
+
+World::Carryable GtaWorld::carryable(int entity) {
+    constexpr float kPedHalf = 0.4f, kPedHalfHeight = 0.9f;  // a standing ped's body
+    if (!ENTITY::DOES_ENTITY_EXIST(entity)) return {};
+    Carryable c;
+    if (ENTITY::IS_ENTITY_A_PED(entity)) {
+        if (PED::IS_PED_DEAD_OR_DYING(entity, true) || PED::IS_PED_IN_ANY_VEHICLE(entity, false) || pedWeapon(entity)) return {};
+        c.kind = Carryable::Kind::Ped, c.half = kPedHalf, c.halfHeight = kPedHalfHeight;
+    } else if (CrossGame::vehicleBox(entity, &c.half, &c.halfHeight)) {
+        c.kind = Carryable::Kind::Vehicle;
+    } else {
+        return {};
+    }
+    c.pos = toMsm2(g(ENTITY::GET_ENTITY_COORDS(entity, true)));
+    return c;
+}
+
+void GtaWorld::carryTake(int entity) {
+    if (cross_) cross_->carryTake(entity);
+}
+
+void GtaWorld::carryMove(int entity, const Vec3& to, float dt, float turn) {
+    // `turn` is the speed of atan2(x, z) in MSM2's axes: from GTA's south toward its east, a positive turn about GTA's z (coords.h).
+    if (cross_) cross_->carryMove(entity, toGta(to), dt, turn);
+}
+
+void GtaWorld::carryThrow(int entity, const Vec3& velocity) {
+    if (cross_) cross_->carryThrow(entity, toGta(velocity));
+}
+
+void GtaWorld::carryDrop(int entity) {
+    if (cross_) cross_->carryDrop(entity);
+}
+
+void GtaWorld::releasePed(int ped, bool ragdoll, const Vec3& velocity) {
+    botPeds_.erase(ped);
+    taken_.erase(ped);
+    const bool doomed = doomed_.erase(ped) > 0;  // the hero hit it (hitPed): the hand-back is its death
+    ENTITY::FREEZE_ENTITY_POSITION(ped, false);
+    ENTITY::SET_ENTITY_COLLISION(ped, true, true);
+    PED::SET_PED_CAN_RAGDOLL(ped, true);
+    PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, false);
+    TASK::CLEAR_PED_TASKS(ped);
+    if (!ragdoll && !doomed) return;
+    // Euphoria's balance task (type 0 relaxes, 1 holds the pose stiff); 1-4 s on the ground before GTA's get-up.
+    PED::SET_PED_TO_RAGDOLL(ped, 1000, 4000, 0, false, false, false);
+    const GVec v = toGta(velocity);
+    ENTITY::SET_ENTITY_VELOCITY(ped, v.x, v.y, v.z);
+    if (doomed) PED::APPLY_DAMAGE_TO_PED(ped, kLethalDamage, false, 0, 0);
 }
 
 }  // namespace msm2host

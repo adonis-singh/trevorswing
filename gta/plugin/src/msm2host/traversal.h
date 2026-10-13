@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -15,6 +16,7 @@
 #include <vector>
 
 #include "msm2/math.h"
+#include "msm2/melee_manager.h"
 #include "msm2/wallrun_entry.h"
 #include "tsvol.h"
 
@@ -141,6 +143,10 @@ enum class Move {
     Ground,        // HeroStateIdle / HeroStateRun, with their own mover motion
     WallFlop,      // HeroStateWallFlop: the air hit reaction's impact on a wall, then its fall
     WebStrike,     // HeroStateWebLineFire / HeroStateTraversalStrikeFlight: the air web strike (HostWebStrike)
+    WebFire,       // HeroStateStationaryFire: the RB web shooter on the ground (HostWebShooter)
+    SyncedThrow,   // HeroStateSyncedThrow: the web yank's kick throw of a ped (HostSyncedThrow)
+    JumpToAirTarget,  // HeroStateJumpToAirTarget: the jump up to a launched ped (HostJumpToAirTarget)
+    WebWhip,       // HeroStateWebYankAndThrow: the web whip on an armed ped (kind 0x13), the web throw of an unarmed ped or a vehicle (HostWebWhip)
 };
 
 struct AnimState {
@@ -154,6 +160,112 @@ class WebRopes;
 struct ThreatInput;
 struct ThreatOutput;
 
+// The hero's synced attack the GTA peds' MSM2 reactions follow (enemy.h): HostMeleeSynced's attack instance on the
+// hero graph at instance time `time`, its SyncedAnimImpactEvent / SyncedAnimReleaseEvent times (-1 without one), the
+// guest class (the move anim's +0x24) and the guest peds; attack false while none runs.
+// A hit ped's reaction asks the hero's HitPause for its share when it starts (0xaf6010, docs/re/hit-pause.md): the hero's remaining pause (a staged one counts as
+// applied), once, for a ped his hit listed; 0 for none.
+struct HitPauseShare {
+    virtual ~HitPauseShare() = default;
+    virtual float take(int ped) = 0;
+};
+
+// The objects of the hero's WAM graph defs by type (HostWam): MSM2's IsA (vf+0x40) of one, for what a guest reads of the hero's move (its damage application).
+struct WamObjects {
+    virtual ~WamObjects() = default;
+    virtual bool isA(const void* object, uint32_t typeHash) const = 0;
+};
+
+struct EnemyHero {
+    Mat4 world{};  // the hero's matrix (feet, scale 1)
+    bool attack = false;
+    float time = 0.0f, impact = -1.0f, release = -1.0f;
+    float lead = 0.0f;  // the impact manager's fire lead this frame (wam.h ImpactFireLead): the guests join once impact <= time + lead, the fire's own test
+    uint32_t guestClass = 0;
+    std::vector<int> guests;
+    uint32_t wamFlags = 0;  // the hero's HeroWAMUser +0xec WAMUserStateFlags (the react context's damager state)
+    float dt = 0.0f;        // the hero's own frame time, the clock of his synced guests too (0: the world's; they differ in a knock-out's slow motion)
+    // The hero's HitPause (HostWam): realDt the unscaled frame time the peds' own HitPause components count down on (a ped's hold is its own component's: its synced
+    // reaction asks the hero's pause for its share through `share`; said as a pause, not as dt 0, which the guest clock reads as "the world's").
+    float realDt = 0.0f;
+    HitPauseShare* share = nullptr;
+    const WamObjects* objects = nullptr;  // null: the guests take every synced reaction (no move's damage application can be read)
+};
+
+// The guests' side of the hero's synced attacks (HostEnemies, enemy.h).
+struct SyncedActor;  // syncanim_host.h
+class AirCombatHost;  // air_combat_host.h
+
+struct MeleeGuests {
+    virtual ~MeleeGuests() = default;
+    // The hero's move started with this target ped and its packet (0x10b87a0's 0x69bdc0); move: the packet's move
+    // (its kCdMove handle's 0xfbe2c0 image, the react graph's selectors read it).
+    virtual void moveStart(int ped, const msm2::melee::DamagePacket& packet, const uint8_t* move) = 0;
+    // A webbed ped is stuck to the wall behind it: BotStateWallStuck's request as BehaviorBotReactGraph 0x4bd5f0 builds it (0x7c bytes, msm2/wall_hit.h), MSM2 space.
+    virtual void webWall(int ped, const uint8_t* request) = 0;
+    // The peds whose wall state created its web patch since the last call (BotStateWallStuck's late update, 0x16cd010): the blanket's start.
+    virtual std::vector<int> takeWebPatches() { return {}; }
+    // A ped is webbed (the tracker's effect starts) with no wall behind it: the bot's reaction to the StatusWebbedImpact event. False: the react graph has none and the
+    // ped stays the World's.
+    virtual bool webImpact(int ped, const Vec3& dir) {
+        (void)ped, (void)dir;
+        return false;
+    }
+    // A synced move of the hero's SyncedAnimManager takes the ped as its guest: the bot's graph plays guestClass and
+    // the bot is the manager's from here; the actor (for HostSyncedAnim) is valid until syncEnd. syncPlace every
+    // frame: the manager's placed transform of the guest. syncEnd: the move let it go, the hero's final blow, and GTA's
+    // ragdoll takes it; thrown: at the move's release, launched as the react graph's fly back of the throw says.
+    // direction: the hero graph's kDirection tag at the move's start (0: unset): the guest's class picks its clip of the
+    // pair by the same tag (the kick throw's hero and guest classes key their four clips alike).
+    virtual SyncedActor* syncBegin(int ped, uint32_t guestClass, uint32_t direction) = 0;
+    virtual void syncPlace(int ped, const Mat4& world) = 0;
+    virtual void syncEnd(int ped, bool thrown) = 0;
+    // The ped is still the manager's guest (false once it died or left the world: its actor is gone).
+    virtual bool syncActive(int ped) const = 0;
+    // A melee move's manager (HostMeleeSynced on the real SyncedAnimManager): the hero's Start comes before the guests' reactions, so the ped is a
+    // participant first as a preview: a private graph that plays guestClass from time 0 (the engine's guest instance at the hero's Start), the ped itself
+    // untouched. syncRefresh (every frame) puts the ped's matrix on the preview. join: the bot's synced reaction calls it from its own start, in the
+    // bot's frame, with its own actor (over the graph its reaction plays) and the request of its class: the manager's Join, that request, the manager's
+    // Start of the guest, in the order of BotStateSyncedHitReact's OnEnter 0x888980 (0x369d2e0, the class request, 0x369cc80: Join's tags are on the graph
+    // when the class picks its clip); false: the manager is gone and the request was not called. From then on the bot is driven: syncPlace(ped, the
+    // manager's placed transform) every frame.
+    // syncDriven: still the manager's (false once the reaction ended or the ped left). syncPreviewEnd: the move ended, the preview and the drive go.
+    using SyncJoin = std::function<bool(SyncedActor*, const std::function<void()>& request)>;
+    virtual SyncedActor* syncPreview(int ped, uint32_t guestClass, SyncJoin join) = 0;
+    virtual void syncRefresh(int ped) = 0;
+    virtual bool syncDriven(int ped) const = 0;
+    virtual void syncPreviewEnd(int ped) = 0;
+    // The web whip took the ped's weapon (webwhip.h): MSM2's AI of the ped stops and it stands where it is until weaponStrike or weaponRelease.
+    virtual void weaponHold(int /*ped*/) {}
+    // The whip's weapon reached the ped, coming along `dir` (horizontal, unit): the move's final blow (one hit per enemy), the ped flung along dir and dead; `kinetic` scales the
+    // fly back's speed (the FlybackReactionMod's KineticMultiplier from the hero config's per-spin data, 1 without one).
+    virtual void weaponStrike(int /*ped*/, const Vec3& /*dir*/, float /*kinetic*/) {}
+    // The whip ended without its strike (a hand-back, a cancelled throw): GTA takes the ped back.
+    virtual void weaponRelease(int /*ped*/) {}
+    // The web throw of an unarmed ped (webwhip.h, kind 0x1d): the ped is the thing on the hero's web. carryBegin: the state's hit test reached it (MSM2: the reaction of
+    // kind 0x1d, the react graph's BotReactAttachedToWebNodeDef, and a BotWebAttachedMarker with the hero's clip class): it is the host's from here and plays `cls`, the
+    // hero's clip class, on its own graph (the node's MatchSourceAnim); carryClass: the hero's clip class changed; carryPlace every frame: `hold`, where the web holds
+    // it (the position its pelvis is put at, as the clip pair has it; the forward toward the hero), and the hero's clip phase (0 .. 1), which its class of the same
+    // clip follows. carryThrow:
+    // the throw's release, the node's OnThrowAway: flung along `dir` (horizontal, unit) as the react graph's fly back of that plug says, the move's final blow.
+    // carryAbort: the state ended without its throw (the node's OnAbort): GTA takes the ped back.
+    virtual void carryBegin(int /*ped*/, uint32_t /*cls*/) {}
+    virtual void carryClass(int /*ped*/, uint32_t /*cls*/) {}
+    virtual void carryPlace(int /*ped*/, const Mat4& /*hold*/, float /*phase*/) {}
+    virtual void carryThrow(int /*ped*/, const Vec3& /*dir*/) {}
+    virtual void carryAbort(int /*ped*/) {}
+    // The BotStateKnockUpCommunicator of the ped's bot (msm2/bot_knockup_comm.h), the hero's side: knockUpHero is one of its three setters (Arrival:
+    // 0x848f50 with the time the hero still needs, HeroStateJumpToAirTarget's message; Reached: 0x848f20, HeroStateMeleeAir's processor OnEnter; both
+    // add the component when the bot has none; Release: 0x848ef0, those states' exits, only on a bot that has one). knockUpPoint: the component's
+    // +0x5c and +0x6c (where BotStateKnockUp will be at the top of its rise), as HeroStateJumpToAirTarget's 0x1242c70 reads them; false: no component.
+    enum class KnockUpCall { Arrival, Reached, Release };
+    virtual void knockUpHero(int /*ped*/, KnockUpCall, float /*time*/) {}
+    virtual bool knockUpPoint(int /*ped*/, uint8_t* /*active*/, Vec3* /*point*/) const { return false; }
+    // The hero's air combat helper and its AirCombatMotion components (air_combat_host.h): a bot in an air combo takes its copy's height step
+    // (BotStateKnockUp, 0xfaa950) and updates it in its own frame. Set by the traversal that owns them (Traversal::setGuests).
+    virtual void setAirCombat(AirCombatHost* /*air*/) {}
+};
+
 struct Output {
     Vec3 pos, vel;   // pos: the mover's placement after the state's move, as the ped's origin (kPedOrigin along up
                      // from the feet; the host sets the ped there); vel: the state's move plus the ridden surface's
@@ -166,6 +278,7 @@ struct Output {
     Mat4 cameraFollow;  // the follow camera after FollowCameraMover frame B, before the roll / pitch effects and the
                         // shakes: what MSM2 recordings give as its camera (mover_frame_b post 'cam')
     float cameraFov;    // the MSM2 camera system's FOV as GTA's vertical FOV in degrees (SET_CAM_FOV)
+    int combatCamera;   // MSM2's combat camera (g_combatCamera): 0 the follow camera is the hero's, 1 the blend into the combat camera, 2 the combat camera
     // The hero is in HeroStateIdle or HeroStateRun on the ground and the hero graph's layer 0 holds that class alone
     // (MSM2's crossfade out of a landing or roll is over): a hand-back to GTA locomotion now carries the pose over
     // without a snap (docs/log/claude-freeplay.md "kinematic hosted ped").
@@ -175,6 +288,9 @@ struct Output {
     bool line;       // the hero hangs on a web line (swing, launch pull); lineAnchor is its world end
     Vec3 lineAnchor;
     WebRopes* webs;    // the hero's web lines (the traversal's): the host runs their update and draws them
+    const std::vector<struct WebShot>* shots = nullptr;  // the web shots in flight (webshooter.h)
+    const std::vector<struct CineWebStrand>* cineWebs = nullptr;  // a finisher's cine web strands (cineweb.h): the host draws them
+    const std::vector<struct WebBlanketSheet>* blankets = nullptr;  // the web blankets on downed enemies (webblanket.h): the host draws them
     const char* state;  // name of the active traversal state (logging)
     bool freeFall;      // a jump/fall-family state, held by no line, wall or wings: GTA's fall task for the voice
     bool wings;         // the web wings mesh is shown (HeroTraversalTracker +0x76e bit 2, 0xf33370)
@@ -185,8 +301,13 @@ struct Output {
     uint8_t transitionFlags802;  // HeroTransitionManager +0x802 (bit 3 X is trick mode, bit 4 an enemy in range)
     int8_t combatState;          // CombatTracker +0x48
     uint32_t meleeMove;          // TM +0x168's last WAM move handle (0 none)
+    EnemyHero enemy;             // the hero's synced attack for the peds' reactions
+    bool strike;                 // the hero's melee clip reached its impact this frame: the host's own physics on the
+                                 // vehicles and objects in front of him (not MSM2's: it has no such targets)
     int32_t meleeTargets;        // its target count (-1: the handle is stale)
     uint32_t meleeState;         // its HeroStateType hash
+    bool heroInvulnerable = false;  // a stealth takedown runs (MSM2's takedown component sets the hero invulnerable, 0x10f87d0): GTA's damage to
+                                    // the hero is refunded (host.cpp), no MSM2 hit reaction
     uint32_t pickCalls, pickHalo, pickHandle;  // HostWam::PickLog
     int32_t pickType, pickKind;
     uint32_t wamPeds;            // the peds HostWam got this frame
@@ -214,6 +335,34 @@ struct RayHit {
     uint64_t key = 0;
 };
 
+// TASK_PLAY_ANIM flag bits.
+constexpr int kAnimLoop = 1, kAnimHoldLast = 2, kAnimSecondary = 32;
+
+struct ClipSink {
+    virtual ~ClipSink() = default;
+    // Starts dict/clip at phase (0..1), replacing the playing one. Blend times in seconds, 0 = cut. flags: kAnim* bits.
+    virtual void play(const char* dict, const char* clip, float blendIn, float blendOut, int flags, float phase) = 0;
+    // Starts a blend of three clips (clips[i] in dicts[i]; weights sum to 1) at their phases (0..1), replacing the
+    // playing clip or blend.
+    virtual void playBlend(const std::string (&dicts)[3], const std::string (&clips)[3], const float (&weights)[3],
+                           const float (&phases)[3], float blendIn, float blendOut, int flags) = 0;
+    // The bone filters (GTA's BONEMASK_* hashes, 0 = the whole body) of the next playBlend()'s three priorities, which it uses
+    // and forgets: a priority with a filter lays its clip over the ones below on those bones only.
+    virtual void setFilters(const uint32_t (&)[3]) {}
+    virtual void setWeights(const float (&weights)[3]) = 0;  // the playing blend's weights
+    // The playing blend's weights as the priorities have them, each laid over the ones below by its own weight (the first is 1): a priority
+    // with a bone filter is a clip over the arm, not a grid clip of a barycentric mix.
+    virtual void setLayers(const float (&)[3]) {}
+    virtual void setTimes(const float (&phases)[3]) = 0;     // the playing blend's phases, 0..1
+    virtual void setRate(float rate) = 0;
+    virtual void stop(float blendOut) = 0;
+    // Requests the dictionary; true once it is resident.
+    virtual bool load(const char* dict) = 0;
+    // The playing time (phase 0..1) of the clip play() / playBlend() started as the engine reports it, -1 when none is playing or the sink cannot ask (the
+    // plugin's log puts it next to the phase the host sent, to tell a clip GTA does not play from one the host does not advance).
+    virtual float playTime() const { return -1.0f; }
+};
+
 // A ped near the hero (MSM2 space) as the WAM target pick reads it (wam.h); GtaWorld fills it from GTA.
 struct WorldPed {
     int entity = 0;
@@ -225,7 +374,25 @@ struct WorldPed {
     bool visible = false;    // a clear line from the hero's chest to its chest
     float heightAbove = 0;   // its feet above the ground below them (0 standing)
     float groundTime = 0;    // seconds on the ground (> 0), or minus the seconds in the air
+    float health = 0;        // GTA's health (a ped is dead at kPedDeadHealth and below)
+    uint32_t botFlags = 0;   // WAMTarget state bits of an MSM2-driven ped's reaction (World::pedBotState)
+    // Has noticed the hero: WAMTarget's kAwareOfHero 0x200000 (WAMIsTargetStealthableNode 0xfd8450 needs it clear). OURS: GTA peds have
+    // no MSM2 awareness, GtaWorld::pedAwareOfHero decides; true is the answer of a World that does not (the tests' default).
+    bool aware = true;
 };
+// GTA's ped health at which a ped is dead (peds run 100..200).
+constexpr float kPedDeadHealth = 100.0f;
+// GTA damage no ped survives (health 100..200 plus armour): the hero's hits are final blows.
+constexpr int kLethalDamage = 10000;
+// The one-hit rule; the ctl command `one_hit 0` turns it off for comparisons with MSM2 references, whose enemies
+// survive a hit (then a hit does the packet's damage and the kill check asks GTA's health).
+inline bool g_oneHit = true;
+// The hero's focus bars kept full (user, 2026-10-12: "always full"); the ctl command `focus_full 0` turns it off for
+// comparisons with MSM2 references (the bars then stay as the save leaves them, without a source of focus).
+inline bool g_focusFull = true;
+// MSM2's combat camera hosted in fights (combat_camera_host.h): off until its stand-ins are ports and a live look accepts it; the ctl command
+// `combat_camera 1` turns it on.
+inline bool g_combatCamera = false;
 
 // A ped near the hero (MSM2 space) as MSM2's avoid list [cache+0x2c0] reads it (fn_1095540): Run steers around and
 // slows for the ones within 2 m ahead (RunAvoid).
@@ -247,15 +414,14 @@ struct WorldEnemy {
     bool fighting = false;  // in the fight (MSM2's TargetData set)
 };
 
-// A hit the hero's melee sent a ped (msm2::melee::DamagePacket's values): GTA's reaction runs in the World.
+// A hit the hero's melee sent a ped (msm2::melee::DamagePacket's values): GTA's damage (the World); the reaction
+// is MSM2's (enemy.h).
 struct PedHit {
     int entity = 0;
     float amount = 0;        // DamageAmount
     int32_t knockback = 0;   // KnockbackLevel (0 none, 1 twitch, 2 stagger, 3 knockback, 4 heavy, 5 knockdown, 6 fly
                              // back, 7 heavy knockdown, 8 airborne, 9 pop up, 10 super fly back)
     float knockbackAmount = 0;
-    Vec3 heroVelocity{};     // the hero's velocity at the hit (MSM2 space)
-    Vec3 heroPos{};
 };
 
 // A hit GTA dealt the hosted ped this frame, as the fields of MSM2's DamagePacket (msm2/state_hit_react.h kPkt*) the
@@ -282,6 +448,69 @@ public:
     virtual void enemies(Vec3, float, std::vector<WorldEnemy>& out) { out.clear(); }
     // GTA's reaction to a melee hit on a ped (GtaWorld). Worlds without peds get no hits.
     virtual void hitPed(const PedHit&) { throw std::logic_error("this World has no peds"); }
+    // A web shot hit a ped (dir: the shot's direction), and a ped's web status reached its limit: it is webbed for
+    // `seconds` from now (again with a new time when the effect is refreshed).
+    virtual void webImpact(int, const Vec3&) { throw std::logic_error("this World has no peds"); }
+    virtual void webbed(int, const Vec3&, float) { throw std::logic_error("this World has no peds"); }
+    // MSM2 drives the ped (enemy.h): GTA's AI, tasks, physics and collision stop until releasePed. A world without peds
+    // has none to drive.
+    virtual void takePed(int) { throw std::logic_error("this World has no peds"); }
+    // The driven ped's matrix (MSM2 space, the feet, scale 1).
+    virtual Mat4 pedMatrix(int) { throw std::logic_error("this World has no peds"); }
+    // A ped's joint by MSM2 locator name hash (msm2::assets::NameHash of e.g. igLoc_head) in world space (MSM2): GTA's bone for it; false when the world has
+    // no such bone (the melee web lines then end at the ped's bounds centre).
+    virtual bool pedBone(int, uint32_t, Vec3*) { return false; }
+    // A moving entity's (a vehicle's) matrix in MSM2's axes, rows right, up, back, position; false when it is gone (webblanket.h: the surface entity).
+    virtual bool entityMatrix(int /*entity*/, Mat4* /*m*/) { return false; }
+    // How far the entity moves between entityMatrix's answer and the frame's picture (GTA: its velocity times the frame; a world that moves
+    // entities at once: nothing).
+    virtual Vec3 entityLead(int /*entity*/) { return {}; }
+    virtual void placePed(int, const Mat4&) { throw std::logic_error("this World has no peds"); }
+    // The clips the driven ped plays (its baked MSM2 clips).
+    virtual std::unique_ptr<ClipSink> pedClips(int) { throw std::logic_error("this World has no peds"); }
+    // GTA's health of the ped is gone (dead or dying).
+    virtual bool pedDead(int) { throw std::logic_error("this World has no peds"); }
+    // The hero's hit took a driven ped's health (hitPed under the one-hit rule): it is dead to MSM2 and dies in GTA at its hand-back (releasePed).
+    virtual bool pedDoomed(int) { return false; }
+    // GTA takes the ped back: its AI (ragdoll false) or GTA's ragdoll (a dead ped: GTA's death).
+    // GTA takes the ped back: its AI (standing), or its ragdoll (the end of a combat exchange: a knockdown, a final
+    // blow, death) launched at velocity (MSM2 space, m/s).
+    virtual void releasePed(int, bool, const Vec3&) { throw std::logic_error("this World has no peds"); }
+    // A taken ped's MSM2 state for peds() (GTA's in-air and ragdoll tests see a frozen ped standing): airborne (in the
+    // air), its reaction's WAMTarget state bits (WorldPed::botFlags). Cleared by releasePed.
+    virtual void pedBotState(int, bool, uint32_t) { throw std::logic_error("this World has no peds"); }
+    // A released ped's AI fights the player (an MSM2 attack response).
+    virtual void pedFight(int) { throw std::logic_error("this World has no peds"); }
+    // The weapon in the ped's hand (GTA's weapon hash), 0 when it is unarmed or this World has no peds (webwhip.h: the web whip takes it).
+    virtual uint32_t pedWeapon(int) { return 0; }
+    // The web whip's weapon (webwhip.h, whipweapon.h): taken from the ped's hand it is a prop the host places every frame (collision off) until dropWeapon. `taken` is false
+    // when the ped holds none; `handle` 0 when the weapon's model is not in memory (the weapon is gone from the hand and nothing is shown); `hand` the weapon's position
+    // (MSM2 space).
+    struct WeaponTaken {
+        bool taken = false;
+        uint32_t handle = 0;
+        Vec3 hand{};
+    };
+    virtual WeaponTaken takeWeapon(int) { return {}; }
+    virtual void placeWeapon(uint32_t /*handle*/, const Mat4&) {}
+    // The prop leaves the host's hands: it falls from where it is with `velocity` (m/s, MSM2 space) under GTA's physics.
+    virtual void dropWeapon(uint32_t /*handle*/, const Vec3& /*velocity*/) {}
+    // The web whip's carried entity (webwhip.h: the same hero state on a vehicle or an unarmed ped; the target's side is ours for a vehicle). aimedVehicle: the vehicle
+    // the camera (rows X, Y, Z, translation) looks at, 0 without one. carryable: what the entity is to the whip now (None: nothing, or gone), its size (a vehicle's
+    // model box: half its longer horizontal side and half its height; a ped: its body) and its origin. carryTake: the web has the entity (a parked vehicle gets its physics); carryMove every frame: it follows
+    // `to` (its origin's place) by velocity, so what it meets on the way is hit by the world's physics, turning at `turn` rad/s about up; carryThrow: let go with
+    // `velocity` (m/s), a vehicle wrecked as it leaves; carryDrop: the state ended without the throw, the entity falls where it is.
+    struct Carryable {
+        enum class Kind { None, Ped, Vehicle } kind = Kind::None;
+        float half = 0.0f, halfHeight = 0.0f;
+        Vec3 pos{};
+    };
+    virtual int aimedVehicle(const Mat4& /*camera*/) { return 0; }
+    virtual Carryable carryable(int /*entity*/) { return {}; }
+    virtual void carryTake(int /*entity*/) {}
+    virtual void carryMove(int /*entity*/, const Vec3& /*to*/, float /*dt*/, float /*turn*/) {}
+    virtual void carryThrow(int /*entity*/, const Vec3& /*velocity*/) {}
+    virtual void carryDrop(int /*entity*/) {}
     // Volumes whose XZ disc intersects the disc (center, radius): static records plus vehicle boxes.
     virtual void gather(Vec3 center, float radius, std::vector<Volume>& out) = 0;
     // Nearest hit of the segment a->b against map collision (GTA shape test, ped ignored) and vehicle boxes.
@@ -397,6 +626,13 @@ public:
     // the ropes released or with a release pending (the rope manager update's dissolve). Returns the rope manager while
     // any of them is left (the host then runs its update and draws it, as after step()), else null.
     virtual WebRopes* handedBack(float dt, const Vec3& pos, const Vec3& move) = 0;
+    // The GTA peds' reactions the hero's synced attacks drive (the host's HostEnemies).
+    virtual void setGuests(MeleeGuests* guests) = 0;
+    // The WAMCollisionFinder (what stands behind a melee target: HostWam::setFinderWorld) on or off. Off until
+    // HeroStateMeleeIntoCollision, which its records make the picker ask for, is hosted (PENDING row 18).
+    virtual void setCollisionFinder(bool) {}
+    // The hero's air combat helper and its AirCombatMotion components (air_combat_host.h); null for a traversal without them (a test reads them).
+    virtual AirCombatHost* airCombat() { return nullptr; }
 };
 
 }  // namespace msm2host

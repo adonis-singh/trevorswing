@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "msm2/finisher.h"
 #include "msm2/math.h"
 #include "msm2/wam_picker.h"
 #include "wam_nodes.h"
@@ -630,11 +631,25 @@ const NodeClass kClasses[] = {
     {C("WAMHeightAboveGroundNodeDef"), 0x30, BindData},
 };
 
+// 0xfd7700 WAMCanDoFinisherOnTargetNode / 0xfd7770 WAMCanFinisherKillTargetNode: the context's target WAMTarget (+0x80)
+// names the tracker (+0x6c); True (+0x28) when the tracker passes (CanFinish with the context's bars +0x50 / CanKill), else
+// False (+0x2c; Peter's graph connects it to nothing). The decisions: msm2/finisher.h.
+finisher::TrackerEnv& FinisherEnvOf(Instance& in) {
+  finisher::TrackerEnv* e = in.world().FinisherEnv();
+  if (!e) NotPorted("a finisher node in a world without finishers (World::FinisherEnv)");
+  return *e;
+}
+void CanDoFinisherOnTarget(Instance& in, uint8_t* n) {
+  const Context& c = in.ctx();
+  FireSlot(in, n, finisher::NodeCanDo(c.at<const uint8_t*>(0x80), c.at<uint32_t>(0x50), FinisherEnvOf(in)) ? 0x28 : 0x2c);
+}
+void CanFinisherKillTarget(Instance& in, uint8_t* n) {
+  FireSlot(in, n, finisher::NodeCanKill(in.ctx().at<const uint8_t*>(0x80), FinisherEnvOf(in)) ? 0x28 : 0x2c);
+}
+
 template <const char* What> void Throw1(Instance&, uint8_t*) { NotPorted(What); }
 
-constexpr char kFinKill[] = "WAMCanFinisherKillTargetNode 0xfd7770",
-               kFinDo[] = "WAMCanDoFinisherOnTargetNode 0xfd7700",
-               kPerch[] = "WAMFindPerchNode 0xfd7b90",
+constexpr char kPerch[] = "WAMFindPerchNode 0xfd7b90",
                kParry[] = "WAMParryPowerSetTypeNode 0xfd8870";
 
 const HandlerInfo kHandlers[] = {
@@ -650,7 +665,7 @@ const HandlerInfo kHandlers[] = {
     {C("WAMHeroLocationTypeNodeDef"), kIn, 0xfd80f0, nullptr, HeroLocationType},
     {C("CompareFloatsNodeDef"), C("Compare"), 0x3578480, nullptr, CompareFloats},
     {C("WAMButtonTypeNodeDef"), kIn, 0xfd7670, nullptr, ButtonType},
-    {C("WAMCanFinisherKillTargetNodeDef"), kIn, 0xfd7770, nullptr, Throw1<kFinKill>},
+    {C("WAMCanFinisherKillTargetNodeDef"), kIn, 0xfd7770, nullptr, CanFinisherKillTarget},
     {C("WAMHeroHasUpgradeNodeDef"), kIn, 0xfd8050, nullptr, HeroHasUpgrade},
     {C("WAMComboDepthNodeDef"), kIn, 0xfd79f0, nullptr, ComboDepth},
     {C("WAMTargetDistanceXZNodeDef"), C("Distance"), 0xfd6980, nullptr, TargetDistanceXZ},
@@ -660,7 +675,7 @@ const HandlerInfo kHandlers[] = {
     {C("WAMDoesDriverExistNodeDef"), kIn, 0xfd7ab0, nullptr, DoesDriverExist},
     {C("WAMIsTargetStealthableNodeDef"), kIn, 0xfd8450, nullptr, IsTargetStealthable},
     {C("WAMFindPerchNodeDef"), kIn, 0xfd7b90, nullptr, Throw1<kPerch>},
-    {C("WAMCanDoFinisherOnTargetNodeDef"), kIn, 0xfd7700, nullptr, Throw1<kFinDo>},
+    {C("WAMCanDoFinisherOnTargetNodeDef"), kIn, 0xfd7700, nullptr, CanDoFinisherOnTarget},
     {C("WAMTargetHeightAboveGroundNodeDef"), C("Height"), 0xfd6ec0, nullptr, TargetHeightAboveGround},
     {C("WAMParryPowerSetTypeNodeDef"), kIn, 0xfd8870, nullptr, Throw1<kParry>},
     {C("WAMHeroMacroAttackTypeNodeDef"), kIn, 0xfd8170, nullptr, MacroAttackType},
@@ -681,6 +696,11 @@ const NodeClass* FindClass(uint32_t cls) {
   for (const NodeClass& c : kClasses)
     if (c.cls == cls) return &c;
   return nullptr;
+}
+
+const Registry& WamRegistry() {
+  static const Registry r{FindHandler, FindClass};
+  return r;
 }
 
 uint32_t InsertName(Instance& in, uint8_t* insert) { return Get<uint32_t>(in.Pull(Slot(insert, 0x28)), 0x14); }

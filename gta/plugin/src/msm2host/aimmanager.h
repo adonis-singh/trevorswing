@@ -10,8 +10,7 @@
 // (MinAimModeDuration 0, TimeScaleData 0.2 / 0.25 / 8 / 0; AimingRequiresRepress unset there: 0). Not hosted, named:
 // game setting 0x54 (not in the input snapshot; +0xca5c keeps the activation's 0, read only by the unhosted 0x1047c70 /
 // 0x1047ce0 / 0x104eaa0), the gadgets RemoteHackManager (+0xba78, 0xfebb40) and InvestigationScannerControl (+0xba7c
-// +0x48), combat actions ([cache+0xd0] 0x115bac0 answers none), the [cache+0x208] lock-on (0xfc6450 changes nothing
-// without its +0x320), the aim target entity behind +0xb9e0 (0x10434b0; +0xb9e0 keeps the activation's 0), the slow
+// +0x48), combat actions ([cache+0xd0] 0x115bac0 answers none), the aim target entity behind +0xb9e0 (0x10434b0; +0xb9e0 keeps the activation's 0), the slow
 // motion's countdown (0x104b360 / 0x104de00; TimeScale throws) and the aim events (MSM2 audio, no GTA receiver).
 // Selector [cache+0x78] 0x1069280: 0 or 1 on every recorded call (mount.cpp), never 4 / 6, which is all it reads.
 // Setting 0x53 test 0xbbc910: 0 on all 106,129 recorded calls (testset.1004-0159 gate_bbc).
@@ -59,6 +58,7 @@ public:
     virtual ~AimManagerHost() = default;
     virtual void cameraCut(float time) = 0;      // 0x105bf70(cm, time, &zero, 0, 0) on the active hero camera
     virtual void lookMoverGyro(uint8_t v) = 0;   // the camera actor's LookCameraMover +0x282
+    virtual void targetTick() = 0;               // 0xfc6450([cache+0x208], 0.0): the attack picker's buffered press is dropped
 };
 
 class HostAimManager {

@@ -68,6 +68,7 @@ public:
     void WebTwoHand(uint32_t) override { webs(); }
     void WebGrip(uint32_t, float) override { webs(); }
     void WebFired() override { webs(); }
+    void SwingTimeParameter(float) override { webs(); }
 
 private:
     [[noreturn]] static void webs() {
@@ -97,11 +98,23 @@ public:
     const msm2::state::DodgeConfig& heroDodgeConfig() const override {
         throw std::logic_error("swing anim stand-in has no hero dodge config");
     }
+    const msm2::weapon::WebShooterConfig& webShooterConfig() const override {
+        throw std::logic_error("swing anim stand-in has no web shooter config");
+    }
+    const std::vector<msm2::state::AirFireStep>& airFireSteps() const override {
+        throw std::logic_error("swing anim stand-in has no air fire config");
+    }
+    const msm2::status::WebbedConfig& webbedConfig() const override {
+        throw std::logic_error("swing anim stand-in has no web status config");
+    }
     const msm2::abilitylock::MoveAbilities& heroMoveAbilities() const override {
         throw std::logic_error("swing anim stand-in has no hero character");
     }
     void seedPredecessor(uint32_t, float) override {
         throw std::logic_error("swing anim stand-in has no predecessor pose");
+    }
+    msm2::pose::RootBlock rootBlock(const msm2::animgraph::Instance&, float, float) const override {
+        throw std::logic_error("swing anim stand-in has no hero graph");
     }
     msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance&, float, float) const override {
         throw std::logic_error("swing anim stand-in has no root tracks");

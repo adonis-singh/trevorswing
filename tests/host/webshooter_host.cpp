@@ -1,0 +1,258 @@
+// The RB web shooter through the whole traversal (msm2host::makePorted, as the plugin runs it) without a game, on the rig of webstrike_host (ped_world.h): the hero on a
+// flat floor facing +z, peds and walls in a fake World, the real HostEnemies. RB is tapped as gta/harness/combat_check.py --button RB does.
+//   webshooter_host <high_swings.tst> <anim graph dir> <MSM2 install> <react_hunter.twam>
+// The shot's target is the aim manager's type-3 pick (kGadget) on MSM2's pipeline (HostRangedTarget); the shot's flight, hit, damage event and the ped's web status
+// tracker are the ports of docs/log/claude-webshooter.md. What MSM2 does with the web (takes dev/webshot-3 .. 5): a hit has no damage, only a status amount; at the
+// tracker's limit the Webbed effect starts (4 s) and, with a wall behind the enemy, the react graph asks for BotStateWallStuck, whose OnEnter queues the kill; away from a
+// wall the enemy is webbed for the effect's time. The host's rules checked here (OURS, the one-hit rule): no web shot is a hit of GTA's (World::hitPed is never called by a
+// shot before the tracker's limit), a ped webbed with a wall behind it is pinned and killed by the wall state, a ped webbed without one plays the react graph's knock-back (React_ImpactWeb) and takes its final blow as it is webbed
+// (webbed down is the knock-out; with one_hit 0 it is webbed for the effect's 4 s and lives).
+// Scenes: RB tapped four times at a ped 6 m ahead (open ground, with a wall 1 m behind it, with one 3 m behind it); at a ped behind a 2.5 m wall; at a ped 8 m to the side; at nobody.
+#include "ped_world.h"
+
+using namespace msm2host;
+using namespace msm2host::pedrig;
+
+namespace {
+
+Script Taps(int count, int gap) {
+    Script sc;
+    sc.frames = 60 + count * gap + 420;
+    for (int i = 0; i < count; ++i) sc.rbTaps.push_back(60 + i * gap);
+    return sc;
+}
+
+void Show(const char* what, const Result& r, const PedWorld& w) {
+    std::printf("      %s: %s; shots %d", what, r.sequence().c_str(), r.shots);
+    for (const auto& [id, p] : w.ped)
+        std::printf("; ped %d: web impacts %d, webbed calls %d (%.0f s), hits %d, taken %d, dead %d, at %.2f %.2f %.2f", id, p.webImpacts, p.webbedCalls, p.webbedSeconds, p.hits, p.taken,
+                    p.dead || p.doomed, p.m.r[3].x, p.m.r[3].y, p.m.r[3].z);
+    for (const auto& [id, p] : w.ped) {
+        std::string clips;
+        for (const std::string& c : p.clips) clips += (clips.empty() ? "" : " ") + c;
+        if (!clips.empty()) std::printf("; clips: %s", clips.c_str());
+    }
+    for (const auto& [id, p] : w.ped)
+        if (p.takenAt >= 0) std::printf("; taken at %d, hit at %d, last moved at %d", p.takenAt, p.hitAt, p.movedAt);
+    if (!r.deathState.empty()) std::printf("; dead from frame %d of %s", r.deathFrame, r.deathState.c_str());
+    std::printf("\n");
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 5) {
+        std::fprintf(stderr, "usage: webshooter_host <high_swings.tst> <anim graph dir> <MSM2 install> <react_hunter.twam>\n");
+        return 2;
+    }
+    GameMxcsr game;
+    const Script taps = Taps(4, 40);
+    for (const bool oneHit : {true, false}) {  // 1. Open ground: the ped is webbed by the third shot; under the one-hit rule that is its knock-out.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 6);
+        Script sc = taps;
+        sc.oneHit = oneHit;
+        const Result r = Run(argv, w, sc);
+        const std::string name = oneHit ? "open ground, one hit" : "open ground, one_hit 0";
+        Show(("RB x 4 at a ped 6 m ahead, " + name).c_str(), r, w);
+        const PedWorld::Ped& p = w.ped[7];
+        Check(!r.threw, name + ": no exception");
+        Check(r.frames("stationary_fire") > 0, name + ": the ground idle takes HeroStateStationaryFire");
+        Check(r.shots >= 3, name + ": the taps shoot (" + std::to_string(r.shots) + " shots)");
+        Check(p.webImpacts >= 3, name + ": the shots reach the picked ped (" + std::to_string(p.webImpacts) + " web impacts)");
+        // The tracker's effect start sends the bot StatusWebbedImpact: the react graph's knock-back (AR_Knockback, React_ImpactWeb) on the bot host, in place of the World's ragdoll.
+        Check(p.taken && !p.clips.empty() && p.clips[0].rfind("react_impactweb", 0) == 0, name + ": the bot host plays the react graph's React_ImpactWeb on the webbed ped");
+        Check(p.m.r[3].z > 6.5f && p.m.r[3].z < 8.0f, name + ": the knock-back moves it back along the shot (z " + std::to_string(p.m.r[3].z).substr(0, 4) + " from 6.00; MSM2's Distance is 1.5)");
+        Check(p.released, name + ": the ped goes back to GTA when the reaction ends");
+        if (oneHit) {
+            // The window 0.1 s by MSM2's countdown (WallWindowStep, the head of 0x4a84d0) from the reaction's second frame on: five steps of the rig's 1/60 leave
+            // 0.0166666731, above the dt's 0.0166666675, so the sixth leaves 5.6e-9 and the seventh spends it: frame 8.
+            Check(p.hitAt - p.takenAt == 8, name + ": the final blow comes when the reaction's wall window is spent without a wall (" + std::to_string(p.hitAt - p.takenAt) + " frames after its start)");
+            Check(p.hits == 1 && p.dead, name + ": webbed down is the knock-out (one final blow, GTA's death when the reaction lets the ped go)");
+            Check(p.impactsAtHit == 3, name + ": the final blow comes with the webbed state at the third shot (" + std::to_string(p.impactsAtHit) + " web impacts before it), not with the first web");
+        } else {
+            Check(p.hits == 0 && !p.dead && !p.doomed, name + ": no shot is a hit of GTA's, the ped lives");
+        }
+    }
+    {  // 1a. The takes' distance (dev/webshot-5's second chain: the hunter 7.65 m away, presses 4066 / 4084 / 4102, the Webbed effect on 4117): the third press to the effect.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 7.65f);
+        Script sc = Taps(3, 18);
+        sc.oneHit = false;
+        const Result r = Run(argv, w, sc);
+        const PedWorld::Ped& p = w.ped[7];
+        const int third = 60 + 2 * 18;
+        std::printf("      RB x 3, 18 frames apart, at a ped 7.65 m ahead: the shots on frames %d %d %d, the effect's reaction from frame %d (%d after the third press)\n",
+                    r.shotFrames.size() > 0 ? r.shotFrames[0] : -1, r.shotFrames.size() > 1 ? r.shotFrames[1] : -1, r.shotFrames.size() > 2 ? r.shotFrames[2] : -1, p.takenAt, p.takenAt - third);
+        Check(!r.threw && r.shotFrames.size() == 3 && r.shotFrames[0] == 67 && r.shotFrames[1] == 60 + 18 + 6 && r.shotFrames[2] == third + 6,
+              "the takes' taps at 60 Hz: the shots leave 7, 6 and 6 frames after their presses, each two frames after Firing's entry: when the phase's time has reached "
+              "DefaultFireTime 0.0333 s (dev/webshot-5's 8 / 6 / 6 are its frame times': state_weapon_firing_replay)");
+        Check(p.takenAt - third == 15, "the takes' taps: the third press reaches the effect in " + std::to_string(p.takenAt - third) + " frames (MSM2: 15, 4102 -> 4117)");
+    }
+    {  // 1b. One tap at a ped that lives: the web shell lasts as long as the web status' build-up. The hunter's config (the install): a shot's 10 of
+       //     WebbedThreshold 30, WebbedDecayDelay 2 s, WebbedDecayRate 10 a second (the takes' trackers hold these: status_webbed_config_replay on
+       //     dev/webshot-3 .. 5), so the build-up is gone 3 s after the hit: 180 updates at 60 a second.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 6);
+        Script sc = Taps(1, 40);
+        sc.oneHit = false;
+        const Result r = Run(argv, w, sc);
+        const int held = r.shellFirst < 0 ? 0 : r.shellLast - r.shellFirst + 1;
+        std::printf("      one RB tap at a ped that lives: the web shell whole on frames %d .. %d (%d frames)\n", r.shellFirst, r.shellLast, held);
+        Check(!r.threw && w.ped[7].webImpacts == 1 && !w.ped[7].dead, "one tap: one web impact, the ped lives");
+        Check(held >= 178 && held <= 184, "one tap: the web shell is whole for " + std::to_string(held) + " frames (MSM2: 2 s of delay and 1 s of decay, 180), then goes");
+        Check(r.shellLast < sc.frames - 60, "one tap: the shell is gone before the run ends");
+    }
+    {  // 2. A tall wall 1 m behind the ped: the web sticks it to the wall (BotStateWallStuck on the bot host), which kills it. The trajectory check's upper probe
+       //    meets the wall too: the high stick, kind 6 (React_Webbed_ToWall / React_Webbed_Wall, the body's pivot 1.25 under the wall point).
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 6);
+        w.walls = {{{-3, 0, 7.0f}, {3, 4, 7.4f}}};
+        const Result r = Run(argv, w, taps);
+        Show("RB x 4 at a ped 6 m ahead with a wall 1 m behind it", r, w);
+        const PedWorld::Ped& p = w.ped[7];
+        Check(!r.threw, "wall behind: no exception");
+        Check(p.webImpacts == 3, "wall behind: three shots reach the ped (the third fills the tracker; the fourth has no live target)");
+        Check(p.taken && p.webbedCalls == 0, "wall behind: the bot host takes the ped for the wall state (MeleeGuests::webWall), no loose webbed state");
+        Check(p.hits == 1 && r.deathState == "stationary_fire" && p.impactsAtHit == 3, "wall behind: the one hit is the wall state's kill, after the third shot and after the ped was taken");
+        Check(p.m.r[3].z > 6.2f && p.m.r[3].z < 7.0f, "wall behind: the ped is moved to the wall (z " + std::to_string(p.m.r[3].z).substr(0, 4) + ", the wall at 7.0)");
+        Check(p.dead || p.doomed, "wall behind: the wall state's own kill takes the ped out");
+        // MSM2's order and frames (dev/webshot-4 3996 / 3998, dev/webshot-5 4117 / 4119 .. 4123, dev/webwall-1 4029 .. 4032): the reaction on the effect's frame, the
+        // stick two frames later, the body at the wall after the state's warp (four frames for the takes' 0.89 m; 0.84 m here).
+        // The variants are the hit react tags' (msm2/hit_react_tags.h, hosted in wallstuck.h): the ped faced the hero, so its back is to the wall (kDirectionSouth),
+        // and it is on its feet in the knock-back's pose (kUpright): clips 675dfc44 / 7543378b.
+        Check(p.clips.size() >= 3 && p.clips[0].rfind("react_impactweb", 0) == 0 && p.clips[1] == "react_webbed_towall_v8afe99a9" && p.clips[2] == "react_webbed_wall_v82d5d93f",
+              "wall behind: the knock-back first, then the high stick's classes in their South / Upright variants (kind 6: React_Webbed_ToWall, React_Webbed_Wall)");
+        // The wall point is block C's hit, at the mover radius + 1.1 over the feet (1.55); the pivot is 1.25 under it.
+        Check(std::fabs(p.m.r[3].y - 0.30f) < 0.02f, "wall behind: the body hangs with its root " + std::to_string(p.m.r[3].y).substr(0, 4) + " over the ground (kind 6: the wall point 1.55 less the pivot 1.25)");
+        Check(p.hitAt - p.takenAt == 2, "wall behind: the stick comes two frames after the reaction's start (" + std::to_string(p.hitAt - p.takenAt) + "), as in the takes");
+        // The intro is the variant's own 0.233 s: the warp takes frames, as in 2c.
+        Check(p.movedAt - p.hitAt >= 3 && p.movedAt - p.hitAt <= 4, "wall behind: the wall state warps the body to its place over frames (" + std::to_string(p.movedAt - p.hitAt) + " after the stick; the takes' low stick: four)");
+    }
+    {  // 2b. The same wall with the host stepping 1 / 30 s: the first wall check is the reaction's second update, by MSM2's order (the kind's update 0x4bfa40: the
+       //     update after the effect's frame starts the reaction and asks no wall check), not a time after its start.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 6);
+        w.walls = {{{-3, 0, 7.0f}, {3, 4, 7.4f}}};
+        Script sc = taps;
+        sc.dt = 1.0f / 30.0f;
+        const Result r = Run(argv, w, sc);
+        Show("RB x 4 at a ped 6 m ahead with a wall 1 m behind it, 30 steps a second", r, w);
+        const PedWorld::Ped& p = w.ped[7];
+        Check(!r.threw && p.taken && p.hits == 1 && p.impactsAtHit == 3, "wall behind, 30 Hz: the ped is stuck by the third shot's web");
+        Check(p.hitAt - p.takenAt == 2, "wall behind, 30 Hz: the stick comes on the second update after the reaction's start (" + std::to_string(p.hitAt - p.takenAt) + ")");
+    }
+    {  // 2c. A low obstacle 1 m behind the ped (its top 1.05 over the ground: the upper probe passes over it): the low stick, kind 5, as the takes' generator.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 6);
+        w.walls = {{{-3, 0, 7.0f}, {3, 1.05f, 7.4f}}};
+        const Result r = Run(argv, w, taps);
+        Show("RB x 4 at a ped 6 m ahead with a low obstacle 1 m behind it", r, w);
+        const PedWorld::Ped& p = w.ped[7];
+        Check(!r.threw && p.taken && p.hits == 1 && p.hitAt - p.takenAt == 2, "low obstacle: stuck two frames after the reaction's start");
+        Check(p.clips.size() >= 3 && p.clips[1].rfind("react_webbed_towall_low", 0) == 0 && p.clips[2].rfind("react_webbed_wall_low", 0) == 0,
+              "low obstacle: the low stick's classes (kind 5: React_Webbed_ToWall_Low, React_Webbed_Wall_Low)");
+        // The wall point is block B's hit, 1.0 over the feet (the takes: 1.002); the pivot is 1.0 under it: the root stays on the ground.
+        // dev/webshot-5: the stick 4119, the body at its place after the update of 4123 (0.886 m; here about 0.84 m at the state's 17 m/s).
+        Check(p.movedAt - p.hitAt >= 3 && p.movedAt - p.hitAt <= 4, "low obstacle: the body is warped to its place over frames (" + std::to_string(p.movedAt - p.hitAt) + " after the stick; the take: four)");
+        Check(std::fabs(p.m.r[3].y) < 0.02f && p.m.r[3].z > 6.7f && p.m.r[3].z < 7.0f, "low obstacle: the root stays on the ground at the obstacle (y " + std::to_string(p.m.r[3].y).substr(0, 4) + ", z " + std::to_string(p.m.r[3].z).substr(0, 4) + ")");
+    }
+    {  // 2a. A wall 1.6 m behind the ped: out of the check's reach when the reaction starts; the knock-back carries the ped towards it while the window is open.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 6);
+        w.walls = {{{-3, 0, 7.6f}, {3, 4, 8.0f}}};
+        const Result r = Run(argv, w, taps);
+        Show("RB x 4 at a ped 6 m ahead with a wall 1.6 m behind it", r, w);
+        const PedWorld::Ped& p = w.ped[7];
+        // No take has this distance. The check's probes reach 1.45 m (the test world meets a sweep's axis, not its sphere), and the clip does not carry the ped
+        // into reach while the 0.1 s window is open: not stuck, short of the wall.
+        Check(!r.threw && p.clips.size() == 1 && p.hits == 1 && p.m.r[3].z < 7.6f, "wall 1.6 m behind: knocked back, not stuck (z " + std::to_string(p.m.r[3].z).substr(0, 4) + ", the wall at 7.6)");
+    }
+    {  // 2a'. A wall 1.45 m behind the ped, just out of the first check's reach (1.40 m sticks). MSM2 seeds the trajectory check with the event's distance once, at the
+       //      reaction's start; the window's later checks run on the default seed, the bot's own motion over the look-ahead of 0.066 s (dev/webopen-1: 6 .. 14 cm),
+       //      so the knock-back's first centimetres do not bring the wall into reach. (A seed by distance on every frame sticks it on the reaction's fourth frame.)
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 6);
+        w.walls = {{{-3, 0, 7.45f}, {3, 4, 7.85f}}};
+        const Result r = Run(argv, w, taps);
+        Show("RB x 4 at a ped 6 m ahead with a wall 1.45 m behind it", r, w);
+        const PedWorld::Ped& p = w.ped[7];
+        Check(!r.threw && p.clips.size() == 1 && p.hits == 1 && p.hitAt - p.takenAt == 8,
+              "wall 1.45 m behind: not stuck, the final blow when the window is spent (" + std::to_string(p.hitAt - p.takenAt) + " frames after the reaction's start)");
+    }
+    {  // 2b. The wall 3 m behind the ped, beyond the stick's reach: webbed where it stands, as on open ground.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 6);
+        w.walls = {{{-3, 0, 9.0f}, {3, 4, 9.4f}}};
+        const Result r = Run(argv, w, taps);
+        Show("RB x 4 at a ped 6 m ahead with a wall 3 m behind it", r, w);
+        const PedWorld::Ped& p = w.ped[7];
+        Check(!r.threw && p.webImpacts >= 3, "wall 3 m behind: the shots reach the ped");
+        Check(!p.clips.empty() && p.clips[0].rfind("react_impactweb", 0) == 0 && p.m.r[3].z < 8.5f, "wall 3 m behind: knocked back short of the wall, not stuck to it (z " + std::to_string(p.m.r[3].z).substr(0, 4) + ", the wall at 9.0)");
+        Check(p.hits == 1 && p.dead && p.impactsAtHit == 3, "wall 3 m behind: webbed down is the knock-out, at the third shot");
+    }
+    {  // 3. The ped behind cover: a 2.5 m wall across the line. The gadget pick has no target; the shots stop at the wall.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 6);
+        w.walls = {{{-3, 0, 3.0f}, {3, 2.5f, 3.2f}}};
+        const Result r = Run(argv, w, taps);
+        Show("RB x 4 at a ped behind a 2.5 m wall", r, w);
+        const PedWorld::Ped& p = w.ped[7];
+        Check(!r.threw, "behind cover: no exception");
+        Check(p.webImpacts == 0 && p.webbedCalls == 0 && p.hits == 0 && !p.taken, "behind cover: the ped is not picked and not webbed");
+    }
+    {  // 4. A ped 8 m to the side (outside the pick's cone and the view): not picked.
+        PedWorld w;
+        w.ped[7].m = PedAt(8, 1);
+        const Result r = Run(argv, w, taps);
+        Show("RB x 4 with a ped 8 m to the side", r, w);
+        const PedWorld::Ped& p = w.ped[7];
+        Check(!r.threw, "to the side: no exception");
+        Check(p.webImpacts == 0 && p.webbedCalls == 0 && p.hits == 0, "to the side: the ped is not picked and not webbed");
+    }
+    {  // 5. Nobody.
+        PedWorld w;
+        const Result r = Run(argv, w, taps);
+        Show("RB x 4 at nobody", r, w);
+        Check(!r.threw && r.shots == 4, "nobody: four shots, no exception");
+        // The shot's timing, MSM2's (dev/webshot-5, RB down four frames as here; dev/webtap-1 for the rule): the weapon's triggers are kSingleShotTap, read by the
+        // ported poll through the button cache, so a press is answered when RB is up again; the request goes to the manager and the hero's weapon transition takes it
+        // on the next frame, HeroWeaponStateFiring with it (4066 -> 4071); a later tap inside the fire state re-enters Firing on the frame it is read (4084 -> 4088,
+        // 4102 -> 4106). Firing to the shot is the takes' (STAND-IN): three frames after the first entry (4071 -> 4074), two after a re-entry (4088 -> 4090, 4106 -> 4108).
+        const int entry = r.frames("idle");
+        std::string shots;
+        for (const int f : r.shotFrames) shots += (shots.empty() ? "" : " ") + std::to_string(f);
+        std::printf("      taps at 60 100 140 180: the fire state from frame %d, the shots on frames %s\n", entry, shots.c_str());
+        Check(entry == 65, "nobody: the fire state (and Firing) starts five frames after the press (" + std::to_string(entry - 60) + "; the takes: 3 .. 5, with this tap 5)");
+        Check(r.shotFrames.size() == 4 && r.shotFrames[0] - entry == 2,
+              "nobody: the first shot leaves two 60 Hz frames after Firing's entry (0.0333 s; the take's 4071 -> 4074 has 16.4 + 16.8 ms in its first two)");
+        Check(r.shotFrames.size() == 4 && r.shotFrames[1] == 106 && r.shotFrames[2] == 146 && r.shotFrames[3] == 186,
+              "nobody: a later tap's shot leaves six frames after its press: Firing re-entered on the fourth, the shot two later (the takes: 4084 -> 4088 -> 4090, 4102 -> 4106 -> 4108)");
+        // HeroStateStationaryFire has no end of its own: in dev/webshot-4 and -5 it is held 336, 341, 452 and 454 frames from its entry, until the harness's stick, and 919
+        // frames until a hit, while the weapon's Firing state inside it ends 39 frames after its last entry.
+        Check(r.frames("stationary_fire") >= 454, "nobody: with no other input the fire state is still held " + std::to_string(r.frames("stationary_fire")) + " frames after its entry (the takes: up to 454 and 919)");
+    }
+    {  // 6. The stick after the taps: the takes' HeroStateRun starts on the stick's first frame or the next (webshot-5 frames 3866 and 4524 -> 4525, webshot-4 3744 and 4290 -> 4291).
+        PedWorld w;
+        Script sc = taps;
+        sc.stickFrom = 300;
+        sc.frames = 360;
+        const Result r = Run(argv, w, sc);
+        Show("RB x 4 at nobody, the stick forward from frame 300", r, w);
+        const int held = r.frames("stationary_fire");
+        Check(!r.threw && r.shots == 4, "stick after the taps: four shots, no exception");
+        Check(held >= 235 - 2 && held <= 235 + 1, "stick after the taps: the fire state ends within a frame of the stick (" + std::to_string(held) + " frames from its entry on frame 65; the stick at 300)");
+        Check(r.states.size() >= 3 && r.states[2].first != "stationary_fire" && r.states[2].first != "idle", "stick after the taps: the hero moves off (" + r.sequence() + ")");
+    }
+    {  // 7. RB while running (no take has it: nothing of MSM2's to compare; the host leaves the fire state for the run at once and the shot still leaves).
+        PedWorld w;
+        Script sc = Taps(1, 40);
+        sc.stickFrom = 30;
+        sc.frames = 200;
+        const Result r = Run(argv, w, sc);
+        Show("RB x 1 with the stick held", r, w);
+        Check(!r.threw && r.shots == 1, "stick held: the shot leaves, no exception");
+    }
+    std::printf(g_fails ? "%d FAILED\n" : "all ok\n", g_fails);
+    return g_fails != 0;
+}

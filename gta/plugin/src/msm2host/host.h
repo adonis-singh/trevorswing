@@ -24,6 +24,7 @@
 #include "anim.h"
 #include "anim_gta.h"
 #include "crossgame.h"
+#include "enemy.h"
 #include "frameclock.h"
 #include "hero_audio.h"
 #include "herohit.h"
@@ -72,7 +73,7 @@ struct WallRunSeed {
 class Host {
 public:
     void init(const std::string& volumesPath, const std::string& ledgePathsPath, const std::string& tuningPath,
-              const std::string& animGraphDir, const std::string& engineCacheDir, const std::string& iplActive,
+              const std::string& animGraphDir, const std::string& engineCacheDir,
               const std::string& msm2Dir, const std::string& exeTlsDll, const std::string& audioLog);
     void tick();
     void shutdown();
@@ -121,6 +122,7 @@ public:
     const std::string& lastExit() const { return lastExit_; }
     const Frame& last() const { return last_; }
     std::string status() const;
+    std::string enemyRow() const;  // HostEnemies::row
     PerchLock perchLock() const { return trav_->perchLock(); }
     std::string hitNote() { return trav_ ? trav_->hitNote() : std::string(); }  // Traversal::hitNote
     // The perched start's position for the ped where it stands (Traversal::perchPoint), GTA space.
@@ -189,7 +191,7 @@ private:
     void endEase();  // destroys the camera the hand-back eases out of
     // The rope manager update with the ped's hands' locators, then the drawer in the view (camera, vertical FOV).
     // The web lines drawn for this camera.
-    void webFrame(int ped, WebRopes& webs, const Mat4& camera, float fov, float dt);
+    void webFrame(int ped, WebRopes& webs, const std::vector<CineWebStrand>* cineWebs, const std::vector<WebBlanketSheet>* blankets, const Mat4& camera, float fov, float dt);
     // GTA's frame after the hand-back: the lines and ropes the traversal left dying (Traversal::handedBack) keep
     // updating and drawing in GTA's rendered view until they are gone.
     void handedBackWebs(int ped, float dt);
@@ -211,8 +213,10 @@ private:
     // and taking that back compounds it (velprobe3-20261002-000942, sbs-20261002-001526).
     Observed state_{};
     std::string tuningPath_, ledgePathsPath_;
+    std::string engineCacheDir_;  // mapped on the first tick with GTA's world up (GtaWorld::loadCollision)
     std::unique_ptr<GraphSwingAnim> swingAnim_;
     std::unique_ptr<Traversal> trav_;
+    std::unique_ptr<HostEnemies> enemies_;  // the GTA peds' MSM2 reactions (every frame, MSM2 mode or not)
     std::unique_ptr<WebDrawer> web_;
     WingsModel wings_;
     bool active_ = false;

@@ -9,6 +9,15 @@
 // configs (tools/airtuning.py). What MSM2's engine answered inside these functions on the test set is answered the
 // same way here (tests/host/air_survey.cpp, air_host.cpp); the anim graph is not ported, so its answers are
 // stand-ins (marked STAND-IN).
+//
+// HeroStateAirFire (the RB web shot in the air, jump type 0x31, port/state/air_fire.cpp) is a HeroStateJump run by this driver:
+// requested by TM +0x688 from the plain Jump / Fall / SwingJump checks (CheckEnv::Tm688 -> AirHooks::weaponFire), entered after
+// their OnExits (enterAirFire), its CheckTransitions / vf25 / vf26 / vf27 / vf29 answered over the Jump check, its batch A (the
+// target aim, the fire timer, the step row) around the Jump motion, whose vf60 slot is AirFire's. The weapon manager's side is
+// AirFireWeapon (webshooter.cpp). Not MSM2's, named STAND-IN where they are: the jump kind (the plain jump's images with the
+// AirFireConfig / AirFireSpeed class defaults, airFireKind), no lock-on picker, camera focus entities or combat component, no
+// shot slow motion (the world time scale and the hero's own: vf60's channel test and actor scale), the Firing component's
+// lifetime and firing-over test, and no HeroAirFireDataOverrideArray component.
 #pragma once
 #include <cstdint>
 #include <functional>
@@ -21,6 +30,7 @@
 #include "msm2/ability_lock.h"
 #include "msm2/mover_lift.h"
 #include "msm2/state_air.h"
+#include "msm2/state_air_fire.h"
 #include "msm2/state_air_motion.h"
 #include "msm2/dodge_config.h"
 #include "msm2/state_air_dodge.h"
@@ -32,6 +42,7 @@
 #include "msm2/state_fall.h"
 #include "msm2/state_fall_enter.h"
 #include "msm2/state_ground_jump.h"
+#include "msm2/state_weapon_fire.h"
 #include "msm2/melee_transition.h"
 #include "msm2/state_melee_air.h"
 #include "msm2/state_landing.h"
@@ -41,6 +52,7 @@
 #include "airtrick.h"
 #include "dodge.h"
 #include "kickcheck.h"
+#include "melee_manager.h"
 #include "dismount.h"
 #include "fallproc.h"
 #include "overledge.h"
@@ -48,6 +60,7 @@
 #include "surface.h"
 #include "tminput.h"
 #include "traversal.h"
+#include "wam.h"
 
 namespace msm2host {
 
@@ -80,6 +93,7 @@ enum : uint32_t {
     kJumpCrawlPerch = 0x19,
     kJumpPerch = 0x1c,
     kJumpPointLaunch = 0x2c,
+    kJumpAirFire = 0x31,    // HeroStateAirFire (TM +0x698 0x112d360)
     kJumpHandspring = 0x33,
     kJumpAirTrick = 0x38,
     kJumpMeleeAir = 0x39,
@@ -109,6 +123,9 @@ struct AirTuning {
         msm2::state::AirCfg3 cfg3;
         alignas(16) uint8_t proc[0x4e8];
     };
+    // HeroStateAirFire (type 0x31): the plain jump's images with the configs of JumpConfigs.AirFireConfig / AirFireSpeed
+    // (airFireKind). Not in the file: air.cpp builds it at load.
+    Kind airFire;
     Kind swingJump, jump, fall, launchJump, pointLaunchJump, airTrick, wallJump, overLedge, wallAttach, meleeAir,
         sprintJump, standJump, perchJump, parkourLaunch, ledgeDown, ledgeHandPlant, ledgeStepDown, crawlPerchJump,
         handspringJump, cornerHookJump, jumpDodgeGround;
@@ -163,12 +180,36 @@ msm2::state::FallRequest airDiveFallRequest(const msm2::abilities::AirDiveFall& 
 
 class AirHooks;
 class HostWam;
+class AirCombatHost;
+
+// The weapon side of HeroStateAirFire and its Local: the calls the state makes on the hero's weapon manager
+// ([cache+0xd0] / [cache+0xd8], msm2/weapon_manager.h) and the WAM user. HostWebShooter implements it.
+class AirFireWeapon {
+public:
+    virtual ~AirFireWeapon() = default;
+    virtual uint32_t charges() = 0;                 // HeroWAMUser +0x11c ([[cache+0x1f0]+0x11c]): Firing starts inside the 2 s window
+    virtual void ownerState(uint32_t v) = 0;        // 0x115ca20([cache+0xd0], v)
+    virtual void ownerOverride(int32_t v) = 0;      // 0x115cbb0([cache+0xd0], v)
+    virtual void ownerClear() = 0;                  // 0x115b440 (processor OnExit)
+    virtual void managerExit() = 0;                 // 0x115d990 (Local OnExit)
+    virtual bool firingOver() = 0;                  // 0x115e000([cache+0xd8])
+    virtual bool firingActive() = 0;                // 0x115c720([cache+0xd0])
+    // The shot's slow motion (msm2/hero_timescale.h): the melee system's air assist and the hero's time scale manager.
+    virtual void slowMotion() = 0;                  // 0x10b9400([cache+0x178], 1, -1.0) (the listener)
+    virtual void slowMotionEnd() = 0;               // 0x10b6c30([cache+0x178]) (Local OnExit)
+    virtual bool slowMotionRunning() = 0;           // 0x1100990([cache+0xb0], 4)
+    virtual float actorTimeScale() = 0;             // [actor+0x90]
+    // The state's OnEnters are done: the weapon manager's own HeroWeaponStateFiring is entered (the same frame in MSM2).
+    virtual void entered() = 0;
+};
 
 // The state HTM +0x168 0x1108c30 requested for a WAM move (TM +0x170's query, or an anim transition window's combat
 // query): HeroStateMeleeAir with its data, or HeroStateMeleeTweakSync (the swing kick) with its melee data.
 struct MeleeRequest {
     bool air = false;
     bool synced = false;  // HeroStateMeleeSynced (HostMeleeSynced); neither: the swing kick's HeroStateMeleeTweakSync
+    bool intoCollision = false;  // with synced: HeroStateMeleeIntoCollision on the same host (intoData; data is its base part)
+    msm2::state::MeleeIntoCollisionData intoData{};
     msm2::state::MeleeAirData airData{};
     msm2::state::MeleeData data{};
     uint32_t move = 0;  // the move handle (data +0x9c / +0x2f)
@@ -274,6 +315,9 @@ public:
     virtual bool meleeTransition(const msm2::state::WamAttack& q) = 0;
     virtual const MeleeRequest& meleeRequest() = 0;
     virtual HostWam& wam() = 0;  // the hero's WAM components
+    virtual MeleeGuests* meleeGuests() = 0;  // the GTA peds' reactions (HostEnemies): the guests of HeroStateMeleeAir's manager
+    // The hero's air combat helper [cache+0x228] and the AirCombatMotion components (air_combat_host.h); null: none (the offline tests that build no hero).
+    virtual AirCombatHost* airCombat() { return nullptr; }
     // HeroStateMeleeAirLocal's anim transition windows (0x11a0420 on the ground, 0x119fb80 in the air), its vf28 TM
     // +0x68 TransitionIdle(0, 0, 0, 0, -1, null, 1, ...) and TM +0x2a8(0, 4, 0, 0, 0.2): the requests the kick's
     // CheckTransitions makes too (Ported's KickHost), entered after the air driver's exit (Result::MeleeExit).
@@ -300,6 +344,11 @@ public:
     // body size, which the per-frame body-size selection vf15 0x10b9ff0 applies; 0x10ba890 clears +0xe9f.
     virtual void bodySize(uint32_t mode) = 0;
     virtual void bodySizeClear() = 0;
+    // HTM +0x688 TransitionWeapon(flags, 0, 0) from a Jump-family state's CheckTransitions (HostWebShooter::transitionAir):
+    // true when it requested HeroStateAirFire, whose data is airFireRequest().
+    virtual bool weaponFire(uint32_t flags) = 0;
+    virtual const msm2::state::AirFireData& airFireRequest() = 0;
+    virtual AirFireWeapon& airFireWeapon() = 0;
 };
 
 // Objects outside the driver that the OnEnters write. Air time 0xb24710c and facing blend 0xb247134 live in
@@ -476,6 +525,13 @@ public:
     // HeroStateMeleeAir on AirHooks::meleeRequest(): OnEnter 0x12444a0 around HeroStateJumpLocal_OnEnter, the
     // processor's OnEnter 0x1242f30 with the melee manager's move start (HostWam::start).
     void enterWindup(const AirFrame& f, AirHooks& hooks);
+    void meleeFace(const AirFrame& f, bool force);  // 0x1246ca0
+    // HeroStateAirFire from AirHooks::airFireRequest(): the Local's vf10 and OnEnter 0x1221690 (around HeroStateJumpLocal's), the
+    // processor's OnEnter 0x1221130 (around HeroStateJump_OnEnter), then the weapon's Firing entry (AirFireWeapon::entered).
+    void enterAirFire(const AirFrame& f, AirHooks& hooks);
+    // The WeaponFiredEvent (WeaponBase vf95): the Local's listener 0x1222150.
+    void airFireEvent(AirFireWeapon& weapon);
+    bool airFire() const { return airFire_; }
     // TM +0x170 or a window's TM +0x168 took a WAM move in a jump state: HeroStateMeleeAir (enterWindup), the swing
     // kick (Result::SwingKick) or HeroStateMeleeSynced (Result::MeleeSynced), the driver left.
     Result meleeTaken(const AirFrame& f, AirHooks& hooks);
@@ -501,6 +557,16 @@ public:
     bool overLedge() const { return overLedge_; }
     bool dismount() const { return dismountLock_ != nullptr; }
     bool windup() const { return windup_; }
+    bool driverLive() const { return driverLive_; }  // a Jump-derived driver is entered and not exited (the air combat components' owner)
+    // HeroStateMeleeAir with targets (its processor's SyncedAnimManagerGame, melee_manager.h): the synced attack its guests follow (as
+    // HostMeleeSynced::enemy), its guest peds, and the move's hit on a ped as the melee manager delivered it (the driver's handler 0x1246980).
+    EnemyHero meleeEnemy(const AirFrame& f) const;
+    std::vector<int> meleeGuests() const { return windup_ && meleeMgr_.live() ? meleeGuestPeds_ : std::vector<int>{}; }
+    void meleeHit(const AirFrame& f, int ped);
+    // The move's start packets once its clip reaches the first impact: GTA's damage of them (World::hitPed), as HostMeleeSynced's.
+    // Right before the hero's graph advances by dt: the rate controller's frame (system 0x3b6d10), then the manager's (MeleeManager::preAdvance), MSM2's order.
+    void meleePreAdvance(HostWam& wam, float dt);
+    std::vector<WamHit> meleeHitsDue(float dt);  // dt: the frame's step (the fire's lead, wam.h ImpactFireLead)
     float ceilMargin() const { return t_.ceilMargin; }  // .data 0x99e81d0
     bool dodging() const { return dodge_ != Dodge::None; }
     bool hitReacting() const { return hitReact_; }
@@ -544,6 +610,8 @@ private:
     Result checkTrick(const AirFrame& f, AirHooks& hooks);
     // HeroStateMeleeAirLocal CheckTransitions 0x1244950 (vf26 0x1245de0, vf28 0x1245e80, vf27 JumpVf27, vf29 0x1245d90).
     Result checkMeleeAir(const AirFrame& f, AirHooks& hooks);
+    Result checkState(const AirFrame& f, AirHooks& hooks);  // check() without the post-exit bookkeeping
+    class AirFireCalls;  // HeroStateAirFire's engine calls (air.cpp)
     msm2::state::OverLedgeTail& overLedgeTail() { return *reinterpret_cast<msm2::state::OverLedgeTail*>(drv_ + 0x3a0); }
     msm2::state::OverLedgeLine& overLedgeLine() { return *reinterpret_cast<msm2::state::OverLedgeLine*>(proc_ + 0x498); }
     // The jump processor's vf35 0x12dddb0 with its class's vf36 (OverLedge 0x12f3170 in JumpOverLedge and the top
@@ -594,8 +662,16 @@ private:
     uint8_t* camMgr_ = nullptr;
     msm2::ledge::RefLookup* ledges_ = nullptr;  // enterOverLedge's, for the OverLedge far end
     bool windup_ = false;
+    bool airFire_ = false;               // HeroStateAirFire runs in the driver (jump type 0x31)
+    AirFireWeapon* weapon_ = nullptr;     // its weapon side while airFire_
     msm2::state::MeleeAirStateType meleeType_{};  // the MeleeAir move's WAMHeroStateType_Air
     uint32_t meleeAnimFlags_ = 0;  // anim +0x74 as HeroStateMeleeAir's processor OnEnter writes it (no reader hosted)
+    MeleeManager meleeMgr_;             // the MeleeAir processor's manager +0x498 (a move with targets)
+    std::vector<int> meleeGuestPeds_;   // its guests (the peds the move's start packets went to)
+    uint32_t meleeGuestClass_ = 0;      // their reaction class (the move's variety +0x24)
+    float meleeJoinTime_ = 0.0f;        // the clip time of the move's first hit: the guests' reactions start then
+    float meleeHitTime_ = 0.0f;         // the clip's first impact
+    std::vector<WamHit> meleePending_;  // the start packets until then
     Dodge dodge_ = Dodge::None;
     // The dodge's request (DodgeStateRequest bytes), kept for the processor's exit tests.
     alignas(16) uint8_t dodgeRequest_[0xc4] = {};

@@ -1,4 +1,5 @@
-// HeroStateMeleeSynced and the HeroStateMeleeBase functions it runs (msm2/state_melee_synced.h).
+// HeroStateMeleeBase and HeroStateMeleeSynced (msm2/state_melee_synced.h). The base's functions take the vtable slots a
+// subclass overrides as MeleeBaseSlots, so HeroStateMeleeIntoCollision (melee_into_collision.cpp) runs on them too.
 #include "msm2/state_melee_synced.h"
 
 #include <cstring>
@@ -10,7 +11,7 @@ namespace {
 constexpr float kMinusOne = -1.0f;
 
 // 0x1456130(probe, 1): the trajectory probe at +0x188 reset.
-void ProbeReset(MeleeSynced& s) {
+void ProbeReset(MeleeBase& s) {
   uint8_t* b = reinterpret_cast<uint8_t*>(&s) + 0x188;
   std::memset(b, 0, 0x24c);
   auto put = [&](size_t o, uint32_t v) { std::memcpy(b + o, &v, 4); };
@@ -58,8 +59,10 @@ void LocationInit(MeleeTargetLocation& l, bool entity, uint32_t id, const Mat4& 
   l.pos = {m.r[3].x, m.r[3].y, m.r[3].z};
 }
 
+}  // namespace
+
 // HeroStateMeleeBase vf21 0x1247760.
-void BaseVf21(MeleeSynced& s, MeleeSyncedEngine& e) {
+void MeleeBaseVf21(MeleeBase& s, MeleeSyncedEngine& e) {
   const WamMove& m = e.Move();
   s.animClass = e.Anim().animClass;
   s.f454 = uint8_t((s.f454 & 0xfb) | (m.kind == 5 ? 4 : 0));
@@ -77,9 +80,11 @@ void BaseVf21(MeleeSynced& s, MeleeSyncedEngine& e) {
     s.f454 = uint8_t((s.f454 & 0xf7) | 8);
 }
 
+namespace {
+
 // HeroStateMeleeSynced vf21 0x1252ca0.
 void Vf21(MeleeSynced& s, MeleeSyncedEngine& e) {
-  BaseVf21(s, e);
+  MeleeBaseVf21(s, e);
   const WamMove& m = e.Move();
   const MeleeStateTypeSynced* t = e.StateTypeSynced();
   if (t) {
@@ -102,8 +107,10 @@ void Vf21(MeleeSynced& s, MeleeSyncedEngine& e) {
   if (m.fd0 >> 21 & 1) s.f450 = 0.0f;
 }
 
+}  // namespace
+
 // HeroStateMeleeBase vf11 0x1247170.
-void BaseEnter(MeleeSynced& s, const MeleeData& d, const MeleeSyncedGlobals& g, MeleeSyncedEngine& e) {
+void MeleeBaseEnter(MeleeBase& s, const MeleeData& d, const MeleeSyncedGlobals& g, MeleeSyncedEngine& e, MeleeBaseSlots& v) {
   e.StateOnEnter();
   s.move = d.move;
   s.f154 = d.f33;
@@ -128,7 +135,7 @@ void BaseEnter(MeleeSynced& s, const MeleeData& d, const MeleeSyncedGlobals& g, 
     else
       LocationInit(s.location, entity, id, g.localFrame);
   }
-  Vf21(s, e);
+  v.Vf21();
   e.AddEventHandler(0x1248d78, 0xc26b838, 0x10101);
   e.AddEventHandler(0x1248d84, 0xba86f28, 0);
   e.AddEventHandler(0x1248f10, 0xba79ee8, 0x10101);
@@ -136,8 +143,10 @@ void BaseEnter(MeleeSynced& s, const MeleeData& d, const MeleeSyncedGlobals& g, 
   e.AddEventHandler(0x1248d9c, 0xba79db0, 0x10101);
 }
 
+namespace {
+
 // HeroStateMeleeBase vf22 0x12478b0.
-void Vf22(MeleeSynced& s, const MeleeSyncedGlobals& g, MeleeSyncedEngine& e) {
+void Vf22(MeleeBase& s, const MeleeSyncedGlobals& g, MeleeSyncedEngine& e) {
   e.MoverSetF5c8(g.moverF5c8[0], g.moverF5c8[1], float(sf(g.moverF5c8[2]) * sf(FloatFromBits(0x3c8efa35))));
   if (s.f454 & 2) {
     const Vec3 v = e.MoverVelocity();
@@ -150,7 +159,7 @@ void Vf22(MeleeSynced& s, const MeleeSyncedGlobals& g, MeleeSyncedEngine& e) {
 }
 
 // HeroStateMeleeBase vf23 0x1247960.
-void Vf23(MeleeSynced& s, MeleeSyncedEngine& e) {
+void Vf23(MeleeBase& s, MeleeSyncedEngine& e) {
   if (s.f454 & 0x80) return;
   const WamMove& mv = e.Move();
   const MeleeStateTypeBase* t = e.StateTypeBase();
@@ -189,19 +198,28 @@ void Vf23(MeleeSynced& s, MeleeSyncedEngine& e) {
 }
 
 // HeroStateMeleeBase vf24 0x1247b30.
-void Vf24(MeleeSynced& s, MeleeSyncedEngine& e) {
+void Vf24(MeleeBase& s, MeleeSyncedEngine& e) {
   e.AnimEnter();
   if (s.stance != 0) e.UserRequest(s.stance);
-  e.UserTarget(s.heading, s.move, s.stance == 0);
+  e.UserTarget(s.object, s.heading, s.move, s.stance == 0);
 }
 
-// HeroStateMeleeSynced vf25 0x1252e30 (with HeroStateMeleeBase vf25 0x1247bd0).
-void Vf25(MeleeSynced& s, MeleeSyncedEngine& e) {
+}  // namespace
+
+// HeroStateMeleeBase vf25 0x1247bd0.
+void MeleeBaseVf25(MeleeBase& s, MeleeSyncedEngine& e) {
   if (s.f154 & 1) e.SetAnimRate(0.0f);
   e.Move();
   const int32_t res = e.AnimRequest(s.animClass, s.f450);
   if (res == 0 || res < 0) e.AnimRequestFailed(res);
   if (sf(s.startTime) > sf(0.0f)) e.AnimStartTime(s.startTime);
+}
+
+namespace {
+
+// HeroStateMeleeSynced vf25 0x1252e30.
+void Vf25(MeleeSynced& s, MeleeSyncedEngine& e) {
+  MeleeBaseVf25(s, e);
 
   const WamMove& m = e.Move();
   e.StateTypeSynced();
@@ -242,8 +260,10 @@ void Vf25(MeleeSynced& s, MeleeSyncedEngine& e) {
   if (e.CharacterKind4()) e.Kind4Tag();
 }
 
-// HeroStateMeleeSynced vf26 0x1253370 (with HeroStateMeleeBase vf26 0x1247cd0).
-void Vf26(MeleeSynced& s, MeleeSyncedEngine& e) {
+}  // namespace
+
+// HeroStateMeleeBase vf26 0x1247cd0.
+void MeleeBaseVf26(MeleeBase& s, MeleeSyncedEngine& e) {
   const sf zero = 0.0f;
   e.FillWindow(s.window);
   float a = e.ConfigFloat(0x5c8c0ec0);
@@ -265,6 +285,14 @@ void Vf26(MeleeSynced& s, MeleeSyncedEngine& e) {
   }
   const float f = e.ConfigFloat(0x6552220d);
   s.f456 = uint8_t((s.f456 & 0xfe) | (sf(f) >= zero ? 1 : 0));
+}
+
+namespace {
+
+// HeroStateMeleeSynced vf26 0x1253370.
+void Vf26(MeleeSynced& s, MeleeSyncedEngine& e) {
+  const sf zero = 0.0f;
+  MeleeBaseVf26(s, e);
   if (e.Move().fd0 >> 21 & 1) {
     const float r = e.ConfigFloat(0xd6c41ca8);
     if (sf(r) >= zero) {
@@ -275,7 +303,7 @@ void Vf26(MeleeSynced& s, MeleeSyncedEngine& e) {
 }
 
 // HeroStateMeleeBase vf27 0x1247e20.
-void Vf27(MeleeSynced& s, MeleeSyncedEngine& e) {
+void Vf27(MeleeBase& s, MeleeSyncedEngine& e) {
   const bool actor = e.HasTargetObject();
   if (e.MeleeStart(s.move, uint32_t(s.f456 & 2) * 2u) && (s.f454 & 4)) e.DodgeStart(s.object, s.heading);
   if (s.f454 & 8) {
@@ -297,29 +325,37 @@ void Vf27(MeleeSynced& s, MeleeSyncedEngine& e) {
 }
 
 // HeroStateMeleeBase vf28 0x1247ff0.
-void Vf28(MeleeSynced& s, MeleeSyncedEngine& e) {
+void Vf28(MeleeBase& s, MeleeSyncedEngine& e) {
   if ((s.f454 & 0x10) && sf(s.window438) > sf(0.0f)) e.TargetHold(s.window438);
 }
 
-// HeroStateMeleeBase vf31 0x1248130: a target with HeroInterestData bit 0 ends the locks (vf42 0x1253b40).
-void Vf42(MeleeSynced& s, MeleeSyncedEngine& e);
-void Vf31(MeleeSynced& s, MeleeSyncedEngine& e) {
+// HeroStateMeleeBase vf31 0x1248130: a target with HeroInterestData bit 0 ends the locks (vf42).
+void Vf31(MeleeBase& s, MeleeSyncedEngine& e, MeleeBaseSlots& v) {
   if (s.f455 & 0x80) return;
   e.Move();
   if (e.Action().f2c5) return;
   for (int32_t i = 0; i < s.targetCount; ++i)
     if (e.TargetInterest(uint32_t(s.targets[i]))) {
-      Vf42(s, e);
+      v.Vf42();
       return;
     }
 }
 
-// HeroStateMeleeSynced vf32 0x1253a50 (with HeroStateMeleeBase vf32 0x1248200).
-void Vf32(MeleeSynced& s, MeleeSyncedEngine& e) {
+}  // namespace
+
+// HeroStateMeleeBase vf32 0x1248200.
+void MeleeBaseVf32(MeleeBase& s, MeleeSyncedEngine& e) {
   if (!(sf(0.0f) > sf(s.window43c)) && sf(e.TimeInPhase()) > sf(s.window43c)) {
-    MeleeSyncedUnlock(s, e);
+    MeleeBaseUnlock(s, e);
     s.window43c = kMinusOne;
   }
+}
+
+namespace {
+
+// HeroStateMeleeSynced vf32 0x1253a50.
+void Vf32(MeleeSynced& s, MeleeSyncedEngine& e) {
+  MeleeBaseVf32(s, e);
   if (!(s.f46c & 1)) return;
   const bool manager = e.Manager();
   const bool aligned = manager ? e.ManagerAligned() : true;
@@ -331,7 +367,7 @@ void Vf32(MeleeSynced& s, MeleeSyncedEngine& e) {
         break;
       }
   if (!aligned && waiting) return;
-  MeleeSyncedUnlock(s, e);
+  MeleeBaseUnlock(s, e);
   s.f46c &= 0xfe;
 }
 
@@ -426,7 +462,7 @@ void Vf30(MeleeSynced& s, Vec3* disp, Vec3* face, bool* flag, MeleeSyncedEngine&
 }
 
 // HeroStateMeleeBase vf37 0x1248690: gravity off moves through 0x145a970 until the clip's landing window.
-Vec3 Vf37(MeleeSynced& s, const Vec3& in, MeleeSyncedEngine& e) {
+Vec3 Vf37(MeleeBase& s, const Vec3& in, MeleeSyncedEngine& e) {
   if (!(s.f454 & 0x20)) return in;
   const Vec3 out = e.GravityMove(in);
   const sf t = e.TimeInPhase();
@@ -457,7 +493,7 @@ Vec3 Vf37(MeleeSynced& s, const Vec3& in, MeleeSyncedEngine& e) {
 }
 
 // HeroStateMeleeBase vf33 0x1248250: the web attach component's hold during the clip.
-void Vf33(MeleeSynced& s, MeleeSyncedEngine& e) {
+void Vf33(MeleeBase& s, MeleeSyncedEngine& e) {
   if (!e.WebComp()) return;
   bool on = true;
   if (s.f454 & 0x20) {
@@ -479,7 +515,7 @@ void Vf33(MeleeSynced& s, MeleeSyncedEngine& e) {
 }
 
 // HeroStateMeleeBase vf34 0x1248310: the trajectory probe and the landing rate.
-void Vf34(MeleeSynced& s, MeleeSyncedEngine& e) {
+void Vf34(MeleeBase& s, MeleeSyncedEngine& e) {
   e.Trajectory(s);
   const sf zero = 0.0f;
   if (zero >= sf(s.window440) || zero >= sf(s.window444)) return;
@@ -509,9 +545,22 @@ void Vf42(MeleeSynced& s, MeleeSyncedEngine& e) {
   for (int32_t i = 0; i < s.targetCount; ++i) e.ManagerRelease(uint32_t(s.targets[i]));
 }
 
+// HeroStateMeleeSynced's slots (vtable 0x54499f0).
+struct SyncedSlots final : MeleeBaseSlots {
+  MeleeSynced& s;
+  MeleeSyncedEngine& e;
+  SyncedSlots(MeleeSynced& st, MeleeSyncedEngine& en) : s(st), e(en) {}
+  void Vf21() override { state::Vf21(s, e); }
+  void Vf25() override { state::Vf25(s, e); }
+  void Vf26() override { state::Vf26(s, e); }
+  void Vf30(Vec3* disp, Vec3* face, bool* flag) override { state::Vf30(s, disp, face, flag, e); }
+  void Vf32() override { state::Vf32(s, e); }
+  void Vf42() override { state::Vf42(s, e); }
+};
+
 }  // namespace
 
-void MeleeSyncedReset(MeleeSynced& s, MeleeSyncedEngine& e) {
+void MeleeBaseReset(MeleeBase& s, MeleeSyncedEngine& e) {
   e.InitProcessor();
   TransitionWindowInit(s.window, FloatFromBits(0x7149f2ca));
   s.heading = EntityForward(e);
@@ -525,36 +574,49 @@ void MeleeSyncedReset(MeleeSynced& s, MeleeSyncedEngine& e) {
   s.f454 = 0x08;
   s.f455 = 0x0a;
   ProbeReset(s);
+}
+
+void MeleeSyncedReset(MeleeSynced& s, MeleeSyncedEngine& e) {
+  MeleeBaseReset(s, e);
   s.f46c = uint8_t((s.f46c & 0xe3) | 3);
   s.f464 = 1;
   s.f460 = 2;
   s.f468 = 0;
 }
 
-void MeleeSyncedEnter(MeleeSynced& s, const MeleeData& d, const MeleeSyncedGlobals& g, MeleeSyncedEngine& e) {
-  e.AddEventHandler(0x1254090, 0xba4d980, 0);
-  BaseEnter(s, d, g, e);
-  // vf29 0x1248060.
+void MeleeBaseVf29(MeleeBase& s, const MeleeSyncedGlobals& g, MeleeSyncedEngine& e, MeleeBaseSlots& v) {
   Vf22(s, g, e);
   Vf23(s, e);
   Vf24(s, e);
-  Vf25(s, e);
+  v.Vf25();
   e.ConfigBegin();
-  Vf26(s, e);
+  v.Vf26();
   Vf27(s, e);
   Vf28(s, e);
 }
 
+void MeleeSyncedEnter(MeleeSynced& s, const MeleeData& d, const MeleeSyncedGlobals& g, MeleeSyncedEngine& e) {
+  SyncedSlots v(s, e);
+  e.AddEventHandler(0x1254090, 0xba4d980, 0);
+  MeleeBaseEnter(s, d, g, e, v);
+  MeleeBaseVf29(s, g, e, v);
+}
+
 void MeleeSyncedFrameA(MeleeSynced& s, MeleeSyncedEngine& e) {
+  SyncedSlots v(s, e);
+  MeleeBaseFrameA(s, e, v);
+}
+
+void MeleeBaseFrameA(MeleeBase& s, MeleeSyncedEngine& e, MeleeBaseSlots& v) {
   s.heading = Rotate(s.heading, e.MoverRotation());
   e.MacroSet(0x4000000);
   const Vec3 fwd = EntityForward(e);
   Vec3 face = fwd;
   Vec3 disp{0.0f, 0.0f, 0.0f};
   bool flag = false;
-  Vf31(s, e);
-  Vf32(s, e);
-  Vf30(s, &disp, &face, &flag, e);
+  Vf31(s, e, v);
+  v.Vf32();
+  v.Vf30(&disp, &face, &flag);
   Vec3 a = Vf37(s, disp, e);
   e.TraversalAdjust(&a, &face);
   Vec3 b = a;
@@ -591,7 +653,9 @@ void MeleeSyncedFrameA(MeleeSynced& s, MeleeSyncedEngine& e) {
   e.HeroMove(out, face, flag);
 }
 
-void MeleeSyncedFrameB(MeleeSynced& s, MeleeSyncedEngine& e) {
+void MeleeSyncedFrameB(MeleeSynced& s, MeleeSyncedEngine& e) { MeleeBaseFrameB(s, e); }
+
+void MeleeBaseFrameB(MeleeBase& s, MeleeSyncedEngine& e) {
   const sf zero = 0.0f;
   if (!(zero > sf(s.window438)) && sf(e.TimeInPhase()) > sf(s.window438)) {
     s.window438 = kMinusOne;
@@ -605,9 +669,12 @@ void MeleeSyncedFrameB(MeleeSynced& s, MeleeSyncedEngine& e) {
   Vf34(s, e);
 }
 
-void MeleeSyncedFrameC(MeleeSynced& s, MeleeSyncedEngine& e) { s.heading = e.HeadingAdjust(s.heading); }
+void MeleeBaseFrameC(MeleeBase& s, MeleeSyncedEngine& e) { s.heading = e.HeadingAdjust(s.heading); }
+void MeleeSyncedFrameC(MeleeSynced& s, MeleeSyncedEngine& e) { MeleeBaseFrameC(s, e); }
 
-void MeleeSyncedUnlock(MeleeSynced& s, MeleeSyncedEngine& e) {
+void MeleeSyncedUnlock(MeleeSynced& s, MeleeSyncedEngine& e) { MeleeBaseUnlock(s, e); }
+
+void MeleeBaseUnlock(MeleeBase& s, MeleeSyncedEngine& e) {
   if (!(s.f454 & 0x80)) return;
   e.ActorClear(1);
   e.ActorClear(0x40);
@@ -617,22 +684,26 @@ void MeleeSyncedUnlock(MeleeSynced& s, MeleeSyncedEngine& e) {
   s.f454 &= 0x7f;
 }
 
-void MeleeSyncedExit(MeleeSynced& s, MeleeSyncedEngine& e) {
+void MeleeBaseExit(MeleeBase& s, MeleeSyncedEngine& e) {
   e.BaseExit();
   e.ClearMoverFlags(0xfff5ffdfu);
-  MeleeSyncedUnlock(s, e);
+  MeleeBaseUnlock(s, e);
   e.ActorClear(0x80);
   e.ExitEffect();
   e.ExitAnim(s.f455 & 0x40);
   e.DodgeContinue();
   e.MeleeEnd();
   e.CombatTargetEnd();
+}
+
+void MeleeSyncedExit(MeleeSynced& s, MeleeSyncedEngine& e) {
+  MeleeBaseExit(s, e);
   if (s.f46c & 0x10) e.VerticalReset();
   e.ReleaseComp(&s.anchorComp);
   e.ReleaseComp(&s.managerComp);
 }
 
-void MeleeSyncedGravityOff(MeleeSynced& s, bool ignored, bool enterFlag, MeleeSyncedEngine& e) {
+void MeleeBaseGravityOff(MeleeBase& s, bool ignored, bool enterFlag, MeleeSyncedEngine& e) {
   if (ignored) return;
   if (!(s.f454 & 0x20)) {
     s.f454 |= 0x40;
@@ -645,6 +716,11 @@ void MeleeSyncedGravityOff(MeleeSynced& s, bool ignored, bool enterFlag, MeleeSy
     else
       s.f455 |= 0x20;
   }
+}
+
+void MeleeSyncedGravityOff(MeleeSynced& s, bool ignored, bool enterFlag, MeleeSyncedEngine& e) {
+  if (ignored) return;
+  MeleeBaseGravityOff(s, false, enterFlag, e);
   if (s.f46c & 4) return;
   if (!e.Manager()) return;
   bool synced = false, kind4 = false, third = true;
@@ -660,7 +736,7 @@ void MeleeSyncedGravityOff(MeleeSynced& s, bool ignored, bool enterFlag, MeleeSy
   e.ManagerGuestFlags(synced, kind4, third);
 }
 
-void MeleeSyncedGravityOn(MeleeSynced& s, bool ignored, MeleeSyncedEngine& e) {
+void MeleeBaseGravityOn(MeleeBase& s, bool ignored, MeleeSyncedEngine& e) {
   if (ignored) return;
   s.f454 &= 0xbf;
   if (s.f454 & 0x20) {
@@ -669,6 +745,11 @@ void MeleeSyncedGravityOn(MeleeSynced& s, bool ignored, MeleeSyncedEngine& e) {
     const Vec3 v = e.MoverVelocity();
     if (!(sf(v.y) >= sf(0.0f))) e.SetMoverVyLimit(v.y);
   }
+}
+
+void MeleeSyncedGravityOn(MeleeSynced& s, bool ignored, MeleeSyncedEngine& e) {
+  if (ignored) return;
+  MeleeBaseGravityOn(s, false, e);
   if (s.f46c & 4) return;
   s.f455 |= 2;
   if (e.Manager()) e.ManagerDetach();

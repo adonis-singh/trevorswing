@@ -1,5 +1,7 @@
 #include "conduit.h"
 
+#include <random>
+
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
@@ -62,6 +64,73 @@ uint32_t textCrc(const ConduitValue& v) { return v.kind == ConduitValue::Kind::C
 const msm2::assets::ConfigNode& field(const msm2::assets::ConfigNode& n, const char* name) { return n.at(name); }
 
 }  // namespace
+
+namespace {
+// SyncedAnimImpactDataHero's enums (data/re/enums.tsv 3c019e99, ae8ae56, 80ca62e9, 3b1e2e8d), by value; a field the
+// payload leaves out has value 0.
+const char* const kImpactJoints[] = {"kNone", "igLoc_handCenter_R", "igLoc_handCenter_L", "igLoc_toe_r", "igLoc_toe_l",
+                                     "igLoc_RT_upknee", "igLoc_LF_upknee", "igLoc_RT_loarm", "igLoc_LF_loarm",
+                                     "igLoc_LF_foot_rear_helper", "igLoc_RT_foot_rear_helper"};
+const char* const kImpactTools[] = {"kPunch", "kKick", "kMeleeEquipable"};
+const char* const kImpactLocations[] = {"kImpact_Head", "kImpact_Torso", "kImpact_Leg"};
+const char* const kImpactLevels[] = {"kImpact_None", "kImpact_Light", "kImpact_Medium", "kImpact_Heavy", "kImpact_Extreme"};
+constexpr uint32_t kImpactJoint = 0xb5c2190b, kImpactTool = 0x1a44dccf, kImpactLocation = 0x08f29378, kImpactLevel = 0xb2dda91f;
+constexpr uint32_t kEnumValue = 0xa7cf9ee5;  // AudioAttackType's Dynamic_Enum_Value_Type.EnumValue (the payload's only dynamic enum)
+constexpr uint32_t kImpactPunchEvent = 0x7b71909e, kImpactKickEvent = 0x9387aab9, kImpactEquipableEvent = 0xe21849db;
+constexpr uint32_t kAttackerHero = 3;  // ActorFilterTypes (3b1d202a) kHero | kLocalHero: the local hero's
+
+// The enum value of a payload field: the index of the name whose CRC it holds; -1 for a name outside the enum.
+template <size_t N>
+int impactEnum(std::span<const std::pair<uint32_t, uint32_t>> data, uint32_t field, const char* const (&names)[N]) {
+    for (const auto& [h, v] : data) {
+        if (h != field) continue;
+        for (size_t i = 0; i < N; ++i)
+            if (msm2::assets::NameHash(names[i]) == v) return int(i);
+        return -1;
+    }
+    return 0;
+}
+}  // namespace
+
+bool ImpactConduitEvent(std::span<const std::pair<uint32_t, uint32_t>> payload, bool dead, ConduitEvent* out, const char** level) {
+    const int lv = impactEnum(payload, kImpactLevel, kImpactLevels);
+    const int tool = impactEnum(payload, kImpactTool, kImpactTools);
+    const int joint = impactEnum(payload, kImpactJoint, kImpactJoints);
+    const int location = impactEnum(payload, kImpactLocation, kImpactLocations);
+    if (lv < 0 || joint < 0 || location < 0) throw std::runtime_error("impact sound: an enum name outside SyncedAnimImpactDataHero's");
+    *level = kImpactLevels[lv];
+    ConduitEvent e;
+    if (tool == 0) {
+        e.cls = kImpactPunchEvent;
+        e.fields["UsesLeftHand"] = ConduitValue::Num(joint == 2);
+        e.fields["UsesRightHand"] = ConduitValue::Num(joint == 1);
+    } else if (tool == 1) {
+        e.cls = kImpactKickEvent;
+        e.fields["UsesLeftFoot"] = ConduitValue::Num(joint == 4 || joint == 9);
+        e.fields["UsesRightFoot"] = ConduitValue::Num(joint == 3 || joint == 10);
+    } else if (tool == 2) {
+        e.cls = kImpactEquipableEvent;
+        e.fields["ItemName"] = ConduitValue::Str("");
+    } else {
+        return false;
+    }
+    e.fields["AttackerActorFilterTypes"] = ConduitValue::Num(kAttackerHero);
+    e.fields["IsDead"] = ConduitValue::Num(dead);
+    e.fields["EnemyImpactLocation"] = ConduitValue::Str(kImpactLocations[location]);
+    uint32_t attack = 0;
+    for (const auto& [h, v] : payload)
+        if (h == kEnumValue) attack = v;
+    e.fields["HeroAttackTypeName"] = attack ? ConduitValue{ConduitValue::Kind::Crc, 0, {}, attack} : ConduitValue::Num(0);
+    *out = std::move(e);
+    return true;
+}
+
+ConduitEvent DeathConduitEvent() {
+    ConduitEvent e{0x2ac85d3a, {}};  // DeathEvent
+    e.fields["DeathType"] = ConduitValue::Str("kStandard");
+    e.fields["DamagerActorFilterTypes"] = ConduitValue::Num(kAttackerHero);
+    return e;
+}
 
 ConduitEvent DecodeActorEvent(uint32_t cls, const uint8_t* payload) {
     ConduitEvent e{cls, {}};
@@ -145,8 +214,16 @@ Conduits::Conduits(const msm2::assets::Archives& archives, const std::vector<std
                     const std::string type = field(rn, "Type").text;
                     Response r{type == "kSound" || type == "kWWise", ConduitResponse::Type::Sound, {}};
                     for (const Node& m : field(rn, "FieldMap").items) {
-                        if (field(m, "Op").text != "kMapOpAssign") {
-                            if (r.audible) fail("field op " + field(m, "Op").text + " in a sound response, " + path);
+                        const std::string op = field(m, "Op").text;
+                        const std::string dest = field(field(m, "Dest"), "Value").text;
+                        // kMapOpRandRange into Value: a uniform value between the Value so far and the source
+                        // (enm_aud_shared's ActivatedEvent CHR_STATICRANDVALUE: the stack's 0 to 1).
+                        if (op == "kMapOpRandRange" && dest == "Value") {
+                            r.fields.emplace_back("Value:RandRange", operand(field(m, "Source")));
+                            continue;
+                        }
+                        if (op != "kMapOpAssign") {
+                            if (r.audible) fail("field op " + op + " in a sound response, " + path);
                             continue;
                         }
                         r.fields.emplace_back(field(field(m, "Dest"), "Value").text, operand(field(m, "Source")));
@@ -227,12 +304,13 @@ ConduitResponse Conduits::build(const Response& r, const ConduitEvent& e) const 
         else if (dest == "WwiseActionId") out.id = id(src);
         else if (dest == "GroupId") out.group = id(src);
         else if (dest == "SwitchValue") out.id = WwiseId(text(src).c_str());  // the event's enum value name
-        else if (dest == "Value") {
+        else if (dest == "Value" || dest == "Value:RandRange") {
             const ConduitValue v = resolve(src, e);
             double x = 0;
             if (v.kind == ConduitValue::Kind::Number) x = v.number;
             else if (!number(v.text, x)) fail("parameter value " + v.text);
-            out.value = float(x);
+            if (dest == "Value") out.value = float(x);
+            else out.value = float(out.value + std::uniform_real_distribution<double>(0.0, 1.0)(rng_) * (x - out.value));
         }
     }
     if (r.type == ConduitResponse::Type::Sound && !out.locator) {

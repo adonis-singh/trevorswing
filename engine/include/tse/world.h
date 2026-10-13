@@ -68,7 +68,7 @@ struct WorldView {
     // Per ymap: loaded in this world state. A ymap loads when its parent ymap does; a map-group (IPL) ymap only when
     // its group is active (every map-group ymap is also flagged scripted); another scripted root ymap only when it is
     // active by its own name (REQUEST_IPL of the ymap). Active names are GTA's IPL state (IS_IPL_ACTIVE, recorded by
-    // the Phase 1 plugin: gta/harness/ipl_state.py -> data/gta/ipl_state.json -> engine/tools/ipl_active.py).
+    // the Phase 1 plugin's ctl command ipl_active: IS_IPL_ACTIVE of every group the cache gates).
     std::vector<uint8_t> ymapLoaded;
     WorldView(const Cache& c, const std::unordered_set<std::string>& activeIplGroups);
 
@@ -83,7 +83,7 @@ struct WorldView {
     std::vector<VisibleEntity> visibleEntities(Vec3 camera, const std::array<float, 7>& lodScale) const;
 };
 
-// Active IPL group names, one per line (engine/tools/ipl_active.py).
+// Active IPL group names, one per line (the plugin's ipl_active command).
 std::unordered_set<std::string> readIplGroups(const std::string& path);
 
 // Drawable LOD level for a distance (0 = high .. 3 = very low), skipping empty levels.

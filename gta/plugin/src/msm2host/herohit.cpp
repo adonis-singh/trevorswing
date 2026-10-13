@@ -130,7 +130,7 @@ void HeroHits::reset(int ped) {
     boomAge_ = -1;
 }
 
-std::optional<GtaHit> HeroHits::frame(int ped, const GtaWorld& world) {
+std::optional<GtaHit> HeroHits::frame(int ped, const GtaWorld& world, int carried) {
     const GVec at = g(ENTITY::GET_ENTITY_COORDS(ped, true));
     const GVec pedVel = g(ENTITY::GET_ENTITY_VELOCITY(ped));
     // Vehicle contacts: GTA stops a vehicle against the frozen ped without damage.
@@ -143,7 +143,7 @@ std::optional<GtaHit> HeroHits::frame(int ped, const GtaWorld& world) {
         vel[v] = g(ENTITY::GET_ENTITY_VELOCITY(v));
         const bool contact = boxDistance(v, at) <= kCarContact;
         touch[v] = contact;
-        if (!contact || carTouch_[v] || !carVel_.count(v)) continue;
+        if (!contact || carTouch_[v] || !carVel_.count(v) || v == carried) continue;
         GVec toPed = sub(at, p);
         toPed.z = 0;
         const float l = len(toPed);

@@ -2,7 +2,12 @@
 """One-shot scripted GTA session on the instance GTA_INSTANCE (gtalock.py): take its lock, boot to free roam, run a
 script, collect logs and screenshots, stop the game, release the lock.
 
-  session.py --owner OWNER [--name NAME] [--location legion|mazebank] SCRIPT [ARGS...] [:: SCRIPT [ARGS...]]...
+  session.py --owner OWNER [--name NAME] [--location legion|mazebank] [--keep] [--attach] SCRIPT [ARGS...] [:: SCRIPT [ARGS...]]...
+
+--keep leaves the game running and the lock held when the scripts are done; --attach runs the scripts in OWNER's
+kept game (no boot: Trevor is placed at the location again; no stop). A kept game saves the 2-3 minutes of install,
+boot and shutdown per session; `gta.sh reload [TREE]` puts a newly built plugin into it. End it with `gta.sh stop`
+and `gtalock.py unlock`.
 
 SCRIPT is either
   *.py   run as `python3 SCRIPT ARGS` with cwd gta/harness (so `import gtactl` works) and the environment
@@ -61,6 +66,8 @@ def main() -> None:
     ap.add_argument("--owner", required=True)
     ap.add_argument("--name")
     ap.add_argument("--location", default="legion", choices=boot.LOCATIONS)
+    ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--attach", action="store_true")
     ap.add_argument("script")
     ap.add_argument("args", nargs=argparse.REMAINDER)
     a = ap.parse_args()
@@ -75,10 +82,14 @@ def main() -> None:
     name = a.name or Path(runs[0][0]).stem
     sdir = ROOT / "data" / "gta" / "sessions" / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
     held_before = gtalock.LOCK.is_dir() and gtalock.holder()[0] == a.owner
-    if held_before and gtalock.game_running():
-        print(f"{gtalock.INSTANCE} game of {a.owner} already running (another session)")
+    if a.attach:
+        if not (held_before and gtalock.game_running()):
+            print(f"--attach: no kept {gtalock.INSTANCE} game of {a.owner}")
+            sys.exit(3)
+    elif held_before and gtalock.game_running():
+        print(f"{gtalock.INSTANCE} game of {a.owner} already running (another session; --attach uses it)")
         sys.exit(3)
-    if not held_before and not gtalock.try_lock(a.owner):
+    elif not held_before and not gtalock.try_lock(a.owner):
         sys.exit(3)
     sdir.mkdir(parents=True)
     os.environ["GTA_OWNER"] = a.owner
@@ -87,13 +98,18 @@ def main() -> None:
             "start": time.strftime("%Y-%m-%d %H:%M:%S")}
     rc = 1
     try:
-        info["boot_s"] = round(boot.boot(a.location, str(sdir / "boot.png")), 1)
-        # boot.install built this worktree's committed plugin; retain it with the oracle recording.
-        plugin = ROOT / "gta/plugin/build"
-        info["plugin"] = {
-            "commit": (plugin / "commit").read_text().strip(),
-            **boot.loaded_core(t0),
-        }
+        # The plugin in the game: boot.install built this worktree's committed plugin; a kept game runs what its
+        # boot or the last `gta.sh reload` put in the main checkout's gta/plugin/build.
+        if a.attach:
+            boot.place(a.location, str(sdir / "boot.png"))
+            boot.sh("shot", str(sdir / "boot.png"))
+            info["plugin"] = {"commit": (boot.MAIN / "gta/plugin/build/commit").read_text().strip(), "attached": True}
+        else:
+            info["boot_s"] = round(boot.boot(a.location, str(sdir / "boot.png")), 1)
+            info["plugin"] = {
+                "commit": (ROOT / "gta/plugin/build/commit").read_text().strip(),
+                **boot.loaded_core(t0),
+            }
         ts = time.time()
         for script, *args in runs:
             script = Path(script).resolve()
@@ -121,11 +137,13 @@ def main() -> None:
         if " fault" in (sdir / "ctl_out.txt").read_text(errors="replace") or (sdir / "hang.txt").exists():
             for f in ("TrevorSwingCore.dll", "commit"):
                 shutil.copy2(ROOT / "gta/plugin/build" / f, sdir / f)
-        subprocess.run([str(HARNESS / "gta.sh"), "stop"], check=False)
+        kept = a.keep or a.attach
+        if not kept:
+            subprocess.run([str(HARNESS / "gta.sh"), "stop"], check=False)
         for src in (gtalock.RUN / "console.log", GTA / "ScriptHookV.log", GTA / "TrevorSwing.error.txt"):
             if src.exists():
                 shutil.copy2(src, sdir / src.name)
-        if not held_before:
+        if not held_before and not kept:
             gtalock.unlock()
         info["rc"] = rc
         info["total_s"] = round(time.time() - t0, 1)

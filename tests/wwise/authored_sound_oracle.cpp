@@ -99,7 +99,7 @@ int main(int argc,char** argv) {
     }
     if(argc==2) {
       assets::Archives archives(std::string(std::getenv("HOME"))+"/Games/MSM2");
-      Installed(archives,argv[1],"peter",8614);Installed(archives,argv[1],"miles",10166);
+      Installed(archives,argv[1],"peter",8891);Installed(archives,argv[1],"miles",10569);
     }
     std::printf("authored sound50000 scalar cases+installed/%zu checks/%zu differences\n",checks,bad);
     return bad?1:0;

@@ -8,6 +8,7 @@
 #include <cstring>
 #include <map>
 #include <set>
+#include <stdexcept>
 
 #include "msm2/anim_initanim.h"
 #include "msm2/animgraph.h"
@@ -19,6 +20,10 @@ namespace {
   std::fprintf(stderr, "animgraph: %s %#x\n", what, v);
   std::abort();
 }
+
+// The audio payload types a bound graph's events hold from the install with their authored payloads (Clips::Events):
+// SoundEvent, FootstepEvent, DialogEvent.
+bool IsAuthoredEvent(uint32_t type) { return type == 0x3609711f || type == 0xf786c9b6 || type == 0xb3badb74; }
 
 float Bits(uint32_t u) {
   float f;
@@ -350,7 +355,7 @@ std::shared_ptr<const Data> Data::Load(const std::string& path) {
   std::fseek(f, 0, SEEK_SET);
   if (std::fread(r.d.data(), 1, r.d.size(), f) != r.d.size()) Fail("short read");
   std::fclose(f);
-  if (r.d.size() < 8 || std::memcmp(r.d.data(), "TSAG0004", 8) != 0) Fail("not a TSAG0004 file (anim/graph_data.py)");
+  if (r.d.size() < 8 || std::memcmp(r.d.data(), "TSAG0006", 8) != 0) Fail("not a TSAG0006 file (anim/graph_data.py)");
   r.o = 8;
   auto data = std::make_shared<Data>();
   for (uint32_t n = r.U32(); n; --n) {
@@ -363,9 +368,15 @@ std::shared_ptr<const Data> Data::Load(const std::string& path) {
   }
   for (uint32_t n = r.U32(); n; --n) {
     ClipDef c;
-    c.key = r.U32();
+    c.id = c.key = r.U32();
     c.kind = ClipDef::Kind(r.U32());
+    if (c.kind == ClipDef::Clip || c.kind == ClipDef::Group) {
+      c.key = r.U32();
+      c.animset = r.U32();
+    }
     if (c.kind == ClipDef::Clip) {
+      c.asset = r.U32();
+      c.asset |= uint64_t(r.U32()) << 32;
       c.flags = r.U32();
       c.fps = Bits(r.U32());
       c.duration = Bits(r.U32());
@@ -389,6 +400,7 @@ std::shared_ptr<const Data> Data::Load(const std::string& path) {
         }
       }
     } else if (c.kind == ClipDef::Group) {
+      c.next = r.U32();
       c.defaultEntry = r.U32();
       c.group.resize(r.U32());
       for (GroupEntry& e : c.group) {
@@ -408,15 +420,37 @@ std::shared_ptr<const Data> Data::Load(const std::string& path) {
         // weights' sum, and one without weight cannot choose among several variants.
         uint32_t sum = 0;
         for (uint8_t w : e.weights) sum += w;
-        if (!(e.flags & 1) && e.variants.size() > 1 && (sum != e.weightSum || sum == 0)) Fail("group weights", c.key);
+        if (!(e.flags & 1) && e.variants.size() > 1 && (sum != e.weightSum || sum == 0)) Fail("group weights", c.id);
       }
     } else if (c.kind != ClipDef::Missing) {
       Fail("bad clip kind", c.kind);
     }
-    data->clips.emplace(c.key, std::move(c));
+    if (!data->clips.emplace(c.id, std::move(c)).second) Fail("clip id written twice");
+  }
+  for (uint32_t n = r.U32(); n; --n) data->eventTypes.insert(r.U32());
+  for (uint32_t n = r.U32(); n; --n) {
+    const uint32_t type = r.U32();
+    data->droppedEventTypes[type] = r.U32() != 0;
   }
   if (r.o != r.d.size()) Fail("trailing bytes in graph data");
+  for (const auto& [id, c] : data->clips) {
+    if (c.next != 0 && !data->clips.count(c.next)) Fail("group without its next animset's record", id);
+    for (const GroupEntry& e : c.group)
+      for (const uint32_t v : e.variants)
+        if (const auto clip = data->clips.find(v); clip == data->clips.end() || clip->second.kind != ClipDef::Clip)
+          Fail("group variant", v);
+  }
   return data;
+}
+
+bool Data::CarriesEvent(uint32_t type) const {
+  if (eventTypes.count(type)) return true;
+  const auto dropped = droppedEventTypes.find(type);
+  if (dropped == droppedEventTypes.end() || dropped->second) return false;
+  char what[160];
+  std::snprintf(what, sizeof what, "animgraph: clip event type %#x is on the graph's clips but not in the graph data "
+                "(anim/graph_data.py EVENT_TYPES)", type);
+  throw std::logic_error(what);
 }
 
 const ClassDef& Data::Class(uint32_t hash) const {
@@ -479,6 +513,10 @@ void Graph::SetInstancePhase(uint32_t handle, uint16_t loops, float phase) {
   in->loops = loops;
   in->phase = phase;
   in->prevPhase = phase;
+}
+
+void Graph::SetInstanceRate(uint32_t handle, float rate) {
+  if (Instance* in = Find(handle)) in->rate = rate;
 }
 
 void Graph::SetInstanceTag(const Instance& probe, uint32_t key, uint32_t value) {
@@ -673,33 +711,28 @@ int64_t MatchGroupEntry(const ClipDef& c, const TagSet& tags) {
   return best;
 }
 
-ResolvedClip ResolveClip(const Data& data, VariantHistory& history, uint32_t key, const TagSet& tags,
-                         uint16_t prevEntry, uint32_t rng[4], bool noCommit) {
-  const auto it = data.clips.find(key);
-  if (it == data.clips.end()) Fail("clip key not in the data", key);
-  const ClipDef& c = it->second;
+ResolvedClip ResolveEntry(const Data& data, VariantHistory& history, const ClipDef& c, const TagSet& tags,
+                          uint16_t prevEntry, uint32_t rng[4], bool noCommit) {
   if (c.kind == ClipDef::Clip) return {0, &c, 0xffff, false};
   if (c.kind == ClipDef::Missing) return {1, nullptr, 0xffff, false};
   bool drew = false;
-  auto variant = [&](uint32_t e) {  // 0x28f7e80, then the variant's lookup (0x308def0, 0x28f81d0)
+  auto variant = [&](uint32_t e) {  // 0x28f7e80, then the variant's lookup in the same animset (0x308def0, 0x28f81d0)
     const GroupEntry& g = c.group[e];
-    uint8_t& last = history.At(key, e);
-    if (history.observe) history.observe(key, e, g, last, rng, noCommit);
+    uint8_t& last = history.At(c.id, e);
+    if (history.observe) history.observe(c.id, e, g, last, rng, noCommit);
     const uint32_t v = PickVariant(g.flags, g.weights.data(), 1, uint32_t(g.variants.size()), g.weightSum, last,
                                    rng, noCommit);
     drew |= g.variants.size() > 1;
     if (!noCommit) last = uint8_t(v);
-    if (v >= g.variants.size()) Fail("variant pick outside the group entry", key);
-    const auto clip = data.clips.find(g.variants[v]);
-    if (clip == data.clips.end() || clip->second.kind != ClipDef::Clip) Fail("group variant", g.variants[v]);
-    return &clip->second;
+    if (v >= g.variants.size()) Fail("variant pick outside the group entry", c.id);
+    return &data.clips.at(g.variants[v]);
   };
   const uint32_t n = uint32_t(c.group.size());
   const uint16_t flags = tags.Flags(), count = tags.Count();
   if (flags & 2) {  // 28f71be: any mode or an empty set: a random entry, reported as no entry
     drew = true;
     const uint32_t e = uint32_t(RandomRange(rng, 0, int32_t(n) - 1));
-    if (e >= n) Fail("random group entry outside the group", key);
+    if (e >= n) Fail("random group entry outside the group", c.id);
     const ClipDef* clip = variant(e);
     return {0, clip, 0xffff, drew};
   }
@@ -709,6 +742,17 @@ ResolvedClip ResolveClip(const Data& data, VariantHistory& history, uint32_t key
   if (uint16_t(best) == prevEntry) return {2, nullptr, prevEntry, false};
   const ClipDef* clip = variant(uint32_t(best));
   return {0, clip, uint16_t(best), drew};
+}
+
+ResolvedClip ResolveClip(const Data& data, VariantHistory& history, uint32_t key, const TagSet& tags,
+                         uint16_t prevEntry, uint32_t rng[4], bool noCommit) {
+  const auto it = data.clips.find(key);
+  if (it == data.clips.end()) Fail("clip key not in the data", key);
+  // 28f8829..28f88b4: status 1 goes on to the next animset; 0 and 2 return.
+  for (const ClipDef* c = &it->second;; c = &data.clips.at(c->next)) {
+    const ResolvedClip r = ResolveEntry(data, history, *c, tags, prevEntry, rng, noCommit);
+    if (r.status != 1 || c->next == 0) return r;
+  }
 }
 
 // ---- node durations ---------------------------------------------------------------------------------------
@@ -1023,9 +1067,9 @@ void Graph::Evaluate(Instance& in, uint32_t off, const Emit* emit, uint32_t* cli
           if (in.flags & 0x10000000) Fail("clip node of an instance with flag 0x10000000 (0x291fba0, not ported)");
           // 0x28dbef0 resolves the clip and its animset/model modifier together (0x28f87c0). A recorded blob's
           // +0x48 is a game-pool handle; the host builds the same modifier from this stack's bone data.
-          if (emit->played) emit->played->insert(c->key);
-          const bool bulk = !emit->attached || emit->attached->count(c->key);
-          if (uint8_t* cmd = cmds->ClipModified(emit->clips.Get(c->key, bulk), emit->clips.Modifier(c->key),
+          if (emit->played) emit->played->insert(c->id);
+          const bool bulk = !emit->attached || emit->attached->count(c->id);
+          if (uint8_t* cmd = cmds->ClipModified(emit->clips.Get(*c, bulk), emit->clips.Modifier(*c),
                                                t, t, t0, flags, tag)) {
             // 28de0e4..28de267: instance/node event time mapping and delivery identity after the emitter.
             auto put = [cmd]<class T>(uint32_t offset, T value) { std::memcpy(cmd + offset, &value, sizeof value); };
@@ -1211,13 +1255,21 @@ bool Graph::NodeEvents(const Instance& in, uint32_t off, bool frame, float end, 
   }
 }
 
+// Whether a query for a payload type can have an answer: every query of 0x28d7820's wildcards (0, 0xffffffff), a
+// bound graph's authored audio types, else the types the data carries (Data::CarriesEvent throws for a dropped one).
+bool Graph::Answers(uint32_t type) const {
+  return type == 0 || type == 0xffffffffu || (eventSource_ && IsAuthoredEvent(type)) || data_->CarriesEvent(type);
+}
+
 std::optional<Graph::Event> Graph::FirstEvent(const Instance& in, uint32_t type) const {
+  if (!Answers(type)) return std::nullopt;
   std::vector<Event> e = eventSource_ ? BoundEvents(in, type, 1) : EventsOf(in, type);
   if (e.empty()) return std::nullopt;
   return e.front();
 }
 
 std::vector<Graph::Event> Graph::EventsOf(const Instance& in, uint32_t type) const {
+  if (!Answers(type)) return {};
   if (eventSource_) return BoundEvents(in, type, 0);
   std::vector<Event> all;
   NodeEvents(in, in.cls->root(), false, in.duration - 1e-4f, all);  // 0x28db610: to FLT_MAX, clamped to the duration
@@ -1304,7 +1356,7 @@ std::vector<Graph::Event> Graph::DescribeEvents(std::span<const pose::CommandEve
   return out;
 }
 
-Graph::RootPose Graph::RootMotion(const Instance& in, float t0, float t1, const Clips& clips) const {
+pose::RootBlock Graph::RootMotionBlock(const Instance& in, float t0, float t1, const Clips& clips) const {
   const float end = in.duration - 1e-4f;
   const bool apart = std::fabs(t0 - t1) > 1e-4f;
   t0 = MaxSS(t0, 0.0f);
@@ -1316,7 +1368,11 @@ Graph::RootPose Graph::RootMotion(const Instance& in, float t0, float t1, const 
   pose::Commands cmds(0x2000, 0x32, 0);
   EvaluateAt(in, t0, t1, cmds, clips, nullptr);
   cmds.Finish();
-  const pose::Root r = pose::RootMotion(cmds);
+  return pose::RootMotionBlock(cmds);
+}
+
+Graph::RootPose Graph::RootMotion(const Instance& in, float t0, float t1, const Clips& clips) const {
+  const pose::Root r = RootMotionBlock(in, t0, t1, clips).pair[0];
   return {r.q, r.t};
 }
 
@@ -1412,48 +1468,60 @@ Clips::Clips(const assets::Archives& archives, std::span<const std::string> anim
   for (const std::string& path : animsets) {
     const std::vector<uint8_t> asset = archives.Extract(path);
     modifiers_.push_back(std::make_unique<pose::Modifier>(rig, asset));
-    const pose::Modifier* modifier = modifiers_.back()->Empty() ? nullptr : modifiers_.back().get();
-    const auto lookup = assets::Dat1(asset).Section(0xB79CF1D7);
-    for (size_t o = 0; o + 24 <= lookup.size(); o += 24) {
-      uint32_t key, kind;
-      uint64_t id;
-      std::memcpy(&key, lookup.data() + o, 4);
-      std::memcpy(&kind, lookup.data() + o + 4, 4);
-      std::memcpy(&id, lookup.data() + o + 12, 8);
-      if (kind != 1 && assets_.emplace(key, id).second) modifierOf_.emplace(key, modifier);
-    }
   }
 }
 
-const pose::Modifier* Clips::Modifier(uint32_t key) const {
-  const auto it = modifierOf_.find(key);
-  if (it == modifierOf_.end()) Fail("modifier clip key in no animset of the stack", key);
-  return it->second;
+const pose::Modifier* Clips::Modifier(const ClipDef& clip) const {
+  if (clip.animset >= modifiers_.size()) Fail("modifier of an animset the stack does not have", clip.id);
+  const pose::Modifier& m = *modifiers_[clip.animset];
+  return m.Empty() ? nullptr : &m;
 }
 
+// Payload-less config markers the graph data carries (anim/graph_data.py MARKER_EVENTS): the table entry's hash is their type.
+static bool IsMarkerEvent(uint32_t type) { return type==0xb4549942; }
+
 std::span<const ClipEvent> Clips::Events(const ClipDef& clip) const {
-  if (const auto found=events_.find(clip.key);found!=events_.end()) return found->second;
-  const auto asset=assets_.find(clip.key);
-  if (asset==assets_.end()) Fail("event clip key in no animset of the stack",clip.key);
-  const auto bytes=archives_.Extract(asset->second);
+  if (const auto found=events_.find(clip.id);found!=events_.end()) return found->second;
+  const auto bytes=archives_.Extract(clip.asset);
   auto native=assets::ClipEvents(assets::Dat1(bytes));
   std::vector<ClipEvent> events;
+  std::vector<const ClipEvent*> plain,markers;
+  for (const auto& prior:clip.events) (IsMarkerEvent(prior.type)?markers:plain).push_back(&prior);
   size_t metadata=0;
   for (auto& e:native) {
-    if (metadata<clip.events.size()) {
-      const auto& prior=clip.events[metadata];
+    if (metadata<plain.size()) {
+      const auto& prior=*plain[metadata];
       if (prior.type==e.type&&prior.group==e.group&&prior.time==e.time&&prior.kind==e.kind) {
         events.push_back(prior);events.back().nativeIndex=e.index;++metadata;continue;
       }
     }
-    if (e.type==0x3609711f||e.type==0xf786c9b6||e.type==0xb3badb74) {
+    if (IsAuthoredEvent(e.type)) {
       ClipEvent audio;audio.type=e.type;audio.group=e.group;audio.time=e.time;audio.kind=e.kind;
       audio.nativeIndex=e.index;
       audio.authored=std::move(e);events.push_back(std::move(audio));
     }
   }
-  if (metadata!=clip.events.size()) Fail("event metadata does not match the installed clip",clip.key);
-  return events_.emplace(clip.key,std::move(events)).first->second;
+  size_t matched=0;
+  if (!markers.empty()) {  // the table's entries without a payload object, matched by hash, group, kind and time
+    const assets::Dat1 dat(bytes);
+    const auto head=dat.Section(0xDBF17DE9),data=dat.Section(0x6962F7DE);
+    if (head.size()<8) Fail("native event clip header truncated",clip.id);
+    const uint16_t groups=At<uint16_t>(head.data()),count=At<uint16_t>(head.data()+2);
+    const size_t table=(groups?4*size_t(groups)+4:0)+At<uint32_t>(head.data()+4);
+    if (table>data.size()||16*size_t(count)>data.size()-table) Fail("native event clip table truncated",clip.id);
+    for (uint32_t i=0;i<count&&matched<markers.size();++i) {
+      const uint8_t* entry=data.data()+table+16*i;
+      const size_t offset=4*size_t(At<uint16_t>(entry+12));  // a u16, as FindEvent's (293933f)
+      if (offset<=data.size()&&data.size()-offset>=8) continue;
+      const auto& prior=*markers[matched];
+      if (prior.type==At<uint32_t>(entry)&&prior.group==At<uint32_t>(entry+4)&&prior.kind==At<uint16_t>(entry+8)&&prior.time==At<uint16_t>(entry+10)) {
+        events.push_back(prior);events.back().nativeIndex=i;++matched;
+      }
+    }
+    std::stable_sort(events.begin(),events.end(),[](const ClipEvent& a,const ClipEvent& b){return a.nativeIndex<b.nativeIndex;});
+  }
+  if (metadata!=plain.size()||matched!=markers.size()) Fail("event metadata does not match the installed clip",clip.id);
+  return events_.emplace(clip.id,std::move(events)).first->second;
 }
 
 const ClipEvent* Clips::FindEvent(const Data& data, const pose::CommandEvent& event) const {
@@ -1488,20 +1556,19 @@ const ClipEvent* Clips::FindEvent(const Data& data, const pose::CommandEvent& ev
   Fail("native event payload not owned by clips");
 }
 
-const pose::Clip& Clips::Get(uint32_t key, bool bulk) const {
-  auto it = loaded_.find(key);
+const pose::Clip& Clips::Get(const ClipDef& clip, bool bulk) const {
+  auto it = loaded_.find(clip.id);
   if (it == loaded_.end()) {
-    auto a = assets_.find(key);
-    if (a == assets_.end()) Fail("clip key in no animset of the stack", key);
+    if (clip.kind != ClipDef::Clip) Fail("not a clip", clip.id);
     Loaded l;
-    std::vector<uint8_t> asset = archives_.Extract(a->second);
+    std::vector<uint8_t> asset = archives_.Extract(clip.asset);
     l.clip = std::make_unique<assets::AnimClip>(asset, assets::AnimClip::Frames::kBulk);
     l.record = std::make_unique<pose::Clip>(*l.clip);
     if (l.clip->HasBulk()) {
       l.resident = std::make_unique<assets::AnimClip>(std::move(asset), assets::AnimClip::Frames::kResident);
       l.residentRecord = std::make_unique<pose::Clip>(*l.resident);
     }
-    it = loaded_.emplace(key, std::move(l)).first;
+    it = loaded_.emplace(clip.id, std::move(l)).first;
   }
   const Loaded& l = it->second;
   return bulk || !l.residentRecord ? *l.record : *l.residentRecord;
@@ -1510,6 +1577,8 @@ const pose::Clip& Clips::Get(uint32_t key, bool bulk) const {
 std::string HeroActor(std::string_view hero) {
   if (hero == "peter") return "actors/HRM_BDY_firstHero/Hero_SpiderMan.actor";
   if (hero == "miles") return "actors/HRM_BDY_firstHero/Hero_MilesMorales.actor";
+  // The GTA peds' MSM2 enemy (docs/re/enemy-react.md): the unarmed Kraven hunter.
+  if (hero == "hunter") return "characters/enemy/enm_kraven_unarmed/actors/enm_kraven_melee.actor";
   Fail("no body actor for this hero");
 }
 
@@ -1522,6 +1591,8 @@ std::string HeroModel(std::string_view hero) {
   // ground-outputs modifier +0x54 identifies Peter's base model; the suit catalogue resolves Miles' base likewise.
   if (hero == "peter") return R"(characters\hero\hero_spiderman_base\hero_spiderman_base.model)";
   if (hero == "miles") return R"(characters\hero\hero_spiderman_miles_base\hero_spiderman_miles_base.model)";
+  // The hunter's body parts share one rig (assets/extract_skeleton.py hunter).
+  if (hero == "hunter") return R"(characters\enemy\enm_kraven_machete_male\export\tor_04.model)";
   Fail("no model for this hero");
 }
 

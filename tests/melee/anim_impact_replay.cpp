@@ -28,7 +28,40 @@ struct Inside {
 };
 
 struct ReplayEnv : ai::Env {
-  void SyncedImpact(uint32_t) override { throw std::runtime_error("anim_impact_replay: the takes have no target impacts"); }
+  // The takes of anim_impact.spec have no target impacts (kinds 2, 5, 6); finisher_impact_replay replays those.
+  [[noreturn]] static void none() { throw std::runtime_error("anim_impact_replay: the takes have no target impacts"); }
+  Obj ImpactData(uint32_t) override { none(); }
+  uint32_t SyncIndex(uint32_t i) override { return at<uint32_t>(post, 0x190 + 0x158 * size_t(i)); }  // the record's +0x138, unchanged by a fire
+  Obj MoveState(uint32_t, uint32_t) override { none(); }
+  Obj HeroComponent(uint32_t) override { none(); }
+  Obj HeroActor() override { none(); }
+  uint32_t HeroHandle() override { none(); }
+  const float* HeroPosition() override { none(); }
+  Obj Resolve(uint32_t) override { none(); }
+  const float* ActorPosition(Obj) override { none(); }
+  float StateDt() override { none(); }
+  bool ClipFields(uint32_t, float*, float*) override { none(); }
+  bool GraphHandle(uint32_t) override { none(); }
+  bool GraphTime(float*) override { none(); }
+  bool SyncedA(Obj) override { none(); }
+  bool SyncedB(Obj, uint32_t, uint32_t) override { none(); }
+  uint32_t SyncedParticipant(Obj, uint32_t) override { none(); }
+  void SyncedPoint(Obj, uint32_t, float[3]) override { none(); }
+  void SyncedOffset(Obj, uint32_t, const float*, const float[3], float[3]) override { none(); }
+  float SyncedWeight(Obj, uint32_t) override { none(); }
+  void SendAttackFailed(const uint8_t*, uint32_t, uint32_t) override { none(); }
+  void NewRequest(uint8_t*) override { none(); }
+  void SetProperty(uint8_t*, uint32_t, const void*, uint32_t) override { none(); }
+  void MoveDamage(Obj, uint8_t*, uint32_t, int32_t) override { none(); }
+  void HitEffect(uint32_t, const float[3], const float[3], const float[3], uint8_t*) override { none(); }
+  void SendRequest(uint8_t*, int32_t, int32_t, Obj) override { none(); }
+  uint32_t JointHash(int32_t) override { none(); }
+  bool JointPosition(uint32_t, float[3]) override { none(); }
+  void Special1157e70(Obj, uint32_t) override { none(); }
+  bool TargetVf20A(Obj) override { none(); }
+  bool TargetVf20B(Obj) override { none(); }
+  bool TargetBehavior(Obj) override { none(); }
+  void TargetImpact(Obj) override { none(); }
   const ts::Call* call = nullptr;
   std::map<std::string, Inside>* hooks = nullptr;
   std::span<const uint8_t> post;
@@ -55,11 +88,13 @@ struct ReplayEnv : ai::Env {
   uint32_t MoveF2a4(uint32_t) override { return at<uint32_t>(def(), 0x2a4); }
   uint8_t MoveF2c2(uint32_t) override { return at<uint8_t>(def(), 0x2c2); }
   bool ClipPlaying(uint32_t) override { return !in("ai_clip").empty(); }
-  float ClipTime(uint32_t, float dt) override {
+  bool ClipTime(uint32_t, float dt, float* t) override {
+    if (in("ai_clip").empty()) return false;
     const auto n = one("ai_clip")->post_dump("node");
     float a = dt * 0.1f * at<float>(n, 0x404);  // [0x993a0c8] 0.1
     a = a < 0.01f ? a : 0.01f;                   // vminss 0x3c23d70a
-    return a + at<float>(n, 0x400) * at<float>(n, 0x3f4);
+    *t = a + at<float>(n, 0x400) * at<float>(n, 0x3f4);
+    return true;
   }
   std::vector<float> ImpactTimes(uint32_t) override {
     std::vector<float> t;

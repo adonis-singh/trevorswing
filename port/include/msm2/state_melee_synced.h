@@ -35,7 +35,8 @@ struct MeleeTargetLocation {
 static_assert(sizeof(MeleeTargetLocation) == 0x28 && offsetof(MeleeTargetLocation, pos) == 0x14 &&
               offsetof(MeleeTargetLocation, flags) == 0x26);
 
-struct MeleeSynced {
+// HeroStateMeleeBase (0x458 bytes).
+struct MeleeBase {
   uint8_t pad0[0x1c];
   uint32_t self;          // +0x1c the state's handle
   uint8_t pad20[0xe8 - 0x20];
@@ -75,7 +76,17 @@ struct MeleeSynced {
                           // +0x448, 5 HeroStateType +0x2e, 6 landing rate set, 7 skip vf31
   uint8_t f456;           // +0x456 bit 0 the clip's 0x6552220d range >= 0, 1 the melee start's flag 4, 2 vf20 ran
   uint8_t pad457;
-  // HeroStateMeleeSynced.
+};
+static_assert(offsetof(MeleeBase, self) == 0x1c && offsetof(MeleeBase, stateFlags) == 0xe8 &&
+              offsetof(MeleeBase, window) == 0x100 && offsetof(MeleeBase, targets) == 0x130 &&
+              offsetof(MeleeBase, object) == 0x13c && offsetof(MeleeBase, heading) == 0x144 &&
+              offsetof(MeleeBase, location) == 0x160 && offsetof(MeleeBase, probe) == 0x188 &&
+              offsetof(MeleeBase, probePos) == 0x3d4 && offsetof(MeleeBase, probeTime) == 0x424 &&
+              offsetof(MeleeBase, probeHit) == 0x42c && offsetof(MeleeBase, window430) == 0x430 &&
+              offsetof(MeleeBase, startTime) == 0x44c && offsetof(MeleeBase, f454) == 0x454 && sizeof(MeleeBase) == 0x458);
+
+// HeroStateMeleeSynced: the base, then its own words from +0x458.
+struct MeleeSynced : MeleeBase {
   uint32_t managerComp;   // +0x458 the SyncedAnimManagerGame component's handle (vf25)
   uint32_t anchorComp;    // +0x45c the anchor modifier component's handle (SAAMFixedDistance / AlignToTargetLocation)
   uint32_t f460;          // +0x460 HeroStateType +0xa4 (2): the manager prius +0x24
@@ -85,15 +96,7 @@ struct MeleeSynced {
                           // +0x28, 3 no motion away from the target, 4 vertical component acquired
   uint8_t pad46d[3];
 };
-static_assert(offsetof(MeleeSynced, self) == 0x1c && offsetof(MeleeSynced, stateFlags) == 0xe8 &&
-              offsetof(MeleeSynced, window) == 0x100 && offsetof(MeleeSynced, targets) == 0x130 &&
-              offsetof(MeleeSynced, object) == 0x13c && offsetof(MeleeSynced, heading) == 0x144 &&
-              offsetof(MeleeSynced, location) == 0x160 && offsetof(MeleeSynced, probe) == 0x188 &&
-              offsetof(MeleeSynced, probePos) == 0x3d4 && offsetof(MeleeSynced, probeTime) == 0x424 &&
-              offsetof(MeleeSynced, probeHit) == 0x42c && offsetof(MeleeSynced, window430) == 0x430 &&
-              offsetof(MeleeSynced, startTime) == 0x44c && offsetof(MeleeSynced, f454) == 0x454 &&
-              offsetof(MeleeSynced, managerComp) == 0x458 && offsetof(MeleeSynced, f46c) == 0x46c &&
-              sizeof(MeleeSynced) == 0x470);
+static_assert(sizeof(MeleeSynced) == 0x470);
 
 // The move's anim (move +0x98, the picked WAMAnimVarietyPlug).
 struct MeleeMoveAnim {
@@ -165,7 +168,9 @@ struct MeleeSyncedEngine {
   // ---- vf24
   virtual void AnimEnter() = 0;  // graph +0x74 = (+0x74 & ~0x100) | 4, then 0x28cb150(graph, 0)
   virtual void UserRequest(uint32_t hash) = 0;               // 0xfbb0a0([cache+0x1f0], hash)
-  virtual void UserTarget(const Vec3& heading, uint32_t move, bool noStance) = 0;  // 0xfbb590([cache+0x1f0], ..)
+  // 0xfbb590([cache+0x1f0], 0x28a8970(&target), &heading, move, noStance): the attack tags from the move's target
+  // actor (none: target 0 or one that no longer resolves).
+  virtual void UserTarget(uint32_t target, const Vec3& heading, uint32_t move, bool noStance) = 0;
   // ---- vf25
   virtual void SetAnimRate(float rate) = 0;                  // 0x28ce590(graph, rate, 0)
   virtual int32_t AnimRequest(uint32_t cls, float blend) = 0;  // AnimGraph_Request 0x28c7080(graph, &res, cls, 0, blend, 0)
@@ -265,7 +270,7 @@ struct MeleeSyncedEngine {
   virtual void WebRelease() = 0;                             // 0xf19960(comp)
   // 0x1455380(actor, +0x188, from, vel, -|mover +0x61c|, 1e30, 0.05, 0, 0, 1): the trajectory probe from the actor
   // position + 0.05 up with the mover velocity (its y the mover +0x718 limit unless +0x77c bit 5).
-  virtual void Trajectory(MeleeSynced& s) = 0;
+  virtual void Trajectory(MeleeBase& s) = 0;
   virtual float AnimRate() = 0;                              // 0x28cc700(graph, 0)
   // ---- batch C (vf35 0x1248540)
   virtual Vec3 HeadingAdjust(const Vec3& heading) = 0;       // 0x3533ae0([cache+0x100], &out, actor pos, &heading)
@@ -282,6 +287,38 @@ struct MeleeSyncedEngine {
   virtual void CombatTargetEnd() = 0;                        // 0xf26f10([cache+0x1a8], 0)
   virtual void ReleaseComp(uint32_t* handle) = 0;            // 0x29bd730(&handle)
 };
+
+// The vtable slots HeroStateMeleeBase's own functions call and a subclass overrides (on the state the object holds).
+struct MeleeBaseSlots {
+  virtual ~MeleeBaseSlots() = default;
+  virtual void Vf21() = 0;  // base 0x1247760 (MeleeBaseVf21)
+  virtual void Vf25() = 0;  // base 0x1247bd0 (MeleeBaseVf25)
+  virtual void Vf26() = 0;  // base 0x1247cd0 (MeleeBaseVf26)
+  virtual void Vf30(Vec3* disp, Vec3* face, bool* flag) = 0;  // base 0x1248120: nothing
+  virtual void Vf32() = 0;  // base 0x1248200 (MeleeBaseVf32)
+  virtual void Vf42() = 0;  // base 0x1248a60: +0x455 |= 0x80 (MeleeSyncedEngine::BaseVf42)
+};
+
+// HeroStateMeleeBase's own functions (vtable 0x5449480).
+void MeleeBaseReset(MeleeBase& s, MeleeSyncedEngine& e);  // vf10 0x1247060
+// vf11 0x1247170: the move, its targets, the heading, the target location, vf21, the event handlers.
+void MeleeBaseEnter(MeleeBase& s, const MeleeData& d, const MeleeSyncedGlobals& g, MeleeSyncedEngine& e, MeleeBaseSlots& v);
+void MeleeBaseVf21(MeleeBase& s, MeleeSyncedEngine& e);
+void MeleeBaseVf25(MeleeBase& s, MeleeSyncedEngine& e);
+void MeleeBaseVf26(MeleeBase& s, MeleeSyncedEngine& e);
+// vf29 0x1248060: vf22 0x12478b0, vf23 0x1247960, vf24 0x1247b30, vf25, the config, vf26, vf27 0x1247e20, vf28 0x1247ff0.
+void MeleeBaseVf29(MeleeBase& s, const MeleeSyncedGlobals& g, MeleeSyncedEngine& e, MeleeBaseSlots& v);
+void MeleeBaseVf32(MeleeBase& s, MeleeSyncedEngine& e);
+// The class's batches: 0 = A 0x1249490 (vf31, vf32, vf30, vf37, HeroState_Move), 3 = B 0x12497f0 (vf33, vf34), 2 = C (vf35 0x1248540; the
+// base's batch 0x1248cd0, Synced's 0x1249910).
+void MeleeBaseFrameA(MeleeBase& s, MeleeSyncedEngine& e, MeleeBaseSlots& v);
+void MeleeBaseFrameB(MeleeBase& s, MeleeSyncedEngine& e);
+void MeleeBaseFrameC(MeleeBase& s, MeleeSyncedEngine& e);
+void MeleeBaseExit(MeleeBase& s, MeleeSyncedEngine& e);    // vf13 0x12474f0
+void MeleeBaseUnlock(MeleeBase& s, MeleeSyncedEngine& e);  // vf36 0x1248590
+// vf40 0x1248940 / vf41 0x12489d0; ignored is 0x32582c0(event).
+void MeleeBaseGravityOff(MeleeBase& s, bool ignored, bool enterFlag, MeleeSyncedEngine& e);
+void MeleeBaseGravityOn(MeleeBase& s, bool ignored, MeleeSyncedEngine& e);
 
 // vf10 0x1252b60 (before OnEnter): HeroStateMeleeBase vf10 0x1247060, then +0x46c bits 0, 1 set, 2..4 clear, +0x460 2,
 // +0x464 1, +0x468 0.

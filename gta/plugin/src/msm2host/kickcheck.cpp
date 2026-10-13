@@ -1,9 +1,11 @@
 // The swing kick's CheckTransitions on the host (kickcheck.h).
 #include "kickcheck.h"
 
+#include <cstring>
 #include <stdexcept>
 #include <string>
 
+#include "msm2/melee_transition.h"
 #include "msm2/state_idle.h"
 #include "msm2/transition_window.h"
 #include "msm2/transition_window_air.h"
@@ -54,7 +56,8 @@ struct GroundEnv final : st::AnimTransitionEnv {
     const KickCheckFrame& f;
     KickHost& h;
     Combat c;
-    GroundEnv(const KickCheckFrame& f, KickHost& h) : f(f), h(h), c(h) {}
+    bool melee;
+    GroundEnv(const KickCheckFrame& f, KickHost& h, bool melee) : f(f), h(h), c(h), melee(melee) {}
 
     float TimeInPhase() override { return f.clipTime; }
     bool LayerEnded() override { return ended(f); }
@@ -66,7 +69,7 @@ struct GroundEnv final : st::AnimTransitionEnv {
         if (*hit) *kind = c.kind();
         return true;
     }
-    bool IsMelee() override { return true; }   // 0x124bba0: TweakSyncLocal / MeleeAirLocal
+    bool IsMelee() override { return melee; }  // 0x124bba0: TweakSyncLocal / MeleeAirLocal
     uint8_t JumpType() override { return 0; }  // vf16 0x119f390 without CustomJumpAnim
     uint32_t JumpFlags() override { return 0xa0; }  // vf17 0x119f3a0
     bool Alerted() override { return h.aimType() != 0; }
@@ -78,7 +81,7 @@ struct GroundEnv final : st::AnimTransitionEnv {
     bool Fall(const Vec3& vel, bool force) override { return h.fall(vel, force, nullptr); }
     bool Parry(bool) override { return false; }
     bool Tm1c0() override { return false; }
-    bool Tm688() override { return false; }
+    bool Tm688() override { return h.weaponFire(); }
     bool Roll(float window, uint32_t flags) override { return h.groundRoll(window, flags); }
     bool Melee() override { return h.melee(c.q); }
     bool Tm1f8() override { return false; }
@@ -163,7 +166,13 @@ struct AirEnv final : st::AirTransitionEnv {
 
 bool MeleeGroundWindow(const KickCheckFrame& f, KickHost& h, const st::TransitionWindow& w, uint32_t mask,
                        const st::AnimTransitionRequest* q) {
-    GroundEnv env(f, h);
+    GroundEnv env(f, h, true);
+    return st::AnimTransition(w, mask, q, kDefaultWindow, f.tm7c4, env);
+}
+
+bool DriverGroundWindow(const KickCheckFrame& f, KickHost& h, const st::TransitionWindow& w, uint32_t mask,
+                        const st::AnimTransitionRequest* q) {
+    GroundEnv env(f, h, false);
     return st::AnimTransition(w, mask, q, kDefaultWindow, f.tm7c4, env);
 }
 
@@ -176,7 +185,7 @@ bool MeleeAirWindow(const KickCheckFrame& f, KickHost& h, const st::TransitionWi
 namespace {
 
 // 0x1249e80's callees.
-struct CheckEnv final : st::MeleeCheckEnv, st::TweakSyncVf27Env {
+struct CheckEnv final : st::MeleeCheckEnv, st::TweakSyncVf27Env, st::MeleeTargetEnv {
     const KickCheckFrame& f;
     msm2::swingkick::TweakSync& s;
     st::MeleeDriver& d;
@@ -195,9 +204,28 @@ struct CheckEnv final : st::MeleeCheckEnv, st::TweakSyncVf27Env {
     bool JumpPressed(float window) override { return h.jumpPressed(window); }
     void Notify178A() override {}
     void Notify178B() override {}
-    bool TargetFlag8() override { unreachable("0xfdd430 (one target)"); }
-    bool Tm138(uint32_t) override { unreachable("TM +0x138 (one target)"); }
-    bool Tm148(const st::TransitionWindow&, float, bool, uint8_t*) override { unreachable("TM +0x148 (one target)"); }
+    // A kick at a ped (one target): 0xfdd430(target, 8) its WAMTarget (+0x108 | +0x10c) & 8 (launched), TM +0x148
+    // 0x11083e0 the melee target window (as HeroStateMeleeSyncedLocal's, melee.cpp).
+    bool TargetFlag8() override {
+        const uint8_t* wt = h.wam().wamTargetOf(h.wam().actorOf(d.target));
+        if (!wt) return false;
+        uint32_t a, b;
+        std::memcpy(&a, wt + 0x108, 4);
+        std::memcpy(&b, wt + 0x10c, 4);
+        return ((a | b) & 8) != 0;
+    }
+    bool Tm138(uint32_t) override { unreachable("TM +0x138 TransitionJumpToAirTarget (a launched target)"); }
+    bool Tm148(const st::TransitionWindow& w, float time, bool impact, uint8_t* out) override {
+        return st::TmMeleeTarget(Target(), w, time, impact, out, *this);
+    }
+    bool LockOn(float* f08) override {
+        const st::WamPicker& p = h.wam().picker();
+        if (!p.lock.move) return false;
+        *f08 = p.lock.to;
+        return true;
+    }
+    // TM +0x140 0x1108130 (HeroStateJumpToAirTarget after a hit) is not hosted: it declines.
+    bool Attack() override { return false; }
     const float* LockOn() override { return st::WamPickerLockOn(h.wam().picker()); }
     bool Move() override { return true; }
     bool MoveOutro(uint32_t*) override { return false; }

@@ -32,6 +32,14 @@ struct AttitudeInputs {
   bool moverActorComponent;                // mover+716==0, actor has ba06920
   double frameTime;                        // global c10e6e8, distinct from scaled dt
 };
+// The frame time 0xc10e6e8 as the two phases read it: phase A runs before the frame's update of it and reads the frame before's, phase B the frame's
+// (dev/hitfx-6: the 5 s countdown of +0x70, attitude_replay). Before any phase B, phase A gets the frame's own.
+struct AttitudeFrameTime {
+  double before = 0;
+  bool any = false;
+  double PhaseA(double frame) const { return any ? before : frame; }
+  void PhaseB(double frame) { before = frame, any = true; }
+};
 void AttitudeInit(Attitude& state);
 void AttitudePrepare(Attitude& state, float dt, const AttitudeInputs& input);
 int32_t AttitudeSelect(Attitude& state, const AttitudeInputs& input);

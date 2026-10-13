@@ -1,6 +1,7 @@
 // HeroStateJumpLocal vf41 0x12eb300: air motion (docs/re/swing-state-machine.md, "Air motion vf41 0x12eb300").
 #include "msm2/state_air_motion.h"
 #include "msm2/state_air_dodge.h"
+#include "msm2/state_air_fire.h"
 #include "msm2/state_air_hit_react.h"
 #include "msm2/state_jump_dodge.h"
 #include "msm2/state_melee_air.h"
@@ -32,6 +33,9 @@ struct Ctx {
   MeleeAirMotionCalls* mac = nullptr;
   AirHitReactTail* ahr = nullptr;  // HeroStateAirHitReactLocal: vf56/vf57/vf58 overrides
   AirHitReactVf57Calls* ahrc = nullptr;
+  AirFireLocal* af = nullptr;  // HeroStateAirFireLocal: the vf60 override 0x1221a60
+  AirFireVf60Env* afc = nullptr;
+  const AirFireGlobals* afg = nullptr;
 };
 
 template <class R, class Fn>
@@ -386,6 +390,21 @@ Vec3 Vf60Base(Ctx& c, Vec3 fin, float dt) {
 // HeroStateFallLocal vf60 0x12d34a0: vertical override. The traversal and air dodges' vf60 (0x13888e0, 0x12bf730)
 // clamp the base result to the floor.
 Vec3 Vf60(Ctx& c, Vec3 fin, float dt) {
+  if (c.af) {
+    // vf60 0x1221a60: its step row around the Jump gravity 0x12eea60, which it calls as the vf60 slot's base.
+    struct Env final : AirFireVf60Env {
+      Ctx& c;
+      explicit Env(Ctx& x) : c(x) {}
+      bool Cache0xb0(uint32_t a) override { return c.afc->Cache0xb0(a); }
+      float ActorTimeScale() override { return c.afc->ActorTimeScale(); }
+      float JumpGravity() override { return c.afc->JumpGravity(); }
+      void BaseGravity(Vec3* f, float step) override { *f = Vf60Base(c, *f, step); }
+    } env(c);
+    return Traced<Vec3>(c, 0x1221a60, [&] {
+      AirFireVf60(*c.af, &fin, dt, *c.afg, env);
+      return fin;
+    });
+  }
   if (c.dodge || c.ad) {
     return Traced<Vec3>(c, c.dodge ? 0x13888e0 : 0x12bf730, [&] {
       Vec3 r = Vf60Base(c, fin, dt);
@@ -549,7 +568,7 @@ Vec3 Vf56Dodge(Ctx& c, const Vec3& dir, float mag, const Vec3& disp, float spd, 
 }
 
 // HeroStateFallLocal vf56 0x12d3330.
-// HeroStateMeleeAirLocal vf56 0x1245250 (no target): the base along the heading, plus the speed records' travel.
+// HeroStateMeleeAirLocal vf56 0x1245250: the base along the heading or the manager's motion, plus the speed records' travel.
 Vec3 Vf56MeleeAir(Ctx& c, float mag, const Vec3& disp, float spd, float cp, float dt) {
   struct Calls final : MeleeAirVf56Calls {
     Ctx& c;
@@ -562,7 +581,7 @@ Vec3 Vf56MeleeAir(Ctx& c, float mag, const Vec3& disp, float spd, float cp, floa
     bool VerticalOffset(float* dy) override { return c.mac->VerticalOffset(dy); }
     bool Cushion(float t, Vec3* d) override { return c.mac->Cushion(t, d); }
   } calls(c, disp, spd, cp, dt);
-  return Traced<Vec3>(c, 0x1245250, [&] { return MeleeAirVf56(c.d, *c.ma, mag, dt, calls); });
+  return Traced<Vec3>(c, 0x1245250, [&] { return MeleeAirVf56(c.d, *c.ma, mag, dt, calls, *c.mac); });
 }
 
 Vec3 Vf56(Ctx& c, const Vec3& dir, float mag, const Vec3& disp, float spd, float cp, float dt) {
@@ -663,8 +682,13 @@ Vec3 Vf57OverLedge(Ctx& c, const Vec3& dir, float mag, const Vec3& v) {
 
 // vf48 0x12ed250: facing from the anim root rotation.
 FacingFlag Vf48(Ctx& c, const Vec3& facing) {
-  // HeroStateMeleeAirLocal vf48 0x1245d30: the turn flag with a target's motion; nothing without one.
-  if (c.ma) return Traced<FacingFlag>(c, 0x1245d30, [&] { return FacingFlag{facing, false}; });
+  // HeroStateMeleeAirLocal vf48 0x1245d30: the turn flag with a manager (a move with targets); nothing without one.
+  if (c.ma)
+    return Traced<FacingFlag>(c, 0x1245d30, [&] {
+      uint8_t turn = 0;
+      MeleeAirVf48(*c.mac, &turn);
+      return FacingFlag{facing, turn != 0};
+    });
   return Traced<FacingFlag>(c, 0x12ed250, [&] {
     AirMotionDriver& d = c.d;
     FacingFlag r{facing, false};
@@ -816,7 +840,7 @@ void Motion(Ctx& c, float dt) {
       facing = Traced<Vec3>(c, 0x12e2ee0, [&] { return JumpDodgeFacing(d, c.env.Mover(), v); });
     } else {
       facing = c.ahr ? Traced<Vec3>(c, 0x12c14a0, [&] { return AirHitReactVf57(*c.ahr, *c.ahrc); })
-           : c.ma ? Traced<Vec3>(c, 0x1245be0, [&] { return MeleeAirVf57(*c.ma, c.mac->Paused(), Row(xf, 2)); })
+           : c.ma ? Traced<Vec3>(c, 0x1245be0, [&] { return MeleeAirVf57(*c.ma, c.mac->Paused(), Row(xf, 2), *c.mac); })
            : c.ol ? Vf57OverLedge(c, dir, mag, v) : Vf57(c, dir, mag, v);
     }
   } else {
@@ -1003,6 +1027,15 @@ void AirMotionHitReact(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGl
   Ctx c{d, false, xf, g, env, nullptr, nullptr, nullptr, nullptr};
   c.ahr = reinterpret_cast<AirHitReactTail*>(reinterpret_cast<uint8_t*>(&d) + 0x3a0);
   c.ahrc = &calls;
+  Motion(c, dt);
+}
+
+void AirMotionAirFire(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env, AirFireVf60Env& calls,
+                      const AirFireGlobals& globals) {
+  Ctx c{d, false, xf, g, env, nullptr, nullptr, nullptr, nullptr};
+  c.af = reinterpret_cast<AirFireLocal*>(&d);
+  c.afc = &calls;
+  c.afg = &globals;
   Motion(c, dt);
 }
 

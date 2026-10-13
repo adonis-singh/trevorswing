@@ -5,13 +5,19 @@
 // The originals' callees outside the state (components, the anim graph, the mover, the SyncedAnimManager, the WAM
 // move) are logging stubs answering from the same fake objects the port's engine reads; the math they call runs for
 // real. Compares the state's bytes after each call, the fake objects the code writes, and the call logs.
-// Usage: state_melee_synced_oracle <recordings> <test set> [cases]
+// With "into" as the fourth argument the same harness runs HeroStateMeleeIntoCollision (0x4f8 bytes) through its real vtable 0x5449758:
+// vf10 0x124c270, vf11 0x124c280, the batches 0x1249490 and 0x12497f0, the update 0x124d8e0 (with the base's batch 2 0x1248cd0 through the
+// ClassInfo's parent), vf13 0x124c480, vf40 0x1248940, vf41 0x12489d0, vf42 0x124cfb0 and vf29 0x1248060, next to MeleeIntoCollisionOnBase
+// (msm2/state_melee_into_collision.h): the base's own virtuals with this class's vf25 / vf30 / vf42 in their slots.
+// Usage: state_melee_synced_oracle <recordings> <test set> [cases] [into]
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string_view>
 #include <vector>
 
+#include "msm2/state_melee_into_collision.h"
 #include "msm2/state_melee_synced.h"
 #include "oracle.h"
 
@@ -51,16 +57,21 @@ enum Call : uint32_t {
   kHeroMove, kWebHold, kWebAgain, kWebTime, kWebRelease, kTraj, kAnimRate, kHeadAdj, kBaseExit, kActClear,
   kUnlock1, kUnlockSynced, kUnlock, kUnlockAll, kMeleeCompEnd, kEffect, kDodgeCont, kMeleeEnd, kCombatEnd,
   kVertReset, kReleaseComp, kEvIgnore, kGuestFlags, kDetach, kUserState, kVertAcq, kFinisher, kAnchorEntry,
-  kAnchorHandle, kAnchorAdd, kE4,
+  kAnchorHandle, kAnchorAdd, kE4, kPlace, kThrash, kClipId, kIcClip, kSample,
 };
+
+bool g_into = false;  // HeroStateMeleeIntoCollision
 
 struct Ctx {
   std::vector<uint8_t> log[2];
-  alignas(16) uint8_t state[0x470], cache[0x400], actor[0x100], entity[0x80], graph[0x600], mover[0x780],
+  alignas(32) uint8_t state[0x4f8], cache[0x400], actor[0x100], entity[0x80], graph[0x600], mover[0x780],
       macro[0x10], user[0x200], move[0x1c0], action[0x300], anim[0x40], hst[0xe0], dmg[0x10], tgtActor[0x100],
-      tgtEntity[0x80], wamTarget[0x150], mgr[0x100], rateWin[0x160], obj98[0x80], web[0x10], vert[0x10],
+      tgtEntity[0x80], wamTarget[0x150], mgr[0xcb0], rateWin[0x160], obj98[0x80], web[0x10], vert[0x10],
       headComp[0x10], character[0x10], meleeMgr[0x10], dodgeMgr[0x10], combat[0x10], meleeComp[0x10],
-      anchorComp[0x40], inst[0x40], clip[0x10], ev[0x140], mods[0x10];
+      anchorComp[0x40], inst[0x40], clip[0x10], ev[0x140], mods[0x10], icClip[0x408], groundObj[0x10];
+  alignas(32) float groundMat[16];
+  bool hasGround, groundHasMat, hasIcClip;
+  float travel;
   const void* hstVt[0x10] = {};
   const void* dmgVt[0x10] = {};
   const void* moverVt[0x20] = {};
@@ -135,6 +146,7 @@ MSABI void* s_move(const uint32_t* h) {
 }
 MSABI void* s_actor(const uint32_t* h) {
   val(1, kActor), val(1, *h);
+  if (g_into && h == reinterpret_cast<const uint32_t*>(c.state + 0x460)) return c.hasGround ? c.groundObj : nullptr;
   return targetActorOf(*h);
 }
 MSABI void s_locJoint(uint8_t* l, const void*, uint32_t sub, uint64_t, const void*) {
@@ -243,6 +255,19 @@ MSABI void s_userComp(void* u, void* m, const void* mods, uint32_t n) {
   val(1, kUserComp), val(1, mods != nullptr), val(1, n);
 }
 MSABI void s_mgrStart(void* m, uint32_t clk) { need(m == c.mgr), val(1, kMgrStart), val(1, clk); }
+MSABI void s_place(void* u, const uint8_t* place) { need(u == c.user), val(1, kPlace), put_bytes(1, place, 0x28); }
+MSABI void s_thrash(void* st, void* cache) { need(st == c.state && cache == c.cache), val(1, kThrash); }
+MSABI uint32_t* s_clipId(const void* g, uint32_t* out, uint32_t id, uint8_t one) {
+  need(g == c.graph && one == 1);
+  val(1, kClipId), val(1, id);
+  *out = 0x5151;
+  return out;
+}
+MSABI void s_sample(const uint8_t* clip, uint8_t* out, float from, float to, uint64_t z) {
+  need(clip == c.icClip && z == 0);
+  val(1, kSample), val(1, from), val(1, to);
+  put(out + 0x3c, c.travel);
+}
 MSABI const uint8_t* s_relArray(const uint8_t* p) { return p == c.hst + 0xc8 ? c.mods : reinterpret_cast<const uint8_t*>("name"); }
 MSABI void* s_anchorEntry(void* m, uint32_t clk, uint32_t z) {
   need(m == c.mgr && z == 0);
@@ -268,7 +293,11 @@ MSABI uint32_t* s_handleGet(const void* p, uint32_t* out, uint32_t) {
   *out = 0x5150;
   return out;
 }
-MSABI void* s_registry(const void*, uint32_t h) { need(h == 0x5150), val(1, kRegistry); return c.clip; }
+MSABI void* s_registry(const void*, uint32_t h) {
+  if (h == 0x5151) return val(1, kIcClip), c.hasIcClip ? c.icClip : nullptr;
+  need(h == 0x5150), val(1, kRegistry);
+  return c.clip;
+}
 MSABI void s_cfgBegin(void* cfg, const void* actor, const void* clip, float, float) {
   need(actor == c.actor && clip == c.clip);
   (void)cfg;
@@ -514,8 +543,7 @@ struct Port final : MeleeSyncedEngine {
     val(0, kGraphRestart), val(0, ld<uint32_t>(c.graph + 0x74));
   }
   void UserRequest(uint32_t hash) override { val(0, kUserReq), val(0, hash); }
-  void UserTarget(const Vec3& heading, uint32_t move, bool noStance) override {
-    const uint32_t h = ld<uint32_t>(c.state + 0x13c);
+  void UserTarget(uint32_t h, const Vec3& heading, uint32_t move, bool noStance) override {
     val(0, kActor), val(0, h);
     val(0, kUserTarget), val(0, uint8_t(targetActorOf(h) != nullptr)), vec3(0, heading), val(0, move),
         val(0, uint8_t(noStance));
@@ -690,7 +718,7 @@ struct Port final : MeleeSyncedEngine {
   void WebHoldAgain() override { val(0, kWebAgain); }
   void WebHoldTime(float t) override { val(0, kWebTime), val(0, t); }
   void WebRelease() override { val(0, kWebRelease); }
-  void Trajectory(MeleeSynced& s) override {
+  void Trajectory(MeleeBase& s) override {
     val(0, kPos), val(0, uint8_t(0));
     const Vec3 from{c.actorPos.x, float(sf(0.05f) + sf(c.actorPos.y)), c.actorPos.z};
     Vec3 v = (val(0, kMoverVel), c.moverVel);
@@ -726,12 +754,67 @@ struct Port final : MeleeSyncedEngine {
   }
 };
 
-constexpr uint32_t kVtable = 0x54499f0;
+// HeroStateMeleeIntoCollision over the same objects: the base's calls are Port's.
+struct IntoPort final : MeleeIntoCollisionOnBase {
+  Port& b;
+  IntoPort(Port& base, const MeleeSyncedGlobals& g) : MeleeIntoCollisionOnBase(c.state, base, g), b(base) {}
+  bool Entity(uint32_t handle, const uint8_t** t) override {
+    val(0, kActor), val(0, handle);
+    *t = c.groundHasMat ? reinterpret_cast<const uint8_t*>(c.groundMat) : nullptr;
+    return c.hasGround;
+  }
+  void UserPlace(const uint8_t place[0x28]) override { val(0, kPlace), put_bytes(0, place, 0x28); }
+  bool ExactClass() override { return true; }  // vf9 0x124c240 runs in the exe
+  void WallThrashHelper() override { val(0, kThrash); }
+  void RemoveManager() override { b.RemoveManager(), b.Move(); }  // vf25 takes the move (0xfbe2c0) right after
+  uint64_t Target() override {
+    const uint32_t h = ld<uint32_t>(c.state + 0x13c);
+    val(0, kActor), val(0, h);
+    return uint64_t(targetActorOf(h));
+  }
+  Vec3 TargetPosition(uint64_t) override { return val(0, kPos), val(0, uint8_t(1)), c.tgtPos; }
+  Vec3 HeroPosition() override { return val(0, kActorPos), c.actorPos; }
+  bool ClipTravel(float* v) override {
+    val(0, kClipId), val(0, ld<uint32_t>(c.state + 0x150));
+    val(0, kIcClip);
+    if (!c.hasIcClip) return false;
+    val(0, kSample), val(0, 0.0f), val(0, ld<float>(c.icClip + 0x400));
+    *v = c.travel;
+    return true;
+  }
+  bool DamageSynced() override { return b.DamageSynced(); }
+  uint32_t AddManager(uint32_t mode, bool hasTarget, const Mat4& anchor) override {
+    val(0, kGuest), val(0, ld<uint32_t>(c.state + 0x13c)), val(0, ld<uint32_t>(c.anim + 0x24)), val(0, ld<uint32_t>(c.state + 0x158));
+    val(0, kAddComp), val(0, 0xb87e080u);
+    val(0, ld<uint32_t>(c.anim + 0x14)), val(0, 1u), val(0, 4u), val(0, 0u), val(0, mode), val(0, uint8_t(hasTarget));
+    val(0, uint8_t(0xab)), val(0, 3u);
+    val(0, kMgrAction), val(0, ld<uint32_t>(c.action + 0x34));
+    val(0, kUserComp), val(0, uint8_t(0)), val(0, 0u);
+    put(c.mgr + 0xc08, anchor);
+    val(0, kClock);
+    val(0, kMgrStart), val(0, c.clock);
+    return ld<uint32_t>(c.mgr + 0x1c);
+  }
+  uint8_t* ManagerAnchor() override { return b.Manager() ? c.mgr + 0xc08 : nullptr; }
+  bool ManagerMotion(Vec3* disp, Vec3* face) override {
+    if (!b.Manager()) return false;
+    b.ManagerMotion(disp, face);
+    return true;
+  }
+  const uint8_t* ActorTransform() override { return c.hasEntity ? c.entity : nullptr; }
+  void GraphRoot(Quat* rot, Vec3* mv) override { b.GraphRoot(rot, mv); }
+  void BaseVf20() override { std::abort(); }
+  void ReleaseManager() override { b.ReleaseComp(reinterpret_cast<uint32_t*>(c.state + 0x458)); }
+  void ManagerRelease(uint32_t target) override { val(0, kRelease), val(0, true), val(0, target); }
+  bool Manager() override { return b.Manager(); }
+};
+
+constexpr uint32_t kVtableSynced = 0x54499f0, kVtableInto = 0x5449758;
 
 // One random state and world.
 void randomize(Rng& r) {
   for (size_t i = 0; i < sizeof c.state; i += 4) put<uint32_t>(c.state + i, uint32_t(r.next()));
-  put64(c.state, (void*)(img() + kVtable));
+  put64(c.state, (void*)(img() + (g_into ? kVtableInto : kVtableSynced)));
   put64(c.state + 0x10, c.actor);
   put64(c.state + 0x48, c.mods);
   put64(c.state + 0xf0, c.cache);
@@ -830,6 +913,27 @@ void randomize(Rng& r) {
   put64(c.cache + 0x98, r.chance(80) ? c.obj98 : nullptr);
   put64(c.cache + 0x228, r.chance(80) ? c.vert : nullptr);
   put64(c.cache + 0x310, c.hasWeb ? c.web : nullptr);
+  if (!g_into) return;
+  // HeroStateMeleeIntoCollision's own words and objects.
+  c.state[0x25] = 1;  // an active state: the base's batch 2 0x1248cd0 runs vf35
+  put<float>(c.state + 0x18, r.chance(80) ? 1.0f : pick(r, 0, 2));
+  for (size_t i = 0; i < sizeof c.mgr; i += 4) put<uint32_t>(c.mgr + i, uint32_t(r.next()));
+  put<uint32_t>(c.mgr + 0x1c, c.mgrHandle);
+  auto affine = [&](uint8_t* at) {
+    for (int k = 0; k < 16; ++k) put<float>(at + 4 * k, k % 4 == 3 ? (k == 15 ? 1.0f : 0.0f) : k % 5 == 0 ? r.uni(0.5f, 1.5f) : k < 12 ? r.uni(-0.4f, 0.4f) : r.uni(-20, 20));
+  };
+  affine(c.mgr + 0xc08), affine(reinterpret_cast<uint8_t*>(c.groundMat));
+  if (r.chance(50)) affine(c.state + 0x490);
+  else
+    for (int k = 0; k < 16; ++k) put<float>(c.state + 0x490 + 4 * k, k % 5 == 0 ? 1.0f : 0.0f);
+  for (size_t o : {0x468, 0x46c, 0x470, 0x4d0, 0x4d4, 0x4d8}) put<float>(c.state + o, pick(r, -30, 30));
+  for (size_t o = 0x474; o < 0x48c; o += 4) put<float>(c.state + o, pick(r, -1, 1));
+  for (size_t o = 0x4dc; o < 0x4f4; o += 4) put<float>(c.state + o, pick(r, -1, 1));
+  if (r.chance(90)) c.tgtPos = {c.actorPos.x + r.uni(-2.5f, 2.5f), c.actorPos.y + r.uni(-0.5f, 0.5f), c.actorPos.z + r.uni(-2.5f, 2.5f)};
+  c.hasGround = r.chance(45), c.groundHasMat = r.chance(85), c.hasIcClip = r.chance(85);
+  put64(c.groundObj, c.groundHasMat ? c.groundMat : nullptr);
+  put<float>(c.icClip + 0x400, r.uni(0.1f, 3.0f));
+  c.travel = r.chance(10) ? 0.0f : pick(r, -2, 2);
 }
 
 void setup() {
@@ -867,7 +971,8 @@ void setup() {
       {0x10b81f0, (const void*)&s_meleeEnd},   {0xf26f10, (const void*)&s_combatEnd},  {0x10537b0, (const void*)&s_vertReset},
       {0x29bd730, (const void*)&s_releaseComp}, {0x32582c0, (const void*)&s_evIgnore}, {0x16ed4f0, (const void*)&s_guestFlags},
       {0x16ed1b0, (const void*)&s_detach},     {0xfb94e0, (const void*)&s_userState},  {0x10533b0, (const void*)&s_vertAcq},
-      {0x369e170, (const void*)&s_finisher},
+      {0x369e170, (const void*)&s_finisher},    {0xfbbbc0, (const void*)&s_place},      {0xfc2a60, (const void*)&s_thrash},
+      {0x28ce180, (const void*)&s_clipId},     {0x28d79e0, (const void*)&s_sample},
   };
   for (auto [r, fn] : patches) o.exe.patch_jump(r, fn);
   o.exe.set_import("vcruntime140.dll!memset", reinterpret_cast<void*>(o.ucrt.export_va("memset")));
@@ -888,8 +993,9 @@ void setup() {
 }
 
 struct Snap {
-  std::vector<uint8_t> state, mover, graph, user, rateWin, obj98;
+  std::vector<uint8_t> state, mover, graph, user, rateWin, obj98, mgr;
   void take() {
+    mgr.assign(c.mgr, c.mgr + sizeof c.mgr);
     state.assign(c.state, c.state + sizeof c.state);
     mover.assign(c.mover, c.mover + sizeof c.mover);
     graph.assign(c.graph, c.graph + sizeof c.graph);
@@ -898,6 +1004,7 @@ struct Snap {
     obj98.assign(c.obj98, c.obj98 + sizeof c.obj98);
   }
   void restore() const {
+    std::memcpy(c.mgr, mgr.data(), mgr.size());
     std::memcpy(c.state, state.data(), state.size());
     std::memcpy(c.mover, mover.data(), mover.size());
     std::memcpy(c.graph, graph.data(), graph.size());
@@ -913,7 +1020,8 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Oracle& o = ts::Oracle::get();
   const int n = argc > 3 ? std::atoi(argv[3]) : 200000;
-  ts::Checker k{"state_melee_synced_oracle"};
+  g_into = argc > 4 && std::string_view(argv[4]) == "into";
+  ts::Checker k{g_into ? "state_melee_synced_oracle (HeroStateMeleeIntoCollision)" : "state_melee_synced_oracle"};
   Rng r(11);
   setup();
   // .data 0xa019980 is the identity Mat4 at run time (a static initializer completes it; the file has row 0 only).
@@ -930,22 +1038,44 @@ int main(int argc, char** argv) {
   using FnF = MSABI void (*)(void*, float);
   using FnU = MSABI void (*)(void*, uint32_t);
   Port port;
-  uint8_t data[0x40];
-  const char* names[] = {"vf10 0x1252b60", "vf11 0x1252bb0", "batch A 0x1249490", "batch B 0x12497f0",
+  IntoPort into(port, g);
+  if (g_into) {
+    // The ClassInfos' words 0x29ba030 reads (the registration functions write them at start-up): IntoCollision's parent, the base's batch 2.
+    o.exe.ref<uint64_t>(0xb23b2c0 + 0x80) = img() + 0xb23b0c0;
+    o.exe.ref<uint64_t>(0xb23b0c0 + 0x10) = img() + 0x1248cd0;
+  }
+  uint8_t data[0x68];
+  const char* intoNames[] = {"vf10 0x124c270", "vf11 0x124c280", "batch A 0x1249490", "batch B 0x12497f0", "update 0x124d8e0",
+                             "vf13 0x124c480", "vf40 0x1248940", "vf41 0x12489d0", "vf42 0x124cfb0", "vf29 0x1248060"};
+  const char* syncedNames[] = {"vf10 0x1252b60", "vf11 0x1252bb0", "batch A 0x1249490", "batch B 0x12497f0",
                          "batch C 0x1249910", "vf13 0x1252c50", "vf40 0x1253c50", "vf41 0x1253d40", "vf43 0x1253bd0",
                          "0x1254090"};
+  const char* const* names = g_into ? intoNames : syncedNames;
   int counts[10] = {};
   for (int i = 0; i < n; ++i) {
     randomize(r);
     const int which = int(r.next() % 10);
     for (auto& b : data) b = uint8_t(r.next());
+    if (r.chance(25)) std::memset(data + 0x3b, 0, 4);  // MeleeData stance 0: vf24 without 0xfbb0a0, noStance set
     const uint32_t f43 = uint32_t(r.next());
     float dt = pick(r, 0, 0.05f);
     Snap s0;
     s0.take();
     for (auto& l : c.log) l.clear();
     auto* st = c.state;
-    switch (which) {
+    if (g_into) switch (which) {
+      case 0: o.fn<Fn1>(0x124c270)(st); break;
+      case 1: o.fn<Fn2>(0x124c280)(st, data); break;
+      case 2: o.fn<FnF>(0x1249490)(st, dt); break;
+      case 3: o.fn<FnF>(0x12497f0)(st, dt); break;
+      case 4: o.fn<FnF>(0x124d8e0)(st, dt); break;
+      case 5: o.fn<Fn1>(0x124c480)(st); break;
+      case 6: o.fn<Fn2>(0x1248940)(st, c.ev); break;
+      case 7: o.fn<Fn2>(0x12489d0)(st, c.ev); break;
+      case 8: o.fn<Fn1>(0x124cfb0)(st); break;
+      case 9: o.fn<Fn1>(0x1248060)(st); break;
+    }
+    else switch (which) {
       case 0: o.fn<Fn1>(0x1252b60)(st); break;
       case 1: o.fn<Fn2>(0x1252bb0)(st, data); break;
       case 2: o.fn<FnF>(0x1249490)(st, dt); break;
@@ -965,7 +1095,19 @@ int main(int argc, char** argv) {
     c.log[0].clear();
     // The port's event entry points take the event answers as arguments (the host's event dispatch asks them).
     auto ignored = [&] { return val(0, kEvIgnore), c.evIgnored; };
-    switch (which) {
+    if (g_into) switch (which) {
+      case 0: into.Reset(); break;
+      case 1: into.Enter(*reinterpret_cast<const MeleeIntoCollisionData*>(data)); break;
+      case 2: into.FrameA(); break;
+      case 3: into.FrameB(); break;
+      case 4: into.Update(dt); break;
+      case 5: into.Exit(); break;
+      case 6: into.GravityOff(ignored(), c.ev[0x138]); break;
+      case 7: into.GravityOn(ignored()); break;
+      case 8: MeleeIntoCollisionVf42(c.state, into); break;
+      case 9: into.Vf29(); break;
+    }
+    else switch (which) {
       case 0: MeleeSyncedReset(ps, port); break;
       case 1: MeleeSyncedEnter(ps, *reinterpret_cast<const MeleeData*>(data), g, port); break;
       case 2: MeleeSyncedFrameA(ps, port); break;
@@ -996,6 +1138,7 @@ int main(int argc, char** argv) {
     k.eq_bytes(got.user, want.user, "user", i);
     k.eq_bytes(got.rateWin, want.rateWin, "AnimRateWindowController", i);
     k.eq_bytes(got.obj98, want.obj98, "[cache+0x98]", i);
+    k.eq_bytes(got.mgr, want.mgr, "the manager", i);
     if (!k.eq_bytes(c.log[0], origLog, "calls", i) && k.failed <= 3) {
       std::fprintf(stderr, "  %s f454 %x f455 %x f456 %x f46c %x n %d obj %x mgr %d/%d al %d tgt %d syn %d ent %d\n  port:",
                    names[which], s0.state[0x454], s0.state[0x455], s0.state[0x456], s0.state[0x46c],

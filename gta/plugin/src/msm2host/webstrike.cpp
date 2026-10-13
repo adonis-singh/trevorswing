@@ -11,12 +11,14 @@
 #include <unordered_map>
 
 #include "kickweb.h"
+#include "melee_weblines.h"
 #include "msm2/state_traversal_strike.h"
 #include "msm2/state_web_line_fire.h"
 #include "msm2/state_web_line_fire_local.h"
 #include "msm2/web_line_events.h"
 #include "msm2/web_line_fire.h"
 #include "ported.h"
+#include "rangedtarget.h"
 #include "tminput.h"
 #include "wam.h"
 
@@ -27,6 +29,8 @@ namespace wl = msm2::webline;
 namespace ag = msm2::animgraph;
 
 namespace {
+constexpr uint32_t kHostedNext = 1;  // a next state for the line fire's OnExit that is no class it asks about
+constexpr uint32_t kYankBaseNext = 2, kYankBaseClass = 0xb2404b0;  // one that is a HeroStateWebYankBase (the ClassInfo its OnExit asks NextIs about)
 
 [[noreturn]] void unhosted(const char* what) {
     throw std::logic_error(std::string("HostWebStrike: ") + what + " is not hosted");
@@ -48,12 +52,11 @@ float len(const Vec3& a) { return std::sqrt(dot(a, a)); }
 constexpr uint32_t kLineFireClass = 0xb23f190, kLineFireLocalClass = 0xb23f3a0;
 constexpr uint32_t kStartWebLine = 0xc2b52c3b, kStopWebLine = 0x430d2232;
 constexpr uint32_t kSyncJoint = 0xbc899af4;
-// StartWebLineEvent payload fields (HostKickWeb's).
-constexpr uint32_t kFieldType = 0xbc4e9799, kFieldX = 0x5e33418d, kFieldY = 0x2934711b, kFieldZ = 0xb03d20a1;
-constexpr uint32_t kFieldRopeType = 0xfcddb18a, kRopeSwing = 0x0cd07a28;
-constexpr uint32_t kHandType = 0xe20806ea;
-constexpr uint32_t kHandNames[] = {0x5a5b5a9f, 0xcd169386, 0xeb643a7d, 0x3a04c160,
-                                   0x1dc10b11, 0x86c1a209, 0xe7ce3672, 0x7cce9f6a};
+// StartWebLineEvent / StopWebLineEvent payload fields as the graph data flattens them (anim/graph_data.py payload_fields: a nested object's fields under their own name
+// hashes): HandType, OverrideRopeType, and the OverrideLocation's Type, Obj.ParticipantType, Obj.LocatorName, Obj.TargetType, Obj.Offset.X / Y / Z.
+constexpr uint32_t kHandType = 0xe20806ea, kFieldRopeType = 0xfcddb18a;
+constexpr uint32_t kFieldType = 0xbc4e9799, kFieldParticipant = 0x6d4eed03, kFieldLocator = 0x5814524d, kFieldTargetType = 0x75a19d21;
+constexpr uint32_t kFieldX = 0x5e33418d, kFieldY = 0x2934711b, kFieldZ = 0xb03d20a1;
 // The ids the host gives the strike's components: the hero entity record is HostWam's; the strike's
 // WebLineEventManager handle, the rope manager.
 constexpr uint32_t kManagerHandle = 0x7001, kRopeManagerHandle = 1;
@@ -76,7 +79,7 @@ struct HostWebStrike::Impl final : wl::LineEngine {
     std::optional<st::WebLineFireData> lineReq;
     std::optional<st::WebRushData> flightReq;
     bool flightRush = false;  // the request is HeroStateWebRushToMelee's
-    bool meleeReq = false, fallReq = false, windowReq = false;
+    bool meleeReq = false, fallReq = false, windowReq = false, yankReq = false;
     bool rush = false;  // Phase::Flight is HeroStateWebRushToMelee (the ground strike), else the TSF
     alignas(16) st::WebLineFireProc wlf{};
     alignas(16) st::WebLineFireLocal wlfl{};
@@ -113,35 +116,11 @@ struct HostWebStrike::Impl final : wl::LineEngine {
     Vec3 actorPos(uint64_t actor) { return pos(wam().transformOf(actor)->m); }
     const uint8_t* actorXform(uint64_t actor) { return reinterpret_cast<const uint8_t*>(wam().transformOf(actor)); }
 
-    // STAND-IN for HeroRangedTargetCollider 0x10481a0 (header): the nearest enemy ped the WAM lists within the range
-    // and cone around the camera's forward.
-    uint64_t rangedTarget() {
-        const Vec3 fwd{f->camera.r[2].x, f->camera.r[2].y, f->camera.r[2].z};
-        const Vec3 h = heroPos();
-        uint64_t best = 0;
-        float bestD = kRangedTargetRange;
-        for (const WorldEnemy& e : *f->enemies) {
-            if (e.rider) continue;
-            const Vec3 d = sub(e.pos, h);
-            const float l = len(d);
-            if (!(l < bestD) || l < 0.5f) continue;
-            if (dot(d, fwd) < kRangedTargetCone * l) continue;
-            const uint32_t handle = wam().pedHandle(e.entity);
-            if (!handle) continue;
-            const uint64_t a = wam().actorOf(handle);
-            if (!a) continue;
-            if (const WorldPed* p = wam().pedInfo(a); !p || p->dead) continue;
-            best = a, bestD = l;
-        }
-        return best;
-    }
-    // STAND-IN for HeroRangedTargetProcessor 0x10ddbd0(proc, &out, 1): the camera forward, the stick amount, the yaw.
-    void record(float out[6]) {
-        const Vec3 fwd{f->camera.r[2].x, f->camera.r[2].y, f->camera.r[2].z};
-        out[0] = fwd.x, out[1] = fwd.y, out[2] = fwd.z;
-        out[3] = f->stickAmount;
-        out[4] = 0.0f;
-        out[5] = std::atan2(fwd.x, fwd.z);
+    // HeroRangedTargetCollider 0x10481a0(coll, type, 1) and HeroRangedTargetProcessor 0x10ddbd0(proc, &out, 1): MSM2's pipeline on the host (rangedtarget.h); the pick is a
+    // ped handle, resolved to the WAM's actor like every other target here.
+    uint64_t collTarget(uint32_t type) {
+        const uint32_t handle = f->ranged->aimTarget(type);
+        return handle ? resolve(handle) : 0;
     }
 
     // ---- the graph
@@ -201,28 +180,24 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         }
         purge();
     }
-    // The event as MSM2 builds it from the clip's payload (HostKickWeb's, with the manager's location when the event
-    // overrides none).
+    // The event as MSM2 builds it from the clip's payload: the melee web lines' decode (WebLineEventOf, melee_weblines.h) over the graph's flattened fields, so the
+    // locations it hosts (none, Base, Default, Locator of a guest, Offset) are hosted here the same way.
     static wl::WebLineEvent lineEvent(const ag::ClipEvent& ev) {
-        wl::WebLineEvent e{};
-        if (const uint32_t* h = ev.Field(kHandType)) {
-            const auto it = std::find(std::begin(kHandNames), std::end(kHandNames), *h);
-            if (it == std::end(kHandNames)) throw std::runtime_error("HostWebStrike: HandType not in enum 0x1d9b2bb0");
-            e.hand = uint32_t(it - std::begin(kHandNames));
-        }
-        if (ev.type == kStopWebLine) return e;
-        const uint32_t* type = ev.Field(kFieldType);
-        e.location_type = type ? *type : 0;
-        if (e.location_type != 0 && e.location_type != wl::kLocationOffset)
-            unhosted("a StartWebLineEvent location other than none or WebLineLocationOffset");
-        const auto member = [&](uint32_t fld) {
+        const auto word = [&](uint32_t fld) {
             const uint32_t* v = ev.Field(fld);
-            return v ? __builtin_bit_cast(float, *v) : 0.0f;
+            return v ? *v : 0u;
         };
-        e.offset = {member(kFieldX), member(kFieldY), member(kFieldZ)};
-        const uint32_t* rope = ev.Field(kFieldRopeType);
-        e.rope_type = rope && *rope == kRopeSwing ? 2 : 0;
-        e.index = 1;
+        const auto real = [&](uint32_t fld) { return __builtin_bit_cast(float, word(fld)); };
+        WebLinePayload p;
+        p.hand = word(kHandType);
+        p.ropeType = word(kFieldRopeType);
+        p.location = word(kFieldType);
+        p.participant = word(kFieldParticipant);
+        p.locator = word(kFieldLocator);
+        p.targetType = word(kFieldTargetType);
+        p.offset = {real(kFieldX), real(kFieldY), real(kFieldZ)};
+        wl::WebLineEvent e{};
+        if (!WebLineEventOf(p, ev.type == kStartWebLine, &e)) unhosted("a web line event on the hero's own joints or an iron arm's hand");
         return e;
     }
     void purge() {
@@ -279,6 +254,8 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         // The object's +0x40: its local bounds centre (LocationPoint takes it through the matrix), the ped's
         // bounds centre above its feet.
         out->center = {0.0f, wam().boundsCenterHeight(a), 0.0f};
+        if (const WorldPed* p = f->heldPed ? wam().pedInfo(a) : nullptr; p && p->entity == f->heldPed)
+            out->matrix.r[3] = {f->heldAt.x, f->heldAt.y - out->center.y, f->heldAt.z, 1.0f};
         return true;
     }
     uint64_t Component(uint64_t entity, uint32_t cls) override {
@@ -314,10 +291,24 @@ struct HostWebStrike::Impl final : wl::LineEngine {
     uint32_t HitReactEntities(uint64_t, uint32_t (&)[2]) override { unhosted("HitReactGame grabbers"); }
     bool BotWeaponReady(uint64_t) override { unhosted("BotWeapon"); }
     uint32_t Random() override { unhosted("the attach point draw"); }
-    bool HasJoint(uint64_t, uint32_t) override { return false; }  // STAND-IN: no ped joints
-    bool HasLocator(uint64_t, uint32_t) override { return false; }
+    // STAND-IN (the melee web lines', melee_weblines.h "THE JOINTS"): a ped's joint is GTA's bone the World names for the MSM2 locator; an unnamed one gives the
+    // ped's bounds centre. The hero's own joints are not hosted.
+    bool pedBone(uint64_t entity, uint32_t joint, Vec3* pos) {
+        if (entity == ActorId()) return false;
+        const WorldPed* p = wam().pedInfo(entity);
+        return p && f->world->pedBone(p->entity, joint, pos);
+    }
+    bool HasJoint(uint64_t, uint32_t) override { return false; }
+    bool HasLocator(uint64_t entity, uint32_t joint) override {
+        Vec3 b;
+        return pedBone(entity, joint, &b);
+    }
     Mat4 JointMatrix(uint64_t, uint32_t) override { unhosted("entity joints"); }
-    Mat4 LocatorMatrix(uint64_t, uint32_t) override { unhosted("entity locators"); }
+    Mat4 LocatorMatrix(uint64_t entity, uint32_t joint) override {
+        Vec3 b;
+        if (!pedBone(entity, joint, &b)) unhosted("a joint the ped lacks");
+        return PedLocatorMatrix(wam().transformOf(entity)->m, b);
+    }
     // HeroWebFireEvent to the target: right hand +0x138, fire type +0x13c (its locator: the host has no event strings).
     void FireEvent(uint32_t, uint32_t fireType, bool right, bool, const char*) override {
         uint8_t* e = sendActorEvent(0x7507304a);
@@ -360,8 +351,7 @@ struct HostWebStrike::Impl final : wl::LineEngine {
     // ---- HTM +0x260 TransitionWebLineFire's words
     struct TmEnv final : st::WebLineFireTmEnv {
         Impl& o;
-        uint64_t target = 0;  // this call's ranged target (the collider's answer)
-        explicit TmEnv(Impl& p) : o(p) { target = o.rangedTarget(); }
+        explicit TmEnv(Impl& p) : o(p) {}
         bool Pressed(uint32_t h, float w) override { return o.f->input->pressed(h, w, false, false); }
         bool Held(uint32_t h, float minHold, float maxAge, bool ev, bool ih) override {
             return msm2::input::ButtonHeld(o.f->input->cache(), h, minHold, maxAge, ev, ih, o.f->input->now());
@@ -374,9 +364,9 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         bool PickerBuffered4() override { return false; }  // 0xfc9430([cache+0x208], 4): no buffered strike
         bool CollSlotFlag(uint32_t) override { return false; }
         uint32_t CollSlotHandle(uint32_t) override { return 0; }
-        uint64_t CollTarget(uint32_t type) override { return type == 2 ? target : 0; }  // an enemy: the lock target
+        uint64_t CollTarget(uint32_t type) override { return o.collTarget(type); }
         uint32_t CollF68() override { return 0; }
-        void ProcessorRecord1(float out[6]) override { o.record(out); }
+        void ProcessorRecord1(float out[6]) override { o.f->ranged->stickRecord(out); }
         uint64_t Resolve(uint32_t h) override { return o.resolve(h); }
         bool ChaseZip() override { return false; }  // the hero's HeroChaseZip: not hosted
         uint32_t ChaseZipTarget() override { return 0; }
@@ -498,7 +488,7 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         bool AwarenessOn(uint64_t, uint32_t*) override { return false; }
         void AwarenessOff(uint32_t) override {}
         void StrikeTarget(uint64_t, bool) override {}
-        bool NextIs(uint64_t, uint32_t) override { return false; }
+        bool NextIs(uint64_t next, uint32_t cls) override { return next == kYankBaseNext && cls == kYankBaseClass; }
         // 0x29bd730: the manager component's removal; its vf3 0x1031fd0 stops the ring's lines.
         void ReleaseManager(uint32_t* h) override {
             if (*h == kManagerHandle && o.mgrLive) {
@@ -588,7 +578,13 @@ struct HostWebStrike::Impl final : wl::LineEngine {
             const Vec3 p = wl::LocationPoint(o.newLoc, 0, o);
             wl::LocationSetPoint(o.newLoc, p, 2);
         }
-        void ManagerSetLocation(uint32_t) override { o.mgr.location = o.newLoc; }
+        // 0x1032f00(manager, loc): the location's entity becomes the manager's one entity (what a StartWebLineEvent's ParticipantType kGuest1 names, 0x10320a0), the
+        // location its template (0x115f9b0).
+        void ManagerSetLocation(uint32_t) override {
+            o.mgr.entities[0] = wl::LocationEntityOf(o.newLoc, o);
+            o.mgr.entity_count = 1;
+            wl::CopyLocation(o.mgr.location, o.newLoc, o);
+        }
         bool WamTargetActive(uint64_t) override { return false; }  // 0xfdd920: a ped has no sub-locations
         void WebStrikeQuery(uint64_t, uint32_t*) override { unhosted("the WAM web strike query"); }
         bool MoveIsStrike(uint32_t) override { unhosted("the WAM web strike query"); }
@@ -613,7 +609,6 @@ struct HostWebStrike::Impl final : wl::LineEngine {
             PedHit h{};
             h.entity = p->entity;
             h.knockback = 1;
-            h.heroPos = o.heroPos();
             o.f->hooks->hit(h);
         }
         bool Platform() override { return false; }
@@ -692,8 +687,8 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         }
         uint32_t FollowMove(uint32_t m) override { return o.wam().nextMove(m); }
         const uint8_t* Move(uint32_t m) override { return reinterpret_cast<const uint8_t*>(o.wam().move(m)); }
-        uint64_t CollTarget(uint32_t type) override { return type == 2 ? o.rangedTarget() : 0; }
-        void Record1(float out[6]) override { o.record(out); }
+        uint64_t CollTarget(uint32_t type) override { return o.collTarget(type); }
+        void Record1(float out[6]) override { o.f->ranged->stickRecord(out); }
         bool TargetValid(uint32_t id) override { return o.resolve(id) != 0; }
         uint64_t TargetFlags(uint32_t) override { return 0; }
         const uint8_t* CollEntry(uint32_t) override { return nullptr; }  // [cache+0x130]: no collider
@@ -753,15 +748,37 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         void ReleaseHandle(uint32_t* h) override { *h = 0; }
         bool TmVf260(uint64_t) override { return false; }
         bool TmVf4e0(uint64_t) override { return false; }
+        // STAND-IN for the order of the yank and the traversal strike: MSM2's line fire reaches HTM +0x268 by its
+        // yank type / kind words (the target's reaction data: a ped has none, YankType 0), the host asks the yank
+        // first whenever the strike would start.
+        bool yank(uint64_t t) {
+            const WorldPed* p = t ? o.wam().pedInfo(t) : nullptr;
+            if (!p || !o.f->hooks->yank(p->entity, p->m)) return false;
+            o.yankReq = true;
+            return true;
+        }
+        // OURS: no strike at a dead ped. The plugin's one-hit rule makes the line's packet the final blow when no yank follows (WebStrikeHooks::hit) and the bot host
+        // gives a dead ped back to GTA at once (HostEnemies::frame), so the strike's melee move would lose its guest; MSM2's line packet never kills.
         bool TmVf4f0(uint64_t t) override {
+            if (yank(t)) return true;
+            if (!ActorAlive(t)) return false;
             TsfTm e(o);
             const st::TraversalStrikeIds ids{0, 0};
             return st::TransitionTraversalStrike(t, ids, e);
         }
-        bool TmVf268(uint64_t, uint32_t, uint8_t, bool, uint32_t) override { return false; }
+        bool TmVf268(uint64_t t, uint32_t, uint8_t, bool, uint32_t) override { return yank(t); }
         bool TmVf168(const uint8_t q[0x90]) override { return o.melee(q); }
         bool TmVf1a0() override { return false; }
-        bool TmVf4e8(uint64_t) override { return false; }  // HeroStateWebRushToMelee (the ground strike): not hosted
+        // HTM +0x4e8 0x11225d0 (the web strike pick's ground strike): the picker's query (2, 3, target, 0x20), then HTM +0x198 0x110a0c0 on it: HeroStateWebRushToMelee, or
+        // its follow move at once within the intro's reach. The query the global 0x99ea230 holds for this target (0x14748d0; bot code writes it, 0x8451b0) is none here.
+        bool TmVf4e8(uint64_t t) override {
+            if (!ActorAlive(t)) return false;  // OURS, as TM +0x4f0's
+            st::WamAttack q;
+            o.wam().queryTarget(q, 2, 3, t, 0x20);
+            TsfTm e(o);
+            const st::TraversalStrikeIds ids{0, 0};
+            return st::TransitionWebRushToMelee(reinterpret_cast<const uint8_t*>(&q), ids, e);
+        }
         bool TmVf2f8(uint32_t, const uint32_t*) override { return false; }
         bool TmVfC8() override { return false; }
         bool TmVfF8() override { return false; }
@@ -1097,7 +1114,7 @@ void HostWebStrike::enter(const WebStrikeFrame& f) {
 HostWebStrike::Next HostWebStrike::check(const WebStrikeFrame& f) {
     Impl& m = *m_;
     m.f = &f;
-    m.meleeReq = m.fallReq = m.windowReq = false;
+    m.meleeReq = m.fallReq = m.windowReq = m.yankReq = false;
     if (m.phase == Impl::Phase::LineFire) {
         Impl::LocalEngine le(m);
         const st::WebLineFireLocalGlobals g{kDirYank, kStrikeCamera, kPullTime, kYankHold, f.frame, kRetargetOn};
@@ -1105,6 +1122,7 @@ HostWebStrike::Next HostWebStrike::check(const WebStrikeFrame& f) {
         if (!st::WlflCheckTransitions(m.wlfl, g, le)) return Next::None;
         if (m.meleeReq) return Next::Melee;
         if (m.windowReq) return Next::Window;
+        if (m.yankReq) return Next::Yank;
         if (!m.flightReq) unhosted("a HeroStateWebLineFireLocal exit other than the flight, the melee move and its window");
         // The line fire's OnExit (to the flight or the rush), then its OnEnter.
         Impl::ProcEngine pe(m);
@@ -1161,14 +1179,17 @@ void HostWebStrike::step(const WebStrikeFrame& f) {
     throw std::logic_error("HostWebStrike: step() without a state");
 }
 
-void HostWebStrike::exit(const WebStrikeFrame& f) {
+void HostWebStrike::exit(const WebStrikeFrame& f, bool intoYankBase) {
     Impl& m = *m_;
     m.f = &f;
     if (m.phase == Impl::Phase::LineFire) {
         Impl::LocalEngine le(m);
         Impl::ProcEngine pe(m);
-        st::WlflOnExit(m.wlfl, 0, le);
-        st::WlfOnExit(m.wlf, 0, pe);
+        // The next state is one of the host's. A melee, the kick throw (HeroStateSyncedThrow is no yank base), a fall, a ground state: none of the classes the
+        // exits ask about (NextIs), so the manager goes and its lines stop. The web throw of a ped is a HeroStateWebYankBase: the manager and its lines stay.
+        const uint32_t next = intoYankBase ? kYankBaseNext : kHostedNext;
+        st::WlflOnExit(m.wlfl, next, le);
+        st::WlfOnExit(m.wlf, next, pe);
     } else if (m.phase == Impl::Phase::Flight) {
         Impl::FlightEngine fe(m);
         if (m.rush) {
@@ -1180,6 +1201,15 @@ void HostWebStrike::exit(const WebStrikeFrame& f) {
         }
     }
     m.phase = Impl::Phase::None;
+}
+
+void HostWebStrike::linesEnd(const WebStrikeFrame& f) {
+    Impl& m = *m_;
+    m.f = &f;
+    if (!m.mgrLive) return;
+    wl::Reset(m.mgr, m);
+    m.purge();
+    m.mgrLive = false;
 }
 
 bool HostWebStrike::rushTransition(const st::WamAttack& q) {

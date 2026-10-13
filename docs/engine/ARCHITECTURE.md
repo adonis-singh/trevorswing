@@ -88,7 +88,7 @@ render.
 - `WorldView`: entity transforms, the world state (which ymaps are loaded) and the LOD tree.
   - A ymap is loaded when its parent is loaded. Map-group (IPL) ymaps load only if the group is active,
     and scripted ymaps never load by default. The active group list is an input: today it is GTA's own state,
-    recorded by the Phase 1 plugin (`data/gta/ipl_state.json`, 32 active groups); later it comes from the
+    recorded by the Phase 1 plugin (its `ipl_active` command, 32 active groups); later it comes from the
     ported scripts that request IPLs.
   - LOD selection is CodeWalker's LodManager walk: start at root entities within their `lodDist`, and replace a
     parent by all its children when every child is loaded and either the camera is inside the parent's

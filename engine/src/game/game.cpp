@@ -13,6 +13,7 @@
 #include "engine_world.h"
 #include "mxcsr.h"
 #include "ported.h"
+#include "wam.h"
 #include "swing_anim_graph.h"
 #include "webropes.h"
 #include "msm2/suit_pose.h"
@@ -340,7 +341,8 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, double inputDt, co
             const char* hitBefore = i.o.state;
             try {
                 i.o = i.trav->step(dt, inputDt, pad, i.state, i.world);
-                msm2host::takeActorEvents(), msm2host::takeSoundParameters(), msm2host::takeTraversalAudio();  // no MSM2 audio offline
+                msm2host::takeActorEvents(), msm2host::takeSoundParameters(), msm2host::takeTraversalAudio(),
+                    msm2host::takeImpactSounds(), msm2host::takeWamStarts();  // no MSM2 audio or log offline
                 // TSE_HITS_LOG=FILE: one line per injected hit, the state it found and the state after the step.
                 if (hitsEvery > 0 && frame % uint32_t(hitsEvery) == 0 && std::getenv("TSE_HITS_LOG")) {
                     if (FILE* lf = std::fopen(std::getenv("TSE_HITS_LOG"), "a")) {

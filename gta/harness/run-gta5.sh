@@ -4,6 +4,11 @@
 # instance's game directory and Wine prefix (gtalock.py paths).
 : "${GTA_GAME:?}" "${GTA_PREFIX:?}"
 export XDG_RUNTIME_DIR=/run/user/1000
+# Games play into a silent sink: nothing reaches the speakers; harness recordings tap the game's stream itself
+# (parecord --monitor-stream, harness/game_audio.py and gta/harness/audio.py).
+pactl list short sinks | grep -q trevorswing_games ||
+    pactl load-module module-null-sink sink_name=trevorswing_games sink_properties=device.description=trevorswing-games-silent >/dev/null
+export PULSE_SINK=trevorswing_games
 export GAMEID=umu-3240220 PROTONPATH="$HOME/.local/share/Steam/compatibilitytools.d/GE-Proton11-3"
 export WINEPREFIX="$GTA_PREFIX"
 export WINEDLLOVERRIDES="dinput8=n,b;xinput1_4=n,b;version=n,b"

@@ -1,5 +1,6 @@
 #include "host.h"
 
+#include <cstring>
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
@@ -13,6 +14,7 @@
 #include "natives.h"
 #include "padscript.h"
 #include "webropes.h"
+#include "webshooter.h"
 
 namespace msm2host {
 
@@ -127,6 +129,7 @@ void gtaPlayerAudio(Ped p, bool on) {
 // pair (from claude-polish's rumble work).
 constexpr uintptr_t kPlayerControl = 0x3d7ec30, kShakeHeavy = 0x283a8, kShakeLight = 0x283ac;
 constexpr int kShakeMs = 100;  // longer than a frame: restarted every hosted frame
+constexpr float kStrikeShake = 0.35f;  // the camera shake's amplitude when the hero's strike hits a vehicle (ours)
 
 void padMotors(float left, float right) {
     if (left <= 0 && right <= 0) {
@@ -141,12 +144,13 @@ void padMotors(float left, float right) {
 }  // namespace
 
 void Host::init(const std::string& volumesPath, const std::string& ledgePathsPath, const std::string& tuningPath,
-                const std::string& animGraphDir, const std::string& engineCacheDir, const std::string& iplActive,
+                const std::string& animGraphDir, const std::string& engineCacheDir,
                 const std::string& msm2Dir, const std::string& exeTlsDll, const std::string& audioLog) {
     g_hostMxcsr = simd::getcsr();
     audio_ = std::make_unique<HeroAudio>(msm2Dir, exeTlsDll, audioLog);
     world_.load(volumesPath);
-    world_.loadCollision(engineCacheDir, iplActive);
+    world_.setCross(&cross_);
+    engineCacheDir_ = engineCacheDir;
     tuningPath_ = tuningPath;
     ledgePathsPath_ = ledgePathsPath;
     swingAnim_ = std::make_unique<GraphSwingAnim>(animGraphDir, msm2Dir, "peter");
@@ -155,12 +159,18 @@ void Host::init(const std::string& volumesPath, const std::string& ledgePathsPat
     trav_ = makePorted(tuningPath, ledgePathsPath, *swingAnim_);
     trav_->webs().assets(web_->look(), world_);
     anim_.load(*swingAnim_);
+    enemies_ = std::make_unique<HostEnemies>(animGraphDir, msm2Dir,
+                                             tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1) + "react_hunter.twam");
+    trav_->setGuests(enemies_.get());
+    trav_->setCollisionFinder(true);  // HeroStateMeleeIntoCollision is hosted (HostMeleeSynced)
 }
 
 void Host::restart() {
     if (active_) exit("restart", false);
     trav_ = makePorted(tuningPath_, ledgePathsPath_, *swingAnim_);
     trav_->webs().assets(web_->look(), world_);
+    trav_->setGuests(enemies_.get());
+    trav_->setCollisionFinder(true);  // HeroStateMeleeIntoCollision is hosted (HostMeleeSynced)
     swingAnim_->reset();
     endEase();
     cross_.reset();
@@ -185,6 +195,11 @@ constexpr float kFatalPause = 3.0f;
 // SET_PLAYER_CONTROL flags (eSetPlayerControlFlag): SPC_LEAVE_CAMERA_CONTROL_ON, SPC_ALLOW_PLAYER_DAMAGE,
 // SPC_DONT_STOP_OTHER_CARS_AROUND_PLAYER, SPC_PREVENT_EVERYBODY_BACKOFF, SPC_ALLOW_PAD_SHAKE.
 constexpr int kHostedControlFlags = 1 << 8 | 1 << 9 | 1 << 10 | 1 << 11 | 1 << 12;
+// He is Spider-Man (user, AGENTS.md "Phase 1 finishing scope": "way more than normal health"): GTA's health with four
+// times a ped's pool (a ped has 100 above the 100 it dies at). Damage stays GTA's. It was ten times until gunmen fired
+// on MSM2's timing, one warned shot at a time (user, 2026-10-13: "don't make it too easy. since we have msm shooting
+// AI, maybe make health lower?"); four is the lead's pick: about 44 undodged pistol hits, 13 from a rifle.
+constexpr int kPedMaxHealth = 200, kHeroMaxHealth = 100 + 4 * 100;
 }  // namespace
 
 bool Host::covered(int p) const {
@@ -355,7 +370,11 @@ void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, 
 // MSM2's audio for this hosted frame (hero_audio.h), and its rumble on the pad.
 void Host::heroAudio(const Output& prev, const Output& o, float dt) {
     audio_->frame({dt, o, prev, swingAnim_->events(), swingAnim_->nativePose(), swingAnim_->nativeRig(),
-                   [this](Vec3 a, Vec3 b, RayHit& h) { return world_.ray(a, b, h); }});
+                   [this](Vec3 a, Vec3 b, RayHit& h) { return world_.ray(a, b, h); },
+                   [](Vec3 p, float& height) {
+                       const GVec g = toGta(p);
+                       return WATER::GET_WATER_HEIGHT(g.x, g.y, g.z, &height) != 0;  // GTA's z is MSM2's y
+                   }});
     last_.audioPosts = audio_->takePosts();
     float left, right;
     if (audio_->rumble(left, right)) last_.rumbleLeft = left, last_.rumbleRight = right;
@@ -411,14 +430,21 @@ void Host::exit(const char* why, bool holdPose) {
     lastExit_ = why;
 }
 
-void Host::webFrame(int p, WebRopes& webs, const Mat4& camera, float fov, float dt) {
+void Host::webFrame(int p, WebRopes& webs, const std::vector<CineWebStrand>* cineWebs, const std::vector<WebBlanketSheet>* blankets, const Mat4& camera, float fov,
+                    float dt) {
     WebRopes::Hand hands[2];
     for (int i = 0; i < 2; ++i) hands[i] = handLocators(p, i, *swingAnim_, last_.out.actor);
     GameMxcsr game;
     webs.update(hands, dt);
     const WebView view = MakeWebView(camera, fov, GRAPHICS::GET_ASPECT_RATIO(false));
-    web_->draw(webs, view);
+    web_->draw(webs, view, cineWebs, blankets);
     websDrawn_ = true;
+    // STAND-IN for the web shot's own model and trail (webshooter.h): this frame's segment of each shot as a line.
+    if (last_.out.shots)
+        for (const WebShot& s : *last_.out.shots) {
+            const GVec a = toGta(s.from), b = toGta(s.pos);
+            GRAPHICS::DRAW_LINE(a.x, a.y, a.z, b.x, b.y, b.z, 235, 235, 235, 255);
+        }
 }
 
 void Host::handedBackWebs(int p, float dt) {
@@ -428,7 +454,7 @@ void Host::handedBackWebs(int p, float dt) {
         GameMxcsr game;
         webs = trav_->handedBack(dt, toMsm2(at), toMsm2({v.x * dt, v.y * dt, v.z * dt}));
     }
-    if (webs) webFrame(p, *webs, renderedCamera(), CAMERA::GET_FINAL_RENDERED_CAM_FOV(), dt);
+    if (webs) webFrame(p, *webs, nullptr, nullptr, renderedCamera(), CAMERA::GET_FINAL_RENDERED_CAM_FOV(), dt);
 }
 
 Host::GtaPlayer Host::gtaPlayer(int p) const {
@@ -503,15 +529,40 @@ const char* Host::groundTakeBack(const GtaPlayer& gta) const {
 }
 
 void Host::tick() {
+    // The map collision takes the IPL groups GTA has active, which the save's load and GTA's scripts set: mapped on
+    // the first tick with the world up (the loading screen gone, faded in, the player playing).
+    if (!world_.collisionLoaded()) {
+        if (DLC::GET_IS_LOADING_SCREEN_ACTIVE() || !CAMERA::IS_SCREEN_FADED_IN() ||
+            STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || !PLAYER::IS_PLAYER_PLAYING(PLAYER::PLAYER_ID()))
+            return;
+        world_.loadCollision(engineCacheDir_);
+    }
     if (!active_) audio_->idle(), last_.audioPosts.clear();
     last_.cameraWritten = false;
     websDrawn_ = false;
     applyInjection();
     cross_.frame();
     Ped p = player();
+    // GTA resets the pool at a respawn and a character switch: set again, full, while the mod has Trevor.
+    if (!ENTITY::IS_ENTITY_DEAD(p, false)) {
+        const bool hero = enabled && control_ != ControlMode::Off &&
+                          uint32_t(ENTITY::GET_ENTITY_MODEL(p)) == uint32_t(MISC::GET_HASH_KEY("player_two"));
+        const int max = PED::GET_PED_MAX_HEALTH(p);
+        if (hero && max != kHeroMaxHealth) {
+            PED::SET_PED_MAX_HEALTH(p, kHeroMaxHealth);
+            ENTITY::SET_ENTITY_HEALTH(p, kHeroMaxHealth, 0, 0);
+        } else if (!hero && max == kHeroMaxHealth) {
+            PED::SET_PED_MAX_HEALTH(p, kPedMaxHealth);
+            ENTITY::SET_ENTITY_HEALTH(p, kPedMaxHealth, 0, 0);
+        }
+    }
     const float frameTime = MISC::GET_FRAME_TIME();
     const int frameCount = MISC::GET_FRAME_COUNT();
-    const float dt = padScriptDt(frameCount, clock_.step(frameTime));
+    // GET_FRAME_TIME carries the scale the last tick set (the dodge's or a knock-out's slow motion). MSM2's frame clock averages real intervals and the
+    // scale applies to its result: averaged scaled intervals took six frames to follow a slow motion, and the hero's real-time clock (Ported::step)
+    // ran up to five times fast meanwhile (session fin-ok-20261011-172703: 0.15 s gained at the ramp in).
+    const float worldScale = std::max(threats_.timeScale(), 0.05f);
+    const float dt = padScriptDt(frameCount, clock_.step(frameTime / worldScale) * worldScale);
     const double inputDt = padScriptInputDt(frameCount, frameTime);
     if (easeCam_ && (easeLeft_ -= frameTime) <= 0) endEase();
     if (!active_) wings_.frame(p, false);
@@ -623,6 +674,13 @@ void Host::tick() {
         }
         if (!active_) {
             handedBackWebs(p, dt);
+            // The peds' reactions run on after the hand-back (a launched ped lands): the hero runs no synced attack.
+            EnemyHero hero;
+            Vec3 at = toMsm2(g(ENTITY::GET_ENTITY_COORDS(p, true)));
+            at.y -= kPedOrigin;
+            hero.world.r[3] = {at.x, at.y, at.z, 1.0f};
+            GameMxcsr game;
+            enemies_->frame(world_, 0.0, dt, hero);
             return;
         }
     }
@@ -633,7 +691,9 @@ void Host::tick() {
     else if (pad.buttons & Pad::Down) intent_ = Intent::CharacterWheel;
     else if (intent_ == Intent::CharacterWheel) intent_ = Intent::None;
     if (pressed & Pad::Up) intent_ = Intent::Phone;
-    if ((pressed & Pad::Y) && vehicleNear(p)) intent_ = Intent::Enter;
+    // Y with B held is MSM2's finisher chord (kActiveFinisher 0x80012eae), not GTA's enter-vehicle; a chord that presses Y a frame
+    // before B still enters (the press is taken at once, as the phone's).
+    if ((pressed & Pad::Y) && !(pad.buttons & Pad::B) && vehicleNear(p)) intent_ = Intent::Enter;
     if ((intent_ == Intent::Phone || intent_ == Intent::Enter) && last_.out.anim.move != Move::Ground) intent_ = Intent::None;
 
     PAD::DISABLE_ALL_CONTROL_ACTIONS(0);
@@ -648,19 +708,26 @@ void Host::tick() {
     }
     world_.beginFrame(obs.pos, 150.0f, p);
     // GTA's damage to the ped since the last frame (a lethal one handed him to GTA above) as MSM2's hit packet.
-    if (const std::optional<GtaHit> hit = heroHits_.frame(p, world_)) {
-        // An attacker in MSM2's damage filter (a dodged attack's immunity): the hero's Health ignores it.
-        if (!last_.out.threats || !threats_.filtered(p, *hit, *last_.out.threats)) {
+    if (const std::optional<GtaHit> hit = heroHits_.frame(p, world_, cross_.carried())) {
+        if (last_.out.heroInvulnerable) {
+            // A stealth takedown makes the hero invulnerable (HostWam::takedownActive, MSM2's takedown component): the damage GTA dealt is given
+            // back as the damage filter's is (GtaThreats::filtered); armour loss stays.
+            ENTITY::SET_ENTITY_HEALTH(p, ENTITY::GET_ENTITY_HEALTH(p) + hit->amount, 0, 0);
+        } else if (!last_.out.threats || !threats_.filtered(p, *hit, *last_.out.threats)) {
+            // (An attacker in MSM2's damage filter, a dodged attack's immunity, is ignored by the hero's Health: filtered.)
             const HeroHit h = heroHit(*hit, g(ENTITY::GET_ENTITY_COORDS(p, true)));
             trav_->hit(h);
             heroHitLog_.push_back({*hit, h, last_.out.state ? last_.out.state : "?"});
         }
     }
-    trav_->threat(threats_.frame(p, dt, last_.out.camera));
+    // (the hosted dodges by their state names: the ground dodge is HostGround's "roll", the others "..._dodge...")
+    const bool dodging = last_.out.state && (std::strstr(last_.out.state, "dodge") || !std::strcmp(last_.out.state, "roll"));
+    trav_->threat(threats_.frame(p, dt, last_.out.camera, dodging));
     Output o;
     try {
         GameMxcsr game;
         o = trav_->step(dt, inputDt, pad, obs, world_);
+        enemies_->frame(world_, 0.0, dt, o.enemy);
         // The first hosted frame has no evaluated pose yet (frameStart moves the next pose in): evaluate the class at
         // its clock, as tse_game does, for the web hands' igLoc_*_webEnd.
         if (!swingAnim_->initializePose()) throw std::runtime_error("hosted frame without a layer-0 pose source");
@@ -675,6 +742,9 @@ void Host::tick() {
     last_.out = o;
     heroAudio(prev, o, dt);
     cross_.tick(cmdPrev_, toGta(o.pos), world_.pushes());
+    // A struck vehicle shakes the camera (ours, as the strike is).
+    if (o.strike && cross_.strike(p, toGta(o.pos), toGta(o.forward)) > 0 && cam_)
+        CAMERA::SHAKE_CAM(cam_, "SMALL_EXPLOSION_SHAKE", kStrikeShake);
     clips_.ped = p;
     if (anim_.load(*swingAnim_)) anim_.update(o.anim, *swingAnim_, frameTime);
 
@@ -689,15 +759,14 @@ void Host::tick() {
     const GQuat q = entityQuaternion(toGta(o.front), toGta(o.up));
     ENTITY::SET_ENTITY_QUATERNION(p, q.x, q.y, q.z, q.w);
 
-    GVec cp = toGta(row(o.camera, 3));
-    GVec cr = camRotation(toGta(row(o.camera, 2)), toGta(row(o.camera, 1)));
-    CAMERA::SET_CAM_COORD(cam_, cp.x, cp.y, cp.z);
-    CAMERA::SET_CAM_ROT(cam_, cr.x, cr.y, cr.z, 2);
-    CAMERA::SET_CAM_FOV(cam_, o.cameraFov);
+    const GtaCamera shown = gtaCamera(o.camera, o.cameraFov);
+    CAMERA::SET_CAM_COORD(cam_, shown.position.x, shown.position.y, shown.position.z);
+    CAMERA::SET_CAM_ROT(cam_, shown.rotation.x, shown.rotation.y, shown.rotation.z, 2);
+    CAMERA::SET_CAM_FOV(cam_, shown.fov);
     last_.cameraWritten = true;
 
     wings_.frame(p, o.wings && wingsMesh);
-    webFrame(p, *o.webs, o.camera, o.cameraFov, dt);
+    webFrame(p, *o.webs, o.cineWebs, o.blankets, o.camera, o.cameraFov, dt);
     threats_.apply(p, *o.threats, o.camera, dt);
     airPrev_ = o.anim.move != Move::Ground;
     if (control_ == ControlMode::Traversal) {
@@ -772,22 +841,23 @@ void Host::shutdown() {
     endEase();
 }
 
+std::string Host::enemyRow() const { return enemies_->row(); }
+
 std::string Host::status() const {
-    char buf[1700];
+    char buf[2300];
     const Output& o = last_.out;
     GVec a = toGta(o.lineAnchor);
     const PerchLock pl = perchLock();
     snprintf(buf, sizeof buf,
              "enabled=%d active=%d cover=%.0f,%.0f,%.0f,%.0f traversal=%s state=%s enters=%d exits=%d last_exit=%s line=%d anchor=%.3f,%.3f,%.3f "
              "rt=%.3f lt=%.3f lx=%.3f ly=%.3f buttons=0x%04X perch_lock=%d perch_lock_ready=%d perch_found=%d perch_count=%u volumes=%zu vehicles=%zu impulses=%d impulse_vehicle=%d "
-             "impulse=%.1f,%.1f,%.1f impulse_at=%.2f,%.2f,%.2f hero_hit=\"%s\" threats=\"%s\" %s %s %s",
+             "impulse=%.1f,%.1f,%.1f impulse_at=%.2f,%.2f,%.2f hero_hit=\"%s\" threats=\"%s\" fire_anim=%s %s %s %s %s",
              enabled, active_, world_.cover()[0], world_.cover()[1], world_.cover()[2], world_.cover()[3], trav_->name(), active_ ? o.state : "gta", enters_, exits_, lastExit_.c_str(), o.line,
              a.x, a.y, a.z, last_.pad.rt, last_.pad.lt, last_.pad.lx, last_.pad.ly, last_.pad.buttons, pl.lock,
              pl.lockReady, pl.found, pl.count, world_.staticCount(),
              world_.vehicleCount(), cross_.impulses, cross_.lastVehicle, cross_.lastImpulse.x, cross_.lastImpulse.y,
              cross_.lastImpulse.z, cross_.lastOffset.x, cross_.lastOffset.y, cross_.lastOffset.z,
-             heroHits_.last.c_str(), threats_.status().c_str(), anim_.status().c_str(), clips_.status().c_str(),
-             voice_.status().c_str());
+             heroHits_.last.c_str(), threats_.status().c_str(), fireAnimStatus(heroGraph()).c_str(), anim_.status().c_str(), clips_.status().c_str(), voice_.status().c_str(), enemies_->status().c_str());
     return buf;
 }
 

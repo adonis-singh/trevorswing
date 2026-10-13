@@ -24,14 +24,20 @@ namespace msm2host {
 // Distance (m) from a GTA-space point to a vehicle's model bounding box, 0 inside it.
 float vehicleBoxGap(int vehicle, const float* pointGta);
 
+class CrossGame;
+
 class GtaWorld final : public World {
 public:
     // Loads a .tsvol file (Windows path). Aborts through std::runtime_error on a malformed file or a
     // gta_to_msm2 transform that differs from coords.h.
     void load(const std::string& path);
-    // Maps the engine cache (collision.tsc and world.tsc, the IPL groups in `iplActive`; data/engine/cache_host_world
-    // holds the whole map) that the map collision ray, sweep, capsuleCast and overlap answer from, as in tse_game.
-    void loadCollision(const std::string& cacheDir, const std::string& iplActive);
+    // Maps the engine cache (collision.tsc and world.tsc; data/engine/cache_host_world holds the whole map) that the
+    // map collision ray, sweep, capsuleCast and overlap answer from, as in tse_game, with the IPL groups the running
+    // game has active (IS_IPL_ACTIVE of every group the cache gates): call it once GTA's world is up.
+    void loadCollision(const std::string& cacheDir);
+    bool collisionLoaded() const { return view_ != nullptr; }
+    // The active IPL groups loadCollision found, sorted (the offline tools' ipl_active.txt).
+    std::vector<std::string> iplActive() const;
     // Keeps the map collision (a tse::CollisionWorld) of the kTile square around the GTA-space point (the ped): once
     // the point is kRestream from the square's centre, the square around it is built on a worker thread and replaces
     // the old one when done. The whole map's collision is 60 M primitives, 6 GB built.
@@ -86,11 +92,41 @@ public:
     // The living and dead human peds on foot but the player within radius of center (MSM2 space), nearest first, as the WAM target
     // pick reads them (wam.h); a ped's ground / air time runs between calls.
     void peds(Vec3 center, float radius, std::vector<WorldPed>& out) override;
+    // Whether the ped has noticed the player (WorldPed::aware; OURS, GTA peds have no MSM2 awareness; one rule, the user may overrule it).
+    bool pedAwareOfHero(int ped, int player) const;
     // The living peds on foot but the player within radius of center (MSM2 space), as MSM2's avoid list query.
     void crowd(Vec3 center, float radius, std::vector<CrowdPed>& out) override;
     void enemies(Vec3 center, float radius, std::vector<WorldEnemy>& out) override;
-    // GTA's reaction to a hero melee hit (crossgame.h kHeroMass): GTA's own damage, ragdoll and impulse.
+    // A hero melee hit: GTA's damage of the packet's amount (GTA's health decides death); the reaction is MSM2's
+    // (enemy.h).
     void hitPed(const PedHit& h) override;
+    void webImpact(int ped, const Vec3& dir) override;
+    void webbed(int ped, const Vec3& dir, float seconds) override;
+    void takePed(int ped) override;
+    Mat4 pedMatrix(int ped) override;
+    bool entityMatrix(int entity, Mat4* m) override;
+    Vec3 entityLead(int entity) override;
+    bool pedBone(int ped, uint32_t locator, Vec3* pos) override;
+    void placePed(int ped, const Mat4& m) override;
+    std::unique_ptr<ClipSink> pedClips(int ped) override;
+    bool pedDead(int ped) override;
+    bool pedDoomed(int ped) override;
+    void releasePed(int ped, bool ragdoll, const Vec3& velocity) override;
+    void pedBotState(int ped, bool airborne, uint32_t flags) override;
+    void pedFight(int ped) override;
+    uint32_t pedWeapon(int ped) override;
+    // STAND-IN for MSM2's weapon grab (whipweapon.h): a prop of the weapon's model replaces the one in the hand, placed by the host until dropped.
+    WeaponTaken takeWeapon(int ped) override;
+    void placeWeapon(uint32_t handle, const Mat4& m) override;
+    void dropWeapon(uint32_t handle, const Vec3& velocity) override;
+    // The web throw's vehicle and ped (webwhip.h): CrossGame's aim, box and carry calls (ours); a ped is carryable alive, on foot and unarmed.
+    void setCross(CrossGame* c) { cross_ = c; }
+    int aimedVehicle(const Mat4& camera) override;
+    Carryable carryable(int entity) override;
+    void carryTake(int entity) override;
+    void carryMove(int entity, const Vec3& to, float dt, float turn) override;
+    void carryThrow(int entity, const Vec3& velocity) override;
+    void carryDrop(int entity) override;
     // The hits since the last call (the plugin's melee_hit events).
     std::vector<PedHit> takeHits() { return std::exchange(pedHits_, {}); }
 
@@ -145,8 +181,18 @@ private:
     float map_[4] = {};  // the cache's map: its loaded in-region entities' xy box less kCoverMargin
     float cover_[4] = {FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX};  // covers(): min x, min y, max x, max y (GTA space)
     std::vector<Push> pushes_;
-    std::unordered_map<int, float> pedGround_;  // a ped's seconds on the ground (> 0) or in the air (< 0)
+    std::unordered_map<int, float> pedGround_;
+    struct BotPed {
+        bool airborne;
+        uint32_t flags;
+    };
+    std::unordered_map<int, BotPed> botPeds_;  // the taken peds' MSM2 state (pedBotState)  // a ped's seconds on the ground (> 0) or in the air (< 0)
     std::vector<PedHit> pedHits_;                // hitPed since the last takeHits
+    CrossGame* cross_ = nullptr;                 // the host's (the web throw's carry calls)
+    std::unordered_set<int> taken_;              // the peds MSM2 drives (takePed .. releasePed)
+    std::unordered_set<int> doomed_;             // taken peds the hero hit: they die at releasePed
+    // STAND-IN (world.cpp webbed): the game time (ms) a webbed ped is held until.
+    std::unordered_map<int, int> webbedUntil_;
     std::unordered_set<int> struck_;             // peds the hero hit, in the fight until they flee, die or leave enemies' radius
 };
 

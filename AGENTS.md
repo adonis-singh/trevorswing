@@ -162,3 +162,73 @@ Start every long job as `systemd-run --user --slice=swarm.slice --unit=<agent>-<
 A plain `systemd-run --user` lands in app.slice, and tools/strays.sh then moves its processes into swarm-strays.service,
 so `systemctl --user stop <unit>` no longer stops them and they outlive the agent. Keep machine load < 15: check
 `uptime` before starting parallel runs; load reached 34 on 2026-10-06 with several agents running sweeps at once.
+
+## Memory cap on everything an agent runs (2026-10-11)
+Run every test, oracle, replay, mutant run and analysis script as `tools/capped.sh <command>` (its own scope in
+swarm.slice, 8 GB, no swap; `CAPPED_GB=N` for more; big jobs on recordings: `tools/heavy.sh`). A command started
+plainly from an agent's shell lives in the Claude app's cgroup: on 2026-10-11 a replay under development allocated
+3 GB a second there, RAM and swap filled, and systemd-oomd killed the app with every agent in it, twice (11:31, 12:28;
+docs/log/claude-phase1.md "(19)"). Builds are exempt (ccache and ninja bound them). A brief for a worker says this.
+Backstop since 2026-10-12 (user's request): the Claude app's own scope is capped at 48 GB of RAM and 20 GB of swap with
+OOMPolicy=continue (`~/.config/systemd/user/app-com.anthropic.Claude-.scope.d/50-memory-cap.conf`, outside the repo): a
+runaway started plainly from an agent's shell is killed alone by the kernel instead of taking the app down. It does not
+replace tools/capped.sh: a job killed there still loses its work, and five workers' builds share the 48 GB.
+
+## Phase 1 finishing scope (user, 2026-10-10)
+What Phase 1 still has to deliver, and nothing else. Peter's moveset only (no Miles for now). No gadget kit ("we do not
+care about gadgets for phase 1"). User: "phase 1 is only peter for now, fixing the known defects, finishers and takedowns."
+- Known defects: the open items of PENDING's "Phase 1 scope" table and docs/feedback (NOT YET notes).
+- Finishers and takedowns.
+- Web abilities (the only abilities in scope): "web people to walls, like peters basic rb web attack"; "take weapons from
+  their hands like peters weapon grab web thing that spins it, and able to the same spin on people and vehicles including
+  tanks helicopters etc."; "range targeting also needs to work indeed."
+- "trevor must be able to dodge bullets and give him way more than normal health, he is spider man afterall." This replaces
+  2026-10-06's plain GTA health for the hosted ped: damage is still GTA's (bullets, explosions, cars), his health pool is much
+  larger, and MSM2's dodge (spider sense, dodge windows) avoids bullets.
+- His attacks are Spider-Man's: "they should ruin and throw cars, objects, people in one hit. every hit should be a finisher,
+  there's only really combos if there's 2 enemies near me, part 1 of the combo kills 1, the second combo kills the second guy."
+  One hit per enemy; the next press goes to the next enemy.
+- "satisfying msm feel when u knock em out also needs to be there, exact": the knock-out's animation, timing, camera, sound
+  and rumble are MSM2's own, ported and checked like the traversal.
+- Where MSM2 has no original (throwing cars, spinning a tank or helicopter on the web, wrecking vehicles with a punch) it is
+  not bit exact and need not be: "its for the fun of the mod and can use wackier, our physics." Say in the log which parts
+  are ours. Everything MSM2 does have stays exact.
+
+## Phase 1 decisions (user, 2026-10-12)
+Answers to four questions of the scope audit: "1. real spin, ours on msm animation. 2. always full 3. Yes its good 4. Yes!"
+1. Spin on people: a real swing round on the web and a throw (not only the kick throw), ours on MSM2's hero animation.
+2. Focus bars are always full: a finisher is always available. MSM2's focus rewards and decay are not hosted (ours, by choice).
+3. A struck car explodes at its landing only when it was already damaged: the behaviour as it is stays.
+4. Enemies with guns fire on MSM2's attack timing (so the dodge windows work), not on GTA's own AI timing.
+Also that day: feedback clip 04 "lmao the clip is great. passed."; the ground stealth takedown stays ("Keep takedown"); the
+rule for a ped being aware of the hero (in a fight with him or fleeing, hit before, or seeing him in front) "Thats good."
+
+## Phase 1 decisions (user, 2026-10-13)
+Answers to four questions: "1. todays behaviour is good 2. yes its good 3. yes 4. yep the default is good."
+1. A ped webbed up with no wall near dies at the third RB tap (not kept alive and wrapped as in MSM2): stays.
+2. MSM2's RB tap rule stays (a hold longer than 0.25 s does not shoot).
+3. MSM2's out-of-combat X lock near civilians stays left out: anyone can be attacked at any time.
+4. The fight camera's rule (on at the first swing or when attacked, back about 4 s after the fight) is right. Asked with the
+   recommendation "keep it off by default for now", the answer was "the default is good": the switch stays off by default until the
+   camera is finished (the lead's reading; the user was told so).
+Feedback on clips 05 .. 10 of that day: docs/feedback/2026-10-13-phase1-clips-05-10.md (08 and 07 accepted; the rest are each clip's next task).
+Later that day, on the bullet dodge: "do warnings not show up when its in mid dodge or smt?? improve this logic. also don't make it
+too easy. since we have msm shooting AI, maybe make health lower?" Since then: no ranged attack is offered while the hero is in a
+dodge (ours), and his health pool is 500 (four times a ped's; was 1100; the number is the lead's pick, the user asked for lower).
+Web lines (user, same day): "the webs must go with the car dude, thats the whole point" and "why not one per hand?": a web's end stays
+on what it hit, and a move shows at most one web a hand.
+
+## Release-friendly work (user, 2026-10-10)
+The mod will later ship as a compiled plugin plus scripts that read the user's own installs. New work keeps to this:
+1. New MSM2 config values are read from the install at run time through assets::ConfigNode, as dodge_config.cpp,
+   hero_moves.cpp and hero_tricks.cpp do. Snapshot from recordings only what the install does not contain (runtime state).
+2. No new plugin inputs that need a running game or the harness to produce (the plugin asks GTA for its active IPL groups
+   itself; data/engine/ipl_active.txt is for the offline tools only, from the ctl command `ipl_active`).
+3. No new hard-coded ~/Games or /home paths in pipeline scripts, and the wall-clock time of every new bake or import step
+   goes in docs/log.
+
+## Quiet machine (user, 2026-10-10)
+Every game and installer runs without sound on the user's speakers: the launchers play into the silent sink
+`trevorswing_games` (harness/run-msm2.sh, gta/harness/run-gta5.sh); installers run in a prefix with no audio driver. Run
+tests with `ulimit -c 0`: an aborting test otherwise raises a desktop crash notification (hundreds on a full ctest while the
+test set is missing).

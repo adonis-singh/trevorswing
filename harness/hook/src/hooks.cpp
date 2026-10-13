@@ -353,6 +353,15 @@ static void frame_hook_tick(const Hook* h, const Ctx* c) {
     on_frame_tick(dt, dt_len);
 }
 
+// spec 'copy': size bytes from src to dst inside the game, skipped when either side is not mapped.
+static void copy_on_call(const Hook::Copy& k, const Ctx& c) {
+    uint8_t buf[64];
+    uint64_t dst, src;
+    SIZE_T put = 0;
+    if (eval_expr(*k.dst, c, c, &dst) && eval_expr(*k.src, c, c, &src) && read_memory(src, buf, k.size) && readable(dst, k.size))
+        WriteProcessMemory(GetCurrentProcess(), (void*)dst, buf, k.size, &put);
+}
+
 // `first` is the first hook installed at this address; the others at the same address follow via `next`.
 extern "C" void* ts_on_pre(Hook* first, Ctx* c) {
     uint64_t* ret = (uint64_t*)c->gpr[4];
@@ -364,6 +373,7 @@ extern "C" void* ts_on_pre(Hook* first, Ctx* c) {
     for (Hook* h = first; h; h = h->next) {
         if (!from_callers(h, caller)) continue;
         if (h->watch_expr) watch_on_call(h, *c);
+        for (const Hook::Copy& k : h->copies) copy_on_call(k, *c);
         uint64_t seq = (uint64_t)InterlockedIncrement64(&h->calls);
         if (!rec_active() || !recorded_within(h) || !take_slot(h) || !owned_call(h, *c)) continue;
         rec_call(*h, 0, seq, *c, *c);
@@ -510,6 +520,13 @@ int load_spec(const std::string& path) {
             if (!(ls >> expr >> len)) fatal("%s:%d: expected watch <expr> <len>", path.c_str(), lineno);
             fresh.back()->watch_expr = parse_expr(expr);
             watch_set(fresh.back(), (uint32_t)strtoul(len.c_str(), nullptr, 0));
+        } else if (w == "copy") {
+            if (fresh.empty()) fatal("%s:%d: copy before any hook", path.c_str(), lineno);
+            std::string dst, src, extra;
+            uint32_t size = 0;
+            if (!(ls >> dst >> src >> size) || (ls >> extra) || !size || size > 64)
+                fatal("%s:%d: expected copy <dst expr> <src expr> <size 1..64>", path.c_str(), lineno);
+            fresh.back()->copies.push_back({parse_expr(dst), parse_expr(src), size});
         } else if (w == "pre" || w == "post" || w == "dt") {
             if (fresh.empty()) fatal("%s:%d: dump before any hook", path.c_str(), lineno);
             Hook* h = fresh.back();

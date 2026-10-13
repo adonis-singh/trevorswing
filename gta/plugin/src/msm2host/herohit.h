@@ -46,7 +46,8 @@ public:
     void reset(int ped);
     // One hosted frame, before the traversal's step: GTA's damage to the ped since the last frame, the vehicle
     // contacts dealt as damage first.
-    std::optional<GtaHit> frame(int ped, const GtaWorld& world);
+    // `carried`: the vehicle on the hero's web (0 without), which comes at him by his own pull and is no hit.
+    std::optional<GtaHit> frame(int ped, const GtaWorld& world, int carried);
     std::string last;  // the last hit, for the status line and the log
 
 private:

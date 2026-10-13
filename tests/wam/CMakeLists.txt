@@ -25,6 +25,15 @@ foreach(mode update small qsort candidates variety result timing pick query next
   add_test(NAME wam_picker_oracle_${mode} COMMAND wam_picker_oracle ${mode} 20000 ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam)
 endforeach()
 
+# Oracle test of the WAMCollisionFinder's BehindTarget pass (port/wam/collision_finder.cpp) against Spider-Man2.exe.
+add_executable(wam_collision_finder_oracle collision_finder_oracle.cpp)
+target_link_libraries(wam_collision_finder_oracle PRIVATE msm2port swingoracle)
+add_test(NAME wam_collision_finder_oracle COMMAND wam_collision_finder_oracle 1000000)
+# Replay of its read 0xfbed60 on the takes of re/specs/enemyreact/melee_into_collision.spec.
+add_executable(wam_collision_finder_replay collision_finder_replay.cpp)
+target_link_libraries(wam_collision_finder_replay PRIVATE msm2port tsrec)
+add_test(NAME wam_collision_finder_replay COMMAND wam_collision_finder_replay ${TS_RECORDINGS_DIR})
+
 # Replay of the attack picker (update 0xfcb280, query 0xfc7740, start 0xfca200) on dev sessions recorded with
 # data/scratch/claude-wam-picker/take/wampick1.spec (picker_sessions.txt).
 add_executable(wam_picker_replay picker_replay.cpp)

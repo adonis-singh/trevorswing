@@ -1,0 +1,180 @@
+// The thing on the web of HostWebWhip's web throw (webwhip.h, docs/re/web-yank.md "Round eleven"): a vehicle, or an unarmed ped. MSM2's hero state (HeroStateWebYankAndThrow)
+// is the same for the weapon of the whip, for a throwable object and for a bot: its hit test starts the target's WebAttachedMotion (0xb21e790), which carries the target on
+// the hero's web until the throw clip's release; in the whip's takes that place is the hero pose's igLoc_RT_webEnd (whipweapon.h). MSM2 has no vehicle on a web and no take
+// of a bot or an object on one, so the path here is OURS, built on that one fact:
+//   - Line: the web is on the target and it stays where it is (the state's line fire and its hold, phases 0 and 1);
+//   - Pull: from the hit test, over the state's own yank duration (+0x344), from where it was, along the bearing it was taken at, to the circle (an ease of ours):
+//     the circle's radius and height are the pose's right web end seen from the hero (its distance and height; a vehicle's radius is pushed out until its near side is
+//     kClear from him and its underside kLift over his feet: a tank or a helicopter circles at its half length plus kClear, a car at about 5 m). A ped is never
+//     farther from him than where it was taken;
+//   - Carry: a circle about the hero, OURS: constant radius and height, its bearing starting where the pull ended and advancing in one sense only (kSense, the sense
+//     the pose's web end sweeps through the throw clip). The pose's web end is NOT followed: it wanders through the spin clip (the hero turns 47 degrees a loop on his
+//     root, the arm swings the rest) and a target on it jitters and hangs on one side (the user's notes on the clip, 2026-10-13). In the spin phase (3) the bearing advances one
+//     turn per loop of the spin clip, by the clip's own phase (so the speed gains with the loops as MSM2's spin rate does); in the throw phase (4) it goes on to the
+//     release at the throw clip's time to +0x348, ending where the tangent of the circle is the throw's heading: the target leaves along the aim, from the hero's side;
+//   - Thrown: the state's release (the throw clip's time past +0x348): HostWebWhip lets it go.
+// The world moves a vehicle to that place by velocity (World::carryMove), so what it meets on the way is hit by the world's physics; `turn` is the place's angular
+// speed about the hero, which the world gives the vehicle as its own spin (it keeps the same side to him). MSM2 space; no state beyond the stage.
+#pragma once
+#include <cmath>
+
+#include "msm2/math.h"
+#include "traversal.h"
+
+namespace msm2host {
+
+struct WhipCarry {
+    enum class Stage { None, Line, Pull, Carry, Thrown };
+
+    // OURS (the header's list): metres between the hero and the target's near side, the underside's height over his feet, and the throw of a vehicle: m/s along the
+    // state's throw direction at a kinetic multiplier of 1 and the angle above the horizontal (CrossGame's old spin threw at 42 m/s with 7 m/s up).
+    static constexpr float kClear = 2.5f, kLift = 0.8f;
+    static constexpr float kThrowSpeed = 42.0f, kThrowPitch = 0.165f;
+    static constexpr float kTurnMax = 12.0f;  // rad/s: the cap of the spin handed to the vehicle
+    // OURS: the bearing (atan2(x, z) seen from the hero) falls through the pose's sweep: from the front to the hero's left (+x to -x), as the target goes on the circle.
+    static constexpr float kSense = -1.0f;
+    static constexpr float kOmegaMax = 24.0f;  // rad/s: the fastest the circle is run to meet the aim at the release (a spin at 3 loops a second is 18.8)
+    static constexpr float kTwoPi = 6.2831853f;
+
+    Stage stage = Stage::None;
+    bool person = false;
+    float half = 0.0f, halfHeight = 0.0f;  // World::Carryable's
+    Vec3 start{}, pos{};                   // where the pull began, the target's place this frame
+    float tPull = 0.0f;
+    float azimuth = 0.0f, turn = 0.0f;     // the place's angle about the hero (atan2(x, z)) and its speed, rad/s
+    bool started = false;                  // the pull's polar frame about the hero is taken
+    float r0 = 0.0f, y0 = 0.0f, a0 = 0.0f; // where the pull began, seen from the hero: distance, height, bearing
+    float radius = 0.0f, height = 0.0f;    // the circle
+    float omega = 0.0f;                    // |rad/s| of the last frame's advance
+    uint8_t prevPhase = 255;
+    float prevClip = 0.0f;                 // layer 0's clip phase last frame
+    bool throwing = false;                 // the throw phase's plan is made
+    float remaining = 0.0f, goalPrev = 0.0f;  // the angle still to go to the release (in the sense of the circle), and the goal bearing last frame
+
+    struct In {
+        float dt = 0.0f;
+        Mat4 hero{};                   // the hero's actor matrix
+        const Mat4* webEnd = nullptr;  // igLoc_RT_webEnd on the pose times the actor matrix (world); null: the pose has none
+        uint8_t phase = 0;             // the state's phase (+0x2fc)
+        float pullTime = 0.0f;         // the state's yank duration (+0x344)
+        float clipPhase = 0.0f;        // layer 0's clip time / its duration
+        float releaseIn = -1.0f;       // phase 4: seconds of play until the clip reaches the release (+0x348), < 0 unknown
+        Vec3 aim{};                    // the throw's heading (horizontal, unit; zero: the hero's facing)
+    };
+
+    // The web is on the target (the state's request).
+    void line(bool isPerson, float halfSize, float halfH, const Vec3& at) {
+        *this = {};
+        stage = Stage::Line;
+        person = isPerson, half = halfSize, halfHeight = halfH;
+        start = pos = at;
+    }
+    // The state's hit test: the pull begins from where the target is.
+    void attach(const Vec3& at) {
+        if (stage != Stage::Line) return;
+        stage = Stage::Pull;
+        start = pos = at;
+        tPull = 0.0f;
+    }
+    bool carried() const { return stage == Stage::Pull || stage == Stage::Carry; }
+
+    // The circle's radius and height this frame: the pose's right web end seen from the hero (distance, height), a vehicle's pushed out and up to clear him.
+    void circle(const In& in, float* r, float* y) const {
+        const Vec3 fwd{in.hero.r[2].x, 0.0f, in.hero.r[2].z};
+        const Vec3 o{in.hero.r[3].x, in.hero.r[3].y, in.hero.r[3].z};
+        const Vec3 d = in.webEnd ? Vec3{in.webEnd->r[3].x - o.x, in.webEnd->r[3].y - o.y, in.webEnd->r[3].z - o.z} : Vec3{fwd.x * 1.5f, 1.5f, fwd.z * 1.5f};
+        const float lh = std::sqrt(d.x * d.x + d.z * d.z);
+        *r = person ? lh : std::fmax(lh, half + kClear);
+        *y = person ? d.y : std::fmax(d.y, halfHeight + kLift);
+    }
+
+    // The bearing at which the circle's tangent, in its sense, is `aim`: a target let go there flies along it.
+    static float releaseBearing(const Vec3& aim) { return std::atan2(-kSense * aim.z, kSense * aim.x); }
+    static float wrapPi(float a) { return a - kTwoPi * std::floor((a + 3.14159265f) / kTwoPi); }
+    static float wrap2Pi(float a) { return a - kTwoPi * std::floor(a / kTwoPi); }
+
+    // One frame, after the state's step and the graph advance.
+    void step(const In& in) {
+        if (!carried()) return;
+        const Vec3 o{in.hero.r[3].x, in.hero.r[3].y, in.hero.r[3].z};
+        Vec3 aim{in.aim.x, 0.0f, in.aim.z};
+        float al = std::sqrt(aim.x * aim.x + aim.z * aim.z);
+        if (!(al > 1e-4f)) aim = {in.hero.r[2].x, 0.0f, in.hero.r[2].z}, al = std::sqrt(aim.x * aim.x + aim.z * aim.z);
+        aim = al > 1e-4f ? Vec3{aim.x / al, 0.0f, aim.z / al} : Vec3{0.0f, 0.0f, 1.0f};
+        float adv = 0.0f;
+        if (stage == Stage::Pull) {
+            if (!started) {
+                started = true;
+                r0 = std::hypot(start.x - o.x, start.z - o.z), y0 = start.y - o.y;
+                a0 = r0 > 1e-3f ? std::atan2(start.x - o.x, start.z - o.z) : std::atan2(aim.x, aim.z);
+            }
+            tPull += in.dt;
+            const float s = in.pullTime > 1e-4f ? std::fmin(tPull / in.pullTime, 1.0f) : 1.0f;
+            const float e = s * s * (3.0f - 2.0f * s);
+            float rt, yt;
+            circle(in, &rt, &yt);
+            float r = r0 + (rt - r0) * e;
+            const float y = y0 + (yt - y0) * e;
+            if (person && r > r0) r = r0;  // the web end of the yank clip starts farther out than a near ped: it is pulled in only
+            pos = {o.x + r * std::sin(a0), o.y + y, o.z + r * std::cos(a0)};
+            if (s >= 1.0f && in.phase >= 3) {
+                stage = Stage::Carry;
+                radius = r, height = y;
+                azimuth = a0;
+                omega = 0.0f;
+                throwing = false;
+                prevPhase = 255;
+            }
+        } else {
+            if (in.phase == 3) {
+                if (prevPhase == 3) {  // one turn per loop of the spin clip, by its phase
+                    float dp = in.clipPhase - prevClip;
+                    if (dp < 0.0f) dp += 1.0f;
+                    adv = kTwoPi * dp;
+                }
+            } else if (in.phase >= 4) {
+                const float goal = releaseBearing(aim);
+                if (!throwing) {  // the plan: the turns to make so the mean speed goes on as it was
+                    throwing = true;
+                    const float w = omega > 0.5f ? omega : kTwoPi;
+                    const float tr = in.releaseIn > in.dt ? in.releaseIn : in.dt;
+                    const float d0 = wrap2Pi(kSense * (goal - azimuth));
+                    remaining = d0 + kTwoPi * std::fmax(0.0f, std::round((w * tr - d0) / kTwoPi));
+                } else {
+                    remaining = std::fmax(0.0f, remaining + kSense * wrapPi(goal - goalPrev));
+                }
+                goalPrev = goal;
+                adv = (in.releaseIn > in.dt) ? remaining * in.dt / in.releaseIn : remaining;
+                adv = std::fmin(std::fmin(adv, remaining), kOmegaMax * in.dt);
+                remaining -= adv;
+            }
+            prevPhase = in.phase, prevClip = in.clipPhase;
+            azimuth += kSense * adv;
+            azimuth = wrapPi(azimuth);
+            omega = in.dt > 0.0f ? adv / in.dt : 0.0f;
+            pos = {o.x + radius * std::sin(azimuth), o.y + height, o.z + radius * std::cos(azimuth)};
+        }
+        turn = stage == Stage::Carry ? std::fmin(std::fmax(kSense * omega, -kTurnMax), kTurnMax) : 0.0f;
+    }
+
+    // Where the web holds a carried ped: the place, upright, the forward toward the hero.
+    Mat4 holdMatrix(const Mat4& hero) const {
+        Vec3 f{hero.r[3].x - pos.x, 0.0f, hero.r[3].z - pos.z};
+        const float l = std::sqrt(f.x * f.x + f.z * f.z);
+        f = l > 1e-4f ? Vec3{f.x / l, 0.0f, f.z / l} : Vec3{0.0f, 0.0f, 1.0f};
+        Mat4 m{};
+        m.r[0] = {f.z, 0.0f, -f.x, 0.0f};
+        m.r[1] = {0.0f, 1.0f, 0.0f, 0.0f};
+        m.r[2] = {f.x, 0.0f, f.z, 0.0f};
+        m.r[3] = {pos.x, pos.y, pos.z, 1.0f};
+        return m;
+    }
+
+    // A vehicle's velocity at the release: along the horizontal direction `dir` (unit), kThrowPitch above it, kThrowSpeed times the kinetic multiplier.
+    static Vec3 throwVelocity(const Vec3& dir, float kinetic) {
+        const float s = kThrowSpeed * kinetic, c = std::cos(kThrowPitch);
+        return {dir.x * s * c, s * std::sin(kThrowPitch), dir.z * s * c};
+    }
+};
+
+}  // namespace msm2host

@@ -1,8 +1,10 @@
 #include "crossgame.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "natives.h"
+#include "shv.h"
 
 namespace msm2host {
 
@@ -20,7 +22,40 @@ constexpr int kImpulseFrames = 2;
 // The impact is the first push of a vehicle with the hero going kMinDv or more into it. J is his momentum along the
 // contact normal before the step: the mover's slide takes that component away, as GTA's collision took the velocity
 // the calibration measured (the loss on the first frame of GTA's stop, sessions cal5-cal11).
+namespace {
+// The fuse of a weakened struck vehicle: metres above the ground that count as flying and as back down, the time
+// before a contact counts, and the time after which it goes off anyway.
+constexpr float kFuseAir = 1.5f, kFuseGround = 0.6f;
+constexpr int kFuseArmMs = 300, kFuseMs = 8000;
+}  // namespace
+
+// A fused vehicle (strike) explodes at its landing: once it has been kFuseAir above the ground, the first contact, or
+// its return to the ground, after kFuseArmMs; kFuseMs after the strike whatever happened (a throw that never left
+// the ground, a landing in water). A vehicle that left the world is dropped.
+void CrossGame::fuseTick() {
+    const int now = MISC::GET_GAME_TIMER();
+    for (size_t i = 0; i < fuses_.size();) {
+        Fuse& f = fuses_[i];
+        bool done = !ENTITY::DOES_ENTITY_EXIST(f.vehicle);
+        if (!done) {
+            const float up = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(f.vehicle);
+            f.flew = f.flew || up > kFuseAir;
+            const int age = now - f.struckMs;
+            const bool landed = f.flew && age > kFuseArmMs &&
+                                (ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING(f.vehicle) || up < kFuseGround);
+            if (landed || age > kFuseMs) {
+                VEHICLE::EXPLODE_VEHICLE(f.vehicle, true, false);
+                ++explosions;
+                done = true;
+            }
+        }
+        if (done) fuses_.erase(fuses_.begin() + long(i));
+        else ++i;
+    }
+}
+
 void CrossGame::tick(GVec cmdPrev, GVec pos, const std::vector<GtaWorld::Push>& pushes) {
+    fuseTick();
     touching_.clear();
     for (const GtaWorld::Push& p : pushes)
         if (std::find(touching_.begin(), touching_.end(), p.vehicle) == touching_.end()) touching_.push_back(p.vehicle);
@@ -63,6 +98,152 @@ void CrossGame::frame() {
     for (Kick& k : kicks_)
         if (k.in-- <= 0) apply(k);
     kicks_.erase(std::remove_if(kicks_.begin(), kicks_.end(), [](const Kick& k) { return k.in < 0; }), kicks_.end());
+}
+
+namespace {
+// The web throw's aim (ours): metres, the cosine of the half angle.
+constexpr float kAimReach = 45.0f, kAimCone = 0.94f;
+// A weakened vehicle (GTA's full engine and tank health are 1000; an engine below 400 smokes): struck or thrown, it
+// explodes at its landing (fuseTick).
+constexpr float kWeakEngine = 400.0f, kWeakTank = 700.0f;
+}  // namespace
+
+int CrossGame::aimedVehicle(int hero, GVec eye, GVec dir) {
+    int arr[1024];
+    const int n = shv::worldGetAllVehicles(arr, 1024);
+    const int own = PED::IS_PED_IN_ANY_VEHICLE(hero, false) ? PED::GET_VEHICLE_PED_IS_IN(hero, false) : 0;
+    int best = 0;
+    float bestDot = kAimCone;
+    for (int i = 0; i < n; ++i) {
+        if (arr[i] == own) continue;
+        const Vector3 p = ENTITY::GET_ENTITY_COORDS(arr[i], true);
+        const float dx = p.x - eye.x, dy = p.y - eye.y, dz = p.z - eye.z;
+        const float l = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (!(l > 1.0f) || l > kAimReach) continue;
+        const float d = (dx * dir.x + dy * dir.y + dz * dir.z) / l;
+        if (d > bestDot) best = arr[i], bestDot = d;
+    }
+    return best;
+}
+
+bool CrossGame::vehicleBox(int entity, float* half, float* halfHeight) {
+    if (!ENTITY::DOES_ENTITY_EXIST(entity) || !ENTITY::IS_ENTITY_A_VEHICLE(entity)) return false;
+    Vector3 mn, mx;
+    MISC::GET_MODEL_DIMENSIONS(ENTITY::GET_ENTITY_MODEL(entity), &mn, &mx);
+    *half = 0.5f * std::fmax(mx.x - mn.x, mx.y - mn.y);
+    *halfHeight = 0.5f * (mx.z - mn.z);
+    return true;
+}
+
+// Weakened before this hit (its health is zeroed after): a failing engine or tank, or on fire.
+void CrossGame::fuseIfWeak(int v) {
+    const bool weak = VEHICLE::GET_VEHICLE_ENGINE_HEALTH(v) < kWeakEngine || VEHICLE::GET_VEHICLE_PETROL_TANK_HEALTH(v) < kWeakTank ||
+                      FIRE::IS_ENTITY_ON_FIRE(v);
+    if (weak && std::none_of(fuses_.begin(), fuses_.end(), [&](const Fuse& f) { return f.vehicle == v; }))
+        fuses_.push_back({v, MISC::GET_GAME_TIMER()});
+}
+
+void CrossGame::carryTake(int entity) {
+    if (!ENTITY::DOES_ENTITY_EXIST(entity)) return;
+    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(entity, true, true);  // a parked dummy gets its physics
+    ENTITY::SET_ENTITY_DYNAMIC(entity, true);
+    ENTITY::FREEZE_ENTITY_POSITION(entity, false);
+    carried_ = entity;
+}
+
+void CrossGame::carryMove(int entity, GVec to, float dt, float turn) {
+    if (!ENTITY::DOES_ENTITY_EXIST(entity) || !(dt > 0.0f)) return;
+    const Vector3 p = ENTITY::GET_ENTITY_COORDS(entity, true);
+    ENTITY::SET_ENTITY_VELOCITY(entity, (to.x - p.x) / dt, (to.y - p.y) / dt, (to.z - p.z) / dt);
+    ENTITY::SET_ENTITY_ANGULAR_VELOCITY(entity, 0.0f, 0.0f, turn);
+}
+
+void CrossGame::carryThrow(int entity, GVec velocity) {
+    carried_ = 0;
+    if (!ENTITY::DOES_ENTITY_EXIST(entity)) return;
+    if (ENTITY::IS_ENTITY_A_VEHICLE(entity)) {
+        fuseIfWeak(entity);
+        VEHICLE::SET_VEHICLE_ENGINE_HEALTH(entity, 0.0f);
+        VEHICLE::SET_VEHICLE_BODY_HEALTH(entity, 0.0f);
+    }
+    ENTITY::SET_ENTITY_VELOCITY(entity, velocity.x, velocity.y, velocity.z);
+    ++throws;
+}
+
+void CrossGame::carryDrop(int entity) {
+    if (entity == carried_) carried_ = 0;
+}
+
+namespace {
+// The strike's reach in front of the hero: a vehicle's body within kStrikeVehicle of the point kStrikeAhead in front of
+// him (its model box's nearest point), an object's origin within kStrikeObject. The throw: kThrowSpeed along his facing
+// plus kThrowUp, and a tumble. Ours (no MSM2 original).
+constexpr float kStrikeAhead = 1.0f, kStrikeVehicle = 1.5f, kStrikeObject = 2.0f;
+constexpr float kThrowSpeed = 22.0f, kThrowUp = 9.0f, kThrowSpin = 4.0f;
+// A struck vehicle's dents: SET_VEHICLE_DAMAGE's damage and radius, and the spacing of the three along the struck face.
+constexpr float kDentDamage = 3500.0f, kDentRadius = 1.4f, kDentStep = 0.6f;
+}  // namespace
+
+int CrossGame::strike(int hero, GVec pos, GVec forward) {
+    int vehicles = 0;
+    const GVec at{pos.x + forward.x * kStrikeAhead, pos.y + forward.y * kStrikeAhead, pos.z};
+    auto throwIt = [&](int e) {
+        ENTITY::SET_ENTITY_DYNAMIC(e, true);
+        ENTITY::FREEZE_ENTITY_POSITION(e, false);
+        ENTITY::SET_ENTITY_VELOCITY(e, forward.x * kThrowSpeed, forward.y * kThrowSpeed, kThrowUp);
+        ENTITY::SET_ENTITY_ANGULAR_VELOCITY(e, forward.y * kThrowSpin, -forward.x * kThrowSpin, 0.0f);
+        ++strikes;
+    };
+    int arr[1024];
+    int n = shv::worldGetAllVehicles(arr, 1024);
+    for (int i = 0; i < n; ++i) {
+        const int v = arr[i];
+        // The strike point in the vehicle's frame against its model box.
+        const Vector3 l = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(v, at.x, at.y, at.z);
+        Vector3 mn, mx;
+        MISC::GET_MODEL_DIMENSIONS(ENTITY::GET_ENTITY_MODEL(v), &mn, &mx);
+        const float dx = std::fmax(std::fmax(mn.x - l.x, 0.0f), l.x - mx.x);
+        const float dy = std::fmax(std::fmax(mn.y - l.y, 0.0f), l.y - mx.y);
+        const float dz = std::fmax(std::fmax(mn.z - l.z, 0.0f), l.z - mx.z);
+        if (std::sqrt(dx * dx + dy * dy + dz * dz) > kStrikeVehicle) continue;
+        ENTITY::SET_ENTITY_AS_MISSION_ENTITY(v, true, true);  // a parked dummy gets its physics
+        fuseIfWeak(v);
+        // The contact: the strike point brought onto the body's box, and the face it is on (the larger way out of
+        // the box: a side, the front or the rear).
+        const float cx = std::fmin(std::fmax(l.x, mn.x), mx.x), cy = std::fmin(std::fmax(l.y, mn.y), mx.y),
+                    cz = std::fmin(std::fmax(l.z, mn.z), mx.z);
+        const float outX = std::fmax(mn.x - l.x, l.x - mx.x), outY = std::fmax(mn.y - l.y, l.y - mx.y);
+        const bool side = outX >= outY, left = l.x < 0.0f, front = l.y > 0.0f;
+        // The body caves in along that face (three dents kDentStep apart), its glass breaks and the nearest door,
+        // the hood or the boot comes off. Windows: 0 / 1 front left / right, 2 / 3 rear, 6 windscreen, 7 rear screen;
+        // doors: 0 / 1 front, 2 / 3 rear, 4 hood, 5 boot.
+        for (int k = -1; k <= 1; ++k)
+            VEHICLE::SET_VEHICLE_DAMAGE(v, cx + (side ? 0.0f : k * kDentStep), cy + (side ? k * kDentStep : 0.0f), cz,
+                                        kDentDamage, kDentRadius, true);
+        if (side) {
+            VEHICLE::SMASH_VEHICLE_WINDOW(v, left ? 0 : 1);
+            VEHICLE::SMASH_VEHICLE_WINDOW(v, left ? 2 : 3);
+            VEHICLE::SET_VEHICLE_DOOR_BROKEN(v, (front ? 0 : 2) + (left ? 0 : 1), false);
+        } else {
+            VEHICLE::SMASH_VEHICLE_WINDOW(v, front ? 6 : 7);
+            VEHICLE::SET_VEHICLE_DOOR_BROKEN(v, front ? 4 : 5, false);
+        }
+        VEHICLE::SET_VEHICLE_ENGINE_HEALTH(v, 0.0f);
+        VEHICLE::SET_VEHICLE_BODY_HEALTH(v, 0.0f);
+        throwIt(v);
+        ++vehicles;
+    }
+    n = shv::worldGetAllObjects(arr, 1024);
+    for (int i = 0; i < n; ++i) {
+        const int o = arr[i];
+        if (ENTITY::IS_ENTITY_ATTACHED(o)) continue;  // a held or worn prop
+        const Vector3 p = ENTITY::GET_ENTITY_COORDS(o, true);
+        const float dx = p.x - at.x, dy = p.y - at.y, dz = p.z - at.z;
+        if (std::sqrt(dx * dx + dy * dy + dz * dz) > kStrikeObject) continue;
+        throwIt(o);
+    }
+    (void)hero;
+    return vehicles;
 }
 
 }  // namespace msm2host

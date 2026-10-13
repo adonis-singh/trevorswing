@@ -7,17 +7,24 @@
 //   cut:       Land, then Stand_Jump (word 14 0, no Land transition entry): the next frame holds Stand_Jump alone at 1.
 //   entry:     MSM2 mode's first frame starts no task; the second blends in over GTA's pose for Idle's blend time;
 //              Stand_Jump requested on the next frame starts its task over at least what is left of that.
+//   fire:      the aim hold Dual_Aim_Full with the web shooter's fire animations requested on its graph (layers 4 and 3, additive): the
+//              baked overlay clip (fire_overlay.h) is on a top priority through the bone mask of its hand, at the instance's phase and
+//              weight on every frame, the base keeps the priorities left (two overlays: one base clip), an overlay that ends leaves
+//              the base alone again.
 // Usage: animdriver_host <data/anim/graph>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "anim.h"
 #include "swing_anim_graph.h"
 
 using namespace msm2host;
+namespace ag = msm2::animgraph;
 
 namespace {
 
@@ -29,17 +36,20 @@ void check(bool ok, const std::string& what) {
 
 struct Sink final : ClipSink {
     std::string clips[3];
-    float weights[3] = {}, phases[3] = {};
+    float weights[3] = {}, phases[3] = {}, layers[3] = {};
+    uint32_t filters[3] = {}, pending[3] = {};
     int starts = 0;
     float lastBlend = -1.0f;
     void play(const char*, const char*, float, float, int, float) override { throw std::logic_error("one-shot"); }
     void playBlend(const std::string (&)[3], const std::string (&c)[3], const float (&w)[3], const float (&p)[3],
                    float blendIn, float, int) override {
-        for (int i = 0; i < 3; i++) clips[i] = c[i], weights[i] = w[i], phases[i] = p[i];
+        for (int i = 0; i < 3; i++) clips[i] = c[i], weights[i] = w[i], phases[i] = p[i], filters[i] = pending[i], pending[i] = 0;
         lastBlend = blendIn;
         ++starts;
     }
+    void setFilters(const uint32_t (&f)[3]) override { std::copy(f, f + 3, pending); }
     void setWeights(const float (&w)[3]) override { std::copy(w, w + 3, weights); }
+    void setLayers(const float (&l)[3]) override { std::copy(l, l + 3, layers); }
     void setTimes(const float (&p)[3]) override { std::copy(p, p + 3, phases); }
     void setRate(float) override {}
     void stop(float) override {}
@@ -141,6 +151,90 @@ void entry(const char* graph) {
     std::printf("entry: first frame GTA's pose, then Idle's %.2f s, a new task inside it %.4f s\n", idle, sink.lastBlend);
 }
 
+void fire(const char* graph) {
+    constexpr uint32_t kDualAimFull = 0x21fdeac3, kAimHorizontal = 0xb9381d66, kAimVertical = 0x9de5bef1;
+    GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
+    Sink sink;
+    AnimDriver driver(sink);
+    const AnimState ground{Move::Ground, 0.0f, false, false};
+    const std::vector<std::string> dicts = anim.bakedDicts();
+    check(std::find(dicts.begin(), dicts.end(), "trevorswing@fire") != dicts.end(), "the fire overlays' dictionary is loaded with the baked ones");
+    anim.heroGraph().SetVar(kAimHorizontal, 0.5f);
+    anim.heroGraph().SetVar(kAimVertical, 0.5f);
+    anim.heroGraph().Request(kDualAimFull, -1.0f);
+    for (int f = 0; f < 20; f++) {
+        anim.frameStart(kDt);
+        driver.update(ground, anim, kDt);
+    }
+    // The priority holding a clip with the bone mask, -1 without.
+    auto overlay = [&](uint32_t mask) {
+        for (int i = 0; i < 3; i++)
+            if (sink.filters[i] == mask) return i;
+        return -1;
+    };
+    check(overlay(kArmOnlyRight) < 0 && overlay(kArmOnlyLeft) < 0, "no overlay without a fire animation");
+    check(sink.clips[0].rfind("dual_aim_full", 0) == 0, "the aim hold plays alone");
+    const int starts = sink.starts;
+    anim.heroGraph().Request(kFireRight, -1.0f);
+    int frames = 0;
+    for (int k = 1; k <= 30; k++) {
+        anim.frameStart(kDt);
+        driver.update(ground, anim, kDt);
+        const auto& list = anim.hero().Layer(4);
+        char m[200];
+        check(list.size() == 1 && list.front()->cls->hash() == kFireRight, "Dual_Fire_Right is on layer 4");
+        const int c = overlay(kArmOnlyRight);
+        std::snprintf(m, sizeof m, "frame %d: no overlay on the right arm's mask (%s)", k, anim.fireWhy().c_str());
+        check(c >= 0, m);
+        std::snprintf(m, sizeof m, "frame %d: overlay clip %s", k, sink.clips[c].c_str());
+        check(sink.clips[c].rfind("fr_d_", 0) == 0, m);
+        const ag::Instance& in = *list.front();
+        const float w = in.flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld) ? in.weight : 1.0f;
+        std::snprintf(m, sizeof m, "frame %d: overlay weight %.4f, graph %.4f", k, sink.layers[c], w);
+        check(std::fabs(sink.layers[c] - w) < 1e-6f, m);
+        std::snprintf(m, sizeof m, "frame %d: overlay phase %.4f, graph %.4f", k, sink.phases[c], in.phase);
+        check(std::fabs(sink.phases[c] - std::min(in.phase, 1.0f)) < 1e-6f, m);
+        check(sink.layers[0] == 1.0f && sink.clips[0].rfind("dual_aim_full", 0) == 0, "the base stays on the lowest priority");
+        if (k <= 8 || k % 8 == 0)
+            std::printf("  fire right %d: %s weight %.3f phase %.3f\n", k, sink.clips[c].c_str(), sink.layers[c], sink.phases[c]);
+        ++frames;
+    }
+    check(sink.starts == starts + 1, "one task for the whole fire animation (the overlay's weight and phase are set per frame)");
+    anim.heroGraph().Request(kFireLeft, -1.0f);
+    for (int k = 0; k < 10; k++) {
+        anim.frameStart(kDt);
+        driver.update(ground, anim, kDt);
+    }
+    check(overlay(kArmOnlyRight) >= 0 && overlay(kArmOnlyLeft) >= 0, "both hands' overlays play");
+    int base = 0;
+    for (int i = 0; i < 3; i++) base += sink.filters[i] == 0 && sink.layers[i] > 0;
+    check(base == 1, "two overlays leave the base one priority");
+    // The right hand again while its old animation blends out: one overlay per hand, at the newest instance's weight.
+    anim.heroGraph().Request(kFireRight, -1.0f);
+    for (int k = 1; k <= 4; k++) {
+        anim.frameStart(kDt);
+        driver.update(ground, anim, kDt);
+        const auto& list = anim.hero().Layer(4);
+        const ag::Instance& in = *list.back();
+        const int c = overlay(kArmOnlyRight);
+        char m[160];
+        std::snprintf(m, sizeof m, "frame %d of the second right tap: %zu instances, overlay weight %.4f, newest %.4f", k, list.size(),
+                      c >= 0 ? sink.layers[c] : -1.0f, in.weight);
+        check(c >= 0 && std::fabs(sink.layers[c] - in.weight) < 1e-6f && (int(sink.filters[0] != 0) + int(sink.filters[1] != 0) + int(sink.filters[2] != 0)) == 2, m);
+        if (k == 1) check(list.size() == 2, "the old right animation is still on the layer");
+    }
+    for (const ag::Instance* in : std::vector<ag::Instance*>(anim.hero().Layer(4))) anim.heroGraph().Release(in->handle);
+    for (const ag::Instance* in : std::vector<ag::Instance*>(anim.hero().Layer(3))) anim.heroGraph().Release(in->handle);
+    for (int k = 0; k < 40; k++) {
+        anim.frameStart(kDt);
+        driver.update(ground, anim, kDt);
+    }
+    check(overlay(kArmOnlyRight) < 0 && overlay(kArmOnlyLeft) < 0 && sink.clips[0].rfind("dual_aim_full", 0) == 0,
+          "the overlays are gone with their instances");
+    check(driver.status().find("fire_overlays=0") != std::string::npos, "the status says no overlay plays");
+    std::printf("fire: Dual_Fire_Right over Dual_Aim_Full for %d frames at the graph's phase and weight, then both hands, then none\n", frames);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -152,6 +246,7 @@ int main(int argc, char** argv) {
         crossfade(argv[1]);
         cut(argv[1]);
         entry(argv[1]);
+        fire(argv[1]);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "animdriver_host: %s\n", e.what());
         return 1;

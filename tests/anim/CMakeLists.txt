@@ -21,3 +21,11 @@ add_executable(skin_binding_oracle skin_binding_oracle.cpp)
 target_link_libraries(skin_binding_oracle PRIVATE swingoracle)
 add_test(NAME skin_binding_oracle COMMAND skin_binding_oracle)
 set_tests_properties(skin_binding_oracle PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
+# Oracle: ProceduralJointAlign's job 0x32664b0, blend 0x3265520 / 0x3266290 and pose write 0x2b12ce0 (msm2/prop_align.h) vs the original on
+# random components (needs the game files).
+add_executable(prop_align_oracle prop_align_oracle.cpp)
+target_link_libraries(prop_align_oracle PRIVATE swingoracle)
+add_test(NAME prop_align_oracle COMMAND prop_align_oracle)
+difftest(anim_rate_window_oracle rate_window_oracle.cpp)
+target_link_libraries(anim_rate_window_oracle PRIVATE swingoracle)

@@ -20,7 +20,9 @@
 #include <string>
 #include <vector>
 
+#include "cineweb.h"
 #include "coords.h"
+#include "webblanket.h"
 #include "msm2/abilities_slingshot.h"
 #include "msm2/ledge.h"
 #include "webmesh.h"
@@ -389,6 +391,193 @@ int main(int argc, char** argv) {
         std::printf("dodge rope released on update %d: splat states %s\n", k, states.c_str());
     }
     std::printf("dodge rope delays: 10 ropes released on their updates 1-10\n");
+    {  // A finisher's cine web strands (cineweb.h): Kill_v23 at 1.0 s, both strands of the first pair out, the hero at a turned and moved frame.
+        const msm2::assets::Archives archives(argv[3]);
+        const std::string clip = "characters/hero/hero_spiderman/animations/combat/kill_v23_spiderman.animclip";
+        HostCineWebs webs(archives);
+        webs.setSpawns(CineWebSpawnsOf(archives.Extract(clip)));
+        const float duration = msm2::assets::ClipDuration(msm2::assets::Dat1(archives.Extract(clip)));
+        webs.frame(true, msm2::assets::NameHash("Kill_v23"), 1.0f, 1.0f / duration, 1.0f / 60.0f);
+        const Mat4 hero{{{0.6f, 0, -0.8f, 0}, {0, 1, 0, 0}, {0.8f, 0, 0.6f, 0}, {12.0f, 3.0f, -7.0f, 1}}};
+        const auto& strands = webs.place(hero, [](int, CineWebGuest*) { return false; });
+        check(strands.size() == 2, "two strands at 1.0 s", "cine web", int(strands.size()));
+        const WebView view = MakeWebView(hero, 50.0f, 16.0f / 9.0f);
+        for (const CineWebStrand& st : strands) {
+            std::vector<WebTri> tris;
+            std::vector<WebPart> parts;
+            const WebLineBuilt line = mesh.buildStrand(st, 0, view, tris, parts);
+            // The model's strand meshes: the core tube (784 triangles) and the six ribbons round it (13,188); the end cones' 248 are not the strand's.
+            check(st.meshes && st.meshes->size() == 2 && tris.size() == 13972 && line.tubeTris == 13972 && line.kind == -1 && parts.size() == 1, "the core and the ribbons, 13,972 triangles",
+                  "cine web", int(tris.size()));
+            // Every vertex is skinned onto the strand: within the strand's radius of the line through its joints, with 5 mm for the bend between two joints.
+            float worst = 0.0f, length = 0.0f;
+            for (size_t i = 1; i < st.points.size(); ++i) {
+                const Vec3 d = st.points[i] - st.points[i - 1];
+                length += std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+            }
+            for (const WebTri& t : tris) {
+                for (const GVec& g : {t.a, t.b, t.c}) {
+                    const Vec3 p = toMsm2(g);
+                    float best = 1e9f;
+                    for (size_t i = 1; i < st.points.size(); ++i) {
+                        const Vec3 a = st.points[i - 1], ab = st.points[i] - a, ap = p - a;
+                        const float n = ab.x * ab.x + ab.y * ab.y + ab.z * ab.z;
+                        const float u = n > 0.0f ? std::min(1.0f, std::max(0.0f, (ap.x * ab.x + ap.y * ab.y + ap.z * ab.z) / n)) : 0.0f;
+                        const Vec3 off{ap.x - ab.x * u, ap.y - ab.y * u, ap.z - ab.z * u};
+                        best = std::min(best, std::sqrt(off.x * off.x + off.y * off.y + off.z * off.z));
+                    }
+                    worst = std::max(worst, best);
+                }
+            }
+            check(worst <= st.radius + 0.005f, "the skinned strand keeps to its joints' line", "cine web", int(worst * 1e4f));
+            std::printf("cine web strand %08x: %zu triangles, %.2f m long, radius %.4f m, farthest vertex %.4f m from the joints' line\n", st.driver, tris.size(), length, st.radius, worst);
+        }
+    }
+    {  // The web shell (HostWebBlankets::shell) on a standing ped: the install's FullShell about his torso and arms, cut by the shape texture.
+        struct Standing final : WebBlanketWorld {
+            bool actor(int, Mat4* m) override {
+                if (m) *m = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+                return true;
+            }
+            bool bone(int, uint32_t locator, Vec3* pos) override {
+                // The left arm straight out to the side, the right one down.
+                const std::pair<const char*, Vec3> bones[] = {{"igLoc_chest", {0, 1.3f, 0}},          {"igLoc_spine_B", {0, 1.0f, 0}},
+                                                              {"igLoc_LF_uparm", {-0.2f, 1.45f, 0}},   {"igLoc_RT_uparm", {0.2f, 1.45f, 0}},
+                                                              {"igLoc_LF_loarm", {-0.5f, 1.45f, 0}},   {"igLoc_LF_Hand_Center", {-0.8f, 1.45f, 0}},
+                                                              {"igLoc_RT_loarm", {0.2f, 1.15f, 0}},    {"igLoc_RT_Hand_Center", {0.2f, 0.85f, 0}}};
+                for (const auto& b : bones)
+                    if (locator == msm2::assets::NameHash(b.first)) return *pos = b.second, true;
+                return false;
+            }
+            bool ray(const Vec3&, const Vec3&, Vec3*, Vec3*, int*) override { return false; }
+        } standing;
+        const msm2::assets::Archives archives(argv[3]);
+        HostWebBlankets shells(archives);
+        shells.shell(1);
+        shells.frame(false, 0.0f, 1.0f / 60.0f, {2.0f, 0.0f, 0.0f}, standing);
+        check(shells.sheets().size() == 1, "an impact web on a ped a web shot hit", "web shell", int(shells.sheets().size()));
+        if (shells.sheets().size() == 1) {
+            const Mat4 front{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 1.3f, -4, 1}}};
+            const WebView view = MakeWebView(front, 50.0f, 16.0f / 9.0f);
+            std::vector<WebTri> tris;
+            std::vector<WebPart> parts;
+            mesh.buildBlanket(shells.sheets()[0], 0, view, tris, parts);
+            Vec3 low{1e9f, 1e9f, 1e9f}, high{-1e9f, -1e9f, -1e9f};
+            for (const WebTri& t : tris)
+                for (const GVec& g : {t.a, t.b, t.c}) {
+                    const Vec3 p = toMsm2(g);
+                    low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)}, high = {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
+                }
+            // The shell's 8,934 triangles, each one piece; about the torso, and out along the raised left arm: the forearm's joint is on the ped's elbow
+            // and the wrist's on the line to his hand.
+            const auto jointAt = [&](const char* name) {
+                const WebBlanketSheet& sh = shells.sheets()[0];
+                for (size_t i = 0; i < sh.model->joints.size(); ++i)
+                    if (sh.model->joints[i].name == name) return Vec3{sh.joints[i].r[3].x, sh.joints[i].r[3].y, sh.joints[i].r[3].z};
+                return Vec3{};
+            };
+            const Vec3 elbow = jointAt("LF_loarm"), wrist = jointAt("LF_wrist"), down = jointAt("RT_wrist");
+            check(tris.size() > 800 && tris.size() <= 8934 && low.y > 0.3f && high.y < 1.95f && low.z > -0.6f && high.z < 0.6f && high.x < 0.6f,
+                  "the shell's pieces lie about the torso", "web shell", int(tris.size()));
+            check(std::fabs(elbow.x + 0.5f) < 1e-3f && std::fabs(elbow.y - 1.45f) < 1e-3f && wrist.x < -0.6f && std::fabs(wrist.y - 1.45f) < 2e-3f && std::fabs(wrist.z) < 2e-3f &&
+                      std::fabs(down.x - 0.2f) < 2e-3f && down.y < 1.0f && low.x < -0.5f,
+                  "the shell's arms go with the ped's: the left out to the side, the right down", "web shell", int(low.x * -1000.0f));
+            std::printf("web shell: %zu of 8934 pieces drawn, x %.2f .. %.2f, y %.2f .. %.2f, z %.2f .. %.2f (chest at 0, 1.3, 0)\n", tris.size(), low.x, high.x, low.y, high.y, low.z, high.z);
+        }
+    }
+    {  // A web blanket (webblanket.h) on a victim lying on a flat floor: the sheet's pieces the net covers.
+        struct Floor final : WebBlanketWorld {
+            bool actor(int, Mat4* m) override {
+                if (m) *m = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, -1, 0, 1}}};  // the centre defaults to 1 m above the actor's origin: on the floor here
+                return true;
+            }
+            bool bone(int, uint32_t, Vec3*) override { return false; }
+            bool ray(const Vec3& from, const Vec3& to, Vec3* hit, Vec3* normal, int* entity) override {
+                *entity = 0;
+                const float k = from.y / (from.y - to.y);
+                *hit = {from.x + (to.x - from.x) * k, 0.0f, from.z + (to.z - from.z) * k};
+                *normal = {0.0f, 1.0f, 0.0f};
+                return from.y > 0.0f && to.y < 0.0f;
+            }
+        } floor;
+        const msm2::assets::Archives archives(argv[3]);
+        HostWebBlankets blankets(archives);
+        // Thrown straight down (a wall blanket's direction is its surface's normal), so that every joint's ray meets the floor and the sheet lies flat;
+        // 14 frames on (0.23 s) the joints have flown to their places and the blanket, with no joint on a body, has not yet begun to dissolve.
+        blankets.wall(1, {0.0f, 1.0f, 0.0f}, {2.0f, 0.0f, 0.0f}, floor);
+        for (int fr = 0; fr < 14; ++fr) blankets.frame(false, 0.0f, 1.0f / 60.0f, {2.0f, 0.0f, 0.0f}, floor);
+        check(blankets.sheets().size() == 1, "a blanket thrown onto the floor", "web blanket", int(blankets.sheets().size()));
+        if (blankets.sheets().size() == 1) {
+            const Mat4 above{{{1, 0, 0, 0}, {0, 0, -1, 0}, {0, -1, 0, 0}, {0, 6, 0, 1}}};  // looking down from 6 m
+            const WebView view = MakeWebView(above, 50.0f, 16.0f / 9.0f);
+            std::vector<WebTri> tris;
+            std::vector<WebPart> parts;
+            const WebLineBuilt line = mesh.buildBlanket(blankets.sheets()[0], 0, view, tris, parts);
+            // The sheet's 1,600 triangles in 36 pieces each; the net covers under a tenth of the texture, a piece is kept from 12 % cover on.
+            float area = 0.0f, reach = 0.0f, lowest = 1e9f, highest = -1e9f, alpha = 0.0f, longest = 0.0f;
+            for (const WebTri& t : tris) {
+                const Vec3 a = toMsm2(t.a), ab = toMsm2(t.b) - a, ac = toMsm2(t.c) - a, bc = ac - ab;
+                const Vec3 n{ab.y * ac.z - ab.z * ac.y, ab.z * ac.x - ab.x * ac.z, ab.x * ac.y - ab.y * ac.x};
+                area += 0.5f * std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+                alpha += 1.0f - t.dissolve;
+                for (const Vec3& e : {ab, ac, bc}) longest = std::max(longest, std::sqrt(e.x * e.x + e.y * e.y + e.z * e.z));
+                for (const GVec& g : {t.a, t.b, t.c}) {
+                    const Vec3 p = toMsm2(g);
+                    reach = std::max({reach, std::fabs(p.x), std::fabs(p.z)});
+                    lowest = std::min(lowest, p.y), highest = std::max(highest, p.y);
+                }
+            }
+            const float whole = 2.0f * 2.75f * 2.75f;  // the sheet has two layers
+            check(line.kind == -2 && parts.size() == 1 && tris.size() == line.tubeTris && tris.size() > 3000 && tris.size() < 30000, "the net's pieces, a part of the sheet's 57,600", "web blanket",
+                  int(tris.size()));
+            check(area > 0.04f * whole && area < 0.45f * whole, "the pieces kept are a part of the sheet's area", "web blanket", int(1000.0f * area / whole));
+            // The host's lift (0.02) over the floor and up to CenterJointNudge (0.075) and the sheet's own relief (0.037 m, its joints' matrices are not scaled) over it; no piece is
+            // torn: the model's joint r<j>_c<i> has the component's joint (i, j) (0x16ca510's name table), with the two exchanged the longest edge is 0.060 m.
+            check(reach <= 1.376f && lowest >= 0.02f && highest <= 0.02f + 0.075f + 0.037f + 1e-3f && longest < 0.05f, "the pieces lie within the blanket's square on the floor, none torn", "web blanket",
+                  int(reach * 1000.0f));
+            std::printf("web blanket: %zu of 57600 pieces drawn, %.1f %% of the sheet's area, mean alpha %.2f of the web's, within %.3f m of the centre, %.3f .. %.3f m over the floor, longest edge %.3f m\n", tris.size(),
+                        100.0f * area / whole, tris.empty() ? 0.0f : alpha / float(tris.size()), reach, lowest, highest, longest);
+        }
+    }
+    {  // The drawer's rule over its budget (SelectWebTris): a rope, three web shells and two web blankets, 53,500 triangles facing the eye, into 40,000.
+        std::vector<WebTri> tris;
+        std::vector<WebPart> parts;
+        std::vector<WebLineBuilt> lines;
+        const GVec eye{0.0f, 0.0f, 10.0f};
+        // A line of `count` triangles facing the eye, `away` metres from it.
+        const auto add = [&](int32_t kind, uint32_t count, float away) {
+            WebLineBuilt line{};
+            line.index = uint16_t(lines.size()), line.kind = kind;
+            parts.push_back({uint32_t(lines.size()), uint32_t(tris.size()), count, kind == kSheetKind ? away * away : -1.0f});
+            for (uint32_t i = 0; i < count; ++i) tris.push_back({{0, 0, 10.0f - away}, {1, 0, 10.0f - away}, {0, 1, 10.0f - away}, 0.0f});
+            lines.push_back(line);
+        };
+        add(0, 500, 3.0f);                // the hero's web line
+        add(kSheetKind, 15000, 4.0f);     // a blanket near
+        add(kSheetKind, 7000, 5.0f);      // three shells
+        add(kSheetKind, 7000, 9.0f);
+        add(kSheetKind, 15000, 12.0f);    // a blanket far
+        add(kSheetKind, 7000, 20.0f);
+        std::vector<uint32_t> out;
+        SelectWebTris(tris, parts, eye, kWebTriBudget, lines, out);
+        // 39,500 left for five sheets: the shells fit an equal share (7,900) whole; the two blankets share the 18,500 left, every second piece each.
+        check(out.size() <= kWebTriBudget && lines[0].drawnTris == 500, "the rope whole, within the budget", "budget", int(out.size()));
+        check(lines[2].drawnTris == 7000 && lines[3].drawnTris == 7000 && lines[5].drawnTris == 7000, "the three shells whole, the farthest too", "budget", int(lines[5].drawnTris));
+        check(lines[1].drawnTris == 7500 && lines[4].drawnTris == 7500, "the two blankets thinned to every second piece, none dropped", "budget", int(lines[4].drawnTris));
+        std::printf("budget: 53,500 facing triangles into %u: %zu drawn (rope %u; sheets nearest first %u %u %u %u %u)\n", kWebTriBudget, out.size(), lines[0].drawnTris, lines[1].drawnTris,
+                    lines[2].drawnTris, lines[3].drawnTris, lines[4].drawnTris, lines[5].drawnTris);
+        // Under the budget nothing is thinned.
+        SelectWebTris(tris, parts, eye, 60000, lines, out);
+        check(out.size() == 51500, "under the budget every sheet whole", "budget", int(out.size()));
+        // Six blankets: each a sixth of what the rope leaves.
+        tris.clear(), parts.clear(), lines.clear();
+        add(0, 500, 3.0f);
+        for (int i = 0; i < 6; ++i) add(kSheetKind, 15000, 4.0f + float(i));
+        SelectWebTris(tris, parts, eye, kWebTriBudget, lines, out);
+        bool even = out.size() <= kWebTriBudget;
+        for (int i = 1; i <= 6; ++i) even = even && lines[size_t(i)].drawnTris == 5000;
+        check(even, "six blankets: every third piece of each", "budget", int(out.size()));
+    }
     std::printf(g_fail ? "FAIL %d of %d checks\n" : "PASS %d checks\n", g_fail ? g_fail : g_checks, g_checks);
     return g_fail ? 1 : 0;
 }

@@ -1,6 +1,7 @@
 // HeroWAMUser (0xfb8380..0xfbcb8f), WAMComboTagTracker tags (0xfc2f60, 0xfc36d0, 0xfc33d0), the SpiderAssault focus
 // 0x10f2b60 and ParryPowerSetType 0x10872c0. docs/re/wam-user.md.
 #include <cstring>
+#include <stdexcept>
 
 #include "msm2/wallrun.h"
 #include "msm2/wam_user.h"
@@ -196,6 +197,26 @@ void MoveEnded(HeroWAMUser& u, WamUserHost& h) {
   u.fdc = u.moveHandle;
   u.moveHandle = 0;
   std::memset(u.f68, 0, 4);
+}
+
+void FinisherHit(HeroWAMUser& u, WamUserHost& h) {
+  if (!(u.f16c & 4)) return;
+  for (int32_t i = 0; i != u.moveTargetCount; i++) {
+    h.PostFinisherHitSelf(u.moveTargets[i]);
+    h.PostFinisherHitTarget(u.moveTargets[i]);
+  }
+  u.f16c &= 0xf7;
+  if (!h.HasChainFinisherPerk()) u.comboDepth = 0;
+  if (u.comboDepth == 0) return;
+  throw std::logic_error("wamuser::FinisherHit: a combo depth kept by the ChainFinisherPerk (0xfba930 from 0xfbaa9f) is not ported");
+}
+
+void FinisherEnd(HeroWAMUser& u, WamUserHost& h) {
+  if (u.f16c & 0x20) {
+    h.FirstAttackHookEnd();
+    u.f16c &= 0xdf;
+  }
+  u.f16c &= 0xf3;
 }
 
 void MoveStarted(HeroWAMUser& u, const MoveStart& m, WamUserHost& h) {

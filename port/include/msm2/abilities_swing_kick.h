@@ -430,8 +430,9 @@ struct EnterEngine : Engine {
   // vf24.
   virtual void AnimEnter() = 0;  // anim +0x74 = (+0x74 & ~0x100) | 4, then 0x28cb150(anim, 0)
   virtual void UserRequest(uint32_t hash) = 0;          // 0xfbb0a0([cache+0x1f0], hash)
-  // 0xfbb590([cache+0x1f0], target actor, &heading, move, noStance).
-  virtual void UserTarget(const Vec3& heading, uint32_t move, bool noStance) = 0;
+  // 0xfbb590([cache+0x1f0], 0x28a8970(+0x13c), &heading, move, noStance): `target` is the handle +0x13c, the
+  // engine resolves it to the actor (none: the tags of an attack without a target).
+  virtual void UserTarget(uint32_t target, const Vec3& heading, uint32_t move, bool noStance) = 0;
   virtual float MeleePredict(float t, Vec3* p) = 0;     // the melee component [cache+0xf0] vf27(&p, t, 1, 0)
   virtual void SetAnimTag(uint32_t name, uint32_t v) = 0;  // 0x28ce990(anim, name, v)
   virtual void SetAnimFloat(uint32_t name, float v) = 0;   // 0x28cebc0(anim, name, v)

@@ -1,0 +1,169 @@
+// The Y web strike through the whole traversal (msm2host::makePorted, as the plugin runs it) without a game: the hero standing on a flat floor facing +z, peds on
+// the floor (a fake World: its peds, their neck bone, a weapon), the real HostEnemies as the guests, the hero's real graph and the install. Y is tapped or held as
+// gta/harness/combat_check.py does live; the ranged pick is MSM2's pipeline (HostRangedTarget), the line fire HostWebStrike.
+//   webstrike_host <high_swings.tst> <anim graph dir> <MSM2 install> <react_hunter.twam>
+// What MSM2 does (the takes dev/whip-1 .. whip-5 and dev/yank-1 .. yank-3, held Y on an enemy on the ground at 0.1 .. 6 m): the line fire's Local has flags0 0x10 and
+// flags1 0x46 at its entry (hook ww_kind 0x128cde0, +0x1e4 / +0x1e5): the target is the web strike pick's (type 1), not the traversal strike's (type 2: an aware
+// enemy has none, 0x10dce10). Its mode goes 1 once Y is held 0.26667 s, the processor then plays WebYank_Intro_2H (0x47a89bf8), whose StartWebLineEvent is the
+// second line: kLeftHand, OverrideLocation WebLineLocationLocator igLoc_neck (ParticipantType's default kGuest1 = the manager's entity, the target), and the yank
+// (TM +0x268) is taken when that clip ends: 50 frames of line fire in the takes.
+// Checked here:
+//  - Y held at an unarmed ped 5 m ahead: idle -> web_line_fire -> synced_throw (the kick throw), no exception; the line fire's frames (printed with the takes'); two
+//    lines exist before the yank, the first from the right hand to the ped (its bounds centre), the second from the left hand to the ped's neck bone.
+//  - the same at an armed ped: web_line_fire -> web_whip.
+//  - Y tapped at the ped: web_line_fire and back to a ground state, the ped hit once by the line, no exception.
+//  - no target (the ped behind the hero, and no ped at all), Y tapped and held: TM +0x260 is called with flags 1 (0x110c8a0 returns before a request when the pick
+//    has no target and flags bit 0 is set), so no line fire starts and nothing is drawn.
+//  - the target gone during the line fire (the ped leaves the world's list while Y is held): the line fire ends through its window, no exception.
+#include "ped_world.h"
+
+using namespace msm2host;
+using namespace msm2host::pedrig;
+
+int main(int argc, char** argv) {
+    if (argc < 5) {
+        std::fprintf(stderr, "usage: webstrike_host <high_swings.tst> <anim graph dir> <MSM2 install> <react_hunter.twam>\n");
+        return 2;
+    }
+    GameMxcsr game;
+    const auto show = [](const char* what, const Result& r) {
+        std::printf("      %s: %s; lines at the line fire's end %zu (most %d), ped hits %d", what, r.sequence().c_str(), r.lines.size(), r.maxLines, r.pedHits);
+        if (!r.deathState.empty()) std::printf(", dead from frame %d of %s", r.deathFrame, r.deathState.c_str());
+        std::printf("\n");
+        for (const Result::Line& l : r.lines) std::printf("        hand slot %d entity %x joint %08x far end %.2f %.2f %.2f\n", l.slot, l.entity, l.joint, l.far.x, l.far.y, l.far.z);
+    };
+    const uint32_t neck = msm2::assets::NameHash("igLoc_neck");
+    const auto near = [](const Vec3& a, float x, float y, float z) { return std::fabs(a.x - x) < 0.05f && std::fabs(a.y - y) < 0.05f && std::fabs(a.z - z) < 0.05f; };
+    const auto idleAtEnd = [](const Result& r) { return !r.states.empty() && r.states.back().first == "idle"; };
+    Script held, tap;  // the one-hit rule on, as the plugin starts
+    held.yFrames = 96, held.frames = 480;
+    tap.yFrames = 6, tap.frames = 360;
+    {  // 1. Y held 1.6 s at an unarmed ped 5 m ahead: the yank's kick throw.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 5);
+        const Result r = Run(argv, w, held);
+        show("Y held 1.6 s, unarmed ped 5 m ahead", r);
+        Check(!r.threw, "held, unarmed: no exception");
+        Check(r.after("idle", "web_line_fire"), "held, unarmed: the ground idle takes the line fire");
+        Check(r.after("web_line_fire", "synced_throw"), "held, unarmed: the line fire's yank reaches the kick throw (HeroStateSyncedThrow)");
+        Check(std::abs(r.frames("web_line_fire") - 50) <= 1, "held, unarmed: the line fire lasts the takes' 50 frames (+- 1): " + std::to_string(r.frames("web_line_fire")));
+        Check(r.lines.size() == 2 && r.maxLines == 2, "held, unarmed: two lines are out when the yank is taken (0x12887c0)");
+        const Result::Line* right = nullptr;
+        const Result::Line* left = nullptr;
+        for (const Result::Line& l : r.lines) (l.slot == 1 ? right : left) = &l;
+        Check(right && right->joint == 0 && near(right->far, 0, 0.88f, 5), "held, unarmed: the fire clip's line, right hand, ends at the ped's bounds centre");
+        Check(left && left->slot == 0 && left->joint == neck && near(left->far, 0, kNeckHeight, 5),
+              "held, unarmed: WebYank_Intro_2H's line, left hand, ends at the ped's neck (WebLineLocationLocator igLoc_neck of kGuest1)");
+        Check(right && left && right->entity == left->entity && right->entity != 0, "held, unarmed: both lines are on the target (the manager's entity, 0x1032f00)");
+        Check(r.taken, "held, unarmed: the throw takes the ped (the bot host's synced guest)");
+        Check(r.deathState == "synced_throw" && r.pedHits == 1 && r.deadAtEnd, "held, unarmed, one hit: the ped lives through the line fire and dies in the throw, hit once");
+        Check(r.carryTakes == 0, "held, unarmed, RB up: no web throw");
+    }
+    {  // 1b. The same with RB down when the line fire asks for the yank (0.6 .. 1.0 s into the hold, as the lead's live rt7-spin2): the web throw on the ped
+       //     (HostWebWhip::requestObject; Ported's yank hook).
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 5);
+        Script sc = held;
+        sc.rbFrom = sc.yFrom + 36, sc.rbFrames = 24;
+        sc.frames = 600;
+        const Result r = Run(argv, w, sc);
+        show("Y held 1.6 s with RB down 0.6 .. 1.0 s in, unarmed ped", r);
+        Check(!r.threw, "held with RB, unarmed: no exception");
+        Check(r.after("web_line_fire", "web_whip") && r.frames("synced_throw") == 0, "held with RB, unarmed: the yank reaches the web throw (web_whip), not the kick throw");
+        Check(std::abs(r.frames("web_line_fire") - 50) <= 1, "held with RB, unarmed: the line fire lasts 50 frames (+- 1): " + std::to_string(r.frames("web_line_fire")));
+        std::printf("      web_whip %d frames, carry takes %d, throws %d\n", r.frames("web_whip"), r.carryTakes, r.carryThrows);
+        Check(r.weaponTakes == 0 && r.frames("web_whip") > 150, "held with RB, unarmed: the web throw with its spin (longer than the weapon whip's 103 frames), no weapon taken");
+        Check(r.deathState == "web_whip" && r.deadAtEnd, "held with RB, unarmed, one hit: the ped lives through the line fire and dies in the web throw");
+        Check(idleAtEnd(r), "held with RB, unarmed: back in the ground idle");
+    }
+    {  // 1c. RB down only before the question (0.15 .. 0.55 s): the kick throw.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 5);
+        Script sc = held;
+        sc.rbFrom = sc.yFrom + 9, sc.rbFrames = 24;
+        const Result r = Run(argv, w, sc);
+        show("Y held 1.6 s with RB down 0.15 .. 0.55 s in, unarmed ped", r);
+        Check(!r.threw && r.after("web_line_fire", "synced_throw") && r.carryTakes == 0, "held, RB up again at the question: the kick throw");
+    }
+    {  // 2. Y held at an armed ped: the web whip.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 5);
+        w.ped[7].weapon = 0x1b06d571;  // WEAPON_PISTOL
+        const Result r = Run(argv, w, held);
+        show("Y held 1.6 s, armed ped 5 m ahead", r);
+        Check(!r.threw, "held, armed: no exception");
+        Check(r.after("web_line_fire", "web_whip"), "held, armed: the line fire's yank reaches the web whip (HeroStateWebYankAndThrow)");
+        Check(std::abs(r.frames("web_line_fire") - 50) <= 1, "held, armed: the line fire lasts the takes' 50 frames (+- 1): " + std::to_string(r.frames("web_line_fire")));
+        Check(r.lines.size() == 2, "held, armed: two lines are out when the yank is taken");
+        Check(r.weaponTakes == 1 && r.carryTakes == 0, "held, armed: the weapon leaves the ped's hand once, the ped is not carried");
+        Check(r.deathState == "web_whip", "held, armed, one hit: the ped lives through the line fire and dies in the whip");
+    }
+    // 3. Y tapped: the strike. An aware ped is the web strike pick's (TM +0x4e8: HeroStateWebRushToMelee, then its follow move); an unaware one the traversal strike's
+    //    (type 2, 0x10dce10: TM +0x4f0, HeroStateTraversalStrikeFlight). Under the one-hit rule the strike's kick is the final blow, not the line (Ported's hit hook).
+    for (const bool aware : {true, false}) {
+        const char* flight = aware ? "web_rush_to_melee" : "traversal_strike_flight";
+        const std::string who = aware ? "tapped, aware" : "tapped, unaware";
+        for (const bool oneHit : {true, false}) {
+            PedWorld w;
+            w.ped[7].m = PedAt(0, 5);
+            w.ped[7].aware = aware;
+            Script sc = tap;
+            sc.oneHit = oneHit;
+            const Result r = Run(argv, w, sc);
+            const std::string name = who + (oneHit ? ", one hit" : ", one_hit 0");
+            show(("Y " + name + ", ped 5 m ahead").c_str(), r);
+            Check(!r.threw, name + ": no exception");
+            Check(r.after("idle", "web_line_fire") && r.after("web_line_fire", flight) && r.after(flight, "melee_synced"), name + ": the line fire, the " + flight + ", the melee move");
+            Check(r.frames("synced_throw") == 0 && r.frames("web_whip") == 0 && r.maxLines == 1, name + ": no yank, one line (the fire clip's)");
+            Check(idleAtEnd(r), name + ": back in the ground idle");
+            if (oneHit) {
+                Check(r.deathState == "melee_synced", name + ": the ped is alive through the line fire and the " + flight + " and is killed by the melee move (its packet, frame " +
+                                                          std::to_string(r.deathFrame) + " of melee_synced)");
+                Check(r.pedHits == 1 && r.deadAtEnd, name + ": one hit (the kick), GTA's death at the hand-back");
+            } else {
+                Check(r.deathState.empty() && r.pedHits == 2, name + ": the ped lives; the line's hit and the kick's reach it");
+            }
+        }
+        {  // The ped killed by something else 12 frames into the line fire: no strike at a dead ped (OURS, webstrike.cpp).
+            PedWorld w;
+            w.ped[7].m = PedAt(0, 5);
+            w.ped[7].aware = aware;
+            Script sc = tap;
+            sc.killAt = sc.yFrom + 15;
+            const Result r = Run(argv, w, sc);
+            show(("Y " + who + ", the ped dead 12 frames into the line fire").c_str(), r);
+            Check(!r.threw && r.frames(flight) == 0 && r.frames("melee_synced") == 0 && r.pedHits == 0, who + ", the ped dead: no strike at it, no hit");
+            Check(r.frames("web_line_fire") > 0 && r.frames("web_line_fire") < 60 && idleAtEnd(r), who + ", the ped dead: the line fire ends, back in the ground idle");
+        }
+    }
+    // 4. No target: TM +0x260 is called with flags 1 and 0x110c8a0 returns false before a request when the pick has no target and flags bit 0 is set.
+    for (const bool hold : {false, true}) {
+        const std::string how = hold ? "held" : "tapped";
+        {
+            PedWorld w;
+            w.ped[7].m = PedAt(0, -5);
+            const Result r = Run(argv, w, hold ? held : tap);
+            show(("Y " + how + ", the ped 5 m behind the hero").c_str(), r);
+            Check(!r.threw && r.frames("web_line_fire") == 0 && r.maxLines == 0 && r.pedHits == 0, how + ", the ped behind: no line fire, no line, no exception");
+        }
+        {
+            PedWorld w;
+            const Result r = Run(argv, w, hold ? held : tap);
+            show(("Y " + how + ", no ped").c_str(), r);
+            Check(!r.threw && r.frames("web_line_fire") == 0 && r.maxLines == 0, how + ", no ped: no line fire, no line, no exception");
+        }
+    }
+    {  // 5. The target leaves the world's list 20 frames into the line fire, Y held.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 5);
+        Script sc = held;
+        sc.unlistAt = 83;
+        const Result r = Run(argv, w, sc);
+        show("Y held, the ped gone 20 frames into the line fire", r);
+        Check(!r.threw, "the target gone: no exception");
+        Check(r.frames("web_line_fire") > 0 && r.frames("synced_throw") == 0, "the target gone: the line fire ends without a yank");
+        Check(idleAtEnd(r), "the target gone: back in the ground idle");
+    }
+    std::printf(g_fails ? "%d FAILED\n" : "all ok\n", g_fails);
+    return g_fails != 0;
+}

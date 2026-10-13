@@ -912,7 +912,7 @@ void Vf24(TweakSync& s, const EnterGlobals& g, EnterEngine& e) {
   const sf zero = 0.0f, one = 1.0f;
   e.AnimEnter();
   if (s.stance != 0) e.UserRequest(s.stance);
-  e.UserTarget(s.heading, s.move, s.stance == 0);
+  e.UserTarget(s.object, s.heading, s.move, s.stance == 0);
   if (e.Move().fd0 >> 11 & 1) {
     uint32_t tag = 0x3b482ae0;
     const sf th = e.Action().approachTime;

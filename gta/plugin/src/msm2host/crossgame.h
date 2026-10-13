@@ -34,6 +34,32 @@ public:
         episode_ = 0;
         touching_.clear();
     }
+    // The hero's melee impact (Output::strike), ours, not MSM2's (AGENTS.md "Phase 1 finishing scope": his attacks
+    // "ruin and throw cars, objects ... in one hit"): every vehicle and loose object within reach of the point in front
+    // of him is thrown along his facing and up, whatever its mass, and a vehicle is wrecked (engine and body health 0,
+    // its body caved in at the contact, the glass of the struck face broken, the nearest door, hood or boot torn
+    // off). A vehicle that was weakened before the strike (the user, 2026-10-11: an earlier kick counts) is thrown the
+    // same way and explodes where it lands: an ordinary GTA explosion, the hero not exempt, no chance involved. `pos` the hero's origin, `forward` his facing, GTA space. Returns the vehicles struck.
+    int strike(int hero, GVec pos, GVec forward);
+    int strikes = 0;  // vehicles and objects thrown
+    int explosions = 0;  // weakened vehicles that exploded at their landing
+    // The web throw's vehicle, ours on the vehicle's side (AGENTS.md "Phase 1 finishing scope": "the same spin on people
+    // and vehicles including tanks helicopters"); the hero's side is MSM2's state (HostWebWhip, which calls these
+    // through GtaWorld's carry calls). carryTake: the web has the vehicle (a parked one gets its physics). carryMove
+    // every frame: it follows `to` by velocity, so what it meets on the way is hit by GTA's physics, and turns at
+    // `turn` rad/s about up. carryThrow: let go with `velocity`, wrecked as it leaves (engine and body health 0); one
+    // that was weakened before explodes where it lands, as a struck one does. carryDrop: let go where it is. GTA space.
+    void carryTake(int entity);
+    void carryMove(int entity, GVec to, float dt, float turn);
+    void carryThrow(int entity, GVec velocity);
+    void carryDrop(int entity);
+    int carried() const { return carried_; }  // the vehicle on the web now, 0 without
+    // The vehicle the camera looks at for the web throw: the one nearest the view axis within kAimReach metres and
+    // kAimCone of it, not the one `hero` is in; 0 without. `eye` the camera's position, `dir` its forward.
+    static int aimedVehicle(int hero, GVec eye, GVec dir);
+    // A vehicle's model box for the web throw: half its longer horizontal side and half its height; false for no vehicle.
+    static bool vehicleBox(int entity, float* half, float* halfHeight);
+    int throws = 0;  // vehicles thrown from the web
     // The vehicles the hero's body touched in the last step.
     const std::vector<int>& touching() const { return touching_; }
 
@@ -55,7 +81,17 @@ private:
         int in;  // frame() calls to skip; frame() runs at the start of the host frame after the impact
     };
     std::vector<Kick> kicks_;
+    int carried_ = 0;
     static void apply(const Kick& k);
+    // Struck vehicles that were already weakened (strike): each explodes where it comes down.
+    struct Fuse {
+        int vehicle;
+        int struckMs;       // GET_GAME_TIMER at the strike
+        bool flew = false;  // it has left the ground since
+    };
+    std::vector<Fuse> fuses_;
+    void fuseTick();
+    void fuseIfWeak(int vehicle);
     std::vector<int> touching_;
     int episode_ = 0, episodeGap_ = 0;  // vehicle of the current contact episode (already got its impulse)
 };

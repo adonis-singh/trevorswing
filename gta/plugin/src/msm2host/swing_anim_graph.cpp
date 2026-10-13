@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cctype>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -16,6 +17,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -107,12 +109,18 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Di
                                const std::string& model)
     : data_(ag::Data::Load(dir + "/" + hero + ".tsag")),
       graph_(data_, history_),
-      bakedPath_(dir + "/" + hero + "_clips.tsv"),
+      baked_(dir + "/" + hero + "_clips.tsv"),
+      fire_(dir + "/" + hero + "_fire_clips.tsv"),
+      fireOn_(hero == "peter"),
       archives_(msm2Dir),
       trickConfig_(msm2::abilities::LoadHeroTrickConfig(archives_, hero)),
       defaultAttitude_(defaultAttitude(archives_, hero)),
       moves_(msm2::abilitylock::LoadCharacterMoves(archives_, hero)),
       dodge_(msm2::state::LoadDodgeConfig(archives_)),
+      webShooter_(msm2::weapon::LoadWebShooterConfig(archives_)),
+      webbed_(msm2::status::LoadEnemyWebConfig(archives_, "characters/enemy/enm_kraven_unarmed/actors/enm_kraven_melee.actor")),
+      airFireSteps_(msm2::state::LoadAirFireSteps(archives_)),
+      finisher_(loadFinisherInstall(archives_)),
       rig_(archives_.Extract(model.empty() ? ag::HeroModel(hero) : model),
            msm2::assets::AssetId(model.empty() ? ag::HeroModel(hero) : model)),
       clips_(archives_, ag::Animsets(archives_, hero), rig_),
@@ -121,10 +129,10 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Di
     reset();
 }
 
-void GraphSwingAnim::loadBaked() const {
-    if (bakedLoaded_) return;
-    std::ifstream f(bakedPath_);
-    if (!f) throw std::runtime_error("cannot read " + bakedPath_);
+void BakedClips::load() const {
+    if (loaded_) return;
+    std::ifstream f(path_);
+    if (!f) throw std::runtime_error("cannot read " + path_);
     std::string line;
     auto hex = [](const std::string& v) { return uint32_t(std::stoul(v, nullptr, 16)); };
     auto floats = [](const std::string& v) {
@@ -136,12 +144,12 @@ void GraphSwingAnim::loadBaked() const {
     };
     // <suffix>:<group>=<clip>,...;...
     auto variants = [&](const std::string& v) {
-        std::vector<Baked::Variant> out;
+        std::vector<Class::Variant> out;
         if (v == "-") return out;
         std::istringstream s(v);
         for (std::string x; std::getline(s, x, ';');) {
             const size_t colon = x.find(':');
-            Baked::Variant var{hex(x.substr(0, colon)), {}};
+            Class::Variant var{hex(x.substr(0, colon)), {}};
             std::istringstream p(x.substr(colon + 1));
             for (std::string pick; std::getline(p, pick, ',');)
                 var.picks.emplace_back(hex(pick.substr(0, pick.find('='))), hex(pick.substr(pick.find('=') + 1)));
@@ -153,15 +161,28 @@ void GraphSwingAnim::loadBaked() const {
         std::istringstream s(line);
         std::string cls, clip, var, frames, xVar, xs, leanVar, leans, vars, xInt, dict;
         s >> cls >> clip >> var >> frames >> xVar >> xs >> leanVar >> leans >> vars >> xInt >> dict;
-        if (dict.empty()) throw std::runtime_error(bakedPath_ + ": old format, rerun anim/bake_classes.py");
-        baked_[hex(cls)] = {dict, clip, hex(var), hex(xVar), floats(xs), floats(leans), hex(leanVar), xInt == "1",
+        if (dict.empty()) throw std::runtime_error(path_ + ": old format, rerun anim/bake_classes.py");
+        classes_[hex(cls)] = {dict, clip, hex(var), hex(xVar), floats(xs), floats(leans), hex(leanVar), xInt == "1",
                             variants(vars)};
     }
-    bakedLoaded_ = true;
+    loaded_ = true;
+}
+
+const BakedClips::Class& BakedClips::at(uint32_t cls) const {
+    load();
+    const auto it = classes_.find(cls);
+    if (it == classes_.end()) {
+        char m[96];
+        std::snprintf(m, sizeof m, "baked clips: class %08x has no baked clip (anim/bake_classes.py)", cls);
+        throw std::runtime_error(path_ + ": " + m);
+    }
+    return it->second;
 }
 
 void GraphSwingAnim::reset() {
     graph_ = ag::Graph(data_, history_);
+    firePicks_.clear();
+    fireWhy_.clear();
     graph_.BindEvents(clips_, rig_, eventScratch_);
     nativeEvents_.clear();
     pose_.reset();
@@ -271,6 +292,10 @@ ag::Graph::RootPose GraphSwingAnim::rootMotion(const ag::Instance& in, float t0,
     return graph_.RootMotion(in, t0, t1, clips_);
 }
 
+msm2::pose::RootBlock GraphSwingAnim::rootBlock(const ag::Instance& in, float t0, float t1) const {
+    return graph_.RootMotionBlock(in, t0, t1, clips_);
+}
+
 msm2::Vec3 GraphSwingAnim::jointPosition(const ag::Instance& in, uint32_t hash) const {
     // 0x28da300 samples a clip the entity may not be playing: its bulk part is in only once the host has played it
     // (MSM2 streams it in when the clip plays; testset fall_rt100 4442, hitches 6495: the scaled ledge's OnEnter
@@ -287,6 +312,11 @@ const msm2::pose::Pose& GraphSwingAnim::entityPose() const {
 std::optional<msm2::Mat4> GraphSwingAnim::posedJoint(uint32_t hash) const {
     if (!pose_) return std::nullopt;
     return pose_->Joint(hash);
+}
+
+std::optional<msm2::Mat4> GraphSwingAnim::posedLocator(uint32_t hash) const {
+    if (!pose_ || !rig_.HasLocator(hash)) return std::nullopt;
+    return pose_->Locator(rig_, hash);
 }
 
 void GraphSwingAnim::frameStart(float dt) {
@@ -351,6 +381,11 @@ float GraphSwingAnim::range(uint64_t entity, uint32_t key) {
     return events.empty() ? -1.f : events.front().time;
 }
 
+float GraphSwingAnim::eventRange(const ag::Instance& in, uint32_t key) {
+    const auto events = graph_.InstanceEvents(in, key, clips_, rig_, eventScratch_, 1);
+    return events.empty() ? -1.f : events.front().time;
+}
+
 void GraphSwingAnim::initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in,
                               const InitAnimHero& hero) {
     if (!rngStates_.empty()) {
@@ -400,7 +435,7 @@ float clipPhase(const ag::Graph& g, const ag::Instance& in) {
 
 }  // namespace
 
-void GraphSwingAnim::corners(const ag::Instance& in, const Baked& b, ClipPlay& out) const {
+void BakedClips::corners(const ag::Graph& graph_, const ag::Instance& in, const Class& b, ClipPlay& out) const {
     std::string set = b.clip;
     out.variant = 0;
     if (!b.variants.empty()) {
@@ -408,25 +443,14 @@ void GraphSwingAnim::corners(const ag::Instance& in, const Baked& b, ClipPlay& o
         // the instance's tags, +0x58 when it is frozen or pinned): the variant baked with the same picks. Only the
         // nodes the instance's last clock reached count: a 1-D blend or a select reaches its current children, the
         // others keep the clip of the tags of their last visit and are not in the pose.
-        auto same = [&](const Baked::Variant& v) {
-            for (size_t w = 0; w < in.clipOf.size(); ++w) {
-                const ag::ClipDef* c = in.clipOf[w];
-                if (!c || !in.Reached(w)) continue;
-                uint32_t node;
-                std::memcpy(&node, in.blob.data() + w * 4 + 0x2c, 4);
-                if (node == c->key) continue;  // a plain clip node
-                auto p = std::find_if(v.picks.begin(), v.picks.end(), [&](const auto& g) { return g.first == node; });
-                if (p == v.picks.end() || p->second != c->key) return false;
-            }
-            return true;
-        };
+        auto same = [&](const Class::Variant& v) { return ClipPickMisses(v.picks, in) == 0; };
         auto v = std::find_if(b.variants.begin(), b.variants.end(), same);
         if (v == b.variants.end()) {
-            std::string m = "swing anim: " + b.clip + " has no baked variant for its resolved clips";
+            std::string m = "baked clips: " + b.clip + " has no baked variant for its resolved clips";
             for (size_t w = 0; w < in.clipOf.size(); ++w)
                 if (const ag::ClipDef* c = in.clipOf[w]; c && in.Reached(w)) {
                     char k[12];
-                    std::snprintf(k, sizeof k, " %08x", c->key);
+                    std::snprintf(k, sizeof k, " %08x", c->id);
                     m += k;
                 }
             throw std::runtime_error(m);
@@ -474,22 +498,21 @@ void GraphSwingAnim::corners(const ag::Instance& in, const Baked& b, ClipPlay& o
 }
 
 const std::vector<std::pair<uint32_t, uint32_t>>& GraphSwingAnim::bakedPicks(uint32_t cls, uint32_t variant) const {
-    loadBaked();
-    const Baked& b = baked_.at(cls);
-    for (const Baked::Variant& v : b.variants)
+    const BakedClips::Class& b = baked_.at(cls);
+    for (const BakedClips::Class::Variant& v : b.variants)
         if (v.suffix == variant) return v.picks;
     throw std::runtime_error("swing anim: " + b.clip + " has no baked variant " + std::to_string(variant));
 }
 
 std::vector<std::string> GraphSwingAnim::bakedDicts() const {
-    loadBaked();
     std::set<std::string> dicts;
-    for (const auto& [cls, b] : baked_) dicts.insert(b.dict);
+    for (const auto& [cls, b] : baked_.all()) dicts.insert(b.dict);
+    if (fireOn_)
+        for (const std::string& d : fire_.dicts()) dicts.insert(d);
     return {dicts.begin(), dicts.end()};
 }
 
 std::set<uint32_t> GraphSwingAnim::dataClasses() const {
-    loadBaked();
     std::set<uint32_t> named;
     for (const st::DodgeJumpEntry& e : dodge_.jump) {
         named.insert(st::NameRecordHash(e.jumpAnimName));
@@ -520,7 +543,7 @@ std::set<uint32_t> GraphSwingAnim::dataClasses() const {
     std::vector<uint32_t> todo;
     for (const uint32_t h : named)
         if (layer0(h)) out.insert(h), todo.push_back(h);
-    for (const auto& [h, b] : baked_) todo.push_back(h);
+    for (const auto& [h, b] : baked_.all()) todo.push_back(h);
     while (!todo.empty()) {
         const ag::ClassDef& cls = data_->Class(todo.back());
         todo.pop_back();
@@ -540,7 +563,7 @@ std::set<uint32_t> GraphSwingAnim::dataClasses() const {
             for (const ag::ClipDef* clip : clips)
                 for (const ag::ClipEvent& e : clip->events)
                     for (const auto& [field, v] : e.fields)
-                        if (layer0(v) && !baked_.count(v) && out.insert(v).second) todo.push_back(v);
+                        if (layer0(v) && !baked_.all().count(v) && out.insert(v).second) todo.push_back(v);
         }
     }
     return out;
@@ -548,10 +571,9 @@ std::set<uint32_t> GraphSwingAnim::dataClasses() const {
 
 std::pair<size_t, size_t> GraphSwingAnim::checkBaked() const {
     constexpr uint32_t kOtherTag = 1;  // no clip group entry names tag key 1
-    loadBaked();
     std::string unbaked;
     for (const uint32_t h : dataClasses()) {
-        if (baked_.count(h)) continue;
+        if (baked_.all().count(h)) continue;
         // anim/bake_classes.py playable(): nodes, and every clip node the root reaches has a clip lookup key.
         const ag::ClassDef& cls = data_->Class(h);
         const std::vector<uint32_t> nodes = cls.nodes() ? ag::ReachableNodes(cls) : std::vector<uint32_t>{};
@@ -573,7 +595,7 @@ std::pair<size_t, size_t> GraphSwingAnim::checkBaked() const {
     std::string missing;
     size_t sets = 0, misses = 0;
     static const std::vector<uint32_t> kNone{0};
-    for (const auto& [hash, b] : baked_) {
+    for (const auto& [hash, b] : baked_.all()) {
         const ag::ClassDef& cls = data_->Class(hash);
         std::vector<const ag::ClipDef*> groups;  // the clip groups the class's root reaches
         for (const uint32_t off : ag::ReachableNodes(cls)) {
@@ -584,7 +606,7 @@ std::pair<size_t, size_t> GraphSwingAnim::checkBaked() const {
             if (c == data_->clips.end() || c->second.kind != ag::ClipDef::Group) continue;
             if (std::find(groups.begin(), groups.end(), &c->second) == groups.end()) groups.push_back(&c->second);
         }
-        std::sort(groups.begin(), groups.end(), [](const ag::ClipDef* l, const ag::ClipDef* r) { return l->key < r->key; });
+        std::sort(groups.begin(), groups.end(), [](const ag::ClipDef* l, const ag::ClipDef* r) { return l->id < r->id; });
         std::map<uint32_t, std::vector<uint32_t>> dims;  // tag key -> 0 (unset), kTagAny, the values entries name
         for (const ag::ClipDef* g : groups)
             for (const ag::GroupEntry& e : g->group)
@@ -629,11 +651,11 @@ std::pair<size_t, size_t> GraphSwingAnim::checkBaked() const {
         for (const std::vector<uint32_t>& p : picks) {
             ++sets;
             const bool resolves = std::any_of(p.begin(), p.end(), [](uint32_t c) { return c != 0; });
-            const bool found = !resolves || std::any_of(b.variants.begin(), b.variants.end(), [&](const Baked::Variant& v) {
+            const bool found = !resolves || std::any_of(b.variants.begin(), b.variants.end(), [&](const BakedClips::Class::Variant& v) {
                 for (size_t i = 0; i < groups.size(); ++i) {
                     if (!p[i]) continue;
                     auto q = std::find_if(v.picks.begin(), v.picks.end(),
-                                          [&](const auto& g) { return g.first == groups[i]->key; });
+                                          [&](const auto& g) { return g.first == groups[i]->id; });
                     if (q == v.picks.end() || q->second != p[i]) return false;
                 }
                 return true;
@@ -643,7 +665,7 @@ std::pair<size_t, size_t> GraphSwingAnim::checkBaked() const {
             missing += "\n  " + b.clip + ":";
             for (size_t i = 0; i < groups.size(); ++i) {
                 char k[24];
-                std::snprintf(k, sizeof k, " %08x=%08x", groups[i]->key, p[i]);
+                std::snprintf(k, sizeof k, " %08x=%08x", groups[i]->id, p[i]);
                 missing += k;
             }
         }
@@ -651,24 +673,73 @@ std::pair<size_t, size_t> GraphSwingAnim::checkBaked() const {
     if (misses)
         throw std::runtime_error("swing anim: " + std::to_string(misses) + " of " + std::to_string(sets) +
                                  " resolvable clip pick sets have no baked variant (anim/bake_classes.py):" + missing);
-    return {baked_.size(), sets};
+    return {baked_.all().size(), sets};
 }
 
-ClipPlay GraphSwingAnim::play(const ag::Instance& in) const {
-    loadBaked();
-    auto it = baked_.find(in.cls->hash());
-    if (it == baked_.end()) {
-        char m[80];
-        std::snprintf(m, sizeof m, "swing anim: class %08x has no baked clip (anim/bake_classes.py)", in.cls->hash());
-        throw std::runtime_error(m);
-    }
+ClipPlay GraphSwingAnim::play(const ag::Instance& in) const { return baked_.play(graph_, in); }
+
+ClipPlay BakedClips::play(const ag::Graph& g, const ag::Instance& in) const {
+    const Class& b = at(in.cls->hash());
     ClipPlay c{};
-    c.dict = it->second.dict;
-    corners(in, it->second, c);
-    c.phase = it->second.phaseVar ? graph_.Var(it->second.phaseVar) : clipPhase(graph_, in);
-    c.rate = it->second.phaseVar ? 0.0f : in.rate;
+    c.dict = b.dict;
+    corners(g, in, b, c);
+    c.phase = b.phaseVar ? g.Var(b.phaseVar) : clipPhase(g, in);
+    c.rate = b.phaseVar ? 0.0f : in.rate;
     c.blendIn = in.blendSecs, c.handle = in.handle, c.weight = 1.0f;
     return c;
+}
+
+std::vector<FirePlay> GraphSwingAnim::fire() const {
+    std::vector<FirePlay> out;
+    fireWhy_.clear();
+    if (!fireOn_) return out;
+    // The base the hero shows: the newest layer-0 instance the last advance clocked with weight (as current() has it).
+    const ag::Instance* base = nullptr;
+    for (const ag::Instance* in : graph_.Layer(0))
+        if ((in->flags & ag::kPushed) && in->weight > 0 && !(in->flags & 0x80000000u)) base = in;
+    // The base's share of layer 0 (layer() has it so: its entry weight over the running sum): while it blends in, the arm the overlay
+    // replaces is only that much the base's, so the overlay comes in as much, not at once over the instances it is replacing.
+    float share = 1.0f;
+    {
+        float sum = 0.0f;
+        for (const ag::Instance* in : graph_.Layer(0)) {
+            sum += in->flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld) ? in->weight : 1.0f;
+            if (in == base) share = (in->flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld) ? in->weight : 1.0f) / std::max(sum, FLT_MIN);
+        }
+    }
+    std::unordered_map<uint32_t, FirePlay> live;
+    for (int layer : {3, 4}) {
+        // One overlay per hand: while a hand's old animation blends out under the next tap's, the newest (the last in the layer's
+        // slots) is shown at its own weight, so the new strike is not hidden behind the old one's fade (the old one's end pose is the rest).
+        const ag::Instance* newest = nullptr;
+        for (const ag::Instance* in : graph_.Layer(layer))
+            if (fire_.isFire(in->cls->hash())) newest = in;
+        if (!newest) continue;
+        const ag::Instance* in = newest;
+        if (!base) {
+            fireWhy_ = "no base:";
+            for (const ag::Instance* l0 : graph_.Layer(0)) {
+                char b[64];
+                std::snprintf(b, sizeof b, " %08x/%x/%.2f", l0->cls->hash(), l0->flags, l0->weight);
+                fireWhy_ += b;
+            }
+            continue;
+        }
+        auto kept = firePicks_.find(in->handle);
+        FirePlay p;
+        if (kept != firePicks_.end() && kept->second.base == base->cls->hash()) {
+            p = kept->second;
+        } else {
+            const ClipPlay b = play(*base);
+            if (!fire_.pick(graph_, *in, *base, b.variant, b.phase, p, fireWhy_)) continue;
+        }
+        p.phase = std::clamp(in->phase, 0.0f, 1.0f);
+        p.weight = (in->flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld) ? in->weight : 1.0f) * share;
+        live[in->handle] = p;
+        out.push_back(p);
+    }
+    firePicks_ = std::move(live);
+    return out;
 }
 
 ClipPlay GraphSwingAnim::current() const {
@@ -721,6 +792,153 @@ std::vector<ClipPlay> GraphSwingAnim::layer() const {
         throw std::runtime_error(what + ")");
     }
     return out;
+}
+
+// ---- fire_overlay.h
+
+// The clips 0x28dbef0 resolved the instance's group nodes to (node +0x2c the group key, clipOf its clip): only the nodes the
+// instance's last clock reached count, a plain clip node (its +0x2c is its own clip) is in every variant.
+int ClipPickMisses(const std::vector<std::pair<uint32_t, uint32_t>>& picks, const ag::Instance& in) {
+    int misses = 0;
+    for (size_t w = 0; w < in.clipOf.size(); ++w) {
+        const ag::ClipDef* c = in.clipOf[w];
+        if (!c || !in.Reached(w)) continue;
+        uint32_t node;
+        std::memcpy(&node, in.blob.data() + w * 4 + 0x2c, 4);
+        if (node == c->id) continue;
+        auto p = std::find_if(picks.begin(), picks.end(), [&](const auto& g) { return g.first == node; });
+        if (p == picks.end() || p->second != c->id) ++misses;
+    }
+    return misses;
+}
+
+namespace {
+
+
+size_t nearest(const std::vector<float>& grid, float v) {
+    size_t best = 0;
+    for (size_t i = 1; i < grid.size(); ++i)
+        if (std::fabs(grid[i] - v) < std::fabs(grid[best] - v)) best = i;
+    return best;
+}
+
+std::string hex8(uint32_t v) {
+    char b[12];
+    std::snprintf(b, sizeof b, "%08x", v);
+    return b;
+}
+
+}  // namespace
+
+void FireClips::load() const {
+    if (loaded_) return;
+    std::ifstream f(path_);
+    if (!f) throw std::runtime_error("cannot read " + path_ + " (anim/bake_fire.py)");
+    auto hex = [](const std::string& v) { return uint32_t(std::stoul(v, nullptr, 16)); };
+    auto floats = [](const std::string& v) {
+        std::vector<float> out;
+        if (v == "-") return out;
+        std::istringstream s(v);
+        for (std::string x; std::getline(s, x, ',');) out.push_back(std::stof(x));
+        return out;
+    };
+    auto split = [](const std::string& v, char sep) {
+        std::vector<std::string> out;
+        std::istringstream s(v);
+        for (std::string x; std::getline(s, x, sep);) out.push_back(x);
+        return out;
+    };
+    std::string line;
+    while (std::getline(f, line)) {
+        std::istringstream s(line);
+        std::string hand, base, tag, dict, frames, ahVar, ahs, avVar, avs, starts, fireVariants, baseVariants, pairs;
+        s >> hand >> base >> tag >> dict >> frames >> ahVar >> ahs >> avVar >> avs >> starts >> fireVariants >> baseVariants >> pairs;
+        if (pairs.empty()) throw std::runtime_error(path_ + ": short row, rerun anim/bake_fire.py");
+        Row r;
+        r.hand = hex(hand), r.base = hex(base), r.baseTag = tag.at(0), r.dict = dict;
+        r.ahVar = hex(ahVar), r.avVar = hex(avVar);
+        r.ahs = floats(ahs), r.avs = floats(avs), r.starts = floats(starts);
+        for (const std::string& v : split(fireVariants, ';')) {
+            const size_t colon = v.find(':');
+            Variant var{hex(v.substr(0, colon)), {}};
+            for (const std::string& pick : split(v.substr(colon + 1), ','))
+                var.picks.emplace_back(hex(pick.substr(0, pick.find('='))), hex(pick.substr(pick.find('=') + 1)));
+            r.fireVariants.push_back(std::move(var));
+        }
+        for (const std::string& p : split(pairs, ','))
+            r.pairs.emplace(hex(p.substr(0, p.find('/'))), hex(p.substr(p.find('/') + 1)));
+        rows_.push_back(std::move(r));
+    }
+    loaded_ = true;
+}
+
+std::vector<std::string> FireClips::dicts() const {
+    load();
+    std::set<std::string> out;
+    for (const Row& r : rows_) out.insert(r.dict);
+    return {out.begin(), out.end()};
+}
+
+bool FireClips::isFire(uint32_t cls) const {
+    load();
+    return std::any_of(rows_.begin(), rows_.end(), [&](const Row& r) { return r.hand == cls; });
+}
+
+bool FireClips::pick(const ag::Graph& g, const ag::Instance& fire, const ag::Instance& base, uint32_t baseVariant, float basePhase,
+                     FirePlay& out, std::string& why) const {
+    load();
+    const Row* row = nullptr;
+    for (const Row& r : rows_)
+        if (r.hand == fire.cls->hash() && r.base == base.cls->hash()) row = &r;
+    if (!row) {
+        why = "no overlay over base class " + hex8(base.cls->hash());
+        return false;
+    }
+    // The fire instance's clip variant: the one whose picks its reached clip nodes resolved to.
+    const Variant* variant = nullptr;
+    int best = 1 << 30;
+    for (const Variant& v : row->fireVariants) {
+        const int m = ClipPickMisses(v.picks, fire);
+        if (m < best) best = m, variant = &v;
+    }
+    if (!variant || best > 0) {
+        why = "no fire variant for its clips";
+        return false;
+    }
+    const uint32_t bv = baseVariant;
+    if (!row->pairs.count({variant->suffix, bv})) {
+        why = "no overlay for fire variant " + hex8(variant->suffix) + " over base variant " + hex8(bv);
+        return false;
+    }
+    const float ah = std::bit_cast<float>(g.BoundBits(fire, row->ahVar));
+    size_t y = 0;
+    std::string av = "0";
+    if (row->avVar) {
+        const std::optional<uint32_t> bits = g.InstanceParam(base, row->avVar);
+        if (!bits) {
+            why = "the base does not bind Aim_Vertical";
+            return false;
+        }
+        y = nearest(row->avs, std::bit_cast<float>(*bits));
+        av = bp(row->avs[y]);
+    }
+    // The base's start phase: the nearest baked one (the loop of the aim hold wraps; its entry does not).
+    const bool cyclic = row->starts.size() > 1 && row->starts.back() < 1.0f;
+    size_t s = 0;
+    float bestDist = 1e9f;
+    for (size_t i = 0; i < row->starts.size(); ++i) {
+        float d = std::fabs(row->starts[i] - basePhase);
+        if (cyclic) d = std::min(d, 1.0f - d);
+        if (d < bestDist) bestDist = d, s = i;
+    }
+    out.handle = fire.handle;
+    out.hand = fire.cls->hash() == kFireRight ? 'R' : 'L';
+    out.dict = row->dict;
+    out.clip = std::string("f") + char(std::tolower(out.hand)) + "_" + row->baseTag + "_" + hex8(variant->suffix) + "_" +
+               (bv ? hex8(bv) : "0") + "_x" + bp(row->ahs[nearest(row->ahs, ah)]) + "_l" + av + "_b" + std::to_string(s);
+    out.filter = out.hand == 'R' ? kArmOnlyRight : kArmOnlyLeft;
+    out.base = base.cls->hash();
+    return true;
 }
 
 }  // namespace msm2host

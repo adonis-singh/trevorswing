@@ -1033,6 +1033,7 @@ void setup_original(const Case& c) {
 
 struct PortEngine : EnterEngine {
   const Case& c;
+  const TweakSync* live = nullptr;  // the port's state (the target handle +0x13c UserTarget is checked against)
   Log log;
   uint8_t win158, rootC8c;
   Mat4 rootFrame;
@@ -1164,8 +1165,9 @@ struct PortEngine : EnterEngine {
     log.add(kAnimReset);
   }
   void UserRequest(uint32_t hash) override { log.add(kAnimReq, W(hash)); }
-  void UserTarget(const Vec3& heading, uint32_t mv, bool noStance) override {
-    log.add(kUserTarget, W(heading, mv, uint32_t(noStance), uint32_t(c.hasTarget)));
+  // The original resolves +0x13c (o_hastarget) and passes the actor: the port must pass that handle.
+  void UserTarget(uint32_t target, const Vec3& heading, uint32_t mv, bool noStance) override {
+    log.add(kUserTarget, W(heading, mv, uint32_t(noStance), uint32_t(target == live->object && c.hasTarget)));
   }
   float MeleePredict(float t, Vec3* p) override {
     log.add(kPredict, W(fb(t)));
@@ -1521,6 +1523,7 @@ void make_case(Rng& r, Case& c) {
   for (size_t o = 0; o < sizeof c.d; ++o) ((uint8_t*)&c.d)[o] = uint8_t(r.next());
   c.d.dir = r.chance(30) ? Vec3{r.uni(-0.01f, 0.01f), r.uni(-0.01f, 0.01f), r.uni(-0.01f, 0.01f)} : r.dir();
   c.d.subLocation = r.chance(70) ? 0u : uint32_t(r.next());
+  if (r.chance(25)) c.d.stance = 0;  // vf24: no stance request and 0xfbb590's noStance
   c.globals[0] = r.chance(80) ? -10.0f : r.f(20.0f);
   c.globals[1] = r.chance(80) ? -10.0f : r.f(20.0f);
   c.globals[2] = r.chance(80) ? 720.0f : r.f(800.0f);
@@ -1649,6 +1652,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   long resets = 0, enters[3] = {}, enterTargets = 0, spaces[2] = {}, locations = 0;
+  long tagCalls = 0, tagTargets = 0, tagNoStance = 0;  // vf24's attack tag calls: with the target actor, without a stance
   long bad = 0, warped = 0, faded = 0, avoided = 0, issued = 0, viaTranslate = 0, phase1 = 0, probes = 0;
   long targets[3] = {}, phase0[2] = {}, phase0Target = 0, avoided0 = 0, phase2 = 0, stopShort = 0, held = 0,
        cushions = 0, setups = 0, rated = 0, damaged = 0, aligned[2] = {}, begins[2] = {}, steps[5] = {}, ends[3] = {},
@@ -1713,6 +1717,7 @@ int main(int argc, char** argv) {
     TweakSync ps;
     std::memcpy(&ps, c.state, sizeof ps);
     PortEngine pe(c);
+    pe.live = &ps;
     pe.move.count = c.count;
     std::memcpy(pe.move.targets, c.targets, 8);
     pe.move.kind = int32_t(c.kind);
@@ -1765,6 +1770,8 @@ int main(int argc, char** argv) {
       Enter(ps, c.d, eg, pe);
       enters[(c.fd0 >> 11 & 1) ? (ps.mode == 0 ? 0 : 1) : 2]++;
       if (c.hasTarget && ps.object) enterTargets++;
+      for (const Call& k : g_olog.calls)
+        if (k.kind == kUserTarget) tagCalls++, tagTargets += k.w[5], tagNoStance += k.w[4];
     } else if (c.fn == 11) {
       std::memcpy(g_checker + 0x48, c.slots, sizeof c.slots);
       using FindFn = MSABI const uint8_t* (*)(void*, uint32_t, int32_t);
@@ -1874,9 +1881,10 @@ int main(int argc, char** argv) {
     }
   }
   std::printf("swingkick_motion_oracle: reset %ld; enter %ld (kick with a target %ld, kick without %ld, other moves %ld; "
-              "%ld with a resolved target object); target space %ld found, %ld none; location %ld\n",
-              resets, enters[0] + enters[1] + enters[2], enters[0], enters[1], enters[2], enterTargets, spaces[1],
-              spaces[0], locations);
+              "%ld with a resolved target object); attack tags 0xfbb590 %ld (%ld with the target actor, %ld without a "
+              "stance); target space %ld found, %ld none; location %ld\n",
+              resets, enters[0] + enters[1] + enters[2], enters[0], enters[1], enters[2], enterTargets, tagCalls,
+              tagTargets, tagNoStance, spaces[1], spaces[0], locations);
   std::printf("swingkick_motion_oracle: %ld cases; phase 1: %ld (%ld warp samples, %ld with fade, %ld with avoidance, "
               "%ld issued sweeps); target update: mode 0 %ld, mode 1 %ld (%ld probes), mode 2 %ld; phase 0: root pose %ld, "
               "approach %ld, %ld toward a target object, %ld with avoidance; phases 2-4: %ld (%ld stop short of a target "

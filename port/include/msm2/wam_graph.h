@@ -10,6 +10,10 @@
 #include <string_view>
 #include <vector>
 
+namespace msm2::finisher {
+class TrackerEnv;
+}
+
 namespace msm2::wam {
 
 // Insomniac's crc32 of a type or field name (msm2lib.core.crc32_name).
@@ -110,22 +114,41 @@ class World {
   // 0x3258070(actor, hash, 1): the actor's anim component (0xba9e3a0, +0x70) has the graph driver hash (0x28f8cb0 on
   // +0x88); false without the component.
   virtual bool DriverExists(uint64_t actor, uint32_t hash) = 0;
+  // WAMCanDoFinisherOnTarget 0xfd7700 / WAMCanFinisherKillTarget 0xfd7770 (msm2/finisher.h NodeCanDo / NodeCanKill): the
+  // environment that resolves the tracker handle of the target's WAMTarget (ctx +0x80, +0x6c) and answers the tracker's
+  // reads. Null for a world without finishers: a graph that reaches those nodes then throws.
+  virtual finisher::TrackerEnv* FinisherEnv() { return nullptr; }
 };
 
 class Instance;
 using Handler = void (*)(Instance&, uint8_t* node);
+struct HandlerInfo;
+struct NodeClass;
+// The node classes and handlers a graph instance binds (the type registry 0x2bc6240 and the (node type, plug field)
+// handler registry 0x2bc6220): the WAM graph's (port/wam/nodes.cpp), or another graph's (the bot react graph,
+// port/bot/react_graph.cpp).
+struct Registry {
+  const HandlerInfo* (*handler)(uint32_t cls, uint32_t field);
+  const NodeClass* (*nodeClass)(uint32_t cls);
+};
+const Registry& WamRegistry();
 
 // One graph instance (0x2bc3d90's 0x138-byte instance with its signals, entries and runtime nodes, and the
 // WAMGraphInstance data object +0x118).
 class Instance {
  public:
-  Instance(const Graph& g, World& world);
+  Instance(const Graph& g, World& world, const Registry& registry = WamRegistry());
   ~Instance();
   Instance(const Instance&) = delete;
   Instance& operator=(const Instance&) = delete;
 
   // 0xfccf40 + 0xfccc50: one run of the graph on ctx, adding candidates to out.
   void Run(Context& ctx, Candidates& out);
+  // 0x2bc5dd0 + 0x2bc4c30: the signal of entry `handle` queued, then the queue run (a run another graph's runner
+  // drives: the bot react graph's start nodes, port/bot/react_graph.cpp).
+  void RunSignal(uint32_t handle);
+  // The other graph's runner data its handlers read (the bot react graph: msm2::bot::ReactRun).
+  void* user = nullptr;
 
   // Handler services (the NodeGraph runtime functions they call).
   void Fire(uint32_t handle);                 // 0x2bc5ec0 + 0x2bc5dd0: queue the entry's signal
@@ -133,6 +156,7 @@ class Instance {
   uint64_t PlugOf(uint32_t handle) const;     // 0x2bc5ec0 + 0x2bc5e80: the entry's plug id
   uint8_t* ValueOf(uint32_t handle);          // the value object of the entry's signal (0x2bc2430)
   uint32_t HandleOfPlug(uint32_t plug) const; // the entry handle of a graph plug (the instance map +0x10)
+  uint32_t HandleOfPlugId(uint64_t id) const; // the same by plug id (0x2bc5b30's map); 0 for id 0
   // The graph's connections from (asSource: its +0x108 map) or into (+0xe0) the entry's plug.
   bool Connected(uint32_t handle, bool asSource) const;
   void SetStart(uint32_t handle) { start_ = handle; }        // 0xfcc260

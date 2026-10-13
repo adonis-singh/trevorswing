@@ -4,6 +4,193 @@ Start time: **2026-09-30 15:33:47 +02:00**. No deadline: the work is done when G
 
 Entries are dated and list evidence: test names and pass counts, recording sessions, files changed, screenshots.
 
+## 2026-10-13 (afternoon) — the user's verdicts on clips 05 .. 10; takedown and gunmen fixed; the air combo's height motion ported
+Main 6781bc196. The user's words: docs/feedback/2026-10-13-phase1-clips-05-10.md; his four answers: AGENTS.md "Phase 1 decisions (user, 2026-10-13)".
+- ACCEPTED 08 (one hit, three enemies, with sound): "8 is good".
+- NOT YET 07, fixed and redelivered (07_stealth_takedown_v3_sbs_v2.mp4, no verdict yet): the ped jumped 3.49 m at the synced move's
+  release; now its largest step is 0.12 m (live f07b-20261013-114159; takedown_press_host bounds it for all four variants).
+- NOT YET 09, fixed and redelivered (09_bullet_dodge__gta_only_v2.mp4, no verdict yet): nine unwarned hits came from a gunman GTA's
+  AI had taken back; gunmen are held now (live f09-20261013-114627: 9 shots, each warned 0.85 .. 1.20 s before, 2 health drops at the
+  2 undodged shots).
+- NOT YET 05, 06 (web lines must stay on the target, one per hand; the throw's direction; a clean circle) and 10 (the hero's fire
+  animation): with claude-weblines eleven and claude-rangedtarget twenty-one, running.
+- Combat camera: the blend back's type and flags reach the follow camera; the one-frame hold at the hand-back is gone (cam7-run:
+  0.095 m on that frame, was 0.000). Off by default, as the user confirmed.
+- Ports with oracle and replay, nothing hosted yet: AirCombatMotion (1,000,000 cases; dev/aircombat-1: 435 of 469 updates bit for
+  bit, the rest explained), the air combat helper and its config from the install (params equal the take's 9 of 9), BotStateWallFlop's
+  start, Update and phase 0.
+
+## 2026-10-13 (day) — death state, knock up, wall punch, jump to a launched enemy, hit order and sounds, air shot slow motion; the combat camera's ports
+Main 8849557cc. Every item: exe oracle at 0 mismatches where a function was ported, the lead's own mutants, a live GTA session
+named in the worker's log under "Lead review". Nothing here has the user's verdict.
+- Enemy: BotStateDeathAnimGame hosted (knock-down's first pose on the contact frame, ragdoll at the clip's event); the fly back's
+  executor; the generic reacts; BotStateKnockUp hosted (launcher: 3.0 m in 0.57 s, within 8.3 mm of dev/enemyreact-2 on the rig;
+  WAMTarget bit 3 exactly while in the state); the guest joins the synced move in MSM2's order (lifted enemy's voice once, +5 rows).
+- Hero: HeroStateMeleeIntoCollision with WAMCollisionFinder (c4-wall: melee_into_collision 84, dead at 0.56 s; the bot's wall flop is a
+  ragdoll throw of ours); HeroStateMeleeAir with a target; HeroStateJumpToAirTarget (c5-jta*: 24 or 25 frames, the take 26; the ped
+  is not held up for him yet, the follow camera loses both for about 0.75 s).
+- Hit: the impact fires in the frame whose advance reached it; hit pause order; the synced manager's impact rate; a kill's sounds in
+  MSM2's order (kill set, effort voice +4 rows, pain voice; sixteen and six live runs); the struck ped's clip SoundEvents.
+- Web shooter: MSM2's tap rule (0.25 s from the exe's settings), HeroWeaponStateFiring (0.0333 s from the install), the air shot's
+  slow motion (world 0.5 for about 55 frames, r19-air2).
+- Combat camera (nothing hosted): the blender whole, the mover's vf13 steps, the zoom rules whole (the fit distance by the port alone
+  on 5029 of 5029 calls of dev/camera-9), the source list's filler, the selection (42,822 calls of eight takes, 0 differ).
+- Held, not on main: the hero clip's rate through a ground move (AnimRateWindowController; Combo_Ground_1's impact on frame 22 as
+  MSM2, was 17): it moves the launcher's jump window against the take; in integration.
+- Feedback folder: clip 08 re-rendered with sound. Takes: hitaudio-1..3, jumptoair-1..3, groundtoair-1, clipclock-1, intocollision-1/2,
+  camera-7..9, selection-1, knockupenv-1/2, airslow-1, webopen-1.
+
+## 2026-10-12 / 13 — the user's four decisions; web throw of vehicles and people; ranged targeting hosted; hit effects; cine webs; graph data TSAG0005
+
+All on main b3c771004, each with its numbers under "Lead review" in the worker's log (docs/log/claude-<worker>.md) and in `docs/log/claude-phase1.md` (27), (28), (29).
+- The user, 2026-10-12: "1. real spin, ours on msm animation. 2. always full 3. Yes its good 4. Yes!" (AGENTS.md "Phase 1 decisions"). Focus bars are always full: HostFinisher::refill, finisher_press_host scenario 6, live fin-full-20261012-233055 (Y+B on a fresh ped, dead at 4.58 s).
+- Web throw (claude-yankport rounds eleven and twelve): the whip's hero state with its spin phase on vehicles and, with Y + RB, on an unarmed ped; the target's side is ours. Live: car 101 .. 111 m, Rhino 98 .. 100 m, Maverick 73 .. 82 m, all wrecked; a ped swung lying along the web and flung, dead at 3.60 s; webthrow_host 33 checks. Feedback clips 05 and 06 delivered, no verdict yet.
+- Ranged targeting (claude-rangedtarget rounds six to eight): MSM2's pipeline and the collider's passes run on the host for the Y web strike; Y held is web_line_fire 50 frames then the kick throw / the whip / the web throw; a Y tap ends in the kick as the final blow; 28 + 4 oracles at 1M cases with 0 mismatches, webstrike_host 57 checks.
+- Hit effects (claude-hitfx rounds one and two): the combat camera's lens kick, joint tracking and roll ported (oracle 1M cases, 0 mismatches) and hosted; live a four-hit combo steps the lens 39.4 -> 36.8 -> 34.3 and out to 43.0 at the ender; the clips' AudioAttackType reaches the impact sounds. The host already rumbled at every hit.
+- Cine webs (claude-weblines rounds two and three): the finishers' prop_web strands with the ported joint align (oracle 1M components, 0 mismatches), drawn as the model's own strand meshes; the stealth takedown's web blanket is drawn but not yet readable.
+- Graph data (claude-animdata round one): a clip key walks the animset stack as 0x28f87c0 (oracle 39M checks, 0 mismatches); the graph files are TSAG0005.
+- Takes: dev/thin-1 (a readable fight on open ground and the stealth takedown's first MSM2 reference), dev/hitfx-1 (the hit effects', rumble's and sound's hooks at 59 fps).
+
+## 2026-10-11 (later) — kick throw on GTA peds; wall stick kind 5; enemy_host; syncanim round six and webshooter round seven merged; verification run at e44d189
+
+- Web yank, kick throw on a GTA ped: Y held runs MSM2's HeroStateSyncedThrow on the host's SyncedAnimManager layer (HostSyncedAnim), with the ped as its guest. At the release the ped is launched with the speed and pitch of the react graph's fly back node (22 m/s at 7 degrees, read from the install's react graph); the flight itself is GTA's ragdoll. Evidence: `docs/log/claude-phase1.md` sections "(10)" and "(12)". Session yank-gta-20261011-07* (section (12)): ped dead at 1.66 s, launched at 21.0 m/s, no fatal. Section (10)'s run (yank-gta-20261011-071430): ped dead at 1.94 s, no fatal.
+- Wall stick of a webbed ped uses MSM2's kind 5: React_Webbed_ToWall_Low then React_Webbed_Wall_Low, the Low wall classes, with the variant picked by the graph's direction tag (0xa97bead5 when the ped faces off the wall; North, with the body turned to the wall by Directions 0x8960f0, when it faces it). In GTA the ped is held upright against the wall. Evidence: `docs/log/claude-phase1.md` sections "(11)" and "(13)" (variant table); session webwall-20261011-07* (RB x5 at a ped 1 m off the plaza wall), zoomed from combat.mkv and looked at.
+- New offline test `tests/host/enemy_host.cpp` (ctest `enemy_host`): HostEnemies over a fake World, no game, about one second per run. Its first run found that a clip-driven bot (Bot::Phase::HitReact) applied its clip's root translation but not its turn, so a turning clip flew a circle; fixed (the basis turns with the root). Evidence: `docs/log/claude-phase1.md` section "(12)".
+- `gta/harness/combat_check.py` records the game's video (combat.mkv) and cuts its contact sheet from it (`--shot-gap`, `--shot-from`). Evidence: section "(10)".
+- Merged worker rounds, reviewed by the lead (oracles rerun, own mutants). The manager layer is hosted for the synced throw only; BotStateWallStuck is not hosted:
+  - claude-syncanim round six: the manager's start path is exact on the recorded starts of dev/syncanim-host-2 (4 of 4) and dev/syncanim-host-1 (1 of 2; the other differs by the guest's clip variant), through `HostSyncedAnim::begin` + `update` + `motion` + `join`. Evidence: `docs/log/claude-syncanim.md` "Round six" and "Lead review of round six": 2 of 3 lead mutants caught; `HostSyncedAnim::ReleaseGraph` is not gated by a test.
+  - claude-webshooter round seven: `BotStateWallStuck` ported in `port/botstate` (`wall_stuck.cpp`): `botstate_wall_oracle` 1,000,000 cases, 86,000,015 checks, 0 mismatches; replays on dev/webshot-5 and dev/webshot-4 with 0 mismatches; 5 of 5 lead mutants caught. Evidence: `docs/log/claude-webshooter.md` "Round seven" and "Lead review of round seven".
+- MSM2 take dev/whip-4 recorded with `re/specs/enemyreact/web_whip3.spec` (three Web Whips at frames 3905, 5732, 6345; the spec's target-side hooks). Evidence: `docs/log/claude-phase1.md` section "(12)".
+- Full verification run at commit e44d189 on test set testset.1011-0151 (35 sessions, 17847 s): DIFFPASS 235, PARTIAL 79, FAIL 23, ONCE 294, ZERO 375 of 1006 tests. Table: `data/scratch/testset-verify/e44d189/table.txt`. The previous recorded run (this file, the 2026-10-04 05:59 entry, Run14 d52d62254, 34 sessions): 179 DIFFPASS, 71 PARTIAL, 9 FAIL, 108 ZERO, 132 ONCE (499 tests). The two runs have different test counts (1006 and 499) and session counts (35 and 34), so the numbers are not comparable and this is neither an improvement nor a regression.
+- The 23 FAILs (triage: `docs/log/claude-phase1.md` section "(14)"; 13 lack an input file of the standalone engine, 5 are mismatches, 4 crash, 1 was registered wrongly): aim_mode_replay, ambient_audio_oracle, ambient_entity_oracle, ambient_live, anim_swing, animgraph, audio_metadata_oracle, bot_react_replay, cloth_take, collision_query, compose_bridge_blend, compose_bridge_single, compose_bridge_xfade, launch_proc, map_probe_host, model_handling_oracle, msm2_renderer_test, state_weapon_config, wam_picker_oracle_next, wam_picker_oracle_query, wam_picker_oracle_start, world_queries_host, world_queries_oracle.
+- The active finisher (Y+B) runs on GTA peds: with full focus bars the press is buffered, the target picked, the WAM graph reaches FinisherGround and HostMeleeSynced plays it; the ped's synced kill reaction starts at the move's first hit and it dies; no fatal. Ported for it (claude-finisher rounds one to three, each reviewed by the lead with oracles rerun and own mutants): WAMFinisherStateTracker and the focus bars (1M cases each, 0 mismatches), the graph nodes 0xfd7700 / 0xfd7770, HeroWAMUser's FinisherHit / FinisherEnd, the impact manager's hits 0xaf8cb0 / 0xaf61f0 / 0xaf9be0 / 0xaf55e0 (anim_impact_oracle 1M, 0; replay on dev/finisher-5). Evidence: `docs/log/claude-finisher.md` "Round one" to "Lead review of round three, and the finisher live"; session finisher-gta-20261011-09* (`melee_synced:256`, ped dead at 4.63 s); offline test `finisher_press_host`. Stand-ins: the focus reward rate, the request's effects, the hero's alignment (the melee's stand-in manager).
+- Web Whip, round five merged (claude-yankport): HeroStateWebYankAndThrow's enter, update, exit with the launch, batches and message handler for the processor and the Local (oracles 7M and 13M cases, 0 mismatches; 6 of 7 lead mutants caught, the seventh an untested equality boundary). Not hosted: the four phase virtuals and the base's enter are round six, running. Evidence: `docs/log/claude-yankport.md` "Round five", "Lead review of round five".
+- Take dev/airfire-1 (five HeroStateAirFire entries; `re/specs/gadgets/air_fire.spec`, fight.py step `jumprb`) for hosting the ported air shot. Evidence: `docs/log/claude-phase1.md` section "(15)".
+- The hosted melee runs on MSM2's SyncedAnimManager (claude-syncanim round seven, reviewed and merged): the manager's creation from the state's descriptor is ported (0x369c1d0, 0x16ec130, AddParticipant, the game class's GuestFlags / Detach; syncanim_init_oracle 1M cases, 0 mismatches; replay on the 22 recorded hero Starts of dev/syncanim-host-1 / -2; 3 of 3 lead mutants caught by oracle and replay), and HostMeleeSynced uses HostSyncedAnim for the hero's motion and the guest's placed transform; the guest-anchored alignment stand-in is deleted. Live: two-ped melee and the finisher, no fatal. Evidence: `docs/log/claude-syncanim.md` "Round seven", "Lead review of round seven, and the melee live on the manager"; sessions melee-mgr-20261011-*, finisher-mgr-20261011-*; offline test `melee_manager_host`.
+- Afternoon of 2026-10-11 (no worker running at its end; evidence in `docs/log/claude-phase1.md` sections "(16)" to "(23)" and the workers' logs):
+  - Ped reactions now play on GTA peds. Until main cad32f240 GTA showed only the first frame of every reaction clip the bot host played (the per-frame phase went to the player's task slot, not an AI ped's), and a synced melee guest was not moved by its clip. Both fixed (claude-enemyfin, `docs/log/claude-enemyfin.md`); melee_manager_host's Kill_v23 scenario; live sessions fin-ok-20261011-172703, re-melee / re-surv / re-kick / re-wall-20261011-1735..1737 with sheets looked at.
+  - Finisher feel: the time scale system ported (`port/timescale`; who posts the slow-motion event per move is a stand-in), the finisher camera is MSM2's anim camera mover ported (`port/camera/anim_mover.cpp`) and hosted on the hero's sync anchor; the hero stays in view on Kill_v11, v13 and v23 live. Stand-ins listed in `gta/plugin/src/msm2host/anim_camera.h`.
+  - The air web shot (HeroStateAirFire) is hosted (`airfire_host`, `state_air_fire_replay`); its slow motion is not.
+  - Web Whip state ported through round seven (claude-yankport); not hosted.
+  - Ours (no MSM2 original): a strike on a car dents the struck face, breaks its window and nearest door and shakes the camera; a weakened car (engine < 400, tank < 700 or burning) explodes at its landing.
+  - User verdicts from `~/Desktop/trevorswing-feedback/`: car strike v2 "way better", weakened car explosion "great, it looks good."; finisher side by side: "the ped ... just still" (fixed, v2 delivered, no verdict yet).
+  - `tools/capped.sh` (8 GB cap, no swap) for every test, oracle, replay and script an agent runs, after a runaway replay had systemd-oomd kill the desktop app twice (AGENTS.md "Memory cap").
+- Evening of 2026-10-11 (evidence: `docs/log/claude-phase1.md` section "(24)", `docs/log/claude-finisher.md` "Round ten" and its lead review):
+  - A finisher's hero and ped run on one clock: the synced guest advances by the hero's frame time, and the host's frame clock averages real intervals with the time scale applied after (before, a knock-out's slow motion left the ped 0.36 s behind the hero and the hero 0.15 s ahead of real time). Kill_v23 live against the take (dev/finisher-feel-3 at 9410): the pair lands on the take's frame, 0.27 m apart (take 0.26 .. 0.35 m). melee_manager_host has a slowed-world scenario.
+  - Kill_v13 and Kill_v23 get no slow motion (the take's global scale is 1 for both); the other moves keep the stand-in window.
+  - Finisher camera round ten merged: the camera clip's lens curve ported (clip_variable_oracle 1,323,296 cases, 0 mismatches; 29 of 30 worker mutants and 5 of 5 lead mutants caught) and hosted; the blend back is the follow camera's activation from the anim camera's view (no empty view live on Kill_v23).
+  - User on the side by side 03 v2 / v3: the ped "placed wrong" at the landing (fixed, the clock), then "the moment the kick lands looks different. spider mans lands on their chest": open. Measured: the hero is 0.65 m low at the kick (0.47 / 0.78 / 1.10 m at frames 54 / 60 / 66 where the take has 1.12 / 1.42 / 1.74); claude-syncanim round eight is on it, with the manager's mid-move anchor events.
+  - The kick height is fixed (claude-syncanim round eight, lead review in its log): the finisher actions' HeroStateType stand-in carries the class's default image (anchor kind 1, mode 2) instead of zeros; live the hero is 1.11 / 1.41 / 1.72 m up at frames 54 / 60 / 66 of Kill_v23 (take 1.12 / 1.42 / 1.74). User on the side by side 03 v4: "yes now looks good".
+- 2026-10-12 (evidence: `docs/log/claude-phase1.md` sections "(25)" and "(26)", each worker's log under "Lead review"):
+  - The finisher's slow motion is the clips' own TimeScale events (hero clip and camera clip), read from the install: two event readers had dropped them (the payload offset is a u16). MSM2's channel rule (0x10b7ac0: kHeroMeleeKill in a killing move) and cancel (0x2daf240) read with IDA and hosted; the hero runs on the scaled clock. finisher_feel_host reproduces the takes' nine windows; live Kill_v11's windows start at +13 / +128 frames (MSM2 +12 / +128), Kill_v6 +55 for 19 frames at 0.15 (MSM2 +53 / 20 / 0.15).
+  - An action node without a HeroStateType carries MSM2's default WAMHeroStateType_Synced (0x24e070, 0x288c420): the host gives it to all 19 such nodes. The ground stealth kill (X behind an unaware ped) runs live: Stealth_Kill_v1 / v2 with the matching victim clips; the awareness answer for GTA peds is ours.
+  - The Web Whip runs live on an armed ped (state 1.72 s, the pistol taken, Trevor's whip clips, a web line); its target side (the ped's reaction, the weapon's flight) is not MSM2's yet.
+  - Web lines are drawn in hosted melee moves (StartWebLineEvent family ported; Kill_v23's cine web is a straight-rope stand-in).
+  - Ranged targeting: candidate add, stages 2, 7, 8 ported (oracles 1M cases, 0 mismatches; 3 lead mutants caught); not hosted.
+  - Hit pause: measured in take dev/hitpause-1 (the clip time of hero and target stands still for the pause's real-time duration), ported (hit_pause_oracle 1M cases, 0 mismatches; replay on the take 229 checks, 0) and hosted: live the hero's clip holds 3, 4, 4, 5 frames on the hits of a ground combo. Not hosted: a flung ped's own wall pause, the enemies' attack pauses.
+  - The whip's target side (late 10-12): the weapon is carried on the web and thrown back as the final blow (the ped flung, dead at 1.66 s live); the hold point, flight and strike are ours until MSM2's are read.
+  - Ranged targeting round five: stages 1, 1b, 3, 4, 5 and the driver ported (six oracles, 1M cases, 0 mismatches); the host still uses the stand-in pick.
+  - Tools: an IDA database of the exe with `re/ida.sh` (cross-references, callers, Hex-Rays), `re/image_find.py`, `assets/scan_assets.py`, `assets/clip_events.py`.
+  - Feedback folder: 03 v4 accepted by the user on 10-11; 04 (Kill_v11 slow motion) accepted on 10-12 ("the clip is great. passed."). The user keeps the stealth takedown and the awareness rule.
+- Nothing here is verified. No row is promoted.
+
+## 2026-10-11 — web shooter in the host; yank, finisher and synced-animation references; ports merged
+
+- RB web shooter in the GTA host (main d573ecd8a): `HostWebShooter` (`gta/plugin/src/msm2host/webshooter.{h,cpp}`). MSM2's own ported code runs the hero side: HTM +0x688 / +0x690, HeroStateStationaryFire and its Local, the weapon manager accessors, and HomingShotMotion's step on each shot. Stand-ins (labelled in the code): the weapon between the RB press and the hero state, the shot's creation / move / collision segment, the aim tracker's yaw and pitch, the ranged target, the shot's look (a line), and the target's side (web status adds up, three hits web a ped for 4 s, held against a wall within 2.5 m). HeroStateAirFire (RB in the air) is not hosted. The charged shot is not implemented.
+- Checked in the kept GTA game: webfire-3, webfire-5, webfire-6 and two side-target runs; no fatal. Trevor enters the fire stance, shots hit and knock the ped, three hits web a ped, and the stick takes him out to Run.
+- Ports merged with exe oracles at 0 mismatches: the shot's flight (IssueCollision 0x361a0a0, HomingShotMotion vf53 0x3624b50, ShotMotionWebShooter vf60 0x1666be0; 1M cases each) and the hit (ShotWebShooter vf48 0x1692700 with the damage tier pick 0x364b010, vf27 0x1691d40, BasicBullet vf27 0x36076c0; 1M cases, 14M checks; replay of 8 recorded hits).
+- Reference takes: dev/webshot-1 and dev/webshot-2 (8 shots, 8 hits); dev/webshot-3 (21 shots and hits with the target side: web status tracker 13 calls, hit react 6, one wall stick).
+- In progress (a worker): the target side (the DamageEvent build, StatusEffectTrackerWebbed, the react and BotStateWallStuck). Not started: the weapon's try-fire decision, firing states, fire and shot creation, ammo recharge.
+- Web yank and synced throw, ported with exe oracles at 0 mismatches and merged: HTM +0x268 0x110d4b0 and +0x480 0x1120e60 (1M cases, 5M checks; replay of 5 recorded calls); six functions of HeroStateSyncedThrow (processor vf10 / OnEnter / OnExit, Local vf10 / CheckTransitions / OnExit; 6M iterations, 31M checks).
+- Not ported yet (a worker): the throw's manager setup, both batches, the Local's OnEnter and message handlers. HeroStateWebYankGeneric is located (slot tables written). Reference takes: dev/yank-1 (four WebYankGeneric, one SyncedThrow of 120 frames) and dev/yank-2 (three WebYankGeneric with the enemy side hooked).
+- Finding: in this save a held Y pulls the enemy to Peter (WebYankGeneric) or throws him (SyncedThrow). The weapon disarm did not occur and is not identified yet. Nothing of the yank is wired into the GTA host.
+- SyncedAnimManager, round three merged (`docs/log/claude-syncanim.md`): PushApart, FinishParticipant, ParticipantOffset, the game class's vf10 / vf11 / vf12 and the participant motion 0x369f210 with exe oracles (7M cases, 34.0M checks, 0 mismatches), an update replay on dev/syncanim-env-1 (677 updates, 0 mismatches) and a motion replay (290 of 659 calls compared, 0 mismatches). Not ported: OrientationHints 0x36a1160. Not wired into the GTA host; HostMeleeSynced's stand-in is still in use.
+- Finishers: recon merged (`docs/re/finisher.md`, `docs/log/claude-finisher.md`): the path from Y+B to the move start and its gates. First reference take dev/finisher-4: two finishers (move starts at record frames 4380 and 5686, each spending two focus bars). The take holds Peter's health, focus bars and finisher count through the hook's new `copy` action. Port not started (waiting for a worker slot): WAMFinisherStateTracker, AddFocus, CanFinisherKillTarget, the manager's finisher call. Takedowns: recon only (the ground takedown is a WAM move on the melee tap).
+- Ranged targeting (`docs/log/claude-rangedtarget.md`): all reviewed ports are on main (oracles rerun 2026-10-11: 14 oracle targets, 1M cases each, 0 mismatches). Remaining per its Handoff: the aim-mode setup 0x10e1bd0, candidate add 0x10d8de0, stages 1-5, 7, 8, the pipeline 0x10e5a40, the collider / resolver and the aim manager. The GTA host still uses the stand-in target pick.
+- One-hit strike on vehicles (`docs/log/claude-phase1.md` "(3)"): in the kept GTA game one ground hit throws a Rhino tank 32.6 m and a Maverick helicopter 94.9 m. This is ours, not MSM2's.
+- Take tooling (`docs/log/claude-yank.md`): `harness/fight.py` reaches the yard's hunters at the first step (mounted guns skipped, sprint at obstacles); hook spec action `copy`; specs enemyreact/health.spec, focus.spec, picks.spec (graph hooks inside the hero's pick), synced_throw.spec, web_yank_generic.spec, finisher_gates.spec, gadgets/shot_target.spec.
+- Verification run on test set `testset.1011-0151` at head e44d189 is still running (31 of 35 sessions done at 05:46). Its result is not in yet, so no pass count from it is given here.
+- Nothing here is verified. No row is promoted.
+
+## 2026-10-10 (evening) — games reinstalled; enemy reactions, spider sense and combat audio merged; one hit per enemy; strikes; faster in-game loop
+
+- Games reinstalled. MSM2's repack installs v1.130.1; the port is built against v1.131.0, so `_Update to v1.131.0/` is copied over the install (`~/Games/install-msm2.sh`): seven oracles crashed before that copy, all pass after it (spider sense 3.5 M, threat queue 2 M, threat windows 4.1 M, air hit react 6.5 M, wall flop 2.4 M checks, 0 mismatches). GTA: the RUNE ISO extracted with 7z (no mount), installed by `~/Games/install-gta5.sh`, then Crackfix and ScriptHookV copied in.
+- The plugin asks GTA for its active IPL groups itself (84b44f3ea; no `ipl_active.txt` input). `outfit_save.json` is recorded at boot when missing (dc1d02cd8).
+- Faster loop: one kept GTA game (`session.py --keep` / `--attach`, f85ae7727); `gta.sh reload <tree>` hot-swaps the plugin in 66 s (build + swap), then `combat_check.py` runs in 20 s.
+- main 65f13d527 contains claude-enemyreact (26 of 27 commits by patch-id; the 27th is on main as 2dfdcf2b1, same subject, rebased), claude-audio-combat (5 of 5) and claude-spidersense (15 of 16; a367003eb is fdf8a175b on main).
+- One hit per enemy (main 59a52cab5): combat-p1-20261010-225452 (kept game): ped 1 dead at 0.68 s, ped 2 dead at 1.81 s, one press each; enemy starts 2, joins 2, ragdolls 2; no fatal.
+- Health pool 1100 (246d91d02, ten times a ped's): 12 pistol hits took it to 928 (14-19 each).
+- Bullets dodged (threat-dodge-0.45-20261010-230645 and -0.25-230710): pressed 0.45 s / 0.25 s after the ranged warning, 6 of 6 attacks dodged in each run; health lost 42 / 34 against 223 without dodging; no fatal.
+- Conduit fix (01db01282): a GTA bullet's DamageEvent threw "enum 0x7866b774 has no value 1" (threat-a-20261010-225706, 5 fatal hand-backs). The Knockback enum now takes KnockbackLevel's names; this is a STAND-IN (conduit_reflect.py).
+- Strike on vehicles and objects, ours and not MSM2's (20e8cfc85): strike-car-20261010-231042, a parked blista flew 47.9 m with engine health 0, no fatal; the numbers are a first guess. threat_check --melee (threat-melee-20261010-231111): 8 melee registers, no fatal.
+- Traversal smoke at the Maze Bank plaza (run, wall crawl, wall run, fall, jump land): no fatal.
+- Not done: the halo texture (build data/gta/spidersense/trevorswing_fx.ytd, then a cold boot); the dodge roll does not yet turn toward the shooters; the outfit check on the boot screenshot; what MSM2 picks for a killing blow and whether bodies fly; swing kick and air melee do not strike; helicopters and tanks untried; web yank/throw, RB web shooter, ranged targeting, finishers and takedowns still open.
+- No new test set yet (`testset.1005-0709` was lost in the reinstall): nothing here is verified.
+
+## 2026-10-10 — machine reinstall; Codex swarm stopped since 10-05 (docs catch-up)
+
+- Machine reinstalled 2026-10-10 (CachyOS/KDE to Omarchy/Hyprland; `.agent/OMARCHY-MIGRATION.md`). Kept: the repo (124
+  branches, 5 stashes), `.agent/`, `volumes/`, most of `data/` (recordings, anim, engine cache, gta tuning, msm2/re/gta-re,
+  tools, audio, saves), `~/Games/{msm2-dl,gta5-dl,prefixes,tools}`, and five worktrees (claude, claude-audio,
+  claude-enemyreact, claude-polish, claude-spidersense).
+- Lost: the game installs (`~/Games/MSM2`, `GTAV`, `GTAVb`; to be reinstalled with `install-msm2.sh` / `install-gta5.sh`),
+  test set `testset.1005-0709`, `data/gta/{gta5b,sessions,ctl,buildsnap}`, scratch, screenshots, the merge queue `data/merge`
+  (queued work has to be queued again), agent logins.
+- `tools/headcheck.sh` PASSES at a8c06268b on the new toolchain (clang 23.1.1, cmake 4.4.4, mingw GCC 16.2.0);
+  `data/build-head/latest` published. The merge loop restarted 21:22 as user unit `trevorswing-merge`.
+- No replay test runs until a new test set is recorded: every ctest that replays it aborts on the missing
+  `data/recordings/testset`. So no new "verified" claim is possible yet.
+- The Codex swarm was stopped on 2026-10-05 01:01 (root `STOP`: gpt-6.1-sol rejected for ChatGPT-account Codex since
+  10-05 00:16). Work since then is Claude workstreams on `claude-*` branches (logs in `docs/log/claude-*.md`).
+
+## 2026-10-07 — MSM2 sounds on the host; weapon wheel and swap; strike camera; live-play fixes
+
+- Audio, approach A: MSM2's own Wwise 2022.1 runs in GTA's process from the install (863bde9ca: mapping, TLS, static init
+  limited to the Wwise libraries); hero audio posted from the hosted states (3e4a48563, 85c8e61e2, 3b25c361d). Checked
+  against MSM2's posts (`gta/harness/audio_posts.py`) and side-by-sides (`audio_sbs.py`); `docs/log/claude-audio.md`.
+  User asked for wind, suit and web sounds and MSM2 sounds in general (625dafcdc, AGENTS.md).
+- Weapon wheel: GTA's wheel works over MSM2 mode on the ground and in the air (6131997da); a fists pick enters MSM2 on
+  LB release (81360e5cf; `docs/log/claude-swap.md`). Clip changes in MSM2 mode (d6bf7f771) were reverted by 9ab982feb:
+  InitAnim 1 fatal in 2 of 3 peter_fall_landing_perch runs; to be redone.
+- Web strike: ground strike hosted (be025f528); MSM2's strike camera mode 0xb drives the camera in GTA
+  (`docs/log/claude-gadgets.md`, "10-07 00:40" section).
+- Point launch: the button prompt manager's slot 14 ported in place of the stand-in (e5b76846f,
+  `docs/log/claude-pointlaunch.md`).
+- Live play: no hang dump (227b26487: pausing GTA for 3 s fired it and its thread unwind crashed the game); Options/Start
+  opens GTA's pause menu (d06e0ff32).
+
+## 2026-10-06 — Phase 2 dropped; Phase 1 on foot with fists (ground, combat, hit reactions, webs, wings, menu)
+
+- User decisions (AGENTS.md): Phase 2 redirected (b1a40c3dc, 12:56), then dropped (df73f95dc, 15:33). Phase 1 becomes
+  MSM2 always on with fists (34caf5c3d); death/damage split (56d6000ab); every GTA ped an MSM2 enemy (2fd1d3a1e); combat
+  state only once a fight begins (c46f43856, a9ba2911d).
+- Ground: d88f15571 (14:14) deletes the grounded hand-back; GTA takes the ped back for death, arrest, vehicles, weapons,
+  phone (`docs/log/claude-ground.md`). Settings menu with control modes: 621e695dd (16:31), docs/menu.md (5ff4f9844).
+- Combat: HeroStateMeleeSynced ported (b5ff9f67e) and hosted on GTA peds (7f4657457); combat words per fight (a9ba2911d);
+  `docs/log/claude-combat.md`.
+- Hit reactions: GTA's hits become MSM2 DamagePackets (aec800c3c, 19:34); reactions leave from every hosted state
+  (3d40f24be, 22:16); `docs/log/claude-hitreact.md`.
+- Webs and wings: air web strike hosted (ad0d7440c); MSM2's web wings mesh on Trevor (82984f60c); the glide climb
+  (103d5d59a). Fuzzer with hang detection (427987d5a); `docs/log/claude-wholemap.md` GTA checks (3ee972556).
+- User verdicts (`docs/feedback/2026-10-05-batch-perch.md`, parts 9-14): accepted handback-2, dodges, wings climb,
+  handback-3 except peter_fall_landing_perch, ropes, ground (open items). Not accepted: air_tricks standing in a hosted
+  fall (F1: a drunk-switch script's TASK_PLAY_ANIM ended the host's clip; fix in host.cpp, `docs/log/claude-freeplay.md` "2026-10-06 (3)"), web lines during dodges (D1), glide hand pose (P1),
+  peter_fall_landing_perch wall run and crawl (C1, C2).
+
+## 2026-10-05 — whole-map volumes and ledge paths; play-build fatal hand-back; fuzzer; user verdicts
+
+- Whole map: the GTA plugin reads the whole map's swing volumes (93,776) and ledge paths (156,191) from
+  `TREVORSWING_VOLUMES` / `TREVORSWING_LEDGEPATHS` (acf985a64, 23:36; tiles c0a9d86cf, 23:30; sea-bed volumes dropped
+  e7ef91de4, 23:43); `docs/log/claude-wholemap.md`.
+- Play build: an exception in the tick is a fatal hand-back to GTA, not a crash (`docs/log/claude-freeplay.md`). The
+  free-play fuzzer found live-input fatals (ff95ca760, 22:26). Hand back on Idle/Run only on the ground (d7b9b2d29, 20:12).
+- Variants and states: the air_sling baked variant is played (8c71fb6fc, 22:09); slingshot web flicker fixed (69061c892,
+  22:37); pivot clip no longer holds at time 0 (2004d5896, 23:48); a first ground wall-crawl entry segfault at the
+  hand-over fixed (73ff9a040, 23:25).
+- User verdicts on the board, 10-05: ACCEPTED peter_fall_landing 04 (landfix-fall-landing-20261005-092422, main 91b399b0f;
+  05 accepted with a note); perch hands; F charge-jump fall; web rendering look; peter_zip_wings_perch; peter_wallcrawl_perch.
+- The Codex swarm's root `STOP` was written at 01:01 on 10-05 (see the 10-10 entry).
+
 ## 2026-10-04 23:32 — vehicle-runtime actual AssetHeap backing
 
 Lead's reached pending→loaded Actor load needs real AssetHeap allocation/free.

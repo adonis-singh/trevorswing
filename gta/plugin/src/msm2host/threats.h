@@ -40,7 +40,10 @@ public:
     void begin(int ped);
     void end(int ped);
     // Before the hosted step: the attackers' state from GTA, their posts for MSM2 (Traversal::threat).
-    ThreatInput frame(int ped, float dt, const Mat4& camera);
+    // heroDodging: the hero is in a dodge state (no ranged job is offered then: threats.cpp)
+    ThreatInput frame(int ped, float dt, const Mat4& camera, bool heroDodging);
+    // The scale GTA's clock runs at (the last SET_TIME_SCALE): the next GET_FRAME_TIME carries it.
+    float timeScale() const { return timeScale_; }
     // After the step: MSM2's answer (the shots' aim, the halo, the ranged warnings, the time scale).
     void apply(int ped, const ThreatOutput& out, const Mat4& camera, float dt);
     // GTA's hit on the ped this frame: true when its attacker is in MSM2's damage filter (the damage is undone).
@@ -58,6 +61,7 @@ private:
         float wait = 0;     // Idle: the repost delay; Cooldown: time left
         float aimed = 0;    // seconds since the job started
         int shots = 0;
+        float sinceShot = 1e9f;  // seconds since the host's last shot of his
     };
     std::unordered_map<int, Attacker> attackers_;
     std::unordered_map<uint32_t, int> warnings_;   // ranged warning handle -> attacker

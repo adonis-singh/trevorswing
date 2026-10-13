@@ -1,6 +1,7 @@
 // The swing animation side over the ported MSM2 hero graph, native rig poses and root motion. current() adapts
 // layer-0 instances to baked clips (anim/bake_classes.py) for the GTA oracle's ped.
 #pragma once
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <optional>
@@ -12,6 +13,8 @@
 
 #include "msm2/anim_initanim.h"
 #include "airtrick.h"
+#include "finisher_host.h"
+#include "fire_overlay.h"
 #include "msm2/animgraph.h"
 #include "msm2/assets.h"
 #include "msm2/pose.h"
@@ -40,6 +43,43 @@ struct ClipPlay {
     float weight;
 };
 
+// The clips anim/bake_classes.py baked for an actor graph's layer-0 classes (<actor>_clips.tsv: dictionary, clip
+// prefix, phase variable, X / Y grids, the clip variants of the class's groups), loaded on first use.
+class BakedClips {
+public:
+    struct Class {
+        std::string dict;  // dictionary
+        std::string clip;  // clip name prefix
+        uint32_t phaseVar;  // 0: instance phase
+        uint32_t xVar;      // 0: Lean grid only
+        std::vector<float> xs, leans;  // leans: the Y grid
+        uint32_t leanVar;   // Y: Lean or Aim_Vertical; 0: X grid only (both 0: one clip)
+        bool xInt;          // X is an int variable (a select index)
+        // Clip sets per clip variant of the class's groups: suffix and the clip key each group key resolves to; empty:
+        // one set.
+        struct Variant {
+            uint32_t suffix;
+            std::vector<std::pair<uint32_t, uint32_t>> picks;
+        };
+        std::vector<Variant> variants;
+    };
+    explicit BakedClips(std::string path) : path_(std::move(path)) {}
+    const std::unordered_map<uint32_t, Class>& all() const { load(); return classes_; }
+    const Class& at(uint32_t cls) const;  // throws on a class the bake does not have
+    // Instance `in` of graph g as its class's baked clips, phase, rate and blend (weight 1). Throws on a class without
+    // baked clips, and when the clips its groups resolved have no baked variant.
+    ClipPlay play(const msm2::animgraph::Graph& g, const msm2::animgraph::Instance& in) const;
+
+private:
+    // The grid from the instance's bound variables: a Fall entry unbinds the mirrors and Lean from the playing
+    // instance (0x28db0d0) before it sets them for the next class.
+    void corners(const msm2::animgraph::Graph& g, const msm2::animgraph::Instance& in, const Class& b, ClipPlay& out) const;
+    void load() const;
+    std::string path_;
+    mutable std::unordered_map<uint32_t, Class> classes_;
+    mutable bool loaded_ = false;
+};
+
 // Clip event payloads (anim/graph_data.py fields) as the handlers' event objects. events() is read before the next
 // advance, so the source instance exists and no event is suppressed (0x32582c0).
 // AirTrickTransitionOnEvent 0x2c38e1a9 / AirTrickSetToFallDriverEvent 0xf5731f11: ToAirAnim / ToFallDriver (+0x144,
@@ -62,7 +102,7 @@ uint64_t WebLineRopeOf(const msm2::animgraph::ClipEvent& e);
 // for WebRopes::asset; 0 without one.
 uint64_t HeroRopeConfigOf(const msm2::animgraph::ClipEvent& e);
 
-class GraphSwingAnim final : public SwingAnim, public TrickAnim {
+class GraphSwingAnim final : public SwingAnim, public TrickAnim, public FinisherAnim {
 public:
     // dir: data/anim/graph (<hero>.tsag from anim/graph_data.py, swinganims.tsal from anim/swing_anim_list.py);
     // msm2Dir: the MSM2 install, whose hero model and animsets supply native poses and root motion; hero:
@@ -90,6 +130,11 @@ public:
     msm2::anim::AnimGraph& graph() override { return graph_; }
     msm2::anim::SwingAnimEngine& engine() override { return engine_; }
     void frameStart(float dt) override;
+    void frameHeld() override {
+        frameStart(0.0f);
+        nativeEvents_.clear();
+        graph_.SetFrameEvents(nativeEvents_);
+    }
     const std::vector<msm2::animgraph::Graph::Event>& events() const override { return graph_.FrameEvents(); }
     // Actual native32B outputs; payloads borrow this character's Clips, without actor/source dispatch.
     std::span<const msm2::pose::CommandEvent> nativeEvents() const { return nativeEvents_; }
@@ -100,6 +145,22 @@ public:
     int32_t heroDefaultAttitude() const override { return defaultAttitude_; }
     const msm2::abilitylock::MoveAbilities& heroMoveAbilities() const override { return moves_; }
     const msm2::state::DodgeConfig& heroDodgeConfig() const override { return dodge_; }
+    const msm2::weapon::WebShooterConfig& webShooterConfig() const override { return webShooter_; }
+    const FinisherInstall& finisherInstall() const override { return finisher_; }  // FinisherAnim
+    const msm2::assets::Archives& installArchives() const override { return archives_; }
+    std::vector<uint64_t> currentHeroClipAssets() const override {
+        std::vector<uint64_t> out;
+        const msm2::animgraph::Instance* in = graph_.Current(0);
+        if (!in) return out;
+        for (size_t w = 0; w < in->clipOf.size(); ++w) {
+            const msm2::animgraph::ClipDef* c = in->clipOf[w];
+            if (!c || !in->Reached(w) || c->kind != msm2::animgraph::ClipDef::Clip) continue;
+            if (std::find(out.begin(), out.end(), c->asset) == out.end()) out.push_back(c->asset);
+        }
+        return out;
+    }
+    const msm2::status::WebbedConfig& webbedConfig() const override { return webbed_; }
+    const std::vector<msm2::state::AirFireStep>& airFireSteps() const override { return airFireSteps_; }
 
     const msm2::animgraph::Graph& hero() const { return graph_; }
     // The newest layer-0 instance the last advance clocked with weight above 0 (the oldest of them while none has):
@@ -112,6 +173,12 @@ public:
     // instance was requested after the last advance (frameStart did not clock it). Throws as current(), on an additive layer-0
     // instance and when clocked instances pushed no pose.
     std::vector<ClipPlay> layer() const;
+    // The fire animations (layers 3 and 4) on the graph as overlay clips over the layer-0 instance the hero shows, with the phase and
+    // weight of their instances; none for a hero without overlays, and none for a fire animation whose base class and clip variants
+    // the bake has no overlay for (fireWhy() says why, empty otherwise). A clip is chosen when the instance is first seen, with the
+    // base's phase then, and again when the base's class changes.
+    std::vector<FirePlay> fire() const;
+    const std::string& fireWhy() const { return fireWhy_; }
     // The clip key each clip group key resolves to in baked variant `variant` of class cls (ClipPlay::variant).
     // Throws on a class or variant the bake does not have.
     const std::vector<std::pair<uint32_t, uint32_t>>& bakedPicks(uint32_t cls, uint32_t variant) const;
@@ -131,16 +198,21 @@ public:
     std::set<uint32_t> dataClasses() const;
     // The dictionaries the baked classes are in (<hero>_clips.tsv's last column), sorted.
     std::vector<std::string> bakedDicts() const;
+    msm2::pose::RootBlock rootBlock(const msm2::animgraph::Instance& in, float t0, float t1) const override;
     msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0,
                                                 float t1) const override;
     msm2::animgraph::Graph::RootPose frameRoot(const msm2::animgraph::Instance&) const override { return frameRoot_; }
     msm2::animgraph::Graph::RootPose rootFromStart() const override { return rootFromStart_; }
     msm2::Vec3 jointPosition(const msm2::animgraph::Instance& in, uint32_t hash) const override;
     std::optional<msm2::Mat4> posedJoint(uint32_t hash) const override;
+    std::optional<msm2::Mat4> posedLocator(uint32_t hash) const override;
     msm2::pose::Pose* ikPose() override { return pose_ ? &*pose_ : nullptr; }
     const msm2::pose::Rig& heroRig() const override { return rig_; }
     msm2::pose::Pose instancePose(const msm2::animgraph::Instance& in, float t) const override {
         return graph_.InstancePose(in, t, clips_, rig_, nullptr);
+    }
+    msm2::pose::Pose playedPose(const msm2::animgraph::Instance& in, float t) const override {
+        return graph_.InstancePose(in, t, clips_, rig_, &played_);
     }
     // Entity-space matrices in MSM2 axes, row-vector convention, indexed by Pose::hashes (helpers included).
     // Null until the entity's first pose is ready. The renderer applies the model's inverse binds by hash.
@@ -156,6 +228,7 @@ public:
     uint32_t request(uint32_t clip) override { return graph_.Request(clip, -1.0f); }  // blend -1: graph +0x68
     uint64_t entity(uint32_t handle) override { return graph_.HandleInstance(handle) ? handle : 0; }
     float range(uint64_t entity, uint32_t key) override;
+    float eventRange(const msm2::animgraph::Instance& in, uint32_t key) override;
     bool clipDone() override { return graph_.NearEnd(0.0f, 0); }
     bool clipValid(uint32_t clip) override { return graph_.data().classes.count(clip) != 0; }
     // STAND-IN: AirTrickTransitionOverride 0x12c2d80 (the hero entity config's combination clips) is not ported.
@@ -164,26 +237,6 @@ public:
     void setRate(float rate) override { graph_.SetRate(rate, 0); }
 
 private:
-    struct Baked {
-        std::string dict;  // dictionary
-        std::string clip;  // clip name prefix
-        uint32_t phaseVar;  // 0: instance phase
-        uint32_t xVar;      // 0: Lean grid only
-        std::vector<float> xs, leans;  // leans: the Y grid
-        uint32_t leanVar;   // Y: Lean or Aim_Vertical; 0: X grid only (both 0: one clip)
-        bool xInt;          // X is an int variable (a select index)
-        // Clip sets per clip variant of the class's groups: suffix and the clip key each group key resolves to; empty:
-        // one set.
-        struct Variant {
-            uint32_t suffix;
-            std::vector<std::pair<uint32_t, uint32_t>> picks;
-        };
-        std::vector<Variant> variants;
-    };
-    // The grid from the instance's bound variables: a Fall entry unbinds the mirrors and Lean from the playing
-    // instance (0x28db0d0) before it sets them for the next class.
-    void corners(const msm2::animgraph::Instance& in, const Baked& b, ClipPlay& out) const;
-    void loadBaked() const;
     ClipPlay play(const msm2::animgraph::Instance& in) const;  // in's baked clips, phase and blend; weight 1
 
     // The swing's engine calls. The joints are positions from the graph's pose (SwingVars reads only the position
@@ -207,6 +260,7 @@ private:
         void WebTwoHand(uint32_t) override { webs(); }
         void WebGrip(uint32_t, float) override { webs(); }
         void WebFired() override { webs(); }
+        void SwingTimeParameter(float) override { webs(); }
 
     private:
         [[noreturn]] static void webs() {
@@ -223,14 +277,20 @@ private:
     double clock_ = 0.0;  // frameStart's dts summed: the actor time requests and the binding refresh blend by
     std::vector<msm2::pose::CommandEvent> nativeEvents_;
     std::vector<uint32_t> advanced_;  // layer 0's instance handles at the last advance (frameStart)
-    std::string bakedPath_;
-    mutable std::unordered_map<uint32_t, Baked> baked_;
-    mutable bool bakedLoaded_ = false;
+    BakedClips baked_;  // <hero>_clips.tsv
+    FireClips fire_;    // <hero>_fire_clips.tsv: the web shooter's fire animations over the aim hold (Peter's only)
+    bool fireOn_;
+    mutable std::unordered_map<uint32_t, FirePlay> firePicks_;  // fire instance handle -> its overlay clip (chosen when first seen)
+    mutable std::string fireWhy_;
     msm2::assets::Archives archives_;
     msm2::abilities::HeroTrickConfig trickConfig_;
     int32_t defaultAttitude_;
     msm2::abilitylock::MoveAbilities moves_;  // msm2::abilitylock::LoadCharacterMoves
     msm2::state::DodgeConfig dodge_;          // msm2::state::LoadDodgeConfig
+    msm2::weapon::WebShooterConfig webShooter_;  // msm2::weapon::LoadWebShooterConfig
+    msm2::status::WebbedConfig webbed_;       // msm2::status::LoadEnemyWebConfig of the Kraven melee hunter
+    std::vector<msm2::state::AirFireStep> airFireSteps_;  // msm2::state::LoadAirFireSteps
+    FinisherInstall finisher_;                // loadFinisherInstall: the active finisher's install values
     msm2::pose::Rig rig_;
     msm2::animgraph::Clips clips_;
     // The clips the entity has played (frameStart's emissions): their bulk part is in from then on (MSM2's streamer

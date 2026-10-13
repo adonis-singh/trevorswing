@@ -6,6 +6,7 @@
 // 0xfc4500 / 0xfc4cc0, WAMTarget 0xfdd7f0, messages 0x2a3f080 / 0x2a3eea0, 0xf10c30, 0x338b410, 0xa96b90, 0x10f1ed0,
 // 0x17f7f60 / 0x17f98f0, 0x103a550, 0x28a5370, the hero state vf 0x70, 0x1049190, the lock query 0xfc7740, effects
 // 0xdf59d0 / 0xdf7820, 0x29ba730 (as the original computes it). Real: 0xfb9c30, 0xfb9cf0 (0x106d3f0 stubbed), 0xfc5590, 0xfba480.
+// Also the finisher's hit window 0xfba930 and end 0xfba8e0 (stubbed: 0xf10b70, messages 0xfbcbf4a2 / 0xe1f35ae4).
 // Usage: wamuser_combo_oracle <recordings dir> <test set file> [cases]
 #include <cmath>
 #include <cstdio>
@@ -152,20 +153,24 @@ MSABI float s_height(uint8_t* t) {
   return 0;
 }
 MSABI void* s_msgTo(void*, uint32_t hash, uint32_t from, const uint32_t* to) {
-  if (hash != 0xa8b23d43 || from != kHero || !to) ERR;
-  g_pending.push_back({1, g_nmsg, to ? *to : 0});
+  if ((hash != 0xa8b23d43 && hash != 0xe1f35ae4) || from != kHero || !to) ERR;
+  g_pending.push_back({hash == 0xe1f35ae4 ? 13 : 1, g_nmsg, to ? *to : 0});
   std::memset(g_msgs[g_nmsg], 0, 0x200);
   return g_msgs[g_nmsg++];
 }
 MSABI void* s_msgSelf(void*, uint32_t hash, uint32_t from, const void* to) {
   if (from != kHero || to) ERR;
-  g_pending.push_back({hash == 0x259ccc86 ? 2 : 3, g_nmsg, hash});
+  g_pending.push_back({hash == 0x259ccc86 ? 2 : hash == 0xfbcbf4a2 ? 12 : 3, g_nmsg, hash});
   std::memset(g_msgs[g_nmsg], 0, 0x200);
   return g_msgs[g_nmsg++];
 }
 MSABI void s_firstHook(void* p) {
   if (p != g_cam) ERR;
   g_pending.push_back({4, 0, 0});
+}
+MSABI void s_firstHookEnd(void* p, float zero, uint32_t z) {
+  if (p != g_cam || __builtin_bit_cast(uint32_t, zero) != 0 || z) ERR;
+  g_pending.push_back({14, 0, 0});
 }
 MSABI void s_actorEvent(void* a, uint32_t id, uint32_t z) {
   if (a != g_hero || z) ERR;
@@ -260,6 +265,7 @@ void Flush() {
       case 2: Log(2, get<uint32_t>(g_msgs[p.msg], 0x138)); break;
       case 3: Log(3, p.a); break;
       case 9: Log(9, uint32_t(p.msg), p.a); break;
+      case 12: Log(12, get<uint32_t>(g_msgs[p.msg], 0x138)); break;
       default: Log(uint64_t(p.kind), p.a); break;
     }
   }
@@ -298,6 +304,13 @@ struct Host : wamtest::TrapHost {
   void PostTargetFinisher(uint32_t t, uint8_t b) override { Log(1, t, b); }
   void PostSelfTarget(uint32_t t) override { Log(2, t); }
   void PostSelf(uint32_t hash) override { Log(3, hash); }
+  void PostFinisherHitSelf(uint32_t t) override { Log(12, t); }
+  void PostFinisherHitTarget(uint32_t t) override { Log(13, t); }
+  bool FirstAttackHookEnd() override {
+    if (!W.hasHook) return false;
+    Log(14);
+    return true;
+  }
   bool FirstAttackHook() override {
     if (!W.hasHook) return false;
     Log(4);
@@ -393,6 +406,7 @@ int main(int argc, char** argv) {
   e.patch_jump(0x2a3f080, (const void*)&s_msgTo);
   e.patch_jump(0x2a3eea0, (const void*)&s_msgSelf);
   e.patch_jump(0xf10c30, (const void*)&s_firstHook);
+  e.patch_jump(0xf10b70, (const void*)&s_firstHookEnd);
   e.patch_jump(0x338b410, (const void*)&s_actorEvent);
   e.patch_jump(0xa96b90, (const void*)&s_effect);
   e.patch_jump(0x10f1ed0, (const void*)&s_spend);
@@ -432,9 +446,11 @@ int main(int argc, char** argv) {
   const auto oUpdate = o.fn<U>(0xfbade0);
   const auto oLock = o.fn<MSABI void (*)(void*, float)>(0xfbbe70);
   const auto oFree = o.fn<MSABI uint8_t (*)(void*)>(0xfba430);
+  const auto oFinHit = o.fn<U>(0xfba930);
+  const auto oFinEnd = o.fn<U>(0xfba8e0);
   Host host;
   HeroWAMUser& pu = *reinterpret_cast<HeroWAMUser*>(g_userP);
-  int locked = 0, kept = 0, spent = 0, decayed = 0, depthSet = 0;
+  int locked = 0, kept = 0, spent = 0, decayed = 0, depthSet = 0, hit = 0, end = 0;
   auto run = [&](const char* what, int i, auto orig, auto port) {
     std::memcpy(g_userP, g_user, sizeof g_user);
     g_log.clear(), g_pending.clear(), g_nmsg = 0, g_fxNext = 0x9000;
@@ -496,6 +512,25 @@ int main(int argc, char** argv) {
       run("0xfbbe70", i, [&] { oLock(g_user, W.dt); }, [&] { LockUpdate(pu, host); });
     }
     k.eq_u32(FreeToFight(pu, host), oFree(g_user), "0xfba430", uint64_t(i));
+    // The finisher's hit window and end: the move's targets (count 0..2) and the flags random; with the ChainFinisherPerk a
+    // depth is left alone (and 0 here: its continuation is not ported).
+    {
+      RandomUser(r);
+      put<int32_t>(g_user, 0x160, int32_t(r.next() % 3));
+      put<uint32_t>(g_user, 0x158, RandomHandle(r));
+      put<uint32_t>(g_user, 0x15c, RandomHandle(r));
+      if (r.chance(30)) put<uint32_t>(g_user, 0x138, 0);
+      if (W.chainPerk) put<uint32_t>(g_user, 0x138, 0);
+      if (r.chance(60)) g_user[0x16c] |= 4;
+      if (r.chance(50)) g_user[0x16c] |= 0x20;
+      if (r.chance(50)) g_user[0x16c] |= 8;
+      hit += (g_user[0x16c] & 4) != 0;
+      run("0xfba930", i, [&] { oFinHit(g_user); }, [&] { FinisherHit(pu, host); });
+      RandomUser(r);
+      if (r.chance(50)) g_user[0x16c] |= 0x20;
+      end += (g_user[0x16c] & 0x20) != 0;
+      run("0xfba8e0", i, [&] { oFinEnd(g_user); }, [&] { FinisherEnd(pu, host); });
+    }
     RandomUser(r);
     put<uint32_t>(g_user, 0xd8, r.chance(70) ? 0x777u : r.chance(50) ? 0u : uint32_t(r.next()));
     run("0xfbabf0", i, [&] { oEnd(g_user); }, [&] { MoveEnded(pu, host); });
@@ -503,7 +538,7 @@ int main(int argc, char** argv) {
     k.eq_u32(uint32_t(g_err), 0, "stub argument checks", uint64_t(i));
     g_err = 0;
   }
-  std::fprintf(stderr, "%d cases: depth kept %d, depth 0 after update %d, locked %d, kept %d, marker %d\n", n, spent,
-               decayed, locked, kept, depthSet);
+  std::fprintf(stderr, "%d cases: depth kept %d, depth 0 after update %d, locked %d, kept %d, marker %d, finisher hit %d, end %d\n", n,
+               spent, decayed, locked, kept, depthSet, hit, end);
   return k.report();
 }

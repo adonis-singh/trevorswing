@@ -1,7 +1,7 @@
 // HeroStateMeleeAirLocal (driver, vtable 0x5449158, ClassInfo 0xb23aea0, 0x488 bytes): the air melee move a WAM attack
 // pick starts with TM +0x168 0x1108c30 (HeroStateType WAMHeroStateType_Air 0xa8b625e1), a HeroStateJumpLocal with its
-// own vf39 / vf40 / vf46 / vf48 / vf56 / vf57 / vf58 motion overrides. Only the no-target move is ported (the WAM move's
-// target list +0x60 / +0x68 empty: driver +0x3a8 = 0, processor +0x498 handle null); a target throws in the host.
+// own vf39 / vf40 / vf46 / vf48 / vf56 / vf57 / vf58 motion overrides. With targets (the WAM move's list +0x60 / +0x68) the processor
+// holds a SyncedAnimManagerGame (+0x498) and the motion is the manager's.
 // docs/re/abilities/swing-kick.md "The air melee state".
 #pragma once
 #include <cstddef>
@@ -116,7 +116,39 @@ bool MeleeAirVf40(AirMotionDriver& d, MeleeAirTail& t, float dt);
 bool MeleeAirVf46(const AirMotionDriver& d, const MeleeAirTail& t, float timeInPhase, float airTime,
                   float controlTime);
 
-// What vf56 0x1245250 obtains (no target: processor +0x498 null).
+// 0x12462d0(drv, &out, &disp, dt): the frame's travel pushed toward where the TargetSpaceChecker wants the hero. It is `disp` unless the move
+// (0xfbe2c0(+0x3dc)) has action +0x1f2 clear, the manager is there with the hero not yet aligned (0x36a1040), the target (+0x3ac) resolves and
+// the hero has a TargetSpaceChecker (component 0xae97840). With the checker's entry of the target (0xb582f0(c, target, -1): +0x10 under 1.5,
+// |+0x18| under 0.1, direction +0x14 / +0x1c), the manager's mode +0xbb8 2 and its 0x36a0f10 false: the hero's sync locator (0x36a0c00)
+// turned to face against the entry's direction, from the target, less the hero's place and `disp`, flat; at most 2.5 m/s of it is added.
+// Then 0xb59070(c, target, 2, -1).
+// The manager is the processor's SyncedAnimManagerGame (0x29bd7b0(processor +0x498); the handle of no MeleeAir processor is not asked: null).
+struct MeleeAirManagerCalls {
+  virtual bool Manager() = 0;           // the manager is there
+  virtual bool MoveSpaced() = 0;        // 0xfbe2c0(+0x3dc) non-null with [move+0x90] +0x1f2 clear
+  virtual bool Aligned() = 0;           // 0x36a1040(manager, *0x29ba730(drv))
+  virtual bool Target(Vec3* pos) = 0;   // 0x28a8970(+0x3ac) non-null; *pos = 0x378800(it)
+  virtual bool Checker() = 0;           // the hero's TargetSpaceChecker
+  virtual const uint8_t* SpaceEntry() = 0;  // 0xb582f0(checker, +0x3ac, -1)
+  virtual bool ManagerF10() = 0;        // 0x36a0f10(manager, hero): the hero participant's instance time inside its record's +0x48 .. +0x54
+  virtual int32_t ManagerMode() = 0;    // manager +0xbb8
+  virtual Vec3 Locator() = 0;           // 0x36a0c00(manager, &m, hero, 0): the translation row
+  virtual Vec3 HeroPosition() = 0;      // 0x29ba760(drv)
+  // 0x28a8970(+0x3ac) non-null; *pos = 0x378800(it), then 0x2afa310(+0x3b0, pos): the target's location (+0x3b0) when it has one.
+  virtual bool TargetLocation(Vec3* pos) = 0;
+  virtual void SpaceMark() = 0;         // 0xb59070(checker, +0x3ac, 2, -1)
+  // 0x369f210(manager, hero, &disp, &face, 0), face going in as the actor's row 2: the hero's travel; *face when asked.
+  virtual Vec3 ManagerMotion(Vec3* face) = 0;
+  virtual float ManagerRate() = 0;      // 0x36a0970(manager, hero, 0)
+  // 0x369e370(manager, hero) with +0x341 bit 4: *t = its +0x4c; false without the record or the bit.
+  virtual bool ParticipantTime(float* t) = 0;
+  virtual float LayerTime() = 0;        // 0x28cc750([cache+0x50], 0)
+  virtual float TimeBetween(float from, float to) = 0;  // 0x3b68e0(actor, from, to)
+  virtual const MeleeAirStateType* SnapType() = 0;      // 0xfbe2c0(+0x3dc) then 0x1246220: null without a move or an Air type
+};
+Vec3 MeleeAirSpace(const Vec3& disp, float dt, MeleeAirManagerCalls& c);
+
+// What vf56 0x1245250 obtains beside the manager.
 struct MeleeAirVf56Calls {
   virtual bool Paused() = 0;                     // 0x342a180(actor): component 0xc219b00 +0x60 > 0
   // HeroStateJumpLocal_AirDisplacement 0x12ed990(drv, &out, &dir, mag, disp, spd, cp, dt).
@@ -126,14 +158,52 @@ struct MeleeAirVf56Calls {
   // 0xafa230(CeilingCushioner (actor component 0xae90720), &out, dt, &disp); false without the component.
   virtual bool Cushion(float dt, Vec3* disp) = 0;
 };
-Vec3 MeleeAirVf56(AirMotionDriver& d, MeleeAirTail& t, float mag, float dt, MeleeAirVf56Calls& c);
+// vf56 0x1245250(drv, &out, &dir, mag, disp, spd, cp, dt): the frame's travel. Paused: zero. Else the two speed records' travel plus
+// - +0x480 bit 2 (a synced damage application) with a manager: the manager's motion, scaled toward its rate (0x36a0970) over the 0.134 s after
+//   the hero participant's +0x4c (0.266 s before it: 1), through MeleeAirSpace;
+// - +0x480 bits 0 and 3 clear, a manager, the hero not aligned: the manager's motion kept within MaxAirSnapDistanceXZ / Y of the move's
+//   start (the travel so far +0x464; reaching a limit clears bit 3), through MeleeAirSpace;
+// - +0x480 bit 0 without bit 3, a manager: the manager's motion as it is;
+// - else the base displacement (zero and no gravity with the processor's stop bit), [cache+0x228]'s vertical offset and the cushioner.
+// Without bit 2 and with one target that resolves the travel toward it stops 0.25 m short (all of it when nearer).
+Vec3 MeleeAirVf56(AirMotionDriver& d, MeleeAirTail& t, float mag, float dt, MeleeAirVf56Calls& c, MeleeAirManagerCalls& m);
 
-// vf57 0x1245be0 without a target: the heading +0x458 (the actor's row 2 while paused).
-Vec3 MeleeAirVf57(const MeleeAirTail& t, bool paused, const Vec3& row2);
+// vf57 0x1245be0: the facing. Paused: the actor's row 2; with a manager its motion's facing (0x369f210 with row 2 going in); else the
+// heading +0x458.
+Vec3 MeleeAirVf57(const MeleeAirTail& t, bool paused, const Vec3& row2, MeleeAirManagerCalls& m);
+
+// 0x1246ca0(drv, force): the heading +0x458, the facing +0x144 and the stick direction +0x150 become the flat direction from the hero to
+// the target's location (unnormalized when it is zero). Run by OnEnter (force) and after every HeroStateJumpLocal_Update (0x1246c80 /
+// the batch 0x1246190, no force). Without force it acts while +0x480 bit 3 is clear and, with a manager, the hero is not aligned
+// (0x36a1040); without a manager, until the time in phase passes +0x474. Nothing without a target that resolves.
+void MeleeAirFaceTarget(AirMotionDriver& d, MeleeAirTail& t, bool force, float timeInPhase, MeleeAirManagerCalls& m);
+
+// 0x1246980(drv, target): the move's hit arrived. The driver's two subscriptions (0x29b9ef0 in OnEnter) call it: 0x12468c0 on a
+// damage answer (message 0xc26b838) whose custom data 0xf74cf9d6 is this move (+0x3dc), with the message's +0x1e0; 0x1246890 on an
+// attack answer (message 0xba86f28) whose +0x13c is this move and whose kind +0x138 is not 3 or 4, with its +0x2c. (0x12468c0 then
+// calls 0xfdc360 on the target for an action named 0xabd9f777 with custom data 0x74356337 = 2: not ported.)
+// The first time (+0x480 bit 0 clear): [cache+0x228]'s 0x10533b0, the clip's HeroAirAssistTimeScaleStartEvent time (when >= 0: the
+// slow motion channel 2, 0x10b9400) and bit 0. Then, for the move's own target (or any target when it has none) that resolves: unless
+// the action's +0x451 is set the extra velocity +0x180 and both speed records are cleared; a Bot target is locked (0xf272a0).
+struct MeleeAirHitCalls {
+  virtual void VerticalHit(uint32_t move, uint32_t target, uint32_t f1c) = 0;  // 0x10533b0([cache+0x228], move, target, drv +0x1c, 0)
+  virtual float ClipValue(uint32_t key) = 0;      // 0x3256ed0(actor, key, 0)
+  virtual void SlowMotion(float t) = 0;           // 0x10b9400([cache+0x178], 2, t)
+  virtual uint64_t Resolve(uint32_t handle) = 0;  // 0x28a8970(&handle)
+  virtual bool MoveKeepsSpeed() = 0;              // 0xfbe2c0(+0x3dc) non-null with [move+0x90] +0x451 set
+  // The actor's Bot component (0xad6ec60), when it has one: 0xf272a0([cache+0x1a8], actor, 0x10000, -1.0, -1.0, 4).
+  virtual void LockBot(uint64_t actor) = 0;
+};
+void MeleeAirOnHit(AirMotionDriver& d, MeleeAirTail& t, uint32_t f1c, uint32_t target, MeleeAirHitCalls& c);
+
+// vf48 0x1245d30(drv, _, &out): *out = 1 with a manager, untouched without.
+inline void MeleeAirVf48(MeleeAirManagerCalls& m, uint8_t* out) {
+  if (m.Manager()) *out = 1;
+}
 
 // vf41 0x12eb300 of a HeroStateMeleeAirLocal: `d` is the start of a 0x488-byte driver, its MeleeAirTail at +0x3a0.
-// Overrides: vf40, vf46, vf48 0x1245d30 (no target: nothing), vf56, vf57, vf58 0x1245f20 (false).
-struct MeleeAirMotionCalls {
+// Overrides: vf40, vf46, vf48, vf56, vf57, vf58 0x1245f20 (false).
+struct MeleeAirMotionCalls : MeleeAirManagerCalls {
   virtual float TimeInPhase() = 0;               // State_TimeInPhase 0x3673d20(drv, 0)
   virtual bool Paused() = 0;                     // as MeleeAirVf56Calls
   virtual bool ProcessorStop() = 0;
@@ -189,11 +259,18 @@ bool MeleeAirRequest(MeleeAirMove& m, const MeleeAirStateType& hst, const uint32
                      const AirMotionMover& mover, uint32_t frame, uint32_t typeId, uint32_t* tmB60, uint32_t* f128,
                      MeleeAirRequestCalls& c);
 
-// HeroStateMeleeAirLocal OnEnter 0x12444a0 before its HeroStateJumpLocal_OnEnter, for a move without targets (the
-// move's +0x68 count 0): the move and sub-location, the heading (data +0xa8 unless zero, else the actor's row 2), the
-// flags (bits 6, 7 kept; bit 4 KeepMomentumWithNoTarget), 1e30 times, the window, and the cleared records. hst: the
-// move's WAMHeroStateType_Air or null; row2: the actor transform's row 2 (.data 0xa019980 +0x20 without one).
-void MeleeAirEnterPre(MeleeAirTail& t, const MeleeAirData& d, const MeleeAirStateType* hst, const Vec3& row2);
+// HeroStateMeleeAirLocal OnEnter 0x12444a0 before its HeroStateJumpLocal_OnEnter: the move, its targets (at most two of the move's
+// +0x60, count +0x68) and sub-location, the heading (data +0xa8 unless zero, else the actor's row 2), the flags (bits 6, 7 kept; bit 4
+// KeepMomentumWithNoTarget without a first target), 1e30 times, the window, and the cleared records; with one target its location
+// (+0x3b0), else no sub-location. hst: the move's WAMHeroStateType_Air or null; row2: the actor transform's row 2 (.data 0xa019980 +0x20
+// without one).
+struct MeleeAirEnterPreCalls {
+  // 0x28a8970(&target): when it resolves, 0x2afa600(space, its transform, subLocation, "") with a sub-location, else
+  // 0x2afae80(space, its transform, identity 0xa019980, 0).
+  virtual void TargetSpace(uint8_t* space, uint32_t target, uint32_t subLocation) = 0;
+};
+void MeleeAirEnterPre(MeleeAirTail& t, const MeleeAirData& d, const MeleeAirStateType* hst, const Vec3& row2, const int32_t* targets,
+                      int32_t targetCount, MeleeAirEnterPreCalls& c);
 // Its tail after HeroStateJumpLocal_OnEnter: bit 2 when the move's damage application (+0x138 with move +0x1b8 bit 2,
 // else [move+0x90]+0x268; its +0x28) is a WAMDamageApplicationType_Synced (0x65f62a4b) and data +0xb6 is clear.
 void MeleeAirEnterPost(MeleeAirTail& t, bool syncedDamage, const MeleeAirData& d);

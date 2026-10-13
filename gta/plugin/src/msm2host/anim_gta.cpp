@@ -1,8 +1,10 @@
 #include "anim_gta.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <stdexcept>
 
 #include "natives.h"
@@ -67,11 +69,13 @@ void GtaClipSink::playBlend(const std::string (&dicts)[3], const std::string (&c
         d.f(3, phases[c]);
         d.f(4, 0.0f);
         d.f(5, pw[c]);
+        d.i(16, int(filters_[c]));
         d.f(17, blend);
         d.f(18, blendOut);
         d.i(19, -1);
         d.i(20, flags);
     }
+    std::fill(std::begin(filters_), std::end(filters_), 0u);
     TASK::TASK_SCRIPTED_ANIMATION(ped, reinterpret_cast<int*>(data[0].slot), reinterpret_cast<int*>(data[1].slot),
                                   reinterpret_cast<int*>(data[2].slot), blend, blendOut);
     startNow(ped);
@@ -80,14 +84,26 @@ void GtaClipSink::playBlend(const std::string (&dicts)[3], const std::string (&c
     blend_ = true;
 }
 
+void GtaClipSink::setFilters(const uint32_t (&filters)[3]) { std::copy(std::begin(filters), std::end(filters), filters_); }
+
 void GtaClipSink::setWeights(const float (&weights)[3]) {
     float pw[3];
     priorityWeights(weights, pw);
     for (int c = 0; c < 3; c++) TASK::SET_ANIM_WEIGHT(ped, pw[c], c, 0, true);
 }
 
+void GtaClipSink::setLayers(const float (&layers)[3]) {
+    for (int c = 0; c < 3; c++) TASK::SET_ANIM_WEIGHT(ped, layers[c], c, 0, true);
+}
+
+// The scripted animation is the player's secondary task and an AI ped's primary one (TASK_SCRIPTED_ANIMATION on a taken
+// ped): the phase goes to both slots. With the secondary slot alone a bot's clip stayed at its start phase for the
+// whole reaction (session fin-ped-20261011-172518: sent 0.22 .. 0.80, GTA's clip time 0.22 throughout).
 void GtaClipSink::setTimes(const float (&phases)[3]) {
-    for (int c = 0; c < 3; c++) TASK::SET_ANIM_PHASE(ped, phases[c], c, true);
+    for (int c = 0; c < 3; c++) {
+        TASK::SET_ANIM_PHASE(ped, phases[c], c, true);
+        TASK::SET_ANIM_PHASE(ped, phases[c], c, false);
+    }
 }
 
 void GtaClipSink::setRate(float rate) {
@@ -110,6 +126,10 @@ bool GtaClipSink::load(const char* dict) {
     if (STREAMING::HAS_ANIM_DICT_LOADED(dict)) return true;
     STREAMING::REQUEST_ANIM_DICT(dict);
     return false;
+}
+
+float GtaClipSink::playTime() const {
+    return playing() ? ENTITY::GET_ENTITY_ANIM_CURRENT_TIME(ped, dict_, clip_) : -1.0f;
 }
 
 bool GtaClipSink::playing() const { return clip_ && ENTITY::IS_ENTITY_PLAYING_ANIM(ped, dict_, clip_, 3); }

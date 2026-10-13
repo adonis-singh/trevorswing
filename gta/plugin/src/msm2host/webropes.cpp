@@ -206,7 +206,30 @@ struct WebRopes::Impl final : wl::RopeCalls, wl::ConeCalls {
         if (index < 0 || !q.hit) return h;
         h.point = q.h.pos;
         h.normal = q.h.normal;
+        if (q.h.entity && q.h.vehicle) h.entity = gtaHandle(q.h.entity);
         return h;
+    }
+    // A ray's hit on a GTA vehicle as a rope entity (handle = kGtaEntity | its slot): MSM2's hit carries its actor and the rope's end is kept
+    // in that actor's frame (0xab2800 after the end cone's hit, port/webline/manager.cpp), so the web goes and turns with what it hit. With no
+    // entity in the hit a web stayed in the air where it had met a car (the user, 2026-10-13: "the webs must go with the car"). Peds keep
+    // their own handles (the lines' targets and joints); props are not given one yet.
+    static constexpr uint32_t kGtaEntity = 0x7e000000;
+    std::vector<int> gtaEntities;
+    uint32_t gtaHandle(int entity) {
+        for (size_t i = 0; i < gtaEntities.size(); ++i)
+            if (gtaEntities[i] == entity) return kGtaEntity | uint32_t(i);
+        if (gtaEntities.size() >= 0x10000) gtaEntities.clear();
+        gtaEntities.push_back(entity);
+        return kGtaEntity | uint32_t(gtaEntities.size() - 1);
+    }
+    static bool isGta(uint32_t handle) { return (handle & 0xff000000) == kGtaEntity; }
+    // The vehicle's frame as this frame's picture has it (World::entityMatrix and entityLead).
+    bool gtaFrame(uint32_t handle, Mat4* m) {
+        const uint32_t i = handle & 0xffffff;
+        if (i >= gtaEntities.size() || !world || !world->entityMatrix(gtaEntities[i], m)) return false;
+        const Vec3 lead = world->entityLead(gtaEntities[i]);
+        m->r[3].x += lead.x, m->r[3].y += lead.y, m->r[3].z += lead.z;
+        return true;
     }
     uint32_t query(const wl::ConeQuery& q, bool hit, const RayHit& h) {
         queries[++nextQuery] = {frame, q.enabled && hit, h};
@@ -244,6 +267,15 @@ struct WebRopes::Impl final : wl::RopeCalls, wl::ConeCalls {
     // The host's entities are the LedgePaths (handle = index + 1); the entity's transform is its curve xform
     // (0x34d2d20), so pos (entity +0x30) is its row 3 and the kind byte (+0x5f) the top byte of +0x5c.
     bool Entity(uint32_t handle, wl::EntityRef* e) override {
+        if (isGta(handle)) {
+            Mat4 m;
+            if (!gtaFrame(handle, &m)) return false;
+            e->present = true;
+            e->kind = 0;
+            e->world = m;
+            e->pos = {m.r[3].x, m.r[3].y, m.r[3].z};
+            return true;
+        }
         Vec3 jointOffset;
         const msm2::ledge::CurveXform* x = entities.resolve(handle, &jointOffset);
         if (!x) return false;
@@ -253,7 +285,7 @@ struct WebRopes::Impl final : wl::RopeCalls, wl::ConeCalls {
         e->pos = {x->m.r[3].x, x->m.r[3].y, x->m.r[3].z};
         return true;
     }
-    bool EntityJoint(uint32_t, uint32_t, Mat4*, Mat4*) override { return false; }  // LedgePaths have no joints
+    bool EntityJoint(uint32_t handle, uint32_t joint, Mat4* model, Mat4* object) override { return !isGta(handle) && entities.joint(handle, joint, model, object); }  // LedgePaths have none; a ped does
     void Splat(wl::RopeManager& mgr, wl::Rope& r, float) override { wl::UpdateEndCone(mgr, r, *this); }
     void EventRope(wl::RopeManager& mgr, wl::Rope& r) override { wl::TrackEventRope(mgr, r, *this, *this); }
     Mat4 HitJoint(uint32_t, int32_t) override { unreachable("a hit entity's joint (the World's hits have no entity)"); }
@@ -363,6 +395,10 @@ uint64_t WebRopes::asset(uint64_t id) const {
 }
 
 bool WebRopes::entity(uint32_t handle) const {
+    if (Impl::isGta(handle)) {
+        Mat4 m;
+        return m_->gtaFrame(handle, &m);
+    }
     Vec3 jointOffset;
     return m_->entities.resolve(handle, &jointOffset) != nullptr;
 }

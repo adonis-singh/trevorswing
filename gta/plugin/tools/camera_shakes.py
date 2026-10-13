@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Camera shake configs for the GTA host (msm2host/camera_shake.h): every CameraShakingConfig asset under
-data/msm2/configs/configs/camerashake as its CameraShakingData (msm2/camera_shake.h, 0x250 bytes), with the
+data/msm2/configs/configs/camerashake and the four melee impact shakes of camerashake_explosionmedium as its CameraShakingData (msm2/camera_shake.h, 0x250 bytes), with the
 constructor 0x3050360's values for the fields an asset does not set.
 
   camera_shakes.py <out>      e.g. data/gta/tuning/camerashake.tcs
@@ -17,6 +17,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 CONFIGS = ROOT / "data/msm2/configs/configs/camerashake"
 ASSETS = ROOT / "data/msm2/asset_list.txt"
+# The melee impact's shakes by ImpactLevel (AnimImpactEventManager 0xaf6870, msm2host/hit_effects.h).
+MELEE_DIR = ROOT / "data/msm2/configs/configs/camerashake_explosionmedium"
+MELEE_IMPACT = [f"camerashake_meleeimpact_{level}.config" for level in ("light", "medium", "heavy", "extreme")]
 
 # CameraShakingData members (data/re/reflect.tsv) and the constructor's values.
 FIELDS = {
@@ -72,10 +75,10 @@ def main():
         if line.startswith("#"):
             continue
         path, kind, asset = line.split("\t")[:3]
-        if kind == "config" and path.startswith("configs\\camerashake\\"):
+        if kind == "config" and (path.startswith("configs\\camerashake\\") or path.split("\\")[-1].lower() in MELEE_IMPACT):
             ids[path.split("\\")[-1].lower()] = int(asset, 16)
     out = bytearray(b"TSCS0001")
-    files = sorted(CONFIGS.glob("*.config.json"))
+    files = sorted(CONFIGS.glob("*.config.json")) + [MELEE_DIR / (n + ".json") for n in MELEE_IMPACT]
     out += struct.pack("<I", len(files))
     for f in files:
         doc = json.loads(f.read_text())

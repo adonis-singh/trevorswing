@@ -11,6 +11,7 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <random>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -41,6 +42,18 @@ struct ConduitEvent {
 ConduitEvent DecodeActorEvent(uint32_t cls, const uint8_t* payload);
 // A hero graph clip event's fields ({name CRC, value}: f32 bits, integer, string CRC; anim/graph_data.py).
 ConduitEvent DecodeClipEvent(uint32_t cls, std::span<const std::pair<uint32_t, uint32_t>> fields);
+// The victim's event of a melee impact as ApplySounds 0xaf6ac0 builds it from the clip's SyncedAnimImpactDataHero payload ({name CRC, value}: enums as the
+// CRC of their name): by ImpactTool an ImpactPunchEvent (UsesLeftHand for igLoc_handCenter_L, UsesRightHand for _R), an ImpactKickEvent (UsesLeftFoot for
+// igLoc_toe_l / LF_foot_rear_helper, UsesRightFoot for igLoc_toe_r / RT_foot_rear_helper) or an ImpactMeleeEquipableItemEvent (ItemName: none for Peter's
+// moves), with AttackerActorFilterTypes the local hero's, IsDead, EnemyImpactLocation and HeroAttackTypeName: the crc32 of the payload's AudioAttackType
+// value (the event's +0x144 = the payload's +0xb4, the nested Dynamic_Enum_Value_Type.EnumValue's stored crc; 0 when the clip names none), which the Conduits
+// compare with their constants (UppercutLauncher, SwingKick, DiveCrash, FastKick: the special impact sounds). *level: the ImpactLevel's name (the victim's
+// Enemy_Impact_Intensity switch). false: a tool outside the enum (no event). Throws on an enum name outside the payload's enums.
+bool ImpactConduitEvent(std::span<const std::pair<uint32_t, uint32_t>> payload, bool dead, ConduitEvent* out, const char** level);
+// The victim's DeathEvent (0x2ac85d3a) of a kill by the local hero that is not an active finisher's: DeathType kStandard (the enum 0x4856dead's 0, the
+// event's +0x4d0) and DamagerActorFilterTypes the local hero's. enm_aud_shared answers it with ENM_NV_DEATH_MASTER (dev/hitfx-1: frame 11283, a kill by
+// Combo_Wall_1's punch, before the impact's own sounds; none at Kill_Heavy_v1's killing impact). The event's sender (the enemy's death) is not read.
+ConduitEvent DeathConduitEvent();
 // The name of an enum value of a reflected field of an event class the Conduits read.
 std::string ConduitEnumName(uint32_t cls, const char* field, int32_t value);
 
@@ -95,6 +108,7 @@ private:
     ConduitResponse build(const Response& r, const ConduitEvent& e) const;
 
     std::vector<Conduit> conduits_;
+    mutable std::minstd_rand rng_;  // kMapOpRandRange
     ConduitGlobals globals_;
 };
 

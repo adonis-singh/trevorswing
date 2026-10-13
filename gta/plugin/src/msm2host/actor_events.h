@@ -9,10 +9,11 @@
 #include <cstdint>
 #include <deque>
 #include <utility>
+#include <vector>
 
 namespace msm2host {
 
-constexpr size_t kActorEventSize = 0x200;
+constexpr size_t kActorEventSize = 0x2b0;  // DamageEvent's TargetActorFilterTypes is at +0x2a8
 struct ActorEvent {
     uint32_t hash;
     std::array<uint8_t, kActorEventSize> payload;
@@ -52,5 +53,32 @@ struct TraversalAudio {
 inline TraversalAudio g_traversalAudio;
 inline void setTraversalAudio(float flow, float momentum, uint32_t exertion) { g_traversalAudio = {flow, momentum, exertion, true}; }
 inline TraversalAudio takeTraversalAudio() { return std::exchange(g_traversalAudio, {}); }
+
+// AnimImpactEventManager::ApplySounds 0xaf6ac0's inputs at a synced impact (HostWam::impactSound, from the synced hit
+// 0xaf67c0): the victim (a GTA ped), the clip's SyncedAnimImpactEvent payload (SyncedAnimImpactDataHero fields,
+// {name CRC, value}: enums as the CRC of their name) and Hero_Combo_Depth on the component's first sound.
+struct ImpactSound {
+    int victim;                   // World::peds entity
+    float pos[3];                 // its feet, MSM2 space
+    bool dead;                    // 0x34711b0 false: the event's IsDead
+    std::vector<std::pair<uint32_t, uint32_t>> data;
+    bool comboDepthSet;           // the component's +0x1189 bit 3 was clear
+    float comboDepth;             // [move +0x90] +0x1dc, 0 with +0x1d8 set
+    bool finisher;                // the move is an active finisher (its selector's bit 0): the victim's death is not a kStandard one
+};
+inline std::deque<ImpactSound> g_impactSounds;
+inline void sendImpactSound(ImpactSound s) { g_impactSounds.push_back(std::move(s)); }
+inline std::deque<ImpactSound> takeImpactSounds() { return std::exchange(g_impactSounds, {}); }
+
+// A SoundEvent (clip event type 0x3609711f) of a clip a bot's graph played this frame (HostEnemies::frame): MSM2's anim system posts it on the bot's own
+// SoundSource (0x2d37b10 <- 0x29383a0, docs/re/rumble.md), which is how a struck enemy voices its pain (ENM_NV_PAIN_*_MASTER in its reaction clips).
+struct EnemyClipSound {
+    int ped;       // World::peds entity
+    float pos[3];  // its root, MSM2 space
+    uint32_t id;   // the Wwise event (the payload's SoundEventId)
+};
+inline std::deque<EnemyClipSound> g_enemyClipSounds;
+inline void sendEnemyClipSound(EnemyClipSound s) { g_enemyClipSounds.push_back(std::move(s)); }
+inline std::deque<EnemyClipSound> takeEnemyClipSounds() { return std::exchange(g_enemyClipSounds, {}); }
 
 }  // namespace msm2host

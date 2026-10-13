@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <span>
 #include <utility>
 
 #include "msm2/webmesh_tube.h"
@@ -61,16 +62,20 @@ uint32_t mesh(const uint8_t* verts, const uint16_t* idx, size_t n, Vec3 center, 
 // (msm2SkinMatrices); each vertex blends its joints' matrices by the mesh's skin batches (one u32 per 32 vertices:
 // offset, wide flag bit 20, influences - 1 at bits 21-24, base joint high bits; then per vertex {joint, weight/256},
 // the joint a running sum of deltas), as MSM2's skinning compute program #770 reads them.
-uint32_t skinned(const msm2::assets::Model& model, const WebRopes::Cone& c, float dissolve, std::vector<WebTri>& out) {
+// meshes: the model's meshes to build (null: all of them).
+uint32_t skinned(const msm2::assets::Model& model, const std::vector<size_t>* meshes, const Mat4& frame, std::span<const Mat4> joints, float dissolve,
+                 std::vector<WebTri>& out) {
     std::vector<Mat4> skin(model.joints.size());
     for (size_t i = 0; i < skin.size(); i++) {
         Mat4 inverse;
         std::memcpy(&inverse, model.joints[i].inverseBind.data(), sizeof inverse);
-        skin[i] = msm2::Mul(msm2::Mul(inverse, c.joints[i]), c.frame);
+        skin[i] = msm2::Mul(msm2::Mul(inverse, joints[i]), frame);
     }
     uint32_t n = 0;
     std::vector<Vert> v;
-    for (const msm2::assets::ModelMesh& me : model.meshes) {
+    for (size_t index = 0; index < model.meshes.size(); ++index) {
+        if (meshes && std::find(meshes->begin(), meshes->end(), index) == meshes->end()) continue;
+        const msm2::assets::ModelMesh& me = model.meshes[index];
         const uint32_t count = uint32_t(me.verts.size() / 16);
         v.resize(count);
         const auto* bytes = reinterpret_cast<const uint8_t*>(me.skin.data());
@@ -140,17 +145,58 @@ void SelectWebTris(const std::vector<WebTri>& tris, std::vector<WebPart> parts, 
     out.clear();
     for (WebLineBuilt& l : lines) l.drawnTris = 0;
     std::stable_sort(parts.begin(), parts.end(), [](const WebPart& a, const WebPart& b) { return a.dist2 < b.dist2; });
-    for (const WebPart& p : parts) {
-        const size_t at = out.size();
+    const auto facing = [&](const WebPart& p, std::vector<uint32_t>& to) {
         for (uint32_t i = p.first; i < p.first + p.count; i++) {
             const WebTri& t = tris[i];
-            if (dot(cross(sub(t.b, t.a), sub(t.c, t.a)), sub(eye, t.a)) > 0) out.push_back(i);
+            if (dot(cross(sub(t.b, t.a), sub(t.c, t.a)), sub(eye, t.a)) > 0) to.push_back(i);
         }
+    };
+    // The ropes' and strands' parts, whole, nearest first.
+    struct Sheet {
+        const WebPart* part;
+        std::vector<uint32_t> face;
+    };
+    std::vector<Sheet> sheets;
+    bool full = false;
+    for (const WebPart& p : parts) {
+        if (lines.at(p.line).kind == kSheetKind) {
+            sheets.push_back({&p, {}});
+            facing(p, sheets.back().face);
+            continue;
+        }
+        if (full) continue;
+        const size_t at = out.size();
+        facing(p, out);
         if (out.size() > budget) {
             out.resize(at);
-            return;
+            full = true;
+            continue;
         }
         lines.at(p.line).drawnTris += uint32_t(out.size() - at);
+    }
+    // The sheets share what is left: the smallest first, whole while it fits an equal share; then every one left is thinned to its share.
+    std::vector<uint32_t> every(sheets.size(), 1);
+    std::vector<size_t> bySize(sheets.size());
+    for (size_t i = 0; i < bySize.size(); ++i) bySize[i] = i;
+    std::stable_sort(bySize.begin(), bySize.end(), [&](size_t a, size_t b) { return sheets[a].face.size() < sheets[b].face.size(); });
+    size_t left = budget - out.size();
+    for (size_t k = 0; k < bySize.size(); ++k) {
+        const size_t share = left / (bySize.size() - k), need = sheets[bySize[k]].face.size();
+        if (need <= share) {
+            left -= need;
+            continue;
+        }
+        for (size_t rest = k; rest < bySize.size(); ++rest) {
+            const size_t n = sheets[bySize[rest]].face.size();
+            every[bySize[rest]] = share ? uint32_t((n + share - 1) / share) : 0;
+        }
+        break;
+    }
+    for (size_t i = 0; i < sheets.size(); ++i) {
+        if (every[i] == 0) continue;
+        const size_t at = out.size();
+        for (size_t j = 0; j < sheets[i].face.size(); j += every[i]) out.push_back(sheets[i].face[j]);
+        lines.at(sheets[i].part->line).drawnTris += uint32_t(out.size() - at);
     }
 }
 
@@ -171,7 +217,7 @@ WebLineBuilt WebMesh::build(const wl::Rope& r, uint32_t seed, const WebView& vie
     if (cone && r.splat_state >= 3 && coneInView(look_.cone, *cone, view)) {
         const Vec3 o{cone->frame.r[3].x, cone->frame.r[3].y, cone->frame.r[3].z};
         parts.push_back({index, uint32_t(tris.size()), 0, dist2(o.x, o.y, o.z)});
-        line.coneTris = parts.back().count = skinned(look_.cone, *cone, dissolve, tris);
+        line.coneTris = parts.back().count = skinned(look_.cone, nullptr, cone->frame, cone->joints, dissolve, tris);
     }
     if (r.f8a0 == 0) return line;
     if (r.f8a0 != look_.knotModels.size()) throw std::logic_error("web mesh: rope knot count is not the loaded list's");
@@ -196,6 +242,89 @@ WebLineBuilt WebMesh::build(const wl::Rope& r, uint32_t seed, const WebView& vie
                                        &knot.transform, dissolve, tris);
         line.knotTris += parts.back().count;
     }
+    return line;
+}
+
+WebLineBuilt WebMesh::buildStrand(const CineWebStrand& s, uint32_t index, const WebView& view, std::vector<WebTri>& tris, std::vector<WebPart>& parts) const {
+    WebLineBuilt line{uint16_t(index), -1, 0, 1, uint32_t(s.points.size()), toGta(s.points.front()), toGta(s.points.back()), s.radius, 0.0f, 0, 0, 0, 0, 0};
+    const Vec3 a = s.points.front();
+    const float dx = a.x - view.eye.x, dy = a.y - view.eye.y, dz = a.z - view.eye.z;
+    parts.push_back({index, uint32_t(tris.size()), 0, dx * dx + dy * dy + dz * dz});
+    line.tubeTris = parts.back().count = skinned(*s.model, s.meshes, s.frame, s.joints, 0.0f, tris);
+    return line;
+}
+
+WebLineBuilt WebMesh::buildBlanket(const WebBlanketSheet& s, uint32_t index, const WebView& view, std::vector<WebTri>& tris, std::vector<WebPart>& parts) const {
+    const msm2::assets::Model& model = *s.model;
+    struct Point {
+        GVec p, n;
+        float u, v;
+    };
+    const Mat4& first = s.joints.at(1 % s.joints.size());
+    const Mat4& last = s.joints.back();
+    WebLineBuilt line{uint16_t(index), kSheetKind, 0, 1, uint32_t(s.joints.size()), toGta({first.r[3].x, first.r[3].y, first.r[3].z}), toGta({last.r[3].x, last.r[3].y, last.r[3].z}), 0.0f, s.dissolve, 0, 0, 0, 0, 0};
+    const float dx = first.r[3].x - view.eye.x, dy = first.r[3].y - view.eye.y, dz = first.r[3].z - view.eye.z;
+    parts.push_back({index, uint32_t(tris.size()), 0, dx * dx + dy * dy + dz * dz});
+    std::vector<Mat4> skin(model.joints.size());
+    for (size_t i = 0; i < skin.size(); i++) {
+        Mat4 inverse;
+        std::memcpy(&inverse, model.joints[i].inverseBind.data(), sizeof inverse);
+        skin[i] = msm2::Mul(inverse, s.joints[i]);
+    }
+    const GVec eye = toGta(view.eye);
+    std::vector<Point> v;
+    for (const msm2::assets::ModelMesh& me : model.meshes) {
+        const uint32_t count = uint32_t(me.verts.size() / 16);
+        v.resize(count);
+        const auto* bytes = reinterpret_cast<const uint8_t*>(me.skin.data());
+        for (uint32_t i = 0; i < count; i++) {
+            // The skin batches as skinned() reads them.
+            const uint32_t cw = me.skin.at(i / 32), k = ((cw >> 21) & 15) + 1, lane = i % 32;
+            const uint8_t* data = bytes + 4 * ((cw & 0xfffff) + me.skinClusters);
+            const bool wide = cw & (1u << 20);
+            uint32_t j = (cw >> 17) & 0xf00;
+            Mat4 M{};
+            for (uint32_t w = 0; w < k; w++) {
+                const uint32_t at = k == 1 ? lane * (wide ? 2 : 1) : (lane * k + w) * (wide ? 3 : 2);
+                const float wt = k == 1 ? 1.0f : float(data[at + (wide ? 2 : 1)]) / 256.0f;
+                j = wide ? uint32_t(data[at]) | uint32_t(data[at + 1]) << 8 : k == 1 ? (data[at] | j) : j + data[at];
+                const Mat4& sk = skin.at(j);
+                for (int r = 0; r < 4; r++) M.r[r] = {M.r[r].x + sk.r[r].x * wt, M.r[r].y + sk.r[r].y * wt, M.r[r].z + sk.r[r].z * wt, 0};
+            }
+            const Vert d = decode(me.verts.data() + 16 * size_t(i), {0, 0, 0}, me.positionScale, &M);
+            int16_t uv[2];
+            std::memcpy(uv, me.verts.data() + 16 * size_t(i) + 12, 4);
+            v[i] = {d.p, d.n, float(uv[0]) / 16384.0f, float(uv[1]) / 16384.0f};  // the vertex's i16 u, v: 16384 is 1
+        }
+        const int cut = s.cut > 0 ? s.cut : kBlanketCut;
+        const float step = 1.0f / float(cut);
+        for (size_t i = 0; i + 2 < me.idx.size(); i += 3) {
+            // A net is seen from both sides: every piece is wound to face the eye (the sheet's two layers then both draw).
+            Point a = v[me.idx[i]], b = v[me.idx[i + 1]], c = v[me.idx[i + 2]];
+            if (dot(cross(sub(b.p, a.p), sub(c.p, a.p)), sub(eye, a.p)) < 0) std::swap(b, c);
+            // The piece's reach in the texture: half a piece of this triangle's longest uv side.
+            const float reach = 0.5f * step * std::max({std::fabs(b.u - a.u), std::fabs(b.v - a.v), std::fabs(c.u - a.u), std::fabs(c.v - a.v)});
+            const auto at = [&](int m, int n) {
+                const float bm = float(m) * step, cn = float(n) * step, am = 1.0f - bm - cn;
+                return Point{{a.p.x * am + b.p.x * bm + c.p.x * cn, a.p.y * am + b.p.y * bm + c.p.y * cn, a.p.z * am + b.p.z * bm + c.p.z * cn},
+                             {},
+                             a.u * am + b.u * bm + c.u * cn,
+                             a.v * am + b.v * bm + c.v * cn};
+            };
+            const auto piece = [&](const Point& p, const Point& q, const Point& r) {
+                const float cover = s.mask->at((p.u + q.u + r.u) / 3.0f, (p.v + q.v + r.v) / 3.0f, reach);
+                if (cover < kBlanketCover) return;
+                tris.push_back({p.p, q.p, r.p, 1.0f - std::min(1.0f, cover * kBlanketGain) * (1.0f - s.dissolve)});
+            };
+            for (int m = 0; m < cut; ++m) {
+                for (int n = 0; m + n < cut; ++n) {
+                    piece(at(m, n), at(m + 1, n), at(m, n + 1));
+                    if (m + n + 1 < cut) piece(at(m + 1, n), at(m + 1, n + 1), at(m, n + 1));
+                }
+            }
+        }
+    }
+    line.tubeTris = parts.back().count = uint32_t(tris.size()) - parts.back().first;
     return line;
 }
 

@@ -43,7 +43,7 @@ python3 gta/harness/impulse_cal.py [--native N] [--shapes g:b:d:l,...] # vehicle
 python3 gta/harness/oracle_shots.py [--cameras ..] [--times 0800,..] [--weathers EXTRASUNNY,..]  # -> data/gta/oracle_shots/
 python3 gta/harness/padsweep.py         # injected stick/trigger value vs what GTA reports (dead zone)
 python3 gta/harness/demo_crossgame.py [car ped truck heli shock wanted]   # docs/cross-game.md evidence
-python3 gta/harness/ipl_state.py        # IS_IPL_ACTIVE for the volumes IPL groups -> data/gta/ipl_state.json
+python3 gta/harness/gtactl.py ipl_active  # the IPL groups the plugin found active -> data/gta/ctl/ipl_active.txt (copy to data/engine/ for the offline tools)
 gta/harness/gta.sh stop                 # kills our gamescope by PID, then wineserver -k for the gta5 prefix
 ```
 

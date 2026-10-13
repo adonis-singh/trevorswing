@@ -25,6 +25,9 @@ import gtactl
 import gtalock
 
 ROOT = Path(__file__).resolve().parents[2]
+# The main checkout: gta.sh always runs from it, and a kept game loads the plugin in its gta/plugin/build.
+MAIN = Path(subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           check=True, capture_output=True, text=True).stdout.strip()).parent
 GTA = gtalock.GAME
 HARNESS = ROOT / "gta" / "harness" / "gta.sh"
 PROFILE = gtalock.PREFIX / "pfx/drive_c/users/Public/Documents/Socialclub/RUNE/GTAV Enhanced/101001101010"
@@ -75,6 +78,9 @@ def mean(a: np.ndarray, x0: int, y0: int, x1: int, y1: int) -> float:
 def classify(a: np.ndarray) -> str:
     # The X cursor sits in the top-left corner; skip it.
     top = a[0:40, 60:]
+    # ScriptHookV's "CHECK FOR SCRIPT HOOK V UPDATES ?" box on a new install: a light band across a black screen.
+    if top.max() < 8 and a[300:800].mean() > 200 and a[900:].max() < 8:
+        return "shv_update"
     if abs(top.mean() - 69) < 3 and top.std() < 2 and a[200:400, 0:300].std() < 2:
         return "calibration"
     if top.max() < 8:
@@ -131,8 +137,23 @@ def switch_to_trevor() -> None:
 def wear_save_outfit() -> None:
     """The save's underwear outfit (GOAL "Outfit"; read in para2-20261001-175728), which the engine imports too. The
     character switch sometimes dresses Trevor in cargo trousers instead (legs 18/10 in outfit-20261001-204317)."""
-    outfit = json.loads((ROOT / "data/engine/outfit_save.json").read_text())
+    path = ROOT / "data/engine/outfit_save.json"
     p = gtactl.send("native PLAYER_PED_ID i")
+    if not path.exists():
+        # A new machine: the outfit GTA dressed him in after the switch is the save's, unless it is the switch's cargo
+        # trousers (legs 18). Kept for every later boot.
+        get = lambda name, *a: int(gtactl.send(" ".join(["native", name, "i", f"i:{p}", *a])))  # noqa: E731
+        outfit = {"model": gtactl.send(f"native GET_ENTITY_MODEL x i:{p}"),
+                  "components": [{"component": c, "drawable": get("GET_PED_DRAWABLE_VARIATION", f"i:{c}"),
+                                  "texture": get("GET_PED_TEXTURE_VARIATION", f"i:{c}"),
+                                  "palette": get("GET_PED_PALETTE_VARIATION", f"i:{c}")} for c in range(12)],
+                  "props": [{"anchor": a, "index": get("GET_PED_PROP_INDEX", f"i:{a}"),
+                             "texture": get("GET_PED_PROP_TEXTURE_INDEX", f"i:{a}")} for a in range(13)]}
+        if outfit["components"][4]["drawable"] == 18:
+            raise RuntimeError("the switch dressed Trevor in cargo trousers: boot again to record the save's outfit")
+        path.write_text(json.dumps(outfit, indent=1) + "\n")
+        print(f"recorded the save's outfit in {path}", flush=True)
+    outfit = json.loads(path.read_text())
     for c in outfit["components"]:
         gtactl.send(f"native SET_PED_COMPONENT_VARIATION v i:{p} i:{c['component']} i:{c['drawable']} "
                     f"i:{c['texture']} i:{c['palette']}")
@@ -143,6 +164,39 @@ def wear_save_outfit() -> None:
             gtactl.send(f"native SET_PED_PROP_INDEX v i:{p} i:{pr['anchor']} i:{pr['index']} i:{pr['texture']} b:1 i:0")
     legs = gtactl.send(f"native GET_PED_DRAWABLE_VARIATION i i:{p} i:4")
     assert int(legs) == outfit["components"][4]["drawable"], legs
+
+
+def place(location: str, shot_path: str) -> None:
+    """Trevor in the save's outfit at `location` in third person with the gameplay camera behind him, as a boot leaves
+    him (a kept game's next session starts from here too)."""
+    wear_save_outfit()
+    # GTA mode for the placement and the camera checks: on foot with fists Trevor would be in MSM2 mode (its camera).
+    gtactl.send("swing_hold")
+    x, y, z, h = LOCATIONS[location]
+    print(gtactl.send(f"tp {x} {y} {z} {h}", 60), flush=True)
+    # The save uses first-person on foot; SET_FOLLOW_PED_CAM_VIEW_MODE(1) = third person, medium distance.
+    gtactl.send("native SET_FOLLOW_PED_CAM_VIEW_MODE v i:1")
+    # After the teleport the gameplay camera keeps a stale orbit; snap it behind Trevor.
+    gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
+    gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_PITCH v f:0 f:1")
+    gtactl.send("weather EXTRASUNNY")
+    # Some switch scenes (131,-1296; 434,-1463; 488,-1342; 292,191) keep a script camera after the switch completes,
+    # and some create it a few seconds late. Holding W or RENDER_SCRIPT_CAMS off does not end it; these two do
+    # (switchprobe-20261001-030840), repeated until the gameplay camera has rendered for 3 s in a row.
+    deadline = time.time() + 30
+    steady = 0
+    while steady < 3:
+        if time.time() > deadline:
+            sh("shot", shot_path)
+            raise RuntimeError(f"gameplay camera not rendering after boot; screenshot {shot_path}")
+        if gtactl.send("native IS_GAMEPLAY_CAM_RENDERING b") == "1":
+            steady += 1
+        else:
+            steady = 0
+            gtactl.send("native DESTROY_ALL_CAMS v b:1")
+            gtactl.send("native STOP_CUTSCENE_IMMEDIATELY v")
+        time.sleep(1)
+    gtactl.send("swing_own")
 
 
 def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots/gta/boot_freeroam.png")) -> float:
@@ -171,6 +225,10 @@ def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots
             print(f"{time.time() - t0:6.1f}s calibration -> Enter", flush=True)
             sh("key", "Return")
             time.sleep(3)
+        elif kind == "shv_update":
+            print(f"{time.time() - t0:6.1f}s ScriptHookV update prompt -> No", flush=True)
+            sh("key", "n")
+            deadline += 120
         elif kind == "landing_other":
             print(f"{time.time() - t0:6.1f}s landing page -> next tab", flush=True)
             sh("key", "e")
@@ -197,35 +255,8 @@ def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots
                         "switch to Trevor")
         print(f"{time.time() - t0:6.1f}s switched to Trevor at {st['pos']}", flush=True)
 
-    wear_save_outfit()
-    # GTA mode for the placement and the camera checks: on foot with fists Trevor would be in MSM2 mode (its camera).
-    gtactl.send("swing_hold")
-    x, y, z, h = LOCATIONS[location]
-    print(gtactl.send(f"tp {x} {y} {z} {h}", 60), flush=True)
-    # The save uses first-person on foot; SET_FOLLOW_PED_CAM_VIEW_MODE(1) = third person, medium distance.
-    gtactl.send("native SET_FOLLOW_PED_CAM_VIEW_MODE v i:1")
-    # After the teleport the gameplay camera keeps a stale orbit; snap it behind Trevor.
-    gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
-    gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_PITCH v f:0 f:1")
-    gtactl.send("weather EXTRASUNNY")
-    # Some switch scenes (131,-1296; 434,-1463; 488,-1342; 292,191) keep a script camera after the switch completes,
-    # and some create it a few seconds late. Holding W or RENDER_SCRIPT_CAMS off does not end it; these two do
-    # (switchprobe-20261001-030840), repeated until the gameplay camera has rendered for 3 s in a row.
-    deadline = time.time() + 30
-    steady = 0
-    while steady < 3:
-        if time.time() > deadline:
-            sh("shot", shot_path)
-            raise RuntimeError(f"gameplay camera not rendering after boot; screenshot {shot_path}")
-        if gtactl.send("native IS_GAMEPLAY_CAM_RENDERING b") == "1":
-            steady += 1
-        else:
-            steady = 0
-            gtactl.send("native DESTROY_ALL_CAMS v b:1")
-            gtactl.send("native STOP_CUTSCENE_IMMEDIATELY v")
-        time.sleep(1)
+    place(location, shot_path)
     print(f"{time.time() - t0:6.1f}s gameplay camera rendering", flush=True)
-    gtactl.send("swing_own")
     boot = time.time() - t0
     (gtalock.RUN / "boot_time").write_text(f"{boot:.1f}\n")
     time.sleep(2)

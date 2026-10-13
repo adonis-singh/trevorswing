@@ -20,12 +20,14 @@
 #include "msm2host/attach_world.h"
 #include "msm2host/coords.h"
 #include "msm2host/host.h"
+#include "msm2host/wam.h"
 #include "msm2host/input.h"
 #include "msm2host/mxcsr.h"
 #include "msm2host/padscript.h"
 #include "msm2host/perks.h"
 #include "msm2host/selftest.h"
 #include "msm2host/settings.h"
+#include "msm2host/webshooter.h"
 #include "native_table.h"
 #include "natives.h"
 
@@ -369,11 +371,9 @@ void logTick() {
     // Output::camera is the actual SET_CAM_* command after native CameraBlend/effects; raw hcam_* stays separate.
     char cameraRow[192] = ",,,,,,";
     if (hf.cameraWritten) {
-        const msm2host::GVec cp = msm2host::toGta(msm2host::row(hf.out.camera, 3));
-        const msm2host::GVec cr = msm2host::camRotation(msm2host::toGta(msm2host::row(hf.out.camera, 2)),
-                                                     msm2host::toGta(msm2host::row(hf.out.camera, 1)));
-        snprintf(cameraRow, sizeof cameraRow, "%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f", cp.x, cp.y, cp.z,
-                 cr.x, cr.y, cr.z, hf.out.cameraFov);
+        const msm2host::GtaCamera shown = msm2host::gtaCamera(hf.out.camera, hf.out.cameraFov);
+        snprintf(cameraRow, sizeof cameraRow, "%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f", shown.position.x, shown.position.y, shown.position.z,
+                 shown.rotation.x, shown.rotation.y, shown.rotation.z, shown.fov);
     }
     V3 cam = v3(CAMERA::GET_FINAL_RENDERED_CAM_COORD());
     V3 camRot = v3(CAMERA::GET_FINAL_RENDERED_CAM_ROT(2));
@@ -391,7 +391,7 @@ void logTick() {
     int frame = MISC::GET_FRAME_COUNT();
     fprintf(g_csv, "%d,%d,%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%.3f,%s,%.3f,%.3f,%.3f,%u,%d,"
                    "%.4f,%s,%d,%.4f,%d,%d,%d,%d,%d,%lld,%s,%d,%s,%s,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,0x%08X,"
-                   "0x%08X,%.4f,%.4f,%.4f,%.4f,%d,%.4f,%.4f,%.4f,%.3f,%d,%d,%d,%u,0x%08X,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%s,%d,0x%08X,%d,0x%08X,%.3f,%.3f,%.3f,%.6f,%.6f,%.6f,%d,%s,%.3f,%d,%d,%lld,%d,%d,%d,%d,0x%08X,%d,%d,%s,%d,%d,%u,%u,%d,%u,%d,0x%08X,%u,%d,%d,%u,0x%08X,%u,0x%08X,%d,%d,%d,0x%08X,%.4f,%.4f,%s,%.3f,%.3f\n",
+                   "0x%08X,%.4f,%.4f,%.4f,%.4f,%d,%.4f,%.4f,%.4f,%.3f,%d,%d,%d,%u,0x%08X,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%s,%d,0x%08X,%d,0x%08X,%.3f,%.3f,%.3f,%.6f,%.6f,%.6f,%d,%s,%.3f,%d,%d,%lld,%d,%d,%d,%d,0x%08X,%d,%d,%s,%d,%d,%u,%u,%d,%u,%d,0x%08X,%u,%d,%d,%u,0x%08X,%u,0x%08X,%d,%d,%d,0x%08X,%.4f,%.4f,%s,%.3f,%.3f,%s,%d,%s\n",
             frame, MISC::GET_GAME_TIMER(), MISC::GET_FRAME_TIME(), pos.x, pos.y, pos.z, vel.x,
             vel.y, vel.z, ENTITY::GET_ENTITY_HEADING(p), rot.x, rot.y, rot.z, ENTITY::IS_ENTITY_IN_AIR(p),
             PED::IS_PED_RAGDOLL(p), PED::CAN_PED_RAGDOLL(p), ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p),
@@ -419,7 +419,8 @@ void logTick() {
             hf.out.meleeMove, hf.out.meleeTargets, hf.out.meleeState, hf.out.pickCalls, hf.out.pickType, hf.out.pickKind,
             hf.out.pickHalo, hf.out.pickHandle, hf.out.wamPeds, current, WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(p, true),
             PED::IS_PED_SWITCHING_WEAPON(p), HUD::IS_HUD_COMPONENT_ACTIVE(19), HUD::HUD_GET_WEAPON_WHEEL_CURRENTLY_HIGHLIGHTED(),
-            an.taskBlend(), layer0 ? layer0->blendSecs : -1.0f, hf.audioPosts.c_str(), hf.rumbleLeft, hf.rumbleRight);
+            an.taskBlend(), layer0 ? layer0->blendSecs : -1.0f, hf.audioPosts.c_str(), hf.rumbleLeft, hf.rumbleRight,
+            g_host.enemyRow().c_str(), g_host.active() ? hf.out.combatCamera : 0, msm2host::fireAnimStatus(graph).c_str());
 
     int bones = ENTITY::GET_ENTITY_BONE_COUNT(p);
     if (bones != g_boneCount) throw std::runtime_error(fmt("ped has %d bones, the log has %d", bones, g_boneCount));
@@ -791,7 +792,7 @@ void handle(long id, const std::vector<std::string>& a) {
             g_webs = open("_webs");
             msm2host::answers::open(g_dir + "\\" + a[1] + "_answers.bin");
             // Host::tick retains the actual pad read and its dt even while GTA owns locomotion.
-            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov,clock_h,clock_m,clock_s,weather_from,weather_to,weather_mix,drift_x,drift_y,drift_z,host_fall,anchor_x,anchor_y,anchor_z,lt,perch_lock,perch_lock_ready,perch_found,perch_count,graph_class,graph_swing_angle,graph_lean,graph_twist,graph_flop,graph_swing_time,graph_direction_pitch,hcam_x,hcam_y,hcam_z,hcam_rx,hcam_rz,host_dt,interior,room,collided,hit_material,hit_nx,hit_ny,hit_nz,input_dt,pad_rx,pad_ry,camera_written,host_cam_x,host_cam_y,host_cam_z,host_cam_rx,host_cam_ry,host_cam_rz,host_cam_fov,anim_release,sq_build,sq_free,sq_us,sq_swaps,wings,wings_drawable,health,weapon,phone,settled,last_exit,aiming,control,tm801,tm802,combat,melee_move,melee_targets,melee_state,pick_calls,pick_type,pick_kind,pick_halo,pick_handle,wam_peds,weapon_current,weapon_object,weapon_switching,wheel,wheel_pick,anim_task_blend,graph_blend,audio_posts,rumble_left,rumble_right\n");
+            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov,clock_h,clock_m,clock_s,weather_from,weather_to,weather_mix,drift_x,drift_y,drift_z,host_fall,anchor_x,anchor_y,anchor_z,lt,perch_lock,perch_lock_ready,perch_found,perch_count,graph_class,graph_swing_angle,graph_lean,graph_twist,graph_flop,graph_swing_time,graph_direction_pitch,hcam_x,hcam_y,hcam_z,hcam_rx,hcam_rz,host_dt,interior,room,collided,hit_material,hit_nx,hit_ny,hit_nz,input_dt,pad_rx,pad_ry,camera_written,host_cam_x,host_cam_y,host_cam_z,host_cam_rx,host_cam_ry,host_cam_rz,host_cam_fov,anim_release,sq_build,sq_free,sq_us,sq_swaps,wings,wings_drawable,health,weapon,phone,settled,last_exit,aiming,control,tm801,tm802,combat,melee_move,melee_targets,melee_state,pick_calls,pick_type,pick_kind,pick_halo,pick_handle,wam_peds,weapon_current,weapon_object,weapon_switching,wheel,wheel_pick,anim_task_blend,graph_blend,audio_posts,rumble_left,rumble_right,enemy,combat_camera,fire_anim\n");
             g_boneCount = ENTITY::GET_ENTITY_BONE_COUNT(p);
             fprintf(g_bones, "frame");
             for (int i = 0; i < g_boneCount; ++i) fprintf(g_bones, ",b%d_x,b%d_y,b%d_z,b%d_rx,b%d_ry,b%d_rz", i, i, i, i, i, i);
@@ -812,8 +813,9 @@ void handle(long id, const std::vector<std::string>& a) {
         }
         reply(id, "ok", "");
     } else if (c == "anim_blend") {
-        // anim_blend dict c0 c1 c2 w0 w1 w2 phase blend_in blend_out | anim_blend off: weights and phase are
-        // re-applied every frame; other clips start a new blend over the running one, as AnimDriver does
+        // anim_blend dict c0 c1 c2 w0 w1 w2 phase blend_in blend_out [filter0 filter1 filter2] | anim_blend off: weights and phase are
+        // re-applied every frame; other clips start a new blend over the running one, as AnimDriver does; the filters are
+        // GTA bone mask names (BONEMASK_ARMONLY_R), 0 for none
         if (a.at(1) == "off") {
             g_blendProbe.stop(0.0f);
             g_blendProbe.ped = 0;
@@ -825,13 +827,16 @@ void handle(long id, const std::vector<std::string>& a) {
         std::string dict = a.at(1);
         std::string clips[3] = {a.at(2), a.at(3), a.at(4)};
         float blendIn = f(a, 9), blendOut = f(a, 10);
+        uint32_t filters[3] = {};
+        for (size_t i = 0; i < 3 && a.size() > 11 + i; ++i)
+            filters[i] = a[11 + i] == "0" ? 0u : static_cast<uint32_t>(MISC::GET_HASH_KEY(a[11 + i].c_str()));
         if (g_blendProbe.ped && std::equal(clips, clips + 3, g_blendClips)) {
             reply(id, "ok", "updated");
             return;
         }
         std::copy(clips, clips + 3, g_blendClips);
         int start = MISC::GET_FRAME_COUNT();
-        g_tasks.push_back({id, [id, dict, clips, start, blendIn, blendOut]() {
+        g_tasks.push_back({id, [id, dict, clips, start, blendIn, blendOut, filters]() {
                                g_blendProbe.ped = player();
                                bool loaded = g_blendProbe.load(dict.c_str());
                                if (!loaded && MISC::GET_FRAME_COUNT() - start < 300) {
@@ -845,6 +850,7 @@ void handle(long id, const std::vector<std::string>& a) {
                                }
                                const float phases[3] = {g_blendPhase, g_blendPhase, g_blendPhase};
                                const std::string dicts[3] = {dict, dict, dict};
+                               g_blendProbe.setFilters(filters);
                                g_blendProbe.playBlend(dicts, clips, g_blendWeights, phases, blendIn, blendOut,
                                                       msm2host::kAnimHoldLast | msm2host::kAnimSecondary);
                                reply(id, "ok", "playing");
@@ -1000,6 +1006,31 @@ void handle(long id, const std::vector<std::string>& a) {
         // play [0|1]: live play's fatal hand-back (g_play) off/on; replies the setting
         if (a.size() > 1) g_play = n(a, 1);
         reply(id, "ok", fmt("play=%d", g_play));
+    } else if (c == "web_spin") {
+        // web_spin: the web throw's vehicle (the hero's HeroStateWebYankAndThrow on a vehicle, msm2host::HostWebWhip; the pad starts it): replies the vehicle on
+        // the web now and the vehicles thrown so far
+        reply(id, "ok", fmt("carried=%d throws=%d", g_host.cross().carried(), g_host.cross().throws));
+    } else if (c == "one_hit") {
+        // one_hit [0|1]: the one-hit rule (msm2host::g_oneHit) off / on; replies the setting
+        if (a.size() > 1) msm2host::g_oneHit = n(a, 1) != 0;
+        reply(id, "ok", fmt("one_hit=%d", int(msm2host::g_oneHit)));
+    } else if (c == "focus_full") {
+        // focus_full [0|1]: the hero's focus bars kept full (msm2host::g_focusFull) off / on; replies the setting
+        if (a.size() > 1) msm2host::g_focusFull = n(a, 1) != 0;
+        reply(id, "ok", fmt("focus_full=%d", int(msm2host::g_focusFull)));
+    } else if (c == "combat_camera") {
+        // combat_camera [0|1]: MSM2's combat camera in fights (msm2host::g_combatCamera, HostCombatCamera) off / on; replies the setting
+        if (a.size() > 1) msm2host::g_combatCamera = n(a, 1) != 0;
+        reply(id, "ok", fmt("combat_camera=%d", int(msm2host::g_combatCamera)));
+    } else if (c == "ipl_active") {
+        // ipl_active: writes the IPL groups the host's map collision took from the running game, one per line, to
+        // <ctl>/ipl_active.txt (the offline tools' data/engine/ipl_active.txt); replies the count
+        const std::vector<std::string> groups = g_host.world().iplActive();
+        FILE* f = fopen((g_dir + "\\ipl_active.txt").c_str(), "wb");
+        if (!f) throw std::runtime_error("ipl_active: cannot write " + g_dir + "\\ipl_active.txt");
+        for (const std::string& g : groups) fprintf(f, "%s\n", g.c_str());
+        fclose(f);
+        reply(id, "ok", fmt("groups=%d", int(groups.size())));
     } else if (c == "swing") {
         // swing [0|1]: the mod on (MSM2 mode whenever Trevor is on foot with fists) or off (GTA's); replies the host status
         if (a.size() > 1) g_host.enabled = n(a, 1);
@@ -1636,7 +1667,7 @@ extern "C" __declspec(dllexport) void core_init() {
         const std::string core = winPath("TREVORSWING_CORE");
         g_host.init(winPath("TREVORSWING_VOLUMES"), winPath("TREVORSWING_LEDGEPATHS"), winPath("TREVORSWING_TUNING"),
                     winPath("TREVORSWING_ANIMGRAPH"),
-                    winPath("TREVORSWING_ENGINE_CACHE"), winPath("TREVORSWING_IPL"), winPath("TREVORSWING_MSM2"),
+                    winPath("TREVORSWING_ENGINE_CACHE"), winPath("TREVORSWING_MSM2"),
                     core.substr(0, core.find_last_of('\\') + 1) + "TrevorSwingExeTls.dll", g_dir + "\\wwise.log");
     } catch (const std::exception& e) {
         reply(0, "evt", std::string("init_error ") + e.what());
@@ -1679,6 +1710,7 @@ extern "C" __declspec(dllexport) int core_tick() {
         squareTick();
         hitTick();
         for (const std::string& e : g_host.takeThreatEvents()) reply(0, "evt", "threat " + e);
+        for (const std::string& e : msm2host::takeWamStarts()) reply(0, "evt", fmt("wam_start frame=%d %s", MISC::GET_FRAME_COUNT(), e.c_str()));
         if (!g_host.notice.empty()) {
             reply(0, "evt", fmt("notice frame=%d %s", MISC::GET_FRAME_COUNT(), g_host.notice.c_str()));
             if (g_play && g_settings.notices) showNotice(g_host.notice);

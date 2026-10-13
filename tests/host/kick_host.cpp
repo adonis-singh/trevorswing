@@ -20,6 +20,7 @@
 // frame until 2 s after its stop (WebShooterLine's Die 0x1033870 at the end of its timer, its rope's dissolve), and
 // then nothing is left.
 // Usage: kick_host <high_swings.tst> <data/anim/graph>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -86,6 +87,9 @@ void scenario(const char* name, float height, const std::vector<Plane>& extra, c
   Vec3 lineFar{};
   int stopped = -1;  // the frame its rope was released (the line's Stop)
   bool grounded = false;
+  // Output::strike (ours: the host's throw of the vehicles and props at the hero's hit): the frames it is set and the state of each.
+  std::string strikes;
+  int kickStrikes = 0, otherStrikes = 0;
   for (int f = 0; f < 600 && end < 0; ++f) {
     Pad pad;
     if (kicked < 0 && f < kHoldFrames) pad.buttons = Pad::X;
@@ -124,6 +128,10 @@ void scenario(const char* name, float height, const std::vector<Plane>& extra, c
         if (holdFrom < 0) holdFrom = f;
         holdTo = f;
       }
+    }
+    if (out.strike) {
+      strikes += " " + last + "@" + std::to_string(f);
+      (last == "swing_kick" ? kickStrikes : otherStrikes)++;
     }
     if (kicked < 0 && last == "swing_kick") kicked = f;
     if (kicked >= 0 && contact < 0 && last == "swing_kick" && out.pos.y - kPedOrigin < 0.05f) contact = f;
@@ -182,8 +190,48 @@ void scenario(const char* name, float height, const std::vector<Plane>& extra, c
     std::snprintf(fade, sizeof fade, "; hand-back @%d %.3f s after the line's stop @%d: updated to @%d, died @%d (%.3f s)",
                   end, float(end - stopped) * kDt, stopped, updated, gone - 1, life);
   }
-  std::printf("%s: %s; kick ground contact %s, lowest feet %.3f m%s%s%s\n", name, sequence.c_str(),
-              contact < 0 ? "none" : ("@" + std::to_string(contact)).c_str(), lowest, dodge.c_str(), web, fade);
+  // The swing kick strikes once, on the frame after its clip crosses its SyncedAnimImpactEvent (a kick that leaves for the wall dodge before that does not).
+  const bool leftEarly = std::find(states.begin(), states.end(), "dodge_to_wall") != states.end();
+  if (kickStrikes > 1 || otherStrikes > 1 || (kickStrikes == 0 && !leftEarly)) fail(name, end, "the kick's strike:" + strikes + " in " + sequence);
+  std::printf("%s: %s; kick ground contact %s, lowest feet %.3f m%s%s%s; strikes:%s\n", name, sequence.c_str(),
+              contact < 0 ? "none" : ("@" + std::to_string(contact)).c_str(), lowest, dodge.c_str(), web, fade, strikes.empty() ? " none" : strikes.c_str());
+  std::fflush(stdout);
+}
+
+// The air melee alone (X tapped in a fall, no target: combo_air_1 in HeroStateMeleeAir): Output::strike once, in melee_air, when its clip crosses its
+// SyncedAnimImpactEvent (ours: the host throws the vehicles and props in reach there).
+void airTap(const char* tuning, const char* graph) {
+  Planes world;
+  GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
+  auto traversal = makePorted(tuning, anim);
+  Seed seed{{0, kPedOrigin + 60.0f, 0}, {0, 0, 6}, {0, 0, 1}, kCamera, 0.0f, 0.0f, {}};
+  traversal->enter(seed, world);
+  Observed observed{seed.pos, seed.vel};
+  std::string sequence, last, strikes;
+  int inAir = 0, elsewhere = 0, entered = -1;
+  for (int f = 0; f < 120; ++f) {
+    Pad pad;
+    if (f < 3) pad.buttons = Pad::X;
+    Output out{};
+    try {
+      out = traversal->step(kDt, kDt, pad, observed, world);
+    } catch (const std::exception& e) {
+      fail("air_tap", f, std::string("threw: ") + e.what() + ": " + sequence);
+    }
+    observed = {out.pos, out.vel};
+    if (last != out.state) {
+      last = out.state;
+      sequence += (sequence.empty() ? "" : " ") + last + "@" + std::to_string(f);
+      if (last == "melee_air" && entered < 0) entered = f;
+    }
+    if (out.strike) {
+      strikes += " " + last + "@" + std::to_string(f);
+      (last == "melee_air" ? inAir : elsewhere)++;
+    }
+  }
+  if (entered < 0) fail("air_tap", 0, "no air melee: " + sequence);
+  if (inAir != 1 || elsewhere != 0) fail("air_tap", entered, "the air melee's strike:" + strikes + " in " + sequence);
+  std::printf("air_tap: %s; strikes:%s\n", sequence.c_str(), strikes.c_str());
   std::fflush(stdout);
 }
 
@@ -200,5 +248,6 @@ int main(int argc, char** argv) {
   scenario("kick_side", 60.0f, {{{0, -1, 0}, -80.0f}, {{-1, 0, 0}, -8.0f}}, {"fall", "melee_air", "swing_kick", "fall"}, argv[1], argv[2]);
   scenario("kick_wall", 30.0f, {{{0, -1, 0}, -50.0f}, {{0, 0, -1}, -7.0f}},
            {"fall", "melee_air", "swing_kick", "dodge_to_wall", "fall", "jump_land_idle", "idle"}, argv[1], argv[2]);
+  airTap(argv[1], argv[2]);
   return 0;
 }
