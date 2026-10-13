@@ -1969,3 +1969,76 @@ Cherry-picked on main 4bbb1a1f2 in data/worktrees/claude-phase1; no conflict; wh
     dev/airslow-1 and dev/finisher-feel-1's order.
 - Next: the hand pick 0x115bae0 and 0x187cc70, the Firing state's animation side, the slow motion's frame-exact replay on
   dev/airslow-1, the warp query 0x28c7f70; host scenarios for the three surviving default-seed mutants.
+
+## 10-13 (Round twenty-one, Sonnet 5.5) The fire animation on the hero (the user's note on clip 10: "trevors hands don't do the animation of webbing them up")
+
+Start: the three dirty files committed as a WIP (0e9ded0eb), `git merge main` (04554143b), no reset or stash. No game was started; nothing here was seen live. Addresses and layouts:
+docs/re/web-shooter.md "Round twenty-one". Evidence marks: [run] a command of mine, [read] the exe's decompile / disassembly (re/ida.sh decomp, re/disasm.py).
+
+### What MSM2 requests (stance 3, the install's triggers)
+- [read, run: state_weapon_firing_replay on 37 exit dumps] The Firing state's OnEnter requests, on the hero graph, **Dual_Fire_Right 0x7da387ea (animset layer 4) for the right hand and
+  Dual_Fire_Left 0x10dfef3d (layer 3) for the left** (0x146f1c0: AnimGraph_Request with the default blend, the handle in +0x114). The additive pair (Dual_Fire_Add_*, 0x146f0e0) is **not
+  asked for**: the triggers' additive name is empty (+0x13c is 0 in 37 of 37 dumps; the replay checks it now). The state's +0x184 (AllowEarlyTransitionEvent time) is 1e30 in 37 of 37.
+- [run: the graph data, a probe] Both classes are **additive** (class flags 0x303: bit 1), 0.4 s long, blend words 0.1 s in / 0.25 s out, a 1-D blend over Aim_Horizontal of five
+  Aggro_Dual_Aim_Fire_<hand>_{L180,L090,C000,R090,R180} clips. They have no fire event (0xf1e15095) and no early transition; the fire event is in the stance 0 classes (Fire_Right_Full 0.1 s).
+- [read] The rate: DefaultFireAnimTime / fire time = 1.0 until the shot's time; from the fire time on, **each batch (0x1470990) sets the rate to the clip's rest / PostFireDuration**
+  (0.3 s): 1.2 at the shot, 0.5 after 0.3 s, 0.15 at the state's end. OnExit (0x146ea70) for a re-entry (the next tap's state) **keeps** the animation; for the last state it releases
+  it (a blend out of 0.25 s).
+- The hands in the takes (the replay prints them): bursts alternate (R L R / L R L); a burst's first hand is not the opposite of the last one's. The hand pick 0x115bae0 is not
+  ported; the host starts every burst with the right hand and alternates.
+- [read] The base animation (0x14702a0): nothing is requested with the install's config (AimDefaultAnimName is not authored: hash 0; the aim-driver table applies to Move_Intro and others).
+
+### What the host did before and does now
+- Before: the fire animation was not requested or played (a fake entity handle 1); the hero showed HeroStateStationaryFire's Dual_Aim_Full and nothing else.
+- Now ([run] webfire_anim_host): `webshooter.cpp AnimEnv` is the ported code's engine (FiringAnimEnv) on the hero graph: Request, entity images of the graph's instances (flags, phase,
+  duration, rate), event times from the installed clips (`SwingAnim::eventRange`: 0x28d7820), Release, SetVar, flags/pins; the entry's timers request the animation, the batch
+  (base animation, weights) runs on the hero actor's dt each frame, OnExit runs on the state's end (IdleReady) and on a re-entry. Per tap (RB x 3, 40 and 18 frames apart, a ped 7 m ahead by a
+  wall): the fire animation of the hand is on the graph on the Firing entry's frame (press + 5), layer 4 right / 3 left, weight 0.17 .. 1.0 in 6 frames, its rate 1.0 then the PostFire
+  curve, the web hand's locator moves 0.15 .. 0.55 m relative to the chest, the last animation blends out over 15 frames; the hands R L R; a re-entry keeps the old animation at weight 1.
+  In the air (airfire_host, four scenarios) the first fire animation is on the graph on the AirFire entry's frame. The plugin's status line and combat.csv have `fire_anim`.
+
+### What the GTA player does NOT show (the user's note stands until this is done)
+anim.cpp plays only layer 0's baked clips through three TASK_SCRIPTED_ANIMATION priorities. The fire classes are **additive layer 3 / 4 classes**: not in the bake (bake_classes.py bakes
+layer 0 only and asserts it), and a baked copy would be additive deltas (identity where untouched), not a pose GTA can play. I tried the list entry (OVERLAYS) and reverted it: it would
+bake something GTA cannot use. The bake itself was not run (no wall-clock to record). Two ways to GTA playback, neither tried (no game):
+1. **Composite bake** (offline, no GTA unknowns): per hand, per Dual_Aim_Full grid point (Aim_Horizontal 5 x Aim_Vertical phase 11) and per frame of Dual_Fire_<hand> (12 at 30 fps), the pose
+   base(h, v) + the additive fire clip (bake_swing.py's Pose additive: q = qb * qa, t = ta + tb) at weight 1, retargeted like any class: 2 x 55 clips x 12 frames. AnimDriver plays the composite
+   grid triangle at the fire instance's phase while the fire instance exists and crossfades to and from the base grid as a new task over the class's blend times (0.1 in / 0.25 out; the
+   `stack()` path of anim.cpp already starts a crossfading task). Assumes the base is static over the 0.4 s (Dual_Aim_Full's phase is the aim pitch, so it is).
+2. GTA's additive flag / bone filter on the third priority (AF_ADDITIVE, BONEMASK_ARMONLY_R / _L): unknown how GTA treats a retargeted delta clip; needs a live experiment.
+
+### Tests ([run], tools/capped.sh, ulimit -c 0; load 8 .. 18)
+- **state_weapon_firing_anim_oracle** (new, tests/state/): fire 0x146f1c0 / additive 0x146f0e0 / prepare 0x146f340 (1,000,000 cases), weights 0x1470990 (1,000,000: stance 0 91k, 1 286k, 2 90k,
+  3 441k, 4 91k; 416k releases; thresholds hit exactly: the pitch hold, the wrist snap and the fire time at 30 / 15 / 15 %), OnExit 0x146ea70 (1,000,000: 350k re-entries, 227k stance 2),
+  **seeds 1 and 7, 0 mismatches**. The first run found my stub wrong (State_TimeInState returns a float, not a double), not the port. Not covered, said in the test: the mirror 0x1470e70 (the manager's
+  +0x8f1 bit 3: the oracle clears it) and the base animation 0x14702a0 (the host does not reach them with the install's config).
+- **Oracle mutants (15, 300,000 cases): 15 of 15 caught**: the early time >= 0; the fire time `>`; the pitch hold `>=` / `> 0`; the early release `>`; PostFireDuration `>= 0`; the exit's looping test dropped;
+  the blend's max dropped; the hand `< 2`; the wrist snap `>`; a pinned tag dropped; the additive test inverted; the aim span swapped; rate 1 kept at 0; the additive time not reset.
+- **webfire_anim_host** (new, tests/host/; the run fails on a failed check, it did not at first): per tap the request within 10 frames of the press, the layer, blend in over >= 4 frames from < 0.5,
+  rate 1 until the shot and the PostFire curve after, the hand moves > 5 cm, the last animation blends out over >= 4 frames, the hands alternate in the burst, a re-entry keeps the old one at weight 1, the
+  fire_anim status; also that the Dual_Fire clips have neither a fire event nor an early transition and that Fire_Right_Full's fire event is 0.1 s from the installed clips.
+- **Host mutants (8 relevant)**: caught by webfire_anim_host: no request (also airfire_host, webshooter_host), the weights batch not run, no exit, the rate not passed to the instance, the re-entry exit
+  releasing, the fire animation not requested at the entry. **Survived**: the probe's fire event time and the early time read as none (equivalent: no Dual_Fire clip has either event; the mechanism is checked by
+  Fire_Right_Full's 0.1 s on eventRange only), the re-entry exit not run (equivalent for the graph: only the manager's hand weights, which nothing reads).
+- Exact names, all pass: webfire_anim_host, airfire_host (now also checks the fire animation in the air), webshooter_host, webthrow_host, enemy_host, webstrike_host, webwhip_host, melee_weblines_host,
+  ranged_target_host, animdriver_host, state_weapon_firing_oracle, state_weapon_firing_replay (now +0x13c, +0x184 and the hands), state_weapon_poll_oracle / _replay, state_weapon_config,
+  state_web_shooter_input_oracle, state_stationary_fire_oracle, state_air_fire_oracle (19 of 19); the 12 hosts on tests/host/ped_world.h (which now records the hero graph per frame) pass. The whole tree builds.
+  The plugin's cross build was not run (tools/headcheck.sh at the merge does; main.cpp and host.cpp changes are one status word and one csv column, `fireAnimStatus` is compiled by tse_traversal).
+
+### Ours / Not sure of
+- Ours: the hand of a burst's first shot (the right); `fire_anim` (diagnostic); `Graph::SetInstanceRate` and `SwingAnim::eventRange` (the engine calls under MSM2's code, the latter over the existing 0x28d7820 port).
+- Not sure of: that a hand's animation in R L R really stays on its layer at the end of its clip (the exit's re-entry branch is read and oracle-checked; no take records the graph, and the graph's
+  treatment of an ended instance above layer 0 is the port's); the exact rate curve (the code is read twice: IDA and the disassembly agree); the additive composition on the pose (the native pose VM's,
+  not checked against a take).
+- Not done: the GTA playback (above), the hand pick 0x115bae0, the base animation's and the mirror's oracle, the AllowEarlyTransition path (no clip has one).
+
+### What the lead should look at (gta/harness/combat_check.py; both need the plugin rebuilt from a commit with this branch)
+1. Ground: `--button RB --peds 1 --presses 3 --gap 0.7 --dist 8.6 --heading 100` (the r17-wall recipe: the ped by the plaza wall). In combat.csv the new column **fire_anim** reads `-` before the first
+   tap, then `R0.17 .. R1.00` from the Firing entry (press + 5 frames), `R1.00,L0.17 ..` for the second tap, and falls to `-` about 0.25 s after the state's end. That is the hero graph; the video's frames show
+   whether Trevor's arms move (they will not until the GTA playback above exists: the clips GTA plays are layer 0's, graph_class stays 21fdeac3).
+2. Air: `--button RB --peds 1 --presses 3 --gap 0.3 --jump 0.3 --dist 6 --survive`: fire_anim from the AirFire entry (state air_fire).
+3. Nothing else changed in what GTA plays: a regression would be a fatal line or a changed ped result (dead at about 3.25 s with 4 presses).
+
+### For the next worker
+1. The composite bake and the AnimDriver crossfade above (the user's note needs it), or the live experiment with the additive flag.
+2. The hand pick 0x115bae0 (the takes' first hands of bursts), then 0x187cc70.
