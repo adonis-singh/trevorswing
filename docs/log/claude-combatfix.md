@@ -948,7 +948,7 @@ The host's answers in MSM2's place, **[ours]**:
   and ran none of that exit there before either: the manager's and the move's end come with the next move or the landing, as before this round).
 - The setting of the value's clock (+0x50) is the bot host's game clock of its last frame.
 
-**Test** [run] tests/host/jump_to_air_host.cpp, **58 checks** (35 before). The bot host draws from seed 2927 (`PadScript::reactSeed`, new): its launcher's
+**Test** [run] tests/host/jump_to_air_host.cpp, **56 checks** (35 before; the two of section 4 among them). The bot host draws from seed 2927 (`PadScript::reactSeed`, new): its launcher's
 TimeToPeak is then the take's (0.507 s by the take's rise; found by a scan of 3,000 seeds). The take's rows are in the test (dev/jumptoair-1 5879 .. 6010,
 heights above the ground 1.2126: wt_upd's and nav_hero's transforms; row 0 = host frame 110, the frame after the knock up's entry on both sides).
 
@@ -978,3 +978,82 @@ a hero write to a bot that is in no knock up).
   run, idle included (frame 340: y 0.180). jump_to_air_host's "ground" is his height in the frame before the jump for that reason (round five's test).
   The synced move's alignment lifts him and nothing puts him back on the rig's floor. Not looked into (the melee manager's files are another worker's this
   round); to check live: Trevor's feet after a launcher.
+
+### 4. Item 2, the air combo's shape: what the communicator changed [run], what the take shows [take], what is NOT done
+**The hero's travel after an air hit** (jump_to_air_host, the 15 frames after the first air hit, the ped alive and held up; 2 checks):
+| | host before (round five, the ped falling away) | host now | dev/jumptoair-1 (after 5944) |
+|---|---|---|---|
+| the hero, furthest forward | 0.11 m | 0.285 m | 0.09 m |
+| the hero, back from there | **0.5 m** | **0.080 m** | 0.05 m |
+| the ped ahead of him at the hit -> 15 frames later | (falling) | 0.48 -> 0.86 m | 0.45 -> 1.0 m |
+| the ped ahead of him at the second hit | | 0.80 m | 0.86 m |
+So the 0.5 m back was the falling ped's doing: the next move's synced pair found its guest a long way below and behind. With the ped held up the hero
+stays as MSM2's does. What still differs: 0.2 m more forward in the frames right after the hit (host frames 178 .. 184), not looked into.
+Host mutants on these two checks: the arrival time goes nowhere: 13 checks fail (7 before the two were added); the writes never reach the knock up's
+image: 15.
+**Round two's "the manager's anchor falls back (1, 2) -> (1, 1) -> (0, 0)" is MSM2's own** [take: sam_solve's manager dumps, +0xbb4 kind / +0xbb8 mode]:
+dev/jumptoair-1 has kind 1 mode 2 from the air move's entry (5929), kind 1 mode 1 at 5946 (two frames after the hit), **kind 0 mode 0 from 5947 to the
+next move's entry (5955)**, then 1 / 2 again. With 0 / 0 the solved anchor is the hero's own place (its translation at frame N is the hero's position of
+frame N + 1, x and z to the millimetre), so nothing pulls him anywhere: his travel is his clip's. Nothing to fix there.
+**vf56 by frame in the take** [take: ma_vf56 / ma_motion / ma_space / ma_aligned, dev/jumptoair-1 5929 .. 5959]: the driver's +0x480 is 0x64 from the
+entry (bit 2: the synced damage application's branch): 0x12462d0's input is the two speed records' travel plus the manager's motion (5929: the manager
+(-0.001, -0.004, 0.011), the input (-0.010, -0.013, 0.200): the horizontal record's approach, 0.2 m a frame at first, 0.03 m at the hit); 0x12462d0
+returns its input in every frame (no push); 0x36a1040 answers 0. The hit (0x1246980 at 5944) sets bit 0 (0x65) and clears the records: from 5946 vf56's
+answer is the manager's motion alone, bit for bit ((-0.003, -0.050, 0.096), then z 0.048, 0.038, 0.026, 0.015, 0.001, -0.002, -0.006, -0.006; y about
+-0.055 a frame), and 0x36a1040 answers 1 from 5947. 5945 (5971 .. 5972, 5999): the hit pause, vf56 zero, no manager call. The next move's entry (5955)
+has 0xe4.
+**The bot is carried along with the hero's approach** [take]: 5929 .. 5938 the bot moves 1.45 m along the hero's travel, keeping 0.725 m flat from him to
+the millimetre, in its knock up (+0x10c 8 throughout); from 5939 he closes in to 0.45 m. The knock up's own travel is 0.025 m a frame. What moves the bot
+there is not found ([inferred]: the two character controllers pushing apart; the move's processor ignores its targets only with +0x4e4 bit 0). On the host
+nothing carries the ped: the hero flies in to it (0.47 m at the hit).
+**NOT done: the function replay** of vf56 / 0x1246ca0 / 0x1246980 on the ma_* dumps. What it has to read, found this round: vf56: the driver before
+(0x488: the records at +0x410 / +0x434, +0x480), dt and the magnitude (regs, the stack dump), the manager's motion (ma_motion's post, the first of the
+two calls in the frame is vf56's, the second vf57's), 0x36a1040's answer (ma_aligned, three calls a frame: which is vf56's is to be read off the callers),
+0x12462d0's input and answer (ma_space: a check of the port's own input), the hit pause (a frame without ma_motion); **not in the take**: the manager's
+rate 0x36a0970 and the hero participant's +0x4c (ma_motion's pre dump has the manager's 0xcb0 bytes: the participant's time may be read there), the
+clip's time, the target's place (wt_upd of the frame; only without bit 2). Compared: the answer (ma_vf56's post out) and the driver after.
+**NOT done: the bot between two air hits.** After the first air hit the host's ped hangs level (2.579 m for 26 frames: a knock up of PeakHeight 0 with
+no AirCombatMotion) where the take's bot sinks 0.35 m with the hero, and the second hit's reaction lifts it 0.99 m (the take: 0.78 m).
+**AirCombatMotion, what it would take** [exe]: 0xfaa950 is a getter (`*out = component +0xd8; return 1`). The component's own code (0xfaa180 ..
+0xfaa960 read; it goes on past 0xfaaa00) writes +0xd8 only once, to 0, in its reset at 0xfaa211. Its functions 0xfaa600, 0xfaa960 and 0xfaaa00 are
+called by the HERO's [cache+0x228] component (0x1052b40 and 0x1053a10, each about 155 lines of disassembly with 14 calls, both holding the class info
+0xb215ce0), the one whose 0x1053150 is vf56's vertical offset, 0x10533b0 the hit's call of 0x1246980, 0x10536a0 / 0x1053560 the processor's OnEnter
+calls and 0x10537b0 its OnExit call (all answered "nothing" on the host). So the bot's height step between air hits is set from the hero's air combat
+component: one port of two components (eight hero functions 0x1052b40 .. 0x1053c10 with 53 calls, and the AirCombatMotion's 0xfaa180 .. about
+0xfaac00), not a small one. Which function writes +0xd8 is NOT found (not one of the eight by a search for the store). It needs a take with both
+hooked (below); ku_airstep has only the getter's answers.
+
+### 5. Items 3 and 4: NOT started
+HeroStateJumpOffTarget (TM +0x140 0x1108130, class 0xb2472b0): no spec and no plan written; round five's notes stand (entered at dev/jumptoair-1 8341
+and 10252 out of ground melee states, JumpDodge about 20 frames later). BotStateWallFlop: not looked at.
+
+### Shared files touched in round six
+- gta/plugin/src/msm2host/traversal.h: `MeleeGuests`, 8 lines appended after `carryAbort` (the enum, `knockUpHero`, `knockUpPoint`).
+- enemy.h: 5 lines after `carryAbort` (`knockUpHero`, `knockUpPoint`, `knockUpCommState`).
+- enemy.cpp: one include; `Bot::heroComm` (3 lines after `knockUp`); the communicator's paragraph of the comment above `KnockUpState` (7 lines for 4);
+  one line in `KnockUpState::AddCommunicator`; `KnockUpComm`, `HostEnemies::knockUpHero`, `knockUpPoint`, `knockUpCommState` (new, before
+  `HostEnemies::pause`). Nothing in the join, `startReaction`, `genericReact`, `frame()` or `BotTargetFlags`.
+- air.cpp: `MeleeAirEnterHost::TargetKnockUp` (3 lines for 1); `MeleeAirReleaseTargets` (new, above `leaveFall`); its call and the comment in
+  `leaveFall`'s MeleeAir exit; its call with 3 comment lines in `checkMeleeAir`'s fall branch. air.h, air_motion.cpp: not touched.
+- ported.cpp: `jumpAirFrameIn` (one argument). jump_to_air.h / .cpp: this branch's own files.
+- tests/host/pad_run.h: `PadScript::reactSeed`, `PadScript::bots` and their two lines in `RunPad`. port/bot/CMakeLists.txt, tests/bot/CMakeLists.txt.
+
+### A take for the lead (for the replay and the AirCombatMotion; not needed for item 1)
+The plan of dev/jumptoair-1 again (the same `harness/fight.py` steps that gave the launcher, the jump and three air hits), with
+`re/specs/enemyreact/air_melee_target.spec` + `jump_to_air_target.spec` + `knockup_env.spec` + data/scratch/claude/fight_min.spec and one new spec to be
+written for it (NOT written this round): the manager's rate 0x36a0970 (callers 0x1245250-0x1245bd1), the three communicator setters 0x848f50 / 0x848f20
+/ 0x848ef0, and the hero's [cache+0x228] component's 0x1052b40, 0x1053150, 0x10533b0, 0x1053560, 0x10536a0, 0x10537b0, 0x1053a10 with the
+AirCombatMotion's 0xfaa600, 0xfaa960, 0xfaaa00. Whether any of them is a hot hook is not known: none has been run.
+
+### The live check (not run: the lead's)
+`gta/harness/combat_check.py --peds 1 --survive --launch 0.9 --launch-jump 1.05 --launch-wait 0.15 --presses 4 --gap 0.35 --tail 4` (the line of
+round five). To see: `melee_synced`, `jump_to_air_target` 24 or 25 frames, `fall` a frame or two, then **`melee_air` for far longer than today's 32
+frames** (on the rig three moves last 115 frames: 158 .. 273), no fatal line, no hand-back. In a strip: while Trevor jumps the ped does not come down: it
+is at its top (about 3 m) when he arrives, and it is still up there, in front of him, at each air hit (today it falls away under him and the later
+presses become a swing kick onto the ped on the ground; `swing_kick` may no longer appear). Known and not MSM2's: between the hits the ped hangs level
+instead of sinking with him, and Trevor ends about 0.1 m below the ped's feet at his arrival (MSM2: 0.13 m above).
+
+### Hand-over
+Branch claude-combatfix on main 28dec00af, worktree clean, scratch cleared, nothing running. Next, in this order: (1) the live check; (2) the function
+replay of section 4 (the plan is there; a first version needs no new take: the frames after a hit are the manager's motion alone); (3) the hero's
+[cache+0x228] component with the AirCombatMotion (the take above first); (4) HeroStateJumpOffTarget: spec and plan; (5) BotStateWallFlop.
