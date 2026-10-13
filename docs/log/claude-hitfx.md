@@ -1001,3 +1001,21 @@ Scratch (data/scratch/claude-hitfx: listings, two take readers, the mutant runne
 combat_camera_target_oracle (new), combat_camera_frame_oracle (new), combat_context_blender_oracle, combat_camera_replay (fourteen takes),
 combat_context_blender_replay.
 **Nothing is hosted and nothing in the plugin's behaviour changes. Nothing of this round ran in a game.**
+
+## Lead review of round seventeen (claude, 2026-10-13)
+
+Cherry-picked on main 01e0924b8 in data/worktrees/claude-phase1. Two seams with the other camera branch: tests/camera/CMakeLists.txt
+(both appended: both kept) and `kTurned` (+0x106c) defined in msm2/combat_camera.h by this round and in msm2/combat_enter.h by
+claude-camhost: the second removed (one commit of mine). Whole tree built.
+- [run] 15 of 15 exact names: the camera's oracles (combat_camera_target_oracle and combat_camera_frame_oracle new), its replays
+  (the frame as one on camera-8 / -9), the selection's and the enter's tests, combat_camera_host, webthrow_host, jump_to_air_host.
+- Lead mutant: the knock up look-ahead's rising test `0 < uy` for `0 <= uy` (TargetPlace): combat_camera_target_oracle fails.
+  Restored.
+- What the camera looks at, in a player's words (0x9952d0): the main enemy's own place, except: a flung enemy: where he will land
+  (the camera's own landing predictor); an enemy knocked up and still rising: the top of his rise, at most 0.35 s ahead; a yanked
+  enemy: the state's own place. A host can have the first two now: BotStateKnockUp is hosted, the fly back is on GTA's ragdoll.
+- Not ported: FollowCameraMover's FrameA 0x9999c0 / FrameB 0x999a50 on the combat mover's image (the stick's turn and the frame
+  matrix: the host's `Turn` stand-in is exactly this gap). TargetPlace has no replay by the port (take dev/camera-10 with the round's
+  hooks recorded by the lead).
+- Found by the worker outside its files, to follow: port/predict/landing.cpp gives a NaN of the other sign than the exe's when a hit
+  place holds both an infinity and a NaN (23 of 20,000 cases of its oracle's first version).
