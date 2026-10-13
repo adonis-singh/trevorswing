@@ -196,6 +196,9 @@ struct Script {
     int xFrames = 0;   // X down for xFrames frames from frame 60
     int xTaps = 1;     // that often,
     int xEvery = 24;   // one press every xEvery frames
+    // A ground move's hit given to the bot host directly on this frame (-1: none): no input makes the hero land one on a lifted ped (he starts air moves
+    // at it), so the move's start and its impact come from the rig: a move whose damage application is a synced one without IsAirTargeter.
+    int groundHitAt = -1;
 };
 
 struct Result {
@@ -213,6 +216,7 @@ struct Result {
     std::vector<Vec3> heroPath, pedPath;  // the hero's and the ped's place after each frame
     std::vector<int> heldFrames;  // the frames of melee_synced on which the hero's position did not change
     std::vector<std::pair<int, uint32_t>> pedSounds;  // the bot host's clip SoundEvents: the frame and the Wwise event
+    std::string status;  // the bot host's status after the last frame
     int looseOnPed = 99;  // the fewest released ropes whose far end is on the thrown ped, over frames 2 .. 40 after its release in synced_throw
     // The camera (Output::camera) against the hero through web_line_fire and synced_throw: the nearest and farthest it is, its largest step in a frame.
     float camNear = 1e9f, camFar = 0.0f, camStep = 0.0f;
@@ -259,10 +263,36 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
         Output out{};
         try {
             out = traversal->step(sc.dt, sc.dt, pad, observed, world);
-            enemies.frame(world, 0.0, sc.dt, out.enemy);
+            if (f == sc.groundHitAt) {
+                // The injected move (Script::groundHitAt): its def's WAMDamageProperties (+0x268) hold the application (+0x28); IsAirTargeter (def +0x2c8) is 0.
+                struct Objects final : WamObjects {
+                    const void* synced = nullptr;
+                    bool isA(const void* object, uint32_t type) const override { return object == synced && type == 0x65f62a4b; }
+                };
+                static Objects objects;
+                alignas(16) static uint8_t app[0x40], def[0x400], move[0x200];
+                std::memset(app, 0, sizeof app), std::memset(def, 0, sizeof def), std::memset(move, 0, sizeof move);
+                const uint8_t *d = def, *a = app;
+                std::memcpy(move + 0x90, &d, 8), std::memcpy(def + 0x268 + 0x28, &a, 8);
+                objects.synced = app;
+                msm2::melee::DamagePacket packet;
+                packet.damager = 1;
+                packet.knockback = 3;
+                enemies.moveStart(kPed, packet, move);
+                EnemyHero hit = out.enemy;  // the hero as he is, with a move at its impact on the ped
+                hit.attack = true;
+                hit.impact = 0.3f, hit.time = 0.3f, hit.release = -1.0f;
+                hit.guestClass = 0xce19693f;  // React_Combo_Ground_1
+                hit.guests = {kPed};
+                hit.objects = &objects;
+                enemies.frame(world, 0.0, sc.dt, hit);
+            } else {
+                enemies.frame(world, 0.0, sc.dt, out.enemy);
+            }
             // The plugin's per-frame log line and its status reply (Host::enemyRow, Host::status): a throw in them is a fatal there, so it is one here.
             (void)enemies.row(), (void)enemies.status();
             for (const EnemyClipSound& s : takeEnemyClipSounds()) r.pedSounds.emplace_back(f, s.id);
+            r.status = enemies.status();
         } catch (const std::exception& e) {
             r.threw = true;
             std::printf("      frame %d (state %s) threw: %s\n", f, last.c_str(), e.what());
@@ -592,6 +622,45 @@ int main(int argc, char** argv) {
         Check(voices == 1 && voice - vhit >= 3 && voice - vhit <= 6,
               "X held, the ped survives: the voice comes 3 to 6 frames after the hit, as MSM2's (" + std::to_string(voice - vhit) + ")");
         Check(voices == 1 && voice > heldAfter(vhit) - 2, "X held, the ped survives: and not before the hit pause (the ped's hold ends a frame before the hero's)");
+        // ---- a ground move's hit on the lifted, living ped (HostEnemies::genericReact; MSM2's 0x69dae0 keeps a bot off the ground out of the synced reaction
+        // of a move without IsAirTargeter, and the bot takes the generic react 0x4b7620: the air react above 1 m, the ground react within).
+        const auto generic = [](const std::string& status) {
+            const size_t at = status.find("enemy_generic=");
+            return at == std::string::npos ? std::string("?") : status.substr(at + 14, status.find(' ', at) - at - 14);
+        };
+        for (const int at : {113, 116, 130}) {
+            FloorWorld gw;
+            gw.hasPed = true;
+            gw.oneHit = false;
+            gw.pedM.r[3].z = 1.5f;
+            Script sc{0, -1, 420};
+            sc.xFrames = 40;
+            sc.groundHitAt = at;
+            const Result g = Run(argv, gw, sc);
+            const Vec3 p0 = g.pedPath[size_t(at - 1)];
+            float top = 0.0f, far = 0.0f;
+            int end = gw.released ? gw.releasedFrame : int(g.pedPath.size()) - 1;
+            for (int f = at; f <= end && f < int(g.pedPath.size()); ++f) top = std::max(top, g.pedPath[size_t(f)].y), far = std::max(far, g.pedPath[size_t(f)].z - p0.z);
+            std::printf("        a ground move's hit in frame %d, the ped %.2f m up: enemy_generic=%s; then top %.2f m, %.2f m further from the hero, released in frame %d (ragdoll %d); the ped showed", at,
+                        p0.y, generic(g.status).c_str(), top, far, gw.releasedFrame, int(gw.ragdoll));
+            for (const std::string& c : gw.clips) std::printf(" %s", c.c_str());
+            std::printf("\n");
+            const std::string name = "a ground move's hit on the lifted ped in frame " + std::to_string(at) + ": ";
+            Check(!g.threw && gw.hits == 1 && !gw.clips.empty(), name + "the run ends without a throw, the ped hit once (the launcher's)");
+            if (g.threw || gw.clips.empty()) continue;
+            if (p0.y > 1.0f) {
+                // Above 1 m the ped's WAMTarget has no ground flag (wam.cpp PedTargetFlags): the air react, BotStateKnockUp's params from 0x4b55e0: the class
+                // React_AirDefault, PeakHeight 0.4 m times the draw 0.85 .. 1.15, TravelDistance 0.5 m along the hero's facing.
+                Check(generic(g.status) == "0/1", name + "the generic air react starts (enemy_generic=" + generic(g.status) + ")");
+                Check(gw.clips.back().rfind("react_airdefault", 0) == 0, name + "the ped shows React_AirDefault (" + gw.clips.back() + ")");
+                Check(top - p0.y > 0.30f && top - p0.y < 0.50f, name + "it is popped up 0.34 .. 0.46 m from where it is (" + std::to_string(top - p0.y) + " m)");
+                Check(far > 0.45f && far < 0.56f, name + "and travels 0.5 m away from the hero (" + std::to_string(far) + " m)");
+                Check(gw.released && gw.ragdoll && gw.releasedFrame > at + 20, name + "then the ragdoll takes it");
+            } else {
+                // Within 1 m the host's WAMTarget still has its ground flag: 0x69dae0 does not keep the bot out and the move's synced reaction starts.
+                Check(generic(g.status) == "0/0" && gw.clips.back().rfind("react_combo_ground_1", 0) == 0, name + "within 1 m of the ground the synced reaction starts, no generic react");
+            }
+        }
     }
     {  // 2d. X four times, half a second apart, at a ped the fourth hit kills: the ground combo and its ender. The ender's synced reaction has a follow-up (its
         // OnRelease leads to a fly back), so the start plays it on the killed ped (no generic death), and the fly back takes the ped at the clip's release event.
