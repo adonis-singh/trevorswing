@@ -15,7 +15,7 @@ constexpr const char* kBallModel = "objects/fx/webs/gadget_impactweb/ig_impactwe
 constexpr float kBallStart = 0.25f;
 constexpr float kBallAlpha = 240.0f;
 // The trail: its half width, its alpha in flight (the footage's line is a pixel or two across at 9 m and faint against the floor).
-constexpr float kTrailHalf = 0.016f, kTrailAlpha = 190.0f;
+constexpr float kTrailHalf = 0.006f, kTrailAlpha = 170.0f;
 // The shreds and the mist (OURS).
 constexpr uint32_t kShredsSmall = 6, kShredsBig = 30, kPuffs = 7;
 constexpr float kLifeSmall = 0.3f, kLifeBig = 0.5f, kPuffLife = 0.4f;
