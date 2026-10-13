@@ -122,6 +122,9 @@ void MeleeManager::frame(const Frame& f) {
     for (size_t i = 0; i < slotCount_; ++i)
         if (!slots_[i].joined) f.guests->syncRefresh(slots_[i].ped);
     dropGone();
+    if (f.airStep != 0.0f)
+        for (size_t i = 0; i < slotCount_; ++i)
+            if (slots_[i].joined && slots_[i].proxy.real) f.guests->syncShift(slots_[i].ped, f.airStep);
     sync_.update(f.dt);
     for (size_t i = 0; i < slotCount_; ++i) {
         if (!(slots_[i].joined && slots_[i].proxy.real)) continue;

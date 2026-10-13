@@ -109,6 +109,13 @@ public:
         *dy = msm2::AirCombatMotionStep(c);
         return true;
     }
+    // 0xfaa7b0 on the component the fall driver kept: the end phase's step (false: none, the fall's own).
+    bool endStep(uint32_t handle, float gravity, float speed, float dt, float* out) {
+        const uint8_t* c = image(handle);
+        if (!c) return false;
+        CompEnv env(*this, false, true);
+        return msm2::AirCombatMotionEndStep(c, out, gravity, speed, dt, env);
+    }
     // The bot's frame start: its component's update (the system batch), before its states read the step.
     void updateBot(int ped, float dt, bool paused) {
         const uint32_t handle = componentOf(ped);

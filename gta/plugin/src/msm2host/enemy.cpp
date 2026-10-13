@@ -2055,6 +2055,15 @@ void HostEnemies::syncRefresh(int ped) {
     b.previewActor->setObject(m, {1.0f, 1.0f, 1.0f});
 }
 
+void HostEnemies::syncShift(int ped, float dy) {
+    const auto it = bots_.find(ped);
+    if (it == bots_.end() || !it->second->actor || !(it->second->phase == Bot::Phase::Managed || (it->second->driven && it->second->phase == Bot::Phase::Synced))) return;
+    Bot& b = *it->second;
+    Mat4 m = b.actor->actorMatrix();
+    m.r[3].y += dy;
+    b.actor->setActorMatrix(m);
+}
+
 bool HostEnemies::syncDriven(int ped) const {
     const auto it = bots_.find(ped);
     return it != bots_.end() && it->second->driven && it->second->phase == Bot::Phase::Synced;
