@@ -216,3 +216,18 @@ it, is not read).
 
 **Shared files touched**: wam.cpp (impactSound, 3 lines), ported.cpp (animAdvance, 2 lines), ported.h (SwingAnim::frameHeld), swing_anim_graph.h
 (its override), enemy.cpp (the step's name and one condition in round one's loop), tests/host/hit_effects_host.cpp (one function, two checks).
+
+## Lead review of round two (claude, 2026-10-13)
+
+Cherry-picked on main c649be879 in data/worktrees/claude-phase1 with claude-hitfx round twelve; whole tree built.
+- [run] hit_audio_host (35 checks), hit_effects_host, just_frame_host, impact_sound_host, enemy_host, melee_manager_host,
+  finisher_press_host, takedown_press_host and the neighbours: 15 of 15 exact names pass.
+- Lead host mutant: `HostWam::impactSound`'s IsDead from the world's snapshot alone (the move's own packet not asked): hit_effects_host
+  fails. Restored, passes.
+- Live (GTA, plaza): `--peds 1 --presses 1 --button X --tail 2` sixteen times (a2-kill1 .. a2-kill16-20261013-06*): every run has the
+  hero's `6b07027c;8f91b385` on one row, the kill set `f96e4388;f6a08e48;09a2c0fe;c8a744da` on the next and the pain voice 072fe4b0 five to
+  ten rows later; the effort voice is never repeated; no fatal line. Before the fix 3 of 8 runs had the non-kill set (two of them on
+  the stack with round one, one on main). The same-row form the worker predicted (`6b07027c;8f91b385;f96e4388;...`) did not occur in
+  the sixteen, so that case itself was not seen live after the fix: sixteen right runs at an earlier rate of about one wrong in three.
+- Open from the report: the launcher's missing pain voice on a lifted ped (handed to claude-yankport round twenty-two with the lifted
+  bot's reaction), the 1 to 3 frame offset, the ender's extra pain voice, the body-impact sound, RTPC values.

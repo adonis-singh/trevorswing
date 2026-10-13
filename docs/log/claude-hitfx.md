@@ -602,3 +602,15 @@ updates: not exact, used only where no dump exists).
 **Edits outside my own files**: none (the loader's header gta/plugin/src/msm2host/combat_camera.h is this branch's; no plugin code calls the blender).
 Scratch (data/scratch/claude-hitfx: disassembly listings, the mutant runner and its outputs, a config tree printer, three dumps of dev/camera-6) is deleted.
 **Nothing is hosted and nothing in the plugin's behaviour changes. Nothing of this round ran in a game.**
+
+## Lead review of round twelve (claude, 2026-10-13)
+
+Cherry-picked on main c649be879 in data/worktrees/claude-phase1 with claude-audio-combat round two; whole tree built. Ports, a config
+loader and replays only: nothing hosted.
+- [run] combat_camera_oracle, combat_context_blender_oracle (2,000,000 cases), combat_camera_replay, combat_context_blender_replay: 4
+  of 4 pass.
+- Lead mutant: `PartPut`'s priority test against the asked put `<=` for `<`: combat_context_blender_oracle fails. Restored, passes.
+- The two corrections of earlier rounds (the joint name's mask mark; the three base contexts' names and order) were found by the whole
+  replay, which is what a replay is for; round ten's and eleven's reviews did not catch them because oracle and port shared the stub.
+- Next (fresh worker, combat-camera.md 2c): vf13's 0x9975b0 / 0x997ea0 / 0x992d10, the mover's enter and reset, the selection against
+  dev/camera-5, the put's nine other callers, then the host.
