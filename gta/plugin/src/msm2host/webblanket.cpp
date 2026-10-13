@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "actor_events.h"
 #include "cineweb.h"
 #include "msm2/animgraph.h"
 #include "msm2/status_config.h"
@@ -528,6 +529,8 @@ struct HostWebBlankets::Impl {
         if (s.surface && world.entity(int(s.surface), &surface)) in.surface = &surface;
         msm2::blanket::Setup(s, in);
         s.actor = s.frame;
+        // No sound is sent for the blanket's start: the wall stick in dev/rbaudio-1 (frames 5520 .. 5700, the pinned enemy killed at the stick) has no
+        // Play_WPN_Web_FullWrap and no WPN_gdgt_webShooter_bullet_impact on the enemy at all, where the host sent both events' answers (three FullWrap and an impact).
         return true;
     }
 

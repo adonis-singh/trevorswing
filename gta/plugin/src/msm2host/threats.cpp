@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "natives.h"
+#include "threat_look.h"
 #include "shv.h"
 
 namespace msm2host {
@@ -19,11 +20,20 @@ constexpr float kMeleeImpact = 0.45f;
 // hold after its shot), MaxOnScreenAttackersA1 / MaxOffScreenAttackersA1 by difficulty.
 constexpr float kOfferDelay = 1.5f, kRepostDelay = 1.0f, kCooldown = 1.0f;
 constexpr float kShotWindow = 0.5f;  // OURS: how long after the host's shot a gunman's damage counts as that shot's
+// OURS (MSM2's takes have no moving gunman: their ranged attackers stand on rooftops 30 .. 40 m away; docs/log/claude-spidersense.md): the gunmen's
+// movement between their shots. They keep a band of range to the hero, circle in it, close in when far and step back when he comes close.
+constexpr float kBandLo = 6.5f, kBandHi = 12.0f, kPreferred = 9.0f;  // m: the range band they strafe in; where they go back to
+constexpr float kCloseIn = 5.0f, kFar = 14.0f;                       // m: nearer than this he steps back, farther he closes in
+constexpr float kSettle = 0.6f;                                      // s: he starts to stop this long before a job is offered
+constexpr float kStill = 0.25f;                                      // m/s: slower than this he is standing
+constexpr int kMoveMax = 6000;                                       // ms: the move task's own limit
 constexpr int kMaxOnScreen[5] = {1, 1, 2, 3, 4}, kMaxOffScreen[5] = {0, 1, 1, 2, 3};
 constexpr int kBoneHead = 31086, kBoneChest = 24818, kBoneRightHand = 57005;
 constexpr Hash kGroupSniper = 0xB7BBD827, kGroupShotgun = 0x33431399, kGroupPistol = 0x18D5FA97;
 constexpr const char* kDict = "trevorswing_fx";
+using namespace look;
 
+constexpr float kPi = 3.14159265f;
 GVec g(Vector3 v) { return {v.x, v.y, v.z}; }
 GVec sub(GVec a, GVec b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 float len(GVec a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z); }
@@ -45,17 +55,25 @@ bool onScreen(GVec p) {
     return GRAPHICS::GET_SCREEN_COORD_FROM_WORLD_COORD(p.x, p.y, p.z, &x, &y);
 }
 
-void quad(GVec a, GVec b, GVec side, int r, int gg, int bb, int alpha) {
-    const GVec a0{a.x - side.x, a.y - side.y, a.z - side.z}, a1{a.x + side.x, a.y + side.y, a.z + side.z};
-    const GVec b0{b.x - side.x, b.y - side.y, b.z - side.z}, b1{b.x + side.x, b.y + side.y, b.z + side.z};
-    for (int pass = 0; pass < 2; ++pass) {  // both windings: DRAW_POLY culls one side
-        const GVec& p = pass ? a1 : a0;
-        const GVec& q = pass ? a0 : a1;
-        GRAPHICS::DRAW_POLY(p.x, p.y, p.z, q.x, q.y, q.z, b0.x, b0.y, b0.z, r, gg, bb, alpha);
-        GRAPHICS::DRAW_POLY(q.x, q.y, q.z, b1.x, b1.y, b1.z, b0.x, b0.y, b0.z, r, gg, bb, alpha);
-        GRAPHICS::DRAW_POLY(b0.x, b0.y, b0.z, q.x, q.y, q.z, p.x, p.y, p.z, r, gg, bb, alpha);
-        GRAPHICS::DRAW_POLY(b0.x, b0.y, b0.z, b1.x, b1.y, b1.z, q.x, q.y, q.z, r, gg, bb, alpha);
-    }
+GVec add(GVec a, GVec b, float k = 1.0f) { return {a.x + b.x * k, a.y + b.y * k, a.z + b.z * k}; }
+GVec unit(GVec a) {
+    const float l = len(a);
+    return l > 1e-6f ? GVec{a.x / l, a.y / l, a.z / l} : GVec{0, 0, 1};
+}
+GVec cross(GVec a, GVec b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+float dot(GVec a, GVec b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+// A textured world-space quad, corners (u, v) = (0, 0) (1, 0) (1, 1) (0, 1) in order; both windings (script polygons are one-sided).
+void texturedQuad(const char* name, const GVec c[4], int r, int gg, int b, int alpha) {
+    static const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    static const int tri[2][3] = {{0, 1, 2}, {0, 2, 3}};
+    for (int pass = 0; pass < 2; ++pass)
+        for (const auto& t : tri) {
+            const int i0 = t[0], i1 = pass ? t[2] : t[1], i2 = pass ? t[1] : t[2];
+            GRAPHICS::DRAW_TEXTURED_POLY(c[i0].x, c[i0].y, c[i0].z, c[i1].x, c[i1].y, c[i1].z, c[i2].x, c[i2].y, c[i2].z, r, gg, b,
+                                         alpha, kDict, name, uv[i0][0], uv[i0][1], 1.0f, uv[i1][0], uv[i1][1], 1.0f, uv[i2][0],
+                                         uv[i2][1], 1.0f);
+        }
 }
 
 const char* className(ThreatClass c) {
@@ -80,7 +98,7 @@ void GtaThreats::begin(int) {
     warnings_.clear();
     tracers_.clear();
     offer_ = 0;
-    halo_ = red_ = 0;
+    halo_ = red_ = haloAge_ = 0;
     if (!textures_) {
         GRAPHICS::REQUEST_STREAMED_TEXTURE_DICT(kDict, false);
         textures_ = true;
@@ -147,19 +165,13 @@ ThreatInput GtaThreats::frame(int self, float dt, const Mat4&, bool heroDodging)
             a.melee = swing;
             continue;
         }
-        // The gun: MSM2's attack jobs. The gunman holds his aim from here on and fires only the host's shots: GTA's events (a shot near him, the
+        // The gun: MSM2's attack jobs. The gunman is the host's from here on and fires only the host's shots: GTA's events (a shot near him, the
         // player coming close) put him back in its combat AI, which walks up and fires at will with no warning (the user, 2026-10-13, on the
         // bullet dodge clip: "they shoot and hit him at 7 seconds in before which there was no spidey sense"; that run: nine unwarned hits).
-        // So the events are blocked while he is the host's, and an aim task GTA dropped all the same is given again.
-        static const Hash kAimTask = MISC::GET_HASH_KEY("SCRIPT_TASK_AIM_GUN_AT_ENTITY");
-        const int task = a.tasked ? TASK::GET_SCRIPT_TASK_STATUS(ped, kAimTask) : -1;
-        if (!a.tasked || (task != 0 && task != 1)) {
-            if (a.tasked) note("retask attacker=%d status=%d", ped, task);
-            PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true);
-            TASK::TASK_AIM_GUN_AT_ENTITY(ped, self, -1, false);
-            a.tasked = true;
-        }
+        // So the events are blocked while he is the host's. His task is steer()'s below: the aim hold from the job's start to the shot, a move
+        // that keeps the gun on the hero and does not fire in between (the user, 2026-10-13: "moving is better").
         a.sinceShot += dt;
+        bool hold = a.phase == Attacker::Phase::Aim;
         switch (a.phase) {
             case Attacker::Phase::Idle: {
                 a.wait -= dt;
@@ -178,6 +190,9 @@ ThreatInput GtaThreats::frame(int self, float dt, const Mat4&, bool heroDodging)
                     a.aimed = 0;
                     ++jobs;
                     offer_ = kOfferDelay;
+                    hold = true;
+                } else if (a.wait <= kSettle && offer_ <= kSettle && los && jobs < cap) {
+                    hold = true;  // the offer is due: he stands before the warning, not in it
                 }
                 break;
             }
@@ -191,6 +206,7 @@ ThreatInput GtaThreats::frame(int self, float dt, const Mat4&, bool heroDodging)
                 }
                 break;
         }
+        steer(ped, self, a, std::hypot(chest.x - at.x, chest.y - at.y), hold, dt);
     }
     for (const ThreatOp& op : in.ops)
         note("%s attacker=%d class=%s ranged=%d tti=%.3f",
@@ -213,6 +229,104 @@ ThreatInput GtaThreats::frame(int self, float dt, const Mat4&, bool heroDodging)
         it = attackers_.erase(it);
     }
     return in;
+}
+
+float GtaThreats::random(float lo, float hi) {
+    rng_ ^= rng_ << 13;
+    rng_ ^= rng_ >> 17;
+    rng_ ^= rng_ << 5;
+    return lo + (hi - lo) * float(rng_ & 0xFFFFFF) / float(0x1000000);
+}
+
+void GtaThreats::steer(int ped, int self, Attacker& a, float dist, bool hold, float dt) {
+    static const Hash kAimTask = MISC::GET_HASH_KEY("SCRIPT_TASK_AIM_GUN_AT_ENTITY");
+    static const Hash kMoveTask = MISC::GET_HASH_KEY("SCRIPT_TASK_GO_TO_COORD_WHILE_AIMING_AT_ENTITY");
+    const auto running = [&](Hash task) {
+        if (a.taskAge < 0.6f) return true;
+        const int status = TASK::GET_SCRIPT_TASK_STATUS(ped, task);
+        return status == 0 || status == 1;
+    };
+    const auto aim = [&](const char* why) {
+        PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true);
+        TASK::TASK_AIM_GUN_AT_ENTITY(ped, self, -1, false);
+        a.mode = Attacker::Mode::Hold;
+        a.taskAge = 0;
+        a.tasked = true;
+        note("%s attacker=%d range=%.2f", why, ped, dist);
+    };
+    a.dwell -= dt;
+    a.taskAge += dt;
+    a.moveLeft -= dt;
+    a.moveAge += dt;
+    if (hold || a.mode == Attacker::Mode::None) {
+        // From a walk the aim task takes about a second to bring him to a stop (measured: 1.5 m/s at the switch, 0.25 m/s a second later), the
+        // stand-still task 0.35 s: he stops first and takes up the aim at a stand, so he is still from the warning to the shot.
+        const bool walking = (a.mode == Attacker::Mode::Move || a.mode == Attacker::Mode::Stop) && ENTITY::GET_ENTITY_SPEED(ped) > kStill;
+        if (walking && (a.mode == Attacker::Mode::Move || a.moveAge < 1.0f)) {
+            if (a.mode == Attacker::Mode::Move) {
+                PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true);
+                TASK::TASK_STAND_STILL(ped, 3000);
+                a.taskAge = 0;
+                a.mode = Attacker::Mode::Stop;
+                a.moveAge = 0;
+                note("stop attacker=%d range=%.2f", ped, dist);
+            }
+            return;
+        }
+        // A task GTA dropped is given again ("retask")
+        if (a.mode != Attacker::Mode::Hold || !running(kAimTask)) {
+            const bool dropped = a.mode == Attacker::Mode::Hold;
+            aim(dropped ? "retask" : hold ? "hold" : "start");
+            a.dwell = random(0.5f, 1.2f);
+        }
+        return;
+    }
+    const bool arrived = a.mode == Attacker::Mode::Move && !running(kMoveTask);
+    const bool outOfBand = dist < kCloseIn || dist > kFar;
+    if (a.mode == Attacker::Mode::Hold && !running(kAimTask)) return aim("retask");  // GTA dropped the hold between his moves
+    if (a.mode == Attacker::Mode::Move && !arrived && a.moveLeft > 0 && (!outOfBand || a.moveAge < 1.0f)) return;
+    if (arrived) {
+        // he stops a moment where he is, as a shooter does, before the next move
+        aim("arrive");
+        a.dwell = random(0.5f, 1.2f);
+        return;
+    }
+    if (a.mode == Attacker::Mode::Hold && a.dwell > 0 && !outOfBand) return;
+    // choose the next destination on a ring around the hero (the horizontal plane), reached by the navmesh
+    const GVec me = g(ENTITY::GET_ENTITY_COORDS(self, true)), from = g(ENTITY::GET_ENTITY_COORDS(ped, true));
+    const float bearing = std::atan2(from.y - me.y, from.x - me.x);
+    const char* kind = outOfBand ? (dist < kCloseIn ? "back" : "close") : "strafe";
+    for (int attempt = 0; attempt < 6; ++attempt) {
+        float radius, angle;
+        if (outOfBand) {
+            // the ring's point nearest him, then others round the ring and nearer / farther from it when that one is off the navmesh
+            radius = kPreferred + (attempt == 0 ? 0.0f : random(-1.5f, 3.0f));
+            angle = bearing + random(-0.35f, 0.35f) * float(1 + 2 * attempt);
+        } else {
+            radius = std::clamp(dist + random(-1.5f, 1.5f) + 0.3f * (kPreferred - dist), kBandLo, kBandHi);  // a pull to the preferred range
+            angle = bearing + float(a.strafe) * random(0.45f, 1.0f);  // 26 .. 57 deg round him: the chord stays 5.9 m from him at least
+        }
+        const GVec want = {me.x + std::cos(angle) * radius, me.y + std::sin(angle) * radius, from.z};
+        Vector3 safe{};
+        if (PATH::GET_SAFE_COORD_FOR_PED(want.x, want.y, want.z, false, &safe, 16) &&
+            std::hypot(safe.x - want.x, safe.y - want.y) < 2.5f && std::fabs(safe.z - from.z) < 3.0f &&
+            std::hypot(safe.x - me.x, safe.y - me.y) >= kBandLo - 1.0f) {
+            // strafing walks; stepping back and closing in run (a hero who rolls 2.5 m every half second outruns a walk)
+            // shooting off: the gun stays on the hero and the shots are the host's (SET_PED_SHOOTS_AT_COORD at the job's end)
+            TASK::TASK_GO_TO_COORD_WHILE_AIMING_AT_ENTITY(ped, safe.x, safe.y, safe.z, self, std::string(kind) == "strafe" ? 1.0f : 2.0f,
+                                                          false, 0.6f, 1.5f, true, 0, true, MISC::GET_HASH_KEY("FIRING_PATTERN_SINGLE_SHOT"),
+                                                          kMoveMax);
+            a.mode = Attacker::Mode::Move;
+            a.taskAge = 0;
+            a.moveLeft = random(1.2f, 2.4f);
+            a.moveAge = 0;
+            note("move attacker=%d kind=%s range=%.2f to=%.2f,%.2f", ped, kind, dist, safe.x, safe.y);
+            return;
+        }
+        a.strafe = -a.strafe;  // that side is blocked: the other
+    }
+    a.dwell = random(0.4f, 0.8f);  // nowhere to go: he stands and tries again
+    if (a.mode != Attacker::Mode::Hold) aim("blocked");
 }
 
 void GtaThreats::apply(int self, const ThreatOutput& out, const Mat4& camera, float dt) {
@@ -261,45 +375,71 @@ void GtaThreats::apply(int self, const ThreatOutput& out, const Mat4& camera, fl
                        tracers_.end());
         warnings_.erase(it);
     }
-    // The halo: MSM2's hero_danger_rings while the warning is on (fade 0.1 s), red with the imminent danger.
-    halo_ = std::clamp(halo_ + (out.halo ? dt : -dt) / 0.1f, 0.0f, 1.0f);
-    red_ = std::clamp(red_ + (out.imminent ? dt : -dt) / 0.05f, 0.0f, 1.0f);
+    // The halo: MSM2's hero_danger_rings while the warning is on. It shows 2 frames after the event, fades in over 3 and grows from
+    // 0.38 to full size over 8 (dev/spidersense-1 n=3333..3340: first visible 3 frames after the registration, full at 11);
+    // the fade out stays the host's 0.1 s. The red glow comes in over 0.05 s.
+    haloAge_ = out.halo ? haloAge_ + dt : 0.0f;
+    halo_ = std::clamp(halo_ + (out.halo ? dt : -dt) / kHaloFadeOut, 0.0f, 1.0f);
+    red_ = std::clamp(red_ + (out.imminent ? dt : -dt) / kRedFade, 0.0f, 1.0f);
+    const GVec head = bone(self, kBoneHead);
+    const GVec camPos = toGta(row(camera, 3));
+    const GVec camUp = toGta(row(camera, 1)), camFwd = toGta(row(camera, 2));
+    const GVec camRight = unit(cross(camFwd, camUp));
     if (halo_ > 0 && GRAPHICS::HAS_STREAMED_TEXTURE_DICT_LOADED(kDict)) {
-        const GVec head = bone(self, kBoneHead);
-        float sx, sy, ex, ey;
-        const Vec3 cx = row(camera, 0);
-        const GVec side = toGta(cx);
-        const GVec edge{head.x + side.x * 0.38f, head.y + side.y * 0.38f, head.z + side.z * 0.38f};
-        if (GRAPHICS::GET_SCREEN_COORD_FROM_WORLD_COORD(head.x, head.y, head.z, &sx, &sy) &&
-            GRAPHICS::GET_SCREEN_COORD_FROM_WORLD_COORD(edge.x, edge.y, edge.z, &ex, &ey)) {
-            const float w = 2.0f * std::hypot(ex - sx, (ey - sy) / GRAPHICS::GET_ASPECT_RATIO(false));
-            const float h = w * GRAPHICS::GET_ASPECT_RATIO(false);
-            const int alpha = int(230 * halo_);
-            // MSM2's red state (dev/spidersense-1 3898-3905): the rings stay visible, pink, over a soft red glow
-            // about 1.6 times their size.
-            const int gb = int(255 - 110 * red_);
-            if (red_ > 0)
-                GRAPHICS::DRAW_SPRITE(kDict, "ss_glow", sx, sy, w * 1.6f, h * 1.6f, 0.0f, 255, 30, 20,
-                                      int(140 * red_ * halo_), false, 0);
-            GRAPHICS::DRAW_SPRITE(kDict, "ss_halo", sx, sy, w, h, 0.0f, 255, gb, gb, alpha, false, 0);
+        const float shown = haloShown(haloAge_) * halo_;
+        const float scale = out.halo ? haloScale(haloAge_) : 1.0f;
+        if (shown > 0) {
+            // the glow over the scene (a screen sprite: MSM2's tints the hero too)
+            float sx, sy, ex, ey;
+            const GVec edge = add(head, camRight, kHaloRadius * kGlowEdge * scale);
+            if (red_ > 0 && GRAPHICS::GET_SCREEN_COORD_FROM_WORLD_COORD(head.x, head.y, head.z, &sx, &sy) &&
+                GRAPHICS::GET_SCREEN_COORD_FROM_WORLD_COORD(edge.x, edge.y, edge.z, &ex, &ey)) {
+                const float aspect = GRAPHICS::GET_ASPECT_RATIO(false);
+                const float w = 2.0f * std::hypot(ex - sx, (ey - sy) / aspect);
+                GRAPHICS::DRAW_SPRITE(kDict, "ss_glow", sx, sy, w, w * aspect, 0.0f, 255, 255, 255, int(255 * red_ * shown), false, 0);
+            }
+            // the rings: a camera-facing quad behind the head (the head hides its middle, as in MSM2)
+            const GVec centre = add(add(head, {0, 0, 1}, kHaloLift), camFwd, kHaloBack);
+            const float r = kHaloRadius * kHaloEdge * scale;
+            const GVec corner[4] = {add(add(centre, camRight, -r), camUp, r), add(add(centre, camRight, r), camUp, r),
+                                    add(add(centre, camRight, r), camUp, -r), add(add(centre, camRight, -r), camUp, -r)};
+            const int tint = int(255 - 60 * red_);  // the rings turn pink in the red stage (dev/spidersense-1 n=3397)
+            texturedQuad("ss_halo", corner, 255, tint, tint, int(255 * shown));
         }
     }
-    // The ranged warnings: a line from each warned shooter's gun hand to Trevor's chest, white, red in the perfect
-    // window.
-    const Vec3 cf = row(camera, 2);
-    const GVec viewDir = toGta(cf);
+    // The ranged warnings: MSM2's chain of drops (SpiderSenseRangedWarning) from each warned shooter's gun hand to the hero's head,
+    // white, red in the perfect window; 8 frames after the registration, fading in over 3. Each drop is a quad facing the camera, its
+    // long axis along the chain as the camera sees it, rim toward the hero.
     for (Tracer& t : tracers_) {
         t.age += dt;
-        if (!ENTITY::DOES_ENTITY_EXIST(t.attacker)) continue;
-        const GVec from = bone(t.attacker, kBoneRightHand);
-        const GVec d = sub(chest, from);
-        GVec side{d.y * viewDir.z - d.z * viewDir.y, d.z * viewDir.x - d.x * viewDir.z, d.x * viewDir.y - d.y * viewDir.x};
-        const float l = len(side);
-        if (l <= 0) continue;
-        // MSM2's beam is ~0.15 m wide, translucent white, orange-red in the perfect window
-        side = {side.x / l * 0.075f, side.y / l * 0.075f, side.z / l * 0.075f};
         const bool perfect = t.lead - t.age <= t.perfect;
-        quad(from, chest, side, 255, perfect ? 90 : 255, perfect ? 60 : 255, perfect ? 130 : 80);
+        t.red = std::clamp(t.red + (perfect ? dt : -dt) / kRedFade, 0.0f, 1.0f);
+        if (!ENTITY::DOES_ENTITY_EXIST(t.attacker) || !GRAPHICS::HAS_STREAMED_TEXTURE_DICT_LOADED(kDict)) continue;
+        const float shown = beamShown(t.age);
+        if (shown <= 0) continue;
+        const GVec from = bone(t.attacker, kBoneRightHand);
+        const GVec toShooter = sub(from, head);
+        const float length = len(toShooter);
+        if (length < kBeadPitch) continue;
+        const GVec a = unit(toShooter);
+        t.phase = std::fmod(t.phase + kBeadDrift * dt, kBeadPitch);
+        for (float rim = t.phase; rim < length; rim += kBeadPitch) {
+            const GVec mid = add(head, a, rim + kBeadPitch * 0.5f);
+            const GVec view = unit(sub(mid, camPos));
+            const float depth = dot(sub(mid, camPos), camFwd);
+            if (depth < 0.4f) continue;
+            const GVec flat = add(a, view, -dot(a, view));  // the chain's direction in the view plane here
+            const float m = len(flat);
+            const GVec along = m > 1e-3f ? GVec{flat.x / m, flat.y / m, flat.z / m} : camUp;
+            const GVec side = unit(cross(view, along));
+            const float half = std::max(kBeadPitch * m, kBeadWidth * 0.9f) * 0.5f;
+            const float w = kBeadWidth * 0.5f;
+            const float fade = std::min(1.0f, (rim + kBeadPitch) / kBeadPitch);  // the last drop slides into the head
+            const GVec corner[4] = {add(add(mid, along, half), side, -w), add(add(mid, along, half), side, w),
+                                    add(add(mid, along, -half), side, w), add(add(mid, along, -half), side, -w)};
+            if (t.red < 1) texturedQuad("ss_bead", corner, 255, 255, 255, int(250 * shown * fade * (1 - t.red)));
+            if (t.red > 0) texturedQuad("ss_beadr", corner, 255, 255, 255, int(255 * shown * fade * t.red));
+        }
     }
     // MSM2's dodge time scale.
     if (out.timeScale != timeScale_) {

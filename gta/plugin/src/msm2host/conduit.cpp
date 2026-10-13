@@ -6,6 +6,7 @@
 #include <cstring>
 #include <stdexcept>
 
+#include "msm2/web_shooter_config.h"
 #include "wwise_engine.h"
 
 namespace msm2host {
@@ -329,9 +330,11 @@ void Conduits::respond(const ConduitEvent& e, double now, std::vector<ConduitRes
             bool pass = true;
             for (const Selector& s : f.selectors) pass = pass && holds(s, e);
             if (!pass) continue;
+            bool responded = false;
             for (const Response& r : f.responses)
-                if (r.audible) out.push_back(build(r, e));
-            const bool responded = !f.responses.empty();
+                if (r.audible) out.push_back(build(r, e)), responded = true;
+            // A filter with only visual responses (VFX, decals) does not end the walk: dev/rbaudio-1's WebProjectileHitEvent runs "web projectile hit generic" (Unresponded,
+            // VFX and a decal) and still sounds WPN_gdgt_webShooter_bullet_impact from the filter after it.
             if (responded) f.lastFired = now;
             if (responded && f.stopWhenResponded) return;
         }
@@ -354,6 +357,56 @@ std::vector<uint32_t> Conduits::soundEvents() const {
                         for (const auto& [dest, src] : r.fields)
                             if (dest == "SoundEventId" && src.source == Operand::Source::Const) v.push_back(uint32_t(std::stoul(src.name)));
     return v;
+}
+
+std::unique_ptr<Conduits> HeroConduits(const msm2::assets::Archives& archives, std::function<std::string()> groundMaterial) {
+    static const std::vector<std::string> kConduits = {
+        "conduit/characters/hero/hero_aud_spider_pete/hero_aud_spiderPete.conduit",
+        "conduit/characters/hero/hero_aud_shared_spiderhero/hero_aud_shared_spiderhero.conduit",
+        "conduit/characters/hero/hero_aud_shared_generic/hero_aud_shared.conduit",
+        "conduit/characters/hero/hero_spider_shared_i30/hero_i30_shared_traversal.conduit",
+        "conduit/characters/hero/hero_Spider_Shared_i30/hero_i30_shared_combat.conduit",
+        "conduit/characters/hero/hero_spider_shared_i30/hero_i30_shared_generic.conduit",
+        "conduit/characters/hero/hero_negative_spider_man/hero_negative_spider_man.conduit",
+        "conduit/characters/hero/hero_spider_miles_i30/hero_i30_spider_peter.conduit",
+        "conduit/characters/hero/hero_aud_vanity_spim_default/hero_aud_vanity_spip_default.conduit",
+    };
+    return std::make_unique<Conduits>(archives, kConduits, [groundMaterial](const std::string& source, const std::string& name) {
+        if (name == "kIsLocalHero" || name == "kIsHeroPeter") return ConduitValue::Num(1);
+        if (name == "kWetHeight") return ConduitValue::Num(0);
+        if (name.rfind("kIs", 0) == 0 || name.rfind("kDoes", 0) == 0) return ConduitValue::Num(0);  // Miles, MJ, black webs, ...
+        if (name == "kMissionName" || name == "kObjectiveName" || name == "kAppearanceName") return ConduitValue::Str("");
+        if (name == "kName" || name == "kHeroCharacterName") return ConduitValue::Str("Spider-Man");
+        if (name == "kAssetName") return ConduitValue::Str("actors/hrm_bdy_firsthero/hero_spiderman.actor");
+        if (name == "MoversGroundMaterial") return ConduitValue::Str(groundMaterial());
+        throw std::runtime_error("Conduit: " + source + " " + name + " is not hosted");
+    });
+}
+
+std::unique_ptr<Conduits> EnemyConduits(const msm2::assets::Archives& archives) {
+    static const std::vector<std::string> kEnemyConduits = {
+        "conduit/characters/enemy/enm_aud_vanity_hunter_default/enm_aud_vanity_hunter_default.conduit",
+        "conduit/characters/enemy/enm_aud_thug_melee/enm_aud_shared.conduit",
+        "conduit/characters/enemy/enm_I20_Thug_Combat/enm_I20_Thug_Combat.conduit",
+    };
+    return std::make_unique<Conduits>(archives, kEnemyConduits, [](const std::string& source, const std::string& name) {
+        if (name == "kAssetName") return ConduitValue::Str(kEnemyConduitsActor);
+        if (name == "kHeroCharacterName") return ConduitValue::Str("Spider-Man");
+        if (name.rfind("kIs", 0) == 0 || name.rfind("kDoes", 0) == 0 || name.rfind("kHas", 0) == 0) return ConduitValue::Num(0);
+        throw std::runtime_error("enemy Conduit: " + source + " " + name + " is not hosted");
+    });
+}
+
+std::unique_ptr<Conduits> ShotConduits(const msm2::assets::Archives& archives) {
+    const msm2::weapon::WebShooterConfig cfg = msm2::weapon::LoadWebShooterConfig(archives);
+    if (cfg.shots.empty() || cfg.shots[0].shotAsset.empty()) throw std::runtime_error("the web shooter's config names no shot actor");
+    std::vector<std::string> paths;
+    const msm2::assets::ConfigNode component = msm2::assets::ActorComponent(archives, cfg.shots[0].shotAsset, "ConduitComponent");
+    for (const msm2::assets::ConfigNode& m : component.at("Mappings").items) paths.push_back(m.text);
+    return std::make_unique<Conduits>(archives, paths, [](const std::string& source, const std::string& name) {
+        if (name.rfind("kIs", 0) == 0 || name.rfind("kDoes", 0) == 0) return ConduitValue::Num(0);  // not Mary Jane, not the black webs
+        throw std::runtime_error("shot Conduit: " + source + " " + name + " is not hosted");
+    });
 }
 
 }  // namespace msm2host

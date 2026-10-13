@@ -15,6 +15,8 @@
 #include <map>
 #include <set>
 
+#include "actor_events.h"
+#include "audio_trace.h"
 #include "enemy.h"
 #include "melee_manager.h"
 #include "swing_anim_graph.h"
@@ -159,11 +161,17 @@ void Start(const char* const* argv) {
     uint32_t flags = 0;
     std::memcpy(&flags, user + 0xec, 4);
     Check(!r.wam.takedownActive() && !(flags & 0x40000), "before the start: no takedown component, kStealthTakedown clear");
+    takeEnemyActorEvents();  // the earlier picks' and moves'
     const bool started = r.wam.start(p.move, 2);  // flags 2: no anim damage (the fake hero has no graph)
     Check(started, "the melee manager starts the move");
     std::memcpy(&flags, user + 0xec, 4);
     Check(r.wam.takedownActive(), "the takedown component began (0x10f87d0): the hero is invulnerable");
     Check((flags & 0x40000) != 0, "HeroWAMUser kStealthTakedown 0x40000 is set");
+    {  // The victim-side event of the start (0x10f87d0 -> StealthTakedownStartedVictimSideEvent 0x4d3b426b): the ped's Conduits answer CHR_ENM_StealthTakedownTarget_On
+       // (dev/hitfx-6 3456: on the victim's object on the frame the move's state is entered).
+        const auto events = takeEnemyActorEvents();
+        Check(events.size() == 1 && events[0].ped == 7 && events[0].hash == 0x4d3b426b, "the start sends the ped StealthTakedownStartedVictimSideEvent (" + std::to_string(events.size()) + " event(s))");
+    }
     const auto sent = r.wam.takeStartHits();
     Check(sent.size() == 1 && sent[0].ped == 7, "the start packet goes to the ped");
     if (!sent.empty()) {
@@ -173,6 +181,10 @@ void Start(const char* const* argv) {
     r.wam.hitWindowStart();
     std::memcpy(&flags, user + 0xec, 4);
     Check(!r.wam.takedownActive() && !(flags & 0x40000), "the hit window ended the component (0x10f83c0): vulnerable again, flag cleared");
+    {  // 0x10f83c0's victim-side event: StealthTakedownFinishedVictimSideEvent 0xd4a37b61 (CHR_ENM_IsStealthTakedownTarget_Off).
+        const auto events = takeEnemyActorEvents();
+        Check(events.size() == 1 && events[0].ped == 7 && events[0].hash == 0xd4a37b61, "the hit window sends the ped StealthTakedownFinishedVictimSideEvent (" + std::to_string(events.size()) + " event(s))");
+    }
     r.wam.hitWindowEnd();
     r.wam.endMove();
     Check(!r.wam.takedownActive(), "the move's end leaves no component");
@@ -213,7 +225,7 @@ struct PairResult {
 // object's AnchorPosType / AnchorRotType.
 // range: the hero graph's kRange tag (0x7e41973b) as HeroWAMUser's attack tags set it before the move (0xfbb590, port/wamuser/attack.cpp); 0 leaves it unset.
 PairResult RunPair(const char* const* argv, uint32_t heroClass, uint32_t guestClass, const msm2::melee::DamagePacket& packet, const uint8_t* move,
-                   int32_t kind, int32_t mode, uint32_t range = 0, uint32_t hitDirection = 0) {
+                   int32_t kind, int32_t mode, uint32_t range = 0, uint32_t hitDirection = 0, AudioTrace* audio = nullptr) {
     PairResult r;
     FakeWorld w;
     HostEnemies enemies(argv[5], argv[1], argv[6]);
@@ -272,6 +284,7 @@ PairResult RunPair(const char* const* argv, uint32_t heroClass, uint32_t guestCl
         mgr.motion(mf, &disp, &face);
         hero.r[3].x += disp.x, hero.r[3].y += disp.y, hero.r[3].z += disp.z;
         enemyFrame();
+        if (audio) audio->frame(fr, &swing.events());
         r.joined |= mgr.joined(0);
         r.closest = std::min(r.closest, Dist(hero, w.ped[ped].m));
         if (r.joined) {
@@ -323,8 +336,31 @@ void RunTakedown(const char* const* argv, int seed) {
     int32_t kind, mode;
     std::memcpy(&kind, type + 0xa0, 4);
     std::memcpy(&mode, type + 0xa4, 4);
-    const PairResult m = RunPair(argv, kVariants[variant - 1].hero, kVariants[variant - 1].guest, sent[0].packet, reinterpret_cast<const uint8_t*>(wm), kind, mode);
+    AudioTrace audio(argv[1]);
+    takeEnemyActorEvents();
+    const PairResult m = RunPair(argv, kVariants[variant - 1].hero, kVariants[variant - 1].guest, sent[0].packet, reinterpret_cast<const uint8_t*>(wm), kind, mode, 0, 0, &audio);
     std::printf("      variant v%d\n", variant);
+    audio.print(("the sounds of Stealth_Kill_v" + std::to_string(variant)).c_str());
+    // MSM2's takes (dev/hitfx-2 .. 7, hit_audio_ref.py --clip Stealth): the hero's clip SoundEvents and the victim's reaction clip's, by variant. v2: Play_Hero_Web_YankAir,
+    // HERO_NV_ATTACK_SMALL_FINISHER_MASTER and HAP_Melee_Takedown_Web_Yank on the hero, ENM_NV_DEATH_TAKEDOWN_MASTER on the victim. v3: HAP_Melee_Takedown_Throw_LegSqueeze_Throw,
+    // HERO_NV_ATTACK_SMALL_FINISHER_MASTER, Play_WPN_Web_Impact_Fire and Play_WPN_Web_FullWrap on the hero, HAP_Melee_Takedown_Enemy_Slam_Ground and ENM_NV_DEATH_TAKEDOWN_MASTER on
+    // the victim. v4: HERO_NV_ATTACK_FINISHER_MASTER, HAP_Melee_Takedown_SpinKick_Pre_Kick, Play_Hero_Foley_Swoosh_Medium on the hero. The victim-side events of the move's
+    // start (CHR_ENM_StealthTakedownTarget_On) come with HostWam::start, checked in Start().
+    {
+        struct Want {
+            int variant;
+            const char* who;
+            const char* name;
+        };
+        static const Want wants[] = {{2, "hero", "Play_Hero_Web_YankAir"}, {2, "hero", "HERO_NV_ATTACK_SMALL_FINISHER_MASTER"}, {2, "ped", "ENM_NV_DEATH_TAKEDOWN_MASTER"},
+                                     {3, "hero", "HAP_Melee_Takedown_Throw_LegSqueeze_Throw"}, {3, "hero", "HERO_NV_ATTACK_SMALL_FINISHER_MASTER"},
+                                     {3, "hero", "Play_WPN_Web_Impact_Fire"}, {3, "hero", "Play_WPN_Web_FullWrap"}, {3, "ped", "ENM_NV_DEATH_TAKEDOWN_MASTER"},
+                                     {4, "hero", "HERO_NV_ATTACK_FINISHER_MASTER"}, {4, "hero", "HAP_Melee_Takedown_SpinKick_Pre_Kick"}};
+        for (const Want& w : wants)
+            if (w.variant == variant)
+                Check(std::strcmp(w.who, "hero") == 0 ? audio.first(w.name) >= 0 : audio.firstOn(w.name, "ped") >= 0,
+                      std::string("(move) Stealth_Kill_v") + std::to_string(variant) + ": " + w.name + " is posted on the " + w.who + "'s object (the takes have it)");
+    }
     if (m.threw) std::printf("      exception: %s\n", m.what.c_str());
     Check(!m.threw, "(move) the bot host takes the packet: DamageIncoming asks for no synced reaction");
     if (m.threw) return;

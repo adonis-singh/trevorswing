@@ -14,27 +14,7 @@ namespace msm2host {
 
 namespace {
 
-// The hero's Conduits: Hero_SpiderMan.actor's ConduitComponent Mappings, in order, and the default suit's audio
-// Conduit (a suit's vanity config ConduitOverrideList; MSM2's default suit sets SpiderHero_Vanity DEFAULT).
-const std::vector<std::string> kConduits = {
-    "conduit/characters/hero/hero_aud_spider_pete/hero_aud_spiderPete.conduit",
-    "conduit/characters/hero/hero_aud_shared_spiderhero/hero_aud_shared_spiderhero.conduit",
-    "conduit/characters/hero/hero_aud_shared_generic/hero_aud_shared.conduit",
-    "conduit/characters/hero/hero_spider_shared_i30/hero_i30_shared_traversal.conduit",
-    "conduit/characters/hero/hero_Spider_Shared_i30/hero_i30_shared_combat.conduit",
-    "conduit/characters/hero/hero_spider_shared_i30/hero_i30_shared_generic.conduit",
-    "conduit/characters/hero/hero_negative_spider_man/hero_negative_spider_man.conduit",
-    "conduit/characters/hero/hero_spider_miles_i30/hero_i30_spider_peter.conduit",
-    "conduit/characters/hero/hero_aud_vanity_spim_default/hero_aud_vanity_spip_default.conduit",
-};
 constexpr const char* kHeroActor = "actors/HRM_BDY_firstHero/Hero_SpiderMan.actor";
-// The GTA peds' MSM2 enemy (anim/graph_data.py "hunter") and its ConduitComponent Mappings, in order.
-constexpr const char* kEnemyActor = "characters/enemy/enm_kraven_unarmed/actors/enm_kraven_melee.actor";
-const std::vector<std::string> kEnemyConduits = {
-    "conduit/characters/enemy/enm_aud_vanity_hunter_default/enm_aud_vanity_hunter_default.conduit",
-    "conduit/characters/enemy/enm_aud_thug_melee/enm_aud_shared.conduit",
-    "conduit/characters/enemy/enm_I20_Thug_Combat/enm_I20_Thug_Combat.conduit",
-};
 constexpr uint64_t kEnemyBase = 0x300;
 // Game objects: MSM2's listeners 0 "Primary Listener" (the default listeners, 0x2d41381) and 1 "Controller Listener"
 // (the Wwise Motion output's; the hero's objects add it, ak_listeners on dev/claude_audio_peter_swing_launch); the
@@ -118,30 +98,13 @@ HeroAudio::HeroAudio(const std::string& msm2Dir, const std::string& tlsDllPath, 
     groundSmoothing_ = ray.at("DistanceToGroundSmoothing").f32();
     groundHit_ = groundRay_;
 
-    // The globals the hero's Conduits read: Peter (the actor "Spider-Man", Hero_SpiderMan.actor) in free roam, no
-    // mission or objective, default suit, no symbiote or Anti-Venom abilities, his mover's ground material.
-    conduits_ = std::make_unique<Conduits>(archives_, kConduits, [this](const std::string& source, const std::string& name) {
-        if (name == "kIsLocalHero" || name == "kIsHeroPeter") return ConduitValue::Num(1);
-        if (name == "kWetHeight") return ConduitValue::Num(0);
-        if (name.rfind("kIs", 0) == 0 || name.rfind("kDoes", 0) == 0) return ConduitValue::Num(0);  // Miles, MJ, black webs, ...
-        if (name == "kMissionName" || name == "kObjectiveName" || name == "kAppearanceName") return ConduitValue::Str("");
-        if (name == "kName" || name == "kHeroCharacterName") return ConduitValue::Str("Spider-Man");
-        if (name == "kAssetName") return ConduitValue::Str("actors/hrm_bdy_firsthero/hero_spiderman.actor");
-        if (name == "MoversGroundMaterial") return ConduitValue::Str(groundMaterial_);
-        throw std::runtime_error("Conduit: " + source + " " + name + " is not hosted");
-    });
-
-    // The enemy's Conduits read the actor's (the enemy's) and the game's globals: its asset, the hero's name and
-    // modes (Peter in free roam: none of them).
-    enemyConduits_ = std::make_unique<Conduits>(archives_, kEnemyConduits, [](const std::string& source, const std::string& name) {
-        if (name == "kAssetName") return ConduitValue::Str(kEnemyActor);
-        if (name == "kHeroCharacterName") return ConduitValue::Str("Spider-Man");
-        if (name.rfind("kIs", 0) == 0 || name.rfind("kDoes", 0) == 0 || name.rfind("kHas", 0) == 0) return ConduitValue::Num(0);
-        throw std::runtime_error("enemy Conduit: " + source + " " + name + " is not hosted");
-    });
-    for (const auto& sw : msm2::assets::ActorComponent(archives_, kEnemyActor, "SoundSourceComponent").at("SwitchGroupList").items)
+    conduits_ = HeroConduits(archives_, [this] { return groundMaterial_; });
+    enemyConduits_ = EnemyConduits(archives_);
+    for (const auto& sw : msm2::assets::ActorComponent(archives_, kEnemyConduitsActor, "SoundSourceComponent").at("SwitchGroupList").items)
         enemySwitches_[uint32_t(sw.at("SwitchGroupId").number)] = uint32_t(sw.at("SwitchId").number);
     for (uint32_t e : enemyConduits_->soundEvents()) engine_.loadBankOf(e);
+    shotConduits_ = ShotConduits(archives_);
+    for (uint32_t e : shotConduits_->soundEvents()) engine_.loadBankOf(e);
 
     engine_.registerObject(kListener, "Listener");
     engine_.registerObject(kMotionListener, "Controller Listener");
@@ -249,6 +212,7 @@ uint64_t HeroAudio::enemyObject(int ped, const Vec3& pos) {
     }
     e.pos = pos;
     e.used = now_;
+    if (placed_) placeNow(obj, pos);
     return obj;
 }
 
@@ -275,6 +239,36 @@ void HeroAudio::enemyClipSound(const EnemyClipSound& s) {
     char id[16];
     std::snprintf(id, sizeof id, "%s%08x", posts_.empty() ? "" : ";", s.id);
     posts_ += id;
+}
+
+// An actor event sent to a ped (actor_events.h EnemyActorEvent): the ped's Conduits answer it on its object.
+// An event to a web shot's own actor: its Conduits answer on the shot's sound object, a Conduit Sound Proxy that stays with the shot while it flies (moveShotSound).
+void HeroAudio::shotEvent(const ActorEvent& a, const ConduitEvent& e) {
+    std::vector<ConduitResponse> rs;
+    shotConduits_->respond(e, now_, rs);
+    uint32_t slot = kProxies;
+    for (uint32_t i = 0; i < kProxies; ++i)
+        if (proxyShot_[i] == a.shot) slot = i;
+    for (const ConduitResponse& r : rs) {
+        if (r.type != ConduitResponse::Type::Sound) continue;
+        if (slot == kProxies) {
+            slot = nextProxy_++ % kProxies;
+            proxyShot_[slot] = a.shot;
+        }
+        proxyActive_[slot] = true;
+        proxyPos_[slot] = {a.pos[0], a.pos[1], a.pos[2]};
+        placeNow(kProxyBase + slot, proxyPos_[slot]);
+        if (!r.material.empty()) engine_.setSwitch(kMaterialGroup, WwiseId(r.material.c_str()), kProxyBase + slot);
+        if (!r.id) continue;
+        engine_.post(r.id, kProxyBase + slot);
+        char id[16];
+        std::snprintf(id, sizeof id, "%s%08x", posts_.empty() ? "" : ";", r.id);
+        posts_ += id;
+    }
+}
+
+void HeroAudio::enemyActorEvent(const EnemyActorEvent& e) {
+    enemyRespond(DecodeActorEvent(e.hash, e.payload.data()), enemyObject(e.ped, {e.pos[0], e.pos[1], e.pos[2]}));
 }
 
 // The enemy's Conduit responses to an event on its object.
@@ -417,6 +411,20 @@ void HeroAudio::groundDistance(const HeroAudioFrame& f) {
     if (f.water(at, surface) && at.y - surface < groundRay_) groundHit_ = std::min(groundHit_, at.y - surface);
 }
 
+// An emitter e at P + (e - P) |e - A| / |e - P| (0x2d4e1d0; at e itself within 1e-15 of P), P the listener, A the boom point of the last placement.
+Vec3 HeroAudio::remapEmitter(Vec3 e) const {
+    const Vec3 pe = sub(e, listenerP_);
+    const float d2 = pe.x * pe.x + pe.y * pe.y + pe.z * pe.z;
+    if (d2 < 1e-15f) return e;
+    return add(listenerP_, scale(pe, len(sub(e, boomA_)) / std::sqrt(d2)));
+}
+
+// A new emitter is placed before its first post: Wwise gives a game object no position until SetPosition, and a voice that starts at (0, 0, 0) is attenuated to nothing
+// (MSM2 places an object when it creates it); the frame's place() moves it on afterwards.
+void HeroAudio::placeNow(uint64_t obj, Vec3 e) {
+    if (placed_) engine_.setPosition(obj, ak(remapEmitter(e)), {0, 0, 1}, {0, 1, 0});
+}
+
 void HeroAudio::place(const HeroAudioFrame& f) {
     // Listener record (0x2d40cae): the Wwise listener at the camera P (record +0x30), facing the camera's forward, up
     // its up; the boom point A (+0xc) on the line from the target T (TargetLocator, raised by TargetUpOffset along the
@@ -429,13 +437,8 @@ void HeroAudio::place(const HeroAudioFrame& f) {
     engine_.setPosition(kListener, ak(P), ak(fw), ak(upv));
     engine_.setPosition(kMotionListener, ak(P), ak(fw), ak(upv));
     engine_.setPosition(kRoom, ak(P), {0, 0, -1}, {0, 1, 0});
-    // An emitter e at P + (e - P) |e - A| / |e - P| (0x2d4e1d0; at e itself within 1e-15 of P).
-    auto remap = [&](Vec3 e) {
-        const Vec3 pe = sub(e, P);
-        const float d2 = pe.x * pe.x + pe.y * pe.y + pe.z * pe.z;
-        if (d2 < 1e-15f) return e;
-        return add(P, scale(pe, len(sub(e, A)) / std::sqrt(d2)));
-    };
+    listenerP_ = P, boomA_ = A, placed_ = true;
+    auto remap = [&](Vec3 e) { return remapEmitter(e); };
     for (const Locator& l : locators_) {
         const Mat4 m = l.hash && f.pose ? msm2::Mul(f.pose->Locator(f.rig, l.hash), f.out.actor) : f.out.actor;
         engine_.setPosition(l.obj, ak(remap(row(m, 3))), ak(row(m, 2)), ak(row(m, 1)));
@@ -458,6 +461,10 @@ void HeroAudio::frame(const HeroAudioFrame& f) {
     if (f.out.wings != f.prev.wings) sendActorEvent(f.out.wings ? kWingsuitStart : kWingsuitStop);
     for (const ActorEvent& a : takeActorEvents()) {
         ConduitEvent e = DecodeActorEvent(a.hash, a.payload.data());
+        if (a.shot) {
+            shotEvent(a, e);
+            continue;
+        }
         if (!a.positioned) {
             respond(e);
             continue;
@@ -468,14 +475,20 @@ void HeroAudio::frame(const HeroAudioFrame& f) {
         for (const ConduitResponse& r : rs) {
             if (r.type != ConduitResponse::Type::Sound) continue;
             const uint32_t i = nextProxy_++ % kProxies;
+            proxyShot_[i] = 0;
             proxyActive_[i] = true;
             proxyPos_[i] = {a.pos[0], a.pos[1], a.pos[2]};
+            placeNow(kProxyBase + i, proxyPos_[i]);
             engine_.post(r.id, kProxyBase + i);
         }
     }
+    for (const ShotMove& m : takeShotMoves())
+        for (uint32_t i = 0; i < kProxies; ++i)
+            if (proxyShot_[i] == m.shot) proxyPos_[i] = {m.pos[0], m.pos[1], m.pos[2]};
     for (const auto& e : f.clipEvents) clipEvent(*e.ev, f);
     for (const ImpactSound& i : takeImpactSounds()) impactSound(i);
     for (const EnemyClipSound& s : takeEnemyClipSounds()) enemyClipSound(s);
+    for (const EnemyActorEvent& e : takeEnemyActorEvents()) enemyActorEvent(e);
     for (const SoundParameter& p : takeSoundParameters()) {
         if (!p.reset) {
             sourceParameter(p.id, p.value);
@@ -504,6 +517,8 @@ void HeroAudio::idle() {
     takeActorEvents();
     takeImpactSounds();
     takeEnemyClipSounds();
+    takeEnemyActorEvents();
+    takeShotMoves();
     takeSoundParameters();
     takeTraversalAudio();
     engine_.render();

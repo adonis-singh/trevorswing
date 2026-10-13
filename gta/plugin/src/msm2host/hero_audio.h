@@ -66,6 +66,8 @@ private:
     void clipEvent(const msm2::animgraph::ClipEvent& ev, const HeroAudioFrame& f);
     Vec3 locatorPos(uint32_t hash, const HeroAudioFrame& f) const;
     void place(const HeroAudioFrame& f);
+    Vec3 remapEmitter(Vec3 e) const;
+    void placeNow(uint64_t obj, Vec3 e);
     void movementParameters(const HeroAudioFrame& f);
     std::string material(const RayHit& hit) const;
 
@@ -93,6 +95,7 @@ private:
     // The GTA peds as MSM2's enemy (the unarmed Kraven hunter, enm_kraven_melee.actor): its Conduits and sound
     // source, one object per struck ped (activated with its ActivatedEvent; a pool of kEnemies, the oldest reused).
     std::unique_ptr<Conduits> enemyConduits_;
+    std::unique_ptr<Conduits> shotConduits_;  // the RB web shot's own actor (conduit.h ShotConduits)
     std::unordered_map<uint32_t, uint32_t> enemySwitches_;  // its SoundSourceComponent SwitchGroupList
     struct Enemy {
         int ped = 0;
@@ -101,16 +104,21 @@ private:
     };
     void impactSound(const ImpactSound& s);
     void enemyClipSound(const EnemyClipSound& s);
+    void enemyActorEvent(const EnemyActorEvent& e);
     void enemyRespond(const ConduitEvent& e, uint64_t obj);
+    void shotEvent(const ActorEvent& a, const ConduitEvent& e);
     uint64_t enemyObject(int ped, const Vec3& pos);
 public:
     static constexpr uint32_t kProxies = 16, kEnemies = 8;  // Conduit Sound Proxy objects (sounds sent to a place)
 
 private:
     bool proxyActive_[kProxies] = {};
+    uint32_t proxyShot_[kProxies] = {};  // the web shot (ActorEvent::shot) a proxy is the sound object of, 0: a place's
     Vec3 proxyPos_[kProxies] = {};
     uint32_t nextProxy_ = 0;
     Enemy enemies_[kEnemies];
+    Vec3 listenerP_{}, boomA_{};  // the last placement's listener and boom point (remapEmitter)
+    bool placed_ = false;
     std::string posts_;
     bool active_ = false;
 };

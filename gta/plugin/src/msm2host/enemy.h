@@ -102,6 +102,7 @@ public:
     void webWall(int ped, const uint8_t* request) override;
     std::vector<int> takeWebPatches() override { return std::exchange(webPatches_, {}); }
     bool webImpact(int ped, const Vec3& dir) override;
+    bool webTense(int ped, const Vec3& shooter) override;
     SyncedActor* syncBegin(int ped, uint32_t guestClass, uint32_t direction) override;
     void syncPlace(int ped, const Mat4& world) override;
     void syncEnd(int ped, bool thrown) override;

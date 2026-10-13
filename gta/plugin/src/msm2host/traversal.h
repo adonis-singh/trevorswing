@@ -211,6 +211,13 @@ struct MeleeGuests {
         (void)ped, (void)dir;
         return false;
     }
+    // A web shot hit a ped that has not noticed the hero (WorldPed::aware false): MSM2's bot confirms the hit and plays BotStatePlayAnim StandToTense, the turn to
+    // the shooter (docs/re/enemy-react.md "Round thirty-one"). shooter: the hero's position, MSM2 space. False: the ped is not taken (a reaction of the hero's
+    // holds it, or no bot host); the shots after the first find the ped aware and do not ask.
+    virtual bool webTense(int ped, const Vec3& shooter) {
+        (void)ped, (void)shooter;
+        return false;
+    }
     // A synced move of the hero's SyncedAnimManager takes the ped as its guest: the bot's graph plays guestClass and
     // the bot is the manager's from here; the actor (for HostSyncedAnim) is valid until syncEnd. syncPlace every
     // frame: the manager's placed transform of the guest. syncEnd: the move let it go, the hero's final blow, and GTA's
