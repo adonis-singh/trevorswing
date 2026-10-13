@@ -698,3 +698,73 @@ air_host / airdive_host / state_air_motion were not run. The whole host tree bui
 wam.h 232-235, 296-297; melee.cpp 12, 93-101, 298-299, 304-307, 396-403, 601-602, 752-804; melee_manager.cpp 103-117; melee_manager.h 46, 83;
 tests/host/webthrow_host.cpp, tests/host/combat_events_host.cpp 4-7, 131. New: port/anim/rate_window.cpp, port/include/msm2/anim_rate_window.h,
 tests/anim/rate_window_oracle.cpp (port/anim/CMakeLists.txt, tests/anim/CMakeLists.txt one line each). Not touched: air.cpp, ported.cpp, port/bot/*, the camera.
+
+## Knock-out sound and rumble, round seven (2026-10-13)
+
+**Asked**: round six on today's main (fb98263bc, the jump to a launched enemy landed meanwhile), and the timing question between the two: with the rate hosted
+the launcher's EnableJumpToAirTargetEvent armed about 11 frames late (jump_to_air_host: 3 fails on the stack). `git rebase main`: the tree of the tag
+audio-r6-stacked but for the lead's review section in the combatfix log. Nothing ran in a game. Marks: [take] read in a take, [exe] read in the disassembly,
+[run] run here, [inferred].
+
+### 1. The launcher's clock: main, the stack, MSM2 [run; take: sam_solve's manager records, the hero participant's clip time each frame]
+
+F = the move's first frame (the host: 77 in jump_to_air_host; dev/jumptoair-1: 5847). The take's rate is the clip's step over the frame's own dt.
+
+| | main fb98263bc | the stack (round six on main) | MSM2, dev/jumptoair-1 5847 | this round |
+|---|---|---|---|---|
+| the move before (Combo_Ground_1 short, X down) | 14 frames at 1.0 | 14 frames at 0.673 (0.0112 s a frame) | 13 frames, 0.0109 s a frame (14f43669, 5834 .. 5846) | as the stack |
+| F .. F+22, the approach | 1.000 | 1.000 | 1.00 every frame (0.0163 .. 0.0170 s) | 1.000 |
+| the impact, clip 0.4000 s | F+23 | F+23 | F+23 (5870; the cut step 0.95) | F+23 |
+| the clip standing at 0.4000 s | F+24 .. F+28 | F+24 .. F+28 | F+24 .. F+28 (5871 .. 5875) | F+24 .. F+28 |
+| after the pause | 1.000 | **0.673** | **1.00 every frame** (0.0166 .. 0.0170 s) | 1.000 |
+| the clip at F+53 | 0.8167 s | 0.7081 s | 0.8195 s | 0.8167 s |
+| the clip passes the event's 0.8178 s | F+54 | F+65 | F+53 | F+54 |
+| HeroStateJumpToAirTarget | F+55 (132; A at 124) | F+66 (143; A at 140) | F+54 (5901; A down 5894 .. 5898) | F+55 (132) |
+| the launcher alone ends | 175 | 207 | - | 175 |
+
+- The event's time is 0.817824 s (the host's graph, printed once; not 0.82). MSM2 enters the state the frame after the clip passes it, as the host: the one frame
+  between the take's F+54 and the host's F+55 is the take's frame length (0.0168 s on average: 0.8195 s at F+53; the host's 1/60 s frames give 0.8167 s there,
+  0.0011 s short of the event).
+- The other launchers that lift [take]: jumptoair-1 9758 (impact F+23, five frames standing, 1.00 on every frame to 0.9514 s at F+61, the jump at 9820: the A tap
+  came later), hitaudio-1 4426 (F+23, five frames, 0.0158 .. 0.0177 s a frame for 42 frames after the pause), jumptoair-3 5261 / 5674 and hitaudio-1 5329 (the
+  0.2 s impact form, F+11, five frames, 0.0161 .. 0.0175 s). No launcher in jumptoair-1, jumptoair-3 or hitaudio-1 has a stretch off 1 (one, jumptoair-1 8273,
+  steps 0.0017 s for 67 frames before a JumpOffTarget: the whole game slowed, not looked at).
+- So **MSM2's launcher runs at 1 after its impact and the stack was wrong**; jump_to_air_host's frames stay main's.
+
+### 2. The cause and the fix [exe, run]
+
+- **0x29ba570 is not a disable: it removes the component.** Read: it calls the component's vf8 (0x3b59d0: count 0) when its +0x25 bit 0 is set, removes its
+  children, calls 0x28a5bb0(actor, component) (the actor's lists at +0x58 / +0x80, the ones Actor_FindComponent 0x29bd860 searches), 0x29bd240 (its system's
+  list), sets +0x25 bit 1, frees its handle (0x2ce80c0) and runs vf9. So after an update that found no section, no instance or another class, the actor has no
+  AnimRateWindowController: 0x3b5da0's lookup finds none and makes one (0x28a42c0, vf0: count 0, rate 1, hold 1) and the melee state's lookups (the hold of
+  0x12497f0, the release, 0x1248fc0's) find none: the hold sets 1.0. Round six's [inferred] line ("a request that finds the component disabled starts it with
+  vf0's values") is this, read now, and it has a second half round six missed.
+- **The host's mistake**: it kept `rateMade` (the component exists for ever once made) apart from `rateOn`, so the state's hold answered the stored rate of a
+  component MSM2 has freed. The launcher's request has no section (the WAM plays it without timing: `AnimPlay`): its own update removed the component, the stored
+  rate stayed Combo_Ground_1's 0.673, and the hold at the launcher's window (+0x438, right after the pause) put 0.673 on the clip to its end.
+- **Fix** (melee.cpp): one flag, `rateOn` = the actor has the component; the hold, the release and the speed match's lookup ask it. 15 lines.
+- **jump_to_air_host** (38 checks, was 35): the jump's frame exactly (F+55, was 126 .. 136 on the test's frames), and per case the launcher's clip: the class
+  be4293d7 from F to F+53, a step of 1/60 s with the rate 1 on every frame but the pause's five, 0.4 s at the hit's frame, 0.8167 s at F+53. The numbers are the
+  table's, in the test's head comment. The rig records the hero's clip (class, time, rate) per frame (`PadRun::Frame`, and in `-v`'s row).
+- **Host mutants** (melee.cpp; jump_to_air_host, webthrow_host, webstrike_host, combat_events_host, into_collision_host, hit_pause_host each time): the hold
+  answering the stored rate without a component (the stack's fault): jump_to_air_host FAILS; the update's removal leaving the component: jump_to_air_host FAILS.
+  **NOT caught, three**: a made component keeping the old stored rate (no vf0 values): nothing reads the stored rate between the making and the request's own
+  update, which writes it or removes the component; the speed match's lookup and the release writing hold = 0 into a removed component: the next request sets
+  hold. The three are the same result on the host as it is written, not behaviour a rig could show.
+
+### 3. The other moves the rate reaches [take; run: the WAM's request printed per move in the host tests, a scratch print, not committed]
+
+| move | the host's request | MSM2 |
+|---|---|---|
+| the launcher KnockUp_Attack be4293d7 | no timing, no section: 1.0 | 1.00 (above) |
+| the takedowns Stealth_Kill_v1 .. v4 (55beef21, ccb7be9b, bbb08e0d, 25d41bae) | no timing: 1.0 | v4 hitaudio-1 3482 and hitfx-1 3448: 1.00 on frames 1 .. 88, 0.72 on the impact's frame (89, the manager's cut), 1.00 on 90 .. 230; v3 hitaudio-2 3393: 0.0156 .. 0.0190 s a frame over 195 frames |
+| the finisher (finisher_press_host's 7be98e31) | no timing: 1.0 | hitfx-1 11702 is another finisher clip (9f92d28e, Kill_Heavy_v1): 1.00 on frames 1 .. 110 and 164 .. 341 against the frame's dt, 0.86 .. 0.94 on 111 .. 163 (its slow motion: the frame's dt there is the game's, not the actor's; not followed) |
+| the web strike's kick (d58f887e, bad92a59, 9ce73bee, 620326c0), the kick 932e8f5d | no timing: 1.0 | not looked at |
+| HeroStateMeleeIntoCollision, the first press (477872ae / 14f43669) | [0, 0.2284) 0.653, [0.2284, 0.3) 2.385, [0.3, 0.4667) 1.389, [0.4667, 0.7685) 1.509 | no take has this clip |
+| HeroStateMeleeIntoCollision, the second press (the host: de712314) | [0, 0.2992) 1.197, [0.2992, 0.3353) 1.204, [0.3353, 0.6333) 1.490, [0.6333, 0.9308) 0.991; run: 1.197, 1.204, five frames standing at 0.3353 s, 1.490, 0.991 | dev/intocollision-2 4666 (30 frames a second) plays a sibling, **8dfd67d3**, same impact 0.3353 s: 1.12 .. 1.23 to the impact, one frame standing, 1.37 .. 1.49 to 0.62 s, 1.04 .. 1.06 to 0.914 s, 1.00 after |
+| the air melee a8703c07 / 31796dbd / 467e5d2b | 1.161, 2.084, 1.145 / 1.000, 1.111, 1.580 / 1.422, 1.164, 0.692 | dev/jumptoair-1 5929 / 5955 / 5983: 1.16, 2.21, (impact 1.78), 1.15 / 1.00, 1.11, (0.82), 1.58 / 1.42, 1.16, (0.88), 0.69, then 1.00: **the request's sections, to two digits**; each move's impact 15 frames after its first |
+
+- The wall punch: the controller MSM2 runs there is the one the host steps; three of the sibling clip's four stretches agree with the host's second-press clip
+  within the take's frame noise, the fourth does not (1.05 against 0.991: another clip, so another end event; from the take's numbers its last section would end
+  near 0.95 s). **Not a replay**: no rig scene picks 8dfd67d3 and no take hooks the controller.
+- The takedown and the launcher need nothing. The finisher's slow motion is not the rate controller's.
