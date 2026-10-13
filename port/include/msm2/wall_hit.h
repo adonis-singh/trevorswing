@@ -103,5 +103,8 @@ void WallSeedForReaction(uint8_t* b, const uint8_t* event, float distance, const
 // the window +0x3b8 MaxDuration or 0.1. Heavy (+0x28 ImpactDamage, +0x2c ImpactHitPause, +0x30 InitialCheckDistance, +0x34 Delay, +0x38 MaxDuration): window -1
 // without a MaxDuration. The base type takes the fallback once, without direction, velocity and gravity. Nothing without the config's CanWallFlop.
 void WallTypeSetup(uint8_t* b, const uint8_t* event, const uint8_t* type, const uint8_t* fallback, const Vec3* direction, const Vec3* velocity, float gravity, WallSetupEnv& env);
+// The head of the behavior's update 0x4a84d0(behavior, dt), before its switch on the reaction's kind: the wall check's delay +0x3b4 runs down first (a dt
+// under 0 or not a number also only takes from it); once it is not above the dt it is 0 and the window +0x3b8, while above 0, loses the dt (0 when it is not above the dt).
+void WallWindowStep(uint8_t* b, float dt);
 
 }  // namespace msm2::botstate

@@ -65,7 +65,9 @@ int main(int argc, char** argv) {
         Check(p.m.r[3].z > 6.5f && p.m.r[3].z < 8.0f, name + ": the knock-back moves it back along the shot (z " + std::to_string(p.m.r[3].z).substr(0, 4) + " from 6.00; MSM2's Distance is 1.5)");
         Check(p.released, name + ": the ped goes back to GTA when the reaction ends");
         if (oneHit) {
-            Check(p.hitAt - p.takenAt == 7, name + ": the final blow comes when the reaction's wall window is spent without a wall (" + std::to_string(p.hitAt - p.takenAt) + " frames after its start)");
+            // The window 0.1 s by MSM2's countdown (WallWindowStep, the head of 0x4a84d0) from the reaction's second frame on: five steps of the rig's 1/60 leave
+            // 0.0166666731, above the dt's 0.0166666675, so the sixth leaves 5.6e-9 and the seventh spends it: frame 8.
+            Check(p.hitAt - p.takenAt == 8, name + ": the final blow comes when the reaction's wall window is spent without a wall (" + std::to_string(p.hitAt - p.takenAt) + " frames after its start)");
             Check(p.hits == 1 && p.dead, name + ": webbed down is the knock-out (one final blow, GTA's death when the reaction lets the ped go)");
             Check(p.impactsAtHit == 3, name + ": the final blow comes with the webbed state at the third shot (" + std::to_string(p.impactsAtHit) + " web impacts before it), not with the first web");
         } else {
