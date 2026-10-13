@@ -26,7 +26,7 @@ constexpr uint32_t BoneMaskHash(const char* name) {
     h ^= h >> 11;
     return h + (h << 15);
 }
-constexpr uint32_t kArmOnlyRight = BoneMaskHash("BONEMASK_ARMONLY_R"), kArmOnlyLeft = BoneMaskHash("BONEMASK_ARMONLY_L");
+constexpr uint32_t kArmOnlyRight = BoneMaskHash("BONEMASK_HEAD_NECK_AND_R_ARM"), kArmOnlyLeft = BoneMaskHash("BONEMASK_HEAD_NECK_AND_L_ARM");
 
 // The fire classes: Dual_Fire_Right (animset layer 4) and Dual_Fire_Left (layer 3), requested by HeroWeaponStateFiring.
 constexpr uint32_t kFireRight = 0x7da387ea, kFireLeft = 0x10dfef3d;
