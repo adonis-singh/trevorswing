@@ -25,6 +25,7 @@
 #include "dropoff.h"
 #include "freerun.h"
 #include "ground.h"
+#include "stairs.h"
 #include "hunter.h"
 #include "launch.h"
 #include "ledgegrab.h"
@@ -500,6 +501,7 @@ public:
         prevPos_ = pos_;
         pos_ = s.pos - kUp * kPedOrigin;
         drawnUp_ = kUp;
+        stairs_.reset();
         vel_ = s.vel;
         forward_ = s.forward;
         cam_ = s.camera;
@@ -717,6 +719,7 @@ public:
         eventsPending_ = false;
         pos_ = prevPos_ = s.pos - kUp * kPedOrigin;
         drawnUp_ = kUp;
+        stairs_.reset();
         vel_ = s.vel;
         seedVelocity_.reset();
         groundSeedVel_.reset();
@@ -878,7 +881,8 @@ public:
         // hero's states, the actor's scale 1.063 on the frame after the shot's, in that frame's own vf60).
         webShooter_->heroTimeScaleMatch(dt * webShooter_->heroActorScale(), feel_->scale());
         dt *= webShooter_->heroActorScale();
-        const Mat4 previousActor = xf_;
+        Mat4 previousActor = xf_;
+        previousActor.r[3].y += stairs_.lift();  // as the last frame drew it (stairs.h)
         world_ = &world;
         cq_.world = &world;
         wallRun_->probeWorld().world = &world;
@@ -894,7 +898,7 @@ public:
             animAdvanced_ = false;
             impactBatched_ = false;
             prevPos_ = pos_;
-            pos_ = obs.pos - drawnUp_ * kPedOrigin;
+            pos_ = obs.pos - drawnUp_ * kPedOrigin - kUp * stairs_.lift();  // the ped is drawn lifted by the stairs' smoothing
         }
         pad_ = pad;
         hostGround_ = obs.hostGround;
@@ -1066,7 +1070,11 @@ public:
             forward_ = pedForward(xf_);
         }
         setActorPos(pos_);
-        cameraFrame(dt, xf_);
+        // [ours] stairs.h: the body and the camera see the hero at the smoothed height on stairs; the mover keeps its own.
+        stairs_.frame({dt, pos_, move_ == Move::Ground && moverFull().mode == 0 && moverFull().ground.found != 0}, *world_);
+        shown_ = xf_;
+        shown_.r[3].y += stairs_.lift();
+        cameraFrame(dt, shown_);
         // HTM vf12 0x1102720 ends a frame whose state machine took a transition (dil, 0x1102f05..0x1102f45) by copying
         // HeroMacroState +0x4c to +0x7d0 (0x110304e); the next frame's tracker update reads that copy before tmInput
         // rewrites it (peter_fall_answer_1004: trk_update +0x7d0 is the new state's macro at 117, 186 and 610).
@@ -1074,7 +1082,7 @@ public:
         transitioned_ = false;
 
         Output o{};
-        o.actor = xf_;
+        o.actor = shown_;
         o.previousActor = previousActor;
         o.moverContactTime = moverFull().contactTime;
         o.transitionFlags801 = reinterpret_cast<const uint8_t*>(&tm())[0x801];
@@ -1112,7 +1120,7 @@ public:
         const bool posed = move_ == Move::WallCrawl || move_ == Move::Perch || move_ == Move::LaunchPull;
         o.up = posed ? xyz(xf_.r[1]) : kUp;
         o.front = posed ? xyz(xf_.r[2]) : forward_;
-        o.pos = pos_ + o.up * kPedOrigin;
+        o.pos = pos_ + o.up * kPedOrigin + kUp * stairs_.lift();
         o.vel = (carry_ + disp_) * (1.0f / dt);
         drawnUp_ = o.up;
         o.line = move_ == Move::Swing;
@@ -1404,6 +1412,7 @@ private:
         h.frame = frame_;
         h.actor = actor;
         h.mover = reinterpret_cast<const msm2::mover::MoverStandard*>(mover_);
+        h.lift = stairs_.lift();
         h.pivotUp = msm2::Norm(h.mover->refUp);
         h.crawlNormal = h.mover->surfaceNormal;
         h.vel = vel_;
@@ -7430,6 +7439,8 @@ private:
     double inputDt_ = 1.0 / 30.0;  // MSM2's raw frame time f64 0xc10e700 (Traversal::step)
     Vec3 pos_{}, prevPos_{}, vel_{}, forward_{0, 0, 1}, disp_{};
     Vec3 drawnUp_{0, 1, 0};  // Output::up of the last hosted frame: the ped's origin sits kPedOrigin along it
+    StairSmoother stairs_;   // [ours] the ped's lift on stairs (stairs.h); zero outside the ground states
+    Mat4 shown_{};           // xf_ lifted by it: what the camera and the draw see
     // The last mover frame's move of the hero by the surface it rides (vf27's ground offset and lift). With the state's
     // move it is the output velocity, which GTA gets at the hand-back; the placement's push out of the world is not
     // motion (a landing's lift onto the ground would be +13 m/s up).

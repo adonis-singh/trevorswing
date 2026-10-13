@@ -410,6 +410,7 @@ void GtaCameraWorld::targetInputs(cam::CameraTargetInputs& in) {
     const msm2::mover::MoverStandard& m = *h_.mover;
     in.actor = h_.actor;
     in.smooth_target = m.smoothTarget;
+    in.smooth_target.y += h_.lift;  // [ours] stairs.h
     in.height_ground = m.heightGround;
     in.height_c = m.heightC;
     in.valid_b = m.pubValidB != 0;

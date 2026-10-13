@@ -1,0 +1,122 @@
+#include "stairs.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace msm2host {
+
+float StairSmoother::decay(float dt) {
+    sinceStairs_ += dt;
+    lift_ *= std::exp(-dt / kDecay);
+    if (std::fabs(lift_) < 1e-5f) lift_ = 0.0f;
+    return lift_;
+}
+
+float StairSmoother::frame(const Frame& f, World& world) {
+    const float dt = std::fmax(f.dt, 1e-4f);
+    const Vec3 move{f.feet.x - prev_.x, 0.0f, f.feet.z - prev_.z};
+    const float prevY = prev_.y;
+    const bool had = havePrev_;
+    prev_ = f.feet;
+    havePrev_ = true;
+    if (!had || !f.standing) {
+        haveDir_ = false;
+        blend_ = 0.0f;
+        return decay(dt);
+    }
+    const float run = std::sqrt(move.x * move.x + move.z * move.z);
+    const float speed = run / dt;
+    if (speed > kStill) {
+        dir_ = {move.x / run, 0.0f, move.z / run};
+        haveDir_ = true;
+    }
+    const float weight = haveDir_ ? std::clamp((speed - kStill) / (kMoving - kStill), 0.0f, 1.0f) : 0.0f;
+    if (weight <= 0.0f) return decay(dt);
+
+    float heights[2 * kSide + 1];
+    enum Ray : uint8_t { Miss, Steep, Walkable };
+    Ray ray[2 * kSide + 1];
+    for (int i = -kSide; i <= kSide; ++i) {
+        const float s = i * kSpacing;
+        const Vec3 a{f.feet.x + dir_.x * s, f.feet.y + kReachUp, f.feet.z + dir_.z * s};
+        const Vec3 b{a.x, f.feet.y - kReachDown, a.z};
+        RayHit h{};
+        const bool got = world.ray(a, b, h);
+        heights[i + kSide] = h.pos.y;
+        ray[i + kSide] = !got ? Miss : h.normal.y >= kMinNormalY ? Walkable : Steep;
+    }
+    if (ray[kSide] != Walkable) return decay(dt);
+    const float under = heights[kSide];
+    // From the ray under him outward each way: kMissed misses in a row (a void, or a drop below the reach; a single miss is a ray down
+    // a crack) end the window, so does a surface more than a riser above or below the last one counted, or more than kMaxStep from
+    // his own; a steep face (a stair's riser seen edge on) is skipped.
+    bool in[2 * kSide + 1] = {};
+    in[kSide] = true;
+    for (int dir = -1; dir <= 1; dir += 2) {
+        float last = under;
+        int missed = 0;
+        for (int i = dir; i >= -kSide && i <= kSide; i += dir) {
+            if (ray[i + kSide] == Miss) {
+                if (++missed >= kMissed) break;
+                continue;
+            }
+            missed = 0;
+            if (ray[i + kSide] == Steep) continue;
+            const float h = heights[i + kSide];
+            if (std::fabs(h - last) > kMaxRiser || std::fabs(h - under) > kMaxStep) break;
+            in[i + kSide] = true;
+            last = h;
+        }
+    }
+    float sum = 0.0f, total = 0.0f;
+    for (int i = -kSide; i <= kSide; ++i) {
+        if (!in[i + kSide]) continue;
+        const float w = 1.0f - std::fabs(i * kSpacing) / kTriangle;
+        sum += w * heights[i + kSide];
+        total += w;
+    }
+    const float mean = sum / total;
+    // Stairs: at least three risers of one direction in the window (a curb, a ramp, a bump or flat ground is the mover's own).
+    int up = 0, down = 0, sign = 0;
+    float rise = 0.0f, before = under;
+    auto flush = [&] {
+        if (std::fabs(rise) >= kMinRiser) ++(rise > 0 ? up : down);
+        rise = 0.0f;
+    };
+    bool first = true;
+    for (int i = -kSide; i <= kSide; ++i) {
+        if (!in[i + kSide]) continue;
+        if (first) {
+            before = heights[i + kSide];
+            first = false;
+            continue;
+        }
+        const float d = heights[i + kSide] - before;
+        before = heights[i + kSide];
+        const int now = d > kFlat ? 1 : d < -kFlat ? -1 : 0;
+        if (now != sign) flush();
+        sign = now;
+        if (now) rise += d;
+    }
+    flush();
+    // The smoothing comes in over kBlendIn once stairs are in the window and goes out over kBlendOut after kHold without them.
+    if (std::max(up, down) >= kMinRisers) {
+        sinceStairs_ = 0.0f;
+        blend_ = std::min(1.0f, blend_ + dt / kBlendIn);
+    } else {
+        sinceStairs_ += dt;
+        if (sinceStairs_ > kHold) blend_ = std::max(0.0f, blend_ - dt / kBlendOut);
+    }
+    if (blend_ <= 0.0f) return decay(dt);
+    const float eased = blend_ * blend_ * (3.0f - 2.0f * blend_);
+    // Where he is drawn now, moved toward the mean (below full weight, toward the mover's own height).
+    const float drawn = prevY + lift_;
+    const float goal = f.feet.y + weight * eased * (mean - f.feet.y);
+    const float follow = std::clamp(kFollowDistance / speed, kFollowMin, kFollowMax);
+    const float next = drawn + (goal - drawn) * (1.0f - std::exp(-dt / follow));
+    lift_ = std::clamp(next - f.feet.y, -kMaxLift, kMaxLift);
+    if (std::fabs(lift_) < 1e-5f) lift_ = 0.0f;
+    return lift_;
+}
+
+}  // namespace msm2host
