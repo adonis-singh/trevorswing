@@ -742,3 +742,16 @@ Scratch (data/scratch/claude-hitfx: listings, two take readers, a config printer
 **Tests run on the final tree** [run]: combat_camera_oracle, combat_context_blender_oracle, combat_camera_replay (twelve takes), combat_context_blender_replay:
 4 of 4 pass.
 **Nothing is hosted and nothing in the plugin's behaviour changes. Nothing of this round ran in a game.**
+
+## Lead review of round fourteen (claude, 2026-10-13)
+
+Cherry-picked on main 186e342c0 in data/worktrees/claude-phase1; whole tree built. Ports, a config loader and replays only.
+- [run] combat_camera_oracle, combat_context_blender_oracle, combat_camera_replay (twelve takes, camera-7 with the inputs read),
+  combat_context_blender_replay: 4 of 4 pass.
+- Lead mutant: `PlaneFit` counting the plane it skips (index 1): combat_camera_oracle fails. Restored.
+- What the round shows about the earlier ones: with inputs read instead of searched, round thirteen's searched replay of 0x9975b0 fails
+  6 calls of camera-7; the port itself was right. A replay that searches its inputs proves little, as said then.
+- Where the host stands: the fit distance needs the rules' conditions and actions (0x996760 / 0x995bf0, 0x993500), then the filler,
+  0x9952d0, enter and reset, the selection. The worker's order for a first host (combat-camera.md 2c) is taken: ScaleByEnemyCount,
+  CloseMode, the two clamps and the BaseContext / CloseMode conditions first; the eleven enemy-class conditions answer no in GTA ([ours]).
+- Take dev/camera-8 (the round's 30 hooks, ccm_tpos dropped) recorded by the lead for the next round.
