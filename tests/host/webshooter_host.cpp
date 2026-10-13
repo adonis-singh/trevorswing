@@ -102,14 +102,15 @@ int main(int argc, char** argv) {
         Check(p.dead || p.doomed, "wall behind: the wall state's own kill takes the ped out");
         // MSM2's order and frames (dev/webshot-4 3996 / 3998, dev/webshot-5 4117 / 4119 .. 4123, dev/webwall-1 4029 .. 4032): the reaction on the effect's frame, the
         // stick two frames later, the body at the wall after the state's warp (four frames for the takes' 0.89 m; 0.84 m here).
-        Check(p.clips.size() >= 3 && p.clips[0].rfind("react_impactweb", 0) == 0 && p.clips[1].rfind("react_webbed_towall_v", 0) == 0 && p.clips[2].rfind("react_webbed_wall_v", 0) == 0,
-              "wall behind: the knock-back first, then the high stick's classes (kind 6: React_Webbed_ToWall, React_Webbed_Wall)");
+        // The variants are the hit react tags' (msm2/hit_react_tags.h, hosted in wallstuck.h): the ped faced the hero, so its back is to the wall (kDirectionSouth),
+        // and it is on its feet in the knock-back's pose (kUpright): clips 675dfc44 / 7543378b.
+        Check(p.clips.size() >= 3 && p.clips[0].rfind("react_impactweb", 0) == 0 && p.clips[1] == "react_webbed_towall_v8afe99a9" && p.clips[2] == "react_webbed_wall_v82d5d93f",
+              "wall behind: the knock-back first, then the high stick's classes in their South / Upright variants (kind 6: React_Webbed_ToWall, React_Webbed_Wall)");
         // The wall point is block C's hit, at the mover radius + 1.1 over the feet (1.55); the pivot is 1.25 under it.
         Check(std::fabs(p.m.r[3].y - 0.30f) < 0.02f, "wall behind: the body hangs with its root " + std::to_string(p.m.r[3].y).substr(0, 4) + " over the ground (kind 6: the wall point 1.55 less the pivot 1.25)");
         Check(p.hitAt - p.takenAt == 2, "wall behind: the stick comes two frames after the reaction's start (" + std::to_string(p.hitAt - p.takenAt) + "), as in the takes");
-        // The tall classes resolve no clip under the host's tags (the hit react component's stuck pose tags, 0x69cb80 / 0x69cfd0, are not ported): the state sees a
-        // 0.033 s intro, places the body when that time is reached and starts the held class at once. With MSM2's intro the warp takes frames, as in 2c.
-        Check(p.movedAt - p.hitAt >= 1 && p.movedAt - p.hitAt <= 4, "wall behind: the wall state moves the body after the stick (" + std::to_string(p.movedAt - p.hitAt) + " frames; the takes' low stick: four)");
+        // The intro is the variant's own 0.233 s: the warp takes frames, as in 2c.
+        Check(p.movedAt - p.hitAt >= 3 && p.movedAt - p.hitAt <= 4, "wall behind: the wall state warps the body to its place over frames (" + std::to_string(p.movedAt - p.hitAt) + " after the stick; the takes' low stick: four)");
     }
     {  // 2c. A low obstacle 1 m behind the ped (its top 1.05 over the ground: the upper probe passes over it): the low stick, kind 5, as the takes' generator.
         PedWorld w;
