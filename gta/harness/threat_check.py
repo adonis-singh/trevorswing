@@ -142,6 +142,8 @@ def main() -> None:
     ap.add_argument("--dodge-delay", type=float, default=0.0, help="seconds from the event to the press")
     ap.add_argument("--dodge-skip", type=int, default=0, help="leave every Nth event unanswered (0: answer all)")
     ap.add_argument("--dist", type=float, default=10.0)
+    ap.add_argument("--strike", help="buttons pressed once for 0.15 s at --strike-at (Y,B: the finisher on a gunman; X: a hit), the hero turned to the first gunman")
+    ap.add_argument("--strike-at", type=float, default=3.0)
     ap.add_argument("--web", type=int, default=0, help="RB taps from 1 s on, 0.7 s apart: a gunman is webbed up while the others warn (the web shells and the "
                     "spider sense's drops drawn in one frame: the crash guard's case, threat_webs.csv textured_frame)")
     ap.add_argument("--sound", action="store_true", help="record the game's sound too and write threat_av.mkv (video with sound; the warning's and the dodge's sounds, "
@@ -182,6 +184,7 @@ def main() -> None:
     shots, t0 = [], time.time()
     cursor = since
     presses = webs = 0
+    struck = False
     press_at = release_at = None
     shooting = None
     events = 0
@@ -201,6 +204,11 @@ def main() -> None:
         if release_at is not None and now >= release_at:
             g.send("pad off")
             press_at = release_at = None
+        if a.strike and not struck and press_at is None and now - t0 >= a.strike_at:
+            g.send("pad buttons=" + a.strike)
+            release_at = now + 0.15
+            press_at = now
+            struck = True
         if press_at is None and webs < a.web and now - t0 >= 1.0 + 0.7 * webs:
             g.send("pad buttons=RB")
             release_at = now + 0.08

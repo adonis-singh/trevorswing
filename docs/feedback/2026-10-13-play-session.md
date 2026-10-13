@@ -42,3 +42,16 @@ Also it still takes inputs in the game when I have the menu open. b to close the
 - P6 the settings menu: B closed it and the same press reached the game (a dodge). Found [read]: menuTick cleared Host::menuOpen in the frame of the closing press. Fixed
   in fa51b487b: the pad stays the menu's until every button of the closing press is up. NOT checked in the game. "it still takes inputs in the game when I have the menu
   open": no other leak was found by reading (the host reads a released pad while the menu is open); to ask the user what else reacted if it shows again.
+
+## Verbatim (the user, 2026-10-13 late night)
+You can let them start the game, I'll play when all is fixed, game is closed rn
+
+## Live checks of P3, P5, P6 by the lead (main 9efffe065, the user's game closed; the play lock was left held with no game running and was released by hand)
+- P3 [run: hold-d2, hold-d2--back, hold-d6, hold-d6--back -20261013-2102..2103; combat_check.py --peds 1 --presses 1 --button Y --hold 0.4 --dist 2|6 [--back]]: Y down
+  25 / 26 frames, then in all four runs web_line_fire (50 frames facing, 26 unaware) and web_whip (167 .. 177 frames); the ped dead at 2.15 s (facing) / 1.73 s (unaware);
+  no strike, no kick throw. Contact sheet of the unaware 2 m run looked at: the ped goes round Trevor on the line and is thrown.
+- P6 [run by ctl]: menu open, B down 0.35 s: the hero's states through it and for 1.2 s after {idle}, the menu closed; the same press with the menu closed: {roll, idle}.
+  (Found on the way: the ctl command `settings menu` throws "cannot write" in a harness session after `play 1`, which has no ini path. Harness only; not fixed.)
+- P5 [run: coptake3-20261013-210858, threat_check.py --peds 1 --dist 1.8 --strike Y,B on a clean boot]: the gunman's warned shot at frame 4314, the finisher (move 676)
+  from 4337, `taken attacker=274975` at 4338, no register and no shot of his after it; the hit at 4453. Contact sheet looked at: he is carried through the move and ends
+  on the ground, not in an aim pose. (Two earlier runs, coptake1 / 2, hit a stray melee ped left from the runs before instead of the gunman: not evidence.)
