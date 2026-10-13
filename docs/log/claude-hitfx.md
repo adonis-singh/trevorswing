@@ -755,3 +755,66 @@ Cherry-picked on main 186e342c0 in data/worktrees/claude-phase1; whole tree buil
   0x9952d0, enter and reset, the selection. The worker's order for a first host (combat-camera.md 2c) is taken: ScaleByEnemyCount,
   CloseMode, the two clamps and the BaseContext / CloseMode conditions first; the eleven enemy-class conditions answer no in GTA ([ours]).
 - Take dev/camera-8 (the round's 30 hooks, ccm_tpos dropped) recorded by the lead for the next round.
+
+## Round fifteen (2026-10-13): the zoom rules' frame replays on dev/camera-8; the rules' conditions and actions ported
+
+**Asked**: (1) with dev/camera-8 the replay of 0x998350 with the rules' answers read, and 0x996b40's ten open calls; (2) the rules a GTA fight needs
+(the actions ScaleByEnemyCount, CloseMode, ClampMinimum, ClampMaximum; the conditions BaseContext and CloseMode), the eleven enemy-class conditions
+said or ported, the fit distance out of the port on every frame of the take; (3) the source list's filler; (4) the main target's place; (5) the batch
+0x9914d0, 0x9999c0 and the mover's whole frame. A new worker.
+
+**Said first: steps 3, 4 and 5 are not started, and step 2 is not whole.** The CloseMode condition is a function of its own (0x9962a0, about 250
+instructions over a shape test that is itself about 2,700 bytes with a jump table): not ported. So the fit distance comes out of the port's ACTIONS on
+every call of dev/camera-8, but of the rules' ANSWERS the port gives only those that need no shape and no component.
+
+**Done** (docs/re/combat-camera.md 2c has the table, the rules' map and the next steps)
+1. **0x998350 (ZoomFit) replays on dev/camera-8 with the rules' answers read** [run] (tests/host/combat_camera_replay.cpp; the take is in the test's
+   list): the mover's 0x1130 bytes after on **5613 of 5613** calls with an entry, 276 of 276 without one. Read: the entry's bytes, 87086 calls of
+   0x996760 / 0x993500 (in the port's order, 0 out of it), the frustum as 0x9945e0 got it inside the call. Taken from the image after: +0x10a8 .. +0x112f
+   (the CloseMode condition's own words: changed on 40 calls). The bonus for targets off the screen raises the distance on 2685 calls. Not seen by the
+   take: a close rule applying, a rule's speed, the close mode's clocks.
+2. **0x996b40's ten open calls are closed** [run]: with the node's own matrix read (+0x78 of the 0xc0-byte dump) dev/camera-8 replays 3320 of 3321 calls
+   (1 without a dump), 0 open; the node's matrix is not the actor's on 320 calls of a finisher. **Still searched**: on 80 calls of a launch the source's x
+   is up to 0.45 m off the node's and eases back (the offset component 0xc22b320, in no dump: x and z from the image after). 0x997ea0: 3321 of 3321 with
+   the node's matrix and the ground component's found byte read (the enter's snap failed with the actor's matrix). 0x993460: 6642 of 6642 with the
+   probe read and the class's limits 0.5 / 0.5 (the height is never lowered in the take: the limits are not seen). 0x9975b0: 3320 of 3320 with the pick's
+   inputs read and the places searched (the take has no ccm_tpos); round thirteen's replay with a searched pick fails 20 of these calls and now runs only
+   on takes without ccm_tmain.
+3. **The rules' conditions and actions ported** [run] (port/camera/combat_camera.cpp: RuleApplies, RuleAct, ConditionShape; msm2::combatcam::RuleFacts
+   for what they read outside the mover; RuleWorld joins them to ZoomFit): 0x996760 with 0x995bf0 (the list of targets, the order, the DebugState
+   words, eleven condition classes; the twelfth's body 0x9962a0 is RuleFacts::CloseMode) and 0x993500 with 0x994d50 (five actions; not
+   ScaleByEnemyDistance). **Oracle** tests/camera/combat_camera_rules_oracle.cpp, a test of its own (the existing oracle patches these two functions
+   away): the exe's 0x996760, 0x995bf0, 0x993500, 0x994d50, the array getters and 0x9876d0 on rule, condition and action objects built by the test;
+   stubs for the shape test, the lookups and 0x9962a0, which log their calls (the port's calls of RuleFacts must come in the same order).
+   **1,000,000 cases, 10,972,813 checks, 0 mismatches** (173,895 cases at a threshold). **Mutants** in the port's code, each a build and the
+   1,000,000 cases: 45 made, **44 caught** (14 .. 2,377,844 mismatches; 2c has each), **1 at 0 and equivalent** (ClampMaximum's test of a NaN distance:
+   vminss gives the rule's number for a NaN either way). Ten of them against the replay: five fail it, five survive it (share-eps-edge,
+   clampmin-order, act-answer-zero, applies-count-32, base-nomatch-false).
+4. **The rules on dev/camera-8 by the port** [run]: every action's distance and answer from RuleAct, **8504 of 8504** (ScaleByEnemyCount without a
+   shape, ClampMinimum). RuleApplies answers the rule without conditions and the two close rules (BaseContext with the blender's base context read,
+   the CloseMode condition's answer **derived** from the rule's own). **This is weak**: both close rules answer no on every call, so the take does not
+   tell a right BaseContext from a wrong one. The always-enforced rules' 61743 answers are read.
+5. **The install's rules whole at run time** [run]: LoadCombatCameraFitEntries (gta/plugin/src/msm2host/combat_camera.h) fills every rule's conditions
+   and action with the classes' defaults (read from each class's vf10 in the exe) and the enums by name; checked by the replay test (the default rule,
+   the two close rules' AllowNames 1 / 0, the kSlayer mask 8, the GrabbedByEnemy rule's ClampMaximum at the class default 6). Under a second.
+6. **The spec for the next take** (re/specs/enemyreact/combat_camera.spec, not loaded in a game): ccm_cond (0x995bf0 with the condition, the list and
+   the answer) and ccm_close (0x9962a0 with the mover whole).
+
+**The eleven always-enforced conditions** [read: disassembly] are in 2c with what each tests. For a GTA fight **[ours, proposed]**: no to all eleven
+(distance type kNone, no flying byte, no giant bit, bot type kThug, no shade, no aerial move, no ranged bias, no rage mode, never grabbed); the close
+mode never begins until 0x9962a0 and the shape test are ported. With that a hosted mover's fit distance would be the default rule's 5 .. 7 m for 4 ..
+10 targets plus the bonus for targets off the screen: MSM2's own for plain enemies. dev/camera-8 has rule six (a kSlayer within 10 m: at least 5 m)
+applying on 2891 calls, but its 5 m is the default rule's own least, so it changes no distance there: answering no gives the same numbers on the take.
+
+**Not done**: the CloseMode condition 0x9962a0; the shape test (0x993c20, 0x36b03d0, 0x2af2570); ScaleByEnemyDistance; the source list's filler
+0x9972e0 / 0x992490 (dev/camera-8's ccm_fill / ccm_add were not looked at); the main target's place 0x9952d0; the batch 0x9914d0; 0x9999c0; the
+mover's whole frame. PivotHeightLimiting's defaults are in the replay only, not in a loader. **Nothing is hosted.**
+
+**Ours / inferred**: nothing of ours in code. Inferred: that the 80 calls' offset in x is the offset component 0xc22b320 (it eases to 0 over 40
+frames of a launch); that the motor pool's enemies are kSlayer (rule six applies and its only condition is that mask).
+**Edits outside my own files**: none.
+**A take is asked for** (2c, section 4c): the usual spec set with combat_camera_blend.spec and the plan of dev/camera-6, for ccm_cond and ccm_close.
+Scratch (data/scratch/claude-hitfx: listings, three take readers, a config printer, the two mutant runners and their outputs) is deleted.
+**Tests run on the final tree** [run]: combat_camera_oracle, combat_camera_rules_oracle (new), combat_context_blender_oracle, combat_camera_replay
+(thirteen takes), combat_context_blender_replay: 5 of 5 pass.
+**Nothing is hosted and nothing in the plugin's behaviour changes. Nothing of this round ran in a game.**

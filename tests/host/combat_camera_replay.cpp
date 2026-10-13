@@ -625,10 +625,10 @@ int main(int argc, char** argv) {
                                                            "; the boom within 2.5 m with a joint height on " + std::to_string(toJoint) + ", the height limited on " + std::to_string(limited));
         }
         // 0x993460 (LimitHeight) with the ground component's probe read (dev/camera-8: `probe`, its +0x2bc: the ceiling +0x1a5 / +0xf4 and the floor
-        // +0x1a3 / +0xc4). The limits are CombatCameraConfig's PivotHeightLimiting, which the install does not give (the class defaults: not read), so
-        // a call under a ceiling is counted, not replayed.
+        // +0x1a3 / +0xc4). The limits are CombatCameraConfig's PivotHeightLimiting, which the install does not give: the class defaults (vf10 0x1ec9ab0:
+        // GroundLimit 0.5, CeilingLimit 0.5).
         if (const ts::HookDef* h = rec.hook_by_name("ccm_limit"); h && std::any_of(h->dumps.begin(), h->dumps.end(), [](const ts::DumpDef& d) { return d.label == "probe"; })) {
-            int calls = 0, same = 0, noProbe = 0, ceilings = 0, floors = 0;
+            int calls = 0, same = 0, noProbe = 0, ceilings = 0, floors = 0, lowered = 0;
             for (const auto& c : limits.calls) {
                 if (!c.post) continue;
                 ++calls;
@@ -640,11 +640,12 @@ int main(int argc, char** argv) {
                     continue;
                 }
                 in.ceiling = probe[0x1a5] != 0, in.ceilingY = ts::at<float>(probe, 0xf4), in.floor = probe[0x1a3] != 0, in.floorY = ts::at<float>(probe, 0xc4);
-                ceilings += in.ceiling, floors += in.floor;
-                same += !in.ceiling && SameF(cc::LimitHeight(y, in), out);
+                in.groundLimit = in.ceilingLimit = 0.5f;
+                ceilings += in.ceiling, floors += in.floor, lowered += !SameF(y, out);
+                same += SameF(cc::LimitHeight(y, in), out);
             }
-            Check(calls > 0 && same + noProbe + ceilings == calls, session + " 0x993460's answer with the ground component's probe read: " + std::to_string(same) + " of " + std::to_string(calls) + " calls (without a probe, the height kept: " + std::to_string(noProbe) +
-                                                                      "; under a ceiling, NOT replayed for want of PivotHeightLimiting's numbers: " + std::to_string(ceilings) + "; a floor found on " + std::to_string(floors) + ")");
+            Check(calls > 0 && same + noProbe == calls, session + " 0x993460's answer with the ground component's probe read and the class's limits (0.5, 0.5): " + std::to_string(same) + " of " + std::to_string(calls) + " calls (without a probe, the height kept: " +
+                                                           std::to_string(noProbe) + "; under a ceiling on " + std::to_string(ceilings) + ", a floor found on " + std::to_string(floors) + ", the height lowered on " + std::to_string(lowered) + ")");
         }
         // 0x998350 (ZoomFit) whole, on a worker thread (the batch 0x9912d0), with the rules' answers read (dev/camera-8: round fourteen's hooks). Read:
         // the mover before; the entry's 0x88 bytes (its numbers and rule counts are checked against the install's entry, its three arrays' addresses
