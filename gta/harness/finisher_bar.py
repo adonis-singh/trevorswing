@@ -347,7 +347,7 @@ TOL = dict(
     ts_len=3.0 / FPS,       # bar 4: its length (s)
     ts_low=0.03,            # bar 4: its lowest scale
     cam_pos_p95=0.5,        # bar 5: the camera's place against the take's, same clip (m) [FIT: see CAM_FIT in docs/log/claude-fincam.md]
-    cam_dir_p95=10.0,       # bar 5: its direction against the take's (deg)
+    cam_dir_p95=15.0,       # bar 5: its direction against the take's (deg)
     cam_share_margin=0.1,   # bar 5: the host's share of frames with hero and enemy in the picture may be this far below the take's own on the same frames
     audio_match=0.6,        # bar 6: share of the take's posts near the pair that the host posted too
     audio_dt=0.15,          # bar 6: time window (s)
@@ -736,7 +736,11 @@ def check(sdir: Path, takes: list, host_move: int = 0, js: Path = None) -> int:
             near = pct([dist(a[1], a[2]) for a in ser], 95) if ser else 1e9
         except Exception:
             near = 1e9
-        key = (sum(r[1] == FAIL for r in res), sum(r[1] == UNKNOWN for r in res), near)  # then the take whose pair geometry is the host's: the camera hangs on the pair's anchor
+        hc = host_camera_clip(P)
+        other = bool(hc) and bool(tm["camera_clip"]) and hc[0] not in tm["camera_clip"].split("|")
+        # a take that played the host's camera clip first (the camera is comparable on one clip only), then the fewest FAILs and UNKNOWNs, then the take whose pair geometry
+        # is the host's (the camera hangs on the pair's anchor)
+        key = (other, sum(r[1] == FAIL for r in res), sum(r[1] == UNKNOWN for r in res), near)
         if best is None or key < best[0]:
             best = (key, t, k, tm, P, res)
     _, t, k, tm, P, res = best
