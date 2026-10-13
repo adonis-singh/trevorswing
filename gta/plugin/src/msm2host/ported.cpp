@@ -7775,15 +7775,15 @@ private:
             if (handle != kYankWebTarget) return false;
             Vec3 at;
             bool attached;
-            if (o->yankWebPoint(&at, &attached)) {
-                *m = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {at.x, at.y, at.z, 1}}};
-            } else {
-                // The lines let go with the thrown vehicle die on it, wherever it flies (the user, 2026-10-13: "the webs must go with the car"); the state is over by
-                // then, so GTA's own position of the entity is the end.
-                Mat4 e;
-                if (!o->yankTrail_ || !o->world_ || !o->world_->entityMatrix(o->yankTrail_, &e)) return false;
-                *m = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {e.r[3].x, e.r[3].y, e.r[3].z, 1}}};
-            }
+            // A vehicle's lines end on the vehicle itself, wherever GTA has it (the user, 2026-10-13: "the webs must go with the car"): on the web it follows
+            // its place by velocity and trails it by metres at the swing's speed (live f05-20261013-120601: line ends up to 10.6 m from the car), and
+            // after the throw the state is over. A ped's lines end on the state's point.
+            const bool point = o->yankWebPoint(&at, &attached);
+            Mat4 e;
+            if (o->yankTrail_ && (!point || o->webWhip_.carriedObject()) && o->world_ && o->world_->entityMatrix(o->yankTrail_, &e))
+                at = xyz(e.r[3]) + o->world_->entityLead(o->yankTrail_);  // where it is when this frame is drawn
+            else if (!point) return false;
+            *m = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {at.x, at.y, at.z, 1}}};
             *center = 0.0f;
             return true;
         }
@@ -7792,14 +7792,14 @@ private:
     HostMeleeWebLines yankWeb_;
     std::vector<uint64_t> yankWebAssets_;  // the hero clips yankWeb_ holds the events of
     bool strikeLinesKept_ = false;         // the line fire's manager lives on in the web throw of a ped (HostWebStrike::exit's intoYankBase)
-    int yankTrail_ = 0;                    // the vehicle the yank state's lines end on (kYankWebTarget), after the state let it go, while they die
+    int yankTrail_ = 0;                    // the vehicle the yank state's lines end on (kYankWebTarget), on the web and after the state let it go, while they die
     MeleeWebFrame yankWebFrame(const Mat4& hero) { return {uint32_t(frame_), hero, &yankWebFight_, &kickWebWorld_}; }
     void yankWebFrameStep() {
         const MeleeWebFrame f = yankWebFrame(xf_);
         Vec3 at;
         bool attached = false;
         const bool web = yankWebPoint(&at, &attached);
-        if (web && !attached && move_ == Move::WebWhip) yankTrail_ = webWhip_.carriedObject();
+        if (const int vehicle = move_ == Move::WebWhip ? webWhip_.carriedObject() : 0) yankTrail_ = vehicle;
         else if (!yankWeb_.live() && !yankWeb_.dying()) yankTrail_ = 0;
         if (strikeLinesKept_ && !(web && attached)) {  // the state let the ped go, or ended
             webStrike_.linesEnd(webStrikeFrameIn());
