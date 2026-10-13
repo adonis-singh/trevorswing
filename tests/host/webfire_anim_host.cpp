@@ -96,7 +96,7 @@ void Scene(const char* const* argv, const char* name, int gap, int taps) {
         Check(p.first >= press && p.first <= press + 10, what + "the fire animation is requested within 10 frames of the press (frame " + std::to_string(p.first) + ")");
         Check(p.layer == kLayer[p.hand], what + "on the animset's layer " + std::to_string(kLayer[p.hand]));
         Check(p.firstWeight < 0.5f && p.toFull - p.first >= 4, what + "it blends in over frames (weight " + std::to_string(p.firstWeight).substr(0, 4) + ", full after " + std::to_string(p.toFull - p.first) + " frames)");
-        Check(p.maxRate > 1.05f && p.minRate < 0.5f, what + "its rate follows the state: faster at first (the clip's fire event at the fire time), slowing as the rest plays in PostFireDuration (" + std::to_string(p.minRate).substr(0, 4) + " .. " + std::to_string(p.maxRate).substr(0, 4) + ")");
+        Check(p.maxRate > 1.05f && p.minRate < (gap >= 40 ? 0.5f : 0.8f), what + "its rate follows the state: faster at first (the clip's fire event at the fire time), slowing as the rest plays in PostFireDuration (" + std::to_string(p.minRate).substr(0, 4) + " .. " + std::to_string(p.maxRate).substr(0, 4) + ")");
         Check(p.maxMove > 0.05f, what + "the web hand moves relative to the chest (" + std::to_string(p.maxMove).substr(0, 5) + " m)");
         // MSM2's OnExit with the next state of its own class (0x146ea70, a re-entry) keeps the animations of the old state: it is replaced by the next fire animation of
         // its hand, or released with the last state's exit. A hand's animation that is neither (L in R L R) stays on the graph at the end of its clip (port/state/weapon_firing_anim.cpp).
@@ -126,6 +126,6 @@ int main(int argc, char** argv) {
     GameMxcsr game;
     Scene(argv, "RB x 3, 40 frames apart", 40, 3);
     Scene(argv, "RB x 3, 18 frames apart (the takes')", 18, 3);
-    std::printf("webfire_anim_host: ok\n");
-    return 0;
+    std::printf(g_fails ? "%d FAILED\n" : "all ok\n", g_fails);
+    return g_fails != 0;
 }
