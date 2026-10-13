@@ -846,3 +846,28 @@ Running: claude-animdata three (defect 15, the swing kick's target, FinalizeMoti
 mover: more than one round), claude-yankport fifteen (the kill gate's oracle, the generic hit reacts), claude-weblines
 seven (the shells' own rules and skinning, the blanket's hints and surface entity).
 GTA and MSM2 stopped, locks free.
+
+## 2026-10-13 (32) 04:50 .. 09:30: the fourth wave; MSM2's fights are framed by its combat camera
+
+Merged with lead reviews in the workers' logs: claude-weblines seven to nine (the FullShell wrap on a webbed ped;
+the blanket's follow / pose / limit ported, nets on a vehicle follow it; the drawer's budget rule),
+claude-rangedtarget twelve to fourteen (WallHitTrajectoryCheck, the wall setup, the request builder ported;
+BotStateWallStuck's port hosted: wallstuck.h), claude-yankport fifteen to seventeen (the synced start 0x4ba8e0
+ported and hosted; the ender's fly back by the clip's root motion; kill.spec fixed, kill_health.spec),
+claude-hitfx six to eight (replays of the just-frame tracker and the attitude; the track event in the graph data;
+five functions of Camera2::CombatCameraMover ported, nothing hosted).
+Findings that change the picture:
+- MSM2 frames its fights with the CombatCameraMover (dev/hitfx-3: ccm_solve from record frame 3410 on); the host's
+  follow camera in a fight is not MSM2's. The port is under way; nothing is hosted until the whole update replays.
+- The tall wall's head-down pin is a fallback variant, not MSM2's pick (four graph tags from 0x69cb80 / 0x69cfd0 are
+  not set); my "it is MSM2's tall-wall stick" of 05:30 was too strong.
+- No take shows MSM2's enemy killed by an ordinary hit yet: dev/kill-1 had no kill; dev/kill-2 (with
+  kill_health.spec, which sets a hunter's Health to 1 after its first synced reaction) is recorded and unread.
+- The motorpool's fight never ends by fighting (330 s tried); fight.py has leave:S and walk:S now. dev/hitfx-6
+  (fight:40, leave:25, wait:25) has the camera's switch back and the attitude's 5 s (frames 6700 .. 7000).
+Workers: four ran out of context after 8 to 13 rounds and handed over; fresh workers continue on the same branches.
+Takes of the night: dev/thin-1, hitfx-1 .. 7, webwall-1, kill-1, kill-2.
+Running: claude-animdata three; the combat camera (claude-hitfx nine: the take's spec, the blender, vf13);
+claude-rangedtarget fifteen (the wall's variant tags, the try-fire, the window); claude-yankport eighteen (dev/kill-2,
+the fly back executor, the generic hit reacts); claude-weblines ten (the web status' decay, the deactivate event,
+Kill_v6). GTA and MSM2 stopped, locks free.
