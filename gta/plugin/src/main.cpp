@@ -1713,6 +1713,24 @@ void onAbort(int) {
     raise(SIGABRT);
 }
 
+// assert() of the ported code (its "not hosted" cases): the CRT's own `_assert` ends the process, so the plugin defines it (mingw's assert.h declares it plain, not as an import):
+// a live-play assert leaves the tick like an abort(), with its text, file and line in the report.
+[[noreturn]] void failAssert(const char* expression, const char* file, unsigned line) {
+    snprintf(g_faultWhat, sizeof g_faultWhat, "assert(%.200s) failed at %.160s:%u", expression, file, line);
+    fprintf(stderr, "TrevorSwing: %s\n", g_faultWhat);
+    if (recoverableHere()) {
+        fprintf(g_out, "0 evt fault_handback %s\n", g_faultWhat);
+        fflush(g_out);
+        flushLog();
+        g_jumpArmed = false;
+        faultJump();
+    }
+    fprintf(g_out, "0 evt fatal assert %s\n", g_faultWhat);
+    fflush(g_out);
+    flushLog();
+    std::abort();
+}
+
 void installFaultHandler() {
     HMODULE m;
     GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -1729,6 +1747,8 @@ void installFaultHandler() {
 }
 
 }  // namespace
+
+extern "C" [[noreturn]] void __cdecl _assert(const char* expression, const char* file, unsigned line) { failAssert(expression, file, line); }
 
 // Called by the TrevorSwing.asi stub from its script fiber.
 extern "C" __declspec(dllexport) void core_init() {
