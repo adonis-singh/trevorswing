@@ -1949,3 +1949,23 @@ A fatal with "is not hosted" names the path.
 2. A host scenario with a ped webbed from the air (then the window's dt and the trackers' can be the world's) and one with a ped moving into a wall inside the
    window (the default seed's stick). The bot host's own velocity for the default seed (MeleeGuests, enemy.cpp's `Bot::vel`) in place of the finite difference.
 3. The reaction's start on E + 1 (the StatusWebbedImpact event is queued a frame) and the hit react of E from the shot's own event.
+
+## Lead review of round twenty (claude, 2026-10-13)
+
+Cherry-picked on main 4bbb1a1f2 in data/worktrees/claude-phase1; no conflict; whole tree built; the plugin's cross build passes.
+- [run] 34 of 34 exact names: botstate_react_update_oracle, botstate_wall_window_replay (new), the wall and weapon oracles and
+  replays, webshooter_host, airfire_host, finisher_feel_host, finisher_press_host, takedown_press_host, hit_pause_host,
+  into_collision_host, jump_to_air_host, combat_camera_host, combat_events_host, anim_rate_window_oracle and the neighbours.
+- Lead mutant: `ReactKindUpdate`'s time test `>= 0` for `> 0`: botstate_react_update_oracle fails (the replay passes with it: +0x3c8
+  is 0 in the take). Restored.
+- Live (GTA, plaza), no fatal line:
+  - r20-wall-20261013-092045 (`--button RB --presses 4 --gap 0.7 --dist 8.6 --heading 100`): the ped's last row is
+    react_webbed_wall at the wall's place, as r17 / r18-wall. r20-near (`--dist 6.6 --heading 100`: the ped about 2 m short of the
+    wall): NOT pinned, dead at 3.28 s like a ped in the open (r20-open: 3.25 s). That is the round's player-visible change.
+  - r20-air: air_fire 74; the slowed rows (dt under 0.015 s) are 57, from row 65 to 121 (r19-air2: from two rows later).
+  - The time scale's move after the hero's states, for the finisher: r20-fin (`--button Y,B`): melee_synced 219, 68 slowed rows, dead
+    at 5.12 s, no fatal. r20-take (`--button X --back`): melee_synced 256, no slowed row (the takedown has none), dead at 4.43 s.
+    Whether the finisher's slow motion is one frame earlier against MSM2 now was not measured live; the worker's evidence is
+    dev/airslow-1 and dev/finisher-feel-1's order.
+- Next: the hand pick 0x115bae0 and 0x187cc70, the Firing state's animation side, the slow motion's frame-exact replay on
+  dev/airslow-1, the warp query 0x28c7f70; host scenarios for the three surviving default-seed mutants.
