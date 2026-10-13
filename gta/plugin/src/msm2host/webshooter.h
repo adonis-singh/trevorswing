@@ -49,14 +49,21 @@
 //   stand-ins in world.cpp).
 // - HeroStateStationaryFire itself has no end of its own, in MSM2 as here.
 // OURS: under the one-hit rule a ped webbed without a wall takes its final blow there (webbed down is the knock-out).
+// The air shot's slow motion is MSM2's (msm2/hero_timescale.h, ported with an oracle): the air fire's listener asks the melee system's air assist
+// (0x10b9400(.., 1, -1)), which starts record 4 of the hero's time scale manager with HeroMeleeConfig.AirAssistFireGadget from the install (the world at 0.5 and
+// the hero at 0.85 of real time for 0.35 s of the hero's time, blends of 0.1 s of real time, channel 19). Each frame the manager's update sets the channel's scale
+// on the time scale system (FinisherFeel's: the resolve moves the global scale, the host gives it to GTA) and the match component sets the hero actor's own scale to
+// hero / world (1.7): Ported::step multiplies the hero's dt by it, so HeroWeaponStateFiring's clock, the firing-over test 0x115e000 and the air fire's vertical
+// motion (vf60's undo) run as in MSM2 and the state ends by its own ported length.
 // Not MSM2 here in the air, named STAND-IN in webshooter.cpp (in addition to the above):
-// - HeroWeaponStateFiring's end and the firing-over test in the air: MSM2's run on the hero actor's clock under the shot's slow motion (the world's scale and
-//   the hero's own, not hosted), so the host ends the state kAirFiringSeconds after its last entry (dev/airfire-1: 44 frames, 0.48 s of the simulation's time)
-//   and answers the manager's firing-over test 0x115e000 kAirOverSeconds after the hero state's entry.
+// - The slow motion's place in the frame: MSM2 runs the manager's update, the resolve and the match component after the shot's event in the same frame
+//   (dev/airfire-1: the frame after the event is already scaled); the host's resolve comes before the hero's states in a step, so the manager's first update is
+//   the next step's and the whole slow motion is one frame later, start and end. Record 3's target, HeroWAMUser's +0x16c bit 2 (record 5's rule) and a delayed
+//   start (0x10b9400 with a time of 0 or more: the melee air states') are not hosted; the other states' 0x10b6c30 at their exits do not end the air assist.
+// - Of what Ported::step runs, only the shots' flight takes the world's dt while the hero's scale is not 1; the threats' frame and the web status' timers take
+//   the hero's (0.5 s at 1.7 times the world's).
 // - The counter HeroWAMUser +0x11c (its listener 0xfba320: +1 per Firing entry, the window 2 s restarted by each) picks the step row;
 //   the window's decay is the host's own.
-// - The shot's slow motion (the world's time scale ramped to 0.5 and the hero's own scale on top, [cache+0xb0] channel 4) is not
-//   hosted: the hero's air fire runs at full speed; air.cpp names the two answers it changes.
 // MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
@@ -98,7 +105,8 @@ struct WebShooterHooks {
 
 struct WebShooterFrame {
     double now = 0;
-    float dt = 0;
+    float dt = 0;            // the hero actor's: the world's times the actor's time scale (heroActorScale)
+    float worldDt = 0;       // the world's (the shots are the world's actors)
     uint32_t frame = 0;      // 0xc10e708
     Mat4 hero{};             // the actor matrix (feet origin, scale 1)
     Mat4 camera{};           // rows X, Y (up), Z (forward), translation
@@ -123,6 +131,8 @@ struct WebShooterFrame {
 struct WebShot {
     Vec3 from{}, pos{};  // the last frame's segment
 };
+
+class FinisherFeel;
 
 class HostWebShooter {
 public:
@@ -150,6 +160,11 @@ public:
     void drop();
     // The shots' frame: flight, hits.
     void shots(const WebShooterFrame& f);
+    // The hero's time scale (msm2/hero_timescale.h): HeroTimeScaleManager's update on the time scale system before its resolve (`heroDt` the hero actor's dt,
+    // `worldDt` the world's), the match component's update after it under the resolved global scale, and the actor's time scale they leave (the next frame's).
+    void heroTimeScale(float heroDt, float worldDt, FinisherFeel& feel);
+    void heroTimeScaleMatch(float heroDt, float global);
+    float heroActorScale() const;
     bool active() const;
     const std::vector<WebShot>& flying() const;
     // The peds the shots stuck to a wall whose wall state created its web patch since the last call (BotStateWallStuck's late update 0x16cd010: the frame after the

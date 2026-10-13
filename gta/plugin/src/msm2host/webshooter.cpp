@@ -11,6 +11,8 @@
 
 #include "air.h"
 #include "coords.h"
+#include "finisher_feel.h"
+#include "msm2/hero_timescale.h"
 #include "msm2/animgraph.h"
 #include "msm2/assets.h"
 #include "msm2/pose.h"
@@ -40,6 +42,7 @@ namespace ag = msm2::animgraph;
 namespace sh = msm2::shot;
 namespace st = msm2::state;
 namespace wp = msm2::weapon;
+namespace tsc = msm2::timescale;
 namespace ws = msm2::status;
 
 namespace {
@@ -56,14 +59,6 @@ constexpr uint64_t kFiring = 1;                     // the HeroWeaponStateFiring
 constexpr float kTapMaxHold = 0.25f;
 constexpr uint32_t kButtonCacheClass = 0xb21fc70, kManagerLocalClass = 0xb224210, kFiringClass = 0xb2639b0;
 constexpr uint32_t kAirFireTypeId = 0x2d98316e;  // u32 global 0xb23935c, as dev/airfire-1's requests have it
-// STAND-IN: HeroWeaponStateFiring's end in the air. MSM2's is the ported one (0.6333 s of the hero actor's clock after the last entry), but under the shot's slow
-// motion (the world's scale 0.5 and the hero's own 1.7, neither hosted) that is 0.48 s of the simulation's time in dev/airfire-1 (44 frames), the time the vertical
-// motion runs on: the host, which has one clock, ends the state after that.
-constexpr double kAirFiringSeconds = 0.48;
-// STAND-IN: the manager's firing-over test 0x115e000 in the air, from HeroStateAirFire's entry (dev/airfire-1: the first CheckTransitions that stops answering vf25
-// true comes 0.263 s after a chain's first entry, 0.214 s in the single shot). MSM2 compares HeroWeaponStateFiring's time with its +0x17c (0.1333 s by the ported
-// timers) on the hero's clock under the shot's slow motion, which the host does not have.
-constexpr double kAirOverSeconds = 0.263;
 // The handle the host gives the fire animation's entity (HeroWeaponStateFiring +0x114): the animation is not played on the graph.
 constexpr uint32_t kFireAnimHandle = 1;
 // HeroWAMUser +0x120: the window of the Firing-start counter +0x11c (listener 0xfba320).
@@ -191,12 +186,62 @@ struct HostWebShooter::Impl {
     bool rightHand = true;
     std::vector<Shot> shots;
     std::vector<WebShot> flying;
-    // HeroStateAirFire's weapon side: the request, whether the state runs, whether the Firing component was entered by it (it ends by
-    // time, not with the state), its first entry, HeroWAMUser's counter and its window's end, and the last frame given (the state
+    // HeroStateAirFire's weapon side: the request, whether the state runs, HeroWAMUser's counter and its window's end, and the last frame given (the state
     // calls reach the weapon between the frames' own calls).
     st::AirFireData airData{};
-    bool airRequested = false, airAllowed = false, airActive = false, airFiring = false;
-    double airEntered = 0, chargeUntil = -1;
+    bool airRequested = false, airAllowed = false, airActive = false;
+    double chargeUntil = -1;
+    // The hero's time scale (msm2/hero_timescale.h): HeroTimeScaleManager [cache+0xb0] (every record off and +0x220 = -1, as 0x11002f0 / 0x1100440 / 0x1100670
+    // leave it: those are not read further), the melee system's air assist words, the ActorTimeScaleMatchRealTime component while it exists, and the hero actor's
+    // requested (+0x94) and applied (+0x90) time scale. The system is FinisherFeel's, known from the frame's heroTimeScale() on.
+    alignas(16) tsc::HeroManager heroTime{};
+    tsc::AirAssist airAssist{};
+    alignas(16) tsc::Match match{};
+    bool matchLive = false;
+    float actorRequested = 1.0f, actorScale = 1.0f;
+    FinisherFeel* feel = nullptr;
+    void resetHeroTime() {
+        const int32_t channel = heroTime.at<int32_t>(tsc::HeroManager::kChannel);
+        if (feel && channel >= 0) feel->channelClear(uint32_t(channel));  // a slow motion cut off: its channel back at 1
+        std::memset(heroTime.b, 0, sizeof heroTime.b);
+        heroTime.at<int32_t>(tsc::HeroManager::kChannel) = -1;
+        airAssist = {};
+        matchLive = false;
+        actorRequested = actorScale = 1.0f;
+    }
+    // HeroTimeScaleManager's engine calls. STAND-INs: HeroWAMUser's +0x16c bit 2 (what sets it is not read) is clear; record 3 (a target's) is never started.
+    struct HeroTimeEnv final : tsc::HeroManagerEnv {
+        Impl& o;
+        float worldDt;
+        HeroTimeEnv(Impl& i, float world) : o(i), worldDt(world) {}
+        float ActorScale() override { return o.actorScale; }
+        double SimDt() override { return worldDt; }
+        bool Target3Gone(uint32_t) override { unhosted("HeroTimeScaleManager's record 3"); }
+        uint8_t UserFlags() override { return 0; }
+        bool MatchSet(float hero, bool atLeastOne) override {
+            if (!o.matchLive) return false;
+            o.match.at<float>(tsc::Match::kScale) = hero;
+            o.match.b[tsc::Match::kAtLeastOne] = atLeastOne;
+            return true;
+        }
+        // The component from its prius (vf0 0x3368270 over 0x3367d90; the prius' defaults 0x3823f50: MaxTime -1, BlendOutTime 0).
+        uint32_t MatchCreate(float hero, bool atLeastOne) override {
+            std::memset(o.match.b, 0, sizeof o.match.b);
+            o.match.at<float>(tsc::Match::kMaxTime) = -1.0f;
+            o.match.at<float>(tsc::Match::kScale) = hero;
+            o.match.b[tsc::Match::kAtLeastOne] = atLeastOne;
+            o.matchLive = true;
+            return 1;
+        }
+        // 0x29bd730: the component goes, its release vf3 0x3367dd0 gives the actor 1.0 (that the handle is cleared is assumed, not read).
+        void MatchRemove() override {
+            o.matchLive = false;
+            o.heroTime.at<uint32_t>(tsc::HeroManager::kMatch) = 0;
+            tsc::SetActorTimeScale(&o.actorRequested, 1.0f);
+        }
+        void ChannelClear(uint32_t channel) override { o.feel->channelClear(channel); }
+        void ChannelSet(uint32_t channel, float scale, int32_t type) override { o.feel->channelSet(channel, scale, type); }
+    };
     uint32_t chargeCount = 0;
     WebShooterFrame cur{};
     // The peds' web status and the hero as the trackers see him.
@@ -287,11 +332,10 @@ struct HostWebShooter::Impl {
         uint32_t Obj120F68() override { return 0; }
         uint64_t FiringComp() override { return o.firing ? kFiring : 0; }
         uint8_t FiringF194(uint64_t) override { return o.firingState[0x194]; }
-        // In the air the firing-over test is AirWeapon::firingOver (kAirOverSeconds).
         float FiringF17c(uint64_t) override {
             float over;
             std::memcpy(&over, o.firingState + 0x17c, 4);
-            return o.active ? over : 0.0f;
+            return o.active || o.airActive ? over : 0.0f;
         }
         float FiringTime(uint64_t) override { return float(o.f->now - o.firingEntered); }
     };
@@ -439,7 +483,6 @@ struct HostWebShooter::Impl {
         // Asked only inside a fire state of the hero's (0x115df30); the entry that comes with the hero state's own is enter() / AirFireWeapon::entered().
         bool RequestFiring(const uint8_t* request) override {
             if (!o.active && !o.airActive) return false;
-            if (o.airActive) o.airFiring = true;
             o.startFiring(request);
             return true;
         }
@@ -455,7 +498,7 @@ struct HostWebShooter::Impl {
         // The manager's vf58 with HeroWeaponStateIdleReady: the Firing state is gone (its OnExit 0x146ea70, the animations' end and the manager's hand words, is not
         // ported).
         bool RequestIdleReady(uint8_t) override {
-            o.firing = o.airFiring = false;
+            o.firing = false;
             return true;
         }
         bool ManagerCanFire() override { return wp::CanFire(o.mgr, me); }
@@ -885,14 +928,24 @@ struct HostWebShooter::Impl {
             o.airActive = false;
         }
         void managerExit() override { wp::ClearF928(o.mgr); }
-        bool firingOver() override { return !o.firing || o.cur.now - o.airEntered >= kAirOverSeconds; }
+        bool firingOver() override {
+            const Use use(o, o.cur);
+            return wp::FiringOver(me);
+        }
         bool firingActive() override { return o.firing; }
         void entered() override {
             const Use use(o, o.cur);
-            o.airActive = o.airFiring = true;
-            o.airEntered = o.cur.now;
+            o.airActive = true;
             o.startFiring();
         }
+        void slowMotion() override {
+            if (!o.feel) throw std::logic_error("web shooter: the air shot's slow motion before a frame's time scale system");
+            HeroTimeEnv e(o, 0.0f);
+            tsc::AirAssistStart(o.airAssist, 1, -1.0f, o.cfg.meleeAirAssist.data(), o.heroTime, o.feel->system(), e);
+        }
+        void slowMotionEnd() override { tsc::AirAssistEnd(o.airAssist, o.heroTime); }
+        bool slowMotionRunning() override { return tsc::HeroRunning(o.heroTime, 4); }
+        float actorTimeScale() override { return o.actorScale; }
     } airWeapon_{*this};
 
     // ---- the web status (StatusEffectTrackerWebbed)
@@ -1395,7 +1448,8 @@ void HostWebShooter::reset() {
     m.proc = {};
     m.local = {};
     m.active = m.requested = m.firing = false;
-    m.airRequested = m.airAllowed = m.airActive = m.airFiring = false;
+    m.airRequested = m.airAllowed = m.airActive = false;
+    m.resetHeroTime();
     m.chargeCount = 0;
     m.chargeUntil = -1;
     m.ammo = m.cfg.maxAmmo;
@@ -1410,7 +1464,6 @@ void HostWebShooter::weapon(const WebShooterFrame& f) {
     Impl& m = *m_;
     m.cur = f;
     const Impl::Use use(m, f);
-    if (m.airFiring && m.firing && f.now - m.firingEntered >= kAirFiringSeconds) m.firing = m.airFiring = false;  // STAND-IN (kAirFiringSeconds)
     // STAND-IN (webshooter.h): the recharge (one charge per 1 / RechargeRate seconds after RechargeDelay).
     if (m.ammo < m.cfg.maxAmmo && f.now - m.lastShot >= m.cfg.rechargeDelay)
         m.ammo = std::fmin(m.cfg.maxAmmo, m.ammo + m.cfg.rechargeRate * f.dt);
@@ -1495,9 +1548,35 @@ void HostWebShooter::exit(const WebShooterFrame& f) {
 void HostWebShooter::drop() {
     Impl& m = *m_;
     m.active = m.requested = m.firing = false;
-    m.airRequested = m.airAllowed = m.airActive = m.airFiring = false;
+    m.airRequested = m.airAllowed = m.airActive = false;
+    m.resetHeroTime();
     m.resetWeapon();
 }
+
+void HostWebShooter::heroTimeScale(float heroDt, float worldDt, FinisherFeel& feel) {
+    Impl& m = *m_;
+    m.feel = &feel;
+    Impl::HeroTimeEnv e(m, worldDt);
+    tsc::HeroUpdate(m.heroTime, feel.system(), heroDt, e);
+}
+
+void HostWebShooter::heroTimeScaleMatch(float heroDt, float global) {
+    Impl& m = *m_;
+    if (m.matchLive) {  // the component's update 0x3367fc0 (ActorTimeScaleMatchSystem 0x33685f0), then the actor's 0x28a6230
+        bool disable = false;
+        const float scale = tsc::MatchUpdate(m.match, double(global), heroDt, &disable);
+        if (disable) {
+            m.matchLive = false;
+            tsc::SetActorTimeScale(&m.actorRequested, 1.0f);
+        }
+        tsc::SetActorTimeScale(&m.actorRequested, scale);
+    }
+    // STAND-IN for the engine's pass over the actors whose scale changed (the queue 0xc0bec88, not read): the requested scale is the actor's and his
+    // components' by their next update (dev/airfire-1: the Local's +0x18 has it on the next frame).
+    m.actorScale = m.actorRequested;
+}
+
+float HostWebShooter::heroActorScale() const { return m_->actorScale; }
 
 void HostWebShooter::shots(const WebShooterFrame& f) {
     Impl& m = *m_;
@@ -1516,7 +1595,7 @@ void HostWebShooter::shots(const WebShooterFrame& f) {
     for (size_t i = 0; i < m.shots.size();) {
         Shot& s = m.shots[i];
         Impl::HomingEnvImpl env(m, s);
-        sh::HomingStep(s.m(), f.dt, env);
+        sh::HomingStep(s.m(), f.worldDt, env);
         if (s.created) {
             s.created = false;
             m.flying.push_back({s.from, s.pos});
@@ -1526,8 +1605,8 @@ void HostWebShooter::shots(const WebShooterFrame& f) {
         // STAND-IN (webshooter.h): the shot's move and this frame's segment against the map and the peds.
         s.from = s.pos;
         const Vec3 v = s.m().velocity;
-        const Vec3 to{s.pos.x + v.x * f.dt, s.pos.y + v.y * f.dt, s.pos.z + v.z * f.dt};
-        s.m().flightTime += f.dt;
+        const Vec3 to{s.pos.x + v.x * f.worldDt, s.pos.y + v.y * f.worldDt, s.pos.z + v.z * f.worldDt};
+        s.m().flightTime += f.worldDt;
         RayHit hit;
         bool done = false;
         int struck = 0;

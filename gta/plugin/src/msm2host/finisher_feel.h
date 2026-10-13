@@ -104,6 +104,18 @@ public:
             }
         comps_.erase(std::remove_if(comps_.begin(), comps_.end(), [](const Comp& c) { return c.done; }), comps_.end());
     }
+    // HeroTimeScaleManager's update (msm2/hero_timescale.h, hosted in webshooter.cpp) sets its record's world scale straight on a channel before the frame's
+    // resolve, 0x2db0190(system, channel, scale, -1, null, type), and clears the channel when no record runs: 0x2daf240, which after the components' removal
+    // (cancel) resets the channel's request and sets its scale to 1 (read from the disassembly; port/timescale's Set is the oracle-checked one).
+    const msm2::timescale::System& system() const { return sys_; }
+    void channelSet(uint32_t channel, float scale, int32_t type) { msm2::timescale::Set(sys_, channel, scale, -1.0f, nullptr, type, env_); }
+    void channelClear(uint32_t channel) {
+        if (channel > 0x1b) return;
+        cancel(channel);
+        sys_.at<uint32_t>(msm2::timescale::System::kRequests + 0x24 * channel + 4) = msm2::timescale::kNoRequestBits;
+        sys_.at<uint32_t>(msm2::timescale::System::kRequests + 0x24 * channel) = 0;
+        channelSet(channel, 1.0f, 0);
+    }
     // The hero's current WAM move kills its target (0x10b7090's test): an unnamed TimeScaleStartEvent fired from now on runs on kHeroMeleeKill.
     void setKillMove(bool kills) { killMove_ = kills; }
 

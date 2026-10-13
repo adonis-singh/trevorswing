@@ -835,6 +835,8 @@ public:
         // the feel's update, the host sets it on GTA after the step).
         rawStepDt_ = dt;  // the world's (scaled) frame time, the anim camera's clip clock
         realStepDt_ = dt / std::max(feel_->scale(), 0.05f);
+        // The hero actor's own time scale (webshooter.h: 1.7 under the air shot's slow motion, else 1): his components' dt is the world's times it.
+        dt *= webShooter_->heroActorScale();
         const Mat4 previousActor = xf_;
         world_ = &world;
         cq_.world = &world;
@@ -882,7 +884,9 @@ public:
             for (const uint32_t channel : wam_->takeTimeScaleClears()) feel_->cancel(channel);
             feel_->setKillMove(heroClip != nullptr && wam_->moveKills());
             // The components count real time (realStepDt_); the hero clip's and the camera clip's clocks are the scaled game time.
+            webShooter_->heroTimeScale(dt, rawStepDt_, *feel_);  // HeroTimeScaleManager's update: its channel's scale, before the resolve
             threats_->setExternalTimeScale(feel_->frame(heroClip != nullptr, heroTime, animCam_.active(), animCam_.clipTime(), realStepDt_));
+            webShooter_->heroTimeScaleMatch(dt, feel_->scale());  // the match component: the actor's scale under the resolved global scale
         }
         // The attack records' component batches (HeroDodgeManager's drain and attack blocks, HeroSpiderSenseManager).
         threats_->frame(now_, dt, uint32_t(frame_), pos_, xyz(tm().cam.r[3]),
@@ -4487,6 +4491,7 @@ private:
         WebShooterFrame f;
         f.now = now_;
         f.dt = dt_;
+        f.worldDt = rawStepDt_;
         f.frame = uint32_t(frame_);
         f.hero = xf_;
         f.camera = cam_;
@@ -7806,7 +7811,7 @@ private:
         bool idle(const st::TransitionIdleArgs& a) override { return o->kickHost_.idle(a); }
         bool moverActive() override { return o->moverFull().active; }
         void moverHold() override { msm2::mover::Hold(o->moverFull(), o->hostMover_); }
-        void weaponFired() override { o->air_.airFireEvent(); }
+        void weaponFired() override { o->air_.airFireEvent(o->webShooter_->airWeapon()); }
     } webShooterHooks_;
     std::unique_ptr<HostWebShooter> webShooter_;  // the RB web shooter: the weapon, HeroStateStationaryFire, the shots
     struct SyncedThrowHooksImpl final : SyncedThrowHooks {

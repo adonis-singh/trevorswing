@@ -1969,8 +1969,8 @@ public:
     void ManagerExit() override { w_.managerExit(); }
     bool HasCache208() override { return false; }
     void Cache208Exit() override {}
-    bool HasCache178() override { return false; }  // [cache+0x178] (the combat hit-window component): none on the host
-    void Cache178Exit() override {}
+    bool HasCache178() override { return true; }  // [cache+0x178]: its air assist is the weapon side's (AirFireWeapon)
+    void Cache178Exit() override { w_.slowMotionEnd(); }
     void Cache110Exit() override {}
     bool HasCamera() override { return false; }  // the camera's focus entities (+0x1a8 / +0x1ac): none on the host
     uint32_t CameraHandle(int) override { return 0; }
@@ -1978,7 +1978,7 @@ public:
     uint64_t FocusComponent(uint64_t) override { return 0; }
     void FocusRelease(uint64_t) override {}
     void FocusSet(uint64_t) override {}
-    void Cache178Set() override {}
+    void Cache178Set() override { w_.slowMotion(); }
     bool ManagerFiringOver() override { return w_.firingOver(); }
     float TimeInState() override { return static_cast<float>(f_.now - d_.drv().enterTime); }
     bool Tm688() override { return check->Tm688(); }
@@ -1991,10 +1991,12 @@ public:
         return v;
     }
     float JumpGravity() override { return d_.heroGravity_; }
-    // STAND-IN: the shot's slow motion (the time-scale channel 4 of [cache+0xb0] and the hero's own scale [actor+0x90]) is not hosted:
-    // the channel is off and the scale 1, so vf60's first call after the shot's event gives the vertical speed back (vy = vyRate).
-    bool Cache0xb0(uint32_t) override { return false; }
-    float ActorTimeScale() override { return 1.0f; }
+    // The shot's slow motion: record `a` of the hero's time scale manager [cache+0xb0] (vf60 asks 4, the air assist's) and the hero's own scale.
+    bool Cache0xb0(uint32_t a) override {
+        if (a != 4) throw std::logic_error("air fire: a time scale record other than the air assist's");
+        return w_.slowMotionRunning();
+    }
+    float ActorTimeScale() override { return w_.actorTimeScale(); }
     void BaseGravity(Vec3*, float) override { throw std::logic_error("air fire: the base gravity is the air motion's vf60 slot"); }
     bool EntityPosition(uint64_t, Vec3*) override { return false; }
     Vec3 ActorPosition() override { return row(f_.xf, 3); }
@@ -2028,16 +2030,18 @@ void AirDriver::enterAirFire(const AirFrame& f, AirHooks& hooks) {
     w.entered();
 }
 
-void AirDriver::airFireEvent() {
+void AirDriver::airFireEvent(AirFireWeapon& weapon) {
     if (!airFire_) return;
-    // The listener's cache [cache+0x178] and the camera's focus entities have no objects on the host: only the Local's flags change.
+    // The camera's focus entities have no objects on the host; the air assist of [cache+0x178] is the weapon side's.
     struct Calls final : msm2::state::AirFireEventEnv {
+        AirFireWeapon& w;
+        explicit Calls(AirFireWeapon& weapon) : w(weapon) {}
         uint32_t CameraHandle(int) override { return 0; }
         uint64_t Entity(uint32_t) override { return 0; }
         uint64_t FocusComponent(uint64_t) override { return 0; }
-        void Cache178Set() override {}
+        void Cache178Set() override { w.slowMotion(); }
         void FocusSet(uint64_t) override {}
-    } calls;
+    } calls(weapon);
     msm2::state::AirFireLocalEvent(as<msm2::state::AirFireLocal>(), calls);
 }
 

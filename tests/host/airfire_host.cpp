@@ -28,6 +28,7 @@
 #include "ported.h"
 #include "recording.h"
 #include "swing_anim_graph.h"
+#include "threat_host.h"
 #include "traversal.h"
 #include "webshooter.h"
 
@@ -53,10 +54,13 @@ struct Take {
   std::vector<int> firstShot;         // fire frame - entry frame, per entry
   std::vector<int> reFire;            // fire frame - Firing entry frame of a later tap (not an AirFire entry)
   float entryVy[8] = {};              // the request's vy (data +0x58)
+  // The first entry's chain: the hero actor's time scale (the Local's +0x18 at the batch) on each frame from its first shot's, and the frames between its two shots.
+  std::vector<float> actorScale;
+  int shotGap = 0;
 };
 
 Take readTake(const std::string& dir) {
-  const ts::Recording rec = ts::Recording::load(dir, {"afl_enter", "afl_vf60", "weapon_vf43", "firing_enter"});
+  const ts::Recording rec = ts::Recording::load(dir, {"afl_enter", "afl_vf60", "weapon_vf43", "firing_enter", "afl_batch"});
   Take t;
   for (const auto& c : rec.calls("afl_enter")) {
     t.entries.push_back(c.frame);
@@ -72,6 +76,12 @@ Take readTake(const std::string& dir) {
         break;
       }
   }
+  if (fires.size() >= 2 && !t.entries.empty()) {
+    t.shotGap = int(fires[1].frame - fires[0].frame);
+    for (const auto& c : rec.calls("afl_batch"))
+      if (c.frame >= fires[0].frame && c.frame <= fires[0].frame + 80 && c.frame == fires[0].frame + t.actorScale.size())
+        t.actorScale.push_back(ts::at<float>(c.pre_dump("first"), 0x18));
+  }
   for (const auto& f : fires)
     for (const auto& e : rec.calls("firing_enter")) {
       bool airEntry = false;
@@ -83,6 +93,41 @@ Take readTake(const std::string& dir) {
 
 // One run: a ground jump (A), or a fall from `height`, and RB tapped twice in the air as the take does (4 frames, the next 18 frames
 // later). Fails on an exception or a missing state; returns the printed line.
+// The shot's slow motion against the take's first chain. `scales`: the world's scale each step left from the first shot's step; `gap`: the steps between the
+// two shots. MSM2's global scale is not in the take; the hero actor's own scale is (the Local's +0x18 on every frame), which the match component sets to
+// hero / global: with the install's AirAssistFireGadget (the hero 0.85, the world 0.5, blended together) global = 1 - 0.5 t for actor = (1 - 0.15 t) / (1 - 0.5 t).
+// takeGlobal(k) is the scale frame E + k - 1 left (E the fire's frame; the batch of E + k reads it): MSM2's manager updates in the event's own frame. The host's
+// runs its first update one step after the event (webshooter.h): scales[k], what step S + k left, is compared with it, one step late.
+void slowMotion(const char* name, int entry, const std::vector<float>& scales, int gap, const Take& take) {
+  if (take.actorScale.size() < 60 || take.shotGap <= 0) fail(entry, "the take's first chain has no time scale series");
+  const auto takeGlobal = [&take](size_t k) {
+    const float a = take.actorScale[k];
+    const float t = (a - 1.0f) / (0.5f * a - 0.15f);
+    return 1.0f - 0.5f * t;
+  };
+  if (scales.size() < 9) fail(entry, std::string(name) + ": the run ended before the slow motion's blend in");
+  std::printf("  the world's scale from the shot's step (host, one step late | the take's from the actor's scale):");
+  for (size_t k = 1; k <= 7; ++k) std::printf(" %.4f|%.4f", scales[k], takeGlobal(k));
+  std::printf("\n");
+  std::fflush(stdout);
+  if (scales[0] != 1.0f) fail(entry, std::string(name) + ": the world slowed before the manager's first update");
+  for (size_t k = 1; k <= 7; ++k)
+    if (!(std::fabs(scales[k] - takeGlobal(k)) < 0.012f)) fail(entry + int(k), std::string(name) + ": the blend in differs from the take's by 0.012 or more at step " + std::to_string(k));
+  // The frames below 1: the take's two shots are 18 frames apart and 48 frames are slowed (3806 .. 3853: the second event restarts the 0.35 s, which end 25
+  // updates later; six frames of blend out); the host's taps are `gap` apart.
+  size_t slow = 0, half = 0, takeSlow = 0;
+  for (const float v : scales) slow += v < 1.0f, half += std::fabs(v - 0.5f) < 1e-4f;
+  for (size_t k = 0; k < take.actorScale.size(); ++k) takeSlow += take.actorScale[k] > 1.0001f;
+  std::printf("  %zu slowed steps (%zu at 0.5) with the shots %d apart; the take: the actor's scale above 1 on %zu frames with the shots %d apart\n", slow, half, gap, takeSlow,
+              take.shotGap);
+  std::fflush(stdout);
+  if (scales.back() != 1.0f) fail(entry, std::string(name) + ": the world is still slowed at the run's end");
+  // The take's count is the actor's (its last blend-out frames are within 0.0001 of 1: 3806 .. 3851); the world's is two frames more.
+  const int want = int(takeSlow) + 2 - take.shotGap + gap;
+  if (std::abs(int(slow) - want) > 2) fail(entry, std::string(name) + ": " + std::to_string(slow) + " slowed steps, the take's rule gives " + std::to_string(want));
+  if (half < 20) fail(entry, std::string(name) + ": the world's scale did not hold 0.5");
+}
+
 void scenario(const char* name, bool jump, float height, int pressFrame, const char* leavesTo, const Take& take, const char* tuning, const char* graph) {
   Planes world;
   GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
@@ -103,6 +148,10 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
   std::vector<float> vyRate;  // the mean vertical speed of each frame from the entry
   size_t wasFlying = 0;
   int jumpedAt = -1;
+  // The world's time scale, as the plugin's tick applies it: a step's dt is the frame's time by the scale the step before left (host.cpp).
+  float worldScale = 1.0f;
+  std::vector<float> scales;  // the scale each step left, from the first shot's step
+  int firstShotFrame = -1, secondShotFrame = -1;
   for (int f = 0; f < 900 && end < 0; ++f) {
     Pad pad;
     if (jump && f == kJumpFrame) pad.buttons = Pad::A;
@@ -111,7 +160,7 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
     if (pressAt >= 0 && ((f - pressAt >= 0 && f - pressAt < 4) || (f - pressAt >= 18 && f - pressAt < 22))) pad.buttons |= Pad::RB;
     Output out{};
     try {
-      out = traversal->step(kDt, kDt, pad, observed, world);
+      out = traversal->step(kDt * worldScale, kDt, pad, observed, world);
     } catch (const std::exception& e) {
       fail(f, std::string(name) + " threw: " + e.what());
     }
@@ -127,10 +176,13 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
     const size_t flying = out.shots ? out.shots->size() : 0;
     if (flying > wasFlying) {
       ++shots;
+      (firstShotFrame < 0 ? firstShotFrame : secondShotFrame) = f;
       if (entry >= 0 && firstShot < 0) firstShot = f - entry;
       else if (entry >= 0 && secondShot < 0) secondShot = f - (pressAt + 18 + 4);  // from the Firing re-entry: the tap is read when RB is up again, four frames after its press
     }
     wasFlying = flying;
+    if (out.threats) worldScale = std::max(out.threats->timeScale, 0.05f);
+    if (firstShotFrame >= 0) scales.push_back(worldScale);
     if (entry >= 0 && f >= entry && f <= entry + 2) vyRate.push_back(out.vel.y);
     if (left >= 0 && out.settled) end = f;
   }
@@ -148,9 +200,10 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
   if (end < 0) fail(entry, std::string(name) + ": the hero never landed and settled: " + seq);
   if (firstShot != 2) fail(entry, std::string(name) + ": the first shot left " + std::to_string(firstShot) + " frames after the entry, not 2 (the take: 4 of 5 entries)");
   if (shots != 2) fail(entry, std::string(name) + ": " + std::to_string(shots) + " shots from two taps");
-  // The fire time is 0.0333 s of the hero's clock (the ported HeroWeaponStateFiring): two 60 Hz frames. The take's re-entries, inside the shot's slow motion (the
-  // hero's clock at 0.85 of the frame's time, not hosted), take three.
-  if (secondShot != 2) fail(entry, std::string(name) + ": the later tap's shot left " + std::to_string(secondShot) + " frames after the Firing re-entry, not 2");
+  // The fire time is 0.0333 s of the hero's clock (the ported HeroWeaponStateFiring). The later tap's Firing re-entry is inside the first shot's slow motion,
+  // where the hero's clock runs at 0.85 of the frame's time (14.2 ms a 60 Hz frame): three frames, as the take's re-entries (5 of 5).
+  if (secondShot != 3) fail(entry, std::string(name) + ": the later tap's shot left " + std::to_string(secondShot) + " frames after the Firing re-entry, not 3");
+  slowMotion(name, entry, scales, secondShotFrame - firstShotFrame, take);
 
   if (jump) {
     // The take's first entry, its first three frames (before the shot's slow motion).

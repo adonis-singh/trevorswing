@@ -193,6 +193,11 @@ public:
     virtual void managerExit() = 0;                 // 0x115d990 (Local OnExit)
     virtual bool firingOver() = 0;                  // 0x115e000([cache+0xd8])
     virtual bool firingActive() = 0;                // 0x115c720([cache+0xd0])
+    // The shot's slow motion (msm2/hero_timescale.h): the melee system's air assist and the hero's time scale manager.
+    virtual void slowMotion() = 0;                  // 0x10b9400([cache+0x178], 1, -1.0) (the listener)
+    virtual void slowMotionEnd() = 0;               // 0x10b6c30([cache+0x178]) (Local OnExit)
+    virtual bool slowMotionRunning() = 0;           // 0x1100990([cache+0xb0], 4)
+    virtual float actorTimeScale() = 0;             // [actor+0x90]
     // The state's OnEnters are done: the weapon manager's own HeroWeaponStateFiring is entered (the same frame in MSM2).
     virtual void entered() = 0;
 };
@@ -522,7 +527,7 @@ public:
     // processor's OnEnter 0x1221130 (around HeroStateJump_OnEnter), then the weapon's Firing entry (AirFireWeapon::entered).
     void enterAirFire(const AirFrame& f, AirHooks& hooks);
     // The WeaponFiredEvent (WeaponBase vf95): the Local's listener 0x1222150.
-    void airFireEvent();
+    void airFireEvent(AirFireWeapon& weapon);
     bool airFire() const { return airFire_; }
     // TM +0x170 or a window's TM +0x168 took a WAM move in a jump state: HeroStateMeleeAir (enterWindup), the swing
     // kick (Result::SwingKick) or HeroStateMeleeSynced (Result::MeleeSynced), the driver left.
