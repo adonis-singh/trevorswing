@@ -1665,6 +1665,10 @@ void HostEnemies::carryThrow(int ped, const Vec3& dir) {
     b.vel = {};
     const msm2::wam::GraphNode* node = attachedToWeb();
     if (const msm2::wam::GraphNode* fly = node ? flyBackOf(DefGet<uint64_t>(node->def, kAttachedOnThrowAway + 8)) : nullptr) flyBackLaunch(b, *fly, dir);
+    // OURS: the web throw of a person launches harder than the react graph's fly back (20 m/s at 5 degrees): the user, 2026-10-13, on the
+    // clip with that launch: "almost perfect but can we throw them with a bit more power?"
+    constexpr float kWebThrowPower = 1.5f;
+    b.vel = b.vel * kWebThrowPower;
     b.phase = Bot::Phase::Ragdoll;
     world_->hitPed({ped, 100.0f, 0, 0.0f});
 }
