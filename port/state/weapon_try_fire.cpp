@@ -1,4 +1,5 @@
-// WeaponBase vf22 0x3732fd0, WeaponWebShooter vf22 0x1886870 and WeaponGame vf87 0x1857a80 / vf50 0x1857c40 (msm2/weapon_web_shooter.h), from the disassembly.
+// WeaponBase vf22 0x3732fd0, WeaponWebShooter vf22 0x1886870 and WeaponGame vf87 0x1857a80 / vf50 0x1857c40 / vf92 0x1859a30 (msm2/weapon_web_shooter.h), from the
+// disassembly.
 #include <cstring>
 
 #include "msm2/weapon_web_shooter.h"
@@ -148,6 +149,36 @@ bool WeaponGameChargeTest(const uint8_t* w, float amount, uint32_t index, Weapon
   if (!env.HasAmmo() || (w[0x6cc] & 1) != 0 || env.ChargeTestOff()) return true;
   const float have = env.ChargeOf(index);
   return have >= (needed > 0.0f ? needed : 0.0f);  // vmaxss needed, 0 (a NaN gives 0); vcomiss, setae: an unordered charge fails
+}
+
+void WeaponGameReadInputs(uint8_t* w, uint8_t out[4], const uint8_t* input, float f, const uint8_t* mode, WeaponInputEnv& env) {
+  constexpr uint32_t kButtonCache = 0xb21fc70, kUserState = 0xb224210, kFiringState = 0xb2639b0;
+  const uint8_t* user = env.User();
+  const uint8_t* cache = user ? env.FindComponent(user, kButtonCache) : nullptr;
+  if (!cache || !input) return env.BaseReadInputs(out, input, f, mode);
+  int32_t entry;
+  std::memcpy(&entry, mode + 8, 4);
+  const uint32_t button = U32(input + int64_t(entry) * 0x18, 0x14);
+  std::memcpy(w + 0x67c, &button, 4);
+  if (button == 0) return env.BaseReadInputs(out, input, f, mode);
+  bool sinceDown = false;
+  if (const uint8_t* state = env.FindComponent(user, kUserState)) sinceDown = (state[0x934] & 0x10) != 0;
+  if (env.FindComponent(user, kFiringState)) sinceDown = true;
+  bool fires = false;
+  if (const uint8_t* component = env.ManagerComponent(w + 0x5c8)) {
+    const uint8_t* manager;
+    std::memcpy(&manager, component + 0xd8, 8);
+    if (manager) {
+      uint64_t owner;
+      std::memcpy(&owner, w + 0x10, 8);
+      const uint32_t slot = env.ManagerSlot(manager, owner);
+      fires = env.ManagerFiresA(manager, slot) && env.ManagerFiresB(manager, slot);
+    }
+  }
+  out[0] = fires || env.Pressed(cache, button, f, sinceDown);
+  out[1] = env.Held(cache, button, 0.2f, -1.0f);
+  out[2] = env.Tapped(cache, button, f, 1e30f);
+  out[3] = env.Tapped(cache, button, f, env.TapMaxHold());
 }
 
 }  // namespace msm2::weapon
