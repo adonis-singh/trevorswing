@@ -278,7 +278,11 @@ int main(int argc, char** argv) {
     else if (r.chance(15)) normal[2] = r.chance(50) ? normal[0] : -normal[0];     // the two components of equal magnitude
     float* vel = reinterpret_cast<float*>(p + bot::kWfVelocity);
     if (r.chance(35)) for (int j = 0; j < 3; ++j) vel[j] = r.chance(30) ? 0.0f : r.any(-2e-4f, 2e-4f);  // a velocity at the 1e-4 threshold
-    if (r.chance(15)) vel[r.next() % 3] = r.chance(50) ? 1e-4f : -1e-4f;
+    if (r.chance(15)) {  // exactly on the threshold and the floats next to it on both sides
+      const float t = 1e-4f, edge[3] = {t, std::nextafter(t, 1.0f), std::nextafter(t, 0.0f)};
+      const float v = edge[r.next() % 3];
+      vel[r.next() % 3] = r.chance(50) ? v : -v;
+    }
     put<float>(p + 0x60, r.any(-12.0f, 12.0f));
     uint8_t* s = c.m.st;
     put<const void*>(s + bot::kWsActor, c.actor), put<const void*>(s + bot::kWsCache, c.cache);

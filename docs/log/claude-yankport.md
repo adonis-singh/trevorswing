@@ -2943,8 +2943,11 @@ Whole tree built (ninja, exit 0). `ctest -R` of bot_wallflop_oracle, bot_wallflo
 A Sonnet 5.5 round (the same worker's second and third pieces). Two commits cherry-picked on main 3b03575bc; whole tree built.
 - [run] bot_wallflop_oracle (new: 6,100,001 checks), the six bot_wallflop_replay_enemyreact-N (new: 35 entries), bot_hitreact_oracle
   with its new cases, the knock up's oracles, enemy_host, webthrow_host: 15 of 15 pass.
-- Lead mutant in port/bot/wall_flop.cpp: the "still" velocity threshold one bit above 1e-4: bot_wallflop_oracle fails (the replay on
-  enemyreact-5 passes with it: no take entry sits on the threshold). Restored.
+- Lead mutant in port/bot/wall_flop.cpp: the "still" velocity threshold one bit above 1e-4. **Correction: I first wrote here that
+  bot_wallflop_oracle fails with it, before I had read the run's output; it PASSED.** The oracle put exactly +-1e-4 on a component but
+  never the float next to it, so a threshold one float step off was not seen (a threshold of 2e-4 was: fails). Closed in a commit of
+  mine: the threshold cases now draw 1e-4 and both neighbouring floats, either sign; with them the one-bit mutant fails, and `>=`
+  for `>` on the x component fails; the unchanged port still has 0 mismatches.
 - Piece 1 closed the gap of round twenty-seven the right way: the exe's instructions read (the difference in double, converted to
   float, then compared: the port's form), 49,894 cases in eleven bins around the threshold, the other form now caught (6,894).
 - Still to port before anything of the wall state can be hosted: 0x893ce0 (the OnEnter's last call: it writes +0x60 and
