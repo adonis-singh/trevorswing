@@ -1223,3 +1223,115 @@ A correction to my review of round twelve, which the worker found: I wrote that 
 tall-wall stick". It is one of MSM2's tall variants, but picked by the bake's fallback: the tall classes resolve no
 clip under the direction tag the host sets, and MSM2 sets four more tags there (0x69cb80 / 0x69cfd0, not ported).
 Which variant MSM2 would show on that wall is not known.
+
+## 10-13 (Round fifteen, claude: a new worker) The tall wall's variant is MSM2's pick; BotConfigHitReactGame's defaults; the weapon's input read
+
+Rebased on main 499ca88b9 (clean). No game was started; nothing here was seen live. Of the three items: **item 1 is done** (ported with an oracle, hosted, shown offline);
+**item 2 is NOT done**: one of its callees is ported (WeaponGame's input read 0x1859a30, not hosted) and what makes the seven frames is read (below), the try-fire is not
+hosted and the Firing state is not ported; **item 3 is NOT started** (0x4a84d0, 0x62d5d0, the warp query 0x28c7f70): kWallCheckAfter / kWallWindowFrom and the
+re-seed by distance are as they were. Addresses and layouts: docs/re/web-shooter.md "Round fifteen of claude-rangedtarget".
+
+### 1. The tall wall's variant (8a025ba44, 6fbf4d73a, 4fd4d018e)
+- Read from the disassembly, ported (port/botstate/hit_react_tags.cpp, msm2/hit_react_tags.h): 0x69cb80 (the pose tags), 0x69cfd0 (the direction tags), 0x69acb0 (the
+  joint: the config's ActorOrientationJoint, "spine" by default) and 0x32577b0 (the latest event of a type). The tag names (data/re/hashnames.tsv): kDirection
+  0x04548da6 {South, North, Up, Down}, kImpactSpeed 0xbe7c190b {Slow, Fast}, kChestFacing 0x6352ddc7 {Up, Down}, kZAxisFacing 0x70f2b9d8 {TowardsHead, TowardsFeet},
+  kUprightStyle 0xf455132e {UpsideDown, Upright}, and the graph's float Speed 0x16753237.
+- botstate_hit_react_tags_oracle: 1,000,000 cases, 0 mismatches (seeds 1 and 7; seed 1: the pose tags set 919,979 times, the chest facing overridden by an event
+  241,083 times, upright / upside down 513,934 / 295,360, South / North / Up / Down 327,801 / 531,310 / 89,244 / 51,645, 349,402 on an instance's own tags, the
+  latest event found 413,661 times). The original's own turn about x 0x3129480, EngineSinCos, EngineAtan2, Handle_Get, the registry lookup, 0x32577b0 and the event
+  object's destructors run; the joint lookups, the mover's vf27, the event query 0x32566c0, the event object's constructor / defaults / read and the tag writers
+  are logging stubs.
+- Code mutants at 300,000 cases: 23 of 24 caught: chest.y >= 0 9,067; the z axis from the third row 143,821; pitch >= 25 5,783; the max's operands swapped 3,873;
+  the speed's floor 3.5 420; the override on an equal time 28,722; normal.y >= 0.9 5,381; the Up test without NaN 11,235; South on a dot of 0 60,734; Slow without
+  NaN 30,049; Speed over 9 105,310; the instance's pin count not read 21,960; the latest event's upper bound 54,366; its lower bound without NaN 10,682; the pose
+  tags' window 0.066 144,053; a scale of 0 dividing 1,868; the turn's sign 13,354; the flat length without its gate 16,255; the payload's tag bit not read 23,839;
+  the object's +0x5f not read 22,413; the motion's forward from the filtered object 730; the joint from config +0x80 239,889; the clamp's order 3,369. The one that
+  survived is equivalent (`0 <= along` as `0 < along`: the sign only matters where |along| > 3; at 0 the turn is by 0).
+- Hosted (wallstuck.h): the state's own calls (OnEnter: 0x69cb80(component, 0x69acb0(component), 1), then 0x69cfd0(component, the wall normal, 0)) reach the port
+  through a component image; HostEnemies::webWall's facing rule is gone. The host's answers, each named in wallstuck.h: the joints are the pose of the bot graph's
+  newest layer-0 instance at its time (MSM2: the object's joint array, last frame's blended pose); a bot whose graph plays nothing stands (STAND-IN: spine 1.0 m,
+  head 1.65 m, upright); the mover's speed is the bot host's velocity of the bot; the chest facing events are the graph data's (the query's time moved by the
+  instance's start offset as 0x32566c0 does: read, not oracle-checked); the orientation joint is the install's (the hunter authors none: spine).
+- What decides the variant (the groups' entries, read from hunter.tsag): React_Webbed_ToWall cbdf4a0c and React_Webbed_Wall (group 7893b4fd) are keyed by
+  kDirection and kUprightStyle only: South + Upright 675dfc44 / 7543378b, North + Upright b7a382e8 / a5bd4927, South + UpsideDown d07e31d0 / 308d8b2b, North +
+  UpsideDown 2784bfee / c7770515 (the hang the plugin showed for every tall stick: the bake's first variant), Up e6f8f86d / 68e7e640, Down 5e2eef65 / 9a65db18.
+  Every ToWall variant is 0.233 s long. The Low classes are keyed by kDirection alone. kChestFacing, kZAxisFacing and kImpactSpeed key none of the four classes.
+- enemy_host (86 checks, all ok) shows per case the clips and the frames; all intros run their length (the held class 11 .. 13 frames after the enter):
+  | case | intro | held |
+  |---|---|---|
+  | tall, back to the wall (standing; and after React_ImpactWeb) | react_webbed_towall_v8afe99a9 (675dfc44) | react_webbed_wall_v82d5d93f (7543378b) |
+  | tall, facing the wall (standing; and after React_ImpactWeb) | react_webbed_towall_vaa042187 (b7a382e8) | react_webbed_wall_v37df830d (a5bd4927) |
+  | tall, side on (the forward across the normal: the dot is 0, not above it: North) | react_webbed_towall_vaa042187 | react_webbed_wall_v37df830d |
+  | tall, back to the wall, from a pose hanging head down (React_Webbed_Hang_Upside playing) | react_webbed_towall_v06cf4724 (d07e31d0) | react_webbed_wall_veecfa812 (308d8b2b) |
+  | low, back to the wall / facing it / side on | react_webbed_towall_low_v0800f3cd / vd15c6e91 / vd15c6e91 | react_webbed_wall_low_v43ea1178 / v39cb863e / v39cb863e |
+  **No bake is needed**: all six ToWall and seven Wall variants are in data/anim/graph/hunter_clips.tsv.
+- Host mutants against enemy_host: the pose tags not set 10 checks fail; the object's scale left 0 (every stick North) 8; the head joint from the standing
+  stand-in 1 (the head-down case).
+- webshooter_host (46 checks, all ok): the wall case now asks for the South / Upright variants by name and for the warp over 3 .. 4 frames (was 1 .. 4).
+- **Graph data**: six of the hunter's clips have an AnimChestFacingOverrideEvent (ChestFacing: a tag value's name), which hunter.tsag did not carry (a query
+  stopped the host, as it is meant to). anim/graph_data.py EVENT_TYPES has 0x11506F5E and its clear 0x94FB37C0 now, and **data/anim/graph/hunter.tsag is
+  regenerated** from this branch (`data/venv/bin/python anim/graph_data.py hunter`, 1.2 s wall clock; 3,120 events, was 3,114; main's script reproduced the old
+  file byte for byte first). A regeneration from a tree without this change drops the two types and the wall stick then throws.
+
+### Found wrong on main (fixed here)
+- **BotConfigHitReactGame's defaults.** msm2/status_config.h said the class sets no scalar and left unauthored values 0. Its SetDefaults (vf10 0x1d5a6f0) sets
+  CanWallFlop 1, CanStickToWalls 1, CanCarHoodFlip 1, MinHighChestAboveGround 0.75, MinLowChestAboveGround 0.1, ImpactWebDistToWallStuck 1.0,
+  LightWallHitDetectionDistance 1.0, ActorOrientationJoint "spine". The hunter's config (StandardEnemyHitReactConfig) authors only CanStickToWalls and CanWallFlop
+  of these, so the hosted wall check ran with chest heights 0 / 0 and without CanCarHoodFlip. The struct's defaults are SetDefaults' now and the loader keeps them
+  where the install authors nothing; webshooter.cpp's fallback for ImpactWebDistToWallStuck (kWallStickDefault) is gone. The stick tests now refuse a chest lower
+  than MSM2's minimum over the ground; the rig's cases did not change. NOT looked at: the same question for WebbedConfig's defaults (BotConfigStatusEffects'
+  SetDefaults; the header says they are a take's values) and for the plain shot's WallStickDistance (kWallStickDefault 1.0 is still the take's event value).
+- **The tags' hashes in the notes of round fourteen** were off (0xbe7c310b, 0x6352d6c7, 0x70f2c5d8, 0xdfd4a4b0, 0xcfb5a269, 0xaf7494f1, 0xeb10515f: no such
+  tags), so its probe "with the tags added" set keys nothing reads; the tall classes' key is kUprightStyle 0xf455132e, which the host never set.
+- wallstuck.h's object image had a scale of 0 (+0x70 .. +0x78); nothing read it until the tags' forward did. It is 1 now.
+
+### 2. The seven frames per shot: one callee ported, what makes them read; NOT hosted (8e7dd56ec)
+- WeaponGame vf92 0x1859a30 ported (port/state/weapon_try_fire.cpp `WeaponGameReadInputs`, msm2/weapon_web_shooter.h): byte 0 the button pressed within f (since
+  it went down when the user has a Firing component or component 0xb224210 with bit 4 of +0x934), or the weapon manager's two answers 0x115df10 / 0x115de80;
+  byte 1 held for 0.2 s (0x1056430); byte 2 tapped within f after any hold; byte 3 tapped within f after a hold of at most the f32 global 0xc27a008.
+  state_weapon_input_oracle: 1,000,000 cases, 0 mismatches (seeds 1 and 7; seed 1: its own read 731,542 times, the base's 268,458, byte 0 by the manager
+  168,750). Code mutants at 300,000: 11 of 11 caught (the weakest: the user state's bit 32,896). The button cache's three questions are already ported
+  (msm2/buttons.h) and hosted (HostTmInput::pressed / tapped).
+- f is 0.2 on every call of dev/webshot-5 (21,870 calls, hook weapon_input).
+- The install's triggers are kSingleShotTap, which is trigger kind 8 (enum 0x402910d0; WeaponTriggerDataGame.TriggerType is the mode definition's +0xc): the
+  ported base try-fire asks kind 8's shot of input byte 3, the tap. So **MSM2 decides a tap at the button's release** (round six: the trigger answers "about 4
+  frames after the press", the length of the harness's tap; press to Firing 3 .. 5) **and the host at its press**: that is the larger part of the seven frames.
+- The global 0xc27a008 is 0 in the image and no code writes it (IDA: twelve reads; it is in the "Weapon" debug block 0xc27a000, record 0xa890128), so WeaponGame's
+  byte 3 answers only a tap with a hold time of 0. Which read answers the take's taps is NOT established: WeaponWebShooter's own vf92 0x1886a60 (ported in round
+  six: 0x1000001, bytes 0 and 3, while its tap hold +0x6d8 is armed and 0.25 s have not passed since +0x6d0) or the cache's hold time being 0 for a short tap
+  (ButtonCacheUpdate's press delay +0x64). Who arms +0x6d8 is not read.
+- NOT done: the slot states 0x3676910 / 0x3738420, the fire modes 0x3984880 from the install's TriggerList, the try-fire's caller (which maps its answer to the
+  manager's slot / kind / mode: not found among the weapon's own virtuals), the Firing state (0x146ec80, 0x146f900, 0x1471710, 0x146e350 / 0x146e150, the batches).
+  kFireFrames, kGroundFiringSeconds and kGroundOverSeconds are still the take's constants; webshooter_host's numbers are unchanged.
+
+### Tests (tools/capped.sh, ulimit -c 0; load 8 .. 15)
+ctest after the last code change, 29 tests, all pass: enemy_host, webshooter_host, webstrike_host, webwhip_host, webthrow_host, airfire_host, melee_weblines_host,
+ranged_target_host, melee_manager_host, melee_range_host, kick_host, swingkick_host, finisher_press_host, takedown_press_host, the seven botstate oracles
+(botstate_hit_react_tags_oracle new), the weapon oracles under tests/state (state_weapon_input_oracle new), status_tracker. The whole tree builds (ninja -C build).
+enemy.cpp, webshooter.cpp, status_config.cpp, wall_request.cpp and hit_react_tags.cpp pass the mingw compiler's syntax check with claude-weblines' build-mingw
+flags; the plugin's cross build and the rest of ctest were not run.
+
+### Shared files touched
+enemy.cpp (webWall: the facing rule out, the wall state's constructor argument; EnemyAnim's constructor; BotGraph::pose beside BotGraph::joint; one include),
+enemy.h (EnemyAnim::orientationJoint, BotGraph::pose), wallstuck.h, webshooter.cpp (three lines: the config's distance without the fallback), msm2/status_config.h
+and port/assets/status_config.cpp (the hit react defaults, ActorOrientationJoint; the web status values are untouched), anim/graph_data.py (two event types),
+msm2/weapon_web_shooter.h, port/state/weapon_try_fire.cpp, tests/host/enemy_host.cpp, tests/host/webshooter_host.cpp, the CMakeLists of port/botstate,
+tests/botstate and tests/state, PENDING.md (row 32). HostWebShooter's wallSticks / takeWebHits / takeWebbedOpen records and shellHeld are untouched; nothing in
+the tracker changed.
+
+### What the lead should look at in GTA (after `data/venv/bin/python anim/graph_data.py hunter` on the merged tree; the plugin's hunter.tsag must be that file)
+1. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 8.6 --heading 100` (the plaza's tall wall, the ped facing Trevor): pinned, `enemy_bots=<ped>:3`; the ped is
+   carried to the wall over three to four frames and held **upright with its back to the wall** (react_webbed_towall_v8afe99a9 for about 11 frames, then
+   react_webbed_wall_v82d5d93f), its feet about 0.3 m off the ground, in the net. Head down as before, a snap in one frame, a fatal or a ped left standing is a failure.
+2. The same with `--back` (the ped's back to Trevor, so it faces the wall): upright with its **face to the wall** (react_webbed_towall_vaa042187, then
+   react_webbed_wall_v37df830d); the state turns the body to the wall.
+3. The low obstacle of round thirteen's two rays, with and without `--back`: as before the round (react_webbed_wall_low_v43ea1178 / v39cb863e).
+4. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 6` and the same with `--survive`: unchanged (knock-back; dead at about 3.1 s / alive).
+Whether the Upright variants' pose sits right on GTA's ped at the pivot 1.25 was not seen: the root 0.30 over the ground is the port's, no MSM2 take has a kind 6 stick.
+
+### For the next worker
+1. Item 2: find the try-fire's caller (the weapon's update is not a virtual of WeaponWebShooter's table; xrefs of 0x3984880 list 27 callers, 0x1897010 / 0x1897050
+   and 0x187cc70 unread) and who arms the web shooter's tap hold +0x6d8; a take that dumps the four bytes after 0x1859a30 and 0x1886a60 (shot_target3.spec's
+   weapon_input hook has `post regs` only: add the out pointer's bytes) settles which read answers a tap. Then the mode definitions from the TriggerList, the slot
+   states, and the Firing state's five functions.
+2. Item 3 as the lead gave it: 0x4a84d0 (567 instructions), 0x62d5d0, then the warp query 0x28c7f70.
