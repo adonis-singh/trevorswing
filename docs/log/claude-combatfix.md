@@ -1437,7 +1437,7 @@ take's within 0.01 m (-0.144 / +0.488 against -0.154 / +0.478): what was wrong w
    BotStateKnockUp's motion, BotStateSyncedHitReact vf10 (in its path without the manager), 0x8a6a60 (a bot state) and 0x1053150; the hero's component is read once a frame in 7929 .. 7938
    by none of those I could place. The host models the effect, [ours]: `MeleeAirManagerAnswers::AirStep` adds the hero's step to the manager's motion (the vf56 calls with no `face`), and
    `MeleeManager::Frame::airStep` moves each driven guest's actor by it before the manager solves (`MeleeGuests::syncShift`, HostEnemies): the anchor of the pair and so the hero follow.
-   Each alone is not enough (hero only: seg 2 largest difference 0.56 m; guest only: 0.35 m; both: 0.18 m).
+   Each alone is not enough (third tap at 208, the segment after the second hit, largest ped / hero difference to the take: hero's step only 0.56 / 0.62 m; guest's only 0.35 / 0.41 m; both 0.32 / 0.38 m, and 0.18 / 0.21 m with the third tap at 209).
 2. **The fall's end phase was not hosted** (`HasVertical` false, `Vertical` threw): 0xfaa7b0 has one caller, HeroStateFallLocal vf60 0x12d34a0 (re/xref.py callers). dev/aircombat-1 shows
    the hero's component updated and blended for 30 frames after the exit (acm_end_begin, then acm_update + acm_blend 7996 .. 8025). The port's fall reads it through `Vertical(gravity,
    vy, dt)` (FallOnEnter keeps the handle and restarts the timer): hosted as `HostAirMotionEnv::HasVertical` (the handle still resolves) and `Vertical` (`AirCombatHost::endStep`).
@@ -1464,7 +1464,7 @@ take's within 0.01 m (-0.144 / +0.488 against -0.154 / +0.478): what was wrong w
 | third hit + 6 | 2.614 / 3.192 / +0.578 | 3.184 / 3.797 / +0.613 | 2.817 / 3.354 / +0.537 |
 | third hit + 12 | 2.522 / 3.135 / +0.613 | 3.091 / 3.841 / +0.750 | 2.724 / 3.304 / +0.580 |
 | second hit's lift over 14 frames | 0.778 / 0.576 | 0.98 / 0.74 | 0.775 / 0.566 |
-| largest hero - ped from the first hit to the state's end | 0.636 (rows 65 .. 140) | 0.795 | 0.608 |
+| largest hero - ped from the first hit to the state's end | 0.613 (rows to 131; 0.636 at 6020) | 0.795 | 0.608 |
 | climb after the last hit | +0.010 | +0.193 | 0.000 |
 | HeroStateMeleeAir ends after the last hit | 33 frames | 33 | 33 |
 | fall: drop from the end frame at +10 / +20 / +29 / +39 frames | 0.023 / 0.116 / 0.362 / 1.178 | 0.682 / 2.1 / 3.58 / 3.58 (landed) | 0.022 / 0.115 / 0.355 / 1.159 |
