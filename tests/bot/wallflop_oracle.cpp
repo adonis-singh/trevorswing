@@ -558,7 +558,6 @@ int main(int argc, char** argv) {
   // ---- the Settle's world (0x891f90): the anim's pose, the actor's scale and the lift +0x1e0 ----
   const auto settleWorld = [&](uint8_t* t) {
     Fill(r, c.pose, sizeof c.pose);
-    const float tin = std::sqrt(2e-15f);  // the h at which the rotated up axis' squared length meets 1e-15
     const uint64_t mode = r.next() % 100;
     uint8_t* q0 = c.pose + 4;
     uint8_t* q1 = c.pose + 0x24;
@@ -572,11 +571,15 @@ int main(int argc, char** argv) {
       if (r.chance(50)) tr0[0] = tr0[1] = 0.0f;
       tr0[2] = r.chance(70) ? around(0.02f - (tr1[2] > 0.0f ? tr1[2] : 0.0f)) : r.chance(50) ? around(0.0f) : few(0.0f, 0.1f);
       if (r.chance(35)) tr0[2] = -tr0[2];
-    } else if (mode < 32) {  // the rotated up axis vanishes: q1 = (1, 1, 0, h) over a product the identity
-      quatAt(q0, 0);
-      const float h = r.chance(30) ? 0.0f : r.chance(60) ? tin * (1.0f + r.range(-4e-6f, 4e-6f)) : r.range(-1e-3f, 1e-3f);
-      const float qq[4] = {1.0f, 1.0f, 0.0f, h};
-      std::memcpy(q1, qq, 16);
+    } else if (mode < 32) {  // the rotated up axis vanishes: qi has the norm 1 / |q1 q0|, so row 2 of its matrix has the squared length 1e-15 for |q1 q0|^2 = 1e15^(1/2)
+      quatAt(q0, r.chance(50) ? 0 : 1);
+      float q[4];
+      for (float& f : q) f = r.range(-1.0f, 1.0f);
+      if (r.chance(30)) q[1] = q[2] = q[3] = 0.0f, q[0] = 1.0f;
+      const float len = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+      const float lam = 5623.4131f * (1.0f + r.range(-3e-6f, 3e-6f));  // 1e15^(1/4)
+      for (float& f : q) f = f / len * lam;
+      std::memcpy(q1, q, 16);
       if (r.chance(40)) tr1[2] = few(0.0f, 0.5f);
     } else if (mode < 75) {
       quatAt(q0, 1), quatAt(q1, 1);
