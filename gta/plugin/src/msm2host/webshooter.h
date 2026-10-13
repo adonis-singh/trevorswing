@@ -153,6 +153,8 @@ public:
     std::vector<WallStick> takeWallSticks();
     // The peds webbed without a wall since the last call (the tracker's effect started and no wall took them): the blanket of a ped webbed down (webblanket.h).
     std::vector<int> takeWebbedOpen();
+    // The peds a web shot hit since the last call (the impact web on the body, webblanket.h).
+    std::vector<int> takeWebHits();
 
 private:
     struct Impl;

@@ -255,7 +255,8 @@ WebLineBuilt WebMesh::buildBlanket(const WebBlanketSheet& s, uint32_t index, con
             std::memcpy(uv, me.verts.data() + 16 * size_t(i) + 12, 4);
             v[i] = {d.p, d.n, float(uv[0]) / 16384.0f, float(uv[1]) / 16384.0f};  // the vertex's i16 u, v: 16384 is 1
         }
-        const float step = 1.0f / float(kBlanketCut);
+        const int cut = s.cut > 0 ? s.cut : kBlanketCut;
+        const float step = 1.0f / float(cut);
         for (size_t i = 0; i + 2 < me.idx.size(); i += 3) {
             // A net is seen from both sides: every piece is wound to face the eye (the sheet's two layers then both draw).
             Point a = v[me.idx[i]], b = v[me.idx[i + 1]], c = v[me.idx[i + 2]];
@@ -274,10 +275,10 @@ WebLineBuilt WebMesh::buildBlanket(const WebBlanketSheet& s, uint32_t index, con
                 if (cover < kBlanketCover) return;
                 tris.push_back({p.p, q.p, r.p, 1.0f - std::min(1.0f, cover * kBlanketGain) * (1.0f - s.dissolve)});
             };
-            for (int m = 0; m < kBlanketCut; ++m) {
-                for (int n = 0; m + n < kBlanketCut; ++n) {
+            for (int m = 0; m < cut; ++m) {
+                for (int n = 0; m + n < cut; ++n) {
                     piece(at(m, n), at(m + 1, n), at(m, n + 1));
-                    if (m + n + 1 < kBlanketCut) piece(at(m + 1, n), at(m + 1, n + 1), at(m, n + 1));
+                    if (m + n + 1 < cut) piece(at(m + 1, n), at(m + 1, n + 1), at(m, n + 1));
                 }
             }
         }

@@ -149,6 +149,7 @@ struct Shot {
 struct HostWebShooter::Impl {
     std::vector<HostWebShooter::WallStick> wallSticks;  // HostWebShooter::takeWallSticks
     std::vector<int> webbedOpen;                        // HostWebShooter::takeWebbedOpen
+    std::vector<int> webHits;                           // HostWebShooter::takeWebHits
     wp::WebShooterConfig cfg;
     wp::WeaponManager mgr{};
     st::WeaponTmWords tmWords{};
@@ -804,6 +805,7 @@ struct HostWebShooter::Impl {
         sh::BuildEvent(a, ev->e, 0.0f, status, env);
         queued.push_back(std::move(ev));
         f->world->webImpact(ped, dir);
+        webHits.push_back(ped);
     }
 
     // The frame's web status: the objects' transforms, last frame's events to the trackers (StatusEffectTrackerBase
@@ -1083,5 +1085,6 @@ bool HostWebShooter::active() const { return m_->active; }
 const std::vector<WebShot>& HostWebShooter::flying() const { return m_->flying; }
 std::vector<HostWebShooter::WallStick> HostWebShooter::takeWallSticks() { return std::exchange(m_->wallSticks, {}); }
 std::vector<int> HostWebShooter::takeWebbedOpen() { return std::exchange(m_->webbedOpen, {}); }
+std::vector<int> HostWebShooter::takeWebHits() { return std::exchange(m_->webHits, {}); }
 
 }  // namespace msm2host

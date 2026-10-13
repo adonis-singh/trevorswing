@@ -433,6 +433,43 @@ int main(int argc, char** argv) {
             std::printf("cine web strand %08x: %zu triangles, %.2f m long, radius %.4f m, farthest vertex %.4f m from the joints' line\n", st.driver, tris.size(), length, st.radius, worst);
         }
     }
+    {  // The impact web (HostWebBlankets::shell) on a standing ped: the install's shell about his torso, cut by the shape texture.
+        struct Standing final : WebBlanketWorld {
+            bool actor(int, Mat4* m) override {
+                if (m) *m = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+                return true;
+            }
+            bool bone(int, uint32_t locator, Vec3* pos) override {
+                const std::pair<const char*, Vec3> bones[] = {{"igLoc_chest", {0, 1.3f, 0}}, {"igLoc_spine_B", {0, 1.0f, 0}}, {"igLoc_LF_uparm", {-0.2f, 1.45f, 0}}, {"igLoc_RT_uparm", {0.2f, 1.45f, 0}}};
+                for (const auto& b : bones)
+                    if (locator == msm2::assets::NameHash(b.first)) return *pos = b.second, true;
+                return false;
+            }
+            bool ray(const Vec3&, const Vec3&, Vec3*, Vec3*) override { return false; }
+        } standing;
+        const msm2::assets::Archives archives(argv[3]);
+        HostWebBlankets shells(archives);
+        shells.shell(1);
+        shells.frame(false, 0.0f, 1.0f / 60.0f, {2.0f, 0.0f, 0.0f}, standing);
+        check(shells.sheets().size() == 1, "an impact web on a ped a web shot hit", "web shell", int(shells.sheets().size()));
+        if (shells.sheets().size() == 1) {
+            const Mat4 front{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 1.3f, -4, 1}}};
+            const WebView view = MakeWebView(front, 50.0f, 16.0f / 9.0f);
+            std::vector<WebTri> tris;
+            std::vector<WebPart> parts;
+            mesh.buildBlanket(shells.sheets()[0], 0, view, tris, parts);
+            Vec3 low{1e9f, 1e9f, 1e9f}, high{-1e9f, -1e9f, -1e9f};
+            for (const WebTri& t : tris)
+                for (const GVec& g : {t.a, t.b, t.c}) {
+                    const Vec3 p = toMsm2(g);
+                    low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)}, high = {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
+                }
+            // The shell's 5,178 triangles, each one piece; about the torso: within arm's reach of the chest, between the hips and the head.
+            check(tris.size() > 800 && tris.size() <= 5178 && low.x > -0.6f && high.x < 0.6f && low.y > 0.6f && high.y < 1.9f && low.z > -0.6f && high.z < 0.6f,
+                  "the shell's pieces lie about the torso", "web shell", int(tris.size()));
+            std::printf("web shell: %zu of 5178 pieces drawn, x %.2f .. %.2f, y %.2f .. %.2f, z %.2f .. %.2f (chest at 0, 1.3, 0)\n", tris.size(), low.x, high.x, low.y, high.y, low.z, high.z);
+        }
+    }
     {  // A web blanket (webblanket.h) on a victim lying on a flat floor: the sheet's pieces the net covers.
         struct Floor final : WebBlanketWorld {
             bool actor(int, Mat4* m) override {

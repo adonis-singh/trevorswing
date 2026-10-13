@@ -510,6 +510,13 @@ struct Victim final : WebBlanketWorld {
         } spine[] = {{"igLoc_head", 0.5f}, {"igLoc_neck", 0.3f}, {"igLoc_chest", 0.0f}, {"igLoc_spine", -0.2f}, {"igLoc_spine_B", -0.45f}};
         for (const auto& b : spine)
             if (locator == msm2::assets::NameHash(b.name)) return *pos = along(b.side, 0.25f), true;
+        // The shoulders, 0.2 m to each side of the neck across the body (level).
+        for (int side = 0; side < 2; ++side)
+            if (locator == msm2::assets::NameHash(side ? "igLoc_RT_uparm" : "igLoc_LF_uparm")) {
+                const Vec3 neck = along(0.25f, 0.25f);
+                const float k = side ? 0.2f : -0.2f;
+                return *pos = standing ? Vec3{neck.x + k, neck.y, neck.z} : Vec3{neck.x - std::sin(yaw) * k, neck.y, neck.z + std::cos(yaw) * k}, true;
+            }
         return false;
     }
     bool ray(const Vec3& from, const Vec3& to, Vec3* hit, Vec3* normal) override {
@@ -689,6 +696,26 @@ void BlanketChecks(const msm2::assets::Archives& archives) {
         Check(none && open.sheets().size() == 1 && onTop >= 2 && onFloor >= 20 && reach > 1.2f && reach < 2.1f && std::fabs(float(first + 1) * kDt - 2.0f) < 0.05f,
               "a ped webbed in the open: no blanket while he stands, thrown over him from above once he lies (" + std::to_string(onTop) + " joints on the body, " + std::to_string(onFloor) +
                   " on the floor, out to " + std::to_string(reach) + " m); after " + std::to_string(float(first + 1) * kDt) + " s on one who stays up");
+    }
+    // The impact web (shell()): on the ped from the hit on, the install's 63-joint model about his chest, going with him; one per ped.
+    {
+        HostWebBlankets hit(archives);
+        Victim ped2;
+        hit.shell(7);
+        hit.shell(7);
+        hit.frame(false, 0.0f, kDt, heroAt, ped2);
+        const bool one = hit.sheets().size() == 1 && hit.sheets()[0].joints.size() == 63 && hit.sheets()[0].cut == 1 && hit.sheets()[0].mask && hit.sheets()[0].mask->size == 512;
+        Vec3 chest0{}, chest1{};
+        if (one) chest0 = jointOf(hit.sheets()[0], "chest");
+        const Vec3 real0 = ped2.along(0.0f, 0.25f);
+        ped2.at.x += 0.4f;
+        hit.frame(false, 0.0f, kDt, heroAt, ped2);
+        if (hit.sheets().size() == 1) chest1 = jointOf(hit.sheets()[0], "chest");
+        Victim gone2;
+        gone2.there = false;
+        hit.frame(false, 0.0f, kDt, heroAt, gone2);
+        Check(one && std::hypot(chest0.x - real0.x, chest0.y - real0.y, chest0.z - real0.z) < 1e-3f && Near(chest1.x - chest0.x, 0.4f, 1e-3f) && hit.sheets().empty(),
+              "the impact web: one shell of the install's model (63 joints) with its chest joint on the ped's chest, moving with him, gone with him");
     }
     // The web-to-wall: a ped pinned 0.165 m in front of a wall, the blanket's direction the wall's normal.
     {

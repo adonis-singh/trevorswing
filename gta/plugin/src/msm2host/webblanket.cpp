@@ -9,6 +9,7 @@
 
 #include "cineweb.h"
 #include "msm2/animgraph.h"
+#include "msm2/status_config.h"
 #include "msm2/web_blanket.h"
 
 namespace msm2host {
@@ -30,6 +31,12 @@ constexpr int kGrid = 6;  // the model's joints r1_c1 .. r6_c6
 constexpr float kTorso = 0.17f, kLimb = 0.09f, kLift = 0.02f;
 constexpr Mat4 kIdentity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
 constexpr size_t kMostBlankets = 2;
+// The GTA peds as MSM2's enemy (hero_audio.h): the unarmed Kraven hunter, whose status effects config names the impact web.
+constexpr const char* kEnemyActor = "characters/enemy/enm_kraven_unarmed/actors/enm_kraven_melee.actor";
+// OURS (shell()): the shell a little wider than the body, how many peds wear one, its pieces per triangle side (5,178 triangles of 1 to 2 cm, drawn whole).
+constexpr float kShellLoose = 1.08f;
+constexpr size_t kMostShells = 3;
+constexpr int kShellCut = 1;
 // OURS (floor()): a ped webbed in the open lies when his chest is this near the ground under it; the blanket comes then, or after the wait.
 constexpr float kProneHeight = 0.5f, kProneWait = 2.0f;
 
@@ -116,6 +123,59 @@ struct Blanket {
 };
 
 Vec3 Add(const Vec3& a, const Vec3& b, float k) { return {a.x + b.x * k, a.y + b.y * k, a.z + b.z * k}; }
+
+// A torso's frame from four places: rows across the shoulders, up the spine, the third; at the chest. False when they do not span one.
+bool TorsoFrame(const Vec3& chest, const Vec3& spineB, const Vec3& left, const Vec3& right, Mat4* frame, float* width) {
+    Vec3 up{chest.x - spineB.x, chest.y - spineB.y, chest.z - spineB.z}, side{right.x - left.x, right.y - left.y, right.z - left.z};
+    const float ul = std::sqrt(up.x * up.x + up.y * up.y + up.z * up.z);
+    *width = std::sqrt(side.x * side.x + side.y * side.y + side.z * side.z);
+    if (ul < 1e-4f || *width < 1e-4f) return false;
+    up = {up.x / ul, up.y / ul, up.z / ul};
+    const float along = side.x * up.x + side.y * up.y + side.z * up.z;
+    side = Add(side, up, -along);
+    const float sl = std::sqrt(side.x * side.x + side.y * side.y + side.z * side.z);
+    if (sl < 1e-4f) return false;
+    side = {side.x / sl, side.y / sl, side.z / sl};
+    const Vec3 third{side.y * up.z - side.z * up.y, side.z * up.x - side.x * up.z, side.x * up.y - side.y * up.x};
+    *frame = Mat4{{{side.x, side.y, side.z, 0}, {up.x, up.y, up.z, 0}, {third.x, third.y, third.z, 0}, {chest.x, chest.y, chest.z, 1}}};
+    return true;
+}
+
+// The impact web of the install (shell()): the model the enemy's status effects config names, its shape mask, its torso's frame in the bind pose.
+struct Shell {
+    as::Model model;
+    WebBlanketMask mask;
+    std::vector<Mat4> bindModel;
+    Mat4 fromBind;      // the inverse of the bind pose's torso frame
+    float width = 0.0f;  // the bind pose's shoulder width
+
+    static std::string actorOf(const as::Archives& archives) {
+        const as::Config config = as::LoadConfig(archives, msm2::status::StatusEffectsConfigOf(archives, kEnemyActor));
+        const as::ConfigNode* n = config.content.find("CocoonImpactWebTorso");
+        if (!n || n->text.empty()) throw std::runtime_error("web shell: the enemy's status effects config names no CocoonImpactWebTorso");
+        return n->text;
+    }
+    explicit Shell(const as::Archives& archives) : model(as::LoadModel(archives, as::ActorModel(archives, actorOf(archives)))) {
+        bindModel.resize(model.joints.size());
+        Vec3 at[4];
+        bool found[4] = {};
+        const char* names[4] = {"chest", "spine_B", "LF_uparm", "RT_uparm"};
+        for (size_t i = 0; i < model.joints.size(); ++i) {
+            Mat4 inverse;
+            std::memcpy(&inverse, model.joints[i].inverseBind.data(), sizeof inverse);
+            bindModel[i] = msm2::InverseAffine(inverse);
+            for (int k = 0; k < 4; ++k)
+                if (model.joints[i].name == names[k]) at[k] = {bindModel[i].r[3].x, bindModel[i].r[3].y, bindModel[i].r[3].z}, found[k] = true;
+        }
+        Mat4 frame;
+        if (!found[0] || !found[1] || !found[2] || !found[3] || !TorsoFrame(at[0], at[1], at[2], at[3], &frame, &width)) throw std::runtime_error("web shell: the model has no torso");
+        fromBind = msm2::InverseAffine(frame);
+        const as::Material material = as::LoadMaterial(archives, model.materials.at(model.meshes.at(0).material));
+        const auto slot = std::find_if(material.slots.begin(), material.slots.end(), [](const as::Material::Slot& s) { return s.nameHash == kShapeSlot; });
+        if (slot == material.slots.end()) throw std::runtime_error("web shell: the material has no shape texture slot");
+        mask = ShapeMask(as::LoadTexture(archives, slot->texture), kMaskSize);
+    }
+};
 
 }  // namespace
 
@@ -250,6 +310,31 @@ struct HostWebBlankets::Impl {
         float waited;
     };
     std::vector<Waiting> waiting;  // floor(): peds webbed in the open, not yet down
+    std::unique_ptr<Shell> shell;
+    bool shellFailed = false;
+    struct Worn {
+        int ped;
+        float fade = -1.0f;  // as Live's
+        std::vector<Mat4> joints;
+    };
+    std::vector<Worn> worn;  // shell(): the peds with an impact web
+
+    // The shell's joints on the ped: the bind pose taken rigidly from the bind's torso frame to the ped's. False when the ped or a bone is gone.
+    bool wear(Worn& w, WebBlanketWorld& world) {
+        Vec3 chest, spineB, left, right;
+        Mat4 frame;
+        float width;
+        if (!world.actor(w.ped, nullptr) || !world.bone(w.ped, as::NameHash("igLoc_chest"), &chest) || !world.bone(w.ped, as::NameHash("igLoc_spine_B"), &spineB) ||
+            !world.bone(w.ped, as::NameHash("igLoc_LF_uparm"), &left) || !world.bone(w.ped, as::NameHash("igLoc_RT_uparm"), &right) ||
+            !TorsoFrame(chest, spineB, left, right, &frame, &width))
+            return false;
+        const float scale = std::clamp(width / shell->width, 0.8f, 1.3f) * kShellLoose;
+        for (int r = 0; r < 3; ++r) frame.r[r] = {frame.r[r].x * scale, frame.r[r].y * scale, frame.r[r].z * scale, 0.0f};
+        const Mat4 place = msm2::Mul(shell->fromBind, frame);
+        w.joints.resize(shell->bindModel.size());
+        for (size_t i = 0; i < w.joints.size(); ++i) w.joints[i] = msm2::Mul(shell->bindModel[i], place);
+        return true;
+    }
     std::vector<WebBlanketSheet> sheets;
     uint32_t skipped = 0;
 
@@ -365,6 +450,7 @@ HostWebBlankets::~HostWebBlankets() = default;
 void HostWebBlankets::reset() {
     m_->lives.clear();
     m_->waiting.clear();
+    m_->worn.clear();
     m_->sheets.clear();
     m_->guestClass = 0;
     m_->ped = 0;
@@ -391,6 +477,24 @@ void HostWebBlankets::setGuest(uint32_t guestClass, int ped) {
 }
 
 void HostWebBlankets::wall(int ped, const Vec3& normal, const Vec3& hero, WebBlanketWorld& world) { m_->add(ped, normal, true, hero, world); }
+void HostWebBlankets::shell(int ped) {
+    Impl& m = *m_;
+    if (!m.shell && !m.shellFailed) {
+        try {
+            m.shell = std::make_unique<Shell>(*m.archives);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "%s\n", e.what());
+            m.shellFailed = true;
+        }
+    }
+    if (!m.shell) return void(++m.skipped);
+    for (const Impl::Worn& w : m.worn)
+        if (w.ped == ped && w.fade < 0.0f) return;
+    m.worn.push_back({ped, -1.0f, {}});
+    for (size_t i = 0; i + kMostShells < m.worn.size(); ++i)
+        if (m.worn[i].fade < 0.0f) m.worn[i].fade = 0.5f;
+}
+
 void HostWebBlankets::floor(int ped) {
     std::erase_if(m_->waiting, [&](const Impl::Waiting& w) { return w.ped == ped; });
     m_->waiting.push_back({ped, 0.0f});
@@ -429,7 +533,13 @@ void HostWebBlankets::frame(bool playing, float clipTime, float dt, const Vec3& 
         // 0x16ca970: the dissolve counts down to the actor's end; a blanket whose victim is gone ends at once.
         if (l.fade >= 0.0f && (l.fade -= dt) <= 0.0f) return true;
         if (!m.step(l, dt, world)) return true;
-        m.sheets.push_back({&m.blanket->model, &m.blanket->mask, l.joints, l.fade >= 0.0f && whole > 0.0f ? 1.0f - l.fade / whole : 0.0f, l.ped});
+        m.sheets.push_back({&m.blanket->model, &m.blanket->mask, l.joints, l.fade >= 0.0f && whole > 0.0f ? 1.0f - l.fade / whole : 0.0f, l.ped, 0});
+        return false;
+    });
+    std::erase_if(m.worn, [&](Impl::Worn& w) {
+        if (w.fade >= 0.0f && (w.fade -= dt) <= 0.0f) return true;
+        if (!m.wear(w, world)) return true;
+        m.sheets.push_back({&m.shell->model, &m.shell->mask, w.joints, w.fade >= 0.0f ? 1.0f - w.fade / 0.5f : 0.0f, w.ped, kShellCut});
         return false;
     });
 }

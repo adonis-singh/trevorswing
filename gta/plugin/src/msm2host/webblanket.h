@@ -31,6 +31,7 @@
 //  - A LIFT of 0.02 m of each joint along its own up, against GTA's depth fighting.
 //  - THE DRAWING (webmesh.h): the skinned sheet cut into small triangles, each drawn by the shape texture's cover of it, unlit white. MSM2's material adds
 //    noise, normals and the hero's web colour; the muzzle flashes at the hero's hands (the hero clip's webBlanket_MuzzleFlash_L / R) are not drawn.
+//  - THE IMPACT WEB on a ped a web shot hit: shell().
 //  - A PED WEBBED DOWN IN THE OPEN gets the blanket when he lies, thrown from above (floor()).
 //  - Coverage 0 (the full blanket) only; an event with a SpawnJoint, a CenteredJoint or another Coverage is skipped and counted.
 // MSM2 space; call inside GameMxcsr.
@@ -78,6 +79,7 @@ struct WebBlanketSheet {
     std::vector<Mat4> joints;
     float dissolve = 0.0f;  // 0 .. 1
     int ped = 0;
+    int cut = 0;            // the pieces along a triangle's side; 0: webmesh.h's kBlanketCut
 };
 
 
@@ -96,6 +98,13 @@ public:
     // 0x3ee560 as a takedown's. OURS: the moment (his chest within kProneHeight of the ground under it, or kProneWait after the call) and the direction
     // (up: the clip's event and its SpawnOrientationType are not read).
     void floor(int ped);
+    // A web shot hit the ped: the impact web on his body. In MSM2 the enemy's status effects config names it (CocoonImpactWebTorso:
+    // objects/fx/i20/ig_webshell_impactweb.actor, the model ig_webshell_sculptedtopose with the web blanket's material) and it is matched joint by joint to
+    // the bot's skeleton; it is on the bot after the first hit (dev/webwall-1 20.2 s). OURS: the placement (GTA gives bone places, not matrices: the whole
+    // shell goes rigidly with the torso, by the chest, spine_B and the two upper arms, at the ped's shoulder width and kShellLoose wider), that it stays
+    // while the ped is there, kMostShells at most. What applies and removes it in the exe is not read; the full shell of a webbed bot (FullShell,
+    // enm_male_webwrap_anim.model, 107 joints) is not hosted.
+    void shell(int ped);
     // The frame: the move's clock while its clip plays (a clock that went back rearms the events), and every blanket's age. hero: the attacker's
     // position (the shot comes from his side).
     void frame(bool playing, float clipTime, float dt, const Vec3& hero, WebBlanketWorld& world);
