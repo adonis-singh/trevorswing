@@ -217,7 +217,7 @@ int main(int argc, char** argv) {
     g_combatCameraTest = {};
     g_combatCameraTest.record = true;  // every blend the host starts: its time, type and flags (from the request functions 0x105eb60 / 0x105f0e0)
     const std::vector<Shot> combat = Run(argv, true);
-    const std::vector<CombatCameraTestSeam::Switch> switches = g_combatCameraTest.switches;
+    const std::vector<CombatCameraTestSeam::Switch> switches = g_combatCameraTest.switches, got = g_combatCameraTest.followBlends;
     g_combatCameraTest = {};
     if (argc > 5) {
         std::printf("      frame, the flag, GTA's camera (x y z, pitch roll yaw, lens), the hero's root from it: m, m below the camera, m ahead\n");
@@ -366,6 +366,10 @@ int main(int argc, char** argv) {
         std::snprintf(l, sizeof l, "the blend back is type 1, as MSM2's request 0x105f0e0 makes it from the combat camera (the host's own was 0): %.2f s, type %u, flags 0x%x", two ? switches[1].time : -1.0f,
                       two ? switches[1].type : 9u, two ? switches[1].flags : 0u);
         Check(two && switches[1].time == 0.75f && switches[1].type == 1 && switches[1].flags == 0x81, l);
+        // What the follow camera's own blend node got (HostCamera::push through activateFrom's request), not only what the host asked for.
+        std::snprintf(l, sizeof l, "the follow camera's blend node has the request's type and flags on the way back: %.2f s, type %u, flags 0x%x (%zu hand-backs)",
+                      got.size() == 1 ? got[0].time : -1.0f, got.size() == 1 ? got[0].type : 9u, got.size() == 1 ? got[0].flags : 0u, got.size());
+        Check(got.size() == 1 && got[0].time == 0.75f && got[0].type == 1 && got[0].flags == 0x81, l);
     }
     {
         // With the combat mover's past-limit byte set when the fight ends, the switch back is a cut: time 0 (type 1 still). Its flags are 0x81: the request takes flag 2

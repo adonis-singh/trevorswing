@@ -1459,8 +1459,15 @@ private:
         camera_.targetEnd();
         camFx_ = true;
         const CombatCameraOut combat = combatCameraFrame(dt, moved, camera_.mover().yaw - followYaw, camera_.mover().pitch - followPitch);
-        if (combat.toFollow) camera_.activateFrom(combat.last, 0.0f, combat.blendTime, camWorld_);
+        if (combat.toFollow) {  // the follow request's own type and flags (0x105f0e0: type 1 out of the combat camera)
+            const HostCamera::BlendRequest request{combat.blendType, combat.blendFlags};
+            camera_.activateFrom(combat.last, 0.0f, combat.blendTime, camWorld_, &request);
+        }
         camera_.systemUpdate(dt, camWorld_);
+        if (combat.toFollow && g_combatCameraTest.record) {
+            const msm2::camera::CameraNode& b = camera_.blendNode();
+            g_combatCameraTest.followBlends.push_back({HostCombatCamera::kFollow, b.duration, uint32_t(b.type), uint32_t(b.flags)});
+        }
         cam_ = combat.shown ? combat.view : camera_.view();
         combatShown_ = !combat.shown ? 0 : combatCam_->blendDuration() > 0.0f ? 1 : 2;
         const float lensFov = combat.shown ? combat.fov : camera_.viewFov();

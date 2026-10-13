@@ -112,6 +112,7 @@ struct CombatCameraTestSeam {
     };
     bool pastLimit = false, record = false;
     std::vector<Switch> switches;
+    std::vector<Switch> followBlends;  // what the follow camera's own blend node got at each hand-back (ported.cpp, after its system update)
 };
 inline CombatCameraTestSeam g_combatCameraTest;
 
