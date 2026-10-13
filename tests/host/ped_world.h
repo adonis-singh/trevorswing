@@ -267,6 +267,7 @@ struct Result {
         };
         std::vector<Inst> inst;
         bool pose = false;
+        std::string fireStatus;  // fireAnimStatus(): the plugin's fire_anim= field
         Vec3 handR{}, handL{}, chest{};
         bool has(uint32_t cls, float* weight = nullptr) const {
             for (const Inst& i : inst)
@@ -357,6 +358,7 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
         observed = {out.pos, out.vel};
         {
             Result::AnimFrame af;
+            af.fireStatus = fireAnimStatus(anim.hero());
             for (int l = 0; l < 8; ++l)
                 for (const msm2::animgraph::Instance* in : anim.hero().Layer(l)) af.inst.push_back({in->cls->hash(), in->handle, l, in->weight, in->phase, in->rate, in->flags});
             if (const msm2::pose::Pose* pose = anim.nativePose()) {

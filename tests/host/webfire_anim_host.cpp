@@ -28,6 +28,7 @@ struct Play {
     int first = -1, last = -1, toFull = -1;  // the frames it first shows, last shows, and first has weight 1
     float firstWeight = 0, lowest = 1;       // its weight when it first shows, and its lowest after the peak
     int layer = -1;
+    float maxRate = 0, minRate = 99;  // its clock rate over its life: the fire event's time over the fire time at first, then the rest of the clip in PostFireDuration
     float maxMove = 0;  // the web hand relative to the chest: its largest distance from where it was on the frame before the play
 };
 
@@ -45,6 +46,7 @@ std::vector<Play> Plays(const Result& r) {
                     it = out.end() - 1;
                 }
                 it->last = int(f);
+                it->maxRate = std::max(it->maxRate, in.rate), it->minRate = std::min(it->minRate, in.rate);
                 if (in.weight >= 0.999f && it->toFull < 0) it->toFull = int(f);
             }
         }
@@ -77,6 +79,11 @@ void Scene(const char* const* argv, const char* name, int gap, int taps) {
             std::printf("\n");
         }
     const std::vector<Play> plays = Plays(r);
+    {  // the plugin's status field: "-" before the first tap, the hand and the weight (R0.17 .. R1.00) in it
+        bool right = false, left = false;
+        for (const Result::AnimFrame& a : r.animFrames) right |= a.fireStatus.find('R') != std::string::npos, left |= a.fireStatus.find('L') != std::string::npos;
+        Check(r.animFrames[10].fireStatus == "-" && right && left, std::string(name) + ": the status line's fire_anim= shows the hands (\"" + r.animFrames[10].fireStatus + "\" before the taps)");
+    }
     std::string hands;
     for (const Play& p : plays) hands += p.hand ? 'R' : 'L';
     Check(int(plays.size()) == taps, std::string(name) + ": one fire animation per tap (" + std::to_string(plays.size()) + " instances: " + hands + ")");
@@ -89,6 +96,7 @@ void Scene(const char* const* argv, const char* name, int gap, int taps) {
         Check(p.first >= press && p.first <= press + 10, what + "the fire animation is requested within 10 frames of the press (frame " + std::to_string(p.first) + ")");
         Check(p.layer == kLayer[p.hand], what + "on the animset's layer " + std::to_string(kLayer[p.hand]));
         Check(p.firstWeight < 0.5f && p.toFull - p.first >= 4, what + "it blends in over frames (weight " + std::to_string(p.firstWeight).substr(0, 4) + ", full after " + std::to_string(p.toFull - p.first) + " frames)");
+        Check(p.maxRate > 1.05f && p.minRate < 0.5f, what + "its rate follows the state: faster at first (the clip's fire event at the fire time), slowing as the rest plays in PostFireDuration (" + std::to_string(p.minRate).substr(0, 4) + " .. " + std::to_string(p.maxRate).substr(0, 4) + ")");
         Check(p.maxMove > 0.05f, what + "the web hand moves relative to the chest (" + std::to_string(p.maxMove).substr(0, 5) + " m)");
         // MSM2's OnExit with the next state of its own class (0x146ea70, a re-entry) keeps the animations of the old state: it is replaced by the next fire animation of
         // its hand, or released with the last state's exit. A hand's animation that is neither (L in R L R) stays on the graph at the end of its clip (port/state/weapon_firing_anim.cpp).
