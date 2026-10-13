@@ -130,6 +130,7 @@ int main(int argc, char** argv) {
     frameTime = r.chance(10) ? double(r.f(1)) : double(r.uni(0.001f, 0.05f));
     timeScale = r.chance(25) ? double(r.f(2)) : r.chance(50) ? 1.0 : double(r.uni(0.05f, 1.0f));
     frameTimeAlt = r.chance(10) ? double(r.f(1)) : double(r.uni(0.001f, 0.05f));
+    if (r.chance(70)) frameTime *= 1.0 + 1e-9 * double(r.next() % 1000), timeScale *= 1.0 + 1e-9 * double(r.next() % 1000), frameTimeAlt *= 1.0 + 1e-9 * double(r.next() % 1000);  // doubles that are no float's
     g_frame = frame, g_frameAlt = frameAlt;
     const int count = int(r.next() % (kMovers + 1));
     const float dt = r.f(0.05f);
