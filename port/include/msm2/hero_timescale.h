@@ -61,6 +61,20 @@ bool HeroRunning(const HeroManager& m, uint32_t record);
 // 0x1100c90 (the component's update; dt is the manager's own, the hero actor's).
 void HeroUpdate(HeroManager& m, const System& s, float dt, HeroManagerEnv& e);
 
+// ---- the manager's channel watcher (0x11009b0; the hero cache's per-frame pass 0xf081c0 calls it on [cache+0xb0]) --------------------------------
+// After the records (+0x13c + 8 c, c < 0x1c): the channel's scale as the last call saw it (float), a byte "a rise was announced" (+0x140 + 8 c) and a
+// byte "a fall was announced" (+0x141 + 8 c). A channel whose scale (TimeScaleSystem +0x18 + 4 c, 0x2daf300) fell below the last one announces
+// HeroTimeScaleDecreasingStartEvent once (until a rise), one that rose announces HeroTimeScaleIncreasingStartEvent once (until a fall); a channel at 1.0 forgets both.
+// The Conduits answer these with the takedown's time scale sounds (hero_aud_shared: Channel kHeroMeleeKill).
+constexpr size_t kWatchBase = 0x13c;
+enum : uint32_t { kEventScaleFalls = 0x9526af7e, kEventScaleRises = 0x898032ff };
+struct ChannelEnv {
+  virtual ~ChannelEnv() = default;
+  // 0x29ba730(manager, &out) gives the sender handle; 0x2a3eea0(0xbb51c20, hash, ...) posts the event, then +0x138 = the channel and flags |= 0x200 (+8, +0x18).
+  virtual void Post(uint32_t hash, uint32_t channel) = 0;
+};
+void HeroChannelEvents(HeroManager& m, const System& s, ChannelEnv& e);
+
 // ---- the melee system's air assist ([cache+0x178]: +0x128 the kind, +0x12c a start delay, +0x140 bit 5 running) ----------------
 struct AirAssist {
   int32_t kind = 0;      // 1 AirAssistFireGadget, 2 (and any other) AirAssistDefault, 3 AirAssistJumpOffTarget, 4 AirAssistAirCounterDodge

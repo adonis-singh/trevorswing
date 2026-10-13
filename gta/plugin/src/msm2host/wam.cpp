@@ -182,6 +182,15 @@ void HostWam::sendToTargets(const uint8_t* list, uint32_t hash) const {
         sendEnemyActorEvent(ped, p[0], p[1], p[2], hash);
     }
 }
+// An event to a finisher's target (the ped's Conduits answer it); b: the byte at +0x138 (0xa8b23d43's, the move's kills-target byte).
+void HostWam::sendFinisherVictim(uint32_t handle, uint32_t hash, uint8_t b) const {
+    const int ped = pedOf(handle);
+    if (!ped) return;
+    const uint8_t* t = reinterpret_cast<const uint8_t*>(transformOf(actorOf(handle)));
+    float p[3] = {};
+    if (t) std::memcpy(p, t + 0x30, 12);
+    sendEnemyActorEvent(ped, p[0], p[1], p[2], hash)[0x138] = b;
+}
 const wt::Transform* HostWam::transformOf(uint64_t a) const { return reinterpret_cast<const Actor*>(a)->xf; }
 float HostWam::boundsCenterHeight(uint64_t a) const {
     const Actor& x = *reinterpret_cast<const Actor*>(a);
@@ -1022,14 +1031,16 @@ struct HostWam::UserHost final : wu::WamUserHost {
     bool TargetFinisherLocked(uint32_t t) override { return o.fin_->locked(o.actorOf(t)); }
     // STAND-IN: the WAMTarget's marker height (0xfdd7f0, the prompt's effect): the value MSM2 gives an actor without one.
     float TargetMarkerHeight(uint32_t) override { return 2.0f; }
-    // STAND-IN: the messages a finisher posts (0xa8b23d43 to the target, 0x259ccc86 / 0xfbcbf4a2 / 0xe1f35ae4, the lock-on
-    // 0xf1d2f487 / 0x2f70cc77): their listeners are MSM2's bots (the target's finisher reaction: the ped's is GTA's), HUD,
-    // audio and stats, none on the host.
-    void PostTargetFinisher(uint32_t, uint8_t) override {}
-    void PostSelfTarget(uint32_t) override {}
-    void PostSelf(uint32_t) override {}
-    void PostFinisherHitSelf(uint32_t) override {}
-    void PostFinisherHitTarget(uint32_t) override {}
+    // The messages a finisher posts (0xfba4f0 / 0xfba930 / 0xfbbe70, wamuser::MoveStarted / FinisherHit / LockUpdate): MSM2's audio answers them through
+    // Conduits, which the host runs (HeroAudio): 0xa8b23d43 / 0xe1f35ae4 to the target (enm_aud_shared: CHR_ENM_IsFinisherTarget_On / _Off on the ped's
+    // object, the byte b at +0x138), 0x259ccc86 / 0xfbcbf4a2 to the hero with the target's handle at +0x138 (hero_aud_shared: Finisher_Start with the
+    // FINISHER_STATE state FINISHER_ON / Finisher_Stop with RETURN), 0xf1d2f487 / 0x2f70cc77 (the lock-on: HAP_UI_FinisherAvailibility). Their other
+    // listeners (the target's finisher reaction: the ped's is GTA's; HUD; stats) are not on the host.
+    void PostTargetFinisher(uint32_t t, uint8_t b) override { o.sendFinisherVictim(t, 0xa8b23d43, b); }
+    void PostSelfTarget(uint32_t t) override { std::memcpy(sendActorEvent(0x259ccc86) + 0x138, &t, 4); }
+    void PostSelf(uint32_t hash) override { sendActorEvent(hash); }
+    void PostFinisherHitSelf(uint32_t t) override { std::memcpy(sendActorEvent(0xfbcbf4a2) + 0x138, &t, 4); }
+    void PostFinisherHitTarget(uint32_t t) override { o.sendFinisherVictim(t, 0xe1f35ae4, 0); }
     // STAND-IN: the actor event 0x338b410(hero, 0xab, 0) (a combat stat / audio event): no consumer on the host.
     void ActorEvent(uint32_t) override {}
     bool FirstAttackHook() override { return true; }  // [cache+0x150] present: 0xf10c30 runs and answers true

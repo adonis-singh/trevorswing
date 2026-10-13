@@ -8,6 +8,7 @@
 // events AddFocus posts follow. Without full bars (one bar short), with the ped out of the finisher's range, with the ped
 // dead, Y alone, B alone: no finisher is picked and the buffered press is dropped. The move start leaves the combo state of
 // MoveStarted (depth, +0x134 = the ped).
+#include "actor_events.h"
 #include "wam_press_rig.h"
 
 using namespace msm2host;
@@ -48,8 +49,22 @@ void Scenario(const char* const* argv) {
                 Check(type && pos == 1 && rot == 2 && type[0xad] == 1 && type[0xa8] == 0 && type[0xac] == 0 && type[0xae] == 0,
                       "its HeroStateType has the class's default anchor kind 1 (AnchorPosType), mode 2 (AnchorRotType) and SnapOnImpactFrames, as the finishers of dev/finisher-feel-4");
             }
+            takeActorEvents();
+            takeEnemyActorEvents();
             const bool started = r.wam.start(p.move, 2);  // flags 2: no anim damage (the fake hero has no graph)
             Check(started, "the melee manager starts the move");
+            {  // The start's messages (0xfba4f0): the hero's HeroActiveFinisherStartedEvent (Finisher_Start) and the ped's ActiveFinisherStartedVictimSideEvent
+               // (CHR_ENM_IsFinisherTarget_On), which the Conduits answer (HeroAudio).
+                int heroStarts = 0;
+                uint32_t target = 0;
+                for (const ActorEvent& e : takeActorEvents())
+                    if (e.hash == 0x259ccc86) ++heroStarts, std::memcpy(&target, e.payload.data() + 0x138, 4);
+                Check(heroStarts == 1 && target == r.wam.pedHandle(7), "the start sends the hero HeroActiveFinisherStartedEvent once, with the ped's handle at +0x138");
+                int victims = 0;
+                for (const EnemyActorEvent& e : takeEnemyActorEvents())
+                    if (e.hash == 0xa8b23d43 && e.ped == 7) ++victims;
+                Check(victims == 1, "the start sends the ped ActiveFinisherStartedVictimSideEvent once");
+            }
             const auto sent = r.wam.takeStartHits();
             Check(sent.size() == 1 && sent[0].ped == 7, "the start packet goes to the ped");
             if (!sent.empty()) {
@@ -66,8 +81,21 @@ void Scenario(const char* const* argv) {
             for (const auto& e : r.wam.finisher().takeEvents()) loss |= e.hash == msm2::finisher::kEventFullLoss;
             Check(loss, "AddFocus posted the full-bars-lost event");
             // The hit window and the move's end (0xfba930 / 0xfba8e0) run without an unhosted call.
+            takeActorEvents();
+            takeEnemyActorEvents();
             r.wam.hitWindowStart();
             r.wam.hitWindowEnd();
+            {  // The hit window's messages (0xfba930): HeroActiveFinisherCompleteEvent (Finisher_Stop) and ActiveFinisherFinishedVictimSideEvent (CHR_ENM_IsFinisherTarget_Off).
+                int heroEnds = 0;
+                uint32_t target = 0;
+                for (const ActorEvent& e : takeActorEvents())
+                    if (e.hash == 0xfbcbf4a2) ++heroEnds, std::memcpy(&target, e.payload.data() + 0x138, 4);
+                Check(heroEnds == 1 && target == r.wam.pedHandle(7), "the hit window sends the hero HeroActiveFinisherCompleteEvent once, with the ped's handle");
+                int victims = 0;
+                for (const EnemyActorEvent& e : takeEnemyActorEvents())
+                    if (e.hash == 0xe1f35ae4 && e.ped == 7) ++victims;
+                Check(victims == 1, "the hit window sends the ped ActiveFinisherFinishedVictimSideEvent once");
+            }
             r.wam.endMove();
             Check((reinterpret_cast<const uint8_t*>(&r.wam.user())[0x16c] & 0xc) == 0, "the move's end cleared the finisher's flags (+0x16c bits 2, 3)");
         }

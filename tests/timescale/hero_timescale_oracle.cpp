@@ -67,7 +67,7 @@ struct Log {
 };
 std::vector<Log> g_exeLog, g_portLog;
 std::vector<Log>* g_log = &g_exeLog;
-enum : uint32_t { kLTarget, kLMatchFind, kLCreate, kLRemove, kLClear, kLSet, kLDisable };
+enum : uint32_t { kLTarget, kLMatchFind, kLCreate, kLRemove, kLClear, kLSet, kLDisable, kLPost };
 void L(uint32_t id, uint64_t a = 0, uint64_t b = 0, uint64_t c = 0) { g_log->push_back({id, a, b, c}); }
 
 uint8_t* g_sys;
@@ -99,6 +99,16 @@ MSABI void s_set(void*, uint32_t c, float scale, float rate, const char* name, i
   L(kLSet, c, (uint64_t(bits(scale)) << 32) | bits(rate), (uint64_t(name != nullptr) << 32) | uint32_t(type));
 }
 MSABI void* s_config(void*) { return g_config; }
+// The watcher's event: 0x29ba730(manager, &out) gives the sender handle, 0x2a3eea0(0xbb51c20, hash, sender, ...) the event buffer the caller fills.
+alignas(16) uint8_t g_evExe[32][0x200], g_evPort[32][0x200];
+size_t g_nExe = 0, g_nPort = 0;
+uint32_t g_sender = 0;
+MSABI uint32_t* s_sender(void*, uint32_t*) { return &g_sender; }
+MSABI uint8_t* s_post(void*, uint32_t hash, uint32_t sender) {
+  L(kLPost, hash, sender);
+  std::memset(g_evExe[g_nExe & 31], 0, 0x200);
+  return g_evExe[g_nExe++ & 31];
+}
 MSABI void s_disable(void*, int) { L(kLDisable); }
 
 struct PortEnv : HeroManagerEnv {
@@ -126,6 +136,16 @@ struct PortEnv : HeroManagerEnv {
   void MatchRemove() override { L(kLRemove, HeroManager::kMatch); }
   void ChannelClear(uint32_t c) override { L(kLClear, c); }
   void ChannelSet(uint32_t c, float scale, int32_t type) override { L(kLSet, c, (uint64_t(bits(scale)) << 32) | 0xbf800000u, uint32_t(type)); }
+};
+struct PortChannels : ChannelEnv {
+  void Post(uint32_t hash, uint32_t channel) override {
+    L(kLPost, hash, g_sender);
+    uint8_t* e = g_evPort[g_nPort++ & 31];
+    std::memset(e, 0, 0x200);
+    put<uint32_t>(e, 0x138, channel);
+    put<uint64_t>(e, 8, get<uint64_t>(e, 8) | 0x200);
+    put<uint64_t>(e, 0x18, get<uint64_t>(e, 0x18) | 0x200);
+  }
 };
 
 float Time(Rng& r) { return r.f(1.0f, {0.0f, 0.1f, 0.35f, 1.0f / 60, 0.0001f, -0.0001f}); }
@@ -174,6 +194,8 @@ int main(int argc, char** argv) {
   e.patch_jump(0x2db0190, reinterpret_cast<const void*>(&s_set));
   e.patch_jump(0x107ddc0, reinterpret_cast<const void*>(&s_config));
   e.patch_jump(0x29ba570, reinterpret_cast<const void*>(&s_disable));
+  e.patch_jump(0x29ba730, reinterpret_cast<const void*>(&s_sender));
+  e.patch_jump(0x2a3eea0, reinterpret_cast<const void*>(&s_post));
   double& simDt = e.ref<double>(0xc10e6e8);
   double& globalD = e.ref<double>(0xc10e6a0);
   e.ref<uint64_t>(0xc0bec88) = reinterpret_cast<uint64_t>(g_queue);
@@ -200,14 +222,16 @@ int main(int argc, char** argv) {
   const auto oEnd = o.fn<FEnd>(0x10b6c30);
   const auto oScale = o.fn<FScale>(0x33682a0);
   const auto oMatch = o.fn<FUpdate>(0x3367fc0);
+  const auto oWatch = o.fn<FEnd>(0x11009b0);
 
   alignas(16) HeroManager pm;
   alignas(16) System ps;
   PortEnv env;
   size_t expired = 0, ended = 0, blendingOut = 0, external = 0, last = 0, created = 0, removed = 0, sets = 0, clears = 0, target3 = 0, atEdge = 0;
-  size_t assistStarts = 0, assistOff = 0, matchDisable = 0, matchBlend = 0, actorSet = 0, actorEdge = 0;
+  size_t assistStarts = 0, assistOff = 0, matchDisable = 0, matchBlend = 0, actorSet = 0, actorEdge = 0, falls = 0, rises = 0, resets = 0, nans = 0;
+  PortChannels pcEnv;
 
-  for (int part = 0; part < 5; part++) {
+  for (int part = 0; part < 6; part++) {
     for (int i = 0; i < n; i++) {
       const uint64_t id = uint64_t(part) * 100000000ull + uint64_t(i);
       RandomManager(r, g_mgr);
@@ -306,6 +330,30 @@ int main(int argc, char** argv) {
           const uint32_t rec = r.chance(90) ? uint32_t(r.next() % 6) : uint32_t(r.next() % 12) - 3u;
           k.eq_u32(HeroRunning(pm, rec), oRunning(g_mgr, rec), what, id);
         }
+      } else if (part == 5) {  // the channel watcher
+        what = "0x11009b0 channel watcher";
+        for (int c = 0; c < kChannels; c++) {
+          uint8_t* w = g_mgr + kWatchBase + 8 * size_t(c);
+          const float v = get<float>(g_sys, System::kScale + 4 * size_t(c));
+          const uint64_t q = r.next() % 10;
+          put<float>(w, 0, q < 3 ? v : q == 3 ? 1.0f : q == 4 ? std::nextafter(v, INFINITY) : q == 5 ? std::nextafter(v, -INFINITY) : q == 6 ? __builtin_bit_cast(float, 0x7fc00000u) : Scale(r));
+          w[4] = r.chance(40) ? 0 : uint8_t(1 + r.next() % 255);
+          w[5] = r.chance(40) ? 0 : uint8_t(1 + r.next() % 255);
+        }
+        std::memcpy(pm.b, g_mgr, sizeof g_mgr);
+        g_nExe = g_nPort = 0;
+        g_sender = uint32_t(r.next());
+        g_log = &g_exeLog;
+        oWatch(g_mgr);
+        g_log = &g_portLog;
+        HeroChannelEvents(pm, ps, pcEnv);
+        k.eq_u32(uint32_t(g_nPort), uint32_t(g_nExe), "the events posted", id);
+        for (size_t q = 0; q < g_nExe && q < 32; q++) k.eq_bytes({g_evPort[q], 0x200}, {g_evExe[q], 0x200}, "an event's buffer", id);
+        for (const Log& l : g_exeLog) falls += l.a == kEventScaleFalls, rises += l.a == kEventScaleRises;
+        for (int c = 0; c < kChannels; c++) {
+          resets += get<float>(g_sys, System::kScale + 4 * size_t(c)) == 1.0f;
+          nans += get<float>(g_sys, System::kScale + 4 * size_t(c)) != get<float>(g_sys, System::kScale + 4 * size_t(c));
+        }
       } else if (part == 2) {  // the air assist
         what = "0x10b9400 air assist";
         for (size_t q = 0; q < sizeof g_config; q += 4) put<uint32_t>(g_config, q, uint32_t(r.next()));
@@ -397,6 +445,7 @@ int main(int argc, char** argv) {
       }
     }
   }
+  std::fprintf(stderr, "channel watcher: %zu falls announced, %zu rises, %zu channels at 1.0, %zu NaN scales\n", falls, rises, resets, nans);
   std::fprintf(stderr,
                "%d cases a part. update: a duration ended %zu, a record ended %zu, blending out %zu, the external scale allowed %zu, record 5 running %zu, a dt at a "
                "threshold %zu, component created %zu, removed %zu, channel set %zu, cleared %zu, record 3's target asked %zu; air assist started %zu, ended %zu; "
