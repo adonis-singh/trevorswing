@@ -15,6 +15,7 @@ Steps (each first walks to within its reach of the nearest target, facing it):
                focus bar for a finisher)
   whip         Y held 1.6 s with RB pressed 0.9 s in (the Web Whip's weapon yank, on an armed enemy), 8 m
   finisher     Y+B (reach 3 m)                                   b          B tap           wait:S   S seconds, pad idle
+  leave:S      S seconds away from the nearest target with RT held and a jump every 1.2 s (so that a fight ends)
 The spec must hold the nav hooks of re/specs/enemyreact/fight.spec (nav_hero, nav_cam2, wt_upd); they are added when
 missing. Writes data/recordings/<session>/{rec.bin, union.spec, session.json, fight.log, shots/}; --video adds video.mkv
 (harness/capture.py) and the seconds into it of each step in fight.log.
@@ -341,6 +342,29 @@ def main() -> None:
                 tail.poll()
                 say(f"step {step} frame {tail.frame} video={time.time() - cap_t0:.2f} rounds={rounds}")
                 shot(f"fight{rounds}")
+                continue
+            if name.startswith("leave:"):
+                # out of the fight: the stick away from the nearest target with RT held (run, vault, swing) and a jump every 1.2 s, so that combat can end
+                end, hop = time.time() + float(name[6:]), 0.0
+                while time.time() < end:
+                    n_ = nearest()
+                    lx = ly = 0.0
+                    if n_ and tail.cam:
+                        _, dx, dz = n_
+                        lx, ly = dx * tail.cam[0] + dz * tail.cam[2], -(dx * tail.cam[8] + dz * tail.cam[10])
+                        k = 32000 / max(math.hypot(lx, ly), 1e-6)
+                        lx, ly = lx * k, ly * k
+                    else:
+                        ly = 32000.0
+                    press = B["A"] if time.time() - hop > 1.2 else 0
+                    if press:
+                        hop = time.time()
+                    live(buttons=press, rt=255, lx=lx, ly=ly)
+                    time.sleep(0.08 if press else 0.03)
+                live()
+                tail.poll()
+                say(f"step {step} frame {tail.frame} video={time.time() - cap_t0:.2f} nearest={nearest()}")
+                shot("leave")
                 continue
             if name == "sneak":
                 # the ground stealth takedown: X from behind a target that has not noticed the hero; arg: seconds to let the move play
