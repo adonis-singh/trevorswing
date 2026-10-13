@@ -19,6 +19,7 @@ bool Zero(float a) { return !(a < 0.0f || a > 0.0f); }
 constexpr float kCentreLead = 0.2f;                   // .rdata 0x53059a0
 constexpr float kMoved = 0.0001f;                     // .rdata 0x52f7dd4
 constexpr float kTuck = 0.33f;                        // .rdata 0x530c284
+constexpr float kFar = 1e30f;                         // .rdata 0x52f96c0
 constexpr float kFlySpeed = 18.0f, kHeldSpeed = 10000.0f;  // .rdata 0x53599e4, 0x530b3d4
 constexpr float kArrived = 0.0025f;                   // .rdata 0x52f9be4
 const float kNoRow = FloatFromBits(0x26901d7d);       // .rdata 0x52f8500, 1e-15
@@ -158,31 +159,57 @@ void Setup(Blanket& b, const SetupIn& in) {
   b.flags |= kSetUp;
 }
 
-// 0x16cbd70 without a surface entity
-void Follow(Blanket& b, float dt, const Vec3* victim) {
+// 0x16cbd70
+void Follow(Blanket& b, float dt, const FollowIn& in) {
+  Mat4 m = in.actor;
   b.flags2 &= uint8_t(~1);
+  b.actor = m;
   b.retry = RunDown(b.retry, dt);
   // cbe38..cbf62: while `follow` runs the frame is at the victim's centre.
   const bool running = b.follow > dt || !(dt >= 0.0f);
   b.follow = RunDown(b.follow, dt);
-  const bool moved = running && victim;
-  if (moved) b.frame.r[3] = {victim->x, victim->y, victim->z, 1.0f};
-  b.direction = Rotated(b.localDirection, b.frame);
-  if (!moved) return;
-  // cc19f..cc550: every joint's ideal place with the frame, its ray again by the ray it is at, and its query asked again.
-  const sf cx = b.frame.r[3].x, cy = b.frame.r[3].y, cz = b.frame.r[3].z;
+  const bool moved = running && in.victim;
+  if (moved) {
+    m.r[3] = {in.victim->x, in.victim->y, in.victim->z, 1.0f};
+    b.surfaceFrame = SurfaceFrame(m, in.surface);
+  }
+  // cbf6a..cc089: with a surface entity the frame is its place on the surface, through the surface's matrix as it is now.
+  if (in.surface) {
+    m = Mul(b.surfaceFrame, *in.surface);
+    b.flags2 |= 1;
+  }
+  b.frame = m;
+  b.direction = Rotated(b.localDirection, m);
+  if (!moved && !in.surface) return;
+  // cc1f7..cc24e: the hints are taken back: a hinted joint's place in the frame is its own again and its query starts over.
+  if (moved) {
+    for (int h = 0; h < b.hintCount; ++h) {
+      Hint& hint = b.hints[h];
+      if (!hint.at) continue;
+      hint.at->local = hint.at->localIdeal;
+      hint.query->tries = 0;
+      hint.at->hint = nullptr;
+      hint.at = nullptr, hint.query = nullptr;
+    }
+  }
+  // cc250..cc550: every joint's ideal place with the frame; when the frame went to the victim its ray again, by the ray it is at, and its query asked.
+  const sf cx = m.r[3].x, cy = m.r[3].y, cz = m.r[3].z;
   const sf nx = b.direction.x, ny = b.direction.y, nz = b.direction.z;
   const sf ex = sf(kEye) * nx + cx, ey = sf(kEye) * ny + cy, ez = sf(kEye) * nz + cz;
   for (int k = 0; k < kJoints; ++k) {
     Joint& j = b.joints[k];
     Query& q = b.queries[k];
-    j.ideal = Moved(j.local, b.frame);
+    const sf lx = j.local.x, ly = j.local.y, lz = j.local.z;
+    const sf iy = ((ly * m.r[1].y + lx * m.r[0].y) + lz * m.r[2].y) + cy, iz = ((ly * m.r[1].z + lx * m.r[0].z) + lz * m.r[2].z) + cz,
+             ix = ((ly * m.r[1].x + lx * m.r[0].x) + lz * m.r[2].x) + cx;
+    j.ideal = {float(ix), float(iy), float(iz)};
+    if (!moved) continue;
     sf x, y, z;
     bool turn = true;
     if (q.tries == 0) {
-      x = sf(j.ideal.x) - ex, y = sf(j.ideal.y) - ey, z = sf(j.ideal.z) - ez;
+      x = ix - ex, y = iy - ey, z = iz - ez;
     } else {
-      x = cx - j.ideal.x, y = cy - j.ideal.y, z = cz - j.ideal.z;
+      x = cx - ix, y = cy - iy, z = cz - iz;
       if (q.tries == 1) {
         const sf along = (x * nx + y * ny) + z * nz;
         x = x - along * nx, y = y - along * ny, z = z - along * nz;
@@ -195,6 +222,38 @@ void Follow(Blanket& b, float dt, const Vec3* victim) {
     }
     q.flags |= kAsked, b.flags |= kReissue;
   }
+  if (!moved) return;
+  // cc571..cc93c: each hint the victim's model has goes to the joint nearest to it that has none; that joint's ideal place is the hint's.
+  const Mat4 t = InverseAffine(b.frame);
+  for (int h = 0; h < b.hintCount; ++h) {
+    Hint& hint = b.hints[h];
+    if (!hint.locator && !hint.joint) continue;
+    const Vec3 p = in.hints[size_t(h)];
+    sf best = kFar;
+    int nearest = -1;
+    for (int k = 0; k < kJoints; ++k) {
+      const Joint& j = b.joints[k];
+      if (j.hint) continue;
+      const sf dy = sf(p.y) - j.ideal.y, dx = sf(p.x) - j.ideal.x, dz = sf(p.z) - j.ideal.z;
+      const sf square = (dy * dy + dx * dx) + dz * dz;
+      if (square >= best) continue;
+      best = square, nearest = k;
+    }
+    if (nearest < 0) continue;
+    Joint& j = b.joints[nearest];
+    hint.query = &b.queries[nearest], hint.at = &j;
+    j.ideal = p;
+    j.hint = &hint;
+    const sf px = p.x, py = p.y, pz = p.z;
+    j.local = {float((px * t.r[0].x + py * t.r[1].x) + (pz * t.r[2].x + t.r[3].x)), float((px * t.r[0].y + py * t.r[1].y) + (pz * t.r[2].y + t.r[3].y)),
+               float((px * t.r[0].z + py * t.r[1].z) + (pz * t.r[2].z + t.r[3].z))};
+  }
+}
+
+// 0x16ced50 d0fb0..d1312
+void Pose(const Blanket& b, std::span<Mat4, kJoints> out) {
+  const Mat4 inverse = InverseAffine(b.frame);
+  for (int k = 0; k < kJoints; ++k) out[size_t(k)] = Mul(b.joints[k].from, inverse);
 }
 
 // 0x16cb860
