@@ -1024,17 +1024,24 @@ Rebased on main d8883fa62 (the lead's b2a1681bb). No game was started; nothing h
   answered by `World::sweep` (map geometry only), and BehaviorBotReactGraph's check 0x4b2810 (round nine's port) asks the ported query. The feature's point, normal and kind go
   to `MeleeGuests::webWall(ped, point, normal, kind)`; HostEnemies plays React_Webbed_ToWall_Low / Wall_Low for kind 5 and React_Webbed_ToWall / React_Webbed_Wall for kind 6
   (both baked: nothing to bake) and puts the body's pivot under the wall point by BotStateWallStuck's scale (1.0 for kind 5, 1.25 for kind 6).
-- The host's own answers in it, named in the code: the seed (0x4aefe0, read this round, not ported: the hit direction flattened times the distance plus the capsule radius;
-  the host uses the shot's direction and 1.0 + 0.45, the takes' 1.45 m), the mover's values of a GTA ped (radius word 0.45, no probe offset, ground probes of 0.1), the chest
+- The host's own answers in it, named in the code: the mover's values of a GTA ped (radius word 0.45, no probe offset, ground probes of 0.1), the chest
   joint (the ped's igLoc_chest bone through World::pedBone, else 1.2 over the feet), no refused entity, the point test 0x6191d0 passing, the results read in the same frame.
 - webshooter_host (45 checks, all ok): a tall wall 1 m behind the ped: kind 6, the classes react_webbed_towall then react_webbed_wall, the root 0.30 over the ground (block
   C's hit at 1.55 less the pivot 1.25); an obstacle 1.05 high: kind 5, the low classes, the root on the ground (block B's hit at 1.0 less 1.0; the takes: 1.002). The test
   world meets a sweep's axis, not its sphere; GTA's sweeps are spheres, so there a wall is met up to the probe radius farther (0.25 for block B).
 
-### 2. The request builder 0x4bd5f0, 0x4aecf0: NOT ported
-0x4aecf0 and 0x4aefe0 are read in full (the notes): the window is the wall type's MaxDuration or 0.1 s, the distance the config's ImpactWebDistToWallStuck raised to the event's
-WallStickDistance, the seed that distance plus the capsule radius along the hit direction. The host's window and seed follow that reading with the values the install lacks
-taken from the takes; they are still host code, not ports. 0x4bd5f0 was not touched.
+### 2. 0x4aecf0 and 0x4aefe0 ported and hosted; the request builder 0x4bd5f0 NOT ported
+- The wall type setup 0x4aecf0 and the trajectory check's seeds for a reaction 0x4aefe0 (port/botstate/wall_setup.cpp, declared in msm2/wall_hit.h).
+  botstate_wall_setup_oracle: 1,000,000 cases, 0 mismatches (seed 1: the setup 700,727 times, the seed alone 299,273; 456,631 seeds by distance and 401,860 by velocity
+  compared by bits). Code mutants at 300,000: 14 of 14 caught (the weakest: the light type's stick distance without the webbed test, 4,262).
+- Hosted: `wallStick` runs the ported setup on a light type that allows the stick and authors nothing else, which gives the behavior its wall words, the 0.1 s window and the
+  seed (the event's hit direction flattened, here the shot's; the distance the greater of the config's ImpactWebDistToWallStuck and the event's WallStickDistance, plus the
+  capsule's radius). My window constant and hand-made seed of rounds eleven and twelve are gone. Still the host's, named: the type object itself (the hunter's react node
+  authors none; which object MSM2 passes is not read; the takes' words are what this one gives), ImpactWebDistToWallStuck and the plain shot's WallStickDistance where the
+  install authors neither (1.0, the takes' event value), the capsule radius 0.45 (the takes' 1.45 m less that 1.0), the window's countdown (0x4a84d0 is not ported: the
+  takes' 0.083 s at the call two frames in) and CanWallFlop / LightWallHitDetectionDistance now read from the install beside CanStickToWalls.
+- 0x4bd5f0 (the request builder, 492 instructions): NOT ported; the host passes the feature's point, normal and kind to the wall state itself. BotStateWallStuck's own
+  port is still not hosted (HostEnemies::webWall plays its clips and pivot from the port's rules).
 
 ### 3. The seven frames per shot: NOT done
 The try-fire's input read, slot states and fire modes are not ported; the host still fires two frames after the press.
@@ -1048,12 +1055,13 @@ shooting it from the generator's side (the hero near (-696, 1.2, -2371)) would p
 
 ### Tests (tools/capped.sh, ulimit -c 0; load 7 .. 12)
 ctest after the last code change, 12 tests, all pass: webshooter_host, enemy_host, webstrike_host, webwhip_host, webthrow_host, airfire_host, melee_weblines_host,
-ranged_target_host, botstate_wall_oracle, botstate_wall_hit_oracle, botstate_wall_trajectory_oracle, botstate_wall_trajectory_probe_oracle. webshooter.cpp, enemy.cpp and
-wall_trajectory.cpp pass the mingw compiler's syntax check with the head build's flags; the plugin's cross build and the rest of ctest were not run.
+ranged_target_host, botstate_wall_oracle, botstate_wall_hit_oracle, botstate_wall_trajectory_oracle, botstate_wall_trajectory_probe_oracle, botstate_wall_setup_oracle (13
+with it, after the setup was hosted). webshooter.cpp, enemy.cpp, wall_trajectory.cpp, wall_setup.cpp, status_config.cpp and swing_anim_graph.cpp pass the mingw compiler's
+syntax check with the head build's flags; the plugin's cross build and the rest of ctest were not run. No mutants of the host code this round (the ports' oracles carry 49).
 
 ### Shared files touched
 enemy.cpp / enemy.h (webWall takes the kind: its pivot height and classes), traversal.h (`MeleeGuests::webWall` with a kind, defaulting to the three-argument one),
-tests/botstate/CMakeLists.txt, port/botstate/CMakeLists.txt. wallSticks and its hook are as they were (the point is now the query's feature point).
+msm2/status_config.h and port/assets/status_config.cpp (two more fields), msm2/wall_hit.h, tests/botstate/CMakeLists.txt, port/botstate/CMakeLists.txt. wallSticks and its hook are as they were (the point is now the query's feature point).
 
 ### What the lead should look at in GTA
 1. The plaza wall line (`--button RB --peds 1 --presses 4 --gap 0.7 --dist 8.6 --heading 100`): the ped is pinned with its feet about 0.3 m off the ground in the tall

@@ -809,7 +809,7 @@ miss is fraction 1, distance 1e30.
 0x62d500 keeps the longer displacement of the frame's seeds. 0x62d420 (by distance): velocity = displacement / look-ahead, gravity from the mover (+0x61c when +0x716), the time
 test off. 0x62d880 (by velocity): displacement = velocity * T, y plus gravity * 0.5 * T * T, the time test on. T is +0x6cc, set every frame from the f32 global 0x991f9c8 (0.066).
 0x62d9a0 without a seed calls 0x62d5d0 (the bot's own motion; NOT ported).
-Who seeds for a reaction (read, NOT ported): 0x4aecf0 picks the wall type by its class hash (0x241361a6 light, 0x3538470e heavy; the base 0x594f7d2d falls back to a second
+Who seeds for a reaction (ported: port/botstate/wall_setup.cpp): 0x4aecf0 picks the wall type by its class hash (0x241361a6 light, 0x3538470e heavy; the base 0x594f7d2d falls back to a second
 type its caller passes) and needs the bot config's CanWallFlop; its distance goes to 0x4aefe0(behavior, event, distance, direction, velocity, gravity), which creates the
 component (0x28a42c0 with ClassInfo 0xad99ab0; its handle to behavior +0x64) and, for a distance above 0, seeds by distance along: the given direction, else the event's hit
 direction (0x2ffe480 of event +0x1e8) flattened, else the line from the damager to the bot, else the bot's backward; times distance + the capsule's +0x70 (0.4 without one).
