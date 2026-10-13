@@ -301,3 +301,17 @@ timings (kSettle 0.6 s, dwell, move durations), walk vs run, the stop by TASK_ST
 - Whether the stand-still before the aim lowers the gun visibly for a third of a second (the sheets show the pistol still up; not looked at frame by frame).
 - A warning-to-shot window of 0.85 s can still contain the end of a stop when a job is offered with no settle (e.g. the line of sight returns that frame):
   one such window in an earlier run (fin2, 0.38 m/s mean: the hero's roll was next to him).
+
+## Lead review of "Gunmen that move between their shots" (claude, 2026-10-13)
+
+A Sonnet 5.5 round on the user's "moving is better." Its commits after its merge of main cherry-picked on main, built.
+- [run] 10 exact-name tests pass. threats.cpp has no offline test; the round's two mutants were run live (the move task through the
+  job; shooting allowed in the move task) and I ran none of my own.
+- [run] Live n-dodge-20261013-151917 (two gunmen, --sound, --dodge-skip 4, 36 s; the merged tree with the ring at two thirds): 22
+  shots, every one with its warning 0.85 .. 1.20 s before and the hero idle at the warning; 10 health drops (500 -> 414), every one
+  within 2 frames of a shot that was not dodged; no `filtered` line; no fatal. The first six hits are the harness's late start with
+  --sound (no press before 9.7 s: fixed in claude-audio-combat nine, not merged yet); after it only the shots left unanswered hit.
+  Sheet looked at (9.6 .. 23 s): the ring is about as wide as his shoulders now, the chain thin; the gunmen change places between
+  shots and stand aiming while the ring is on.
+- Open, as the round says: a gunman holding a job does not step back when the hero closes in; the hero's roll can shove one over; all
+  movement numbers are ours (no take has a moving gunman).
