@@ -285,6 +285,7 @@ struct Result {
     struct Arm {
         int frame = 0;
         Vec3 hero{}, fwd{}, shoulder{}, hand{}, webEnd{}, thing{};
+        float clipYaw = 0.0f;  // the clip's root rotation this frame about up (degrees)
     };
     std::vector<Arm> arm;
     int looseOnPed = 99;  // the fewest released ropes whose far end is on the thrown ped, over frames 2 .. 40 after its release in synced_throw
@@ -428,6 +429,10 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             a.frame = f, a.hero = out.pos, a.fwd = out.forward;
             a.shoulder = at("igLoc_RT_uparm"), a.hand = at("igLoc_RT_Hand_Center"), a.webEnd = at("igLoc_RT_webEnd");
             a.thing = world.hasVehicle ? world.vehicle.pos : Vec3{world.pedM.r[3].x, world.pedM.r[3].y, world.pedM.r[3].z};
+            if (const msm2::animgraph::Instance* c = anim.heroGraph().Current(0)) {
+                const auto fr = anim.frameRoot(*c);
+                a.clipYaw = 2.0f * std::atan2(fr.q.y, fr.q.w) * 57.29578f;
+            }
             r.arm.push_back(a);
         }
         if (!out.webs) continue;
@@ -1270,8 +1275,8 @@ int main(int argc, char** argv) {
             for (size_t i = 0; i < r.arm.size(); i += 6) {
                 const auto& a = r.arm[i];
                 const Vec3 t{a.thing.x - a.hero.x, 0, a.thing.z - a.hero.z}, e{a.webEnd.x - a.hero.x, 0, a.webEnd.z - a.hero.z}, h{a.hand.x - a.hero.x, 0, a.hand.z - a.hero.z};
-                std::printf("    %4d  hero %7.1f  thing %7.1f  webEnd %7.1f  hand %7.1f  dist %.2f / %.2f\n", a.frame, yaw(a.fwd), yaw(t), yaw(e), yaw(h), std::sqrt(t.x * t.x + t.z * t.z),
-                            std::sqrt(e.x * e.x + e.z * e.z));
+                std::printf("    %4d  hero %7.1f  thing %7.1f  webEnd %7.1f  hand %7.1f  dist %.2f / %.2f  clip root %+.1f deg/frame, hero turned %+.1f\n", a.frame, yaw(a.fwd), yaw(t), yaw(e), yaw(h), std::sqrt(t.x * t.x + t.z * t.z),
+                            std::sqrt(e.x * e.x + e.z * e.z), a.clipYaw, i ? wrap(yaw(a.fwd) - yaw(r.arm[i - 1].fwd)) / float(a.frame - r.arm[i - 1].frame) : 0.0f);
             }
         }
     }
