@@ -90,6 +90,30 @@ std::array<uint8_t, 0x108> LoadHeroGadget(const assets::Archives& archives) {
   return b;
 }
 
+
+// HeroMeleeConfig's four MeleeAirAssistData members (msm2/hero_timescale.h AirAssistOffset): the install's fields over the class defaults of SetDefaults vf10
+// 0x1f4af00 (Enabled 1, HeroTimeScale 1, WorldTimeScale 1, Duration -1, BlendInTime 0, BlendOutTime 0, AllowExternalTimeScaleToAffectHero 0).
+std::array<uint8_t, 0x840> LoadMeleeAirAssist(const assets::Archives& archives) {
+  const auto shared = assets::LoadConfig(archives, "configs/heroconfigshared/heroconfigshared.config");
+  const Node* path = shared.content.find("MeleeConfig");
+  if (!path) throw std::runtime_error("HeroConfigShared names no MeleeConfig");
+  const auto melee = assets::LoadConfig(archives, path->text);
+  if (melee.type != "HeroMeleeConfig") throw std::runtime_error("HeroMeleeConfig: unexpected asset type");
+  std::array<uint8_t, 0x840> b{};
+  const std::pair<size_t, const char*> members[] = {{0x790, "AirAssistDefault"}, {0x7b8, "AirAssistJumpOffTarget"}, {0x7e8, "AirAssistFireGadget"}, {0x818, "AirAssistAirCounterDodge"}};
+  for (const auto& [off, name] : members) {
+    float hero = 1.0f, world = 1.0f, duration = -1.0f, blendIn = 0.0f, blendOut = 0.0f;
+    uint8_t enabled = 1, allowExternal = 0;
+    if (const Node* in = melee.content.find(name)) {
+      num(enabled, *in, "Enabled"), num(hero, *in, "HeroTimeScale"), num(world, *in, "WorldTimeScale"), num(duration, *in, "Duration");
+      num(blendIn, *in, "BlendInTime"), num(blendOut, *in, "BlendOutTime"), num(allowExternal, *in, "AllowExternalTimeScaleToAffectHero");
+    }
+    const auto put = [&b, off = off](size_t o, auto v) { std::memcpy(b.data() + off + o, &v, sizeof v); };
+    put(8, enabled), put(0xc, hero), put(0x10, world), put(0x14, duration), put(0x18, blendIn), put(0x1c, blendOut), put(0x20, allowExternal);
+  }
+  return b;
+}
+
 }  // namespace
 
 std::array<uint8_t, 0xa8> WebShooterTrigger::Image() const {
@@ -201,6 +225,7 @@ WebShooterConfig LoadWebShooterConfig(const assets::Archives& archives) {
   num(c.overrideRechargeRateInCombat, ammo.content, "OverrideRechargeRateInCombat");
   num(c.overrideRechargeRateOutOfCombat, ammo.content, "OverrideRechargeRateOutOfCombat");
   c.heroGadget = LoadHeroGadget(archives);
+  c.meleeAirAssist = LoadMeleeAirAssist(archives);
   return c;
 }
 

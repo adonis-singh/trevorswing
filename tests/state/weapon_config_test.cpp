@@ -1,5 +1,6 @@
 // Dumps a weapon item config of the installed game: weapon_config_test [path under the install, default the RB web shooter's]. Needs the game files.
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <string>
 
@@ -46,6 +47,13 @@ int main(int argc, char** argv) {
                   "chargeTime %g ammo %g fire anim '%s'\n", t.comment.c_str(), t.button.c_str(), t.buttonId, t.triggerType.c_str(), t.type, t.hand.c_str(), t.handId,
                   t.shotIndex.c_str(), t.shot, t.emitterIndex.c_str(), t.emitter, t.response, t.flags, t.ammo, t.accuracy, t.userState, t.roundsPerSecond, t.isChargeUp,
                   t.chargeTime, t.ammoConsumption, t.fireAnimName.c_str());
+    for (const size_t off : {0x790, 0x7b8, 0x7e8, 0x818}) {
+      const uint8_t* d = c.meleeAirAssist.data() + off;
+      float v[5];
+      std::memcpy(v, d + 0xc, sizeof v);
+      std::printf("HeroMeleeConfig +%#zx air assist: Enabled %d HeroTimeScale %g WorldTimeScale %g Duration %g BlendInTime %g BlendOutTime %g AllowExternal %d\n", off, d[8],
+                  v[0], v[1], v[2], v[3], v[4], d[0x20]);
+    }
     return 0;
   }
   const char* path = argc > 1 ? argv[1] : "configs/weapons/wpn_web_shooter_weapon.config";

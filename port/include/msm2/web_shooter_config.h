@@ -46,6 +46,9 @@ struct WebShooterConfig {
   // HeroGadgetConfig (configs/hero/hero_gadgetconfig.config) as HeroWeaponStateFiring reads it (msm2/weapon_firing.h, 0x107db70): the object's 0x108 bytes with the
   // install's fields over the class defaults (SetDefaults vf10 0x1f2a330, HeroPartialTweenData's 0x1f2a560 at +0x58, HeroAimDualFireData's 0x1f2a1c0 at +0x78).
   std::array<uint8_t, 0x108> heroGadget{};
+  // HeroMeleeConfig (HeroConfigShared.MeleeConfig) as the air assist reads it (msm2/hero_timescale.h, 0x107ddc0): the object's first 0x840 bytes holding only its
+  // four MeleeAirAssistData members (+0x790, +0x7b8, +0x7e8 AirAssistFireGadget, +0x818), the install's fields over the class defaults (SetDefaults vf10 0x1f4af00).
+  std::array<uint8_t, 0x840> meleeAirAssist{};
 };
 
 WebShooterConfig LoadWebShooterConfig(const assets::Archives& archives);
