@@ -2,12 +2,17 @@
 // msm2/air_combat_helper.h) and the AirCombatMotion components it adds to the hero and copies to the target (msm2/air_combat_motion.h), with
 // the engine's answers they need. Config: the install's configs\hero\hero_air_combat.config, read once. Calls, all MSM2's own states':
 //  - HeroStateMeleeAir's processor OnEnter: enterMove (0x10536a0), enterNoTarget (0x1053560); the hit handler 0x1246980: hit (0x10533b0); its
-//    OnExit: exit (0x10537b0); vf56: step (0x1053150) and mode ([+0x7c]); the fall driver's OnEnter: heroImage; its OnExit: release.
+//    OnExit: exit (0x10537b0); vf56: step (0x1053150) and mode ([+0x7c]); the fall driver's OnEnter: heroImage; its vf60: image / endStep (0xfaa7b0, the end phase:
+//    the fall eases in over it); its OnExit: release.
 //  - frame, once a hero frame after the WAM components and before the states: the system batch 0xfaa310 for the hero's component. The target's
 //    copy is updated by its bot's own frame (updateBot), before the bot's states, with the bot's hit pause as "paused"; a component made in
 //    a frame is first updated in the next one (the take: the hit at 7927, both components' first update at 7928, the hero's paused).
 //  - the bot's BotStateKnockUp: componentOf (the handle at its entry), image (0x29bd7b0), step (0xfaa950).
 // [ours] (everything the host answers that MSM2 computes elsewhere):
+//  - the step reaches the pair through the manager (round ten): in dev/aircombat-1 and dev/jumptoair-1 the manager's motion for the hero is the clip's travel plus
+//    the hero's step, and the guest's lift after a hit is the clip's minus the sum of the steps (0.78 m in the take, 0.98 m without). The host adds the hero's step
+//    to the manager's motion (MeleeAirManagerAnswers::AirStep) and moves the driven guest's actor by it before the manager solves (MeleeGuests::syncShift); the
+//    exe reads the hero's component for the manager from a place not found (faa950's four direct callers are the bot states and 0x1053150).
 //  - the owner of a component (a state's handle, 0x29bd7b0 on params +4 / +0x4c) is "the hero's air driver is live"; the update removes a component
 //    whose owner is gone unless its +0xe4 is set (the target's copy has it from the copy on [take acm_update 7928: the hero's 0, the target's 1]).
 //  - the target's copy is removed at the hero's exit: in dev/aircombat-1 the hero's component is updated once more at 7939 (ended, end phase) and the
