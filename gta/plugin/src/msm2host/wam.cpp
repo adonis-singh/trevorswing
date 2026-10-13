@@ -1693,7 +1693,7 @@ void HostWam::frame(double inputNow, double now, float dt, std::vector<WorldPed>
     e.dt = dt;
     e.holdLimit = kHoldLimit;
     e.facingLimit = kFacingLimit;
-    e.forcedVariety = 0;
+    e.forcedVariety = int32_t(g_forcedVariety);
     e.noAttackTiming = 0;
     e.gameMode = kGameMode;
     e.recordsOff = 0;

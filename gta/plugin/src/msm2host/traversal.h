@@ -407,6 +407,9 @@ inline bool g_holdSwingsPeople = true;
 // The hero's focus bars kept full (user, 2026-10-12: "always full"); the ctl command `focus_full 0` turns it off for
 // comparisons with MSM2 references (the bars then stay as the save leaves them, without a source of focus).
 inline bool g_focusFull = true;
+// HARNESS ONLY (gta/harness/finisher_bar.py): the WAM picker's forced variety (MSM2's debug variable .data 0xba9ba1c, WamPickerEngine::forcedVariety):
+// the hero class id (variety +0x14) every ground variety pick takes when the action has it; 0 = off. The ctl command `force_variety <hex>` sets it.
+inline uint32_t g_forcedVariety = 0;
 // MSM2's combat camera hosted in fights (combat_camera_host.h): off until its stand-ins are ports and a live look accepts it; the ctl command
 // `combat_camera 1` turns it on.
 inline bool g_combatCamera = false;
