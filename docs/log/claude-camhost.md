@@ -631,3 +631,17 @@ Also: the selection's `-1` is passed straight in; `enter(asked.blendTime < 0 ? .
 - The names of 0x105def0 (`AimFollowCamera`), 0x99a5c0 (`FollowMoverArm`), 0x1062c30 (`SelectFollowRig`) are mine from a short look at their code.
 - The owner's layer 7 and the system word +0x2b4 are as read; I did not look at what else the system does for the owner's other layers.
 - Nothing ran in a game.
+
+## Lead review of round five (claude, 2026-10-13)
+
+A Sonnet 5.5 round. Three commits cherry-picked on main ea5d2b448; whole tree built. A port and its oracle; the host is unchanged.
+- [run] combat_request_oracle (new; 2 x 1,000,000 cases, 0 mismatches) and nine neighbours (the enter's, the selection's, the
+  camera's oracles and replays, combat_camera_host): 10 of 10 pass.
+- Lead mutants, together: the blend back 0.76 s for 0.75 s and the mode test `mode - 1 < 1` for `<= 1`: combat_request_oracle
+  fails. Restored.
+- The round corrected docs/re/combat-camera.md 7b in five places (the enter is not inside the requests; the 8.0 at +0x6c; the blend
+  back is type 1; flag 2 for a cut; the follow request's tail): I rewrote 7b from its report (the worker's file list did not include
+  the doc).
+- For the host, the one difference a player could see: the blend back from the combat camera is type 1 in MSM2 (the from pose
+  follows the to node) and type 0 on the host today.
+- Not known: what the camera system's apply 0x35ddd00 does, which is where the mover's enter must come from.
