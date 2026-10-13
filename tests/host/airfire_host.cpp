@@ -153,6 +153,7 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
   float lastY = 0.0f;
   size_t wasFlying = 0;
   int jumpedAt = -1;
+  int fireAnimFrames = 0, firstFireAnim = -1;  // the frames the hero graph holds a Dual_Fire_Left / Right animation (layers 3 / 4), and the first of them
   // The world's time scale, as the plugin's tick applies it: a step's dt is the frame's time by the scale the step before left (host.cpp).
   float worldScale = 1.0f;
   std::vector<float> scales;  // the scale each step left, from the first shot's step
@@ -170,6 +171,13 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
       fail(f, std::string(name) + " threw: " + e.what());
     }
     observed = {out.pos, out.vel};
+    {
+      bool held = false;
+      for (const int layer : {3, 4})
+        for (const msm2::animgraph::Instance* in : anim.hero().Layer(layer)) held |= in->cls->hash() == 0x10dfef3d || in->cls->hash() == 0x7da387ea;
+      fireAnimFrames += held;
+      if (held && firstFireAnim < 0) firstFireAnim = f;
+    }
     if (last != out.state) {
       last = out.state;
       states.emplace_back(last, f);
@@ -206,6 +214,9 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
   if (i + 1 >= states.size() || states[i + 1].first != leavesTo) fail(entry, std::string(name) + ": air_fire did not leave to " + leavesTo + ": " + seq);
   if (end < 0) fail(entry, std::string(name) + ": the hero never landed and settled: " + seq);
   if (firstShot != 2) fail(entry, std::string(name) + ": the first shot left " + std::to_string(firstShot) + " frames after the entry, not 2 (the take: 4 of 5 entries)");
+  // HeroWeaponStateFiring requests the hand's fire animation (port/state/weapon_firing_anim.cpp) on the hero graph: within a few frames of the state's entry, for several frames.
+  std::printf("  the fire animation on the hero graph: first on frame %d (the entry %d), %d frames\n", firstFireAnim, entry, fireAnimFrames);
+  if (firstFireAnim < entry || firstFireAnim > entry + 4 || fireAnimFrames < 20) fail(entry, std::string(name) + ": the hero graph does not hold the fire animation (first on " + std::to_string(firstFireAnim) + ", " + std::to_string(fireAnimFrames) + " frames)");
   if (shots != 2) fail(entry, std::string(name) + ": " + std::to_string(shots) + " shots from two taps");
   // The fire time is 0.0333 s of the hero's clock (the ported HeroWeaponStateFiring). The later tap's Firing re-entry is inside the first shot's slow motion,
   // where the hero's clock runs at 0.85 of the frame's time (14.2 ms a 60 Hz frame): three frames, as the take's re-entries (5 of 5).

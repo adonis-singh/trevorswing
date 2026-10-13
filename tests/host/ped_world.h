@@ -256,6 +256,36 @@ struct Result {
     std::vector<int> shotFrames;  // the frames they were created on
     bool taken = false;
     int weaponTakes = 0;
+    // The hero graph after each frame's step: every instance of the layers 0 .. 7 (class, layer, weight, phase, rate, flags) and the hero pose's hands (igLoc_RT_webEnd,
+    // igLoc_LF_webEnd) and chest (igLoc_chest) in the entity's space.
+    struct AnimFrame {
+        struct Inst {
+            uint32_t cls, handle;
+            int layer;
+            float weight, phase, rate;
+            uint32_t flags;
+        };
+        std::vector<Inst> inst;
+        bool pose = false;
+        Vec3 handR{}, handL{}, chest{};
+        bool has(uint32_t cls, float* weight = nullptr) const {
+            for (const Inst& i : inst)
+                if (i.cls == cls && !(i.flags & 0x200000u)) return (weight ? *weight = i.weight : 0.0f), true;
+            return false;
+        }
+        bool hasAny(uint32_t cls) const {
+            for (const Inst& i : inst)
+                if (i.cls == cls) return true;
+            return false;
+        }
+        float weightOf(uint32_t cls) const {
+            float w = 0;
+            for (const Inst& i : inst)
+                if (i.cls == cls) w += i.weight;
+            return w;
+        }
+    };
+    std::vector<AnimFrame> animFrames;
     std::string sequence() const {
         std::string s;
         for (const auto& [n, f] : states) s += (s.empty() ? "" : ", ") + n + " " + std::to_string(f);
@@ -325,6 +355,20 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
             for (const WebBlanketSheet& sheet : *out.blankets)
                 if (sheet.cut == 1 && sheet.dissolve == 0.0f) r.shellFirst = r.shellFirst < 0 ? f : r.shellFirst, r.shellLast = f;
         observed = {out.pos, out.vel};
+        {
+            Result::AnimFrame af;
+            for (int l = 0; l < 8; ++l)
+                for (const msm2::animgraph::Instance* in : anim.hero().Layer(l)) af.inst.push_back({in->cls->hash(), in->handle, l, in->weight, in->phase, in->rate, in->flags});
+            if (const msm2::pose::Pose* pose = anim.nativePose()) {
+                const auto loc = [&](const char* name) {
+                    const Mat4 m = pose->Locator(anim.nativeRig(), msm2::assets::NameHash(name));
+                    return Vec3{m.r[3].x, m.r[3].y, m.r[3].z};
+                };
+                af.pose = true;
+                af.handR = loc("igLoc_RT_webEnd"), af.handL = loc("igLoc_LF_webEnd"), af.chest = loc("igLoc_chest");
+            }
+            r.animFrames.push_back(std::move(af));
+        }
         if (last != out.state) {
             last = out.state;
             r.states.emplace_back(last, 0);

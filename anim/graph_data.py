@@ -140,6 +140,7 @@ EVENT_TYPES = {
     0x022988D2,  # HeroDisableGravityEvent, AllowSteppingOffLedges 0x37F6FBB5
     0x8795799C,  # HeroEnableGravityEvent
     0x3BFF28C9,  # AllowEarlyTransitionEvent
+    0xF1E15095,  # the fire event of the web shooter's fire animations (HeroWeaponStateFiring's 0x32570a0: the animation's rate)
     0xA959982C,  # SwingAllowKickEvent
     0xBE47E933,  # SwingAllowFlopEvent
     0x54638A5F,  # FinalizeRotationEvent
