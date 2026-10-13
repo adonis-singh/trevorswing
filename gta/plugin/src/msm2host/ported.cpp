@@ -35,6 +35,7 @@
 #include "finisher_feel.h"
 #include <chrono>
 #include "anim_camera.h"
+#include "combat_camera_host.h"
 #include "hit_effects.h"
 #include "threat_host.h"
 #include "msm2/abilities_swing_corner.h"
@@ -378,6 +379,7 @@ public:
         feelEvents_ = std::make_unique<ClipTimeScaleEvents>(dynamic_cast<FinisherAnim&>(anim).installArchives());
         meleeWebEvents_ = std::make_unique<ClipMeleeWebEvents>(dynamic_cast<FinisherAnim&>(anim).installArchives());
         cineWebs_ = std::make_unique<HostCineWebs>(dynamic_cast<FinisherAnim&>(anim).installArchives());
+        combatCam_ = std::make_unique<HostCombatCamera>(dynamic_cast<FinisherAnim&>(anim).installArchives());
         blankets_ = std::make_unique<HostWebBlankets>(dynamic_cast<FinisherAnim&>(anim).installArchives());
         blanketWorld_.o = this;
         meleeWebFight_.o = this;
@@ -795,6 +797,7 @@ public:
         perch_.reset();
         shakes_.reset();
         hitFx_.reset(now_);
+        combatCam_->reset();
         shaker_ = {};
         shaker_.Mode.Value = shaker_.Mode.Prev = -1;  // constructor 0xf81020
         msm2::camerashake::Start(shaker_, float(now_));
@@ -1108,6 +1111,7 @@ public:
         o.camera = cam_;
         o.cameraFollow = camFollow_;
         o.cameraFov = verticalFov(viewFov_);
+        o.combatCamera = combatShown_;
         o.state = stateName();
         o.freeFall = freeFall();
         o.wings = wingsShown_;
@@ -1434,6 +1438,7 @@ private:
             launch_.camera(f, launchHost_, *world_);
         }
         if (move_ == Move::WallCrawl) crawl_->cameraCallback(crawlFrameIn());
+        const float followYaw = camera_.mover().yaw, followPitch = camera_.mover().pitch;
         camera_.targetFrame(dt, camWorld_);
         camera_.update(false, camWorld_);
         camera_.targetUpdate(camWorld_);
@@ -1444,8 +1449,12 @@ private:
         camera_.applyPitch(dt, true);
         camera_.targetEnd();
         camFx_ = true;
+        const CombatCameraOut combat = combatCameraFrame(dt, moved, camera_.mover().yaw - followYaw, camera_.mover().pitch - followPitch);
+        if (combat.toFollow) camera_.activateFrom(combat.last, 0.0f, combat.blendTime, camWorld_);
         camera_.systemUpdate(dt, camWorld_);
-        cam_ = camera_.view();
+        cam_ = combat.shown ? combat.view : camera_.view();
+        combatShown_ = !combat.shown ? 0 : combatCam_->blendDuration() > 0.0f ? 1 : 2;
+        const float lensFov = combat.shown ? combat.fov : camera_.viewFov();
         shakerFrame(dt, h);
         // The hero camera's hit effects (hit_effects.h): the cameraTarget joint's sample, the component's update, this frame's move starts, impacts' shakes
         // and move ends, then the camera turned by the joint tracking and the roll.
@@ -1457,10 +1466,83 @@ private:
         hitFxOps();
         cam_ = hitFx_.turn(dt, cam_, xf_);
         // The shakes rotate the viewport camera only; the hero reads the camera actor's matrix.
-        shakes_.update(dt, frame_, cam_, camera_.viewFov());
+        shakes_.update(dt, frame_, cam_, lensFov);
         camRendered_ = cam_;
-        viewFov_ = hitFx_.lens(camera_.viewFov());  // the lens with the hit effects' offset (0x990870: 0x9d3df0)
+        viewFov_ = hitFx_.lens(lensFov);  // the lens with the hit effects' offset (0x990870: 0x9d3df0)
         animCameraFrame(dt, moved);
+    }
+
+    // MSM2's combat camera (HostCombatCamera) after the follow camera's frame, while the switch g_combatCamera is on: what it reads of the hosted hero,
+    // and the mover's stand-ins (CombatMoverInputs). followYaw / followPitch: how far the follow camera's mover turned this frame.
+    CombatCameraOut combatCameraFrame(float dt, const Mat4& moved, float followYaw, float followPitch) {
+        if (!g_combatCamera) {
+            if (combatCam_->active()) combatCam_->reset();  // switched off in a fight: the follow camera at once
+            return {};
+        }
+        struct Inputs final : CombatMoverInputs, msm2::combatcam::RuleFacts {
+            Ported* o;
+            float yaw, pitch;
+            uint32_t base = 0;
+            void Sources(std::vector<Source>& out) override {
+                const Vec3 hero = o->pos_;
+                for (const WorldEnemy& e : o->enemies_) out.push_back({e.entity, e.pos});
+                std::stable_sort(out.begin(), out.end(), [&](const Source& a, const Source& b) { return length(a.position - hero) < length(b.position - hero); });
+            }
+            int MainTarget() override {
+                const msm2::wamuser::HeroWAMUser& u = o->wam_->user();
+                const int ped = u.moveTargetCount > 0 ? o->wam_->pedOf(u.moveTargets[0]) : 0;
+                for (const WorldEnemy& e : o->enemies_)
+                    if (e.entity == ped) return ped;
+                return 0;
+            }
+            Vec3 Place(int entity) override {
+                for (const WorldEnemy& e : o->enemies_)
+                    if (e.entity == entity) return e.pos;
+                return o->pos_;
+            }
+            msm2::combatcam::RuleFacts& Facts(uint32_t baseContext) override {
+                base = baseContext;
+                return *this;
+            }
+            void Turn(float, float* y, float* p) override { *y = yaw, *p = pitch; }
+            float Free(const Vec3& from, const Vec3& offset) override {
+                RayHit hit;
+                const float reach = length(offset);
+                return reach > 0.0f && o->world_->sweep(from, from + offset, 0.2f, hit) ? std::max(0.05f, hit.dist / reach) : 1.0f;
+            }
+            bool InShape(const msm2::combatcam::FitShape&, uint32_t) override { return false; }
+            bool Component(uint32_t, uint8_t&, bool&, uint32_t&) override { return false; }
+            bool RangedBias(uint32_t, uint32_t) override { return false; }
+            bool SymbioteShade(uint32_t) override { return false; }
+            bool AerialMove(uint32_t) override { return false; }
+            bool RageMode() override { return false; }
+            bool Grabbed() override { return false; }
+            uint32_t BaseContext() override { return base; }
+            bool CloseMode(uint8_t*, const msm2::combatcam::FitCondition&, uint32_t*, int32_t&) override { return false; }
+        } inputs;
+        inputs.o = this, inputs.yaw = followYaw, inputs.pitch = followPitch;
+        using namespace msm2::combatcam;
+        CombatCameraIn in;
+        in.dt = dt, in.now = now_, in.frame = frame_;
+        in.hero = moved;
+        in.heroVelocity = (carry_ + disp_) * (1.0f / dt);
+        in.grounded = grounded_;
+        RayHit floor;
+        const Vec3 feet = xyz(moved.r[3]);
+        in.groundFound = world_->ray(feet + kUp * 0.5f, feet - kUp * 30.0f, floor);
+        in.groundY = floor.pos.y;
+        in.macro = macro();
+        // The hosted moves as the selection's hero state classes: SwingJump, Fall, the web zip, the web strike's line fire, the wall crawl whole.
+        in.stateClasses = move_ == Move::SwingJump ? kStateSwingJump : move_ == Move::Fall ? kStateFall : move_ == Move::Zip ? kStateWebZip
+                          : move_ == Move::WebStrike ? kStateWebLineFire : move_ == Move::WallCrawl ? kStateWallCrawl : 0u;
+        in.timeInState = timeInState();
+        combatStickIdle_ = cameraIdleAfter(combatStickIdle_, pad_, dt);
+        in.stickIdle = combatStickIdle_;
+        in.enemies = &enemies_;
+        in.follow = camera_.node();
+        in.follow.m = in.follow.pose = camera_.matrix(), in.follow.fov = camera_.lensFov();
+        in.pivotBase = camera_.blender().pos;
+        return combatCam_->frame(in, inputs);
     }
 
     // A melee move's hit effects (hit_effects.h, docs/re/hit-effects.md): the manager's CombatCameraStart arms the lens kick, an impact's camera shake 0xaf6870
@@ -7458,6 +7540,9 @@ private:
     st::JumpToAirTargetRequest jumpAirReq_{};  // TM +0x138's request, entered after the melee state's OnExit
     MeleeGuests* guests_ = nullptr;  // the host's HostEnemies (setGuests)
     bool collisionFinder_ = false;   // the WAMCollisionFinder runs (setCollisionFinder)
+    std::unique_ptr<HostCombatCamera> combatCam_;  // MSM2's combat camera in fights (g_combatCamera)
+    float combatStickIdle_ = 0.0f;                 // seconds since the player turned the camera, for its enter
+    int combatShown_ = 0;                          // Output::combatCamera
     uint32_t wamPeds_ = 0;                      // the peds HostWam got this frame (the plugin log)
     std::vector<WorldEnemy> enemies_;           // this frame's enemies (World::enemies within kEnemyRadius): all attackable
     std::vector<WorldEnemy> fighters_;          // the ones in the fight: MSM2's TargetData set (the combat words, CombatTracker)

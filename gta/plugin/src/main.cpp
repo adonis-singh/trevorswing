@@ -1014,6 +1014,10 @@ void handle(long id, const std::vector<std::string>& a) {
         // focus_full [0|1]: the hero's focus bars kept full (msm2host::g_focusFull) off / on; replies the setting
         if (a.size() > 1) msm2host::g_focusFull = n(a, 1) != 0;
         reply(id, "ok", fmt("focus_full=%d", int(msm2host::g_focusFull)));
+    } else if (c == "combat_camera") {
+        // combat_camera [0|1]: MSM2's combat camera in fights (msm2host::g_combatCamera, HostCombatCamera) off / on; replies the setting
+        if (a.size() > 1) msm2host::g_combatCamera = n(a, 1) != 0;
+        reply(id, "ok", fmt("combat_camera=%d", int(msm2host::g_combatCamera)));
     } else if (c == "ipl_active") {
         // ipl_active: writes the IPL groups the host's map collision took from the running game, one per line, to
         // <ctl>/ipl_active.txt (the offline tools' data/engine/ipl_active.txt); replies the count
