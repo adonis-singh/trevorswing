@@ -95,9 +95,10 @@ uint32_t Sweep(int side, uint16_t mask, uint8_t flags, const float* from, const 
   g_log[side].bytes(from, 12), g_log[side].bytes(to, 12), g_log[side].put(radius);
   return 0x5a00 + 7 * g.sweeps[side]++;
 }
-const uint8_t* Result(int side, const uint8_t* at) {
+const uint8_t* Result(int side, uint8_t* at) {
   const uint32_t h = get<uint32_t>(at);
   Put(side, kResult, h);
+  put<uint32_t>(at, 0xffff);  // the result is taken
   const int i = g.resultOf[h & 15];
   return i ? g.result[i - 1] : nullptr;
 }
@@ -129,7 +130,7 @@ MSABI uint32_t* s_sweep(void*, uint32_t* out, const uint8_t* req, const float* f
   *out = Sweep(0, get<uint16_t>(req + 6), req[0x14], from, to, radius, kind);
   return out;
 }
-MSABI const uint8_t* s_result(const uint8_t* at) { return Result(0, at); }
+MSABI const uint8_t* s_result(uint8_t* at) { return Result(0, at); }
 MSABI float s_fraction(const uint8_t* r, uint32_t hit) {
   Put(0, kFraction, uint32_t(ResultIndex(uint64_t(r))), hit);
   return g.fraction[ResultIndex(uint64_t(r))];
@@ -188,7 +189,7 @@ struct PortEngine : wam::CollisionFinderEngine {
     const uint16_t mask = uint16_t((g.presetMask == 0xffff ? 0 : g.presetMask) | 0x80);
     return Sweep(1, mask, g.presetFlags & 0xfe, &from.x, &to.x, radius, 2);
   }
-  uint64_t CollResult(const uint8_t* at) override { return uint64_t(Result(1, at)); }
+  uint64_t CollResult(uint8_t* at) override { return uint64_t(Result(1, at)); }
   uint16_t CollHitCount(uint64_t r) override { return get<uint16_t>(reinterpret_cast<const uint8_t*>(r) + 0xa); }
   float CollHitFraction(uint64_t r) override {
     Put(1, kFraction, uint32_t(ResultIndex(r)), 0);

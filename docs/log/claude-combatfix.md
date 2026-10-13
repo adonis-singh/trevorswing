@@ -408,9 +408,15 @@ sweep's: 25,719; normal not flattened: 720,142; facing test dropped: 517,542; lo
 without the distance: 100,013; without the angle: 81,889; distance ramp from 0: 22,702; ties take the later direction: 213,737; position not in the ground's
 frame: 605,988; ground handle not written: 700,487; material default 0: 1,115,899; ramp middle value 0: 98. Frame: record kept when nothing asked: 856,763;
 result not reset: 998,997; a gone target still issues: the oracle aborts (the exe never calls the issue then); component flags not tested: 112,285.
-**No replay**: no take hooks the finder. `re/specs/enemyreact/melee_into_collision.spec` (committed, merged with fight_min.spec by harness/msm2.py's
-merge_specs, never loaded in a game) hooks the issue and the read with every answer the read takes (Coll_GetResult, fraction, position, normal, body,
-material, the target's position, the ground and its inverse) and the state's virtuals: a take with it gives the replay and the bots' body radius (+0x9c less 1.5).
+**Replay** [run]: `wam_collision_finder_replay` on the lead's dev/intocollision-1 (fight:60 with `re/specs/enemyreact/melee_into_collision.spec` and
+fight_min.spec, 60 fps, 4165 frames): every call of the read 0xfbed60 with the answers the original took inside it, in its order (the target's position,
+Coll_GetResult and the first hits' fraction, position, normal, body, material, 0x35135e0): **786 reads, 786 records compared after the call (0x1b0 bytes
+each), 0 mismatches** (type 0 477, wall 137, low obstacle 172, drop 0; no target stood on an object). What the take corrected: **Coll_GetResult takes the
+result and leaves the handle 0xffff** (all 20 handles of a record after every read): `CollisionFinderEngine::CollResult` says so and the oracle's stub, the
+replay and the host do it. Also from the take: the range the issue adds to MaxWallCollisionRange is **0.45 m in all 786 issues** (the hunters' body radius);
+the frame's read comes before the frame's issue (frame 3294 and on). Not replayed: the issue (the target's mover and the hero's transform are not hooked).
+The take has **no HeroStateMeleeIntoCollision entry** (27 MeleeSynced): the state's hooks of the spec recorded nothing, a replay of the state's virtuals
+needs another take (fights close to walls: the jumptoair takes had 5, 6 and 2 entries).
 
 ### A2. The finder on the host [run]
 `HostWam::finderRead` (before the picker's update) and `finderIssue` (after it) over the port, in `HostWam::update`; `HostWam::FinderEngine` answers.
@@ -420,8 +426,9 @@ gta/plugin when the state is hosted. The host's answers:
 - **[ours]** a sweep is answered when it is issued, by `World::sweep` (the map and whatever else the World's sweeps hit; never a ped), and read by the next
   frame's read; a hit's fraction is its distance over the sweep's length; a hit body has no MSM2 handle (+0xa8 0).
 - **[ours]** a ped stands on nothing that moves (0x35135e0 answers none: the result is in world space), the ground under it is level (its mover image's
-  +0x1cc = (0, 1, 0)), its body radius is 0.45 m (webshooter.cpp's kBodyRadius; MSM2: the bot's mover config, not read from a take yet).
-- **[inferred]** the issue runs after the picker's update in the same frame (the batch's place among the component updates is not known from a take).
+  +0x1cc = (0, 1, 0)), its body radius is 0.45 m (webshooter.cpp's kBodyRadius; [take] what MSM2 adds for its hunters in all 786 issues of dev/intocollision-1).
+- the issue runs after the read in the same frame ([take] dev/intocollision-1); that it follows the picker's update is **[inferred]** (the picker's update
+  is not in that take).
 - ClearSpaceAroundTarget is not hosted: +0x190 / +0x194 keep the read's -1 (with the finder off they are 0, as before).
 **Test** tests/host/into_collision_host.cpp, 8 checks: a ped 1.6 m ahead; no wall, finder on: the ground combo's hit (HeroStateMeleeSynced); a wall 1 m behind
 the ped, finder off: the same; the wall, finder on: "TM +0x168 requested HeroStateMeleeIntoCollision" at the press's frame (63): the picker took an
@@ -515,7 +522,7 @@ bot: dev/jumptoair-1's bot has +0x108 = 0x243000 when bit 3 is set (5879, on the
 take**: an X press on the ground during those frames (X was held and A took the jump). A take for it: `launch@0.6*3` on plain hunters.
 
 ### Not done
-- A: the state on the base (the split above), its hosting, the bots' side; ClearSpaceAroundTarget; replays of the finder and of the state's virtuals.
+- A: the state on the base (the split above), its hosting, the bots' side; ClearSpaceAroundTarget; a replay of the finder's issue and of the state's virtuals (a take with entries).
 - B: everything but the takes, the spec and the facts above. HeroStateJumpOffTarget: not looked at.
 - Not run in a game (nothing of this round changes the plugin's behaviour: the finder is off).
 

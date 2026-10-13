@@ -46,7 +46,9 @@ struct CollisionFinderEngine {
   virtual void ReleaseRequest(uint64_t request) = 0;
   // *Coll_IssueSweep 0x2c00900([0x9f57530], &out, request, &from, &to, radius, 2, name)
   virtual uint32_t IssueSweep(uint64_t request, const Vec3& from, const Vec3& to, float radius) = 0;
-  virtual uint64_t CollResult(const uint8_t* handle) = 0;     // Coll_GetResult 0x2beea10(&handle), 0 without
+  // Coll_GetResult 0x2beea10(&handle): the job's result, 0 without. It takes the result: the handle is 0xffff (none) after it
+  // (dev/intocollision-1: all 20 handles of a record after every read).
+  virtual uint64_t CollResult(uint8_t* handle) = 0;
   virtual uint16_t CollHitCount(uint64_t result) = 0;         // result +0xa
   virtual float CollHitFraction(uint64_t result) = 0;         // 0x2bf1a80(result, 0)
   virtual Vec3 CollHitPosition(uint64_t result) = 0;          // 0x2bf1a40(result, 0)

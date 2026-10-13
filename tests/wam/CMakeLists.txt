@@ -29,6 +29,10 @@ endforeach()
 add_executable(wam_collision_finder_oracle collision_finder_oracle.cpp)
 target_link_libraries(wam_collision_finder_oracle PRIVATE msm2port swingoracle)
 add_test(NAME wam_collision_finder_oracle COMMAND wam_collision_finder_oracle 1000000)
+# Replay of its read 0xfbed60 on the takes of re/specs/enemyreact/melee_into_collision.spec.
+add_executable(wam_collision_finder_replay collision_finder_replay.cpp)
+target_link_libraries(wam_collision_finder_replay PRIVATE msm2port tsrec)
+add_test(NAME wam_collision_finder_replay COMMAND wam_collision_finder_replay ${TS_RECORDINGS_DIR})
 
 # Replay of the attack picker (update 0xfcb280, query 0xfc7740, start 0xfca200) on dev sessions recorded with
 # data/scratch/claude-wam-picker/take/wampick1.spec (picker_sessions.txt).

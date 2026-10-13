@@ -79,7 +79,8 @@ constexpr uint32_t kFinderHandle = 0x11, kHunterHandle = 0x12, kGraphsHandle = 0
 constexpr uint64_t kGraphManager = 0x13;  // the context's +0xf0: the manager (the port only tests it for 0)
 constexpr uint32_t kGraphInstance = 0x500011;  // move +0xc: the graph instance's handle (dev/wampick-2)
 // The body radius the WAMCollisionFinder adds to its range for a ped. OURS: MSM2 reads the bot's own mover config
-// (component 0xc1e93c0's [+0x48] +0x70); the peds have none, the number is webshooter.cpp's kBodyRadius.
+// (component 0xc1e93c0's [+0x48] +0x70); the peds have none. 0.45 is what MSM2 adds for its hunters (dev/intocollision-1:
+// all 786 issues) and webshooter.cpp's kBodyRadius.
 constexpr float kFinderPedRadius = 0.45f;
 
 // Globals the picker reads (dev/wampick-2, -tgt2: every update and query): 0x99c9b84 the press-and-hold limit
@@ -1649,8 +1650,9 @@ struct HostWam::FinderEngine : wam::CollisionFinderEngine {
         if (!o.nextFinderJob_) ++o.nextFinderJob_;
         return o.nextFinderJob_++;
     }
-    uint64_t CollResult(const uint8_t* handle) override {
+    uint64_t CollResult(uint8_t* handle) override {
         const auto it = o.finderJobs_.find(Get<uint32_t>(handle, 0));
+        Put<uint32_t>(handle, 0, 0xffff);  // taken, as Coll_GetResult leaves the handle
         return it != o.finderJobs_.end() && it->second.hit ? uint64_t(&it->second) : 0;
     }
     static const FinderJob& J(uint64_t r) { return *reinterpret_cast<const FinderJob*>(r); }
