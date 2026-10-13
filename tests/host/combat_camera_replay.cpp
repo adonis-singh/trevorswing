@@ -126,7 +126,8 @@ int main(int argc, char** argv) {
     const cc::Config config = msm2host::LoadCombatCameraConfig(archives);
     Check(config.zoom.size() == 1 && config.zoom[0].ruleSpeeds.size() == 3 && config.zoom[0].defaultSpeed.cooldown == 0.5f && config.zoom[0].ruleSpeeds[2].cooldown == 0.6f,
           "the install's CombatCameraConfig: one ZoomToFitEnemies entry, three rules with a speed of their own, the third's cooldown the class default");
-    Check(config.frustum[0] == 0.8f && config.frustum[1] == 0.8f && config.frustum[2] == 0.8f && config.frustum[3] == 0.92f, "the install's FrustumSize: 0.8, 0.8, 0.8, 0.92");
+    Check(config.frustum[0] == 0.8f && config.frustum[1] == 0.8f && config.frustum[2] == 0.8f && config.frustum[3] == 0.92f && config.groundLimit == 0.5f && config.ceilingLimit == 0.5f,
+          "the install's FrustumSize: 0.8, 0.8, 0.8, 0.92; PivotHeightLimiting the class defaults 0.5, 0.5");
     {
         const auto fit = msm2host::LoadCombatCameraFitEntries(archives);
         int speeds = 0;
@@ -646,11 +647,11 @@ int main(int argc, char** argv) {
                     continue;
                 }
                 in.ceiling = probe[0x1a5] != 0, in.ceilingY = ts::at<float>(probe, 0xf4), in.floor = probe[0x1a3] != 0, in.floorY = ts::at<float>(probe, 0xc4);
-                in.groundLimit = in.ceilingLimit = 0.5f;
+                in.groundLimit = config.groundLimit, in.ceilingLimit = config.ceilingLimit;
                 ceilings += in.ceiling, floors += in.floor, lowered += !SameF(y, out);
                 same += SameF(cc::LimitHeight(y, in), out);
             }
-            Check(calls > 0 && same + noProbe == calls, session + " 0x993460's answer with the ground component's probe read and the class's limits (0.5, 0.5): " + std::to_string(same) + " of " + std::to_string(calls) + " calls (without a probe, the height kept: " +
+            Check(calls > 0 && same + noProbe == calls, session + " 0x993460's answer with the ground component's probe read and PivotHeightLimiting from the loader (the class's 0.5, 0.5: the install gives neither): " + std::to_string(same) + " of " + std::to_string(calls) + " calls (without a probe, the height kept: " +
                                                            std::to_string(noProbe) + "; under a ceiling on " + std::to_string(ceilings) + ", a floor found on " + std::to_string(floors) + ", the height lowered on " + std::to_string(lowered) + ")");
         }
         // 0x998350 (ZoomFit) whole, on a worker thread (the batch 0x9912d0), with the rules' answers read (dev/camera-8: round fourteen's hooks). Read:
@@ -1033,7 +1034,7 @@ int main(int argc, char** argv) {
         // 0x9972e0 (FillSources) with its 0x992490 calls, on worker threads (dev/camera-8 on: ccm_fill with the mover whole, ccm_add with the handle and
         // the answer). Read: the mover before; the handles in their order and whether each was listed; the frame number (ccm_blend's clock dump of
         // the frame). Taken from the image after, so NOT checked: what 0x992490 reads of a listed actor (its two components' handles, its word, the
-        // air, plain and seen bytes) and the next query's handle +0xcd0. Not seen: which add is the lock's target's (the last one or none: the list
+        // air, on-screen and seen bytes) and the next query's handle +0xcd0. Not seen: which add is the lock's target's (the last one or none: the list
         // is the same either way), a valid actor that is not listed (a rider, a 33rd: none in the takes). So the take checks the order, the counts
         // +0xc84 .. +0xc90, the frame number and that nothing else is written; the facts' reading is the oracle's.
         if (rec.hook_by_name("ccm_fill") && rec.hook_by_name("ccm_add")) {
@@ -1067,8 +1068,8 @@ int main(int argc, char** argv) {
                     if (a->post && (a->post_regs().rax & 0xff) != 0 && at < count) {
                         const size_t e = cc::kSources + 0x14 * size_t(at++);
                         actor.valid = true, actor.framing = Get<uint32_t>(post.data(), e), actor.other = Get<uint32_t>(post.data(), e + 4), actor.word = Get<uint32_t>(post.data(), e + 0xc);
-                        actor.air = post[e + 0x10] != 0, actor.plain = post[e + 0x11] != 0, actor.seen = post[e + 0x12] != 0;
-                        air += actor.air, plain += actor.plain, seen += actor.seen;
+                        actor.air = post[e + 0x10] != 0, actor.onScreen = post[e + 0x11] != 0, actor.seen = post[e + 0x12] != 0;
+                        air += actor.air, plain += actor.onScreen, seen += actor.seen;
                     } else {
                         ++refused;
                     }
@@ -1098,7 +1099,7 @@ int main(int argc, char** argv) {
             Check(calls > 0 && ran > 0 && same == ran && elsewhere * 100 < ran && offSame == off && unseen == 0,
                   session + " 0x9972e0 with the handles and answers of its 0x992490 calls read and the listed actors' facts taken from the image after: the filler's words after (+0xa00 .. +0xc93) on " + std::to_string(same) + " of " + std::to_string(ran) + " fills" + first + ", the rest of the mover as before on all but " + std::to_string(elsewhere) + " (another thread's writes from +0xc94 during the call) (" +
                       std::to_string(offSame) + " of " + std::to_string(off) + " with the filler off leave the image; " + std::to_string(unseen) + " with a valid actor not listed); " + std::to_string(added) + " actors handed in, " + std::to_string(listed) + " listed (at most " +
-                      std::to_string(most) + " a fill), " + std::to_string(refused) + " not valid; in the air " + std::to_string(air) + ", plain " + std::to_string(plain) + ", seen " + std::to_string(seen) + "; the frame number read on " + std::to_string(frameRead) +
+                      std::to_string(most) + " a fill), " + std::to_string(refused) + " not valid; in the air " + std::to_string(air) + ", on screen " + std::to_string(plain) + ", seen " + std::to_string(seen) + "; the frame number read on " + std::to_string(frameRead) +
                       "; the next query's handle changed on " + std::to_string(queries));
         }
         // 0x9975b0 (TrackTargets) whole with its inputs read. Read: the mover before; the lock component's mode, target and clock (ccm_tlock +0x54,

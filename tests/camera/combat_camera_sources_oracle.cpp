@@ -3,7 +3,7 @@
 // Stubs, each answering from the case (all are lookups into the game's actors and components): the query's result 0x36ac620 and its entries'
 // handles 0x36ae6f0, the handle lookups 0x29bd7b0 (the lock component +0x1010, the component +0xffc) and 0x28a8970 (an actor), the lock's target
 // 0x9d8ab0, 0x34711b0 (a valid actor), 0x3f95b0 (in the air), the component lookups 0x29bd860 / 0x29bea20 (by the actor's +0x88, as the exe picks),
-// 0x28a6d00, 0xfdd8a0 (the actor's word), 0x10d2f20 (the +0xffc component's record of an actor), the camera node 0x3346a20 and the next query's
+// 0x28a6d00 (on screen, for an actor without a BotOnScreenTracker), 0xfdd8a0 (the actor's word), 0x10d2f20 (the +0xffc component's record of an actor), the camera node 0x3346a20 and the next query's
 // request 0x36a5f00 / 0x36a5fe0 / 0x36ad460, whose arguments are checked and whose handle the port's caller stores at +0xcd0.
 //   combat_camera_sources_oracle [recordings dir] [test set] [cases]
 #include <cstdio>
@@ -129,7 +129,7 @@ MSABI uint32_t* s_query(const void* manager, uint32_t* out, uint32_t most, uint3
 
 SourceActor ActorOf(int i) {
   SourceActor a;
-  a.actor = Z.handle[i], a.valid = Z.exists[i] && Z.valid[i], a.air = Z.air[i] != 0, a.plain = Z.hasPlain[i] ? g_plainComp[i][0x50] != 0 : Z.plain[i] != 0, a.excluded = Z.excluded[i] != 0;
+  a.actor = Z.handle[i], a.valid = Z.exists[i] && Z.valid[i], a.air = Z.air[i] != 0, a.onScreen = Z.hasPlain[i] ? g_plainComp[i][0x50] != 0 : Z.plain[i] != 0, a.excluded = Z.excluded[i] != 0;
   a.word = Z.word[i], a.framing = Z.hasFraming[i] ? get<uint32_t>(g_framing[i], 0x1c) : 0, a.other = Z.hasOther[i] ? get<uint32_t>(g_other[i], 0x1c) : 0;
   const uint8_t* r = g_record[i];
   a.seen = Z.seenComp && Z.hasRecord[i] && (r[0xb5] || r[0xd5] || r[0x115] || r[0x135] || r[0x75]);
@@ -197,7 +197,7 @@ int main(int argc, char** argv) {
     std::vector<SourceActor> list;
     for (uint32_t a = 0; a < Z.count; a++) list.push_back(ActorOf(int(a)));
     in.list = list, in.lockTarget = Z.lockTarget;
-    if (lock >= 0) in.lockActor = Z.exists[lock] != 0, in.lock = ActorOf(lock);
+    if (lock >= 0) in.lock = ActorOf(lock);
     const bool on = g_mover[1][kSourcesOn] != 0;
     FillSources(g_mover[1], in);
     if (on && Z.node && Z.nodeActor) put<uint32_t>(g_mover[1], kSourceQuery, g_nextQuery), ++asked;  // the caller's: the next query's handle

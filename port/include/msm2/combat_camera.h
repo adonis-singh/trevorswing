@@ -66,6 +66,7 @@ struct ZoomEntry {             // ZoomToFitEnemies (0x88), an element of ZoomToF
 };
 struct Config {
   std::vector<ZoomEntry> zoom;
+  float groundLimit = 0.5f, ceilingLimit = 0.5f;  // +0x1b0 / +0x1b4 PivotHeightLimiting.GroundLimit / CeilingLimit (defaults: vf10 0x1ec9ab0)
   float frustum[4] = {0.9f, 0.9f, 0.9f, 0.9f};  // +0x198 FrustumSize: LeftMult, RightMult, TopMult, BottomMult (defaults: vf10 0x1ec9790)
   float targetMaxDistance = 30.0f;  // +0xbc Activation.CombatCameraAlreadyOn.PerEnemyMaxDist (ActivationDists' default: vf10 0x1ec8a40; Activation's own not read)
 };
@@ -192,11 +193,12 @@ void CollisionSourceStep(uint8_t* mover, const SourceIn& in);
 // The source list is filled by 0x9972e0 / 0x992490 (FillSources below) with the frame number.
 constexpr size_t kSourceFrame = 0xa00,    // u32: the frame number (0xc10e6f4) the source list was filled on
                  kSources = 0xa04,        // 0x14 bytes each: +0 the framing target component's handle, +4 u32, +8 the actor's handle, +0xc u32,
-                                          // +0x10 u8, +0x11 u8 (the component's +0x58 counts while set), +0x12 u8 (the component's +0x48 is stamped)
+                                          // +0x10 u8 in the air, +0x11 u8 on screen (the component's +0x58 counts while set), +0x12 u8 seen (the
+                                          // component's +0x48 is stamped)
                  kSourceCount = 0xc84,    // u32
                  kSourceWord = 0xc88,     // u32, copied to +0xcbc
                  kSourceAir = 0xc8c,      // u32, copied to +0xcc0 (the base context's step reads it: above 0 picks an air context)
-                 kSourcePlain = 0xc90,    // u8, copied to +0xcc4 (vf20's byte)
+                 kSourcePlain = 0xc90,    // u8: a source is on screen (SourceActor::onScreen), copied to +0xcc4 (vf20's byte)
                  kLastTarget = 0xc94,     // u32: an actor handle that stays the main target while its clock +0xca0 is not behind +0xca8
                  kLastTargetTime = 0xca0, // f64
                  kTargetTime = 0xca8,     // f64: the clock of the last main target's choice
@@ -258,7 +260,7 @@ struct SourceActor {
   uint32_t actor = 0;     // its handle
   bool valid = false;     // 0x34711b0(handle): the actor exists, 0x3471e50 holds and it has a Health component (0xc21e6b0) that passes
   bool air = false;       // 0x3f95b0(actor): bit 29 of its WAMTarget component's (0xb2173d0) +0x108 | +0x10c
-  bool plain = false;     // its component 0xad96550's +0x50 when it has one, else 0x28a6d00(actor)
+  bool onScreen = false;  // its BotOnScreenTracker's (0xad96550) +0x50 when it has one, else 0x28a6d00(actor)
   bool excluded = false;  // it has a RidableRider component (0xad98d80): counted, not listed
   uint32_t word = 0;      // 0xfdd8a0(actor): its WAMTarget component's +0x108 | +0x10c (bit 26: a giant)
   uint32_t framing = 0;   // its Camera2::CombatCameraFramingTarget component's +0x1c, its handle (0 without one)
@@ -267,14 +269,13 @@ struct SourceActor {
                           // line: one of the slot's bytes +0x75, +0xb5, +0xd5, +0x115, +0x135
 };
 // 0x992490(closure, handle): one actor into the source list (+0xa04, 0x14 bytes each, at most 32). A valid one counts (+0xc88; +0xc8c in the air;
-// +0xc90 once one is plain) even when it is excluded or the list is full. True when it was listed.
+// +0xc90 once one is on screen) even when it is excluded or the list is full. True when it was listed.
 bool AddSource(uint8_t* mover, const SourceActor& actor);
 struct FillIn {
   uint32_t frame = 0;                 // 0xc10e6f4
   std::span<const SourceActor> list;  // the query's result in its order (each entry's handle through 0x36ae6f0)
   uint32_t lockTarget = 0;            // 0x9d8ab0 of the component at the mover's handle +0x1010
-  bool lockActor = false;             // that handle is an actor's (0x28a8970)
-  SourceActor lock;                   // the actor, added last when the list did not have its handle
+  SourceActor lock;                   // that actor (not valid when the handle is no actor's: 0x28a8970), added last when the list did not have its handle
 };
 // 0x9972e0(mover): nothing while +0x1080 is 0; else the frame number to +0xa00, the counts cleared, every actor of the list and then the lock's
 // target. Not here: the next query's request.
