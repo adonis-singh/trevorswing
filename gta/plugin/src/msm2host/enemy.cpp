@@ -2757,7 +2757,8 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             if (part) {
                 dicts[1] = dicts[2] = part->dict;
                 phases[1] = phases[2] = part->phase;
-                weights[0] = 1.0f, weights[1] = weights[2] = 0.0f;
+                // The task starts with the priorities' own weights (GtaClipSink: low 1, mid w1 / (w0 + w1), high w2): 1, the partial's, the partial's.
+                weights[0] = 1.0f - part->weight, weights[1] = weights[2] = part->weight;
                 const std::string clips[3]{c.clips[0], part->clips[0], part->clips[0]};
                 const uint32_t filters[3]{0u, kArmOnlyRight, kArmOnlyLeft};
                 b.sink->setFilters(filters);
