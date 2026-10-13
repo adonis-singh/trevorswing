@@ -338,3 +338,15 @@ Tests: melee_weblines_host all ok (new: the impact web: one shell of 63 joints w
 him; a ped webbed in the open: no blanket while he stands, 4 joints on the body and 32 on the floor out to 1.99 m once he lies, after 2.02 s on one
 who stays up); webdraw_host passes (web shell: 4,080 of 5,178 pieces, x -0.35 .. 0.35, y 0.93 .. 1.68, z -0.33 .. 0.21 about a chest at 0, 1.3, 0);
 webshooter_host and kick_host pass; TrevorSwingCore.dll links in build-mingw. No new port, so no oracle and no mutants this round. Nothing ran in a game.
+
+## Lead review of round six, merged (2026-10-13 04:20)
+
+Rebased on main 901baa06c (webshooter.cpp: claude-rangedtarget's new order kept, webbedOpen recorded in its two
+no-wall places: the window spent, and the World's stand-in). Whole tree built; melee_weblines_host, webdraw_host,
+webshooter_host, kick_host and the host tests round them pass. No port, no oracle, no mutants.
+Live (GTA of 02:10, this build), no fatal: w6-open (four RB at a ped 6 m ahead, 5 s recorded after): 753 rows of
+kind -2. On the frames: from the first hit a white web cast lies on the ped's torso and follows him through the
+knock-back; once he is down a net lies over him and the ground. The first time a web shows on a ped webbed in the
+open. w6-wall: pinned, as before.
+PENDING defects 27 and 28: the worker finds nothing missing in code for either (the swing kick's web is HostKickWeb
+since 48f867b35; the dodges with a web in MSM2 draw theirs): both wait for the user's eye, not for work.
