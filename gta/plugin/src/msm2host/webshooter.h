@@ -151,6 +151,8 @@ public:
         Vec3 point;
     };
     std::vector<WallStick> takeWallSticks();
+    // The peds webbed without a wall since the last call (the tracker's effect started and no wall took them): the blanket of a ped webbed down (webblanket.h).
+    std::vector<int> takeWebbedOpen();
 
 private:
     struct Impl;

@@ -148,6 +148,7 @@ struct Shot {
 
 struct HostWebShooter::Impl {
     std::vector<HostWebShooter::WallStick> wallSticks;  // HostWebShooter::takeWallSticks
+    std::vector<int> webbedOpen;                        // HostWebShooter::takeWebbedOpen
     wp::WebShooterConfig cfg;
     wp::WeaponManager mgr{};
     st::WeaponTmWords tmWords{};
@@ -672,6 +673,7 @@ struct HostWebShooter::Impl {
                 w.reactStart = o.f->now;
             } else if (!o.f->guests || !wallStick(w)) {
                 o.f->world->webbed(w.ped, w.dir, seconds);
+                o.webbedOpen.push_back(w.ped);
                 if (g_oneHit) o.f->world->hitPed({w.ped, 100.0f, 0, 0.0f});  // OURS: webbed down is the knock-out
             }
             return w.effect;
@@ -832,6 +834,7 @@ struct HostWebShooter::Impl {
                         w.reactStart = -1.0;  // stuck: the ped is the wall state's (its own kill)
                     } else if (!(open > 0.0f)) {
                         w.reactStart = -1.0;
+                        webbedOpen.push_back(w.ped);  // no wall in the window: webbed in the open (the blanket's hook)
                         if (g_oneHit) f->world->hitPed({w.ped, 100.0f, 0, 0.0f});  // OURS: webbed down is the knock-out
                     }
                 }
@@ -1079,5 +1082,6 @@ void HostWebShooter::shots(const WebShooterFrame& f) {
 bool HostWebShooter::active() const { return m_->active; }
 const std::vector<WebShot>& HostWebShooter::flying() const { return m_->flying; }
 std::vector<HostWebShooter::WallStick> HostWebShooter::takeWallSticks() { return std::exchange(m_->wallSticks, {}); }
+std::vector<int> HostWebShooter::takeWebbedOpen() { return std::exchange(m_->webbedOpen, {}); }
 
 }  // namespace msm2host

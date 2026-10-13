@@ -30,6 +30,8 @@ constexpr int kGrid = 6;  // the model's joints r1_c1 .. r6_c6
 constexpr float kTorso = 0.17f, kLimb = 0.09f, kLift = 0.02f;
 constexpr Mat4 kIdentity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
 constexpr size_t kMostBlankets = 2;
+// OURS (floor()): a ped webbed in the open lies when his chest is this near the ground under it; the blanket comes then, or after the wait.
+constexpr float kProneHeight = 0.5f, kProneWait = 2.0f;
 
 // WebBlanketPrius, with the defaults of its init 0x1c6ba80 (the pairing of the values with the fields is Hex-Rays' order of the stores).
 struct Prius {
@@ -243,6 +245,11 @@ struct HostWebBlankets::Impl {
     std::vector<bool> fired;
     float last = 0.0f;
     std::vector<Live> lives;
+    struct Waiting {
+        int ped;
+        float waited;
+    };
+    std::vector<Waiting> waiting;  // floor(): peds webbed in the open, not yet down
     std::vector<WebBlanketSheet> sheets;
     uint32_t skipped = 0;
 
@@ -357,6 +364,7 @@ HostWebBlankets::~HostWebBlankets() = default;
 
 void HostWebBlankets::reset() {
     m_->lives.clear();
+    m_->waiting.clear();
     m_->sheets.clear();
     m_->guestClass = 0;
     m_->ped = 0;
@@ -383,6 +391,10 @@ void HostWebBlankets::setGuest(uint32_t guestClass, int ped) {
 }
 
 void HostWebBlankets::wall(int ped, const Vec3& normal, const Vec3& hero, WebBlanketWorld& world) { m_->add(ped, normal, true, hero, world); }
+void HostWebBlankets::floor(int ped) {
+    std::erase_if(m_->waiting, [&](const Impl::Waiting& w) { return w.ped == ped; });
+    m_->waiting.push_back({ped, 0.0f});
+}
 
 void HostWebBlankets::frame(bool playing, float clipTime, float dt, const Vec3& hero, WebBlanketWorld& world) {
     Impl& m = *m_;
@@ -399,6 +411,18 @@ void HostWebBlankets::frame(bool playing, float clipTime, float dt, const Vec3& 
             m.add(m.ped, {}, false, hero, world);  // the direction: the victim's forward (Impl::start)
         }
     }
+    std::erase_if(m.waiting, [&](Impl::Waiting& w) {
+        w.waited += dt;
+        Impl::Live probe;
+        probe.ped = w.ped;
+        Mat4 actor;
+        Vec3 chest, ground, normal;
+        if (!m.model() || !m.centreOf(probe, world, &chest, &actor)) return true;
+        const bool down = world.ray(chest, {chest.x, chest.y - 2.0f, chest.z}, &ground, &normal) && chest.y - ground.y < kProneHeight;
+        if (!down && w.waited < kProneWait) return false;
+        m.add(w.ped, {0.0f, 1.0f, 0.0f}, true, hero, world);
+        return true;
+    });
     m.sheets.clear();
     std::erase_if(m.lives, [&](Impl::Live& l) {
         const float whole = m.blanket->prius.dissolveTime;

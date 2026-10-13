@@ -658,6 +658,38 @@ void BlanketChecks(const msm2::assets::Archives& archives) {
         Check(none.sheets().empty() && other.sheets().empty() && had && leaves.sheets().empty(),
               "no blanket on a victim that is gone, none in a move whose guest clip has no event, and a blanket ends with its victim");
     }
+    // A ped webbed in the open (HostWebShooter::takeWebbedOpen -> floor()): no blanket while he stands, the blanket from above once he lies; one who
+    // never lies gets it after kProneWait (2 s).
+    {
+        HostWebBlankets open(archives);
+        Victim falling;
+        falling.standing = true;
+        open.floor(7);
+        for (int fr = 0; fr < 30; ++fr) open.frame(false, 0.0f, kDt, heroAt, falling);
+        const bool none = open.sheets().empty();
+        falling.standing = false;
+        for (int fr = 0; fr < 90; ++fr) open.frame(false, 0.0f, kDt, heroAt, falling);
+        int onTop = 0, onFloor = 0;
+        float reach = 0.0f;
+        const Vec3 chest = falling.along(0.0f, 0.25f);
+        if (open.sheets().size() == 1)
+            for (const Vec3& at : grid(open.sheets()[0])) {
+                onTop += at.y - 2.0f > 0.3f, onFloor += at.y - 2.0f < 0.12f;
+                reach = std::max(reach, std::hypot(at.x - chest.x, at.z - chest.z));
+            }
+        HostWebBlankets stands(archives);
+        Victim upright;
+        upright.standing = true;
+        stands.floor(7);
+        int first = -1;
+        for (int fr = 0; fr < 150 && first < 0; ++fr) {
+            stands.frame(false, 0.0f, kDt, heroAt, upright);
+            if (!stands.sheets().empty()) first = fr;
+        }
+        Check(none && open.sheets().size() == 1 && onTop >= 2 && onFloor >= 20 && reach > 1.2f && reach < 2.1f && std::fabs(float(first + 1) * kDt - 2.0f) < 0.05f,
+              "a ped webbed in the open: no blanket while he stands, thrown over him from above once he lies (" + std::to_string(onTop) + " joints on the body, " + std::to_string(onFloor) +
+                  " on the floor, out to " + std::to_string(reach) + " m); after " + std::to_string(float(first + 1) * kDt) + " s on one who stays up");
+    }
     // The web-to-wall: a ped pinned 0.165 m in front of a wall, the blanket's direction the wall's normal.
     {
         HostWebBlankets w(archives);

@@ -31,6 +31,7 @@
 //  - A LIFT of 0.02 m of each joint along its own up, against GTA's depth fighting.
 //  - THE DRAWING (webmesh.h): the skinned sheet cut into small triangles, each drawn by the shape texture's cover of it, unlit white. MSM2's material adds
 //    noise, normals and the hero's web colour; the muzzle flashes at the hero's hands (the hero clip's webBlanket_MuzzleFlash_L / R) are not drawn.
+//  - A PED WEBBED DOWN IN THE OPEN gets the blanket when he lies, thrown from above (floor()).
 //  - Coverage 0 (the full blanket) only; an event with a SpawnJoint, a CenteredJoint or another Coverage is skipped and counted.
 // MSM2 space; call inside GameMxcsr.
 #pragma once
@@ -90,6 +91,11 @@ public:
     void setGuest(uint32_t guestClass, int ped);
     // The web-to-wall's blanket on a ped the host has pinned to a wall (BotStateWallStuck): its direction the wall's normal.
     void wall(int ped, const Vec3& normal, const Vec3& hero, WebBlanketWorld& world);
+    // A ped webbed without a wall (the web status's start in the open, webshooter.h): the blanket that webs him to the ground once he lies. In MSM2 the
+    // react graph's WebBlanket node (0x4bb140) plays the bot's webbed-down clip, whose WebBlanketActivateEvent the ragdoll state delivers to the same
+    // 0x3ee560 as a takedown's. OURS: the moment (his chest within kProneHeight of the ground under it, or kProneWait after the call) and the direction
+    // (up: the clip's event and its SpawnOrientationType are not read).
+    void floor(int ped);
     // The frame: the move's clock while its clip plays (a clock that went back rearms the events), and every blanket's age. hero: the attacker's
     // position (the shot comes from his side).
     void frame(bool playing, float clipTime, float dt, const Vec3& hero, WebBlanketWorld& world);
