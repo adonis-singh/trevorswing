@@ -173,7 +173,7 @@ int main(int argc, char** argv) {
   for (auto& slot : g_vtable) slot = reinterpret_cast<uint64_t>(&s_zero);
   g_vtable[14] = reinterpret_cast<uint64_t>(&s_classOf);
   int flung = 0, predicted = 0, reset = 0, hits = 0, lowered = 0, level = 0, first = 0, knocked = 0, rising = 0, yanked = 0, plain = 0, derived = 0, several = 0;
-  int edgeOver = 0, edgeRise = 0, edgePast = 0, edgeTiny = 0;
+  int edgeOver = 0, edgeTangent = 0, edgeRise = 0, edgePast = 0, edgeTiny = 0;
   for (int i = 0; i < n; ++i) {
     uint8_t* m = g_mover[0];
     for (size_t at = 0; at < kMoverSize; at += 8) put<uint64_t>(m, at, r.next());
@@ -234,6 +234,15 @@ int main(int argc, char** argv) {
       edge = 1 + int(r.next() % 3);
       in.bodyRadius = edge == 1 ? at : edge == 2 ? std::nextafter(at, 1.0f) : std::nextafter(at, -1.0f);
     }
+    // The back step's discriminant exactly 0 (a landing 1 s ahead, 1 m under the arc's start, at 2 m/s2; the body point 1 m more than the radius
+    // over the place): its one root is the landing's time itself. With the radius a step either side the discriminant leaves 0.
+    const int tangent = r.chance(4) ? 1 + int(r.next() % 3) : 0;
+    if (tangent) {
+      in.position = {Quarter(r, 20), 0.0f, Quarter(r, 20)}, put<Vec3>(g_node, 0x30, in.position);
+      in.bodyUp = {0, 1, 0}, in.bodyPoint = {in.position.x, 1.5f, in.position.z};
+      in.bodyRadius = tangent == 1 ? 0.5f : tangent == 2 ? std::nextafter(0.5f, 1.0f) : std::nextafter(0.5f, 0.0f);
+      in.flungGravity = r.chance(50) ? 2.0f : -2.0f, in.flungVelocity = {Quarter(r, 8), 0.0f, Quarter(r, 8)};
+    }
     put<Vec3>(g_state, 0xc0, in.flungVelocity), put<float>(g_state, 0xcc, in.flungGravity);
     put<Vec3>(g_body, 0x104, in.bodyUp), put<Vec3>(g_body, 0x190, in.bodyPoint), put<float>(g_body, 0x78, in.bodyRadius);
     put<float>(g_body, 0x380, in.position.y + r.f(5)), put<Vec3>(g_body, 0x394, Vec3{r.f(50), in.position.y + r.f(20), r.f(50)});
@@ -262,6 +271,13 @@ int main(int argc, char** argv) {
       for (auto& b : f.rec) b = uint8_t(r.next());
       f.h.key = f.hasRec ? ((get<uint16_t>(f.rec, 8) & 0x7ffu) << 20) | (get<uint32_t>(f.rec, 0xc) & 0xfffff) : 0;
       w.hits[v] = f;
+    }
+    if (tangent) {
+      FakeHit f{};
+      f.h.t = 0.5f, f.h.flags = 1, f.h.normal = {0, 1, 0}, f.h.pos = {in.position.x + fin(3), 0.5f, in.position.z + fin(3)};
+      block.seg[0] = ++handle, w.hits[handle] = f;
+      block.arc[0].y = block.arc[1].y = 0.5f;
+      g_body[0x45f] = 0, g_body[0x460] = 0;
     }
     std::memcpy(m + kLanding, &block, sizeof block);
     // Knocked up: the velocity, the rise, gravity; the hero's place. Yanked: the state's place.
@@ -305,6 +321,7 @@ int main(int argc, char** argv) {
       const float over = std::fabs(rise * after->normal.y) - in.bodyRadius;
       lowered += upright && over > kEps;
       edgeOver += edge != 0 && after->normal.y == 1.0f;
+      edgeTangent += tangent != 0 && after->timeToLand == 1.0f;
     }
     level += ranPredict && !after->hit && held == in.id, first += ranPredict && !after->hit && held != in.id;
     knocked += w.machine && in.knockUp, rising += w.machine && in.knockUp && in.knockRise + in.knockVelocity.y >= 0.0f;
@@ -323,7 +340,7 @@ int main(int argc, char** argv) {
                "0x9952d0: %d cases: flung in %d (the predictor reset in %d and ran in %d: a landing in %d, upright and more than the radius over it in %d; none in %d with "
                "the word his and %d with it cleared), "
                "knocked up in %d (rising in %d), yanked in %d, none of the three in %d; a state of a derived class in %d, of more than one of the three classes in %d; at a threshold: the height "
-               "over the landing %d, the time to the top %d, the offset against the hero's distance %d, a tiny offset %d\n",
-               n, flung, reset, predicted, hits, lowered, level, first, knocked, rising, yanked, plain, derived, several, edgeOver, edgeRise, edgePast, edgeTiny);
+               "over the landing %d, the back step's discriminant at 0 %d, the time to the top %d, the offset against the hero's distance %d, a tiny offset %d\n",
+               n, flung, reset, predicted, hits, lowered, level, first, knocked, rising, yanked, plain, derived, several, edgeOver, edgeTangent, edgeRise, edgePast, edgeTiny);
   return k.report();
 }
