@@ -68,6 +68,28 @@ struct ArcEnv final : msm2::state::JumpToAirTargetDriverEnv {
     void BaseOnExit() override { no(); }
     void TargetUnlock() override { no(); }
 };
+// dev/jumptoair-1, frames 5879 (the bot's knock up is entered: 9 frames after the launcher's hit at 5870) to 6010, heights above the ground (y -
+// 1.2126; wt_upd's and nav_hero's transforms, read at the frame's start). The hero's jump is entered at 5901 (row 22), HeroStateMeleeAir at 5929,
+// 5955 and 5983 (rows 50, 76, 104), its hits land at 5944, 5970 and 5998 (rows 65, 91, 119).
+constexpr float kTakeBot[] = {
+    0.365f, 0.546f, 0.722f, 0.892f, 1.052f, 1.208f, 1.357f, 1.502f, 1.636f, 1.765f, 1.889f, 2.005f, 2.116f, 2.218f, 2.316f, 2.407f, 2.491f, 2.570f, 2.640f,
+    2.704f, 2.764f, 2.816f, 2.830f, 2.843f, 2.856f, 2.869f, 2.880f, 2.892f, 2.903f, 2.913f, 2.923f, 2.932f, 2.941f, 2.949f, 2.956f, 2.963f, 2.969f, 2.975f,
+    2.980f, 2.984f, 2.988f, 2.991f, 2.994f, 2.997f, 2.998f, 2.999f, 3.000f, 3.000f, 2.999f, 2.996f, 2.992f, 2.986f, 2.979f, 2.969f, 2.958f, 2.945f, 2.930f,
+    2.913f, 2.895f, 2.874f, 2.852f, 2.828f, 2.802f, 2.775f, 2.745f, 2.714f, 2.714f, 2.682f, 2.622f, 2.594f, 2.569f, 2.545f, 2.524f, 2.505f, 2.489f, 2.474f,
+    2.460f, 2.445f, 2.431f, 2.416f, 2.402f, 2.387f, 2.372f, 2.358f, 2.343f, 2.329f, 2.315f, 2.300f, 2.286f, 2.272f, 2.257f, 2.243f, 2.243f, 2.243f, 2.323f,
+    2.530f, 2.719f, 2.832f, 2.916f, 2.972f, 3.008f, 3.021f, 3.014f, 3.001f, 2.989f, 2.977f, 2.964f, 2.950f, 2.936f, 2.921f, 2.906f, 2.890f, 2.874f, 2.857f,
+    2.839f, 2.821f, 2.803f, 2.783f, 2.763f, 2.743f, 2.743f, 2.710f, 2.679f, 2.663f, 2.637f, 2.614f, 2.593f, 2.575f, 2.558f, 2.544f, 2.532f, 2.522f};
+constexpr float kTakeHero[] = {
+    0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f, 0.000f,
+    0.000f, 0.000f, 0.000f, 0.000f, 0.224f, 0.439f, 0.649f, 0.848f, 1.034f, 1.213f, 1.386f, 1.553f, 1.711f, 1.862f, 2.002f, 2.134f, 2.256f, 2.371f, 2.475f,
+    2.574f, 2.665f, 2.749f, 2.826f, 2.894f, 2.955f, 3.010f, 3.055f, 3.091f, 3.114f, 3.130f, 3.126f, 3.116f, 3.102f, 3.092f, 3.084f, 3.079f, 3.073f, 3.068f,
+    3.061f, 3.052f, 3.042f, 3.029f, 3.014f, 2.995f, 2.971f, 2.942f, 2.887f, 2.761f, 2.761f, 2.711f, 2.659f, 2.600f, 2.542f, 2.482f, 2.425f, 2.370f, 2.322f,
+    2.280f, 2.278f, 2.274f, 2.268f, 2.261f, 2.252f, 2.241f, 2.227f, 2.211f, 2.191f, 2.166f, 2.133f, 2.089f, 2.079f, 2.071f, 2.089f, 2.098f, 2.098f, 2.098f,
+    2.194f, 2.418f, 2.593f, 2.653f, 2.665f, 2.658f, 2.652f, 2.643f, 2.634f, 2.625f, 2.656f, 2.690f, 2.728f, 2.768f, 2.809f, 2.851f, 2.893f, 2.934f, 2.976f,
+    3.019f, 3.061f, 3.103f, 3.145f, 3.187f, 3.221f, 3.231f, 3.231f, 3.225f, 3.221f, 3.207f, 3.192f, 3.179f, 3.168f, 3.157f, 3.148f, 3.141f, 3.135f};
+// The bot host's generator from this seed draws the take's knock up (TimeToPeak 0.507 s by the take's rise; the node's 0.6 s with its draw).
+constexpr uint32_t kTakeSeed = 2927;
+constexpr int kTakeRows = int(sizeof kTakeBot / sizeof kTakeBot[0]);
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -103,7 +125,7 @@ int main(int argc, char** argv) {
         PedWorld w;
         w.ped[7].m = PedAt(0, 1.6f);
         PadScript s;
-        s.verbose = verbose, s.frames = 360, s.oneHit = c.oneHit;
+        s.verbose = verbose, s.frames = 360, s.oneHit = c.oneHit, s.reactSeed = kTakeSeed;
         s.spans = {{60, 54, Pad::X}};
         if (c.jumpAt) s.spans.push_back({c.jumpAt, 4, Pad::A});
         if (c.taps) s.spans.push_back({150, 4, Pad::X}), s.spans.push_back({185, 4, Pad::X}), s.spans.push_back({215, 4, Pad::X});
@@ -126,6 +148,18 @@ int main(int argc, char** argv) {
         std::printf("        the ped's WAMTarget bit 3 from frame %d to %d; jump_to_air_target from frame %d\n", bitOn, bitOff, jta);
         Check(!r.threw, name + ": no exception");
         if (r.threw) continue;
+        // The ped's height against the take's bot, a row a frame from the knock up's entry (frame 110: row 0).
+        const auto worst = [&](int row0, int row1) {
+            float w = 0.0f;
+            for (int row = row0; row < row1; ++row) w = std::max(w, std::fabs(ped[size_t(110 + row)].y - kTakeBot[row]));
+            return w;
+        };
+        int top = 110;
+        for (int i = 110; i < 200 && (bits[size_t(i)] & 8); ++i)
+            if (ped[size_t(i)].y > ped[size_t(top)].y) top = i;
+        std::printf("        the ped against dev/jumptoair-1's bot before the jump (frames 110 .. 131, the take's 5879 .. 5900): largest difference %.4f m; its top %.3f m in frame %d\n",
+                    worst(0, 22), ped[size_t(top)].y, top);
+        Check(bitOn == 110 && worst(0, 22) < 0.015f, name + ": the launcher's knock up is entered in frame 109 and rises as the take's (within 0.015 m a frame to the take's jump)");
         Check(r.moves.size() >= 2 && r.moves[1].frame == 77 && r.hits(7) >= 1 && r.hitFrames.at(7)[0] == 100 && bitOn > 100,
               name + ": the hold's second move is the launcher, its hit at frame 100, the ped's bit 3 after it");
         // The launcher's clip between its first frame and the event: a step of 1/60 s every frame but the hit pause's five, where it stands at the impact.
@@ -147,6 +181,10 @@ int main(int argc, char** argv) {
         }
         if (c.jumpAt < 120) {
             Check(jta < 0 && r.states == std::vector<std::string>{"idle", "melee_synced", "idle"}, name + ": the hero stays in the launcher, then idle");
+            // No hero on his way: the communicator stays 0 and the rise is the plan's own (the take's bot would have topped at about row 28).
+            std::printf("        frame 157: the ped at %.3f m (the take's bot, held up for the hero: %.3f m)\n", ped[157].y, kTakeBot[47]);
+            Check(top >= 136 && top <= 141 && std::fabs(ped[size_t(top)].y - 3.0f) < 0.005f && ped[157].y < kTakeBot[47] - 0.2f && bitOff > 0 && bitOff < 170,
+                  name + ": without the jump the ped tops at 3.0 m about 0.5 s after the entry and has come down 0.2 m or more, soon out of its knock up, when the hero would have arrived");
             continue;
         }
         Check(jta == 77 + 55, name + ": HeroStateJumpToAirTarget is entered the frame after the launcher clip's event (0.8178 s), 55 frames after the move's first");
@@ -164,6 +202,20 @@ int main(int argc, char** argv) {
         Check(std::fabs((h1.y - ground) - p1.y) < 0.35f, name + ": he ends level with the ped's feet (within 0.35 m)");
         Check(std::fabs(std::hypot(p1.x - h1.x, p1.z - h1.z) - 1.0f) < 0.25f, name + ": 1 m short of the ped (within 0.25 m)");
         Check(end < int(r.frame.size()) && r.frame[size_t(end)].state == "fall", name + ": then the fall");
+        // The hero on his way (the communicator's state 2 with the time he needs): the bot's rise is planned again and it is at its top when he is there.
+        bool up = true;
+        for (int i = jta; i <= end; ++i) up = up && (bits[size_t(i)] & 8) && (i == jta || ped[size_t(i)].y >= ped[size_t(i - 1)].y - 1e-4f);
+        std::printf("        the ped held up for the hero (frames 132 .. 159, the take's 5901 .. 5928): largest difference %.4f m; at the state's end %.3f m (the take %.3f m)\n",
+                    worst(22, 50), ped[size_t(end)].y, kTakeBot[end - 110]);
+        std::printf("        frame: host (take) ");
+        for (int i = 110; i <= 158; i += 4) std::printf(" %d: %.3f (%.3f)", i, ped[size_t(i)].y, kTakeBot[i - 110]);
+        std::printf("\n");
+        Check(jta == 132 && up && worst(22, 50) < 0.03f && std::fabs(ped[size_t(end)].y - 3.0f) < 0.005f && top >= end - 1,
+              name + ": while the hero jumps the ped keeps rising, slower, to its top of 3.0 m when he arrives, as the take's bot (within 0.03 m a frame)");
+        if (verbose)
+            for (int i = 109; i < 250; ++i)
+                std::printf("          %d ped %.3f (take %.3f) hero %.3f (take %.3f) bits %x %s\n", i, ped[size_t(i)].y, i >= 110 && i - 110 < kTakeRows ? kTakeBot[i - 110] : 0.0f,
+                            r.frame[size_t(i)].pos.y - ground, i >= 110 && i - 110 < kTakeRows ? kTakeHero[i - 110] : 0.0f, bits[size_t(i)], r.frame[size_t(i)].state.c_str());
         if (!c.taps) {
             Check(r.states.back() == "idle" && r.hits(7) == 1, name + ": he lands, idle; the ped is not hit again");
             continue;
@@ -202,6 +254,14 @@ int main(int argc, char** argv) {
             clocks = ok;
         }
         Check(clocks, name + ": each air move's clip runs on MSM2's clock (the impact 15 frames after the move's first; the sections' ends within 0.004 s of the take's)");
+        if (r.hits(7) == 4) {
+            const std::vector<int>& hf = r.hitFrames.at(7);
+            std::printf("        the air hits in frames %d, %d, %d (the take's rows 65, 91, 119); the ped then at %.3f, %.3f, %.3f m (the take's bot at 2.714, 2.243, 2.743 m)\n",
+                        hf[1], hf[2], hf[3], ped[size_t(hf[1])].y, ped[size_t(hf[2])].y, ped[size_t(hf[3])].y);
+            Check(ped[size_t(hf[1])].y > 2.0f && ped[size_t(hf[2])].y > 2.0f && ped[size_t(hf[3])].y > 2.0f,
+                  name + ": the ped is still up (above 2 m) at each of the three air hits");
+            Check(std::fabs(ped[size_t(hf[1])].y - kTakeBot[65]) < 0.15f, name + ": at the first air hit it is where the take's bot is at its first (within 0.15 m)");
+        }
     }
     std::printf("%s\n", g_fails ? "FAIL" : "PASS");
     return g_fails ? 1 : 0;

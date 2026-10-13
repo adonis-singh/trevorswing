@@ -122,6 +122,9 @@ public:
     void carryPlace(int ped, const Mat4& hold, float phase) override;
     void carryThrow(int ped, const Vec3& dir) override;
     void carryAbort(int ped) override;
+    // The knock up's communicator (the hero's jump to a launched bot holds it up for him): the ported setters on the bot's image.
+    void knockUpHero(int ped, KnockUpCall call, float time) override;
+    bool knockUpPoint(int ped, uint8_t* active, Vec3* point) const override;
     // A pause only this ped has (docs/re/hit-pause.md: the target's second pause in dev/hitpause-1 is a bot state's own Apply, BotStateWallFlop 0x894ab0, not hosted):
     // counted down from the next frame() on (call it before the frame whose advance the pause should hold); its clips and motion hold while it runs.
     void pause(int ped, float duration);

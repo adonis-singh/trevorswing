@@ -5104,7 +5104,7 @@ private:
         return st::TmJumpToAirTarget(st::TmGet<uint32_t>(tm(), 0x7c0), target, true, anim, 0, env);
     }
     JumpAirFrame jumpAirFrameIn() {
-        return {now_, dt_, xf_, mover_, wam_.get(), &anim_, &meleeHooks_, airTun_->standMotion};
+        return {now_, dt_, xf_, mover_, wam_.get(), &anim_, &meleeHooks_, guests_, airTun_->standMotion};
     }
     void jumpAirEnter() {
         move_ = Move::JumpToAirTarget;
