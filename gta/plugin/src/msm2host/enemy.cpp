@@ -95,6 +95,12 @@ float BotGraph::eventTime(const ag::Instance& in, uint32_t type) const {
     return e ? e->time : -1.0f;
 }
 
+bool BotGraph::hasShown() const {
+    for (const ag::Instance* i : g_.Layer(0))
+        if (std::find(advanced_.begin(), advanced_.end(), i->handle) != advanced_.end() && i->weight > 0 && !(i->flags & 0x80000000u)) return true;
+    return false;
+}
+
 ClipPlay BotGraph::shown() const {
     const ag::Instance* in = nullptr;
     for (const ag::Instance* i : g_.Layer(0))
@@ -160,6 +166,10 @@ struct HostEnemies::Bot {
     bool endRagdoll = false;
     bool pinned = false;  // stuck to a wall: the wall state has the body and its clips, and the reaction does not end
     bool flung = false;   // a fly back that continues the synced clip: the clip's root motion is the flight (startReaction)
+    // The death animation (deathAnim): the clip time of its AnimRagdollEvent (< 0: none) and whether the last advance passed it (the ragdoll takes the bot a frame later).
+    float ragdollAt = -1.0f;
+    bool ragdollDue = false;
+    bool awaitShare = false;  // its share of the hero's hit pause is asked at the next frame's start (frame's join)
     std::unique_ptr<HostWallStuck> wall;  // BotStateWallStuck (wallstuck.h), from webWall
     std::unique_ptr<GraphActor> actor;  // Managed / driven: the bot as the manager's participant
     // The melee move's preview (syncPreview): a private graph playing the guest class and its actor, until the bot's synced reaction joins the move.
@@ -365,6 +375,7 @@ void HostEnemies::startReaction(Bot& b, const msm2::wam::GraphNode& node, const 
         b.phase = Bot::Phase::Ragdoll;
         if (!flyBackVelocity(node, away, &b.vel) && !DefGet<const uint8_t*>(def, 0xd0) && continues && in && in->phase < 1.0f) {
             b.clips = {{b.guestClass, -1.0f}};
+            b.ragdollAt = -1.0f;
             b.clipIdx = 0;
             b.clipT = 0.0f;
             b.endRagdoll = true;
@@ -428,6 +439,7 @@ void HostEnemies::startClipReaction(Bot& b, const msm2::wam::GraphNode& node, co
         throw std::logic_error(buf);
     }
     b.clips.clear();
+    b.ragdollAt = -1.0f;
     for (size_t i = 0; i < 3; ++i) {
         if (!k->drivers[i]) continue;
         const std::string name = DefString(def, k->drivers[i]);
@@ -547,6 +559,82 @@ void HostEnemies::genericDeath(Bot& b, const EnemyHero& hero, float height) {
     if (msm2::bot::GenericDeathLaunch(b.packet.knockback, height, false, dir, draw, &rng_, &v)) b.vel = v;
     b.reactName = 0;
     b.phase = Bot::Phase::Ragdoll;
+}
+
+// The death animation 0x4b4fa0 (msm2::bot::DeathAnim, oracle-checked) on the host's bot, as BehaviorBotReactGraph vf15 0x4a9080 calls it for a dead bot whose
+// synced reaction did not start: (behavior, the slot, hit, 0, 0, 0). What it asks of the game:
+//  - The slot: the packet image of the react context with the damager (+0x298) and the move (+0x29c: 1 for a hit by a melee move, which raises the knockback
+//    level to 5) and no attack reaction node (+0x2c8: the slot is the synced reaction's). The packet's HitDirection is left zero, as dev/kill-2's is at its
+//    kill (frame 3719: the behavior's copy +0x274), so the direction is the one from the hero to the bot.
+//  - The bot's graph has a class: the hunter's graph data. The WAMTarget's flags: the react context's.
+//  - STAND-INS, answered as the take's hunter: no lock, no component on the damager (0xaeadbc0) or the bot (0xb8792d0, 0xb87a210, 0xb877d70), the packet's
+//    vf15(0x22) false (params +0x58: BotStateDeathAnimGame's turn of a React_Knockdown hit from behind, 0x8238a0, not hosted).
+// The state, BotStateDeathAnimGame (OnEnter 0x823410 / 0x32f1720, the anim start 0x32f1e70, read, not ported): the kHitDirection tag from the params'
+// direction against the bot's forward (msm2::bot::HitDirection with the block's flags: two-way for these params), the class requested with a 0.05 s blend
+// (.rdata 0x52f9954), the bot's share of the hero's hit pause, the clip's root motion on the bot's basis (the HitReact phase), and BotStateRagdollGame when
+// the clip's AnimRagdollEvent has passed (the phase 9 handler asks 0x4bc180 at once; the state machine enters it one frame after the event: dev/kill-2,
+// frames 3722 .. 3748, React_Knockdown's first Front clip, event at 0.42 s). GTA's ragdoll takes the ped there with the motion it has (STAND-IN for
+// BotStateRagdollGame). False: no class (a bot in the air, a graph without the classes): the generic death follows.
+bool HostEnemies::deathAnim(Bot& b, const EnemyHero& hero, const msm2::bot::ReactContext& ctx) {
+    struct Env final : msm2::bot::DeathAnimEnv {
+        const HostEnemies& o;
+        const Bot& b;
+        const EnemyHero& hero;
+        uint32_t flags;
+        uint8_t out[msm2::bot::kDeathParamsSize] = {};
+        Env(const HostEnemies& host, const Bot& bot, const EnemyHero& h, uint32_t f) : o(host), b(bot), hero(h), flags(f) {}
+        const uint8_t* Lock() override { return nullptr; }
+        const uint8_t* Health() override { return nullptr; }
+        bool Dead(const uint8_t*) override { return true; }
+        void ParamsInit(uint8_t* params) override {
+            // 0x32f0ea0: the direction block's flags (+0x40) bit 0 set, bit 1 clear.
+            std::memset(params, 0, msm2::bot::kDeathParamsSize);
+            params[0x40] = 1;
+        }
+        bool HasClass(uint32_t c) override { return o.anim_.data->classes.count(c) != 0; }
+        const uint8_t* LastPacket() override { return nullptr; }
+        bool Valid(const uint8_t*) override { return true; }
+        void ParamsPacket(uint8_t*, const uint8_t*) override {}
+        uint32_t TargetFlags() override { return flags; }
+        const uint8_t* Damager(const uint8_t* slot) override { return slot; }
+        void BotPosition(float p[3]) override { p[0] = b.world.r[3].x, p[1] = b.world.r[3].y, p[2] = b.world.r[3].z; }
+        void Position(const uint8_t*, float p[3]) override { p[0] = hero.world.r[3].x, p[1] = hero.world.r[3].y, p[2] = hero.world.r[3].z; }
+        bool IsKnockback(const uint8_t*) override { return false; }
+        bool PacketFlag(const uint8_t*, uint32_t) override { return false; }
+        const uint8_t* Actor(uint32_t) override { return out; }
+        bool ActorHas(const uint8_t*, uint32_t) override { return false; }
+        uint64_t Handle(uint32_t handle) override { return handle; }
+        void SetState(const uint8_t* params) override { std::memcpy(out, params, sizeof out); }
+        void Phase() override {}
+    } env(*this, b, hero, ctx.at<uint32_t>(msm2::bot::ReactContext::kTargetFlags));
+    uint8_t slot[0x2e8] = {};
+    std::memcpy(slot, ctx.b + msm2::bot::ReactContext::kPacket, 0x298);
+    std::memset(slot + 0x1e8, 0, 12);
+    std::memcpy(slot + 0x298, &b.packet.damager, 4);
+    const uint32_t moveHandle = b.move ? 1u : 0u;
+    std::memcpy(slot + 0x29c, &moveHandle, 4);
+    if (!msm2::bot::DeathAnim(slot, 0, false, 0, 0, env)) return false;
+    const uint32_t cls = DefGet<uint32_t>(env.out, msm2::bot::kDpClass);
+    const float dir[3] = {DefGet<float>(env.out, msm2::bot::kDpDir), 0.0f, DefGet<float>(env.out, msm2::bot::kDpDir + 8)};
+    const float facing[3] = {b.world.r[2].x, b.world.r[2].y, b.world.r[2].z};
+    b.graph.graph().SetTag(msm2::bot::kTagHitDirection,
+                           msm2::bot::HitDirection(dir, facing, (env.out[0x40] & 1) != 0, (env.out[0x40] & 2) != 0, false));
+    ++deathAnims_;
+    b.reactName = 0;
+    b.joined = false;
+    b.clips = {{cls, -1.0f}};
+    b.clipIdx = 0;
+    b.clipT = 0.0f;
+    b.endRagdoll = true;
+    b.pinned = false;
+    b.flung = false;
+    b.graph.request(cls, 0.05f);
+    b.graph.advance(0.0f);
+    const ag::Instance* in = b.graph.current();
+    b.ragdollAt = in ? b.graph.eventTime(*in, C("AnimRagdollEvent")) : -1.0f;
+    b.ragdollDue = false;
+    b.phase = Bot::Phase::HitReact;
+    return true;
 }
 
 void HostEnemies::moveStart(int ped, const msm2::melee::DamagePacket& packet, const uint8_t* move) {
@@ -955,7 +1043,7 @@ std::string HostEnemies::status() const {
     std::snprintf(head, sizeof head, "enemy_starts=%d enemy_joins=%d enemy_misses=%d enemy_unreacted=%d enemy_ragdolls=%d enemy_hero=%d/%.3f/%.3f/%.3f/0x%08X/%zu",
                   starts_, joins_, misses_, unreacted_, ragdolls_, int(hero_.attack), hero_.time, hero_.impact, hero_.release, hero_.guestClass,
                   hero_.guests.size());
-    std::string s = " enemy_picks=";
+    std::string s = " enemy_deathanims=" + std::to_string(deathAnims_) + " enemy_picks=";
     for (const auto& [cls, n] : picks_) {
         char buf[32];
         std::snprintf(buf, sizeof buf, "%08x:%d,", cls, n);
@@ -1000,6 +1088,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
     for (auto it = bots_.begin(); it != bots_.end();) {
         Bot& b = *it->second;
         const bool guest = std::find(hero.guests.begin(), hero.guests.end(), b.ped) != hero.guests.end();
+        bool joinedNow = false;  // a death animation started in this frame's join
         if (!b.taken) {
             w.takePed(b.ped);
             b.sink = w.pedClips(b.ped);
@@ -1055,8 +1144,18 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 if (hero.share) b.queuedShare = hero.share->take(b.ped);
             } else if (r.synced && generic && w.pedDoomed(b.ped)) {
                 // BehaviorBotReactGraph vf15 0x4a9080 after a failed start that allows the generic react: the re-pick 0x4c8b60 is empty (the node has no
-                // connections), a dead bot's death animation 0x4b4fa0 finds none of its seven classes on the hunter, and the generic death follows.
-                genericDeath(b, hero, ctx.at<float>(msm2::bot::ReactContext::kHeight));
+                // connections), then for a dead bot the death animation 0x4b4fa0 (a melee hit on a bot on the ground: React_Knockdown), and where that
+                // finds no class (a bot in the air) the generic death. The bot takes its share of the hero's hit pause (dev/kill-2 frame 3718: two Applies
+                // of 0.06 s on the bot after the failed start; it holds for the three frames the hero does).
+                if (deathAnim(b, hero, ctx)) {
+                    if (hero.share) b.queuedShare = hero.share->take(b.ped);
+                    // The traversal lists the ped for its share (HostWam::hitPause) after this join: the share is asked again at the next frame's start,
+                    // and the bot holds until then.
+                    b.awaitShare = !(b.queuedShare > 0.0f);
+                    joinedNow = true;
+                } else {
+                    genericDeath(b, hero, ctx.at<float>(msm2::bot::ReactContext::kHeight));
+                }
             } else if (r.attack) {
                 startReaction(b, *r.attack, hero);
             } else {
@@ -1098,12 +1197,16 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         // while a knock-out slows the world: session fin-ok-20261011-172703, the ped 0.36 s behind the hero from the slow motion on).
         // The ped's HitPause (a share queued at the reaction's start, then the countdown on the real frame time) holds its clips and motion; its state is MSM2's one frame
         // ahead (the join comment). A synced guest also holds while the hero's pause runs, which the guest clock must be told explicitly (hero.dt 0 would read as "the world's").
+        if (b.awaitShare && !joinedNow) {
+            if (hero.share) b.queuedShare = hero.share->take(b.ped);
+            b.awaitShare = false;
+        }
         if (b.queuedShare > 0.0f) {
             msm2::hitpause::Apply(b.pause, b.queuedShare, kNoShake, false, pauseEnv_);
             b.queuedShare = 0.0f;
         }
         if (b.pause.alive) msm2::hitpause::Tick(b.pause, hero.realDt > 0.0f ? hero.realDt : dt, pauseEnv_);
-        const bool held = msm2::hitpause::IsPaused(b.pause);
+        const bool held = msm2::hitpause::IsPaused(b.pause) || b.awaitShare;
         const float bdt = held ? 0.0f : dt;
         const bool heroClock = guest && hero.dt > 0.0f && (b.phase == Bot::Phase::Synced || b.phase == Bot::Phase::Managed);
         b.graph.advance(held ? 0.0f : heroClock ? hero.dt : dt);
@@ -1181,6 +1284,14 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                     if (b.wall->takePatch()) webPatches_.push_back(b.ped);
                     break;
                 }
+                // A death animation: the ragdoll one frame after the advance that passed the clip's AnimRagdollEvent.
+                if (b.ragdollAt >= 0.0f) {
+                    if (b.ragdollDue) {
+                        b.phase = Bot::Phase::Ragdoll;
+                        break;
+                    }
+                    b.ragdollDue = in->Time() >= b.ragdollAt;
+                }
                 b.clipT += bdt;
                 const float hold = b.clips[b.clipIdx].hold;
                 if (hold >= 0.0f ? b.clipT < hold : in->phase < 1.0f) break;
@@ -1236,6 +1347,13 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             if (b.fight) w.pedFight(b.ped);
             keepPreview(b);
             it = bots_.erase(it);
+            continue;
+        }
+        // A reaction requested with a blend while the bot's hit pause holds its clock has no weight yet: the ped keeps the pose it has.
+        if (held && !b.graph.hasShown()) {
+            w.placePed(b.ped, b.world);
+            w.pedBotState(b.ped, b.airborne, BotTargetFlags(b));
+            ++it;
             continue;
         }
         // The pose: the shown instance as baked clips on the ped, then its matrix.

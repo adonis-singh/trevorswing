@@ -68,6 +68,7 @@ public:
     float eventTime(const msm2::animgraph::Instance& in, uint32_t type) const;
     // What the ped shows: the newest layer-0 instance the last advance clocked, as baked clips.
     ClipPlay shown() const;
+    bool hasShown() const;  // the last advance clocked an instance with weight
     msm2::animgraph::Graph& graph() { return g_; }
 
 private:
@@ -136,6 +137,7 @@ private:
     // The generic death 0x4bc180 of a bot a hit killed and its synced reaction's start kept out (docs/re/enemy-react.md "A hit that kills"); height: the bot's
     // height off the ground.
     void genericDeath(Bot& b, const EnemyHero& hero, float height);
+    bool deathAnim(Bot& b, const EnemyHero& hero, const msm2::bot::ReactContext& ctx);
     // A bot leaves bots_: a preview the hero's manager still holds (syncPreview, not joined) outlives it until syncPreviewEnd.
     void keepPreview(Bot& b);
     static uint32_t BotTargetFlags(const Bot& b);
@@ -156,6 +158,7 @@ private:
     // Status counters: moves started on a ped, joins, moves that ended before the join; the last frame's hero.
     std::map<uint32_t, int> picks_;  // the react nodes started, by class (status)
     int starts_ = 0, joins_ = 0, misses_ = 0, unreacted_ = 0, ragdolls_ = 0;  // unreacted: joins the react graph picked nothing for
+    int deathAnims_ = 0;  // death animations started (deathAnim)
     // The baked enemy dictionaries are streamed in (requested every frame from the first until all are loaded).
     bool dictsLoaded_ = false;
     EnemyHero hero_;
