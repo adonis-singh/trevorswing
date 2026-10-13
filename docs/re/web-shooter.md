@@ -1017,3 +1017,20 @@ the weapon's +0x6bc or the hero config's +0xd0; for the stances 3 and 4: +0x164 
 state's phase +0x108 by the kind (1, 2, 7 .. 10: phase 3 with its flag bit 0 cleared). The config is 0x107db70 of the hero's component 0xb1f26d0's +0x80 (its class
 and the install's file are not looked up). What makes the shot leave 2 or 3 frames after the entry and the state end 39 frames after it is in the batches
 0x14702a0 / 0x1470990, not read.
+
+### The wall check's timing and seeds (round seventeen, item 3: in part)
+- **The window's countdown** is the head of the behavior's update 0x4a84d0(behavior, dt) (ported: port/botstate/wall_setup.cpp `WallWindowStep`): the delay +0x3b4
+  loses the dt while it is above it (also for a dt under 0 or not a number); once it is not, it is 0 and the window +0x3b8, while above 0, loses the dt (0 when it is
+  not above the dt). Then the update switches on the reaction's kind (+0x34, 45 cases through the table at 0x4a8d18): kinds 0 and 8 (the takes' reaction) go to
+  **0x4bfa40**, which asks the virtual +0x60 with the time +0x3c8, then 0x4bc740 and, in a state 0x843c90 answers for, 0x4b2b00, and ends the reaction through
+  the virtual +0x68: read as far as that, NOT ported; which of these asks the wall check 0x4b2810 on which frame is not read (0x4a84d0 itself calls it only for
+  the kinds 0x1c and 0x1f). After the switch 0x327c3a0 tests the reaction's state ("State %s failed in BehaviorBotReactGraph").
+- **The default seed 0x62d5d0(component)** (ported: port/botstate/wall_trajectory.cpp `TrajectoryDefaultSeed`), made by 0x62d9a0 when nothing seeded the frame:
+  the velocity is the mover's (its vf16(&out, 1)) and the gravity the mover's +0x61c when its +0x716; with a state of the class 0x3f5600() on the bot's state
+  component 0xc247f40 (0x3675a90) that state's velocity 0x8333d0 and the negative of its 0x833130; else with one of the class 0x3f5ba0() its 0x848400 and minus the
+  size of its 0x8483f0; else no gravity while a state of the class 0x3f68c0() exists. The displacement is velocity x the look-ahead +0x6cc with y plus gravity x
+  look-ahead squared x 0.5; an earlier seed's displacement stays when the new one is not longer; +0x694 the velocity, +0x6a0 the gravity, +0x684 and the time
+  test +0x6c9 set. The classes' names are not read (their getters lie beside BotStateFlung's and BotStateKnockUp's enters 0x8341b0 / 0x8484f0).
+- **The plain shot's WallStickDistance**: ShotWebShooterPrius's SetDefaults (vf10 0x1c2e910) writes +0xd4 = 1.0 (and +0xd0 = 3), the value the takes' event
+  carries; the install authors 2.5 for the charged blast only.
+- The wall state's warp query 0x28c7f70: not read.
