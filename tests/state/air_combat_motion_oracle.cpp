@@ -7,7 +7,8 @@
 //    the mover by the handle's address), 0x342a180 (paused), 0x3eeea0 (no downward step), 0x29ba570 (the component removed). The order of the
 //    owner / paused / character / removed calls is compared. LinearStep 0x424bc0 runs in the exe.
 //  - The update and 0xfaa380 read the mover's height without a test for the mover (0xfaae62, 0xfaa3bd): the stub always has one there.
-//  - Hand mutants that cannot be told apart, by the arithmetic: curve B's and A's steps added in the other order (the sum is the same), the
+//  - Hand mutants that cannot be told apart, by the arithmetic: the acceleration's `to >= stop` as `>` (the mean with the old value is stored, and
+//    the two differ only in a zero's sign; the speed's is told apart by a stop at the other zero), curve B's and A's steps added in the other order (the sum is the same), the
 //    no downward step as max(step, 0) alone (the exe's min with |step| changes nothing), the rate ramp at a timer of exactly 0 (the timer is
 //    never 0 there: it was below 0 or has dt added).
 //  - Not covered: vf0 0xfaa1b0 and 0xfaa600's params for the target (AirCombatMotionInit, AirCombatMotionParamsForTarget).
@@ -88,13 +89,18 @@ void Curve(Rng& r, uint8_t* c, float dt, bool grid) {
   if (k < 30) Put(c + 8, kNone);
   else if (k < 40) Put(c + 8, a);
   else if (k < 48) Put(c + 8, Near(r, a));
-  else if (k < 58) Put(c + 8, to == 0.0f && r.chance(50) ? -to : to);  // a stop at the other zero: the stop is what is stored
+  else if (k < 58) Put(c + 8, to);
   else if (k < 66) Put(c + 8, Near(r, to));
   const float v = Get(c + 0x10);
   k = int(r.next() % 100);
   if (k < 30) Put(c + 0x14, kNone);
   else if (k < 40) Put(c + 0x14, v);
   else if (k < 48) Put(c + 0x14, Near(r, v));
+  if (r.chance(12)) {  // the acceleration still delayed, so the speed's step is known here: its stop there, one float beside, or at the other zero
+    Put(c + 0xc, std::fabs(dt) + 1.0f);
+    const float tv = dt * a + v;
+    Put(c + 0x14, r.chance(35) ? Near(r, tv) : tv == 0.0f && r.chance(60) ? -tv : tv);
+  }
 }
 
 struct Case {
