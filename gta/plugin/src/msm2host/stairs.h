@@ -10,8 +10,8 @@
 // within half a metre ahead of and behind him along his motion, weighted by a triangle, those that are walkable, outward from the one under him
 // while neighbours differ by no more than a riser. A staircase's smoothed height is a ramp through the middle of its treads (feet within half a rise of a tread), a
 // ramp or flat ground its own height (the window is symmetric, so the lift is zero), and a ledge or a drop leaves the rays beyond it out
-// (a rise of more than a riser ends the window). Standing still, in the air or in any other state the lift decays to nothing, so a stop settles the feet on the
-// tread and a jump or a fall starts from the mover's height.
+// (a rise of more than a riser ends the window). Standing still the lift settles to nothing after the mover has finished its own ease, so a stop settles the feet on the
+// tread; in the air or in any other state it decays at once, so a jump or a fall starts from the mover's height.
 #pragma once
 
 #include "traversal.h"
@@ -43,6 +43,8 @@ public:
     // kFollowMax s): it smooths the steps the rays' crossing of a riser makes without lagging on a slope by more than 5 cm. The lift
     // decays with kDecay (s) when it does not apply.
     static constexpr float kFollowDistance = 0.06f, kFollowMin = 0.017f, kFollowMax = 0.12f, kDecay = 0.06f;
+    // Standing still the lift settles at kSettle m/s once the mover's own height moves slower than kSettled m/s.
+    static constexpr float kSettle = 0.35f, kSettled = 0.05f;
     // The weight of the smoothed height by horizontal speed (m/s): none below kStill, all from kMoving.
     static constexpr float kStill = 0.1f, kMoving = 0.3f;
 

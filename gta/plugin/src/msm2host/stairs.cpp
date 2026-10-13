@@ -31,7 +31,13 @@ float StairSmoother::frame(const Frame& f, World& world) {
         haveDir_ = true;
     }
     const float weight = haveDir_ ? std::clamp((speed - kStill) / (kMoving - kStill), 0.0f, 1.0f) : 0.0f;
-    if (weight <= 0.0f) return decay(dt);
+    if (weight <= 0.0f) {
+        // Standing still: the mover finishes its own ease onto the tread (the drawn height rides along with it), then the lift settles
+        // slowly; decaying at once would add a step to the mover's (a stop on stairs: 0.043 m a frame live, twice the mover's).
+        if (std::fabs(f.feet.y - prevY) / dt < kSettled) lift_ = std::copysign(std::fmax(std::fabs(lift_) - kSettle * dt, 0.0f), lift_);
+        sinceStairs_ += dt;
+        return lift_;
+    }
 
     float heights[2 * kSide + 1];
     enum Ray : uint8_t { Miss, Steep, Walkable };
