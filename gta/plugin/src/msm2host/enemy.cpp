@@ -12,6 +12,7 @@
 #include <unordered_set>
 
 #include "msm2/hit_pause.h"
+#include "msm2/status_config.h"
 #include "msm2/wam_graph.h"
 #include "wallstuck.h"
 #include "wam.h"
@@ -49,7 +50,8 @@ EnemyAnim::EnemyAnim(const std::string& dir, const std::string& msm2Dir)
       archives(msm2Dir),
       rig(archives.Extract(ag::HeroModel("hunter")), msm2::assets::AssetId(ag::HeroModel("hunter"))),
       clips(archives, ag::Animsets(archives, "hunter"), rig),
-      baked(dir + "/hunter_clips.tsv") {}
+      baked(dir + "/hunter_clips.tsv"),
+      orientationJoint(msm2::assets::NameHash(msm2::status::LoadEnemyWebConfig(archives, ag::HeroActor("hunter")).orientationJoint)) {}
 
 BotGraph::BotGraph(EnemyAnim& a, std::shared_ptr<ag::VariantHistory> history)
     : a_(a), g_(a.data, history ? history : a.history) {
@@ -78,9 +80,9 @@ void BotGraph::advance(float dt) {
 
 Mat4 BotGraph::sync(const ag::Instance& in, float t) const { return joint(in, t, kSyncJoint); }
 
-Mat4 BotGraph::joint(const ag::Instance& in, float t, uint32_t name) const {
-    return g_.InstancePose(in, t, a_.clips, a_.rig, nullptr).Joint(name);
-}
+Mat4 BotGraph::joint(const ag::Instance& in, float t, uint32_t name) const { return pose(in, t).Joint(name); }
+
+msm2::pose::Pose BotGraph::pose(const ag::Instance& in, float t) const { return g_.InstancePose(in, t, a_.clips, a_.rig, nullptr); }
 
 void BotGraph::setPhase(float phase) {
     if (g_.Current(0)) g_.SetLayerTime(0, phase * g_.LayerDuration(0));
@@ -670,8 +672,8 @@ void HostEnemies::moveStart(int ped, const msm2::melee::DamagePacket& packet, co
 
 // The wall stick: MSM2's BotStateWallStuck (wallstuck.h: the ported state over this bot's graph, body and World) entered with the request BehaviorBotReactGraph's
 // builder made (0x4bd5f0, hosted in webshooter.cpp). The state's kill event (its OnEnter's: Type 22, kKill, IsWebBlanket) is World::hitPed's final blow: the ped stays
-// the bot's until it leaves the world. The host's own here: the graph's direction tag 0x4548da6 from the ped's facing (MSM2's hit react sets it; the takes' hunter,
-// hit from the front: 0xa97bead5; kDirectionNorth 0x3444af63 is the variant facing the wall, and the state's Directions 0x8960f0 then turns the body's forward to it).
+// the bot's until it leaves the world. The graph's tags the wall classes' variants are keyed by (kDirection, kUprightStyle) are set by the state's own call of the
+// bot's hit react component (wallstuck.h: the ported 0x69cb80 / 0x69cfd0).
 void HostEnemies::webWall(int ped, const uint8_t* request) {
     if (!world_) throw std::logic_error("enemy: a wall stick before the first enemy frame");
     auto& b = bots_[ped];
@@ -684,15 +686,11 @@ void HostEnemies::webWall(int ped, const uint8_t* request) {
     }
     b->pending = b->joined = false;
     b->move = nullptr;
-    Vec3 normal;
-    std::memcpy(&normal, request + 0x44, sizeof normal);
-    const bool toWall = b->world.r[2].x * normal.x + b->world.r[2].z * normal.z < 0.0f;
-    b->graph.graph().SetTag(0x4548da6, toWall ? 0x3444af63 : 0xa97bead5);
     b->clips.clear();
     b->endRagdoll = false;
     b->pinned = true;
     b->phase = Bot::Phase::HitReact;
-    b->wall = std::make_unique<HostWallStuck>(b->graph, *world_, ped, b->world);
+    b->wall = std::make_unique<HostWallStuck>(b->graph, *world_, ped, b->world, anim_.orientationJoint);
     b->wall->enter(request, b->vel);
     b->vel = {};
     if (b->wall->takeKill()) world_->hitPed({ped, 100.0f, 0, 0.0f});

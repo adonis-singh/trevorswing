@@ -38,6 +38,7 @@ struct EnemyAnim {
     msm2::pose::Rig rig;
     msm2::animgraph::Clips clips;
     BakedClips baked;
+    uint32_t orientationJoint;  // the name hash of the hit react config's ActorOrientationJoint (the joint MSM2's hit react reads the bot's pose tags from)
 };
 
 // One bot's anim graph: its requests, the frame's advance (root motion and events), and the instance poses the synced
@@ -60,6 +61,8 @@ public:
     Mat4 sync(const msm2::animgraph::Instance& in, float t) const;
     // A joint of the instance's pose at instance time t (the joint's name crc), model space.
     Mat4 joint(const msm2::animgraph::Instance& in, float t, uint32_t name) const;
+    // The instance's whole pose at instance time t.
+    msm2::pose::Pose pose(const msm2::animgraph::Instance& in, float t) const;
     // The current layer-0 instance is put at `phase` (0 .. 1) of its clip (a class that follows another actor's clip: the last advance's clock is replaced).
     void setPhase(float phase);
     // RootMotion 0x28cbdd0 of the instance between instance times t0 and t1.

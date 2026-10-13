@@ -4,7 +4,8 @@
 // Scenarios (each prints its bot row when it changes; -v every frame):
 //   wall   webWall (BotStateWallStuck's port, wallstuck.h) on a ped before a wall, facing off it and facing it: the Low classes' variants of that facing, the
 //          frames of dev/webshot-5 (the web patch, the body at its place, the held class), the ped the bot's, on the wall, turned as MSM2 does, one final blow;
-//          a kind 6 stick's classes and pivot.
+//          the variants MSM2's hit react tags pick for kind 5 and kind 6 with the ped's back to the wall, facing it and side on, from standing and from the web
+//          impact's reaction, with the intro's length and the pivot.
 //   throw  syncBegin .. syncEnd(thrown) with React_KickThrow: the ragdoll takes the ped at the release, launched with
 //          the speed and pitch of the react graph's fly back of the throw, away from the hero.
 //   carry  the web throw of an unarmed ped (carryBegin .. carryThrow): the ped the bot's, its pelvis where the hero's web holds it, the react graph's
@@ -186,21 +187,46 @@ void Wall(char** argv, bool verbose, float facing, const char* intro, const char
     Check(std::fabs(p.m.r[2].z - facing) < 1e-3f, facing < 0.0f ? "its back to the wall" : "its face to the wall");
 }
 
-// A tall wall's stick (kind 6): the tall classes, the pivot 1.25 over the root.
-void WallHigh(char** argv, bool verbose) {
-    std::printf("wall, kind 6\n");
+// The wall classes' variants by MSM2's own tags (the state's call of the bot's hit react component, msm2/hit_react_tags.h): kDirection South with the ped's back to
+// the wall, North facing it or side on (its forward not along the wall's normal); kUprightStyle Upright for a ped on its feet. forward: the ped's forward (the wall's
+// normal is -z). flinch: the web impact's reaction (React_ImpactWeb) runs for two frames first, as in the shooter's order, so the pose is that clip's.
+// hung: the bot's graph plays React_Webbed_Hang_Upside first (as a synced guest's class): its head is under its spine, so kUprightStyle is UpsideDown.
+void WallVariant(char** argv, bool verbose, const char* what, uint32_t kind, Vec3 forward, bool flinch, const char* intro, const char* held, bool hung = false) {
+    std::printf("wall variant: kind %u, %s%s%s\n", kind, what, flinch ? ", after the web impact's reaction" : "", hung ? ", from a pose hanging head down" : "");
     Run r(argv, verbose);
+    r.quiet = !verbose;
     const int ped = 8;
     Mat4 m = At(0.0f, 0.0f);
-    m.r[0].x = m.r[2].z = -1.0f;
+    m.r[2] = {forward.x, 0.0f, forward.z, 0.0f};
+    m.r[0] = {forward.z, 0.0f, -forward.x, 0.0f};
     r.w.ped[ped].m = m;
     r.frame();
-    r.e.webWall(ped, WallRequest({0.0f, 1.55f, 1.0f}, {0.0f, 0.0f, -1.0f}, 6).data());
+    if (flinch) {
+        Check(r.e.webImpact(ped, {0.0f, 0.0f, 1.0f}), "the web impact's reaction starts");
+        r.frame(), r.frame();
+    }
+    if (hung) {
+        r.e.syncBegin(ped, msm2::wam::Crc32Name("React_Webbed_Hang_Upside"), 0x3444af63);
+        r.e.syncPlace(ped, m);
+        r.frame();
+    }
+    const float height = kind == 6 ? 1.55f : 1.0f;
+    r.e.webWall(ped, WallRequest({0.0f, height, 1.0f}, {0.0f, 0.0f, -1.0f}, kind).data());
+    const int enter = r.w.frame + 1;
     for (int i = 0; i < 60; ++i) r.frame();
     const FakeWorld::Ped& p = r.w.ped[ped];
+    const size_t first = flinch || hung ? 1 : 0;
     for (const Play& c : p.plays) std::printf("  play %4d %s\n", c.frame, c.clip.c_str());
-    Check(p.plays.size() == 2 && p.plays[0].clip.rfind("react_webbed_towall_v", 0) == 0 && p.plays[1].clip.rfind("react_webbed_wall_v", 0) == 0, "the tall classes: the intro, then the held one");
-    Check(std::fabs(p.m.r[3].y - 0.30f) < 1e-3f && std::fabs(p.m.r[3].z - (1.0f - 0.165f)) < 1e-3f, "the pivot 1.25 over the root: the root 0.30 over the ground");
+    const bool two = p.plays.size() == first + 2;
+    Check(two && p.plays[first].clip == intro && p.plays[first + 1].clip == held, "the variants MSM2's tags pick: the intro, then the held one");
+    // every intro variant is 0.233 s long (7 frames of 30); the held class starts when it is within 0.05 s of its end at the warp's rate
+    const int heldAt = two ? p.plays[first + 1].frame - enter : -1;
+    std::printf("  the held class %d frames after the enter\n", heldAt);
+    Check(heldAt >= 11 && heldAt <= 14, "the intro runs its length: the held class 11 .. 14 frames in");
+    const float rootY = kind == 6 ? 0.30f : 0.0f;
+    Check(std::fabs(p.m.r[3].y - rootY) < 1e-3f && std::fabs(p.m.r[3].z - (1.0f - 0.165f)) < 1e-3f, kind == 6 ? "the pivot 1.25 over the root: the root 0.30 over the ground" : "the pivot 1.0 over the root");
+    const bool back = forward.z < -0.5f;
+    Check(back ? p.m.r[2].z < -0.999f : p.m.r[2].z > 0.999f, back ? "its back to the wall" : "its face to the wall (the state turns a North body to it)");
     Check(p.hits == 1, "one final blow");
 }
 
@@ -317,7 +343,18 @@ int main(int argc, char** argv) {
     try {
         Wall(argv, verbose, -1.0f, "react_webbed_towall_low_v0800f3cd", "react_webbed_wall_low_v43ea1178");
         Wall(argv, verbose, 1.0f, "react_webbed_towall_low_vd15c6e91", "react_webbed_wall_low_v39cb863e");
-        WallHigh(argv, verbose);
+        // the tall classes (react_webbed_towall / react_webbed_wall): South + Upright 675dfc44 / 7543378b, North + Upright b7a382e8 / a5bd4927
+        WallVariant(argv, verbose, "back to the wall", 6, {0.0f, 0.0f, -1.0f}, false, "react_webbed_towall_v8afe99a9", "react_webbed_wall_v82d5d93f");
+        WallVariant(argv, verbose, "facing the wall", 6, {0.0f, 0.0f, 1.0f}, false, "react_webbed_towall_vaa042187", "react_webbed_wall_v37df830d");
+        WallVariant(argv, verbose, "side on", 6, {1.0f, 0.0f, 0.0f}, false, "react_webbed_towall_vaa042187", "react_webbed_wall_v37df830d");
+        WallVariant(argv, verbose, "back to the wall", 6, {0.0f, 0.0f, -1.0f}, true, "react_webbed_towall_v8afe99a9", "react_webbed_wall_v82d5d93f");
+        WallVariant(argv, verbose, "facing the wall", 6, {0.0f, 0.0f, 1.0f}, true, "react_webbed_towall_vaa042187", "react_webbed_wall_v37df830d");
+        // a bot hanging head down: South + UpsideDown d07e31d0 / 308d8b2b (North + UpsideDown is 2784bfee / c7770515, the hang the plugin showed for every tall stick
+        // before the tags were set)
+        WallVariant(argv, verbose, "back to the wall", 6, {0.0f, 0.0f, -1.0f}, false, "react_webbed_towall_v06cf4724", "react_webbed_wall_veecfa812", true);
+        // the low classes, keyed by kDirection alone
+        WallVariant(argv, verbose, "side on", 5, {1.0f, 0.0f, 0.0f}, false, "react_webbed_towall_low_vd15c6e91", "react_webbed_wall_low_v39cb863e");
+        WallVariant(argv, verbose, "back to the wall", 5, {0.0f, 0.0f, -1.0f}, true, "react_webbed_towall_low_v0800f3cd", "react_webbed_wall_low_v43ea1178");
         Throw(argv, verbose);
         Carry(argv, verbose);
     } catch (const std::exception& e) {

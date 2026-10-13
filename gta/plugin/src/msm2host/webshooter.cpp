@@ -720,9 +720,8 @@ struct HostWebShooter::Impl {
                 Env(StatusEnv& env, WebTarget& t) : s(env), w(t) {
                     const ws::WebbedConfig& c = s.o.webbedCfg;
                     cfg[0x70] = c.canWallFlop, cfg[0x88] = c.canStickToWalls, cfg[0x89] = c.canCarHoodFlip;
-                    // ImpactWebDistToWallStuck: the install's, else kWallStickDefault (the class's own value is not in the install; it must not be 0 for a stick)
-                    const float stuck = c.wallStuckDistance > 0.0f ? c.wallStuckDistance : kWallStickDefault, one = 1.0f;
-                    std::memcpy(cfg + 0xac, &stuck, 4);
+                    const float one = 1.0f;
+                    std::memcpy(cfg + 0xac, &c.wallStuckDistance, 4);
                     std::memcpy(cfg + 0xb8, &c.lightWallDistance, 4);
                     wam[0x108] = 1;  // the WAMTarget's webbed bit: this is the bot's webbing
                     std::memcpy(capsule + 0x70, &kBodyRadius, 4);

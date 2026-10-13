@@ -117,6 +117,10 @@ EVENT_TYPES = {
     # before the impact event (HostWam::hitFxStart). dev/hitfx-2: found on 7 of 98 starts (Air_To_Ground_Attack's at 0.433 s); Combo_Ender_Railing_v1 has
     # one at 0 s without a payload (docs/re/hit-effects.md section 10).
     0x9EA2EC8C,
+    # AnimChestFacingOverrideEvent (ChestFacing 0xfa3f5f36: a tag value's name) and its clear: the bot hit react's kChestFacing (0x69cb80, wallstuck.h). Six of the
+    # hunter's clips have the first, none the second.
+    0x11506F5E,
+    0x94FB37C0,
     0x34D4F71D,  # MeleeAirFallNoTargetEvent, vf39's fall time without a target
     # HeroStateMeleeSynced / HeroStateMeleeBase (port/state/melee_synced.cpp, HostMeleeSynced): vf26's ranges and the
     # clip's gravity events vf40 / vf41 take.
