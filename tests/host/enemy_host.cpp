@@ -670,6 +670,47 @@ HitRun GenericHit(char** argv, float forwardZ, int frames, float share = 0.0f) {
     return out;
 }
 
+// Crash safety (Host::recover, docs/log/claude-robust.md): forget() drops every bot a hit started without touching the world (GtaWorld::releaseAll gives the peds back),
+// frames after it leave the ped alone, and a new hit on the same ped starts a bot again.
+void Forget(char** argv) {
+    Run r(argv, false);
+    r.quiet = true;
+    r.w.ped[7].m = At(0.0f, 0.0f);
+    r.frame();
+    static Objects objects;
+    alignas(16) static uint8_t app[0x40], def[0x400], move[0x200];
+    std::memset(app, 0, sizeof app), std::memset(def, 0, sizeof def), std::memset(move, 0, sizeof move);
+    const uint8_t *d = def, *a = app;
+    std::memcpy(move + 0x90, &d, 8), std::memcpy(def + 0x268 + 0x28, &a, 8);
+    objects.synced = app;
+    msm2::melee::DamagePacket packet;
+    packet.damager = 1;
+    packet.knockback = 3;
+    const auto hitFrame = [&] {
+        r.e.moveStart(7, packet, move);
+        EnemyHero hit = r.hero;
+        hit.attack = true;
+        hit.impact = 0.3f, hit.time = 0.3f, hit.release = -1.0f;
+        hit.guestClass = 0x12345678;
+        hit.guests = {7};
+        hit.objects = &objects;
+        ++r.w.frame;
+        r.now += 1.0 / 60.0;
+        r.e.frame(r.w, r.now, 1.0f / 60.0f, hit);
+    };
+    hitFrame();
+    Check(r.e.row() != "-" && r.w.ped[7].taken, "a hit starts a bot on the ped");
+    r.e.forget();
+    Check(r.e.row() == "-", "forget() drops every bot");
+    r.w.ped[7].taken = false;
+    const Mat4 before = r.w.ped[7].m;
+    for (int i = 0; i < 30; ++i) r.frame();
+    Check(r.e.row() == "-" && !r.w.ped[7].taken && !r.w.ped[7].released && std::memcmp(&before, &r.w.ped[7].m, sizeof before) == 0,
+          "frames after it leave the ped where it is: nothing taken, released or placed by the bots");
+    hitFrame();
+    Check(r.e.row() != "-" && r.w.ped[7].taken, "a new hit on the same ped starts a bot again");
+}
+
 void HitReact(char** argv, bool verbose) {
     std::printf("hitreact: BotStateHitReactGame on the host's bot\n");
     EnemyAnim ea(argv[1], argv[2]);
@@ -799,6 +840,7 @@ int main(int argc, char** argv) {
         HitReact(argv, verbose);
         Throw(argv, verbose);
         Carry(argv, verbose);
+        Forget(argv);
     } catch (const std::exception& e) {
         std::printf("FAIL  %s\n", e.what());
         return 1;
