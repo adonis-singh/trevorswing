@@ -2447,3 +2447,25 @@ the image, not on a behavior.
 4. Nothing was run in GTA: the live check is the lead's.
 5. Why the round stops here: the hosting with its env, the rig's comparison with the take, 19 host mutants and the replay's extension took the
    worker's context; item 3 is six functions with an oracle and would have been a half port.
+
+## Lead review of round twenty-five (claude, 2026-10-13)
+
+Cherry-picked on main fb98263bc in data/worktrees/claude-phase1, where claude-combatfix round five (HeroStateJumpToAirTarget) had
+changed `BotTargetFlags` too: one conflict there, resolved to this round's line (the bit read from the knock up's WAMTarget image)
+under that round's comment. Whole tree built; the plugin's cross build passes (gta.sh reload).
+- [run] 33 of 33 exact names: the knock up's oracles and four replays (knockupenv-2 new), the other bot oracles, webthrow_host (105
+  checks), enemy_host, hit_audio_host, the press, web and melee host tests, and jump_to_air_host and combat_events_host from the
+  rounds merged meanwhile.
+- Lead host mutants in enemy.cpp, together: `BotMoverGround`'s clock sign turned round and no bit from the knock up's image:
+  enemy_host, webthrow_host and jump_to_air_host all fail. Restored.
+- Live (GTA, plaza), no fatal line, enemy_generic=0/0:
+  - y25-launch-20261013-084919 (`--peds 1 --presses 1 --survive --launch 0.5 --launch-wait 3 --sound`): in a 10-a-second strip the
+    ped leaves the top of the picture after the launcher, is gone for about 0.7 s and comes down beside Trevor. The height itself was
+    not measured live; the rig's is within 8.3 mm of dev/enemyreact-2's 40 rows.
+  - y25-air (`--launch 0.9 --jump 0.3 --presses 2`): the A of `--jump` now falls in the launcher's window: melee_synced 68,
+    jump_to_air_target 24, fall 5, melee_air 54, swing_kick. y25-jta (`--launch-jump 1.05 --presses 4`): jump_to_air_target 24,
+    melee_air 32, swing_kick, a ground melee_synced. y25-two: dead at 0.89 and 1.85 s.
+- For the next rounds: the communicator's three setters are the hero's (0x848f50 from HeroStateJumpToAirTarget's vf15, 0x848f20,
+  0x848ef0); the host's `Bot::KnockUp::comm` is where they write (claude-combatfix round six). PopUp_Flail / React_Flail are not in
+  the hunter's bake (a request would be fatal in the plugin; guarded): to bake. BotStateHitReactGame and BotStateKnockback are still
+  to port.
