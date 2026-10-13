@@ -197,6 +197,13 @@ def main() -> None:
     if arm:
         print(f"ARM: {len(arm)} rows with a rope on the right hand before the release: forearm-to-line angle mean {sum(x[1] for x in arm) / len(arm):.1f} max {max(x[1] for x in arm):.1f} deg; "
               f"line-to-thing (horizontal) mean {sum(x[2] for x in arm) / len(arm):.1f} max {max(x[2] for x in arm):.1f} deg")
+        for name, lo, hi in (("pull and spin start", w0, release - 95), ("spin", release - 95, release - 37), ("throw (the last 37 rows)", release - 37, release)):
+            part = [x for x in arm if lo <= x[0] < hi]
+            if part:
+                print(f"   {name}: {len(part)} rows, forearm-to-line mean {sum(x[1] for x in part) / len(part):.1f} max {max(x[1] for x in part):.1f}; line-to-thing mean {sum(x[2] for x in part) / len(part):.1f}")
+        hs = [float(rows[i]["heading"]) for i in range(release - 95, release + 1)]
+        steps = [abs((b - a_ + 180) % 360 - 180) for a_, b in zip(hs, hs[1:])]
+        print(f"   Trevor's heading steps over the spin and the throw: max {max(steps):.1f} deg a row, mean {sum(steps) / len(steps):.1f}; total turned {sum((b - a_ + 180) % 360 - 180 for a_, b in zip(hs, hs[1:])):.0f} deg")
         for i, f1, f2 in arm[:: 3]:
             h = float(rows[i]["heading"])
             print(f"   row {i - w0:3d} heading {h:7.1f} forearm-line {f1:6.1f} line-thing {f2:6.1f}")
