@@ -303,7 +303,7 @@ void GtaThreats::steer(int ped, int self, Attacker& a, float dist, bool hold, fl
             radius = kPreferred + (attempt == 0 ? 0.0f : random(-1.5f, 3.0f));
             angle = bearing + random(-0.35f, 0.35f) * float(1 + 2 * attempt);
         } else {
-            radius = std::clamp(dist + random(-1.5f, 1.5f), kBandLo, kBandHi);
+            radius = std::clamp(dist + random(-1.5f, 1.5f) + 0.3f * (kPreferred - dist), kBandLo, kBandHi);  // a pull to the preferred range
             angle = bearing + float(a.strafe) * random(0.45f, 1.0f);  // 26 .. 57 deg round him: the chord stays 5.9 m from him at least
         }
         const GVec want = {me.x + std::cos(angle) * radius, me.y + std::sin(angle) * radius, from.z};
