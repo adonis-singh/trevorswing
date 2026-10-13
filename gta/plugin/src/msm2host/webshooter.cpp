@@ -1250,5 +1250,11 @@ const std::vector<WebShot>& HostWebShooter::flying() const { return m_->flying; 
 std::vector<HostWebShooter::WallStick> HostWebShooter::takeWallSticks() { return std::exchange(m_->wallSticks, {}); }
 std::vector<int> HostWebShooter::takeWebbedOpen() { return std::exchange(m_->webbedOpen, {}); }
 std::vector<int> HostWebShooter::takeWebHits() { return std::exchange(m_->webHits, {}); }
+bool HostWebShooter::shellHeld(int ped) const {
+    const auto it = m_->targets.find(ped);
+    if (it == m_->targets.end()) return true;
+    const ws::Tracker& t = it->second->t;
+    return !(0.0f >= t.at<float>(ws::Tracker::kAmount)) || t.at<uint32_t>(ws::Tracker::kEffect) != 0;
+}
 
 }  // namespace msm2host

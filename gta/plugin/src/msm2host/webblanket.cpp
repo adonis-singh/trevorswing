@@ -27,10 +27,9 @@ constexpr uint32_t kBc1 = 71;  // DXGI_FORMAT_BC1_UNORM
 constexpr uint32_t kMaskSize = 512;
 constexpr int kGrid = 6;  // the model's joints r1_c1 .. r6_c6
 // OURS (header): the victim's body as spheres along his bones; a lift of each joint along its own up against GTA's depth fighting (a joint that a
-// near-level ray laid on the ground is the nudge along that ray, a millimetre, over it); how many blankets lie at once.
+// near-level ray laid on the ground is the nudge along that ray, a millimetre, over it).
 constexpr float kTorso = 0.17f, kLimb = 0.09f, kLift = 0.02f;
 constexpr Mat4 kIdentity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
-constexpr size_t kMostBlankets = 2;
 // The GTA peds as MSM2's enemy (hero_audio.h): the unarmed Kraven hunter, whose status effects config names the web shell.
 constexpr const char* kEnemyActor = "characters/enemy/enm_kraven_unarmed/actors/enm_kraven_melee.actor";
 // OURS (shell()): the shell a little wider than the body, how many peds wear one, its pieces per triangle side (8,934 triangles of 1 to 2 cm, drawn whole).
@@ -285,6 +284,7 @@ struct HostWebBlankets::Impl {
         bool wall;       // a web-to-wall blanket (BotStateWallStuck's)
         float fade = -1.0f;  // seconds of the dissolve left, negative while whole
         std::vector<Mat4> joints;
+        Vec3 bound{};        // the pose's bounds' centre in the frame's space (crowd())
         std::unique_ptr<msm2::blanket::Blanket> state;       // the component
         std::vector<msm2::blanket::Hit> hits[msm2::blanket::kJoints + 1];  // the sweeps' answers (the last: the centre's), collected at the next update as the original's asynchronous queries are
     };
@@ -489,6 +489,7 @@ struct HostWebBlankets::Impl {
         s.maxLineCheck = p.maxLineCheckLength, s.maxInitial = p.maxDistFromIdealInitial, s.maxStretch = p.maxDistFromIdealStretch;
         s.radius = std::max(p.collisionRadius, 0.0f), s.lead = 1.0f, s.dissolve = -1.0f, s.dissolveTime = p.dissolveTime;
         s.reissue = 0.25f, s.follow = 0.25f, s.retry = 0.175f;
+        s.time = clock;
         msm2::blanket::SetupIn in;
         in.point = centre;
         // The Prius' hints the victim has (0x16cdc90 asks his model; here GTA's bones by MSM2's names).
@@ -532,6 +533,13 @@ struct HostWebBlankets::Impl {
         // The pose 0x16ced50 writes (the joints in the frame's space), under the actor's transform, which 0x16d1380 sets to the frame.
         Mat4 pose[msm2::blanket::kJoints];
         msm2::blanket::Pose(s, pose);
+        // OURS: the bounds' centre is the middle of the pose joints' box (MSM2: the model's bounds under the pose, 0x292c210, not read).
+        Vec3 low{1e9f, 1e9f, 1e9f}, high{-1e9f, -1e9f, -1e9f};
+        for (const Mat4& m : pose) {
+            low = {std::min(low.x, m.r[3].x), std::min(low.y, m.r[3].y), std::min(low.z, m.r[3].z)};
+            high = {std::max(high.x, m.r[3].x), std::max(high.y, m.r[3].y), std::max(high.z, m.r[3].z)};
+        }
+        l.bound = {0.5f * (low.x + high.x), 0.5f * (low.y + high.y), 0.5f * (low.z + high.z)};
         for (int i = 0; i < kGrid; ++i)
             for (int j = 0; j < kGrid; ++j) {
                 Mat4 m = msm2::Mul(pose[i * kGrid + j], s.frame);
@@ -548,10 +556,20 @@ struct HostWebBlankets::Impl {
         l.ped = victim, l.normal = normal, l.wall = wall;
         if (!start(l, from, world)) return;
         lives.push_back(std::move(l));
-        // OURS: the oldest blanket goes when more than kMostBlankets lie (GTA's triangle budget).
-        for (size_t i = 0; i + kMostBlankets < lives.size(); ++i)
-            if (lives[i].fade < 0.0f) lives[i].fade = blanket->prius.dissolveTime;
     }
+
+    // The blankets' own limit (0x16cc990, msm2::blanket::Crowd) over the blankets in the order they came, and what it asks applied as the late
+    // update does (0x16d1380 -> 0x16cd5d0: the dissolve starts). The bots a blanket is asked to unstick are not freed (the host keeps no stuck bots).
+    void crowd() {
+        std::vector<msm2::blanket::Lying> list;
+        for (Live& l : lives) list.push_back({l.state.get(), &l.state->frame, l.bound});
+        msm2::blanket::Crowd(list);
+        for (Live& l : lives) {
+            if (l.state->request == 0 || l.fade >= 0.0f) continue;
+            l.fade = l.state->dissolve = blanket->prius.dissolveTime;
+        }
+    }
+    double clock = 0.0;  // seconds of frames, a blanket's time (component +0x1e0)
 };
 
 HostWebBlankets::HostWebBlankets(const as::Archives& archives) : m_(std::make_unique<Impl>()) { m_->archives = &archives; }
@@ -639,6 +657,8 @@ void HostWebBlankets::frame(bool playing, float clipTime, float dt, const Vec3& 
         return true;
     });
     m.sheets.clear();
+    m.clock += double(dt);
+    m.crowd();
     std::erase_if(m.lives, [&](Impl::Live& l) {
         const float whole = m.blanket->prius.dissolveTime;
         // 0x16ca970: the dissolve counts down to the actor's end; a blanket whose victim is gone ends at once.
@@ -648,6 +668,8 @@ void HostWebBlankets::frame(bool playing, float clipTime, float dt, const Vec3& 
         return false;
     });
     std::erase_if(m.worn, [&](Impl::Worn& w) {
+        // 0x16e7c60: the shell is removed when the web status has no build-up left and its effect has ended. OURS: over half a second.
+        if (w.fade < 0.0f && !world.webbed(w.ped)) w.fade = 0.5f;
         if (w.fade >= 0.0f && (w.fade -= dt) <= 0.0f) return true;
         if (!m.wear(w, world)) return true;
         m.sheets.push_back({&m.shell->model, &m.shell->mask, w.joints, w.fade >= 0.0f ? 1.0f - w.fade / 0.5f : 0.0f, w.ped, kShellCut});

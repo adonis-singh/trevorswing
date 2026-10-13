@@ -149,7 +149,7 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x3093b20, (const void*)&s_one);
   o.exe.patch_jump(0x29ba730, (const void*)&s_messageTarget);
   o.exe.patch_jump(0x2a3eea0, (const void*)&s_message);
-  // .data 0xa019980, the identity matrix, is set by a dynamic initializer the oracle's image does not run; 0xb87ad90 is the debug draw's switch.
+  // .data 0xa019980, the identity matrix, is set by a dynamic initializer the oracle's image does not run; 0xb87ad90 is the count of the blankets' list, whose first blanket runs the limit 0x16cc990 at the update's end (blanket_crowd_oracle).
   o.exe.ref<Mat4>(0xa019980) = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
   o.exe.ref<uint32_t>(0xb87ad90) = 0;
   // The pose write: the names' table 0xb87acf0 (0x16ca510 fills it at run time), the pose's array, the model's joints, the bounds.

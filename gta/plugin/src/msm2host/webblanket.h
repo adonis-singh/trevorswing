@@ -29,10 +29,13 @@
 //  - WHEN. The event fires when the move's clock (the hero clip's, which the guest shares) passes it; MSM2 counts it on the bot's ragdoll state. The wall's
 //    blanket comes when the host pins the ped (MSM2: BotStateWallStuck's first update 0x897d60, unless its enter data's value at +0x1d0 is negative, when it
 //    waits for the state's byte +0xf4; who sets that is not read).
-//  - HOW LONG. As MSM2: no timer; the blanket goes with its victim (0x16ca970) and dissolves over DissolveTime when, with every sweep answered, none
-//    of its joints lies on him (0x16ced50). MSM2 also dissolves it on a request (+0x1a0, applied by 0x16d1380 and set by event handlers on the victim and
-//    on what the blanket lies on) and from the bot's side (0x7805f0, 0x7817e0, 0xae2800): those events are not named and not hosted. OURS: two blankets
-//    at most (GTA's triangle budget), the oldest dissolving.
+//  - HOW LONG. As MSM2: no timer. A blanket ends (a) with its victim (0x16ca970); (b) dissolving over DissolveTime when, with every sweep answered,
+//    none of its joints lies on him (0x16ced50); (c) by the blankets' own limit (0x16cc990, ported: two within 0.5 m become one, the first with two more
+//    within 1.5 m or four more within 2.5 m goes), which sets the request +0x1a0 that the late update 0x16d1380 applies. NOT hosted: (d) a
+//    WebBlanketDeactivateEvent (0x72636819: KillDecal, UnstickBot) on the victim, a clip event of the bot's own animations (handler 0x16cdc70); (e) the
+//    bot's side (0x7805f0, 0x7817e0, 0xae2800, not traced); the freeing of the bots a blanket holds when it is asked to unstick. (A DestroyedStateEvent
+//    or TransformationCompleteEvent of an entity a joint lies on is no end: that joint's sweep is asked again 0.25 s later, handler 0x16ce6b0; the host's
+//    vehicles send neither.) OURS: the bounds' centre the limit measures by (the middle of the pose joints' box).
 //  - A LIFT of 0.02 m of each joint along its own up, against GTA's depth fighting.
 //  - THE DRAWING (webmesh.h): the skinned sheet cut into small triangles, each drawn by the shape texture's cover of it, unlit white. MSM2's material adds
 //    noise, normals and the hero's web colour; the muzzle flashes at the hero's hands (the hero clip's webBlanket_MuzzleFlash_L / R) are not drawn.
@@ -69,6 +72,8 @@ struct WebBlanketWorld {
     // The world's collision (not the peds). *entity: 0 for the map, else the scene's handle of the moving thing met (a vehicle).
     virtual bool ray(const Vec3& from, const Vec3& to, Vec3* hit, Vec3* normal, int* entity) = 0;
     virtual bool entity(int /*id*/, Mat4* /*m*/) { return false; }          // such a thing's matrix; false when it is gone
+    // The web shell's test (StatusEffectTrackerWebbed 0x16e7c60): false when the ped's web status runs with no build-up left and no effect applied.
+    virtual bool webbed(int /*ped*/) { return true; }
 };
 
 // The shape texture's net (its green channel), size x size, row 0 at v = 0.
@@ -109,10 +114,14 @@ public:
     // 0x16e7120 "_webImpact_initial"): a look variant of the bot's own model by that name, else the config's InitialShell, else (without
     // OnlyUseFullShellForFullStatus) its FullShell; at the full status "_webImpact_full" / FullShell. The Kraven hunter's config has only FullShell
     // (enm_male_webwrap_anim.model, 107 joints, the web blanket's material), so that is the shell from the first hit. It is matched joint by joint to the
-    // bot (0x16e8160) and removed by 0x16e79e0 (two handlers the tracker registers and 0x16e7c60: not traced to their events).
+    // bot (0x16e8160) and removed by 0x16e79e0: (a) by the tracker's own update 0x16e7c60 when the build-up is 0 and the StatusEffectWebbed no longer
+    // applied (hosted: WebBlanketWorld::webbed; a dead ped's tracker is dropped by the host, so his shell stays with the body); (b) at an
+    // ActiveFinisherStartedVictimSideEvent when the config has DestroyWebShellOnFinisher (handler 0x16e7660); (c) at a
+    // StatusEffectTrackerWebbedBlockWebShellEvent, a clip event that blocks the shell for its Duration (0x16e7740); with DissolveWebShellOnDeath the
+    // update ends the effect of a bot that is no longer alive. (b), (c) and the config's three flags are not hosted.
     // OURS: the pose (GTA gives bone places: the torso's joints go rigidly with the torso frame of the chest, spine_B and the upper arms, at the ped's
-    // shoulder width and kShellLoose wider; an upper arm, forearm, thigh and shin are turned to point along GTA's bones; no twist, no hands), that it
-    // stays while the ped is there, kMostShells at most. Not hosted: the model's look variants, the front / back material mappings (the hunter's
+    // shoulder width and kShellLoose wider; an upper arm, forearm, thigh and shin are turned to point along GTA's bones; no twist, no hands), the half
+    // second it takes to go, kMostShells at most. Not hosted: the model's look variants, the front / back material mappings (the hunter's
     // config has none), the web colour (0x16e8010).
     void shell(int ped);
     // The frame: the move's clock while its clip plays (a clock that went back rearms the events), and every blanket's age. hero: the attacker's
