@@ -231,3 +231,18 @@ every melee move). Twice I converted a decimal constant of Hex-Rays to the wrong
   test that loads the graph aborts on it since. ground_host (with the fight scenario), hit_effects_replay and the twelve tests around them passed before
   that, on TSAG0005; they are not rerun on the new data. just_frame_host, hit_effects_host, impact_sound_host and the oracles do not load it and pass now.
 - Nothing of this round ran in a game.
+
+## Lead review of round four, merged (2026-10-13 03:35)
+
+On main e9c10eb64 already, whole tree built; 21 tests pass (ground_host with the fight scenario, just_frame_host,
+just_frame_oracle, state_alerted_idle_oracle, the idle oracles and replays, the hit effects' tests, the host tests
+round them). Mutants of mine: the just-frame window without its half and its age test made >=: 74,269 mismatches of
+2,300,074 checks; the press compared against the move's start alone: 65,705; the alerted idle's mode range cut to
+1 .. 2: 59,662 of 6,000,000.
+Live (GTA booted 02:10, this build), no fatal: ai-kill-20261013-021438 (one X on a ped, ten seconds recorded after
+it; combat_check has --tail now): idle_v97db1e9e before the fight, combo_ground_1_v32faf816 129 frames,
+idle_v71a6c6bb 301 frames (5.0 s: the alerted idle), aggrostand_to_stand 121 frames, idle_v97db1e9e. On the frames:
+the ready stance through second 6, upright from second 8. PENDING defect 12 is fixed on the host; it needs the
+user's eye on a clip.
+Not looked at live: the perfect-hit sweetener (it needs a press within a few frames of the impact: the next round
+gives the harness a way to time one).
