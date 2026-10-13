@@ -9,7 +9,9 @@
 //    must give the recorded state's params, phase, times left, gravities, velocities. Three answers are not in the take and are TRIED over their few
 //    values, the first that gives the recorded state counted: the bot hit-paused or not, the communicator's state (none, 2, 4), the setting
 //    0x2daf300 at its two ends (the descent's step is dt or dt / 2). Not compared: the facing when the clip turns it, the pull's height, the loop's
-//    instance. Frames where the AirCombatMotion may give the height (flag 0x40 with a handle) or the clip's root gives the travel are counted apart.
+//    instance. Frames where the AirCombatMotion may give the height (flag 0x40 with a handle) are replayed on a take that holds ku_airstep
+//    (re/specs/enemyreact/knockup_env.spec: 0xfaa950's answer and height step, the call inside the Update by its thread and time) and counted apart
+//    on a take without it; frames where the clip's root gives the travel are counted apart.
 // Usage: bot_knockup_replay <take>
 #include <cstdio>
 #include <cstring>
@@ -30,7 +32,8 @@ template <class T> T at(const uint8_t* p, size_t off) {
 struct Env final : bot::KnockUpEnv {
   const uint8_t* post = nullptr;  // the recorded state after
   uint8_t xf[0x90] = {}, comm[0x90] = {}, target[0x120] = {}, modifier[0x80] = {}, mover[0x780] = {}, root[0x78] = {}, inst[0x410] = {};
-  bool hasModifier = false, paused = false, enter = false, rootAsked = false;
+  bool hasModifier = false, paused = false, enter = false, rootAsked = false, airAnswer = false;
+  float airStep = 0.0f;  // 0xfaa950's answer and its height step (ku_airstep)
   float setting = 1.0f;
   void Note(uint32_t, uint32_t) override {}
   float Clock(uint8_t) override { return at<float>(post, bot::kKuPhase + 4); }
@@ -68,7 +71,10 @@ struct Env final : bot::KnockUpEnv {
   uint32_t Xorshift() override { return 0; }
   float Setting() override { return setting; }
   bool Floating() override { return false; }
-  bool AirMotionStep(float*) override { return false; }
+  bool AirMotionStep(float* dy) override {
+    if (airAnswer) *dy = airStep;
+    return airAnswer;
+  }
   const uint8_t* RootBlock() override { return root; }
   bool Damager() override { return false; }
   void DamagerPosition(float[3]) override {}
@@ -102,7 +108,11 @@ bool Same(const uint8_t* a, const uint8_t* b, size_t from, size_t to, std::initi
 int main(int argc, char** argv) {
   if (argc < 2) return std::fprintf(stderr, "usage: bot_knockup_replay <take>\n"), 2;
   ts::Checker k{"bot_knockup_replay"};
-  const ts::Recording rec = ts::Recording::load(argv[1], {"re_knockup", "ru_knockup"});
+  const ts::Recording rec = ts::Recording::load(argv[1], {"re_knockup", "ru_knockup", "ku_airstep"});
+  std::vector<ts::Call> airSteps;
+  bool hasAirSteps = false;
+  for (const auto& [id, hook] : rec.hooks)
+    if (hook.name == "ku_airstep") hasAirSteps = true, airSteps = rec.calls("ku_airstep");
 
   int enters = 0, entersRoot = 0;
   for (const ts::Call& c : rec.calls("re_knockup")) {
@@ -135,15 +145,21 @@ int main(int argc, char** argv) {
                 at<float>(st, bot::kKuUpLeft), at<float>(st, bot::kKuVy));
   }
 
-  int updates = 0, air = 0, rootTravel = 0, unexplained = 0, pausedN = 0, commN[3] = {}, halfStep = 0, ended = 0;
+  int updates = 0, air = 0, airReplayed = 0, airTrue = 0, rootTravel = 0, unexplained = 0, pausedN = 0, commN[3] = {}, halfStep = 0, ended = 0;
   for (const ts::Call& c : rec.calls("ru_knockup")) {
     const auto pre = c.pre_dump("st");
     const auto post = c.post_dump("st");
     const float dt = c.pre_regs().xmm_f(1);
     const uint8_t flags = pre[bot::kKuParams + bot::kKpFlags], flagsB = pre[bot::kKuParams + bot::kKpFlagsB];
+    const ts::Call* airStep = nullptr;  // 0xfaa950 called inside this Update
+    for (const ts::Call& a : airSteps)
+      if (a.pre->tid == c.pre->tid && a.pre->qpc >= c.pre->qpc && a.post->qpc <= c.post->qpc) airStep = &a;
     if ((flags & 0x40) && at<uint32_t>(pre.data(), bot::kKuAir)) {
-      ++air;
-      continue;
+      if (!hasAirSteps) {
+        ++air;
+        continue;
+      }
+      ++airReplayed, airTrue += airStep && (airStep->post_regs().rax & 0xff);
     }
     if (at<float>(pre.data(), bot::kKuRootScale) > 0.0f) {
       ++rootTravel;
@@ -159,6 +175,7 @@ int main(int argc, char** argv) {
           env.post = post.data(), env.paused = paused, env.setting = half ? 0.0f : 1.0f;
           env.World(c.pre_dump("xf"), c.pre_dump("mv"));
           env.comm[0x4c] = kComm[ci];
+          if (airStep) env.airAnswer = (airStep->post_regs().rax & 0xff) != 0, env.airStep = at<float>(airStep->post_dump("dy").data(), 0);
           uint8_t st[bot::kKnockUpStateSize];
           std::memcpy(st, pre.data(), sizeof st);
           bot::KnockUpUpdate(st, dt, env);
@@ -177,7 +194,8 @@ int main(int argc, char** argv) {
   }
   if (!enters && !updates) throw std::runtime_error("the take has no BotStateKnockUp record");
   std::printf("%s: OnEnter %d replayed (%d read the clip's root travel: not replayed); Update %d replayed (%d hit-paused; communicator none / 2 / 4: %d / %d / %d; "
-              "descent at half step %d; phase 3 reached %d), %d not explained; apart: %d with the AirCombatMotion, %d on the clip's root travel\n",
-              argv[1], enters, entersRoot, updates, pausedN, commN[0], commN[1], commN[2], halfStep, ended, unexplained, air, rootTravel);
+              "descent at half step %d; phase 3 reached %d; %d with the AirCombatMotion asked, its answer yes in %d), %d not explained; apart: %d with the "
+              "AirCombatMotion (no ku_airstep in the take), %d on the clip's root travel\n",
+              argv[1], enters, entersRoot, updates, pausedN, commN[0], commN[1], commN[2], halfStep, ended, airReplayed, airTrue, unexplained, air, rootTravel);
   return k.report();
 }
