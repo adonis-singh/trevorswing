@@ -49,7 +49,8 @@ struct WebStrikeHooks {
     virtual bool animTransition(const msm2::state::TransitionWindow& w) = 0;
     // HTM +0x268 TransitionWebYank from the line fire's CheckTransitions on a ped (its matrix): true when a yank
     // state was requested (Ported's HostSyncedThrow).
-    virtual bool yank(int ped, const Mat4& world) = 0;
+    // held: the web yank button was down for MSM2's yank hold (0.26667 s) at some time in this line fire, whether or not it is still down.
+    virtual bool yank(int ped, const Mat4& world, bool held) = 0;
     // The hero camera ([cache+0x108] HeroCameraManager) the strike states drive: FollowController forced mode slot 1
     // (0xf7df50; mode < 0: the current mode) and its clear 0xf7bfc0, the target mode / release (+0x80 / +0x84), the
     // web strike camera module (mode 0xb: target 0xf79810, timer 0xf797b0, release 0xf79850), override slot 0's

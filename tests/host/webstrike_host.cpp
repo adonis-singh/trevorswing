@@ -38,14 +38,14 @@ int main(int argc, char** argv) {
     Script held, tap;  // the one-hit rule on, as the plugin starts
     held.yFrames = 96, held.frames = 480;
     tap.yFrames = 6, tap.frames = 360;
-    {  // 1. Y held 1.6 s at an unarmed ped 5 m ahead: the yank's kick throw.
+    {  // 1. Y held 1.6 s at an unarmed ped 5 m ahead: the yank's web throw (OURS: the ped swung round on the web; MSM2's kick throw only when the web throw declines).
         PedWorld w;
         w.ped[7].m = PedAt(0, 5);
         const Result r = Run(argv, w, held);
         show("Y held 1.6 s, unarmed ped 5 m ahead", r);
         Check(!r.threw, "held, unarmed: no exception");
         Check(r.after("idle", "web_line_fire"), "held, unarmed: the ground idle takes the line fire");
-        Check(r.after("web_line_fire", "synced_throw"), "held, unarmed: the line fire's yank reaches the kick throw (HeroStateSyncedThrow)");
+        Check(r.after("web_line_fire", "web_whip") && r.frames("synced_throw") == 0, "held, unarmed: the line fire's yank reaches the web throw (web_whip), not the kick throw");
         Check(std::abs(r.frames("web_line_fire") - 50) <= 1, "held, unarmed: the line fire lasts the takes' 50 frames (+- 1): " + std::to_string(r.frames("web_line_fire")));
         Check(r.lines.size() == 2 && r.maxLines == 2, "held, unarmed: two lines are out when the yank is taken (0x12887c0)");
         const Result::Line* right = nullptr;
@@ -56,8 +56,8 @@ int main(int argc, char** argv) {
               "held, unarmed: WebYank_Intro_2H's line, left hand, ends at the ped's neck (WebLineLocationLocator igLoc_neck of kGuest1)");
         Check(right && left && right->entity == left->entity && right->entity != 0, "held, unarmed: both lines are on the target (the manager's entity, 0x1032f00)");
         Check(r.taken, "held, unarmed: the throw takes the ped (the bot host's synced guest)");
-        Check(r.deathState == "synced_throw" && r.pedHits == 1 && r.deadAtEnd, "held, unarmed, one hit: the ped lives through the line fire and dies in the throw, hit once");
-        Check(r.carryTakes == 0, "held, unarmed, RB up: no web throw");
+        Check(r.deathState == "web_whip" && r.pedHits == 1 && r.deadAtEnd, "held, unarmed, one hit: the ped lives through the line fire and dies in the throw, hit once");
+        Check(r.weaponTakes == 0 && r.frames("web_whip") > 150, "held, unarmed, RB up: the web throw with its spin (longer than the weapon whip's 103 frames)");
     }
     {  // 1b. The same with RB down when the line fire asks for the yank (0.6 .. 1.0 s into the hold, as the lead's live rt7-spin2): the web throw on the ped
        //     (HostWebWhip::requestObject; Ported's yank hook).
@@ -76,14 +76,32 @@ int main(int argc, char** argv) {
         Check(r.deathState == "web_whip" && r.deadAtEnd, "held with RB, unarmed, one hit: the ped lives through the line fire and dies in the web throw");
         Check(idleAtEnd(r), "held with RB, unarmed: back in the ground idle");
     }
-    {  // 1c. RB down only before the question (0.15 .. 0.55 s): the kick throw.
+    // 1c. The hold is MSM2's yank hold (0.26667 s, YankButton 0x128c250), not the button's state when the line fire asks (0.43 s in for an unaware ped, 0.83 s for an aware
+    //     one): Y held 0.35 s and let go is a throw, at any distance, of an aware ped and of an unaware one (the user, 2026-10-13: "Whenever I try holding triangle on
+    //     them, it just web zips to them and goes to their back and does the back finisher"). Y held 0.2 s is a tap: the strike.
+    for (const bool aware : {true, false})
+        for (const float dist : {1.5f, 5.0f, 10.0f}) {
+            PedWorld w;
+            w.ped[7].m = PedAt(0, dist);
+            w.ped[7].aware = aware;
+            Script sc = held;
+            sc.yFrames = 21, sc.frames = 600;
+            const Result r = Run(argv, w, sc);
+            const std::string name = std::string("Y held 0.35 s, ") + (aware ? "aware" : "unaware") + " unarmed ped " + std::to_string(int(dist * 10)) + " dm ahead";
+            show(name.c_str(), r);
+            Check(!r.threw && r.after("web_line_fire", "web_whip") && r.frames("synced_throw") == 0 && r.frames("melee_synced") == 0, name + ": the web throw, no strike");
+            Check(r.deathState == "web_whip" && r.deadAtEnd && idleAtEnd(r), name + ": the ped dies in the throw; back in the ground idle");
+        }
+    for (const bool aware : {true, false}) {
         PedWorld w;
         w.ped[7].m = PedAt(0, 5);
+        w.ped[7].aware = aware;
         Script sc = held;
-        sc.rbFrom = sc.yFrom + 9, sc.rbFrames = 24;
+        sc.yFrames = 12;
         const Result r = Run(argv, w, sc);
-        show("Y held 1.6 s with RB down 0.15 .. 0.55 s in, unarmed ped", r);
-        Check(!r.threw && r.after("web_line_fire", "synced_throw") && r.carryTakes == 0, "held, RB up again at the question: the kick throw");
+        const std::string name = std::string("Y held 0.2 s, ") + (aware ? "aware" : "unaware") + " ped";
+        show(name.c_str(), r);
+        Check(!r.threw && r.frames("web_whip") == 0 && r.frames("synced_throw") == 0 && r.frames("melee_synced") > 0, name + ": under the yank hold, the strike");
     }
     {  // 2. Y held at an armed ped: the web whip.
         PedWorld w;

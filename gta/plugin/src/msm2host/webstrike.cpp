@@ -67,6 +67,7 @@ constexpr uint64_t kRopeManagerId = 2, kSyncedId = 3;
 constexpr float kWlfF8078 = 1.0f, kWlfF807c = 0.5f, kWlfF190c = 0.65f;
 constexpr uint8_t kDirYank = 1, kStrikeCamera = 1, kRetargetOn = 0, kAltYank = 1, kAltYank2 = 1;
 constexpr float kPullTime = -1.0f, kYankHold = 0.26667f, kWindowRecent = 0.1f, kWindowMin = 0.2f;
+constexpr uint32_t kWebYankBot = 0xb513d2d6;  // the web yank button's action (port/state/web_line_fire_local.cpp YankButton)
 
 }  // namespace
 
@@ -80,6 +81,10 @@ struct HostWebStrike::Impl final : wl::LineEngine {
     std::optional<st::WebRushData> flightReq;
     bool flightRush = false;  // the request is HeroStateWebRushToMelee's
     bool meleeReq = false, fallReq = false, windowReq = false, yankReq = false;
+    // The web yank button's hold through the line fire: down this long without a break, and whether that reached MSM2's yank hold (kYankHold, YankButton 0x128c250's
+    // ButtonHeld). The yank's question to the hooks carries it: a hold let go before the fire clip's end is still a hold.
+    float yankDown = 0;
+    bool yankHeld = false;
     bool rush = false;  // Phase::Flight is HeroStateWebRushToMelee (the ground strike), else the TSF
     alignas(16) st::WebLineFireProc wlf{};
     alignas(16) st::WebLineFireLocal wlfl{};
@@ -753,7 +758,7 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         // first whenever the strike would start.
         bool yank(uint64_t t) {
             const WorldPed* p = t ? o.wam().pedInfo(t) : nullptr;
-            if (!p || !o.f->hooks->yank(p->entity, p->m)) return false;
+            if (!p || !o.f->hooks->yank(p->entity, p->m, o.yankHeld)) return false;
             o.yankReq = true;
             return true;
         }
@@ -1099,6 +1104,8 @@ void HostWebStrike::enter(const WebStrikeFrame& f) {
     m.phase = Impl::Phase::LineFire;
     m.enterTime = f.now;
     m.meleeReq = m.fallReq = false;
+    m.yankDown = 0;
+    m.yankHeld = false;
     m.flightReq.reset();
     std::memset(&m.wlf, 0, sizeof m.wlf);
     std::memset(&m.wlfl, 0, sizeof m.wlfl);
@@ -1118,6 +1125,8 @@ HostWebStrike::Next HostWebStrike::check(const WebStrikeFrame& f) {
     if (m.phase == Impl::Phase::LineFire) {
         Impl::LocalEngine le(m);
         const st::WebLineFireLocalGlobals g{kDirYank, kStrikeCamera, kPullTime, kYankHold, f.frame, kRetargetOn};
+        m.yankDown = f.input->down(kWebYankBot, true) ? m.yankDown + f.dt : 0.0f;
+        m.yankHeld = m.yankHeld || m.yankDown >= kYankHold;
         m.flightReq.reset();
         if (!st::WlflCheckTransitions(m.wlfl, g, le)) return Next::None;
         if (m.meleeReq) return Next::Melee;

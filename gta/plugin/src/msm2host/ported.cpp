@@ -8043,14 +8043,17 @@ private:
         void camStrikeRelease() override { msm2::camera::ModeB_Release(o->camera_.controller(), o->camera_.swingCalls()); }
         void camClearSlot0() override { o->camera_.clearSlot(0, false); }
         void camFollower(bool on, bool reset) override { o->camera_.followerEnable(on, reset, 0, o->now_); }
-        // STAND-IN for the yank's choice (HTM +0x268 with the target's reaction record, syncedthrow.h): the kick throw
-        // while the web strike button is still down when the line fire asks, on the ground.
-        bool yank(int ped, const Mat4& world) override {
-            if (!o->input_->down(kActDash, true) || o->moverFull().contactTime < 0.0f) return false;
-            // An armed ped is whipped (its weapon taken). An unarmed one is thrown: with RB down too (the whip's input in MSM2, whose yank reads RB for its
-            // pick) swung round on the web (the user, 2026-10-12: "real spin, ours on msm animation"), without it by the kick throw.
+        // STAND-IN for the yank's choice (HTM +0x268 with the target's reaction record, syncedthrow.h), on the ground, when the web strike button was held for MSM2's
+        // yank hold in this line fire or is down when the line fire asks. (It asked only for the button down at the question, 0.43 s in for an unaware ped and 0.83 s
+        // for an aware one: a hold let go before that became the strike. The user, 2026-10-13, playing: "how the hell do I throw people? Whenever I try holding
+        // triangle on them, it just web zips to them and goes to their back and does the back finisher".)
+        bool yank(int ped, const Mat4& world, bool held) override {
+            if (!(held || o->input_->down(kActDash, true)) || o->moverFull().contactTime < 0.0f) return false;
+            // An armed ped is whipped (its weapon taken). An unarmed one is swung round on the web and thrown ([ours] on MSM2's animation; the user, 2026-10-12: "real
+            // spin", and 2026-10-13 of the kick throw that a hold without RB gave: "theres no swing at all"). MSM2's own kick throw is what is left when the web throw
+            // declines the ped.
             if (o->webWhip_.request(o->webWhipFrameIn(), ped)) return o->whipNext_ = true;
-            if ((o->pad_.buttons & Pad::RB) && o->webWhip_.requestObject(o->webWhipFrameIn(), ped)) return o->whipNext_ = true;
+            if (o->webWhip_.requestObject(o->webWhipFrameIn(), ped)) return o->whipNext_ = true;
             return o->syncedThrow_.request(o->syncedThrowFrameIn(), ped, world);
         }
         bool animTransition(const st::TransitionWindow& w) override {
