@@ -121,6 +121,7 @@ struct HostWebWhip::Impl {
     uint32_t lastRequested = 0;  // the handle of the last class requested: the clip 0x3256ed0 (ConfigValue) reads
     std::vector<uint32_t> before;  // the layer-0 instances of the state before (graphRecord)
     Vec3 pedPos{}, heroPos{};
+    float relSmooth = 0.0f, relWeight = 0.0f;  // faceTarget: the web end's bearing in the hero's frame, smoothed, and its weight
     // The objects the state reaches through its cache, the ped and the lines: blocks the ports read and write (zero unless named).
     alignas(16) uint8_t cache[0x330]{}, graphRec[0x100]{}, swingObj[0x100]{}, mgrRec[0x100]{}, mi[0x300]{}, wamT[0x200]{}, hitReact[0x100]{}, heroConfig[0x1000]{};
     alignas(16) uint8_t lineObj[4][0x100]{}, posted[0x200]{}, scratch[0x200]{}, zero16[0x10]{}, wamUser[4][0x200]{};
@@ -360,8 +361,42 @@ struct HostWebWhip::Impl {
         return angle >= limit ? angle - 2.0f * kPi : angle;
     }
     // The carried target's frame, after the state's step and the graph advance; `released`: the state's throw flag (+0x39c bit 0) turned on in this step.
+    // OURS: the hero faces the thing on his web (the user, 2026-10-14: "his hands sometimes move weird depending on where he was looking and where the target was"). MSM2's own
+    // whip holds the weapon on the pose's right web end, so the arm reaches it whatever way it is; the circle here is ours (whipcarry.h) and the clip's root turn is applied by
+    // the mover only in part, so the arm swung in its own place while the thing circled and the line crossed him. Through the line, the pull (phases 0 .. 2) he faces the thing; in
+    // the spin (3) his facing is the thing's bearing less the web end's bearing in his own frame (smoothed, eased in), which puts the web end, the hand that holds the line,
+    // on the thing's bearing: the body turns with the circle. The throw (4) is the Local's own turn to the aim.
+    void faceTarget(bool released) {
+        if (what == Target::Weapon || released || carry.stage == WhipCarry::Stage::None || carry.stage == WhipCarry::Stage::Thrown) return;
+        const uint8_t phase = p.b[0x2fc];
+        if (phase >= 4) {
+            relWeight = 0.0f;
+            return;
+        }
+        const Vec3 o{f->hero.r[3].x, f->hero.r[3].y, f->hero.r[3].z};
+        const float dx = carry.pos.x - o.x, dz = carry.pos.z - o.z;
+        if (dx * dx + dz * dz < 0.25f) return;
+        float bearing = std::atan2(dx, dz);
+        if (phase == 3) {
+            if (const auto loc = f->anim->posedLocator(msm2::assets::NameHash("igLoc_RT_webEnd")); loc && loc->r[3].x * loc->r[3].x + loc->r[3].z * loc->r[3].z > 1.0f) {
+                const float raw = std::atan2(loc->r[3].x, loc->r[3].z);
+                if (relWeight <= 0.0f) relSmooth = raw;
+                float d = raw - relSmooth;
+                d -= 2.0f * kPi * std::floor((d + kPi) / (2.0f * kPi));
+                relSmooth += d * (1.0f - std::exp(-f->dt / 0.05f));
+                relWeight = std::fmin(1.0f, relWeight + f->dt / 0.15f);
+                bearing -= relSmooth * relWeight;
+            }
+        } else {
+            relWeight = 0.0f;
+        }
+        f->hooks->face({std::sin(bearing), 0.0f, std::cos(bearing)}, phase == 3);
+    }
     void carryStep(bool released) {
-        if (!carry.carried()) return;
+        if (!carry.carried()) {
+            faceTarget(released);
+            return;
+        }
         if (what == Target::Person && f->guests && !tr.classes.empty() && tr.classes.back() != carryClass) f->guests->carryClass(ped, carryClass = tr.classes.back());
         if (released) {
             const Vec3 dir = throwDir();
@@ -391,6 +426,7 @@ struct HostWebWhip::Impl {
             in.webEnd = &end;
         }
         carry.step(in);
+        faceTarget(false);
         if (what == Target::Object) f->world->carryMove(ped, carry.pos, f->dt, carry.turn);
         else if (f->guests) f->guests->carryPlace(ped, carry.holdMatrix(f->hero), g().LayerDuration(0) > 0.0f ? g().LayerTime(0) / g().LayerDuration(0) : 0.0f);
     }
@@ -1004,6 +1040,7 @@ bool HostWebWhip::requestObject(const WebWhipFrame& fr, int entity) {
         put<float>(m.data, 0x88, fr.perk ? fr.perk->holdLarge : 0.0f);
     }
     m.carry.line(person, c.half, c.halfHeight, m.pedPos);
+    m.relWeight = 0.0f;
     m.requested = true;
     return true;
 }

@@ -206,14 +206,15 @@ def main() -> None:
     looks = [tuple(float(v) for v in step.split("/")) for step in filter(None, a.look.split(","))]
 
     def hold(buttons: str, secs: float) -> None:
-        """The buttons down for secs, the right stick on --look's steps (seconds from the press)."""
+        """The buttons down for secs, the right stick on --look's steps (seconds from the press; a step may run on after the buttons are up)."""
         t_press, last = time.time(), None
-        while time.time() - t_press < secs:
+        while time.time() - t_press < max([secs] + [t1 for _, _, t1 in looks]):
             t = time.time() - t_press
             rx = sum(r for r, t0, t1 in looks if t0 <= t < t1)
-            if rx != last:
-                g.send(f"pad buttons={buttons} rx={rx}")
-                last = rx
+            now = (buttons if t < secs else "", rx)
+            if now != last:
+                g.send(f"pad buttons={now[0]} rx={rx}" if now[0] else f"pad rx={rx}")
+                last = now
             time.sleep(0.01)
 
     if a.pre_look:
