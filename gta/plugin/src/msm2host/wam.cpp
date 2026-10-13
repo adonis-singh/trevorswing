@@ -754,10 +754,18 @@ struct HostWam::Engine final : wam::WamPickerEngine {
     void AnimConfigBegin(uint64_t asset) override { cfgHandle = uint32_t(asset); }
     float AnimConfigFloat(uint32_t hash) override { return o.hero_.animEvent(cfgHandle, hash); }
     float AnimConfigRange(uint64_t asset, uint32_t hash) override { return o.hero_.animEvent(uint32_t(asset), hash); }
-    // 0x3b5da0 / 0x3b5ec0 go to the actor's pose info component 0xad68900, which the host does not have (as its
-    // landings, ground.cpp): nothing on the host reads them.
-    void AnimRequest(const uint8_t*) override {}
-    void AnimPlay(uint32_t) override {}
+    // 0x3b5da0 / 0x3b5ec0 go to the actor's AnimRateWindowController 0xad68900 (msm2/anim_rate_window.h): the move's timed sections. The melee state that plays
+    // the move takes the request (takeRateRequest, HostMeleeSynced); 0x3b5ec0's sections come from the clip's DebugAnimRateWindow events, which no combat clip of
+    // the hero has: a request without sections.
+    void AnimRequest(const uint8_t* request) override {
+        std::memcpy(o.rateRequest_.data(), request, o.rateRequest_.size());
+        o.rateRequested_ = true;
+    }
+    void AnimPlay(uint32_t anim) override {
+        o.rateRequest_.fill(0);
+        std::memcpy(o.rateRequest_.data(), &anim, 4);
+        o.rateRequested_ = true;
+    }
     float AnimParam(uint64_t, uint32_t hash) override { return o.hero_.animParam(hash); }
 };
 

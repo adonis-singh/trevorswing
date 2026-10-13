@@ -100,6 +100,21 @@ void MeleeManager::dropGone() {
         if (slots_[i].joined && slots_[i].proxy.real && !guests_->syncDriven(slots_[i].ped)) slots_[i].proxy.real = nullptr;  // the reaction ended
 }
 
+// BotStateSyncedHitReact vf12 0x889c70 (read from the disassembly, no oracle): while the bot's manager lives, the hero's participant plays (its flags bit 1) and
+// the guest's sync window is not open yet (0x36a1040), the guest's clip keeps the rate the manager's CopyRates gave it; from then on the bot takes it back to 1
+// every frame, min(rate + 8 dt, 1) (dev/clipclock-1 4910: CopyRates' 2.829 from 0x36a3d0e, then 1.0 from 0x889cfe; the guest's clip steps at the hero's rate on
+// the two frames after the hit pause and at its own from the third). The bot state's update comes after the manager's pre-update and before the bot's advance.
+void MeleeManager::guestRates(float dt) {
+    for (size_t i = 0; i < slotCount_; ++i) {
+        Slot& s = slots_[i];
+        if (!(s.joined && s.proxy.real)) continue;
+        if (sync_.isPlaying(kHeroId) && !sync_.windowOpen(uint32_t(s.ped))) continue;
+        msm2::animgraph::Graph& g = s.proxy.real->graph();
+        const msm2::animgraph::Instance* c = g.Current(0);
+        g.SetRate(msm2::fmin_sse(float(msm2::sf(c ? c->rate : 1.0f) + msm2::sf(dt) * msm2::sf(8.0f)), 1.0f), 0);
+    }
+}
+
 void MeleeManager::frame(const Frame& f) {
     if (!live_) return;
     guests_ = f.guests;

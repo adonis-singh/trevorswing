@@ -229,6 +229,10 @@ public:
     void setRealDt(float realDt) { realDt_ = realDt; }
     void setGuests(std::vector<int> guests) { guests_ = std::move(guests); }
     bool heroHitPaused() const { return msm2::hitpause::IsPaused(heroPause_); }
+    // The move start's request to the hero's AnimRateWindowController (0x3b5da0's 0x108 bytes: the anim class, the count, eight sections), null when none came
+    // since the last one was taken. The state that plays the class takes it (HostMeleeSynced).
+    const uint8_t* rateRequest() const { return rateRequested_ ? rateRequest_.data() : nullptr; }
+    void rateRequestTaken() { rateRequested_ = false; }
     HitPauseShare* pauseShare() { return &share_; }
     bool impact(msm2::state::MeleeImpact* out);
     const uint8_t* impactComponent() const { return impact_ ? impact_->data() : nullptr; }
@@ -289,6 +293,8 @@ private:
     struct Actor;
     Actor* actor(uint32_t handle) const;
     WamHero& hero_;
+    std::array<uint8_t, 0x108> rateRequest_{};
+    bool rateRequested_ = false;
     WamRanged* ranged_ = nullptr;
     msm2::wam::Graph graph_;
     std::vector<uint8_t> meleeCfg_;                  // the HeroMeleeConfig image the context's +0x18 points at
