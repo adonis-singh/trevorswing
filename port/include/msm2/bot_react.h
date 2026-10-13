@@ -376,4 +376,92 @@ void DeathLocalUpdate(DeathLocal& l, float (*eventTime)(void*), void* ctx);  // 
 // not +0x8e bit 0 (with +0x5f clear).
 bool DeathLocalGate(const DeathLocal& l, DeathLocalEnv& env);
 
+// ---- BotReactFlyBackNodeDef's executor 0x4b30c0(behavior, the reaction's slot, hit, node def, phase) ----
+// docs/re/enemy-react.md "Round twenty-one". It builds BotStateFlung's params (0xa0 bytes, constructor 0x832d70) and changes the state: the launch
+// velocity from the node's ModifyDirectionData by its kind, gravity, drag, the time the default gravity comes back, the flight driver class.
+inline constexpr size_t kFlungParamsSize = 0xa0;
+enum : size_t {
+  kFpDamager = 0x24,   // u64 EntityHandle_FromEntity of the damager
+  kFpDamage = 0x2c,    // u32 the slot's damage hash (+0x1cc)
+  kFpTarget = 0x30,    // u64 the handle of the actor the flight is aimed at (BaseDirectionType 0: the damager's)
+  kFpPoint = 0x38,     // 3 f32 the point it is aimed at, when there is no actor
+  kFpAimed = 0x44,     // u8 the velocity was turned to the target
+  kFpVelocity = 0x48,  // 3 f32
+  kFpGravity = 0x54,   // f32 |gravity| (the constructor: 9.8)
+  kFpDrag = 0x58,      // f32 (<= 0)
+  kFpRestore = 0x5c,   // f32 RestoreDefaultGravityTime (the constructor: -1)
+  kFpKinetic = 0x64,   // f32 the kinetic component's +0x4c (else 1) times the node's +0x128
+  kFpNode134 = 0x6c,   // f32 the node's +0x134
+  kFpRailing = 0x70,   // f32 FlyBackOverRailing: the railing's height over the bot + 0.25, in 0 .. 1.5
+  kFpDriver = 0x78,    // u32 the flight driver class: 0 for a fly back that continues the synced reaction
+  kFpNode110 = 0x84,   // u32 the node's +0x110
+  kFpBlock = 0x88,     // the node's +0x160 .. +0x16c when +0x160 > 0, then +0x98 = 100
+  kFpFlags = 0x9c,     // u8: bit 0 the damager has component 0xb1e7120, 1 and 7 the hit react data's +0xa2 is clear, 2 ApplyDragToY, 3 the node's +0x170,
+                       // 5 the node's +0xc0, 6 the node's +0x172 (with the config's 0x3eeea0)
+};
+inline constexpr uint32_t kFlybackSpeedBased = 0x27a01fab, kFlybackDistanceBased = 0xfec8a114, kFlybackSpeedFromPitch = 0x2926d795,
+                          kFlybackImpactBiased = 0x719da14d, kFlyBackOverRailing = 0xf1c83d9a;
+class FlyBackEnv {
+ public:
+  virtual ~FlyBackEnv() = default;
+  enum What : uint32_t {
+    kAbilityUsed = 1,  // 0x4ac730(behavior), after the damager's ability scaled the speed
+    kAttacker,         // 0xa27300(the bot's actor, the damager's actor), for a fly back that does not continue the synced reaction
+  };
+  virtual void Note(uint32_t what) = 0;
+  // After the state change: the behavior's vf31(0, phase), 0x3676910(behavior +0x34, phase), 0x4b1810(behavior, slot, hit), 0x4b25a0(behavior, 1),
+  // 0x4b1350(behavior, 0).
+  virtual void Started(const uint8_t* slot, uint32_t hit, uint32_t phase) = 0;
+  virtual const uint8_t* SyncedState() = 0;                  // 0x327c1c0(behavior, BotStateSyncedHitReact's class, 0): its +0xed is read; null when not in it
+  virtual const uint8_t* Damager(const uint8_t* slot) = 0;   // 0x28a8970(slot +0x298): only passed on
+  virtual const uint8_t* Mover() = 0;                        // [[behavior +8] +0xf8]: +0x6dc the ground distance, +0x6b0 (read unchecked first, as the exe)
+  virtual const uint8_t* Move(uint32_t handle) = 0;          // 0xfbe2c0
+  virtual void ParamsInit(uint8_t* params) = 0;              // 0x832d70 (FlungParamsInit)
+  // [the HitReactGame's component +0x310] (0x69ade0; the exe reads it unchecked): its +0xa2.
+  virtual const uint8_t* HitReactData() = 0;
+  virtual const uint8_t* Component(uint32_t keyRva) = 0;     // 0x29bd860 / 0x29bea20 on the bot's actor
+  virtual const uint8_t* DamagerComponent(const uint8_t* damager, uint32_t keyRva) = 0;
+  virtual bool PacketFlag(const uint8_t* slot, uint32_t n) = 0;  // the slot's vf15(n)
+  virtual void BaseDirection(uint32_t type, const uint8_t* damager, const uint8_t* slot, float out[3]) = 0;  // 0x4afdd0
+  virtual uint64_t DamagerHandle(const uint8_t* damager) = 0;    // 0x34d2b10
+  // The hit react component's impact record (0x29bd7b0 of its +0x358; null without either): +0x48 its target's handle (with +0x74 set), +0x70 bit 0.
+  virtual const uint8_t* Impact() = 0;
+  virtual const uint8_t* ImpactTarget(const uint8_t* impact) = 0;      // 0x28a8970 of 0x609980: +8 and +0xc are read for its handle
+  virtual void Position(const uint8_t* actor, float out[3]) = 0;       // 0x378800
+  virtual void ImpactPoint(const uint8_t* impact, float out[3]) = 0;   // 0x609940 (asked with null too, as the exe)
+  virtual void ImpactDirection(const uint8_t* impact, float out[3]) = 0;  // 0x6097f0
+  virtual void BotPosition(float out[3]) = 0;                // 0x378800 of the bot's actor, zero without one
+  virtual const uint8_t* DamagerAbility(const uint8_t* damager) = 0;   // 0x4abe30
+  virtual float AbilityScale(const uint8_t* component) = 0;  // [0x157ff60(component) +0x58]
+  virtual uint32_t Xorshift() = 0;                           // 0x307ec20 (inside 0x38b4f0)
+  virtual const uint8_t* Array(const uint8_t* field) = 0;    // 0x3098730: an array field's elements
+  virtual bool FlungVelocity(float out[3]) = 0;              // 0x327c1c0(behavior, BotStateFlung's class, 0), then its velocity (+0xc0, 0x8333d0)
+  virtual uint32_t Custom(const uint8_t* slot, uint32_t hash) = 0;  // 0x3426610(out, 4, slot, hash); 0 without the data
+  // 0x4af390(behavior, direction, damager, base, the node's TargetBias, inAir, distance): true with the direction written.
+  virtual bool TargetBias(float direction[3], const uint8_t* damager, const float base[3], const uint8_t* bias, bool inAir, float distance) = 0;
+  virtual uint64_t Handle(uint32_t handle) = 0;              // 0x34d2ae0
+  virtual uint64_t Entity(const uint8_t* damager) = 0;       // 0x34d2ea0
+  virtual bool ConfigFlag() = 0;                             // [[behavior +8] +0x78] is there and 0x3eeea0 of it
+  virtual void ParamsActor(uint8_t* params) = 0;             // 0x833490(params, the bot's actor)
+  virtual void RailingPoint(float out[3]) = 0;               // 0xfb9f20(behavior +0x388)
+  virtual void SetState(const uint8_t* params) = 0;          // BotStateFlung (class 0x3f5600): 0x327c590 at once or the deferred list 0xc1e3d78
+  virtual void Effect(const uint8_t* elements, uint32_t count, uint32_t damager, uint32_t type) = 0;  // 0x4aeac0(behavior, the node's +0x118 array, +0x120, the damager's handle, slot +0x2a0)
+  virtual void WallReaction(const uint8_t* slot, const float velocity[3], float gravity) = 0;  // 0x4aecf0(behavior, slot, WallHitReactionTypeHeavy, 0, velocity, velocity, -|gravity|)
+  virtual void Predict(const uint8_t* params, float height) = 0;  // 0x832ff0(params, the bot's height over the mover's +0x6b0, out)
+  virtual int32_t FlagIndex(uint32_t i) = 0;                 // the i32 at 0x991f460 + 4 i (the file's: 1, 16, 32, 110, 101, 140, 3): a bit of behavior +0x370
+};
+// 0x832d70 (with the TransitionData base 0x3674cd0): BotStateFlung's params. Bytes +0x1d .. +0x23, +0x45 .. +0x47 and +0x9e .. +0x9f are not written; +0x9d
+// gets bit 0.
+void FlungParamsInit(uint8_t* params);
+// 0x4b1b70(behavior, slot, plug): the reaction continues the bot's synced reaction: the bot is in BotStateSyncedHitReact and the slot's +0x2d0 is the plug
+// with +0x2dc set, or the state's +0xed has (& 6) == 6.
+bool FlyBackContinues(const uint8_t* slot, uint64_t plug, const uint8_t* syncedState);
+// 0x4b30c0. behavior: its image (+0x370 flag bits, +0x388, +0x3b4, +0x3bc, +0x3c0, +0x3cc the repeat count, +0x3d0 the last fly back's damage hash, +0x3d4,
+// +0x498 are read and written). node: BotReactFlyBackNodeDef (nodeCls its vf1: kFlyBackOverRailing for the railing kind). The launch by the kind of the
+// node's ModifyDirectionData (+0xd0, its type +0xd8): none: zero velocity, gravity 9.8, drag -0.5. SpeedBased: OutgoingSpeed (lerped to OutgoingSpeedMax by
+// the kinetic multiplier) along the base direction pitched to OutgoingPitch from the hit's own pitch. DistanceBased: the speed and gravity that carry it
+// HorizontalDistance and VerticalDistance in FlightTime under FlightDrag. SpeedFromPitch: the entries around the hit's pitch, lerped. ImpactBiased: BasePitch
+// inside PitchMin .. PitchMax, eased to the hit's pitch outside. Then RetainPreviousVelocityOnRepeatedDamage, the target bias, the aim at the impact's target.
+void FlyBack(uint8_t* behavior, const uint8_t* slot, uint32_t hit, const uint8_t* node, uint32_t nodeCls, uint32_t phase, FlyBackEnv& env);
+
 }  // namespace msm2::bot

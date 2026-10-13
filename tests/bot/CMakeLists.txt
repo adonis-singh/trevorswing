@@ -24,3 +24,6 @@ target_link_libraries(bot_deathanim_oracle PRIVATE swingoracle)
 # Oracle test of BotStateDeathAnimGame and BotStateDeathAnimLocal (port/bot/death_state.cpp): the params, OnEnter, vf28, Update, the local state's gate.
 difftest(bot_deathstate_oracle deathstate_oracle.cpp)
 target_link_libraries(bot_deathstate_oracle PRIVATE swingoracle)
+# Oracle test of the fly back's executor 0x4b30c0 (msm2::bot::FlyBack), BotStateFlung's params 0x832d70 and the continue test 0x4b1b70.
+difftest(bot_flyback_oracle flyback_oracle.cpp)
+target_link_libraries(bot_flyback_oracle PRIVATE swingoracle)
