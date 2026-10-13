@@ -112,11 +112,14 @@ int main(int argc, char** argv) {
         int big = 0;
         for (int a = 1; a < 3; ++a) big = std::fabs(m[a]) > std::fabs(m[big]) ? a : big;
         const float f = m[big] != 0.0f ? w[big] / m[big] : 1.0f;
-        bool ok = f >= 0.0f;
+        // (a scale of 1 is the unscaled answer, which this frame's is not: that is a mismatch, counted below)
+        bool ok = f >= 0.0f && std::fabs(f - 1.0f) > 1e-3f;
         for (int a = 0; a < 3; ++a) ok = ok && std::fabs(m[a] * f - w[a]) < 2e-6f;
-        ok ? ++scaled : ++unexplained;
-        if (!ok) std::fprintf(stderr, "frame %llu: no one scale explains the answer (%.6f)\n", static_cast<unsigned long long>(u.frame), double(f));
-        continue;  // the driver after depends on the scale: not compared
+        if (ok) {
+          ++scaled;
+          continue;  // the driver after depends on the scale: not compared
+        }
+        ++unexplained;
       }
       k.eq_bytes({reinterpret_cast<const uint8_t*>(&got), 12}, {reinterpret_cast<const uint8_t*>(&want), 12}, "vf56's answer", u.frame);
       k.eq_bytes({drv + 0x3a0, 0x488 - 0x3a0}, u.post_dump("drv").subspan(0x3a0), "the driver's tail after vf56", u.frame);
