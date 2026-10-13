@@ -319,8 +319,10 @@ struct HostEnemies::ReactWorldOf final : msm2::bot::ReactWorld {
 // The WAMTarget state bits of a reacting bot as the hunters' carry them in the takes' react contexts (+0x4d8):
 // 0x8 launched into the air (0x240808 in a knock up), 0x40 hit reacting on the ground (0x243040).
 uint32_t HostEnemies::BotTargetFlags(const Bot& b) {
+    // Bit 3 (launched) only in the knock up: BotStateKnockUp's OnEnter sets it (0xfdd410 at 0x84878f) and the bot's state change clears the word (0xfddfa0); a synced
+    // reaction in the air has 0x40 as on the ground (dev/jumptoair-1: +0x10c 0x40 at 5945 .. 5947 and 5971 .. 5981 between the knock ups' 8).
     if (b.phase == Bot::Phase::KnockUp) return 0x8;
-    if (b.phase == Bot::Phase::Synced || b.phase == Bot::Phase::HitReact) return b.airborne ? 0x8 : 0x40;
+    if (b.phase == Bot::Phase::Synced || b.phase == Bot::Phase::HitReact) return 0x40;
     return 0;
 }
 
