@@ -21,6 +21,7 @@
 #include "msm2host/answers.h"
 #include "msm2host/attach_world.h"
 #include "msm2host/coords.h"
+#include "msm2host/handback.h"
 #include "msm2host/host.h"
 #include "msm2host/wam.h"
 #include "msm2host/input.h"
@@ -145,7 +146,7 @@ bool g_play = false;
 std::string g_faultKind;           // ctl `inject`: the failure the next tick makes
 volatile int* volatile g_nullPtr = nullptr;
 bool g_failRecover = false;        // ctl `inject recover`: the next recovery fails too
-std::vector<time_t> g_fatalTimes;  // wall clock of the recent fatals (core_tick)
+std::vector<long long> g_fatalTimes;  // wall clock of the recent fatals (core_tick)
 float g_recoverPause = 3.0f;       // seconds the host's entries stay off after the fatal being handled
 std::string g_notice;    // shown top-left while g_noticeLeft > 0
 float g_noticeLeft = 0;  // seconds
@@ -1888,11 +1889,8 @@ extern "C" __declspec(dllexport) int core_tick() {
         if (!g_play) std::abort();
         // Fatals within two minutes of each other make the pause longer (3, 10, 30, 60 s): a failure that repeats on every entry costs the player a rebuild now and then, not a
         // hand-back loop.
-        const time_t now = time(nullptr);
-        while (!g_fatalTimes.empty() && now - g_fatalTimes.front() > 120) g_fatalTimes.erase(g_fatalTimes.begin());
-        g_fatalTimes.push_back(now);
-        static const float kPause[] = {3.0f, 10.0f, 30.0f, 60.0f};
-        g_recoverPause = kPause[std::min<size_t>(g_fatalTimes.size(), 4) - 1];
+        const long long now = time(nullptr);
+        g_recoverPause = msm2host::RecoverPause(g_fatalTimes, now);
         bool recovered = false;
         std::string again;
         try {
@@ -1913,7 +1911,7 @@ extern "C" __declspec(dllexport) int core_tick() {
         }
         // The session's fatals outlive the next launch (play.sh empties out.txt).
         if (FILE* f = fopen((g_dir + "\\play_fatals.txt").c_str(), "ab")) {
-            fprintf(f, "%lld frame=%d state=%s %s%s%s\n", static_cast<long long>(now), MISC::GET_FRAME_COUNT(), state, what.c_str(), recovered ? "" : " | recover failed: ", recovered ? "" : again.c_str());
+            fprintf(f, "%lld frame=%d state=%s %s%s%s\n", now, MISC::GET_FRAME_COUNT(), state, what.c_str(), recovered ? "" : " | recover failed: ", recovered ? "" : again.c_str());
             fclose(f);
         }
         if (g_settings.notices)
