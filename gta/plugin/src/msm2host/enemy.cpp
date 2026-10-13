@@ -207,6 +207,8 @@ struct HostEnemies::Bot {
     // The melee move's preview (syncPreview): a private graph playing the guest class and its actor, until the bot's synced reaction joins the move.
     std::unique_ptr<BotGraph> preview;
     std::unique_ptr<GraphActor> previewActor;
+    std::function<bool(SyncedActor*)> managerJoin;  // the move's manager: its Join and Start of this guest (called at the synced reaction's start)
+    std::vector<uint32_t> heldSounds;  // clip SoundEvents (Wwise ids) that wait for the bot's next step (frame's posts)
     bool driven = false;  // Synced: the manager's placed transform is the bot's world (syncPlace), not the anchor formula
     // Carried: where the web holds the bot (its pelvis; carryPlace), the hero's clip phase, and whether the bot plays its own class of the hero's clip (then at that phase).
     Mat4 hold{};
@@ -384,8 +386,12 @@ void HostEnemies::startReaction(Bot& b, const msm2::wam::GraphNode& node, const 
                   ((DefGet<float>(def, 0xec) - DefGet<float>(def, 0xe8)) * u + DefGet<float>(def, 0xe8) + 1.0f);
         b.descend = DefGet<float>(def, 0xd8), b.tDescend = DefGet<float>(def, 0xdc);
         b.travel = DefGet<float>(def, 0xf4), b.drag = -std::fabs(DefGet<float>(def, 0xfc));
+        // A knock up that continues the bot's synced reaction keeps the playing clip: the executor's head (0x4b8a57, read) runs the continue test 0x4b1b70
+        // (the fly back's) and then sets the params' flag bit 0 and takes the playing instance's class; BotStateKnockUp's OnEnter (0x8487d8, read) requests
+        // the class only without that bit. The takes: every knock up after a synced reaction has the bit and the reaction's class (dev/enemyreact-2: nine,
+        // the launcher's 0x0b with React_KnockUp_Attack), and the lifted enemy's clip voice is heard once (dev/hitaudio-1 5346).
         const std::string driver = DefString(def, 0xa8);
-        if (!driver.empty()) b.graph.request(ClassHash(d, driver.c_str()), -1.0f);
+        if (!continues && !driver.empty()) b.graph.request(ClassHash(d, driver.c_str()), -1.0f);
         const Vec3 away = Pos(b.world) - Pos(hero.world);
         const float l = std::sqrt(away.x * away.x + away.z * away.z);
         b.dir = l > 1e-4f ? Vec3{away.x / l, 0.0f, away.z / l} : Vec3{b.world.r[2].x, 0.0f, b.world.r[2].z};
@@ -1232,7 +1238,7 @@ bool HostEnemies::syncActive(int ped) const {
 
 // STAND-IN: the preview graph (the guest instance the engine's manager finds at the hero's Start) is a private graph with its own variant history, the
 // ped's matrix its actor matrix. The bot stays Waiting: nothing of it is shown until its synced reaction joins.
-SyncedActor* HostEnemies::syncPreview(int ped, uint32_t guestClass) {
+SyncedActor* HostEnemies::syncPreview(int ped, uint32_t guestClass, std::function<bool(SyncedActor*)> join) {
     if (!world_) throw std::logic_error("enemy: a synced move before the first enemy frame");
     previews_.erase(ped);
     auto& b = bots_[ped];
@@ -1242,6 +1248,7 @@ SyncedActor* HostEnemies::syncPreview(int ped, uint32_t guestClass) {
     b->preview->request(guestClass, 0.0f);
     b->preview->advance(0.0f);
     b->previewActor = std::make_unique<GraphActor>(uint32_t(ped), b->preview->graph(), anim_.clips, anim_.rig);
+    b->managerJoin = std::move(join);
     b->driven = false;
     syncRefresh(ped);
     return b->previewActor.get();
@@ -1256,22 +1263,6 @@ void HostEnemies::syncRefresh(int ped) {
     b.previewActor->setObject(m, {1.0f, 1.0f, 1.0f});
 }
 
-// The bot's own actor once its synced reaction started (Phase::Synced, joined): from here the manager places it.
-SyncedActor* HostEnemies::syncJoin(int ped) {
-    const auto it = bots_.find(ped);
-    if (it == bots_.end()) return nullptr;
-    Bot& b = *it->second;
-    if (b.phase != Bot::Phase::Synced || !b.joined || !b.previewActor) return nullptr;
-    if (!b.driven) {
-        b.driven = true;
-        b.actor = std::make_unique<GraphActor>(uint32_t(ped), b.graph.graph(), anim_.clips, anim_.rig);
-        b.actor->setActorMatrix(b.world);
-        b.actor->setObject(b.world, {1.0f, 1.0f, 1.0f});
-        if (const ag::Instance* in = b.graph.current()) b.actor->markPlayed(*in);
-    }
-    return b.actor.get();
-}
-
 bool HostEnemies::syncDriven(int ped) const {
     const auto it = bots_.find(ped);
     return it != bots_.end() && it->second->driven && it->second->phase == Bot::Phase::Synced;
@@ -1284,6 +1275,7 @@ void HostEnemies::syncPreviewEnd(int ped) {
     Bot& b = *it->second;
     b.previewActor.reset();
     b.preview.reset();
+    b.managerJoin = nullptr;
     if (b.driven) {
         b.driven = false;
         b.actor.reset();
@@ -1462,6 +1454,13 @@ std::string HostEnemies::row() const {
     return s.empty() ? "-" : s;
 }
 
+// A clip SoundEvent of the bot's graph that posts (action 0) is kept for the frame's posts.
+void HostEnemies::keepSound(Bot& b, const msm2::animgraph::Graph::Event& e) {
+    if (!e.ev->authored) return;
+    const auto s = msm2::audio::BindAuthoredSoundEvent(*e.ev->authored);
+    if (s && s->id && s->action == 0) b.heldSounds.push_back(s->id);
+}
+
 void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
     world_ = &w;
     now_ += double(dt);  // the react graph's game clock (only its history checks read it)
@@ -1518,9 +1517,35 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             } else if (syncedClass) {
                 b.guestClass = syncedClass;
                 b.release = hero.release;
-                b.graph.request(b.guestClass, 0.0f, hero.time);
+                // BotStateSyncedHitReact's OnEnter 0x888980 (read): the manager's Join (0x369d2e0), the class requested from its start (0x889450 -> BotStateBase vf26
+                // 0x32e8b20 -> AnimGraph_Request, blend 0 for a bot in a hit pause, which its share just put it in), then the manager's Start of the guest
+                // (0x369cc80): its clip ranges, and ClampGuestTime 0x36a2140 moves the clip to the hero clip's time through the two start offsets (the clips'
+                // SyncedAnimImpactEvents). In the takes the guest's clip stands at that time on the impact's frame (19 starts of dev/hitaudio-1 / -2).
+                b.graph.request(b.guestClass, 0.0f);
                 b.graph.advance(0.0f);
+                b.driven = false;
+                if (b.managerJoin && b.previewActor) {
+                    b.actor = std::make_unique<GraphActor>(uint32_t(b.ped), b.graph.graph(), anim_.clips, anim_.rig);
+                    b.actor->setActorMatrix(b.world);
+                    b.actor->setObject(b.world, {1.0f, 1.0f, 1.0f});
+                    b.actor->markPlayed(*b.graph.current());
+                    b.driven = b.managerJoin(b.actor.get());
+                    if (!b.driven) b.actor.reset();
+                }
+                if (!b.driven) {
+                    // OURS: the move's manager is gone before its guest's start (the state removed it): the same retime (ClampGuestTime's) on the hero clip's
+                    // time and the two clips' impact times, and the bot stays on the anchor formula below.
+                    const ag::Instance* own = b.graph.current();
+                    const float t = std::min(b.graph.graph().LayerDuration(0), msm2::syncanim::Retime(hero.time, hero.impact, b.graph.eventTime(*own, msm2::animimpact::kImpactEvent)));
+                    if (t > 0.0f) b.graph.graph().SetLayerTime(0, t);
+                }
                 const ag::Instance* in = b.graph.current();
+                // OURS: MSM2's hero clip stands on its impact event at the guest's start (18 of the takes' 19 starts), so the guest's clip starts on its own; the
+                // host's may be up to a frame past it. The guest's SoundEvents the late start passed are posted with its first step, which is where MSM2's
+                // clip crosses them (the lifted enemy's ENM_NV_PAIN_LAUNCH_MASTER is 0.011 s after its clip's impact).
+                if (const float own = b.graph.eventTime(*in, msm2::animimpact::kImpactEvent); own >= 0.0f)
+                    for (const ag::Graph::Event& e : b.graph.graph().EventsOf(*in, kClipSoundEvent))
+                        if (e.time > own && e.time <= in->Time()) keepSound(b, e);
                 b.anchor = msm2::Mul(b.graph.sync(*in, in->Time()), b.world);
                 b.joined = true;
                 b.reactName = NodeName(*r.synced);
@@ -1612,10 +1637,16 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         b.graph.advance(step);
         // The bot's clip SoundEvents (its pain and death voice, docs/log/claude-audio-combat.md) go to its sound source, as the hero's do (HeroAudio::clipEvent).
         // Not on a held frame: a step of 0 selects the last step's events again (SwingAnim::frameHeld).
-        for (const ag::Graph::Event& e : b.graph.events()) {
-            if (step <= 0.0f || e.ev->type != kClipSoundEvent || !e.ev->authored) continue;
-            const auto s = msm2::audio::BindAuthoredSoundEvent(*e.ev->authored);
-            if (s && s->id && s->action == 0) sendEnemyClipSound({b.ped, {b.world.r[3].x, b.world.r[3].y, b.world.r[3].z}, s->id});
+        if (step > 0.0f) {
+            for (const ag::Graph::Event& e : b.graph.events())
+                if (e.ev->type == kClipSoundEvent) keepSound(b, e);
+            // OURS: MSM2's guest stands at its start time through its hit pause (the share is applied in its start) and the first step after the pause
+            // crosses the clip's next events (dev/hitaudio-1 5340: the launch voice 6 frames after the impact). The host's guest steps once before its
+            // hold (its share comes at the next frame's start, shareRetry): that step's SoundEvents wait for the first step after the hold.
+            if (!(joinedNow && b.shareRetry && hero.share)) {
+                for (uint32_t id : b.heldSounds) sendEnemyClipSound({b.ped, {b.world.r[3].x, b.world.r[3].y, b.world.r[3].z}, id});
+                b.heldSounds.clear();
+            }
         }
         // A carried bot's class of the hero's clip is at the hero's phase (MatchSourceAnim); the advance above runs its blend from the class before.
         if (b.phase == Bot::Phase::Carried && b.matched) b.graph.setPhase(b.heroPhase);

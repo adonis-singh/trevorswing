@@ -104,7 +104,9 @@ struct Run {
 };
 
 // One synced move of heroClass with the ped as its guest in guestClass (melee_manager_host's RunMove, with the sounds read).
-Run RunMove(HostEnemies& enemies, const char* graphDir, const char* install, int ped, uint32_t heroClass, uint32_t guestClass) {
+// lead: the hero clip's time ahead of the 60 Hz grid (its first step is longer by it), so the clip is that far past its impact on the impact's frame.
+// dropManager: the frame the move's manager is removed before the guest's start (-1: it stays).
+Run RunMove(HostEnemies& enemies, const char* graphDir, const char* install, int ped, uint32_t heroClass, uint32_t guestClass, float lead = 0.0f, int dropManager = -1) {
     FakeWorld w;
     GraphSwingAnim swing(graphDir, install, "peter");
     MeleeManager mgr;
@@ -138,7 +140,7 @@ Run RunMove(HostEnemies& enemies, const char* graphDir, const char* install, int
     enemies.moveStart(ped, packet, move);
     Run r;
     for (int fr = 0; fr < 150; ++fr) {
-        swing.frameStart(kDt);
+        swing.frameStart(fr == 0 ? kDt + lead : kDt);
         const msm2::animgraph::Instance* c = swing.heroGraph().Current(0);
         if (c == nullptr || c->cls->hash() != heroClass) break;
         for (const auto& e : swing.heroGraph().Events()) {
@@ -158,10 +160,13 @@ Run RunMove(HostEnemies& enemies, const char* graphDir, const char* install, int
         eh.world = hero;
         eh.dt = kDt;
         mf.hero = hero;
-        mgr.frame(mf);
-        Vec3 disp{}, face{};
-        mgr.motion(mf, &disp, &face);
-        hero.r[3].x += disp.x, hero.r[3].y += disp.y, hero.r[3].z += disp.z;
+        if (fr == dropManager) mgr.end(&mf);
+        if (mgr.live()) {
+            mgr.frame(mf);
+            Vec3 disp{}, face{};
+            mgr.motion(mf, &disp, &face);
+            hero.r[3].x += disp.x, hero.r[3].y += disp.y, hero.r[3].z += disp.z;
+        }
         enemies.frame(w, now += double(kDt), kDt, eh);
         for (const EnemyClipSound& s : takeEnemyClipSounds())
             if (s.ped == ped) r.victim.push_back({fr, s.id});
@@ -311,12 +316,43 @@ int main(int argc, char** argv) {
             {"Combo_Ender_Ground_v1", 0x5fbfa82e, 0xfa5b1d05, "4 hits",
              {{"hero", "Play_Hero_Melee_Whoosh_Kick_Heavy", -8}, {"hero", "Play_Hero_Foley_Swoosh_Light", -6}, {"hero", "HERO_NV_ATTACK_LARGE_MASTER", -2}}, kickHit, kickKill},
             // The launcher: 8 impacts with its own impact sound in dev/hitaudio-1 .. 3 (3 lift the enemy, 4 are tanked, kTanked). The lifted enemy's
-            // ENM_NV_PAIN_LAUNCH_MASTER (+3 .. +6) is not among the rig's victim posts: open, not checked here.
+            // ENM_NV_PAIN_LAUNCH_MASTER comes +6, +6 and +3 frames after the impact (hitaudio-1 5340, hitaudio-2 7096 and 8343): the SoundEvent of its
+            // reaction clip 0.011 s after the clip's impact time, where the manager's Start puts the clip (0.6667 s at the hero's 0.2000 / 0.4000 s).
             {"KnockUp_Attack", 0xbe4293d7, 0x71203efc, "8 hits of dev/hitaudio-1 .. 3",
-             {{"hero", "Play_Hero_Melee_Whoosh_Punch_Heavy", -7}, {"hero", "HERO_NV_ATTACK_LARGE_MASTER", -6}},
+             {{"hero", "Play_Hero_Melee_Whoosh_Punch_Heavy", -7}, {"hero", "HERO_NV_ATTACK_LARGE_MASTER", -6}, {"victim", "ENM_NV_PAIN_LAUNCH_MASTER", +5}},
              {"CHR_ENM_Hunter_Dmg_Med", "CHR_SPIH_Melee_Impact_Punch_Launcher", "HAP_Hero_melee_impact_punch"}, punchKill},
         };
         for (const Case& k : cases) RunCase(enemies, conduits, argv, k, now, verbose);
+        // ---- the lifted enemy's voice where the guest's start is not on the grid of the plain case
+        {
+            const uint32_t voice = Id("ENM_NV_PAIN_LAUNCH_MASTER");
+            const auto voices = [&](const Run& r, int* at) {
+                int n = 0;
+                for (const Post& p : r.victim)
+                    if (p.id == voice) *at = n++ ? *at : p.frame - r.impact;
+                return n;
+            };
+            // The host's hero clip may be up to a frame past its impact at the guest's start (MSM2's stands on it): 0.0125 s past, the guest's clip starts at
+            // 0.6792 s, after the voice's 0.6784 s. It is posted with the guest's first step all the same.
+            int at = 99;
+            const Run late = RunMove(enemies, argv[1], argv[2], 7, 0xbe4293d7, 0x71203efc, 0.0125f);
+            const int n = voices(late, &at);
+            std::printf("\nKnockUp_Attack, the hero's clip 0.0125 s past its impact at the guest's start: ENM_NV_PAIN_LAUNCH_MASTER %d time(s), %+d frames from the impact\n", n, at);
+            Check(late.impact >= 0 && n == 1 && at == 0, "a guest that starts past its clip's voice still posts it, once, with its first step");
+            const auto ids = [](const Run& r) {
+                std::vector<uint32_t> v;
+                for (const Post& p : r.victim) v.push_back(p.id);
+                return v;
+            };
+            const Run plain = RunMove(enemies, argv[1], argv[2], 7, 0xbe4293d7, 0x71203efc);
+            Check(!plain.victim.empty() && ids(late) == ids(plain), "and its posts are the plain start's, in order (" + std::to_string(late.victim.size()) + " of " + std::to_string(plain.victim.size()) + ")");
+            // The move's manager removed before the impact: the guest starts by itself, at the same clip time.
+            at = 99;
+            const Run alone = RunMove(enemies, argv[1], argv[2], 7, 0xbe4293d7, 0x71203efc, 0.0f, 10);
+            const int m = voices(alone, &at);
+            std::printf("KnockUp_Attack, the manager removed 10 frames in: ENM_NV_PAIN_LAUNCH_MASTER %d time(s), %+d frames from the impact\n", m, at);
+            Check(alone.impact >= 0 && m == 1 && at == 0, "a guest whose move lost its manager starts its clip at the same time: the voice once, with its first step");
+        }
         // ---- the hit pause's frames: a step of 0 selects the last step's clip events again, which is what the game posted on every paused frame when the
         // impact fell on the frame of the hero's effort voice (sessions aud-kill-20261013-055020, aud-kill2: 6b07027c;8f91b385 four times). A held frame
         // (frameHeld, what Ported::animAdvance runs in the pause) delivers none, and the step after it does not bring them back.

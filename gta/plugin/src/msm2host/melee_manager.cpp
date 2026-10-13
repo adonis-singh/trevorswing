@@ -40,6 +40,7 @@ void MeleeManager::create(const Frame& f, const msm2::state::MeleeSyncedEngine::
     desc.flag30 = d.f30 != 0, desc.flag38 = !d.f38Clear;
     desc.f48 = int32_t(d.f48);
     desc.actionF34 = d.actionF34;
+    self_ = std::make_shared<MeleeManager*>(this);
     std::vector<HostSyncedAnim::Member> members{{hero_.get(), d.animClass}};
     slotCount_ = size_t(d.guestCount);
     for (size_t i = 0; i < slotCount_; ++i) {
@@ -52,7 +53,10 @@ void MeleeManager::create(const Frame& f, const msm2::state::MeleeSyncedEngine::
         slots_[i].ped = int(ped);
         slots_[i].joined = false;
         slots_[i].proxy.pedId = ped;
-        slots_[i].proxy.real = f.guests->syncPreview(int(ped), d.guestAnim);
+        slots_[i].proxy.real = f.guests->syncPreview(int(ped), d.guestAnim, [self = std::weak_ptr<MeleeManager*>(self_), i](SyncedActor* a) {
+            const auto m = self.lock();
+            return m && (*m)->join(i, a);
+        });
         desc.guests.push_back({ped, d.guestAnim, d.subLocation});
         members.push_back({&slots_[i].proxy, d.guestAnim});
     }
@@ -75,7 +79,16 @@ void MeleeManager::end(const Frame* f) {
     }
     slotCount_ = 0;
     live_ = false;
+    self_.reset();
     hero_.reset();
+}
+
+bool MeleeManager::join(size_t i, SyncedActor* actor) {
+    if (!live_ || i >= slotCount_ || slots_[i].joined || actor == nullptr) return false;
+    slots_[i].proxy.real = actor;
+    sync_.join(i + 1);
+    slots_[i].joined = true;
+    return true;
 }
 
 // One frame of the manager component (before the state's batches).
@@ -86,11 +99,6 @@ void MeleeManager::frame(const Frame& f) {
         Slot& sl = slots_[i];
         if (!sl.joined) {
             f.guests->syncRefresh(sl.ped);
-            if (SyncedActor* a = f.guests->syncJoin(sl.ped)) {
-                sl.proxy.real = a;
-                sync_.join(i + 1);
-                sl.joined = true;
-            }
         } else if (!f.guests->syncDriven(sl.ped)) {
             sl.proxy.real = nullptr;  // the reaction ended: the bot is gone from the manager
         }

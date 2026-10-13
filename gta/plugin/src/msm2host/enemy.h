@@ -100,9 +100,8 @@ public:
     void syncPlace(int ped, const Mat4& world) override;
     void syncEnd(int ped, bool thrown) override;
     bool syncActive(int ped) const override;
-    SyncedActor* syncPreview(int ped, uint32_t guestClass) override;
+    SyncedActor* syncPreview(int ped, uint32_t guestClass, std::function<bool(SyncedActor*)> join) override;
     void syncRefresh(int ped) override;
-    SyncedActor* syncJoin(int ped) override;
     bool syncDriven(int ped) const override;
     void syncPreviewEnd(int ped) override;
     // The web whip's weapon (webwhip.h): the ped is held where it stands from the weapon's take, then hit by it (the final blow, flung along dir) or given back to GTA.
@@ -152,6 +151,7 @@ private:
     bool genericReact(Bot& b, const EnemyHero& hero, const msm2::bot::ReactContext& ctx, float dt);
     // A bot leaves bots_: a preview the hero's manager still holds (syncPreview, not joined) outlives it until syncPreviewEnd.
     void keepPreview(Bot& b);
+    static void keepSound(Bot& b, const msm2::animgraph::Graph::Event& e);
     static uint32_t BotTargetFlags(const Bot& b);
     const msm2::wam::GraphNode* throwFlyBack(uint32_t guestClass) const;
     const msm2::wam::GraphNode* attachedToWeb() const;

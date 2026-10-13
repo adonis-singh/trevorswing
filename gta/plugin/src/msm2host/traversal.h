@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -220,12 +221,13 @@ struct MeleeGuests {
     virtual bool syncActive(int ped) const = 0;
     // A melee move's manager (HostMeleeSynced on the real SyncedAnimManager): the hero's Start comes before the guests' reactions, so the ped is a
     // participant first as a preview: a private graph that plays guestClass from time 0 (the engine's guest instance at the hero's Start), the ped itself
-    // untouched. syncRefresh (every frame) puts the ped's matrix on the preview; syncJoin returns the bot's own actor (over the graph its reaction
-    // plays) once its synced reaction started, null before; from then on the bot is driven: syncPlace(ped, the manager's placed transform) every frame.
+    // untouched. syncRefresh (every frame) puts the ped's matrix on the preview. join: the bot's synced reaction calls it from its own start, in the
+    // bot's frame, with its own actor (over the graph its reaction plays, the class just requested): the manager's Join and Start of the guest, as
+    // BotStateSyncedHitReact's OnEnter 0x888980 calls them (0x369d2e0, the class request, 0x369cc80); false: the manager is gone. From then on the bot
+    // is driven: syncPlace(ped, the manager's placed transform) every frame.
     // syncDriven: still the manager's (false once the reaction ended or the ped left). syncPreviewEnd: the move ended, the preview and the drive go.
-    virtual SyncedActor* syncPreview(int ped, uint32_t guestClass) = 0;
+    virtual SyncedActor* syncPreview(int ped, uint32_t guestClass, std::function<bool(SyncedActor*)> join) = 0;
     virtual void syncRefresh(int ped) = 0;
-    virtual SyncedActor* syncJoin(int ped) = 0;
     virtual bool syncDriven(int ped) const = 0;
     virtual void syncPreviewEnd(int ped) = 0;
     // The web whip took the ped's weapon (webwhip.h): MSM2's AI of the ped stops and it stands where it is until weaponStrike or weaponRelease.

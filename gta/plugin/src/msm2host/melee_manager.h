@@ -3,8 +3,8 @@
 // tests/host/melee_manager_host.cpp drives it over a bot host without a game.
 //   create   vf25: the component from the Prius (the targets as guests, each guest's reaction clip previewed on a private graph), the weapon
 //            user's tag link, the hero's Start
-//   frame    the component's tick, before the state's batches: the guests whose synced reaction started join, the manager updates, the placed
-//            transform goes to each guest it drives
+//   frame    the component's tick, before the state's batches: the manager updates, the placed transform goes to each guest it drives
+//   (a guest joins from its own start, in the bot host's frame: the function create() gives HostEnemies::syncPreview)
 //   motion / aligned / guest4 / release / guestFlags / detach / finisher: the state's calls on it
 //   end      the state's exit / a new move's RemoveManager: the guests are theirs again
 // STAND-IN (each named where it is): the preview graph of a guest before its reaction joins (HostEnemies::syncPreview); the hero's tag link
@@ -56,6 +56,8 @@ public:
 
 private:
     void heroFrame(const Frame& f);
+    // Guest slot i's reaction started: the manager's Join (0x369d2e0) and Start (0x369cc80) of participant i + 1 over the bot's own actor.
+    bool join(size_t i, SyncedActor* actor);
     struct Slot {
         int ped = 0;
         ProxyActor proxy;
@@ -67,6 +69,7 @@ private:
     std::array<Slot, 2> slots_;
     size_t slotCount_ = 0;
     ProxyActor absent_;  // the empty second participant of a move without a target
+    std::shared_ptr<MeleeManager*> self_;  // what the guests' join functions hold weakly: gone with the move (end) and with the manager
 };
 
 }  // namespace msm2host

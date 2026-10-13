@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include "actor_events.h"
 #include "enemy.h"
 #include "msm2/webline.h"
 #include "mxcsr.h"
@@ -31,6 +32,7 @@
 #include "swing_anim_graph.h"
 #include "traversal.h"
 #include "webropes.h"
+#include "wwise_engine.h"
 
 using namespace msm2host;
 
@@ -210,6 +212,7 @@ struct Result {
     Vec3 lastPos{};
     std::vector<Vec3> heroPath, pedPath;  // the hero's and the ped's place after each frame
     std::vector<int> heldFrames;  // the frames of melee_synced on which the hero's position did not change
+    std::vector<std::pair<int, uint32_t>> pedSounds;  // the bot host's clip SoundEvents: the frame and the Wwise event
     int looseOnPed = 99;  // the fewest released ropes whose far end is on the thrown ped, over frames 2 .. 40 after its release in synced_throw
     // The camera (Output::camera) against the hero through web_line_fire and synced_throw: the nearest and farthest it is, its largest step in a frame.
     float camNear = 1e9f, camFar = 0.0f, camStep = 0.0f;
@@ -239,6 +242,7 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
     Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
     seed.ground = true;
     traversal->enter(seed, world);
+    takeEnemyClipSounds();
     Observed observed{seed.pos, seed.vel};
     std::string last;
     Vec3 lastCam{};
@@ -258,6 +262,7 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             enemies.frame(world, 0.0, sc.dt, out.enemy);
             // The plugin's per-frame log line and its status reply (Host::enemyRow, Host::status): a throw in them is a fatal there, so it is one here.
             (void)enemies.row(), (void)enemies.status();
+            for (const EnemyClipSound& s : takeEnemyClipSounds()) r.pedSounds.emplace_back(f, s.id);
         } catch (const std::exception& e) {
             r.threw = true;
             std::printf("      frame %d (state %s) threw: %s\n", f, last.c_str(), e.what());
@@ -564,6 +569,29 @@ int main(int argc, char** argv) {
         std::printf("\n");
         Check(!l.threw && up.released && up.ragdoll && !up.clips.empty() && up.releasedFrame - lbegan > 60,
               "X held, one hit: a synced reaction with a follow-up (the launcher's) plays on the killed ped");
+        // The lifted enemy's voice: the SoundEvent of the launcher's guest clips 0.011 .. 0.042 s after their impact. MSM2 posts ENM_NV_PAIN_LAUNCH_MASTER with
+        // the guest's first step after the hit pause (dev/hitaudio-1 frame 5346, 6 frames after the impact of 5340; hitaudio-2: 5 and 3). The guest's clip starts
+        // at the hero clip's time through the two clips' impact times (BotStateSyncedHitReact's start: the manager's Start of the guest).
+        FloorWorld lifted;
+        const Result v = punch(false, lifted, 40);
+        const uint32_t voiceId = WwiseId("ENM_NV_PAIN_LAUNCH_MASTER");
+        int voice = -1, voices = 0;
+        for (const auto& [f, id] : v.pedSounds)
+            if (id == voiceId) voice = voices++ ? voice : f;
+        const int vhit = lifted.hitFrames.empty() ? -1 : lifted.hitFrames[0];
+        const auto heldAfter = [&](int from) {
+            int last = from;
+            for (int f : v.heldFrames) last = f > from && f <= from + 8 ? std::max(last, f) : last;
+            return last;
+        };
+        std::printf("        X held, the ped survives: hit in frame %d, the hero held to frame %d, ENM_NV_PAIN_LAUNCH_MASTER %d time(s), first in frame %d; the ped showed", vhit,
+                    vhit < 0 ? -1 : heldAfter(vhit), voices, voice);
+        for (const std::string& c : lifted.clips) std::printf(" %s", c.c_str());
+        std::printf("\n");
+        Check(!v.threw && vhit >= 0 && voices == 1, "X held, the ped survives: the lifted ped's launch voice is posted once (" + std::to_string(voices) + ")");
+        Check(voices == 1 && voice - vhit >= 3 && voice - vhit <= 6,
+              "X held, the ped survives: the voice comes 3 to 6 frames after the hit, as MSM2's (" + std::to_string(voice - vhit) + ")");
+        Check(voices == 1 && voice > heldAfter(vhit) - 2, "X held, the ped survives: and not before the hit pause (the ped's hold ends a frame before the hero's)");
     }
     {  // 2d. X four times, half a second apart, at a ped the fourth hit kills: the ground combo and its ender. The ender's synced reaction has a follow-up (its
         // OnRelease leads to a fly back), so the start plays it on the killed ped (no generic death), and the fly back takes the ped at the clip's release event.
@@ -580,6 +608,17 @@ int main(int argc, char** argv) {
         for (const std::string& c : w.clips) std::printf(" %s", c.c_str());
         std::printf("\n");
         Check(!r.threw && w.hits == 4, "X x4: four hits, the ground combo to its ender");
+        if (w.hitFrames.size() == 4) {
+            // MSM2's ground combo carries the pair forward: each hit moves the enemy away from the hero and he follows (dev/hitaudio-1 frames 5108 .. 5198: the
+            // guest 0.91, 1.13, 1.55, 2.53 m ahead of the hero's start along his facing, the hero 0.2, 0.95, 1.62 m). The ped does not move on the frame its
+            // reaction starts (the manager places it from the next).
+            float pz[4], hz[4];
+            for (int i = 0; i < 4; ++i) pz[i] = r.pedPath[size_t(w.hitFrames[size_t(i)])].z, hz[i] = r.heroPath[size_t(w.hitFrames[size_t(i)])].z;
+            std::printf("        at the four hits: ped z %.2f %.2f %.2f %.2f, hero z %.2f %.2f %.2f %.2f\n", pz[0], pz[1], pz[2], pz[3], hz[0], hz[1], hz[2], hz[3]);
+            Check(pz[1] > pz[0] + 0.3f && pz[2] > pz[1] + 0.3f && pz[3] > pz[2] + 0.3f, "X x4: every hit moves the ped further away from where the hero started");
+            Check(hz[1] > hz[0] && hz[2] > hz[1] && hz[3] > hz[2] && hz[3] < pz[3], "X x4: the hero follows it and stays on his side of it");
+            Check(std::fabs(pz[0] - 1.5f) < 0.01f, "X x4: the ped stands where it stood on the frame its first reaction starts (" + std::to_string(pz[0]) + ")");
+        }
         Check(!w.clips.empty() && w.clips.back().rfind("react_combo_ender_ground", 0) == 0, "X x4: the killed ped plays the ender's synced reaction (it has a follow-up)");
         Check(w.released && w.ragdoll, "X x4: the fly back takes the ped as a ragdoll");
         // The ender's fly back node has no ModifyDirectionData: MSM2's executor (0x4b30c0) gives BotStateFlung no launch velocity and no flight driver, the synced
@@ -611,14 +650,14 @@ int main(int argc, char** argv) {
         ww.hasPed = true;
         ww.pedM.r[3].z = 1.5f;
         ww.lives = 4;
-        ww.wallZ = -7.0f;  // the fourth hit finds the ped at z -2.8, the hero beyond it: the flight goes toward -z
+        ww.wallZ = 9.7f;  // the fourth hit finds the ped at z 5.4, the hero behind it at 3.6: the flight goes on toward +z
         const Result rw = Run(argv, ww, sc);
         if (ww.hitFrames.size() == 4 && ww.released) {
-            std::printf("        the ender with a wall at z -7: hit in frame %d at z %.2f, the ragdoll in frame %d at z %.2f with (%.2f %.2f %.2f) m/s\n", ww.hitFrames[3],
+            std::printf("        the ender with a wall at z 9.7: hit in frame %d at z %.2f, the ragdoll in frame %d at z %.2f with (%.2f %.2f %.2f) m/s\n", ww.hitFrames[3],
                         rw.pedPath[size_t(ww.hitFrames[3])].z, ww.releasedFrame, ww.releasedAt.z, ww.releaseVelocity.x, ww.releaseVelocity.y, ww.releaseVelocity.z);
-            Check(!rw.threw && ww.ragdoll && ww.releasedAt.z > -7.0f && ww.releasedAt.z < -6.0f && ww.releasedFrame < w.releasedFrame,
+            Check(!rw.threw && ww.ragdoll && ww.releasedAt.z < 9.7f && ww.releasedAt.z > 8.7f && ww.releasedFrame < w.releasedFrame,
                   "X x4, a wall in the flight: the ragdoll takes the ped at the wall, before the clip's end");
-            Check(ww.releaseVelocity.z < -1.0f, "X x4, a wall in the flight: the ped goes to the ragdoll with the clip's motion toward the wall");
+            Check(ww.releaseVelocity.z > 1.0f, "X x4, a wall in the flight: the ped goes to the ragdoll with the clip's motion toward the wall");
         } else {
             Check(false, "X x4, a wall in the flight: four hits and a release");
         }

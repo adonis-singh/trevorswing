@@ -572,6 +572,8 @@ int main(int argc, char** argv) {
         float syncDrift = 0.0f, syncFromSolved = 0.0f, syncStart = 99.0f;
         float maxStep = 0.0f;
         int joinFrame = -1, goneFrame = -1;
+        float joinStep = -1.0f;  // how far the ped moved on the frame its reaction started
+        int impactFrame = -1;    // the first frame the hero's clip is at or past the impact time
         for (int fr = 0; fr < 150; ++fr) {
             swing.frameStart(kDt);
             const msm2::animgraph::Instance* c = swing.heroGraph().Current(0);
@@ -579,6 +581,7 @@ int main(int argc, char** argv) {
             eh.attack = true;
             eh.time = c->Time();
             eh.impact = 0.25f;
+            if (impactFrame < 0 && eh.time >= eh.impact) impactFrame = fr;
             eh.release = -1.0f;
             eh.guestClass = kGuestClass;
             eh.guests = {ped};
@@ -601,9 +604,13 @@ int main(int argc, char** argv) {
                 syncDrift = std::max(syncDrift, std::sqrt(std::pow(sa.r[3].x - syncFirst.r[3].x, 2.0f) + std::pow(sa.r[3].z - syncFirst.r[3].z, 2.0f)));
                 syncFromSolved = std::max(syncFromSolved, std::sqrt(std::pow(sa.r[3].x - m.anchor.r[3].x, 2.0f) + std::pow(sa.r[3].z - m.anchor.r[3].z, 2.0f)));
             }
+            const Mat4 pedBefore = w.ped[ped].m;
             enemyFrame();  // the bot host's frame: places the ped it drives
-            if (joinFrame < 0 && mgr.joined(0)) joinFrame = fr;
-            if (mgr.joined(0)) {
+            if (joinFrame < 0 && mgr.joined(0)) {
+                // The guest starts in the bot host's frame (BotStateSyncedHitReact's OnEnter: Join, the class, Start); the manager places it from its next tick.
+                joinFrame = fr;
+                joinStep = std::sqrt(std::pow(w.ped[ped].m.r[3].x - pedBefore.r[3].x, 2.0f) + std::pow(w.ped[ped].m.r[3].z - pedBefore.r[3].z, 2.0f));
+            } else if (mgr.joined(0)) {
                 if (enemies.syncDriven(ped)) {
                     ++placed;
                     if (!SameBits(&w.ped[ped].m, &m.part[1].xformCopy, 64)) ++placedBad;
@@ -618,6 +625,9 @@ int main(int argc, char** argv) {
         Check(jumps == 0, "the hero never jumps: the largest step of one frame is " + std::to_string(maxStep) + " m");
         Check(std::fabs(hero.r[3].z - w.ped[ped].m.r[3].z) < 2.0f && hero.r[3].z != -1.2f, "the hero ends the move within 2 m of the ped, moved by the manager");
         Check(joinFrame >= 0, "the ped joined the manager when its synced reaction started (frame " + std::to_string(joinFrame) + ")");
+        Check(joinFrame == impactFrame, "and that is the first frame the hero's clip is at the impact time of 0.25 s (frame " + std::to_string(impactFrame) +
+                                            "): the join is in the bot's own frame, not at the manager's next tick");
+        Check(joinStep >= 0.0f && joinStep < 0.001f, "the ped does not move on the frame its reaction starts (" + std::to_string(joinStep) + " m)");
         Check((m.part[1].flags & 2) != 0 && (m.part[1].flags & 0x20) == 0, "the guest started at its join (Join + Start: flags bit 1, no pending join)");
         Check(placed > 20 && placedBad == 0, "the ped the world holds is the manager's placed transform (xformCopy), " + std::to_string(placed) + " frames");
         std::printf("sync anchor: drift from its first value %.4f m over the move, farthest from the solved anchor %.3f m\n", syncDrift, syncFromSolved);
@@ -737,7 +747,9 @@ int main(int argc, char** argv) {
                 Check(run.size() > 66 && worst < 0.07f, "Kill_v23: the hero is 1.12 / 1.42 / 1.74 m up at frames 54 / 60 / 66 (within 7 cm: " + std::to_string(run[54].hy) + " / " + std::to_string(run[60].hy) + " / " + std::to_string(run[66].hy) + ")");
             }
             Check(hold >= 2 && worstHold < 0.15f, "Kill_v23: before the gravity-off event the mover holds him near the ground, as MSM2's (take: 0.10 m at frames 45 .. 48; here " + std::to_string(worstHold) + " m)");
-            Check(dist > 25 && worstDist < 0.25f, "Kill_v23: the horizontal distance between hero and target follows the take's within 25 cm at every row from frame 12 (" + std::to_string(worstDist) + " m)");
+            // The worst row is frame 18, three frames after the guest's start: the host's pair is 0.22 m wider than the take's from frame 12 on (before the start),
+            // and the target no longer jumps 0.12 m toward the hero on the frame its reaction starts (that jump hid 0.03 m of it; the take's target has none).
+            Check(dist > 25 && worstDist < 0.26f, "Kill_v23: the horizontal distance between hero and target follows the take's within 26 cm at every row from frame 12 (" + std::to_string(worstDist) + " m)");
             // the old stand-in (kind 0, mode 0): the anchor follows the hero and the target is carried ahead of him
             const std::vector<FinisherFrame> zero = RunFinisher(w, enemies, swing, argv[4], 32, kHero23, kGuest23, 0.428f, 0.615f, 177.8f, 0, 0, 125);
             const TakeRow* at24 = nullptr;
