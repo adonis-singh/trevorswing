@@ -19,12 +19,12 @@
 // The weapon between the button and the Firing state is MSM2's (msm2/weapon_poll.h, msm2/weapon_web_shooter.h; docs/re/web-shooter.md "Round seventeen"): each
 // frame the weapon states' poll 0x146dd50 asks the web shooter's triggers (WeaponGame vf21 0x1858060 over the try-fire vf22) on the install's trigger definitions;
 // the triggers are kSingleShotTap, read through the hero's button cache (WeaponGame vf92 0x1859a30): an RB press is a shot when RB is up again after at most
-// TapMaxHoldTime. 0x146e350 turns the answer into HeroWeaponStateFiring's request inside a fire state of the hero's, and else stores it in the manager
+// TapMaxHoldTime (0.25 s: the exe's embedded settings text, read from the install). 0x146e350 turns the answer into HeroWeaponStateFiring's request inside a fire state of the hero's, and else stores it in the manager
 // (+0x910 ..), where the hero's weapon transition reads it on the next frame. The Firing entry clears the stored request and consumes the button's press.
 // Not MSM2 here, named STAND-IN in webshooter.cpp:
 // - In that path: the hand pick 0x115bae0 (the hands take turns), WeaponBase's can-fire 0x3734bc0 (true), the charges (one per shot out of the host's counter:
 //   MaxAmmo, RechargeDelay and RechargeRate from the install; the ammo object and its recharge are not ported), the manager's forced fire 0x115df10 / 0x115de80
-//   (none), the base input read 0x3734fa0 of a trigger without a button (none: the perfect dodge shots), the tap's maximum hold (the take's 0.25 s), and how long
+//   (none), the base input read 0x3734fa0 of a trigger without a button (none: the perfect dodge shots), and how long
 //   a stored request no fire state took lives (the tap's 0.2 s window; MSM2: until the manager may not fire).
 // - HeroWeaponStateFiring is MSM2's (msm2/weapon_firing.h: the init, OnEnter with its timers, the update with the fire, the Local's CheckTransitions): the shot
 //   leaves when the phase's time has reached HeroGadgetConfig's DefaultFireTime and the state asks for IdleReady at its length, both from the install. The host's

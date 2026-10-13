@@ -47,6 +47,7 @@ int main(int argc, char** argv) {
                   "chargeTime %g ammo %g fire anim '%s'\n", t.comment.c_str(), t.button.c_str(), t.buttonId, t.triggerType.c_str(), t.type, t.hand.c_str(), t.handId,
                   t.shotIndex.c_str(), t.shot, t.emitterIndex.c_str(), t.emitter, t.response, t.flags, t.ammo, t.accuracy, t.userState, t.roundsPerSecond, t.isChargeUp,
                   t.chargeTime, t.ammoConsumption, t.fireAnimName.c_str());
+    std::printf("WeaponSettings.TapMaxHoldTime %g (the exe's embedded settings text over the class default 0.3)\n", c.tapMaxHoldTime);
     for (const size_t off : {0x790, 0x7b8, 0x7e8, 0x818}) {
       const uint8_t* d = c.meleeAirAssist.data() + off;
       float v[5];

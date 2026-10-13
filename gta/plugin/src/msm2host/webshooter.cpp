@@ -53,10 +53,6 @@ constexpr uint32_t kCombatLocation = 0x3b8958d4;    // the graph tag 0xfbb0a0 se
 constexpr uint32_t kWeaponHandle = 1;               // the host's one weapon (the web shooter) and its object
 constexpr uint64_t kWeapon = 1;
 constexpr uint64_t kFiring = 1;                     // the HeroWeaponStateFiring component while a fire runs
-// WeaponSettings.TapMaxHoldTime, the f32 at .data 0xc27a008 ("For trigger type kSingleShotTap, the maximum depress time before release to count as a tap"): 0.25 in
-// dev/webtap-1 on every read; there an RB hold of 0.15 s fires and one of 0.25 s does not. The class's SetDefaults 0x3b20170 gives 0.3 and no code writes the block by
-// address; where MSM2 gets the 0.25 is not found (no config of the install has the type), so the value is the take's.
-constexpr float kTapMaxHold = 0.25f;
 constexpr uint32_t kButtonCacheClass = 0xb21fc70, kManagerLocalClass = 0xb224210, kFiringClass = 0xb2639b0;
 constexpr uint32_t kAirFireTypeId = 0x2d98316e;  // u32 global 0xb23935c, as dev/airfire-1's requests have it
 // The handle the host gives the fire animation's entity (HeroWeaponStateFiring +0x114): the animation is not played on the graph.
@@ -363,7 +359,7 @@ struct HostWebShooter::Impl {
             return msm2::input::ButtonHeld(cache(), button, minHold, maxAge, false, false, o.f->input->now());
         }
         bool Tapped(const uint8_t*, uint32_t button, float window, float maxHold) override { return o.f->input->tapped(button, window, maxHold); }
-        float TapMaxHold() override { return kTapMaxHold; }
+        float TapMaxHold() override { return o.cfg.tapMaxHoldTime; }  // WeaponSettings.TapMaxHoldTime (.data 0xc27a008), from the install
         // WeaponBase vf92 0x3734fa0 (a trigger without a button: the perfect dodge shots, fired by code) is not ported: STAND-IN, no input.
         void BaseReadInputs(uint8_t out[4], const uint8_t*, float, const uint8_t*) override { std::memset(out, 0, 4); }
     };

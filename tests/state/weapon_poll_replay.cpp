@@ -206,6 +206,8 @@ int main(int argc, char** argv) {
               "trigger's emitter; slot states other than 1 at a read %zu\n", anyHand, right, left, answers, answered.size(), fireChecks, busy);
   std::printf("  TapMaxHoldTime (0xc27a008):");
   for (uint32_t h : holds) std::printf(" %g", double(__builtin_bit_cast(float, h)));
+  // The take's value is the install's: the exe's embedded settings text (msm2/web_shooter_config.h).
+  for (uint32_t h : holds) k.eq_u32(__builtin_bit_cast(uint32_t, cfg.tapMaxHoldTime), h, "WeaponSettings.TapMaxHoldTime from the install", 0);
   std::printf("; pad frames with RB down %zu, of them with a read of the web shooter %zu\n", rbDown, rbRead);
   return k.report();
 }

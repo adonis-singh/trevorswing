@@ -49,6 +49,9 @@ struct WebShooterConfig {
   // HeroMeleeConfig (HeroConfigShared.MeleeConfig) as the air assist reads it (msm2/hero_timescale.h, 0x107ddc0): the object's first 0x840 bytes holding only its
   // four MeleeAirAssistData members (+0x790, +0x7b8, +0x7e8 AirAssistFireGadget, +0x818), the install's fields over the class defaults (SetDefaults vf10 0x1f4af00).
   std::array<uint8_t, 0x840> meleeAirAssist{};
+  // WeaponSettings.TapMaxHoldTime ("For trigger type kSingleShotTap, the maximum depress time before release to count as a tap"): the exe's embedded settings
+  // text over the class default 0.3 (SetDefaults 0x3b20170).
+  float tapMaxHoldTime = 0;
 };
 
 WebShooterConfig LoadWebShooterConfig(const assets::Archives& archives);

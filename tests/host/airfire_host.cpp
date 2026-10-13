@@ -69,7 +69,7 @@ Take readTake(const std::string& dir) {
   const auto fires = rec.calls("weapon_vf43");
   for (size_t i = 0; i < t.entries.size(); ++i) {
     for (const auto& c : rec.calls("afl_vf60"))
-      if (c.frame >= t.entries[i] && c.frame <= t.entries[i] + 2) t.firstVyRate[i].push_back(ts::at<float>(c.post_dump("self"), 0x3d4));
+      if (c.frame >= t.entries[i] && c.frame <= t.entries[i] + 33) t.firstVyRate[i].push_back(ts::at<float>(c.post_dump("self"), 0x3d4));
     for (const auto& f : fires)
       if (f.frame >= t.entries[i]) {
         t.firstShot.push_back(int(f.frame - t.entries[i]));
@@ -98,7 +98,7 @@ Take readTake(const std::string& dir) {
 // hero / global: with the install's AirAssistFireGadget (the hero 0.85, the world 0.5, blended together) global = 1 - 0.5 t for actor = (1 - 0.15 t) / (1 - 0.5 t).
 // takeGlobal(k) is the scale frame E + k - 1 left (E the fire's frame; the batch of E + k reads it): MSM2's manager updates in the event's own frame. The host's
 // runs its first update one step after the event (webshooter.h): scales[k], what step S + k left, is compared with it, one step late.
-void slowMotion(const char* name, int entry, const std::vector<float>& scales, int gap, const Take& take) {
+void slowMotion(const char* name, int entry, const std::vector<float>& scales, int gap, const Take& take, bool cut) {
   if (take.actorScale.size() < 60 || take.shotGap <= 0) fail(entry, "the take's first chain has no time scale series");
   const auto takeGlobal = [&take](size_t k) {
     const float a = take.actorScale[k];
@@ -124,6 +124,10 @@ void slowMotion(const char* name, int entry, const std::vector<float>& scales, i
   if (scales.back() != 1.0f) fail(entry, std::string(name) + ": the world is still slowed at the run's end");
   // The take's count is the actor's (its last blend-out frames are within 0.0001 of 1: 3806 .. 3851); the world's is two frames more.
   const int want = int(takeSlow) + 2 - take.shotGap + gap;
+  if (cut) {  // the landing inside the slow motion: the state's exit ends the air assist (0x10b6c30), which blends out over its 0.1 s
+    if (int(slow) > want - 6) fail(entry, std::string(name) + ": the landing did not end the slow motion (" + std::to_string(slow) + " slowed steps)");
+    return;
+  }
   if (std::abs(int(slow) - want) > 2) fail(entry, std::string(name) + ": " + std::to_string(slow) + " slowed steps, the take's rule gives " + std::to_string(want));
   if (half < 20) fail(entry, std::string(name) + ": the world's scale did not hold 0.5");
 }
@@ -146,10 +150,11 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
   std::string last;
   int pressAt = -1, entry = -1, firstShot = -1, secondShot = -1, left = -1, shots = 0, end = -1;
   std::vector<float> vyRate;  // the mean vertical speed of each frame from the entry
+  float lastY = 0.0f;
   size_t wasFlying = 0;
   int jumpedAt = -1;
   // The world's time scale, as the plugin's tick applies it: a step's dt is the frame's time by the scale the step before left (host.cpp).
-  float worldScale = 1.0f;
+  float worldScale = 1.0f, slowShot = 0.0f, fastShot = 0.0f;  // a shot's speed in the world's time on a slowed step and on a plain one
   std::vector<float> scales;  // the scale each step left, from the first shot's step
   int firstShotFrame = -1, secondShotFrame = -1;
   for (int f = 0; f < 900 && end < 0; ++f) {
@@ -181,9 +186,20 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
       else if (entry >= 0 && secondShot < 0) secondShot = f - (pressAt + 18 + 4);  // from the Firing re-entry: the tap is read when RB is up again, four frames after its press
     }
     wasFlying = flying;
+    // A shot is the world's actor: its move a step over the world's time that step is its flight speed, inside the slow motion as outside.
+    if (out.shots)
+      for (const WebShot& s : *out.shots) {
+        const Vec3 d{s.pos.x - s.from.x, s.pos.y - s.from.y, s.pos.z - s.from.z};
+        const float moved = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+        if (moved <= 0.0f) continue;  // its creation step
+        const float speed = moved / (kDt * worldScale);
+        (worldScale < 1.0f ? slowShot : fastShot) = speed;
+      }
     if (out.threats) worldScale = std::max(out.threats->timeScale, 0.05f);
     if (firstShotFrame >= 0) scales.push_back(worldScale);
-    if (entry >= 0 && f >= entry && f <= entry + 2) vyRate.push_back(out.vel.y);
+    // What MSM2's vf60 leaves in +0x3d4: the frame's vertical move over the frame's real time (out.vel is per second of the hero's clock).
+    if (entry >= 0 && f >= entry && f <= entry + 33) vyRate.push_back((out.pos.y - lastY) / kDt);
+    lastY = out.pos.y;
     if (left >= 0 && out.settled) end = f;
   }
 
@@ -203,16 +219,22 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
   // The fire time is 0.0333 s of the hero's clock (the ported HeroWeaponStateFiring). The later tap's Firing re-entry is inside the first shot's slow motion,
   // where the hero's clock runs at 0.85 of the frame's time (14.2 ms a 60 Hz frame): three frames, as the take's re-entries (5 of 5).
   if (secondShot != 3) fail(entry, std::string(name) + ": the later tap's shot left " + std::to_string(secondShot) + " frames after the Firing re-entry, not 3");
-  slowMotion(name, entry, scales, secondShotFrame - firstShotFrame, take);
+  slowMotion(name, entry, scales, secondShotFrame - firstShotFrame, take, std::string(leavesTo) == "jump_land_idle" && left - entry < 50);
+  std::printf("  a shot's speed over the world's time: %.3f m/s on a plain step, %.3f m/s on a slowed one\n", fastShot, slowShot);
+  if (!(fastShot > 0.0f) || !(std::fabs(slowShot - fastShot) < 0.01f * fastShot)) fail(entry, std::string(name) + ": a shot's speed in the world's time changed under the slow motion");
 
   if (jump) {
-    // The take's first entry, its first three frames (before the shot's slow motion).
+    // The take's first entry: its first three frames (before the shot's slow motion) and 31 inside it.
     const std::vector<float>& want = take.firstVyRate[0];
-    if (!(take.entryVy[0] >= 0.0167f) || want.size() != 3 || vyRate.size() != 3) fail(entry, "the take's first entry cannot be compared");
-    for (size_t k = 0; k < 3; ++k) {
-      std::printf("  frame E+%zu: host %.5f, take %.5f\n", k, vyRate[k], want[k]);
+    if (!(take.entryVy[0] >= 0.0167f) || want.size() != 34 || vyRate.size() != 34) fail(entry, "the take's first entry cannot be compared");
+    for (size_t k = 0; k < 34; ++k) {
+      if (k < 14 || k == 16 || k == 20 || k == 33) std::printf("  frame E+%zu: host %.5f, take %.5f\n", k, vyRate[k], want[k]);
+      if (k >= 17 && k < 20) continue;  // the second step row's start: the take's change at E+17 is the host's at E+18 (the first row ran a step longer)
       std::fflush(stdout);
-      if (!(std::fabs(vyRate[k] - want[k]) < 0.01f)) fail(entry + int(k), "the thrust's vertical speed differs from the take's by more than 0.01");
+      // E .. E+2: before the shot's event. E+3 .. E+8: the slow motion's blend in, which the host starts one step late (webshooter.h). From E+9: the world at
+      // 0.5 and the hero at 0.85 of real time, vf60's undo of the time scale on the vertical move (the first step row to E+16, the second from E+20).
+      const float tolerance = k < 3 ? 0.01f : k < 9 ? 0.02f : 0.003f;
+      if (!(std::fabs(vyRate[k] - want[k]) < tolerance)) fail(entry + int(k), "the vertical speed differs from the take's by more than " + std::to_string(tolerance));
     }
   } else {
     std::printf("  frame E..E+2 mean vertical speed %.3f %.3f %.3f (the fall's entry vy differs from the take's: not compared)\n",
@@ -234,6 +256,8 @@ int main(int argc, char** argv) {
   // The falls' presses are five frames before the state's entry (frames 20 and 13): the tap is read when RB is up, the hero's transition takes it the frame after.
   scenario("fall", false, 40.0f, 20 - 5, "fall", take, argv[1], argv[2]);
   scenario("low", false, 1.6f, 13 - 5, "jump_land_idle", take, argv[1], argv[2]);
+  // A landing inside the slow motion (27 frames after the entry): the state's exit ends the air assist.
+  scenario("landing", false, 1.25f, 13 - 5, "jump_land_idle", take, argv[1], argv[2]);
   std::printf("the take's first-shot offsets per entry:");
   for (int s : take.firstShot) std::printf(" %d", s);
   std::printf("; later taps:");

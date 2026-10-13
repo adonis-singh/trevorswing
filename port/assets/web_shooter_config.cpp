@@ -3,6 +3,12 @@
 
 #include "msm2/web_shooter_config.h"
 
+#include <cstdlib>
+#include <string>
+
+#include "msm2/installed_image.h"
+#include "msm2/settings_source.h"
+
 namespace msm2::weapon {
 namespace {
 using Node = assets::ConfigNode;
@@ -112,6 +118,42 @@ std::array<uint8_t, 0x840> LoadMeleeAirAssist(const assets::Archives& archives) 
     put(8, enabled), put(0xc, hero), put(0x10, world), put(0x14, duration), put(0x18, blendIn), put(0x1c, blendOut), put(0x20, allowExternal);
   }
   return b;
+}
+
+
+// WeaponSettings.TapMaxHoldTime (the "Weapon" settings block, .data 0xc27a000 +8): the class default 0.3 (SetDefaults 0x3b20170) unless the exe's own embedded
+// settings text (assets::SettingsSource: encrypted in the image, the text every settings block is loaded from at start) has a `Weapon { TapMaxHoldTime = .. }`
+// block, which the block's loader 0x3b20130 (0x30a38f0 with the descriptor 0xa88ffe0) applies. The block is found by a plain scan of the text, not by the exe's
+// settings parser (port/settings): it has no conditional (`?platform`) lines in the 1.131 image, and a line of that form is refused here.
+float LoadTapMaxHoldTime(const assets::Archives& archives) {
+  assets::InstalledImage image(archives.dir());
+  const assets::SettingsSource settings(image);
+  const auto bytes = settings.text();
+  const std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+  float value = 0.3f;
+  enum { Outside, Named, Inside } where = Outside;  // a line `Weapon`, its `{`, the block's lines to its `}`
+  for (size_t at = 0; at < text.size();) {
+    size_t end = text.find('\n', at);
+    if (end == std::string::npos) end = text.size();
+    std::string line = text.substr(at, end - at);
+    at = end + 1;
+    if (const size_t hash = line.find('#'); hash != std::string::npos) line.erase(hash);
+    const size_t first = line.find_first_not_of(" \t\r");
+    if (first == std::string::npos) continue;
+    line = line.substr(first, line.find_last_not_of(" \t\r") - first + 1);
+    if (where == Outside) {
+      if (line == "Weapon") where = Named;
+    } else if (where == Named) {
+      where = line == "{" ? Inside : Outside;
+    } else if (line == "}") {
+      where = Outside;
+    } else {
+      if (line[0] == '?' || line.find('{') != std::string::npos) throw std::runtime_error("the Weapon settings block has a conditional or nested line");
+      const size_t eq = line.find('=');
+      if (eq != std::string::npos && eq > 0 && line.substr(0, line.find_last_not_of(" \t", eq - 1) + 1) == "TapMaxHoldTime") value = std::strtof(line.c_str() + eq + 1, nullptr);
+    }
+  }
+  return value;
 }
 
 }  // namespace
@@ -226,6 +268,7 @@ WebShooterConfig LoadWebShooterConfig(const assets::Archives& archives) {
   num(c.overrideRechargeRateOutOfCombat, ammo.content, "OverrideRechargeRateOutOfCombat");
   c.heroGadget = LoadHeroGadget(archives);
   c.meleeAirAssist = LoadMeleeAirAssist(archives);
+  c.tapMaxHoldTime = LoadTapMaxHoldTime(archives);
   return c;
 }
 
