@@ -31,6 +31,7 @@ class Archives {
   std::vector<uint8_t> Extract(std::string_view path, uint32_t nth = 0) const;
   std::vector<uint8_t> Extract(uint64_t id, uint32_t nth = 0) const;  // assets named by id only (streamed .wem)
   bool CanLoad(uint64_t id,int32_t flags,const ArchiveLanguageState&,ArchiveLookupServices&) const;
+  bool Has(uint64_t id) const { return Locate(id, 0) != nullptr; }  // the install holds the asset (a streamed .wem is named by id only)
   struct Stats {
     uint64_t budgetBytes,retainedBytes,peakRetainedBytes,largestBlockBytes;
     uint64_t blocksDecoded,cacheHits,evictedBlocks,decodedBytes;
