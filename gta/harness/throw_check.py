@@ -37,6 +37,70 @@ def ang3(a: list, b: list) -> float:
     return math.degrees(math.acos(max(-1.0, min(1.0, sum(x * y for x, y in zip(a, b)) / (la * lb)))))
 
 
+def aim_info(session: Path) -> dict:
+    """ctl web_throw's reply saved by combat_check.py: the rule, the last throw's aim point, where it left from, its launch."""
+    f = session / "web_throw.txt"
+    if not f.exists():
+        return {}
+    kv = dict(w.split("=", 1) for w in f.read_text().split() if "=" in w)
+    for k in ("aim", "from", "vel"):
+        if k in kv:
+            kv[k] = tuple(float(v) for v in kv[k].split(","))
+    return kv
+
+
+def miss_report(session: Path, rows: list, release: int, pos, world: dict, thing: int) -> None:
+    """Where the thing went against where the player looked (docs/log/claude-webthrow.md round two).
+    AIM: the aim point (the rule's, ctl web_throw) and how far from it the flight passed (3D, and horizontally) and where it came down.
+    CENTRE: the screen centre's ray (the shown camera at the release row, cam_x..cam_rz) against the release place and the flight: the lateral offset
+    of the release place from the ray's vertical plane, the flight's nearest approach to the ray (3D) and to the plane's line (horizontal)."""
+    info = aim_info(session)
+    p0 = pos(release)
+    v0 = None
+    if "vel" in info:
+        v0 = math.hypot(*info["vel"])
+    # the flight: from the release until it comes down (its speed falls under 40 % of the launch speed, or 2.5 s)
+    path = []
+    for k in range(0, 150):
+        q = pos(release + k) if release + k < len(rows) else None
+        if q is None:
+            break
+        path.append(q)
+        if k > 4:
+            sp = math.dist(q, path[-2]) * 60.0
+            if v0 and sp < 0.4 * v0:
+                break
+    if len(path) < 6:
+        print("MISS: no flight rows")
+        return
+    r = rows[release]
+    cx, cy, cz = float(r["cam_x"]), float(r["cam_y"]), float(r["cam_z"])
+    yaw, pit = math.radians(float(r["cam_rz"])), math.radians(float(r["cam_rx"]))
+    fwd = (-math.sin(yaw) * math.cos(pit), math.cos(yaw) * math.cos(pit), math.sin(pit))
+
+    def ray_dist(q: tuple) -> float:
+        d = (q[0] - cx, q[1] - cy, q[2] - cz)
+        t = sum(a * b for a, b in zip(d, fwd))
+        return math.dist(d, tuple(t * b for b in fwd))
+
+    def plane_dist(q: tuple) -> float:  # horizontal distance of q from the line through the camera along its heading
+        fh = math.hypot(fwd[0], fwd[1])
+        return abs((q[0] - cx) * fwd[1] / fh - (q[1] - cy) * fwd[0] / fh)
+
+    land = path[-1]
+    print(f"FLIGHT: {len(path) - 1} rows ({(len(path) - 1) / 60:.2f} s) to coming down at ({land[0]:.1f} {land[1]:.1f} {land[2]:.1f}), {math.dist(p0[:2], land[:2]):.1f} m horizontally from the release place")
+    print(f"CENTRE: release place {plane_dist(p0):.1f} m beside the screen centre's vertical plane; the flight passes it at {min(plane_dist(q) for q in path):.1f} m at nearest "
+          f"({min(plane_dist(q) for q in path[len(path) // 3:]):.1f} m after the first third), nearest to the 3D centre ray {min(ray_dist(q) for q in path):.1f} m; it comes down {plane_dist(land):.1f} m beside the plane; "
+          f"camera pitch {float(r['cam_rx']):.1f} deg")
+    if "aim" in info:
+        aim = info["aim"]
+        best = min(path, key=lambda q: math.dist(q, aim))
+        hbest = min(math.dist(q[:2], aim[:2]) for q in path)
+        print(f"AIM: rule {info.get('rule')} aim ({aim[0]:.1f} {aim[1]:.1f} {aim[2]:.1f}) {'from the ray' if info.get('aim_hit') == '1' else 'default point'}, {math.dist(p0[:2], aim[:2]):.1f} m from the release place; "
+              f"MISS {math.dist(best, aim):.2f} m (3D), {hbest:.2f} m horizontal; lands {math.dist(land, aim):.1f} m from it ({math.dist(land[:2], aim[:2]):.1f} m horizontal); "
+              f"launch {info.get('vel')} pitch {info.get('pitch')} deg reached {info.get('reached')} iterations {info.get('iters')} residual {info.get('residual')} deg")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("session", type=Path)
@@ -105,6 +169,7 @@ def main() -> None:
         q = pos(release + k) if release + k < len(rows) else None
         later.append(f"+{k / 60:.2f}s {math.dist(p0[:2], q[:2]):.1f} m {ang((q[0] - p0[0], q[1] - p0[1]), cam(release)):.1f} deg" if q else f"+{k / 60:.2f}s -")
     print("          where it is later (distance from the release point, angle off the camera at the release): " + "; ".join(later))
+    miss_report(a.session, rows, release, pos, world, thing)
     idx = bone_index()
     arm, line_vs_thing, spin_rows = [], [], []
     webs: dict[int, list] = {}

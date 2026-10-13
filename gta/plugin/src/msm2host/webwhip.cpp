@@ -428,13 +428,14 @@ struct HostWebWhip::Impl {
             ++log.throws;
             if (what == Target::Object) {
                 const float kinetic = hasFlybackMod ? ld<float>(flybackMod, 0x48) : 1.0f;
-                const float pitch = dist > 0.0f ? throwaim::pitch(WhipCarry::kThrowSpeed * kinetic, dist, rise, &log.reached) : WhipCarry::kThrowPitch;
+                const float pitch = dist > 0.0f ? throwaim::pitch(WhipCarry::kThrowSpeed * kinetic, dist, rise, throwaim::kVehicleDrag, &log.reached) : WhipCarry::kThrowPitch;
                 tr.throwVelocity = WhipCarry::throwVelocity(dir, kinetic, pitch);
                 f->world->carryThrow(ped, tr.throwVelocity);
                 log.velocity = tr.throwVelocity;
             } else {
                 tr.throwVelocity = dir;
                 if (f->guests) log.velocity = f->guests->carryThrow(ped, dir, dist, rise);
+                if (dist > 0.0f) throwaim::pitch(std::sqrt(log.velocity.x * log.velocity.x + log.velocity.y * log.velocity.y + log.velocity.z * log.velocity.z), dist, rise, throwaim::kPersonDrag, &log.reached);
             }
             log.pitchDeg = std::atan2(log.velocity.y, std::hypot(log.velocity.x, log.velocity.z)) * 57.29578f;
             return;

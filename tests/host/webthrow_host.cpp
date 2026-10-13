@@ -36,8 +36,10 @@
 #include "mxcsr.h"
 #include "ported.h"
 #include "swing_anim_graph.h"
+#include "throwaim.h"
 #include "traversal.h"
 #include "webropes.h"
+#include "webwhip.h"
 #include "wwise_engine.h"
 
 using namespace msm2host;
@@ -280,7 +282,7 @@ struct Result {
     int ropesAtOnce = 0, ropesOnHand = 0, ropeFramesAll = 0;
     float ropeWorst = 0.0f;
     int ropeLast = -1;                 // the last frame with a rope after the first web_whip frame
-    std::vector<Vec3> heroFwd, camFwd;  // the hero's facing and the camera's forward after each frame (Output::forward, Output::camera)
+    std::vector<Vec3> heroFwd, camFwd, camPos;  // the hero's facing and the camera's forward after each frame (Output::forward, Output::camera)
     // The hero's right arm through web_whip (the user, 2026-10-14: "his hands sometimes move weird"): per frame the hero's place and facing, the pose's right upper arm, hand and web end
     // in the world, and the carried thing's place.
     struct Arm {
@@ -401,6 +403,7 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
         r.lastPos = out.pos;
         r.heroFwd.push_back(out.forward);
         r.camFwd.push_back({out.camera.r[2].x, out.camera.r[2].y, out.camera.r[2].z});
+        r.camPos.push_back({out.camera.r[3].x, out.camera.r[3].y, out.camera.r[3].z});
         r.heroPath.push_back(out.pos), r.pedPath.push_back({world.pedM.r[3].x, world.pedM.r[3].y, world.pedM.r[3].z});
         {
             const Vec3 c{out.camera.r[3].x, out.camera.r[3].y, out.camera.r[3].z};
@@ -1210,58 +1213,87 @@ int main(int argc, char** argv) {
         Check(r.ropeLast > w.releasedFrame + w.goneAfter + 20, "ped gone from the list: the let-go lines are still out after it (until frame " + std::to_string(r.ropeLast) + ")");
         Check(r.ropeWorst < 0.5f, "ped gone from the list: the lines go on ending on it, none stays where it was");
     }
-    {  // 7. The throw goes where the camera looks (the user, 2026-10-13: "the throw of the peds direction did not match the way trevor was looking"): the ped's and the
-       //    vehicle's initial velocity and the hero's facing at the release are within 5 degrees of the camera's heading, for several headings.
-        const float yaws[] = {0.0f, 0.6f, -0.9f, 2.2f, -2.9f};
-        const auto angle = [](const Vec3& a, const Vec3& b) {
-            const float la = std::sqrt(a.x * a.x + a.z * a.z), lb = std::sqrt(b.x * b.x + b.z * b.z);
-            return la > 1e-4f && lb > 1e-4f ? std::acos(std::fmin(std::fmax((a.x * b.x + a.z * b.z) / (la * lb), -1.0f), 1.0f)) * 57.29578f : 180.0f;
-        };
-        for (const float yaw : yaws) {
-            for (int kind = 0; kind < 2; ++kind) {
-                if (!kind && std::fabs(yaw) > 1.2f) continue;  // a ped behind the camera is not in its view: the line fire does not pick it
-                FloorWorld w;
-                (kind ? w.hasVehicle : w.hasPed) = true;
-                Script sc{300, kind ? -1 : 9, 620};
-                sc.camYaw = yaw;
-                const Result r = Run(argv, w, sc);
-                const int at = kind ? w.thrownFrame : w.releasedFrame;
-                const std::string n = std::string(kind ? "vehicle" : "ped") + ", camera at " + std::to_string(int(yaw * 57.29578f)) + " degrees";
-                if (!Check(!r.threw && at > 0 && size_t(at) < r.heroFwd.size(), n + ": thrown")) continue;
-                const Vec3 cam = r.camFwd[size_t(at)], v = kind ? w.thrown : w.releaseVelocity, face = r.heroFwd[size_t(at)];
-                const float toCam = angle(v, cam), faceOff = angle(face, cam), camOff = angle(cam, {std::sin(yaw), 0.0f, std::cos(yaw)});
-                std::printf("      %s: thrown with (%.1f %.1f %.1f) m/s, %.1f degrees off the camera's heading, the hero faces %.1f degrees off it (the camera itself %.1f off the start's)\n", n.c_str(),
-                            v.x, v.y, v.z, toCam, faceOff, camOff);
-                Check(toCam < 5.0f, n + ": the throw's velocity is within 5 degrees of the camera's heading");
-                Check(faceOff < 5.0f, n + ": the hero faces the camera's heading at the release (within 5 degrees)");
-            }
+    // The thrown thing's flight from the release place with the launch velocity under gravity and the linear drag of its kind (throwaim.h), in MSM2 space: the nearest it comes to
+    // `aim` (3 D) before it is under the floor.
+    const auto flightMiss = [](const Vec3& from, const Vec3& v0, float drag, const Vec3& aim) {
+        Vec3 p = from, v = v0;
+        float best = 1e9f;
+        for (int i = 0; i < 4 * 480 && p.y > -0.5f; ++i) {
+            const float h = 1.0f / 480.0f;
+            v = {v.x - drag * v.x * h, v.y - (drag * v.y + throwaim::kGravity) * h, v.z - drag * v.z * h};
+            p = {p.x + v.x * h, p.y + v.y * h, p.z + v.z * h};
+            best = std::fmin(best, std::sqrt((p.x - aim.x) * (p.x - aim.x) + (p.y - aim.y) * (p.y - aim.y) + (p.z - aim.z) * (p.z - aim.z)));
         }
-    }
-    {  // 8. The camera turns during the hold (the user, 2026-10-14: "the target doesn't get thrown where I am looking"): the throw leaves along the camera's heading AT THE RELEASE,
-       //    not along the one the hold began with.
-        const auto angle = [](const Vec3& a, const Vec3& b) {
-            const float la = std::sqrt(a.x * a.x + a.z * a.z), lb = std::sqrt(b.x * b.x + b.z * b.z);
-            return la > 1e-4f && lb > 1e-4f ? std::acos(std::fmin(std::fmax((a.x * b.x + a.z * b.z) / (la * lb), -1.0f), 1.0f)) * 57.29578f : 180.0f;
-        };
-        struct Case { const char* name; int kind; float rx; int from, to; };
-        const Case cases[] = {{"ped, camera turned right during the spin", 0, 1.0f, 100, 170}, {"ped, camera turned left during the spin", 0, -1.0f, 100, 170},
-                              {"ped, camera turned right during the whole hold", 0, 1.0f, 0, 190}, {"vehicle, camera turned right during the spin", 1, 1.0f, 120, 220},
-                              {"vehicle, camera turned left during the spin", 1, -1.0f, 120, 220}, {"vehicle, camera turned right during the whole hold", 1, 1.0f, 0, 280}};
-        for (const Case& c : cases) {
-            FloorWorld w;
-            (c.kind ? w.hasVehicle : w.hasPed) = true;
-            Script sc{300, c.kind ? -1 : 9, 620};
-            sc.lookRx = c.rx, sc.lookFrom = c.from, sc.lookTo = c.to;
-            const Result r = Run(argv, w, sc);
-            const int at = c.kind ? w.thrownFrame : w.releasedFrame;
-            if (!Check(!r.threw && at > 0 && size_t(at) < r.heroFwd.size(), std::string(c.name) + ": thrown")) continue;
-            const Vec3 cam = r.camFwd[size_t(at)], v = c.kind ? w.thrown : w.releaseVelocity, face = r.heroFwd[size_t(at)];
-            const float toCam = angle(v, cam), faceOff = angle(face, cam), camTurn = angle(cam, r.camFwd[60]);
-            std::printf("      %s: released in frame %d, the camera has turned %.1f degrees since the press; thrown with (%.1f %.1f %.1f) m/s, %.1f degrees off the camera's heading, the hero faces %.1f off it\n",
-                        c.name, at, camTurn, v.x, v.y, v.z, toCam, faceOff);
-            Check(camTurn > 15.0f, std::string(c.name) + ": the camera turned (the rig works)");
-            Check(toCam < 5.0f, std::string(c.name) + ": the throw's velocity is within 5 degrees of the camera's heading at the release");
+        return best;
+    };
+    const auto hAngle = [](const Vec3& a, const Vec3& b) {
+        const float la = std::sqrt(a.x * a.x + a.z * a.z), lb = std::sqrt(b.x * b.x + b.z * b.z);
+        return la > 1e-4f && lb > 1e-4f ? std::acos(std::fmin(std::fmax((a.x * b.x + a.z * b.z) / (la * lb), -1.0f), 1.0f)) * 57.29578f : 180.0f;
+    };
+    // The throw's cases (the user, 2026-10-14: "the target doesn't get thrown where I am looking"; docs/log/claude-webthrow.md round two): the thing arrives at the aim point, the
+    // first thing the camera's centre ray hits at least 15 m from the hero, else the point 40 m ahead along the camera's heading at chest height. Round one's rule (parallel to the
+    // camera's heading, from the side of the circle) passes the aim point at the circle's radius, 2 .. 5 m.
+    struct AimCase { const char* name; int kind; float camYaw, rx; int from, to; float wallZ; bool solid; float pedX; };
+    const AimCase aimCases[] = {
+        {"ped, camera still, nothing in view", 0, 0.0f, 0, 0, 0, 0.0f, false, 0.0f},
+        {"vehicle, camera still, nothing in view", 1, 0.0f, 0, 0, 0, 0.0f, false, 0.0f},
+        {"ped, camera at 34 degrees", 0, 0.6f, 0, 0, 0, 0.0f, false, 0.0f},
+        {"vehicle, camera at -51 degrees", 1, -0.9f, 0, 0, 0, 0.0f, false, 0.0f},
+        {"vehicle, camera at 126 degrees", 1, 2.2f, 0, 0, 0, 0.0f, false, 0.0f},
+        {"ped, camera turned right during the spin", 0, 0.0f, 1.0f, 100, 170, 0.0f, false, 0.0f},
+        {"ped, camera turned left during the whole hold", 0, 0.0f, -1.0f, 0, 190, 0.0f, false, 0.0f},
+        {"vehicle, camera turned right during the spin", 1, 0.0f, 1.0f, 120, 220, 0.0f, false, 0.0f},
+        {"vehicle, camera turned left during the whole hold", 1, 0.0f, -1.0f, 0, 280, 0.0f, false, 0.0f},
+        {"ped, a wall 30 m ahead", 0, 0.0f, 0, 0, 0, 30.0f, false, 0.0f},
+        {"vehicle, a wall 45 m ahead", 1, 0.0f, 0, 0, 0, 45.0f, false, 0.0f},
+        {"vehicle with a body in the camera's line, a wall 30 m ahead", 1, 0.0f, 0, 0, 0, 30.0f, true, 0.0f},
+        {"ped, a wall 8 m ahead (nearer than the minimum: the default point)", 0, 0.0f, 0, 0, 0, 8.0f, false, 0.0f},
+        {"ped standing 3 m to the side, a wall 30 m ahead", 0, 0.0f, 0, 0, 0, 30.0f, false, 3.0f},
+        {"ped, camera turned right by 27 degrees during the spin, a wall 22 m ahead", 0, 0.0f, 1.0f, 100, 118, 22.0f, false, 0.0f},
+    };
+    for (const AimCase& c : aimCases) {
+        FloorWorld w;
+        (c.kind ? w.hasVehicle : w.hasPed) = true;
+        w.wallZ = c.wallZ, w.solidVehicle = c.solid;
+        if (c.pedX != 0.0f) w.pedM.r[3].x = c.pedX;
+        Script sc{300, c.kind ? -1 : 9, 620};
+        sc.camYaw = c.camYaw, sc.lookRx = c.rx, sc.lookFrom = c.from, sc.lookTo = c.to;
+        g_webThrowLog = {};
+        const Result r = Run(argv, w, sc);
+        const int at = c.kind ? w.thrownFrame : w.releasedFrame;
+        const std::string n = c.name;
+        if (!Check(!r.threw && at > 0 && size_t(at) < r.heroFwd.size(), n + ": thrown")) continue;
+        const WebThrowLog& log = g_webThrowLog;
+        // The release's step used the camera and the hero as the step before it left them.
+        const Vec3 cam = r.camFwd[size_t(at) - 1], v = c.kind ? w.thrown : w.releaseVelocity, hero = r.heroPath[size_t(at) - 1];
+        const Vec3 camFlat{cam.x, 0.0f, cam.z};
+        const float cl = std::sqrt(camFlat.x * camFlat.x + camFlat.z * camFlat.z);
+        // The expected aim point: the wall's hit on the camera's centre ray (the wall is at a z; the rig's camera is level at 1.7 m and 4 m behind the hero), else the default.
+        const bool wallAhead = c.wallZ - hero.z >= throwaim::kMinDistance && std::fabs(camFlat.z) > 0.5f * cl && std::fabs(c.camYaw) < 1.0f;
+        const float feet = hero.y - kPedOrigin;  // the hero's output position is his ped origin
+        Vec3 want{hero.x + camFlat.x / cl * throwaim::kDefaultDistance, feet + throwaim::kChestHeight, hero.z + camFlat.z / cl * throwaim::kDefaultDistance};
+        if (wallAhead) {
+            const Vec3 camPos = r.camPos[size_t(at) - 1];
+            const float t = (c.wallZ - camPos.z) / cam.z;
+            want = {camPos.x + cam.x * t, camPos.y + cam.y * t, c.wallZ};
         }
+        const float aimOff = std::sqrt((log.aim.x - want.x) * (log.aim.x - want.x) + (log.aim.y - want.y) * (log.aim.y - want.y) + (log.aim.z - want.z) * (log.aim.z - want.z));
+        const Vec3 toAim{log.aim.x - log.from.x, 0.0f, log.aim.z - log.from.z};
+        const float drag = c.kind ? throwaim::kVehicleDrag : throwaim::kPersonDrag;
+        const float miss = flightMiss(log.from, v, drag, log.aim);
+        // What round one's rule would have missed by: the release place's distance from the camera's line.
+        const float side = std::fabs((log.from.x - hero.x) * camFlat.z / cl - (log.from.z - hero.z) * camFlat.x / cl);
+        std::printf("      %s: released in frame %d; aim point (%.1f %.1f %.1f) %s, %.2f m from the expected; left from %.2f m beside the camera's line, %.1f deg off the aim point's heading; "
+                    "pitch %.1f deg (reached %d) at %.1f m/s over %.1f m, rise %.1f; the flight passes the aim point at %.2f m; plan %d iterations, %.5f deg left\n",
+                    c.name, at, log.aim.x, log.aim.y, log.aim.z, log.aimHit ? "from the ray" : "the default", aimOff, side, hAngle(v, toAim), log.pitchDeg, int(log.reached),
+                    std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z), std::sqrt(toAim.x * toAim.x + toAim.z * toAim.z), log.aim.y - log.from.y, miss,
+                    log.aimIterations, log.aimResidualDeg);
+        Check(aimOff < 0.6f, n + ": the aim point is the camera ray's wall hit or the default point");
+        Check(hAngle(v, toAim) < 0.5f, n + ": the launch heads from where it leaves to the aim point (within 0.5 degrees)");
+        Check(miss < 1.0f, n + ": the flight passes the aim point within 1 m");
+        if (c.camYaw == 0.0f && c.rx == 0.0f && c.pedX == 0.0f && !c.solid && c.wallZ == 0.0f)
+            Check(side > 1.5f, n + ": (the rig works: it leaves from the side of the circle, where round one's parallel throw would have missed by that)");
+        if (c.rx != 0.0f) Check(hAngle(cam, r.camFwd[60]) > 15.0f, n + ": the camera turned (the rig works)");
     }
     {  // 9. The hands (the user, 2026-10-14: "his hands sometimes move weird depending on where he was looking and where the target was"): in the spin the pose's right web end, the
        //    hand that holds the line, is on the thing's bearing about the hero, whichever way he faced when the move began; his facing never steps more than a turn a loop allows.

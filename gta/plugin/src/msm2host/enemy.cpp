@@ -2267,7 +2267,7 @@ Vec3 HostEnemies::carryThrow(int ped, const Vec3& dir, float aimDist, float aimR
     if (aimDist > 0.0f) {
         const float speed = std::sqrt(b.vel.x * b.vel.x + b.vel.y * b.vel.y + b.vel.z * b.vel.z);
         const float l = std::sqrt(dir.x * dir.x + dir.z * dir.z);
-        if (speed > 1e-3f && l > 1e-4f) b.vel = throwaim::velocity({dir.x / l, 0.0f, dir.z / l}, throwaim::pitch(speed, aimDist, aimRise), speed);
+        if (speed > 1e-3f && l > 1e-4f) b.vel = throwaim::velocity({dir.x / l, 0.0f, dir.z / l}, throwaim::pitch(speed, aimDist, aimRise, throwaim::kPersonDrag), speed);
     }
     b.phase = Bot::Phase::Ragdoll;
     world_->hitPed({ped, 100.0f, 0, 0.0f});
