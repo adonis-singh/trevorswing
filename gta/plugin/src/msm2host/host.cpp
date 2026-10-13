@@ -866,7 +866,7 @@ std::string Host::status() const {
     snprintf(buf, sizeof buf,
              "enabled=%d active=%d cover=%.0f,%.0f,%.0f,%.0f traversal=%s state=%s enters=%d exits=%d last_exit=%s line=%d anchor=%.3f,%.3f,%.3f "
              "rt=%.3f lt=%.3f lx=%.3f ly=%.3f buttons=0x%04X perch_lock=%d perch_lock_ready=%d perch_found=%d perch_count=%u volumes=%zu vehicles=%zu impulses=%d impulse_vehicle=%d "
-             "impulse=%.1f,%.1f,%.1f impulse_at=%.2f,%.2f,%.2f hero_hit=\"%s\" threats=\"%s\" fire_anim=%s taken=%zu %s %s %s %s %s",
+             "impulse=%.1f,%.1f,%.1f impulse_at=%.2f,%.2f,%.2f hero_hit=\"%s\" threats=\"%s\" fire_anim=%s taken=%zu %s %s %s %s",
              enabled, active_, world_.cover()[0], world_.cover()[1], world_.cover()[2], world_.cover()[3], trav_->name(), active_ ? o.state : "gta", enters_, exits_, lastExit_.c_str(), o.line,
              a.x, a.y, a.z, last_.pad.rt, last_.pad.lt, last_.pad.lx, last_.pad.ly, last_.pad.buttons, pl.lock,
              pl.lockReady, pl.found, pl.count, world_.staticCount(),

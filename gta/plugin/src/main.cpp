@@ -1678,7 +1678,9 @@ LONG CALLBACK onFault(EXCEPTION_POINTERS* ep) {
         snprintf(rip, sizeof rip, "core+0x%llx", ep->ContextRecord->Rip - g_coreBase);
     else
         hangwatch::name(ep->ContextRecord->Rip, rip, sizeof rip);
-    const bool recover = fatal && code != EXCEPTION_STACK_OVERFLOW && inCore(ep->ContextRecord->Rip) && recoverableHere();
+    // In this DLL's code, or in the C / C++ runtime called from it (a bad pointer given to strlen is ours); not in GTA's own code under a native, which may handle it.
+    const bool ours = inCore(ep->ContextRecord->Rip) || (coreFrame && (strstr(rip, "ucrtbase") || strstr(rip, "msvcrt") || strstr(rip, "libstdc++") || strstr(rip, "libgcc")));
+    const bool recover = code != EXCEPTION_STACK_OVERFLOW && ours && recoverableHere();
     fprintf(g_out, "0 evt %s code=0x%08lX rip=%s addr=0x%llx stack=%s\n", recover ? "fault_handback" : fatal ? "fatal fault" : "fault_outside", code, rip,
             ep->ExceptionRecord->NumberParameters > 1 ? ep->ExceptionRecord->ExceptionInformation[1] : 0ull, stack);
     fflush(g_out);
