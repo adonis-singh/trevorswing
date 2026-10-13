@@ -507,7 +507,8 @@ const std::vector<std::pair<uint32_t, uint32_t>>& GraphSwingAnim::bakedPicks(uin
 std::vector<std::string> GraphSwingAnim::bakedDicts() const {
     std::set<std::string> dicts;
     for (const auto& [cls, b] : baked_.all()) dicts.insert(b.dict);
-    if (fireOn_) dicts.merge(std::set<std::string>(fire_.dicts().begin(), fire_.dicts().end()));
+    if (fireOn_)
+        for (const std::string& d : fire_.dicts()) dicts.insert(d);
     return {dicts.begin(), dicts.end()};
 }
 
