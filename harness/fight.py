@@ -16,6 +16,7 @@ Steps (each first walks to within its reach of the nearest target, facing it):
   whip         Y held 1.6 s with RB pressed 0.9 s in (the Web Whip's weapon yank, on an armed enemy), 8 m
   finisher     Y+B (reach 3 m)                                   b          B tap           wait:S   S seconds, pad idle
   leave:S      S seconds away from the nearest target with RT held and a jump every 1.2 s (so that a fight ends)
+  walk:S       S seconds away from the nearest target on foot (no RT, no jump)
 The spec must hold the nav hooks of re/specs/enemyreact/fight.spec (nav_hero, nav_cam2, wt_upd); they are added when
 missing. Writes data/recordings/<session>/{rec.bin, union.spec, session.json, fight.log, shots/}; --video adds video.mkv
 (harness/capture.py) and the seconds into it of each step in fight.log.
@@ -342,6 +343,24 @@ def main() -> None:
                 tail.poll()
                 say(f"step {step} frame {tail.frame} video={time.time() - cap_t0:.2f} rounds={rounds}")
                 shot(f"fight{rounds}")
+                continue
+            if name.startswith("walk:"):
+                # away from the nearest target on foot (no RT, no jump), so that a fight ends with the hero on the ground
+                end = time.time() + float(name[5:])
+                while time.time() < end:
+                    n_ = nearest()
+                    lx, ly = 0.0, 32000.0
+                    if n_ and tail.cam:
+                        _, dx, dz = n_
+                        lx, ly = dx * tail.cam[0] + dz * tail.cam[2], -(dx * tail.cam[8] + dz * tail.cam[10])
+                        k = 32000 / max(math.hypot(lx, ly), 1e-6)
+                        lx, ly = lx * k, ly * k
+                    live(lx=lx, ly=ly)
+                    time.sleep(0.03)
+                live()
+                tail.poll()
+                say(f"step {step} frame {tail.frame} video={time.time() - cap_t0:.2f} nearest={nearest()}")
+                shot("walk")
                 continue
             if name.startswith("leave:"):
                 # out of the fight: the stick away from the nearest target with RT held (run, vault, swing) and a jump every 1.2 s, so that combat can end
