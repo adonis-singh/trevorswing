@@ -13,6 +13,7 @@ add_executable(threat_look_host threat_look_host.cpp)
 target_include_directories(threat_look_host PRIVATE ${MSM2HOST})
 add_test(NAME threat_look_host COMMAND threat_look_host)
 add_test(NAME spidersense_fx_check COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/spidersense_fx_check.py)
+add_test(NAME webshot_origin_check COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/webshot_origin_check.py)
 if(NOT CMAKE_CROSSCOMPILING)
   # The bot host without a game: the wall stick and a thrown synced guest (enemy_host.cpp).
   add_executable(enemy_host enemy_host.cpp ${MSM2HOST}/enemy.cpp)
