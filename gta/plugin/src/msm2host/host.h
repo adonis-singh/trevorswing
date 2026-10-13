@@ -126,6 +126,7 @@ public:
     std::string enemyYawRow() const;  // HostEnemies::yawRow
     PerchLock perchLock() const { return trav_->perchLock(); }
     std::string hitNote() { return trav_ ? trav_->hitNote() : std::string(); }  // Traversal::hitNote
+    std::string finisherCameraRow() const { return trav_ ? trav_->finisherCameraRow() : std::string("-"); }  // Traversal::finisherCameraRow
     // The perched start's position for the ped where it stands (Traversal::perchPoint), GTA space.
     GVec perchPoint() const;
     GtaWorld& world() { return world_; }

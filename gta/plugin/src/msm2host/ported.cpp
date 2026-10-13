@@ -1680,7 +1680,21 @@ private:
             animCamLast_.reset();
             // MSM2's 0x99db60 compares each clip's start facing with the follow camera's forward (the orientation struct of the pick is the follow camera's matrix).
             const Vec3 followForward{camFollow_.r[2].x, camFollow_.r[2].y, camFollow_.r[2].z};
-            const size_t picked = HostAnimCamera::pick(tracks, anchor, followForward);
+            size_t picked = HostAnimCamera::pick(tracks, anchor, followForward);
+            animCamHow_ = "own";
+            if (!g_forcedCameraClip.empty()) {  // HARNESS ONLY (traversal.h g_forcedCameraClip): the move's clip with this name, when it has one
+                for (size_t i = 0; i < clips.size(); ++i) {
+                    if (clips[i].find(g_forcedCameraClip) != std::string::npos) {
+                        picked = i;
+                        animCamHow_ = "forced";
+                        break;
+                    }
+                }
+            }
+            animCamName_ = clips[picked];
+            const size_t slash = animCamName_.find_last_of("\\/");
+            if (slash != std::string::npos) animCamName_.erase(0, slash + 1);
+            if (animCamName_.size() > 9 && animCamName_.compare(animCamName_.size() - 9, 9, ".animclip") == 0) animCamName_.resize(animCamName_.size() - 9);
             // One line per camera start for the session log: with MSM2's anchor 7 m from the hero (Kill_v13) the host's anchor is what tells which of its inputs differs.
             std::fprintf(stderr, "animcam: driver %08x clips %zu picked %s hero (%.2f %.2f %.2f) anchor (%.2f %.2f %.2f) yaw %.0f; %s\n", cs.driver, tracks.size(), clips[picked].c_str(), xf_.r[3].x, xf_.r[3].y,
                          xf_.r[3].z, anchor.r[3].x, anchor.r[3].y, anchor.r[3].z, std::atan2(anchor.r[2].x, anchor.r[2].z) * 57.29578f, synced_.anchorNote().c_str());
@@ -6649,6 +6663,12 @@ private:
 
     void hit(const HeroHit& h) override { hits_.push_back(h); }
     std::string hitNote() override { return std::exchange(hitNote_, {}); }
+    std::string finisherCameraRow() const override {
+        if (!animCam_.active()) return "-";
+        char b[64];
+        std::snprintf(b, sizeof b, "/%.3f/%.1f/", animCam_.clipTime(), animCam_.fov() * 57.29578f);
+        return animCamName_ + b + animCamHow_;
+    }
     void threat(const ThreatInput& in) override { threats_->input(in); }
 
     // GTA's hits since the last step (Traversal::hit), each through HeroHealth vf11 0xee4c00's knockback rule and vf12
@@ -7882,6 +7902,7 @@ private:
     std::vector<uint64_t> feelHeroAssets_;             // the hero clips feel_'s hero track holds the events of
     FinisherCameraClips camClips_;        // the camera clips of the hero clip a kill move plays (found in the install's path list)
     HostAnimCamera animCam_;              // the finisher's anim camera (anim_camera.h)
+    std::string animCamName_, animCamHow_;  // its clip's file name (no folder, no extension) and how it was picked ("own" or "forced": g_forcedCameraClip): combat.csv's fin_cam
     HostHitFx hitFx_;                     // the camera's hit effects: the lens kick of a melee hit (hit_effects.h)
     uint32_t meleeVibrations_ = 0;        // HeroMeleeVibrationEvents the impacts posted (0xaf6f70)
     float rawStepDt_ = 1.0f / 60.0f;      // step()'s dt: the world's (scaled) frame time

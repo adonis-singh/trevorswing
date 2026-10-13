@@ -410,6 +410,10 @@ inline bool g_focusFull = true;
 // HARNESS ONLY (gta/harness/finisher_bar.py): the WAM picker's forced variety (MSM2's debug variable .data 0xba9ba1c, WamPickerEngine::forcedVariety):
 // the hero class id (variety +0x14) every ground variety pick takes when the action has it; 0 = off. The ctl command `force_variety <hex>` sets it.
 inline uint32_t g_forcedVariety = 0;
+// HARNESS ONLY (gta/harness/finisher_bar.py): the finisher's camera clip. MSM2 picks one of the move's camera clips by the best facing against the follow camera (HostAnimCamera::pick),
+// so two runs of one move differ in camera when the follow camera stands differently; a non-empty value is a substring of the clip's file name (e.g. "launch_slam_cam03") that the
+// pick must take when one of the move's clips has it. The ctl command `force_camera_clip <name|->` sets it. Empty = MSM2's own pick.
+inline std::string g_forcedCameraClip;
 // MSM2's combat camera hosted in fights (combat_camera_host.h): off until its stand-ins are ports and a live look accepts it; the ctl command
 // `combat_camera 1` turns it on.
 inline bool g_combatCamera = false;
@@ -631,6 +635,8 @@ public:
     // TransitionHitReact's inputs and answer on the last step that recorded hits (HTM +0x7d0, the air test's mover
     // values, the re-react cooldown, taken or not), then cleared.
     virtual std::string hitNote() = 0;
+    // combat.csv's fin_cam column: the finisher's anim camera clip as "name/clip time/lens deg/pick", "-" without one (the pick: "own" MSM2's best facing, "forced" g_forcedCameraClip).
+    virtual std::string finisherCameraRow() const { return "-"; }
     // GTA's attacks on the ped since the last step (threat_host.h): posted to the hero's HeroDodgeManager queue at the
     // next step's component batches.
     virtual void threat(const ThreatInput& in) = 0;
