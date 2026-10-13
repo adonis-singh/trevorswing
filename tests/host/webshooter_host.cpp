@@ -214,7 +214,7 @@ int main(int argc, char** argv) {
         Check(grow(hit3 + 20) > 0.85f, "it is dense after the third (" + std::to_string(grow(hit3 + 20)) + ")");
     }
     {  // 1b. An unaware ped's first web hit (docs/re/enemy-react.md "Round thirty-one"; dev/webshot-4 / 5, dev/webopen-1): MSM2's BotStatePlayAnim StandToTense, the turn to the
-       // shooter, which the second hit leaves alone; the third's React_ImpactWeb takes the ped from it 34 frames on (the takes' 34, 34 and 33). The ped stands 7.65 m ahead facing away.
+       // shooter, which the second hit leaves alone; the third's React_ImpactWeb takes the ped from it 34 frames on (the takes' 34, 34 and 35). The ped stands 7.65 m ahead facing away.
         const auto away = [](float x, float z) {
             Mat4 m = PedAt(x, z);
             m.r[0] = {1, 0, 0, 0}, m.r[2] = {0, 0, 1, 0};

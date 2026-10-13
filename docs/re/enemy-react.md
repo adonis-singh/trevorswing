@@ -837,8 +837,7 @@ which the triangle's aim ran (+0x1f1 bit 1 set, +0xd0 = 0); a frame with +0x1dc 
 The user's note on the RB web shots: "the ped just stands normally when webbed up?" Takes read with a scratch reader over `rec.bin` (not kept: the three
 facts it prints are below): dev/webopen-1 (10 volleys of `rb*3` at hunters of a fight), dev/webshot-4 and dev/webshot-5 (`bot_setstate` 0x3675f10 with the
 state's params, `webbed_add`, `tracker_effect`, `anim_request_bot`; `wt_upd`'s actor matrices for the heading; `nav_hero` for the hero). The lead's
-dev/rbaudio-1 has no bot hook (its `state_enter` 0x3673ab0 saw only the hero's machine; its `wt_upd` shows the targets standing still in the 60 m ring, the
-nearest 4.3 m away, at yaw 90 for 3343 .. 3470 [run]): nothing of this table is from it; its video (frames at 8.3 .. 11.6 s) shows the "?" marker over the target
+dev/rbaudio-1 has no bot hook (its `state_enter` 0x3673ab0 saw only the hero's machine; its `wt_upd` shows the two nearest targets (4.3 and 7.9 m) standing still, the nearest at yaw 90, for 3343 .. 3470 [run]): nothing of this table is from it; its video (frames at 8.3 .. 11.6 s) shows the "?" marker over the target
 after the hit.
 
 #### What MSM2 does, per hit [run, from the takes]
@@ -847,16 +846,16 @@ The bot of the three clean cases (an unaware hunter standing, facing away: 144, 
 
 | | frame (from the hit) | state | class | holds | the heading |
 |---|---|---|---|---|---|
-| hit 1 (`webbed_add`) | 0 (webshot-4 3962, webshot-5 4083); +2 (webopen-1: hit 3409, `bot_setstate` 3411) | **BotStatePlayAnim**, params 0x90 bytes: the bot's position at +5, the state's class crc at +0x1d, a u16, **class 0xcf81507a StandToTense at +0x24**, two floats 100000.0, **speed at +0x30** (0.905 / 1.164 / 1.158: `0.9 + 0.3 u`), blend -1.0 | StandToTense (the group `StandToTense_Group`: five clips of the thug set picked by kDirection, below) | until the clip ends, or the third hit's reaction takes the bot: 34, 35 and 33 frames | turns to the shooter: the yaw starts to change 2 frames after the request (l180: webshot-4 / 5) or 9 frames (webopen-1's 180 to the other side), 0.2 .. 3.3 degrees a frame at speed 1.16 (3.25 steady), 74 degrees 34 frames on |
-| hit 2 | 17 / 14 / 18 frames after hit 1 | nothing (no `bot_setstate` of the bot between the hits) | | the PlayAnim goes on | the same turn |
-| hit 3 (the effect: `tracker_effect`, `effect_enter` 0x16c62c0) | 34, 33, 35 | **BotStateHitReactGame** twice (frames +0 and +1), then **BotStateWallStuck** at +2 with a wall (webshot-4 / 5) or **BotStateWebStruggle** at +62 away from one (webopen-1 3506; the second case 9698: +63) | `React_Webbed_Partial` 0x5ebf400e requested at the effect's start (see below) | WallStuck: to the take's end; WebStruggle: until the effect ends (4 s) | the heading snaps to the shooter on the HitReactGame frames: off by 0.0 .. 4.8 degrees at +1 .. +2 (webshot-4 3998: -0.4; webshot-5 4118: 0.0; webopen-1 3446: 4.8) |
+| hit 1 (`webbed_add`) | 0 (webshot-4 3962, webshot-5 4083); +2 (webopen-1: hit 3409, `bot_setstate` 3411) | **BotStatePlayAnim**, params 0x90 bytes: the bot's position at +5, the state's class crc at +0x1d, a u16, **class 0xcf81507a StandToTense at +0x24**, two floats 100000.0, **speed at +0x30** (0.905 / 1.164 / 1.158: `0.9 + 0.3 u`), blend -1.0 | StandToTense (the group `StandToTense_Group`: five clips of the thug set picked by kDirection, below) | until the clip ends, or the third hit's reaction takes the bot: 34, 34 and 35 frames after hit 1 | turns to the shooter: the yaw starts to change 2 frames after the request (l180: webshot-4 / 5) or 9 frames (webopen-1's 180 to the other side), 0.2 .. 3.3 degrees a frame at speed 1.16 (3.25 steady), 74 degrees 34 frames on |
+| hit 2 | 15 / 17 / 18 frames after hit 1 | nothing (no `bot_setstate` of the bot between the hits) | | the PlayAnim goes on | the same turn |
+| hit 3 (the effect: `tracker_effect`, `effect_enter` 0x16c62c0) | 34, 34, 35 after hit 1 | **BotStateHitReactGame** twice (frames +0 and +1), then **BotStateWallStuck** at +2 with a wall (webshot-4 / 5) or **BotStateWebStruggle** at +62 away from one (webopen-1 3506; the second case 9698: +63) | `React_Webbed_Partial` 0x5ebf400e requested at the effect's start (see below) | WallStuck: to the take's end; WebStruggle: until the effect ends (4 s) | the heading snaps to the shooter on the HitReactGame frames: off by 0.0 .. 4.8 degrees at +1 .. +2 (webshot-4 3998: -0.4; webshot-5 4118: 0.0; webopen-1 3446: 4.8) |
 
 Heading traces (the actor matrix's yaw `atan2(row2.x, row2.z)`, 60 Hz; cumulative degrees toward the shooter after the request): webshot-4 (speed 1.164):
 0:0 4:2 8:6 12:12 16:21 20:31 24:42 28:54 32:67, snapping at 36; webshot-5 (1.158) the same to a degree; webopen-1 (0.905, the other side): 12:-2 16:-7 20:-16
-24:-27 28:-41 32:-56. The same state without a web hit (the bot's own alert, 7 more cases in webshot-4 / 5): the turn ends **facing the hero**: needed 80 degrees,
-turned 79; needed 83, turned 83; needed 80, turned 72; needed 0, turned 0 (heading 0, 1, -8 and 0 degrees off the hero 99 frames on). The clip's own turn is
-a fixed amount, so MSM2 scales it to the angle (a warp of the root rotation; no function of it was read). The "needed 12 degrees" case (the c000 clip) turned -16:
-a variant that does not turn is not warped.
+24:-27 28:-41 32:-56. The same state without a web hit (the bots' own alerts: eight further StandToTense in the three takes; the angle to the hero, then the heading change): the three that turn
+end **facing the hero**: needed 80 degrees, turned 79; needed 83, turned 83; needed 80, turned 72 (0, 1 and -8 degrees off the hero 99 frames on). The others: needed 0, turned 0 (twice);
+needed -86, turned 0 (a bot that was walking); needed 12, turned -16 (twice: the c000 clip, which does not turn, is not warped). The turn clips (r090 / l090 nominally 90 degrees)
+turned 79, 83 and 72 for angles of 80, 83 and 80, so MSM2 scales the clip's turn to the angle (a warp of the root rotation; no function of it was read).
 
 **Between hit 2 and hit 3 and after**: the PlayAnim goes on (the clip is 0.87 .. 1.4 s long, 52 .. 84 frames at speed 1, so it is still playing at the third
 hit 34 frames in). **With no third shot**: no take has an unaware hunter hit once or twice and left alone (the takes' two-shot cases are the BotStateStand type,
@@ -881,7 +880,7 @@ sets kDirection for the group, and the warp.
 
 #### Who requests React_Webbed_Partial [read: 0x16c6fb0]
 
-`0x16c6fb0(effect, on)`, called from the effect's OnEnter 0x16c62c0 (0x16c63da, on = 1) and from five state functions (0x6b0aa0, 0x8a0600, 0x8a0a50, 0x8a0c40: the off side): with `on`
+`0x16c6fb0(effect, on)`, called from the effect's OnEnter 0x16c62c0 (at 0x16c63da) and from 0x6b0aa0 (twice), 0x8a0600, 0x8a0a50 and 0x8a0c40 (which of the callers pass on or off was not read; the effect's start is the one the takes show): with `on`
 and no handle held (+0x80 <= 0) it requests the class 0x5ebf400e on the effect's actor's anim controller (`0x1428c7080`, blend -1, the handle stored at +0x80); with `off` and a
 handle held it stops it (`0x1428cadb0`) and clears the handle. No hit count or webbed amount is read: it is the **effect's start**, i.e. the tracker's limit (hit 3), for every webbed
 bot (the takes: webshot-5 4117 twice, 4676, 5171; webopen-1 3444, 9635 for four bots at once). The class is a **layer-3** class (`React_Webbed_Partial_Group`: react_dazed_armpartial_thug
