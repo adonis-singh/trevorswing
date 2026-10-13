@@ -80,3 +80,22 @@ After the session the game was stopped and the lock released; the main checkout'
 - kill_v6 was not drawn live (offline it plays); kill_v26 only live under the task theft; of the 11 pickable finishers 9 were seen playing clean and live.
 - The air, wall, railing finishers' enemy side is read from the tables only.
 - Whether the 2-frame / 4-replay numbers are right for real GTA tasks: measured only with TASK_STAND_STILL after CLEAR_PED_TASKS_IMMEDIATELY.
+
+## Lead review (claude, 2026-10-13 night)
+
+- Stacked on main 43193a5ba in data/worktrees/claude-phase1 (3 commits, no conflict); builds. [run] synced_guest_host, finisher_press_host, takedown_press_host,
+  melee_manager_host, enemy_host, webwhip_host, finisher_feel_host, finisher_camera_host, hit_audio_host, melee_weblines_host, webstrike_host pass.
+- webthrow_host failed, as the worker said, and it was the lead's doing: since bebddbc67 a held Triangle swings an unarmed ped, and the kick throw's scenes (checked
+  against MSM2's takes) had lost their way in. Fixed by the lead: `g_holdSwingsPeople` (traversal.h, on in the plugin); the scenes run with it off. headcheck had not
+  run that test.
+- Lead mutants [run]: one replay more than the cap (`<=`): synced_guest_host FAILS (caught). The lost frames need not be in a row (no reset of the count):
+  PASSES (not covered; a clip that drops single frames far apart would be replayed where the rule says two in a row).
+- [read] takePed already blocks GTA's events on a taken ped (SET_BLOCKING_OF_NON_TEMPORARY_EVENTS), so GTA's own AI should not take the clip; what did was the
+  plugin itself: GtaThreats::steer gave a gunman his aim task while he was a guest (fixed the same night, threats.cpp: a taken ped is no attacker). The user's two
+  notes (the finisher "between his thighs" whose ped "just stays standing", the cop "still shooting me/ in his shooting pose" in a takedown) fit that one cause,
+  and Stealth_Kill_v3 is MSM2's leg squeeze throw; that they are the same case is the lead's reading, not shown. The watchdog here is the net under it.
+- Live [run, steal3-20261013-214913, task_steal_check.py --peds 1 --presses 1 --button Y,B --hold 0.15 --dist 1.8 on the stacked build]: react_kill_v20; the ped's
+  tasks cleared at row 101: GTA reports the clip not playing for 2 frames (101, 102), then it plays again at the phase it had reached (sent 0.421, GTA 0.417);
+  enemy_replays=1; the ped dead at 4.41 s. (`--focus` no longer exists in combat_check.py; the worker's and older commands that pass it fail on the argument.)
+- Seen and not explained: at the start of the lead's first run Trevor stood at the hospital's respawn point with state gta, last_exit=scripted, 15 s after a
+  run that had done nothing; a second reload of the same build was stable for 24 s. Not reproduced.
