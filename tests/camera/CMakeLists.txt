@@ -67,6 +67,9 @@ add_test(NAME anim_mover_update_oracle COMMAND anim_mover_update_oracle)
 # three steps, the frame points and the zoom-to-fit rules' frame 0x998350 from Spider-Man2.exe vs the port (needs the game files).
 difftest(combat_camera_oracle combat_camera_oracle.cpp)
 target_link_libraries(combat_camera_oracle PRIVATE swingoracle)
+# Oracle: the zoom-to-fit rules' conditions and actions (0x996760 / 0x995bf0, 0x993500) of Camera2::CombatCameraMover from Spider-Man2.exe vs the port.
+difftest(combat_camera_rules_oracle combat_camera_rules_oracle.cpp)
+target_link_libraries(combat_camera_rules_oracle PRIVATE swingoracle)
 
 # Oracle: Camera2::CombatCameraContextBlender's update and its steps (port/camera/combat_context_blender.cpp, docs/re/combat-camera.md) from Spider-Man2.exe vs
 # the port (needs the game files).

@@ -437,6 +437,149 @@ void FramePoints(uint8_t* m, const PointsIn& in) {
   FramePointsOf(m, in.position, 1.0f, single, in);
 }
 
+const FitShape* ConditionShape(const FitCondition& c) {
+  switch (c.kind) {
+    case kCondGiant: case kCondSomeWithinShape: case kCondRangedBias: case kCondDistanceType: case kCondAllWithinShape: case kCondAerialMove: case kCondFlying: case kCondSymbioteShade:
+      return &c.shape;
+    default:
+      return nullptr;
+  }
+}
+
+namespace {
+// The tail three counting conditions share (0x995e06): at least `least`, and at most `most` unless that is negative.
+bool CountHolds(int32_t n, int32_t least, int32_t most) { return n >= least && (n <= most || most < 0); }
+
+// 0x995bf0(mover, condition, node, list): one condition. The list is 32 indices and their count.
+bool ConditionHolds(uint8_t* m, const FitCondition& c, uint32_t* list, int32_t& count, RuleFacts& facts) {
+  const auto word = [&](uint32_t t, size_t at) { return rd<uint32_t>(m, kTargets + 0x24 * size_t(t) + at); };
+  const auto any = [&](auto&& is) {  // the first listed target that is of the kind and in the shape
+    for (int32_t i = 0; i < count; i++)
+      if (is(list[i]) && facts.InShape(c.shape, list[i])) return true;
+    return false;
+  };
+  switch (c.kind) {
+    case kCondCloseMode:
+      return facts.CloseMode(m, c, list, count);
+    case kCondRageMode:
+      return facts.RageMode();
+    case kCondGrabbed:
+      return facts.Grabbed();
+    case kCondSomeWithinShape: {
+      const int32_t total = rd<int32_t>(m, kTargetCount);
+      if (total < c.minTotal || (c.maxTotal >= 0 && total > c.maxTotal)) return false;
+      int32_t in = 0;
+      for (int32_t i = 0; i < count; i++) {
+        const uint32_t t = list[i];
+        if (!facts.InShape(c.shape, t)) continue;
+        if (c.onlyShooters || c.botTypes != 0) {
+          uint8_t botType = 0;
+          bool shooter = false;
+          uint32_t distanceType = 0;
+          const bool has = facts.Component(t, botType, shooter, distanceType);
+          if (c.onlyShooters && !(has && shooter)) continue;
+          if (c.botTypes != 0 && !(has && ((c.botTypes >> (botType & 31)) & 1))) continue;  // bt ecx, eax
+        }
+        ++in;
+        if (c.exclude) list[i] = list[--count], --i;  // the last one takes its place and is looked at next
+      }
+      return CountHolds(in, c.minInShape, c.maxInShape);
+    }
+    case kCondAllWithinShape: {
+      if (rd<int32_t>(m, kTargetCount) < c.minInShape) return false;
+      const uint32_t total = rd<uint32_t>(m, kTargetCount);  // every target, not the list
+      for (uint32_t t = 0; t < total; t++)
+        if (!facts.InShape(c.shape, t)) return false;
+      return CountHolds(int32_t(total), c.minInShape, c.maxInShape);
+    }
+    case kCondDistanceType:
+      return any([&](uint32_t t) {
+        uint8_t botType = 0;
+        bool shooter = false;
+        uint32_t distanceType = 0;
+        return facts.Component(t, botType, shooter, distanceType) && distanceType == c.distanceType;
+      });
+    case kCondRangedBias:
+      return any([&](uint32_t t) { return facts.RangedBias(t, c.biases); });
+    case kCondSymbioteShade:
+      return any([&](uint32_t t) { return facts.SymbioteShade(t); });
+    case kCondAerialMove:
+      return any([&](uint32_t t) { return facts.AerialMove(t); });
+    case kCondFlying:
+      if (rd<uint32_t>(m, kTargetAir) == 0) return false;
+      return any([&](uint32_t t) { return m[kTargets + 0x24 * size_t(t) + 0x20] != 0; });
+    case kCondGiant:
+      return any([&](uint32_t t) { return (word(t, 0x1c) & 0x4000000u) != 0; });
+    case kCondBaseContext: {
+      if (c.names.empty()) return !c.allowNames;
+      const uint32_t name = facts.BaseContext();
+      for (uint32_t n : c.names)
+        if (n == name) return c.allowNames;
+      return !c.allowNames;
+    }
+    default:
+      return false;
+  }
+}
+}  // namespace
+
+bool RuleApplies(uint8_t* m, const FitRule& rule, RuleFacts& facts, std::vector<uint32_t>* states) {
+  uint32_t list[32];
+  const int32_t targets = rd<int32_t>(m, kTargetCount);
+  int32_t count = targets <= 32 ? targets : 0;  // cmovle; past 32 the exe's fill runs over its own count (not reproduced)
+  for (int32_t i = 0; i < count; i++) list[i] = uint32_t(i);
+  if (states) states->assign(rule.conditions.size(), 0);
+  bool failed = false;
+  for (size_t i = 0; i < rule.conditions.size() && !failed; i++) {
+    failed = !ConditionHolds(m, rule.conditions[i], list, count, facts);
+    if (states) (*states)[i] = failed ? 2 : 1;
+  }
+  return !failed;
+}
+
+bool RuleAct(const uint8_t* m, const FitRule& rule, float& fit, RuleFacts& facts) {
+  const FitAction& a = rule.action;
+  // The share of the way from `lo` to `hi` that x is; without a span, 0 below, 1 above, a half on it.
+  const auto share = [](sf x, sf lo, sf hi) {
+    const sf span = hi - lo;
+    if (fabs_bits(span) > kEps) return Sat((x - lo) / span);  // vcomiss / jbe: a NaN span goes the other way
+    if (!(x >= lo)) return sf(0.0f);
+    return lo < x ? sf(1.0f) : sf(0.5f);
+  };
+  switch (a.kind) {
+    case kActScaleByEnemyCount: {
+      uint32_t count = rd<uint32_t>(m, kTargetCount);
+      const FitShape* shape = a.useShape ? &a.shape : a.useShapeFromCondition && a.conditionIndex < rule.conditions.size() ? ConditionShape(rule.conditions[a.conditionIndex]) : nullptr;
+      if (shape) {
+        const uint32_t total = count;
+        count = 0;
+        for (uint32_t t = 0; t < total; t++) count += facts.InShape(*shape, t);
+      }
+      const sf f = share(sf(float(uint64_t(count))), sf(float(a.countForMin)), sf(float(a.countForMax)));
+      fit = float((sf(a.setMax) - a.setMin) * f + a.setMin);
+      break;
+    }
+    case kActClampMinimum:
+      fit = float(fmax_sse(sf(a.value), sf(fit)));
+      break;
+    case kActClampMaximum:
+      fit = !(fit >= 0.0f) ? a.value : float(fmin_sse(sf(fit), sf(a.value)));  // vcomiss / jb: a NaN is replaced too
+      break;
+    case kActSetDistance:
+      fit = a.value;
+      break;
+    case kActCloseMode: {
+      const sf f = share(sf(rd<float>(m, kCloseDistance)), sf(a.enemyDistForMin), sf(a.enemyDistForMax));
+      const sf most = a.maxCamDist >= 0.0f ? a.maxCamDist : rd<float>(m, kRuleFit);  // below 0 (or a NaN): what the default rule gave
+      fit = float((most - a.value) * f + a.value);
+      break;
+    }
+    default:  // ScaleByEnemyDistance: not ported
+      break;
+  }
+  return !(fit <= 0.0f);  // vcomiss 0, fit / setb
+}
+
 float PlaneFit(const Vec4 planes[6], const Vec3& p, const Vec3& d) {
   sf far = 0.0f;
   for (int i : {0, 2, 3, 4, 5}) {

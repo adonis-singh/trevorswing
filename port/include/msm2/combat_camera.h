@@ -305,10 +305,54 @@ constexpr size_t kRuleFit = 0x1088,        // f32: the distance the first Defaul
                  kCloseMode = 0x1090,      // u8: a CloseModeRules rule applies
                  kCloseModeStart = 0x1098, // f64: the game clock when the close mode last began
                  kCloseModeEnd = 0x10a0;   // f64: and when it last ended
-struct FitRule {               // ZoomToFitRuleContainer (0x78 bytes): the fields 0x998350 reads itself
+                 // what the CloseMode condition 0x9962a0 leaves for the CloseMode action (0x9962a0 is not ported):
+constexpr size_t kCloseList = 0x10a8,      // 32 u32: the targets in the close region
+                 kCloseCount = 0x1128,     // u32
+                 kCloseDistance = 0x112c;  // f32: 1e30 at the condition's start; the CloseMode action scales by it
+// The classes' name hashes (each object's vf1 returns its own): the actions 0x993500 knows and the conditions 0x995bf0 knows.
+constexpr uint32_t kActScaleByEnemyCount = 0x52d84bae, kActScaleByEnemyDistance = 0x8bf90039, kActClampMinimum = 0x5efbc415, kActClampMaximum = 0x7940a324,
+                   kActSetDistance = 0xfb547671, kActCloseMode = 0xbf885442;
+constexpr uint32_t kCondAllWithinShape = 0x78d7a82f, kCondSomeWithinShape = 0x32860699, kCondGrabbed = 0x0337ebcf, kCondRageMode = 0x22ae9046, kCondCloseMode = 0x2cfb3406,
+                   kCondRangedBias = 0x3eb44e5b, kCondDistanceType = 0x75cd9fe3, kCondBaseContext = 0x8840321e, kCondGiant = 0x8b24db96, kCondAerialMove = 0x8f2925b4,
+                   kCondFlying = 0xa729d59c, kCondSymbioteShade = 0xde02c210;
+struct FitShape {             // ZoomToFitShape (0x28): +0x8 Shape (a TargetShape object and its class), +0x18 ShapeHeightOffset, +0x1c ShapeForwardOffsetXZ
+  uint32_t kind = 0;          // the TargetShape's class: 0x8d3ae645 TargetShapeSphere, 0xcea9a73a TargetShapeCylinder (0x36b03d0 knows four more)
+  float radius = 0, heightUp = 0, heightDown = 0;  // the object's +0x20, +0x24, +0x28
+  float heightOffset = 0, forwardOffset = 0;
+};
+struct FitCondition {         // a ZoomToFitCondition_* object; the defaults are the classes' vf10 (0x1eca960 Some, 0x1eca5f0 All, 0x1eca750 BaseContext)
+  uint32_t kind = 0;
+  FitShape shape;             // +0x10 (+0x18 in AnySpecificDistanceTypesWithinShape)
+  bool exclude = false;       // Some +0x38 ExcludeEnemiesInShapeFromNextConditions
+  bool onlyShooters = false;  // Some +0x39 OnlyCountShooters
+  uint32_t botTypes = 0;      // Some +0x3c BotTypes, a mask of the framing target component's +0x5d
+  int32_t minInShape = -1, maxInShape = -1;  // Some +0x40 / +0x44; All +0x38 / +0x3c (MinEnemyCount / MaxEnemyCount)
+  int32_t minTotal = -1, maxTotal = -1;      // Some +0x48 / +0x4c
+  uint32_t distanceType = 0;  // AnySpecificDistanceTypesWithinShape +0x10
+  uint32_t biases = 0;        // EnemyWithRangedBiasWithinShape +0x38
+  bool allowNames = true;     // BaseContext +0x10
+  std::vector<uint32_t> names;  // BaseContext +0x18 BaseContextNames: the names' hashes
+  float close[7] = {};        // CloseMode +0x18 .. +0x30 (MaxCloseDistanceToStart, ToEnd, MaxCloseHeightUp, Down, DangerRadius, DangerHeightUp, Down)
+  bool requireAttack = false; // CloseMode +0x10
+  int32_t maxCloseEnemies = 0;  // CloseMode +0x14
+};
+struct FitAction {            // a ZoomToFitAction_* object; the defaults are the classes' vf10 (0x1eca3d0, 0x1eca380, 0x1eca360, 0x1eca340, 0x1eca550)
+  uint32_t kind = 0;
+  bool useShapeFromCondition = false;  // ScaleByEnemyCount +0x8
+  uint32_t conditionIndex = 0;         // +0xc
+  bool useShape = false;               // +0x10
+  FitShape shape;                      // +0x18
+  int32_t countForMin = 1, countForMax = 1;  // +0x40 / +0x44
+  float setMin = 4.0f, setMax = 4.0f;        // +0x48 / +0x4c SetMinCamDist / SetMaxCamDist
+  float value = 0;                     // +0x8: ClampMinimumDistance (default 6), ClampMaximumDistance (6), SetDistance (5), CloseMode's MinCamDist (3)
+  float maxCamDist = -1.0f, enemyDistForMin = 6.0f, enemyDistForMax = 20.0f;  // CloseMode +0xc, +0x10, +0x14
+};
+struct FitRule {               // ZoomToFitRuleContainer (0x78 bytes; defaults vf10 0x1ecab90)
   bool overrideSpeed = false;  // +0x38 OverrideSpeed: the rule's ZoomSpeed +0x40 replaces the entry's DefaultZoomSpeed
   bool overrideBonus = false;  // +0x60 OverrideMaxBonusDistIfNoOnScreenEnemies
-  float bonus = 0;             // +0x64 MaxBonusDistIfNoOnScreenEnemies
+  float bonus = 3.0f;          // +0x64 MaxBonusDistIfNoOnScreenEnemies
+  std::vector<FitCondition> conditions;  // +0x18 Conditions (0x30 bytes each, the object at +0x18)
+  FitAction action;                      // +0x28 Action
 };
 struct FitEntry {                     // ZoomToFitEnemies (0x88): defaults vf10 0x1ecaa60
   float defaultDistance = 4.0f;       // +0x18 DefaultDistance
@@ -332,6 +376,40 @@ struct FitOut {
   int speedList = -1, speedIndex = -1;  // the rule whose ZoomSpeed the mover's +0x548 points at; -1: the entry's DefaultZoomSpeed (entry +0x58)
   std::vector<uint32_t> state[3];       // each rule's DebugState +0x68: 0 not asked, 1 applies, 2 does not
   bool ran = false;
+};
+// What the conditions and ScaleByEnemyCount read outside the mover. `target` is an index of the framing targets (+0x580).
+struct RuleFacts {
+  virtual ~RuleFacts() = default;
+  // 0x993c20 (the shape set at the node's place, level, along the frame matrix's forward row) and 0x2af2560 (the target's place +0xc in it): not ported.
+  virtual bool InShape(const FitShape& shape, uint32_t target) = 0;
+  // The framing target component (the handle at the target's +0): false without one; its +0x5d (bot type), +0x5e bit 0 (a shooter), 0x9876d0 (distance type).
+  virtual bool Component(uint32_t target, uint8_t& botType, bool& shooter, uint32_t& distanceType) = 0;
+  virtual bool RangedBias(uint32_t target, uint32_t biases) = 0;  // the component at the target's +4 exists and 0xf6cb90(it, biases)
+  virtual bool SymbioteShade(uint32_t target) = 0;                // the target's actor (+8) exists and has the component 0xae55f20
+  virtual bool AerialMove(uint32_t target) = 0;                   // the target's actor exists and 0x9918b0(actor, 1) is not null
+  virtual bool RageMode() = 0;                                    // the node's actor has the component 0xb222270 with +0x90 bit 0
+  virtual bool Grabbed() = 0;                                     // 0x16ed3a0(the node's actor's id, 0, 4, -1) is not null
+  virtual uint32_t BaseContext() = 0;                             // the blender's (the mover's handle +0x1008) +0x70: the base context's name
+  // 0x9962a0(mover, condition, node, list): the CloseMode condition, not ported; it writes the mover's +0x10a8 .. +0x112f and may shorten the list.
+  virtual bool CloseMode(uint8_t* mover, const FitCondition& condition, uint32_t* list, int32_t& count) = 0;
+};
+// 0x994d50(mover, condition): the shape a condition of this class has, for ScaleByEnemyCount's UseShapeFromCondition.
+const FitShape* ConditionShape(const FitCondition& condition);
+// 0x996760(mover, rule, node): every condition of the rule holds (0x995bf0 each, in order, none asked after the first that fails). A condition gets
+// the list of target indices 0 .. +0xcb8 (none past 32 targets); Some with ExcludeEnemiesInShapeFromNextConditions takes targets out for the next
+// ones. `states`: each condition's DebugState +0xc (0 not asked, 1 holds, 2 fails).
+bool RuleApplies(uint8_t* mover, const FitRule& rule, RuleFacts& facts, std::vector<uint32_t>* states = nullptr);
+// 0x993500(mover, &fit, rule, node): the rule's action on the fit distance; true when the distance is above 0 (or a NaN) after. ScaleByEnemyDistance
+// (0x8bf90039; no rule of the install has one) is NOT ported: it leaves the distance, as an unknown class does.
+bool RuleAct(const uint8_t* mover, const FitRule& rule, float& fit, RuleFacts& facts);
+// ZoomFit's world from the entry's rules: RuleApplies and RuleAct on the mover.
+struct RuleWorld final : FitWorld {
+  uint8_t* mover;
+  const FitEntry& entry;
+  RuleFacts& facts;
+  RuleWorld(uint8_t* m, const FitEntry& e, RuleFacts& f) : mover(m), entry(e), facts(f) {}
+  bool Applies(int list, int index) override { return RuleApplies(mover, entry.rules[list][size_t(index)], facts); }
+  bool Act(int list, int index, float& fit) override { return RuleAct(mover, entry.rules[list][size_t(index)], fit, facts); }
 };
 // 0x994b50(planes, point, direction): how far back along the direction the planes' apex has to go for the point to be inside: the largest of
 // -(n . p + w) / (n . direction) over the planes the point is behind, at least 0. The far plane (the second) is not used.
