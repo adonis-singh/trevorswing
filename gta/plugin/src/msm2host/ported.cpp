@@ -1452,8 +1452,10 @@ private:
         // [ours] HeroStateJumpToAirTarget's OnEnter hands the camera its target (0x103b120 / 0x103b1a0 on [cache+0x110]: the launched enemy; not
         // ported, the host's env answers nothing), and with no target fed the camera stood still for the whole jump: the hero left the picture
         // (the user, 2026-10-13: "trevor just goes full out of view"; aircombo10: the camera's height unchanged for 27 frames while he rose
-        // 2.9 m, 30 degrees above a lens of 41). Until that is ported the jump feeds the camera as a Jump does (the callback 0x12e7c20).
-        if (move_ == Move::JumpToAirTarget) air_.cameraCallback(dt, xyz(moved.r[3]), mover_, camTarget_);
+        // 2.9 m, 30 degrees above a lens of 41). Until that is ported the jump gives the camera the hero's place each frame, as the web zip's
+        // callback does (0x1061090(cm, 0, actor position, 0)); the Jump's own callback 0x12e7c20 needs the fall driver's view, which this
+        // state has not got (it threw in jump_to_air_host).
+        if (move_ == Move::JumpToAirTarget) camTarget_.at(xyz(moved.r[3]), 0);
         // The web-zip driver OnEnter 0x1394260 (zip and AutoLaunchSling) registers 0x1396a10 -> vf20 0x1395320:
         // with +0x314 (the entry effects set camera mode 3), 0x1061090(cm, 0, actor position, 0).
         if (move_ == Move::Zip && zip_.driver().f314) camTarget_.at(xyz(moved.r[3]), 0);
