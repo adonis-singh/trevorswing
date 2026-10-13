@@ -35,6 +35,7 @@ class WebDrawer {
     std::vector<uint32_t> drawn_;
     std::vector<WebLineBuilt> lines_;
     uint32_t polys_ = 0;
+    bool requested_ = false;  // the texture dictionary is asked for on the first draw
 };
 
 }  // namespace msm2host

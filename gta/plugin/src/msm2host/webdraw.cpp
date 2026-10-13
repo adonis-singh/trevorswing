@@ -7,6 +7,8 @@ namespace msm2host {
 namespace {
 
 constexpr float kAlpha = 168.0f;  // 0.66 * 255: the web material's cm[4].w
+constexpr const char* kDict = "trevorswing_fx";  // gta/plugin/tools/spidersense_fx.py --web-dump: web_shape is the shell material's shape texture
+constexpr const char* kShape = "web_shape";
 
 }  // namespace
 
@@ -27,12 +29,23 @@ void WebDrawer::draw(const WebRopes& webs, const WebView& view, const std::vecto
     if (blankets)
         for (const WebBlanketSheet& b : *blankets) lines_.push_back(mesh_.buildBlanket(b, uint32_t(lines_.size()), view, tris_, parts_));
     SelectWebTris(tris_, parts_, toGta(view.eye), kWebTriBudget, lines_, drawn_);
+    if (!requested_) GRAPHICS::REQUEST_STREAMED_TEXTURE_DICT(kDict, false), requested_ = true;
+    const bool textured = GRAPHICS::HAS_STREAMED_TEXTURE_DICT_LOADED(kDict);
+    uint32_t polys = 0;
     for (uint32_t i : drawn_) {
         const WebTri& t = tris_[i];
+        if (t.textured) {
+            if (!textured) continue;  // the shell's triangles need the dictionary's texture
+            GRAPHICS::DRAW_TEXTURED_POLY(t.a.x, t.a.y, t.a.z, t.b.x, t.b.y, t.b.z, t.c.x, t.c.y, t.c.z, t.rgb[0], t.rgb[1], t.rgb[2], int(kShellAlpha * (1.0f - t.dissolve) + 0.5f), kDict, kShape,
+                                         t.uv[0][0], t.uv[0][1], 1.0f, t.uv[1][0], t.uv[1][1], 1.0f, t.uv[2][0], t.uv[2][1], 1.0f);
+            ++polys;
+            continue;
+        }
+        ++polys;
         GRAPHICS::DRAW_POLY(t.a.x, t.a.y, t.a.z, t.b.x, t.b.y, t.b.z, t.c.x, t.c.y, t.c.z, 255, 255, 255,
                             int(kAlpha * (1.0f - t.dissolve) + 0.5f));
     }
-    polys_ = uint32_t(drawn_.size());
+    polys_ = polys;
 }
 
 }  // namespace msm2host

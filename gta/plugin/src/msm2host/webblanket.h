@@ -97,6 +97,7 @@ struct WebBlanketSheet {
     // the piece's number; radius <= 0: every piece.
     Vec3 centre{};
     float radius = 0.0f;
+    bool textured = false;  // a web shell: its triangles drawn whole with MSM2's shape texture and lit (webmesh.h kShellCover), not cut into pieces by the mask
 };
 
 

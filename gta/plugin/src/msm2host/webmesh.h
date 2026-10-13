@@ -37,6 +37,10 @@ WebView MakeWebView(const Mat4& camera, float fovDeg, float aspect);
 struct WebTri {
     GVec a, b, c;
     float dissolve;  // the rope's instance +0xad / 255
+    // A web shell's triangle (webblanket.h WebBlanketSheet::textured): drawn whole with MSM2's shape texture (trevorswing_fx's web_shape; uv of a, b, c) in a colour lit by the sun.
+    bool textured = false;
+    float uv[3][2] = {};
+    uint8_t rgb[3] = {255, 255, 255};
 };
 
 // What was built for one live rope this frame.
@@ -70,6 +74,12 @@ constexpr int kBlanketCut = 6;
 // The gain was 4 while the sheet lay as a 2.75 m square; the component gathers it to about a metre round the body (five times the pieces per area), and
 // MSM2's net is strands one sees the body through (dev/thin-1 146 s), so 2.
 constexpr float kBlanketCover = 0.12f, kBlanketGain = 2.0f;
+// A textured shell's triangle (docs/log/claude-weblines.md round thirteen) is drawn whole when the shape texture has any net under it (its cover of the triangle's uv reach
+// is at least kShellCover), by the texture's own alpha times kShellAlpha; its colour is lit by one sun (OURS: kShellSun, GTA axes, z up) between a shadow and a lit blue-white
+// (MSM2's material is a lit, bluish web: the footage's web is grey-blue in the shade and white in the light).
+constexpr float kShellCover = 0.03f, kShellAlpha = 235.0f;
+constexpr float kShellSun[3] = {0.35f, 0.30f, 0.89f};
+constexpr uint8_t kShellShade[3] = {118, 136, 182}, kShellLight[3] = {238, 244, 255};
 
 // A built line of this kind is a sheet: a web blanket or a web shell (buildBlanket).
 constexpr int32_t kSheetKind = -2;
