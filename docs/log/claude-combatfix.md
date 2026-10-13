@@ -541,3 +541,21 @@ gta/plugin/src/msm2host/wam.cpp, wam.h (the finder: `FinderEngine`, `finderRead`
 member, `setFinderWorld` before `wam_->frame`; nothing in `animAdvance`), traversal.h (`Traversal::setCollisionFinder`, a default no-op),
 tests/host/pad_run.h (`PadScript::collisionFinder`), tests/host/CMakeLists.txt, tests/wam/CMakeLists.txt, port/wam/CMakeLists.txt, harness/fight.py (the
 step). enemy.cpp, webshooter.cpp, the camera's files: not touched.
+
+## Lead review of round three (claude, 2026-10-13)
+
+Cherry-picked on main 60312cf02 in data/worktrees/claude-phase1; whole tree built; the plugin's cross build passes (gta.sh reload).
+- [run] wam_collision_finder_oracle, wam_collision_finder_replay, state_melee_into_collision_oracle, into_collision_host, lockon_host,
+  air_melee_ped_host, webthrow_host, enemy_host, hit_audio_host, wam_picker_replay and eleven neighbours: 21 of 21 exact names pass.
+- Lead mutants: the state's 10 degree clamp one bit larger (0x3e32b8c3): state_melee_into_collision_oracle fails; the finder's sweep
+  height 1.4 m for 1.5 m: wam_collision_finder_oracle fails (into_collision_host passes with both). Restored.
+- The switch: nothing in the plugin calls `setCollisionFinder(true)`; `collisionFinder_` is false by default.
+- Live (GTA, plaza), no fatal line and no "IntoCollision" in ctl_out: c3-two-20261013-070709 (dead at 0.86 and 1.85 s);
+  c3-launch-20261013-070723 (launcher, jump, melee_air 55, swing_kick, as c2-launch); c3-wall-20261013-070654 (the worker's line
+  `--presses 3 --gap 0.4 --button X --dist 8.6 --heading 100`): melee_synced 148 frames and the ped ALIVE, and main gives exactly the
+  same (main-wall-20261013-070905): at 8.6 m the presses do not reach the ped. So that line is no wall test; a line with the ped in
+  reach and the wall behind him is still to be written when the state is hosted.
+- The takes: dev/intocollision-1 (fight:60 in the open) has no MeleeIntoCollision entry; dev/intocollision-2 (jumptoair-2's plan with
+  melee_into_collision.spec) is being recorded for the state's replay.
+- Next (fresh worker): the base split out of melee_synced.cpp, the state hosted on the manager with the pinned anchor, the bots'
+  side, the switch on with a live line; then HeroStateJumpToAirTarget and what sets WAMTarget bit 3 (BotStateKnockUp vf2 0x8484f0).
