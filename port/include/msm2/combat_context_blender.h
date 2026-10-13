@@ -1,0 +1,59 @@
+// Camera2::CombatCameraContextBlender (ClassInfo 0xae767a0, 0x8ed8 bytes): the component of the combat camera actor that blends the
+// CombatCameraContexts a fight asks for (ground, air, perch, ..., the named ones of moves) into the one the mover reads (docs/re/combat-camera.md).
+// The functions work on the blender's image by offset. Ported so far: a channel's blend 0x9ce830 / 0x9d0150 / 0x9cfb00 for the three one-number parts.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+namespace msm2::combatcam {
+
+// One part of a CombatCameraContext as the blender holds it: a DDLScoped<CombatCameraContext...> (a vtable, a mask of written fields at +8 and
+// +0x18, the fields from +0x28, IsModified among them).
+struct ContextPart {
+  size_t size;           // the object's bytes
+  size_t modified;       // IsModified, a byte
+  uint64_t modifiedBit;  // its bit in the two masks
+  void (*lerp)(uint8_t* out, const uint8_t* a, const uint8_t* b, float t);  // out's value = a's + (b's - a's) t
+  void (*copy)(uint8_t* out, const uint8_t* from);
+};
+// FOV, BaseCameraDistance and DynamicPitch: {f32 value +0x28, u8 IsModified +0x2c, three more words}, 0x40 bytes (copies 0x1ed9010, 0x1ed89c0,
+// 0x1ed8f90: one code).
+extern const ContextPart kNumberPart;
+
+// A part's channel in the blender: five layers, each with the value a context asked for (`asked`, with its IsModified: the layer is in use), the
+// value the layer started from (`from`), the value it has reached (`now`) and a fade. Layout for a part of V bytes: four arrays of five parts (a
+// spare one, from, now, asked), two arrays of five 0x48-byte fades (a spare one, the fades), five weights, the weights' sum, the top layer in use.
+constexpr size_t ChannelFrom(size_t v, int layer) { return 5 * v + v * size_t(layer); }
+constexpr size_t ChannelNow(size_t v, int layer) { return 10 * v + v * size_t(layer); }
+constexpr size_t ChannelAsked(size_t v, int layer) { return 15 * v + v * size_t(layer); }
+constexpr size_t ChannelFade(size_t v, int layer) { return 20 * v + 0x168 + 0x48 * size_t(layer); }
+constexpr size_t ChannelWeight(size_t v, int layer) { return 20 * v + 0x2d0 + 4 * size_t(layer); }
+constexpr size_t ChannelTotal(size_t v) { return 20 * v + 0x2f8; }  // f32: the sum of the weights mixed into the result
+constexpr size_t ChannelTop(size_t v) { return 20 * v + 0x300; }    // i32: the highest layer fading in or held, -1 without one
+constexpr size_t ChannelSize(size_t v) { return 20 * v + 0x310; }
+// A layer's fade (0x48 bytes).
+constexpr size_t kFadeClock = 0x04,     // i32: 0: the hold time runs on the unscaled frame time, else on the scaled one
+                 kFadeIn = 0x0c,        // the fade-in's length, seconds
+                 kFadeOut = 0x10,       // the fade-out's length (set from kFadeOutTime times the peak when the hold time ends)
+                 kFadeOutTime = 0x14,   // the context's blend-out time
+                 kFadeGain = 0x1c,      // the context's spring gain (for the fade-out's spring)
+                 kFadeHold = 0x20,      // the time the layer still holds; 0: until it is taken off
+                 kFadeTimer = 0x24,     // the time left of the fade in progress; -1 at rest
+                 kFadeSpringGain = 0x28, kFadeSpringDamp = 0x2c, kFadeSpringVel = 0x30, kFadeSpringRate = 0x34,  // SpringStep's c1, c2, velocity, maxRate
+                 kFadeTarget = 0x38,    // 1 fading in or held, 0 fading out
+                 kFadeWeight = 0x3c,    // the layer's weight, 0 .. 1
+                 kFadePeak = 0x40,      // the highest weight it reached
+                 kFadeSpring = 0x44;    // u8: the weight follows a spring instead of the timed curve
+
+// 0x9d2410(fade, gain): the fade's spring from a gain: the gain made negative (0 is -1.6) and at least -15, the damping min(10 gain, -15), the
+// rate -2 gain.
+void FadeSpring(uint8_t* fade, float gain);
+
+// 0x9ce830 (BaseCameraDistance; the same code at 0x9d0150 for FOV and 0x9cfb00 for DynamicPitch)(channel, result, set, blender, unscaled dt, dt):
+// steps the five layers' fades from the top one down, mixes the layers in use into `result` (the blended context's part) by their weights until
+// the weights reach 0.99, and copies the top held layer's asked value into `set` (the second context's part). A weight follows the timed curve
+// 6u^5 - 15u^4 + 10u^3 (in over kFadeIn; out from the peak over kFadeOut) or the spring; a layer fading in is `from` + (`asked` - `from`) weight;
+// a layer that fades out to 0.01 is taken off. Returns whether any layer was in use.
+bool ChannelBlend(uint8_t* channel, uint8_t* result, uint8_t* set, float unscaledDt, float dt, const ContextPart& part);
+
+}  // namespace msm2::combatcam

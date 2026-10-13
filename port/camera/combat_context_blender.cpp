@@ -1,0 +1,166 @@
+// Camera2::CombatCameraContextBlender (msm2/combat_context_blender.h, docs/re/combat-camera.md). Every comparison follows the instruction the exe uses
+// (vcomiss with ja / jb / jae / jbe, vucomiss with jne: an unordered compare sets CF and ZF); tests/camera/combat_context_blender_oracle.cpp checks the
+// words against the exe.
+#include "msm2/combat_context_blender.h"
+
+#include <cstring>
+
+#include "msm2/math.h"
+
+namespace msm2::combatcam {
+
+namespace {
+template <class T> T rd(const uint8_t* p, size_t off) {
+  T v;
+  std::memcpy(&v, p + off, sizeof v);
+  return v;
+}
+template <class T> void wr(uint8_t* p, size_t off, T v) { std::memcpy(p + off, &v, sizeof v); }
+void Mark(uint8_t* part, uint64_t bits) {
+  wr<uint64_t>(part, 8, rd<uint64_t>(part, 8) | bits);
+  wr<uint64_t>(part, 0x18, rd<uint64_t>(part, 0x18) | bits);
+}
+
+constexpr float kEps = __builtin_bit_cast(float, 0x38d1b717u);  // .rdata 0x52f7dd4: 0.0001
+sf Abs(sf v) { return __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, v.v) & 0x7fffffffu); }  // vandps 0x52f5ab0
+
+// num / den within 0 .. 1; for a den within 0.0001 of 0: 0 below, 1 above, 0.5 at 0.
+sf Ratio(sf num, sf den) {
+  if (Abs(den) > kEps) return Sat(num / den);
+  if (!(num >= 0.0f)) return 0.0f;
+  return sf(0.0f) < num ? 1.0f : 0.5f;
+}
+// A fade's countdown by the unscaled frame time: the part of `length` that has passed, 0 .. 1.
+sf Countdown(uint8_t* fade, float dt, float length) {
+  const float timer = rd<float>(fade, kFadeTimer);
+  if (!(timer > dt) && dt >= 0.0f) {
+    wr<float>(fade, kFadeTimer, 0.0f);
+    return 1.0f;
+  }
+  const sf left = sf(timer) - dt;
+  wr<float>(fade, kFadeTimer, float(left));
+  if (!(left > 0.0f)) return 1.0f;
+  const sf back = -sf(length);
+  if (Abs(back) > kEps) return Sat((left - length) / back);
+  if (!(left >= length)) return 0.0f;
+  return sf(length) < left ? 1.0f : 0.5f;
+}
+sf Curve(sf u) { return (((u * 6.0f - 15.0f) * u + 10.0f) * u) * (u * u); }  // .rdata 0x5308310, 0x5307108, 0x52f9bec
+
+void NumberLerp(uint8_t* out, const uint8_t* a, const uint8_t* b, float t) {
+  const sf from = rd<float>(a, 0x28);
+  wr<float>(out, 0x28, float((sf(rd<float>(b, 0x28)) - from) * t + from));
+  Mark(out, 1);
+}
+void NumberCopy(uint8_t* out, const uint8_t* from) {
+  wr<uint32_t>(out, 0x28, rd<uint32_t>(from, 0x28));
+  out[0x2c] = from[0x2c];
+  for (size_t off : {size_t(0x30), size_t(0x34), size_t(0x38)}) wr<uint32_t>(out, off, rd<uint32_t>(from, off));
+  Mark(out, 0x1f);
+}
+}  // namespace
+
+const ContextPart kNumberPart = {0x40, 0x2c, 2, NumberLerp, NumberCopy};
+
+void FadeSpring(uint8_t* fade, float gain) {
+  sf g = gain;
+  if (!(g < 0.0f || g > 0.0f)) g = -1.6f;  // .rdata 0x5383cc4
+  else {
+    if (g > 0.0f) g = -g;
+    if (!(g >= -15.0f)) g = -15.0f;  // .rdata 0x536b75c
+  }
+  wr<float>(fade, kFadeSpringGain, float(g));
+  wr<float>(fade, kFadeSpringRate, float(g * -2.0f));               // .rdata 0x530d7d0
+  wr<float>(fade, kFadeSpringDamp, float(fmin_sse(g * 10.0f, sf(-15.0f))));  // .rdata 0x52f9bec
+}
+
+bool ChannelBlend(uint8_t* channel, uint8_t* result, uint8_t* set, float unscaledDt, float dt, const ContextPart& part) {
+  const size_t v = part.size;
+  result[part.modified] = 0, Mark(result, part.modifiedBit);
+  set[part.modified] = 0, Mark(set, part.modifiedBit);
+  wr<int32_t>(channel, ChannelTop(v), -1);
+  bool any = false, setTaken = false;
+  sf total = 0.0f;
+  for (int layer = 4; layer >= 0; layer--) {
+    uint8_t* const asked = channel + ChannelAsked(v, layer);
+    uint8_t* const now = channel + ChannelNow(v, layer);
+    uint8_t* const fade = channel + ChannelFade(v, layer);
+    const size_t weightAt = ChannelWeight(v, layer);
+    if (!asked[part.modified]) {
+      wr<uint32_t>(channel, weightAt, 0);
+      continue;
+    }
+    any = true;
+    const sf before = rd<float>(fade, kFadeWeight);
+    const float target = rd<float>(fade, kFadeTarget);
+    sf x = before;
+    if (fade[kFadeSpring]) {
+      float vel = rd<float>(fade, kFadeSpringVel);
+      x = SpringStep(float(before), target, &vel, rd<float>(fade, kFadeSpringGain), rd<float>(fade, kFadeSpringDamp), rd<float>(fade, kFadeSpringRate), unscaledDt);
+      wr<float>(fade, kFadeSpringVel, vel);
+    } else if (target >= 1.0f && rd<float>(fade, kFadeTimer) >= 0.0f) {
+      x = Curve(Countdown(fade, unscaledDt, rd<float>(fade, kFadeIn)));
+    } else if (!(target > 0.0f) && rd<float>(fade, kFadeTimer) >= 0.0f) {
+      x = (sf(1.0f) - Curve(Countdown(fade, unscaledDt, rd<float>(fade, kFadeOut)))) * rd<float>(fade, kFadePeak);
+    }
+    x = Sat(x);
+    const sf peak = fmax_sse(sf(rd<float>(fade, kFadePeak)), x);
+    wr<float>(fade, kFadePeak, float(peak));
+    wr<float>(fade, kFadeWeight, float(x));
+    sf weight;  // the layer's share of the mix
+    if (!(sf(1.0f) > target)) {  // fading in or held
+      if (rd<int32_t>(channel, ChannelTop(v)) == -1) wr<int32_t>(channel, ChannelTop(v), layer);
+      if (x > 0.99f) {  // .rdata 0x5307e38
+        x = 1.0f;
+        wr<float>(fade, kFadeWeight, 1.0f), wr<float>(fade, kFadeTimer, -1.0f);
+      }
+      part.lerp(now, channel + ChannelFrom(v, layer), asked, float(x));
+      const float hold = rd<float>(fade, kFadeHold);
+      if (hold > 0.0f) {
+        const float step = rd<int32_t>(fade, kFadeClock) == 0 ? unscaledDt : dt;
+        if (!(hold > step) && step >= 0.0f) {  // the hold time is over: the layer starts to fade out
+          wr<uint32_t>(fade, kFadeHold, 0);
+          if (fade[kFadeSpring]) {
+            FadeSpring(fade, rd<float>(fade, kFadeGain));
+            wr<float>(fade, kFadeTimer, -1.0f);
+          } else {
+            const sf out = sf(rd<float>(fade, kFadeOutTime)) * rd<float>(fade, kFadePeak);
+            wr<float>(fade, kFadeOut, float(out)), wr<float>(fade, kFadeTimer, float(out));
+          }
+          wr<uint32_t>(fade, kFadeTarget, 0);
+        } else {
+          wr<float>(fade, kFadeHold, float(sf(hold) - step));
+        }
+      }
+      weight = fmin_sse((sf(rd<float>(fade, kFadeWeight)) - before) + rd<float>(channel, weightAt), sf(1.0f));
+      wr<float>(channel, weightAt, float(weight));
+    } else {  // fading out
+      weight = fmin_sse(sf(rd<float>(channel, weightAt)), Ratio(x, peak));
+      wr<float>(channel, weightAt, float(weight));
+      if (sf(0.01f) >= x) {  // .rdata 0x5301270: faded out, the layer is free
+        asked[part.modified] = 0, Mark(asked, part.modifiedBit);
+        wr<uint32_t>(fade, kFadeWeight, 0), wr<float>(fade, kFadeTimer, -1.0f);
+        wr<uint32_t>(channel, weightAt, 0);
+        weight = 0.0f;
+      }
+    }
+    if (!asked[part.modified] || total >= 0.99f) continue;
+    if (total < 0.0f || total > 0.0f) {
+      const sf share = fmin_sse(sf(1.0f) - total, weight);
+      part.lerp(result, result, now, float(Ratio(share, fmin_sse(share + total, sf(1.0f)))));
+    } else {
+      part.copy(result, now);
+    }
+    total = total + rd<float>(channel, weightAt);
+    result[part.modified] = 1, Mark(result, part.modifiedBit);
+    const float held = rd<float>(fade, kFadeTarget);
+    if (!setTaken && !(held < 1.0f || held > 1.0f)) {
+      part.copy(set, asked);
+      setTaken = true;
+    }
+  }
+  wr<float>(channel, ChannelTotal(v), float(total));
+  return any;
+}
+
+}  // namespace msm2::combatcam
