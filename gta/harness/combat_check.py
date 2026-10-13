@@ -47,6 +47,8 @@ def main() -> None:
     ap.add_argument("--side", type=float, default=0.0, help="metres the peds stand to Trevor's right of straight ahead")
     ap.add_argument("--hold", type=float, default=0.08, help="seconds each press is held")
     ap.add_argument("--heading", type=float, help="turn Trevor to this heading first (degrees)")
+    ap.add_argument("--advance", type=float, default=0.0, help="move Trevor this many metres along his heading before the peds are spawned (a wall test: "
+                    "--heading 100 --advance 6.8 --dist 1.6 stands the ped 1.6 m ahead of him with the plaza's tall wall behind it)")
     ap.add_argument("--walk", type=float, default=0.0, help="seconds of stick forward after the presses")
     ap.add_argument("--sticks", default="", help="after the presses: LX/LY/seconds steps, comma separated (0/1/1,0/0/0.5,0/-1/1)")
     ap.add_argument("--vehicle-dist", type=float, default=3.0, help="metres from Trevor to the spawned vehicle (the web throw: 7 a car, 13 a tank)")
@@ -80,6 +82,12 @@ def main() -> None:
         st = g.parse(g.send("state"))
         g.send("tp " + st["pos"].replace(",", " ") + f" {a.heading}", 60)
         g.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
+        time.sleep(1.0)
+    if a.advance:
+        st = g.parse(g.send("state"))
+        x, y, z = map(float, st["pos"].split(","))
+        h = math.radians(float(st["heading"]))
+        g.send(f"tp {x - math.sin(h) * a.advance:.2f} {y + math.cos(h) * a.advance:.2f} {z:.2f} {st['heading']}", 60)
         time.sleep(1.0)
     st = g.parse(g.send("state"))
     x, y, z = map(float, st["pos"].split(","))

@@ -559,3 +559,122 @@ Cherry-picked on main 60312cf02 in data/worktrees/claude-phase1; whole tree buil
   melee_into_collision.spec) is being recorded for the state's replay.
 - Next (fresh worker): the base split out of melee_synced.cpp, the state hosted on the manager with the pinned anchor, the bots'
   side, the switch on with a live line; then HeroStateJumpToAirTarget and what sets WAMTarget bit 3 (BotStateKnockUp vf2 0x8484f0).
+
+## Round four (2026-10-13): HeroStateMeleeIntoCollision hosted, the finder ON in the plugin; the bot's wall flop is a stand-in; HeroStateJumpToAirTarget NOT started
+
+No game was started. Marks: [exe] read in the disassembly, [run] run here, [take] read in a take, [inferred]. Rebased twice (afd76f6d8, then b8e2ce848: the guest's join
+of claude-yankport round twenty-three; one conflict in melee_manager.cpp, both lines kept). Wall-clock: the base split and its oracle about 25 min, the 20 oracle
+mutants 9 min, the host 20 min, the host mutants 2 x 10 min, the replay 15 min.
+
+### 1. HeroStateMeleeBase split out (port/state/melee_synced.cpp, msm2/state_melee_synced.h) [exe, run]
+`MeleeBase` (0x458 bytes) is its own struct, `MeleeSynced` derives from it. The base's own virtuals are functions of their own: `MeleeBaseReset` (vf10 0x1247060),
+`MeleeBaseEnter` (vf11 0x1247170), `MeleeBaseVf21` (0x1247760), `MeleeBaseVf25` (0x1247bd0), `MeleeBaseVf26` (0x1247cd0), `MeleeBaseVf29` (0x1248060), `MeleeBaseVf32`
+(0x1248200), `MeleeBaseFrameA` / `B` / `C`, `MeleeBaseExit` (vf13 0x12474f0), `MeleeBaseUnlock` (vf36), `MeleeBaseGravityOff` / `On` (vf40 0x1248940 / vf41 0x12489d0).
+The slots a subclass overrides and the base calls through the vtable are `MeleeBaseSlots` (vf21, vf25, vf26, vf30, vf32, vf42). HeroStateMeleeSynced's functions keep
+their names and are the base's plus its own tails. Read for it: vtables 0x5449480 (base) / 0x54499f0 (Synced) / 0x5449758 (IntoCollision) slot by slot: IntoCollision
+overrides vf11, vf13, vf20, vf25, vf30, vf42; its vf10 0x124c270 is a jump to the base's; the base's vf30 0x1248120 and vf38 0x12488a0 are empty. The classes'
+batches (ClassInfo +0x00 / +0x10 / +0x18 = phases 0 / 2 / 3): base 0x1248ab0 (0x1249490, "A") / 0x1248cd0 (vf35, "C") / 0x1248b20 ("B"); IntoCollision 0x124d060
+(0x1249490) / 0x124d140 (its update) / 0x124d0d0 (0x12497f0). **0x29ba030(state, class, n, dt) runs the parent class's batch n** ([class +0x80] is the parent):
+the update's "base batch" is the base's batch 2, vf35 (the heading adjust). The drivers' vtables (0x5449df8 Synced, 0x54498d8 IntoCollision) differ only in the
+class's own slots and vf18 (character kind 4): CheckTransitions 0x1249e80 and vf25 / vf26 / vf27 are the same code.
+`MeleeIntoCollisionOnBase` (msm2/state_melee_into_collision.h) is the whole state: the base's calls of `MeleeIntoCollisionEngine` answered by the ported base, this
+class's vf25 / vf30 / vf42 in the base's slots.
+- [run] `state_melee_synced_oracle` (HeroStateMeleeSynced, unchanged harness): **1,000,000 cases, 8,000,000 checks, 0 mismatches** (7,000,000 before the manager's
+  bytes were added to the comparison).
+- [run] `state_melee_into_collision_base_oracle` (the same harness with the argument `into`): the exe's HeroStateMeleeIntoCollision through its real vtable
+  0x5449758 (vf10 0x124c270, vf11 0x124c280 with the base's vf11 and vf29 inside, the batches 0x1249490 and 0x12497f0, the update 0x124d8e0 with the base's batch 2
+  run through the ClassInfo's parent word, vf13 0x124c480, vf40, vf41, vf42 0x124cfb0, vf29 0x1248060) next to `MeleeIntoCollisionOnBase`, the engine's callees as
+  the harness' logging stubs (plus 0xfbbbc0, 0xfc2a60, 0x28ce180, 0x28d79e0): **1,000,000 cases, 8,000,000 checks, 0 mismatches** (about 100,000 cases a function).
+  What the first run corrected in the oracle's own engine: vf25 takes the move (0xfbe2c0) right after the old manager's removal.
+- **Mutants** (in the port, each alone, 1,000,000 cases, mismatches of 8,000,000 checks; 20 made, 20 caught). In the composition: the update without the base's
+  batch: 198,946; vf32 slot empty: 99,455; vf42 slot the base's only: 2,090; vf30's flag not handed back: 76,747; vf25 slot the base's only: 601,542; vf26 slot
+  empty: 401,028; the exit the base's only: 199,554; gravity off without the event's flag: 19,970; the base's vf25 call empty: 200,514; vf21 slot empty: 287,750;
+  vf10 empty: 200,260; the base's exit call empty: 311,852. In the base (IntoCollision / Synced run): vf32's time test `>=`: 14 / 11; vf26's +0x448 from start[2]:
+  16,171 / 7,881; gravity on keeps mover bit 7: 20,332 / 20,162; vf26 before the config in vf29: 200,514 / 99,534; vf30 before vf32 in batch A: 66,553 / 83,610;
+  the exit without its effect: 99,777 / 99,844; the base's vf11 without vf21: 287,750 / 290,465; vf25's start time test `>=`: 1,079 / 627.
+
+### 2. The state on the host (gta/plugin/src/msm2host/melee.{h,cpp}, melee_manager.{h,cpp}, syncanim_host.{h,cpp}, ported.cpp) [run]
+`HostMeleeSynced::begin(frame, MeleeIntoCollisionData)`: the same host object, driver and `Move::MeleeSynced`; the processor image is 0x4f8 bytes; the state's name
+in the logs is **`melee_into_collision`**. TM +0x168's `RequestIntoCollision` is a request like `RequestSynced` (no exception any more). Frame order: the manager's
+tick, batch 0 (A), the state's update (the base's batch 2, the ground's transform, 0x124d6a0, the anchor's direction rebuilt), batch 3 (B).
+The manager is MSM2's own class (`MeleeManager`), made with prius kind 1, mode 4, project 0, the damage mode, the target as its guest; **the anchor is written to
+its +0xc08 after the tag link and before the hero's Start** (`SyncedDescriptor::anchor`), as vf25 does; the update rewrites it in place
+(`HostSyncedAnim::anchorWords`). [exe, port/syncanim] with mode 4 the solve keeps the anchor's rotation and, with kind 1, takes its translation from the host
+participant (the guest): the pin fixes the DIRECTION of the pair's travel, the position follows the target.
+The host's answers in MSM2's place, **[ours]**:
+- **[ours]** the ground object's handle is 0 (the finder's host answer: a ped stands on nothing that moves): `Entity` resolves nothing, the ground's transform
+  stays the identity. A non-zero handle throws.
+- **[ours]** 0xfc2a60 (the hero's WAMComboTagHelperWallThrash component replaced) is not hosted: nothing is done. What reads that component is not read.
+- **[ours]** vf20 (the base's 0x1247640: the clip swapped inside a move; who calls it is not read) throws; no hosted path calls it.
+- the clip's travel (0x28d79e0's out +0x3c) is the z of the SECOND translation of the root record ([exe] the record's pairs: +4 / +0x14, +0x24 / +0x34, ...),
+  taken from `SwingAnim::rootBlock(instance, 0, duration)`; **[inferred]** that `clip +0x400` is the instance's duration.
+- 0xfbbbc0 writes the place to `HeroWAMUser +0x68` (the ported packet build copies it into the hit packet as custom 0x96f689f2, the ported move end clears it).
+- everything else is HostMeleeSynced's engine (the round-seven STAND-INs of melee.h apply to this state too).
+**The bot's side** [exe: docs/re/enemy-react.md's table "ground combo by a wall / railing: SyncedHitReact React_Combo_Wall_n / _Railing_n, 6 frames, WallFlop"; run]:
+the move's guest class is `react_combo_wall_1` (the React class of the ComboWall move the rig picks); the bot's ported synced start 0x4ba8e0 reads the packet's
+place (type 1 or 3: no separate wall reaction); the bot joins the manager at its reaction's start (round twenty-three's order) and is placed by it for the 7
+frames to the hero clip's release (6 in MSM2's table); the react graph's OnRelease then picks **BotReactMeleeWallFlopNodeDef** (0x103b9074), executor 0x4b9ab0 ->
+**BotStateWallFlop (ClassInfo 0xad6f810, 0x1f8 bytes, OnEnter 0x892850, Update 0x894a30): NOT PORTED.** The bot host's table already ended that node in GTA's
+ragdoll; **[ours] STAND-IN**: the ragdoll is launched at the wall point of the packet (10 m/s flat, 2 m/s up, the numbers of the yank's stand-in). The ped dies
+of the hit under the one-hit rule (World::hitPed at the clip's impact, as HostMeleeSynced's). enemy.cpp: ONE block added in `startClipReaction` after the
+BotReactYankFlyNodeDef block (11 lines); the join's `b.graph.request(guestClass, ...)` and the `hero.share->take` lines are not touched.
+**The finder is ON in the plugin**: `trav_->setCollisionFinder(true)` after both `setGuests` calls of host.cpp (Host's constructor and `restart`).
+
+**Test** [run] tests/host/into_collision_host.cpp, **31 checks**: no wall / finder off / wall 2.2 m behind: the ground combo as before. A wall 1 m and 1.8 m behind
+the ped: `idle@0 melee_into_collision@63 idle@148`, one move of state type 0xad6cf965, the ped hit once (frame 80), the host's from the move's start, moved by
+the guest clip after the hit (z 1.60 -> 1.74 m by frame 87, the wall's face at 2.60 / 3.40 m), then dead in GTA's ragdoll thrown at the wall ((0, 2, 10) m/s); the
+hero follows (0.78 m at the hit, at most 1.05 m). A ped 0.9 m to the hero's side with the wall behind it: the same, and **the guest's travel under the manager is
+19.36 deg off the hero's first facing: the line to the ped (29.36 deg) turned 10 deg toward the wall, the state's limit** (the pinned anchor's direction).
+A 1.2 m obstacle 1 m behind the ped (the finder's type 3): the same move and timeline. The wall, four presses 40 frames apart with the one-hit rule off: four
+HeroStateMeleeIntoCollision moves (63, 103, 145, 195), one hit each (80, 123, 172, 222), idle at 283, no exception: the wall combo's later moves run too.
+What the rig does not show: the wall itself stops nothing there (the ragdoll is GTA's); nothing is compared with an MSM2 run of the whole move.
+**Host mutants** (each alone, the test rebuilt): the place not written to the WAM user: fails (3 checks); the manager's motion refused: fails (2); prius mode 2
+for 4: fails (1); the clip's travel always positive: fails (9); no guest on the manager: fails (6); the ragdoll not thrown: fails (3); the request still
+HeroStateMeleeSynced: fails (3). **Four survive**: the anchor not pinned before the Start, and the state's update not run (each alone: the other one sets the
+same direction on a ground that does not move; BOTH together fail, 1 check: the ped travels along 0 deg for 19.36); batch 3 not run (flat ground, no rate
+window: nothing to do); the exit the base's only (`MeleeManager::create` ends the old manager at the next move).
+
+### 3. Replay [run, take]
+`state_melee_into_collision_replay` on the lead's **dev/intocollision-2** (one entry, frame 4666 .. 4696; location type 3 (low obstacle), material 49, no ground
+object, damage mode 1): **58 checks, 0 mismatches**: the 31 calls of 0x124d6a0 (0x4f8 bytes each, bit for bit); vf11 up to its vf29 (the place handed to the WAM
+user against 0xfbbbc0's record, the state's own words +0x45c .. +0x4f7 against vf25's image: bit for bit; the base's words are copied from that image, they are
+not in the take); vf25 (the direction +0x480 / +0x4e8, the anchor against the manager's +0xc08 at its start, the other own words; the manager's kind 1, mode 4,
+project 0). **What the take lacks**: the hero's and the target's positions at vf25. The replay takes the state's heading +0x144 as the line to the target
+**[inferred]**; with it the direction and the anchor come out bit-equal (largest float difference 0), which is what makes the inference credible: the take's
+direction is that heading (-7.995 deg) turned exactly 10 deg toward the wall (-normal at 3.0 deg -> 2.0 deg). The clip's travel sign (not reversed) and the damage
+mode are read off the take. Not replayed: vf30 (its outputs are the manager's motion), the update's anchor rebuild (the manager is not dumped there), the base.
+[take] the manager's participant records at the Start still hold another move's transforms (4.7 m from the anchor): pooled bytes, not inputs.
+Replay mutants (in the port): turn limit 20 deg: 8 mismatches; vf11's direction not minus the normal: 1; the anchor at the point's own height: 1; the place
+without the material: 1. Two survive on this take (no ground object: the ground's transform is the identity): 0x124d6a0 without the translation, vf25's local
+point not rewritten. The oracle catches both (round three).
+
+### 4. Not done
+- **B, HeroStateJumpToAirTarget: not started** (round three's facts stand). HeroStateJumpOffTarget: not looked at. The air melee's replay on dev/jumptoair-1: not written.
+- BotStateWallFlop (above): the flop clip carried onto the wall is MSM2's; the ragdoll throw stands in for it. Its node's executor 0x4b9ab0 reads the react slot's
+  +0x38c .. +0x3ac and the node's +0x5c / +0x60 / +0x8c / +0x9c / +0xa0 and asks for WallHitReactionTypeHeavy (0x4aecf0).
+- ClearSpaceAroundTarget; the finder's issue replay; WAMComboTagHelperWallThrash; vf20; a take with a wall (type 1) entry and a ground object.
+- Not run in a game. `gta/harness/combat_check.py --advance M` (Trevor moved M metres along his heading before the peds are spawned) is **written and
+  syntax-checked only, never run**.
+
+### Shared files touched in round four
+port/state/melee_synced.cpp, port/include/msm2/state_melee_synced.h (the split; `MeleeSyncedEngine::Trajectory` takes `MeleeBase&`),
+port/include/msm2/state_melee_into_collision.h; tests/state/melee_synced_oracle.cpp (the `into` mode; the manager's bytes compared), tests/state/CMakeLists.txt;
+gta/plugin/src/msm2host/melee.cpp (the `Image` / `Into` members and `Impl::begin` at the head of Impl and before the check's namespace; `step`, `exit`,
+`gravityEvent`: an `if (m.into)` each; `Trajectory`'s argument type; nothing in `releaseHits`), melee.h, melee_manager.{h,cpp} (`create`'s last argument and one
+line `desc.anchor = anchor;`), syncanim_host.{h,cpp} (`SyncedDescriptor::anchor`, `anchorWords`, one line before the Start in `create`), air.h (`MeleeRequest`: two
+members), ported.cpp (three places: `RequestIntoCollision`'s body, the `synced_.begin` call of `syncedEnter`, the state's name; nothing in `step`, `animAdvance`
+or the impact code), host.cpp (two lines), enemy.cpp (one block in `startClipReaction`), wam.cpp: NOT touched; tests/host/pad_run.h (verbose only: the bots' row
+and the status line), tests/host/ped_world.h (`Ped::ragdolled`, `releaseVel`; `releasePed` records them), gta/harness/sbs_diff.py (the state's name),
+gta/harness/combat_check.py (`--advance`).
+
+### The live check (not run: the lead's)
+`combat_check.py --peds 1 --presses 1 --button X --heading 100 --advance 6.8 --dist 1.6 --tail 4` (the ped 8.4 m along heading 100 from the plaza spot, the tall wall
+behind it; if the hero states show `melee_synced`, the wall is more than 1.95 m behind the ped: raise `--advance`). To see: `melee_into_collision` for about 85
+frames, the ped hit once and dead, thrown at the wall about 7 frames after the hit, no fatal line, no hand-back, no "IntoCollision" exception in ctl_out. The same
+without `--advance` in the open: `melee_synced` as before (the finder finds nothing). With `--survive` the ped lives through the same move.
+
+### Hand-over
+Branch claude-combatfix on main b8e2ce848, worktree clean, scratch cleared. Next, in this order: (1) the live check above; (2) BotStateWallFlop (0x892850,
+0x894a30, the executor 0x4b9ab0) ported and the ragdoll throw deleted in the same commit; (3) B from dev/jumptoair-1 / -3 as round three's hand-over says: the two
+small classes (0x1241840 .. 0x1242c70), bit 3 in `WorldPed::botFlags` while the ped's reaction is the launcher's knock up, TM +0x138 hosted in melee.cpp's
+`CheckEnv::Tm138`; (4) a take with a type 1 entry on a ground object for the two replay survivors.

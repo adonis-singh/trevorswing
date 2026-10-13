@@ -76,6 +76,24 @@ int main(int argc, char** argv) {
                     went * 57.29578f, want * 57.29578f, toPed * 57.29578f);
         Check(travel > 0.1f && std::fabs(went - want) < 0.02f, name + ": the guest travels along the pinned anchor's direction (within 1.1 deg)");
     }
+    // Other places and a target that lives: a low obstacle (the wall 1.2 m high: the finder's type 3, the railing moves), and four presses with the one-hit
+    // rule off (the wall combo's later moves on the same ped).
+    for (const bool low : {true, false}) {
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 1.6f);
+        w.walls.push_back({{-6.0f, -1.0f, 2.6f}, {6.0f, low ? 1.2f : 6.0f, 3.6f}});
+        PadScript s;
+        s.verbose = verbose, s.frames = 420, s.collisionFinder = true, s.oneHit = low;
+        s.spans = {{60, 4, Pad::X}};
+        if (!low) s.spans = {{60, 4, Pad::X}, {100, 4, Pad::X}, {140, 4, Pad::X}, {180, 4, Pad::X}};
+        const PadRun r = RunPad(argv, w, s);
+        const std::string name = low ? "a 1.2 m obstacle 1 m behind the ped" : "the wall, four presses, the ped lives";
+        Show(name.c_str(), r);
+        int into = 0;
+        for (const PadRun::Move& m : r.moves) into += m.stateType == msm2::state::kWamStateIntoCollision;
+        Check(!r.threw && into >= 1 && r.states.back() == "idle", name + ": HeroStateMeleeIntoCollision moves, back to idle, no exception");
+        Check(r.hits(7) == int(r.moves.size()), name + ": one hit a move");
+    }
     std::printf("%s\n", g_fails ? "FAIL" : "PASS");
     return g_fails ? 1 : 0;
 }
