@@ -427,3 +427,17 @@ behaviour changes**: gta/plugin/src/msm2host/combat_camera.h is a config loader 
 tests/camera/CMakeLists.txt (two tests), port/camera/CMakeLists.txt (one source). The oracle includes tests/melee/common.h for the random source.
 
 **Nothing of this round ran in a game.**
+
+## Lead review of round eight, merged (2026-10-13 09:20)
+
+Rebased on main 499ca88b9, whole tree built; combat_camera_oracle (1,000,000 cases, 3,511,473 checks, 0 mismatches),
+combat_camera_replay on five takes, attitude_replay (with dev/hitfx-6's fight's end), hit_effects_replay,
+just_frame_replay, hit_effects_host and ground_host pass. Mutants of mine in the port's code: the distance step's
+gains swapped: the oracle and the replay both fail; the stick scale's two gains swapped: the oracle fails (the replay
+has no input for vf20); the framing push's first plane test made strict (> 0): survives, and is equivalent (at a
+distance of exactly 0 both sides leave the push at 0).
+Nothing is hosted and nothing changes in the plugin: the follow camera still frames the host's fights.
+What the takes settled: MSM2's fights are framed by the combat mover from the moment the manager wants the combat
+camera; dev/hitfx-6 (fight, leave, wait) has the switch back and, for the first time, the attitude's 5 s in MSM2 (the
+tracker leaves combat at frame 6700, the mode drops at 7000). The mover is 0x1130 bytes, so every take so far dumps
+less than the solve reads.
