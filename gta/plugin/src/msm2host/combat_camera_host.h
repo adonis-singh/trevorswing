@@ -404,7 +404,7 @@ private:
         blending_ = time > 0.0f;
         active_ = kCombat;
         entered_ = true;
-        if (g_combatCameraTest.record) g_combatCameraTest.switches.push_back({kCombat, time, type, flags});
+        if (g_combatCameraTest.record) g_combatCameraTest.switches.push_back({kCombat, blend_.duration, uint32_t(blend_.type), uint32_t(blend_.flags)});  // what the blend node has
     }
 
     // The hero camera manager the two request functions work on (msm2/combat_request.h): its image, as the mover is. The selection keeps its own words in
