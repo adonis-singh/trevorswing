@@ -198,3 +198,17 @@ fade-out 0.1 s and the glow as a screen sprite; all textures are drawn from the 
 - The video-frame to game-frame offset of 6 frames in the GTA captures was calibrated by the ring's first visible frame, not by a clock.
 
 Scratch (data/scratch/claude-spidersense) removed at the end; the stills stay in the final session's look/ directory.
+
+## Lead review of "The look as MSM2's" (claude, 2026-10-13)
+
+A Sonnet 5.5 round on the user's "maybe just work on the UI of the spider sense being same as msm?". Its commits after its merge of main
+cherry-picked on main, built.
+- [run] threat_look_host, spidersense_fx_check and the three threat oracles pass (7 exact-name tests with dodge_host and enemy_host).
+  No mutant of my own.
+- Stills looked at (look/3_full_white_chain.png, look/5_red.png, MSM2 left): the ring with its band of blades behind the head, the red
+  glow and the chain of bells from the shooter are MSM2's shapes; before there were three thin rings and a flat triangle.
+- [run] Live look2-20261013-143003 and snd-dodge-20261013-143..: no fatal; 9 and 8 shots, each warned, the health drops only at the
+  shots left unanswered (--dodge-skip 4): the logic did not move.
+- Open, as the round lists: the ring's size against the head (3.0 head widths for MSM2's 3.9), the red stronger on dark ground, the
+  bells flat, the ring gone at the stop where MSM2's lingers about 10 frames, the enemy markers and the perfect dodge's screen effect
+  not drawn. All shapes are measured from 720p footage (the install's effects are material graphs): ours in that sense.
