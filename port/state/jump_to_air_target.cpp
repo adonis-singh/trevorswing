@@ -42,7 +42,7 @@ void JumpToAirTargetProcOnEnter(JumpToAirTargetProc& p, const JumpToAirTargetReq
   p.target = r.target;
   env.GraphRequest(r.anim);
   env.MacroSet(0x20);
-  uint8_t* mover = env.Mover();
+  uint8_t* mover = env.ProcMover();
   Put<uint32_t>(mover, 0x77c, Get<uint32_t>(mover, 0x77c) | 0xa0);
   Put<uint32_t>(mover, 0x154, Get<uint32_t>(mover, 0x154) | 0x10);
   env.EnterEvent();
@@ -50,7 +50,7 @@ void JumpToAirTargetProcOnEnter(JumpToAirTargetProc& p, const JumpToAirTargetReq
 
 void JumpToAirTargetProcOnExit(JumpToAirTargetProcEnv& env) {
   env.JumpBaseDeactivate();
-  if (uint8_t* mover = env.Mover()) {
+  if (uint8_t* mover = env.ProcMover()) {
     Put<uint32_t>(mover, 0x77c, Get<uint32_t>(mover, 0x77c) & 0xffffff5f);
     Put<uint32_t>(mover, 0x154, Get<uint32_t>(mover, 0x154) & 0xffffffef);
   }

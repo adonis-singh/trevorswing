@@ -517,8 +517,7 @@ struct CheckEnv final : st::MeleeCheckEnv, st::MeleeTargetEnv {
         if (!wt) return false;
         return ((get<uint32_t>(wt, 0x108) | get<uint32_t>(wt, 0x10c)) & 8) != 0;
     }
-    // The peds' WAMTarget never has bit 3 (wam.cpp pedFlags), so TM +0x138 (HeroStateJumpToAirTarget) is not reached.
-    bool Tm138(uint32_t) override { unhostedCheck("TM +0x138 TransitionJumpToAirTarget"); }
+    bool Tm138(uint32_t f17c) override { return h.jumpToAirTarget(d.target, f17c); }
     bool Tm148(const st::TransitionWindow& w, float time, bool impact, uint8_t* out) override {
         return st::TmMeleeTarget(Target(), w, time, impact, out, *this);
     }
@@ -663,6 +662,18 @@ void HostMeleeSynced::drop() {
     m.guestPeds.clear();
     m.guestClass = 0;
     m.live = false;
+}
+
+// 0x124bad0, the driver's handler of the EnableJumpToAirTargetEvent message (.data 0xba46228): +0x180 bit 0 (the
+// jump to the launched target may be taken), +0x17c the event's class (0: TM +0x138's own), +0x178 its +0x148.
+// [ours] the event's class and float are not read from the clip (the takes' requests carry no class: dev/jumptoair-1
+// and -3, r9 0 at TM +0x138); 0xf3d110(actor, class) for a class is not hosted.
+void HostMeleeSynced::jumpToAirEvent(const msm2::animgraph::Graph::Event& e) {
+    Impl& m = *m_;
+    if (!m.live) throw std::logic_error("HostMeleeSynced::jumpToAirEvent without a melee state");
+    if (e.ev->type != 0x6552220d) throw std::logic_error("HostMeleeSynced::jumpToAirEvent: not an EnableJumpToAirTargetEvent");
+    m.d.flags |= 1;
+    m.d.f17c = 0;
 }
 
 void HostMeleeSynced::gravityEvent(const MeleeFrame& f, const msm2::animgraph::Graph::Event& e) {

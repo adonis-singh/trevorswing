@@ -49,6 +49,7 @@ struct PedWorld final : World {
         int impactsAtHit = -1, webbedAtHit = -1;  // their counts at the first World::hitPed
         int takenAt = -1, hitAt = -1, movedAt = -1;  // the run's frame (PedWorld::now) of the first takePed, the first hitPed and the last placePed that moved it
         float webbedSeconds = 0;              // the last webbed call's time
+        uint32_t botFlags = 0;  // World::pedBotState's WAMTarget state bits (WorldPed::botFlags), cleared by releasePed as GtaWorld's
         bool aware = true;  // WorldPed::aware (the traversal strike's pick, type 2, takes only an unaware ped: 0x10dce10)
         uint32_t weapon = 0;
         int hits = 0, weaponTakes = 0;
@@ -83,6 +84,7 @@ struct PedWorld final : World {
             w.visible = true;
             w.inAir = p.m.r[3].y > 0.3f;  // a ped the test holds above the floor (a launched enemy)
             w.heightAbove = p.m.r[3].y;
+            w.botFlags = p.botFlags;
             w.groundTime = w.inAir ? -1.0f : 2.0f;
             w.dead = p.dead || p.doomed;
             w.ragdoll = p.dead;  // GTA's dead ped lies in its ragdoll
@@ -135,6 +137,7 @@ struct PedWorld final : World {
     void releasePed(int p, bool ragdoll, const Vec3& vel) override {
         Ped& d = ped.at(p);
         d.released = true;
+        d.botFlags = 0;
         d.ragdolled = ragdoll, d.releaseVel = vel;
         if (d.doomed) d.dead = true;
     }
@@ -148,7 +151,7 @@ struct PedWorld final : World {
     void carryTake(int p) override { ++ped.at(p).carryTakes; }
     void carryMove(int p, const Vec3& to, float, float) override { ped.at(p).m.r[3] = {to.x, to.y, to.z, 1}; }
     void carryThrow(int p, const Vec3&) override { ++ped.at(p).carryThrows; }
-    void pedBotState(int, bool, uint32_t) override {}
+    void pedBotState(int p, bool, uint32_t flags) override { ped.at(p).botFlags = flags; }
     void pedFight(int) override {}
     uint32_t pedWeapon(int p) override {
         const auto it = ped.find(p);

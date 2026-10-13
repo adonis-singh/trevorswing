@@ -73,7 +73,7 @@ struct JumpToAirTargetProcEnv {
   virtual void StateOnEnter() = 0;                 // State_OnEnter 0x3673ab0
   virtual void GraphRequest(uint32_t anim) = 0;    // AnimGraph_Request 0x28c7080([cache+0x50], &h, anim, 0, -1.0, 0)
   virtual void MacroSet(uint32_t bits) = 0;        // [cache+0xa8] vf+0x50
-  virtual uint8_t* Mover() = 0;                    // [cache+0xf8]: +0x77c bits 0xa0, +0x154 bit 0x10 (null: OnExit only)
+  virtual uint8_t* ProcMover() = 0;                // [cache+0xf8]: +0x77c bits 0xa0, +0x154 bit 0x10 (null: OnExit only)
   virtual void EnterEvent() = 0;                   // 0x2a3eea0(0xbb51c20, 0xdefc3ae9, *0x29ba730(this), 0, 0, 0, 0, 0, 1, 0, 0, 0, 0)
   virtual void JumpBaseDeactivate() = 0;           // HeroStateJumpBase_Deactivate 0x12dfb20
   virtual void MacroClear(uint32_t bits) = 0;      // [cache+0xa8] vf+0x58 when it exists

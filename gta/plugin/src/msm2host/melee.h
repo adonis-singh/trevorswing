@@ -100,6 +100,8 @@ public:
     // True on the frame the move's clip reaches its impact (+0x430), once per move: the host's own strike on what is
     // no MSM2 target (vehicles, objects: Output::strike).
     bool struck(const MeleeFrame& f);
+    // The driver's handler 0x124bad0 on an EnableJumpToAirTargetEvent of the hero graph: TM +0x138 may be taken.
+    void jumpToAirEvent(const msm2::animgraph::Graph::Event& e);
     // vf40 / vf41 on a HeroDisableGravityEvent / HeroEnableGravityEvent of the hero graph.
     void gravityEvent(const MeleeFrame& f, const msm2::animgraph::Graph::Event& e);
     // The manager's handler for a SyncedAnimSetAnchorTypeEvent of the hero graph during play (0x36a0cf0). Of the install's 184 kill, multi-kill and finisher

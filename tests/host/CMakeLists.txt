@@ -89,6 +89,12 @@ if(NOT CMAKE_CROSSCOMPILING)
   target_link_libraries(air_melee_ped_host PRIVATE tse_traversal)
   add_test(NAME air_melee_ped_host COMMAND air_melee_ped_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
                                            ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
+  # HeroStateJumpToAirTarget: the launcher, A up to the launched ped, X up there.
+  add_executable(jump_to_air_host jump_to_air_host.cpp ${MSM2HOST}/enemy.cpp)
+  target_include_directories(jump_to_air_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
+  target_link_libraries(jump_to_air_host PRIVATE tse_traversal)
+  add_test(NAME jump_to_air_host COMMAND jump_to_air_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
+                                         ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   # The attack picker's target (the combo keeps its enemy, the stick redirects it) and its buffered press (dropped while the aim trigger is held) on the same rig.
   add_executable(lockon_host lockon_host.cpp ${MSM2HOST}/enemy.cpp)
   target_include_directories(lockon_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)

@@ -74,6 +74,7 @@
 #include "swing_anim_graph.h"
 #include "dodgewall.h"
 #include "kickcheck.h"
+#include "jump_to_air.h"
 #include "melee.h"
 #include "swingkick.h"
 #include "kickweb.h"
@@ -988,6 +989,7 @@ public:
         else if (move_ == Move::WallCrawl) crawlFrame();
         else if (move_ == Move::SwingKick) kickFrame();
         else if (move_ == Move::MeleeSynced) syncedFrame();
+        else if (move_ == Move::JumpToAirTarget) jumpAirFrame();
         else if (move_ == Move::SprintMount) sprintMountFrame();
         else if (move_ == Move::PivotDismount) pivotFrame();
         else if (move_ == Move::Perch) perchFrame();
@@ -1203,6 +1205,9 @@ private:
             // 0x1248d90 / 0x1248d9c, registered by the melee base OnEnter).
             else if (move_ == Move::MeleeSynced && (e.ev->type == 0x022988d2 || e.ev->type == 0x8795799c))
                 synced_.gravityEvent(meleeFrameIn(), e);
+            // EnableJumpToAirTargetEvent: the melee driver's handler 0x124bad0 (TM +0x138 may be taken from here on).
+            else if (move_ == Move::MeleeSynced && e.ev->type == 0x6552220d)
+                synced_.jumpToAirEvent(e);
             // SyncedAnimSetAnchorTypeEvent: the synced manager's handler (0x36a0cf0, registered by its creation) queues the anchor change.
             else if (move_ == Move::MeleeSynced && e.ev->type == 0xc5c71e93)
                 synced_.anchorEvent(meleeFrameIn(), e);
@@ -2477,6 +2482,7 @@ private:
             case Move::Slingshot: return 0x2000;  // the processor's MacroSet(0x2000) on a ground state's 0
             case Move::DodgeToWall: return 0x20000;  // the processor's MacroSet(0x20000) (OnEnter 0x12cf4b0)
             case Move::MeleeSynced: return 0x4000000;  // batch A's MacroSet(0x4000000)
+            case Move::JumpToAirTarget: return 0x20;  // the processor's MacroSet(0x20) (OnEnter 0x1241480)
             case Move::WallFlop: return 0x20000000;  // the processor's MacroSet(0x20000000) (OnEnter 0x133ea40)
             case Move::WebFire: return 0;  // HeroStateStationaryFire sets no macro bit: a ground state's 0
             case Move::SyncedThrow: return 0;  // the ported state sets none either
@@ -4629,7 +4635,7 @@ private:
     }
 
     enum class KickNext { None, Ground, GroundLeft, Windup, Kick, Dodge, Swing, Zip, PointLaunch, Perch, Grasp, WallRun,
-                          LedgeGrab, DodgeToWall, Synced, WebFire };
+                          LedgeGrab, DodgeToWall, Synced, WebFire, JumpToAir };
     // The melee state TM +0x168's last request names.
     KickNext meleeRequested() const {
         return meleeReq_.air ? KickNext::Windup : meleeReq_.synced ? KickNext::Synced : KickNext::Kick;
@@ -4691,6 +4697,7 @@ private:
                 return;
             case KickNext::Kick: kickEnter(); return;
             case KickNext::Synced: syncedEnter(); return;
+            case KickNext::JumpToAir: jumpAirEnter(); return;
             case KickNext::WebFire: webFireEnter(); return;
             case KickNext::Dodge: dodgeEnter(); return;
             case KickNext::Swing:
@@ -4809,6 +4816,9 @@ private:
         }
         bool melee(const st::WamAttack& q) override {
             return o->meleeTransition(q) && next(o->meleeRequested());
+        }
+        bool jumpToAirTarget(uint32_t target, uint32_t anim) override {
+            return o->transitionJumpToAirTarget(target, anim) && next(KickNext::JumpToAir);
         }
         bool airRoll(float window, uint32_t flags) override {
             const HostDodge::RollResult r = o->dodge_.roll(o->dodgeFrameIn(false, false), window, nullptr, flags, o->rollHost_);
@@ -4994,6 +5004,57 @@ private:
         hostMover_.actor = xf_;
         synced_.step(meleeFrameIn());
         sendHits();
+    }
+
+    // ---- HeroStateJumpToAirTarget (HostJumpToAirTarget): TM +0x138 0x1107fd0 from the melee driver's CheckTransitions
+    // (jump pressed after the clip's EnableJumpToAirTargetEvent, the one target's WAMTarget bit 3); the request waits
+    // in jumpAirReq_ for the melee state's OnExit.
+    bool transitionJumpToAirTarget(uint32_t target, uint32_t anim) {
+        struct Env final : st::TmJumpToAirTargetEnv {
+            Ported& o;
+            explicit Env(Ported& p) : o(p) {}
+            bool JumpPressed(float window) override { return o.input_->pressed(kActJump, window); }
+            uint64_t PickedTarget() override { throw std::logic_error("TM +0x138 without a target"); }
+            bool Request(const st::JumpToAirTargetRequest& r) override { return o.jumpAirReq_ = r, true; }
+            bool F50E38() override { return false; }  // SyncStateMachine +0xe38, as JumpEnv::HeroE38
+            void JumpConsume() override { o.input_->consume(kActJump, 0.0f, 0, false); }
+        } env(*this);
+        return st::TmJumpToAirTarget(st::TmGet<uint32_t>(tm(), 0x7c0), target, true, anim, 0, env);
+    }
+    JumpAirFrame jumpAirFrameIn() {
+        return {now_, dt_, xf_, mover_, wam_.get(), &anim_, &meleeHooks_, airTun_->standMotion};
+    }
+    void jumpAirEnter() {
+        move_ = Move::JumpToAirTarget;
+        afterZip_ = false;
+        air_.stateChanged(now_);
+        camTarget_.stateChange();
+        hostMover_.actor = xf_;
+        jumpAir_.begin(jumpAirFrameIn(), jumpAirReq_);
+        jumpAirMotion();
+    }
+    // CheckTransitions 0x1241d10 before the batch, as the takes have it (dev/jumptoair-1: 0x1241d10, then 0x1242560, from
+    // the frame after the entry); a transition leaves through the two OnExits for the requested state.
+    void jumpAirFrame() {
+        kickNext_ = KickNext::None;
+        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = groundWebStrikeReq_ = groundWebWhipReq_ = false;
+        groundWall_ = GroundWall::None;
+        downNext_ = DownNext::None;
+        hostMover_.actor = xf_;
+        if (!jumpAir_.check(jumpAirFrameIn(), syncedCheckFrameIn(), kickHost_)) {
+            jumpAirMotion();
+            return;
+        }
+        if (kickNext_ == KickNext::None) throw std::logic_error("jump to air target: a transition without a hosted request");
+        jumpAir_.exit(jumpAirFrameIn(), kickNext_ == KickNext::Windup);  // Windup: HeroStateMeleeAir
+        anim_.heroGraph().SetRate(1.0f, 0);  // [ours] the clip's rate does not outlive the state (MSM2's next state sets its own)
+        air_.stateChanged(now_);
+        meleeNext();
+    }
+    void jumpAirMotion() {
+        animAdvance();
+        hostMover_.actor = xf_;
+        jumpAir_.step(jumpAirFrameIn());
     }
 
     // ---- dodge to wall (HostDodgeToWall: HeroStateDodgeToWall, requested by the swing kick's TM +0xd0)
@@ -5679,6 +5740,7 @@ private:
             case Move::VaultDismount: return "vault_dismount";
             case Move::DodgeToWall: return "dodge_to_wall";
             case Move::WallFlop: return "wall_flop";
+            case Move::JumpToAirTarget: return "jump_to_air_target";
             case Move::WebStrike: return webStrike_.stateName();
             case Move::WebFire: return "stationary_fire";
             case Move::SyncedThrow: return "synced_throw";
@@ -6659,6 +6721,7 @@ private:
                 break;
             case Move::DodgeToWall: dodgeWall_.exit(dodgeWallFrameIn(), dodgeWallHost_); break;
             case Move::MeleeSynced: synced_.exit(meleeFrameIn()); break;
+            case Move::JumpToAirTarget: jumpAir_.exit(jumpAirFrameIn(), false); break;
             case Move::WallFlop: wallFlopExit(); break;
             case Move::WebFire: webShooter_->exit(webShooterFrameIn()); break;
             case Move::SyncedThrow: syncedThrow_.exit(syncedThrowFrameIn()); break;
@@ -7391,6 +7454,8 @@ private:
     } kickClip_;
     HostSwingKick kick_;
     HostMeleeSynced synced_;
+    HostJumpToAirTarget jumpAir_;
+    st::JumpToAirTargetRequest jumpAirReq_{};  // TM +0x138's request, entered after the melee state's OnExit
     MeleeGuests* guests_ = nullptr;  // the host's HostEnemies (setGuests)
     bool collisionFinder_ = false;   // the WAMCollisionFinder runs (setCollisionFinder)
     uint32_t wamPeds_ = 0;                      // the peds HostWam got this frame (the plugin log)

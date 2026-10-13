@@ -392,7 +392,7 @@ struct ProcEnv final : JumpToAirTargetProcEnv {
   void StateOnEnter() override { L(kStateEnter); }
   void GraphRequest(uint32_t anim) override { L(kRequest), L(anim); }
   void MacroSet(uint32_t b) override { L(kMacroSet), L(b); }
-  uint8_t* Mover() override { return get<uint64_t>(c.cache + 0xf8) ? c.mover : nullptr; }
+  uint8_t* ProcMover() override { return get<uint64_t>(c.cache + 0xf8) ? c.mover : nullptr; }
   void EnterEvent() override { L(kOwner), L(kEnterEvent); }
   void JumpBaseDeactivate() override { L(kDeactivate); }
   void MacroClear(uint32_t b) override {

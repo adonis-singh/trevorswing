@@ -145,6 +145,7 @@ enum class Move {
     WebStrike,     // HeroStateWebLineFire / HeroStateTraversalStrikeFlight: the air web strike (HostWebStrike)
     WebFire,       // HeroStateStationaryFire: the RB web shooter on the ground (HostWebShooter)
     SyncedThrow,   // HeroStateSyncedThrow: the web yank's kick throw of a ped (HostSyncedThrow)
+    JumpToAirTarget,  // HeroStateJumpToAirTarget: the jump up to a launched ped (HostJumpToAirTarget)
     WebWhip,       // HeroStateWebYankAndThrow: the web whip on an armed ped (kind 0x13), the web throw of an unarmed ped or a vehicle (HostWebWhip)
 };
 
