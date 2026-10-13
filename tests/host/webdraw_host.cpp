@@ -482,6 +482,33 @@ int main(int argc, char** argv) {
             check(std::fabs(elbow.x + 0.5f) < 1e-3f && std::fabs(elbow.y - 1.45f) < 1e-3f && wrist.x < -0.6f && std::fabs(wrist.y - 1.45f) < 2e-3f && std::fabs(wrist.z) < 2e-3f &&
                       std::fabs(down.x - 0.2f) < 2e-3f && down.y < 1.0f && low.x < -0.5f,
                   "the shell's arms go with the ped's: the left out to the side, the right down", "web shell", int(low.x * -1000.0f));
+            // The build-up (webblanket.h): a sheet with a share `grow` of its pieces draws that share of the whole one's, spread over the shell, and every piece it draws is one of the whole's.
+            WebBlanketSheet whole = shells.sheets()[0];
+            whole.grow = 1.0f;
+            std::vector<WebTri> allTris;
+            std::vector<WebPart> allParts;
+            mesh.buildBlanket(whole, 0, view, allTris, allParts);
+            const float share = float(tris.size()) / float(allTris.size());
+            check(shells.sheets()[0].grow > 0.2f && shells.sheets()[0].grow < 0.27f && std::fabs(share - shells.sheets()[0].grow) < 0.03f,
+                  "the first hit's shell draws its first share of the pieces (0.2 and the first frame's growth), as many as that share of the whole's", "web shell", int(share * 1000.0f));
+            int outside = 0;
+            for (const WebTri& t : tris) {
+                bool found = false;
+                for (const WebTri& a : allTris)
+                    if (a.a.x == t.a.x && a.a.y == t.a.y && a.a.z == t.a.z && a.b.x == t.b.x && a.c.z == t.c.z) {
+                        found = true;
+                        break;
+                    }
+                outside += !found;
+            }
+            check(outside == 0, "every piece of the thinner shell is one of the whole shell's", "web shell", outside);
+            {  // spread: the thinned pieces lie over the whole shell's height, not in one corner
+                float lo = 1e9f, hi = -1e9f;
+                for (const WebTri& t : tris) lo = std::min(lo, toMsm2(t.a).y), hi = std::max(hi, toMsm2(t.a).y);
+                float lo1 = 1e9f, hi1 = -1e9f;
+                for (const WebTri& t : allTris) lo1 = std::min(lo1, toMsm2(t.a).y), hi1 = std::max(hi1, toMsm2(t.a).y);
+                check(hi - lo > 0.9f * (hi1 - lo1), "the thinned shell reaches over the whole shell's height", "web shell", int((hi - lo) * 1000.0f));
+            }
             std::printf("web shell: %zu of 8934 pieces drawn, x %.2f .. %.2f, y %.2f .. %.2f, z %.2f .. %.2f (chest at 0, 1.3, 0)\n", tris.size(), low.x, high.x, low.y, high.y, low.z, high.z);
         }
     }
