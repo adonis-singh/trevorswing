@@ -47,12 +47,12 @@ sf Countdown(uint8_t* fade, float dt, float length) {
 }
 sf Curve(sf u) { return (((u * 6.0f - 15.0f) * u + 10.0f) * u) * (u * u); }  // .rdata 0x5308310, 0x5307108, 0x52f9bec
 
-void NumberLerp(uint8_t* out, const uint8_t* a, const uint8_t* b, float t) {
+void NumberLerp(uint8_t* out, const uint8_t* a, const uint8_t* b, float t, BlenderWorld&) {
   const sf from = rd<float>(a, 0x28);
   wr<float>(out, 0x28, float((sf(rd<float>(b, 0x28)) - from) * t + from));
   Mark(out, 1);
 }
-void NumberCopy(uint8_t* out, const uint8_t* from) {
+void NumberCopy(uint8_t* out, const uint8_t* from, BlenderWorld&) {
   wr<uint32_t>(out, 0x28, rd<uint32_t>(from, 0x28));
   out[0x2c] = from[0x2c];
   for (size_t off : {size_t(0x30), size_t(0x34), size_t(0x38)}) wr<uint32_t>(out, off, rd<uint32_t>(from, off));
@@ -60,7 +60,7 @@ void NumberCopy(uint8_t* out, const uint8_t* from) {
 }
 
 // BasePivot: a vector in an object of its own at +0x28 (masks at +0 and +0x10, x y z at +0x20), a number +0x58.
-void PivotLerp(uint8_t* out, const uint8_t* a, const uint8_t* b, float t) {  // 0x9c7130
+void PivotLerp(uint8_t* out, const uint8_t* a, const uint8_t* b, float t, BlenderWorld&) {  // 0x9c7130
   float v[3];
   for (int q = 0; q < 3; q++) {
     const sf from = rd<float>(a, 0x48 + 4 * size_t(q));
@@ -72,7 +72,7 @@ void PivotLerp(uint8_t* out, const uint8_t* a, const uint8_t* b, float t) {  // 
   wr<float>(out, 0x58, float((sf(rd<float>(b, 0x58)) - from) * t + from));
   Mark(out, 2);
 }
-void PivotCopy(uint8_t* out, const uint8_t* from) {  // 0x1ed8a40, the vector by 0x3047850
+void PivotCopy(uint8_t* out, const uint8_t* from, BlenderWorld&) {  // 0x1ed8a40, the vector by 0x3047850
   std::memcpy(out + 0x48, from + 0x48, 12);
   wr<uint64_t>(out, 0x28, rd<uint64_t>(out, 0x28) | 7), wr<uint64_t>(out, 0x38, rd<uint64_t>(out, 0x38) | 7);
   wr<uint32_t>(out, 0x58, rd<uint32_t>(from, 0x58));
@@ -81,7 +81,7 @@ void PivotCopy(uint8_t* out, const uint8_t* from) {  // 0x1ed8a40, the vector by
   wr<uint64_t>(out, 8, rd<uint64_t>(out, 8) | 0x3f), wr<uint64_t>(out, 0x18, rd<uint64_t>(out, 0x18) | 0x3e);  // the second mask without the vector's bit
 }
 // PitchLimits: five numbers from +0x28, a flag +0x3c the mix takes from the later value.
-void PitchLimitsLerp(uint8_t* out, const uint8_t* a, const uint8_t* b, float t) {  // 0x9c73d0
+void PitchLimitsLerp(uint8_t* out, const uint8_t* a, const uint8_t* b, float t, BlenderWorld&) {  // 0x9c73d0
   for (size_t off : {size_t(0x2c), size_t(0x34), size_t(0x30), size_t(0x28), size_t(0x38)}) {
     const sf from = rd<float>(a, off);
     wr<float>(out, off, float((sf(rd<float>(b, off)) - from) * t + from));
@@ -89,14 +89,34 @@ void PitchLimitsLerp(uint8_t* out, const uint8_t* a, const uint8_t* b, float t) 
   out[0x3c] = b[0x3c];
   Mark(out, 0x3f);
 }
-void PitchLimitsCopy(uint8_t* out, const uint8_t* from) {  // 0x1ed94e0
+void PitchLimitsCopy(uint8_t* out, const uint8_t* from, BlenderWorld&) {  // 0x1ed94e0
   std::memcpy(out + 0x28, from + 0x28, 0x14);
   out[0x3c] = from[0x3c], out[0x3d] = from[0x3d];
   std::memcpy(out + 0x40, from + 0x40, 0xc);
   Mark(out, 0x3ff);
 }
+void CollisionSourceLerp(uint8_t* out, const uint8_t* a, const uint8_t* b, float t, BlenderWorld& world) {  // 0x9c7210
+  const sf height = rd<float>(a, 0x28), before = rd<float>(a, 0x48);
+  const uint32_t joint = rd<uint32_t>(b, 0x3c);
+  wr<float>(out, 0x28, float((sf(rd<float>(b, 0x28)) - height) * t + height));
+  Mark(out, 1);
+  world.JointName(out, b, true);
+  float y;
+  if (joint == 0 || !world.JointHeight(joint, &y)) return;
+  const sf from = sf(0.0f) <= before ? before : height;
+  wr<float>(out, 0x48, float((fmax_sse(sf(y), sf(1.0f)) - from) * t + from));
+  Mark(out, 0x10);
+}
+void CollisionSourceCopy(uint8_t* out, const uint8_t* from, BlenderWorld& world) {  // 0x1ed8e70
+  wr<uint32_t>(out, 0x28, rd<uint32_t>(from, 0x28));
+  world.JointName(out, from, false);
+  out[0x40] = from[0x40];
+  std::memcpy(out + 0x44, from + 0x44, 0x10);
+  Mark(out, 0x7f);
+}
 }  // namespace
 
+const ContextPart kCollisionSourcePart = {0x60, 0x40, 4, false, false, CollisionSourceLerp, CollisionSourceCopy};
 const ContextPart kNumberPart = {0x40, 0x2c, 2, true, false, NumberLerp, NumberCopy};
 const ContextPart kPivotPart = {0x70, 0x5c, 4, false, false, PivotLerp, PivotCopy};
 const ContextPart kPitchLimitsPart = {0x50, 0x3d, 0x40, true, true, PitchLimitsLerp, PitchLimitsCopy};
@@ -113,7 +133,7 @@ void FadeSpring(uint8_t* fade, float gain) {
   wr<float>(fade, kFadeSpringDamp, float(fmin_sse(g * 10.0f, sf(-15.0f))));  // .rdata 0x52f9bec
 }
 
-bool ChannelBlend(uint8_t* channel, uint8_t* result, uint8_t* set, float unscaledDt, float dt, const ContextPart& part) {
+bool ChannelBlend(uint8_t* channel, uint8_t* result, uint8_t* set, float unscaledDt, float dt, const ContextPart& part, BlenderWorld& world) {
   const size_t v = part.size;
   result[part.modified] = 0, Mark(result, part.modifiedBit);
   set[part.modified] = 0, Mark(set, part.modifiedBit);
@@ -154,7 +174,7 @@ bool ChannelBlend(uint8_t* channel, uint8_t* result, uint8_t* set, float unscale
         x = 1.0f;
         wr<float>(fade, kFadeWeight, 1.0f), wr<float>(fade, kFadeTimer, -1.0f);
       }
-      part.lerp(now, channel + ChannelFrom(v, layer), asked, float(x));
+      part.lerp(now, channel + ChannelFrom(v, layer), asked, float(x), world);
       const float hold = rd<float>(fade, kFadeHold);
       if (hold > 0.0f) {
         const float step = rd<int32_t>(fade, kFadeClock) == 0 ? unscaledDt : dt;
@@ -188,15 +208,15 @@ bool ChannelBlend(uint8_t* channel, uint8_t* result, uint8_t* set, float unscale
     if (!asked[part.modified] || total >= 0.99f) continue;
     if (total < 0.0f || total > 0.0f) {
       const sf share = fmin_sse(sf(1.0f) - total, weight);
-      part.lerp(result, result, now, float(Ratio(share, fmin_sse(share + total, sf(1.0f)))));
+      part.lerp(result, result, now, float(Ratio(share, fmin_sse(share + total, sf(1.0f)))), world);
     } else {
-      part.copy(result, now);
+      part.copy(result, now, world);
     }
     total = total + rd<float>(channel, weightAt);
     result[part.modified] = 1, Mark(result, part.modifiedBit);
     const float held = rd<float>(fade, kFadeTarget);
     if (!setTaken && !(held < 1.0f || held > 1.0f)) {
-      part.copy(set, asked);
+      part.copy(set, asked, world);
       setTaken = true;
     }
   }
@@ -358,9 +378,9 @@ void ContextsBlend(uint8_t* blender, float heldDistance, float unscaledDt, float
     result[part - modifyBack] = any, Mark(result, bit);
     set[part - modifyBack] = set[part + modified], Mark(set, bit);
   };
-  const auto blend = [&](size_t channel, size_t part, const ContextPart& p) { return ChannelBlend(blender + channel, result + part, set + part, unscaledDt, dt, p); };
+  const auto blend = [&](size_t channel, size_t part, const ContextPart& p) { return ChannelBlend(blender + channel, result + part, set + part, unscaledDt, dt, p, world); };
   done(kCtxPivot, 4, kPivotPart.modified, 0x200, blend(kChPivot, kCtxPivot, kPivotPart));
-  done(kCtxCollisionSource, 8, 0x40, 0x800, world.BlendCollisionSource(blender + kChCollisionSource, result + kCtxCollisionSource, set + kCtxCollisionSource, unscaledDt, dt));
+  done(kCtxCollisionSource, 8, kCollisionSourcePart.modified, 0x800, blend(kChCollisionSource, kCtxCollisionSource, kCollisionSourcePart));
   done(kCtxFov, 8, kNumberPart.modified, 0x8000, blend(kChFov, kCtxFov, kNumberPart));
   done(kCtxDistance, 8, kNumberPart.modified, 0x20000, blend(kChDistance, kCtxDistance, kNumberPart));
   if (!set[kCtxDistance + kNumberPart.modified]) {
@@ -391,13 +411,13 @@ void CeilingMix(uint8_t* blender, const uint8_t* config, bool found, float dista
   const uint8_t* const ceiling = config + kCfgCeilingContext;
   const auto number = [&](size_t part) {
     if (!ceiling[part - 8]) return;
-    NumberLerp(result + part, result + part, ceiling + part, weight);
+    NumberLerp(result + part, result + part, ceiling + part, weight, world);
   };
-  if (ceiling[kCtxPivot - 4]) PivotLerp(result + kCtxPivot, result + kCtxPivot, ceiling + kCtxPivot, weight);
-  if (ceiling[kCtxCollisionSource - 8]) world.MixCollisionSource(result + kCtxCollisionSource, ceiling + kCtxCollisionSource, weight);
+  if (ceiling[kCtxPivot - 4]) PivotLerp(result + kCtxPivot, result + kCtxPivot, ceiling + kCtxPivot, weight, world);
+  if (ceiling[kCtxCollisionSource - 8]) CollisionSourceLerp(result + kCtxCollisionSource, result + kCtxCollisionSource, ceiling + kCtxCollisionSource, weight, world);
   number(kCtxFov);
   number(kCtxDistance);
-  if (ceiling[kCtxPitchLimits - 8]) PitchLimitsLerp(result + kCtxPitchLimits, result + kCtxPitchLimits, ceiling + kCtxPitchLimits, weight);
+  if (ceiling[kCtxPitchLimits - 8]) PitchLimitsLerp(result + kCtxPitchLimits, result + kCtxPitchLimits, ceiling + kCtxPitchLimits, weight, world);
   number(kCtxDynamicPitch);
 }
 

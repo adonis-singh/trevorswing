@@ -1,8 +1,8 @@
 // Camera2::CombatCameraContextBlender (ClassInfo 0xae767a0, 0x8ed8 bytes): the component of the combat camera actor that blends the
 // CombatCameraContexts a fight asks for (ground, air, perch, ..., the named ones of moves) into the one the mover reads (docs/re/combat-camera.md).
-// The functions work on the blender's image by offset. Ported so far: a channel's blend for five of the six blended parts (0x9cee80 BasePivot, 0x9d0150 FOV, 0x9ce830 BaseCameraDistance, 0x9d07a0
-// PitchLimits, 0x9cfb00 DynamicPitch; not CollisionSource's 0x9cf4c0), the update's blend 0x9d1180 round them with BoomMod's mix 0x9c8da0
-// (CollisionSource behind BlenderWorld), the ceiling context's mix 0x9d18c0.
+// The functions work on the blender's image by offset. Ported so far: a channel's blend for the six blended parts (0x9cee80 BasePivot, 0x9cf4c0 CollisionSource, 0x9d0150 FOV, 0x9ce830
+// BaseCameraDistance, 0x9d07a0 PitchLimits, 0x9cfb00 DynamicPitch), the update's blend 0x9d1180 round them with BoomMod's mix 0x9c8da0, the ceiling
+// context's mix 0x9d18c0. What they read of the scene and the parts' strings are calls on BlenderWorld.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +13,7 @@ namespace msm2::combatcam {
 
 // One part of a CombatCameraContext as the blender holds it: a DDLScoped<CombatCameraContext...> (a vtable, a mask of written fields at +8 and
 // +0x18, the fields from +0x28, IsModified among them).
+struct BlenderWorld;
 struct ContextPart {
   size_t size;           // the object's bytes
   size_t modified;       // IsModified, a byte
@@ -20,8 +21,8 @@ struct ContextPart {
   // The operand order of two instructions differs between the parts' copies of the code (the results differ on a NaN and on -0 / +0):
   bool peakFirst;   // the fade's peak is vmaxss(peak, weight), else vmaxss(weight, peak)
   bool ratioFirst;  // a layer fading out has the weight vminss(weight / peak, its share), else vminss(its share, weight / peak)
-  void (*lerp)(uint8_t* out, const uint8_t* a, const uint8_t* b, float t);  // out's value = a's + (b's - a's) t
-  void (*copy)(uint8_t* out, const uint8_t* from);
+  void (*lerp)(uint8_t* out, const uint8_t* a, const uint8_t* b, float t, BlenderWorld& world);  // out's value = a's + (b's - a's) t
+  void (*copy)(uint8_t* out, const uint8_t* from, BlenderWorld& world);
 };
 // FOV, BaseCameraDistance and DynamicPitch: {f32 value +0x28, u8 IsModified +0x2c, three more words}, 0x40 bytes (copies 0x1ed9010, 0x1ed89c0,
 // 0x1ed8f90: one code).
@@ -31,6 +32,11 @@ extern const ContextPart kNumberPart;
 extern const ContextPart kPivotPart;
 // PitchLimits: {five f32 from +0x28, u8 +0x3c, u8 IsModified +0x3d, three words}, 0x50 bytes (lerp 0x9c73d0, copy 0x1ed94e0).
 extern const ContextPart kPitchLimitsPart;
+// CollisionSource: {f32 CollisionSourceHeight +0x28, the joint's name (a string: 0x10 bytes, its hash +0x3c) +0x30, u8 IsModified +0x40, a word, f32
+// CollisionSourceHeightOfJoint +0x48, two words}, 0x60 bytes (lerp 0x9c7210, copy 0x1ed8e70). The lerp takes the later value's joint and, when that
+// one is named and the hero has it, eases HeightOfJoint to max(the joint's height, 1) from the earlier HeightOfJoint (from the height when that is
+// below 0). The global byte 0x9937450 that gates the joint is 1 in the image and has no writer.
+extern const ContextPart kCollisionSourcePart;
 
 // A part's channel in the blender: five layers, each with the value a context asked for (`asked`, with its IsModified: the layer is in use), the
 // value the layer started from (`from`), the value it has reached (`now`) and a fade. Layout for a part of V bytes: four arrays of five parts (a
@@ -67,7 +73,7 @@ void FadeSpring(uint8_t* fade, float gain);
 // the weights reach 0.99, and copies the top held layer's asked value into `set` (the second context's part). A weight follows the timed curve
 // 6u^5 - 15u^4 + 10u^3 (in over kFadeIn; out from the peak over kFadeOut) or the spring; a layer fading in is `from` + (`asked` - `from`) weight;
 // a layer that fades out to 0.01 is taken off. Returns whether any layer was in use.
-bool ChannelBlend(uint8_t* channel, uint8_t* result, uint8_t* set, float unscaledDt, float dt, const ContextPart& part);
+bool ChannelBlend(uint8_t* channel, uint8_t* result, uint8_t* set, float unscaledDt, float dt, const ContextPart& part, BlenderWorld& world);
 
 // ---- the blender's own words, and the contexts ------------------------------------------------------------------------------------------------
 // A CombatCameraContext is 0x320 bytes: a header (priority, ModifyType, blend gains and times), then the parts, each behind its Modify byte:
@@ -112,9 +118,12 @@ struct FramingScene {
 
 struct BlenderWorld {
   virtual ~BlenderWorld() = default;
-  // 0x9cf4c0(channel, result, set, blender, unscaled dt, dt): CollisionSource's channel blend (not ported: its lerp is 0x9c7210, its copy 0x1ed8e70
-  // assigns a string); returns whether a layer was in use.
-  virtual bool BlendCollisionSource(uint8_t* channel, uint8_t* result, uint8_t* set, float unscaledDt, float dt) = 0;
+  // CollisionSource's joint name: `part`'s string (+0x30) takes the text of `from`'s. always: the lerp's 0x1edcbb0, which takes an empty text too;
+  // else the copy's 0x30c9440, which leaves the string alone when `from` has no text.
+  virtual void JointName(uint8_t* part, const uint8_t* from, bool always) = 0;
+  // The height of a joint (its name's hash) of the hero: 0x2b16f20 / 0x2b15dc0 on [[0x994180(mover) +0x10]] (not the node when its +0x5f is set): the
+  // y of the transform's fourth row. false without the hero's actor or the joint.
+  virtual bool JointHeight(uint32_t joint, float* y) = 0;
   // What BoomMix's choice of a framing side reads of the scene.
   virtual FramingScene Framing() = 0;
   // BoomMix's pitch framing on the mover's component at its handle +0xff8: on, 0x9d6d30(component, the handle bits of the mover's target actor,
@@ -122,8 +131,6 @@ struct BlenderWorld {
   virtual void PitchFraming(bool on) = 0;
   // The string of 0x1ed95d0: the part's Name (+0x28) takes the text of `from`'s when that one has a text (0x30c9440).
   virtual void CopyName(uint8_t* part, const uint8_t* from) = 0;
-  // 0x9c7210(out, out, to, weight, blender): CollisionSource's lerp (not ported: with the global byte 0x9937450 set it reads a joint of the hero).
-  virtual void MixCollisionSource(uint8_t* out, const uint8_t* to, float weight) = 0;
 };
 
 // 0x9d1180(blender, unscaled dt, dt), the update's blend: the six channels in the order BasePivot, CollisionSource, FOV, BaseCameraDistance, PitchLimits,

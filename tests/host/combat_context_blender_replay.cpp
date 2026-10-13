@@ -7,11 +7,12 @@
 // And the ceiling mix 0x9d18c0 on the updates of the active camera (+0x7e after): the ceiling weight's step, and the blended BasePivot and PitchLimits
 // after the mix from the parts the channels left. The hero's ceiling distance is in no dump: searched (none; 3 m, which is the weight's target 1; the
 // distances within 24 ulps of the one the step's inverse gives). The config's ceiling context and blending come from the install.
-// And the update whole from its blend on (0x9d1180 ContextsBlend, then the ceiling mix): the blender's bytes after from +0x90 on. What is not ported
-// takes its bytes from the image after (CollisionSource's channel and two parts, the ZoomToFit parts' string words); the mover's held distance
-// (+0x55c) is the mover's after the last solve before the update (before the first solve: the second context's distance after). BoomMix (0x9c8da0)
-// runs inside: the frame number 0xc10e6f4 is the recording's frame index plus an offset found once; the scene its side's choice reads is searched
-// among four outcomes when it asks.
+// And the update whole from its blend on (0x9d1180 ContextsBlend with the six channels and BoomMix, then the ceiling mix): the blender's bytes after
+// from +0x90 on. The strings (the joint's name in CollisionSource's parts, ZoomToFit's name: 0x10 bytes each) take their bytes from the image after.
+// Searched: the hero's joint height CollisionSource's lerp reads (the blended CollisionSourceHeightOfJoint after, three ulps either side, no joint);
+// the scene BoomMix's side choice reads, among four outcomes, when it asks. The mover's held distance (+0x55c) is the mover's after the last solve
+// before the update (before the first solve: the second context's distance after). The frame number 0xc10e6f4 is the recording's frame index plus
+// an offset found once.
 // Read from the take: the blender before; the update's dt (xmm1). Searched: the unscaled frame time (the update divides the frame time 0xc10e6e8 by
 // the time scale 0xc10e6a0, neither in a dump): the recording's frame dt, else dt.
 // An update that puts a context on a channel or takes one off before the blend (0x9d1e80, 0x9d1b30, 0x9c6c40: not ported) changes the channel's
@@ -60,17 +61,22 @@ int main(int argc, char** argv) {
     Check(ceiling[cc::kCtxPivot - 4] && ceiling[cc::kCtxPitchLimits - 8] && !ceiling[cc::kCtxFov - 8] && !ceiling[cc::kCtxDistance - 8] && !ceiling[cc::kCtxDynamicPitch - 8] &&
               !ceiling[cc::kCtxCollisionSource - 8] && ts::at<float>(config, cc::kCfgCeilingBegin) == 5.0f && ts::at<float>(config, cc::kCfgCeilingGainIn) == -3.0f,
           "the install's CombatCameraContextBlenderConfig: the ceiling context modifies BasePivot and PitchLimits alone, from 5 m, the gain in the class default");
-    // The parts of the update that are not ported take their bytes from the take's image after: CollisionSource's channel and two parts, the
-    // ZoomToFit parts' string.
+    // The strings (the joint's name in CollisionSource's parts, the name in ZoomToFit's) take their 0x10 bytes from the take's image after.
     struct TakeWorld final : cc::BlenderWorld {
-        int calls = 0;
         uint8_t* image = nullptr;
         const uint8_t* post = nullptr;
         void Take(size_t at, size_t n) { std::memcpy(image + at, post + at, n); }
-        void MixCollisionSource(uint8_t*, const uint8_t*, float) override { ++calls; }
-        bool BlendCollisionSource(uint8_t*, uint8_t*, uint8_t*, float, float) override {
-            Take(cc::kChCollisionSource, cc::kChFov - cc::kChCollisionSource), Take(cc::kBlenderResult + cc::kCtxCollisionSource, 0x60), Take(cc::kBlenderSet + cc::kCtxCollisionSource, 0x60);
-            return post[cc::kBlenderResult + cc::kCtxCollisionSource - 8] != 0;
+        void JointName(uint8_t* part, const uint8_t*, bool) override {
+            if (image) Take(size_t(part - image) + 0x30, 0x10);
+        }
+        // The hero's joint height is in no dump: searched round the blended CollisionSourceHeightOfJoint the image after shows.
+        bool haveJoint = true;
+        float jointHeight = 0;
+        int jointsAsked = 0;
+        bool JointHeight(uint32_t, float* y) override {
+            ++jointsAsked;
+            *y = jointHeight;
+            return haveJoint;
         }
         // BoomMix's scene is in no dump: one that leaves the side as it is, or gives side 1, side 2, or the retry (the hero behind the camera).
         int scene = 0, scenesAsked = 0;
@@ -92,7 +98,7 @@ int main(int argc, char** argv) {
         // The mover's held distance (+0x55c) at an update: the mover after the last solve before it (the mover's step is the only writer).
         std::vector<std::pair<uint64_t, float>> held;
         for (const auto& c : rec.calls("ccm_solve")) held.push_back({c.post->qpc, ts::at<float>(c.post_dump("self"), 0x55c)});
-        int wholes = 0, wholeSame = 0, wholePut = 0, heldSearched = 0, wholeShown = 0, scenes[4] = {}, boomSet = 0, framingOn = 0;
+        int wholes = 0, wholeSame = 0, wholePut = 0, heldSearched = 0, wholeShown = 0, scenes[4] = {}, boomSet = 0, framingOn = 0, jointKinds[3] = {};
         // The frame number 0xc10e6f4 is in no dump: the recording's frame index plus one offset for the take, the one that makes the first stamp a
         // BoomMod layer gets inside an update the update's frame.
         int64_t frameOffset = 0;
@@ -130,7 +136,8 @@ int main(int argc, char** argv) {
                     std::vector<uint8_t> channel(pre.begin() + long(ch.at), pre.begin() + long(ch.at + size));
                     uint8_t result[0x80], set[0x80];
                     std::memcpy(result, pre.data() + ch.result, v), std::memcpy(set, pre.data() + ch.set, v);
-                    any = cc::ChannelBlend(channel.data(), result, set, unscaled[u], dt, *ch.part);
+                    world.image = nullptr;  // none of these five parts asks the world for anything
+                    any = cc::ChannelBlend(channel.data(), result, set, unscaled[u], dt, *ch.part, world);
                     ok = Same(channel.data(), post.data() + ch.at, size);
                     if (!ok) continue;
                     std::memcpy(blended.data() + ch.result, result, v);
@@ -169,20 +176,27 @@ int main(int argc, char** argv) {
                     bool same = false;
                     size_t first = 0;
                     const uint32_t frame = uint32_t(int64_t(c.frame) + frameOffset);
-                    int asked = 0;
-                    for (world.scene = 0; world.scene < 4 && !same; world.scene++) {
-                        for (size_t k = 0; k < (post[0x7e] ? probes.size() : 1) && !same; k++) {
-                            std::vector<uint8_t> image(pre.begin(), pre.end());
-                            world.image = image.data(), world.post = post.data(), world.scenesAsked = 0;
-                            cc::ContextsBlend(image.data(), heldNow, unscaled[0], dt, frame, world);
-                            asked = world.scenesAsked;
-                            if (post[0x7e]) cc::CeilingMix(image.data(), config.data(), probes[k].first, probes[k].second, unscaled[0], world);
-                            same = Same(image.data() + 0x90, post.data() + 0x90, cc::kBlenderSize - 0x90);
-                            if (!same && k == 0 && world.scene == 0)
-                                for (first = 0x90; image[first] == post[first];) first++;
+                    int asked = 0, joints = 0;
+                    const float seen = ts::at<float>(post, cc::kBlenderResult + cc::kCtxCollisionSource + 0x48);
+                    for (int jc = 0; jc < 8 && !same; jc++) {  // the joint's height: the blended one after, three ulps either side, no joint
+                        world.haveJoint = jc < 7;
+                        world.jointHeight = __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, seen) + uint32_t(jc == 0 ? 0 : jc % 2 ? (jc + 1) / 2 : -(jc / 2)));
+                        for (world.scene = 0; world.scene < 4 && !same; world.scene++) {
+                            for (size_t k = 0; k < (post[0x7e] ? probes.size() : 1) && !same; k++) {
+                                std::vector<uint8_t> image(pre.begin(), pre.end());
+                                world.image = image.data(), world.post = post.data(), world.scenesAsked = 0, world.jointsAsked = 0;
+                                cc::ContextsBlend(image.data(), heldNow, unscaled[0], dt, frame, world);
+                                asked = world.scenesAsked, joints = world.jointsAsked;
+                                if (post[0x7e]) cc::CeilingMix(image.data(), config.data(), probes[k].first, probes[k].second, unscaled[0], world);
+                                same = Same(image.data() + 0x90, post.data() + 0x90, cc::kBlenderSize - 0x90);
+                                if (!same && k == 0 && world.scene == 0 && jc == 0)
+                                    for (first = 0x90; image[first] == post[first];) first++;
+                            }
+                            if (same && asked) scenes[world.scene]++;
+                            if (!asked) break;
                         }
-                        if (same && asked) scenes[world.scene]++;
-                        if (!asked) break;
+                        if (same && joints) jointKinds[jc == 0 ? 0 : jc < 7 ? 1 : 2]++;
+                        if (!joints) break;
                     }
                     wholeSame += same;
                     boomSet += post[cc::kBlenderSet + cc::kCtxBoom - 8] != 0, framingOn += post[cc::kBlenderSide] != 0;
@@ -219,11 +233,11 @@ int main(int argc, char** argv) {
                                                                  std::to_string(ceilingPart) + "; the weight kept by " + std::to_string(ceilingIdle) + " of " + std::to_string(updates - ceilings) + " other updates)");
         Check(ceilingOn > 1000 && ceilingMixes == ceilingOn, session + " 0x9d18c0: the blended BasePivot and PitchLimits after the ceiling mix, from the channels' (" + std::to_string(ceilingMixes) + " of " +
                                                                  std::to_string(ceilingOn) + ")");
-        Check(world.calls == 0, session + " the ceiling context does not mix CollisionSource");
         Check(wholes > 1000 && wholeSame == wholes, session + " 0x9d1180 and 0x9d18c0 together: the blender's bytes from +0x90 on after every update that puts no context on (" + std::to_string(wholeSame) +
                                                         " of " + std::to_string(wholes) + "; " + std::to_string(wholePut) + " left out; the mover's held distance not yet seen on " + std::to_string(heldSearched) + "; the second context's BoomMod modified on " + std::to_string(boomSet) +
                                                         ", a framing side held on " + std::to_string(framingOn) + "; BoomMix asked for the scene and it was searched: side kept / 1 / 2 / retry " +
-                                                        std::to_string(scenes[0]) + "/" + std::to_string(scenes[1]) + "/" + std::to_string(scenes[2]) + "/" + std::to_string(scenes[3]) + "; the frame number's offset " +
+                                                        std::to_string(scenes[0]) + "/" + std::to_string(scenes[1]) + "/" + std::to_string(scenes[2]) + "/" + std::to_string(scenes[3]) + "; the hero's joint height searched: the blended height after / within 3 ulps / no joint " + std::to_string(jointKinds[0]) + "/" + std::to_string(jointKinds[1]) + "/" +
+                                                        std::to_string(jointKinds[2]) + "; the frame number's offset " +
                                                         (haveOffset ? std::to_string(frameOffset) : std::string("not found")) + ", read only with dynamic framing)");
         for (size_t q = 0; q < std::size(kChannels); q++) {
             const Count& n = counts[q];
