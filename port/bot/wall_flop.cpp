@@ -490,10 +490,10 @@ void WallFlopHold(uint8_t* st, float dt, WallFlopEnv& env) {
       const float p0[3] = {Get<float>(st, 0xec), Get<float>(st, 0xf0), Get<float>(st, 0xf4)};
       float P[3];
       PointF(N, p0, P);
-      // A way d with the mover's direction taken out (d - (d . n) n), made a unit vector u with its length.
+      // A way d with the mover's surface normal n taken out (d - (d . n) n), made a unit vector u with its length. n is MoverStandard's vf17 0x350f180 (the mover's class in the
+      // takes: vtable 0x83cb718), a leaf that copies the published surface normal, mover +0x2f8 (3 floats).
       const auto flatten = [&](const float d[3], float u[3]) {
-        float buf[3];
-        const float* n = env.MoverUp(mover, buf);  // the mover's vf17
+        const float n[3] = {Get<float>(mover, 0x2f8), Get<float>(mover, 0x2fc), Get<float>(mover, 0x300)};
         const float dp = ((d[1] * n[1]) + (d[0] * n[0])) + (d[2] * n[2]);
         u[0] = d[0] - dp * n[0], u[1] = d[1] - dp * n[1], u[2] = d[2] - dp * n[2];
         return UnitLen(u);
