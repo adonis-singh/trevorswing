@@ -392,3 +392,29 @@ finisher_press_host, takedown_press_host, airfire_host: 17 of 17 pass. combat_ca
 **Not sure of / not done**: whether the guests rule (on from the swing) is what the user means; the 1.09e-6 is called rounding, not proven; the live behaviour (the list in
 a real street, the cops rule, the flee rule) was not run (no game); items 3 and 4 of round three are not started.
 Scratch (data/scratch/claude-camhost) is deleted.
+
+## Lead review of round four (claude, 2026-10-13)
+
+The first Sonnet 5.5 round (the user's rule since today: two workers, both Sonnet). Five commits cherry-picked on main 3578fe922 in
+data/worktrees/claude-phase1; whole tree built; the plugin's cross build passes (gta.sh reload).
+- The worker stopped twice where the brief said to and asked: (1) the hair-over step check: the hero's motion identical in both runs,
+  the cameras' steps equal to 9 digits on every frame but 732 (1.09e-6 m apart): my call, a named slack of 1e-5 m / 1e-4 deg with the
+  numbers in the comment; (2) the camera on from the swing's first frame (22 frames before the hit lands) where my brief had said
+  "from the hit": accepted, a swing at a ped is the fight beginning.
+- [run] combat_camera_host (26 checks) and sixteen neighbours: 17 of 17 pass. Diff read whole: ported.cpp's list of the fight
+  (`WorldEnemy::fighting` or a guest of the hero's melee move), the header's comment, the rig's `struckFight`, the test.
+- Lead mutant: the ground move's guests not counted (only the air melee's): "his first hit brings it on: asked for at frame 116, the
+  swing starts at 93 and the hit lands at 115" fails. Restored. The worker's own: every ped counting again fails three checks; a 2 cm
+  one-frame jump while the hero stands now fails the new second-difference check (0.040 m against the follow run's 0.012 m); a 5 mm
+  one does not (its out and back is 0.010 m, under the follow run's own largest, which is the start of a run): a known hole.
+- **Live** (`gtactl.py combat_camera 1`), no fatal line:
+  - cam4-stand-20261013-101205 (`--peds 2 --presses 0 --dist 2 --tail 4`): two peds 2 m away, nobody fighting: `combat_camera` never 1
+    or 2 on 268 rows.
+  - cam4-fight-20261013-101218 (`--peds 2 --presses 2 --gap 0.8 --dist 2 --tail 9`): off for the 28 idle rows, 1 from row 29 (the
+    swing's first) for 119 rows, 2 for 230 rows, off again from row 378 (the peds dead at 1.10 and 1.94 s; their reactions' end plus
+    4 s), back on the follow camera's place by row 430. Flat distance 4.43 -> 4.94 -> 4.42 m, lens 39.4 -> 50.5 -> 39.4, height over
+    his root +1.06 to +1.10 m throughout. The largest one-row step of the camera 0.059 m (row 51, the hero stepping 0.095 m); the
+    steps at the three switches 0.005, 0.000, 0.000 m.
+- The switch stays OFF by default: the camera does not yet turn by itself to frame enemies (FollowCameraMover's FrameA / FrameB on
+  the combat mover are not ported: the `Turn` stand-in), a wall inside the boom pulls it in at once (the collision stand-in), and the
+  user has not seen it beyond the work-in-progress clip.
