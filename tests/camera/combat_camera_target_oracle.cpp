@@ -172,7 +172,7 @@ int main(int argc, char** argv) {
                                reinterpret_cast<const uint8_t*>(e.base + 0xad6fa70)};  // BotStateFlung, BotStateKnockUp, BotStateWebYank
   for (auto& slot : g_vtable) slot = reinterpret_cast<uint64_t>(&s_zero);
   g_vtable[14] = reinterpret_cast<uint64_t>(&s_classOf);
-  int flung = 0, predicted = 0, reset = 0, hits = 0, lowered = 0, level = 0, first = 0, knocked = 0, rising = 0, yanked = 0, plain = 0, derived = 0;
+  int flung = 0, predicted = 0, reset = 0, hits = 0, lowered = 0, level = 0, first = 0, knocked = 0, rising = 0, yanked = 0, plain = 0, derived = 0, several = 0;
   int edgeOver = 0, edgeRise = 0, edgePast = 0, edgeTiny = 0;
   for (int i = 0; i < n; ++i) {
     uint8_t* m = g_mover[0];
@@ -202,11 +202,16 @@ int main(int argc, char** argv) {
     const uint8_t bases = uint8_t(1 + r.next() % 6);
     g_class[0][0x62] = bases, g_class[1][0x62] = uint8_t(r.next() % 4);
     for (int b = 0; b < 3; b++) put<uint64_t>(g_class[1], 0x18 + 8 * size_t(b), reinterpret_cast<uint64_t>(g_class[0]));
-    if (kind >= 0) put<uint64_t>(g_class[0], 0x18 + 8 * size_t(r.next() % bases), reinterpret_cast<uint64_t>(classes[kind]));
+    bool is[3] = {kind == 0, kind == 1, kind == 2};
+    for (int c = 0; how == 1 && bases >= 3 && c < 3; c++)  // a derived class of two or three of them: a later state's answer replaces an earlier one's
+      if (r.chance(25)) is[c] = true;
+    for (int c = 0, slot = int(r.next() % bases); c < 3; c++)
+      if (is[c]) put<uint64_t>(g_class[0], 0x18 + 8 * size_t(slot++ % bases), reinterpret_cast<uint64_t>(classes[c]));
     g_stateClass = how == 0 ? classes[kind] : how == 1 ? g_class[0] : g_class[1];
     const bool state = g_machine[0x70] != 0 && get<uint64_t>(g_machine, 0x78) != 0 && how != 2;
     in.states = w.machine;
-    in.flung = state && kind == 0, in.knockUp = state && kind == 1, in.yank = state && kind == 2;
+    in.flung = state && is[0], in.knockUp = state && is[1], in.yank = state && is[2];
+    several += w.machine && state && is[0] + is[1] + is[2] > 1;
     derived += w.machine && state && how == 1;
     for (size_t at = 0; at < sizeof g_state; at += 8) put<uint64_t>(g_state, at, r.next());
     put<uint64_t>(g_state, 0, reinterpret_cast<uint64_t>(g_vtable));
@@ -265,7 +270,7 @@ int main(int argc, char** argv) {
     in.knockGravity = r.chance(12) ? r.f(30) : grid ? float(1 << (r.next() % 6)) * (r.chance(50) ? -1.0f : 1.0f) : r.uni(5, 40) * (r.chance(50) ? -1.0f : 1.0f);
     in.hero = r.chance(6) ? in.position : Vec3{in.position.x + num(6), in.position.y + num(3), in.position.z + num(6)};
     int knockEdge = 0;
-    if (kind == 1 && r.chance(25)) {
+    if (is[1] && r.chance(25)) {
       knockEdge = 1 + int(r.next() % 4);
       const float pull = float(1 << (r.next() % 6));
       in.knockGravity = r.chance(50) ? pull : -pull, in.knockRise = 0.0f;
@@ -317,8 +322,8 @@ int main(int argc, char** argv) {
   std::fprintf(stderr,
                "0x9952d0: %d cases: flung in %d (the predictor reset in %d and ran in %d: a landing in %d, upright and more than the radius over it in %d; none in %d with "
                "the word his and %d with it cleared), "
-               "knocked up in %d (rising in %d), yanked in %d, none of the three in %d; a state of a derived class in %d; at a threshold: the height "
+               "knocked up in %d (rising in %d), yanked in %d, none of the three in %d; a state of a derived class in %d, of more than one of the three classes in %d; at a threshold: the height "
                "over the landing %d, the time to the top %d, the offset against the hero's distance %d, a tiny offset %d\n",
-               n, flung, reset, predicted, hits, lowered, level, first, knocked, rising, yanked, plain, derived, edgeOver, edgeRise, edgePast, edgeTiny);
+               n, flung, reset, predicted, hits, lowered, level, first, knocked, rising, yanked, plain, derived, several, edgeOver, edgeRise, edgePast, edgeTiny);
   return k.report();
 }
