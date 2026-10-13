@@ -1689,3 +1689,121 @@ Cherry-picked on main 9ce1836bb in data/worktrees/claude-phase1 with claude-hitf
   HeroGadgetConfig.DefaultFireTime 0.0333 s on the hero's clock, from the install.
 - Next: the hand pick 0x115bae0 and 0x187cc70, TapMaxHoldTime's source (lead: QuickSelectData.MaxButtonTapHoldTime 0.25 in
   hero_gadgetconfig.config), 0x4bfa40 / 0x4bc740, 0x28c7f70, the air shot's slow motion.
+
+## 10-13 (Round nineteen, claude: a new worker) The air shot's slow motion ported and hosted; TapMaxHoldTime is the exe's embedded settings text
+
+Rebased on main 60312cf02 at the start (clean). No game was started; nothing here was seen live. Of the five items **item 1 is done** (ported with an oracle, hosted,
+both air constants gone; one frame late on the host, below), **item 3 is done** (the source found and read at run time; kTapMaxHold gone), **items 2, 4 and 5 are NOT
+started**. Addresses and layouts: docs/re/web-shooter.md "Round nineteen".
+
+### 1. The air shot's slow motion (b289b52c5, a154f79e6, f6fc9f3c6)
+- **What sets it (read from the disassembly).** It is not a clip event. HeroStateAirFireLocal's listener 0x1222150 (the shot's message) calls the melee system's air
+  assist 0x10b9400([cache+0x178], 1, -1.0); 0x10b95e0 takes HeroMeleeConfig's MeleeAirAssistData of the kind (1: **AirAssistFireGadget**, +0x7e8) and starts record 4 of
+  **HeroTimeScaleManager** ([cache+0xb0], 0x1100b70) on channel 19 (kAirAssist). The install authors HeroTimeScale 0.85, WorldTimeScale 0.5, Duration 0.35, BlendInTime
+  0.1, BlendOutTime 0.1 (Enabled by the class default). The manager's update 0x1100c90 blends both scales linearly in real time, counts the duration on its own (the
+  hero's) dt, sets the world's scale on the channel (0x2db0190; the system's resolve moves the global scale) and gives the hero's to an **ActorTimeScaleMatchRealTime**
+  component on the hero actor, whose update sets the actor's time scale to hero / global: **1.7 at the plateau, so the hero runs at 0.85 of real time while the
+  world runs at 0.5**. The state's OnExit ends it (0x10b6c30: record 4 blends out). The take agrees to the frame: dev/airfire-1's hero scale after the first shot is
+  1.06457 = (1 - 0.15 t) / (1 - 0.5 t) at t = 0.01689 / 0.1, the frame's own time.
+- **Ported with an oracle** (port/timescale/hero_timescale.cpp, msm2/hero_timescale.h; hero_timescale_oracle, five parts of 1,000,000 cases, **0 mismatches on two
+  seeds**, 20,891,583 checks on seed 1). Seed 1's reach:
+  | part | reach |
+  |---|---|
+  | the update 0x1100c90 | a duration ended 119,836; a record ended 829,535; blending out 1,349,877; the external scale allowed 1,349,977; record 5 running 449,809; a dt equal to a duration or a blend's time left 302,408; the component created 178,969, removed 332,094; the channel set 562,056, cleared 590,659; record 3's target asked 224,457 |
+  | start 0x1100b70, stop 0x11006d0 (LinearStep real), test 0x1100990 | every case |
+  | the air assist 0x10b9400 with 0x10b95e0, its end 0x10b6c30 | started 292,801; ended 500,570 |
+  | the match component's scale 0x33682a0 | every case |
+  | its update 0x3367fc0 with the actor's 0x28a6230 | blending out 542,804; disabled 436,903; the actor's scale changed 616,507; 0.0001 from the new one 26,100 |
+  The first run (200,000 cases a part) had 26,877 mismatches, all one fault of mine: at a duration's end the blend's time left takes the blend out's time whether or
+  not that is above 0; I had it inside the test. My first "two seeds" were one: the generator's seed was multiplied by its own step, so seed 7 was seed 1's stream
+  six draws on and the cases realigned (the two runs' counts were equal but for one). Fixed; the counts above are of two streams.
+- **Code mutants at 300,000 cases a part: 47 of 47 caught.** Start: the hero's start scale without the actor's 92,587; the blend's time left clamped 69,148; bit 0
+  kept 83,168; AllowExternal into bit 1 83,246. Stop: a NaN time ends the record 308; a time of 0 blends out 93,590; the part taken without bit 0 21,968; the duration
+  left 0 61,409. Test: record 5 refused 6,912. Update: the real dt is the sim dt 61,326; record 3 stopped while blending out 115,410; channel 20 counted as external
+  1,421; the external scale the largest 97,226; a countdown ends at a dt that is not a number 13,662; a countdown equal to the dt goes on 75,004; the blend out not
+  cut by the blend in 14,972; the time left only for a blend out above 0 40,173; the hero's start kept at the duration's end 56,068; the world's target kept 27,240;
+  blending out, the hero's target not the global scale 225,994; the external scale without the flag 126,185; the external scale at 1 taken 116; the world's blend by
+  the blend in while blending out 88,526; a record with time left ends 258,397; a NaN duration does not end 19,197; record 5 decides with the user's bit 15,550;
+  record 5 joins with the user's bit 46,505; type 0 for record 5 alone 4,579; record 5's world the larger 12,449; record 5's bit 1 not joined 17,066; the component
+  kept for a hero scale of 0 99,729; the last channel cleared when it is the same 3,126; the channel word kept after a clear 79,099; 0.5 for a blend of no length
+  2,805; the threshold 0.0001 at 0 11,179. Air assist: kind 3 takes the default's data 15,177; kind 4 on channel 19 10,694; a delay of 0 starts 22,889; Enabled not
+  asked 30,346; the end's time 0 34,875; bit 5 kept 74,826. Match: at least 1 under a global scale of 0 111,546; the scale times the global 121,138; the blend out's
+  time not reset 20,429; the blend's part not capped 34,435; a NaN does not disable 2,413. Actor: a difference of exactly 0.0001 sets 15,417 (it survived until the
+  oracle had cases at the threshold).
+- **No frame-exact replay**: dev/airfire-1 records neither the global scale nor the manager. The hooks for a take that does are re/specs/gadgets/hero_timescale.spec
+  (below). What the take has is compared by airfire_host.
+- **Hosted** (webshooter.cpp, air.cpp, ported.cpp, finisher_feel.h). The air fire's listener and exit call the ported air assist; HostWebShooter keeps the manager,
+  the air assist's words and the match component; each step, before FinisherFeel's resolve, the ported update sets the channel on FinisherFeel's system, after it the
+  match component gives the actor's scale; **Ported::step multiplies the hero's dt by it** (the world's dt, rawStepDt_, stays for the anim camera, the time scale
+  components and the shots' flight). vf60's two answers (the record running, the actor's scale) are real. **Gone: kAirFiringSeconds (the Firing state ends by its
+  ported 0.6333 s of the hero's clock) and kAirOverSeconds (the firing-over test in the air is the ported 0x115e000).**
+- **airfire_host against dev/airfire-1** (the rig now steps by the scale the step before left, as host.cpp does):
+  | | MSM2 (dev/airfire-1, first chain) | host before | host now |
+  |---|---|---|---|
+  | the world's scale after the shot | 0.9156, 0.8334, 0.7479, 0.6637, 0.5798, 0.5 (from the hero's recorded scale) | 1 | 0.9167, 0.8333, 0.75, 0.6667, 0.5833, 0.5, **one step late** |
+  | slowed frames, two shots 18 apart | 48 (3806 .. 3853) | 0 | 48 |
+  | a later tap's shot after its Firing re-entry | 3 frames (5 of 5) | 2 | 3 |
+  | the vertical move per real second, E+9 .. E+16 and E+20 .. E+33 | 0.444, 0.193 .. 0.195 | not compared | 0.44374, 0.19375 (within 0.003 of the take on every frame) |
+  | HeroStateAirFire's length | 62 frames | 57 live (r18-air; the constant) | 64 in the rig |
+  New scenario "landing": a fall of 1.25 m lands 27 frames after the entry, inside the slow motion; the exit ends it (31 slowed steps).
+- **Host mutants against airfire_host: 9 of 14 caught.** Caught: the hero's dt not scaled; the manager's update not run; the match component not run; the listener
+  does not start the air assist; vf60 given an actor scale of 1; the manager's real dt the hero's; the manager's dt the world's; the air assist's kind 2; the exit
+  does not end the air assist (by the new scenario). **Survived, each a gap of the host tests**: vf60 told the record is off (it only matters at the slow motion's
+  end, where the vertical speed is near 0 in the scenarios); the channel not cleared at the end and the clear leaving the channel's scale (in the rig the last set is
+  already 1.0 by rounding: the blend out takes seven updates); the firing-over time 0 in the air (no scenario has a Jump transition between 0.3 s and the later tap's
+  0.1333 s); the shots' homing step and move on the hero's dt (airfire_host has no target and does not measure a shot; a check I wrote for the shot's speed did not
+  see the mutant, I did not find why, and removed it).
+- **What is not MSM2's in it (each STAND-IN in the code)**: **the slow motion is one frame late on the host, start and end** (MSM2 runs the manager's update, the
+  resolve and the match component after the shot's event in the same frame; the host's resolve, FinisherFeel::frame, is before the hero's states in a step. Moving
+  that block after the states would remove it, for the finisher's events too: not mine to move); the engine's pass that applies the actor's requested scale (taken as
+  "by the next update", as the take shows); HeroWAMUser +0x16c bit 2 (record 5's rule: clear); record 3 and a delayed start (0x10b9400 with a time of 0 or more, the
+  melee air states') are not hosted and the manager lives in HostWebShooter until they are; the other air states' 0x10b6c30 at their exits do nothing; the manager's
+  first image is zero with +0x220 = -1 (three functions write that; its constructor is not read). Of what Ported::step runs, only the shots' flight takes the world's
+  dt while the hero's scale is not 1: **the threats' frame and the web status' timers run on the hero's dt for those 0.5 s**, and Output::vel is per second of the
+  hero's clock. The vertical speed around the slow motion's end differs from the take's by about half a frame of gravity (0.2 m/s at E+58); not explained.
+
+### 3. TapMaxHoldTime's source (f6fc9f3c6)
+- **Found: the exe's own embedded settings text.** The "Weapon" block's record callback 0x3b20130 is its loader (0x30a38f0 with the descriptor 0xa88ffe0), and the
+  text every settings block is loaded from at start is in the image, encrypted (0xa0282f0, 0x16481 bytes, key 0xa0282d0: assets::SettingsSource, ported for the
+  standalone). Decoded, it has `Weapon { TapMaxHoldTime = 0.25 }`. The lead of last round (QuickSelectData.MaxButtonTapHoldTime) was a different value.
+- `WebShooterConfig::tapMaxHoldTime` reads it from the user's exe at run time over the class default 0.3; **kTapMaxHold is gone**. state_weapon_poll_replay now checks
+  dev/webtap-1's recorded value against it. Mutant (the class default): the replay fails; webshooter_host passes (no hold between 0.25 and 0.3 s in it).
+- The block is found by a plain scan of the text, not by the exe's settings parser; a conditional line in it is refused.
+- **For the plugin**: LoadWebShooterConfig now opens Spider-Man2.exe in the install directory (assets::InstalledImage). I did not run the plugin's cross build.
+
+### Tests (tools/capped.sh, ulimit -c 0; load 2 .. 21, the high values my own builds)
+ctest by exact names on the final tree, 28 tests, all pass: webshooter_host, airfire_host, webstrike_host, webwhip_host, webthrow_host, melee_weblines_host,
+ranged_target_host, enemy_host, finisher_feel_host, melee_manager_host, melee_range_host, kick_host, swingkick_host, finisher_press_host, takedown_press_host,
+state_weapon_config, state_air_fire_oracle, state_air_fire_replay, timescale_oracle, timescale_replay, hero_timescale_oracle (new), state_weapon_firing_oracle,
+state_weapon_firing_replay, state_weapon_poll_oracle, state_weapon_poll_replay, state_stationary_fire_oracle, state_weapon_manager_oracle,
+state_weapon_try_fire_oracle. air_host: see the hand-over's last line. The whole tree builds (ninja -C build). The plugin's cross build and the rest of ctest were
+not run.
+
+### Shared files touched
+gta/plugin/src/msm2host/ported.cpp (five lines: the hero's dt, the two time scale calls around feel_->frame, the frame's worldDt, the fire event's argument),
+air.cpp and air.h (AirFireWeapon's four slow motion calls; AirFireCalls' five answers; airFireEvent takes the weapon), finisher_feel.h (system(), channelSet,
+channelClear), port/include/msm2/web_shooter_config.h and port/assets/web_shooter_config.cpp (meleeAirAssist, tapMaxHoldTime), port/timescale/CMakeLists.txt,
+tests/timescale/CMakeLists.txt, tests/host/airfire_host.cpp, tests/state/weapon_config_test.cpp, tests/state/weapon_poll_replay.cpp, PENDING.md (row 32). New:
+msm2/hero_timescale.h, port/timescale/hero_timescale.cpp, tests/timescale/hero_timescale_oracle.cpp, re/specs/gadgets/hero_timescale.spec. No bake or import step
+is new; the config's load opens the exe once more at start (not timed).
+
+### The take that would make the slow motion's replay frame-exact
+`harness/fight.py` plan `jumprb@1*1,wait:3,jumprb@2*1,wait:3,jumprb@3*1,wait:3` with the spec files re/specs/gadgets/hero_timescale.spec and
+re/specs/gadgets/air_fire.spec (merged without a clash by harness/msm2.py merge_specs; not loaded in a game). hts_stop 0x11006d0 starts with a conditional jump:
+if the hook cannot be placed, leave it out.
+
+### What the lead should look at in GTA (gta/harness/combat_check.py)
+1. `--button RB --peds 1 --presses 2 --gap 0.3 --jump 0.3 --dist 6 --survive`: two webs in a jump, and **the world slows at the first shot**: GTA's time scale
+   goes to 0.5 over six frames, holds, and is back at 1 about 0.5 s after the second shot (the ped's motion and the fall are visibly slowed; before this round
+   nothing slowed). air_fire lasts about 64 frames (was 57). The hero must not hang or fall at double speed, and the scale must be back at 1 after the landing.
+2. `--button RB --peds 1 --presses 1 --jump 0.3 --dist 6 --survive`: one web, a shorter slow motion (about 30 frames).
+3. `--button RB --peds 1 --presses 4 --gap 0.7 --dist 6`, `--presses 1 --hold 0.15 --dist 6 --survive`, `--presses 1 --hold 0.4 --dist 6 --survive` and
+   `--presses 4 --gap 0.7 --dist 8.6 --heading 100`: as r18-rb4, r18-tap, r18-hold and r18-wall (the ground shot is unchanged; the tap's 0.25 s is now read from
+   the exe: a hold of 0.4 s must still not fire).
+A fatal with "is not hosted" names the path; a fatal at start naming Spider-Man2.exe or "installed Settings" is the new read of the exe.
+
+### For the next worker
+1. Item 2: the hand pick 0x115bae0 and 0x187cc70. Item 4: 0x4bfa40 / 0x4bc740, then 0x28c7f70. Item 5: the Firing state's animation side.
+2. The slow motion's frame: with the lead, whether FinisherFeel's block in Ported::step moves after the hero's states (then the manager's update is in the event's
+   frame, as MSM2's). The new take for a replay. A host test with a target in the air (the shots' dt) and one that sees the channel's clear.
+3. The melee air states' air assist (0x10b9400 with kinds 2 .. 4 and a delay; air.cpp `SlowMotion`) can use the same port: what counts the delay down is not read.

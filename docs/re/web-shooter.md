@@ -1093,3 +1093,40 @@ max(1 / vf48, 0.0333), +0x174 / +0x178 the wrist snap, +0x17c the firing-over ti
 Every one of the 37 firing_exit dumps (webshot-5 15, webshot-4 10, airfire-1 12): stance 3, +0x160 0.0333, +0x164 / +0x168 -1, +0x16c 0.6333, +0x170 0.0667,
 +0x17c 0.1333, +0x180 0.3, the phase's flags 8 (9 once phase 4 was set), the animation 0x7da387ea (right) or 0x10dfef3d (left). The entry-to-shot frames: 2 or 3 by
 the frames' recorded dt on the ground (the sum of two is 32.8 .. 34.2 ms against 33.3); in the air's slow motion the phase's clock advances 14.4 ms a frame.
+
+## Round nineteen of claude-rangedtarget (2026-10-13): the air shot's slow motion, TapMaxHoldTime's source
+
+### The hero's time scale (ported: port/timescale/hero_timescale.cpp, msm2/hero_timescale.h; from the disassembly)
+- **The air assist, the melee system [cache+0x178]** (+0x128 the kind, +0x12c a delay, +0x140 bit 5): 0x10b9400(melee, kind, delay) stores both and, for a delay
+  under 0, calls 0x10b95e0: bit 5 on, the delay -1, HeroMeleeConfig (0x107ddc0 of [cache+0x80]) + 0x7e8 (kind 1, AirAssistFireGadget), 0x7b8 (3,
+  AirAssistJumpOffTarget), 0x818 (4, AirAssistAirCounterDodge, channel 0x14) or 0x790 (any other, AirAssistDefault); a MeleeAirAssistData is 0x28 bytes (+8
+  Enabled, +0xc HeroTimeScale, +0x10 WorldTimeScale, +0x14 Duration, +0x18 BlendInTime, +0x1c BlendOutTime, +0x20 AllowExternalTimeScaleToAffectHero; SetDefaults
+  vf10 0x1f4af00: 1, 1, 1, -1, 0, 0, 0); when Enabled the request {record 4, the five floats, channel 0x13, +0x1c 0, +0x1d AllowExternal} goes to 0x1100b70. 0x10b6c30:
+  0x11006d0(manager, 4, -1.0), bit 5 off. 0x10b7f30: record 4 running. What counts a delay of 0 or more down is not read.
+- **HeroTimeScaleManager [cache+0xb0]** (ClassInfo 0xb223b40): six records of 0x28 bytes from +0x4c (the layout is in the header), +0x48 the match component's
+  handle, +0x21c record 3's target, +0x220 the channel last set. **0x1100b70 start**: the record's targets and times, its start values the global scale (0x9f97430)
+  and that times the actor's scale [actor+0x90]. **0x11006d0 stop(record, time)**: a time under 0 is the record's own BlendOutTime; not above 0 ends the record;
+  else the blend out's time (times how far a running blend out has to go, LinearStep 0x424bc0) and a duration of 0.001. **0x1100990**: bit 3. **0x1100c90 update(dt)**:
+  the real dt is the frame's sim dt 0xc10e6e8 over the global scale; record 3 stops when its target is gone; the least scale of the channels no record uses (the
+  external scale); per running record: the blend's time left counts down by the real dt, the duration by dt; at the duration's end bit 0, the blend out's time cut
+  to how far the blend in came, the start values the scales of now, the world's target 1; the hero's and the world's value by the blend (while blending out the hero's
+  target is the global scale: the actor's scale returns to 1); a record with no duration and no time left ends. The first running record gives the world's scale,
+  the hero's and the channel (record 5 not when HeroWAMUser's +0x16c has bit 2; else record 5 joins with the smaller of each). A hero scale above 0 goes to the
+  ActorTimeScaleMatchRealTime component (created when missing), else the component is removed; a world scale above 0 is set on the channel (0x2db0190, rate -1,
+  type 0, or 2 for record 5 alone), the channel before cleared (0x2daf240) when it differs; else the last channel is cleared and +0x220 = -1.
+- **0x2daf240(system, channel)**: the channel's TimeScale components removed, its request slot reset, then 0x2db0190(channel, 1.0, -1, null, 0).
+- **ActorTimeScaleMatchRealTime** (0x68 bytes; ClassInfo 0xc2039b0; the prius' defaults 0x3823f50: MaxTime -1, BlendOutTime 0): vf10 0x33682a0: +0x60 over the
+  double global scale 0xc10e6a0 (0 when that is not above 0), not under 1 with +0x64. The system's update 0x33685f0 calls 0x3367fc0(comp, dt) per component: MaxTime's
+  countdown starts a blend out toward 1; within 0.0001 of 1 while blending out the component removes itself; then 0x28a6230(actor, scale): the actor's +0x94 takes a
+  value that differs by more than 0.0001 and the actor is queued (+0x10 bit 14, the list 0xc0bec88) for the engine to apply it to +0x90 and the components' +0x18
+  (that pass is not read). vf3 0x3367dd0 (the release): 0x28a6230(actor, 1.0).
+
+### What dev/airfire-1 shows (first chain: afl_enter 3803, the shots 3805 and 3823, afl_exit 3865)
+The hero's scale (the Local's +0x18 at the batch) is 1.06457, 1.13997, 1.23597, 1.35463, 1.50726, 1.7 on 3806 .. 3811, 1.7 to 3848, then 1.35524, 1.14355,
+1.01130, 1; the frame's sim dt is 0.90 .. 0.49 of the real interval on 3806 .. 3811, about 0.5 to 3848, and back at 1 on 3854: the manager's first update is in the
+event's own frame, the duration (0.35 s of the hero's time, restarted by the second shot) ends 25 updates after it, the blend out takes six.
+
+### WeaponSettings.TapMaxHoldTime
+The settings block "Weapon" (.data 0xc27a000; its record 0xa890128) is loaded by its callback 0x3b20130 (0x30a38f0(block, source, descriptor 0xa88ffe0, ..)) from the
+exe's embedded settings text (image 0xa0282f0, 0x16481 bytes, encrypted with the 32-byte key at 0xa0282d0; port/settings `DecodeEmbedded`), which has
+`Weapon { TapMaxHoldTime = 0.25 }` over SetDefaults 0x3b20170's 0.3.
