@@ -666,21 +666,6 @@ struct ReactGraph::Impl {
     in.user = nullptr;
     return Select(ctx, true);
   }
-  // 0x4c8b60: the synced node's two output signals queued (0x2bc5dd0 each), one run of the queue, 0x4c9c90 with 1.
-  ReactResult Unsynced(const GraphNode& synced, ReactContext& ctx, ReactWorld& w, std::vector<wam::Instance::Step>& trace) {
-    struct Run r{&ctx, &w};
-    in.user = &r;
-    trace.clear();
-    in.trace = &trace;
-    ctx.at<int32_t>(ReactContext::kCandidateCount) = 0;
-    const uint32_t release = in.HandleOfPlugId(Get<uint64_t>(synced.def, ReactGraph::kSyncedOnRelease + 8));
-    const uint32_t done = in.HandleOfPlugId(Get<uint64_t>(synced.def, ReactGraph::kSyncedOnDone + 8));
-    in.Fire(release);
-    in.RunSignal(done);
-    in.trace = nullptr;
-    in.user = nullptr;
-    return Select(ctx, true);
-  }
   // 0x4c9c90: each candidate into its kind's slot; last false keeps the first of a kind, true the last.
   ReactResult Select(const ReactContext& ctx, bool last) {
     ReactResult out;
@@ -708,7 +693,6 @@ ReactGraph::~ReactGraph() { delete m_; }
 ReactResult ReactGraph::Impact(ReactContext& ctx, ReactWorld& w) { return m_->Run(m_->impact, ctx, w, trace); }
 ReactResult ReactGraph::Incoming(ReactContext& ctx, ReactWorld& w) { return m_->Run(m_->incoming, ctx, w, trace); }
 ReactResult ReactGraph::Output(uint64_t plugId, ReactContext& ctx, ReactWorld& w) { return m_->Output(plugId, ctx, w, trace); }
-ReactResult ReactGraph::Unsynced(const wam::GraphNode& synced, ReactContext& ctx, ReactWorld& w) { return m_->Unsynced(synced, ctx, w, trace); }
 
 bool Unsynced(const UnsyncedIn& in) {
   if (!in.move || !in.synced) return false;

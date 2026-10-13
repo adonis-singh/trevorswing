@@ -131,10 +131,9 @@ private:
     // A follow-up reaction node (the react graph's BotReactFullBodyNodeBaseDef pick) starts on b.
     void startReaction(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero);
     void startClipReaction(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero);
-    // A hit that kills (docs/re/enemy-react.md): the bot is kept out of the move's synced reaction (0x69dae0); what it does instead (0x4a9080 after 0x4ba8e0
-    // failed: the re-pick 0x4c8b60, then the generic death 0x4bc180); height: the bot's height off the ground.
-    bool unsynced(const Bot& b, const EnemyHero& hero, uint32_t targetFlags) const;
-    void startDeath(Bot& b, const msm2::wam::GraphNode& synced, const EnemyHero& hero);
+    // A hit that kills (docs/re/enemy-react.md): the bot is kept out of the synced reaction the graph picked (0x4ba8e0's test 0x69dae0, only for a node without
+    // follow-up connections) and takes the generic death 0x4bc180 instead; height: the bot's height off the ground.
+    bool unsynced(const Bot& b, const EnemyHero& hero, const msm2::wam::GraphNode& synced, uint32_t targetFlags) const;
     void genericDeath(Bot& b, const EnemyHero& hero, float height);
     // A bot leaves bots_: a preview the hero's manager still holds (syncPreview, not joined) outlives it until syncPreviewEnd.
     void keepPreview(Bot& b);

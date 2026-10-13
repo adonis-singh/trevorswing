@@ -95,10 +95,6 @@ class ReactGraph {
   // at its release; its OnDone, +0x80, at its end) on ctx; later candidates win.
   ReactResult Output(uint64_t plugId, ReactContext& ctx, ReactWorld& w);
   enum : size_t { kSyncedOnRelease = 0x60, kSyncedOnDone = 0x80 };  // the synced node def's output plugs
-  // 0x4c8b60 (through 0x4c8a70): the re-pick for a synced reaction that did not start (0x4ba8e0 false): the node's
-  // OnRelease and OnDone signals queued and run on ctx, which vf12 rebuilt without the synced flag (+0x8d4 bit 2
-  // clear); later candidates win.
-  ReactResult Unsynced(const wam::GraphNode& synced, ReactContext& ctx, ReactWorld& w);
   // Handler entries the last run ran (node index, handler rva), for replays.
   std::vector<wam::Instance::Step> trace;
 
@@ -122,8 +118,8 @@ struct UnsyncedIn {
   bool guest = false;                // 0x36a0db0(manager, bot, 4): it holds the bot as a guest
   bool guestFlag20 = false;          // 0x36a0d70(manager, bot): the participant's flags +0x340 bit 5
 };
-// 0x69dae0: the bot does not take the move's synced reaction (BotReactSyncedNodeDef's start 0x4ba8e0 then fails and
-// allows the generic reaction). Never for a move with NoIgnore (WAMDamageProperties +0x5d, def +0x2c5) or def +0x1f2;
+// 0x69dae0: the bot does not take the move's synced reaction (BotReactSyncedNodeDef's start 0x4ba8e0 asks it for a
+// node whose OnRelease and OnDone plugs have no connection, then fails and allows the generic reaction). Never for a move with NoIgnore (WAMDamageProperties +0x5d, def +0x2c5) or def +0x1f2;
 // else for a target that is down (flag 4) unless IsProneTargeter (+0x5f), for a dead bot with the application's
 // AllowUnsyncedDeathReaction (+0x28), for a target off the ground (no flag 0x1000) unless IsAirTargeter (+0x60), and
 // for a guest of a mode 1 manager whose participant has flag 0x20.

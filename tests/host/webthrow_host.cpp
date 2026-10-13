@@ -383,12 +383,12 @@ int main(int argc, char** argv) {
         // MSM2 (docs/re/enemy-react.md "A hit that kills"): the move's synced damage application has AllowUnsyncedDeathReaction, so the dead bot is kept out of the
         // synced reaction (0x69dae0), the re-pick has no attack reaction and the generic death (0x4bc180) puts it in BotStateRagdollGame at the hit, pushed along the
         // hit direction at a speed drawn from 3 .. 6 m/s (the packet's knockback level 3). No stagger clip plays.
-        const auto punch = [&](bool oneHit, FloorWorld& w) {
+        const auto punch = [&](bool oneHit, FloorWorld& w, int xFrames = 4) {
             w.hasPed = true;
             w.oneHit = oneHit;
             w.pedM.r[3].z = 1.5f;
             Script sc{0, -1, 420};
-            sc.xFrames = 4;
+            sc.xFrames = xFrames;
             return Run(argv, w, sc);
         };
         const auto start = [](const Result& r, const char* state) {
@@ -421,6 +421,16 @@ int main(int argc, char** argv) {
         for (const std::string& c : alive.clips) stagger &= c.rfind("react_combo_ground_1", 0) == 0;
         Check(!a.threw && alive.released && !alive.ragdoll && stagger && alive.releasedFrame - abegan > 100,
               "X, the ped survives: the synced reaction plays to its end and the ped stands");
+        // X held (the launcher) kills too, but its synced reaction has a follow-up in the react graph (the knock up): 0x4ba8e0 does not ask 0x69dae0 for such a
+        // node, so the dead ped plays the synced reaction and the knock up, as a living one (MSM2's Combo_Wall_1 kill in dev/hitfx-1, frame 11283, does the like).
+        FloorWorld up;
+        const Result l = punch(true, up, 40);
+        const int lbegan = start(l, "melee_synced");
+        std::printf("        X held, one hit: released in frame %d (%d frames into the move), ragdoll %d; the ped showed", up.releasedFrame, up.releasedFrame - lbegan, int(up.ragdoll));
+        for (const std::string& c : up.clips) std::printf(" %s", c.c_str());
+        std::printf("\n");
+        Check(!l.threw && up.released && up.ragdoll && !up.clips.empty() && up.releasedFrame - lbegan > 60,
+              "X held, one hit: a synced reaction with a follow-up (the launcher's) plays on the killed ped");
     }
     {  // 2b. Y held at an armed ped (with or without RB): the whip, with its yank phase.
         FloorWorld w;
