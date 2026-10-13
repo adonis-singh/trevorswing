@@ -32,6 +32,46 @@ struct WallHitEnv {
 // 0x4b2810: true when a wall reaction was started.
 bool WallHitCheck(const uint8_t* behavior, bool checkEntity, WallHitEnv& env);
 
+// ---- the wall stick's request
+// What 0x4bd5f0 asks of the rest of the game, one virtual per callee.
+struct WallStickEnv {
+  virtual ~WallStickEnv() = default;
+  // 0x28a8970(behavior + 0x48): the bot's actor. +0 its object (null without): +0x10 the up row, +0x20 the forward row, +0x74 / +0x78 their scales.
+  virtual const uint8_t* BotActor() = 0;
+  // The actor's component of a class (0x29bd860(actor + 0x80) when the u16 at actor +0x88 is not 0, else 0x29bea20(actor + 0x58)), null without. Asked for
+  // StatusEffectTrackerWebbed 0xb87d740 (+0x48 its effect's handle, +0x43a u8) and for the webbed status component 0xb87a000.
+  virtual const uint8_t* FindComponent(const uint8_t* actor, uint32_t classRva) = 0;
+  virtual void TrackerEffectStuck(const uint8_t* tracker) = 0;            // 0x16e7b70: the tracker's effect (handle +0x48) gets 0x16c6f70 unless its +0x8b
+  virtual void InitBase(uint8_t* request) = 0;                             // TransitionData_InitBase 0x3674cd0 (the request's constructor 0x895ea0)
+  virtual void HandleInit(uint8_t* handle) = 0;                            // 0x34d2b30(request + 0x24)
+  virtual const uint8_t* StateClass() = 0;                                 // 0x3f65f0(): BotStateWallStuck's class record, +0xc the id the request starts with
+  virtual const uint8_t* EntityActor(const uint8_t* handle) = 0;           // 0x28a8970(feature + 0x24): the wall's entity, null for the static world
+  virtual void HandleFromEntity(uint8_t* handle, const uint8_t* actor) = 0;  // EntityHandle_FromEntity 0x34d2ea0
+  virtual bool HandleSet(const uint8_t* handle) = 0;                       // 0x34d2c40: the 64-bit handle names an entity
+  virtual const uint8_t* MovingSurface(const uint8_t* actor) = 0;          // 0x3535590, null without
+  virtual Vec3 CarryDir(const uint8_t* surface, const Vec3& point, const Vec3& dir) = 0;  // the surface's vf11 (+0x58)(out, &point, &dir, -1)
+  virtual Vec3 CarryPoint(const uint8_t* surface, const Vec3& point) = 0;  // its vf10 (+0x50)(out, &point, -1)
+  virtual bool Parameter(uint8_t* out, const uint8_t* params) = 0;         // 0x3426610(out, 1, behavior + 0x88, 0x73874e82): the reaction's one-byte parameter
+  virtual const uint8_t* ComponentFromHandle(const uint8_t* handle) = 0;   // 0x29bd7b0 of behavior +0x6c and +0x68 (+0x168 bit 2 read)
+  virtual bool Component6cTest(const uint8_t* component) = 0;              // 0x606700 of the +0x6c component
+  virtual void MarkActor(const uint8_t* actor, uint32_t two, uint32_t zero) = 0;  // 0x9fa520(bot actor, 2, 0)
+  virtual bool SerialUpdate() = 0;                                         // 0x30838d0
+  virtual bool DeferOpen() = 0;                                            // the byte 0xc1e3da0: the parallel update's state request queue takes requests
+  // The queue's next entry (counter 0xc1e3d98 under a lock, capacity 0xc1e3d9c; over it nothing is kept): the request's `size` bytes into 0xc1e3d88[i] (0x100
+  // each), 0x3277e50(0xc1e3d80 + 0x250 * i), the state class into 0xc1e3d90[i], the behavior into 0xc1e3d78[i].
+  virtual void DeferState(const uint8_t* request, uint32_t size) = 0;
+  virtual void RequestState(const uint8_t* cls, const uint8_t* request) = 0;  // 0x327c590(behavior, class, request)
+  virtual void ReactionStarted(uint32_t a, uint32_t b, uint32_t c) = 0;    // 0x4b1ad0(behavior, 0x15, 0, 6)
+};
+
+// 0x4bd5f0(behavior, feature): BotStateWallStuck's request (msm2/wall_stuck.h: request +0x24 the wall's entity, +0x30 damager = behavior +0x320, +0x34 and +0x70
+// the damage hash = behavior +0x254, +0x38 point, +0x44 normal, +0x50 up, +0x5c joint, +0x60 second joint, +0x64 kind, +0x68 the feature's +0x28, +0x6c the probe
+// length 1.5 (the constructor's), +0x74 the patch's attach mode, +0x78 flags) from the finder's feature (+0 point, +0xc normal, +0x24 entity, +0x28, +0x30 joint,
+// +0x34 kind), queued for the bot's state machine. The up vector is the bot's up (its forward for kinds 7 and 8) projected onto the wall plane, (0, 1, 0) when it
+// is parallel to the normal within 1e-4 (0x4c1640). With an entity the three vectors go into its joint's space (its object's when the joint matrix is not
+// orthonormal within 0.01, 0x3119160), carried by its moving surface first. Always true.
+bool WallStickRequest(const uint8_t* behavior, const uint8_t* feature, WallStickEnv& env);
+
 // ---- what sets the check up when a reaction starts
 struct WallSetupEnv {
   virtual ~WallSetupEnv() = default;
