@@ -550,3 +550,37 @@ What the takes show of BotStateKnockUp [run: tests/bot/knockup_replay.cpp on dev
 - Params +0x89 bit 7 is 0 or 1 from entry to entry (0xa0, 0x20): nothing writes it (the constructor keeps it), it is what the stack held.
 - Every knock up of the takes that reaches phase 3 does so by the descent's time; none lands inside the state (the mover's clock stays below 0).
   The descent's step is the whole frame's in every frame (0x2daf300(0x9f97420, 0xb) at 0.5 or more).
+
+### Round twenty-five: BotStateKnockUp hosted; who writes the communicator; BotStateHitReactGame's bit (2026-10-13)
+
+**Who writes the BotStateKnockUpCommunicator's +0x4c and +0x58** [read: `re/ida.sh xrefs ae3caf0`, then the disassembly of each]. The component
+(class info 0xae3caf0) has three setters of its own, next to BotStateKnockUp's code; its state +0x4c is a value of 0x3676910 (the value, the one
+before, the time of the set):
+- 0x848f50(communicator, edx: a handle, xmm2: a time): only when the state is 0, 1 or 2: state = 2, +0x58 = the time, +0x48 = the handle.
+- 0x848f20(communicator): state = 3, +0x58 = 0.
+- 0x848ef0(communicator): state = 4, +0x58 = -1e30 (0xf149f2ca).
+Their callers are all on the hero's side (0x12xxxxx), none on the bot's:
+- 0x848f50: HeroStateJumpToAirTarget's vf15 0x1241650 alone (an event handler: it reads the event's field Rate 0xef7cff89 as the hero clip's rate,
+  0x28ce590, and its field Time 0x5f0458f5, default -1; with a Time and a target (+0x108) it finds or adds the communicator on the target's actor,
+  0x28a42c0, and calls 0x848f50(communicator, the hero's handle of 0x29ba730, that Time)).
+- 0x848f20: 0x1225670 (0x1225f12) and 0x1242f30 (0x12434b4), both with the class info in hand.
+- 0x848ef0: HeroStateJumpToAirTarget's vf13 0x1241580 (its deactivate, unless the next state IsA 0xb23ada0), 0x12439e0, 0x1244da0, 0x1225050.
+- The class info is also read in TP_Valid 0xfb51d0, TP_Score 0xfb57e0, 0x1242c70 and BotStateKnockUp's own 0x847bd0 / 0x8484f0. These and 0x1225670,
+  0x1242f30, 0x12439e0, 0x1244da0 are NOT read beyond the call sites: what the hero's side does with the bot's point (+0x5c, +0x6c) is theirs.
+So the bot's side only reads the two fields (the phase 0x84a6b0, the motion 0x849a60); the hero's jump writes them: 2 with the time he still needs
+when his clip's event fires, 3 (time 0) and 4 (time -1e30) from his state's other functions.
+
+**BotStateHitReactGame's OnEnter 0x843cf0** [read to 0x843e34 only]: the hit react component (0xadf08f0): 0x69cb80(c, 0x69acb0(c), 1) and
+0x69caf0(c, the damager of params +0x7c); **0xfdd410(the WAMTarget, 0x40) at 0x843d9a**: bit 6, the same bit BotStateSyncedHitReact's OnEnter sets;
+state +0xd0 = 0; BotStateHitReact's OnEnter 0x32ffac0; +0xd4 = params +0x7c, +0xe8 = -1.0 (f64), +0xe0 = params +0x88; for params +0x90 the abort
+event of params +0x8c is registered (the event base 0xbedf127a is refused with a message). The rest of the state is not read.
+
+**The hosting** (gta/plugin/src/msm2host/enemy.cpp; docs/log/claude-yankport.md "Round twenty-five" has the list of the host's own answers):
+the knock up node's start runs KnockUpNode, the bot enters with KnockUpEnter and every frame runs KnockUpUpdate on the state's image; the mover's
+Move places the ped; GTA's ragdoll takes it when the state is over (phase 3) or calls its impact. On the rig the launcher's flight follows
+dev/enemyreact-2's 3752 .. 3792 within 0.0083 m a frame (the host's synced clip leaves the ped 0.362 m up at the release, the take's 0.370).
+What the take dev/knockupenv-2 adds [run: bot_knockup_replay]: 8 entries and 275 Updates replayed with 0xfaa950's recorded answer, none set apart: in
+67 Updates the AirCombatMotion is asked (flag bit 6 with a handle) and answers yes in 60, its height step 0 in most. Its 6 calls of the impact
+0x849190 are all in the air, in the launchers' descents (3539 / 3540, 5270 / 5271, 6627 / 6628; the mover's clock is below 0): a touched object at
+speed, not a landing. At 3539 / 3540 the bot moves 0.1 m a frame instead of 0.022 and the state goes on (its Updates of 3541 and 3542 follow). No knock up of any take
+lands inside the state.

@@ -410,6 +410,8 @@ void HostEnemies::context(msm2::bot::ReactContext& c, const Bot& b, const EnemyH
 //  - [ours] the setting 0x2daf300(0x9f97420, 0xb) is 1: the descent's step is the whole frame's (the takes': every frame).
 //  - [ours] none of: an AirCombatMotion (0xfaa950's height step, the air combo hits' flag bit 6: the parabola alone), an AirLauncherDamageModifier, a
 //    FloatInAirReactMarker, a CeilingCushioner, an ActorApplyShader, a HitReactGame component to tell the damager, an object the mover stands on.
+//  - [ours] the class a node asks for at the descent (PopUp_Flail, React_Flail: seven of the hunter's node kinds) is requested only when the ped's
+//    bake has it; today's bake (hunter_clips.tsv) has neither, so the knock up's clip plays on through the descent.
 //  - Not hosted (no-ops): BotStateBase's entry and vf19, the mover's vf46 and limits, 0xa27300, 0x351f9a0, 0xf6cc40, 0x3520520 / 0x351fd90, the
 //    messages. A node with flag 0x10 or 0x20 (the damager's time 0xae1dd0): the hunter's graph has none, and the answer throws.
 struct HostEnemies::KnockUpState final : msm2::bot::KnockUpEnv {
@@ -507,7 +509,7 @@ struct HostEnemies::KnockUpState final : msm2::bot::KnockUpEnv {
     void Paused(float) override {}
     float DamagerTime() override { throw std::logic_error("enemy: a knock up that asks the damager's time (node flags 0x10 / 0x20) is not hosted"); }
     int32_t RequestLoop(uint32_t cls) override {
-        if (!o.anim_.data->classes.count(cls)) return 0;
+        if (!o.anim_.data->classes.count(cls) || !o.anim_.baked.all().count(cls)) return 0;
         b.graph.request(cls, -1.0f);
         b.graph.advance(0.0f);
         return int32_t(current()->handle);
