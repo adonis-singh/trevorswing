@@ -62,4 +62,74 @@ void DistanceStep(uint8_t* m, float dt, const DistanceIn& in) {
   wr<float>(m, kHeldBlend, ease ? ExpDecay(rd<float>(m, kHeldBlend), rd<float>(m, kHeldDistance), rd<float>(m, kDistanceGain), dt) : rd<float>(m, kHeldDistance));
 }
 
+Frustum FramingFrustum(float lens, float viewport41c, const float mult[4]) {
+  const sf half = 0.5f;  // .rdata 0x52f7df0
+  const sf t = crt_tanf(float(sf(lens) * half));
+  const sf t2 = crt_tanf(float((sf(lens) / viewport41c) * half));
+  return {1.0f, 20.0f, float(t * mult[0]), float(t * mult[1]), float(t2 * mult[2]), float(t2 * mult[3])};
+}
+
+void FrustumPlanes(const Mat4& m, float nearDist, float farDist, float a, float b, float c, float d, Vec4 out[6]) {
+  const Vec4 &right = m.r[0], &up = m.r[1], &fwd = m.r[2], &pos = m.r[3];
+  const sf n = nearDist, f = farDist, nn = -sf(nearDist);
+  {
+    const sf y = n * fwd.y + pos.y, x = n * fwd.x + pos.x, z = n * fwd.z + pos.z;
+    out[0] = {fwd.x, fwd.y, fwd.z, float(-((y * fwd.y + x * fwd.x) + z * fwd.z))};
+  }
+  {
+    const sf x = f * fwd.x + pos.x, y = f * fwd.y + pos.y, z = f * fwd.z + pos.z;
+    const sf nx = -sf(fwd.x), ny = -sf(fwd.y), nz = -sf(fwd.z);
+    out[1] = {float(nx), float(ny), float(nz), float(-((nx * x + y * ny) + nz * z))};
+  }
+  const auto side = [&](sf x, sf y, sf z) {
+    const Vec3 v = Norm(Vec3{float(x), float(y), float(z)});
+    return Vec4{v.x, v.y, v.z, float(-((sf(v.x) * pos.x + sf(v.y) * pos.y) + sf(v.z) * pos.z))};
+  };
+  const sf b1 = -sf(b), d1 = -sf(d);
+  out[2] = side(sf(a) * fwd.x + nn * right.x, sf(a) * fwd.y + nn * right.y, sf(a) * fwd.z + nn * right.z);
+  out[3] = side(b1 * fwd.x + n * right.x, b1 * fwd.y + n * right.y, n * right.z + b1 * fwd.z);
+  out[4] = side(sf(c) * fwd.x + nn * up.x, sf(c) * fwd.y + nn * up.y, sf(c) * fwd.z + nn * up.z);
+  out[5] = side(d1 * fwd.x + n * up.x, d1 * fwd.y + n * up.y, d1 * fwd.z + n * up.z);
+}
+
+Vec3 PlanePush(const Vec4 planes[6], const Vec3& p) {
+  sf x = 0.0f, y = 0.0f, z = 0.0f;
+  {
+    const Vec4& n = planes[0];
+    const sf dist = (sf(n.y) * p.y + sf(n.x) * p.x) + (sf(n.z) * p.z + n.w);
+    if (!(dist >= 0.0f)) x = sf(n.x) * dist, y = sf(n.y) * dist, z = sf(n.z) * dist;
+  }
+  for (int k = 2; k < 6; k++) {
+    const Vec4& n = planes[k];
+    const sf qy = y + p.y, qx = x + p.x, qz = z + p.z;
+    const sf xy = k < 4 ? qy * n.y + qx * n.x : qx * n.x + qy * n.y;
+    const sf dist = xy + (qz * n.z + n.w);
+    if (!(dist >= 0.0f)) x = sf(n.x) * dist + x, y = sf(n.y) * dist + y, z = sf(n.z) * dist + z;
+  }
+  return {float(x), float(y), float(z)};
+}
+
+Vec3 FramePivot(const uint8_t* m, const Vec3& pivot, float dt, const Frustum& fr) {
+  Vec4 planes[6];
+  FrustumPlanes(rd<Mat4>(m, kFrameMatrix), fr.nearDist, fr.farDist, fr.left, float(-sf(fr.right)), fr.top, float(-sf(fr.bottom)), planes);
+  Vec3 out = pivot;
+  const int32_t count = rd<int32_t>(m, kFramePointCount);
+  for (int32_t i = 0; i < count; i++) {
+    const size_t e = kFramePoints + 0x10 * size_t(i);
+    const Vec3 push = PlanePush(planes, Vec3{float(sf(rd<float>(m, e + 4)) - out.x), float(sf(rd<float>(m, e + 8)) - out.y), float(sf(rd<float>(m, e + 0xc)) - out.z)});
+    const sf w = fmin_sse(rd<float>(m, e), 0.5f);
+    const sf k = w + w;
+    const sf y = k * push.y, x = k * push.x, z = k * push.z;
+    const float length = Len(Vec3{float(x), float(y), float(z)});
+    const sf gain = sf(-10.0f) - sf(Sat(float(sf(length) * FloatFromBits(0x3faaaaabu)))) * 30.0f;  // .rdata 0x532ae04, 0x5380358, 0x530cc60
+    const sf taken = ExpDecay(0.0f, length, float(gain), dt);
+    const sf sq = (y * y + x * x) + z * z;
+    const sf scale = taken / sqrt_ss(sq);
+    const bool tiny = sq < FloatFromBits(0x26901d7du);  // .rdata 0x52f8500: 1e-15
+    const sf dx = tiny ? taken : scale * x, dy = tiny ? sf(0.0f) : scale * y, dz = tiny ? sf(0.0f) : scale * z;
+    out = {float(dx + out.x), float(dy + out.y), float(dz + out.z)};
+  }
+  return out;
+}
+
 }  // namespace msm2::combatcam

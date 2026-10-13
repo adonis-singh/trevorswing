@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "msm2/math.h"
+
 namespace msm2::combatcam {
 
 constexpr size_t kMoverSize = 0x1130;  // ClassInfo 0xae73370 +0x78
@@ -21,7 +23,12 @@ constexpr size_t kZoomEntry = 0x540,     // the ZoomToFitEnemies entry in use (C
                  kDistanceGoal = 0x568,  // what kDistance eases to (the hit effects' phase-out reads it)
                  kDistanceTime = 0x570,  // f64: the game clock 0xc10e6e0 at the last change
                  kDistanceDir = 0x578,   // i32: 1 while zooming out, -1 in, 0 at rest
-                 kDistanceSnap = 0x57c;  // u8: set by the enter; the next step takes any difference, without the hysteresis bands
+                 kDistanceSnap = 0x57c,  // u8: set by the enter; the next step takes any difference, without the hysteresis bands
+                 kFramePoints = 0x438,   // sixteen {f32 weight, Vec3 position}: the points the pivot is pushed to keep inside the framing frustum
+                 kFramePointCount = 0x538,  // i32
+                 kFraming = 0x53c,       // u8: the solve pushes its pivot by the frame points (0x993100)
+                 kConfig = 0x3d8,        // the CombatCameraConfig, a pointer
+                 kFrameMatrix = 0x1018;  // Mat4: the frame the framing frustum is built in (the camera actor's matrix at the enter)
 
 // ZoomToFitSpeed (0x20 bytes, the fields from +8). A field an asset leaves out keeps the class default (SetDefaults vf10 0x1ecac70), given here.
 struct ZoomSpeed {
@@ -41,6 +48,7 @@ struct ZoomEntry {             // ZoomToFitEnemies (0x88), an element of ZoomToF
 };
 struct Config {
   std::vector<ZoomEntry> zoom;
+  float frustum[4] = {0.9f, 0.9f, 0.9f, 0.9f};  // +0x198 FrustumSize: LeftMult, RightMult, TopMult, BottomMult (defaults: vf10 0x1ec9790)
 };
 
 // What the distance step reads outside the mover. The context blender (the component at the mover's handle +0x1008) keeps its blended channels from
@@ -64,5 +72,27 @@ void ZoomHysteresis(uint8_t* mover, const DistanceIn& in);
 // 0x996a50(mover, dt), called by the enter (dt 0) and the solve: the hysteresis, then the goal (the second set's distance when modified, else the held
 // one), the boom's distance (the blended distance when modified, else eased to the goal) and the held distance's eased copy.
 void DistanceStep(uint8_t* mover, float dt, const DistanceIn& in);
+
+// ---- the framing push of the solve's pivot ---------------------------------------------------------------------------------------------------
+// 0x994f50: the framing frustum's six numbers. The half angle's tangent of the camera's lens (the camera component at the mover's handle +0x48, its
+// +0x74), and of the lens divided by the viewport's +0x41c ([camera +0x50], else 0x2c97530(0xc0b50e0, 0)), each times a FrustumSize multiplier.
+struct Frustum {
+  float nearDist, farDist, left, right, top, bottom;  // 1, 20, tan * LeftMult, tan * RightMult, tan2 * TopMult, tan2 * BottomMult
+};
+Frustum FramingFrustum(float lens, float viewport41c, const float mult[4]);
+
+// 0x9945e0(matrix, near, far, a, b, c, d, out): six planes {normal, w} of a frustum in the matrix's frame (rows: right, up, forward, position): the
+// near plane, the far plane and four side planes through the position, their normals a * forward - near * right, near * right - b * forward,
+// c * forward - near * up, near * up - d * forward, normalized. 0x993100 passes (left, -right, top, -bottom).
+void FrustumPlanes(const Mat4& m, float nearDist, float farDist, float a, float b, float c, float d, Vec4 out[6]);
+
+// 0x9941f0(out, planes, point): the push that brings a point inside: each plane the (pushed) point is behind (n . p + w not >= 0) adds its normal times
+// that distance. The far plane (the second) is not used.
+Vec3 PlanePush(const Vec4 planes[6], const Vec3& point);
+
+// 0x993100(mover, out, pivot, dt), the solve's call while the mover's +0x53c is set: the pivot pushed by every frame point in turn. A point's push
+// (its position relative to the pivot so far, against the planes, times twice its weight capped at 0.5) is taken by ExpDecay(0, length, -10 - 30 *
+// Sat(length * 4/3), dt).
+Vec3 FramePivot(const uint8_t* mover, const Vec3& pivot, float dt, const Frustum& frustum);
 
 }  // namespace msm2::combatcam
