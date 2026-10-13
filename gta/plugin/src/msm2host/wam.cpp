@@ -1584,19 +1584,23 @@ void HostWam::update() {
         if (heroPause_.alive) msm2::hitpause::Tick(heroPause_, realDt_, env);
         ++pauseStamp_;
     }
+    {  // Hero::HeroJustFrameTracker's update 0xfac310 before the impact manager's batch: it sees an impact the frame after it fired (dev/hitfx-2: 78 of 83
+       // impacts' 0xaf6f70 run after the frame's update; just_frame_replay prints the order).
+        JustFrameEnv env(*this);
+        msm2::justframe::Update(justFrame_.data(), env);
+    }
     if (impact_) impact_->Update(dt_, *impactEnv_);
     wu::PreUpdate(user_, *userHost_, dt_ * user_.timeScale);
     wu::LocationUpdate(user_, *userHost_, dt_ * user_.timeScale);
     wu::Update(user_, *userHost_, dt_);
     wam::PickerUpdate(*picker_, *engine_);
-    justFrameUpdate();
+    justFrameTick();
 }
 
-// Hero::HeroJustFrameTracker's two updates (0xfac310, then 0xfac790 of the batch 0xfabf40). STAND-IN for the order: after the impact manager's batch,
-// so an impact fired this frame opens the window this frame (where MSM2's update lists put the tracker is not read).
-void HostWam::justFrameUpdate() {
+// Hero::HeroJustFrameTracker's tick 0xfac790 (the batch 0xfabf40), after the frame's update and the impact batch (dev/hitfx-2: the last of the frame's
+// hooked calls; the sweetener's post follows it by one frame on all 36 timed impacts).
+void HostWam::justFrameTick() {
     JustFrameEnv env(*this);
-    msm2::justframe::Update(justFrame_.data(), env);
     const msm2::justframe::Timed t = msm2::justframe::Tick(justFrame_.data(), env);
     if (!t.timed) return;
     ++timedImpacts_;

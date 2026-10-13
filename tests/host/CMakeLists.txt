@@ -275,6 +275,13 @@ target_link_libraries(hit_effects_host PRIVATE msm2port tsrec)
 add_test(NAME hit_effects_host COMMAND hit_effects_host ${TS_RECORDINGS_DIR} $ENV{HOME}/Games/MSM2 ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam
                              ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_meleeconfig.bin ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc)
 
+# Hero::HeroJustFrameTracker's replay on the take dev/hitfx-2 (docs/re/just-frame.md): every start and update against the tracker's images, the ticks against
+# the sweetener's posts, the calls' order in the frame. Needs the take.
+add_executable(just_frame_replay just_frame_replay.cpp)
+target_include_directories(just_frame_replay PRIVATE ${CMAKE_SOURCE_DIR}/tests/common)
+target_link_libraries(just_frame_replay PRIVATE msm2port tsrec)
+add_test(NAME just_frame_replay COMMAND just_frame_replay ${TS_RECORDINGS_DIR} ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_meleeconfig.bin)
+
 # MSM2's timed impact (Hero::HeroJustFrameTracker in HostWam, msm2/just_frame.h) over the press rig: a press inside the window around a move's impact, and
 # presses outside it. Needs the MSM2 install.
 add_executable(just_frame_host just_frame_host.cpp ${MSM2HOST}/wam.cpp ${MSM2HOST}/finisher_host.cpp ${MSM2HOST}/tminput.cpp)

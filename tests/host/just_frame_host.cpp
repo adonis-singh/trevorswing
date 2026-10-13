@@ -73,7 +73,8 @@ int main(int argc, char** argv) {
               "a press two frames after the impact: one timed impact on the press's frame, HeroTimedImpactEvent to the hero, the impact marked (timed on frame " +
                   std::to_string(after.timedFrame) + ")");
         const Seen just = Run(rigArgv, hit - 2, hit + 4);
-        Check(just.timed == 1 && just.events == 1 && just.timedFrame == hit, "a press two frames before the impact, still held: timed on the impact's frame (" + std::to_string(just.timedFrame) + ")");
+        Check(just.timed == 1 && just.events == 1 && just.timedFrame == hit + 1,
+              "a press two frames before the impact, still held: timed on the frame after the impact's (the tracker's update runs before the impact batch; " + std::to_string(just.timedFrame) + ")");
         const Seen early = Run(rigArgv, hit - 40, hit + 4);
         Check(early.timed == 0 && early.events == 0 && !early.marked, "a press 40 frames before the impact, still held: missed (older than the window at the impact)");
         const Seen late = Run(rigArgv, hit + 30, hit + 34);

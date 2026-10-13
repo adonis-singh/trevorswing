@@ -310,7 +310,7 @@ private:
     alignas(8) std::array<uint8_t, msm2::justframe::kSize> justFrame_{};
     uint32_t timedImpacts_ = 0;
     struct JustFrameEnv;
-    void justFrameUpdate();
+    void justFrameTick();
     PickLog pickLog_;
     bool delivering_ = false;  // inside deliverDamage (0x10b7ff0): its packets are the peds' hits
     double now_ = 0, inputNow_ = 0;
