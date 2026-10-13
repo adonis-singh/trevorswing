@@ -509,6 +509,32 @@ int main(int argc, char** argv) {
             }
             check(outside == 0, "every piece of the patch is one of the whole shell's", "web shell", outside);
             check(farthest < thin.radius * 1.25f + 0.1f && std::fabs(thin.centre.y - 1.3f) < 1e-3f, "no piece of the patch lies beyond its radius (ragged by a quarter, and a piece's vertex lies off its centre)", "web shell", int(farthest * 1000.0f));
+            {  // The look (webmesh.h kShell*): every triangle whole with the shape texture's uv and a colour lit by the sun between the shade and the light blue-white.
+                size_t textured = 0, inRange = 0;
+                float minLit = 1e9f, maxLit = -1e9f;
+                const auto facingSun = [](const WebTri& t) {  // the unit normal's dot with the sun (the eye-facing winding, so the sign is the side the eye sees)
+                    const Vec3 a = toMsm2(t.a), b = toMsm2(t.b), c = toMsm2(t.c);
+                    const Vec3 n = cross(b - a, c - a);
+                    const Vec3 sun = toMsm2(GVec{kShellSun[0], kShellSun[1], kShellSun[2]});
+                    return dot(n, sun) / length(n) / length(sun);
+                };
+                for (const WebTri& t : tris) {
+                    textured += t.textured;
+                    bool ok = true;
+                    for (int k = 0; k < 3; ++k) {
+                        ok = ok && t.rgb[k] >= kShellShade[k] && t.rgb[k] <= kShellLight[k];
+                        ok = ok && std::fabs(t.uv[k][0]) < 4.0f && std::fabs(t.uv[k][1]) < 4.0f;
+                    }
+                    inRange += ok;
+                    const float facing = facingSun(t);
+                    if (facing > 0.6f) minLit = std::min(minLit, float(t.rgb[0]));
+                    if (facing < -0.6f) maxLit = std::max(maxLit, float(t.rgb[0]));
+                }
+                size_t nLight = 0, nDark = 0;
+                for (const WebTri& t : tris) nLight += facingSun(t) > 0.6f, nDark += facingSun(t) < -0.6f;
+                check(textured == tris.size() && inRange == tris.size(), "the shell's triangles are all drawn whole with uv, in a lit colour between the shade and the light", "web shell look", int(textured));
+                check(nLight > 100 && nDark > 100 && minLit > maxLit, "triangles facing the sun are all lighter than those facing away", "web shell look", int(minLit - maxLit));
+            }
             WebBlanketSheet wider = thin;
             wider.radius = 1.0f;
             std::vector<WebTri> widerTris;

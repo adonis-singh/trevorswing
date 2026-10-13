@@ -298,6 +298,33 @@ WebLineBuilt WebMesh::buildBlanket(const WebBlanketSheet& s, uint32_t index, con
             std::memcpy(uv, me.verts.data() + 16 * size_t(i) + 12, 4);
             v[i] = {d.p, d.n, float(uv[0]) / 16384.0f, float(uv[1]) / 16384.0f};  // the vertex's i16 u, v: 16384 is 1
         }
+        if (s.textured) {
+            // The shell: whole triangles with the shape texture's uv, lit.
+            const GVec sun = [&] {
+                const float l = std::sqrt(kShellSun[0] * kShellSun[0] + kShellSun[1] * kShellSun[1] + kShellSun[2] * kShellSun[2]);
+                return GVec{kShellSun[0] / l, kShellSun[1] / l, kShellSun[2] / l};
+            }();
+            for (size_t i = 0; i + 2 < me.idx.size(); i += 3) {
+                Point a = v[me.idx[i]], b = v[me.idx[i + 1]], c = v[me.idx[i + 2]];
+                GVec n = cross(sub(b.p, a.p), sub(c.p, a.p));
+                const float nl = std::sqrt(dot(n, n));
+                if (nl < 1e-12f) continue;
+                // Seen from both sides: wound to face the eye, the normal turned the same way.
+                if (dot(n, sub(eye, a.p)) < 0) std::swap(b, c), n = {-n.x, -n.y, -n.z};
+                if (s.radius > 0.0f) {
+                    const GVec m{(a.p.x + b.p.x + c.p.x) / 3.0f, (a.p.y + b.p.y + c.p.y) / 3.0f, (a.p.z + b.p.z + c.p.z) / 3.0f};
+                    const float d = std::sqrt(dot(sub(m, centre), sub(m, centre))), ragged = 0.75f + 0.5f * (float((++sequence * 2654435761u) >> 8) / 16777216.0f);
+                    if (d > s.radius * ragged) continue;
+                }
+                const float reach = 0.5f * std::max({std::fabs(b.u - a.u), std::fabs(b.v - a.v), std::fabs(c.u - a.u), std::fabs(c.v - a.v), std::fabs(c.u - b.u), std::fabs(c.v - b.v)});
+                if (s.mask->at((a.u + b.u + c.u) / 3.0f, (a.v + b.v + c.v) / 3.0f, reach) < kShellCover) continue;
+                const float lit = std::clamp(dot(n, sun) / nl * 0.5f + 0.5f, 0.0f, 1.0f);
+                WebTri t{a.p, b.p, c.p, s.dissolve, true, {{a.u, a.v}, {b.u, b.v}, {c.u, c.v}}, {}};
+                for (int k = 0; k < 3; ++k) t.rgb[k] = uint8_t(float(kShellShade[k]) + float(int(kShellLight[k]) - int(kShellShade[k])) * lit + 0.5f);
+                tris.push_back(t);
+            }
+            continue;
+        }
         const int cut = s.cut > 0 ? s.cut : kBlanketCut;
         const float step = 1.0f / float(cut);
         for (size_t i = 0; i + 2 < me.idx.size(); i += 3) {

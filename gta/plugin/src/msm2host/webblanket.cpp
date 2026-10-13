@@ -716,7 +716,7 @@ void HostWebBlankets::frame(bool playing, float clipTime, float dt, const Vec3& 
         if (!m.wear(w, world)) return true;
         w.grow += (kGrowCeiling[std::min(w.hits, 3) - 1] - w.grow) * (1.0f - std::exp(-dt / kGrowTau));
         m.sheets.push_back({&m.shell->model, &m.shell->mask, w.joints, w.fade >= 0.0f ? 1.0f - w.fade / 0.5f : 0.0f, w.ped, kShellCut, w.grow, w.centre,
-                            kPatchStart + kPatchGrow * std::pow(w.grow, kPatchPower)});
+                            kPatchStart + kPatchGrow * std::pow(w.grow, kPatchPower), true});
         return false;
     });
 }
