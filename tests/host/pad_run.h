@@ -23,6 +23,7 @@ struct PadScript {
     // Called before each frame's step (the test moves peds, changes the world).
     std::function<void(int frame, PedWorld&)> before;
     std::vector<uint32_t> vars;  // hero graph float variables to record each frame (PadRun::Frame::vars)
+    std::function<void(int frame, const HostEnemies&)> bots;  // called after each frame's bot host frame
     uint32_t reactSeed = 0;      // the bot host's draws start from this seed (HostEnemies::reseed: a take's draw); 0: its own
 };
 
@@ -89,6 +90,7 @@ inline PadRun RunPad(const char* const* argv, PedWorld& world, const PadScript& 
         try {
             out = traversal->step(kDt, kDt, pad, observed, world);
             enemies.frame(world, 0.0, kDt, out.enemy);
+            if (sc.bots) sc.bots(f, enemies);
         } catch (const std::exception& e) {
             r.threw = true;
             r.what = e.what();

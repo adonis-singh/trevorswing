@@ -2045,6 +2045,20 @@ void AirDriver::airFireEvent(AirFireWeapon& weapon) {
     msm2::state::AirFireLocalEvent(as<msm2::state::AirFireLocal>(), calls);
 }
 
+// HeroStateMeleeAir's processor OnExit 0x12439e0, its loop over the targets (+0x49c, count +0x4a4): a target's BotStateKnockUpCommunicator is let go
+// (0x848ef0; found, not added). The host's lines (the function is not ported).
+static void MeleeAirReleaseTargets(const uint8_t* proc, AirHooks& hooks) {
+    MeleeGuests* gs = hooks.meleeGuests();
+    if (!gs) return;
+    int32_t n;
+    std::memcpy(&n, proc + 0x4a4, 4);
+    for (int32_t i = 0; i < n; ++i) {
+        uint32_t target;
+        std::memcpy(&target, proc + 0x49c + 4 * size_t(i), 4);
+        if (hooks.wam().actorOf(target)) gs->knockUpHero(hooks.wam().pedOf(target), MeleeGuests::KnockUpCall::Release, 0.0f);
+    }
+}
+
 void AirDriver::leaveFall(uint32_t next, const FallData* nextData, const AirFrame& f) {
     if (inJump_) {
         auto& p = *reinterpret_cast<FallProc*>(proc_);
@@ -2128,14 +2142,7 @@ void AirDriver::leaveFall(uint32_t next, const FallData* nextData, const AirFram
                     const MeleeManager::Frame mf{f.xf, f.dt, &anim_, f.hooks->meleeGuests()};
                     meleeMgr_.end(&mf);
                     f.hooks->wam().endMove();
-                    if (MeleeGuests* gs = f.hooks->meleeGuests()) {
-                        const int32_t n = *reinterpret_cast<const int32_t*>(proc_ + 0x4a4);
-                        for (int32_t i = 0; i < n; ++i) {
-                            const uint32_t target = *reinterpret_cast<const uint32_t*>(proc_ + 0x49c + 4 * size_t(i));
-                            if (f.hooks->wam().actorOf(target))
-                                gs->knockUpHero(f.hooks->wam().pedOf(target), MeleeGuests::KnockUpCall::Release, 0.0f);
-                        }
-                    }
+                    MeleeAirReleaseTargets(proc_, *f.hooks);
                 }
                 break;
         }
@@ -2970,6 +2977,9 @@ AirDriver::Result AirDriver::checkMeleeAir(const AirFrame& f, AirHooks& hooks) {
         return Result::None;
     }
     if (jump.fallRequest) {
+        // The fall keeps the host's processor image (begin's fall entry runs no processor exit): of HeroStateMeleeAir's processor OnExit only the
+        // targets' release is run here (the manager's and the move's end stay with the next move or the landing, as before).
+        MeleeAirReleaseTargets(proc_, hooks);
         windup_ = false;
         AirFrame fa = f;
         fa.vel = jump.fallRequest->first;
