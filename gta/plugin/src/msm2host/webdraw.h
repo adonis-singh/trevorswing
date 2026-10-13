@@ -19,10 +19,11 @@ class WebDrawer {
  public:
     explicit WebDrawer(const std::string& msm2Dir);
     // Builds every live rope of webs for this view and draws its triangles that face the camera, within
-    // kWebTriBudget (SelectWebTris). strands: a finisher's cine webs (cineweb.h, null without one), each the prop model's strand meshes skinned on its
+    // `budget` triangles (kWebTriBudget less what the web shots took; SelectWebTris). strands: a finisher's cine webs (cineweb.h, null without one), each the prop model's strand meshes skinned on its
     // joints (WebMesh::buildStrand); their lines() rows have kind -1.
     // blankets: the web blankets on downed enemies (webblanket.h, null without one; WebMesh::buildBlanket, rows of kind -2).
-    void draw(const WebRopes& webs, const WebView& view, const std::vector<CineWebStrand>* strands, const std::vector<WebBlanketSheet>* blankets);
+    void draw(const WebRopes& webs, const WebView& view, const std::vector<CineWebStrand>* strands, const std::vector<WebBlanketSheet>* blankets,
+              uint32_t budget = kWebTriBudget);
     // This frame's ropes, in rope order, and the triangles submitted.
     const std::vector<WebLineBuilt>& lines() const { return lines_; }
     uint32_t polys() const { return polys_; }
@@ -32,7 +33,7 @@ class WebDrawer {
     WebMesh mesh_;
     std::vector<WebTri> tris_;
     std::vector<WebPart> parts_;
-    std::vector<uint32_t> drawn_;
+    std::vector<uint32_t> drawn_, submit_;  // drawn_: SelectWebTris' choice; submit_: after the textured cap (CapTextured)
     std::vector<WebLineBuilt> lines_;
     uint32_t polys_ = 0;
     bool requested_ = false;  // the texture dictionary is asked for on the first draw

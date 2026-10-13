@@ -439,7 +439,6 @@ void Host::webFrame(int p, WebRopes& webs, const std::vector<CineWebStrand>* cin
     GameMxcsr game;
     webs.update(hands, dt);
     const WebView view = MakeWebView(camera, fov, GRAPHICS::GET_ASPECT_RATIO(false));
-    web_->draw(webs, view, cineWebs, blankets);
     websDrawn_ = true;
     // The RB shots' balls, trails and bursts (webshot.h): the shooter's flying list of this frame, polygons coloured and alpha-blended.
     static const std::vector<WebShot> none;
@@ -450,8 +449,13 @@ void Host::webFrame(int p, WebRopes& webs, const std::vector<CineWebStrand>* cin
         shooters[i] = toMsm2(g(PED::GET_PED_BONE_COORDS(p, kHandBones[i], o[0], o[1], o[2])));
     }
     shotFx_->frame(last_.out.shots ? *last_.out.shots : none, dt, row(camera, 3), &shooters);
-    for (const FxTri& t : shotFx_->tris())
+    // One DRAW_POLY budget for the frame (webmesh.h kWebTriBudget): the shots first, at most kShotTriMax, the webs share the rest.
+    const size_t shotTris = std::min<size_t>(shotFx_->tris().size(), kShotTriMax);
+    web_->draw(webs, view, cineWebs, blankets, kWebTriBudget - uint32_t(shotTris));
+    for (size_t i = 0; i < shotTris; ++i) {
+        const FxTri& t = shotFx_->tris()[i];
         GRAPHICS::DRAW_POLY(t.a.x, t.a.y, t.a.z, t.b.x, t.b.y, t.b.z, t.c.x, t.c.y, t.c.z, t.r, t.g, t.bl, t.alpha);
+    }
 }
 
 void Host::handedBackWebs(int p, float dt) {

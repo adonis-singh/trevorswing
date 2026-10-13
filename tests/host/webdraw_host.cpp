@@ -25,6 +25,7 @@
 #include "webblanket.h"
 #include "msm2/abilities_slingshot.h"
 #include "msm2/ledge.h"
+#include "drawbudget.h"
 #include "webmesh.h"
 #include "webropes.h"
 
@@ -479,7 +480,7 @@ int main(int argc, char** argv) {
                 return Vec3{};
             };
             const Vec3 elbow = jointAt("LF_loarm"), wrist = jointAt("LF_wrist"), down = jointAt("RT_wrist");
-            check(tris.size() > 150 && tris.size() <= kTexturedMax - 20 && low.y > 0.3f && high.y < 1.95f && low.z > -0.6f && high.z < 0.6f && high.x < 0.6f,
+            check(tris.size() > 150 && tris.size() <= kShellTexturedMax - 20 && low.y > 0.3f && high.y < 1.95f && low.z > -0.6f && high.z < 0.6f && high.x < 0.6f,
                   "the shell's pieces lie about the torso", "web shell", int(tris.size()));
             check(std::fabs(elbow.x + 0.5f) < 1e-3f && std::fabs(elbow.y - 1.45f) < 1e-3f && wrist.x < -0.6f && std::fabs(wrist.y - 1.45f) < 2e-3f && std::fabs(wrist.z) < 2e-3f &&
                       std::fabs(down.x - 0.2f) < 2e-3f && down.y < 1.0f && low.x < -0.5f,
@@ -542,6 +543,51 @@ int main(int argc, char** argv) {
             mesh.buildBlanket(wider, 0, view, widerTris, widerParts);
             check(widerTris.size() > patch.size() * 2 && widerTris.size() < allTris.size(), "a wider patch draws more of the shell's pieces", "web shell", int(widerTris.size()));
             std::printf("web shell: %zu of 8934 pieces drawn, x %.2f .. %.2f, y %.2f .. %.2f, z %.2f .. %.2f (chest at 0, 1.3, 0)\n", tris.size(), low.x, high.x, low.y, high.y, low.z, high.z);
+            {  // The crash guard (drawbudget.h, docs/log/claude-robust.md): GTA crashed above ~800 textured polys in a frame, so however many shells are in view, and
+               // whatever else submits textured polys, the frame's sum stays within 500 (a literal here: the measured limit, not the code's constant).
+                shells.shell(2, {0.0f, 1.3f, 0.0f});
+                shells.shell(3, {0.0f, 1.3f, 0.0f});
+                shells.frame(false, 0.0f, 1.0f / 60.0f, {2.0f, 0.0f, 0.0f}, standing);
+                for (size_t count = 1; count <= 3 && count <= shells.sheets().size(); ++count) {
+                    std::vector<WebTri> all;
+                    std::vector<WebPart> allParts;
+                    std::vector<WebLineBuilt> allLines;
+                    for (size_t k = 0; k < count; ++k) {
+                        WebBlanketSheet whole = shells.sheets()[k];
+                        whole.radius = 0.0f;
+                        allLines.push_back(mesh.buildBlanket(whole, uint32_t(k), view, all, allParts));
+                    }
+                    std::vector<uint32_t> chosen, submitted;
+                    SelectWebTris(all, allParts, toGta(view.eye), kWebTriBudget, allLines, chosen);
+                    uint32_t seen = 0;
+                    for (uint32_t t : chosen) seen += all[t].textured;
+                    FrameBudget budget(kTexturedFrameCap);
+                    const int frame = int(count);
+                    CapTextured(all, chosen, true, std::min({seen, kShellTexturedMax, budget.left(frame)}), submitted);
+                    uint32_t textured = 0;
+                    for (uint32_t t : submitted) textured += all[t].textured;
+                    budget.take(frame, textured);
+                    std::printf("web shells: %zu in view, %u textured polys facing the eye, %u submitted\n", count, seen, textured);
+                    check(count == 1 || seen > 500, "more than one shell in view has more textured polys than the limit before the cap", "textured cap", int(seen));
+                    check(textured <= 500, "the drawer submits at most 500 textured polys in a frame with this many shells", "textured cap", int(textured));
+                    check(count == 1 ? textured == seen : textured >= 300, "one shell whole; two or three still draw (thinned), not dropped", "textured cap", int(textured));
+                    // The spider sense's drops take what the shells left, nothing more (threats.cpp): the frame's sum.
+                    uint32_t extra = 0;
+                    while (budget.take(frame, 4) == 4) extra += 4;
+                    check(textured + extra <= 500 && budget.used(frame) <= 500, "shells and the sense's drops together: at most 500 in the frame", "textured cap", int(textured + extra));
+                    check(texturedBudget().cap() <= 500 && kShellTexturedMax <= 500, "the shared cap is the measured limit", "textured cap", int(texturedBudget().cap()));
+                }
+                // A frame is a budget of its own; a new frame starts empty; the thinning keeps what fits.
+                FrameBudget b(10);
+                check(b.take(1, 7) == 7 && b.take(1, 7) == 3 && b.take(1, 1) == 0 && b.take(2, 4) == 4 && b.left(2) == 6 && b.left(3) == 10, "FrameBudget: per frame, never above its cap", "textured cap", int(b.left(2)));
+                check(ThinEvery(0, 5) == 1 && ThinEvery(5, 5) == 1 && ThinEvery(6, 5) == 2 && ThinEvery(1500, 500) == 3 && ThinEvery(1501, 500) == 4 && ThinEvery(9, 0) == 0, "ThinEvery", "textured cap", int(ThinEvery(1501, 500)));
+                // Without the texture dictionary none of the shell is submitted, the rope and the pieces of the blankets are.
+                std::vector<WebTri> mixed(3);
+                mixed[1].textured = true;
+                std::vector<uint32_t> sel;
+                CapTextured(mixed, {0, 1, 2}, false, 500, sel);
+                check(sel.size() == 2 && sel[0] == 0 && sel[1] == 2, "texture not loaded: the textured triangle is left out only", "textured cap", int(sel.size()));
+            }
         }
     }
     {  // A web blanket (webblanket.h) on a victim lying on a flat floor: the sheet's pieces the net covers.

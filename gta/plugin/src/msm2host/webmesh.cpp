@@ -7,6 +7,7 @@
 #include <span>
 #include <utility>
 
+#include "drawbudget.h"
 #include "msm2/webmesh_tube.h"
 
 namespace msm2host {
@@ -139,6 +140,18 @@ WebView MakeWebView(const Mat4& camera, float fovDeg, float aspect) {
             {plane(f, mix(e, 1, f, 0.15f)), plane(mix(f, -1, {0, 0, 0}, 0), mix(e, 1, f, 10000.0f)),
              plane(mix(f, std::sin(hh), x, std::cos(hh)), e), plane(mix(f, std::sin(hh), x, -std::cos(hh)), e),
              plane(mix(f, std::sin(hv), u, std::cos(hv)), e), plane(mix(f, std::sin(hv), u, -std::cos(hv)), e)}};
+}
+
+void CapTextured(const std::vector<WebTri>& tris, const std::vector<uint32_t>& drawn, bool textureLoaded, uint32_t room, std::vector<uint32_t>& out) {
+    out.clear();
+    uint32_t seen = 0;
+    for (uint32_t i : drawn) seen += tris[i].textured;
+    const uint32_t every = textureLoaded ? ThinEvery(seen, room) : 0;
+    uint32_t nth = 0;
+    for (uint32_t i : drawn) {
+        if (tris[i].textured && (every == 0 || nth++ % every != 0)) continue;
+        out.push_back(i);
+    }
 }
 
 void SelectWebTris(const std::vector<WebTri>& tris, std::vector<WebPart> parts, GVec eye, uint32_t budget,
