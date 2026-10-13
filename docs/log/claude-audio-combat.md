@@ -1104,3 +1104,20 @@ Table (offline, [run] wwise_resolve_host; "sounds/with media/audible" = reached 
 | HAP_Hero_WPN_Web_Shoot_Switch, HAP_Hero_Web_Swing_Traversal_Shoot, HAP_CHR_Playable_Throwable_Whoosh_LP_gen | no speaker media | haptics: their sounds are a source plugin for the controller, not speakers |
 | Stop_OBJ_Yanked_Flewby, CHR_ENM_StealthTakedownTarget_On / _Off, Play_FOL_Hero_Dodge_TimeScale_Return, chr_playable_spidey_sense_lp_STOP | nothing to play | stop / state / switch actions only (0803 0103; 1303; 1403; 1204; 0103) |
 | chr_playable_spidey_sense_activate, _red, _red_ranged | media yes (streamed), static gain -98 .. -93 dB | the level is set by a game parameter's curve, not decided offline: **if the host never sets that parameter these are silent too** (the user heard no sense sound? not reported); worth a look next |
+
+## Lead correction and review of the follow-up (claude, 2026-10-13)
+
+- **My review of round nine was wrong where it said shots one and two are "posted and not heard".** They are heard. I had measured
+  the whole band against GTA's ambience and lined the csv up with the video by the files' lengths. With the band above 2 kHz and the
+  recording's own clocks (combat_frames.csv's raw_ns, the wav's start_raw_us, the plugin's offset_us), p-rb-20261013-154.. has a clear
+  burst at each of the three shoots (level 60 -> 850) and a larger one at the third hit.
+- **What the user heard ("audio seems desynced with his actions") was the clips' cut, not the game:** combat_check.py and
+  threat_check.py cut the wav 180 ms late, the lag of GTA's OWN sounds (demo_video.AUDIO_LAG_US), while the hosted sounds come from
+  the plugin's Wwise engine with almost none; and a wav that starts after the video was cut at 0 instead of delayed. In every clip
+  with sound the hosted sounds sat about 0.2 s before their picture. Fixed in both scripts (HOSTED_AUDIO_LAG_US = -25 ms, measured;
+  `-itsoffset` when the wav starts later); the six recordings re-cut from their mkv and wav: in the web shots' clip the bursts start
+  at 0.49, 1.29, 2.12 s against the shoot rows at 0.48, 1.28, 2.12 s.
+- The follow-up's change (an emitter is placed before its first post; a refused post is logged) is merged: harmless, and `grep
+  refused data/gta/ctl/wwise.log` is 0 after the live runs. Its `wwise_resolve_host` passes; its table's doubts stay open: the spider
+  sense's three warning events have a static gain of -98 .. -93 dB set by a game parameter the host may never set (are they heard at
+  all?), and Play_FOL_Player_Swoosh_Dodge has media for one of its three sounds.
