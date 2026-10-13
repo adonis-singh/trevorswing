@@ -209,6 +209,8 @@ weight +0xbc); the ground component at +0xfec; the selection's six predicates; w
 
 **Nothing is hosted and nothing in the plugin's behaviour changes.**
 
+**Since claude-camhost round one: the selection is ported (section 7); it replaces step 4 of the list below and corrects section 1c.**
+
 **Next steps, in order** (what a host needs first comes first)
 1. The shape test (0x993c20 with 0x36b03d0 and 0x2af2570's sphere and cylinder; type 4 for the close mode) and the CloseMode condition 0x9962a0, each
    with an exe oracle; then RuleFacts::InShape and ::CloseMode have a ported answer and a hosted mover has MSM2's close mode. A take with round
@@ -474,3 +476,93 @@ ModifyType +0x2c, BlendType +0x30, DurationType +0x34, Duration +0x38, GainIn +0
    defaults out).
 4. Host it behind the camera frame in ported.cpp only when the whole update replays against a take; the hit effects (already ported) then ride on it, with
    its phase-out live for the first time. Until then the follow camera stays.
+
+## 7. Selection, enter, host (claude-camhost; log docs/log/claude-camhost.md)
+
+### 7a. When the combat camera is the hero's **[exe: disassembly; oracle; take]**
+
+Ported: port/camera/combat_selection.cpp, msm2/combat_selection.h; oracle tests/camera/combat_selection_oracle.cpp; replay tests/host/combat_selection_replay.cpp.
+Two functions decide, both on the hero camera manager `cm` (the object 0x10665a0 updates; its follow camera's handle is +0x1a8, its combat camera's +0x1ac,
+the one last chosen +0x1b8):
+
+1. **0x105ba80, the manager's batch update** (0x105a570 walks the managers; `ActivationWeigh`), once a frame: it weighs the manager's enemy list (+0x1320,
+   at most 64 actor handles, count +0x1420; the update 0x10665a0 copies it each frame through 0x36a8a70 from the component at the handle +0x25c, whose
+   class is not read: 19 .. 26 enemies in dev/camera-5, the whole yard) into the **wanted byte +0x142c**. Each enemy that resolves and has no RidableRider
+   component adds `1 - t`, t its distance from the hero between `PerEnemyMinDist` and `PerEnemyMaxDist` of CombatCameraConfig.Activation: **CombatCameraOff
+   20 .. 30 m while the combat camera is not the active one, CombatCameraAlreadyOn 30 .. 50 m while it is** (the install; the class defaults are 15 .. 30
+   for both). While the hero moves faster than 1 m/s (vf27 of [cache+0xf0]: speed and direction; the function is not identified) an enemy behind him (the
+   flat direction to it against his direction at -0.7 or less) and farther than CombatCameraOff.PerEnemyMinDist adds nothing. The byte is 1 when the total
+   reaches **ActivationThreshold 0.6**. So: one enemy within 24 m switches it on (20 m: weight 1; 24 m: 0.6), two at 27 m do; once on, one enemy within
+   38 m keeps it; running away with every enemy behind and beyond 20 m drops it at once. It also writes the count weighed (+0x1424) and the last weighed
+   handle (+0x1428).
+2. **0x1065590, the selection** (`Select`), once a frame from the update, in this order:
+   - A hold-off time +0x12d0 above 0.0001 s counts down and nothing else happens (reason 8). 0x1060f20(cm, seconds) raises it (max); its one direct caller
+     is HeroStateWallCrawlToJumpLocal's vf13; the takes have about 3 s of it before the first fight (who set it there is not read).
+   - In mode 4 of the table at [cache+0x78] (0x1069280) the follow camera is asked for at once if the combat camera is the active one.
+   - **Reasons for the follow camera** (mask +0x1310): 1 one of the hero's macro flags 0x3d5004 ([cache+0xa8] +0x4c); 2 macro flag 2 outside
+     HeroStateMeleeParkourPivot; 0x100 the component [cache+0x1c0] saying no (0x10cb0d0: inside a CameraContextVolume, or bit 1 of the hero's byte
+     +0x770); 4 HeroStateSwingJump without macro flag 0x2000; 0x10 HeroStateFall for more than 1 s; 0x20 HeroStateSyncedAnimAttach; 0x40
+     HeroStateWallCrawlEnter and the six WallCrawlTo* exits; and without a bit: HeroStateWebYankCollectible, and **HeroStateWebZip and HeroStateWebLineFire
+     (without bit 4 of the state's +0x1d8) keep whichever camera is the active one** (they overwrite the answer so far). Macro flag 0x80000 overrules a
+     reason while the combat camera is the owned one ([cm+0x48] +0x20) and no script holds the camera.
+   - With a reason for the follow camera, or the script word [[cache+0x120] +0x68] not zero: follow (reason 0x80).
+   - **Else the combat camera is wanted when one holds**: the volume component said yes; the combat camera actor's CombatCameraPreRotate component is in
+     a mode (0x9d8a90: its byte +0x54); its context blender holds a full timed entry (0x9ca240) or has something on layer 4 (0x9ca220: the moves' and
+     the Hero::CombatCameraManager's contexts, section 1g); **the wanted byte**; the hero's CombatCameraManager is in mode 2 (0x10395d0: its pivot blend
+     is on); the debug global 0xc1e5a60 is 1. Then the clock +0x12c8 is stamped while either camera is the active one.
+   - **Else the active combat camera is kept for Activation.DeactivationDelaySecs (4 s in the install; class default 5) after the last stamp**; else the
+     component at +0x1314 may still ask for it (0x8b4a90: its +0x4a4 object's byte +0x120 is 2; the handle is 0 in every take); else follow (reason 0x80).
+   - Gates: +0x130c not zero forces the combat camera, +0x1308 not zero forbids it (unless the pivot blend is on); the global 0x99e7658 (1 in the
+     image) is 2 for always, 1 for the reasons, else never. **Bit 5 of the hero's byte [[cache+0x250] +0x76f] keeps the follow camera while it is the owned
+     one** (reasons 0 and the wanted byte 1 with the follow camera: 134 calls of dev/camera-5; what sets the bit is not read).
+   - The request goes out only at a change of the owned camera: 0x105eb60(cm, -1) for the combat camera, 0x105f0e0(cm, -1 or 0.4 with a script, 0) for
+     the follow camera. +0x1b8 gets the chosen handle, the byte +0x12de is cleared.
+   "Active" is the camera system's answer for the manager's player (0x9efee10): the camera it blends to (0x2985540), else the current one (0x2985910).
+
+Section 1c's reading is corrected by this: reason 8 is the hold-off time (not a hero state's), reason bit 7 is "no reason for the combat camera or a
+reason against it" (not 0x8b4a90 alone), and the distance to the enemies is not in the selection but in the batch update.
+
+| function | oracle cases | code mutants (mismatches of 6,000,000 checks) | replay |
+|---|---|---|---|
+| 0x1065590 with 0x1069280, 0x10cb0d0, 0x9d8a90, 0x9ca240, 0x9ca220, 0x10395d0 / 0x9d5df0, 0x103b5f0, 0x8b4a90 / 0x329f0b0 (the predicates run as the exe's own code on fake objects) | 1,000,000 of 2,000,000 (half with their numbers on the thresholds), 0 mismatches: the manager's 0x1440 bytes, the request and its blend time, the pivot blend's call | hold-edge 33111, hold-dt-edge 10942, hold-dt-nan 3854, back-time-swap 90537, cinematic-chosen 9504, macro-mask 555, macro2-pivot 143488, macro2-stateless 25548, swingjump-flag 28494, fall-edge 11787, zip-adds 1639, linefire-bit 5691, yank-dropped 12346, wallcrawl-before-zip 105795, overrule-bit 19466, overrule-active 22447, pivot-owned 49944, script-ignored 57995, stamp-combat-only 29288, stamp-always 121428, keep-edge 3712, keep-nan 902, keep-double 746, keep-owned 15065, far-unresolved 15978, wanted-ignored 59794, prerotate-ignored 10079, debugforce-any 2646, gate-debug 19678, gate-force 72388, block-pivot 7794, herobyte-bit 66688, follow-guard 59940, combat-request-active 144872, clear-12de 875198, pending-ignored 52577, holds-nan 49, holds-byte 79819, layer-bit 48648, mode-order 11219, volume-bit 80628, volume-nohero 39788, far-kind 12546; **0, equivalent**: overrule-script (with a script word the answer is the follow camera whether or not macro flag 0x80000 overrules the reason) | **every cm_select call of eight takes: 42,822 calls, 0 differ** (dev/camera-5 4616, camera-2 3506, camera-3 5109, camera-4 6190, camera-6 6009, camera-7 5611, camera-8 5889, hitfx-6 5892): the mask, the stamp, the hold-off, +0x12de, the chosen camera, and a request for the combat camera on exactly the frames of the mover's enters (33 enters). 34,063 calls replay with the read inputs alone; 8,759 need one or two searched inputs (below) |
+| 0x105ba80 | 1,000,000 (6,092,386 enemies weighed), 0 mismatches | dists-swap 95093, behind-edge 1938, behind-dist 605, behind-dist-edge 1823, speed-edge 2766, range-eps 7588, equal-half 4952, below-nan 4354, threshold-edge 37010, rider-counted 240825, nowhere-zero 7410, handle-slot-mask 363044, flat-zero-edge 40, flat-with-height 172, distance-flat 1328, distance-zero-edge 11766, clamp-order 50130 | **none**: the enemies' places and the hero's speed are in no dump. The takes agree in kind (dev/camera-5: the byte goes 0 -> 1 with 19 enemies listed at frame 3730 and 1 -> 0 at 5001 on the way out). Hooks for a take: re/specs/enemyreact/combat_selection.spec |
+
+**What the replay reads and searches.** Read: the frame time, the manager's words before the call (cm_select), the cameras' handles and the chosen one
+(cam_cm), the wanted byte, the hero state's class and the time in it (state_enter; a Local class counts as its base), DeactivationDelaySecs from the install.
+Kept by the replay: the owned camera (taken as the camera system's active one), the clock between stamps. **Searched** (no dump has them; tried only when
+the read inputs do not give the take's words): one of the macro flags 0x3d5004 (the calls with reason 1: 542 in dev/camera-5, 6,682 in all), macro flag
+0x2000 (a SwingJump without reason 4: 1,037), bit 5 of the hero's byte (1,102), a script's camera (7, dev/camera-8), the fall's second counted a frame
+the other way (10). Never needed: another reason for the combat camera than the wanted byte, the far reason, macro flags 2 and 0x80000, the other camera
+still active. A searched replay absorbs mutants (the list in the log): against it fail only swingjump-flag (79 calls of dev/camera-5), herobyte-bit (134),
+stamp-combat-only and wanted-ignored (62 of dev/camera-4); the oracle is the check, the replay shows the rule on real frames.
+
+### 7b. The switch between the two cameras **[exe: read, not ported]**
+
+The camera system blends (0x35df670 on 0xa196530 with a request built by 0x2984ae0: +0x40 the blend type, +0x54 the time, +0x5c / +0x60 0.2 / 0.2, +0x70
+flags; the node blend itself is ported: port/camera/blend.cpp, 0x2987f60). The request functions choose the time:
+- **0x105eb60(cm, time), to the combat camera**: nothing if the override camera +0x200 is the owned one or the combat camera is already the active one.
+  A time below 0 (the selection's -1) becomes **0.25 s with the pre-rotate component in a mode, else 0.5 s when the blender holds a full timed entry
+  (0x9ca240), else 2.0 s**; 0 with the manager's byte +0x1270 or +0x12de set. Type 1 (the from pose follows the to node), flags 0x81, +0x58 = 8.0. With
+  the follow camera active the follow camera actor's component 0xc1fe940 is copied onto the combat camera actor's (0x33336f0): the combat camera
+  starts from the follow camera's angles.
+- **0x105f0e0(cm, time, mode), to the follow camera**: a time below 0 becomes **0.75 s** (the selection passes 0.4 s with a script's camera); 0 with
+  +0x1270; with mode 0 and the combat camera active the component 0xc1fe940 is copied the other way, and **the time is 0 (a cut) when the combat
+  mover's byte +0x1079 is set** (0x995030: the collision scale past its limit). Type 0. The rest of the function (the FollowController's update with
+  0.01 s, the user config, 0x105def0, 0x99a5c0, 0x1062c30) is not read.
+- The mover's enter vf12 0x990180 runs inside the request (the takes: ccm_enter on the request's frame, with a snapped solve of dt 0); the reset vf10
+  0x9906a0 fires in no take.
+Neither request function has an oracle or a port; the times above are read from the listing.
+
+### 7c. Not done, and what a host needs **[plan]**
+
+Not ported: the two requests (7b), the mover's enter 0x990180 and reset 0x9906a0, Camera2::CombatCamera 0x986f20 / 0x987190, the Hero::CombatCameraManager
+(its mode word +0xc0, its puts on layer 4), the put's nine callers. **Nothing is hosted.** A host cannot build the mover's image from nothing: the
+constructor's words and the enter's (the config pointer +0x3d8, the stick config copy +0x70, the zoom entry, the frame matrix +0x1018, the handles
++0xff0 .. +0x1014) are in no port; every replay starts from a take's image. So the order for the first host is: the mover's constructor defaults and the
+enter (with the take's five enters of dev/camera-5 and the two of dev/camera-8 as replays: ccm_enter has the image before and after), then the host object
+(the selection each frame with the answers below, the request's blend by port/camera/blend.cpp with 7b's times, the blender's update, vf13's steps, the
+solve). The selection's inputs in the host: the wanted byte from `ActivationWeigh` over GTA's peds in the fight **[ours: which peds are the list]**; the
+macro flags and the state classes from the hosted hero (the mapping of the host's moves to the fourteen classes is to be written); the volume, the
+pre-rotate, the script word, the far component, the hero's bit 5: no **[ours]**; the blender's two answers from the hosted blender's image
+(`BlenderHoldsCamera`, `BlenderLayerOn`); the active camera from the host's own blend.
+
