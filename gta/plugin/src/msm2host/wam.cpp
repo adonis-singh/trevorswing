@@ -466,7 +466,12 @@ void HostWam::impactSound(uint32_t i) {
     const WorldPed* ped = pedInfo(actorOf(Get<uint32_t>(c, 0x1154)));
     if (!ped) throw std::logic_error("HostWam: a synced impact on the hero");
     const wam::WamMove* m = move(Get<uint32_t>(c, 0x1160));
-    ImpactSound s{ped->entity, {ped->m.r[3].x, ped->m.r[3].y, ped->m.r[3].z}, ped->dead, data, !(c[0x1189] & 8), 0, m && (m->selector & msm2::melee::kActiveFinisher)};
+    // IsDead is the target's state after the impact's own damage (the request 0xaf55e0 comes before the sounds). The host's damage of the move is the state's
+    // release of the start packets (World::hitPed), which the world's snapshot of the ped shows a frame later: when the release and the impact fall on one
+    // frame the snapshot still says alive. The move's packet for this ped kills it by DamageIncoming's rule (every hit under the one-hit rule).
+    bool dead = ped->dead;
+    for (const WamHit& h : moveHits_) dead = dead || (h.ped == ped->entity && (g_oneHit || ped->health - h.packet.amount <= kPedDeadHealth));
+    ImpactSound s{ped->entity, {ped->m.r[3].x, ped->m.r[3].y, ped->m.r[3].z}, dead, data, !(c[0x1189] & 8), 0, m && (m->selector & msm2::melee::kActiveFinisher)};
     if (s.comboDepthSet) {
         s.comboDepth = m && m->def[0x1d8] == 0 ? float(Get<int32_t>(m->def, 0x1dc)) : 0.0f;
         c[0x1189] |= 8;

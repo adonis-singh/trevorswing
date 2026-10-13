@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <map>
 
+#include "actor_events.h"
 #include "hit_effects.h"
 #include "msm2/math.h"
 #include "recording.h"
@@ -27,6 +28,36 @@ struct Seen {
     std::vector<float> offset, clipTime;  // per frame after the start
     std::vector<uint8_t> state;
 };
+
+// An X move on the rig's ped to its impact: the ImpactSound HostWam queues for HeroAudio (ApplySounds 0xaf6ac0's inputs). The ped is alive in the world's
+// snapshot on every frame, as it is in a game on the frame the state releases the move's hit and the impact falls on that same frame.
+std::vector<ImpactSound> ImpactOf(const char* const* argv, float health, bool oneHit) {
+    const bool rule = std::exchange(g_oneHit, oneHit);
+    WorldPed ped = Rig::FacingPed();
+    ped.health = health;
+    Rig r(argv, ped);
+    r.hero.impactData = {{0xb2dda91f, msm2::wam::Crc32Name("kImpact_Light")}};
+    r.hero.clipOn = true;
+    r.hero.clip.rate = 1.0f;
+    r.hero.clip.duration = FakeHero::kDuration;
+    r.hero.clip.phase = 0.0f;
+    takeImpactSounds();
+    const Pick p = Press(r, kX, 12);
+    if (!p.found || !r.wam.start(p.move, 0)) throw std::runtime_error("the X move did not start");
+    r.wam.takeStartHits();
+    std::vector<ImpactSound> out;
+    for (int f = 0; f < 110; ++f) {
+        const float t = float(f) * kDt;
+        r.hero.clipOn = t < FakeHero::kDuration;
+        r.hero.clip.phase = t / FakeHero::kDuration;
+        r.wam.setRealDt(kDt);
+        r.frame(0);
+        r.wam.takeHitFx();
+        for (ImpactSound& s : takeImpactSounds()) out.push_back(std::move(s));
+    }
+    g_oneHit = rule;
+    return out;
+}
 
 Seen Finisher(const char* const* argv, const msm2::hitfx::Config& config, std::vector<std::pair<uint32_t, uint32_t>> payload) {
     Seen out;
@@ -254,6 +285,14 @@ int main(int argc, char** argv) {
             Check(std::fabs(yawEnd) < 0.05f && std::fabs(rollEnd) < 0.01f && !fx.tracking(), "after the move the yaw returns at the reset gain and the roll at its own; the tracking is off");
         }
         TakeLens(argv[1], config);
+        // ---- the impact's IsDead (the sounds of a kill): the move's own hit kills the ped although the world's snapshot still shows it alive (the game's
+        // sessions of 2026-10-13: about one kill in three voiced as a hit that does not kill, when the hit's release and the impact fell on one frame).
+        {
+            const std::vector<ImpactSound> kill = ImpactOf(rigArgv, 150.0f, true), spare = ImpactOf(rigArgv, 100000.0f, false);
+            Check(kill.size() == 1 && kill[0].dead && !kill[0].finisher,
+                  "an X move's impact on a ped the snapshot shows alive, under the one-hit rule: one ImpactSound, IsDead set (the kill's death voice and killing haptic)");
+            Check(spare.size() == 1 && !spare[0].dead, "without the rule and with health the hit leaves above the dead line: IsDead clear");
+        }
     } catch (const std::exception& e) {
         std::printf("FAIL  exception: %s\n", e.what());
         return 1;
