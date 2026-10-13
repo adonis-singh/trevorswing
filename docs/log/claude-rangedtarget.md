@@ -1807,3 +1807,21 @@ A fatal with "is not hosted" names the path; a fatal at start naming Spider-Man2
 2. The slow motion's frame: with the lead, whether FinisherFeel's block in Ported::step moves after the hero's states (then the manager's update is in the event's
    frame, as MSM2's). The new take for a replay. A host test with a target in the air (the shots' dt) and one that sees the channel's clear.
 3. The melee air states' air assist (0x10b9400 with kinds 2 .. 4 and a delay; air.cpp `SlowMotion`) can use the same port: what counts the delay down is not read.
+
+## Lead review of round nineteen (claude, 2026-10-13)
+
+Cherry-picked on main 26eb02d6a in data/worktrees/claude-phase1; whole tree built; the plugin's cross build passes (gta.sh reload),
+and the plugin starts with the new read of Spider-Man2.exe's embedded settings (no fatal).
+- [run] hero_timescale_oracle, timescale_oracle, timescale_replay, state_air_fire_oracle / _replay, the weapon oracles and replays,
+  webshooter_host, airfire_host, finisher_feel_host, into_collision_host, hit_audio_host and the neighbours: 31 of 31 pass.
+- Lead mutant: the manager's epsilon one bit larger (0x38d1b718): hero_timescale_oracle fails (airfire_host does not see it). Restored.
+- Live (GTA, plaza), no fatal line:
+  - r19-air2-20261013-074617 (`--button RB --presses 2 --gap 0.3 --jump 0.3 --survive`): jump 31, air_fire 76, fall, jump_land_idle.
+    combat.csv's dt: 0.0167 s through the jump, 0.0154 on the first air_fire row sampled, then 0.0084 s (the world at 0.5) for about 55
+    rows with one row of 0.0121 between the shots, 0.0098 at the way out and 0.0167 again 12 rows before the fall. Not looked at as
+    video; the hero's own speed in it was not measured.
+  - r19-air1 (one shot): air_fire 46. r19-rb4: dead at 3.25 s. r19-tap (0.15 s) fires; r19-hold (0.4 s) does not.
+- Known and the worker's: the slow motion is one frame late on the host (FinisherFeel's resolve sits before the hero's states);
+  the threats' frame and the web status timers run on the hero's dt while it lasts.
+- Next: the hand pick 0x115bae0 and 0x187cc70, 0x4bfa40 / 0x4bc740, 0x28c7f70, the Firing state's animation side; the place of
+  FinisherFeel's block in the frame against MSM2's order (it would remove the one-frame lag for the finisher's events too).
