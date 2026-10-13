@@ -1672,3 +1672,20 @@ A fatal with "is not hosted" names the path (stance 2, a prefire, another weapon
 3. Item 4: 0x4bfa40 / 0x4bc740, then 0x28c7f70.
 4. The state's animation side (0x146f1c0, 0x146f0e0, 0x146f340, 0x14702a0, 0x1470990, 0x1470e70, OnExit 0x146ea70 with the manager's 0x115ca50 / 0x115caa0),
    what sets +0x128, and the shot's slow motion in the air (then kAirFiringSeconds and kAirOverSeconds go).
+
+## Lead review of round eighteen (claude, 2026-10-13)
+
+Cherry-picked on main 9ce1836bb in data/worktrees/claude-phase1 with claude-hitfx round thirteen; whole tree built.
+- [run] state_weapon_firing_oracle, state_weapon_firing_replay, state_weapon_poll_oracle, state_weapon_poll_replay (now ctest names),
+  state_weapon_config, webshooter_host, airfire_host, webstrike_host, webwhip_host, webthrow_host, melee_weblines_host and six
+  neighbours: 17 of 17 pass.
+- Lead mutant: the update's fire test `time > fireTime` for `>=`: state_weapon_firing_oracle fails (the replay passes with it: no
+  take has a time equal to the threshold, which is the gap the worker's boundary cases closed). Restored.
+- Live (GTA, plaza), no fatal line: r18-rb4-20261013-065352 (four taps at 6 m: stationary_fire, dead at 3.25 s, as r17-rb4);
+  r18-tap (`--hold 0.15 --survive`: fires); r18-hold (`--hold 0.4`: no shot, idle); r18-wall (`--dist 8.6 --heading 100`: the script's
+  ALIVE / rc=1 as every wall run; sheet not looked at this time, r17-wall's was); r18-air (`--presses 2 --gap 0.3 --jump 0.3
+  --survive`: jump 31, air_fire 57, fall, jump_land_idle).
+- Corrected by this round: the shot's "3 frames from idle, 2 on re-entry" was a reading of the takes' frame times; the rule is
+  HeroGadgetConfig.DefaultFireTime 0.0333 s on the hero's clock, from the install.
+- Next: the hand pick 0x115bae0 and 0x187cc70, TapMaxHoldTime's source (lead: QuickSelectData.MaxButtonTapHoldTime 0.25 in
+  hero_gadgetconfig.config), 0x4bfa40 / 0x4bc740, 0x28c7f70, the air shot's slow motion.

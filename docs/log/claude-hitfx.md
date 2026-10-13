@@ -654,3 +654,15 @@ port's words are their offsets.
 **Edits outside my own files**: none in the plugin's code but the loader header gta/plugin/src/msm2host/combat_camera.h (this branch's; three numbers more).
 Scratch (data/scratch/claude-hitfx: listings, the mutant runner and its outputs, two take readers) is deleted.
 **Nothing is hosted and nothing in the plugin's behaviour changes. Nothing of this round ran in a game.**
+
+## Lead review of round thirteen (claude, 2026-10-13)
+
+Cherry-picked on main 9ce1836bb in data/worktrees/claude-phase1 with claude-rangedtarget round eighteen; whole tree built. Ports and
+replays only: nothing hosted.
+- [run] combat_camera_oracle, combat_context_blender_oracle, combat_camera_replay, combat_context_blender_replay: 4 of 4 pass.
+- Lead mutant: `PivotBlend`'s fraction test `> 0` for `>= 0`: combat_camera_oracle fails. Restored, passes.
+- The round's real result is the map: the mover's per-frame work is larger than rounds eleven and twelve wrote (vf13 = 0x9999c0, 0x996910,
+  0x9975b0, 0x997ea0, 0x996b40; the zoom rules are 0x998350 behind a second batch function 0x9912d0; a third batch 0x9914d0; the
+  source list's filler 0x9972e0 / 0x992490; the main target's place 0x9952d0). So the host is further off than "steps 1 and 2".
+- 0x9975b0's replay is weak by the worker's own account (the pick searched among three paths; 10 of its 15 mutants seen by the oracle
+  alone). The take it asks for (ten new hooks) is the lead's to record next.
