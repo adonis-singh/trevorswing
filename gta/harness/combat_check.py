@@ -21,6 +21,18 @@ import gtactl as g
 HARNESS = Path(__file__).resolve().parent
 
 
+def joaat(name: str) -> int:
+    """GTA's hash of a model name (Jenkins one-at-a-time over the lower-case name)."""
+    h = 0
+    for c in name.lower().encode():
+        h = (h + c) & 0xFFFFFFFF
+        h = (h + (h << 10)) & 0xFFFFFFFF
+        h ^= h >> 6
+    h = (h + (h << 3)) & 0xFFFFFFFF
+    h ^= h >> 11
+    return (h + (h << 15)) & 0xFFFFFFFF
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--peds", type=int, default=2)
@@ -40,6 +52,10 @@ def main() -> None:
     ap.add_argument("--jump", type=float, default=0.0, help="jump (A) this many seconds before each press (the air shot)")
     ap.add_argument("--whip-rb", type=float, default=0.6, help="WHIP: seconds into the Y hold at which RB goes down (held 0.4 s; the line fire asks at 0.83 s)")
     ap.add_argument("--tail", type=float, default=4.0, help="seconds recorded after the last press (the combat stance lasts 5 s after a fight)")
+    ap.add_argument("--timed", type=int, help="after each X press, X again this many frames after the hero's impact (negative: before it; the window is "
+                    "6 frames either side): MSM2's timed impact, whose sweetener is 8d071f4b in the csv's audio_posts")
+    ap.add_argument("--object", help="a prop model spawned --object-dist ahead (the hero's strike throws it)")
+    ap.add_argument("--object-dist", type=float, default=1.2, help="metres from Trevor to the spawned prop")
     ap.add_argument("--armed", action="store_true", help="the peds hold a pistol (the Web Whip takes it: Y held on an armed ped)")
     ap.add_argument("--back", action="store_true", help="the peds stand with their backs to Trevor (the stealth takedown's unaware target)")
     ap.add_argument("--shot-gap", type=float, default=0.3, help="seconds between the contact sheet's frames")
@@ -83,6 +99,21 @@ def main() -> None:
         if a.weaken:
             g.send(f"native SET_VEHICLE_ENGINE_HEALTH v i:{veh} f:300")
         v0 = g.vec(g.parse(g.send(f"entity {veh}"))["pos"])
+    obj = None
+    if a.object:
+        # a prop through the natives (the ctl has no spawn command for one): the model's hash is GTA's joaat of its name
+        model = joaat(a.object)
+        g.send(f"native REQUEST_MODEL v u:{model}")
+        for _ in range(100):
+            if g.send(f"native HAS_MODEL_LOADED b u:{model}") == "1":
+                break
+            time.sleep(0.05)
+        else:
+            raise RuntimeError(f"combat_check: the model {a.object} did not load")
+        obj = int(g.send(f"native CREATE_OBJECT i u:{model} f:{x + fx * a.object_dist:.2f} f:{y + fy * a.object_dist:.2f} f:{z:.2f} b:0 b:0 b:1"))
+        g.send(f"native PLACE_OBJECT_ON_GROUND_PROPERLY b i:{obj}")
+        time.sleep(0.5)
+        o0 = g.vec(g.parse(g.send(f"entity {obj}"))["pos"])
     time.sleep(1.5)
     since = g.out_size()
     g.send("log combat")
@@ -100,6 +131,25 @@ def main() -> None:
                 continue
             if g.send(f"native IS_PED_DEAD_OR_DYING b i:{p} b:1") == "1":
                 dead_at[p] = time.time() - t0
+
+    timed = 0
+
+    def timed_press() -> bool:
+        """X again a.timed frames after the hero's impact: the status word enemy_hero=attack/time/impact/.. is the hero's synced attack, its clip time and
+        its SyncedAnimImpactEvent's time (-1 without one), read once per ctl round trip (a frame or two)."""
+        end = time.time() + 1.5
+        while time.time() < end:
+            word = next((w for w in g.send("swing").split() if w.startswith("enemy_hero=")), None)
+            attack, t, impact = (word or "enemy_hero=0/0/-1").split("=", 1)[1].split("/")[:3]
+            if attack == "1" and float(impact) >= 0.0:
+                wait = float(impact) - float(t) + a.timed / 60.0
+                if wait > 0:
+                    time.sleep(wait)
+                g.send("pad buttons=X")
+                time.sleep(a.hold)
+                g.send("pad off")
+                return True
+        return False
 
     for n in range(a.presses):
         if a.jump and n == 0:
@@ -119,6 +169,8 @@ def main() -> None:
             g.send(f"pad buttons={a.button}")
             time.sleep(a.hold)
         g.send("pad off")
+        if a.timed is not None and a.button == "X":
+            timed += timed_press()
         end = time.time() + a.gap
         while time.time() < end:
             poll()
@@ -153,6 +205,12 @@ def main() -> None:
         v1 = g.vec(g.parse(g.send(f"entity {veh}"))["pos"])
         print(f"vehicle {veh}: moved {math.dist(v0, v1):.1f} m, engine health",
               g.send(f"native GET_VEHICLE_ENGINE_HEALTH f i:{veh}"))
+    if obj:
+        o1 = g.vec(g.parse(g.send(f"entity {obj}"))["pos"])
+        print(f"object {obj}: moved {math.dist(o0, o1):.1f} m")
+    if a.timed is not None:
+        posts = sum(r.get("audio_posts", "").count("8d071f4b") for r in rows)
+        print(f"timed presses: {timed} of {a.presses}; perfect-hit sweetener posts (8d071f4b): {posts}")
     events = [l for l in g.out_lines(since)[0] if l.startswith("0 evt") and ("fatal" in l or "notice" in l)]
     for e in events[-8:]:
         print("event:", e[:300])
@@ -169,7 +227,7 @@ def main() -> None:
         g.send(f"delete {veh}")  # a kept game's next session starts without the wreck
     fatal = any("fatal" in e for e in events)
     g.send("one_hit 1")
-    for e in peds + ([veh] if veh else []):
+    for e in peds + ([veh] if veh else []) + ([obj] if obj else []):
         g.send(f"delete {e}")
     sys.exit(1 if fatal or (not a.survive and len(dead_at) < min(len(peds), a.presses)) else 0)
 
