@@ -232,7 +232,7 @@ bool GenericAirReact(uint8_t* behavior, const uint8_t* slot, uint32_t hit, Gener
   const uint8_t* mover = env.Mover();  // read unchecked, as the exe
   float velocity[3];
   env.MoverVelocity(velocity);
-  const bool offGround = !(Bits(0x3dcccccd) >= Get<float>(mover, 0x6dc));
+  const bool grounded = !(Bits(0x3dcccccd) >= Get<float>(mover, 0x6dc));  // the mover's clock: more than 0.1 s on the ground (it is below 0 in the air)
   if (damager) {
     float d[3], b[3];
     env.Position(damager, d);
@@ -248,7 +248,7 @@ bool GenericAirReact(uint8_t* behavior, const uint8_t* slot, uint32_t hit, Gener
     const Vec3 n = NormOr(away, forward);
     dir[0] = n.x, dir[1] = n.y, dir[2] = n.z;
   }
-  if (offGround) {
+  if (grounded) {
     Unit2(dir[0], dir[2]);
     dir[1] = 0.0f;
   }

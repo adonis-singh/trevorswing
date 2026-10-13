@@ -434,3 +434,109 @@ The generic react on the host (round twenty-three, tests/host/webthrow_host.cpp)
 the real launcher lifted; the air react starts above 1 m (the host's WAMTarget ground flag is kept within 1 m, wam.cpp PedTargetFlags), so the ground
 generic react (0x4b5c70 through GenericReact, which needs "near the ground" within the same 1 m) is not reachable on the host as built. No input of the
 hero's reaches either: his picker starts air moves at a lifted ped and the launcher outlasts the lift.
+
+
+### Round twenty-four: BotStateKnockUp, ported (2026-10-13)
+
+BotStateKnockUp (vtable 0x5303538, class info 0x3f5ba0; the state the knock up node's executor 0x4b89b0 and the generic air react 0x4b55e0 start) is
+ported in port/bot/knock_up.cpp (msm2::bot::KnockUpEnter, KnockUpPlan, KnockUpAim, KnockUpPhase, KnockUpMotion, KnockUpRate, KnockUpUpdate) and its
+executor in port/bot/knock_up_node.cpp (KnockUpNode); tests/bot/knockup_oracle.cpp and knockupnode_oracle.cpp run the exe's functions beside them.
+Read from the disassembly (`re/disasm.py -a`), not from pseudocode. The state's fields are named in msm2/bot_react.h (kKu*, kKp*).
+
+Its vtable: vf2 0x8484f0 OnEnter, vf4 0x848ff0 OnExit, vf5 0x848470, vf7 0x848440 ("over": phase 3), vf8 0x848450 (with flag bit 0 never "the
+instance is gone"; else BotStateBase's), vf10 0x8497e0 Update, vf11 0x8498c0, vf28 0x847f00 (the flight's plan). The components it uses, by their
+class infos: BotStateKnockUpCommunicator 0xae3caf0 (added to the actor at the entry, vtable 0x5365660), AirCombatMotion 0xb215ce0,
+AirLauncherDamageModifier 0xad93410, CeilingCushioner 0xae90720 (added by 0xafa480, removed by 0xafa4a0), FloatInAirReactMarker 0xad97e60,
+ActorApplyShader 0xae88ed0, the WAMTarget 0xb2173d0.
+
+**The params** (0x8c bytes, state +0x78 + n): +0x24 the damager, +0x2c a shader target, +0x34 the class requested when the descent begins, +0x38 the
+class, +0x3c the damage hash, +0x40 the travel's direction, +0x4c a push velocity, +0x58 PeakHeight, +0x5c TimeToPeak, +0x60 DescendHeight, +0x64
+TimeToDescend, +0x68 TravelDistance (-1: none), +0x6c the height already risen, +0x70 -|Drag|, +0x74 / +0x78 the pull's rates, +0x7c its time,
++0x80 the clip's start time, +0x84 the request's blend, +0x88 and +0x89 the flags (the header lists every bit).
+
+**OnEnter 0x8484f0**, in its order: BotStateBase's entry; the params copied; the velocities zeroed; the bot's place kept (+0x154); the
+AirCombatMotion's handle (+0x114) and its +0xe4 set; the CeilingCushioner added; a params direction of zero becomes the actor's backward; an
+AirLauncherDamageModifier's +0x64 replaces TimeToDescend; the communicator added (its +0x60 value set to 1, its handle in +0x110); **the WAMTarget's
++0x10c |= 8 (0xfdd410(target, 8)) and its graph tags set again (0xfde140)**; the graph tag kHitDirection: Back when the travel is along the actor's
+forward (dot > 0), else Front; then the clip: without flag bit 0 the class is requested (vf26, blend params +0x84) and the clip put at its
+SyncedAnimImpactEvent when that is above 0 and at params +0x80 when that is above 0; with bit 0 only the playing instance's handle is taken. The
+bot's share of the damager's hit pause (0xaf6010). The facing (+0x148): the actor's forward (params +0x89 bit 1), else 0x32cf230 of the direction
+and the instance, else against the direction on the ground plane. The hit react component is told the damager. The mover: vf46(0) of [cache +0x98],
++0x77c |= 0x22000, +0x154 = (+0x154 & ~0x13c00) | 0x10. **A rise the bot already made** (params +0x6c > 0, below PeakHeight): the same parabola
+(g = -2 h / T^2) is entered where it has risen that far: the time (sqrt(2 g risen + v0^2) - v0) / g comes off TimeToPeak and the height off
+PeakHeight. Then vf28 (the plan), the peak event's time (+0x120: the clip's event 0x4ca735f3; without it now + (end - now) x up / (up + down)),
+the ActorApplyShader message (a shader target with its high word below 0), 0xf6cc40(actor, 0x8000) for +0x89 bit 4, phase 0, the communicator's
+point, 0xa27300, the handle of what the mover stands on (+0x11c), 0x3514e50(mover, -10, -10, 4 pi) unless +0x89 bit 5, mover +0x154 bit 23 for
++0x89 bit 2 (else 0x351f9a0 with the damager for bit 3), the message 0x4584b172 for bit 6.
+
+**vf28 0x847f00, the plan**: time left up +0x124 = max(TimeToPeak, 0.033), down +0x128 = max(TimeToDescend, 0.033) (the modifier's again); gravity up
++0x12c = -2 PeakHeight / up^2, down +0x130 = -2 |DescendHeight| / down^2; the vertical velocity +0x138 = 2 PeakHeight / up. For a TravelDistance of
+0 or more: without flag bits 1 and 2 the clip's root travel over up + down (0x28cbd60 from the clip's time, times the actor's scale; its ground
+length with flag bit 3, else its length) gives the scale +0x134 = TravelDistance / that travel when the clip travels more than 1e-4; when +0x134
+stays 0 the velocity +0x13c is the direction times TravelDistance / (up + down), or under a drag d: TravelDistance d / (exp(d (up + down)) - 1); its y
+only without flag bit 3.
+
+**The phase 0x84a6b0** (+0x104, a value of 0x3676910 with the one before and its time): 0 the rise, 1 the rise while the hero comes for the bot, 2
+the descent, 3 over. With flag bit 4 a damager time 0xae1dd0(actor, damager) below 0 ends it (3). 0 -> 1 when the communicator's +0x4c is 2 or 3;
+1 -> 0 when it is 4 (2 when no time is left); 0 or 1 -> 2 when the time to the peak is out (the communicator's point is cleared). On the first
+frame of 2 (the value's changed bit) the class of params +0x34 is requested (blend -1) and, for a looping instance, put at a drawn place. 2 -> 3
+when the time of the descent is out, **or the mover's +0x6dc is above 0: the mover is on the ground**. +0x6dc is a clock, not a height (rounds
+twenty-one and twenty-two called it "the ground distance"): in dev/enemyreact-2 it is 17.42 on the knock up's first frame (seconds on the ground),
+-0.017 on the next and 0.0167 lower every frame of the flight (seconds in the air, negative). The mover's height above the ground is its +0x6e0,
+and +0x440 holds the same value (0.37, 0.52, 0.67 .. 2.97 m in that flight). So 0x4b55e0's test `!(0.1 >= mover +0x6dc)` (round twenty-two) is "the
+bot has stood on the ground for more than 0.1 s", not "is more than 0.1 m off it".
+
+**The motion 0x849a60**: in phase 1, when the communicator's +0x58 (the time the hero still needs) is more than the rise has left, the rise is
+planned again from here: PeakHeight = vy x left / 2 (what the parabola still rises), TimeToPeak = min(2.5 x max(event + 0.33 (end - event) - now, 0),
+that time) when above 0.033, no travel. The step: in phases 0 and 1 min(left, dt) with the rise's gravity; in 2 dt x (1 + s) / 2 with s =
+clamp((0x2daf300(0x9f97420, 0xb) - 0.2) x 3.33, 0, 1) and the descent's gravity (0 while the actor has a FloatInAirReactMarker with +0x48). The
+height: (v + v') / 2 x step with v' = v + g step; or, with flag bit 6 and an AirCombatMotion that answers (0xfaa950), its height (flag bit 3 is then
+set and vy = that / dt). The travel: with a root scale the clip's ground travel of the frame (anim +0x538 block, times the actor's scale) along the
+direction: velocity = length / dt x scale x direction (y 0 with flag bit 3); then the velocity moves the bot, under a drag by v (exp(d dt) - 1) / d
+with v scaled by exp(d dt). The facing is turned by the frame's root rotation unless +0x89 bit 1. Flag bit 7: the height step is never negative.
+The push (params +0x4c): capped at 20 m/s, decayed toward zero at -8 /s (0x3113b60), the frame moves by the mean of its two ends. The pull (+0x89
+bit 0): while the communicator's +0x4c is 2 or 3 the height to the damager (+0x164) is measured; each frame ExpDecay(0, height, rate, dt) of it is
+added and taken off, the rate lerped between params +0x74 and +0x78 by the pull's time. A CeilingCushioner changes the step (0xafa230). The
+actor's 0x3520520 / 0x351fd90 by the squared speed against 4. The step is handed to vf21 with the facing. **The landing**: with the mover's
+velocity (vf16) falling and the mover on the ground (+0x6dc above 0), or its fall of the frame larger than its height |+0x440|: the message 0x46ec60fc (with the mover's +0x400) and the
+state's impact 0x849190(state, what the mover touches (+0x40c, else the carrier's), up, velocity, mover +0x420); 0x849190 is also called in the
+air for a touched object at a squared speed above 1. 0x849190 is not read.
+
+**The rate 0x8494b0** (the clip's, 0.5 .. 2): with flag bit 1 the clip reaches its peak event when the rise ends ((event - now) / left; held in phase 1
+it aims a third past the event rather than run below 0.4) and its end when the descent ends; flag bit 5 caps it by the damager's time; in phase 2
+it is capped so the clip does not end before the descent.
+
+**Update 0x8497e0**: a hit-paused bot (0x342a180) only runs vf19(dt, 1); else the phase, the motion, the rate, the communicator's point 0x8496e0
+(in phases 0 and 1: the bot's place plus half the velocity times the time left, with +0x5c set: where the bot will be at the top).
+
+**OnExit 0x848ff0** (read, not ported): the loop instance is released (0x28cadb0), 0x351fd90, 0x3520050 for +0x89 bit 3; the communicator stays
+with its value set to 2 when the next state is a BotStateKnockUp again with the same damage hash (+0x7c) and its +0x4c is not 4, else it is removed;
+0xf6c950(actor, 0x8000) for bit 4; the AirCombatMotion's handle dropped, the CeilingCushioner removed (0xafa4a0), the mover's vf45, +0x77c &=
+~0x22000, +0x154 bit 4 off and bit 16 on; vf13 of [cache +0x98] unless +0x89 bit 5. vf11 0x8498c0 (read, not ported): a bot whose mover stood on a
+moving object (+0x11c) has its velocity, facing and direction taken to the world once.
+
+**The WAMTarget's "knocked up" bit** (the hero's jump to an air target asks 0xfdd430(actor, 8): +0x108 | +0x10c bit 3). Read and run on the takes:
+- SET by BotStateKnockUp's OnEnter (0x84878f: 0xfdd410(target, 8), an OR into +0x10c), at every entry, for an actor that has a WAMTarget. That is
+  the frame the knock up's executor changes the state: for a launcher the frame its synced reaction is continued by the knock up node, not the hit's.
+- CLEARED by the bot's state change, not by the state: the state machine's callback 0x3282dc0 calls the bot's vf49 0x3e6d50(bot, the new state's
+  class, its params), which calls 0xfddfa0(target): **+0x10c = 0** (every state's bits) and the graph tags again. It runs before the new state's
+  OnEnter. So the bit is on exactly while the bot is in BotStateKnockUp (to and with the frame the state machine leaves it: phase 3 by the times,
+  the landing's message, a new reaction); a knock up that follows a knock up clears and sets it in one change. Neither OnExit nor the phase clears it.
+- +0x10c is the word of the CURRENT STATE's bits: BotStateSyncedHitReact's OnEnter sets 0x40 (0x888b1f), BotStateHitReactGame's sets its own
+  (0x843d9a), four more states theirs (0x86a183, 0x878408, 0x87a13c, 0x8991e8, 0x8a0299). +0x108 is the lasting word (0x1000 on the ground, 0x800 in
+  the air: the bot's own).
+- dev/jumptoair-1 (jta_wt_set with the component's bytes before): 5870 set 0x40 with +0x10c 0 before (the launcher's synced reaction), **5879 set 8
+  with +0x10c 0 before** (the 0x40 gone: the change cleared it), the test (8) true from 5880; 5944 set 0x40 with +0x10c 0 before (the next hit's
+  synced reaction: the 8 gone), 5947 set 8, and so on at 5970 / 5981, 5998 / 6002; 6081 set 4 (the bot down). +0x108 goes 0x243000 -> 0x240800 by 5944
+  (off the ground). The hero's JumpToAirTarget starts at 5901, 22 frames after the bit.
+
+**The executor 0x4b89b0** (BotReactKnockUpNodeDef; 602 lines): the params' constructor; the damager's handle; the class = the node's +0xb4; flag bit 6
+for a move with +0xd0 bit 2; the continue test 0x4b1b70 (the node's +0x88): flag bit 0, params +0x6c = the synced state's +0xdc, the class = the
+synced state's playing instance's; the node's values (the header lists the fields); one draw u: PeakHeight x (1 + lerp(+0xe0, +0xe4, u)),
+TimeToPeak x (1 + lerp(+0xe8, +0xec, u)); a TravelDistance of 0 or more and below the node's +0xf8, for a packet with KineticMultiplier, is lerped
+to +0xf8 by the multiplier (0 .. 1); without flag bit 0 and without a class the move's react class. The direction: the base direction 0x4afdd0 by the
+node's BaseDirectionType; the hit react's impact direction replaces it when it is not zero (when it is zero and the node's +0x113 is set, the bot's
+velocity becomes the push); a direction still zero: from the damager to the bot on the ground plane. Flag bit 7 from the config's 0x3eeea0. The
+node's +0x110: the playing clip is interrupted (0x2991bd0, 0x28caf40, the message 0xae5b1092), +0x89 bit 1 is set and the start time is the playing
+clip's time. +0x89 bit 4 for the node's +0x114 or a slot type 0x4e. The state change, the behavior's phase 3, 0x4b1810, 0x4b25a0(the node's +0x140),
+0x4b1350, the effect 0x4aeac0, the wall reaction (Heavy for a travel of 4 m or more, else Light with its second member off), six flag bits.

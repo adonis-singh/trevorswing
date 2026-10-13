@@ -34,3 +34,15 @@ target_link_libraries(bot_genericreact_oracle PRIVATE swingoracle)
 add_executable(bot_genericreact_replay genericreact_replay.cpp)
 target_link_libraries(bot_genericreact_replay PRIVATE msm2port tsrec)
 add_test(NAME bot_genericreact_replay_enemyreact-3 COMMAND bot_genericreact_replay ${TS_RECORDINGS_DIR}/dev/enemyreact-3)
+# Oracle test of BotStateKnockUp (port/bot/knock_up.cpp): OnEnter 0x8484f0, vf28 0x847f00, the phase 0x84a6b0, the motion 0x849a60, the rate 0x8494b0, Update 0x8497e0.
+difftest(bot_knockup_oracle knockup_oracle.cpp)
+target_link_libraries(bot_knockup_oracle PRIVATE swingoracle)
+# Oracle test of BotReactKnockUpNodeDef's executor 0x4b89b0 (msm2::bot::KnockUpNode).
+difftest(bot_knockupnode_oracle knockupnode_oracle.cpp)
+target_link_libraries(bot_knockupnode_oracle PRIVATE swingoracle)
+# Replay of BotStateKnockUp's OnEnter and Update on the takes that hold re_knockup / ru_knockup (fight.spec).
+add_executable(bot_knockup_replay knockup_replay.cpp)
+target_link_libraries(bot_knockup_replay PRIVATE msm2port tsrec)
+foreach(take enemyreact-2 enemyreact-5 enemyreact-7)
+  add_test(NAME bot_knockup_replay_${take} COMMAND bot_knockup_replay ${TS_RECORDINGS_DIR}/dev/${take})
+endforeach()

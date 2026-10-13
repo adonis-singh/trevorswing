@@ -414,7 +414,7 @@ class FlyBackEnv {
   virtual void Started(const uint8_t* slot, uint32_t hit, uint32_t phase) = 0;
   virtual const uint8_t* SyncedState() = 0;                  // 0x327c1c0(behavior, BotStateSyncedHitReact's class, 0): its +0xed is read; null when not in it
   virtual const uint8_t* Damager(const uint8_t* slot) = 0;   // 0x28a8970(slot +0x298): only passed on
-  virtual const uint8_t* Mover() = 0;                        // [[behavior +8] +0xf8]: +0x6dc the ground distance, +0x6b0 (read unchecked first, as the exe)
+  virtual const uint8_t* Mover() = 0;                        // [[behavior +8] +0xf8]: +0x6dc its clock on the ground (above 0) or in the air (below), +0x6b0 (read unchecked first, as the exe)
   virtual const uint8_t* Move(uint32_t handle) = 0;          // 0xfbe2c0
   virtual void ParamsInit(uint8_t* params) = 0;              // 0x832d70 (FlungParamsInit)
   // [the HitReactGame's component +0x310] (0x69ade0; the exe reads it unchecked): its +0xa2.
@@ -523,7 +523,7 @@ class GenericReactEnv {
   virtual bool HasClass(uint32_t cls) = 0;                  // 0x3258070(the bot's actor, cls, 1)
   virtual bool Parry(const uint8_t* slot, bool* flag) = 0;  // 0xbe0880(a CustomDamageHeroParry, slot); flag its +0x28
   virtual uint64_t Handle(uint32_t handle) = 0;             // 0x34d2ae0
-  virtual const uint8_t* Mover() = 0;                       // [[behavior +8] +0xf8]: +0x6dc, +0x6e0 the ground distances
+  virtual const uint8_t* Mover() = 0;                       // [[behavior +8] +0xf8]: +0x6e0 its height above the ground, +0x6dc its clock (seconds on the ground, below 0 in the air)
   virtual void MoverVelocity(float out[3]) = 0;             // the mover's vf16(out, 1)
   virtual float ActorRate() = 0;                            // the bot's actor +0x90 (read unchecked)
   virtual double FrameTime() = 0;                           // the f64 at 0xc10e6e8
@@ -553,5 +553,190 @@ bool GenericHitReact(uint8_t* behavior, const uint8_t* slot, uint32_t hit, Gener
 bool GenericAirReact(uint8_t* behavior, const uint8_t* slot, uint32_t hit, GenericReactEnv& env);
 // vf15's choice between the two (read at 0x4a9277; not run against the exe as a whole).
 bool GenericReact(uint8_t* behavior, const uint8_t* slot, uint32_t hit, GenericReactEnv& env);
+
+// ---- BotStateKnockUp (vtable 0x5303538, class info 0x3f5ba0): the state 0x4b89b0 and 0x4b55e0 start ----
+// docs/re/enemy-react.md "Round twenty-four". The ports work on the state's image (MSM2's offsets) and ask the engine through KnockUpEnv.
+inline constexpr size_t kKnockUpStateSize = 0x170;
+inline constexpr size_t kKuParams = 0x78;  // the params' 0x8c bytes (state +0x78 + n = params +n)
+enum : size_t {
+  kKuStart = 0x20,      // f64 the state's start time (BotStateBase)
+  kKuAnim = 0x60,       // i32 the anim instance's handle
+  kKuPhase = 0x104,     // the phase, a value of 0x3676910: u8 the phase, +1 the one before, +2 flags (bit 0 set by every set), +4 f32 the set's time
+  kKuComm = 0x110,      // u32 the handle of the BotStateKnockUpCommunicator the entry adds to the actor
+  kKuAir = 0x114,       // u32 the handle of the actor's AirCombatMotion (0 without one)
+  kKuLoop = 0x118,      // i32 the instance of the descent's class (params +0x34)
+  kKuBase = 0x11c,      // u32 the handle of the object the mover stands on
+  kKuEvent = 0x120,     // f32 the clip time of the event 0x4ca735f3, or, without the event, its estimate
+  kKuUpLeft = 0x124,    // f32 the time left to the peak
+  kKuDownLeft = 0x128,  // f32 the time left of the descent
+  kKuGravUp = 0x12c,    // f32 -2 PeakHeight / TimeToPeak^2
+  kKuGravDown = 0x130,  // f32 -2 |DescendHeight| / TimeToDescend^2
+  kKuRootScale = 0x134, // f32 TravelDistance over the clip's own travel; 0: the travel is the state's velocity
+  kKuVy = 0x138,        // f32 the vertical velocity
+  kKuVel = 0x13c,       // 3 f32 the travel's velocity
+  kKuFacing = 0x148,    // 3 f32
+  kKuOrigin = 0x154,    // 3 f32 the bot's place at the entry
+  kKuGrav = 0x160,      // f32 the gravity of the last step
+  kKuPull = 0x164,      // f32 the height still to make up to the damager (params +0x89 bit 0)
+  kKuPullLeft = 0x168,  // f32 counts down from params +0x7c
+};
+// The phases: 0 the rise, 1 the rise while the communicator's +0x4c is 2 or 3 (the hero coming for the bot), 2 the descent, 3 over (vf7).
+// More of BotStateKnockUp's params (the first names are with the generic air react's).
+enum : size_t {
+  kKpShaderTarget = 0x2c,  // u64; its high word below 0: the entry sends the ActorApplyShader message with it
+  kKpLoopClass = 0x34,     // u32 the class requested when the descent begins (0: none)
+  kKpPush = 0x4c,          // 3 f32 a velocity added to the travel, capped at 20 m/s, decaying at -8 /s
+  kKpRisen = 0x6c,         // f32 the height already risen (the executor: the synced state's +0xdc): the rise is shortened by it
+  kKpPullRateA = 0x74,     // f32, f32 +0x78: the pull's decay rates (the constructor: -6, -6), lerped by the pull's time
+  kKpPullTime = 0x7c,      // f32
+  kKpStartTime = 0x80,     // f32 the clip's start time (> 0)
+  kKpBlend = 0x84,         // f32 the class request's blend
+  kKpFlagsB = 0x89,        // u8: bit 0 pulled to the damager's height, 1 the facing is the actor's forward and the clip does not turn it, 2 mover +0x154 bit 23,
+                           // 3 0x351f9a0 with the damager, 4 0xf6cc40(actor, 0x8000), 5 keeps the mover's limits and is vf21's last argument, 6 the message 0x4584b172
+};
+// kKpFlags (+0x88): bit 0 keeps the playing clip, 1 the clip's rate follows the phase and the travel is not the clip's, 2 the travel is not the clip's,
+// 3 the travel stays in the ground plane, 4 over when 0xae1dd0(actor, damager) is below 0, 5 the rate is capped by that time, 6 the AirCombatMotion
+// gives the height, 7 the bot is never moved down.
+inline constexpr uint32_t kEventKnockUpPeak = 0x4ca735f3;
+class KnockUpEnv {
+ public:
+  virtual ~KnockUpEnv() = default;
+  // Engine calls the ports make in MSM2's order without reading a result.
+  enum What : uint32_t {
+    kBaseEnter = 1,   // BotStateBase's OnEnter 0x32e8060
+    kCushionOn,       // 0xafa480(actor): the CeilingCushioner is added
+    kTargetTags,      // 0xfde140(the WAMTarget, anim): its graph tags by its new flags
+    kHitReactDamager, // 0x69caf0(the HitReactGame, arg: 0x34d2e50 of the damager)
+    kMoverVf46,       // [cache +0x98] vf46(0)
+    kShaderOff,       // 0x29ba570(the actor's ActorApplyShader, 0)
+    kActorFlag,       // 0xf6cc40(actor, arg)
+    kAttacker,        // 0xa27300(actor, the damager's actor)
+    kMoverLimits,     // 0x3514e50(mover, -10, -10, 4 pi)
+    kIgnoreDamager,   // 0x351f9a0(actor, the damager's actor)
+    kMessage,         // the state machine's message arg (0x4584b172, at the entry)
+    kLanded,          // the state machine's message 0x46ec60fc with arg, the mover's +0x400 (what it landed on)
+    kFast,            // 0x3520520(actor)
+    kSlow,            // 0x351fd90(actor)
+  };
+  virtual void Note(uint32_t what, uint32_t arg) = 0;
+  virtual float Clock(uint8_t flags) = 0;                 // 0x3676910's time by the value's flags: bit 1 0x34588b0(), bit 2 the f64 0xc10e6f8, bit 3 its object's 0x28a5340, else the f64 0xc10e6e0
+  virtual void BotPosition(float out[3]) = 0;             // 0x378800(actor)
+  virtual const uint8_t* Transform() = 0;                 // [actor]: +0x20 the forward, +0x70 the scale's three, +0x78 the forward's scale; null without one
+  virtual uint32_t AirMotionHandle() = 0;                 // the actor's AirCombatMotion (0xb215ce0): its +0x1c, 0 without
+  virtual uint8_t* AirMotion() = 0;                       // 0x29bd7b0(state +0x114): its +0xe4 is set at the entry
+  virtual const uint8_t* LauncherModifier() = 0;          // the actor's AirLauncherDamageModifier (0xad93410): +0x64 the time to descend
+  virtual uint8_t* AddCommunicator() = 0;                 // 0x28a42c0(actor, BotStateKnockUpCommunicator 0xae3caf0, 0): +0x1c its handle, +0x60 its value
+  virtual uint8_t* Communicator() = 0;                    // 0x29bd7b0(state +0x110): +0x4c its state, +0x58, +0x5c with +0x6c the bot's peak
+  virtual uint8_t* Target() = 0;                          // the actor's WAMTarget (0xb2173d0): +0x10c gets bit 3 (0xfdd410)
+  virtual void SetTag(uint32_t tag, uint32_t value) = 0;  // 0x28ce990
+  virtual int32_t Request(uint32_t cls, float blend) = 0; // the state's vf26 0x32e8b20(state, cls, 0, blend): it leaves the instance in +0x60
+  virtual float EventTime(uint32_t event) = 0;            // 0x3256ed0(actor, event, 0)
+  virtual void SetTime(float time) = 0;                   // 0x28ce660(anim, time, 0)
+  virtual int32_t Playing() = 0;                          // Handle_Get 0x28d2480(anim +0x70)
+  virtual void PauseShare() = 0;                          // 0xaf6010(the damager's actor, the bot's handle)
+  virtual uint8_t* Instance(int32_t handle) = 0;          // 0x28b6720(0xba9da60, handle): +0x3f4 its phase, +0x400 its duration
+  virtual void ClipFacing(const float dir[3], const uint8_t* instance, float out[3]) = 0;  // 0x32cf230(out, dir, the transform or the identity, instance, 1, 0.5)
+  virtual bool Movable() = 0;                             // [cache +0xe8] is not null
+  virtual bool HitReact() = 0;                            // 0x29bd7b0([cache +0xe8] +0x1c) is a HitReactGame (0xadf08f0)
+  virtual uint32_t DamagerId() = 0;                       // 0x34d2e50(state +0x9c)
+  virtual uint8_t* Mover() = 0;                           // [cache +0xf8]: +0x154, +0x77c written; +0x400, +0x40c, +0x420, +0x440 (its height), +0x6dc (its clock: above 0 on the ground) read
+  virtual float AnimTime() = 0;                           // 0x28cc750(anim, 0)
+  virtual float AnimEnd() = 0;                            // 0x28cc330(anim, 0)
+  virtual void RootBetween(float t0, float t1, float translation[3]) = 0;  // 0x28cbd60(anim, out, t0, t1): out +0x14
+  virtual bool Shader() = 0;                              // the actor has an ActorApplyShader (0xae88ed0)
+  virtual void ApplyShader(uint64_t target, float a, float b) = 0;  // 0x28a42c0(actor, 0xae88ed0, {+8 target, +0x10 a, +0x14 b, +0x18 1.0})
+  virtual bool MoverBase(uint32_t* handle) = 0;           // 0x29bd7b0(0x35139d0(mover) +0x8c): its +0x1c; false without either
+  virtual bool Machine() = 0;                             // 0x36751d0(state)
+  virtual bool HitPaused() = 0;                           // 0x342a180(actor)
+  virtual void Paused(float dt) = 0;                      // the state's vf19 0x32e8520(state, dt, 1)
+  virtual float DamagerTime() = 0;                        // 0xae1dd0(actor, 0x34d2e50 of the damager)
+  virtual int32_t RequestLoop(uint32_t cls) = 0;          // AnimGraph_Request 0x28c7080(anim, &h, cls, 0, -1.0, 0)
+  virtual uint32_t Xorshift() = 0;                        // 0x307ec20
+  virtual float Setting() = 0;                            // 0x2daf300(0x9f97420, 0xb)
+  virtual bool Floating() = 0;                            // the actor's FloatInAirReactMarker (0xad97e60) with +0x48 set
+  virtual bool AirMotionStep(float* dy) = 0;              // 0x29bd7b0(state +0x114) and its 0xfaa950(it, dy)
+  virtual const uint8_t* RootBlock() = 0;                 // anim +0x538: the frame's root delta (+4 the rotation, +0x14 the translation)
+  virtual bool Damager() = 0;                             // 0x34d2d20(state +0x9c) is there
+  virtual void DamagerPosition(float out[3]) = 0;         // 0x378800 of it
+  virtual bool Cushion(float delta[3], float dt) = 0;     // the actor's CeilingCushioner (0xae90720): delta = 0xafa230(it, out, dt, delta); false without one
+  virtual float Speed() = 0;                              // 0x351feb0(actor)
+  virtual void Move(const float delta[3], const float facing[3], float dt, bool flag) = 0;  // the state's vf21 0x32e85d0
+  virtual const uint8_t* Other(uint32_t handle) = 0;      // 0x28a8970(&handle)
+  virtual bool Carrier(uint32_t* handle) = 0;             // [cache +0xc0]: 0x351f0e0(it), then 0x351f070(it)
+  virtual void MoverVelocity(float out[3]) = 0;           // the mover's vf16(out, 0)
+  // 0x849190(state, other, (0, 1, 0), velocity, arg): the state's impact (not ported).
+  virtual void Impact(const uint8_t* other, const float velocity[3], uint32_t arg) = 0;
+  virtual double Now() = 0;                               // 0x28a5340(actor)
+  virtual void SetRate(float rate) = 0;                   // 0x28ce590(anim, rate, 0)
+};
+// 0x8484f0, OnEnter (vf2). The params to +0x78; the actor's AirCombatMotion; a zero direction becomes the actor's backward; the time to descend from
+// the AirLauncherDamageModifier; the communicator; **the WAMTarget's +0x10c gets bit 3** and its tags are set; kHitDirection Back when the travel is
+// along the actor's forward, else Front; without flag bit 0 the class is requested (blend params +0x84) and the clip put at its SyncedAnimImpactEvent
+// and at params +0x80, each when above 0, with it only the playing instance is taken; the share of the damager's hit pause; the facing; the mover's
+// flags; a rise the bot already made (params +0x6c) shortens the rise; vf28; the peak event's time; the shader message; phase 0.
+void KnockUpEnter(uint8_t* st, const uint8_t* params, KnockUpEnv& env);
+// 0x847f00, vf28: the flight's plan. The times left (each at least 0.033 s), the two gravities, the vertical velocity 2 PeakHeight / TimeToPeak; for
+// a TravelDistance of 0 or more either the clip's root travel over both times scales to it (+0x134; without flags 2 and 4, a clip that travels more
+// than 1e-4) or the velocity along the direction covers it in both times (under the drag: d drag / (exp(drag T) - 1)).
+void KnockUpPlan(uint8_t* st, KnockUpEnv& env);
+// 0x8496e0: in phases 0 and 1 the communicator gets the point the bot will be at the top of the rise (+0x6c, +0x5c set).
+void KnockUpAim(uint8_t* st, KnockUpEnv& env);
+// 0x84a6b0: the phase. 0 -> 1 when the communicator's +0x4c is 2 or 3; 1 -> 0 (2 with no time left) when it is 4; 0 and 1 -> 2 when the time to
+// the peak is out; 2 -> 3 when the time of the descent is out or the mover's +0x6dc is above 0. On the first frame of 2 the loop class is requested.
+void KnockUpPhase(uint8_t* st, KnockUpEnv& env);
+// 0x849a60: the frame's motion, handed to vf21. Gravity on the vertical velocity (trapezoid), the travel (the clip's root travel scaled, or the
+// velocity under the drag), the push, the pull to the damager's height, the CeilingCushioner; then the landing: falling with the mover's +0x6dc
+// above 0 or about to pass its +0x440 sends the message 0x46ec60fc and the state's impact 0x849190.
+void KnockUpMotion(uint8_t* st, float dt, KnockUpEnv& env);
+// 0x8494b0: the clip's rate (0.5 .. 2): with flag 2 the clip reaches the peak event when the rise ends and its end when the descent ends.
+void KnockUpRate(uint8_t* st, float dt, KnockUpEnv& env);
+// 0x8497e0, Update (vf10): a hit-paused bot only runs vf19; else the phase, the motion, the rate, the communicator's point.
+void KnockUpUpdate(uint8_t* st, float dt, KnockUpEnv& env);
+// vf7 0x848440: the state is over (phase 3).
+inline bool KnockUpOver(const uint8_t* st) { return st[kKuPhase] == 3; }
+
+// ---- BotReactKnockUpNodeDef's executor 0x4b89b0(behavior, the reaction's slot, hit, node def) ----
+// The node's fields it reads: +0x88 the ContinueSyncedReact plug, +0xa0 BaseDirectionType, +0xb4 the class, +0xc4 the descent's class, +0xc8 .. +0xcc
+// and +0xf0, +0xf1, +0x100, +0x111, +0x112, +0x115 the flags (below), +0xd0 PeakHeight, +0xd4 TimeToPeak, +0xd8 DescendHeight, +0xdc TimeToDescend,
+// +0xe0 / +0xe4 and +0xe8 / +0xec the drawn spread of the height and of the time, +0xf4 TravelDistance, +0xf8 its value at a KineticMultiplier of 1,
+// +0xfc Drag, +0x104 / +0x108 / +0x10c the pull's rates and time, +0x110 interrupts the playing clip, +0x113 the bot's velocity is kept as the push,
+// +0x114 params +0x89 bit 4, +0x118 / +0x120 the effects, +0x134 the shader target, +0x140 0x4b25a0's argument, +0x148 the wall reaction's argument.
+// Params +0x88: bit 1 = node +0xca, 2 = +0xf0, 3 = +0xf1, 4 = +0xcc, 5 = +0xcb; bit 0 the continue test, 6 the move's +0xd0 bit 2, 7 the config's
+// 0x3eeea0. Params +0x89: bit 0 = node +0x100, 1 = +0xc8 (and +0x110), 2 = +0x111, 3 = +0x112, 4 = +0x114 or a slot type 0x4e, 5 = +0xc9, 6 = +0x115.
+class KnockUpNodeEnv {
+ public:
+  virtual ~KnockUpNodeEnv() = default;
+  virtual void ParamsInit(uint8_t* params) = 0;              // 0x847d70 (KnockUpParamsInit)
+  virtual uint64_t Handle(uint32_t handle) = 0;              // 0x34d2ae0
+  virtual const uint8_t* Move(uint32_t handle) = 0;          // 0xfbe2c0(slot +0x29c): +0xd0 bit 2, [+0x98] +0x24 its react class
+  virtual const uint8_t* SyncedState() = 0;                  // 0x327c1c0(behavior, BotStateSyncedHitReact's class, 0): +0xdc, +0xed; null when not in it
+  virtual bool SyncedClass(uint32_t* cls) = 0;               // the class of the synced state's instance (0x32e9060, 0x28b6720); false without one
+  virtual bool PacketFlag(const uint8_t* slot, uint32_t n) = 0;  // the slot's vf15(n)
+  virtual uint32_t Xorshift() = 0;                           // 0x307ec20
+  virtual const uint8_t* Damager(uint32_t handle) = 0;       // 0x28a8970(slot +0x298)
+  virtual void BaseDirection(uint32_t type, const uint8_t* damager, const uint8_t* slot, float out[3]) = 0;  // 0x4afdd0
+  // The hit react component's impact record (0x29bd7b0 of its +0x358): its direction 0x6097f0; false, out left, without the record.
+  virtual bool ImpactDirection(float out[3]) = 0;
+  virtual void MoverVelocity(float out[3]) = 0;              // [[behavior +8] +0xf8] vf16(out, 1)
+  virtual void BotPosition(float out[3]) = 0;                // 0x378800 of 0x28a8970(behavior +0x48), zero without the actor
+  virtual void Position(const uint8_t* actor, float out[3]) = 0;  // 0x378800
+  virtual bool ConfigFlag() = 0;                             // [[behavior +8] +0x78] is there and 0x3eeea0 of it
+  virtual const uint8_t* PlayingInstance() = 0;              // [[behavior +8] +0x50]'s playing instance (0x28d2480 of its +0x70, 0x28b6720): +0x3f4, +0x400
+  // For node +0x110: 0x2991bd0 of the bot's component 0xbae3b20, 0x28caf40(anim, 0), the message 0xae5b1092 with the damager.
+  virtual void Interrupt(uint32_t damager) = 0;
+  virtual void SetState(const uint8_t* params) = 0;          // BotStateKnockUp (class 0x3f5ba0): 0x327c590 at once or the deferred list 0xc1e3d78
+  // After the state change: the behavior's vf31(0, 3), 0x3676910(behavior +0x34, 3), 0x4b1810(behavior, slot, hit), 0x4b25a0(behavior, held),
+  // 0x4b1350(behavior, 0).
+  virtual void Started(const uint8_t* slot, uint32_t hit, uint8_t held) = 0;
+  virtual void Effect(const uint8_t* node, uint32_t damager, uint32_t type) = 0;  // 0x4aeac0(behavior, the node's +0x118 array, +0x120, damager, type)
+  // 0x4aecf0(behavior, slot, arg, the type, 0, 0, 0.0): WallHitReactionTypeHeavy, or WallHitReactionTypeLight with its second member off.
+  virtual void WallReaction(const uint8_t* slot, bool heavy, uint64_t arg) = 0;
+  virtual int32_t FlagIndex(uint32_t i) = 0;                 // the i32 at 0x991f460 + 4 i: a bit of behavior +0x370
+};
+// 0x4b89b0. The class is the node's (+0xb4), the playing synced reaction's when the knock up continues it (flag bit 0, with the height that clip
+// already rose in params +0x6c), else the move's react class. One draw scales PeakHeight by 1 + a value between the node's +0xe0 and +0xe4 and
+// TimeToPeak by 1 + one between +0xe8 and +0xec. The direction: the node's base direction, the impact record's when it has one, else from the
+// damager to the bot on the ground plane. The wall reaction is Heavy for a travel of 4 m or more. Always true.
+bool KnockUpNode(uint8_t* behavior, const uint8_t* slot, uint32_t hit, const uint8_t* node, KnockUpNodeEnv& env);
 
 }  // namespace msm2::bot
