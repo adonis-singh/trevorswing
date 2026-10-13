@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <optional>
@@ -1784,6 +1785,23 @@ void HostWebShooter::heroTimeScaleMatch(float heroDt, float global) {
     // STAND-IN for the engine's pass over the actors whose scale changed (the queue 0xc0bec88, not read): the requested scale is the actor's and his
     // components' by their next update (dev/airfire-1: the Local's +0x18 has it on the next frame).
     m.actorScale = m.actorRequested;
+}
+
+std::string fireAnimStatus(const ag::Graph& graph) {
+    struct Hand {
+        int layer;
+        uint32_t cls;
+        char tag;
+    };
+    std::string out;
+    for (const Hand& h : {Hand{3, 0x10dfef3d, 'L'}, Hand{4, 0x7da387ea, 'R'}})
+        for (const ag::Instance* in : graph.Layer(h.layer)) {
+            if (in->cls->hash() != h.cls) continue;
+            char one[24];
+            std::snprintf(one, sizeof one, "%c%.2f", h.tag, in->weight);
+            out += (out.empty() ? "" : ",") + std::string(one);
+        }
+    return out.empty() ? "-" : out;
 }
 
 float HostWebShooter::heroActorScale() const { return m_->actorScale; }

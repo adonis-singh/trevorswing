@@ -113,6 +113,7 @@ int main(int argc, char** argv) {
     const ts::Recording rec = ts::Recording::load(root + "/" + session.name, {"firing_enter", "firing_exit", "weapon_vf43"});
     const auto enters = rec.calls("firing_enter"), exits = rec.calls("firing_exit"), fires = rec.calls("weapon_vf43");
     size_t timers = 0, shots = 0, ends = 0, near = 0, two = 0, three = 0, early = 0;
+    size_t never = 0, handled = 0;  // exit dumps whose fire animation's AllowEarlyTransition time +0x184 is 1e30 (the clip has none), and whose handle +0x114 is set
     std::string hands;  // the fire animation of each entry in the take's order: R Dual_Fire_Right, L Dual_Fire_Left
     for (size_t e = 0; e < enters.size() && e < exits.size(); ++e) {
       const uint64_t entry = enters[e].frame, exit = exits[e].frame;
@@ -138,6 +139,7 @@ int main(int argc, char** argv) {
       k.eq_u32(s[0x129], want[0x129], "the entry's +0x129", entry), k.eq_u32(s[0x18c], want[0x18c], "the entry's stance +0x18c", entry);
       k.eq_u32(s[0x195], want[0x195], "the entry's +0x195", entry), k.eq_u32(s[0x196], want[0x196], "the entry's +0x196", entry);
       hands += (want[0x138] == 0xea ? "R" : "L") + std::to_string(entry) + " ";
+      never += ts::at<uint32_t>(want, 0x184) == 0x7149f2ca, handled += ts::at<uint32_t>(want, 0x114) != 0;
       ++timers;
       if (!session.frames) continue;
       // the frames on the simulation's clock
@@ -168,7 +170,7 @@ int main(int argc, char** argv) {
       else k.eq_u32(uint32_t(over), 0, "a re-entered state has not reached phase 4", entry);
     }
     std::printf("%s: %zu entries' words and timers; %zu shots on the take's frame (%zu two frames after the entry, %zu three), %zu last entries end at their length, %zu end earlier (not "
-                "checked), %zu entries too near a threshold; the hands in order: %s\n", session.name, timers, shots, two, three, ends, early, near, hands.c_str());
+                "checked), %zu entries too near a threshold; the hands in order: %s; +0x184 is 1e30 in %zu, +0x114 set in %zu\n", session.name, timers, shots, two, three, ends, early, near, hands.c_str(), never, handled);
   }
   return k.report();
 }

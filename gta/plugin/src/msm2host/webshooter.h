@@ -72,6 +72,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "msm2/state_idle.h"
@@ -86,7 +87,14 @@ namespace msm2::status {
 struct WebbedConfig;
 }
 
+namespace msm2::animgraph {
+class Graph;
+}
 namespace msm2host {
+
+// The web shooter's fire animations on the hero graph (HeroWeaponStateFiring: Dual_Fire_Left on layer 3, Dual_Fire_Right on layer 4) with their blend weights: "L0.83,R0.12", "-"
+// without. The graph holds them whatever GTA plays (anim.h plays layer 0's clips only): the plugin's status line shows it as fire_anim=.
+std::string fireAnimStatus(const msm2::animgraph::Graph& graph);
 
 class AirFireWeapon;
 class HostRangedTarget;
