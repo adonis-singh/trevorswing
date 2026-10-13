@@ -210,7 +210,7 @@ int main(int argc, char** argv) {
     for (int k = 0; k < 16; ++k) Set<float>(g_obj, size_t(k) * 4, k < 12 ? r.uni(-1.0f, 1.0f) : r.uni(-50.0f, 50.0f));
     for (size_t k = 0x40; k < sizeof g_obj; ++k) g_obj[k] = uint8_t(r.next());
     g_obj[0x5f] = r.chance(85) ? 0 : uint8_t(1 + r.u(255));
-    Set<Vec3>(g_mover, 0x4c, Vec3{r.uni(-0.3f, 0.3f), r.uni(-0.3f, 0.3f), r.uni(-0.3f, 0.3f)});
+    Set<Vec3>(g_mover, 0x4c, Vec3{r.uni(-0.3f, 0.3f), r.chance(25) ? r.uni(1.0f, 3.0f) : r.uni(-0.3f, 0.3f), r.uni(-0.3f, 0.3f)});  // an offset above block C's height too
     Set<float>(g_mover, 0x78, r.uni(0.2f, 0.7f)), Set<float>(g_mover, 0xa4, r.chance(30) ? r.uni(0.0f, 0.1f) : r.uni(0.1f, 0.8f));
     g_mover[0x89] = r.chance(50) ? 0 : uint8_t(1 + r.u(255)), g_mover[0x716] = r.chance(50) ? 0 : uint8_t(1 + r.u(255));
     Set<float>(g_mover, 0x61c, r.uni(-30.0f, 0.0f));
