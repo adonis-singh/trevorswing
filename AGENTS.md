@@ -223,7 +223,22 @@ work on the UI of the spider sense being same as msm?" "6 is almost perfect but 
 throw of a person launches 1.5 times the fly back's speed since).
 Spider sense sound (user, 2026-10-13 night): "We dont need a msm 2 danger sound." No warning sound is to be found or added; the
 mix focus that is hosted stays. The same message: "Lets try to cut scope now? What is left till phase 1?" (the cut is the user's to
-make: the lead's list and the user's answer go here when given).
+make). The lead listed twelve items; the user's answer: "I agree with 5. Honestly lets just do 1,2,3,4, then set me up for a 5 on
+this machine. Also see if you can do 7, thats one thing that would be nice. But we try that once I've done 5."
+
+## Phase 1 final scope (user, 2026-10-13 night)
+Phase 1 is now exactly this, in this order:
+1. The web shots leave from the wrist, and the web on the body looks like MSM2's.
+2. The webbed ped curls up as MSM2's does.
+3. The air combo: Trevor no longer rises above the enemy by the third hit or hangs at the end. Nothing more in the air.
+4. Crash safety: when the mod meets something it cannot handle it hands Trevor back to GTA cleanly, and one long free-roam soak run.
+5. A play session by the user on this machine, on one build; only what he notices there becomes a task.
+After 5, and only then: 7, more finishers and takedowns (air, wall, perch) beyond the ones accepted: "one thing that would be nice".
+CUT from Phase 1 (do not start; do not spend worker rounds on them): the fight camera (stays off), the remaining enemy-reaction
+exactness (MSM2's own flight after a throw or kick, the pop-up and flail layers, the jump off an enemy), the remaining sounds (the
+thrown enemy's grunts and landings; no spider sense warning sound), the small exactness items (which hand fires first, webs on
+thrown props, gunmen stepping back), the old traversal defect list except what the user notices in 5, and the full test-set
+re-verification as a gate (run once at the end as a report).
 Web lines (user, same day): "the webs must go with the car dude, thats the whole point" and "why not one per hand?": a web's end stays
 on what it hit, and a move shows at most one web a hand.
 
