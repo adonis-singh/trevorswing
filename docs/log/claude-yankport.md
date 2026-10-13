@@ -1833,3 +1833,30 @@ Nothing ran in a game.
 ### Tests
 - Through tools/capped.sh, exact names: bot_flyback_oracle, enemy_host, webthrow_host pass (the machine's load was 20 .. 35 from other workers' runs
   while they ran; each takes under 5 s).
+- After the host change, exact names, 26 of 26: bot_flyback_oracle, webthrow_host, enemy_host, melee_manager_host, melee_range_host, webstrike_host,
+  webwhip_host, webshooter_host, takedown_press_host, finisher_press_host, hit_pause_host, melee_weblines_host, melee_land_host, kick_host,
+  hit_effects_host, airfire_host, ground_host, run_host, dodge_host, swingkick_host, bot_death_oracle, bot_start_oracle, bot_deathanim_oracle,
+  bot_deathstate_oracle, bot_start_replay_kill-1, bot_start_replay_kill-2. mingw TrevorSwing and TrevorSwingCore build.
+
+### For the lead in GTA (never run)
+- `gta/harness/combat_check.py --peds 4 --presses 4 --gap 0.5 --dist 2 --button X --tail 4`: as y20-four (the fourth ped carried away by the ender's clip,
+  limp where it ends, dead about 4.7 s). Nothing should differ: the ender's node has no data, so the ported executor gives no launch. A fatal line
+  here would be the new code (flyBack runs at the ender's release).
+- `gta/harness/combat_check.py --peds 1 --presses 1 --button Y --hold 1.0 --dist 5 --tail 3` (the yank and kick throw): the ped flung away from Trevor as
+  in y15-yhold / k13-yhold, synced_throw about 120 frames. The launch is the same 22 m/s at 7 degrees, now from the ported executor.
+- `--peds 1 --presses 1 --button X --hold 0.5 --jump 0.6 --tail 4` and then X presses in the air (the air ender: its fly back has data): this is the one
+  place a launch can differ from before; I did not find which kind its node's data is. Look for the ped thrown outward at the air ender instead of
+  dropping straight down.
+
+### Hand-over: NOT DONE
+1. Item 2's second half, BotStateFlung: not ported. docs/re/enemy-react.md "Round twenty-one" lists its functions with sizes and what one reading of
+   OnEnter 0x8341b0 and Update 0x835a70 showed. It is engine-heavy (the bot's mover, its feet lift, handlers); the flight's gravity and drag are not in
+   those two functions (BotStateFlungLocal's Update 0x8360e0 and vf12 0x836a50 are unread). The host keeps round sixteen's stand-ins for the flight.
+2. In the executor's env: the base direction 0x4afdd0 (357 instructions, data/re/ida/decomp/4afdd0.c) and the target bias 0x4af390 (497) are not
+   ported; the host answers them as the table above says. The impact record (the hit react component's +0x358) is not hosted: what fills it is not read.
+3. "Continues the synced reaction" on the host is by the caller's flag, not by the plug the react graph reached the node through: ReactGraph's result
+   does not carry the candidate's data (the Queue handler 0x4dc2c0 stores node id AND data; the data may be that plug). Unchecked.
+4. A replay of the executor on the fight.spec takes' `re_flung` params: not done (the node and base direction of each entry must be found first).
+5. Item 3 (the generic hit reacts 0x4b5c70 / 0x4b55e0, BotStateHitReactGame; StartEnv::Unsynced's pedDoomed) and item 4 (BotStateKnockback 0x4b93b0):
+   not started. Round twenty's hand-over (its items 2 to 5) stands for them unchanged.
+6. Why the round stops here: the executor alone is 1,641 instructions with 36 callees, and BotStateFlung is about as much again.

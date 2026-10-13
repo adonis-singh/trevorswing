@@ -323,3 +323,17 @@ BotStateFlung itself is NOT ported. Its functions (vtable 0x53030f8; BotStateFlu
 OnEnter 0x835db0 (152), Update 0x8360e0 (394), vf11 0x836880, vf12 0x836a50 (365), vf17 0x8370f0, vf18 0x837100. The state's velocity is its +0xc0
 (0x8333d0). The takes recorded with fight.spec hold the params at every OnEnter (`re_flung`: pre p rdx 0x100, post st, xf, mv): a replay of the ported
 executor's params against them needs the node and the base direction of each entry, which the takes do not name.
+
+What was read of BotStateFlung on the way (the disassembly of OnEnter 0x8341b0 and Update 0x835a70, once; nothing run, nothing ported):
+- OnEnter copies the params' 0xa0 bytes to the state's +0x78 (state +0x78 + n = params + n: the velocity is +0xc0, which 0x8333d0 reads). It sets the
+  mover's flags (+0x154, +0x77c) and three of its values (+0x5c8 -5.0, +0x5cc -2.5, +0x5d0 5.5); for a bot standing lower than the params' +0x70 (1.05
+  without one) it lifts the mover's feet by the difference (0x350d190, 0x350d2f0); it sets the kHitDirection tag from the launch against the actor's
+  forward (Back when they agree, else Front); the state's own hit pause for the params' +0x60 (0x342a450) and the bot's share of the damager's (0xaf6010);
+  then the animation: the class of the params' +0x74 when set, requested with blend 0.05 (0 for a paused bot) through vf26, else 0x834830 (not read: by
+  the place of the driver +0x78 in the params it is where the flight driver is chosen and a missing driver leaves the playing clip).
+- Update: a paused bot only runs vf19. Else, when the local state (0x32e90c0) has its +0x150 flag clear, the bot is moved by the ANIMATION's root motion:
+  the frame's root delta of the anim component (+0x538) on the actor's rows, through 0x145a970 unless the state's flags say otherwise, handed to vf21.
+  This is the reading behind the host's stand-in for a continuing fly back without data (the synced clip carries the bot). Then 0x835830 and 0x8355f0
+  (not read), and the actor's component 0xad97f70 is told whether the bot rises or falls (the state's +0xfc, the sign of the velocity's y).
+- Where gravity and drag are applied was not found in these two; BotStateFlungLocal's Update 0x8360e0 and vf12 0x836a50 are the next to read. The bot's
+  flight runs on its mover (a MoverStandard as the hero's, cache +0xf8): hosting BotStateFlung means hosting that mover for the bot.
