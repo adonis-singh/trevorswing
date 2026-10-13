@@ -89,12 +89,6 @@ if(NOT CMAKE_CROSSCOMPILING)
   target_link_libraries(lockon_host PRIVATE tse_traversal)
   add_test(NAME lockon_host COMMAND lockon_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
                                     ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
-  # HeroEmoteManager's passive lock and the trick-or-melee word on the same rig: X on the ground and in the air with nobody near, a ped in view, a ped out of view, a ped in the fight.
-  add_executable(passive_lock_host passive_lock_host.cpp ${MSM2HOST}/enemy.cpp)
-  target_include_directories(passive_lock_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
-  target_link_libraries(passive_lock_host PRIVATE tse_traversal)
-  add_test(NAME passive_lock_host COMMAND passive_lock_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
-                                          ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   add_executable(camera_seed_oracle camera_seed_oracle.cpp ../math/pe.cpp)
   target_include_directories(camera_seed_oracle PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(camera_seed_oracle PRIVATE tse_traversal swingoracle)

@@ -47,8 +47,6 @@ struct PedWorld final : World {
         int impactsAtHit = -1, webbedAtHit = -1;  // their counts at the first World::hitPed
         int takenAt = -1, hitAt = -1, movedAt = -1;  // the run's frame (PedWorld::now) of the first takePed, the first hitPed and the last placePed that moved it
         float webbedSeconds = 0;              // the last webbed call's time
-        bool hidden = false;    // no clear line from the hero (WorldPed::visible)
-        bool fighting = false;  // in the fight with the hero (WorldEnemy::fighting)
         bool aware = true;  // WorldPed::aware (the traversal strike's pick, type 2, takes only an unaware ped: 0x10dce10)
         uint32_t weapon = 0;
         int hits = 0, weaponTakes = 0;
@@ -80,7 +78,7 @@ struct PedWorld final : World {
             WorldPed w;
             w.entity = id;
             w.m = p.m;
-            w.visible = !p.hidden;
+            w.visible = true;
             w.inAir = p.m.r[3].y > 0.3f;  // a ped the test holds above the floor (a launched enemy)
             w.heightAbove = p.m.r[3].y;
             w.groundTime = w.inAir ? -1.0f : 2.0f;
@@ -94,17 +92,7 @@ struct PedWorld final : World {
     void enemies(Vec3, float, std::vector<WorldEnemy>& out) override {
         out.clear();
         for (const auto& [id, p] : ped)
-            if (p.listed && !p.dead) out.push_back({id, {p.m.r[3].x, p.m.r[3].y, p.m.r[3].z}, false, p.fighting});
-    }
-    // The avoid list's peds (World::crowd), for the tests that ask for them: the living listed peds within the radius.
-    bool crowded = false;
-    void crowd(Vec3 c, float radius, std::vector<CrowdPed>& out) override {
-        out.clear();
-        if (!crowded) return;
-        for (const auto& [id, p] : ped) {
-            const Vec3 at{p.m.r[3].x, p.m.r[3].y, p.m.r[3].z};
-            if (p.listed && !p.dead && !p.doomed && std::sqrt((at.x - c.x) * (at.x - c.x) + (at.y - c.y) * (at.y - c.y) + (at.z - c.z) * (at.z - c.z)) <= radius) out.push_back({id, at, {}});
-        }
+            if (p.listed && !p.dead) out.push_back({id, {p.m.r[3].x, p.m.r[3].y, p.m.r[3].z}, false, false});
     }
     void hitPed(const PedHit& h) override {
         Ped& p = ped.at(h.entity);

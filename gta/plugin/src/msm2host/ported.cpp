@@ -41,7 +41,6 @@
 #include "msm2/abilities_web_wings.h"
 #include "msm2/ability_lock.h"
 #include "msm2/combat_tracker.h"
-#include "msm2/emote_passive.h"
 #include "msm2/attach_collider.h"
 #include "msm2/buttons.h"
 #include "msm2/input.h"
@@ -782,9 +781,6 @@ public:
         if (!ground_) ground_ = std::make_unique<HostGround>(anim_, hostMover_, *run_, rng_);
         ground_->reset();
         aimMgr_.activate();
-        // The ability lock outlives a mode entry: the passive lock it may hold goes with the manager's word.
-        if (emote_.locked) msm2::abilitylock::Release(lock_, msm2::emote::kPassiveLock, int32_t(msm2::emote::kPassiveLockSet));
-        emote_ = {};
         zip_.reset();
         afterZip_ = false;
         wings_.reset();
@@ -1000,7 +996,6 @@ public:
         else if (move_ == Move::WebWhip) webWhipFrame();
         else airFrame(dt);
         if (std::exchange(aimTargetTick_, false)) wam_->clearBuffered();
-        emotePassiveFrame();
         animAdvance();
         webShooter_->shots(webShooterFrameIn());
         attitude_.phaseB(dt_, attitudeInputs());
@@ -7304,49 +7299,6 @@ private:
     bool crestReq_ = false;   // vf129 or the sling requested HeroStateLedgeCrest (td in crestHost_)
     st::FallData crestJump_{};  // the ledge crest's HeroStateJump request
     HostShakes shakes_;
-    // HeroEmoteManager's passive state and its ability lock 3 (msm2/emote_passive.h): the batches 0x1090400 / 0x1090480 after the hero states (testset/
-    // peter_ground: the manager's lock calls come after the states' TM +0x170 and the hero update 0xf02130 in every frame that has one), so TM +0x7c0 bit 3
-    // refuses the X melee from the next frame's input update. The host's answers: the avoid list is the frame's (avoidFill); the mover's vf18 is the mode its
-    // GroundState published; the enemies' halo is the WAM's (every living GTA ped in view is one, the user's rule that anyone can be attacked); the melee
-    // targets' halo (halo +0x1b0) has nobody, as in the target picker's world. Not hosted: the emotes themselves (0x1091f40 plays one on the X press while the
-    // prompt is allowed): the manager's emote list is empty, so the prompt's tests are not reached and a locked X does nothing.
-    msm2::emote::EmoteManager emote_{};
-    void emotePassiveFrame() {
-        struct Env final : msm2::emote::PassiveEnv {
-            Ported& o;
-            explicit Env(Ported& p) : o(p) {}
-            [[noreturn]] static void unhosted(const char* what) { throw std::logic_error(std::string("HeroEmoteManager: ") + what + " is not hosted"); }
-            int32_t AvoidCount() override { return int32_t(o.avoid_.size()); }
-            bool CombatState(int8_t* s) override { return *s = o.combat_.state, true; }
-            int32_t MoverMode() override { return o.moverFull().pubMode; }
-            int32_t EmoteCount() override { return 0; }
-            uint32_t GraphTag() override { unhosted("the emote prompt"); }
-            bool HasCharacter() override { unhosted("the emote prompt"); }
-            bool CharacterIs(uint32_t) override { unhosted("the emote prompt"); }
-            uint64_t CurrentState() override { unhosted("the emote prompt"); }
-            bool StateIsA(uint64_t, uint32_t) override { unhosted("the emote prompt"); }
-            uint64_t WeaponState() override { unhosted("the emote prompt"); }
-            bool RunFlag17e() override { unhosted("the emote prompt"); }
-            bool HasTm() override { return true; }
-            uint32_t TmF7d0() override { unhosted("the emote prompt"); }
-            void EmotePick() override {}  // 0x1092950 over an empty emote list
-            bool HasHalo() override { return true; }
-            uint64_t HaloA() override { return 1; }
-            uint64_t HaloB() override { return 0; }
-            bool HaloAny(uint64_t, float radius) override { return o.wam_->enemyHaloAny(radius); }
-            Vec3 Forward() override { unhosted("the melee targets' halo"); }
-            float StickAmount() override { unhosted("the melee targets' halo"); }
-            Vec3 StickDirection() override { unhosted("the melee targets' halo"); }
-            uint32_t HaloQuery(uint64_t, float, uint64_t[32]) override { unhosted("the melee targets' halo"); }
-            bool ActorLive(uint64_t) override { unhosted("the melee targets' halo"); }
-            bool HeroPosition(Vec3*) override { unhosted("the melee targets' halo"); }
-            bool ActorPosition(uint64_t, Vec3*) override { unhosted("the melee targets' halo"); }
-            void LockAdd(uint32_t index, uint32_t set, float time) override { msm2::abilitylock::Add(o.lock_, index, int32_t(set), time, o.now_); }
-            void LockRelease(uint32_t index, uint32_t set) override { msm2::abilitylock::Release(o.lock_, index, int32_t(set)); }
-        } env(*this);
-        msm2::emote::PassiveStart(emote_, dt_, env);
-        msm2::emote::PassiveLock(emote_, msm2::FloatFromBits(0x3d23d70a), env);  // .data 0x99c181c 0.04
-    }
     // HeroAimManagerLocal: activated at the mode entry, updated before the hero states (aimManagerFrame).
     HostAimManager aimMgr_;
     HostAim aim_{anim_, aimMgr_, [this] { return macro(); }};

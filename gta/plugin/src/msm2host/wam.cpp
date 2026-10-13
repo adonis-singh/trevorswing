@@ -1632,17 +1632,6 @@ uint32_t HostWam::nextMove(uint32_t move) { return wam::NextMove(*picker_, move,
 
 void HostWam::clearBuffered() { wam::ClearBuffered(*picker_, 0.0f, inputNow_); }
 
-bool HostWam::enemyHaloAny(float radius) const {
-    const Vec3 h = xyz(actors_[0]->transform.m.r[3]);
-    for (size_t i = 1; i < actors_.size(); ++i) {
-        const Actor& a = *actors_[i];
-        if (!a.info.visible || a.info.dead) continue;
-        const Vec3 p = xyz(a.transform.m.r[3]);
-        if (std::sqrt((p.x - h.x) * (p.x - h.x) + (p.y - h.y) * (p.y - h.y) + (p.z - h.z) * (p.z - h.z)) <= radius) return true;
-    }
-    return false;
-}
-
 uint32_t HostWam::pedHandle(int ped) const {
     const auto it = pedHandles_.find(ped);
     return it == pedHandles_.end() ? 0 : it->second;
