@@ -92,8 +92,13 @@ void GtaClipSink::setWeights(const float (&weights)[3]) {
     for (int c = 0; c < 3; c++) TASK::SET_ANIM_WEIGHT(ped, pw[c], c, 0, true);
 }
 
+// An AI ped's scripted animation is its primary task and the player's his secondary one (setTimes): the weights go to both slots, as the phases do. With the secondary slot
+// alone a bot's arm overlay stayed at the weight 0 it started with (sessions y33d / y33f of docs/log/claude-yankport.md: the arms' bones identical with and without it).
 void GtaClipSink::setLayers(const float (&layers)[3]) {
-    for (int c = 0; c < 3; c++) TASK::SET_ANIM_WEIGHT(ped, layers[c], c, 0, true);
+    for (int c = 0; c < 3; c++) {
+        TASK::SET_ANIM_WEIGHT(ped, layers[c], c, 0, true);
+        TASK::SET_ANIM_WEIGHT(ped, layers[c], c, 0, false);
+    }
 }
 
 // The scripted animation is the player's secondary task and an AI ped's primary one (TASK_SCRIPTED_ANIMATION on a taken
