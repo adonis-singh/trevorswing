@@ -31,7 +31,7 @@ hook ccm_reset 9906a0
   pre  regs
   pre  self   rcx 0x1130
   post self   @rcx 0x1130
-# vf13 0x9907f0(mover, dt xmm1): FrameA. FollowCameraMover's 0x9999c0, then the zoom entry pick 0x996910, 0x9975b0, the zoom-to-fit 0x997ea0, 0x996b40.
+# vf13 0x9907f0(mover, dt xmm1): FrameA. FollowCameraMover's 0x9999c0, then the zoom entry pick 0x996910, the framing targets 0x9975b0, the pivot 0x997ea0, the collision source 0x996b40.
 hook ccm_vf13 9907f0
   pre  regs
   pre  self   rcx 0x1130

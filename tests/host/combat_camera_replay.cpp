@@ -21,6 +21,8 @@
 // The game clock 0xc10e6e0 is not dumped: it is taken from the first change the take shows (+0x570 after) and then advanced by the recording's frame
 // dt; every later change's +0x570 checks it. The zoom entry pick 0x996910 (it runs in vf13, before the solve) is checked through the words it left in
 // the image before the solve; no take's context names an entry, so only the unnamed case is seen.
+// vf13's steps (dev/camera-4 .. 6: ccm_track, ccm_zoom, ccm_pitch with the mover whole): 0x9975b0 runs whole with searched inputs (below, at its
+// loop); 0x997ea0 and 0x996b40 are checked for their write sets only (their inputs are in no dump).
 //   combat_camera_replay <recordings dir> <MSM2 install> [session ...]
 #include <algorithm>
 #include <cmath>
@@ -116,7 +118,7 @@ int main(int argc, char** argv) {
     for (int i = 3; i < argc; i++) sessions.push_back(argv[i]);
     if (sessions.empty()) sessions = {"dev/hitfx-3", "dev/hitfx-4", "dev/hitfx-5", "dev/hitfx-6", "dev/hitfx-7", "dev/camera-1", "dev/camera-2", "dev/camera-3", "dev/camera-4", "dev/camera-5", "dev/camera-6"};
     for (const std::string& session : sessions) {
-        const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"ccm_solve", "ccm_ctx", "ccm_frame", "ccm_planes", "ccm_collide", "ccm_dir", "nav_cam2", "hfx_turn", "ccm_pitch", "ccm_track", "nav_hero"});
+        const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"ccm_solve", "ccm_ctx", "ccm_frame", "ccm_planes", "ccm_collide", "ccm_dir", "nav_cam2", "hfx_turn", "ccm_pitch", "ccm_track", "nav_hero", "ccm_zoom"});
         // vf13's last step 0x996b40 (CollisionSourceStep): what it reads of the hero (matrix, components, position) is in no dump, so only its write
         // set is checked: the mover after the call is the mover before but for the collision source +0xfd4 .. +0xfdf.
         if (rec.hook_by_name("ccm_pitch")) {
@@ -212,6 +214,21 @@ int main(int argc, char** argv) {
                                                   ", named by a component on " + std::to_string(named) + ", by the attack component with the kept target's clock on " + std::to_string(attacked) + "; " + std::to_string(built) + " targets built (" + std::to_string(mains) + " main, " + std::to_string(pitched) +
                                                   " with a pitch), " + std::to_string(dropped) + " sources not among them; the hero's position is nav_hero's of the frame / the frame before / the frame after on " + std::to_string(heroFrame[0]) + " / " +
                                                   std::to_string(heroFrame[1]) + " / " + std::to_string(heroFrame[2]));
+        }
+        // vf13's 0x997ea0 (PivotTrack): the hero's matrix, the camera actor's place, the ground and pivot components are in no dump (the spec has
+        // hooks for them since round thirteen: no take yet), so only its write set is checked: the target +0xfb0, the pivot +0xfbc, the ground's
+        // three words +0xfc8 .. +0xfd3, and nothing else.
+        if (rec.hook_by_name("ccm_zoom")) {
+            int calls = 0, only = 0, copied = 0;
+            for (const auto& c : rec.calls("ccm_zoom")) {
+                const auto pre = c.pre_dump("self"), post = c.post_dump("self");
+                if (pre.size() != cc::kMoverSize || post.size() != cc::kMoverSize) continue;
+                ++calls;
+                only += Same(pre.data(), post.data(), cc::kTarget) && Same(pre.data() + cc::kCollisionSource, post.data() + cc::kCollisionSource, cc::kMoverSize - cc::kCollisionSource);
+                copied += Same(post.data() + cc::kTarget, post.data() + cc::kPivot, 12);
+            }
+            Check(calls > 0 && only == calls && copied == calls, session + " 0x997ea0 writes +0xfb0 .. +0xfd3 alone and leaves the target the pivot's copy (" + std::to_string(only) + " and " + std::to_string(copied) + " of " + std::to_string(calls) +
+                                                                     " calls; the values are not replayed: its inputs are in no dump)");
         }
         const Timeline ctxs(rec, "ccm_ctx"), frames(rec, "ccm_frame"), planes(rec, "ccm_planes"), collides(rec, "ccm_collide"), dirs(rec, "ccm_dir"), nodes(rec, "nav_cam2"), turns(rec, "hfx_turn");
         std::map<uint64_t, std::span<const uint8_t>> ctxOf;

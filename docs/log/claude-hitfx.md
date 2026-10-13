@@ -614,3 +614,43 @@ loader and replays only: nothing hosted.
   replay, which is what a replay is for; round ten's and eleven's reviews did not catch them because oracle and port shared the stub.
 - Next (fresh worker, combat-camera.md 2c): vf13's 0x9975b0 / 0x997ea0 / 0x992d10, the mover's enter and reset, the selection against
   dev/camera-5, the put's nine other callers, then the host.
+
+## Round thirteen (2026-10-13): vf13's two other steps and the frame points ported; the mover's frame is larger than the hand-over said
+
+**Asked**: vf13's remaining callees 0x9975b0, 0x997ea0 ("the zoom rules"), 0x992d10, then the enter and reset; the selection against dev/camera-5; the put's nine
+other callers; the host as soon as vf13 and the selection replay. A new worker.
+
+**Done** (docs/re/combat-camera.md 2c has the table and the corrected picture of the mover's frame)
+1. **0x9975b0 ported** [run] (TrackTargets): the main target's pick from three components and the kept one, the framing targets (+0x580, 36 bytes, up to 32) from
+   the source list (+0xa04) with the distance filters and the pitch to each in the mover's basis. Read from the disassembly. Oracle: 200,000 cases in the default
+   run, 1,000,000 in a 5,000,000-case run, 0 mismatches. Fifteen mutants in the port's code, all caught (119 .. 108,514 mismatches of 1,000,000 cases, 200,000 of
+   them this function's). **Replay** [run]: the mover's 0x1130 bytes after every ccm_track call of dev/camera-4 / 5 / 6: 4620 of 4621, 1056 of 1058, 2140 of 2140;
+   the other three calls agree but for the targets' pitches (the hero moved between the dumps). What the replay reads and what it takes from the image after or
+   searches is in its header at the loop: the pick's inputs and the dropped sources' places are **not** seen (five of the fifteen mutants fail the replay).
+   Found by it: the place the targets are measured from is the hero's node position after the hero's update (nav_hero's of the frame after on 5229 of 7816 calls).
+2. **0x997ea0 ported, and it is not the zoom rules** [run] (PivotTrack with PivotBlend 0x9d5ea0): the pivot the boom hangs from (+0xfb0). Oracle 200,000 /
+   1,000,000 cases, 0 mismatches; thirteen mutants, all caught (405 .. 138,107). Replay: its write set only (+0xfb0 .. +0xfd3 on 4627 / 1062 / 2142 calls); the
+   values need a take with the new hooks.
+3. **The frame points 0x997470 / 0x992d10 ported** [run] (FramePoints, FramePointsOf). Oracle 200,000 / 1,000,000 cases, 0 mismatches; six mutants, all caught
+   (2,821 .. 67,225). No replay: its callers are not hooked on their own.
+4. **The config's three distances from the install** [run]: Activation.CombatCameraAlreadyOn.PerEnemyMaxDist (CombatCameraConfig +0xbc), the zoom entry's
+   MaxEnemyDistWorthFitting and MaxEnemyVerticalDist, over the classes' defaults (ActivationDists' vf10 0x1ec8a40: 15 / 30; ZoomToFitEnemies' 0x1ecaa60: 4, 35, 30,
+   20, 3). The replay uses them. Activation's own SetDefaults is not read.
+5. **The spec for the next take** (re/specs/enemyreact/combat_camera.spec, ten hooks more, not loaded in a game): section 4c.
+
+**What the hand-over had wrong** [read: disassembly, callers]: 0x997ea0 was called "the zoom rules" from its place in vf13. The zoom rules are 0x998350 (267
+instructions), reached from 0x9912d0, one of **three batch functions in the mover's ClassInfo** (0x991370 the frame points, 0x9914d0, 0x9912d0); the source list
+0x9975b0 reads is filled by 0x9972e0 / 0x992490 from Camera2::CombatCamera; the main target's place is 0x9952d0 (428 instructions). So "vf13 whole" is ported
+but for FollowCameraMover's own 0x9999c0, and the mover's update is not: the fit distance, the source list and the main target's place are still inputs.
+
+**Not done, and why**: the enter and the reset (glue over the zoom rules, 0x9952d0 and components not read: 41 and 15 calls out), the zoom rules, 0x9952d0, the
+source list's filler, 0x9914d0, the selection, the put's other callers, **the host**. By the lead's rule (host when steps 1 and 2 replay with 0 differences) nothing
+went into gta/plugin/src/msm2host's frame: step 1 turned out to be about 1,200 instructions larger than planned and step 2 was not started. The worker's context
+is spent at this point; everything above is committed with its oracle.
+
+**Ours / inferred**: nothing of ours yet. Inferred: the names of the three components' roles ("lock", "framer", "attack") are guesses from their callers; the
+port's words are their offsets.
+
+**Edits outside my own files**: none in the plugin's code but the loader header gta/plugin/src/msm2host/combat_camera.h (this branch's; three numbers more).
+Scratch (data/scratch/claude-hitfx: listings, the mutant runner and its outputs, two take readers) is deleted.
+**Nothing is hosted and nothing in the plugin's behaviour changes. Nothing of this round ran in a game.**

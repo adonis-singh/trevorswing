@@ -1,6 +1,6 @@
-# MSM2's combat camera: recon, ports and plan (claude-hitfx rounds six to twelve)
+# MSM2's combat camera: recon, ports and plan (claude-hitfx rounds six to thirteen)
 
-What frames a fight in MSM2 and what hosting it takes. Ported so far: of the mover (section 5) the distance step, framing push, solve, zoom entry pick, vf20 and vf13's last step (the collision source); of the
+What frames a fight in MSM2 and what hosting it takes. Ported so far: of the mover (section 5) the distance step, framing push, solve, zoom entry pick, vf20, vf13's three steps (the framing targets, the pivot, the collision source) and the frame points; of the
 context blender (section 6) the update 0x9d2360 whole: the base context's and the external state's steps, the put, the lookup, the puts' start, the six channels, BoomMod's mix, the blend 0x9d1180 round them and the ceiling mix. Not hosted: the follow camera still frames the host's fights. Tags: **[exe]**,
 **[install]**, **[take]**, **[inferred]**. The state and the next steps: section 2c.
 
@@ -69,10 +69,11 @@ take: `hook cm_select 1065590` with `pre cm rcx+0x12c0 0x180` and `post cm @rcx+
 - Not found yet: what makes the combat camera the hero's (the camera manager's choice between cm +0x1a8 and +0x1ac, `CombatCameraConfig.Activation`), and
   the base distance's source (7.4 m in the take).
 
-## 2c. Hand-over (the end of round twelve)
+## 2c. Hand-over (the end of round thirteen)
 
 **Ported, oracle clean.** The mover: port/camera/combat_camera.cpp, msm2/combat_camera.h, tests/camera/combat_camera_oracle.cpp (1,000,000 cases and 200,000 more
-of 0x996b40, 3,911,473 checks, 0 mismatches; the case counts are each function's share). The blender: port/camera/combat_context_blender.cpp, msm2/combat_context_blender.h,
+of each of 0x996b40, 0x9975b0, 0x997ea0 and the frame points: 5,511,473 checks, 0 mismatches; run once with 5,000,000: 1,000,000 cases of each of the four, 27,551,773
+checks, 0 mismatches; the case counts of the rows above 0x996b40 are each function's share of the first 1,000,000). The blender: port/camera/combat_context_blender.cpp, msm2/combat_context_blender.h,
 tests/camera/combat_context_blender_oracle.cpp (**2,000,000 cases, 8,566,306 checks, 0 mismatches** since round twelve; the shares of the rows up to 0x9cf4c0 are those of the 1,000,000-case runs in which each function was added). Replays: tests/host/combat_camera_replay.cpp (eleven takes) and
 tests/host/combat_context_blender_replay.cpp (dev/camera-2, 4, 6). **Since round twelve the blender's update replays whole on every update of the three takes** (3508, 6194, 6008; 0 differ), with the install's config. **Since round eleven's takes** the solve also replays whole on dev/camera-4 / 5 / 6 (4627, 1063,
 2143 solves, 0 differ; the push moves the pivot on 21 of camera-5's) and the blender's update from its blend on (0x9d1180 with the six channels and BoomMix, then
@@ -88,6 +89,9 @@ oracle alone (the same mutants survive the replay).
 | 0x990f30 (vf20) | the stick's scale and the stick config copy's speeds | 59584 | stick-gain 35643, stick-nan 510, stick-acceltime 40057, stick-turndecel 40705 | none (not hooked) |
 | 0x990870 (vf23) | the solve whole | 350237 (254053 ran) | flag-bit 408957, pitch-sign 230625, boom-offset 469915, moved-nan 50832, right-sign 188198, past-limit 652, shortened-nan 974, lens-ungated 70452, unscaled-start 117043; against the replay (camera-3): shortened-strict 13, pitch-sign 2508, push-gain 13 solves differ | **whole on dev/camera-1 .. 3: 4060, 1357, 3222 solves, 0 differ**: the mover's 0x1130 bytes after, the collision's five arguments, the position the camera actor's node has after FrameB |
 | 0x996b40 with 0x993460 | vf13's last step (CollisionSourceStep, LimitHeight): the collision source +0xfd4 from the hero's matrix, the offset component 0xc22b320, the blended CollisionSource and the ceiling's limit (PivotHeightLimiting) | 200000 (after the others) | source-zero-test 370, source-local-axes 54420, source-held-swap 195678, source-joint-edge 9269, source-near-from 33803, source-no-along 136717, source-offset-world 131224, limit-floor-default 4924, limit-order 20159, limit-nan-order 1215 | **the write set only**: the mover after every ccm_pitch call is the mover before but for +0xfd4 .. +0xfdf (dev/camera-4 / 5 / 6: 4627, 1062, 2142 calls). The values are not replayed: the hero's matrix, components and position are in no dump (the spec has ccm_limit and two more dumps of ccm_pitch for the next take; not loaded in a game) |
+| 0x9975b0 | vf13's second step (TrackTargets): the main target's pick (the framer component's, the lock's, the attack component's, the one kept) and the framing targets +0x580 from the source list +0xa04 | 200000 (1,000,000 in the long run) | track-framer-edge 4546, track-lock-nan 444, track-attack-lockmode 19325, track-attack-nomax 150, track-last-edge 119, track-hold-always 70320, track-stale-list 46580, track-main-filtered 108514, track-vertical-unit 68551, track-cap 760, track-pitch-sign 93748, track-pitch-most-swap 271, track-held-kept 98516, track-stamp-byte 96081, track-stamp-now 22621; against the replay: attack-nomax, stale-list, main-filtered, pitch-sign and stamp-now fail it, the other ten survive it (the pick's inputs are searched, the components are in no dump, no call has 32 targets) | **the mover's 0x1130 bytes after every ccm_track call: dev/camera-4 4620 of 4621, dev/camera-5 1056 of 1058, dev/camera-6 2140 of 2140; the other 3 all but the targets' pitches** (the hero's position at the camera's time is in no dump there). Read: the mover before, the hero's position (nav_hero's of the frame after on 5229 calls, of the frame on 2568, of the frame before on 19), the install's three distances. From the image after: the frame number, the built targets' positions and component words, the main target and its clock (the pick searched among three: kept or none 7242, named by a component 574, by the attack component once). Not seen: whether a source that is not built was dropped by distance or by its component's skip byte |
+| 0x997ea0 with 0x9d5ea0 | vf13's third step (PivotTrack, PivotBlend): the pivot +0xfbc = the camera actor's place + the blended BasePivotOffset in the hero's axes, lowered toward the ground by the context's screen share, the pivot component's blend, the ceiling's limit, the copy to the target +0xfb0. **Not the zoom rules** (rounds eleven and twelve named it so from its place in vf13) | 200000 (1,000,000) | pivot-sum-order 16161, pivot-ground-unfound 29212, pivot-reach-floor 6921, pivot-floor-10 405, pivot-sidehold-nan 1327, pivot-shift-sign 10692, pivot-gain 138107, pivot-ground-eps 23088, pivot-clamp-unfound 35803, pivot-no-limit 10015, pivot-snap-never 26559, blend-limit-negative 29606, blend-fraction-unclamped 7417 | **the write set only**: +0xfb0 .. +0xfd3 alone and the target the pivot's copy on 4627 / 1062 / 2142 calls of dev/camera-4 / 5 / 6. The values are not replayed: the node's matrix, the camera actor's place, the ground and pivot components are in no dump (hooks for them are in the spec: section 4c) |
+| 0x997470 with 0x992d10 | the frame points +0x438 (FramePoints, FramePointsOf): the hero's top point (a joint, else 1.2 m up) at weight 1 and, from 4 m of distance with the hero's component 0xb244ea0, a middle one at 0.9 | 200000 (1,000,000), half of them 0x992d10 on its own | points-single-edge 2821, points-mid-weight 50329, points-top-height 67225, points-ramp-from 21497, points-cap 8774, points-flat-half 15871 | none: its callers (the enter, the batch function 0x991370, 0x997170) are not hooked on their own. The takes' images agree in kind (one point of weight 1.0, a second of 0.9: section 1d) |
 | 0x9ce830 = 0x9d0150 = 0x9cfb00 (one code), 0x9cee80, 0x9d07a0, with 0x9d2410 | the blender's channel blend for BaseCameraDistance, FOV, DynamicPitch, BasePivot (lerp 0x9c7130, copy 0x1ed8a40) and PitchLimits (0x9c73d0, 0x1ed94e0); the fade's spring | 150569 + 149871 + 150410 + 148847 + 200445, 49931 | held-edge 36365, ratio-half 119, clock-swap 233632, hold-negstep 1849, total-edge 3287, spring-damp 107039, free-edge 35271, countdown-nan 0 (equivalent: the countdown runs only on a timer >= 0), pivot-mask2 172639, pivot-lerp-num 332176, pitch-flag 351373, pitch-ratio-order 1321, pivot-peak-order 3267; against the replay: free-edge 16 updates, mix-share 41 | dev/camera-2: the channel's bytes after **every update that puts no context on** (3492 .. 3495 of 3508 a channel; 13 .. 16 left out), the second context's part, the blended part while the ceiling weight is 0 (1789 of 1789). The take shows little: the base layer at rest, one spring layer in and out on FOV (84 layer-frames); **no timed fade, no hold time, no 0x9d2410** (curve, clock and spring-rate mutants survive the replay) |
 | 0x9d18c0 | the ceiling context's weight and mix | 50054 | ceiling-gain 391, ceiling-gate 23172, ceiling-modify 26041, ceiling-unfound 15511; against the replay: ceiling-gain-swap 989 updates, ceiling-pitch-skip 982, and the loader's IdealSettleDegs default 982 | dev/camera-2, with the install's ceiling context (LoadCombatCameraContextBlenderConfig): the weight after **1357 of 1357** updates of the active camera (the hero's ceiling distance searched: none 721, 3 m or nearer 32, between 604), the mixed BasePivot and PitchLimits **1347 of 1347** |
 | 0x9d1180 | the update's blend whole: the six channels with their Modify bytes and mask bits, the mover's held distance into the distance parts, BoomMod's and ZoomToFit's top layer (copies 0x1ed8d50, 0x1ed95d0) | 99873 (the blender's whole 0x8ed8 bytes and the calls of the three stubs) | held-gate 82, pick-weight-kept 48875, zoom-bit 99486, boom-arg-swap 99873, pick-every-layer 156598, held-set-always 51484, pick-hold-clock 37117; against the replay: held-weight 18 updates, zoom-bit 3492, pick-weight 41 | dev/camera-2, 0x9d1180 then 0x9d18c0: **the blender's bytes from +0x90 on after 3492 of 3492 updates that put no context on** (16 left out). The strings' words (the joint's name, ZoomToFit's name) are taken from the image after |
@@ -119,30 +123,40 @@ names' hashes. Checked by field against the takes' image of the config (7 of 7 c
 config contexts and the 4 / 2 named contexts the lookups returned. Not checked: a named context no take touches (91 of 97), a BasePivotOffset the asset gives
 without its Y (the port keeps the class default 1.3 then: inferred).
 
-**Read only** (Hex-Rays in data/re/ida/decomp; the disassembly read where noted in section 6): the mover's enter vf12 0x990180, reset vf10 0x9906a0, vf13 0x9907f0,
-0x997470; the selection 0x1065590 and its requests.
+**The mover's frame, corrected in round thirteen [exe: disassembly].** vf13 0x9907f0 is FollowCameraMover's 0x9999c0 (37 instructions, seven calls: not ported
+on the combat mover's image), then, with a camera node (0x3346a20), the zoom entry pick 0x996910, **0x9975b0 the framing targets, 0x997ea0 the pivot, 0x996b40 the
+collision source**: all four ported. The zoom rules are elsewhere. The mover's ClassInfo 0xae73370 (set up by 0x8bf00) has three batch functions beside the
+vtable, as the blender's has its update at +0x10:
+- ClassInfo +0x00 **0x991370** (78 instructions): calls the frame points 0x997470.
+- ClassInfo +0x10 **0x9914d0** (109, fifteen calls): writes +0x1060 / +0x1064 among others. Not read.
+- ClassInfo +0x20 **0x9912d0** (43) calls **0x998350 (267 instructions, thirteen calls): the zoom-to-fit rules; it is the only writer of the fit distance +0x554**
+  after the constructor's 5.0 (0x9968e0 jumps into it too). This is the worker thread's second 0x9945e0 call of a frame (section 1f).
+- ClassInfo +0xd0 0x993d50 -> 0x991a30 (152): writes +0xc94 and +0xf80 (a message handler by its place). Not read.
+The source list 0x9975b0 reads (+0xa00 the frame number, +0xa04 the entries, +0xc84 the count, +0xc88 / +0xc8c / +0xc90) is filled by **0x9972e0** (87, twelve
+calls; it adds entries through 0x992490, 160) from Camera2::CombatCamera's 0x986f20 / 0x987190; 0x997d40 is a second filler with no caller found. The main target's
+place is **0x9952d0** (428 instructions, 23 calls; reads and writes +0xf80). 0x997170 (48) also calls the frame points and clears +0xc94.
 
-**Untouched**: whoever puts a context on from outside the update (the put's nine other callers 0x9c81e0, 0x9c82a0, 0x9c8350, 0x9c86b0, 0x9c9ed0, 0x9ca070, 0x9cc7a0,
-0x9cc870, 0x9cc990: the blender's requests by name, by context and their take-offs; Hero::CombatCameraManager's layer 4 and the moves' StartCameraContextName
-go through them), who sets the external state (+0x78), the contexts put on by name (+0x6e0); vf13's 0x9975b0 (351), 0x997ea0 (252: the zoom rules), 0x996b40
-(185), 0x992d10; a second caller of 0x9945e0 on a worker thread once a frame (the frame matrix with the collision source as its position: probably what fills
-the frame points); what sets +0xcc4 (vf20's byte), the framing targets (+0x580 ..), +0xcc0 and the clock +0xcb0 the base context's step reads; the components
-the enter and reset call; the selection's six predicates; what the hero's four flags of the base context's step are (0xfb94e0 on the +0x1f0 object of the
-component 0xb1f26d0: bits 2, 8, 0x200, 0x400) and the vector its +0xf8 object's vf16 answers.
+**Read only**: the enter vf12 0x990180 (300 instructions, 41 calls: it calls 0x997ea0 with snap, 0x997470, 0x996a50), the reset vf10 0x9906a0 (78, 15), the selection
+0x1065590 and its requests (Hex-Rays in data/re/ida/decomp).
+
+**Untouched**: everything in "the mover's frame" above that is not marked ported; the put's nine other callers (0x9c81e0, 0x9c82a0, 0x9c8350, 0x9c86b0, 0x9c9ed0,
+0x9ca070, 0x9cc7a0, 0x9cc870, 0x9cc990); who sets the external state (+0x78) and the contexts put on by name (+0x6e0); the three components 0x9975b0 asks for a main
+target (handles +0x1010: mode byte +0x54, target +0x74, clock +0x60, 0x9d9300; +0xff8: 0x9d6e30; +0x1000: 0xf271a0 / 0xf27050, clock +0x88) and the component
+Camera2::CombatCameraFramingTarget (0xae71e80) each framed actor carries; the pivot component at the handle +0x100c (what moves its two points +0x7c / +0x90 and its
+weight +0xbc); the ground component at +0xfec; the selection's six predicates; what the hero's four flags of the base context's step are.
 
 **Nothing is hosted and nothing in the plugin's behaviour changes.**
 
 **Next steps, in order**
-1. vf13's other callees (0x997ea0 the zoom rules, 220 instructions: they need the framing targets; 0x9975b0, 388 instructions, fourteen calls out; 0x992d10
-   from 0x997470) with the mover dumps of dev/camera-4 .. 6 (ccm_track, ccm_zoom), the enter and the reset (glue over the above), the selection 0x1065590 with
-   its six predicates and two requests (1c, 1e) against dev/camera-5. 0x996b40 is ported (round twelve); vf13 itself is FollowCameraMover's 0x9999c0, then, with
-   a camera node (0x3346a20), 0x996910, 0x9975b0(mover), 0x997ea0(mover, dt, node, 0), 0x996b40(mover, node, 0).
-2. The blender's requests from outside (the put's nine other callers) and their callers in Hero::CombatCameraManager and the moves: without them a hosted
-   blender has the base contexts and the ceiling alone (no finisher or move context, no BoomMod).
-3. For the host, msm2::combatcam::BlenderWorld and UpdateInput say what the blender reads: the hero's joint (name hash, height: 0x2b16f20 / 0x2b15dc0; the class
-   default joint is "head"), BoomMix's FramingScene and PitchFraming (0x9d6d30 / 0x9d6cd0, both unread), the strings as length and hash, the hero's four flags
-   and state vector, the mover's targets, the ceiling's distance, the clocks and the frame number.
-4. Host only when vf13 + the solve + the blender replay a take whole and the selection replays dev/camera-5.
+1. A take with section 4c's new hooks (the usual set; the plan of dev/camera-6), then the replay of 0x997ea0's and 0x996b40's values and of 0x9975b0 with its
+   inputs read instead of searched.
+2. The zoom rules 0x998350 with 0x9912d0 (the fit distance is the solve's input: without them a hosted mover never zooms), the main target's place 0x9952d0, the
+   source list's filler 0x9972e0 / 0x992490 (in the host the sources are GTA's peds: the filler's rules say which and in what order), the batch function 0x9914d0,
+   FollowCameraMover's 0x9999c0 on the combat mover's image; then the enter and the reset (glue over these).
+3. The selection 0x1065590 with its six predicates against dev/camera-5.
+4. The blender's requests from outside (the put's nine other callers).
+5. Host only when vf13 + the batch functions + the solve + the blender replay a take whole and the selection replays dev/camera-5. For the host,
+   msm2::combatcam::TrackWorld / TrackIn / PivotIn / PointsIn / SourceIn / SolveIn and BlenderWorld / UpdateInput say what the camera reads of the world.
 
 ## 1d. The ground work of round eight **[take, exe]**
 
@@ -250,6 +264,12 @@ Cautions for the recorder: 0x990870 begins with `test rdx, rdx` / `je rel32` and
 from a worker thread (another caller of 0x9945e0), ccm_dir and ccm_frame twice on an enter's frame.
 
 ## 4c. The hooks added in round eleven, and the plans asked for
+
+**Round thirteen's hooks, not loaded in a game** (combat_camera.spec; 24 hooks in the file now): `node` and `heroxf` on ccm_zoom; for 0x9975b0 ccm_tlock (0x9d8ab0),
+ccm_tframer (0x9d6e30), ccm_tattack (0xf271a0), ccm_tmain (0x9952d0 with the mover whole before and after) and ccm_tpos (0x378800, up to 40 a frame: the hero's and
+every source's position); for 0x997ea0 ccm_pbase (0x3333780), ccm_poff (0x3333910), ccm_pblend (0x9d5ea0 with the component and its config), ccm_pstep (ProfileStep)
+and ccm_pease (ExpDecay), each limited to its caller's range. ccm_limit now fires twice a frame (0x997ea0 calls 0x993460 too). Drop order if the frame rate falls:
+ccm_tpos, then ccm_pstep / ccm_pease. The take asked for: the usual set with combat_camera_blend.spec and the plan of dev/camera-6.
 
 Round twelve added to combat_camera.spec, **not loaded in a game**: `ccm_limit` (0x993460: the collision source's height before and after the ceiling's limit)
 and two dumps of ccm_pitch (`target` rdx 0x80, `actor` [rdx+0x10] 0x100: where the hero's matrix and position may lie). The two spec files merge with the usual
