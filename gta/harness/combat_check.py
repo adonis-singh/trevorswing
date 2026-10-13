@@ -57,6 +57,10 @@ def main() -> None:
     ap.add_argument("--launch", type=float, default=0.0, help="X held this many seconds before everything else (the launcher; with --survive the ped is "
                     "in the air for --jump's jump and the presses: the air melee into a target)")
     ap.add_argument("--launch-wait", type=float, default=0.2, help="seconds between the launcher's release and what follows")
+    ap.add_argument("--launch-jump", type=float, default=0.0, help="with --launch: A tapped this many seconds after the X hold began, --launch-jump-taps "
+                    "times 0.2 s apart (the jump up to the launched ped, HeroStateJumpToAirTarget: the launcher clip's event comes about 1.2 s after the "
+                    "hold began, the press may be up to 0.2 s old then)")
+    ap.add_argument("--launch-jump-taps", type=int, default=2)
     ap.add_argument("--whip-rb", type=float, default=0.6, help="WHIP: seconds into the Y hold at which RB goes down (held 0.4 s; the line fire asks at 0.83 s)")
     ap.add_argument("--sound", action="store_true", help="record the game's sound too and write combat_av.mkv (video with sound)")
     ap.add_argument("--tail", type=float, default=4.0, help="seconds recorded after the last press (the combat stance lasts 5 s after a fight)")
@@ -167,8 +171,18 @@ def main() -> None:
         return False
 
     if a.launch:
-        g.send("pad buttons=X")
-        time.sleep(a.launch)
+        t0 = time.time()
+        taps = [a.launch_jump + 0.2 * i for i in range(a.launch_jump_taps)] if a.launch_jump else []
+        last = None
+        while True:
+            t = time.time() - t0
+            if t >= a.launch and all(t >= s + 0.08 for s in taps):
+                break
+            held = (["X"] if t < a.launch else []) + (["A"] if any(s <= t < s + 0.08 for s in taps) else [])
+            if held != last:
+                g.send("pad buttons=" + ",".join(held) if held else "pad off")
+                last = held
+            time.sleep(0.01)
         g.send("pad off")
         end = time.time() + a.launch_wait
         while time.time() < end:
