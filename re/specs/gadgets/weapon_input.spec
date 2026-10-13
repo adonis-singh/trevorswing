@@ -7,7 +7,7 @@ hook weapon_input 1859a30
   pre  regs
   pre  whole   rcx 0x700
   pre  mode    [rsp+0x28] 0x40
-  pre  weapondbg img+c27a000 0x10
+  pre  weapondbg img+0xc27a000 0x10
   post regs
   post out     @rdx 0x4
 hook websh_input 1886a60
