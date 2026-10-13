@@ -71,9 +71,16 @@ constexpr int kBlanketCut = 6;
 // MSM2's net is strands one sees the body through (dev/thin-1 146 s), so 2.
 constexpr float kBlanketCover = 0.12f, kBlanketGain = 2.0f;
 
-// The triangles to submit (indices into tris): those facing the eye, part by part with every tube first and then the
-// cones and knots nearest first, up to budget (the drawer's kWebTriBudget); a part that does not fit and every farther
-// one is left out. Sets each line's drawnTris.
+// A built line of this kind is a sheet: a web blanket or a web shell (buildBlanket).
+constexpr int32_t kSheetKind = -2;
+// The triangles to submit (indices into tris): those facing the eye, within budget (the drawer's kWebTriBudget). The rule (OURS: MSM2 draws every web):
+//  1. the ropes and the cine strands come first: part by part, every tube first and then the cones, knots and strands nearest first, each whole; a part
+//     that does not fit and every farther one is left out;
+//  2. the sheets (web blankets and web shells, thousands of pieces each) share what is left, and none is dropped: a sheet whose pieces fit an equal
+//     share of what is left is drawn whole (the smallest first, so that what it leaves goes to the others); every sheet that does not is thinned to its
+//     share, every n-th of its pieces with the smallest n that fits. Three shells and two blankets (53,000 pieces) are so three whole shells and two
+//     blankets of every second piece, where the farthest sheets used to vanish whole.
+// Sets each line's drawnTris.
 void SelectWebTris(const std::vector<WebTri>& tris, std::vector<WebPart> parts, GVec eye, uint32_t budget,
                    std::vector<WebLineBuilt>& lines, std::vector<uint32_t>& out);
 

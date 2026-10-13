@@ -539,6 +539,45 @@ int main(int argc, char** argv) {
                         100.0f * area / whole, tris.empty() ? 0.0f : alpha / float(tris.size()), reach, lowest, highest, longest);
         }
     }
+    {  // The drawer's rule over its budget (SelectWebTris): a rope, three web shells and two web blankets, 53,500 triangles facing the eye, into 40,000.
+        std::vector<WebTri> tris;
+        std::vector<WebPart> parts;
+        std::vector<WebLineBuilt> lines;
+        const GVec eye{0.0f, 0.0f, 10.0f};
+        // A line of `count` triangles facing the eye, `away` metres from it.
+        const auto add = [&](int32_t kind, uint32_t count, float away) {
+            WebLineBuilt line{};
+            line.index = uint16_t(lines.size()), line.kind = kind;
+            parts.push_back({uint32_t(lines.size()), uint32_t(tris.size()), count, kind == kSheetKind ? away * away : -1.0f});
+            for (uint32_t i = 0; i < count; ++i) tris.push_back({{0, 0, 10.0f - away}, {1, 0, 10.0f - away}, {0, 1, 10.0f - away}, 0.0f});
+            lines.push_back(line);
+        };
+        add(0, 500, 3.0f);                // the hero's web line
+        add(kSheetKind, 15000, 4.0f);     // a blanket near
+        add(kSheetKind, 7000, 5.0f);      // three shells
+        add(kSheetKind, 7000, 9.0f);
+        add(kSheetKind, 15000, 12.0f);    // a blanket far
+        add(kSheetKind, 7000, 20.0f);
+        std::vector<uint32_t> out;
+        SelectWebTris(tris, parts, eye, kWebTriBudget, lines, out);
+        // 39,500 left for five sheets: the shells fit an equal share (7,900) whole; the two blankets share the 18,500 left, every second piece each.
+        check(out.size() <= kWebTriBudget && lines[0].drawnTris == 500, "the rope whole, within the budget", "budget", int(out.size()));
+        check(lines[2].drawnTris == 7000 && lines[3].drawnTris == 7000 && lines[5].drawnTris == 7000, "the three shells whole, the farthest too", "budget", int(lines[5].drawnTris));
+        check(lines[1].drawnTris == 7500 && lines[4].drawnTris == 7500, "the two blankets thinned to every second piece, none dropped", "budget", int(lines[4].drawnTris));
+        std::printf("budget: 53,500 facing triangles into %u: %zu drawn (rope %u; sheets nearest first %u %u %u %u %u)\n", kWebTriBudget, out.size(), lines[0].drawnTris, lines[1].drawnTris,
+                    lines[2].drawnTris, lines[3].drawnTris, lines[4].drawnTris, lines[5].drawnTris);
+        // Under the budget nothing is thinned.
+        SelectWebTris(tris, parts, eye, 60000, lines, out);
+        check(out.size() == 51500, "under the budget every sheet whole", "budget", int(out.size()));
+        // Six blankets: each a sixth of what the rope leaves.
+        tris.clear(), parts.clear(), lines.clear();
+        add(0, 500, 3.0f);
+        for (int i = 0; i < 6; ++i) add(kSheetKind, 15000, 4.0f + float(i));
+        SelectWebTris(tris, parts, eye, kWebTriBudget, lines, out);
+        bool even = out.size() <= kWebTriBudget;
+        for (int i = 1; i <= 6; ++i) even = even && lines[size_t(i)].drawnTris == 5000;
+        check(even, "six blankets: every third piece of each", "budget", int(out.size()));
+    }
     std::printf(g_fail ? "FAIL %d of %d checks\n" : "PASS %d checks\n", g_fail ? g_fail : g_checks, g_checks);
     return g_fail ? 1 : 0;
 }
