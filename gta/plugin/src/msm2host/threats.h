@@ -68,11 +68,13 @@ private:
     struct Tracer {
         int attacker;
         float age, lead, perfect;
+        float red = 0, phase = 0;  // the red stage's fade, the drops' drift
     };
     std::vector<Tracer> tracers_;
     float offer_ = 0;       // time to the next job offer
     float halo_ = 0;        // the halo's fade (0..1)
     float red_ = 0;         // its red (0..1)
+    float haloAge_ = 0;     // seconds the halo has been on
     float timeScale_ = 1;
     bool textures_ = false;
     std::string last_;
