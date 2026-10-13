@@ -8,9 +8,9 @@
 namespace msm2host::look {
 
 constexpr float kFrame = 1.0f / 60.0f;
-// The halo (hero_danger_rings_marvel around the head): the outer ring's radius against Peter's 1.78 m (0.79 m wide in
-// dev/spidersense-1 n=1085), the textures' half sizes in ring radii, the ring's centre against the head bone (OURS: fitted by eye).
-constexpr float kHaloRadius = 0.40f;
+// The halo (hero_danger_rings_marvel around the head): the outer ring's radius (the halo with its blades is 0.78 m across: 3.0 head
+// heights in dev/spidersense-1 n=1085 from the side, 4.8 head widths in n=3358 from behind), the textures' half sizes in ring radii, the ring's centre against the head bone (OURS: fitted by eye).
+constexpr float kHaloRadius = 0.36f;
 constexpr float kHaloEdge = 1.12f, kGlowEdge = 2.2f;
 constexpr float kHaloLift = 0.10f, kHaloBack = 0.12f;
 // Round 1 of the take (registration at game frame 6247): the ring first shows at 6250, 3 frames on, as a small ring that is full
@@ -29,8 +29,7 @@ inline float ramp(float t) { return std::clamp(t, 0.0f, 1.0f); }
 // The halo's opacity and size factor after it has been on for `age` seconds.
 inline float haloShown(float age) { return ramp((age - kHaloDelay) / kHaloIn); }
 inline float haloScale(float age) {
-    const float g = ramp((age - kHaloDelay) / kHaloGrow);
-    return kHaloFrom + (1 - kHaloFrom) * (1 - (1 - g) * (1 - g));
+    return kHaloFrom + (1 - kHaloFrom) * ramp((age - kHaloDelay) / kHaloGrow);  // linear: 0.38 at 3338, 0.55 at 3337, 1 at 3341 (n)
 }
 inline float beamShown(float age) { return ramp((age - kBeamDelay) / kBeamIn); }
 
