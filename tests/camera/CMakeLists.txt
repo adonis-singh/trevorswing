@@ -63,3 +63,7 @@ target_link_libraries(anim_mover_replay PRIVATE msm2port tsrec)
 add_executable(anim_mover_update_oracle anim_mover_update_oracle.cpp)
 target_link_libraries(anim_mover_update_oracle PRIVATE msm2port swingoracle)
 add_test(NAME anim_mover_update_oracle COMMAND anim_mover_update_oracle)
+# Oracle: Camera2::CombatCameraMover's distance step 0x996a50 / 0x996fc0 (port/camera/combat_camera.cpp, docs/re/combat-camera.md) from Spider-Man2.exe
+# vs the port (needs the game files).
+difftest(combat_camera_oracle combat_camera_oracle.cpp)
+target_link_libraries(combat_camera_oracle PRIVATE swingoracle)
