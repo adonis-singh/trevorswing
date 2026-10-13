@@ -1979,3 +1979,21 @@ that OnEnter. A check the lead can make on a take: in dev/hitaudio-1 at 5340 the
 6. Why the round stops here: the three executors, their oracle, replay and host took the worker's context; a half port of the state would not have had
    an oracle.
 
+
+## Lead review of round twenty-two (claude, 2026-10-13)
+
+Cherry-picked on main 5d82542ee in data/worktrees/claude-phase1; whole tree built.
+- [run] bot_genericreact_oracle, bot_genericreact_replay_enemyreact-3, bot_flyback_oracle, webthrow_host, enemy_host, hit_audio_host,
+  air_melee_ped_host and twelve neighbours: 19 of 19 exact names pass.
+- Lead mutants in `GenericReactNearGround`: the standing limit 0.6 m for 0.5 m together with the distance test `> 0` for `>= 0`:
+  bot_genericreact_oracle fails; the distance test alone: fails. Restored.
+- Live (GTA, plaza), no fatal line: y22-two (dead at 0.88 and 1.85 s, enemy_deathanims=2, enemy_generic=0/0); y22-live (`--survive`:
+  alive, 0/0: the new `Unsynced` rule does not misfire on a standing survivor); y22-lift0.2 / 0.4 / 0.6 / 0.8 (`--survive --launch 0.5
+  --launch-wait W --presses 2 --gap 0.3`): **enemy_generic stays 0/0 in all four**, so the generic react's host path was not run live
+  either (as offline: no test starts it). What those four runs do show: X after the launcher puts the hero in melee_air from the
+  ground (45 to 100 frames), he rises to the lifted ped and hits him in the air, then fall and jump_land_idle. That comes from
+  claude-combatfix round two, not from this round; whether MSM2's picker gives a standing hero the air move on X is not known from a
+  take (asked of that worker).
+- So this round is on main as ports with their oracle, and a host branch nothing has exercised yet. Next worker: a host scene that
+  reaches it, BotStateHitReactGame and BotStateKnockUp as ports, the lifted bot's lost SoundEvent (the guest clip's start time),
+  BotStateKnockback.
