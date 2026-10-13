@@ -155,3 +155,29 @@ reaction chain (Flung, GroundFlop, WallFlop, a fall) with zero launch velocity, 
   transform and the targets' update) with `fight.py --plan x@1.2*40`: single punches 1.2 s apart in the open yard, so every hit is ComboGround1. To read from it:
   bot_syncstart's result 0 with the out byte 1 on the killing hit, bot_deathanim 0, bot_death 1, re_ragdollgame on the same frame with a velocity of 3 .. 6 m/s
   along the hit direction, no re_syncedhitreact; hp_apply's place against sam_solve on that frame (the hero's pause order); sam_solve's anchor on the frames after.
+
+### Round sixteen: what dev/kill-1 holds, the dead test, a fly back without direction data (2026-10-13)
+- dev/kill-1 (kill.spec as written) has NO kill: the hunters of peter_motorpool have 437.5 Health (Health +0xa0 / +0xd8; a punch takes 17), Peter dies at record
+  frame 4142. It holds one synced start on a living hunter (frame 3924: result 1; the node, Name crc 0xe4200593, has no connection on OnRelease / OnDone, so the
+  stay-out test is asked and answers no), four punches on a shield hunter that start nothing of the hooked states, and one 0x4bc180 call on a living bot (frame
+  3941, dl 0, result 0). tests/bot/start_replay.cpp replays the start and that call (ctest bot_start_replay: 7 checks).
+- 0x4bc180's dead test, ported (GenericDeathDue): asked with dl 0, a bot whose Health is not dead (vf10 0x43e030: 0 >= +0xd0) and has no Health +0x100 bit 1
+  keeps its state and the function answers 0. BehaviorBotReactGraph calls it on living bots too (sixteen call sites); only dl != 0 or a dead bot goes on.
+- The damager's manager, from the take's image: +0xc98 the move's damage hash (0x16ed4d0: none or the slot's +0x1cc; ManagerAction), the participant's +0x3c
+  its guest class (0x369f1c0; ManagerClass), +0xa18 the participant count. All three in bot_death_oracle (1,000,000 cases).
+- On the synced hit's frame the order is: the manager's solve, the hero's hit pause Apply (0.06 s, source the bot), the bot's synced start, BotStateSyncedHitReact's
+  OnEnter with the bot's share of the pause inside it. A shield block: the bot's own Apply first, then the hero's.
+- BotReactFlyBackNodeDef's executor 0x4b30c0 (read in the disassembly, not ported): it builds BotStateFlung's params (constructor 0x832d70). The base direction is
+  0x4afdd0 by the node's BaseDirectionType (+0xc4). The launch comes from ModifyDirectionData (+0xd0, its type object +0xd8) by type hash (0x4b35e3: 0x27a01fab,
+  0x2926d795, 0x719da14d, 0xfec8a114: the four FlybackModifiedDirection* kinds); with no data the launch velocity stays zero, gravity |-9.8|, drag -0.5,
+  RestoreDefaultGravityTime (+0xc8) 1.0 when negative. Then RetainPreviousVelocityOnRepeatedDamage (+0xf0, +0x108 / +0x10c), the target bias 0x4af390 (+0xe0),
+  the flight driver: none when the fly back continues the synced reaction (0x4b1b70: the bot is in BotStateSyncedHitReact and the slot's +0x2d0 is the node's
+  ContinueSyncedReact plug id with +0x2dc set, or the state's +0xed has bits 2 and 4), else the packet's custom driver, the node's FlightDriver (+0xac), the move's
+  react class. 17 of the hunter's 42 fly back nodes have no data (every one the combo enders lead to): there the synced clip plays on and carries the bot
+  (react_combo_ender_ground_v2: 10.9 m back over 2.1 s, top 0.53 m, ending on the ground).
+  The host: such a fly back after a synced reaction plays the clip to its end with its root motion, then GTA's ragdoll (enemy.cpp startReaction); STAND-IN for
+  BotStateFlung (0x8341b0, not read).
+- The generic hit react 0x4b5c70 (read, not ported): BotStateHitReactGame with class React_Knockback (0x30812e58), React_Knockdown (0x41b07f54) for the slot's
+  level (+0x2a4) 5, or the move's own react class ([move +0x98] +0x24) for a move without def +0x1f2 at level <= 3 on a target that is not down; the horizontal
+  unit vector from the damager to the bot; the wall reaction Heavy for levels 4, 5, 7, Light for 3, 6 and above 7, none below 3. 0x4b55e0 is not read.
+

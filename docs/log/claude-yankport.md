@@ -1393,9 +1393,9 @@ melee*.cpp, webshooter.*. Nothing ran in a game. Wall-clock: about 40 min.
 
 ### NOT DONE
 1. Item 3 (the generic hit reacts 0x4b5c70 / 0x4b55e0 for a living bot kept out of a synced reaction; the prone and airborne scenarios): not started as a port.
-   Read of 0x4b5c70 for the next round: it fills BotStateHitReactGame's params (0x843850, 0x33002b0 from the actor and the slot), class 0x30815958, for the slot's
-   level (+0x2a4) 5 class 0x41b08c94, or the move's own react class ([move +0x98] +0x24) when the move's def has no +0x1f2, the level is <= 3, the target is not
-   down and the bot's graph has it; flag bits 8 (level <= 4 or the move's class), 1 (slot +0x140 == 1), 0x100 (level 0 or > 2) and a 1.0 for levels 1, 2; the
+   Read of 0x4b5c70 for the next round: it fills BotStateHitReactGame's params (0x843850, 0x33002b0 from the actor and the slot), class React_Knockback (0x30812e58), for the slot's
+   level (+0x2a4) 5 React_Knockdown (0x41b07f54), or the move's own react class ([move +0x98] +0x24) when the move's def has no +0x1f2, the level is <= 3, the target is not
+   down and the bot's graph has it; flag bits 8 (level <= 4 or the move's class), 1 (slot +0x140 == 1), 0x100 (level 0 or > 2, without that) and a 1.0 for levels 0 .. 2; the
    horizontal unit vector from the damager to the bot; then the wall reaction, Heavy for levels 4, 5, 7, Light for 3 and 6 and above, none below 3.
 2. Item 4 (BotStateKnockback's Distance and impact direction): not started.
 3. The fly back executor 0x4b30c0 is not ported and has no oracle; BotStateFlung is not read. The host's rule for a node without data rests on the disassembly's
