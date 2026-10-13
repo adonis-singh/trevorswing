@@ -1523,3 +1523,28 @@ end"). Its commits after its merge of main cherry-picked on main, built (the plu
 - [ours], as the round says: the component's step added to the manager's motion for the hero and the driven guests (the effect is in
   the takes; the exe's code that adds it was not found). The whole combo sits 0.05 .. 0.2 m above the take's (the jump's end point,
   one frame of the lift): inside the cut scope.
+
+## The camera through the jump to a launched enemy (claude, 2026-10-13 night)
+
+The user on the air combo's clip: "trevor just goes full out of view in air combo launcher jump air hits gta sound".
+
+- Measured [aircombo10, combat.csv]: through `jump_to_air_target` (27 frames) the camera's height stays 1.16 m above the ground while Trevor rises
+  2.89 m; he is up to 30.8 degrees above the view's centre with a half lens of 20.5, 27 frames at the edge or outside. The camera catches up only
+  in `melee_air`, whose driver runs the Jump's camera callback.
+- Cause [read]: HeroStateJumpToAirTarget's OnEnter gives the combat camera its target (0x103b120 / 0x103b1a0 on [cache+0x110]); in MSM2 the combat
+  camera frames this jump. The fight camera is off here by the user's choice (2026-10-13), and the follow camera's target stayed in the ground's
+  mode 0 (camera_target.h: the mover's smoothed point, which kept the ground's height through the scripted jump).
+- Three attempts that changed nothing live, kept in the history (916ddeb41, 185746072, fd7b1a55e): the Jump's callback needs the fall driver's
+  view and threw in jump_to_air_host; `camTarget_.at(position, 0)` alone writes point A, which mode 0 does not read (aircombo11: +30.8 degrees
+  again); counting the state as a jump state for the camera settings did not move the target either (aircombo12: the same).
+- Fix [ours], 5256bc6cc, ported.cpp: `jumpAirEnter` puts the target in its point mode (`targetMode(3, 2)`, as the web zip's entry does) and
+  cameraFrame moves the point with the hero each frame (the zip's callback rule, 0x1061090(cm, 0, actor position, 0)). The mode change blends
+  from the last output (0x1064e60), so there is no cut; the next state's `stateChange` releases it as after a zip.
+- Live [aircombo13-*, run and measured with data/scratch/claude/camview.py]: through the jump, the air hits and the fall Trevor is at most 9.7
+  degrees from the view's centre (half lens 20.1), 0 frames within 10 % of the edge or outside. Camera height above the ground at the jump's
+  frames 77 / 83 / 89 / 95: 1.61 / 2.76 / 3.52 / 3.94 m with Trevor at 1.04 / 1.98 / 2.59 / 2.87 m. Largest camera step in one frame 0.29 m and
+  largest pitch step 1.37 degrees, both in `melee_air` and the same as before the change (aircombo12: 0.29 m). No fatal. Contact sheet looked at:
+  he is in the picture in all 18 frames; the launched ped is partly above the top edge for the first third of a second of the jump.
+- Offline [run]: jump_to_air_host, airmelee_host, air_melee_ped_host, combat_camera_host, enemy_host, hit_audio_host, into_collision_host,
+  takedown_press_host: 8 of 8 pass. No offline test covers the camera's target mode in this state: the check is the live measurement above.
+- Not MSM2's: this is the follow camera doing a job MSM2 gives its combat camera. With the fight camera switched on it would be replaced.
