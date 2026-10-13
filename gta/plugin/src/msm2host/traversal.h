@@ -201,6 +201,8 @@ struct MeleeGuests {
     // The hero's move started with this target ped and its packet (0x10b87a0's 0x69bdc0); move: the packet's move
     // (its kCdMove handle's 0xfbe2c0 image, the react graph's selectors read it).
     virtual void moveStart(int ped, const msm2::melee::DamagePacket& packet, const uint8_t* move) = 0;
+    // The ped can play the react class of a hero move (the bot host has the class and its clips baked). The WAM does not pick a move whose class a ped cannot play.
+    virtual bool canPlay(uint32_t /*guestClass*/) const { return true; }
     // A webbed ped is stuck to the wall behind it: BotStateWallStuck's request as BehaviorBotReactGraph 0x4bd5f0 builds it (0x7c bytes, msm2/wall_hit.h), MSM2 space.
     virtual void webWall(int ped, const uint8_t* request) = 0;
     // The peds whose wall state created its web patch since the last call (BotStateWallStuck's late update, 0x16cd010): the blanket's start.
@@ -371,6 +373,8 @@ struct ClipSink {
     // The playing time (phase 0..1) of the clip play() / playBlend() started as the engine reports it, -1 when none is playing or the sink cannot ask (the
     // plugin's log puts it next to the phase the host sent, to tell a clip GTA does not play from one the host does not advance).
     virtual float playTime() const { return -1.0f; }
+    // True when play() / playBlend() started a clip and the engine says it is no longer playing (another task replaced it); false when it plays or the sink cannot ask.
+    virtual bool lost() const { return false; }
 };
 
 // A ped near the hero (MSM2 space) as the WAM target pick reads it (wam.h); GtaWorld fills it from GTA.

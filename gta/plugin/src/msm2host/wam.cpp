@@ -745,7 +745,9 @@ struct HostWam::Engine final : wam::WamPickerEngine {
     const uint8_t* MatrixOf(uint64_t a) override {
         return reinterpret_cast<const uint8_t*>(reinterpret_cast<const Actor*>(a)->xf);
     }
-    bool DriverCheck(uint64_t, uint32_t) override { notHosted("0x3258070 (an actor's anim driver)"); }
+    // 0x3258070(target, react class, 1): the target's anim component has a driver for the class. OURS: the bot host can play the class (HostWam::setGuestPlayable); without
+    // one (the tests that run no bot host) every class does.
+    bool DriverCheck(uint64_t, uint32_t cls) override { return !o.guestPlayable_ || o.guestPlayable_(cls); }
     // The anim variety filters (WamPickerEngine's hero checks; moves.cpp 0xfdb4d0): STAND-INS, no take reached them (the X
     // combos' varieties name none): the option byte of 0x1613060 off, Peter's HeroCharacterManager present and its
     // character type 1 (UserHost::CharacterType), no web-character flag (0x10699a0), no equipped gadget (0x10ede10: Phase 1
@@ -1454,6 +1456,32 @@ HostWam::HostWam(const std::string& twam, const std::string& meleeCfg, WamHero& 
         typeInfo_[obj.get()] = syncedInfo;
         defaultStateTypes_.push_back(std::move(obj));
     }
+    // [ours] RequireReactAnimExists (the anim variety plug's +0x30, "if TRUE and the React Anim doesn't exist on the target, we will not perform the move at all"; the picker asks
+    // DriverCheck 0x3258070 for the plug's react class on the target) is set on the anims of every action that has more than one to choose from, so that a variety whose react
+    // class the bot host cannot play is not picked while another is (Engine::DriverCheck answers it from HostWam::setGuestPlayable). An action with one anim has no other to pick: its
+    // plug stays as the asset has it (a pick with none left would be a move without a variety). MSM2's enemies all have their classes; the host's ped has the hunter's.
+    {
+        std::unordered_map<uint64_t, size_t> nodeOfPlug;
+        for (size_t i = 0; i < graph_.nodes.size(); ++i)
+            for (uint32_t k = 0; k < graph_.nodes[i].plugCount; ++k) nodeOfPlug[graph_.plugs[graph_.nodes[i].firstPlug + k].id] = i;
+        std::unordered_map<uint64_t, uint64_t> sourceOf;
+        for (const auto& [src, dst] : graph_.conns) sourceOf[dst] = src;
+        for (const wam::GraphNode& n : graph_.nodes) {
+            if (n.cls != wam::Crc32Name("WAMActionNodeDef")) continue;
+            std::vector<uint8_t*> plugs;  // the anim plugs of the action's candidates: the flag byte of each
+            if (Get<uint32_t>(n.def, 0x124) != 0 && Get<uint32_t>(n.def, 0x134) != 0) plugs.push_back(n.def + 0x110 + 0x30);
+            for (uint32_t k = 0; k < n.plugCount; ++k) {
+                const wam::GraphPlug& pl = graph_.plugs[n.firstPlug + k];
+                if (pl.output || pl.field != wam::Crc32Name("AnimVariety")) continue;
+                const auto src = sourceOf.find(pl.id);
+                if (src == sourceOf.end()) continue;
+                const wam::GraphNode& v = graph_.nodes[nodeOfPlug.at(src->second)];
+                if (v.cls == wam::Crc32Name("WAMAnimVarietyOutputNodeDef") && Get<uint32_t>(v.def, 0x40 + 0x24) != 0) plugs.push_back(v.def + 0x40 + 0x30);
+            }
+            if (plugs.size() > 1)
+                for (uint8_t* flag : plugs) *flag = 1;
+        }
+    }
     engine_ = std::make_unique<Engine>(*this);
     targets_ = std::make_unique<TargetWorld>(*this);
     userHost_ = std::make_unique<UserHost>(*this);
@@ -1466,6 +1494,16 @@ HostWam::HostWam(const std::string& twam, const std::string& meleeCfg, WamHero& 
 }
 
 HostWam::~HostWam() = default;
+
+std::vector<std::pair<uint32_t, uint32_t>> HostWam::animPairs() const {
+    std::vector<std::pair<uint32_t, uint32_t>> out;
+    for (const wam::GraphNode& n : graph_.nodes) {
+        const size_t plug = n.cls == wam::Crc32Name("WAMActionNodeDef") ? 0x110 : n.cls == wam::Crc32Name("WAMAnimVarietyOutputNodeDef") ? 0x40 : 0;
+        if (plug && Get<uint32_t>(n.def, plug + 0x14) != 0 && Get<uint32_t>(n.def, plug + 0x24) != 0)
+            out.emplace_back(Get<uint32_t>(n.def, plug + 0x14), Get<uint32_t>(n.def, plug + 0x24));
+    }
+    return out;
+}
 
 // AnimRateWindowController's frame. A request waits until the graph plays its class (MSM2's move start requests with the class playing: dev/clipclock-1 4477,
 // the request's update sets a rate), then 0x3b5da0's writes and its update with dt 0; that frame has no other update (MSM2's system update of the frame ran

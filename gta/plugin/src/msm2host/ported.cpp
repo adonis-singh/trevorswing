@@ -466,6 +466,8 @@ public:
     void setGuests(MeleeGuests* guests) override {
         guests_ = guests;
         if (guests_) guests_->setAirCombat(airCombat_.get());
+        // [ours] the WAM picks no move whose react class the bot host cannot play (wam.cpp: RequireReactAnimExists, DriverCheck)
+        wam_->setGuestPlayable(guests_ ? std::function<bool(uint32_t)>([g = guests_](uint32_t c) { return g->canPlay(c); }) : std::function<bool(uint32_t)>());
     }
     void setCollisionFinder(bool on) override { collisionFinder_ = on; }
     WebRopes* handedBack(float dt, const Vec3& pos, const Vec3& move) override {
