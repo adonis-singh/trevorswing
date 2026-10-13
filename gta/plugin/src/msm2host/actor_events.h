@@ -70,4 +70,15 @@ inline std::deque<ImpactSound> g_impactSounds;
 inline void sendImpactSound(ImpactSound s) { g_impactSounds.push_back(std::move(s)); }
 inline std::deque<ImpactSound> takeImpactSounds() { return std::exchange(g_impactSounds, {}); }
 
+// A SoundEvent (clip event type 0x3609711f) of a clip a bot's graph played this frame (HostEnemies::frame): MSM2's anim system posts it on the bot's own
+// SoundSource (0x2d37b10 <- 0x29383a0, docs/re/rumble.md), which is how a struck enemy voices its pain (ENM_NV_PAIN_*_MASTER in its reaction clips).
+struct EnemyClipSound {
+    int ped;       // World::peds entity
+    float pos[3];  // its root, MSM2 space
+    uint32_t id;   // the Wwise event (the payload's SoundEventId)
+};
+inline std::deque<EnemyClipSound> g_enemyClipSounds;
+inline void sendEnemyClipSound(EnemyClipSound s) { g_enemyClipSounds.push_back(std::move(s)); }
+inline std::deque<EnemyClipSound> takeEnemyClipSounds() { return std::exchange(g_enemyClipSounds, {}); }
+
 }  // namespace msm2host

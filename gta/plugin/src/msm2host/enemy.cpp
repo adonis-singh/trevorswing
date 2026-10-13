@@ -11,7 +11,9 @@
 #include <stdexcept>
 #include <unordered_set>
 
+#include "actor_events.h"
 #include "msm2/hit_pause.h"
+#include "msm2/sound_event.h"
 #include "msm2/status_config.h"
 #include "msm2/wam_graph.h"
 #include "wallstuck.h"
@@ -24,6 +26,7 @@ using msm2::Quat;
 
 namespace {
 
+constexpr uint32_t kClipSoundEvent = 0x3609711f;  // the SoundEvent clip event's type (hero_audio.cpp)
 constexpr uint32_t kSyncJoint = 0xbc899af4;  // crc32_name("sync"): 0x369cad0's joint (table 0xa34db58) for guests 0, 1
 
 Vec3 Pos(const Mat4& m) { return {m.r[3].x, m.r[3].y, m.r[3].z}; }
@@ -88,6 +91,8 @@ void BotGraph::advance(float dt) {
     const auto roots = msm2::pose::FrameRoots(cmds);
     frameRoot_ = roots.frame;
     fromStart_ = roots.fromStart;
+    nativeEvents_ = cmds.Nodes() ? msm2::pose::Events(cmds, a_.rig, eventScratch_) : std::vector<msm2::pose::CommandEvent>{};
+    g_.SetFrameEvents(nativeEvents_);
 }
 
 Mat4 BotGraph::sync(const ag::Instance& in, float t) const { return joint(in, t, kSyncJoint); }
@@ -1369,6 +1374,12 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         const float bdt = held ? 0.0f : dt;
         const bool heroClock = guest && hero.dt > 0.0f && (b.phase == Bot::Phase::Synced || b.phase == Bot::Phase::Managed);
         b.graph.advance(held ? 0.0f : heroClock ? hero.dt : dt);
+        // The bot's clip SoundEvents (its pain and death voice, docs/log/claude-audio-combat.md) go to its sound source, as the hero's do (HeroAudio::clipEvent).
+        for (const ag::Graph::Event& e : b.graph.events()) {
+            if (e.ev->type != kClipSoundEvent || !e.ev->authored) continue;
+            const auto s = msm2::audio::BindAuthoredSoundEvent(*e.ev->authored);
+            if (s && s->id && s->action == 0) sendEnemyClipSound({b.ped, {b.world.r[3].x, b.world.r[3].y, b.world.r[3].z}, s->id});
+        }
         // A carried bot's class of the hero's clip is at the hero's phase (MatchSourceAnim); the advance above runs its blend from the class before.
         if (b.phase == Bot::Phase::Carried && b.matched) b.graph.setPhase(b.heroPhase);
         const ag::Instance* in = b.graph.current();

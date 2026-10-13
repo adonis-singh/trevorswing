@@ -52,6 +52,8 @@ public:
     // The frame's advance (GraphSwingAnim::frameStart's): the clocks, the frame's root motion (graph +0x538), events.
     void advance(float dt);
     msm2::pose::Root frameRoot() const { return frameRoot_; }
+    // The last advance's clip events (the graph's native frame outputs, as the hero's GraphSwingAnim delivers his).
+    std::vector<msm2::animgraph::Graph::Event> events() const { return g_.Events(); }
     // The advance's root from the instance's start (the graph's second root block, +0x5b0): what the manager's participant keeps as its pose root.
     msm2::pose::Root rootFromStart() const { return fromStart_; }
     // The current layer-0 instance (null before the first request).
@@ -81,6 +83,8 @@ private:
     msm2::pose::Root frameRoot_{{0, 0, 0, 1}, {0, 0, 0}}, fromStart_{{0, 0, 0, 1}, {0, 0, 0}};
     std::vector<uint32_t> advanced_;
     std::vector<uint8_t> scratch_ = std::vector<uint8_t>(1u << 18);
+    std::vector<msm2::pose::CommandEvent> nativeEvents_;
+    std::vector<uint8_t> eventScratch_ = std::vector<uint8_t>(1u << 18);
 };
 
 class HostEnemies final : public MeleeGuests {
