@@ -36,8 +36,8 @@ MSM2's default layout. Marked (ours) where MSM2 has no such move.
 | Square behind someone who has not seen you | stealth takedown |
 | Triangle + Circle | finisher (always available) |
 | R1 | web shot. Three shots web a person up: stuck to a wall if one is behind him, otherwise wrapped and down |
-| Hold Triangle at a person (4 to 8 m) | web yank: he is pulled in and kicked away. If he is armed: his weapon is pulled from his hands, spun and thrown back at him |
-| Hold Triangle + R1 at a person (Triangle a moment first) | he is swung round Trevor on the web and thrown where the camera looks (ours on MSM2's animation) |
+| Tap Triangle at a person | web strike: he zips to him and kicks (someone who has not seen him: the attack from behind) |
+| Hold Triangle at a person (a third of a second or longer; you may let go then) | he is swung round Trevor on the web and thrown where the camera looks (ours on MSM2's animation). If he is armed: his weapon is pulled from his hands, spun and thrown back at him |
 | Hold Triangle at a car (6 to 10 m, looking at it) | the car is swung round on the web and thrown; let go early for a shorter spin (ours) |
 
 ## Back to GTA
