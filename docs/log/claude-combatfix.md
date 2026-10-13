@@ -197,3 +197,18 @@ host tests; world.cpp is untouched.
 Next, in this order: (1) the lead's two decisions on the passive lock; (2) a take of an air combo on a launched enemy, then the air melee into a target (the
 five items of "Row 18"); (3) MeleeIntoCollision with the collision finder; (4) the aim manager's place in the frame, with the slingshot's side by side rerun.
 Scratch (data/scratch/claude-combatfix): st.py (a take's hero states), order.py (hooks' order within a frame), lock3.py (the emote manager's lock calls).
+
+## Lead review of round one (claude, 2026-10-13)
+
+Stacked in data/worktrees/claude-phase1 on main 7bf3b82b0 with claude-animdata round three; one build.
+- **The passive lock's host (7ad914b72) is taken back out** (one revert commit; `passive_lock_host`, `HostWam::enemyHaloAny` and
+  ped_world.h's three additions go with it; pad_run.h's additions stay, lockon_host uses them). Reason: MSM2 holds lock 3 to hand X to the
+  emotes when people are near and nobody is to be fought. The emotes are not ported, and by the user's rule every GTA ped is someone to
+  attack. Hosted alone, the lock's only effect was a dead X on the ground with people (or a dog: GtaWorld::crowd) within 10 m and out of
+  view. The port and `state_emote_passive_oracle` stay; PENDING row 20 says what is and is not on main.
+- [run] state_emote_passive_oracle, lockon_host, air_melee_ped_host, aim_host, ground_host, melee_land_host: pass.
+- Lead mutants: the drop of the buffered press not done (ported.cpp): lockon_host fails; the port's stick test `>` for `>=`:
+  state_emote_passive_oracle fails. Restored, both pass.
+- Live: r3-air1-20261013-051737 is this round's AirToGround press too (X in a jump at a ped on the ground at 1.6 m: hit once, dead).
+- Open as the hand-over says: the air melee into a ped in the air still throws; HeroStateMeleeIntoCollision; the aim manager's place in
+  the frame.

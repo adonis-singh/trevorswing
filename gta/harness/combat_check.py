@@ -47,6 +47,7 @@ def main() -> None:
     ap.add_argument("--hold", type=float, default=0.08, help="seconds each press is held")
     ap.add_argument("--heading", type=float, help="turn Trevor to this heading first (degrees)")
     ap.add_argument("--walk", type=float, default=0.0, help="seconds of stick forward after the presses")
+    ap.add_argument("--sticks", default="", help="after the presses: LX/LY/seconds steps, comma separated (0/1/1,0/0/0.5,0/-1/1)")
     ap.add_argument("--vehicle-dist", type=float, default=3.0, help="metres from Trevor to the spawned vehicle (the web throw: 7 a car, 13 a tank)")
     ap.add_argument("--weaken", action="store_true", help="the spawned vehicle's engine health is set to 300 first (it explodes at its landing)")
     ap.add_argument("--jump", type=float, default=0.0, help="jump (A) this many seconds before each press (the air shot)")
@@ -178,6 +179,14 @@ def main() -> None:
     if a.walk:
         g.send("pad ly=1")
         end = time.time() + a.walk
+        while time.time() < end:
+            poll()
+            time.sleep(0.05)
+        g.send("pad off")
+    for step in filter(None, a.sticks.split(",")):
+        lx, ly, secs = (float(v) for v in step.split("/"))
+        g.send(f"pad lx={lx} ly={ly}" if lx or ly else "pad off")
+        end = time.time() + secs
         while time.time() < end:
             poll()
             time.sleep(0.05)

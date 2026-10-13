@@ -942,3 +942,20 @@ Not run: the mingw build; the whole ctest; the `animgraph` test-set replay of ro
 - AllowFiringEvent has no whole-traversal scenario.
 - 22 types of `ASKED_NOT_CARRIED` remain.
 - The mingw build was not run.
+
+## Lead review of round three (claude, 2026-10-13)
+
+Stacked in data/worktrees/claude-phase1 on main 7bf3b82b0 with claude-combatfix round one; one build.
+- Graph files regenerated and installed in data/anim/graph before the merge (peter 19280 events, miles 24588, hunter 3120 events; the
+  worker's log expected 3114 for the hunter: the six more are the death animation's classes baked since). Format TSAG0006 unchanged.
+- [run] 20 exact-name tests on the installed files, all pass: swingkick_motion_oracle, state_dodge_manager_oracle, airmelee_host,
+  combat_events_host, wallrun_root_host, beam_host and the neighbours (enemy_host, kick_host, webshooter_host, webthrow_host, ...).
+- Lead mutants, in the port's code: `DodgeManagerRecovery` clears no bit of +0x1d98: state_dodge_manager_oracle fails; its time test `>`
+  for `>=`: fails; the swing kick's attack tags given target 0: swingkick_motion_oracle fails. Restored, both pass.
+- Live (GTA, plaza): r3-air0-20261013-051722 `--peds 0 --jump 0.3 --presses 1`: idle, jump, melee_air, jump_land_idle, idle: one punch in
+  the air facing forward, lands on his feet. r3-air1-20261013-051737 `--peds 1 --dist 1.6 --jump 0.3 --presses 1`: jump, swing_kick, idle;
+  he comes down on the ped, who is dead at 0.88 s; no turn to the camera, no held pose. r3-starts-20261013-051855 (combat_check's new
+  `--sticks`): four starts (forward, back, right, left), stops, and a forward-to-back turn-around: run / idle alternate, upright, no jump of
+  the body in a 6-a-second sheet. No fatal line in any.
+- Not looked at live: the wall run's restart (c), RB during a turn-around (d), the perfect dodge off a wall (e) of R3.6.
+- PENDING row 15 reworded as R3.6 suggests: no reproduction; the user's look decides.
