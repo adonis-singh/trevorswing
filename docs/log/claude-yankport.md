@@ -1749,3 +1749,19 @@ docs/re/enemy-react.md. Not touched: webWall / webImpact, the orientation joint,
    continues it; React_Knockback 0x30812e58 when 0), the Distance +0xb4 .. +0xb8 lerped by the packet's KineticMultiplier when that member is set, the
    fill 0x33002b0 / 0x3300360, flags from +0xc9 (8), +0xb0 (0x110), the knockback level (4 or 7: 0x8000; up to 2: a field at 1.0), the target bias
    0x4af390 for +0xe8, then the state change. The Distance is used by BotStateHitReactGame (OnEnter 0x843cf0, Update 0x3300690), which is not read.
+
+## Lead review of round twenty (claude, 2026-10-13)
+
+Cherry-picked on main ecdac2dd7 in data/worktrees/claude-phase1; one build.
+- [run] 23 exact-name tests pass: bot_deathstate_oracle, bot_deathanim_oracle, bot_death_oracle, bot_start_oracle, both kill replays,
+  webthrow_host, enemy_host and the press, web and melee host tests around them.
+- Lead mutants in port/bot/death_state.cpp, each failing bot_deathstate_oracle: the gate's `t >= eventTime` made `>`; the start at the
+  impact event taken for a time of 0 too; the gate's living-bot test without the health byte. webthrow_host passes with all three (its one
+  scene has none of these edges). Restored, both pass.
+- Live (GTA, plaza), no fatal line:
+  - y20-two-20261013-052726 `--peds 2 --presses 2 --gap 0.8 --dist 2 --button X --tail 3`: dead at 0.89 s and 1.85 s, enemy_deathanims=2.
+    In a 15-a-second strip the second ped is bent back with his arms out on the contact frame, is thrown back about 3 m and lies; the
+    first is kicked and thrown the same way. No pop seen at this rate.
+  - y20-live `--peds 1 --presses 1 --survive`: the ped lives, no death animation started.
+  - y20-four `--peds 4 --presses 4 --gap 0.5 --dist 2`: dead at 0.95, 1.54, 2.29 and 4.76 s (the fourth is the ender's follow-up).
+- Items 2 to 4 (the fly back's executor and BotStateFlung, the generic hit reacts, BotStateKnockback) go to a fresh worker.
