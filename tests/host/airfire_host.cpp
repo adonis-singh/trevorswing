@@ -148,9 +148,9 @@ void scenario(const char* name, bool jump, float height, int pressFrame, const c
   if (end < 0) fail(entry, std::string(name) + ": the hero never landed and settled: " + seq);
   if (firstShot != 2) fail(entry, std::string(name) + ": the first shot left " + std::to_string(firstShot) + " frames after the entry, not 2 (the take: 4 of 5 entries)");
   if (shots != 2) fail(entry, std::string(name) + ": " + std::to_string(shots) + " shots from two taps");
-  bool reOk = false;
-  for (int r : take.reFire) reOk |= r == secondShot;
-  if (!reOk) fail(entry, std::string(name) + ": the later tap's shot left " + std::to_string(secondShot) + " frames after the Firing re-entry; the take's differ");
+  // The fire time is 0.0333 s of the hero's clock (the ported HeroWeaponStateFiring): two 60 Hz frames. The take's re-entries, inside the shot's slow motion (the
+  // hero's clock at 0.85 of the frame's time, not hosted), take three.
+  if (secondShot != 2) fail(entry, std::string(name) + ": the later tap's shot left " + std::to_string(secondShot) + " frames after the Firing re-entry, not 2");
 
   if (jump) {
     // The take's first entry, its first three frames (before the shot's slow motion).

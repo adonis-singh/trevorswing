@@ -43,6 +43,9 @@ struct WebShooterConfig {
   std::vector<WebShooterTrigger> triggers;  // TriggerList: right / left default, charged, perfect dodge
   // AmmoItemConfig (configs/weapondragonpistol_ammoitem/wpn_web_shooter_ammoitem.config)
   float maxAmmo = 0, overrideRechargeDelay = 0, overrideRechargeRateInCombat = 0, overrideRechargeRateOutOfCombat = 0;
+  // HeroGadgetConfig (configs/hero/hero_gadgetconfig.config) as HeroWeaponStateFiring reads it (msm2/weapon_firing.h, 0x107db70): the object's 0x108 bytes with the
+  // install's fields over the class defaults (SetDefaults vf10 0x1f2a330, HeroPartialTweenData's 0x1f2a560 at +0x58, HeroAimDualFireData's 0x1f2a1c0 at +0x78).
+  std::array<uint8_t, 0x108> heroGadget{};
 };
 
 WebShooterConfig LoadWebShooterConfig(const assets::Archives& archives);

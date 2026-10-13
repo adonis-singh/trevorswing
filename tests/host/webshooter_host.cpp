@@ -84,8 +84,9 @@ int main(int argc, char** argv) {
         const int third = 60 + 2 * 18;
         std::printf("      RB x 3, 18 frames apart, at a ped 7.65 m ahead: the shots on frames %d %d %d, the effect's reaction from frame %d (%d after the third press)\n",
                     r.shotFrames.size() > 0 ? r.shotFrames[0] : -1, r.shotFrames.size() > 1 ? r.shotFrames[1] : -1, r.shotFrames.size() > 2 ? r.shotFrames[2] : -1, p.takenAt, p.takenAt - third);
-        Check(!r.threw && r.shotFrames.size() == 3 && r.shotFrames[0] == 68 && r.shotFrames[1] == 60 + 18 + 6 && r.shotFrames[2] == third + 6,
-              "the takes' taps: the shots leave 8, 6 and 6 frames after their presses (dev/webshot-5: 4066 -> 4074, 4084 -> 4090, 4102 -> 4108)");
+        Check(!r.threw && r.shotFrames.size() == 3 && r.shotFrames[0] == 67 && r.shotFrames[1] == 60 + 18 + 6 && r.shotFrames[2] == third + 6,
+              "the takes' taps at 60 Hz: the shots leave 7, 6 and 6 frames after their presses, each two frames after Firing's entry: when the phase's time has reached "
+              "DefaultFireTime 0.0333 s (dev/webshot-5's 8 / 6 / 6 are its frame times': state_weapon_firing_replay)");
         Check(p.takenAt - third == 15, "the takes' taps: the third press reaches the effect in " + std::to_string(p.takenAt - third) + " frames (MSM2: 15, 4102 -> 4117)");
     }
     {  // 1b. One tap at a ped that lives: the web shell lasts as long as the web status' build-up. The hunter's config (the install): a shot's 10 of
@@ -198,7 +199,8 @@ int main(int argc, char** argv) {
         for (const int f : r.shotFrames) shots += (shots.empty() ? "" : " ") + std::to_string(f);
         std::printf("      taps at 60 100 140 180: the fire state from frame %d, the shots on frames %s\n", entry, shots.c_str());
         Check(entry == 65, "nobody: the fire state (and Firing) starts five frames after the press (" + std::to_string(entry - 60) + "; the takes: 3 .. 5, with this tap 5)");
-        Check(r.shotFrames.size() == 4 && r.shotFrames[0] - entry == 3, "nobody: the first shot leaves three frames after Firing's entry (the take: 4071 -> 4074)");
+        Check(r.shotFrames.size() == 4 && r.shotFrames[0] - entry == 2,
+              "nobody: the first shot leaves two 60 Hz frames after Firing's entry (0.0333 s; the take's 4071 -> 4074 has 16.4 + 16.8 ms in its first two)");
         Check(r.shotFrames.size() == 4 && r.shotFrames[1] == 106 && r.shotFrames[2] == 146 && r.shotFrames[3] == 186,
               "nobody: a later tap's shot leaves six frames after its press: Firing re-entered on the fourth, the shot two later (the takes: 4084 -> 4088 -> 4090, 4102 -> 4106 -> 4108)");
         // HeroStateStationaryFire has no end of its own: in dev/webshot-4 and -5 it is held 336, 341, 452 and 454 frames from its entry, until the harness's stick, and 919

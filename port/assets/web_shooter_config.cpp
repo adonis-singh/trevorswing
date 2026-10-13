@@ -58,6 +58,38 @@ const char* const kVibrations[] = {"kImpact_None", "kImpact_Light", "kImpact_Med
 const char* const kTriggerFlags[] = {"kAlwaysAllowFire", "kPassiveFire", "kNoLockExternal", "kRequireAimMode", "kRequestAimMode", "kOnlyIfAimMode", "kNotInAimMode",
                                      "kAllowReadyingFire", "kUniversalRateOfFire", "kAllowDeferredFire", "kIgnoreNoFireAnim", "kFireOnEquip", "kNoTargetingData",
                                      "kIsFullBodyAnim", "kNoRecoil"};  // flags 0xa80df7b6: bit = the name's place
+// HeroGadgetConfig's fire fields: {offset, the class default, the member, its struct's member in the config or null}.
+struct GadgetField {
+  size_t off;
+  float value;
+  const char* name;
+  const char* in;
+};
+const GadgetField kGadgetFields[] = {
+    {0x30, 0.15f, "MaxInputBufferDefault", nullptr}, {0x34, 0.45f, "MaxInputBufferChargeUp", nullptr},
+    {0x60, 0.2f, "ExtensionHoldTime", "PartialTweenFireData"}, {0x64, 0.25f, "RetractTime", "PartialTweenFireData"},
+    {0x68, 0.05f, "RetractRelativeEndTime", "PartialTweenFireData"}, {0x6c, 0.033f, "WristSnapStartTime", "PartialTweenFireData"},
+    {0x70, 0.133f, "WristSnapExtensionTime", "PartialTweenFireData"}, {0x74, 0.25f, "InterruptTime", "PartialTweenFireData"},
+    {0x80, 0.3f, "PostFireDuration", "AimDualFireData"}, {0x84, 0.6f, "AimDuration", "AimDualFireData"}, {0x88, -1.0f, "PitchHoldTime", "AimDualFireData"},
+    {0x8c, 0.25f, "PitchBlendOutTime", "AimDualFireData"}, {0x90, 2.0f, "CustomPerchBlendOutScale", "AimDualFireData"},
+    {0xc0, 2.0f, "SwitchHandTime", nullptr}, {0xc4, 60.0f, "MultiHandSideAngle", nullptr}, {0xc8, 180.0f, "MultiHandMaxAngle", nullptr},
+    {0xcc, 0.1f, "DefaultFireAnimTime", nullptr}, {0xd0, 0.1f, "DefaultFireTime", nullptr}, {0xd4, 0.0f, "InitialHipFireTime", nullptr},
+    {0xd8, 0.1f, "DefaultPitchHoldTime", nullptr}, {0xdc, 0.1f, "DefaultPitchBlendOutTime", nullptr}, {0xe0, 0.1f, "DefaultPostFireInterruptTime", nullptr},
+    {0xe4, -1.0f, "DefaultPostFireStopDriverTime", nullptr}, {0xe8, 1.0f, "DefaultPostFireIdleTime", nullptr},
+};
+std::array<uint8_t, 0x108> LoadHeroGadget(const assets::Archives& archives) {
+  const auto config = assets::LoadConfig(archives, "configs/hero/hero_gadgetconfig.config");
+  if (config.type != "HeroGadgetConfig") throw std::runtime_error("HeroGadgetConfig: unexpected asset type");
+  std::array<uint8_t, 0x108> b{};
+  for (const GadgetField& f : kGadgetFields) {
+    float v = f.value;
+    const Node* in = f.in ? config.content.find(f.in) : &config.content;
+    if (in) num(v, *in, f.name);
+    std::memcpy(b.data() + f.off, &v, 4);
+  }
+  return b;
+}
+
 }  // namespace
 
 std::array<uint8_t, 0xa8> WebShooterTrigger::Image() const {
@@ -168,6 +200,7 @@ WebShooterConfig LoadWebShooterConfig(const assets::Archives& archives) {
   num(c.overrideRechargeDelay, ammo.content, "OverrideRechargeDelay");
   num(c.overrideRechargeRateInCombat, ammo.content, "OverrideRechargeRateInCombat");
   num(c.overrideRechargeRateOutOfCombat, ammo.content, "OverrideRechargeRateOutOfCombat");
+  c.heroGadget = LoadHeroGadget(archives);
   return c;
 }
 

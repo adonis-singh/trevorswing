@@ -21,20 +21,6 @@ namespace msm2::weapon {
 
 constexpr size_t kFiringSize = 0x1a0;
 constexpr uint32_t kModeClass = 0x18b5f6c5;  // the class id (vf1) of a trigger definition with a hand and animations
-// HeroGadgetConfig's SetDefaults (vf10 0x1f2a330; HeroAimDualFireData's 0x1f2a1c0 at +0x78), the fields the state reads: what the install's config does not author.
-constexpr float kDefaultSwitchHandTime = 2.0f;                 // +0xc0
-constexpr float kDefaultFireAnimTime = 0.1f;                   // +0xcc
-constexpr float kDefaultFireTime = 0.1f;                       // +0xd0
-constexpr float kDefaultInitialHipFireTime = 0.0f;             // +0xd4
-constexpr float kDefaultPitchHoldTime = 0.1f;                  // +0xd8
-constexpr float kDefaultPitchBlendOutTime = 0.1f;              // +0xdc
-constexpr float kDefaultPostFireInterruptTime = 0.1f;          // +0xe0
-constexpr float kDefaultPostFireStopDriverTime = -1.0f;        // +0xe4
-constexpr float kDefaultAimPostFireDuration = 0.3f;            // +0x80
-constexpr float kDefaultAimDuration = 0.6f;                    // +0x84
-constexpr float kDefaultAimPitchHoldTime = -1.0f;              // +0x88
-constexpr float kDefaultAimPitchBlendOutTime = 0.25f;          // +0x8c
-
 // 0x3676890(s): the time since the timed state was set, on its clock; never under 0.
 float TimedStateTime(const TimedState& s, TimedStateEnv& env);
 

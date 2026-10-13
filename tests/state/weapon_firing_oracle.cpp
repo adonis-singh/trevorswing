@@ -465,7 +465,7 @@ int main(int argc, char** argv) {
   {  // ---- update
     const auto update = o.fn<MSABI void (*)(uint8_t*, float)>(0x1470ff0);
     Tally t;
-    long phase[4] = {}, fired = 0, alt = 0, ended = 0, pending = 0, other = 0;
+    long phase[4] = {}, fired = 0, alt = 0, ended = 0, pending = 0, other = 0, exact = 0;
     for (long i = 0; i < n; ++i) {
       Case(r);
       uint8_t* s = g_s[0];
@@ -473,6 +473,14 @@ int main(int argc, char** argv) {
       if (r.chance(50)) s[0x18c] = g_mgr[0][0x888];
       if (r.chance(30)) Set<float>(s, 0x160, r.uni(0.0f, 0.2f));
       g.weapon = r.chance(90);
+      // the boundaries: a fire time or a length of exactly the phase's time, or of 0
+      std::memcpy(g_s[1] + 0x100, s + 0x100, kState - 0x100);
+      const float now = TimedStateTime(*reinterpret_cast<TimedState*>(g_s[1] + 0x108), env);
+      g_log[1].clear();
+      for (const size_t off : {0x160, 0x16c}) {
+        if (r.chance(15)) Set<float>(s, off, now), ++exact;
+        else if (r.chance(8)) Set<float>(s, off, r.chance(50) ? 0.0f : -0.0f);
+      }
       std::memcpy(g_s[1] + 0x100, s + 0x100, kState - 0x100);
       g_mgr[1][0x888] = g_mgr[0][0x888];
       const uint8_t before = s[0x108], wasPending = s[0x194];
@@ -484,7 +492,8 @@ int main(int argc, char** argv) {
       if (!Same()) t.Show("update", i);
     }
     std::printf("update 0x1470ff0 / 0x146f3d0: %ld cases, %ld mismatches (phase 1 %ld, 2 %ld, 3 %ld, other %ld; the shot fired %ld, by the other weapon %ld, another trigger "
-                "%ld; still pending %ld; phase 4 from 3 %ld)\n", n, t.bad, phase[1], phase[2], phase[3], phase[0], fired, alt, other, pending, ended);
+                "%ld; still pending %ld; phase 4 from 3 %ld; a fire time or length equal to the phase's time %ld)\n", n, t.bad, phase[1], phase[2], phase[3], phase[0], fired, alt, other,
+                pending, ended, exact);
     if (t.bad) return 1;
   }
   {  // ---- check
