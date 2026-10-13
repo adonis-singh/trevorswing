@@ -3755,3 +3755,85 @@ commits after its merge of main cherry-picked on main, whole tree built.
   the body's matrix, the triangle, the layer time) is listed by the round and stands.
 - Not done: nothing of the wall state is hosted (the round's section 5 is the list of what the host lacks: the contact sensor, the
   touched body's matrix and triangle, six config hashes, the engine solve 0x28c9600); phase 3 is in no take.
+
+## Round thirty-one (Sonnet): the enemy's reaction to web hits
+
+The user's note on the RB web shots (2026-10-13): "also the ped just stands normally when webbed up?". Findings in docs/re/enemy-react.md "Round thirty-one"; this is the log.
+Evidence marks: [run] a command's output read, [read] code or data read.
+
+### 1. What MSM2 does (the takes), and who requests it
+- [run] A scratch reader over dev/webopen-1, dev/webshot-4, dev/webshot-5 (`bot_setstate` with the params, `webbed_add`, `tracker_effect`, `anim_request_bot`, `wt_upd`'s
+  matrices, `nav_hero`). dev/rbaudio-1 holds no bot hook (its `state_enter` is the hero machine's; `wt_upd` shows its nearest target, 4.3 m away, standing still at yaw 90
+  for 3343 .. 3470): used for nothing but its video's "?" marker. The three unaware hunters' hit 1: BotStatePlayAnim class StandToTense on the same frame (webshot-4 3962,
+  webshot-5 4083) or +2 (webopen-1 3411), speed 0.905 / 1.164 / 1.158; hit 2: nothing; hit 3 (34 / 34 / 35 frames after hit 1): HitReactGame x2, then WallStuck (+2) or WebStruggle
+  (+62, away from a wall). The heading: turns toward the shooter by the clip's root motion, scaled so that it ends facing him (the three of the bots' own StandToTense turns that turn end 0, 1 and -8
+  degrees off the hero); at the third hit it snaps to the shooter within 5 degrees. 3 of 25 web-hit bots got the clip: the three standing unaware ones; 17 were in combat states,
+  4 the BotStateStand type (no reaction to the shots), 1 unseen. A web-hit bot with no third shot: **not in any take**; the nearest, a bot's own StandToTense, is followed by
+  PlayAnim StandToAggro 20 .. 93 frames after the request.
+- [read] The requesters (IDA): eight Behavior functions build the PlayAnim request with the class 0xcf81507a; the three with the random speed 0.9 + 0.3 u (0x3299999d, 0x3f666666) are
+  BehaviorConfirming's (0x501e90 / 0x503f90 / 0x504660): the speeds of the three web hits fit it. Why the hit starts BehaviorConfirming (the perception side) and what sets kDirection
+  are not read. React_Webbed_Partial: `0x16c6fb0(effect, on)` from the effect's OnEnter and four state functions (which pass on or off not read): requests the class at the effect's start for every webbed
+  bot, no hit count or amount read; it is a layer-3 arm partial.
+- The lead's expected hit 3 conditions ("hit count, webbed amount"): the effect only exists at the tracker's limit, so hit 3; the function itself reads neither.
+
+### 2. The clips, the bake
+- [run] `data/scratch/claude-yankport/probe.py` (not kept): StandToTense is layer 0, playable, 5 variants of the thug set, none missing; React_Webbed_Partial is **layer 3** (2 variants, the
+  arm partial): the bake asserts layer 0, so it is not baked and the host has no partial layer for a ped (wallstuck.h says the same). Idle_Fidget and StandToTense_Move were not needed
+  (the first is GTA's idle's, the second a walking intro).
+- Change: `StandToTense` on `ENEMY_CLASSES` (anim/bake_classes.py). [run] Staging bake (`--actor hunter <stage dir>`, import skipped): 41.6 s, 329 classes (was 328: only
+  the new row differs, `cf81507a standtotense`), 604 clips. [run] **Shared bake** `/usr/bin/python3 anim/bake_classes.py --actor hunter` (systemd-run unit, 14 GB cap):
+  **83.6 s wall** (15:28:38 .. 15:30:02), 1.6 min CPU, 5.6 GB peak: `data/anim/ycd/trevorswing@enemy0.ycd` (and its .xml / .roundtrip.xml) rewritten, `data/anim/graph/hunter_clips.tsv`
+  329 rows, `data/engine/cache/clips.tsc` re-imported (3 GTA clip sets, 16 trevorswing dictionaries). The five clips' EndTimes in the dictionary: 0.9333 (l090), 0.8667 (c000),
+  1.4 (r180), 1.3 (l180), 1.1667 s (r090): the animset's durations to the digit [run: ycd.xml read].
+- **GTA is running now (the lead's live check): the new clips need the pack installed and a cold boot**: `python3 anim/pack.py install data/anim/ycd/*.ycd` with GTA down (gtalock),
+  then boot. Not run by me.
+
+### 3. The host
+- `MeleeGuests::webTense`, `HostEnemies::webTense`, phase `Tense` (enemy.cpp), `HostWebShooter::hitPed` asks it for an unaware ped before the World marks it struck. Described in the
+  doc. [ours: observed in dev/webshot-4 3962, dev/webshot-5 4083, dev/webopen-1 3411]: the condition (not aware), the direction pick by the shooter's side (the takes are three 180s:
+  l180 twice by the host's labels, r180 once), the neutral grip style tag, the turn warp (the clip's turn scaled to the shooter's angle), the end of the state with the clip.
+  The requester's speed `0.9 + 0.3 u` is the exe's constants. Not ported, so no function oracle: the requester was located (BehaviorConfirming's start and its builders), not read down to the perception conditions that make a web hit start it.
+- The one-hit rule, the fight's bookkeeping, the third hit's knock-back and the wall state are unchanged (webImpact accepts a Tense bot; `EndTense` clears the two tags before any
+  other class is requested: moveStart, the synced join, webWall, syncBegin, carryBegin).
+
+### 4. Tests [run; tools/capped.sh, exact names, ulimit -c 0]
+- tests/host/enemy_host.cpp "tense" (the five picks; the turn against the takes: 72.7 degrees after 34 frames against 73.7 (webshot-4) and 69.9 in 33 (webshot-5), the cumulative
+  trace within 0.7 degrees of the take's at 4 .. 32 frames; the other side 48 against webopen-1's 59.6 in 33 frames (the host's r180 starts the turn 3 frames later); ends facing the shooter
+  0.04 degrees off, released 74 frames after the hit; the second hit nothing; the third's React_ImpactWeb). tests/host/webshooter_host.cpp scenes 1b / 1c: RB x 3 at an unaware ped 7.65 m
+  ahead facing away: first clip StandToTense, taken from the first hit (frame 75, the hit on 76), React_ImpactWeb the second and last clip; RB x 2: one StandToTense, GTA has the ped back,
+  facing the shooter (0.993); an aware ped untouched. tests/host/ped_world.h: the fake world's webImpact marks the ped aware, as GtaWorld's struck set does.
+- 17 of 17 pass on the committed tree: enemy_host, webshooter_host, webthrow_host, webfire_anim_host, hit_audio_host, takedown_press_host, bot_hitreact_oracle, webstrike_host,
+  airmelee_host, air_melee_ped_host, combat_events_host, into_collision_host, jump_to_air_host, lockon_host, melee_range_host, threat_audio_host, combat_camera_host.
+- Hand mutants (each built, enemy_host and webshooter_host run, output READ, restored by `git checkout` + `touch`): M1 hitPed never asks webTense: webshooter_host 6 FAIL (no StandToTense,
+  the ped taken at the third hit, not facing); M2 unaware test inverted: webshooter_host 17 FAIL; M3 sides swapped: enemy_host 9 FAIL (the turn goes away, -160 degrees); M4 no warp: 3 FAIL (114
+  degrees in 40 frames, ends 36 degrees off); M5 the clip never ends: enemy_host 1 + webshooter_host 2 FAIL; M6 webImpact refuses a Tense bot: 2 + 2 FAIL; M7 a second hit restarts the clip:
+  enemy_host 2 FAIL (webshooter_host passes: its fake world marks the ped aware, so the second hit never asks); M8 the 135 degree boundary at 150: 6 FAIL; M9 the speed fixed at 1.0: 1 FAIL
+  (58.7 against 72.7 degrees at 34 frames). All nine caught. M1 doubles as "the new checks fail on today's code" (the host without the hook).
+
+### 5. For the lead (live)
+`gta/harness/combat_check.py --sound --button RB --peds 1 --presses 3 --gap 0.7 --dist 8.6 --heading 100 --tail 3` after the pack install and a cold boot of the merged plugin. The `enemy` column
+(`<ped>:<phase>:<clip>:...`): after the first hit **`<ped>:8:standtotense_v...`** (phase 8 = Tense; the variant by the shooter's side), unchanged across the second hit, then at the third `<ped>:3:react_impactweb...` as
+before (plus the wall state where there is one). Look at the ped: he should turn to Trevor with the thug's alert turn and end facing him, and the web shell grows on him meanwhile (weblines). With `--presses 2`
+the clip ends (1.3 .. 1.4 s over the speed) and GTA has the ped. A ped that is already in a fight (`--peds` aggro / the ped hit before) must show nothing at hits 1 and 2. If the ped faces the hero at the
+start he is "aware" (GTA's line of sight in front) and gets nothing: that is the rule, use `--heading` so his back is turned.
+
+### 6. Not done
+- No oracle (no function was ported); the perception side (why a web hit starts BehaviorConfirming, what sets kDirection, the warp) is located, not read. React_Webbed_Partial (layer 3) not baked or shown.
+  The third hit's heading snap, BotStateWebStruggle's struggle away from a wall and the PlayAnim StandToAggro after the clip are not hosted. The r180 side's turn starts 3 frames late against webopen-1.
+  No live run (the lead's). The plugin (mingw) was not built here; the pack install and GTA boot are the lead's.
+
+## Lead review of round thirty-one (claude, 2026-10-13)
+
+A Sonnet 5.5 round on the user's "the ped just stands normally when webbed up?". Three commits cherry-picked on main, built; the bake's
+pack installed (`anim/pack.py install`, GTA down) and GTA cold booted.
+- [run] 14 exact-name tests pass. No mutant of my own (the round's nine are in the code I would have picked from).
+- [run] Live p-rbback-20261013-154.. (three RB taps at a ped 8.6 m off with his back turned): the `enemy` column shows phase 8
+  `standtotense_v01d29c7e` after the first hit, then `react_impactweb`, `react_webbed_towall`, `react_webbed_wall` at the third; no
+  fatal. Sheet looked at: he turns round to face Trevor after the first shot and stands tensed with the web on him until the third
+  knocks him to the wall.
+- What this does NOT change, and why the user's clip looked as it did: a ped that already faces Trevor counts as aware, and MSM2 plays
+  nothing on hits one and two for an aware enemy either (its aware enemies are fighting). In the clips the ped "stands normally"
+  because combat_check.py gives its test peds TASK_STAND_STILL for 30 s; in free play GTA's own AI has an aware ped that is hit flee
+  or fight. A fair clip of an aware ped needs a ped the script does not pin.
+- Open, as the round says: React_Webbed_Partial (the arms' layer at the third hit) not baked or shown, BotStateWebStruggle away from
+  a wall, the heading snap at the third hit, the StandToAggro after the clip; why a web hit starts the behaviour is not read.

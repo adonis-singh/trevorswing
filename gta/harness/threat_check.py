@@ -25,6 +25,13 @@ import gtactl as g
 HARNESS = Path(__file__).resolve().parent
 
 
+# The hosted MSM2 sounds (the plugin's own Wwise engine) are in the recording about 25 ms BEFORE the stamp of the csv row that logs
+# their post (p-rb-20261013-154..: the three shoots' bursts start 0.04 s before their rows in a wav cut for a 25 ms lag; the post is
+# made earlier in the frame than the row is stamped). GTA's own sounds lag its frames by 180 ms (demo_video.AUDIO_LAG_US), and with
+# that figure the hosted sounds sat about 0.2 s early in every clip with sound (the user, 2026-10-13: "audio seems desynced with his
+# actions"). These clips are cut for the hosted sounds; GTA's ambience is then about 0.2 s late in them.
+HOSTED_AUDIO_LAG_US = -25_000
+
 def joaat(s: str) -> int:
     h = 0
     for c in s.lower().encode():
@@ -208,8 +215,8 @@ def main() -> None:
         snd.stop()
         # The wav's second at the video's first frame (the lag: demo_video.AUDIO_LAG_US), as combat_check.py does.
         raw0 = int(next(csv.DictReader(open(out / "threat_frames.csv")))["raw_ns"]) // 1000
-        at = (raw0 - snd.start_raw_us + 180_000) / 1e6
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(out / "threat.mkv"), "-ss", f"{max(at, 0):.3f}", "-i", str(out / "threat.wav"),
+        at = (raw0 - snd.start_raw_us + HOSTED_AUDIO_LAG_US) / 1e6
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(out / "threat.mkv"), *(["-ss", f"{at:.3f}"] if at >= 0 else ["-itsoffset", f"{-at:.3f}"]), "-i", str(out / "threat.wav"),
                         "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(out / "threat_av.mkv")], check=True)
     health1 = int(g.send(f"native GET_ENTITY_HEALTH i i:{me}"))
     swing = g.send("swing")

@@ -1070,6 +1070,23 @@ webshooter.cpp, webblanket.cpp, web_shooter_config.* (shotAsset), tests/host/aud
 - [run] webshooter_host, webdraw_host, webfire_anim_host, airfire_host, webthrow_host, hit_audio_host, threat_audio_host, takedown_press_host, enemy_host, melee_weblines_host: 10 of 10 pass.
 - [run] Mutants rerun after the merge (restored with git checkout + touch): the shoot event dropped -> webshooter_host 3 FAILED; the hit sounds a frame late -> 3 FAILED.
 
+## Lead review of round nine (claude, 2026-10-13)
+
+A Sonnet 5.5 round on the user's "web 2 wall audio seems desynced ... (or maybe just no audio for the first 2 web shots?)". The branch
+(with its merge of main, a3c17212e, where the worker resolved webshooter.cpp against claude-weblines twelve) merged into claude-phase1
+as a3254a877; one conflict of mine to resolve in gta/harness/threat_check.py (the moving-gunmen round had changed it too: the
+recorder and capture start before the peds are armed, and `since` stays from before the peds exist).
+- [run] 13 exact-name tests pass on the merged tree. No mutant of my own (the worker reran two of its after its merge).
+- [run] Live m-rb-20261013-15282..: the posts are per tap as the round says (rows 11 shoot, 12 hand switch, 21 impact; 59 / 60 / 68;
+  109 / 110; 119 splash, burst, impact, fully webbed; 121 wall stick; 127 one web wrap); no fatal.
+- **Measured in the recording's audio, and the round's result does not hold for the ear:** 25 ms RMS of combat_av.mkv (csv row 0 at
+  9.18 s of the video; ambience median 540): at the third shot the level jumps from about 900 to 2500 .. 2800 exactly at its row
+  (11.00 s), so that shot's sounds play and are in sync; at shots one and two (9.36, 10.16 s) and their impacts there is no rise at
+  all. The shoot and impact events are posted and not heard. Sent back to the worker (does the engine resolve them to media, is the
+  shot's object placed, what gain). The web shots' clip stays out of the folder until that is found.
+- [run] Live m-dodge-20261013-15..: with the script's new order the first press comes at 0.50 s (was 9.9 s); 7 presses in 14 s, health
+  500 -> 482 with drops only at the two warnings left unanswered.
+
 ### 9. Follow-up: shots one and two posted, not heard (m-rb-20261013-152827)
 The lead's recording: audio_posts as expected, but the recorded audio (combat_av.mkv, 25 ms RMS and 2 .. 10 kHz band energy by me) has no rise at shoot 1 (9.36 s), impact 1 (9.53 s), shoot 2 (10.16 s), impact 2 (10.31 s); at 11.00 s (row 109, the third shoot) the band rises by 15 .. 20 dB and it stays up through the burst (row 119).
 - [read] **They do resolve**: tests/host/wwise_resolve.h resolves an event through the loaded banks' Wwise hierarchy (msm2/wwise_player.h EventVoices on init plus the bank the lookup names for every event of the hero's, the enemy's and the shot's Conduits, the plugin's loading): bullet_shoot reaches 6 sounds with their media in the bank (loudest +8 dB), bullet_impact 6 (-6 dB, the Material switch container's default is KNONE, set on the object by the host), all in one bank (bc489afd7a3ae7f1, loaded at construction: wwise.log line 11) with Splash, Burst and FullyWebbed, which are heard. Same bus chain (device 3859886410), no streamed media, no refused post in wwise.log.
@@ -1087,3 +1104,20 @@ Table (offline, [run] wwise_resolve_host; "sounds/with media/audible" = reached 
 | HAP_Hero_WPN_Web_Shoot_Switch, HAP_Hero_Web_Swing_Traversal_Shoot, HAP_CHR_Playable_Throwable_Whoosh_LP_gen | no speaker media | haptics: their sounds are a source plugin for the controller, not speakers |
 | Stop_OBJ_Yanked_Flewby, CHR_ENM_StealthTakedownTarget_On / _Off, Play_FOL_Hero_Dodge_TimeScale_Return, chr_playable_spidey_sense_lp_STOP | nothing to play | stop / state / switch actions only (0803 0103; 1303; 1403; 1204; 0103) |
 | chr_playable_spidey_sense_activate, _red, _red_ranged | media yes (streamed), static gain -98 .. -93 dB | the level is set by a game parameter's curve, not decided offline: **if the host never sets that parameter these are silent too** (the user heard no sense sound? not reported); worth a look next |
+
+## Lead correction and review of the follow-up (claude, 2026-10-13)
+
+- **My review of round nine was wrong where it said shots one and two are "posted and not heard".** They are heard. I had measured
+  the whole band against GTA's ambience and lined the csv up with the video by the files' lengths. With the band above 2 kHz and the
+  recording's own clocks (combat_frames.csv's raw_ns, the wav's start_raw_us, the plugin's offset_us), p-rb-20261013-154.. has a clear
+  burst at each of the three shoots (level 60 -> 850) and a larger one at the third hit.
+- **What the user heard ("audio seems desynced with his actions") was the clips' cut, not the game:** combat_check.py and
+  threat_check.py cut the wav 180 ms late, the lag of GTA's OWN sounds (demo_video.AUDIO_LAG_US), while the hosted sounds come from
+  the plugin's Wwise engine with almost none; and a wav that starts after the video was cut at 0 instead of delayed. In every clip
+  with sound the hosted sounds sat about 0.2 s before their picture. Fixed in both scripts (HOSTED_AUDIO_LAG_US = -25 ms, measured;
+  `-itsoffset` when the wav starts later); the six recordings re-cut from their mkv and wav: in the web shots' clip the bursts start
+  at 0.49, 1.29, 2.12 s against the shoot rows at 0.48, 1.28, 2.12 s.
+- The follow-up's change (an emitter is placed before its first post; a refused post is logged) is merged: harmless, and `grep
+  refused data/gta/ctl/wwise.log` is 0 after the live runs. Its `wwise_resolve_host` passes; its table's doubts stay open: the spider
+  sense's three warning events have a static gain of -98 .. -93 dB set by a game parameter the host may never set (are they heard at
+  all?), and Play_FOL_Player_Swoosh_Dodge has media for one of its three sounds.

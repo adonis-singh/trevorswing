@@ -110,7 +110,7 @@ struct PedWorld final : World {
         if (!g_oneHit) return;
         (p.taken && !p.released ? p.doomed : p.dead) = true;
     }
-    void webImpact(int p, const Vec3&) override { ++ped.at(p).webImpacts; }
+    void webImpact(int p, const Vec3&) override { ++ped.at(p).webImpacts, ped.at(p).aware = true; }  // GtaWorld::webImpact: the ped is struck, so aware (pedAwareOfHero)
     void webbed(int p, const Vec3&, float seconds) override { ++ped.at(p).webbedCalls, ped.at(p).webbedSeconds = seconds; }
     void takePed(int p) override {
         if (ped.at(p).takenAt < 0) ped.at(p).takenAt = now;

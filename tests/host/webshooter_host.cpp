@@ -213,6 +213,55 @@ int main(int argc, char** argv) {
         Check(grow(hit2 + 21) > grow(hit2 - 1) + 0.1f, "the second hit thickens it (" + std::to_string(grow(hit2 + 21)) + ")");
         Check(grow(hit3 + 20) > 0.85f, "it is dense after the third (" + std::to_string(grow(hit3 + 20)) + ")");
     }
+    {  // 1b. An unaware ped's first web hit (docs/re/enemy-react.md "Round thirty-one"; dev/webshot-4 / 5, dev/webopen-1): MSM2's BotStatePlayAnim StandToTense, the turn to the
+       // shooter, which the second hit leaves alone; the third's React_ImpactWeb takes the ped from it 34 frames on (the takes' 34, 34 and 35). The ped stands 7.65 m ahead facing away.
+        const auto away = [](float x, float z) {
+            Mat4 m = PedAt(x, z);
+            m.r[0] = {1, 0, 0, 0}, m.r[2] = {0, 0, 1, 0};
+            return m;
+        };
+        PedWorld w;
+        w.ped[7].m = away(0.8f, 7.65f);
+        w.ped[7].aware = false;
+        Script sc = Taps(3, 18);
+        sc.oneHit = false;
+        const Result r = Run(argv, w, sc);
+        const PedWorld::Ped& p = w.ped[7];
+        std::string clips;
+        for (const std::string& c : p.clips) clips += (clips.empty() ? "" : " ") + c;
+        std::printf("      RB x 3, 18 frames apart, at an unaware ped 7.65 m ahead facing away: clips %s; web impacts %d, taken at %d\n", clips.c_str(), p.webImpacts, p.takenAt);
+        Check(!r.threw && p.webImpacts == 3, "unaware ped, three taps: the shots reach it (" + std::to_string(p.webImpacts) + " web impacts)");
+        Check(!p.clips.empty() && p.clips[0].rfind("standtotense_v", 0) == 0, "its first clip is StandToTense's turn (" + (p.clips.empty() ? std::string("none") : p.clips[0]) + ")");
+        const int firstHit = 60 + 7 + 9;  // the first shot leaves 7 frames after its press and flies nine frames
+        Check(p.takenAt >= firstHit - 2 && p.takenAt <= firstHit + 2, "the bot has the ped from the first hit (frame " + std::to_string(p.takenAt) + ", the hit on " + std::to_string(firstHit) + ")");
+        Check(p.clips.size() >= 2 && p.clips[1].rfind("react_impactweb", 0) == 0, "the second hit starts nothing; the third's knock-back follows the StandToTense (" + clips + ")");
+        Check(p.clips.size() == 2, "and no other clip (" + std::to_string(p.clips.size()) + ")");
+    }
+    {  // 1c. The same two taps without a third: the clip plays out and GTA has the ped back facing the hero; an aware ped is left to GTA as before.
+        for (const bool aware : {false, true}) {
+            PedWorld w;
+            Mat4 m = PedAt(0.8f, 7.65f);
+            m.r[0] = {1, 0, 0, 0}, m.r[2] = {0, 0, 1, 0};
+            w.ped[7].m = m;
+            w.ped[7].aware = aware;
+            Script sc = Taps(2, 18);
+            sc.oneHit = false;
+            sc.frames = 60 + 2 * 18 + 300;
+            const Result r = Run(argv, w, sc);
+            const PedWorld::Ped& p = w.ped[7];
+            const Vec3 to = normalized(Vec3{-p.m.r[3].x, 0.0f, -p.m.r[3].z});
+            const float facing = p.m.r[2].x * to.x + p.m.r[2].z * to.z;
+            std::printf("      RB x 2 at an %s ped facing away: taken %d, released %d, clips %zu, facing the hero %.3f\n", aware ? "aware" : "unaware", p.taken, p.released, p.clips.size(), facing);
+            Check(!r.threw && p.webImpacts == 2 && p.webbedCalls == 0, std::string(aware ? "aware" : "unaware") + " ped, two taps: no webbed effect");
+            if (aware) {
+                Check(!p.taken && p.clips.empty() && facing < -0.9f, "an aware ped: GTA keeps it (no bot, no clip, still facing away)");
+            } else {
+                Check(p.taken && p.released && p.clips.size() == 1 && p.clips[0].rfind("standtotense_v", 0) == 0, "an unaware ped: one StandToTense, then GTA has it back");
+                Check(facing > 0.98f, "turned to face the shooter within 11 degrees (the takes' natural turns end 0, 1 and -8 off; " + std::to_string(facing).substr(0, 5) + ")");
+                Check(p.hits == 0 && !p.dead, "no hit, the ped lives");
+            }
+        }
+    }
     {  // 1b. One tap at a ped that lives: the web shell lasts as long as the web status' build-up. The hunter's config (the install): a shot's 10 of
        //     WebbedThreshold 30, WebbedDecayDelay 2 s, WebbedDecayRate 10 a second (the takes' trackers hold these: status_webbed_config_replay on
        //     dev/webshot-3 .. 5), so the build-up is gone 3 s after the hit: 180 updates at 60 a second.
