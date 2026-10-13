@@ -556,8 +556,7 @@ struct HostWebShooter::Impl {
         }
         float EventTime(uint8_t* entity, uint32_t event) override {
             const ag::Instance* in = instance(entity);
-            const auto e = in ? o.g().FirstEvent(*in, event) : std::nullopt;
-            return e ? e->time : -1.0f;
+            return in ? o.f->anim->eventRange(*in, event) : -1.0f;
         }
         void NotAdditive() override {}  // the warning "Non-Additive animation played for Additivie Fire Anim" (a data fault)
         float TimeInState() override { return float(o.f->now - o.firingEntered); }
@@ -931,7 +930,8 @@ struct HostWebShooter::Impl {
         bool Hero1453e20() override { return false; }
         float PlayingEventTime() override { unhosted("HeroWeaponStateFiring's stance 2"); }
         bool HipFire() override { return false; }
-        float AnimEventTime(uint32_t) override { return -1.0f; }
+        // 0x32570a0(actor, class, event): the event's time in the class's clips, on a probe of it
+        float AnimEventTime(uint32_t cls) override { return o.g().data().classes.count(cls) ? o.f->anim->eventRange(o.g().Probe(cls), 0xf1e15095) : -1.0f; }
         uint32_t GraphWord() override { return 0; }
         uint32_t WeaponVf14(uint8_t*) override { return 0; }
         uint32_t PlayingHandle() override { unhosted("HeroWeaponStateFiring's stance 2"); }

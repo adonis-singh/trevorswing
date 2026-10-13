@@ -96,7 +96,14 @@ void Scene(const char* const* argv, const char* name, int gap, int taps) {
         Check(p.first >= press && p.first <= press + 10, what + "the fire animation is requested within 10 frames of the press (frame " + std::to_string(p.first) + ")");
         Check(p.layer == kLayer[p.hand], what + "on the animset's layer " + std::to_string(kLayer[p.hand]));
         Check(p.firstWeight < 0.5f && p.toFull - p.first >= 4, what + "it blends in over frames (weight " + std::to_string(p.firstWeight).substr(0, 4) + ", full after " + std::to_string(p.toFull - p.first) + " frames)");
-        Check(p.maxRate > 1.05f && p.minRate < (gap >= 40 ? 0.5f : 0.8f), what + "its rate follows the state: faster at first (the clip's fire event at the fire time), slowing as the rest plays in PostFireDuration (" + std::to_string(p.minRate).substr(0, 4) + " .. " + std::to_string(p.maxRate).substr(0, 4) + ")");
+        Check(p.maxRate > 1.05f && p.minRate < (gap >= 40 ? 0.5f : 0.8f), what + "its rate follows the state: the rest of the clip plays in PostFireDuration from the shot's time, fast at first, then slowing (" + std::to_string(p.minRate).substr(0, 4) + " .. " + std::to_string(p.maxRate).substr(0, 4) + ")");
+        // the timers' rate: DefaultFireAnimTime over the fire time (both 0.0333 in the install) on the frames before the shot's time, where the weights then take the clock
+        {
+            float first = 0;
+            for (const Result::AnimFrame::Inst& in : r.animFrames[size_t(p.first + 1)].inst)
+                if (in.handle == p.handle) first = in.rate;
+            Check(std::fabs(first - 1.0f) < 0.001f, what + "the clip plays at rate 1 until the shot's time (" + std::to_string(first).substr(0, 5) + ")");
+        }
         Check(p.maxMove > 0.05f, what + "the web hand moves relative to the chest (" + std::to_string(p.maxMove).substr(0, 5) + " m)");
         // MSM2's OnExit with the next state of its own class (0x146ea70, a re-entry) keeps the animations of the old state: it is replaced by the next fire animation of
         // its hand, or released with the last state's exit. A hand's animation that is neither (L in R L R) stays on the graph at the end of its clip (port/state/weapon_firing_anim.cpp).
@@ -124,6 +131,19 @@ int main(int argc, char** argv) {
         return 2;
     }
     GameMxcsr game;
+    {  // The fire event (0xf1e15095) is in the stance 0 fire clips (Fire_Right_Full at 0.1 s), read from the installed clips; the web shooter's Dual_Fire clips (stance 3) have none, so the timers
+       // take HeroGadgetConfig's DefaultFireAnimTime for it (rate 1 at fire time = the shot's time) and no clip has an AllowEarlyTransitionEvent (the take's +0x184 is 1e30).
+        GraphSwingAnim anim(argv[2], std::string(argv[3]), "peter");
+        const float full = anim.eventRange(anim.heroGraph().Probe(0x73c7b0c2), 0xf1e15095);
+        std::printf("      Fire_Right_Full: fire event at %.4f s\n", full);
+        Check(std::fabs(full - 0.1f) < 0.002f, "the fire event's time in a clip that has one is read from the install (Fire_Right_Full: 0.1 s)");
+        for (const uint32_t cls : kFire) {
+            const msm2::animgraph::Instance* in = anim.heroGraph().ByHandle(anim.heroGraph().Request(cls, -1.0f));
+            const float fire = anim.eventRange(*in, 0xf1e15095), early = anim.eventRange(*in, 0x3bff28c9);
+            std::printf("      %08x: layer %d, %.4f s long, fire event %.5f, allow-early %.5f\n", cls, in->layer, in->duration, fire, early);
+            Check(!(fire > 0.0f) && !(early > 0.0f), "the Dual_Fire clips have neither a fire event nor an early transition");
+        }
+    }
     Scene(argv, "RB x 3, 40 frames apart", 40, 3);
     Scene(argv, "RB x 3, 18 frames apart (the takes')", 18, 3);
     std::printf(g_fails ? "%d FAILED\n" : "all ok\n", g_fails);

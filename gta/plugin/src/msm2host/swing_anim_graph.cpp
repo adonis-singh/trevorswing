@@ -375,6 +375,11 @@ float GraphSwingAnim::range(uint64_t entity, uint32_t key) {
     return events.empty() ? -1.f : events.front().time;
 }
 
+float GraphSwingAnim::eventRange(const ag::Instance& in, uint32_t key) {
+    const auto events = graph_.InstanceEvents(in, key, clips_, rig_, eventScratch_, 1);
+    return events.empty() ? -1.f : events.front().time;
+}
+
 void GraphSwingAnim::initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in,
                               const InitAnimHero& hero) {
     if (!rngStates_.empty()) {

@@ -112,6 +112,9 @@ public:
     // A heroGraph() instance alone at instance time t (Graph::InstancePose), whose locators and joints 0x28da620 /
     // 0x28da300 read.
     virtual msm2::pose::Pose instancePose(const msm2::animgraph::Instance& in, float t) const = 0;
+    // EntityConfig_Range 0x3257000 / 0x32570a0 on an instance of heroGraph() (or a probe): the time of the first event of the payload type in its clips (0x28d7820 over the
+    // installed clips, so also the types the graph data does not carry), -1 without one.
+    virtual float eventRange(const msm2::animgraph::Instance&, uint32_t) { return -1.0f; }
     // 0x28da300's sample for the synced-anim manager: as instancePose, but a clip's bulk frames only once the graph has
     // played the clip (a move's first sample reads the resident frames: docs/log/claude-syncanim.md, round six).
     virtual msm2::pose::Pose playedPose(const msm2::animgraph::Instance& in, float t) const { return instancePose(in, t); }
